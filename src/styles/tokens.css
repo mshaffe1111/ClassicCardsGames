@@ -1,0 +1,39 @@
+:root {
+  /* Playful Animated Parlor Palette */
+  --parlor-ivory: #fff8ec;
+  --parlor-ivory-soft: #f6ead4;
+  --parlor-brass: #e5a93b;
+  --parlor-brass-bright: #f7d174;
+  --parlor-brass-deep: #9c6a1a;
+  --parlor-coral: #e85d4a;
+  --parlor-coral-deep: #b83728;
+  --parlor-teal: #1f8a9c;
+  --parlor-teal-bright: #33b6ca;
+  --parlor-emerald: #238c5b;
+  --parlor-plum: #7b488c;
+  --parlor-ink: #231915;
+  --parlor-ink-soft: #56453c;
+
+  /* Frosted High-Contrast Scrims over 3D Worlds */
+  --scrim-obsidian: rgba(16, 22, 32, 0.84);
+  --scrim-obsidian-deep: rgba(11, 16, 24, 0.92);
+  --scrim-obsidian-soft: rgba(20, 28, 40, 0.72);
+  --scrim-rim-gold: rgba(247, 209, 116, 0.36);
+  --scrim-rim-subtle: rgba(255, 248, 236, 0.16);
+
+  /* Typography — Editorial Parlor Serif (Zero bubbly toy fonts, zero bloat webfont downloads!) */
+  --font-display: 'Georgia', 'Palatino Linotype', 'Book Antiqua', serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Consolas', 'Courier New', ui-monospace, monospace;
+
+  /* Safe-area tokens */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+
+  /* Elevation & Motion */
+  --shadow-float: 0 12px 30px rgba(8, 12, 20, 0.42);
+  --shadow-blade: 0 8px 20px rgba(8, 12, 20, 0.36), inset 0 1px 0 rgba(255, 248, 236, 0.45);
+  --ease-parlor: cubic-bezier(0.22, 1, 0.36, 1);
+}

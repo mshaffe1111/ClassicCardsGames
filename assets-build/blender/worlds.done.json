@@ -1,0 +1,27 @@
+{
+  "runId": "mxcgrjgc-477lpf",
+  "job": "worlds",
+  "status": "ok",
+  "details": {
+    "reef": {
+      "blend": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\blender\\src\\world_reef.blend",
+      "glb": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\world_reef.glb",
+      "bytes": 1282232
+    },
+    "catcafe": {
+      "blend": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\blender\\src\\world_catcafe.blend",
+      "glb": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\world_catcafe.glb",
+      "bytes": 937092
+    },
+    "conservatory": {
+      "blend": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\blender\\src\\world_conservatory.blend",
+      "glb": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\world_conservatory.glb",
+      "bytes": 129604
+    },
+    "diner": {
+      "blend": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\blender\\src\\world_diner.blend",
+      "glb": "C:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\world_diner.glb",
+      "bytes": 127824
+    }
+  }
+}

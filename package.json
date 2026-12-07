@@ -1,0 +1,32 @@
+{
+  "name": "the-classics-card-games",
+  "version": "1.0.0-gold",
+  "private": true,
+  "type": "module",
+  "description": "THE CLASSICS - Playful Animated Parlor 3D Classic Card Games PWA",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/stamp-version.mjs",
+    "typecheck": "tsc --noEmit",
+    "build:blender": "node scripts/build-blender.mjs",
+    "build:art": "python scripts/generate-art.py",
+    "build:audio": "python scripts/generate-audio.py",
+    "verify:audio": "node scripts/verify-audio.mjs",
+    "build:assets": "npm.cmd run build:blender && npm.cmd run build:art && npm.cmd run build:audio && npm.cmd run verify:audio",
+    "test:unit": "vitest run",
+    "test:e2e": "node tests/e2e/verify-browser.mjs"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "^4.1.0",
+    "@types/three": "^0.174.0",
+    "jsdom": "^26.0.0",
+    "playwright-core": "^1.51.1",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.2",
+    "vite-plugin-pwa": "^0.21.1",
+    "vitest": "^3.0.9"
+  }
+}

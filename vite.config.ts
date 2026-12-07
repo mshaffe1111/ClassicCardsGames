@@ -1,0 +1,95 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+function computeBuildId() {
+  if (process.env.APP_BUILD_ID) return process.env.APP_BUILD_ID;
+  const now = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}-g4`;
+}
+
+export default defineConfig(({ command }) => {
+  const pkgPath = path.resolve(__dirname, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
+  const version = pkg.version ?? '1.0.0-gold';
+  const buildId = command === 'build' ? computeBuildId() : 'dev-local';
+
+  return {
+    base: './',
+    define: {
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+      __APP_VERSION__: JSON.stringify(version),
+    },
+    plugins: [
+      {
+        name: 'the-classics-version-stamp',
+        buildStart() {
+          if (command === 'build') {
+            const versionPath = path.resolve(__dirname, 'public/version.json');
+            const payload = {
+              buildId,
+              version,
+              builtAt: new Date().toISOString(),
+            };
+            fs.writeFileSync(versionPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+          }
+        },
+      },
+      VitePWA({
+        registerType: 'autoUpdate',
+        // Exclude manifest.webmanifest here because globPatterns '**/*.{...,webmanifest}' already precaches it once!
+        includeAssets: ['icons/icon-192.png', 'icons/icon-512.png'],
+        manifest: false, // We ship public/manifest.webmanifest directly for ./ relative paths
+        workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          // Complete Hero First-Match Offline Precache (<= 7.5 MB total!):
+          // App shell + Both Lobbies + Hero Park World + Barnaby & Vesper Busts/Normals/Forearms + Hoyle Heritage Deck + Hero Music/Ambience + Core 2-Layer Foley SFX
+          globPatterns: [
+            '**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}',
+            'models/{lobby_oak_table,lobby_hearth_tray,park_bench_table}.glb',
+            'art/backdrops/{hearth_lobby,conservatory_hearth,park_bench}.webp',
+            'art/decks/hoyle_heritage/*.webp',
+            'art/mascots/{barnaby,vesper}_{3d,normal}.png',
+            'art/mascots/seated/{barnaby,vesper}_forearms.webp',
+            'audio/ambience/park_bench.mp3',
+            'audio/music/track_01.mp3',
+            'audio/sfx/{ui_click,leather_box_open,brass_coin,scorepad_pencil,eraser_undo,loupe_chime,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01,mascot_barnaby}.wav',
+          ],
+          globIgnores: ['**/version.json'],
+          navigateFallbackDenylist: [/version\.json/],
+          cleanupOutdatedCaches: true,
+          runtimeCaching: [
+            {
+              urlPattern: /version\.json$/,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /\/(models|art|textures|audio)\//,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'classics-parlor-assets-v1',
+                expiration: {
+                  maxEntries: 240,
+                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                },
+              },
+            },
+          ],
+        },
+      }),
+    ],
+    build: {
+      target: 'es2022',
+      sourcemap: false,
+      chunkSizeWarningLimit: 1200,
+    },
+  };
+});

@@ -1,0 +1,219 @@
+import { getRankPluralLabel } from '../../core/catalog';
+import type {
+  DecisionGrade,
+  GameState,
+  GoFishAction,
+  PostHandAnalysis,
+  Rank,
+} from '../../core/types';
+import {
+  buildMasterPublicMemoryForState,
+  evaluatePublicAskCandidates,
+  toCpuPublicView,
+} from './ai';
+
+/**
+ * Grades a human ASK action against the Master public-info solver at the moment of decision.
+ */
+export function gradeHumanAskDecision(
+  stateBeforeAsk: GameState,
+  action: GoFishAction,
+): DecisionGrade {
+  const view = toCpuPublicView(stateBeforeAsk, action.actorId);
+  const memory = buildMasterPublicMemoryForState(stateBeforeAsk, action.actorId);
+  const candidates = evaluatePublicAskCandidates(view, memory);
+
+  const chosen = candidates.find(
+    (c) => c.targetId === action.targetId && c.rank === action.rank,
+  );
+  const optimal = candidates[0];
+
+  const isClub = stateBeforeAsk.config.rulePreset === 'club';
+  const chosenEvRaw = chosen
+    ? isClub && action.callHook
+      ? chosen.hookExpectedPoints
+      : chosen.expectedPoints
+    : 0;
+  const optimalEvRaw = optimal
+    ? isClub && optimal.shouldCallHook
+      ? optimal.hookExpectedPoints
+      : optimal.expectedPoints
+    : chosenEvRaw;
+
+  const chosenEv = Number(chosenEvRaw.toFixed(2));
+  const optimalEv = Number(optimalEvRaw.toFixed(2));
+  const wasOptimal = chosenEv >= optimalEv - 0.5;
+
+  const optimalAction: GoFishAction = optimal
+    ? {
+        type: 'ASK',
+        actorId: action.actorId,
+        targetId: optimal.targetId,
+        rank: optimal.rank,
+        callHook: isClub ? optimal.shouldCallHook : false,
+      }
+    : { ...action };
+
+  const chosenLabel = action.rank ? getRankPluralLabel(action.rank) : '?';
+  const optimalLabel = optimal ? getRankPluralLabel(optimal.rank) : chosenLabel;
+  const note = wasOptimal
+    ? `Sharp read! Asking ${chosen?.targetName ?? 'rival'} for ${chosenLabel} matched the Master line.`
+    : `Master solver preferred asking ${optimal?.targetName ?? 'rival'} for ${optimalLabel}${
+        isClub && optimal?.shouldCallHook ? ' with Hook' : ''
+      } (EV ${optimalEv.toFixed(1)} vs ${chosenEv.toFixed(1)}).`;
+
+  return {
+    turnNumber: stateBeforeAsk.turnNumber,
+    chosenAction: { ...action },
+    optimalAction,
+    chosenEv,
+    optimalEv,
+    wasOptimal,
+    note,
+  };
+}
+
+function determineWinnerId(state: GameState): string {
+  const isClub = state.config.rulePreset === 'club';
+  if (state.phase === 'match_over') {
+    const sorted = [...state.players].sort((a, b) =>
+      isClub
+        ? b.score - a.score || b.meldsCount + b.capsCount - (a.meldsCount + a.capsCount)
+        : b.meldsCount - a.meldsCount || b.score - a.score,
+    );
+    return sorted[0]?.id ?? 'human';
+  }
+
+  const handEarned = new Map<string, number>();
+  for (const p of state.players) handEarned.set(p.id, 0);
+
+  for (const ev of state.history) {
+    if (ev.kind === 'hook_loss' && ev.targetId) {
+      handEarned.set(ev.targetId, (handEarned.get(ev.targetId) ?? 0) + ev.pointsDelta);
+    } else if (ev.pointsDelta > 0) {
+      handEarned.set(ev.actorId, (handEarned.get(ev.actorId) ?? 0) + ev.pointsDelta);
+    }
+  }
+
+  const sorted = [...state.players].sort((a, b) => {
+    const diff = (handEarned.get(b.id) ?? 0) - (handEarned.get(a.id) ?? 0);
+    if (diff !== 0) return diff;
+    return isClub ? b.score - a.score : b.meldsCount - a.meldsCount;
+  });
+
+  return sorted[0]?.id ?? 'human';
+}
+
+/**
+ * Generates PostHandAnalysis for the completed (or current) hand, including deterministic luckIndex.
+ */
+export function analyzeHand(state: GameState, humanId: string = 'human'): PostHandAnalysis {
+  const grades = state.decisionGrades;
+  const totalDecisions = grades.length;
+  const optimalCount = grades.filter((g) => g.wasOptimal).length;
+  const decisionAccuracyPct =
+    totalDecisions > 0 ? Math.round((optimalCount / totalDecisions) * 100) : 100;
+
+  let bestMove = grades[0];
+  let biggestMiss: DecisionGrade | undefined;
+
+  for (const g of grades) {
+    if (!bestMove) {
+      bestMove = g;
+    } else if (g.wasOptimal && (!bestMove.wasOptimal || g.chosenEv > bestMove.chosenEv)) {
+      bestMove = g;
+    } else if (!bestMove.wasOptimal && g.chosenEv > bestMove.chosenEv) {
+      bestMove = g;
+    }
+
+    if (!g.wasOptimal) {
+      const gap = g.optimalEv - g.chosenEv;
+      const curGap = biggestMiss ? biggestMiss.optimalEv - biggestMiss.chosenEv : -1;
+      if (gap > curGap) {
+        biggestMiss = g;
+      }
+    }
+  }
+
+  let attempted = 0;
+  let won = 0;
+  let netPoints = 0;
+  let humanWishDraws = 0;
+  let humanPondMeldCompletes = 0;
+  let humanHooksWonByOpponentMiss = 0;
+
+  for (let i = 0; i < state.history.length; i += 1) {
+    const ev = state.history[i];
+    if (ev.kind === 'hook_win' && ev.actorId === humanId) {
+      attempted += 1;
+      won += 1;
+      netPoints += 20;
+    } else if (ev.kind === 'hook_loss' && ev.actorId === humanId) {
+      attempted += 1;
+      netPoints -= 20;
+    } else if (ev.kind === 'hook_loss' && ev.targetId === humanId) {
+      humanHooksWonByOpponentMiss += 1;
+      netPoints += 20;
+    }
+
+    if (ev.kind === 'fished_wish' && ev.actorId === humanId) {
+      humanWishDraws += 1;
+    }
+
+    if (
+      (ev.kind === 'trio_meld' || ev.kind === 'book_meld') &&
+      ev.actorId === humanId &&
+      i > 0
+    ) {
+      const prev = state.history[i - 1];
+      if (
+        prev.actorId === humanId &&
+        (prev.kind === 'fish_draw' || prev.kind === 'fished_wish' || prev.kind === 'refill')
+      ) {
+        humanPondMeldCompletes += 1;
+      }
+    }
+  }
+
+  // Initial pairs/trios in dealt human hand from frame 0 ('deal')
+  let initialHumanPairsOrTrios = 0;
+  const dealFrame = state.replayFrames[0];
+  const dealtHand = dealFrame?.handsByPlayer[humanId] ?? [];
+  const dealtCounts = new Map<Rank, number>();
+  for (const c of dealtHand) {
+    dealtCounts.set(c.rank, (dealtCounts.get(c.rank) ?? 0) + 1);
+  }
+  for (const count of dealtCounts.values()) {
+    if (count >= 2) initialHumanPairsOrTrios += 1;
+  }
+
+  const startingPairBonus = (initialHumanPairsOrTrios - 1.5) * 14;
+  const pondHitDelta = (humanWishDraws + humanPondMeldCompletes - 1.2) * 20;
+  const opponentMissFeed = humanHooksWonByOpponentMiss * 12;
+  const luckIndex = Math.max(
+    -100,
+    Math.min(100, Math.round(startingPairBonus + pondHitDelta + opponentMissFeed)),
+  );
+
+  return {
+    handNumber: state.handNumber,
+    winnerId: determineWinnerId(state),
+    decisionAccuracyPct,
+    optimalCount,
+    totalDecisions,
+    undosUsed: state.undosUsed,
+    bestMove,
+    biggestMiss,
+    hookSummary: {
+      attempted,
+      won,
+      netPoints,
+    },
+    luckIndex,
+    playerBreakdowns: state.players.map((p) => ({
+      playerId: p.id,
+      name: p.name,
+      breakdown: { ...p.breakdown },
+    })),
+  };
+}

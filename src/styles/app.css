@@ -1,0 +1,734 @@
+/* ==========================================================================
+   THE CLASSICS — Zero-Box-Soup Diegetic Parlor Stylesheet
+   STRICT DESIGN CONSTITUTION:
+     - ZERO pill buttons (0 occurrences of border-radius: 999px)
+     - ZERO dark translucent SaaS HUD bars or floating glass boxes
+     - Lobby & Active Table are >94% pure 3D WebGL2 raycastable physical scenes
+     - Secondary Folios are carved stitched-leather breakout walls & ruled cream cotton parchment
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #1d120b;
+  color: #24180e;
+  font-family: Georgia, "Times New Roman", serif;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+#app {
+  position: relative;
+  width: 100vw;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#stage-root {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+}
+
+#ui-root {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* Visually hidden WCAG keyboard & screen-reader semantic mirror for 3D raycastable props */
+.sr-only {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ==========================================================================
+   At most 3 Tiny (36px visual / 44px touch) Engraved Antique-Brass Corner Tokens
+   Octagonal chamfered medallion silhouette — ZERO pills, ZERO wrapper bars!
+   ========================================================================== */
+.brass-pin {
+  position: fixed;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  z-index: 3;
+}
+
+.brass-pin__coin {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #f3d78a 0%, #bd8c2e 55%, #6e4b10 100%);
+  color: #231403;
+  border: 2px solid #4a3008;
+  border-radius: 4px;
+  clip-path: polygon(26% 0%, 74% 0%, 100% 26%, 100% 74%, 74% 100%, 26% 100%, 0% 74%, 0% 26%);
+  box-shadow: 0 3px 8px rgba(18, 9, 2, 0.45);
+  font-family: Georgia, serif;
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  transition: transform 140ms ease;
+}
+
+.brass-pin:hover .brass-pin__coin,
+.brass-pin:focus-visible .brass-pin__coin {
+  transform: translateY(-2px) scale(1.06);
+}
+
+.brass-pin--top-left {
+  top: max(10px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+}
+
+.brass-pin--top-right {
+  top: max(10px, env(safe-area-inset-top));
+  right: max(10px, env(safe-area-inset-right));
+}
+
+.brass-pin--top-right-second {
+  top: max(10px, env(safe-area-inset-top));
+  right: calc(max(10px, env(safe-area-inset-right)) + 50px);
+}
+
+/* ==========================================================================
+   Tactile Parlor Folios & Carved Stitched-Leather Gallery (#modal-root)
+   ========================================================================== */
+#modal-root {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  background: rgba(24, 13, 6, 0.64);
+}
+
+#modal-root.is-open {
+  display: flex;
+}
+
+#modal-root.is-open.is-inspecting {
+  background: transparent;
+  pointer-events: none;
+  align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.ledger-inspect-dock {
+  pointer-events: auto;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, #3c1f10 0%, #241108 100%);
+  border: 2px solid #d7aa4e;
+  border-radius: 4px;
+  box-shadow: 0 12px 28px rgba(10, 4, 1, 0.62);
+}
+
+/* 1. Ruled Cotton-Rag Parchment & Gilt-Tooled Leather Bound Ledger */
+.parlor-folio {
+  position: relative;
+  width: min(900px, 100%);
+  max-height: min(88dvh, 780px);
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, #f8f0df 0%, #efe2c6 100%);
+  color: #24170c;
+  border: 6px solid #4a2414;
+  outline: 2px solid #c99b3b;
+  outline-offset: -10px;
+  border-radius: 4px;
+  box-shadow: 0 22px 54px rgba(14, 6, 2, 0.65);
+  overflow: hidden;
+}
+
+/* 2. Candlelit Mahogany Wall Variant for CHOOSE YOUR PARTNER Breakout Gallery */
+.parlor-folio--mahogany {
+  background: radial-gradient(circle at 50% 18%, #4d2917 0%, #2a150b 75%, #1d0e07 100%);
+  color: #f7ead2;
+  border-color: #6b3b1e;
+}
+
+.parlor-folio__header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px 12px;
+  border-bottom: 2px solid rgba(156, 114, 48, 0.45);
+}
+
+.parlor-folio__title {
+  margin: 0;
+  font-size: clamp(19px, 2.5vw, 26px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.parlor-folio__subtitle {
+  margin: 3px 0 0;
+  font-size: 13.5px;
+  opacity: 0.86;
+}
+
+/* Chamfered Brass Bookmark Tabs */
+.folio-tabs {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 22px 0;
+}
+
+.folio-tab {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 2px solid #7d591d;
+  border-bottom: none;
+  border-radius: 4px 4px 0 0;
+  background: linear-gradient(180deg, #e7d5b2 0%, #d2ba8d 100%);
+  color: #2a1a0a;
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-size: 13.5px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+}
+
+.folio-tab.is-active {
+  background: linear-gradient(180deg, #f3d689 0%, #c89738 100%);
+  color: #1c1002;
+  border-color: #4a3008;
+}
+
+.parlor-folio__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 22px 22px;
+  scrollbar-width: thin;
+  scrollbar-color: #8d6b35 #e7d6b5;
+}
+
+.parlor-folio--mahogany .parlor-folio__body {
+  scrollbar-color: #c89738 #2c160c;
+}
+
+.parlor-folio__body::-webkit-scrollbar {
+  width: 10px;
+}
+
+.parlor-folio__body::-webkit-scrollbar-track {
+  background: rgba(124, 88, 36, 0.16);
+  border-radius: 3px;
+}
+
+.parlor-folio__body::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #b6883a 0%, #7d561d 100%);
+  border: 2px solid #efe2c6;
+  border-radius: 3px;
+}
+
+.parlor-folio--mahogany .parlor-folio__body::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #dfb45b 0%, #9b6c22 100%);
+  border-color: #2a150b;
+}
+
+.parlor-folio__footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 22px 16px;
+  border-top: 2px solid rgba(156, 114, 48, 0.42);
+  background: rgba(74, 36, 20, 0.08);
+}
+
+/* Crimson Wax-Seal & Engraved Brass Plaque Action Controls (Chamfered 4px, ZERO 999px pills!) */
+.wax-seal-btn,
+.brass-plaque-btn {
+  min-height: 44px;
+  padding: 10px 18px;
+  border-radius: 4px;
+  font-family: Georgia, serif;
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.wax-seal-btn {
+  background: linear-gradient(180deg, #b02229 0%, #7d1318 100%);
+  color: #fff4dc;
+  border: 2px solid #e6be67;
+  box-shadow: 0 4px 10px rgba(48, 8, 10, 0.35);
+}
+
+.brass-plaque-btn {
+  background: linear-gradient(180deg, #f1d488 0%, #be8d2f 100%);
+  color: #211302;
+  border: 2px solid #593b0b;
+  box-shadow: 0 3px 8px rgba(30, 18, 4, 0.25);
+}
+
+.wax-seal-btn:hover,
+.brass-plaque-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+/* ==========================================================================
+   Carved Stitched-Leather Breakout Partner Frames (Uniform 2x4 / 2x2 Grid!)
+   ========================================================================== */
+.partner-breakout-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 14px;
+  padding-top: 18px;
+}
+
+@media (max-width: 760px) {
+  .partner-breakout-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 10px;
+    padding-top: 12px;
+  }
+}
+
+.leather-frame-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 10px 12px;
+  background: linear-gradient(180deg, #5e321c 0%, #3d1e10 100%);
+  border: 3px solid #8f6034;
+  outline: 1.5px dashed #DFB65C;
+  outline-offset: -6px;
+  border-radius: 5px;
+  color: #faecd4;
+  cursor: pointer;
+  overflow: visible; /* MANDATORY: Ears, caps & tufts break out above top leather rim! */
+  text-align: center;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.leather-frame-card.is-selected {
+  border-color: #f5ce73;
+  box-shadow: 0 0 0 3px rgba(245, 206, 115, 0.45), 0 10px 22px rgba(0, 0, 0, 0.5);
+  transform: translateY(-3px);
+}
+
+.leather-frame-card__portrait-well {
+  position: relative;
+  width: 100%;
+  height: 112px;
+  margin-top: -24px; /* Breakout silhouette clearance above stitched frame! */
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  overflow: visible;
+}
+
+.leather-frame-card__img {
+  width: 118px;
+  height: 118px;
+  object-fit: contain;
+  filter: drop-shadow(0 6px 10px rgba(10, 4, 1, 0.55));
+  pointer-events: none;
+}
+
+.leather-frame-card__nameplate {
+  margin-top: 6px;
+  width: 100%;
+  padding: 4px 6px;
+  background: linear-gradient(180deg, #ecd084 0%, #b9872b 100%);
+  color: #201202;
+  border: 1.5px solid #4d3308;
+  border-radius: 3px;
+  font-weight: 800;
+  font-size: 13.5px;
+}
+
+.leather-frame-card__badge {
+  margin-top: 5px;
+  font-size: 12px;
+  color: #f3cf82;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.leather-frame-card__meta {
+  margin-top: 3px;
+  font-size: 12px;
+  color: #dfd0ba;
+  line-height: 1.28;
+}
+
+@media (max-width: 560px) {
+  .parlor-folio {
+    max-height: min(92dvh, 800px);
+  }
+  .parlor-folio__header {
+    padding: 10px 14px 8px;
+  }
+  .parlor-folio__title {
+    font-size: 16.5px;
+  }
+  .parlor-folio__subtitle {
+    font-size: 12px;
+  }
+  .folio-tabs {
+    flex-wrap: wrap;
+    overflow: visible;
+    gap: 4px;
+    padding: 6px 12px 0;
+  }
+  .folio-tab {
+    min-height: 32px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .parlor-folio__body {
+    padding: 8px 12px 12px;
+  }
+  .parlor-folio__footer {
+    padding: 8px 12px 10px;
+  }
+  .parlor-folio--mahogany .ledger-section--dark {
+    margin-bottom: 10px !important;
+    padding: 7px 9px;
+  }
+  .partner-breakout-grid {
+    gap: 16px 8px;
+    padding-top: 10px;
+  }
+  .leather-frame-card {
+    padding: 6px 7px 8px;
+  }
+  .leather-frame-card__portrait-well {
+    height: 76px;
+    margin-top: -14px;
+  }
+  .leather-frame-card__img {
+    width: 82px;
+    height: 82px;
+  }
+  .leather-frame-card__nameplate {
+    font-size: 12.5px;
+    padding: 3px 5px;
+  }
+  .leather-frame-card__badge {
+    font-size: 12px;
+  }
+  .leather-frame-card__meta {
+    font-size: 12px;
+  }
+}
+
+/* Compact Mobile Landscape Folio Ergonomics (844x390 etc.): guarantees >= 210px body height, NEVER an 85px slit! */
+@media (max-height: 500px) {
+  #modal-root {
+    padding: max(6px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  }
+  .parlor-folio {
+    max-height: 96dvh;
+    border-width: 4px;
+    outline-offset: -7px;
+  }
+  .parlor-folio__header {
+    padding: 6px 14px;
+  }
+  .parlor-folio__title {
+    font-size: 16px;
+  }
+  .parlor-folio__subtitle {
+    display: none;
+  }
+  .folio-tabs {
+    padding: 4px 14px 0;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .folio-tab {
+    min-height: 28px;
+    padding: 3px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .parlor-folio__body {
+    padding: 8px 14px 10px;
+  }
+  .parlor-folio__footer {
+    padding: 6px 14px;
+    gap: 6px;
+  }
+  .wax-seal-btn,
+  .brass-plaque-btn {
+    min-height: 34px;
+    padding: 5px 12px;
+    font-size: 12.5px;
+  }
+  .stamp-toggle {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+  .ledger-section {
+    margin-bottom: 10px;
+    padding: 8px 10px;
+  }
+  .partner-breakout-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px 10px;
+    padding-top: 10px;
+  }
+  .leather-frame-card__portrait-well {
+    height: 68px;
+    margin-top: -12px;
+  }
+  .leather-frame-card__img {
+    width: 74px;
+    height: 74px;
+  }
+}
+
+/* ==========================================================================
+   Worlds, Collector Decks & Ledger Grids (Ruled Cream Parchment Cards)
+   ========================================================================== */
+.parchment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.parchment-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: #fbf5e8;
+  border: 2px solid #b4935a;
+  border-radius: 4px;
+  color: #24170c;
+  text-align: left;
+  cursor: pointer;
+}
+
+.parchment-choice.is-selected {
+  border-color: #8e1c20;
+  background: #fff9ec;
+  box-shadow: inset 0 0 0 2px #d4a847;
+}
+
+.parchment-choice__thumb {
+  width: 100%;
+  height: 108px;
+  object-fit: cover;
+  border-radius: 3px;
+  border: 1.5px solid #8a6b3a;
+}
+
+.parchment-choice__title {
+  font-weight: 800;
+  font-size: 15px;
+  color: #22150a;
+}
+
+.parchment-choice__tag {
+  display: inline-block;
+  padding: 2px 7px;
+  background: #e9d7b0;
+  border: 1px solid #967234;
+  border-radius: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #3a2610;
+}
+
+.parchment-choice__desc {
+  font-size: 12.5px;
+  color: #4e3b27;
+  line-height: 1.35;
+}
+
+/* Match Setup Strip & Ruled Ledger Tables */
+.ledger-section {
+  margin-bottom: 18px;
+  padding: 12px 14px;
+  background: rgba(255, 251, 240, 0.72);
+  border: 1.5px solid #bfa06a;
+  border-radius: 4px;
+}
+
+.ledger-section--dark {
+  background: rgba(34, 17, 9, 0.52);
+  border-color: #8f6034;
+}
+
+.ledger-section h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.option-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.stamp-toggle {
+  min-height: 40px;
+  padding: 7px 13px;
+  background: #efe0c0;
+  color: #26180b;
+  border: 2px solid #8d6b35;
+  border-radius: 4px;
+  font-family: Georgia, serif;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.stamp-toggle.is-selected {
+  background: #8e1c20;
+  color: #fff4dc;
+  border-color: #e2b85c;
+}
+
+.stamp-toggle:disabled {
+  opacity: 0.56;
+  cursor: not-allowed;
+  background: #e4d8c1;
+  color: #6a563e;
+  border-style: dashed;
+}
+
+.showdown-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+}
+
+.showdown-seat-box {
+  padding: 10px 12px;
+  background: #fdf8ed;
+  border: 1.5px solid #b59359;
+  border-radius: 4px;
+}
+
+.card-chip-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 3px 6px;
+  margin: 2px 4px 2px 0;
+  background: rgba(180, 147, 90, 0.16);
+  border: 1px solid #b89658;
+  border-radius: 3px;
+}
+
+.card-mini-chip {
+  display: inline-block;
+  padding: 2px 6px;
+  background: #fffdf7;
+  border: 1.5px solid #7d5b28;
+  border-radius: 3px;
+  font-family: Georgia, serif;
+  font-weight: 800;
+  font-size: 12.5px;
+  color: #1f1712;
+}
+
+.card-mini-chip--red {
+  color: #9e1b22;
+}
+
+.replay-frame-card {
+  margin-top: 8px;
+  padding: 10px 12px;
+  background: #fdf8ec;
+  border: 1.5px solid #b4935a;
+  border-radius: 4px;
+  font-size: 13px;
+  line-height: 1.42;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.ledger-table th,
+.ledger-table td {
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(138, 107, 58, 0.35);
+  text-align: left;
+}
+
+.ledger-table tr.is-winner td {
+  font-weight: 800;
+  color: #8b1a1e;
+  background: rgba(212, 168, 71, 0.16);
+}
+
+.slider-row {
+  display: grid;
+  grid-template-columns: 130px 1fr 52px;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.slider-row input[type="range"] {
+  width: 100%;
+  accent-color: #8e1c20;
+}

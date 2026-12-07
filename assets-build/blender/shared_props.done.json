@@ -1,0 +1,25 @@
+{
+  "runId": "luxury_rebirth",
+  "job": "shared_props",
+  "status": "ok",
+  "details": {
+    "blend": "c:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\blender\\src\\shared_props.blend",
+    "exports": [
+      "c:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\parlor_table.glb",
+      "c:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\card_rack.glb",
+      "c:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\clay_chips.glb",
+      "c:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\pond_tray.glb",
+      "c:\\Users\\mshaf\\Downloads\\AntiGravity\\ClassicCardGames\\public\\models\\card_deck.glb"
+    ],
+    "rack_metrics": {
+      "channelY": 0.013,
+      "channelZ": 0.015,
+      "tiltRad": 0.383972,
+      "usableWidth": 0.76,
+      "cardWidth": 0.064,
+      "cardHeight": 0.09,
+      "maxNominalSlots": 9,
+      "defaultPitch": 0.074
+    }
+  }
+}
