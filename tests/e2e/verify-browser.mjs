@@ -658,8 +658,8 @@ function auditServiceWorkerPrecache() {
     'art/mascots/barnaby_normal.png',
     'art/mascots/vesper_3d.png',
     'art/mascots/vesper_normal.png',
-    'art/mascots/seated/barnaby_forearms.webp',
-    'art/mascots/seated/vesper_forearms.webp',
+    'art/mascots/barnaby_depth.png',
+    'art/mascots/vesper_depth.png',
     'audio/ambience/park_bench.mp3',
     'audio/music/track_01.mp3',
   ];

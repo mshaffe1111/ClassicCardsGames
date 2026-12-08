@@ -14,6 +14,7 @@ import {
 } from '../core/catalog';
 import { buildStreakCalendar, getDailyChallengeForDate } from '../core/daily';
 import type {
+  CameraMode,
   Card,
   DeckId,
   DifficultyTier,
@@ -24,6 +25,7 @@ import type {
   SaveState,
   WorldId,
 } from '../core/types';
+import { MASCOT_AI_PERSONALITIES } from '../games/personalities';
 import type {
   ClubTableConfig,
   TableSceneVisualState,
@@ -40,6 +42,7 @@ import type { KeyboardFocusCue } from '../scene/TableStage';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
   getGameplayOptions,
+  type BanterFrequencyMode,
   type GamePace,
   type GameplayOptions,
   type PreferredSortMode,
@@ -540,9 +543,42 @@ export function renderParlorFolioModal(
             <button type="button" class="stamp-toggle ${gpOpts.highlightLegalMoves ? 'is-selected' : ''}" data-toggle-highlight-legal="1" data-testid="folio-toggle-highlight-legal">
               Highlight Legal Cards: ${gpOpts.highlightLegalMoves ? 'ON' : 'OFF'}
             </button>
+            <button type="button" class="stamp-toggle ${gpOpts.manualTableReplies ? 'is-selected' : ''}" data-toggle-manual-replies="1" data-testid="folio-toggle-manual-replies">
+              Hands-On Replies &amp; Manual Pairing: ${gpOpts.manualTableReplies ? 'ON' : 'OFF'}
+            </button>
             <button type="button" class="stamp-toggle ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-toggle-four-color="1" data-testid="folio-toggle-four-color">
               4-Color Suits: ${gpOpts.fourColorSuitMode ? 'ON' : 'OFF'}
             </button>
+          </div>
+          <div class="option-row option-row--spaced">
+            ${(
+              [
+                ['eye_level', 'View: Eye-Level'],
+                ['seated', 'View: Angled'],
+                ['topdown', 'View: Overhead'],
+              ] as Array<[CameraMode, string]>
+            )
+              .map(
+                ([cm, lbl]) =>
+                  `<button type="button" class="stamp-toggle ${(save.profile.cameraMode ?? 'eye_level') === cm ? 'is-selected' : ''}" data-pick-camera="${cm}" data-testid="folio-camera-${cm}">
+                     ${esc(lbl)}
+                   </button>`,
+              )
+              .join('')}
+            ${(
+              [
+                ['lively', 'Banter: Lively'],
+                ['balanced', 'Banter: Balanced'],
+                ['quiet', 'Banter: Quiet'],
+              ] as Array<[BanterFrequencyMode, string]>
+            )
+              .map(
+                ([bf, lbl]) =>
+                  `<button type="button" class="stamp-toggle ${gpOpts.banterFrequency === bf ? 'is-selected' : ''}" data-pick-banter="${bf}" data-testid="folio-banter-${bf}">
+                     ${esc(lbl)}
+                   </button>`,
+              )
+              .join('')}
           </div>
           <div class="option-row option-row--spaced">
             ${(
@@ -632,7 +668,7 @@ export function renderParlorFolioModal(
                   />
                 </div>
                 <div class="leather-frame-card__nameplate">${esc(m.name)}</div>
-                <div class="leather-frame-card__badge">${esc(m.badge)} • ${esc(m.species)}</div>
+                <div class="leather-frame-card__badge">${esc(MASCOT_AI_PERSONALITIES[m.id]?.archetypeLabel ?? m.badge)} • ${esc(m.species)}</div>
                 <div class="leather-frame-card__meta">${
                   isSeated
                     ? `★ SEAT ${seatIdx + 1} ACTIVE`
@@ -1002,6 +1038,25 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelector('[data-toggle-highlight-legal]')?.addEventListener('click', () => {
       applyGameplayOpt({ highlightLegalMoves: !gpOpts.highlightLegalMoves });
+    });
+
+    modalRoot.querySelector('[data-toggle-manual-replies]')?.addEventListener('click', () => {
+      const nextManual = !gpOpts.manualTableReplies;
+      ctx.onUpdateConfig({ interactiveTableMode: nextManual });
+      applyGameplayOpt({ manualTableReplies: nextManual });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-banter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ banterFrequency: b.dataset.pickBanter as BanterFrequencyMode });
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-camera]').forEach((b) => {
+      b.addEventListener('click', () => {
+        ctx.onUpdateProfile({ cameraMode: b.dataset.pickCamera as CameraMode });
+        render();
+      });
     });
 
     modalRoot.querySelector('[data-toggle-four-color]')?.addEventListener('click', () => {

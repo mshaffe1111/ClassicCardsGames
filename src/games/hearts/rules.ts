@@ -7,6 +7,7 @@ import {
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Suit } from '../../core/types';
 import { createStandardDeck } from '../go-fish/rules';
+import { getMascotFavoriteSuit, getPersonalityProfile } from '../personalities';
 
 export type HeartsMode = 'classic' | 'jack_diamonds';
 export type PassDirection = 'left' | 'right' | 'across' | 'hold';
@@ -55,6 +56,7 @@ export interface HeartsState {
   phase: 'passing' | 'playing' | 'hand_over' | 'match_over';
   passDirection: PassDirection;
   selectedPassCardIds: string[]; // Human's 0..3 selected cards during 'passing'
+  newlyReceivedPassCardIds?: string[]; // Incoming 3 passed cards highlighted for human on Trick 1
   activePlayerIndex: number;     // 0=Human(South), 1=West, 2=North, 3=East
   leadPlayerIndex: number;
   players: [HeartsPlayer, HeartsPlayer, HeartsPlayer, HeartsPlayer];
@@ -90,6 +92,7 @@ export interface HeartsCpuPublicView {
   difficulty: DifficultyTier;
   myPlayerId: string;
   mySeatIndex: number;
+  mascotId?: MascotId;
   myHand: Card[];
   legalCards: Card[];
   trickNumber: number;
@@ -293,15 +296,34 @@ export function chooseCpuPassThree(
   mode: HeartsMode,
   difficulty: DifficultyTier,
   rng: Prng,
+  mascotId?: MascotId,
 ): [string, string, string] {
   if (difficulty === 'relaxed') {
     const shuffled = rng.shuffle(hand);
     return [shuffled[0].id, shuffled[1].id, shuffled[2].id];
   }
-  // Prioritize shipping A♠, K♠, Q♠ (unless cushioned by 4+ low spades), high Hearts (J..A), and high off-suit A/K to create voids!
+  const profile = getPersonalityProfile(mascotId);
   const spadeCount = hand.filter((c) => c.suit === 'spades').length;
   const suitCounts: Record<Suit, number> = { clubs: 0, diamonds: 0, spades: 0, hearts: 0 };
   for (const c of hand) suitCounts[c.suit] += 1;
+
+  // Rocco Moon-hunt tell: if holding 6+ high control cards (J..A Hearts/Spades + Q♠), pass 3 lowest non-heart losers!
+  const moonControlCount = hand.filter(
+    (c) =>
+      c.id === QUEEN_OF_SPADES_ID ||
+      (c.suit === 'hearts' && c.rank >= 10) ||
+      (c.rank >= 13),
+  ).length;
+  if (profile && profile.gambleAppetite >= 0.85 && moonControlCount >= 6) {
+    const moonDitches = [...hand]
+      .map((c) => ({
+        id: c.id,
+        score:
+          (c.suit === 'hearts' || c.id === QUEEN_OF_SPADES_ID ? -50 : 0) + (20 - c.rank),
+      }))
+      .sort((a, b) => b.score - a.score);
+    return [moonDitches[0].id, moonDitches[1].id, moonDitches[2].id];
+  }
 
   const scored = hand.map((c) => {
     let danger: number = c.rank;
@@ -310,7 +332,16 @@ export function chooseCpuPassThree(
     else if (c.suit === 'hearts' && c.rank >= 11) danger = 22 + c.rank;
     else if (mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID) danger = -30; // Keep J♦ (-10 pts)!
     else if ((c.suit === 'clubs' || c.suit === 'diamonds') && suitCounts[c.suit] <= 2 && c.rank >= 8) {
-      danger += 12; // Short-suit voiding!
+      danger += profile?.id === 'aldous' ? 18 : 12; // Short-suit voiding!
+    }
+    // Barnaby's royalty blindspot: hates passing away his prized Club/Diamond Kings and Aces!
+    if (
+      profile &&
+      profile.faceCardAttachment >= 0.75 &&
+      (c.suit === 'clubs' || c.suit === 'diamonds') &&
+      c.rank >= 13
+    ) {
+      danger -= 15;
     }
     return { id: c.id, danger };
   });
@@ -445,6 +476,7 @@ export function toHeartsCpuPublicView(state: HeartsState, seatIndex: number): He
     difficulty: state.config.difficulty,
     myPlayerId: me.id,
     mySeatIndex: seatIndex,
+    mascotId: me.mascotId,
     myHand: me.hand.map((c) => ({ ...c })),
     legalCards: legal.map((c) => ({ ...c })),
     trickNumber: state.trickNumber,
@@ -480,11 +512,14 @@ export function chooseHeartsCpuCard(
     return legal[rng.nextInt(legal.length)];
   }
 
+  const profile = getPersonalityProfile(view.mascotId);
+  const favSuit = view.mascotId ? getMascotFavoriteSuit(view.mascotId) : undefined;
   const queenGone = view.publicPlayedCards.some((c) => c.id === QUEEN_OF_SPADES_ID);
   const holdsQueen = view.myHand.some((c) => c.id === QUEEN_OF_SPADES_ID);
   const holdsHighDangerSpade = view.myHand.some(
     (c) => c.suit === 'spades' && c.rank >= 13,
   );
+  const myScoreRow = view.playerScores.find((p) => p.id === view.myPlayerId);
   const otherScores = view.playerScores.filter((p) => p.id !== view.myPlayerId);
   const lowestRivalScore = Math.min(...otherScores.map((p) => p.totalScore));
   const moonThreatRival = otherScores.find(
@@ -493,13 +528,44 @@ export function chooseHeartsCpuCard(
       view.playerScores.every((q) => q.id === p.id || q.handRawPoints === 0),
   );
 
+  // Gambler Shoot-the-Moon instinct (Rocco): if no rival has taken points yet and we hold heavy control, press for the Moon!
+  const highControlInHand = view.myHand.filter(
+    (c) => (c.suit === 'hearts' && c.rank >= 11) || c.rank >= 13 || c.id === QUEEN_OF_SPADES_ID,
+  ).length;
+  const huntingOwnMoon = Boolean(
+    profile &&
+      profile.gambleAppetite >= 0.85 &&
+      otherScores.every((p) => p.handRawPoints === 0) &&
+      ((myScoreRow?.handRawPoints ?? 0) >= 5 || (view.trickNumber <= 6 && highControlInHand >= 5)),
+  );
+  if (huntingOwnMoon) {
+    if (view.currentTrick.length === 0) {
+      const winners = [...legal].sort((a, b) => b.rank - a.rank);
+      return winners[0];
+    }
+    const leadS = view.currentTrick[0].card.suit;
+    const highR = view.currentTrick
+      .filter((t) => t.card.suit === leadS)
+      .reduce((m, t) => Math.max(m, t.card.rank), 0);
+    if (legal[0].suit === leadS) {
+      const over = legal.filter((c) => c.rank > highR).sort((a, b) => b.rank - a.rank);
+      if (over.length > 0) return over[0];
+    }
+  }
+
   // Leading a trick — uses knownVoidSuits & leader/moon-stopper awareness without peeking!
   if (view.currentTrick.length === 0) {
+    const isTimidOpening = Boolean(
+      profile && profile.openingTimidityTurns > 0 && view.trickNumber <= profile.openingTimidityTurns,
+    );
     const scored = legal.map((c) => {
       let score = 20 - c.rank; // Prefer low leads that duck safely
+      if (favSuit && c.suit === favSuit) score += 0.4;
       if (c.id === QUEEN_OF_SPADES_ID) score -= 50;
       if (c.suit === 'spades' && c.rank >= 13 && !queenGone) score -= 35;
-      if (c.suit === 'spades' && c.rank <= 11 && !holdsQueen && !queenGone) score += 10; // Smoke Q♠!
+      if (c.suit === 'spades' && c.rank <= 11 && !holdsQueen && !queenGone) {
+        score += isTimidOpening ? -14 : 10; // Clover avoids smoking Q♠ early!
+      }
       if (c.suit === 'hearts') score -= 8;
 
       // Count how many rivals are publicly known VOID in this suit (slough hazard if we hold high cards!)
@@ -569,8 +635,14 @@ export function chooseHeartsCpuCard(
       if (stoppers.length > 0) return stoppers[0];
     }
 
-    // If J♦ (-10) is in the trick with < 8 penalty pts (and no remaining void Q♠ dump risk), try to WIN it!
-    if (hasJackBonus && trickPenalty < 8 && (!remainingVoidDanger || queenGone)) {
+    // If J♦ (-10) is in the trick, try to WIN it! (Mochi gets greedy even under slough danger!)
+    const jackPenaltyCap = profile?.id === 'mochi' ? 12 : 8;
+    const ignoreJackVoidDanger = profile?.id === 'mochi';
+    if (
+      hasJackBonus &&
+      trickPenalty < jackPenaltyCap &&
+      (!remainingVoidDanger || queenGone || ignoreJackVoidDanger)
+    ) {
       const winners = legal.filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID);
       if (winners.length > 0) {
         return winners[winners.length - 1];
@@ -900,7 +972,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       const ids =
         seat === 0
           ? [...next.selectedPassCardIds]
-          : chooseCpuPassThree(p.hand, next.config.mode, next.config.difficulty, rng);
+          : chooseCpuPassThree(p.hand, next.config.mode, next.config.difficulty, rng, p.mascotId);
       for (const id of ids) {
         const ix = p.hand.findIndex((c) => c.id === id);
         if (ix >= 0) outgoing[seat].push(p.hand.splice(ix, 1)[0]);
@@ -912,6 +984,8 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.players[dest].hand = sortHeartsHand([...next.players[dest].hand, ...outgoing[seat]]);
     }
 
+    const senderToHuman = (4 - offset) % 4;
+    next.newlyReceivedPassCardIds = outgoing[senderToHuman].map((c) => c.id);
     next.selectedPassCardIds = [];
     next.phase = 'playing';
     const starter = findTwoOfClubsSeat(next.players);
@@ -943,6 +1017,9 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
 
     const ix = actor.hand.findIndex((c) => c.id === action.cardId);
     const played = actor.hand.splice(ix, 1)[0];
+    if (seatIdx === 0 && next.newlyReceivedPassCardIds) {
+      next.newlyReceivedPassCardIds = undefined;
+    }
 
     if (next.currentTrick.length > 0) {
       const leadSuit = next.currentTrick[0].card.suit;

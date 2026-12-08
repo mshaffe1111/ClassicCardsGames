@@ -11,6 +11,7 @@ import {
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Rank } from '../../core/types';
 import { createStandardDeck } from '../go-fish/rules';
+import { getPersonalityProfile } from '../personalities';
 
 export type WarMode = 'tactical' | 'classic' | 'blitz';
 
@@ -80,6 +81,7 @@ export interface WarState {
 export interface WarCpuPublicView {
   mode: WarMode;
   difficulty: DifficultyTier;
+  mascotId?: MascotId;
   roundNumber: number;
   phase: WarState['phase'];
   warDepth: number;
@@ -187,6 +189,7 @@ export function toWarCpuPublicView(state: WarState): WarCpuPublicView {
   return {
     mode: state.config.mode,
     difficulty: state.config.difficulty,
+    mascotId: cpu.mascotId,
     roundNumber: state.roundNumber,
     phase: state.phase,
     warDepth: state.warDepth,
@@ -209,6 +212,7 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
   if (view.myReserve.length <= 1) {
     return view.myReserve[0];
   }
+  const profile = getPersonalityProfile(view.mascotId);
   const sorted = [...view.myReserve].sort((a, b) => a.rank - b.rank);
   if (view.difficulty === 'relaxed') {
     return view.myReserve[rng.nextInt(view.myReserve.length)];
@@ -216,6 +220,30 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
   if (view.phase === 'in_war_tie' || view.potCount >= 4) {
     return sorted[sorted.length - 1]; // March strongest champion into War!
   }
+
+  // Personality habits in Tactical 3-Card Reserve
+  if (profile) {
+    // Barnaby (proud skipper) & Mochi (impatient instigator) fire Aces & Kings right onto the front line!
+    if ((profile.faceCardAttachment >= 0.75 || profile.paceScale < 0.88) && rng.next() < 0.85) {
+      return sorted[sorted.length - 1];
+    }
+    // Aldous, Vesper & Clover keep Aces/Kings cocked in reserve for 10-card War ambushes
+    if (profile.id === 'aldous' || profile.id === 'vesper' || profile.id === 'clover') {
+      const highest = sorted[sorted.length - 1];
+      const middle = sorted[Math.floor(sorted.length / 2)];
+      if (highest.rank >= 13 && middle.rank >= 8) {
+        return middle;
+      }
+      if (highest.rank < 10) {
+        return sorted[0]; // Sacrifice lowest scout while keeping mid card
+      }
+    }
+    // Rocco fishes for chaotic War ties with mid ranks when holding an Ace/King hammer behind it
+    if (profile.gambleAppetite >= 0.85 && sorted[sorted.length - 1].rank >= 13 && rng.next() < 0.35) {
+      return sorted[Math.floor(sorted.length / 2)];
+    }
+  }
+
   if (view.difficulty === 'master') {
     // Count how many Aces (14) have recently been seen publicly
     const recentAces = view.seenPublicRanks.slice(-16).filter((r) => r === 14).length;

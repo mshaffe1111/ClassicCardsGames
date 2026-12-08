@@ -67,7 +67,7 @@ export type SurfaceAudioTag =
 export type RulePresetId = 'club' | 'classic';
 export type DifficultyTier = 'relaxed' | 'club' | 'master';
 export type TargetScoreMode = 'quick' | 'standard' | 'grand'; // Club: 150/300/500 pts; Classic: 1-hand/15-books/25-books
-export type CameraMode = 'seated' | 'topdown';
+export type CameraMode = 'eye_level' | 'seated' | 'topdown';
 export type HandednessMode = 'right' | 'left';
 export type QualityTier = 'auto' | 'high' | 'balanced' | 'battery';
 
@@ -136,17 +136,19 @@ export interface GoFishConfig {
   layoutMode?: LayoutMode; // default 'L3'
   seed?: number; // present for Daily Challenge or deterministic tests
   isDailyChallenge?: boolean;
+  interactiveHuman?: boolean;
 }
 
 export type TurnPhase =
-  | 'awaiting_ask'      // active player picks opponent + rank (or optional Cap 4th / Call Hook)
-  | 'awaiting_pond_tap' // active player missed ask and autoPond === false
-  | 'resolving'         // animation beat in progress
-  | 'hand_over'         // pond empty & hand emptied or all cards melded; ready for next deal or ceremony
-  | 'match_over';       // targetScore / match condition reached
+  | 'awaiting_ask'         // active player picks opponent + rank (or optional Cap 4th / Call Hook)
+  | 'awaiting_pond_tap'    // active player missed ask and autoPond === false
+  | 'awaiting_human_reply' // rival asked human for a rank; human hands over bundle or calls "Go Fish!"
+  | 'resolving'            // animation beat in progress
+  | 'hand_over'            // pond empty & hand emptied or all cards melded; ready for next deal or ceremony
+  | 'match_over';          // targetScore / match condition reached
 
 export interface GoFishAction {
-  type: 'ASK' | 'CAP_FOURTH' | 'DRAW_POND' | 'START_NEXT_HAND';
+  type: 'ASK' | 'CAP_FOURTH' | 'DRAW_POND' | 'HUMAN_REPLY_ASK' | 'SLAM_MELD' | 'START_NEXT_HAND';
   actorId: string;
   targetId?: string;
   rank?: Rank;
@@ -247,6 +249,12 @@ export interface GameState {
   lastAskedRank?: Rank;
   lastAskedTargetId?: string;
   pendingWishBonus?: boolean;
+  pendingHumanReply?: {
+    askerId: string;
+    askerName: string;
+    rank: Rank;
+    callHook: boolean;
+  };
   activeTell?: RackTell;
   bannerTone: 'neutral' | 'positive' | 'warning' | 'hook' | 'celebration';
   bannerActor: string;

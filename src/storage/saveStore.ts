@@ -16,6 +16,7 @@ export const SAVE_STORAGE_KEY = 'the_classics_save_v1';
 export type GamePace = 'relaxed' | 'normal' | 'fast';
 export type GamePaceMode = GamePace;
 export type PreferredSortMode = 'melds' | 'rank' | 'suit';
+export type BanterFrequencyMode = 'lively' | 'balanced' | 'quiet';
 
 export interface GameplayOptions {
   handedness: HandednessMode;
@@ -23,6 +24,8 @@ export interface GameplayOptions {
   highlightLegalMoves: boolean;
   fourColorSuitMode: boolean;
   preferredSortMode: PreferredSortMode;
+  banterFrequency: BanterFrequencyMode;
+  manualTableReplies: boolean;
 }
 
 export interface ResolvedGameplayOptions extends GameplayOptions {
@@ -47,6 +50,8 @@ export const DEFAULT_GAMEPLAY_OPTIONS: Readonly<GameplayOptions> = {
   highlightLegalMoves: true,
   fourColorSuitMode: false,
   preferredSortMode: 'melds',
+  banterFrequency: 'lively',
+  manualTableReplies: false,
 };
 
 export function normalizeHandedness(
@@ -73,6 +78,14 @@ export function normalizePreferredSortMode(
   return fallback;
 }
 
+export function normalizeBanterFrequency(
+  val: unknown,
+  fallback: BanterFrequencyMode = DEFAULT_GAMEPLAY_OPTIONS.banterFrequency,
+): BanterFrequencyMode {
+  if (val === 'lively' || val === 'balanced' || val === 'quiet') return val;
+  return fallback;
+}
+
 export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions {
   const rec =
     rawProfile && typeof rawProfile === 'object'
@@ -93,6 +106,14 @@ export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions 
       rec.preferredSortMode,
       DEFAULT_GAMEPLAY_OPTIONS.preferredSortMode,
     ),
+    banterFrequency: normalizeBanterFrequency(
+      rec.banterFrequency,
+      DEFAULT_GAMEPLAY_OPTIONS.banterFrequency,
+    ),
+    manualTableReplies:
+      typeof rec.manualTableReplies === 'boolean'
+        ? rec.manualTableReplies
+        : DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
   };
 }
 
@@ -166,6 +187,14 @@ export function getPreferredSortMode(save?: SaveState | null): PreferredSortMode
   return getGameplayOptions(save).preferredSortMode;
 }
 
+export function getBanterFrequency(save?: SaveState | null): BanterFrequencyMode {
+  return getGameplayOptions(save).banterFrequency;
+}
+
+export function getManualTableReplies(save?: SaveState | null): boolean {
+  return getGameplayOptions(save).manualTableReplies;
+}
+
 let memoryFallbackSave: ExtendedSaveState | null = null;
 let writeErrorFallbackSave: ExtendedSaveState | null = null;
 let writeErrorStorageRef: Storage | null = null;
@@ -177,7 +206,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
     profile: {
       playerName: 'You',
       handedness: DEFAULT_GAMEPLAY_OPTIONS.handedness,
-      cameraMode: 'seated',
+      cameraMode: 'eye_level',
       qualityTier: 'auto',
       jumboIndex: true,
       autoPond: true,
@@ -185,6 +214,8 @@ export function createDefaultSaveState(): ExtendedSaveState {
       highlightLegalMoves: DEFAULT_GAMEPLAY_OPTIONS.highlightLegalMoves,
       fourColorSuitMode: DEFAULT_GAMEPLAY_OPTIONS.fourColorSuitMode,
       preferredSortMode: DEFAULT_GAMEPLAY_OPTIONS.preferredSortMode,
+      banterFrequency: DEFAULT_GAMEPLAY_OPTIONS.banterFrequency,
+      manualTableReplies: DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
     },
     audio: {
       musicVolume: 0.55,
@@ -316,7 +347,12 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     profile: {
       playerName,
       handedness: normalizedOptions.handedness,
-      cameraMode: rawProfile.cameraMode === 'topdown' ? 'topdown' : 'seated',
+      cameraMode:
+        rawProfile.cameraMode === 'topdown'
+          ? 'topdown'
+          : rawProfile.cameraMode === 'seated'
+            ? 'seated'
+            : 'eye_level',
       layoutMode:
         rawProfile.layoutMode === 'L1' ||
         rawProfile.layoutMode === 'L2' ||
@@ -337,6 +373,8 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       highlightLegalMoves: normalizedOptions.highlightLegalMoves,
       fourColorSuitMode: normalizedOptions.fourColorSuitMode,
       preferredSortMode: normalizedOptions.preferredSortMode,
+      banterFrequency: normalizedOptions.banterFrequency,
+      manualTableReplies: normalizedOptions.manualTableReplies,
       customCardBackId:
         typeof rawProfile.customCardBackId === 'string' ? rawProfile.customCardBackId : undefined,
       customTableClothId:
@@ -425,6 +463,8 @@ const EXTENDED_OPTION_KEYS = [
   'highlightLegalMoves',
   'fourColorSuitMode',
   'preferredSortMode',
+  'banterFrequency',
+  'manualTableReplies',
 ] as const;
 
 /**

@@ -396,24 +396,24 @@ interface BackdropCropSpec {
 
 function resolveBackdropCropSpec(url: string): BackdropCropSpec {
   if (url.includes('park_bench')) {
-    return { srcTop: 0.00, srcBottom: 0.78, zenithTint: '#25331C', midTint: '#3D512E', baseTint: '#28251A' };
+    return { srcTop: 0.00, srcBottom: 0.85, zenithTint: '#25331C', midTint: '#3D512E', baseTint: '#28251A' };
   }
   if (url.includes('kitchen_morning')) {
-    return { srcTop: 0.00, srcBottom: 0.72, zenithTint: '#4E3C2A', midTint: '#7A5F42', baseTint: '#3A2A1D' };
+    return { srcTop: 0.00, srcBottom: 0.84, zenithTint: '#4E3C2A', midTint: '#7A5F42', baseTint: '#3A2A1D' };
   }
   if (url.includes('aquarium')) {
-    return { srcTop: 0.00, srcBottom: 0.74, zenithTint: '#0A2430', midTint: '#14495C', baseTint: '#0D1E26' };
+    return { srcTop: 0.00, srcBottom: 0.82, zenithTint: '#0A2430', midTint: '#14495C', baseTint: '#0D1E26' };
   }
   if (url.includes('hearth_lobby')) {
-    return { srcTop: 0.00, srcBottom: 0.71, zenithTint: '#1E120C', midTint: '#3B2216', baseTint: '#21130D' };
+    return { srcTop: 0.00, srcBottom: 0.78, zenithTint: '#1E120C', midTint: '#3B2216', baseTint: '#21130D' };
   }
   if (url.includes('conservatory')) {
-    return { srcTop: 0.02, srcBottom: 0.85, zenithTint: '#281912', midTint: '#4B2E1E', baseTint: '#241610' };
+    return { srcTop: 0.00, srcBottom: 0.89, zenithTint: '#281912', midTint: '#4B2E1E', baseTint: '#241610' };
   }
   if (url.includes('pullman')) {
-    return { srcTop: 0.00, srcBottom: 0.88, zenithTint: '#1B110D', midTint: '#2B3342', baseTint: '#1D120E' };
+    return { srcTop: 0.00, srcBottom: 0.92, zenithTint: '#1B110D', midTint: '#2B3342', baseTint: '#1D120E' };
   }
-  return { srcTop: 0.00, srcBottom: 0.77, zenithTint: '#1C110D', midTint: '#3A1F18', baseTint: '#1E120E' };
+  return { srcTop: 0.00, srcBottom: 0.86, zenithTint: '#1C110D', midTint: '#3A1F18', baseTint: '#1E120E' };
 }
 
 /**
@@ -500,8 +500,9 @@ function createRoomFloorGeometry(cols = 56, rows = 18): THREE.BufferGeometry {
 }
 
 function createProsceniumBackdropGeometry(cols = 64): THREE.BufferGeometry {
-  const yBot = FLOOR_Y + 0.11; // -0.63m (tucked cleanly behind & below top of 3D baseboard/curb!)
-  const yTop = 0.86;
+  // Full 2.52m architectural ceiling height (-0.66m .. +1.86m -> true 16:9 room proportion across seated eye-level & free-look orbit!)
+  const yBot = FLOOR_Y + 0.08;
+  const yTop = 1.86;
   const vertCount = (cols + 1) * 2;
   const pos = new Float32Array(vertCount * 3);
   const norm = new Float32Array(vertCount * 3);
@@ -515,8 +516,8 @@ function createProsceniumBackdropGeometry(cols = 64): THREE.BufferGeometry {
 
     const bx = wpt.x - wpt.nx * 0.024;
     const bz = wpt.z - wpt.nz * 0.024;
-    const tx = wpt.x - wpt.nx * 0.34;
-    const tz = wpt.z - wpt.nz * 0.34;
+    const tx = wpt.x - wpt.nx * 0.16;
+    const tz = wpt.z - wpt.nz * 0.16;
 
     const bi = i * 2;
     const ti = bi + 1;
@@ -748,6 +749,14 @@ export class WorldTableStageController {
   private currentBackdropUrl = '';
   private currentBackdropIsFallback = false;
   private pendingBackdropUrl = '';
+  private readonly backdropTimeUniform = { value: 0 };
+  private readonly backdropWorldKindUniform = { value: 0 };
+  private readonly tableAmbianceMesh: THREE.Mesh;
+  private readonly tableAmbianceTimeUniform = { value: 0 };
+  private readonly tableAmbianceKindUniform = { value: 0 };
+  private readonly tableSteamMesh: THREE.Mesh;
+  private readonly tableSteamTimeUniform = { value: 0 };
+  private readonly tableSteamModeUniform = { value: 0 }; // 0=hidden, 1=mug steam, 2=candle flame halo
 
   // Lit, shadow-receiving 3D architectural room floor + rectangular parlor rug + multi-leg contact AO + 3D wainscoting/balustrade!
   private floorMesh: THREE.Mesh;
@@ -806,15 +815,282 @@ export class WorldTableStageController {
     parentScene.add(this.root);
     this.root.add(this.controlProxies);
 
-    // 1. Opaque Depth-Writing 3-Wall Filleted Scenic Vista Proscenium (tucked cleanly behind 3D baseboard/terrace curb — ZERO floor overwrite, ZERO circular fishbowl warp!)
+    // 1. Opaque Depth-Writing 3-Wall Filleted Scenic Vista Proscenium with Real-Time Venue Ambiance Shader!
     const prosceniumGeom = createProsceniumBackdropGeometry(64);
     const prosceniumMat = new THREE.MeshBasicMaterial({
       color: '#FFFFFF',
       side: THREE.FrontSide,
       depthWrite: true,
     });
+    prosceniumMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uVistaTime = this.backdropTimeUniform;
+      shader.uniforms.uVistaWorldKind = this.backdropWorldKindUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec2 vVistaUv;`)
+        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvVistaUv = uv;`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uVistaTime;
+           uniform float uVistaWorldKind;
+           varying vec2 vVistaUv;
+           float vistaHash(vec2 p) {
+             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+           }`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+             vec2 vistaUv = vVistaUv;
+             float wk = uVistaWorldKind;
+             // 0: Park Bench — breeze-swaying upper willow canopy & subtle lower pond water shimmer (never warping boathouse!)
+             if (abs(wk - 0.0) < 0.4) {
+               float canopyMask = smoothstep(0.64, 0.82, vistaUv.y)
+                 + smoothstep(0.42, 0.64, vistaUv.y) * (1.0 - smoothstep(0.12, 0.24, vistaUv.x) * (1.0 - smoothstep(0.78, 0.90, vistaUv.x)));
+               vistaUv.x += sin(uVistaTime * 1.25 + vistaUv.y * 8.0 + vistaUv.x * 5.0) * 0.0022 * clamp(canopyMask, 0.0, 1.0);
+               float pondMask = smoothstep(0.30, 0.38, vistaUv.x) * (1.0 - smoothstep(0.78, 0.86, vistaUv.x))
+                              * smoothstep(0.15, 0.19, vistaUv.y) * (1.0 - smoothstep(0.24, 0.28, vistaUv.y));
+               vistaUv.x += sin(vistaUv.y * 170.0 + uVistaTime * 2.5) * 0.00065 * pondMask;
+             }
+             // 3: Conservatory Hearth — dancing flame heat-shimmer inside left stone fireplace + breezy right garden leaves
+             if (abs(wk - 3.0) < 0.4) {
+               float fireZone = smoothstep(0.08, 0.14, vistaUv.x) * (1.0 - smoothstep(0.25, 0.31, vistaUv.x))
+                              * smoothstep(0.08, 0.14, vistaUv.y) * (1.0 - smoothstep(0.38, 0.46, vistaUv.y));
+               vistaUv.x += sin(vistaUv.y * 52.0 - uVistaTime * 7.8) * 0.0024 * fireZone;
+               vistaUv.y += cos(vistaUv.x * 46.0 - uVistaTime * 6.4) * 0.0020 * fireZone;
+               float gardenMask = smoothstep(0.70, 0.78, vistaUv.x) * smoothstep(0.24, 0.40, vistaUv.y) * (1.0 - smoothstep(0.76, 0.86, vistaUv.y));
+               vistaUv.x += sin(uVistaTime * 1.5 + vistaUv.y * 9.0) * 0.0018 * gardenMask;
+             }
+             // 2: Aquarium Gallery — gentle underwater refraction ripple across turquoise tank arches
+             if (abs(wk - 2.0) < 0.4) {
+               float tankArch = smoothstep(0.20, 0.32, vistaUv.y) * smoothstep(0.16, 0.24, vistaUv.x) * (1.0 - smoothstep(0.76, 0.84, vistaUv.x));
+               vistaUv.x += sin(vistaUv.y * 28.0 + uVistaTime * 1.4) * 0.0014 * tankArch;
+             }
+             vec4 sampledDiffuseColor = texture2D(map, vistaUv);
+
+             // Additive / blended living environmental lighting & motion effects per venue:
+             if (abs(wk - 0.0) < 0.4) {
+               // Park pond sun-glint sparkles confined strictly to the water band below boathouse
+               float pondMask = smoothstep(0.30, 0.38, vVistaUv.x) * (1.0 - smoothstep(0.78, 0.86, vVistaUv.x))
+                              * smoothstep(0.15, 0.19, vVistaUv.y) * (1.0 - smoothstep(0.24, 0.28, vVistaUv.y));
+               float glintWave = sin(vVistaUv.x * 165.0 + uVistaTime * 2.2) * cos(vVistaUv.y * 240.0 - uVistaTime * 2.7);
+               float sparkle = pow(max(0.0, glintWave), 10.0) * pondMask;
+               sampledDiffuseColor.rgb += vec3(1.0, 0.93, 0.70) * sparkle * 0.38;
+               float sunPulse = 0.5 + 0.5 * sin(uVistaTime * 0.75 + vVistaUv.x * 3.0);
+               sampledDiffuseColor.rgb *= 1.0 + sunPulse * 0.04 * smoothstep(0.40, 0.90, vVistaUv.y);
+             } else if (abs(wk - 1.0) < 0.4) {
+               // Grandma's Kitchen: swinging brass wall-clock pendulum + rising kettle steam + morning sunbeam breath
+               vec2 pendPivot = vec2(0.494, 0.695);
+               float swing = sin(uVistaTime * 3.14159) * 0.011;
+               vec2 bobPos = vec2(pendPivot.x + swing, 0.635);
+               float bobDist = length((vVistaUv - bobPos) * vec2(1.8, 1.0));
+               float inClockBox = smoothstep(0.476, 0.482, vVistaUv.x) * (1.0 - smoothstep(0.506, 0.512, vVistaUv.x))
+                                * smoothstep(0.615, 0.625, vVistaUv.y) * (1.0 - smoothstep(0.680, 0.692, vVistaUv.y));
+               float bobGlow = (1.0 - smoothstep(0.003, 0.009, bobDist)) * inClockBox;
+               sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, vec3(0.96, 0.80, 0.42), bobGlow * 0.85);
+               // Rising copper-kettle steam plume
+               float steamX = (vVistaUv.x - 0.745 - sin(vVistaUv.y * 22.0 - uVistaTime * 2.4) * 0.008) / 0.032;
+               float steamY = clamp((vVistaUv.y - 0.46) / 0.24, 0.0, 1.0);
+               float steamWisp = exp(-steamX * steamX * 1.8) * sin(steamY * 3.14159)
+                               * (0.55 + 0.45 * sin(vVistaUv.y * 34.0 - uVistaTime * 3.2));
+               sampledDiffuseColor.rgb += vec3(1.0, 0.97, 0.90) * max(0.0, steamWisp) * 0.16;
+               // Morning lace-window sunbeam breath
+               float windowSun = smoothstep(0.12, 0.44, 1.0 - abs(vVistaUv.x - 0.27)) * smoothstep(0.32, 0.86, vVistaUv.y);
+               sampledDiffuseColor.rgb += vec3(1.0, 0.92, 0.74) * windowSun * (0.03 + 0.03 * sin(uVistaTime * 0.85));
+             } else if (abs(wk - 2.0) < 0.4) {
+               // Aquarium Gallery: sweeping underwater caustic light shafts + gliding pelagic fish silhouettes
+               float isCyanWater = clamp((sampledDiffuseColor.b - sampledDiffuseColor.r) * 2.4, 0.0, 1.0)
+                                 * smoothstep(0.18, 0.30, vVistaUv.y);
+               float rayA = sin((vVistaUv.x * 19.0 + vVistaUv.y * 5.5) - uVistaTime * 1.15);
+               float rayB = cos((vVistaUv.x * 29.0 - vVistaUv.y * 7.2) + uVistaTime * 0.85);
+               float caustics = pow(max(0.0, rayA * 0.5 + rayB * 0.5), 3.0) * isCyanWater;
+               sampledDiffuseColor.rgb += vec3(0.38, 0.92, 1.0) * caustics * 0.22;
+               // Gliding school of 3 pelagic fish silhouettes behind the bronze tank arches
+               for (int fi = 0; fi < 3; fi++) {
+                 float fIdx = float(fi);
+                 float fx = fract(0.20 + fIdx * 0.27 + uVistaTime * (0.022 + fIdx * 0.005)) * 0.62 + 0.19;
+                 float fy = 0.46 + fIdx * 0.11 + sin(uVistaTime * 0.9 + fIdx * 2.1) * 0.018;
+                 vec2 fd = (vVistaUv - vec2(fx, fy)) / vec2(0.020, 0.0065);
+                 float body = 1.0 - smoothstep(0.65, 1.05, length(fd));
+                 sampledDiffuseColor.rgb = mix(sampledDiffuseColor.rgb, sampledDiffuseColor.rgb * 0.56, body * isCyanWater * 0.62);
+               }
+             } else if (abs(wk - 3.0) < 0.4) {
+               // Conservatory Hearth: crackling fire flicker & rising embers on left + warm hearth bounce
+               float fireFlicker = 0.55 + 0.25 * sin(uVistaTime * 8.3) + 0.20 * cos(uVistaTime * 13.7 + 1.1);
+               float hearthRegion = smoothstep(0.06, 0.13, vVistaUv.x) * (1.0 - smoothstep(0.24, 0.32, vVistaUv.x))
+                                  * smoothstep(0.08, 0.14, vVistaUv.y) * (1.0 - smoothstep(0.36, 0.45, vVistaUv.y));
+               float warmPixel = clamp((sampledDiffuseColor.r - sampledDiffuseColor.b) * 2.2, 0.15, 1.0);
+               sampledDiffuseColor.rgb += vec3(1.0, 0.46, 0.10) * hearthRegion * warmPixel * fireFlicker * 0.32;
+               // Subtle warm hearth bounce across left room stonework & bookshelves
+               float hearthBounce = (1.0 - smoothstep(0.08, 0.52, vVistaUv.x)) * (1.0 - smoothstep(0.10, 0.68, vVistaUv.y));
+               sampledDiffuseColor.rgb += vec3(1.0, 0.52, 0.18) * hearthBounce * (fireFlicker - 0.45) * 0.11;
+             } else if (abs(wk - 4.0) < 0.4) {
+               // Rainy Orient Express Pullman: trickling rain streaks on compartment glass + passing distant lantern bokeh + warm sconce
+               float inPane = smoothstep(0.49, 0.52, vVistaUv.x) * (1.0 - smoothstep(0.86, 0.89, vVistaUv.x))
+                            * smoothstep(0.11, 0.15, vVistaUv.y) * (1.0 - smoothstep(0.86, 0.90, vVistaUv.y));
+               float isCoolGlass = clamp((sampledDiffuseColor.b - sampledDiffuseColor.r * 0.82) * 3.2, 0.0, 1.0) * inPane;
+               // Multi-column trickling rain streaks
+               float colA = floor(vVistaUv.x * 115.0);
+               float speedA = 0.22 + vistaHash(vec2(colA, 1.0)) * 0.28;
+               float dropY = fract(vVistaUv.y + uVistaTime * speedA + vistaHash(vec2(colA, 2.0)));
+               float colCenter = (colA + 0.5) / 115.0;
+               float dxStreak = abs(vVistaUv.x - colCenter) * 115.0;
+               float streak = (1.0 - smoothstep(0.08, 0.36, dxStreak))
+                            * smoothstep(0.0, 0.12, dropY) * (1.0 - smoothstep(0.12, 0.55, dropY));
+               // Secondary finer rain layer
+               float colB = floor(vVistaUv.x * 190.0 + 0.4);
+               float dropYB = fract(vVistaUv.y + uVistaTime * (0.34 + vistaHash(vec2(colB, 4.0)) * 0.30) + vistaHash(vec2(colB, 5.0)));
+               float streakB = (1.0 - smoothstep(0.10, 0.42, abs((vVistaUv.x * 190.0 + 0.4) - (colB + 0.5))))
+                             * smoothstep(0.0, 0.08, dropYB) * (1.0 - smoothstep(0.08, 0.38, dropYB));
+               sampledDiffuseColor.rgb += vec3(0.68, 0.84, 1.0) * (streak * 0.30 + streakB * 0.20) * isCoolGlass;
+
+               // Passing distant warm station/village lantern lights drifting outside the moving train!
+               for (int li = 0; li < 3; li++) {
+                 float lIdx = float(li);
+                 float lx = 0.88 - fract(uVistaTime * (0.045 + lIdx * 0.011) + lIdx * 0.33) * 0.42;
+                 float ly = 0.28 + lIdx * 0.075 + sin(lIdx * 3.7) * 0.03;
+                 float dLantern = length((vVistaUv - vec2(lx, ly)) * vec2(1.35, 1.0));
+                 float bokeh = pow(max(0.0, 1.0 - dLantern / 0.048), 2.2);
+                 sampledDiffuseColor.rgb += vec3(1.0, 0.72, 0.32) * bokeh * isCoolGlass * 0.34;
+               }
+               // Warm silk compartment wall-lamp breath
+               float sconceDist = length((vVistaUv - vec2(0.28, 0.58)) * vec2(1.3, 1.0));
+               float sconcePulse = 0.5 + 0.5 * sin(uVistaTime * 3.1);
+               sampledDiffuseColor.rgb += vec3(1.0, 0.76, 0.38) * max(0.0, 1.0 - sconceDist / 0.18) * (0.04 + 0.04 * sconcePulse);
+             } else if (abs(wk - 5.0) < 0.4) {
+               // Velvet Parlor Club: warm flickering candelabras & fringed library chandeliers
+               float flicker = 0.5 + 0.3 * sin(uVistaTime * 6.8) + 0.2 * cos(uVistaTime * 11.4);
+               float chandDist = length((vVistaUv - vec2(0.50, 0.74)) * vec2(1.2, 1.4));
+               float leftSconce = length((vVistaUv - vec2(0.28, 0.56)) * vec2(1.6, 1.1));
+               float rightSconce = length((vVistaUv - vec2(0.70, 0.56)) * vec2(1.6, 1.1));
+               float glowMask = max(0.0, 1.0 - chandDist / 0.28)
+                              + max(0.0, 1.0 - leftSconce / 0.14) * 0.7
+                              + max(0.0, 1.0 - rightSconce / 0.14) * 0.7;
+               sampledDiffuseColor.rgb += vec3(1.0, 0.76, 0.38) * glowMask * (flicker - 0.35) * 0.14;
+             }
+
+             diffuseColor *= sampledDiffuseColor;
+           #endif`,
+        );
+    };
     this.backdropMesh = new THREE.Mesh(prosceniumGeom, prosceniumMat);
     this.root.add(this.backdropMesh);
+
+    // 1A-2. Real-Time 3D Tabletop Ambiance Projection (swaying oak-leaf dapple, aquarium slate caustics, or warm hearth/candle table glow!)
+    const ambGeom = new THREE.PlaneGeometry(1.55, 1.12);
+    ambGeom.rotateX(-Math.PI * 0.5);
+    const ambMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: {
+        uTime: this.tableAmbianceTimeUniform,
+        uKind: this.tableAmbianceKindUniform,
+      },
+      vertexShader: `
+        varying vec2 vAmbUv;
+        void main() {
+          vAmbUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uKind;
+        varying vec2 vAmbUv;
+        void main() {
+          vec2 c = vAmbUv - 0.5;
+          float radial = 1.0 - smoothstep(0.24, 0.50, length(c));
+          vec3 col = vec3(0.0);
+          float alpha = 0.0;
+          if (abs(uKind - 0.0) < 0.4) {
+            // Park Bench: gently swaying dappled tree-canopy sunlight spots across cedar planks
+            float d1 = sin(vAmbUv.x * 13.0 + uTime * 0.95 + sin(vAmbUv.y * 9.0 + uTime * 0.7));
+            float d2 = cos(vAmbUv.y * 15.0 - uTime * 0.82 + cos(vAmbUv.x * 11.0));
+            float dapple = smoothstep(0.18, 0.88, d1 * 0.5 + d2 * 0.5);
+            col = vec3(1.0, 0.90, 0.62);
+            alpha = dapple * radial * 0.085;
+          } else if (abs(uKind - 2.0) < 0.4) {
+            // Aquarium Slate: undulating underwater turquoise caustic web across dark slate
+            float w1 = sin(vAmbUv.x * 18.0 + uTime * 1.25 + cos(vAmbUv.y * 14.0 - uTime * 0.9));
+            float w2 = cos(vAmbUv.y * 20.0 + uTime * 1.05 - sin(vAmbUv.x * 16.0 + uTime * 0.8));
+            float web = pow(max(0.0, w1 * 0.5 + w2 * 0.5), 2.4);
+            col = vec3(0.32, 0.88, 1.0);
+            alpha = web * radial * 0.11;
+          } else if (abs(uKind - 3.0) < 0.4) {
+            // Conservatory Hearth: warm dancing firelight bounce from left fireplace across mahogany rail
+            float fl = 0.55 + 0.25 * sin(uTime * 8.1) + 0.20 * cos(uTime * 13.3);
+            float leftBias = smoothstep(0.75, 0.05, vAmbUv.x) * radial;
+            col = vec3(1.0, 0.54, 0.18);
+            alpha = leftBias * fl * 0.095;
+          } else if (abs(uKind - 5.0) < 0.4 || abs(uKind - 4.0) < 0.4 || abs(uKind - 1.0) < 0.4) {
+            // Velvet Club / Pullman / Kitchen: warm breathing table lamp / sunbeam warmth
+            float pulse = 0.65 + 0.35 * sin(uTime * 4.2);
+            col = vec3(1.0, 0.78, 0.42);
+            alpha = radial * pulse * 0.048;
+          }
+          gl_FragColor = vec4(col, alpha);
+        }
+      `,
+    });
+    this.tableAmbianceMesh = new THREE.Mesh(ambGeom, ambMat);
+    this.tableAmbianceMesh.position.set(0, 0.0028, -0.05);
+    this.tableAmbianceMesh.renderOrder = 2;
+    this.root.add(this.tableAmbianceMesh);
+
+    // 1A-3. 3D Curling Parlor Mug Steam / Flickering Brass Candle Halo on Outer Table Corner
+    const steamGeom = new THREE.PlaneGeometry(0.18, 0.28);
+    const steamMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      uniforms: {
+        uTime: this.tableSteamTimeUniform,
+        uMode: this.tableSteamModeUniform,
+      },
+      vertexShader: `
+        varying vec2 vStUv;
+        void main() {
+          vStUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        uniform float uMode;
+        varying vec2 vStUv;
+        void main() {
+          if (uMode < 0.5) discard;
+          if (uMode < 1.5) {
+            // Curling rising hot tea/coffee steam wisps
+            float h = vStUv.y;
+            float curlA = sin(h * 11.0 - uTime * 2.35) * 0.13 * h;
+            float curlB = cos(h * 16.0 - uTime * 3.1 + 1.4) * 0.11 * h;
+            float dxA = (vStUv.x - 0.5 - curlA) / (0.11 + h * 0.16);
+            float dxB = (vStUv.x - 0.5 - curlB) / (0.10 + h * 0.18);
+            float env = sin(h * 3.14159) * (1.0 - h * 0.35);
+            float wisp = (exp(-dxA * dxA * 2.4) * 0.65 + exp(-dxB * dxB * 2.6) * 0.55)
+                       * env * (0.68 + 0.32 * sin(h * 18.0 - uTime * 3.6));
+            gl_FragColor = vec4(1.0, 0.96, 0.88, clamp(wisp * 0.28, 0.0, 0.32));
+          } else {
+            // Live flickering warm parlor candle flame + amber halo
+            vec2 fc = vec2(0.5 + sin(uTime * 9.5) * 0.025, 0.24);
+            vec2 d = (vStUv - fc) / vec2(0.09, 0.18 + sin(uTime * 13.0) * 0.02);
+            float core = max(0.0, 1.0 - length(d));
+            float halo = max(0.0, 1.0 - length((vStUv - fc) * vec2(1.4, 1.1)) / 0.46);
+            vec3 c = mix(vec3(1.0, 0.55, 0.14), vec3(1.0, 0.96, 0.76), pow(core, 1.8));
+            float a = pow(core, 1.6) * 0.85 + pow(halo, 2.2) * 0.26;
+            gl_FragColor = vec4(c, clamp(a, 0.0, 0.92));
+          }
+        }
+      `,
+    });
+    this.tableSteamMesh = new THREE.Mesh(steamGeom, steamMat);
+    this.tableSteamMesh.position.set(0.54, 0.15, -0.22);
+    this.tableSteamMesh.renderOrder = 5;
+    this.root.add(this.tableSteamMesh);
 
     // 1B. Real Lit, Shadow-Receiving 3D Architectural Room Floor at y = -0.74m (rectilinear UVs, bounded precisely at room walls!)
     const floorGeom = createRoomFloorGeometry(56, 18);
@@ -1355,9 +1631,9 @@ export class WorldTableStageController {
         ctx.fillStyle = crop.zenithTint;
         ctx.fillRect(0, 0, outW, outH);
 
-        const vistaTopY = Math.round(outH * 0.26);
+        const vistaTopY = Math.round(outH * 0.06);
         const vistaH = outH - vistaTopY;
-        const centerX = Math.round(outW * 0.10);
+        const centerX = Math.round(outW * 0.08);
         const centerW = outW - centerX * 2;
         const sideSrcW = Math.max(8, Math.round(img.width * 0.06));
         const topBandSrcH = Math.max(4, Math.round(sh * 0.025));
@@ -1499,6 +1775,46 @@ export class WorldTableStageController {
     }
 
     this.activeWorldId = canonical;
+    const worldKindIndex =
+      canonical === 'park_bench'
+        ? 0
+        : canonical === 'kitchen_morning'
+          ? 1
+          : canonical === 'aquarium_slate'
+            ? 2
+            : canonical === 'conservatory_hearth'
+              ? 3
+              : canonical === 'pullman_express'
+                ? 4
+                : 5;
+    this.backdropWorldKindUniform.value = worldKindIndex;
+    this.tableAmbianceKindUniform.value = worldKindIndex;
+    if (
+      canonical === 'kitchen_morning' ||
+      canonical === 'conservatory_hearth' ||
+      canonical === 'pullman_express' ||
+      canonical === 'park_bench'
+    ) {
+      this.tableSteamModeUniform.value = 1;
+      this.tableSteamMesh.visible = true;
+      // Aligned directly over the actual 3D porcelain teacup / mug on each venue table!
+      if (canonical === 'conservatory_hearth') {
+        this.tableSteamMesh.position.set(0.49, 0.17, 0.02);
+      } else if (canonical === 'kitchen_morning') {
+        this.tableSteamMesh.position.set(0.57, 0.17, 0.04);
+      } else if (canonical === 'park_bench') {
+        this.tableSteamMesh.position.set(0.60, 0.15, 0.04);
+      } else {
+        this.tableSteamMesh.position.set(-0.52, 0.16, -0.22);
+      }
+    } else if (canonical === 'velvet_club') {
+      this.tableSteamModeUniform.value = 2;
+      this.tableSteamMesh.visible = true;
+      this.tableSteamMesh.position.set(-0.52, 0.11, -0.18);
+    } else {
+      this.tableSteamModeUniform.value = 0;
+      this.tableSteamMesh.visible = false;
+    }
     this.setBackdropOverride(spec.backdropUrl);
     this.applyFloorAndRoomStage(this.floorWorldOverride ?? canonical);
 
@@ -1926,15 +2242,19 @@ export class WorldTableStageController {
   }
 
   public update(elapsedSec: number, deltaSec: number): void {
+    this.backdropTimeUniform.value = elapsedSec;
+    this.tableAmbianceTimeUniform.value = elapsedSec;
+    this.tableSteamTimeUniform.value = elapsedSec;
+
     if (this.particles.visible) {
       const posAttr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
       const isBubbles = this.activeWorldId === 'aquarium_slate';
       for (let i = 0; i < posAttr.count; i += 1) {
         let y = posAttr.getY(i);
         let x = posAttr.getX(i);
-        y += (isBubbles ? 0.14 : 0.03) * deltaSec;
-        x += Math.sin(elapsedSec * 0.8 + i) * 0.015 * deltaSec;
-        if (y > 1.85) y = 0.10;
+        y += (isBubbles ? 0.16 : 0.032) * deltaSec;
+        x += Math.sin(elapsedSec * 0.85 + i) * 0.018 * deltaSec;
+        if (y > 1.85) y = 0.08;
         posAttr.setXY(i, x, y);
       }
       posAttr.needsUpdate = true;
@@ -1946,7 +2266,10 @@ export class WorldTableStageController {
 
     if (this.activeWorldId === 'conservatory_hearth') {
       const bm = this.beamMesh.material as THREE.MeshBasicMaterial;
-      bm.opacity = 0.068 + Math.sin(elapsedSec * 5.3) * 0.014;
+      bm.opacity = 0.072 + Math.sin(elapsedSec * 5.3) * 0.018;
+    } else if (this.activeWorldId === 'aquarium_slate') {
+      const bm = this.beamMesh.material as THREE.MeshBasicMaterial;
+      bm.opacity = 0.068 + Math.sin(elapsedSec * 1.8) * 0.016;
     }
   }
 
@@ -1974,6 +2297,10 @@ export class WorldTableStageController {
     this.backdropMesh.geometry.dispose();
     (this.backdropMesh.material as THREE.Material).dispose();
     this.backdropTexture?.dispose();
+    this.tableAmbianceMesh.geometry.dispose();
+    (this.tableAmbianceMesh.material as THREE.Material).dispose();
+    this.tableSteamMesh.geometry.dispose();
+    (this.tableSteamMesh.material as THREE.Material).dispose();
     this.floorMesh.geometry.dispose();
     (this.floorMesh.material as THREE.Material).dispose();
     this.rugMesh.geometry.dispose();

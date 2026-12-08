@@ -133,6 +133,9 @@ export class GoFishSession {
   }
 
   isHumanTurn(): boolean {
+    if (this.state.phase === 'awaiting_human_reply') {
+      return true;
+    }
     const active = this.getActivePlayer();
     return (
       Boolean(active?.isHuman) &&
@@ -141,6 +144,9 @@ export class GoFishSession {
   }
 
   isCpuTurn(): boolean {
+    if (this.state.phase === 'awaiting_human_reply') {
+      return false;
+    }
     const active = this.getActivePlayer();
     return (
       Boolean(active && !active.isHuman) &&
@@ -169,7 +175,9 @@ export class GoFishSession {
   canUndo(): boolean {
     return (
       this.undoStack.length > 0 &&
-      (this.state.phase === 'awaiting_ask' || this.state.phase === 'awaiting_pond_tap')
+      (this.state.phase === 'awaiting_ask' ||
+        this.state.phase === 'awaiting_pond_tap' ||
+        this.state.phase === 'awaiting_human_reply')
     );
   }
 
@@ -247,6 +255,43 @@ export class GoFishSession {
     this.state = applyGoFishAction(this.state, action, rng);
     this.syncCpuMemories();
 
+    const newEvents = this.state.history.slice(prevSeq);
+    this.notify(newEvents);
+    return { action, newEvents, state: this.state };
+  }
+
+  replyToCpuAsk(): SessionStepResult {
+    if (this.state.phase !== 'awaiting_human_reply') {
+      throw new Error('replyToCpuAsk is only valid during awaiting_human_reply');
+    }
+    const action: GoFishAction = {
+      type: 'HUMAN_REPLY_ASK',
+      actorId: 'human',
+    };
+    const prevSeq = this.state.history.length;
+    const rng = mulberry32(this.state.seedState);
+    this.state = applyGoFishAction(this.state, action, rng);
+    this.syncCpuMemories();
+    const newEvents = this.state.history.slice(prevSeq);
+    this.notify(newEvents);
+    return { action, newEvents, state: this.state };
+  }
+
+  slamHumanMeld(rank?: Rank): SessionStepResult {
+    const active = this.getActivePlayer();
+    if (!active?.isHuman || this.state.phase !== 'awaiting_ask') {
+      throw new Error('slamHumanMeld is only valid during human awaiting_ask');
+    }
+    this.pushUndoSnapshot();
+    const action: GoFishAction = {
+      type: 'SLAM_MELD',
+      actorId: active.id,
+      rank,
+    };
+    const prevSeq = this.state.history.length;
+    const rng = mulberry32(this.state.seedState);
+    this.state = applyGoFishAction(this.state, action, rng);
+    this.syncCpuMemories();
     const newEvents = this.state.history.slice(prevSeq);
     this.notify(newEvents);
     return { action, newEvents, state: this.state };

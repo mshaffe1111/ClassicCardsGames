@@ -1,11 +1,10 @@
 import {
   getDeckDef,
-  getMascotDef,
   getRankPluralLabel,
   getRankShortLabel,
   getSuitSymbol,
 } from '../core/catalog';
-import type { Card, HandednessMode, Rank, Suit } from '../core/types';
+import type { CameraMode, Card, HandednessMode, Rank, Suit } from '../core/types';
 import type {
   CompletedTrickHold,
   HandSortMode,
@@ -18,11 +17,7 @@ import type {
   VisualRivalSeat,
 } from '../games/adapter';
 import type { KeyboardFocusCue, StagedHandCardSelection } from '../scene/TableStage';
-import {
-  getMascotCameoFallbackDataUri,
-  hydrateOfflineSafeImages,
-  resolveOfflineSafeImgSrc,
-} from '../pwa/offlineImages';
+import { hydrateOfflineSafeImages } from '../pwa/offlineImages';
 import type { FolioTabId } from './ParlorFolios';
 
 export type TableConsolePopoverId = 'hint' | 'log' | null;
@@ -36,6 +31,8 @@ export interface ParlorTableChromeState {
   lastCompletedTrick: CompletedTrickHold | null;
   handedness: HandednessMode;
   fourColorSuits: boolean;
+  cameraMode?: CameraMode;
+  hasCustomCameraOrbit?: boolean;
 }
 
 export interface ParlorTableChromeCallbacks {
@@ -57,6 +54,11 @@ export interface ParlorTableChromeCallbacks {
   onCenterCard: (actionId: string) => void;
   onTableStack: (actionId: string) => void;
   onPassEnvelope: () => void;
+  onHoldAndPass?: () => void;
+  onLayOldMaidPairs?: () => void;
+  onGoFishReply?: () => void;
+  onGoFishSlamMeld?: (rank?: Rank) => void;
+  onCycleCameraView?: () => void;
   onKeyboardFocus?: (cue: KeyboardFocusCue | null) => void;
 }
 
@@ -224,6 +226,26 @@ function resolvePrimaryActionBlade(
 
   // 4. Go Fish
   if (visual.gameId === 'go_fish') {
+    if (visual.pendingGoFishReply) {
+      const rep = visual.pendingGoFishReply;
+      const plural = getRankPluralLabel(rep.rank);
+      if (rep.matchingCount > 0) {
+        return {
+          label: `Hand Over ${rep.matchingCount} ${plural} ▸`,
+          compactLabel: `Hand Over ▸`,
+          enabled: true,
+          armed: true,
+          onTrigger: (cb) => cb.onGoFishReply?.(),
+        };
+      }
+      return {
+        label: 'Tell ’Em: Go Fish! ▸',
+        compactLabel: 'Go Fish! ▸',
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onGoFishReply?.(),
+      };
+    }
     if (visual.pond.isClickable) {
       return {
         label: 'Draw Pond ▸',
@@ -231,6 +253,17 @@ function resolvePrimaryActionBlade(
         enabled: true,
         armed: true,
         onTrigger: (cb) => cb.onPond(),
+      };
+    }
+    if (visual.slammableGoFishRanks && visual.slammableGoFishRanks.length > 0 && !stagedEntry) {
+      const slamRk = visual.slammableGoFishRanks[0];
+      const plural = getRankPluralLabel(slamRk);
+      return {
+        label: `Slam ${plural} Set ▸`,
+        compactLabel: `Slam ${getRankShortLabel(slamRk)}s ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onGoFishSlamMeld?.(slamRk),
       };
     }
     const capTarget = visual.structuredHint?.highlightTarget;
@@ -533,6 +566,14 @@ function resolveWhisperPillContent(
     };
   }
 
+  if (visual.pendingGoFishReply) {
+    const rep = visual.pendingGoFishReply;
+    return {
+      text: `${compactName(rep.askerName)} asks: “Got any ${getRankPluralLabel(rep.rank)}?”`,
+      isRejection: false,
+    };
+  }
+
   const activePreview = hoverPreview ?? (stagedEntry ? visual.selectedCardPreview : undefined);
   if (activePreview) {
     if (activePreview.canCommit) {
@@ -596,7 +637,9 @@ function resolveWhisperPillContent(
   const activeRival = visual.rivals.find((r) => r.isActiveTurn);
   if (activeRival) {
     return {
-      text: `${compactName(activeRival.name)} is considering the table…`,
+      text: activeRival.isDeliberatingHeavy
+        ? `${compactName(activeRival.name)} is studying their cards closely…`
+        : `${compactName(activeRival.name)} is considering the table…`,
       isRejection: false,
     };
   }
@@ -634,18 +677,19 @@ export function renderParlorTableChrome(
   const hasNorthRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north');
   const hasWestRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west');
 
-  // At most ONE transient rival speech slip visible at a time
-  const activeSpeakerId = visual.rivals.find((r) => Boolean(r.speechSlip?.headline))?.playerId;
+  // Support up to 2 simultaneous speakers for cross-table rival-to-rival banter!
+  const activeSpeakerIds = new Set(
+    visual.rivals
+      .filter((r) => Boolean(r.speechSlip?.headline))
+      .slice(0, 2)
+      .map((r) => r.playerId),
+  );
 
   const renderSeatMedallion = (rival: VisualRivalSeat): string => {
     const compass: SeatCompass = rival.seatCompass ?? rival.compass ?? 'north';
-    const mascot = getMascotDef(rival.mascotId);
-    const portraitSrc = mascot.bustPath || mascot.artPath;
-    const cameoFallback = getMascotCameoFallbackDataUri(rival.name, mascot.accentColor);
-    const cameoImgSpec = resolveOfflineSafeImgSrc(portraitSrc, cameoFallback);
     const seatMeta = seatByPlayerId.get(rival.playerId);
     const stat = formatSeatStatLine(visual, rival, seatMeta);
-    const showSpeech = rival.playerId === activeSpeakerId && rival.speechSlip?.headline;
+    const showSpeech = activeSpeakerIds.has(rival.playerId) && Boolean(rival.speechSlip?.headline);
     const isDropTarget = visual.gameId === 'go_fish' && rival.isTargetable;
 
     const cls = [
@@ -669,16 +713,7 @@ export function renderParlorTableChrome(
           ${isDropTarget ? `data-drop-rival="${esc(rival.playerId)}"` : ''}
           aria-label="${esc(rival.name)} (${compass} seat): ${esc(stat.text)}"
         >
-          <span class="seat-medallion__cameo-well" aria-hidden="true">
-            <img
-              class="seat-medallion__cameo-img"
-              src="${esc(cameoImgSpec.src)}"
-              data-fallback-src="${esc(cameoFallback)}"
-              ${cameoImgSpec.deferredOfflineUrl ? `data-offline-src="${esc(cameoImgSpec.deferredOfflineUrl)}"` : ''}
-              alt=""
-              draggable="false"
-            />
-          </span>
+          <span class="seat-medallion__turn-dot" aria-hidden="true"></span>
           <span class="seat-medallion__meta">
             <span class="seat-medallion__name">${esc(compactName(rival.name))}</span>
             <span class="seat-medallion__stats">
@@ -697,7 +732,7 @@ export function renderParlorTableChrome(
         </button>
         ${
           showSpeech
-            ? `<div class="seat-medallion__speech" data-testid="seat-speech-${compass}">
+            ? `<div class="seat-medallion__speech seat-medallion__speech--${compass}" data-testid="seat-speech-${compass}">
                  ${esc(rival.speechSlip!.headline)}
                </div>`
             : ''
@@ -953,8 +988,29 @@ export function renderParlorTableChrome(
     </div>
   `;
 
+  const camMode = state.cameraMode ?? 'eye_level';
+  const camShortLabel = state.hasCustomCameraOrbit
+    ? 'Reset View'
+    : camMode === 'eye_level'
+      ? 'Eye-Level'
+      : camMode === 'seated'
+        ? 'Angled'
+        : 'Overhead';
+  const cameraSwitchHtml = `
+    <button
+      type="button"
+      class="camera-view-btn"
+      data-testid="camera-view-btn"
+      aria-label="Switch Camera View (${camShortLabel})"
+      title="Cycle Camera View (Eye-Level / Angled / Overhead) or drag room to look around &amp; scroll to zoom"
+    >
+      <span class="camera-view-btn__label">${esc(camShortLabel)}</span>
+    </button>
+  `;
+
+  const handTiers = visual.humanHand.length >= 7 ? '2' : '1';
   uiRoot.innerHTML = `
-    <div class="parlor-table-chrome" data-handed="${handedness}" data-game="${visual.gameId}">
+    <div class="parlor-table-chrome" data-handed="${handedness}" data-game="${visual.gameId}" data-hand-tiers="${handTiers}">
       <button
         type="button"
         class="brass-pin brass-pin--top-left"
@@ -966,6 +1022,8 @@ export function renderParlorTableChrome(
       </button>
 
       ${humanLedgerHtml}
+
+      ${cameraSwitchHtml}
 
       <button
         type="button"
@@ -1041,6 +1099,34 @@ export function renderParlorTableChrome(
             <span class="console-tool-btn__short">Log</span>
             <span class="console-tool-btn__full">Log • Score</span>
           </button>
+
+          ${
+            visual.gameId === 'crazy_eights' && visual.canHoldAndPass
+              ? `<button
+                   type="button"
+                   class="console-tool-btn parlor-btn--secondary"
+                   data-console-hold-pass="1"
+                   data-testid="console-hold-pass"
+                   aria-label="Hold Drawn Card and Pass Turn"
+                 >
+                   <span>Hold &amp; Pass</span>
+                 </button>`
+              : ''
+          }
+
+          ${
+            visual.gameId === 'old_maid' && visual.holdableOldMaidPairCount
+              ? `<button
+                   type="button"
+                   class="console-tool-btn parlor-btn--secondary"
+                   data-console-lay-pairs="1"
+                   data-testid="console-lay-pairs"
+                   aria-label="Lay Matching Pairs onto Felt"
+                 >
+                   <span>Lay Pairs (${visual.holdableOldMaidPairCount})</span>
+                 </button>`
+              : ''
+          }
 
           ${
             visual.gameId === 'old_maid'
@@ -1162,6 +1248,9 @@ export function renderParlorTableChrome(
   // Wire visible chrome events
   uiRoot.querySelector('[data-testid="pin-home"]')?.addEventListener('click', callbacks.onReturnLobby);
   uiRoot
+    .querySelector('[data-testid="camera-view-btn"]')
+    ?.addEventListener('click', () => callbacks.onCycleCameraView?.());
+  uiRoot
     .querySelector('[data-testid="pin-folio"]')
     ?.addEventListener('click', () => callbacks.onOpenFolio('games_setup'));
 
@@ -1193,6 +1282,12 @@ export function renderParlorTableChrome(
   uiRoot
     .querySelector('[data-console-mix]')
     ?.addEventListener('click', callbacks.onPrimaryCoin);
+  uiRoot
+    .querySelector('[data-console-hold-pass]')
+    ?.addEventListener('click', () => callbacks.onHoldAndPass?.());
+  uiRoot
+    .querySelector('[data-console-lay-pairs]')
+    ?.addEventListener('click', () => callbacks.onLayOldMaidPairs?.());
   uiRoot.querySelector('[data-console-primary]')?.addEventListener('click', () => {
     if (primaryCta.enabled) {
       primaryCta.onTrigger(callbacks);

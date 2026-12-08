@@ -4,9 +4,9 @@ import './styles/app.css';
 import { createAudioEngine, type AudioEngine, type SeatCompass } from './audio';
 import { DECKS_CATALOG, WORLDS_CATALOG, getGameDef, resolveDeckId } from './core/catalog';
 import type {
+  CameraMode,
   DeckId,
   GameId,
-  LayoutMode,
   MascotId,
   Suit,
   WorldId,
@@ -14,6 +14,7 @@ import type {
 import type {
   ClubTableConfig,
   CompletedTrickHold,
+  PartnerDecisionPosture,
   SelectedCardPreview,
   StructuredCoachHint,
 } from './games/adapter';
@@ -34,10 +35,12 @@ import type { DiegeticControlHit } from './scene/tables/TableRegistry';
 import { loadCustomPhoto } from './storage/photoStore';
 import {
   SAVE_STORAGE_KEY,
+  getBanterFrequency,
   getFourColorSuitMode,
   getGamePaceMultiplier,
   getHandedness,
   getHighlightLegalMoves,
+  getManualTableReplies,
   getPreferredSortMode,
   loadSaveState,
   recordHandCompletion,
@@ -131,6 +134,17 @@ declare global {
       commitSelectedCard: () => Promise<void>;
       cycleHandSort: () => void;
       hastenCpuBeat: () => void;
+      setCameraMode: (mode: CameraMode) => void;
+      setCameraOrbitAndZoom: (yawRad: number, pitchRad: number, zoomFactor?: number) => void;
+      resetCameraOrbitAndZoom: () => void;
+      setPartnerDebugExpression: (
+        playerIdOrIndex: string | number,
+        opts: {
+          blink?: number | null;
+          gaze?: [number, number] | null;
+          posture?: PartnerDecisionPosture;
+        },
+      ) => void;
     };
   }
 }
@@ -211,6 +225,7 @@ class ClassicsApp {
   private runToken = 0;
   private recordedHandKeys = new Set<string>();
   private customCardBackUrl?: string;
+  private slowPlayNeedleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.save = loadSaveState();
@@ -247,6 +262,7 @@ class ClassicsApp {
       jumboIndex: this.save.profile.jumboIndex,
       // Default to tactile manual Pond picking in live play unless player explicitly enabled Auto-Draw Pond!
       autoPond: this.explicitAutoPondPref ?? false,
+      interactiveTableMode: getManualTableReplies(this.save),
     };
     this.audioEngine = createAudioEngine(this.save.audio);
     this.tableStage = createTableStage();
@@ -316,14 +332,18 @@ class ClassicsApp {
         },
         onRivalSeatClick: (playerId: string) =>
           void this.handleUserResult(this.controller?.handleRivalSeatClick(playerId) ?? null),
-        onRivalBlindSlotClick: (rivalId: string, slotIndex: number) =>
+        onRivalBlindSlotClick: (rivalId: string, slotIndex: number, insertSlot?: number) =>
           void this.handleUserResult(
-            this.controller?.handleRivalBlindSlotClick(rivalId, slotIndex) ?? null,
+            this.controller?.handleRivalBlindSlotClick(rivalId, slotIndex, insertSlot) ?? null,
           ),
-        onPondClick: (pondSlot?: number) =>
-          void this.handleUserResult(this.controller?.handlePondClick(pondSlot) ?? null),
-        onCenterCardClick: (actionId: string) =>
-          void this.handleUserResult(this.controller?.handleCenterCardClick(actionId) ?? null),
+        onPondClick: (pondSlot?: number, insertSlot?: number) =>
+          void this.handleUserResult(
+            this.controller?.handlePondClick(pondSlot, insertSlot) ?? null,
+          ),
+        onCenterCardClick: (actionId: string, insertSlot?: number) =>
+          void this.handleUserResult(
+            this.controller?.handleCenterCardClick(actionId, insertSlot) ?? null,
+          ),
         onTableStackClick: (actionId: string) =>
           void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null),
         onWildSuitClick: (suit: Suit) =>
@@ -465,6 +485,32 @@ class ClassicsApp {
       },
       cycleHandSort: () => this.handleCycleSort(),
       hastenCpuBeat: () => this.hastenActiveCpuBeat(),
+      setCameraMode: (mode: CameraMode) => {
+        this.handleUpdateProfile({ cameraMode: mode });
+        if (this.mode === 'table') this.renderScreen();
+      },
+      setCameraOrbitAndZoom: (yawRad: number, pitchRad: number, zoomFactor?: number) => {
+        this.tableStage.setCameraOrbitAndZoom(yawRad, pitchRad, zoomFactor);
+        if (this.mode === 'table' && this.controller) {
+          this.renderTableChromeOnly(this.controller.getVisualState());
+        }
+      },
+      resetCameraOrbitAndZoom: () => {
+        this.tableStage.resetCameraOrbitAndZoom();
+        if (this.mode === 'table' && this.controller) {
+          this.renderTableChromeOnly(this.controller.getVisualState());
+        }
+      },
+      setPartnerDebugExpression: (
+        playerIdOrIndex: string | number,
+        opts: {
+          blink?: number | null;
+          gaze?: [number, number] | null;
+          posture?: PartnerDecisionPosture;
+        },
+      ) => {
+        this.tableStage.setPartnerDebugExpression(playerIdOrIndex, opts);
+      },
     };
   }
 
@@ -521,11 +567,10 @@ class ClassicsApp {
         this.handleToggleHintPopover();
       } else if (key === 's') {
         this.handleCycleSort();
-      } else if (key === 'c') {
-        const order: LayoutMode[] = ['L3', 'L2', 'L1'];
-        const cur = this.save.profile.layoutMode ?? 'L3';
-        const next = order[(order.indexOf(cur) + 1) % order.length];
-        this.handleUpdateProfile({ layoutMode: next });
+      } else if (key === 'c' || key === 'v') {
+        const nextMode = this.tableStage.cycleCameraMode();
+        this.handleUpdateProfile({ cameraMode: nextMode });
+        if (this.mode === 'table') this.renderScreen();
       }
     });
   }
@@ -657,11 +702,18 @@ class ClassicsApp {
       ? [...matchConfig.opponents]
       : [...this.partnerLineup];
 
-    this.config = { ...matchConfig, opponents: rosterForConfig };
+    this.config = {
+      ...matchConfig,
+      opponents: rosterForConfig,
+      interactiveTableMode:
+        matchConfig.interactiveTableMode ?? getManualTableReplies(this.save),
+    };
     this.persistTablePreferences();
     this.mode = 'table';
     this.recordedHandKeys.clear();
     this.controller = new MultiGameController(this.config, this.save.profile.playerName);
+    this.controller.setBanterFrequency(getBanterFrequency(this.save));
+    this.controller.setHighlightLegalMoves(getHighlightLegalMoves(this.save));
     if (this.hasExplicitPreferredSort) {
       this.controller.setHandSortMode(getPreferredSortMode(this.save));
     }
@@ -697,7 +749,50 @@ class ClassicsApp {
     await this.driveCpuTurnsIfNeeded(token);
   }
 
+  private clearSlowPlayNeedleTimer(): void {
+    if (this.slowPlayNeedleTimer !== null) {
+      clearTimeout(this.slowPlayNeedleTimer);
+      this.slowPlayNeedleTimer = null;
+    }
+  }
+
+  private armSlowPlayNeedleTimer(): void {
+    this.clearSlowPlayNeedleTimer();
+    if (
+      this.mode !== 'table' ||
+      !this.controller ||
+      this.isFolioOpen ||
+      this.isResolving ||
+      this.controller.isRoundOrMatchOver() ||
+      this.controller.isCpuTurn()
+    ) {
+      return;
+    }
+    const armedToken = this.runToken;
+    const armedWallClock = performance.now();
+    this.slowPlayNeedleTimer = setTimeout(() => {
+      this.slowPlayNeedleTimer = null;
+      // Guard against synthetic fast-timer harnesses: require real >= 8s wall-clock idle time!
+      if (performance.now() - armedWallClock < 8000) return;
+      if (
+        armedToken !== this.runToken ||
+        this.mode !== 'table' ||
+        !this.controller ||
+        this.isFolioOpen ||
+        this.isResolving ||
+        this.controller.isRoundOrMatchOver() ||
+        this.controller.isCpuTurn()
+      ) {
+        return;
+      }
+      if (this.controller.triggerSlowPlayNeedle()) {
+        this.renderScreen();
+      }
+    }, 12500);
+  }
+
   private returnToLobby(): void {
+    this.clearSlowPlayNeedleTimer();
     this.runToken += 1;
     this.isResolving = false;
     this.cpuLoopActive = false;
@@ -980,19 +1075,6 @@ class ClassicsApp {
     });
   }
 
-  private resolveNextCpuPreWakeMs(): number {
-    if (!this.controller) return 260;
-    const vis = this.controller.getVisualState();
-    if (vis.gameId === 'old_maid') {
-      // Slightly longer suspense beat before a rival plucks a blind card so eyes lock onto the active drawer!
-      return 380;
-    }
-    if (vis.gameId === 'go_fish') {
-      return 300;
-    }
-    return 250;
-  }
-
   private async driveCpuTurnsIfNeeded(token: number): Promise<void> {
     if (
       !this.controller ||
@@ -1025,12 +1107,38 @@ class ClassicsApp {
         this.controller.isCpuTurn()
       ) {
         this.isResolving = true;
-        // Beat 1: Seat Wake & Eye Saccade Cue (active seat highlighted before card detaches)
-        const preWakeMs = Math.max(150, scaleMsByGamePace(this.resolveNextCpuPreWakeMs(), this.save));
-        await this.awaitCpuBeat(preWakeMs, token, 60);
-        if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+        this.clearSlowPlayNeedleTimer();
+        // Beat 1: Human-like Decision Deliberation & Hesitation (snap on forced singletons; lean in, squint & scan cards on big moments!)
+        const activeCpuId = this.controller.getActiveCpuPlayerId() ?? null;
+        const drama = this.controller.evaluateActiveCpuDecisionDrama();
+        if (drama.tier === 'big_decision') {
+          this.controller.setCpuDeliberationState(activeCpuId, drama.initialPosture, true, true);
+          this.renderScreen();
+          const phase1Ms = Math.max(
+            200,
+            scaleMsByGamePace(Math.round(drama.thinkMs * drama.glanceUpSplitFrac), this.save),
+          );
+          await this.awaitCpuBeat(phase1Ms, token, 80);
+          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+
+          this.controller.setCpuDeliberationState(activeCpuId, drama.hesitationPosture, true, false);
+          this.renderScreen();
+          const phase2Ms = Math.max(
+            130,
+            scaleMsByGamePace(Math.round(drama.thinkMs * (1 - drama.glanceUpSplitFrac)), this.save),
+          );
+          await this.awaitCpuBeat(phase2Ms, token, 60);
+          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+        } else {
+          this.controller.setCpuDeliberationState(activeCpuId, drama.initialPosture, false, false);
+          this.renderScreen();
+          const preWakeMs = Math.max(150, scaleMsByGamePace(drama.thinkMs, this.save));
+          await this.awaitCpuBeat(preWakeMs, token, 60);
+          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+        }
 
         // Beat 2: Execute single distinct tabletop beat + launch physical 3D card flights
+        this.controller.setCpuDeliberationState(null);
         const cpuCompass = this.resolveActiveCpuCompass();
         const stepRes = this.controller.stepCpuTurn({ splitLiveBeats: true });
         this.playStepAudioAndFlight(stepRes, cpuCompass);
@@ -1198,6 +1306,8 @@ class ClassicsApp {
         lastCompletedTrick: this.lastCompletedTrickSnapshot,
         handedness: getHandedness(this.save),
         fourColorSuits: getFourColorSuitMode(this.save),
+        cameraMode: this.tableStage.getCameraMode(),
+        hasCustomCameraOrbit: this.tableStage.hasCustomCameraOrbit(),
       },
       {
         onReturnLobby: () => {
@@ -1239,6 +1349,20 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null),
         onPassEnvelope: () =>
           void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null),
+        onHoldAndPass: () =>
+          void this.handleUserResult(this.controller?.handleHoldAndPassAfterDraw() ?? null),
+        onLayOldMaidPairs: () =>
+          void this.handleUserResult(this.controller?.handleLayOldMaidPairs() ?? null),
+        onGoFishReply: () =>
+          void this.handleUserResult(this.controller?.handleGoFishHumanReply() ?? null),
+        onGoFishSlamMeld: (rk) =>
+          void this.handleUserResult(this.controller?.handleGoFishSlamMeld(rk) ?? null),
+        onCycleCameraView: () => {
+          void this.audioEngine.play('ui_click');
+          const nextMode = this.tableStage.cycleCameraMode();
+          this.handleUpdateProfile({ cameraMode: nextMode });
+          if (this.mode === 'table') this.renderScreen();
+        },
         onKeyboardFocus: (cue) => this.handleTableKeyboardFocus(cue),
       },
     );
@@ -1272,9 +1396,11 @@ class ClassicsApp {
     }
 
     const visual = this.controller.getVisualState();
+    this.tableStage.setCustomHandOrder(this.controller.getCustomHandOrder());
     this.tableStage.syncVisualState(visual);
     this.stagedHandCard = this.tableStage.getStagedHandCard();
     this.renderTableChromeOnly(visual);
+    this.armSlowPlayNeedleTimer();
   }
 
   private handleUpdateConfig(patch: Partial<ClubTableConfig>): void {
@@ -1348,7 +1474,17 @@ class ClassicsApp {
     this.syncShellAttributes();
 
     if (patch.highlightLegalMoves !== undefined) {
-      this.tableStage.setDimUnplayableCards(getHighlightLegalMoves(this.save));
+      const enabled = getHighlightLegalMoves(this.save);
+      this.tableStage.setDimUnplayableCards(enabled);
+      this.controller?.setHighlightLegalMoves(enabled);
+    }
+
+    if (patch.banterFrequency !== undefined) {
+      this.controller?.setBanterFrequency(getBanterFrequency(this.save));
+    }
+
+    if (patch.manualTableReplies !== undefined) {
+      this.config = { ...this.config, interactiveTableMode: getManualTableReplies(this.save) };
     }
 
     if (patch.preferredSortMode !== undefined) {

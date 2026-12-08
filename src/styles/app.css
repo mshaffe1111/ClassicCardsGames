@@ -544,46 +544,49 @@ textarea {
   right: calc(max(8px, var(--safe-right)) + 50px);
 }
 
-/* Persistent Brass-and-Parchment Human Player Ledger Pill (>= 14px, 0px overlap on 3D card faces!) */
+/* Frameless Floating Human Player Score Callout (>= 14px, 0px rectangular box, 0px overlap on 3D card faces!) */
 .human-ledger-pill {
   position: fixed;
   top: max(10px, var(--safe-top));
-  left: calc(max(8px, var(--safe-left)) + 50px);
+  left: calc(max(8px, var(--safe-left)) + 52px);
   z-index: 6;
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border: 1.5px solid #b58937;
-  border-radius: 4px;
-  background: linear-gradient(180deg, #faf1dc 0%, #e7d3a7 100%);
-  color: #231407;
+  gap: 7px;
+  padding: 4px 4px 3px;
+  border: none;
+  border-bottom: 1.5px dashed rgba(235, 198, 118, 0.58);
+  border-radius: 0;
+  background: transparent;
+  color: #faf0da;
   font-family: var(--font-display);
   font-size: 14.5px;
   font-weight: 800;
   line-height: 1.15;
-  box-shadow: 0 5px 14px rgba(10, 4, 1, 0.46), inset 0 1px 0 rgba(255, 250, 236, 0.72);
+  text-shadow: 0 2px 8px rgba(8, 3, 1, 0.96), 0 1px 2px rgba(0, 0, 0, 0.98);
+  box-shadow: none;
   pointer-events: none;
 }
 
 .human-ledger-pill__score {
   font-size: 14.5px;
   font-weight: 800;
-  color: #231407;
+  color: #fff4dc;
 }
 
 .human-ledger-pill__deadwood {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: 3px;
-  border: 1px solid #96702d;
+  border: 1px solid #b58c3e;
   background: linear-gradient(180deg, #efe0be 0%, #dcc596 100%);
   color: #2a1909;
   font-size: 14px;
   font-weight: 800;
   line-height: 1.15;
+  text-shadow: none;
 }
 
 .human-ledger-pill__deadwood--knock_ready {
@@ -600,15 +603,59 @@ textarea {
   box-shadow: 0 0 0 2px rgba(244, 209, 120, 0.75);
 }
 
+/* Frameless Top-Right Camera Stance & Reset-Look Trigger (>= 44x44px touch target, 0 SaaS box!) */
+.camera-view-btn {
+  position: fixed;
+  top: max(8px, var(--safe-top));
+  right: calc(max(8px, var(--safe-right)) + 52px);
+  z-index: 6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #f6e3b8;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-shadow: 0 2px 8px rgba(8, 3, 1, 0.96), 0 1px 2px rgba(0, 0, 0, 0.98);
+  cursor: pointer;
+  pointer-events: auto;
+  transition: color 130ms ease, transform 130ms ease;
+}
+
+.camera-view-btn:hover,
+.camera-view-btn:focus-visible {
+  color: #fff6df;
+  transform: translateY(-1px);
+  outline: none;
+}
+
+.camera-view-btn__label {
+  font-size: 14px;
+  padding-bottom: 2px;
+  border-bottom: 1.5px dashed rgba(235, 198, 118, 0.65);
+}
+
 @media (max-width: 759px) and (min-height: 540px) {
   .human-ledger-pill {
     top: auto;
-    bottom: calc(max(8px, var(--safe-bottom)) + 60px);
-    left: 50%;
-    transform: translateX(-50%);
-    max-width: calc(100vw - 16px);
-    justify-content: center;
-    padding: 4px 10px;
+    bottom: calc(max(8px, var(--safe-bottom)) + 58px);
+    left: max(10px, var(--safe-left));
+    transform: none;
+    max-width: calc(100vw - 106px);
+    justify-content: flex-start;
+    padding: 3px 6px;
+  }
+  .camera-view-btn {
+    top: auto;
+    bottom: calc(max(8px, var(--safe-bottom)) + 56px);
+    right: max(8px, var(--safe-right));
   }
 }
 
@@ -616,13 +663,19 @@ textarea {
   .human-ledger-pill {
     top: max(6px, var(--safe-top));
     left: calc(max(8px, var(--safe-left)) + 48px);
-    max-width: 266px;
-    padding: 3px 8px;
+    max-width: 240px;
+    padding: 2px 4px;
     gap: 4px;
+  }
+  .camera-view-btn {
+    top: max(6px, var(--safe-top));
+    right: calc(max(8px, var(--safe-right)) + 48px);
+    min-width: 64px;
+    padding: 2px 6px;
   }
 }
 
-/* Clockwise S -> W -> N -> E Compass Seat Medallions */
+/* Frameless Floating Compass Seat Callouts — ZERO Rectangular Block-Card Boxes! */
 .seat-medallion-anchor {
   position: fixed;
   z-index: 5;
@@ -633,32 +686,32 @@ textarea {
 }
 
 .seat-medallion-anchor--north {
-  top: max(8px, var(--safe-top));
+  top: max(6px, var(--safe-top));
   left: 50%;
   transform: translateX(-50%);
 }
 
 .seat-medallion-anchor--west {
-  top: calc(max(8px, var(--safe-top)) + 56px);
+  top: calc(max(8px, var(--safe-top)) + 54px);
   left: max(8px, var(--safe-left));
   align-items: flex-start;
 }
 
 .seat-medallion-anchor--east {
-  top: calc(max(8px, var(--safe-top)) + 56px);
+  top: calc(max(8px, var(--safe-top)) + 54px);
   right: max(8px, var(--safe-right));
   align-items: flex-end;
 }
 
 .seat-medallion-anchor--west.has-north,
 .seat-medallion-anchor--east.has-north {
-  top: calc(max(8px, var(--safe-top)) + 64px);
+  top: calc(max(8px, var(--safe-top)) + 62px);
 }
 
 @media (min-width: 960px) and (min-height: 540px) {
   .seat-medallion-anchor--west.has-north,
   .seat-medallion-anchor--east.has-north {
-    top: calc(max(8px, var(--safe-top)) + 48px);
+    top: calc(max(8px, var(--safe-top)) + 54px);
   }
 }
 
@@ -667,11 +720,11 @@ textarea {
   .seat-medallion-anchor--east,
   .seat-medallion-anchor--west.has-north,
   .seat-medallion-anchor--east.has-north {
-    top: calc(max(4px, var(--safe-top)) + 54px);
+    top: calc(max(6px, var(--safe-top)) + 52px);
   }
   .seat-medallion {
-    min-height: 46px;
-    padding: 3px 7px 3px 6px;
+    min-height: 44px;
+    padding: 2px 6px;
     gap: 6px;
   }
   .seat-medallion__pick-badge {
@@ -682,62 +735,56 @@ textarea {
 
 .seat-medallion {
   position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  min-height: 50px;
-  padding: 5px 10px 5px 8px;
-  border: 1.5px solid #b98f40;
-  border-radius: 5px;
-  background: linear-gradient(135deg, #2e1d13 0%, #1f130c 100%);
+  gap: 7px;
+  min-width: 48px;
+  min-height: 44px;
+  padding: 3px 8px 4px;
+  border: none;
+  border-bottom: 1.5px solid rgba(226, 184, 96, 0.42);
+  border-radius: 0;
+  background: transparent;
   color: #faf0da;
   font-family: var(--font-display);
+  text-shadow: 0 2px 8px rgba(6, 2, 0, 0.98), 0 1px 3px rgba(0, 0, 0, 0.98);
   cursor: pointer;
   pointer-events: auto;
   overflow: visible;
-  box-shadow: var(--shadow-medallion), inset 0 0 0 1.5px rgba(226, 184, 96, 0.22);
-  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  box-shadow: none;
+  transition: transform 140ms ease, border-color 140ms ease;
+}
+
+.seat-medallion__turn-dot {
+  flex: 0 0 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: rgba(226, 184, 96, 0.45);
+  border: 1px solid rgba(255, 240, 198, 0.55);
 }
 
 .seat-medallion.is-active-turn {
-  border-color: #f7d57e;
-  box-shadow: 0 0 0 2.5px rgba(247, 213, 126, 0.52), 0 8px 22px rgba(10, 4, 1, 0.62);
+  border-bottom-width: 2px;
+  border-bottom-color: #ffe08a;
+}
+
+.seat-medallion.is-active-turn .seat-medallion__turn-dot {
+  background: #ffd96a;
+  border-color: #fff8df;
+  box-shadow: 0 0 8px rgba(255, 217, 106, 0.85);
 }
 
 .seat-medallion.is-targetable {
-  border-color: #e4b95c;
+  border-bottom-style: dashed;
+  border-bottom-color: #f0c66c;
 }
 
 .seat-medallion.is-selected-target,
 .seat-medallion.is-drop-hover {
-  border-color: #ffe694;
-  background: linear-gradient(135deg, #3e2617 0%, #29180e 100%);
-  box-shadow: 0 0 0 3px rgba(255, 226, 132, 0.68), 0 10px 24px rgba(8, 3, 1, 0.65);
-  transform: translateY(-2px) scale(1.02);
-}
-
-/* Top-Breakout RGBA Portrait Cameo in Antique-Gilt & Dark-Buckram Bezel */
-.seat-medallion__cameo-well {
-  position: relative;
-  flex: 0 0 42px;
-  width: 42px;
-  height: 42px;
-  border-radius: 5px;
-  background: radial-gradient(circle at 50% 60%, #4a2e1d 0%, #22130b 100%);
-  border: 1.5px solid #dfb45e;
-  overflow: visible;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.seat-medallion__cameo-img {
-  width: 50px;
-  height: 50px;
-  margin-top: -10px;
-  object-fit: contain;
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.6));
-  pointer-events: none;
+  border-bottom: 2px solid #ffe89c;
+  transform: translateY(-1px) scale(1.03);
 }
 
 .seat-medallion__meta {
@@ -748,19 +795,30 @@ textarea {
   text-align: left;
 }
 
+.seat-medallion--north .seat-medallion__meta {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.seat-medallion--east .seat-medallion__meta {
+  align-items: flex-end;
+  text-align: right;
+}
+
 .seat-medallion__name {
-  font-size: 14.5px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 800;
   line-height: 1.15;
-  color: #fff4dc;
+  color: #fff7e4;
 }
 
 .seat-medallion__stats {
-  margin-top: 2px;
+  margin-top: 1px;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.15;
-  color: #ebd29b;
+  color: #f2d9a2;
 }
 
 @keyframes amberCardPulse {
@@ -782,6 +840,7 @@ textarea {
   color: #fff9eb;
   font-size: 14px;
   font-weight: 800;
+  text-shadow: none;
   animation: amberCardPulse 1.3s ease-in-out infinite;
 }
 
@@ -796,53 +855,61 @@ textarea {
   font-size: 14px;
   font-weight: 800;
   line-height: 1.1;
+  text-shadow: none;
 }
 
 @media (max-width: 480px) {
   .seat-medallion {
-    padding: 4px 8px 4px 6px;
-    gap: 6px;
-    max-width: 182px;
+    padding: 2px 6px;
+    gap: 5px;
+    max-width: 186px;
+  }
+
+  .seat-medallion--north .seat-medallion__meta {
+    flex-direction: column;
+    align-items: center;
+    gap: 1px;
   }
 
   .seat-medallion--4p-side {
-    max-width: 174px;
-  }
-
-  .seat-medallion__cameo-well {
-    flex: 0 0 36px;
-    width: 36px;
-    height: 36px;
-  }
-
-  .seat-medallion__cameo-img {
-    width: 44px;
-    height: 44px;
-    margin-top: -8px;
+    max-width: 170px;
   }
 }
 
-/* Transient Single-Speaker Speech Callout Slip (>= 14px, warm vellum & brass) */
+/* Expressive Vellum Parlor Dialogue Bubble (floats beside character head so face & eyes stay completely clear!) */
 .seat-medallion__speech {
-  margin-top: 5px;
-  max-width: 220px;
-  padding: 5px 10px;
-  background: linear-gradient(180deg, #f7ecd4 0%, #ead7b1 100%);
+  position: relative;
+  margin-top: 6px;
+  max-width: 244px;
+  padding: 6px 11px;
+  background: linear-gradient(180deg, #fbf1da 0%, #ead6ae 100%);
   border: 1.5px solid #9d712c;
   border-radius: 4px;
-  color: #26170b;
+  color: #241509;
   font-family: var(--font-display);
   font-size: 14px;
   font-style: italic;
-  font-weight: 600;
-  line-height: 1.25;
-  box-shadow: 0 5px 14px rgba(12, 5, 1, 0.42);
+  font-weight: 700;
+  line-height: 1.26;
+  text-shadow: none;
+  box-shadow: 0 6px 16px rgba(10, 4, 1, 0.48);
+}
+
+@media (min-width: 820px) {
+  .seat-medallion__speech--north {
+    position: absolute;
+    top: 38px;
+    left: calc(50% + 115px);
+    width: max-content;
+    max-width: 248px;
+    margin-top: 0;
+  }
 }
 
 /* Crazy Eights Frameless Open-Center 4-Point Radial Diamond Compass (>= 48x48px petals, ~108px open center window!) */
 .wild-suit-overlay {
   position: fixed;
-  top: 40%;
+  top: 46%;
   left: 50%;
   transform: translate(-50%, -50%);
   display: flex;
@@ -1022,7 +1089,7 @@ textarea {
   position: fixed;
   left: 50%;
   transform: translateX(-50%);
-  bottom: 392px;
+  bottom: 356px;
   width: min(560px, calc(100vw - 16px));
   display: flex;
   flex-direction: column;
@@ -1034,7 +1101,13 @@ textarea {
 
 @media (max-width: 760px) and (min-height: 540px) {
   .table-above-hand-stack {
-    bottom: 438px;
+    bottom: 326px;
+  }
+
+  .parlor-table-chrome[data-hand-tiers='2'] .table-above-hand-stack,
+  .parlor-table-chrome[data-game='hearts'] .table-above-hand-stack,
+  .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack {
+    bottom: 398px;
   }
 }
 

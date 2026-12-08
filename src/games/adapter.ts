@@ -7,6 +7,7 @@ import type {
   DifficultyTier,
   GameId,
   MascotId,
+  Rank,
   Suit,
   TellKind,
   WorldId,
@@ -25,6 +26,7 @@ export interface ClubTableConfig {
   autoPond: boolean;
   seed?: number;
   isDailyChallenge?: boolean;
+  interactiveTableMode?: boolean;
 }
 
 export type HandGroupKind = 'single' | 'pair' | 'trio' | 'set' | 'run' | 'suit_group';
@@ -174,7 +176,21 @@ export interface VisualHandCard {
   isPlayable: boolean;
   isHinted: boolean;
   hasPairMate?: boolean;
+  badgeText?: string;
+  isDangerHighlight?: boolean;
+  isNewlyReceived?: boolean;
+  isBaitJutted?: boolean;
 }
+
+export type PartnerDecisionPosture =
+  | 'idle'
+  | 'scanning_cards'
+  | 'thinking_hard'
+  | 'hesitating'
+  | 'confident_lean'
+  | 'surprised_jolt'
+  | 'caught_groan'
+  | 'speaking';
 
 export interface VisualRivalSeat {
   playerId: string;
@@ -199,6 +215,8 @@ export interface VisualRivalSeat {
     slotIndices: number[];
     caption?: string;
   };
+  decisionPosture?: PartnerDecisionPosture;
+  isDeliberatingHeavy?: boolean;
   speechSlip?: {
     headline: string;
     detail?: string;
@@ -265,6 +283,7 @@ export interface CardFlightSpec {
   faceUp: boolean;
   startFaceUp?: boolean;
   from: CardFlightEndpoint;
+  fromWorldPos?: [number, number, number];
   to: CardFlightEndpoint;
   delayMs?: number;
   durationMs?: number;
@@ -325,6 +344,15 @@ export interface TableSceneVisualState {
     selectedCount: number;
     requiredCount: number;
     readyToSend: boolean;
+    passTrayCards?: Card[];
+    recipientName?: string;
+  };
+  ginDefenderLayoff?: {
+    knockerName: string;
+    knockerDeadwoodPts: number;
+    defenderDeadwoodPts: number;
+    legalLayoffCardIds: string[];
+    isUndercut: boolean;
   };
   centerCards: VisualCenterCard[];
   tableStacks: VisualTableStack[];
@@ -352,6 +380,15 @@ export interface TableSceneVisualState {
   previewActionLabel?: string;
   selectedCardPreview?: SelectedCardPreview;
   canClaimTram?: boolean;
+  canHoldAndPass?: boolean;
+  holdableOldMaidPairCount?: number;
+  pendingGoFishReply?: {
+    askerId: string;
+    askerName: string;
+    rank: Rank;
+    matchingCount: number;
+  };
+  slammableGoFishRanks?: Rank[];
   seatCompass?: SeatCompass;
   seats?: SeatSummary[];
   recentPlays?: RecentPlayEntry[];

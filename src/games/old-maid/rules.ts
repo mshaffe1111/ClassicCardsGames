@@ -10,6 +10,7 @@ import {
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Rank, TellKind } from '../../core/types';
 import { createStandardDeck } from '../go-fish/rules';
+import { getPersonalityProfile } from '../personalities';
 
 export type OldMaidMode = 'tell_hunter' | 'classic';
 
@@ -19,6 +20,7 @@ export interface OldMaidConfig {
   opponents: MascotId[];
   difficulty: DifficultyTier;
   targetMode: 'quick' | 'standard' | 'grand'; // 1-hand / 60 pts / 100 pts
+  manualHumanPairs?: boolean;
   seed?: number;
 }
 
@@ -70,6 +72,7 @@ export interface OldMaidState {
   safeFinishCount: number;
   oldMaidLoserId?: string;
   donorTell?: OldMaidDonorTell;
+  humanJuttedCardId?: string;
   history: OldMaidEvent[];
   undosUsed: number;
   seedState: number;
@@ -80,6 +83,8 @@ export interface OldMaidState {
 export type OldMaidAction =
   | { type: 'PICK_SLOT'; actorId: string; slotIndex: number }
   | { type: 'SHUFFLE_OWN_FAN'; actorId: string }
+  | { type: 'PAIR_HUMAN_CARDS'; actorId: string; cardIdA?: string; cardIdB?: string }
+  | { type: 'TOGGLE_BAIT_CARD'; actorId: string; cardId: string }
   | { type: 'START_NEXT_HAND' };
 
 /**
@@ -90,10 +95,12 @@ export interface OldMaidCpuPublicView {
   mode: OldMaidMode;
   difficulty: DifficultyTier;
   myPlayerId: string;
+  myMascotId?: MascotId;
   donorId: string;
   donorHandCount: number;
   donorCanBluff: boolean;
   donorTell?: { slotIndex: number; kind: TellKind };
+  humanBaitSlotIndex?: number;
 }
 
 export const OLD_MAID_CARD_ID = 'spades-12'; // Queen of Spades; clubs-12 removed to make 51 cards!
@@ -101,6 +108,26 @@ export const REMOVED_QUEEN_ID = 'clubs-12';
 
 export function createOldMaidDeck51(): Card[] {
   return createStandardDeck().filter((c) => c.id !== REMOVED_QUEEN_ID);
+}
+
+/**
+ * Finds all pairable card pairs currently held in a hand (excluding the unpairable Q♠ Old Maid).
+ */
+export function getHoldableOldMaidPairs(hand: readonly Card[]): Array<[Card, Card]> {
+  const byRank = new Map<Rank, Card[]>();
+  for (const c of hand) {
+    if (c.id === OLD_MAID_CARD_ID) continue;
+    const arr = byRank.get(c.rank) ?? [];
+    arr.push(c);
+    byRank.set(c.rank, arr);
+  }
+  const pairs: Array<[Card, Card]> = [];
+  for (const list of byRank.values()) {
+    for (let i = 0; i + 1 < list.length; i += 2) {
+      pairs.push([list[i], list[i + 1]]);
+    }
+  }
+  return pairs;
 }
 
 function purgePairsFromHand(
@@ -308,7 +335,9 @@ function dealOldMaidHand(
 
   const pairStacks: OldMaidPairStack[] = [];
   for (const p of players) {
-    purgePairsFromHand(p, pairStacks, handNumber, false);
+    if (!(p.isHuman && config.manualHumanPairs)) {
+      purgePairsFromHand(p, pairStacks, handNumber, false);
+    }
     p.hand = rng.shuffle(p.hand);
   }
 
@@ -366,10 +395,15 @@ export function toOldMaidCpuPublicView(state: OldMaidState): OldMaidCpuPublicVie
   const donorIdx = getDonorIndex(state.players, state.activePlayerIndex);
   const donor = state.players[donorIdx];
   const donorMascot = donor?.mascotId ? getMascotDef(donor.mascotId) : undefined;
+  const baitIdx =
+    donor?.isHuman && state.humanJuttedCardId
+      ? donor.hand.findIndex((c) => c.id === state.humanJuttedCardId)
+      : -1;
   return {
     mode: state.config.mode,
     difficulty: state.config.difficulty,
     myPlayerId: actor.id,
+    myMascotId: actor.mascotId,
     donorId: donor.id,
     donorHandCount: donor.hand.length,
     donorCanBluff: Boolean(donorMascot?.canBluffAtMaster && state.config.difficulty === 'master'),
@@ -377,24 +411,85 @@ export function toOldMaidCpuPublicView(state: OldMaidState): OldMaidCpuPublicVie
       state.donorTell && state.donorTell.donorId === donor.id
         ? { slotIndex: state.donorTell.slotIndex, kind: state.donorTell.kind }
         : undefined,
+    humanBaitSlotIndex: baitIdx >= 0 ? baitIdx : undefined,
   };
+}
+
+function pickSlotByPersonalityHabit(
+  slots: readonly number[],
+  totalCount: number,
+  habit: 'center' | 'edges' | 'tell_strict' | 'contrarian' | undefined,
+  rng: Prng,
+): number {
+  if (slots.length === 0) return 0;
+  if (!habit || habit === 'tell_strict' || slots.length === 1 || rng.next() >= 0.68) {
+    return slots[rng.nextInt(slots.length)];
+  }
+  if (habit === 'edges') {
+    const edges = slots.filter((s) => s === 0 || s === totalCount - 1);
+    if (edges.length > 0) return edges[rng.nextInt(edges.length)];
+  }
+  if (habit === 'center') {
+    const mid = (totalCount - 1) / 2;
+    const sorted = [...slots].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
+    return sorted[0];
+  }
+  return slots[rng.nextInt(slots.length)];
 }
 
 export function chooseOldMaidCpuSlot(view: OldMaidCpuPublicView, rng: Prng): number {
   if (view.donorHandCount <= 1) return 0;
-  if (view.donorTell && view.difficulty !== 'relaxed') {
-    // Avoid the twitching slot (unless Master suspects a decoy 25% of the time)
-    const trustTell = !view.donorCanBluff || rng.next() < 0.72;
-    if (trustTell) {
-      const safeSlots = Array.from({ length: view.donorHandCount }, (_, i) => i).filter(
-        (i) => i !== view.donorTell!.slotIndex,
-      );
-      if (safeSlots.length > 0) {
-        return safeSlots[rng.nextInt(safeSlots.length)];
+  const profile = getPersonalityProfile(view.myMascotId);
+  const allSlots = Array.from({ length: view.donorHandCount }, (_, i) => i);
+
+  // Mind-game interaction when human deliberately juts a bait card toward the CPU!
+  if (view.humanBaitSlotIndex !== undefined && view.humanBaitSlotIndex < view.donorHandCount) {
+    const savvy = profile?.bluffSavvy ?? 0.35;
+    if (profile?.oldMaidPickHabit === 'contrarian' || savvy >= 0.75) {
+      // Vesper & Rocco suspect reverse-psychology and call your bluff 68% of the time!
+      if (rng.next() < 0.68) {
+        return view.humanBaitSlotIndex;
+      }
+    } else if (savvy <= 0.35) {
+      // Barnaby, Mochi & Bramwell flinch away from your jutted card 82% of the time!
+      if (rng.next() < 0.82) {
+        const nonBait = allSlots.filter((s) => s !== view.humanBaitSlotIndex);
+        if (nonBait.length > 0) {
+          return pickSlotByPersonalityHabit(
+            nonBait,
+            view.donorHandCount,
+            profile?.oldMaidPickHabit,
+            rng,
+          );
+        }
       }
     }
   }
-  return rng.nextInt(view.donorHandCount);
+
+  if (view.donorTell && view.difficulty !== 'relaxed') {
+    const distrustChance =
+      profile?.oldMaidPickHabit === 'contrarian' ? 0.48 : 0.28;
+    const trustTell = !view.donorCanBluff || rng.next() >= distrustChance;
+    if (trustTell) {
+      const safeSlots = allSlots.filter((i) => i !== view.donorTell!.slotIndex);
+      if (safeSlots.length > 0) {
+        return pickSlotByPersonalityHabit(
+          safeSlots,
+          view.donorHandCount,
+          profile?.oldMaidPickHabit,
+          rng,
+        );
+      }
+    } else {
+      return view.donorTell.slotIndex;
+    }
+  }
+  return pickSlotByPersonalityHabit(
+    allSlots,
+    view.donorHandCount,
+    profile?.oldMaidPickHabit,
+    rng,
+  );
 }
 
 export function computeOldMaidHint(state: OldMaidState): { slotIndex: number; reason: string } {
@@ -454,6 +549,78 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
     return next;
   }
 
+  if (action.type === 'TOGGLE_BAIT_CARD') {
+    const p = next.players.find((pl) => pl.id === action.actorId);
+    if (!p || !p.isHuman || !p.hand.some((c) => c.id === action.cardId)) return next;
+    next.humanJuttedCardId =
+      next.humanJuttedCardId === action.cardId ? undefined : action.cardId;
+    next.detail = next.humanJuttedCardId
+      ? 'Card pushed forward as bait — rivals will eye it when drawing from you!'
+      : 'Card pulled back flush into your fan.';
+    return next;
+  }
+
+  if (action.type === 'PAIR_HUMAN_CARDS') {
+    if (next.phase !== 'playing') return next;
+    const p = next.players.find((pl) => pl.id === action.actorId);
+    if (!p) return next;
+
+    let createdPairs: OldMaidPairStack[] = [];
+    if (action.cardIdA && action.cardIdB && action.cardIdA !== action.cardIdB) {
+      const cA = p.hand.find((c) => c.id === action.cardIdA);
+      const cB = p.hand.find((c) => c.id === action.cardIdB);
+      if (
+        cA &&
+        cB &&
+        cA.rank === cB.rank &&
+        cA.id !== OLD_MAID_CARD_ID &&
+        cB.id !== OLD_MAID_CARD_ID
+      ) {
+        p.hand = p.hand.filter((c) => c.id !== cA.id && c.id !== cB.id);
+        const st: OldMaidPairStack = {
+          id: `om-pair-${next.handNumber}-${next.pairStacks.length + 1}`,
+          ownerId: p.id,
+          rank: cA.rank,
+          cards: [cA, cB],
+        };
+        next.pairStacks.push(st);
+        createdPairs = [st];
+        p.pairsCount += 1;
+        p.score += 5;
+      }
+    } else {
+      createdPairs = purgePairsFromHand(p, next.pairStacks, next.handNumber, true);
+    }
+
+    if (createdPairs.length === 0) return next;
+    if (next.humanJuttedCardId && !p.hand.some((c) => c.id === next.humanJuttedCardId)) {
+      next.humanJuttedCardId = undefined;
+    }
+    const pr = createdPairs[0];
+    next.headline =
+      createdPairs.length > 1
+        ? `${conjugateSubject(p.name, 'Lay Down', 'Lays Down')} ${createdPairs.length} Pairs!`
+        : `${conjugateSubject(p.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
+    next.detail = `${conjugateSubject(p.name, 'set', 'sets')} ${createdPairs.length} matching pair${createdPairs.length === 1 ? '' : 's'} onto the felt (+${createdPairs.length * 5} pts).`;
+    next.history.push({
+      seq: next.history.length + 1,
+      actorId: p.id,
+      actorName: p.name,
+      kind: 'pick_pair',
+      card: pr.cards[0],
+      message: next.detail,
+    });
+
+    const ended = checkSafetyAndHandEnd(next);
+    if (!ended && next.players[next.activePlayerIndex]?.hand.length === 0) {
+      const nextIdx = findNextActiveIndex(next.players, next.activePlayerIndex);
+      next.activePlayerIndex = Math.max(0, nextIdx);
+      refreshDonorTell(next, rng);
+    }
+    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    return next;
+  }
+
   if (action.type === 'PICK_SLOT') {
     if (next.phase !== 'playing') return next;
     const actor = next.players[next.activePlayerIndex];
@@ -464,10 +631,18 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
     const donor = next.players[donorIdx];
     const clampedSlot = Math.max(0, Math.min(donor.hand.length - 1, action.slotIndex));
     const picked = donor.hand.splice(clampedSlot, 1)[0];
+    if (donor.isHuman && next.humanJuttedCardId === picked.id) {
+      next.humanJuttedCardId = undefined;
+    }
 
     actor.hand.push(picked);
-    const createdPairs = purgePairsFromHand(actor, next.pairStacks, next.handNumber, true);
-    actor.hand = rng.shuffle(actor.hand);
+    const shouldAutoPurge = !(actor.isHuman && next.config.manualHumanPairs);
+    const createdPairs = shouldAutoPurge
+      ? purgePairsFromHand(actor, next.pairStacks, next.handNumber, true)
+      : [];
+    if (!actor.isHuman) {
+      actor.hand = rng.shuffle(actor.hand);
+    }
 
     if (createdPairs.length > 0) {
       const pr = createdPairs[0];

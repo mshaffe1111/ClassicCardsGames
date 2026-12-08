@@ -1,15 +1,16 @@
 import * as THREE from 'three';
 import { getMascotDef, getWorldDef } from '../../core/catalog';
 import type { CanonicalWorldId, MascotId, TellKind } from '../../core/types';
-import type { VisualRivalSeat } from '../../games/adapter';
+import type { PartnerDecisionPosture, VisualRivalSeat } from '../../games/adapter';
 import type { SeatPoseSpec } from '../tables/TableRegistry';
 
 /**
- * Builds a subtly curved cylinder-relief bust mesh (22 deg horizontal wrap)
- * so seated animal partners wrap naturally into their chair backrest with zero paper-cutout side edges!
+ * High-subdivision curved bas-relief bust mesh (56x56 quads, 20-deg natural shoulder wrap).
+ * Displaced in 3D Z-relief by each character's dedicated depth map (`*_depth.{png,webp}`)
+ * and lit by their normal map (`*_normal.{png,webp}`) + real parlor lights.
  */
-function buildCurvedBustGeometry(width = 0.56, height = 0.56, wrapAngle = 0.38): THREE.BufferGeometry {
-  const geom = new THREE.PlaneGeometry(width, height, 18, 14);
+function buildSculptedBustGeometry(width = 0.58, height = 0.58, wrapAngle = 0.34): THREE.BufferGeometry {
+  const geom = new THREE.PlaneGeometry(width, height, 56, 56);
   const pos = geom.getAttribute('position') as THREE.BufferAttribute;
   const radius = width / Math.max(0.05, wrapAngle);
   for (let i = 0; i < pos.count; i += 1) {
@@ -19,22 +20,120 @@ function buildCurvedBustGeometry(width = 0.56, height = 0.56, wrapAngle = 0.38):
     const cx = Math.sin(theta) * radius;
     const cz = (Math.cos(theta) - 1.0) * radius;
     const vNorm = (y + height * 0.5) / height;
-    const domeZ = Math.sin(vNorm * Math.PI) * 0.022 * Math.cos(theta * 2.0);
+    const domeZ = Math.sin(vNorm * Math.PI) * 0.018 * Math.cos(theta * 1.8);
     pos.setXYZ(i, cx, y, cz + domeZ);
   }
   geom.computeVertexNormals();
   return geom;
 }
 
-const SPECIES_EYE_UV_Y: Record<MascotId, [number, number]> = {
-  mochi: [0.57, 0.69],
-  barnaby: [0.60, 0.72],
-  vesper: [0.59, 0.71],
-  pip: [0.60, 0.73],
-  aldous: [0.50, 0.63],
-  bramwell: [0.58, 0.70],
-  rocco: [0.58, 0.70],
-  clover: [0.55, 0.67],
+interface MascotEyeRigSpec {
+  leftEye: [number, number];
+  rightEye: [number, number];
+  leftRadius: [number, number];
+  rightRadius: [number, number];
+  furOffV: number;
+  lidShadeMult: number;
+  bottomOpaqueV: number;
+  groundYOffset: number;
+  reliefDepth: number;
+}
+
+/**
+ * Pixel-calibrated per-character UV eye centers, per-eye iris radii (respecting monocles & spectacles!),
+ * 2D brow-fur patch vertical translation offset, and waist grounding offsets verified across all 8 `*_3d.{png,webp}` portraits.
+ */
+const MASCOT_EYE_RIGS: Readonly<Record<MascotId, MascotEyeRigSpec>> = {
+  mochi: {
+    leftEye: [0.422, 0.692],
+    rightEye: [0.578, 0.692],
+    leftRadius: [0.034, 0.033],
+    rightRadius: [0.034, 0.033],
+    furOffV: 0.042,
+    lidShadeMult: 0.95,
+    bottomOpaqueV: 0.034,
+    groundYOffset: -0.012,
+    reliefDepth: 0.064,
+  },
+  barnaby: {
+    leftEye: [0.415, 0.695],
+    rightEye: [0.585, 0.695],
+    leftRadius: [0.030, 0.029],
+    rightRadius: [0.030, 0.029],
+    furOffV: 0.024,
+    lidShadeMult: 1.18,
+    bottomOpaqueV: 0.018,
+    groundYOffset: -0.022,
+    reliefDepth: 0.068,
+  },
+  vesper: {
+    leftEye: [0.418, 0.610],
+    rightEye: [0.578, 0.609],
+    leftRadius: [0.036, 0.033],
+    // Strictly inside Vesper's gilt monocle wire while translating real 2D red fox fur downward!
+    rightRadius: [0.025, 0.027],
+    furOffV: 0.088,
+    lidShadeMult: 0.46,
+    bottomOpaqueV: 0.012,
+    groundYOffset: -0.025,
+    reliefDepth: 0.068,
+  },
+  pip: {
+    leftEye: [0.397, 0.718],
+    rightEye: [0.603, 0.718],
+    // Strictly inside Professor Pip's round gilt spectacle lenses!
+    leftRadius: [0.041, 0.035],
+    rightRadius: [0.041, 0.035],
+    furOffV: 0.078,
+    lidShadeMult: 0.94,
+    bottomOpaqueV: 0.004,
+    groundYOffset: -0.028,
+    reliefDepth: 0.066,
+  },
+  aldous: {
+    leftEye: [0.365, 0.735],
+    rightEye: [0.642, 0.732],
+    leftRadius: [0.034, 0.034],
+    rightRadius: [0.040, 0.040],
+    furOffV: 0.045,
+    lidShadeMult: 0.90,
+    bottomOpaqueV: 0.010,
+    groundYOffset: -0.026,
+    reliefDepth: 0.068,
+  },
+  bramwell: {
+    leftEye: [0.418, 0.743],
+    rightEye: [0.582, 0.743],
+    leftRadius: [0.026, 0.023],
+    rightRadius: [0.026, 0.023],
+    furOffV: 0.035,
+    lidShadeMult: 0.92,
+    bottomOpaqueV: 0.036,
+    groundYOffset: -0.010,
+    reliefDepth: 0.068,
+  },
+  rocco: {
+    leftEye: [0.422, 0.663],
+    rightEye: [0.578, 0.665],
+    leftRadius: [0.031, 0.029],
+    rightRadius: [0.031, 0.029],
+    furOffV: 0.023,
+    lidShadeMult: 0.84,
+    bottomOpaqueV: 0.040,
+    groundYOffset: -0.008,
+    reliefDepth: 0.066,
+  },
+  clover: {
+    leftEye: [0.395, 0.658],
+    rightEye: [0.604, 0.658],
+    leftRadius: [0.040, 0.042],
+    rightRadius: [0.040, 0.042],
+    furOffV: 0.056,
+    lidShadeMult: 0.92,
+    bottomOpaqueV: 0.062,
+    groundYOffset: -0.004,
+    reliefDepth: 0.060,
+  },
 };
 
 interface MountedPartnerSlot {
@@ -44,30 +143,43 @@ interface MountedPartnerSlot {
   bustPivot: THREE.Group;
   bustMesh: THREE.Mesh;
   bustMat: THREE.MeshStandardMaterial;
-  forearmsMesh: THREE.Mesh;
-  forearmsMat: THREE.MeshStandardMaterial;
   contactShadowMesh: THREE.Mesh;
   turnCoasterMesh: THREE.Mesh;
   turnCoasterMat: THREE.MeshStandardMaterial;
   cookbookStackGroup: THREE.Group | null;
-  speechMesh: THREE.Mesh;
-  speechMat: THREE.MeshBasicMaterial;
-  speechCanvas: HTMLCanvasElement;
-  speechTex: THREE.CanvasTexture;
-  lastSpeechKey: string;
-  speechShownAtSec: number;
-  hasActiveSpeech: boolean;
   activeTellKind?: TellKind;
+  decisionPosture: PartnerDecisionPosture;
+  isDeliberatingHeavy: boolean;
   isActiveTurn: boolean;
+  hasActiveSpeech: boolean;
   rimColorUniform: { value: THREE.Color };
   bounceColorUniform: { value: THREE.Color };
+  depthMapUniform: { value: THREE.Texture };
+  reliefDepthUniform: { value: number };
   blinkUniform: { value: number };
+  squintUniform: { value: number };
   glintUniform: { value: number };
-  eyeBandUniform: { value: THREE.Vector2 };
-  forearmMaskCardsUniform: { value: number };
+  gazeNormUniform: { value: THREE.Vector2 };
+  leftEyeUniform: { value: THREE.Vector4 };
+  rightEyeUniform: { value: THREE.Vector4 };
+  lidSampleUniform: { value: THREE.Vector4 };
+  bottomFeatherUniform: { value: number };
+  // Smoothed physical pose state
+  curPitchX: number;
+  curYawDelta: number;
+  curRollZ: number;
+  curLiftY: number;
+  curLeanZ: number;
+  curSquint: number;
+  curGazeX: number;
+  curGazeY: number;
   breathPhaseOffset: number;
   nextBlinkSec: number;
-  blinkEndSec: number;
+  blinkStartSec: number;
+  blinkDurationSec: number;
+  pendingDoubleBlink: boolean;
+  forcedBlinkOverride: number | null;
+  forcedGazeOverride: [number, number] | null;
   basePose: SeatPoseSpec;
   portraitBustScale: number;
 }
@@ -76,21 +188,20 @@ export class LivingPartnerRigManager {
   private readonly root = new THREE.Group();
   private readonly proxyGroup = new THREE.Group();
 
-  // Shared geometries & static materials across all partner switches -> 0 geometry leaks!
-  private readonly bustGeom = buildCurvedBustGeometry(0.56, 0.56, 0.38);
-  private readonly forearmsGeom = new THREE.PlaneGeometry(0.38, 0.255, 8, 6);
-  private readonly contactShadowGeom = new THREE.PlaneGeometry(0.42, 0.16);
+  // Shared high-relief sculpted geometry & static materials across all partner switches -> 0 geometry leaks!
+  private readonly bustGeom = buildSculptedBustGeometry(0.58, 0.58, 0.34);
+  private readonly contactShadowGeom = new THREE.PlaneGeometry(0.54, 0.22);
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
   private readonly turnCoasterGeom = new THREE.CylinderGeometry(0.036, 0.04, 0.006, 24);
-  private readonly speechGeom = new THREE.PlaneGeometry(0.42, 0.135);
-  private readonly bookCoverGeomA = new THREE.BoxGeometry(0.35, 0.032, 0.22);
-  private readonly bookPagesGeom = new THREE.BoxGeometry(0.33, 0.024, 0.204);
-  private readonly bookCoverGeomB = new THREE.BoxGeometry(0.31, 0.028, 0.198);
+  private readonly bookCoverGeomA = new THREE.BoxGeometry(0.45, 0.038, 0.25);
+  private readonly bookPagesGeom = new THREE.BoxGeometry(0.43, 0.030, 0.234);
+  private readonly bookCoverGeomB = new THREE.BoxGeometry(0.41, 0.034, 0.225);
   private readonly bookCoverMatA: THREE.MeshStandardMaterial;
   private readonly bookPagesMat: THREE.MeshStandardMaterial;
   private readonly bookCoverMatB: THREE.MeshStandardMaterial;
   private readonly bookCoverTex: THREE.CanvasTexture;
   private readonly shadowTex: THREE.CanvasTexture;
+  private readonly neutralDepthTex: THREE.DataTexture;
   private readonly proxyGeom = new THREE.BoxGeometry(1, 1, 1);
   private readonly proxyMat = new THREE.MeshBasicMaterial({
     visible: false,
@@ -98,13 +209,17 @@ export class LivingPartnerRigManager {
 
   private readonly textureCache = new Map<string, THREE.Texture>();
   private slots: MountedPartnerSlot[] = [];
-  private latestElapsedSec = 0;
 
   constructor(parentScene: THREE.Scene) {
     this.root.name = 'LivingPartnerRigsRoot';
     this.root.visible = false;
     parentScene.add(this.root);
     this.root.add(this.proxyGroup);
+
+    const zeroDepth = new Uint8Array([0, 0, 0, 255]);
+    this.neutralDepthTex = new THREE.DataTexture(zeroDepth, 1, 1, THREE.RGBAFormat);
+    this.neutralDepthTex.needsUpdate = true;
+
     this.shadowTex = this.makeSoftOvalShadowTexture();
     this.contactShadowMat = new THREE.MeshBasicMaterial({
       map: this.shadowTex,
@@ -137,9 +252,9 @@ export class LivingPartnerRigManager {
     c.height = 128;
     const ctx = c.getContext('2d')!;
     const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-    g.addColorStop(0, 'rgba(18, 10, 4, 0.52)');
-    g.addColorStop(0.6, 'rgba(18, 10, 4, 0.22)');
-    g.addColorStop(1, 'rgba(18, 10, 4, 0.0)');
+    g.addColorStop(0, 'rgba(14, 8, 3, 0.58)');
+    g.addColorStop(0.58, 'rgba(14, 8, 3, 0.24)');
+    g.addColorStop(1, 'rgba(14, 8, 3, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
     return new THREE.CanvasTexture(c);
@@ -152,7 +267,6 @@ export class LivingPartnerRigManager {
     const ctx = c.getContext('2d')!;
     ctx.fillStyle = '#D8C7A8';
     ctx.fillRect(0, 0, 256, 256);
-    // Embossed cloth grain + gilt bookbinder rules & spine bands
     ctx.strokeStyle = '#F5D47E';
     ctx.lineWidth = 5;
     ctx.strokeRect(16, 16, 224, 224);
@@ -176,11 +290,10 @@ export class LivingPartnerRigManager {
   }
 
   /**
-   * Flood-fills exterior faint alpha halo/fringe pixels connected to the 4 outer image borders
-   * (stripping all 2,588 ghost border pixels on pip_3d.png at runtime without touching protected files on disk!)
-   * and enforces alpha == 0 on all 4 outer 4px edges.
+   * Strips exterior faint border alpha halo pixels at runtime without shifting UVs,
+   * preserving exact 1:1 pixel alignment between diffuse, normal, depth, and calibrated eye UVs.
    */
-  private stripOuterBorderAlphaHalo(ctx: CanvasRenderingContext2D, w: number, h: number): ImageData {
+  private stripOuterBorderAlphaHalo(ctx: CanvasRenderingContext2D, w: number, h: number): void {
     const imgData = ctx.getImageData(0, 0, w, h);
     const d = imgData.data;
     const visited = new Uint8Array(w * h);
@@ -223,9 +336,12 @@ export class LivingPartnerRigManager {
       if (cx + 1 < w) pushIfHalo(cx + 1, cy);
     }
 
-    // Clear top/left/right outer 4px border strictly
+    // Strictly zero all 4 outer 4px borders (Zero-Halo compliance!)
     for (let y = 0; y < 4; y += 1) {
-      for (let x = 0; x < w; x += 1) d[(y * w + x) * 4 + 3] = 0;
+      for (let x = 0; x < w; x += 1) {
+        d[(y * w + x) * 4 + 3] = 0;
+        d[((h - 1 - y) * w + x) * 4 + 3] = 0;
+      }
     }
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < 4; x += 1) {
@@ -234,17 +350,71 @@ export class LivingPartnerRigManager {
       }
     }
 
+    // 3-pass opaque fur color bleed + outer dark cutout-ring decontamination:
+    // Strips baked dark-matte outline pixels on the outermost 2px silhouette ring against bright sunlit doors!
+    const srcCopy = new Uint8ClampedArray(d);
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (let y = 2; y < h - 2; y += 1) {
+        for (let x = 2; x < w - 2; x += 1) {
+          const o = (y * w + x) * 4;
+          const a = srcCopy[o + 3];
+          if (a === 0) continue;
+          let touchesTransparent = false;
+          for (let dy = -2; dy <= 2 && !touchesTransparent; dy += 1) {
+            for (let dx = -2; dx <= 2; dx += 1) {
+              if (srcCopy[((y + dy) * w + (x + dx)) * 4 + 3] < 90) {
+                touchesTransparent = true;
+                break;
+              }
+            }
+          }
+          if (!touchesTransparent && a >= 232) continue;
+
+          // Sample clean interior fur pixels (alpha >= 245 and not touching outer transparency)
+          let sumR = 0;
+          let sumG = 0;
+          let sumB = 0;
+          let maxLum = 0;
+          let cnt = 0;
+          for (let dy = -2; dy <= 2; dy += 1) {
+            for (let dx = -2; dx <= 2; dx += 1) {
+              if (dx === 0 && dy === 0) continue;
+              const no = ((y + dy) * w + (x + dx)) * 4;
+              if (srcCopy[no + 3] >= 242) {
+                const lum = srcCopy[no] + srcCopy[no + 1] + srcCopy[no + 2];
+                if (lum > 75) {
+                  sumR += srcCopy[no];
+                  sumG += srcCopy[no + 1];
+                  sumB += srcCopy[no + 2];
+                  if (lum > maxLum) maxLum = lum;
+                  cnt += 1;
+                }
+              }
+            }
+          }
+          const selfLum = srcCopy[o] + srcCopy[o + 1] + srcCopy[o + 2];
+          if (cnt > 0 && (a < 232 || selfLum < maxLum * 0.55)) {
+            d[o] = Math.round(sumR / cnt);
+            d[o + 1] = Math.round(sumG / cnt);
+            d[o + 2] = Math.round(sumB / cnt);
+            if (a < 135) {
+              d[o + 3] = Math.round(a * 0.35);
+            }
+          }
+        }
+      }
+      srcCopy.set(d);
+    }
+
     ctx.putImageData(imgData, 0, 0);
-    return imgData;
   }
 
   private loadCachedTexture(
     url: string,
-    isSrgb = true,
+    kind: 'diffuse' | 'normal' | 'depth',
     onSwap?: (newTex: THREE.Texture) => void,
-    alignBottomOpaque = false,
   ): THREE.Texture {
-    const cacheKey = alignBottomOpaque ? `${url}#grounded` : url;
+    const cacheKey = `${url}#${kind}`;
     const existing = this.textureCache.get(cacheKey);
     if (existing && (existing.image as { width?: number } | undefined)?.width !== 2) {
       return existing;
@@ -255,8 +425,16 @@ export class LivingPartnerRigManager {
       const placeholder = document.createElement('canvas');
       placeholder.width = 2;
       placeholder.height = 2;
+      const pCtx = placeholder.getContext('2d')!;
+      if (kind === 'depth') {
+        pCtx.fillStyle = '#000000';
+        pCtx.fillRect(0, 0, 2, 2);
+      } else if (kind === 'normal') {
+        pCtx.fillStyle = '#8080FF';
+        pCtx.fillRect(0, 0, 2, 2);
+      }
       placeholderTex = new THREE.CanvasTexture(placeholder);
-      placeholderTex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      placeholderTex.colorSpace = kind === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       placeholderTex.generateMipmaps = false;
       placeholderTex.minFilter = THREE.LinearFilter;
       this.textureCache.set(cacheKey, placeholderTex);
@@ -271,58 +449,38 @@ export class LivingPartnerRigManager {
         typeof window !== 'undefined'
           ? Math.min(window.innerWidth || 1280, window.innerHeight || 800)
           : 800;
-      const maxDim = shortEdge < 500 ? (isSrgb ? 384 : 192) : isSrgb ? 640 : 384;
+      const maxDim =
+        kind === 'diffuse'
+          ? shortEdge < 500
+            ? 512
+            : 768
+          : kind === 'normal'
+            ? shortEdge < 500
+              ? 256
+              : 512
+            : 256;
       const longest = Math.max(img.width, img.height);
       const scale = longest > maxDim ? maxDim / longest : 1.0;
       const c = document.createElement('canvas');
       c.width = Math.max(8, Math.round(img.width * scale));
       c.height = Math.max(8, Math.round(img.height * scale));
       const ctx = c.getContext('2d')!;
+      if (kind === 'depth') {
+        // Gentle 2px blur on depth map ensures silky-smooth sculptural 3D relief with zero pixel stair-stepping
+        ctx.filter = 'blur(1.5px)';
+      }
       ctx.drawImage(img, 0, 0, c.width, c.height);
+      ctx.filter = 'none';
 
-      if (isSrgb && c.height >= 32) {
-        const cleaned = this.stripOuterBorderAlphaHalo(ctx, c.width, c.height);
-        if (alignBottomOpaque) {
-          const pixels = cleaned.data;
-          let bottomOpaqueY = -1;
-          for (let y = c.height - 1; y >= Math.floor(c.height * 0.45); y -= 1) {
-            let rowCount = 0;
-            for (let x = 0; x < c.width; x += 2) {
-              if (pixels[(y * c.width + x) * 4 + 3] > 80) {
-                rowCount += 1;
-                if (rowCount >= 8) break;
-              }
-            }
-            if (rowCount >= 8) {
-              bottomOpaqueY = y;
-              break;
-            }
-          }
-          // Shift opaque torso down to c.height - 5 so bottom 4px ALSO stays alpha == 0 (Zero-Halo on all 4 borders!)
-          const targetBottom = c.height - 5;
-          const shiftDown = bottomOpaqueY >= 0 ? targetBottom - bottomOpaqueY : 0;
-          if (shiftDown > 2) {
-            const temp = document.createElement('canvas');
-            temp.width = c.width;
-            temp.height = c.height;
-            temp.getContext('2d')!.drawImage(c, 0, 0);
-            ctx.clearRect(0, 0, c.width, c.height);
-            ctx.drawImage(temp, 0, shiftDown);
-          }
-          const finalImg = ctx.getImageData(0, 0, c.width, c.height);
-          for (let y = c.height - 4; y < c.height; y += 1) {
-            for (let x = 0; x < c.width; x += 1) {
-              finalImg.data[(y * c.width + x) * 4 + 3] = 0;
-            }
-          }
-          ctx.putImageData(finalImg, 0, 0);
-        }
+      if (kind === 'diffuse' && c.height >= 32) {
+        this.stripOuterBorderAlphaHalo(ctx, c.width, c.height);
       }
 
       const freshTex = new THREE.CanvasTexture(c);
-      freshTex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-      freshTex.generateMipmaps = false;
-      freshTex.minFilter = THREE.LinearFilter;
+      freshTex.colorSpace = kind === 'diffuse' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      freshTex.generateMipmaps = kind === 'diffuse';
+      freshTex.minFilter =
+        kind === 'diffuse' ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
       this.textureCache.set(cacheKey, freshTex);
       onSwap?.(freshTex);
       if (cur !== freshTex && (cur.image as { width?: number } | undefined)?.width === 2) {
@@ -339,6 +497,27 @@ export class LivingPartnerRigManager {
       this.clearSlots();
       this.proxyGroup.clear();
     }
+  }
+
+  /**
+   * Optional inspection/prototype hook for verifying exact blink, gaze, and decision postures deterministically.
+   */
+  public setPartnerDebugExpression(
+    playerIdOrIndex: string | number,
+    opts: {
+      blink?: number | null;
+      gaze?: [number, number] | null;
+      posture?: PartnerDecisionPosture;
+    },
+  ): void {
+    const slot =
+      typeof playerIdOrIndex === 'number'
+        ? this.slots[playerIdOrIndex]
+        : this.slots.find((s) => s.playerId === playerIdOrIndex || s.mascotId === playerIdOrIndex);
+    if (!slot) return;
+    if (opts.blink !== undefined) slot.forcedBlinkOverride = opts.blink;
+    if (opts.gaze !== undefined) slot.forcedGazeOverride = opts.gaze;
+    if (opts.posture !== undefined) slot.decisionPosture = opts.posture;
   }
 
   private resolveCompassHandAnchor(
@@ -375,7 +554,6 @@ export class LivingPartnerRigManager {
       return { pos: new THREE.Vector3(0.49, 0.015, -0.25), rotY: -0.68 };
     }
 
-    // North seat
     const baseY = fallbackPose?.handAnchorPos[1] ?? 0.015;
     return {
       pos: new THREE.Vector3(0, baseY, northZ),
@@ -408,7 +586,7 @@ export class LivingPartnerRigManager {
     const worldDef = getWorldDef(worldId);
     const rimCol = new THREE.Color(worldDef.accentLightHex).lerp(
       new THREE.Color(worldDef.keyLightHex),
-      0.45,
+      0.48,
     );
     const bounceCol = new THREE.Color(worldDef.bounceHex);
 
@@ -421,9 +599,9 @@ export class LivingPartnerRigManager {
       const neededUrls = new Set<string>();
       rivals.forEach((r) => {
         const m = getMascotDef(r.mascotId);
-        neededUrls.add(`${m.bustPath}#grounded`);
-        neededUrls.add(m.forearmsPath);
-        if (m.normalPath) neededUrls.add(m.normalPath);
+        neededUrls.add(`${m.bustPath}#diffuse`);
+        if (m.normalPath) neededUrls.add(`${m.normalPath}#normal`);
+        if (m.depthPath) neededUrls.add(`${m.depthPath}#depth`);
       });
       for (const [url, tex] of this.textureCache.entries()) {
         if (!neededUrls.has(url)) {
@@ -443,63 +621,83 @@ export class LivingPartnerRigManager {
     this.proxyGroup.clear();
     const handAnchors = new Map<string, { pos: THREE.Vector3; rotY: number }>();
 
-    // Only at most ONE rival displays a transient parchment speech quote at a time (0 colliding head-placards!)
-    let activeSpeakerIdx = -1;
-    for (let i = 0; i < rivals.length; i += 1) {
-      if (rivals[i].speechSlip?.headline) {
-        activeSpeakerIdx = i;
-        break;
-      }
-    }
-
     rivals.forEach((rival, idx) => {
       const slot = this.slots[idx];
-      const pose = seatPoses[Math.min(idx, seatPoses.length - 1)];
-      if (!slot || !pose) return;
+      const fallbackPose = seatPoses[Math.min(idx, seatPoses.length - 1)];
+      if (!slot || !fallbackPose) return;
 
+      // Align seat pose cleanly to explicit compass when 3P/4P seats sit West / North / East
+      const compass = rival.seatCompass ?? rival.compass;
+      const pose: SeatPoseSpec =
+        compass === 'west' && Math.abs(fallbackPose.bustPos[0]) < 0.15
+          ? {
+              seatPos: [-0.52, 0, -0.84],
+              bustPos: [isPortrait ? -0.34 : -0.50, 0.25, -0.60],
+              forearmsPos: [isPortrait ? -0.28 : -0.44, 0.072, -0.44],
+              handAnchorPos: [isPortrait ? -0.26 : -0.42, 0.015, -0.38],
+              rotY: isPortrait ? 0.34 : 0.46,
+            }
+          : compass === 'east' && Math.abs(fallbackPose.bustPos[0]) < 0.15
+            ? {
+                seatPos: [0.52, 0, -0.84],
+                bustPos: [isPortrait ? 0.34 : 0.50, 0.25, -0.60],
+                forearmsPos: [isPortrait ? 0.28 : 0.44, 0.072, -0.44],
+                handAnchorPos: [isPortrait ? 0.26 : 0.42, 0.015, -0.38],
+                rotY: isPortrait ? -0.34 : -0.46,
+              }
+            : fallbackPose;
+
+      const eyeSpec = MASCOT_EYE_RIGS[rival.mascotId];
       slot.playerId = rival.playerId;
       slot.basePose = pose;
       slot.activeTellKind = rival.activeTellKind;
       slot.isActiveTurn = rival.isActiveTurn;
+      slot.isDeliberatingHeavy = Boolean(rival.isDeliberatingHeavy);
+      slot.hasActiveSpeech = Boolean(rival.speechSlip?.headline);
+      slot.decisionPosture =
+        rival.decisionPosture ??
+        (rival.isActiveTurn
+          ? rival.isDeliberatingHeavy
+            ? 'thinking_hard'
+            : 'scanning_cards'
+          : rival.speechSlip?.headline
+            ? 'speaking'
+            : 'idle');
+
       slot.rimColorUniform.value.copy(rimCol);
       slot.bounceColorUniform.value.copy(bounceCol);
 
-      // Clover the Field Mouse ONLY mounts & perches on stacked vintage cookbooks on her chair behind the table rim!
       const isClover = rival.mascotId === 'clover';
       if (slot.cookbookStackGroup) {
         slot.cookbookStackGroup.visible = isClover;
-        slot.cookbookStackGroup.position.set(pose.bustPos[0], -0.024, pose.bustPos[2] - 0.02);
+        slot.cookbookStackGroup.position.set(pose.bustPos[0], 0.018, pose.bustPos[2] + 0.055);
         slot.cookbookStackGroup.rotation.y = pose.rotY;
       }
 
-      const portraitBustScale = isPortrait && this.slots.length >= 3 ? 0.86 : 1.0;
+      const portraitBustScale = isPortrait && this.slots.length >= 3 ? 0.84 : 1.04;
       slot.portraitBustScale = portraitBustScale;
       slot.bustPivot.scale.setScalar(portraitBustScale);
+      // Pull characters slightly closer toward the table rail (+0.055m Z) so their sculpted paws rest naturally right behind their 3D card fan!
       slot.bustPivot.position.set(
         pose.bustPos[0],
-        pose.bustPos[1] - 0.022 + (isClover ? 0.044 : 0),
-        pose.bustPos[2],
+        pose.bustPos[1] + eyeSpec.groundYOffset,
+        pose.bustPos[2] + 0.055,
       );
       slot.bustPivot.rotation.y = pose.rotY;
 
-      // All 8 partners use dedicated curved clothed sleeve + animal paw arches overhanging the table rim!
-      slot.forearmsMesh.scale.setScalar(portraitBustScale);
-      slot.forearmsMesh.position.set(
-        pose.forearmsPos[0],
-        pose.forearmsPos[1] - 0.008,
-        pose.forearmsPos[2],
+      slot.contactShadowMesh.position.set(
+        pose.bustPos[0] * 0.92,
+        0.0024,
+        pose.bustPos[2] + 0.13,
       );
-      slot.forearmsMesh.rotation.set(-0.30, pose.rotY, 0);
-
-      slot.contactShadowMesh.position.set(pose.forearmsPos[0], 0.0022, pose.forearmsPos[2] + 0.03);
       slot.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, pose.rotY);
 
       slot.turnCoasterMesh.visible =
         rival.isActiveTurn || rival.isSelectedTarget || rival.isTargetable;
       slot.turnCoasterMesh.position.set(
-        pose.handAnchorPos[0] + Math.cos(pose.rotY) * 0.18,
-        0.003,
-        pose.handAnchorPos[2] + 0.04,
+        pose.handAnchorPos[0] + Math.cos(pose.rotY) * 0.19,
+        0.0032,
+        pose.handAnchorPos[2] + 0.045,
       );
       slot.turnCoasterMat.color.set(
         rival.isActiveTurn ? '#F5C85B' : rival.isSelectedTarget ? '#E89B3C' : '#A68344',
@@ -508,19 +706,22 @@ export class LivingPartnerRigManager {
         rival.isActiveTurn || rival.isSelectedTarget ? '#5C3C08' : '#000000',
       );
 
-      this.updateSpeechSlip(slot, rival, pose, isPortrait, idx === activeSpeakerIdx);
-
+      // Generous 3D click/tap hit proxy on targetable seated characters (e.g. Go Fish direct opponent targeting!)
       if (rival.isTargetable && !rival.allowBlindSlotPick) {
         const proxy = new THREE.Mesh(this.proxyGeom, this.proxyMat);
-        proxy.position.set(pose.bustPos[0], 0.22, pose.bustPos[2] + 0.08);
+        proxy.position.set(pose.bustPos[0], 0.25, pose.bustPos[2] + 0.08);
         proxy.rotation.y = pose.rotY;
-        proxy.scale.set(0.54, 0.54, 0.34);
+        proxy.scale.set(0.56, 0.58, 0.36);
         proxy.userData = { rivalSeatHitId: rival.playerId };
         this.proxyGroup.add(proxy);
       }
 
       handAnchors.set(rival.playerId, {
-        pos: new THREE.Vector3(...pose.handAnchorPos),
+        pos: new THREE.Vector3(
+          pose.handAnchorPos[0],
+          pose.handAnchorPos[1],
+          pose.handAnchorPos[2] + 0.02,
+        ),
         rotY: pose.rotY,
       });
     });
@@ -536,66 +737,102 @@ export class LivingPartnerRigManager {
     bounceCol: THREE.Color,
   ): MountedPartnerSlot {
     const mascot = getMascotDef(rival.mascotId);
+    const eyeSpec = MASCOT_EYE_RIGS[mascot.id];
     const group = new THREE.Group();
     group.name = `LivingPartner_${mascot.id}`;
 
     const rimColorUniform = { value: rimCol.clone() };
     const bounceColorUniform = { value: bounceCol.clone() };
+    const depthMapUniform = { value: this.neutralDepthTex as THREE.Texture };
+    const reliefDepthUniform = { value: eyeSpec.reliefDepth };
     const blinkUniform = { value: 0.0 };
+    const squintUniform = { value: 0.0 };
     const glintUniform = { value: 0.0 };
-    const [eyeY0, eyeY1] = SPECIES_EYE_UV_Y[mascot.id] ?? [0.58, 0.70];
-    const eyeBandUniform = { value: new THREE.Vector2(eyeY0, eyeY1) };
-    const hasBakedCenterFan = mascot.id === 'barnaby' || mascot.id === 'vesper';
-    const forearmMaskCardsUniform = { value: hasBakedCenterFan ? 1.0 : 0.0 };
+    const gazeNormUniform = { value: new THREE.Vector2(0, 0) };
+    const leftEyeUniform = {
+      value: new THREE.Vector4(
+        eyeSpec.leftEye[0],
+        eyeSpec.leftEye[1],
+        eyeSpec.leftRadius[0],
+        eyeSpec.leftRadius[1],
+      ),
+    };
+    const rightEyeUniform = {
+      value: new THREE.Vector4(
+        eyeSpec.rightEye[0],
+        eyeSpec.rightEye[1],
+        eyeSpec.rightRadius[0],
+        eyeSpec.rightRadius[1],
+      ),
+    };
+    const lidSampleUniform = {
+      value: new THREE.Vector4(eyeSpec.furOffV, eyeSpec.lidShadeMult, 0, 0),
+    };
+    const bottomFeatherUniform = { value: eyeSpec.bottomOpaqueV };
 
     const bustMat = new THREE.MeshStandardMaterial({
       transparent: true,
-      alphaTest: 0.06,
-      roughness: 0.72,
+      alphaTest: 0.16,
+      roughness: 0.68,
       metalness: 0.04,
-      normalScale: new THREE.Vector2(0.45, 0.45),
-    });
-    const forearmsMat = new THREE.MeshStandardMaterial({
-      transparent: true,
-      alphaTest: 0.06,
-      roughness: 0.76,
-      metalness: 0.04,
+      normalScale: new THREE.Vector2(0.58, 0.58),
     });
 
-    bustMat.map = this.loadCachedTexture(
-      mascot.bustPath,
-      true,
-      (fresh) => {
-        bustMat.map = fresh;
-        bustMat.needsUpdate = true;
-      },
-      true,
-    );
+    bustMat.map = this.loadCachedTexture(mascot.bustPath, 'diffuse', (fresh) => {
+      bustMat.map = fresh;
+      bustMat.needsUpdate = true;
+    });
     if (mascot.normalPath) {
-      bustMat.normalMap = this.loadCachedTexture(mascot.normalPath, false, (fresh) => {
+      bustMat.normalMap = this.loadCachedTexture(mascot.normalPath, 'normal', (fresh) => {
         bustMat.normalMap = fresh;
         bustMat.needsUpdate = true;
       });
     }
+    if (mascot.depthPath) {
+      depthMapUniform.value = this.loadCachedTexture(mascot.depthPath, 'depth', (fresh) => {
+        depthMapUniform.value = fresh;
+      });
+    }
 
-    // World Fresnel Fur-Rim + Tabletop Bounce-Light + Calibrated Per-Species Eye Blink + Spectacle/Monocle Glint!
+    // 2.5D Depth-Sculpted Relief + Anatomical Fur Eyelid Blink/Squint + Proportional Pupil Gaze-Tracking + Parlor Rim/Bounce!
     bustMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWorldRimColor = rimColorUniform;
       shader.uniforms.uTableBounceColor = bounceColorUniform;
+      shader.uniforms.uDepthMap = depthMapUniform;
+      shader.uniforms.uReliefDepth = reliefDepthUniform;
       shader.uniforms.uBlink = blinkUniform;
+      shader.uniforms.uSquint = squintUniform;
       shader.uniforms.uGlint = glintUniform;
-      shader.uniforms.uEyeBandY = eyeBandUniform;
+      shader.uniforms.uGazeNorm = gazeNormUniform;
+      shader.uniforms.uLeftEye = leftEyeUniform;
+      shader.uniforms.uRightEye = rightEyeUniform;
+      shader.uniforms.uLidSample = lidSampleUniform;
+      shader.uniforms.uBottomFeatherV = bottomFeatherUniform;
+
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
           `#include <common>
+           uniform sampler2D uDepthMap;
+           uniform float uReliefDepth;
            varying vec2 vPartnerUv;`,
         )
         .replace(
           '#include <uv_vertex>',
           `#include <uv_vertex>
            vPartnerUv = uv;`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+           float reliefSample = texture2D(uDepthMap, uv).r;
+           float edgeTaper = smoothstep(0.015, 0.10, uv.x)
+                           * smoothstep(0.985, 0.90, uv.x)
+                           * smoothstep(0.015, 0.09, uv.y)
+                           * smoothstep(0.985, 0.91, uv.y);
+           transformed.z += reliefSample * edgeTaper * uReliefDepth;`,
         );
+
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
@@ -603,23 +840,114 @@ export class LivingPartnerRigManager {
            uniform vec3 uWorldRimColor;
            uniform vec3 uTableBounceColor;
            uniform float uBlink;
+           uniform float uSquint;
            uniform float uGlint;
-           uniform vec2 uEyeBandY;
-           varying vec2 vPartnerUv;`,
+           uniform vec2 uGazeNorm;
+           uniform vec4 uLeftEye;
+           uniform vec4 uRightEye;
+           uniform vec4 uLidSample;
+           uniform float uBottomFeatherV;
+           varying vec2 vPartnerUv;
+           float gActiveLidMask = 0.0;
+           vec2 gActiveFurPatchUv = vec2(0.5);
+
+           void evalPartnerEye(
+             vec2 uv,
+             vec4 eyeSpec,
+             float furOffV,
+             float lidShadeMult,
+             float blinkAmt,
+             float squintAmt,
+             vec2 gazeNorm,
+             sampler2D tex,
+             inout vec4 baseCol
+           ) {
+             vec2 d = (uv - eyeSpec.xy) / max(eyeSpec.zw, vec2(0.004));
+             float ryScale = d.y > 0.0 ? 1.18 : 1.06;
+             float r = length(vec2(d.x / 1.12, d.y / ryScale));
+             if (r < 1.12) {
+               // 1. Live Iris / Pupil Gaze Shift inside open eyeball
+               float rawR = length(d);
+               if (rawR < 0.88) {
+                 float pupilWeight = 1.0 - smoothstep(0.30, 0.86, rawR);
+                 vec2 gazeUv = uv - gazeNorm * eyeSpec.zw * pupilWeight;
+                 vec4 shifted = texture2D(tex, gazeUv);
+                 baseCol.rgb = mix(baseCol.rgb, shifted.rgb, pupilWeight * 0.92);
+               }
+
+               // 2. True 2D Fur-Patch Eyelid Translation + Curved Pixar Eyelash Crease
+               float arch = (1.0 - clamp(d.x * d.x, 0.0, 1.0)) * 0.25;
+               float upperClose = clamp(blinkAmt * 1.04 + squintAmt * 0.50, 0.0, 1.04);
+               float lidLineY = mix(1.14 + arch, -0.62 - arch * 0.22, upperClose);
+
+               float lowerClose = clamp(blinkAmt * 0.34 + squintAmt * 0.44, 0.0, 0.68);
+               float lowerLineY = -1.08 + lowerClose * 0.74;
+
+               float upperCov = smoothstep(lidLineY - 0.14, lidLineY + 0.06, d.y);
+               float lowerCov = 1.0 - smoothstep(lowerLineY - 0.06, lowerLineY + 0.14, d.y);
+               float socketMask = 1.0 - smoothstep(0.74, 1.08, r);
+               float lidMask = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask;
+
+               if (lidMask > 0.005) {
+                 vec2 furPatchUv = vec2(
+                   uv.x,
+                   clamp(eyeSpec.y + furOffV + (d.y - lidLineY) * eyeSpec.w * 0.42, 0.0, 1.0)
+                 );
+                 vec3 furRgb = texture2D(tex, furPatchUv).rgb * lidShadeMult;
+                 float lidContour = 0.88 + 0.18 * smoothstep(-0.6, 0.8, d.y);
+                 vec3 shadedLid = furRgb * lidContour;
+
+                 float lashDist = abs(d.y - lidLineY);
+                 float lashWidth = 1.0 - smoothstep(0.72, 1.04, abs(d.x));
+                 float lashAlpha = (1.0 - smoothstep(0.0, 0.19, lashDist))
+                                 * 0.88 * lashWidth * smoothstep(0.05, 0.25, upperClose);
+                 shadedLid = mix(shadedLid, vec3(0.012, 0.005, 0.003), lashAlpha);
+                 baseCol.rgb = mix(baseCol.rgb, shadedLid, lidMask);
+                 if (lidMask > gActiveLidMask) {
+                   gActiveLidMask = lidMask;
+                   gActiveFurPatchUv = furPatchUv;
+                 }
+               }
+             }
+           }`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+             vec4 sampledDiffuseColor = texture2D(map, vPartnerUv);
+             evalPartnerEye(vPartnerUv, uLeftEye, uLidSample.x, uLidSample.y, uBlink, uSquint, uGazeNorm, map, sampledDiffuseColor);
+             evalPartnerEye(vPartnerUv, uRightEye, uLidSample.x, uLidSample.y, uBlink, uSquint, uGazeNorm, map, sampledDiffuseColor);
+             // Soft bottom waist/table-rail blend so lower edge never shows a harsh horizontal cut
+             float waistFade = smoothstep(uBottomFeatherV - 0.004, uBottomFeatherV + 0.020, vPartnerUv.y);
+             sampledDiffuseColor.a *= waistFade;
+             diffuseColor *= sampledDiffuseColor;
+           #endif`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+           #ifdef USE_NORMALMAP_TANGENTSPACE
+             if (gActiveLidMask > 0.01) {
+               vec3 lidMapN = texture2D(normalMap, gActiveFurPatchUv).xyz * 2.0 - 1.0;
+               lidMapN.xy *= normalScale * 0.35;
+               vec3 flatFurNormal = normalize(tbn * lidMapN);
+               normal = normalize(mix(normal, flatFurNormal, gActiveLidMask));
+             }
+           #endif`,
         )
         .replace(
           '#include <dithering_fragment>',
-          `float fresnel = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.0), 2.4);
-           vec3 rimGlow = uWorldRimColor * fresnel * 0.42;
-           vec3 bounceLift = uTableBounceColor * smoothstep(0.58, 0.0, vPartnerUv.y) * 0.16;
-           float eyeBand = smoothstep(uEyeBandY.x - 0.025, uEyeBandY.x + 0.02, vPartnerUv.y)
-                         * (1.0 - smoothstep(uEyeBandY.y - 0.02, uEyeBandY.y + 0.025, vPartnerUv.y))
-                         * smoothstep(0.26, 0.35, vPartnerUv.x) * (1.0 - smoothstep(0.65, 0.74, vPartnerUv.x));
-           // Subtle diagonal spectacle / monocle sun-glint sweep during glint_pulse tells
-           float diag = abs((vPartnerUv.x - 0.32) + (vPartnerUv.y - uEyeBandY.x) * 0.65 - uGlint * 0.42);
-           float glintSweep = step(0.01, uGlint) * (1.0 - smoothstep(0.0, 0.045, diag)) * eyeBand;
-           vec3 litRgb = gl_FragColor.rgb + rimGlow + bounceLift + vec3(1.0, 0.94, 0.72) * glintSweep * 0.55;
-           gl_FragColor.rgb = mix(litRgb, litRgb * 0.48 + uTableBounceColor * 0.24, uBlink * eyeBand * 0.80);
+          `float fresnel = pow(1.0 - max(dot(normalize(vNormal), normalize(vViewPosition)), 0.0), 2.3);
+           vec3 rimGlow = uWorldRimColor * fresnel * 0.46;
+           vec3 bounceLift = uTableBounceColor * smoothstep(0.56, 0.0, vPartnerUv.y) * 0.18;
+           float eyeBandY = 0.5 * (uLeftEye.y + uRightEye.y);
+           float eyeBand = smoothstep(eyeBandY - 0.055, eyeBandY - 0.015, vPartnerUv.y)
+                         * (1.0 - smoothstep(eyeBandY + 0.015, eyeBandY + 0.055, vPartnerUv.y))
+                         * smoothstep(0.28, 0.36, vPartnerUv.x)
+                         * (1.0 - smoothstep(0.64, 0.72, vPartnerUv.x));
+           float diag = abs((vPartnerUv.x - 0.33) + (vPartnerUv.y - eyeBandY) * 0.65 - uGlint * 0.44);
+           float glintSweep = step(0.01, uGlint) * (1.0 - smoothstep(0.0, 0.042, diag)) * eyeBand;
+           gl_FragColor.rgb += rimGlow + bounceLift + vec3(1.0, 0.94, 0.74) * glintSweep * 0.52;
            #include <dithering_fragment>`,
         );
     };
@@ -627,42 +955,9 @@ export class LivingPartnerRigManager {
     const bustPivot = new THREE.Group();
     const bustMesh = new THREE.Mesh(this.bustGeom, bustMat);
     bustMesh.castShadow = true;
+    bustMesh.receiveShadow = true;
     bustPivot.add(bustMesh);
     group.add(bustPivot);
-
-    forearmsMat.map = this.loadCachedTexture(mascot.forearmsPath, true, (fresh) => {
-      forearmsMat.map = fresh;
-      forearmsMat.needsUpdate = true;
-    });
-    forearmsMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uMaskUpperCards = forearmMaskCardsUniform;
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\nvarying vec2 vForeUv;`)
-        .replace('#include <uv_vertex>', `#include <uv_vertex>\nvForeUv = uv;`);
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>\nuniform float uMaskUpperCards;\nvarying vec2 vForeUv;`,
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#ifdef USE_MAP
-             vec4 sampledDiffuseColor = texture2D(map, vForeUv);
-             if (uMaskUpperCards > 0.5) {
-               // Central V-fan UV polygon mask: erases ONLY the central baked card fan while keeping Barnaby & Vesper's outer curved elbows & paws completely intact!
-               float fanT = clamp((vForeUv.y - 0.42) / 0.48, 0.0, 1.0);
-               float fanHalfW = mix(0.19, 0.28, fanT);
-               float inFanX = 1.0 - smoothstep(fanHalfW - 0.035, fanHalfW + 0.035, abs(vForeUv.x - 0.505));
-               float inFanY = smoothstep(0.42, 0.47, vForeUv.y);
-               sampledDiffuseColor.a *= (1.0 - inFanX * inFanY);
-             }
-             diffuseColor *= sampledDiffuseColor;
-           #endif`,
-        );
-    };
-    const forearmsMesh = new THREE.Mesh(this.forearmsGeom, forearmsMat);
-    forearmsMesh.renderOrder = 2;
-    group.add(forearmsMesh);
 
     const contactShadowMesh = new THREE.Mesh(this.contactShadowGeom, this.contactShadowMat);
     group.add(contactShadowMesh);
@@ -675,7 +970,6 @@ export class LivingPartnerRigManager {
     const turnCoasterMesh = new THREE.Mesh(this.turnCoasterGeom, turnCoasterMat);
     group.add(turnCoasterMesh);
 
-    // Mount vintage leather cookbook stack ONLY when mascot is Clover!
     let cookbookStackGroup: THREE.Group | null = null;
     if (mascot.id === 'clover') {
       cookbookStackGroup = new THREE.Group();
@@ -683,28 +977,11 @@ export class LivingPartnerRigManager {
       const bookPagesA = new THREE.Mesh(this.bookPagesGeom, this.bookPagesMat);
       bookPagesA.position.set(0, 0, 0.006);
       const bookB = new THREE.Mesh(this.bookCoverGeomB, this.bookCoverMatB);
-      bookB.position.set(0.01, 0.030, 0.005);
+      bookB.position.set(0.01, 0.032, 0.005);
       bookB.rotation.y = 0.10;
       cookbookStackGroup.add(bookA, bookPagesA, bookB);
       group.add(cookbookStackGroup);
     }
-
-    const speechCanvas = document.createElement('canvas');
-    speechCanvas.width = 512;
-    speechCanvas.height = 160;
-    const speechTex = new THREE.CanvasTexture(speechCanvas);
-    speechTex.colorSpace = THREE.SRGBColorSpace;
-    speechTex.generateMipmaps = true;
-    speechTex.minFilter = THREE.LinearMipmapLinearFilter;
-    const speechMat = new THREE.MeshBasicMaterial({
-      map: speechTex,
-      transparent: true,
-      depthWrite: false,
-    });
-    const speechMesh = new THREE.Mesh(this.speechGeom, speechMat);
-    speechMesh.visible = false;
-    speechMesh.renderOrder = 6;
-    group.add(speechMesh);
 
     return {
       mascotId: rival.mascotId,
@@ -713,193 +990,226 @@ export class LivingPartnerRigManager {
       bustPivot,
       bustMesh,
       bustMat,
-      forearmsMesh,
-      forearmsMat,
       contactShadowMesh,
       turnCoasterMesh,
       turnCoasterMat,
       cookbookStackGroup,
-      speechMesh,
-      speechMat,
-      speechCanvas,
-      speechTex,
-      lastSpeechKey: '',
-      speechShownAtSec: -99,
-      hasActiveSpeech: false,
       activeTellKind: rival.activeTellKind,
+      decisionPosture: rival.decisionPosture ?? 'idle',
+      isDeliberatingHeavy: Boolean(rival.isDeliberatingHeavy),
       isActiveTurn: rival.isActiveTurn,
+      hasActiveSpeech: Boolean(rival.speechSlip?.headline),
       rimColorUniform,
       bounceColorUniform,
+      depthMapUniform,
+      reliefDepthUniform,
       blinkUniform,
+      squintUniform,
       glintUniform,
-      eyeBandUniform,
-      forearmMaskCardsUniform,
+      gazeNormUniform,
+      leftEyeUniform,
+      rightEyeUniform,
+      lidSampleUniform,
+      bottomFeatherUniform,
+      curPitchX: 0,
+      curYawDelta: 0,
+      curRollZ: 0,
+      curLiftY: 0,
+      curLeanZ: 0,
+      curSquint: 0,
+      curGazeX: 0,
+      curGazeY: 0,
       breathPhaseOffset: index * 2.15 + 0.7,
-      nextBlinkSec: 2.2 + index * 1.4,
-      blinkEndSec: 0,
+      nextBlinkSec: 1.8 + index * 1.15,
+      blinkStartSec: -10,
+      blinkDurationSec: 0.22,
+      pendingDoubleBlink: false,
+      forcedBlinkOverride: null,
+      forcedGazeOverride: null,
       basePose: pose,
       portraitBustScale: 1.0,
     };
   }
 
-  private wrapWordsToLines(
-    ctx: CanvasRenderingContext2D,
-    text: string,
-    maxWidth: number,
-    maxLines: number,
-  ): string[] {
-    const words = text.trim().split(/\s+/).filter(Boolean);
-    if (words.length === 0) return [];
-    const lines: string[] = [];
-    let cur = words[0];
-    for (let i = 1; i < words.length; i += 1) {
-      const candidate = `${cur} ${words[i]}`;
-      if (ctx.measureText(candidate).width <= maxWidth || lines.length === maxLines - 1) {
-        cur = candidate;
-      } else {
-        lines.push(cur);
-        cur = words[i];
-      }
-    }
-    lines.push(cur);
-    return lines.slice(0, maxLines);
-  }
+  public update(elapsedSec: number, deltaSec = 1 / 60, cameraPos?: THREE.Vector3): void {
+    if (!this.root.visible || this.slots.length === 0) return;
+    const smoothLerp = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, deltaSec)) * 7.8);
 
-  private updateSpeechSlip(
-    slot: MountedPartnerSlot,
-    rival: VisualRivalSeat,
-    pose: SeatPoseSpec,
-    isPortrait: boolean,
-    isDesignatedSpeaker: boolean,
-  ): void {
-    const slip = isDesignatedSpeaker ? rival.speechSlip : undefined;
-    if (!slip || !slip.headline) {
-      // Zero permanent white idle head-placards above rivals!
-      slot.hasActiveSpeech = false;
-      slot.speechMesh.visible = false;
-      return;
-    }
-
-    const key = `${rival.name}|${slip.headline}|${slip.detail ?? ''}`;
-    if (key !== slot.lastSpeechKey) {
-      slot.lastSpeechKey = key;
-      slot.speechShownAtSec = this.latestElapsedSec;
-
-      const ctx = slot.speechCanvas.getContext('2d')!;
-      ctx.clearRect(0, 0, 512, 160);
-
-      // Warm toasted-vellum deckle-edged parchment quote slip (transient single-speaker only!)
-      ctx.fillStyle = '#EFE1C0';
-      ctx.beginPath();
-      ctx.moveTo(20, 14);
-      ctx.lineTo(256, 10);
-      ctx.lineTo(492, 15);
-      ctx.lineTo(496, 82);
-      ctx.lineTo(490, 146);
-      ctx.lineTo(24, 150);
-      ctx.lineTo(14, 84);
-      ctx.closePath();
-      ctx.fill();
-
-      ctx.strokeStyle = '#9C6C28';
-      ctx.lineWidth = 3.5;
-      ctx.stroke();
-
-      ctx.fillStyle = '#6E1E1A';
-      ctx.textAlign = 'left';
-      ctx.font = 'bold 22px Georgia, serif';
-      ctx.fillText(rival.name, 30, 42, 450);
-
-      ctx.fillStyle = '#2A1D12';
-      ctx.font = 'italic 600 22px Georgia, serif';
-      const quoteLines = this.wrapWordsToLines(
-        ctx,
-        `"${slip.headline}"${slip.detail ? ` — ${slip.detail}` : ''}`,
-        450,
-        2,
-      );
-      quoteLines.forEach((ln, idx) => {
-        ctx.fillText(ln, 30, 82 + idx * 30, 450);
-      });
-
-      slot.speechTex.needsUpdate = true;
-    }
-
-    slot.hasActiveSpeech = true;
-    const slipScale = isPortrait ? 0.68 : 0.80;
-    slot.speechMesh.scale.set(slipScale, slipScale, 1);
-
-    const xNudge =
-      pose.bustPos[0] < -0.1 ? 0.11 : pose.bustPos[0] > 0.1 ? -0.11 : isPortrait ? 0.0 : 0.28;
-    slot.speechMesh.position.set(
-      pose.bustPos[0] + xNudge,
-      pose.bustPos[1] + 0.24,
-      pose.bustPos[2] + 0.06,
-    );
-    slot.speechMesh.rotation.y = pose.rotY * 0.35;
-    slot.speechMesh.visible = true;
-    slot.speechMat.opacity = 1.0;
-  }
-
-  public update(elapsedSec: number): void {
-    this.latestElapsedSec = elapsedSec;
     for (const slot of this.slots) {
+      const eyeSpec = MASCOT_EYE_RIGS[slot.mascotId];
       const breathFreq =
-        slot.mascotId === 'aldous' || slot.mascotId === 'bramwell' ? 1.35 : 1.78;
+        slot.mascotId === 'aldous' || slot.mascotId === 'bramwell' ? 1.32 : 1.74;
       const breath = Math.sin(elapsedSec * breathFreq + slot.breathPhaseOffset);
-      slot.bustMesh.scale.set(1.0 + breath * 0.008, 1.0 + breath * 0.011, 1.0);
+      slot.bustMesh.scale.set(1.0 + breath * 0.008, 1.0 + breath * 0.012, 1.0);
 
-      // Genuine per-species & per-tell physical 3D bust reactions (ear-perk bounce, raptor head-cock, gaze shift, monocle glint!)
-      let tellTiltZ = Math.sin(elapsedSec * 0.65 + slot.breathPhaseOffset) * 0.018;
-      let tellPitchX = 0;
-      let tellYawDelta = Math.sin(elapsedSec * 0.45 + slot.breathPhaseOffset) * 0.022;
-      let tellLiftY = 0;
+      // Base organic seated micro-motion
+      let targetRollZ = Math.sin(elapsedSec * 0.62 + slot.breathPhaseOffset) * 0.016;
+      let targetPitchX = Math.cos(elapsedSec * 0.48 + slot.breathPhaseOffset) * 0.010;
+      let targetYawDelta = Math.sin(elapsedSec * 0.41 + slot.breathPhaseOffset) * 0.020;
+      let targetLiftY = breath * 0.0025;
+      let targetLeanZ = 0;
+      let targetSquint = 0;
+      let targetGazeX = 0;
+      let targetGazeY = 0;
       let glint = 0;
 
-      if (slot.activeTellKind === 'pair_bounce') {
-        tellLiftY = Math.abs(Math.sin(elapsedSec * 6.4)) * 0.016;
-        tellTiltZ += Math.sin(elapsedSec * 6.4) * 0.055;
-      } else if (slot.activeTellKind === 'tilt_peek') {
-        tellPitchX = 0.11;
-        tellTiltZ += 0.06;
-      } else if (slot.activeTellKind === 'nervous_jitter') {
-        // Pip's analytical 13-deg raptor head-cock + micro tuft perk
-        tellTiltZ = 0.21 + Math.sin(elapsedSec * 9.0) * 0.02;
-      } else if (slot.activeTellKind === 'glint_pulse') {
-        glint = (elapsedSec * 0.85) % 1.0;
-        tellPitchX = -0.04;
-      } else if (slot.activeTellKind === 'decoy_shift') {
-        tellYawDelta = Math.sin(elapsedSec * 3.2) * 0.11;
-        tellTiltZ -= 0.05;
-      } else if (slot.isActiveTurn) {
-        tellPitchX = 0.035;
+      // Subtle camera-presence yaw (up to 35% of orbit offset, clamped to +/-12 deg so they stay naturally seated in their chair!)
+      if (cameraPos) {
+        const dxCam = cameraPos.x - slot.basePose.bustPos[0];
+        const dzCam = Math.max(0.6, cameraPos.z - slot.basePose.bustPos[2]);
+        const lookAngle = Math.atan2(dxCam, dzCam) - slot.basePose.rotY;
+        targetYawDelta += THREE.MathUtils.clamp(lookAngle * 0.34, -0.21, 0.21);
       }
 
-      const isClover = slot.mascotId === 'clover';
-      slot.bustPivot.position.y =
-        slot.basePose.bustPos[1] - 0.022 + (isClover ? 0.044 : 0) + tellLiftY;
-      slot.bustPivot.rotation.set(tellPitchX, slot.basePose.rotY + tellYawDelta, tellTiltZ);
-      slot.glintUniform.value = glint;
-
-      // Transient speech slip auto-fades cleanly after 4.2s so tabletop vista stays clutter-free!
-      if (slot.hasActiveSpeech && slot.speechMesh.visible) {
-        const age = elapsedSec - slot.speechShownAtSec;
-        if (age > 4.6) {
-          slot.speechMesh.visible = false;
-        } else if (age > 3.8) {
-          slot.speechMat.opacity = Math.max(0, 1.0 - (age - 3.8) / 0.8);
+      // 1. Human Decision & Reaction Posture Choreography
+      const posture = slot.decisionPosture;
+      if (posture === 'thinking_hard' || posture === 'hesitating') {
+        // Multi-beat human deliberation cycle: study cards down-left -> study down-right -> brief glance UP at player/table!
+        const cycle = (elapsedSec * 0.62 + slot.breathPhaseOffset) % 3.2;
+        const glancingUp = cycle > 2.35 && cycle < 2.95;
+        targetPitchX = glancingUp ? 0.02 : 0.135;
+        targetRollZ += Math.sin(elapsedSec * 1.15 + slot.breathPhaseOffset) * 0.068;
+        targetLeanZ = 0.026;
+        targetSquint = glancingUp ? 0.16 : 0.34;
+        targetGazeX = glancingUp
+          ? 0.0
+          : Math.sin(elapsedSec * 2.25 + slot.breathPhaseOffset) * 0.30;
+        targetGazeY = glancingUp ? 0.02 : -0.34;
+      } else if (posture === 'scanning_cards') {
+        targetPitchX = 0.105;
+        targetLeanZ = 0.016;
+        targetSquint = 0.16;
+        targetGazeX = Math.sin(elapsedSec * 2.6 + slot.breathPhaseOffset) * 0.26;
+        targetGazeY = -0.30;
+      } else if (posture === 'speaking' || posture === 'confident_lean') {
+        targetPitchX = -0.028 + Math.sin(elapsedSec * 5.2) * 0.016;
+        targetRollZ += Math.cos(elapsedSec * 3.4) * 0.024;
+        targetLeanZ = 0.022;
+        targetLiftY += 0.005;
+        targetGazeX = 0;
+        targetGazeY = 0.02;
+      } else if (posture === 'surprised_jolt') {
+        targetPitchX = -0.055;
+        targetLiftY += 0.016;
+        targetLeanZ = -0.012;
+        targetSquint = 0;
+        targetGazeY = 0.04;
+      } else if (posture === 'caught_groan') {
+        targetPitchX = 0.145;
+        targetLiftY -= 0.012;
+        targetRollZ -= 0.05;
+        targetSquint = 0.28;
+        targetGazeY = -0.28;
+      } else {
+        // Natural human idle attention cycle: alternate between making eye contact, watching center cards, and glancing across seats
+        const attentionBeat = (elapsedSec * 0.38 + slot.breathPhaseOffset * 1.3) % 4.0;
+        if (attentionBeat < 1.55) {
+          // Looking straight across the table at YOU
+          targetGazeX = 0;
+          targetGazeY = 0.01;
+        } else if (attentionBeat < 2.85) {
+          // Glancing down at their own card fan / center felt
+          targetPitchX += 0.045;
+          targetGazeX = Math.sin(elapsedSec * 1.1 + slot.breathPhaseOffset) * 0.14;
+          targetGazeY = -0.22;
+        } else {
+          // Glancing toward another seat across the table
+          const lookSide = slot.basePose.bustPos[0] < -0.1 ? 0.24 : slot.basePose.bustPos[0] > 0.1 ? -0.24 : Math.sin(elapsedSec * 0.7) * 0.22;
+          targetGazeX = lookSide;
+          targetGazeY = -0.06;
+          targetYawDelta += lookSide * 0.18;
         }
       }
 
-      if (elapsedSec >= slot.nextBlinkSec) {
-        slot.blinkEndSec = elapsedSec + 0.14;
-        slot.nextBlinkSec = elapsedSec + 3.4 + ((slot.breathPhaseOffset * 1.7) % 2.8);
+      // 2. Signature Species Tells layered cleanly over posture
+      if (slot.activeTellKind === 'pair_bounce') {
+        targetLiftY += Math.abs(Math.sin(elapsedSec * 6.2)) * 0.015;
+        targetRollZ += Math.sin(elapsedSec * 6.2) * 0.052;
+      } else if (slot.activeTellKind === 'tilt_peek') {
+        targetPitchX += 0.075;
+        targetRollZ += 0.055;
+        targetGazeY = -0.32;
+      } else if (slot.activeTellKind === 'nervous_jitter') {
+        targetRollZ = 0.18 + Math.sin(elapsedSec * 8.4) * 0.018;
+        targetSquint = Math.max(targetSquint, 0.22);
+      } else if (slot.activeTellKind === 'glint_pulse') {
+        glint = (elapsedSec * 0.85) % 1.0;
+        targetPitchX -= 0.025;
+      } else if (slot.activeTellKind === 'decoy_shift') {
+        targetYawDelta += Math.sin(elapsedSec * 3.0) * 0.095;
+        targetRollZ -= 0.045;
+        targetGazeX = Math.sin(elapsedSec * 3.0) * 0.26;
       }
-      if (elapsedSec < slot.blinkEndSec) {
-        const p = 1.0 - (slot.blinkEndSec - elapsedSec) / 0.14;
-        slot.blinkUniform.value = Math.sin(p * Math.PI);
+
+      if (slot.forcedGazeOverride) {
+        targetGazeX = slot.forcedGazeOverride[0];
+        targetGazeY = slot.forcedGazeOverride[1];
+      }
+
+      // Smoothly damp every physical degree of freedom
+      slot.curPitchX += (targetPitchX - slot.curPitchX) * smoothLerp;
+      slot.curYawDelta += (targetYawDelta - slot.curYawDelta) * smoothLerp;
+      slot.curRollZ += (targetRollZ - slot.curRollZ) * smoothLerp;
+      slot.curLiftY += (targetLiftY - slot.curLiftY) * smoothLerp;
+      slot.curLeanZ += (targetLeanZ - slot.curLeanZ) * smoothLerp;
+      slot.curSquint += (targetSquint - slot.curSquint) * smoothLerp;
+      slot.curGazeX += (targetGazeX - slot.curGazeX) * (1 - Math.exp(-deltaSec * 11.5));
+      slot.curGazeY += (targetGazeY - slot.curGazeY) * (1 - Math.exp(-deltaSec * 11.5));
+
+      slot.bustPivot.position.set(
+        slot.basePose.bustPos[0] + Math.sin(slot.basePose.rotY) * slot.curLeanZ,
+        slot.basePose.bustPos[1] + eyeSpec.groundYOffset + slot.curLiftY,
+        slot.basePose.bustPos[2] + 0.055 + Math.cos(slot.basePose.rotY) * slot.curLeanZ,
+      );
+      slot.bustPivot.rotation.set(
+        slot.curPitchX,
+        slot.basePose.rotY + slot.curYawDelta,
+        slot.curRollZ,
+      );
+      slot.glintUniform.value = glint;
+      slot.squintUniform.value = slot.curSquint;
+      slot.gazeNormUniform.value.set(slot.curGazeX, slot.curGazeY);
+
+      // 3. Asymmetric Natural Blink & Double-Blink Scheduler (95ms snap close -> 145ms smooth open)
+      if (slot.forcedBlinkOverride !== null) {
+        slot.blinkUniform.value = THREE.MathUtils.clamp(slot.forcedBlinkOverride, 0, 1);
       } else {
-        slot.blinkUniform.value = 0.0;
+        if (elapsedSec >= slot.nextBlinkSec) {
+          slot.blinkStartSec = elapsedSec;
+          slot.blinkDurationSec = 0.24;
+          if (slot.pendingDoubleBlink) {
+            slot.pendingDoubleBlink = false;
+            const jitter = ((Math.sin(elapsedSec * 12.7 + slot.breathPhaseOffset) + 1) * 0.5) * 2.4;
+            slot.nextBlinkSec = elapsedSec + 2.8 + jitter;
+          } else {
+            const wantDouble =
+              posture === 'thinking_hard' ||
+              posture === 'hesitating' ||
+              posture === 'surprised_jolt' ||
+              Math.sin(elapsedSec * 7.3 + slot.breathPhaseOffset) > 0.62;
+            if (wantDouble) {
+              slot.pendingDoubleBlink = true;
+              slot.nextBlinkSec = elapsedSec + 0.30;
+            } else {
+              const jitter = ((Math.cos(elapsedSec * 9.1 + slot.breathPhaseOffset) + 1) * 0.5) * 2.6;
+              slot.nextBlinkSec = elapsedSec + 2.7 + jitter;
+            }
+          }
+        }
+
+        const blinkAge = elapsedSec - slot.blinkStartSec;
+        if (blinkAge >= 0 && blinkAge < slot.blinkDurationSec) {
+          const closePhase = 0.095;
+          if (blinkAge < closePhase) {
+            const p = blinkAge / closePhase;
+            slot.blinkUniform.value = p * p * (3 - 2 * p);
+          } else {
+            const p = (blinkAge - closePhase) / (slot.blinkDurationSec - closePhase);
+            slot.blinkUniform.value = 1.0 - p * (2 - p);
+          }
+        } else {
+          slot.blinkUniform.value = 0.0;
+        }
       }
     }
   }
@@ -908,10 +1218,7 @@ export class LivingPartnerRigManager {
     for (const s of this.slots) {
       this.root.remove(s.group);
       s.bustMat.dispose();
-      s.forearmsMat.dispose();
       s.turnCoasterMat.dispose();
-      s.speechMat.dispose();
-      s.speechTex.dispose();
     }
     this.slots = [];
   }
@@ -919,11 +1226,9 @@ export class LivingPartnerRigManager {
   public dispose(): void {
     this.clearSlots();
     this.bustGeom.dispose();
-    this.forearmsGeom.dispose();
     this.contactShadowGeom.dispose();
     this.contactShadowMat.dispose();
     this.turnCoasterGeom.dispose();
-    this.speechGeom.dispose();
     this.bookCoverGeomA.dispose();
     this.bookPagesGeom.dispose();
     this.bookCoverGeomB.dispose();
@@ -932,6 +1237,7 @@ export class LivingPartnerRigManager {
     this.bookCoverMatB.dispose();
     this.bookCoverTex.dispose();
     this.shadowTex.dispose();
+    this.neutralDepthTex.dispose();
     this.proxyGeom.dispose();
     this.proxyMat.dispose();
     for (const t of this.textureCache.values()) t.dispose();

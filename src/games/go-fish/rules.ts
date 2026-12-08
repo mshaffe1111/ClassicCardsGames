@@ -150,6 +150,7 @@ export function cloneGameState(state: GameState): GameState {
     lastAskedRank: state.lastAskedRank,
     lastAskedTargetId: state.lastAskedTargetId,
     pendingWishBonus: state.pendingWishBonus,
+    pendingHumanReply: state.pendingHumanReply ? { ...state.pendingHumanReply } : undefined,
     activeTell: state.activeTell ? { ...state.activeTell, slotIndices: [...state.activeTell.slotIndices] } : undefined,
     bannerTone: state.bannerTone,
     bannerActor: state.bannerActor,
@@ -263,7 +264,12 @@ function resolveAutoMeldsForPlayer(
   state: GameState,
   player: PlayerState,
   allowCleanOutBonus: boolean,
+  forceSlam = false,
+  onlyRank?: Rank,
 ): number {
+  if (state.config.interactiveHuman && player.isHuman && !forceSlam) {
+    return 0;
+  }
   const isClub = state.config.rulePreset === 'club';
   const threshold = isClub ? 3 : 4;
   let meldsFormed = 0;
@@ -278,6 +284,7 @@ function resolveAutoMeldsForPlayer(
   const ranksSorted = Array.from(byRank.keys()).sort((a, b) => a - b);
 
   for (const rank of ranksSorted) {
+    if (onlyRank !== undefined && rank !== onlyRank) continue;
     const cardsOfRank = byRank.get(rank)!;
     if (cardsOfRank.length < threshold) continue;
 
@@ -347,6 +354,10 @@ function shouldTerminateHand(state: GameState): boolean {
  */
 function finalizeHandTermination(state: GameState): void {
   const isClub = state.config.rulePreset === 'club';
+  const human = state.players.find((p) => p.isHuman);
+  if (human && state.config.interactiveHuman) {
+    resolveAutoMeldsForPlayer(state, human, isClub, true);
+  }
 
   if (isClub) {
     const target = getClubTargetScore(state.config.targetMode);
@@ -826,11 +837,201 @@ export function applyGoFishAction(
     return state;
   }
 
+  if (action.type === 'HUMAN_REPLY_ASK') {
+    if (state.phase !== 'awaiting_human_reply' || !state.pendingHumanReply) {
+      throw new Error(`Cannot HUMAN_REPLY_ASK while phase is ${state.phase}`);
+    }
+    const pending = state.pendingHumanReply;
+    const asker = state.players.find((p) => p.id === pending.askerId);
+    const human = state.players.find((p) => p.isHuman);
+    if (!asker || !human) {
+      throw new Error('Missing asker or human player during HUMAN_REPLY_ASK');
+    }
+    state.pendingHumanReply = undefined;
+    const isClub = state.config.rulePreset === 'club';
+    const callHook = isClub && Boolean(pending.callHook);
+    const matching = human.hand.filter((c) => c.rank === pending.rank);
+    const rankPlural = getRankPluralLabel(pending.rank);
+    const rankShort = getRankShortLabel(pending.rank);
+
+    if (matching.length > 0) {
+      const matchIds = new Set(matching.map((c) => c.id));
+      human.hand = sortCards(human.hand.filter((c) => !matchIds.has(c.id)));
+      asker.hand = sortCards([...asker.hand, ...matching]);
+
+      pushEventAndFrame(state, {
+        actorId: asker.id,
+        actorName: asker.name,
+        kind: 'ask_hit',
+        targetId: human.id,
+        rank: pending.rank,
+        cardsCount: matching.length,
+        cardsMoved: matching,
+        pointsDelta: 0,
+        message: `${asker.name} asked ${human.name} for ${rankPlural} and you handed over ${matching.length}!`,
+      });
+
+      if (callHook) {
+        asker.breakdown.hookWagers += 20;
+        asker.hooksWon += 1;
+        reconcilePlayerScore(asker);
+        pushEventAndFrame(state, {
+          actorId: asker.id,
+          actorName: asker.name,
+          kind: 'hook_win',
+          targetId: human.id,
+          rank: pending.rank,
+          pointsDelta: 20,
+          message: `HOOK HIT! ${asker.name} called the Hook on ${rankPlural} (+20 pts)!`,
+        });
+      }
+
+      const meldsFormed = resolveAutoMeldsForPlayer(state, asker, isClub);
+      if (shouldTerminateHand(state)) {
+        finalizeHandTermination(state);
+        state.seedState = localRng.getState();
+        return state;
+      }
+      for (const p of [asker, human]) {
+        if (p.hand.length === 0) {
+          if (executeRecursiveRefill(state, p, isClub)) {
+            state.seedState = localRng.getState();
+            return state;
+          }
+        }
+      }
+      if (!asker.isHuman && meldsFormed === 0) {
+        const tell = maybeGenerateCpuRackTell(
+          asker,
+          state.config,
+          state.turnNumber,
+          localRng,
+          pending.rank,
+        );
+        if (tell) state.activeTell = tell;
+      }
+      state.turnNumber += 1;
+      state.phase = 'awaiting_ask';
+      state.bannerTone = callHook ? 'hook' : 'warning';
+      state.bannerActor = asker.name;
+      state.bannerHeadline = `Handed Over ${matching.length}×${rankShort}`;
+      state.bannerDetail =
+        meldsFormed > 0
+          ? `${asker.name} laid down ${rankPlural} and goes again!`
+          : `${asker.name} took your ${rankPlural} and goes again!`;
+      state.seedState = localRng.getState();
+      assertScoreReconciliation(state.players);
+      return state;
+    }
+
+    // Human holds 0 matching cards -> Human calls "Go Fish!"
+    pushEventAndFrame(state, {
+      actorId: asker.id,
+      actorName: asker.name,
+      kind: 'ask_miss',
+      targetId: human.id,
+      rank: pending.rank,
+      pointsDelta: 0,
+      message: `${asker.name} asked ${human.name} for ${rankPlural} — you called "Go Fish!"`,
+    });
+
+    let hookMissNote: string | undefined;
+    if (callHook) {
+      human.breakdown.hookWagers += 20;
+      asker.hooksLost += 1;
+      reconcilePlayerScore(human);
+      pushEventAndFrame(state, {
+        actorId: asker.id,
+        actorName: asker.name,
+        kind: 'hook_loss',
+        targetId: human.id,
+        rank: pending.rank,
+        pointsDelta: 20,
+        message: `HOOK MISSED! ${human.name} earned +20 counter-bonus pts!`,
+      });
+      hookMissNote = `${human.name} +20 Hook!`;
+    }
+
+    if (state.pond.length === 0) {
+      if (shouldTerminateHand(state)) {
+        finalizeHandTermination(state);
+        state.seedState = localRng.getState();
+        return state;
+      }
+      advanceTurn(state);
+      const nextPlayer = state.players[state.activePlayerIndex];
+      state.bannerTone = 'positive';
+      state.bannerActor = human.name;
+      state.bannerHeadline = 'Go Fish — Pond Empty';
+      state.bannerDetail = `${formatPossessive(nextPlayer.name)} turn.`;
+      state.seedState = localRng.getState();
+      assertScoreReconciliation(state.players);
+      return state;
+    }
+
+    state.phase = 'awaiting_pond_tap';
+    state.bannerTone = 'positive';
+    state.bannerActor = human.name;
+    state.bannerHeadline = `"Go Fish, ${asker.name}!"`;
+    state.bannerDetail = hookMissNote
+      ? `${hookMissNote} ${asker.name} draws from the Pond…`
+      : `${asker.name} reaches into the Pond…`;
+    state.seedState = localRng.getState();
+    assertScoreReconciliation(state.players);
+    return state;
+  }
+
   const activePlayer = state.players[state.activePlayerIndex];
   if (!activePlayer || activePlayer.id !== action.actorId) {
     throw new Error(
       `Action actor ${action.actorId} is not active player ${activePlayer?.id ?? 'none'}`,
     );
+  }
+
+  if (action.type === 'SLAM_MELD') {
+    if (state.phase !== 'awaiting_ask') {
+      throw new Error(`Cannot SLAM_MELD while phase is ${state.phase}`);
+    }
+    const isClub = state.config.rulePreset === 'club';
+    const meldsFormed = resolveAutoMeldsForPlayer(
+      state,
+      activePlayer,
+      isClub,
+      true,
+      action.rank,
+    );
+    if (meldsFormed === 0) {
+      return state;
+    }
+    if (shouldTerminateHand(state)) {
+      finalizeHandTermination(state);
+      state.seedState = localRng.getState();
+      return state;
+    }
+    if (activePlayer.hand.length === 0 && state.pond.length > 0) {
+      if (executeRecursiveRefill(state, activePlayer, isClub)) {
+        state.seedState = localRng.getState();
+        return state;
+      }
+    }
+    if (shouldTerminateHand(state)) {
+      finalizeHandTermination(state);
+      state.seedState = localRng.getState();
+      return state;
+    }
+    const lastMeld = state.melds[state.melds.length - 1];
+    state.bannerTone = 'celebration';
+    state.bannerActor = activePlayer.name;
+    state.bannerHeadline = isClub
+      ? `Slammed Trio of ${getRankPluralLabel(lastMeld.rank)} (+${lastMeld.pointsAwarded})`
+      : `Completed Book of ${getRankPluralLabel(lastMeld.rank)}!`;
+    state.bannerDetail =
+      activePlayer.hand.length > 0
+        ? 'Still your turn — pick a card to ask!'
+        : 'Still your turn!';
+    state.seedState = localRng.getState();
+    assertScoreReconciliation(state.players);
+    return state;
   }
 
   if (action.type === 'DRAW_POND') {
@@ -946,6 +1147,28 @@ export function applyGoFishAction(
   const matching = target.hand.filter((c) => c.rank === action.rank);
   const rankPlural = getRankPluralLabel(action.rank);
   const rankShort = getRankShortLabel(action.rank);
+
+  // Two-Way Interactive Human Defense: when a rival asks YOU in live play, pause so YOU inspect your hand
+  // and either hand over your matching bundle or tap the Pond to call "Go Fish!" yourself!
+  if (!activePlayer.isHuman && target.isHuman && state.config.interactiveHuman) {
+    state.phase = 'awaiting_human_reply';
+    state.pendingHumanReply = {
+      askerId: activePlayer.id,
+      askerName: activePlayer.name,
+      rank: action.rank,
+      callHook,
+    };
+    state.bannerTone = callHook ? 'hook' : 'warning';
+    state.bannerActor = activePlayer.name;
+    state.bannerHeadline = `Got any ${rankPlural}?`;
+    state.bannerDetail =
+      matching.length > 0
+        ? `Tap or flick your lifted ${rankPlural} (${matching.length}) to hand them over!`
+        : `You hold no ${rankPlural} — tap the Pond to tell ${activePlayer.name} "Go Fish!"`;
+    state.seedState = localRng.getState();
+    assertScoreReconciliation(state.players);
+    return state;
+  }
 
   if (matching.length > 0) {
     // HIT

@@ -8,6 +8,7 @@ import {
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Rank, Suit } from '../../core/types';
 import { createStandardDeck } from '../go-fish/rules';
+import { getPersonalityProfile } from '../personalities';
 
 export type GinRummyMode = 'standard' | 'oklahoma';
 
@@ -103,6 +104,7 @@ export interface GinCpuPublicView {
   mode: GinRummyMode;
   difficulty: DifficultyTier;
   myPlayerId: string;
+  mascotId?: MascotId;
   myHand: Card[];
   phase: GinRummyState['phase'];
   knockLimit: number;
@@ -254,6 +256,136 @@ export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
     melds: bestChosen,
     deadwood,
     deadwoodPoints: totalPts - bestSaved,
+  };
+}
+
+export interface SpatialGinContiguousSegment {
+  startIndex: number;
+  endIndex: number; // inclusive
+  kind: 'run' | 'set';
+  cards: Card[];
+}
+
+export interface SpatialGinMeldSolution extends GinMeldSolution {
+  contiguousSegments: SpatialGinContiguousSegment[];
+}
+
+function isContiguousGinSet(slice: readonly Card[]): boolean {
+  if (slice.length < 3 || slice.length > 4) return false;
+  const rank = slice[0].rank;
+  const suits = new Set<Suit>();
+  for (const c of slice) {
+    if (c.rank !== rank || suits.has(c.suit)) return false;
+    suits.add(c.suit);
+  }
+  return true;
+}
+
+function isContiguousGinRun(slice: readonly Card[]): boolean {
+  if (slice.length < 3) return false;
+  const suit = slice[0].suit;
+  for (const c of slice) {
+    if (c.suit !== suit) return false;
+  }
+  const ords = slice.map((c) => ginRunOrder(c.rank));
+  let isAsc = true;
+  let isDesc = true;
+  for (let i = 1; i < ords.length; i += 1) {
+    if (ords[i] !== ords[i - 1] + 1) isAsc = false;
+    if (ords[i] !== ords[i - 1] - 1) isDesc = false;
+  }
+  return isAsc || isDesc;
+}
+
+/**
+ * Two-Pass Contiguous-First Spatial Gin Meld Solver:
+ * - Pass 1 locks physically contiguous left-to-right runs (`5♠-6♠-7♠` or `7♠-6♠-5♠`) and sets (`7♠-7♥-7♦`) FIRST,
+ *   guaranteeing a pivot card manually placed inside `[5♠, 6♠, 7♠]` is NEVER stolen by non-adjacent `[7♥, 7♦]`.
+ * - Pass 2 runs exact min-deadwood cover across only the remaining unclaimed cards so unsorted Turn-1 deals
+ *   or newly drawn 11th cards still count toward live Deadwood & Knock eligibility.
+ */
+export function solveSpatialFirstGinMelds(orderedCards: readonly Card[]): SpatialGinMeldSolution {
+  const n = orderedCards.length;
+  if (n === 0) {
+    return { melds: [], deadwood: [], deadwoodPoints: 0, contiguousSegments: [] };
+  }
+
+  const cardPts = orderedCards.map((c) => ginDeadwoodValue(c.rank));
+  const segByStart = new Map<number, SpatialGinContiguousSegment[]>();
+
+  for (let start = 0; start <= n - 3; start += 1) {
+    const list: SpatialGinContiguousSegment[] = [];
+    for (let end = start + 2; end < n; end += 1) {
+      const slice = orderedCards.slice(start, end + 1);
+      if (isContiguousGinRun(slice)) {
+        list.push({ startIndex: start, endIndex: end, kind: 'run', cards: slice });
+      } else if (isContiguousGinSet(slice)) {
+        list.push({ startIndex: start, endIndex: end, kind: 'set', cards: slice });
+      }
+    }
+    if (list.length > 0) {
+      segByStart.set(start, list);
+    }
+  }
+
+  // Exact DP over contiguous segments [0..n-1]: maximize points saved, breaking ties left-to-right!
+  let bestSegs: SpatialGinContiguousSegment[] = [];
+  let bestSaved = -1;
+  let bestCount = -1;
+
+  function searchContiguous(
+    pos: number,
+    saved: number,
+    count: number,
+    chosen: SpatialGinContiguousSegment[],
+  ): void {
+    if (pos >= n) {
+      if (saved > bestSaved || (saved === bestSaved && count > bestCount)) {
+        bestSaved = saved;
+        bestCount = count;
+        bestSegs = [...chosen];
+      }
+      return;
+    }
+    // Option A (Left-to-right priority!): take a valid contiguous meld starting at `pos`
+    const candidatesAtPos = segByStart.get(pos);
+    if (candidatesAtPos) {
+      // Prefer longer contiguous melds starting at `pos` first
+      for (let idx = candidatesAtPos.length - 1; idx >= 0; idx -= 1) {
+        const seg = candidatesAtPos[idx];
+        let segPts = 0;
+        for (let k = seg.startIndex; k <= seg.endIndex; k += 1) segPts += cardPts[k];
+        chosen.push(seg);
+        searchContiguous(seg.endIndex + 1, saved + segPts, count + seg.cards.length, chosen);
+        chosen.pop();
+      }
+    }
+    // Option B: leave card at `pos` unclaimed by Pass 1
+    searchContiguous(pos + 1, saved, count, chosen);
+  }
+
+  searchContiguous(0, 0, 0, []);
+
+  const claimedIndices = new Set<number>();
+  for (const seg of bestSegs) {
+    for (let k = seg.startIndex; k <= seg.endIndex; k += 1) {
+      claimedIndices.add(k);
+    }
+  }
+
+  const residualCards = orderedCards.filter((_, idx) => !claimedIndices.has(idx));
+  const pass2 = solveOptimalGinMelds(residualCards);
+
+  const combinedMelds: GinMeld[] = [
+    ...bestSegs.map((seg) => ({ kind: seg.kind, cards: [...seg.cards] })),
+    ...pass2.melds,
+  ];
+
+  return {
+    melds: combinedMelds,
+    deadwood: pass2.deadwood,
+    deadwoodPoints: pass2.deadwoodPoints,
+    contiguousSegments: bestSegs,
   };
 }
 
@@ -490,6 +622,7 @@ export function toGinCpuPublicView(state: GinRummyState, myPlayerId: string): Gi
     mode: state.config.mode,
     difficulty: state.config.difficulty,
     myPlayerId,
+    mascotId: me.mascotId,
     myHand: me.hand.map((c) => ({ ...c })),
     phase: state.phase,
     knockLimit: state.knockLimit,
@@ -731,6 +864,8 @@ export function evaluateGinDrawDecision(
 }
 
 export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyAction {
+  const profile = getPersonalityProfile(view.mascotId);
+
   if (view.phase === 'drawing') {
     if (view.topDiscard) {
       const unavailable = new Set<string>(view.myHand.map((c) => c.id));
@@ -744,6 +879,27 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
         unavailable,
       );
       if (drawEval.recommendDiscardPile) {
+        // Cautious Aldous refuses non-meld late-stock trims until the wall is imminent (<= 6 stock)
+        if (
+          profile?.id === 'aldous' &&
+          drawEval.kind === 'late_stock_trim' &&
+          view.stockCount > 6
+        ) {
+          return { type: 'DRAW_STOCK', actorId: view.myPlayerId };
+        }
+        return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
+      }
+
+      // Barnaby's royalty blindspot: occasionally snatches a face-card (J/Q/K) upcard that pairs his hand early
+      if (
+        profile &&
+        profile.faceCardAttachment >= 0.75 &&
+        view.stockCount >= 16 &&
+        view.topDiscard.rank >= 11 &&
+        view.topDiscard.rank <= 13 &&
+        view.myHand.some((c) => c.rank === view.topDiscard!.rank) &&
+        rng.next() < 0.32
+      ) {
         return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
       }
     }
@@ -767,12 +923,30 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     };
   }
   if (eval11.canKnock) {
-    // Master occasionally holds out for Gin if deadwood is 8..10 early, else knocks aggressively!
-    const shouldKnock =
-      view.difficulty !== 'master' ||
-      eval11.bestAfterDiscard.deadwoodPoints <= 6 ||
-      view.stockCount < 16 ||
-      rng.next() < 0.78;
+    const dw = eval11.bestAfterDiscard.deadwoodPoints;
+    let shouldKnock: boolean;
+    if (profile) {
+      const threshold =
+        view.stockCount >= 12
+          ? profile.ginEarlyMaxKnockDeadwood
+          : profile.ginLateMaxKnockDeadwood;
+      if (dw <= threshold) {
+        // Even within threshold, Gin-greedy Vesper sometimes gambles one more turn when stock is deep
+        shouldKnock =
+          !(profile.id === 'vesper' && view.stockCount >= 18 && dw >= 4 && rng.next() < 0.35);
+      } else {
+        // Above character's comfort threshold (e.g. Aldous holding 7 pts early, Vesper hunting Gin):
+        // hold back unless stock is getting dangerous (< 8 cards)
+        shouldKnock = view.stockCount < 8 && rng.next() < 0.65;
+      }
+    } else {
+      // Pure textbook EV (used by Coach Hints when mascotId is undefined)
+      shouldKnock =
+        view.difficulty !== 'master' ||
+        dw <= 6 ||
+        view.stockCount < 16 ||
+        rng.next() < 0.78;
+    }
     if (shouldKnock && eval11.bestDiscardCard) {
       return {
         type: 'KNOCK_OR_GIN',
@@ -782,7 +956,16 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     }
   }
 
-  // Pick safest discard minimizing deadwood AND avoiding ranks/suits opponent publicly picked!
+  // Count rank occurrences in current 11-card hand for pair-stubbornness checks
+  const handRankCounts = new Map<Rank, number>();
+  for (const c of view.myHand) {
+    handRankCounts.set(c.rank, (handRankCounts.get(c.rank) ?? 0) + 1);
+  }
+  const fullSol = solveOptimalGinMelds(view.myHand);
+  const unmeldedIds = new Set(fullSol.deadwood.map((c) => c.id));
+  const safetyScale = profile?.ginDiscardSafetyWeight ?? 1.0;
+
+  // Pick discard balancing deadwood, opponent pickup safety, and character attachments/blindspots
   let chosenCard = eval11.bestDiscardCard ?? view.myHand[0];
   let bestPenaltyScore = Infinity;
 
@@ -793,13 +976,28 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     let risk = sol.deadwoodPoints * 10 - ginDeadwoodValue(c.rank);
     if (view.difficulty !== 'relaxed') {
       for (const oppPick of view.opponentPublicPickups) {
-        if (oppPick.rank === c.rank) risk += 18; // Don't feed opponent's set!
+        if (oppPick.rank === c.rank) risk += Math.round(18 * safetyScale); // Don't feed opponent's set!
         if (
           oppPick.suit === c.suit &&
           Math.abs(ginRunOrder(oppPick.rank) - ginRunOrder(c.rank)) <= 2
         ) {
-          risk += 14; // Don't feed opponent's run!
+          risk += Math.round(14 * safetyScale); // Don't feed opponent's run!
         }
+      }
+    }
+    if (profile && unmeldedIds.has(c.id)) {
+      // Barnaby's royalty pride: reluctant to throw away Kings/Queens early-to-mid hand
+      if (
+        profile.faceCardAttachment >= 0.65 &&
+        c.rank >= 11 &&
+        c.rank <= 13 &&
+        view.stockCount >= 12
+      ) {
+        risk += Math.round(profile.faceCardAttachment * 18);
+      }
+      // Bramwell's pair stubbornness: hates breaking a held 2-card pair even when outs are dead!
+      if (profile.pairStubbornness >= 0.65 && (handRankCounts.get(c.rank) ?? 0) === 2) {
+        risk += Math.round(profile.pairStubbornness * 26);
       }
     }
     if (risk < bestPenaltyScore) {

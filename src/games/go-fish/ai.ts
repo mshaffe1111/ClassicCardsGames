@@ -17,6 +17,7 @@ import type {
   Rank,
 } from '../../core/types';
 import { getCapableRanks, getCardPointValue, getDistinctRanksInHand } from './rules';
+import { getPersonalityProfile, isRoyaltyRank } from '../personalities';
 
 export interface AskCandidate {
   targetId: string;
@@ -220,7 +221,17 @@ export function updateCpuMemory(
     next.remainingByRank[r] = Math.max(0, 4 - (meldedCounts[r] ?? 0));
   }
 
-  const { windowTurns, forgetProb } = getMemoryParams(next.difficulty);
+  const meForMem = view.players.find((p) => p.id === view.myPlayerId);
+  const memProfile = getPersonalityProfile(meForMem?.mascotId);
+  const baseMemParams = getMemoryParams(next.difficulty);
+  const windowTurns =
+    next.difficulty === 'club' && memProfile
+      ? Math.max(5, memProfile.clubMemoryWindow)
+      : baseMemParams.windowTurns;
+  const forgetProb =
+    next.difficulty === 'club' && memProfile
+      ? Math.min(0.06, memProfile.clubForgetProb)
+      : baseMemParams.forgetProb;
 
   for (const ev of view.recentHistory) {
     if (ev.seq <= next.lastSeenSeq) continue;
@@ -376,7 +387,21 @@ export function evaluatePublicAskCandidates(
 
   const me = view.players.find((p) => p.id === view.myPlayerId);
   const myMascot = me?.mascotId ? getMascotDef(me.mascotId) : undefined;
+  const profile = getPersonalityProfile(me?.mascotId);
   const isClub = view.config.rulePreset === 'club';
+
+  // Detect if any opponent stole from us in the last 4 public events (triggers grudge targeting)
+  let recentStealerId: string | undefined;
+  if (profile && profile.grudgeFactor >= 0.35) {
+    const tail = view.recentHistory.slice(-6);
+    for (let i = tail.length - 1; i >= 0; i -= 1) {
+      const ev = tail[i];
+      if (ev.kind === 'ask_hit' && ev.targetId === view.myPlayerId && ev.actorId !== view.myPlayerId) {
+        recentStealerId = ev.actorId;
+        break;
+      }
+    }
+  }
 
   const countInMyHand = new Map<Rank, number>();
   for (const c of view.myHand) {
@@ -479,20 +504,40 @@ export function evaluatePublicAskCandidates(
         hitGain = myCount === 3 ? 32 : myCount === 2 ? 16 : targetLikelyHoldsPair ? 14 : 6;
       }
 
-      // Mild tie-breaker penalty only if leaking a pair on an ultra-cold blind shot
+      // Mild tie-breaker penalty if leaking a pair on a cold blind shot (stronger for stubborn pair-hoarders like Bramwell)
+      const pairLeakCutoff = profile && profile.pairStubbornness >= 0.75 ? 0.28 : 0.16;
+      const pairLeakCost = profile && profile.pairStubbornness >= 0.75 ? 2.6 : 1.0;
       const infoLeakPenalty =
-        memory.difficulty !== 'relaxed' && myCount >= 2 && hitProb < 0.16 ? 1.0 : 0;
+        memory.difficulty !== 'relaxed' && myCount >= 2 && hitProb < pairLeakCutoff
+          ? pairLeakCost
+          : 0;
 
       const pondWishEv = view.pondCount > 0 ? (1 / Math.max(1, view.pondCount)) * 10 : 0;
       let expectedPoints = hitProb * hitGain + (1 - hitProb) * pondWishEv - infoLeakPenalty;
 
-      // Subtle mascot personality adjustments (never overrides Master optimal hint)
-      if (myMascot?.id === 'vesper' && opponents.length > 1 && target.score === leaderScore) {
-        expectedPoints += 2.2;
-      } else if (myMascot?.id === 'barnaby' && rank >= 11) {
-        expectedPoints += 1.6;
-      } else if (myMascot?.id === 'pip' && myCount >= 2) {
-        expectedPoints += 2.0;
+      // Distinct human personality habits & blindspots (only when mascotId is set; human Coach Hints stay pure EV)
+      if (profile) {
+        if (profile.id === 'vesper' && opponents.length > 1 && target.score === leaderScore) {
+          expectedPoints += 2.8;
+        }
+        if (profile.faceCardAttachment >= 0.7 && isRoyaltyRank(rank)) {
+          expectedPoints += 2.3;
+        }
+        if (profile.id === 'pip' && myCount >= 2) {
+          expectedPoints += 2.2;
+        }
+        if (recentStealerId === target.id && hitProb >= 0.12) {
+          expectedPoints += 3.5 * profile.grudgeFactor;
+        }
+        if (
+          profile.openingTimidityTurns > 0 &&
+          view.turnNumber <= profile.openingTimidityTurns &&
+          opponents.length > 1 &&
+          target.isHuman &&
+          !(myCount >= 2 && hitProb >= 0.75)
+        ) {
+          expectedPoints -= 2.8;
+        }
       }
 
       const hookDelta = isClub ? hitProb * 20 - (1 - hitProb) * 20 : 0;
@@ -504,10 +549,11 @@ export function evaluatePublicAskCandidates(
       else baseThreshold = 0.99;
 
       const mascotBias = myMascot?.hookThresholdBias ?? 0;
+      const appetiteShift = profile ? (0.5 - profile.gambleAppetite) * 0.11 : 0;
       const shouldCallHook =
         isClub &&
         memory.difficulty !== 'relaxed' &&
-        hitProb >= Math.max(0.52, baseThreshold + mascotBias);
+        hitProb >= Math.max(0.51, Math.min(0.76, baseThreshold + mascotBias + appetiteShift));
 
       candidates.push({
         targetId: target.id,
@@ -567,18 +613,30 @@ export function chooseCpuAction(
     throw new Error(`CPU ${view.myPlayerId} has no valid ASK candidates in phase ${view.phase}`);
   }
 
+  const me = view.players.find((p) => p.id === view.myPlayerId);
+  const profile = getPersonalityProfile(me?.mascotId);
+
   let chosen = candidates[0];
   if (memory.difficulty === 'relaxed' && candidates.length > 1) {
     const pool = candidates.slice(0, Math.min(3, candidates.length));
     chosen = pool[rng.nextInt(pool.length)];
-  } else if (
-    memory.difficulty === 'club' &&
-    candidates.length > 1 &&
-    Math.abs(candidates[0].expectedPoints - candidates[1].expectedPoints) < 1.5 &&
-    rng.next() < 0.04
-  ) {
-    // Only vary on razor-close tie-breakers — never throw away a real Trio/Hook kill shot!
-    chosen = candidates[1];
+  } else if (memory.difficulty === 'club' && candidates.length > 1) {
+    const spread = Math.abs(candidates[0].expectedPoints - candidates[1].expectedPoints);
+    const varyChance = profile?.id === 'mochi' ? 0.12 : profile?.id === 'rocco' ? 0.09 : 0.04;
+    const maxSpread = profile?.id === 'mochi' ? 2.4 : 1.5;
+    if (spread < maxSpread && rng.next() < varyChance) {
+      chosen = candidates[1];
+    } else if (
+      profile?.id === 'vesper' &&
+      view.turnNumber <= 5 &&
+      view.pondCount > 12 &&
+      candidates[0].expectedPoints < 20 &&
+      candidates[1].hitProb >= 0.15 &&
+      rng.next() < 0.07
+    ) {
+      // Vesper occasionally floats an early deceptive probe when no Trio kill-shot is on the board
+      chosen = candidates[1];
+    }
   }
 
   return {
