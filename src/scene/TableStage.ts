@@ -15,7 +15,11 @@ import type {
   Suit,
   WorldId,
 } from '../core/types';
-import type { TableSceneVisualState, VisualHandCard } from '../games/adapter';
+import type {
+  CardFlightSpec,
+  TableSceneVisualState,
+  VisualHandCard,
+} from '../games/adapter';
 import { CardAtlasComposer } from './cards/CardAtlasComposer';
 import {
   CardInstancedPool,
@@ -53,12 +57,13 @@ export interface TableStageCallbacks {
   onHandCardDropOnKnock?: (clickKey: string) => void;
   onRivalSeatClick?: (playerId: string) => void;
   onRivalBlindSlotClick?: (rivalId: string, slotIndex: number) => void;
-  onPondClick?: () => void;
+  onPondClick?: (pondSlot?: number) => void;
   onCenterCardClick?: (actionId: string) => void;
   onTableStackClick?: (actionId: string) => void;
   onWildSuitClick?: (suit: Suit) => void;
   onPassEnvelopeClick?: () => void;
   onDiegeticControlClick?: (control: DiegeticControlHit) => void;
+  onBaizeTapDuringCpuTurn?: () => void;
 }
 
 export interface ClassicsPerfTelemetry {
@@ -124,6 +129,7 @@ export interface TableStage {
     to: 'pond' | 'discard' | 'human' | 'meld_left' | 'meld_right' | { rivalId: string },
     durationMs?: number,
   ): void;
+  triggerCardFlightSpec(spec: CardFlightSpec, durationScale?: number): void;
   setLayoutMode(mode: LayoutMode): void;
   setCameraMode(mode: CameraMode): void;
   setLobbyMode(isLobby: boolean): void;
@@ -946,6 +952,10 @@ export class ParlorTableStage implements TableStage {
     this.cardPool?.triggerTrickSweepToSeat(cardIds, seatDir, durationMs);
   }
 
+  public triggerCardFlightSpec(spec: CardFlightSpec, durationScale = 1.0): void {
+    this.cardPool?.triggerFlightSpec(spec, durationScale);
+  }
+
   public triggerCardFlight(
     card: Card,
     faceUp: boolean,
@@ -1381,6 +1391,7 @@ export class ParlorTableStage implements TableStage {
         if (hit?.cardProxy?.kind === 'hand_card' && hit.cardProxy.cardId) {
           this.cardPool.setHoveredHandKey(hit.cardProxy.cardId);
           this.cardPool.setHoveredBlindSlot(null);
+          this.cardPool.setHoveredPondSlot(null);
           this.setHoveredHandCard({
             clickKey: hit.cardProxy.key,
             cardId: hit.cardProxy.cardId,
@@ -1397,12 +1408,21 @@ export class ParlorTableStage implements TableStage {
             rivalId: hit.cardProxy.rivalId,
             slotIndex: hit.cardProxy.slotIndex,
           });
+          this.cardPool.setHoveredPondSlot(null);
+          this.setHoveredHandCard(null);
+        } else if (hit?.cardProxy?.kind === 'pond') {
+          this.cardPool.setHoveredHandKey(
+            this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
+          );
+          this.cardPool.setHoveredBlindSlot(null);
+          this.cardPool.setHoveredPondSlot(hit.cardProxy.slotIndex ?? 0);
           this.setHoveredHandCard(null);
         } else {
           this.cardPool.setHoveredHandKey(
             this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
           );
           this.cardPool.setHoveredBlindSlot(null);
+          this.cardPool.setHoveredPondSlot(null);
           this.setHoveredHandCard(null);
         }
       }
@@ -1507,11 +1527,41 @@ export class ParlorTableStage implements TableStage {
     this.setDropHoverElement(null);
     this.activeGesture = null;
 
-    // 1. Tabletop tap (Pond, Center Discard, Rival Blind Slot, Wild Suit, Pass Envelope)
+    // 1. Tabletop tap (Pond, Center Discard, Rival Blind Slot, Wild Suit, Pass Envelope, Poise-Then-Tap-Baize, or Tap-to-Hasten)
     if (g.mode === 'table_tap') {
       if (Math.hypot(dx, dy) > 16) return;
       const hit = this.pickSceneHit(e.clientX, e.clientY);
+      const st = this.lastVisualState;
+      const staged = this.stagedHandCard;
+
       if (!hit) {
+        if (st && !st.isHumanTurn) {
+          this.callbacks.onBaizeTapDuringCpuTurn?.();
+          return;
+        }
+        // Poise-Then-Tap-Baize: if a playable card is lifted/poised and user taps the upper felt play zone, play it onto the baize!
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        const isPlayBaizeTap =
+          rect.height > 0 && e.clientY <= rect.top + rect.height * 0.62;
+        if (
+          staged &&
+          isPlayBaizeTap &&
+          st?.isHumanTurn &&
+          st.phase === 'playing' &&
+          (st.gameId === 'hearts' ||
+            st.gameId === 'crazy_eights' ||
+            st.gameId === 'gin_rummy' ||
+            st.gameId === 'classic_war' ||
+            (st.gameId === 'go_fish' && st.rivals.length === 1))
+        ) {
+          const entry = this.findVisualHandEntry(staged.clickKey, staged.cardId);
+          if (entry?.isPlayable) {
+            const commitId = staged.cardId;
+            this.clearStagedHandCard();
+            (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(commitId);
+            return;
+          }
+        }
         this.clearStagedHandCard();
         if (this.handFocusLatched) {
           this.handFocusLatched = false;
@@ -1522,15 +1572,37 @@ export class ParlorTableStage implements TableStage {
       if (hit.cardProxy) {
         const cp = hit.cardProxy;
         if (cp.kind === 'pond') {
+          this.cardPool.setHoveredPondSlot(null);
           this.clearStagedHandCard();
-          this.callbacks.onPondClick?.();
+          this.callbacks.onPondClick?.(cp.slotIndex);
         } else if (cp.kind === 'center_card') {
+          // If a playable card is poised in Crazy Eights / Hearts / Gin (discarding), tapping the center pile plays that poised card directly onto it!
+          if (
+            staged &&
+            st?.isHumanTurn &&
+            st.phase === 'playing' &&
+            cp.key !== 'gin_draw_discard'
+          ) {
+            const entry = this.findVisualHandEntry(staged.clickKey, staged.cardId);
+            if (entry?.isPlayable) {
+              const commitId = staged.cardId;
+              this.clearStagedHandCard();
+              (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(commitId);
+              return;
+            }
+          }
           this.clearStagedHandCard();
           this.callbacks.onCenterCardClick?.(cp.key);
         } else if (cp.kind === 'table_stack') {
           this.clearStagedHandCard();
           this.callbacks.onTableStackClick?.(cp.key);
         } else if (cp.kind === 'rival_blind_slot' && cp.rivalId && cp.slotIndex !== undefined) {
+          if (staged && st?.gameId === 'go_fish' && st.isHumanTurn) {
+            const commitId = staged.cardId;
+            this.clearStagedHandCard();
+            this.callbacks.onHandCardDropOnRival?.(commitId, cp.rivalId);
+            return;
+          }
           this.clearStagedHandCard();
           this.callbacks.onRivalBlindSlotClick?.(cp.rivalId, cp.slotIndex);
         } else if (cp.kind === 'wild_suit') {
@@ -1581,7 +1653,23 @@ export class ParlorTableStage implements TableStage {
         } else if (dropTarget?.kind === 'rival' && dropTarget.rivalId) {
           this.callbacks.onHandCardDropOnRival?.(g.initialCardId, dropTarget.rivalId);
         } else {
-          (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(g.initialCardId);
+          // Also check if dragged directly onto a 3D rival card fan or clickable table Trio!
+          const dropHit = this.pickSceneHit(e.clientX, e.clientY);
+          if (
+            dropHit?.cardProxy?.kind === 'rival_blind_slot' &&
+            dropHit.cardProxy.rivalId &&
+            this.lastVisualState?.gameId === 'go_fish'
+          ) {
+            this.callbacks.onHandCardDropOnRival?.(g.initialCardId, dropHit.cardProxy.rivalId);
+          } else if (
+            dropHit?.cardProxy?.kind === 'table_stack' &&
+            dropHit.cardProxy.key.startsWith('cap:') &&
+            this.lastVisualState?.gameId === 'go_fish'
+          ) {
+            this.callbacks.onTableStackClick?.(dropHit.cardProxy.key);
+          } else {
+            (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(g.initialCardId);
+          }
         }
         return;
       }
@@ -1613,9 +1701,18 @@ export class ParlorTableStage implements TableStage {
     if (!clickKey || !cardId) return;
 
     if (!g.isTouch) {
-      // Mouse hover already disambiguated the lifted card -> 1-click smooth play!
+      // Mouse hover already disambiguated the lifted card -> 1-click direct tactile play/ask
+      // (in 3P Go Fish with 2+ active rivals, 1st click selects rank so player can tap either rival on the felt!)
+      const st = this.lastVisualState;
+      const isMultiRivalGoFish =
+        st?.gameId === 'go_fish' &&
+        st.rivals.filter((r) => r.handCount > 0).length >= 2;
       this.setStagedHandCard(null);
-      this.callbacks.onHandCardClick?.(cardId);
+      if (isMultiRivalGoFish) {
+        this.callbacks.onHandCardClick?.(cardId);
+      } else {
+        (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(cardId);
+      }
       return;
     }
 
@@ -1660,6 +1757,7 @@ export class ParlorTableStage implements TableStage {
         this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
       );
       this.cardPool?.setHoveredBlindSlot(null);
+      this.cardPool?.setHoveredPondSlot(null);
       this.setHoveredHandCard(null);
     }
   };

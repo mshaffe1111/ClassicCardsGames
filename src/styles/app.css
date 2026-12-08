@@ -984,15 +984,17 @@ textarea {
   line-height: 1.1;
 }
 
-/* Dedicated Open-Felt Anchor for Gin Knock Drop Target & Go Fish Hook Wager */
+/* Dedicated Open-Felt Anchor for Gin Knock Drop Target & Go Fish Hook Wager
+   Docked cleanly below top-right Folio pin so 100-pct of North's Meld Apron & Center Pond stay uncovered! */
 .table-float-action-anchor {
   position: fixed;
-  top: 212px;
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(max(8px, var(--safe-top)) + 54px);
+  right: max(12px, var(--safe-right));
+  left: auto;
+  transform: none;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 6px;
   z-index: 6;
   pointer-events: none;
@@ -1000,7 +1002,8 @@ textarea {
 
 @media (max-width: 760px) and (min-height: 540px) {
   .table-float-action-anchor {
-    top: 268px;
+    top: calc(max(8px, var(--safe-top)) + 54px);
+    right: max(8px, var(--safe-right));
   }
 }
 

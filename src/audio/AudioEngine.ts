@@ -126,7 +126,6 @@ const OFFLINE_PRECACHED_SFX_URLS = new Set<string>([
   './audio/sfx/leather_box_open.wav',
   './audio/sfx/brass_coin.wav',
   './audio/sfx/scorepad_pencil.wav',
-  './audio/sfx/eraser_undo.wav',
   './audio/sfx/loupe_chime.wav',
   './audio/sfx/cedar_card_slap_01.wav',
   './audio/sfx/cedar_card_slide_01.wav',
@@ -1721,6 +1720,7 @@ export class AudioEngine {
     if (url.includes('thump')) return './audio/sfx/cedar_book_thump.wav';
     if (url.includes('mascot_')) return './audio/sfx/mascot_barnaby.wav';
     if (url.includes('coin') || url.includes('clink') || url.includes('hook_')) return './audio/sfx/brass_coin.wav';
+    if (url.includes('pencil') || url.includes('eraser')) return './audio/sfx/scorepad_pencil.wav';
     if (url.includes('chime') || url.includes('ceremony')) return './audio/sfx/loupe_chime.wav';
     return './audio/sfx/ui_click.wav';
   }

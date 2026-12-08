@@ -151,6 +151,7 @@ export interface GoFishAction {
   targetId?: string;
   rank?: Rank;
   callHook?: boolean;
+  pondIndex?: number;
 }
 
 export interface MoveHint {

@@ -691,8 +691,19 @@ function finishPondDraw(
   actor: PlayerState,
   rng: SeededRng,
   hookMissedBannerPrefix?: string,
+  pondIndex?: number,
 ): void {
-  const drawn = state.pond.shift();
+  let drawn: Card | undefined;
+  if (
+    typeof pondIndex === 'number' &&
+    Number.isFinite(pondIndex) &&
+    state.pond.length > 0
+  ) {
+    const clamped = Math.max(0, Math.min(state.pond.length - 1, Math.floor(pondIndex)));
+    drawn = state.pond.splice(clamped, 1)[0];
+  } else {
+    drawn = state.pond.shift();
+  }
   if (!drawn) {
     // Empty pond fallback: turn passes cleanly
     if (shouldTerminateHand(state)) {
@@ -800,6 +811,7 @@ export function applyGoFishAction(
   prevState: GameState,
   action: GoFishAction,
   rng?: SeededRng,
+  options?: { pauseBeforeCpuPondDraw?: boolean },
 ): GameState {
   const state = cloneGameState(prevState);
   const localRng = rng ?? mulberry32(state.seedState);
@@ -825,7 +837,7 @@ export function applyGoFishAction(
     if (state.phase !== 'awaiting_pond_tap') {
       throw new Error(`Cannot DRAW_POND while phase is ${state.phase}`);
     }
-    finishPondDraw(state, activePlayer, localRng);
+    finishPondDraw(state, activePlayer, localRng, undefined, action.pondIndex);
     state.seedState = localRng.getState();
     assertScoreReconciliation(state.players);
     return state;
@@ -1070,16 +1082,31 @@ export function applyGoFishAction(
     state.phase = 'awaiting_pond_tap';
     state.bannerTone = callHook ? 'hook' : 'warning';
     state.bannerActor = activePlayer.name;
-    state.bannerHeadline = callHook ? 'Hook Missed — Tap Pond' : 'Go Fish — Tap Pond';
+    state.bannerHeadline = callHook ? 'Hook Missed — Pick From Pond' : 'Go Fish! Pick a Card From Pond';
     state.bannerDetail = hookMissNote
-      ? `${hookMissNote} Tap Pond to draw.`
-      : `No ${rankShort}s. Tap the Pond to draw!`;
+      ? `${hookMissNote} Tap any card in the Pond to draw.`
+      : `No ${rankPlural} from ${target.name} — pick any card from the Pond!`;
     state.seedState = localRng.getState();
     assertScoreReconciliation(state.players);
     return state;
   }
 
-  // Auto-pond draw (default or CPU)
+  // Live 2-beat CPU choreography: pause after Ask + "Go Fish!" so player reads who asked whom before Pond draw!
+  if (!activePlayer.isHuman && options?.pauseBeforeCpuPondDraw) {
+    state.phase = 'awaiting_pond_tap';
+    state.bannerTone = callHook ? 'hook' : 'warning';
+    state.bannerActor = activePlayer.name;
+    const targetShort = target.isHuman ? 'You' : target.name;
+    state.bannerHeadline = `Asked ${targetShort} for ${rankPlural} — Go Fish!`;
+    state.bannerDetail = hookMissNote
+      ? `${hookMissNote} Reaching into the Pond…`
+      : `${target.isHuman ? 'You hold' : `${target.name} holds`} no ${rankPlural} — reaching for the Pond…`;
+    state.seedState = localRng.getState();
+    assertScoreReconciliation(state.players);
+    return state;
+  }
+
+  // Auto-pond draw (default or headless CPU)
   finishPondDraw(state, activePlayer, localRng, hookMissNote);
   state.seedState = localRng.getState();
   assertScoreReconciliation(state.players);

@@ -252,7 +252,7 @@ export class GoFishSession {
     return { action, newEvents, state: this.state };
   }
 
-  drawPond(): SessionStepResult {
+  drawPond(pondIndex?: number): SessionStepResult {
     const active = this.getActivePlayer();
     if (!active?.isHuman || this.state.phase !== 'awaiting_pond_tap') {
       throw new Error('Human DRAW_POND is only allowed during awaiting_pond_tap phase');
@@ -261,6 +261,7 @@ export class GoFishSession {
     const action: GoFishAction = {
       type: 'DRAW_POND',
       actorId: active.id,
+      pondIndex,
     };
 
     const prevSeq = this.state.history.length;
@@ -273,7 +274,7 @@ export class GoFishSession {
     return { action, newEvents, state: this.state };
   }
 
-  stepCpuTurn(): SessionStepResult {
+  stepCpuTurn(options?: { pauseBeforeCpuPondDraw?: boolean }): SessionStepResult {
     const active = this.getActivePlayer();
     if (
       !active ||
@@ -293,7 +294,7 @@ export class GoFishSession {
     const action = chooseCpuAction(view, memory, rng);
 
     const prevSeq = this.state.history.length;
-    this.state = applyGoFishAction(this.state, action, rng);
+    this.state = applyGoFishAction(this.state, action, rng, options);
     this.syncCpuMemories();
 
     const newEvents = this.state.history.slice(prevSeq);

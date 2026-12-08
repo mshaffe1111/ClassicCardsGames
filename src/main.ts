@@ -35,6 +35,7 @@ import { loadCustomPhoto } from './storage/photoStore';
 import {
   SAVE_STORAGE_KEY,
   getFourColorSuitMode,
+  getGamePaceMultiplier,
   getHandedness,
   getHighlightLegalMoves,
   getPreferredSortMode,
@@ -68,6 +69,7 @@ interface SavedTablePrefs {
   deckId?: DeckId;
   opponents?: MascotId[];
   hasExplicitSortPref?: boolean;
+  explicitAutoPond?: boolean;
 }
 
 function loadSavedTablePrefs(): SavedTablePrefs {
@@ -86,6 +88,8 @@ function loadSavedTablePrefs(): SavedTablePrefs {
       deckId: validDeck,
       opponents: Array.isArray(parsed.opponents) ? parsed.opponents : undefined,
       hasExplicitSortPref: Boolean(parsed.hasExplicitSortPref),
+      explicitAutoPond:
+        typeof parsed.explicitAutoPond === 'boolean' ? parsed.explicitAutoPond : undefined,
     };
   } catch {
     return {};
@@ -126,6 +130,7 @@ declare global {
       previewCardAction: (cardIdOrClickKey: string) => SelectedCardPreview | null;
       commitSelectedCard: () => Promise<void>;
       cycleHandSort: () => void;
+      hastenCpuBeat: () => void;
     };
   }
 }
@@ -187,6 +192,9 @@ class ClassicsApp {
   private stagedFolioConfig: ClubTableConfig | null = null;
   private partnerLineup: [MascotId, MascotId, MascotId] = ['barnaby', 'vesper', 'pip'];
   private hasExplicitPreferredSort = false;
+  private explicitAutoPondPref?: boolean;
+  private activeCpuBeatWakeup: (() => void) | null = null;
+  private activeCpuBeatStartMs = 0;
   private postHandHandle: PostHandLedgerHandle | null = null;
 
   private stagedHandCard: StagedHandCardSelection | null = null;
@@ -198,6 +206,7 @@ class ClassicsApp {
 
   private isResolving = false;
   private cpuLoopActive = false;
+  private cpuLoopOwnerToken = 0;
   private isFolioOpen = false;
   private runToken = 0;
   private recordedHandKeys = new Set<string>();
@@ -210,6 +219,7 @@ class ClassicsApp {
       this.partnerLineup = normalizePartnerLineup(prefs.opponents);
     }
     this.hasExplicitPreferredSort = Boolean(prefs.hasExplicitSortPref);
+    this.explicitAutoPondPref = prefs.explicitAutoPond;
 
     // Check if localStorage already contained an explicit preferredSortMode from saveStore
     try {
@@ -235,7 +245,8 @@ class ClassicsApp {
       worldId: prefs.worldId ?? 'park_bench',
       deckId: defaultDeck,
       jumboIndex: this.save.profile.jumboIndex,
-      autoPond: this.save.profile.autoPond,
+      // Default to tactile manual Pond picking in live play unless player explicitly enabled Auto-Draw Pond!
+      autoPond: this.explicitAutoPondPref ?? false,
     };
     this.audioEngine = createAudioEngine(this.save.audio);
     this.tableStage = createTableStage();
@@ -309,8 +320,8 @@ class ClassicsApp {
           void this.handleUserResult(
             this.controller?.handleRivalBlindSlotClick(rivalId, slotIndex) ?? null,
           ),
-        onPondClick: () =>
-          void this.handleUserResult(this.controller?.handlePondClick() ?? null),
+        onPondClick: (pondSlot?: number) =>
+          void this.handleUserResult(this.controller?.handlePondClick(pondSlot) ?? null),
         onCenterCardClick: (actionId: string) =>
           void this.handleUserResult(this.controller?.handleCenterCardClick(actionId) ?? null),
         onTableStackClick: (actionId: string) =>
@@ -321,6 +332,7 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null),
         onDiegeticControlClick: (control: DiegeticControlHit) =>
           this.handleDiegeticControl(control),
+        onBaizeTapDuringCpuTurn: () => this.hastenActiveCpuBeat(),
       },
     );
 
@@ -351,23 +363,13 @@ class ClassicsApp {
       deckId: this.config.deckId,
       opponents: [...this.partnerLineup],
       hasExplicitSortPref: this.hasExplicitPreferredSort,
+      explicitAutoPond: this.explicitAutoPondPref,
     });
   }
 
   private commitHandCardImmediate(cardIdOrClickKey: string): StepExecutionResult | null {
     if (!this.controller) return null;
-    if (this.config.gameId === 'go_fish') {
-      const vis = this.controller.getVisualState();
-      if (vis.isHumanTurn && !vis.pond.isClickable) {
-        const entry = vis.humanHand.find(
-          (h) => h.card.id === cardIdOrClickKey || h.clickKey === cardIdOrClickKey,
-        );
-        if (entry) {
-          this.controller.selectHandCard(entry.card.id);
-        }
-      }
-    }
-    return this.controller.handleHandCardClick(cardIdOrClickKey);
+    return this.controller.directPlayOrAskHandCard(cardIdOrClickKey);
   }
 
   private flushInterruptedTableHolds(): void {
@@ -462,6 +464,7 @@ class ClassicsApp {
         await this.handleUserResult(this.controller?.commitSelectedCard() ?? null);
       },
       cycleHandSort: () => this.handleCycleSort(),
+      hastenCpuBeat: () => this.hastenActiveCpuBeat(),
     };
   }
 
@@ -623,6 +626,13 @@ class ClassicsApp {
   private async startMatch(matchConfig: ClubTableConfig): Promise<void> {
     this.runToken += 1;
     const token = this.runToken;
+    this.cpuLoopActive = false;
+    this.cpuLoopOwnerToken = 0;
+    if (this.activeCpuBeatWakeup) {
+      const wake = this.activeCpuBeatWakeup;
+      this.activeCpuBeatWakeup = null;
+      wake();
+    }
     this.isResolving = false;
     this.cpuLoopActive = false;
     this.isFolioOpen = false;
@@ -674,6 +684,16 @@ class ClassicsApp {
 
     if (token !== this.runToken) return;
     this.renderScreen();
+    const openingFlights = this.controller.getOpeningDealFlights();
+    const paceMult = getGamePaceMultiplier(this.save);
+    for (const df of openingFlights) {
+      this.tableStage.triggerCardFlightSpec(df, paceMult);
+    }
+    this.renderScreen();
+    if (this.controller.isCpuTurn()) {
+      await this.awaitCpuBeat(scaleMsByGamePace(520, this.save), token);
+      if (token !== this.runToken) return;
+    }
     await this.driveCpuTurnsIfNeeded(token);
   }
 
@@ -822,6 +842,13 @@ class ClassicsApp {
 
     this.runToken += 1;
     const token = this.runToken;
+    this.cpuLoopActive = false;
+    this.cpuLoopOwnerToken = 0;
+    if (this.activeCpuBeatWakeup) {
+      const wake = this.activeCpuBeatWakeup;
+      this.activeCpuBeatWakeup = null;
+      wake();
+    }
     this.isResolving = false;
     if (this.activePopover === 'hint') {
       this.activePopover = null;
@@ -896,15 +923,74 @@ class ClassicsApp {
       void this.audioEngine.play(ev);
     }
 
-    if (res.flight) {
+    const paceMult = getGamePaceMultiplier(this.save);
+    if (res.flights && res.flights.length > 0) {
+      for (const spec of res.flights) {
+        this.tableStage.triggerCardFlightSpec(spec, paceMult);
+      }
+    } else if (res.flight) {
       this.tableStage.triggerCardFlight(
         res.flight.card,
         res.flight.faceUp,
         res.flight.from,
         res.flight.to,
-        Math.max(180, scaleMsByGamePace(320, this.save)),
+        Math.max(220, scaleMsByGamePace(440, this.save)),
       );
     }
+  }
+
+  private activeCpuBeatFloorMs = 260;
+
+  private hastenActiveCpuBeat(): void {
+    if (!this.activeCpuBeatWakeup) return;
+    // Enforce minimum physical flight floor (>= 260ms on flight beats, 60ms on pre-wake) so tap-to-hasten speeds up dead dwell without 0ms teleport!
+    const wake = this.activeCpuBeatWakeup;
+    const elapsed = performance.now() - this.activeCpuBeatStartMs;
+    const remainingFloor = Math.max(0, this.activeCpuBeatFloorMs - elapsed);
+    if (remainingFloor <= 0) {
+      this.activeCpuBeatWakeup = null;
+      wake();
+    } else {
+      setTimeout(() => {
+        if (this.activeCpuBeatWakeup === wake) {
+          this.activeCpuBeatWakeup = null;
+          wake();
+        }
+      }, remainingFloor);
+    }
+  }
+
+  private awaitCpuBeat(ms: number, token: number, minFloorMs = 260): Promise<void> {
+    if (ms <= 0 || token !== this.runToken) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.activeCpuBeatStartMs = performance.now();
+      this.activeCpuBeatFloorMs = minFloorMs;
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (this.activeCpuBeatWakeup === finish) {
+          this.activeCpuBeatWakeup = null;
+        }
+        clearTimeout(timer);
+        resolve();
+      };
+      const timer = setTimeout(finish, ms);
+      this.activeCpuBeatWakeup = finish;
+    });
+  }
+
+  private resolveNextCpuPreWakeMs(): number {
+    if (!this.controller) return 260;
+    const vis = this.controller.getVisualState();
+    if (vis.gameId === 'old_maid') {
+      // Slightly longer suspense beat before a rival plucks a blind card so eyes lock onto the active drawer!
+      return 380;
+    }
+    if (vis.gameId === 'go_fish') {
+      return 300;
+    }
+    return 250;
   }
 
   private async driveCpuTurnsIfNeeded(token: number): Promise<void> {
@@ -923,7 +1009,15 @@ class ClassicsApp {
     }
 
     this.cpuLoopActive = true;
+    this.cpuLoopOwnerToken = token;
     try {
+      // Give human player's own flight a clean beat to land before the first CPU wakes up!
+      if (this.controller.isCpuTurn()) {
+        this.isResolving = true;
+        await this.awaitCpuBeat(scaleMsByGamePace(340, this.save), token, 90);
+        if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+      }
+
       while (
         this.controller &&
         token === this.runToken &&
@@ -931,23 +1025,34 @@ class ClassicsApp {
         this.controller.isCpuTurn()
       ) {
         this.isResolving = true;
-        await this.delay(scaleMsByGamePace(460, this.save));
+        // Beat 1: Seat Wake & Eye Saccade Cue (active seat highlighted before card detaches)
+        const preWakeMs = Math.max(150, scaleMsByGamePace(this.resolveNextCpuPreWakeMs(), this.save));
+        await this.awaitCpuBeat(preWakeMs, token, 60);
         if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
 
-        // Zero mascot_* spam on routine CPU turns: seated stereo tabletop card foley speaks cleanly!
+        // Beat 2: Execute single distinct tabletop beat + launch physical 3D card flights
         const cpuCompass = this.resolveActiveCpuCompass();
-        const stepRes = this.controller.stepCpuTurn();
+        const stepRes = this.controller.stepCpuTurn({ splitLiveBeats: true });
         this.playStepAudioAndFlight(stepRes, cpuCompass);
         this.renderScreen();
 
         if (stepRes.completedTrickHold) {
+          // Wait for 4th trick card flight to land on the compass diamond before starting trick-read hold!
+          await this.awaitCpuBeat(Math.max(240, scaleMsByGamePace(360, this.save)), token);
+          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
           await this.resolveCompletedTrickHoldIfNeeded(stepRes, token);
+          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+        } else {
+          // Beat 3: Physical Card Flight Arrival + Readable Callout Digest Dwell (clamped >= 540ms even on Fast!)
+          const rawDwell = stepRes.recommendedDwellMs ?? 880;
+          const dwellMs = Math.max(540, scaleMsByGamePace(rawDwell, this.save));
+          await this.awaitCpuBeat(dwellMs, token);
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
         }
 
         if (this.controller.isRoundOrMatchOver()) {
           this.isResolving = false;
-          await this.delay(scaleMsByGamePace(620, this.save));
+          await this.delay(scaleMsByGamePace(640, this.save));
           if (token === this.runToken && !this.isFolioOpen) {
             this.openPostHandCeremony();
           }
@@ -955,8 +1060,9 @@ class ClassicsApp {
         }
       }
     } finally {
-      if (token === this.runToken) {
+      if (this.cpuLoopOwnerToken === token) {
         this.cpuLoopActive = false;
+        this.cpuLoopOwnerToken = 0;
         this.isResolving = false;
       }
     }
@@ -1114,6 +1220,8 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.claimRemainingTricks() ?? null),
         onHandCard: (key) =>
           void this.handleUserResult(this.controller?.handleHandCardClick(key) ?? null),
+        onCommitHandCard: (key) =>
+          void this.handleUserResult(this.commitHandCardImmediate(key)),
         onPond: () => void this.handleUserResult(this.controller?.handlePondClick() ?? null),
         onPrimaryCoin: () =>
           void this.handleUserResult(this.controller?.handlePrimaryCoinClick() ?? null),
@@ -1197,7 +1305,11 @@ class ClassicsApp {
     if (normalizedPatch.deckId !== undefined) cosmeticPatch.deckId = normalizedPatch.deckId;
     if (normalizedPatch.jumboIndex !== undefined)
       cosmeticPatch.jumboIndex = normalizedPatch.jumboIndex;
-    if (normalizedPatch.autoPond !== undefined) cosmeticPatch.autoPond = normalizedPatch.autoPond;
+    if (normalizedPatch.autoPond !== undefined) {
+      cosmeticPatch.autoPond = normalizedPatch.autoPond;
+      this.explicitAutoPondPref = normalizedPatch.autoPond;
+      this.save = updateSaveProfile({ autoPond: normalizedPatch.autoPond });
+    }
 
     if (Object.keys(cosmeticPatch).length > 0) {
       this.config = { ...this.config, ...cosmeticPatch };

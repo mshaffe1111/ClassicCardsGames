@@ -1633,17 +1633,21 @@ async function runE2E() {
     await gamesPage.mouse.click(blindSlot.x, blindSlot.y);
     await gamesPage.waitForTimeout(220);
 
-    for (let step = 0; step < 90; step += 1) {
+    for (let step = 0; step < 160; step += 1) {
       const done = await gamesPage.evaluate(() => {
         if (document.querySelector('[data-testid="post-hand-ledger"]')) return true;
         const btn = document.querySelector('[data-blind-rival]');
-        if (btn instanceof HTMLButtonElement) btn.click();
+        if (btn instanceof HTMLButtonElement) {
+          btn.click();
+        } else {
+          window.__CLASSICS_APP__?.hastenCpuBeat?.();
+        }
         return false;
       });
       if (done) break;
-      await gamesPage.waitForTimeout(70);
+      await gamesPage.waitForTimeout(75);
     }
-    await gamesPage.locator('[data-testid="post-hand-ledger"]').waitFor({ state: 'visible', timeout: 10000 });
+    await gamesPage.locator('[data-testid="post-hand-ledger"]').waitFor({ state: 'visible', timeout: 12000 });
     await assertV2DesignAndBudgets(gamesPage, '19-post-hand-parchment-ledger', { isMobile: false });
     await capture(gamesPage, '19-post-hand-parchment-ledger.png');
     await gamesPage.locator('[data-testid="post-hand-lobby"]').click();
@@ -1684,7 +1688,7 @@ async function runE2E() {
     const ginStock = await findProjectedTarget(gamesPage, 'pond');
     assert.ok(ginStock, 'Gin Rummy: missing 3D stock pile target');
     await gamesPage.mouse.click(ginStock.x, ginStock.y);
-    await gamesPage.waitForTimeout(240);
+    await gamesPage.waitForTimeout(600);
     assert.equal(
       await gamesPage.evaluate(() => window.__CLASSICS_APP__?.getVisualState()?.humanHand.length),
       11,
@@ -1695,9 +1699,14 @@ async function runE2E() {
     await assertV2DesignAndBudgets(gamesPage, '16-game-gin-rummy-melds', { isMobile: false });
     await capture(gamesPage, '16-game-gin-rummy-melds.png');
 
-    for (let step = 0; step < 180; step += 1) {
+    for (let step = 0; step < 220; step += 1) {
       const finished = await gamesPage.evaluate(() => {
         if (document.querySelector('[data-testid="gin-showdown-section"]')) return true;
+        const vis = window.__CLASSICS_APP__?.getVisualState?.();
+        if (vis && !vis.isHumanTurn) {
+          window.__CLASSICS_APP__?.hastenCpuBeat?.();
+          return false;
+        }
         const coin = document.querySelector('[data-testid="sr-coin"]');
         if (coin instanceof HTMLButtonElement) {
           coin.click();
@@ -1714,9 +1723,9 @@ async function runE2E() {
         return false;
       });
       if (finished) break;
-      await gamesPage.waitForTimeout(45);
+      await gamesPage.waitForTimeout(55);
     }
-    await gamesPage.locator('[data-testid="gin-showdown-section"]').waitFor({ state: 'visible', timeout: 8000 });
+    await gamesPage.locator('[data-testid="gin-showdown-section"]').waitFor({ state: 'visible', timeout: 12000 });
     await assertV2DesignAndBudgets(gamesPage, '23-post-hand-gin-showdown', { isMobile: false });
     await capture(gamesPage, '23-post-hand-gin-showdown.png');
     await gamesPage.locator('[data-testid="post-hand-lobby"]').click();

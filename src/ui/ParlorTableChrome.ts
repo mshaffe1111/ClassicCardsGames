@@ -48,6 +48,7 @@ export interface ParlorTableChromeCallbacks {
   onClosePopover: () => void;
   onClaimTram: () => void;
   onHandCard: (key: string) => void;
+  onCommitHandCard?: (key: string) => void;
   onPond: () => void;
   onPrimaryCoin: () => void;
   onRivalSeat: (id: string) => void;
@@ -255,7 +256,7 @@ function resolvePrimaryActionBlade(
         compactLabel: `Ask ${plural} ▸`,
         enabled: true,
         armed: visual.coin.armed,
-        onTrigger: (cb) => cb.onHandCard(focalPreview.cardId),
+        onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(focalPreview.cardId),
       };
     }
     const selCard = stagedEntry ?? visual.humanHand.find((h) => h.isSelected);
@@ -272,7 +273,7 @@ function resolvePrimaryActionBlade(
         compactLabel: `Ask ${plural} ▸`,
         enabled: true,
         armed: visual.coin.armed,
-        onTrigger: (cb) => cb.onHandCard(selCard.card.id),
+        onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(selCard.card.id),
       };
     }
     return {

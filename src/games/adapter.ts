@@ -224,9 +224,20 @@ export interface VisualCenterCard {
   beatLabel?: string;
 }
 
+export type TableStackKind =
+  | 'pair'
+  | 'trio'
+  | 'book'
+  | 'gin_meld'
+  | 'war_deck'
+  | 'war_spoils';
+
 export interface VisualTableStack {
   id: string;
   ownerId: string;
+  ownerCompass?: SeatCompass;
+  ownerName?: string;
+  stackKind?: TableStackKind;
   side: 'left' | 'right';
   cards: Card[];
   faceUp: boolean;
@@ -235,6 +246,30 @@ export interface VisualTableStack {
   isClickable?: boolean;
   clickActionId?: string;
   shimmer?: boolean;
+}
+
+export type CardFlightEndpoint =
+  | 'pond'
+  | { pondSlot: number }
+  | 'discard'
+  | 'human'
+  | 'war_cpu_deck'
+  | 'meld_left'
+  | 'meld_right'
+  | { rivalId: string; slotIndex?: number }
+  | { tableStackId: string }
+  | { centerCardId: string };
+
+export interface CardFlightSpec {
+  card: Card;
+  faceUp: boolean;
+  startFaceUp?: boolean;
+  from: CardFlightEndpoint;
+  to: CardFlightEndpoint;
+  delayMs?: number;
+  durationMs?: number;
+  peekPoise?: boolean;
+  holdDestinationUntilLand?: boolean;
 }
 
 export interface VisualCoinControl {

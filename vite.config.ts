@@ -61,7 +61,7 @@ export default defineConfig(({ command }) => {
             'art/mascots/seated/{barnaby,vesper}_forearms.webp',
             'audio/ambience/park_bench.mp3',
             'audio/music/track_01.mp3',
-            'audio/sfx/{ui_click,leather_box_open,brass_coin,scorepad_pencil,eraser_undo,loupe_chime,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01,mascot_barnaby}.wav',
+            'audio/sfx/{ui_click,leather_box_open,brass_coin,scorepad_pencil,loupe_chime,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01,mascot_barnaby}.wav',
           ],
           globIgnores: ['**/version.json'],
           navigateFallbackDenylist: [/version\.json/],
@@ -86,9 +86,13 @@ export default defineConfig(({ command }) => {
         },
       }),
     ],
+    esbuild: {
+      legalComments: 'none',
+    },
     build: {
       target: 'es2022',
       sourcemap: false,
+      cssMinify: true,
       chunkSizeWarningLimit: 1200,
     },
   };
