@@ -55,7 +55,7 @@ export default defineConfig(({ command }) => {
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}',
             'models/{lobby_oak_table,lobby_hearth_tray,park_bench_table}.glb',
-            'art/backdrops/{hearth_lobby,conservatory_hearth,park_bench}.webp',
+            'art/backdrops/{hearth_lobby,park_bench}.webp',
             'art/decks/hoyle_heritage/*.webp',
             'art/mascots/{barnaby,vesper}_{3d,normal,depth}.png',
             'audio/ambience/park_bench.mp3',

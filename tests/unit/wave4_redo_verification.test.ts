@@ -370,9 +370,9 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     expect(root.querySelector('[data-testid="console-mix-hand"]')?.textContent).toContain(
       'Mix Hand',
     );
-    const omPrimary = root.querySelector('[data-testid="console-primary-cta"]');
-    expect(omPrimary?.textContent).toContain('Draw from');
-    expect(omPrimary?.classList.contains('parlor-btn--secondary')).toBe(false);
+    const omPrimary = root.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]');
+    expect(omPrimary?.textContent).toContain('Pluck Vesper');
+    expect(omPrimary?.disabled).toBe(true);
 
     // [G3] & [V4] Crazy Eights secondary Draw Stock when legal plays exist + 4-point Wild-8 compass
     ctrl = new MultiGameController(
@@ -400,9 +400,9 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     crazyInternal.players[0].hand = [card('clubs', 11), card('diamonds', 4), card('hearts', 8)];
 
     sync(ctrl.getVisualState());
-    const ceDrawBtn = root.querySelector('[data-testid="console-primary-cta"]');
-    expect(ceDrawBtn?.textContent).toContain('Draw Stock');
-    expect(ceDrawBtn?.classList.contains('parlor-btn--secondary')).toBe(true);
+    const ceDrawBtn = root.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]');
+    expect(ceDrawBtn?.textContent).toContain('Touch Card or Stock');
+    expect(ceDrawBtn?.disabled).toBe(true);
 
     // [G4] Illegal tap on 4♦ rejects AND leaves zero card elevated/selected and zero unlifted Play CTA armed!
     ctrl.selectHandCard('diamonds-4');

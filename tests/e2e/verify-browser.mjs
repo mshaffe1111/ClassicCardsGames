@@ -531,12 +531,46 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
       }
     }
 
-    // 9. Table seat medallion cameos check when on active table
+    // 9. Table seat medallion cameos & ZERO-OCCLUSION speech balloon audit when on active table
     const seatCameoErrors = [];
+    const speechOcclusionViolations = [];
     if (appMode === 'table' && !modalOpen) {
       for (const img of Array.from(document.querySelectorAll('.seat-medallion__cameo-img'))) {
         if (!(img instanceof HTMLImageElement) || !img.complete || img.naturalWidth <= 0) {
           seatCameoErrors.push(`seat cameo failed to decode: ${img?.getAttribute('src')}`);
+        }
+      }
+
+      const speechBubbles = Array.from(
+        document.querySelectorAll('[data-testid^="seat-speech-"]'),
+      ).filter(isVisible);
+      for (const sb of speechBubbles) {
+        const sr = sb.getBoundingClientRect();
+        const sbId = sb.getAttribute('data-testid') || 'seat-speech';
+        for (const btn of interactiveEls) {
+          const br = btn.getBoundingClientRect();
+          const ox = Math.max(0, Math.min(sr.right, br.right) - Math.max(sr.left, br.left));
+          const oy = Math.max(0, Math.min(sr.bottom, br.bottom) - Math.max(sr.top, br.top));
+          if (ox * oy > 2) {
+            speechOcclusionViolations.push({
+              speech: sbId,
+              blocker: btn.getAttribute('data-testid') || btn.className,
+              overlapArea: Math.round(ox * oy),
+            });
+          }
+        }
+        for (const otherSb of speechBubbles) {
+          if (otherSb === sb) continue;
+          const or = otherSb.getBoundingClientRect();
+          const ox = Math.max(0, Math.min(sr.right, or.right) - Math.max(sr.left, or.left));
+          const oy = Math.max(0, Math.min(sr.bottom, or.bottom) - Math.max(sr.top, or.top));
+          if (ox * oy > 2) {
+            speechOcclusionViolations.push({
+              speech: sbId,
+              blocker: otherSb.getAttribute('data-testid') || 'seat-speech',
+              overlapArea: Math.round(ox * oy),
+            });
+          }
         }
       }
     }
@@ -560,6 +594,7 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
       startScreenAudit,
       partnerBreakoutErrors,
       seatCameoErrors,
+      speechOcclusionViolations,
       jargonMatches,
       jazzMatches,
       perf: window.__CLASSICS_PERF__,
@@ -578,6 +613,7 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
   assert.deepEqual(audit.buttonBoundsViolations, [], `${label}: Interactive button outside [4px, vw - 4px] detected!`);
   assert.deepEqual(audit.partnerBreakoutErrors, [], `${label}: Partner breakout frame error!`);
   assert.deepEqual(audit.seatCameoErrors, [], `${label}: Rival seat cameo image decode error!`);
+  assert.deepEqual(audit.speechOcclusionViolations, [], `${label}: Opponent speech bubble blocked by UI element!`);
   assert.deepEqual(audit.jargonMatches, [], `${label}: Dev jargon leaked into UI!`);
   assert.deepEqual(audit.jazzMatches, [], `${label}: Banned "jazz" string detected in UI!`);
 
@@ -1072,9 +1108,11 @@ async function runE2E() {
       timeout: 4000,
     });
 
-    // Now draw 11th card via Primary Action Blade ("Draw Stock ▸") and verify 11-card bounds + Touch 1st-tap staging label!
-    await portraitPage.locator('[data-testid="console-primary-cta"]').click();
-    await portraitPage.waitForTimeout(300);
+    // Now draw 11th card directly by tapping the physical 3D Stock pile on the table (zero autopilot button!) and verify 11-card bounds + Touch 1st-tap staging label!
+    const portraitGinStock = await findProjectedTarget(portraitPage, 'pond');
+    assert.ok(portraitGinStock, 'Portrait Gin Rummy: missing 3D stock pile target');
+    await portraitPage.touchscreen.tap(portraitGinStock.x, portraitGinStock.y);
+    await portraitPage.waitForTimeout(560);
     const gin11Bounds = await assertHandCardBoundsAndHitTargets(
       portraitPage,
       '04d-gin-11card-portrait-390x844',
@@ -1612,7 +1650,7 @@ async function runE2E() {
         seed: 31415,
       }),
     );
-    await gamesPage.waitForTimeout(260);
+    await gamesPage.waitForTimeout(640);
     const omDesktopOverlap = await gamesPage.evaluate(() => {
       const stacks = window.__CLASSICS_APP__?.getTableStackScreenBounds?.() ?? [];
       const hand = window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [];
@@ -1628,14 +1666,64 @@ async function runE2E() {
     await assertV2DesignAndBudgets(gamesPage, '15-game-old-maid-paws', { isMobile: false });
     await capture(gamesPage, '15-game-old-maid-paws.png');
 
+    // Verify 1-Tap Pairs & Queen Deduction Sheet opens cleanly with 0px foreground hand overlap!
+    await gamesPage.locator('[data-testid="console-pairs-tracker"]').click();
+    await gamesPage.locator('[data-testid="table-pairs-popover"]').waitFor({ state: 'visible', timeout: 4000 });
+    await assertV2DesignAndBudgets(gamesPage, '15b-old-maid-pairs-tracker-sheet', { isMobile: false });
+    const pairsPopOverlap = await gamesPage.evaluate(() => {
+      const pop = document.querySelector('[data-testid="table-pairs-popover"]');
+      const hand = window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [];
+      if (!pop || hand.length === 0) return 0;
+      const pr = pop.getBoundingClientRect();
+      let maxArea = 0;
+      for (const h of hand) {
+        const ox = Math.max(0, Math.min(pr.right, h.maxX) - Math.max(pr.left, h.minX));
+        const oy = Math.max(0, Math.min(pr.bottom, h.maxY) - Math.max(pr.top, h.minY));
+        maxArea = Math.max(maxArea, ox * oy);
+      }
+      return maxArea;
+    });
+    assert.equal(pairsPopOverlap, 0, `Old Maid Pairs Tracker Sheet overlapped foreground hand by ${pairsPopOverlap}px²`);
+    await capture(gamesPage, '15b-old-maid-pairs-tracker-sheet.png');
+    await gamesPage.locator('[data-testid="popover-return-table"]').click();
+    await gamesPage.waitForTimeout(160);
+
+    // Hands-On Manual Pairing: lay any opening held pairs before plucking from neighbor's fan!
+    for (let pStep = 0; pStep < 24; pStep += 1) {
+      const readyToPluck = await gamesPage.evaluate(() => {
+        const vis = window.__CLASSICS_APP__?.getVisualState?.();
+        if (!vis) return false;
+        if ((vis.holdableOldMaidPairCount ?? 0) > 0) {
+          const cta = document.querySelector('[data-testid="console-primary-cta"]');
+          if (cta instanceof HTMLButtonElement && !cta.disabled) cta.click();
+          return false;
+        }
+        if (!vis.isHumanTurn) {
+          window.__CLASSICS_APP__?.hastenCpuBeat?.();
+          return false;
+        }
+        return vis.rivals.some((r) => Boolean(r.allowBlindSlotPick) && r.handCount > 0);
+      });
+      if (readyToPluck) break;
+      await gamesPage.waitForTimeout(90);
+    }
+
     const blindSlot = await findProjectedTarget(gamesPage, 'rival_blind_slot');
     assert.ok(blindSlot, 'Old Maid: missing 3D rival blind card slot target');
     await gamesPage.mouse.click(blindSlot.x, blindSlot.y);
     await gamesPage.waitForTimeout(220);
 
-    for (let step = 0; step < 160; step += 1) {
+    for (let step = 0; step < 190; step += 1) {
       const done = await gamesPage.evaluate(() => {
         if (document.querySelector('[data-testid="post-hand-ledger"]')) return true;
+        const vis = window.__CLASSICS_APP__?.getVisualState?.();
+        if ((vis?.holdableOldMaidPairCount ?? 0) > 0) {
+          const cta = document.querySelector('[data-testid="console-primary-cta"]');
+          if (cta instanceof HTMLButtonElement && !cta.disabled) {
+            cta.click();
+            return false;
+          }
+        }
         const btn = document.querySelector('[data-blind-rival]');
         if (btn instanceof HTMLButtonElement) {
           btn.click();

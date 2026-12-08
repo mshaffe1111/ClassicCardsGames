@@ -12,6 +12,7 @@ import type {
   LayoutMode,
   MascotId,
   QualityTier,
+  Rank,
   Suit,
   WorldId,
 } from '../core/types';
@@ -50,6 +51,7 @@ export interface TableStageCallbacks {
   // In-game 3D tabletop interactions
   onHandCardClick?: (clickKey: string) => void;
   onHandCardPlayCommit?: (cardId: string) => void;
+  onPairOrSlamHandCards?: (cardIdA: string, cardIdB: string, rank: Rank) => void;
   onStagedHandCardChange?: (staged: StagedHandCardSelection | null) => void;
   onHoverHandCardChange?: (hovered: StagedHandCardSelection | null) => void;
   onHandOrderChange?: (orderedCardIds: string[] | null) => void;
@@ -1821,6 +1823,7 @@ export class ParlorTableStage implements TableStage {
             st.gameId === 'crazy_eights' ||
             st.gameId === 'gin_rummy' ||
             st.gameId === 'classic_war' ||
+            st.gameId === 'old_maid' ||
             (st.gameId === 'go_fish' && st.rivals.length === 1))
         ) {
           const entry = this.findVisualHandEntry(staged.clickKey, staged.cardId);
@@ -1965,6 +1968,48 @@ export class ParlorTableStage implements TableStage {
       }
 
       // Released back inside the hand band:
+      // Check for tactile In-Hand "Drag-Kiss" Twin Pairing (dragging a card directly onto its matching-rank twin in Old Maid or slammable Go Fish set!)
+      const stNowInHand = this.lastVisualState;
+      const draggedHcInHand = this.findVisualHandEntry(g.initialClickKey, g.initialCardId);
+      if (
+        this.callbacks.onPairOrSlamHandCards &&
+        draggedHcInHand &&
+        draggedHcInHand.card.id !== 'spades-12' &&
+        ((stNowInHand?.gameId === 'old_maid' && draggedHcInHand.isPlayable) ||
+          (stNowInHand?.gameId === 'go_fish' &&
+            Boolean(stNowInHand.slammableGoFishRanks?.includes(draggedHcInHand.card.rank))))
+      ) {
+        const handBounds = this.getHandCardScreenBounds();
+        const kissedTwinBound = handBounds.find((b) => {
+          if (b.cardId === g.initialCardId) return false;
+          if (
+            e.clientX < b.minX - 16 ||
+            e.clientX > b.maxX + 16 ||
+            e.clientY < b.minY - 26 ||
+            e.clientY > b.maxY + 26
+          ) {
+            return false;
+          }
+          const otherHc = this.findVisualHandEntry(b.clickKey, b.cardId);
+          return (
+            Boolean(otherHc) &&
+            otherHc!.card.id !== 'spades-12' &&
+            otherHc!.card.rank === draggedHcInHand.card.rank
+          );
+        });
+        if (kissedTwinBound) {
+          this.cardPool.snapshotDraggedCardRelease();
+          this.cardPool.setDraggedHandCard(null);
+          this.setStagedHandCard(null);
+          this.callbacks.onPairOrSlamHandCards(
+            g.initialCardId,
+            kissedTwinBound.cardId,
+            draggedHcInHand.card.rank,
+          );
+          return;
+        }
+      }
+
       const dragState = this.cardPool.getDraggedHandState();
       if (
         g.hadEnteredPlayZone &&
@@ -2027,6 +2072,34 @@ export class ParlorTableStage implements TableStage {
     }
 
     const sinceStagedMs = performance.now() - this.lastStagedAtMs;
+    if (
+      !g.wasAlreadyStaged &&
+      this.stagedHandCard &&
+      this.stagedHandCard.cardId !== cardId &&
+      this.callbacks.onPairOrSlamHandCards
+    ) {
+      const stagedEntry = this.findVisualHandEntry(
+        this.stagedHandCard.clickKey,
+        this.stagedHandCard.cardId,
+      );
+      if (
+        stagedEntry &&
+        hc &&
+        stagedEntry.card.rank === hc.card.rank &&
+        stagedEntry.card.id !== 'spades-12' &&
+        hc.card.id !== 'spades-12' &&
+        ((stNow?.gameId === 'old_maid' && hc.isPlayable) ||
+          (stNow?.gameId === 'go_fish' &&
+            Boolean(stNow.slammableGoFishRanks?.includes(hc.card.rank))))
+      ) {
+        // Touch 2-Tap "Pop-&-Clap" Twin Pairing: tapping the matching twin claps both cards onto the felt!
+        const firstId = stagedEntry.card.id;
+        this.stagedHandCard = null;
+        this.callbacks.onStagedHandCardChange?.(null);
+        this.callbacks.onPairOrSlamHandCards(firstId, hc.card.id, hc.card.rank);
+        return;
+      }
+    }
     if (g.wasAlreadyStaged) {
       if (sinceStagedMs < 125) {
         return;

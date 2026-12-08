@@ -2314,7 +2314,10 @@ export class CardInstancedPool {
           this.keyboardFocusTarget?.kind === 'table_stack' &&
           this.keyboardFocusTarget.key === (st.clickActionId ?? st.id);
         const isInteractiveTrio = Boolean(st.isClickable || st.shimmer || isKbFocused);
-        const baseY = 0.0022 + rowRiserY + (isInteractiveTrio ? 0.0045 : 0);
+        const meldPitchX = isPortraitStacks ? 0.11 : isShortLandscape ? 0.18 : 0.28;
+        const wingYaw = Math.abs(cx) > 0.16 ? -Math.sign(cx) * (isPortraitStacks ? 0.08 : 0.14) : 0;
+        const tiltLiftY = CARD_HEIGHT_M * effScale * 0.52 * Math.sin(meldPitchX);
+        const baseY = 0.0022 + tiltLiftY + rowRiserY + (isInteractiveTrio ? 0.0045 : 0);
 
         const placedStackCards: Array<{
           worldPos: THREE.Vector3;
@@ -2323,14 +2326,14 @@ export class CardInstancedPool {
         }> = [];
 
         cards.forEach((c, ci) => {
-          // Left-to-right monotonic Y step leaves every single card's Top-Left Rank + Suit index completely exposed and upright!
+          // Left-to-right monotonic Y step + camera-facing pitch leaves every card's Top-Left Rank + Suit index crisp and readable!
           const centeredIdx = ci - (n - 1) * 0.5;
           const dx = centeredIdx * cardStepX;
           const dz = n === 2 ? Math.abs(centeredIdx) * 0.003 : ci * 0.0012;
           const yaw = n === 2 ? centeredIdx * -0.05 : centeredIdx * -0.025;
-          const posY = baseY + ci * 0.0012;
+          const posY = baseY + ci * 0.0014;
           const pos = new THREE.Vector3(cx + dx, posY, centerZ + dz);
-          const euler = new THREE.Euler(0, yaw, 0);
+          const euler = new THREE.Euler(meldPitchX, wingYaw + yaw, 0, 'YXZ');
           const quat = new THREE.Quaternion().setFromEuler(euler);
 
           placedStackCards.push({
@@ -2356,14 +2359,25 @@ export class CardInstancedPool {
           cards: placedStackCards,
         });
 
-        if (st.isClickable) {
-          this.acquireProxy(
-            new THREE.Vector3(cx, baseY + 0.024, centerZ),
-            new THREE.Euler(0, 0, 0),
-            [Math.max(0.145, setHalfSpanX * 2.1), 0.055, Math.max(0.15, CARD_HEIGHT_M * effScale * 1.08)],
-            { kind: 'table_stack', key: st.clickActionId ?? st.id },
-          );
-        }
+        this.acquireProxy(
+          new THREE.Vector3(cx, baseY + 0.02, centerZ),
+          new THREE.Euler(0, wingYaw, 0),
+          st.isClickable
+            ? [
+                Math.max(0.145, setHalfSpanX * 2.1),
+                0.055,
+                Math.max(0.15, CARD_HEIGHT_M * effScale * 1.08),
+              ]
+            : [
+                Math.max(0.085, setHalfSpanX * 1.85),
+                0.04,
+                Math.max(0.095, CARD_HEIGHT_M * effScale * 0.92),
+              ],
+          {
+            kind: 'table_stack',
+            key: st.isClickable ? (st.clickActionId ?? st.id) : `inspect:${st.id}`,
+          },
+        );
       };
 
       const layoutHorizontalApron = (
@@ -2455,25 +2469,25 @@ export class CardInstancedPool {
           layoutLateralWingApron(byCompass.north, 1, 0.255, 0.078, -0.258, rightStepZ, rightRows);
         } else {
           // 4-zone Portrait split: West upper-left, South lower-left, North upper-right, East lower-right!
-          layoutLateralWingApron(byCompass.west, -1, 0.255, 0.076, -0.262, 0.018, 2);
-          layoutLateralWingApron(byCompass.south, -1, 0.255, 0.076, -0.222, 0.018, 2);
-          layoutLateralWingApron(byCompass.north, 1, 0.255, 0.076, -0.262, 0.018, 2);
-          layoutLateralWingApron(byCompass.east, 1, 0.255, 0.076, -0.222, 0.018, 2);
+          layoutLateralWingApron(byCompass.west, -1, 0.255, 0.076, -0.262, 0.017, 2);
+          layoutLateralWingApron(byCompass.south, -1, 0.255, 0.076, -0.228, 0.017, 2);
+          layoutLateralWingApron(byCompass.north, 1, 0.255, 0.076, -0.262, 0.017, 2);
+          layoutLateralWingApron(byCompass.east, 1, 0.255, 0.076, -0.228, 0.017, 2);
         }
       } else {
         // 1280x800+ Wide Desktop & Tablet (Eye-Level, Seated & Overhead Cameras):
         // Keep all table pair/book aprons at z <= -0.135 so even under low Eye-Level camera pitch
         // every face-up table stack sits strictly above the foreground player hand!
         if (!hasSideAprons) {
-          layoutLateralWingApron(byCompass.south, -1, 0.445, 0.122, -0.255, 0.040, 4);
-          layoutLateralWingApron(byCompass.north, 1, 0.445, 0.122, -0.255, 0.040, 4);
+          layoutLateralWingApron(byCompass.south, -1, 0.445, 0.122, -0.248, 0.032, 4);
+          layoutLateralWingApron(byCompass.north, 1, 0.445, 0.122, -0.248, 0.032, 4);
         } else {
           const { left: southLeft, right: southRight } = splitSouthOuterWings(byCompass.south, 2);
-          layoutLateralWingApron(southLeft, -1, 0.448, 0.108, -0.175, 0.034, 2);
-          layoutLateralWingApron(southRight, 1, 0.448, 0.108, -0.175, 0.034, 2);
-          layoutHorizontalApron(byCompass.north, -0.285, 0.038, 0.19, 4);
-          layoutLateralWingApron(byCompass.west, -1, 0.445, 0.114, -0.275, 0.034, 2);
-          layoutLateralWingApron(byCompass.east, 1, 0.445, 0.114, -0.275, 0.034, 2);
+          layoutLateralWingApron(southLeft, -1, 0.448, 0.108, -0.192, 0.026, 2);
+          layoutLateralWingApron(southRight, 1, 0.448, 0.108, -0.192, 0.026, 2);
+          layoutHorizontalApron(byCompass.north, -0.268, 0.030, 0.19, 4);
+          layoutLateralWingApron(byCompass.west, -1, 0.445, 0.114, -0.262, 0.028, 2);
+          layoutLateralWingApron(byCompass.east, 1, 0.445, 0.114, -0.262, 0.028, 2);
         }
       }
     }
@@ -2523,6 +2537,7 @@ export class CardInstancedPool {
             this.keyboardFocusTarget.key === slotKey);
         const isTellSlot = Boolean(rival.activeTell?.slotIndices.includes(i));
         const isHintSlot = rival.hintedBlindSlot === i;
+        const isProwledSlot = rival.prowledBlindSlot === i;
 
         // Subtle human card-fingering lift as an opponent scans across their hand during their turn
         const scanDist = rival.isActiveTurn ? Math.abs(i - activeScanFloat) : 99;
@@ -2536,6 +2551,7 @@ export class CardInstancedPool {
 
         const liftY =
           (isHoveredSlot ? 0.028 : 0) +
+          (isProwledSlot ? 0.026 : 0) +
           (isHintSlot ? 0.020 : 0) +
           (isTellSlot ? 0.012 : 0) +
           (isBlindPick ? 0.008 : 0) +
@@ -2562,7 +2578,7 @@ export class CardInstancedPool {
           'YXZ',
         );
         const glow: [number, number, number] =
-          isHoveredSlot || isHintSlot
+          isHoveredSlot || isHintSlot || isProwledSlot
             ? [0.28, 0.21, 0.06]
             : isTellSlot
               ? [0.19, 0.12, 0.04]
@@ -3262,7 +3278,8 @@ export class CardInstancedPool {
           !isKbFocused &&
           ((activeGameId === 'go_fish' &&
             Boolean(hc.hasPairMate || (hc.groupSize >= 2 && hc.groupKind !== 'suit_group'))) ||
-            (activeGameId === 'gin_rummy' && Boolean(hc.hasPairMate)));
+            ((activeGameId === 'gin_rummy' || activeGameId === 'old_maid') &&
+              Boolean(hc.hasPairMate)));
         const shakeActive = Boolean(this.sampleRejectShake(nowMs, hc.card.id, hc.clickKey));
         const isFrontFocal =
           isDragged ||
@@ -3580,6 +3597,7 @@ export class CardInstancedPool {
         const pxToMetersY = (2 * baseVisHalfH) / Math.max(240, this.viewportHeight);
         const focalLiftM = Math.min(0.056, Math.max(0.033, 31 * pxToMetersY));
         const selectedLiftM = Math.min(0.046, Math.max(0.027, 28 * pxToMetersY));
+        const isProbedByCpu = this.lastVisualState?.humanProbedSlot === rowStartGlobalIdx + idx;
         let stateLift = 0;
         if (isDragged) {
           stateLift = focalLiftM;
@@ -3589,6 +3607,8 @@ export class CardInstancedPool {
           stateLift = shake ? 0.0 : focalLiftM * 0.56;
         } else if (hc.isSelected && !isDimmed) {
           stateLift = selectedLiftM;
+        } else if (isProbedByCpu) {
+          stateLift = Math.max(0.024, 24 * pxToMetersY);
         } else if (hc.isBaitJutted) {
           stateLift = Math.max(0.022, 22 * pxToMetersY);
         } else if (hc.isNewlyReceived) {

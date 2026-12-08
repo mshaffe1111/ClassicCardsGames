@@ -646,16 +646,22 @@ textarea {
   .human-ledger-pill {
     top: auto;
     bottom: calc(max(8px, var(--safe-bottom)) + 58px);
-    left: max(10px, var(--safe-left));
+    left: max(8px, var(--safe-left));
     transform: none;
-    max-width: calc(100vw - 106px);
+    max-width: calc(100vw - 96px);
     justify-content: flex-start;
-    padding: 3px 6px;
+    padding: 2px 5px;
+  }
+  .human-ledger-pill.has-tactical-chip {
+    max-width: calc(100vw - 236px);
+  }
+  .human-ledger-pill .seat-rank-chips {
+    display: none;
   }
   .camera-view-btn {
     top: auto;
     bottom: calc(max(8px, var(--safe-bottom)) + 56px);
-    right: max(8px, var(--safe-right));
+    right: max(6px, var(--safe-right));
   }
 }
 
@@ -663,9 +669,12 @@ textarea {
   .human-ledger-pill {
     top: max(6px, var(--safe-top));
     left: calc(max(8px, var(--safe-left)) + 48px);
-    max-width: 240px;
+    max-width: 248px;
     padding: 2px 4px;
     gap: 4px;
+  }
+  .human-ledger-pill .seat-rank-chips {
+    display: none;
   }
   .camera-view-btn {
     top: max(6px, var(--safe-top));
@@ -678,7 +687,7 @@ textarea {
 /* Frameless Floating Compass Seat Callouts — ZERO Rectangular Block-Card Boxes! */
 .seat-medallion-anchor {
   position: fixed;
-  z-index: 5;
+  z-index: 8;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -876,11 +885,77 @@ textarea {
   }
 }
 
-/* Expressive Vellum Parlor Dialogue Bubble (floats beside character head so face & eyes stay completely clear!) */
+/* Per-Seat Collected Pair / Set / Pickup Rank Micro-Bar (>= 14px, frameless, pointer-events: none) */
+.seat-rank-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  margin-top: 3px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  pointer-events: none;
+}
+
+.seat-rank-chips__prefix {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  color: #f3dba7;
+  text-shadow: 0 2px 6px rgba(6, 2, 0, 0.96), 0 1px 2px rgba(0, 0, 0, 0.98);
+  margin-right: 2px;
+}
+
+.seat-rank-chip {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 3px;
+  border: 1px solid #b58d42;
+  background: #fbf3e0;
+  color: #211306;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-shadow: none;
+}
+
+.seat-rank-chip--amber,
+.seat-rank-chip.is-new {
+  background: linear-gradient(180deg, #fae29b 0%, #d29d39 100%);
+  border-color: #fff3c4;
+  color: #1f1102;
+}
+
+.seat-rank-chip--suit_red {
+  color: #9e1b22;
+}
+
+.seat-rank-chip--danger {
+  background: linear-gradient(180deg, #a61f25 0%, #6e1015 100%);
+  border-color: #f4cb6e;
+  color: #fff6e3;
+}
+
+.seat-rank-chip--more {
+  background: linear-gradient(180deg, #4b311b 0%, #311e10 100%);
+  color: #ffe7ac;
+  border-color: #c89d46;
+}
+
+@media (max-height: 539px) {
+  .seat-medallion-anchor .seat-rank-chips {
+    margin-top: 1px;
+    padding: 0 4px;
+  }
+}
+
+/* Expressive Vellum Parlor Dialogue Bubble (never covered by buttons; floats beside character head!) */
 .seat-medallion__speech {
   position: relative;
-  margin-top: 6px;
-  max-width: 244px;
+  margin-top: 5px;
+  max-width: 236px;
   padding: 6px 11px;
   background: linear-gradient(180deg, #fbf1da 0%, #ead6ae 100%);
   border: 1.5px solid #9d712c;
@@ -892,17 +967,45 @@ textarea {
   font-weight: 700;
   line-height: 1.26;
   text-shadow: none;
-  box-shadow: 0 6px 16px rgba(10, 4, 1, 0.48);
+  box-shadow: 0 6px 16px rgba(10, 4, 1, 0.52);
+  pointer-events: none;
 }
 
-@media (min-width: 820px) {
+@media (min-width: 760px) {
   .seat-medallion__speech--north {
     position: absolute;
-    top: 38px;
-    left: calc(50% + 115px);
+    top: 44px;
+    left: calc(50% + 92px);
     width: max-content;
-    max-width: 248px;
+    max-width: min(244px, calc(50vw - 110px));
     margin-top: 0;
+  }
+}
+
+@media (min-width: 760px) and (max-height: 539px) {
+  .seat-medallion__speech--north {
+    top: 48px;
+  }
+}
+
+@media (max-width: 759px) {
+  .seat-medallion-anchor--north:not(.has-side-rivals) .seat-medallion__speech--north {
+    position: fixed;
+    top: calc(max(8px, var(--safe-top)) + 48px);
+    right: max(10px, var(--safe-right));
+    left: auto;
+    max-width: min(214px, calc(100vw - 24px));
+    margin-top: 0;
+  }
+
+  .seat-medallion-anchor--north.has-side-rivals .seat-medallion__speech--north {
+    margin-top: 66px;
+    max-width: min(248px, calc(100vw - 32px));
+  }
+
+  .seat-medallion__speech--west,
+  .seat-medallion__speech--east {
+    max-width: min(216px, calc(100vw - 28px));
   }
 }
 
@@ -1051,36 +1154,131 @@ textarea {
   line-height: 1.1;
 }
 
-/* Dedicated Open-Felt Anchor for Gin Knock Drop Target & Go Fish Hook Wager
-   Docked cleanly below top-right Folio pin so 100-pct of North's Meld Apron & Center Pond stay uncovered! */
-.table-float-action-anchor {
-  position: fixed;
-  top: calc(max(8px, var(--safe-top)) + 54px);
-  right: max(12px, var(--safe-right));
-  left: auto;
-  transform: none;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-  z-index: 6;
-  pointer-events: none;
+/* Center-Felt Upright "Show-the-Table" Pair / Book / Snatch Spotlight (pointer-events: none, zero clicks required!) */
+@keyframes spotlightPopIn {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -46%) scale(0.92);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
 }
 
-@media (max-width: 760px) and (min-height: 540px) {
-  .table-float-action-anchor {
-    top: calc(max(8px, var(--safe-top)) + 54px);
-    right: max(8px, var(--safe-right));
+.table-spotlight-reveal {
+  position: fixed;
+  top: 47%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  max-width: min(490px, calc(100vw - 20px));
+  padding: 6px 14px;
+  background: linear-gradient(180deg, #351f13 0%, #22120a 100%);
+  border: 1.5px solid #e2b85c;
+  border-radius: 5px;
+  box-shadow: 0 10px 24px rgba(6, 2, 0, 0.62);
+  pointer-events: none;
+  animation: spotlightPopIn 180ms ease-out;
+}
+
+.table-spotlight-reveal__kicker {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #fbe5ad;
+  text-align: center;
+}
+
+.table-spotlight-reveal__cards {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.spotlight-mini-card {
+  width: 52px;
+  height: 70px;
+  padding: 3px 5px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: linear-gradient(180deg, #fffef9 0%, #f5ebd4 100%);
+  border: 2px solid #b58938;
+  border-radius: 5px;
+  color: var(--card-suit-ink, #1b1918);
+  box-shadow: 0 4px 10px rgba(6, 2, 0, 0.44);
+}
+
+.spotlight-mini-card__corner {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.spotlight-mini-card__pip {
+  align-self: center;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.table-spotlight-reveal__detail {
+  width: 100%;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  color: #efe0c0;
+  text-align: center;
+  line-height: 1.2;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  .table-spotlight-reveal {
+    top: 44%;
+    padding: 5px 10px;
+    gap: 8px;
+  }
+  .spotlight-mini-card {
+    width: 48px;
+    height: 64px;
+    padding: 2px 4px;
+  }
+  .spotlight-mini-card__pip {
+    font-size: 18px;
+  }
+  body:has(.table-spotlight-reveal) .turn-whisper-pill {
+    opacity: 0;
   }
 }
 
 @media (max-height: 539px) {
-  .table-float-action-anchor {
-    top: 124px;
-    left: auto;
-    right: max(12px, var(--safe-right));
-    transform: none;
-    align-items: flex-end;
+  .table-spotlight-reveal {
+    top: 39%;
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    padding: 5px 12px;
+    gap: 8px;
+  }
+  .spotlight-mini-card {
+    width: 48px;
+    height: 62px;
+    padding: 2px 4px;
+  }
+  .spotlight-mini-card__pip {
+    font-size: 18px;
+  }
+  body:has(.table-spotlight-reveal) .turn-whisper-pill {
+    opacity: 0;
   }
 }
 
@@ -1257,6 +1455,11 @@ textarea {
     padding: 8px 12px;
   }
 
+  .parlor-popover.parlor-popover--pairs.parlor-popover--has-west:not(.parlor-popover--has-north) {
+    width: min(464px, calc(100vw - 420px));
+    max-height: min(382px, 47.8dvh);
+  }
+
   .parlor-popover.parlor-popover--has-west:not(.parlor-popover--has-north) .parlor-popover__head {
     padding-bottom: 5px;
   }
@@ -1273,7 +1476,7 @@ textarea {
     padding: 3px 8px;
   }
 
-  /* 4P Desktop (West + North + East rivals): open Left-Rail below West badge (x: 10..266, y: 114..418) clears ALL 4 seats & lifted hands! */
+  /* 4P Desktop (West + North + East rivals): open Left-Rail below West badge clears ALL 4 seats & lifted hands! */
   .parlor-popover.parlor-popover--has-west.parlor-popover--has-north {
     left: max(10px, var(--safe-left));
     transform: none;
@@ -1281,6 +1484,11 @@ textarea {
     width: 256px;
     max-height: min(304px, calc(39.5dvh - max(8px, var(--safe-top))));
     padding: 6px 9px;
+  }
+
+  .parlor-popover.parlor-popover--pairs.parlor-popover--has-west.parlor-popover--has-north {
+    width: 318px;
+    max-height: min(326px, calc(42dvh - max(8px, var(--safe-top))));
   }
 
   .parlor-popover.parlor-popover--has-west.parlor-popover--has-north .parlor-popover__head {
@@ -1503,6 +1711,171 @@ textarea {
   color: #5a442d;
 }
 
+/* Pairs & Table Cards Deduction Board inside .parlor-popover--pairs (>= 14px everywhere!) */
+.pairs-rank-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.pairs-rank-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 2px;
+  border-radius: 4px;
+  border: 1.5px solid #bfa06a;
+  background: #fffdf8;
+  text-align: center;
+  line-height: 1.1;
+}
+
+.pairs-rank-cell__rk {
+  font-size: 15px;
+  font-weight: 800;
+  color: #211408;
+}
+
+.pairs-rank-cell__cnt {
+  font-size: 14px;
+  font-weight: 700;
+  color: #5a4124;
+}
+
+.pairs-rank-cell__you,
+.pairs-rank-cell__owner {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #165e38;
+}
+
+.pairs-rank-cell--partial_out {
+  background: #fdf3d7;
+  border-color: #c89432;
+}
+
+.pairs-rank-cell--all_out {
+  background: #e9e1cf;
+  border-color: #9e8d6f;
+  opacity: 0.76;
+}
+
+.pairs-rank-cell--all_out .pairs-rank-cell__rk {
+  text-decoration: line-through;
+  color: #5b4d3b;
+}
+
+.pairs-rank-cell--odd_queen_alert {
+  background: linear-gradient(180deg, #fce5e5 0%, #f5caca 100%);
+  border: 2px solid #9e1b22;
+}
+
+.pairs-rank-cell--odd_queen_alert .pairs-rank-cell__cnt {
+  color: #8b151a;
+  font-weight: 800;
+}
+
+.pairs-seat-groups-list,
+.pairs-graveyard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pairs-seat-group {
+  padding: 5px 8px;
+  background: rgba(255, 252, 244, 0.85);
+  border: 1px solid #c6a872;
+  border-radius: 4px;
+}
+
+.pairs-seat-group.is-human {
+  border-color: #2c7a52;
+}
+
+.pairs-seat-group__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 14px;
+  color: #3a2410;
+}
+
+.pairs-seat-group__sets {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pairs-laid-cluster {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  background: #fffdf8;
+  border: 1.5px solid #b5945b;
+  border-radius: 3px;
+}
+
+.pairs-laid-cluster.is-recent {
+  background: #fff3d1;
+  border-color: #9e1b22;
+}
+
+.pairs-graveyard-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  background: #fffdf8;
+  border: 1px solid #c6a872;
+  border-radius: 3px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.pairs-graveyard-row.is-rival-take {
+  background: #fff2d6;
+  border-color: #b88228;
+}
+
+.pairs-graveyard-row.is-top {
+  border-color: #2c7a52;
+}
+
+.pairs-danger-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px 10px;
+  border-radius: 4px;
+  border: 1.5px solid #9e1b22;
+  background: #fdf1ef;
+  font-size: 14px;
+}
+
+.pairs-danger-banner.is-safe {
+  border-color: #2c7a52;
+  background: #eef8f1;
+}
+
+.pairs-suit-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 5px 10px;
+  background: #fffdf8;
+  border: 1px solid #c6a872;
+  border-radius: 4px;
+  font-size: 15px;
+  font-weight: 800;
+}
+
 .parlor-popover__foot {
   padding-top: 8px;
   border-top: 1px solid rgba(154, 114, 52, 0.35);
@@ -1626,13 +1999,15 @@ textarea {
   }
 }
 
-/* Bookcloth & Brass Thumb Console (56px tall, 8px bottom inset, 0px overflow on 360px-390px!) */
+/* Bookcloth & Brass Thumb Console (56px tall, 8px bottom inset, centered without transform so tactical chips can fixed-dock cleanly on Portrait!) */
 .parlor-thumb-console {
   position: fixed;
   bottom: max(8px, var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(740px, calc(100vw - 12px));
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  transform: none;
+  width: min(856px, calc(100vw - 12px));
   height: 56px;
   padding: 4px 5px;
   display: flex;
@@ -1721,27 +2096,83 @@ textarea {
   box-shadow: 0 3px 8px rgba(24, 14, 4, 0.28), inset 0 1px 0 rgba(255, 250, 238, 0.65);
 }
 
-@media (max-width: 559px) {
-  .parlor-table-chrome[data-game="old_maid"] .parlor-thumb-console {
+.parlor-thumb-console__tactical {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.console-tactical-chip {
+  min-width: 78px;
+  height: 46px;
+  min-height: 44px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.5px solid #d4a847;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #4b2a17 0%, #2d170b 100%);
+  color: #fff4dc;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.console-tactical-chip--mix {
+  border-color: #96702d;
+  background: linear-gradient(180deg, #f3e4c3 0%, #dcc394 100%);
+  color: #221407;
+}
+
+.console-tactical-chip--knock {
+  border-color: #f5ce70;
+  background: linear-gradient(180deg, #7c241c 0%, #4e130e 100%);
+}
+
+.console-tactical-chip.is-armed,
+.console-tactical-chip.is-drop-hover {
+  border-color: #ffe89c;
+  box-shadow: 0 0 0 2px rgba(255, 226, 132, 0.6);
+}
+
+.console-tactical-chip:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+@media (max-width: 759px) {
+  .parlor-thumb-console {
     width: calc(100vw - 8px);
     padding: 4px 4px;
     gap: 3px;
   }
-  .parlor-table-chrome[data-game="old_maid"] .parlor-thumb-console__tools {
+  .parlor-thumb-console__tools {
     gap: 3px;
   }
-  .parlor-table-chrome[data-game="old_maid"] .console-tool-btn {
-    min-width: 44px;
+  .console-tool-btn {
+    min-width: 45px;
     padding: 0 5px;
   }
-  .parlor-table-chrome[data-game="old_maid"] .console-tool-btn--mix {
-    min-width: 72px;
-    padding: 0 6px;
-  }
-  .parlor-table-chrome[data-game="old_maid"] .console-primary-blade {
-    min-width: 92px;
+  .console-primary-blade {
+    min-width: 96px;
     padding: 0 6px;
     font-size: 14px;
+  }
+  .parlor-thumb-console__tactical {
+    position: fixed;
+    bottom: calc(max(8px, var(--safe-bottom)) + 58px);
+    right: calc(max(6px, var(--safe-right)) + 88px);
+    z-index: 8;
+  }
+  .console-tactical-chip {
+    height: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+    box-shadow: 0 6px 14px rgba(8, 3, 1, 0.5);
   }
 }
 
@@ -1754,6 +2185,7 @@ textarea {
 }
 
 .console-tool-btn:not(:disabled):hover,
+.console-tactical-chip:not(:disabled):hover,
 .console-primary-blade:not(:disabled):hover {
   transform: translateY(-1px);
   filter: brightness(1.06);
@@ -1764,7 +2196,7 @@ textarea {
   display: none;
 }
 
-@media (min-width: 560px) {
+@media (min-width: 760px) {
   .console-tool-btn__short,
   .console-primary-blade__short {
     display: none;
@@ -1774,7 +2206,7 @@ textarea {
     display: inline;
   }
   .console-tool-btn {
-    padding: 0 12px;
+    padding: 0 10px;
   }
 }
 

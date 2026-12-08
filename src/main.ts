@@ -226,6 +226,7 @@ class ClassicsApp {
   private recordedHandKeys = new Set<string>();
   private customCardBackUrl?: string;
   private slowPlayNeedleTimer: ReturnType<typeof setTimeout> | null = null;
+  private ephemeralChromeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
     this.save = loadSaveState();
@@ -297,6 +298,14 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handleHandCardClick(clickKey) ?? null),
         onHandCardPlayCommit: (cardId: string) =>
           void this.handleUserResult(this.commitHandCardImmediate(cardId)),
+        onPairOrSlamHandCards: (cardIdA, cardIdB, rank) => {
+          if (!this.controller) return;
+          if (this.config.gameId === 'old_maid') {
+            void this.handleUserResult(this.controller.handleLayOldMaidPairs(cardIdA, cardIdB));
+          } else if (this.config.gameId === 'go_fish') {
+            void this.handleUserResult(this.controller.handleGoFishSlamMeld(rank));
+          }
+        },
         onStagedHandCardChange: (staged) => {
           this.stagedHandCard = staged;
           if (this.controller) {
@@ -344,8 +353,13 @@ class ClassicsApp {
           void this.handleUserResult(
             this.controller?.handleCenterCardClick(actionId, insertSlot) ?? null,
           ),
-        onTableStackClick: (actionId: string) =>
-          void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null),
+        onTableStackClick: (actionId: string) => {
+          if (actionId.startsWith('inspect:')) {
+            this.handleTogglePairsPopover();
+            return;
+          }
+          void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null);
+        },
         onWildSuitClick: (suit: Suit) =>
           void this.handleUserResult(this.controller?.handleWildSuitClick(suit) ?? null),
         onPassEnvelopeClick: () =>
@@ -565,6 +579,8 @@ class ClassicsApp {
       if (this.isResolving) return;
       if (key === 'h') {
         this.handleToggleHintPopover();
+      } else if (key === 'p') {
+        this.handleTogglePairsPopover();
       } else if (key === 's') {
         this.handleCycleSort();
       } else if (key === 'c' || key === 'v') {
@@ -637,6 +653,17 @@ class ClassicsApp {
       this.activePopover = null;
     } else {
       this.activePopover = 'log';
+      void this.audioEngine.play('scorepad_pencil');
+    }
+    this.renderScreen();
+  }
+
+  private handleTogglePairsPopover(): void {
+    if (!this.controller) return;
+    if (this.activePopover === 'pairs') {
+      this.activePopover = null;
+    } else {
+      this.activePopover = 'pairs';
       void this.audioEngine.play('scorepad_pencil');
     }
     this.renderScreen();
@@ -756,6 +783,32 @@ class ClassicsApp {
     }
   }
 
+  private clearEphemeralChromeTimer(): void {
+    if (this.ephemeralChromeTimer !== null) {
+      clearTimeout(this.ephemeralChromeTimer);
+      this.ephemeralChromeTimer = null;
+    }
+  }
+
+  private armEphemeralChromeTimer(visual: ReturnType<MultiGameController['getVisualState']>): void {
+    this.clearEphemeralChromeTimer();
+    const hasEphemeral =
+      Boolean(visual.activeSpotlightReveal) ||
+      visual.rivals.some((r) => Boolean(r.speechSlip?.headline));
+    if (!hasEphemeral || this.mode !== 'table') return;
+    const armedToken = this.runToken;
+    this.ephemeralChromeTimer = setTimeout(() => {
+      this.ephemeralChromeTimer = null;
+      if (armedToken !== this.runToken || this.mode !== 'table' || !this.controller || this.isFolioOpen) {
+        return;
+      }
+      const nextVis = this.controller.getVisualState();
+      this.tableStage.syncVisualState(nextVis);
+      this.renderTableChromeOnly(nextVis);
+      this.armEphemeralChromeTimer(nextVis);
+    }, 2450);
+  }
+
   private armSlowPlayNeedleTimer(): void {
     this.clearSlowPlayNeedleTimer();
     if (
@@ -793,6 +846,7 @@ class ClassicsApp {
 
   private returnToLobby(): void {
     this.clearSlowPlayNeedleTimer();
+    this.clearEphemeralChromeTimer();
     this.runToken += 1;
     this.isResolving = false;
     this.cpuLoopActive = false;
@@ -1111,17 +1165,42 @@ class ClassicsApp {
         // Beat 1: Human-like Decision Deliberation & Hesitation (snap on forced singletons; lean in, squint & scan cards on big moments!)
         const activeCpuId = this.controller.getActiveCpuPlayerId() ?? null;
         const drama = this.controller.evaluateActiveCpuDecisionDrama();
-        if (drama.tier === 'big_decision') {
-          this.controller.setCpuDeliberationState(activeCpuId, drama.initialPosture, true, true);
+        const omProwlTarget =
+          this.config.gameId === 'old_maid' ? this.controller.getOldMaidCpuPreviewTarget() : null;
+        if (drama.tier === 'big_decision' || (omProwlTarget && omProwlTarget.donorHandCount > 1)) {
+          if (omProwlTarget) {
+            const decoySlot =
+              omProwlTarget.donorHandCount > 1
+                ? (omProwlTarget.chosenSlot +
+                    Math.max(1, Math.floor(omProwlTarget.donorHandCount / 2))) %
+                  omProwlTarget.donorHandCount
+                : omProwlTarget.chosenSlot;
+            this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, decoySlot);
+          }
+          this.controller.setCpuDeliberationState(
+            activeCpuId,
+            drama.initialPosture,
+            drama.tier === 'big_decision',
+            drama.tier === 'big_decision',
+          );
           this.renderScreen();
           const phase1Ms = Math.max(
-            200,
+            180,
             scaleMsByGamePace(Math.round(drama.thinkMs * drama.glanceUpSplitFrac), this.save),
           );
-          await this.awaitCpuBeat(phase1Ms, token, 80);
+          await this.awaitCpuBeat(phase1Ms, token, 70);
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
 
-          this.controller.setCpuDeliberationState(activeCpuId, drama.hesitationPosture, true, false);
+          if (omProwlTarget) {
+            this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, omProwlTarget.chosenSlot);
+            void this.audioEngine.playSeatedCardAction('slide', this.resolveActiveCpuCompass());
+          }
+          this.controller.setCpuDeliberationState(
+            activeCpuId,
+            drama.hesitationPosture,
+            drama.tier === 'big_decision',
+            false,
+          );
           this.renderScreen();
           const phase2Ms = Math.max(
             130,
@@ -1130,6 +1209,9 @@ class ClassicsApp {
           await this.awaitCpuBeat(phase2Ms, token, 60);
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
         } else {
+          if (omProwlTarget) {
+            this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, omProwlTarget.chosenSlot);
+          }
           this.controller.setCpuDeliberationState(activeCpuId, drama.initialPosture, false, false);
           this.renderScreen();
           const preWakeMs = Math.max(150, scaleMsByGamePace(drama.thinkMs, this.save));
@@ -1138,6 +1220,7 @@ class ClassicsApp {
         }
 
         // Beat 2: Execute single distinct tabletop beat + launch physical 3D card flights
+        this.controller.setOldMaidProwlSlot(null);
         this.controller.setCpuDeliberationState(null);
         const cpuCompass = this.resolveActiveCpuCompass();
         const stepRes = this.controller.stepCpuTurn({ splitLiveBeats: true });
@@ -1319,6 +1402,7 @@ class ClassicsApp {
           this.openParlorFolio(tab);
         },
         onCycleSort: () => this.handleCycleSort(),
+        onTogglePairsPopover: () => this.handleTogglePairsPopover(),
         onToggleHintPopover: () => this.handleToggleHintPopover(),
         onUndo: () => this.handleUndo(),
         onToggleLogPopover: () => this.handleToggleLogPopover(),
@@ -1345,8 +1429,13 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handleWildSuitClick(suit) ?? null),
         onCenterCard: (actionId) =>
           void this.handleUserResult(this.controller?.handleCenterCardClick(actionId) ?? null),
-        onTableStack: (actionId) =>
-          void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null),
+        onTableStack: (actionId) => {
+          if (actionId.startsWith('inspect:')) {
+            this.handleTogglePairsPopover();
+            return;
+          }
+          void this.handleUserResult(this.controller?.handleTableStackClick(actionId) ?? null);
+        },
         onPassEnvelope: () =>
           void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null),
         onHoldAndPass: () =>
@@ -1401,6 +1490,7 @@ class ClassicsApp {
     this.stagedHandCard = this.tableStage.getStagedHandCard();
     this.renderTableChromeOnly(visual);
     this.armSlowPlayNeedleTimer();
+    this.armEphemeralChromeTimer(visual);
   }
 
   private handleUpdateConfig(patch: Partial<ClubTableConfig>): void {

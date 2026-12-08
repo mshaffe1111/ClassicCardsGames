@@ -192,6 +192,76 @@ export type PartnerDecisionPosture =
   | 'caught_groan'
   | 'speaking';
 
+export interface SeatRankChip {
+  label: string; // e.g. "K", "7", "8♦", "Q♠", "♥×3"
+  isNew?: boolean;
+  tone?: 'neutral' | 'amber' | 'danger' | 'suit_red';
+}
+
+export interface TableSpotlightReveal {
+  id: string;
+  actorId: string;
+  actorName: string;
+  actorCompass: SeatCompass;
+  kickerLabel: string;
+  detailLabel?: string;
+  cards: Card[];
+  tone: 'pair' | 'book' | 'transfer' | 'discard_snatch' | 'opening_wave';
+  openingSeatsSummary?: Array<{ seatName: string; ranksLabel: string }>;
+}
+
+export interface RankDeductionCell {
+  rank: Rank;
+  shortLabel: string;
+  outCount: number;
+  totalInDeck: number;
+  status: 'all_live' | 'partial_out' | 'all_out' | 'odd_queen_alert';
+  heldByHumanCount: number;
+  ownerTag?: string;
+}
+
+export interface SeatCollectedSetGroup {
+  seatId: string;
+  seatName: string;
+  compass: SeatCompass;
+  isHuman: boolean;
+  sets: Array<{
+    id: string;
+    label: string;
+    cards: Card[];
+    isRecent?: boolean;
+  }>;
+}
+
+export interface TableCardsTrackerModel {
+  buttonLabel: string;
+  buttonShortLabel: string;
+  sheetTitle: string;
+  sheetSubtitle: string;
+  rankGrid?: RankDeductionCell[];
+  seatGroups?: SeatCollectedSetGroup[];
+  discardGraveyard?: Array<{
+    card: Card;
+    statusLabel: string;
+    takenByRival?: boolean;
+    isTop?: boolean;
+  }>;
+  heartsTracker?: {
+    queenOfSpadesStatus: string;
+    queenTaken: boolean;
+    aceKingSpadesOut: string[];
+    heartsBroken: boolean;
+    heartsOutRanks: Rank[];
+  };
+  crazyEightsTracker?: {
+    activeSuit: Suit;
+    wildEightsPlayed: number;
+    suitCounts: Record<Suit, number>;
+    recentDiscards: Card[];
+  };
+  recentNotes?: string[];
+}
+
 export interface VisualRivalSeat {
   playerId: string;
   seatIndex?: number;
@@ -209,6 +279,7 @@ export interface VisualRivalSeat {
   /** True in Old Maid when human can pluck a specific blind card slot 0..handCount-1 from this rival's paws */
   allowBlindSlotPick?: boolean;
   hintedBlindSlot?: number;
+  prowledBlindSlot?: number;
   activeTellKind?: TellKind;
   activeTell?: {
     kind: TellKind;
@@ -217,6 +288,9 @@ export interface VisualRivalSeat {
   };
   decisionPosture?: PartnerDecisionPosture;
   isDeliberatingHeavy?: boolean;
+  rankChipsPrefix?: string;
+  rankChips?: SeatRankChip[];
+  rankChipsOverflowCount?: number;
   speechSlip?: {
     headline: string;
     detail?: string;
@@ -396,8 +470,14 @@ export interface TableSceneVisualState {
   lastRejection?: RuleRejectionEvent;
   completedTrickHold?: CompletedTrickHold;
   warTieStage?: WarTieStageState;
+  activeSpotlightReveal?: TableSpotlightReveal;
+  tableTracker?: TableCardsTrackerModel;
+  humanProbedSlot?: number;
   humanHud?: {
     summaryLabel: string;
+    rankChipsPrefix?: string;
+    rankChips?: SeatRankChip[];
+    rankChipsOverflowCount?: number;
     ginDeadwood?: {
       points: number;
       status: 'normal' | 'knock_ready' | 'gin';

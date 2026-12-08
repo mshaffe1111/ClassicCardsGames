@@ -32,7 +32,10 @@ export interface ResolvedGameplayOptions extends GameplayOptions {
   paceMultiplier: number;
 }
 
-export type ExtendedSaveProfile = SaveState['profile'] & GameplayOptions;
+export type ExtendedSaveProfile = SaveState['profile'] &
+  GameplayOptions & {
+    handsOnDefaultV2?: boolean;
+  };
 
 export type ExtendedSaveState = Omit<SaveState, 'profile'> & {
   profile: ExtendedSaveProfile;
@@ -51,7 +54,7 @@ export const DEFAULT_GAMEPLAY_OPTIONS: Readonly<GameplayOptions> = {
   fourColorSuitMode: false,
   preferredSortMode: 'melds',
   banterFrequency: 'lively',
-  manualTableReplies: false,
+  manualTableReplies: true,
 };
 
 export function normalizeHandedness(
@@ -111,7 +114,8 @@ export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions 
       DEFAULT_GAMEPLAY_OPTIONS.banterFrequency,
     ),
     manualTableReplies:
-      typeof rec.manualTableReplies === 'boolean'
+      typeof rec.manualTableReplies === 'boolean' &&
+      (rec.handsOnDefaultV2 === true || !('playerName' in rec))
         ? rec.manualTableReplies
         : DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
   };
@@ -216,6 +220,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
       preferredSortMode: DEFAULT_GAMEPLAY_OPTIONS.preferredSortMode,
       banterFrequency: DEFAULT_GAMEPLAY_OPTIONS.banterFrequency,
       manualTableReplies: DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
+      handsOnDefaultV2: true,
     },
     audio: {
       musicVolume: 0.55,
@@ -375,6 +380,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       preferredSortMode: normalizedOptions.preferredSortMode,
       banterFrequency: normalizedOptions.banterFrequency,
       manualTableReplies: normalizedOptions.manualTableReplies,
+      handsOnDefaultV2: true,
       customCardBackId:
         typeof rawProfile.customCardBackId === 'string' ? rawProfile.customCardBackId : undefined,
       customTableClothId:

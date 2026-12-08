@@ -8,10 +8,14 @@ import type { CameraMode, Card, HandednessMode, Rank, Suit } from '../core/types
 import type {
   CompletedTrickHold,
   HandSortMode,
+  RankDeductionCell,
+  SeatCollectedSetGroup,
   SeatCompass,
+  SeatRankChip,
   SeatSummary,
   SelectedCardPreview,
   StructuredCoachHint,
+  TableSpotlightReveal,
   TableSceneVisualState,
   VisualHandCard,
   VisualRivalSeat,
@@ -20,7 +24,7 @@ import type { KeyboardFocusCue, StagedHandCardSelection } from '../scene/TableSt
 import { hydrateOfflineSafeImages } from '../pwa/offlineImages';
 import type { FolioTabId } from './ParlorFolios';
 
-export type TableConsolePopoverId = 'hint' | 'log' | null;
+export type TableConsolePopoverId = 'hint' | 'log' | 'pairs' | null;
 
 export interface ParlorTableChromeState {
   visual: TableSceneVisualState;
@@ -39,6 +43,7 @@ export interface ParlorTableChromeCallbacks {
   onReturnLobby: () => void;
   onOpenFolio: (tab: FolioTabId) => void;
   onCycleSort: () => void;
+  onTogglePairsPopover?: () => void;
   onToggleHintPopover: () => void;
   onUndo: () => void;
   onToggleLogPopover: () => void;
@@ -96,6 +101,43 @@ function resolveSuitHex(suit: Suit, fourColor: boolean): string {
 function renderCardChipHtml(card: Card, fourColor: boolean): string {
   const color = resolveSuitHex(card.suit, fourColor);
   return `<span class="parlor-card-chip" style="color:${color};">${esc(formatCardBadge(card))}</span>`;
+}
+
+function renderSpotlightMiniCardHtml(card: Card, fourColor: boolean): string {
+  const color = resolveSuitHex(card.suit, fourColor);
+  const rk = card.id === 'spades-12-oldmaid' ? 'Q' : getRankShortLabel(card.rank);
+  const sym = getSuitSymbol(card.suit);
+  return `
+    <div class="spotlight-mini-card" style="--card-suit-ink:${color};">
+      <span class="spotlight-mini-card__corner">${esc(rk)}${esc(sym)}</span>
+      <span class="spotlight-mini-card__pip" aria-hidden="true">${esc(sym)}</span>
+    </div>
+  `;
+}
+
+function renderSeatRankChipsHtml(
+  prefix: string | undefined,
+  chips: SeatRankChip[] | undefined,
+  overflowCount: number | undefined,
+  testId?: string,
+): string {
+  if (!chips || chips.length === 0) return '';
+  return `
+    <div class="seat-rank-chips" ${testId ? `data-testid="${esc(testId)}"` : ''}>
+      ${prefix ? `<span class="seat-rank-chips__prefix">${esc(prefix)}:</span>` : ''}
+      ${chips
+        .map(
+          (c) =>
+            `<span class="seat-rank-chip seat-rank-chip--${c.tone ?? 'neutral'} ${c.isNew ? 'is-new' : ''}">${esc(c.label)}</span>`,
+        )
+        .join('')}
+      ${
+        overflowCount && overflowCount > 0
+          ? `<span class="seat-rank-chip seat-rank-chip--more">+${overflowCount}</span>`
+          : ''
+      }
+    </div>
+  `;
 }
 
 function formatSortModeLabel(mode: HandSortMode | undefined, hasCustomOrder?: boolean): string {
@@ -247,20 +289,29 @@ function resolvePrimaryActionBlade(
       };
     }
     if (visual.pond.isClickable) {
+      if (visual.structuredHint?.highlightTarget === 'pond') {
+        return {
+          label: 'Draw Pond ▸',
+          compactLabel: 'Draw Pond ▸',
+          enabled: true,
+          armed: true,
+          onTrigger: (cb) => cb.onPond(),
+        };
+      }
       return {
-        label: 'Draw Pond ▸',
-        compactLabel: 'Draw Pond ▸',
-        enabled: true,
-        armed: true,
-        onTrigger: (cb) => cb.onPond(),
+        label: 'Tap Center Pond',
+        compactLabel: 'Tap Pond',
+        enabled: false,
+        armed: false,
+        onTrigger: () => {},
       };
     }
     if (visual.slammableGoFishRanks && visual.slammableGoFishRanks.length > 0 && !stagedEntry) {
       const slamRk = visual.slammableGoFishRanks[0];
       const plural = getRankPluralLabel(slamRk);
       return {
-        label: `Slam ${plural} Set ▸`,
-        compactLabel: `Slam ${getRankShortLabel(slamRk)}s ▸`,
+        label: `Lay ${plural} Set ▸`,
+        compactLabel: `Lay ${getRankShortLabel(slamRk)}s ▸`,
         enabled: true,
         armed: true,
         onTrigger: (cb) => cb.onGoFishSlamMeld?.(slamRk),
@@ -310,8 +361,8 @@ function resolvePrimaryActionBlade(
       };
     }
     return {
-      label: 'Pick Rank to Ask',
-      compactLabel: 'Pick Rank',
+      label: 'Touch Card to Ask',
+      compactLabel: 'Pick Card',
       enabled: false,
       armed: false,
       onTrigger: () => {},
@@ -337,12 +388,21 @@ function resolvePrimaryActionBlade(
           onTrigger: (cb) => cb.onCenterCard('gin_draw_discard'),
         };
       }
+      if (visual.structuredHint?.highlightTarget === 'pond') {
+        return {
+          label: 'Draw Stock ▸',
+          compactLabel: 'Draw Stock ▸',
+          enabled: true,
+          armed: true,
+          onTrigger: (cb) => cb.onPond(),
+        };
+      }
       return {
-        label: 'Draw Stock ▸',
-        compactLabel: 'Draw Stock ▸',
-        enabled: true,
+        label: 'Tap Stock or Upcard',
+        compactLabel: 'Tap Stock',
+        enabled: false,
         armed: false,
-        onTrigger: (cb) => cb.onPond(),
+        onTrigger: () => {},
       };
     }
     if (
@@ -406,7 +466,7 @@ function resolvePrimaryActionBlade(
       };
     }
     return {
-      label: 'Select Discard',
+      label: 'Touch Card to Discard',
       compactLabel: 'Discard',
       enabled: false,
       armed: false,
@@ -441,30 +501,99 @@ function resolvePrimaryActionBlade(
         onTrigger: (cb) => cb.onHandCard(hoverPreview.cardId),
       };
     }
+    if (visual.coin.armed) {
+      return {
+        label: 'Flip War! ▸',
+        compactLabel: 'War! ▸',
+        enabled: visual.coin.enabled,
+        armed: true,
+        onTrigger: (cb) => cb.onPrimaryCoin(),
+      };
+    }
+    if (visual.structuredHint) {
+      return {
+        label: `${visual.structuredHint.recommendedLabel} ▸`,
+        compactLabel: 'Flip Duel ▸',
+        enabled: visual.coin.enabled,
+        armed: true,
+        onTrigger: (cb) => cb.onPrimaryCoin(),
+      };
+    }
+    if (visual.humanHand.length > 1) {
+      return {
+        label: 'Choose Reserve Card',
+        compactLabel: 'Pick Card',
+        enabled: false,
+        armed: false,
+        onTrigger: () => {},
+      };
+    }
     return {
-      label: visual.coin.armed ? 'Flip War! ▸' : 'Flip Duel ▸',
-      compactLabel: visual.coin.armed ? 'War! ▸' : 'Flip Duel ▸',
-      enabled: visual.coin.enabled,
-      armed: visual.coin.armed,
-      onTrigger: (cb) => cb.onPrimaryCoin(),
+      label: 'Tap Deck to Flip',
+      compactLabel: 'Tap Deck',
+      enabled: false,
+      armed: false,
+      onTrigger: () => {},
     };
   }
 
-  // 7. Old Maid — primary crimson CTA plucks from active donor rival; "Mix Hand" is a secondary parchment button!
+  // 7. Old Maid — manual pairing & genuine blind fan plucking (ZERO random-slot autopilot button!)
   if (visual.gameId === 'old_maid') {
+    const omPreview = hoverPreview ?? (stagedEntry ? visual.selectedCardPreview : undefined);
+    if (omPreview && omPreview.canCommit && omPreview.actionLabel.startsWith('Lay Pair')) {
+      return {
+        label: `${omPreview.actionLabel} ▸`,
+        compactLabel: 'Lay Pair ▸',
+        enabled: true,
+        armed: true,
+        variant: 'primary',
+        onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(omPreview.cardId),
+      };
+    }
+    if (visual.holdableOldMaidPairCount && visual.holdableOldMaidPairCount > 0) {
+      const cnt = visual.holdableOldMaidPairCount;
+      return {
+        label: cnt === 1 ? 'Lay Matching Pair ▸' : `Lay ${cnt} Pairs ▸`,
+        compactLabel: cnt === 1 ? 'Lay Pair ▸' : `Lay ${cnt} Pairs ▸`,
+        enabled: true,
+        armed: true,
+        variant: 'primary',
+        onTrigger: (cb) => cb.onLayOldMaidPairs?.(),
+      };
+    }
+    if (omPreview && omPreview.canCommit) {
+      return {
+        label: `${omPreview.actionLabel} ▸`,
+        compactLabel: `${omPreview.actionLabel} ▸`,
+        enabled: true,
+        armed: false,
+        variant: 'secondary',
+        onTrigger: (cb) => cb.onHandCard(omPreview.cardId),
+      };
+    }
     const donor =
       visual.rivals.find((r) => Boolean(r.allowBlindSlotPick) && r.handCount > 0) ??
       visual.rivals.find((r) => r.isTargetable && r.handCount > 0);
     if (visual.isHumanTurn && donor && donor.handCount > 0) {
       const rShort = firstWordName(donor.name);
+      if (donor.hintedBlindSlot !== undefined) {
+        const slotIdx = donor.hintedBlindSlot;
+        return {
+          label: `Pluck ${rShort} #${slotIdx + 1} ▸`,
+          compactLabel: `Pluck #${slotIdx + 1} ▸`,
+          enabled: true,
+          armed: true,
+          variant: 'primary',
+          onTrigger: (cb) => cb.onRivalBlindSlot(donor.playerId, slotIdx),
+        };
+      }
       return {
-        label: `Draw from ${rShort} ▸`,
-        compactLabel: `Draw ${rShort} ▸`,
-        enabled: true,
-        armed: true,
-        variant: 'primary',
-        onTrigger: (cb) =>
-          cb.onRivalBlindSlot(donor.playerId, Math.floor(Math.random() * donor.handCount)),
+        label: `Pluck ${rShort}’s Fan`,
+        compactLabel: `Pluck ${rShort}`,
+        enabled: false,
+        armed: false,
+        variant: 'secondary',
+        onTrigger: () => {},
       };
     }
     return {
@@ -519,8 +648,23 @@ function resolvePrimaryActionBlade(
     };
   }
 
+  if (visual.gameId === 'crazy_eights' && visual.canHoldAndPass) {
+    return {
+      label: 'Hold & Pass ▸',
+      compactLabel: 'Hold/Pass ▸',
+      enabled: true,
+      armed: false,
+      variant: 'secondary',
+      onTrigger: (cb) => cb.onHoldAndPass?.(),
+    };
+  }
+
   const legalCards = visual.humanHand.filter((h) => h.isPlayable);
-  if (visual.gameId === 'crazy_eights' && legalCards.length === 0 && visual.pond.isClickable) {
+  if (
+    visual.gameId === 'crazy_eights' &&
+    visual.pond.isClickable &&
+    visual.structuredHint?.highlightTarget === 'pond'
+  ) {
     const drawLbl =
       visual.coin.topLabel.startsWith('DRAW +') ? `${visual.coin.topLabel} ▸` : 'Draw Stock ▸';
     return {
@@ -533,20 +677,31 @@ function resolvePrimaryActionBlade(
     };
   }
 
-  if (visual.gameId === 'crazy_eights' && visual.pond.isClickable) {
+  if (visual.gameId === 'crazy_eights' && legalCards.length === 0 && visual.pond.isClickable) {
     return {
-      label: 'Tap Legal Card or Draw Stock',
-      compactLabel: 'Tap Card / Draw Stock',
-      enabled: true,
+      label: 'Tap Stock to Draw',
+      compactLabel: 'Tap Stock',
+      enabled: false,
       armed: false,
       variant: 'secondary',
-      onTrigger: (cb) => cb.onPond(),
+      onTrigger: () => {},
+    };
+  }
+
+  if (visual.gameId === 'crazy_eights' && visual.pond.isClickable) {
+    return {
+      label: 'Touch Card or Stock',
+      compactLabel: 'Play Card',
+      enabled: false,
+      armed: false,
+      variant: 'secondary',
+      onTrigger: () => {},
     };
   }
 
   return {
-    label: 'Select Card',
-    compactLabel: 'Select Card',
+    label: 'Touch Legal Card',
+    compactLabel: 'Play Card',
     enabled: false,
     armed: false,
     onTrigger: () => {},
@@ -676,14 +831,24 @@ export function renderParlorTableChrome(
   const seatByPlayerId = new Map((visual.seats ?? []).map((s) => [s.playerId, s]));
   const hasNorthRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north');
   const hasWestRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west');
+  const hasSideRivals =
+    hasWestRival || visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'east');
+  const showWildPetals =
+    visual.gameId === 'crazy_eights' && visual.phase === 'choosing_wild_suit';
+  const isNarrowViewport = typeof window !== 'undefined' && window.innerWidth < 760;
 
-  // Support up to 2 simultaneous speakers for cross-table rival-to-rival banter!
-  const activeSpeakerIds = new Set(
-    visual.rivals
-      .filter((r) => Boolean(r.speechSlip?.headline))
-      .slice(0, 2)
-      .map((r) => r.playerId),
-  );
+  // Support 2 simultaneous speakers on wide/landscape tables (1 on narrow portrait so West & East never collide!)
+  // Auto-hide speech balloons while a popover or Wild-8 compass is open so zero boxes ever block dialogue.
+  const maxSimultaneousSpeakers = isNarrowViewport ? 1 : 2;
+  const activeSpeakerIds =
+    activePopover !== null || showWildPetals
+      ? new Set<string>()
+      : new Set(
+          visual.rivals
+            .filter((r) => Boolean(r.speechSlip?.headline))
+            .slice(0, maxSimultaneousSpeakers)
+            .map((r) => r.playerId),
+        );
 
   const renderSeatMedallion = (rival: VisualRivalSeat): string => {
     const compass: SeatCompass = rival.seatCompass ?? rival.compass ?? 'north';
@@ -691,6 +856,12 @@ export function renderParlorTableChrome(
     const stat = formatSeatStatLine(visual, rival, seatMeta);
     const showSpeech = activeSpeakerIds.has(rival.playerId) && Boolean(rival.speechSlip?.headline);
     const isDropTarget = visual.gameId === 'go_fish' && rival.isTargetable;
+    const seatChipsHtml = renderSeatRankChipsHtml(
+      rival.rankChipsPrefix,
+      rival.rankChips,
+      rival.rankChipsOverflowCount,
+      `seat-chips-${compass}`,
+    );
 
     const cls = [
       'seat-medallion',
@@ -704,7 +875,7 @@ export function renderParlorTableChrome(
       .join(' ');
 
     return `
-      <div class="seat-medallion-anchor seat-medallion-anchor--${compass} ${hasNorthRival ? 'has-north' : ''}">
+      <div class="seat-medallion-anchor seat-medallion-anchor--${compass} ${hasNorthRival ? 'has-north' : ''} ${hasSideRivals ? 'has-side-rivals' : ''}">
         <button
           type="button"
           class="${cls}"
@@ -730,6 +901,7 @@ export function renderParlorTableChrome(
             </span>
           </span>
         </button>
+        ${seatChipsHtml}
         ${
           showSpeech
             ? `<div class="seat-medallion__speech seat-medallion__speech--${compass}" data-testid="seat-speech-${compass}">
@@ -742,8 +914,6 @@ export function renderParlorTableChrome(
   };
 
   // Crazy Eights Frameless Open-Center 4-Point Radial Diamond Compass (>= 48x48px each petal, open ~108px center window!)
-  const showWildPetals =
-    visual.gameId === 'crazy_eights' && visual.phase === 'choosing_wild_suit';
   const wildPetalsHtml = showWildPetals
     ? `
       <div class="wild-suit-overlay" role="group" aria-label="Declare Wild 8 Suit" data-testid="wild-suit-petals">
@@ -781,46 +951,87 @@ export function renderParlorTableChrome(
     `
     : '';
 
-  // Gin Rummy Unmistakable Walnut & Gilt Knock / Gin! Drop Target & Button
+  // Contextual Low-Apron / Console Tactical Chip (ZERO top-right floating blocks over opponent speech balloons!)
   const showGinKnockTarget = visual.gameId === 'gin_rummy' && visual.coin.enabled;
   const isPureGin = visual.coin.topLabel === 'GIN!';
   const ginKnockHtml = showGinKnockTarget
     ? `
       <button
         type="button"
-        class="table-float-action table-float-action--knock"
+        class="console-tactical-chip console-tactical-chip--knock"
         data-drop-knock="1"
         data-testid="gin-knock-drop-target"
       >
-        <span class="table-float-action__title">${isPureGin ? 'Declare GIN! (+25)' : `Knock • ${esc(visual.coin.subLabel)}`}</span>
-        <span class="table-float-action__sub">Tap or Drag Discard Here ▸</span>
+        <span>${isPureGin ? 'Declare GIN! (+25)' : `Knock • ${esc(visual.coin.subLabel)}`}</span>
       </button>
     `
     : '';
 
-  // Go Fish Club Rules Hook x2 Wager Toggle (hidden only when 3P top-center Log drawer is open so they never overlap!)
   const showHookToggle =
     visual.gameId === 'go_fish' &&
     visual.coin.visible &&
-    visual.coin.enabled &&
-    !(activePopover === 'log' && hasWestRival && !hasNorthRival);
+    visual.coin.enabled;
   const hookToggleHtml = showHookToggle
     ? `
       <button
         type="button"
-        class="table-float-action table-float-action--hook ${visual.coin.armed ? 'is-armed' : ''}"
+        class="console-tactical-chip console-tactical-chip--hook ${visual.coin.armed ? 'is-armed' : ''}"
         data-hook-toggle="1"
         data-testid="gofish-hook-toggle"
         aria-pressed="${visual.coin.armed ? 'true' : 'false'}"
       >
-        <span class="table-float-action__title">${visual.coin.armed ? '★ Hook ×2 Armed' : 'Hook ×2 Wager'}</span>
+        <span>${visual.coin.armed ? '★ Hook ×2' : 'Hook ×2'}</span>
       </button>
+    `
+    : '';
+
+  const showMixHandChip = visual.gameId === 'old_maid';
+  const mixHandHtml = showMixHandChip
+    ? `
+      <button
+        type="button"
+        class="console-tactical-chip console-tactical-chip--mix"
+        data-console-mix="1"
+        data-testid="console-mix-hand"
+        ${visual.coin.enabled ? '' : 'disabled'}
+        aria-label="Mix Your Hand Defensively"
+      >
+        <span>Mix Hand</span>
+      </button>
+    `
+    : '';
+
+  const hasTacticalChip = showGinKnockTarget || showHookToggle || showMixHandChip;
+
+  // Center-Felt Upright "Show-the-Table" Pair / Set / Snatch Spotlight (pointer-events: none, auto-hidden during popovers)
+  const spot: TableSpotlightReveal | undefined =
+    activePopover === null && !showWildPetals ? visual.activeSpotlightReveal : undefined;
+  const spotlightHtml = spot
+    ? `
+      <div class="table-spotlight-reveal table-spotlight-reveal--${spot.tone}" data-testid="table-spotlight-reveal" role="status">
+        <div class="table-spotlight-reveal__kicker">${esc(spot.kickerLabel)}</div>
+        ${
+          spot.cards.length > 0
+            ? `<div class="table-spotlight-reveal__cards">
+                 ${spot.cards
+                   .slice(0, 4)
+                   .map((c) => renderSpotlightMiniCardHtml(c, useFourColor))
+                   .join('')}
+               </div>`
+            : ''
+        }
+        ${
+          spot.detailLabel
+            ? `<div class="table-spotlight-reveal__detail">${esc(spot.detailLabel)}</div>`
+            : ''
+        }
+      </div>
     `
     : '';
 
   const whisper = resolveWhisperPillContent(visual, stagedEntry, hoverPreview);
   const whisperHtml =
-    !showWildPetals && activePopover !== 'log' && whisper.text
+    !showWildPetals && activePopover === null && whisper.text
       ? `
       <div
         class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''}"
@@ -971,20 +1182,208 @@ export function renderParlorTableChrome(
         </div>
       </aside>
     `;
+  } else if (activePopover === 'pairs' && visual.tableTracker) {
+    const tr = visual.tableTracker;
+    const renderRankCell = (cell: RankDeductionCell): string => {
+      const statusCls = `pairs-rank-cell--${cell.status}`;
+      const countText =
+        cell.status === 'odd_queen_alert'
+          ? 'Q♠ LIVE!'
+          : cell.status === 'all_out'
+            ? 'OUT'
+            : `${cell.outCount}/${cell.totalInDeck}`;
+      return `
+        <div class="pairs-rank-cell ${statusCls}" data-rank-status="${cell.status}">
+          <span class="pairs-rank-cell__rk">${esc(cell.shortLabel)}</span>
+          <span class="pairs-rank-cell__cnt">${esc(countText)}</span>
+          ${
+            cell.heldByHumanCount > 0
+              ? `<span class="pairs-rank-cell__you">You×${cell.heldByHumanCount}</span>`
+              : cell.ownerTag
+                ? `<span class="pairs-rank-cell__owner">${esc(cell.ownerTag)}</span>`
+                : ''
+          }
+        </div>
+      `;
+    };
+
+    const renderSeatSets = (sg: SeatCollectedSetGroup): string => `
+      <div class="pairs-seat-group ${sg.isHuman ? 'is-human' : ''}">
+        <div class="pairs-seat-group__head">
+          <strong>${esc(compactName(sg.seatName))}</strong>
+          <span>${sg.sets.length === 0 ? 'None yet' : `${sg.sets.length} laid`}</span>
+        </div>
+        ${
+          sg.sets.length > 0
+            ? `<div class="pairs-seat-group__sets">
+                 ${sg.sets
+                   .map(
+                     (s) => `
+                       <span class="pairs-laid-cluster ${s.isRecent ? 'is-recent' : ''}">
+                         ${s.cards.map((c) => renderCardChipHtml(c, useFourColor)).join(' ')}
+                       </span>
+                     `,
+                   )
+                   .join('')}
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+
+    popoverHtml = `
+      <aside class="parlor-popover parlor-popover--pairs ${popoverSeatModifiers}" role="dialog" aria-label="Pairs and Table Cards Tracker" data-testid="table-pairs-popover">
+        <div class="parlor-popover__head">
+          <div>
+            <span class="parlor-popover__kicker" data-testid="table-pairs-title">${esc(tr.sheetTitle)}</span>
+            <div class="parlor-popover__subkicker">${esc(tr.sheetSubtitle)}</div>
+          </div>
+          <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Pairs Tracker">Close</button>
+        </div>
+
+        <div class="parlor-popover__scroll">
+          ${
+            tr.rankGrid && tr.rankGrid.length > 0
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">13-Rank Deduction Board (A–K)</div>
+                  <div class="pairs-rank-grid" data-testid="pairs-rank-grid">
+                    ${tr.rankGrid.map(renderRankCell).join('')}
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            tr.heartsTracker
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">Danger Cards &amp; Suit Status</div>
+                  <div class="pairs-danger-banner ${tr.heartsTracker.queenTaken ? 'is-safe' : 'is-live'}">
+                    <strong>${esc(tr.heartsTracker.queenOfSpadesStatus)}</strong>
+                    <span>${
+                      tr.heartsTracker.aceKingSpadesOut.length > 0
+                        ? esc(tr.heartsTracker.aceKingSpadesOut.join(' • '))
+                        : 'A♠ & K♠ Still Live'
+                    } • ${tr.heartsTracker.heartsBroken ? '♥ Hearts Broken' : '♥ Hearts Locked'}</span>
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            tr.crazyEightsTracker
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">Suit Counts Played</div>
+                  <div class="pairs-suit-summary">
+                    <span>♠ ${tr.crazyEightsTracker.suitCounts.spades}</span>
+                    <span style="color:#B01E23;">♥ ${tr.crazyEightsTracker.suitCounts.hearts}</span>
+                    <span style="color:${resolveSuitHex('diamonds', useFourColor)};">♦ ${tr.crazyEightsTracker.suitCounts.diamonds}</span>
+                    <span style="color:${resolveSuitHex('clubs', useFourColor)};">♣ ${tr.crazyEightsTracker.suitCounts.clubs}</span>
+                  </div>
+                  <div class="parlor-popover__section-title" style="margin-top:8px;">Recent Discards</div>
+                  <div class="popover-trick-row">
+                    ${tr.crazyEightsTracker.recentDiscards
+                      .map((c) => `<span class="popover-trick-card">${renderCardChipHtml(c, useFourColor)}</span>`)
+                      .join('')}
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            tr.seatGroups && tr.seatGroups.length > 0
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">Face-Up Cards by Player</div>
+                  <div class="pairs-seat-groups-list" data-testid="pairs-seat-groups">
+                    ${tr.seatGroups.map(renderSeatSets).join('')}
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            tr.discardGraveyard && tr.discardGraveyard.length > 0
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">Discard History &amp; Pickups</div>
+                  <div class="pairs-graveyard-list">
+                    ${tr.discardGraveyard
+                      .slice(0, 14)
+                      .map(
+                        (g) => `
+                          <div class="pairs-graveyard-row ${g.takenByRival ? 'is-rival-take' : g.isTop ? 'is-top' : ''}">
+                            ${renderCardChipHtml(g.card, useFourColor)}
+                            <span>${esc(g.statusLabel)}</span>
+                          </div>
+                        `,
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            tr.recentNotes && tr.recentNotes.length > 0
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">Recent Asks &amp; Clues</div>
+                  <ul class="popover-plays-list">
+                    ${tr.recentNotes
+                      .map((n) => `<li class="popover-plays-list__item">${esc(n)}</li>`)
+                      .join('')}
+                  </ul>
+                </div>
+              `
+              : ''
+          }
+        </div>
+
+        <div class="parlor-popover__foot">
+          <button type="button" class="parlor-popover__return-btn" data-return-table="1" data-testid="popover-return-table">
+            RETURN TO TABLE
+          </button>
+        </div>
+      </aside>
+    `;
   }
 
   const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
   const sortLabel = formatSortModeLabel(visual.handSortMode, visual.hasCustomHandOrder);
+  const trackerFullLabel = visual.tableTracker?.buttonLabel ?? 'Pairs';
+  const trackerShortLabel =
+    visual.gameId === 'old_maid'
+      ? 'Pairs'
+      : visual.gameId === 'go_fish'
+        ? 'Sets'
+        : visual.gameId === 'classic_war'
+          ? 'Duels'
+          : 'Cards';
   const humanSummary = visual.humanHud?.summaryLabel ?? 'You';
   const ginDeadwood = visual.humanHud?.ginDeadwood;
+  const humanRankChipsHtml = renderSeatRankChipsHtml(
+    visual.humanHud?.rankChipsPrefix,
+    visual.humanHud?.rankChips,
+    visual.humanHud?.rankChipsOverflowCount,
+    'human-rank-chips',
+  );
   const humanLedgerHtml = `
-    <div class="human-ledger-pill" data-testid="human-ledger-pill" role="status" aria-label="Your Live Score">
+    <div class="human-ledger-pill ${hasTacticalChip ? 'has-tactical-chip' : ''}" data-testid="human-ledger-pill" role="status" aria-label="Your Live Score">
       <span class="human-ledger-pill__score">${esc(humanSummary)}</span>
       ${
         ginDeadwood
           ? `<span class="human-ledger-pill__deadwood human-ledger-pill__deadwood--${ginDeadwood.status}" data-testid="gin-deadwood-badge">${esc(ginDeadwood.badgeLabel)}</span>`
           : ''
       }
+      ${humanRankChipsHtml}
     </div>
   `;
 
@@ -1039,10 +1438,7 @@ export function renderParlorTableChrome(
 
       ${wildPetalsHtml}
 
-      <div class="table-float-action-anchor">
-        ${ginKnockHtml}
-        ${hookToggleHtml}
-      </div>
+      ${spotlightHtml}
 
       <div class="table-above-hand-stack">
         ${whisperHtml}
@@ -1066,6 +1462,18 @@ export function renderParlorTableChrome(
           >
             <span class="console-tool-btn__short">Sort</span>
             <span class="console-tool-btn__full">Sort • ${sortLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            class="console-tool-btn ${activePopover === 'pairs' ? 'is-active' : ''}"
+            data-console-pairs="1"
+            data-testid="console-pairs-tracker"
+            aria-label="${esc(trackerFullLabel)}"
+            title="View Face-Up Pairs, Sets, and Cards Out"
+          >
+            <span class="console-tool-btn__short">${esc(trackerShortLabel)}</span>
+            <span class="console-tool-btn__full">${esc(trackerFullLabel)}</span>
           </button>
 
           <button
@@ -1097,52 +1505,19 @@ export function renderParlorTableChrome(
             aria-label="Standings and Recent Plays Log"
           >
             <span class="console-tool-btn__short">Log</span>
-            <span class="console-tool-btn__full">Log • Score</span>
+            <span class="console-tool-btn__full">Log</span>
           </button>
-
-          ${
-            visual.gameId === 'crazy_eights' && visual.canHoldAndPass
-              ? `<button
-                   type="button"
-                   class="console-tool-btn parlor-btn--secondary"
-                   data-console-hold-pass="1"
-                   data-testid="console-hold-pass"
-                   aria-label="Hold Drawn Card and Pass Turn"
-                 >
-                   <span>Hold &amp; Pass</span>
-                 </button>`
-              : ''
-          }
-
-          ${
-            visual.gameId === 'old_maid' && visual.holdableOldMaidPairCount
-              ? `<button
-                   type="button"
-                   class="console-tool-btn parlor-btn--secondary"
-                   data-console-lay-pairs="1"
-                   data-testid="console-lay-pairs"
-                   aria-label="Lay Matching Pairs onto Felt"
-                 >
-                   <span>Lay Pairs (${visual.holdableOldMaidPairCount})</span>
-                 </button>`
-              : ''
-          }
-
-          ${
-            visual.gameId === 'old_maid'
-              ? `<button
-                   type="button"
-                   class="console-tool-btn parlor-btn--secondary console-tool-btn--mix"
-                   data-console-mix="1"
-                   data-testid="console-mix-hand"
-                   ${visual.coin.enabled ? '' : 'disabled'}
-                   aria-label="Mix Your Hand Defensively"
-                 >
-                   <span>Mix Hand</span>
-                 </button>`
-              : ''
-          }
         </div>
+
+        ${
+          hasTacticalChip
+            ? `<div class="parlor-thumb-console__tactical">
+                 ${ginKnockHtml}
+                 ${hookToggleHtml}
+                 ${mixHandHtml}
+               </div>`
+            : ''
+        }
 
         <button
           type="button"
@@ -1272,6 +1647,9 @@ export function renderParlorTableChrome(
   uiRoot.querySelector('[data-hook-toggle]')?.addEventListener('click', callbacks.onPrimaryCoin);
 
   uiRoot.querySelector('[data-console-sort]')?.addEventListener('click', callbacks.onCycleSort);
+  uiRoot
+    .querySelector('[data-console-pairs]')
+    ?.addEventListener('click', () => callbacks.onTogglePairsPopover?.());
   uiRoot
     .querySelector('[data-console-hint]')
     ?.addEventListener('click', callbacks.onToggleHintPopover);
