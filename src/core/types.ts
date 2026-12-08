@@ -215,6 +215,7 @@ export interface DecisionGrade {
   optimalAction: GoFishAction;
   chosenEv: number;
   optimalEv: number;
+  chosenHitProb?: number;
   wasOptimal: boolean;
   note: string;
 }
@@ -289,6 +290,7 @@ export interface AudioSettings {
   sfxVolume: number;      // 0..1 (default 0.85)
   ownMusicMode: boolean;  // true => Music & Ambience muted/suspended, SFX active
   currentTrackIndex: number;
+  partnerChimes?: boolean; // default true => mascot signature chimes enabled
 }
 
 export interface SaveState {

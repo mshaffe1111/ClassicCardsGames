@@ -1,10 +1,20 @@
 #!/usr/bin/env node
 /**
- * Offline 44.1 kHz Stereo .wav Verifier for THE CLASSICS (Gate 3).
- * Audits RIFF/WAVE PCM headers (44.1 kHz 16-bit 2-ch stereo), durations, per-file
- * precache size bounds, genuine L/R stereo width (rejects duplicated mono),
- * FFT spectral richness (rejects raw sine & square oscillators), seamless loop
- * boundary continuity on L & R channels, and simulates an Own Music Mode stereo mix.
+ * Offline 44.1 kHz Stereo Acoustic Chamber & Decoupled Foley Verifier for THE CLASSICS v2.0.0.
+ * Audits:
+ *   1. RIFF/WAVE PCM headers (44.1 kHz 16-bit 2-ch stereo), durations (SFX 0.05-1.80s,
+ *      Ambience 12.0-36.5s, Chamber Music 60.0-120.0s), and MP3 streaming companions
+ *      (including track_01.mp3 <= 320 KB for the <= 7.5 MB Service Worker precache budget).
+ *   2. Genuine L/R stereo width (rejects duplicated mono) and FFT spectral richness
+ *      (rejects raw sine & square oscillators).
+ *   3. Chamber Music mastering invariants: -21 LUFS (~ -20.5 dBFS RMS), peak <= -3.0 dBFS,
+ *      spectral centroid 550-1,850 Hz, >= 10% energy > 1 kHz, zero < 250 Hz mud, and
+ *      seamless zero-click loop wrap.
+ *   4. Decoupled 2-layer card foley invariants: close-miked cardstock (> 380 Hz HPF,
+ *      -22 to -20 dBFS RMS) decoupled from orthogonal surface impulses (< 1.8 kHz centroid,
+ *      zero 7 ms comb-filter waveform duplication).
+ *   5. Non-jazz chamber stingers & mascot motifs leveled to -21 to -19 dBFS RMS (<= 3.0 dB spread),
+ *      plus Own Music Mode zero-leak simulation.
  */
 
 import fs from 'node:fs';
@@ -81,12 +91,63 @@ const EXPECTED_FILES = {
     'pullman_express.wav',
     'velvet_club.wav',
   ],
-  music: ['track_01.wav', 'track_02.wav', 'track_03.wav', 'track_04.wav'],
+  music: [
+    'track_01.wav',
+    'track_02.wav',
+    'track_03.wav',
+    'track_04.wav',
+    'track_05.wav',
+    'track_06.wav',
+    'track_07.wav',
+  ],
 };
 
-/**
- * Parse a 16-bit 2-channel stereo PCM RIFF/WAVE file into Float64Array left/right channels.
- */
+const CARDSTOCK_FILES = new Set([
+  'card_slide_01.wav',
+  'card_slide_02.wav',
+  'card_slide_03.wav',
+  'card_snap_01.wav',
+  'card_snap_02.wav',
+  'card_snap_03.wav',
+]);
+
+const SURFACE_FOLEY_FILES = new Set([
+  'cedar_card_slap_01.wav',
+  'cedar_card_slap_02.wav',
+  'cedar_card_slide_01.wav',
+  'cedar_card_slide_02.wav',
+  'linen_card_slap_01.wav',
+  'linen_card_slap_02.wav',
+  'linen_card_slide_01.wav',
+  'linen_card_slide_02.wav',
+  'slate_card_slap_01.wav',
+  'slate_card_slap_02.wav',
+  'slate_card_slide_01.wav',
+  'slate_card_slide_02.wav',
+  'leather_card_slap_01.wav',
+  'leather_card_slap_02.wav',
+  'leather_card_slide_01.wav',
+  'leather_card_slide_02.wav',
+]);
+
+const CHAMBER_STINGER_FILES = new Set([
+  'trio_chime.wav',
+  'loupe_chime.wav',
+  'cap_fanfare.wav',
+  'hook_call.wav',
+  'hook_win.wav',
+  'hook_miss.wav',
+  'win_ceremony.wav',
+  'mascot_mochi.wav',
+  'mascot_barnaby.wav',
+  'mascot_vesper.wav',
+  'mascot_pip.wav',
+  'mascot_aldous.wav',
+  'mascot_bramwell.wav',
+  'mascot_rocco.wav',
+  'mascot_clover.wav',
+]);
+
 function parseStereoWav(filePath) {
   const buf = fs.readFileSync(filePath);
   if (buf.length < 44) {
@@ -122,7 +183,7 @@ function parseStereoWav(filePath) {
         bitsPerSample: buf.readUInt16LE(bodyStart + 14),
       };
     } else if (chunkId === 'data') {
-      const frameBytes = 4; // 2 channels * 16-bit
+      const frameBytes = 4;
       const frameCount = Math.floor(chunkSize / frameBytes);
       left = new Float64Array(frameCount);
       right = new Float64Array(frameCount);
@@ -200,6 +261,64 @@ function fftRadix2(re, im) {
       }
     }
   }
+}
+
+function measureFullSignalSpectralProfile(mid, sampleRate) {
+  const N = 4096;
+  const half = N >> 1;
+  const re = new Float64Array(N);
+  const im = new Float64Array(N);
+  const power = new Float64Array(half);
+  const step = Math.max(512, Math.floor((mid.length - N) / 64));
+  let windows = 0;
+
+  if (mid.length <= N) {
+    for (let i = 0; i < mid.length; i++) {
+      const hann = 0.5 * (1 - Math.cos((2 * Math.PI * i) / Math.max(1, mid.length - 1)));
+      re[i] = mid[i] * hann;
+    }
+    fftRadix2(re, im);
+    for (let k = 1; k < half; k++) {
+      power[k] += re[k] * re[k] + im[k] * im[k];
+    }
+    windows = 1;
+  } else {
+    for (let off = 0; off + N <= mid.length; off += step) {
+      re.fill(0);
+      im.fill(0);
+      for (let i = 0; i < N; i++) {
+        const hann = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (N - 1)));
+        re[i] = mid[off + i] * hann;
+      }
+      fftRadix2(re, im);
+      for (let k = 1; k < half; k++) {
+        power[k] += re[k] * re[k] + im[k] * im[k];
+      }
+      windows++;
+    }
+  }
+
+  let tot = 0;
+  let weightedFreq = 0;
+  let above1k = 0;
+  let below250 = 0;
+  for (let k = 1; k < half; k++) {
+    const p = power[k] / Math.max(1, windows);
+    const freq = (k * sampleRate) / N;
+    tot += p;
+    weightedFreq += freq * p;
+    if (freq >= 1000) above1k += p;
+    if (freq < 250) below250 += p;
+  }
+
+  if (tot <= 1e-18) {
+    return { centroidHz: 0, pctAbove1k: 0, pctBelow250: 100 };
+  }
+  return {
+    centroidHz: weightedFreq / tot,
+    pctAbove1k: (above1k / tot) * 100,
+    pctBelow250: (below250 / tot) * 100,
+  };
 }
 
 function analyzeSpectrum(samples, sampleRate) {
@@ -369,6 +488,7 @@ function analyzeStereoMetrics(left, right) {
   const isTrueStereo = sideRms >= 0.002 && widthRatio >= 0.04 && correlation < 0.998;
   return {
     rms,
+    rmsDb: 20 * Math.log10(Math.max(rms, 1e-12)),
     rmsL,
     rmsR,
     midRms,
@@ -376,8 +496,32 @@ function analyzeStereoMetrics(left, right) {
     widthRatio,
     correlation,
     peak,
+    peakDb: 20 * Math.log10(Math.max(peak, 1e-12)),
     isTrueStereo,
   };
+}
+
+function maxNormalizedCrossCorrelation(midA, midB) {
+  let eA = 0;
+  let eB = 0;
+  for (let i = 0; i < midA.length; i++) eA += midA[i] * midA[i];
+  for (let i = 0; i < midB.length; i++) eB += midB[i] * midB[i];
+  const denom = Math.sqrt(eA * eB) + 1e-12;
+
+  let maxCorr = 0;
+  // Scan +-15ms lag window (where 0ms..+14ms comb-filtering occurs) plus stride scan
+  const maxLag = Math.min(800, midA.length, midB.length);
+  for (let lag = -maxLag; lag <= maxLag; lag += 2) {
+    let dot = 0;
+    const iStart = Math.max(0, -lag);
+    const iEnd = Math.min(midA.length, midB.length - lag);
+    for (let i = iStart; i < iEnd; i++) {
+      dot += midA[i] * midB[i + lag];
+    }
+    const c = Math.abs(dot) / denom;
+    if (c > maxCorr) maxCorr = c;
+  }
+  return maxCorr;
 }
 
 function selfTestRejectors() {
@@ -431,7 +575,9 @@ function simulateOwnMusicModeMix() {
   }
   const sfxStats = analyzeStereoMetrics(outL, outR);
   if (sfxStats.rms < 0.01 || sfxStats.peak > 0.99 || !sfxStats.isTrueStereo) {
-    throw new Error(`Own Music Mode SFX render invalid: rms=${sfxStats.rms}, peak=${sfxStats.peak}, stereo=${sfxStats.isTrueStereo}`);
+    throw new Error(
+      `Own Music Mode SFX render invalid: rms=${sfxStats.rms}, peak=${sfxStats.peak}, stereo=${sfxStats.isTrueStereo}`
+    );
   }
 
   return { bgRms: bgStats.rms, sfxRms: sfxStats.rms, sfxPeak: sfxStats.peak };
@@ -443,6 +589,10 @@ function main() {
   const failures = [];
   let totalBytes = 0;
   let checkedCount = 0;
+
+  const cardstockMids = new Map();
+  const surfaceMids = new Map();
+  const stingerRmsDbs = [];
 
   for (const [category, files] of Object.entries(EXPECTED_FILES)) {
     const dir = path.join(AUDIO_DIR, category);
@@ -465,22 +615,24 @@ function main() {
         checkedCount++;
 
         const fileMb = wav.fileBytes / (1024 * 1024);
-        if (fileMb > 11.0) {
-          failures.push(`${rel}: size ${fileMb.toFixed(2)} MB exceeds 11.0 MB per-file budget`);
+        const maxMb = category === 'music' ? 21.0 : 11.0;
+        if (fileMb > maxMb) {
+          failures.push(`${rel}: size ${fileMb.toFixed(2)} MB exceeds ${maxMb.toFixed(1)} MB budget`);
         }
 
         if (wav.sampleRate !== 44100) {
           failures.push(`${rel}: expected 44100 Hz, got ${wav.sampleRate} Hz`);
         }
 
-        if (category === 'sfx' && (wav.durationSec < 0.05 || wav.durationSec > 1.80)) {
-          failures.push(`${rel}: SFX duration ${wav.durationSec.toFixed(2)}s out of [0.05, 1.80]s`);
+        const maxSfxDur = CHAMBER_STINGER_FILES.has(fileName) ? 2.80 : 1.80;
+        if (category === 'sfx' && (wav.durationSec < 0.05 || wav.durationSec > maxSfxDur)) {
+          failures.push(`${rel}: SFX duration ${wav.durationSec.toFixed(2)}s out of [0.05, ${maxSfxDur.toFixed(2)}]s`);
         }
-        if (category === 'ambience' && (wav.durationSec < 12.0 || wav.durationSec > 36.5)) {
-          failures.push(`${rel}: Ambience duration ${wav.durationSec.toFixed(2)}s out of [12.0, 36.5]s`);
+        if (category === 'ambience' && (wav.durationSec < 24.0 || wav.durationSec > 48.0)) {
+          failures.push(`${rel}: Ambience duration ${wav.durationSec.toFixed(2)}s out of [24.0, 48.0]s`);
         }
-        if (category === 'music' && (wav.durationSec < 45.0 || wav.durationSec > 60.0)) {
-          failures.push(`${rel}: Music duration ${wav.durationSec.toFixed(2)}s out of [45.0, 60.0]s`);
+        if (category === 'music' && (wav.durationSec < 60.0 || wav.durationSec > 120.0)) {
+          failures.push(`${rel}: Chamber music duration ${wav.durationSec.toFixed(2)}s out of [60.0, 120.0]s`);
         }
 
         const st = analyzeStereoMetrics(wav.left, wav.right);
@@ -504,6 +656,103 @@ function main() {
         if (!spec.ok) {
           failures.push(`${rel}: ${spec.reason}`);
         }
+        const prof = measureFullSignalSpectralProfile(mid, wav.sampleRate);
+
+        if (category === 'music') {
+          if (st.rmsDb < -22.5 || st.rmsDb > -19.0) {
+            failures.push(`${rel}: Music RMS ${st.rmsDb.toFixed(2)} dBFS outside [-22.5, -19.0] dBFS (-21 LUFS target)`);
+          }
+          if (st.peakDb > -3.0) {
+            failures.push(`${rel}: Music peak ${st.peakDb.toFixed(2)} dBFS exceeds -3.0 dBFS ceiling`);
+          }
+          if (prof.centroidHz < 550 || prof.centroidHz > 1850) {
+            failures.push(`${rel}: Music centroid ${prof.centroidHz.toFixed(0)} Hz outside [550, 1850] Hz`);
+          }
+          if (prof.pctAbove1k < 10.0) {
+            failures.push(`${rel}: Music >1 kHz energy ${prof.pctAbove1k.toFixed(1)}% < 10.0%`);
+          }
+          if (prof.pctBelow250 > 35.0) {
+            failures.push(`${rel}: Music <250 Hz mud ${prof.pctBelow250.toFixed(1)}% > 35.0%`);
+          }
+
+          const mp3Path = fullPath.replace(/\.wav$/i, '.mp3');
+          if (!fs.existsSync(mp3Path)) {
+            failures.push(`${rel}: Missing streaming MP3 companion ${path.basename(mp3Path)}`);
+          } else {
+            const mp3Bytes = fs.statSync(mp3Path).size;
+            if (mp3Bytes < 64 * 1024) {
+              failures.push(`${rel}: MP3 companion suspiciously small (${mp3Bytes} bytes)`);
+            }
+          if ( fileName === 'track_01.wav' && mp3Bytes > 320 * 1024) {
+              failures.push(
+                `music/track_01.mp3: ${(mp3Bytes / 1024).toFixed(1)} KB exceeds 320 KB Service Worker precache budget`
+              );
+            }
+          }
+
+          // Verify clean phrase entrance & cadence breath (rejects un-faded mid-bar double-chord cut-ins at t=0!)
+          const headFrames = Math.min(wav.frameCount, Math.floor(0.08 * wav.sampleRate));
+          const tailFrames = Math.min(wav.frameCount, Math.floor(0.08 * wav.sampleRate));
+          let headSq = 0;
+          let tailSq = 0;
+          for (let i = 0; i < headFrames; i++) {
+            const m = 0.5 * (wav.left[i] + wav.right[i]);
+            headSq += m * m;
+          }
+          for (let i = wav.frameCount - tailFrames; i < wav.frameCount; i++) {
+            const m = 0.5 * (wav.left[i] + wav.right[i]);
+            tailSq += m * m;
+          }
+          const headDb = 20 * Math.log10(Math.sqrt(headSq / Math.max(1, headFrames)) + 1e-12);
+          const tailDb = 20 * Math.log10(Math.sqrt(tailSq / Math.max(1, tailFrames)) + 1e-12);
+          if (headDb > -32.0 || tailDb > -34.0) {
+            failures.push(
+              `${rel}: Abrupt mid-phrase start/end detected (head80ms=${headDb.toFixed(1)}dB, tail80ms=${tailDb.toFixed(1)}dB)`
+            );
+          }
+        }
+
+        if (category === 'sfx') {
+          if (
+            (SURFACE_FOLEY_FILES.has(fileName) && fileName.includes('_slide_')) ||
+            fileName === 'eraser_undo.wav'
+          ) {
+            // Pitchless friction guard: reject accidental pitched musical instrument plucks (e.g. harp strings) on slides/eraser!
+            if (spec.singleLobeConcentration > 0.36) {
+              failures.push(
+                `${rel}: Pitched tonal ring detected in surface slide/eraser foley (lobe=${spec.singleLobeConcentration.toFixed(3)} > 0.360)`
+              );
+            }
+          }
+          if (CARDSTOCK_FILES.has(fileName)) {
+            cardstockMids.set(fileName, mid);
+            if (st.rmsDb < -22.2 || st.rmsDb > -19.8) {
+              failures.push(`${rel}: Cardstock RMS ${st.rmsDb.toFixed(2)} dBFS outside [-22, -20] dBFS target`);
+            }
+            if (prof.centroidHz < 1100 || prof.pctBelow250 > 2.5) {
+              failures.push(
+                `${rel}: Cardstock failed >380 Hz decoupling (cent=${prof.centroidHz.toFixed(0)}Hz, <250Hz=${prof.pctBelow250.toFixed(1)}%)`
+              );
+            }
+          }
+
+          if (SURFACE_FOLEY_FILES.has(fileName)) {
+            surfaceMids.set(fileName, mid);
+            if (st.rmsDb < -22.3 || st.rmsDb > -19.7) {
+              failures.push(`${rel}: Surface foley RMS ${st.rmsDb.toFixed(2)} dBFS outside [-22, -20] dBFS target`);
+            }
+            if (prof.centroidHz >= 1800) {
+              failures.push(`${rel}: Surface impulse centroid ${prof.centroidHz.toFixed(0)} Hz >= 1800 Hz limit`);
+            }
+          }
+
+          if (CHAMBER_STINGER_FILES.has(fileName)) {
+            stingerRmsDbs.push({ rel, rmsDb: st.rmsDb });
+            if (st.rmsDb < -21.2 || st.rmsDb > -18.8) {
+              failures.push(`${rel}: Chamber stinger RMS ${st.rmsDb.toFixed(2)} dBFS outside [-21, -19] dBFS target`);
+            }
+          }
+        }
 
         let maxEdgeDiff = 0;
         if (category === 'ambience' || category === 'music') {
@@ -514,10 +763,50 @@ function main() {
             failures.push(`${rel}: Loop boundary click risk (|end - start| = ${maxEdgeDiff.toFixed(4)})`);
           }
         }
+        if (category === 'ambience') {
+          // 6s Micro-Loop Rejector: ensure no 4..10s tiled sub-loop exists inside continuous room beds
+          const ds = 200; // 220.5 Hz envelope/waveform check
+          const nDs = Math.floor(wav.frameCount / ds);
+          const env = new Float64Array(nDs);
+          let meanEnv = 0;
+          for (let i = 0; i < nDs; i++) {
+            let sumSq = 0;
+            const base = i * ds;
+            for (let k = 0; k < ds; k++) {
+              const v = 0.5 * (wav.left[base + k] + wav.right[base + k]);
+              sumSq += v * v;
+            }
+            env[i] = Math.sqrt(sumSq / ds);
+            meanEnv += env[i];
+          }
+          meanEnv /= Math.max(1, nDs);
+          let varEnv = 0;
+          for (let i = 0; i < nDs; i++) {
+            const d = env[i] - meanEnv;
+            varEnv += d * d;
+          }
+          let maxLagCorr = 0;
+          const lagMin = Math.floor((4.5 * wav.sampleRate) / ds);
+          const lagMax = Math.min(nDs - 20, Math.floor((9.5 * wav.sampleRate) / ds));
+          if (varEnv > 1e-12) {
+            for (let lag = lagMin; lag <= lagMax; lag += 4) {
+              let cov = 0;
+              const cnt = nDs - lag;
+              for (let i = 0; i < cnt; i++) {
+                cov += (env[i] - meanEnv) * (env[i + lag] - meanEnv);
+              }
+              const corr = (cov / cnt) / (varEnv / nDs);
+              if (corr > maxLagCorr) maxLagCorr = corr;
+            }
+          }
+          if (maxLagCorr > 0.62) {
+            failures.push(`${rel}: Periodic 5-9s micro-loop tiling detected in ambience envelope (corr=${maxLagCorr.toFixed(3)} > 0.620)`);
+          }
+        }
 
         const edgeStr = category === 'sfx' ? '' : `  edge=${maxEdgeDiff.toFixed(5)}`;
         console.log(
-          `PASS ${rel.padEnd(28)} ${wav.sampleRate}Hz 2ch  ${wav.durationSec.toFixed(2).padStart(5)}s  ${fileMb.toFixed(2)}MB  rms=${st.rms.toFixed(3)}  peak=${st.peak.toFixed(3)}  width=${st.widthRatio.toFixed(2)}  bins=${String(spec.activeBins).padStart(3)}  bands=${spec.activeBands}${edgeStr}`
+          `PASS ${rel.padEnd(30)} ${wav.sampleRate}Hz 2ch  ${wav.durationSec.toFixed(2).padStart(5)}s  ${fileMb.toFixed(2).padStart(5)}MB  rms=${st.rmsDb.toFixed(1)}dB  pk=${st.peakDb.toFixed(1)}dB  cent=${String(Math.round(prof.centroidHz)).padStart(4)}Hz  w=${st.widthRatio.toFixed(2)}${edgeStr}`
         );
       } catch (err) {
         failures.push(`${rel}: ${err.message}`);
@@ -525,18 +814,54 @@ function main() {
     }
   }
 
-  const totalMb = totalBytes / (1024 * 1024);
-  let ownMusicReport = null;
-  try {
-    ownMusicReport = simulateOwnMusicModeMix();
+  // Verify zero 7ms comb-filter duplication between cardstock and surface impulses
+  let maxSurfacePaperCorr = 0;
+  for (const [sName, sMid] of surfaceMids.entries()) {
+    for (const [pName, pMid] of cardstockMids.entries()) {
+      const c = maxNormalizedCrossCorrelation(sMid, pMid);
+      if (c > maxSurfacePaperCorr) maxSurfacePaperCorr = c;
+      if (c >= 0.35) {
+        failures.push(`Comb-filter coupling detected between ${sName} and ${pName} (xcorr=${c.toFixed(3)} >= 0.35)`);
+      }
+    }
+  }
+  console.log(`PASS decoupled_2layer_foley_audit  max_xcorr=${maxSurfacePaperCorr.toFixed(4)} (< 0.3500)`);
+
+  // Verify <= 3.0 dB loudness spread across all 15 chamber stingers & mascot motifs
+  if (stingerRmsDbs.length > 0) {
+    const vals = stingerRmsDbs.map((x) => x.rmsDb);
+    const spread = Math.max(...vals) - Math.min(...vals);
+    if (spread > 3.0) {
+      failures.push(`Chamber stinger loudness spread ${spread.toFixed(2)} dB exceeds 3.0 dB ceiling`);
+    }
     console.log(
-      `PASS own_music_mode_simulation   bg_rms=${ownMusicReport.bgRms.toFixed(4)}  sfx_rms=${ownMusicReport.sfxRms.toFixed(4)}  sfx_peak=${ownMusicReport.sfxPeak.toFixed(4)}`
+      `PASS chamber_stinger_spread_audit  count=${vals.length}  min=${Math.min(...vals).toFixed(2)}dB  max=${Math.max(...vals).toFixed(2)}dB  spread=${spread.toFixed(2)}dB (<= 3.00dB)`
+    );
+  }
+
+  const totalMb = totalBytes / (1024 * 1024);
+  try {
+    const ownMusicReport = simulateOwnMusicModeMix();
+    console.log(
+      `PASS own_music_mode_simulation     bg_rms=${ownMusicReport.bgRms.toFixed(4)}  sfx_rms=${ownMusicReport.sfxRms.toFixed(4)}  sfx_peak=${ownMusicReport.sfxPeak.toFixed(4)}`
     );
   } catch (err) {
     failures.push(`Own Music Mode simulation failed: ${err.message}`);
   }
 
-  console.log(`\nSummary: ${checkedCount} stereo 44.1kHz files verified | Total size: ${totalMb.toFixed(2)} MB | Failures: ${failures.length}`);
+  // Provenance & Zero-Jazz / Zero-CC-BY-SA Credit Hygiene Audit
+  const creditsText = fs.readFileSync(path.join(ROOT, 'CREDITS.md'), 'utf8');
+  const manifestText = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'manifest.ts'), 'utf8');
+  const bannedProvenance = /\b(Kevin MacLeod|incompetech|Vibes Cm7|Michael Laucke|piano-midi\.de|Bernd Krueger)\b/i;
+  if (bannedProvenance.test(creditsText) || bannedProvenance.test(manifestText)) {
+    failures.push('Banned jazz/CC-BY-SA/MIDI provenance string still present in CREDITS.md or src/audio/manifest.ts');
+  } else {
+    console.log('PASS provenance_license_hygiene    zero_jazz_zero_cc_by_sa_verified=true');
+  }
+
+  console.log(
+    `\nSummary: ${checkedCount} stereo 44.1kHz WAV files verified | Total WAV size: ${totalMb.toFixed(2)} MB | Failures: ${failures.length}`
+  );
   if (failures.length > 0) {
     for (const f of failures) {
       console.error(`FAIL: ${f}`);

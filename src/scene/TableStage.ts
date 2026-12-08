@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { getWorldDef, resolveWorldId } from '../core/catalog';
+import { getWorldDef, resolveDeckId, resolveWorldId } from '../core/catalog';
 import type {
   CameraMode,
+  CanonicalDeckId,
+  CanonicalWorldId,
   Card,
   DeckId,
   GameId,
@@ -13,12 +15,14 @@ import type {
   Suit,
   WorldId,
 } from '../core/types';
-import type { TableSceneVisualState } from '../games/adapter';
+import type { TableSceneVisualState, VisualHandCard } from '../games/adapter';
 import { CardAtlasComposer } from './cards/CardAtlasComposer';
 import {
   CardInstancedPool,
   type CardHitProxy,
   type HandCardScreenBound,
+  type SeatCompassDirection,
+  type TableStackScreenBound,
 } from './cards/CardInstancedPool';
 import { DiegeticLobbyStage, type LobbyHitAction, type LobbyUtilityId } from './lobby/DiegeticLobbyStage';
 import { LivingPartnerRigManager } from './partners/LivingPartnerRig';
@@ -29,12 +33,24 @@ import {
   type DiegeticControlHit,
 } from './tables/TableRegistry';
 
+export interface StagedHandCardSelection {
+  clickKey: string;
+  cardId: string;
+}
+
 export interface TableStageCallbacks {
-  // Lobby 3D interactions
+  // Lobby interactions
   onLobbySelectGame?: (gameId: GameId) => void;
   onLobbyOpenUtility?: (utilityId: LobbyUtilityId) => void;
   // In-game 3D tabletop interactions
   onHandCardClick?: (clickKey: string) => void;
+  onHandCardPlayCommit?: (cardId: string) => void;
+  onStagedHandCardChange?: (staged: StagedHandCardSelection | null) => void;
+  onHoverHandCardChange?: (hovered: StagedHandCardSelection | null) => void;
+  onHandOrderChange?: (orderedCardIds: string[] | null) => void;
+  onHandReorderSlide?: () => void;
+  onHandCardDropOnRival?: (clickKey: string, rivalPlayerId: string) => void;
+  onHandCardDropOnKnock?: (clickKey: string) => void;
   onRivalSeatClick?: (playerId: string) => void;
   onRivalBlindSlotClick?: (rivalId: string, slotIndex: number) => void;
   onPondClick?: () => void;
@@ -90,6 +106,17 @@ export interface TableStage {
   syncVisualState(state: TableSceneVisualState): void;
   setDiegeticCoachHint(hint: string | null): void;
   setKeyboardFocusCue(cue: KeyboardFocusCue | null): void;
+  setDimUnplayableCards(enabled: boolean): void;
+  setCustomHandOrder(orderedCardIds: string[] | null): void;
+  getCustomHandOrder(): string[] | null;
+  getStagedHandCard(): StagedHandCardSelection | null;
+  clearStagedHandCard(): void;
+  triggerCardRejectShake(cardId: string, durationMs?: number): void;
+  triggerTrickSweepToSeat(
+    cardIds: string[],
+    seatDir: SeatCompassDirection,
+    durationMs?: number,
+  ): void;
   triggerCardFlight(
     card: Card,
     faceUp: boolean,
@@ -105,6 +132,14 @@ export interface TableStage {
   getPerfTelemetry(): ClassicsPerfTelemetry;
   getProjectedTargets(): Array<{ kind: string; id: string; x: number; y: number }>;
   getHandCardScreenBounds(): HandCardScreenBound[];
+  getTableStackScreenBounds(): TableStackScreenBound[];
+  getSceneVisibilitySnapshot(): {
+    seatBackCenter: boolean;
+    seatBackLeft: boolean;
+    seatBackRight: boolean;
+    passEnvelopeVisible: boolean;
+  };
+  getBackdropState(): { url: string; isFallback: boolean };
   dispose(): void;
 }
 
@@ -113,6 +148,64 @@ interface CameraPose {
   position: THREE.Vector3;
   target: THREE.Vector3;
 }
+
+interface VenueLightRig {
+  keyPos: [number, number, number];
+  rimPos: [number, number, number];
+  rimIntensity: number;
+  hemiIntensity: number;
+  poolIntensity: number;
+}
+
+const VENUE_LIGHT_RIGS: Readonly<Record<CanonicalWorldId, VenueLightRig>> = {
+  park_bench: {
+    keyPos: [1.15, 2.65, 0.85],
+    rimPos: [-1.75, 1.65, -2.10],
+    rimIntensity: 0.52,
+    hemiIntensity: 0.44,
+    poolIntensity: 1.05,
+  },
+  kitchen_morning: {
+    keyPos: [-1.35, 2.38, 0.72],
+    rimPos: [1.65, 1.55, -1.95],
+    rimIntensity: 0.48,
+    hemiIntensity: 0.45,
+    poolIntensity: 1.12,
+  },
+  aquarium_slate: {
+    keyPos: [0.48, 2.78, 0.58],
+    rimPos: [-1.62, 1.85, -2.25],
+    rimIntensity: 0.62,
+    hemiIntensity: 0.38,
+    poolIntensity: 1.24,
+  },
+  conservatory_hearth: {
+    keyPos: [1.38, 2.28, 0.64],
+    rimPos: [-1.85, 1.72, -1.92],
+    rimIntensity: 0.54,
+    hemiIntensity: 0.42,
+    poolIntensity: 1.16,
+  },
+  pullman_express: {
+    keyPos: [0.96, 2.22, 0.68],
+    rimPos: [-1.70, 1.52, -2.06],
+    rimIntensity: 0.50,
+    hemiIntensity: 0.36,
+    poolIntensity: 1.22,
+  },
+  velvet_club: {
+    keyPos: [0.64, 2.70, 0.64],
+    rimPos: [-1.68, 1.60, -2.15],
+    rimIntensity: 0.52,
+    hemiIntensity: 0.38,
+    poolIntensity: 1.26,
+  },
+};
+
+const TABLE_CONSOLE_VIEW_OFFSET_Y_PX = 54;
+const PLAY_ZONE_DRAG_UP_THRESHOLD_PX = -52;
+const HORIZONTAL_DRAG_THRESHOLD_PX = 10;
+const TOUCH_HOLD_REORDER_MS = 175;
 
 function solveCameraPose(
   layoutMode: LayoutMode,
@@ -126,77 +219,164 @@ function solveCameraPose(
   const aspect = width / safeH;
   const isPortrait = aspect < 0.85;
   const isMobileLandscape = aspect > 1.65 && safeH < 520;
+  const isWideDesktop = width >= 960 && safeH >= 540;
 
   if (isLobby) {
     if (isPortrait) {
-      // Option C: Hero framing on Fireside Hearth Lap Tray (0px side utility clipping + hearth glow above + crimson parlor rug below!)
       return {
-        fov: 51,
-        position: new THREE.Vector3(0, 1.24, 1.50),
-        target: new THREE.Vector3(0, -0.02, 0.07),
+        fov: 49,
+        position: new THREE.Vector3(0, 1.44, 1.42),
+        target: new THREE.Vector3(0, -0.02, -0.04),
       };
     }
-    // Option A: Heirloom Circular Oak Club Table angled vista showing warm indoor parlor backdrop above outer chair backs
+    if (isMobileLandscape) {
+      return {
+        fov: 41,
+        position: new THREE.Vector3(-0.10, 1.32, 1.38),
+        target: new THREE.Vector3(-0.08, 0.02, -0.05),
+      };
+    }
+    // Wide Desktop: frame the live 3D venue table & collector deck spread cleanly in the open right ~65% stage (clearing left game blades)!
+    const xShift = isWideDesktop ? -0.43 : 0;
     return {
-      fov: isMobileLandscape ? 42 : 41,
-      position: new THREE.Vector3(0, 1.24, 1.46),
-      target: new THREE.Vector3(0, 0.06, -0.08),
+      fov: 40,
+      position: new THREE.Vector3(xShift, 1.34, 1.38),
+      target: new THREE.Vector3(xShift * 0.92, 0.03, -0.06),
     };
   }
 
   if (cameraMode === 'topdown' || layoutMode === 'L2') {
-    // Option L2: Elevated 45° Tactile Tabletop Spread
+    // Option L2: Elevated ~52° Tactile Tabletop Spread
     if (isPortrait) {
       return {
-        fov: 50,
-        position: new THREE.Vector3(0, 1.72, 1.42),
-        target: new THREE.Vector3(0, 0.02, -0.06),
+        fov: 49,
+        position: new THREE.Vector3(0, 1.78, 1.30),
+        target: new THREE.Vector3(0, 0.01, -0.06),
       };
     }
     return {
       fov: isMobileLandscape ? 42 : 40,
-      position: new THREE.Vector3(0, 1.48, 1.32),
-      target: new THREE.Vector3(0, 0.04, -0.08),
+      position: new THREE.Vector3(0, 1.60, 1.18),
+      target: new THREE.Vector3(0, 0.01, -0.06),
     };
   }
 
-  // Option L3 (Adaptive Split-Focus Smart Camera) or Option L1 (First-Person Seated Cinema POV)
-  if (layoutMode === 'L3' && handFocused) {
-    // Auto-eases +12 deg steeper & zooms cleanly on hand touch / active turn pick!
+  if (layoutMode === 'L1') {
+    // Option L1: Grounded ~46°-47° Seated Parlor Gaze (never staring horizontally at the back wall!)
     if (isPortrait) {
       return {
-        fov: 48,
-        position: new THREE.Vector3(0, 1.56, 1.56),
-        target: new THREE.Vector3(0, 0.02, -0.05),
+        fov: 49,
+        position: new THREE.Vector3(0, 1.60, 1.38),
+        target: new THREE.Vector3(0, 0.02, -0.07),
       };
     }
     return {
-      fov: isMobileLandscape ? 41 : 39,
-      position: new THREE.Vector3(0, 1.32, 1.48),
-      target: new THREE.Vector3(0, 0.08, -0.08),
+      fov: isMobileLandscape ? 42 : 40,
+      position: new THREE.Vector3(0, 1.40, 1.26),
+      target: new THREE.Vector3(0, 0.03, -0.07),
     };
   }
 
-  // L1 Wide Room Vista Cinema POV
+  // Default L3: Stabilized Authentic ~48°-50° Seated Card-Player Gaze (zero 31° wall-staring yo-yo on rival turns or Old Maid!)
   if (isPortrait) {
     return {
-      fov: 50,
-      position: new THREE.Vector3(0, 1.38, 1.82),
-      target: new THREE.Vector3(0, 0.08, -0.10),
-    };
-  }
-  if (isMobileLandscape) {
-    return {
-      fov: 42,
-      position: new THREE.Vector3(0, 1.18, 1.62),
-      target: new THREE.Vector3(0, 0.14, -0.12),
+      fov: 48,
+      position: new THREE.Vector3(0, handFocused ? 1.70 : 1.66, handFocused ? 1.36 : 1.40),
+      target: new THREE.Vector3(0, 0.01, -0.06),
     };
   }
   return {
-    fov: 41,
-    position: new THREE.Vector3(0, 1.16, 1.58),
-    target: new THREE.Vector3(0, 0.14, -0.12),
+    fov: isMobileLandscape ? 41 : 39.5,
+    position: new THREE.Vector3(0, handFocused ? 1.50 : 1.46, handFocused ? 1.22 : 1.25),
+    target: new THREE.Vector3(0, 0.02, -0.07),
   };
+}
+
+function buildLobbyVenuePreviewState(
+  worldId: CanonicalWorldId,
+  deckId: CanonicalDeckId,
+  showCenterpieceCards = true,
+): TableSceneVisualState {
+  // Tasteful collector centerpiece on the open wide-desktop 3D venue table: neat stock stack + 4 fanned Aces!
+  const aces: Array<{ card: Card; ox: number; oz: number; oy: number; ry: number }> = showCenterpieceCards
+    ? [
+        { card: { id: 'clubs-14', suit: 'clubs', rank: 14 }, ox: 0.02, oz: 0.04, oy: 0.0014, ry: 0.24 },
+        { card: { id: 'diamonds-14', suit: 'diamonds', rank: 14 }, ox: 0.09, oz: 0.02, oy: 0.0030, ry: 0.09 },
+        { card: { id: 'hearts-14', suit: 'hearts', rank: 14 }, ox: 0.16, oz: 0.02, oy: 0.0046, ry: -0.07 },
+        { card: { id: 'spades-14', suit: 'spades', rank: 14 }, ox: 0.23, oz: 0.04, oy: 0.0062, ry: -0.22 },
+      ]
+    : [];
+  return {
+    gameId: 'go_fish',
+    worldId,
+    deckId,
+    isHumanTurn: false,
+    isHandFocusReady: false,
+    phase: 'playing',
+    pond: {
+      visible: showCenterpieceCards,
+      count: showCenterpieceCards ? 14 : 0,
+      style: 'neat_stock',
+      isClickable: false,
+      shimmer: false,
+      pebbleLabel: '',
+    },
+    centerCards: aces.map((a, idx) => ({
+      id: `lobby-ace-${idx}-${a.card.id}`,
+      card: a.card,
+      faceUp: true,
+      offsetX: a.ox,
+      offsetZ: a.oz,
+      offsetY: a.oy,
+      rotY: a.ry,
+      highlight: 'none',
+    })),
+    tableStacks: [],
+    rivals: [],
+    humanHand: [],
+    scorepad: {
+      gameTitle: 'The Classics',
+      subtitle: '',
+      rows: [],
+      footerPrompt: '',
+    },
+    coin: {
+      visible: false,
+      topLabel: '',
+      subLabel: '',
+      armed: false,
+      enabled: false,
+    },
+    canUndo: false,
+    canHint: false,
+  };
+}
+
+interface ActivePointerGesture {
+  pointerId: number;
+  isTouch: boolean;
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  startedAtMs: number;
+  mode:
+    | 'table_tap'
+    | 'mouse_card_press'
+    | 'touch_card_press'
+    | 'touch_scrub'
+    | 'dragging_card';
+  initialCardId?: string;
+  initialClickKey?: string;
+  initialSlotIndex?: number;
+  scrubbedClickKey?: string;
+  scrubbedCardId?: string;
+  wasAlreadyStaged?: boolean;
+  holdReorderLatched?: boolean;
+  lastHoverSlot?: number;
+  hadEnteredPlayZone?: boolean;
+  playZoneMaxClientY?: number;
+  holdTimer?: ReturnType<typeof setTimeout>;
 }
 
 export class ParlorTableStage implements TableStage {
@@ -212,7 +392,7 @@ export class ParlorTableStage implements TableStage {
   private hemiLight!: THREE.HemisphereLight;
   private keyDirLight!: THREE.DirectionalLight;
   private rimLight!: THREE.DirectionalLight;
-  private tableFillLight!: THREE.PointLight;
+  private tablePoolSpotLight!: THREE.SpotLight;
 
   private loader!: GLTFLoader;
   private pbrLibrary!: SurfacePbrLibrary;
@@ -235,22 +415,24 @@ export class ParlorTableStage implements TableStage {
   private handFocusLatched = false;
   private themeSeq = 0;
   private lastVisualState: TableSceneVisualState | null = null;
-  private diegeticCoachHint: string | null = null;
-  private keyboardFocusCaption: string | null = null;
   private rivalAnchors = new Map<string, { pos: THREE.Vector3; rotY: number }>();
 
-  private currentCamPos = new THREE.Vector3(0, 1.42, 1.08);
-  private currentCamTarget = new THREE.Vector3(0, 0.02, -0.04);
+  private stagedHandCard: StagedHandCardSelection | null = null;
+  private hoveredHandCard: StagedHandCardSelection | null = null;
+  private activeGesture: ActivePointerGesture | null = null;
+  private activeDropElement: HTMLElement | null = null;
+
+  private currentCamPos = new THREE.Vector3(0, 1.46, 1.24);
+  private currentCamTarget = new THREE.Vector3(0, 0.02, -0.07);
   private currentCamFov = 40;
   private desiredCamPose: CameraPose = {
     fov: 40,
-    position: new THREE.Vector3(0, 1.42, 1.08),
-    target: new THREE.Vector3(0, 0.02, -0.04),
+    position: new THREE.Vector3(0, 1.46, 1.24),
+    target: new THREE.Vector3(0, 0.02, -0.07),
   };
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
-  private pointerDownPos: { x: number; y: number } | null = null;
   private resizeObserver?: ResizeObserver;
   private rafId = 0;
   private clockStartMs = 0;
@@ -292,14 +474,14 @@ export class ParlorTableStage implements TableStage {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.02;
+    this.renderer.toneMappingExposure = 1.0;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.setSize(width, height, false);
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     this.renderer.domElement.style.display = 'block';
-    this.renderer.domElement.style.touchAction = 'manipulation';
+    this.renderer.domElement.style.touchAction = 'none';
 
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
@@ -327,36 +509,52 @@ export class ParlorTableStage implements TableStage {
     this.envRenderTarget = this.pmremGenerator.fromScene(roomEnv, 0.04);
     roomEnv.dispose();
     this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.30;
+    this.scene.environmentIntensity = 0.24;
 
     const world = getWorldDef(initialWorldId);
+    const canonicalWorld = resolveWorldId(initialWorldId);
+    const rig = VENUE_LIGHT_RIGS[canonicalWorld];
     this.scene.background = new THREE.Color(world.ambientGroundHex);
 
-    this.hemiLight = new THREE.HemisphereLight(world.ambientSkyHex, world.ambientGroundHex, 0.42);
+    this.hemiLight = new THREE.HemisphereLight(
+      world.ambientSkyHex,
+      world.ambientGroundHex,
+      rig.hemiIntensity,
+    );
     this.scene.add(this.hemiLight);
 
-    // Tight-frustum DirectionalLight (1024x1024 = 2.6mm/texel razor-sharp card & prop shadows!)
-    this.keyDirLight = new THREE.DirectionalLight(world.keyLightHex, world.keyLightIntensity);
-    this.keyDirLight.position.set(0.85, 2.55, 0.95);
+    this.keyDirLight = new THREE.DirectionalLight(world.keyLightHex, world.keyLightIntensity * 0.92);
+    this.keyDirLight.position.set(...rig.keyPos);
     this.keyDirLight.castShadow = true;
     this.keyDirLight.shadow.mapSize.set(1024, 1024);
     this.keyDirLight.shadow.camera.near = 0.4;
-    this.keyDirLight.shadow.camera.far = 5.5;
-    this.keyDirLight.shadow.camera.left = -1.25;
-    this.keyDirLight.shadow.camera.right = 1.25;
-    this.keyDirLight.shadow.camera.top = 1.15;
-    this.keyDirLight.shadow.camera.bottom = -1.15;
+    this.keyDirLight.shadow.camera.far = 6.2;
+    this.keyDirLight.shadow.camera.left = -1.35;
+    this.keyDirLight.shadow.camera.right = 1.35;
+    this.keyDirLight.shadow.camera.top = 1.25;
+    this.keyDirLight.shadow.camera.bottom = -1.65;
     this.keyDirLight.shadow.bias = -0.0005;
     this.keyDirLight.shadow.normalBias = 0.012;
     this.scene.add(this.keyDirLight);
 
-    this.rimLight = new THREE.DirectionalLight(world.accentLightHex, 0.55);
-    this.rimLight.position.set(-1.8, 1.7, -2.2);
+    this.rimLight = new THREE.DirectionalLight(world.accentLightHex, rig.rimIntensity);
+    this.rimLight.position.set(...rig.rimPos);
     this.scene.add(this.rimLight);
 
-    this.tableFillLight = new THREE.PointLight('#FFE8C2', 0.72, 3.8, 1.2);
-    this.tableFillLight.position.set(0.0, 0.92, 0.35);
-    this.scene.add(this.tableFillLight);
+    // Warm overhead Tabletop Pool SpotLight (chiaroscuro pool, zero central PointLight specular glare!)
+    this.tablePoolSpotLight = new THREE.SpotLight(
+      '#FFE5BC',
+      rig.poolIntensity,
+      4.8,
+      0.48,
+      0.86,
+      1.15,
+    );
+    this.tablePoolSpotLight.position.set(0, 2.30, -0.04);
+    this.tablePoolSpotLight.target.position.set(0, 0, -0.04);
+    this.tablePoolSpotLight.castShadow = false;
+    this.scene.add(this.tablePoolSpotLight);
+    this.scene.add(this.tablePoolSpotLight.target);
 
     this.loader = new GLTFLoader();
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
@@ -369,6 +567,7 @@ export class ParlorTableStage implements TableStage {
       maxAniso,
     );
     this.partnerManager = new LivingPartnerRigManager(this.scene);
+    this.partnerManager.setVisible(false);
     this.cardPool = new CardInstancedPool(this.scene, maxAniso);
     this.lobbyStage = new DiegeticLobbyStage(
       this.scene,
@@ -403,6 +602,77 @@ export class ParlorTableStage implements TableStage {
     this.startRenderLoop();
   }
 
+  private applyVenueLighting(worldId: WorldId): void {
+    const world = getWorldDef(worldId);
+    const canonical = resolveWorldId(worldId);
+    const rig = VENUE_LIGHT_RIGS[canonical];
+
+    this.scene.background = new THREE.Color(world.ambientGroundHex);
+    this.hemiLight.color.set(world.ambientSkyHex);
+    this.hemiLight.groundColor.set(world.ambientGroundHex);
+    this.hemiLight.intensity = rig.hemiIntensity;
+
+    this.keyDirLight.color.set(world.keyLightHex);
+    this.keyDirLight.intensity = world.keyLightIntensity * 0.92;
+    this.keyDirLight.position.set(...rig.keyPos);
+
+    this.rimLight.color.set(world.accentLightHex);
+    this.rimLight.intensity = rig.rimIntensity;
+    this.rimLight.position.set(...rig.rimPos);
+
+    const poolTint = new THREE.Color('#FFE5BC').lerp(new THREE.Color(world.keyLightHex), 0.35);
+    this.tablePoolSpotLight.color.copy(poolTint);
+    this.tablePoolSpotLight.intensity = rig.poolIntensity;
+  }
+
+  /**
+   * Hides legacy microscopic off-screen 3D text props (DiegeticScorepad*, DiegeticLoupe*, DiegeticEraser*,
+   * DiegeticHookCoin*, promptMesh) after GLB load without modifying TableRegistry.ts!
+   */
+  private hideRetiredDiegeticTableProps(hidePebble = false): void {
+    if (!this.scene) return;
+    this.worldController.updateDiegeticCoachAndPrompt(null, '');
+    this.scene.traverse((obj) => {
+      if (
+        /^(DiegeticScorepad|DiegeticLoupe|DiegeticEraser|DiegeticHookCoin)/i.test(obj.name) ||
+        (hidePebble && /^DiegeticPondPebble/i.test(obj.name))
+      ) {
+        obj.visible = false;
+      }
+      const hitKind = obj.userData?.diegeticControlHit as DiegeticControlHit | undefined;
+      if (
+        hitKind === 'scorepad' ||
+        hitKind === 'eraser_undo' ||
+        hitKind === 'brass_loupe' ||
+        hitKind === 'hook_coin' ||
+        (hidePebble && hitKind === 'pond_pebble')
+      ) {
+        obj.visible = false;
+      }
+    });
+  }
+
+  private syncLobbyPreviewCards(): void {
+    if (!this.isLobbyView || !this.cardPool || !this.camera || !this.container) return;
+    const w = Math.max(320, this.container.clientWidth || window.innerWidth);
+    const h = Math.max(240, this.container.clientHeight || window.innerHeight);
+    const canonicalWorld = resolveWorldId(this.activeWorldId);
+    const canonicalDeck = resolveDeckId(this.activeDeckId);
+    const isPortrait = w / h < 0.85;
+    const isWideDesktop = w >= 960 && h >= 540;
+
+    // [V3] Always hide indoor chair backrests while Start Screen hub is active
+    this.worldController.syncSeatBackVisibility(0, isPortrait, true);
+    this.worldController.updatePebbleControl(false, '');
+    this.hideRetiredDiegeticTableProps(true);
+
+    this.cardPool.setViewportAndFocus(w, h, false);
+    this.cardPool.syncVisualState(
+      buildLobbyVenuePreviewState(canonicalWorld, canonicalDeck, isWideDesktop),
+      this.camera,
+    );
+  }
+
   public async applyTheme(options: {
     worldId: WorldId;
     deckId: DeckId;
@@ -419,13 +689,7 @@ export class ParlorTableStage implements TableStage {
     if (options.customBackDataUrl !== undefined) this.customBackUrl = options.customBackDataUrl;
     if (options.equippedTrimId !== undefined) this.equippedTrimId = options.equippedTrimId;
 
-    const world = getWorldDef(options.worldId);
-    this.scene.background = new THREE.Color(world.ambientGroundHex);
-    this.hemiLight.color.set(world.ambientSkyHex);
-    this.hemiLight.groundColor.set(world.ambientGroundHex);
-    this.keyDirLight.color.set(world.keyLightHex);
-    this.keyDirLight.intensity = world.keyLightIntensity;
-    this.rimLight.color.set(world.accentLightHex);
+    this.applyVenueLighting(options.worldId);
 
     const [atlasTex] = await Promise.all([
       this.atlasComposer.ensureDeckAtlas(options.deckId, {
@@ -439,10 +703,7 @@ export class ParlorTableStage implements TableStage {
 
     if (this.disposed || seq !== this.themeSeq) return;
     this.cardPool.setAtlasTexture(atlasTex, this.atlasComposer);
-    this.lobbyStage.setContextPreview(
-      options.partnerPreviewId ?? 'barnaby',
-      options.worldId,
-    );
+    this.hideRetiredDiegeticTableProps(this.isLobbyView);
 
     if (this.isLobbyView) {
       this.syncStageVisibility();
@@ -453,35 +714,99 @@ export class ParlorTableStage implements TableStage {
 
   private syncStageVisibility(): void {
     if (!this.container) return;
-    const w = Math.max(320, this.container.clientWidth || window.innerWidth);
-    const h = Math.max(240, this.container.clientHeight || window.innerHeight);
-    const isPortrait = w / h < 0.85;
 
-    this.lobbyStage.setVisible(this.isLobbyView);
-    this.lobbyStage.applyViewportMode(isPortrait);
+    // Retire tilted 3D lobby plaques & floating 2.5D animal cutouts permanently:
+    // StartScreenHub renders upright fine-press blades directly over the live active 3D venue table!
+    this.lobbyStage.setVisible(false);
+    this.partnerManager.setVisible(false);
 
-    this.worldController.setTableVisible(!this.isLobbyView);
-    this.partnerManager.setVisible(!this.isLobbyView);
-    this.cardPool.setVisible(!this.isLobbyView);
-
-    if (this.isLobbyView) {
-      // Indoor Heirloom Oak Club Table & Fireside Hearth Tray always pair with warm indoor mahogany parquet + parlor rug (never outdoor flagstones!)
-      this.worldController.setFloorWorldOverride('conservatory_hearth');
-      this.worldController.setBackdropOverride(
-        isPortrait
-          ? './art/backdrops/hearth_lobby.webp'
-          : './art/backdrops/conservatory_hearth.webp',
-      );
-    } else {
-      this.worldController.setFloorWorldOverride(null);
-      this.worldController.setBackdropOverride(getWorldDef(this.activeWorldId).backdropPath);
-    }
+    this.worldController.setTableVisible(true);
+    this.worldController.setFloorWorldOverride(null);
+    this.worldController.setBackdropOverride(getWorldDef(this.activeWorldId).backdropPath);
+    this.cardPool.setVisible(true);
 
     this.updateDesiredCameraPose();
+    if (this.isLobbyView) {
+      this.syncLobbyPreviewCards();
+    } else {
+      this.hideRetiredDiegeticTableProps(false);
+    }
   }
 
-  public syncVisualState(state: TableSceneVisualState): void {
+  private reconcileStagedCardAndCustomOrder(state: TableSceneVisualState): TableSceneVisualState {
+    // Authoritatively sync custom hand order with MultiGameController when telemetry is present
+    if (state.hasCustomHandOrder === false) {
+      if (this.cardPool.getCustomHandOrder() !== null) {
+        this.cardPool.setCustomHandOrder(null);
+      }
+    } else if (
+      state.hasCustomHandOrder === true &&
+      Array.isArray(state.customHandOrder) &&
+      state.customHandOrder.length > 0
+    ) {
+      const curOrder = this.cardPool.getCustomHandOrder();
+      if (
+        !curOrder ||
+        curOrder.length !== state.customHandOrder.length ||
+        curOrder.some((id, idx) => id !== state.customHandOrder![idx])
+      ) {
+        this.cardPool.setCustomHandOrder([...state.customHandOrder]);
+      }
+    } else {
+      // Standalone fallback when TableSceneVisualState omits hasCustomHandOrder
+      const existingOrder = this.cardPool.getCustomHandOrder();
+      if (existingOrder && existingOrder.length > 0 && state.humanHand.length > 1) {
+        const liveIds = new Set(state.humanHand.map((h) => h.card.id));
+        const kept = existingOrder.filter((id) => liveIds.has(id));
+        if (kept.length > 0) {
+          const keptSet = new Set(kept);
+          for (const h of state.humanHand) {
+            if (!keptSet.has(h.card.id)) {
+              kept.push(h.card.id);
+              keptSet.add(h.card.id);
+            }
+          }
+          if (kept.length !== existingOrder.length || kept.some((id, i) => id !== existingOrder[i])) {
+            this.cardPool.setCustomHandOrder(kept);
+          }
+        }
+      }
+    }
+
+    if (
+      this.hoveredHandCard &&
+      !state.humanHand.some((h) => h.card.id === this.hoveredHandCard!.cardId)
+    ) {
+      this.setHoveredHandCard(null);
+    }
+
+    // Clear staged touch selection if card left hand or round ended
+    if (this.stagedHandCard) {
+      const match = state.humanHand.find(
+        (h) =>
+          h.card.id === this.stagedHandCard!.cardId ||
+          h.clickKey === this.stagedHandCard!.clickKey,
+      );
+      if (!match || state.phase === 'hand_over' || state.phase === 'match_over') {
+        this.stagedHandCard = null;
+        this.callbacks.onStagedHandCardChange?.(null);
+      } else if (!match.isSelected) {
+        // Visually lift & frame the staged touch card in 3D hand without mutating game engine state
+        return {
+          ...state,
+          humanHand: state.humanHand.map((h) =>
+            h.card.id === match.card.id ? { ...h, isSelected: true } : h,
+          ),
+        };
+      }
+    }
+
+    return state;
+  }
+
+  public syncVisualState(rawState: TableSceneVisualState): void {
     if (this.disposed) return;
+    const state = this.reconcileStagedCardAndCustomOrder(rawState);
     this.lastVisualState = state;
     if (this.isLobbyView) {
       this.isLobbyView = false;
@@ -490,20 +815,25 @@ export class ParlorTableStage implements TableStage {
 
     const canonicalWorld = resolveWorldId(this.activeWorldId);
     const rivalCount = Math.max(1, Math.min(3, state.rivals.length)) as 1 | 2 | 3;
+    const hasExplicitCompass = state.rivals.some((r) => Boolean(r.seatCompass ?? r.compass));
+    const northSeatOccupied = hasExplicitCompass
+      ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north')
+      : state.rivals.length === 1 || state.rivals.length >= 3;
+    const seatBackRivalCount = northSeatOccupied ? (state.rivals.length >= 3 ? 3 : 1) : 2;
     const w0 = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h0 = Math.max(240, this.container.clientHeight || window.innerHeight);
     const isPortrait0 = w0 / h0 < 0.85;
-    this.worldController.syncSeatBackVisibility(state.rivals.length, isPortrait0);
+    this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait0, false);
 
-    // Fetch exact seat poses from TABLE_WORLD_SPECS via worldController
     const posesPromise = this.worldController.setWorld(canonicalWorld);
     void posesPromise.then((spec) => {
       if (this.disposed || this.isLobbyView) return;
       const w = Math.max(320, this.container.clientWidth || window.innerWidth);
       const h = Math.max(240, this.container.clientHeight || window.innerHeight);
       const isPortrait = w / h < 0.85;
-      this.worldController.syncSeatBackVisibility(state.rivals.length, isPortrait);
+      this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait, false);
       const seatPoses = this.worldController.getSeatsForViewport(spec, rivalCount, isPortrait);
+      this.partnerManager.setVisible(false);
       this.rivalAnchors = this.partnerManager.syncRivals(
         state.rivals,
         seatPoses,
@@ -511,68 +841,109 @@ export class ParlorTableStage implements TableStage {
         isPortrait,
       );
       this.cardPool.setRivalHandAnchors(this.rivalAnchors);
-      const activeHint = this.keyboardFocusCaption
-        ? `FOCUS: ${this.keyboardFocusCaption}`
-        : this.diegeticCoachHint;
-      const turnPrompt = state.diegeticPrompt ?? '';
-      this.worldController.updateDiegeticCoachAndPrompt(activeHint, turnPrompt);
-      this.worldController.updateScorepadTexture(state.scorepad);
-      this.worldController.updatePebbleControl(state.pond.visible, state.pond.pebbleLabel);
-      this.worldController.updateCoinControl(state.coin);
+      this.worldController.updatePebbleControl(
+        state.pond.visible && state.gameId !== 'classic_war',
+        state.pond.pebbleLabel,
+      );
+      this.worldController.updateCoinControl({ ...state.coin, visible: false });
+      this.hideRetiredDiegeticTableProps(false);
 
-      // Option L3 Smart Camera Focus: focus gently when human has selected/active hand interaction
-      const shouldFocus = this.layoutMode === 'L3' && (this.handFocusLatched || state.isHandFocusReady);
+      const shouldFocus =
+        this.layoutMode === 'L3' && (this.handFocusLatched || state.isHandFocusReady);
       this.cardPool.setViewportAndFocus(w, h, shouldFocus);
       this.updateDesiredCameraPose();
       this.cardPool.syncVisualState(state, this.camera);
     });
   }
 
-  public setDiegeticCoachHint(hint: string | null): void {
-    this.diegeticCoachHint = hint;
-    if (!this.isLobbyView && this.lastVisualState) {
-      const activeHint = this.keyboardFocusCaption
-        ? `FOCUS: ${this.keyboardFocusCaption}`
-        : this.diegeticCoachHint;
-      this.worldController.updateDiegeticCoachAndPrompt(
-        activeHint,
-        this.lastVisualState.diegeticPrompt ?? '',
-      );
-      this.worldController.updateScorepadTexture(this.lastVisualState.scorepad);
-    }
+  public setDiegeticCoachHint(_hint: string | null): void {
+    // Structured >= 14px Coach Reasoning Popover in ParlorTableChrome replaces tiny 3D tabletop text slip
+    this.worldController?.updateDiegeticCoachAndPrompt(null, '');
   }
 
   public setKeyboardFocusCue(cue: KeyboardFocusCue | null): void {
-    if (!cue) {
-      this.keyboardFocusCaption = null;
-      this.lobbyStage?.setKeyboardFocusedAction(null);
+    if (!cue || cue.scope === 'lobby') {
       this.cardPool?.setKeyboardFocusedTarget(null);
       this.worldController?.setKeyboardFocusedControl(null);
-      if (!this.isLobbyView && this.lastVisualState) {
-        this.worldController.updateDiegeticCoachAndPrompt(
-          this.diegeticCoachHint,
-          this.lastVisualState.diegeticPrompt ?? '',
-        );
-      }
       return;
     }
+    this.cardPool.setKeyboardFocusedTarget(cue.cardTarget ?? null);
+    this.worldController.setKeyboardFocusedControl(
+      cue.diegeticControl === 'pond_pebble' ? 'pond_pebble' : null,
+    );
+  }
 
-    this.keyboardFocusCaption = cue.label;
-    if (cue.scope === 'lobby') {
-      this.lobbyStage.setKeyboardFocusedAction(cue.lobbyAction ?? null);
-      this.cardPool.setKeyboardFocusedTarget(null);
-      this.worldController.setKeyboardFocusedControl(null);
-    } else {
-      this.lobbyStage.setKeyboardFocusedAction(null);
-      this.cardPool.setKeyboardFocusedTarget(cue.cardTarget ?? null);
-      this.worldController.setKeyboardFocusedControl(cue.diegeticControl ?? null);
-      if (this.lastVisualState) {
-        this.worldController.updateDiegeticCoachAndPrompt(
-          `FOCUS: ${cue.label}`,
-          this.lastVisualState.diegeticPrompt ?? '',
-        );
+  public setDimUnplayableCards(enabled: boolean): void {
+    this.cardPool?.setDimUnplayableCards(enabled);
+  }
+
+  public setCustomHandOrder(orderedCardIds: string[] | null): void {
+    this.cardPool?.setCustomHandOrder(orderedCardIds);
+  }
+
+  public getCustomHandOrder(): string[] | null {
+    return this.cardPool?.getCustomHandOrder() ?? null;
+  }
+
+  public getStagedHandCard(): StagedHandCardSelection | null {
+    return this.stagedHandCard ? { ...this.stagedHandCard } : null;
+  }
+
+  public clearStagedHandCard(): void {
+    const hadStaged = Boolean(this.stagedHandCard);
+    this.stagedHandCard = null;
+    this.cardPool?.setHoveredHandKey(this.hoveredHandCard?.cardId ?? null);
+    if (hadStaged) {
+      this.callbacks.onStagedHandCardChange?.(null);
+    }
+    if (this.lastVisualState && !this.isLobbyView) {
+      this.cardPool?.syncVisualState(this.lastVisualState, this.camera);
+    }
+  }
+
+  private setHoveredHandCard(next: StagedHandCardSelection | null): void {
+    const changed =
+      this.hoveredHandCard?.cardId !== next?.cardId ||
+      this.hoveredHandCard?.clickKey !== next?.clickKey;
+    this.hoveredHandCard = next ? { ...next } : null;
+    if (changed) {
+      this.callbacks.onHoverHandCardChange?.(this.hoveredHandCard ? { ...this.hoveredHandCard } : null);
+    }
+  }
+
+  private setStagedHandCard(next: StagedHandCardSelection | null): void {
+    const changed =
+      this.stagedHandCard?.clickKey !== next?.clickKey ||
+      this.stagedHandCard?.cardId !== next?.cardId;
+    this.stagedHandCard = next ? { ...next } : null;
+    if (changed) {
+      this.callbacks.onStagedHandCardChange?.(this.getStagedHandCard());
+      if (this.lastVisualState && !this.isLobbyView) {
+        const decorated = this.reconcileStagedCardAndCustomOrder(this.lastVisualState);
+        this.cardPool?.syncVisualState(decorated, this.camera);
       }
     }
+  }
+
+  public triggerCardRejectShake(cardId: string, durationMs?: number): void {
+    // [G4] Never leave a rejected illegal card persistently staged or elevated ~30px!
+    if (this.stagedHandCard?.cardId === cardId || this.stagedHandCard?.clickKey === cardId) {
+      this.stagedHandCard = null;
+      this.callbacks.onStagedHandCardChange?.(null);
+    }
+    if (this.hoveredHandCard?.cardId === cardId || this.hoveredHandCard?.clickKey === cardId) {
+      this.setHoveredHandCard(null);
+    }
+    this.cardPool?.setHoveredHandKey(this.stagedHandCard?.cardId ?? null);
+    this.cardPool?.triggerCardRejectShake(cardId, durationMs);
+  }
+
+  public triggerTrickSweepToSeat(
+    cardIds: string[],
+    seatDir: SeatCompassDirection,
+    durationMs = 400,
+  ): void {
+    this.cardPool?.triggerTrickSweepToSeat(cardIds, seatDir, durationMs);
   }
 
   public triggerCardFlight(
@@ -589,9 +960,17 @@ export class ParlorTableStage implements TableStage {
       if (ep === 'meld_right') return new THREE.Vector3(0.42, 0.02, 0.04);
       if (ep === 'human') return new THREE.Vector3(0, 0.25, 0.58);
       const anchor = this.rivalAnchors.get(ep.rivalId);
-      return anchor ? anchor.pos.clone().add(new THREE.Vector3(0, 0.06, 0)) : new THREE.Vector3(0, 0.14, -0.45);
+      return anchor
+        ? anchor.pos.clone().add(new THREE.Vector3(0, 0.06, 0))
+        : new THREE.Vector3(0, 0.14, -0.45);
     };
-    this.cardPool.triggerFlight(card, faceUp, resolveEndpoint(from), resolveEndpoint(to), durationMs);
+    this.cardPool.triggerFlight(
+      card,
+      faceUp,
+      resolveEndpoint(from),
+      resolveEndpoint(to),
+      durationMs,
+    );
   }
 
   public setLayoutMode(mode: LayoutMode): void {
@@ -614,13 +993,17 @@ export class ParlorTableStage implements TableStage {
     if (this.isLobbyView === isLobby) return;
     this.isLobbyView = isLobby;
     this.handFocusLatched = false;
+    this.stagedHandCard = null;
+    this.setHoveredHandCard(null);
+    this.cancelActiveGesture();
+    if (isLobby) {
+      this.lastVisualState = null;
+    }
     this.syncStageVisibility();
   }
 
-  public async triggerLobbyDealFlight(gameId: GameId = 'go_fish'): Promise<void> {
-    if (!this.isLobbyView) return;
-    this.lobbyStage.triggerDealOpenAnimation(gameId, 650);
-    await new Promise((resolve) => setTimeout(resolve, 650));
+  public async triggerLobbyDealFlight(_gameId: GameId = 'go_fish'): Promise<void> {
+    // 1-tap instant deal: camera glides smoothly over 380ms directly onto the live seated venue table with zero black cut!
   }
 
   public setQualityTier(tier: QualityTier): void {
@@ -638,6 +1021,42 @@ export class ParlorTableStage implements TableStage {
     return this.cardPool.getHandCardScreenBounds(this.camera, rect);
   }
 
+  public getTableStackScreenBounds(): TableStackScreenBound[] {
+    if (!this.renderer || !this.camera || !this.cardPool || this.isLobbyView) return [];
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    return this.cardPool.getTableStackScreenBounds(this.camera, rect);
+  }
+
+  public getSceneVisibilitySnapshot(): {
+    seatBackCenter: boolean;
+    seatBackLeft: boolean;
+    seatBackRight: boolean;
+    passEnvelopeVisible: boolean;
+  } {
+    let seatBackCenter = false;
+    let seatBackLeft = false;
+    let seatBackRight = false;
+    let passEnvelopeVisible = false;
+    this.scene?.traverse((obj) => {
+      if (obj.name === 'SeatBack_Center') seatBackCenter = obj.visible;
+      else if (obj.name === 'SeatBack_Left') seatBackLeft = obj.visible;
+      else if (obj.name === 'SeatBack_Right') seatBackRight = obj.visible;
+      else if (obj.name === 'PassEnvelopeLabel') {
+        passEnvelopeVisible = Boolean(obj.parent?.visible && obj.visible);
+      }
+    });
+    return {
+      seatBackCenter,
+      seatBackLeft,
+      seatBackRight,
+      passEnvelopeVisible,
+    };
+  }
+
+  public getBackdropState(): { url: string; isFallback: boolean } {
+    return this.worldController?.getBackdropState() ?? { url: '', isFallback: false };
+  }
+
   public getPerfTelemetry(): ClassicsPerfTelemetry {
     return { ...this.lastTelemetry };
   }
@@ -650,6 +1069,36 @@ export class ParlorTableStage implements TableStage {
     this.camera.updateMatrixWorld(true);
 
     const out: Array<{ kind: string; id: string; x: number; y: number }> = [];
+
+    if (this.isLobbyView) {
+      // Return exact screen centers of upright StartScreenHub blades & utility tabs
+      document.querySelectorAll<HTMLElement>('[data-game-id]').forEach((el) => {
+        const gid = el.dataset.gameId;
+        const r = el.getBoundingClientRect();
+        if (gid && r.width > 2 && r.height > 2) {
+          out.push({
+            kind: 'lobby_game',
+            id: gid,
+            x: Math.round(r.left + r.width * 0.5),
+            y: Math.round(r.top + r.height * 0.5),
+          });
+        }
+      });
+      document.querySelectorAll<HTMLElement>('[data-lobby-util]').forEach((el) => {
+        const uid = el.dataset.lobbyUtil;
+        const r = el.getBoundingClientRect();
+        if (uid && r.width > 2 && r.height > 2) {
+          out.push({
+            kind: 'lobby_utility',
+            id: uid,
+            x: Math.round(r.left + r.width * 0.5),
+            y: Math.round(r.top + r.height * 0.5),
+          });
+        }
+      });
+      return out;
+    }
+
     const wp = new THREE.Vector3();
     const projectObj = (obj: THREE.Object3D, kind: string, id: string) => {
       if (!obj.visible) return;
@@ -661,33 +1110,26 @@ export class ParlorTableStage implements TableStage {
       out.push({ kind, id, x: Math.round(x), y: Math.round(y) });
     };
 
-    if (this.isLobbyView) {
-      for (const obj of this.lobbyStage.getRaycastProxies()) {
-        const act = obj.userData.lobbyHitAction as LobbyHitAction | undefined;
-        if (!act) continue;
-        if (act.kind === 'game') {
-          projectObj(obj, 'lobby_game', act.gameId);
-        } else if (act.kind === 'box_deal') {
-          projectObj(obj, 'lobby_box_deal', act.gameId);
-        } else {
-          projectObj(obj, 'lobby_utility', act.utilityId);
-        }
-      }
-      return out;
-    }
-
     for (const obj of this.cardPool.getRaycastProxies()) {
       const cp = obj.userData.cardHitProxy as CardHitProxy | undefined;
       if (cp) projectObj(obj, cp.kind, cp.key);
     }
     for (const obj of this.worldController.getControlRaycastProxies()) {
       const dc = obj.userData.diegeticControlHit as DiegeticControlHit | undefined;
-      if (dc) projectObj(obj, 'diegetic_control', dc);
+      if (dc === 'pond_pebble') projectObj(obj, 'diegetic_control', dc);
     }
-    for (const obj of this.partnerManager.getRaycastProxies()) {
-      const rid = obj.userData.rivalSeatHitId as string | undefined;
-      if (rid) projectObj(obj, 'rival_seat', rid);
-    }
+    document.querySelectorAll<HTMLElement>('[data-rival-seat]').forEach((el) => {
+      const rid = el.dataset.rivalSeat;
+      const r = el.getBoundingClientRect();
+      if (rid && r.width > 2 && r.height > 2) {
+        out.push({
+          kind: 'rival_seat',
+          id: rid,
+          x: Math.round(r.left + r.width * 0.5),
+          y: Math.round(r.top + r.height * 0.5),
+        });
+      }
+    });
     return out;
   }
 
@@ -709,6 +1151,16 @@ export class ParlorTableStage implements TableStage {
       this.isLobbyView,
     );
     this.camera.aspect = w / h;
+    if (this.isLobbyView) {
+      this.camera.clearViewOffset();
+    } else {
+      // Shift optical frustum upward so every foreground 3D hand card clears the 56px bottom Thumb Console
+      // AND the portrait Human Player Ledger Pill above the console with 0px card-face overlap!
+      const isPortrait = w / h < 0.85 && h >= 540;
+      const viewOffsetPx =
+        h < 440 ? 52 : isPortrait ? 88 : TABLE_CONSOLE_VIEW_OFFSET_Y_PX;
+      this.camera.setViewOffset(w, h, 0, viewOffsetPx, w, h);
+    }
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
@@ -720,99 +1172,495 @@ export class ParlorTableStage implements TableStage {
     }
   };
 
+  // ==========================================================================
+  // POINTER-CAPTURE HAND GESTURE STATE MACHINE (TOUCH SCRUB, REORDER & FLICK)
+  // ==========================================================================
+
+  private findHandCardFromScreenPoint(
+    clientX: number,
+    clientY: number,
+  ): { clickKey: string; cardId: string; slotIndex: number } | null {
+    const hit = this.pickSceneHit(clientX, clientY);
+    if (hit?.cardProxy?.kind === 'hand_card' && hit.cardProxy.cardId) {
+      return {
+        clickKey: hit.cardProxy.key,
+        cardId: hit.cardProxy.cardId,
+        slotIndex: hit.cardProxy.slotIndex ?? 0,
+      };
+    }
+
+    // Fallback to exact 2D screen bounds for smooth horizontal thumb-scrubbing across neighbor gaps
+    const bounds = this.getHandCardScreenBounds();
+    if (bounds.length === 0) return null;
+    let bestIdx = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < bounds.length; i += 1) {
+      const b = bounds[i];
+      if (clientY < b.minY - 22 || clientY > b.maxY + 22) continue;
+      if (clientX >= b.minX && clientX <= b.maxX) {
+        bestIdx = i;
+        bestDist = 0;
+      } else {
+        const d = Math.min(Math.abs(clientX - b.minX), Math.abs(clientX - b.maxX));
+        if (d < 18 && d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+    }
+    if (bestIdx >= 0) {
+      const b = bounds[bestIdx];
+      return { clickKey: b.clickKey, cardId: b.cardId, slotIndex: bestIdx };
+    }
+    return null;
+  }
+
+  private findVisualHandEntry(clickKey: string, cardId?: string): VisualHandCard | undefined {
+    if (!this.lastVisualState) return undefined;
+    return this.lastVisualState.humanHand.find(
+      (h) => (cardId && h.card.id === cardId) || h.clickKey === clickKey,
+    );
+  }
+
+  private findDomDropTarget(clientX: number, clientY: number): {
+    el: HTMLElement;
+    kind: 'rival' | 'knock';
+    rivalId?: string;
+  } | null {
+    if (typeof document === 'undefined') return null;
+    const knockEl = document.querySelector<HTMLElement>('[data-drop-knock]');
+    if (knockEl) {
+      const r = knockEl.getBoundingClientRect();
+      if (
+        r.width > 0 &&
+        clientX >= r.left - 10 &&
+        clientX <= r.right + 10 &&
+        clientY >= r.top - 10 &&
+        clientY <= r.bottom + 10
+      ) {
+        return { el: knockEl, kind: 'knock' };
+      }
+    }
+
+    const rivalEls = document.querySelectorAll<HTMLElement>('[data-drop-rival]');
+    for (const el of rivalEls) {
+      const r = el.getBoundingClientRect();
+      if (
+        r.width > 0 &&
+        clientX >= r.left - 10 &&
+        clientX <= r.right + 10 &&
+        clientY >= r.top - 10 &&
+        clientY <= r.bottom + 10
+      ) {
+        return { el, kind: 'rival', rivalId: el.dataset.dropRival };
+      }
+    }
+    return null;
+  }
+
+  private setDropHoverElement(el: HTMLElement | null): void {
+    if (this.activeDropElement === el) return;
+    this.activeDropElement?.classList.remove('is-drop-hover');
+    this.activeDropElement = el;
+    this.activeDropElement?.classList.add('is-drop-hover');
+  }
+
+  private cancelActiveGesture(): void {
+    if (this.activeGesture?.holdTimer) {
+      clearTimeout(this.activeGesture.holdTimer);
+    }
+    this.activeGesture = null;
+    this.setDropHoverElement(null);
+    this.cardPool?.setDraggedHandCard(null);
+  }
+
+  private shouldTouchBypassStaging(hc: VisualHandCard): boolean {
+    const st = this.lastVisualState;
+    if (!st) return true;
+    // 1. Illegal / unplayable card taps immediately shake & explain the rule!
+    if (!hc.isPlayable) return true;
+    // 2. 1-card Classic Flip War flips immediately on 1st tap
+    if (st.gameId === 'classic_war' && st.humanHand.length <= 1) return true;
+    // 3. Hearts Pass-3 phase toggles card selection (0..3) directly on 1st tap
+    if (st.gameId === 'hearts' && st.phase === 'passing_cards') return true;
+    return false;
+  }
+
   private readonly onPointerDown = (e: PointerEvent): void => {
-    this.pointerDownPos = { x: e.clientX, y: e.clientY };
-  };
+    if (this.disposed || this.isLobbyView) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
 
-  private readonly onPointerMove = (e: PointerEvent): void => {
-    if (this.disposed) return;
-    const hit = this.pickSceneHit(e.clientX, e.clientY);
-    this.renderer.domElement.style.cursor = hit ? 'pointer' : 'default';
+    this.cancelActiveGesture();
 
-    if (this.isLobbyView) {
-      this.lobbyStage.setHoveredAction(hit?.lobbyAction ?? null);
+    try {
+      this.renderer.domElement.setPointerCapture(e.pointerId);
+    } catch {
+      // Synthetic pointer events in headless tests may omit active pointerId capture
+    }
+
+    const isTouch = e.pointerType !== 'mouse';
+    const handHit = this.findHandCardFromScreenPoint(e.clientX, e.clientY);
+
+    if (handHit) {
+      const wasAlreadyStaged =
+        this.stagedHandCard !== null && this.stagedHandCard.cardId === handHit.cardId;
+
+      const bounds = this.getHandCardScreenBounds();
+      const hasMultipleRows = bounds.some((b) => b.row > 0);
+      const row0Bounds = hasMultipleRows ? bounds.filter((b) => b.row === 0) : [];
+      const row0TopY =
+        row0Bounds.length > 0 ? Math.min(...row0Bounds.map((b) => b.minY)) : undefined;
+      const playZoneMaxClientY =
+        row0TopY !== undefined
+          ? Math.min(row0TopY - 10, e.clientY + PLAY_ZONE_DRAG_UP_THRESHOLD_PX)
+          : e.clientY + PLAY_ZONE_DRAG_UP_THRESHOLD_PX;
+
+      const gesture: ActivePointerGesture = {
+        pointerId: e.pointerId,
+        isTouch,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastY: e.clientY,
+        startedAtMs: performance.now(),
+        mode: isTouch ? 'touch_card_press' : 'mouse_card_press',
+        initialCardId: handHit.cardId,
+        initialClickKey: handHit.clickKey,
+        initialSlotIndex: handHit.slotIndex,
+        scrubbedClickKey: handHit.clickKey,
+        scrubbedCardId: handHit.cardId,
+        wasAlreadyStaged,
+        holdReorderLatched: false,
+        lastHoverSlot: handHit.slotIndex,
+        hadEnteredPlayZone: false,
+        playZoneMaxClientY,
+      };
+
+      this.handFocusLatched = true;
+      this.cardPool.setHoveredHandKey(handHit.cardId);
+      this.cardPool.setHoveredBlindSlot(null);
+
+      if (isTouch && !wasAlreadyStaged) {
+        // Holding stationary for 175ms latches horizontal grab-to-reorder without treating a slow 1st tap as a 2nd-tap commit!
+        gesture.holdTimer = setTimeout(() => {
+          if (
+            this.activeGesture === gesture &&
+            gesture.mode === 'touch_card_press' &&
+            gesture.initialCardId
+          ) {
+            gesture.holdReorderLatched = true;
+          }
+        }, TOUCH_HOLD_REORDER_MS);
+      }
+
+      this.activeGesture = gesture;
       return;
     }
 
-    if (hit?.cardProxy?.kind === 'hand_card') {
-      this.cardPool.setHoveredHandKey(hit.cardProxy.key);
-      this.cardPool.setHoveredBlindSlot(null);
-    } else if (hit?.cardProxy?.kind === 'rival_blind_slot' && hit.cardProxy.rivalId !== undefined && hit.cardProxy.slotIndex !== undefined) {
-      this.cardPool.setHoveredHandKey(null);
-      this.cardPool.setHoveredBlindSlot({
-        rivalId: hit.cardProxy.rivalId,
-        slotIndex: hit.cardProxy.slotIndex,
+    this.activeGesture = {
+      pointerId: e.pointerId,
+      isTouch,
+      startX: e.clientX,
+      startY: e.clientY,
+      lastX: e.clientX,
+      lastY: e.clientY,
+      startedAtMs: performance.now(),
+      mode: 'table_tap',
+    };
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (this.disposed || this.isLobbyView) return;
+
+    const g = this.activeGesture;
+    if (!g) {
+      // Hover inspection (Mouse only): highlight exact cardId & emit live preview!
+      if (e.pointerType === 'mouse') {
+        const hit = this.pickSceneHit(e.clientX, e.clientY);
+        this.renderer.domElement.style.cursor = hit ? 'pointer' : 'default';
+        if (hit?.cardProxy?.kind === 'hand_card' && hit.cardProxy.cardId) {
+          this.cardPool.setHoveredHandKey(hit.cardProxy.cardId);
+          this.cardPool.setHoveredBlindSlot(null);
+          this.setHoveredHandCard({
+            clickKey: hit.cardProxy.key,
+            cardId: hit.cardProxy.cardId,
+          });
+        } else if (
+          hit?.cardProxy?.kind === 'rival_blind_slot' &&
+          hit.cardProxy.rivalId !== undefined &&
+          hit.cardProxy.slotIndex !== undefined
+        ) {
+          this.cardPool.setHoveredHandKey(
+            this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
+          );
+          this.cardPool.setHoveredBlindSlot({
+            rivalId: hit.cardProxy.rivalId,
+            slotIndex: hit.cardProxy.slotIndex,
+          });
+          this.setHoveredHandCard(null);
+        } else {
+          this.cardPool.setHoveredHandKey(
+            this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
+          );
+          this.cardPool.setHoveredBlindSlot(null);
+          this.setHoveredHandCard(null);
+        }
+      }
+      return;
+    }
+
+    if (e.pointerId !== g.pointerId) return;
+    g.lastX = e.clientX;
+    g.lastY = e.clientY;
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+
+    if (g.mode === 'table_tap') return;
+
+    if (g.mode === 'mouse_card_press' && g.initialCardId) {
+      if (Math.abs(dx) > HORIZONTAL_DRAG_THRESHOLD_PX || dy < -14) {
+        g.mode = 'dragging_card';
+      }
+    } else if (g.mode === 'touch_card_press' && g.initialCardId) {
+      if (dy < -18) {
+        // Upward flick/drag onto table play zone!
+        if (g.holdTimer) clearTimeout(g.holdTimer);
+        g.mode = 'dragging_card';
+      } else if (Math.abs(dx) > HORIZONTAL_DRAG_THRESHOLD_PX) {
+        if (g.holdTimer) clearTimeout(g.holdTimer);
+        g.mode = g.wasAlreadyStaged || g.holdReorderLatched ? 'dragging_card' : 'touch_scrub';
+      }
+    } else if (g.mode === 'touch_scrub' && dy <= -32 && g.scrubbedCardId) {
+      // Transition cleanly from horizontal thumb-scrub directly into upward drag-to-play of the scrubbed card!
+      g.initialCardId = g.scrubbedCardId;
+      g.initialClickKey = g.scrubbedClickKey;
+      g.mode = 'dragging_card';
+    }
+
+    if (g.mode === 'touch_scrub') {
+      const underFinger = this.findHandCardFromScreenPoint(e.clientX, e.clientY);
+      if (
+        underFinger &&
+        (underFinger.cardId !== g.scrubbedCardId || underFinger.clickKey !== g.scrubbedClickKey)
+      ) {
+        g.scrubbedClickKey = underFinger.clickKey;
+        g.scrubbedCardId = underFinger.cardId;
+        this.cardPool.setHoveredHandKey(underFinger.cardId);
+        this.setStagedHandCard({ clickKey: underFinger.clickKey, cardId: underFinger.cardId });
+        this.callbacks.onHandReorderSlide?.();
+      }
+      return;
+    }
+
+    if (g.mode === 'dragging_card' && g.initialCardId) {
+      if (g.initialClickKey) {
+        this.setHoveredHandCard({ clickKey: g.initialClickKey, cardId: g.initialCardId });
+      }
+      const playMaxY = g.playZoneMaxClientY ?? g.startY + PLAY_ZONE_DRAG_UP_THRESHOLD_PX;
+      const isPlayZoneReady = e.clientY <= playMaxY;
+      if (isPlayZoneReady) {
+        g.hadEnteredPlayZone = true;
+      }
+      this.cardPool.setDraggedHandCard(g.initialCardId, {
+        x: dx,
+        y: dy,
+        space: 'pixels',
+        playZoneReady: isPlayZoneReady,
       });
-    } else {
-      this.cardPool.setHoveredHandKey(null);
-      this.cardPool.setHoveredBlindSlot(null);
+
+      const dragState = this.cardPool.getDraggedHandState();
+      if (
+        dragState &&
+        !isPlayZoneReady &&
+        g.lastHoverSlot !== undefined &&
+        dragState.hoverSlotIndex !== g.lastHoverSlot
+      ) {
+        g.lastHoverSlot = dragState.hoverSlotIndex;
+        this.callbacks.onHandReorderSlide?.();
+      }
+
+      const dropTarget = isPlayZoneReady ? this.findDomDropTarget(e.clientX, e.clientY) : null;
+      this.setDropHoverElement(dropTarget?.el ?? null);
     }
   };
 
   private readonly onPointerUp = (e: PointerEvent): void => {
-    if (this.disposed || !this.pointerDownPos) return;
-    const dx = e.clientX - this.pointerDownPos.x;
-    const dy = e.clientY - this.pointerDownPos.y;
-    this.pointerDownPos = null;
-    if (Math.hypot(dx, dy) > 14) return;
+    if (this.disposed || this.isLobbyView) return;
+    const g = this.activeGesture;
+    if (!g || e.pointerId !== g.pointerId) return;
 
-    const hit = this.pickSceneHit(e.clientX, e.clientY);
-    if (!hit) {
-      if (!this.isLobbyView && this.handFocusLatched) {
-        this.handFocusLatched = false;
-        this.updateDesiredCameraPose();
+    if (g.holdTimer) clearTimeout(g.holdTimer);
+    try {
+      if (this.renderer.domElement.hasPointerCapture(e.pointerId)) {
+        this.renderer.domElement.releasePointerCapture(e.pointerId);
       }
-      return;
+    } catch {
+      // Ignore synthetic events
     }
 
-    if (this.isLobbyView && hit.lobbyAction) {
-      if (hit.lobbyAction.kind === 'game' || hit.lobbyAction.kind === 'box_deal') {
-        this.callbacks.onLobbySelectGame?.(hit.lobbyAction.gameId);
-      } else {
-        this.callbacks.onLobbyOpenUtility?.(hit.lobbyAction.utilityId);
+    const dx = e.clientX - g.startX;
+    const dy = e.clientY - g.startY;
+    const playMaxY = g.playZoneMaxClientY ?? g.startY + PLAY_ZONE_DRAG_UP_THRESHOLD_PX;
+    const isReleasedInPlayZone = e.clientY <= playMaxY;
+    const dropTarget = isReleasedInPlayZone ? this.findDomDropTarget(e.clientX, e.clientY) : null;
+
+    this.setDropHoverElement(null);
+    this.activeGesture = null;
+
+    // 1. Tabletop tap (Pond, Center Discard, Rival Blind Slot, Wild Suit, Pass Envelope)
+    if (g.mode === 'table_tap') {
+      if (Math.hypot(dx, dy) > 16) return;
+      const hit = this.pickSceneHit(e.clientX, e.clientY);
+      if (!hit) {
+        this.clearStagedHandCard();
+        if (this.handFocusLatched) {
+          this.handFocusLatched = false;
+          this.updateDesiredCameraPose();
+        }
+        return;
       }
-      return;
-    }
-
-    if (hit.cardProxy) {
-      const cp = hit.cardProxy;
-      if (cp.kind === 'hand_card') {
-        this.handFocusLatched = true;
-        this.callbacks.onHandCardClick?.(cp.key);
-      } else if (cp.kind === 'pond') {
-        this.handFocusLatched = false;
-        this.callbacks.onPondClick?.();
-      } else if (cp.kind === 'center_card') {
-        this.handFocusLatched = false;
-        this.callbacks.onCenterCardClick?.(cp.key);
-      } else if (cp.kind === 'table_stack') {
-        this.handFocusLatched = false;
-        this.callbacks.onTableStackClick?.(cp.key);
-      } else if (cp.kind === 'rival_blind_slot' && cp.rivalId && cp.slotIndex !== undefined) {
-        this.handFocusLatched = false;
-        this.callbacks.onRivalBlindSlotClick?.(cp.rivalId, cp.slotIndex);
-      } else if (cp.kind === 'wild_suit') {
-        this.handFocusLatched = false;
-        this.callbacks.onWildSuitClick?.(cp.key as Suit);
-      } else if (cp.kind === 'pass_envelope') {
-        this.handFocusLatched = false;
-        this.callbacks.onPassEnvelopeClick?.();
+      if (hit.cardProxy) {
+        const cp = hit.cardProxy;
+        if (cp.kind === 'pond') {
+          this.clearStagedHandCard();
+          this.callbacks.onPondClick?.();
+        } else if (cp.kind === 'center_card') {
+          this.clearStagedHandCard();
+          this.callbacks.onCenterCardClick?.(cp.key);
+        } else if (cp.kind === 'table_stack') {
+          this.clearStagedHandCard();
+          this.callbacks.onTableStackClick?.(cp.key);
+        } else if (cp.kind === 'rival_blind_slot' && cp.rivalId && cp.slotIndex !== undefined) {
+          this.clearStagedHandCard();
+          this.callbacks.onRivalBlindSlotClick?.(cp.rivalId, cp.slotIndex);
+        } else if (cp.kind === 'wild_suit') {
+          this.clearStagedHandCard();
+          this.callbacks.onWildSuitClick?.(cp.key as Suit);
+        } else if (cp.kind === 'pass_envelope') {
+          this.clearStagedHandCard();
+          this.callbacks.onPassEnvelopeClick?.();
+        }
+        return;
       }
-      return;
-    }
-
-    if (hit.rivalId) {
-      this.handFocusLatched = false;
-      this.callbacks.onRivalSeatClick?.(hit.rivalId);
-      return;
-    }
-
-    if (hit.diegeticControl) {
       if (hit.diegeticControl === 'pond_pebble') {
+        this.clearStagedHandCard();
         this.callbacks.onPondClick?.();
-      } else {
-        this.callbacks.onDiegeticControlClick?.(hit.diegeticControl);
       }
+      return;
+    }
+
+    // 2. Touch Scrub Release inside hand band -> latches the scrubbed card as Selected/Staged (zero blind-fire!)
+    if (g.mode === 'touch_scrub') {
+      const targetKey = g.scrubbedClickKey ?? g.initialClickKey;
+      const targetId = g.scrubbedCardId ?? g.initialCardId;
+      if (!targetKey || !targetId) return;
+      const scrubbedEntry = this.findVisualHandEntry(targetKey, targetId);
+      if (
+        scrubbedEntry &&
+        !scrubbedEntry.isPlayable &&
+        this.lastVisualState?.phase !== 'passing_cards'
+      ) {
+        this.setStagedHandCard(null);
+        this.cardPool.setHoveredHandKey(null);
+        this.callbacks.onHandCardClick?.(targetId);
+        return;
+      }
+      this.setStagedHandCard({ clickKey: targetKey, cardId: targetId });
+      this.cardPool.setHoveredHandKey(targetId);
+      return;
+    }
+
+    // 3. Active Card Drag Release (Horizontal Reorder OR Upward Table Play / Rival Drop / Knock Drop)
+    if (g.mode === 'dragging_card' && g.initialClickKey && g.initialCardId) {
+      this.setHoveredHandCard(null);
+      if (isReleasedInPlayZone) {
+        this.cardPool.setDraggedHandCard(null);
+        this.setStagedHandCard(null);
+        if (dropTarget?.kind === 'knock') {
+          this.callbacks.onHandCardDropOnKnock?.(g.initialCardId);
+        } else if (dropTarget?.kind === 'rival' && dropTarget.rivalId) {
+          this.callbacks.onHandCardDropOnRival?.(g.initialCardId, dropTarget.rivalId);
+        } else {
+          (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(g.initialCardId);
+        }
+        return;
+      }
+
+      // Released back inside the hand band:
+      const dragState = this.cardPool.getDraggedHandState();
+      if (
+        g.hadEnteredPlayZone &&
+        dragState &&
+        g.initialSlotIndex !== undefined &&
+        dragState.hoverSlotIndex === g.initialSlotIndex
+      ) {
+        // Pulled dragged card back down into hand band -> cancel safely without playing!
+        this.cardPool.setDraggedHandCard(null);
+        return;
+      }
+
+      const committedOrder = this.cardPool.commitDraggedHandReorder();
+      this.callbacks.onHandReorderSlide?.();
+      if (committedOrder) {
+        this.callbacks.onHandOrderChange?.(committedOrder);
+      }
+      return;
+    }
+
+    // 4. Clean Tap / Click on a Hand Card
+    const clickKey = g.initialClickKey;
+    const cardId = g.initialCardId;
+    if (!clickKey || !cardId) return;
+
+    if (!g.isTouch) {
+      // Mouse hover already disambiguated the lifted card -> 1-click smooth play!
+      this.setStagedHandCard(null);
+      this.callbacks.onHandCardClick?.(cardId);
+      return;
+    }
+
+    // Touch 2-Stage Confirm:
+    const hc = this.findVisualHandEntry(clickKey, cardId);
+    if (hc && !hc.isPlayable && this.lastVisualState?.phase !== 'passing_cards') {
+      this.setStagedHandCard(null);
+      this.cardPool.setHoveredHandKey(null);
+      this.callbacks.onHandCardClick?.(cardId);
+      return;
+    }
+    if (!hc || this.shouldTouchBypassStaging(hc)) {
+      this.setStagedHandCard(null);
+      this.cardPool.setHoveredHandKey(null);
+      this.callbacks.onHandCardClick?.(cardId);
+      return;
+    }
+
+    if (g.wasAlreadyStaged) {
+      // 2nd tap on the already-staged card commits immediately!
+      this.stagedHandCard = null;
+      (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(cardId);
+    } else {
+      // 1st touch latches card as Selected/Staged & updates Primary Action Blade + Whisper Preview!
+      this.setStagedHandCard({ clickKey, cardId });
+      this.cardPool.setHoveredHandKey(cardId);
+      this.callbacks.onHandReorderSlide?.();
+    }
+  };
+
+  private readonly onPointerCancel = (e: PointerEvent): void => {
+    if (this.activeGesture && e.pointerId === this.activeGesture.pointerId) {
+      this.cancelActiveGesture();
+    }
+    this.setHoveredHandCard(null);
+  };
+
+  private readonly onPointerLeave = (e: PointerEvent): void => {
+    if (e.pointerType === 'mouse' && !this.activeGesture) {
+      this.renderer.domElement.style.cursor = 'default';
+      this.cardPool?.setHoveredHandKey(
+        this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
+      );
+      this.cardPool?.setHoveredBlindSlot(null);
+      this.setHoveredHandCard(null);
     }
   };
 
@@ -820,11 +1668,10 @@ export class ParlorTableStage implements TableStage {
     clientX: number,
     clientY: number,
   ): {
-    lobbyAction?: LobbyHitAction;
     cardProxy?: CardHitProxy;
-    rivalId?: string;
     diegeticControl?: DiegeticControlHit;
   } | null {
+    if (this.isLobbyView) return null;
     const rect = this.renderer.domElement.getBoundingClientRect();
     if (rect.width <= 0 || rect.height <= 0) return null;
 
@@ -832,35 +1679,20 @@ export class ParlorTableStage implements TableStage {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    if (this.isLobbyView) {
-      const hits = this.raycaster.intersectObjects(this.lobbyStage.getRaycastProxies(), false);
-      if (hits.length > 0) {
-        return { lobbyAction: hits[0].object.userData.lobbyHitAction as LobbyHitAction };
-      }
-      return null;
-    }
-
-    // Priority 1: Foreground Hand & Tabletop Card Proxies
     const cardHits = this.raycaster.intersectObjects(this.cardPool.getRaycastProxies(), false);
     if (cardHits.length > 0) {
       return { cardProxy: cardHits[0].object.userData.cardHitProxy as CardHitProxy };
     }
 
-    // Priority 2: Diegetic Tabletop Controls (Scorepad, Eraser, Loupe, Brass Coin, Pebble)
     const ctrlHits = this.raycaster.intersectObjects(
       this.worldController.getControlRaycastProxies(),
       false,
     );
     if (ctrlHits.length > 0) {
-      return {
-        diegeticControl: ctrlHits[0].object.userData.diegeticControlHit as DiegeticControlHit,
-      };
-    }
-
-    // Priority 3: Seated Rival Busts
-    const rivalHits = this.raycaster.intersectObjects(this.partnerManager.getRaycastProxies(), false);
-    if (rivalHits.length > 0) {
-      return { rivalId: rivalHits[0].object.userData.rivalSeatHitId as string };
+      const dc = ctrlHits[0].object.userData.diegeticControlHit as DiegeticControlHit;
+      if (dc === 'pond_pebble') {
+        return { diegeticControl: dc };
+      }
     }
 
     return null;
@@ -871,6 +1703,8 @@ export class ParlorTableStage implements TableStage {
     dom.addEventListener('pointerdown', this.onPointerDown);
     dom.addEventListener('pointermove', this.onPointerMove);
     dom.addEventListener('pointerup', this.onPointerUp);
+    dom.addEventListener('pointercancel', this.onPointerCancel);
+    dom.addEventListener('pointerleave', this.onPointerLeave);
     window.addEventListener('resize', this.onWindowResize);
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -893,35 +1727,47 @@ export class ParlorTableStage implements TableStage {
 
       this.governor.recordFrame(deltaMs, nowMs);
 
-      // Smooth damped camera transition (~280ms settle; re-syncs camera-locked foreground hand during settle!)
-      const camLerp = 1 - Math.exp(-deltaSec * 11.5);
+      // Smooth ~380ms damped camera glide from Start Screen overview onto seated play table (zero black cut!)
+      const camLerp = 1 - Math.exp(-deltaSec * 8.2);
       const posDist = this.currentCamPos.distanceTo(this.desiredCamPose.position);
       this.currentCamPos.lerp(this.desiredCamPose.position, camLerp);
       this.currentCamTarget.lerp(this.desiredCamPose.target, camLerp);
       this.currentCamFov += (this.desiredCamPose.fov - this.currentCamFov) * camLerp;
 
-      this.camera.position.copy(this.currentCamPos);
+      if (this.isLobbyView) {
+        // Gentle breathing parlor sway on the live 3D venue table
+        const swayX = Math.sin(elapsedSec * 0.46) * 0.024;
+        const swayY = Math.cos(elapsedSec * 0.34) * 0.010;
+        this.camera.position.set(
+          this.currentCamPos.x + swayX,
+          this.currentCamPos.y + swayY,
+          this.currentCamPos.z,
+        );
+      } else {
+        this.camera.position.copy(this.currentCamPos);
+      }
       this.camera.lookAt(this.currentCamTarget);
       if (Math.abs(this.camera.fov - this.currentCamFov) > 0.015) {
         this.camera.fov = this.currentCamFov;
         this.camera.updateProjectionMatrix();
       }
 
-      if (!this.isLobbyView && (posDist > 0.002 || this.cardPool.hasActiveFlights()) && this.lastVisualState) {
+      if (
+        !this.isLobbyView &&
+        (posDist > 0.002 || this.cardPool.hasActiveFlights()) &&
+        this.lastVisualState
+      ) {
         this.cardPool.syncVisualState(this.lastVisualState, this.camera);
       }
 
-      if (this.isLobbyView) {
-        this.lobbyStage.update(deltaSec);
-      } else {
-        this.worldController.update(elapsedSec, deltaSec);
-        this.partnerManager.update(elapsedSec);
+      this.worldController.update(elapsedSec, deltaSec);
+      if (!this.isLobbyView) {
         this.cardPool.tickFlights();
       }
 
       this.renderer.render(this.scene, this.camera);
 
-      // Publish live GPU telemetry for automated Gate 1-4 verification
+      // Publish live GPU telemetry
       const info = this.renderer.info;
       const seenTex = new Set<THREE.Texture>();
       let sceneTexBytes = 0;
@@ -977,6 +1823,7 @@ export class ParlorTableStage implements TableStage {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.cancelActiveGesture();
 
     if (this.rafId) {
       cancelAnimationFrame(this.rafId);
@@ -988,6 +1835,8 @@ export class ParlorTableStage implements TableStage {
       dom.removeEventListener('pointerdown', this.onPointerDown);
       dom.removeEventListener('pointermove', this.onPointerMove);
       dom.removeEventListener('pointerup', this.onPointerUp);
+      dom.removeEventListener('pointercancel', this.onPointerCancel);
+      dom.removeEventListener('pointerleave', this.onPointerLeave);
     }
     window.removeEventListener('resize', this.onWindowResize);
     this.resizeObserver?.disconnect();

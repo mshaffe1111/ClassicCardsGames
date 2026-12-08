@@ -68,6 +68,7 @@ export function gradeHumanAskDecision(
     optimalAction,
     chosenEv,
     optimalEv,
+    chosenHitProb: Number((chosen?.hitProb ?? 0.3).toFixed(3)),
     wasOptimal,
     note,
   };
@@ -112,7 +113,7 @@ export function analyzeHand(state: GameState, humanId: string = 'human'): PostHa
   const totalDecisions = grades.length;
   const optimalCount = grades.filter((g) => g.wasOptimal).length;
   const decisionAccuracyPct =
-    totalDecisions > 0 ? Math.round((optimalCount / totalDecisions) * 100) : 100;
+    totalDecisions > 0 ? Math.round((optimalCount / totalDecisions) * 100) : 0;
 
   let bestMove = grades[0];
   let biggestMiss: DecisionGrade | undefined;
@@ -138,12 +139,20 @@ export function analyzeHand(state: GameState, humanId: string = 'human'): PostHa
   let attempted = 0;
   let won = 0;
   let netPoints = 0;
+  let humanAskHits = 0;
+  let humanPondDraws = 0;
   let humanWishDraws = 0;
   let humanPondMeldCompletes = 0;
   let humanHooksWonByOpponentMiss = 0;
 
   for (let i = 0; i < state.history.length; i += 1) {
     const ev = state.history[i];
+    if (ev.kind === 'ask_hit' && ev.actorId === humanId) {
+      humanAskHits += 1;
+    }
+    if ((ev.kind === 'fish_draw' || ev.kind === 'fished_wish') && ev.actorId === humanId) {
+      humanPondDraws += 1;
+    }
     if (ev.kind === 'hook_win' && ev.actorId === humanId) {
       attempted += 1;
       won += 1;
@@ -187,13 +196,22 @@ export function analyzeHand(state: GameState, humanId: string = 'human'): PostHa
     if (count >= 2) initialHumanPairsOrTrios += 1;
   }
 
-  const startingPairBonus = (initialHumanPairsOrTrios - 1.5) * 14;
-  const pondHitDelta = (humanWishDraws + humanPondMeldCompletes - 1.2) * 20;
+  const expectedInitialPairs = dealtHand.length >= 7 ? 0.85 : 0.45;
+  const startingPairBonus = (initialHumanPairsOrTrios - expectedInitialPairs) * 12;
+  const expectedAskHits = grades.reduce((sum, g) => sum + (g.chosenHitProb ?? 0.34), 0);
+  const askHitDelta = (humanAskHits - expectedAskHits) * 24;
+  const pondHitDelta = humanWishDraws * 32 + humanPondMeldCompletes * 18 - humanPondDraws * 3.5;
   const opponentMissFeed = humanHooksWonByOpponentMiss * 12;
-  const luckIndex = Math.max(
-    -100,
-    Math.min(100, Math.round(startingPairBonus + pondHitDelta + opponentMissFeed)),
-  );
+  const luckIndex =
+    totalDecisions === 0
+      ? 0
+      : Math.max(
+          -100,
+          Math.min(
+            100,
+            Math.round(startingPairBonus + askHitDelta + pondHitDelta + opponentMissFeed),
+          ),
+        );
 
   return {
     handNumber: state.handNumber,

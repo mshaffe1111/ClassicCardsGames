@@ -442,7 +442,7 @@ export function evaluatePublicAskCandidates(
               target.handCount,
             );
           }
-          // Exact 100% endgame deduction when Pond is empty and only this opponent can hold the unknown card(s)!
+          // Exact full-certainty endgame deduction when Pond is empty and only this opponent can hold the unknown card(s)!
           if (view.pondCount === 0 && poolSize <= target.handCount && unknownOfRank > 0) {
             hitProb = 0.99;
           } else if (

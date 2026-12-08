@@ -1,0 +1,1294 @@
+import {
+  getDeckDef,
+  getMascotDef,
+  getRankPluralLabel,
+  getRankShortLabel,
+  getSuitSymbol,
+} from '../core/catalog';
+import type { Card, HandednessMode, Rank, Suit } from '../core/types';
+import type {
+  CompletedTrickHold,
+  HandSortMode,
+  SeatCompass,
+  SeatSummary,
+  SelectedCardPreview,
+  StructuredCoachHint,
+  TableSceneVisualState,
+  VisualHandCard,
+  VisualRivalSeat,
+} from '../games/adapter';
+import type { KeyboardFocusCue, StagedHandCardSelection } from '../scene/TableStage';
+import {
+  getMascotCameoFallbackDataUri,
+  hydrateOfflineSafeImages,
+  resolveOfflineSafeImgSrc,
+} from '../pwa/offlineImages';
+import type { FolioTabId } from './ParlorFolios';
+
+export type TableConsolePopoverId = 'hint' | 'log' | null;
+
+export interface ParlorTableChromeState {
+  visual: TableSceneVisualState;
+  stagedCard: StagedHandCardSelection | null;
+  hoverPreview?: SelectedCardPreview | null;
+  activePopover: TableConsolePopoverId;
+  activeHint: StructuredCoachHint | null;
+  lastCompletedTrick: CompletedTrickHold | null;
+  handedness: HandednessMode;
+  fourColorSuits: boolean;
+}
+
+export interface ParlorTableChromeCallbacks {
+  onReturnLobby: () => void;
+  onOpenFolio: (tab: FolioTabId) => void;
+  onCycleSort: () => void;
+  onToggleHintPopover: () => void;
+  onUndo: () => void;
+  onToggleLogPopover: () => void;
+  onClosePopover: () => void;
+  onClaimTram: () => void;
+  onHandCard: (key: string) => void;
+  onPond: () => void;
+  onPrimaryCoin: () => void;
+  onRivalSeat: (id: string) => void;
+  onRivalBlindSlot: (id: string, slot: number) => void;
+  onWildSuit: (suit: Suit) => void;
+  onCenterCard: (actionId: string) => void;
+  onTableStack: (actionId: string) => void;
+  onPassEnvelope: () => void;
+  onKeyboardFocus?: (cue: KeyboardFocusCue | null) => void;
+}
+
+function esc(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function compactName(name: string): string {
+  return name.replace(/^Captain\s+/i, 'Capt. ').replace(/^Professor\s+/i, 'Prof. ');
+}
+
+function firstWordName(name: string): string {
+  const clean = compactName(name);
+  if (clean.startsWith('Capt. ')) return 'Barnaby';
+  if (clean.startsWith('Prof. ')) return 'Pip';
+  return clean.split(/\s+/)[0] || clean;
+}
+
+function formatCardBadge(card: Card): string {
+  if (card.id === 'spades-12-oldmaid') return 'Q♠';
+  return `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
+}
+
+function resolveSuitHex(suit: Suit, fourColor: boolean): string {
+  if (suit === 'hearts') return '#B01E23';
+  if (suit === 'diamonds') return fourColor ? '#1255B8' : '#B01E23';
+  if (suit === 'clubs') return fourColor ? '#0D6E3B' : '#1B1918';
+  return '#1B1918';
+}
+
+function renderCardChipHtml(card: Card, fourColor: boolean): string {
+  const color = resolveSuitHex(card.suit, fourColor);
+  return `<span class="parlor-card-chip" style="color:${color};">${esc(formatCardBadge(card))}</span>`;
+}
+
+function formatSortModeLabel(mode: HandSortMode | undefined, hasCustomOrder?: boolean): string {
+  if (hasCustomOrder) return 'Custom';
+  if (mode === 'suit') return 'Suit';
+  if (mode === 'rank') return 'Rank';
+  return 'Melds';
+}
+
+function formatSeatStatLine(
+  visual: TableSceneVisualState,
+  rival: VisualRivalSeat,
+  seatMeta?: SeatSummary,
+): { text: string; isOneCardAlert: boolean } {
+  const isOneCardAlert = visual.gameId === 'crazy_eights' && rival.handCount === 1;
+
+  if (visual.gameId === 'hearts') {
+    const heartDeltaMatch = seatMeta?.secondaryStatLabel.match(/\([+-]\d+[♥♦♠♣]?\)/);
+    const deltaTag = heartDeltaMatch ? ` ${heartDeltaMatch[0]}` : '';
+    return {
+      text: `${rival.score} pts${deltaTag} • ${rival.handCount}c`,
+      isOneCardAlert: false,
+    };
+  }
+
+  if (visual.gameId === 'classic_war') {
+    return {
+      text: `${rival.score} cards`,
+      isOneCardAlert: false,
+    };
+  }
+
+  if (visual.gameId === 'old_maid') {
+    return {
+      text:
+        rival.handCount === 0
+          ? `${rival.score} pts • SAFE!`
+          : `${rival.score} pts • ${rival.handCount}c`,
+      isOneCardAlert: false,
+    };
+  }
+
+  return {
+    text: isOneCardAlert ? `${rival.score} pts` : `${rival.score} pts • ${rival.handCount}c`,
+    isOneCardAlert,
+  };
+}
+
+interface ResolvedPrimaryCta {
+  label: string;
+  compactLabel: string;
+  enabled: boolean;
+  armed: boolean;
+  variant?: 'primary' | 'secondary';
+  onTrigger: (cb: ParlorTableChromeCallbacks) => void;
+}
+
+function resolvePrimaryActionBlade(
+  visual: TableSceneVisualState,
+  stagedEntry: VisualHandCard | undefined,
+  hoverPreview?: SelectedCardPreview | null,
+): ResolvedPrimaryCta {
+  if (visual.phase === 'hand_over' || visual.phase === 'match_over') {
+    return {
+      label: 'Hand Complete',
+      compactLabel: 'Complete',
+      enabled: false,
+      armed: false,
+      onTrigger: () => {},
+    };
+  }
+  if (!visual.isHumanTurn && visual.gameId !== 'classic_war') {
+    const activeRival = visual.rivals.find((r) => r.isActiveTurn);
+    const rName = activeRival ? firstWordName(activeRival.name) : 'Rival';
+    return {
+      label: `${rName}’s Turn…`,
+      compactLabel: `${rName}…`,
+      enabled: false,
+      armed: false,
+      onTrigger: () => {},
+    };
+  }
+
+  // 1. Hearts 1-tap Claim Remaining Tricks (TRAM)
+  if (visual.canClaimTram) {
+    return {
+      label: 'Claim Rest ▸',
+      compactLabel: 'Claim Rest ▸',
+      enabled: true,
+      armed: true,
+      onTrigger: (cb) => cb.onClaimTram(),
+    };
+  }
+
+  // 2. Hearts Pass-3 Phase
+  if (visual.gameId === 'hearts' && visual.phase === 'passing_cards' && visual.passEnvelope) {
+    const env = visual.passEnvelope;
+    const dirWord = env.directionLabel.replace(/^PASS(?:\s+3)?\s+/i, '');
+    const titleCaseDir = dirWord.charAt(0).toUpperCase() + dirWord.slice(1).toLowerCase();
+    if (env.readyToSend) {
+      return {
+        label: `Pass 3 ${titleCaseDir} ▸`,
+        compactLabel: `Pass 3 ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onPassEnvelope(),
+      };
+    }
+    return {
+      label: `Pick 3 (${env.selectedCount}/3)`,
+      compactLabel: `Pass ${env.selectedCount}/3`,
+      enabled: false,
+      armed: false,
+      onTrigger: (cb) => cb.onPassEnvelope(),
+    };
+  }
+
+  // 3. Crazy Eights Wild Suit Selection
+  if (visual.gameId === 'crazy_eights' && visual.phase === 'choosing_wild_suit') {
+    return {
+      label: 'Choose Suit ↑',
+      compactLabel: 'Pick Suit ↑',
+      enabled: false,
+      armed: true,
+      onTrigger: () => {},
+    };
+  }
+
+  // 4. Go Fish
+  if (visual.gameId === 'go_fish') {
+    if (visual.pond.isClickable) {
+      return {
+        label: 'Draw Pond ▸',
+        compactLabel: 'Draw Pond ▸',
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onPond(),
+      };
+    }
+    const capTarget = visual.structuredHint?.highlightTarget;
+    if (capTarget && capTarget.startsWith('cap:')) {
+      const capRk = Number(capTarget.slice(4)) as Rank;
+      const capStack = visual.tableStacks.find((ts) => ts.clickActionId === capTarget);
+      if (capStack && capStack.isClickable) {
+        const rkShort = getRankShortLabel(capRk);
+        return {
+          label: `Cap 4th ${rkShort} ▸`,
+          compactLabel: `Cap ${rkShort} ▸`,
+          enabled: true,
+          armed: true,
+          onTrigger: (cb) => cb.onTableStack(capTarget),
+        };
+      }
+    }
+    const focalPreview = hoverPreview ?? (stagedEntry ? visual.selectedCardPreview : undefined);
+    if (focalPreview && focalPreview.canCommit) {
+      const plural = getRankPluralLabel(focalPreview.card.rank);
+      return {
+        label: `${focalPreview.actionLabel} ▸`,
+        compactLabel: `Ask ${plural} ▸`,
+        enabled: true,
+        armed: visual.coin.armed,
+        onTrigger: (cb) => cb.onHandCard(focalPreview.cardId),
+      };
+    }
+    const selCard = stagedEntry ?? visual.humanHand.find((h) => h.isSelected);
+    const targetRival =
+      visual.rivals.find((r) => r.isSelectedTarget) ??
+      visual.rivals.find((r) => r.isTargetable) ??
+      visual.rivals[0];
+    if (selCard) {
+      const plural = getRankPluralLabel(selCard.card.rank);
+      const rShort = targetRival ? firstWordName(targetRival.name) : 'Rival';
+      const actLabel = visual.selectedActionLabel ?? `Ask ${rShort} for ${plural}`;
+      return {
+        label: `${actLabel} ▸`,
+        compactLabel: `Ask ${plural} ▸`,
+        enabled: true,
+        armed: visual.coin.armed,
+        onTrigger: (cb) => cb.onHandCard(selCard.card.id),
+      };
+    }
+    return {
+      label: 'Pick Rank to Ask',
+      compactLabel: 'Pick Rank',
+      enabled: false,
+      armed: false,
+      onTrigger: () => {},
+    };
+  }
+
+  // 5. Gin Rummy
+  if (visual.gameId === 'gin_rummy') {
+    if (visual.pond.isClickable) {
+      const topDiscard = visual.centerCards[visual.centerCards.length - 1];
+      if (
+        visual.structuredHint?.highlightTarget === 'gin_draw_discard' &&
+        topDiscard &&
+        topDiscard.isClickable
+      ) {
+        const upBadge = formatCardBadge(topDiscard.card);
+        return {
+          label: `Take ${upBadge} ▸`,
+          compactLabel: `Take ${upBadge} ▸`,
+          enabled: true,
+          armed: true,
+          variant: 'primary',
+          onTrigger: (cb) => cb.onCenterCard('gin_draw_discard'),
+        };
+      }
+      return {
+        label: 'Draw Stock ▸',
+        compactLabel: 'Draw Stock ▸',
+        enabled: true,
+        armed: false,
+        onTrigger: (cb) => cb.onPond(),
+      };
+    }
+    if (
+      visual.coin.enabled &&
+      (!stagedEntry || visual.structuredHint?.highlightTarget === 'coin')
+    ) {
+      const isGin = visual.coin.topLabel === 'GIN!';
+      return {
+        label: isGin ? 'Declare Gin! ▸' : `Knock (${visual.coin.subLabel}) ▸`,
+        compactLabel: isGin ? 'Gin! ▸' : 'Knock! ▸',
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onPrimaryCoin(),
+      };
+    }
+    if (stagedEntry && stagedEntry.isPlayable) {
+      const act =
+        visual.selectedCardId === stagedEntry.card.id && visual.selectedActionLabel
+          ? visual.selectedActionLabel
+          : `Discard ${formatCardBadge(stagedEntry.card)}`;
+      return {
+        label: `${act} ▸`,
+        compactLabel: `${act} ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onHandCard(stagedEntry.card.id),
+      };
+    }
+    if (hoverPreview && hoverPreview.canCommit) {
+      return {
+        label: `${hoverPreview.actionLabel} ▸`,
+        compactLabel: `${hoverPreview.actionLabel} ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onHandCard(hoverPreview.cardId),
+      };
+    }
+    if (
+      visual.selectedCardId &&
+      visual.selectedCardPreview?.canCommit &&
+      visual.humanHand.some((h) => h.card.id === visual.selectedCardId && h.isPlayable)
+    ) {
+      const selAct = visual.selectedCardPreview.actionLabel;
+      const selId = visual.selectedCardId;
+      return {
+        label: `${selAct} ▸`,
+        compactLabel: `${selAct} ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onHandCard(selId),
+      };
+    }
+    if (visual.coin.enabled) {
+      const isGin = visual.coin.topLabel === 'GIN!';
+      return {
+        label: isGin ? 'Declare Gin! ▸' : `Knock (${visual.coin.subLabel}) ▸`,
+        compactLabel: isGin ? 'Gin! ▸' : 'Knock! ▸',
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onPrimaryCoin(),
+      };
+    }
+    return {
+      label: 'Select Discard',
+      compactLabel: 'Discard',
+      enabled: false,
+      armed: false,
+      onTrigger: () => {},
+    };
+  }
+
+  // 6. Classic War
+  if (visual.gameId === 'classic_war') {
+    const warFocal =
+      stagedEntry && stagedEntry.isPlayable
+        ? stagedEntry
+        : visual.humanHand.length > 1 && visual.selectedCardId
+          ? visual.humanHand.find((h) => h.card.id === visual.selectedCardId && h.isPlayable)
+          : undefined;
+    if (warFocal) {
+      const badge = formatCardBadge(warFocal.card);
+      return {
+        label: `Deploy ${badge} ▸`,
+        compactLabel: `Play ${badge} ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onHandCard(warFocal.card.id),
+      };
+    }
+    if (hoverPreview && hoverPreview.canCommit && visual.humanHand.length > 1) {
+      return {
+        label: `${hoverPreview.actionLabel} ▸`,
+        compactLabel: `${hoverPreview.actionLabel} ▸`,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onHandCard(hoverPreview.cardId),
+      };
+    }
+    return {
+      label: visual.coin.armed ? 'Flip War! ▸' : 'Flip Duel ▸',
+      compactLabel: visual.coin.armed ? 'War! ▸' : 'Flip Duel ▸',
+      enabled: visual.coin.enabled,
+      armed: visual.coin.armed,
+      onTrigger: (cb) => cb.onPrimaryCoin(),
+    };
+  }
+
+  // 7. Old Maid — primary crimson CTA plucks from active donor rival; "Mix Hand" is a secondary parchment button!
+  if (visual.gameId === 'old_maid') {
+    const donor =
+      visual.rivals.find((r) => Boolean(r.allowBlindSlotPick) && r.handCount > 0) ??
+      visual.rivals.find((r) => r.isTargetable && r.handCount > 0);
+    if (visual.isHumanTurn && donor && donor.handCount > 0) {
+      const rShort = firstWordName(donor.name);
+      return {
+        label: `Draw from ${rShort} ▸`,
+        compactLabel: `Draw ${rShort} ▸`,
+        enabled: true,
+        armed: true,
+        variant: 'primary',
+        onTrigger: (cb) =>
+          cb.onRivalBlindSlot(donor.playerId, Math.floor(Math.random() * donor.handCount)),
+      };
+    }
+    return {
+      label: 'Await Neighbor…',
+      compactLabel: 'Wait…',
+      enabled: false,
+      armed: false,
+      variant: 'secondary',
+      onTrigger: () => {},
+    };
+  }
+
+  // 8. Crazy Eights & Hearts Trick Play
+  if (stagedEntry && stagedEntry.isPlayable) {
+    const act =
+      visual.selectedCardId === stagedEntry.card.id && visual.selectedActionLabel
+        ? visual.selectedActionLabel
+        : `Play ${formatCardBadge(stagedEntry.card)}`;
+    return {
+      label: `${act} ▸`,
+      compactLabel: `${act} ▸`,
+      enabled: true,
+      armed: true,
+      variant: 'primary',
+      onTrigger: (cb) => cb.onHandCard(stagedEntry.card.id),
+    };
+  }
+  if (hoverPreview && hoverPreview.canCommit) {
+    return {
+      label: `${hoverPreview.actionLabel} ▸`,
+      compactLabel: `${hoverPreview.actionLabel} ▸`,
+      enabled: true,
+      armed: true,
+      variant: 'primary',
+      onTrigger: (cb) => cb.onHandCard(hoverPreview.cardId),
+    };
+  }
+  if (
+    visual.selectedCardId &&
+    visual.selectedCardPreview?.canCommit &&
+    visual.humanHand.some((h) => h.card.id === visual.selectedCardId && h.isPlayable)
+  ) {
+    const selAct = visual.selectedCardPreview.actionLabel;
+    const selId = visual.selectedCardId;
+    return {
+      label: `${selAct} ▸`,
+      compactLabel: `${selAct} ▸`,
+      enabled: true,
+      armed: true,
+      variant: 'primary',
+      onTrigger: (cb) => cb.onHandCard(selId),
+    };
+  }
+
+  const legalCards = visual.humanHand.filter((h) => h.isPlayable);
+  if (visual.gameId === 'crazy_eights' && legalCards.length === 0 && visual.pond.isClickable) {
+    const drawLbl =
+      visual.coin.topLabel.startsWith('DRAW +') ? `${visual.coin.topLabel} ▸` : 'Draw Stock ▸';
+    return {
+      label: drawLbl,
+      compactLabel: drawLbl,
+      enabled: true,
+      armed: true,
+      variant: 'primary',
+      onTrigger: (cb) => cb.onPond(),
+    };
+  }
+
+  if (visual.gameId === 'crazy_eights' && visual.pond.isClickable) {
+    return {
+      label: 'Tap Legal Card or Draw Stock',
+      compactLabel: 'Tap Card / Draw Stock',
+      enabled: true,
+      armed: false,
+      variant: 'secondary',
+      onTrigger: (cb) => cb.onPond(),
+    };
+  }
+
+  return {
+    label: 'Select Card',
+    compactLabel: 'Select Card',
+    enabled: false,
+    armed: false,
+    onTrigger: () => {},
+  };
+}
+
+function resolveWhisperPillContent(
+  visual: TableSceneVisualState,
+  stagedEntry: VisualHandCard | undefined,
+  hoverPreview?: SelectedCardPreview | null,
+): { text: string; isRejection: boolean; cardId?: string; actionLabel?: string } {
+  if (visual.lastRejection && Date.now() - visual.lastRejection.timestamp < 4800) {
+    return {
+      text: visual.lastRejection.reason,
+      isRejection: true,
+      cardId: visual.lastRejection.cardId,
+    };
+  }
+
+  const activePreview = hoverPreview ?? (stagedEntry ? visual.selectedCardPreview : undefined);
+  if (activePreview) {
+    if (activePreview.canCommit) {
+      if (
+        visual.gameId === 'go_fish' ||
+        (visual.gameId === 'hearts' && visual.phase === 'passing_cards')
+      ) {
+        return {
+          text: activePreview.detailLabel,
+          isRejection: false,
+          cardId: activePreview.cardId,
+          actionLabel: activePreview.actionLabel,
+        };
+      }
+      const isTouchStagedOnly = Boolean(stagedEntry && !hoverPreview);
+      return {
+        text: isTouchStagedOnly
+          ? `${activePreview.actionLabel} — tap ${activePreview.actionLabel} ▸ or drag onto table`
+          : `${activePreview.actionLabel} — ${activePreview.detailLabel}`,
+        isRejection: false,
+        cardId: activePreview.cardId,
+        actionLabel: activePreview.actionLabel,
+      };
+    }
+    return {
+      text: `${activePreview.actionLabel}: ${activePreview.detailLabel}`,
+      isRejection: false,
+      cardId: activePreview.cardId,
+      actionLabel: activePreview.actionLabel,
+    };
+  }
+
+  if (visual.completedTrickHold) {
+    const h = visual.completedTrickHold;
+    const ptsTag =
+      h.pointsInTrick !== 0
+        ? ` (${h.pointsInTrick > 0 ? `+${h.pointsInTrick}` : h.pointsInTrick} pts)`
+        : '';
+    return {
+      text: `${compactName(h.winnerName)} takes Trick #${h.trickNumber} with ${formatCardBadge(h.winningCard)}${ptsTag}`,
+      isRejection: false,
+    };
+  }
+
+  if (visual.warTieStage?.active) {
+    return {
+      text: visual.warTieStage.chantLabel,
+      isRejection: false,
+    };
+  }
+
+  if (visual.diegeticPrompt) {
+    return {
+      text: visual.diegeticPrompt,
+      isRejection: false,
+      cardId: visual.selectedCardId,
+      actionLabel: visual.selectedActionLabel,
+    };
+  }
+
+  const activeRival = visual.rivals.find((r) => r.isActiveTurn);
+  if (activeRival) {
+    return {
+      text: `${compactName(activeRival.name)} is considering the table…`,
+      isRejection: false,
+    };
+  }
+
+  return {
+    text: visual.scorepad.footerPrompt || '',
+    isRejection: false,
+  };
+}
+
+export function renderParlorTableChrome(
+  uiRoot: HTMLElement,
+  state: ParlorTableChromeState,
+  callbacks: ParlorTableChromeCallbacks,
+): void {
+  const {
+    visual,
+    stagedCard,
+    hoverPreview,
+    activePopover,
+    activeHint,
+    lastCompletedTrick,
+    handedness,
+  } = state;
+  const deckFourColor = getDeckDef(visual.deckId).fourColor;
+  const useFourColor = state.fourColorSuits || deckFourColor;
+
+  const stagedEntry = stagedCard
+    ? visual.humanHand.find(
+        (h) => h.card.id === stagedCard.cardId || h.clickKey === stagedCard.clickKey,
+      )
+    : undefined;
+
+  const seatByPlayerId = new Map((visual.seats ?? []).map((s) => [s.playerId, s]));
+  const hasNorthRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north');
+  const hasWestRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west');
+
+  // At most ONE transient rival speech slip visible at a time
+  const activeSpeakerId = visual.rivals.find((r) => Boolean(r.speechSlip?.headline))?.playerId;
+
+  const renderSeatMedallion = (rival: VisualRivalSeat): string => {
+    const compass: SeatCompass = rival.seatCompass ?? rival.compass ?? 'north';
+    const mascot = getMascotDef(rival.mascotId);
+    const portraitSrc = mascot.bustPath || mascot.artPath;
+    const cameoFallback = getMascotCameoFallbackDataUri(rival.name, mascot.accentColor);
+    const cameoImgSpec = resolveOfflineSafeImgSrc(portraitSrc, cameoFallback);
+    const seatMeta = seatByPlayerId.get(rival.playerId);
+    const stat = formatSeatStatLine(visual, rival, seatMeta);
+    const showSpeech = rival.playerId === activeSpeakerId && rival.speechSlip?.headline;
+    const isDropTarget = visual.gameId === 'go_fish' && rival.isTargetable;
+
+    const cls = [
+      'seat-medallion',
+      `seat-medallion--${compass}`,
+      hasNorthRival && (compass === 'west' || compass === 'east') ? 'seat-medallion--4p-side' : '',
+      rival.isActiveTurn ? 'is-active-turn' : '',
+      rival.isTargetable ? 'is-targetable' : '',
+      rival.isSelectedTarget ? 'is-selected-target' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    return `
+      <div class="seat-medallion-anchor seat-medallion-anchor--${compass} ${hasNorthRival ? 'has-north' : ''}">
+        <button
+          type="button"
+          class="${cls}"
+          data-testid="seat-medallion-${compass}"
+          data-rival-seat="${esc(rival.playerId)}"
+          ${isDropTarget ? `data-drop-rival="${esc(rival.playerId)}"` : ''}
+          aria-label="${esc(rival.name)} (${compass} seat): ${esc(stat.text)}"
+        >
+          <span class="seat-medallion__cameo-well" aria-hidden="true">
+            <img
+              class="seat-medallion__cameo-img"
+              src="${esc(cameoImgSpec.src)}"
+              data-fallback-src="${esc(cameoFallback)}"
+              ${cameoImgSpec.deferredOfflineUrl ? `data-offline-src="${esc(cameoImgSpec.deferredOfflineUrl)}"` : ''}
+              alt=""
+              draggable="false"
+            />
+          </span>
+          <span class="seat-medallion__meta">
+            <span class="seat-medallion__name">${esc(compactName(rival.name))}</span>
+            <span class="seat-medallion__stats">
+              ${stat.isOneCardAlert ? `<span class="seat-medallion__one-card">1 CARD!</span> ` : ''}
+              <span>${esc(stat.text)}</span>
+              ${
+                visual.gameId === 'old_maid' &&
+                visual.isHumanTurn &&
+                Boolean(rival.allowBlindSlotPick) &&
+                rival.handCount > 0
+                  ? `<span class="seat-medallion__pick-badge" data-testid="old-maid-pick-badge">◄ Pick 1</span>`
+                  : ''
+              }
+            </span>
+          </span>
+        </button>
+        ${
+          showSpeech
+            ? `<div class="seat-medallion__speech" data-testid="seat-speech-${compass}">
+                 ${esc(rival.speechSlip!.headline)}
+               </div>`
+            : ''
+        }
+      </div>
+    `;
+  };
+
+  // Crazy Eights Frameless Open-Center 4-Point Radial Diamond Compass (>= 48x48px each petal, open ~108px center window!)
+  const showWildPetals =
+    visual.gameId === 'crazy_eights' && visual.phase === 'choosing_wild_suit';
+  const wildPetalsHtml = showWildPetals
+    ? `
+      <div class="wild-suit-overlay" role="group" aria-label="Declare Wild 8 Suit" data-testid="wild-suit-petals">
+        <div class="wild-suit-overlay__ribbon" data-testid="wild-suit-ribbon">Declare Wild 8 Suit</div>
+        <div class="wild-suit-overlay__compass">
+          ${(
+            [
+              ['hearts', '♥', 'Hearts', 'north'],
+              ['spades', '♠', 'Spades', 'west'],
+              ['diamonds', '♦', 'Diamonds', 'east'],
+              ['clubs', '♣', 'Clubs', 'south'],
+            ] as const
+          )
+            .map(([suit, sym, label, compassDir]) => {
+              const suitHex = resolveSuitHex(suit, useFourColor);
+              return `
+                <button
+                  type="button"
+                  class="wild-suit-petal wild-suit-petal--${compassDir}"
+                  style="--petal-ink:${suitHex};"
+                  data-wild-suit-petal="${suit}"
+                  data-compass="${compassDir}"
+                  data-testid="wild-suit-petal-${suit}"
+                  aria-label="Declare ${label} (${sym})"
+                >
+                  <span class="wild-suit-petal__sym" aria-hidden="true">${sym}</span>
+                  <span class="wild-suit-petal__name">${label}</span>
+                </button>
+              `;
+            })
+            .join('')}
+          <div class="wild-suit-overlay__window" aria-hidden="true"></div>
+        </div>
+      </div>
+    `
+    : '';
+
+  // Gin Rummy Unmistakable Walnut & Gilt Knock / Gin! Drop Target & Button
+  const showGinKnockTarget = visual.gameId === 'gin_rummy' && visual.coin.enabled;
+  const isPureGin = visual.coin.topLabel === 'GIN!';
+  const ginKnockHtml = showGinKnockTarget
+    ? `
+      <button
+        type="button"
+        class="table-float-action table-float-action--knock"
+        data-drop-knock="1"
+        data-testid="gin-knock-drop-target"
+      >
+        <span class="table-float-action__title">${isPureGin ? 'Declare GIN! (+25)' : `Knock • ${esc(visual.coin.subLabel)}`}</span>
+        <span class="table-float-action__sub">Tap or Drag Discard Here ▸</span>
+      </button>
+    `
+    : '';
+
+  // Go Fish Club Rules Hook x2 Wager Toggle (hidden only when 3P top-center Log drawer is open so they never overlap!)
+  const showHookToggle =
+    visual.gameId === 'go_fish' &&
+    visual.coin.visible &&
+    visual.coin.enabled &&
+    !(activePopover === 'log' && hasWestRival && !hasNorthRival);
+  const hookToggleHtml = showHookToggle
+    ? `
+      <button
+        type="button"
+        class="table-float-action table-float-action--hook ${visual.coin.armed ? 'is-armed' : ''}"
+        data-hook-toggle="1"
+        data-testid="gofish-hook-toggle"
+        aria-pressed="${visual.coin.armed ? 'true' : 'false'}"
+      >
+        <span class="table-float-action__title">${visual.coin.armed ? '★ Hook ×2 Armed' : 'Hook ×2 Wager'}</span>
+      </button>
+    `
+    : '';
+
+  const whisper = resolveWhisperPillContent(visual, stagedEntry, hoverPreview);
+  const whisperHtml =
+    !showWildPetals && activePopover !== 'log' && whisper.text
+      ? `
+      <div
+        class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''}"
+        data-testid="turn-whisper-pill"
+        ${whisper.cardId ? `data-selected-card-id="${esc(whisper.cardId)}"` : ''}
+        ${whisper.actionLabel ? `data-preview-action="${esc(whisper.actionLabel)}"` : ''}
+        role="${whisper.isRejection ? 'alert' : 'status'}"
+      >
+        ${esc(whisper.text)}
+      </div>
+    `
+      : '';
+
+  // Structured Coach Reasoning Popover OR Standings / Trick / Recent-Plays Popover (>= 14px everywhere!)
+  const popoverSeatModifiers = [
+    hasWestRival ? 'parlor-popover--has-west' : '',
+    hasNorthRival ? 'parlor-popover--has-north' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  let popoverHtml = '';
+  if (activePopover === 'hint') {
+    const hint = activeHint ?? visual.structuredHint;
+    if (hint) {
+      popoverHtml = `
+        <aside class="parlor-popover parlor-popover--hint ${popoverSeatModifiers}" role="dialog" aria-label="Parlor Coach Reasoning" data-testid="coach-hint-popover">
+          <div class="parlor-popover__head">
+            <span class="parlor-popover__kicker">${esc(hint.title)}</span>
+            <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Coach Hint">Close</button>
+          </div>
+          <div class="parlor-popover__scroll">
+            <div class="parlor-popover__rec">${esc(hint.recommendedLabel)}</div>
+            <p class="parlor-popover__body-text">${esc(hint.reason)}</p>
+          </div>
+        </aside>
+      `;
+    }
+  } else if (activePopover === 'log') {
+    const trickToDisplay = visual.completedTrickHold ?? lastCompletedTrick;
+    const recent = [...(visual.recentPlays ?? [])].reverse().slice(0, 6);
+    const seats = visual.seats ?? [];
+    const isFinishedHand = visual.phase === 'hand_over' || visual.phase === 'match_over';
+    const ledgerTitle = isFinishedHand
+      ? `${visual.scorepad.gameTitle} • ${visual.scorepad.subtitle}`
+      : 'LIVE HAND LEDGER & TURN LOG';
+    popoverHtml = `
+      <aside class="parlor-popover parlor-popover--log ${popoverSeatModifiers}" role="dialog" aria-label="Live Hand Ledger and Turn Log" data-testid="table-log-popover">
+        <div class="parlor-popover__head">
+          <div>
+            <span class="parlor-popover__kicker" data-testid="table-log-title">${esc(ledgerTitle)}</span>
+            ${
+              !isFinishedHand
+                ? `<div class="parlor-popover__subkicker">${esc(visual.scorepad.gameTitle)} • ${esc(visual.scorepad.subtitle)}</div>`
+                : ''
+            }
+          </div>
+          <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Log">Close</button>
+        </div>
+
+        <div class="parlor-popover__scroll">
+          <div class="parlor-popover__section">
+            <div class="parlor-popover__section-title">${
+              hasWestRival && hasNorthRival
+                ? 'Seated Standings'
+                : `Seated Standings (${seats.map((s) => s.seatCompass.charAt(0).toUpperCase()).join(' → ') || 'S → N'})`
+            }</div>
+            <div class="popover-standings-list">
+              ${seats
+                .map(
+                  (s) => {
+                    const rowName =
+                      hasWestRival && hasNorthRival
+                        ? compactName(s.name).replace(/^Capt\.\s+/i, '')
+                        : compactName(s.name);
+                    return `
+                    <div class="popover-standing-row ${s.isActiveTurn ? 'is-active' : ''}">
+                      <span class="popover-standing-row__compass">${s.seatCompass.charAt(0).toUpperCase()}</span>
+                      <span class="popover-standing-row__name">${esc(rowName)}</span>
+                      <span class="popover-standing-row__detail">${esc(s.secondaryStatLabel)}</span>
+                      <span class="popover-standing-row__score">${s.score}</span>
+                    </div>
+                  `;
+                  },
+                )
+                .join('')}
+            </div>
+          </div>
+
+          ${
+            trickToDisplay && visual.gameId === 'hearts'
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">
+                    Trick #${trickToDisplay.trickNumber} — Won by ${esc(compactName(trickToDisplay.winnerName))}
+                  </div>
+                  <div class="popover-trick-row">
+                    ${trickToDisplay.plays
+                      .map(
+                        (p) => `
+                          <span class="popover-trick-card ${p.isWinningCard ? 'is-winner' : ''}">
+                            <strong>${p.compass.charAt(0).toUpperCase()}:</strong>
+                            ${renderCardChipHtml(p.card, useFourColor)}
+                          </span>
+                        `,
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          <div class="parlor-popover__section">
+            <div class="parlor-popover__section-title">Recent Table Plays</div>
+            ${
+              recent.length > 0
+                ? `<ul class="popover-plays-list">
+                     ${recent
+                       .map(
+                         (rp) => {
+                           const stripped = rp.summary.startsWith(`${rp.actorName} `)
+                             ? rp.summary.slice(rp.actorName.length + 1)
+                             : rp.summary;
+                           const cleanSum = stripped
+                             ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
+                             : stripped;
+                           return `
+                           <li class="popover-plays-list__item ${rp.isHighlight ? 'is-highlight' : ''}">
+                             <strong>${esc(compactName(rp.actorName))}:</strong> ${esc(cleanSum)}
+                           </li>
+                         `;
+                         },
+                       )
+                       .join('')}
+                   </ul>`
+                : `<div class="parlor-popover__empty">Opening deal — make the first play!</div>`
+            }
+          </div>
+        </div>
+
+        <div class="parlor-popover__foot parlor-popover__foot--split">
+          <button type="button" class="parlor-popover__secondary-btn" data-open-rules-folio="1">
+            Rules &amp; Trophies ▸
+          </button>
+          <button type="button" class="parlor-popover__return-btn" data-return-table="1" data-testid="popover-return-table">
+            RETURN TO TABLE
+          </button>
+        </div>
+      </aside>
+    `;
+  }
+
+  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
+  const sortLabel = formatSortModeLabel(visual.handSortMode, visual.hasCustomHandOrder);
+  const humanSummary = visual.humanHud?.summaryLabel ?? 'You';
+  const ginDeadwood = visual.humanHud?.ginDeadwood;
+  const humanLedgerHtml = `
+    <div class="human-ledger-pill" data-testid="human-ledger-pill" role="status" aria-label="Your Live Score">
+      <span class="human-ledger-pill__score">${esc(humanSummary)}</span>
+      ${
+        ginDeadwood
+          ? `<span class="human-ledger-pill__deadwood human-ledger-pill__deadwood--${ginDeadwood.status}" data-testid="gin-deadwood-badge">${esc(ginDeadwood.badgeLabel)}</span>`
+          : ''
+      }
+    </div>
+  `;
+
+  uiRoot.innerHTML = `
+    <div class="parlor-table-chrome" data-handed="${handedness}" data-game="${visual.gameId}">
+      <button
+        type="button"
+        class="brass-pin brass-pin--top-left"
+        data-testid="pin-home"
+        aria-label="Return to Start Screen"
+        title="Start Screen"
+      >
+        <span class="brass-pin__coin">⌂</span>
+      </button>
+
+      ${humanLedgerHtml}
+
+      <button
+        type="button"
+        class="brass-pin brass-pin--top-right"
+        data-testid="pin-folio"
+        aria-label="Open Parlor Folio and Settings"
+        title="Parlor Folio"
+      >
+        <span class="brass-pin__coin">⚙</span>
+      </button>
+
+      ${visual.rivals.map(renderSeatMedallion).join('')}
+
+      ${wildPetalsHtml}
+
+      <div class="table-float-action-anchor">
+        ${ginKnockHtml}
+        ${hookToggleHtml}
+      </div>
+
+      <div class="table-above-hand-stack">
+        ${whisperHtml}
+      </div>
+
+      ${popoverHtml}
+
+      <footer
+        class="parlor-thumb-console ${handedness === 'left' ? 'is-left-handed' : ''}"
+        aria-label="Parlor Action Console"
+        data-testid="parlor-thumb-console"
+      >
+        <div class="parlor-thumb-console__tools">
+          <button
+            type="button"
+            class="console-tool-btn"
+            data-console-sort="1"
+            data-testid="console-sort"
+            aria-label="Sort Hand (Current: ${sortLabel})"
+            title="Cycle Sort: Melds / Rank / Suit"
+          >
+            <span class="console-tool-btn__short">Sort</span>
+            <span class="console-tool-btn__full">Sort • ${sortLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            class="console-tool-btn ${activePopover === 'hint' ? 'is-active' : ''}"
+            data-console-hint="1"
+            data-testid="console-hint"
+            aria-label="Coach Hint and Reasoning"
+          >
+            <span>Hint</span>
+          </button>
+
+          <button
+            type="button"
+            class="console-tool-btn"
+            data-console-undo="1"
+            data-testid="console-undo"
+            ${visual.canUndo ? '' : 'disabled'}
+            aria-label="Undo Last Move"
+          >
+            <span>Undo</span>
+          </button>
+
+          <button
+            type="button"
+            class="console-tool-btn ${activePopover === 'log' ? 'is-active' : ''}"
+            data-console-log="1"
+            data-testid="console-log"
+            aria-label="Standings and Recent Plays Log"
+          >
+            <span class="console-tool-btn__short">Log</span>
+            <span class="console-tool-btn__full">Log • Score</span>
+          </button>
+
+          ${
+            visual.gameId === 'old_maid'
+              ? `<button
+                   type="button"
+                   class="console-tool-btn parlor-btn--secondary console-tool-btn--mix"
+                   data-console-mix="1"
+                   data-testid="console-mix-hand"
+                   ${visual.coin.enabled ? '' : 'disabled'}
+                   aria-label="Mix Your Hand Defensively"
+                 >
+                   <span>Mix Hand</span>
+                 </button>`
+              : ''
+          }
+        </div>
+
+        <button
+          type="button"
+          class="console-primary-blade ${primaryCta.variant === 'secondary' ? 'parlor-btn--secondary' : ''} ${primaryCta.armed ? 'is-armed' : ''}"
+          data-console-primary="1"
+          data-testid="console-primary-cta"
+          data-cta-variant="${primaryCta.variant ?? 'primary'}"
+          ${primaryCta.enabled ? '' : 'disabled'}
+        >
+          <span class="console-primary-blade__short">${esc(primaryCta.compactLabel)}</span>
+          <span class="console-primary-blade__full">${esc(primaryCta.label)}</span>
+        </button>
+      </footer>
+
+      <div class="sr-only" aria-label="Active 3D Card Table Controls">
+        ${visual.humanHand
+          .map(
+            (hc, ix) =>
+              `<button type="button" data-testid="sr-hand-${ix}" data-hand-key="${esc(hc.clickKey)}" data-card-id="${esc(hc.card.id)}" aria-pressed="${hc.isSelected ? 'true' : 'false'}">Card ${esc(formatCardBadge(hc.card))}</button>`,
+          )
+          .join('')}
+        ${
+          visual.pond.isClickable
+            ? `<button type="button" data-testid="sr-pond">Draw from Pond / Stock (${visual.pond.count})</button>`
+            : ''
+        }
+        ${
+          visual.coin.visible && visual.coin.enabled
+            ? `<button type="button" data-testid="sr-coin">${esc(visual.coin.topLabel)} ${esc(visual.coin.subLabel)}</button>`
+            : ''
+        }
+        ${visual.rivals
+          .map((r) =>
+            r.allowBlindSlotPick
+              ? Array.from(
+                  { length: r.handCount },
+                  (_, s) =>
+                    `<button type="button" data-testid="sr-blind-${r.playerId}-${s}" data-blind-rival="${r.playerId}" data-blind-slot="${s}">Pluck slot ${s + 1} from ${esc(r.name)}</button>`,
+                ).join('')
+              : `<button type="button" data-testid="sr-rival-${r.playerId}" data-rival-id="${r.playerId}">${esc(r.name)}</button>`,
+          )
+          .join('')}
+        ${
+          visual.phase === 'choosing_wild_suit'
+            ? (['spades', 'hearts', 'diamonds', 'clubs'] as const)
+                .map(
+                  (s) =>
+                    `<button type="button" data-testid="sr-suit-${s}" data-wild-suit="${s}">Declare ${s}</button>`,
+                )
+                .join('')
+            : ''
+        }
+        ${visual.centerCards
+          .filter((cc) => cc.isClickable && cc.clickActionId)
+          .map(
+            (cc) =>
+              `<button type="button" data-testid="sr-center-${esc(cc.clickActionId!)}" data-center-action="${esc(cc.clickActionId!)}">Take Center Card ${esc(cc.card.id)}</button>`,
+          )
+          .join('')}
+        ${visual.tableStacks
+          .filter((ts) => ts.isClickable && ts.clickActionId)
+          .map(
+            (ts) =>
+              `<button type="button" data-testid="sr-stack-${esc(ts.clickActionId!)}" data-stack-action="${esc(ts.clickActionId!)}">Stack ${esc(ts.clickActionId!)}</button>`,
+          )
+          .join('')}
+        ${
+          visual.passEnvelope?.readyToSend
+            ? `<button type="button" data-testid="sr-pass-confirm">Confirm Pass 3 Cards</button>`
+            : ''
+        }
+        ${visual.canUndo ? `<button type="button" data-testid="sr-undo">Undo</button>` : ''}
+        ${visual.canHint ? `<button type="button" data-testid="sr-hint">Hint</button>` : ''}
+      </div>
+    </div>
+  `;
+
+  if (activePopover === 'log') {
+    const popScroll = uiRoot.querySelector<HTMLElement>('.parlor-popover__scroll');
+    if (popScroll) {
+      requestAnimationFrame(() => {
+        const sRect = popScroll.getBoundingClientRect();
+        if (sRect.height > 40 && popScroll.scrollTop === 0) {
+          const items = Array.from(
+            popScroll.querySelectorAll<HTMLElement>('.popover-plays-list__item, .parlor-popover__section-title'),
+          );
+          for (const item of items) {
+            const r = item.getBoundingClientRect();
+            const relTop = r.top - sRect.top;
+            const relBot = r.bottom - sRect.top;
+            if (relTop > 20 && relTop < sRect.height - 1 && relBot > sRect.height - 1) {
+              item.style.marginTop = `${Math.ceil(sRect.height - relTop + 3)}px`;
+              break;
+            }
+          }
+        }
+      });
+    }
+  }
+
+  hydrateOfflineSafeImages(uiRoot);
+
+  // Wire visible chrome events
+  uiRoot.querySelector('[data-testid="pin-home"]')?.addEventListener('click', callbacks.onReturnLobby);
+  uiRoot
+    .querySelector('[data-testid="pin-folio"]')
+    ?.addEventListener('click', () => callbacks.onOpenFolio('games_setup'));
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-rival-seat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const rid = btn.dataset.rivalSeat;
+      if (rid) callbacks.onRivalSeat(rid);
+    });
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-wild-suit-petal]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const suit = btn.dataset.wildSuitPetal as Suit | undefined;
+      if (suit) callbacks.onWildSuit(suit);
+    });
+  });
+
+  uiRoot.querySelector('[data-drop-knock]')?.addEventListener('click', callbacks.onPrimaryCoin);
+  uiRoot.querySelector('[data-hook-toggle]')?.addEventListener('click', callbacks.onPrimaryCoin);
+
+  uiRoot.querySelector('[data-console-sort]')?.addEventListener('click', callbacks.onCycleSort);
+  uiRoot
+    .querySelector('[data-console-hint]')
+    ?.addEventListener('click', callbacks.onToggleHintPopover);
+  uiRoot.querySelector('[data-console-undo]')?.addEventListener('click', callbacks.onUndo);
+  uiRoot
+    .querySelector('[data-console-log]')
+    ?.addEventListener('click', callbacks.onToggleLogPopover);
+  uiRoot
+    .querySelector('[data-console-mix]')
+    ?.addEventListener('click', callbacks.onPrimaryCoin);
+  uiRoot.querySelector('[data-console-primary]')?.addEventListener('click', () => {
+    if (primaryCta.enabled) {
+      primaryCta.onTrigger(callbacks);
+    }
+  });
+
+  uiRoot
+    .querySelectorAll('[data-close-popover], [data-return-table]')
+    .forEach((b) => b.addEventListener('click', callbacks.onClosePopover));
+  uiRoot.querySelector('[data-open-rules-folio]')?.addEventListener('click', () => {
+    callbacks.onClosePopover();
+    callbacks.onOpenFolio('rules_daily');
+  });
+
+  // Wire WCAG sr-only keyboard mirror
+  const bindFocus = (el: Element | null, buildCue: () => KeyboardFocusCue) => {
+    if (!el) return;
+    el.addEventListener('focus', () => callbacks.onKeyboardFocus?.(buildCue()));
+    el.addEventListener('blur', () => callbacks.onKeyboardFocus?.(null));
+  };
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-hand-key]').forEach((b) => {
+    const key = b.dataset.handKey!;
+    const cardId = b.dataset.cardId ?? key;
+    b.addEventListener('click', () => callbacks.onHandCard(key));
+    bindFocus(b, () => ({
+      scope: 'table',
+      label: b.textContent?.trim() ?? `Hand ${cardId}`,
+      cardTarget: { kind: 'hand_card', key: cardId },
+    }));
+  });
+
+  const pondBtn = uiRoot.querySelector('[data-testid="sr-pond"]');
+  pondBtn?.addEventListener('click', callbacks.onPond);
+  bindFocus(pondBtn, () => ({
+    scope: 'table',
+    label: pondBtn?.textContent?.trim() ?? 'Draw from Stock',
+    cardTarget: { kind: 'pond', key: 'pond' },
+  }));
+
+  uiRoot.querySelector('[data-testid="sr-coin"]')?.addEventListener('click', callbacks.onPrimaryCoin);
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-rival-id]').forEach((b) => {
+    b.addEventListener('click', () => callbacks.onRivalSeat(b.dataset.rivalId!));
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-blind-rival]').forEach((b) => {
+    const rid = b.dataset.blindRival!;
+    const slot = Number(b.dataset.blindSlot);
+    b.addEventListener('click', () => callbacks.onRivalBlindSlot(rid, slot));
+    bindFocus(b, () => ({
+      scope: 'table',
+      label: b.textContent?.trim() ?? `Pluck slot ${slot + 1}`,
+      cardTarget: { kind: 'rival_blind_slot', key: `${rid}:${slot}` },
+    }));
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-wild-suit]').forEach((b) => {
+    const suit = b.dataset.wildSuit as Suit;
+    b.addEventListener('click', () => callbacks.onWildSuit(suit));
+    bindFocus(b, () => ({
+      scope: 'table',
+      label: `Declare ${suit}`,
+      cardTarget: { kind: 'wild_suit', key: suit },
+    }));
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-center-action]').forEach((b) => {
+    const act = b.dataset.centerAction!;
+    b.addEventListener('click', () => callbacks.onCenterCard(act));
+    bindFocus(b, () => ({
+      scope: 'table',
+      label: b.textContent?.trim() ?? act,
+      cardTarget: { kind: 'center_card', key: act },
+    }));
+  });
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-stack-action]').forEach((b) => {
+    const act = b.dataset.stackAction!;
+    b.addEventListener('click', () => callbacks.onTableStack(act));
+    bindFocus(b, () => ({
+      scope: 'table',
+      label: b.textContent?.trim() ?? act,
+      cardTarget: { kind: 'table_stack', key: act },
+    }));
+  });
+
+  const passBtn = uiRoot.querySelector('[data-testid="sr-pass-confirm"]');
+  passBtn?.addEventListener('click', callbacks.onPassEnvelope);
+  bindFocus(passBtn, () => ({
+    scope: 'table',
+    label: 'Confirm Pass 3 Cards',
+    cardTarget: { kind: 'pass_envelope', key: 'confirm_pass' },
+  }));
+
+  uiRoot.querySelector('[data-testid="sr-undo"]')?.addEventListener('click', callbacks.onUndo);
+  uiRoot
+    .querySelector('[data-testid="sr-hint"]')
+    ?.addEventListener('click', callbacks.onToggleHintPopover);
+}

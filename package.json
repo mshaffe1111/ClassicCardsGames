@@ -1,6 +1,6 @@
 {
   "name": "the-classics-card-games",
-  "version": "1.0.0-gold",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "THE CLASSICS - Playful Animated Parlor 3D Classic Card Games PWA",
@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "build:blender": "node scripts/build-blender.mjs",
     "build:art": "python scripts/generate-art.py",
-    "build:audio": "python scripts/generate-audio.py",
+    "build:audio": "python scripts/master-chamber-audio.py",
     "verify:audio": "node scripts/verify-audio.mjs",
     "build:assets": "npm.cmd run build:blender && npm.cmd run build:art && npm.cmd run build:audio && npm.cmd run verify:audio",
     "test:unit": "vitest run",

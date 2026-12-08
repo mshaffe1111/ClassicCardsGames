@@ -102,6 +102,7 @@ export class LivingPartnerRigManager {
 
   constructor(parentScene: THREE.Scene) {
     this.root.name = 'LivingPartnerRigsRoot';
+    this.root.visible = false;
     parentScene.add(this.root);
     this.root.add(this.proxyGroup);
     this.shadowTex = this.makeSoftOvalShadowTexture();
@@ -334,6 +335,52 @@ export class LivingPartnerRigManager {
 
   public setVisible(visible: boolean): void {
     this.root.visible = visible;
+    if (!visible && this.slots.length > 0) {
+      this.clearSlots();
+      this.proxyGroup.clear();
+    }
+  }
+
+  private resolveCompassHandAnchor(
+    rival: VisualRivalSeat,
+    fallbackPose: SeatPoseSpec | undefined,
+    worldId: CanonicalWorldId,
+    isPortrait: boolean,
+  ): { pos: THREE.Vector3; rotY: number } {
+    const compass = rival.seatCompass ?? rival.compass ?? 'north';
+    const northZ =
+      worldId === 'aquarium_slate'
+        ? -0.52
+        : worldId === 'conservatory_hearth'
+          ? -0.48
+          : worldId === 'pullman_express'
+            ? -0.39
+            : -0.43;
+
+    if (compass === 'west') {
+      if (isPortrait) {
+        return rival.allowBlindSlotPick
+          ? { pos: new THREE.Vector3(-0.125, 0.018, -0.31), rotY: 0.18 }
+          : { pos: new THREE.Vector3(-0.26, 0.015, -0.31), rotY: 0.48 };
+      }
+      return { pos: new THREE.Vector3(-0.49, 0.015, -0.25), rotY: 0.68 };
+    }
+
+    if (compass === 'east') {
+      if (isPortrait) {
+        return rival.allowBlindSlotPick
+          ? { pos: new THREE.Vector3(0.125, 0.018, -0.31), rotY: -0.18 }
+          : { pos: new THREE.Vector3(0.26, 0.015, -0.31), rotY: -0.48 };
+      }
+      return { pos: new THREE.Vector3(0.49, 0.015, -0.25), rotY: -0.68 };
+    }
+
+    // North seat
+    const baseY = fallbackPose?.handAnchorPos[1] ?? 0.015;
+    return {
+      pos: new THREE.Vector3(0, baseY, northZ),
+      rotY: 0,
+    };
   }
 
   public getRaycastProxies(): THREE.Object3D[] {
@@ -346,6 +393,18 @@ export class LivingPartnerRigManager {
     worldId: CanonicalWorldId,
     isPortrait = false,
   ): Map<string, { pos: THREE.Vector3; rotY: number }> {
+    if (!this.root.visible) {
+      const handAnchors = new Map<string, { pos: THREE.Vector3; rotY: number }>();
+      rivals.forEach((rival, idx) => {
+        const fallbackPose = seatPoses[Math.min(idx, Math.max(0, seatPoses.length - 1))];
+        handAnchors.set(
+          rival.playerId,
+          this.resolveCompassHandAnchor(rival, fallbackPose, worldId, isPortrait),
+        );
+      });
+      return handAnchors;
+    }
+
     const worldDef = getWorldDef(worldId);
     const rimCol = new THREE.Color(worldDef.accentLightHex).lerp(
       new THREE.Color(worldDef.keyLightHex),
@@ -590,7 +649,7 @@ export class LivingPartnerRigManager {
           `#ifdef USE_MAP
              vec4 sampledDiffuseColor = texture2D(map, vForeUv);
              if (uMaskUpperCards > 0.5) {
-               // Central V-fan UV polygon mask: erases ONLY the central baked card fan while keeping Barnaby & Vesper's outer curved elbows & paws 100% intact!
+               // Central V-fan UV polygon mask: erases ONLY the central baked card fan while keeping Barnaby & Vesper's outer curved elbows & paws completely intact!
                float fanT = clamp((vForeUv.y - 0.42) / 0.48, 0.0, 1.0);
                float fanHalfW = mix(0.19, 0.28, fanT);
                float inFanX = 1.0 - smoothstep(fanHalfW - 0.035, fanHalfW + 0.035, abs(vForeUv.x - 0.505));

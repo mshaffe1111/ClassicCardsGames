@@ -29,11 +29,48 @@ import type {
   TableSceneVisualState,
   UniversalPostHandSummary,
 } from '../games/adapter';
+import {
+  getMascotCameoFallbackDataUri,
+  getVenueThumbFallbackDataUri,
+  hydrateOfflineSafeImages,
+  resolveOfflineSafeImgSrc,
+} from '../pwa/offlineImages';
 import { applyAppUpdate, checkForAppUpdate, getCurrentBuildId } from '../pwa/updater';
 import type { KeyboardFocusCue } from '../scene/TableStage';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
+import {
+  getGameplayOptions,
+  type GamePace,
+  type GameplayOptions,
+  type PreferredSortMode,
+} from '../storage/saveStore';
 
 export type FolioTabId = 'games_setup' | 'partners' | 'worlds_decks' | 'rules_daily' | 'audio';
+
+export function normalizeFolioTabId(rawTab: string | FolioTabId | undefined | null): FolioTabId {
+  switch (rawTab) {
+    case 'games_setup':
+    case 'games':
+      return 'games_setup';
+    case 'partners':
+    case 'rivals':
+      return 'partners';
+    case 'worlds_decks':
+    case 'tables_decks':
+    case 'tables':
+    case 'venues':
+      return 'worlds_decks';
+    case 'rules_daily':
+    case 'daily':
+    case 'trophies':
+      return 'rules_daily';
+    case 'audio':
+    case 'audio_build':
+      return 'audio';
+    default:
+      return 'games_setup';
+  }
+}
 
 function esc(text: string): string {
   return text
@@ -87,15 +124,15 @@ export function getVariantsForGame(gameId: GameId): Array<{ id: string; label: s
 
 export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: string[] }> = {
   go_fish: {
-    objective: 'Collect matching 3-card Trios (Club) or 4-card Books (Classic) by asking seated rivals for ranks you hold.',
+    objective: 'Collect matching 3-card Trios (Club) or 4-card Books (Classic, +25 pts each) by asking seated rivals for ranks you hold.',
     bullets: [
-      'Tap any rank cluster in your 3D hand to lift it; tap again (or tap a Rival) to Ask.',
-      'Club Rules: 3-of-a-kind scores an immediate Trio; tap any Trio when holding the 4th card to Cap 4th (+20 bonus)!',
-      'Flip the Brass HOOK ×2 Coin before asking to wager double stakes on a confident read.',
+      'Tap any rank cluster in your 3D hand to lift it; tap again (or tap a Rival badge) to Ask; drawing your wished rank from the Pond keeps your turn.',
+      'Club Scoring (ranks: 2–10 face value, J/Q/K = 10, A = 15): Trios score 15 + 3× rank value (4th card stays in hand to Cap); Cap 4th adds +15 + rank value; Clean Out adds +15.',
+      'Call the Hook (Hook ×2 Coin): +20 pts to you on a Hit, or +20 counter-bonus pts to the asked rival on a Miss (positive EV above 50% hit odds; Luck Index tracks actual vs expected EV hits).',
     ],
   },
   classic_war: {
-    objective: 'Command all 52 cards (or lead at round cap) across head-to-head Leather Duel Mat skirmishes.',
+    objective: 'Command all 52 cards (or lead at the 26-round Blitz / 120-round Classic cap) across head-to-head Leather Duel Mat skirmishes.',
     bullets: [
       'Tactical 3-Card Reserve: Hold 3 reserve soldiers and choose which rank marches into each skirmish!',
       'Matching ranks trigger WAR: 3 face-down soldiers each + 1 decisive face-up War Champion for the entire pot.',
@@ -103,35 +140,35 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     ],
   },
   crazy_eights: {
-    objective: 'Be first to empty your hand by matching the active suit or top discard rank.',
+    objective: 'Be first to empty your hand by matching the active suit or top discard rank (50 / 100 / 200-pt match targets).',
     bullets: [
-      '8s are ALWAYS Wild: playing an 8 slides out the 3D Engraved Brass Suit-Compass to pivot the suit!',
+      '8s are ALWAYS Wild: playing an 8 opens the 4-Point Suit Compass to declare any suit!',
       'Countdown Club: 2s arm Draw +2 chains (stackable with another 2!), Queens Skip, Jacks Reverse.',
-      'Winner scores penalty points left in rivals’ hands (8 = 50, J/Q/K = 10, Ace = 1).',
+      'Winner scores penalty points left in rivals’ hands (8 = 50, J/Q/K = 10, Ace = 1, 2–10 = face value).',
     ],
   },
   old_maid: {
-    objective: 'Pair off all matching ranks onto wood lanes and avoid being left holding the lone Queen of Spades (Q♠).',
+    objective: 'Pair off matching ranks onto wood lanes and avoid being left holding the lone unpairable Queen of Spades (Q♠).',
     bullets: [
-      'Queen of Clubs is removed (51 cards) so Q♠ is strictly unpairable.',
-      'On your turn, pluck any blind card directly from your neighbor’s 3D paws!',
-      'In Tell-Hunter Stakes, watch subtle card twitches before plucking—and tap Brass SHUFFLE to scramble your own fan.',
+      'Queen of Clubs is removed (51 cards; red Queens pair together) so Q♠ is strictly unpairable; initial dealt pairs clear onto wood for 0 pts.',
+      'Pluck any blind card from your neighbor’s 3D paws: live drawn pairs score +5 pts; pairing out safely awards +15 / +10 / +5 pts; holding Q♠ at hand end costs -10 pts.',
+      'In Tell-Hunter Stakes, watch subtle card twitches before plucking—and tap Mix Hand to scramble your own fan.',
     ],
   },
   gin_rummy: {
-    objective: 'Arrange your 10-card hand into Sets (3–4 of a rank) and Suited Runs (3+ in sequence; Ace is low A-2-3).',
+    objective: 'Arrange your 10-card hand into Sets (3–4 of a rank) and Suited Runs (3+ in sequence; Ace low A-2-3; deadwood: A = 1, 2–9 face, 10/J/Q/K = 10).',
     bullets: [
-      'Antique Brass Clasps automatically bind your optimal Sets & Runs in hand so deadwood is crystal clear.',
-      'Each turn: Draw from Stock (left) or Face-Up Discard (right), then tap a card in hand to Discard.',
-      'When deadwood ≤ Knock Limit, tap the glowing Brass KNOCK / GIN! Coin to close (watch out for +25 Undercuts!).',
+      'Each turn: Draw from Stock (left) or Face-Up Discard (right), then discard 1 card so optimal Sets & Runs minimize deadwood.',
+      'Knock when deadwood ≤ Knock Limit (10 in Standard; opening upcard value in Oklahoma, where Ace = Gin-only and Spades score 2×).',
+      'Gin (0 deadwood) adds +25 pts (11-card Big Gin +31); non-Gin knocks allow defender layoffs and award +25 Undercut if defender ties or beats your deadwood!',
     ],
   },
   hearts: {
-    objective: 'Finish with the LOWEST score when any seat reaches the point ceiling (Hearts = +1 pt, Q♠ = +13 pts).',
+    objective: 'Finish with the LOWEST cumulative score when any seat reaches 50 / 100 / 150 pts (Hearts = +1 pt, Q♠ = +13 pts; Jack of Diamonds variant = -10 pts).',
     bullets: [
-      'Pass-3 Phase: Tap 3 cards into the Stitched-Leather Pass Envelope (Left, Right, Across, Hold) and tap the Wax Seal.',
-      '2♣ opens Trick 1; always follow lead suit if able; Hearts cannot be led until broken.',
-      'Shoot the Moon: Capturing ALL 13 Hearts + Q♠ (26 pts) gives you 0 and slams +26 onto all 3 rivals!',
+      'Pass-3 Phase: Select 3 cards (rotating Left, Right, Across, Hold) and tap Pass 3 ▸ to exchange.',
+      '2♣ opens Trick 1 (no Hearts or Q♠ on Trick 1); always follow lead suit if able; Hearts cannot be led until broken.',
+      'Shoot the Moon: Capturing ALL 13 Hearts + Q♠ (26 pts) scores 0 for you and slams +26 onto all 3 rivals!',
     ],
   },
 };
@@ -398,6 +435,7 @@ export function renderParlorFolioModal(
     inActiveMatch: boolean;
     onUpdateConfig: (patch: Partial<ClubTableConfig>) => void;
     onUpdateProfile: (patch: Partial<SaveState['profile']>) => void;
+    onUpdateGameplayOptions?: (patch: Partial<GameplayOptions>) => void;
     onUpdateAudio: (patch: Partial<SaveState['audio']>) => void;
     onCustomCardBackChanged: (dataUrl?: string) => void;
     onDealGame: (configOverride?: Partial<ClubTableConfig>) => void;
@@ -405,7 +443,7 @@ export function renderParlorFolioModal(
     onClose: () => void;
   },
 ): void {
-  let activeTab: FolioTabId = initialTab;
+  let activeTab: FolioTabId = normalizeFolioTabId(initialTab);
   let updateStatusText = `BUILD ${getCurrentBuildId()}`;
   let updateReady = false;
 
@@ -418,10 +456,11 @@ export function renderParlorFolioModal(
   const render = () => {
     const cfg = ctx.getConfig();
     const save = ctx.getSave();
+    const gpOpts = getGameplayOptions(save);
     const gameDef = getGameDef(cfg.gameId);
     const canonicalWorld = resolveWorldId(cfg.worldId);
     const canonicalDeck = resolveDeckId(cfg.deckId);
-    const isMahogany = activeTab === 'partners';
+    const isMahogany = false;
 
     let bodyHtml = '';
 
@@ -429,7 +468,7 @@ export function renderParlorFolioModal(
       const variants = getVariantsForGame(cfg.gameId);
       bodyHtml = `
         <div class="ledger-section">
-          <h3>1. Choose Heirloom Card Game (All 6 Playable)</h3>
+          <h3>1. Choose Classic Parlor Card Game</h3>
           <div class="option-row">
             ${GAMES_CATALOG.map(
               (g) =>
@@ -438,12 +477,12 @@ export function renderParlorFolioModal(
                  </button>`,
             ).join('')}
           </div>
-          <p style="margin:10px 0 0;font-size:13.5px;color:#4a3824;">${esc(gameDef.hookSummary)}</p>
+          <p class="ledger-section__hook">${esc(gameDef.hookSummary)}</p>
         </div>
 
         <div class="ledger-section">
           <h3>2. Rule Variant, Seats &amp; AI Craft</h3>
-          <div class="option-row" style="margin-bottom:10px;">
+          <div class="option-row option-row--spaced">
             ${variants
               .map(
                 (v) =>
@@ -452,8 +491,6 @@ export function renderParlorFolioModal(
                    </button>`,
               )
               .join('')}
-          </div>
-          <div class="option-row" style="margin-bottom:10px;">
             ${gameDef.supportedPlayerCounts
               .map(
                 (pc) =>
@@ -462,6 +499,8 @@ export function renderParlorFolioModal(
                    </button>`,
               )
               .join('')}
+          </div>
+          <div class="option-row">
             ${(['relaxed', 'club', 'master'] as DifficultyTier[])
               .map(
                 (d) =>
@@ -482,13 +521,57 @@ export function renderParlorFolioModal(
         </div>
 
         <div class="ledger-section">
-          <h3>3. Camera &amp; Tactile Ergonomics</h3>
-          <div class="option-row">
+          <h3>3. Table Tempo, Hand Ergonomics &amp; Suit Clarity</h3>
+          <div class="option-row option-row--spaced">
             ${(
               [
-                ['L3', 'L3 ★ Smart Split-Focus Camera'],
-                ['L2', 'L2 Elevated 45° Tabletop'],
-                ['L1', 'L1 First-Person Room Vista'],
+                ['relaxed', 'Tempo: Relaxed'],
+                ['normal', 'Tempo: Normal'],
+                ['fast', 'Tempo: Fast'],
+              ] as Array<[GamePace, string]>
+            )
+              .map(
+                ([pace, lbl]) =>
+                  `<button type="button" class="stamp-toggle ${gpOpts.gamePace === pace ? 'is-selected' : ''}" data-pick-pace="${pace}" data-testid="folio-pace-${pace}">
+                     ${esc(lbl)}
+                   </button>`,
+              )
+              .join('')}
+            <button type="button" class="stamp-toggle ${gpOpts.highlightLegalMoves ? 'is-selected' : ''}" data-toggle-highlight-legal="1" data-testid="folio-toggle-highlight-legal">
+              Highlight Legal Cards: ${gpOpts.highlightLegalMoves ? 'ON' : 'OFF'}
+            </button>
+            <button type="button" class="stamp-toggle ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-toggle-four-color="1" data-testid="folio-toggle-four-color">
+              4-Color Suits: ${gpOpts.fourColorSuitMode ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <div class="option-row option-row--spaced">
+            ${(
+              [
+                ['melds', 'Default Sort: Melds'],
+                ['suit', 'Default Sort: Suit'],
+                ['rank', 'Default Sort: Rank'],
+              ] as Array<[PreferredSortMode, string]>
+            )
+              .map(
+                ([sm, lbl]) =>
+                  `<button type="button" class="stamp-toggle ${gpOpts.preferredSortMode === sm ? 'is-selected' : ''}" data-pick-default-sort="${sm}" data-testid="folio-sort-${sm}">
+                     ${esc(lbl)}
+                   </button>`,
+              )
+              .join('')}
+            <button type="button" class="stamp-toggle ${gpOpts.handedness === 'right' ? 'is-selected' : ''}" data-pick-handedness="right" data-testid="folio-handed-right">
+              Right-Handed
+            </button>
+            <button type="button" class="stamp-toggle ${gpOpts.handedness === 'left' ? 'is-selected' : ''}" data-pick-handedness="left" data-testid="folio-handed-left">
+              Left-Handed
+            </button>
+          </div>
+          <div class="option-row option-row--spaced">
+            ${(
+              [
+                ['L3', '★ Smart Parlor Gaze'],
+                ['L2', 'Elevated Tabletop'],
+                ['L1', 'Classic Seated Gaze'],
               ] as Array<[LayoutMode, string]>
             )
               .map(
@@ -501,11 +584,20 @@ export function renderParlorFolioModal(
             <button type="button" class="stamp-toggle ${cfg.jumboIndex ? 'is-selected' : ''}" data-toggle-jumbo="1">
               Jumbo Corner Indices: ${cfg.jumboIndex ? 'ON' : 'OFF'}
             </button>
-            ${(['auto', 'high', 'balanced', 'battery'] as QualityTier[])
+          </div>
+          <div class="option-row">
+            ${(
+              [
+                ['auto', 'Detail: Auto'],
+                ['high', 'Detail: High'],
+                ['balanced', 'Detail: Balanced'],
+                ['battery', 'Detail: Battery Saver'],
+              ] as Array<[QualityTier, string]>
+            )
               .map(
-                (qt) =>
+                ([qt, qLabel]) =>
                   `<button type="button" class="stamp-toggle ${save.profile.qualityTier === qt ? 'is-selected' : ''}" data-pick-quality="${qt}">
-                     GPU: ${qt.toUpperCase()}
+                     ${esc(qLabel)}
                    </button>`,
               )
               .join('')}
@@ -516,9 +608,9 @@ export function renderParlorFolioModal(
       const neededCount = Math.max(1, cfg.playerCount - 1);
       const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
       bodyHtml = `
-        <div class="ledger-section ledger-section--dark" style="margin-bottom:22px;">
+        <div class="ledger-section" style="margin-bottom:14px;">
           <h3>Seated Rivals (${neededCount} Seated for ${esc(gameDef.title)} ${cfg.playerCount}P)</h3>
-          <p style="margin:0;font-size:13px;color:#ead9be;">Tap any carved leather frame to seat or rotate your parlor rivals. Standby companions stay queued when toggling 2P / 3P / 4P.</p>
+          <p style="margin:0;font-size:14px;color:#3d2814;">Tap any carved leather frame to seat or rotate your parlor rivals. Standby companions stay queued when toggling 2P / 3P / 4P.</p>
         </div>
         <div class="partner-breakout-grid">
           ${MASCOTS_CATALOG.map((m) => {
@@ -526,10 +618,18 @@ export function renderParlorFolioModal(
             const isSeated = seatIdx >= 0;
             const standbyIdx = !isSeated ? cfg.opponents.indexOf(m.id) : -1;
             const homeWorld = WORLDS_CATALOG.find((w) => w.id === m.homeWorldId)?.name ?? '';
+            const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+            const cameoImg = resolveOfflineSafeImgSrc(m.bustPath, cameoFallback);
             return `
               <button type="button" class="leather-frame-card ${isSeated ? 'is-selected' : ''}" data-toggle-partner="${m.id}" data-testid="partner-card-${m.id}">
                 <div class="leather-frame-card__portrait-well">
-                  <img class="leather-frame-card__img" src="${esc(m.bustPath)}" alt="${esc(m.name)}" />
+                  <img
+                    class="leather-frame-card__img"
+                    src="${esc(cameoImg.src)}"
+                    data-fallback-src="${esc(cameoFallback)}"
+                    ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
+                    alt="${esc(m.name)}"
+                  />
                 </div>
                 <div class="leather-frame-card__nameplate">${esc(m.name)}</div>
                 <div class="leather-frame-card__badge">${esc(m.badge)} • ${esc(m.species)}</div>
@@ -548,45 +648,56 @@ export function renderParlorFolioModal(
     } else if (activeTab === 'worlds_decks') {
       bodyHtml = `
         <div class="ledger-section">
-          <h3>Six Non-Identical 3D Worlds (Strictly 1/6 Wool Felt)</h3>
-          <div class="parchment-grid">
+          <h3>Parlor Venues &amp; Table Surfaces</h3>
+          <div class="parchment-grid parchment-grid--venues">
             ${WORLDS_CATALOG.map(
-              (w) => `
-                <button type="button" class="parchment-choice ${canonicalWorld === w.id ? 'is-selected' : ''}" data-pick-world="${w.id}" data-testid="world-card-${w.id}">
-                  <img class="parchment-choice__thumb" src="${esc(w.backdropPath)}" alt="${esc(w.name)}" />
+              (w) => {
+                const thumbFallback = getVenueThumbFallbackDataUri(w.name, w.feltHex);
+                const thumbImg = resolveOfflineSafeImgSrc(w.backdropPath, thumbFallback);
+                return `
+                <button type="button" class="parchment-choice parchment-choice--compact ${canonicalWorld === w.id ? 'is-selected' : ''}" data-pick-world="${w.id}" data-testid="world-card-${w.id}">
+                  <img
+                    class="parchment-choice__thumb"
+                    src="${esc(thumbImg.src)}"
+                    data-fallback-src="${esc(thumbFallback)}"
+                    ${thumbImg.deferredOfflineUrl ? `data-offline-src="${esc(thumbImg.deferredOfflineUrl)}"` : ''}
+                    alt="${esc(w.name)}"
+                  />
                   <div class="parchment-choice__title">${esc(w.name)}</div>
                   <div>
                     <span class="parchment-choice__tag">${esc(w.tableShapeLabel)}</span>
-                    <span class="parchment-choice__tag">${w.isFelt ? '1/6 Wool Baize' : 'Non-Felt'}</span>
                   </div>
                   <div class="parchment-choice__desc">${esc(w.surfaceMaterialLabel)}</div>
                 </button>
-              `,
+              `;
+              },
             ).join('')}
           </div>
         </div>
 
         <div class="ledger-section">
-          <h3>Four Bespoke Non-Clone Collector Decks (64 Unique Plates) + Custom Photo</h3>
-          <div class="parchment-grid">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;margin-bottom:4px;">
+            <h3 style="margin:0;white-space:nowrap;">Illustrated Collector Playing Card Decks</h3>
+            <div class="option-row" style="gap:6px;flex-wrap:nowrap;">
+              <label class="brass-plaque-btn" style="display:inline-flex;align-items:center;min-height:44px;padding:4px 10px;text-transform:none;letter-spacing:0;white-space:nowrap;">
+                Upload Custom Card-Back Photo
+                <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />
+              </label>
+              <button type="button" class="stamp-toggle" style="white-space:nowrap;" data-clear-card-back="1">Clear Custom Photo</button>
+            </div>
+          </div>
+          <div class="parchment-grid parchment-grid--decks">
             ${DECKS_CATALOG.map(
               (d) => `
-                <button type="button" class="parchment-choice ${canonicalDeck === d.id ? 'is-selected' : ''}" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
+                <button type="button" class="parchment-choice parchment-choice--compact ${canonicalDeck === d.id ? 'is-selected' : ''}" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
                   <div class="parchment-choice__title">${esc(d.name)}</div>
                   <div>
-                    <span class="parchment-choice__tag">${d.fourColor ? '4-Color Pro Inks' : '2-Color Heirloom'}</span>
+                    <span class="parchment-choice__tag">${d.fourColor ? '4-Color Suit Inks' : '2-Color Fine Press'}</span>
                   </div>
                   <div class="parchment-choice__desc">${esc(d.subtitle)}</div>
                 </button>
               `,
             ).join('')}
-          </div>
-          <div class="option-row" style="margin-top:12px;">
-            <label class="brass-plaque-btn" style="display:inline-flex;align-items:center;">
-              Upload Custom Card-Back Photo
-              <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />
-            </label>
-            <button type="button" class="stamp-toggle" data-clear-card-back="1">Clear Custom Photo</button>
           </div>
         </div>
       `;
@@ -597,22 +708,24 @@ export function renderParlorFolioModal(
       bodyHtml = `
         <div class="ledger-section">
           <h3>Wax-Sealed Daily Club Challenge — ${esc(daily.dateKey)}</h3>
-          <p style="margin:0 0 8px;font-size:14px;"><strong>${esc(daily.title)}</strong> • ${esc(daily.subtitle)} • Current Streak: <strong>${save.dailyStreak} day${save.dailyStreak === 1 ? '' : 's'}</strong></p>
-          <div class="option-row" style="margin-bottom:10px;">
-            ${streakDays
-              .map(
-                (d) =>
-                  `<span class="parchment-choice__tag">${esc(d.dayShort)} ${d.dayNumber}: ${d.completed ? '★ SEALED' : '·'}</span>`,
-              )
-              .join('')}
+          <p style="margin:0 0 6px;font-size:14px;"><strong>${esc(daily.title)}</strong> • ${esc(daily.subtitle)} • Current Streak: <strong>${save.dailyStreak} day${save.dailyStreak === 1 ? '' : 's'}</strong></p>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div class="option-row" style="gap:5px;">
+              ${streakDays
+                .map(
+                  (d) =>
+                    `<span class="parchment-choice__tag">${esc(d.dayShort)} ${d.dayNumber}: ${d.completed ? '★ SEALED' : '·'}</span>`,
+                )
+                .join('')}
+            </div>
+            <button type="button" class="wax-seal-btn" style="padding:6px 12px;" data-start-daily="1" data-testid="start-daily-btn">Break Wax Seal &amp; Deal Daily Challenge</button>
           </div>
-          <button type="button" class="wax-seal-btn" data-start-daily="1" data-testid="start-daily-btn">Break Wax Seal &amp; Deal Daily Challenge</button>
         </div>
 
         <div class="ledger-section">
           <h3>Parlor Rules — ${esc(gameDef.title)}</h3>
           <p style="margin:0 0 8px;font-size:14px;"><strong>Objective:</strong> ${esc(rules.objective)}</p>
-          <ul style="margin:0;padding-left:20px;font-size:13.5px;line-height:1.45;">
+          <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.45;">
             ${rules.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
           </ul>
         </div>
@@ -645,35 +758,49 @@ export function renderParlorFolioModal(
       `;
     } else {
       const snap = ctx.audioEngine.getSnapshot();
+      const recordNum = (snap.settings.currentTrackIndex ?? 0) + 1;
+      const totalRecords = 7;
+      const partnerChimesOn = save.audio.partnerChimes !== false;
+      const fmtVol = (v: number): string => {
+        const p = Math.round(v * 100);
+        return p >= 100 ? 'Full' : `${p}%`;
+      };
       bodyHtml = `
         <div class="ledger-section">
           <h3>Brass Pocket-Watch Acoustic Mixer &amp; Jukebox</h3>
           <div class="slider-row">
-            <label for="sl-music">Jazz Band</label>
+            <label for="sl-music">Chamber Score</label>
             <input id="sl-music" type="range" min="0" max="100" value="${Math.round(save.audio.musicVolume * 100)}" data-vol="musicVolume" />
-            <span>${Math.round(save.audio.musicVolume * 100)}%</span>
+            <span>${fmtVol(save.audio.musicVolume)}</span>
           </div>
           <div class="slider-row">
             <label for="sl-amb">Room Bed</label>
             <input id="sl-amb" type="range" min="0" max="100" value="${Math.round(save.audio.ambienceVolume * 100)}" data-vol="ambienceVolume" />
-            <span>${Math.round(save.audio.ambienceVolume * 100)}%</span>
+            <span>${fmtVol(save.audio.ambienceVolume)}</span>
           </div>
           <div class="slider-row">
             <label for="sl-sfx">Table Foley</label>
             <input id="sl-sfx" type="range" min="0" max="100" value="${Math.round(save.audio.sfxVolume * 100)}" data-vol="sfxVolume" />
-            <span>${Math.round(save.audio.sfxVolume * 100)}%</span>
+            <span>${fmtVol(save.audio.sfxVolume)}</span>
           </div>
-          <div class="option-row" style="margin-top:12px;">
-            <button type="button" class="stamp-toggle ${save.audio.ownMusicMode ? 'is-selected' : ''}" data-toggle-own-music="1" data-testid="toggle-own-music">
-              Own Music Mode (Mute Band &amp; Bookmark Track): ${save.audio.ownMusicMode ? 'ON' : 'OFF'}
+          <div class="jukebox-readout" data-testid="jukebox-now-playing">
+            <div class="jukebox-readout__title">Now Playing: Record ${recordNum} of ${totalRecords} — ${esc(snap.currentTrack.title)}</div>
+            <div class="jukebox-readout__sub">${esc(snap.currentTrack.subtitle)}</div>
+          </div>
+          <div class="option-row" style="margin-top:10px;">
+            <button type="button" class="brass-plaque-btn" data-prev-track="1" data-testid="prev-record-btn">◀ Prev Record</button>
+            <button type="button" class="brass-plaque-btn" data-next-track="1" data-testid="next-record-btn">Next Record ▶</button>
+            <button type="button" class="stamp-toggle ${partnerChimesOn ? 'is-selected' : ''}" data-toggle-partner-chimes="1" data-testid="toggle-partner-chimes">
+              Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}
             </button>
-            <button type="button" class="brass-plaque-btn" data-prev-track="1">Prev Record</button>
-            <button type="button" class="brass-plaque-btn" data-next-track="1">Next Record (${esc(snap.currentTrack.title)})</button>
+            <button type="button" class="stamp-toggle ${save.audio.ownMusicMode ? 'is-selected' : ''}" data-toggle-own-music="1" data-testid="toggle-own-music">
+              Own Music Mode (Mute Score &amp; Bookmark Track): ${save.audio.ownMusicMode ? 'ON' : 'OFF'}
+            </button>
           </div>
         </div>
 
         <div class="ledger-section">
-          <h3>Parlor Identity &amp; Non-Destructive PWA Build Check</h3>
+          <h3>Player Signature &amp; Club Edition Updates</h3>
           <div class="option-row">
             <label style="font-weight:700;font-size:14px;">
               Player Signature:
@@ -703,10 +830,13 @@ export function renderParlorFolioModal(
           <button type="button" class="folio-tab ${activeTab === 'partners' ? 'is-active' : ''}" data-tab="partners">Partners (8)</button>
           <button type="button" class="folio-tab ${activeTab === 'worlds_decks' ? 'is-active' : ''}" data-tab="worlds_decks">Tables &amp; Decks</button>
           <button type="button" class="folio-tab ${activeTab === 'rules_daily' ? 'is-active' : ''}" data-tab="rules_daily">Daily &amp; Trophies</button>
-          <button type="button" class="folio-tab ${activeTab === 'audio' ? 'is-active' : ''}" data-tab="audio">Audio &amp; Build</button>
+          <button type="button" class="folio-tab ${activeTab === 'audio' ? 'is-active' : ''}" data-tab="audio">Sound &amp; Club</button>
         </div>
-        <div class="parlor-folio__body">
-          ${bodyHtml}
+        <div class="parlor-folio__body-wrap">
+          <div class="parlor-folio__body folio-body" data-folio-body="1">
+            ${bodyHtml}
+          </div>
+          <div class="parlor-folio__scroll-fade" data-folio-scroll-fade="1" aria-hidden="true"></div>
         </div>
         <div class="parlor-folio__footer">
           <div class="option-row">
@@ -723,6 +853,55 @@ export function renderParlorFolioModal(
       </div>
     `;
 
+    hydrateOfflineSafeImages(modalRoot);
+
+    const folioBody = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
+    const scrollFade = modalRoot.querySelector<HTMLElement>('[data-folio-scroll-fade]');
+    if (folioBody) {
+      requestAnimationFrame(() => {
+        // Prevent resting scrollTop=0 mid-line text/card slicing on trophy grids across all rule lengths
+        const bodyRect = folioBody.getBoundingClientRect();
+        if (bodyRect.height > 80 && folioBody.scrollTop === 0) {
+          const cards = Array.from(folioBody.querySelectorAll<HTMLElement>('.parchment-grid .parchment-choice'));
+          let pushPx = 0;
+          let pushTop = Infinity;
+          for (const card of cards) {
+            const r = card.getBoundingClientRect();
+            const relTop = r.top - bodyRect.top;
+            const relBot = r.bottom - bodyRect.top;
+            if (relTop > 40 && relTop < bodyRect.height - 2 && relBot > bodyRect.height - 2) {
+              pushTop = Math.min(pushTop, relTop);
+              pushPx = Math.max(pushPx, Math.ceil(bodyRect.height - relTop + 4));
+            }
+          }
+          if (pushPx > 0 && pushPx < 120) {
+            for (const card of cards) {
+              const relTop = card.getBoundingClientRect().top - bodyRect.top;
+              if (Math.abs(relTop - pushTop) <= 6) {
+                card.style.marginTop = `${pushPx}px`;
+              }
+            }
+          }
+        }
+        if (scrollFade) {
+          const hasMoreBelow =
+            folioBody.scrollHeight - folioBody.scrollTop - folioBody.clientHeight > 18;
+          scrollFade.classList.toggle('is-visible', hasMoreBelow);
+        }
+      });
+      if (scrollFade) {
+        folioBody.addEventListener(
+          'scroll',
+          () => {
+            const hasMoreBelow =
+              folioBody.scrollHeight - folioBody.scrollTop - folioBody.clientHeight > 18;
+            scrollFade.classList.toggle('is-visible', hasMoreBelow);
+          },
+          { passive: true },
+        );
+      }
+    }
+
     // Wire folio interactions
     modalRoot.querySelector('[data-close-folio]')?.addEventListener('click', close);
     modalRoot.querySelector('[data-return-lobby]')?.addEventListener('click', () => {
@@ -738,7 +917,7 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
       b.addEventListener('click', () => {
-        activeTab = b.dataset.tab as FolioTabId;
+        activeTab = normalizeFolioTabId(b.dataset.tab);
         render();
       });
     });
@@ -803,6 +982,41 @@ export function renderParlorFolioModal(
       b.addEventListener('click', () => {
         ctx.onUpdateProfile({ qualityTier: b.dataset.pickQuality as QualityTier });
         render();
+      });
+    });
+
+    const applyGameplayOpt = (patch: Partial<GameplayOptions>) => {
+      if (ctx.onUpdateGameplayOptions) {
+        ctx.onUpdateGameplayOptions(patch);
+      } else {
+        ctx.onUpdateProfile(patch as Partial<SaveState['profile']>);
+      }
+      render();
+    };
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-pace]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ gamePace: b.dataset.pickPace as GamePace });
+      });
+    });
+
+    modalRoot.querySelector('[data-toggle-highlight-legal]')?.addEventListener('click', () => {
+      applyGameplayOpt({ highlightLegalMoves: !gpOpts.highlightLegalMoves });
+    });
+
+    modalRoot.querySelector('[data-toggle-four-color]')?.addEventListener('click', () => {
+      applyGameplayOpt({ fourColorSuitMode: !gpOpts.fourColorSuitMode });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-default-sort]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ preferredSortMode: b.dataset.pickDefaultSort as PreferredSortMode });
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-handedness]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ handedness: b.dataset.pickHandedness as 'left' | 'right' });
       });
     });
 
@@ -923,12 +1137,18 @@ export function renderParlorFolioModal(
         const pct = Math.max(0, Math.min(100, Math.round(Number(inp.value))));
         ctx.onUpdateAudio({ [key]: pct / 100 });
         const readout = inp.nextElementSibling;
-        if (readout) readout.textContent = `${pct}%`;
+        if (readout) readout.textContent = pct >= 100 ? 'Full' : `${pct}%`;
       });
     });
 
     modalRoot.querySelector('[data-toggle-own-music]')?.addEventListener('click', () => {
       ctx.onUpdateAudio({ ownMusicMode: !save.audio.ownMusicMode });
+      render();
+    });
+
+    modalRoot.querySelector('[data-toggle-partner-chimes]')?.addEventListener('click', () => {
+      const curOn = save.audio.partnerChimes !== false;
+      ctx.onUpdateAudio({ partnerChimes: !curOn });
       render();
     });
 
@@ -968,9 +1188,16 @@ export function renderParlorFolioModal(
   render();
 }
 
-function renderCardMiniChip(cardLabel: string): string {
-  const isRed = cardLabel.includes('♥') || cardLabel.includes('♦');
-  return `<span class="card-mini-chip ${isRed ? 'card-mini-chip--red' : ''}">${esc(cardLabel)}</span>`;
+function renderCardMiniChip(cardLabel: string, fourColor = false): string {
+  let colorCls = '';
+  if (cardLabel.includes('♥')) {
+    colorCls = 'card-mini-chip--red';
+  } else if (cardLabel.includes('♦')) {
+    colorCls = fourColor ? 'card-mini-chip--blue' : 'card-mini-chip--red';
+  } else if (fourColor && cardLabel.includes('♣')) {
+    colorCls = 'card-mini-chip--green';
+  }
+  return `<span class="card-mini-chip ${colorCls}">${esc(cardLabel)}</span>`;
 }
 
 export interface PostHandLedgerHandle {
@@ -991,9 +1218,11 @@ export function renderPostHandParchmentLedger(
     onNextHand: () => void;
     onRematch: () => void;
     onReturnLobby: () => void;
+    onReturnToTable?: () => void;
   },
 ): PostHandLedgerHandle {
   let inspectingTable = false;
+  const isHandComplete = summary.isHandComplete ?? true;
   const replayFrames = summary.goFishCoaching?.replayFrames ?? [];
   let replayIdx = Math.max(0, replayFrames.length - 1);
 
@@ -1013,15 +1242,21 @@ export function renderPostHandParchmentLedger(
             Return to Score Ledger (Esc)
           </button>
           ${
-            !summary.isMatchOver
-              ? `<button type="button" class="wax-seal-btn" data-dock-next="1" data-testid="dock-next-hand-btn">Deal Next Hand</button>`
-              : `<button type="button" class="wax-seal-btn" data-dock-rematch="1" data-testid="dock-rematch-btn">Fresh Match</button>`
+            !isHandComplete
+              ? `<button type="button" class="wax-seal-btn" data-dock-return="1" data-testid="dock-return-table-btn">Return to Table</button>`
+              : !summary.isMatchOver
+                ? `<button type="button" class="wax-seal-btn" data-dock-next="1" data-testid="dock-next-hand-btn">Deal Next Hand</button>`
+                : `<button type="button" class="wax-seal-btn" data-dock-rematch="1" data-testid="dock-rematch-btn">Fresh Match</button>`
           }
         </div>
       `;
       modalRoot.querySelector('[data-return-ledger]')?.addEventListener('click', () => {
         inspectingTable = false;
         render();
+      });
+      modalRoot.querySelector('[data-dock-return]')?.addEventListener('click', () => {
+        cleanupModal();
+        callbacks.onReturnToTable?.();
       });
       modalRoot.querySelector('[data-dock-next]')?.addEventListener('click', () => {
         cleanupModal();
@@ -1037,19 +1272,40 @@ export function renderPostHandParchmentLedger(
     const gf = summary.goFishCoaching;
     const activeFrame = replayFrames[replayIdx];
     const gin = summary.ginShowdown;
+    const useFourColor = getGameplayOptions().fourColorSuitMode;
+    const chipHtml = (lbl: string) => renderCardMiniChip(lbl, useFourColor);
+    const ledgerHeading = isHandComplete ? summary.headline : 'LIVE HAND LEDGER & TURN LOG';
+    const optimalReadsText = gf
+      ? gf.totalDecisions === 0
+        ? '0 / 0 (Play a turn to record EV reads)'
+        : gf.optimalCount === gf.totalDecisions
+          ? `Perfect (All ${gf.totalDecisions} / ${gf.totalDecisions} Optimal)`
+          : `${gf.optimalCount} / ${gf.totalDecisions} (${gf.decisionAccuracyPct}%)`
+      : '';
+    const bestMoveText = gf
+      ? gf.totalDecisions === 0
+        ? 'Awaiting first decision'
+        : gf.bestMoveNote ?? 'Clean opening discipline.'
+      : '';
+    const biggestMissText = gf
+      ? gf.totalDecisions === 0
+        ? 'No decisions recorded yet'
+        : gf.biggestMissNote ?? 'Zero suboptimal asks — every ask matched top EV!'
+      : '';
+    const recentTurnLog = [...(summary.recentPlays ?? [])].reverse();
 
     modalRoot.innerHTML = `
-      <div class="parlor-folio" role="dialog" aria-modal="true" data-testid="post-hand-ledger">
+      <div class="parlor-folio" role="dialog" aria-modal="true" data-testid="post-hand-ledger" data-hand-complete="${isHandComplete ? 'true' : 'false'}">
         <div class="parlor-folio__header">
           <div>
-            <h2 class="parlor-folio__title">${esc(summary.headline)}</h2>
+            <h2 class="parlor-folio__title">${esc(ledgerHeading)}</h2>
             <p class="parlor-folio__subtitle">${esc(summary.gameTitle)} • ${esc(summary.subheadline)}</p>
           </div>
           <button type="button" class="brass-plaque-btn" data-ledger-inspect="1" data-testid="post-hand-inspect">
             Inspect Table
           </button>
         </div>
-        <div class="parlor-folio__body">
+        <div class="parlor-folio__body folio-body">
           <div class="ledger-section">
             <h3>Official Parlor Standings</h3>
             <table class="ledger-table">
@@ -1094,37 +1350,37 @@ export function renderPostHandParchmentLedger(
                    <h3>Gin Rummy Showdown Spread — ${esc(gin.outcome)} (+${gin.pointsAwarded} pts)</h3>
                    <div class="showdown-columns">
                      <div class="showdown-seat-box">
-                       <div style="font-weight:800;margin-bottom:6px;">Knocker: ${esc(gin.knockerName)} (${gin.knockerDeadwoodPts} DW)</div>
-                       <div style="font-size:12.5px;margin-bottom:4px;"><strong>Melds:</strong> ${
+                       <div style="font-weight:800;margin-bottom:6px;font-size:14px;">Knocker: ${esc(gin.knockerName)} (${gin.knockerDeadwoodPts} DW)</div>
+                       <div style="font-size:14px;margin-bottom:4px;"><strong>Melds:</strong> ${
                          gin.knockerMelds.length > 0
                            ? gin.knockerMelds
-                               .map((m) => `<span class="card-chip-group">${m.map(renderCardMiniChip).join('')}</span>`)
+                               .map((m) => `<span class="card-chip-group">${m.map(chipHtml).join('')}</span>`)
                                .join('')
                            : '<em>None</em>'
                        }</div>
-                       <div style="font-size:12.5px;"><strong>Deadwood:</strong> ${
+                       <div style="font-size:14px;"><strong>Deadwood:</strong> ${
                          gin.knockerDeadwood.length > 0
-                           ? gin.knockerDeadwood.map(renderCardMiniChip).join(' ')
+                           ? gin.knockerDeadwood.map(chipHtml).join(' ')
                            : '<em>0 — Pure Gin!</em>'
                        }</div>
                      </div>
                      <div class="showdown-seat-box">
-                       <div style="font-weight:800;margin-bottom:6px;">Defender: ${esc(gin.defenderName)} (${gin.defenderNetDeadwoodPts} Net DW)</div>
-                       <div style="font-size:12.5px;margin-bottom:4px;"><strong>Melds:</strong> ${
+                       <div style="font-weight:800;margin-bottom:6px;font-size:14px;">Defender: ${esc(gin.defenderName)} (${gin.defenderNetDeadwoodPts} Net DW)</div>
+                       <div style="font-size:14px;margin-bottom:4px;"><strong>Melds:</strong> ${
                          gin.defenderMelds.length > 0
                            ? gin.defenderMelds
-                               .map((m) => `<span class="card-chip-group">${m.map(renderCardMiniChip).join('')}</span>`)
+                               .map((m) => `<span class="card-chip-group">${m.map(chipHtml).join('')}</span>`)
                                .join('')
                            : '<em>None</em>'
                        }</div>
                        ${
                          gin.defenderLayoffs.length > 0
-                           ? `<div style="font-size:12.5px;margin-bottom:4px;"><strong>Layoffs:</strong> ${gin.defenderLayoffs.map(renderCardMiniChip).join(' ')}</div>`
+                           ? `<div style="font-size:14px;margin-bottom:4px;"><strong>Layoffs:</strong> ${gin.defenderLayoffs.map(chipHtml).join(' ')}</div>`
                            : ''
                        }
-                       <div style="font-size:12.5px;"><strong>Remaining Deadwood:</strong> ${
+                       <div style="font-size:14px;"><strong>Remaining Deadwood:</strong> ${
                          gin.defenderDeadwood.length > 0
-                           ? gin.defenderDeadwood.map(renderCardMiniChip).join(' ')
+                           ? gin.defenderDeadwood.map(chipHtml).join(' ')
                            : '<em>0 pts</em>'
                        }</div>
                      </div>
@@ -1137,10 +1393,10 @@ export function renderPostHandParchmentLedger(
             gf
               ? `<div class="ledger-section" style="margin-top:14px;" data-testid="gofish-coaching-section">
                    <h3>Loupe EV Coaching &amp; Turn-by-Turn Replay</h3>
-                   <div style="font-size:13px;line-height:1.45;margin-bottom:8px;">
-                     <div><strong>Optimal Reads:</strong> ${gf.optimalCount} / ${gf.totalDecisions} (${gf.decisionAccuracyPct}%)</div>
-                     <div><strong>Best Move:</strong> ${esc(gf.bestMoveNote ?? 'Clean opening discipline.')}</div>
-                     <div><strong>Biggest EV Miss:</strong> ${esc(gf.biggestMissNote ?? 'None — every ask matched top EV!')}</div>
+                   <div style="font-size:14px;line-height:1.45;margin-bottom:8px;">
+                     <div><strong>Optimal Reads:</strong> ${esc(optimalReadsText)}</div>
+                     <div><strong>Best Move:</strong> ${esc(bestMoveText)}</div>
+                     <div><strong>Biggest EV Miss:</strong> ${esc(biggestMissText)}</div>
                    </div>
                    ${
                      replayFrames.length > 0 && activeFrame
@@ -1151,10 +1407,10 @@ export function renderPostHandParchmentLedger(
                           </div>
                           <div class="replay-frame-card" data-testid="replay-frame-detail">
                             <div><strong>Turn ${activeFrame.turnNumber}:</strong> ${esc(activeFrame.message)}</div>
-                            <div style="margin-top:4px;font-size:12.5px;color:#4e3b27;">${esc(activeFrame.scoresText)} • Pond: ${activeFrame.pondCount} • Sets on Wood: ${activeFrame.meldsTotal}</div>
+                            <div style="margin-top:4px;font-size:14px;color:#4e3b27;">${esc(activeFrame.scoresText)} • Pond: ${activeFrame.pondCount} • Sets on Wood: ${activeFrame.meldsTotal}</div>
                             <div style="margin-top:5px;"><strong>Your Hand:</strong> ${
                               activeFrame.humanHandLabels.length > 0
-                                ? activeFrame.humanHandLabels.map(renderCardMiniChip).join(' ')
+                                ? activeFrame.humanHandLabels.map(chipHtml).join(' ')
                                 : '<em>Empty</em>'
                             }</div>
                             ${
@@ -1166,7 +1422,33 @@ export function renderPostHandParchmentLedger(
                        : ''
                    }
                  </div>`
-              : ''
+              : `<div class="ledger-section" style="margin-top:14px;" data-testid="ledger-turn-log-section">
+                   <h3>Turn-by-Turn Table Log</h3>
+                   ${
+                     recentTurnLog.length > 0
+                       ? `<ul class="popover-plays-list">
+                            ${recentTurnLog
+                              .slice(0, 5)
+                              .map(
+                                (rp) => {
+                                  const stripped = rp.summary.startsWith(`${rp.actorName} `)
+                                    ? rp.summary.slice(rp.actorName.length + 1)
+                                    : rp.summary;
+                                  const cleanSum = stripped
+                                    ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
+                                    : stripped;
+                                  return `
+                                  <li class="popover-plays-list__item ${rp.isHighlight ? 'is-highlight' : ''}">
+                                    <strong>${esc(rp.actorName)}:</strong> ${esc(cleanSum)}
+                                  </li>
+                                `;
+                                },
+                              )
+                              .join('')}
+                          </ul>`
+                       : `<div class="parlor-popover__empty">Opening deal — play a turn to record table history.</div>`
+                   }
+                 </div>`
           }
 
           ${
@@ -1194,11 +1476,15 @@ export function renderPostHandParchmentLedger(
               Fresh Match
             </button>
             ${
-              !summary.isMatchOver
-                ? `<button type="button" class="wax-seal-btn" data-ledger-next="1" data-testid="post-hand-next">
-                     Deal Next Hand
+              !isHandComplete
+                ? `<button type="button" class="wax-seal-btn" data-ledger-return="1" data-testid="post-hand-return-table">
+                     Return to Table
                    </button>`
-                : ''
+                : !summary.isMatchOver
+                  ? `<button type="button" class="wax-seal-btn" data-ledger-next="1" data-testid="post-hand-next">
+                       Deal Next Hand
+                     </button>`
+                  : ''
             }
           </div>
         </div>
@@ -1221,6 +1507,10 @@ export function renderPostHandParchmentLedger(
     modalRoot.querySelector('[data-ledger-rematch]')?.addEventListener('click', () => {
       cleanupModal();
       callbacks.onRematch();
+    });
+    modalRoot.querySelector('[data-ledger-return]')?.addEventListener('click', () => {
+      cleanupModal();
+      callbacks.onReturnToTable?.();
     });
     modalRoot.querySelector('[data-ledger-next]')?.addEventListener('click', () => {
       cleanupModal();

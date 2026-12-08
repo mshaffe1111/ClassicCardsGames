@@ -1,3 +1,4 @@
+import { MUSIC_TRACKS } from '../audio/manifest';
 import { ACHIEVEMENTS_CATALOG, COLLECTOR_UNLOCKS_CATALOG } from '../core/catalog';
 import { computeDailyStreak, getLocalDateKey } from '../core/daily';
 import type {
@@ -5,24 +6,185 @@ import type {
   DailyChallengeRecord,
   GameId,
   GameState,
+  HandednessMode,
   PostHandAnalysis,
   SaveState,
 } from '../core/types';
 
 export const SAVE_STORAGE_KEY = 'the_classics_save_v1';
 
-let memoryFallbackSave: SaveState | null = null;
+export type GamePace = 'relaxed' | 'normal' | 'fast';
+export type GamePaceMode = GamePace;
+export type PreferredSortMode = 'melds' | 'rank' | 'suit';
 
-export function createDefaultSaveState(): SaveState {
+export interface GameplayOptions {
+  handedness: HandednessMode;
+  gamePace: GamePace;
+  highlightLegalMoves: boolean;
+  fourColorSuitMode: boolean;
+  preferredSortMode: PreferredSortMode;
+}
+
+export interface ResolvedGameplayOptions extends GameplayOptions {
+  paceMultiplier: number;
+}
+
+export type ExtendedSaveProfile = SaveState['profile'] & GameplayOptions;
+
+export type ExtendedSaveState = Omit<SaveState, 'profile'> & {
+  profile: ExtendedSaveProfile;
+};
+
+export const GAME_PACE_MULTIPLIERS: Readonly<Record<GamePace, number>> = {
+  relaxed: 1.25,
+  normal: 1.0,
+  fast: 0.55,
+};
+
+export const DEFAULT_GAMEPLAY_OPTIONS: Readonly<GameplayOptions> = {
+  handedness: 'right',
+  gamePace: 'normal',
+  highlightLegalMoves: true,
+  fourColorSuitMode: false,
+  preferredSortMode: 'melds',
+};
+
+export function normalizeHandedness(
+  val: unknown,
+  fallback: HandednessMode = DEFAULT_GAMEPLAY_OPTIONS.handedness,
+): HandednessMode {
+  if (val === 'left' || val === 'right') return val;
+  return fallback;
+}
+
+export function normalizeGamePace(
+  val: unknown,
+  fallback: GamePace = DEFAULT_GAMEPLAY_OPTIONS.gamePace,
+): GamePace {
+  if (val === 'relaxed' || val === 'normal' || val === 'fast') return val;
+  return fallback;
+}
+
+export function normalizePreferredSortMode(
+  val: unknown,
+  fallback: PreferredSortMode = DEFAULT_GAMEPLAY_OPTIONS.preferredSortMode,
+): PreferredSortMode {
+  if (val === 'melds' || val === 'rank' || val === 'suit') return val;
+  return fallback;
+}
+
+export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions {
+  const rec =
+    rawProfile && typeof rawProfile === 'object'
+      ? (rawProfile as Record<string, unknown>)
+      : {};
+  return {
+    handedness: normalizeHandedness(rec.handedness, DEFAULT_GAMEPLAY_OPTIONS.handedness),
+    gamePace: normalizeGamePace(rec.gamePace, DEFAULT_GAMEPLAY_OPTIONS.gamePace),
+    highlightLegalMoves:
+      typeof rec.highlightLegalMoves === 'boolean'
+        ? rec.highlightLegalMoves
+        : DEFAULT_GAMEPLAY_OPTIONS.highlightLegalMoves,
+    fourColorSuitMode:
+      typeof rec.fourColorSuitMode === 'boolean'
+        ? rec.fourColorSuitMode
+        : DEFAULT_GAMEPLAY_OPTIONS.fourColorSuitMode,
+    preferredSortMode: normalizePreferredSortMode(
+      rec.preferredSortMode,
+      DEFAULT_GAMEPLAY_OPTIONS.preferredSortMode,
+    ),
+  };
+}
+
+function extractRawProfileRecord(
+  saveOrProfile?: SaveState | Partial<ExtendedSaveProfile> | null,
+): unknown {
+  if (!saveOrProfile || typeof saveOrProfile !== 'object') {
+    return loadSaveState().profile;
+  }
+  const obj = saveOrProfile as Record<string, unknown>;
+  const legacyOpts =
+    obj.gameplayOptions && typeof obj.gameplayOptions === 'object'
+      ? (obj.gameplayOptions as Record<string, unknown>)
+      : obj.options && typeof obj.options === 'object'
+        ? (obj.options as Record<string, unknown>)
+        : null;
+  if ('profile' in obj) {
+    const prof =
+      obj.profile && typeof obj.profile === 'object'
+        ? (obj.profile as Record<string, unknown>)
+        : {};
+    return legacyOpts ? { ...legacyOpts, ...prof } : prof;
+  }
+  return legacyOpts ? { ...legacyOpts, ...obj } : saveOrProfile;
+}
+
+export function getGameplayOptions(
+  saveOrProfile?: SaveState | Partial<ExtendedSaveProfile> | null,
+): ResolvedGameplayOptions {
+  const normalized = normalizeGameplayOptions(extractRawProfileRecord(saveOrProfile));
+  return {
+    ...normalized,
+    paceMultiplier: GAME_PACE_MULTIPLIERS[normalized.gamePace],
+  };
+}
+
+export function getHandedness(save?: SaveState | null): HandednessMode {
+  return getGameplayOptions(save).handedness;
+}
+
+export function getGamePace(save?: SaveState | null): GamePace {
+  return getGameplayOptions(save).gamePace;
+}
+
+export function getGamePaceMultiplier(
+  paceOrSave?: GamePace | SaveState | Partial<ExtendedSaveProfile> | null,
+): number {
+  if (typeof paceOrSave === 'string') {
+    return GAME_PACE_MULTIPLIERS[normalizeGamePace(paceOrSave)];
+  }
+  return getGameplayOptions(paceOrSave).paceMultiplier;
+}
+
+export function scaleMsByGamePace(
+  baseMs: number,
+  paceOrSave?: GamePace | SaveState | Partial<ExtendedSaveProfile> | null,
+): number {
+  if (!Number.isFinite(baseMs) || baseMs <= 0) return 0;
+  return Math.max(0, Math.round(baseMs * getGamePaceMultiplier(paceOrSave)));
+}
+
+export function getHighlightLegalMoves(save?: SaveState | null): boolean {
+  return getGameplayOptions(save).highlightLegalMoves;
+}
+
+export function getFourColorSuitMode(save?: SaveState | null): boolean {
+  return getGameplayOptions(save).fourColorSuitMode;
+}
+
+export function getPreferredSortMode(save?: SaveState | null): PreferredSortMode {
+  return getGameplayOptions(save).preferredSortMode;
+}
+
+let memoryFallbackSave: ExtendedSaveState | null = null;
+let writeErrorFallbackSave: ExtendedSaveState | null = null;
+let writeErrorStorageRef: Storage | null = null;
+let writeErrorRawSnapshot: string | null = null;
+
+export function createDefaultSaveState(): ExtendedSaveState {
   return {
     schemaVersion: 1,
     profile: {
       playerName: 'You',
-      handedness: 'right',
+      handedness: DEFAULT_GAMEPLAY_OPTIONS.handedness,
       cameraMode: 'seated',
       qualityTier: 'auto',
       jumboIndex: true,
       autoPond: true,
+      gamePace: DEFAULT_GAMEPLAY_OPTIONS.gamePace,
+      highlightLegalMoves: DEFAULT_GAMEPLAY_OPTIONS.highlightLegalMoves,
+      fourColorSuitMode: DEFAULT_GAMEPLAY_OPTIONS.fourColorSuitMode,
+      preferredSortMode: DEFAULT_GAMEPLAY_OPTIONS.preferredSortMode,
     },
     audio: {
       musicVolume: 0.55,
@@ -30,6 +192,7 @@ export function createDefaultSaveState(): SaveState {
       sfxVolume: 0.85,
       ownMusicMode: false,
       currentTrackIndex: 0,
+      partnerChimes: true,
     },
     stats: {
       gamesPlayed: 0,
@@ -63,7 +226,7 @@ function nonNegInt(val: unknown, fallback: number = 0): number {
   return Math.max(0, Math.floor(val));
 }
 
-export function migrateSaveState(raw: unknown): SaveState {
+export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveState {
   const def = createDefaultSaveState();
   if (!raw || typeof raw !== 'object') return def;
 
@@ -72,6 +235,13 @@ export function migrateSaveState(raw: unknown): SaveState {
     string,
     unknown
   >;
+  const rawLegacyOptions = (
+    obj.gameplayOptions && typeof obj.gameplayOptions === 'object'
+      ? obj.gameplayOptions
+      : obj.options && typeof obj.options === 'object'
+        ? obj.options
+        : {}
+  ) as Record<string, unknown>;
   const rawAudio = (obj.audio && typeof obj.audio === 'object' ? obj.audio : {}) as Record<
     string,
     unknown
@@ -104,11 +274,21 @@ export function migrateSaveState(raw: unknown): SaveState {
     }
   }
 
+  const normalizeTrimAlias = (id: string): string =>
+    id.startsWith('trim_parlor_') && id !== 'trim_parlor_gilt' ? 'trim_parlor_gilt' : id;
   const unlockedCollectorIds = Array.isArray(obj.unlockedCollectorIds)
-    ? Array.from(new Set(obj.unlockedCollectorIds.filter((x): x is string => typeof x === 'string')))
+    ? Array.from(
+        new Set(
+          obj.unlockedCollectorIds
+            .filter((x): x is string => typeof x === 'string')
+            .map(normalizeTrimAlias),
+        ),
+      )
     : [];
   const rawTrimId =
-    typeof rawProfile.equippedTrimId === 'string' ? rawProfile.equippedTrimId : undefined;
+    typeof rawProfile.equippedTrimId === 'string'
+      ? normalizeTrimAlias(rawProfile.equippedTrimId)
+      : undefined;
   const validTrimIds = new Set(
     COLLECTOR_UNLOCKS_CATALOG.filter((u) => u.kind === 'deck_trim').map((u) => u.id),
   );
@@ -126,11 +306,16 @@ export function migrateSaveState(raw: unknown): SaveState {
     }
   }
 
-  const migrated: SaveState = {
+  const normalizedOptions = normalizeGameplayOptions({
+    ...rawLegacyOptions,
+    ...rawProfile,
+  });
+
+  const migrated: ExtendedSaveState = {
     schemaVersion: 1,
     profile: {
       playerName,
-      handedness: rawProfile.handedness === 'left' ? 'left' : 'right',
+      handedness: normalizedOptions.handedness,
       cameraMode: rawProfile.cameraMode === 'topdown' ? 'topdown' : 'seated',
       layoutMode:
         rawProfile.layoutMode === 'L1' ||
@@ -148,6 +333,10 @@ export function migrateSaveState(raw: unknown): SaveState {
         typeof rawProfile.jumboIndex === 'boolean' ? rawProfile.jumboIndex : def.profile.jumboIndex,
       autoPond:
         typeof rawProfile.autoPond === 'boolean' ? rawProfile.autoPond : def.profile.autoPond,
+      gamePace: normalizedOptions.gamePace,
+      highlightLegalMoves: normalizedOptions.highlightLegalMoves,
+      fourColorSuitMode: normalizedOptions.fourColorSuitMode,
+      preferredSortMode: normalizedOptions.preferredSortMode,
       customCardBackId:
         typeof rawProfile.customCardBackId === 'string' ? rawProfile.customCardBackId : undefined,
       customTableClothId:
@@ -161,7 +350,9 @@ export function migrateSaveState(raw: unknown): SaveState {
       ambienceVolume: clamp01(rawAudio.ambienceVolume, def.audio.ambienceVolume),
       sfxVolume: clamp01(rawAudio.sfxVolume, def.audio.sfxVolume),
       ownMusicMode: Boolean(rawAudio.ownMusicMode),
-      currentTrackIndex: nonNegInt(rawAudio.currentTrackIndex, 0) % 4,
+      currentTrackIndex: nonNegInt(rawAudio.currentTrackIndex, 0) % Math.max(1, MUSIC_TRACKS.length),
+      partnerChimes:
+        typeof rawAudio.partnerChimes === 'boolean' ? rawAudio.partnerChimes : true,
     },
     stats: {
       gamesPlayed: nonNegInt(rawStats.gamesPlayed),
@@ -183,7 +374,7 @@ export function migrateSaveState(raw: unknown): SaveState {
       : [],
     unlockedCollectorIds,
     dailyHistory,
-    dailyStreak: computeDailyStreak(dailyHistory),
+    dailyStreak: computeDailyStreak(dailyHistory, todayKey),
   };
 
   return migrated;
@@ -200,14 +391,105 @@ function getStorage(): Storage | null {
   return null;
 }
 
-export function loadSaveState(): SaveState {
+function safeGetRawStorageItem(storage: Storage): string | null {
+  try {
+    return storage.getItem(SAVE_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function readExistingPersistedStateIfAny(): ExtendedSaveState | null {
+  const storage = getStorage();
+  if (!storage) {
+    return memoryFallbackSave;
+  }
+  const raw = safeGetRawStorageItem(storage);
+  if (
+    writeErrorFallbackSave !== null &&
+    writeErrorStorageRef === storage &&
+    raw === writeErrorRawSnapshot
+  ) {
+    return writeErrorFallbackSave;
+  }
+  if (!raw) return null;
+  try {
+    return migrateSaveState(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+const EXTENDED_OPTION_KEYS = [
+  'gamePace',
+  'highlightLegalMoves',
+  'fourColorSuitMode',
+  'preferredSortMode',
+] as const;
+
+/**
+ * When a caller passes a strict `SaveState` (`src/core/types.ts`) whose `profile` omits
+ * the extended `GameplayOptions` fields, backfill omitted keys from currently persisted
+ * options so unrelated `writeSaveState(bareSave)` calls never wipe user preferences.
+ */
+function backfillOmittedExtendedOptions(save: SaveState): unknown {
+  if (!save || typeof save !== 'object') return save;
+  const obj = save as unknown as Record<string, unknown>;
+  const rawProfile =
+    obj.profile && typeof obj.profile === 'object'
+      ? (obj.profile as Record<string, unknown>)
+      : {};
+  const legacyOpts =
+    obj.gameplayOptions && typeof obj.gameplayOptions === 'object'
+      ? (obj.gameplayOptions as Record<string, unknown>)
+      : obj.options && typeof obj.options === 'object'
+        ? (obj.options as Record<string, unknown>)
+        : {};
+
+  const rawAudio =
+    obj.audio && typeof obj.audio === 'object'
+      ? (obj.audio as Record<string, unknown>)
+      : {};
+  const missingKeys = EXTENDED_OPTION_KEYS.filter(
+    (k) => rawProfile[k] === undefined && legacyOpts[k] === undefined,
+  );
+  const missingPartnerChimes = rawAudio.partnerChimes === undefined;
+  if (missingKeys.length === 0 && !missingPartnerChimes) return save;
+
+  const existing = readExistingPersistedStateIfAny();
+  if (!existing) return save;
+
+  const patchedProfile: Record<string, unknown> = { ...rawProfile };
+  for (const key of missingKeys) {
+    patchedProfile[key] = existing.profile[key];
+  }
+  const patchedAudio: Record<string, unknown> = { ...rawAudio };
+  if (missingPartnerChimes && typeof existing.audio.partnerChimes === 'boolean') {
+    patchedAudio.partnerChimes = existing.audio.partnerChimes;
+  }
+  return {
+    ...obj,
+    profile: patchedProfile,
+    audio: patchedAudio,
+  };
+}
+
+export function loadSaveState(): ExtendedSaveState {
   const storage = getStorage();
   if (!storage) {
     return memoryFallbackSave ? migrateSaveState(memoryFallbackSave) : createDefaultSaveState();
   }
+  const raw = safeGetRawStorageItem(storage);
+  if (writeErrorFallbackSave !== null) {
+    if (writeErrorStorageRef === storage && raw === writeErrorRawSnapshot) {
+      return migrateSaveState(writeErrorFallbackSave);
+    }
+    writeErrorFallbackSave = null;
+    writeErrorStorageRef = null;
+    writeErrorRawSnapshot = null;
+  }
+  if (!raw) return createDefaultSaveState();
   try {
-    const raw = storage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return createDefaultSaveState();
     const parsed = JSON.parse(raw);
     return migrateSaveState(parsed);
   } catch {
@@ -215,21 +497,27 @@ export function loadSaveState(): SaveState {
   }
 }
 
-export function writeSaveState(save: SaveState): SaveState {
-  const normalized = migrateSaveState(save);
+export function writeSaveState(save: SaveState, todayKey?: string): ExtendedSaveState {
+  const normalized = migrateSaveState(backfillOmittedExtendedOptions(save), todayKey);
   memoryFallbackSave = normalized;
   const storage = getStorage();
   if (storage) {
     try {
       storage.setItem(SAVE_STORAGE_KEY, JSON.stringify(normalized));
+      writeErrorFallbackSave = null;
+      writeErrorStorageRef = null;
+      writeErrorRawSnapshot = null;
     } catch {
-      // Quota or private mode: keep in-memory copy
+      // Quota or private mode: preserve authoritative in-memory copy for this Storage session
+      writeErrorFallbackSave = normalized;
+      writeErrorStorageRef = storage;
+      writeErrorRawSnapshot = safeGetRawStorageItem(storage);
     }
   }
   return normalized;
 }
 
-export function updateSaveProfile(patch: Partial<SaveState['profile']>): SaveState {
+export function updateSaveProfile(patch: Partial<ExtendedSaveProfile>): ExtendedSaveState {
   const current = loadSaveState();
   return writeSaveState({
     ...current,
@@ -240,7 +528,11 @@ export function updateSaveProfile(patch: Partial<SaveState['profile']>): SaveSta
   });
 }
 
-export function updateSaveAudio(patch: Partial<AudioSettings>): SaveState {
+export function updateGameplayOptions(patch: Partial<GameplayOptions>): ExtendedSaveState {
+  return updateSaveProfile(patch);
+}
+
+export function updateSaveAudio(patch: Partial<AudioSettings>): ExtendedSaveState {
   const current = loadSaveState();
   return writeSaveState({
     ...current,
@@ -269,7 +561,7 @@ function grantAchievement(
 }
 
 export interface SaveProgressionOutcome {
-  save: SaveState;
+  save: ExtendedSaveState;
   newlyUnlockedAchievements: string[];
   newlyUnlockedCollectors: string[];
 }
@@ -283,11 +575,12 @@ export function evaluateSaveUnlocks(
     fishedWishThisHand?: boolean;
     wonClassicMatch?: boolean;
     wonThreePlayerMatch?: boolean;
+    wonHand?: boolean;
     handScore?: number;
     accuracyPct?: number;
   },
 ): SaveProgressionOutcome {
-  const next = migrateSaveState(save);
+  const next = migrateSaveState(backfillOmittedExtendedOptions(save));
   const newlyUnlockedAchievements: string[] = [];
   const newlyUnlockedCollectors: string[] = [];
 
@@ -326,7 +619,10 @@ export function evaluateSaveUnlocks(
   if (next.dailyStreak >= 3) {
     grantAchievement(next, 'streak_keeper', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if ((context?.handScore ?? next.stats.bestHandScore) >= 200) {
+  if (
+    context?.wonHand !== false &&
+    (context?.handScore ?? next.stats.bestHandScore) >= 200
+  ) {
     grantAchievement(next, 'high_roller', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
   const byGame = next.stats.gamesWonByGame ?? {};
@@ -361,7 +657,7 @@ export function recordDailyChallengeCompletion(
   record: DailyChallengeRecord,
   todayKey: string = record.dateKey,
 ): SaveProgressionOutcome {
-  const next = migrateSaveState(save);
+  const next = migrateSaveState(backfillOmittedExtendedOptions(save));
   const existing = next.dailyHistory[record.dateKey];
 
   if (existing && existing.completed) {
@@ -386,7 +682,7 @@ export function recordDailyChallengeCompletion(
     handScore: record.score,
     accuracyPct: record.accuracyPct,
   });
-  const saved = writeSaveState(outcome.save);
+  const saved = writeSaveState(outcome.save, todayKey);
   return { ...outcome, save: saved };
 }
 
@@ -462,6 +758,7 @@ export function recordHandCompletion(
     fishedWishThisHand,
     wonClassicMatch: humanWonMatch && state.config.rulePreset === 'classic',
     wonThreePlayerMatch: humanWonMatch && state.config.playerCount === 3,
+    wonHand: analysis.winnerId === humanId,
     handScore: humanScore,
     accuracyPct: analysis.totalDecisions > 0 ? analysis.decisionAccuracyPct : undefined,
   });

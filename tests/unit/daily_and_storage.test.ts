@@ -1,5 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MUSIC_TRACKS } from '../../src/audio/manifest';
+import {
+  getCrestFallbackDataUri,
+  lookupCachedAssetUrl,
+  resolveOfflineSafeImgSrc,
+} from '../../src/pwa/offlineImages';
+import { getCurrentBuildId } from '../../src/pwa/updater';
+import {
+  START_SCREEN_BLADES,
+  renderStartBladeEmblemSvg,
+  renderStartScreenHub,
+} from '../../src/ui/StartScreenHub';
 import {
   buildStreakCalendar,
   computeDailyStreak,
@@ -199,7 +211,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         ambienceVolume: -2,
         sfxVolume: 0.7,
         ownMusicMode: true,
-        currentTrackIndex: 6,
+        currentTrackIndex: MUSIC_TRACKS.length + 2,
       },
       stats: {
         gamesPlayed: -4,
@@ -304,7 +316,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     );
     expect(unlocked.newlyUnlockedCollectors).toEqual(
       expect.arrayContaining([
-        'trim_parlor_gold',
+        'trim_parlor_gilt',
         'badge_coral_crown',
         'trim_reef_pearl',
         'cloth_velvet_emerald',
@@ -408,5 +420,146 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     expect(await loadCustomPhoto('card_back')).toBeUndefined();
     await deleteCustomPhoto('table_cloth');
     expect(await loadCustomPhoto('table_cloth')).toBeUndefined();
+  });
+
+  it('StartScreenHub renders 6 unique >= 7:1 high-contrast inline SVG emblems, frameless Check for Updates flow, and cold-offline CacheStorage hydration', async () => {
+    const relLuminance = (hex: string): number => {
+      const c = hex.replace('#', '');
+      const r = parseInt(c.slice(0, 2), 16) / 255;
+      const g = parseInt(c.slice(2, 4), 16) / 255;
+      const b = parseInt(c.slice(4, 6), 16) / 255;
+      const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+    };
+    const walnutBladeLum = relLuminance('#2D1C13');
+
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
+
+    try {
+      const selectedGames: string[] = [];
+      renderStartScreenHub(
+        root,
+        {
+          worldId: 'park_bench',
+          deckId: 'hoyle_heritage',
+          leadPartnerId: 'barnaby',
+          dailyStreak: 3,
+        },
+        {
+          onSelectGame: (gid) => selectedGames.push(gid),
+          onOpenFolio: () => {},
+        },
+      );
+
+      // 1. Verify 6 unique inline SVG bookbinder emblems with >= 7:1 contrast against #2d1c13 walnut blade
+      const svgs = Array.from(root.querySelectorAll<SVGElement>('svg.bookcloth-blade__emblem'));
+      expect(svgs).toHaveLength(6);
+      expect(root.querySelectorAll('img.bookcloth-blade__emblem')).toHaveLength(0);
+
+      const serializedSvgs = new Set(svgs.map((s) => s.innerHTML.trim()));
+      expect(serializedSvgs.size).toBe(6);
+
+      for (const blade of START_SCREEN_BLADES) {
+        const markup = renderStartBladeEmblemSvg(blade.id);
+        const hexMatches = markup.match(/#[0-9A-Fa-f]{6}/g) ?? [];
+        const brightestLum = Math.max(...hexMatches.map(relLuminance));
+        const contrast = (brightestLum + 0.05) / (walnutBladeLum + 0.05);
+        expect(contrast, `${blade.id} emblem contrast >= 7:1`).toBeGreaterThanOrEqual(7.0);
+      }
+
+      // 2. Frameless Check for Updates flow: up_to_date reports inline without blind reload; offline & update_available work cleanly
+      const reloadSpy = vi.fn();
+      vi.stubGlobal('location', { ...window.location, reload: reloadSpy });
+
+      const buildId = getCurrentBuildId();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({
+          ok: true,
+          json: async () => ({ buildId, version: '2.0.0' }),
+        })),
+      );
+
+      const updateBtn = root.querySelector<HTMLButtonElement>('[data-testid="start-check-updates-btn"]')!;
+      const updateLbl = root.querySelector<HTMLElement>('[data-testid="start-update-status-label"]')!;
+      expect(updateBtn).not.toBeNull();
+      expect(updateLbl.textContent).toBe('Check for Updates');
+
+      updateBtn.click();
+      await new Promise((r) => setTimeout(r, 15));
+      expect(updateBtn.dataset.updateStatus).toBe('up_to_date');
+      expect(updateLbl.textContent).toBe(`Up to date • Build ${buildId}`);
+      expect(reloadSpy).not.toHaveBeenCalled();
+
+      // Offline error path
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => {
+          throw new Error('offline');
+        }),
+      );
+      updateBtn.click();
+      await new Promise((r) => setTimeout(r, 15));
+      expect(updateBtn.dataset.updateStatus).toBe('offline');
+      expect(updateLbl.textContent).toBe(`Offline • Build ${buildId}`);
+      expect(reloadSpy).not.toHaveBeenCalled();
+
+      // 3. Cold-offline (navigator.onLine === false) crest & CacheStorage ignoreSearch hydration + empty URL boundary
+      Object.defineProperty(window.navigator, 'onLine', { value: false, configurable: true });
+      expect(resolveOfflineSafeImgSrc('', getCrestFallbackDataUri()).src.startsWith('data:image/svg+xml')).toBe(true);
+
+      const cacheCalls: Array<{ url: string; ignoreSearch?: boolean }> = [];
+      vi.stubGlobal('caches', {
+        match: vi.fn(async (req: string, opts?: CacheQueryOptions) => {
+          cacheCalls.push({ url: req, ignoreSearch: opts?.ignoreSearch });
+          if (opts?.ignoreSearch && req.includes('barnaby_3d.png')) {
+            return {
+              ok: true,
+              blob: async () => new Blob(['cached-png'], { type: 'image/png' }),
+            };
+          }
+          return undefined;
+        }),
+      });
+
+      renderStartScreenHub(
+        root,
+        {
+          worldId: 'park_bench',
+          deckId: 'hoyle_heritage',
+          leadPartnerId: 'barnaby',
+          dailyStreak: 1,
+        },
+        {
+          onSelectGame: () => {},
+          onOpenFolio: () => {},
+        },
+      );
+      const offlineCrest = root.querySelector<HTMLImageElement>('.start-hub__crest-img')!;
+      expect(offlineCrest.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
+
+      // Cold-offline Check for Updates short-circuits before calling fetch() -> 0 failed network requests!
+      const offlineFetchSpy = vi.fn();
+      vi.stubGlobal('fetch', offlineFetchSpy);
+      const offlineUpdateBtn = root.querySelector<HTMLButtonElement>('[data-testid="start-check-updates-btn"]')!;
+      const offlineUpdateLbl = root.querySelector<HTMLElement>('[data-testid="start-update-status-label"]')!;
+      offlineUpdateBtn.click();
+      await new Promise((r) => setTimeout(r, 15));
+      expect(offlineFetchSpy).not.toHaveBeenCalled();
+      expect(offlineUpdateBtn.dataset.updateStatus).toBe('offline');
+      expect(offlineUpdateLbl.textContent).toBe(`Offline • Build ${buildId}`);
+
+      const hydratedBarnaby = await lookupCachedAssetUrl('./art/mascots/barnaby_3d.png');
+      expect(hydratedBarnaby).toBeTruthy();
+      expect(cacheCalls.some((c) => c.ignoreSearch === true)).toBe(true);
+    } finally {
+      delete (window.navigator as { onLine?: boolean }).onLine;
+      if (origOnLine) {
+        Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
+      }
+      root.remove();
+    }
   });
 });

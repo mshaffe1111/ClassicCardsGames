@@ -1,30 +1,31 @@
 :root {
-  /* Playful Animated Parlor Palette */
-  --parlor-ivory: #fff8ec;
-  --parlor-ivory-soft: #f6ead4;
-  --parlor-brass: #e5a93b;
-  --parlor-brass-bright: #f7d174;
-  --parlor-brass-deep: #9c6a1a;
-  --parlor-coral: #e85d4a;
-  --parlor-coral-deep: #b83728;
-  --parlor-teal: #1f8a9c;
-  --parlor-teal-bright: #33b6ca;
-  --parlor-emerald: #238c5b;
-  --parlor-plum: #7b488c;
-  --parlor-ink: #231915;
-  --parlor-ink-soft: #56453c;
+  /* Fine-Press Bookcloth, Toasted Vellum & Antique Gilt Palette */
+  --parlor-ivory: #faf0da;
+  --parlor-ivory-bright: #fff8eb;
+  --parlor-vellum: #f3e6cb;
+  --parlor-brass: #d5a648;
+  --parlor-brass-bright: #f2cf7d;
+  --parlor-brass-deep: #7c5618;
+  --parlor-buckram: #2a1b12;
+  --parlor-buckram-deep: #1e120b;
+  --parlor-walnut: #3b2315;
+  --parlor-claret: #7a1e29;
+  --parlor-oxblood: #8e1e22;
+  --parlor-ink: #22160d;
+  --parlor-ink-soft: #4e3a26;
 
-  /* Frosted High-Contrast Scrims over 3D Worlds */
-  --scrim-obsidian: rgba(16, 22, 32, 0.84);
-  --scrim-obsidian-deep: rgba(11, 16, 24, 0.92);
-  --scrim-obsidian-soft: rgba(20, 28, 40, 0.72);
-  --scrim-rim-gold: rgba(247, 209, 116, 0.36);
-  --scrim-rim-subtle: rgba(255, 248, 236, 0.16);
+  /* Heirloom Bookbinder Spine Dyes */
+  --spine-teal: #1b5e6b;
+  --spine-oxblood: #7e281f;
+  --spine-ochre: #8a5e18;
+  --spine-mulberry: #5d2c52;
+  --spine-forest: #1f573a;
+  --spine-claret: #7a1e29;
 
-  /* Typography — Editorial Parlor Serif (Zero bubbly toy fonts, zero bloat webfont downloads!) */
-  --font-display: 'Georgia', 'Palatino Linotype', 'Book Antiqua', serif;
+  /* Typography — Editorial Fine-Press Serif */
+  --font-display: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
   --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: 'Consolas', 'Courier New', ui-monospace, monospace;
+  --font-mono: Consolas, 'Courier New', ui-monospace, monospace;
 
   /* Safe-area tokens */
   --safe-top: env(safe-area-inset-top, 0px);
@@ -33,7 +34,7 @@
   --safe-left: env(safe-area-inset-left, 0px);
 
   /* Elevation & Motion */
-  --shadow-float: 0 12px 30px rgba(8, 12, 20, 0.42);
-  --shadow-blade: 0 8px 20px rgba(8, 12, 20, 0.36), inset 0 1px 0 rgba(255, 248, 236, 0.45);
+  --shadow-bookcloth: 0 10px 26px rgba(10, 5, 2, 0.54);
+  --shadow-medallion: 0 8px 20px rgba(10, 5, 2, 0.48);
   --ease-parlor: cubic-bezier(0.22, 1, 0.36, 1);
 }

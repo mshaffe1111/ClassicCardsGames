@@ -257,6 +257,10 @@ export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
   };
 }
 
+export function countGinMeldedCards(sol: GinMeldSolution): number {
+  return sol.melds.reduce((sum, m) => sum + m.cards.length, 0);
+}
+
 /**
  * Evaluates an 11-card hand (during 'discarding') to find Big Gin or the lowest-deadwood 10-card discard!
  */
@@ -290,10 +294,14 @@ export function evaluateElevenCardKnockOptions(
     if (c.id === forbiddenDiscardId) continue;
     const rem = hand11.filter((x) => x.id !== c.id);
     const sol = solveOptimalGinMelds(rem);
+    const solMelded = countGinMeldedCards(sol);
+    const bestMelded = bestSol ? countGinMeldedCards(bestSol) : -1;
     if (
       !bestSol ||
       sol.deadwoodPoints < bestSol.deadwoodPoints ||
+      (sol.deadwoodPoints === bestSol.deadwoodPoints && solMelded > bestMelded) ||
       (sol.deadwoodPoints === bestSol.deadwoodPoints &&
+        solMelded === bestMelded &&
         ginDeadwoodValue(c.rank) > ginDeadwoodValue(bestCard!.rank))
     ) {
       bestSol = sol;
@@ -495,19 +503,247 @@ export function toGinCpuPublicView(state: GinRummyState, myPlayerId: string): Gi
   };
 }
 
+export type GinDrawCoachKind = 'upcard_meld_upgrade' | 'late_stock_trim' | 'draw_stock';
+
+export interface GinDrawEvaluation {
+  kind: GinDrawCoachKind;
+  recommendDiscardPile: boolean;
+  currentDeadwood: number;
+  currentMeldedCardCount: number;
+  currentMeldCount: number;
+  bestDiscardPickupDeadwood: number;
+  bestDiscardPickupMeldedCardCount: number;
+  bestDiscardPickupMeldCount: number;
+  bestDiscardCard?: Card;
+  liveMeldOuts: string[];
+  coachTitle: string;
+  recommendedLabel: string;
+  reason: string;
+}
+
+const ALL_GIN_SUITS: readonly Suit[] = ['clubs', 'diamonds', 'hearts', 'spades'];
+const ALL_GIN_RANKS_IN_RUN_ORDER: readonly Rank[] = [14, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+
+export function computeGinLiveMeldOuts(
+  hand: readonly Card[],
+  unavailableIds?: ReadonlySet<string>,
+): string[] {
+  const blocked = new Set<string>(hand.map((c) => c.id));
+  if (unavailableIds) {
+    for (const id of unavailableIds) blocked.add(id);
+  }
+  const curSol = solveOptimalGinMelds(hand);
+  const curMelded = countGinMeldedCards(curSol);
+  const deadwood = curSol.deadwood;
+
+  // Identify exact 2-card unmelded pairs & 2-card same-suit sequences (adjacent or 1-gap inside run)
+  const pairRanks = new Set<Rank>();
+  const rankCounts = new Map<Rank, number>();
+  for (const c of deadwood) {
+    const next = (rankCounts.get(c.rank) ?? 0) + 1;
+    rankCounts.set(c.rank, next);
+    if (next >= 2) pairRanks.add(c.rank);
+  }
+
+  const sequenceTargetIds = new Set<string>();
+  for (const suit of ALL_GIN_SUITS) {
+    const ords = deadwood
+      .filter((c) => c.suit === suit)
+      .map((c) => ginRunOrder(c.rank))
+      .sort((a, b) => a - b);
+    for (let i = 0; i < ords.length; i += 1) {
+      for (let j = i + 1; j < ords.length; j += 1) {
+        const diff = ords[j] - ords[i];
+        if (diff === 1) {
+          if (ords[i] - 1 >= 1) {
+            const rPrev = ALL_GIN_RANKS_IN_RUN_ORDER[ords[i] - 2];
+            sequenceTargetIds.add(`${suit}-${rPrev}`);
+          }
+          if (ords[j] + 1 <= 13) {
+            const rNext = ALL_GIN_RANKS_IN_RUN_ORDER[ords[j]];
+            sequenceTargetIds.add(`${suit}-${rNext}`);
+          }
+        } else if (diff === 2) {
+          const rMid = ALL_GIN_RANKS_IN_RUN_ORDER[ords[i]];
+          sequenceTargetIds.add(`${suit}-${rMid}`);
+        }
+      }
+    }
+  }
+
+  const primaryOuts: string[] = [];
+  const extensionOuts: string[] = [];
+
+  for (const rank of ALL_GIN_RANKS_IN_RUN_ORDER) {
+    for (const suit of ALL_GIN_SUITS) {
+      const id = `${suit}-${rank}`;
+      if (blocked.has(id)) continue;
+      const cand: Card = { id, suit, rank };
+      const badge = `${getRankShortLabel(rank)}${getSuitSymbol(suit)}`;
+      const isDirectPairOrSeqOut = pairRanks.has(rank) || sequenceTargetIds.has(id);
+      const nextSol = solveOptimalGinMelds([...hand, cand]);
+      const nextMelded = countGinMeldedCards(nextSol);
+      if (isDirectPairOrSeqOut && nextMelded > curMelded) {
+        primaryOuts.push(badge);
+      } else if (nextMelded >= curMelded + 2) {
+        primaryOuts.push(badge);
+      } else if (nextMelded > curMelded) {
+        extensionOuts.push(badge);
+      }
+    }
+  }
+
+  return [...primaryOuts, ...extensionOuts].slice(0, 8);
+}
+
+export function evaluateGinDrawDecision(
+  hand10: readonly Card[],
+  topDiscard: Card | undefined,
+  knockLimit: number,
+  stockCount: number,
+  unavailableIds?: ReadonlySet<string>,
+): GinDrawEvaluation {
+  const blocked = new Set<string>(hand10.map((c) => c.id));
+  if (topDiscard) blocked.add(topDiscard.id);
+  if (unavailableIds) {
+    for (const id of unavailableIds) blocked.add(id);
+  }
+  const currentSol = solveOptimalGinMelds(hand10);
+  const currentDeadwood = currentSol.deadwoodPoints;
+  const currentMeldedCardCount = countGinMeldedCards(currentSol);
+  const currentMeldCount = currentSol.melds.length;
+  const liveMeldOuts = computeGinLiveMeldOuts(hand10, blocked);
+  const hasHighCard = currentSol.deadwood.some((c) => ginDeadwoodValue(c.rank) >= 8);
+  const giveAwayClause = hasHighCard
+    ? 'without giving away a high card'
+    : 'without revealing your hand shape';
+
+  if (!topDiscard) {
+    const outsClause =
+      liveMeldOuts.length > 0
+        ? `to chase live meld outs (${liveMeldOuts.join(', ')}) `
+        : 'to build fresh pairs and suited runs ';
+    return {
+      kind: 'draw_stock',
+      recommendDiscardPile: false,
+      currentDeadwood,
+      currentMeldedCardCount,
+      currentMeldCount,
+      bestDiscardPickupDeadwood: currentDeadwood,
+      bestDiscardPickupMeldedCardCount: currentMeldedCardCount,
+      bestDiscardPickupMeldCount: currentMeldCount,
+      liveMeldOuts,
+      coachTitle: 'Gin Rummy Coach • Draw from Stock',
+      recommendedLabel: 'Draw from Stock',
+      reason: `Draw from Stock ${outsClause}${giveAwayClause}.`,
+    };
+  }
+
+  const upcardBadge = `${getRankShortLabel(topDiscard.rank)}${getSuitSymbol(topDiscard.suit)}`;
+  const withDiscard = [...hand10, topDiscard];
+  const eval11 = evaluateElevenCardKnockOptions(withDiscard, knockLimit, topDiscard.id);
+  const bestAfter = eval11.bestAfterDiscard;
+  const bestDiscardPickupDeadwood = bestAfter.deadwoodPoints;
+  const bestDiscardPickupMeldedCardCount = countGinMeldedCards(bestAfter);
+  const bestDiscardPickupMeldCount = bestAfter.melds.length;
+  const discardBadge = eval11.bestDiscardCard
+    ? `${getRankShortLabel(eval11.bestDiscardCard.rank)}${getSuitSymbol(eval11.bestDiscardCard.suit)}`
+    : 'deadwood';
+
+  const strictlyIncreasesMeldedCards =
+    bestDiscardPickupMeldedCardCount > currentMeldedCardCount;
+  const unlocksImmediateKnockOrGin =
+    eval11.canGin || eval11.canBigGin || bestDiscardPickupDeadwood <= knockLimit;
+
+  if (strictlyIncreasesMeldedCards || unlocksImmediateKnockOrGin) {
+    let reason: string;
+    if (strictlyIncreasesMeldedCards && unlocksImmediateKnockOrGin) {
+      reason =
+        bestDiscardPickupDeadwood === 0
+          ? `Take ${upcardBadge} from the Discard Pile — it expands your melded cards (${currentMeldedCardCount} → ${bestDiscardPickupMeldedCardCount}) and unlocks GIN!`
+          : `Take ${upcardBadge} from the Discard Pile — it expands your melded cards (${currentMeldedCardCount} → ${bestDiscardPickupMeldedCardCount}) and unlocks an immediate ${bestDiscardPickupDeadwood}-pt Knock!`;
+    } else if (strictlyIncreasesMeldedCards) {
+      reason = `Take ${upcardBadge} from the Discard Pile — it immediately upgrades your melds (${currentMeldedCardCount} → ${bestDiscardPickupMeldedCardCount} melded cards, cutting deadwood to ${bestDiscardPickupDeadwood} pts)!`;
+    } else {
+      reason =
+        bestDiscardPickupDeadwood === 0
+          ? `Take ${upcardBadge} from the Discard Pile — shedding ${discardBadge} immediately completes a 0-pt GIN!`
+          : `Take ${upcardBadge} from the Discard Pile — shedding ${discardBadge} immediately drops deadwood to ${bestDiscardPickupDeadwood} pts (≤${knockLimit} Knock limit)!`;
+    }
+
+    return {
+      kind: 'upcard_meld_upgrade',
+      recommendDiscardPile: true,
+      currentDeadwood,
+      currentMeldedCardCount,
+      currentMeldCount,
+      bestDiscardPickupDeadwood,
+      bestDiscardPickupMeldedCardCount,
+      bestDiscardPickupMeldCount,
+      bestDiscardCard: eval11.bestDiscardCard,
+      liveMeldOuts,
+      coachTitle: 'Gin Rummy Coach • Upcard Meld Upgrade',
+      recommendedLabel: `Take ${upcardBadge} from Discard`,
+      reason,
+    };
+  }
+
+  const upcardValue = ginDeadwoodValue(topDiscard.rank);
+  const deadwoodCut = currentDeadwood - bestDiscardPickupDeadwood;
+  if (stockCount <= 10 && upcardValue <= 3 && deadwoodCut >= 7) {
+    return {
+      kind: 'late_stock_trim',
+      recommendDiscardPile: true,
+      currentDeadwood,
+      currentMeldedCardCount,
+      currentMeldCount,
+      bestDiscardPickupDeadwood,
+      bestDiscardPickupMeldedCardCount,
+      bestDiscardPickupMeldCount,
+      bestDiscardCard: eval11.bestDiscardCard,
+      liveMeldOuts,
+      coachTitle: 'Gin Rummy Coach • Late-Stock Deadwood Trim',
+      recommendedLabel: `Take ${upcardBadge} (Deadwood Trim)`,
+      reason: `${upcardBadge} forms no new meld, yet with only ${stockCount} Stock cards left, taking ${upcardBadge} to shed ${discardBadge} trims deadwood by ${deadwoodCut} pts (${currentDeadwood} → ${bestDiscardPickupDeadwood} pts) for late-hand defense.`,
+    };
+  }
+
+  const outsClause =
+    liveMeldOuts.length > 0
+      ? `draw from Stock to chase live meld outs (${liveMeldOuts.join(', ')}) ${giveAwayClause}.`
+      : `draw from Stock to chase fresh pairs and suited runs ${giveAwayClause}.`;
+
+  return {
+    kind: 'draw_stock',
+    recommendDiscardPile: false,
+    currentDeadwood,
+    currentMeldedCardCount,
+    currentMeldCount,
+    bestDiscardPickupDeadwood,
+    bestDiscardPickupMeldedCardCount,
+    bestDiscardPickupMeldCount,
+    bestDiscardCard: eval11.bestDiscardCard,
+    liveMeldOuts,
+    coachTitle: 'Gin Rummy Coach • Draw from Stock',
+    recommendedLabel: 'Draw from Stock',
+    reason: `${upcardBadge} forms no meld with your hand — ${outsClause}`,
+  };
+}
+
 export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyAction {
   if (view.phase === 'drawing') {
     if (view.topDiscard) {
-      const currentSol = solveOptimalGinMelds(view.myHand);
-      const withDiscard = [...view.myHand, view.topDiscard];
-      const eval11 = evaluateElevenCardKnockOptions(
-        withDiscard,
+      const unavailable = new Set<string>(view.myHand.map((c) => c.id));
+      for (const d of view.discardPileHistory) unavailable.add(d.id);
+      for (const p of view.opponentPublicPickups) unavailable.add(p.id);
+      const drawEval = evaluateGinDrawDecision(
+        view.myHand,
+        view.topDiscard,
         view.knockLimit,
-        view.topDiscard.id,
+        view.stockCount,
+        unavailable,
       );
-      const improvement = currentSol.deadwoodPoints - eval11.bestAfterDiscard.deadwoodPoints;
-      const threshold = view.difficulty === 'relaxed' ? 6 : 3;
-      if (eval11.canGin || eval11.canKnock || improvement >= threshold) {
+      if (drawEval.recommendDiscardPile) {
         return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
       }
     }
@@ -583,37 +819,58 @@ export function computeGinHint(state: GinRummyState): {
   cardId?: string;
   recommendDiscardPile?: boolean;
   recommendKnock?: boolean;
+  drawCoachKind?: GinDrawCoachKind;
+  coachTitle?: string;
+  recommendedLabel?: string;
+  liveMeldOuts?: string[];
   reason: string;
 } {
   const human = state.players[0];
   const view = toGinCpuPublicView(state, human.id);
+
+  if (view.phase === 'drawing') {
+    const unavailable = new Set<string>(human.hand.map((c) => c.id));
+    for (const d of state.discardPile) unavailable.add(d.id);
+    for (const p of view.opponentPublicPickups) unavailable.add(p.id);
+    const drawEval = evaluateGinDrawDecision(
+      human.hand,
+      view.topDiscard,
+      state.knockLimit,
+      state.stock.length,
+      unavailable,
+    );
+    return {
+      recommendDiscardPile: drawEval.recommendDiscardPile,
+      drawCoachKind: drawEval.kind,
+      coachTitle: drawEval.coachTitle,
+      recommendedLabel: drawEval.recommendedLabel,
+      liveMeldOuts: drawEval.liveMeldOuts,
+      reason: drawEval.reason,
+    };
+  }
+
   const act = chooseGinCpuAction(view, mulberry32(19));
 
-  if (act.type === 'DRAW_DISCARD' && view.topDiscard) {
-    return {
-      recommendDiscardPile: true,
-      reason: `Take ${getRankShortLabel(view.topDiscard.rank)}${getSuitSymbol(view.topDiscard.suit)} from the Discard Pile — it immediately upgrades your melds!`,
-    };
-  }
-  if (act.type === 'DRAW_STOCK') {
-    return {
-      reason: 'Leave the top discard and draw fresh from the Stock Pile.',
-    };
-  }
   if (act.type === 'KNOCK_OR_GIN') {
     const c = act.discardCardId ? human.hand.find((x) => x.id === act.discardCardId) : undefined;
     return {
       cardId: c?.id,
       recommendKnock: true,
+      coachTitle: 'Gin Rummy Coach • Immediate Knock / Gin',
+      recommendedLabel: c
+        ? `Knock / Gin (discard ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)})`
+        : 'Declare Big Gin (+31)',
       reason: c
-        ? `Tap the Brass KNOCK/GIN Token (discarding ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}) to close the hand right now!`
-        : 'BIG GIN! Tap the Brass GIN Token to sweep all 11 melded cards (+31 bonus)!',
+        ? `Tap Knock / Gin (discarding ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}) to close the hand right now!`
+        : 'BIG GIN! Tap Gin (+31) to sweep all 11 melded cards!',
     };
   }
   if (act.type === 'DISCARD') {
     const c = human.hand.find((x) => x.id === act.cardId)!;
     return {
       cardId: c.id,
+      coachTitle: 'Gin Rummy Coach • Deadwood Trim',
+      recommendedLabel: `Discard ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}`,
       reason: `Discard ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)} to cut deadwood while keeping rival pickups starved.`,
     };
   }
@@ -785,6 +1042,7 @@ export function applyGinRummyAction(
 
     let isBigGin = false;
     let knockerSol: GinMeldSolution;
+    let knockDiscarded: Card | undefined;
 
     if (eval11.canBigGin && !action.discardCardId) {
       isBigGin = true;
@@ -802,6 +1060,7 @@ export function applyGinRummyAction(
         candSol.deadwoodPoints <= next.knockLimit ? chosenId : eval11.bestDiscardCard!.id;
       const dIdx = actor.hand.findIndex((c) => c.id === finalDiscardId);
       const discarded = actor.hand.splice(dIdx, 1)[0];
+      knockDiscarded = discarded;
       next.discardPile.push(discarded);
       knockerSol = solveOptimalGinMelds(actor.hand);
     }
@@ -877,13 +1136,22 @@ export function applyGinRummyAction(
       : `${tag} ${conjugateSubject(winner.name, 'Score', 'Scores')} +${pts} pts`;
     next.detail = `${formatPossessive(actor.name)} deadwood ${knockerSol.deadwoodPoints} vs. ${formatPossessive(defender.name)} deadwood ${defenderNetPts}${defenderLayoffs.length > 0 ? ` (${defenderLayoffs.length} laid off)` : ''}.`;
 
+    const knockDiscardPrefix = knockDiscarded
+      ? `${conjugateSubject(actor.name, 'Discard', 'Discards')} ${getRankShortLabel(knockDiscarded.rank)}${getSuitSymbol(knockDiscarded.suit)} & `
+      : '';
+    const headlineCore = next.headline.startsWith(`${actor.name} `)
+      ? next.headline.slice(actor.name.length + 1)
+      : next.headline;
     next.history.push({
       seq: next.history.length + 1,
       actorId: actor.id,
       actorName: actor.name,
       kind: isGin ? 'gin' : 'knock',
+      card: knockDiscarded,
       points: pts,
-      message: `${next.headline} — ${next.detail}`,
+      message: knockDiscardPrefix
+        ? `${knockDiscardPrefix}${headlineCore} — ${next.detail}`
+        : `${next.headline} — ${next.detail}`,
     });
 
     next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;

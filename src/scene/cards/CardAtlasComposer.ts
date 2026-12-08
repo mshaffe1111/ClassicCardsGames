@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { getDeckDef, getRankShortLabel, resolveDeckId } from '../../core/catalog';
 import type { CanonicalDeckId, Card, DeckDef, DeckId, QualityTier, Rank, Suit } from '../../core/types';
+import { isNavigatorOffline, loadOfflineSafeHtmlImage } from '../../pwa/offlineImages';
 
 export const ATLAS_COLS = 8;
 export const ATLAS_ROWS = 7; // 56 cells: 0..51 = 52 cards, 52 = card back, 53 = wax seal, 54 = leather envelope, 55 = brass compass
@@ -28,14 +29,110 @@ export function getAtlasUvRect(cellIndex: number): [number, number, number, numb
   return [uOffset + padU, vOffset + padV, uScale - padU * 2, vScale - padV * 2];
 }
 
-function loadHtmlImage(url: string): Promise<HTMLImageElement | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(null);
-    img.src = url;
+function loadHtmlImage(url: string, offlineFallbackUrl?: string): Promise<HTMLImageElement | null> {
+  return loadOfflineSafeHtmlImage(url).then((img) => {
+    if (img || !offlineFallbackUrl || !isNavigatorOffline() || offlineFallbackUrl === url) {
+      return img;
+    }
+    return loadOfflineSafeHtmlImage(offlineFallbackUrl);
   });
+}
+
+function traceRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+): void {
+  const r = Math.max(0, Math.min(radius, w * 0.5, h * 0.5));
+  ctx.beginPath();
+  if (r <= 0.5) {
+    ctx.rect(x, y, w, h);
+    return;
+  }
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function mixHexColor(hexA: string, hexB: string, t: number): string {
+  const parse = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '').trim();
+    if (clean.length === 3) {
+      return [
+        parseInt(clean[0] + clean[0], 16),
+        parseInt(clean[1] + clean[1], 16),
+        parseInt(clean[2] + clean[2], 16),
+      ];
+    }
+    return [
+      parseInt(clean.slice(0, 2), 16) || 0,
+      parseInt(clean.slice(2, 4), 16) || 0,
+      parseInt(clean.slice(4, 6), 16) || 0,
+    ];
+  };
+  const [r1, g1, b1] = parse(hexA);
+  const [r2, g2, b2] = parse(hexB);
+  const k = Math.max(0, Math.min(1, t));
+  const r = Math.round(r1 + (r2 - r1) * k);
+  const g = Math.round(g1 + (g2 - g1) * k);
+  const b = Math.round(b1 + (b2 - b1) * k);
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+function buildSuitVectorPath(
+  ctx: CanvasRenderingContext2D,
+  suit: Suit,
+  r: number,
+): void {
+  ctx.beginPath();
+  if (suit === 'hearts') {
+    ctx.moveTo(0, r * 0.90);
+    ctx.bezierCurveTo(-r * 1.08, r * 0.18, -r * 1.00, -r * 0.84, -r * 0.47, -r * 0.84);
+    ctx.bezierCurveTo(-r * 0.15, -r * 0.84, 0, -r * 0.52, 0, -r * 0.34);
+    ctx.bezierCurveTo(0, -r * 0.52, r * 0.15, -r * 0.84, r * 0.47, -r * 0.84);
+    ctx.bezierCurveTo(r * 1.00, -r * 0.84, r * 1.08, r * 0.18, 0, r * 0.90);
+    ctx.closePath();
+  } else if (suit === 'diamonds') {
+    ctx.moveTo(0, -r * 0.96);
+    ctx.quadraticCurveTo(r * 0.38, -r * 0.34, r * 0.82, 0);
+    ctx.quadraticCurveTo(r * 0.38, r * 0.34, 0, r * 0.96);
+    ctx.quadraticCurveTo(-r * 0.38, r * 0.34, -r * 0.82, 0);
+    ctx.quadraticCurveTo(-r * 0.38, -r * 0.34, 0, -r * 0.96);
+    ctx.closePath();
+  } else if (suit === 'spades') {
+    ctx.moveTo(0, -r * 0.95);
+    ctx.bezierCurveTo(r * 1.00, -r * 0.14, r * 0.95, r * 0.56, r * 0.43, r * 0.56);
+    ctx.bezierCurveTo(r * 0.22, r * 0.56, r * 0.11, r * 0.42, r * 0.08, r * 0.32);
+    ctx.lineTo(r * 0.28, r * 0.93);
+    ctx.lineTo(-r * 0.28, r * 0.93);
+    ctx.lineTo(-r * 0.08, r * 0.32);
+    ctx.bezierCurveTo(-r * 0.11, r * 0.42, -r * 0.22, r * 0.56, -r * 0.43, r * 0.56);
+    ctx.bezierCurveTo(-r * 0.95, r * 0.56, -r * 1.00, -r * 0.14, 0, -r * 0.95);
+    ctx.closePath();
+  } else {
+    // High-separation 3-orb trefoil Club + flared pedestal
+    const orbR = r * 0.375;
+    ctx.arc(0, -r * 0.46, orbR, 0, Math.PI * 2);
+    ctx.moveTo(-r * 0.44 + orbR, r * 0.11);
+    ctx.arc(-r * 0.44, r * 0.11, orbR, 0, Math.PI * 2);
+    ctx.moveTo(r * 0.44 + orbR, r * 0.11);
+    ctx.arc(r * 0.44, r * 0.11, orbR, 0, Math.PI * 2);
+    ctx.moveTo(-r * 0.10, r * 0.04);
+    ctx.lineTo(r * 0.10, r * 0.04);
+    ctx.lineTo(r * 0.29, r * 0.93);
+    ctx.lineTo(-r * 0.29, r * 0.93);
+    ctx.closePath();
+  }
 }
 
 function drawSuitVectorPath(
@@ -45,50 +142,19 @@ function drawSuitVectorPath(
   cy: number,
   size: number,
   color: string,
+  haloColor?: string,
 ): void {
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.fillStyle = color;
   const r = size * 0.5;
-  ctx.beginPath();
-
-  if (suit === 'hearts') {
-    ctx.moveTo(0, r * 0.88);
-    ctx.bezierCurveTo(-r * 1.06, r * 0.16, -r * 0.98, -r * 0.84, -r * 0.46, -r * 0.84);
-    ctx.bezierCurveTo(-r * 0.14, -r * 0.84, 0, -r * 0.52, 0, -r * 0.36);
-    ctx.bezierCurveTo(0, -r * 0.52, r * 0.14, -r * 0.84, r * 0.46, -r * 0.84);
-    ctx.bezierCurveTo(r * 0.98, -r * 0.84, r * 1.06, r * 0.16, 0, r * 0.88);
-  } else if (suit === 'diamonds') {
-    ctx.moveTo(0, -r * 0.96);
-    ctx.quadraticCurveTo(r * 0.36, -r * 0.34, r * 0.80, 0);
-    ctx.quadraticCurveTo(r * 0.36, r * 0.34, 0, r * 0.96);
-    ctx.quadraticCurveTo(-r * 0.36, r * 0.34, -r * 0.80, 0);
-    ctx.quadraticCurveTo(-r * 0.36, -r * 0.34, 0, -r * 0.96);
-  } else if (suit === 'spades') {
-    ctx.moveTo(0, -r * 0.94);
-    ctx.bezierCurveTo(r * 0.98, -r * 0.14, r * 0.94, r * 0.56, r * 0.42, r * 0.56);
-    ctx.bezierCurveTo(r * 0.22, r * 0.56, r * 0.10, r * 0.42, r * 0.07, r * 0.32);
-    ctx.lineTo(r * 0.26, r * 0.92);
-    ctx.lineTo(-r * 0.26, r * 0.92);
-    ctx.lineTo(-r * 0.07, r * 0.32);
-    ctx.bezierCurveTo(-r * 0.10, r * 0.42, -r * 0.22, r * 0.56, -r * 0.42, r * 0.56);
-    ctx.bezierCurveTo(-r * 0.94, r * 0.56, -r * 0.98, -r * 0.14, 0, -r * 0.94);
-  } else {
-    // High-separation 3-orb trefoil Club + flared pedestal
-    const orbR = r * 0.37;
-    ctx.arc(0, -r * 0.44, orbR, 0, Math.PI * 2);
-    ctx.moveTo(-r * 0.42 + orbR, r * 0.12);
-    ctx.arc(-r * 0.42, r * 0.12, orbR, 0, Math.PI * 2);
-    ctx.moveTo(r * 0.42 + orbR, r * 0.12);
-    ctx.arc(r * 0.42, r * 0.12, orbR, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-r * 0.09, r * 0.05);
-    ctx.lineTo(r * 0.09, r * 0.05);
-    ctx.lineTo(r * 0.27, r * 0.92);
-    ctx.lineTo(-r * 0.27, r * 0.92);
-    ctx.closePath();
+  buildSuitVectorPath(ctx, suit, r);
+  if (haloColor) {
+    ctx.strokeStyle = haloColor;
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(1.5, size * 0.075);
+    ctx.stroke();
   }
+  ctx.fillStyle = color;
   ctx.fill();
   ctx.restore();
 }
@@ -205,8 +271,9 @@ export class CardAtlasComposer {
       for (const [rk, rName] of rankNames) {
         for (const suit of SUIT_ORDER) {
           const key = `${suit}-${rk}`;
+          const heroPlateUrl = `./art/decks/hoyle_heritage/${rName}_${suit}.webp`;
           plateJobs.push(
-            loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`).then((img) => [key, img]),
+            loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`, heroPlateUrl).then((img) => [key, img]),
           );
         }
       }
@@ -215,7 +282,9 @@ export class CardAtlasComposer {
         canonicalId === 'custom_photo' && options.customBackDataUrl
           ? options.customBackDataUrl
           : `${plateDir}/back.webp`;
-      plateJobs.push(loadHtmlImage(backUrl).then((img) => ['back', img]));
+      plateJobs.push(
+        loadHtmlImage(backUrl, './art/decks/hoyle_heritage/back.webp').then((img) => ['back', img]),
+      );
 
       const loadedEntries = await Promise.all(plateJobs);
       const plates = new Map<string, HTMLImageElement | null>(loadedEntries);
@@ -303,6 +372,9 @@ export class CardAtlasComposer {
     }
   }
 
+  // Matches 3D rounded card geometry corner radius (0.0065m / 0.116m = 5.603% of card width)
+  private static readonly MESH_CORNER_R_FRAC = 0.0065 / 0.116;
+
   private drawStockBackground(
     ctx: CanvasRenderingContext2D,
     x: number,
@@ -312,39 +384,88 @@ export class CardAtlasComposer {
     deck: DeckDef,
     equippedTrimId?: string,
   ): void {
+    // 1. High-contrast dark walnut/charcoal outer keyline perimeter (survives UV bleed inset AND 3D rounded corners!)
+    const keylineHex = deck.fourColor ? '#1A1D24' : '#221813';
+    ctx.fillStyle = keylineHex;
+    ctx.fillRect(x, y, w, h);
+
+    const meshCornerR = w * CardAtlasComposer.MESH_CORNER_R_FRAC;
+    const keylineInset = Math.max(2.6, w * 0.0235);
+    const innerX = x + keylineInset;
+    const innerY = y + keylineInset;
+    const innerW = w - keylineInset * 2;
+    const innerH = h - keylineInset * 2;
+    const innerR = Math.max(2.5, meshCornerR - keylineInset);
+
+    // 2. Crisp warm ivory stock body clipped cleanly inside the concentric rounded keyline
+    ctx.save();
+    traceRoundedRect(ctx, innerX, innerY, innerW, innerH, innerR);
+    ctx.clip();
+
+    const brightCenterStock = mixHexColor(deck.stockHex, '#FFFFFF', 0.26);
     const grad = ctx.createRadialGradient(
       x + w * 0.5,
-      y + h * 0.5,
-      w * 0.12,
+      y + h * 0.48,
+      w * 0.10,
       x + w * 0.5,
       y + h * 0.5,
       h * 0.72,
     );
-    grad.addColorStop(0, deck.stockHex);
+    grad.addColorStop(0, brightCenterStock);
+    grad.addColorStop(0.68, deck.stockHex);
     grad.addColorStop(1, deck.stockEdgeHex);
     ctx.fillStyle = grad;
-    ctx.fillRect(x, y, w, h);
+    ctx.fillRect(innerX, innerY, innerW, innerH);
 
     // Subtle cotton-linen paper weave lines
-    ctx.strokeStyle = 'rgba(70, 52, 32, 0.045)';
+    ctx.strokeStyle = 'rgba(70, 52, 32, 0.032)';
     ctx.lineWidth = 1;
     for (let ly = y + 6; ly < y + h; ly += 8) {
       ctx.beginPath();
-      ctx.moveTo(x, ly);
-      ctx.lineTo(x + w, ly);
+      ctx.moveTo(innerX, ly);
+      ctx.lineTo(innerX + innerW, ly);
       ctx.stroke();
     }
+    ctx.restore();
 
+    // 3. Tactile die-cut ivory specular catchlight right inside the dark walnut keyline
+    const specLw = Math.max(1.2, w * 0.0065);
+    traceRoundedRect(
+      ctx,
+      innerX + specLw * 0.5,
+      innerY + specLw * 0.5,
+      innerW - specLw,
+      innerH - specLw,
+      Math.max(2, innerR - specLw * 0.5),
+    );
+    ctx.strokeStyle = 'rgba(255, 253, 247, 0.90)';
+    ctx.lineWidth = specLw;
+    ctx.stroke();
+
+    // 4. Subtle warm inner bevel rule (upgraded to collector foil when a trim is equipped)
+    const bevelInset = keylineInset + Math.max(2.2, w * 0.013);
+    const bevelR = Math.max(2, meshCornerR - bevelInset);
+    traceRoundedRect(
+      ctx,
+      x + bevelInset,
+      y + bevelInset,
+      w - bevelInset * 2,
+      h - bevelInset * 2,
+      bevelR,
+    );
     if (equippedTrimId) {
       ctx.strokeStyle =
         equippedTrimId === 'trim_reef_pearl'
-          ? 'rgba(130, 212, 208, 0.68)'
+          ? 'rgba(130, 212, 208, 0.82)'
           : equippedTrimId === 'trim_emerald_club'
-            ? 'rgba(38, 128, 82, 0.72)'
-            : 'rgba(212, 168, 71, 0.68)';
-      ctx.lineWidth = Math.max(2, w * 0.014);
-      ctx.strokeRect(x + w * 0.025, y + h * 0.018, w * 0.95, h * 0.964);
+            ? 'rgba(38, 128, 82, 0.85)'
+            : 'rgba(212, 168, 71, 0.84)';
+      ctx.lineWidth = Math.max(2, w * 0.013);
+    } else {
+      ctx.strokeStyle = 'rgba(112, 82, 46, 0.28)';
+      ctx.lineWidth = Math.max(1.1, w * 0.0055);
     }
+    ctx.stroke();
   }
 
   private drawCardFaceCell(
@@ -368,14 +489,14 @@ export class CardAtlasComposer {
     this.drawStockBackground(ctx, x, y, w, h, deck, equippedTrimId);
 
     const ink = getSuitInkColor(deck, suit);
-    // Protected 22% corner index gutter! Center art/pip frame sits cleanly inside [22.5%..77.5%] horizontally or framed nicely
-    const frameX = x + w * 0.215;
-    const frameY = y + h * 0.135;
-    const frameW = w * 0.57;
-    const frameH = h * 0.73;
+    // Protected 24.0% corner index gutter! Center art/pip frame sits cleanly inside [24.0%..76.0%] horizontally
+    const frameX = x + w * 0.240;
+    const frameY = y + h * 0.142;
+    const frameW = w * 0.520;
+    const frameH = h * 0.716;
 
     if (rank >= 11 && plate) {
-      // Bespoke court or Ace illustration cleanly framed inside gold/ink rule — NEVER intruding into corner index gutter!
+      // Bespoke court or Ace illustration cleanly framed inside gilt/ink rule — NEVER intruding into corner index gutter!
       ctx.save();
       ctx.fillStyle = deck.stockHex;
       ctx.fillRect(frameX - 2, frameY - 2, frameW + 4, frameH + 4);
@@ -421,19 +542,58 @@ export class CardAtlasComposer {
       ctx.strokeStyle = ink;
       ctx.lineWidth = 1;
       ctx.strokeRect(frameX + 3, frameY + 3, frameW - 6, frameH - 6);
+    } else if (rank >= 11 && rank <= 13) {
+      // Offline / headless court-card heraldic medallion fallback (never leaves J/Q/K blank when plate is uncached!)
+      ctx.strokeStyle = deck.foilHex;
+      ctx.lineWidth = Math.max(1.8, w * 0.008);
+      ctx.strokeRect(frameX, frameY, frameW, frameH);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(frameX + 3, frameY + 3, frameW - 6, frameH - 6);
+
+      const cx = x + w * 0.5;
+      const cy = y + h * 0.5;
+      drawSuitVectorPath(ctx, suit, cx, cy - frameH * 0.22, w * 0.20, ink);
+      ctx.save();
+      ctx.translate(cx, cy + frameH * 0.22);
+      ctx.rotate(Math.PI);
+      drawSuitVectorPath(ctx, suit, 0, 0, w * 0.20, ink);
+      ctx.restore();
+
+      ctx.fillStyle = deck.foilHex;
+      ctx.beginPath();
+      ctx.arc(cx, cy, w * 0.145, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = Math.max(1.4, w * 0.006);
+      ctx.stroke();
+
+      ctx.fillStyle = deck.stockHex;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = `900 ${Math.round(w * 0.17)}px Georgia, serif`;
+      ctx.fillText(getRankShortLabel(rank), cx, cy + 1);
     } else if (rank === 14) {
-      drawSuitVectorPath(ctx, suit, x + w * 0.5, y + h * 0.5, w * 0.36, ink);
+      drawSuitVectorPath(
+        ctx,
+        suit,
+        x + w * 0.5,
+        y + h * 0.5,
+        w * 0.35,
+        ink,
+        'rgba(255, 253, 247, 0.85)',
+      );
     } else {
       // Uncluttered high-legibility 2..10 vector pip field
-      ctx.strokeStyle = `${deck.foilHex}66`;
+      ctx.strokeStyle = `${deck.foilHex}59`;
       ctx.lineWidth = 1.2;
       ctx.strokeRect(frameX, frameY, frameW, frameH);
 
       const layout = PIP_LAYOUTS[rank] ?? [];
-      const pipSize = w * 0.155;
+      const pipSize = w * 0.148;
       for (const [px, py, inverted] of layout) {
-        const cx = x + w * 0.5 + px * (frameW * 0.52);
-        const cy = y + h * 0.5 + py * (frameH * 0.43);
+        const cx = x + w * 0.5 + px * (frameW * 0.51);
+        const cy = y + h * 0.5 + py * (frameH * 0.425);
         ctx.save();
         if (inverted) {
           ctx.translate(cx, cy);
@@ -447,28 +607,51 @@ export class CardAtlasComposer {
     }
 
     // Protected High-Luminance Top-Left & Inverted Bottom-Right Jumbo Corner Indices!
+    const indexBackingWash = mixHexColor(deck.stockHex, '#FFFFFF', 0.36);
+    const haloCss = 'rgba(255, 253, 247, 0.94)';
     const drawCornerIndex = () => {
-      const gutterCx = w * 0.112;
-      const rankFontPx = Math.round(h * (jumboIndex ? 0.152 : 0.132));
+      const gutterCx = w * 0.130;
+      const topY = h * 0.044;
+      const rankFontPx = Math.round(h * (jumboIndex ? 0.164 : 0.138));
+      const pipSize = h * (jumboIndex ? 0.112 : 0.092);
       const rankLabel = getRankShortLabel(rank);
-      ctx.fillStyle = ink;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.font = `800 ${rankFontPx}px Georgia, "Times New Roman", serif`;
 
-      if (rankLabel === '10') {
-        // Tightened tabular "10" ligature so it never clips into the center border!
+      // Clean luminous corner gutter pill wash so weave/vignette never muddies exposed fanned indices
+      const pillW = w * 0.172;
+      const pillH = rankFontPx * 1.06 + pipSize * 1.06;
+      ctx.save();
+      ctx.globalAlpha = 0.72;
+      ctx.fillStyle = indexBackingWash;
+      traceRoundedRect(ctx, gutterCx - pillW * 0.5, topY - h * 0.008, pillW, pillH, pillW * 0.32);
+      ctx.fill();
+      ctx.restore();
+
+      // Bold full-cap-height lining numerals & court letters (zero sunken old-style figures!)
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = `900 ${rankFontPx}px "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = haloCss;
+      ctx.lineWidth = Math.max(1.8, w * 0.010);
+      ctx.fillStyle = ink;
+
+      const baselineY = topY + rankFontPx * 0.84;
+      if (rankLabel === '10' || rankLabel === 'Q') {
+        // Tightened tabular "10" ligature & balanced "Q" width so indices never kiss outer bevels or court frames
+        const scaleX = rankLabel === '10' ? 0.76 : 0.91;
         ctx.save();
-        ctx.translate(gutterCx, h * 0.036);
-        ctx.scale(0.82, 1.0);
-        ctx.fillText('10', 0, 0);
+        ctx.translate(gutterCx, baselineY);
+        ctx.scale(scaleX, 1.0);
+        ctx.strokeText(rankLabel, 0, 0);
+        ctx.fillText(rankLabel, 0, 0);
         ctx.restore();
       } else {
-        ctx.fillText(rankLabel, gutterCx, h * 0.036);
+        ctx.strokeText(rankLabel, gutterCx, baselineY);
+        ctx.fillText(rankLabel, gutterCx, baselineY);
       }
 
-      const pipSize = h * (jumboIndex ? 0.098 : 0.086);
-      drawSuitVectorPath(ctx, suit, gutterCx, h * 0.036 + rankFontPx * 1.18, pipSize, ink);
+      const pipCy = topY + rankFontPx * 1.02 + pipSize * 0.46;
+      drawSuitVectorPath(ctx, suit, gutterCx, pipCy, pipSize, ink, haloCss);
     };
 
     ctx.save();
@@ -500,19 +683,29 @@ export class CardAtlasComposer {
     ctx.rect(x, y, w, h);
     ctx.clip();
 
-    // Enforce mandatory 5% warm stock outer border on all card backs so face-down stacks separate cleanly on dark tables!
-    ctx.fillStyle = deck.stockHex;
-    ctx.fillRect(x, y, w, h);
+    // 1. Crisp outer dark walnut/charcoal keyline border + warm inner stock bevel (separates face-down Pond, Stock & Rival fans!)
+    this.drawStockBackground(ctx, x, y, w, h, deck, equippedTrimId);
 
-    const borderX = Math.round(w * 0.048);
-    const borderY = Math.round(h * 0.036);
+    // 2. Inset back plate cleanly inside the 6% warm stock margin
+    const meshCornerR = w * CardAtlasComposer.MESH_CORNER_R_FRAC;
+    const borderX = Math.round(w * 0.064);
+    const borderY = Math.round(h * 0.048);
+    const plateW = w - borderX * 2;
+    const plateH = h - borderY * 2;
+    const plateR = Math.max(2, meshCornerR - borderX * 0.75);
+
+    ctx.save();
+    traceRoundedRect(ctx, x + borderX, y + borderY, plateW, plateH, plateR);
+    ctx.clip();
     if (backImg) {
-      ctx.drawImage(backImg, x + borderX, y + borderY, w - borderX * 2, h - borderY * 2);
+      ctx.drawImage(backImg, x + borderX, y + borderY, plateW, plateH);
     } else {
       ctx.fillStyle = deck.primaryColor;
-      ctx.fillRect(x + borderX, y + borderY, w - borderX * 2, h - borderY * 2);
+      ctx.fillRect(x + borderX, y + borderY, plateW, plateH);
     }
+    ctx.restore();
 
+    traceRoundedRect(ctx, x + borderX, y + borderY, plateW, plateH, plateR);
     ctx.strokeStyle =
       equippedTrimId === 'trim_reef_pearl'
         ? '#82D4D0'
@@ -520,7 +713,7 @@ export class CardAtlasComposer {
           ? '#2E8B57'
           : deck.trimColor;
     ctx.lineWidth = Math.max(2, w * 0.012);
-    ctx.strokeRect(x + borderX, y + borderY, w - borderX * 2, h - borderY * 2);
+    ctx.stroke();
     ctx.restore();
   }
 

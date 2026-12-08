@@ -30,7 +30,7 @@ function generateBuildId() {
 }
 
 function main() {
-  const pkg = readJsonSafe(path.join(ROOT, 'package.json')) ?? { version: '1.0.0-gold' };
+  const pkg = readJsonSafe(path.join(ROOT, 'package.json')) ?? { version: '2.0.0' };
   const distDir = path.join(ROOT, 'dist');
   const distVersionPath = path.join(distDir, 'version.json');
   const publicVersionPath = path.join(ROOT, 'public', 'version.json');
@@ -46,7 +46,7 @@ function main() {
 
   const payload = {
     buildId,
-    version: pkg.version ?? '1.0.0-gold',
+    version: pkg.version ?? '2.0.0',
     builtAt: new Date().toISOString(),
   };
 

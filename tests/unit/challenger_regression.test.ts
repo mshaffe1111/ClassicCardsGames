@@ -551,7 +551,7 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
     expect(metrics.defaultPitch as number).toBeGreaterThan(0);
   });
 
-  it('3b. Art & Audio Asset Invariants: crest-the-classics.png 4px outer border is 100% alpha === 0, all 17 art assets & all audio WAVs exist', () => {
+  it('3b. Art & Audio Asset Invariants: crest-the-classics.png 4px outer border has all pixels alpha === 0, all 17 art assets & all audio WAVs exist', () => {
     const crestPath = path.join(ROOT, 'public/art/crest-the-classics.png');
     expect(fs.existsSync(crestPath)).toBe(true);
     const { width, height, rgba } = decodePngRgba(crestPath);
@@ -667,7 +667,7 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
       expect(swContent).toContain('denylist:[/version\\.json/]');
     });
 
-    it('updater.ts handles UP TO DATE, UPDATE READY, and OFFLINE while preserving 100% of localStorage', async () => {
+    it('updater.ts handles UP TO DATE, UPDATE READY, and OFFLINE while preserving all of localStorage', async () => {
       const currentId = getCurrentBuildId();
       const expectedSavedJson = localStorage.getItem(SAVE_STORAGE_KEY);
       expect(expectedSavedJson).toContain('ChallengerSave');

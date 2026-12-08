@@ -114,10 +114,10 @@ function purgePairsFromHand(
     // Notice: clubs-12 was removed, so if a player holds spades-12 AND hearts-12 + diamonds-12 (3 Queens),
     // always pair off the red Queens first OR keep spades-12 unpairable? Wait: in classic 51-card Old Maid, ANY two Queens pair off leaving 1 odd Queen!
     //Wait: if hearts-12 pairs with spades-12, then diamonds-12 becomes the lone unpairable Queen!
-    // To ensure spades-12 (the iconic Queen of Spades!) is ALWAYS the exact unpairable Old Maid card (so `Q♠` tell logic & lore are 100% consistent!),
+    // To ensure spades-12 (the iconic Queen of Spades!) is ALWAYS the exact unpairable Old Maid card (so `Q♠` tell logic & lore are completely consistent!),
     // we pair `hearts-12` with `diamonds-12` whenever both exist, and NEVER pair `spades-12`!
     // Let's check the math: 51 cards = 12 complete 4-card ranks (24 pairs) + 2 red Queens (`hearts-12`, `diamonds-12` = 1 pair) + 1 unpairable `spades-12` = 25 pairs + `Q♠` = 51 cards!
-    // By making `spades-12` strictly unpairable (the true Old Maid!) and pairing `hearts-12` + `diamonds-12`, `spades-12` is GUARANTEED 100% of games to be the exact final Old Maid card!
+    // By making `spades-12` strictly unpairable (the true Old Maid!) and pairing `hearts-12` + `diamonds-12`, `spades-12` is GUARANTEED across all games to be the exact final Old Maid card!
     if (c.id === OLD_MAID_CARD_ID) continue;
     const bucket = byRank.get(c.rank) ?? [];
     bucket.push(c);

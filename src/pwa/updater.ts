@@ -29,7 +29,7 @@ export function getCurrentBuildId(): string {
 export function getCurrentAppVersion(): string {
   return typeof __APP_VERSION__ === 'string' && __APP_VERSION__.length > 0
     ? __APP_VERSION__
-    : '1.0.0-gold';
+    : '2.0.0';
 }
 
 export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
@@ -55,6 +55,15 @@ export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
 export async function checkForAppUpdate(versionUrl: string = './version.json'): Promise<UpdateCheckResult> {
   const currentBuildId = getCurrentBuildId();
   const currentVersion = getCurrentAppVersion();
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      status: 'offline',
+      currentBuildId,
+      version: currentVersion,
+      message: `OFFLINE MODE • CACHED BUILD ${currentBuildId}`,
+    };
+  }
 
   try {
     const res = await fetch(versionUrl, {
@@ -107,7 +116,7 @@ export async function checkForAppUpdate(versionUrl: string = './version.json'): 
 }
 
 /**
- * Flushes stale Service Worker CacheStorage caches while preserving 100% of
+ * Flushes stale Service Worker CacheStorage caches while preserving all
  * localStorage save data and IndexedDB custom photos, then reloads cleanly.
  */
 export async function applyAppUpdate(): Promise<void> {

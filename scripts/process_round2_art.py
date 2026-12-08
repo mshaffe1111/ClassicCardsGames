@@ -147,7 +147,7 @@ def process_clean_forearms():
     s_a = Image.open(latest_r2("forearms_arch_sheet_a")).convert("RGB")
     wa, ha = s_a.size
     # Mochi's right white sleeve highlight merges into pure #FFFFFF background; mirror her clean left white sleeve
-    # above the green velvet cuff while keeping both asymmetric calico paws 100% intact!
+    # above the green velvet cuff while keeping both asymmetric calico paws completely intact!
     mochi_crop = np.array(s_a.crop((8, 8, wa // 2 - 8, ha // 2 - 8)), dtype=np.uint8)
     mh, mw, _ = mochi_crop.shape
     # Center between Mochi's two paws
@@ -564,7 +564,7 @@ def strip_residual_forearm_shadows_and_match_wardrobe():
 
 def trim_residual_multi_band_gutters_on_workspace_decks():
     """
-    Idempotently strips residual 2-7px multi-band black+gold sheet grid frames on tudor_tournament
+    Idempotently strips residual 2-7px multi-band black+brass sheet grid frames on tudor_tournament
     and residual 2-6px pale/tan sheet gutters on reef_menagerie without touching hoyle_heritage!
     """
     decks_root = os.path.join(REPO, "public", "art", "decks")
@@ -585,7 +585,7 @@ def trim_residual_multi_band_gutters_on_workspace_decks():
                 continue
 
             def find_inward_cut(lines_1d_slices, inner_ref_mean):
-                # Strip multi-band gold+black sheet divider bars (black line < 45 mean, < 34 std within 14px when interior > 62)
+                # Strip multi-band brass+black sheet divider bars (black line < 45 mean, < 34 std within 14px when interior > 62)
                 # plus any outer uniform pale gutter (> 185 mean, < 26 std when interior < 168).
                 dark_bar_indices = [
                     idx
@@ -627,4 +627,4 @@ if __name__ == "__main__":
     strip_residual_forearm_shadows_and_match_wardrobe()
     trim_residual_multi_band_gutters_on_workspace_decks()
     audit_round2_art()
-    print("ROUND 2 STUDIO ART & 24-PLATE GUTTER CLEANUP 100% GREEN!")
+    print("ROUND 2 STUDIO ART & 24-PLATE GUTTER CLEANUP ALL GREEN!")

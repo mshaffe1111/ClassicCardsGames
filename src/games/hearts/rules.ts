@@ -42,7 +42,7 @@ export interface HeartsEvent {
   seq: number;
   actorId: string;
   actorName: string;
-  kind: 'deal' | 'pass_cards' | 'play_card' | 'trick_win' | 'shoot_moon' | 'hand_end';
+  kind: 'deal' | 'pass_cards' | 'play_card' | 'trick_win' | 'trick_claim' | 'shoot_moon' | 'hand_end';
   card?: Card;
   points?: number;
   message: string;
@@ -79,6 +79,7 @@ export type HeartsAction =
   | { type: 'TOGGLE_PASS_CARD'; cardId: string }
   | { type: 'CONFIRM_PASS' }
   | { type: 'PLAY_CARD'; actorId: string; cardId: string }
+  | { type: 'CLAIM_REMAINING_TRICKS'; seatIndex?: number }
   | { type: 'START_NEXT_HAND' };
 
 /**
@@ -167,6 +168,124 @@ export function getLegalHeartsCards(state: HeartsState, seatIndex: number): Card
   }
 
   return [...hand];
+}
+
+export function formatHeartsSuitLabel(suit: Suit): string {
+  const title = suit.charAt(0).toUpperCase() + suit.slice(1);
+  return `${title} (${getSuitSymbol(suit)})`;
+}
+
+/**
+ * Diagnoses the exact parlor rule violated when a player taps an illegal card in Hearts.
+ * Returns null if the card is legal.
+ */
+export function explainIllegalHeartsCard(
+  state: HeartsState,
+  seatIndex: number,
+  cardId: string,
+): string | null {
+  const hand = state.players[seatIndex]?.hand ?? [];
+  const card = hand.find((c) => c.id === cardId);
+  if (!card) {
+    return 'Select a card currently in your hand!';
+  }
+
+  const legal = getLegalHeartsCards(state, seatIndex);
+  if (legal.some((c) => c.id === cardId)) {
+    return null;
+  }
+
+  // 1. Opening Trick 1 lead without 2♣
+  if (state.currentTrick.length === 0) {
+    if (state.trickNumber === 1 && hand.some((c) => c.id === TWO_OF_CLUBS_ID)) {
+      return 'Must lead the Two of Clubs (2♣) to open Trick 1!';
+    }
+    if (!state.heartsBroken && card.suit === 'hearts') {
+      return 'Cannot lead Hearts until Hearts are broken!';
+    }
+    return 'Select a legal highlighted card to lead!';
+  }
+
+  // 2. Failing to follow the led suit
+  const leadSuit = state.currentTrick[0].card.suit;
+  if (card.suit !== leadSuit && hand.some((c) => c.suit === leadSuit)) {
+    return `Must follow ${formatHeartsSuitLabel(leadSuit)}!`;
+  }
+
+  // 3. Void in Clubs on Trick 1 attempting to drop Hearts or Q♠
+  if (
+    state.trickNumber === 1 &&
+    (card.suit === 'hearts' || card.id === QUEEN_OF_SPADES_ID)
+  ) {
+    return 'Cannot drop point cards on Trick 1!';
+  }
+
+  return 'Select a legal highlighted card from your hand!';
+}
+
+/**
+ * Verifies 1-Tap Claim Remaining Tricks (TRAM — "The Rest Are Mine") without peeking at secret
+ * opponent card splits: returns true iff `seatIndex` is currently on lead (`currentTrick.length === 0`)
+ * and holds mathematically unbeatable master cards for EVERY remaining trick across all legal unseen
+ * card distributions.
+ */
+export function canClaimRemainingHeartsTricks(
+  state: HeartsState,
+  seatIndex = 0,
+): boolean {
+  if (state.phase !== 'playing') return false;
+  if (state.currentTrick.length !== 0) return false;
+  if (state.activePlayerIndex !== seatIndex) return false;
+
+  const claimant = state.players[seatIndex];
+  if (!claimant || claimant.hand.length === 0) return false;
+
+  const myHand = claimant.hand;
+  const otherPlayers = state.players.filter((_, idx) => idx !== seatIndex);
+  const unseenPool = otherPlayers.flatMap((p) => p.hand);
+
+  // On Trick 1, if claimant holds 2♣, 2♣ is forced as the opening lead and loses to any unseen Club.
+  if (
+    state.trickNumber === 1 &&
+    myHand.some((c) => c.id === TWO_OF_CLUBS_ID) &&
+    unseenPool.some((c) => c.suit === 'clubs')
+  ) {
+    return false;
+  }
+
+  const suits: Suit[] = ['clubs', 'diamonds', 'spades', 'hearts'];
+  for (const suit of suits) {
+    const mySuitCards = myHand
+      .filter((c) => c.suit === suit)
+      .sort((a, b) => b.rank - a.rank);
+    if (mySuitCards.length === 0) continue;
+
+    const unseenSuitCards = unseenPool
+      .filter((c) => c.suit === suit)
+      .sort((a, b) => b.rank - a.rank);
+    if (unseenSuitCards.length === 0) continue; // All rivals are void in this suit -> every card in suit wins!
+
+    // Bound the max cards of `suit` any single opponent could hold using strictly public hand sizes & void flags
+    const eligibleOpps = otherPlayers.filter(
+      (o) => o.hand.length > 0 && !state.knownVoidSuits[o.id]?.[suit],
+    );
+    const maxEligibleHandLen =
+      eligibleOpps.length > 0
+        ? Math.max(...eligibleOpps.map((o) => o.hand.length))
+        : Math.max(0, ...otherPlayers.map((o) => o.hand.length));
+    const maxSingleOppSuitCount = Math.min(unseenSuitCards.length, maxEligibleHandLen);
+    const highestUnseenRank = unseenSuitCards[0].rank;
+
+    for (let i = 0; i < mySuitCards.length; i += 1) {
+      const leadNumber = i + 1;
+      // Up to `maxSingleOppSuitCount` leads in this suit, an opponent could still hold `highestUnseenRank`
+      if (leadNumber <= maxSingleOppSuitCount && mySuitCards[i].rank <= highestUnseenRank) {
+        return false;
+      }
+    }
+  }
+
+  return true;
 }
 
 export function chooseCpuPassThree(
@@ -509,8 +628,20 @@ export function chooseHeartsCpuCard(
   return nonBonus[0] ?? legal[0];
 }
 
+export type HeartsHintTactic =
+  | 'pass'
+  | 'tram'
+  | 'lead'
+  | 'duck'
+  | 'slough_queen'
+  | 'slough_danger'
+  | 'capture_jack'
+  | 'burn_high';
+
 export function computeHeartsHint(state: HeartsState): {
   cardIds: string[];
+  recommendClaimTram?: boolean;
+  tactic?: HeartsHintTactic;
   reason: string;
 } {
   const human = state.players[0];
@@ -518,22 +649,122 @@ export function computeHeartsHint(state: HeartsState): {
     const picks = chooseCpuPassThree(human.hand, state.config.mode, 'master', mulberry32(31));
     return {
       cardIds: [...picks],
+      tactic: 'pass',
       reason: `Recommended Pass-3: ship high Spades/Hearts (${picks.map((id) => {
         const c = human.hand.find((x) => x.id === id)!;
         return `${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}`;
       }).join(', ')}) to protect your low ducking cards.`,
     };
   }
-  const pick = chooseHeartsCpuCard(toHeartsCpuPublicView(state, 0), mulberry32(37));
+  if (canClaimRemainingHeartsTricks(state, 0)) {
+    // Verify claiming TRAM is point-optimal (zero net unseen penalties, completes a 26-pt Moon Shot,
+    // or every held card outranks all unseen cards of its suit so ducking is impossible anyway).
+    const unseenPool = state.players.slice(1).flatMap((p) => p.hand);
+    const unseenRawPenalty = unseenPool.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0);
+    const unseenJackBonus =
+      state.config.mode === 'jack_diamonds' &&
+      unseenPool.some((c) => c.id === JACK_OF_DIAMONDS_ID)
+        ? 10
+        : 0;
+    const netUnseenPoints = unseenRawPenalty - unseenJackBonus;
+    const myCapturedRaw = human.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0);
+    const myHandRaw = human.hand.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0);
+    const shootsMoon = myCapturedRaw + myHandRaw + unseenRawPenalty === 26;
+    const everyCardStrictlyUnbeatable = human.hand.every(
+      (c) => !unseenPool.some((u) => u.suit === c.suit && u.rank > c.rank),
+    );
+
+    if (netUnseenPoints <= 0 || shootsMoon || everyCardStrictlyUnbeatable) {
+      const sortedMasters = [...human.hand].sort((a, b) => b.rank - a.rank);
+      return {
+        cardIds: sortedMasters.map((c) => c.id),
+        recommendClaimTram: true,
+        tactic: 'tram',
+        reason: shootsMoon && unseenRawPenalty > 0
+          ? `Moon Shot Locked! Claim all ${human.hand.length} remaining trick${human.hand.length === 1 ? '' : 's'} (TRAM) to sweep 26/26 pts and deal +26 to every rival!`
+          : `All ${human.hand.length} remaining trick${human.hand.length === 1 ? '' : 's'} are guaranteed yours — claim remaining tricks (TRAM) in 1 tap!`,
+      };
+    }
+  }
+  if (human.hand.length === 0) {
+    return {
+      cardIds: [],
+      tactic: 'lead',
+      reason: 'Await the next deal.',
+    };
+  }
+  const view = toHeartsCpuPublicView(state, 0);
+  const legal = view.legalCards;
+  const pick = chooseHeartsCpuCard(view, mulberry32(37));
   const lbl = `${getRankShortLabel(pick.rank)}${getSuitSymbol(pick.suit)}`;
+  if (pick.id === TWO_OF_CLUBS_ID && state.trickNumber === 1 && state.currentTrick.length === 0) {
+    return {
+      cardIds: [pick.id],
+      tactic: 'lead',
+      reason: 'Open Trick 1 with the mandatory 2♣.',
+    };
+  }
+  if (pick.id === QUEEN_OF_SPADES_ID && state.currentTrick.length > 0) {
+    return {
+      cardIds: [pick.id],
+      tactic: 'slough_queen',
+      reason: 'Prime opportunity — dump the dreaded Q♠ (+13 pts) onto this trick right now!',
+    };
+  }
+  if (state.currentTrick.length > 0) {
+    const leadSuit = state.currentTrick[0].card.suit;
+    const highestLead = state.currentTrick
+      .filter((t) => t.card.suit === leadSuit)
+      .reduce((best, cur) => (cur.card.rank > best.card.rank ? cur : best));
+    const winLbl = `${getRankShortLabel(highestLead.card.rank)}${getSuitSymbol(highestLead.card.suit)}`;
+    const trickPenalty = state.currentTrick.reduce(
+      (s, t) => s + getRawHeartPenaltyPoints(t.card),
+      0,
+    );
+    const hasJackBonus =
+      state.config.mode === 'jack_diamonds' &&
+      state.currentTrick.some((t) => t.card.id === JACK_OF_DIAMONDS_ID);
+
+    if (pick.suit === leadSuit && pick.rank < highestLead.card.rank) {
+      return {
+        cardIds: [pick.id],
+        tactic: 'duck',
+        reason: `Duck safely with ${lbl} underneath ${winLbl} to dodge taking the trick.`,
+      };
+    }
+    if (pick.suit !== leadSuit) {
+      return {
+        cardIds: [pick.id],
+        tactic: 'slough_danger',
+        reason: `Void in ${formatHeartsSuitLabel(leadSuit)} — slough high danger card ${lbl} safely off-suit!`,
+      };
+    }
+    if (hasJackBonus && trickPenalty < 8 && pick.rank > highestLead.card.rank) {
+      return {
+        cardIds: [pick.id],
+        tactic: 'capture_jack',
+        reason: `Overtake ${winLbl} with ${lbl} to capture the Jack of Diamonds (-10 bonus pts)!`,
+      };
+    }
+    if (state.currentTrick.length === 3 && trickPenalty === 0 && pick.rank > highestLead.card.rank) {
+      const onlySuitLbl = formatHeartsSuitLabel(leadSuit).replace(/s \(/, ' (');
+      return {
+        cardIds: [pick.id],
+        tactic: 'burn_high',
+        reason:
+          legal.length === 1
+            ? `Only ${onlySuitLbl} in hand (mandatory follow-suit) — zero penalty points in this trick, so high ${lbl} sheds safely with zero risk.`
+            : `Zero penalty points in this trick — safely shed high ${lbl} last-to-act with zero risk.`,
+      };
+    }
+  }
   return {
     cardIds: [pick.id],
+    tactic: state.currentTrick.length === 0 ? 'lead' : 'duck',
     reason:
-      pick.id === TWO_OF_CLUBS_ID
-        ? 'Open Trick 1 with the mandatory 2♣.'
-        : pick.id === QUEEN_OF_SPADES_ID
-          ? `Prime opportunity — dump the dreaded Q♠ (+13 pts) onto this trick right now!`
-          : `Play ${lbl} to keep your penalty tally safely low.`,
+      state.currentTrick.length === 0
+        ? `Lead low ${lbl} to probe safely while keeping ducking control.`
+        : `Play ${lbl} to keep your penalty tally safely low.`,
   };
 }
 
@@ -803,7 +1034,74 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
     return next;
   }
 
+  if (action.type === 'CLAIM_REMAINING_TRICKS') {
+    const seatIdx = action.seatIndex ?? next.activePlayerIndex;
+    if (!canClaimRemainingHeartsTricks(next, seatIdx)) return next;
+
+    const winner = next.players[seatIdx];
+    const claimedTricks = winner.hand.length;
+    const finalTrickPlays: HeartsTrickPlay[] = next.players
+      .filter((p) => p.hand.length > 0)
+      .map((p, ix) => {
+        const sorted = [...p.hand].sort((a, b) => b.rank - a.rank);
+        const topCard = p.id === winner.id ? sorted[0] : sorted[sorted.length - 1];
+        return {
+          playerId: p.id,
+          seatIndex: next.players.findIndex((pl) => pl.id === p.id) ?? ix,
+          card: topCard,
+        };
+      });
+
+    const sweptCards: Card[] = [];
+    for (const p of next.players) {
+      sweptCards.push(...p.hand);
+      p.hand = [];
+    }
+
+    winner.capturedCards.push(...sweptCards);
+    winner.tricksWonThisHand += claimedTricks;
+    next.publicPlayedCards.push(...sweptCards);
+    if (sweptCards.some((c) => c.suit === 'hearts')) {
+      next.heartsBroken = true;
+    }
+
+    const sweptRawPts = sweptCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0);
+    const sweptJackBonus =
+      next.config.mode === 'jack_diamonds' &&
+      sweptCards.some((c) => c.id === JACK_OF_DIAMONDS_ID);
+
+    next.lastCompletedTrick = {
+      plays: finalTrickPlays,
+      winnerId: winner.id,
+      pointsInTrick: sweptRawPts - (sweptJackBonus ? 10 : 0),
+    };
+    next.currentTrick = [];
+    next.trickNumber = Math.min(13, next.trickNumber + Math.max(0, claimedTricks - 1));
+
+    const masterCard = finalTrickPlays.find((t) => t.playerId === winner.id)?.card;
+    next.history.push({
+      seq: next.history.length + 1,
+      actorId: winner.id,
+      actorName: winner.name,
+      kind: 'trick_claim',
+      card: masterCard,
+      points: sweptRawPts,
+      message: `${conjugateSubject(winner.name, 'claim', 'claims')} the remaining ${claimedTricks} trick${claimedTricks === 1 ? '' : 's'} (TRAM)!`,
+    });
+
+    scoreCompletedHeartsHand(next);
+    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    return next;
+  }
+
   return next;
+}
+
+export function claimRemainingHeartsTricks(
+  state: HeartsState,
+  seatIndex = 0,
+): HeartsState {
+  return applyHeartsAction(state, { type: 'CLAIM_REMAINING_TRICKS', seatIndex });
 }
 
 export function assertHeartsCardConservation52(state: HeartsState): void {

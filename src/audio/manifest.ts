@@ -1,5 +1,13 @@
 import type { AudioEventId, SurfaceAudioTag, WorldId } from '../core/types';
 
+export type AcousticEnsembleKind =
+  | 'classical_guitar_chamber'
+  | 'felt_piano_nocturne'
+  | 'harp_and_strings'
+  | 'chamber_woodwinds_strings'
+  | 'folk_harp_cello_strings'
+  | 'string_quartet_notturno';
+
 export interface MusicTrackDef {
   id: string;
   title: string;
@@ -7,40 +15,72 @@ export interface MusicTrackDef {
   url: string;
   bpm: number;
   durationHintSec: number;
+  ensemble?: AcousticEnsembleKind;
 }
 
 export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   {
     id: 'track_01',
-    title: 'BossaBossa',
-    subtitle: 'Full-band acoustic bossa nova — piano, nylon guitar, upright bass & percussion (Kevin MacLeod, CC BY 4.0)',
+    title: 'Sunlit Violin & Lute Pastorale',
+    subtitle: 'Solo Baroque violin, plucked theorbo-lute & pizzicato strings to final tonic cadence — Vivaldi RV 558 Andante',
     url: './audio/music/track_01.wav',
-    bpm: 118,
-    durationHintSec: 52.0,
+    bpm: 68,
+    durationHintSec: 63.2,
+    ensemble: 'classical_guitar_chamber',
   },
   {
     id: 'track_02',
-    title: 'Lobby Time',
-    subtitle: 'Smooth parlor lounge jazz — vibraphone, acoustic piano, upright bass & brushed drums (Kevin MacLeod, CC BY 4.0)',
+    title: 'Hearthside Violin & Cello Lento',
+    subtitle: 'Intimate chamber violin, viola & cello cantabile dialogue resolving to quiet final chord — Dvořák Op. 96 Lento',
     url: './audio/music/track_02.wav',
-    bpm: 108,
-    durationHintSec: 52.0,
+    bpm: 62,
+    durationHintSec: 74.0,
+    ensemble: 'folk_harp_cello_strings',
   },
   {
     id: 'track_03',
-    title: 'Vibing Over Venus',
-    subtitle: 'Nocturnal glasshouse vibraphone, warm strings, piano & upright bass (Kevin MacLeod, CC BY 4.0)',
+    title: 'Pelagic String Quartet Meditation',
+    subtitle: 'Expressive four-part polyphonic string quartet fantasia & gossamer opening harmonics — Suk Meditation Op. 35a',
     url: './audio/music/track_03.wav',
-    bpm: 88,
-    durationHintSec: 52.0,
+    bpm: 60,
+    durationHintSec: 75.8,
+    ensemble: 'harp_and_strings',
   },
   {
     id: 'track_04',
-    title: 'George Street Shuffle',
-    subtitle: 'Upbeat vintage parlor swing — vibraphone, piano, walking bass & jazz drums (Kevin MacLeod, CC BY 4.0)',
+    title: 'Glasshouse Woodwind & Strings Pastorale',
+    subtitle: 'Singing 6/8 pastoral woodwinds & intimate botanical chamber strings — Chamber Pastorale Adagio',
     url: './audio/music/track_04.wav',
-    bpm: 124,
-    durationHintSec: 52.0,
+    bpm: 64,
+    durationHintSec: 71.6,
+    ensemble: 'chamber_woodwinds_strings',
+  },
+  {
+    id: 'track_05',
+    title: 'Sleeper-Car Piano Nocturne',
+    subtitle: 'Intimate cantabile solo grand piano nocturne for rainy rails — Chopin Nocturne Op. 55 No. 2',
+    url: './audio/music/track_05.wav',
+    bpm: 66,
+    durationHintSec: 84.8,
+    ensemble: 'felt_piano_nocturne',
+  },
+  {
+    id: 'track_06',
+    title: 'Velvet Parlor String Notturno',
+    subtitle: 'Warm cantabile chamber string quartet Andante & floating harmonic coda — Borodin Quartet No. 2 Notturno',
+    url: './audio/music/track_06.wav',
+    bpm: 70,
+    durationHintSec: 63.8,
+    ensemble: 'string_quartet_notturno',
+  },
+  {
+    id: 'track_07',
+    title: 'Twilight Harp & Strings Pastorale',
+    subtitle: 'Luminous French concert harp arpeggios, hushed chamber strings & closing bell harmonics — Debussy Danse Sacrée',
+    url: './audio/music/track_07.wav',
+    bpm: 58,
+    durationHintSec: 69.2,
+    ensemble: 'harp_and_strings',
   },
 ] as const;
 
@@ -57,6 +97,31 @@ export const WORLD_AMBIENCE_URLS: Record<WorldId, string> = {
   conservatory: './audio/ambience/conservatory.wav',
   diner: './audio/ambience/diner.wav',
 };
+
+export type SurfaceFoleyMaterial = SurfaceAudioTag | 'stone_slate' | 'wool_baize';
+
+export const SURFACE_TAG_ALIASES: Readonly<Record<SurfaceFoleyMaterial, SurfaceAudioTag>> = {
+  wood_plank: 'wood_plank',
+  linen_tablecloth: 'linen_tablecloth',
+  polished_slate: 'polished_slate',
+  stone_slate: 'polished_slate',
+  leather_inlay: 'leather_inlay',
+  wool_felt: 'wool_felt',
+  wool_baize: 'wool_felt',
+};
+
+export function resolveSurfaceAudioTag(
+  tag?: SurfaceFoleyMaterial | string | null,
+  fallback: SurfaceAudioTag = 'wood_plank',
+): SurfaceAudioTag {
+  if (
+    typeof tag === 'string' &&
+    Object.prototype.hasOwnProperty.call(SURFACE_TAG_ALIASES, tag)
+  ) {
+    return SURFACE_TAG_ALIASES[tag as SurfaceFoleyMaterial];
+  }
+  return fallback;
+}
 
 export const SURFACE_FOLEY_URLS: Record<
   SurfaceAudioTag,

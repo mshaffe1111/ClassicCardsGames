@@ -29,9 +29,143 @@ export interface ClubTableConfig {
 
 export type HandGroupKind = 'single' | 'pair' | 'trio' | 'set' | 'run' | 'suit_group';
 
+export type HandSortMode = 'melds' | 'rank' | 'suit';
+
+export type SeatCompass = 'south' | 'west' | 'north' | 'east';
+
+/**
+ * Canonical Parlor Compass Mapping:
+ * - 2P: 0=South (Human), 1=North
+ * - 3P: 0=South (Human), 1=West, 2=East
+ * - 4P: 0=South (Human), 1=West, 2=North, 3=East
+ */
+export function resolveSeatCompass(seatIndex: number, playerCount: 2 | 3 | 4): SeatCompass {
+  if (seatIndex <= 0) return 'south';
+  if (playerCount === 2) return 'north';
+  if (playerCount === 3) return seatIndex === 1 ? 'west' : 'east';
+  if (seatIndex === 1) return 'west';
+  if (seatIndex === 2) return 'north';
+  return 'east';
+}
+
+export interface RuleRejectionEvent {
+  cardId?: string;
+  target?: string;
+  reason: string;
+  timestamp: number;
+}
+
+export interface SeatSummary {
+  seatIndex: number;
+  playerId: string;
+  isHuman: boolean;
+  compass: SeatCompass;
+  seatCompass: SeatCompass;
+  name: string;
+  mascotId?: MascotId;
+  score: number;
+  handCount: number;
+  secondaryStatLabel: string;
+  isActiveTurn: boolean;
+  lastActionShort?: string;
+}
+
+export interface RecentPlayEntry {
+  id: string;
+  actorId?: string;
+  actorCompass?: SeatCompass;
+  actorName: string;
+  summary: string;
+  isHighlight?: boolean;
+}
+
+export interface StructuredCoachHint {
+  title: string;
+  recommendedLabel: string;
+  reason: string;
+  highlightCardId?: string;
+  highlightTarget?: string;
+}
+
+export interface SelectedCardPreview {
+  cardId: string;
+  clickKey: string;
+  card: Card;
+  cardLabel: string;
+  actionLabel: string;
+  detailLabel: string;
+  canCommit: boolean;
+  illegalReason?: string;
+}
+
+export interface CompletedTrickPlayCard {
+  seatIndex: number;
+  compass: SeatCompass;
+  playerId: string;
+  playerName: string;
+  card: Card;
+  isWinningCard: boolean;
+}
+
+export interface CompletedTrickHold {
+  trickNumber: number;
+  plays: CompletedTrickPlayCard[];
+  cardIds: string[];
+  winnerId: string;
+  winnerName: string;
+  winnerSeatIndex: number;
+  winnerCompass: SeatCompass;
+  winningCard: Card;
+  pointsInTrick: number;
+  rawPenaltyPoints: number;
+  hasQueenOfSpades: boolean;
+  hasJackOfDiamonds: boolean;
+  recommendedDwellMs: number;
+}
+
+export type WarTieStagePhase =
+  | 'idle'
+  | 'tie_clash'
+  | 'burn_1'
+  | 'burn_2'
+  | 'burn_3'
+  | 'awaiting_champion'
+  | 'war_resolved';
+
+export interface WarTieBeatCard {
+  id: string;
+  ownerId: string;
+  ownerCompass: 'south' | 'north';
+  card: Card;
+  faceUp: boolean;
+  beatIndex: number;
+  beatLabel: 'TIE!' | '1' | '2' | '3' | 'FLIP!';
+  revealDelayMs: number;
+}
+
+export interface WarTieStageState {
+  active: boolean;
+  warDepth: number;
+  stage: WarTieStagePhase;
+  stepIndex: number;
+  totalSteps: number;
+  totalBurnPairs: number;
+  visibleBurnPairs: number;
+  chantLabel: string;
+  potSizeAtStake: number;
+  tiedRankLabel: string;
+  beats: WarTieBeatCard[];
+  cardIds: string[];
+  winnerId?: string;
+  winnerName?: string;
+  winnerCompass?: 'south' | 'north';
+  spoilsWon?: number;
+  recommendedStepMs: number;
+}
+
 export interface VisualHandCard {
   card: Card;
-  clickKey: string; // e.g. "rank:12" in Go Fish or card.id in Gin/Hearts/Crazy8s/War
+  clickKey: string; // e.g. card.id across all 6 games (with legacy "rank:12" support in Go Fish)
   groupId: string;
   groupKind: HandGroupKind;
   indexInGroup: number;
@@ -39,10 +173,14 @@ export interface VisualHandCard {
   isSelected: boolean;
   isPlayable: boolean;
   isHinted: boolean;
+  hasPairMate?: boolean;
 }
 
 export interface VisualRivalSeat {
   playerId: string;
+  seatIndex?: number;
+  seatCompass?: SeatCompass;
+  compass?: SeatCompass;
   name: string;
   mascotId: MascotId;
   score: number;
@@ -51,6 +189,7 @@ export interface VisualRivalSeat {
   isActiveTurn: boolean;
   isTargetable: boolean;
   isSelectedTarget: boolean;
+  lastActionShort?: string;
   /** True in Old Maid when human can pluck a specific blind card slot 0..handCount-1 from this rival's paws */
   allowBlindSlotPick?: boolean;
   hintedBlindSlot?: number;
@@ -80,6 +219,9 @@ export interface VisualCenterCard {
   isClickable?: boolean;
   clickActionId?: string;
   highlight?: 'none' | 'playable' | 'selected' | 'winner';
+  compass?: SeatCompass;
+  revealDelayMs?: number;
+  beatLabel?: string;
 }
 
 export interface VisualTableStack {
@@ -165,12 +307,40 @@ export interface TableSceneVisualState {
     detail: string;
     tone: 'neutral' | 'positive' | 'warning' | 'hook' | 'celebration';
   };
+  dimUnplayableCards?: boolean;
+  handSortMode?: HandSortMode;
+  availableHandSortModes?: readonly HandSortMode[];
+  hasCustomHandOrder?: boolean;
+  customHandOrder?: readonly string[];
+  selectedCardId?: string;
+  selectedActionLabel?: string;
+  previewActionLabel?: string;
+  selectedCardPreview?: SelectedCardPreview;
+  canClaimTram?: boolean;
+  seatCompass?: SeatCompass;
+  seats?: SeatSummary[];
+  recentPlays?: RecentPlayEntry[];
+  structuredHint?: StructuredCoachHint;
+  lastRejection?: RuleRejectionEvent;
+  completedTrickHold?: CompletedTrickHold;
+  warTieStage?: WarTieStageState;
+  humanHud?: {
+    summaryLabel: string;
+    ginDeadwood?: {
+      points: number;
+      status: 'normal' | 'knock_ready' | 'gin';
+      badgeLabel: string;
+    };
+  };
 }
+
+export type TableSceneState = TableSceneVisualState;
 
 export interface UniversalPostHandSummary {
   gameId: GameId;
   gameTitle: string;
   handNumber: number;
+  isHandComplete?: boolean;
   isMatchOver: boolean;
   winnerId: string;
   winnerName: string;
@@ -178,6 +348,7 @@ export interface UniversalPostHandSummary {
   subheadline: string;
   accuracyPct?: number;
   undosUsed: number;
+  recentPlays?: RecentPlayEntry[];
   standings: Array<{
     playerId: string;
     name: string;

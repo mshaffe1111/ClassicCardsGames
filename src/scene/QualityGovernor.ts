@@ -16,10 +16,10 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   high: {
     effectiveTier: 'high',
     maxDpr: 2.0,
-    shadowMapSize: 1024,
+    shadowMapSize: 2048,
     shadowsEnabled: true,
     particleScale: 1.0,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.30,
   },
   balanced: {
     effectiveTier: 'balanced',
@@ -31,7 +31,7 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   battery: {
     effectiveTier: 'battery',
-    maxDpr: 1.0,
+    maxDpr: 1.35,
     shadowMapSize: 512,
     shadowsEnabled: false,
     particleScale: 0.35,
@@ -181,6 +181,18 @@ export class QualityGovernor {
 
     if (shadowLight) {
       shadowLight.castShadow = settings.shadowsEnabled;
+      if ((shadowLight as THREE.DirectionalLight).isDirectionalLight) {
+        const dir = shadowLight as THREE.DirectionalLight;
+        const cam = dir.shadow.camera;
+        if (cam.left > -1.60 || cam.bottom > -1.60 || cam.far < 6.0) {
+          cam.left = -1.65;
+          cam.right = 1.65;
+          cam.top = 1.50;
+          cam.bottom = -1.65;
+          cam.far = 6.2;
+          cam.updateProjectionMatrix();
+        }
+      }
       if (
         settings.shadowsEnabled &&
         shadowLight.shadow.mapSize.width !== settings.shadowMapSize

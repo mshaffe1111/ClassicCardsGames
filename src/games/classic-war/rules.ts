@@ -242,10 +242,20 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
 export function computeWarHint(state: WarState): { card: Card; reason: string } {
   const human = state.players[0];
   if (human.reserve.length <= 1) {
-    const c = human.reserve[0];
+    const c =
+      human.reserve[0] ??
+      human.drawDeck[human.drawDeck.length - 1] ??
+      human.spoils[0] ??
+      state.lastDuel?.humanCard ?? { id: 'spades-14', suit: 'spades', rank: 14 };
+    if (human.reserve.length === 0) {
+      return {
+        card: c,
+        reason: 'Tap the Brass FLIP Coin to conclude the battle.',
+      };
+    }
     return {
       card: c,
-      reason: `Flip ${getRankLabel(c.rank)}${getSuitSymbol(c.suit)} onto the duel mat.`,
+      reason: `Flip ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)} onto the duel mat.`,
     };
   }
   const sorted = [...human.reserve].sort((a, b) => a.rank - b.rank);

@@ -17,7 +17,7 @@ function computeBuildId() {
 export default defineConfig(({ command }) => {
   const pkgPath = path.resolve(__dirname, 'package.json');
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
-  const version = pkg.version ?? '1.0.0-gold';
+  const version = pkg.version ?? '2.0.0';
   const buildId = command === 'build' ? computeBuildId() : 'dev-local';
 
   return {

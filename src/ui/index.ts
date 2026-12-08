@@ -8,3 +8,15 @@ export {
   type FolioTabId,
   type PostHandLedgerHandle,
 } from './ParlorFolios';
+export {
+  START_SCREEN_BLADES,
+  renderStartScreenHub,
+  type StartScreenGameBladeSpec,
+  type StartScreenHubContext,
+} from './StartScreenHub';
+export {
+  renderParlorTableChrome,
+  type ParlorTableChromeCallbacks,
+  type ParlorTableChromeState,
+  type TableConsolePopoverId,
+} from './ParlorTableChrome';
