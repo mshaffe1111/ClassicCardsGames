@@ -146,6 +146,7 @@ declare global {
           posture?: PartnerDecisionPosture;
         },
       ) => void;
+      triggerSlowPlayNeedle?: () => boolean;
     };
   }
 }
@@ -525,6 +526,30 @@ class ClassicsApp {
         },
       ) => {
         this.tableStage.setPartnerDebugExpression(playerIdOrIndex, opts);
+        if (opts.posture && this.controller) {
+          const vis = this.controller.getVisualState();
+          const rv =
+            typeof playerIdOrIndex === 'number'
+              ? vis.rivals[playerIdOrIndex]
+              : vis.rivals.find(
+                  (r) => r.playerId === playerIdOrIndex || r.mascotId === playerIdOrIndex,
+                );
+          if (rv) {
+            this.controller.triggerPartnerReaction(rv.playerId, opts.posture, 3600);
+            this.tableStage.syncVisualState(this.controller.getVisualState());
+          }
+        }
+      },
+      triggerSlowPlayNeedle: () => {
+        if (!this.controller || this.mode !== 'table') return false;
+        const fired = this.controller.triggerSlowPlayNeedle();
+        if (fired) {
+          const nextVis = this.controller.getVisualState();
+          this.tableStage.syncVisualState(nextVis);
+          this.renderTableChromeOnly(nextVis);
+          this.armEphemeralChromeTimer(nextVis);
+        }
+        return fired;
       },
     };
   }
@@ -803,6 +828,7 @@ class ClassicsApp {
       visual.rivals.some((r) => Boolean(r.speechSlip?.headline));
     if (!hasEphemeral || this.mode !== 'table') return;
     const armedToken = this.runToken;
+    const delayMs = this.controller?.getNextEphemeralExpiryDelayMs?.() ?? 2600;
     this.ephemeralChromeTimer = setTimeout(() => {
       this.ephemeralChromeTimer = null;
       if (armedToken !== this.runToken || this.mode !== 'table' || !this.controller || this.isFolioOpen) {
@@ -812,7 +838,7 @@ class ClassicsApp {
       this.tableStage.syncVisualState(nextVis);
       this.renderTableChromeOnly(nextVis);
       this.armEphemeralChromeTimer(nextVis);
-    }, 2450);
+    }, delayMs);
   }
 
   private armSlowPlayNeedleTimer(): void {
@@ -1185,11 +1211,13 @@ class ClassicsApp {
                 : omProwlTarget.chosenSlot;
             this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, decoySlot);
           }
+          // Beat 1 showcases pure physical acting (head tilt down, brow furrow, thumbing 3D cards)
+          // without emitting a 0.3s throwaway text line that Beat 2 would immediately overwrite!
           this.controller.setCpuDeliberationState(
             activeCpuId,
             drama.initialPosture,
             drama.tier === 'big_decision',
-            drama.tier === 'big_decision',
+            false,
           );
           this.renderScreen();
           const phase1Ms = Math.max(

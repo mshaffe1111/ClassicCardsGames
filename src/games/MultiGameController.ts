@@ -307,11 +307,16 @@ export class MultiGameController {
     isHeavy: boolean;
   } | null = null;
   private activeReactionPostures = new Map<string, PartnerDecisionPosture>();
+  private activeReactionSeqs = new Map<string, number>();
+  private activeReactionExpiresAtMs = new Map<string, number>();
+  private reactionSeqCounter = 1;
   private activeBanterSlips = new Map<
     string,
     { headline: string; detail: string; tone: 'neutral' | 'positive' | 'warning' }
   >();
   private lastBanterExpiresAtMs = 0;
+  private banterProtectedUntilMs = 0;
+  private banterHighDramaLockUntilMs = 0;
   private banterSeedCounter = 17;
   private activeSpotlight: { reveal: TableSpotlightReveal; expiresAtMs: number } | null = null;
   private spotlightSeq = 1;
@@ -521,18 +526,59 @@ export class MultiGameController {
       }));
   }
 
+  /**
+   * Fires an immediate physical 3D character reaction (head shake, double-nod celebration, recoil slump, jolt, or clutch)
+   * completely independent of whether a spoken dialogue line is emitted on this beat.
+   */
+  public triggerPartnerReaction(
+    playerId: string | undefined,
+    posture: PartnerDecisionPosture,
+    durationMs = 1950,
+  ): void {
+    if (!playerId || playerId === 'human') return;
+    this.reactionSeqCounter += 1;
+    this.activeReactionPostures.set(playerId, posture);
+    this.activeReactionSeqs.set(playerId, this.reactionSeqCounter);
+    this.activeReactionExpiresAtMs.set(playerId, Date.now() + Math.max(700, durationMs));
+  }
+
+  public getNextEphemeralExpiryDelayMs(): number {
+    const now = Date.now();
+    const candidates: number[] = [];
+    if (this.activeBanterSlips.size > 0 && this.lastBanterExpiresAtMs > now) {
+      candidates.push(this.lastBanterExpiresAtMs - now + 90);
+    }
+    if (this.activeSpotlight && this.activeSpotlight.expiresAtMs > now) {
+      candidates.push(this.activeSpotlight.expiresAtMs - now + 90);
+    }
+    for (const exp of this.activeReactionExpiresAtMs.values()) {
+      if (exp > now) candidates.push(exp - now + 90);
+    }
+    if (candidates.length === 0) return 2600;
+    return Math.max(450, Math.min(...candidates));
+  }
+
   private emitTableBanter(
     ctx: Omit<BanterContext, 'gameId' | 'otherSeatedRivals'>,
     isHighDrama = false,
     posture?: PartnerDecisionPosture,
   ): void {
+    const now = Date.now();
     this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
-    this.activeReactionPostures.clear();
     if (posture) {
-      this.activeReactionPostures.set(ctx.speakerId, posture);
+      this.triggerPartnerReaction(ctx.speakerId, posture, 2250);
     }
     if (!this.banterEngine.shouldEmitForFrequency(this.banterFrequency, isHighDrama, this.banterSeedCounter)) {
       return;
+    }
+    // Protect active spoken subtitle so fast multi-seat turns NEVER wipe out dialogue before the player can read it!
+    if (this.activeBanterSlips.size > 0 && now < this.lastBanterExpiresAtMs) {
+      if (!isHighDrama && now < this.banterProtectedUntilMs) {
+        return;
+      }
+      if (isHighDrama && now < this.banterHighDramaLockUntilMs) {
+        return;
+      }
     }
     const exchange = this.banterEngine.generateExchange(
       {
@@ -543,14 +589,16 @@ export class MultiGameController {
       this.banterSeedCounter,
     );
     this.activeBanterSlips.clear();
-    this.lastBanterExpiresAtMs = Date.now() + 3400;
+    this.banterProtectedUntilMs = now + 4400;
+    this.banterHighDramaLockUntilMs = isHighDrama ? now + 2200 : now + 1500;
+    this.lastBanterExpiresAtMs = now + (exchange.reply ? 6200 : 5400);
     this.activeBanterSlips.set(exchange.primary.playerId, {
       headline: exchange.primary.headline,
       detail: exchange.primary.detail,
       tone: exchange.primary.tone,
     });
     if (!posture) {
-      this.activeReactionPostures.set(exchange.primary.playerId, 'speaking');
+      this.triggerPartnerReaction(exchange.primary.playerId, 'speaking', 2400);
     }
     if (exchange.reply) {
       this.activeBanterSlips.set(exchange.reply.playerId, {
@@ -558,7 +606,7 @@ export class MultiGameController {
         detail: exchange.reply.detail,
         tone: exchange.reply.tone,
       });
-      this.activeReactionPostures.set(exchange.reply.playerId, 'speaking');
+      this.triggerPartnerReaction(exchange.reply.playerId, 'speaking', 2800);
     }
   }
 
@@ -567,6 +615,10 @@ export class MultiGameController {
       return false;
     }
     if (this.heartsState?.phase === 'passing') return false;
+    const now = Date.now();
+    if (this.activeBanterSlips.size > 0 && now < this.banterProtectedUntilMs) {
+      return false;
+    }
     const rivals = this.getSeatedRivalSummaries();
     if (rivals.length === 0) return false;
     this.banterSeedCounter = (this.banterSeedCounter + 31) >>> 0;
@@ -577,13 +629,14 @@ export class MultiGameController {
       this.banterSeedCounter,
     );
     this.activeBanterSlips.clear();
-    this.lastBanterExpiresAtMs = Date.now() + 3600;
+    this.banterProtectedUntilMs = now + 4400;
+    this.lastBanterExpiresAtMs = now + 5400;
     this.activeBanterSlips.set(pick.playerId, {
       headline: line.headline,
       detail: line.detail,
       tone: line.tone,
     });
-    this.activeReactionPostures.set(pick.playerId, 'speaking');
+    this.triggerPartnerReaction(pick.playerId, 'speaking', 2400);
     return true;
   }
 
@@ -599,6 +652,10 @@ export class MultiGameController {
     }
     this.activeDeliberation = { playerId, posture, isHeavy };
     if (emitThinkingMutter && this.banterFrequency !== 'quiet') {
+      const now = Date.now();
+      if (this.activeBanterSlips.size > 0 && now < this.banterProtectedUntilMs) {
+        return;
+      }
       const rival = this.getSeatedRivalSummaries().find((r) => r.playerId === playerId);
       if (rival) {
         this.banterSeedCounter = (this.banterSeedCounter + 53) >>> 0;
@@ -609,7 +666,8 @@ export class MultiGameController {
           this.banterSeedCounter,
         );
         this.activeBanterSlips.clear();
-        this.lastBanterExpiresAtMs = Date.now() + 2600;
+        this.banterProtectedUntilMs = now + 3800;
+        this.lastBanterExpiresAtMs = now + 4800;
         this.activeBanterSlips.set(rival.playerId, {
           headline: mutter.headline,
           detail: mutter.detail,
@@ -1753,7 +1811,14 @@ export class MultiGameController {
     const nowMs = Date.now();
     if (this.activeBanterSlips.size > 0 && this.lastBanterExpiresAtMs > 0 && nowMs > this.lastBanterExpiresAtMs) {
       this.activeBanterSlips.clear();
-      this.activeReactionPostures.clear();
+      this.banterProtectedUntilMs = 0;
+      this.banterHighDramaLockUntilMs = 0;
+    }
+    for (const [pid, expMs] of this.activeReactionExpiresAtMs.entries()) {
+      if (nowMs > expMs) {
+        this.activeReactionExpiresAtMs.delete(pid);
+        this.activeReactionPostures.delete(pid);
+      }
     }
     if (this.activeSpotlight && nowMs > this.activeSpotlight.expiresAtMs) {
       this.activeSpotlight = null;
@@ -1765,10 +1830,11 @@ export class MultiGameController {
       const isDelib = this.activeDeliberation?.playerId === rival.playerId;
       const banterSlip = this.activeBanterSlips.get(rival.playerId);
       const reaction = this.activeReactionPostures.get(rival.playerId);
+      const reactionSeq = this.activeReactionSeqs.get(rival.playerId);
       const posture: PartnerDecisionPosture = isDelib
         ? this.activeDeliberation!.posture
         : reaction ?? (banterSlip ? 'speaking' : rival.decisionPosture ?? 'idle');
-      // Only render genuine first-person character banter in speech balloons — never robotic third-person engine action strings!
+      // Only render genuine first-person character banter in speech subtitles — never robotic third-person engine action strings!
       const resolvedSlip =
         suppressHeartsPassBubbles || this.banterFrequency === 'quiet' ? undefined : banterSlip;
       const seatChips = this.buildSeatRankChipsForPlayer(rival.playerId);
@@ -1779,6 +1845,7 @@ export class MultiGameController {
       return {
         ...rival,
         decisionPosture: posture,
+        reactionSeq,
         isDeliberatingHeavy: isDelib ? this.activeDeliberation!.isHeavy : false,
         prowledBlindSlot,
         ...seatChips,
@@ -1962,6 +2029,11 @@ export class MultiGameController {
     const newMelds = postSt.melds.slice(prevMeldsLen);
     const hitEv = step.newEvents.find((e) => e.kind === 'ask_hit');
     const fishEv = step.newEvents.find((e) => e.kind === 'fish_draw');
+    if (hitEv) {
+      this.triggerPartnerReaction(pending.askerId, 'celebrate_nod', 2000);
+    } else {
+      this.triggerPartnerReaction(pending.askerId, 'caught_groan', 1800);
+    }
     const flights: CardFlightSpec[] = [];
     if (hitEv?.cardsMoved) {
       hitEv.cardsMoved.forEach((mc, idx) => {
@@ -3009,7 +3081,10 @@ export class MultiGameController {
     this.activeWarTieStage = undefined;
     this.activeDeliberation = null;
     this.activeReactionPostures.clear();
+    this.activeReactionExpiresAtMs.clear();
     this.activeBanterSlips.clear();
+    this.banterProtectedUntilMs = 0;
+    this.banterHighDramaLockUntilMs = 0;
     this.banterEngine.resetSessionMemory();
     this.customHandOrder = null;
     this.explicitSelectedCardId = undefined;
@@ -3290,6 +3365,7 @@ export class MultiGameController {
       const warCpu = this.warState.players[1];
       if (last && warCpu.mascotId) {
         if (this.warState.phase === 'in_war_tie') {
+          this.triggerPartnerReaction(warCpu.id, 'surprised_jolt', 2100);
           this.emitTableBanter(
             {
               trigger: 'war_tie_clash',
@@ -3302,6 +3378,7 @@ export class MultiGameController {
             'surprised_jolt',
           );
         } else if (last.wasWar && last.winnerId === warCpu.id) {
+          this.triggerPartnerReaction(warCpu.id, 'celebrate_nod', 2300);
           this.emitTableBanter(
             {
               trigger: 'war_pot_swept',
@@ -3311,9 +3388,10 @@ export class MultiGameController {
               pointsDelta: prevPot.length + 2,
             },
             true,
-            'confident_lean',
+            'celebrate_nod',
           );
         } else if (last.wasWar && last.winnerId === 'human') {
+          this.triggerPartnerReaction(warCpu.id, 'caught_groan', 2300);
           this.emitTableBanter(
             {
               trigger: 'losing_grumble',
@@ -3324,6 +3402,10 @@ export class MultiGameController {
             true,
             'caught_groan',
           );
+        } else if (last.winnerId === warCpu.id) {
+          this.triggerPartnerReaction(warCpu.id, 'celebrate_nod', 1550);
+        } else if (last.winnerId === 'human') {
+          this.triggerPartnerReaction(warCpu.id, 'caught_groan', 1550);
         }
       }
 
@@ -3412,6 +3494,18 @@ export class MultiGameController {
         actorId: 'human',
         cardId: card.id,
       });
+      const nextC8Seat = this.crazyState.players[this.crazyState.activePlayerIndex];
+      if (card.rank === 8) {
+        for (const p of this.crazyState.players) {
+          if (!p.isHuman) this.triggerPartnerReaction(p.id, 'surprised_jolt', 1750);
+        }
+      } else if (card.rank === 2 && this.crazyState.pendingDrawCount > 0 && nextC8Seat && !nextC8Seat.isHuman) {
+        this.triggerPartnerReaction(nextC8Seat.id, 'caught_groan', 1900);
+      } else if (this.crazyState.players[0].hand.length === 1) {
+        for (const p of this.crazyState.players) {
+          if (!p.isHuman) this.triggerPartnerReaction(p.id, 'protective_clutch', 1900);
+        }
+      }
       return {
         audioEvents: card.rank === 8 ? ['brass_coin'] : [],
         useSurfaceCardSlap: true,
@@ -3565,6 +3659,13 @@ export class MultiGameController {
         if (hold) {
           this.activeCompletedTrickHold = hold;
           const trickWinner = this.heartsState.players[hold.winnerSeatIndex];
+          if (trickWinner && !trickWinner.isHuman) {
+            if (hold.hasQueenOfSpades || hold.rawPenaltyPoints > 0) {
+              this.triggerPartnerReaction(trickWinner.id, 'caught_groan', 2200);
+            } else {
+              this.triggerPartnerReaction(trickWinner.id, 'celebrate_nod', 1750);
+            }
+          }
           if (hold.hasQueenOfSpades && trickWinner && !trickWinner.isHuman && trickWinner.mascotId) {
             this.emitTableBanter(
               {
@@ -3765,6 +3866,7 @@ export class MultiGameController {
       this.insertDrawnCardAtHandSlot(donorCard.id, insertSlot);
     }
     if (donor.mascotId && donorCard?.id === OLD_MAID_CARD_ID) {
+      this.triggerPartnerReaction(donor.id, 'celebrate_nod', 2200);
       this.emitTableBanter(
         {
           trigger: 'winning_gloating',
@@ -3772,8 +3874,12 @@ export class MultiGameController {
           speakerMascot: donor.mascotId,
         },
         true,
-        'confident_lean',
+        'celebrate_nod',
       );
+    } else if (madePair) {
+      this.triggerPartnerReaction(donor.id, 'surprised_jolt', 1750);
+    } else {
+      this.triggerPartnerReaction(donor.id, 'protective_clutch', 1500);
     }
     const omFlights: CardFlightSpec[] = [];
     if (donorCard) {
@@ -4053,6 +4159,10 @@ export class MultiGameController {
           actorId: 'human',
         });
         if (top) {
+          const ginRival = this.ginState.players.find((p) => !p.isHuman);
+          if (ginRival) {
+            this.triggerPartnerReaction(ginRival.id, 'caught_groan', 1850);
+          }
           const takenList = this.ginTakenDiscardsByPlayer.get('human') ?? [];
           takenList.push({ ...top });
           this.ginTakenDiscardsByPlayer.set('human', takenList);
@@ -4176,6 +4286,9 @@ export class MultiGameController {
           this.clearRejection();
           const capCard = st.players[0].hand.find((c) => c.rank === rk);
           const targetMeld = st.melds.find((m) => m.kind === 'trio' && m.rank === rk && !m.cappedById);
+          if (targetMeld && targetMeld.ownerId !== 'human') {
+            this.triggerPartnerReaction(targetMeld.ownerId, 'surprised_jolt', 1950);
+          }
           this.goFishSession.capFourth(rk);
           this.syncGoFishSelections();
           const updatedMeld = targetMeld
@@ -4605,9 +4718,11 @@ export class MultiGameController {
 
     const hitEv = step.newEvents.find((e) => e.kind === 'ask_hit');
     const fishEv = step.newEvents.find((e) => e.kind === 'fish_draw');
+    const wishEv = step.newEvents.find((e) => e.kind === 'fished_wish');
     if (hitEv) {
       const robbedRival = postAskState.players.find((p) => p.id === targetId);
       const stealCnt = this.banterEngine.recordSteal('human', targetId);
+      this.triggerPartnerReaction(targetId, 'caught_groan', 2150);
       if (robbedRival?.mascotId) {
         this.emitTableBanter(
           {
@@ -4621,6 +4736,13 @@ export class MultiGameController {
           'caught_groan',
         );
       }
+    } else {
+      // Unmistakable side-to-side "Nope — Go Fish!" head shake (or surprised jolt if human immediately fishes their wish!)
+      this.triggerPartnerReaction(
+        targetId,
+        wishEv ? 'surprised_jolt' : 'head_shake_deny',
+        1950,
+      );
     }
     const askFlights: CardFlightSpec[] = [];
 
@@ -4717,6 +4839,7 @@ export class MultiGameController {
             ? postSt.players.find((p) => p.id === missEv.targetId)
             : undefined;
         if (newMelds.length > 0 || capEv) {
+          this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);
           this.emitTableBanter(
             {
               trigger: 'gofish_book_slammed',
@@ -4728,9 +4851,10 @@ export class MultiGameController {
               rank: newMelds[0]?.rank ?? capEv?.rank,
             },
             true,
-            'confident_lean',
+            'celebrate_nod',
           );
         } else if (hookWinEv) {
+          this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);
           this.emitTableBanter(
             {
               trigger: 'gofish_hook_called',
@@ -4739,9 +4863,13 @@ export class MultiGameController {
               rank: hookWinEv.rank,
             },
             true,
-            'confident_lean',
+            'celebrate_nod',
           );
         } else if (hitEv) {
+          this.triggerPartnerReaction(actorId, 'celebrate_nod', 2000);
+          if (targetPlayer && !targetPlayer.isHuman) {
+            this.triggerPartnerReaction(targetPlayer.id, 'caught_groan', 2000);
+          }
           const cnt = this.banterEngine.recordSteal(actorId, hitEv.targetId ?? 'human');
           const wasPayback = this.banterEngine.getStealCount(hitEv.targetId ?? 'human', actorId) > 0;
           this.emitTableBanter(
@@ -4756,9 +4884,13 @@ export class MultiGameController {
               grudgeCount: cnt,
             },
             true,
-            'confident_lean',
+            'celebrate_nod',
           );
         } else if (missEv) {
+          if (targetPlayer && !targetPlayer.isHuman) {
+            this.triggerPartnerReaction(targetPlayer.id, 'head_shake_deny', 1850);
+          }
+          this.triggerPartnerReaction(actorId, 'caught_groan', 1650);
           this.emitTableBanter(
             {
               trigger: 'gofish_miss_pond',
@@ -4925,6 +5057,10 @@ export class MultiGameController {
       const nextSeat = this.crazyState.players[this.crazyState.activePlayerIndex];
       if (actor.mascotId && playedCard) {
         if (playedCard.rank === 8) {
+          this.triggerPartnerReaction(actor.id, 'celebrate_nod', 2000);
+          if (nextSeat && !nextSeat.isHuman) {
+            this.triggerPartnerReaction(nextSeat.id, 'surprised_jolt', 1800);
+          }
           this.emitTableBanter(
             {
               trigger: 'c8_wild_suit_shift',
@@ -4936,9 +5072,13 @@ export class MultiGameController {
               suit: this.crazyState.activeSuit,
             },
             true,
-            'confident_lean',
+            'celebrate_nod',
           );
         } else if (this.crazyState.pendingDrawCount > 0 && playedCard.rank === 2) {
+          this.triggerPartnerReaction(actor.id, 'celebrate_nod', 2000);
+          if (nextSeat && !nextSeat.isHuman) {
+            this.triggerPartnerReaction(nextSeat.id, 'caught_groan', 1900);
+          }
           this.emitTableBanter(
             {
               trigger: 'c8_draw_two_attack',
@@ -4950,9 +5090,10 @@ export class MultiGameController {
               pointsDelta: this.crazyState.pendingDrawCount,
             },
             true,
-            'confident_lean',
+            'celebrate_nod',
           );
         } else if (afterActor.hand.length === 1) {
+          this.triggerPartnerReaction(actor.id, 'confident_lean', 2100);
           this.emitTableBanter(
             {
               trigger: 'c8_one_card_warning',
@@ -4966,6 +5107,8 @@ export class MultiGameController {
             'confident_lean',
           );
         }
+      } else if (act.type === 'DRAW') {
+        this.triggerPartnerReaction(actor.id, 'caught_groan', 1500);
       }
       const drawnCards =
         act.type === 'DRAW' ? afterActor.hand.filter((c) => !prevHandIds.has(c.id)) : [];
@@ -5045,6 +5188,14 @@ export class MultiGameController {
           2700,
         );
       }
+      if (sampleCard?.id === OLD_MAID_CARD_ID) {
+        this.triggerPartnerReaction(actor.id, 'caught_groan', 2100);
+        if (donor && !donor.isHuman) {
+          this.triggerPartnerReaction(donor.id, 'celebrate_nod', 2000);
+        }
+      } else if (madePair) {
+        this.triggerPartnerReaction(actor.id, 'celebrate_nod', 2000);
+      }
       if (actor.mascotId) {
         this.emitTableBanter(
           {
@@ -5058,7 +5209,11 @@ export class MultiGameController {
             handCount: donor?.hand.length,
           },
           madePair,
-          madePair ? 'confident_lean' : 'speaking',
+          sampleCard?.id === OLD_MAID_CARD_ID
+            ? 'caught_groan'
+            : madePair
+              ? 'celebrate_nod'
+              : 'speaking',
         );
       }
       const omCpuFlights: CardFlightSpec[] = [];
@@ -5277,8 +5432,16 @@ export class MultiGameController {
       if (hold) {
         this.activeCompletedTrickHold = hold;
         const winnerPlayer = this.heartsState.players[hold.winnerSeatIndex];
+        if (winnerPlayer && !winnerPlayer.isHuman) {
+          this.triggerPartnerReaction(
+            winnerPlayer.id,
+            hold.hasQueenOfSpades || hold.rawPenaltyPoints > 0 ? 'caught_groan' : 'celebrate_nod',
+            2100,
+          );
+        }
         if (hold.hasQueenOfSpades && actor.mascotId) {
           if (hold.winnerId !== actor.id) {
+            this.triggerPartnerReaction(actor.id, 'celebrate_nod', 2200);
             this.banterEngine.recordQueenDump(actor.id, hold.winnerId);
             this.emitTableBanter(
               {

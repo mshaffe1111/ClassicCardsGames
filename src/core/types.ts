@@ -411,8 +411,10 @@ export interface CpuMemory {
   handNumber: number;
   /** Publicly inferred ranks held by each opponent (rank -> belief) */
   certainRanks: Record<string, Partial<Record<Rank, RankBelief>>>;
-  /** Ranks an opponent is publicly known NOT to hold (until they draw from pond) */
+  /** Ranks an opponent is publicly known NOT to hold (positive turnObserved; never negated) */
   eliminatedRanks: Record<string, Partial<Record<Rank, number>>>;
+  /** Number of hidden Pond cards drawn by an opponent since each rank elimination */
+  drawsSinceElimination?: Record<string, Partial<Record<Rank, number>>>;
   /** Remaining unmelded cards in play per rank (0..4) */
   remainingByRank: Record<Rank, number>;
   /** Last observed event sequence */

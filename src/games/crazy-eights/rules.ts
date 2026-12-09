@@ -292,8 +292,11 @@ export function chooseCrazyEightsCpuAction(
   const nextIdx = advanceIndex(myIdx, view.direction, view.players.length);
   const nextPlayerLow = view.players[nextIdx].handCount <= 2;
 
-  // Impulsive Mochi allows Wild 8s into the candidate pool early to seize suit control!
-  const allowImpulsiveEight = Boolean(profile && profile.wildEightConservation <= 15);
+  // Impulsive Mochi allows Wild 8s into the candidate pool when down to <= 1 natural option or to pressure a low neighbor,
+  // rather than wastefully dumping Wild 8s on Turn 1 when holding multiple natural active-suit plays!
+  const allowImpulsiveEight = Boolean(
+    profile && profile.wildEightConservation <= 15 && (nonEights.length <= 1 || nextPlayerLow),
+  );
   const candidates =
     nonEights.length > 0 &&
     !allowImpulsiveEight &&
@@ -316,8 +319,11 @@ export function chooseCrazyEightsCpuAction(
   let bestCard = candidates[0];
   let bestScore = -Infinity;
   for (const c of candidates) {
-    let sc = getCrazyEightsCardPenalty(c) * 1.2 + suitCounts[c.suit] * suitClusterWeight;
-    if (c.rank === 8) sc -= wildPenalty;
+    let sc =
+      c.rank === 8
+        ? (nextPlayerLow ? 42 : nonEights.length === 0 ? 55 : 22 - nonEights.length * 6) -
+          wildPenalty * 0.65
+        : getCrazyEightsCardPenalty(c) * 1.2 + suitCounts[c.suit] * suitClusterWeight;
     if (favSuit && c.suit === favSuit) sc += 1.2;
     if (profile && profile.pairStubbornness >= 0.8 && c.rank === view.topDiscard.rank) {
       sc += 5; // Bramwell loves pivoting onto a held rank pair
@@ -552,6 +558,7 @@ export function applyCrazyEightsAction(
 
   if (action.type === 'DRAW') {
     if (next.phase !== 'playing') return next;
+    if (next.hasDrawnThisTurn) return next;
     const drawTarget = next.pendingDrawCount > 0 ? next.pendingDrawCount : 1;
     const wasPenalty = next.pendingDrawCount > 0;
     next.pendingDrawCount = 0;

@@ -1413,6 +1413,7 @@ export class ParlorTableStage implements TableStage {
     this.setDropHoverElement(null);
     this.cardPool?.setDraggedHandCard(null);
     this.cardPool?.setPulledTableCard(null);
+    this.partnerManager?.setHoveredRivalTarget(null);
   }
 
   private shouldTouchBypassStaging(hc: VisualHandCard): boolean {
@@ -1582,6 +1583,7 @@ export class ParlorTableStage implements TableStage {
         if (hit?.cardProxy?.kind === 'hand_card' && hit.cardProxy.cardId) {
           this.cardPool.setHoveredHandKey(hit.cardProxy.cardId);
           this.cardPool.setHoveredBlindSlot(null);
+          this.partnerManager.setHoveredRivalTarget(null);
           this.cardPool.setHoveredPondSlot(null);
           this.setHoveredHandCard({
             clickKey: hit.cardProxy.key,
@@ -1599,6 +1601,26 @@ export class ParlorTableStage implements TableStage {
             rivalId: hit.cardProxy.rivalId,
             slotIndex: hit.cardProxy.slotIndex,
           });
+          const rv = this.lastVisualState?.rivals.find(
+            (r) => r.playerId === hit.cardProxy!.rivalId,
+          );
+          const rvCnt = Math.max(1, Math.min(14, rv?.handCount ?? 1));
+          const slotNormX = rvCnt > 1 ? (hit.cardProxy.slotIndex / (rvCnt - 1) - 0.5) * 2.0 : 0.0;
+          this.partnerManager.setHoveredRivalTarget({
+            rivalId: hit.cardProxy.rivalId,
+            slotNormX,
+          });
+          this.cardPool.setHoveredPondSlot(null);
+          this.setHoveredHandCard(null);
+        } else if (hit?.rivalSeatId) {
+          this.cardPool.setHoveredHandKey(
+            this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
+          );
+          this.cardPool.setHoveredBlindSlot(null);
+          this.partnerManager.setHoveredRivalTarget({
+            rivalId: hit.rivalSeatId,
+            slotNormX: 0,
+          });
           this.cardPool.setHoveredPondSlot(null);
           this.setHoveredHandCard(null);
         } else if (hit?.cardProxy?.kind === 'pond') {
@@ -1606,6 +1628,7 @@ export class ParlorTableStage implements TableStage {
             this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
           );
           this.cardPool.setHoveredBlindSlot(null);
+          this.partnerManager.setHoveredRivalTarget(null);
           this.cardPool.setHoveredPondSlot(hit.cardProxy.slotIndex ?? 0);
           this.setHoveredHandCard(null);
         } else {
@@ -1613,6 +1636,7 @@ export class ParlorTableStage implements TableStage {
             this.stagedHandCard?.cardId ?? this.stagedHandCard?.clickKey ?? null,
           );
           this.cardPool.setHoveredBlindSlot(null);
+          this.partnerManager.setHoveredRivalTarget(null);
           this.cardPool.setHoveredPondSlot(null);
           this.setHoveredHandCard(null);
         }
@@ -1660,6 +1684,22 @@ export class ParlorTableStage implements TableStage {
     }
 
     if (g.mode === 'pulling_table_card' && g.tablePullSource) {
+      if (
+        g.tablePullSource.kind === 'rival_blind_slot' &&
+        g.tablePullSource.rivalId &&
+        g.tablePullSource.rivalSlotIndex !== undefined
+      ) {
+        const rv = this.lastVisualState?.rivals.find(
+          (r) => r.playerId === g.tablePullSource!.rivalId,
+        );
+        const rvCnt = Math.max(1, Math.min(14, rv?.handCount ?? 1));
+        const slotNormX =
+          rvCnt > 1 ? (g.tablePullSource.rivalSlotIndex / (rvCnt - 1) - 0.5) * 2.0 : 0.0;
+        this.partnerManager.setHoveredRivalTarget({
+          rivalId: g.tablePullSource.rivalId,
+          slotNormX,
+        });
+      }
       this.cardPool.setPulledTableCard({
         sourceKind: g.tablePullSource.kind,
         pondSlot: g.tablePullSource.pondSlot,
@@ -1765,6 +1805,7 @@ export class ParlorTableStage implements TableStage {
     const dropTarget = isReleasedInPlayZone ? this.findDomDropTarget(e.clientX, e.clientY) : null;
 
     this.setDropHoverElement(null);
+    this.partnerManager.setHoveredRivalTarget(null);
     this.activeGesture = null;
 
     if (g.mode === 'camera_orbit') {
@@ -2297,12 +2338,17 @@ export class ParlorTableStage implements TableStage {
         this.venueAccentLight.intensity = 0.20 + sunBreath * 0.16;
       }
 
-      const hasDeliberatingRival = Boolean(
-        this.lastVisualState?.rivals.some((r) => r.isActiveTurn),
+      const hasLivingRivalCards = Boolean(
+        this.lastVisualState?.rivals.some(
+          (r) =>
+            r.handCount > 0 ||
+            r.isActiveTurn ||
+            (r.decisionPosture !== undefined && r.decisionPosture !== 'idle'),
+        ),
       );
       if (
         !this.isLobbyView &&
-        (posDist > 0.002 || this.cardPool.hasActiveFlights() || hasDeliberatingRival) &&
+        (posDist > 0.002 || this.cardPool.hasActiveFlights() || hasLivingRivalCards) &&
         this.lastVisualState
       ) {
         this.cardPool.syncVisualState(this.lastVisualState, this.camera);

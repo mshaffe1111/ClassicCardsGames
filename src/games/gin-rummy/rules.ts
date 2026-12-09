@@ -956,16 +956,25 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     }
   }
 
-  // Count rank occurrences in current 11-card hand for pair-stubbornness checks
+  // Count rank occurrences in current 11-card hand & buried dead outs in discardPileHistory
   const handRankCounts = new Map<Rank, number>();
   for (const c of view.myHand) {
     handRankCounts.set(c.rank, (handRankCounts.get(c.rank) ?? 0) + 1);
+  }
+  const deadByRank = new Map<Rank, number>();
+  const topLiveId = view.topDiscard?.id;
+  for (const d of view.discardPileHistory) {
+    if (d.id === topLiveId) continue;
+    deadByRank.set(d.rank, (deadByRank.get(d.rank) ?? 0) + 1);
+  }
+  for (const p of view.opponentPublicPickups) {
+    deadByRank.set(p.rank, (deadByRank.get(p.rank) ?? 0) + 1);
   }
   const fullSol = solveOptimalGinMelds(view.myHand);
   const unmeldedIds = new Set(fullSol.deadwood.map((c) => c.id));
   const safetyScale = profile?.ginDiscardSafetyWeight ?? 1.0;
 
-  // Pick discard balancing deadwood, opponent pickup safety, and character attachments/blindspots
+  // Pick discard balancing deadwood, opponent pickup safety, dead-out awareness, and character attachments
   let chosenCard = eval11.bestDiscardCard ?? view.myHand[0];
   let bestPenaltyScore = Infinity;
 
@@ -974,6 +983,7 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     const rem = view.myHand.filter((x) => x.id !== c.id);
     const sol = solveOptimalGinMelds(rem);
     let risk = sol.deadwoodPoints * 10 - ginDeadwoodValue(c.rank);
+    const buriedSameRank = deadByRank.get(c.rank) ?? 0;
     if (view.difficulty !== 'relaxed') {
       for (const oppPick of view.opponentPublicPickups) {
         if (oppPick.rank === c.rank) risk += Math.round(18 * safetyScale); // Don't feed opponent's set!
@@ -984,19 +994,37 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
           risk += Math.round(14 * safetyScale); // Don't feed opponent's run!
         }
       }
+      // Observant opponents shed dead 2-card pairs whose remaining two cards are already buried/taken!
+      if (
+        unmeldedIds.has(c.id) &&
+        (handRankCounts.get(c.rank) ?? 0) === 2 &&
+        buriedSameRank >= 2 &&
+        (!profile || profile.pairStubbornness < 0.85)
+      ) {
+        risk -= 16;
+      }
+      // Discarding a rank where >= 2 are already buried in the pile is much safer against opponent sets
+      if (buriedSameRank >= 2) {
+        risk -= Math.round(6 * safetyScale);
+      }
     }
     if (profile && unmeldedIds.has(c.id)) {
-      // Barnaby's royalty pride: reluctant to throw away Kings/Queens early-to-mid hand
+      // Barnaby's royalty pride: reluctant to throw away live Kings/Queens early, unless 2+ are already dead!
       if (
         profile.faceCardAttachment >= 0.65 &&
         c.rank >= 11 &&
         c.rank <= 13 &&
-        view.stockCount >= 12
+        view.stockCount >= 12 &&
+        buriedSameRank < 2
       ) {
         risk += Math.round(profile.faceCardAttachment * 18);
       }
-      // Bramwell's pair stubbornness: hates breaking a held 2-card pair even when outs are dead!
-      if (profile.pairStubbornness >= 0.65 && (handRankCounts.get(c.rank) ?? 0) === 2) {
+      // Bramwell's signature blindspot (pairStubbornness 0.92): hates breaking a held 2-card pair!
+      if (
+        profile.pairStubbornness >= 0.65 &&
+        (handRankCounts.get(c.rank) ?? 0) === 2 &&
+        (buriedSameRank < 2 || profile.pairStubbornness >= 0.85)
+      ) {
         risk += Math.round(profile.pairStubbornness * 26);
       }
     }

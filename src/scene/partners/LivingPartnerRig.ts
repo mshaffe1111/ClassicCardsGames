@@ -5,14 +5,15 @@ import type { PartnerDecisionPosture, VisualRivalSeat } from '../../games/adapte
 import type { SeatPoseSpec } from '../tables/TableRegistry';
 
 /**
- * High-subdivision curved bas-relief bust mesh (56x56 quads, 20-deg natural shoulder wrap).
- * Displaced in 3D Z-relief by each character's dedicated depth map (`*_depth.{png,webp}`)
- * and lit by their normal map (`*_normal.{png,webp}`) + real parlor lights.
+ * High-subdivision volumetric 3D bas-relief bust shell (64x64 quads, anatomical chest/cranial curvature + silhouette edge tuck).
+ * Displaced in 3D Z-relief by each character's dedicated depth map (`*_depth.{png,webp}`),
+ * articulated with independent neck-hinged head turns vs seated shoulders, and lit by real parlor lights.
  */
-function buildSculptedBustGeometry(width = 0.58, height = 0.58, wrapAngle = 0.34): THREE.BufferGeometry {
-  const geom = new THREE.PlaneGeometry(width, height, 56, 56);
+function buildSculptedBustGeometry(width = 0.58, height = 0.58, wrapAngle = 0.58): THREE.BufferGeometry {
+  const geom = new THREE.PlaneGeometry(width, height, 64, 64);
   const pos = geom.getAttribute('position') as THREE.BufferAttribute;
   const radius = width / Math.max(0.05, wrapAngle);
+  const halfW = width * 0.5;
   for (let i = 0; i < pos.count; i += 1) {
     const x = pos.getX(i);
     const y = pos.getY(i);
@@ -20,8 +21,22 @@ function buildSculptedBustGeometry(width = 0.58, height = 0.58, wrapAngle = 0.34
     const cx = Math.sin(theta) * radius;
     const cz = (Math.cos(theta) - 1.0) * radius;
     const vNorm = (y + height * 0.5) / height;
-    const domeZ = Math.sin(vNorm * Math.PI) * 0.024 * Math.cos(theta * 1.6);
-    pos.setXYZ(i, cx, y, cz + domeZ);
+
+    // Anatomical two-volume relief: broad seated ribcage/shoulders below + rounded cranial volume above
+    const torsoMask = 1.0 - THREE.MathUtils.smoothstep(vNorm, 0.35, 0.54);
+    const headMask =
+      THREE.MathUtils.smoothstep(vNorm, 0.36, 0.56) *
+      (1.0 - THREE.MathUtils.smoothstep(vNorm, 0.89, 1.0));
+    const torsoT = Math.min(1.0, Math.max(0.0, vNorm / 0.52));
+    const headT = Math.min(1.0, Math.max(0.0, (vNorm - 0.34) / 0.60));
+    const torsoDome = Math.sin(torsoT * Math.PI) * 0.030 * Math.cos(theta * 1.25) * torsoMask;
+    const headDome = Math.sin(headT * Math.PI) * 0.036 * Math.cos(theta * 1.48) * headMask;
+
+    // Smooth lateral silhouette tuck so +/-30 deg sideways camera orbit sees rounded 3D shoulder depth rather than a flat cut edge
+    const edgeFrac = Math.min(1.0, Math.abs(x) / Math.max(0.01, halfW * 0.92));
+    const silhouetteTuck = -Math.pow(edgeFrac, 2.5) * 0.028;
+
+    pos.setXYZ(i, cx, y, cz + torsoDome + headDome + silhouetteTuck);
   }
   geom.computeVertexNormals();
   return geom;
@@ -149,6 +164,13 @@ interface MountedPartnerSlot {
   cookbookStackGroup: THREE.Group | null;
   activeTellKind?: TellKind;
   decisionPosture: PartnerDecisionPosture;
+  lastReactionSeq: number;
+  lastPostureForImpulse: PartnerDecisionPosture;
+  impulseKind: PartnerDecisionPosture;
+  impulseTriggeredAtSec: number;
+  speechCadenceSeed: number;
+  lastSpeechHeadline: string;
+  socialLookTargetX: number | null;
   isDeliberatingHeavy: boolean;
   isActiveTurn: boolean;
   hasActiveSpeech: boolean;
@@ -156,6 +178,10 @@ interface MountedPartnerSlot {
   bounceColorUniform: { value: THREE.Color };
   depthMapUniform: { value: THREE.Texture };
   reliefDepthUniform: { value: number };
+  neckPivotYUniform: { value: number };
+  headAnglesUniform: { value: THREE.Vector3 };
+  bodyMotionUniform: { value: THREE.Vector3 };
+  faceExprUniform: { value: THREE.Vector4 };
   blinkUniform: { value: number };
   squintUniform: { value: number };
   glintUniform: { value: number };
@@ -164,10 +190,18 @@ interface MountedPartnerSlot {
   rightEyeUniform: { value: THREE.Vector4 };
   lidSampleUniform: { value: THREE.Vector4 };
   bottomFeatherUniform: { value: number };
-  // Smoothed physical pose state
-  curPitchX: number;
-  curYawDelta: number;
-  curRollZ: number;
+  // Smoothed physical pose state (split torso vs independent neck-hinged head + facial muscles!)
+  curTorsoPitchX: number;
+  curTorsoYawDelta: number;
+  curTorsoRollZ: number;
+  curHeadPitchX: number;
+  curHeadYaw: number;
+  curHeadRollZ: number;
+  curShoulderShrug: number;
+  curBrowLift: number;
+  curJawOpen: number;
+  curSmirk: number;
+  curAsymSquint: number;
   curLiftY: number;
   curLeanZ: number;
   curSquint: number;
@@ -190,7 +224,9 @@ export class LivingPartnerRigManager {
   private readonly proxyGroup = new THREE.Group();
 
   // Shared high-relief sculpted geometry & static materials across all partner switches -> 0 geometry leaks!
-  private readonly bustGeom = buildSculptedBustGeometry(0.58, 0.58, 0.46);
+  private readonly bustGeom = buildSculptedBustGeometry(0.58, 0.58, 0.58);
+  private hoveredRivalTarget: { rivalId: string; slotNormX?: number } | null = null;
+  private latestElapsedSec = 0;
   private readonly contactShadowGeom = new THREE.PlaneGeometry(0.54, 0.22);
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
   private readonly turnCoasterGeom = new THREE.CylinderGeometry(0.036, 0.04, 0.006, 24);
@@ -518,7 +554,21 @@ export class LivingPartnerRigManager {
     if (!slot) return;
     if (opts.blink !== undefined) slot.forcedBlinkOverride = opts.blink;
     if (opts.gaze !== undefined) slot.forcedGazeOverride = opts.gaze;
-    if (opts.posture !== undefined) slot.decisionPosture = opts.posture;
+    if (opts.posture !== undefined) {
+      slot.decisionPosture = opts.posture;
+      slot.impulseKind = opts.posture;
+      slot.impulseTriggeredAtSec = this.latestElapsedSec;
+    }
+  }
+
+  /**
+   * Live interactive cursor/touch tracking: when the player hovers across an opponent's held cards (e.g. Old Maid)
+   * or targets an opponent seat (e.g. Go Fish), that character's eyes & head track the hovered card in real time!
+   */
+  public setHoveredRivalTarget(
+    target: { rivalId: string; slotNormX?: number } | null,
+  ): void {
+    this.hoveredRivalTarget = target ? { ...target } : null;
   }
 
   private resolveCompassHandAnchor(
@@ -622,6 +672,18 @@ export class LivingPartnerRigManager {
     this.proxyGroup.clear();
     const handAnchors = new Map<string, { pos: THREE.Vector3; rotY: number }>();
 
+    // Identify active table focal seat X (speaker or active turn) so idle rivals in 3P/4P naturally watch the action!
+    let focalSeatX: number | null = null;
+    rivals.forEach((rv, rIdx) => {
+      if (rv.isActiveTurn || Boolean(rv.speechSlip?.headline)) {
+        const fp = seatPoses[Math.min(rIdx, Math.max(0, seatPoses.length - 1))];
+        const rc = rv.seatCompass ?? rv.compass;
+        if (rc === 'west') focalSeatX = isPortrait ? -0.34 : -0.50;
+        else if (rc === 'east') focalSeatX = isPortrait ? 0.34 : 0.50;
+        else if (fp) focalSeatX = fp.bustPos[0];
+      }
+    });
+
     rivals.forEach((rival, idx) => {
       const slot = this.slots[idx];
       const fallbackPose = seatPoses[Math.min(idx, seatPoses.length - 1)];
@@ -654,16 +716,50 @@ export class LivingPartnerRigManager {
       slot.activeTellKind = rival.activeTellKind;
       slot.isActiveTurn = rival.isActiveTurn;
       slot.isDeliberatingHeavy = Boolean(rival.isDeliberatingHeavy);
-      slot.hasActiveSpeech = Boolean(rival.speechSlip?.headline);
-      slot.decisionPosture =
+      const speechHeadline = rival.speechSlip?.headline ?? '';
+      slot.hasActiveSpeech = speechHeadline.length > 0;
+      if (speechHeadline && speechHeadline !== slot.lastSpeechHeadline) {
+        slot.lastSpeechHeadline = speechHeadline;
+        let h = 2166136261;
+        for (let ci = 0; ci < speechHeadline.length; ci += 1) {
+          h ^= speechHeadline.charCodeAt(ci);
+          h = Math.imul(h, 16777619);
+        }
+        slot.speechCadenceSeed = (h >>> 0) % 997;
+      } else if (!speechHeadline) {
+        slot.lastSpeechHeadline = '';
+      }
+
+      const resolvedPosture: PartnerDecisionPosture =
         rival.decisionPosture ??
         (rival.isActiveTurn
           ? rival.isDeliberatingHeavy
             ? 'thinking_hard'
             : 'scanning_cards'
-          : rival.speechSlip?.headline
+          : slot.hasActiveSpeech
             ? 'speaking'
             : 'idle');
+
+      const incomingSeq = rival.reactionSeq ?? 0;
+      const isImpulsePosture =
+        resolvedPosture === 'head_shake_deny' ||
+        resolvedPosture === 'celebrate_nod' ||
+        resolvedPosture === 'caught_groan' ||
+        resolvedPosture === 'surprised_jolt' ||
+        resolvedPosture === 'confident_lean' ||
+        resolvedPosture === 'protective_clutch';
+      if (
+        isImpulsePosture &&
+        (incomingSeq !== slot.lastReactionSeq || resolvedPosture !== slot.lastPostureForImpulse)
+      ) {
+        slot.impulseKind = resolvedPosture;
+        slot.impulseTriggeredAtSec = this.latestElapsedSec;
+      }
+      slot.lastReactionSeq = incomingSeq;
+      slot.lastPostureForImpulse = resolvedPosture;
+      slot.decisionPosture = resolvedPosture;
+      slot.socialLookTargetX =
+        focalSeatX !== null && Math.abs(focalSeatX - pose.bustPos[0]) > 0.14 ? focalSeatX : null;
 
       slot.rimColorUniform.value.copy(rimCol);
       slot.bounceColorUniform.value.copy(bounceCol);
@@ -759,7 +855,12 @@ export class LivingPartnerRigManager {
     const rimColorUniform = { value: rimCol.clone() };
     const bounceColorUniform = { value: bounceCol.clone() };
     const depthMapUniform = { value: this.neutralDepthTex as THREE.Texture };
-    const reliefDepthUniform = { value: eyeSpec.reliefDepth };
+    const reliefDepthUniform = { value: eyeSpec.reliefDepth * 1.28 };
+    const eyeMidY0 = 0.5 * (eyeSpec.leftEye[1] + eyeSpec.rightEye[1]);
+    const neckPivotYUniform = { value: Math.max(0.32, eyeMidY0 - 0.235) };
+    const headAnglesUniform = { value: new THREE.Vector3(0, 0, 0) };
+    const bodyMotionUniform = { value: new THREE.Vector3(0, 0, 0) };
+    const faceExprUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
     const blinkUniform = { value: 0.0 };
     const squintUniform = { value: 0.0 };
     const glintUniform = { value: 0.0 };
@@ -788,9 +889,9 @@ export class LivingPartnerRigManager {
     const bustMat = new THREE.MeshStandardMaterial({
       transparent: true,
       alphaTest: 0.16,
-      roughness: 0.68,
+      roughness: 0.65,
       metalness: 0.04,
-      normalScale: new THREE.Vector2(0.58, 0.58),
+      normalScale: new THREE.Vector2(0.68, 0.68),
     });
 
     bustMat.map = this.loadCachedTexture(mascot.bustPath, 'diffuse', (fresh) => {
@@ -809,12 +910,16 @@ export class LivingPartnerRigManager {
       });
     }
 
-    // 2.5D Depth-Sculpted Relief + Anatomical Fur Eyelid Blink/Squint + Proportional Pupil Gaze-Tracking + Parlor Rim/Bounce!
+    // Volumetric 2.5D/3D Rig: Neck-Hinged Head Articulation + Depth Parallax + Facial Muscle Deformers + Wet Corneal Catchlight!
     bustMat.onBeforeCompile = (shader) => {
       shader.uniforms.uWorldRimColor = rimColorUniform;
       shader.uniforms.uTableBounceColor = bounceColorUniform;
       shader.uniforms.uDepthMap = depthMapUniform;
       shader.uniforms.uReliefDepth = reliefDepthUniform;
+      shader.uniforms.uNeckPivotY = neckPivotYUniform;
+      shader.uniforms.uHeadAngles = headAnglesUniform;
+      shader.uniforms.uBodyMotion = bodyMotionUniform;
+      shader.uniforms.uFaceExpr = faceExprUniform;
       shader.uniforms.uBlink = blinkUniform;
       shader.uniforms.uSquint = squintUniform;
       shader.uniforms.uGlint = glintUniform;
@@ -830,12 +935,27 @@ export class LivingPartnerRigManager {
           `#include <common>
            uniform sampler2D uDepthMap;
            uniform float uReliefDepth;
+           uniform float uNeckPivotY;
+           uniform vec3 uHeadAngles;
+           uniform vec3 uBodyMotion;
            varying vec2 vPartnerUv;`,
         )
         .replace(
           '#include <uv_vertex>',
           `#include <uv_vertex>
            vPartnerUv = uv;`,
+        )
+        .replace(
+          '#include <beginnormal_vertex>',
+          `#include <beginnormal_vertex>
+           float headWeightN = smoothstep(uNeckPivotY - 0.045, uNeckPivotY + 0.115, uv.y);
+           vec3 haN = uHeadAngles * headWeightN;
+           float cR = cos(haN.z); float sR = sin(haN.z);
+           objectNormal.xy = mat2(cR, -sR, sR, cR) * objectNormal.xy;
+           float cP = cos(haN.x); float sP = sin(haN.x);
+           objectNormal.yz = mat2(cP, -sP, sP, cP) * objectNormal.yz;
+           float cY = cos(haN.y); float sY = sin(haN.y);
+           objectNormal.xz = mat2(cY, sY, -sY, cY) * objectNormal.xz;`,
         )
         .replace(
           '#include <begin_vertex>',
@@ -845,7 +965,35 @@ export class LivingPartnerRigManager {
                            * smoothstep(0.985, 0.90, uv.x)
                            * smoothstep(0.015, 0.09, uv.y)
                            * smoothstep(0.985, 0.91, uv.y);
-           transformed.z += reliefSample * edgeTaper * uReliefDepth;`,
+           transformed.z += reliefSample * edgeTaper * uReliefDepth;
+
+           // 1. Seated Ribcage Breathing & Expressive Shoulder Shrug (strictly below neck hinge)
+           float chestZone = smoothstep(0.03, 0.22, uv.y) * (1.0 - smoothstep(uNeckPivotY - 0.02, uNeckPivotY + 0.10, uv.y));
+           float shoulderZone = smoothstep(0.14, 0.34, uv.y)
+                              * (1.0 - smoothstep(uNeckPivotY + 0.01, uNeckPivotY + 0.13, uv.y))
+                              * smoothstep(0.05, 0.24, abs(uv.x - 0.5)) * edgeTaper;
+           transformed.z += uBodyMotion.x * 0.016 * chestZone;
+           transformed.y += uBodyMotion.x * 0.008 * chestZone + uBodyMotion.y * shoulderZone;
+
+           // 2. Independent Neck-Hinged Head Articulation around anatomical cervical spine behind the skull (-0.165m Z)
+           //    so pitching/shaking the head projects true 3D spherical cranium travel across the screen!
+           float headWeight = smoothstep(uNeckPivotY - 0.045, uNeckPivotY + 0.115, uv.y);
+           float neckLocalY = (uNeckPivotY - 0.5) * 0.58;
+           vec3 neckPivot = vec3(0.0, neckLocalY, -0.165);
+           vec3 relP = transformed - neckPivot;
+           vec3 ha = uHeadAngles * headWeight;
+
+           float cr = cos(ha.z); float sr = sin(ha.z);
+           relP.xy = mat2(cr, -sr, sr, cr) * relP.xy;
+           float cp = cos(ha.x); float sp = sin(ha.x);
+           relP.yz = mat2(cp, -sp, sp, cp) * relP.yz;
+           float cy = cos(ha.y); float sy = sin(ha.y);
+           relP.xz = mat2(cy, sy, -sy, cy) * relP.xz;
+
+           transformed = neckPivot + relP;
+           // Nose/muzzle & brow ridge parallax across cheeks when head turns or nods
+           transformed.x += sin(uHeadAngles.y) * reliefSample * 0.042 * headWeight * edgeTaper;
+           transformed.y -= sin(uHeadAngles.x) * reliefSample * 0.028 * headWeight * edgeTaper;`,
         );
 
       shader.fragmentShader = shader.fragmentShader
@@ -854,6 +1002,8 @@ export class LivingPartnerRigManager {
           `#include <common>
            uniform vec3 uWorldRimColor;
            uniform vec3 uTableBounceColor;
+           uniform float uNeckPivotY;
+           uniform vec4 uFaceExpr;
            uniform float uBlink;
            uniform float uSquint;
            uniform float uGlint;
@@ -884,24 +1034,32 @@ export class LivingPartnerRigManager {
                // 1. Live Iris / Pupil Gaze Shift inside open eyeball
                float rawR = length(d);
                if (rawR < 0.88) {
-                 float pupilWeight = 1.0 - smoothstep(0.30, 0.86, rawR);
-                 vec2 gazeUv = uv - gazeNorm * eyeSpec.zw * pupilWeight;
+                 float pupilWeight = 1.0 - smoothstep(0.28, 0.86, rawR);
+                 vec2 gazeUv = uv - gazeNorm * eyeSpec.zw * pupilWeight * 1.14;
                  vec4 shifted = texture2D(tex, gazeUv);
-                 baseCol.rgb = mix(baseCol.rgb, shifted.rgb, pupilWeight * 0.92);
+                 baseCol.rgb = mix(baseCol.rgb, shifted.rgb, pupilWeight * 0.94);
                }
 
-               // 2. True 2D Fur-Patch Eyelid Translation + Curved Pixar Eyelash Crease
+               // 2. True 2D Fur-Patch Eyelid Translation + Curved Eyelash Crease
                float arch = (1.0 - clamp(d.x * d.x, 0.0, 1.0)) * 0.25;
-               float upperClose = clamp(blinkAmt * 1.04 + squintAmt * 0.50, 0.0, 1.04);
+               float upperClose = clamp(blinkAmt * 1.04 + squintAmt * 0.52, 0.0, 1.04);
                float lidLineY = mix(1.14 + arch, -0.62 - arch * 0.22, upperClose);
 
-               float lowerClose = clamp(blinkAmt * 0.34 + squintAmt * 0.44, 0.0, 0.68);
-               float lowerLineY = -1.08 + lowerClose * 0.74;
+               float lowerClose = clamp(blinkAmt * 0.34 + squintAmt * 0.46, 0.0, 0.70);
+               float lowerLineY = -1.08 + lowerClose * 0.76;
 
                float upperCov = smoothstep(lidLineY - 0.14, lidLineY + 0.06, d.y);
                float lowerCov = 1.0 - smoothstep(lowerLineY - 0.06, lowerLineY + 0.14, d.y);
                float socketMask = 1.0 - smoothstep(0.74, 1.08, r);
                float lidMask = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask;
+
+               // Living wet corneal specular catchlight inside open eye aperture
+               if (rawR < 0.82 && lidMask < 0.75) {
+                 vec2 catchCenter = vec2(-0.24, 0.28) + gazeNorm * 0.34;
+                 float catchDist = length(d - catchCenter);
+                 float catchDot = (1.0 - smoothstep(0.055, 0.175, catchDist)) * (1.0 - lidMask);
+                 baseCol.rgb += vec3(1.0, 0.98, 0.91) * catchDot * 0.32;
+               }
 
                if (lidMask > 0.005) {
                  vec2 furPatchUv = vec2(
@@ -929,9 +1087,56 @@ export class LivingPartnerRigManager {
         .replace(
           '#include <map_fragment>',
           `#ifdef USE_MAP
-             vec4 sampledDiffuseColor = texture2D(map, vPartnerUv);
-             evalPartnerEye(vPartnerUv, uLeftEye, uLidSample.x, uLidSample.y, uBlink, uSquint, uGazeNorm, map, sampledDiffuseColor);
-             evalPartnerEye(vPartnerUv, uRightEye, uLidSample.x, uLidSample.y, uBlink, uSquint, uGazeNorm, map, sampledDiffuseColor);
+             // 2.5D Facial Muscle UV Deformer (Brows, Syllabic Jaw/Muzzle Speech, Cheek Smirk/Frown — strictly bounded above collar!)
+             vec2 faceUv = vPartnerUv;
+             vec2 eyeMid = 0.5 * (uLeftEye.xy + uRightEye.xy);
+             float eyeSpan = max(0.11, abs(uRightEye.x - uLeftEye.x));
+             float interiorGuard = smoothstep(0.08, 0.20, vPartnerUv.x)
+                                 * smoothstep(0.92, 0.80, vPartnerUv.x)
+                                 * smoothstep(0.08, 0.18, vPartnerUv.y)
+                                 * smoothstep(0.94, 0.84, vPartnerUv.y);
+             float aboveCollar = smoothstep(uNeckPivotY + 0.028, uNeckPivotY + 0.090, vPartnerUv.y)
+                               * (1.0 - smoothstep(eyeMid.y - eyeSpan * 0.22, eyeMid.y - eyeSpan * 0.06, vPartnerUv.y))
+                               * interiorGuard;
+
+             // Brow arch / furrow
+             vec2 lBrowD = (vPartnerUv - (uLeftEye.xy + vec2(0.0, uLeftEye.w * 1.75))) / max(vec2(0.01), vec2(uLeftEye.z * 1.85, uLeftEye.w * 1.25));
+             vec2 rBrowD = (vPartnerUv - (uRightEye.xy + vec2(0.0, uRightEye.w * 1.75))) / max(vec2(0.01), vec2(uRightEye.z * 1.85, uRightEye.w * 1.25));
+             float lBrowM = exp(-dot(lBrowD, lBrowD)) * interiorGuard;
+             float rBrowM = exp(-dot(rBrowD, rBrowD)) * interiorGuard;
+             float lBrowLift = uFaceExpr.x - uFaceExpr.w * 0.42;
+             float rBrowLift = uFaceExpr.x + uFaceExpr.w * 0.42;
+             faceUv.y -= (lBrowM * lBrowLift + rBrowM * rBrowLift) * 0.0135;
+             float furrowIn = max(0.0, -uFaceExpr.x);
+             faceUv.x += sign(vPartnerUv.x - eyeMid.x) * furrowIn * (lBrowM + rBrowM) * 0.0045;
+
+             // Syllabic Jaw / Lower-Muzzle Speech Articulation
+             vec2 jawC = vec2(eyeMid.x, eyeMid.y - eyeSpan * 0.78);
+             vec2 jawD = (vPartnerUv - jawC) / vec2(eyeSpan * 0.62, eyeSpan * 0.44);
+             float jawM = exp(-dot(jawD, jawD)) * aboveCollar;
+             faceUv.y -= uFaceExpr.y * jawM * 0.0165;
+             faceUv.x += (vPartnerUv.x - eyeMid.x) * uFaceExpr.y * jawM * 0.048;
+
+             // Cheek / Whisker-Pad Smirk or Frown
+             vec2 lCheekD = (vPartnerUv - vec2(uLeftEye.x - uLeftEye.z * 0.52, eyeMid.y - eyeSpan * 0.48)) / vec2(eyeSpan * 0.42, eyeSpan * 0.34);
+             vec2 rCheekD = (vPartnerUv - vec2(uRightEye.x + uRightEye.z * 0.52, eyeMid.y - eyeSpan * 0.48)) / vec2(eyeSpan * 0.42, eyeSpan * 0.34);
+             float cheekM = (exp(-dot(lCheekD, lCheekD)) + exp(-dot(rCheekD, rCheekD))) * aboveCollar;
+             faceUv.y -= uFaceExpr.z * cheekM * 0.011;
+
+             vec4 sampledDiffuseColor = texture2D(map, faceUv);
+
+             // Subtle furrow crease & muzzle syllable shadow for lifelike depth
+             vec2 bridgeD = (vPartnerUv - vec2(eyeMid.x, eyeMid.y + eyeSpan * 0.18)) / vec2(eyeSpan * 0.24, eyeSpan * 0.20);
+             float bridgeShade = exp(-dot(bridgeD, bridgeD)) * furrowIn * 0.11;
+             vec2 lipD = (vPartnerUv - vec2(eyeMid.x, eyeMid.y - eyeSpan * 0.62)) / vec2(eyeSpan * 0.36, eyeSpan * 0.12);
+             float lipShade = exp(-dot(lipD, lipD)) * uFaceExpr.y * aboveCollar * 0.14;
+             sampledDiffuseColor.rgb *= (1.0 - bridgeShade - lipShade);
+
+             float lSq = clamp(uSquint + max(0.0, uFaceExpr.w * 0.48), 0.0, 0.90);
+             float rSq = clamp(uSquint + max(0.0, -uFaceExpr.w * 0.48), 0.0, 0.90);
+             evalPartnerEye(faceUv, uLeftEye, uLidSample.x, uLidSample.y, uBlink, lSq, uGazeNorm, map, sampledDiffuseColor);
+             evalPartnerEye(faceUv, uRightEye, uLidSample.x, uLidSample.y, uBlink, rSq, uGazeNorm, map, sampledDiffuseColor);
+
              // Soft bottom waist/table-rail blend so lower edge never shows a harsh horizontal cut
              float waistFade = smoothstep(uBottomFeatherV - 0.004, uBottomFeatherV + 0.020, vPartnerUv.y);
              sampledDiffuseColor.a *= waistFade;
@@ -1011,6 +1216,13 @@ export class LivingPartnerRigManager {
       cookbookStackGroup,
       activeTellKind: rival.activeTellKind,
       decisionPosture: rival.decisionPosture ?? 'idle',
+      lastReactionSeq: rival.reactionSeq ?? 0,
+      lastPostureForImpulse: rival.decisionPosture ?? 'idle',
+      impulseKind: 'idle',
+      impulseTriggeredAtSec: -10,
+      speechCadenceSeed: index * 131 + 17,
+      lastSpeechHeadline: rival.speechSlip?.headline ?? '',
+      socialLookTargetX: null,
       isDeliberatingHeavy: Boolean(rival.isDeliberatingHeavy),
       isActiveTurn: rival.isActiveTurn,
       hasActiveSpeech: Boolean(rival.speechSlip?.headline),
@@ -1018,6 +1230,10 @@ export class LivingPartnerRigManager {
       bounceColorUniform,
       depthMapUniform,
       reliefDepthUniform,
+      neckPivotYUniform,
+      headAnglesUniform,
+      bodyMotionUniform,
+      faceExprUniform,
       blinkUniform,
       squintUniform,
       glintUniform,
@@ -1026,9 +1242,17 @@ export class LivingPartnerRigManager {
       rightEyeUniform,
       lidSampleUniform,
       bottomFeatherUniform,
-      curPitchX: 0,
-      curYawDelta: 0,
-      curRollZ: 0,
+      curTorsoPitchX: 0,
+      curTorsoYawDelta: 0,
+      curTorsoRollZ: 0,
+      curHeadPitchX: 0,
+      curHeadYaw: 0,
+      curHeadRollZ: 0,
+      curShoulderShrug: 0,
+      curBrowLift: 0,
+      curJawOpen: 0,
+      curSmirk: 0,
+      curAsymSquint: 0,
       curLiftY: 0,
       curLeanZ: 0,
       curSquint: 0,
@@ -1048,140 +1272,321 @@ export class LivingPartnerRigManager {
   }
 
   public update(elapsedSec: number, deltaSec = 1 / 60, cameraPos?: THREE.Vector3): void {
+    this.latestElapsedSec = elapsedSec;
     if (!this.root.visible || this.slots.length === 0) return;
-    const smoothLerp = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, deltaSec)) * 7.8);
+    const clampedDt = Math.min(0.1, Math.max(0.001, deltaSec));
+    const torsoLerp = 1 - Math.exp(-clampedDt * 8.2);
+    const headLerp = 1 - Math.exp(-clampedDt * 22.0);
+    const exprLerp = 1 - Math.exp(-clampedDt * 18.0);
 
     for (const slot of this.slots) {
       const eyeSpec = MASCOT_EYE_RIGS[slot.mascotId];
-      const breathFreq =
-        slot.mascotId === 'aldous' || slot.mascotId === 'bramwell' ? 1.32 : 1.74;
-      const breath = Math.sin(elapsedSec * breathFreq + slot.breathPhaseOffset);
-      slot.bustMesh.scale.set(1.0 + breath * 0.008, 1.0 + breath * 0.012, 1.0);
+      const isHoveredByHuman = this.hoveredRivalTarget?.rivalId === slot.playerId;
+      const hoveredSlotNormX =
+        isHoveredByHuman && this.hoveredRivalTarget?.slotNormX !== undefined
+          ? this.hoveredRivalTarget.slotNormX
+          : null;
 
-      // Base organic seated micro-motion
-      let targetRollZ = Math.sin(elapsedSec * 0.62 + slot.breathPhaseOffset) * 0.014;
-      let targetPitchX = Math.cos(elapsedSec * 0.48 + slot.breathPhaseOffset) * 0.010;
-      let postureYawMicro = Math.sin(elapsedSec * 0.41 + slot.breathPhaseOffset) * 0.014;
-      let targetLiftY = breath * 0.0025;
+      // Personality-varied respiratory rhythm (freezes slightly when human hovers over their blind cards!)
+      const breathFreq =
+        slot.mascotId === 'aldous' || slot.mascotId === 'bramwell'
+          ? 1.32
+          : slot.mascotId === 'mochi' || slot.mascotId === 'rocco'
+            ? 2.05
+            : 1.68;
+      const breathAmp = isHoveredByHuman ? 0.45 : 1.0;
+      const breath = Math.sin(elapsedSec * breathFreq + slot.breathPhaseOffset) * breathAmp;
+      slot.bustMesh.scale.set(1.0 + breath * 0.011, 1.0 + breath * 0.015, 1.0);
+
+      // Base organic seated torso vs independent head motion
+      let targetTorsoPitchX = Math.cos(elapsedSec * 0.48 + slot.breathPhaseOffset) * 0.012;
+      let targetTorsoRollZ = Math.sin(elapsedSec * 0.56 + slot.breathPhaseOffset) * 0.016;
+      let targetHeadPitchX = Math.cos(elapsedSec * 0.72 + slot.breathPhaseOffset + 0.6) * 0.022;
+      let targetHeadYaw = Math.sin(elapsedSec * 0.52 + slot.breathPhaseOffset) * 0.032;
+      let targetHeadRollZ = Math.sin(elapsedSec * 0.66 + slot.breathPhaseOffset + 1.1) * 0.026;
+      let targetShoulderShrug = Math.max(0, breath) * 0.004;
+      let targetBrowLift = 0;
+      let targetJawOpen = 0;
+      let targetSmirk = 0;
+      let targetAsymSquint =
+        slot.mascotId === 'vesper' ? 0.14 : slot.mascotId === 'rocco' ? -0.10 : 0;
+      let targetLiftY = breath * 0.0055;
       let targetLeanZ = 0;
       let targetSquint = 0;
       let targetGazeX = 0;
       let targetGazeY = 0;
       let glint = 0;
 
-      // Camera-locked 2.5D bas-relief presence: align 90% with live camera sightline so turning sideways
-      // or sitting at West/East seats NEVER exposes a flat paper-cutout edge or shears the depth-map nose!
+      // Grounded Sideways Presence: keep torso & shoulders seated squarely in the chair (max 28% subtle torso angle)
+      // while the independent neck-hinged head & eyes turn naturally to watch you across camera orbits!
       let camSightAzimuth = slot.basePose.rotY;
       if (cameraPos) {
         const dxCam = cameraPos.x - slot.basePose.bustPos[0];
         const dzCam = Math.max(0.55, cameraPos.z - slot.basePose.bustPos[2]);
         camSightAzimuth = Math.atan2(dxCam, dzCam);
       }
-      const baseCameraAlignDelta =
-        THREE.MathUtils.lerp(slot.basePose.rotY, camSightAzimuth, 0.90) - slot.basePose.rotY;
+      const rawCamDelta = camSightAzimuth - slot.basePose.rotY;
+      const seatedTorsoCameraDelta = THREE.MathUtils.clamp(rawCamDelta * 0.30, -0.24, 0.24);
+      const headToCameraCompensation = THREE.MathUtils.clamp(
+        (rawCamDelta - seatedTorsoCameraDelta) * 0.52,
+        -0.24,
+        0.24,
+      );
+      targetHeadYaw += headToCameraCompensation;
 
-      // 1. Human Decision & Reaction Posture Choreography
-      const posture = slot.decisionPosture;
-      if (posture === 'thinking_hard' || posture === 'hesitating') {
-        // Multi-beat human deliberation cycle: study cards down-left -> study down-right -> brief glance UP at player/table!
-        const cycle = (elapsedSec * 0.62 + slot.breathPhaseOffset) % 3.2;
-        const glancingUp = cycle > 2.35 && cycle < 2.95;
-        targetPitchX = glancingUp ? 0.02 : 0.135;
-        targetRollZ += Math.sin(elapsedSec * 1.15 + slot.breathPhaseOffset) * 0.068;
-        targetLeanZ = 0.026;
-        targetSquint = glancingUp ? 0.16 : 0.34;
-        targetGazeX = glancingUp
-          ? 0.0
-          : Math.sin(elapsedSec * 2.25 + slot.breathPhaseOffset) * 0.30;
-        targetGazeY = glancingUp ? 0.02 : -0.34;
+      // 1. Live Interactive Cursor / Finger Tracking (Old Maid card-pluck suspense & Go Fish direct targeting!)
+      const posture = isHoveredByHuman && hoveredSlotNormX !== null ? 'nervous_watch' : slot.decisionPosture;
+      const impulseAge = Math.max(0, elapsedSec - slot.impulseTriggeredAtSec);
+
+      if (posture === 'nervous_watch') {
+        const normX = hoveredSlotNormX ?? 0;
+        const isCrafty = slot.mascotId === 'vesper' || slot.mascotId === 'rocco';
+        targetTorsoPitchX = -0.025;
+        targetLeanZ = -0.022;
+        targetShoulderShrug = 0.012;
+        targetHeadPitchX = 0.11;
+        targetHeadYaw += normX * 0.19;
+        targetHeadRollZ += normX * -0.075;
+        targetGazeX = THREE.MathUtils.clamp(normX * 0.56, -0.44, 0.44);
+        targetGazeY = -0.34;
+        targetBrowLift = isCrafty ? 0.25 : -0.35;
+        targetSmirk = isCrafty ? 0.45 : -0.25;
+        targetSquint = isCrafty ? 0.24 : 0.12;
+        targetAsymSquint = isCrafty ? 0.42 : 0.0;
+      } else if (posture === 'thinking_hard' || posture === 'hesitating') {
+        // Multi-beat human deliberation cycle: tilt head down & sweep across cards -> glance UP sharply at player/table!
+        const cycle = (elapsedSec * 0.72 + slot.breathPhaseOffset) % 3.0;
+        const glancingUp = cycle > 2.15 && cycle < 2.78;
+        const scanWave = Math.sin(elapsedSec * 2.4 + slot.breathPhaseOffset);
+        targetTorsoPitchX = 0.035;
+        targetLeanZ = 0.038;
+        targetHeadPitchX = glancingUp ? -0.015 : 0.175;
+        targetHeadYaw += glancingUp ? 0.0 : scanWave * 0.135;
+        targetHeadRollZ = Math.sin(elapsedSec * 1.25 + slot.breathPhaseOffset) * 0.095;
+        targetBrowLift = glancingUp ? 0.22 : -0.58;
+        targetSquint = glancingUp ? 0.14 : 0.36;
+        targetAsymSquint += glancingUp ? 0.28 : 0.12;
+        targetGazeX = glancingUp ? 0.0 : scanWave * 0.38;
+        targetGazeY = glancingUp ? 0.04 : -0.38;
       } else if (posture === 'scanning_cards') {
-        targetPitchX = 0.105;
-        targetLeanZ = 0.016;
-        targetSquint = 0.16;
-        targetGazeX = Math.sin(elapsedSec * 2.6 + slot.breathPhaseOffset) * 0.26;
-        targetGazeY = -0.30;
-      } else if (posture === 'speaking' || posture === 'confident_lean') {
-        targetPitchX = -0.028 + Math.sin(elapsedSec * 5.2) * 0.016;
-        targetRollZ += Math.cos(elapsedSec * 3.4) * 0.024;
-        targetLeanZ = 0.022;
-        targetLiftY += 0.005;
+        const scanWave = Math.sin(elapsedSec * 2.85 + slot.breathPhaseOffset);
+        targetTorsoPitchX = 0.022;
+        targetLeanZ = 0.024;
+        targetHeadPitchX = 0.135;
+        targetHeadYaw += scanWave * 0.115;
+        targetHeadRollZ = scanWave * -0.055;
+        targetBrowLift = -0.32;
+        targetSquint = 0.18;
+        targetGazeX = scanWave * 0.34;
+        targetGazeY = -0.34;
+      } else if (posture === 'head_shake_deny') {
+        // Unmistakable 3-beat side-to-side "Nope — Go Fish!" head shake + protective lean-back & wry smirk!
+        const env = impulseAge < 1.55 ? Math.exp(-impulseAge * 1.35) : 0.12;
+        const shakeWave = Math.sin(impulseAge * 9.8);
+        targetLeanZ = -0.028 * env;
+        targetShoulderShrug = 0.018 * Math.sin(Math.min(1, impulseAge / 0.55) * Math.PI);
+        targetHeadYaw += shakeWave * 0.255 * env;
+        targetHeadRollZ += shakeWave * 0.075 * env;
+        targetHeadPitchX = -0.025;
+        targetBrowLift = 0.32;
+        targetSmirk = 0.68;
+        targetAsymSquint += 0.40;
+        targetSquint = 0.18;
+        targetGazeX = -shakeWave * 0.22 * env;
+        targetGazeY = 0.02;
+      } else if (posture === 'celebrate_nod' || posture === 'confident_lean') {
+        // Energetic forward table lean + crisp double-nod + proud smirk!
+        const nodEnv = impulseAge < 1.45 ? Math.exp(-impulseAge * 1.55) : 0.0;
+        const nodBounce = Math.abs(Math.sin(impulseAge * 8.4)) * nodEnv;
+        targetTorsoPitchX = 0.048;
+        targetLeanZ = 0.056;
+        targetLiftY += 0.022 + nodBounce * 0.018;
+        targetHeadPitchX = -0.055 + Math.sin(impulseAge * 8.8) * 0.145 * nodEnv;
+        targetHeadRollZ += Math.sin(elapsedSec * 2.8 + slot.breathPhaseOffset) * 0.065;
+        targetBrowLift = 0.58;
+        targetSmirk = 0.84;
+        targetSquint = 0.14;
+        targetGazeX = 0;
+        targetGazeY = 0.03;
+      } else if (posture === 'surprised_jolt') {
+        // Sharp upright perk + wide eyes + raised brows!
+        const joltEnv = impulseAge < 1.25 ? Math.exp(-impulseAge * 2.2) : 0.15;
+        targetLiftY += 0.028 * joltEnv;
+        targetLeanZ = -0.026 * joltEnv;
+        targetShoulderShrug = 0.014 * joltEnv;
+        targetHeadPitchX = -0.095 * joltEnv;
+        targetBrowLift = 0.88;
+        targetSmirk = -0.22;
+        targetSquint = 0.0;
+        targetGazeX = 0;
+        targetGazeY = 0.06;
+      } else if (posture === 'caught_groan') {
+        // Two-phase physical reaction: 0..0.24s sharp recoil jolt -> 0.24s+ heavy shoulder slump, head drop & brow furrow!
+        if (impulseAge < 0.24) {
+          const p = impulseAge / 0.24;
+          targetLeanZ = -0.034 * Math.sin(p * Math.PI);
+          targetLiftY += 0.016 * (1 - p);
+          targetHeadPitchX = -0.08 * (1 - p);
+          targetBrowLift = 0.55 * (1 - p);
+        } else {
+          const slumpT = Math.min(1, (impulseAge - 0.24) / 0.35);
+          const tiltSign = slot.breathPhaseOffset % 2 > 1 ? 1 : -1;
+          targetTorsoPitchX = 0.055 * slumpT;
+          targetTorsoRollZ = -0.042 * tiltSign * slumpT;
+          targetLiftY -= 0.026 * slumpT;
+          targetLeanZ = -0.012 * slumpT;
+          targetShoulderShrug = -0.010 * slumpT;
+          targetHeadPitchX = 0.195 * slumpT;
+          targetHeadRollZ = -0.115 * tiltSign * slumpT;
+          targetHeadYaw += Math.sin(impulseAge * 7.5) * 0.075 * Math.exp(-(impulseAge - 0.24) * 1.9);
+          targetBrowLift = -0.78 * slumpT;
+          targetSmirk = -0.68 * slumpT;
+          targetSquint = 0.34 * slumpT;
+          targetGazeY = -0.34 * slumpT;
+        }
+      } else if (posture === 'protective_clutch') {
+        targetLeanZ = -0.028;
+        targetShoulderShrug = 0.010;
+        targetHeadPitchX = 0.065;
+        targetBrowLift = -0.38;
+        targetSquint = 0.28;
+        targetAsymSquint += 0.25;
+        targetGazeY = -0.10;
+      } else if (posture === 'speaking') {
+        targetTorsoPitchX = 0.022;
+        targetLeanZ = 0.032;
+        targetLiftY += 0.008;
+        targetHeadPitchX = -0.032 + Math.sin(elapsedSec * 5.8 + slot.speechCadenceSeed) * 0.058;
+        targetHeadYaw += Math.sin(elapsedSec * 3.1 + slot.speechCadenceSeed) * 0.072;
+        targetHeadRollZ += Math.cos(elapsedSec * 3.6 + slot.speechCadenceSeed) * 0.052;
+        targetBrowLift = 0.28 + Math.sin(elapsedSec * 4.4) * 0.18;
+        targetSmirk = 0.36;
         targetGazeX = 0;
         targetGazeY = 0.02;
-      } else if (posture === 'surprised_jolt') {
-        targetPitchX = -0.055;
-        targetLiftY += 0.016;
-        targetLeanZ = -0.012;
-        targetSquint = 0;
-        targetGazeY = 0.04;
-      } else if (posture === 'caught_groan') {
-        targetPitchX = 0.145;
-        targetLiftY -= 0.012;
-        targetRollZ -= 0.05;
-        targetSquint = 0.28;
-        targetGazeY = -0.28;
       } else {
-        // Natural human idle attention cycle: alternate between making eye contact, watching center cards, and glancing across seats
-        const attentionBeat = (elapsedSec * 0.38 + slot.breathPhaseOffset * 1.3) % 4.0;
-        if (attentionBeat < 1.55) {
-          // Looking straight across the table at YOU
-          targetGazeX = 0;
-          targetGazeY = 0.01;
-        } else if (attentionBeat < 2.85) {
-          // Glancing down at their own card fan / center felt
-          targetPitchX += 0.045;
-          targetGazeX = Math.sin(elapsedSec * 1.1 + slot.breathPhaseOffset) * 0.14;
-          targetGazeY = -0.22;
+        // Natural human idle attention + 3P/4P Cross-Table Social Gaze:
+        // When another opponent across the table is actively playing or speaking, watch THEM!
+        if (slot.socialLookTargetX !== null) {
+          const dxPeer = THREE.MathUtils.clamp(
+            slot.socialLookTargetX - slot.basePose.bustPos[0],
+            -0.9,
+            0.9,
+          );
+          targetHeadYaw += dxPeer * 0.24;
+          targetHeadPitchX += 0.02;
+          targetGazeX = THREE.MathUtils.clamp(dxPeer * 0.42, -0.36, 0.36);
+          targetGazeY = -0.04;
+          targetBrowLift = 0.10;
         } else {
-          // Glancing toward another seat across the table
-          const lookSide = slot.basePose.bustPos[0] < -0.1 ? 0.24 : slot.basePose.bustPos[0] > 0.1 ? -0.24 : Math.sin(elapsedSec * 0.7) * 0.22;
-          targetGazeX = lookSide;
-          targetGazeY = -0.06;
-          postureYawMicro += lookSide * 0.08;
+          const attentionBeat = (elapsedSec * 0.42 + slot.breathPhaseOffset * 1.3) % 4.4;
+          if (attentionBeat < 1.8) {
+            // Making direct eye contact with YOU across the felt
+            targetGazeX = 0;
+            targetGazeY = 0.02;
+            targetBrowLift = 0.08;
+          } else if (attentionBeat < 3.15) {
+            // Checking their own held card fan & center baize
+            targetHeadPitchX += 0.095;
+            targetHeadRollZ += 0.038;
+            targetGazeX = Math.sin(elapsedSec * 1.35 + slot.breathPhaseOffset) * 0.20;
+            targetGazeY = -0.28;
+          } else {
+            // Subtle parlor glance across the table rail
+            const lookSide =
+              slot.basePose.bustPos[0] < -0.1
+                ? 0.26
+                : slot.basePose.bustPos[0] > 0.1
+                  ? -0.26
+                  : Math.sin(elapsedSec * 0.85 + slot.breathPhaseOffset) * 0.22;
+            targetGazeX = lookSide;
+            targetGazeY = -0.06;
+            targetHeadYaw += lookSide * 0.18;
+          }
         }
       }
 
-      // 2. Signature Species Tells layered cleanly over posture
-      if (slot.activeTellKind === 'pair_bounce') {
-        targetLiftY += Math.abs(Math.sin(elapsedSec * 6.2)) * 0.015;
-        targetRollZ += Math.sin(elapsedSec * 6.2) * 0.052;
-      } else if (slot.activeTellKind === 'tilt_peek') {
-        targetPitchX += 0.075;
-        targetRollZ += 0.055;
-        targetGazeY = -0.32;
-      } else if (slot.activeTellKind === 'nervous_jitter') {
-        targetRollZ = 0.18 + Math.sin(elapsedSec * 8.4) * 0.018;
-        targetSquint = Math.max(targetSquint, 0.22);
-      } else if (slot.activeTellKind === 'glint_pulse') {
-        glint = (elapsedSec * 0.85) % 1.0;
-        targetPitchX -= 0.025;
-      } else if (slot.activeTellKind === 'decoy_shift') {
-        postureYawMicro += Math.sin(elapsedSec * 3.0) * 0.055;
-        targetRollZ -= 0.045;
-        targetGazeX = Math.sin(elapsedSec * 3.0) * 0.26;
+      // 2. Syllabic Jaw / Muzzle Articulation whenever this character has an active spoken line!
+      if (slot.hasActiveSpeech) {
+        const sPhase = elapsedSec * 9.4 + slot.speechCadenceSeed * 0.17;
+        const wordGate = Math.max(0, Math.sin(elapsedSec * 2.9 + slot.speechCadenceSeed * 0.07) + 0.35);
+        const syllabic =
+          Math.pow(Math.max(0, Math.sin(sPhase) * 0.65 + Math.sin(sPhase * 1.73) * 0.35), 1.25) *
+          Math.min(1.0, wordGate);
+        targetJawOpen = THREE.MathUtils.clamp(syllabic * 0.92, 0, 1);
+        // Layer natural conversational head cadence even if posture is a reaction impulse
+        if (posture !== 'speaking') {
+          targetHeadPitchX += Math.sin(sPhase * 0.6) * 0.032;
+        }
       }
 
-      const targetYawDelta =
-        baseCameraAlignDelta + THREE.MathUtils.clamp(postureYawMicro, -0.065, 0.065);
+      // 3. Signature Species Tells layered cleanly over posture
+      if (slot.activeTellKind === 'pair_bounce') {
+        targetLiftY += Math.abs(Math.sin(elapsedSec * 6.4)) * 0.022;
+        targetHeadRollZ += Math.sin(elapsedSec * 6.4) * 0.078;
+        targetBrowLift = Math.max(targetBrowLift, 0.38);
+        targetSmirk = Math.max(targetSmirk, 0.45);
+      } else if (slot.activeTellKind === 'tilt_peek') {
+        targetHeadPitchX += 0.11;
+        targetHeadRollZ += 0.088;
+        targetGazeY = -0.36;
+      } else if (slot.activeTellKind === 'nervous_jitter') {
+        targetTorsoRollZ += 0.06;
+        targetHeadRollZ = 0.15 + Math.sin(elapsedSec * 9.2) * 0.032;
+        targetShoulderShrug += 0.012;
+        targetSquint = Math.max(targetSquint, 0.28);
+        targetBrowLift = Math.min(targetBrowLift, -0.35);
+      } else if (slot.activeTellKind === 'glint_pulse') {
+        glint = (elapsedSec * 0.85) % 1.0;
+        targetHeadPitchX -= 0.038;
+        targetAsymSquint += 0.35;
+        targetSmirk = Math.max(targetSmirk, 0.48);
+      } else if (slot.activeTellKind === 'decoy_shift') {
+        targetHeadYaw += Math.sin(elapsedSec * 3.2) * 0.11;
+        targetHeadRollZ -= 0.065;
+        targetGazeX = Math.sin(elapsedSec * 3.2) * 0.32;
+        targetSmirk = Math.max(targetSmirk, 0.32);
+      }
 
       if (slot.forcedGazeOverride) {
         targetGazeX = slot.forcedGazeOverride[0];
         targetGazeY = slot.forcedGazeOverride[1];
       }
 
-      // Smoothly damp every physical degree of freedom
-      slot.curPitchX += (targetPitchX - slot.curPitchX) * smoothLerp;
-      slot.curYawDelta += (targetYawDelta - slot.curYawDelta) * smoothLerp;
-      slot.curRollZ += (targetRollZ - slot.curRollZ) * smoothLerp;
-      slot.curLiftY += (targetLiftY - slot.curLiftY) * smoothLerp;
-      slot.curLeanZ += (targetLeanZ - slot.curLeanZ) * smoothLerp;
-      slot.curSquint += (targetSquint - slot.curSquint) * smoothLerp;
-      slot.curGazeX += (targetGazeX - slot.curGazeX) * (1 - Math.exp(-deltaSec * 11.5));
-      slot.curGazeY += (targetGazeY - slot.curGazeY) * (1 - Math.exp(-deltaSec * 11.5));
+      targetHeadPitchX = THREE.MathUtils.clamp(targetHeadPitchX, -0.24, 0.26);
+      targetHeadYaw = THREE.MathUtils.clamp(targetHeadYaw, -0.34, 0.34);
+      targetHeadRollZ = THREE.MathUtils.clamp(targetHeadRollZ, -0.22, 0.22);
 
-      const liveYaw = slot.basePose.rotY + slot.curYawDelta;
-      const offAxisRad = Math.abs(liveYaw - camSightAzimuth);
+      // Smoothly damp torso, head, and facial muscles at realistic anatomical speeds
+      slot.curTorsoPitchX += (targetTorsoPitchX - slot.curTorsoPitchX) * torsoLerp;
+      slot.curTorsoYawDelta += (seatedTorsoCameraDelta - slot.curTorsoYawDelta) * torsoLerp;
+      slot.curTorsoRollZ += (targetTorsoRollZ - slot.curTorsoRollZ) * torsoLerp;
+      slot.curHeadPitchX += (targetHeadPitchX - slot.curHeadPitchX) * headLerp;
+      slot.curHeadYaw += (targetHeadYaw - slot.curHeadYaw) * headLerp;
+      slot.curHeadRollZ += (targetHeadRollZ - slot.curHeadRollZ) * headLerp;
+      slot.curShoulderShrug += (targetShoulderShrug - slot.curShoulderShrug) * headLerp;
+      slot.curBrowLift += (targetBrowLift - slot.curBrowLift) * exprLerp;
+      slot.curJawOpen += (targetJawOpen - slot.curJawOpen) * (1 - Math.exp(-clampedDt * 22.0));
+      slot.curSmirk += (targetSmirk - slot.curSmirk) * exprLerp;
+      slot.curAsymSquint += (targetAsymSquint - slot.curAsymSquint) * exprLerp;
+      slot.curLiftY += (targetLiftY - slot.curLiftY) * torsoLerp;
+      slot.curLeanZ += (targetLeanZ - slot.curLeanZ) * torsoLerp;
+      slot.curSquint += (targetSquint - slot.curSquint) * exprLerp;
+      slot.curGazeX += (targetGazeX - slot.curGazeX) * (1 - Math.exp(-clampedDt * 14.0));
+      slot.curGazeY += (targetGazeY - slot.curGazeY) * (1 - Math.exp(-clampedDt * 14.0));
+
+      const liveTorsoYaw = slot.basePose.rotY + slot.curTorsoYawDelta;
+      const offAxisRad = Math.abs(liveTorsoYaw + slot.curHeadYaw * 0.5 - camSightAzimuth);
       slot.reliefDepthUniform.value =
-        eyeSpec.reliefDepth * Math.max(0.68, Math.cos(Math.min(0.65, offAxisRad * 2.1)));
+        eyeSpec.reliefDepth * 1.28 * Math.max(0.74, Math.cos(Math.min(0.62, offAxisRad * 1.45)));
+
+      slot.headAnglesUniform.value.set(slot.curHeadPitchX, slot.curHeadYaw, slot.curHeadRollZ);
+      slot.bodyMotionUniform.value.set(breath, slot.curShoulderShrug, 0);
+      slot.faceExprUniform.value.set(
+        slot.curBrowLift,
+        slot.curJawOpen,
+        slot.curSmirk,
+        slot.curAsymSquint,
+      );
 
       slot.bustPivot.position.set(
         slot.basePose.bustPos[0] + Math.sin(slot.basePose.rotY) * slot.curLeanZ,
@@ -1189,9 +1594,9 @@ export class LivingPartnerRigManager {
         slot.basePose.bustPos[2] + 0.055 + Math.cos(slot.basePose.rotY) * slot.curLeanZ,
       );
       slot.bustPivot.rotation.set(
-        slot.curPitchX,
-        liveYaw,
-        slot.curRollZ,
+        slot.curTorsoPitchX,
+        liveTorsoYaw,
+        slot.curTorsoRollZ,
       );
       slot.glintUniform.value = glint;
       slot.squintUniform.value = slot.curSquint;

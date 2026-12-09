@@ -1559,16 +1559,23 @@ export class ParlorBanterEngine {
     for (let attempt = 0; attempt < 14; attempt += 1) {
       const s = absSeed + attempt * 17;
       const opener = openers[s % openers.length];
-      const includeCloser = (s >> 3) % 3 !== 0; // Vary cadence between crisp 2-beat and full 3-beat sentences!
       const closer = closers[(s >> 4) % closers.length];
-      const sepAfterOpener = /[:—-]$/.test(opener) ? ' ' : ' ';
+      const cadenceStyle = (s >> 3) % 3;
+      const sepAfterOpener = ' ';
       const mid =
         /[:.!—-]$/.test(opener) && opener.endsWith('!')
-          ? `${ obs.core.charAt(0).toUpperCase() }${obs.core.slice(1)}`
+          ? `${obs.core.charAt(0).toUpperCase()}${obs.core.slice(1)}`
           : obs.core;
-      const candidate = includeCloser
-        ? `${opener}${sepAfterOpener}${mid}—${closer}`
-        : `${opener}${sepAfterOpener}${mid}.`;
+      const coreLead = `${obs.core.charAt(0).toUpperCase()}${obs.core.slice(1)}`;
+      // Keep spoken table lines punchy & readable at a single glance (2 crisp clauses max, never 3-clause walls of text!)
+      const candidate =
+        cadenceStyle === 0
+          ? `${opener}${sepAfterOpener}${mid}.`
+          : cadenceStyle === 1
+            ? `${coreLead}—${closer}`
+            : opener.length + mid.length + closer.length <= 96
+              ? `${opener}${sepAfterOpener}${mid}—${closer}`
+              : `${opener}${sepAfterOpener}${mid}!`;
       composed = candidate;
       if (this.rememberLine(candidate)) {
         break;

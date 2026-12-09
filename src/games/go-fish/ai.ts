@@ -137,6 +137,7 @@ export function createCpuMemory(
     handNumber,
     certainRanks: {},
     eliminatedRanks: {},
+    drawsSinceElimination: {},
     remainingByRank: buildInitialRemainingByRank(),
     lastSeenSeq: 0,
     recentTellTurns: {},
@@ -159,12 +160,18 @@ export function cloneCpuMemory(memory: CpuMemory): CpuMemory {
     eliminatedRanks[pid] = { ...rankMap };
   }
 
+  const drawsSinceElimination: NonNullable<CpuMemory['drawsSinceElimination']> = {};
+  for (const [pid, rankMap] of Object.entries(memory.drawsSinceElimination ?? {})) {
+    drawsSinceElimination[pid] = { ...rankMap };
+  }
+
   return {
     ownerId: memory.ownerId,
     difficulty: memory.difficulty,
     handNumber: memory.handNumber,
     certainRanks,
     eliminatedRanks,
+    drawsSinceElimination,
     remainingByRank: { ...memory.remainingByRank },
     lastSeenSeq: memory.lastSeenSeq,
     recentTellTurns: { ...memory.recentTellTurns },
@@ -250,8 +257,14 @@ export function updateCpuMemory(
         if (next.eliminatedRanks[ev.actorId]) {
           delete next.eliminatedRanks[ev.actorId][ev.rank];
         }
+        if (next.drawsSinceElimination?.[ev.actorId]) {
+          delete next.drawsSinceElimination[ev.actorId][ev.rank];
+        }
         next.eliminatedRanks[ev.targetId] ??= {};
         next.eliminatedRanks[ev.targetId][ev.rank] = ev.turnNumber;
+        next.drawsSinceElimination ??= {};
+        next.drawsSinceElimination[ev.targetId] ??= {};
+        next.drawsSinceElimination[ev.targetId][ev.rank] = 0;
         if (next.certainRanks[ev.targetId]) {
           delete next.certainRanks[ev.targetId][ev.rank];
         }
@@ -267,26 +280,37 @@ export function updateCpuMemory(
         if (next.eliminatedRanks[ev.actorId]) {
           delete next.eliminatedRanks[ev.actorId][ev.rank];
         }
+        if (next.drawsSinceElimination?.[ev.actorId]) {
+          delete next.drawsSinceElimination[ev.actorId][ev.rank];
+        }
         next.eliminatedRanks[ev.targetId] ??= {};
         next.eliminatedRanks[ev.targetId][ev.rank] = ev.turnNumber;
+        next.drawsSinceElimination ??= {};
+        next.drawsSinceElimination[ev.targetId] ??= {};
+        next.drawsSinceElimination[ev.targetId][ev.rank] = 0;
         if (next.certainRanks[ev.targetId]) {
           delete next.certainRanks[ev.targetId][ev.rank];
         }
       }
     } else if (ev.kind === 'fish_draw' || ev.kind === 'refill') {
-      // A single Pond draw only weakly dilutes prior eliminations (do NOT wipe total memory!).
-      // Mark eliminations slightly older so Bayesian posterior blends small draw probability instead of blind amnesia.
+      // Keep positive turnObserved intact so cutoffTurn pruning NEVER deletes recent eliminations!
+      // Instead, track exact hidden cards drawn since elimination in drawsSinceElimination.
       const elimMap = next.eliminatedRanks[ev.actorId];
       if (elimMap) {
-        if (ev.kind === 'refill' && (ev.cardsCount ?? 1) >= 3) {
+        const drawnCnt = Math.max(1, ev.cardsCount ?? 1);
+        if (ev.kind === 'refill' && drawnCnt >= 4) {
           next.eliminatedRanks[ev.actorId] = {};
+          if (next.drawsSinceElimination) {
+            next.drawsSinceElimination[ev.actorId] = {};
+          }
         } else {
+          next.drawsSinceElimination ??= {};
+          next.drawsSinceElimination[ev.actorId] ??= {};
+          const drawMap = next.drawsSinceElimination[ev.actorId];
           for (const rk of Object.keys(elimMap)) {
             const r = Number(rk) as Rank;
-            const prevTurn = elimMap[r];
-            if (prevTurn !== undefined) {
-              // Negative turn marks "softened by pond draw" (low ~1/pond chance they drew it)
-              elimMap[r] = prevTurn > 0 ? -prevTurn : prevTurn - 1;
+            if (elimMap[r] !== undefined) {
+              drawMap[r] = (drawMap[r] ?? 0) + drawnCnt;
             }
           }
         }
@@ -330,8 +354,9 @@ export function updateCpuMemory(
     for (const rankKey of Object.keys(map)) {
       const r = Number(rankKey) as Rank;
       const turn = map[r];
-      if (turn === undefined || turn < cutoffTurn) {
+      if (turn === undefined || Math.abs(turn) < cutoffTurn) {
         delete map[r];
+        delete next.drawsSinceElimination?.[pid]?.[r];
       }
     }
   }
@@ -416,6 +441,12 @@ export function evaluatePublicAskCandidates(
   const leaderScore = Math.max(...opponents.map((o) => o.score));
   const candidates: AskCandidate[] = [];
 
+  // Track this actor's own recent missed asks so no opponent ever nags for the exact same rank 3-5x in a row!
+  const myRecentAsks = view.recentHistory.filter(
+    (ev) => ev.actorId === view.myPlayerId && (ev.kind === 'ask_miss' || ev.kind === 'ask_hit'),
+  );
+  const lastThreeOwnAsks = myRecentAsks.slice(-3);
+
   for (const rank of myRanks) {
     const myCount = countInMyHand.get(rank) ?? 1;
     const meldedCount = meldedByRank.get(rank) ?? 0;
@@ -431,6 +462,13 @@ export function evaluatePublicAskCandidates(
       } else {
         const certain = memory.certainRanks[target.id]?.[rank];
         const eliminatedTurn = memory.eliminatedRanks[target.id]?.[rank];
+        const rawDrawsSince = memory.drawsSinceElimination?.[target.id]?.[rank];
+        const drawsSince =
+          rawDrawsSince !== undefined
+            ? rawDrawsSince
+            : eliminatedTurn !== undefined && eliminatedTurn < 0
+              ? 1
+              : 0;
 
         if (certain && memory.difficulty !== 'relaxed') {
           hitProb = Math.min(0.98, 0.80 + 0.18 * certain.confidence);
@@ -438,7 +476,7 @@ export function evaluatePublicAskCandidates(
         } else if (certain && memory.difficulty === 'relaxed') {
           hitProb = 0.74;
           reason = `${target.name} recently asked for ${getRankPluralLabel(rank)}.`;
-        } else if (eliminatedTurn !== undefined && eliminatedTurn > 0) {
+        } else if (eliminatedTurn !== undefined && drawsSince === 0) {
           // Strict elimination: target had zero of this rank and has NOT drawn from the Pond since!
           hitProb = 0.01;
           reason = `${target.name} just confirmed holding zero ${getRankPluralLabel(rank)}.`;
@@ -447,19 +485,23 @@ export function evaluatePublicAskCandidates(
           let poolSize = view.pondCount;
           for (const opp of opponents) {
             const oppElim = memory.eliminatedRanks[opp.id]?.[rank];
-            if (oppElim === undefined || oppElim < 0) {
+            const oppDraws =
+              memory.drawsSinceElimination?.[opp.id]?.[rank] ??
+              (oppElim !== undefined && oppElim < 0 ? 1 : 0);
+            if (oppElim === undefined) {
               poolSize += opp.handCount;
+            } else if (oppDraws > 0) {
+              poolSize += Math.min(opp.handCount, oppDraws);
             }
           }
-          if (eliminatedTurn !== undefined && eliminatedTurn < 0) {
-            // Softened elimination: target missed before, then drew ~1 card from Pond -> small draw-hit chance
-            const drawsSince = Math.max(1, Math.min(3, Math.abs(eliminatedTurn) > 100 ? 1 : 1));
+          if (eliminatedTurn !== undefined && drawsSince > 0) {
+            // Softened elimination: target missed before, then drew `drawsSince` card(s) from Pond -> realistic small draw-hit chance
             hitProb = hypergeometricHitProb(
-              Math.max(1, view.pondCount + drawsSince),
+              Math.max(drawsSince, poolSize),
               unknownOfRank,
-              drawsSince,
+              Math.min(target.handCount, drawsSince),
             );
-            hitProb = Math.max(0.03, Math.min(0.35, hitProb));
+            hitProb = Math.max(0.02, Math.min(0.32, hitProb));
           } else {
             hitProb = hypergeometricHitProb(
               Math.max(target.handCount, poolSize),
@@ -514,6 +556,20 @@ export function evaluatePublicAskCandidates(
 
       const pondWishEv = view.pondCount > 0 ? (1 / Math.max(1, view.pondCount)) * 10 : 0;
       let expectedPoints = hitProb * hitGain + (1 - hitProb) * pondWishEv - infoLeakPenalty;
+
+      // Human-realism anti-nag lock: never re-ask the exact same (target, rank) right after missing when holding other choices,
+      // unless that target publicly revealed holding `rank` since our miss!
+      if (!isKnownTargetHold && (myRanks.length > 1 || opponents.length > 1)) {
+        const recentOwnMiss = lastThreeOwnAsks.find(
+          (ev) => ev.kind === 'ask_miss' && ev.targetId === target.id && ev.rank === rank,
+        );
+        if (recentOwnMiss) {
+          const drawsSinceMiss = memory.drawsSinceElimination?.[target.id]?.[rank] ?? 0;
+          if (drawsSinceMiss < 3) {
+            expectedPoints -= drawsSinceMiss === 0 ? 45 : 32;
+          }
+        }
+      }
 
       // Distinct human personality habits & blindspots (only when mascotId is set; human Coach Hints stay pure EV)
       if (profile) {

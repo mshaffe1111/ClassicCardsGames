@@ -193,7 +193,11 @@ export type PartnerDecisionPosture =
   | 'confident_lean'
   | 'surprised_jolt'
   | 'caught_groan'
-  | 'speaking';
+  | 'speaking'
+  | 'head_shake_deny'
+  | 'celebrate_nod'
+  | 'protective_clutch'
+  | 'nervous_watch';
 
 export interface SeatRankChip {
   label: string; // e.g. "K", "7", "8♦", "Q♠", "♥×3"
@@ -292,6 +296,8 @@ export interface VisualRivalSeat {
     caption?: string;
   };
   decisionPosture?: PartnerDecisionPosture;
+  /** Monotonic impulse token so consecutive physical reactions re-trigger crisp spring motion */
+  reactionSeq?: number;
   isDeliberatingHeavy?: boolean;
   rankChipsPrefix?: string;
   rankChips?: SeatRankChip[];

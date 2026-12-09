@@ -2491,9 +2491,10 @@ export class CardInstancedPool {
       }
     }
 
-    // 5. Rival 3D Card Fans Held Right Over the Far Table Rim
+    // 5. Rival 3D Card Fans Held Right Over the Far Table Rim — Synchronized With Living Character Body Language!
     this.lastRivalSlotPositions.clear();
-    for (const rival of state.rivals) {
+    for (let rIdx = 0; rIdx < state.rivals.length; rIdx += 1) {
+      const rival = state.rivals[rIdx];
       const anchor = this.rivalHandAnchors.get(rival.playerId);
       const inFlightToRival = incomingRivalCounts.get(rival.playerId) ?? 0;
       const visibleHandCount = Math.max(0, rival.handCount - inFlightToRival);
@@ -2501,13 +2502,38 @@ export class CardInstancedPool {
 
       const isBlindPick = Boolean(rival.allowBlindSlotPick);
       const count = Math.min(visibleHandCount, 14);
-      const fanWidth = isBlindPick
+      const posture = rival.decisionPosture ?? 'idle';
+      const isStudyingHand =
+        rival.isActiveTurn ||
+        posture === 'thinking_hard' ||
+        posture === 'hesitating' ||
+        posture === 'scanning_cards';
+      const isGuardingHand =
+        posture === 'head_shake_deny' ||
+        posture === 'protective_clutch' ||
+        (this.hoveredBlindSlot?.rivalId === rival.playerId && isBlindPick);
+      const isGroanDroop = posture === 'caught_groan';
+      const isCelebrateLean = posture === 'celebrate_nod' || posture === 'confident_lean';
+      const isJolted = posture === 'surprised_jolt';
+
+      // Spread fan wider when opponent is studying cards; pull tighter when denying or guarding!
+      const postureSpreadMult = isStudyingHand
+        ? 1.15
+        : isGuardingHand && !isBlindPick
+          ? 0.82
+          : isGroanDroop
+            ? 1.08
+            : 1.0;
+
+      const baseFanWidth = isBlindPick
         ? isPortraitStacks || isShortLandscape
           ? Math.min(0.41, Math.max(0.17, count * 0.051))
           : Math.min(0.575, Math.max(0.2, count * 0.065))
         : isPortraitStacks || isShortLandscape
-          ? Math.min(0.26, Math.max(0.08, count * 0.022))
-          : Math.min(0.35, Math.max(0.09, count * 0.028));
+          ? Math.min(0.27, Math.max(0.085, count * 0.023))
+          : Math.min(0.36, Math.max(0.095, count * 0.029));
+      const fanWidth = baseFanWidth * postureSpreadMult;
+
       const cardScale = isBlindPick
         ? isShortLandscape
           ? 0.78
@@ -2519,11 +2545,45 @@ export class CardInstancedPool {
           : isPortraitStacks
             ? 0.74
             : 0.78;
-      const fanRollSpan = isBlindPick ? 0.525 : 0.42;
+      const fanRollSpan = (isBlindPick ? 0.525 : 0.44) * postureSpreadMult;
       const isNorthAnchor = Math.abs(anchor.pos.x) < 0.18;
       const nowSecForFan = now * 0.001;
-      const activeScanFloat = rival.isActiveTurn
-        ? ((nowSecForFan * (rival.isDeliberatingHeavy ? 1.55 : 2.3)) % Math.max(1, count))
+      const phaseSeed = rIdx * 2.15 + 0.7;
+
+      // Coupled respiratory breath & posture shift on the entire held fan
+      const breathWave = Math.sin(nowSecForFan * 1.68 + phaseSeed);
+      const fanForwardZ = isCelebrateLean
+        ? 0.032
+        : isStudyingHand
+          ? 0.016
+          : isGuardingHand
+            ? -0.026
+            : isJolted
+              ? -0.018
+              : 0.0;
+      const fanBasePitchOffset = isStudyingHand
+        ? 0.13 // tilts cards back toward rival's own eyes so they can inspect them!
+        : isGroanDroop
+          ? -0.19 // slackened forward droop on bad beat / robbed!
+          : isGuardingHand
+            ? 0.09 // protective upright clutch against chest!
+            : isCelebrateLean
+              ? -0.06
+              : 0.0;
+      const fanSwayX =
+        posture === 'head_shake_deny'
+          ? Math.sin(nowSecForFan * 11.5 + phaseSeed) * 0.012
+          : Math.sin(nowSecForFan * 0.75 + phaseSeed) * 0.004;
+      const fanTapBounceY = isCelebrateLean
+        ? Math.abs(Math.sin(nowSecForFan * 6.8 + phaseSeed)) * 0.012
+        : isGroanDroop
+          ? -0.014
+          : isJolted
+            ? 0.016
+            : 0.0;
+
+      const activeScanFloat = isStudyingHand
+        ? ((nowSecForFan * (rival.isDeliberatingHeavy ? 1.65 : 2.45)) % Math.max(1, count))
         : -99;
 
       for (let i = 0; i < count; i += 1) {
@@ -2538,30 +2598,45 @@ export class CardInstancedPool {
         const isHintSlot = rival.hintedBlindSlot === i;
         const isProwledSlot = rival.prowledBlindSlot === i;
 
-        // Subtle human card-fingering lift as an opponent scans across their hand during their turn
-        const scanDist = rival.isActiveTurn ? Math.abs(i - activeScanFloat) : 99;
+        // Visible human card-thumbing & candidate inspection lift as opponent scans across their hand
+        const scanDist = isStudyingHand ? Math.abs(i - activeScanFloat) : 99;
         const thinkingCardPulse =
-          scanDist < 1.1
-            ? Math.cos((scanDist / 1.1) * Math.PI * 0.5) *
-              (rival.isDeliberatingHeavy ? 0.017 : 0.010)
+          scanDist < 1.15
+            ? Math.cos((scanDist / 1.15) * Math.PI * 0.5) *
+              (rival.isDeliberatingHeavy ? 0.028 : 0.018)
             : 0;
+        const thinkingCardTiltZ =
+          scanDist < 1.15
+            ? Math.sin(((i - activeScanFloat) / 1.15) * Math.PI * 0.5) * 0.075
+            : 0;
+        const tellJitterY =
+          isTellSlot && rival.activeTellKind === 'pair_bounce'
+            ? Math.abs(Math.sin(nowSecForFan * 6.4 + i)) * 0.014
+            : isTellSlot && rival.activeTellKind === 'nervous_jitter'
+              ? Math.sin(nowSecForFan * 12.0 + i) * 0.006
+              : 0;
         const breathFanBob =
-          Math.sin(nowSecForFan * 1.7 + i * 0.35) * (rival.isActiveTurn ? 0.0022 : 0.001);
+          breathWave * 0.0045 +
+          Math.sin(nowSecForFan * 1.85 + i * 0.42 + phaseSeed) * (isStudyingHand ? 0.0032 : 0.0016);
 
         const liftY =
-          (isHoveredSlot ? 0.028 : 0) +
-          (isProwledSlot ? 0.026 : 0) +
+          (isHoveredSlot ? 0.030 : 0) +
+          (isProwledSlot ? 0.028 : 0) +
           (isHintSlot ? 0.020 : 0) +
-          (isTellSlot ? 0.012 : 0) +
+          (isTellSlot ? 0.014 : 0) +
           (isBlindPick ? 0.008 : 0) +
           thinkingCardPulse +
+          tellJitterY +
+          fanTapBounceY +
           breathFanBob;
 
         const baseHeightY = isShortLandscape ? 0.044 : 0.075;
+        // Curved inward tabletop arc so cards wrap naturally in two paws rather than a flat picket fence
+        const arcDepthZ = -Math.pow(Math.abs(t) * 1.4, 2) * 0.018 + i * 0.0024 + fanForwardZ;
         const localOffset = new THREE.Vector3(
-          t * fanWidth,
-          baseHeightY + Math.cos(t * 1.6) * 0.012 + liftY,
-          i * 0.0024,
+          t * fanWidth + fanSwayX,
+          baseHeightY + Math.cos(t * 1.65) * 0.014 + liftY,
+          arcDepthZ,
         );
         localOffset.applyAxisAngle(new THREE.Vector3(0, 1, 0), anchor.rotY);
         const worldPos = anchor.pos.clone().add(localOffset);
@@ -2571,9 +2646,9 @@ export class CardInstancedPool {
         this.lastRivalSlotPositions.set(slotKey, worldPos.clone());
 
         const euler = new THREE.Euler(
-          -Math.PI * 0.44,
-          anchor.rotY + Math.PI,
-          t * fanRollSpan,
+          -Math.PI * 0.44 + fanBasePitchOffset,
+          anchor.rotY + Math.PI + t * -0.14,
+          t * fanRollSpan + thinkingCardTiltZ,
           'YXZ',
         );
         const glow: [number, number, number] =

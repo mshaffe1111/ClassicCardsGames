@@ -874,16 +874,15 @@ textarea {
 
 .seat-medallion__pick-badge {
   display: inline-block;
-  margin-left: 4px;
-  padding: 1px 6px;
-  background: linear-gradient(180deg, #f6dc8e 0%, #c89432 100%);
-  border: 1px solid #fff3cc;
-  border-radius: 3px;
-  color: #201202;
+  margin-left: 5px;
+  padding: 0 2px;
+  background: transparent;
+  border: none;
+  color: #ffe39a;
   font-size: 14px;
   font-weight: 800;
   line-height: 1.1;
-  text-shadow: none;
+  text-shadow: 0 2px 6px rgba(6, 2, 0, 0.98), 0 1px 2px rgba(0, 0, 0, 0.99);
 }
 
 @media (max-width: 480px) {
@@ -945,39 +944,39 @@ textarea {
 
 .seat-rank-chip {
   display: inline-block;
-  padding: 0 5px;
-  border-radius: 3px;
-  border: 1px solid #b58d42;
-  background: #fbf3e0;
-  color: #211306;
+  padding: 0 3px;
+  border-radius: 0;
+  border: none;
+  background: transparent;
+  color: #fcf1d8;
   font-family: var(--font-display);
   font-size: 14px;
   font-weight: 800;
   line-height: 1.2;
-  text-shadow: none;
+  text-shadow: 0 2px 6px rgba(6, 2, 0, 0.98), 0 1px 2px rgba(0, 0, 0, 0.99);
 }
 
 .seat-rank-chip--amber,
 .seat-rank-chip.is-new {
-  background: linear-gradient(180deg, #fae29b 0%, #d29d39 100%);
-  border-color: #fff3c4;
-  color: #1f1102;
+  background: transparent;
+  border: none;
+  color: #ffe08a;
 }
 
 .seat-rank-chip--suit_red {
-  color: #9e1b22;
+  color: #ff9c98;
 }
 
 .seat-rank-chip--danger {
-  background: linear-gradient(180deg, #a61f25 0%, #6e1015 100%);
-  border-color: #f4cb6e;
-  color: #fff6e3;
+  background: transparent;
+  border: none;
+  color: #ff8e88;
 }
 
 .seat-rank-chip--more {
-  background: linear-gradient(180deg, #4b311b 0%, #311e10 100%);
-  color: #ffe7ac;
-  border-color: #c89d46;
+  background: transparent;
+  color: #e8c982;
+  border: none;
 }
 
 @media (max-height: 539px) {
@@ -987,65 +986,92 @@ textarea {
   }
 }
 
-/* Friendly Tail-Pointed Parlor Speech Balloons (NEVER parked over character heads!) */
-.seat-medallion__speech {
-  position: relative;
-  margin-top: 6px;
-  max-width: 228px;
-  padding: 7px 12px;
-  background: linear-gradient(180deg, #fff9ec 0%, #f1dfc0 100%);
-  border: 1.5px solid #a87b34;
-  border-radius: 14px;
-  color: #241509;
-  font-family: var(--font-display);
-  font-size: 14px;
-  font-style: normal;
-  font-weight: 700;
-  line-height: 1.24;
-  text-shadow: none;
-  box-shadow: 0 6px 16px rgba(10, 4, 1, 0.44);
+/* Centered, Frameless Parlor Cinema Character Subtitles (Zero off-side yellow boxes, zero button overlap!) */
+@keyframes parlorSubtitleFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.parlor-dialogue-stage {
+  position: fixed;
+  z-index: 6;
+  top: calc(max(8px, var(--safe-top)) + 48px);
+  left: 214px;
+  right: 214px;
+  width: fit-content;
+  max-width: min(520px, calc(100vw - 428px));
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  background: transparent;
+  border: none;
   pointer-events: none;
 }
 
-.seat-medallion__speech::after {
-  content: '';
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  background: #f3e3c6;
-  border-right: 1.5px solid #a87b34;
-  border-bottom: 1.5px solid #a87b34;
-  bottom: -6px;
-  left: 24px;
-  transform: rotate(45deg);
+.parlor-dialogue-stage.has-north {
+  top: calc(max(8px, var(--safe-top)) + 56px);
 }
 
-.seat-medallion__speech--east::after {
-  left: auto;
-  right: 24px;
+.parlor-dialogue-line {
+  padding: 4px 20px 5px;
+  text-align: center;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.28;
+  color: #fff8ea;
+  background: linear-gradient(
+    90deg,
+    rgba(16, 9, 4, 0) 0%,
+    rgba(18, 10, 5, 0.76) 15%,
+    rgba(18, 10, 5, 0.76) 85%,
+    rgba(16, 9, 4, 0) 100%
+  );
+  border: none;
+  box-shadow: none;
+  text-shadow:
+    0 2px 8px rgba(5, 2, 0, 0.98),
+    0 1px 3px rgba(0, 0, 0, 0.99);
+  pointer-events: none;
+  animation: parlorSubtitleFadeIn 180ms ease-out;
 }
 
-@media (min-width: 760px) {
-  .seat-medallion__speech--north {
-    position: absolute;
-    top: 46px;
-    left: calc(50% + 104px);
-    width: max-content;
-    max-width: min(236px, calc(50vw - 118px));
-    margin-top: 0;
-  }
+.parlor-dialogue-line__speaker {
+  color: #f6d379;
+  font-weight: 800;
+  margin-right: 6px;
+  letter-spacing: 0.01em;
+}
 
-  .seat-medallion__speech--north::after {
-    bottom: auto;
-    top: 14px;
-    left: -6px;
-    transform: rotate(135deg);
-  }
+.parlor-dialogue-line--warning .parlor-dialogue-line__speaker {
+  color: #ffb694;
+}
+
+.parlor-dialogue-line__quote {
+  color: #fff9ed;
 }
 
 @media (min-width: 760px) and (max-height: 539px) {
-  .seat-medallion__speech--north {
-    top: 48px;
+  .parlor-dialogue-stage,
+  .parlor-dialogue-stage.has-north {
+    top: calc(max(4px, var(--safe-top)) + 50px);
+    left: 206px;
+    right: 206px;
+    max-width: min(440px, calc(100vw - 412px));
+  }
+
+  .parlor-dialogue-line {
+    padding: 3px 16px 4px;
+    font-size: 14.5px;
+    line-height: 1.22;
   }
 }
 
@@ -1059,83 +1085,30 @@ textarea {
     justify-content: flex-end;
   }
 
-  /* 2P Portrait: North character head occupies center x = 136..252px — keep Rival Sets on open Left flank and Speech Balloon on open Right flank! */
   .seat-medallion-anchor--north:not(.has-side-rivals) .seat-rank-chips {
-    position: fixed;
-    top: calc(max(8px, var(--safe-top)) + 52px);
-    left: max(8px, var(--safe-left));
-    max-width: 122px;
-    margin-top: 0;
+    justify-content: center;
+    max-width: 240px;
   }
 
-  .seat-medallion-anchor--north:not(.has-side-rivals) .seat-medallion__speech--north {
-    position: fixed;
-    top: calc(max(8px, var(--safe-top)) + 52px);
-    right: max(6px, var(--safe-right));
-    left: auto;
-    max-width: 128px;
-    padding: 6px 9px;
-    overflow-wrap: break-word;
-    margin-top: 0;
+  .parlor-dialogue-stage {
+    left: max(12px, var(--safe-left));
+    right: max(12px, var(--safe-right));
+    max-width: calc(100vw - 24px);
+    top: calc(max(8px, var(--safe-top)) + 64px);
   }
 
-  .seat-medallion-anchor--north:not(.has-side-rivals) .seat-medallion__speech--north::after {
-    bottom: auto;
-    top: 16px;
-    left: -6px;
-    right: auto;
-    transform: rotate(135deg);
+  .parlor-dialogue-stage:not(.has-north).has-side-rivals {
+    top: calc(max(8px, var(--safe-top)) + 104px);
   }
 
-  /* 3P Portrait (West + East, no North rival): float speech balloon in the completely open top-center canopy between Home and Camera buttons! */
-  .seat-medallion-anchor--west:not(.has-north) .seat-medallion__speech--west,
-  .seat-medallion-anchor--east:not(.has-north) .seat-medallion__speech--east {
-    position: fixed;
-    top: max(8px, var(--safe-top));
-    left: calc(max(8px, var(--safe-left)) + 50px);
-    right: auto;
-    max-width: calc(100vw - 170px);
-    padding: 5px 10px;
-    margin-top: 0;
+  .parlor-dialogue-stage.has-north.has-side-rivals {
+    top: calc(max(8px, var(--safe-top)) + 122px);
   }
 
-  /* 4P Portrait: North head sits at y >= 156px and West/East heads sit at y >= 186px — float speech balloons cleanly in the open canopy above all 3 heads! */
-  .seat-medallion-anchor--north.has-side-rivals .seat-medallion__speech--north {
-    position: fixed;
-    top: calc(max(8px, var(--safe-top)) + 52px);
-    left: 108px;
-    right: 108px;
-    width: fit-content;
-    max-width: calc(100vw - 216px);
-    margin: 0 auto;
-    padding: 5px 10px;
-    transform: none;
-  }
-
-  .seat-medallion-anchor--north.has-side-rivals .seat-medallion__speech--north::after {
-    left: calc(50% - 5px);
-    bottom: -6px;
-    top: auto;
-    transform: rotate(45deg);
-  }
-
-  .seat-medallion-anchor--west.has-north .seat-medallion__speech--west {
-    position: fixed;
-    top: calc(max(8px, var(--safe-top)) + 108px);
-    left: max(8px, var(--safe-left));
-    max-width: min(176px, calc(100vw - 32px));
-    padding: 5px 10px;
-    margin-top: 0;
-  }
-
-  .seat-medallion-anchor--east.has-north .seat-medallion__speech--east {
-    position: fixed;
-    top: calc(max(8px, var(--safe-top)) + 108px);
-    right: max(8px, var(--safe-right));
-    left: auto;
-    max-width: min(176px, calc(100vw - 32px));
-    padding: 5px 10px;
-    margin-top: 0;
+  .parlor-dialogue-line {
+    padding: 4px 14px 5px;
+    font-size: 14.5px;
+    line-height: 1.25;
   }
 }
 

@@ -914,7 +914,6 @@ export function renderParlorTableChrome(
     const compass: SeatCompass = rival.seatCompass ?? rival.compass ?? 'north';
     const seatMeta = seatByPlayerId.get(rival.playerId);
     const stat = formatSeatStatLine(visual, rival, seatMeta);
-    const showSpeech = activeSpeakerIds.has(rival.playerId) && Boolean(rival.speechSlip?.headline);
     const isDropTarget = visual.gameId === 'go_fish' && rival.isTargetable;
     const seatChipsHtml = renderSeatRankChipsHtml(
       rival.rankChipsPrefix,
@@ -962,16 +961,41 @@ export function renderParlorTableChrome(
           </span>
         </button>
         ${seatChipsHtml}
-        ${
-          showSpeech
-            ? `<div class="seat-medallion__speech seat-medallion__speech--${compass}" data-testid="seat-speech-${compass}">
-                 ${esc(rival.speechSlip!.headline)}
-               </div>`
-            : ''
-        }
       </div>
     `;
   };
+
+  // Centered, Frameless Parlor Cinema Subtitles (replaces off-to-the-side yellow speech boxes!)
+  const activeSpeakingRivals = visual.rivals.filter(
+    (r) => activeSpeakerIds.has(r.playerId) && Boolean(r.speechSlip?.headline),
+  );
+  const dialogueStageHtml =
+    activeSpeakingRivals.length > 0
+      ? `
+        <div
+          class="parlor-dialogue-stage ${hasNorthRival ? 'has-north' : ''} ${hasSideRivals ? 'has-side-rivals' : ''}"
+          data-testid="parlor-dialogue-stage"
+          role="status"
+          aria-live="polite"
+        >
+          ${activeSpeakingRivals
+            .map((rv) => {
+              const spCompass: SeatCompass = rv.seatCompass ?? rv.compass ?? 'north';
+              const tone = rv.speechSlip?.tone ?? 'neutral';
+              return `
+                <div
+                  class="parlor-dialogue-line parlor-dialogue-line--${tone}"
+                  data-testid="seat-speech-${spCompass}"
+                >
+                  <span class="parlor-dialogue-line__speaker">${esc(compactName(rv.name))}:</span>
+                  <span class="parlor-dialogue-line__quote">“${esc(rv.speechSlip!.headline)}”</span>
+                </div>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      : '';
 
   // Crazy Eights Frameless Open-Center 4-Point Radial Diamond Compass (>= 48x48px each petal, open ~108px center window!)
   const wildPetalsHtml = showWildPetals
@@ -1581,6 +1605,8 @@ export function renderParlorTableChrome(
       </button>
 
       ${visual.rivals.map(renderSeatMedallion).join('')}
+
+      ${dialogueStageHtml}
 
       ${wildPetalsHtml}
 
