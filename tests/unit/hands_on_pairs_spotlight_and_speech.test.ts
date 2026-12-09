@@ -341,6 +341,26 @@ describe('Hands-On Card Gameplay, 4-Layer Pair Visibility & Zero-Occlusion Speec
     );
     const ctaText = root.querySelector('[data-testid="console-primary-cta"]')?.textContent ?? '';
     expect(ctaText).toContain('Cap 4th K');
+    // Single-line .seat-medallion must NOT embed seat-chips-* rows; they live inside table-pairs-popover
+    expect(root.querySelector('.seat-medallion [data-testid^="seat-chips-"]')).toBeNull();
+
+    renderParlorTableChrome(
+      root,
+      {
+        visual: afterSlam,
+        stagedCard: null,
+        hoverPreview: null,
+        activePopover: 'pairs',
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+      },
+      noopCallbacks,
+    );
+    expect(
+      root.querySelector('[data-testid="table-pairs-popover"] [data-testid="seat-chips-south"]'),
+    ).not.toBeNull();
 
     const previewK = gf.previewCardAction(kings[3].id);
     expect(previewK?.canCommit).toBe(true);

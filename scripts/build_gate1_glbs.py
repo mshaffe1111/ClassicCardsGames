@@ -807,6 +807,124 @@ class GlbSceneBuilder:
         print(f"Exported {os.path.basename(out_path)}: {os.path.getsize(out_path)/1024:.1f} KB, {len(gltf_nodes)} nodes, {prim_total} draw primitives")
 
 
+def make_ring_strip_geom(r_mid, width=0.0055, y_bot=0.0002, y_top=0.0014, segs=48, angle_offset=0.0):
+    """Builds a closed flat inlaid ring strip with exact thickness and elevation."""
+    r_in = max(0.01, r_mid - width * 0.5)
+    r_out = r_mid + width * 0.5
+    positions = []
+    normals = []
+    uvs = []
+    indices = []
+    for i in range(segs + 1):
+        u = i / segs
+        a = u * math.tau + angle_offset
+        ca, sa = math.cos(a), math.sin(a)
+        # 0: inner bottom, 1: inner top, 2: outer top, 3: outer bottom
+        positions.append([ca * r_in, y_bot, sa * r_in])
+        normals.append([-ca, 0.2, -sa])
+        uvs.append([u, 0.0])
+
+        positions.append([ca * r_in, y_top, sa * r_in])
+        normals.append([0.0, 1.0, 0.0])
+        uvs.append([u, 0.33])
+
+        positions.append([ca * r_out, y_top, sa * r_out])
+        normals.append([0.0, 1.0, 0.0])
+        uvs.append([u, 0.66])
+
+        positions.append([ca * r_out, y_bot, sa * r_out])
+        normals.append([ca, 0.2, sa])
+        uvs.append([u, 1.0])
+
+    for i in range(segs):
+        b0 = i * 4
+        b1 = (i + 1) * 4
+        # Inner wall (0-1)
+        indices.extend([b0 + 0, b0 + 1, b1 + 1, b0 + 0, b1 + 1, b1 + 0])
+        # Top surface (1-2)
+        indices.extend([b0 + 1, b0 + 2, b1 + 2, b0 + 1, b1 + 2, b1 + 1])
+        # Outer wall (2-3)
+        indices.extend([b0 + 2, b0 + 3, b1 + 3, b0 + 2, b1 + 3, b1 + 2])
+
+    return (
+        np.array(positions, dtype=np.float32),
+        np.array(normals, dtype=np.float32),
+        np.array(uvs, dtype=np.float32),
+        np.array(indices, dtype=np.uint32),
+    )
+
+
+def add_rectangular_inlay_dividers(b: GlbSceneBuilder, mat_idx, half_w=0.372, half_d=0.292):
+    """Adds merged physical inlaid divider strips separating Center Well (±0.175 x ±0.120) and 4 Bays."""
+    t = 0.0055
+    sy = 0.0012
+    yc = 0.0008  # y in [0.0002, 0.0014]
+    bevel = 0.00025
+
+    # Center Play Well enclosure (x = ±0.1875, z = ±0.1325)
+    for sz in (-0.1325, 0.1325):
+        b.add_part("inlay_dividers", mat_idx, make_rounded_box_geom(0.3805, sy, t, corner_r=0.0015, bevel=bevel, corner_segs=1, bevel_segs=1, pos=(0.0, yc, sz)))
+    for sx in (-0.1875, 0.1875):
+        b.add_part("inlay_dividers", mat_idx, make_rounded_box_geom(t, sy, 0.2705, corner_r=0.0015, bevel=bevel, corner_segs=1, bevel_segs=1, pos=(sx, yc, 0.0)))
+
+    # North & South Bay side walls (x = ±0.1975, z in ±[0.135 .. half_d])
+    ns_len = max(0.04, half_d - 0.135)
+    ns_cz = 0.135 + ns_len * 0.5
+    for sx in (-0.1975, 0.1975):
+        for sign_z in (-1.0, 1.0):
+            b.add_part("inlay_dividers", mat_idx, make_rounded_box_geom(t, sy, ns_len, corner_r=0.0015, bevel=bevel, corner_segs=1, bevel_segs=1, pos=(sx, yc, sign_z * ns_cz)))
+    for sign_z in (-1.0, 1.0):
+        b.add_part("inlay_dividers", mat_idx, make_rounded_box_geom(0.4005, sy, t, corner_r=0.0015, bevel=bevel, corner_segs=1, bevel_segs=1, pos=(0.0, yc, sign_z * half_d)))
+
+    # West & East Bay side walls (z = ±0.1975, x in ±[0.190 .. half_w])
+    we_len = max(0.04, half_w - 0.190)
+    we_cx = 0.190 + we_len * 0.5
+    for sz in (-0.1975, 0.1975):
+        for sign_x in (-1.0, 1.0):
+            b.add_part("inlay_dividers", mat_idx, make_rounded_box_geom(we_len, sy, t, corner_r=0.0015, bevel=bevel, corner_segs=1, bevel_segs=1, pos=(sign_x * we_cx, yc, sz)))
+    for sign_x in (-1.0, 1.0):
+        b.add_part("inlay_dividers", mat_idx, make_rounded_box_geom(t, sy, 0.4005, corner_r=0.0015, bevel=bevel, corner_segs=1, bevel_segs=1, pos=(sign_x * half_w, yc, 0.0)))
+
+
+def add_circular_inlay_dividers(b: GlbSceneBuilder, mat_idx, inner_r=0.205, outer_r=0.392, segs=48):
+    """Adds merged circular inlaid ring + 4 diagonal ribs separating Center Well and 4 Bays."""
+    t = 0.0055
+    sy = 0.0012
+    yc = 0.0008
+    b.add_part("inlay_dividers", mat_idx, make_ring_strip_geom(inner_r, width=t, y_bot=0.0002, y_top=0.0014, segs=segs))
+    rib_len = max(0.04, outer_r - inner_r)
+    rib_mid = inner_r + rib_len * 0.5
+    for k in range(4):
+        ang = (k + 0.5) * (math.pi * 0.5)
+        rx = math.cos(ang) * rib_mid
+        rz = math.sin(ang) * rib_mid
+        b.add_part(
+            "inlay_dividers",
+            mat_idx,
+            make_rounded_box_geom(rib_len, sy, t, corner_r=0.0015, bevel=0.00025, corner_segs=1, bevel_segs=1, pos=(rx, yc, rz), rot=(0, -ang, 0)),
+        )
+
+
+def add_octagonal_inlay_dividers(b: GlbSceneBuilder, mat_idx, inner_r=0.210, outer_r=0.365):
+    """Adds merged octagonal inlaid ring + 4 diagonal ribs separating Center Well and 4 Bays."""
+    t = 0.0055
+    sy = 0.0012
+    yc = 0.0008
+    b.add_part("inlay_dividers", mat_idx, make_ring_strip_geom(inner_r, width=t, y_bot=0.0002, y_top=0.0014, segs=8, angle_offset=math.pi / 8.0))
+    inner_apothem = inner_r * math.cos(math.pi / 8.0)
+    rib_len = max(0.04, outer_r - inner_apothem)
+    rib_mid = inner_apothem + rib_len * 0.5
+    for k in range(4):
+        ang = (k + 0.5) * (math.pi * 0.5)
+        rx = math.cos(ang) * rib_mid
+        rz = math.sin(ang) * rib_mid
+        b.add_part(
+            "inlay_dividers",
+            mat_idx,
+            make_rounded_box_geom(rib_len, sy, t, corner_r=0.0015, bevel=0.00025, corner_segs=1, bevel_segs=1, pos=(rx, yc, rz), rot=(0, -ang, 0)),
+        )
+
+
 def add_heirloom_diegetic_controls(
     b: GlbSceneBuilder,
     pad_cover_mat,
@@ -816,70 +934,69 @@ def add_heirloom_diegetic_controls(
     pencil_mat,
     chamois_mat,
     glass_mat,
-    pad_pos=(-0.68, 0.02),
-    coin_pos=(0.58, 0.02),
-    pebble_pos=(-0.27, -0.19),
+    pad_pos=(-0.35, 0.25),
+    eraser_pos=(-0.36, 0.16),
+    loupe_pos=(0.36, 0.24),
+    coin_pos=(0.36, -0.24),
+    pebble_pos=(-0.18, -0.12),
     static_table_node=None,
 ):
     """
-    Mounts the 5 interactive diegetic tabletop tools with refined lathed/rounded heirloom craft
-    while merging static non-moving tool bodies into `static_table_node` and unifying the 3 static
-    live UV labels (`ScorepadPage` + `EraserTop` + `LoupeTop`) into 1 shared atlas draw call (slashing 10 draw calls per table!):
-      1. DiegeticScorepadBody + DiegeticScorepadPage (Leather-bound ledger folio w/ brass clip & turned parlor pencil)
-      2. DiegeticEraser + DiegeticEraserTop (Brass-sleeved ivory chamois parlor blotter inked 'UNDO' — ZERO pink eraser cube!)
-      3. DiegeticLoupe + DiegeticLoupeTop (Lathed stepped brass optical magnifying glass w/ convex lens & engraved 'HINT' tag)
-      4. DiegeticPondPebble + DiegeticPondPebbleTop (Turned wood & brass stock counter medallion)
-      5. DiegeticHookCoin + DiegeticHookCoinTop (Milled antique-brass challenge coin)
+    Mounts the 5 interactive diegetic tabletop tools scaled 0.78x to fit cleanly inside the shrunk rim & clear of bays/dividers:
+      1. DiegeticScorepadBody + DiegeticScorepadPage
+      2. DiegeticEraser + DiegeticEraserTop
+      3. DiegeticLoupe + DiegeticLoupeTop
+      4. DiegeticPondPebble + DiegeticPondPebbleTop
+      5. DiegeticHookCoin + DiegeticHookCoinTop
     """
+    s = 0.78
     px, pz = pad_pos
-    cx, cz = coin_pos[0], min(0.02, coin_pos[1])
+    ex, ez = eraser_pos
+    lx, lz = loupe_pos
+    cx, cz = coin_pos
     bx, bz = pebble_pos
 
     if static_table_node is None:
         static_table_node = next((nd["name"] for nd in b.nodes if "Static" in nd["name"]), "StaticTableRoot")
 
-    # Separate named nodes so TableStage.hideRetiredDiegeticTableProps() hides all retired tools cleanly (zero ghost white clipboard!)
-    ex, ez = px + 0.058, pz - 0.194
-    lx, lz = px - 0.036, pz - 0.210
-
     # A. Leather-Bound Parlor Scorepad Folio + Brass Header Clip + Turned Parlor Pencil
     b.add_part(
         "DiegeticScorepadBody",
         pad_cover_mat,
-        make_rounded_box_geom(0.224, 0.011, 0.284, corner_r=0.014, bevel=0.003, corner_segs=2, pos=(px, 0.0055, pz), rot=(0, -0.09, 0)),
+        make_rounded_box_geom(0.224 * s, 0.011 * s, 0.284 * s, corner_r=0.014 * s, bevel=0.003 * s, corner_segs=2, pos=(px, 0.0055 * s, pz), rot=(0, -0.09, 0)),
         node_origin=(px, 0.0, pz),
     )
     b.add_part(
         "DiegeticScorepadBody",
         paper_mat,
-        make_rounded_box_geom(0.210, 0.008, 0.266, corner_r=0.008, bevel=0.002, corner_segs=1, pos=(px, 0.0135, pz), rot=(0, -0.09, 0)),
+        make_rounded_box_geom(0.210 * s, 0.008 * s, 0.266 * s, corner_r=0.008 * s, bevel=0.002 * s, corner_segs=1, pos=(px, 0.0135 * s, pz), rot=(0, -0.09, 0)),
         node_origin=(px, 0.0, pz),
     )
     b.add_part(
         "DiegeticScorepadBody",
         brass_mat,
-        make_rounded_box_geom(0.092, 0.007, 0.020, corner_r=0.005, bevel=0.002, corner_segs=1, pos=(px - 0.011, 0.0195, pz - 0.124), rot=(0, -0.09, 0)),
+        make_rounded_box_geom(0.092 * s, 0.007 * s, 0.020 * s, corner_r=0.005 * s, bevel=0.002 * s, corner_segs=1, pos=(px - 0.011 * s, 0.0195 * s, pz - 0.124 * s), rot=(0, -0.09, 0)),
         node_origin=(px, 0.0, pz),
     )
     pencil_prof = [
-        (0.0, -0.088),
-        (0.0014, -0.082),
-        (0.0046, -0.068),
-        (0.0046, 0.072),
-        (0.0051, 0.074),
-        (0.0051, 0.086),
-        (0.0, 0.086),
+        (0.0, -0.088 * s),
+        (0.0014 * s, -0.082 * s),
+        (0.0046 * s, -0.068 * s),
+        (0.0046 * s, 0.072 * s),
+        (0.0051 * s, 0.074 * s),
+        (0.0051 * s, 0.086 * s),
+        (0.0, 0.086 * s),
     ]
     b.add_part(
         "DiegeticScorepadBody",
         pencil_mat,
-        make_lathe_geom(pencil_prof, segs=8, pos=(px + 0.096, 0.0215, pz + 0.008), rot=(math.pi * 0.5, -0.28, 0)),
+        make_lathe_geom(pencil_prof, segs=8, pos=(px + 0.096 * s, 0.0215 * s, pz + 0.008 * s), rot=(math.pi * 0.5, -0.28, 0)),
         node_origin=(px, 0.0, pz),
     )
     b.add_part(
         "DiegeticScorepadBody",
         brass_mat,
-        make_cylinder_geom(0.0053, 0.015, segs=8, pos=(px + 0.118, 0.0215, pz - 0.066), rot=(math.pi * 0.5, -0.28, 0)),
+        make_cylinder_geom(0.0053 * s, 0.015 * s, segs=8, pos=(px + 0.118 * s, 0.0215 * s, pz - 0.066 * s), rot=(math.pi * 0.5, -0.28, 0)),
         node_origin=(px, 0.0, pz),
     )
 
@@ -887,60 +1004,60 @@ def add_heirloom_diegetic_controls(
     b.add_part(
         "DiegeticEraser",
         chamois_mat,
-        make_rounded_box_geom(0.068, 0.013, 0.038, corner_r=0.010, bevel=0.003, corner_segs=2, pos=(ex, 0.0065, ez), rot=(0, 0.14, 0)),
-        node_origin=(ex, 0.0065, ez),
+        make_rounded_box_geom(0.068 * s, 0.013 * s, 0.038 * s, corner_r=0.010 * s, bevel=0.003 * s, corner_segs=2, pos=(ex, 0.0065 * s, ez), rot=(0, 0.14, 0)),
+        node_origin=(ex, 0.0065 * s, ez),
     )
     b.add_part(
         "DiegeticEraser",
         brass_mat,
-        make_rounded_box_geom(0.052, 0.0148, 0.040, corner_r=0.008, bevel=0.0025, corner_segs=2, pos=(ex, 0.0074, ez), rot=(0, 0.14, 0)),
-        node_origin=(ex, 0.0065, ez),
+        make_rounded_box_geom(0.052 * s, 0.0148 * s, 0.040 * s, corner_r=0.008 * s, bevel=0.0025 * s, corner_segs=2, pos=(ex, 0.0074 * s, ez), rot=(0, 0.14, 0)),
+        node_origin=(ex, 0.0065 * s, ez),
     )
 
     # C. Lathed Stepped Antique-Brass Optical Magnifying Loupe
     loupe_bezel_prof = [
-        (0.027, 0.001),
-        (0.037, 0.001),
-        (0.0385, 0.005),
-        (0.0385, 0.011),
-        (0.0355, 0.0145),
-        (0.029, 0.0145),
-        (0.027, 0.011),
-        (0.027, 0.001),
+        (0.027 * s, 0.001 * s),
+        (0.037 * s, 0.001 * s),
+        (0.0385 * s, 0.005 * s),
+        (0.0385 * s, 0.011 * s),
+        (0.0355 * s, 0.0145 * s),
+        (0.029 * s, 0.0145 * s),
+        (0.027 * s, 0.011 * s),
+        (0.027 * s, 0.001 * s),
     ]
     lens_dome_prof = [
-        (0.0, 0.004),
-        (0.018, 0.004),
-        (0.0285, 0.007),
-        (0.0285, 0.0115),
-        (0.018, 0.0155),
-        (0.0, 0.0172),
+        (0.0, 0.004 * s),
+        (0.018 * s, 0.004 * s),
+        (0.0285 * s, 0.007 * s),
+        (0.0285 * s, 0.0115 * s),
+        (0.018 * s, 0.0155 * s),
+        (0.0, 0.0172 * s),
     ]
     handle_prof = [
         (0.0, 0.0),
-        (0.0045, 0.0),
-        (0.0062, 0.010),
-        (0.0052, 0.022),
-        (0.0074, 0.048),
-        (0.0068, 0.064),
-        (0.0040, 0.070),
-        (0.0, 0.072),
+        (0.0045 * s, 0.0),
+        (0.0062 * s, 0.010 * s),
+        (0.0052 * s, 0.022 * s),
+        (0.0074 * s, 0.048 * s),
+        (0.0068 * s, 0.064 * s),
+        (0.0040 * s, 0.070 * s),
+        (0.0, 0.072 * s),
     ]
-    b.add_part("DiegeticLoupe", brass_mat, make_lathe_geom(loupe_bezel_prof, segs=14, pos=(lx, 0.0, lz)), node_origin=(lx, 0.007, lz))
-    b.add_part("DiegeticLoupe", glass_mat, make_lathe_geom(lens_dome_prof, segs=12, pos=(lx, 0.0, lz)), node_origin=(lx, 0.007, lz))
+    b.add_part("DiegeticLoupe", brass_mat, make_lathe_geom(loupe_bezel_prof, segs=14, pos=(lx, 0.0, lz)), node_origin=(lx, 0.007 * s, lz))
+    b.add_part("DiegeticLoupe", glass_mat, make_lathe_geom(lens_dome_prof, segs=12, pos=(lx, 0.0, lz)), node_origin=(lx, 0.007 * s, lz))
     b.add_part(
         "DiegeticLoupe",
         brass_mat,
-        make_cylinder_geom(0.0056, 0.014, segs=8, pos=(lx - 0.028, 0.008, lz + 0.028), rot=(math.pi * 0.5, -0.78, 0)),
-        node_origin=(lx, 0.007, lz),
+        make_cylinder_geom(0.0056 * s, 0.014 * s, segs=8, pos=(lx - 0.028 * s, 0.008 * s, lz + 0.028 * s), rot=(math.pi * 0.5, -0.78, 0)),
+        node_origin=(lx, 0.007 * s, lz),
     )
     b.add_part(
         "DiegeticLoupe",
         pad_cover_mat,
-        make_lathe_geom(handle_prof, segs=8, pos=(lx - 0.031, 0.008, lz + 0.031), rot=(math.pi * 0.5, -0.78, 0)),
-        node_origin=(lx, 0.007, lz),
+        make_lathe_geom(handle_prof, segs=8, pos=(lx - 0.031 * s, 0.008 * s, lz + 0.031 * s), rot=(math.pi * 0.5, -0.78, 0)),
+        node_origin=(lx, 0.007 * s, lz),
     )
-    b.add_part("DiegeticLoupe", brass_mat, make_rounded_box_geom(0.054, 0.0042, 0.024, corner_r=0.005, bevel=0.001, corner_segs=1, pos=(lx, 0.0021, lz + 0.048)), node_origin=(lx, 0.007, lz))
+    b.add_part("DiegeticLoupe", brass_mat, make_rounded_box_geom(0.054 * s, 0.0042 * s, 0.024 * s, corner_r=0.005 * s, bevel=0.001 * s, corner_segs=1, pos=(lx, 0.0021 * s, lz + 0.048 * s)), node_origin=(lx, 0.007 * s, lz))
 
     # Separate named UV plates sharing the 512x768 ScorepadToolsAtlas subrects
     v_split = 640.0 / 768.0
@@ -948,52 +1065,52 @@ def add_heirloom_diegetic_controls(
     b.add_part(
         "DiegeticScorepadPage",
         p_page,
-        make_uv_quad_subrect_geom(0.204, 0.250, 0.0, 0.0, 1.0, v_split, pos=(px, 0.0185, pz + 0.004), rot=(0, -0.09, 0)),
-        node_origin=(px, 0.0185, pz + 0.004),
+        make_uv_quad_subrect_geom(0.204 * s, 0.250 * s, 0.0, 0.0, 1.0, v_split, pos=(px, 0.0185 * s, pz + 0.004 * s), rot=(0, -0.09, 0)),
+        node_origin=(px, 0.0185 * s, pz + 0.004 * s),
     )
     b.add_part(
         "DiegeticEraserTop",
         p_page,
-        make_uv_quad_subrect_geom(0.048, 0.032, 0.0, v_split, 0.5, 1.0, pos=(ex, 0.0156, ez), rot=(0, 0.14, 0)),
-        node_origin=(ex, 0.0156, ez),
+        make_uv_quad_subrect_geom(0.048 * s, 0.032 * s, 0.0, v_split, 0.5, 1.0, pos=(ex, 0.0156 * s, ez), rot=(0, 0.14, 0)),
+        node_origin=(ex, 0.0156 * s, ez),
     )
     b.add_part(
         "DiegeticLoupeTop",
         p_page,
-        make_uv_quad_subrect_geom(0.048, 0.020, 0.5, v_split, 1.0, 1.0, pos=(lx, 0.0048, lz + 0.048)),
-        node_origin=(lx, 0.0048, lz + 0.048),
+        make_uv_quad_subrect_geom(0.048 * s, 0.020 * s, 0.5, v_split, 1.0, 1.0, pos=(lx, 0.0048 * s, lz + 0.048 * s)),
+        node_origin=(lx, 0.0048 * s, lz + 0.048 * s),
     )
 
     # D. Turned-Wood & Brass Pond / Stock Counter Medallion (1 body draw + 1 live top draw when visible)
     peb_prof = [
         (0.0, 0.0),
-        (0.041, 0.0),
-        (0.044, 0.005),
-        (0.042, 0.014),
-        (0.036, 0.0175),
-        (0.0, 0.0175),
+        (0.041 * s, 0.0),
+        (0.044 * s, 0.005 * s),
+        (0.042 * s, 0.014 * s),
+        (0.036 * s, 0.0175 * s),
+        (0.0, 0.0175 * s),
     ]
     peb_mat = b.mat("PondPebbleLiveMat", (1.0, 1.0, 1.0), roughness=0.42)
-    b.add_part("DiegeticPondPebble", pad_cover_mat, make_lathe_geom(peb_prof, segs=14, pos=(bx, 0.0, bz)), node_origin=(bx, 0.008, bz))
-    b.add_part("DiegeticPondPebbleTop", peb_mat, make_uv_quad_geom(0.062, 0.062, pos=(bx, 0.0186, bz)), node_origin=(bx, 0.0186, bz))
+    b.add_part("DiegeticPondPebble", pad_cover_mat, make_lathe_geom(peb_prof, segs=14, pos=(bx, 0.0, bz)), node_origin=(bx, 0.008 * s, bz))
+    b.add_part("DiegeticPondPebbleTop", peb_mat, make_uv_quad_geom(0.062 * s, 0.062 * s, pos=(bx, 0.0186 * s, bz)), node_origin=(bx, 0.0186 * s, bz))
 
     # E. Heavy Stepped Antique-Brass Challenge / Action Medallion (1 body draw + 1 live top draw when visible)
     coin_prof = [
         (0.0, 0.0),
-        (0.055, 0.0),
-        (0.058, 0.004),
-        (0.058, 0.011),
-        (0.053, 0.015),
-        (0.0, 0.015),
+        (0.055 * s, 0.0),
+        (0.058 * s, 0.004 * s),
+        (0.058 * s, 0.011 * s),
+        (0.053 * s, 0.015 * s),
+        (0.0, 0.015 * s),
     ]
     hk_mat = b.mat("HookCoinLiveMat", (1.0, 1.0, 1.0), roughness=0.32, metallic=0.40)
-    b.add_part("DiegeticHookCoin", brass_mat, make_lathe_geom(coin_prof, segs=16, pos=(cx, 0.0, cz)), node_origin=(cx, 0.0075, cz))
-    b.add_part("DiegeticHookCoinTop", hk_mat, make_uv_quad_geom(0.084, 0.084, pos=(cx, 0.0162, cz)), node_origin=(cx, 0.0162, cz))
+    b.add_part("DiegeticHookCoin", brass_mat, make_lathe_geom(coin_prof, segs=16, pos=(cx, 0.0, cz)), node_origin=(cx, 0.0075 * s, cz))
+    b.add_part("DiegeticHookCoinTop", hk_mat, make_uv_quad_geom(0.084 * s, 0.084 * s, pos=(cx, 0.0162 * s, cz)), node_origin=(cx, 0.0162 * s, cz))
 
 
 # =============================================================================
 # 1. WORLD 1: SUNLIT PARK BENCH (park_bench_table.glb)
-# Deep oil-rubbed Western Red Cedar planks (>= 10.4:1 contrast vs cream cards!) + full A-frame legs to Y = -0.74
+# Deep oil-rubbed Western Red Cedar planks (0.90m x 0.72m) + full A-frame legs to Y = -0.74 + compass chairs
 # =============================================================================
 def build_park_bench():
     b = GlbSceneBuilder()
@@ -1010,114 +1127,132 @@ def build_park_bench():
     tartan_g = b.mat("TartanForestCloth", (0.10, 0.20, 0.14), roughness=0.92)
     leather_strap = b.mat("SaddleLeatherWrap", (0.32, 0.18, 0.10), roughness=0.66)
     brass = b.mat("AntiqueBrass", (0.78, 0.59, 0.24), roughness=0.26, metallic=0.90)
+    brass_inlay = b.mat("BrassTrim", (0.76, 0.58, 0.24), roughness=0.28, metallic=0.88)
     paper = b.mat("ScorepadPaper", (0.96, 0.92, 0.84), roughness=0.86)
     pencil_y = b.mat("CedarPencil", (0.74, 0.48, 0.16), roughness=0.46)
     chamois = b.mat("IvoryChamois", (0.86, 0.79, 0.66), roughness=0.82)
     glass = b.mat("LoupeCrystal", (0.78, 0.89, 0.92), roughness=0.06, metallic=0.10)
 
-    # 5 tight-fitted chamfered Western Red Cedar planks + dark tongue-and-groove sub-deck (zero see-through voids!)
-    b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(1.78, 0.018, 1.04, corner_r=0.020, bevel=0.004, corner_segs=2, pos=(0.0, -0.024, 0.0)))
+    # 5 tight-fitted chamfered Western Red Cedar planks (0.90m x 0.72m outer footprint) + dark sub-deck
+    b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.86, 0.016, 0.68, corner_r=0.018, bevel=0.004, corner_segs=2, pos=(0.0, -0.024, 0.0)))
     planks = [cedar_a, cedar_b, cedar_c, cedar_a, cedar_b]
-    plank_d = 0.212
-    gap = 0.0032
+    plank_d = 0.1415
+    gap = 0.0025
     start_z = -2 * (plank_d + gap)
     for i in range(5):
         pz = start_z + i * (plank_d + gap)
-        ring_p = make_rounded_ring_xz(0.91, plank_d * 0.5, 0.012, corner_segs=2)
+        ring_p = make_rounded_ring_xz(0.45, plank_d * 0.5, 0.010, corner_segs=2)
         b.add_part(
             "ParkBenchStaticTable",
             planks[i],
-            make_lofted_ring_solid(ring_p, 0.038, bevel=0.004, bevel_segs=1, sx_uv=1.82, sz_uv=plank_d, pos=(0.0, -0.019, pz), bottom_cap=False),
+            make_lofted_ring_solid(ring_p, 0.036, bevel=0.0035, bevel_segs=1, sx_uv=0.90, sz_uv=plank_d, pos=(0.0, -0.018, pz), bottom_cap=False),
         )
         # Smooth domed bronze carriage bolts flush near outer ends
-        bolt_dome = [(0.0085, 0.0), (0.0072, 0.0024), (0.0, 0.0036)]
-        for bx in (-0.84, 0.84):
+        bolt_dome = [(0.007, 0.0), (0.0058, 0.002), (0.0, 0.003)]
+        for bx in (-0.42, 0.42):
             b.add_part("ParkBenchStaticTable", bronze_bolt, make_lathe_geom(bolt_dome, segs=8, pos=(bx, 0.0, pz)))
 
+    # Inlaid brass compartment dividers (Center Well + 4 Bays)
+    add_rectangular_inlay_dividers(b, brass_inlay, half_w=0.372, half_d=0.292)
+
     # Heavy under-table cross-battens, angled picnic A-frame legs reaching exact FLOOR_Y = -0.74m + bronze terrace shoes!
-    for bx in (-0.70, 0.70):
-        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.088, 0.062, 1.02, corner_r=0.010, bevel=0.005, corner_segs=1, bevel_segs=1, pos=(bx, -0.056, 0.0)))
+    # Scaled to ±0.42 X and z = ±0.76 so SeatBack_Left/Right at x = ±0.66 clear completely!
+    for bx in (-0.42, 0.42):
+        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.068, 0.054, 0.68, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.052, 0.0)))
         for side in (-1, 1):
             b.add_part(
                 "ParkBenchStaticTable",
                 timber,
-                make_rounded_box_geom(0.084, 0.72, 0.092, corner_r=0.010, bevel=0.005, corner_segs=1, bevel_segs=1, pos=(bx, -0.395, side * 0.31), rot=(side * 0.26, 0, 0)),
+                make_rounded_box_geom(0.066, 0.72, 0.072, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.395, side * 0.24), rot=(side * 0.22, 0, 0)),
             )
-            foot_z = side * 0.405
+            foot_z = side * 0.315
             b.add_part(
                 "ParkBenchStaticTable",
                 bronze_bolt,
-                make_rounded_box_geom(0.112, 0.024, 0.126, corner_r=0.010, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, FLOOR_Y + 0.012, foot_z)),
+                make_rounded_box_geom(0.092, 0.022, 0.104, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(bx, FLOOR_Y + 0.011, foot_z)),
             )
-        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.078, 0.066, 1.88, corner_r=0.010, bevel=0.005, corner_segs=1, bevel_segs=1, pos=(bx, -0.38, 0.0)))
-        for b_side_z in (-0.84, 0.84):
-            b.add_part("ParkBenchStaticTable", timber, make_cylinder_geom(0.028, 0.36, segs=10, pos=(bx, -0.56, b_side_z)))
+        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.062, 0.054, 1.52, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.38, 0.0)))
+        for b_side_z in (-0.64, 0.64):
+            b.add_part("ParkBenchStaticTable", timber, make_cylinder_geom(0.024, 0.36, segs=10, pos=(bx, -0.56, b_side_z)))
 
     # Lower central longitudinal stretcher beam tying left & right A-frames together
-    b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(1.44, 0.056, 0.076, corner_r=0.010, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(0.0, -0.54, 0.0)))
+    b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.84, 0.048, 0.064, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(0.0, -0.54, 0.0)))
 
-    # Far Picnic Bench Seat Planks (-Z)
-    for bz in (-0.77, -0.91):
-        b.add_part("ParkBenchStaticTable", cedar_a, make_rounded_box_geom(1.78, 0.036, 0.126, corner_r=0.010, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(0.0, -0.34, bz)))
+    # Far Picnic Bench Seat Planks (-Z, width 0.96m, tucked behind table under North seat)
+    for bz in (-0.54, -0.65):
+        b.add_part("ParkBenchStaticTable", cedar_a, make_rounded_box_geom(0.96, 0.032, 0.096, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(0.0, -0.34, bz)))
 
-    # Sculpted curved-crest wooden park chair backrests anchored all the way down to FLOOR_Y = -0.74m (1 unified wood primitive per chair!)
+    # 3 Sculpted curved-crest wooden park chair backrests anchored to FLOOR_Y = -0.74m in true compass positions!
     chair_slat = b.mat("CedarChairSlat", (0.23, 0.135, 0.080), roughness=0.84)
-    for seat_name, sx in (("SeatBack_Center", 0.0), ("SeatBack_Left", -0.43), ("SeatBack_Right", 0.43)):
-        orig = (sx, 0.0, -0.96)
-        for dx in (-0.19, 0.19):
+    chair_specs = (
+        ("SeatBack_Center", 0.0, -0.60, 0.0),
+        ("SeatBack_Left", -0.66, -0.02, math.pi * 0.5),
+        ("SeatBack_Right", 0.66, -0.02, -math.pi * 0.5),
+    )
+    for seat_name, sx, sz, ry in chair_specs:
+        orig = (sx, 0.0, sz)
+        ca, sa = math.cos(ry), math.sin(ry)
+        for dx in (-0.17, 0.17):
+            lz = -0.10
+            wx = sx + dx * ca + lz * sa
+            wz = sz - dx * sa + lz * ca
             b.add_part(
                 seat_name,
                 timber,
-                make_rounded_box_geom(0.036, 1.03, 0.036, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(sx + dx, -0.225, -0.93), rot=(-0.08, 0, 0)),
+                make_rounded_box_geom(0.032, 1.03, 0.032, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, -0.225, wz), rot=(-0.08, ry, 0)),
                 node_origin=orig,
             )
-        for ry, h_rail in ((0.12, 0.058), (0.25, 0.068)):
+        for ry_slat, h_rail in ((0.12, 0.054), (0.24, 0.064)):
+            lz = -0.13 - ry_slat * 0.11
+            wx = sx + lz * sa
+            wz = sz + lz * ca
             b.add_part(
                 seat_name,
                 chair_slat,
-                make_rounded_box_geom(0.43, h_rail, 0.024, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(sx, ry, -0.965 - ry * 0.11), rot=(-0.11, 0, 0)),
+                make_rounded_box_geom(0.39, h_rail, 0.022, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, ry_slat, wz), rot=(-0.11, ry, 0)),
                 node_origin=orig,
             )
 
-    # Refined Outer Perimeter Picnic Storytelling Props (zero blocky bricks near cards!)
-    # 1. Far-right corner (+0.76, -0.37): 40-seg lathed leather-wrapped steel thermos + enamel camp mug on cork coaster
+    # Relocated & Scaled Outer Corner Rim Props (clear of bays & dividers)
+    # 1. Far-right corner (+0.32, -0.29) & (+0.39, -0.24): compact steel thermos + enamel camp mug
     thermos_prof = [
         (0.0, 0.0),
-        (0.042, 0.0),
-        (0.044, 0.014),
-        (0.044, 0.155),
-        (0.035, 0.185),
-        (0.037, 0.222),
-        (0.033, 0.228),
-        (0.0, 0.228),
+        (0.030, 0.0),
+        (0.032, 0.010),
+        (0.032, 0.115),
+        (0.025, 0.138),
+        (0.027, 0.165),
+        (0.024, 0.170),
+        (0.0, 0.170),
     ]
-    b.add_part("ParkBenchStaticTable", steel, make_lathe_geom(thermos_prof, segs=14, pos=(0.76, 0.0, -0.38)))
-    b.add_part("ParkBenchStaticTable", leather_strap, make_cylinder_geom(0.0452, 0.092, segs=14, bevel=0.002, pos=(0.76, 0.088, -0.38)))
-    b.add_part("ParkBenchStaticTable", cork, make_cylinder_geom(0.052, 0.005, segs=12, pos=(0.80, 0.0025, -0.22)))
+    b.add_part("ParkBenchStaticTable", steel, make_lathe_geom(thermos_prof, segs=14, pos=(0.31, 0.0, -0.29)))
+    b.add_part("ParkBenchStaticTable", leather_strap, make_cylinder_geom(0.033, 0.068, segs=14, bevel=0.0015, pos=(0.31, 0.066, -0.29)))
+    b.add_part("ParkBenchStaticTable", cork, make_cylinder_geom(0.038, 0.004, segs=12, pos=(0.39, 0.002, -0.24)))
     mug_prof = [
         (0.0, 0.0),
-        (0.038, 0.0),
-        (0.042, 0.010),
-        (0.042, 0.074),
-        (0.0445, 0.078),
-        (0.039, 0.078),
-        (0.037, 0.066),
-        (0.0, 0.066),
+        (0.028, 0.0),
+        (0.031, 0.008),
+        (0.031, 0.056),
+        (0.033, 0.060),
+        (0.029, 0.060),
+        (0.027, 0.050),
+        (0.0, 0.050),
     ]
-    b.add_part("ParkBenchStaticTable", mug_green, make_lathe_geom(mug_prof, segs=14, pos=(0.80, 0.005, -0.22)))
-    b.add_part("ParkBenchStaticTable", coffee, make_cylinder_geom(0.0365, 0.003, segs=12, pos=(0.80, 0.071, -0.22)))
-    b.add_part("ParkBenchStaticTable", mug_green, make_torus_geom(0.023, 0.0052, maj_segs=10, min_segs=5, pos=(0.843, 0.043, -0.22), rot=(math.pi * 0.5, 0, 0)))
+    b.add_part("ParkBenchStaticTable", mug_green, make_lathe_geom(mug_prof, segs=14, pos=(0.39, 0.004, -0.24)))
+    b.add_part("ParkBenchStaticTable", coffee, make_cylinder_geom(0.0265, 0.0025, segs=12, pos=(0.39, 0.053, -0.24)))
+    b.add_part("ParkBenchStaticTable", mug_green, make_torus_geom(0.017, 0.004, maj_segs=10, min_segs=5, pos=(0.422, 0.033, -0.24), rot=(math.pi * 0.5, 0, 0)))
 
-    # 2. Far-left corner (-0.77, -0.38): Lathed antique-brass park pocket compass resting on folded forest cloth mat
-    b.add_part("ParkBenchStaticTable", tartan_g, make_rounded_box_geom(0.165, 0.010, 0.165, corner_r=0.022, bevel=0.004, corner_segs=2, pos=(-0.77, 0.005, -0.38), rot=(0, 0.14, 0)))
-    compass_prof = [(0.0, 0.0), (0.038, 0.0), (0.041, 0.005), (0.041, 0.016), (0.036, 0.020), (0.0, 0.020)]
-    b.add_part("ParkBenchStaticTable", brass, make_lathe_geom(compass_prof, segs=14, pos=(-0.77, 0.010, -0.38)))
-    b.add_part("ParkBenchStaticTable", glass, make_cylinder_geom(0.032, 0.003, segs=12, pos=(-0.77, 0.0305, -0.38)))
-    b.add_part("ParkBenchStaticTable", brass, make_torus_geom(0.012, 0.0024, maj_segs=8, min_segs=4, pos=(-0.77, 0.018, -0.33)))
+    # 2. Far-left corner (-0.37, -0.26): compact antique-brass pocket compass on folded forest cloth mat
+    b.add_part("ParkBenchStaticTable", tartan_g, make_rounded_box_geom(0.115, 0.008, 0.115, corner_r=0.016, bevel=0.003, corner_segs=2, pos=(-0.37, 0.004, -0.26), rot=(0, 0.14, 0)))
+    compass_prof = [(0.0, 0.0), (0.028, 0.0), (0.030, 0.004), (0.030, 0.012), (0.026, 0.015), (0.0, 0.015)]
+    b.add_part("ParkBenchStaticTable", brass, make_lathe_geom(compass_prof, segs=14, pos=(-0.37, 0.008, -0.26)))
+    b.add_part("ParkBenchStaticTable", glass, make_cylinder_geom(0.023, 0.0025, segs=12, pos=(-0.37, 0.0235, -0.26)))
+    b.add_part("ParkBenchStaticTable", brass, make_torus_geom(0.009, 0.0018, maj_segs=8, min_segs=4, pos=(-0.37, 0.014, -0.225)))
 
     add_heirloom_diegetic_controls(
         b, leather_strap, paper, brass, tartan_g, pencil_y, chamois, glass,
-        pad_pos=(-0.69, 0.02), coin_pos=(0.62, 0.02), pebble_pos=(-0.27, -0.19),
+        pad_pos=(-0.35, 0.25), eraser_pos=(-0.36, 0.16), loupe_pos=(0.36, 0.24),
+        coin_pos=(0.36, -0.24), pebble_pos=(-0.18, -0.12),
     )
     b.save_glb(os.path.join(OUT_DIR, "park_bench_table.glb"))
 

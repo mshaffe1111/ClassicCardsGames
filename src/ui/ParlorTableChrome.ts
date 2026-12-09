@@ -20,7 +20,12 @@ import type {
   VisualHandCard,
   VisualRivalSeat,
 } from '../games/adapter';
-import type { KeyboardFocusCue, StagedHandCardSelection } from '../scene/TableStage';
+import type {
+  CameraFocusState,
+  KeyboardFocusCue,
+  SeatScreenProjection,
+  StagedHandCardSelection,
+} from '../scene/TableStage';
 import { hydrateOfflineSafeImages } from '../pwa/offlineImages';
 import type { FolioTabId } from './ParlorFolios';
 
@@ -37,6 +42,8 @@ export interface ParlorTableChromeState {
   fourColorSuits: boolean;
   cameraMode?: CameraMode;
   hasCustomCameraOrbit?: boolean;
+  seatProjections?: SeatScreenProjection[];
+  cameraFocusState?: CameraFocusState | null;
 }
 
 export interface ParlorTableChromeCallbacks {
@@ -65,6 +72,8 @@ export interface ParlorTableChromeCallbacks {
   onGoFishSlamMeld?: (rank?: Rank) => void;
   onWarShuffleDeck?: () => void;
   onCycleCameraView?: () => void;
+  onResetCameraView?: () => void;
+  onFocusSeatCue?: (compass: SeatCompass | null) => void;
   onKeyboardFocus?: (cue: KeyboardFocusCue | null) => void;
 }
 
@@ -102,18 +111,6 @@ function resolveSuitHex(suit: Suit, fourColor: boolean): string {
 function renderCardChipHtml(card: Card, fourColor: boolean): string {
   const color = resolveSuitHex(card.suit, fourColor);
   return `<span class="parlor-card-chip" style="color:${color};">${esc(formatCardBadge(card))}</span>`;
-}
-
-function renderSpotlightMiniCardHtml(card: Card, fourColor: boolean): string {
-  const color = resolveSuitHex(card.suit, fourColor);
-  const rk = card.id === 'spades-12-oldmaid' ? 'Q' : getRankShortLabel(card.rank);
-  const sym = getSuitSymbol(card.suit);
-  return `
-    <div class="spotlight-mini-card" style="--card-suit-ink:${color};">
-      <span class="spotlight-mini-card__corner">${esc(rk)}${esc(sym)}</span>
-      <span class="spotlight-mini-card__pip" aria-hidden="true">${esc(sym)}</span>
-    </div>
-  `;
 }
 
 function renderSeatRankChipsHtml(
@@ -910,16 +907,22 @@ export function renderParlorTableChrome(
             .map((r) => r.playerId),
         );
 
+  const projectionByPlayerId = new Map(
+    (state.seatProjections ?? []).map((p) => [p.playerId, p]),
+  );
+
   const renderSeatMedallion = (rival: VisualRivalSeat): string => {
     const compass: SeatCompass = rival.seatCompass ?? rival.compass ?? 'north';
     const seatMeta = seatByPlayerId.get(rival.playerId);
     const stat = formatSeatStatLine(visual, rival, seatMeta);
     const isDropTarget = visual.gameId === 'go_fish' && rival.isTargetable;
-    const seatChipsHtml = renderSeatRankChipsHtml(
-      rival.rankChipsPrefix,
-      rival.rankChips,
-      rival.rankChipsOverflowCount,
-      `seat-chips-${compass}`,
+    const proj = projectionByPlayerId.get(rival.playerId);
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth || 0 : 0;
+    const isOffscreen = Boolean(
+      proj &&
+        (viewportW > 0
+          ? proj.anchorX < 14 || proj.anchorX > viewportW - 14
+          : proj.isOffscreenLeft || proj.isOffscreenRight),
     );
 
     const cls = [
@@ -934,7 +937,11 @@ export function renderParlorTableChrome(
       .join(' ');
 
     return `
-      <div class="seat-medallion-anchor seat-medallion-anchor--${compass} ${hasNorthRival ? 'has-north' : ''} ${hasSideRivals ? 'has-side-rivals' : ''}">
+      <div
+        class="seat-medallion-anchor seat-medallion-anchor--${compass} ${hasNorthRival ? 'has-north' : ''} ${hasSideRivals ? 'has-side-rivals' : ''} ${isOffscreen ? 'is-offscreen' : ''}"
+        data-seat-compass="${compass}"
+        data-seat-player-id="${esc(rival.playerId)}"
+      >
         <button
           type="button"
           class="${cls}"
@@ -945,8 +952,9 @@ export function renderParlorTableChrome(
         >
           <span class="seat-medallion__turn-dot" aria-hidden="true"></span>
           <span class="seat-medallion__meta">
-            <span class="seat-medallion__name">${esc(compactName(rival.name))}</span>
-            <span class="seat-medallion__stats">
+            <span class="seat-medallion__name seat-name">${esc(firstWordName(rival.name))}</span>
+            <span class="seat-sep" aria-hidden="true">•</span>
+            <span class="seat-medallion__stats seat-stat">
               ${stat.isOneCardAlert ? `<span class="seat-medallion__one-card">1 CARD!</span> ` : ''}
               <span>${esc(stat.text)}</span>
               ${
@@ -960,10 +968,34 @@ export function renderParlorTableChrome(
             </span>
           </span>
         </button>
-        ${seatChipsHtml}
       </div>
     `;
   };
+
+  const westRival = visual.rivals.find((r) => (r.seatCompass ?? r.compass) === 'west');
+  const eastRival = visual.rivals.find((r) => (r.seatCompass ?? r.compass) === 'east');
+  const renderEdgeSeatCue = (
+    compass: 'west' | 'east',
+    rival: VisualRivalSeat | undefined,
+  ): string => {
+    if (!rival) return '';
+    const isManualFocused = state.cameraFocusState?.manualFocusSeat === compass;
+    const isTargetable = Boolean(rival.isTargetable || rival.allowBlindSlotPick);
+    const shortName = esc(firstWordName(rival.name));
+    const labelText = compass === 'west' ? `◄ ${shortName}` : `${shortName} ►`;
+    return `
+      <button
+        type="button"
+        class="seat-edge-cue seat-edge-cue--${compass} ${isManualFocused ? 'is-focused' : ''} ${isTargetable ? 'is-targetable' : ''} is-hidden"
+        data-testid="seat-cue-${compass}"
+        data-seat-cue="${compass}"
+        aria-pressed="${isManualFocused ? 'true' : 'false'}"
+        aria-label="Focus ${compass} seat (${esc(compactName(rival.name))})"
+        title="Pan camera to ${esc(compactName(rival.name))} (${compass})"
+      >${labelText}</button>
+    `;
+  };
+  const edgeSeatCuesHtml = `${renderEdgeSeatCue('west', westRival)}${renderEdgeSeatCue('east', eastRival)}`;
 
   // Centered, Frameless Parlor Cinema Subtitles (replaces off-to-the-side yellow speech boxes!)
   const activeSpeakingRivals = visual.rivals.filter(
@@ -1124,31 +1156,31 @@ export function renderParlorTableChrome(
     showWarShuffleChip ||
     showHoldAndPassChip;
 
-  // Center-Felt Upright "Show-the-Table" Pair / Set / Snatch Spotlight (pointer-events: none, auto-hidden during popovers)
+  // Frameless Upper-Table Pair / Set / Snatch Callout (ZERO center-blocking brown box or fake CSS mini-cards!)
   const spot: TableSpotlightReveal | undefined =
     activePopover === null && !showWildPetals ? visual.activeSpotlightReveal : undefined;
   const spotlightHtml = spot
     ? `
       <div class="table-spotlight-reveal table-spotlight-reveal--${spot.tone}" data-testid="table-spotlight-reveal" role="status">
-        <div class="table-spotlight-reveal__kicker">${esc(spot.kickerLabel)}</div>
+        <span class="table-spotlight-reveal__kicker">${esc(spot.kickerLabel)}</span>
         ${
           spot.cards.length > 0
-            ? `<div class="table-spotlight-reveal__cards">
+            ? `<span class="table-spotlight-reveal__cards">
                  ${spot.cards
                    .slice(0, 4)
-                   .map((c) => renderSpotlightMiniCardHtml(c, useFourColor))
-                   .join('')}
+                   .map((c) => renderCardChipHtml(c, useFourColor))
+                   .join(' ')}
                  ${
                    spot.cards.length > 4
-                     ? `<span class="table-spotlight-reveal__more">+${spot.cards.length - 4} more</span>`
+                     ? `<span class="table-spotlight-reveal__more">+${spot.cards.length - 4}</span>`
                      : ''
                  }
-               </div>`
+               </span>`
             : ''
         }
         ${
           spot.detailLabel
-            ? `<div class="table-spotlight-reveal__detail">${esc(spot.detailLabel)}</div>`
+            ? `<span class="table-spotlight-reveal__detail">• ${esc(spot.detailLabel)}</span>`
             : ''
         }
       </div>
@@ -1357,12 +1389,32 @@ export function renderParlorTableChrome(
           : sg.sets.length === 0
             ? 'None yet'
             : `${sg.sets.length} laid`;
+      const matchingRival = !sg.isHuman
+        ? visual.rivals.find((r) => r.playerId === sg.seatId)
+        : undefined;
+      const chipCompass: SeatCompass = matchingRival
+        ? (matchingRival.seatCompass ?? matchingRival.compass ?? sg.compass)
+        : sg.compass;
+      const seatChipsHtml = sg.isHuman
+        ? renderSeatRankChipsHtml(
+            visual.humanHud?.rankChipsPrefix,
+            visual.humanHud?.rankChips,
+            visual.humanHud?.rankChipsOverflowCount,
+            'seat-chips-south',
+          )
+        : renderSeatRankChipsHtml(
+            matchingRival?.rankChipsPrefix,
+            matchingRival?.rankChips,
+            matchingRival?.rankChipsOverflowCount,
+            `seat-chips-${chipCompass}`,
+          );
       return `
       <div class="pairs-seat-group ${sg.isHuman ? 'is-human' : ''}">
         <div class="pairs-seat-group__head">
           <strong>${sg.isHuman ? `${esc(compactName(sg.seatName))} ${humanSuffix}` : esc(compactName(sg.seatName))}</strong>
           <span>${esc(countText)}</span>
         </div>
+        ${seatChipsHtml}
         ${
           sg.sets.length > 0
             ? `<div class="pairs-seat-group__sets">
@@ -1386,6 +1438,39 @@ export function renderParlorTableChrome(
       </div>
     `;
     };
+    const hasAnyMemoryChips =
+      Boolean(visual.humanHud?.rankChips?.length) ||
+      visual.rivals.some((r) => Boolean(r.rankChips?.length));
+    const fallbackSeatChipsHtml =
+      (!tr.seatGroups || tr.seatGroups.length === 0) && hasAnyMemoryChips
+        ? `
+          <div class="parlor-popover__section">
+            <div class="parlor-popover__section-title">Ask &amp; Card Memory</div>
+            <div class="pairs-seat-groups-list">
+              ${
+                visual.humanHud?.rankChips?.length
+                  ? `<div class="pairs-seat-group is-human">
+                       <div class="pairs-seat-group__head"><strong>${esc(compactName(visual.humanHud.summaryLabel))}</strong></div>
+                       ${renderSeatRankChipsHtml(visual.humanHud.rankChipsPrefix, visual.humanHud.rankChips, visual.humanHud.rankChipsOverflowCount, 'seat-chips-south')}
+                     </div>`
+                  : ''
+              }
+              ${visual.rivals
+                .filter((r) => Boolean(r.rankChips?.length))
+                .map((r) => {
+                  const rc = r.seatCompass ?? r.compass ?? 'north';
+                  return `
+                    <div class="pairs-seat-group">
+                      <div class="pairs-seat-group__head"><strong>${esc(compactName(r.name))}</strong></div>
+                      ${renderSeatRankChipsHtml(r.rankChipsPrefix, r.rankChips, r.rankChipsOverflowCount, `seat-chips-${rc}`)}
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+        `
+        : '';
 
     popoverHtml = `
       <aside class="parlor-popover parlor-popover--pairs ${popoverSeatModifiers}" role="dialog" aria-label="Pairs and Table Cards Tracker" data-testid="table-pairs-popover">
@@ -1422,9 +1507,9 @@ export function renderParlorTableChrome(
                   <div class="parlor-popover__section-title">Suit Counts Played</div>
                   <div class="pairs-suit-summary">
                     <span>♠ ${tr.crazyEightsTracker.suitCounts.spades}</span>
-                    <span style="color:#B01E23;">♥ ${tr.crazyEightsTracker.suitCounts.hearts}</span>
-                    <span style="color:${resolveSuitHex('diamonds', useFourColor)};">♦ ${tr.crazyEightsTracker.suitCounts.diamonds}</span>
-                    <span style="color:${resolveSuitHex('clubs', useFourColor)};">♣ ${tr.crazyEightsTracker.suitCounts.clubs}</span>
+                    <span class="pairs-suit-summary__red">♥ ${tr.crazyEightsTracker.suitCounts.hearts}</span>
+                    <span class="${useFourColor ? 'pairs-suit-summary__blue' : 'pairs-suit-summary__red'}">♦ ${tr.crazyEightsTracker.suitCounts.diamonds}</span>
+                    <span class="${useFourColor ? 'pairs-suit-summary__green' : ''}">♣ ${tr.crazyEightsTracker.suitCounts.clubs}</span>
                   </div>
                   <div class="parlor-popover__section-title" style="margin-top:8px;">Recent Discards</div>
                   <div class="popover-trick-row">
@@ -1447,7 +1532,7 @@ export function renderParlorTableChrome(
                   </div>
                 </div>
               `
-              : ''
+              : fallbackSeatChipsHtml
           }
 
           ${
@@ -1526,12 +1611,6 @@ export function renderParlorTableChrome(
           : 'Cards';
   const humanSummary = visual.humanHud?.summaryLabel ?? 'You';
   const ginDeadwood = visual.humanHud?.ginDeadwood;
-  const humanRankChipsHtml = renderSeatRankChipsHtml(
-    visual.humanHud?.rankChipsPrefix,
-    visual.humanHud?.rankChips,
-    visual.humanHud?.rankChipsOverflowCount,
-    'human-rank-chips',
-  );
   const humanLedgerHtml = `
     <div class="human-ledger-pill ${hasTacticalChip ? 'has-tactical-chip' : ''}" data-testid="human-ledger-pill" role="status" aria-label="Your Live Score">
       <span class="human-ledger-pill__score">${esc(humanSummary)}</span>
@@ -1540,32 +1619,35 @@ export function renderParlorTableChrome(
           ? `<span class="human-ledger-pill__deadwood human-ledger-pill__deadwood--${ginDeadwood.status}" data-testid="gin-deadwood-badge">${esc(ginDeadwood.badgeLabel)}</span>`
           : ''
       }
-      ${humanRankChipsHtml}
     </div>
   `;
 
+  const hasResettableView = Boolean(
+    state.hasCustomCameraOrbit || state.cameraFocusState?.manualFocusSeat,
+  );
   const camMode = state.cameraMode ?? 'eye_level';
-  const camShortLabel = state.hasCustomCameraOrbit
+  const camShortLabel = hasResettableView
     ? 'Reset View'
     : camMode === 'eye_level'
-      ? 'Eye-Level'
+      ? '⌖ Parlor'
       : camMode === 'seated'
-        ? 'Angled'
-        : 'Overhead';
-  const camTinyLabel = state.hasCustomCameraOrbit
+        ? '⌖ Close'
+        : '⌖ Overhead';
+  const camTinyLabel = hasResettableView
     ? 'Reset'
     : camMode === 'eye_level'
-      ? 'Eye'
+      ? 'Parlor'
       : camMode === 'seated'
-        ? 'Angle'
+        ? 'Close'
         : 'Top';
   const cameraSwitchHtml = `
     <button
       type="button"
       class="camera-view-btn"
       data-testid="camera-view-btn"
-      aria-label="Switch Camera View (${camShortLabel})"
-      title="Cycle Camera View (Eye-Level / Angled / Overhead) or drag room to look around &amp; scroll to zoom"
+      data-custom-orbit="${hasResettableView ? '1' : '0'}"
+      aria-label="Switch Camera View (${camShortLabel.replace(/^⌖\s*/, '')})"
+      title="Cycle Camera View (Parlor / Close / Overhead) or drag room to look around &amp; scroll to zoom"
     >
       <span class="camera-view-btn__label camera-view-btn__label--full">${esc(camShortLabel)}</span>
       <span class="camera-view-btn__label camera-view-btn__label--compact">${esc(camTinyLabel)}</span>
@@ -1587,7 +1669,13 @@ export function renderParlorTableChrome(
         aria-label="Return to Start Screen"
         title="Start Screen"
       >
-        <span class="brass-pin__coin">⌂</span>
+        <span class="brass-pin__coin" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 10.5L12 3l9 7.5" />
+            <path d="M5.5 9.5V20h13V9.5" />
+            <path d="M10 20v-5.5h4V20" />
+          </svg>
+        </span>
       </button>
 
       ${humanLedgerHtml}
@@ -1601,10 +1689,17 @@ export function renderParlorTableChrome(
         aria-label="Open Parlor Folio and Settings"
         title="Parlor Folio"
       >
-        <span class="brass-pin__coin">⚙</span>
+        <span class="brass-pin__coin" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3.2" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.08a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </span>
       </button>
 
       ${visual.rivals.map(renderSeatMedallion).join('')}
+
+      ${edgeSeatCuesHtml}
 
       ${dialogueStageHtml}
 
@@ -1804,12 +1899,26 @@ export function renderParlorTableChrome(
   }
 
   hydrateOfflineSafeImages(uiRoot);
+  syncLiveCameraProjectionChrome(uiRoot, state);
 
   // Wire visible chrome events
   uiRoot.querySelector('[data-testid="pin-home"]')?.addEventListener('click', callbacks.onReturnLobby);
   uiRoot
     .querySelector('[data-testid="camera-view-btn"]')
-    ?.addEventListener('click', () => callbacks.onCycleCameraView?.());
+    ?.addEventListener('click', () => {
+      const btn = uiRoot.querySelector('[data-testid="camera-view-btn"]');
+      if (btn?.getAttribute('data-custom-orbit') === '1' && callbacks.onResetCameraView) {
+        callbacks.onResetCameraView();
+      } else {
+        callbacks.onCycleCameraView?.();
+      }
+    });
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-seat-cue]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const compass = btn.dataset.seatCue as SeatCompass | undefined;
+      if (compass) callbacks.onFocusSeatCue?.(compass);
+    });
+  });
   uiRoot
     .querySelector('[data-testid="pin-folio"]')
     ?.addEventListener('click', () => callbacks.onOpenFolio('games_setup'));
@@ -1963,4 +2072,484 @@ export function renderParlorTableChrome(
   uiRoot
     .querySelector('[data-testid="sr-hint"]')
     ?.addEventListener('click', callbacks.onToggleHintPopover);
+}
+
+function rectsOverlap(
+  a: { left: number; top: number; right: number; bottom: number },
+  b: { left: number; top: number; right: number; bottom: number },
+  pad = 0,
+): boolean {
+  const ox = Math.max(0, Math.min(a.right, b.right + pad) - Math.max(a.left, b.left - pad));
+  const oy = Math.max(0, Math.min(a.bottom, b.bottom + pad) - Math.max(a.top, b.top - pad));
+  return ox > 0.5 && oy > 0.5;
+}
+
+export function syncLiveCameraProjectionChrome(
+  uiRoot: HTMLElement,
+  state: ParlorTableChromeState,
+): void {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
+  const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
+
+  // 1. Keep Reset View / Camera Mode label live without full DOM teardown
+  const camBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="camera-view-btn"]');
+  if (camBtn) {
+    const hasResettableView = Boolean(
+      state.hasCustomCameraOrbit || state.cameraFocusState?.manualFocusSeat,
+    );
+    const camMode = state.cameraMode ?? 'eye_level';
+    const camShortLabel = hasResettableView
+      ? 'Reset View'
+      : camMode === 'eye_level'
+        ? '⌖ Parlor'
+        : camMode === 'seated'
+          ? '⌖ Close'
+          : '⌖ Overhead';
+    const camTinyLabel = hasResettableView
+      ? 'Reset'
+      : camMode === 'eye_level'
+        ? 'Parlor'
+        : camMode === 'seated'
+          ? 'Close'
+          : 'Top';
+    camBtn.dataset.customOrbit = hasResettableView ? '1' : '0';
+    camBtn.setAttribute('aria-label', `Switch Camera View (${camShortLabel.replace(/^⌖\s*/, '')})`);
+    const fullLbl = camBtn.querySelector('.camera-view-btn__label--full');
+    const tinyLbl = camBtn.querySelector('.camera-view-btn__label--compact');
+    if (fullLbl) fullLbl.textContent = camShortLabel;
+    if (tinyLbl) tinyLbl.textContent = camTinyLabel;
+  }
+
+  // 2. Sync .seat-medallion positions using live headBounds (0px overlap with heads, top pins, or other medallions; clamped to [12px, vw-12px])
+  const projections = state.seatProjections ?? [];
+  const projByPlayerId = new Map(projections.map((p) => [p.playerId, p]));
+  const projByCompass = new Map(projections.map((p) => [p.compass, p]));
+
+  if (vw > 0 && vh > 0 && projections.length > 0) {
+    const edgeMarginX = 12;
+    const minTop = 6;
+    const maxMedallionBottom = Math.floor(vh * 0.54);
+
+    type ScreenRect = { left: number; top: number; right: number; bottom: number };
+    const topBarObstacles: ScreenRect[] = [];
+    const uiObstacles: ScreenRect[] = [];
+    const pushDomObstacle = (sel: string, includeInTopBar = true) => {
+      const el = uiRoot.querySelector<HTMLElement>(sel);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) {
+        const rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        uiObstacles.push(rect);
+        if (includeInTopBar && r.top < vh * 0.5) {
+          topBarObstacles.push(rect);
+        }
+      }
+    };
+    pushDomObstacle('[data-testid="pin-home"]', true);
+    pushDomObstacle('[data-testid="camera-view-btn"]', true);
+    pushDomObstacle('[data-testid="pin-folio"]', true);
+    pushDomObstacle('[data-testid="human-ledger-pill"]', true);
+    pushDomObstacle('[data-testid="parlor-thumb-console"]', false);
+
+    if (topBarObstacles.length === 0) {
+      topBarObstacles.push(
+        { left: 6, top: 6, right: 54, bottom: 52 },
+        { left: vw - 130, top: 6, right: vw - 6, bottom: 52 },
+      );
+      uiObstacles.push(...topBarObstacles);
+    }
+
+    const allHeadRects: Array<{ compass: SeatCompass; rect: ScreenRect }> = projections
+      .filter((p) => !p.isOffscreenLeft && !p.isOffscreenRight)
+      .map((p) => ({
+        compass: p.compass,
+        rect: {
+          left: p.headBounds.minX,
+          top: p.headBounds.minY,
+          right: p.headBounds.maxX,
+          bottom: p.headBounds.maxY,
+        },
+      }));
+
+    interface MedallionItem {
+      anchor: HTMLElement;
+      compass: SeatCompass;
+      proj: SeatScreenProjection;
+      w: number;
+      h: number;
+    }
+
+    const items: MedallionItem[] = [];
+    uiRoot.querySelectorAll<HTMLElement>('.seat-medallion-anchor').forEach((anchor) => {
+      const pid = anchor.dataset.seatPlayerId;
+      const compass = (anchor.dataset.seatCompass ?? 'north') as SeatCompass;
+      const proj = (pid ? projByPlayerId.get(pid) : undefined) ?? projByCompass.get(compass);
+      if (!proj) return;
+
+      const isOffscreen = proj.isOffscreenLeft || proj.isOffscreenRight;
+      anchor.classList.toggle('is-offscreen', isOffscreen);
+      if (isOffscreen) return;
+
+      const btn = anchor.querySelector<HTMLElement>('.seat-medallion');
+      const w = Math.max(60, Math.round(btn?.offsetWidth || anchor.offsetWidth || 150));
+      const h = Math.max(44, Math.round(btn?.offsetHeight || anchor.offsetHeight || 44));
+      items.push({ anchor, compass, proj, w, h });
+    });
+
+    // Deterministic compass order: north first, then west, then east
+    const orderRank: Record<SeatCompass, number> = { north: 0, west: 1, east: 2, south: 3 };
+    items.sort((a, b) => orderRank[a.compass] - orderRank[b.compass]);
+
+    const clampX = (x: number, w: number): number =>
+      Math.max(edgeMarginX, Math.min(vw - edgeMarginX - w, Math.round(x)));
+    const clampY = (y: number, h: number): number =>
+      Math.max(minTop, Math.min(Math.max(minTop, maxMedallionBottom - h), Math.round(y)));
+
+    const rectOverlapArea = (a: ScreenRect, b: ScreenRect, pad = 0): number => {
+      const ox = Math.max(0, Math.min(a.right, b.right + pad) - Math.max(a.left, b.left - pad));
+      const oy = Math.max(0, Math.min(a.bottom, b.bottom + pad) - Math.max(a.top, b.top - pad));
+      return ox * oy;
+    };
+
+    const isCandidateValid = (
+      left: number,
+      top: number,
+      w: number,
+      h: number,
+      compass: SeatCompass,
+      placedRects: ScreenRect[],
+    ): boolean => {
+      if (left < edgeMarginX || left + w > vw - edgeMarginX) return false;
+      if (top < minTop || top + h > maxMedallionBottom) return false;
+      const cand: ScreenRect = { left, top, right: left + w, bottom: top + h };
+      for (const pr of placedRects) {
+        if (rectsOverlap(cand, pr, 4)) return false;
+      }
+      for (const ob of uiObstacles) {
+        if (rectsOverlap(cand, ob, 4)) return false;
+      }
+      for (const hr of allHeadRects) {
+        const pad = hr.compass === compass ? 1 : 0;
+        if (rectsOverlap(cand, hr.rect, pad)) return false;
+      }
+      return true;
+    };
+
+    const buildCandidates = (
+      item: MedallionItem,
+      placedRects: ScreenRect[],
+      preferHighNorth = false,
+    ): Array<{ left: number; top: number }> => {
+      const { compass, proj, w, h } = item;
+      const hb = proj.headBounds;
+      const out: Array<{ left: number; top: number }> = [];
+      const seen = new Set<string>();
+      const push = (lx: number, ty: number) => {
+        const l = clampX(lx, w);
+        const t = clampY(ty, h);
+        const key = `${l},${t}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          out.push({ left: l, top: t });
+        }
+      };
+
+      const topClearY = 54;
+      const leftObsRight = topBarObstacles
+        .filter((o) => o.left < vw * 0.5)
+        .reduce((mx, o) => Math.max(mx, Math.ceil(o.right) + 8), edgeMarginX);
+      const rightObsLeft = topBarObstacles
+        .filter((o) => o.right > vw * 0.5)
+        .reduce((mn, o) => Math.min(mn, Math.floor(o.left) - 8), vw - edgeMarginX);
+
+      if (compass === 'north') {
+        const cx = proj.anchorX - w * 0.5;
+        const centerVw = (vw - w) * 0.5;
+        if (preferHighNorth) {
+          push(cx, topClearY);
+          push(centerVw, topClearY);
+          push(cx, 8);
+          push(centerVw, 8);
+        }
+        // 1. Centered over North head (above crown)
+        push(cx, hb.minY - 12 - h);
+        push(cx, hb.minY - 8 - h);
+        // 2. Centered in open top lane on short viewports (844x390)
+        push(centerVw, 8);
+        push(cx, 8);
+        push(cx, topClearY);
+        push(centerVw, topClearY);
+        // 3. Flank North head cleanly on short Landscape (Close/Overhead) without colliding with top pins
+        push(hb.maxX + 10, 8);
+        push(hb.maxX + 10, topClearY);
+        push(hb.minX - 10 - w, 8);
+        push(hb.minX - 10 - w, topClearY);
+        // 4. Open top pocket scan between left & right top-bar obstacles
+        push(leftObsRight, 8);
+        push(rightObsLeft - w, 8);
+        push(leftObsRight, topClearY);
+        push(rightObsLeft - w, topClearY);
+        for (const ty of [8, 24, 56]) {
+          for (let lx = leftObsRight; lx <= rightObsLeft - w; lx += 36) {
+            push(lx, ty);
+          }
+        }
+      } else if (compass === 'west') {
+        // Strictly outer-left or above West head (NEVER inward hb.maxX + 10 or over card fans!)
+        const isNarrowPortrait = vw < 640;
+        const cx = proj.anchorX - w * 0.5;
+        const westXs = [cx, edgeMarginX, hb.minX];
+        if (leftObsRight + w <= vw * 0.48) westXs.push(leftObsRight);
+        const outerLeftX = hb.minX - 10 - w;
+
+        const pushAboveWest = () => {
+          for (const lx of westXs) {
+            push(lx, hb.minY - 12 - h);
+            push(lx, hb.minY - 6 - h);
+            for (const pr of placedRects) {
+              push(lx, pr.top - 5 - h);
+              push(lx, pr.bottom + 5);
+            }
+            push(lx, topClearY);
+            push(lx, 8);
+          }
+        };
+        const pushOuterLeftCheek = () => {
+          if (outerLeftX >= edgeMarginX) {
+            push(outerLeftX, Math.max(topClearY, proj.anchorY - h * 0.5));
+            push(outerLeftX, hb.minY - 12 - h);
+            push(outerLeftX, topClearY);
+            for (const pr of placedRects) {
+              push(outerLeftX, pr.bottom + 5);
+              push(outerLeftX, pr.top - 5 - h);
+            }
+          }
+        };
+
+        if (isNarrowPortrait) {
+          pushAboveWest();
+          pushOuterLeftCheek();
+          for (const ty of [56, 84, 112, 140, 168]) {
+            push(edgeMarginX, ty);
+            push(cx, ty);
+          }
+        } else {
+          pushOuterLeftCheek();
+          pushAboveWest();
+          for (const ty of [62, 108, 154, 200]) {
+            push(edgeMarginX, ty);
+            if (leftObsRight + w <= vw * 0.48) push(leftObsRight, ty);
+          }
+          push(edgeMarginX, hb.maxY + 8);
+        }
+      } else {
+        // east: strictly outer-right or above East head (NEVER inward hb.minX - 10 - w or over card fans!)
+        const isNarrowPortrait = vw < 640;
+        const cx = proj.anchorX - w * 0.5;
+        const rightFlushX = vw - edgeMarginX - w;
+        const eastXs = [cx, rightFlushX, hb.maxX - w];
+        if (rightObsLeft - w >= vw * 0.52) eastXs.push(rightObsLeft - w);
+        const outerRightX = hb.maxX + 10;
+
+        const pushAboveEast = () => {
+          for (const lx of eastXs) {
+            push(lx, hb.minY - 12 - h);
+            push(lx, hb.minY - 6 - h);
+            for (const pr of placedRects) {
+              push(lx, pr.top - 5 - h);
+              push(lx, pr.bottom + 5);
+            }
+            push(lx, topClearY);
+            push(lx, 8);
+          }
+        };
+        const pushOuterRightCheek = () => {
+          if (outerRightX + w <= vw - edgeMarginX) {
+            push(outerRightX, Math.max(topClearY, proj.anchorY - h * 0.5));
+            push(outerRightX, hb.minY - 12 - h);
+            push(outerRightX, topClearY);
+            for (const pr of placedRects) {
+              push(outerRightX, pr.bottom + 5);
+              push(outerRightX, pr.top - 5 - h);
+            }
+          }
+        };
+
+        if (isNarrowPortrait) {
+          pushAboveEast();
+          pushOuterRightCheek();
+          for (const ty of [56, 84, 112, 140, 168]) {
+            push(rightFlushX, ty);
+            push(cx, ty);
+          }
+        } else {
+          pushOuterRightCheek();
+          pushAboveEast();
+          for (const ty of [62, 108, 154, 200]) {
+            push(rightFlushX, ty);
+            if (rightObsLeft - w >= vw * 0.52) push(rightObsLeft - w, ty);
+          }
+          push(rightFlushX, hb.maxY + 8);
+        }
+      }
+      return out;
+    };
+
+    const solvePlacements = (preferHighNorth: boolean) => {
+      const placedRects: ScreenRect[] = [];
+      const chosen = new Map<MedallionItem, { left: number; top: number; valid: boolean }>();
+      for (const item of items) {
+        const candidates = buildCandidates(item, placedRects, preferHighNorth);
+        let picked: { left: number; top: number } | null = null;
+        for (const c of candidates) {
+          if (isCandidateValid(c.left, c.top, item.w, item.h, item.compass, placedRects)) {
+            picked = c;
+            break;
+          }
+        }
+        if (picked) {
+          chosen.set(item, { left: picked.left, top: picked.top, valid: true });
+          placedRects.push({
+            left: picked.left,
+            top: picked.top,
+            right: picked.left + item.w,
+            bottom: picked.top + item.h,
+          });
+        } else {
+          // Scored minimum-overlap fallback (zero placed/obstacle/head overlap preferred; else strictly lowest penalty)
+          const idealX =
+            item.compass === 'west'
+              ? edgeMarginX
+              : item.compass === 'east'
+                ? vw - edgeMarginX - item.w
+                : item.proj.anchorX - item.w * 0.5;
+          const idealY = item.proj.headBounds.minY - 12 - item.h;
+          let bestFb = candidates[0] ?? {
+            left: clampX(idealX, item.w),
+            top: clampY(62, item.h),
+          };
+          let bestScore = Infinity;
+          for (const c of candidates) {
+            const cand: ScreenRect = {
+              left: c.left,
+              top: c.top,
+              right: c.left + item.w,
+              bottom: c.top + item.h,
+            };
+            let ovPlaced = 0;
+            for (const pr of placedRects) ovPlaced += rectOverlapArea(cand, pr, 2);
+            let ovTopBar = 0;
+            for (const ob of uiObstacles) ovTopBar += rectOverlapArea(cand, ob, 2);
+            let ovHeads = 0;
+            for (const hr of allHeadRects) {
+              ovHeads += rectOverlapArea(cand, hr.rect, hr.compass === item.compass ? 1 : 0);
+            }
+            const distFromIdeal = Math.hypot(c.left - idealX, c.top - idealY);
+            const score = ovPlaced * 1000 + ovTopBar * 100 + ovHeads * 10 + distFromIdeal * 0.01;
+            if (score < bestScore) {
+              bestScore = score;
+              bestFb = c;
+            }
+          }
+          chosen.set(item, { left: bestFb.left, top: bestFb.top, valid: false });
+          placedRects.push({
+            left: bestFb.left,
+            top: bestFb.top,
+            right: bestFb.left + item.w,
+            bottom: bestFb.top + item.h,
+          });
+        }
+      }
+      return chosen;
+    };
+
+    let solution = solvePlacements(false);
+    const hasInvalid = Array.from(solution.values()).some((v) => !v.valid);
+    if (hasInvalid && items.some((i) => i.compass === 'north')) {
+      const highNorthSol = solvePlacements(true);
+      const invalidCountDefault = Array.from(solution.values()).filter((v) => !v.valid).length;
+      const invalidCountHigh = Array.from(highNorthSol.values()).filter((v) => !v.valid).length;
+      if (invalidCountHigh < invalidCountDefault) {
+        solution = highNorthSol;
+      }
+    }
+
+    for (const [item, pos] of solution.entries()) {
+      item.anchor.style.left = `${pos.left}px`;
+      item.anchor.style.top = `${pos.top}px`;
+      item.anchor.style.right = 'auto';
+      item.anchor.style.bottom = 'auto';
+      item.anchor.style.margin = '0';
+      item.anchor.style.transform = 'none';
+    }
+  }
+
+  // 3. Sync Edge Seat Cues (◄ West / East ►) & yield cleanly on popovers, speech, spotlight, or lower hand zone
+  const isPortrait = vw > 0 && vh > 0 && (vw < 760 || vw / vh < 0.85);
+  const showWildPetals =
+    state.visual.gameId === 'crazy_eights' && state.visual.phase === 'choosing_wild_suit';
+  const manualSeat = state.cameraFocusState?.manualFocusSeat ?? null;
+  const speechRects: DOMRect[] = [];
+  if (vw > 0 && vh > 0) {
+    uiRoot.querySelectorAll<HTMLElement>('[data-testid^="seat-speech-"]').forEach((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) speechRects.push(r);
+    });
+    const spotEl = uiRoot.querySelector<HTMLElement>('[data-testid="table-spotlight-reveal"]');
+    if (spotEl) {
+      const sr = spotEl.getBoundingClientRect();
+      if (sr.width > 1 && sr.height > 1) speechRects.push(sr);
+    }
+  }
+  const medallionRects: DOMRect[] = [];
+  if (vw > 0 && vh > 0) {
+    uiRoot.querySelectorAll<HTMLElement>('.seat-medallion').forEach((el) => {
+      const anchor = el.closest('.seat-medallion-anchor');
+      if (anchor?.classList.contains('is-offscreen')) return;
+      const r = el.getBoundingClientRect();
+      if (r.width > 1 && r.height > 1) medallionRects.push(r);
+    });
+  }
+
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-seat-cue]').forEach((cue) => {
+    const compass = cue.dataset.seatCue as 'west' | 'east';
+    const proj = projByCompass.get(compass);
+    const trulyOffscreen = Boolean(
+      proj &&
+        (vw > 0
+          ? proj.anchorX < 14 || proj.anchorX > vw - 14
+          : proj.isOffscreenLeft || proj.isOffscreenRight),
+    );
+    const shouldShowForViewport = Boolean(
+      trulyOffscreen || manualSeat === compass || (!proj && isPortrait),
+    );
+    const isFocused = manualSeat === compass;
+    cue.classList.toggle('is-focused', isFocused);
+    cue.setAttribute('aria-pressed', isFocused ? 'true' : 'false');
+
+    if (!shouldShowForViewport) {
+      cue.classList.add('is-hidden');
+      cue.classList.remove('is-yielded');
+      return;
+    }
+    cue.classList.remove('is-hidden');
+
+    if (state.activePopover !== null || showWildPetals) {
+      cue.classList.add('is-yielded');
+      return;
+    }
+
+    cue.classList.remove('is-yielded');
+    if (vw > 0 && vh > 0) {
+      const cueRect = cue.getBoundingClientRect();
+      if (cueRect.width > 1 && cueRect.height > 1) {
+        const exceedsMidBand = cueRect.bottom > vh * 0.56;
+        const hitsSpeech = speechRects.some((r) => rectsOverlap(cueRect, r, 3));
+        const hitsMedallion = medallionRects.some((r) => rectsOverlap(cueRect, r, 2));
+        if (exceedsMidBand || hitsSpeech || hitsMedallion) {
+          cue.classList.add('is-yielded');
+        }
+      }
+    }
+  });
 }

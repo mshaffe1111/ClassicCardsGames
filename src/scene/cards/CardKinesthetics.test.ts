@@ -6,6 +6,7 @@ import type { Card, Rank, Suit } from '../../core/types';
 import type { TableSceneVisualState, VisualCenterCard, VisualHandCard } from '../../games/adapter';
 import { CardAtlasComposer } from './CardAtlasComposer';
 import { CardInstancedPool } from './CardInstancedPool';
+import { TABLE_COMPARTMENT_BOUNDS } from '../tables/TableRegistry';
 
 function makeCard(suit: Suit, rank: Rank): Card {
   return { id: `${suit}-${rank}`, suit, rank };
@@ -975,7 +976,7 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
     expect(priv.recentTableCardCache.size).toBeLessThanOrEqual(132);
   });
 
-  it('10. Wave-3 Tabletop Polish: keeps 3D passEnvelope hidden in Hearts and clamps 3P/4P Old Maid portrait tableStacks strictly inside [16px, vw - 16px]', () => {
+  it('10. Wave-3 & Phase-2 Tabletop Framing: keeps 3D passEnvelope hidden in Hearts, enforces TABLE_COMPARTMENT_BOUNDS containment & 0px overlap across 3P/4P Old Maid, and gates brassClipMesh strictly to landed cards', () => {
     // A. Hearts Pass-3 phase: 3D leather passEnvelope slab stays hidden so center baize stays uncluttered
     const camDesktop = makeCameraForViewport(1280, 800);
     pool.setViewportAndFocus(1280, 800, true);
@@ -993,7 +994,15 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
       }),
       camDesktop,
     );
-    const priv = pool as unknown as { envelopeGroup: THREE.Group | null };
+    const priv = pool as unknown as {
+      envelopeGroup: THREE.Group | null;
+      brassClipMesh: THREE.InstancedMesh;
+      lastTableStackPlacements: Array<{
+        stackId: string;
+        side: 'left' | 'right';
+        cards: Array<{ worldPos: THREE.Vector3; worldQuat: THREE.Quaternion; cardScale: number }>;
+      }>;
+    };
     expect(priv.envelopeGroup?.visible).toBe(false);
     const passProxies = pool
       .getRaycastProxies()
@@ -1001,35 +1010,48 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
     expect(passProxies).toHaveLength(0);
 
     // B. Narrow Portrait (390x844 and narrow 360x800 boundary) Old Maid 14 paired-discard stacks across rectangular & circular venues
+    const compassOrder = ['south', 'west', 'north', 'east'] as const;
+    const ownerIds = ['human', 'cpu-west', 'cpu-north', 'cpu-east'] as const;
     const pairedStacks = Array.from({ length: 14 }, (_, idx) => {
       const rank = ((idx % 13) + 2) as Rank;
+      const seatSlot = idx % 4;
       return {
         id: `om-pair-${idx}`,
-        ownerId: idx % 2 === 0 ? 'human' : 'cpu-1',
-        side: (idx % 2 === 0 ? 'left' : 'right') as 'left' | 'right',
+        ownerId: ownerIds[seatSlot],
+        ownerCompass: compassOrder[seatSlot],
+        side: (seatSlot === 0 || seatSlot === 1 ? 'left' : 'right') as 'left' | 'right',
         cards: [makeCard('hearts', rank), makeCard('clubs', rank)],
         faceUp: true,
         sealLabel: String(rank),
         sealColor: '#2C7A52',
       };
     });
+    const stackCompassById = new Map(pairedStacks.map((s) => [s.id, s.ownerCompass]));
+
+    const makePortraitParlorCam = (vw: number, vh: number) => {
+      const cam = new THREE.PerspectiveCamera(59, vw / vh, 0.06, 22);
+      cam.position.set(0, 1.4, 1.9);
+      cam.lookAt(0, 0.02, -0.04);
+      cam.setViewOffset(vw, vh, 0, 54, vw, vh);
+      cam.updateMatrixWorld(true);
+      cam.updateProjectionMatrix();
+      return cam;
+    };
 
     for (const [vw, vh] of [
       [390, 844],
       [360, 800],
     ] as const) {
-      const camPortrait = makeCameraForViewport(vw, vh);
-      camPortrait.setViewOffset(vw, vh, 0, 54, vw, vh);
-      camPortrait.updateProjectionMatrix();
+      const camPortrait = makePortraitParlorCam(vw, vh);
       const rectPortrait = makeDomRect(vw, vh);
       pool.setViewportAndFocus(vw, vh, false);
 
       for (const worldId of ['kitchen_morning', 'aquarium_slate'] as const) {
         pool.setRivalHandAnchors(
           new Map([
-            ['cpu-west', { pos: new THREE.Vector3(-0.125, 0.018, -0.31), rotY: 0.18 }],
-            ['cpu-north', { pos: new THREE.Vector3(0, 0.015, -0.43), rotY: 0 }],
-            ['cpu-east', { pos: new THREE.Vector3(0.26, 0.015, -0.31), rotY: -0.48 }],
+            ['cpu-west', { pos: new THREE.Vector3(-0.35, 0.075, 0.02), rotY: 1.28 }],
+            ['cpu-north', { pos: new THREE.Vector3(0, 0.075, -0.33), rotY: 0 }],
+            ['cpu-east', { pos: new THREE.Vector3(0.35, 0.075, 0.02), rotY: -1.28 }],
           ]),
         );
         pool.syncVisualState(
@@ -1082,44 +1104,106 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
           camPortrait,
         );
         const stackBounds = pool.getTableStackScreenBounds(camPortrait, rectPortrait);
+        const handBounds = pool.getHandCardScreenBounds(camPortrait, rectPortrait);
         expect(stackBounds).toHaveLength(14);
+        const handTopY = Math.min(...handBounds.map((h) => h.minY));
 
-        // Project West rival blind-pick slots and verify left-side paired discards sit cleanly below them!
+        // 1) Strict world-space TABLE_COMPARTMENT_BOUNDS containment for every placed stack card!
+        for (const placement of priv.lastTableStackPlacements) {
+          const compass = stackCompassById.get(placement.stackId) ?? 'south';
+          const bay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
+          for (const c of placement.cards) {
+            expect(
+              c.worldPos.x,
+              `${vw}x${vh} ${worldId} ${placement.stackId} x in [${bay.minX}, ${bay.maxX}]`,
+            ).toBeGreaterThanOrEqual(bay.minX - 0.002);
+            expect(
+              c.worldPos.x,
+              `${vw}x${vh} ${worldId} ${placement.stackId} x in [${bay.minX}, ${bay.maxX}]`,
+            ).toBeLessThanOrEqual(bay.maxX + 0.002);
+            expect(
+              c.worldPos.z,
+              `${vw}x${vh} ${worldId} ${placement.stackId} z in [${bay.minZ}, ${bay.maxZ}]`,
+            ).toBeGreaterThanOrEqual(bay.minZ - 0.002);
+            expect(
+              c.worldPos.z,
+              `${vw}x${vh} ${worldId} ${placement.stackId} z in [${bay.minZ}, ${bay.maxZ}]`,
+            ).toBeLessThanOrEqual(bay.maxZ + 0.002);
+            expect(
+              c.worldPos.y,
+              `${vw}x${vh} ${worldId} ${placement.stackId} rests on tabletop`,
+            ).toBeGreaterThanOrEqual(0.0026);
+          }
+        }
+
+        // 2) Screen-space viewport fit + 0px overlap between tableStacks, blind_slot proxies, and foreground handCards!
         const blindProxies = pool
           .getRaycastProxies()
           .filter((p) => p.userData?.cardHitProxy?.kind === 'rival_blind_slot');
         expect(blindProxies).toHaveLength(7);
-        const maxBlindCenterY = Math.max(
-          ...blindProxies.map((p) => {
-            const wp = new THREE.Vector3();
-            p.getWorldPosition(wp);
-            wp.project(camPortrait);
-            return (-wp.y * 0.5 + 0.5) * vh;
-          }),
-        );
+        const blindSlotBoxes = blindProxies.map((p) => {
+          const wp = new THREE.Vector3();
+          p.getWorldPosition(wp);
+          wp.project(camPortrait);
+          const sx = (wp.x * 0.5 + 0.5) * vw;
+          const sy = (-wp.y * 0.5 + 0.5) * vh;
+          return { minX: sx - 8, maxX: sx + 8, minY: sy - 12, maxY: sy + 12 };
+        });
 
         for (const sb of stackBounds) {
-          expect(sb.minX, `${vw}x${vh} ${worldId} ${sb.stackId} minX`).toBeGreaterThanOrEqual(16);
-          expect(sb.maxX, `${vw}x${vh} ${worldId} ${sb.stackId} maxX`).toBeLessThanOrEqual(vw - 16);
-          expect(sb.minY, `${vw}x${vh} ${worldId} ${sb.stackId} clears rival blind fan`).toBeGreaterThan(
-            maxBlindCenterY + 12,
+          expect(sb.minX, `${vw}x${vh} ${worldId} ${sb.stackId} minX`).toBeGreaterThanOrEqual(12);
+          expect(sb.maxX, `${vw}x${vh} ${worldId} ${sb.stackId} maxX`).toBeLessThanOrEqual(vw - 12);
+          expect(sb.maxY, `${vw}x${vh} ${worldId} ${sb.stackId} clears foreground hand`).toBeLessThanOrEqual(
+            handTopY + 0.5,
           );
-          // Center prompt strip sits around y = vh - 436 .. vh - 408; stacks stay above the foreground 2-tier hand & prompt strip
-          expect(sb.maxY, `${vw}x${vh} ${worldId} ${sb.stackId} maxY`).toBeLessThanOrEqual(
-            vh - 404,
-          );
+          for (const bb of blindSlotBoxes) {
+            const ox = Math.max(0, Math.min(sb.maxX, bb.maxX) - Math.max(sb.minX, bb.minX));
+            const oy = Math.max(0, Math.min(sb.maxY, bb.maxY) - Math.max(sb.minY, bb.minY));
+            expect(
+              ox * oy,
+              `${vw}x${vh} ${worldId} ${sb.stackId} overlapped rival_blind_slot`,
+            ).toBeLessThanOrEqual(0.5);
+          }
         }
       }
     }
 
-    // C. Desktop (1280x800) Old Maid paired-discard stacks stay completely above the foreground player hand!
-    const camDesk = makeCameraForViewport(1280, 800);
-    camDesk.setViewOffset(1280, 800, 0, 54, 1280, 800);
+    // C. Desktop (1280x800) Old Maid paired-discard stacks stay inside compartment bounds and completely above foreground hand!
+    const camDesk = new THREE.PerspectiveCamera(45, 1280 / 800, 0.06, 22);
+    camDesk.position.set(0, 1.02, 1.36);
+    camDesk.lookAt(0, 0.04, -0.04);
+    camDesk.setViewOffset(1280, 800, 0, 44, 1280, 800);
+    camDesk.updateMatrixWorld(true);
     camDesk.updateProjectionMatrix();
     const rectDesk = makeDomRect(1280, 800);
-    pool.setViewportAndFocus(1280, 800, true);
+    pool.setViewportAndFocus(1280, 800, false);
+    const pairHand: VisualHandCard[] = [
+      {
+        card: makeCard('spades', 5),
+        clickKey: 'spades-5',
+        groupId: 'pair-5',
+        groupKind: 'pair',
+        indexInGroup: 0,
+        groupSize: 2,
+        isSelected: false,
+        isPlayable: true,
+        isHinted: false,
+      },
+      {
+        card: makeCard('hearts', 5),
+        clickKey: 'hearts-5',
+        groupId: 'pair-5',
+        groupKind: 'pair',
+        indexInGroup: 1,
+        groupSize: 2,
+        isSelected: false,
+        isPlayable: true,
+        isHinted: false,
+      },
+      ...makeHandCards(4, () => true),
+    ];
     pool.syncVisualState(
-      makeVisualState(makeHandCards(8, () => true), {
+      makeVisualState(pairHand, {
         gameId: 'old_maid',
         worldId: 'kitchen_morning',
         tableStacks: pairedStacks,
@@ -1134,5 +1218,26 @@ describe('CardAtlasComposer & CardInstancedPool — Borders, Separation, Dimming
         deskHandTopY,
       );
     }
+
+    // D. Landed-only brassClipMesh check: 14 table pairs + 1 hand pair = 15 clips; in-flight hand card suppresses its clip!
+    expect(priv.brassClipMesh.count).toBe(15);
+    pool.triggerFlightSpec({
+      card: makeCard('spades', 5),
+      faceUp: true,
+      startFaceUp: false,
+      from: 'pond',
+      to: 'human',
+      durationMs: 400,
+      holdDestinationUntilLand: true,
+    });
+    pool.syncVisualState(
+      makeVisualState(pairHand, {
+        gameId: 'old_maid',
+        worldId: 'kitchen_morning',
+        tableStacks: pairedStacks,
+      }),
+      camDesk,
+    );
+    expect(priv.brassClipMesh.count).toBe(14);
   });
 });

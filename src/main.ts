@@ -30,7 +30,11 @@ import type {
 } from './scene/cards/CardInstancedPool';
 import { createTableStage, type TableStage } from './scene/index';
 import type { LobbyUtilityId } from './scene/lobby/DiegeticLobbyStage';
-import type { KeyboardFocusCue, StagedHandCardSelection } from './scene/TableStage';
+import type {
+  CameraFocusState,
+  KeyboardFocusCue,
+  StagedHandCardSelection,
+} from './scene/TableStage';
 import type { DiegeticControlHit } from './scene/tables/TableRegistry';
 import { loadCustomPhoto } from './storage/photoStore';
 import {
@@ -60,9 +64,11 @@ import {
   renderPregameSetupModal,
   renderStartScreenHub,
   type FolioTabId,
+  type ParlorTableChromeState,
   type PostHandLedgerHandle,
   type TableConsolePopoverId,
 } from './ui';
+import { syncLiveCameraProjectionChrome } from './ui/ParlorTableChrome';
 
 type AppMode = 'lobby' | 'table';
 
@@ -138,6 +144,8 @@ declare global {
       setCameraMode: (mode: CameraMode) => void;
       setCameraOrbitAndZoom: (yawRad: number, pitchRad: number, zoomFactor?: number) => void;
       resetCameraOrbitAndZoom: () => void;
+      getCameraFocusState: () => CameraFocusState;
+      focusSeat: (compass: SeatCompass | null) => void;
       setPartnerDebugExpression: (
         playerIdOrIndex: string | number,
         opts: {
@@ -376,6 +384,11 @@ class ClassicsApp {
     this.tableStage.setCameraMode(this.save.profile.cameraMode);
     this.tableStage.setLayoutMode(this.save.profile.layoutMode ?? 'L3');
     this.tableStage.setDimUnplayableCards(getHighlightLegalMoves(this.save));
+    this.tableStage.setOnCameraProjectionChange(() => {
+      if (this.mode === 'table' && this.controller && !this.isFolioOpen) {
+        this.syncLiveCameraChrome(this.controller.getVisualState());
+      }
+    });
     await this.tableStage.applyTheme({
       worldId: this.config.worldId,
       deckId: this.config.deckId,
@@ -508,13 +521,20 @@ class ClassicsApp {
       setCameraOrbitAndZoom: (yawRad: number, pitchRad: number, zoomFactor?: number) => {
         this.tableStage.setCameraOrbitAndZoom(yawRad, pitchRad, zoomFactor);
         if (this.mode === 'table' && this.controller) {
-          this.renderTableChromeOnly(this.controller.getVisualState());
+          this.syncLiveCameraChrome(this.controller.getVisualState());
         }
       },
       resetCameraOrbitAndZoom: () => {
         this.tableStage.resetCameraOrbitAndZoom();
         if (this.mode === 'table' && this.controller) {
-          this.renderTableChromeOnly(this.controller.getVisualState());
+          this.syncLiveCameraChrome(this.controller.getVisualState());
+        }
+      },
+      getCameraFocusState: () => this.tableStage.getCameraFocusState(),
+      focusSeat: (compass: SeatCompass | null) => {
+        this.tableStage.focusSeatCompass(compass);
+        if (this.mode === 'table' && this.controller) {
+          this.syncLiveCameraChrome(this.controller.getVisualState());
         }
       },
       setPartnerDebugExpression: (
@@ -1407,27 +1427,41 @@ class ClassicsApp {
     }
   }
 
-  private renderTableChromeOnly(
+  private buildTableChromeState(
     visual: ReturnType<MultiGameController['getVisualState']>,
-  ): void {
+  ): ParlorTableChromeState {
     const hoverPreview =
       this.hoveredHandCard && this.controller
         ? this.controller.previewCardAction(this.hoveredHandCard.cardId)
         : null;
+    return {
+      visual,
+      stagedCard: this.stagedHandCard,
+      hoverPreview,
+      activePopover: this.activePopover,
+      activeHint: this.activeStructuredHint,
+      lastCompletedTrick: this.lastCompletedTrickSnapshot,
+      handedness: getHandedness(this.save),
+      fourColorSuits: getFourColorSuitMode(this.save),
+      cameraMode: this.tableStage.getCameraMode(),
+      hasCustomCameraOrbit: this.tableStage.hasCustomCameraOrbit(),
+      seatProjections: this.tableStage.getSeatScreenProjections(),
+      cameraFocusState: this.tableStage.getCameraFocusState(),
+    };
+  }
+
+  private syncLiveCameraChrome(
+    visual: ReturnType<MultiGameController['getVisualState']>,
+  ): void {
+    syncLiveCameraProjectionChrome(this.uiRoot, this.buildTableChromeState(visual));
+  }
+
+  private renderTableChromeOnly(
+    visual: ReturnType<MultiGameController['getVisualState']>,
+  ): void {
     renderParlorTableChrome(
       this.uiRoot,
-      {
-        visual,
-        stagedCard: this.stagedHandCard,
-        hoverPreview,
-        activePopover: this.activePopover,
-        activeHint: this.activeStructuredHint,
-        lastCompletedTrick: this.lastCompletedTrickSnapshot,
-        handedness: getHandedness(this.save),
-        fourColorSuits: getFourColorSuitMode(this.save),
-        cameraMode: this.tableStage.getCameraMode(),
-        hasCustomCameraOrbit: this.tableStage.hasCustomCameraOrbit(),
-      },
+      this.buildTableChromeState(visual),
       {
         onReturnLobby: () => {
           void this.audioEngine.play('ui_click');
@@ -1489,6 +1523,20 @@ class ClassicsApp {
           const nextMode = this.tableStage.cycleCameraMode();
           this.handleUpdateProfile({ cameraMode: nextMode });
           if (this.mode === 'table') this.renderScreen();
+        },
+        onResetCameraView: () => {
+          void this.audioEngine.play('ui_click');
+          this.tableStage.resetCameraView();
+          if (this.mode === 'table' && this.controller) {
+            this.syncLiveCameraChrome(this.controller.getVisualState());
+          }
+        },
+        onFocusSeatCue: (compass) => {
+          void this.audioEngine.play('ui_click');
+          this.tableStage.focusSeatCompass(compass);
+          if (this.mode === 'table' && this.controller) {
+            this.syncLiveCameraChrome(this.controller.getVisualState());
+          }
         },
         onKeyboardFocus: (cue) => this.handleTableKeyboardFocus(cue),
       },

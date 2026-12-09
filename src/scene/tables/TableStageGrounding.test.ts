@@ -228,7 +228,7 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
       // Compacted GLB draw primitives must stay <= 30 (and active visible in-game draws <= 28 on 844x390 mobile!)
       expect(totalDrawPrims, `${wid}: GLB draw primitives ${totalDrawPrims} > 30`).toBeLessThanOrEqual(30);
 
-      // D. Measure central playfield (MasterPlayfieldPBR upward-facing vertices in |x|<=0.45, |z|<=0.35) WCAG contrast >= 6.0:1!
+      // D. Measure central playfield (MasterPlayfieldPBR upward-facing vertices within shrunk inner playfield Math.hypot(x,z)<=0.36) WCAG contrast >= 6.0:1!
       let playfieldLumSum = 0;
       let playfieldSamples = 0;
       model.traverse((node) => {
@@ -244,7 +244,7 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
         for (let i = 0; i < pAttr.count; i += 1) {
           if (nAttr.getY(i) < 0.85) continue;
           vWorld.set(pAttr.getX(i), pAttr.getY(i), pAttr.getZ(i)).applyMatrix4(m.matrixWorld);
-          if (Math.abs(vWorld.x) <= 0.45 && Math.abs(vWorld.z) <= 0.35 && vWorld.y >= -0.01) {
+          if (Math.hypot(vWorld.x, vWorld.z) <= 0.36 && vWorld.y >= -0.01) {
             const lr = cAttr.getX(i);
             const lg = cAttr.getY(i);
             const lb = cAttr.getZ(i);
@@ -460,7 +460,7 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
     pbr.dispose();
   });
 
-  it('5. 4P / 3P Side-Chair Cleanup: syncSeatBackVisibility always hides SeatBack_Left and SeatBack_Right and shows SeatBack_Center only when North seat is occupied', async () => {
+  it('5. True Compass Seating Chair Visibility: syncSeatBackVisibility shows SeatBack_Center for 2P/4P and SeatBack_Left/Right for 3P/4P indoors', async () => {
     const scene = new THREE.Scene();
     const loader = new GLTFLoader();
     vi.spyOn(loader, 'loadAsync').mockImplementation(async (url: string) => {
@@ -478,40 +478,46 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
     const left = tableRoot.getObjectByName('SeatBack_Left')!;
     const right = tableRoot.getObjectByName('SeatBack_Right')!;
 
-    // 0 rivals (Portrait / short-landscape Start Screen behind crest) -> North unoccupied
+    // 0 rivals (Start Screen behind crest) -> all chairs hidden
     ctrl.syncSeatBackVisibility(0, true);
     expect(center.visible).toBe(false);
     expect(left.visible).toBe(false);
     expect(right.visible).toBe(false);
 
-    // 1 rival (2P match or Wide-Desktop Start Screen) -> North occupied
+    // 1 rival (2P match -> North occupied) -> ONLY SeatBack_Center visible
     ctrl.syncSeatBackVisibility(1, false);
     expect(center.visible).toBe(true);
     expect(left.visible).toBe(false);
     expect(right.visible).toBe(false);
 
-    // 2 rivals (3P match: rivals on West + East, 0 on North) -> ALL 3 North-rim chairs hidden!
+    // 2 rivals (3P match -> West + East occupied) -> SeatBack_Left & SeatBack_Right visible, Center hidden
     ctrl.syncSeatBackVisibility(2, false);
     expect(center.visible).toBe(false);
-    expect(left.visible).toBe(false);
-    expect(right.visible).toBe(false);
+    expect(left.visible).toBe(true);
+    expect(right.visible).toBe(true);
 
-    // 3 rivals (4P match: rivals on West + North + East, 1 on North) -> ONLY SeatBack_Center visible!
+    // 3 rivals (4P match -> West + North + East occupied) -> ALL 3 compass chairs visible
     ctrl.syncSeatBackVisibility(3, true);
     expect(center.visible).toBe(true);
-    expect(left.visible).toBe(false);
-    expect(right.visible).toBe(false);
+    expect(left.visible).toBe(true);
+    expect(right.visible).toBe(true);
 
-    // Out-of-range boundary values (-1, 4) keep side chairs hidden safely
-    ctrl.syncSeatBackVisibility(-1, true);
+    // Lobby override hides all chairs regardless of rivalCount
+    ctrl.syncSeatBackVisibility(3, false, true);
     expect(center.visible).toBe(false);
     expect(left.visible).toBe(false);
     expect(right.visible).toBe(false);
 
-    ctrl.syncSeatBackVisibility(4, false);
-    expect(center.visible).toBe(true);
+    // Out-of-range boundary values (-1, 4) handle safely
+    ctrl.syncSeatBackVisibility(-1, true, false);
+    expect(center.visible).toBe(false);
     expect(left.visible).toBe(false);
     expect(right.visible).toBe(false);
+
+    ctrl.syncSeatBackVisibility(4, false, false);
+    expect(center.visible).toBe(true);
+    expect(left.visible).toBe(true);
+    expect(right.visible).toBe(true);
 
     ctrl.dispose();
     pbr.dispose();

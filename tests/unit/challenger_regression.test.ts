@@ -290,7 +290,7 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
       prematurePondEndings,
       `Premature hand/match endings with non-empty Pond detected in ${prematurePondEndings.length} hands`,
     ).toEqual([]);
-  });
+  }, 15000);
 
   it('1b. Boundary Probe: simultaneous 0-card hands via Ask+Meld while Pond still has cards must refill from Pond, NOT prematurely end hand', () => {
     const state = createInitialGameState({

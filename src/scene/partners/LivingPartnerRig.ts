@@ -151,14 +151,24 @@ const MASCOT_EYE_RIGS: Readonly<Record<MascotId, MascotEyeRigSpec>> = {
   },
 };
 
+export interface PartnerHeadWorldBounds {
+  playerId: string;
+  mascotId: MascotId;
+  compass: 'north' | 'west' | 'east';
+  center: THREE.Vector3;
+  min: THREE.Vector3;
+  max: THREE.Vector3;
+  corners: THREE.Vector3[];
+}
+
 interface MountedPartnerSlot {
   mascotId: MascotId;
   playerId: string;
+  compass: 'north' | 'west' | 'east';
   group: THREE.Group;
   bustPivot: THREE.Group;
   bustMesh: THREE.Mesh;
   bustMat: THREE.MeshStandardMaterial;
-  contactShadowMesh: THREE.Mesh;
   turnCoasterMesh: THREE.Mesh;
   turnCoasterMat: THREE.MeshStandardMaterial;
   cookbookStackGroup: THREE.Group | null;
@@ -227,9 +237,7 @@ export class LivingPartnerRigManager {
   private readonly bustGeom = buildSculptedBustGeometry(0.58, 0.58, 0.58);
   private hoveredRivalTarget: { rivalId: string; slotNormX?: number } | null = null;
   private latestElapsedSec = 0;
-  private readonly contactShadowGeom = new THREE.PlaneGeometry(0.54, 0.22);
-  private readonly contactShadowMat: THREE.MeshBasicMaterial;
-  private readonly turnCoasterGeom = new THREE.CylinderGeometry(0.036, 0.04, 0.006, 24);
+  private readonly turnCoasterGeom = new THREE.CylinderGeometry(0.030, 0.033, 0.006, 24);
   private readonly bookCoverGeomA = new THREE.BoxGeometry(0.45, 0.038, 0.25);
   private readonly bookPagesGeom = new THREE.BoxGeometry(0.43, 0.030, 0.234);
   private readonly bookCoverGeomB = new THREE.BoxGeometry(0.41, 0.034, 0.225);
@@ -237,7 +245,6 @@ export class LivingPartnerRigManager {
   private readonly bookPagesMat: THREE.MeshStandardMaterial;
   private readonly bookCoverMatB: THREE.MeshStandardMaterial;
   private readonly bookCoverTex: THREE.CanvasTexture;
-  private readonly shadowTex: THREE.CanvasTexture;
   private readonly neutralDepthTex: THREE.DataTexture;
   private readonly proxyGeom = new THREE.BoxGeometry(1, 1, 1);
   private readonly proxyMat = new THREE.MeshBasicMaterial({
@@ -257,12 +264,6 @@ export class LivingPartnerRigManager {
     this.neutralDepthTex = new THREE.DataTexture(zeroDepth, 1, 1, THREE.RGBAFormat);
     this.neutralDepthTex.needsUpdate = true;
 
-    this.shadowTex = this.makeSoftOvalShadowTexture();
-    this.contactShadowMat = new THREE.MeshBasicMaterial({
-      map: this.shadowTex,
-      transparent: true,
-      depthWrite: false,
-    });
     this.bookCoverTex = this.makeVintageCookbookTexture();
     this.bookCoverMatA = new THREE.MeshStandardMaterial({
       map: this.bookCoverTex,
@@ -281,20 +282,6 @@ export class LivingPartnerRigManager {
       roughness: 0.66,
       metalness: 0.08,
     });
-  }
-
-  private makeSoftOvalShadowTexture(): THREE.CanvasTexture {
-    const c = document.createElement('canvas');
-    c.width = 128;
-    c.height = 128;
-    const ctx = c.getContext('2d')!;
-    const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-    g.addColorStop(0, 'rgba(14, 8, 3, 0.58)');
-    g.addColorStop(0.58, 'rgba(14, 8, 3, 0.24)');
-    g.addColorStop(1, 'rgba(14, 8, 3, 0.0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 128, 128);
-    return new THREE.CanvasTexture(c);
   }
 
   private makeVintageCookbookTexture(): THREE.CanvasTexture {
@@ -571,49 +558,120 @@ export class LivingPartnerRigManager {
     this.hoveredRivalTarget = target ? { ...target } : null;
   }
 
-  private resolveCompassHandAnchor(
+  private resolveCompassDirection(
     rival: VisualRivalSeat,
-    fallbackPose: SeatPoseSpec | undefined,
-    worldId: CanonicalWorldId,
-    isPortrait: boolean,
-  ): { pos: THREE.Vector3; rotY: number } {
-    const compass = rival.seatCompass ?? rival.compass ?? 'north';
-    const northZ =
-      worldId === 'aquarium_slate'
-        ? -0.52
-        : worldId === 'conservatory_hearth'
-          ? -0.48
-          : worldId === 'pullman_express'
-            ? -0.39
-            : -0.43;
+    idx: number,
+    totalRivals: number,
+  ): 'north' | 'west' | 'east' {
+    const raw = rival.seatCompass ?? rival.compass;
+    if (raw === 'north' || raw === 'west' || raw === 'east') return raw;
+    if (totalRivals <= 1) return 'north';
+    if (totalRivals === 2) return idx === 0 ? 'west' : 'east';
+    return idx === 0 ? 'west' : idx === 1 ? 'north' : 'east';
+  }
 
+  private resolvePoseForCompass(
+    compass: 'north' | 'west' | 'east',
+    seatPoses: SeatPoseSpec[],
+    idx: number,
+  ): SeatPoseSpec {
+    const matched = seatPoses.find((p) => {
+      if (compass === 'west') return p.bustPos[0] < -0.2;
+      if (compass === 'east') return p.bustPos[0] > 0.2;
+      return Math.abs(p.bustPos[0]) <= 0.2;
+    });
+    if (matched) return matched;
+    const fallback = seatPoses[Math.min(idx, Math.max(0, seatPoses.length - 1))];
+    if (fallback) return fallback;
     if (compass === 'west') {
-      if (isPortrait) {
-        return rival.allowBlindSlotPick
-          ? { pos: new THREE.Vector3(-0.125, 0.018, -0.31), rotY: 0.18 }
-          : { pos: new THREE.Vector3(-0.26, 0.015, -0.31), rotY: 0.48 };
-      }
-      return { pos: new THREE.Vector3(-0.49, 0.015, -0.25), rotY: 0.68 };
+      return {
+        seatPos: [-0.66, 0, -0.02],
+        bustPos: [-0.58, 0.25, -0.02],
+        forearmsPos: [-0.41, 0.075, 0.01],
+        handAnchorPos: [-0.35, 0.075, 0.02],
+        rotY: 1.38,
+      };
     }
-
     if (compass === 'east') {
-      if (isPortrait) {
-        return rival.allowBlindSlotPick
-          ? { pos: new THREE.Vector3(0.125, 0.018, -0.31), rotY: -0.18 }
-          : { pos: new THREE.Vector3(0.26, 0.015, -0.31), rotY: -0.48 };
-      }
-      return { pos: new THREE.Vector3(0.49, 0.015, -0.25), rotY: -0.68 };
+      return {
+        seatPos: [0.66, 0, -0.02],
+        bustPos: [0.58, 0.25, -0.02],
+        forearmsPos: [0.41, 0.075, 0.01],
+        handAnchorPos: [0.35, 0.075, 0.02],
+        rotY: -1.38,
+      };
     }
-
-    const baseY = fallbackPose?.handAnchorPos[1] ?? 0.015;
     return {
-      pos: new THREE.Vector3(0, baseY, northZ),
+      seatPos: [0, 0, -0.60],
+      bustPos: [0, 0.25, -0.52],
+      forearmsPos: [0, 0.075, -0.37],
+      handAnchorPos: [0, 0.075, -0.33],
       rotY: 0,
     };
   }
 
+  private resolveCompassHandAnchor(
+    rival: VisualRivalSeat,
+    fallbackPose: SeatPoseSpec | undefined,
+    _worldId: CanonicalWorldId,
+    _isPortrait: boolean,
+  ): { pos: THREE.Vector3; rotY: number } {
+    const compass = rival.seatCompass ?? rival.compass ?? 'north';
+    if (compass === 'west') {
+      const p = fallbackPose?.handAnchorPos ?? [-0.35, 0.075, 0.02];
+      return { pos: new THREE.Vector3(p[0], p[1], p[2]), rotY: 1.28 };
+    }
+    if (compass === 'east') {
+      const p = fallbackPose?.handAnchorPos ?? [0.35, 0.075, 0.02];
+      return { pos: new THREE.Vector3(p[0], p[1], p[2]), rotY: -1.28 };
+    }
+    const p = fallbackPose?.handAnchorPos ?? [0.0, 0.075, -0.33];
+    return { pos: new THREE.Vector3(p[0], p[1], p[2]), rotY: 0 };
+  }
+
   public getRaycastProxies(): THREE.Object3D[] {
     return this.root.visible ? this.proxyGroup.children : [];
+  }
+
+  public getPartnerHeadWorldBounds(): PartnerHeadWorldBounds[] {
+    if (!this.root.visible || this.slots.length === 0) return [];
+    const out: PartnerHeadWorldBounds[] = [];
+    const localMin = new THREE.Vector3(-0.15, -0.01, -0.05);
+    const localMax = new THREE.Vector3(0.15, 0.27, 0.08);
+    const cornerOffsets: Array<[number, number, number]> = [
+      [localMin.x, localMin.y, localMin.z],
+      [localMax.x, localMin.y, localMin.z],
+      [localMin.x, localMax.y, localMin.z],
+      [localMax.x, localMax.y, localMin.z],
+      [localMin.x, localMin.y, localMax.z],
+      [localMax.x, localMin.y, localMax.z],
+      [localMin.x, localMax.y, localMax.z],
+      [localMax.x, localMax.y, localMax.z],
+    ];
+
+    for (const slot of this.slots) {
+      slot.bustPivot.updateMatrixWorld(true);
+      const corners: THREE.Vector3[] = [];
+      const min = new THREE.Vector3(Infinity, Infinity, Infinity);
+      const max = new THREE.Vector3(-Infinity, -Infinity, -Infinity);
+      for (const [cx, cy, cz] of cornerOffsets) {
+        const wv = new THREE.Vector3(cx, cy, cz).applyMatrix4(slot.bustPivot.matrixWorld);
+        corners.push(wv);
+        min.min(wv);
+        max.max(wv);
+      }
+      const center = new THREE.Vector3().addVectors(min, max).multiplyScalar(0.5);
+      out.push({
+        playerId: slot.playerId,
+        mascotId: slot.mascotId,
+        compass: slot.compass,
+        center,
+        min,
+        max,
+        corners,
+      });
+    }
+    return out;
   }
 
   public syncRivals(
@@ -662,8 +720,9 @@ export class LivingPartnerRigManager {
       }
 
       rivals.forEach((r, idx) => {
-        const pose = seatPoses[Math.min(idx, seatPoses.length - 1)];
-        const slot = this.createPartnerSlot(r, pose, idx, rimCol, bounceCol);
+        const compass = this.resolveCompassDirection(r, idx, rivals.length);
+        const pose = this.resolvePoseForCompass(compass, seatPoses, idx);
+        const slot = this.createPartnerSlot(r, pose, compass, idx, rimCol, bounceCol);
         this.slots.push(slot);
         this.root.add(slot.group);
       });
@@ -676,39 +735,19 @@ export class LivingPartnerRigManager {
     let focalSeatX: number | null = null;
     rivals.forEach((rv, rIdx) => {
       if (rv.isActiveTurn || Boolean(rv.speechSlip?.headline)) {
-        const fp = seatPoses[Math.min(rIdx, Math.max(0, seatPoses.length - 1))];
-        const rc = rv.seatCompass ?? rv.compass;
-        if (rc === 'west') focalSeatX = isPortrait ? -0.34 : -0.50;
-        else if (rc === 'east') focalSeatX = isPortrait ? 0.34 : 0.50;
-        else if (fp) focalSeatX = fp.bustPos[0];
+        const rc = this.resolveCompassDirection(rv, rIdx, rivals.length);
+        const fp = this.resolvePoseForCompass(rc, seatPoses, rIdx);
+        focalSeatX = fp.bustPos[0];
       }
     });
 
     rivals.forEach((rival, idx) => {
       const slot = this.slots[idx];
-      const fallbackPose = seatPoses[Math.min(idx, seatPoses.length - 1)];
-      if (!slot || !fallbackPose) return;
+      if (!slot) return;
 
-      // Align seat pose cleanly to explicit compass when 3P/4P seats sit West / North / East
-      const compass = rival.seatCompass ?? rival.compass;
-      const pose: SeatPoseSpec =
-        compass === 'west' && Math.abs(fallbackPose.bustPos[0]) < 0.15
-          ? {
-              seatPos: [-0.52, 0, -0.84],
-              bustPos: [isPortrait ? -0.34 : -0.50, 0.25, -0.60],
-              forearmsPos: [isPortrait ? -0.28 : -0.44, 0.072, -0.44],
-              handAnchorPos: [isPortrait ? -0.26 : -0.42, 0.015, -0.38],
-              rotY: isPortrait ? 0.34 : 0.46,
-            }
-          : compass === 'east' && Math.abs(fallbackPose.bustPos[0]) < 0.15
-            ? {
-                seatPos: [0.52, 0, -0.84],
-                bustPos: [isPortrait ? 0.34 : 0.50, 0.25, -0.60],
-                forearmsPos: [isPortrait ? 0.28 : 0.44, 0.072, -0.44],
-                handAnchorPos: [isPortrait ? 0.26 : 0.42, 0.015, -0.38],
-                rotY: isPortrait ? -0.34 : -0.46,
-              }
-            : fallbackPose;
+      const compass = this.resolveCompassDirection(rival, idx, rivals.length);
+      const pose = this.resolvePoseForCompass(compass, seatPoses, idx);
+      slot.compass = compass;
 
       const eyeSpec = MASCOT_EYE_RIGS[rival.mascotId];
       slot.playerId = rival.playerId;
@@ -766,8 +805,14 @@ export class LivingPartnerRigManager {
 
       const isClover = rival.mascotId === 'clover';
       if (slot.cookbookStackGroup) {
-        slot.cookbookStackGroup.visible = isClover;
-        slot.cookbookStackGroup.position.set(pose.bustPos[0], 0.018, pose.bustPos[2] + 0.055);
+        // Only display Clover's tabletop booster books when seated behind the North rail (never floating in mid-air beside West/East chairs!)
+        slot.cookbookStackGroup.visible = isClover && compass === 'north';
+        slot.cookbookStackGroup.scale.setScalar(0.68);
+        slot.cookbookStackGroup.position.set(
+          pose.bustPos[0] + Math.sin(pose.rotY) * 0.11,
+          0.016,
+          pose.bustPos[2] + Math.cos(pose.rotY) * 0.11,
+        );
         slot.cookbookStackGroup.rotation.y = pose.rotY;
       }
 
@@ -782,34 +827,34 @@ export class LivingPartnerRigManager {
           : isPortrait && this.slots.length === 2
             ? 0.96
             : isShortLandscape
-              ? 0.98
+              ? 0.96
               : 1.04;
-      const landscapeYOffset = isShortLandscape ? -0.026 : 0;
+      const sideSeatYOffset = compass !== 'north' ? -0.024 : 0;
+      const landscapeYOffset = (isShortLandscape ? -0.026 : 0) + sideSeatYOffset;
       slot.portraitBustScale = portraitBustScale;
       slot.landscapeYOffset = landscapeYOffset;
+      slot.bottomFeatherUniform.value =
+        compass === 'north' ? eyeSpec.bottomOpaqueV : Math.max(0.11, eyeSpec.bottomOpaqueV + 0.075);
       slot.bustPivot.scale.setScalar(portraitBustScale);
-      // Pull characters slightly closer toward the table rail (+0.055m Z) so their sculpted paws rest naturally right behind their 3D card fan!
       slot.bustPivot.position.set(
-        pose.bustPos[0],
+        pose.bustPos[0] + Math.sin(pose.rotY) * 0.055,
         pose.bustPos[1] + eyeSpec.groundYOffset + landscapeYOffset,
-        pose.bustPos[2] + 0.055,
+        pose.bustPos[2] + Math.cos(pose.rotY) * 0.055,
       );
-      slot.bustPivot.rotation.y = pose.rotY;
-
-      slot.contactShadowMesh.position.set(
-        pose.bustPos[0] * 0.92,
-        0.0024,
-        pose.bustPos[2] + 0.13,
-      );
-      slot.contactShadowMesh.rotation.set(-Math.PI * 0.5, 0, pose.rotY);
+      const initialBustYaw =
+        compass === 'west' ? 0.52 : compass === 'east' ? -0.52 : pose.rotY;
+      slot.curTorsoYawDelta = initialBustYaw - pose.rotY;
+      slot.bustPivot.rotation.y = initialBustYaw;
 
       slot.turnCoasterMesh.visible =
         rival.isActiveTurn || rival.isSelectedTarget || rival.isTargetable;
-      slot.turnCoasterMesh.position.set(
-        pose.handAnchorPos[0] + Math.cos(pose.rotY) * 0.19,
-        0.0032,
-        pose.handAnchorPos[2] + 0.045,
-      );
+      if (compass === 'west') {
+        slot.turnCoasterMesh.position.set(-0.405, 0.0032, -0.11);
+      } else if (compass === 'east') {
+        slot.turnCoasterMesh.position.set(0.405, 0.0032, -0.11);
+      } else {
+        slot.turnCoasterMesh.position.set(0.18, 0.0032, -0.325);
+      }
       slot.turnCoasterMat.color.set(
         rival.isActiveTurn ? '#F5C85B' : rival.isSelectedTarget ? '#E89B3C' : '#A68344',
       );
@@ -820,20 +865,25 @@ export class LivingPartnerRigManager {
       // Generous 3D click/tap hit proxy on targetable seated characters (e.g. Go Fish direct opponent targeting!)
       if (rival.isTargetable && !rival.allowBlindSlotPick) {
         const proxy = new THREE.Mesh(this.proxyGeom, this.proxyMat);
-        proxy.position.set(pose.bustPos[0], 0.25, pose.bustPos[2] + 0.08);
+        proxy.position.set(
+          pose.bustPos[0] + Math.sin(pose.rotY) * 0.08,
+          0.25,
+          pose.bustPos[2] + Math.cos(pose.rotY) * 0.08,
+        );
         proxy.rotation.y = pose.rotY;
         proxy.scale.set(0.56, 0.58, 0.36);
         proxy.userData = { rivalSeatHitId: rival.playerId };
         this.proxyGroup.add(proxy);
       }
 
+      const fanYaw = compass === 'west' ? 1.28 : compass === 'east' ? -1.28 : 0.0;
       handAnchors.set(rival.playerId, {
         pos: new THREE.Vector3(
           pose.handAnchorPos[0],
           pose.handAnchorPos[1],
-          pose.handAnchorPos[2] + 0.02,
+          pose.handAnchorPos[2],
         ),
-        rotY: pose.rotY,
+        rotY: fanYaw,
       });
     });
 
@@ -843,6 +893,7 @@ export class LivingPartnerRigManager {
   private createPartnerSlot(
     rival: VisualRivalSeat,
     pose: SeatPoseSpec,
+    compass: 'north' | 'west' | 'east',
     index: number,
     rimCol: THREE.Color,
     bounceCol: THREE.Color,
@@ -1137,8 +1188,13 @@ export class LivingPartnerRigManager {
              evalPartnerEye(faceUv, uLeftEye, uLidSample.x, uLidSample.y, uBlink, lSq, uGazeNorm, map, sampledDiffuseColor);
              evalPartnerEye(faceUv, uRightEye, uLidSample.x, uLidSample.y, uBlink, rSq, uGazeNorm, map, sampledDiffuseColor);
 
-             // Soft bottom waist/table-rail blend so lower edge never shows a harsh horizontal cut
-             float waistFade = smoothstep(uBottomFeatherV - 0.004, uBottomFeatherV + 0.020, vPartnerUv.y);
+             // Soft bottom waist/chair-cushion blend so lower edge never shows a harsh horizontal cut (extra deep feather on West/East side seats!)
+             float featherSpan = uBottomFeatherV > 0.085 ? 0.185 : 0.024;
+             float waistFade = smoothstep(uBottomFeatherV - 0.006, uBottomFeatherV + featherSpan, vPartnerUv.y);
+             if (uBottomFeatherV > 0.085) {
+               float hipCornerTuck = 1.0 - smoothstep(0.30, 0.49, abs(vPartnerUv.x - 0.5)) * (1.0 - smoothstep(0.10, 0.36, vPartnerUv.y));
+               waistFade *= hipCornerTuck;
+             }
              sampledDiffuseColor.a *= waistFade;
              diffuseColor *= sampledDiffuseColor;
            #endif`,
@@ -1179,9 +1235,6 @@ export class LivingPartnerRigManager {
     bustPivot.add(bustMesh);
     group.add(bustPivot);
 
-    const contactShadowMesh = new THREE.Mesh(this.contactShadowGeom, this.contactShadowMat);
-    group.add(contactShadowMesh);
-
     const turnCoasterMat = new THREE.MeshStandardMaterial({
       color: '#D4A847',
       roughness: 0.28,
@@ -1206,11 +1259,11 @@ export class LivingPartnerRigManager {
     return {
       mascotId: rival.mascotId,
       playerId: rival.playerId,
+      compass,
       group,
       bustPivot,
       bustMesh,
       bustMat,
-      contactShadowMesh,
       turnCoasterMesh,
       turnCoasterMat,
       cookbookStackGroup,
@@ -1317,20 +1370,23 @@ export class LivingPartnerRigManager {
       let targetGazeY = 0;
       let glint = 0;
 
-      // Grounded Sideways Presence: keep torso & shoulders seated squarely in the chair (max 28% subtle torso angle)
-      // while the independent neck-hinged head & eyes turn naturally to watch you across camera orbits!
-      let camSightAzimuth = slot.basePose.rotY;
+      // Camera-Aware 3/4 Parlor Presence: keep 2.5D bas-relief busts strictly within ±15° (±0.26 rad) of the live camera sight ray
+      // so West & East side seats angle naturally toward the table without EVER flattening into 75° edge-on paper cutouts!
+      let camSightAzimuth =
+        slot.compass === 'west' ? 0.38 : slot.compass === 'east' ? -0.38 : slot.basePose.rotY;
       if (cameraPos) {
         const dxCam = cameraPos.x - slot.basePose.bustPos[0];
-        const dzCam = Math.max(0.55, cameraPos.z - slot.basePose.bustPos[2]);
+        const dzCam = Math.max(0.45, cameraPos.z - slot.basePose.bustPos[2]);
         camSightAzimuth = Math.atan2(dxCam, dzCam);
       }
       const rawCamDelta = camSightAzimuth - slot.basePose.rotY;
-      const seatedTorsoCameraDelta = THREE.MathUtils.clamp(rawCamDelta * 0.30, -0.24, 0.24);
+      const desiredTorsoYaw =
+        camSightAzimuth - THREE.MathUtils.clamp(rawCamDelta * 0.20, -0.26, 0.26);
+      const seatedTorsoCameraDelta = desiredTorsoYaw - slot.basePose.rotY;
       const headToCameraCompensation = THREE.MathUtils.clamp(
-        (rawCamDelta - seatedTorsoCameraDelta) * 0.52,
-        -0.24,
-        0.24,
+        (camSightAzimuth - desiredTorsoYaw) * 0.55,
+        -0.22,
+        0.22,
       );
       targetHeadYaw += headToCameraCompensation;
 
@@ -1589,9 +1645,9 @@ export class LivingPartnerRigManager {
       );
 
       slot.bustPivot.position.set(
-        slot.basePose.bustPos[0] + Math.sin(slot.basePose.rotY) * slot.curLeanZ,
+        slot.basePose.bustPos[0] + Math.sin(slot.basePose.rotY) * (0.055 + slot.curLeanZ),
         slot.basePose.bustPos[1] + eyeSpec.groundYOffset + slot.landscapeYOffset + slot.curLiftY,
-        slot.basePose.bustPos[2] + 0.055 + Math.cos(slot.basePose.rotY) * slot.curLeanZ,
+        slot.basePose.bustPos[2] + Math.cos(slot.basePose.rotY) * (0.055 + slot.curLeanZ),
       );
       slot.bustPivot.rotation.set(
         slot.curTorsoPitchX,
@@ -1658,8 +1714,6 @@ export class LivingPartnerRigManager {
   public dispose(): void {
     this.clearSlots();
     this.bustGeom.dispose();
-    this.contactShadowGeom.dispose();
-    this.contactShadowMat.dispose();
     this.turnCoasterGeom.dispose();
     this.bookCoverGeomA.dispose();
     this.bookPagesGeom.dispose();
@@ -1668,7 +1722,6 @@ export class LivingPartnerRigManager {
     this.bookPagesMat.dispose();
     this.bookCoverMatB.dispose();
     this.bookCoverTex.dispose();
-    this.shadowTex.dispose();
     this.neutralDepthTex.dispose();
     this.proxyGeom.dispose();
     this.proxyMat.dispose();

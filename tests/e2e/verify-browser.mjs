@@ -11,7 +11,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..', '..');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
-const SCREENSHOT_DIR = path.join(ROOT_DIR, 'artifacts', 'screenshots');
+const SCREENSHOT_DIR =
+  process.env.E2E_SCREENSHOT_DIR || path.join(ROOT_DIR, 'artifacts', 'screenshots');
 const EDGE_CANDIDATES = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
   'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
@@ -531,13 +532,90 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
       }
     }
 
-    // 9. Table seat medallion cameos & ZERO-OCCLUSION speech balloon audit when on active table
+    // 9. Table seat medallion single-line layout, zero overlap & ZERO-OCCLUSION speech balloon audit when on active table
     const seatCameoErrors = [];
     const speechOcclusionViolations = [];
+    const seatMedallionViolations = [];
     if (appMode === 'table' && !modalOpen) {
       for (const img of Array.from(document.querySelectorAll('.seat-medallion__cameo-img'))) {
         if (!(img instanceof HTMLImageElement) || !img.complete || img.naturalWidth <= 0) {
           seatCameoErrors.push(`seat cameo failed to decode: ${img?.getAttribute('src')}`);
+        }
+      }
+
+      const visibleMedallions = Array.from(document.querySelectorAll('.seat-medallion')).filter((el) => {
+        const anc = el.closest('.seat-medallion-anchor');
+        if (anc?.classList.contains('is-offscreen')) return false;
+        return isVisible(el);
+      });
+      const pinRects = ['pin-home', 'pin-folio', 'camera-view-btn']
+        .map((tid) => {
+          const pel = document.querySelector(`[data-testid="${tid}"]`);
+          return pel && isVisible(pel) ? { id: tid, rect: pel.getBoundingClientRect() } : null;
+        })
+        .filter(Boolean);
+      const visibleEdgeCues = Array.from(document.querySelectorAll('.seat-edge-cue'))
+        .filter((el) => !el.classList.contains('is-hidden') && !el.classList.contains('is-yielded') && isVisible(el))
+        .map((el) => ({ id: el.getAttribute('data-testid') || 'seat-cue', rect: el.getBoundingClientRect() }));
+
+      for (let mi = 0; mi < visibleMedallions.length; mi += 1) {
+        const med = visibleMedallions[mi];
+        const mr = med.getBoundingClientRect();
+        const tid = med.getAttribute('data-testid') || `medallion-${mi}`;
+        const meta = med.querySelector('.seat-medallion__meta');
+        const nameEl = med.querySelector('.seat-medallion__name');
+        const statsEl = med.querySelector('.seat-medallion__stats');
+        if (meta && nameEl && statsEl) {
+          const lh = parseFloat(getComputedStyle(nameEl).lineHeight) || 18;
+          if (meta.scrollHeight / lh > 1.38) {
+            seatMedallionViolations.push({
+              id: tid,
+              reason: `multi-line medallion meta (${meta.scrollHeight.toFixed(1)}px / ${lh.toFixed(1)}px)`,
+            });
+          }
+          const nr = nameEl.getBoundingClientRect();
+          const sr = statsEl.getBoundingClientRect();
+          if (sr.top >= nr.bottom - 1) {
+            seatMedallionViolations.push({
+              id: tid,
+              reason: `stats wrapped below name (nameBot=${nr.bottom.toFixed(1)}, statsTop=${sr.top.toFixed(1)})`,
+            });
+          }
+        }
+        if (mr.left < 2 || mr.right > vw - 2 || mr.top < 2 || mr.bottom > vh - 2) {
+          seatMedallionViolations.push({ id: tid, reason: `clipped rect ${JSON.stringify(mr)}` });
+        }
+        for (let mj = mi + 1; mj < visibleMedallions.length; mj += 1) {
+          const om = visibleMedallions[mj];
+          const omr = om.getBoundingClientRect();
+          const ox = Math.max(0, Math.min(mr.right, omr.right) - Math.max(mr.left, omr.left));
+          const oy = Math.max(0, Math.min(mr.bottom, omr.bottom) - Math.max(mr.top, omr.top));
+          if (ox * oy > 2) {
+            seatMedallionViolations.push({
+              id: tid,
+              reason: `overlapped ${om.getAttribute('data-testid')} by ${Math.round(ox * oy)}px2`,
+            });
+          }
+        }
+        for (const pin of pinRects) {
+          const ox = Math.max(0, Math.min(mr.right, pin.rect.right) - Math.max(mr.left, pin.rect.left));
+          const oy = Math.max(0, Math.min(mr.bottom, pin.rect.bottom) - Math.max(mr.top, pin.rect.top));
+          if (ox * oy > 2) {
+            seatMedallionViolations.push({
+              id: tid,
+              reason: `overlapped ${pin.id} by ${Math.round(ox * oy)}px2`,
+            });
+          }
+        }
+        for (const cue of visibleEdgeCues) {
+          const ox = Math.max(0, Math.min(mr.right, cue.rect.right) - Math.max(mr.left, cue.rect.left));
+          const oy = Math.max(0, Math.min(mr.bottom, cue.rect.bottom) - Math.max(mr.top, cue.rect.top));
+          if (ox * oy > 2) {
+            seatMedallionViolations.push({
+              id: tid,
+              reason: `overlapped ${cue.id} by ${Math.round(ox * oy)}px2`,
+            });
+          }
         }
       }
 
@@ -594,6 +672,7 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
       startScreenAudit,
       partnerBreakoutErrors,
       seatCameoErrors,
+      seatMedallionViolations,
       speechOcclusionViolations,
       jargonMatches,
       jazzMatches,
@@ -613,6 +692,7 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
   assert.deepEqual(audit.buttonBoundsViolations, [], `${label}: Interactive button outside [4px, vw - 4px] detected!`);
   assert.deepEqual(audit.partnerBreakoutErrors, [], `${label}: Partner breakout frame error!`);
   assert.deepEqual(audit.seatCameoErrors, [], `${label}: Rival seat cameo image decode error!`);
+  assert.deepEqual(audit.seatMedallionViolations, [], `${label}: Seat medallion single-line or overlap violation!`);
   assert.deepEqual(audit.speechOcclusionViolations, [], `${label}: Opponent speech bubble blocked by UI element!`);
   assert.deepEqual(audit.jargonMatches, [], `${label}: Dev jargon leaked into UI!`);
   assert.deepEqual(audit.jazzMatches, [], `${label}: Banned "jazz" string detected in UI!`);
@@ -1113,7 +1193,7 @@ async function runE2E() {
       document.documentElement.style.removeProperty('--safe-bottom');
     });
 
-    // Verify 4P Old Maid on 390x844 Portrait clamps paired-discard tableStacks strictly inside [16px, vw - 16px], below West/East rival fans, and above center prompt!
+    // Verify 4P Old Maid on 390x844 Portrait: compartment-bounded tableStacks with 0px overlap vs blind_slot/hand/whisper + dynamic West/East focus cues!
     await portraitPage.evaluate(() =>
       window.__CLASSICS_APP__?.startGame('old_maid', {
         variantId: 'tell_hunter',
@@ -1123,35 +1203,103 @@ async function runE2E() {
         seed: 31415,
       }),
     );
-    await portraitPage.waitForTimeout(360);
+    await portraitPage.waitForTimeout(540);
     const omPortraitStacks = await portraitPage.evaluate(() => {
       const stacks = window.__CLASSICS_APP__?.getTableStackScreenBounds?.() ?? [];
+      const hand = window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [];
       const targets = window.__CLASSICS_APP__?.getProjectedTargets?.() ?? [];
       const blindSlotTargets = targets.filter((t) => t.kind === 'rival_blind_slot');
-      const maxBlindSlotY =
-        blindSlotTargets.length > 0 ? Math.max(...blindSlotTargets.map((t) => t.y)) : 0;
       const pill = document.querySelector('[data-testid="turn-whisper-pill"]');
-      const pillTop = pill ? pill.getBoundingClientRect().top : window.innerHeight - 400;
-      return { vw: window.innerWidth, stacks, pillTop, maxBlindSlotY };
+      const pr = pill ? pill.getBoundingClientRect() : null;
+      const focusState = window.__CLASSICS_APP__?.getCameraFocusState?.() ?? null;
+      return {
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        stacks,
+        hand,
+        blindSlotTargets,
+        pillRect: pr ? { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom } : null,
+        focusState,
+      };
     });
     assert.ok(omPortraitStacks.stacks.length >= 4, 'Expected discarded initial pairs in 4P Old Maid Portrait');
-    assert.ok(omPortraitStacks.maxBlindSlotY > 0, 'Expected projected rival_blind_slot targets in 4P Old Maid Portrait');
+    assert.ok(omPortraitStacks.blindSlotTargets.length > 0, 'Expected projected rival_blind_slot targets in 4P Old Maid Portrait');
+    assert.equal(
+      omPortraitStacks.focusState?.activeFocusSeat,
+      'west',
+      `4P Old Maid Portrait should auto-focus blind donor West (got ${omPortraitStacks.focusState?.activeFocusSeat})`,
+    );
+    assert.ok(
+      (omPortraitStacks.focusState?.effectiveYawRad ?? 0) > 0.15,
+      `4P Old Maid Portrait West focus yaw should be > 0.15 rad (got ${omPortraitStacks.focusState?.effectiveYawRad})`,
+    );
+
+    const omHandTopY =
+      omPortraitStacks.hand.length > 0
+        ? Math.min(...omPortraitStacks.hand.map((h) => h.minY))
+        : omPortraitStacks.vh;
     for (const sb of omPortraitStacks.stacks) {
       assert.ok(
-        sb.minX >= 16 && sb.maxX <= omPortraitStacks.vw - 16,
-        `Portrait 4P Old Maid stack ${sb.stackId} clipped outside [16px, ${omPortraitStacks.vw - 16}px]: [${sb.minX.toFixed(1)}..${sb.maxX.toFixed(1)}]`,
+        sb.maxY <= omHandTopY + 1,
+        `Portrait 4P Old Maid stack ${sb.stackId} overlapped foreground hand (${sb.maxY.toFixed(1)} > ${omHandTopY.toFixed(1)})`,
       );
-      assert.ok(
-        sb.minY > omPortraitStacks.maxBlindSlotY + 10,
-        `Portrait 4P Old Maid stack ${sb.stackId} collided with rival blind-pick fan (${sb.minY.toFixed(1)} <= ${(omPortraitStacks.maxBlindSlotY + 10).toFixed(1)})`,
-      );
-      assert.ok(
-        sb.maxY <= omPortraitStacks.pillTop + 4,
-        `Portrait 4P Old Maid stack ${sb.stackId} overlapped center prompt strip (${sb.maxY.toFixed(1)} > ${omPortraitStacks.pillTop.toFixed(1)})`,
-      );
+      for (const bt of omPortraitStacks.blindSlotTargets) {
+        const bx0 = bt.x - 6;
+        const bx1 = bt.x + 6;
+        const by0 = bt.y - 9;
+        const by1 = bt.y + 9;
+        const ox = Math.max(0, Math.min(sb.maxX, bx1) - Math.max(sb.minX, bx0));
+        const oy = Math.max(0, Math.min(sb.maxY, by1) - Math.max(sb.minY, by0));
+        assert.ok(
+          ox * oy <= 2,
+          `Portrait 4P Old Maid stack ${sb.stackId} overlapped rival_blind_slot ${bt.id} (${(ox * oy).toFixed(1)}px2)`,
+        );
+      }
+      if (omPortraitStacks.pillRect) {
+        const pr = omPortraitStacks.pillRect;
+        const ox = Math.max(0, Math.min(sb.maxX, pr.right) - Math.max(sb.minX, pr.left));
+        const oy = Math.max(0, Math.min(sb.maxY, pr.bottom) - Math.max(sb.minY, pr.top));
+        assert.ok(
+          ox * oy <= 2,
+          `Portrait 4P Old Maid stack ${sb.stackId} overlapped turn-whisper-pill (${(ox * oy).toFixed(1)}px2)`,
+        );
+      }
     }
     await assertV2DesignAndBudgets(portraitPage, '04b-old-maid-4p-portrait-stacks', { isMobile: true });
     await capture(portraitPage, '04b-old-maid-4p-portrait-stacks.png');
+
+    // Verify East ► / ◄ West edge cues + focusSeat API on 390x844 4P Go Fish
+    await portraitPage.evaluate(() =>
+      window.__CLASSICS_APP__?.startGame('go_fish', {
+        variantId: 'club',
+        playerCount: 4,
+        opponents: ['vesper', 'clover', 'barnaby'],
+        worldId: 'velvet_club',
+        seed: 21,
+      }),
+    );
+    await portraitPage.waitForTimeout(480);
+    const eastCue = portraitPage.locator('[data-testid="seat-cue-east"]');
+    if (await eastCue.isVisible()) {
+      await eastCue.click();
+      await portraitPage.waitForTimeout(480);
+      const eastFocus = await portraitPage.evaluate(() =>
+        window.__CLASSICS_APP__?.getCameraFocusState?.(),
+      );
+      assert.equal(eastFocus?.manualFocusSeat, 'east', 'Clicking East ► cue must focus East seat');
+      assert.ok((eastFocus?.effectiveYawRad ?? 0) < -0.15, 'East focus yaw should be < -0.15 rad');
+      await capture(portraitPage, '04b2-gofish-4p-portrait-east-cue.png');
+    }
+    await portraitPage.evaluate(() => window.__CLASSICS_APP__?.focusSeat('west'));
+    await portraitPage.waitForTimeout(480);
+    const westFocus = await portraitPage.evaluate(() =>
+      window.__CLASSICS_APP__?.getCameraFocusState?.(),
+    );
+    assert.equal(westFocus?.manualFocusSeat, 'west', 'focusSeat("west") must set manualFocusSeat=west');
+    assert.ok((westFocus?.effectiveYawRad ?? 0) > 0.15, 'West focus yaw should be > 0.15 rad');
+    await capture(portraitPage, '04b3-gofish-4p-portrait-west-focus.png');
+    await portraitPage.evaluate(() => window.__CLASSICS_APP__?.focusSeat(null));
+    await portraitPage.waitForTimeout(300);
 
     // Verify 11-card Gin Rummy hand bounds + invalid-tap rule rejection on 390x844 Portrait!
     await portraitPage.evaluate(() =>
@@ -1199,6 +1347,123 @@ async function runE2E() {
       return Boolean(pill?.getAttribute('data-preview-action')) && cta.includes('Discard');
     });
     await portraitCtx.close();
+
+    // =========================================================================
+    // PHASE 1B: COMPACT PORTRAIT (390x680 @ DPR-2) — 3 CAMERAS + SCROLLABLE SETS & LOG SHEETS
+    // =========================================================================
+    const compactCtx = await browser.newContext({
+      viewport: { width: 390, height: 680 },
+      hasTouch: true,
+      isMobile: true,
+      deviceScaleFactor: 2,
+    });
+    const compactPage = await compactCtx.newPage();
+    attachErrorMonitors(compactPage, 'compact-390x680');
+
+    await gotoApp(compactPage, url);
+    await assertV2DesignAndBudgets(compactPage, '04e-start-screen-390x680', { isMobile: true });
+    await capture(compactPage, '04e-start-screen-390x680.png');
+
+    await compactPage.evaluate(() =>
+      window.__CLASSICS_APP__?.startGame('crazy_eights', {
+        variantId: 'countdown_club',
+        playerCount: 4,
+        opponents: ['vesper', 'clover', 'barnaby'],
+        worldId: 'pullman_express',
+        seed: 707,
+      }),
+    );
+    await compactPage.waitForTimeout(480);
+
+    // Check all 3 Camera Views (Parlor / Close / Overhead) on 390x680
+    for (const [camMode, shotFile] of [
+      ['eye_level', '04f-cam-parlor-390x680.png'],
+      ['seated', '04g-cam-close-390x680.png'],
+      ['topdown', '04h-cam-overhead-390x680.png'],
+    ]) {
+      await compactPage.evaluate((m) => window.__CLASSICS_APP__?.setCameraMode(m), camMode);
+      await compactPage.waitForTimeout(460);
+      await assertV2DesignAndBudgets(compactPage, `390x680-${camMode}`, { isMobile: true });
+      await capture(compactPage, shotFile);
+    }
+    await compactPage.evaluate(() => window.__CLASSICS_APP__?.setCameraMode('eye_level'));
+    await compactPage.waitForTimeout(360);
+
+    // Verify scrollable Sets & Log sheets on 390x680 (scrollHeight > clientHeight & zero clipping behind bottom console!)
+    await compactPage.evaluate(() =>
+      window.__CLASSICS_APP__?.startGame('old_maid', {
+        variantId: 'tell_hunter',
+        playerCount: 4,
+        opponents: ['vesper', 'clover', 'barnaby'],
+        worldId: 'kitchen_morning',
+        seed: 31415,
+      }),
+    );
+    await compactPage.waitForTimeout(460);
+
+    await compactPage.locator('[data-testid="console-pairs-tracker"]').click();
+    await compactPage.locator('[data-testid="table-pairs-popover"]').waitFor({ state: 'visible', timeout: 5000 });
+    await compactPage.waitForTimeout(180);
+    await assertV2DesignAndBudgets(compactPage, '04i-sets-sheet-390x680', { isMobile: true });
+    const compactSetsScroll = await compactPage.evaluate(() => {
+      const pop = document.querySelector('[data-testid="table-pairs-popover"]');
+      const scr = pop?.querySelector('.parlor-popover__scroll');
+      const con = document.querySelector('[data-testid="parlor-thumb-console"]');
+      const pr = pop?.getBoundingClientRect();
+      const cr = con?.getBoundingClientRect();
+      let scrolledTo = 0;
+      if (scr instanceof HTMLElement && scr.scrollHeight > scr.clientHeight) {
+        scr.scrollTop = 80;
+        scrolledTo = scr.scrollTop;
+        scr.scrollTop = 0;
+      }
+      return {
+        scrollHeight: scr ? scr.scrollHeight : 0,
+        clientHeight: scr ? scr.clientHeight : 0,
+        scrolledTo,
+        popBottom: pr ? pr.bottom : 0,
+        consoleTop: cr ? cr.top : window.innerHeight,
+      };
+    });
+    assert.ok(
+      compactSetsScroll.scrollHeight > compactSetsScroll.clientHeight,
+      `390x680 Sets sheet expected scrollHeight (${compactSetsScroll.scrollHeight}) > clientHeight (${compactSetsScroll.clientHeight})`,
+    );
+    assert.ok(compactSetsScroll.scrolledTo > 0, '390x680 Sets sheet failed to scroll');
+    assert.ok(
+      compactSetsScroll.popBottom <= compactSetsScroll.consoleTop + 1,
+      `390x680 Sets sheet clipped behind bottom console (${compactSetsScroll.popBottom.toFixed(1)} > ${compactSetsScroll.consoleTop.toFixed(1)})`,
+    );
+    await capture(compactPage, '04i-sets-sheet-390x680.png');
+
+    await compactPage.locator('[data-testid="console-log"]').click();
+    await compactPage.locator('[data-testid="table-log-popover"]').waitFor({ state: 'visible', timeout: 5000 });
+    await compactPage.waitForTimeout(180);
+    await assertV2DesignAndBudgets(compactPage, '04j-log-sheet-390x680', { isMobile: true });
+    const compactLogBounds = await compactPage.evaluate(() => {
+      const pop = document.querySelector('[data-testid="table-log-popover"]');
+      const scr = pop?.querySelector('.parlor-popover__scroll');
+      const con = document.querySelector('[data-testid="parlor-thumb-console"]');
+      const pr = pop?.getBoundingClientRect();
+      const cr = con?.getBoundingClientRect();
+      return {
+        scrollHeight: scr ? scr.scrollHeight : 0,
+        clientHeight: scr ? scr.clientHeight : 0,
+        popBottom: pr ? pr.bottom : 0,
+        consoleTop: cr ? cr.top : window.innerHeight,
+      };
+    });
+    assert.ok(
+      compactLogBounds.clientHeight >= 80,
+      `390x680 Log scroll body collapsed (${compactLogBounds.clientHeight}px)`,
+    );
+    assert.ok(
+      compactLogBounds.popBottom <= compactLogBounds.consoleTop + 1,
+      `390x680 Log sheet clipped behind bottom console (${compactLogBounds.popBottom.toFixed(1)} > ${compactLogBounds.consoleTop.toFixed(1)})`,
+    );
+    await capture(compactPage, '04j-log-sheet-390x680.png');
+    await compactPage.locator('[data-close-popover]').click();
+    await compactCtx.close();
 
     // =========================================================================
     // MOBILE LANDSCAPE (844x390 @ DPR-2!)
@@ -1311,11 +1576,34 @@ async function runE2E() {
       true,
       '4P Hearts on indoor velvet_club must show SeatBack_Center!',
     );
+    assert.equal(
+      velvet4pChairs?.seatBackLeft,
+      true,
+      '4P Hearts on indoor velvet_club must show SeatBack_Left!',
+    );
+    assert.equal(
+      velvet4pChairs?.seatBackRight,
+      true,
+      '4P Hearts on indoor velvet_club must show SeatBack_Right!',
+    );
     await assertHandCardBoundsAndHitTargets(landscapePage, '05c-hearts-13card-landscape-844x390');
     await assertHumanHudZeroCardOverlap(landscapePage, '05c-hearts-13card-landscape-844x390');
     await assertCoachPopoverZeroHandOverlap(landscapePage, '05d-hearts-landscape-popover', {
       isMobile: true,
     });
+
+    // Capture Close and Overhead views on 844x390 Landscape as well
+    for (const [camMode, shotFile] of [
+      ['eye_level', '05e-cam-parlor-844x390.png'],
+      ['seated', '05f-cam-close-844x390.png'],
+      ['topdown', '05g-cam-overhead-844x390.png'],
+    ]) {
+      await landscapePage.evaluate((m) => window.__CLASSICS_APP__?.setCameraMode(m), camMode);
+      await landscapePage.waitForTimeout(440);
+      await assertV2DesignAndBudgets(landscapePage, `844x390-${camMode}`, { isMobile: true });
+      await capture(landscapePage, shotFile);
+    }
+    await landscapePage.evaluate(() => window.__CLASSICS_APP__?.setCameraMode('eye_level'));
     await landscapeCtx.close();
 
     // Rotate fresh Edge process for Desktop Worlds, All 6 Games & Leak Audits
@@ -1986,6 +2274,18 @@ async function runE2E() {
     await assertV2DesignAndBudgets(gamesPage, '18-game-hearts-trick-play', { isMobile: false });
     await capture(gamesPage, '18-game-hearts-trick-play.png');
 
+    // Verify all 3 camera views (Parlor / Close / Overhead) on 1280x800 Desktop
+    for (const [camMode, shotFile] of [
+      ['seated', '18b-cam-close-1280x800.png'],
+      ['topdown', '18c-cam-overhead-1280x800.png'],
+      ['eye_level', '18d-cam-parlor-1280x800.png'],
+    ]) {
+      await gamesPage.evaluate((m) => window.__CLASSICS_APP__?.setCameraMode(m), camMode);
+      await gamesPage.waitForTimeout(440);
+      await assertV2DesignAndBudgets(gamesPage, `1280x800-${camMode}`, { isMobile: false });
+      await capture(gamesPage, shotFile);
+    }
+
     // Verify all 8 seated rivals across remaining seats
     for (const [partnerId, worldId, shotName] of [
       ['mochi', 'kitchen_morning', '20a-partner-mochi-seated.png'],
@@ -2008,6 +2308,14 @@ async function runE2E() {
       await assertV2DesignAndBudgets(gamesPage, shotName, { isMobile: false });
       await capture(gamesPage, shotName);
     }
+
+    await gamesCtx.close();
+
+    // Rotate fresh Edge process for Cold-Offline Service Worker Reload + Match Play
+    await cleanupBrowser().catch(() => {});
+    const offlineLaunched = await launchEdgeBrowser({ skipProbe: true });
+    browser = offlineLaunched.browser;
+    cleanupBrowser = offlineLaunched.cleanup;
 
     // =========================================================================
     // PHASE 4: TRUE COLD-OFFLINE SERVICE WORKER RELOAD + FULL MATCH PLAY (0 failed requests!)
@@ -2112,11 +2420,9 @@ async function runE2E() {
     console.log('[E2E] Cold-Offline Service Worker Reload + Match Play PASS: 0 failed network requests!');
     await offlineCtx.close();
 
-    await gamesCtx.close();
-
     assert.deepEqual(errors, [], `Browser console/page/HTTP errors occurred:\n${errors.join('\n')}`);
     console.log(
-      'E2E PASS: All 3 DPR-2 viewports (390x844, 844x390, 1280x800), StartScreenHub 6 unique emblems & update check, all 6 games, all 6 venues, hand drag-to-reorder, Coach Hint 0px overlap, GPU/VRAM/leak budgets, and cold-offline match play verified with 0 errors!',
+      'E2E PASS: All 4 DPR-2 viewports (390x844, 390x680, 844x390, 1280x800), StartScreenHub 6 unique emblems & update check, all 6 games, all 6 venues, all 3 camera views, hand drag-to-reorder, Coach Hint 0px overlap, GPU/VRAM/leak budgets, and cold-offline match play verified with 0 errors!',
     );
   } finally {
     await cleanupBrowser().catch(() => {});

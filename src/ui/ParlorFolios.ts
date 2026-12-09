@@ -611,8 +611,8 @@ export function renderParlorFolioModal(
           <div class="option-row option-row--spaced">
             ${(
               [
-                ['eye_level', 'View: Eye-Level'],
-                ['seated', 'View: Angled'],
+                ['eye_level', 'View: Parlor'],
+                ['seated', 'View: Close Rail'],
                 ['topdown', 'View: Overhead'],
               ] as Array<[CameraMode, string]>
             )
@@ -770,9 +770,9 @@ export function renderParlorFolioModal(
         </div>
 
         <div class="ledger-section">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;margin-bottom:4px;">
-            <h3 style="margin:0;white-space:nowrap;">Illustrated Collector Playing Card Decks</h3>
-            <div class="option-row" style="gap:6px;flex-wrap:nowrap;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+            <h3 style="margin:0;">Illustrated Collector Playing Card Decks</h3>
+            <div class="option-row" style="gap:6px;flex-wrap:wrap;">
               <label class="brass-plaque-btn" style="display:inline-flex;align-items:center;min-height:44px;padding:4px 10px;text-transform:none;letter-spacing:0;white-space:nowrap;">
                 Upload Custom Card-Back Photo
                 <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />

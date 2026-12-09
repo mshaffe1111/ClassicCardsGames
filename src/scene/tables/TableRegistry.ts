@@ -10,6 +10,33 @@ import {
 } from '../../pwa/offlineImages';
 import { SurfacePbrLibrary, makeSoftCircularMoteTexture } from './SurfacePbrFactory';
 
+export interface CompartmentRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface BayCompartmentRect extends CompartmentRect {
+  axis: 'horizontal' | 'vertical';
+  yawRad: number;
+}
+
+export interface TableCompartmentBounds {
+  centerWell: CompartmentRect;
+  bays: Record<'north' | 'south' | 'west' | 'east', BayCompartmentRect>;
+}
+
+export const TABLE_COMPARTMENT_BOUNDS: TableCompartmentBounds = {
+  centerWell: { minX: -0.175, maxX: 0.175, minZ: -0.120, maxZ: 0.120 },
+  bays: {
+    north: { minX: -0.195, maxX: 0.195, minZ: -0.285, maxZ: -0.145, axis: 'horizontal', yawRad: 0 },
+    south: { minX: -0.195, maxX: 0.195, minZ: 0.145, maxZ: 0.285, axis: 'horizontal', yawRad: 0 },
+    west: { minX: -0.365, maxX: -0.200, minZ: -0.195, maxZ: 0.195, axis: 'vertical', yawRad: Math.PI / 2 },
+    east: { minX: 0.200, maxX: 0.365, minZ: -0.195, maxZ: 0.195, axis: 'vertical', yawRad: -Math.PI / 2 },
+  },
+};
+
 export interface SeatPoseSpec {
   seatPos: [number, number, number];
   bustPos: [number, number, number];
@@ -28,61 +55,44 @@ export interface TableWorldSpec {
   particleColor: string;
 }
 
+const COMPASS_NORTH_SEAT: SeatPoseSpec = {
+  seatPos: [0.0, 0.0, -0.60],
+  bustPos: [0.0, 0.25, -0.52],
+  forearmsPos: [0.0, 0.075, -0.37],
+  handAnchorPos: [0.0, 0.075, -0.33],
+  rotY: 0.0,
+};
+
+const COMPASS_WEST_SEAT: SeatPoseSpec = {
+  seatPos: [-0.66, 0.0, -0.02],
+  bustPos: [-0.58, 0.25, -0.02],
+  forearmsPos: [-0.41, 0.075, 0.01],
+  handAnchorPos: [-0.35, 0.075, 0.02],
+  rotY: 1.38,
+};
+
+const COMPASS_EAST_SEAT: SeatPoseSpec = {
+  seatPos: [0.66, 0.0, -0.02],
+  bustPos: [0.58, 0.25, -0.02],
+  forearmsPos: [0.41, 0.075, 0.01],
+  handAnchorPos: [0.35, 0.075, 0.02],
+  rotY: -1.38,
+};
+
+function makeCompassSeats(): Record<1 | 2 | 3, SeatPoseSpec[]> {
+  return {
+    1: [COMPASS_NORTH_SEAT],
+    2: [COMPASS_WEST_SEAT, COMPASS_EAST_SEAT],
+    3: [COMPASS_WEST_SEAT, COMPASS_NORTH_SEAT, COMPASS_EAST_SEAT],
+  };
+}
+
 export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
   park_bench: {
     id: 'park_bench',
     glbUrl: './models/park_bench_table.glb',
     backdropUrl: './art/backdrops/park_bench.webp',
-    seats: {
-      1: [
-        {
-          seatPos: [0.0, 0.0, -0.96],
-          bustPos: [0.0, 0.25, -0.66],
-          forearmsPos: [0.0, 0.075, -0.46],
-          handAnchorPos: [0.0, 0.015, -0.43],
-          rotY: 0.0,
-        },
-      ],
-      2: [
-        {
-          seatPos: [-0.43, 0.0, -0.96],
-          bustPos: [-0.42, 0.25, -0.66],
-          forearmsPos: [-0.40, 0.075, -0.46],
-          handAnchorPos: [-0.39, 0.015, -0.43],
-          rotY: 0.20,
-        },
-        {
-          seatPos: [0.43, 0.0, -0.96],
-          bustPos: [0.42, 0.25, -0.66],
-          forearmsPos: [0.40, 0.075, -0.46],
-          handAnchorPos: [0.39, 0.015, -0.43],
-          rotY: -0.20,
-        },
-      ],
-      3: [
-        {
-          seatPos: [-0.54, 0.0, -0.94],
-          bustPos: [-0.52, 0.24, -0.64],
-          forearmsPos: [-0.49, 0.072, -0.45],
-          handAnchorPos: [-0.47, 0.015, -0.42],
-          rotY: 0.30,
-        },
-        {
-          seatPos: [0.0, 0.0, -0.96],
-          bustPos: [0.0, 0.25, -0.67],
-          forearmsPos: [0.0, 0.075, -0.47],
-          handAnchorPos: [0.0, 0.015, -0.44],
-          rotY: 0.0,
-        },
-        {
-          seatPos: [0.54, 0.0, -0.94],
-          bustPos: [0.52, 0.24, -0.64],
-          forearmsPos: [0.49, 0.072, -0.45],
-          handAnchorPos: [0.47, 0.015, -0.42],
-          rotY: -0.30,
-        },
-      ],
-    },
+    seats: makeCompassSeats(),
     beamColor: '#FFF0BA',
     beamOpacity: 0.07,
     particleColor: '#FFE8A6',
@@ -91,56 +101,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     id: 'kitchen_morning',
     glbUrl: './models/kitchen_morning_table.glb',
     backdropUrl: './art/backdrops/kitchen_morning.webp',
-    seats: {
-      1: [
-        {
-          seatPos: [0.0, 0.0, -0.88],
-          bustPos: [0.0, 0.25, -0.65],
-          forearmsPos: [0.0, 0.075, -0.46],
-          handAnchorPos: [0.0, 0.015, -0.43],
-          rotY: 0.0,
-        },
-      ],
-      2: [
-        {
-          seatPos: [-0.45, 0.0, -0.88],
-          bustPos: [-0.43, 0.25, -0.65],
-          forearmsPos: [-0.41, 0.075, -0.46],
-          handAnchorPos: [-0.40, 0.015, -0.43],
-          rotY: 0.20,
-        },
-        {
-          seatPos: [0.45, 0.0, -0.88],
-          bustPos: [0.43, 0.25, -0.65],
-          forearmsPos: [0.41, 0.075, -0.46],
-          handAnchorPos: [0.40, 0.015, -0.43],
-          rotY: -0.20,
-        },
-      ],
-      3: [
-        {
-          seatPos: [-0.52, 0.0, -0.88],
-          bustPos: [-0.50, 0.24, -0.64],
-          forearmsPos: [-0.47, 0.072, -0.45],
-          handAnchorPos: [-0.45, 0.015, -0.42],
-          rotY: 0.28,
-        },
-        {
-          seatPos: [0.0, 0.0, -0.88],
-          bustPos: [0.0, 0.25, -0.66],
-          forearmsPos: [0.0, 0.075, -0.47],
-          handAnchorPos: [0.0, 0.015, -0.44],
-          rotY: 0.0,
-        },
-        {
-          seatPos: [0.52, 0.0, -0.88],
-          bustPos: [0.50, 0.24, -0.64],
-          forearmsPos: [0.47, 0.072, -0.45],
-          handAnchorPos: [0.45, 0.015, -0.42],
-          rotY: -0.28,
-        },
-      ],
-    },
+    seats: makeCompassSeats(),
     beamColor: '#FFE8BA',
     beamOpacity: 0.08,
     particleColor: '#FFF6DE',
@@ -149,56 +110,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     id: 'aquarium_slate',
     glbUrl: './models/aquarium_slate_table.glb',
     backdropUrl: './art/backdrops_clean/aquarium_gallery.webp',
-    seats: {
-      1: [
-        {
-          seatPos: [0.0, 0.0, -0.94],
-          bustPos: [0.0, 0.25, -0.74],
-          forearmsPos: [0.0, 0.075, -0.58],
-          handAnchorPos: [0.0, 0.015, -0.54],
-          rotY: 0.0,
-        },
-      ],
-      2: [
-        {
-          seatPos: [-0.54, 0.0, -0.77],
-          bustPos: [-0.46, 0.25, -0.62],
-          forearmsPos: [-0.36, 0.075, -0.49],
-          handAnchorPos: [-0.34, 0.015, -0.46],
-          rotY: 0.56,
-        },
-        {
-          seatPos: [0.54, 0.0, -0.77],
-          bustPos: [0.46, 0.25, -0.62],
-          forearmsPos: [0.36, 0.075, -0.49],
-          handAnchorPos: [0.34, 0.015, -0.46],
-          rotY: -0.56,
-        },
-      ],
-      3: [
-        {
-          seatPos: [-0.58, 0.0, -0.72],
-          bustPos: [-0.50, 0.24, -0.58],
-          forearmsPos: [-0.40, 0.072, -0.46],
-          handAnchorPos: [-0.38, 0.015, -0.43],
-          rotY: 0.62,
-        },
-        {
-          seatPos: [0.0, 0.0, -0.94],
-          bustPos: [0.0, 0.25, -0.74],
-          forearmsPos: [0.0, 0.075, -0.58],
-          handAnchorPos: [0.0, 0.015, -0.54],
-          rotY: 0.0,
-        },
-        {
-          seatPos: [0.58, 0.0, -0.72],
-          bustPos: [0.50, 0.24, -0.58],
-          forearmsPos: [0.40, 0.072, -0.46],
-          handAnchorPos: [0.38, 0.015, -0.43],
-          rotY: -0.62,
-        },
-      ],
-    },
+    seats: makeCompassSeats(),
     beamColor: '#6EE2F5',
     beamOpacity: 0.07,
     particleColor: '#9FF2FF',
@@ -207,56 +119,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     id: 'conservatory_hearth',
     glbUrl: './models/conservatory_hearth_table.glb',
     backdropUrl: './art/backdrops/conservatory_hearth.webp',
-    seats: {
-      1: [
-        {
-          seatPos: [0.0, 0.0, -0.92],
-          bustPos: [0.0, 0.25, -0.70],
-          forearmsPos: [0.0, 0.075, -0.53],
-          handAnchorPos: [0.0, 0.015, -0.49],
-          rotY: 0.0,
-        },
-      ],
-      2: [
-        {
-          seatPos: [-0.46, 0.0, -0.84],
-          bustPos: [-0.42, 0.25, -0.64],
-          forearmsPos: [-0.34, 0.075, -0.49],
-          handAnchorPos: [-0.32, 0.015, -0.45],
-          rotY: 0.34,
-        },
-        {
-          seatPos: [0.46, 0.0, -0.84],
-          bustPos: [0.42, 0.25, -0.64],
-          forearmsPos: [0.34, 0.075, -0.49],
-          handAnchorPos: [0.32, 0.015, -0.45],
-          rotY: -0.34,
-        },
-      ],
-      3: [
-        {
-          seatPos: [-0.52, 0.0, -0.78],
-          bustPos: [-0.47, 0.24, -0.60],
-          forearmsPos: [-0.38, 0.072, -0.46],
-          handAnchorPos: [-0.36, 0.015, -0.43],
-          rotY: 0.44,
-        },
-        {
-          seatPos: [0.0, 0.0, -0.92],
-          bustPos: [0.0, 0.25, -0.70],
-          forearmsPos: [0.0, 0.075, -0.53],
-          handAnchorPos: [0.0, 0.015, -0.49],
-          rotY: 0.0,
-        },
-        {
-          seatPos: [0.52, 0.0, -0.78],
-          bustPos: [0.47, 0.24, -0.60],
-          forearmsPos: [0.38, 0.072, -0.46],
-          handAnchorPos: [0.36, 0.015, -0.43],
-          rotY: -0.44,
-        },
-      ],
-    },
+    seats: makeCompassSeats(),
     beamColor: '#FFD59E',
     beamOpacity: 0.07,
     particleColor: '#FFC478',
@@ -265,56 +128,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     id: 'pullman_express',
     glbUrl: './models/pullman_express_table.glb',
     backdropUrl: './art/backdrops/pullman_express.webp',
-    seats: {
-      1: [
-        {
-          seatPos: [0.0, 0.0, -0.84],
-          bustPos: [0.0, 0.25, -0.62],
-          forearmsPos: [0.0, 0.075, -0.42],
-          handAnchorPos: [0.0, 0.015, -0.39],
-          rotY: 0.0,
-        },
-      ],
-      2: [
-        {
-          seatPos: [-0.44, 0.0, -0.84],
-          bustPos: [-0.41, 0.25, -0.62],
-          forearmsPos: [-0.39, 0.075, -0.42],
-          handAnchorPos: [-0.37, 0.015, -0.39],
-          rotY: 0.18,
-        },
-        {
-          seatPos: [0.44, 0.0, -0.84],
-          bustPos: [0.41, 0.25, -0.62],
-          forearmsPos: [0.39, 0.075, -0.42],
-          handAnchorPos: [0.37, 0.015, -0.39],
-          rotY: -0.18,
-        },
-      ],
-      3: [
-        {
-          seatPos: [-0.50, 0.0, -0.84],
-          bustPos: [-0.48, 0.24, -0.61],
-          forearmsPos: [-0.45, 0.072, -0.42],
-          handAnchorPos: [-0.43, 0.015, -0.39],
-          rotY: 0.25,
-        },
-        {
-          seatPos: [0.0, 0.0, -0.84],
-          bustPos: [0.0, 0.25, -0.63],
-          forearmsPos: [0.0, 0.075, -0.43],
-          handAnchorPos: [0.0, 0.015, -0.40],
-          rotY: 0.0,
-        },
-        {
-          seatPos: [0.50, 0.0, -0.84],
-          bustPos: [0.48, 0.24, -0.61],
-          forearmsPos: [0.45, 0.072, -0.42],
-          handAnchorPos: [0.43, 0.015, -0.39],
-          rotY: -0.25,
-        },
-      ],
-    },
+    seats: makeCompassSeats(),
     beamColor: '#FFC980',
     beamOpacity: 0.06,
     particleColor: '#BFD7F0',
@@ -323,56 +137,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     id: 'velvet_club',
     glbUrl: './models/velvet_club_table.glb',
     backdropUrl: './art/backdrops/velvet_club.webp',
-    seats: {
-      1: [
-        {
-          seatPos: [0.0, 0.0, -0.88],
-          bustPos: [0.0, 0.25, -0.66],
-          forearmsPos: [0.0, 0.075, -0.47],
-          handAnchorPos: [0.0, 0.015, -0.44],
-          rotY: 0.0,
-        },
-      ],
-      2: [
-        {
-          seatPos: [-0.46, 0.0, -0.82],
-          bustPos: [-0.43, 0.25, -0.62],
-          forearmsPos: [-0.38, 0.075, -0.45],
-          handAnchorPos: [-0.36, 0.015, -0.42],
-          rotY: 0.28,
-        },
-        {
-          seatPos: [0.46, 0.0, -0.82],
-          bustPos: [0.43, 0.25, -0.62],
-          forearmsPos: [0.38, 0.075, -0.45],
-          handAnchorPos: [0.36, 0.015, -0.42],
-          rotY: -0.28,
-        },
-      ],
-      3: [
-        {
-          seatPos: [-0.52, 0.0, -0.80],
-          bustPos: [-0.49, 0.24, -0.60],
-          forearmsPos: [-0.44, 0.072, -0.44],
-          handAnchorPos: [-0.42, 0.015, -0.41],
-          rotY: 0.34,
-        },
-        {
-          seatPos: [0.0, 0.0, -0.88],
-          bustPos: [0.0, 0.25, -0.66],
-          forearmsPos: [0.0, 0.075, -0.47],
-          handAnchorPos: [0.0, 0.015, -0.44],
-          rotY: 0.0,
-        },
-        {
-          seatPos: [0.52, 0.0, -0.80],
-          bustPos: [0.49, 0.24, -0.60],
-          forearmsPos: [0.44, 0.072, -0.44],
-          handAnchorPos: [0.42, 0.015, -0.41],
-          rotY: -0.34,
-        },
-      ],
-    },
+    seats: makeCompassSeats(),
     beamColor: '#FFE0A3',
     beamOpacity: 0.07,
     particleColor: '#FFE5B2',
@@ -977,8 +742,8 @@ export class WorldTableStageController {
     this.backdropMesh = new THREE.Mesh(prosceniumGeom, prosceniumMat);
     this.root.add(this.backdropMesh);
 
-    // 1A-2. Real-Time 3D Tabletop Ambiance Projection (swaying oak-leaf dapple, aquarium slate caustics, or warm hearth/candle table glow!)
-    const ambGeom = new THREE.PlaneGeometry(1.55, 1.12);
+    // 1A-2. Real-Time 3D Tabletop Ambiance Projection (sized strictly to 0.92m x 0.74m shrunk tabletop!)
+    const ambGeom = new THREE.PlaneGeometry(0.92, 0.74);
     ambGeom.rotateX(-Math.PI * 0.5);
     const ambMat = new THREE.ShaderMaterial({
       transparent: true,
@@ -1035,7 +800,7 @@ export class WorldTableStageController {
       `,
     });
     this.tableAmbianceMesh = new THREE.Mesh(ambGeom, ambMat);
-    this.tableAmbianceMesh.position.set(0, 0.0028, -0.05);
+    this.tableAmbianceMesh.position.set(0, 0.0028, 0);
     this.tableAmbianceMesh.renderOrder = 2;
     this.root.add(this.tableAmbianceMesh);
 
@@ -1125,7 +890,7 @@ export class WorldTableStageController {
     this.root.add(this.rugMesh);
 
     // 1D. World-Accurate Multi-Footprint Table-Leg & Chair-Leg Contact Ambient Occlusion Decal
-    const aoGeom = new THREE.PlaneGeometry(2.60, 2.40);
+    const aoGeom = new THREE.PlaneGeometry(1.70, 1.48);
     aoGeom.rotateX(-Math.PI * 0.5);
     const aoMat = new THREE.MeshBasicMaterial({
       color: '#FFFFFF',
@@ -1134,7 +899,7 @@ export class WorldTableStageController {
       depthWrite: false,
     });
     this.contactAoMesh = new THREE.Mesh(aoGeom, aoMat);
-    this.contactAoMesh.position.set(0, FLOOR_Y + 0.0045, -0.15);
+    this.contactAoMesh.position.set(0, FLOOR_Y + 0.0045, -0.08);
     this.contactAoMesh.renderOrder = 1;
     this.root.add(this.contactAoMesh);
 
@@ -1797,20 +1562,20 @@ export class WorldTableStageController {
     ) {
       this.tableSteamModeUniform.value = 1;
       this.tableSteamMesh.visible = true;
-      // Aligned directly over the actual 3D porcelain teacup / mug on each venue table!
+      // Aligned directly over the relocated corner porcelain teacup / mug on each shrunk venue table!
       if (canonical === 'conservatory_hearth') {
-        this.tableSteamMesh.position.set(0.49, 0.17, 0.02);
+        this.tableSteamMesh.position.set(0.30, 0.14, -0.26);
       } else if (canonical === 'kitchen_morning') {
-        this.tableSteamMesh.position.set(0.57, 0.17, 0.04);
+        this.tableSteamMesh.position.set(0.37, 0.14, -0.26);
       } else if (canonical === 'park_bench') {
-        this.tableSteamMesh.position.set(0.60, 0.15, 0.04);
+        this.tableSteamMesh.position.set(0.39, 0.14, -0.24);
       } else {
-        this.tableSteamMesh.position.set(-0.52, 0.16, -0.22);
+        this.tableSteamMesh.position.set(-0.37, 0.14, -0.26);
       }
     } else if (canonical === 'velvet_club') {
       this.tableSteamModeUniform.value = 2;
       this.tableSteamMesh.visible = true;
-      this.tableSteamMesh.position.set(-0.52, 0.11, -0.18);
+      this.tableSteamMesh.position.set(-0.35, 0.11, -0.25);
     } else {
       this.tableSteamModeUniform.value = 0;
       this.tableSteamMesh.visible = false;
@@ -1921,11 +1686,11 @@ export class WorldTableStageController {
 
   private installDiegeticControlProxies(model: THREE.Group): void {
     const mappings: Array<[string, DiegeticControlHit, [number, number, number]]> = [
-      ['DiegeticScorepadBody', 'scorepad', [0.26, 0.06, 0.31]],
-      ['DiegeticEraser', 'eraser_undo', [0.10, 0.05, 0.08]],
-      ['DiegeticLoupe', 'brass_loupe', [0.11, 0.05, 0.11]],
-      ['DiegeticPondPebble', 'pond_pebble', [0.11, 0.05, 0.11]],
-      ['DiegeticHookCoin', 'hook_coin', [0.14, 0.05, 0.14]],
+      ['DiegeticScorepadBody', 'scorepad', [0.20, 0.05, 0.24]],
+      ['DiegeticEraser', 'eraser_undo', [0.08, 0.04, 0.07]],
+      ['DiegeticLoupe', 'brass_loupe', [0.09, 0.04, 0.09]],
+      ['DiegeticPondPebble', 'pond_pebble', [0.09, 0.04, 0.09]],
+      ['DiegeticHookCoin', 'hook_coin', [0.11, 0.04, 0.11]],
     ];
     model.updateMatrixWorld(true);
     for (const [nodeName, hitKind, sz] of mappings) {
@@ -2046,17 +1811,8 @@ export class WorldTableStageController {
     this.promptTexture.needsUpdate = true;
   }
 
-  public getSeatsForViewport(spec: TableWorldSpec, rivalCount: 1 | 2 | 3, isPortrait: boolean): SeatPoseSpec[] {
-    const base = spec.seats[rivalCount];
-    if (!isPortrait || rivalCount <= 1) return base;
-    const xScale = rivalCount === 3 ? 0.68 : 0.78;
-    return base.map((p) => ({
-      seatPos: [p.seatPos[0] * xScale, p.seatPos[1], p.seatPos[2]],
-      bustPos: [p.bustPos[0] * xScale, p.bustPos[1], p.bustPos[2]],
-      forearmsPos: [p.forearmsPos[0] * xScale, p.forearmsPos[1], p.forearmsPos[2]],
-      handAnchorPos: [p.handAnchorPos[0] * xScale, p.handAnchorPos[1], p.handAnchorPos[2]],
-      rotY: p.rotY * 0.75,
-    }));
+  public getSeatsForViewport(spec: TableWorldSpec, rivalCount: 1 | 2 | 3, _isPortrait: boolean): SeatPoseSpec[] {
+    return spec.seats[rivalCount];
   }
 
   public syncSeatBackVisibility(
@@ -2071,20 +1827,31 @@ export class WorldTableStageController {
     const center = this.tableModelRoot.getObjectByName('SeatBack_Center');
     const left = this.tableModelRoot.getObjectByName('SeatBack_Left');
     const right = this.tableModelRoot.getObjectByName('SeatBack_Right');
-    // [V3] Hide indoor dining chair backrests whenever on the Start Screen hub, outdoor park_bench, or underwater aquarium_slate!
     const hideAllChairs =
       isLobby ||
       this.activeWorldId === 'park_bench' ||
       this.activeWorldId === 'aquarium_slate';
-    if (left) left.visible = false;
-    if (right) right.visible = false;
     const hasNorthOccupant = !hideAllChairs && (rivalCount === 1 || rivalCount >= 3);
+    const hasSideOccupants = !hideAllChairs && rivalCount >= 2;
+    const yScale = isPortrait ? 0.54 : 0.74;
+
     if (center) {
       center.visible = hasNorthOccupant;
       const baseY = this.seatBackBaseY.get('SeatBack_Center') ?? 0;
-      const yScale = isPortrait ? 0.54 : 0.74;
       center.scale.y = yScale;
       center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+    }
+    if (left) {
+      left.visible = hasSideOccupants;
+      const baseY = this.seatBackBaseY.get('SeatBack_Left') ?? 0;
+      left.scale.y = yScale;
+      left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+    }
+    if (right) {
+      right.visible = hasSideOccupants;
+      const baseY = this.seatBackBaseY.get('SeatBack_Right') ?? 0;
+      right.scale.y = yScale;
+      right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
     }
   }
 

@@ -19,8 +19,10 @@ import type {
 import type {
   CardFlightSpec,
   PartnerDecisionPosture,
+  SeatCompass,
   TableSceneVisualState,
   VisualHandCard,
+  VisualRivalSeat,
 } from '../games/adapter';
 import { CardAtlasComposer } from './cards/CardAtlasComposer';
 import {
@@ -96,6 +98,24 @@ export interface KeyboardFocusCue {
   diegeticControl?: DiegeticControlHit;
 }
 
+export interface CameraFocusState {
+  activeFocusSeat: SeatCompass;
+  manualFocusSeat: SeatCompass | null;
+  effectiveYawRad: number;
+  orbitYawRad: number;
+  cameraMode: CameraMode;
+}
+
+export interface SeatScreenProjection {
+  playerId: string;
+  compass: SeatCompass;
+  headBounds: { minX: number; maxX: number; minY: number; maxY: number };
+  anchorX: number;
+  anchorY: number;
+  isOffscreenLeft: boolean;
+  isOffscreenRight: boolean;
+}
+
 export interface TableStage {
   init(
     container: HTMLElement,
@@ -140,7 +160,11 @@ export interface TableStage {
   cycleCameraMode(): CameraMode;
   setCameraOrbitAndZoom(yawRad: number, pitchRad: number, zoomFactor?: number): void;
   resetCameraOrbitAndZoom(): void;
+  resetCameraView(): void;
   hasCustomCameraOrbit(): boolean;
+  focusSeatCompass(compass: SeatCompass | null): void;
+  getCameraFocusState(): CameraFocusState;
+  setOnCameraProjectionChange(cb: (() => void) | null): void;
   setPartnerDebugExpression(
     playerIdOrIndex: string | number,
     opts: {
@@ -154,6 +178,7 @@ export interface TableStage {
   setQualityTier(tier: QualityTier): void;
   getPerfTelemetry(): ClassicsPerfTelemetry;
   getProjectedTargets(): Array<{ kind: string; id: string; x: number; y: number }>;
+  getSeatScreenProjections(): SeatScreenProjection[];
   getHandCardScreenBounds(): HandCardScreenBound[];
   getTableStackScreenBounds(): TableStackScreenBound[];
   getSceneVisibilitySnapshot(): {
@@ -170,6 +195,12 @@ interface CameraPose {
   fov: number;
   position: THREE.Vector3;
   target: THREE.Vector3;
+  viewOffsetPx: number;
+}
+
+interface DynamicFocusOffset {
+  yawRad: number;
+  targetOffset: THREE.Vector3;
 }
 
 interface VenueLightRig {
@@ -225,7 +256,6 @@ const VENUE_LIGHT_RIGS: Readonly<Record<CanonicalWorldId, VenueLightRig>> = {
   },
 };
 
-const TABLE_CONSOLE_VIEW_OFFSET_Y_PX = 54;
 const PLAY_ZONE_DRAG_UP_THRESHOLD_PX = -52;
 const HORIZONTAL_DRAG_THRESHOLD_PX = 10;
 const TOUCH_HOLD_REORDER_MS = 175;
@@ -233,7 +263,7 @@ const TOUCH_HOLD_REORDER_MS = 175;
 function solveCameraPose(
   layoutMode: LayoutMode,
   cameraMode: CameraMode,
-  handFocused: boolean,
+  _handFocused: boolean,
   width: number,
   height: number,
   isLobby: boolean,
@@ -250,6 +280,7 @@ function solveCameraPose(
         fov: 49,
         position: new THREE.Vector3(0, 1.44, 1.42),
         target: new THREE.Vector3(0, -0.02, -0.04),
+        viewOffsetPx: 0,
       };
     }
     if (isMobileLandscape) {
@@ -257,6 +288,7 @@ function solveCameraPose(
         fov: 41,
         position: new THREE.Vector3(-0.10, 1.32, 1.38),
         target: new THREE.Vector3(-0.08, 0.02, -0.05),
+        viewOffsetPx: 0,
       };
     }
     // Wide Desktop: frame the live 3D venue table & collector deck spread cleanly in the open right ~65% stage (clearing left game blades)!
@@ -265,61 +297,110 @@ function solveCameraPose(
       fov: 40,
       position: new THREE.Vector3(xShift, 1.34, 1.38),
       target: new THREE.Vector3(xShift * 0.92, 0.03, -0.06),
+      viewOffsetPx: 0,
     };
   }
 
   if (cameraMode === 'topdown' || layoutMode === 'L2') {
-    // Overhead ~52° Tactile Tabletop Spread
     if (isPortrait) {
       return {
-        fov: 49,
-        position: new THREE.Vector3(0, 1.78, 1.30),
-        target: new THREE.Vector3(0, 0.01, -0.06),
+        fov: 59,
+        position: new THREE.Vector3(0, 1.94, 1.20),
+        target: new THREE.Vector3(0, 0.00, -0.02),
+        viewOffsetPx: 40,
+      };
+    }
+    if (isMobileLandscape) {
+      return {
+        fov: 45,
+        position: new THREE.Vector3(0, 1.34, 0.86),
+        target: new THREE.Vector3(0, 0.00, -0.02),
+        viewOffsetPx: 32,
       };
     }
     return {
-      fov: isMobileLandscape ? 42 : 40,
-      position: new THREE.Vector3(0, 1.60, 1.18),
-      target: new THREE.Vector3(0, 0.01, -0.06),
+      fov: 45,
+      position: new THREE.Vector3(0, 1.38, 0.88),
+      target: new THREE.Vector3(0, 0.00, -0.02),
+      viewOffsetPx: 36,
     };
   }
 
   if (cameraMode === 'seated') {
-    // Classic Balanced ~39° Parlor Table Angle
     if (isPortrait) {
       return {
-        fov: 49,
-        position: new THREE.Vector3(0, 1.34, 1.40),
-        target: new THREE.Vector3(0, 0.07, -0.15),
+        fov: 62,
+        position: new THREE.Vector3(0, 1.00, 1.76),
+        target: new THREE.Vector3(0, 0.06, -0.04),
+        viewOffsetPx: 48,
+      };
+    }
+    if (isMobileLandscape) {
+      return {
+        fov: 43,
+        position: new THREE.Vector3(0, 0.68, 1.14),
+        target: new THREE.Vector3(0, 0.05, -0.04),
+        viewOffsetPx: 34,
       };
     }
     return {
-      fov: isMobileLandscape ? 39 : 41,
-      position: new THREE.Vector3(0, isMobileLandscape ? 1.18 : 1.12, isMobileLandscape ? 1.34 : 1.26),
-      target: new THREE.Vector3(0, 0.08, -0.16),
+      fov: 43,
+      position: new THREE.Vector3(0, 0.72, 1.14),
+      target: new THREE.Vector3(0, 0.05, -0.04),
+      viewOffsetPx: 38,
     };
   }
 
-  // Default 'eye_level': Authentic Human Seated Across-the-Table Gaze (frames foreground hand + full 3D table + living seated characters + full 16:9 room!)
+  // Default 'eye_level' (Parlor View)
   if (isPortrait) {
     return {
-      fov: 51,
-      position: new THREE.Vector3(0, handFocused ? 0.94 : 0.91, 1.44),
-      target: new THREE.Vector3(0, 0.14, -0.26),
+      fov: 59,
+      position: new THREE.Vector3(0, 1.40, 1.90),
+      target: new THREE.Vector3(0, 0.02, -0.04),
+      viewOffsetPx: 54,
     };
   }
   if (isMobileLandscape) {
     return {
-      fov: 39.5,
-      position: new THREE.Vector3(0, 0.82, 1.42),
-      target: new THREE.Vector3(0, 0.15, -0.28),
+      fov: 45,
+      position: new THREE.Vector3(0, 0.98, 1.36),
+      target: new THREE.Vector3(0, 0.04, -0.04),
+      viewOffsetPx: 38,
     };
   }
   return {
-    fov: 45.5,
-    position: new THREE.Vector3(0, handFocused ? 0.76 : 0.74, handFocused ? 1.26 : 1.28),
-    target: new THREE.Vector3(0, 0.18, -0.34),
+    fov: 45,
+    position: new THREE.Vector3(0, 1.02, 1.36),
+    target: new THREE.Vector3(0, 0.04, -0.04),
+    viewOffsetPx: 44,
   };
+}
+
+function getDynamicFocusOffset(seat: SeatCompass, isPortrait: boolean): DynamicFocusOffset {
+  if (isPortrait) {
+    switch (seat) {
+      case 'north':
+        return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.02, -0.10) };
+      case 'west':
+        return { yawRad: 0.24, targetOffset: new THREE.Vector3(-0.28, 0.03, -0.02) };
+      case 'east':
+        return { yawRad: -0.24, targetOffset: new THREE.Vector3(0.28, 0.03, -0.02) };
+      case 'south':
+      default:
+        return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0, 0) };
+    }
+  }
+  switch (seat) {
+    case 'north':
+      return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.015, -0.05) };
+    case 'west':
+      return { yawRad: 0.10, targetOffset: new THREE.Vector3(-0.08, 0.01, -0.03) };
+    case 'east':
+      return { yawRad: -0.10, targetOffset: new THREE.Vector3(0.08, 0.01, -0.03) };
+    case 'south':
+    default:
+      return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0, 0) };
+  }
 }
 
 function buildLobbyVenuePreviewState(
@@ -459,6 +540,13 @@ export class ParlorTableStage implements TableStage {
   private orbitYawRad = 0;
   private orbitPitchRad = 0;
   private cameraZoomFactor = 1.0;
+  private manualOrbitHoldUntilMs = 0;
+  private manualFocusSeat: SeatCompass | null = null;
+  private activeFocusSeat: SeatCompass = 'south';
+  private effectiveFocusYawRad = 0;
+  private lastTurnIdentityKey = '';
+  private onCameraProjectionChangeCb: (() => void) | null = null;
+  private lastProjectedRefScreen: Array<{ x: number; y: number }> = [];
   private isLobbyView = true;
   private handFocusLatched = false;
   private themeSeq = 0;
@@ -474,14 +562,33 @@ export class ParlorTableStage implements TableStage {
   private currentCamPos = new THREE.Vector3(0, 1.46, 1.24);
   private currentCamTarget = new THREE.Vector3(0, 0.02, -0.07);
   private currentCamFov = 40;
+  private currentBaseCamPos = new THREE.Vector3(0, 1.46, 1.24);
+  private currentBaseCamTarget = new THREE.Vector3(0, 0.02, -0.07);
+  private desiredBaseCamPos = new THREE.Vector3(0, 1.46, 1.24);
+  private desiredBaseCamTarget = new THREE.Vector3(0, 0.02, -0.07);
+  private currentFocusTargetOffset = new THREE.Vector3(0, 0, 0);
+  private desiredFocusTargetOffset = new THREE.Vector3(0, 0, 0);
+  private currentTotalYawRad = 0;
+  private desiredTotalYawRad = 0;
+  private currentOrbitPitchRad = 0;
+  private desiredOrbitPitchRad = 0;
+  private currentZoomFactor = 1.0;
+  private desiredZoomFactor = 1.0;
   private desiredCamPose: CameraPose = {
     fov: 40,
     position: new THREE.Vector3(0, 1.46, 1.24),
     target: new THREE.Vector3(0, 0.02, -0.07),
+    viewOffsetPx: 0,
   };
 
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
+  private readonly projScratch = new THREE.Vector3();
+  private readonly projRefWorldPts = [
+    new THREE.Vector3(-0.58, 0.35, -0.02),
+    new THREE.Vector3(0, 0.35, -0.52),
+    new THREE.Vector3(0.58, 0.35, -0.02),
+  ];
   private resizeObserver?: ResizeObserver;
   private rafId = 0;
   private clockStartMs = 0;
@@ -545,6 +652,18 @@ export class ParlorTableStage implements TableStage {
       height,
       true,
     );
+    this.desiredBaseCamPos.copy(this.desiredCamPose.position);
+    this.desiredBaseCamTarget.copy(this.desiredCamPose.target);
+    this.currentBaseCamPos.copy(this.desiredCamPose.position);
+    this.currentBaseCamTarget.copy(this.desiredCamPose.target);
+    this.currentFocusTargetOffset.set(0, 0, 0);
+    this.desiredFocusTargetOffset.set(0, 0, 0);
+    this.currentTotalYawRad = 0;
+    this.desiredTotalYawRad = 0;
+    this.currentOrbitPitchRad = 0;
+    this.desiredOrbitPitchRad = 0;
+    this.currentZoomFactor = 1.0;
+    this.desiredZoomFactor = 1.0;
     this.currentCamPos.copy(this.desiredCamPose.position);
     this.currentCamTarget.copy(this.desiredCamPose.target);
     this.currentCamFov = this.desiredCamPose.fov;
@@ -552,6 +671,7 @@ export class ParlorTableStage implements TableStage {
     this.camera = new THREE.PerspectiveCamera(this.currentCamFov, width / height, 0.06, 22);
     this.camera.position.copy(this.currentCamPos);
     this.camera.lookAt(this.currentCamTarget);
+    this.camera.updateMatrixWorld();
 
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     const roomEnv = new RoomEnvironment();
@@ -863,9 +983,18 @@ export class ParlorTableStage implements TableStage {
     if (this.disposed) return;
     const state = this.reconcileStagedCardAndCustomOrder(rawState);
     this.lastVisualState = state;
+    const activeRivalId = state.rivals.find((r) => r.isActiveTurn)?.playerId ?? '';
+    const blindDonorId = state.rivals.find((r) => r.allowBlindSlotPick)?.playerId ?? '';
+    const turnKey = `${state.gameId}|${state.phase}|${state.isHumanTurn ? 'H' : 'C'}|${activeRivalId}|${blindDonorId}`;
+    if (this.lastTurnIdentityKey && this.lastTurnIdentityKey !== turnKey) {
+      this.manualFocusSeat = null;
+    }
+    this.lastTurnIdentityKey = turnKey;
     if (this.isLobbyView) {
       this.isLobbyView = false;
       this.syncStageVisibility();
+    } else {
+      this.updateDesiredCameraPose();
     }
 
     const canonicalWorld = resolveWorldId(this.activeWorldId);
@@ -1018,14 +1147,14 @@ export class ParlorTableStage implements TableStage {
   ): void {
     const resolveEndpoint = (ep: typeof from | typeof to): THREE.Vector3 => {
       if (ep === 'pond') return new THREE.Vector3(0, 0.03, -0.02);
-      if (ep === 'discard') return new THREE.Vector3(0.11, 0.03, -0.02);
-      if (ep === 'meld_left') return new THREE.Vector3(-0.42, 0.02, 0.04);
-      if (ep === 'meld_right') return new THREE.Vector3(0.42, 0.02, 0.04);
+      if (ep === 'discard') return new THREE.Vector3(0.072, 0.02, 0.0);
+      if (ep === 'meld_left') return new THREE.Vector3(-0.14, 0.02, 0.21);
+      if (ep === 'meld_right') return new THREE.Vector3(0.14, 0.02, 0.21);
       if (ep === 'human') return new THREE.Vector3(0, 0.25, 0.58);
       const anchor = this.rivalAnchors.get(ep.rivalId);
       return anchor
         ? anchor.pos.clone().add(new THREE.Vector3(0, 0.06, 0))
-        : new THREE.Vector3(0, 0.14, -0.45);
+        : new THREE.Vector3(0, 0.075, -0.33);
     };
     this.cardPool.triggerFlight(
       card,
@@ -1049,6 +1178,7 @@ export class ParlorTableStage implements TableStage {
     this.orbitYawRad = 0;
     this.orbitPitchRad = 0;
     this.cameraZoomFactor = 1.0;
+    this.manualOrbitHoldUntilMs = 0;
     this.updateDesiredCameraPose();
     if (this.lastVisualState && !this.isLobbyView) {
       this.syncVisualState(this.lastVisualState);
@@ -1071,16 +1201,49 @@ export class ParlorTableStage implements TableStage {
     this.orbitYawRad = 0;
     this.orbitPitchRad = 0;
     this.cameraZoomFactor = 1.0;
+    this.manualOrbitHoldUntilMs = 0;
+    this.manualFocusSeat = null;
     this.updateDesiredCameraPose();
   }
 
+  public resetCameraView(): void {
+    this.resetCameraOrbitAndZoom();
+  }
+
   public setCameraOrbitAndZoom(yawRad: number, pitchRad: number, zoomFactor?: number): void {
-    this.orbitYawRad = THREE.MathUtils.clamp(yawRad, -0.24, 0.24);
-    this.orbitPitchRad = THREE.MathUtils.clamp(pitchRad, -0.20, 0.34);
+    this.orbitYawRad = THREE.MathUtils.clamp(yawRad, -0.62, 0.62);
+    this.orbitPitchRad = THREE.MathUtils.clamp(pitchRad, -0.20, 0.24);
     if (zoomFactor !== undefined) {
       this.cameraZoomFactor = THREE.MathUtils.clamp(zoomFactor, 0.72, 1.36);
     }
     this.updateDesiredCameraPose();
+  }
+
+  public focusSeatCompass(compass: SeatCompass | null): void {
+    if (compass === null) {
+      this.manualFocusSeat = null;
+    } else {
+      this.manualFocusSeat = this.manualFocusSeat === compass ? null : compass;
+    }
+    this.orbitYawRad = 0;
+    this.orbitPitchRad = 0;
+    this.cameraZoomFactor = 1.0;
+    this.manualOrbitHoldUntilMs = 0;
+    this.updateDesiredCameraPose();
+  }
+
+  public getCameraFocusState(): CameraFocusState {
+    return {
+      activeFocusSeat: this.activeFocusSeat,
+      manualFocusSeat: this.manualFocusSeat,
+      effectiveYawRad: this.effectiveFocusYawRad,
+      orbitYawRad: this.orbitYawRad,
+      cameraMode: this.cameraMode,
+    };
+  }
+
+  public setOnCameraProjectionChange(cb: (() => void) | null): void {
+    this.onCameraProjectionChangeCb = cb;
   }
 
   public cycleCameraMode(): CameraMode {
@@ -1114,6 +1277,15 @@ export class ParlorTableStage implements TableStage {
     this.cancelActiveGesture();
     if (isLobby) {
       this.lastVisualState = null;
+      this.manualFocusSeat = null;
+      this.activeFocusSeat = 'south';
+      this.effectiveFocusYawRad = 0;
+      this.lastTurnIdentityKey = '';
+      this.orbitYawRad = 0;
+      this.orbitPitchRad = 0;
+      this.cameraZoomFactor = 1.0;
+      this.manualOrbitHoldUntilMs = 0;
+      this.lastProjectedRefScreen = [];
     }
     this.syncStageVisibility();
   }
@@ -1249,10 +1421,135 @@ export class ParlorTableStage implements TableStage {
     return out;
   }
 
+  public getSeatScreenProjections(): SeatScreenProjection[] {
+    if (!this.renderer || !this.camera || !this.partnerManager || this.isLobbyView) return [];
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return [];
+    this.scene.updateMatrixWorld(true);
+    this.camera.updateMatrixWorld(true);
+
+    const boundsList = this.partnerManager.getPartnerHeadWorldBounds();
+    const out: SeatScreenProjection[] = [];
+    const proj = new THREE.Vector3();
+
+    for (const hb of boundsList) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const corner of hb.corners) {
+        proj.copy(corner).project(this.camera);
+        if (proj.z > 1) continue;
+        const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+        const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+        if (sx < minX) minX = sx;
+        if (sx > maxX) maxX = sx;
+        if (sy < minY) minY = sy;
+        if (sy > maxY) maxY = sy;
+      }
+      if (!Number.isFinite(minX)) {
+        proj.copy(hb.center).project(this.camera);
+        const cx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+        const cy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+        minX = cx - 24;
+        maxX = cx + 24;
+        minY = cy - 24;
+        maxY = cy + 24;
+      }
+      proj.copy(hb.center).project(this.camera);
+      const anchorX = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+      const anchorY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+
+      const isOffscreenLeft = minX < rect.left + 8 || anchorX < rect.left + 32;
+      const isOffscreenRight = maxX > rect.right - 8 || anchorX > rect.right - 32;
+
+      out.push({
+        playerId: hb.playerId,
+        compass: hb.compass,
+        headBounds: { minX, maxX, minY, maxY },
+        anchorX,
+        anchorY,
+        isOffscreenLeft,
+        isOffscreenRight,
+      });
+    }
+
+    return out;
+  }
+
+  private resolveRivalCompass(
+    rival: VisualRivalSeat,
+    idx: number,
+    totalRivals: number,
+  ): 'north' | 'west' | 'east' {
+    const raw = rival.seatCompass ?? rival.compass;
+    if (raw === 'north' || raw === 'west' || raw === 'east') return raw;
+    if (totalRivals <= 1) return 'north';
+    if (totalRivals === 2) return idx === 0 ? 'west' : 'east';
+    return idx === 0 ? 'west' : idx === 1 ? 'north' : 'east';
+  }
+
+  private resolveAutoFocusSeat(state: TableSceneVisualState | null, isPortrait: boolean): SeatCompass {
+    if (!state || state.rivals.length === 0) return 'south';
+    const total = state.rivals.length;
+
+    // 1. Active Old Maid blind-pick donor
+    const blindDonorIdx = state.rivals.findIndex((r) => Boolean(r.allowBlindSlotPick));
+    if (blindDonorIdx >= 0) {
+      return this.resolveRivalCompass(state.rivals[blindDonorIdx], blindDonorIdx, total);
+    }
+
+    // 2. Active Go Fish selected target (on Portrait when targetable)
+    if (isPortrait && state.gameId === 'go_fish') {
+      const targetIdx = state.rivals.findIndex(
+        (r) => Boolean(r.isSelectedTarget && r.isTargetable),
+      );
+      if (targetIdx >= 0) {
+        return this.resolveRivalCompass(state.rivals[targetIdx], targetIdx, total);
+      }
+    }
+
+    // 3. Active rival turn
+    const activeRivalIdx = state.rivals.findIndex((r) => Boolean(r.isActiveTurn));
+    if (activeRivalIdx >= 0) {
+      return this.resolveRivalCompass(state.rivals[activeRivalIdx], activeRivalIdx, total);
+    }
+
+    // 4. Human turn / Idle
+    return 'south';
+  }
+
+  private composeCameraPose(
+    basePos: THREE.Vector3,
+    baseTarget: THREE.Vector3,
+    focusTargetOffset: THREE.Vector3,
+    totalYawRad: number,
+    orbitPitchRad: number,
+    zoomFactor: number,
+  ): { position: THREE.Vector3; target: THREE.Vector3 } {
+    const target = baseTarget.clone().add(focusTargetOffset);
+    if (orbitPitchRad < 0) {
+      target.y += -orbitPitchRad * 0.42;
+    }
+    const baseOffset = basePos.clone().sub(baseTarget).multiplyScalar(zoomFactor);
+    const r = Math.max(0.55, baseOffset.length());
+    const baseElev = Math.asin(THREE.MathUtils.clamp(baseOffset.y / r, -0.98, 0.98));
+    const baseAzim = Math.atan2(baseOffset.x, baseOffset.z);
+    const elev = THREE.MathUtils.clamp(baseElev + orbitPitchRad, 0.09, 1.28);
+    const azim = baseAzim + totalYawRad;
+    const position = new THREE.Vector3(
+      target.x + r * Math.cos(elev) * Math.sin(azim),
+      target.y + r * Math.sin(elev),
+      target.z + r * Math.cos(elev) * Math.cos(azim),
+    );
+    return { position, target };
+  }
+
   private updateDesiredCameraPose(): void {
     if (!this.container || !this.camera) return;
     const w = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h = Math.max(240, this.container.clientHeight || window.innerHeight);
+    const isPortrait = w / h < 0.85;
     const shouldFocus =
       !this.isLobbyView &&
       this.layoutMode === 'L3' &&
@@ -1266,46 +1563,63 @@ export class ParlorTableStage implements TableStage {
       h,
       this.isLobbyView,
     );
-    if (!this.isLobbyView && this.hasCustomCameraOrbit()) {
-      const target = basePose.target.clone();
-      if (this.orbitPitchRad < 0) {
-        target.y += -this.orbitPitchRad * 0.42;
-      }
-      const offset = basePose.position.clone().sub(target).multiplyScalar(this.cameraZoomFactor);
-      const r = Math.max(0.55, offset.length());
-      const baseElev = Math.asin(THREE.MathUtils.clamp(offset.y / r, -0.98, 0.98));
-      const baseAzim = Math.atan2(offset.x, offset.z);
-      const elev = THREE.MathUtils.clamp(baseElev + this.orbitPitchRad, 0.09, 1.28);
-      const azim = baseAzim + this.orbitYawRad;
-      const pos = new THREE.Vector3(
-        target.x + r * Math.cos(elev) * Math.sin(azim),
-        target.y + r * Math.sin(elev),
-        target.z + r * Math.cos(elev) * Math.cos(azim),
-      );
-      this.desiredCamPose = {
-        fov: basePose.fov,
-        position: pos,
-        target,
-      };
-    } else {
-      this.desiredCamPose = basePose;
-    }
-    this.camera.aspect = w / h;
+
     if (this.isLobbyView) {
+      this.activeFocusSeat = 'south';
+      this.effectiveFocusYawRad = 0;
+      this.desiredBaseCamPos.copy(basePose.position);
+      this.desiredBaseCamTarget.copy(basePose.target);
+      this.desiredFocusTargetOffset.set(0, 0, 0);
+      this.desiredTotalYawRad = 0;
+      this.desiredOrbitPitchRad = 0;
+      this.desiredZoomFactor = 1.0;
+      this.desiredCamPose = basePose;
+      this.camera.aspect = w / h;
       this.camera.clearViewOffset();
-    } else {
-      // Shift optical frustum upward so every foreground 3D hand card clears the 56px bottom Thumb Console
-      // AND the portrait Human Player Ledger Pill above the console with 0px card-face overlap!
-      const isPortrait = w / h < 0.85 && h >= 540;
-      const viewOffsetPx =
-        h < 440 ? 52 : isPortrait ? 88 : TABLE_CONSOLE_VIEW_OFFSET_Y_PX;
-      this.camera.setViewOffset(w, h, 0, viewOffsetPx, w, h);
+      this.camera.updateProjectionMatrix();
+      this.camera.updateMatrixWorld();
+      this.renderer.setSize(w, h, false);
+      return;
     }
+
+    const focusSeat: SeatCompass =
+      this.manualFocusSeat ?? this.resolveAutoFocusSeat(this.lastVisualState, isPortrait);
+    this.activeFocusSeat = focusSeat;
+    const focusOffset = getDynamicFocusOffset(focusSeat, isPortrait);
+    const totalYawRad = focusOffset.yawRad + this.orbitYawRad;
+    this.effectiveFocusYawRad = totalYawRad;
+
+    this.desiredBaseCamPos.copy(basePose.position);
+    this.desiredBaseCamTarget.copy(basePose.target);
+    this.desiredFocusTargetOffset.copy(focusOffset.targetOffset);
+    this.desiredTotalYawRad = totalYawRad;
+    this.desiredOrbitPitchRad = this.orbitPitchRad;
+    this.desiredZoomFactor = this.cameraZoomFactor;
+
+    const composed = this.composeCameraPose(
+      this.desiredBaseCamPos,
+      this.desiredBaseCamTarget,
+      this.desiredFocusTargetOffset,
+      this.desiredTotalYawRad,
+      this.desiredOrbitPitchRad,
+      this.desiredZoomFactor,
+    );
+    this.desiredCamPose = {
+      fov: basePose.fov,
+      position: composed.position,
+      target: composed.target,
+      viewOffsetPx: basePose.viewOffsetPx,
+    };
+
+    this.camera.aspect = w / h;
+    this.camera.setViewOffset(w, h, 0, basePose.viewOffsetPx, w, h);
     this.camera.updateProjectionMatrix();
+    this.camera.updateMatrixWorld();
     this.renderer.setSize(w, h, false);
   }
 
   private readonly onWindowResize = (): void => {
+    this.lastProjectedRefScreen = [];
     this.syncStageVisibility();
     if (!this.isLobbyView && this.lastVisualState) {
       this.syncVisualState(this.lastVisualState);
@@ -1679,6 +1993,7 @@ export class ParlorTableStage implements TableStage {
       const vh = Math.max(260, this.container.clientHeight || window.innerHeight);
       const nextYaw = (g.orbitStartYaw ?? 0) - (dx / vw) * 1.35;
       const nextPitch = (g.orbitStartPitch ?? 0) + (dy / vh) * 0.85;
+      this.manualOrbitHoldUntilMs = performance.now() + 3000;
       this.setCameraOrbitAndZoom(nextYaw, nextPitch);
       return;
     }
@@ -1809,6 +2124,7 @@ export class ParlorTableStage implements TableStage {
     this.activeGesture = null;
 
     if (g.mode === 'camera_orbit') {
+      this.manualOrbitHoldUntilMs = performance.now() + 3000;
       this.renderer.domElement.style.cursor = 'default';
       return;
     }
@@ -1876,8 +2192,9 @@ export class ParlorTableStage implements TableStage {
           }
         }
         this.clearStagedHandCard();
-        if (this.handFocusLatched) {
+        if (this.handFocusLatched || this.manualFocusSeat !== null) {
           this.handFocusLatched = false;
+          this.manualFocusSeat = null;
           this.updateDesiredCameraPose();
         }
         return;
@@ -1885,10 +2202,14 @@ export class ParlorTableStage implements TableStage {
       if (hit.cardProxy) {
         const cp = hit.cardProxy;
         if (cp.kind === 'pond') {
+          this.manualFocusSeat = null;
+          this.updateDesiredCameraPose();
           this.cardPool.setHoveredPondSlot(null);
           this.clearStagedHandCard();
           this.callbacks.onPondClick?.(cp.slotIndex);
         } else if (cp.kind === 'center_card') {
+          this.manualFocusSeat = null;
+          this.updateDesiredCameraPose();
           // If a playable card is poised in Crazy Eights / Hearts / Gin (discarding), tapping the center pile plays that poised card directly onto it!
           if (
             staged &&
@@ -1907,6 +2228,8 @@ export class ParlorTableStage implements TableStage {
           this.clearStagedHandCard();
           this.callbacks.onCenterCardClick?.(cp.key);
         } else if (cp.kind === 'table_stack') {
+          this.manualFocusSeat = null;
+          this.updateDesiredCameraPose();
           this.clearStagedHandCard();
           this.callbacks.onTableStackClick?.(cp.key);
         } else if (cp.kind === 'rival_blind_slot' && cp.rivalId && cp.slotIndex !== undefined) {
@@ -1932,6 +2255,7 @@ export class ParlorTableStage implements TableStage {
         this.callbacks.onPondClick?.();
       }
       if (hit.rivalSeatId) {
+        this.manualFocusSeat = null;
         const stagedForRival = this.stagedHandCard;
         if (stagedForRival && st?.gameId === 'go_fish' && st.isHumanTurn) {
           const cid = stagedForRival.cardId;
@@ -1940,6 +2264,7 @@ export class ParlorTableStage implements TableStage {
         } else {
           this.callbacks.onRivalSeatClick?.(hit.rivalSeatId);
         }
+        this.updateDesiredCameraPose();
       }
       return;
     }
@@ -2075,6 +2400,10 @@ export class ParlorTableStage implements TableStage {
     const clickKey = g.initialClickKey;
     const cardId = g.initialCardId;
     if (!clickKey || !cardId) return;
+    if (this.manualFocusSeat !== null) {
+      this.manualFocusSeat = null;
+      this.updateDesiredCameraPose();
+    }
 
     const hc = this.findVisualHandEntry(clickKey, cardId);
     const stNow = this.lastVisualState;
@@ -2269,12 +2598,46 @@ export class ParlorTableStage implements TableStage {
 
       this.governor.recordFrame(deltaMs, nowMs);
 
-      // Smooth ~380ms damped camera glide from Start Screen overview onto seated play table (zero black cut!)
-      const camLerp = 1 - Math.exp(-deltaSec * 8.2);
-      const posDist = this.currentCamPos.distanceTo(this.desiredCamPose.position);
-      this.currentCamPos.lerp(this.desiredCamPose.position, camLerp);
-      this.currentCamTarget.lerp(this.desiredCamPose.target, camLerp);
+      // Release timed manual canvas-drag orbit hold smoothly once 3000ms elapse after drag release
+      if (
+        !this.isLobbyView &&
+        this.manualOrbitHoldUntilMs > 0 &&
+        nowMs >= this.manualOrbitHoldUntilMs &&
+        this.activeGesture?.mode !== 'camera_orbit'
+      ) {
+        this.manualOrbitHoldUntilMs = 0;
+        this.orbitYawRad = 0;
+        this.orbitPitchRad = 0;
+        this.updateDesiredCameraPose();
+      }
+
+      // Critically damp camera position, look-at target, and yaw (~400ms settle via 1 - exp(-5.5 * dt))
+      const camLerp = 1 - Math.exp(-5.5 * deltaSec);
+      this.currentBaseCamPos.lerp(this.desiredBaseCamPos, camLerp);
+      this.currentBaseCamTarget.lerp(this.desiredBaseCamTarget, camLerp);
+      this.currentFocusTargetOffset.lerp(this.desiredFocusTargetOffset, camLerp);
+      this.currentTotalYawRad += (this.desiredTotalYawRad - this.currentTotalYawRad) * camLerp;
+      this.currentOrbitPitchRad += (this.desiredOrbitPitchRad - this.currentOrbitPitchRad) * camLerp;
+      this.currentZoomFactor += (this.desiredZoomFactor - this.currentZoomFactor) * camLerp;
       this.currentCamFov += (this.desiredCamPose.fov - this.currentCamFov) * camLerp;
+
+      if (this.isLobbyView) {
+        this.currentCamPos.lerp(this.desiredCamPose.position, camLerp);
+        this.currentCamTarget.lerp(this.desiredCamPose.target, camLerp);
+      } else {
+        const composed = this.composeCameraPose(
+          this.currentBaseCamPos,
+          this.currentBaseCamTarget,
+          this.currentFocusTargetOffset,
+          this.currentTotalYawRad,
+          this.currentOrbitPitchRad,
+          this.currentZoomFactor,
+        );
+        this.currentCamPos.copy(composed.position);
+        this.currentCamTarget.copy(composed.target);
+      }
+      const posDist = this.currentCamPos.distanceTo(this.desiredCamPose.position);
+      const targetDist = this.currentCamTarget.distanceTo(this.desiredCamPose.target);
 
       if (this.isLobbyView) {
         // Gentle breathing parlor sway on the live 3D venue table
@@ -2302,6 +2665,41 @@ export class ParlorTableStage implements TableStage {
       if (Math.abs(this.camera.fov - this.currentCamFov) > 0.015) {
         this.camera.fov = this.currentCamFov;
         this.camera.updateProjectionMatrix();
+      }
+      this.camera.updateMatrixWorld();
+
+      if (!this.isLobbyView && this.onCameraProjectionChangeCb) {
+        const isDampingOrDragging =
+          posDist > 0.0005 ||
+          targetDist > 0.0005 ||
+          Math.abs(this.desiredTotalYawRad - this.currentTotalYawRad) > 0.0005 ||
+          Math.abs(this.camera.fov - this.desiredCamPose.fov) > 0.015 ||
+          this.activeGesture?.mode === 'camera_orbit';
+        const rect = this.renderer.domElement.getBoundingClientRect();
+        if (rect.width > 0 && rect.height > 0 && (isDampingOrDragging || this.lastProjectedRefScreen.length === 0)) {
+          const curScreenPts: Array<{ x: number; y: number }> = [];
+          for (const pt of this.projRefWorldPts) {
+            this.projScratch.copy(pt).project(this.camera);
+            curScreenPts.push({
+              x: rect.left + (this.projScratch.x * 0.5 + 0.5) * rect.width,
+              y: rect.top + (-this.projScratch.y * 0.5 + 0.5) * rect.height,
+            });
+          }
+          let maxDelta = this.lastProjectedRefScreen.length === 0 ? Infinity : 0;
+          if (this.lastProjectedRefScreen.length === curScreenPts.length) {
+            for (let i = 0; i < curScreenPts.length; i += 1) {
+              const d = Math.hypot(
+                curScreenPts[i].x - this.lastProjectedRefScreen[i].x,
+                curScreenPts[i].y - this.lastProjectedRefScreen[i].y,
+              );
+              if (d > maxDelta) maxDelta = d;
+            }
+          }
+          if (maxDelta > 0.5) {
+            this.lastProjectedRefScreen = curScreenPts;
+            this.onCameraProjectionChangeCb();
+          }
+        }
       }
 
       // Live venue atmospheric PointLight choreography (hearth fire flicker, candle breath, passing train lanterns, water caustics!)
