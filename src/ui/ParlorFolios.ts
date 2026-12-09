@@ -89,38 +89,96 @@ function formatCardShort(card: Card): string {
     : `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
 }
 
-export function getVariantsForGame(gameId: GameId): Array<{ id: string; label: string }> {
+export interface GameVariantSpec {
+  id: string;
+  label: string;
+  summary: string;
+}
+
+export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
   switch (gameId) {
     case 'go_fish':
       return [
-        { id: 'club', label: 'Club Rules (Trios, Cap 4th & Hook ×2)' },
-        { id: 'classic', label: 'Classic Traditional (4-Card Books)' },
+        {
+          id: 'club',
+          label: 'Club Trios & Cap 4th',
+          summary: 'Lay 3-of-a-kind Trios right away, cap the 4th card for +15 bonus, or call Hook ×2.',
+        },
+        {
+          id: 'classic',
+          label: 'Classic 4-Card Books',
+          summary: 'Traditional parlor rules: collect all 4 cards of a rank to lay a complete Book.',
+        },
       ];
     case 'classic_war':
       return [
-        { id: 'tactical', label: 'Tactical 3-Card Reserve' },
-        { id: 'classic', label: 'Classic Flip' },
-        { id: 'blitz', label: 'Blitz 26 (26-Round Sprint)' },
+        {
+          id: 'classic',
+          label: 'Classic Face-Down War',
+          summary: 'True face-down decks: simultaneous random flips, 3-card face-down Wars, and Shuffle Deck anytime.',
+        },
+        {
+          id: 'blitz',
+          label: 'Blitz 26-Flip Sprint',
+          summary: 'Fast face-down deck War decided over 26 rapid skirmishes.',
+        },
+        {
+          id: 'tactical',
+          label: 'Tactical 3-Card Hand',
+          summary: 'Optional strategic variant: hold 3 cards and pick which rank marches into battle.',
+        },
       ];
     case 'crazy_eights':
       return [
-        { id: 'countdown_club', label: 'Countdown Club (Skip Q, Reverse J, Draw-2)' },
-        { id: 'classic', label: 'Classic Shedding (Wild 8s)' },
+        {
+          id: 'countdown_club',
+          label: 'Countdown Action Club',
+          summary: 'Wild 8s plus Draw-2 Twos, Queen Skips, and Jack Reverses.',
+        },
+        {
+          id: 'classic',
+          label: 'Classic Wild Eights',
+          summary: 'Pure traditional shedding where only 8s are Wild.',
+        },
       ];
     case 'old_maid':
       return [
-        { id: 'tell_hunter', label: 'Tell-Hunter Stakes (Rival Card-Jitter Tells)' },
-        { id: 'classic', label: 'Parlor Classic' },
+        {
+          id: 'tell_hunter',
+          label: 'Tell-Hunter Parlor',
+          summary: 'Watch subtle opponent card twitches before plucking from their fan.',
+        },
+        {
+          id: 'classic',
+          label: 'Classic Pure Blind',
+          summary: 'Traditional blind fan plucking with zero card tells.',
+        },
       ];
     case 'gin_rummy':
       return [
-        { id: 'standard', label: 'Standard 100-pt Match (Knock ≤ 10)' },
-        { id: 'oklahoma', label: 'Oklahoma Gin (Upcard Knock Limit & 2×♠)' },
+        {
+          id: 'standard',
+          label: 'Standard Gin (Knock ≤ 10)',
+          summary: 'Build 3+ card Runs & Sets; Knock at 10 or less deadwood, or go Gin for +25.',
+        },
+        {
+          id: 'oklahoma',
+          label: 'Oklahoma Gin',
+          summary: 'Opening upcard sets the Knock limit; Spades double the hand score.',
+        },
       ];
     case 'hearts':
       return [
-        { id: 'classic', label: 'Classic Pass-3 & Shoot the Moon' },
-        { id: 'jack_diamonds', label: 'Jack of Diamonds (-10 Bonus)' },
+        {
+          id: 'classic',
+          label: 'Classic Pass-3 Hearts',
+          summary: 'Avoid Hearts (+1) and Q♠ (+13), or capture all 26 pts to Shoot the Moon.',
+        },
+        {
+          id: 'jack_diamonds',
+          label: 'Jack of Diamonds (-10)',
+          summary: 'Classic Hearts plus J♦ awards a -10 point bonus to its taker.',
+        },
       ];
   }
 }
@@ -129,17 +187,17 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
   go_fish: {
     objective: 'Collect matching 3-card Trios (Club) or 4-card Books (Classic, +25 pts each) by asking seated rivals for ranks you hold.',
     bullets: [
-      'Tap any rank cluster in your 3D hand to lift it; tap again (or tap a Rival badge) to Ask; drawing your wished rank from the Pond keeps your turn.',
-      'Club Scoring (ranks: 2–10 face value, J/Q/K = 10, A = 15): Trios score 15 + 3× rank value (4th card stays in hand to Cap); Cap 4th adds +15 + rank value; Clean Out adds +15.',
-      'Call the Hook (Hook ×2 Coin): +20 pts to you on a Hit, or +20 counter-bonus pts to the asked rival on a Miss (positive EV above 50% hit odds; Luck Index tracks actual vs expected EV hits).',
+      'Tap any rank in your 3D hand to lift it; tap again (or tap an opponent) to Ask; holding 3 or all 4 of a rank lets you lay the full set cleanly.',
+      'Club Scoring (ranks: 2–10 face value, J/Q/K = 10, A = 15): Trios score 15 + 3× rank value; tapping a 4th matching card caps any open Trio for +15 + rank value.',
+      'Call the Hook (Hook ×2): +20 pts to you on a Hit, or +20 counter-bonus pts to the asked rival on a Miss.',
     ],
   },
   classic_war: {
-    objective: 'Command all 52 cards (or lead at the 26-round Blitz / 120-round Classic cap) across head-to-head Leather Duel Mat skirmishes.',
+    objective: 'Command all 52 cards (or lead at the 26-round Blitz / 120-round Classic cap) across head-to-head Leather Duel Mat flips.',
     bullets: [
-      'Tactical 3-Card Reserve: Hold 3 reserve soldiers and choose which rank marches into each skirmish!',
-      'Matching ranks trigger WAR: 3 face-down soldiers each + 1 decisive face-up War Champion for the entire pot.',
-      'Hold Aces in reserve to ambush 10-card War tie-breakers.',
+      'Classic Face-Down War: Both decks stay strictly face-down — tap Flip Card or your deck to reveal both top cards together, and tap Shuffle Deck anytime to mix your pile.',
+      'Matching ranks trigger WAR: 3 face-down burn cards each + 1 decisive face-up War Champion for the entire pot.',
+      'Tactical 3-Card Hand (optional mode): Hold 3 cards and choose which rank marches into each skirmish.',
     ],
   },
   crazy_eights: {
@@ -1582,4 +1640,315 @@ export function renderPostHandParchmentLedger(
     },
     isInspectingTable: () => inspectingTable,
   };
+}
+
+/**
+ * 5. Upfront Pre-Game Match Setup Sheet (Mode / Ruleset + Opponent Character Picker + Seats / Skill / Room)
+ *    Opens whenever selecting a game from the Start Screen so the player chooses how & who to play upfront.
+ */
+export function renderPregameSetupModal(
+  modalRoot: HTMLElement,
+  ctx: {
+    getConfig: () => ClubTableConfig;
+    audioEngine: AudioEngine;
+    onUpdateConfig: (patch: Partial<ClubTableConfig>) => void;
+    onDeal: () => void;
+    onCancel: () => void;
+  },
+): void {
+  const close = () => {
+    modalRoot.classList.remove('is-open');
+    modalRoot.innerHTML = '';
+    ctx.onCancel();
+  };
+
+  const render = () => {
+    const prevScroll =
+      modalRoot.querySelector<HTMLElement>('[data-folio-body]')?.scrollTop ?? 0;
+    const cfg = ctx.getConfig();
+    const gameDef = getGameDef(cfg.gameId);
+    const variants = getVariantsForGame(cfg.gameId);
+    const activeVariant =
+      variants.find((v) => v.id === cfg.variantId) ?? variants[0];
+    const neededCount = Math.max(1, cfg.playerCount - 1);
+    const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
+    const canonicalWorld = resolveWorldId(cfg.worldId);
+    const seatHeading =
+      neededCount === 1
+        ? 'Choose Your Opponent (1 Seated Across)'
+        : `Choose Your Opponents (${neededCount} Seated Around Table)`;
+
+    modalRoot.classList.add('is-open');
+    modalRoot.innerHTML = `
+      <div class="parlor-folio parlor-folio--pregame" role="dialog" aria-modal="true" aria-label="${esc(gameDef.title)} Match Setup" data-testid="pregame-setup-modal">
+        <div class="parlor-folio__header">
+          <div>
+            <h2 class="parlor-folio__title">${esc(gameDef.title)} — Table Setup</h2>
+            <p class="parlor-folio__subtitle">${esc(gameDef.tagline)}</p>
+          </div>
+          <button type="button" class="brass-plaque-btn" data-pregame-back="1" data-testid="pregame-back-btn">← Back</button>
+        </div>
+
+        <div class="parlor-folio__body-wrap">
+          <div class="parlor-folio__body folio-body" data-folio-body="1">
+            <div class="ledger-section">
+              <h3>1. Game Type &amp; Rules</h3>
+              <div class="pregame-variant-grid">
+                ${variants
+                  .map(
+                    (v) => `
+                      <button
+                        type="button"
+                        class="pregame-variant-card ${activeVariant.id === v.id ? 'is-selected' : ''}"
+                        data-pregame-variant="${esc(v.id)}"
+                        data-testid="pregame-variant-${esc(v.id)}"
+                      >
+                        <span class="pregame-variant-card__head">
+                          <span class="pregame-variant-card__title">${esc(v.label)}</span>
+                          <span class="pregame-variant-card__state">${activeVariant.id === v.id ? '✓ Selected' : 'Select'}</span>
+                        </span>
+                        <span class="pregame-variant-card__desc">${esc(v.summary)}</span>
+                      </button>
+                    `,
+                  )
+                  .join('')}
+              </div>
+            </div>
+
+            <div class="ledger-section">
+              <div class="pregame-section-head">
+                <h3>2. ${esc(seatHeading)}</h3>
+                ${
+                  gameDef.supportedPlayerCounts.length > 1
+                    ? `<div class="option-row">
+                        ${gameDef.supportedPlayerCounts
+                          .map(
+                            (pc) =>
+                              `<button type="button" class="stamp-toggle ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pregame-seats="${pc}" data-testid="pregame-seats-${pc}">
+                                 ${pc} Players
+                               </button>`,
+                          )
+                          .join('')}
+                      </div>`
+                    : ''
+                }
+              </div>
+              <div class="partner-breakout-grid pregame-partner-grid">
+                ${MASCOTS_CATALOG.map((m) => {
+                  const seatIdx = activeSeatedOpps.indexOf(m.id);
+                  const isSeated = seatIdx >= 0;
+                  const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+                  const cameoImg = resolveOfflineSafeImgSrc(m.bustPath, cameoFallback);
+                  const seatTag = isSeated
+                    ? neededCount === 1
+                      ? '★ YOUR OPPONENT'
+                      : `★ SEAT ${seatIdx + 1}`
+                    : `Tap to Select`;
+                  return `
+                    <button
+                      type="button"
+                      class="leather-frame-card ${isSeated ? 'is-selected' : ''}"
+                      data-pregame-partner="${m.id}"
+                      data-testid="pregame-partner-${m.id}"
+                    >
+                      <div class="leather-frame-card__portrait-well">
+                        <img
+                          class="leather-frame-card__img"
+                          src="${esc(cameoImg.src)}"
+                          data-fallback-src="${esc(cameoFallback)}"
+                          ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
+                          alt="${esc(m.name)}"
+                        />
+                      </div>
+                      <div class="leather-frame-card__nameplate">${esc(m.name)}</div>
+                      <div class="leather-frame-card__badge">${esc(m.species)}</div>
+                      <div class="leather-frame-card__meta">${esc(seatTag)}</div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="ledger-section">
+              <h3>3. Opponent Skill &amp; Parlor Room</h3>
+              <div class="option-row option-row--spaced">
+                ${(
+                  [
+                    ['relaxed', 'Relaxed AI'],
+                    ['club', 'Club AI'],
+                    ['master', 'Master AI'],
+                  ] as Array<[DifficultyTier, string]>
+                )
+                  .map(
+                    ([d, lbl]) =>
+                      `<button type="button" class="stamp-toggle ${cfg.difficulty === d ? 'is-selected' : ''}" data-pregame-diff="${d}" data-testid="pregame-diff-${d}">
+                         ${esc(lbl)}
+                       </button>`,
+                  )
+                  .join('')}
+                ${
+                  cfg.gameId !== 'classic_war'
+                    ? (
+                        [
+                          ['quick', 'Quick Match'],
+                          ['standard', 'Standard Match'],
+                          ['grand', 'Grand Match'],
+                        ] as const
+                      )
+                        .map(
+                          ([tm, lbl]) =>
+                            `<button type="button" class="stamp-toggle ${cfg.targetMode === tm ? 'is-selected' : ''}" data-pregame-target="${tm}" data-testid="pregame-target-${tm}">
+                               ${esc(lbl)}
+                             </button>`,
+                        )
+                        .join('')
+                    : ''
+                }
+              </div>
+              <div class="option-row">
+                ${WORLDS_CATALOG.map(
+                  (w) =>
+                    `<button type="button" class="stamp-toggle ${canonicalWorld === w.id ? 'is-selected' : ''}" data-pregame-world="${w.id}" data-testid="pregame-world-${w.id}">
+                       ${esc(w.name)}
+                     </button>`,
+                ).join('')}
+              </div>
+            </div>
+          </div>
+          <div class="parlor-folio__scroll-fade" data-folio-scroll-fade="1" aria-hidden="true"></div>
+        </div>
+
+        <div class="parlor-folio__footer parlor-folio__footer--pregame">
+          <button type="button" class="brass-plaque-btn pregame-back-cta" data-pregame-back="1">← Games</button>
+          <button type="button" class="wax-seal-btn pregame-deal-cta" data-pregame-deal="1" data-testid="pregame-deal-btn">
+            Deal ${esc(gameDef.title)} ▸
+          </button>
+        </div>
+      </div>
+    `;
+
+    hydrateOfflineSafeImages(modalRoot);
+
+    const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
+    const scrollFade = modalRoot.querySelector<HTMLElement>('[data-folio-scroll-fade]');
+    if (body) {
+      if (prevScroll > 0) {
+        body.scrollTop = prevScroll;
+      }
+      const syncFade = () => {
+        if (!scrollFade) return;
+        const hasMore = body.scrollHeight - body.scrollTop - body.clientHeight > 16;
+        scrollFade.classList.toggle('is-visible', hasMore);
+      };
+      requestAnimationFrame(syncFade);
+      body.addEventListener('scroll', syncFade, { passive: true });
+    }
+
+    modalRoot.querySelectorAll('[data-pregame-back]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        close();
+      });
+    });
+
+    modalRoot.querySelector('[data-pregame-deal]')?.addEventListener('click', () => {
+      void ctx.audioEngine.play('card_riffle');
+      modalRoot.classList.remove('is-open');
+      modalRoot.innerHTML = '';
+      ctx.onDeal();
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-variant]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        ctx.onUpdateConfig({ variantId: b.dataset.pregameVariant! });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-seats]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        const pc = Number(b.dataset.pregameSeats) as 2 | 3 | 4;
+        ctx.onUpdateConfig({ playerCount: pc });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-diff]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        ctx.onUpdateConfig({ difficulty: b.dataset.pregameDiff as DifficultyTier });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-target]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        ctx.onUpdateConfig({ targetMode: b.dataset.pregameTarget as ClubTableConfig['targetMode'] });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-world]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        ctx.onUpdateConfig({ worldId: b.dataset.pregameWorld as WorldId });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-partner]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        const pid = b.dataset.pregamePartner as MascotId;
+        const needed = Math.max(1, cfg.playerCount - 1);
+        const fallbackOrder = MASCOTS_CATALOG.map((m) => m.id);
+        const fullLineup: MascotId[] = [];
+        for (const m of [...cfg.opponents, ...fallbackOrder]) {
+          if (!fullLineup.includes(m)) fullLineup.push(m);
+          if (fullLineup.length >= 3) break;
+        }
+        let activePrefix = fullLineup.slice(0, needed);
+        const standbyTail = fullLineup.slice(needed);
+
+        if (needed === 1) {
+          const nextLineup: MascotId[] = [pid];
+          for (const m of fullLineup) {
+            if (!nextLineup.includes(m)) nextLineup.push(m);
+            if (nextLineup.length === 3) break;
+          }
+          ctx.onUpdateConfig({ opponents: nextLineup });
+        } else {
+          if (activePrefix.includes(pid)) {
+            if (activePrefix.length > 1) {
+              activePrefix = activePrefix.filter((x) => x !== pid);
+              for (const m of [...standbyTail, ...fallbackOrder]) {
+                if (m !== pid && !activePrefix.includes(m)) {
+                  activePrefix.push(m);
+                  if (activePrefix.length === needed) break;
+                }
+              }
+            }
+          } else {
+            activePrefix.push(pid);
+            while (activePrefix.length > needed) {
+              const rotatedOut = activePrefix.shift()!;
+              standbyTail.unshift(rotatedOut);
+            }
+          }
+          const nextLineup: MascotId[] = [...activePrefix];
+          for (const m of [...standbyTail, ...fallbackOrder]) {
+            if (!nextLineup.includes(m)) nextLineup.push(m);
+            if (nextLineup.length === 3) break;
+          }
+          ctx.onUpdateConfig({ opponents: nextLineup });
+        }
+        render();
+      });
+    });
+  };
+
+  render();
 }

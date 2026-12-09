@@ -288,9 +288,14 @@ function resolveAutoMeldsForPlayer(
     const cardsOfRank = byRank.get(rank)!;
     if (cardsOfRank.length < threshold) continue;
 
-    // In Club Rules, if holding 4 of a rank, take 3 for the Trio and keep the 4th card in hand for Cap 4th!
+    // In Club Rules, passive auto-melds take 3 for the Trio (leaving a 4th in hand to Cap),
+    // while an explicit SLAM_MELD (forceSlam === true) holding all 4 cards lays the Trio AND caps the 4th in one clean play!
+    const slamFullQuad = forceSlam && isClub && cardsOfRank.length >= 4;
     const meldCards = cardsOfRank.slice(0, threshold);
-    const removeIds = new Set(meldCards.map((c) => c.id));
+    const fourthCapCard = slamFullQuad ? cardsOfRank[3] : undefined;
+    const removeIds = new Set(
+      (fourthCapCard ? [...meldCards, fourthCapCard] : meldCards).map((c) => c.id),
+    );
     player.hand = sortCards(player.hand.filter((c) => !removeIds.has(c.id)));
 
     const points = isClub
@@ -325,6 +330,27 @@ function resolveAutoMeldsForPlayer(
         ? `${player.name} laid down a Trio of ${rankLabel}s (+${points} pts)`
         : `${player.name} completed a Book of ${rankLabel}s`,
     });
+
+    if (fourthCapCard) {
+      const capPts = getCardPointValue(fourthCapCard.rank) + 15;
+      meld.cards.push(cloneCard(fourthCapCard));
+      meld.cappedById = player.id;
+      meld.pointsAwarded += capPts;
+      player.breakdown.cap4th += capPts;
+      player.capsCount += 1;
+      reconcilePlayerScore(player);
+
+      pushEventAndFrame(state, {
+        actorId: player.id,
+        actorName: player.name,
+        kind: 'cap_fourth',
+        rank: fourthCapCard.rank,
+        cardsCount: 1,
+        cardsMoved: [fourthCapCard],
+        pointsDelta: capPts,
+        message: `${player.name} capped the 4th ${rankLabel} (+${capPts} pts)!`,
+      });
+    }
   }
 
   if (meldsFormed > 0 && player.hand.length === 0 && isClub && allowCleanOutBonus) {
@@ -1023,7 +1049,9 @@ export function applyGoFishAction(
     state.bannerTone = 'celebration';
     state.bannerActor = activePlayer.name;
     state.bannerHeadline = isClub
-      ? `Slammed Trio of ${getRankPluralLabel(lastMeld.rank)} (+${lastMeld.pointsAwarded})`
+      ? lastMeld.cappedById
+        ? `Slammed Full Book of ${getRankPluralLabel(lastMeld.rank)} (+${lastMeld.pointsAwarded})`
+        : `Slammed Trio of ${getRankPluralLabel(lastMeld.rank)} (+${lastMeld.pointsAwarded})`
       : `Completed Book of ${getRankPluralLabel(lastMeld.rank)}!`;
     state.bannerDetail =
       activePlayer.hand.length > 0

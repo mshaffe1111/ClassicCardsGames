@@ -60,6 +60,7 @@ import {
   createInitialWarState,
   getTotalWarCards,
   playWarDuelStep,
+  shuffleHumanWarDeck,
   type WarMode,
   type WarPotEntry,
   type WarState,
@@ -356,7 +357,7 @@ export class MultiGameController {
       this.syncGoFishSelections();
     } else if (c.gameId === 'classic_war') {
       const mode: WarMode =
-        c.variantId === 'classic' ? 'classic' : c.variantId === 'blitz' ? 'blitz' : 'tactical';
+        c.variantId === 'tactical' ? 'tactical' : c.variantId === 'blitz' ? 'blitz' : 'classic';
       this.warState = createInitialWarState(
         {
           mode,
@@ -1199,6 +1200,46 @@ export class MultiGameController {
         ? st.players.find((p) => p.id === resolvedTargetId && !p.isHuman && p.hand.length > 0)
         : undefined;
       const plural = getRankPluralLabel(card.rank);
+      const isClub = st.config.rulePreset === 'club';
+      const minMeld = isClub ? 3 : 4;
+      const heldSameRank = st.players[0].hand.filter((c) => c.rank === card.rank).length;
+      if (st.config.interactiveHuman && heldSameRank >= minMeld) {
+        const isFullQuad = heldSameRank >= 4;
+        return {
+          cardId: card.id,
+          clickKey: entry.clickKey,
+          card: { ...card },
+          cardLabel: badge,
+          actionLabel: isFullQuad
+            ? `Lay Full Book of ${plural}`
+            : isClub
+              ? `Lay ${plural} Trio`
+              : `Lay Book of ${plural}`,
+          detailLabel: `Tap again or flick onto table to lay all ${heldSameRank} ${plural}`,
+          canCommit: true,
+        };
+      }
+      const capable = this.goFishSession.getCapableRanksForHuman();
+      if (capable.includes(card.rank)) {
+        const rankPts = card.rank === 14 ? 15 : card.rank >= 11 ? 10 : card.rank;
+        const capPts = rankPts + 15;
+        const openTrio = st.melds.find(
+          (m) => m.kind === 'trio' && m.rank === card.rank && !m.cappedById,
+        );
+        const owner = openTrio ? st.players.find((p) => p.id === openTrio.ownerId) : undefined;
+        const ownerPoss = owner?.isHuman
+          ? 'your'
+          : `${shortPartnerName(owner?.name ?? 'the table')}’s`;
+        return {
+          cardId: card.id,
+          clickKey: entry.clickKey,
+          card: { ...card },
+          cardLabel: badge,
+          actionLabel: `Cap 4th ${getRankShortLabel(card.rank)} (+${capPts} pts)`,
+          detailLabel: `Tap again, flick onto table, or tap Cap 4th to complete ${ownerPoss} ${plural} Trio (+${capPts} pts)`,
+          canCommit: true,
+        };
+      }
       if (target) {
         const shortTarget = shortPartnerName(target.name);
         const hookSuffix =
@@ -1220,20 +1261,6 @@ export class MultiGameController {
           canCommit: true,
         };
       }
-      const capable = this.goFishSession.getCapableRanksForHuman();
-      if (capable.includes(card.rank)) {
-        const reason = `Tap the ${plural} Trio stack on the table to cap your 4th card!`;
-        return {
-          cardId: card.id,
-          clickKey: entry.clickKey,
-          card: { ...card },
-          cardLabel: badge,
-          actionLabel: `Cap 4th ${getRankLabel(card.rank)} (${badge})`,
-          detailLabel: reason,
-          canCommit: false,
-          illegalReason: reason,
-        };
-      }
       const reason = 'Select a seated rival holding cards to ask!';
       return {
         cardId: card.id,
@@ -1249,12 +1276,27 @@ export class MultiGameController {
 
     if (this.warState) {
       const st = this.warState;
+      const isTactical = st.config.mode === 'tactical';
+      if (!isTactical) {
+        const actionLabel = st.phase === 'in_war_tie' ? 'Flip War Champion' : 'Flip Top Card';
+        const detail =
+          st.phase === 'in_war_tie'
+            ? `Flip both War Champions simultaneously for the ${st.pot.length + 2}-card pot`
+            : 'Flip both face-down top cards simultaneously onto the battle mat';
+        return {
+          cardId: card.id,
+          clickKey: entry.clickKey,
+          card: { ...card },
+          cardLabel: 'Face-Down Card',
+          actionLabel,
+          detailLabel: detail,
+          canCommit: st.phase !== 'match_over',
+        };
+      }
       const detail =
         st.phase === 'in_war_tie'
           ? `Deploy ${badge} as your War Champion for the ${st.pot.length + 2}-card pot`
-          : st.config.mode === 'tactical'
-            ? `Deploy ${badge} from your 3-Card Reserve`
-            : `Flip ${badge} onto the leather duel mat`;
+          : `Deploy ${badge} from your 3-Card Reserve`;
       return {
         cardId: card.id,
         clickKey: entry.clickKey,
@@ -1262,7 +1304,7 @@ export class MultiGameController {
         cardLabel: badge,
         actionLabel: `Play ${badge}`,
         detailLabel: detail,
-        canCommit: true,
+        canCommit: st.phase !== 'match_over',
       };
     }
 
@@ -1656,15 +1698,27 @@ export class MultiGameController {
     if (this.goFishSession) {
       // [V2] Only the single actively selected card in Go Fish gets isSelected (+28px lift + warm ivory-brass border);
       // unselected pair-mates stay at resting height with their cool sage-emerald / silver-filigree pair marker!
+      const gfStForHand = this.goFishSession.getState();
+      const minMeldForHand = gfStForHand.config.rulePreset === 'club' ? 3 : 4;
+      const capableSetForHand = new Set<Rank>(
+        state.isHumanTurn && gfStForHand.phase === 'awaiting_ask'
+          ? this.goFishSession.getCapableRanksForHuman()
+          : [],
+      );
       const rankFreq = new Map<Rank, number>();
       for (const h of state.humanHand) {
         rankFreq.set(h.card.rank, (rankFreq.get(h.card.rank) ?? 0) + 1);
       }
-      humanHand = state.humanHand.map((h) => ({
-        ...h,
-        isSelected: Boolean(resolvedSelectedCardId && h.card.id === resolvedSelectedCardId),
-        hasPairMate: (rankFreq.get(h.card.rank) ?? 0) >= 2,
-      }));
+      humanHand = state.humanHand.map((h) => {
+        const cnt = rankFreq.get(h.card.rank) ?? 0;
+        return {
+          ...h,
+          isSelected: Boolean(resolvedSelectedCardId && h.card.id === resolvedSelectedCardId),
+          hasPairMate: cnt >= 2,
+          isGoFishSetReady: cnt >= minMeldForHand,
+          isGoFishCapReady: capableSetForHand.has(h.card.rank),
+        };
+      });
     } else if (this.explicitSelectedCardId && handIds.has(this.explicitSelectedCardId)) {
       const explicitId = this.explicitSelectedCardId;
       const isHeartsPassing = Boolean(this.heartsState && this.heartsState.phase === 'passing');
@@ -1734,6 +1788,7 @@ export class MultiGameController {
 
     let pendingGoFishReply: TableSceneVisualState['pendingGoFishReply'];
     let slammableGoFishRanks: Rank[] | undefined;
+    let capableGoFishRanks: Rank[] | undefined;
     if (this.goFishSession) {
       const gfSt = this.goFishSession.getState();
       if (gfSt.phase === 'awaiting_human_reply' && gfSt.pendingHumanReply) {
@@ -1746,20 +1801,20 @@ export class MultiGameController {
           rank: gfSt.pendingHumanReply.rank,
           matchingCount: matchCnt,
         };
-      } else if (
-        gfSt.config.interactiveHuman &&
-        state.isHumanTurn &&
-        gfSt.phase === 'awaiting_ask'
-      ) {
-        const minMeld = gfSt.config.rulePreset === 'club' ? 3 : 4;
-        const rkMap = new Map<Rank, number>();
-        for (const c of gfSt.players[0].hand) {
-          rkMap.set(c.rank, (rkMap.get(c.rank) ?? 0) + 1);
+      } else if (state.isHumanTurn && gfSt.phase === 'awaiting_ask') {
+        const caps = this.goFishSession.getCapableRanksForHuman();
+        if (caps.length > 0) capableGoFishRanks = caps;
+        if (gfSt.config.interactiveHuman) {
+          const minMeld = gfSt.config.rulePreset === 'club' ? 3 : 4;
+          const rkMap = new Map<Rank, number>();
+          for (const c of gfSt.players[0].hand) {
+            rkMap.set(c.rank, (rkMap.get(c.rank) ?? 0) + 1);
+          }
+          const ready = Array.from(rkMap.entries())
+            .filter(([, cnt]) => cnt >= minMeld)
+            .map(([rk]) => rk);
+          if (ready.length > 0) slammableGoFishRanks = ready;
         }
-        const ready = Array.from(rkMap.entries())
-          .filter(([, cnt]) => cnt >= minMeld)
-          .map(([rk]) => rk);
-        if (ready.length > 0) slammableGoFishRanks = ready;
       }
     }
 
@@ -1789,6 +1844,7 @@ export class MultiGameController {
       holdableOldMaidPairCount: holdablePairs > 0 ? holdablePairs : undefined,
       pendingGoFishReply,
       slammableGoFishRanks,
+      capableGoFishRanks,
       activeSpotlightReveal: this.activeSpotlight?.reveal,
       tableTracker: this.buildTableCardsTrackerModel(humanHand),
       humanProbedSlot,
@@ -1972,12 +2028,15 @@ export class MultiGameController {
       });
     }
     const lastMeld = newMelds[newMelds.length - 1];
+    const isFullBook =
+      lastMeld.kind === 'book' || lastMeld.cards.length >= 4 || Boolean(lastMeld.cappedById);
     this.setSpotlightReveal(
       {
         actorId: 'human',
         actorName: this.playerName,
         actorCompass: 'south',
-        kickerLabel: `${this.playerName.toUpperCase()} • ${lastMeld.kind === 'book' ? 'BOOK' : 'TRIO'} OF ${getRankPluralLabel(lastMeld.rank).toUpperCase()}`,
+        kickerLabel: `${this.playerName.toUpperCase()} • ${isFullBook ? 'BOOK' : 'TRIO'} OF ${getRankPluralLabel(lastMeld.rank).toUpperCase()}`,
+        detailLabel: `+${lastMeld.pointsAwarded} pts`,
         cards: lastMeld.cards,
         tone: 'book',
       },
@@ -1999,7 +2058,7 @@ export class MultiGameController {
       });
     });
     return {
-      audioEvents: ['book_thump', 'trio_chime'],
+      audioEvents: isFullBook ? ['book_thump', 'cap_fanfare'] : ['book_thump', 'trio_chime'],
       useSurfaceCardSlap: true,
       flights,
       recommendedDwellMs: 760,
@@ -3053,17 +3112,22 @@ export class MultiGameController {
           ? (Number(clickKey.replace('rank:', '')) as Rank)
           : specificCard?.rank;
         if (rankNum && human.hand.some((c) => c.rank === rankNum)) {
-          // If this rank can Cap an uncapped Trio on the table and no valid rival target is forced, check cap first when lone rival is empty
+          const minMeld = st.config.rulePreset === 'club' ? 3 : 4;
+          const heldOfRank = human.hand.filter((c) => c.rank === rankNum).length;
+          if (!explicitRivalId && st.config.interactiveHuman && heldOfRank >= minMeld) {
+            return this.handleGoFishSlamMeld(rankNum);
+          }
+          // When 3 of this rank already sit in an open Trio on the table and human holds the 4th, capping is ALWAYS the real card play!
           const capable = this.goFishSession.getCapableRanksForHuman();
+          if (capable.includes(rankNum)) {
+            return this.handleTableStackClick(`cap:${rankNum}`);
+          }
           if (explicitRivalId) {
             this.setGoFishTarget(explicitRivalId);
           }
           const targetId = this.goFishSession.resolveTargetId(
             explicitRivalId ?? this.goFishSelectedTargetId,
           );
-          if (capable.includes(rankNum) && !explicitRivalId && !targetId) {
-            return this.handleTableStackClick(`cap:${rankNum}`);
-          }
           if (targetId) {
             this.goFishSelectedRank = rankNum;
             this.goFishSelectedTargetId = targetId;
@@ -3156,13 +3220,32 @@ export class MultiGameController {
       }
 
       this.clearRejection();
+      const minMeld = st.config.rulePreset === 'club' ? 3 : 4;
+      const heldOfRank = human.hand.filter((c) => c.rank === rankNum).length;
+      const capable = this.goFishSession.getCapableRanksForHuman();
+      if (capable.includes(rankNum)) {
+        if (this.goFishSelectedRank === rankNum) {
+          return this.handleTableStackClick(`cap:${rankNum}`);
+        }
+        this.goFishSelectedRank = rankNum;
+        this.goFishSelectedCardId = specificCard?.id;
+        return { audioEvents: [], useSurfaceCardSlide: true };
+      }
+      if (st.config.interactiveHuman && heldOfRank >= minMeld) {
+        if (this.goFishSelectedRank === rankNum) {
+          return this.handleGoFishSlamMeld(rankNum);
+        }
+        this.goFishSelectedRank = rankNum;
+        this.goFishSelectedCardId = specificCard?.id;
+        return { audioEvents: [], useSurfaceCardSlide: true };
+      }
+
       // Ergonomic 1/2-tap Ask: if this rank is ALREADY lifted/selected and a valid target is set, tapping it again immediately asks!
       if (this.goFishSelectedRank === rankNum) {
         if (this.goFishSelectedTargetId) {
           return this.executeGoFishAsk(this.goFishSelectedTargetId, rankNum);
         }
-        const capable = this.goFishSession.getCapableRanksForHuman();
-        const capRank = capable.includes(rankNum) ? rankNum : capable[0];
+        const capRank = capable[0];
         return this.rejectTap(
           capable.length > 0
             ? `Tap the ${getRankPluralLabel(capRank)} Trio stack on the table to cap your 4th card!`
@@ -3272,7 +3355,7 @@ export class MultiGameController {
             startFaceUp: false,
             from: 'war_cpu_deck',
             to: 'discard',
-            delayMs: 75,
+            delayMs: 15,
             durationMs: 380,
             holdDestinationUntilLand: true,
           },
@@ -4095,6 +4178,25 @@ export class MultiGameController {
           const targetMeld = st.melds.find((m) => m.kind === 'trio' && m.rank === rk && !m.cappedById);
           this.goFishSession.capFourth(rk);
           this.syncGoFishSelections();
+          const updatedMeld = targetMeld
+            ? this.goFishSession.getState().melds.find((m) => m.id === targetMeld.id)
+            : undefined;
+          if (updatedMeld) {
+            const rankPts = rk === 14 ? 15 : rk >= 11 ? 10 : rk;
+            const capPts = rankPts + 15;
+            this.setSpotlightReveal(
+              {
+                actorId: 'human',
+                actorName: this.playerName,
+                actorCompass: 'south',
+                kickerLabel: `${this.playerName.toUpperCase()} • CAPPED 4TH ${getRankLabel(rk).toUpperCase()}`,
+                detailLabel: `+${capPts} pts`,
+                cards: updatedMeld.cards,
+                tone: 'book',
+              },
+              2000,
+            );
+          }
           return {
             audioEvents: ['book_thump', 'cap_fanfare'],
             useSurfaceCardSlap: true,
@@ -4297,6 +4399,32 @@ export class MultiGameController {
       audioEvents: ['book_thump', afterSol.deadwoodPoints === 0 ? 'cap_fanfare' : 'trio_chime'],
       useSurfaceCardSlap: true,
       flight: { card, faceUp: true, from: 'human', to: 'discard' },
+    };
+  }
+
+  public handleWarShuffleDeck(): StepExecutionResult | null {
+    const inactive = this.rejectIfInactiveTurn({ target: 'shuffle_deck' });
+    if (inactive === null) return null;
+    if (!this.warState) {
+      return this.rejectTap('Shuffle Deck is only available in Classic War!', {
+        target: 'shuffle_deck',
+      });
+    }
+    const humanTotal = getTotalWarCards(this.warState.players[0]);
+    if (humanTotal <= 1) {
+      return this.rejectTap('Need at least 2 face-down cards to shuffle your deck!', {
+        target: 'shuffle_deck',
+      });
+    }
+    this.clearHint();
+    this.clearRejection();
+    this.explicitSelectedCardId = undefined;
+    this.customHandOrder = null;
+    this.warUndoStack.push(structuredClone(this.warState));
+    this.warState = shuffleHumanWarDeck(this.warState);
+    return {
+      audioEvents: ['card_riffle'],
+      recommendedDwellMs: 320,
     };
   }
 
@@ -5920,6 +6048,7 @@ export class MultiGameController {
               : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
           }));
 
+    const isFaceDownWar = st.config.mode !== 'tactical';
     const humanHand: VisualHandCard[] = orderedReserve.map((c) => ({
       card: c,
       clickKey: c.id,
@@ -5930,6 +6059,7 @@ export class MultiGameController {
       isSelected: false,
       isPlayable: st.phase !== 'match_over',
       isHinted: this.hintedCardIds.has(c.id),
+      faceDown: isFaceDownWar,
     }));
 
     const centerCards: VisualCenterCard[] = [];
@@ -6081,16 +6211,17 @@ export class MultiGameController {
         sealColor: '#2C7A52',
       });
     }
-    if (cpu.drawDeck.length > 0) {
+    const cpuFaceDownPile = isFaceDownWar ? [...cpu.drawDeck, ...cpu.reserve] : cpu.drawDeck;
+    if (cpuFaceDownPile.length > 0) {
       tableStacks.push({
         id: 'war-draw-cpu',
         ownerId: 'cpu-1',
         ownerCompass: 'north',
         stackKind: 'war_deck',
         side: 'right',
-        cards: cpu.drawDeck.slice(-4),
+        cards: cpuFaceDownPile.slice(-4),
         faceUp: false,
-        sealLabel: String(cpu.drawDeck.length),
+        sealLabel: String(cpuFaceDownPile.length),
         sealColor: '#9E1B22',
       });
     }
@@ -6117,8 +6248,8 @@ export class MultiGameController {
       isHandFocusReady: st.config.mode === 'tactical' && st.phase !== 'match_over',
       phase: st.phase === 'match_over' ? 'match_over' : 'playing',
       pond: {
-        visible: human.drawDeck.length > 0,
-        count: human.drawDeck.length,
+        visible: (isFaceDownWar ? human.drawDeck.length + human.reserve.length : human.drawDeck.length) > 0,
+        count: isFaceDownWar ? human.drawDeck.length + human.reserve.length : human.drawDeck.length,
         style: 'neat_stock',
         isClickable: st.config.mode !== 'tactical' && st.phase !== 'match_over',
         shimmer: st.phase === 'in_war_tie',
@@ -6152,7 +6283,7 @@ export class MultiGameController {
             mascotId: cpu.mascotId ?? 'barnaby',
             score: cTotal,
             secondaryLabel: `${pluralUnit(cTotal, 'card')} • ${pluralUnit(cpu.warsWon, 'War')}`,
-            handCount: cTotal > 0 ? Math.max(1, cpu.reserve.length) : 0,
+            handCount: !isFaceDownWar && cTotal > 0 ? Math.max(1, cpu.reserve.length) : 0,
             isActiveTurn: false,
             isTargetable: false,
             isSelectedTarget: false,
@@ -6184,7 +6315,7 @@ export class MultiGameController {
         footerPrompt:
           st.config.mode === 'tactical'
             ? 'Tap any Soldier in your 3-Card Reserve!'
-            : 'Tap Card or Brass FLIP Seal!',
+            : 'Tap Flip Card, your face-down card, or Shuffle Deck!',
       },
       coin: {
         visible: true,
@@ -6198,11 +6329,13 @@ export class MultiGameController {
       hintCaption: this.activeHintCaption,
       diegeticPrompt:
         st.phase === 'in_war_tie'
-          ? 'WAR! Tap a Reserve Soldier or Brass WAR! Coin'
+          ? isFaceDownWar
+            ? 'WAR! Tap Flip War! or your face-down card'
+            : 'WAR! Tap a Reserve Soldier or Flip War!'
           : st.phase !== 'match_over'
             ? st.config.mode === 'tactical'
               ? 'Choose 1 of your 3 Reserve Cards to duel'
-              : 'Tap Card or Brass FLIP Coin to duel'
+              : 'Tap Flip Card or your Left Deck — or Shuffle Deck'
             : undefined,
     };
   }
@@ -6319,8 +6452,8 @@ export class MultiGameController {
       id: `c8-disc-${ix}-${c.id}`,
       card: c,
       faceUp: true,
-      offsetX: isChoosingWild ? 0 : 0.13 + (ix - (arr.length - 1)) * 0.008,
-      offsetZ: isChoosingWild ? -0.054 : -0.05,
+      offsetX: isChoosingWild ? 0 : 0.135 + (ix - (arr.length - 1)) * 0.008,
+      offsetZ: isChoosingWild ? -0.054 : -0.225,
       offsetY: isChoosingWild ? 0.002 : ix * 0.0018,
       rotY: isChoosingWild ? 0 : (ix - 1) * 0.1,
       highlight: ix === arr.length - 1 ? 'selected' : 'none',
@@ -6431,7 +6564,7 @@ export class MultiGameController {
             ? st.pendingDrawCount > 0
               ? `Draw +${st.pendingDrawCount} armed! Play a 2 or Tap Stock`
               : humanHand.some((h) => h.isPlayable)
-                ? `Play ${getSuitSymbol(st.activeSuit)} ${st.activeSuit}, match top rank, or play an 8`
+                ? `Play ${getSuitSymbol(st.activeSuit)} ${st.activeSuit}, match rank, or Wild 8`
                 : 'No playable match — Tap Stock to draw'
             : undefined,
     };
@@ -6456,10 +6589,28 @@ export class MultiGameController {
     const seatByPlayerId = new Map(telemetry.seats!.map((s) => [s.playerId, s]));
     const pc = st.players.length as 2 | 3 | 4;
 
+    const omRankFreq = new Map<Rank, number>();
+    for (const c of human.hand) {
+      if (c.id === OLD_MAID_CARD_ID) continue;
+      omRankFreq.set(c.rank, (omRankFreq.get(c.rank) ?? 0) + 1);
+    }
+
     const orderedCards =
       customOrdered ??
       (!this.hasExplicitHandSortOverride
-        ? [...human.hand]
+        ? holdableOmPairs > 0
+          ? [...human.hand].sort((a, b) => {
+              const aPair = a.id !== OLD_MAID_CARD_ID && (omRankFreq.get(a.rank) ?? 0) >= 2 ? 0 : 1;
+              const bPair = b.id !== OLD_MAID_CARD_ID && (omRankFreq.get(b.rank) ?? 0) >= 2 ? 0 : 1;
+              if (aPair !== bPair) return aPair - bPair;
+              if (aPair === 0) {
+                return a.rank !== b.rank
+                  ? b.rank - a.rank
+                  : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
+              }
+              return 0;
+            })
+          : [...human.hand]
         : [...human.hand].sort((a, b) => {
             if (this.handSortMode === 'suit') {
               return ALTERNATING_SUIT_ORDER[a.suit] !== ALTERNATING_SUIT_ORDER[b.suit]
@@ -6479,25 +6630,26 @@ export class MultiGameController {
               : ALTERNATING_SUIT_ORDER[a.suit] - ALTERNATING_SUIT_ORDER[b.suit];
           }));
 
-    const omRankFreq = new Map<Rank, number>();
-    for (const c of orderedCards) {
-      if (c.id === OLD_MAID_CARD_ID) continue;
-      omRankFreq.set(c.rank, (omRankFreq.get(c.rank) ?? 0) + 1);
-    }
-
-    const humanHand: VisualHandCard[] = orderedCards.map((c) => ({
-      card: c,
-      clickKey: c.id,
-      groupId: c.id,
-      groupKind: 'single',
-      indexInGroup: 0,
-      groupSize: 1,
-      isSelected: c.id === OLD_MAID_CARD_ID || st.humanJuttedCardId === c.id,
-      isPlayable: Boolean(st.config.manualHumanPairs && c.id !== OLD_MAID_CARD_ID),
-      isHinted: false,
-      hasPairMate: c.id !== OLD_MAID_CARD_ID && (omRankFreq.get(c.rank) ?? 0) >= 2,
-      isBaitJutted: st.humanJuttedCardId === c.id,
-    }));
+    const humanHand: VisualHandCard[] = finalizeContiguousHandGroups(
+      orderedCards.map((c) => {
+        const isOldMaidQueen = c.id === OLD_MAID_CARD_ID;
+        const rkFreq = isOldMaidQueen ? 1 : omRankFreq.get(c.rank) ?? 1;
+        return {
+          card: c,
+          clickKey: c.id,
+          groupId: isOldMaidQueen ? c.id : `om-rk-${c.rank}`,
+          groupKind: !isOldMaidQueen && rkFreq >= 2 ? 'pair' : 'single',
+          indexInGroup: 0,
+          groupSize: 1,
+          isSelected: st.humanJuttedCardId === c.id,
+          isPlayable: Boolean(st.config.manualHumanPairs && !isOldMaidQueen),
+          isHinted: false,
+          hasPairMate: !isOldMaidQueen && rkFreq >= 2,
+          isDangerHighlight: isOldMaidQueen,
+          isBaitJutted: st.humanJuttedCardId === c.id,
+        };
+      }),
+    );
 
     // Render ALL laid-down pairs on the table (zero .slice(-14) truncation — up to 25 pairs across 51-card Old Maid!),
     // tagged with each owner's exact seatCompass so every player's pairs fan face-up on their own Meld Apron!
@@ -6786,8 +6938,8 @@ export class MultiGameController {
         id: `gin-disc-${ix}-${c.id}`,
         card: c,
         faceUp: true,
-        offsetX: 0.12,
-        offsetZ: -0.02,
+        offsetX: 0.135,
+        offsetZ: -0.225,
         offsetY: ix * 0.002,
         rotY: (ix - 0.5) * 0.06,
         isClickable: isTop && isHumanTurn && st.phase === 'drawing',
@@ -6921,7 +7073,7 @@ export class MultiGameController {
         ],
         footerPrompt:
           isHumanTurn && st.phase === 'drawing'
-            ? 'Tap Stock (left) or Face-Up Discard (right)'
+            ? 'Tap Stock (left) or Discard (right)'
             : canKnockNow
               ? `Tap Brass ${isGinNow ? 'GIN!' : 'KNOCK'} Token or tap card to discard!`
               : `Deadwood ${displayDeadwoodPts} pts — tap any card in hand to discard`,
@@ -6942,7 +7094,7 @@ export class MultiGameController {
       hintCaption: this.activeHintCaption,
       diegeticPrompt:
         isHumanTurn && st.phase === 'drawing'
-          ? 'Tap Stock (left) or Face-Up Discard (right) to draw'
+          ? 'Tap Stock (left) or Discard (right)'
           : isHumanTurn && st.phase === 'discarding'
             ? canKnockNow
               ? `Tap Brass ${isGinNow ? 'GIN!' : 'KNOCK'} Coin or tap a card to discard`
@@ -7521,7 +7673,7 @@ export class MultiGameController {
       const owned = st.pairStacks.filter((ps) => ps.ownerId === playerId);
       if (owned.length === 0) return {};
       const lastPairId = st.pairStacks[st.pairStacks.length - 1]?.id;
-      const maxShown = 5;
+      const maxShown = playerId !== 'human' && st.players.length >= 3 ? 3 : 5;
       const shown = owned.slice(-maxShown);
       return {
         rankChipsPrefix: 'Pairs',
@@ -7539,7 +7691,7 @@ export class MultiGameController {
       const owned = st.melds.filter((m) => m.ownerId === playerId);
       if (owned.length === 0) return {};
       const lastMeldId = st.melds[st.melds.length - 1]?.id;
-      const maxShown = 5;
+      const maxShown = playerId !== 'human' && st.players.length >= 3 ? 3 : 5;
       const shown = owned.slice(-maxShown);
       return {
         rankChipsPrefix: st.config.rulePreset === 'club' ? 'Sets' : 'Books',
@@ -7682,6 +7834,9 @@ export class MultiGameController {
         };
       });
 
+      const capableNow = this.goFishSession.isHumanTurn() && st.phase === 'awaiting_ask'
+        ? this.goFishSession.getCapableRanksForHuman()
+        : [];
       const seatGroups: SeatCollectedSetGroup[] = st.players.map((p, ix) => ({
         seatId: p.id,
         seatName: p.name,
@@ -7689,15 +7844,21 @@ export class MultiGameController {
         isHuman: p.isHuman,
         sets: st.melds
           .filter((m) => m.ownerId === p.id)
-          .map((m) => ({
-            id: m.id,
-            label:
-              m.kind === 'book' || m.cards.length >= 4 || m.cappedById
+          .map((m) => {
+            const isComplete = m.kind === 'book' || m.cards.length >= 4 || Boolean(m.cappedById);
+            const canCapHere = !isComplete && capableNow.includes(m.rank);
+            const rkPts = m.rank === 14 ? 15 : m.rank >= 11 ? 10 : m.rank;
+            return {
+              id: m.id,
+              label: isComplete
                 ? `Book of ${getRankPluralLabel(m.rank)}`
-                : `Trio of ${getRankPluralLabel(m.rank)} (Uncapped)`,
-            cards: [...m.cards],
-            isRecent: m.id === lastMeldId,
-          })),
+                : `Trio of ${getRankPluralLabel(m.rank)} (Open ×3)`,
+              cards: [...m.cards],
+              isRecent: m.id === lastMeldId,
+              capActionId: canCapHere ? `cap:${m.rank}` : undefined,
+              capBonusLabel: canCapHere ? `Cap 4th (+${rkPts + 15}) ▸` : undefined,
+            };
+          }),
       }));
 
       const recentNotes = st.history
@@ -7711,7 +7872,7 @@ export class MultiGameController {
         buttonShortLabel: `${isClub ? 'Sets' : 'Books'} ${st.melds.length}/13`,
         sheetTitle: `TABLE SETS & ASK TRACKER (${st.melds.length} / 13 RANKS)`,
         sheetSubtitle: isClub
-          ? 'Uncapped 3-card Trios (×3) can still be capped with the 4th card (+5 bonus). Recent asks expose held ranks.'
+          ? 'Uncapped 3-card Trios (×3) can be capped with the 4th card (+15 + rank pts). Tap Cap 4th whenever you hold the 4th!'
           : 'Completed 4-card Books exit play. Watch recent asks to deduce which ranks your rivals are collecting.',
         rankGrid,
         seatGroups,

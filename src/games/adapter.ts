@@ -176,6 +176,9 @@ export interface VisualHandCard {
   isPlayable: boolean;
   isHinted: boolean;
   hasPairMate?: boolean;
+  faceDown?: boolean;
+  isGoFishSetReady?: boolean;
+  isGoFishCapReady?: boolean;
   badgeText?: string;
   isDangerHighlight?: boolean;
   isNewlyReceived?: boolean;
@@ -230,6 +233,8 @@ export interface SeatCollectedSetGroup {
     label: string;
     cards: Card[];
     isRecent?: boolean;
+    capActionId?: string;
+    capBonusLabel?: string;
   }>;
 }
 
@@ -463,6 +468,7 @@ export interface TableSceneVisualState {
     matchingCount: number;
   };
   slammableGoFishRanks?: Rank[];
+  capableGoFishRanks?: Rank[];
   seatCompass?: SeatCompass;
   seats?: SeatSummary[];
   recentPlays?: RecentPlayEntry[];

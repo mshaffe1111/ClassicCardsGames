@@ -20,7 +20,7 @@ function buildSculptedBustGeometry(width = 0.58, height = 0.58, wrapAngle = 0.34
     const cx = Math.sin(theta) * radius;
     const cz = (Math.cos(theta) - 1.0) * radius;
     const vNorm = (y + height * 0.5) / height;
-    const domeZ = Math.sin(vNorm * Math.PI) * 0.018 * Math.cos(theta * 1.8);
+    const domeZ = Math.sin(vNorm * Math.PI) * 0.024 * Math.cos(theta * 1.6);
     pos.setXYZ(i, cx, y, cz + domeZ);
   }
   geom.computeVertexNormals();
@@ -182,6 +182,7 @@ interface MountedPartnerSlot {
   forcedGazeOverride: [number, number] | null;
   basePose: SeatPoseSpec;
   portraitBustScale: number;
+  landscapeYOffset: number;
 }
 
 export class LivingPartnerRigManager {
@@ -189,7 +190,7 @@ export class LivingPartnerRigManager {
   private readonly proxyGroup = new THREE.Group();
 
   // Shared high-relief sculpted geometry & static materials across all partner switches -> 0 geometry leaks!
-  private readonly bustGeom = buildSculptedBustGeometry(0.58, 0.58, 0.34);
+  private readonly bustGeom = buildSculptedBustGeometry(0.58, 0.58, 0.46);
   private readonly contactShadowGeom = new THREE.PlaneGeometry(0.54, 0.22);
   private readonly contactShadowMat: THREE.MeshBasicMaterial;
   private readonly turnCoasterGeom = new THREE.CylinderGeometry(0.036, 0.04, 0.006, 24);
@@ -452,7 +453,7 @@ export class LivingPartnerRigManager {
       const maxDim =
         kind === 'diffuse'
           ? shortEdge < 500
-            ? 512
+            ? 640
             : 768
           : kind === 'normal'
             ? shortEdge < 500
@@ -674,13 +675,27 @@ export class LivingPartnerRigManager {
         slot.cookbookStackGroup.rotation.y = pose.rotY;
       }
 
-      const portraitBustScale = isPortrait && this.slots.length >= 3 ? 0.84 : 1.04;
+      const isShortLandscape =
+        !isPortrait &&
+        typeof window !== 'undefined' &&
+        (window.innerHeight || 800) < 500 &&
+        (window.innerWidth || 1280) > (window.innerHeight || 800);
+      const portraitBustScale =
+        isPortrait && this.slots.length >= 3
+          ? 0.84
+          : isPortrait && this.slots.length === 2
+            ? 0.96
+            : isShortLandscape
+              ? 0.98
+              : 1.04;
+      const landscapeYOffset = isShortLandscape ? -0.026 : 0;
       slot.portraitBustScale = portraitBustScale;
+      slot.landscapeYOffset = landscapeYOffset;
       slot.bustPivot.scale.setScalar(portraitBustScale);
       // Pull characters slightly closer toward the table rail (+0.055m Z) so their sculpted paws rest naturally right behind their 3D card fan!
       slot.bustPivot.position.set(
         pose.bustPos[0],
-        pose.bustPos[1] + eyeSpec.groundYOffset,
+        pose.bustPos[1] + eyeSpec.groundYOffset + landscapeYOffset,
         pose.bustPos[2] + 0.055,
       );
       slot.bustPivot.rotation.y = pose.rotY;
@@ -1028,6 +1043,7 @@ export class LivingPartnerRigManager {
       forcedGazeOverride: null,
       basePose: pose,
       portraitBustScale: 1.0,
+      landscapeYOffset: 0,
     };
   }
 
@@ -1043,9 +1059,9 @@ export class LivingPartnerRigManager {
       slot.bustMesh.scale.set(1.0 + breath * 0.008, 1.0 + breath * 0.012, 1.0);
 
       // Base organic seated micro-motion
-      let targetRollZ = Math.sin(elapsedSec * 0.62 + slot.breathPhaseOffset) * 0.016;
+      let targetRollZ = Math.sin(elapsedSec * 0.62 + slot.breathPhaseOffset) * 0.014;
       let targetPitchX = Math.cos(elapsedSec * 0.48 + slot.breathPhaseOffset) * 0.010;
-      let targetYawDelta = Math.sin(elapsedSec * 0.41 + slot.breathPhaseOffset) * 0.020;
+      let postureYawMicro = Math.sin(elapsedSec * 0.41 + slot.breathPhaseOffset) * 0.014;
       let targetLiftY = breath * 0.0025;
       let targetLeanZ = 0;
       let targetSquint = 0;
@@ -1053,13 +1069,16 @@ export class LivingPartnerRigManager {
       let targetGazeY = 0;
       let glint = 0;
 
-      // Subtle camera-presence yaw (up to 35% of orbit offset, clamped to +/-12 deg so they stay naturally seated in their chair!)
+      // Camera-locked 2.5D bas-relief presence: align 90% with live camera sightline so turning sideways
+      // or sitting at West/East seats NEVER exposes a flat paper-cutout edge or shears the depth-map nose!
+      let camSightAzimuth = slot.basePose.rotY;
       if (cameraPos) {
         const dxCam = cameraPos.x - slot.basePose.bustPos[0];
-        const dzCam = Math.max(0.6, cameraPos.z - slot.basePose.bustPos[2]);
-        const lookAngle = Math.atan2(dxCam, dzCam) - slot.basePose.rotY;
-        targetYawDelta += THREE.MathUtils.clamp(lookAngle * 0.34, -0.21, 0.21);
+        const dzCam = Math.max(0.55, cameraPos.z - slot.basePose.bustPos[2]);
+        camSightAzimuth = Math.atan2(dxCam, dzCam);
       }
+      const baseCameraAlignDelta =
+        THREE.MathUtils.lerp(slot.basePose.rotY, camSightAzimuth, 0.90) - slot.basePose.rotY;
 
       // 1. Human Decision & Reaction Posture Choreography
       const posture = slot.decisionPosture;
@@ -1117,7 +1136,7 @@ export class LivingPartnerRigManager {
           const lookSide = slot.basePose.bustPos[0] < -0.1 ? 0.24 : slot.basePose.bustPos[0] > 0.1 ? -0.24 : Math.sin(elapsedSec * 0.7) * 0.22;
           targetGazeX = lookSide;
           targetGazeY = -0.06;
-          targetYawDelta += lookSide * 0.18;
+          postureYawMicro += lookSide * 0.08;
         }
       }
 
@@ -1136,10 +1155,13 @@ export class LivingPartnerRigManager {
         glint = (elapsedSec * 0.85) % 1.0;
         targetPitchX -= 0.025;
       } else if (slot.activeTellKind === 'decoy_shift') {
-        targetYawDelta += Math.sin(elapsedSec * 3.0) * 0.095;
+        postureYawMicro += Math.sin(elapsedSec * 3.0) * 0.055;
         targetRollZ -= 0.045;
         targetGazeX = Math.sin(elapsedSec * 3.0) * 0.26;
       }
+
+      const targetYawDelta =
+        baseCameraAlignDelta + THREE.MathUtils.clamp(postureYawMicro, -0.065, 0.065);
 
       if (slot.forcedGazeOverride) {
         targetGazeX = slot.forcedGazeOverride[0];
@@ -1156,14 +1178,19 @@ export class LivingPartnerRigManager {
       slot.curGazeX += (targetGazeX - slot.curGazeX) * (1 - Math.exp(-deltaSec * 11.5));
       slot.curGazeY += (targetGazeY - slot.curGazeY) * (1 - Math.exp(-deltaSec * 11.5));
 
+      const liveYaw = slot.basePose.rotY + slot.curYawDelta;
+      const offAxisRad = Math.abs(liveYaw - camSightAzimuth);
+      slot.reliefDepthUniform.value =
+        eyeSpec.reliefDepth * Math.max(0.68, Math.cos(Math.min(0.65, offAxisRad * 2.1)));
+
       slot.bustPivot.position.set(
         slot.basePose.bustPos[0] + Math.sin(slot.basePose.rotY) * slot.curLeanZ,
-        slot.basePose.bustPos[1] + eyeSpec.groundYOffset + slot.curLiftY,
+        slot.basePose.bustPos[1] + eyeSpec.groundYOffset + slot.landscapeYOffset + slot.curLiftY,
         slot.basePose.bustPos[2] + 0.055 + Math.cos(slot.basePose.rotY) * slot.curLeanZ,
       );
       slot.bustPivot.rotation.set(
         slot.curPitchX,
-        slot.basePose.rotY + slot.curYawDelta,
+        liveYaw,
         slot.curRollZ,
       );
       slot.glintUniform.value = glint;

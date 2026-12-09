@@ -63,6 +63,7 @@ export interface ParlorTableChromeCallbacks {
   onLayOldMaidPairs?: () => void;
   onGoFishReply?: () => void;
   onGoFishSlamMeld?: (rank?: Rank) => void;
+  onWarShuffleDeck?: () => void;
   onCycleCameraView?: () => void;
   onKeyboardFocus?: (cue: KeyboardFocusCue | null) => void;
 }
@@ -213,8 +214,8 @@ function resolvePrimaryActionBlade(
     const activeRival = visual.rivals.find((r) => r.isActiveTurn);
     const rName = activeRival ? firstWordName(activeRival.name) : 'Rival';
     return {
-      label: `${rName}’s Turn…`,
-      compactLabel: `${rName}…`,
+      label: `${rName}’s Turn`,
+      compactLabel: `${rName} Turn`,
       enabled: false,
       armed: false,
       onTrigger: () => {},
@@ -306,18 +307,46 @@ function resolvePrimaryActionBlade(
         onTrigger: () => {},
       };
     }
-    if (visual.slammableGoFishRanks && visual.slammableGoFishRanks.length > 0 && !stagedEntry) {
-      const slamRk = visual.slammableGoFishRanks[0];
-      const plural = getRankPluralLabel(slamRk);
-      return {
-        label: `Lay ${plural} Set ▸`,
-        compactLabel: `Lay ${getRankShortLabel(slamRk)}s ▸`,
-        enabled: true,
-        armed: true,
-        onTrigger: (cb) => cb.onGoFishSlamMeld?.(slamRk),
-      };
+    if (visual.slammableGoFishRanks && visual.slammableGoFishRanks.length > 0) {
+      const stagedSlamRank =
+        hoverPreview && visual.slammableGoFishRanks.includes(hoverPreview.card.rank)
+          ? hoverPreview.card.rank
+          : !hoverPreview &&
+              stagedEntry &&
+              visual.slammableGoFishRanks.includes(stagedEntry.card.rank)
+            ? stagedEntry.card.rank
+            : !hoverPreview && !stagedEntry
+              ? visual.slammableGoFishRanks[0]
+              : undefined;
+      if (stagedSlamRank !== undefined) {
+        const plural = getRankPluralLabel(stagedSlamRank);
+        const heldCnt = visual.humanHand.filter((h) => h.card.rank === stagedSlamRank).length;
+        return {
+          label: heldCnt >= 4 ? `Lay ${plural} Book ▸` : `Lay ${plural} Set ▸`,
+          compactLabel: `Lay ${getRankShortLabel(stagedSlamRank)}s ▸`,
+          enabled: true,
+          armed: true,
+          onTrigger: (cb) => cb.onGoFishSlamMeld?.(stagedSlamRank),
+        };
+      }
     }
-    const capTarget = visual.structuredHint?.highlightTarget;
+    const autoCapRank =
+      hoverPreview && visual.capableGoFishRanks?.includes(hoverPreview.card.rank)
+        ? hoverPreview.card.rank
+        : !hoverPreview && stagedEntry && visual.capableGoFishRanks?.includes(stagedEntry.card.rank)
+          ? stagedEntry.card.rank
+          : !hoverPreview &&
+              !stagedEntry &&
+              visual.capableGoFishRanks &&
+              visual.capableGoFishRanks.length > 0
+            ? visual.capableGoFishRanks[0]
+            : undefined;
+    const capTarget =
+      autoCapRank !== undefined
+        ? `cap:${autoCapRank}`
+        : visual.structuredHint?.highlightTarget?.startsWith('cap:')
+          ? visual.structuredHint.highlightTarget
+          : undefined;
     if (capTarget && capTarget.startsWith('cap:')) {
       const capRk = Number(capTarget.slice(4)) as Rank;
       const capStack = visual.tableStacks.find((ts) => ts.clickActionId === capTarget);
@@ -325,7 +354,7 @@ function resolvePrimaryActionBlade(
         const rkShort = getRankShortLabel(capRk);
         return {
           label: `Cap 4th ${rkShort} ▸`,
-          compactLabel: `Cap ${rkShort} ▸`,
+          compactLabel: `Cap 4th ${rkShort} ▸`,
           enabled: true,
           armed: true,
           onTrigger: (cb) => cb.onTableStack(capTarget),
@@ -335,12 +364,24 @@ function resolvePrimaryActionBlade(
     const focalPreview = hoverPreview ?? (stagedEntry ? visual.selectedCardPreview : undefined);
     if (focalPreview && focalPreview.canCommit) {
       const plural = getRankPluralLabel(focalPreview.card.rank);
+      const isCapAction = focalPreview.actionLabel.startsWith('Cap 4th');
+      const isLayAction = focalPreview.actionLabel.startsWith('Lay ');
+      const rkShort = getRankShortLabel(focalPreview.card.rank);
       return {
         label: `${focalPreview.actionLabel} ▸`,
-        compactLabel: `Ask ${plural} ▸`,
+        compactLabel: isCapAction
+          ? `Cap 4th ${rkShort} ▸`
+          : isLayAction
+            ? `Lay ${rkShort}s ▸`
+            : `Ask ${plural} ▸`,
         enabled: true,
-        armed: visual.coin.armed,
-        onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(focalPreview.cardId),
+        armed: isCapAction || isLayAction || visual.coin.armed,
+        onTrigger: (cb) =>
+          isCapAction
+            ? cb.onTableStack(`cap:${focalPreview.card.rank}`)
+            : isLayAction
+              ? cb.onGoFishSlamMeld?.(focalPreview.card.rank)
+              : (cb.onCommitHandCard ?? cb.onHandCard)(focalPreview.cardId),
       };
     }
     const selCard = stagedEntry ?? visual.humanHand.find((h) => h.isSelected);
@@ -476,6 +517,25 @@ function resolvePrimaryActionBlade(
 
   // 6. Classic War
   if (visual.gameId === 'classic_war') {
+    const isFaceDownWar = Boolean(visual.humanHand[0]?.faceDown);
+    if (isFaceDownWar) {
+      if (visual.coin.armed) {
+        return {
+          label: 'Flip War! ▸',
+          compactLabel: 'Flip War! ▸',
+          enabled: visual.coin.enabled,
+          armed: true,
+          onTrigger: (cb) => cb.onPrimaryCoin(),
+        };
+      }
+      return {
+        label: 'Flip Card ▸',
+        compactLabel: 'Flip Card ▸',
+        enabled: visual.coin.enabled,
+        armed: visual.coin.enabled,
+        onTrigger: (cb) => cb.onPrimaryCoin(),
+      };
+    }
     const warFocal =
       stagedEntry && stagedEntry.isPlayable
         ? stagedEntry
@@ -529,11 +589,11 @@ function resolvePrimaryActionBlade(
       };
     }
     return {
-      label: 'Tap Deck to Flip',
-      compactLabel: 'Tap Deck',
-      enabled: false,
-      armed: false,
-      onTrigger: () => {},
+      label: 'Flip Card ▸',
+      compactLabel: 'Flip Card ▸',
+      enabled: visual.coin.enabled,
+      armed: visual.coin.enabled,
+      onTrigger: (cb) => cb.onPrimaryCoin(),
     };
   }
 
@@ -597,8 +657,8 @@ function resolvePrimaryActionBlade(
       };
     }
     return {
-      label: 'Await Neighbor…',
-      compactLabel: 'Wait…',
+      label: 'Await Neighbor',
+      compactLabel: 'Wait Turn',
       enabled: false,
       armed: false,
       variant: 'secondary',
@@ -793,8 +853,8 @@ function resolveWhisperPillContent(
   if (activeRival) {
     return {
       text: activeRival.isDeliberatingHeavy
-        ? `${compactName(activeRival.name)} is studying their cards closely…`
-        : `${compactName(activeRival.name)} is considering the table…`,
+        ? `${compactName(activeRival.name)} is studying their cards closely`
+        : `${compactName(activeRival.name)} is considering the table`,
       isRejection: false,
     };
   }
@@ -1001,7 +1061,44 @@ export function renderParlorTableChrome(
     `
     : '';
 
-  const hasTacticalChip = showGinKnockTarget || showHookToggle || showMixHandChip;
+  const showWarShuffleChip =
+    visual.gameId === 'classic_war' && visual.phase !== 'match_over' && visual.coin.enabled;
+  const warShuffleHtml = showWarShuffleChip
+    ? `
+      <button
+        type="button"
+        class="console-tactical-chip console-tactical-chip--mix"
+        data-war-shuffle="1"
+        data-testid="war-shuffle-deck"
+        aria-label="Shuffle Your Face-Down War Deck"
+      >
+        <span>Shuffle Deck</span>
+      </button>
+    `
+    : '';
+
+  const showHoldAndPassChip =
+    visual.gameId === 'crazy_eights' && Boolean(visual.canHoldAndPass);
+  const holdPassHtml = showHoldAndPassChip
+    ? `
+      <button
+        type="button"
+        class="console-tactical-chip console-tactical-chip--mix"
+        data-console-hold-pass="1"
+        data-testid="c8-hold-pass"
+        aria-label="Hold Drawn Card and Pass Turn"
+      >
+        <span>Hold &amp; Pass</span>
+      </button>
+    `
+    : '';
+
+  const hasTacticalChip =
+    showGinKnockTarget ||
+    showHookToggle ||
+    showMixHandChip ||
+    showWarShuffleChip ||
+    showHoldAndPassChip;
 
   // Center-Felt Upright "Show-the-Table" Pair / Set / Snatch Spotlight (pointer-events: none, auto-hidden during popovers)
   const spot: TableSpotlightReveal | undefined =
@@ -1017,6 +1114,11 @@ export function renderParlorTableChrome(
                    .slice(0, 4)
                    .map((c) => renderSpotlightMiniCardHtml(c, useFourColor))
                    .join('')}
+                 ${
+                   spot.cards.length > 4
+                     ? `<span class="table-spotlight-reveal__more">+${spot.cards.length - 4} more</span>`
+                     : ''
+                 }
                </div>`
             : ''
         }
@@ -1207,11 +1309,35 @@ export function renderParlorTableChrome(
       `;
     };
 
-    const renderSeatSets = (sg: SeatCollectedSetGroup): string => `
+    const isHeartsTracker = visual.gameId === 'hearts';
+    const isOldMaidTracker = visual.gameId === 'old_maid';
+    const seatGroupSectionTitle = isHeartsTracker
+      ? 'Penalty Cards Taken by Player'
+      : isOldMaidTracker
+        ? 'Matched Pairs by Player'
+        : 'Face-Up Sets &amp; Books by Player';
+    const renderSeatSets = (sg: SeatCollectedSetGroup): string => {
+      const humanSuffix = isHeartsTracker
+        ? '(You)'
+        : isOldMaidTracker
+          ? '(Your Pairs)'
+          : '(Your Sets)';
+      const countText = isHeartsTracker
+        ? sg.sets.length === 0
+          ? 'Clean (0)'
+          : `${sg.sets.reduce((acc, s) => acc + s.cards.length, 0)} taken`
+        : isOldMaidTracker
+          ? sg.sets.length === 0
+            ? 'None yet'
+            : `${sg.sets.length} ${sg.sets.length === 1 ? 'pair' : 'pairs'}`
+          : sg.sets.length === 0
+            ? 'None yet'
+            : `${sg.sets.length} laid`;
+      return `
       <div class="pairs-seat-group ${sg.isHuman ? 'is-human' : ''}">
         <div class="pairs-seat-group__head">
-          <strong>${esc(compactName(sg.seatName))}</strong>
-          <span>${sg.sets.length === 0 ? 'None yet' : `${sg.sets.length} laid`}</span>
+          <strong>${sg.isHuman ? `${esc(compactName(sg.seatName))} ${humanSuffix}` : esc(compactName(sg.seatName))}</strong>
+          <span>${esc(countText)}</span>
         </div>
         ${
           sg.sets.length > 0
@@ -1221,6 +1347,11 @@ export function renderParlorTableChrome(
                      (s) => `
                        <span class="pairs-laid-cluster ${s.isRecent ? 'is-recent' : ''}">
                          ${s.cards.map((c) => renderCardChipHtml(c, useFourColor)).join(' ')}
+                         ${
+                           s.capActionId
+                             ? `<button type="button" class="pairs-inline-cap-btn" data-cap-from-sheet="${esc(s.capActionId)}" data-testid="sheet-cap-btn">${esc(s.capBonusLabel ?? 'Cap 4th ▸')}</button>`
+                             : ''
+                         }
                        </span>
                      `,
                    )
@@ -1230,30 +1361,17 @@ export function renderParlorTableChrome(
         }
       </div>
     `;
+    };
 
     popoverHtml = `
       <aside class="parlor-popover parlor-popover--pairs ${popoverSeatModifiers}" role="dialog" aria-label="Pairs and Table Cards Tracker" data-testid="table-pairs-popover">
         <div class="parlor-popover__head">
-          <div>
-            <span class="parlor-popover__kicker" data-testid="table-pairs-title">${esc(tr.sheetTitle)}</span>
-            <div class="parlor-popover__subkicker">${esc(tr.sheetSubtitle)}</div>
-          </div>
+          <span class="parlor-popover__kicker" data-testid="table-pairs-title">${esc(tr.sheetTitle)}</span>
           <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Pairs Tracker">Close</button>
         </div>
 
-        <div class="parlor-popover__scroll">
-          ${
-            tr.rankGrid && tr.rankGrid.length > 0
-              ? `
-                <div class="parlor-popover__section">
-                  <div class="parlor-popover__section-title">13-Rank Deduction Board (A–K)</div>
-                  <div class="pairs-rank-grid" data-testid="pairs-rank-grid">
-                    ${tr.rankGrid.map(renderRankCell).join('')}
-                  </div>
-                </div>
-              `
-              : ''
-          }
+        <div class="parlor-popover__scroll" data-testid="table-pairs-scroll">
+          <div class="parlor-popover__subkicker">${esc(tr.sheetSubtitle)}</div>
 
           ${
             tr.heartsTracker
@@ -1299,9 +1417,22 @@ export function renderParlorTableChrome(
             tr.seatGroups && tr.seatGroups.length > 0
               ? `
                 <div class="parlor-popover__section">
-                  <div class="parlor-popover__section-title">Face-Up Cards by Player</div>
+                  <div class="parlor-popover__section-title">${seatGroupSectionTitle}</div>
                   <div class="pairs-seat-groups-list" data-testid="pairs-seat-groups">
                     ${tr.seatGroups.map(renderSeatSets).join('')}
+                  </div>
+                </div>
+              `
+              : ''
+          }
+
+          ${
+            tr.rankGrid && tr.rankGrid.length > 0
+              ? `
+                <div class="parlor-popover__section">
+                  <div class="parlor-popover__section-title">13-Rank Deduction Board (A–K)</div>
+                  <div class="pairs-rank-grid" data-testid="pairs-rank-grid">
+                    ${tr.rankGrid.map(renderRankCell).join('')}
                   </div>
                 </div>
               `
@@ -1357,6 +1488,8 @@ export function renderParlorTableChrome(
   }
 
   const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
+  const isFaceDownWarHand =
+    visual.gameId === 'classic_war' && Boolean(visual.humanHand[0]?.faceDown);
   const sortLabel = formatSortModeLabel(visual.handSortMode, visual.hasCustomHandOrder);
   const trackerFullLabel = visual.tableTracker?.buttonLabel ?? 'Pairs';
   const trackerShortLabel =
@@ -1395,6 +1528,13 @@ export function renderParlorTableChrome(
       : camMode === 'seated'
         ? 'Angled'
         : 'Overhead';
+  const camTinyLabel = state.hasCustomCameraOrbit
+    ? 'Reset'
+    : camMode === 'eye_level'
+      ? 'Eye'
+      : camMode === 'seated'
+        ? 'Angle'
+        : 'Top';
   const cameraSwitchHtml = `
     <button
       type="button"
@@ -1403,9 +1543,15 @@ export function renderParlorTableChrome(
       aria-label="Switch Camera View (${camShortLabel})"
       title="Cycle Camera View (Eye-Level / Angled / Overhead) or drag room to look around &amp; scroll to zoom"
     >
-      <span class="camera-view-btn__label">${esc(camShortLabel)}</span>
+      <span class="camera-view-btn__label camera-view-btn__label--full">${esc(camShortLabel)}</span>
+      <span class="camera-view-btn__label camera-view-btn__label--compact">${esc(camTinyLabel)}</span>
     </button>
   `;
+
+  const prevPopoverEl = uiRoot.querySelector<HTMLElement>('.parlor-popover');
+  const prevPopoverTestId = prevPopoverEl?.dataset.testid ?? null;
+  const prevPopoverScrollTop =
+    prevPopoverEl?.querySelector<HTMLElement>('.parlor-popover__scroll')?.scrollTop ?? 0;
 
   const handTiers = visual.humanHand.length >= 7 ? '2' : '1';
   uiRoot.innerHTML = `
@@ -1457,6 +1603,7 @@ export function renderParlorTableChrome(
             class="console-tool-btn"
             data-console-sort="1"
             data-testid="console-sort"
+            ${isFaceDownWarHand ? 'disabled' : ''}
             aria-label="Sort Hand (Current: ${sortLabel})"
             title="Cycle Sort: Melds / Rank / Suit"
           >
@@ -1515,6 +1662,8 @@ export function renderParlorTableChrome(
                  ${ginKnockHtml}
                  ${hookToggleHtml}
                  ${mixHandHtml}
+                 ${warShuffleHtml}
+                 ${holdPassHtml}
                </div>`
             : ''
         }
@@ -1536,7 +1685,7 @@ export function renderParlorTableChrome(
         ${visual.humanHand
           .map(
             (hc, ix) =>
-              `<button type="button" data-testid="sr-hand-${ix}" data-hand-key="${esc(hc.clickKey)}" data-card-id="${esc(hc.card.id)}" aria-pressed="${hc.isSelected ? 'true' : 'false'}">Card ${esc(formatCardBadge(hc.card))}</button>`,
+              `<button type="button" data-testid="sr-hand-${ix}" data-hand-key="${esc(hc.clickKey)}" data-card-id="${esc(hc.card.id)}" aria-pressed="${hc.isSelected ? 'true' : 'false'}">Card ${esc(hc.faceDown ? 'Face-Down Top Card' : formatCardBadge(hc.card))}</button>`,
           )
           .join('')}
         ${
@@ -1594,6 +1743,16 @@ export function renderParlorTableChrome(
       </div>
     </div>
   `;
+
+  if (prevPopoverTestId && prevPopoverScrollTop > 0) {
+    const nextPopoverEl = uiRoot.querySelector<HTMLElement>('.parlor-popover');
+    if (nextPopoverEl?.dataset.testid === prevPopoverTestId) {
+      const nextScrollEl = nextPopoverEl.querySelector<HTMLElement>('.parlor-popover__scroll');
+      if (nextScrollEl) {
+        nextScrollEl.scrollTop = prevPopoverScrollTop;
+      }
+    }
+  }
 
   if (activePopover === 'log') {
     const popScroll = uiRoot.querySelector<HTMLElement>('.parlor-popover__scroll');
@@ -1661,6 +1820,9 @@ export function renderParlorTableChrome(
     .querySelector('[data-console-mix]')
     ?.addEventListener('click', callbacks.onPrimaryCoin);
   uiRoot
+    .querySelector('[data-war-shuffle]')
+    ?.addEventListener('click', () => callbacks.onWarShuffleDeck?.());
+  uiRoot
     .querySelector('[data-console-hold-pass]')
     ?.addEventListener('click', () => callbacks.onHoldAndPass?.());
   uiRoot
@@ -1671,6 +1833,16 @@ export function renderParlorTableChrome(
       primaryCta.onTrigger(callbacks);
     }
   });
+
+  uiRoot
+    .querySelectorAll<HTMLButtonElement>('[data-cap-from-sheet]')
+    .forEach((b) =>
+      b.addEventListener('click', () => {
+        const act = b.dataset.capFromSheet!;
+        callbacks.onClosePopover();
+        callbacks.onTableStack(act);
+      }),
+    );
 
   uiRoot
     .querySelectorAll('[data-close-popover], [data-return-table]')

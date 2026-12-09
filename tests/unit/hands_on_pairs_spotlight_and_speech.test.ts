@@ -266,4 +266,110 @@ describe('Hands-On Card Gameplay, 4-Layer Pair Visibility & Zero-Occlusion Speec
       expect(root.querySelectorAll('[data-testid^="seat-speech-"]').length).toBe(0);
     }
   });
+
+  it('lays all 4 cards cleanly when holding 4-of-a-kind in Go Fish Club rules, auto-surfaces Cap 4th without Hint, and defaults Classic War to face-down decks with Shuffle Deck', () => {
+    const gf = new MultiGameController(
+      makeHandsOnConfig({
+        gameId: 'go_fish',
+        variantId: 'club',
+        playerCount: 2,
+        opponents: ['barnaby'],
+        seed: 101,
+      }),
+      'You',
+    );
+    while (gf.isCpuTurn() && !gf.isRoundOrMatchOver()) {
+      gf.stepCpuTurn();
+    }
+    // Inject all four 8s into human hand + an open Trio of Kings on Barnaby + 4th King in human hand!
+    const gfSession = (gf as unknown as { goFishSession: { getState: () => import('../../src/core/types').GameState } }).goFishSession;
+    const st = gfSession.getState();
+    st.phase = 'awaiting_ask';
+    st.activePlayerIndex = 0;
+    const allCards = [
+      ...st.players[0].hand,
+      ...st.players[1].hand,
+      ...st.pond,
+      ...st.melds.flatMap((m) => m.cards),
+    ];
+    const eights = allCards.filter((c) => c.rank === 8);
+    const kings = allCards.filter((c) => c.rank === 13);
+    const others = allCards.filter((c) => c.rank !== 8 && c.rank !== 13);
+    expect(eights).toHaveLength(4);
+    expect(kings).toHaveLength(4);
+
+    st.melds = [
+      {
+        id: 'meld-1-1-13',
+        ownerId: st.players[1].id,
+        rank: 13,
+        kind: 'trio',
+        cards: kings.slice(0, 3),
+        pointsAwarded: 45,
+      },
+    ];
+    st.players[0].hand = [...eights, kings[3], others[0]];
+    st.players[1].hand = others.slice(1, 7);
+    st.pond = others.slice(7);
+
+    // 1) Slamming 8s when holding all four 8s must lay ALL 4 cards (Trio + Cap) with 0 stranded 8s left in hand!
+    const slamRes = gf.handleGoFishSlamMeld(8);
+    expect(slamRes).not.toBeNull();
+    const afterSlam = gf.getVisualState();
+    expect(afterSlam.humanHand.filter((h) => h.card.rank === 8)).toHaveLength(0);
+    const eightStack = afterSlam.tableStacks.find((ts) => ts.cards[0]?.rank === 8);
+    expect(eightStack?.cards).toHaveLength(4);
+    expect(eightStack?.stackKind).toBe('book');
+    expect(afterSlam.humanHud?.rankChips?.some((ch) => ch.label.includes('8'))).toBe(true);
+
+    // 2) Remaining 4th King in hand must auto-surface Cap 4th K on primary CTA WITHOUT pressing Hint, and direct-play caps Barnaby's Trio!
+    expect(afterSlam.capableGoFishRanks).toContain(13);
+    const root = document.createElement('div');
+    renderParlorTableChrome(
+      root,
+      {
+        visual: afterSlam,
+        stagedCard: null,
+        hoverPreview: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+      },
+      noopCallbacks,
+    );
+    const ctaText = root.querySelector('[data-testid="console-primary-cta"]')?.textContent ?? '';
+    expect(ctaText).toContain('Cap 4th K');
+
+    const previewK = gf.previewCardAction(kings[3].id);
+    expect(previewK?.canCommit).toBe(true);
+    expect(previewK?.actionLabel).toContain('Cap 4th K');
+
+    const capRes = gf.directPlayOrAskHandCard(kings[3].id);
+    expect(capRes).not.toBeNull();
+    const afterCap = gf.getVisualState();
+    expect(afterCap.humanHand.filter((h) => h.card.rank === 13)).toHaveLength(0);
+    const kingStack = afterCap.tableStacks.find((ts) => ts.cards[0]?.rank === 13);
+    expect(kingStack?.cards).toHaveLength(4);
+
+    // 3) Classic War defaults to face-down decks with 0 floating CPU hand cards and working Shuffle Deck!
+    const war = new MultiGameController(
+      makeHandsOnConfig({
+        gameId: 'classic_war',
+        variantId: 'default',
+        playerCount: 2,
+        opponents: ['barnaby'],
+        seed: 55,
+      }),
+      'You',
+    );
+    const warVis0 = war.getVisualState();
+    expect(warVis0.humanHand).toHaveLength(1);
+    expect(warVis0.humanHand[0].faceDown).toBe(true);
+    expect(warVis0.rivals[0].handCount).toBe(0);
+    expect(warVis0.pond.count).toBe(26);
+    expect(war.handleWarShuffleDeck()).not.toBeNull();
+    expect(war.getVisualState().pond.count).toBe(26);
+  });
 });

@@ -221,50 +221,82 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
     return sorted[sorted.length - 1]; // March strongest champion into War!
   }
 
-  // Personality habits in Tactical 3-Card Reserve
+  // Personality habits in Tactical 3-Card Reserve (varied & honest — Barnaby/Mochi eagerly lead Aces/Kings when holding one, otherwise mix scout/mid/high)
   if (profile) {
-    // Barnaby (proud skipper) & Mochi (impatient instigator) fire Aces & Kings right onto the front line!
-    if ((profile.faceCardAttachment >= 0.75 || profile.paceScale < 0.88) && rng.next() < 0.85) {
+    if (
+      (profile.faceCardAttachment >= 0.75 || profile.paceScale < 0.88) &&
+      sorted[sorted.length - 1].rank >= 13 &&
+      rng.next() < 0.75
+    ) {
       return sorted[sorted.length - 1];
     }
-    // Aldous, Vesper & Clover keep Aces/Kings cocked in reserve for 10-card War ambushes
     if (profile.id === 'aldous' || profile.id === 'vesper' || profile.id === 'clover') {
       const highest = sorted[sorted.length - 1];
       const middle = sorted[Math.floor(sorted.length / 2)];
-      if (highest.rank >= 13 && middle.rank >= 8) {
-        return middle;
+      if (highest.rank >= 13 && middle.rank >= 7) {
+        return rng.next() < 0.38 ? sorted[0] : middle;
       }
       if (highest.rank < 10) {
-        return sorted[0]; // Sacrifice lowest scout while keeping mid card
+        return sorted[0];
       }
     }
-    // Rocco fishes for chaotic War ties with mid ranks when holding an Ace/King hammer behind it
-    if (profile.gambleAppetite >= 0.85 && sorted[sorted.length - 1].rank >= 13 && rng.next() < 0.35) {
+    if (profile.gambleAppetite >= 0.85 && rng.next() < 0.42) {
       return sorted[Math.floor(sorted.length / 2)];
     }
   }
 
   if (view.difficulty === 'master') {
-    // Count how many Aces (14) have recently been seen publicly
     const recentAces = view.seenPublicRanks.slice(-16).filter((r) => r === 14).length;
     const highest = sorted[sorted.length - 1];
     const middle = sorted[Math.floor(sorted.length / 2)];
-    // Hold an Ace in reserve for War ambushes if we have a sturdy 10..K middle card!
-    if (highest.rank === 14 && middle.rank >= 10 && recentAces < 3) {
-      return middle;
+    if (highest.rank === 14 && middle.rank >= 9 && recentAces < 3) {
+      return rng.next() < 0.3 ? sorted[0] : middle;
     }
-    if (highest.rank >= 11) {
+    if (highest.rank >= 12 && rng.next() < 0.62) {
       return highest;
     }
-    return sorted[0]; // Conserve mid card; shed lowest 2..5
+    return rng.next() < 0.5 ? middle : sorted[0];
   }
-  // Club tier: play middle-or-high card, saving lone Ace when a Queen/King is also held
+  // Club tier: balanced mix of mid leads, scout sacrifices, and high leads
+  const roll = rng.next();
   const top = sorted[sorted.length - 1];
-  const second = sorted[sorted.length - 2];
-  if (top.rank === 14 && second.rank >= 11) {
+  const second = sorted[Math.max(0, sorted.length - 2)];
+  if (roll < 0.28) {
+    return sorted[0];
+  }
+  if (top.rank === 14 || roll < 0.64) {
     return second;
   }
   return top;
+}
+
+export function shuffleHumanWarDeck(state: WarState): WarState {
+  if (state.phase === 'match_over') return state;
+  const next = structuredClone(state);
+  const human = next.players[0];
+  const nextSeed = ((next.seedState ^ 0x9e3779b9) + 0x85ebca6b) >>> 0;
+  const rng = mulberry32(nextSeed || 17);
+
+  if (next.config.mode === 'tactical') {
+    const pool = [...human.drawDeck, ...human.spoils];
+    if (pool.length <= 1) return state;
+    human.drawDeck = rng.shuffle(pool);
+    human.spoils = [];
+  } else {
+    const pool = [...human.reserve, ...human.drawDeck, ...human.spoils];
+    if (pool.length <= 1) return state;
+    const mixed = rng.shuffle(pool);
+    human.reserve = [];
+    human.spoils = [];
+    human.drawDeck = mixed;
+    refillReserve(human, next.config.mode, rng);
+  }
+
+  next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+  const total = getTotalWarCards(human);
+  next.headline = 'Deck Shuffled Cleanly!';
+  next.detail = `${total} face-down cards mixed — tap Flip Card to duel.`;
+  return next;
 }
 
 export function computeWarHint(state: WarState): { card: Card; reason: string } {
@@ -283,7 +315,7 @@ export function computeWarHint(state: WarState): { card: Card; reason: string } 
     }
     return {
       card: c,
-      reason: `Flip ${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)} onto the duel mat.`,
+      reason: `Flip your face-down top card (${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}) onto the duel mat — or tap Shuffle Deck anytime to mix your face-down pile.`,
     };
   }
   const sorted = [...human.reserve].sort((a, b) => a.rank - b.rank);

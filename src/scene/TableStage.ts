@@ -294,8 +294,8 @@ function solveCameraPose(
       };
     }
     return {
-      fov: isMobileLandscape ? 42 : 41,
-      position: new THREE.Vector3(0, 1.12, 1.26),
+      fov: isMobileLandscape ? 39 : 41,
+      position: new THREE.Vector3(0, isMobileLandscape ? 1.18 : 1.12, isMobileLandscape ? 1.34 : 1.26),
       target: new THREE.Vector3(0, 0.08, -0.16),
     };
   }
@@ -310,9 +310,9 @@ function solveCameraPose(
   }
   if (isMobileLandscape) {
     return {
-      fov: 44.5,
-      position: new THREE.Vector3(0, 0.77, 1.32),
-      target: new THREE.Vector3(0, 0.16, -0.30),
+      fov: 39.5,
+      position: new THREE.Vector3(0, 0.82, 1.42),
+      target: new THREE.Vector3(0, 0.15, -0.28),
     };
   }
   return {
@@ -1075,8 +1075,8 @@ export class ParlorTableStage implements TableStage {
   }
 
   public setCameraOrbitAndZoom(yawRad: number, pitchRad: number, zoomFactor?: number): void {
-    this.orbitYawRad = THREE.MathUtils.clamp(yawRad, -0.66, 0.66);
-    this.orbitPitchRad = THREE.MathUtils.clamp(pitchRad, -0.22, 0.36);
+    this.orbitYawRad = THREE.MathUtils.clamp(yawRad, -0.24, 0.24);
+    this.orbitPitchRad = THREE.MathUtils.clamp(pitchRad, -0.20, 0.34);
     if (zoomFactor !== undefined) {
       this.cameraZoomFactor = THREE.MathUtils.clamp(zoomFactor, 0.72, 1.36);
     }

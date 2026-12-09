@@ -4,8 +4,10 @@ export {
   renderLobbyDomMirror,
   renderParlorFolioModal,
   renderPostHandParchmentLedger,
+  renderPregameSetupModal,
   renderTableCornerMedallions,
   type FolioTabId,
+  type GameVariantSpec,
   type PostHandLedgerHandle,
 } from './ParlorFolios';
 export {

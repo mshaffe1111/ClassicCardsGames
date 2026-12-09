@@ -838,6 +838,68 @@ async function assertCoachPopoverZeroHandOverlap(page, label, { isMobile }) {
     `[E2E] [${label}] Coach Hint Popover PASS — 0px overlap (popoverBottom=${overlapMetrics.popoverBottom.toFixed(1)}px <= handTop=${overlapMetrics.minHandY.toFixed(1)}px)`,
   );
 
+  // Also check Sets / Pairs popover unobstructed hand view AND real scrollable body height!
+  await page.locator('[data-testid="console-pairs-tracker"]').click();
+  const pairsPopover = page.locator('[data-testid="table-pairs-popover"]');
+  await pairsPopover.waitFor({ state: 'visible', timeout: 5000 });
+  await page.waitForTimeout(140);
+  const pairsMetrics = await page.evaluate(() => {
+    const pop = document.querySelector('[data-testid="table-pairs-popover"]');
+    const scrollEl = pop?.querySelector('.parlor-popover__scroll');
+    const pr = pop?.getBoundingClientRect();
+    const sr = scrollEl?.getBoundingClientRect();
+    const bounds = window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [];
+    const minHandY = bounds.length > 0 ? Math.min(...bounds.map((b) => b.minY)) : 9999;
+    const camBtn = document.querySelector('[data-testid="camera-view-btn"]');
+    const cr = camBtn?.getBoundingClientRect();
+    let camHandOverlapPx2 = 0;
+    if (cr) {
+      for (const b of bounds) {
+        const ox = Math.max(0, Math.min(cr.right, b.maxX) - Math.max(cr.left, b.minX));
+        const oy = Math.max(0, Math.min(cr.bottom, b.maxY) - Math.max(cr.top, b.minY));
+        camHandOverlapPx2 += ox * oy;
+      }
+    }
+    let canScroll = false;
+    let scrolledPx = 0;
+    if (scrollEl instanceof HTMLElement && scrollEl.scrollHeight > scrollEl.clientHeight + 8) {
+      canScroll = true;
+      scrollEl.scrollTop = 90;
+      scrolledPx = scrollEl.scrollTop;
+      scrollEl.scrollTop = 0;
+    }
+    return {
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      popoverBottom: pr ? pr.bottom : 0,
+      scrollHeightPx: sr ? sr.height : 0,
+      minHandY,
+      canScroll,
+      scrolledPx,
+      camHandOverlapPx2,
+    };
+  });
+  assert.ok(
+    pairsMetrics.popoverBottom <= pairsMetrics.minHandY,
+    `${label}: Sets/Pairs popover bottom (${pairsMetrics.popoverBottom.toFixed(1)}px) overlapped foreground hand top (${pairsMetrics.minHandY.toFixed(1)}px)!`,
+  );
+  const minExpectedScrollH = pairsMetrics.vh < 500 ? 74 : 150;
+  assert.ok(
+    pairsMetrics.scrollHeightPx >= minExpectedScrollH,
+    `${label}: Sets/Pairs popover scroll body collapsed to ${pairsMetrics.scrollHeightPx.toFixed(1)}px (expected >= ${minExpectedScrollH}px)!`,
+  );
+  if (pairsMetrics.canScroll) {
+    assert.ok(
+      pairsMetrics.scrolledPx > 0,
+      `${label}: Sets/Pairs popover had overflow content but failed to scroll!`,
+    );
+  }
+  assert.equal(
+    Math.round(pairsMetrics.camHandOverlapPx2),
+    0,
+    `${label}: camera-view-btn overlapped foreground hand cards by ${pairsMetrics.camHandOverlapPx2.toFixed(1)}px²!`,
+  );
+
   // Also check Log popover unobstructed hand view
   await page.locator('[data-testid="console-log"]').click();
   const logPopover = page.locator('[data-testid="table-log-popover"]');
@@ -985,8 +1047,17 @@ async function runE2E() {
     });
     await portraitPage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Deal Hearts directly from upright StartScreenHub blade (4P, 13 cards -> 2-Tier Stepped Parlor Rack on 390x844!)
+    // Open upfront Match Setup from upright StartScreenHub blade, verify mode + 8 character cards, then Deal Hearts!
     await portraitPage.locator('[data-testid="lobby-game-hearts"]').click();
+    await portraitPage.locator('[data-testid="pregame-setup-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+    await portraitPage.waitForTimeout(180);
+    const pregamePortraitCount = await portraitPage
+      .locator('[data-testid^="pregame-partner-"]')
+      .count();
+    assert.equal(pregamePortraitCount, 8, 'Pre-game setup must display all 8 opponent characters upfront!');
+    await assertV2DesignAndBudgets(portraitPage, '03b-pregame-setup-portrait-390x844', { isMobile: true });
+    await capture(portraitPage, '03b-pregame-setup-portrait-390x844.png');
+    await portraitPage.locator('[data-testid="pregame-deal-btn"]').click();
     await portraitPage.waitForFunction(
       () => document.getElementById('app')?.getAttribute('data-mode') === 'table',
       null,
@@ -1286,9 +1357,21 @@ async function runE2E() {
     await assertV2DesignAndBudgets(desktopPage, '06-start-screen-desktop-1280x800', { isMobile: false });
     await capture(desktopPage, '06-start-screen-desktop-1280x800.png');
 
-    // Verify StartScreenHub deals ALL 6 games cleanly from its 6 upright bookcloth blades!
+    // Verify StartScreenHub opens upfront Match Setup & deals ALL 6 games cleanly (with Classic War defaulting to true Face-Down Decks)!
     for (const gid of ['classic_war', 'crazy_eights', 'old_maid', 'gin_rummy', 'hearts', 'go_fish']) {
       await desktopPage.locator(`[data-testid="lobby-game-${gid}"]`).click();
+      await desktopPage.locator('[data-testid="pregame-setup-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+      if (gid === 'classic_war') {
+        const classicSelected = await desktopPage
+          .locator('[data-testid="pregame-variant-classic"]')
+          .evaluate((el) => el.classList.contains('is-selected'));
+        assert.equal(
+          classicSelected,
+          true,
+          'Classic War pre-game setup must default to Classic Face-Down War (never Tactical 3-Card)!',
+        );
+      }
+      await desktopPage.locator('[data-testid="pregame-deal-btn"]').click();
       await desktopPage.waitForFunction(
         (expected) =>
           document.getElementById('app')?.getAttribute('data-mode') === 'table' &&
@@ -1296,6 +1379,25 @@ async function runE2E() {
         gid,
         { timeout: 10000 },
       );
+      if (gid === 'classic_war') {
+        const warCheck = await desktopPage.evaluate(() => {
+          const vis = window.__CLASSICS_APP__?.getVisualState();
+          return {
+            faceDown: vis?.humanHand?.[0]?.faceDown,
+            rivalHandCount: vis?.rivals?.[0]?.handCount,
+            handScreenBoundsLen: window.__CLASSICS_APP__?.getHandCardScreenBounds?.().length ?? -1,
+            hasShuffleBtn: Boolean(document.querySelector('[data-testid="war-shuffle-deck"]')),
+          };
+        });
+        assert.equal(warCheck.faceDown, true, 'Classic War default deal must keep top card strictly face-down');
+        assert.equal(warCheck.rivalHandCount, 0, 'Classic War default deal must have 0 floating CPU hand fan cards');
+        assert.equal(warCheck.handScreenBoundsLen, 0, 'Classic War default deal must render cards in 3D table deck, not floating mid-air hand');
+        assert.equal(warCheck.hasShuffleBtn, true, 'Classic War must provide tactile Shuffle Deck button');
+        await desktopPage.locator('[data-testid="war-shuffle-deck"]').click();
+        await desktopPage.waitForTimeout(120);
+        await desktopPage.locator('[data-testid="console-primary-cta"]').click();
+        await desktopPage.waitForTimeout(220);
+      }
       if (gid !== 'go_fish') {
         await desktopPage.locator('[data-testid="pin-home"]').click();
         await desktopPage.waitForFunction(
@@ -1334,7 +1436,10 @@ async function runE2E() {
     await desktopPage.waitForFunction(() => {
       const pill = document.querySelector('[data-testid="turn-whisper-pill"]');
       const cta = document.querySelector('[data-testid="console-primary-cta"]')?.textContent || '';
-      return Boolean(pill?.getAttribute('data-preview-action')) && cta.includes('Ask');
+      return (
+        Boolean(pill?.getAttribute('data-preview-action')) &&
+        (cta.includes('Ask') || cta.includes('Lay') || cta.includes('Cap'))
+      );
     });
 
     // Drag card 0 horizontally across siblings to slot 3 and release inside hand band
@@ -1967,8 +2072,10 @@ async function runE2E() {
     await offlinePage.locator('[data-testid="close-folio-btn"]').click();
     await offlinePage.waitForTimeout(160);
 
-    // Deal Go Fish directly from StartScreenHub blade while offline!
+    // Open Match Setup & Deal Go Fish from StartScreenHub blade while completely offline!
     await offlinePage.locator('[data-testid="lobby-game-go_fish"]').click();
+    await offlinePage.locator('[data-testid="pregame-setup-modal"]').waitFor({ state: 'visible', timeout: 5000 });
+    await offlinePage.locator('[data-testid="pregame-deal-btn"]').click();
     await offlinePage.waitForFunction(
       () => document.getElementById('app')?.getAttribute('data-mode') === 'table',
       null,

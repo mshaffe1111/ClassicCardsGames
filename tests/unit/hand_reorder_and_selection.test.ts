@@ -533,8 +533,9 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
       'You',
     );
     const loneId = classicWar.getVisualState().humanHand[0].card.id;
+    expect(classicWar.getVisualState().humanHand[0].faceDown).toBe(true);
     expect(classicWar.reorderHandCard(loneId, 5)).toEqual([loneId]);
-    expect(classicWar.selectHandCard(loneId)?.actionLabel).toMatch(/^Play /);
+    expect(classicWar.selectHandCard(loneId)?.actionLabel).toMatch(/^(Flip|Play) /);
 
     const warInt = (classicWar as unknown as { warState: WarState }).warState;
     warInt.players[0].reserve = [];

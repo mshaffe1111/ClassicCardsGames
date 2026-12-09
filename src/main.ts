@@ -57,6 +57,7 @@ import {
   renderParlorFolioModal,
   renderParlorTableChrome,
   renderPostHandParchmentLedger,
+  renderPregameSetupModal,
   renderStartScreenHub,
   type FolioTabId,
   type PostHandLedgerHandle,
@@ -674,7 +675,12 @@ class ClassicsApp {
     override?: Partial<ClubTableConfig>,
   ): Promise<void> {
     const def = getGameDef(gameId);
-    const defaultVariant = getVariantsForGame(gameId)[0].id;
+    const variants = getVariantsForGame(gameId);
+    const defaultVariant = variants[0].id;
+    const validCurrent =
+      gameId === this.config.gameId && variants.some((v) => v.id === this.config.variantId)
+        ? this.config.variantId
+        : defaultVariant;
     const nextCount = def.supportedPlayerCounts.includes(this.config.playerCount)
       ? this.config.playerCount
       : def.supportedPlayerCounts[0];
@@ -682,7 +688,7 @@ class ClassicsApp {
     const merged: ClubTableConfig = {
       ...this.config,
       gameId,
-      variantId: gameId === this.config.gameId ? this.config.variantId : defaultVariant,
+      variantId: validCurrent,
       playerCount: nextCount,
       isDailyChallenge: false,
       seed: undefined,
@@ -815,6 +821,7 @@ class ClassicsApp {
       this.mode !== 'table' ||
       !this.controller ||
       this.isFolioOpen ||
+      this.activePopover !== null ||
       this.isResolving ||
       this.controller.isRoundOrMatchOver() ||
       this.controller.isCpuTurn()
@@ -832,6 +839,7 @@ class ClassicsApp {
         this.mode !== 'table' ||
         !this.controller ||
         this.isFolioOpen ||
+        this.activePopover !== null ||
         this.isResolving ||
         this.controller.isRoundOrMatchOver() ||
         this.controller.isCpuTurn()
@@ -1446,6 +1454,8 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handleGoFishHumanReply() ?? null),
         onGoFishSlamMeld: (rk) =>
           void this.handleUserResult(this.controller?.handleGoFishSlamMeld(rk) ?? null),
+        onWarShuffleDeck: () =>
+          void this.handleUserResult(this.controller?.handleWarShuffleDeck() ?? null),
         onCycleCameraView: () => {
           void this.audioEngine.play('ui_click');
           const nextMode = this.tableStage.cycleCameraMode();
@@ -1472,7 +1482,7 @@ class ClassicsApp {
         {
           onSelectGame: (gameId) => {
             void this.audioEngine.play('leather_box_open');
-            void this.startGameById(gameId);
+            this.openPregameSetup(gameId);
           },
           onOpenFolio: (tab) => {
             void this.audioEngine.play('ui_click');
@@ -1628,6 +1638,44 @@ class ClassicsApp {
   private handleUpdateAudio(patch: Partial<ExtendedSaveState['audio']>): void {
     this.save = updateSaveAudio(patch);
     this.audioEngine.applySettings(this.save.audio);
+  }
+
+  private openPregameSetup(gameId: GameId): void {
+    const def = getGameDef(gameId);
+    const variants = getVariantsForGame(gameId);
+    const validVariant =
+      gameId === this.config.gameId && variants.some((v) => v.id === this.config.variantId)
+        ? this.config.variantId
+        : variants[0].id;
+    const nextCount = def.supportedPlayerCounts.includes(this.config.playerCount)
+      ? this.config.playerCount
+      : def.supportedPlayerCounts[0];
+
+    this.config = {
+      ...this.config,
+      gameId,
+      variantId: validVariant,
+      playerCount: nextCount,
+      opponents: [...this.partnerLineup],
+      isDailyChallenge: false,
+      seed: undefined,
+    };
+    this.isFolioOpen = true;
+    this.stagedFolioConfig = null;
+
+    renderPregameSetupModal(this.modalRoot, {
+      getConfig: () => this.config,
+      audioEngine: this.audioEngine,
+      onUpdateConfig: (patch) => this.handleUpdateConfig(patch),
+      onDeal: () => {
+        this.isFolioOpen = false;
+        void this.startGameById(this.config.gameId);
+      },
+      onCancel: () => {
+        this.isFolioOpen = false;
+        this.renderScreen();
+      },
+    });
   }
 
   private openParlorFolio(initialTab: FolioTabId): void {

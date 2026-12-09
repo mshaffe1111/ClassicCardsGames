@@ -94,12 +94,12 @@ interface CharacterVoiceBank {
 const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
   mochi: {
     thinkingHeavy: [
-      'Hold up, hold up—let me count these real quick...',
-      'Ooh, wait a second, two plays here look juicy...',
-      'Hang on, don’t rush me, this card changes everything...',
-      'Wait—did you leave that open on purpose?',
-      'Hmm... play it safe or go for the throat?',
-      'One sec, my whiskers are twitching on this one...',
+      'Hold up, hold up—let me count these real quick.',
+      'Ooh, wait a second, two plays here look juicy!',
+      'Hang on, don’t rush me—this card changes everything.',
+      'Wait—did you leave that opening on purpose?',
+      'Hmm, play it safe or go straight for the lead?',
+      'One sec—my whiskers are twitching on this one!',
     ],
     selfInsights: {
       go_fish: [
@@ -214,12 +214,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   barnaby: {
     thinkingHeavy: [
-      'Steady on the helm... let me check the trim of this hand...',
-      'Hold fast a moment—parting with royalty goes against my grain...',
-      'Hmm... heavy weather ahead if I misjudge that suit...',
-      'Let an old skipper take his bearings before committing...',
-      'Wait now... count the high honors already past the bow...',
-      'Easy, easy... there’s a reef hidden under that discard...',
+      'Steady on the helm—let me check the trim of this hand.',
+      'Hold fast a moment; parting with royalty goes against my grain.',
+      'Hmm, heavy weather ahead if I misjudge this turn.',
+      'Let an old skipper take his bearings before committing.',
+      'Wait now—let me count the high honors already played.',
+      'Easy, easy—there’s a hidden reef in these waters if I rush.',
     ],
     selfInsights: {
       go_fish: [
@@ -334,12 +334,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   vesper: {
     thinkingHeavy: [
-      'Now hold on... that discard was slightly too generous...',
-      'Hmm. Let me trace what you didn’t pick up two turns back...',
-      'Wait just a heartbeat—there’s a cleaner knife-twist here...',
-      'Interesting. Either you’re Setting a trap, or walking straight into mine...',
-      'Patience... let’s count which outs are actually still breathing...',
-      'Don’t flatter yourself, I’m merely deciding how painfully to win this...',
+      'Now hold on—that last move of yours was slightly too generous.',
+      'Hmm. Let me trace back what you hesitated on two turns ago.',
+      'Wait just a heartbeat—there’s a cleaner knife-twist here.',
+      'Interesting. Either you’re setting a trap, or walking straight into mine.',
+      'Patience—let’s count which high cards are still breathing.',
+      'Don’t flatter yourself; I’m merely deciding how decisively to win this.',
     ],
     selfInsights: {
       go_fish: [
@@ -378,7 +378,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Calculating your escape routes? Spoiler: I closed two of them last turn.',
       'If you stare at those cards any harder, the ink might confess on your behalf.',
       'Do let us know when the committee inside your head reaches a verdict.',
-      'A long pause usually means either a brilliant trap or twelve points of unmelded misery.',
+      'A long pause usually means either a brilliant trap or a very awkward hand.',
       'Careful—hesitating that long tells me almost as much as flipping your hand face-up.',
     ],
     swaggerOpeners: [
@@ -430,7 +430,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     tacticalClosers: [
       'your move—choose which mistake hurts least.',
       'let’s see whether your poker face holds.',
-      'every discard writes a confession.',
+      'every hesitation writes a confession.',
       'step carefully; the baize is thin there.',
       'do show me how you wiggle out of that.',
       'the arithmetic is narrowing nicely.',
@@ -442,7 +442,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Deal cleanly, watch everyone’s eyes on the first sort—the tells start before Turn One.',
       ],
       gin_undercut_shock: [
-        'Undercut?! You were sitting on THAT deadwood the entire time?! Well... devil take the odds.',
+        'Undercut?! You were sitting on THAT deadwood the entire time?! Well—devil take the odds.',
         'Caught greedy hunting Gin—tip of the hat, you ambushed me fair and square.',
       ],
       hearts_queen_dumped_on_human: [
@@ -454,12 +454,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   pip: {
     thinkingHeavy: [
-      'One moment—recomputing hypergeometric posterior across unseen outs...',
-      'Wait... three cards of that suit dead, leaving nine permutations...',
-      'Hold on, the expected-value delta between these two discards is 0.4 points...',
-      'Hmm... adjusting spectacles—that public pickup shifts the distribution...',
-      'Let me verify the remaining rank parity before committing...',
-      'Fascinating edge case... give me half a second to audit the count...',
+      'One moment—recomputing the posterior odds across unseen cards.',
+      'Wait—three key ranks accounted for, leaving nine clean permutations.',
+      'Hold on, the expected-value margin between these two lines is razor-thin.',
+      'Hmm—adjusting spectacles; that last play shifts the distribution.',
+      'Let me verify the remaining rank parity before committing.',
+      'Fascinating edge case—give me half a second to audit the count.',
     ],
     selfInsights: {
       go_fish: [
@@ -496,8 +496,8 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     slowPlayNeedles: [
       'There are at most eleven legal branches from your seat—surely we needn’t brute-force all of them manually?',
       'Statistically, staring for twelve seconds rarely alters the pips printed on the cardstock.',
-      'May I lend you an abacus, or are we waiting for continental drift to sort your melds?',
-      'Fascinating latency. Either a complex two-way pivot, or acute deadwood paralysis.',
+      'May I lend you an abacus, or are we waiting for continental drift to sort your hand?',
+      'Fascinating latency. Either a complex two-way pivot, or acute decision paralysis.',
       'At this cadence, our confidence interval for finishing before tea approaches zero.',
       'Tip of the spectacles: when two plays tie within half a point, pick the higher rank and breathe.',
     ],
@@ -524,10 +524,10 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     tacticalOpeners: [
       'Updating the public count:',
       'By strict elimination,',
-      'Trimming deadwood inefficiency—',
+      'Trimming tactical inefficiency—',
       'Per optimal parlor theorem:',
       'Balancing risk against unseen outs—',
-      'Cross-referencing the discard history:',
+      'Cross-referencing the table history:',
       'Maintaining positional discipline—',
       'The numbers dictate one clear line:',
     ],
@@ -570,12 +570,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   aldous: {
     thinkingHeavy: [
-      'Easy now... haste has ruined finer hands than this...',
-      'Give me a quiet moment to weigh the undercut risk...',
-      'Hmm... four unseen cards could still punish an eager play here...',
-      'No rush at my age—let me read the grain of this discard pile...',
-      'Wait... let’s be quite sure we aren’t feeding a run across the felt...',
-      'Steady, steady... measure twice, lay pasteboard once...',
+      'Easy now—haste has ruined finer hands than this.',
+      'Give me a quiet moment to weigh the downside risk.',
+      'Hmm—four unseen cards could still punish an eager play here.',
+      'No rush at my age; let me read the grain of this table.',
+      'Wait—let’s be quite sure we aren’t handing a gift across the felt.',
+      'Steady, steady—measure twice, lay pasteboard once.',
     ],
     selfInsights: {
       go_fish: [
@@ -686,12 +686,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   bramwell: {
     thinkingHeavy: [
-      'Hold on... splitting a good pair feels terribly wrong here...',
-      'Wait a tick—let me check my suit stacks before pulling one loose...',
-      'Hmm... two pairs in the larder, hate to break either of ’em...',
-      'Steady, steward... count what’s already buried in the discards...',
-      'Give me a second—this hand wants tidy shelves, not guesswork...',
-      'Wait now... if I break this pair, watch me draw the third one next turn!',
+      'Hold on—breaking up a tidy hand feels terribly wrong here.',
+      'Wait a tick—let me check my stacks before pulling one loose.',
+      'Hmm, two neat pairs in the larder; hate to disturb either of ’em.',
+      'Steady, steward—count what’s already shown on the table.',
+      'Give me a second—this hand wants tidy shelves, not guesswork.',
+      'Wait now—let me square these ranks properly before choosing.',
     ],
     selfInsights: {
       go_fish: [
@@ -802,12 +802,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   rocco: {
     thinkingHeavy: [
-      'Hold your horses... there’s an angle here if my nerve holds...',
-      'Wait a sec—ten-card swing if I play this dirty...',
-      'Hmm... pay back that last steal now, or load the cannon one more turn?',
-      'Hang on, don’t rush a guy when the pot’s getting spicy...',
-      'Let me squint at your stack... yeah, you’re sweating one suit in particular...',
-      'Easy... hero play or smart play? Aw, who am I kidding, let me check the hero line...',
+      'Hold your horses—there’s an angle here if my nerve holds.',
+      'Wait a sec—big swing on the table if I play this sharp.',
+      'Hmm, pay back that last steal now, or load the cannon one more turn?',
+      'Hang on, don’t rush a guy when the table’s getting spicy.',
+      'Let me squint at your stack—yeah, you’re sweating one card in particular.',
+      'Easy—hero play or smart play? Aw, let me check the hero line!',
     ],
     selfInsights: {
       go_fish: [
@@ -891,7 +891,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'you just moved to top of my payback list!',
       'enjoy the loan—interest comes due next turn.',
       'can’t hit the Moon without eating gravel sometimes.',
-      'don’t blink, I’ve still got an Eight or two tucked.',
+      'don’t blink, I’ve still got an ace up my vest sleeve.',
       'alright, gloves are off now, friend.',
       'fair mugging—now watch the counterpunch!',
     ],
@@ -914,7 +914,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Ledger balanced, pal—nobody picks Rocco’s pocket for free!',
       ],
       hearts_moon_threat: [
-        'All the Hearts landing on my side of the table? Funny thing... maybe I WANT ’em all tonight!',
+        'All the Hearts landing on my side of the table? Funny thing—maybe I WANT ’em all tonight!',
         'Careful, table—let me scoop two more tricks and all three of you eat twenty-six!',
       ],
     },
@@ -922,12 +922,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
 
   clover: {
     thinkingHeavy: [
-      'Oh, hang on just a second... let me trace back what was said early on...',
-      'Hmm... wait now, you passed three cards left, and two were high...',
-      'Give me a quiet beat—the whole puzzle just clicked together...',
-      'Careful, Clover... don’t rush the closing play when the deck’s this thin...',
-      'Let me double-check the middle ranks... one of them hasn’t shown all morning...',
-      'Ooh, close call here—let me look twice at both ends of my fan...',
+      'Oh, hang on just a second—let me trace back what was played early on.',
+      'Hmm, wait now—your last two moves just gave away a big clue.',
+      'Give me a quiet beat—the whole puzzle just clicked together.',
+      'Careful, Clover—don’t rush the closing play when the cards run thin.',
+      'Let me double-check the middle ranks; one hasn’t shown all morning.',
+      'Ooh, close call here—let me look twice at both ends of my fan.',
     ],
     selfInsights: {
       go_fish: [
@@ -964,7 +964,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     slowPlayNeedles: [
       'Kettle’s going to whistle a second time before that card leaves your fingers, neighbor!',
       'Take a sip and trust your first instinct—usually the card your thumb touched first was right.',
-      'Oh my, that’s a deep frown! Did someone pass you the Queen of Spades?',
+      'Oh my, that’s a deep frown! Holding a tricky card down there, neighbor?',
       'No hurry at the kitchen table, though the scones are getting cool while you ponder!',
       'You’ve counted that fan left-to-right three times now—I’m taking notes!',
       'Whenever you pause this long, I start bracing for a very sneaky play.',
@@ -1088,7 +1088,7 @@ const CROSS_TABLE_EXCHANGES: readonly CrossTablePairScript[] = [
     attacker: 'pip',
     defender: 'bramwell',
     triggers: ['gofish_book_slammed', 'c8_wild_suit_shift', 'oldmaid_pair_relief', 'winning_gloating'],
-    primaryLine: (t) => `Clinging to unmelded pairs cost you 3.8 expected points on that sequence, ${t}.`,
+    primaryLine: (t) => `Guarding every pair like heirloom silver cost you 3.8 expected points there, ${t}.`,
     replyLine: (a) => `Keep your decimals, ${a}—my pairs keep the pantry warm!`,
   },
   {
@@ -1123,14 +1123,14 @@ const CROSS_TABLE_EXCHANGES: readonly CrossTablePairScript[] = [
     attacker: '*',
     defender: '*',
     triggers: ['hearts_moon_threat'],
-    primaryLine: (t) => `Nobody’s stopped my Hearts yet, ${t}... care to donate the rest?`,
+    primaryLine: (t) => `Nobody’s stopped my Hearts yet, ${t}—care to donate the rest?`,
     replyLine: (a) => `Wake up, table—somebody take a cheap Heart before ${a} runs all twenty-six!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['oldmaid_pluck_suspense'],
-    primaryLine: (t) => `Hold that fan steady, ${t}—let’s see what you’re hiding on the end...`,
+    primaryLine: (t) => `Hold that fan steady, ${t}—let’s see what you’re hiding on the end!`,
     replyLine: (a) => `Pick whichever you please, ${a}. Every one of ’em’s harmless—probably!`,
   },
 ];
