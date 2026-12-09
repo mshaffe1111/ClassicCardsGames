@@ -1,0 +1,7 @@
+DO NOT OVERWRITE!
+All files in public/art/crest-the-classics.png, public/art/mascots/*.png,
+public/art/mascots/full_seated/*.webp, public/art/mascots/seated/*.webp, public/art/worlds/*.png,
+public/art/backdrops/*.jpg, public/art/backdrops/*.webp,
+public/art/decks/*.png, and public/art/decks/hoyle_heritage/*.webp
+are curated Ultra-HD studio illustrations installed by the Executive Producer.
+Never run blender/render_2d_art.py or procedural scripts over these paths.

@@ -1,0 +1,3 @@
+DO NOT OVERWRITE!
+All PBR texture sets in public/textures/ (walnut_wood, antique_brass, card_linen, felt_baize)
+are curated 1K PBR diffuse + normal + roughness sets installed by the Executive Producer.

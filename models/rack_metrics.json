@@ -1,0 +1,10 @@
+{
+  "channelY": 0.013,
+  "channelZ": 0.015,
+  "tiltRad": 0.383972,
+  "usableWidth": 0.76,
+  "cardWidth": 0.064,
+  "cardHeight": 0.09,
+  "maxNominalSlots": 9,
+  "defaultPitch": 0.074
+}
