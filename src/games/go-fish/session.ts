@@ -23,6 +23,7 @@ import {
   cloneGameState,
   createInitialGameState,
   getCapableRanks,
+  recoverGoFishStuckState,
 } from './rules';
 
 interface UndoSnapshot {
@@ -345,6 +346,20 @@ export class GoFishSession {
     const newEvents = this.state.history.slice(prevSeq);
     this.notify(newEvents);
     return { action, newEvents, state: this.state };
+  }
+
+  recoverStuckCpuTurn(): SessionStepResult {
+    const active = this.getActivePlayer();
+    const prevSeq = this.state.history.length;
+    this.state = recoverGoFishStuckState(this.state);
+    this.syncCpuMemories();
+    const newEvents = this.state.history.slice(prevSeq);
+    this.notify(newEvents);
+    return {
+      action: { type: 'DRAW_POND', actorId: active?.id ?? 'cpu-1' },
+      newEvents,
+      state: this.state,
+    };
   }
 
   startNextHand(): SessionStepResult {

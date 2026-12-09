@@ -2414,7 +2414,37 @@ async function runE2E() {
     const offlineCard = await findProjectedTarget(offlinePage, 'hand_card');
     assert.ok(offlineCard, 'Cold-offline Go Fish: missing 3D hand card');
     await offlinePage.mouse.click(offlineCard.x, offlineCard.y);
-    await offlinePage.waitForTimeout(260);
+    await offlinePage.waitForTimeout(140);
+    // 1-tap ask on East rival's nameplate medallion after staging 3D hand card, then verify full CPU deliberation completes back to human control!
+    await offlinePage.locator('[data-testid="seat-medallion-east"]').click();
+    await offlinePage.waitForTimeout(220);
+    const pondClickableAfterAsk = await offlinePage.evaluate(
+      () => Boolean(window.__CLASSICS_APP__?.getVisualState()?.pond.isClickable),
+    );
+    if (pondClickableAfterAsk) {
+      const pondTarget = await findProjectedTarget(offlinePage, 'pond');
+      if (pondTarget) {
+        await offlinePage.mouse.click(pondTarget.x, pondTarget.y);
+      } else {
+        await offlinePage.locator('[data-testid="sr-pond"]').click();
+      }
+    }
+    await offlinePage.waitForFunction(
+      () => {
+        const vis = window.__CLASSICS_APP__?.getVisualState();
+        if (!vis) return false;
+        if (vis.phase === 'hand_over' || vis.phase === 'match_over') return true;
+        const pillText =
+          document.querySelector('[data-testid="turn-whisper-pill"]')?.textContent || '';
+        return (
+          vis.isHumanTurn &&
+          !pillText.includes('studying their cards') &&
+          !pillText.includes('considering the table')
+        );
+      },
+      null,
+      { timeout: 14000 },
+    );
     await assertV2DesignAndBudgets(offlinePage, '25-cold-offline-gofish-match', { isMobile: false });
 
     assert.deepEqual(

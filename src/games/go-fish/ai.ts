@@ -646,11 +646,13 @@ export function chooseCpuAction(
     return { type: 'DRAW_POND', actorId: view.myPlayerId };
   }
 
-  // Check Cap 4th opportunity in Club Rules
+  const candidates = evaluatePublicAskCandidates(view, memory);
+
+  // Check Cap 4th opportunity in Club Rules (mandatory fallback if no valid ASK target exists!)
   const capableRanks = getCapableRanksFromPublicView(view);
   if (capableRanks.length > 0) {
     const takeCap =
-      memory.difficulty !== 'relaxed' || rng.next() < 0.7;
+      candidates.length === 0 || memory.difficulty !== 'relaxed' || rng.next() < 0.7;
     if (takeCap) {
       // Pick highest value cap
       const bestCapRank = [...capableRanks].sort(
@@ -664,9 +666,19 @@ export function chooseCpuAction(
     }
   }
 
-  const candidates = evaluatePublicAskCandidates(view, memory);
   if (candidates.length === 0) {
-    throw new Error(`CPU ${view.myPlayerId} has no valid ASK candidates in phase ${view.phase}`);
+    if (view.pondCount > 0) {
+      return { type: 'DRAW_POND', actorId: view.myPlayerId };
+    }
+    const fallbackTarget = view.players.find((p) => p.id !== view.myPlayerId);
+    const fallbackRank = view.myHand[0]?.rank ?? 14;
+    return {
+      type: 'ASK',
+      actorId: view.myPlayerId,
+      targetId: fallbackTarget?.id ?? 'human',
+      rank: fallbackRank,
+      callHook: false,
+    };
   }
 
   const me = view.players.find((p) => p.id === view.myPlayerId);

@@ -68,6 +68,7 @@ export interface ParlorTableChromeCallbacks {
   onPassEnvelope: () => void;
   onHoldAndPass?: () => void;
   onLayOldMaidPairs?: () => void;
+  onMixOldMaidHand?: () => void;
   onGoFishReply?: () => void;
   onGoFishSlamMeld?: (rank?: Rank) => void;
   onWarShuffleDeck?: () => void;
@@ -1102,6 +1103,8 @@ export function renderParlorTableChrome(
     : '';
 
   const showMixHandChip = visual.gameId === 'old_maid';
+  const canMixHandLive =
+    visual.gameId === 'old_maid' && visual.phase === 'playing' && visual.humanHand.length > 1;
   const mixHandHtml = showMixHandChip
     ? `
       <button
@@ -1109,7 +1112,7 @@ export function renderParlorTableChrome(
         class="console-tactical-chip console-tactical-chip--mix"
         data-console-mix="1"
         data-testid="console-mix-hand"
-        ${visual.coin.enabled ? '' : 'disabled'}
+        ${canMixHandLive ? '' : 'disabled'}
         aria-label="Mix Your Hand Defensively"
       >
         <span>Mix Hand</span>
@@ -1953,7 +1956,7 @@ export function renderParlorTableChrome(
     ?.addEventListener('click', callbacks.onToggleLogPopover);
   uiRoot
     .querySelector('[data-console-mix]')
-    ?.addEventListener('click', callbacks.onPrimaryCoin);
+    ?.addEventListener('click', () => (callbacks.onMixOldMaidHand ?? callbacks.onPrimaryCoin)());
   uiRoot
     .querySelector('[data-war-shuffle]')
     ?.addEventListener('click', () => callbacks.onWarShuffleDeck?.());

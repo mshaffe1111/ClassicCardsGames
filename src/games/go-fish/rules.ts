@@ -718,9 +718,27 @@ export function maybeGenerateCpuRackTell(
 }
 
 function advanceTurn(state: GameState): void {
-  state.activePlayerIndex = (state.activePlayerIndex + 1) % state.players.length;
-  state.turnNumber += 1;
-  state.phase = 'awaiting_ask';
+  if (shouldTerminateHand(state)) {
+    finalizeHandTermination(state);
+    return;
+  }
+  const n = state.players.length;
+  for (let offset = 1; offset <= n; offset += 1) {
+    const candIdx = (state.activePlayerIndex + offset) % n;
+    const cand = state.players[candIdx];
+    if (cand.hand.length === 0 && state.pond.length > 0) {
+      if (executeRecursiveRefill(state, cand, state.config.rulePreset === 'club')) {
+        return;
+      }
+    }
+    if (cand.hand.length > 0) {
+      state.activePlayerIndex = candIdx;
+      state.turnNumber += 1;
+      state.phase = 'awaiting_ask';
+      return;
+    }
+  }
+  finalizeHandTermination(state);
 }
 
 function finishPondDraw(
@@ -1063,7 +1081,11 @@ export function applyGoFishAction(
   }
 
   if (action.type === 'DRAW_POND') {
-    if (state.phase !== 'awaiting_pond_tap') {
+    const isEmergencyAskFallback =
+      state.phase === 'awaiting_ask' &&
+      (activePlayer.hand.length === 0 ||
+        !state.players.some((p) => p.id !== activePlayer.id && p.hand.length > 0));
+    if (state.phase !== 'awaiting_pond_tap' && !isEmergencyAskFallback) {
       throw new Error(`Cannot DRAW_POND while phase is ${state.phase}`);
     }
     finishPondDraw(state, activePlayer, localRng, undefined, action.pondIndex);
@@ -1361,5 +1383,70 @@ export function applyGoFishAction(
   finishPondDraw(state, activePlayer, localRng, hookMissNote);
   state.seedState = localRng.getState();
   assertScoreReconciliation(state.players);
+  return state;
+}
+
+/**
+ * Fail-safe recovery transition if a CPU turn ever encounters an unexpected empty-hand / no-opponent state.
+ * Guarantees forward progress (refill, pond draw, turn advance, or clean hand termination) without throwing.
+ */
+export function recoverGoFishStuckState(prevState: GameState): GameState {
+  const state = cloneGameState(prevState);
+  if (state.phase === 'hand_over' || state.phase === 'match_over') {
+    return state;
+  }
+  const localRng = mulberry32(state.seedState || 1);
+  const isClub = state.config.rulePreset === 'club';
+  if (shouldTerminateHand(state)) {
+    finalizeHandTermination(state);
+    state.seedState = localRng.getState();
+    return state;
+  }
+  const active = state.players[state.activePlayerIndex];
+  if (!active) {
+    finalizeHandTermination(state);
+    return state;
+  }
+  if (state.phase === 'awaiting_pond_tap') {
+    finishPondDraw(state, active, localRng);
+    state.seedState = localRng.getState();
+    return state;
+  }
+  if (active.hand.length === 0) {
+    if (state.pond.length > 0 && executeRecursiveRefill(state, active, isClub)) {
+      state.seedState = localRng.getState();
+      return state;
+    }
+    if (active.hand.length === 0) {
+      finalizeHandTermination(state);
+      state.seedState = localRng.getState();
+      return state;
+    }
+  }
+  const capable = getCapableRanks(state, active.id);
+  if (isClub && capable.length > 0) {
+    return applyGoFishAction(state, {
+      type: 'CAP_FOURTH',
+      actorId: active.id,
+      rank: capable[0],
+    });
+  }
+  const opp = state.players.find((p) => p.id !== active.id && p.hand.length > 0);
+  if (opp && active.hand.length > 0) {
+    return applyGoFishAction(state, {
+      type: 'ASK',
+      actorId: active.id,
+      targetId: opp.id,
+      rank: active.hand[0].rank,
+      callHook: false,
+    });
+  }
+  if (state.pond.length > 0) {
+    finishPondDraw(state, active, localRng);
+    state.seedState = localRng.getState();
+    return state;
+  }
+  finalizeHandTermination(state);
+  state.seedState = localRng.getState();
   return state;
 }

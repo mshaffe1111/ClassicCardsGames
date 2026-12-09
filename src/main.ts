@@ -231,6 +231,9 @@ class ClassicsApp {
   private isResolving = false;
   private cpuLoopActive = false;
   private cpuLoopOwnerToken = 0;
+  private lastCpuProgressAtMs = 0;
+  private cpuWatchdogTimer: ReturnType<typeof setTimeout> | null = null;
+  private cpuAutoKickTimer: ReturnType<typeof setTimeout> | null = null;
   private isFolioOpen = false;
   private runToken = 0;
   private recordedHandKeys = new Set<string>();
@@ -376,7 +379,17 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handlePassEnvelopeClick() ?? null),
         onDiegeticControlClick: (control: DiegeticControlHit) =>
           this.handleDiegeticControl(control),
-        onBaizeTapDuringCpuTurn: () => this.hastenActiveCpuBeat(),
+        onBaizeTapDuringCpuTurn: () => {
+          this.hastenActiveCpuBeat();
+          if (
+            this.mode === 'table' &&
+            !this.isFolioOpen &&
+            !this.cpuLoopActive &&
+            this.controller?.isCpuTurn()
+          ) {
+            void this.driveCpuTurnsIfNeeded(this.runToken);
+          }
+        },
       },
     );
 
@@ -404,6 +417,14 @@ class ClassicsApp {
     this.bindGlobalEvents();
     this.installWindowDebugApi();
     this.renderScreen();
+    if (
+      this.mode === 'table' &&
+      !this.isFolioOpen &&
+      !this.cpuLoopActive &&
+      this.controller?.isCpuTurn()
+    ) {
+      void this.driveCpuTurnsIfNeeded(this.runToken);
+    }
   }
 
   private persistTablePreferences(): void {
@@ -635,6 +656,26 @@ class ClassicsApp {
         if (this.mode === 'table') this.renderScreen();
       }
     });
+
+    document.addEventListener('visibilitychange', () => {
+      if (
+        !document.hidden &&
+        this.mode === 'table' &&
+        !this.isFolioOpen &&
+        this.controller?.isCpuTurn()
+      ) {
+        if (this.cpuLoopActive && this.activeCpuBeatWakeup) {
+          const elapsed = performance.now() - this.activeCpuBeatStartMs;
+          if (elapsed > 2200) {
+            const wake = this.activeCpuBeatWakeup;
+            this.activeCpuBeatWakeup = null;
+            wake();
+          }
+        } else if (!this.cpuLoopActive) {
+          void this.driveCpuTurnsIfNeeded(this.runToken);
+        }
+      }
+    });
   }
 
   private handleDiegeticControl(control: DiegeticControlHit): void {
@@ -655,13 +696,20 @@ class ClassicsApp {
     this.controller.cycleHandSort();
     void this.audioEngine.playSeatedCardAction('slide', 'south');
     this.renderScreen();
+    if (
+      this.mode === 'table' &&
+      !this.isFolioOpen &&
+      !this.cpuLoopActive &&
+      this.controller?.isCpuTurn()
+    ) {
+      void this.driveCpuTurnsIfNeeded(this.runToken);
+    }
   }
 
   private handleUndo(): void {
     if (!this.controller || !this.controller.canUndo()) return;
     this.runToken += 1;
-    this.isResolving = false;
-    this.cpuLoopActive = false;
+    this.cancelActiveCpuLoopAndDeliberation();
     this.activePopover = null;
     this.stagedHandCard = null;
     this.hoveredHandCard = null;
@@ -691,6 +739,14 @@ class ClassicsApp {
     this.activePopover = 'hint';
     void this.audioEngine.play('loupe_chime');
     this.renderScreen();
+    if (
+      this.mode === 'table' &&
+      !this.isFolioOpen &&
+      !this.cpuLoopActive &&
+      this.controller?.isCpuTurn()
+    ) {
+      void this.driveCpuTurnsIfNeeded(this.runToken);
+    }
   }
 
   private handleToggleLogPopover(): void {
@@ -702,6 +758,14 @@ class ClassicsApp {
       void this.audioEngine.play('scorepad_pencil');
     }
     this.renderScreen();
+    if (
+      this.mode === 'table' &&
+      !this.isFolioOpen &&
+      !this.cpuLoopActive &&
+      this.controller?.isCpuTurn()
+    ) {
+      void this.driveCpuTurnsIfNeeded(this.runToken);
+    }
   }
 
   private handleTogglePairsPopover(): void {
@@ -713,6 +777,14 @@ class ClassicsApp {
       void this.audioEngine.play('scorepad_pencil');
     }
     this.renderScreen();
+    if (
+      this.mode === 'table' &&
+      !this.isFolioOpen &&
+      !this.cpuLoopActive &&
+      this.controller?.isCpuTurn()
+    ) {
+      void this.driveCpuTurnsIfNeeded(this.runToken);
+    }
   }
 
   private async startGameById(
@@ -749,15 +821,7 @@ class ClassicsApp {
   private async startMatch(matchConfig: ClubTableConfig): Promise<void> {
     this.runToken += 1;
     const token = this.runToken;
-    this.cpuLoopActive = false;
-    this.cpuLoopOwnerToken = 0;
-    if (this.activeCpuBeatWakeup) {
-      const wake = this.activeCpuBeatWakeup;
-      this.activeCpuBeatWakeup = null;
-      wake();
-    }
-    this.isResolving = false;
-    this.cpuLoopActive = false;
+    this.cancelActiveCpuLoopAndDeliberation();
     this.isFolioOpen = false;
     this.postHandHandle = null;
     this.stagedFolioConfig = null;
@@ -898,12 +962,109 @@ class ClassicsApp {
     }, 12500);
   }
 
+  private clearCpuWatchdogTimer(): void {
+    if (this.cpuWatchdogTimer !== null) {
+      clearTimeout(this.cpuWatchdogTimer);
+      this.cpuWatchdogTimer = null;
+    }
+    if (this.cpuAutoKickTimer !== null) {
+      clearTimeout(this.cpuAutoKickTimer);
+      this.cpuAutoKickTimer = null;
+    }
+  }
+
+  private cancelActiveCpuLoopAndDeliberation(): void {
+    this.clearCpuWatchdogTimer();
+    this.cpuLoopActive = false;
+    this.cpuLoopOwnerToken = 0;
+    this.isResolving = false;
+    if (this.activeCpuBeatWakeup) {
+      const wake = this.activeCpuBeatWakeup;
+      this.activeCpuBeatWakeup = null;
+      wake();
+    }
+    this.controller?.setCpuDeliberationState(null);
+    this.controller?.setOldMaidProwlSlot(null);
+  }
+
+  private markCpuLoopProgress(): void {
+    this.lastCpuProgressAtMs = performance.now();
+    this.armCpuTurnWatchdog();
+  }
+
+  private armCpuTurnWatchdog(): void {
+    this.clearCpuWatchdogTimer();
+    if (
+      this.mode !== 'table' ||
+      this.isFolioOpen ||
+      !this.controller ||
+      this.controller.isRoundOrMatchOver() ||
+      !this.controller.isCpuTurn()
+    ) {
+      return;
+    }
+    const armedToken = this.runToken;
+    if (!this.cpuLoopActive) {
+      this.cpuAutoKickTimer = setTimeout(() => {
+        this.cpuAutoKickTimer = null;
+        if (
+          armedToken === this.runToken &&
+          this.mode === 'table' &&
+          !this.isFolioOpen &&
+          !this.cpuLoopActive &&
+          this.controller?.isCpuTurn()
+        ) {
+          void this.driveCpuTurnsIfNeeded(this.runToken);
+        }
+      }, 45);
+    }
+    if (this.lastCpuProgressAtMs <= 0) {
+      this.lastCpuProgressAtMs = performance.now();
+    }
+    this.cpuWatchdogTimer = setTimeout(() => {
+      this.cpuWatchdogTimer = null;
+      if (
+        armedToken !== this.runToken ||
+        this.mode !== 'table' ||
+        this.isFolioOpen ||
+        !this.controller ||
+        this.controller.isRoundOrMatchOver() ||
+        !this.controller.isCpuTurn()
+      ) {
+        return;
+      }
+      const idleMs = performance.now() - this.lastCpuProgressAtMs;
+      if (idleMs < 3100) {
+        this.armCpuTurnWatchdog();
+        return;
+      }
+      if (this.cpuLoopActive && this.activeCpuBeatWakeup) {
+        const wake = this.activeCpuBeatWakeup;
+        this.activeCpuBeatWakeup = null;
+        this.lastCpuProgressAtMs = performance.now();
+        wake();
+        this.armCpuTurnWatchdog();
+        return;
+      }
+      console.warn('[ClassicsApp] CPU turn watchdog triggered — forcing safe turn completion.');
+      this.cancelActiveCpuLoopAndDeliberation();
+      const cpuCompass = this.resolveActiveCpuCompass();
+      const recovered = this.controller.recoverStuckCpuTurnFallback();
+      this.playStepAudioAndFlight(recovered, cpuCompass);
+      this.renderScreen();
+      if (this.controller.isRoundOrMatchOver()) {
+        this.openPostHandCeremony();
+      } else if (this.controller.isCpuTurn()) {
+        void this.driveCpuTurnsIfNeeded(this.runToken);
+      }
+    }, 3400);
+  }
+
   private returnToLobby(): void {
     this.clearSlowPlayNeedleTimer();
     this.clearEphemeralChromeTimer();
     this.runToken += 1;
-    this.isResolving = false;
-    this.cpuLoopActive = false;
+    this.cancelActiveCpuLoopAndDeliberation();
     this.isFolioOpen = false;
     this.postHandHandle = null;
     this.stagedFolioConfig = null;
@@ -939,6 +1100,14 @@ class ClassicsApp {
       }
     }
     this.renderScreen();
+    if (
+      this.mode === 'table' &&
+      !this.isFolioOpen &&
+      !this.cpuLoopActive &&
+      this.controller?.isCpuTurn()
+    ) {
+      void this.driveCpuTurnsIfNeeded(this.runToken);
+    }
   }
 
   private async resolveCompletedTrickHoldIfNeeded(
@@ -1043,16 +1212,18 @@ class ClassicsApp {
       return;
     }
 
+    if (res.isPassiveDuringCpuTurn && this.cpuLoopActive && this.controller.isCpuTurn()) {
+      this.stagedHandCard = null;
+      this.hoveredHandCard = null;
+      this.tableStage.clearStagedHandCard();
+      this.playStepAudioAndFlight(res, 'south');
+      this.renderScreen();
+      return;
+    }
+
     this.runToken += 1;
     const token = this.runToken;
-    this.cpuLoopActive = false;
-    this.cpuLoopOwnerToken = 0;
-    if (this.activeCpuBeatWakeup) {
-      const wake = this.activeCpuBeatWakeup;
-      this.activeCpuBeatWakeup = null;
-      wake();
-    }
-    this.isResolving = false;
+    this.cancelActiveCpuLoopAndDeliberation();
     if (this.activePopover === 'hint') {
       this.activePopover = null;
     }
@@ -1200,100 +1371,134 @@ class ClassicsApp {
 
     this.cpuLoopActive = true;
     this.cpuLoopOwnerToken = token;
+    this.markCpuLoopProgress();
     try {
       // Give human player's own flight a clean beat to land before the first CPU wakes up!
       if (this.controller.isCpuTurn()) {
         this.isResolving = true;
-        await this.awaitCpuBeat(scaleMsByGamePace(340, this.save), token, 90);
+        const openingWaitMs = scaleMsByGamePace(this.controller.getRecommendedCpuPreLeadMs(), this.save);
+        await this.awaitCpuBeat(openingWaitMs, token, 90);
+        this.markCpuLoopProgress();
         if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
       }
 
+      let safetyIterations = 0;
       while (
         this.controller &&
         token === this.runToken &&
         !this.isFolioOpen &&
         this.controller.isCpuTurn()
       ) {
+        safetyIterations += 1;
+        if (safetyIterations > 96) {
+          console.warn('[ClassicsApp] CPU turn loop exceeded safety iteration bound — forcing recovery.');
+          this.controller.recoverStuckCpuTurnFallback();
+          break;
+        }
         this.isResolving = true;
         this.clearSlowPlayNeedleTimer();
-        // Beat 1: Human-like Decision Deliberation & Hesitation (snap on forced singletons; lean in, squint & scan cards on big moments!)
-        const activeCpuId = this.controller.getActiveCpuPlayerId() ?? null;
-        const drama = this.controller.evaluateActiveCpuDecisionDrama();
-        const omProwlTarget =
-          this.config.gameId === 'old_maid' ? this.controller.getOldMaidCpuPreviewTarget() : null;
-        if (drama.tier === 'big_decision' || (omProwlTarget && omProwlTarget.donorHandCount > 1)) {
-          if (omProwlTarget) {
-            const decoySlot =
-              omProwlTarget.donorHandCount > 1
-                ? (omProwlTarget.chosenSlot +
-                    Math.max(1, Math.floor(omProwlTarget.donorHandCount / 2))) %
-                  omProwlTarget.donorHandCount
-                : omProwlTarget.chosenSlot;
-            this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, decoySlot);
-          }
-          // Beat 1 showcases pure physical acting (head tilt down, brow furrow, thumbing 3D cards)
-          // without emitting a 0.3s throwaway text line that Beat 2 would immediately overwrite!
-          this.controller.setCpuDeliberationState(
-            activeCpuId,
-            drama.initialPosture,
-            drama.tier === 'big_decision',
-            false,
-          );
-          this.renderScreen();
-          const phase1Ms = Math.max(
-            180,
-            scaleMsByGamePace(Math.round(drama.thinkMs * drama.glanceUpSplitFrac), this.save),
-          );
-          await this.awaitCpuBeat(phase1Ms, token, 70);
-          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+        this.markCpuLoopProgress();
 
-          if (omProwlTarget) {
-            this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, omProwlTarget.chosenSlot);
-            void this.audioEngine.playSeatedCardAction('slide', this.resolveActiveCpuCompass());
+        let stepRes: StepExecutionResult;
+        const cpuCompass = this.resolveActiveCpuCompass();
+        try {
+          // Beat 1: Human-like Decision Deliberation & Hesitation (snap on forced singletons; lean in, squint & scan cards on big moments!)
+          const activeCpuId = this.controller.getActiveCpuPlayerId() ?? null;
+          const drama = this.controller.evaluateActiveCpuDecisionDrama();
+          const omProwlTarget =
+            this.config.gameId === 'old_maid' ? this.controller.getOldMaidCpuPreviewTarget() : null;
+          if (drama.tier === 'big_decision' || (omProwlTarget && omProwlTarget.donorHandCount > 1)) {
+            if (omProwlTarget) {
+              const decoySlot =
+                omProwlTarget.donorHandCount > 1
+                  ? (omProwlTarget.chosenSlot +
+                      Math.max(1, Math.floor(omProwlTarget.donorHandCount / 2))) %
+                    omProwlTarget.donorHandCount
+                  : omProwlTarget.chosenSlot;
+              this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, decoySlot);
+            }
+            // Beat 1 showcases pure physical acting (head tilt down, brow furrow, thumbing 3D cards)
+            // without emitting a 0.3s throwaway text line that Beat 2 would immediately overwrite!
+            this.controller.setCpuDeliberationState(
+              activeCpuId,
+              drama.initialPosture,
+              drama.tier === 'big_decision',
+              false,
+            );
+            this.renderScreen();
+            const rawThink = Number.isFinite(drama.thinkMs) ? drama.thinkMs : 520;
+            const rawSplit = Number.isFinite(drama.glanceUpSplitFrac)
+              ? Math.max(0.25, Math.min(0.75, drama.glanceUpSplitFrac))
+              : 0.52;
+            const phase1Ms = Math.max(
+              180,
+              scaleMsByGamePace(Math.round(rawThink * rawSplit), this.save),
+            );
+            await this.awaitCpuBeat(phase1Ms, token, 70);
+            this.markCpuLoopProgress();
+            if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+
+            if (omProwlTarget) {
+              this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, omProwlTarget.chosenSlot);
+              void this.audioEngine.playSeatedCardAction('slide', this.resolveActiveCpuCompass());
+            }
+            this.controller.setCpuDeliberationState(
+              activeCpuId,
+              drama.hesitationPosture,
+              drama.tier === 'big_decision',
+              false,
+            );
+            this.renderScreen();
+            const phase2Ms = Math.max(
+              130,
+              scaleMsByGamePace(Math.round(rawThink * (1 - rawSplit)), this.save),
+            );
+            await this.awaitCpuBeat(phase2Ms, token, 60);
+            this.markCpuLoopProgress();
+            if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+          } else {
+            if (omProwlTarget) {
+              this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, omProwlTarget.chosenSlot);
+            }
+            this.controller.setCpuDeliberationState(activeCpuId, drama.initialPosture, false, false);
+            this.renderScreen();
+            const safeThink = Number.isFinite(drama.thinkMs) ? drama.thinkMs : 360;
+            const preWakeMs = Math.max(150, scaleMsByGamePace(safeThink, this.save));
+            await this.awaitCpuBeat(preWakeMs, token, 60);
+            this.markCpuLoopProgress();
+            if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
           }
-          this.controller.setCpuDeliberationState(
-            activeCpuId,
-            drama.hesitationPosture,
-            drama.tier === 'big_decision',
-            false,
-          );
-          this.renderScreen();
-          const phase2Ms = Math.max(
-            130,
-            scaleMsByGamePace(Math.round(drama.thinkMs * (1 - drama.glanceUpSplitFrac)), this.save),
-          );
-          await this.awaitCpuBeat(phase2Ms, token, 60);
+
+          // Beat 2: Execute single distinct tabletop beat + launch physical 3D card flights
+          this.controller.setOldMaidProwlSlot(null);
+          this.controller.setCpuDeliberationState(null);
+          stepRes = this.controller.stepCpuTurn({ splitLiveBeats: true });
+        } catch (err) {
+          console.error('[ClassicsApp] CPU turn step error — recovering safely:', err);
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
-        } else {
-          if (omProwlTarget) {
-            this.controller.setOldMaidProwlSlot(omProwlTarget.donorId, omProwlTarget.chosenSlot);
-          }
-          this.controller.setCpuDeliberationState(activeCpuId, drama.initialPosture, false, false);
-          this.renderScreen();
-          const preWakeMs = Math.max(150, scaleMsByGamePace(drama.thinkMs, this.save));
-          await this.awaitCpuBeat(preWakeMs, token, 60);
-          if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
+          this.controller.setOldMaidProwlSlot(null);
+          this.controller.setCpuDeliberationState(null);
+          stepRes = this.controller.recoverStuckCpuTurnFallback();
         }
 
-        // Beat 2: Execute single distinct tabletop beat + launch physical 3D card flights
-        this.controller.setOldMaidProwlSlot(null);
-        this.controller.setCpuDeliberationState(null);
-        const cpuCompass = this.resolveActiveCpuCompass();
-        const stepRes = this.controller.stepCpuTurn({ splitLiveBeats: true });
+        this.markCpuLoopProgress();
         this.playStepAudioAndFlight(stepRes, cpuCompass);
         this.renderScreen();
 
         if (stepRes.completedTrickHold) {
           // Wait for 4th trick card flight to land on the compass diamond before starting trick-read hold!
           await this.awaitCpuBeat(Math.max(240, scaleMsByGamePace(360, this.save)), token);
+          this.markCpuLoopProgress();
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
           await this.resolveCompletedTrickHoldIfNeeded(stepRes, token);
+          this.markCpuLoopProgress();
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
         } else {
           // Beat 3: Physical Card Flight Arrival + Readable Callout Digest Dwell (clamped >= 540ms even on Fast!)
           const rawDwell = stepRes.recommendedDwellMs ?? 880;
           const dwellMs = Math.max(540, scaleMsByGamePace(rawDwell, this.save));
           await this.awaitCpuBeat(dwellMs, token);
+          this.markCpuLoopProgress();
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
         }
 
@@ -1311,11 +1516,12 @@ class ClassicsApp {
         this.cpuLoopActive = false;
         this.cpuLoopOwnerToken = 0;
         this.isResolving = false;
+        this.controller?.setOldMaidProwlSlot(null);
+        this.controller?.setCpuDeliberationState(null);
+        if (token === this.runToken && !this.isFolioOpen && this.mode === 'table') {
+          this.renderScreen();
+        }
       }
-    }
-
-    if (!this.isFolioOpen) {
-      this.renderScreen();
     }
   }
 
@@ -1383,6 +1589,7 @@ class ClassicsApp {
           }
           this.runToken += 1;
           const token = this.runToken;
+          this.cancelActiveCpuLoopAndDeliberation();
           const res = this.controller.startNextHand();
           this.playStepAudioAndFlight(res, 'south');
           this.renderScreen();
@@ -1512,6 +1719,8 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handleHoldAndPassAfterDraw() ?? null),
         onLayOldMaidPairs: () =>
           void this.handleUserResult(this.controller?.handleLayOldMaidPairs() ?? null),
+        onMixOldMaidHand: () =>
+          void this.handleUserResult(this.controller?.handleOldMaidDefensiveMix() ?? null),
         onGoFishReply: () =>
           void this.handleUserResult(this.controller?.handleGoFishHumanReply() ?? null),
         onGoFishSlamMeld: (rk) =>
@@ -1577,6 +1786,7 @@ class ClassicsApp {
     this.renderTableChromeOnly(visual);
     this.armSlowPlayNeedleTimer();
     this.armEphemeralChromeTimer(visual);
+    this.armCpuTurnWatchdog();
   }
 
   private handleUpdateConfig(patch: Partial<ClubTableConfig>): void {
@@ -1757,8 +1967,7 @@ class ClassicsApp {
   private openParlorFolio(initialTab: FolioTabId): void {
     const inActiveMatch = this.mode === 'table' && Boolean(this.controller);
     this.runToken += 1;
-    this.isResolving = false;
-    this.cpuLoopActive = false;
+    this.cancelActiveCpuLoopAndDeliberation();
     this.isFolioOpen = true;
     this.activePopover = null;
     this.postHandHandle = null;

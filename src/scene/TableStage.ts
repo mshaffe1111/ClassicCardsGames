@@ -1733,6 +1733,8 @@ export class ParlorTableStage implements TableStage {
   private shouldTouchBypassStaging(hc: VisualHandCard): boolean {
     const st = this.lastVisualState;
     if (!st) return true;
+    // 0. Old Maid live defensive bait-jutting during rival turns acts in 1 instant tap
+    if (st.gameId === 'old_maid' && !st.isHumanTurn) return true;
     // 1. Illegal / unplayable card taps immediately shake & explain the rule!
     if (!hc.isPlayable) return true;
     // 2. 1-card Classic Flip War flips immediately on 1st tap
@@ -2133,14 +2135,18 @@ export class ParlorTableStage implements TableStage {
     if (g.mode === 'pulling_table_card' && g.tablePullSource) {
       const insertSlot = this.cardPool.getPulledTableInsertSlot() ?? undefined;
       this.cardPool.setPulledTableCard(null);
+      const src = g.tablePullSource;
       const rect = this.renderer.domElement.getBoundingClientRect();
       const inLowerHalf = rect.height > 0 && e.clientY >= rect.top + rect.height * 0.44;
-      const pulledTowardHand = dy >= 14 || inLowerHalf || Math.hypot(dx, dy) >= 24;
+      const isWarDeckFlip =
+        this.lastVisualState?.gameId === 'classic_war' && src.kind === 'pond';
+      const pulledTowardHand = isWarDeckFlip
+        ? Math.hypot(dx, dy) >= 12
+        : dy >= 14 || inLowerHalf || Math.hypot(dx, dy) >= 24;
       if (!pulledTowardHand) {
         return;
       }
       this.clearStagedHandCard();
-      const src = g.tablePullSource;
       if (src.kind === 'pond') {
         this.callbacks.onPondClick?.(src.pondSlot, insertSlot);
       } else if (src.kind === 'discard' && src.actionKey) {
@@ -2181,7 +2187,14 @@ export class ParlorTableStage implements TableStage {
             st.gameId === 'gin_rummy' ||
             st.gameId === 'classic_war' ||
             st.gameId === 'old_maid' ||
-            (st.gameId === 'go_fish' && st.rivals.length === 1))
+            (st.gameId === 'go_fish' &&
+              (st.rivals.length === 1 ||
+                Boolean(
+                  (() => {
+                    const e = this.findVisualHandEntry(staged.clickKey, staged.cardId);
+                    return Boolean(e?.isGoFishSetReady || e?.isGoFishCapReady);
+                  })(),
+                ))))
         ) {
           const entry = this.findVisualHandEntry(staged.clickKey, staged.cardId);
           if (entry?.isPlayable) {
@@ -2411,7 +2424,13 @@ export class ParlorTableStage implements TableStage {
       stNow?.gameId === 'go_fish' &&
       stNow.isHumanTurn &&
       stNow.rivals.filter((r) => r.handCount > 0).length >= 2 &&
-      !(hc && (hc.groupSize >= 4 || (hc.badgeText && hc.badgeText.includes('SLAM'))));
+      !(
+        hc &&
+        (hc.groupSize >= 4 ||
+          hc.isGoFishSetReady ||
+          hc.isGoFishCapReady ||
+          (hc.badgeText && hc.badgeText.includes('SLAM')))
+      );
 
     if (!g.isTouch) {
       // Mouse hover already disambiguated & previewed the lifted card -> 1-click direct tactile play/ask

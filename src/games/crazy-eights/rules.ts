@@ -84,6 +84,7 @@ export interface CrazyEightsCpuPublicView {
   topDiscard: Card;
   activeSuit: Suit;
   pendingDrawCount: number;
+  hasDrawnThisTurn?: boolean;
   direction: 1 | -1;
   stockCount: number;
   players: Array<{ id: string; handCount: number; score: number }>;
@@ -236,6 +237,7 @@ export function toCrazyEightsCpuPublicView(
     topDiscard: { ...state.discardPile[state.discardPile.length - 1] },
     activeSuit: state.activeSuit,
     pendingDrawCount: state.pendingDrawCount,
+    hasDrawnThisTurn: Boolean(state.hasDrawnThisTurn),
     direction: state.direction,
     stockCount: state.stock.length,
     players: state.players.map((p) => ({
@@ -274,7 +276,9 @@ export function chooseCrazyEightsCpuAction(
   });
 
   if (playable.length === 0) {
-    return { type: 'DRAW', actorId: view.myPlayerId };
+    return view.hasDrawnThisTurn
+      ? { type: 'PASS_AFTER_DRAW', actorId: view.myPlayerId }
+      : { type: 'DRAW', actorId: view.myPlayerId };
   }
 
   if (view.difficulty === 'relaxed') {

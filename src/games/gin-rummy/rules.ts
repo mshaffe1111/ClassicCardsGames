@@ -94,7 +94,12 @@ export type GinRummyAction =
   | { type: 'DRAW_STOCK'; actorId: string }
   | { type: 'DRAW_DISCARD'; actorId: string }
   | { type: 'DISCARD'; actorId: string; cardId: string }
-  | { type: 'KNOCK_OR_GIN'; actorId: string; discardCardId?: string }
+  | {
+      type: 'KNOCK_OR_GIN';
+      actorId: string;
+      discardCardId?: string;
+      orderedHandIds?: readonly string[];
+    }
   | { type: 'START_NEXT_HAND' };
 
 /**
@@ -1288,7 +1293,27 @@ export function applyGinRummyAction(
       const discarded = actor.hand.splice(dIdx, 1)[0];
       knockDiscarded = discarded;
       next.discardPile.push(discarded);
-      knockerSol = solveOptimalGinMelds(actor.hand);
+      const optimalSol = solveOptimalGinMelds(actor.hand);
+      knockerSol = optimalSol;
+      if (action.orderedHandIds && action.orderedHandIds.length > 0 && optimalSol.deadwoodPoints > 0) {
+        const byId = new Map(actor.hand.map((c) => [c.id, c]));
+        const spatialOrdered: Card[] = [];
+        for (const id of action.orderedHandIds) {
+          const found = byId.get(id);
+          if (found) {
+            spatialOrdered.push(found);
+            byId.delete(id);
+          }
+        }
+        for (const rem of byId.values()) spatialOrdered.push(rem);
+        const spatialSol = solveSpatialFirstGinMelds(spatialOrdered);
+        if (
+          spatialSol.contiguousSegments.length > 0 &&
+          spatialSol.deadwoodPoints <= next.knockLimit
+        ) {
+          knockerSol = spatialSol;
+        }
+      }
     }
 
     const defSol = solveOptimalGinMelds(defender.hand);
