@@ -57,7 +57,7 @@ export default defineConfig(({ command }) => {
             'models/{lobby_oak_table,lobby_hearth_tray,park_bench_table}.glb',
             'art/backdrops/{hearth_lobby,park_bench}.webp',
             'art/decks/hoyle_heritage/*.webp',
-            'art/mascots/{barnaby,vesper}_{3d,normal,depth}.png',
+            'art/mascots/full_seated/{barnaby,vesper}_seated*.webp',
             'audio/ambience/park_bench.mp3',
             'audio/music/track_01.mp3',
             'audio/sfx/{ui_click,leather_box_open,brass_coin,scorepad_pencil,loupe_chime,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01,mascot_barnaby}.wav',

@@ -2254,45 +2254,58 @@ export function syncLiveCameraProjectionChrome(
         }
       };
 
-      const topClearY = 54;
+      const topClearY = topBarObstacles.reduce(
+        (mx, o) => Math.max(mx, Math.ceil(o.bottom) + 6),
+        58,
+      );
       const leftObsRight = topBarObstacles
         .filter((o) => o.left < vw * 0.5)
         .reduce((mx, o) => Math.max(mx, Math.ceil(o.right) + 8), edgeMarginX);
       const rightObsLeft = topBarObstacles
         .filter((o) => o.right > vw * 0.5)
         .reduce((mn, o) => Math.min(mn, Math.floor(o.left) - 8), vw - edgeMarginX);
+      const canUseTopPocket = (lx: number): boolean =>
+        lx >= leftObsRight && lx + w <= rightObsLeft;
 
       if (compass === 'north') {
         const cx = proj.anchorX - w * 0.5;
         const centerVw = (vw - w) * 0.5;
         if (preferHighNorth) {
+          if (canUseTopPocket(cx)) push(cx, 8);
+          if (canUseTopPocket(centerVw)) push(centerVw, 8);
           push(cx, topClearY);
           push(centerVw, topClearY);
-          push(cx, 8);
-          push(centerVw, 8);
         }
         // 1. Centered over North head (above crown)
-        push(cx, hb.minY - 12 - h);
-        push(cx, hb.minY - 8 - h);
+        push(cx, Math.max(canUseTopPocket(cx) ? 8 : topClearY, hb.minY - 12 - h));
+        push(cx, Math.max(canUseTopPocket(cx) ? 8 : topClearY, hb.minY - 8 - h));
         // 2. Centered in open top lane on short viewports (844x390)
-        push(centerVw, 8);
-        push(cx, 8);
+        if (canUseTopPocket(centerVw)) push(centerVw, 8);
+        if (canUseTopPocket(cx)) push(cx, 8);
         push(cx, topClearY);
         push(centerVw, topClearY);
         // 3. Flank North head cleanly on short Landscape (Close/Overhead) without colliding with top pins
-        push(hb.maxX + 10, 8);
+        if (canUseTopPocket(hb.maxX + 10)) push(hb.maxX + 10, 8);
         push(hb.maxX + 10, topClearY);
-        push(hb.minX - 10 - w, 8);
+        if (canUseTopPocket(hb.minX - 10 - w)) push(hb.minX - 10 - w, 8);
         push(hb.minX - 10 - w, topClearY);
         // 4. Open top pocket scan between left & right top-bar obstacles
-        push(leftObsRight, 8);
-        push(rightObsLeft - w, 8);
+        if (leftObsRight + w <= rightObsLeft) {
+          push(leftObsRight, 8);
+          push(rightObsLeft - w, 8);
+        }
         push(leftObsRight, topClearY);
         push(rightObsLeft - w, topClearY);
-        for (const ty of [8, 24, 56]) {
-          for (let lx = leftObsRight; lx <= rightObsLeft - w; lx += 36) {
-            push(lx, ty);
+        for (const ty of [8, 24, topClearY, topClearY + 26, topClearY + 52]) {
+          for (let lx = leftObsRight; lx <= rightObsLeft - w; lx += 32) {
+            if (ty >= topClearY || canUseTopPocket(lx)) push(lx, ty);
           }
+        }
+        for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 24) {
+          push(cx, ty);
+          push(centerVw, ty);
+          push(edgeMarginX, ty);
+          push(vw - edgeMarginX - w, ty);
         }
       } else if (compass === 'west') {
         // Strictly outer-left or above West head (NEVER inward hb.maxX + 10 or over card fans!)
@@ -2304,24 +2317,25 @@ export function syncLiveCameraProjectionChrome(
 
         const pushAboveWest = () => {
           for (const lx of westXs) {
-            push(lx, hb.minY - 12 - h);
-            push(lx, hb.minY - 6 - h);
+            const minAllowedY = canUseTopPocket(lx) ? 8 : topClearY;
+            push(lx, Math.max(minAllowedY, hb.minY - 12 - h));
+            push(lx, Math.max(minAllowedY, hb.minY - 6 - h));
             for (const pr of placedRects) {
-              push(lx, pr.top - 5 - h);
-              push(lx, pr.bottom + 5);
+              if (pr.top - 5 - h >= minAllowedY) push(lx, pr.top - 5 - h);
+              push(lx, Math.max(minAllowedY, pr.bottom + 5));
             }
             push(lx, topClearY);
-            push(lx, 8);
+            if (canUseTopPocket(lx)) push(lx, 8);
           }
         };
         const pushOuterLeftCheek = () => {
           if (outerLeftX >= edgeMarginX) {
             push(outerLeftX, Math.max(topClearY, proj.anchorY - h * 0.5));
-            push(outerLeftX, hb.minY - 12 - h);
+            push(outerLeftX, Math.max(topClearY, hb.minY - 12 - h));
             push(outerLeftX, topClearY);
             for (const pr of placedRects) {
-              push(outerLeftX, pr.bottom + 5);
-              push(outerLeftX, pr.top - 5 - h);
+              push(outerLeftX, Math.max(topClearY, pr.bottom + 5));
+              if (pr.top - 5 - h >= topClearY) push(outerLeftX, pr.top - 5 - h);
             }
           }
         };
@@ -2329,18 +2343,18 @@ export function syncLiveCameraProjectionChrome(
         if (isNarrowPortrait) {
           pushAboveWest();
           pushOuterLeftCheek();
-          for (const ty of [56, 84, 112, 140, 168]) {
+          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 24) {
             push(edgeMarginX, ty);
             push(cx, ty);
           }
         } else {
           pushOuterLeftCheek();
           pushAboveWest();
-          for (const ty of [62, 108, 154, 200]) {
+          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 36) {
             push(edgeMarginX, ty);
             if (leftObsRight + w <= vw * 0.48) push(leftObsRight, ty);
           }
-          push(edgeMarginX, hb.maxY + 8);
+          push(edgeMarginX, Math.max(topClearY, hb.maxY + 8));
         }
       } else {
         // east: strictly outer-right or above East head (NEVER inward hb.minX - 10 - w or over card fans!)
@@ -2353,24 +2367,25 @@ export function syncLiveCameraProjectionChrome(
 
         const pushAboveEast = () => {
           for (const lx of eastXs) {
-            push(lx, hb.minY - 12 - h);
-            push(lx, hb.minY - 6 - h);
+            const minAllowedY = canUseTopPocket(lx) ? 8 : topClearY;
+            push(lx, Math.max(minAllowedY, hb.minY - 12 - h));
+            push(lx, Math.max(minAllowedY, hb.minY - 6 - h));
             for (const pr of placedRects) {
-              push(lx, pr.top - 5 - h);
-              push(lx, pr.bottom + 5);
+              if (pr.top - 5 - h >= minAllowedY) push(lx, pr.top - 5 - h);
+              push(lx, Math.max(minAllowedY, pr.bottom + 5));
             }
             push(lx, topClearY);
-            push(lx, 8);
+            if (canUseTopPocket(lx)) push(lx, 8);
           }
         };
         const pushOuterRightCheek = () => {
           if (outerRightX + w <= vw - edgeMarginX) {
             push(outerRightX, Math.max(topClearY, proj.anchorY - h * 0.5));
-            push(outerRightX, hb.minY - 12 - h);
+            push(outerRightX, Math.max(topClearY, hb.minY - 12 - h));
             push(outerRightX, topClearY);
             for (const pr of placedRects) {
-              push(outerRightX, pr.bottom + 5);
-              push(outerRightX, pr.top - 5 - h);
+              push(outerRightX, Math.max(topClearY, pr.bottom + 5));
+              if (pr.top - 5 - h >= topClearY) push(outerRightX, pr.top - 5 - h);
             }
           }
         };
@@ -2378,18 +2393,18 @@ export function syncLiveCameraProjectionChrome(
         if (isNarrowPortrait) {
           pushAboveEast();
           pushOuterRightCheek();
-          for (const ty of [56, 84, 112, 140, 168]) {
+          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 24) {
             push(rightFlushX, ty);
             push(cx, ty);
           }
         } else {
           pushOuterRightCheek();
           pushAboveEast();
-          for (const ty of [62, 108, 154, 200]) {
+          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 36) {
             push(rightFlushX, ty);
             if (rightObsLeft - w >= vw * 0.52) push(rightObsLeft - w, ty);
           }
-          push(rightFlushX, hb.maxY + 8);
+          push(rightFlushX, Math.max(topClearY, hb.maxY + 8));
         }
       }
       return out;
@@ -2437,15 +2452,16 @@ export function syncLiveCameraProjectionChrome(
               bottom: c.top + item.h,
             };
             let ovPlaced = 0;
-            for (const pr of placedRects) ovPlaced += rectOverlapArea(cand, pr, 2);
+            for (const pr of placedRects) ovPlaced += rectOverlapArea(cand, pr, 4);
             let ovTopBar = 0;
-            for (const ob of uiObstacles) ovTopBar += rectOverlapArea(cand, ob, 2);
+            for (const ob of uiObstacles) ovTopBar += rectOverlapArea(cand, ob, 4);
             let ovHeads = 0;
             for (const hr of allHeadRects) {
               ovHeads += rectOverlapArea(cand, hr.rect, hr.compass === item.compass ? 1 : 0);
             }
             const distFromIdeal = Math.hypot(c.left - idealX, c.top - idealY);
-            const score = ovPlaced * 1000 + ovTopBar * 100 + ovHeads * 10 + distFromIdeal * 0.01;
+            const score =
+              ovPlaced * 1_000_000 + ovTopBar * 1_000_000 + ovHeads * 10 + distFromIdeal * 0.01;
             if (score < bestScore) {
               bestScore = score;
               bestFb = c;

@@ -668,22 +668,20 @@ describe('Phase 2 Gate 2 Challenger — Empirical Boundary, Stress & Geometry Pr
         const center = tableRoot.getObjectByName('SeatBack_Center')!;
         const left = tableRoot.getObjectByName('SeatBack_Left')!;
         const right = tableRoot.getObjectByName('SeatBack_Right')!;
-        const hideAll = wid === 'park_bench' || wid === 'aquarium_slate';
-
         ctrl.syncSeatBackVisibility(1, false, false);
-        expect(center.visible).toBe(!hideAll);
+        expect(center.visible).toBe(true);
         expect(left.visible).toBe(false);
         expect(right.visible).toBe(false);
 
         ctrl.syncSeatBackVisibility(2, false, false);
         expect(center.visible).toBe(false);
-        expect(left.visible).toBe(!hideAll);
-        expect(right.visible).toBe(!hideAll);
+        expect(left.visible).toBe(true);
+        expect(right.visible).toBe(true);
 
         ctrl.syncSeatBackVisibility(3, true, false);
-        expect(center.visible).toBe(!hideAll);
-        expect(left.visible).toBe(!hideAll);
-        expect(right.visible).toBe(!hideAll);
+        expect(center.visible).toBe(true);
+        expect(left.visible).toBe(true);
+        expect(right.visible).toBe(true);
       }
 
       ctrl.dispose();
@@ -720,17 +718,19 @@ describe('Phase 2 Gate 2 Challenger — Empirical Boundary, Stress & Geometry Pr
 
       for (const slot of priv.slots) {
         if (slot.compass === 'west') {
-          expect(slot.bustPivot.position.x).toBeGreaterThan(-0.58);
+          expect(slot.bustPivot.position.x).toBeGreaterThan(spec.seats[3][0].seatPos[0]);
+          expect(slot.bustPivot.position.x).toBeLessThan(-0.66);
           const wb = TABLE_COMPARTMENT_BOUNDS.bays.west;
           expect(slot.turnCoasterMesh.position.x + 0.033).toBeLessThan(wb.minX);
           expect(slot.cookbookStackGroup).not.toBeNull();
-          expect(slot.cookbookStackGroup!.position.x).toBeGreaterThan(-0.58);
+          expect(slot.cookbookStackGroup!.position.x).toBeGreaterThan(spec.seats[3][0].seatPos[0]);
         } else if (slot.compass === 'east') {
-          expect(slot.bustPivot.position.x).toBeLessThan(0.58);
+          expect(slot.bustPivot.position.x).toBeLessThan(spec.seats[3][2].seatPos[0]);
+          expect(slot.bustPivot.position.x).toBeGreaterThan(0.66);
           const eb = TABLE_COMPARTMENT_BOUNDS.bays.east;
           expect(slot.turnCoasterMesh.position.x - 0.033).toBeGreaterThan(eb.maxX);
         } else {
-          expect(slot.bustPivot.position.z).toBeGreaterThan(-0.52);
+          expect(slot.bustPivot.position.z).toBeGreaterThan(spec.seats[3][1].seatPos[2]);
           const nb = TABLE_COMPARTMENT_BOUNDS.bays.north;
           expect(slot.turnCoasterMesh.position.z + 0.033).toBeLessThan(nb.minZ);
         }

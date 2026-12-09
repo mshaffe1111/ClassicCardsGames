@@ -197,7 +197,12 @@ async function launchEdgeViaCdp(args, label, { skipProbe = false } = {}) {
   let recentStderr = '';
   const cleanup = async () => {
     intentionalShutdown = true;
-    if (browser) await browser.close().catch(() => {});
+    if (browser) {
+      await Promise.race([
+        browser.close().catch(() => {}),
+        new Promise((r) => setTimeout(r, 1500)),
+      ]);
+    }
     if (child.pid && !child.killed) {
       if (process.platform === 'win32') {
         try {
@@ -770,12 +775,12 @@ function auditServiceWorkerPrecache() {
     'models/lobby_oak_table.glb',
     'models/lobby_hearth_tray.glb',
     'models/park_bench_table.glb',
-    'art/mascots/barnaby_3d.png',
-    'art/mascots/barnaby_normal.png',
-    'art/mascots/vesper_3d.png',
-    'art/mascots/vesper_normal.png',
-    'art/mascots/barnaby_depth.png',
-    'art/mascots/vesper_depth.png',
+    'art/mascots/full_seated/barnaby_seated.webp',
+    'art/mascots/full_seated/barnaby_seated_normal.webp',
+    'art/mascots/full_seated/vesper_seated.webp',
+    'art/mascots/full_seated/vesper_seated_normal.webp',
+    'art/mascots/full_seated/barnaby_seated_depth.webp',
+    'art/mascots/full_seated/vesper_seated_depth.webp',
     'audio/ambience/park_bench.mp3',
     'audio/music/track_01.mp3',
   ];
@@ -1152,19 +1157,19 @@ async function runE2E() {
       'Hearts 4P Portrait: expected 0 rival speech bubbles during human Pass-3 phase!',
     );
 
-    // Verify 4P chair visibility on outdoor park_bench (SeatBack_* hidden outdoors per [V3]; 3D passEnvelope hidden!)
+    // Verify 4P chair visibility on park_bench (all 3 compass chairs visible under seated bodies; 3D passEnvelope hidden!)
     const hearts4pScene = await portraitPage.evaluate(() =>
       window.__CLASSICS_APP__?.getSceneVisibilitySnapshot?.(),
     );
     assert.deepEqual(
       hearts4pScene,
       {
-        seatBackCenter: false,
-        seatBackLeft: false,
-        seatBackRight: false,
+        seatBackCenter: true,
+        seatBackLeft: true,
+        seatBackRight: true,
         passEnvelopeVisible: false,
       },
-      'Hearts 4P on outdoor park_bench must hide indoor SeatBack_* backrests and keep redundant 3D passEnvelope hidden!',
+      'Hearts 4P on park_bench must show all 3 compass chairs under seated characters and keep redundant 3D passEnvelope hidden!',
     );
 
     await assertHandCardBoundsAndHitTargets(portraitPage, '04-hearts-4p-portrait-2tier');
@@ -1540,11 +1545,11 @@ async function runE2E() {
       gf3pChairs,
       {
         seatBackCenter: false,
-        seatBackLeft: false,
-        seatBackRight: false,
+        seatBackLeft: true,
+        seatBackRight: true,
         passEnvelopeVisible: false,
       },
-      '3P Go Fish (rivals on West + East) must hide all 3 North-rim chairs!',
+      '3P Go Fish (rivals on West + East) must show SeatBack_Left and SeatBack_Right chairs and hide unoccupied North SeatBack_Center!',
     );
 
     const centerDomPins = await landscapePage.evaluate(() =>
@@ -2236,8 +2241,8 @@ async function runE2E() {
     );
     assert.equal(
       heartsPassScene?.seatBackCenter,
-      false,
-      'Hearts 4P on underwater aquarium_slate must hide indoor SeatBack_Center backrest!',
+      true,
+      'Hearts 4P on aquarium_slate must show SeatBack_Center armchair under seated North rival!',
     );
     assert.equal(
       heartsPassScene?.passEnvelopeVisible,

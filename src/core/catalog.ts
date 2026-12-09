@@ -283,6 +283,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/mochi_3d.png',
     normalPath: './art/mascots/mochi_normal.png',
     depthPath: './art/mascots/mochi_depth.png',
+    seatedBodyPath: './art/mascots/full_seated/mochi_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/mochi_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/mochi_seated_depth.webp',
     forearmsPath: './art/mascots/forearms_clean/mochi_forearms.webp',
     audioEvent: 'mascot_mochi',
     quips: {
@@ -310,6 +313,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/barnaby_3d.png',
     normalPath: './art/mascots/barnaby_normal.png',
     depthPath: './art/mascots/barnaby_depth.png',
+    seatedBodyPath: './art/mascots/full_seated/barnaby_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/barnaby_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/barnaby_seated_depth.webp',
     forearmsPath: './art/mascots/seated/barnaby_forearms.webp',
     audioEvent: 'mascot_barnaby',
     quips: {
@@ -337,6 +343,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/vesper_3d.png',
     normalPath: './art/mascots/vesper_normal.png',
     depthPath: './art/mascots/vesper_depth.png',
+    seatedBodyPath: './art/mascots/full_seated/vesper_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/vesper_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/vesper_seated_depth.webp',
     forearmsPath: './art/mascots/seated/vesper_forearms.webp',
     audioEvent: 'mascot_vesper',
     quips: {
@@ -364,6 +373,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/pip_3d.png',
     normalPath: './art/mascots/pip_normal.png',
     depthPath: './art/mascots/pip_depth.png',
+    seatedBodyPath: './art/mascots/full_seated/pip_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/pip_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/pip_seated_depth.webp',
     forearmsPath: './art/mascots/forearms_clean/pip_forearms.webp',
     audioEvent: 'mascot_pip',
     quips: {
@@ -392,6 +404,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/aldous_3d.webp',
     normalPath: './art/mascots/aldous_normal.webp',
     depthPath: './art/mascots/aldous_depth.webp',
+    seatedBodyPath: './art/mascots/full_seated/aldous_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/aldous_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/aldous_seated_depth.webp',
     forearmsPath: './art/mascots/forearms_clean/aldous_forearms.webp',
     audioEvent: 'mascot_aldous',
     quips: {
@@ -420,6 +435,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/bramwell_3d.webp',
     normalPath: './art/mascots/bramwell_normal.webp',
     depthPath: './art/mascots/bramwell_depth.webp',
+    seatedBodyPath: './art/mascots/full_seated/bramwell_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/bramwell_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/bramwell_seated_depth.webp',
     forearmsPath: './art/mascots/forearms_clean/bramwell_forearms.webp',
     audioEvent: 'mascot_bramwell',
     quips: {
@@ -448,6 +466,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     bustPath: './art/mascots/rocco_3d.webp',
     normalPath: './art/mascots/rocco_normal.webp',
     depthPath: './art/mascots/rocco_depth.webp',
+    seatedBodyPath: './art/mascots/full_seated/rocco_seated.webp',
+    seatedNormalPath: './art/mascots/full_seated/rocco_seated_normal.webp',
+    seatedDepthPath: './art/mascots/full_seated/rocco_seated_depth.webp',
     forearmsPath: './art/mascots/forearms_clean/rocco_forearms.webp',
     audioEvent: 'mascot_rocco',
     quips: {

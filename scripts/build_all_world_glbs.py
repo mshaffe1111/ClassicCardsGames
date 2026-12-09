@@ -36,9 +36,9 @@ def place_compass_chair_origin_and_world(local_pos, sx, sz, ry):
 
 
 COMPASS_CHAIRS = (
-    ("SeatBack_Center", 0.0, -0.60, 0.0),
-    ("SeatBack_Left", -0.66, -0.02, math.pi * 0.5),
-    ("SeatBack_Right", 0.66, -0.02, -math.pi * 0.5),
+    ("SeatBack_Center", 0.0, -0.62, 0.0),
+    ("SeatBack_Left", -0.77, -0.10, 0.72),
+    ("SeatBack_Right", 0.77, -0.10, -0.72),
 )
 
 
@@ -151,20 +151,20 @@ def build_kitchen_morning():
     # 3 Windsor Spindle-Back Farmhouse Dining Chairs in true compass positions grounded to FLOOR_Y = -0.74m!
     for seat_name, sx, sz, ry in COMPASS_CHAIRS:
         orig = (sx, 0.0, sz)
-        saddle_pos = place_compass_chair_origin_and_world((0.0, -0.32, 0.04), sx, sz, ry)
-        crest_pos = place_compass_chair_origin_and_world((0.0, 0.27, -0.105), sx, sz, ry)
-        b.add_part(seat_name, pine_dark, make_rounded_box_geom(0.39, 0.032, 0.36, corner_r=0.032, bevel=0.008, pos=saddle_pos, rot=(0, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, pine, make_rounded_box_geom(0.41, 0.052, 0.026, corner_r=0.016, bevel=0.007, pos=crest_pos, rot=(-0.09, ry, 0)), node_origin=orig)
+        saddle_pos = place_compass_chair_origin_and_world((0.0, -0.29, 0.035), sx, sz, ry)
+        crest_pos = place_compass_chair_origin_and_world((0.0, 0.24, -0.105), sx, sz, ry)
+        b.add_part(seat_name, pine_dark, make_rounded_box_geom(0.45, 0.038, 0.31, corner_r=0.032, bevel=0.008, pos=saddle_pos, rot=(0, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, pine, make_rounded_box_geom(0.46, 0.050, 0.026, corner_r=0.016, bevel=0.007, pos=crest_pos, rot=(-0.09, ry, 0)), node_origin=orig)
         for sp_i in range(-2, 3):
-            sp_pos = place_compass_chair_origin_and_world((sp_i * 0.070, -0.03, -0.078), sx, sz, ry)
-            b.add_part(seat_name, pine_dark, make_cylinder_geom(0.0095, 0.56, segs=18, pos=sp_pos, rot=(-0.09, ry, 0)), node_origin=orig)
-        for lx_c in (-0.145, 0.145):
-            for lz_c in (-0.13, 0.13):
-                leg_w = place_compass_chair_origin_and_world((lx_c, 0.0, 0.04 + lz_c), sx, sz, ry)
+            sp_pos = place_compass_chair_origin_and_world((sp_i * 0.078, -0.025, -0.082), sx, sz, ry)
+            b.add_part(seat_name, pine_dark, make_cylinder_geom(0.0095, 0.52, segs=18, pos=sp_pos, rot=(-0.09, ry, 0)), node_origin=orig)
+        for lx_c in (-0.17, 0.17):
+            for lz_c in (-0.10, 0.14):
+                leg_w = place_compass_chair_origin_and_world((lx_c, 0.0, lz_c), sx, sz, ry)
                 b.add_part(
                     seat_name,
                     pine_dark,
-                    make_turned_leg_geom(-0.33, FLOOR_Y, r_top=0.020, r_ankle=0.012, segs=20, pos_xz=(leg_w[0], leg_w[2])),
+                    make_turned_leg_geom(-0.30, FLOOR_Y, r_top=0.020, r_ankle=0.012, segs=20, pos_xz=(leg_w[0], leg_w[2])),
                     node_origin=orig,
                 )
 
@@ -237,19 +237,16 @@ def build_aquarium_slate():
     b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.22, 0.010, maj_segs=56, min_segs=12, pos=(0.0, FLOOR_Y + 0.065, 0.0)))
     b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.15, 0.008, maj_segs=48, min_segs=12, pos=(0.0, FLOOR_Y + 0.16, 0.0)))
 
-    # 3 Radial Cognac-Leather Art Deco Lounge Armchairs in true compass positions grounded to FLOOR_Y = -0.74m!
+    # 3 Radial Cognac-Leather Art Deco Parlor Slipper Chairs in true compass positions grounded to FLOOR_Y = -0.74m!
     for seat_name, sx, sz, ry in COMPASS_CHAIRS:
         orig = (sx, 0.0, sz)
-        back_pos = place_compass_chair_origin_and_world((0.0, 0.07, -0.09), sx, sz, ry)
-        cs_pos = place_compass_chair_origin_and_world((0.0, -0.30, 0.04), sx, sz, ry)
-        b.add_part(seat_name, cognac, make_rounded_box_geom(0.42, 0.35, 0.076, corner_r=0.036, bevel=0.016, pos=back_pos, rot=(-0.10, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, cognac, make_rounded_box_geom(0.42, 0.075, 0.36, corner_r=0.032, bevel=0.014, pos=cs_pos, rot=(0, ry, 0)), node_origin=orig)
-        for side in (-0.185, 0.185):
-            arm_pos = place_compass_chair_origin_and_world((side, -0.15, 0.04), sx, sz, ry)
-            b.add_part(seat_name, cognac, make_rounded_box_geom(0.068, 0.20, 0.30, corner_r=0.020, bevel=0.012, pos=arm_pos, rot=(0, ry, 0)), node_origin=orig)
-        for dx_l in (-0.155, 0.155):
-            for dz_l in (-0.135, 0.135):
-                leg_w = place_compass_chair_origin_and_world((dx_l, 0.0, 0.04 + dz_l), sx, sz, ry)
+        back_pos = place_compass_chair_origin_and_world((0.0, 0.04, -0.095), sx, sz, ry)
+        cs_pos = place_compass_chair_origin_and_world((0.0, -0.305, 0.035), sx, sz, ry)
+        b.add_part(seat_name, cognac, make_rounded_box_geom(0.48, 0.38, 0.072, corner_r=0.036, bevel=0.016, pos=back_pos, rot=(-0.09, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, cognac, make_rounded_box_geom(0.48, 0.074, 0.31, corner_r=0.030, bevel=0.014, pos=cs_pos, rot=(0, ry, 0)), node_origin=orig)
+        for dx_l in (-0.185, 0.185):
+            for dz_l in (-0.10, 0.145):
+                leg_w = place_compass_chair_origin_and_world((dx_l, 0.0, dz_l), sx, sz, ry)
                 b.add_part(seat_name, walnut_leg, make_turned_leg_geom(-0.33, FLOOR_Y, r_top=0.020, r_ankle=0.013, segs=20, pos_xz=(leg_w[0], leg_w[2])), node_origin=orig)
 
     # Relocated & Scaled Diagonal Bezel Alcove Props (|x|, |z| ≈ 0.27..0.30)
@@ -318,15 +315,15 @@ def build_conservatory_hearth():
     # 3 Carved Mahogany & Chesterfield Conservatory Armchairs in true compass positions grounded to FLOOR_Y = -0.74m!
     for seat_name, sx, sz, ry in COMPASS_CHAIRS:
         orig = (sx, 0.0, sz)
-        frame_pos = place_compass_chair_origin_and_world((0.0, 0.08, -0.09), sx, sz, ry)
-        pad_pos = place_compass_chair_origin_and_world((0.0, 0.08, -0.07), sx, sz, ry)
-        cs_pos = place_compass_chair_origin_and_world((0.0, -0.31, 0.04), sx, sz, ry)
-        b.add_part(seat_name, mahogany, make_rounded_box_geom(0.41, 0.36, 0.052, corner_r=0.028, bevel=0.009, pos=frame_pos, rot=(-0.10, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, chesterfield, make_rounded_box_geom(0.35, 0.28, 0.062, corner_r=0.024, bevel=0.012, pos=pad_pos, rot=(-0.10, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, chesterfield, make_rounded_box_geom(0.40, 0.068, 0.36, corner_r=0.028, bevel=0.011, pos=cs_pos, rot=(0, ry, 0)), node_origin=orig)
-        for dx_l in (-0.15, 0.15):
-            for dz_l in (-0.135, 0.135):
-                leg_w = place_compass_chair_origin_and_world((dx_l, 0.0, 0.04 + dz_l), sx, sz, ry)
+        frame_pos = place_compass_chair_origin_and_world((0.0, 0.05, -0.095), sx, sz, ry)
+        pad_pos = place_compass_chair_origin_and_world((0.0, 0.05, -0.075), sx, sz, ry)
+        cs_pos = place_compass_chair_origin_and_world((0.0, -0.305, 0.035), sx, sz, ry)
+        b.add_part(seat_name, mahogany, make_rounded_box_geom(0.46, 0.38, 0.050, corner_r=0.028, bevel=0.009, pos=frame_pos, rot=(-0.09, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, chesterfield, make_rounded_box_geom(0.40, 0.30, 0.058, corner_r=0.024, bevel=0.012, pos=pad_pos, rot=(-0.09, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, chesterfield, make_rounded_box_geom(0.46, 0.072, 0.31, corner_r=0.028, bevel=0.011, pos=cs_pos, rot=(0, ry, 0)), node_origin=orig)
+        for dx_l in (-0.175, 0.175):
+            for dz_l in (-0.10, 0.145):
+                leg_w = place_compass_chair_origin_and_world((dx_l, 0.0, dz_l), sx, sz, ry)
                 b.add_part(seat_name, mahogany, make_turned_leg_geom(-0.33, FLOOR_Y, r_top=0.020, r_ankle=0.013, segs=20, pos_xz=(leg_w[0], leg_w[2])), node_origin=orig)
 
     # Relocated & Scaled Outer Corner Stone-Ledge Props (±0.30, -0.26)
@@ -412,14 +409,14 @@ def build_pullman_express():
     # 3 High-Backed Emerald-Velvet Wagons-Lits Train Banquette Seats in true compass positions grounded to FLOOR_Y = -0.74m!
     for seat_name, sx, sz, ry in COMPASS_CHAIRS:
         orig = (sx, 0.0, sz)
-        frame_pos = place_compass_chair_origin_and_world((0.0, 0.10, -0.095), sx, sz, ry)
-        pad_pos = place_compass_chair_origin_and_world((0.0, 0.10, -0.065), sx, sz, ry)
-        seat_pos = place_compass_chair_origin_and_world((0.0, -0.29, 0.045), sx, sz, ry)
-        plinth_pos = place_compass_chair_origin_and_world((0.0, -0.535, 0.03), sx, sz, ry)
-        b.add_part(seat_name, walnut, make_rounded_box_geom(0.42, 0.48, 0.052, corner_r=0.024, bevel=0.009, pos=frame_pos, rot=(0, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, velvet, make_rounded_box_geom(0.39, 0.40, 0.072, corner_r=0.028, bevel=0.015, pos=pad_pos, rot=(0, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, velvet, make_rounded_box_geom(0.41, 0.088, 0.34, corner_r=0.024, bevel=0.014, pos=seat_pos, rot=(0, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, walnut, make_rounded_box_geom(0.41, 0.41, 0.32, corner_r=0.014, bevel=0.007, pos=plinth_pos, rot=(0, ry, 0)), node_origin=orig)
+        frame_pos = place_compass_chair_origin_and_world((0.0, 0.05, -0.095), sx, sz, ry)
+        pad_pos = place_compass_chair_origin_and_world((0.0, 0.05, -0.070), sx, sz, ry)
+        seat_pos = place_compass_chair_origin_and_world((0.0, -0.305, 0.035), sx, sz, ry)
+        plinth_pos = place_compass_chair_origin_and_world((0.0, -0.535, 0.025), sx, sz, ry)
+        b.add_part(seat_name, walnut, make_rounded_box_geom(0.47, 0.44, 0.052, corner_r=0.024, bevel=0.009, pos=frame_pos, rot=(0, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, velvet, make_rounded_box_geom(0.44, 0.38, 0.068, corner_r=0.028, bevel=0.015, pos=pad_pos, rot=(0, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, velvet, make_rounded_box_geom(0.47, 0.076, 0.31, corner_r=0.024, bevel=0.014, pos=seat_pos, rot=(0, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, walnut, make_rounded_box_geom(0.46, 0.41, 0.28, corner_r=0.014, bevel=0.007, pos=plinth_pos, rot=(0, ry, 0)), node_origin=orig)
 
     # Relocated & Scaled Corner Storm-Rail Alcove Props (±0.37, -0.26)
     # 1. Far-right (+0.36, -0.26): Orient Express Brass & Pleated Amber-Silk Table Lamp
@@ -545,19 +542,16 @@ def build_velvet_club():
     b.add_part("VelvetClubStaticTable", walnut, make_cylinder_geom(0.022, 0.48, segs=24, pos=(0.0, FLOOR_Y + 0.20, -0.01), rot=(0, 0, math.pi * 0.5)))
     b.add_part("VelvetClubStaticTable", brass, make_torus_geom(0.028, 0.007, maj_segs=28, min_segs=10, pos=(0.0, FLOOR_Y + 0.20, -0.01), rot=(0, 0, math.pi * 0.5)))
 
-    # 3 Tufted Oxblood-Leather Gentlemen's Club Armchairs in true compass positions grounded to FLOOR_Y = -0.74m!
+    # 3 Tufted Oxblood-Leather Gentlemen's Club Parlor Chairs in true compass positions grounded to FLOOR_Y = -0.74m!
     for seat_name, sx, sz, ry in COMPASS_CHAIRS:
         orig = (sx, 0.0, sz)
-        back_pos = place_compass_chair_origin_and_world((0.0, 0.08, -0.09), sx, sz, ry)
-        cs_pos = place_compass_chair_origin_and_world((0.0, -0.30, 0.045), sx, sz, ry)
-        b.add_part(seat_name, oxblood, make_rounded_box_geom(0.43, 0.36, 0.082, corner_r=0.040, bevel=0.018, pos=back_pos, rot=(-0.10, ry, 0)), node_origin=orig)
-        b.add_part(seat_name, oxblood, make_rounded_box_geom(0.42, 0.078, 0.36, corner_r=0.030, bevel=0.014, pos=cs_pos, rot=(0, ry, 0)), node_origin=orig)
-        for side in (-0.185, 0.185):
-            arm_pos = place_compass_chair_origin_and_world((side, -0.16, 0.045), sx, sz, ry)
-            b.add_part(seat_name, oxblood, make_rounded_box_geom(0.072, 0.19, 0.30, corner_r=0.022, bevel=0.014, pos=arm_pos, rot=(0, ry, 0)), node_origin=orig)
-        for dx_l in (-0.155, 0.155):
-            for dz_l in (-0.135, 0.135):
-                leg_w = place_compass_chair_origin_and_world((dx_l, 0.0, 0.045 + dz_l), sx, sz, ry)
+        back_pos = place_compass_chair_origin_and_world((0.0, 0.04, -0.095), sx, sz, ry)
+        cs_pos = place_compass_chair_origin_and_world((0.0, -0.305, 0.035), sx, sz, ry)
+        b.add_part(seat_name, oxblood, make_rounded_box_geom(0.48, 0.38, 0.078, corner_r=0.040, bevel=0.018, pos=back_pos, rot=(-0.09, ry, 0)), node_origin=orig)
+        b.add_part(seat_name, oxblood, make_rounded_box_geom(0.48, 0.074, 0.31, corner_r=0.030, bevel=0.014, pos=cs_pos, rot=(0, ry, 0)), node_origin=orig)
+        for dx_l in (-0.185, 0.185):
+            for dz_l in (-0.10, 0.145):
+                leg_w = place_compass_chair_origin_and_world((dx_l, 0.0, dz_l), sx, sz, ry)
                 b.add_part(seat_name, walnut, make_turned_leg_geom(-0.33, FLOOR_Y, r_top=0.021, r_ankle=0.014, segs=20, pos_xz=(leg_w[0], leg_w[2])), node_origin=orig)
 
     # Relocated & Scaled Far Corner Bolster Props (±0.35, -0.25)

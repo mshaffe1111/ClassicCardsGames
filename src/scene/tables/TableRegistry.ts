@@ -56,27 +56,27 @@ export interface TableWorldSpec {
 }
 
 const COMPASS_NORTH_SEAT: SeatPoseSpec = {
-  seatPos: [0.0, 0.0, -0.60],
-  bustPos: [0.0, 0.25, -0.52],
+  seatPos: [0.0, 0.0, -0.62],
+  bustPos: [0.0, 0.25, -0.53],
   forearmsPos: [0.0, 0.075, -0.37],
   handAnchorPos: [0.0, 0.075, -0.33],
   rotY: 0.0,
 };
 
 const COMPASS_WEST_SEAT: SeatPoseSpec = {
-  seatPos: [-0.66, 0.0, -0.02],
-  bustPos: [-0.58, 0.25, -0.02],
-  forearmsPos: [-0.41, 0.075, 0.01],
+  seatPos: [-0.77, 0.0, -0.10],
+  bustPos: [-0.69, 0.25, -0.02],
+  forearmsPos: [-0.42, 0.075, 0.01],
   handAnchorPos: [-0.35, 0.075, 0.02],
-  rotY: 1.38,
+  rotY: 0.72,
 };
 
 const COMPASS_EAST_SEAT: SeatPoseSpec = {
-  seatPos: [0.66, 0.0, -0.02],
-  bustPos: [0.58, 0.25, -0.02],
-  forearmsPos: [0.41, 0.075, 0.01],
+  seatPos: [0.77, 0.0, -0.10],
+  bustPos: [0.69, 0.25, -0.02],
+  forearmsPos: [0.42, 0.075, 0.01],
   handAnchorPos: [0.35, 0.075, 0.02],
-  rotY: -1.38,
+  rotY: -0.72,
 };
 
 function makeCompassSeats(): Record<1 | 2 | 3, SeatPoseSpec[]> {
@@ -1827,13 +1827,10 @@ export class WorldTableStageController {
     const center = this.tableModelRoot.getObjectByName('SeatBack_Center');
     const left = this.tableModelRoot.getObjectByName('SeatBack_Left');
     const right = this.tableModelRoot.getObjectByName('SeatBack_Right');
-    const hideAllChairs =
-      isLobby ||
-      this.activeWorldId === 'park_bench' ||
-      this.activeWorldId === 'aquarium_slate';
+    const hideAllChairs = isLobby;
     const hasNorthOccupant = !hideAllChairs && (rivalCount === 1 || rivalCount >= 3);
     const hasSideOccupants = !hideAllChairs && rivalCount >= 2;
-    const yScale = isPortrait ? 0.54 : 0.74;
+    const yScale = 1.0;
 
     if (center) {
       center.visible = hasNorthOccupant;

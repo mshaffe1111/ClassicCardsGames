@@ -1171,45 +1171,62 @@ def build_park_bench():
                 bronze_bolt,
                 make_rounded_box_geom(0.092, 0.022, 0.104, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(bx, FLOOR_Y + 0.011, foot_z)),
             )
-        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.062, 0.054, 1.52, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.38, 0.0)))
-        for b_side_z in (-0.64, 0.64):
-            b.add_part("ParkBenchStaticTable", timber, make_cylinder_geom(0.024, 0.36, segs=10, pos=(bx, -0.56, b_side_z)))
+        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.062, 0.054, 0.64, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.38, 0.0)))
 
     # Lower central longitudinal stretcher beam tying left & right A-frames together
     b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.84, 0.048, 0.064, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(0.0, -0.54, 0.0)))
 
-    # Far Picnic Bench Seat Planks (-Z, width 0.96m, tucked behind table under North seat)
-    for bz in (-0.54, -0.65):
-        b.add_part("ParkBenchStaticTable", cedar_a, make_rounded_box_geom(0.96, 0.032, 0.096, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(0.0, -0.34, bz)))
-
-    # 3 Sculpted curved-crest wooden park chair backrests anchored to FLOOR_Y = -0.74m in true compass positions!
+    # 3 Complete Western Red Cedar Park Parlor Chairs (seat saddle at Y = -0.30m + 4 legs to FLOOR_Y = -0.74m + curved backrest slats)
     chair_slat = b.mat("CedarChairSlat", (0.23, 0.135, 0.080), roughness=0.84)
     chair_specs = (
-        ("SeatBack_Center", 0.0, -0.60, 0.0),
-        ("SeatBack_Left", -0.66, -0.02, math.pi * 0.5),
-        ("SeatBack_Right", 0.66, -0.02, -math.pi * 0.5),
+        ("SeatBack_Center", 0.0, -0.62, 0.0),
+        ("SeatBack_Left", -0.77, -0.10, 0.72),
+        ("SeatBack_Right", 0.77, -0.10, -0.72),
     )
     for seat_name, sx, sz, ry in chair_specs:
         orig = (sx, 0.0, sz)
         ca, sa = math.cos(ry), math.sin(ry)
-        for dx in (-0.17, 0.17):
-            lz = -0.10
+        # Cedar seat saddle (top at Y = -0.27m)
+        s_lz = 0.035
+        b.add_part(
+            seat_name,
+            chair_slat,
+            make_rounded_box_geom(
+                0.45, 0.042, 0.31, corner_r=0.024, bevel=0.007, corner_segs=2, bevel_segs=1,
+                pos=(sx + s_lz * sa, -0.291, sz + s_lz * ca), rot=(0.0, ry, 0.0),
+            ),
+            node_origin=orig,
+        )
+        # 4 timber chair legs reaching FLOOR_Y = -0.74m
+        for lx_c in (-0.17, 0.17):
+            for lz_c in (-0.095, 0.145):
+                wx_l = sx + lx_c * ca + lz_c * sa
+                wz_l = sz - lx_c * sa + lz_c * ca
+                b.add_part(
+                    seat_name,
+                    timber,
+                    make_turned_leg_geom(-0.30, FLOOR_Y, r_top=0.021, r_ankle=0.015, segs=12, pos_xz=(wx_l, wz_l)),
+                    node_origin=orig,
+                )
+        # Backrest uprights (from seat up to Y = +0.25m)
+        for dx in (-0.185, 0.185):
+            lz = -0.105
             wx = sx + dx * ca + lz * sa
             wz = sz - dx * sa + lz * ca
             b.add_part(
                 seat_name,
                 timber,
-                make_rounded_box_geom(0.032, 1.03, 0.032, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, -0.225, wz), rot=(-0.08, ry, 0)),
+                make_rounded_box_geom(0.032, 0.56, 0.032, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, -0.02, wz), rot=(-0.08, ry, 0)),
                 node_origin=orig,
             )
-        for ry_slat, h_rail in ((0.12, 0.054), (0.24, 0.064)):
-            lz = -0.13 - ry_slat * 0.11
+        for ry_slat, h_rail in ((0.06, 0.056), (0.20, 0.064)):
+            lz = -0.115 - ry_slat * 0.08
             wx = sx + lz * sa
             wz = sz + lz * ca
             b.add_part(
                 seat_name,
                 chair_slat,
-                make_rounded_box_geom(0.39, h_rail, 0.022, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, ry_slat, wz), rot=(-0.11, ry, 0)),
+                make_rounded_box_geom(0.41, h_rail, 0.022, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, ry_slat, wz), rot=(-0.09, ry, 0)),
                 node_origin=orig,
             )
 

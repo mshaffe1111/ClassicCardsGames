@@ -382,9 +382,9 @@ function getDynamicFocusOffset(seat: SeatCompass, isPortrait: boolean): DynamicF
       case 'north':
         return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.02, -0.10) };
       case 'west':
-        return { yawRad: 0.24, targetOffset: new THREE.Vector3(-0.28, 0.03, -0.02) };
+        return { yawRad: 0.24, targetOffset: new THREE.Vector3(-0.43, 0.03, -0.02) };
       case 'east':
-        return { yawRad: -0.24, targetOffset: new THREE.Vector3(0.28, 0.03, -0.02) };
+        return { yawRad: -0.24, targetOffset: new THREE.Vector3(0.43, 0.03, -0.02) };
       case 'south':
       default:
         return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0, 0) };

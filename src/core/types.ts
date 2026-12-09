@@ -482,6 +482,9 @@ export interface MascotDef {
   bustPath: string;
   normalPath?: string;
   depthPath?: string;
+  seatedBodyPath?: string;
+  seatedNormalPath?: string;
+  seatedDepthPath?: string;
   forearmsPath: string;
   audioEvent: AudioEventId;
   quips: {
