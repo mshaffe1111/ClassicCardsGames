@@ -212,7 +212,8 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
     }
     expect(vesperPickedBait).toBeGreaterThan(barnabyPickedBait + 8);
 
-    // Tactical War: Barnaby fires his Ace immediately while Aldous holds Ace in reserve behind a Jack
+    // Tactical War (Bug 3A): Both Barnaby and Aldous protect Aces on routine 2-card skirmishes (potCount === 0),
+    // while Barnaby fires his highest non-A/K lead aggressively and slams his Ace immediately when a War pot is live!
     const warView: WarCpuPublicView = {
       mode: 'tactical',
       difficulty: 'club',
@@ -225,8 +226,11 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
       opponentTotalCards: 26,
       seenPublicRanks: [],
     };
-    expect(chooseWarCpuCard({ ...warView, mascotId: 'barnaby' }, mulberry32(2)).rank).toBe(14);
+    expect(chooseWarCpuCard({ ...warView, mascotId: 'barnaby' }, mulberry32(2)).rank).toBeLessThan(13);
     expect(chooseWarCpuCard({ ...warView, mascotId: 'aldous' }, mulberry32(2)).rank).toBe(11);
+    expect(
+      chooseWarCpuCard({ ...warView, mascotId: 'barnaby', warDepth: 1, potCount: 8 }, mulberry32(2)).rank,
+    ).toBe(14);
   });
 
   it('4. ParlorBanterEngine delivers 10,000+ distinct character-voiced lines, 2-speaker cross-talk, and zero short-horizon repeats', () => {

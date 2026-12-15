@@ -19,7 +19,8 @@
     "exprCoreAtlas": "./art/characters/monkey/expr_core_2x2.webp",
     "exprReactAtlas": "./art/characters/monkey/expr_react_2x2.webp",
     "actionsCoreAtlas": "./art/characters/monkey/actions_core_2x2.webp",
-    "avatar": "./art/characters/monkey/avatar.webp"
+    "avatar": "./art/characters/monkey/avatar.webp",
+    "actionsDramaAtlas": "actions_drama_2x2.webp"
   },
   "westBlinkRect": [
     0.4362,
@@ -36,5 +37,57 @@
     0.967,
     0.863,
     0.93
-  ]
+  ],
+  "atlases": {
+    "actions": {
+      "poker_bet": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "poker_fold": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "tense_clutch": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "win_cheer": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "fileBytes": {
+    "actions_drama_2x2.webp": 327038
+  },
+  "bundleSizeKb": 1990.8
 }

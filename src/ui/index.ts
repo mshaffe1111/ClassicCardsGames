@@ -18,6 +18,7 @@ export {
 } from './StartScreenHub';
 export {
   renderParlorTableChrome,
+  syncLiveCameraProjectionChrome,
   type ParlorTableChromeCallbacks,
   type ParlorTableChromeState,
   type TableConsolePopoverId,

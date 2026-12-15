@@ -23,6 +23,8 @@ export interface GinRummyConfig {
   opponent: MascotId;
   difficulty: DifficultyTier;
   targetMode: 'quick' | 'standard' | 'grand'; // 50 / 100 / 150 pts
+  /** Optional house rule: true restricts hand-ending to 0-deadwood Straight Gin / Big Gin (blocks 1..10 knocks). */
+  straightGinOnly?: boolean;
   seed?: number;
 }
 
@@ -814,9 +816,11 @@ function dealGinHand(
   const stock = [...remainingStock];
   const openingUpcard = stock.pop()!;
 
+  // Straight Gin Only house rule forces knockLimit = 0 (only 0-deadwood Gin / Big Gin allowed!)
   // Oklahoma Gin: Ace upcard requires Gin (0 deadwood); Spades double hand points!
-  const knockLimit =
-    config.mode === 'oklahoma'
+  const knockLimit = config.straightGinOnly
+    ? 0
+    : config.mode === 'oklahoma'
       ? openingUpcard.rank === 14
         ? 0
         : ginDeadwoodValue(openingUpcard.rank)
@@ -824,8 +828,9 @@ function dealGinHand(
   const scoreMultiplier = config.mode === 'oklahoma' && openingUpcard.suit === 'spades' ? 2 : 1;
 
   const upLabel = `${getRankShortLabel(openingUpcard.rank)}${getSuitSymbol(openingUpcard.suit)}`;
-  const okNote =
-    config.mode === 'oklahoma'
+  const okNote = config.straightGinOnly
+    ? ` • Straight Gin Only (0 DW)${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
+    : config.mode === 'oklahoma'
       ? ` • Oklahoma Knock ≤ ${knockLimit}${knockLimit === 0 ? ' (GIN ONLY!)' : ''}${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
       : ' • Knock ≤ 10';
 
@@ -1208,22 +1213,69 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
       return declineDrawAction;
     }
 
-    // Discarding phase (Relaxed): single-pass meld check + casual high-deadwood shed with natural variance
+    // Discarding phase (Relaxed): single-pass meld check + obvious Knock/Gin guard + casual high-deadwood shed
     const singleSol = solveOptimalGinMelds(view.myHand);
     if (view.myHand.length === 11 && singleSol.deadwoodPoints === 0) {
       return { type: 'KNOCK_OR_GIN', actorId: view.myPlayerId };
     }
 
+    const legalHand = view.myHand.filter((c) => c.id !== view.justPickedDiscardId);
     const legalDeadwood = singleSol.deadwood.filter((c) => c.id !== view.justPickedDiscardId);
-    const pool =
-      legalDeadwood.length > 0
-        ? legalDeadwood
-        : view.myHand.filter((c) => c.id !== view.justPickedDiscardId);
-    const candidates = pool.length > 0 ? pool : view.myHand;
 
-    let chosenCard = candidates[0];
+    // Bug 2A (Part 1): Never let ±2.25 discard variance cause Relaxed to miss a legal Knock or Gin!
+    let bestKnockCard: Card | undefined;
+    let bestKnockDw = Infinity;
+    for (const c of legalHand) {
+      const remSol = solveOptimalGinMelds(view.myHand.filter((x) => x.id !== c.id));
+      if (
+        remSol.deadwoodPoints <= view.knockLimit &&
+        (remSol.deadwoodPoints < bestKnockDw ||
+          (remSol.deadwoodPoints === bestKnockDw &&
+            bestKnockCard !== undefined &&
+            ginDeadwoodValue(c.rank) > ginDeadwoodValue(bestKnockCard.rank)))
+      ) {
+        bestKnockDw = remSol.deadwoodPoints;
+        bestKnockCard = c;
+      }
+    }
+    if (bestKnockCard) {
+      return {
+        type: 'KNOCK_OR_GIN',
+        actorId: view.myPlayerId,
+        discardCardId: bestKnockCard.id,
+      };
+    }
+
+    // Bug 2A (Part 2): When legalDeadwood is empty (e.g. justPickedDiscardId was the sole deadwood card and
+    // all other 10 cards are melded), evaluate resulting deadwood across all legal discards so Relaxed trims
+    // an expendable end of a 4+ card meld instead of blindly shattering a 3-card 30-pt King set!
+    if (legalDeadwood.length === 0) {
+      const candidates = legalHand.length > 0 ? legalHand : view.myHand;
+      let bestCard = candidates[0];
+      let bestDw = Infinity;
+      let bestCardVal = -1;
+      for (const c of candidates) {
+        const remSol = solveOptimalGinMelds(view.myHand.filter((x) => x.id !== c.id));
+        const val = ginDeadwoodValue(c.rank);
+        if (
+          remSol.deadwoodPoints < bestDw ||
+          (remSol.deadwoodPoints === bestDw && val > bestCardVal)
+        ) {
+          bestDw = remSol.deadwoodPoints;
+          bestCardVal = val;
+          bestCard = c;
+        }
+      }
+      return {
+        type: 'DISCARD',
+        actorId: view.myPlayerId,
+        cardId: bestCard.id,
+      };
+    }
+
+    let chosenCard = legalDeadwood[0];
     let bestScore = -Infinity;
-    for (const c of candidates) {
+    for (const c of legalDeadwood) {
       const sc = ginDeadwoodValue(c.rank) + (rng.next() - 0.5) * 4.5;
       if (sc > bestScore) {
         bestScore = sc;
@@ -1231,15 +1283,6 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
       }
     }
 
-    const rem = view.myHand.filter((c) => c.id !== chosenCard.id);
-    const afterSol = solveOptimalGinMelds(rem);
-    if (afterSol.deadwoodPoints <= view.knockLimit) {
-      return {
-        type: 'KNOCK_OR_GIN',
-        actorId: view.myPlayerId,
-        discardCardId: chosenCard.id,
-      };
-    }
     return {
       type: 'DISCARD',
       actorId: view.myPlayerId,
@@ -1832,6 +1875,17 @@ export function applyGinRummyAction(
       next.knockLimit,
       next.justPickedDiscardId,
     );
+    // Bug 2B: Reject explicit immediate re-discard of justPickedDiscardId instead of silently substituting!
+    if (
+      !eval11.canBigGin &&
+      action.discardCardId !== undefined &&
+      next.justPickedDiscardId !== undefined &&
+      action.discardCardId === next.justPickedDiscardId
+    ) {
+      throw new Error(
+        `Illegal KNOCK_OR_GIN discard: cannot immediately re-discard ${action.discardCardId} taken from the discard pile`,
+      );
+    }
     if (!eval11.canKnock) return next;
 
     let isBigGin = false;

@@ -406,6 +406,7 @@ function resolveAutoMeldsForPlayer(
   allowCleanOutBonus: boolean,
   forceSlam = false,
   onlyRank?: Rank,
+  allowQuadCap = forceSlam,
 ): number {
   if (state.config.interactiveHuman && player.isHuman && !forceSlam) {
     return 0;
@@ -429,8 +430,8 @@ function resolveAutoMeldsForPlayer(
     if (cardsOfRank.length < threshold) continue;
 
     // In Club Rules, passive auto-melds take 3 for the Trio (leaving a 4th in hand to Cap),
-    // while an explicit SLAM_MELD (forceSlam === true) holding all 4 cards lays the Trio AND caps the 4th in one clean play!
-    const slamFullQuad = forceSlam && isClub && cardsOfRank.length >= 4;
+    // while an explicit SLAM_MELD (allowQuadCap === true) holding all 4 cards lays the Trio AND caps the 4th in one clean play!
+    const slamFullQuad = allowQuadCap && isClub && cardsOfRank.length >= 4;
     const meldCards = cardsOfRank.slice(0, threshold);
     const fourthCapCard = slamFullQuad ? cardsOfRank[3] : undefined;
     const removeIds = new Set(
@@ -501,7 +502,7 @@ function resolveAutoMeldsForPlayer(
       actorName: player.name,
       kind: 'clean_out',
       pointsDelta: 15,
-      message: `${player.name} cleared their hand for a +15 Clean Out bonus!`,
+      message: `${player.name} cleared ${isSecondPersonSubject(player.name) ? 'your' : 'their'} hand for a +15 Clean Out bonus!`,
     });
   }
 
@@ -724,15 +725,20 @@ function dealHandIntoState(state: GameState, rng: SeededRng): void {
     message: `Dealt ${cardsPerPlayer} cards each for Hand ${state.handNumber}.`,
   });
 
-  // Resolve deal-time auto-melds (preserving 4th card in Club Rules; Clean Out disabled at initial deal)
+  // Resolve deal-time auto-melds (preserving 4th card in Club Rules; Clean Out disabled at initial deal).
+  // Bug 5C: When a CPU leads first on Hand 2+ (starterIdx !== 0), auto-meld Human's dealt Trio/Book symmetrically
+  // alongside CPUs so a rival can never steal Human's opening set before Human's first turn (preserving interactive
+  // slam UX on Hand 1 / Human-lead hands where starterIdx === 0).
   for (const p of state.players) {
-    resolveAutoMeldsForPlayer(state, p, false);
+    const forceSlam = !p.isHuman || starterIdx !== 0;
+    resolveAutoMeldsForPlayer(state, p, false, forceSlam, undefined, false);
   }
 
   // Recursive refill if any deal-time melds emptied a hand
   for (const p of state.players) {
     if (p.hand.length === 0) {
-      if (executeRecursiveRefill(state, p, false).terminated) {
+      const forceSlam = !p.isHuman || starterIdx !== 0;
+      if (executeRecursiveRefill(state, p, false, forceSlam).terminated) {
         state.seedState = advanceSeedState(rng.getState(), state.config.seed, 0x6465616c ^ state.handNumber);
         return;
       }
@@ -748,7 +754,7 @@ function dealHandIntoState(state: GameState, rng: SeededRng): void {
     ? hasCap
       ? 'Tap a card to ask — or Cap 4th!'
       : 'Tap a card in your hand to ask a rival.'
-    : `${starter.name} opens Hand ${state.handNumber}.`;
+    : `${conjugateSubject(starter.name, 'open', 'opens')} Hand ${state.handNumber}.`;
 
   state.seedState = advanceSeedState(rng.getState(), state.config.seed, 0x6465616c ^ state.handNumber);
   assertScoreReconciliation(state.players);
@@ -929,7 +935,10 @@ function finishPondDraw(
     drawn = state.pond.shift();
   }
   if (!drawn) {
-    // Empty pond fallback: turn passes cleanly
+    // Empty pond fallback: auto-slam any held human Trio/Book before passing turn cleanly
+    if (actor.isHuman && state.config.interactiveHuman) {
+      resolveAutoMeldsForPlayer(state, actor, state.config.rulePreset === 'club', true);
+    }
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
       return;
@@ -1016,7 +1025,7 @@ function finishPondDraw(
     state.bannerHeadline = `Wish Fished! (${drawnLabel})`;
     const wishSuffix = actor.isHuman
       ? `Drew your ${drawnLabel} — take another turn!`
-      : `${actor.name} drew their ${drawnLabel} and goes again!`;
+      : `${actor.name} drew ${isSecondPersonSubject(actor.name) ? 'your' : 'their'} ${drawnLabel} and ${isSecondPersonSubject(actor.name) ? 'go' : 'goes'} again!`;
     state.bannerDetail = hookMissedBannerPrefix
       ? `${hookMissedBannerPrefix} ${wishSuffix}`
       : wishSuffix;
@@ -1172,8 +1181,8 @@ export function applyGoFishAction(
       state.bannerHeadline = `Handed Over ${matching.length}×${rankShort}`;
       state.bannerDetail =
         meldsFormed > 0
-          ? `${asker.name} laid down ${rankPlural} and goes again!`
-          : `${asker.name} took your ${rankPlural} and goes again!`;
+          ? `${asker.name} laid down ${rankPlural} and ${isSecondPersonSubject(asker.name) ? 'go' : 'goes'} again!`
+          : `${asker.name} took your ${rankPlural} and ${isSecondPersonSubject(asker.name) ? 'go' : 'goes'} again!`;
       bumpSeed(0x72657035);
       assertScoreReconciliation(state.players);
       return state;
@@ -1230,8 +1239,8 @@ export function applyGoFishAction(
     state.bannerActor = human.name;
     state.bannerHeadline = `"Go Fish, ${asker.name}!"`;
     state.bannerDetail = hookMissNote
-      ? `${hookMissNote} ${asker.name} draws from the Pond…`
-      : `${asker.name} reaches into the Pond…`;
+      ? `${hookMissNote} ${conjugateSubject(asker.name, 'draw', 'draws')} from the Pond…`
+      : `${conjugateSubject(asker.name, 'reach', 'reaches')} into the Pond…`;
     bumpSeed(0x72657038);
     assertScoreReconciliation(state.players);
     return state;
@@ -1434,7 +1443,7 @@ export function applyGoFishAction(
     state.bannerTone = 'positive';
     state.bannerActor = activePlayer.name;
     state.bannerHeadline = `Capped ${getRankShortLabel(capCard.rank)} (+${pts})`;
-    state.bannerDetail = `Locked 4th ${getRankShortLabel(capCard.rank)} — ${activePlayer.isHuman ? 'still your turn!' : `${activePlayer.name} keeps the turn!`}`;
+    state.bannerDetail = `Locked 4th ${getRankShortLabel(capCard.rank)} — ${activePlayer.isHuman ? 'still your turn!' : `${conjugateSubject(activePlayer.name, 'keep', 'keeps')} the turn!`}`;
     bumpSeed(0x63617035);
     assertScoreReconciliation(state.players);
     return state;
@@ -1599,7 +1608,9 @@ export function applyGoFishAction(
     state.bannerHeadline = callHook
       ? `Hook Hit! +${matching.length}×${rankShort} (+20)`
       : `Caught ${matching.length}×${rankShort}!`;
-    const goAgainSuffix = activePlayer.isHuman ? 'go again!' : `${activePlayer.name} goes again!`;
+    const goAgainSuffix = activePlayer.isHuman
+      ? 'go again!'
+      : `${conjugateSubject(activePlayer.name, 'go', 'goes')} again!`;
     state.bannerDetail =
       meldsFormed > 0
         ? `Melded ${rankPlural} from ${target.name} — ${goAgainSuffix}`
@@ -1638,8 +1649,13 @@ export function applyGoFishAction(
     hookMissNote = `${target.name} +20 Hook!`;
   }
 
-  // If pond is already empty on a miss, turn passes immediately without deadlock
+  // If pond is already empty on a miss, turn passes immediately without deadlock.
+  // Bug 5A: Auto-slam any held full Book/Trio for an interactive human before passing turn to a rival
+  // so Human never leaves an unslammed Book/Trio stealable on a rival's turn when the Pond is empty!
   if (state.pond.length === 0) {
+    if (activePlayer.isHuman && state.config.interactiveHuman) {
+      resolveAutoMeldsForPlayer(state, activePlayer, isClub, true);
+    }
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
       bumpSeed(0x61736b36);
@@ -1683,7 +1699,7 @@ export function applyGoFishAction(
     state.bannerHeadline = `Asked ${targetShort} for ${rankPlural} — Go Fish!`;
     state.bannerDetail = hookMissNote
       ? `${hookMissNote} Reaching into the Pond…`
-      : `${target.isHuman ? 'You hold' : `${target.name} holds`} no ${rankPlural} — reaching for the Pond…`;
+      : `${target.isHuman ? 'You hold' : conjugateSubject(target.name, 'hold', 'holds')} no ${rankPlural} — reaching for the Pond…`;
     bumpSeed(0x61736b39);
     assertScoreReconciliation(state.players);
     return state;

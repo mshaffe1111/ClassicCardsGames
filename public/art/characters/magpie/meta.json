@@ -19,7 +19,8 @@
     "exprCoreAtlas": "./art/characters/magpie/expr_core_2x2.webp",
     "exprReactAtlas": "./art/characters/magpie/expr_react_2x2.webp",
     "actionsCoreAtlas": "./art/characters/magpie/actions_core_2x2.webp",
-    "avatar": "./art/characters/magpie/avatar.webp"
+    "avatar": "./art/characters/magpie/avatar.webp",
+    "actionsDramaAtlas": "actions_drama_2x2.webp"
   },
   "westBlinkRect": [
     0.40885,
@@ -36,5 +37,57 @@
     0.966,
     0.833,
     0.93
-  ]
+  ],
+  "atlases": {
+    "actions": {
+      "poker_bet": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "poker_fold": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "tense_clutch": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "win_cheer": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "fileBytes": {
+    "actions_drama_2x2.webp": 282732
+  },
+  "bundleSizeKb": 1647.3
 }

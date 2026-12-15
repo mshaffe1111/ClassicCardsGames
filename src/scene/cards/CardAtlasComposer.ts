@@ -184,14 +184,31 @@ const PIP_LAYOUTS: Record<number, Array<[number, number, boolean?]>> = {
   ],
 };
 
-function getSuitInkColor(deck: DeckDef, suit: Suit): string {
-  if (deck.fourColor) {
-    if (suit === 'hearts') return deck.redInkHex;
-    if (suit === 'diamonds') return deck.diamondInkHex ?? '#0F4AA6';
-    if (suit === 'clubs') return deck.clubInkHex ?? '#0A6234';
-    return deck.blackInkHex;
+function getSuitInkColor(deck: DeckDef, suit: Suit, fourColorOverride = false): string {
+  const isDarkDeck =
+    Boolean(deck.plateDir?.includes('shibuya_arcade_1989')) ||
+    Boolean(deck.plateDir?.includes('cyanotype_blueprint_1958'));
+  if (fourColorOverride || deck.fourColor) {
+    if (isDarkDeck) {
+      if (suit === 'spades') return '#4CEFFF';
+      if (suit === 'hearts') return '#FF4AA8';
+      if (suit === 'diamonds') return '#FFD147';
+      return '#43FA96';
+    }
+    if (suit === 'spades') return '#101318';
+    if (suit === 'hearts') return '#C41624';
+    if (suit === 'diamonds') return '#0B56C6';
+    return '#0F7B3F';
   }
   return suit === 'hearts' || suit === 'diamonds' ? deck.redInkHex : deck.blackInkHex;
+}
+
+export interface DeckAtlasOptions {
+  jumboIndex: boolean;
+  qualityTier: QualityTier;
+  customBackDataUrl?: string;
+  equippedTrimId?: string;
+  fourColorSuits?: boolean;
 }
 
 export class CardAtlasComposer {
@@ -202,13 +219,15 @@ export class CardAtlasComposer {
   private inflightKey = '';
   private inflightPromise: Promise<THREE.CanvasTexture> | null = null;
 
-  // Dedicated 4x4 (16-slot) Foreground Hand Hi-DPI Atlas (336x470/card on mobile -> 2.3x-3.1x DPR-2 supersampled, 384x540/card on desktop, fed from 448x628/700x980 print-grade sources!)
+  // Dedicated 4x4 (16-slot) Foreground Hand Hi-DPI Atlas (un-mipped LinearFilter for zero mip-blur softness & -25% VRAM:
+  // 336x470/card on mobile -> ~9.6 MB, 384x540/card on desktop -> ~12.7 MB, fed from 448x628/700x980 print-grade sources!)
   private static readonly HAND_COLS = 4;
   private static readonly HAND_ROWS = 4;
   private static readonly HAND_CELL_W_DESKTOP = 384;
   private static readonly HAND_CELL_H_DESKTOP = 540;
   private static readonly HAND_CELL_W_MOBILE = 336;
   private static readonly HAND_CELL_H_MOBILE = 470;
+  private tableAtlasBytes = 0;
   private handCellW = CardAtlasComposer.HAND_CELL_W_DESKTOP;
   private handCellH = CardAtlasComposer.HAND_CELL_H_DESKTOP;
   private handCanvas: HTMLCanvasElement | null = null;
@@ -219,6 +238,7 @@ export class CardAtlasComposer {
   private activePlatesForHand = new Map<string, HTMLImageElement | null>();
   private activeJumboForHand = true;
   private activeTrimForHand?: string;
+  private activeFourColorForHand = false;
 
   constructor(maxAnisotropy: number) {
     this.maxAnisotropy = Math.max(1, Math.min(16, maxAnisotropy));
@@ -238,22 +258,18 @@ export class CardAtlasComposer {
 
   public async ensureDeckAtlas(
     deckId: DeckId,
-    options: {
-      jumboIndex: boolean;
-      qualityTier: QualityTier;
-      customBackDataUrl?: string;
-      equippedTrimId?: string;
-    },
+    options: DeckAtlasOptions,
   ): Promise<THREE.CanvasTexture> {
     const canonicalId: CanonicalDeckId = resolveDeckId(deckId);
     const deck = getDeckDef(canonicalId);
-    // 2-Tier Atlas Architecture:
-    // - Table Atlas: 288x403 on desktop 'high', 176x246 on mobile 'balanced' (12.9 MB mipmapped) for Pond, Rivals & 0.8x Melds
-    // - Foreground Hand Atlas: dedicated 4x4 @ 384x540 texels/card (12.7 MB linear) so player hand is razor-sharp >= 384x540 on DPR-2 mobile within <= 42 MB total VRAM!
-    const cellW = options.qualityTier === 'high' ? 224 : 152;
+    const fourColorSuits = Boolean(options.fourColorSuits);
+    // 2-Tier Ultra-Crisp Atlas Architecture (strict <= 40 MB Mobile / <= 68 MB Desktop VRAM budget):
+    // - Table Atlas: 204x286 on desktop 'high' (~16.6 MB), 168x235 on mobile 'balanced' (~11.2 MB) paired with -0.85 LOD bias + 4-tap unsharp mask!
+    // - Foreground Hand Atlas: lazy-allocated un-mipped 4x4 @ 384x540 desktop (~12.7 MB) / 336x470 mobile (~9.6 MB) — zero mip-blur softening!
+    const cellW = options.qualityTier === 'high' ? 204 : 168;
     const cellH = Math.round(cellW * 1.4);
 
-    const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${options.equippedTrimId ?? ''}|${
+    const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${fourColorSuits ? '4c' : '2c'}|${options.equippedTrimId ?? ''}|${
       canonicalId === 'custom_photo' ? (options.customBackDataUrl?.slice(0, 48) ?? 'none') : ''
     }`;
     if (this.activeTexture && this.activeKey === cacheKey) {
@@ -293,23 +309,12 @@ export class CardAtlasComposer {
           : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback);
         const [loadedAtlas, loadedBack] = await Promise.all([
           atlasPromise,
-          isOffline && canonicalId !== 'custom_photo'
-            ? Promise.resolve(null)
-            : loadHtmlImage(backUrl, heroBackFallback),
+          loadHtmlImage(backUrl, heroBackFallback),
         ]);
         v3AtlasImg = loadedAtlas;
         plateJobs.push(Promise.resolve(['back', loadedBack]));
-        // Load full 700x980 V3 courts & Aces when online (offline uses precached atlas_52.webp cleanly!)
-        if (!isOffline) {
-          for (const [rk, rName] of rankNames) {
-            for (const suit of SUIT_ORDER) {
-              const key = `${suit}-${rk}`;
-              plateJobs.push(
-                loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`).then((img) => [key, img]),
-              );
-            }
-          }
-        }
+        // Mobile-First 2-Fetch Cellular Optimization: atlas_52_hd.webp already delivers print-grade 448x628/card
+        // (exceeding 336x470 DPR-2 mobile & 384x540 desktop foreground hand cells), eliminating 16 redundant per-card fetches!
       } else {
         for (const [rk, rName] of rankNames) {
           for (const suit of SUIT_ORDER) {
@@ -339,23 +344,22 @@ export class CardAtlasComposer {
       if (isV3Deck && v3AtlasImg && v3AtlasImg.width > 0 && v3AtlasImg.height > 0) {
         // Direct 1:1 8x7 V3 Ultra-HD deck atlas (all 52 real hand-illustrated cards + cell 52 back!)
         ctx.drawImage(v3AtlasImg, 0, 0, canvas.width, canvas.height);
-        if (plateDir.includes('vegas_jumbo_1974')) {
-          for (const suit of SUIT_ORDER) {
-            for (const rank of RANK_ORDER) {
-              const cellIdx = getCardAtlasCellIndex(suit, rank);
-              const col = cellIdx % ATLAS_COLS;
-              const row = Math.floor(cellIdx / ATLAS_COLS);
-              this.enhanceVegasSqueezeCornerIndices(
-                ctx,
-                col * cellW,
-                row * cellH,
-                cellW,
-                cellH,
-                deck,
-                suit,
-                rank,
-              );
-            }
+        for (const suit of SUIT_ORDER) {
+          for (const rank of RANK_ORDER) {
+            const cellIdx = getCardAtlasCellIndex(suit, rank);
+            const col = cellIdx % ATLAS_COLS;
+            const row = Math.floor(cellIdx / ATLAS_COLS);
+            this.enhanceV3CardLegibilityAndSuits(
+              ctx,
+              col * cellW,
+              row * cellH,
+              cellW,
+              cellH,
+              deck,
+              suit,
+              rank,
+              fourColorSuits,
+            );
           }
         }
         const backImg = plates.get('back');
@@ -383,6 +387,7 @@ export class CardAtlasComposer {
               plates.get(`${suit}-${rank}`) ?? null,
               options.jumboIndex,
               options.equippedTrimId,
+              fourColorSuits,
             );
           }
         }
@@ -424,11 +429,17 @@ export class CardAtlasComposer {
       this.activePlatesForHand = plates;
       this.activeJumboForHand = options.jumboIndex;
       this.activeTrimForHand = options.equippedTrimId;
-      this.ensureHandHiDpiCanvasAndBack();
-      // RGBA8 + 1.33x mipmap pyramid for both Table Atlas and Foreground Hand Atlas
-      const handBytes =
-        this.handCanvas ? Math.round(this.handCanvas.width * this.handCanvas.height * 4 * 1.333) : 0;
-      this.activeVramBytes = Math.round(canvas.width * canvas.height * 4 * 1.333) + handBytes;
+      this.activeFourColorForHand = fourColorSuits;
+      // Refresh foreground hand atlas in-place ONLY if already allocated (lazy-allocated on first dealt hand so Lobby Start Screen saves ~10-13 MB VRAM!)
+      if (this.handTexture) {
+        this.ensureHandHiDpiCanvasAndBack();
+      } else {
+        this.handSlotKeys = new Array(16).fill('');
+      }
+      // RGBA8 + 1.333x mipmap pyramid for Table Atlas; un-mipped 1.0x RGBA8 for Foreground Hand Atlas (when active)
+      this.tableAtlasBytes = Math.round(canvas.width * canvas.height * 4 * 1.333);
+      const handBytes = this.handCanvas ? this.handCanvas.width * this.handCanvas.height * 4 : 0;
+      this.activeVramBytes = this.tableAtlasBytes + handBytes;
       return tex;
     })();
 
@@ -541,6 +552,176 @@ export class CardAtlasComposer {
   }
 
   /**
+   * Overdraws crisp, high-legibility corner indices & solid suit pips on ornate V3 decks
+   * (Vegas squeeze corners, Mucha 1898 bold corners + distinct spades/clubs, Edo Ukiyo-e crimson ink,
+   * Shibuya 1989 solid neon pips) AND applies global 4-Color Suit tournament palettes to ANY deck when enabled!
+   */
+  private enhanceV3CardLegibilityAndSuits(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    deck: DeckDef,
+    suit: Suit,
+    rank: Rank,
+    fourColorSuits: boolean,
+  ): void {
+    const dir = deck.plateDir ?? '';
+    const isVegas = dir.includes('vegas_jumbo_1974');
+    const isMucha = dir.includes('mucha_nouveau_1898');
+    const isEdo = dir.includes('edo_ukiyoe_woodblock');
+    const isShibuya = dir.includes('shibuya_arcade_1989');
+    const isDarkDeck = isShibuya || dir.includes('cyanotype_blueprint_1958');
+
+    if (isVegas) {
+      this.enhanceVegasSqueezeCornerIndices(ctx, x, y, w, h, deck, suit, rank, fourColorSuits);
+    }
+
+    const needsFourColorPass = fourColorSuits && (suit === 'diamonds' || suit === 'clubs');
+    if (!isMucha && !isEdo && !isShibuya && !needsFourColorPass) {
+      return;
+    }
+
+    const rankLabel = getRankShortLabel(rank);
+    const ink = fourColorSuits
+      ? getSuitInkColor(deck, suit, true)
+      : isMucha
+        ? suit === 'hearts' || suit === 'diamonds'
+          ? '#A41724'
+          : suit === 'clubs'
+            ? '#133A26'
+            : '#14171A'
+        : isEdo
+          ? suit === 'hearts' || suit === 'diamonds'
+            ? '#B5121B'
+            : '#162438'
+          : isShibuya
+            ? getSuitInkColor(deck, suit, true)
+            : getSuitInkColor(deck, suit, false);
+
+    const backingHex = isShibuya
+      ? '#151226'
+      : isMucha
+        ? '#F1ECE0'
+        : isEdo
+          ? '#E5DEC9'
+          : isVegas
+            ? '#F9F5E6'
+            : isDarkDeck
+              ? '#142642'
+              : deck.stockHex;
+
+    // 1. High-Contrast Bold Corner Indices (Top-Left & Inverted Bottom-Right)
+    if (isMucha || isEdo || isShibuya || needsFourColorPass) {
+      const drawBoldCorner = () => {
+        const cx = isMucha ? w * 0.108 : isEdo ? w * 0.104 : isShibuya ? w * 0.110 : w * 0.118;
+        const topY = h * 0.036;
+        const fontPx = Math.max(12, Math.round(h * (isVegas ? 0.145 : 0.118)));
+        const pipSize = h * (isVegas ? 0.095 : 0.082);
+        const padW = w * (isMucha ? 0.202 : isVegas ? 0.188 : 0.160);
+        const padH = fontPx * (isMucha ? 1.04 : 0.96) + pipSize * (isMucha ? 1.24 : 1.15);
+
+        ctx.save();
+        ctx.fillStyle = backingHex;
+        traceRoundedRect(ctx, cx - padW * 0.5, topY - h * 0.008, padW, padH, padW * 0.28);
+        ctx.fill();
+        ctx.restore();
+
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.font = isMucha
+          ? `900 ${fontPx}px Georgia, "Times New Roman", serif`
+          : `900 ${fontPx}px "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = isDarkDeck ? 'rgba(10, 8, 22, 0.90)' : 'rgba(255, 253, 247, 0.92)';
+        ctx.lineWidth = Math.max(1.8, w * 0.011);
+        ctx.fillStyle = ink;
+
+        const baseY = topY + fontPx * 0.84;
+        if (rankLabel === '10' || rankLabel === 'Q') {
+          ctx.save();
+          ctx.translate(cx, baseY);
+          ctx.scale(rankLabel === '10' ? 0.74 : 0.90, 1.0);
+          ctx.strokeText(rankLabel, 0, 0);
+          ctx.fillText(rankLabel, 0, 0);
+          ctx.restore();
+        } else {
+          ctx.strokeText(rankLabel, cx, baseY);
+          ctx.fillText(rankLabel, cx, baseY);
+        }
+
+        const pipCy = topY + fontPx * 0.96 + pipSize * 0.46;
+        const pipHalo = isShibuya ? 'rgba(255, 255, 255, 0.42)' : isDarkDeck ? 'rgba(10, 8, 22, 0.85)' : 'rgba(255, 253, 247, 0.86)';
+        drawSuitVectorPath(ctx, suit, cx, pipCy, pipSize, ink, pipHalo);
+      };
+
+      ctx.save();
+      ctx.translate(x, y);
+      drawBoldCorner();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(x + w, y + h);
+      ctx.rotate(Math.PI);
+      drawBoldCorner();
+      ctx.restore();
+    }
+
+    // 2. Solid High-Contrast Center Pips (Shibuya solid neon pips, Edo rich crimson red pips, or Global 4-Color Diamonds/Clubs)
+    const shouldRefreshCenterPips =
+      (rank >= 2 && rank <= 10 && (isShibuya || (isEdo && (suit === 'hearts' || suit === 'diamonds')) || needsFourColorPass)) ||
+      (rank === 14 && (isShibuya || (isEdo && (suit === 'hearts' || suit === 'diamonds')) || (needsFourColorPass && (suit === 'diamonds' || suit === 'clubs'))));
+
+    if (shouldRefreshCenterPips) {
+      const frameX = x + w * 0.22;
+      const frameY = y + h * 0.15;
+      const frameW = w * 0.56;
+      const frameH = h * 0.70;
+      const pipHalo = isShibuya
+        ? 'rgba(255, 255, 255, 0.48)'
+        : isDarkDeck
+          ? 'rgba(8, 12, 24, 0.75)'
+          : 'rgba(255, 253, 247, 0.72)';
+
+      if (rank === 14) {
+        if (needsFourColorPass || isShibuya || isEdo) {
+          ctx.save();
+          ctx.fillStyle = backingHex;
+          ctx.beginPath();
+          ctx.ellipse(x + w * 0.5, y + h * 0.5, w * 0.21, h * 0.16, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          drawSuitVectorPath(ctx, suit, x + w * 0.5, y + h * 0.5, w * 0.34, ink, pipHalo);
+        }
+      } else {
+        const layout = PIP_LAYOUTS[rank] ?? [];
+        const pipSize = w * (isShibuya ? 0.162 : 0.154);
+        // Clean interior pip field mask when re-coloring 4-color / Edo / Shibuya so old faded/hollow ink never ghosts behind!
+        ctx.save();
+        ctx.fillStyle = backingHex;
+        traceRoundedRect(ctx, frameX + w * 0.015, frameY + h * 0.015, frameW - w * 0.03, frameH - h * 0.03, w * 0.06);
+        ctx.fill();
+        ctx.restore();
+
+        for (const [px, py, inverted] of layout) {
+          const cx = x + w * 0.5 + px * (frameW * 0.50);
+          const cy = y + h * 0.5 + py * (frameH * 0.43);
+          ctx.save();
+          if (inverted) {
+            ctx.translate(cx, cy);
+            ctx.rotate(Math.PI);
+            drawSuitVectorPath(ctx, suit, 0, 0, pipSize, ink, pipHalo);
+          } else {
+            drawSuitVectorPath(ctx, suit, cx, cy, pipSize, ink, pipHalo);
+          }
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  /**
    * Overdraws crisp, slightly enlarged (+45%) vector corner squeeze mini-indices on Vegas Strip Jumbo '74
    * (top-right & inverted bottom-left) so rotated tabletop discards (e.g. 3♠) read effortlessly!
    */
@@ -553,8 +734,9 @@ export class CardAtlasComposer {
     deck: DeckDef,
     suit: Suit,
     rank: Rank,
+    fourColorSuits = false,
   ): void {
-    const ink = getSuitInkColor(deck, suit);
+    const ink = getSuitInkColor(deck, suit, fourColorSuits);
     const rankLabel = getRankShortLabel(rank);
     const drawMiniCorner = () => {
       const cx = w * 0.896;
@@ -607,6 +789,7 @@ export class CardAtlasComposer {
     plate: HTMLImageElement | null,
     jumboIndex: boolean,
     equippedTrimId?: string,
+    fourColorSuits = false,
   ): void {
     ctx.save();
     ctx.beginPath();
@@ -615,7 +798,7 @@ export class CardAtlasComposer {
 
     this.drawStockBackground(ctx, x, y, w, h, deck, equippedTrimId);
 
-    const ink = getSuitInkColor(deck, suit);
+    const ink = getSuitInkColor(deck, suit, fourColorSuits);
     // Protected 24.0% corner index gutter! Center art/pip frame sits cleanly inside [24.0%..76.0%] horizontally
     const frameX = x + w * 0.240;
     const frameY = y + h * 0.142;
@@ -869,10 +1052,12 @@ export class CardAtlasComposer {
       this.handCanvas.height = targetH;
       this.handTexture = new THREE.CanvasTexture(this.handCanvas);
       this.handTexture.colorSpace = THREE.SRGBColorSpace;
-      this.handTexture.generateMipmaps = true;
-      this.handTexture.minFilter = THREE.LinearMipmapLinearFilter;
+      // Un-mipped LinearFilter eliminates mip-level softening on foreground hand cards AND cuts 25% GPU VRAM!
+      this.handTexture.generateMipmaps = false;
+      this.handTexture.minFilter = THREE.LinearFilter;
       this.handTexture.magFilter = THREE.LinearFilter;
-      this.handTexture.anisotropy = this.maxAnisotropy;
+      this.handTexture.anisotropy = 1;
+      this.activeVramBytes = this.tableAtlasBytes + targetW * targetH * 4;
     }
     this.handSlotKeys = new Array(16).fill('');
     if (this.activeDeckForHand && this.handCanvas && this.handTexture) {
@@ -942,7 +1127,11 @@ export class CardAtlasComposer {
    */
   public syncForegroundHandCards(cards: Card[]): Map<string, [number, number, number, number]> {
     const result = new Map<string, [number, number, number, number]>();
-    if (!this.handCanvas || !this.handTexture || !this.activeDeckForHand) return result;
+    if (!this.activeDeckForHand || cards.length === 0) return result;
+    if (!this.handCanvas || !this.handTexture) {
+      this.ensureHandHiDpiCanvasAndBack();
+    }
+    if (!this.handCanvas || !this.handTexture) return result;
 
     const uniqueCards: Card[] = [];
     const seen = new Set<string>();
@@ -992,18 +1181,17 @@ export class CardAtlasComposer {
           // Full 700x980 V3 Court / Ace plate stamped straight into 384x540 foreground hand cell!
           ctx.clearRect(col * cw, row * ch, cw, ch);
           ctx.drawImage(hiResCardImg, col * cw, row * ch, cw, ch);
-          if (this.activeDeckForHand.plateDir?.includes('vegas_jumbo_1974')) {
-            this.enhanceVegasSqueezeCornerIndices(
-              ctx,
-              col * cw,
-              row * ch,
-              cw,
-              ch,
-              this.activeDeckForHand,
-              c.suit,
-              c.rank,
-            );
-          }
+          this.enhanceV3CardLegibilityAndSuits(
+            ctx,
+            col * cw,
+            row * ch,
+            cw,
+            ch,
+            this.activeDeckForHand,
+            c.suit,
+            c.rank,
+            this.activeFourColorForHand,
+          );
         } else if (isV3Deck && this.activeV3AtlasForHand && this.activeV3AtlasForHand.width > 0) {
           // Direct high-res crop from V3 8x7 atlas_52.webp!
           const cellIdx = getCardAtlasCellIndex(c.suit, c.rank);
@@ -1023,18 +1211,17 @@ export class CardAtlasComposer {
             cw,
             ch,
           );
-          if (this.activeDeckForHand.plateDir?.includes('vegas_jumbo_1974')) {
-            this.enhanceVegasSqueezeCornerIndices(
-              ctx,
-              col * cw,
-              row * ch,
-              cw,
-              ch,
-              this.activeDeckForHand,
-              c.suit,
-              c.rank,
-            );
-          }
+          this.enhanceV3CardLegibilityAndSuits(
+            ctx,
+            col * cw,
+            row * ch,
+            cw,
+            ch,
+            this.activeDeckForHand,
+            c.suit,
+            c.rank,
+            this.activeFourColorForHand,
+          );
         } else {
           this.drawCardFaceCell(
             ctx,
@@ -1048,6 +1235,7 @@ export class CardAtlasComposer {
             hiResCardImg,
             this.activeJumboForHand,
             this.activeTrimForHand,
+            this.activeFourColorForHand,
           );
         }
         this.handSlotKeys[slot] = `${deckPrefix}${c.id}`;

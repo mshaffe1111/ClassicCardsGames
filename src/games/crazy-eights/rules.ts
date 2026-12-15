@@ -5,6 +5,7 @@ import {
   getRankLabel,
   getRankShortLabel,
   getSuitSymbol,
+  isSecondPersonSubject,
 } from '../../core/catalog';
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Suit } from '../../core/types';
@@ -25,6 +26,8 @@ export interface CrazyEightsConfig {
   opponents: MascotId[];
   difficulty: DifficultyTier;
   targetMode: 'quick' | 'standard' | 'grand'; // 50 / 100 / 200 pts
+  /** Optional house rule: 'unlimited' (draw until match) vs 'draw_1' (draw 1 & pass if unplayable). */
+  drawLimit?: 'unlimited' | 'draw_1';
   seed?: number;
 }
 
@@ -60,6 +63,8 @@ export interface CrazyEightsState {
   stock: Card[];
   discardPile: Card[];
   activeSuit: Suit;
+  /** True ONLY when activeSuit was declared by an actual Wild 8; resets false on any normal non-8 play. */
+  isWildSuitDeclared?: boolean;
   pendingDrawCount: number; // > 0 when Draw-2 chain is active in countdown_club
   pendingWildCard?: Card;
   hasDrawnThisTurn?: boolean;
@@ -249,6 +254,7 @@ function dealHandIntoState(
     stock,
     discardPile: [upcard],
     activeSuit: upcard.suit,
+    isWildSuitDeclared: false,
     pendingDrawCount: 0,
     hasDrawnThisTurn: false,
     knownVoidSuits,
@@ -764,6 +770,7 @@ function finalizeCardPlay(
   const actor = state.players[actorIndex];
   const wasUnassistedPlay = !state.hasDrawnThisTurn;
   state.activeSuit = card.rank === 8 ? (chosenSuit ?? card.suit) : card.suit;
+  state.isWildSuitDeclared = card.rank === 8;
   state.hasDrawnThisTurn = false;
   state.consecutivePasses = 0;
 
@@ -857,6 +864,7 @@ export function applyCrazyEightsAction(
       message: `${conjugateSubject(actor.name, 'spin', 'spins')} the Brass Compass to ${getSuitSymbol(action.suit)} ${action.suit}.`,
     });
     finalizeCardPlay(next, actorIndex, wildCard, action.suit);
+    next.isWildSuitDeclared = true;
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc801) >>> 0);
     return next;
   }
@@ -887,6 +895,8 @@ export function applyCrazyEightsAction(
     if (card.rank === 8 && !action.chosenSuit && actor.isHuman && actor.hand.length > 0) {
       next.phase = 'choosing_wild_suit';
       next.pendingWildCard = card;
+      // Suit is NOT declared yet until CHOOSE_WILD_SUIT picks the new suit (activeSuit still holds the prior suit).
+      next.isWildSuitDeclared = false;
       next.headline = 'Spin the Brass Suit-Compass';
       next.detail = 'Tap ♠, ♥, ♦, or ♣ etched on the table medallion to declare the new suit.';
       next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc802) >>> 0);
@@ -970,6 +980,11 @@ export function applyCrazyEightsAction(
       !wasPenalty && lastDrawnCard && isCrazyEightsCardPlayable(next, lastDrawnCard),
     );
 
+    const isUnlimitedDraw =
+      next.config.drawLimit !== undefined
+        ? next.config.drawLimit === 'unlimited'
+        : next.config.mode === 'classic';
+
     if (wasPenalty) {
       next.hasDrawnThisTurn = false;
       if (updateProgressAndCheckRecycleStall(next, actor, true)) {
@@ -989,10 +1004,10 @@ export function applyCrazyEightsAction(
         ? 'Play your matching card now, or choose Hold & Pass to keep it.'
         : `${actor.name} may play the matching card right now.`;
     } else if (
-      next.config.mode === 'classic' &&
+      isUnlimitedDraw &&
       (next.stock.length > 0 || next.discardPile.length > 1)
     ) {
-      // Verbatim Traditional Classic: draw 1-by-1 until drawing a playable card (or stock+discards run out)!
+      // Verbatim Traditional Classic (or explicit unlimited drawLimit): draw 1-by-1 until drawing a playable card (or stock+discards run out)!
       next.hasDrawnThisTurn = false;
       if (updateProgressAndCheckRecycleStall(next, actor, false)) {
         next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc806) >>> 0);
@@ -1001,7 +1016,7 @@ export function applyCrazyEightsAction(
       next.headline = `${conjugateSubject(actor.name, 'Draw', 'Draws')} 1 Card (No Match)`;
       next.detail = actor.isHuman
         ? 'Keep drawing from Stock until you pull a playable card.'
-        : `${actor.name} draws again hunting a matching card.`;
+        : `${conjugateSubject(actor.name, 'draw', 'draws')} again hunting a matching card.`;
     } else {
       // Countdown Club / Standard 1-draw-and-pass (or Classic after pulling the very last available card)
       next.hasDrawnThisTurn = false;
@@ -1031,7 +1046,7 @@ export function applyCrazyEightsAction(
       actorId: actor.id,
       actorName: actor.name,
       kind: 'pass_turn',
-      message: `${conjugateSubject(actor.name, 'hold', 'holds')} the drawn card and ${actor.name === 'You' ? 'pass' : 'passes'}.`,
+      message: `${conjugateSubject(actor.name, 'hold', 'holds')} the drawn card and ${isSecondPersonSubject(actor.name) ? 'pass' : 'passes'}.`,
     });
     if (updateProgressAndCheckRecycleStall(next, actor, true)) {
       next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc807) >>> 0);

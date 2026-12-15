@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CanonicalWorldId } from '../../core/types';
+import type { CanonicalWorldId, Suit } from '../../core/types';
 
 export type PbrSurfaceKind =
   | 'wood_grain'
@@ -44,36 +44,36 @@ const CURATED_PBR_SETS: Partial<Record<PbrSurfaceKind, CuratedPbrAssetUrls>> = {
   },
   wood_grain: {
     // Blend fine micro-pore roughness/normal from curated walnut set over straight linear heartwood grain (zero giant burl eyes on straight planks!)
-    roughness: './textures/walnut_wood_roughness.png',
+    roughness: './textures/walnut_wood_roughness.webp',
     contrast: 0.42,
     warmth: [1.03, 0.99, 0.94],
     linearGrainBlend: true,
   },
   burled_wood: {
     albedo: './textures/walnut_wood.jpg',
-    normal: './textures/walnut_wood_normal.png',
-    roughness: './textures/walnut_wood_roughness.png',
+    normal: './textures/walnut_wood_normal.webp',
+    roughness: './textures/walnut_wood_roughness.webp',
     contrast: 0.44,
     warmth: [1.04, 0.98, 0.94],
   },
   brushed_metal: {
     albedo: './textures/antique_brass.jpg',
-    normal: './textures/antique_brass_normal.png',
-    roughness: './textures/antique_brass_roughness.png',
+    normal: './textures/antique_brass_normal.webp',
+    roughness: './textures/antique_brass_roughness.webp',
     contrast: 0.45,
     warmth: [1.02, 1.0, 0.96],
   },
   linen_weave: {
     albedo: './textures/card_linen.jpg',
-    normal: './textures/card_linen_normal.png',
-    roughness: './textures/card_linen_roughness.png',
+    normal: './textures/card_linen_normal.webp',
+    roughness: './textures/card_linen_roughness.webp',
     contrast: 0.42,
     warmth: [0.99, 1.01, 0.99],
   },
   wool_baize: {
     albedo: './textures/felt_baize_neutral.jpg',
-    normal: './textures/felt_baize_normal.png',
-    roughness: './textures/felt_baize_roughness.png',
+    normal: './textures/felt_baize_normal.webp',
+    roughness: './textures/felt_baize_roughness.webp',
     contrast: 0.36,
     warmth: [0.98, 1.02, 0.99],
   },
@@ -436,6 +436,12 @@ export class SurfacePbrLibrary {
   private readonly playfieldWorldModeUniform = { value: 0 };
   private readonly seatOccFlagsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly hideParkCornerPropsUniform = { value: new THREE.Vector2(0, 0) };
+  // Zero-draw-call Crazy Eights woven chalk baize suit watermark (0=none, 1=spades, 2=hearts, 3=diamonds, 4=clubs)
+  private readonly baizeWatermarkSuitUniform = { value: 0.0 };
+  private activeBaizeWatermarkSuit: Suit | null = null;
+  // Zero-draw-call damped Table-Cam / tactical inspect felt highlight bloom (0..1)
+  private readonly feltTacticalBloomUniform = { value: 0.0 };
+  private targetFeltTacticalBloom = 0.0;
   private readonly dappleHookedMaterials = new WeakSet<THREE.Material>();
   private readonly parkWoodHookedMaterials = new WeakSet<THREE.Material>();
   private readonly indoorWoodHookedMaterials = new WeakSet<THREE.Material>();
@@ -495,6 +501,44 @@ export class SurfacePbrLibrary {
     this.hideParkCornerPropsUniform.value.set(hideWestCorner ? 1.0 : 0.0, hideEastCorner ? 1.0 : 0.0);
   }
 
+  public setCrazyEightsBaizeWatermark(suit: Suit | null): void {
+    this.activeBaizeWatermarkSuit = suit;
+    this.baizeWatermarkSuitUniform.value =
+      suit === 'spades'
+        ? 1.0
+        : suit === 'hearts'
+          ? 2.0
+          : suit === 'diamonds'
+            ? 3.0
+            : suit === 'clubs'
+              ? 4.0
+              : 0.0;
+  }
+
+  public getCrazyEightsBaizeWatermark(): Suit | null {
+    return this.activeBaizeWatermarkSuit;
+  }
+
+  public setFeltTacticalBloom(active: boolean): void {
+    this.targetFeltTacticalBloom = active ? 1.0 : 0.0;
+  }
+
+  public tickPlayfieldEffects(deltaSec: number): void {
+    const dt = Number.isFinite(deltaSec) && deltaSec > 0 ? Math.min(0.1, deltaSec) : 0.016;
+    const lerpA = 1.0 - Math.exp(-8.5 * dt);
+    const cur = this.feltTacticalBloomUniform.value;
+    const diff = this.targetFeltTacticalBloom - cur;
+    this.feltTacticalBloomUniform.value = Math.abs(diff) < 0.002 ? this.targetFeltTacticalBloom : cur + diff * lerpA;
+  }
+
+  public getFeltTacticalBloomValue(): number {
+    return this.feltTacticalBloomUniform.value;
+  }
+
+  public getFeltTacticalBloomTarget(): number {
+    return this.targetFeltTacticalBloom;
+  }
+
   private ensurePlayfieldSunDappleShader(mat: THREE.MeshStandardMaterial): void {
     if (this.dappleHookedMaterials.has(mat)) return;
     this.dappleHookedMaterials.add(mat);
@@ -508,6 +552,8 @@ export class SurfacePbrLibrary {
       shader.uniforms.uPlayfieldWorldMode = this.playfieldWorldModeUniform;
       shader.uniforms.uSeatOccFlags = this.seatOccFlagsUniform;
       shader.uniforms.uHideParkCornerProps = this.hideParkCornerPropsUniform;
+      shader.uniforms.uBaizeWatermarkSuit = this.baizeWatermarkSuitUniform;
+      shader.uniforms.uFeltTacticalBloom = this.feltTacticalBloomUniform;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -530,6 +576,8 @@ export class SurfacePbrLibrary {
            uniform float uPlayfieldWorldMode;
            uniform vec4 uSeatOccFlags;
            uniform vec2 uHideParkCornerProps;
+           uniform float uBaizeWatermarkSuit;
+           uniform float uFeltTacticalBloom;
            varying vec3 vPlayfieldDapplePos;
            varying vec3 vPlayfieldWorldNormal;
            float gCedarRawMapLuma = 0.20;
@@ -568,6 +616,46 @@ export class SurfacePbrLibrary {
              vec2 ba = b - a;
              float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
              return length(pa - ba * h);
+           }
+           float pfSuitWatermarkMask(vec2 xz, float suitCode) {
+             // 1) Crisp unobstructed woven-chalk foreground suit sigil at (0, +0.232m) cleanly BELOW the Crazy Eights prompt line!
+             // 2) Subtle outer chalk compass ring (r = 0.190m) framing the center playfield!
+             vec2 u = vec2(xz.x, -(xz.y - 0.232)) / 0.064;
+             float rQ = length(u);
+             float rCenter = length(xz) / 0.190;
+             float centerRing = smoothstep(0.955, 0.985, rCenter) * (1.0 - smoothstep(1.015, 1.045, rCenter)) * 0.48;
+             if (rQ > 1.24) return centerRing;
+             float dSuit = 1.0;
+             if (abs(suitCode - 1.0) < 0.4) {
+               // Spades
+               vec2 s = vec2(abs(u.x), -u.y + 0.08);
+               float sLobe = length(s - vec2(0.27, 0.20)) - 0.31;
+               float sTip = max(s.x * 0.86 - (s.y + 0.62) * 0.64, s.y - 0.22);
+               float stemW = mix(0.055, 0.22, clamp((-u.y - 0.16) / 0.50, 0.0, 1.0));
+               float stem = max(abs(u.x) - stemW, max(-u.y - 0.64, u.y + 0.14));
+               dSuit = min(min(sLobe, sTip), stem);
+             } else if (abs(suitCode - 2.0) < 0.4) {
+               // Hearts
+               vec2 h = vec2(abs(u.x), u.y + 0.06);
+               float hLobe = length(h - vec2(0.28, 0.22)) - 0.34;
+               float hTip = max(h.x * 0.86 - (h.y + 0.62) * 0.64, h.y - 0.24);
+               dSuit = min(hLobe, hTip);
+             } else if (abs(suitCode - 3.0) < 0.4) {
+               // Diamonds
+               vec2 ap = abs(u);
+               dSuit = pow(ap.x * 1.18 + 0.0001, 0.86) + pow(ap.y * 0.92 + 0.0001, 0.86) - 0.72;
+             } else if (abs(suitCode - 4.0) < 0.4) {
+               // Clubs
+               float cTop = length(u - vec2(0.0, 0.34)) - 0.27;
+               float cSide = length(vec2(abs(u.x), u.y) - vec2(0.27, -0.02)) - 0.26;
+               float cCore = length(u - vec2(0.0, 0.04)) - 0.16;
+               float stemW = mix(0.055, 0.22, clamp((-u.y - 0.16) / 0.50, 0.0, 1.0));
+               float cStem = max(abs(u.x) - stemW, max(-u.y - 0.64, u.y + 0.14));
+               dSuit = min(min(cTop, cSide), min(cCore, cStem));
+             }
+             float fillM = 1.0 - smoothstep(-0.028, 0.028, dSuit);
+             float ringM = smoothstep(0.96, 1.01, rQ) * (1.0 - smoothstep(1.06, 1.11, rQ));
+             return clamp(max(centerRing, fillM * 0.92 + ringM * 0.64), 0.0, 1.0);
            }`,
         )
         .replace(
@@ -822,13 +910,20 @@ export class SurfacePbrLibrary {
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y) * smoothstep(-0.045, -0.008, vPlayfieldDapplePos.y);
              float rOct = length(p);
              float isStoneRim = smoothstep(0.398, 0.415, rOct);
-             // 1. Rich multi-octave burled oxblood-mahogany grain & warm French-polish patina vs honed Emperador stone veins on outer rim
-             float burlSwirl = pfNoise(vec2(p.x * 16.0 + sin(p.y * 11.0) * 0.8, p.y * 16.0 + cos(p.x * 10.0) * 0.8));
-             float fineMahog = pfNoise(vec2(p.x * 46.0 + p.y * 6.0, p.y * 14.0 + burlSwirl * 2.2));
-             float leatherPore = pfNoise(p * 115.0);
-             float woodPatina = 0.82 + burlSwirl * 0.22 + fineMahog * 0.14 + leatherPore * 0.06;
+             // 1. Rich multi-octave burled walnut-mahogany & burnished saddle-leather playfield patina + octagonal blind-tooled inset border vs honed Emperador stone veins!
+             float burlSwirl = pfNoise(vec2(p.x * 18.0 + sin(p.y * 12.0) * 0.9, p.y * 18.0 + cos(p.x * 11.0) * 0.9));
+             float fineMahog = pfNoise(vec2(p.x * 52.0 + p.y * 8.0, p.y * 16.0 + burlSwirl * 2.4));
+             float leatherPore = pfNoise(p * 145.0);
+             float centerLampPool = 1.0 - smoothstep(0.08, 0.42, rOct);
+             float woodPatina = 0.74 + burlSwirl * 0.28 + fineMahog * 0.18 + leatherPore * 0.10 + centerLampPool * 0.10;
+             // Subtle recessed octagonal perimeter tooling groove just inside brass inlay (eliminates flat brown tabletop look!)
+             vec2 octP = abs(p);
+             float octMetric = max(max(octP.x, octP.y), (octP.x + octP.y) * 0.7071);
+             float innerBevelGroove = (1.0 - smoothstep(0.002, 0.007, abs(octMetric - 0.352))) * (1.0 - isStoneRim) * upMask;
+             float edgeVignette = smoothstep(0.31, 0.40, octMetric) * (1.0 - isStoneRim) * upMask;
              float stoneVein = pfNoise(vec2(p.x * 24.0 + p.y * 9.0, p.y * 28.0));
-             diffuseColor.rgb *= mix(woodPatina, 0.85 + stoneVein * 0.26, isStoneRim);
+             diffuseColor.rgb *= mix(woodPatina * (1.0 - innerBevelGroove * 0.32 - edgeVignette * 0.18), 0.85 + stoneVein * 0.26, isStoneRim);
+             diffuseColor.rgb += vec3(0.032, 0.022, 0.008) * centerLampPool * (1.0 - isStoneRim) * upMask;
 
              // 2. Dual-temperature illumination: flickering hearth firelight from left + golden afternoon garden sunbeams from right!
              float flk = 0.58 + 0.24 * sin(uDappleTime * 7.8) + 0.18 * cos(uDappleTime * 13.1 + 0.9);
@@ -966,6 +1061,27 @@ export class SurfacePbrLibrary {
                rivalShadV *= (1.0 - eRim * 0.30);
              }
              diffuseColor.rgb *= mix(1.0, propShadV * rivalShadV, upMask);
+           }
+           {
+             // Zero-draw-call Crazy Eights woven chalk suit watermark & Table-Cam tactical felt bloom
+             vec2 pfXz = vPlayfieldDapplePos.xz;
+             float pfUp = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y);
+             if (uBaizeWatermarkSuit > 0.5 && pfUp > 0.01) {
+               float wm = pfSuitWatermarkMask(pfXz, uBaizeWatermarkSuit);
+               if (wm > 0.005) {
+                 float chalkWeave = 0.82 + 0.18 * (sin(pfXz.x * 360.0) * sin(pfXz.y * 360.0) * 0.5 + 0.5);
+                 bool isRedSuit = (abs(uBaizeWatermarkSuit - 2.0) < 0.4 || abs(uBaizeWatermarkSuit - 3.0) < 0.4);
+                 vec3 chalkTint = isRedSuit ? vec3(1.0, 0.60, 0.50) : vec3(0.92, 0.96, 0.90);
+                 diffuseColor.rgb = mix(diffuseColor.rgb, chalkTint, wm * chalkWeave * 0.56 * pfUp);
+                 diffuseColor.rgb += chalkTint * wm * 0.09 * pfUp;
+               }
+             }
+             if (uFeltTacticalBloom > 0.005 && pfUp > 0.01) {
+               float centerPool = 1.0 - smoothstep(0.18, 0.45, length(pfXz * vec2(0.86, 1.12)));
+               bool isCoolOrEmerald = (abs(uPlayfieldWorldMode - 2.0) < 0.4 || abs(uPlayfieldWorldMode - 3.0) < 0.4 || abs(uPlayfieldWorldMode - 6.0) < 0.4);
+               vec3 bloomTint = isCoolOrEmerald ? vec3(0.032, 0.056, 0.038) : vec3(0.056, 0.044, 0.022);
+               diffuseColor.rgb += bloomTint * centerPool * uFeltTacticalBloom * pfUp;
+             }
            }`,
         )
         .replace(
@@ -1023,7 +1139,7 @@ export class SurfacePbrLibrary {
            #endif`,
         );
     };
-    mat.customProgramCacheKey = () => 'playfield-sun-dapple-v9';
+    mat.customProgramCacheKey = () => 'playfield-sun-dapple-v10';
     mat.needsUpdate = true;
   }
 
@@ -1209,6 +1325,167 @@ export class SurfacePbrLibrary {
     mat.needsUpdate = true;
   }
 
+  private ensurePullmanCupShader(mat: THREE.MeshStandardMaterial): void {
+    if (this.metalCausticHookedMaterials.has(mat)) return;
+    this.metalCausticHookedMaterials.add(mat);
+    const prevCompile = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      if (prevCompile) {
+        prevCompile(shader, renderer);
+      }
+      shader.uniforms.uPullCupMode = this.playfieldWorldModeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vPullCupPos;\nvarying vec3 vPullCupNorm;`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\nvPullCupPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvPullCupNorm = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uPullCupMode;\nvarying vec3 vPullCupPos;\nvarying vec3 vPullCupNorm;`)
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           if (abs(uPullCupMode - 5.0) < 0.4 && vPullCupPos.y > 0.001) {
+             // Authentic Orient-Express Art-Deco Filigree Brass Podstakannik Tea-Glass Holder at (-0.360, -0.255)
+             vec2 cd = vPullCupPos.xz - vec2(-0.360, -0.255);
+             float rCup = length(cd);
+             if (rCup < 0.058) {
+               float angC = atan(cd.y, cd.x);
+               float flutes = 0.78 + 0.22 * cos(angC * 16.0);
+               float filigreeArch = 0.84 + 0.16 * sin(angC * 8.0 + vPullCupPos.y * 120.0);
+               vec3 antiqueBrass = vec3(0.72, 0.53, 0.22) * flutes * filigreeArch;
+               if (vPullCupPos.y < 0.011 || vPullCupPos.y > 0.048) {
+                 // Burnished hammered gold-brass foot ring & rolled upper bezel lip
+                 diffuseColor.rgb = vec3(0.78, 0.59, 0.26) * (0.90 + 0.10 * cos(angC * 12.0));
+               } else {
+                 // Midnight-navy railway enamel collar band framed by twin gold pinstripes
+                 float navyBand = smoothstep(0.030, 0.032, vPullCupPos.y) * (1.0 - smoothstep(0.042, 0.044, vPullCupPos.y));
+                 float goldBeadA = exp(-pow((vPullCupPos.y - 0.029) / 0.0014, 2.0));
+                 float goldBeadB = exp(-pow((vPullCupPos.y - 0.045) / 0.0014, 2.0));
+                 vec3 holder = mix(antiqueBrass, vec3(0.07, 0.13, 0.26) * flutes, navyBand * 0.88);
+                 holder = mix(holder, vec3(0.86, 0.68, 0.30), clamp(goldBeadA + goldBeadB, 0.0, 1.0) * 0.92);
+                 diffuseColor.rgb = holder;
+               }
+             }
+           }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+           if (abs(uPullCupMode - 5.0) < 0.4 && vPullCupPos.y > 0.001 && length(vPullCupPos.xz - vec2(-0.360, -0.255)) < 0.058) {
+             roughnessFactor = 0.23;
+           }`,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `#include <metalnessmap_fragment>
+           if (abs(uPullCupMode - 5.0) < 0.4 && vPullCupPos.y > 0.001 && length(vPullCupPos.xz - vec2(-0.360, -0.255)) < 0.058) {
+             float navyM = smoothstep(0.030, 0.032, vPullCupPos.y) * (1.0 - smoothstep(0.042, 0.044, vPullCupPos.y));
+             metalnessFactor = mix(0.86, 0.18, navyM);
+           }`,
+        );
+    };
+    mat.customProgramCacheKey = () => 'pullman-podstakannik-brass-v2';
+    mat.needsUpdate = true;
+  }
+
+  private ensurePullmanTeaGlassShader(mat: THREE.MeshStandardMaterial): void {
+    if (this.metalCausticHookedMaterials.has(mat)) return;
+    this.metalCausticHookedMaterials.add(mat);
+    const prevCompile = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      if (prevCompile) {
+        prevCompile(shader, renderer);
+      }
+      shader.uniforms.uPullGlassMode = this.playfieldWorldModeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vPullGlassPos;\nvarying vec3 vPullGlassNorm;`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\nvPullGlassPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvPullGlassNorm = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uPullGlassMode;\nvarying vec3 vPullGlassPos;\nvarying vec3 vPullGlassNorm;`)
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           if (abs(uPullGlassMode - 5.0) < 0.4 && vPullGlassPos.y > 0.004) {
+             vec2 gd = vPullGlassPos.xz - vec2(-0.360, -0.255);
+             float rG = length(gd);
+             if (rG < 0.052) {
+               float angG = atan(gd.y, gd.x);
+               float facets = 0.72 + 0.28 * pow(abs(cos(angG * 6.0)), 1.6);
+               // Rich translucent Darjeeling amber tea filling glass up to y=0.072m + crisp crystal rim above
+               float teaFill = 1.0 - smoothstep(0.068, 0.074, vPullGlassPos.y);
+               float meniscus = exp(-pow((vPullGlassPos.y - 0.071) / 0.0022, 2.0));
+               float rimEdge = smoothstep(0.080, 0.088, vPullGlassPos.y);
+               vec3 amberTea = mix(vec3(0.46, 0.16, 0.04), vec3(0.84, 0.42, 0.11), facets * 0.75 + meniscus * 0.45);
+               vec3 clearCrystal = vec3(0.88, 0.90, 0.86) * (0.78 + 0.22 * facets);
+               diffuseColor.rgb = mix(clearCrystal, amberTea, teaFill);
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.80, 0.42), meniscus * 0.65);
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.94, 0.88), rimEdge * 0.55);
+               diffuseColor.a = clamp(mix(0.24, 0.72, teaFill) + meniscus * 0.22 + rimEdge * 0.18, 0.18, 0.88);
+             }
+           }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+           if (abs(uPullGlassMode - 5.0) < 0.4 && vPullGlassPos.y > 0.004 && length(vPullGlassPos.xz - vec2(-0.360, -0.255)) < 0.052) {
+             roughnessFactor = 0.05;
+           }`,
+        );
+    };
+    mat.customProgramCacheKey = () => 'pullman-amber-tea-glass-v1';
+    mat.needsUpdate = true;
+  }
+
+  private ensureAquariumCrystalTumblerShader(mat: THREE.MeshStandardMaterial): void {
+    if (this.metalCausticHookedMaterials.has(mat)) return;
+    this.metalCausticHookedMaterials.add(mat);
+    const prevCompile = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, renderer) => {
+      if (prevCompile) {
+        prevCompile(shader, renderer);
+      }
+      shader.uniforms.uGlassMode = this.playfieldWorldModeUniform;
+      shader.uniforms.uGlassTime = this.dappleTimeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vGlassWorldPos;\nvarying vec3 vGlassWorldNorm;`)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>\nvGlassWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvGlassWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nuniform float uGlassMode;\nuniform float uGlassTime;\nvarying vec3 vGlassWorldPos;\nvarying vec3 vGlassWorldNorm;`)
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           if (abs(uGlassMode - 3.0) < 0.4) {
+             // Faceted Etched Art-Deco Crystal Water Tumbler at (+0.285, -0.275) with shimmering water meniscus!
+             vec2 gd = vGlassWorldPos.xz - vec2(0.285, -0.275);
+             if (length(gd) < 0.062) {
+               float angG = atan(gd.y, gd.x);
+               float facetRidge = pow(abs(sin(angG * 6.0)), 3.0);
+               float diamondEtch = smoothstep(0.058, 0.062, vGlassWorldPos.y) * (1.0 - smoothstep(0.074, 0.078, vGlassWorldPos.y))
+                                 * smoothstep(0.45, 0.85, abs(sin(angG * 12.0 + vGlassWorldPos.y * 280.0)) * abs(sin(angG * 12.0 - vGlassWorldPos.y * 280.0)));
+               float waterBody = 1.0 - smoothstep(0.050, 0.056, vGlassWorldPos.y);
+               float meniscus = exp(-pow((vGlassWorldPos.y - 0.053) / 0.0028, 2.0));
+               float heavyBase = 1.0 - smoothstep(0.010, 0.020, vGlassWorldPos.y);
+               float shimmer = 0.85 + 0.15 * sin(uGlassTime * 2.4 + angG * 4.0);
+               vec3 crystalTint = mix(vec3(0.68, 0.86, 0.90), vec3(0.32, 0.72, 0.80), waterBody * 0.65);
+               crystalTint += vec3(0.28, 0.34, 0.36) * (facetRidge * 0.55 + diamondEtch * 0.65 + heavyBase * 0.35);
+               crystalTint += vec3(0.35, 0.52, 0.58) * meniscus * shimmer;
+               diffuseColor.rgb = clamp(crystalTint, 0.0, 1.0);
+               diffuseColor.a = clamp(0.26 + facetRidge * 0.24 + meniscus * 0.38 + heavyBase * 0.28 + diamondEtch * 0.22, 0.22, 0.86);
+             }
+           }`,
+        );
+    };
+    mat.customProgramCacheKey = () => 'aquarium-crystal-tumbler-v1';
+    mat.needsUpdate = true;
+  }
+
   private ensureConservatoryWaxGlowShader(mat: THREE.MeshStandardMaterial): void {
     if (this.metalCausticHookedMaterials.has(mat)) return;
     this.metalCausticHookedMaterials.add(mat);
@@ -1354,30 +1631,44 @@ export class SurfacePbrLibrary {
                    gPropKind = 1.0;
                  }
                } else if (dThermos < 0.042) {
-                 if (wp.y > 0.110 && wp.y < 0.120) {
-                   // Brass thermos neck band
+                 // Handcrafted Heritage Park Thermos: fluted antique-brass cup cap + porous cork stopper ring + woven Scottish tartan enamel barrel + hammered brass base!
+                 float angT = atan(xz.y + 0.332, xz.x - 0.294);
+                 if (wp.y > 0.098) {
+                   // Burnished fluted antique-brass drinking cup cap with vertical grip flutes
                    gPropKind = 1.0;
+                   float flutes = 0.86 + 0.14 * cos(angT * 18.0);
+                   float capRing = 1.0 - 0.22 * exp(-pow((wp.y - 0.114) / 0.0022, 2.0));
+                   diffuseColor.rgb = vec3(0.62, 0.45, 0.19) * flutes * capRing;
+                 } else if (wp.y > 0.088) {
+                   // Warm speckled natural cork collar stopper ring
+                   gPropKind = 6.0;
+                   float corkGrain = pwHash(floor(vec2(angT * 42.0, wp.y * 420.0)));
+                   diffuseColor.rgb = vec3(0.46, 0.31, 0.17) * (0.80 + 0.32 * corkGrain);
+                 } else if (wp.y < 0.022) {
+                   // Ribbed weathered antique-brass bottom bumper foot
+                   gPropKind = 1.0;
+                   float baseRib = 0.88 + 0.12 * sin(wp.y * 480.0);
+                   diffuseColor.rgb = vec3(0.48, 0.34, 0.15) * baseRib;
                  } else {
-                   // Smooth 0.002m collar bevel blending brushed stainless steel into matte saddle-stitched leather grip wrap (ZERO hard seam!)
-                   float leatherMask = smoothstep(0.0245, 0.0265, wp.y) * (1.0 - smoothstep(0.0815, 0.0835, wp.y));
-                   float collarBevelDip = exp(-pow((wp.y - 0.0255) / 0.0014, 2.0)) + exp(-pow((wp.y - 0.0825) / 0.0014, 2.0));
-                   gPropKind = 2.0;
-                   gThermosLeatherBlend = leatherMask;
-                   float brush = 0.96 + 0.04 * sin(wp.y * 360.0);
-                   vec3 steelCol = diffuseColor.rgb * brush;
-
-                   float distRow = min(abs(wp.y - 0.0305), abs(wp.y - 0.0775));
-                   float aaY = max(0.0007, fwidth(wp.y) * 1.4);
-                   float groove = 1.0 - smoothstep(0.0009, 0.0032 + aaY, distRow);
-                   float stitchRow = 1.0 - smoothstep(0.0005, 0.0018 + aaY, distRow);
-                   float ang = atan(xz.y + 0.332, xz.x - 0.294);
-                   float dashPhase = fract(ang * 7.6394);
-                   float aaP = max(0.04, fwidth(ang * 7.6394) * 1.6);
-                   float dash = smoothstep(0.18 - aaP, 0.18 + aaP, dashPhase) * (1.0 - smoothstep(0.72 - aaP, 0.72 + aaP, dashPhase));
-                   vec3 leatherCol = diffuseColor.rgb * (1.0 - groove * 0.22);
-                   leatherCol = mix(leatherCol, vec3(0.36, 0.24, 0.12), stitchRow * dash * 0.52);
-
-                   diffuseColor.rgb = mix(steelCol, leatherCol, leatherMask) * (1.0 - collarBevelDip * 0.18);
+                   // Woven heritage Scottish tartan enamel wrap (deep forest green, burgundy red & woven gold overcheck!) with embossed horizontal barrel ribs
+                   gPropKind = 5.0;
+                   gThermosLeatherBlend = 0.55;
+                   float tx = fract(angT * 2.5465);
+                   float ty = fract((wp.y - 0.022) * 32.0);
+                   float bandX = smoothstep(0.18, 0.24, tx) * (1.0 - smoothstep(0.48, 0.54, tx));
+                   float bandY = smoothstep(0.18, 0.24, ty) * (1.0 - smoothstep(0.48, 0.54, ty));
+                   float goldX = smoothstep(0.70, 0.74, tx) * (1.0 - smoothstep(0.76, 0.80, tx));
+                   float goldY = smoothstep(0.70, 0.74, ty) * (1.0 - smoothstep(0.76, 0.80, ty));
+                   float twill = 0.92 + 0.08 * sin((angT * 36.0 + wp.y * 540.0));
+                   vec3 tartanBase = vec3(0.08, 0.21, 0.13);
+                   vec3 tartanCrimson = vec3(0.44, 0.07, 0.08);
+                   vec3 tartanNavy = vec3(0.06, 0.10, 0.18);
+                   vec3 colT = mix(tartanBase, tartanCrimson, clamp(bandX * 0.72 + bandY * 0.72, 0.0, 1.0));
+                   colT = mix(colT, tartanNavy, bandX * bandY * 0.65);
+                   colT = mix(colT, vec3(0.72, 0.56, 0.20), clamp(goldX + goldY, 0.0, 1.0) * 0.82);
+                   float collarGroove = 1.0 - 0.28 * (exp(-pow((wp.y - 0.025) / 0.0016, 2.0)) + exp(-pow((wp.y - 0.085) / 0.0016, 2.0)));
+                   float barrelRib = 0.94 + 0.06 * sin(wp.y * 340.0);
+                   diffuseColor.rgb = colT * twill * collarGroove * barrelRib;
                  }
                } else if (dMug < 0.074) {
                  if (wp.y < 0.0040) {
@@ -1747,6 +2038,8 @@ export class SurfacePbrLibrary {
           this.bindMat('brushed_metal', mat, metal);
           if (playfieldKind === 'veined_slate') {
             this.ensureMetalCausticSheenShader(mat);
+          } else if (playfieldKind === 'pebbled_leather') {
+            this.ensurePullmanCupShader(mat);
           }
         } else if (mat.name === 'MasterPlayfieldPBR') {
           this.bindMat(playfieldKind, mat, playfield);
@@ -1759,6 +2052,8 @@ export class SurfacePbrLibrary {
             this.ensureAquariumDialShader(mat);
           } else if (playfieldKind === 'burled_wood') {
             this.ensureConservatoryWaxGlowShader(mat);
+          } else if (playfieldKind === 'pebbled_leather') {
+            this.ensurePullmanCupShader(mat);
           }
         } else if (mat.name === 'MasterStonePBR') {
           this.bindMat('honed_stone', mat, stone);
@@ -1770,7 +2065,7 @@ export class SurfacePbrLibrary {
             playfieldKind === 'burled_wood'
               ? 0.16
               : playfieldKind === 'veined_slate'
-                ? 0.28
+                ? 0.34
                 : playfieldKind === 'wool_baize'
                   ? 0.26
                   : 0.36;
@@ -1779,6 +2074,11 @@ export class SurfacePbrLibrary {
           mat.envMapIntensity = 1.3;
           mat.depthWrite = false;
           mat.forceSinglePass = true;
+          if (playfieldKind === 'veined_slate') {
+            this.ensureAquariumCrystalTumblerShader(mat);
+          } else if (playfieldKind === 'pebbled_leather') {
+            this.ensurePullmanTeaGlassShader(mat);
+          }
           mat.needsUpdate = true;
         }
       }

@@ -622,16 +622,59 @@ export function evaluatePublicAskCandidates(
       const pondWishEv = view.pondCount > 0 ? (1 / Math.max(1, view.pondCount)) * 10 : 0;
       let expectedPoints = hitProb * hitGain + (1 - hitProb) * pondWishEv - infoLeakPenalty;
 
-      // Human-realism anti-nag lock: never re-ask the exact same (target, rank) right after missing when holding other choices,
-      // unless that target publicly revealed holding `rank` since our miss!
+      // Short-term negative memory realism: whenever `target` recently denied `rank` ("Go Fish")
+      // OR handed over ALL copies of `rank` on an `ask_hit` (whether asked by ME or ANY other seat!),
+      // penalize re-asking heavily until `target` has drawn fresh cards from the Pond.
+      if (!isKnownTargetHold && eliminatedTurn !== undefined) {
+        if (drawsSince === 0) {
+          expectedPoints -= memory.difficulty === 'relaxed' ? 24 : 58;
+        } else if (drawsSince === 1 && memory.difficulty !== 'relaxed') {
+          expectedPoints -= 18;
+        } else if (drawsSince === 2 && memory.difficulty !== 'relaxed') {
+          expectedPoints -= 8;
+        }
+      }
+
+      // Human-realism anti-nag lock: never re-ask the exact same (target, rank) right after missing OR emptying
+      // when holding other choices, unless that target publicly revealed holding `rank` or drew >= 3 cards since our ask!
       if (!isKnownTargetHold && (myRanks.length > 1 || opponents.length > 1)) {
-        const recentOwnMiss = lastThreeOwnAsks.find(
-          (ev) => ev.kind === 'ask_miss' && ev.targetId === target.id && ev.rank === rank,
-        );
-        if (recentOwnMiss) {
-          const drawsSinceMiss = memory.drawsSinceElimination?.[target.id]?.[rank] ?? 0;
-          if (drawsSinceMiss < 3) {
-            expectedPoints -= drawsSinceMiss === 0 ? 45 : 32;
+        let recentOwnAsk: (typeof lastThreeOwnAsks)[number] | undefined;
+        for (let idx = lastThreeOwnAsks.length - 1; idx >= 0; idx -= 1) {
+          const ev = lastThreeOwnAsks[idx];
+          if (
+            (ev.kind === 'ask_miss' || ev.kind === 'ask_hit') &&
+            ev.targetId === target.id &&
+            ev.rank === rank
+          ) {
+            recentOwnAsk = ev;
+            break;
+          }
+        }
+        if (recentOwnAsk) {
+          let targetRevealedAfter = false;
+          let historyDrawsAfter = 0;
+          for (let hIdx = view.recentHistory.length - 1; hIdx >= 0; hIdx -= 1) {
+            const ev = view.recentHistory[hIdx];
+            if (ev.seq <= recentOwnAsk.seq) break;
+            if (
+              ev.actorId === target.id &&
+              ev.rank === rank &&
+              (ev.kind === 'ask_hit' || ev.kind === 'ask_miss' || ev.kind === 'fished_wish')
+            ) {
+              targetRevealedAfter = true;
+              break;
+            }
+            if (ev.actorId === target.id && (ev.kind === 'fish_draw' || ev.kind === 'refill')) {
+              historyDrawsAfter += Math.max(1, ev.cardsCount ?? 1);
+            }
+          }
+          if (!targetRevealedAfter) {
+            const memDraws = memory.drawsSinceElimination?.[target.id]?.[rank];
+            const drawsSinceAsk =
+              memDraws !== undefined ? Math.max(memDraws, historyDrawsAfter) : historyDrawsAfter;
+            if (drawsSinceAsk < 3) {
+              expectedPoints -= drawsSinceAsk === 0 ? 45 : 32;
+            }
           }
         }
       }
@@ -765,26 +808,41 @@ export function chooseCpuAction(
   const me = view.players.find((p) => p.id === view.myPlayerId);
   const profile = getPersonalityProfile(me?.mascotId);
 
+  const isZeroDrawEliminated = (cand: AskCandidate): boolean => {
+    if (memory.certainRanks[cand.targetId]?.[cand.rank]) return false;
+    const elimTurn = memory.eliminatedRanks[cand.targetId]?.[cand.rank];
+    if (elimTurn === undefined) return false;
+    const rawDraws = memory.drawsSinceElimination?.[cand.targetId]?.[cand.rank];
+    const drawsSince = rawDraws !== undefined ? rawDraws : elimTurn < 0 ? 1 : 0;
+    return drawsSince === 0;
+  };
+
   let chosen = candidates[0];
   if (memory.difficulty === 'relaxed' && candidates.length > 1) {
     const pool = candidates.slice(0, Math.min(4, candidates.length));
     chosen = pool[rng.nextInt(pool.length)];
   } else if (memory.difficulty === 'club' && candidates.length > 1) {
-    const spread = Math.abs(candidates[0].expectedPoints - candidates[1].expectedPoints);
-    const varyChance = profile?.id === 'mochi' ? 0.12 : profile?.id === 'rocco' ? 0.09 : 0.04;
-    const maxSpread = profile?.id === 'mochi' ? 2.4 : 1.5;
-    if (spread < maxSpread && rng.next() < varyChance) {
-      chosen = candidates[1];
-    } else if (
-      profile?.id === 'vesper' &&
-      view.turnNumber <= 5 &&
-      view.pondCount > 12 &&
-      candidates[0].expectedPoints < 20 &&
-      candidates[1].hitProb >= 0.15 &&
-      rng.next() < 0.07
-    ) {
-      // Vesper occasionally floats an early deceptive probe when no Trio kill-shot is on the board
-      chosen = candidates[1];
+    // NEVER allow Club variance or Vesper's early deceptive probe to switch from a non-eliminated
+    // candidates[0] onto a freshly emptied/denied (drawsSince === 0) candidates[1]!
+    const canConsiderSecond =
+      isZeroDrawEliminated(candidates[0]) || !isZeroDrawEliminated(candidates[1]);
+    if (canConsiderSecond) {
+      const spread = Math.abs(candidates[0].expectedPoints - candidates[1].expectedPoints);
+      const varyChance = profile?.id === 'mochi' ? 0.12 : profile?.id === 'rocco' ? 0.09 : 0.04;
+      const maxSpread = profile?.id === 'mochi' ? 2.4 : 1.5;
+      if (spread < maxSpread && rng.next() < varyChance) {
+        chosen = candidates[1];
+      } else if (
+        profile?.id === 'vesper' &&
+        view.turnNumber <= 5 &&
+        view.pondCount > 12 &&
+        candidates[0].expectedPoints < 20 &&
+        candidates[1].hitProb >= 0.15 &&
+        rng.next() < 0.07
+      ) {
+        // Vesper occasionally floats an early deceptive probe when no Trio kill-shot is on the board
+        chosen = candidates[1];
+      }
     }
   }
 

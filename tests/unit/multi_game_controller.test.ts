@@ -11,6 +11,7 @@ import type { HeartsState } from '../../src/games/hearts';
 import { MultiGameController } from '../../src/games/MultiGameController';
 import { OLD_MAID_CARD_ID, type OldMaidState } from '../../src/games/old-maid';
 import { ClassicsApp, resolveDirectorBeatDispatchPlan } from '../../src/main';
+import { createBroadcastDirector } from '../../src/presentation/BroadcastDirector';
 import { ParlorBanterEngine } from '../../src/ui/ParlorBanterEngine';
 import { renderParlorFolioModal } from '../../src/ui/ParlorFolios';
 import { renderParlorTableChrome } from '../../src/ui/ParlorTableChrome';
@@ -1313,6 +1314,9 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
       const recoverSpy = vi.fn(() => ({ audioEvents: [] }));
       let cpuTurnFlag = true;
       const fakeApp = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+      const broadcastDirector = createBroadcastDirector({
+        onBeatLeaseExpired: () => (fakeApp.handleBroadcastWatchdogExpired as () => void)(),
+      });
       Object.assign(fakeApp, {
         mode: 'table',
         isFolioOpen: false,
@@ -1328,6 +1332,7 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
         activePopover: null,
         lastHandledRejectionTs: 0,
         save: createDefaultSaveState(),
+        broadcastDirector,
         audioEngine: { play: vi.fn(), playInvalidTapReject: vi.fn() },
         tableStage: {
           getDirectorApi: () => ({
@@ -1372,31 +1377,35 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
       (fakeApp.handleRejectionIfAny as () => void)();
       expect(fakeApp.cpuLoopActive).toBe(false);
 
-      // P1-8 Watchdog: during an active isResolving awaitCpuBeat dwell, watchdog wakes the dwell instead of firing recoverStuckCpuTurnFallback!
+      // P1-8 Watchdog: during an active isResolving awaitCpuBeat dwell, BeatLeaseWatchdog wakes the dwell instead of firing recoverStuckCpuTurnFallback!
       const dwellWakeSpy = vi.fn();
       fakeApp.activeCpuBeatWakeup = dwellWakeSpy;
       fakeApp.lastCpuProgressAtMs = performance.now();
-      (fakeApp.armCpuTurnWatchdog as () => void)();
-      vi.advanceTimersByTime(3500);
+      (fakeApp.armCpuTurnWatchdog as (leaseMs?: number) => void)(2400);
+      vi.advanceTimersByTime(6000);
+      broadcastDirector.watchdog.check(performance.now());
       expect(dwellWakeSpy).toHaveBeenCalledTimes(1);
       expect(recoverSpy).not.toHaveBeenCalled();
 
-      // P2-7: Returning to Human turn resets lastCpuProgressAtMs to 0 so a 20s Human idle NEVER causes an instant watchdog trip!
+      // P2-7: Returning to Human turn resets lastCpuProgressAtMs to 0 & completes the BeatLeaseWatchdog lease so a 20s Human idle NEVER causes an instant watchdog trip!
       fakeApp.isResolving = false;
       fakeApp.activeCpuBeatWakeup = null;
       fakeApp.lastCpuProgressAtMs = performance.now();
       cpuTurnFlag = false;
       (fakeApp.armCpuTurnWatchdog as () => void)();
       expect(fakeApp.lastCpuProgressAtMs).toBe(0);
+      expect(broadcastDirector.watchdog.getStatus(performance.now()).active).toBe(false);
 
       vi.advanceTimersByTime(20_000);
       cpuTurnFlag = true;
       fakeApp.isResolving = true;
-      (fakeApp.armCpuTurnWatchdog as () => void)();
+      (fakeApp.armCpuTurnWatchdog as (leaseMs?: number) => void)(2400);
       expect(fakeApp.lastCpuProgressAtMs).toBeGreaterThan(0);
-      vi.advanceTimersByTime(1500); // Only 1.5s into new CPU turn — watchdog MUST NOT trip!
+      vi.advanceTimersByTime(1500); // Only 1.5s into new CPU turn — BeatLeaseWatchdog MUST NOT expire!
+      broadcastDirector.watchdog.check(performance.now());
       expect(recoverSpy).not.toHaveBeenCalled();
       (fakeApp.clearCpuWatchdogTimer as () => void)();
+      broadcastDirector.watchdog.completeBeat();
     } finally {
       vi.useRealTimers();
     }

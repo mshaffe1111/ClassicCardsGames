@@ -1,11 +1,18 @@
 import { getWorldDef } from '../core/catalog';
-import type { AudioEventId, AudioSettings, SurfaceAudioTag, WorldId } from '../core/types';
+import type { AudioEventId, AudioSettings, MascotId, SurfaceAudioTag, WorldId } from '../core/types';
 import {
+  ANIMAL_VOICE_FOLEY_URLS,
+  BROADCAST_MICRO_FOLEY_URLS,
+  MASCOT_CHIME_URLS,
   MUSIC_TRACKS,
   SFX_VARIANTS,
   SURFACE_FOLEY_URLS,
   WORLD_AMBIENCE_URLS,
   resolveSurfaceAudioTag,
+  type AnimalVocalMood,
+  type BroadcastMicroFoleyId,
+  type ExtendedAudioEventId,
+  type MicroTactileTickKind,
   type MusicTrackDef,
   type SurfaceFoleyMaterial,
 } from './manifest';
@@ -20,6 +27,24 @@ export type ShowdownStingerMoment =
   | 'queen_spades'
   | 'hook_win'
   | 'hand_win';
+
+export interface AtmosphereAmbienceMood {
+  rainIntensity?: number;
+  hearthFlare?: number;
+  causticPulse?: number;
+  sunbeamWarmth?: number;
+}
+
+export interface BroadcastMixState {
+  tensionLevel01: number;
+  silenceDropActive: boolean;
+  tableCamActive: boolean;
+  musicTargetGain: number;
+  musicLowpassHz: number;
+  ambienceTargetGain: number;
+  ambienceLowpassHz: number;
+  sfxTargetGain: number;
+}
 
 export const SEAT_COMPASS_PAN: Readonly<Record<SeatCompass, number>> = {
   south: 0,
@@ -46,6 +71,8 @@ export interface AudioEngineSnapshot {
   currentTrack: MusicTrackDef;
   isMusicPlaying: boolean;
   isAmbiencePlaying: boolean;
+  isMusicPaused: boolean;
+  isMasterMuted: boolean;
 }
 
 interface ActiveMusicNode {
@@ -84,14 +111,19 @@ interface ScheduledLayerSpec {
   highpassHz?: number;
   maxDurationSec?: number;
   trackCascade?: boolean;
+  trackMascotChime?: boolean;
 }
 
 const MASCOT_MOTIF_COOLDOWN_MS = 4500;
+const ANIMAL_VOCAL_DEBOUNCE_MS = 160;
 const INVALID_TAP_COOLDOWN_MS = 70;
 const SHOWDOWN_STINGER_DEDUPE_MS = 80;
 const MAX_DEAL_CASCADE_TICKS = 16;
 /** Strict LRU ceiling (13.5 MB) keeping decoded Float32 PCM safely under the 14.0 MB budget. */
 const MAX_BUFFER_CACHE_PCM_BYTES = Math.floor(13.5 * 1024 * 1024);
+/** Acoustic camera-switch gains (-3 dB close-mic SFX, +3 dB overhead room bed). */
+const TABLE_CAM_SFX_GAIN = 0.7079;
+const TABLE_CAM_AMBIENCE_BOOST = 1.4125;
 
 const SURFACE_ACOUSTIC_TRIM: Readonly<
   Record<SurfaceAudioTag, { readonly lowpassHz: number; readonly rateBias: number }>
@@ -123,16 +155,16 @@ const ORGANIC_PITCH_EVENTS = new Set<AudioEventId>([
 
 const OFFLINE_PRECACHED_SFX_URLS = new Set<string>([
   './audio/sfx/ui_click.wav',
-  './audio/sfx/leather_box_open.wav',
-  './audio/sfx/brass_coin.wav',
-  './audio/sfx/scorepad_pencil.wav',
-  './audio/sfx/loupe_chime.wav',
   './audio/sfx/cedar_card_slap_01.wav',
   './audio/sfx/cedar_card_slide_01.wav',
   './audio/sfx/cedar_book_thump.wav',
   './audio/sfx/card_snap_01.wav',
   './audio/sfx/card_slide_01.wav',
-  './audio/sfx/mascot_barnaby.wav',
+  './audio/sfx/voice_barnaby_cheer.mp3',
+  './audio/sfx/table_cam_whoosh.mp3',
+  './audio/sfx/peel_tick.mp3',
+  './audio/sfx/xray_sting.mp3',
+  './audio/sfx/stolen_royal_chime.mp3',
 ]);
 
 function isBrowserOffline(): boolean {
@@ -178,13 +210,28 @@ export class AudioEngine {
   private ambienceGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
 
+  // Static television broadcast mix sub-graph wired upfront in ensureContext() (zero mid-track splice clicks)
+  private musicBroadcastFilter: BiquadFilterNode | null = null;
+  private musicBroadcastGain: GainNode | null = null;
+  private ambienceBroadcastFilter: BiquadFilterNode | null = null;
+  private ambienceBroadcastGain: GainNode | null = null;
+  private sfxBroadcastGain: GainNode | null = null;
+
+  private tensionLevel01 = 0;
+  private silenceDropActive = false;
+  private silenceDropTimer: ReturnType<typeof setTimeout> | null = null;
+  private tableCamActive = false;
+  private atmosphereAmbienceGainMul = 1.0;
+  private atmosphereAmbienceCutoffHz = 20000;
+
   private readonly bufferCache = new Map<string, AudioBuffer>();
   private readonly pendingLoads = new Map<string, Promise<AudioBuffer | null>>();
   private readonly trackOffsetsSec = new Map<number, number>();
   private readonly trackDurationsSec = new Map<number, number>();
-  private readonly lastVariantIndex = new Map<AudioEventId, number>();
+  private readonly lastVariantIndex = new Map<string, number>();
   private readonly lastSurfaceVariantIndex = new Map<string, number>();
   private readonly lastStingerAtMs = new Map<ShowdownStingerMoment, number>();
+  private readonly lastAnimalVocalAtMs = new Map<string, number>();
   private readonly activeDealCascadeVoices = new Set<ActiveCascadeVoice>();
   private readonly activeMascotChimeVoices = new Set<{
     source: AudioBufferSourceNode;
@@ -203,6 +250,8 @@ export class AudioEngine {
   private unlocked = false;
   private disposed = false;
   private gestureListenersBound = false;
+  private musicPaused = false;
+  private masterMuted = false;
 
   constructor(initialSettings?: Partial<AudioSettings>) {
     this.settings = {
@@ -291,9 +340,66 @@ export class AudioEngine {
       unlocked: this.unlocked,
       supported: this.isSupported(),
       currentTrack: this.getCurrentTrack(),
-      isMusicPlaying: this.activeMusic !== null && !this.settings.ownMusicMode,
-      isAmbiencePlaying: this.activeAmbience !== null && !this.settings.ownMusicMode,
+      isMusicPlaying:
+        this.activeMusic !== null &&
+        !this.settings.ownMusicMode &&
+        !this.musicPaused &&
+        !this.masterMuted,
+      isAmbiencePlaying:
+        this.activeAmbience !== null && !this.settings.ownMusicMode && !this.masterMuted,
+      isMusicPaused: this.musicPaused || this.settings.ownMusicMode,
+      isMasterMuted: this.masterMuted,
     };
+  }
+
+  public isMusicPaused(): boolean {
+    return this.musicPaused || this.settings.ownMusicMode;
+  }
+
+  public setMusicPaused(paused: boolean): void {
+    if (this.disposed) return;
+    const nextPaused = Boolean(paused);
+    if (this.musicPaused === nextPaused) return;
+    this.musicPaused = nextPaused;
+    if (nextPaused) {
+      this.saveCurrentMusicBookmark();
+      this.musicTransitionId++;
+      this.stopMusicImmediate();
+    } else if (!this.settings.ownMusicMode && this.unlocked) {
+      void this.startMusicTrack(this.settings.currentTrackIndex, 200);
+    }
+    this.syncBusGains(true);
+    this.notify();
+  }
+
+  public toggleMusicPaused(): boolean {
+    if (this.settings.ownMusicMode) {
+      this.setOwnMusicMode(false);
+      this.setMusicPaused(false);
+      return false;
+    }
+    const next = !this.musicPaused;
+    this.setMusicPaused(next);
+    return next;
+  }
+
+  public isMasterMuted(): boolean {
+    return this.masterMuted;
+  }
+
+  public setMasterMuted(muted: boolean): void {
+    if (this.disposed) return;
+    const nextMuted = Boolean(muted);
+    if (this.masterMuted === nextMuted) return;
+    this.masterMuted = nextMuted;
+    this.syncBusGains(true);
+    this.notify();
+  }
+
+  public toggleMasterMuted(): boolean {
+    const next = !this.masterMuted;
+    this.setMasterMuted(next);
+    return next;
   }
 
   public subscribe(listener: (snapshot: AudioEngineSnapshot) => void): () => void {
@@ -320,8 +426,11 @@ export class AudioEngine {
     if (this.unlocked) {
       this.unbindUnlockListeners();
       this.syncBusGains(true);
+      if (this.hasNonNeutralBroadcastMix()) {
+        this.applyBroadcastMixTargets(0.05);
+      }
       if (!this.settings.ownMusicMode) {
-        if (!this.activeMusic) {
+        if (!this.activeMusic && !this.musicPaused) {
           void this.startMusicTrack(this.settings.currentTrackIndex, 220);
         }
         if (!this.activeAmbience) {
@@ -363,7 +472,7 @@ export class AudioEngine {
       this.syncBusGains(false);
     }
 
-    if (this.settings.currentTrackIndex !== prevTrack && !this.settings.ownMusicMode) {
+    if (this.settings.currentTrackIndex !== prevTrack && !this.settings.ownMusicMode && !this.musicPaused) {
       this.saveCurrentMusicBookmark();
       if (this.unlocked) {
         void this.startMusicTrack(this.settings.currentTrackIndex, 220);
@@ -388,14 +497,25 @@ export class AudioEngine {
       this.saveCurrentMusicBookmark();
       this.musicTransitionId++;
       this.ambienceTransitionId++;
+      if (this.silenceDropTimer !== null) {
+        clearTimeout(this.silenceDropTimer);
+        this.cleanupTimers.delete(this.silenceDropTimer);
+        this.silenceDropTimer = null;
+      }
+      this.silenceDropActive = false;
       this.syncBusGains(true);
       this.stopMusicImmediate();
       this.stopAmbienceImmediate();
       this.evictBuffersMatching((k) => k.includes('/music/') || k.includes('/ambience/'));
     } else {
       this.syncBusGains(true);
+      if (this.ctx) {
+        this.applyBroadcastMixTargets(0.18);
+      }
       if (this.unlocked) {
-        void this.startMusicTrack(this.settings.currentTrackIndex, 240);
+        if (!this.musicPaused) {
+          void this.startMusicTrack(this.settings.currentTrackIndex, 240);
+        }
         void this.startWorldAmbience(this.worldId, 500);
       }
     }
@@ -434,7 +554,7 @@ export class AudioEngine {
       this.settings.currentTrackIndex = nextIndex;
     }
 
-    if (!this.settings.ownMusicMode && this.unlocked) {
+    if (!this.settings.ownMusicMode && !this.musicPaused && this.unlocked) {
       void this.startMusicTrack(nextIndex, 220);
     }
 
@@ -442,7 +562,7 @@ export class AudioEngine {
     return this.getCurrentTrack();
   }
 
-  public async play(eventId: AudioEventId, options?: PlaySfxOptions): Promise<void> {
+  public async play(eventId: ExtendedAudioEventId, options?: PlaySfxOptions): Promise<void> {
     if (this.disposed) return;
     if (this.settings.sfxVolume <= 0.001) return;
 
@@ -467,7 +587,7 @@ export class AudioEngine {
       stampedMascotAtMs = nowMs;
     }
 
-    const variants = SFX_VARIANTS[eventId];
+    const variants = this.resolveEventVariants(eventId);
     if (!variants || variants.length === 0) {
       rollbackMascotCooldown();
       return;
@@ -525,7 +645,7 @@ export class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
 
-    const defaultJitter = ORGANIC_PITCH_EVENTS.has(eventId) ? 0.025 : 0;
+    const defaultJitter = ORGANIC_PITCH_EVENTS.has(eventId as AudioEventId) ? 0.025 : 0;
     const jitter = options?.pitchJitter ?? defaultJitter;
     if (jitter > 0) {
       source.playbackRate.value = 1 + (Math.random() * 2 - 1) * jitter;
@@ -1456,7 +1576,7 @@ export class AudioEngine {
 
     // Preload ONLY lightweight short SFX + active world ambience (music streams via <audio> in 0 MB PCM!)
     const offline = isBrowserOffline();
-    const ambUrl = offline ? './audio/ambience/park_bench.wav' : WORLD_AMBIENCE_URLS[this.worldId];
+    const ambUrl = offline ? './audio/ambience/park_bench.mp3' : WORLD_AMBIENCE_URLS[this.worldId];
     const urls = offline
       ? Array.from(OFFLINE_PRECACHED_SFX_URLS)
       : [
@@ -1465,6 +1585,8 @@ export class AudioEngine {
           ...SFX_VARIANTS.card_snap,
           ...SFX_VARIANTS.felt_tap,
           ...SFX_VARIANTS.book_thump,
+          BROADCAST_MICRO_FOLEY_URLS.peel_tick,
+          BROADCAST_MICRO_FOLEY_URLS.table_cam_whoosh,
         ].filter((u): u is string => Boolean(u));
 
     await Promise.all([
@@ -1473,10 +1595,360 @@ export class AudioEngine {
     ]);
   }
 
+  private arePartnerChimesEnabled(): boolean {
+    return this.settings.partnerChimes !== false;
+  }
+
+  /**
+   * Seat-panned organic non-verbal acting cue from the 10-Animal Voice-Foley Kit
+   * (zero robotic TTS). Respects `sfxVolume`, `partnerChimes`, and `ownMusicMode` zero-leak.
+   */
+  public async playAnimalVocal(
+    mascotId: MascotId,
+    mood: AnimalVocalMood,
+    seatCompass?: SeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    if (!this.arePartnerChimesEnabled()) return;
+
+    const kit = ANIMAL_VOICE_FOLEY_URLS[mascotId];
+    const url = kit?.[mood];
+    if (!url) return;
+
+    const debounceKey = `${mascotId}:${seatCompass ?? 'center'}`;
+    const nowMs = nowPerfMs();
+    const prevAt = this.lastAnimalVocalAtMs.get(debounceKey);
+    const lastAt = prevAt ?? -Infinity;
+    if (nowMs - lastAt < ANIMAL_VOCAL_DEBOUNCE_MS) return;
+    this.lastAnimalVocalAtMs.set(debounceKey, nowMs);
+
+    const rollbackDebounce = () => {
+      if (this.lastAnimalVocalAtMs.get(debounceKey) === nowMs) {
+        if (prevAt === undefined) {
+          this.lastAnimalVocalAtMs.delete(debounceKey);
+        } else {
+          this.lastAnimalVocalAtMs.set(debounceKey, prevAt);
+        }
+      }
+    };
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) {
+      rollbackDebounce();
+      return;
+    }
+
+    const buffer = await this.loadBuffer(url);
+    if (
+      !buffer ||
+      this.disposed ||
+      !this.sfxGain ||
+      this.settings.sfxVolume <= 0.001 ||
+      !this.arePartnerChimesEnabled()
+    ) {
+      rollbackDebounce();
+      return;
+    }
+
+    const moodGain: Record<AnimalVocalMood, number> = {
+      smug: 0.66,
+      shock: 0.72,
+      sly: 0.60,
+      salty: 0.66,
+      curious: 0.62,
+      cheer: 0.70,
+    };
+
+    const seatPan = getSeatCompassPan(seatCompass);
+    const jitter = (Math.random() * 2 - 1) * 0.024;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer,
+      gain: moodGain[mood] ?? 0.65,
+      playbackRate: 1.0 + jitter,
+      pan: seatPan,
+      alwaysCreatePanner: true,
+      lowpassHz: mood === 'shock' ? 9800 : 7600,
+    });
+  }
+
+  /**
+   * Plays any of the 10 mascot chamber chimes (including `peacock` and `chameleon`)
+   * with optional seat panning and partner-chime gating.
+   */
+  public async playMascotChime(mascotId: MascotId, seatCompass?: SeatCompass): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    if (!this.arePartnerChimesEnabled()) return;
+
+    const url = MASCOT_CHIME_URLS[mascotId];
+    if (!url) return;
+
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastMascotMotifAtMs < MASCOT_MOTIF_COOLDOWN_MS) return;
+    const prevMascotMotifAtMs = this.lastMascotMotifAtMs;
+    this.lastMascotMotifAtMs = nowMs;
+
+    const rollbackCooldown = () => {
+      if (this.lastMascotMotifAtMs === nowMs) {
+        this.lastMascotMotifAtMs = prevMascotMotifAtMs;
+      }
+    };
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) {
+      rollbackCooldown();
+      return;
+    }
+    const buffer = await this.loadBuffer(url);
+    if (
+      !buffer ||
+      this.disposed ||
+      !this.sfxGain ||
+      this.settings.sfxVolume <= 0.001 ||
+      !this.arePartnerChimesEnabled()
+    ) {
+      rollbackCooldown();
+      return;
+    }
+
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer,
+      gain: 0.74,
+      pan: getSeatCompassPan(seatCompass),
+      alwaysCreatePanner: Boolean(seatCompass),
+      trackMascotChime: true,
+    });
+  }
+
+  /**
+   * Smoothly ducks chamber music (-6 to -8 dB) with a warm lowpass filter and subtly
+   * brings up close-mic room ambience focus on high broadcast tension (>= 0.60),
+   * returning cleanly to neutral. Strictly zero-leak when `ownMusicMode` is enabled.
+   */
+  public setBroadcastTensionMix(tension01: number, durationMs = 450): void {
+    if (this.disposed) return;
+    this.tensionLevel01 = clamp01(tension01);
+    const rampSec = clampRange(durationMs, 40, 4000) / 1000;
+    if (this.settings.ownMusicMode) {
+      return;
+    }
+    this.ensureContext();
+    this.applyBroadcastMixTargets(rampSec);
+  }
+
+  /**
+   * Crisp 250-350ms television pre-reveal vacuum silence drop: ducks chamber music
+   * and room ambience near-silent immediately before a climax card flip, rebounding
+   * smoothly on reveal. Strictly zero-leak in `ownMusicMode`.
+   */
+  public triggerPreRevealSilenceDrop(silenceMs = 300): void {
+    if (this.disposed) return;
+    if (this.silenceDropTimer !== null) {
+      clearTimeout(this.silenceDropTimer);
+      this.cleanupTimers.delete(this.silenceDropTimer);
+      this.silenceDropTimer = null;
+    }
+    if (this.settings.ownMusicMode) {
+      this.silenceDropActive = false;
+      return;
+    }
+
+    const safeSilenceMs = Math.round(clampRange(silenceMs, 180, 500));
+    this.silenceDropActive = true;
+    this.ensureContext();
+    this.applyBroadcastMixTargets(0.028);
+
+    const timer = setTimeout(() => {
+      this.cleanupTimers.delete(timer);
+      if (this.silenceDropTimer === timer) {
+        this.silenceDropTimer = null;
+      }
+      if (this.disposed) return;
+      this.silenceDropActive = false;
+      if (!this.settings.ownMusicMode) {
+        this.applyBroadcastMixTargets(0.24);
+      }
+    }, safeSilenceMs);
+    this.silenceDropTimer = timer;
+    this.cleanupTimers.add(timer);
+  }
+
+  /**
+   * 180ms acoustic boom-crane camera-switch morph: pulls close-mic SFX down -3 dB,
+   * opens overhead venue room ambience +3 dB, and layers a subtle boom-crane whoosh cue.
+   * Preserves `ownMusicMode` zero-leak strictly (morphs SFX only when own music is active).
+   */
+  public setTableCamAudioMorph(active: boolean): void {
+    if (this.disposed) return;
+    const nextActive = Boolean(active);
+    const changed = this.tableCamActive !== nextActive;
+    this.tableCamActive = nextActive;
+
+    this.ensureContext();
+    this.applyBroadcastMixTargets(0.18);
+
+    if (changed && this.settings.sfxVolume > 0.001) {
+      void this.playTableCamWhoosh(nextActive);
+    }
+  }
+
+  /**
+   * Ultra-crisp 15-35ms iPhone-speaker-safe tactile micro-foley with optional additive
+   * Android haptic vibration (`navigator.vibrate?.(...)`), strictly honoring `sfxVolume`
+   * and `ownMusicMode`.
+   */
+  public async playMicroTactileTick(kind: MicroTactileTickKind): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+
+    const specs: Record<
+      MicroTactileTickKind,
+      {
+        maxDurationSec: number;
+        highpassHz: number;
+        playbackRate: number;
+        gain: number;
+        vibrate: number | number[];
+      }
+    > = {
+      peel_mid: {
+        maxDurationSec: 0.026,
+        highpassHz: 950,
+        playbackRate: 1.04,
+        gain: 0.42,
+        vibrate: 6,
+      },
+      peel_peak: {
+        maxDurationSec: 0.032,
+        highpassHz: 1150,
+        playbackRate: 1.24,
+        gain: 0.56,
+        vibrate: 10,
+      },
+      scrub_detent: {
+        maxDurationSec: 0.020,
+        highpassHz: 1300,
+        playbackRate: 1.35,
+        gain: 0.38,
+        vibrate: 4,
+      },
+      snap_commit: {
+        maxDurationSec: 0.035,
+        highpassHz: 750,
+        playbackRate: 0.94,
+        gain: 0.62,
+        vibrate: 14,
+      },
+      table_cam_lock: {
+        maxDurationSec: 0.030,
+        highpassHz: 1050,
+        playbackRate: 1.14,
+        gain: 0.50,
+        vibrate: [8, 18, 10],
+      },
+    };
+
+    const spec = specs[kind];
+    if (!spec) return;
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(spec.vibrate);
+      }
+    } catch {
+      // Ignore platforms restricting Vibration API
+    }
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    let buffer = await this.loadBuffer(BROADCAST_MICRO_FOLEY_URLS.peel_tick);
+    if (!buffer) {
+      buffer = await this.loadBuffer(SFX_VARIANTS.ui_click[0]);
+    }
+    if (!buffer || this.disposed || !this.sfxGain || this.settings.sfxVolume <= 0.001) return;
+
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer,
+      gain: spec.gain,
+      playbackRate: spec.playbackRate,
+      highpassHz: spec.highpassHz,
+      maxDurationSec: spec.maxDurationSec,
+    });
+  }
+
+  /**
+   * Gently couples room ambience bed gain and warmth lowpass cutoff to the visual
+   * venue atmosphere mood (`setAtmosphereMood`). Zero-leak when `ownMusicMode` is on.
+   */
+  public syncAtmosphereAmbience(mood: AtmosphereAmbienceMood): void {
+    if (this.disposed) return;
+    const rain = mood.rainIntensity !== undefined ? clampRange(mood.rainIntensity, 0.15, 2.4) : 1.0;
+    const hearth = mood.hearthFlare !== undefined ? clampRange(mood.hearthFlare, 0.2, 2.2) : 1.0;
+    const caustic = mood.causticPulse !== undefined ? clampRange(mood.causticPulse, 0.2, 2.2) : 1.0;
+    const sunbeam = mood.sunbeamWarmth !== undefined ? clampRange(mood.sunbeamWarmth, 0.25, 2.0) : 1.0;
+
+    const gainDelta =
+      (rain - 1.0) * 0.14 +
+      (hearth - 1.0) * 0.08 +
+      (caustic - 1.0) * 0.08 +
+      (sunbeam - 1.0) * 0.06;
+    this.atmosphereAmbienceGainMul = clampRange(1.0 + gainDelta, 0.85, 1.32);
+
+    // Compose simultaneous mood cues cleanly around neutral (20 kHz) without if/else hijacking:
+    // underwater caustics & warm hearth flares gently darken high air, while rain/sunbeams preserve sparkle.
+    const rainDelta = rain - 1.0;
+    const hearthDelta = hearth - 1.0;
+    const causticDelta = caustic - 1.0;
+    const sunbeamDelta = sunbeam - 1.0;
+
+    let targetCutoff = 20000;
+    if (causticDelta > 0.05) {
+      // Submerged pelagic warmth pulls cutoff down cleanly into 4.6..10 kHz range
+      targetCutoff = Math.min(targetCutoff, clampRange(10800 - causticDelta * 3600, 4600, 12000));
+    }
+    if (hearthDelta > 0.05) {
+      targetCutoff = Math.min(targetCutoff, clampRange(13200 - hearthDelta * 3400, 5600, 14500));
+    }
+    if (rainDelta > 0.05) {
+      // Rain lifts high-end shimmer gently without canceling a submerged caustic filter completely
+      targetCutoff = Math.max(targetCutoff, Math.min(20000, 15200 + rainDelta * 3200));
+    } else if (rainDelta < -0.05) {
+      targetCutoff = Math.min(targetCutoff, clampRange(16000 + rainDelta * 4500, 9000, 18000));
+    }
+    if (sunbeamDelta < -0.05) {
+      targetCutoff = Math.min(targetCutoff, clampRange(16500 + sunbeamDelta * 5000, 9500, 18500));
+    }
+    this.atmosphereAmbienceCutoffHz = clampRange(targetCutoff, 3600, 20000);
+
+    if (this.settings.ownMusicMode) {
+      return;
+    }
+    this.ensureContext();
+    this.applyBroadcastMixTargets(0.38);
+  }
+
+  /**
+   * Deterministic snapshot of the current television broadcast mix targets.
+   */
+  public getBroadcastMixState(): BroadcastMixState {
+    const computed = this.computeBroadcastMixTargets();
+    return {
+      tensionLevel01: this.tensionLevel01,
+      silenceDropActive: this.silenceDropActive,
+      tableCamActive: this.tableCamActive,
+      ...computed,
+    };
+  }
+
   public dispose(): void {
     if (this.disposed) return;
     this.cancelDealCascade();
     this.stopActiveMascotChimes();
+    if (this.silenceDropTimer !== null) {
+      clearTimeout(this.silenceDropTimer);
+      this.cleanupTimers.delete(this.silenceDropTimer);
+      this.silenceDropTimer = null;
+    }
+    this.silenceDropActive = false;
     this.disposed = true;
     this.saveCurrentMusicBookmark();
     this.unbindUnlockListeners();
@@ -1493,6 +1965,7 @@ export class AudioEngine {
     this.trackDurationsSec.clear();
     this.lastStingerAtMs.clear();
     this.lastSurfaceVariantIndex.clear();
+    this.lastAnimalVocalAtMs.clear();
 
     if (this.ctx) {
       const ctx = this.ctx;
@@ -1501,6 +1974,11 @@ export class AudioEngine {
       this.musicDuckGain = null;
       this.ambienceGain = null;
       this.sfxGain = null;
+      this.musicBroadcastFilter = null;
+      this.musicBroadcastGain = null;
+      this.ambienceBroadcastFilter = null;
+      this.ambienceBroadcastGain = null;
+      this.sfxBroadcastGain = null;
       void ctx.close().catch(() => undefined);
     }
   }
@@ -1514,20 +1992,90 @@ export class AudioEngine {
 
     try {
       const ctx = new Ctor();
+      const now = ctx.currentTime;
       const master = ctx.createGain();
       const music = ctx.createGain();
       const musicDuck = ctx.createGain();
       const ambience = ctx.createGain();
       const sfx = ctx.createGain();
 
+      // Static television broadcast mix nodes wired upfront at context creation
+      // (zero mid-track disconnect/splice clicks on first tension ramp or Table-Cam morph)
+      const musicBroadcastGain = ctx.createGain();
+      const ambienceBroadcastGain = ctx.createGain();
+      const sfxBroadcastGain = ctx.createGain();
+      const musicBroadcastFilter =
+        typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
+      const ambienceBroadcastFilter =
+        typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
+
+      const initialMix = this.computeBroadcastMixTargets();
+      const maxFilterHz = Math.max(
+        4000,
+        Math.min(20000, Math.floor((ctx.sampleRate || 48000) * 0.48)),
+      );
+      const initMusicBroadcastGain = this.settings.ownMusicMode ? 1.0 : initialMix.musicTargetGain;
+      const initAmbBroadcastGain = this.settings.ownMusicMode ? 1.0 : initialMix.ambienceTargetGain;
+      const initSfxBroadcastGain = initialMix.sfxTargetGain;
+      const initMusicFilterHz = this.settings.ownMusicMode
+        ? maxFilterHz
+        : Math.min(maxFilterHz, initialMix.musicLowpassHz);
+      const initAmbFilterHz = this.settings.ownMusicMode
+        ? maxFilterHz
+        : Math.min(maxFilterHz, initialMix.ambienceLowpassHz);
+
       master.gain.value = 1.0;
       musicDuck.gain.value = 1.0;
-      master.gain.setValueAtTime(1.0, ctx.currentTime);
-      musicDuck.gain.setValueAtTime(1.0, ctx.currentTime);
+      musicBroadcastGain.gain.value = initMusicBroadcastGain;
+      ambienceBroadcastGain.gain.value = initAmbBroadcastGain;
+      sfxBroadcastGain.gain.value = initSfxBroadcastGain;
+
+      master.gain.setValueAtTime(1.0, now);
+      musicDuck.gain.setValueAtTime(1.0, now);
+      musicBroadcastGain.gain.setValueAtTime(initMusicBroadcastGain, now);
+      ambienceBroadcastGain.gain.setValueAtTime(initAmbBroadcastGain, now);
+      sfxBroadcastGain.gain.setValueAtTime(initSfxBroadcastGain, now);
+
+      if (musicBroadcastFilter) {
+        musicBroadcastFilter.type = 'lowpass';
+        musicBroadcastFilter.Q.value = 0.707;
+        musicBroadcastFilter.frequency.value = initMusicFilterHz;
+        if (typeof musicBroadcastFilter.frequency.setValueAtTime === 'function') {
+          musicBroadcastFilter.frequency.setValueAtTime(initMusicFilterHz, now);
+        }
+      }
+      if (ambienceBroadcastFilter) {
+        ambienceBroadcastFilter.type = 'lowpass';
+        ambienceBroadcastFilter.Q.value = 0.707;
+        ambienceBroadcastFilter.frequency.value = initAmbFilterHz;
+        if (typeof ambienceBroadcastFilter.frequency.setValueAtTime === 'function') {
+          ambienceBroadcastFilter.frequency.setValueAtTime(initAmbFilterHz, now);
+        }
+      }
+
+      // Music path: music -> musicDuck -> [musicBroadcastFilter] -> musicBroadcastGain -> master
       music.connect(musicDuck);
-      musicDuck.connect(master);
-      ambience.connect(master);
-      sfx.connect(master);
+      if (musicBroadcastFilter) {
+        musicDuck.connect(musicBroadcastFilter);
+        musicBroadcastFilter.connect(musicBroadcastGain);
+      } else {
+        musicDuck.connect(musicBroadcastGain);
+      }
+      musicBroadcastGain.connect(master);
+
+      // Ambience path: ambience -> [ambienceBroadcastFilter] -> ambienceBroadcastGain -> master
+      if (ambienceBroadcastFilter) {
+        ambience.connect(ambienceBroadcastFilter);
+        ambienceBroadcastFilter.connect(ambienceBroadcastGain);
+      } else {
+        ambience.connect(ambienceBroadcastGain);
+      }
+      ambienceBroadcastGain.connect(master);
+
+      // SFX path: sfx -> sfxBroadcastGain -> master
+      sfx.connect(sfxBroadcastGain);
+      sfxBroadcastGain.connect(master);
+
       master.connect(ctx.destination);
 
       this.ctx = ctx;
@@ -1535,6 +2083,11 @@ export class AudioEngine {
       this.musicDuckGain = musicDuck;
       this.ambienceGain = ambience;
       this.sfxGain = sfx;
+      this.musicBroadcastFilter = musicBroadcastFilter;
+      this.musicBroadcastGain = musicBroadcastGain;
+      this.ambienceBroadcastFilter = ambienceBroadcastFilter;
+      this.ambienceBroadcastGain = ambienceBroadcastGain;
+      this.sfxBroadcastGain = sfxBroadcastGain;
       this.unlocked = ctx.state === 'running';
       this.syncBusGains(true);
       return ctx;
@@ -1560,8 +2113,11 @@ export class AudioEngine {
     if (!wasUnlocked && this.unlocked) {
       this.unbindUnlockListeners();
       this.syncBusGains(true);
+      if (this.hasNonNeutralBroadcastMix()) {
+        this.applyBroadcastMixTargets(0.05);
+      }
       if (!this.settings.ownMusicMode) {
-        if (!this.activeMusic) {
+        if (!this.activeMusic && !this.musicPaused) {
           void this.startMusicTrack(this.settings.currentTrackIndex, 220);
         }
         if (!this.activeAmbience) {
@@ -1696,11 +2252,13 @@ export class AudioEngine {
 
     if (
       spec.maxDurationSec &&
-      spec.maxDurationSec > 0.025 &&
+      spec.maxDurationSec >= 0.012 &&
       typeof voiceGain.gain.setValueAtTime === 'function' &&
       typeof voiceGain.gain.linearRampToValueAtTime === 'function'
     ) {
-      const fadeStart = startTime + Math.max(0.008, spec.maxDurationSec - 0.018);
+      // Adaptive fade length ensures even 15-25ms tactile micro-ticks fade out cleanly without mid-wave clicks!
+      const fadeDur = Math.min(0.018, Math.max(0.004, spec.maxDurationSec * 0.35));
+      const fadeStart = startTime + Math.max(0.004, spec.maxDurationSec - fadeDur);
       voiceGain.gain.setValueAtTime(gainVal, fadeStart);
       voiceGain.gain.linearRampToValueAtTime(0.0001, startTime + spec.maxDurationSec);
       voiceGain.gain.setValueAtTime(0, startTime + spec.maxDurationSec + 0.002);
@@ -1714,10 +2272,18 @@ export class AudioEngine {
       cascadeHandle = { source, gainNode: voiceGain, startTime, initialGain: gainVal };
       this.activeDealCascadeVoices.add(cascadeHandle);
     }
+    let mascotChimeHandle: { source: AudioBufferSourceNode; voiceGain?: GainNode } | null = null;
+    if (spec.trackMascotChime) {
+      mascotChimeHandle = { source, voiceGain };
+      this.activeMascotChimeVoices.add(mascotChimeHandle);
+    }
 
     source.onended = () => {
       if (cascadeHandle) {
         this.activeDealCascadeVoices.delete(cascadeHandle);
+      }
+      if (mascotChimeHandle) {
+        this.activeMascotChimeVoices.delete(mascotChimeHandle);
       }
       try {
         source.disconnect();
@@ -1755,9 +2321,10 @@ export class AudioEngine {
   private syncBusGains(immediate: boolean): void {
     if (!this.ctx || !this.musicGain || !this.ambienceGain || !this.sfxGain) return;
     const now = this.ctx.currentTime;
-    const targetMusic = this.settings.ownMusicMode ? 0 : this.settings.musicVolume;
-    const targetAmbience = this.settings.ownMusicMode ? 0 : this.settings.ambienceVolume;
-    const targetSfx = this.settings.sfxVolume;
+    const muteMul = this.masterMuted ? 0 : 1;
+    const targetMusic = (this.settings.ownMusicMode || this.musicPaused ? 0 : this.settings.musicVolume) * muteMul;
+    const targetAmbience = (this.settings.ownMusicMode ? 0 : this.settings.ambienceVolume) * muteMul;
+    const targetSfx = this.settings.sfxVolume * muteMul;
 
     if (immediate) {
       this.musicGain.gain.cancelScheduledValues(now);
@@ -1784,14 +2351,167 @@ export class AudioEngine {
     if (url.includes('card_snap') || url.includes('riffle')) return './audio/sfx/card_snap_01.wav';
     if (url.includes('slap') || url.includes('felt_tap')) return './audio/sfx/cedar_card_slap_01.wav';
     if (url.includes('thump')) return './audio/sfx/cedar_book_thump.wav';
-    if (url.includes('mascot_')) return './audio/sfx/mascot_barnaby.wav';
-    if (url.includes('coin') || url.includes('clink') || url.includes('hook_')) return './audio/sfx/brass_coin.wav';
-    if (url.includes('pencil') || url.includes('eraser')) return './audio/sfx/scorepad_pencil.wav';
-    if (url.includes('chime') || url.includes('ceremony')) return './audio/sfx/loupe_chime.wav';
+    if (url.includes('mascot_') || url.includes('voice_')) return './audio/sfx/voice_barnaby_cheer.mp3';
+    if (url.includes('coin') || url.includes('clink') || url.includes('hook_')) return './audio/sfx/stolen_royal_chime.mp3';
+    if (url.includes('pencil') || url.includes('eraser')) return './audio/sfx/ui_click.wav';
+    if (url.includes('chime') || url.includes('ceremony')) return './audio/sfx/stolen_royal_chime.mp3';
     return './audio/sfx/ui_click.wav';
   }
 
-  private pickVariantUrl(eventId: AudioEventId, variants: readonly string[]): string {
+  private resolveEventVariants(eventId: ExtendedAudioEventId): readonly string[] | undefined {
+    if (Object.prototype.hasOwnProperty.call(SFX_VARIANTS, eventId)) {
+      return SFX_VARIANTS[eventId as AudioEventId];
+    }
+    if (eventId === 'mascot_peacock') return [MASCOT_CHIME_URLS.peacock];
+    if (eventId === 'mascot_chameleon') return [MASCOT_CHIME_URLS.chameleon];
+    if (Object.prototype.hasOwnProperty.call(BROADCAST_MICRO_FOLEY_URLS, eventId)) {
+      return [BROADCAST_MICRO_FOLEY_URLS[eventId as BroadcastMicroFoleyId]];
+    }
+    return undefined;
+  }
+
+  private async playTableCamWhoosh(engaging: boolean): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(BROADCAST_MICRO_FOLEY_URLS.table_cam_whoosh);
+    if (!buf || this.disposed || !this.sfxGain || this.settings.sfxVolume <= 0.001) return;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: engaging ? 0.46 : 0.30,
+      playbackRate: engaging ? 1.02 : 0.90,
+      lowpassHz: engaging ? 9200 : 6200,
+    });
+  }
+
+  private computeBroadcastMixTargets(): {
+    musicTargetGain: number;
+    musicLowpassHz: number;
+    ambienceTargetGain: number;
+    ambienceLowpassHz: number;
+    sfxTargetGain: number;
+  } {
+    const t = this.tensionLevel01;
+    // Tension >= 0.60 ducks music -6 dB (0.50) down to -8 dB (0.40) and warms lowpass 3200..1800 Hz
+    let tensionMusicGain: number;
+    let musicLowpassHz: number;
+    if (t >= 0.6) {
+      const hiFrac = (t - 0.6) / 0.4;
+      tensionMusicGain = 0.50 - 0.10 * hiFrac;
+      musicLowpassHz = 3200 - 1400 * hiFrac;
+    } else {
+      const loFrac = t / 0.6;
+      tensionMusicGain = 1.0 - 0.22 * loFrac;
+      musicLowpassHz = 20000 - 16800 * Math.pow(loFrac, 1.35);
+    }
+
+    const tensionAmbBoost = t >= 0.6 ? 1.04 + 0.14 * ((t - 0.6) / 0.4) : 1.0 + 0.04 * (t / 0.6);
+    const tableCamAmbMul = this.tableCamActive ? TABLE_CAM_AMBIENCE_BOOST : 1.0;
+
+    const musicTargetGain = this.settings.ownMusicMode
+      ? 0
+      : this.silenceDropActive
+        ? 0.02
+        : clampRange(tensionMusicGain, 0.38, 1.0);
+
+    const ambienceTargetGain = this.settings.ownMusicMode
+      ? 0
+      : this.silenceDropActive
+        ? 0.03
+        : clampRange(tensionAmbBoost * tableCamAmbMul * this.atmosphereAmbienceGainMul, 0.35, 1.75);
+
+    const ambienceLowpassHz = this.tableCamActive
+      ? Math.max(this.atmosphereAmbienceCutoffHz, 16000)
+      : this.atmosphereAmbienceCutoffHz;
+
+    const sfxTargetGain = this.tableCamActive ? TABLE_CAM_SFX_GAIN : 1.0;
+
+    return {
+      musicTargetGain,
+      musicLowpassHz: Math.round(clampRange(musicLowpassHz, 1600, 20000)),
+      ambienceTargetGain,
+      ambienceLowpassHz: Math.round(clampRange(ambienceLowpassHz, 3200, 20000)),
+      sfxTargetGain,
+    };
+  }
+
+  private hasNonNeutralBroadcastMix(): boolean {
+    return (
+      this.tensionLevel01 > 0.001 ||
+      this.tableCamActive ||
+      this.silenceDropActive ||
+      Math.abs(this.atmosphereAmbienceGainMul - 1.0) > 0.001 ||
+      this.atmosphereAmbienceCutoffHz < 19999
+    );
+  }
+
+  private rampParam(
+    param: AudioParam | undefined,
+    target: number,
+    rampSec: number,
+    isFrequency = false,
+  ): void {
+    if (!param || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const safeRamp = Math.max(0.015, rampSec);
+    const safeTarget = isFrequency
+      ? Math.min(target, Math.max(4000, Math.floor((this.ctx.sampleRate || 48000) * 0.48)))
+      : target;
+    const extParam = param as AudioParam & {
+      cancelAndHoldAtTime?: (cancelTime: number) => AudioParam;
+    };
+    try {
+      if (
+        typeof extParam.cancelScheduledValues === 'function' &&
+        typeof extParam.setValueAtTime === 'function' &&
+        typeof extParam.linearRampToValueAtTime === 'function'
+      ) {
+        const current = Number.isFinite(extParam.value) ? extParam.value : safeTarget;
+        if (typeof extParam.cancelAndHoldAtTime === 'function') {
+          extParam.cancelAndHoldAtTime(now);
+        } else {
+          extParam.cancelScheduledValues(now);
+          extParam.setValueAtTime(current, now);
+        }
+        if (
+          isFrequency &&
+          current > 0 &&
+          safeTarget > 0 &&
+          typeof extParam.exponentialRampToValueAtTime === 'function'
+        ) {
+          extParam.exponentialRampToValueAtTime(safeTarget, now + safeRamp);
+        } else {
+          extParam.linearRampToValueAtTime(safeTarget, now + safeRamp);
+        }
+      } else {
+        param.value = safeTarget;
+      }
+    } catch {
+      param.value = safeTarget;
+    }
+  }
+
+  private applyBroadcastMixTargets(rampSec: number): void {
+    if (this.disposed || !this.ctx) return;
+    const targets = this.computeBroadcastMixTargets();
+
+    // Always apply SFX morph (works cleanly even in Own Music Mode)
+    this.rampParam(this.sfxBroadcastGain?.gain, targets.sfxTargetGain, rampSec, false);
+
+    // Strictly zero-leak: never schedule non-zero music/ambience ramps in Own Music Mode
+    if (this.settings.ownMusicMode) {
+      return;
+    }
+
+    // While vacuum silence-drop is active, NEVER let a slow tension/atmosphere update delay the drop!
+    const bgGainRampSec = this.silenceDropActive ? Math.min(rampSec, 0.028) : rampSec;
+    this.rampParam(this.musicBroadcastGain?.gain, targets.musicTargetGain, bgGainRampSec, false);
+    this.rampParam(this.musicBroadcastFilter?.frequency, targets.musicLowpassHz, rampSec, true);
+    this.rampParam(this.ambienceBroadcastGain?.gain, targets.ambienceTargetGain, bgGainRampSec, false);
+    this.rampParam(this.ambienceBroadcastFilter?.frequency, targets.ambienceLowpassHz, rampSec, true);
+  }
+
+  private pickVariantUrl(eventId: ExtendedAudioEventId, variants: readonly string[]): string {
     if (isBrowserOffline()) {
       const precached = variants.find((u) => this.bufferCache.has(u) || OFFLINE_PRECACHED_SFX_URLS.has(u));
       if (precached) return precached;
@@ -1848,21 +2568,23 @@ export class AudioEngine {
     return loadPromise;
   }
 
-  private async loadCompressedOrWavBuffer(wavUrl: string): Promise<{ buffer: AudioBuffer; key: string } | null> {
+  private async loadCompressedOrWavBuffer(rawUrl: string): Promise<{ buffer: AudioBuffer; key: string } | null> {
     if (isBrowserOffline()) {
-      const safeMp3 = wavUrl.includes('/music/')
+      const safeMp3 = rawUrl.includes('/music/')
         ? './audio/music/track_01.mp3'
         : './audio/ambience/park_bench.mp3';
       const offlineBuf = await this.loadBuffer(safeMp3);
       return offlineBuf ? { buffer: offlineBuf, key: safeMp3 } : null;
     }
-    const mp3Url = wavUrl.replace(/\.wav$/i, '.mp3');
-    if (mp3Url !== wavUrl) {
-      const mp3Buf = await this.loadBuffer(mp3Url);
-      if (mp3Buf) return { buffer: mp3Buf, key: mp3Url };
+    const mp3Url = rawUrl.replace(/\.wav$/i, '.mp3');
+    const wavUrl = rawUrl.replace(/\.mp3$/i, '.wav');
+    const mp3Buf = await this.loadBuffer(mp3Url);
+    if (mp3Buf) return { buffer: mp3Buf, key: mp3Url };
+    if (wavUrl !== mp3Url) {
+      const wavBuf = await this.loadBuffer(wavUrl);
+      if (wavBuf) return { buffer: wavBuf, key: wavUrl };
     }
-    const wavBuf = await this.loadBuffer(wavUrl);
-    return wavBuf ? { buffer: wavBuf, key: wavUrl } : null;
+    return null;
   }
 
   private saveCurrentMusicBookmark(): void {
@@ -1884,7 +2606,7 @@ export class AudioEngine {
   private async startMusicTrack(trackIndex: number, fadeMs: number): Promise<void> {
     const idx = normalizeTrackIndex(trackIndex);
     const track = MUSIC_TRACKS[idx];
-    if (!track || this.settings.ownMusicMode || this.disposed) return;
+    if (!track || this.settings.ownMusicMode || this.musicPaused || this.disposed) return;
 
     const ctx = this.ensureContext();
     if (!ctx || !this.musicGain || ctx.state !== 'running') return;
@@ -1895,6 +2617,7 @@ export class AudioEngine {
     if (typeof Audio !== 'undefined' && typeof ctx.createMediaElementSource === 'function') {
       const offline = isBrowserOffline();
       const mp3Url = offline ? './audio/music/track_01.mp3' : track.url.replace(/\.wav$/i, '.mp3');
+      const fallbackWavUrl = track.wavUrl ?? track.url.replace(/\.mp3$/i, '.wav');
       const mediaEl = new Audio();
       mediaEl.preload = 'auto';
       mediaEl.loop = true;
@@ -1911,9 +2634,9 @@ export class AudioEngine {
         ) {
           return;
         }
-        if (!offline && !switchedFallback && mediaEl.src !== track.url) {
+        if (!offline && !switchedFallback && fallbackWavUrl !== mp3Url && mediaEl.src !== fallbackWavUrl) {
           switchedFallback = true;
-          mediaEl.src = track.url;
+          mediaEl.src = fallbackWavUrl;
           void mediaEl.play().catch(() => undefined);
         }
       };
@@ -1995,6 +2718,7 @@ export class AudioEngine {
       !loaded ||
       this.disposed ||
       this.settings.ownMusicMode ||
+      this.musicPaused ||
       transitionId !== this.musicTransitionId
     ) {
       if (loaded) {

@@ -50,6 +50,14 @@ export interface HumanAiPersonalityProfile {
   pokerArchetype: PokerArchetype;
   /** 0..1 Blackjack expansion hit/double-down aggression */
   blackjackGreed: number;
+  /** Whether mascot can dual-tail Hollywood (dramatic pause on BOTH monster hands AND bluffs at Club/Master) */
+  hollywoodCapable: boolean;
+  /** 0..1 strength of adaptive mirroring toward the human player's EMA turn tempo (0.85 for Camille, 0.15 for others) */
+  tempoMirrorStrength: number;
+  /** 0..1 bias toward fast snap execution on forced/routine decisions */
+  routineSnapBias: number;
+  /** 0..1 expressiveness in parallel bystander reactions during big table moments */
+  bystanderExpressiveness: number;
 }
 
 export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonalityProfile>> = {
@@ -76,6 +84,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'center',
     pokerArchetype: 'big_stack_bully',
     blackjackGreed: 0.42,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.62,
+    bystanderExpressiveness: 0.64,
   },
   // Gus — Berkshire Pig (The Sloppy Gambler, he/him)
   barnaby: {
@@ -100,6 +112,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'center',
     pokerArchetype: 'calling_station',
     blackjackGreed: 0.86,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.85,
+    bystanderExpressiveness: 0.90,
   },
   // Cleo — Charcoal Alley Cat (Alley-Queen Shark, she/her)
   vesper: {
@@ -124,6 +140,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'contrarian',
     pokerArchetype: 'trapping_shark',
     blackjackGreed: 0.56,
+    hollywoodCapable: true,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.58,
+    bystanderExpressiveness: 0.42,
   },
   // Glimmer — Eurasian Magpie (Royal-Card Hoarder, she/her)
   pip: {
@@ -148,6 +168,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'edges',
     pokerArchetype: 'broadway_hunter',
     blackjackGreed: 0.64,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.72,
+    bystanderExpressiveness: 0.78,
   },
   // Shelldon — Galapagos Tortoise (The Iron Rock, he/him)
   aldous: {
@@ -172,6 +196,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'tell_strict',
     pokerArchetype: 'tight_rock',
     blackjackGreed: 0.16,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.35,
+    bystanderExpressiveness: 0.55,
   },
   // Hector — African Elephant (The Iron Memory, he/him)
   bramwell: {
@@ -196,6 +224,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'tell_strict',
     pokerArchetype: 'pot_odds_pro',
     blackjackGreed: 0.38,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.55,
+    bystanderExpressiveness: 0.48,
   },
   // Jinx — Capuchin Monkey (Chaos Trickster, he/him)
   rocco: {
@@ -220,6 +252,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'contrarian',
     pokerArchetype: 'maniac_trickster',
     blackjackGreed: 0.92,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.90,
+    bystanderExpressiveness: 0.92,
   },
   // Sunny — Golden Retriever (Zero Poker Face, he/him)
   clover: {
@@ -244,6 +280,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'edges',
     pokerArchetype: 'honest_recreational',
     blackjackGreed: 0.54,
+    hollywoodCapable: false,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.80,
+    bystanderExpressiveness: 0.94,
   },
   // Beau — Indian Peacock (The Vain Showboat, he/him)
   peacock: {
@@ -268,6 +308,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'edges',
     pokerArchetype: 'flashy_bluffer',
     blackjackGreed: 0.80,
+    hollywoodCapable: true,
+    tempoMirrorStrength: 0.15,
+    routineSnapBias: 0.60,
+    bystanderExpressiveness: 0.88,
   },
   // Camille — Veiled Chameleon (The Shifty Opportunist, she/her)
   chameleon: {
@@ -292,6 +336,10 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     oldMaidPickHabit: 'contrarian',
     pokerArchetype: 'adaptive_exploiter',
     blackjackGreed: 0.58,
+    hollywoodCapable: true,
+    tempoMirrorStrength: 0.85,
+    routineSnapBias: 0.64,
+    bystanderExpressiveness: 0.52,
   },
 };
 

@@ -1,0 +1,1768 @@
+/* ============================================================================
+ * THE CLASSICS — Mobile-First Zero-Box Broadcast Presentation Chrome
+ * Priority #1: Portrait (390x844 / 360x660)
+ * Priority #2: Landscape (844x390) side-wing docked
+ * Priority #3: Desktop (>= 960px)
+ *
+ * Anti-Boxy Law: zero rectangular menu slabs, zero native <input type="range">,
+ * zero CSS ellipsis truncation, all readable text >= 13px, all touch targets
+ * >= 44px (52x52px Table-Cam), pointer-events: none on every layout container
+ * so 100% of felt stays live.
+ * ========================================================================== */
+
+.bc-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 16;
+  pointer-events: none;
+  overflow: hidden;
+  font-family: var(--font-sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: var(--parlor-ivory, #faf0da);
+  --bc-gold: var(--parlor-brass, #d5a648);
+  --bc-gold-bright: var(--parlor-brass-bright, #f2cf7d);
+  --bc-ruby: #e03c48;
+  --bc-emerald: #44c485;
+  --bc-ink-shadow: 0 1px 3px rgba(6, 4, 2, 0.92), 0 2px 10px rgba(6, 4, 2, 0.78);
+  --bc-safe-top: env(safe-area-inset-top, 0px);
+  --bc-safe-right: env(safe-area-inset-right, 0px);
+  --bc-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --bc-safe-left: env(safe-area-inset-left, 0px);
+}
+
+.bc-layer[data-visible='false'] {
+  display: none;
+}
+
+body.has-modal-open .bc-layer,
+body.has-popover-open .bc-layer,
+body:has(.parlor-popover) .bc-layer,
+body:has(#modal-root.is-open:not(.is-inspecting)) .bc-layer {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+body.is-table-cam-active .bc-game-bug,
+body.is-table-cam-active .bc-focus-vignette {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.bc-slot {
+  display: contents;
+  pointer-events: none;
+}
+
+/* ---------------------------------------------------------------------------
+ * 0. Per-Game TV Broadcast Show Bug (<= 24px tall) & Old Maid Focus Vignette
+ * ------------------------------------------------------------------------- */
+
+.bc-focus-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  animation: bc-fade-in 260ms ease-out both;
+}
+
+.bc-focus-vignette--old_maid {
+  background: radial-gradient(
+    ellipse 70% 62% at 50% 42%,
+    rgba(22, 8, 28, 0) 48%,
+    rgba(36, 12, 46, 0.34) 84%,
+    rgba(20, 6, 26, 0.56) 100%
+  );
+}
+
+.bc-game-bug {
+  position: absolute;
+  right: calc(8px + var(--bc-safe-right));
+  bottom: calc(56px + var(--bc-safe-bottom));
+  height: 22px;
+  max-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(242, 207, 125, 0.44);
+  background: linear-gradient(180deg, rgba(20, 16, 14, 0.84) 0%, rgba(11, 9, 8, 0.92) 100%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 245, 220, 0.12);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  color: #fff7e8;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* Narrow Portrait ONLY: when a lower-right tactical chip is present (e.g. Old Maid Mix Hand / Hook x2 / Knock),
+   dock Show Bug cleanly beneath the top rail so ZERO pixels overlap foreground hand cards!
+   NEVER hijack Desktop 1280x800 Show Bug into the top-center over Gus's head! */
+.bc-layer[data-viewport-class='portrait'] .bc-game-bug.has-tactical-chip {
+  top: calc(54px + var(--bc-safe-top));
+  height: 20px;
+  max-height: 20px;
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  transform: translateX(-50%);
+}
+
+.bc-game-bug__primary {
+  font-weight: 800;
+}
+
+.bc-game-bug__sep {
+  opacity: 0.6;
+}
+
+.bc-game-bug__secondary {
+  font-weight: 700;
+  color: rgba(255, 244, 218, 0.92);
+}
+
+.bc-game-bug__alert {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #dc2638 0%, #8f101d 100%);
+  border: 1px solid #ff9ea8;
+  color: #fff9eb;
+  font-size: 13px;
+  font-weight: 800;
+  animation: bc-tally-pulse 950ms ease-in-out infinite;
+}
+
+.bc-game-bug__meter {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: rgba(255, 246, 224, 0.14);
+}
+
+.bc-game-bug__meter-fill {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #d8a944 0%, #44c485 100%);
+  transition: width 220ms ease;
+}
+
+/* Per-Game TV Broadcast Vibe Themes */
+.bc-game-bug--classic_war {
+  border-color: rgba(226, 92, 82, 0.66);
+  background: linear-gradient(180deg, rgba(46, 16, 14, 0.88) 0%, rgba(22, 8, 7, 0.94) 100%);
+}
+.bc-game-bug--classic_war .bc-game-bug__primary {
+  color: #ffd08a;
+}
+.bc-game-bug--classic_war.is-pulse {
+  border-color: #ff7e85;
+  box-shadow: 0 0 14px rgba(224, 60, 72, 0.48), 0 4px 12px rgba(0, 0, 0, 0.5);
+  animation: bc-bug-pulse 1.1s ease-in-out infinite;
+}
+
+.bc-game-bug--hearts {
+  border-color: rgba(218, 74, 94, 0.62);
+  background: linear-gradient(180deg, rgba(42, 14, 20, 0.88) 0%, rgba(20, 8, 11, 0.94) 100%);
+}
+.bc-game-bug--hearts .bc-game-bug__primary {
+  color: #ff99a4;
+}
+.bc-game-bug--hearts .bc-game-bug__secondary {
+  color: #ffe299;
+}
+
+.bc-game-bug--old_maid {
+  border-color: rgba(186, 108, 174, 0.64);
+  background: linear-gradient(180deg, rgba(38, 18, 36, 0.88) 0%, rgba(19, 9, 18, 0.94) 100%);
+}
+.bc-game-bug--old_maid .bc-game-bug__primary {
+  color: #f3c4ea;
+}
+
+.bc-game-bug--gin_rummy {
+  border-color: rgba(84, 196, 138, 0.56);
+  background: linear-gradient(180deg, rgba(16, 38, 26, 0.88) 0%, rgba(9, 20, 14, 0.94) 100%);
+}
+.bc-game-bug--gin_rummy .bc-game-bug__primary {
+  color: #ffe299;
+}
+.bc-game-bug--gin_rummy.is-ready {
+  border-color: #7ee8b4;
+  box-shadow: 0 0 14px rgba(68, 196, 133, 0.42), 0 4px 12px rgba(0, 0, 0, 0.48);
+}
+.bc-game-bug--gin_rummy.is-ready .bc-game-bug__secondary {
+  color: #8ff5c3;
+}
+
+.bc-game-bug--go_fish {
+  border-color: rgba(66, 184, 204, 0.62);
+  background: linear-gradient(180deg, rgba(14, 38, 44, 0.88) 0%, rgba(8, 20, 24, 0.94) 100%);
+}
+.bc-game-bug--go_fish .bc-game-bug__primary {
+  color: #9beeff;
+}
+
+.bc-game-bug--crazy_eights {
+  border-color: rgba(242, 190, 74, 0.72);
+  background: linear-gradient(180deg, rgba(46, 33, 12, 0.90) 0%, rgba(24, 16, 6, 0.95) 100%);
+}
+.bc-game-bug--crazy_eights .bc-game-bug__primary {
+  color: #ffe294;
+}
+.bc-game-bug--crazy_eights.is-ready {
+  box-shadow: 0 0 14px rgba(242, 190, 74, 0.4), 0 4px 12px rgba(0, 0, 0, 0.48);
+}
+
+.bc-layer[data-orientation='landscape'] .bc-game-bug {
+  bottom: calc(58px + var(--bc-safe-bottom));
+  right: calc(10px + var(--bc-safe-right));
+}
+
+.bc-layer[data-orientation='landscape'] .bc-game-bug.has-tactical-chip {
+  bottom: calc(106px + var(--bc-safe-bottom));
+}
+
+@media (min-width: 960px) and (min-height: 600px) {
+  .bc-game-bug {
+    right: calc(18px + var(--bc-safe-right));
+    bottom: calc(68px + var(--bc-safe-bottom));
+  }
+}
+
+@keyframes bc-bug-pulse {
+  0%,
+  100% {
+    filter: brightness(1);
+  }
+  50% {
+    filter: brightness(1.18);
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 1. Ruby Viewfinder Tally & Gossamer Corner Brackets (Table-Cam Active ONLY)
+ * ------------------------------------------------------------------------- */
+
+.bc-viewfinder {
+  position: absolute;
+  inset: calc(12px + var(--bc-safe-top))
+    calc(12px + var(--bc-safe-right))
+    calc(12px + var(--bc-safe-bottom))
+    calc(12px + var(--bc-safe-left));
+  pointer-events: none;
+  animation: bc-fade-in 180ms ease-out both;
+}
+
+.bc-viewfinder__corner {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  border-color: rgba(242, 207, 125, 0.56);
+  border-style: solid;
+  border-width: 0;
+}
+
+.bc-viewfinder__corner--tl {
+  top: 0;
+  left: 0;
+  border-top-width: 1px;
+  border-left-width: 1px;
+}
+
+.bc-viewfinder__corner--tr {
+  top: 0;
+  right: 0;
+  border-top-width: 1px;
+  border-right-width: 1px;
+}
+
+.bc-viewfinder__corner--bl {
+  bottom: 0;
+  left: 0;
+  border-bottom-width: 1px;
+  border-left-width: 1px;
+}
+
+.bc-viewfinder__corner--br {
+  bottom: 0;
+  right: 0;
+  border-bottom-width: 1px;
+  border-right-width: 1px;
+}
+
+.bc-tally {
+  position: absolute;
+  top: 142px;
+  right: 10px;
+  left: auto;
+  transform: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(224, 60, 72, 0.72);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.15;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: #fff6e8;
+  text-shadow: var(--bc-ink-shadow);
+  background: linear-gradient(180deg, rgba(28, 14, 14, 0.88) 0%, rgba(14, 8, 8, 0.94) 100%);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 224, 224, 0.14);
+}
+
+.bc-layer[data-handedness='left'] .bc-tally {
+  right: auto;
+  left: 10px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-tally {
+  top: calc(50% + 32px);
+  right: 10px;
+  left: auto;
+  transform: none;
+}
+
+.bc-layer[data-orientation='landscape'][data-handedness='left'] .bc-tally {
+  right: auto;
+  left: 10px;
+}
+
+.bc-tally__dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--bc-ruby);
+  box-shadow: 0 0 8px rgba(224, 60, 72, 0.9);
+}
+
+.bc-tally.is-peek .bc-tally__dot {
+  animation: bc-tally-pulse 950ms ease-in-out infinite;
+}
+
+/* ---------------------------------------------------------------------------
+ * 2. Hybrid 52x52px Frameless Brass Table-Cam Thumb Button
+ *    Edge inset >= 22px + safe-area; honors right/left handedness.
+ * ------------------------------------------------------------------------- */
+
+.bc-tablecam-btn {
+  position: absolute;
+  width: 52px;
+  height: 52px;
+  min-width: 52px;
+  min-height: 52px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 207, 125, 0.74);
+  background: radial-gradient(circle at 35% 30%, rgba(44, 30, 18, 0.66), rgba(16, 10, 6, 0.78));
+  color: var(--bc-gold-bright);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(255, 240, 200, 0.14);
+  transition:
+    transform 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease,
+    top 180ms ease,
+    bottom 180ms ease;
+  /* Portrait default: parked in guaranteed prop-free upper-right wall corridor
+     (clear of top bar, top chyron, edge cues, War won pile, Old Maid teacup, Park thermos & Gin espresso cup) */
+  right: calc(22px + var(--bc-safe-right));
+  top: calc(96px + var(--bc-safe-top));
+  bottom: auto;
+}
+
+.bc-layer[data-handedness='left'] .bc-tablecam-btn {
+  right: auto;
+  left: calc(22px + var(--bc-safe-left));
+}
+
+/* Hide Table-Cam completely during Showdown (already in overhead Showdown view!) */
+.bc-tablecam-btn[hidden],
+.bc-layer[data-showdown='active'] .bc-tablecam-btn,
+.bc-layer[data-showdown='xray'] .bc-tablecam-btn {
+  display: none !important;
+  pointer-events: none;
+}
+
+/* Hide Climax Chyron during overhead Showdown / X-Ray so it NEVER slices across top 3D melds */
+.bc-layer[data-showdown='active'] .bc-chyron,
+.bc-layer[data-showdown='xray'] .bc-chyron {
+  display: none !important;
+}
+
+.bc-tablecam-btn:active {
+  transform: scale(0.94);
+}
+
+.bc-tablecam-btn:focus-visible {
+  outline: 2px solid var(--bc-gold-bright);
+  outline-offset: 3px;
+}
+
+.bc-tablecam-btn.is-peek,
+.bc-tablecam-btn.is-locked {
+  border-color: var(--bc-ruby);
+  color: #fff4df;
+  box-shadow: 0 0 0 2px rgba(224, 60, 72, 0.34), 0 6px 20px rgba(0, 0, 0, 0.52);
+}
+
+.bc-tablecam-btn.is-locked .bc-cam-core {
+  fill: var(--bc-ruby);
+}
+
+.bc-tablecam-btn__lock-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bc-ruby);
+  box-shadow: 0 0 6px rgba(224, 60, 72, 0.95);
+}
+
+.bc-tablecam-btn__lock-dot[hidden] {
+  display: none;
+}
+
+@media (max-width: 759px) and (min-height: 540px) and (max-height: 700px) {
+  .bc-tablecam-btn {
+    top: calc(88px + var(--bc-safe-top));
+  }
+
+  .bc-tally {
+    top: 132px;
+    padding: 2px 8px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * 3. Frameless 1px Gold-Hairline Climax Chyron (quiet when idle, >= 13px)
+ * ------------------------------------------------------------------------- */
+
+.bc-chyron {
+  position: absolute;
+  left: calc(16px + var(--bc-safe-left));
+  right: calc(16px + var(--bc-safe-right));
+  top: calc(54px + var(--bc-safe-top));
+  max-width: 360px;
+  margin: 0 auto;
+  pointer-events: none;
+  padding: 1px 10px 2px;
+  background: linear-gradient(
+    90deg,
+    rgba(16, 10, 6, 0) 0%,
+    rgba(16, 10, 6, 0.72) 14%,
+    rgba(16, 10, 6, 0.72) 86%,
+    rgba(16, 10, 6, 0) 100%
+  );
+  animation: bc-chyron-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bc-chyron__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.bc-chyron__badge {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--bc-gold-bright);
+  text-shadow: var(--bc-ink-shadow);
+  flex-shrink: 0;
+}
+
+.bc-chyron--crimson .bc-chyron__badge {
+  color: #ff8e97;
+}
+
+.bc-chyron--emerald .bc-chyron__badge {
+  color: #7ee8b4;
+}
+
+.bc-chyron__sep {
+  width: 1px;
+  height: 12px;
+  background: rgba(242, 207, 125, 0.55);
+  align-self: center;
+  flex-shrink: 0;
+}
+
+.bc-chyron__detail {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--parlor-ivory-bright, #fff8eb);
+  text-shadow: var(--bc-ink-shadow);
+  text-align: center;
+}
+
+.bc-chyron__hairline {
+  margin-top: 2px;
+  height: 1px;
+  width: 100%;
+  background: linear-gradient(
+    90deg,
+    rgba(213, 166, 72, 0) 0%,
+    rgba(242, 207, 125, 0.85) 20%,
+    rgba(242, 207, 125, 0.85) 80%,
+    rgba(213, 166, 72, 0) 100%
+  );
+}
+
+.bc-chyron--crimson .bc-chyron__hairline {
+  background: linear-gradient(
+    90deg,
+    rgba(224, 60, 72, 0) 0%,
+    rgba(255, 110, 122, 0.9) 20%,
+    rgba(255, 110, 122, 0.9) 80%,
+    rgba(224, 60, 72, 0) 100%
+  );
+}
+
+/* ---------------------------------------------------------------------------
+ * 4. Single-Slot Broadcast Banter Rail (Circular avatar.webp + >= 14px text)
+ *    Docked cleanly in the safe upper-mid broadcast corridor — NEVER overlapping
+ *    foreground player hand cards on Portrait, Landscape, or Desktop!
+ * ------------------------------------------------------------------------- */
+
+.bc-banter {
+  position: absolute;
+  left: calc(10px + var(--bc-safe-left));
+  right: calc(10px + var(--bc-safe-right));
+  top: calc(84px + var(--bc-safe-top));
+  bottom: auto;
+  max-width: 332px;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 12px 5px 4px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    rgba(16, 11, 7, 0.84) 0%,
+    rgba(16, 11, 7, 0.72) 82%,
+    rgba(16, 11, 7, 0) 100%
+  );
+  border-radius: 999px 8px 8px 999px;
+  animation: bc-banter-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.bc-layer[data-handedness='left'] .bc-banter {
+  left: calc(10px + var(--bc-safe-left));
+  right: calc(10px + var(--bc-safe-right));
+}
+
+.bc-banter__coin {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1.5px solid rgba(242, 207, 125, 0.82);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  background: #1b120c;
+}
+
+.bc-banter__avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bc-banter__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bc-banter__speaker {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(242, 207, 125, 0.94);
+  text-shadow: var(--bc-ink-shadow);
+  line-height: 1.1;
+}
+
+.bc-banter__badge {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: rgba(246, 228, 190, 0.76);
+}
+
+.bc-banter__text {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.26;
+  color: var(--parlor-ivory-bright, #fff8eb);
+  text-shadow: var(--bc-ink-shadow);
+}
+
+.bc-banter__emphasis {
+  font-weight: 800;
+  color: var(--bc-gold-bright);
+  text-shadow: 0 0 10px rgba(242, 207, 125, 0.45), var(--bc-ink-shadow);
+}
+
+/* ---------------------------------------------------------------------------
+ * 5. On-Table 3D Showdown Bar + 1-Tap X-Ray Turning Point & Thumb-Riffle Scrub
+ *    Frameless gold-hairline atmospheric dock (zero boxed SaaS slabs!)
+ * ------------------------------------------------------------------------- */
+
+.bc-showdown {
+  position: absolute;
+  left: calc(12px + var(--bc-safe-left));
+  right: calc(12px + var(--bc-safe-right));
+  bottom: calc(14px + var(--bc-safe-bottom));
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.bc-showdown__dock {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 14px 10px;
+  border: 1px solid rgba(242, 207, 125, 0.42);
+  border-top-color: rgba(242, 207, 125, 0.72);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(18, 15, 14, 0.92), rgba(10, 9, 8, 0.96));
+  backdrop-filter: blur(12px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 240, 200, 0.12);
+  pointer-events: auto;
+}
+
+.bc-showdown__verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.bc-showdown__headline-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 10px;
+}
+
+.bc-showdown__standings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bc-standing-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(242, 207, 125, 0.24);
+  background: rgba(255, 246, 224, 0.06);
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 246, 226, 0.92);
+}
+
+.bc-standing-chip.is-winner {
+  border-color: rgba(242, 207, 125, 0.72);
+  background: rgba(213, 166, 72, 0.16);
+  color: var(--bc-gold-bright);
+}
+
+.bc-standing-chip__score {
+  font-weight: 800;
+}
+
+.bc-standing-chip__delta {
+  color: #8ee8b5;
+  font-size: 13px;
+}
+
+.bc-showdown__trophies {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.bc-trophy-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(213, 166, 72, 0.2);
+  border: 1px solid rgba(242, 207, 125, 0.56);
+  color: #ffe8a8;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.bc-showdown__winner {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--bc-gold-bright);
+  text-shadow: var(--bc-ink-shadow);
+}
+
+.bc-showdown__score {
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 248, 235, 0.92);
+}
+
+.bc-showdown__actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.bc-blade {
+  min-height: 44px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid rgba(242, 207, 125, 0.78);
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transition: transform 120ms ease, filter 120ms ease;
+}
+
+.bc-blade:active {
+  transform: scale(0.96);
+}
+
+.bc-blade:focus-visible {
+  outline: 2px solid var(--bc-gold-bright);
+  outline-offset: 2px;
+}
+
+.bc-blade--deal {
+  grid-column: 1 / -1;
+  order: -1;
+  min-height: 46px;
+  padding: 0 18px;
+  background: linear-gradient(135deg, #e8bc62, #b88326);
+  color: #160d06;
+  border-color: #fff0c2;
+}
+
+.bc-blade--xray {
+  background: rgba(20, 14, 10, 0.88);
+  color: var(--bc-gold-bright);
+}
+
+.bc-blade--xray.is-active {
+  background: rgba(213, 166, 72, 0.26);
+  color: #fff8eb;
+  border-color: var(--bc-gold-bright);
+}
+
+.bc-blade--ghost {
+  padding: 0 10px;
+  background: rgba(24, 20, 18, 0.88);
+  color: rgba(250, 240, 218, 0.9);
+  border-color: rgba(242, 207, 125, 0.36);
+}
+
+.bc-xray__hands {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(242, 207, 125, 0.2);
+}
+
+.bc-xray__hand-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 13px;
+}
+
+.bc-xray__hand-seat {
+  font-weight: 700;
+  color: var(--bc-gold-bright);
+}
+
+.bc-xray__hand-cards {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.bc-xray__hand-cards.is-dense-hand {
+  gap: 2px;
+}
+
+.bc-xray__hand-cards.is-dense-hand .bc-card-pill {
+  min-width: 24px;
+  padding: 0 2px;
+  gap: 1px;
+}
+
+.bc-card-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 28px;
+  height: 22px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(154, 120, 62, 0.65);
+  background: linear-gradient(180deg, #fffdf7 0%, #f5ebd4 100%);
+  color: #141923;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
+}
+
+.bc-card-pill--more {
+  min-width: 24px;
+  background: rgba(242, 207, 125, 0.22);
+  border-color: rgba(242, 207, 125, 0.52);
+  color: #ffe8a8;
+}
+
+.bc-card-pill__rank {
+  letter-spacing: -0.02em;
+}
+
+.bc-card-pill__svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.bc-xray__hands-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 2px;
+}
+
+.bc-xray__hands-tag {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: rgba(242, 207, 125, 0.88);
+}
+
+.bc-xray__meld-group,
+.bc-xray__layoff-group,
+.bc-xray__deadwood-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 5px;
+}
+
+.bc-xray__meld-group {
+  background: rgba(68, 196, 133, 0.14);
+  border: 1px solid rgba(110, 224, 165, 0.34);
+}
+
+.bc-xray__layoff-group {
+  background: rgba(242, 207, 125, 0.14);
+  border: 1px solid rgba(242, 207, 125, 0.36);
+}
+
+.bc-xray__deadwood-group {
+  background: rgba(224, 60, 72, 0.11);
+  border: 1px solid rgba(255, 142, 151, 0.28);
+}
+
+.bc-xray__deadwood-group--gin {
+  background: rgba(68, 196, 133, 0.18);
+  border-color: rgba(110, 224, 165, 0.48);
+}
+
+.bc-xray__meld-sep {
+  display: inline-block;
+  width: 1px;
+  height: 18px;
+  margin: 0 2px;
+  background: linear-gradient(180deg, rgba(242, 207, 125, 0.15), rgba(242, 207, 125, 0.72), rgba(242, 207, 125, 0.15));
+  vertical-align: middle;
+}
+
+.bc-xray__group-tag {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--bc-gold-bright);
+  padding-right: 3px;
+}
+
+.bc-xray__group-tag--dw {
+  color: #ffb2b8;
+}
+
+.bc-xray__group-tag--gin {
+  color: #8ff5c3;
+  padding-right: 0;
+}
+
+.bc-card-pill.bc-card-pill--spades,
+.bc-card-pill.bc-card-pill--clubs {
+  color: #141923;
+}
+
+.bc-card-pill.bc-card-pill--hearts,
+.bc-card-pill.bc-card-pill--diamonds,
+.bc-card-pill.is-red {
+  color: #b81d2b;
+}
+
+[data-four-color='true'] .bc-card-pill.bc-card-pill--clubs {
+  color: #14633b;
+}
+
+[data-four-color='true'] .bc-card-pill.bc-card-pill--diamonds,
+[data-four-color='true'] .bc-card-pill.bc-card-pill--diamonds.is-red {
+  color: #1d4e9e;
+}
+
+.bc-xray__gin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(213, 166, 72, 0.12);
+  border: 1px solid rgba(242, 207, 125, 0.32);
+  font-size: 13px;
+  color: #fff6e4;
+}
+
+.bc-xray__gin-tag {
+  font-weight: 800;
+  color: var(--bc-gold-bright);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.bc-xray {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid rgba(242, 207, 125, 0.44);
+  border-top-color: rgba(242, 207, 125, 0.76);
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(16, 13, 12, 0.92), rgba(10, 8, 7, 0.96));
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.58);
+  pointer-events: auto;
+  animation: bc-fade-in 160ms ease-out both;
+}
+
+.bc-xray__analysis {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.bc-xray__swing-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 8px;
+}
+
+.bc-xray__kicker {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: var(--bc-gold-bright);
+}
+
+.bc-xray__analyst-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #181008;
+  background: var(--bc-gold-bright);
+}
+
+.bc-xray__prob {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--parlor-ivory-bright, #fff8eb);
+}
+
+.bc-xray__prob em {
+  font-style: normal;
+  font-size: 13px;
+}
+
+.bc-xray__prob.is-positive em {
+  color: var(--bc-emerald);
+}
+
+.bc-xray__prob.is-negative em {
+  color: #ff8e97;
+}
+
+.bc-xray__bar {
+  position: relative;
+  height: 7px;
+  margin: 5px 0 4px;
+  background: rgba(255, 245, 224, 0.16);
+  overflow: hidden;
+}
+
+.bc-xray__bar-before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(242, 207, 125, 0.36);
+}
+
+.bc-xray__bar-after {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--bc-emerald);
+}
+
+.bc-xray__bar-after.is-negative {
+  background: var(--bc-ruby);
+}
+
+.bc-xray__summary {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.32;
+  color: rgba(255, 248, 235, 0.94);
+}
+
+.bc-xray__confessions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(242, 207, 125, 0.24);
+}
+
+.bc-confession {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 13px;
+}
+
+.bc-confession__avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid rgba(242, 207, 125, 0.72);
+  flex-shrink: 0;
+}
+
+.bc-confession__tag {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--bc-gold-bright);
+  flex-shrink: 0;
+}
+
+.bc-confession__tag.is-bluff {
+  color: #ff949d;
+}
+
+.bc-confession__text {
+  color: rgba(255, 248, 235, 0.94);
+  line-height: 1.28;
+  min-width: 0;
+  flex: 1 1 160px;
+}
+
+/* Custom Thumb-Riffle Scrubber (Zero native <input type="range">, >= 44px buttons) */
+.bc-riffle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(242, 207, 125, 0.24);
+}
+
+.bc-riffle__step {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 207, 125, 0.6);
+  background: rgba(24, 16, 11, 0.82);
+  color: var(--bc-gold-bright);
+  font-size: 16px;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.bc-riffle__step:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.bc-riffle__step:focus {
+  outline: none;
+}
+
+.bc-riffle__step:focus-visible {
+  outline: 1.5px solid rgba(242, 207, 125, 0.78);
+  outline-offset: 2px;
+}
+
+.bc-riffle__track {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 8px 0;
+  cursor: ew-resize;
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+
+.bc-riffle__track:focus {
+  outline: none;
+}
+
+.bc-riffle__track:focus-visible {
+  outline: 1.5px solid rgba(242, 207, 125, 0.72);
+  outline-offset: 4px;
+  border-radius: 6px;
+}
+
+.bc-riffle__rail {
+  position: relative;
+  height: 4px;
+  background: rgba(255, 245, 224, 0.24);
+}
+
+.bc-riffle__fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--bc-gold-bright);
+}
+
+.bc-riffle__detents {
+  position: absolute;
+  inset: -4px 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+.bc-riffle__detent {
+  width: 3px;
+  height: 8px;
+  background: rgba(250, 240, 218, 0.45);
+}
+
+.bc-riffle__detent.is-pivot {
+  height: 12px;
+  background: var(--bc-ruby);
+}
+
+.bc-riffle__thumb {
+  position: absolute;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  border-radius: 999px;
+  background: var(--bc-gold-bright);
+  border: 2px solid #1a1109;
+  box-shadow: 0 0 8px rgba(242, 207, 125, 0.78);
+}
+
+.bc-riffle__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  font-size: 13px;
+  color: rgba(255, 248, 235, 0.92);
+}
+
+/* Portrait Single-Sheet Compact X-Ray (zero clipped deadwood rows while leaving top >= 42% open for 3D overhead splayed table!)
+   Strictly scoped to narrow Portrait (`data-viewport-class='portrait'`) so Desktop 1280x800 keeps full verdict & layout! */
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open {
+  gap: 0;
+  bottom: calc(8px + var(--bc-safe-bottom));
+  max-height: 58dvh;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 14px 14px 0 0;
+  border-bottom: none;
+  padding: 7px 10px 5px;
+  gap: 4px;
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.52);
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__analysis {
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 3px;
+  max-height: none;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(213, 166, 72, 0.48) transparent;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__analysis::-webkit-scrollbar {
+  width: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__analysis::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__analysis::-webkit-scrollbar-thumb {
+  background: rgba(213, 166, 72, 0.45);
+  border-radius: 999px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__swing-head {
+  gap: 2px 6px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__kicker {
+  letter-spacing: 0.02em;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__prob {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__bar {
+  height: 5px;
+  margin: 3px 0 2px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__summary {
+  line-height: 1.18;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__gin {
+  padding: 2px 7px;
+  gap: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__hands {
+  gap: 3px;
+  padding-top: 3px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__hands-head {
+  margin-bottom: 0;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-riffle {
+  padding-top: 3px;
+  gap: 6px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-riffle__track {
+  padding: 4px 0;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-riffle__meta {
+  margin-top: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-showdown__dock {
+  border-radius: 0 0 14px 14px;
+  border-top: 1px solid rgba(242, 207, 125, 0.28);
+  padding: 5px 8px 7px;
+  gap: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-showdown__verdict {
+  display: none;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-showdown__actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 5px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-blade {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 8px;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-blade--deal {
+  order: -1;
+  grid-column: 1 / -1;
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__hand-row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: start;
+  gap: 2px 5px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__hand-seat {
+  line-height: 22px;
+  white-space: nowrap;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__hand-cards {
+  gap: 2px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__meld-group,
+.bc-layer[data-viewport-class='portrait'] .bc-xray__layoff-group,
+.bc-layer[data-viewport-class='portrait'] .bc-xray__deadwood-group {
+  padding: 1px 3px;
+  gap: 2px;
+}
+
+/* On narrow Portrait, deadwood often wraps to line 2; replace orphan vertical divider with a crisp gold left accent on deadwood pill */
+.bc-layer[data-viewport-class='portrait'] .bc-xray__meld-sep {
+  display: none;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__deadwood-group {
+  border-left: 2px solid rgba(242, 207, 125, 0.72);
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-card-pill {
+  min-width: 24px;
+  height: 20px;
+  padding: 0 2.5px;
+  gap: 1px;
+  font-size: 13px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__hand-cards.is-dense-hand .bc-card-pill {
+  min-width: 22px;
+  padding: 0 2px;
+  gap: 1px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-card-pill__svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Wide screens (>= 760px): sleek horizontal single-row Showdown Dock with generous verdict width */
+@media (min-width: 760px) {
+  .bc-showdown {
+    max-width: 780px;
+  }
+
+  .bc-showdown__dock {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .bc-showdown__verdict {
+    flex: 1 1 260px;
+    min-width: 220px;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .bc-showdown__actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  .bc-blade--deal {
+    order: 0;
+    flex: 0 0 auto;
+    min-height: 44px;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Priority #2: Compact Mobile Landscape (844x390) Side-Wing Docking
+ * ------------------------------------------------------------------------- */
+
+.bc-layer[data-orientation='landscape'] .bc-tablecam-btn {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  right: calc(22px + var(--bc-safe-right));
+}
+
+.bc-layer[data-orientation='landscape'] .bc-tablecam-btn:active {
+  transform: translateY(-50%) scale(0.94);
+}
+
+.bc-layer[data-orientation='landscape'][data-handedness='left'] .bc-tablecam-btn {
+  right: auto;
+  left: calc(22px + var(--bc-safe-left));
+}
+
+/* Unified top-right sky slot on Landscape (Show Bug already yields when Chyron is active; 0px collision with top-left Quick-React!) */
+.bc-layer[data-orientation='landscape'] .bc-chyron {
+  top: calc(54px + var(--bc-safe-top));
+  right: calc(10px + var(--bc-safe-right));
+  left: auto;
+  margin: 0;
+  max-width: 268px;
+}
+
+.bc-layer[data-orientation='landscape'][data-handedness='left'] .bc-chyron {
+  right: calc(10px + var(--bc-safe-right));
+  left: auto;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-banter {
+  top: calc(52px + var(--bc-safe-top));
+  bottom: auto;
+  left: calc(60px + var(--bc-safe-left));
+  right: auto;
+  max-width: 280px;
+}
+
+.bc-layer[data-orientation='landscape'][data-handedness='left'] .bc-banter {
+  left: auto;
+  right: calc(14px + var(--bc-safe-right));
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown {
+  bottom: calc(6px + var(--bc-safe-bottom));
+  left: calc(64px + var(--bc-safe-left));
+  right: calc(64px + var(--bc-safe-right));
+  max-width: 720px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown__dock {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown__verdict {
+  flex: 1 1 280px;
+  min-width: 220px;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown__standings {
+  gap: 4px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-standing-chip {
+  padding: 1px 6px;
+  font-size: 13px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-blade--deal {
+  order: 0;
+  flex: 0 0 auto;
+  min-height: 44px;
+}
+
+/* Compact fused 2-column X-Ray drawer on 844x390 Landscape (<= 58dvh so top 42%+ 3D overhead table stays visible!) */
+.bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open {
+  gap: 0;
+  max-height: 58dvh;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open .bc-showdown__verdict {
+  display: none;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open .bc-showdown__dock {
+  justify-content: center;
+  border-radius: 0 0 12px 12px;
+  border-top: 1px solid rgba(242, 207, 125, 0.28);
+  padding: 4px 10px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 12px 12px 0 0;
+  border-bottom: none;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__analysis {
+  max-height: calc(58dvh - 76px);
+  overflow-y: auto;
+  gap: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(213, 166, 72, 0.48) transparent;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__meld-sep {
+  display: none;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__deadwood-group {
+  border-left: 2px solid rgba(242, 207, 125, 0.72);
+}
+
+.bc-layer[data-orientation='landscape'] .bc-riffle {
+  padding-top: 0;
+  padding-left: 10px;
+  border-top: 0;
+  border-left: 1px solid rgba(242, 207, 125, 0.24);
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .bc-tablecam-btn {
+    top: 50%;
+    bottom: auto;
+    transform: translateY(-50%);
+  }
+
+  .bc-tally {
+    top: calc(50% + 32px);
+    right: 10px;
+    left: auto;
+    transform: none;
+  }
+
+  .bc-layer[data-handedness='left'] .bc-tally {
+    right: auto;
+    left: 10px;
+  }
+
+  .bc-chyron {
+    top: calc(54px + var(--bc-safe-top));
+    right: calc(10px + var(--bc-safe-right));
+    left: auto;
+    margin: 0;
+    max-width: 268px;
+  }
+
+  .bc-layer[data-handedness='left'] .bc-chyron {
+    right: calc(10px + var(--bc-safe-right));
+    left: auto;
+  }
+
+  .bc-banter {
+    top: calc(52px + var(--bc-safe-top));
+    bottom: auto;
+    left: calc(60px + var(--bc-safe-left));
+    right: auto;
+    max-width: 280px;
+  }
+
+  .bc-layer[data-handedness='left'] .bc-banter {
+    left: auto;
+    right: calc(14px + var(--bc-safe-right));
+  }
+}
+
+/* ---------------------------------------------------------------------------
+ * Priority #3: Desktop (>= 960px x 600px)
+ * ------------------------------------------------------------------------- */
+
+@media (min-width: 960px) and (min-height: 600px) {
+  .bc-chyron {
+    top: calc(10px + var(--bc-safe-top));
+    max-width: 440px;
+  }
+
+  .bc-tablecam-btn {
+    right: calc(28px + var(--bc-safe-right));
+    top: calc(74px + var(--bc-safe-top));
+    bottom: auto;
+  }
+
+  .bc-layer[data-handedness='left'] .bc-tablecam-btn {
+    right: auto;
+    left: calc(28px + var(--bc-safe-left));
+  }
+
+  .bc-tally {
+    top: 120px;
+    right: 16px;
+    left: auto;
+    transform: none;
+  }
+
+  .bc-layer[data-handedness='left'] .bc-tally {
+    right: auto;
+    left: 16px;
+  }
+
+  .bc-banter {
+    top: calc(64px + var(--bc-safe-top));
+    bottom: auto;
+    left: calc(16px + var(--bc-safe-left));
+    right: auto;
+    max-width: 356px;
+  }
+
+  .bc-layer[data-handedness='left'] .bc-banter {
+    left: auto;
+    right: calc(16px + var(--bc-safe-right));
+  }
+
+  .bc-banter__text {
+    font-size: 14.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bc-viewfinder,
+  .bc-chyron,
+  .bc-banter,
+  .bc-xray,
+  .bc-tally.is-peek .bc-tally__dot {
+    animation: none !important;
+  }
+
+  .bc-tablecam-btn,
+  .bc-blade {
+    transition: none !important;
+  }
+}
+
+@keyframes bc-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes bc-chyron-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bc-banter-enter {
+  from {
+    opacity: 0.88;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes bc-tally-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}

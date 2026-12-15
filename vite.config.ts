@@ -61,10 +61,11 @@ export default defineConfig(({ command }) => {
             'art/characters/{sloppy_pig,sly_cat}/{north_grip_cap,west_3q,west_3q_blink_eyes,west_grip_cap,expr_core_2x2,avatar}.webp',
             'audio/ambience/park_bench.mp3',
             'audio/music/track_01.mp3',
-            'audio/sfx/{ui_click,leather_box_open,brass_coin,scorepad_pencil,loupe_chime,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01,mascot_barnaby}.wav',
+            'audio/sfx/{ui_click,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01}.wav',
+            'audio/sfx/{voice_barnaby_cheer,table_cam_whoosh,peel_tick,xray_sting,stolen_royal_chime}.mp3',
           ],
           globIgnores: ['**/version.json'],
-          navigateFallbackDenylist: [/version\.json/],
+          navigateFallbackDenylist: [/version\.json/, /\/audio\//],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {

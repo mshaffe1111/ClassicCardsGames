@@ -21,24 +21,34 @@ import type { SaveState } from '../core/types';
 import { getDailyChallengeForDate } from '../core/daily';
 import { createInitialGameState } from '../games/go-fish';
 import {
+  DEFAULT_BROADCAST_PREFERENCES,
   DEFAULT_GAMEPLAY_OPTIONS,
   GAME_PACE_MULTIPLIERS,
   SAVE_STORAGE_KEY,
   createDefaultSaveState,
   evaluateSaveUnlocks,
+  gamePaceToPacePreset,
+  getBroadcastPreferences,
+  getCameraIntensity,
   getFourColorSuitMode,
   getGamePace,
   getGamePaceMultiplier,
   getGameplayOptions,
   getHandedness,
   getHighlightLegalMoves,
+  getOddsMode,
+  getPacePreset,
   getPreferredSortMode,
+  getVenueColdOpensEnabled,
+  getVoiceFoleyEnabled,
   loadSaveState,
   migrateSaveState,
+  pacePresetToGamePace,
   recordDailyChallengeCompletion,
   recordHandCompletion,
   recordUniversalMatchCompletion,
   scaleMsByGamePace,
+  updateBroadcastPreferences,
   updateGameplayOptions,
   updateSaveProfile,
   writeSaveState,
@@ -534,8 +544,9 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     }
     expect(stoppedCount).toBe(firstBatchSources.length);
 
-    // Skip the 4 engine bus GainNodes (master, music, musicDuck, ambience, sfx = 5 nodes)
-    const voiceGains = firstBatchGains.slice(5);
+    // Skip the 8 static engine bus GainNodes (master, music, musicDuck, ambience, sfx,
+    // musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain)
+    const voiceGains = firstBatchGains.slice(8);
     expect(voiceGains.length).toBeGreaterThan(10);
     for (const vg of voiceGains) {
       const cancelIdx = vg.gain.calls.findIndex((c) => c.method === 'cancelScheduledValues');
@@ -589,9 +600,17 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     const firstCount = harness.sources.length;
     expect(firstCount).toBe(3);
 
-    // All filters on invalid-tap reject are warm, non-harsh lowpass filters <= 1350 Hz
-    expect(harness.filters.length).toBe(3);
-    for (const f of harness.filters) {
+    // First 2 filters are the static transparent 20 kHz broadcast mix lowpasses wired in ensureContext();
+    // the 3 voice filters on invalid-tap reject are warm, non-harsh lowpass filters <= 1350 Hz
+    expect(harness.filters.length).toBe(5);
+    for (const busFilter of harness.filters.slice(0, 2)) {
+      expect(busFilter.type).toBe('lowpass');
+      const busHz = busFilter.frequency.calls[0]?.value ?? busFilter.frequency.value;
+      expect(busHz).toBe(20000);
+    }
+    const rejectFilters = harness.filters.slice(2);
+    expect(rejectFilters.length).toBe(3);
+    for (const f of rejectFilters) {
       expect(f.type).toBe('lowpass');
       const hz = f.frequency.calls[0]?.value ?? f.frequency.value;
       expect(hz).toBeLessThanOrEqual(1350);
@@ -942,5 +961,193 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(getGamePaceMultiplier()).toBe(1.25);
     expect(getPreferredSortMode()).toBe('rank');
     expect(getFourColorSuitMode()).toBe(true);
+  });
+
+  it('8. Static Broadcast Audio Mix Graph (zero mid-track splice clicks) & Mobile-First BroadcastPreferences persistence + legacy gamePace sync', async () => {
+    // 8a. Static Broadcast Mix Graph: all 8 bus gains & 2 transparent 20 kHz filters exist upfront at unlock()
+    // with ZERO disconnect() splices when modulating tension, silence drop, Table-Cam morph, or atmosphere!
+    const harness = installWebAudioHarness();
+    const engine = createAudioEngine({
+      musicVolume: 0.7,
+      ambienceVolume: 0.6,
+      sfxVolume: 0.85,
+      ownMusicMode: false,
+    });
+    await engine.unlock();
+
+    // Exact static bus topology created inside ensureContext() (before streaming fadeGains):
+    // gains[0..7] = master, music, musicDuck, ambience, sfx, musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain
+    expect(harness.gains.length).toBeGreaterThanOrEqual(8);
+    expect(harness.filters.length).toBe(2);
+    const busGainsBefore = harness.gains.slice(0, 8);
+    const filterCountAtUnlock = harness.filters.length;
+
+    engine.setBroadcastTensionMix(0.85, 350);
+    engine.triggerPreRevealSilenceDrop(280);
+    engine.setTableCamAudioMorph(true);
+    engine.syncAtmosphereAmbience({ rainIntensity: 1.7, causticPulse: 1.4 });
+    engine.setTableCamAudioMorph(false);
+    engine.setBroadcastTensionMix(0.0, 200);
+
+    // Zero additional bus filters created and ZERO upstream bus disconnect() splices ever executed!
+    expect(harness.filters.length).toBe(filterCountAtUnlock);
+    for (const g of busGainsBefore) {
+      expect(g.disconnected).toBe(false);
+    }
+
+    // Regression: tension cleared back to 0 during Own Music Mode must re-sync musicBroadcastGain back to 1.0 when Own Music turns off
+    engine.setBroadcastTensionMix(0.9, 100);
+    engine.setOwnMusicMode(true);
+    engine.setBroadcastTensionMix(0.0, 100);
+    engine.setOwnMusicMode(false);
+    expect(engine.getBroadcastMixState().musicTargetGain).toBeCloseTo(1.0, 2);
+    expect(engine.getBroadcastMixState().musicLowpassHz).toBe(20000);
+    engine.dispose();
+
+    // Regression: pre-context broadcast tension/atmosphere configured before AudioContext exists
+    // must initialize directly onto static broadcast nodes when ensureContext() runs via play()!
+    const preCtxHarness = installWebAudioHarness({ sampleRate: 16000 });
+    const preCtxEngine = createAudioEngine({
+      musicVolume: 0.7,
+      ambienceVolume: 0.6,
+      sfxVolume: 0.85,
+      ownMusicMode: true,
+    });
+    preCtxEngine.setBroadcastTensionMix(0.95, 250);
+    preCtxEngine.syncAtmosphereAmbience({ causticPulse: 1.8 });
+    preCtxEngine.setOwnMusicMode(false);
+    await preCtxEngine.play('ui_click');
+    const initMusicBroadcastGain = preCtxHarness.gains[5];
+    const initMusicBroadcastFilter = preCtxHarness.filters[0];
+    const initAmbBroadcastFilter = preCtxHarness.filters[1];
+    expect(initMusicBroadcastGain.gain.value).toBeCloseTo(0.4125, 3);
+    expect(initMusicBroadcastFilter.frequency.value).toBeLessThanOrEqual(2100);
+    // Low-sample-rate (16 kHz) Nyquist safety clamp keeps filter frequencies strictly below 8000 Hz
+    expect(initAmbBroadcastFilter.frequency.value).toBeLessThan(8000);
+    preCtxEngine.dispose();
+
+    // 8b. BroadcastPreferences defaults, round-trip persistence & bidirectional gamePace <-> pacePreset sync
+    expect(gamePaceToPacePreset('fast')).toBe('snappy');
+    expect(gamePaceToPacePreset('normal')).toBe('broadcast');
+    expect(gamePaceToPacePreset('relaxed')).toBe('cinema');
+    expect(pacePresetToGamePace('snappy')).toBe('fast');
+    expect(pacePresetToGamePace('broadcast')).toBe('normal');
+    expect(pacePresetToGamePace('cinema')).toBe('relaxed');
+
+    const fresh = loadSaveState();
+    expect(getBroadcastPreferences(fresh)).toEqual(DEFAULT_BROADCAST_PREFERENCES);
+    expect(getCameraIntensity(fresh)).toBe('balanced');
+    expect(getOddsMode(fresh)).toBe('broadcast');
+    expect(getPacePreset(fresh)).toBe('broadcast');
+    expect(getVoiceFoleyEnabled(fresh)).toBe(true);
+    expect(getVenueColdOpensEnabled(fresh)).toBe(true);
+
+    // Legacy saves with ONLY gamePace synchronize pacePreset cleanly
+    expect(migrateSaveState({ profile: { gamePace: 'fast' } }).profile).toMatchObject({
+      gamePace: 'fast',
+      pacePreset: 'snappy',
+    });
+    expect(migrateSaveState({ profile: { gamePace: 'relaxed' } }).profile).toMatchObject({
+      gamePace: 'relaxed',
+      pacePreset: 'cinema',
+    });
+    expect(migrateSaveState({ profile: { gamePace: 'classic' } }).profile).toMatchObject({
+      gamePace: 'normal',
+      pacePreset: 'broadcast',
+    });
+
+    // New saves with ONLY pacePreset synchronize gamePace cleanly
+    expect(migrateSaveState({ profile: { pacePreset: 'snappy' } }).profile).toMatchObject({
+      gamePace: 'fast',
+      pacePreset: 'snappy',
+    });
+    expect(migrateSaveState({ profile: { pacePreset: 'cinema' } }).profile).toMatchObject({
+      gamePace: 'relaxed',
+      pacePreset: 'cinema',
+    });
+
+    // Updating BroadcastPreferences persists all 5 fields and synchronizes gamePace cleanly
+    updateBroadcastPreferences({
+      cameraIntensity: 'cinema',
+      oddsMode: 'analyst',
+      pacePreset: 'snappy',
+      voiceFoleyEnabled: false,
+      venueColdOpensEnabled: false,
+    });
+    expect(getCameraIntensity()).toBe('cinema');
+    expect(getOddsMode()).toBe('analyst');
+    expect(getPacePreset()).toBe('snappy');
+    expect(getGamePace()).toBe('fast');
+    expect(getGamePaceMultiplier()).toBe(0.55);
+    expect(getVoiceFoleyEnabled()).toBe(false);
+    expect(getVenueColdOpensEnabled()).toBe(false);
+
+    // Returning pacePreset to default 'broadcast' re-syncs gamePace back to 'normal'
+    updateBroadcastPreferences({ pacePreset: 'broadcast' });
+    expect(getPacePreset()).toBe('broadcast');
+    expect(getGamePace()).toBe('normal');
+
+    // Legacy updateGameplayOptions({ gamePace: 'relaxed' }) re-syncs pacePreset to 'cinema'
+    updateGameplayOptions({ gamePace: 'relaxed' });
+    expect(getGamePace()).toBe('relaxed');
+    expect(getPacePreset()).toBe('cinema');
+
+    // Regression: mutating ONLY pacePreset = 'broadcast' OR ONLY gamePace = 'normal' on a loaded save
+    // and calling writeSaveState(save) must honor the mutated field instead of reverting!
+    updateBroadcastPreferences({ pacePreset: 'snappy' });
+    const mutPresetSave = loadSaveState();
+    mutPresetSave.profile.pacePreset = 'broadcast';
+    writeSaveState(mutPresetSave);
+    expect(getPacePreset()).toBe('broadcast');
+    expect(getGamePace()).toBe('normal');
+
+    updateGameplayOptions({ gamePace: 'fast' });
+    const mutLegacyPaceSave = loadSaveState();
+    mutLegacyPaceSave.profile.gamePace = 'normal';
+    writeSaveState(mutLegacyPaceSave);
+    expect(getGamePace()).toBe('normal');
+    expect(getPacePreset()).toBe('broadcast');
+
+    // Restore relaxed/cinema before strict bare SaveState preservation check
+    updateGameplayOptions({ gamePace: 'relaxed' });
+
+    // Strict bare SaveState write backfills and preserves all 5 BroadcastPreferences!
+    const current = loadSaveState();
+    const bareSave: SaveState = {
+      schemaVersion: 1,
+      profile: {
+        playerName: 'BroadcastPro',
+        handedness: 'right',
+        cameraMode: 'eye_level',
+        qualityTier: 'auto',
+        jumboIndex: true,
+        autoPond: true,
+      },
+      audio: { ...current.audio },
+      stats: { ...current.stats },
+      unlockedAchievementIds: [...current.unlockedAchievementIds],
+      unlockedCollectorIds: [...current.unlockedCollectorIds],
+      dailyHistory: { ...current.dailyHistory },
+      dailyStreak: current.dailyStreak,
+    };
+    writeSaveState(bareSave);
+    expect(getCameraIntensity()).toBe('cinema');
+    expect(getOddsMode()).toBe('analyst');
+    expect(getPacePreset()).toBe('cinema');
+    expect(getGamePace()).toBe('relaxed');
+    expect(getVoiceFoleyEnabled()).toBe(false);
+    expect(getVenueColdOpensEnabled()).toBe(false);
+
+    // Malformed BroadcastPreferences values normalize cleanly to defaults
+    const malformed = migrateSaveState({
+      profile: {
+        cameraIntensity: 'shaky_cam',
+        oddsMode: 'cheat_sheet',
+        pacePreset: 'hyperspeed',
+        voiceFoleyEnabled: 'loud',
+        venueColdOpensEnabled: 0,
+      },
+    });
+    expect(getBroadcastPreferences(malformed)).toEqual(DEFAULT_BROADCAST_PREFERENCES);
   });
 });

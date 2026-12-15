@@ -571,9 +571,14 @@ function dealOldMaidHand(
       const actor = state.players[state.activePlayerIndex];
       const donor = state.players[getDonorIndex(state.players, state.activePlayerIndex)];
       if (donor) {
+        const donorLastCard = donor.hand.length === 1;
         state.headline = actor.isHuman
-          ? `Pick a Card from ${formatPossessive(donor.name)} Fan`
-          : `${conjugateSubject(actor.name, 'Eye', 'Eyes')} ${formatPossessive(donor.name)} Fan`;
+          ? donorLastCard
+            ? `Pluck ${formatPossessive(donor.name)} Last Card`
+            : `Pick a Card from ${formatPossessive(donor.name)} Fan`
+          : donorLastCard
+            ? `${conjugateSubject(actor.name, 'Eye', 'Eyes')} ${formatPossessive(donor.name)} Last Card`
+            : `${conjugateSubject(actor.name, 'Eye', 'Eyes')} ${formatPossessive(donor.name)} Fan`;
       }
     }
   }
@@ -1087,7 +1092,10 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       const nextActor = next.players[next.activePlayerIndex];
       const nextDonor = next.players[getDonorIndex(next.players, next.activePlayerIndex)];
       if (nextActor.isHuman && nextDonor) {
-        next.detail += ` Your turn: pluck a card from ${formatPossessive(nextDonor.name)} fan!`;
+        next.detail +=
+          nextDonor.hand.length === 1
+            ? ` Your turn: pluck ${formatPossessive(nextDonor.name)} last card!`
+            : ` Your turn: pluck a card from ${formatPossessive(nextDonor.name)} fan!`;
       }
     }
 

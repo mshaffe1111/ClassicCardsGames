@@ -1,13 +1,11 @@
 {
   "schemaVersion": 3,
-  "generatedBy": "scripts/pack-characters.py",
+  "generatedBy": "scripts/pack-actions-drama-6.py",
   "verticalSliceBatch1Ready": [
     "sloppy_pig",
     "sly_cat",
     "elephant",
-    "golden_retriever"
-  ],
-  "batch2Pending": [
+    "golden_retriever",
     "mule",
     "magpie",
     "tortoise",
@@ -15,23 +13,37 @@
     "peacock",
     "chameleon"
   ],
+  "batch2Pending": [],
   "characters": [
     {
       "id": "sloppy_pig",
-      "legacyAlias": "rocco",
+      "legacyAlias": "barnaby",
       "displayName": "Gus",
       "title": "The Sloppy Gambler",
       "species": "Berkshire Pig",
       "archetype": "Sloppy, Greedy & Reckless",
       "pokerArchetype": "Loose Splashy Calling-Station",
-      "homeWorldId": "velvet_club",
+      "homeWorldId": "park_bench",
       "status": "game_ready",
       "metaPath": "./art/characters/sloppy_pig/meta.json",
-      "bundleSizeKb": 1816.5
+      "bundleSizeKb": 1817.6,
+      "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
+        "north_base.webp",
+        "north_grip_cap.webp",
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
+      ],
+      "remainingSheets": []
     },
     {
       "id": "sly_cat",
-      "legacyAlias": "mochi",
+      "legacyAlias": "vesper",
       "displayName": "Cleo",
       "title": "The Alley-Queen Shark",
       "species": "Charcoal Alley Cat",
@@ -40,11 +52,24 @@
       "homeWorldId": "velvet_club",
       "status": "game_ready",
       "metaPath": "./art/characters/sly_cat/meta.json",
-      "bundleSizeKb": 1787.7
+      "bundleSizeKb": 1813.6,
+      "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
+        "north_base.webp",
+        "north_grip_cap.webp",
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
+      ],
+      "remainingSheets": []
     },
     {
       "id": "elephant",
-      "legacyAlias": "aldous",
+      "legacyAlias": "bramwell",
       "displayName": "Hector",
       "title": "Harbormaster Memory Shark",
       "species": "Savanna Elephant",
@@ -53,159 +78,203 @@
       "homeWorldId": "conservatory_hearth",
       "status": "game_ready",
       "metaPath": "./art/characters/elephant/meta.json",
-      "bundleSizeKb": 2085.0
+      "bundleSizeKb": 2157.4,
+      "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
+        "north_base.webp",
+        "north_grip_cap.webp",
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
+      ],
+      "remainingSheets": []
     },
     {
       "id": "golden_retriever",
-      "legacyAlias": "barnaby",
+      "legacyAlias": "clover",
       "displayName": "Sunny",
       "title": "Zero Poker Face",
       "species": "Golden Retriever",
       "archetype": "Goofy, Over-Excited & Honest",
       "pokerArchetype": "Transparent Enthusiast (Welcoming Onboarding Rival)",
-      "homeWorldId": "park_bench",
+      "homeWorldId": "pullman_express",
       "status": "game_ready",
       "metaPath": "./art/characters/golden_retriever/meta.json",
-      "bundleSizeKb": 2000.9
+      "bundleSizeKb": 2030.1,
+      "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
+        "north_base.webp",
+        "north_grip_cap.webp",
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
+      ],
+      "remainingSheets": []
     },
     {
       "id": "mule",
-      "legacyAlias": "bramwell",
+      "legacyAlias": "mochi",
       "displayName": "Hank",
       "title": "The Stubborn Mule",
-      "species": "Chestnut Mule",
+      "species": "Missouri Mule",
       "archetype": "Stubborn, Grumpy & Unbudgeable",
       "pokerArchetype": "Immovable Big-Stack Bully & Calling-Station",
-      "homeWorldId": "velvet_club",
-      "status": "hero_ready_awaiting_companion_sheets",
+      "homeWorldId": "kitchen_morning",
+      "status": "game_ready",
+      "metaPath": "./art/characters/mule/meta.json",
+      "bundleSizeKb": 1656.1,
       "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
         "north_base.webp",
         "north_grip_cap.webp",
-        "avatar.webp",
         "west_3q.webp",
-        "west_grip_cap.webp",
-        "expr_core_2x2.webp"
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
       ],
-      "remainingSheets": [
-        "expr_react_2x2",
-        "actions_core_2x2",
-        "actions_drama_2x2"
-      ]
+      "remainingSheets": []
     },
     {
       "id": "magpie",
-      "legacyAlias": "vesper",
+      "legacyAlias": "pip",
       "displayName": "Glimmer",
-      "title": "Shiny-Trinket Hoarder",
-      "species": "European Magpie",
+      "title": "Royal-Card Hoarder",
+      "species": "Eurasian Magpie",
       "archetype": "Flashy, Twitchy & Obsessed With Royals",
       "pokerArchetype": "Premium-Hand Trapper",
-      "homeWorldId": "pullman_express",
-      "status": "hero_ready_awaiting_companion_sheets",
+      "homeWorldId": "velvet_club",
+      "status": "game_ready",
+      "metaPath": "./art/characters/magpie/meta.json",
+      "bundleSizeKb": 1647.3,
       "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
         "north_base.webp",
         "north_grip_cap.webp",
-        "avatar.webp"
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
       ],
-      "remainingSheets": [
-        "west_3q",
-        "expr_core_2x2",
-        "expr_react_2x2",
-        "actions_core_2x2",
-        "actions_drama_2x2"
-      ]
+      "remainingSheets": []
     },
     {
       "id": "tortoise",
-      "legacyAlias": "clover",
+      "legacyAlias": "aldous",
       "displayName": "Shelldon",
-      "title": "The Iron-Shell Rock",
-      "species": "Weathered Box Tortoise",
+      "title": "The Iron Rock",
+      "species": "Galapagos Tortoise",
       "archetype": "Ultra-Cautious, Paranoid & Defensive",
       "pokerArchetype": "Ultra-Tight Rock",
-      "homeWorldId": "park_bench",
-      "status": "hero_ready_awaiting_companion_sheets",
+      "homeWorldId": "aquarium_slate",
+      "status": "game_ready",
+      "metaPath": "./art/characters/tortoise/meta.json",
+      "bundleSizeKb": 1746.6,
       "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
         "north_base.webp",
         "north_grip_cap.webp",
-        "avatar.webp"
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
       ],
-      "remainingSheets": [
-        "west_3q",
-        "expr_core_2x2",
-        "expr_react_2x2",
-        "actions_core_2x2",
-        "actions_drama_2x2"
-      ]
+      "remainingSheets": []
     },
     {
       "id": "monkey",
-      "legacyAlias": null,
+      "legacyAlias": "rocco",
       "displayName": "Jinx",
       "title": "Wild-8 Chaos Trickster",
       "species": "Capuchin Monkey",
       "archetype": "Hyperactive, Mischievous & Chaotic",
       "pokerArchetype": "Maniac LAG Wildcard",
-      "homeWorldId": "kitchen_morning",
-      "status": "hero_ready_awaiting_companion_sheets",
+      "homeWorldId": "pullman_express",
+      "status": "game_ready",
+      "metaPath": "./art/characters/monkey/meta.json",
+      "bundleSizeKb": 1990.8,
       "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
         "north_base.webp",
         "north_grip_cap.webp",
-        "avatar.webp"
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
       ],
-      "remainingSheets": [
-        "west_3q",
-        "expr_core_2x2",
-        "expr_react_2x2",
-        "actions_core_2x2",
-        "actions_drama_2x2"
-      ]
+      "remainingSheets": []
     },
     {
       "id": "peacock",
-      "legacyAlias": null,
-      "displayName": "Aurelius",
-      "title": "The Grand Showboat",
+      "legacyAlias": "peacock",
+      "displayName": "Beau",
+      "title": "The Vain Showboat",
       "species": "Indian Peacock",
       "archetype": "Vain, Theatrical & Overconfident",
       "pokerArchetype": "Flamboyant High-Stakes Bluffer",
-      "homeWorldId": "aquarium_slate",
-      "status": "hero_ready_awaiting_companion_sheets",
+      "homeWorldId": "conservatory_hearth",
+      "status": "game_ready",
+      "metaPath": "./art/characters/peacock/meta.json",
+      "bundleSizeKb": 2005.4,
       "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
         "north_base.webp",
         "north_grip_cap.webp",
-        "avatar.webp"
+        "north_poker_grip_cap.webp",
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
       ],
-      "remainingSheets": [
-        "west_3q",
-        "expr_core_2x2",
-        "expr_react_2x2",
-        "actions_core_2x2",
-        "actions_drama_2x2"
-      ]
+      "remainingSheets": []
     },
     {
       "id": "chameleon",
-      "legacyAlias": "pip",
-      "displayName": "Zeke",
-      "title": "Turret-Eye Bluffer",
+      "legacyAlias": "chameleon",
+      "displayName": "Camille",
+      "title": "The Shifty Opportunist",
       "species": "Veiled Chameleon",
       "archetype": "Shifty, Unreadable & Opportunistic",
       "pokerArchetype": "Adaptive Exploitative Bluffer",
       "homeWorldId": "aquarium_slate",
-      "status": "hero_ready_awaiting_companion_sheets",
+      "status": "game_ready",
+      "metaPath": "./art/characters/chameleon/meta.json",
+      "bundleSizeKb": 1632.0,
       "completedAssets": [
+        "actions_core_2x2.webp",
+        "actions_drama_2x2.webp",
+        "avatar.webp",
+        "expr_core_2x2.webp",
+        "expr_react_2x2.webp",
         "north_base.webp",
         "north_grip_cap.webp",
-        "avatar.webp"
+        "west_3q.webp",
+        "west_3q_blink_eyes.webp",
+        "west_grip_cap.webp"
       ],
-      "remainingSheets": [
-        "west_3q",
-        "expr_core_2x2",
-        "expr_react_2x2",
-        "actions_core_2x2",
-        "actions_drama_2x2"
-      ]
+      "remainingSheets": []
     }
   ]
 }

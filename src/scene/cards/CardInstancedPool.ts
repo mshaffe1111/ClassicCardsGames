@@ -9,7 +9,11 @@ import type {
   VisualTableStack,
 } from '../../games/adapter';
 import { CardAtlasComposer, getCardBackUvRect, getCardUvRect } from './CardAtlasComposer';
-import type { PokerBlackjackVisualState } from '../DirectorVisualContract';
+import type {
+  FeltGhostSlipSpec,
+  PokerBlackjackVisualState,
+  XRayTableSnapshot,
+} from '../DirectorVisualContract';
 import { PokerBlackjackPropsRig } from '../props/PokerBlackjackPropsRig';
 import { DEFAULT_POKER_ANCHORS, TABLE_COMPARTMENT_BOUNDS } from '../tables/TableRegistry';
 
@@ -21,7 +25,7 @@ const STACK_MAX_Y_OFFSET = 0.055;
 const MAX_BRASS_CLIP_SPAN_M = 0.11;
 const MAX_CARD_INSTANCES = 160;
 const MAX_HAND_INSTANCES = 16;
-const MAX_SHADOW_INSTANCES = 64;
+const MAX_SHADOW_INSTANCES = 128;
 const MAX_CLIP_INSTANCES = 36;
 const MAX_SEAL_INSTANCES = 24;
 const SEAL_ATLAS_GRID = 4; // 4x4 = 16 reusable seal cells in 1 single 512x512 atlas!
@@ -335,7 +339,7 @@ function attachCardInstancedShader(
              vec2 localBackUv = clamp(vec2(vRawCardUv.x + 10.0, vRawCardUv.y), 0.0, 1.0);
              gCardLocalUv = localBackUv;
              vec2 backAtlasUv = uBackUvRect.xy + localBackUv * uBackUvRect.zw;
-             diffuseColor *= texture2D(map, backAtlasUv);
+             diffuseColor *= texture2D(map, backAtlasUv, -0.65);
              float edgeDist = -cardRoundedBoxSdf(localBackUv);
              float outerKeyline = smoothstep(0.0, 0.011, edgeDist);
              diffuseColor.rgb = mix(vec3(0.11, 0.08, 0.06), diffuseColor.rgb, outerKeyline);
@@ -366,17 +370,29 @@ function attachCardInstancedShader(
              vec2 localFaceUv = clamp(vRawCardUv, 0.0, 1.0);
              gCardLocalUv = localFaceUv;
              vec2 faceAtlasUv = vCardUvRect.xy + localFaceUv * vCardUvRect.zw;
-             diffuseColor *= texture2D(map, faceAtlasUv);
+             // -0.85 negative LOD bias + clamped 4-tap unsharp mask keeps every rank, suit pip & copperplate engraving razor-sharp on Mobile & Desktop!
+             vec4 cCenter = texture2D(map, faceAtlasUv, -0.85);
+             vec2 uvMinB = vCardUvRect.xy + vec2(0.0006);
+             vec2 uvMaxB = vCardUvRect.xy + vCardUvRect.zw - vec2(0.0006);
+             vec2 sharpStep = vCardUvRect.zw * vec2(1.0 / 380.0, 1.0 / 530.0);
+             vec3 cBlur = 0.25 * (
+               texture2D(map, clamp(faceAtlasUv + vec2(sharpStep.x, 0.0), uvMinB, uvMaxB), -0.85).rgb +
+               texture2D(map, clamp(faceAtlasUv - vec2(sharpStep.x, 0.0), uvMinB, uvMaxB), -0.85).rgb +
+               texture2D(map, clamp(faceAtlasUv + vec2(0.0, sharpStep.y), uvMinB, uvMaxB), -0.85).rgb +
+               texture2D(map, clamp(faceAtlasUv - vec2(0.0, sharpStep.y), uvMinB, uvMaxB), -0.85).rgb
+             );
+             cCenter.rgb = clamp(cCenter.rgb + (cCenter.rgb - cBlur) * 0.30, 0.0, 1.0);
+             diffuseColor *= cCenter;
              float edgeDist = -cardRoundedBoxSdf(localFaceUv);
              float outerKeyline = smoothstep(0.0, 0.011, edgeDist);
              diffuseColor.rgb = mix(vec3(0.11, 0.08, 0.06), diffuseColor.rgb, outerKeyline);
              // Delicate embossed cotton-rag bevel catchlight along sunlit top-right edge
              float bevelRim = smoothstep(0.008, 0.018, edgeDist) * (1.0 - smoothstep(0.018, 0.032, edgeDist));
              float topRightBevel = smoothstep(0.20, 0.95, localFaceUv.y * 0.65 + localFaceUv.x * 0.35);
-             diffuseColor.rgb += vec3(0.058, 0.050, 0.036) * bevelRim * topRightBevel;
-             // Prevent flat face-up discard cards under direct park sun from clipping pure white so linen grain & pips stay crisp
+             diffuseColor.rgb += vec3(0.064, 0.056, 0.042) * bevelRim * topRightBevel;
+             // Keep flat face-up discard/meld cards crisp & luminous off dark wood and emerald baize
              float flatFace = smoothstep(0.76, 0.96, vCardWorldNormal.y);
-             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.93, 0.92, 0.90), flatFace);
+             diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.97, 0.95), flatFace);
              // Crisp sunlit lift on a peeled-up face-down Poker corner underside facing South camera so the revealed rank/suit pops clearly!
              float peeledPeek = max(
                vCardPeekBoost,
@@ -493,12 +509,12 @@ function makeSoftCardDropShadowTexture(): THREE.CanvasTexture {
     ctx.clearRect(0, 0, 128, 128);
     // Multi-pass feathered rounded-card warm-umber ambient occlusion & drop shadow reaching the outer quad perimeter (64 KB VRAM!)
     const layers: Array<[number, number, number, string]> = [
-      [1, 18, 0.12, 'rgba(14, 9, 5, 0.10)'],
-      [4, 16, 0.13, 'rgba(14, 9, 5, 0.20)'],
-      [7, 14, 0.14, 'rgba(14, 9, 5, 0.30)'],
-      [10, 12, 0.15, 'rgba(12, 7, 4, 0.38)'],
-      [14, 10, 0.16, 'rgba(10, 6, 3, 0.46)'],
-      [18, 8, 0.17, 'rgba(8, 5, 3, 0.54)'],
+      [1, 18, 0.12, 'rgba(12, 7, 4, 0.14)'],
+      [4, 16, 0.13, 'rgba(12, 7, 4, 0.25)'],
+      [7, 14, 0.14, 'rgba(10, 6, 3, 0.37)'],
+      [10, 12, 0.15, 'rgba(9, 5, 3, 0.48)'],
+      [14, 10, 0.16, 'rgba(8, 4, 2, 0.58)'],
+      [18, 8, 0.17, 'rgba(6, 3, 2, 0.66)'],
     ];
     for (const [pad, rad, cornerFrac, fill] of layers) {
       const w = 128 - pad * 2;
@@ -605,6 +621,7 @@ interface ActiveFlight {
   toEndpoint?: CardFlightEndpoint;
   isDeckOrFanPeel?: boolean;
   isPondDraw?: boolean;
+  isHeroPickupPeel?: boolean;
   peekPoise?: boolean;
   holdDestinationUntilLand?: boolean;
 }
@@ -759,6 +776,29 @@ export class CardInstancedPool {
 
   private dimUnplayableCards = true;
   private directorHideHumanHand = false;
+  private xraySnapshotOverride: XRayTableSnapshot | null = null;
+  private targetHandDipPx = 0;
+  private currentHandDipPx = 0;
+  private tableCamFlatten01 = 0;
+  private splayedStackId: string | null = null;
+  private rivalFidgetStates = new Map<
+    string,
+    { intensity: number; falsePull: boolean; elapsedSec: number }
+  >();
+  private warDominoAnim: {
+    cards: Card[];
+    stolenRoyalIds: Set<string>;
+    startMs: number;
+    durationMs: number;
+    staggerMs: number;
+  } | null = null;
+  private feltGhostSlips: Array<{
+    card?: Card;
+    label: string;
+    worldPos: THREE.Vector3;
+    startMs: number;
+    durationMs: number;
+  }> = [];
   private dragInputState: {
     cardId: string;
     rawOffset: DraggedCardOffsetInput | null;
@@ -795,8 +835,16 @@ export class CardInstancedPool {
   >();
   private rivalFanModifiers = new Map<
     string,
-    { shiftX: number; shiftY: number; shiftZ?: number; spreadMult: number }
+    {
+      shiftX: number;
+      shiftY: number;
+      shiftZ?: number;
+      spreadMult: number;
+      sagTiltRad?: number;
+      hideFan?: boolean;
+    }
   >();
+  private directorHiddenRivalIds = new Set<string>();
 
   constructor(parentScene: THREE.Scene, maxAnisotropy = 4) {
     this.maxAnisotropy = Math.max(1, maxAnisotropy);
@@ -868,13 +916,16 @@ export class CardInstancedPool {
 
     this.handCardMaterial = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
-      roughness: 0.44,
-      metalness: 0.05,
+      emissive: '#141310',
+      emissiveIntensity: 0.72,
+      roughness: 0.36,
+      metalness: 0.03,
     });
     attachCardInstancedShader(this.handCardMaterial, this.handBackUvUniform);
 
     this.handCardMesh = new THREE.InstancedMesh(handGeom, this.handCardMaterial, MAX_HAND_INSTANCES);
     this.handCardMesh.count = 0;
+    this.handCardMesh.visible = false;
     this.handCardMesh.castShadow = false;
     this.handCardMesh.receiveShadow = false;
     this.handCardMesh.frustumCulled = false;
@@ -889,7 +940,7 @@ export class CardInstancedPool {
       map: this.handShadowTex,
       color: '#FFFFFF',
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.94,
       depthTest: true,
       depthWrite: false,
       toneMapped: false,
@@ -952,7 +1003,7 @@ export class CardInstancedPool {
     this.waxSealAtlasTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.waxSealAtlasTex.anisotropy = this.maxAnisotropy;
 
-    const sealGeom = new THREE.CircleGeometry(0.025, 22);
+    const sealGeom = new THREE.CircleGeometry(0.044, 28);
     sealGeom.rotateX(-Math.PI * 0.5);
     this.waxSealUvAttr = new THREE.InstancedBufferAttribute(
       new Float32Array(MAX_SEAL_INSTANCES * 4),
@@ -1085,20 +1136,33 @@ export class CardInstancedPool {
     const ctx = this.waxSealAtlasCanvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(ox, oy, cellPx, cellPx);
+      // Crisp antique-brass & ivory tabletop count medallion (effortlessly legible >= 20px on 390x844 Portrait!)
+      ctx.fillStyle = '#1D140C';
+      ctx.beginPath();
+      ctx.arc(ox + 64, oy + 64, 62, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#E8C574';
+      ctx.beginPath();
+      ctx.arc(ox + 64, oy + 64, 57, 0, Math.PI * 2);
+      ctx.fill();
       ctx.fillStyle = hexColor;
       ctx.beginPath();
-      ctx.arc(ox + 64, oy + 64, 58, 0, Math.PI * 2);
+      ctx.arc(ox + 64, oy + 64, 50, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#E8C574';
-      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(255, 245, 223, 0.85)';
+      ctx.lineWidth = 3.5;
       ctx.beginPath();
-      ctx.arc(ox + 64, oy + 64, 48, 0, Math.PI * 2);
+      ctx.arc(ox + 64, oy + 64, 46, 0, Math.PI * 2);
       ctx.stroke();
-      ctx.fillStyle = '#FFF5DF';
+      ctx.fillStyle = '#FFF9EC';
+      ctx.strokeStyle = 'rgba(18, 11, 6, 0.82)';
+      ctx.lineWidth = 5;
+      ctx.lineJoin = 'round';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = label.length >= 3 ? 'bold 38px Georgia, serif' : 'bold 52px Georgia, serif';
-      ctx.fillText(label, ox + 64, oy + 67, 88);
+      ctx.font = label.length >= 3 ? '900 46px "Segoe UI", Arial, sans-serif' : '900 62px "Segoe UI", Arial, sans-serif';
+      ctx.strokeText(label, ox + 64, oy + 66, 92);
+      ctx.fillText(label, ox + 64, oy + 66, 92);
     }
     this.waxSealAtlasTex.needsUpdate = true;
 
@@ -1320,8 +1384,18 @@ export class CardInstancedPool {
       this.lastHandPlacements = [];
       this.resolvedDragState = null;
       this.handCardMesh.count = 0;
+      this.handCardMesh.visible = false;
+      this.handShadowMesh.count = 0;
       this.handCardMesh.instanceMatrix.needsUpdate = true;
+      this.handShadowMesh.instanceMatrix.needsUpdate = true;
     }
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  public setXRayTableSnapshot(snapshot: XRayTableSnapshot | null): void {
+    this.xraySnapshotOverride = snapshot ? { ...snapshot } : null;
     if (this.lastVisualState) {
       this.syncVisualState(this.lastVisualState, this.cameraRef);
     }
@@ -1352,10 +1426,191 @@ export class CardInstancedPool {
   public setRivalFanModifiers(
     modifiers: Map<
       string,
-      { shiftX: number; shiftY: number; shiftZ?: number; spreadMult: number }
+      {
+        shiftX: number;
+        shiftY: number;
+        shiftZ?: number;
+        spreadMult: number;
+        sagTiltRad?: number;
+        hideFan?: boolean;
+      }
     >,
   ): void {
     this.rivalFanModifiers = modifiers;
+  }
+
+  public setDirectorHiddenRivalIds(hiddenIds: Set<string>): void {
+    this.directorHiddenRivalIds = hiddenIds;
+  }
+
+  public setRivalFidgetStates(
+    states: Map<string, { intensity: number; falsePull: boolean; elapsedSec: number }>,
+  ): void {
+    this.rivalFidgetStates = states;
+  }
+
+  public setForegroundHandDipPx(px: number): void {
+    const next = THREE.MathUtils.clamp(Number.isFinite(px) ? px : 0, -260, 80);
+    if (Math.abs(this.targetHandDipPx - next) > 0.05) {
+      this.targetHandDipPx = next;
+      if (this.lastVisualState) {
+        this.syncVisualState(this.lastVisualState, this.cameraRef);
+      }
+    }
+  }
+
+  public getForegroundHandDipPx(): number {
+    return this.currentHandDipPx;
+  }
+
+  public getForegroundHandDipTargetPx(): number {
+    return this.targetHandDipPx;
+  }
+
+  public setTableCamOverheadFlatten(flatten01: number): void {
+    const clamped = THREE.MathUtils.clamp(Number.isFinite(flatten01) ? flatten01 : 0, 0, 1);
+    if (Math.abs(this.tableCamFlatten01 - clamped) > 0.005) {
+      this.tableCamFlatten01 = clamped;
+      if (this.lastVisualState) {
+        this.syncVisualState(this.lastVisualState, this.cameraRef);
+      }
+    }
+  }
+
+  public setPileSplayInspect(stackId: string | null): void {
+    const clean = stackId && stackId.trim().length > 0 ? stackId.trim() : null;
+    if (this.splayedStackId !== clean) {
+      this.splayedStackId = clean;
+      if (this.lastVisualState) {
+        this.syncVisualState(this.lastVisualState, this.cameraRef);
+      }
+    }
+  }
+
+  public getPileSplayInspect(): string | null {
+    return this.splayedStackId;
+  }
+
+  /**
+   * 340ms 1.35x tilted hero peel flying toward the camera lens before slotting cleanly into the player's hand!
+   */
+  public triggerHeroPickupPeel(
+    card: Card,
+    fromEndpoint: CardFlightEndpoint | [number, number, number] | string,
+    durationMs = 340,
+  ): void {
+    let fromPos: THREE.Vector3;
+    if (Array.isArray(fromEndpoint)) {
+      fromPos = new THREE.Vector3(
+        Number(fromEndpoint[0]) || 0,
+        Number(fromEndpoint[1]) || BASE_CARD_Y + 0.02,
+        Number(fromEndpoint[2]) || 0,
+      );
+    } else if (typeof fromEndpoint === 'string') {
+      if (
+        fromEndpoint === 'pond' ||
+        fromEndpoint === 'discard' ||
+        fromEndpoint === 'war_cpu_deck' ||
+        fromEndpoint === 'meld_left' ||
+        fromEndpoint === 'meld_right' ||
+        fromEndpoint === 'human'
+      ) {
+        fromPos = this.resolveFlightEndpointPos(fromEndpoint, card.id).pos;
+      } else if (this.rivalHandAnchors.has(fromEndpoint)) {
+        fromPos = this.resolveFlightEndpointPos({ rivalId: fromEndpoint }, card.id).pos;
+      } else {
+        fromPos = this.resolveFlightEndpointPos({ tableStackId: fromEndpoint }, card.id).pos;
+      }
+    } else {
+      fromPos = this.resolveFlightEndpointPos(fromEndpoint, card.id).pos;
+    }
+
+    const resolvedTo = this.resolveFlightEndpointPos('human', card.id);
+    const safeDur = Math.max(160, Math.min(1200, Math.round(Number.isFinite(durationMs) ? durationMs : 340)));
+    this.activeFlights.push({
+      card,
+      faceUp: true,
+      startFaceUp: false,
+      fromPos,
+      toPos: resolvedTo.pos,
+      startScale: 0.92,
+      toScale: resolvedTo.scale,
+      startTimeMs: performance.now(),
+      delayMs: 0,
+      durationMs: safeDur,
+      arcHeight: 0.165,
+      startRotY: 0,
+      spinYaw: fromPos.x >= 0 ? -0.22 : 0.22,
+      kind: 'deal_or_play',
+      toEndpoint: 'human',
+      isDeckOrFanPeel: true,
+      isHeroPickupPeel: true,
+      peekPoise: true,
+      holdDestinationUntilLand: true,
+    });
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  /**
+   * Flips burned Classic War spoils in a 2x3 Portrait (or horizontal Landscape) domino cascade
+   * (45ms stagger per card) with golden specular glow `[0.24, 0.18, 0.04]` on any card in `stolenRoyalIds`!
+   */
+  public triggerWarSpoilsDominoFlip(
+    cards: Card[],
+    stolenRoyalIds: string[],
+    durationMs = 1100,
+  ): void {
+    if (!cards || cards.length === 0) {
+      this.warDominoAnim = null;
+      return;
+    }
+    const safeDur = Math.max(380, Math.min(3500, Math.round(Number.isFinite(durationMs) ? durationMs : 1100)));
+    this.warDominoAnim = {
+      cards: cards.slice(0, 12),
+      stolenRoyalIds: new Set(stolenRoyalIds ?? []),
+      startMs: performance.now(),
+      durationMs: safeDur,
+      staggerMs: 45,
+    };
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  public isWarDominoFlipActive(): boolean {
+    if (!this.warDominoAnim) return false;
+    return performance.now() - this.warDominoAnim.startMs < this.warDominoAnim.durationMs;
+  }
+
+  /**
+   * Emits a subtle 1.4s fading wake cue inside the existing InstancedMesh pool (ZERO extra draw calls, ZERO leaks!).
+   */
+  public triggerFeltGhostSlip(spec: FeltGhostSlipSpec): void {
+    const dur = Math.max(250, Math.min(3500, Math.round(Number.isFinite(spec.durationMs) ? spec.durationMs! : 1400)));
+    const wp = spec.worldPos
+      ? new THREE.Vector3(spec.worldPos[0], Math.max(BASE_CARD_Y + 0.002, spec.worldPos[1]), spec.worldPos[2])
+      : this.lastDiscardTopWorldPos.clone();
+    if (this.feltGhostSlips.length >= 8) {
+      this.feltGhostSlips.shift();
+    }
+    this.feltGhostSlips.push({
+      card: spec.card,
+      label: spec.label,
+      worldPos: wp,
+      startMs: performance.now(),
+      durationMs: dur,
+    });
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  public getActiveFeltGhostSlipCount(): number {
+    const now = performance.now();
+    this.feltGhostSlips = this.feltGhostSlips.filter((g) => now - g.startMs < g.durationMs);
+    return this.feltGhostSlips.length;
   }
 
   public setHoveredHandKey(key: string | null): void {
@@ -2199,6 +2454,112 @@ export class CardInstancedPool {
     const tmpColor = new THREE.Color();
     const backUv = getCardBackUvRect();
 
+    // Apply optional live X-Ray scrub snapshot OR Showdown deadwood/layoff extensions before rendering center & stacks!
+    const layoffCardIdSet = new Set<string>();
+    const rawShowdownExt = state as TableSceneVisualState & {
+      layoffCardIds?: string[];
+      showdownCards?: {
+        southMelds?: Card[][];
+        northMelds?: Card[][];
+        southDeadwood?: Card[];
+        northDeadwood?: Card[];
+        layoffCardIds?: string[];
+      };
+    };
+    for (const lid of rawShowdownExt.layoffCardIds ?? []) layoffCardIdSet.add(lid);
+    for (const lid of rawShowdownExt.showdownCards?.layoffCardIds ?? []) layoffCardIdSet.add(lid);
+    if (this.xraySnapshotOverride) {
+      const snap = this.xraySnapshotOverride;
+      for (const lid of snap.layoffCardIds ?? []) layoffCardIdSet.add(lid);
+      const nextCenter =
+        snap.discardTop !== undefined
+          ? snap.discardTop
+            ? [
+                {
+                  id: `xray-discard-${snap.discardTop.id}`,
+                  card: snap.discardTop,
+                  faceUp: true,
+                  offsetX: 0.078,
+                  offsetZ: 0,
+                },
+              ]
+            : []
+          : state.centerCards;
+      const nextStacks: VisualTableStack[] = [];
+      const parseCompassKey = (seatKey: string): SeatCompass => {
+        const k = seatKey.toLowerCase();
+        if (k === 'south' || k === 'human' || k === 'you') return 'south';
+        if (k === 'west') return 'west';
+        if (k === 'east') return 'east';
+        return 'north';
+      };
+      if (snap.meldsBySeat) {
+        for (const [seatKey, melds] of Object.entries(snap.meldsBySeat)) {
+          const comp = parseCompassKey(seatKey);
+          melds.forEach((cards, mIdx) => {
+            if (cards.length > 0) {
+              nextStacks.push({
+                id: `xray-meld-${comp}-${mIdx}`,
+                ownerId: seatKey,
+                ownerCompass: comp,
+                side: comp === 'south' ? 'left' : 'right',
+                cards,
+                faceUp: true,
+              });
+            }
+          });
+        }
+      }
+      if (snap.deadwoodBySeat) {
+        for (const [seatKey, dw] of Object.entries(snap.deadwoodBySeat)) {
+          const comp = parseCompassKey(seatKey);
+          if (dw.length > 0) {
+            nextStacks.push({
+              id: `xray-deadwood-${comp}`,
+              ownerId: seatKey,
+              ownerCompass: comp,
+              side: comp === 'south' ? 'left' : 'right',
+              cards: dw,
+              faceUp: true,
+            });
+          }
+        }
+      }
+      state = {
+        ...state,
+        centerCards: nextCenter,
+        tableStacks: snap.meldsBySeat || snap.deadwoodBySeat ? nextStacks : state.tableStacks,
+      };
+    } else if (rawShowdownExt.showdownCards) {
+      const sc = rawShowdownExt.showdownCards;
+      const extraStacks: VisualTableStack[] = [...state.tableStacks];
+      const existingCardIds = new Set<string>();
+      for (const st of extraStacks) {
+        for (const c of st.cards) existingCardIds.add(c.id);
+      }
+      const appendIfNew = (id: string, comp: SeatCompass, cards?: Card[]) => {
+        if (!cards || cards.length === 0) return;
+        const fresh = cards.filter((c) => !existingCardIds.has(c.id));
+        if (fresh.length === 0) return;
+        fresh.forEach((c) => existingCardIds.add(c.id));
+        extraStacks.push({
+          id,
+          ownerId: comp === 'south' ? 'human' : 'cpu-1',
+          ownerCompass: comp,
+          side: comp === 'south' ? 'left' : 'right',
+          cards: fresh,
+          faceUp: true,
+        });
+      };
+      sc.southMelds?.forEach((m, i) => appendIfNew(`showdown-south-meld-${i}`, 'south', m));
+      sc.northMelds?.forEach((m, i) => appendIfNew(`showdown-north-meld-${i}`, 'north', m));
+      appendIfNew('showdown-south-deadwood', 'south', sc.southDeadwood);
+      appendIfNew('showdown-north-deadwood', 'north', sc.northDeadwood);
+      if (extraStacks.length !== state.tableStacks.length) {
+        state = { ...state, tableStacks: extraStacks };
+      }
+    }
+
     const pushTableCard = (
       pos: THREE.Vector3,
       euler: THREE.Euler,
@@ -2417,21 +2778,21 @@ export class CardInstancedPool {
         state.gameId === 'crazy_eights' && state.phase === 'choosing_wild_suit';
       const pondX =
         state.gameId === 'classic_war'
-          ? -0.11
+          ? -0.255
           : isWildCompassOpen
             ? -0.122
             : isDualPileGame
-              ? -0.072
+              ? -0.078
               : 0.0;
-      const pondZ = state.gameId === 'classic_war' ? 0.215 : 0.0;
+      const pondZ = state.gameId === 'classic_war' ? 0.072 : 0.0;
 
       const isKbFocused =
         this.keyboardFocusTarget?.kind === 'pond' && this.keyboardFocusTarget.key === 'pond';
 
       if (isFanned) {
         // Scattered parlor pond wash bounded strictly inside [-0.16, +0.16] x [-0.105, +0.105] within Center Well
-        const pondSpanX = 0.21;
-        const pondCardScale = 0.66;
+        const pondSpanX = 0.22;
+        const pondCardScale = 0.84;
         for (let i = 0; i < visibleSlices; i += 1) {
           const t = visibleSlices > 1 ? i / (visibleSlices - 1) : 0.5;
           const jitterSeed = Math.sin((i + 1) * 12.9898 + state.pond.count * 0.37) * 43758.5453;
@@ -2483,12 +2844,12 @@ export class CardInstancedPool {
       } else {
         const stockScale =
           state.gameId === 'classic_war'
-            ? 0.72
+            ? 0.90
             : isWildCompassOpen
-              ? 0.80
+              ? 0.84
               : state.gameId === 'crazy_eights' || state.gameId === 'gin_rummy'
-                ? 1.08
-                : 1.0;
+                ? 0.96
+                : 0.92;
         const isTopStockHovered =
           state.pond.isClickable && (this.hoveredPondSlot !== null || isKbFocused);
         if (visibleSlices > 0) {
@@ -2516,12 +2877,13 @@ export class CardInstancedPool {
         }
 
         if (state.gameId === 'classic_war') {
-          const topY = BASE_CARD_Y + Math.max(0, visibleSlices - 1) * 0.00145 + 0.0065;
+          // Legible antique-brass count medallion centered directly beneath Player's Left War draw pile
+          // (0mm overlap with red draw cards, 150mm outward from center clash cards, & ~200px above lower prompt lane!)
           pushWaxSeal(
-            new THREE.Vector3(pondX, topY, pondZ + 0.006),
+            new THREE.Vector3(pondX, BASE_CARD_Y + 0.005, pondZ + 0.114),
             String(state.pond.count),
-            '#2C7A52',
-            0.85,
+            '#185E3E',
+            0.88,
           );
         }
 
@@ -2553,17 +2915,10 @@ export class CardInstancedPool {
 
     const isChoosingWildSuit =
       state.gameId === 'crazy_eights' && state.phase === 'choosing_wild_suit';
-    const isPortraitCenter = this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
-    const warSouthCount =
-      state.gameId === 'classic_war'
-        ? state.centerCards.filter((c) => c.compass !== 'north').length
-        : 0;
-    const warNorthCount =
-      state.gameId === 'classic_war'
-        ? state.centerCards.filter((c) => c.compass === 'north').length
-        : 0;
-    let warSouthCursor = 0;
-    let warNorthCursor = 0;
+    let warSouthFaceUpCursor = 0;
+    let warSouthBurnCursor = 0;
+    let warNorthFaceUpCursor = 0;
+    let warNorthBurnCursor = 0;
 
     for (let ccIdx = 0; !suppressClassicTablePiles && ccIdx < state.centerCards.length; ccIdx += 1) {
       const cc = state.centerCards[ccIdx];
@@ -2571,39 +2926,61 @@ export class CardInstancedPool {
       let adjX = cc.offsetX;
       let adjZ = cc.offsetZ;
       let centerScale = 1.0;
+      let warCustomElevY = 0;
 
       if (state.gameId === 'crazy_eights') {
         if (isTopWildEight) {
           adjX = 0.0;
           adjZ = 0.0;
-          centerScale = 1.04;
+          centerScale = 0.98;
         } else {
-          adjX = 0.076 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
+          adjX = 0.078 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
           adjZ = 0.0;
-          centerScale = 1.08;
+          centerScale = 0.96;
         }
       } else if (state.gameId === 'gin_rummy') {
-        adjX = 0.076 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
+        adjX = 0.078 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
         adjZ = 0.0;
-        centerScale = 1.08;
+        centerScale = 0.96;
       } else if (state.gameId === 'classic_war') {
-        const isNorthWar = cc.compass === 'north';
-        const rowCount = isNorthWar ? warNorthCount : warSouthCount;
-        const rowIdx = isNorthWar ? warNorthCursor++ : warSouthCursor++;
-        adjZ = isNorthWar ? -0.052 : 0.052;
+        const isNorthWar =
+          cc.compass === 'north' ||
+          (cc.compass === undefined && (cc.id.includes('-c-') || cc.id.includes('cpu')));
         if (state.centerCards.length <= 2) {
-          centerScale = 0.62;
-          adjX = 0.0;
+          // Unified +-12% War scale (1.04x vs 0.94x draw stacks!) with TRUE left/right ownership:
+          // Player's Left Draw Deck (-0.246) launches cleanly onto Player's Left Clash (-0.105),
+          // Rival's Right Draw Deck (+0.246) launches cleanly onto Rival's Right Clash (+0.105)!
+          centerScale = 1.04;
+          adjX = isNorthWar ? 0.105 : -0.105;
+          adjZ = -0.055;
+        } else if (!cc.faceUp) {
+          // Face-down War-tie burn stakes fan cleanly BEHIND & BELOW both sides' face-up tying Aces (ZERO overlap on A-hearts OR A-clubs!)
+          const burnIdx = isNorthWar ? warNorthBurnCursor++ : warSouthBurnCursor++;
+          const clampedBurn = Math.min(burnIdx, 3);
+          centerScale = 0.86;
+          adjX = isNorthWar
+            ? 0.120 - clampedBurn * 0.017
+            : -0.120 + clampedBurn * 0.017;
+          adjZ = -0.046;
+          warCustomElevY = 0.0006 + clampedBurn * 0.0014;
         } else {
-          centerScale = 0.54;
-          const spanX = Math.min(0.22, Math.max(0, rowCount - 1) * 0.048);
-          adjX =
-            rowCount > 1
-              ? THREE.MathUtils.clamp((rowIdx / (rowCount - 1) - 0.5) * spanX, -0.125, 0.125)
-              : 0.0;
+          // Face-up tying cards & deciding War Champions sit side-by-side ON TOP & IN FRONT, 100% unobstructed inside centerWell!
+          const faceIdx = isNorthWar ? warNorthFaceUpCursor++ : warSouthFaceUpCursor++;
+          const clampedFace = Math.min(faceIdx, 2);
+          centerScale = faceIdx > 0 ? 0.96 : 0.92;
+          adjX = isNorthWar
+            ? 0.086 - clampedFace * 0.018
+            : -0.086 + clampedFace * 0.018;
+          adjZ = 0.030 + clampedFace * 0.005;
+          warCustomElevY = 0.0095 + clampedFace * 0.0038;
         }
       } else if (state.gameId === 'hearts') {
-        centerScale = 0.64;
+        // Generous 0.94x Hearts center trick cards strictly inside centerWell — wider +-0.112m horizontal spread on Landscape/Desktop
+        // so 4-card tricks (7c / Ac / Qc) breathe cleanly with zero crowding!
+        centerScale = 0.94;
+        const isPortraitCenter =
+          this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
+        const heartsSideX = isPortraitCenter ? 0.095 : 0.112;
         const inferredCompass =
           cc.compass ??
           (cc.id.includes('-1-')
@@ -2615,16 +2992,16 @@ export class CardInstancedPool {
                 : 'south');
         if (inferredCompass === 'north') {
           adjX = 0.0;
-          adjZ = -0.060;
+          adjZ = -0.044;
         } else if (inferredCompass === 'west') {
-          adjX = -0.080;
+          adjX = -heartsSideX;
           adjZ = 0.0;
         } else if (inferredCompass === 'east') {
-          adjX = 0.080;
+          adjX = heartsSideX;
           adjZ = 0.0;
         } else {
           adjX = 0.0;
-          adjZ = 0.060;
+          adjZ = 0.044;
         }
       } else {
         const well = TABLE_COMPARTMENT_BOUNDS.centerWell;
@@ -2632,14 +3009,36 @@ export class CardInstancedPool {
         adjZ = THREE.MathUtils.clamp(cc.offsetZ, well.minZ + 0.06, well.maxZ - 0.06);
       }
 
-      const defaultCenterTiltX = cc.faceUp ? (isPortraitCenter ? 0.075 : 0.095) : 0;
+      // Crisp 12-deg optical pitch lift on face-up tabletop cards at eye-level, flattening cleanly in overhead Table-Cam!
+      const opticalLiftCenterX = THREE.MathUtils.lerp(
+        THREE.MathUtils.degToRad(12),
+        0.02,
+        this.tableCamFlatten01,
+      );
+      const isCenterLastTrickSplay =
+        (this.splayedStackId === 'last_trick' || this.splayedStackId === 'elbow_last_trick') &&
+        state.centerCards.length > 1;
+      if (isCenterLastTrickSplay) {
+        const splayCentered = ccIdx - (state.centerCards.length - 1) * 0.5;
+        adjX += splayCentered * 0.028;
+        adjZ += Math.abs(splayCentered) * 0.008;
+      }
+      const defaultCenterTiltX = cc.faceUp
+        ? state.gameId === 'classic_war' && state.centerCards.length <= 2
+          ? THREE.MathUtils.lerp(THREE.MathUtils.degToRad(18), 0.04, this.tableCamFlatten01)
+          : opticalLiftCenterX
+        : 0;
       const effTiltX = cc.tiltX ?? defaultCenterTiltX;
       const tiltLiftCenterY =
         effTiltX > 0 ? Math.sin(effTiltX) * CARD_HEIGHT_M * centerScale * 0.50 : 0;
       const shake = this.sampleRejectShake(now, cc.id, cc.card.id, cc.clickActionId);
+      const warApexElevY =
+        state.gameId === 'classic_war' && state.centerCards.length > 2
+          ? warCustomElevY
+          : 0;
       const pos = new THREE.Vector3(
         adjX + (shake ? shake.normWave * 0.012 : 0),
-        BASE_CARD_Y + tiltLiftCenterY + (cc.offsetY ?? 0),
+        BASE_CARD_Y + tiltLiftCenterY + (cc.offsetY ?? 0) + warApexElevY + (isCenterLastTrickSplay ? 0.006 : 0),
         adjZ,
       );
       if (ccIdx === state.centerCards.length - 1) {
@@ -2706,8 +3105,14 @@ export class CardInstancedPool {
       if (isDealerHolePeek || (!cc.faceUp && rawCenterSqueeze > 0.01)) {
         pos.y += 0.0045;
       }
+      const isWarPlayerPeel =
+        state.gameId === 'classic_war' && !cc.faceUp && cc.compass !== 'north' && rawCenterSqueeze > 0.001;
       const centerSqueeze =
-        !cc.faceUp && rawCenterSqueeze > 0.001 ? -Math.abs(rawCenterSqueeze) : rawCenterSqueeze;
+        !cc.faceUp && rawCenterSqueeze > 0.001
+          ? isWarPlayerPeel
+            ? Math.abs(rawCenterSqueeze)
+            : -Math.abs(rawCenterSqueeze)
+          : rawCenterSqueeze;
       const isKbFocused =
         this.keyboardFocusTarget?.kind === 'center_card' &&
         this.keyboardFocusTarget.key === (cc.clickActionId ?? cc.id);
@@ -2734,7 +3139,11 @@ export class CardInstancedPool {
         if (pb.communityCards && pb.communityCards.length > 0) {
           const commCards = pb.communityCards.slice(0, 5);
           const commScale = isPortraitPokerView ? 1.44 : DEFAULT_POKER_ANCHORS.communityCardScale * 1.07;
-          const commTiltX = isPortraitPokerView ? 0.085 : 0.075;
+          const commTiltX = THREE.MathUtils.lerp(
+            THREE.MathUtils.degToRad(12),
+            0.02,
+            this.tableCamFlatten01,
+          );
           const commTiltLift = Math.sin(commTiltX) * CARD_HEIGHT_M * commScale * 0.50;
           const baseZ = isPortraitPokerView ? -0.022 : (DEFAULT_POKER_ANCHORS.communitySlots[0]?.[2] ?? -0.068);
           const baseY = DEFAULT_POKER_ANCHORS.communitySlots[0]?.[1] ?? BASE_CARD_Y;
@@ -2837,7 +3246,7 @@ export class CardInstancedPool {
           dealerCards.forEach((entry, di) => {
             const centered = di - (dealerCards.length - 1) * 0.5;
             const dx = centered * stepX;
-            const dz = -0.142;
+            const dz = -0.188;
             const isHolePeek =
               !entry.faceUp && Boolean(pb.blackjackShoe?.dealerPeekingHoleCard);
             const rawSq = isHolePeek
@@ -2870,8 +3279,15 @@ export class CardInstancedPool {
 
         if (pb.blackjackSplitHands && pb.blackjackSplitHands.length > 0) {
           const splitHands = pb.blackjackSplitHands.slice(0, 4);
-          const lanes = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(splitHands.length);
-          const bjScale = splitHands.length >= 3 ? 0.76 : 1.00;
+          const isPortraitBj =
+            (camera ? camera.aspect : this.viewportWidth / Math.max(1, this.viewportHeight)) < 0.85;
+          const isPortrait2x2 = isPortraitBj && splitHands.length >= 3;
+          const lanes = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(
+            splitHands.length,
+            isPortraitBj,
+          );
+          const bjScale = isPortrait2x2 ? 0.72 : splitHands.length >= 3 ? 0.76 : 1.00;
+          const cardStepX = isPortrait2x2 ? 0.026 : 0.044;
           splitHands.forEach((hand, hIdx) => {
             const laneIdx = Math.max(0, Math.min(lanes.length - 1, hand.handIndex ?? hIdx));
             const laneCenter = lanes[laneIdx] ?? lanes[hIdx];
@@ -2886,15 +3302,15 @@ export class CardInstancedPool {
               // Keep Card 1 & Card 2 top-left indices 100% exposed even when a 90-deg sideways Double-Down card lands!
               const cx =
                 laneCenter[0] +
-                ci * 0.044 -
-                (hand.cards.length - 1) * 0.017 +
-                (isDoubleDown ? -0.020 : 0);
+                ci * cardStepX -
+                (hand.cards.length - 1) * (cardStepX * 0.38) +
+                (isDoubleDown ? -0.012 : 0);
               const cy = BASE_CARD_Y + 0.0014 + ci * 0.0020 + (isDoubleDown ? 0.0028 : 0);
               const cz =
                 laneCenter[2] +
-                0.004 -
-                ci * 0.011 +
-                (isDoubleDown ? 0.066 : 0);
+                (isPortrait2x2 ? (laneIdx < 2 ? 0.044 : 0.026) : 0.004) -
+                ci * (isPortrait2x2 ? 0.008 : 0.011) +
+                (isDoubleDown ? (isPortrait2x2 ? 0.042 : 0.066) : 0);
               const yaw = isDoubleDown ? Math.PI * 0.5 : (ci - (hand.cards.length - 1) * 0.5) * -0.04;
               const sq = this.holeCardSqueezes.get(card.id) ?? pb.holeCardSqueeze?.[card.id] ?? 0;
               const pos = new THREE.Vector3(cx, cy, cz);
@@ -2950,24 +3366,27 @@ export class CardInstancedPool {
       let sz: number;
       let effScale: number;
       if (st.id === 'war-spoils-human') {
-        sx = 0.11;
-        sz = 0.215;
-        effScale = 0.72;
+        // Player owns LEFT side of table: Won spoils sits cleanly behind Player's Left Draw deck (-0.255, +0.072) — 100% unclipped on 390px!
+        sx = -0.255;
+        sz = -0.095;
+        effScale = 0.88;
       } else if (isWarCpuDrawStack) {
-        sx = 0.11;
-        sz = -0.215;
-        effScale = 0.72;
+        // Rival owns RIGHT side of table: Rival Draw deck sits cleanly at (+0.255, -0.072)
+        sx = 0.255;
+        sz = -0.072;
+        effScale = 0.90;
       } else if (st.id === 'war-spoils-cpu') {
-        sx = -0.11;
-        sz = -0.215;
-        effScale = 0.72;
+        // Rival Won spoils sits cleanly forward of Rival's Right Draw deck (+0.255, +0.095)
+        sx = 0.255;
+        sz = 0.095;
+        effScale = 0.88;
       } else {
         const comp: SeatCompass =
           st.ownerCompass ?? (st.side === 'left' ? 'south' : 'north');
         const bay = TABLE_COMPARTMENT_BOUNDS.bays[comp];
         sx = (bay.minX + bay.maxX) * 0.5;
         sz = (bay.minZ + bay.maxZ) * 0.5;
-        effScale = 0.64;
+        effScale = 0.84;
       }
 
       const sliceCount = Math.min(
@@ -3002,6 +3421,7 @@ export class CardInstancedPool {
       });
 
       if (placedStackCards.length > 0) {
+        pushTableCardShadow(sx, sz, 0, effScale, Math.min(0.026, cardsToDraw.length * 0.0016));
         this.lastTableStackPlacements.push({
           stackId: st.id,
           side: st.side,
@@ -3010,12 +3430,15 @@ export class CardInstancedPool {
       }
 
       if (st.sealLabel) {
-        const topY = BASE_CARD_Y + Math.max(0, cardsToDraw.length - 1) * 0.00145 + 0.0065;
+        // Legible antique-brass count medallion aligned directly along each War stack's outer lane (x = +-0.255):
+        // Compensate extra -18mm on far (-Z) stacks for 16-card height perspective overhang so top-right red ring keeps
+        // the exact same crisp clean gap as the bottom-left green ring!
+        const sideOffZ = sz >= 0 ? 0.114 : -0.132;
         pushWaxSeal(
-          new THREE.Vector3(sx, topY, sz + 0.006),
+          new THREE.Vector3(sx, BASE_CARD_Y + 0.005, sz + sideOffZ),
           st.sealLabel,
           st.sealColor ?? '#9E1B22',
-          0.85,
+          0.88,
         );
       }
     }
@@ -3041,25 +3464,58 @@ export class CardInstancedPool {
         rawCenterZ: number,
         rowRiserY: number,
         rawEffScale: number,
+        portraitTwoColMode = false,
+        overrideStepX?: number,
       ) => {
         const cards = st.cards;
         if (cards.length === 0) return;
         const effScale =
           state.gameId === 'old_maid' && compass === 'south'
-            ? Math.min(rawEffScale, 0.44)
+            ? Math.min(rawEffScale, faceUpMeldStacks.length <= 8 ? 0.86 : 0.43)
             : rawEffScale;
         const bay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
         const n = cards.length;
+        const isSplayedInspect =
+          this.splayedStackId !== null &&
+          (this.splayedStackId === st.id ||
+            this.splayedStackId === st.clickActionId ||
+            ((this.splayedStackId === 'last_trick' || this.splayedStackId === 'elbow_last_trick') &&
+              /trick/i.test(st.id)));
         const stepRatio = n <= 2 ? 0.43 : n === 3 ? 0.36 : 0.29;
-        const cardStepX = CARD_WIDTH_M * effScale * stepRatio;
-        const setHalfSpanX = CARD_WIDTH_M * effScale * 0.5 + ((n - 1) * cardStepX) * 0.5 + 0.004;
+        // +24mm horizontal rank-index stepping on Display-Easel melds/books/pairs (bounded cleanly to bay width & scaled on >12 stress stacks),
+        // or exact proportional non-overlapping step on multi-meld Gin Showdown bays, expanded radially +28mm when splayed!
+        const baseStepX = CARD_WIDTH_M * effScale * stepRatio;
+        const maxBayStepX =
+          n > 1
+            ? Math.max(0.008, (bay.maxX - bay.minX - CARD_WIDTH_M * effScale - 0.010) / (n - 1))
+            : 0.024;
+        const desiredStepX =
+          overrideStepX !== undefined
+            ? overrideStepX
+            : faceUpMeldStacks.length <= 12
+              ? n >= 3
+                ? 0.024
+                : Math.max(baseStepX, 0.024)
+              : baseStepX;
+        const cardStepX = isSplayedInspect
+          ? Math.min(maxBayStepX + 0.028, desiredStepX + 0.028)
+          : Math.min(maxBayStepX, desiredStepX);
+        const setHalfSpanX =
+          CARD_WIDTH_M * effScale * 0.5 +
+          ((n - 1) * cardStepX) * 0.5 +
+          (overrideStepX !== undefined ? 0.002 : 0.006);
         const isKbFocused =
           this.keyboardFocusTarget?.kind === 'table_stack' &&
           this.keyboardFocusTarget.key === (st.clickActionId ?? st.id);
         const isInteractiveTrio = Boolean(st.isClickable || st.shimmer || isKbFocused);
-        const meldPitchX = isPortraitStacks ? 0.12 : isShortLandscape ? 0.18 : 0.22;
+        // 7-deg camera-facing Display-Easel tilt for laid-down Go Fish books, Old Maid pairs & Gin melds!
+        const meldPitchX = THREE.MathUtils.lerp(
+          THREE.MathUtils.degToRad(7),
+          0.02,
+          this.tableCamFlatten01,
+        );
         const setHalfSpanZ =
-          CARD_HEIGHT_M * effScale * 0.5 * Math.cos(meldPitchX) + 0.004;
+          CARD_HEIGHT_M * effScale * 0.5 * Math.cos(meldPitchX) + 0.006 + n * 0.0014;
 
         const minSafeX = bay.minX + setHalfSpanX;
         const maxSafeX = bay.maxX - setHalfSpanX;
@@ -3070,7 +3526,7 @@ export class CardInstancedPool {
 
         const effBayMaxZ =
           state.gameId === 'old_maid' && compass === 'south'
-            ? Math.min(bay.maxZ, 0.215)
+            ? Math.min(bay.maxZ, faceUpMeldStacks.length <= 8 ? 0.272 : 0.215)
             : state.gameId === 'old_maid' && (compass === 'west' || compass === 'east')
               ? Math.min(bay.maxZ, 0.095)
               : bay.maxZ;
@@ -3080,10 +3536,16 @@ export class CardInstancedPool {
           minSafeZ <= maxSafeZ
             ? THREE.MathUtils.clamp(rawCenterZ, minSafeZ, maxSafeZ)
             : (bay.minZ + effBayMaxZ) * 0.5;
+        void portraitTwoColMode;
 
         const wingYaw = Math.abs(cx) > 0.21 ? -Math.sign(cx) * 0.06 : 0;
         const tiltLiftY = CARD_HEIGHT_M * effScale * 0.52 * Math.sin(meldPitchX);
-        const baseY = BASE_CARD_Y + tiltLiftY + rowRiserY + (isInteractiveTrio ? 0.005 : 0);
+        const baseY =
+          BASE_CARD_Y +
+          tiltLiftY +
+          rowRiserY +
+          (isInteractiveTrio ? 0.005 : 0) +
+          (isSplayedInspect ? 0.008 : 0);
 
         const placedStackCards: Array<{
           worldPos: THREE.Vector3;
@@ -3094,10 +3556,25 @@ export class CardInstancedPool {
         cards.forEach((c, ci) => {
           const centeredIdx = ci - (n - 1) * 0.5;
           const dx = centeredIdx * cardStepX;
-          const dz = n === 2 ? Math.abs(centeredIdx) * 0.002 : ci * 0.001;
-          const yaw = n === 2 ? centeredIdx * -0.04 : centeredIdx * -0.02;
-          const posY = baseY + ci * 0.0014;
-          const pos = new THREE.Vector3(cx + dx, posY, centerZ + dz);
+          const dz = isSplayedInspect
+            ? Math.abs(centeredIdx) * 0.009
+            : n === 2
+              ? Math.abs(centeredIdx) * 0.002
+              : ci * 0.001;
+          const yaw = isSplayedInspect
+            ? centeredIdx * -0.16
+            : n === 2
+              ? centeredIdx * -0.04
+              : centeredIdx * -0.02;
+          const isLayoffCard =
+            layoffCardIdSet.has(c.id) || /layoff/i.test(st.id);
+          const isDeadwoodStack = /deadwood/i.test(st.id);
+          const posY = baseY + ci * 0.0014 + (isLayoffCard ? 0.0075 : 0);
+          const pos = new THREE.Vector3(
+            cx + dx,
+            posY,
+            centerZ + dz + (isLayoffCard ? (compass === 'north' ? 0.014 : -0.014) : 0),
+          );
           const euler = new THREE.Euler(meldPitchX, wingYaw + yaw, 0, 'YXZ');
           const quat = new THREE.Quaternion().setFromEuler(euler);
 
@@ -3108,11 +3585,19 @@ export class CardInstancedPool {
           });
 
           if (!this.suppressedStackCardIds.has(c.id)) {
-            const glow: [number, number, number] = isInteractiveTrio
-              ? [0.24, 0.18, 0.05]
-              : [0.02, 0.015, 0.004];
-            pushTableCard(pos, euler, getCardUvRect(c), glow, effScale);
-            if (isInteractiveTrio) {
+            const glow: [number, number, number] = isLayoffCard
+              ? [0.06, 0.34, 0.16]
+              : isInteractiveTrio || isSplayedInspect
+                ? [0.24, 0.18, 0.05]
+                : [0.02, 0.015, 0.004];
+            const stackCardTint: [number, number, number] = isDeadwoodStack
+              ? [0.91, 0.89, 0.85]
+              : BRIGHT_LEGAL_TINT;
+            pushTableCardShadow(pos.x, pos.z, wingYaw + yaw, effScale, 0.003 + ci * 0.0012);
+            pushTableCard(pos, euler, getCardUvRect(c), glow, effScale, stackCardTint);
+            if (isLayoffCard) {
+              pushActiveCardFrame(pos, quat, effScale, '#4EF09A');
+            } else if (isInteractiveTrio || isSplayedInspect) {
               pushActiveCardFrame(pos, quat, effScale, '#FFE27A');
             }
           }
@@ -3186,17 +3671,20 @@ export class CardInstancedPool {
         const isPairBay = maxCardsInBay <= 2;
 
         if (bay.axis === 'horizontal') {
+          // Unified physical card scale (strictly inside +-12% of 0.94 stock/discard AND strictly inside 0.140m South/North bay Z depth!)
           const effScale = isPairBay
             ? stacks.length <= 4
-              ? 0.58
+              ? 0.82
               : stacks.length <= 8
-                ? 0.55
+                ? 0.76
                 : 0.52
             : stacks.length <= 2
-              ? 0.56
-              : stacks.length <= 6
-                ? 0.52
-                : 0.48;
+              ? 0.78
+              : stacks.length <= 4
+                ? 0.74
+                : stacks.length <= 6
+                  ? 0.68
+                  : 0.48;
           const numRows = isPairBay
             ? stacks.length <= 3
               ? 1
@@ -3212,7 +3700,11 @@ export class CardInstancedPool {
           const signZ = compass === 'north' ? -1 : 1;
           const rowZs =
             numRows === 1
-              ? [(bay.minZ + bay.maxZ) * 0.5]
+              ? [
+                  compass === 'south' && isPairBay
+                    ? bay.minZ + CARD_HEIGHT_M * effScale * 0.5 + 0.003
+                    : (bay.minZ + bay.maxZ) * 0.5,
+                ]
               : numRows === 2
                 ? compass === 'north'
                   ? [-0.245, -0.175]
@@ -3245,13 +3737,15 @@ export class CardInstancedPool {
           const sideSign = compass === 'west' ? -1 : 1;
           const effScale = isPairBay
             ? stacks.length <= 4
-              ? 0.56
+              ? 0.72
               : stacks.length <= 8
-                ? 0.52
+                ? 0.62
                 : 0.50
-            : stacks.length <= 6
-              ? 0.48
-              : 0.44;
+            : stacks.length <= 3
+              ? 0.68
+              : stacks.length <= 6
+                ? 0.56
+                : 0.44;
           const numCols = isPairBay
             ? stacks.length <= 4
               ? 1
@@ -3286,26 +3780,164 @@ export class CardInstancedPool {
         }
       };
 
-      layoutBayStacks('south', byCompass.south);
-      layoutBayStacks('north', byCompass.north);
-      layoutBayStacks('west', byCompass.west);
-      layoutBayStacks('east', byCompass.east);
+      // Dedicated Single-Row Proportional Multi-Stack Gin Rummy Showdown Bay Layout:
+      // Renders ALL 1..4 stacks per player (Meld 1, Meld 2, Meld 3, tagged Layoffs & Deadwood — all 10 cards!)
+      // cleanly side-by-side inside TABLE_COMPARTMENT_BOUNDS.bays.north/south with ZERO 2-row Z-clamp burial!
+      const layoutGinShowdownSingleRowBay = (compass: 'north' | 'south', stacks: VisualTableStack[]) => {
+        if (stacks.length === 0) return;
+        const bay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
+        const bayW = bay.maxX - bay.minX - 0.006;
+        const gapM = stacks.length >= 4 ? 0.009 : stacks.length === 3 ? 0.012 : 0.018;
+        const stepRatioFor = (n: number) =>
+          stacks.length >= 4 ? 0.20 : stacks.length === 3 ? 0.24 : n >= 5 ? 0.23 : 0.30;
+        const unitWFor = (n: number) =>
+          CARD_WIDTH_M * (1 + Math.max(0, n - 1) * stepRatioFor(n));
+        const sumUnitW = stacks.reduce((acc, st) => acc + unitWFor(st.cards.length), 0);
+        const totalGap = Math.max(0, stacks.length - 1) * gapM;
+        const maxScaleCap = stacks.length <= 2 ? 0.76 : stacks.length === 3 ? 0.68 : 0.58;
+        const effScale = Math.max(
+          0.42,
+          Math.min(maxScaleCap, (bayW - totalGap) / Math.max(0.05, sumUnitW)),
+        );
+        const stackWidths = stacks.map((st) => unitWFor(st.cards.length) * effScale);
+        const totalSpan =
+          stackWidths.reduce((acc, w) => acc + w, 0) + totalGap;
+        let cursorX = (bay.minX + bay.maxX) * 0.5 - totalSpan * 0.5;
+        const midZ = (bay.minZ + bay.maxZ) * 0.5;
+        stacks.forEach((st, idx) => {
+          const w = stackWidths[idx];
+          const cx = cursorX + w * 0.5;
+          const stepX = CARD_WIDTH_M * effScale * stepRatioFor(st.cards.length);
+          emitFaceUpMeldAt(st, compass, cx, midZ, idx * 0.0005, effScale, false, stepX);
+          cursorX += w + gapM;
+        });
+      };
+
+      const usePortraitTwoColumnBays =
+        isPortraitStacks &&
+        (state.gameId === 'go_fish' || state.gameId === 'old_maid');
+
+      if (state.gameId === 'gin_rummy') {
+        layoutGinShowdownSingleRowBay('north', byCompass.north);
+        layoutGinShowdownSingleRowBay('south', byCompass.south);
+        layoutBayStacks('west', byCompass.west);
+        layoutBayStacks('east', byCompass.east);
+      } else if (usePortraitTwoColumnBays) {
+        // Mobile Portrait 2-column vertical bays:
+        // - North & South bays step cleanly in 2 balanced columns (left/right halves stepped North->South inside each bay)
+        // - West & East bays flank at x = -0.24..-0.28m & +0.24..+0.28m (stepped North->South strictly inside TABLE_COMPARTMENT_BOUNDS!)
+        for (const compass of ['north', 'south'] as const) {
+          const stacks = byCompass[compass];
+          if (stacks.length === 0) continue;
+          const bay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
+          const maxCardsInBay = Math.max(...stacks.map((s) => s.cards.length));
+          const isPairBay = maxCardsInBay <= 2;
+          const effScale = isPairBay
+            ? stacks.length <= 2
+              ? 0.86
+              : stacks.length <= 4
+                ? 0.78
+                : stacks.length <= 8
+                  ? 0.64
+                  : 0.44
+            : stacks.length <= 2
+              ? 0.88
+              : stacks.length <= 4
+                ? 0.78
+                : stacks.length <= 8
+                  ? 0.58
+                  : 0.42;
+          const rowsPerCol = Math.max(1, Math.ceil(stacks.length / 2));
+          const effBayMaxZ =
+            state.gameId === 'old_maid' && compass === 'south'
+              ? Math.min(bay.maxZ, 0.215)
+              : bay.maxZ;
+          const zSpan = Math.max(0.02, effBayMaxZ - bay.minZ - CARD_HEIGHT_M * effScale);
+          const colXs = stacks.length === 1 ? [0] : [-0.102, 0.102];
+          stacks.forEach((st, idx) => {
+            const col = idx % colXs.length;
+            const row = Math.floor(idx / colXs.length);
+            const tRow =
+              rowsPerCol > 1
+                ? row / (rowsPerCol - 1)
+                : state.gameId === 'old_maid' && compass === 'south'
+                  ? 0.0
+                  : 0.5;
+            const sz = bay.minZ + CARD_HEIGHT_M * effScale * 0.5 + tRow * zSpan;
+            const riserY = Math.min(0.024, row * 0.0020 + col * 0.0006);
+            emitFaceUpMeldAt(st, compass, colXs[col], sz, riserY, effScale, true);
+          });
+        }
+        layoutBayStacks('west', byCompass.west);
+        layoutBayStacks('east', byCompass.east);
+      } else {
+        layoutBayStacks('south', byCompass.south);
+        layoutBayStacks('north', byCompass.north);
+        layoutBayStacks('west', byCompass.west);
+        layoutBayStacks('east', byCompass.east);
+      }
     }
 
     // 5. Rival 3D Card Fans Held Right Over the Far Table Rim — Synchronized With Living Character Body Language!
-    //    In Blackjack with dealer cards on felt, dealers don't hold a classic 10-card fan; in Poker, rivals hold 2 hole cards.
+    //    Suppress cleanly when: (a) Blackjack dealer cards are on felt, (b) overhead Table-Cam/macro_felt hides busts
+    //    (ZERO disembodied red fans hovering on empty chairs!), (c) Director hides off-screen edge rival, or (d) wide-armed drama pose!
     const hideRivalFansForBlackjack = Boolean(
       isBlackjackMode &&
         this.pokerBlackjackState?.blackjackDealerCards &&
         this.pokerBlackjackState.blackjackDealerCards.length > 0,
     );
+    const restRivalStacksOnRimForOverhead = this.tableCamFlatten01 >= 0.45;
     this.lastRivalSlotPositions.clear();
-    for (let rIdx = 0; !hideRivalFansForBlackjack && rIdx < state.rivals.length; rIdx += 1) {
+    for (
+      let rIdx = 0;
+      !hideRivalFansForBlackjack && rIdx < state.rivals.length;
+      rIdx += 1
+    ) {
       const rival = state.rivals[rIdx];
+      if (this.directorHiddenRivalIds.has(rival.playerId)) continue;
+      if (this.rivalFanModifiers.get(rival.playerId)?.hideFan && !restRivalStacksOnRimForOverhead) continue;
       const anchor = this.rivalHandAnchors.get(rival.playerId);
       const inFlightToRival = incomingRivalCounts.get(rival.playerId) ?? 0;
       const visibleHandCount = Math.max(0, rival.handCount - inFlightToRival);
       if (!anchor || visibleHandCount <= 0) continue;
+
+      // Overhead Table-Cam / Showdown grounding: when busts feather out, rest each rival's cards neatly stacked flat
+      // on their own tabletop rim with soft drop shadows — ZERO disembodied fans hovering over empty wooden chairs!
+      if (restRivalStacksOnRimForOverhead) {
+        const comp = rival.seatCompass ?? rival.compass ?? (Math.abs(anchor.rotY) < 0.25 ? 'north' : anchor.pos.x < 0 ? 'west' : 'east');
+        const seatHasFaceUpMelds = faceUpMeldStacks.some(
+          (st) => (st.ownerCompass ?? (st.side === 'left' ? 'south' : 'north')) === comp,
+        );
+        const isCompletedShowdown =
+          state.phase === 'hand_over' || state.phase === 'match_over';
+        // In Gin Rummy Showdown (or whenever North's hand is already laid face-up on the felt in Showdown),
+        // hide the duplicate face-down resting rim stack so it NEVER overlaps laid-down melds!
+        if (state.gameId === 'gin_rummy' && (seatHasFaceUpMelds || isCompletedShowdown)) {
+          continue;
+        }
+        // Pull West/East resting rim stacks neatly inside +-0.258m so 100% of North, West & East rim stacks keep
+        // generous ~12px wooden breathing margins inside tight chair-cropped Portrait Table-Cam 4-edge framing!
+        const rimX =
+          comp === 'west'
+            ? seatHasFaceUpMelds ? -0.312 : -0.258
+            : comp === 'east'
+              ? seatHasFaceUpMelds ? 0.312 : 0.258
+              : 0.0;
+        const rimZ =
+          comp === 'north'
+            ? seatHasFaceUpMelds ? -0.358 : -0.278
+            : -0.020;
+        const rimYaw = comp === 'west' ? Math.PI * 0.5 : comp === 'east' ? -Math.PI * 0.5 : 0.0;
+        const rimSlices = Math.min(visibleHandCount, 6);
+        const rimScale = seatHasFaceUpMelds ? 0.64 : 0.76;
+        pushTableCardShadow(rimX, rimZ, rimYaw, rimScale, Math.min(0.016, rimSlices * 0.0014));
+        for (let si = 0; si < rimSlices; si += 1) {
+          const jitter = ((si % 3) - 1) * 0.014;
+          const pos = new THREE.Vector3(rimX + (si % 2) * 0.0012, BASE_CARD_Y + si * 0.00135, rimZ);
+          pushTableCard(pos, new THREE.Euler(0, rimYaw + jitter, Math.PI), backUv, [0, 0, 0], rimScale);
+        }
+        continue;
+      }
 
       const isBlindPick = Boolean(rival.allowBlindSlotPick);
       const count = isPokerMode ? Math.min(visibleHandCount, 2) : Math.min(visibleHandCount, 14);
@@ -3349,7 +3981,24 @@ export class CardInstancedPool {
       const baseFanWidth = isPokerTwoCardHold ? (isNorthSeat ? 0.044 : 0.060) : rawBaseFanWidth;
       const actionSpreadMult = fanActionMod ? fanActionMod.spreadMult : 1.0;
       const anchorWidthScale = anchor.fanWidthScale ?? 1.0;
-      const fanWidth = baseFanWidth * postureSpreadMult * actionSpreadMult * anchorWidthScale;
+      // On wide-spaced North hooves/paws (especially Hank the Mule with 1-3c late-game hands!), ensure small fans
+      // nest directly into a real hoof/paw rather than floating freestanding in the center gap between hooves!
+      const minSmallNorthSpan =
+        isNorthSeat && !isPokerTwoCardHold && count === 3
+          ? 0.145
+          : isNorthSeat && !isPokerTwoCardHold && count === 2
+            ? 0.085
+            : 0;
+      const fanWidth = Math.max(
+        minSmallNorthSpan,
+        baseFanWidth * postureSpreadMult * actionSpreadMult * anchorWidthScale,
+      );
+      const smallHandHoofShiftX =
+        isNorthSeat && !isPokerTwoCardHold && count <= 2 && (rival.mascotId === 'mochi' || rival.mascotId === 'barnaby')
+          ? 0.070
+          : isNorthSeat && !isPokerTwoCardHold && count === 3 && rival.mascotId === 'mochi'
+            ? 0.018
+            : 0.0;
 
       const cardScale = isBlindPick
         ? isShortLandscape
@@ -3416,6 +4065,10 @@ export class CardInstancedPool {
       const activeScanFloat = isStudyingHand
         ? ((nowSecForFan * (rival.isDeliberatingHeavy ? 1.65 : 2.45)) % Math.max(1, count))
         : -99;
+      const fidgetState = this.rivalFidgetStates.get(rival.playerId);
+      const fidgetPrimaryIdx = count > 1 ? Math.floor(count * 0.38) : 0;
+      const fidgetSecondaryIdx = count >= 3 ? Math.floor(count * 0.66) : -1;
+      const sagTiltRad = fanActionMod?.sagTiltRad ?? 0;
 
       for (let i = 0; i < count; i += 1) {
         const t = count > 1 ? i / (count - 1) - 0.5 : 0;
@@ -3429,6 +4082,35 @@ export class CardInstancedPool {
         const isHintSlot = rival.hintedBlindSlot === i;
         const isProwledSlot = rival.prowledBlindSlot === i;
 
+        // Live thinking fidget (+8mm gentle lift, or +16mm hold-and-tuck False Pull) on 1-2 individual 3D cards!
+        let fidgetLiftY = 0;
+        let fidgetTiltZ = 0;
+        if (fidgetState && fidgetState.intensity > 0.01) {
+          const isPrimary = i === fidgetPrimaryIdx;
+          const isSecondary = i === fidgetSecondaryIdx;
+          if (isPrimary || isSecondary) {
+            const fi = fidgetState.intensity;
+            if (fidgetState.falsePull && isPrimary) {
+              // 1.4s hold-and-tuck False Pull: smooth rise (0..0.32), brief hold at +16mm (0.32..0.68), tuck back down (0.68..1.0)
+              const cyc = (fidgetState.elapsedSec % 1.4) / 1.4;
+              const env =
+                cyc < 0.32
+                  ? THREE.MathUtils.smoothstep(cyc, 0.0, 0.32)
+                  : cyc < 0.68
+                    ? 1.0
+                    : 1.0 - THREE.MathUtils.smoothstep(cyc, 0.68, 1.0);
+              fidgetLiftY = 0.016 * fi * env;
+              fidgetTiltZ = 0.055 * fi * env;
+            } else {
+              const wave = 0.5 + 0.5 * Math.sin(fidgetState.elapsedSec * 4.2 + (isSecondary ? 1.7 : 0));
+              fidgetLiftY = 0.008 * fi * wave;
+              fidgetTiltZ = (isPrimary ? 1 : -1) * 0.032 * fi * wave;
+            }
+          }
+        }
+        // Gus crooked uneven fan sag on groan/bust beats
+        const sagDropY = sagTiltRad > 0.001 ? -Math.abs(t) * 0.014 - (i % 2 === 0 ? 0.004 : 0) : 0;
+
         // Visible human card-thumbing & candidate inspection lift as opponent scans across their hand
         const scanDist = isStudyingHand ? Math.abs(i - activeScanFloat) : 99;
         const thinkingCardPulse =
@@ -3437,9 +4119,11 @@ export class CardInstancedPool {
               (rival.isDeliberatingHeavy ? 0.028 : 0.018)
             : 0;
         const thinkingCardTiltZ =
-          scanDist < 1.15
+          (scanDist < 1.15
             ? Math.sin(((i - activeScanFloat) / 1.15) * Math.PI * 0.5) * 0.075
-            : 0;
+            : 0) +
+          fidgetTiltZ +
+          (sagTiltRad > 0.001 ? sagTiltRad * (i % 2 === 0 ? 1 : -0.55) : 0);
         const tellJitterY =
           isTellSlot && rival.activeTellKind === 'pair_bounce'
             ? Math.abs(Math.sin(nowSecForFan * 6.4 + i)) * 0.014
@@ -3456,6 +4140,8 @@ export class CardInstancedPool {
           (isHintSlot ? 0.020 : 0) +
           (isTellSlot ? 0.014 : 0) +
           (isBlindPick ? 0.008 : 0) +
+          fidgetLiftY +
+          sagDropY +
           thinkingCardPulse +
           tellJitterY +
           fanTapBounceY +
@@ -3466,7 +4152,7 @@ export class CardInstancedPool {
         // In Poker 2-card mode on North seat, align the 2 tightly overlapped hole cards right inside the
         // center-cupped poker_peek hands (+0.026m Y) directly behind the Layer-3 north_poker_grip_cap fingers!
         const pokerNorthDropY = isPokerTwoCardHold && isNorthSeat ? 0.026 : 0.0;
-        const actionShiftX = fanActionMod ? fanActionMod.shiftX : 0.0;
+        const actionShiftX = (fanActionMod ? fanActionMod.shiftX : 0.0) + smallHandHoofShiftX;
         const actionShiftY = fanActionMod ? fanActionMod.shiftY : 0.0;
         const actionShiftZ = fanActionMod?.shiftZ ?? 0.0;
         const baseHeightY =
@@ -3479,10 +4165,14 @@ export class CardInstancedPool {
                 : 0.075) +
           pokerNorthDropY +
           actionShiftY;
-        // Curved inward hand-held arc (strictly INSIDE Layer-2 behind co-planar +0.008m Layer-3 paws — NEVER push Poker cards ahead of paws!)
+        // Curved inward hand-held arc (strictly INSIDE Layer-2 behind co-planar +0.008m Layer-3 paws — NEVER push Poker cards ahead of paws,
+        // and for Beau's East/West Old Maid blind-pick fans keep outer cards strictly forward of his blue feathered neck!)
+        const isPeacockSideBlind = isBlindPick && !isNorthSeat && rival.mascotId === 'peacock';
         const arcDepthZ =
           (anchor.isV3GripLocked
-            ? -Math.pow(Math.abs(t) * 1.4, 2) * 0.002 + i * 0.00022 + fanForwardZ * 0.12
+            ? (isPeacockSideBlind ? 0.006 : -Math.pow(Math.abs(t) * 1.4, 2) * 0.002) +
+              i * 0.00022 +
+              fanForwardZ * 0.12
             : -Math.pow(Math.abs(t) * 1.4, 2) * 0.016 + i * 0.0018 + fanForwardZ) +
           actionShiftZ;
         const arcArchY = Math.cos(t * 1.95) * (anchor.isV3GripLocked ? 0.010 : 0.016);
@@ -3698,6 +4388,13 @@ export class CardInstancedPool {
       const isHumanHandDeal =
         f.kind === 'deal_or_play' &&
         (f.toEndpoint === 'human' || (!f.toEndpoint && f.toPos.z > 0.35));
+      if (f.isHeroPickupPeel && camera) {
+        // 340ms 1.35x tilted hero peel arcing dramatically toward the camera lens before slotting into player's hand!
+        const heroEnv = Math.sin(p * Math.PI);
+        flightScale = THREE.MathUtils.lerp(startSc, endSc, p) * (1.0 + 0.35 * heroEnv);
+        const camToward = new THREE.Vector3(0, 0, 1).applyQuaternion(camera.quaternion);
+        pos.addScaledVector(camToward, 0.095 * heroEnv);
+      }
       if (isHumanHandDeal && camera) {
         // Prevent mid-deal Z-slicing through settled foreground hand cards:
         // Lift smoothly toward camera (+0.036m * sin(p*PI)) & slerp flight orientation into target hand slot worldQuat over p in [0.55, 1.0]!
@@ -3811,6 +4508,88 @@ export class CardInstancedPool {
       }
     }
 
+    // 7C. Classic War Spoils Domino Flip (2x3 Portrait / Horizontal Landscape cascade, 45ms stagger, golden stolenRoyalIds glow!)
+    if (this.warDominoAnim) {
+      const wd = this.warDominoAnim;
+      const elapsedWd = now - wd.startMs;
+      if (elapsedWd >= wd.durationMs) {
+        this.warDominoAnim = null;
+      } else {
+        const isPortraitDomino = this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
+        const countWd = wd.cards.length;
+        const dominoScale = isPortraitDomino ? 0.80 : 0.86;
+        const flipDurMs = Math.max(220, Math.min(380, wd.durationMs * 0.42));
+        for (let wi = 0; wi < countWd; wi += 1) {
+          const card = wd.cards[wi];
+          const cardAge = elapsedWd - wi * wd.staggerMs;
+          const flipT = THREE.MathUtils.clamp(cardAge / flipDurMs, 0, 1);
+          const easeT = flipT * flipT * (3 - 2 * flipT);
+          let dx: number;
+          let dz: number;
+          if (isPortraitDomino) {
+            // 2x3 Portrait domino grid (cols: +-0.095m, rows: -0.14m, 0.0m, +0.14m)
+            const col = wi % 2;
+            const row = Math.floor(wi / 2) % 3;
+            dx = (col === 0 ? -1 : 1) * 0.095;
+            dz = (row - 1) * 0.14;
+          } else {
+            const stepX = Math.min(0.092, 0.52 / Math.max(1, countWd - 1));
+            dx = (wi - (countWd - 1) * 0.5) * stepX;
+            dz = 0.0;
+          }
+          const popY = Math.sin(flipT * Math.PI) * 0.048;
+          const posY = BASE_CARD_Y + 0.008 + popY + wi * 0.0012;
+          const rotZ = (1.0 - easeT) * Math.PI;
+          const rotX = THREE.MathUtils.degToRad(10) * easeT;
+          const isStolenRoyal = wd.stolenRoyalIds.has(card.id);
+          const royalPulse = isStolenRoyal && flipT > 0.35
+            ? 0.72 + 0.28 * Math.sin(now * 0.012 + wi)
+            : 0;
+          const glow: [number, number, number] = isStolenRoyal
+            ? [0.24 * Math.max(0.65, royalPulse), 0.18 * Math.max(0.65, royalPulse), 0.04 * Math.max(0.65, royalPulse)]
+            : [0.06 * easeT, 0.045 * easeT, 0.012 * easeT];
+          const uv = flipT >= 0.48 ? getCardUvRect(card) : backUv;
+          pushTableCardShadow(dx, dz, 0, dominoScale, 0.006 + popY * 0.5);
+          pushTableCard(
+            new THREE.Vector3(dx, posY, dz),
+            new THREE.Euler(rotX, 0, rotZ, 'YXZ'),
+            uv,
+            glow,
+            dominoScale,
+          );
+        }
+      }
+    }
+
+    // 7D. Zero-Draw-Call Felt Ghost Slips (1.4s fading wake cue inside cardMesh pool — 0 extra draw calls, 0 leaks!)
+    if (this.feltGhostSlips.length > 0) {
+      this.feltGhostSlips = this.feltGhostSlips.filter((g) => now - g.startMs < g.durationMs);
+      for (const g of this.feltGhostSlips) {
+        const gp = THREE.MathUtils.clamp((now - g.startMs) / g.durationMs, 0, 1);
+        const fade = (1.0 - gp) * (1.0 - gp);
+        const slipPos = new THREE.Vector3(
+          g.worldPos.x,
+          BASE_CARD_Y + 0.0014 + gp * 0.003,
+          g.worldPos.z + gp * 0.016,
+        );
+        const ghostScale = 0.82 * (1.0 - gp * 0.18);
+        const ghostTint: [number, number, number] = [
+          0.78 + 0.18 * fade,
+          0.84 + 0.12 * fade,
+          0.80 + 0.14 * fade,
+        ];
+        const ghostGlow: [number, number, number] = [0.16 * fade, 0.13 * fade, 0.05 * fade];
+        pushTableCard(
+          slipPos,
+          new THREE.Euler(0.02, gp * 0.08, g.card ? 0 : Math.PI, 'YXZ'),
+          g.card ? getCardUvRect(g.card) : backUv,
+          ghostGlow,
+          ghostScale,
+          ghostTint,
+        );
+      }
+    }
+
     // 7. Live Bidirectional Table-to-Hand Pulled Card (Stock / Discard / Pond / Neighbor Fan -> Chosen Hand Slot!)
     if (this.pulledTableCard && camera) {
       const pull = this.pulledTableCard;
@@ -3886,6 +4665,7 @@ export class CardInstancedPool {
     this.cornerSqueezeAttr.needsUpdate = true;
 
     this.handCardMesh.count = handIdx;
+    this.handCardMesh.visible = handIdx > 0;
     this.handCardMesh.instanceMatrix.needsUpdate = true;
     this.handUvRectAttr.needsUpdate = true;
     this.handGlowAttr.needsUpdate = true;
@@ -3960,6 +4740,19 @@ export class CardInstancedPool {
     const snapSpringsThisFrame = layoutSig !== this.lastLayoutSignature;
     this.lastLayoutSignature = layoutSig;
 
+    // Smoothly damp foreground hand dip (-28px/-22px rival turn dip, -180px Table-Cam dive!)
+    if (snapSpringsThisFrame) {
+      this.currentHandDipPx = this.targetHandDipPx;
+    } else {
+      const dipDiff = this.targetHandDipPx - this.currentHandDipPx;
+      if (Math.abs(dipDiff) > 0.35) {
+        this.currentHandDipPx += dipDiff * (1 - Math.exp(-dtSec * 14));
+        this.handSpringsSettling = true;
+      } else {
+        this.currentHandDipPx = this.targetHandDipPx;
+      }
+    }
+
     const dist = isPortrait
       ? this.handFocused
         ? 0.88
@@ -3980,10 +4773,18 @@ export class CardInstancedPool {
       }
     }
 
-    // 2-Tier Stepped Parlor Rack on Portrait phones when holding >= 7 cards (keeps <= 7 cards/row so step >= 45 CSS px!)
-    const useTwoTier = isPortrait && hand.length >= 7;
+    // 2-Tier Curved Parlor Fan on Portrait phones ONLY when holding >= 8 cards (keeps 1..7 cards in ONE tactile curved thumb-fan arc
+    // while keeping >= 45 CSS px hit targets & 0px clipping across 360x660 & 390x844!).
+    const isEyesOverCardsPeekDip = isPortrait && this.currentHandDipPx <= -12 && this.currentHandDipPx > -24;
+    const useTwoTier = isPortrait && hand.length >= (isEyesOverCardsPeekDip ? 9 : 8);
     const zStep = 0.0034;
-    const archDrop = isPortrait ? 0.010 : isShortLandscape ? 0.010 : 0.024;
+    const archDrop = isPortrait
+      ? useTwoTier
+        ? 0.011
+        : 0.017
+      : isShortLandscape
+        ? 0.010
+        : 0.024;
     const FRAME_PAD_M = 0.0074;
 
     const computeCardHalfExtents = (effScale: number, rollAbs: number, hasFrame = false) => {
@@ -4012,13 +4813,21 @@ export class CardInstancedPool {
           ? 0.71
           : 0.68
       : isShortLandscape
-        ? 0.84
+        ? hand.length >= 11
+          ? 0.68
+          : 0.78
         : isPortrait
-          ? hand.length >= 6
-            ? 0.72
-            : this.handFocused
-              ? 0.86
-              : 0.83
+          ? hand.length >= 7
+            ? isEyesOverCardsPeekDip
+              ? 0.58
+              : 0.62
+            : hand.length >= 6
+              ? isEyesOverCardsPeekDip
+                ? 0.64
+                : 0.71
+              : this.handFocused
+                ? 0.86
+                : 0.83
           : this.handFocused
             ? 0.90
             : 0.87;
@@ -4031,9 +4840,11 @@ export class CardInstancedPool {
     ) => {
       const n = cardsInRow.length;
       const maxRoll = isPortrait
-        ? n >= 6
-          ? 0.045
-          : 0.09
+        ? useTwoTier
+          ? 0.068
+          : n >= 7
+            ? 0.105
+            : 0.125
         : isShortLandscape
           ? 0.08
           : 0.15;
@@ -4041,11 +4852,12 @@ export class CardInstancedPool {
       const visHalfW = halfVisW * (closestLz / dist);
       const visHalfH = halfVisH * (closestLz / dist);
       const ext = computeCardHalfExtents(cardScale, maxRoll, false);
-      const padX = visHalfW * (isPortrait ? 0.020 : 0.030);
+      const padLeft = visHalfW * (isPortrait ? 0.020 : isShortLandscape ? 0.285 : 0.030);
+      const padRight = visHalfW * (isPortrait ? 0.020 : isShortLandscape ? 0.145 : 0.030);
       const padY = visHalfH * (isShortLandscape ? 0.035 : isPortrait ? 0.108 : 0.042);
       const maxDownY = Math.max(0.05, visHalfH - ext.hy - archDrop - padY);
       const centerY = -Math.min(halfVisH * rowYFrac, maxDownY);
-      const hardSpan = Math.max(0.02, 2.0 * (visHalfW - ext.hx - padX));
+      const hardSpan = Math.max(0.02, 2.0 * visHalfW - 2.0 * ext.hx - padLeft - padRight);
       const desiredSpan = isPortrait
         ? hardSpan
         : isShortLandscape
@@ -4096,10 +4908,10 @@ export class CardInstancedPool {
         activeDragCardId = grabbedHc.card.id;
 
         if (useTwoTier) {
-          const backBase = computeRowBaselineSlots(baseBackCards, 0.45, -0.045, baseRowScale);
+          const backBase = computeRowBaselineSlots(baseBackCards, 0.515, -0.045, baseRowScale);
           const frontBase = computeRowBaselineSlots(
             baseFrontCards,
-            isPortrait ? 0.69 : 0.77,
+            isPortrait ? 0.768 : 0.77,
             0.018,
             baseRowScale,
           );
@@ -4287,9 +5099,11 @@ export class CardInstancedPool {
 
       const nCards = rowCards.length;
       const maxRoll = isPortrait
-        ? nCards >= 6
-          ? 0.045
-          : 0.09
+        ? useTwoTier
+          ? 0.068
+          : nCards >= 7
+            ? 0.105
+            : 0.125
         : isShortLandscape
           ? 0.08
           : 0.15;
@@ -4298,14 +5112,21 @@ export class CardInstancedPool {
       const baseVisHalfW = halfVisW * (baseClosestLz / dist);
       const baseVisHalfH = halfVisH * (baseClosestLz / dist);
       const baseExt = computeCardHalfExtents(cardScale, maxRoll, false);
-      const safePadX = baseVisHalfW * (isPortrait ? 0.012 : 0.026);
+      const safePadLeft = baseVisHalfW * (isPortrait ? 0.012 : isShortLandscape ? 0.285 : 0.026);
+      const safePadRight = baseVisHalfW * (isPortrait ? 0.012 : isShortLandscape ? 0.145 : 0.026);
       const safePadY = baseVisHalfH * (isShortLandscape ? 0.165 : isPortrait ? 0.108 : 0.042);
 
       const maxDownwardCenterY = Math.max(
         0.05,
         baseVisHalfH - baseExt.hy - archDrop - safePadY,
       );
-      const baseCenterY = -Math.min(halfVisH * rowYFrac, maxDownwardCenterY);
+      const effectiveDipPx =
+        this.currentHandDipPx < -120
+          ? this.currentHandDipPx * (useTwoTier ? 2.35 : 1.55)
+          : this.currentHandDipPx;
+      const dipMeters =
+        (effectiveDipPx / Math.max(240, this.viewportHeight)) * (2 * baseVisHalfH);
+      const baseCenterY = -Math.min(halfVisH * rowYFrac, maxDownwardCenterY) + dipMeters;
       const denseRow = nCards >= 6;
       const minStepForHitTarget = (isPortrait ? 0.082 : 0.086) * cardScale;
       const isDragPlayZoneReady = Boolean(activeDragGoalCam?.isPlayZoneReady);
@@ -4438,9 +5259,9 @@ export class CardInstancedPool {
       );
 
       const leftSafeLimit =
-        -(halfVisW * (firstCornerAbsLz / dist)) + firstExt.hx + safePadX;
+        -(halfVisW * (firstCornerAbsLz / dist)) + firstExt.hx + safePadLeft;
       const rightSafeLimit =
-        halfVisW * (lastCornerAbsLz / dist) - lastExt.hx - safePadX;
+        halfVisW * (lastCornerAbsLz / dist) - lastExt.hx - safePadRight;
       const hardAvailableSpan = Math.max(0.01, rightSafeLimit - leftSafeLimit);
       const maxSpan = isPortrait
         ? hardAvailableSpan
@@ -4717,12 +5538,13 @@ export class CardInstancedPool {
           Math.abs(targetRoll + shakeRoll),
           hasFrame,
         );
-        const padXHere = safePadX * 0.85;
+        const padLeftHere = safePadLeft * 0.85;
+        const padRightHere = safePadRight * 0.85;
         const padYHere = safePadY * 0.85;
 
-        const minLxBase = -visWHere + extBase.hx + padXHere;
-        const maxLxBase = visWHere - extBase.hx - padXHere;
-        const minLyHere = -visHHere + extBase.hy + padYHere;
+        const minLxBase = -visWHere + extBase.hx + padLeftHere;
+        const maxLxBase = visWHere - extBase.hx - padRightHere;
+        const minLyHere = -visHHere + extBase.hy + padYHere + Math.min(0, dipMeters);
         const maxLyHere = visHHere - extBase.hy - padYHere;
 
         const clampedGoalLx = THREE.MathUtils.clamp(goalLx, minLxBase, maxLxBase);
@@ -4794,8 +5616,8 @@ export class CardInstancedPool {
           }
         }
 
-        const minLxShake = -visWHere + extShake.hx + padXHere;
-        const maxLxShake = visWHere - extShake.hx - padXHere;
+        const minLxShake = -visWHere + extShake.hx + padLeftHere;
+        const maxLxShake = visWHere - extShake.hx - padRightHere;
         const finalLx = THREE.MathUtils.clamp(sp.lx + shakeDx, minLxShake, maxLxShake);
 
         placedCards.push({
@@ -4810,6 +5632,10 @@ export class CardInstancedPool {
       });
 
       // Emit card meshes, inter-card drop shadows, active gilt/ivory frames, and exact unoccluded hit proxies
+      // Projective camera-space depth scale (0.42x): mathematically bit-identical screen projection & hit bounds
+      // while physically keeping the foreground player hand at ~0.37m in front of the lens (strictly closer than
+      // ANY table corner, prop, or chair even during tight East/West eyes_over_cards close-ups — ZERO table-edge clipping!).
+      const HAND_DEPTH_SCALE = 0.42;
       placedCards.forEach((pc, idx) => {
         const { lx, ly, lz, effScale, roll, pitch, meta } = pc;
         const {
@@ -4823,7 +5649,12 @@ export class CardInstancedPool {
           isFocalProminent,
         } = meta;
 
-        const camSpacePos = new THREE.Vector3(lx, ly, lz);
+        const emitScale = effScale * HAND_DEPTH_SCALE;
+        const camSpacePos = new THREE.Vector3(
+          lx * HAND_DEPTH_SCALE,
+          ly * HAND_DEPTH_SCALE,
+          lz * HAND_DEPTH_SCALE,
+        );
         const worldPos = camSpacePos.clone().applyMatrix4(camera.matrixWorld);
 
         const localQuat = new THREE.Quaternion().setFromEuler(
@@ -4869,15 +5700,15 @@ export class CardInstancedPool {
         const isInFlight =
           isIncomingInFlight || this.activeFlights.some((f) => f.card.id === hc.card.id);
         if (!isIncomingInFlight) {
-          pushHandCard(worldPos, worldEuler, hc.card, glow, effScale, tint, Boolean(hc.faceDown));
+          pushHandCard(worldPos, worldEuler, hc.card, glow, emitScale, tint, Boolean(hc.faceDown));
 
-          // Inter-card physical drop shadow strictly limited to lifted foreground human hand cards (z > +0.36; zero felt shadow quads!)
-          if (worldPos.z > 0.36) {
-            const shadowLocalX = isFrontFocal ? -0.0012 * effScale : -0.0056 * effScale;
-            const shadowLocalY = isFrontFocal ? -0.0018 : -0.00085;
-            const shadowLocalZ = (isFrontFocal ? 0.0062 : 0.0038) * effScale;
-            const shadowScaleX = effScale * (isFrontFocal ? 1.07 : 1.03);
-            const shadowScaleZ = effScale * (isFrontFocal ? 1.07 : 1.03);
+          // Inter-card physical drop shadow strictly on lifted foreground human hand cards (suppressed when hand dives for Table-Cam)
+          if (this.currentHandDipPx > -150) {
+            const shadowLocalX = isFrontFocal ? -0.0012 * emitScale : -0.0056 * emitScale;
+            const shadowLocalY = (isFrontFocal ? -0.0018 : -0.00085) * HAND_DEPTH_SCALE;
+            const shadowLocalZ = (isFrontFocal ? 0.0062 : 0.0038) * emitScale;
+            const shadowScaleX = emitScale * (isFrontFocal ? 1.07 : 1.03);
+            const shadowScaleZ = emitScale * (isFrontFocal ? 1.07 : 1.03);
             pushHandShadow(
               worldPos,
               worldQuat,
@@ -4920,7 +5751,7 @@ export class CardInstancedPool {
                           : isDragged || isFocalProminent || isKbFocused
                             ? '#FFE885'
                             : '#F5CE62';
-            pushActiveCardFrame(worldPos, worldQuat, effScale, frameHex);
+            pushActiveCardFrame(worldPos, worldQuat, emitScale, frameHex);
 
             if (
               ((isDragged && isDragPlayZoneReady) || (hc.isSelected && playable)) &&
@@ -4952,18 +5783,18 @@ export class CardInstancedPool {
         if (isKbFocused) {
           this.cardFocusFrameMesh.position.copy(worldPos);
           this.cardFocusFrameMesh.quaternion.copy(worldQuat);
-          this.cardFocusFrameMesh.scale.setScalar(effScale);
+          this.cardFocusFrameMesh.scale.setScalar(emitScale);
           this.cardFocusFrameMesh.visible = true;
         }
 
         this.lastHandPlacements.push({
           hc,
           row: rowIndex,
-          camLz: lz,
+          camLz: lz * HAND_DEPTH_SCALE,
           isFrontProminent: isFrontFocal,
           worldPos,
           worldQuat,
-          cardScale: effScale,
+          cardScale: emitScale,
         });
 
         if (
@@ -5004,22 +5835,29 @@ export class CardInstancedPool {
           }
         }
 
-        const hitCenterLx = 0.5 * (leftEdge + rightEdge);
-        const hitWidthM = Math.max(0.038, rightEdge - leftEdge);
-        const proxyCamPos = new THREE.Vector3(hitCenterLx, ly, lz + 0.004);
-        const proxyWorldPos = proxyCamPos.applyMatrix4(camera.matrixWorld);
-        const proxyEuler = new THREE.Euler().setFromQuaternion(camera.quaternion);
-        this.acquireProxy(
-          proxyWorldPos,
-          proxyEuler,
-          [hitWidthM, CARD_HEIGHT_M * effScale * 0.96, 0.024],
-          {
-            kind: 'hand_card',
-            key: hc.clickKey,
-            cardId: hc.card.id,
-            slotIndex: rowStartGlobalIdx + idx,
-          },
-        );
+        // Suppress foreground hand hit proxies when deeply dipped out of view during Table-Cam (-180px dive)
+        if (this.currentHandDipPx > -150) {
+          const hitCenterLx = 0.5 * (leftEdge + rightEdge);
+          const hitWidthM = Math.max(0.038, rightEdge - leftEdge);
+          const proxyCamPos = new THREE.Vector3(
+            hitCenterLx * HAND_DEPTH_SCALE,
+            ly * HAND_DEPTH_SCALE,
+            (lz + 0.004) * HAND_DEPTH_SCALE,
+          );
+          const proxyWorldPos = proxyCamPos.applyMatrix4(camera.matrixWorld);
+          const proxyEuler = new THREE.Euler().setFromQuaternion(camera.quaternion);
+          this.acquireProxy(
+            proxyWorldPos,
+            proxyEuler,
+            [hitWidthM * HAND_DEPTH_SCALE, CARD_HEIGHT_M * emitScale * 0.96, 0.024 * HAND_DEPTH_SCALE],
+            {
+              kind: 'hand_card',
+              key: hc.clickKey,
+              cardId: hc.card.id,
+              slotIndex: rowStartGlobalIdx + idx,
+            },
+          );
+        }
       });
 
       for (const members of groupMembers.values()) {
@@ -5044,10 +5882,18 @@ export class CardInstancedPool {
             // Position brass paperclip on the actual scaled top margin of the frontmost landed card in the contiguous cluster
             const cx = sorted[i - 1].lx + 0.012 * cardScale;
             const cy = maxTopY;
-            const clipCamPos = new THREE.Vector3(cx, cy, maxLz + 0.006);
+            const clipCamPos = new THREE.Vector3(
+              cx * HAND_DEPTH_SCALE,
+              cy * HAND_DEPTH_SCALE,
+              (maxLz + 0.006) * HAND_DEPTH_SCALE,
+            );
             dummy.position.copy(clipCamPos.applyMatrix4(camera.matrixWorld));
             dummy.quaternion.copy(camera.quaternion);
-            dummy.scale.set(runLen >= 3 ? 1.25 : 0.85, 1.0, 1.0);
+            dummy.scale.set(
+              (runLen >= 3 ? 1.25 : 0.85) * HAND_DEPTH_SCALE,
+              HAND_DEPTH_SCALE,
+              HAND_DEPTH_SCALE,
+            );
             dummy.updateMatrix();
             this.brassClipMesh.setMatrixAt(clipIdx, dummy.matrix);
             clipIdx += 1;
@@ -5058,12 +5904,18 @@ export class CardInstancedPool {
     };
 
     if (useTwoTier) {
-      renderRow(tierBackCards, 0, 0, 0.45, -0.045, baseRowScale);
-      renderRow(tierFrontCards, 1, tierBackCards.length, isPortrait ? 0.69 : 0.77, 0.018, baseRowScale);
+      renderRow(tierBackCards, 0, 0, 0.515, -0.045, baseRowScale);
+      renderRow(tierFrontCards, 1, tierBackCards.length, isPortrait ? 0.768 : 0.77, 0.018, baseRowScale);
     } else if (isShortLandscape) {
-      renderRow(tierFrontCards, 0, 0, 0.585, 0.0, baseRowScale);
+      renderRow(tierFrontCards, 0, 0, 0.625, 0.0, baseRowScale);
     } else {
-      renderRow(tierFrontCards, 0, 0, isPortrait ? 0.68 : 0.78, 0.0, baseRowScale);
+      const portraitSingleYFrac =
+        this.lastVisualState?.gameId === 'old_maid'
+          ? 0.798
+          : isEyesOverCardsPeekDip
+            ? 0.655
+            : 0.68;
+      renderRow(tierFrontCards, 0, 0, isPortrait ? portraitSingleYFrac : 0.805, 0.0, baseRowScale);
     }
 
     return clipIdx;
@@ -5204,9 +6056,12 @@ export class CardInstancedPool {
       this.activeFlights.length > 0 ||
       this.activeRejectShakes.size > 0 ||
       this.handSpringsSettling ||
+      Math.abs(this.currentHandDipPx - this.targetHandDipPx) > 0.35 ||
       this.dragInputState !== null ||
       this.pulledTableCard !== null ||
       this.isRiffleShuffleActive() ||
+      this.isWarDominoFlipActive() ||
+      this.feltGhostSlips.length > 0 ||
       Boolean(this.pokerBlackjackState?.blackjackShoe?.dealerPeekingHoleCard)
     );
   }

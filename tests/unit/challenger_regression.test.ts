@@ -671,7 +671,7 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
       expect(swContent).not.toContain('url:"version.json"');
       expect(swContent).not.toContain('"version.json"');
       expect(swContent).toContain('NetworkOnly');
-      expect(swContent).toContain('denylist:[/version\\.json/]');
+      expect(swContent).toContain('denylist:[/version\\.json/,/\\/audio\\//]');
     });
 
     it('updater.ts handles UP TO DATE, UPDATE READY, and OFFLINE while preserving all of localStorage', async () => {

@@ -47,6 +47,7 @@ import {
   createCpuMemory,
   createInitialGameState,
   createStandardDeck,
+  evaluatePublicAskCandidates,
   getAskableRanks,
   getDistinctRanksInHand,
   getLegalActions,
@@ -3123,6 +3124,7 @@ describe('5. Red-Team Polish Wave — Engine & Rules Regression Suite (P0-1..P2-
             difficulty: t0,
             mascotId: m0,
             roundNumber: st.roundNumber,
+            maxRounds: st.maxRounds,
             phase: st.phase,
             warDepth: st.warDepth,
             potCount: st.pot.length,
@@ -3149,4 +3151,1243 @@ describe('5. Red-Team Polish Wave — Engine & Rules Regression Suite (P0-1..P2-
     expect(masterVsRelaxed).toBeGreaterThan(0.80);
     expect(clubVsRelaxed).toBeGreaterThan(0.70);
   }, 20_000);
+});
+
+// ============================================================================
+// 6. PRE-CRITIC HARDCORE CARD-EXPERT FIX WAVE (Bugs 1A, 2A, 2B, 3A, 3B, 3C, 5A, 5C)
+// ============================================================================
+describe('6. Pre-Critic Hardcore Card-Expert Fix Wave (Bugs 1A, 2A, 2B, 3A, 3B, 3C, 5A, 5C)', () => {
+  it('Bug 5C & Bug 5A: Go Fish auto-melds Human dealt Trio/Book on CPU-lead Hand 2+ (seed 218), preserves Hand 1 interactive slam & 4th card, and auto-slams on empty-Pond miss', () => {
+    // --- Bug 5C: Exact repro (Club 2P, seed 218, interactiveHuman: true, Hand 2 where CPU leads first!) ---
+    const gf218 = createInitialGameState({
+      rulePreset: 'club',
+      playerCount: 2,
+      opponents: ['vesper'],
+      difficulty: 'club',
+      targetMode: 'standard',
+      autoPond: true,
+      interactiveHuman: true,
+      worldId: 'park_bench',
+      deckId: 'hoyle_heritage',
+      jumboIndex: true,
+      seed: 218,
+    });
+    expect(gf218.handNumber).toBe(1);
+    expect(gf218.activePlayerIndex).toBe(0);
+    gf218.phase = 'hand_over';
+    const hand2 = applyGoFishAction(gf218, { type: 'START_NEXT_HAND' });
+    expect(hand2.handNumber).toBe(2);
+    expect(hand2.activePlayerIndex).toBe(1); // CPU leads first on Hand 2!
+    assertGoFishCardConservation52(hand2);
+    assertScoreReconciliation(hand2.players);
+    // Human MUST NOT start Hand 2 with an unmelded Trio (3+ of any rank) that CPU can steal on Turn 1!
+    const h2Counts = new Map<Rank, number>();
+    for (const c of hand2.players[0].hand) {
+      h2Counts.set(c.rank, (h2Counts.get(c.rank) ?? 0) + 1);
+    }
+    expect(Array.from(h2Counts.values()).every((cnt) => cnt < 3)).toBe(true);
+    // And verify across 40 seeds that on Hand 2 (CPU leads) Human NEVER holds an unmelded Trio,
+    // while on Hand 1 (Human leads) interactive-slam UX IS preserved when Human is dealt a Trio!
+    let sawHand1InteractiveTrio = false;
+    let sawHand2HumanAutoMeld = false;
+    let sawHand2HumanDeal4Preserved = false;
+    for (let s = 1; s <= 120; s += 1) {
+      const h1 = createInitialGameState({
+        rulePreset: 'club',
+        playerCount: 2,
+        opponents: ['barnaby'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        autoPond: true,
+        interactiveHuman: true,
+        worldId: 'park_bench',
+        deckId: 'hoyle_heritage',
+        jumboIndex: true,
+        seed: s,
+      });
+      const c1 = new Map<Rank, number>();
+      for (const cardItem of h1.players[0].hand) {
+        c1.set(cardItem.rank, (c1.get(cardItem.rank) ?? 0) + 1);
+      }
+      if (Array.from(c1.values()).some((cnt) => cnt >= 3)) {
+        sawHand1InteractiveTrio = true;
+      }
+      h1.phase = 'hand_over';
+      const h2 = applyGoFishAction(h1, { type: 'START_NEXT_HAND' });
+      const c2 = new Map<Rank, number>();
+      for (const cardItem of h2.players[0].hand) {
+        c2.set(cardItem.rank, (c2.get(cardItem.rank) ?? 0) + 1);
+      }
+      expect(Array.from(c2.values()).every((cnt) => cnt < 3)).toBe(true);
+      const humanMelds = h2.melds.filter((m) => m.ownerId === 'human');
+      if (humanMelds.length > 0) {
+        sawHand2HumanAutoMeld = true;
+        for (const m of humanMelds) {
+          expect(m.cards).toHaveLength(3);
+          expect(m.cappedById).toBeUndefined();
+          if (h2.players[0].hand.some((x) => x.rank === m.rank)) {
+            sawHand2HumanDeal4Preserved = true;
+          }
+        }
+      }
+    }
+    expect(sawHand1InteractiveTrio).toBe(true);
+    expect(sawHand2HumanAutoMeld).toBe(true);
+    // Scan higher seeds if needed to prove deal-4 on Hand 2 preserves the 4th card symmetrically with CPU
+    if (!sawHand2HumanDeal4Preserved) {
+      for (let s = 121; s <= 2500 && !sawHand2HumanDeal4Preserved; s += 1) {
+        const h1 = createInitialGameState({
+          rulePreset: 'club',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          difficulty: 'club',
+          targetMode: 'standard',
+          autoPond: true,
+          interactiveHuman: true,
+          worldId: 'park_bench',
+          deckId: 'hoyle_heritage',
+          jumboIndex: true,
+          seed: s,
+        });
+        h1.phase = 'hand_over';
+        const h2 = applyGoFishAction(h1, { type: 'START_NEXT_HAND' });
+        for (const m of h2.melds.filter((x) => x.ownerId === 'human')) {
+          if (h2.players[0].hand.some((x) => x.rank === m.rank)) {
+            expect(m.cards).toHaveLength(3);
+            expect(m.cappedById).toBeUndefined();
+            sawHand2HumanDeal4Preserved = true;
+            break;
+          }
+        }
+      }
+    }
+    expect(sawHand2HumanDeal4Preserved).toBe(true);
+
+    // --- Bug 5A: Empty-Pond miss with interactiveHuman: true auto-slams held Trio (Club) & Book (Classic) before advancing turn ---
+    const deck = createStandardDeck();
+    const byRank = new Map<Rank, Card[]>();
+    for (const c of deck) {
+      const list = byRank.get(c.rank) ?? [];
+      list.push(c);
+      byRank.set(c.rank, list);
+    }
+
+    // (a) Club mode 3P empty Pond: Human holds unslammed Trio of 7s + 13x2; asks cpu-1 (0 Kings) -> MISS with pond.length === 0!
+    // Must auto-slam Human's Trio of 7s BEFORE advancing turn so cpu-1/cpu-2 can NEVER steal Human's 7s!
+    const club3pEmpty = createInitialGameState({
+      rulePreset: 'club',
+      playerCount: 3,
+      opponents: ['vesper', 'barnaby'],
+      difficulty: 'club',
+      targetMode: 'standard',
+      autoPond: true,
+      interactiveHuman: true,
+      worldId: 'park_bench',
+      deckId: 'hoyle_heritage',
+      jumboIndex: true,
+      seed: 5502,
+    });
+    club3pEmpty.melds = ([2, 3, 4, 5, 6, 8, 9, 10, 11, 12] as Rank[]).map((r) => ({
+      id: `m-5a3-${r}`,
+      ownerId: r % 2 === 0 ? 'human' : 'cpu-1',
+      rank: r,
+      kind: 'trio',
+      cards: byRank.get(r)!,
+      cappedById: r % 2 === 0 ? 'human' : 'cpu-1',
+      pointsAwarded: 40,
+    }));
+    club3pEmpty.players.forEach((p) => {
+      p.score = 0;
+      p.breakdown = { triosOrBooks: 0, cap4th: 0, cleanOut: 0, hookWagers: 0, total: 0 };
+    });
+    club3pEmpty.pond = [];
+    club3pEmpty.players[0].hand = [...byRank.get(7)!.slice(0, 3), byRank.get(13)![0], byRank.get(13)![1]];
+    club3pEmpty.players[1].hand = [byRank.get(14)![0], byRank.get(14)![1]];
+    club3pEmpty.players[2].hand = [byRank.get(7)![3], byRank.get(13)![2], byRank.get(13)![3], byRank.get(14)![2], byRank.get(14)![3]];
+    club3pEmpty.activePlayerIndex = 0;
+    club3pEmpty.phase = 'awaiting_ask';
+    assertStrictDeckInvariants(collectGoFishCards(club3pEmpty), 'bug5a-club-init');
+
+    const afterClubMiss = applyGoFishAction(club3pEmpty, {
+      type: 'ASK',
+      actorId: 'human',
+      targetId: 'cpu-1',
+      rank: 13,
+    });
+    assertStrictDeckInvariants(collectGoFishCards(afterClubMiss), 'bug5a-club-after');
+    assertScoreReconciliation(afterClubMiss.players);
+    expect(afterClubMiss.activePlayerIndex).toBe(1);
+    expect(afterClubMiss.melds.some((m) => m.rank === 7 && m.ownerId === 'human')).toBe(true);
+    expect(afterClubMiss.players[0].hand.filter((c) => c.rank === 7)).toHaveLength(0);
+
+    // (b) Classic mode 3P empty Pond: Human holds unslammed 4-card Book of 7s + 13x2, misses on cpu-1 -> auto-slams Book of 7s before turn advances!
+    const classic3pEmpty = createInitialGameState({
+      rulePreset: 'classic',
+      playerCount: 3,
+      opponents: ['vesper', 'barnaby'],
+      difficulty: 'club',
+      targetMode: 'standard',
+      autoPond: true,
+      interactiveHuman: true,
+      worldId: 'park_bench',
+      deckId: 'hoyle_heritage',
+      jumboIndex: true,
+      seed: 5503,
+    });
+    classic3pEmpty.melds = ([2, 3, 4, 5, 6, 8, 9, 10, 11, 12] as Rank[]).map((r) => ({
+      id: `m-5ac-${r}`,
+      ownerId: r % 2 === 0 ? 'human' : 'cpu-1',
+      rank: r,
+      kind: 'book',
+      cards: byRank.get(r)!,
+      pointsAwarded: 1,
+    }));
+    classic3pEmpty.players.forEach((p) => {
+      p.score = 0;
+      p.breakdown = { triosOrBooks: 0, cap4th: 0, cleanOut: 0, hookWagers: 0, total: 0 };
+    });
+    classic3pEmpty.pond = [];
+    classic3pEmpty.players[0].hand = [...byRank.get(7)!, byRank.get(13)![0], byRank.get(13)![1]];
+    classic3pEmpty.players[1].hand = [byRank.get(14)![0], byRank.get(14)![1]];
+    classic3pEmpty.players[2].hand = [byRank.get(13)![2], byRank.get(13)![3], byRank.get(14)![2], byRank.get(14)![3]];
+    classic3pEmpty.activePlayerIndex = 0;
+    classic3pEmpty.phase = 'awaiting_ask';
+    assertStrictDeckInvariants(collectGoFishCards(classic3pEmpty), 'bug5a-classic-init');
+
+    const afterClassicMiss = applyGoFishAction(classic3pEmpty, {
+      type: 'ASK',
+      actorId: 'human',
+      targetId: 'cpu-1',
+      rank: 13,
+    });
+    assertStrictDeckInvariants(collectGoFishCards(afterClassicMiss), 'bug5a-classic-after');
+    assertScoreReconciliation(afterClassicMiss.players);
+    expect(afterClassicMiss.activePlayerIndex).toBe(1);
+    expect(afterClassicMiss.melds.some((m) => m.rank === 7 && m.ownerId === 'human' && m.kind === 'book')).toBe(true);
+    expect(afterClassicMiss.players[0].hand.filter((c) => c.rank === 7)).toHaveLength(0);
+
+    // (c) Bug 5A Clean-Out + Termination edge case: Human holds ONLY an unslammed Trio of 7s (3 cards) in 3P Club
+    // with empty Pond, asks cpu-1 (who has 0 7s while cpu-2 holds 7♠) -> misses -> auto-slams Trio of 7s,
+    // earns +15 Clean Out bonus, empties hand cleanly (cpu-2 still holds 7♠ Cap-4th so hand continues with zero deadlock!).
+    const club3pCleanOut = structuredClone(club3pEmpty);
+    club3pCleanOut.players[0].hand = [...byRank.get(7)!.slice(0, 3)]; // ONLY 3 cards!
+    club3pCleanOut.players[1].hand = [byRank.get(14)![0], byRank.get(14)![1], byRank.get(13)![0]];
+    club3pCleanOut.players[2].hand = [byRank.get(7)![3], byRank.get(13)![1], byRank.get(13)![2], byRank.get(13)![3], byRank.get(14)![2], byRank.get(14)![3]];
+    assertStrictDeckInvariants(collectGoFishCards(club3pCleanOut), 'bug5a-cleanout-init');
+    const afterCleanOutMiss = applyGoFishAction(club3pCleanOut, {
+      type: 'ASK',
+      actorId: 'human',
+      targetId: 'cpu-1',
+      rank: 7,
+    });
+    assertStrictDeckInvariants(collectGoFishCards(afterCleanOutMiss), 'bug5a-cleanout-after');
+    assertScoreReconciliation(afterCleanOutMiss.players);
+    expect(afterCleanOutMiss.players[0].hand).toHaveLength(0);
+    expect(afterCleanOutMiss.players[0].breakdown.cleanOut).toBe(15);
+    expect(afterCleanOutMiss.melds.some((m) => m.rank === 7 && m.ownerId === 'human')).toBe(true);
+    expect(afterCleanOutMiss.activePlayerIndex).toBe(1);
+
+    // (d) Continue from that empty-hand Clean-Out state so cpu-1/cpu-2 play cleanly with zero deadlock
+    const afterCpu1FollowUp = applyGoFishAction(afterCleanOutMiss, {
+      type: 'ASK',
+      actorId: 'cpu-1',
+      targetId: 'cpu-2',
+      rank: 13,
+    });
+    assertStrictDeckInvariants(collectGoFishCards(afterCpu1FollowUp), 'bug5a-cleanout-followup');
+    assertScoreReconciliation(afterCpu1FollowUp.players);
+
+    // (e) Empty-Pond DRAW_POND fallback Clean-Out + immediate termination:
+    // Human holds all 4 7s with empty Pond and cpu-2 empty -> DRAW_POND auto-slams Trio + Cap 4th,
+    // awards +15 Clean Out bonus, and terminates cleanly into hand_over / match_over!
+    const emptyPondTapCleanOut = structuredClone(club3pEmpty);
+    emptyPondTapCleanOut.players[0].hand = [...byRank.get(7)!];
+    emptyPondTapCleanOut.players[1].hand = [...byRank.get(13)!, ...byRank.get(14)!];
+    emptyPondTapCleanOut.players[2].hand = [];
+    emptyPondTapCleanOut.phase = 'awaiting_pond_tap';
+    assertStrictDeckInvariants(collectGoFishCards(emptyPondTapCleanOut), 'bug5a-empty-draw-init');
+    const afterEmptyDrawTerm = applyGoFishAction(emptyPondTapCleanOut, {
+      type: 'DRAW_POND',
+      actorId: 'human',
+    });
+    assertStrictDeckInvariants(collectGoFishCards(afterEmptyDrawTerm), 'bug5a-empty-draw-after');
+    assertScoreReconciliation(afterEmptyDrawTerm.players);
+    expect(afterEmptyDrawTerm.players[0].hand).toHaveLength(0);
+    expect(afterEmptyDrawTerm.players[0].breakdown.cleanOut).toBe(15);
+    expect(afterEmptyDrawTerm.melds.some((m) => m.rank === 7 && m.ownerId === 'human' && m.cappedById === 'human')).toBe(true);
+    expect(['hand_over', 'match_over']).toContain(afterEmptyDrawTerm.phase);
+  });
+
+  it('Bug 1A: Hearts 4th-to-act safely burns A♠/K♠ on clean Spade tricks (forced over AND [A♠, 4♠] sole guard) while still ducking when 3rd-to-act, dirty trick, or holding Q♠', () => {
+    const makeHeartsView = (overrides: Partial<HeartsCpuPublicView>): HeartsCpuPublicView => ({
+      mode: 'classic',
+      difficulty: 'master',
+      myPlayerId: 'cpu-3',
+      mySeatIndex: 3,
+      mascotId: 'vesper',
+      myHand: [],
+      legalCards: [],
+      trickNumber: 4,
+      heartsBroken: false,
+      currentTrick: [
+        { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+        { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 7) },
+        { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 9) },
+      ],
+      publicPlayedCards: [], // Q♠ NOT gone!
+      knownVoidSuits: { human: {}, 'cpu-1': {}, 'cpu-2': {}, 'cpu-3': {} },
+      playerScores: [
+        { id: 'human', handRawPoints: 0, totalScore: 10 },
+        { id: 'cpu-1', handRawPoints: 0, totalScore: 10 },
+        { id: 'cpu-2', handRawPoints: 0, totalScore: 10 },
+        { id: 'cpu-3', handRawPoints: 0, totalScore: 10 },
+      ],
+      ...overrides,
+    });
+
+    for (const difficulty of ['master', 'club'] as const) {
+      for (let s = 1; s <= 20; s += 1) {
+        // 1. Forced over as 4th-to-act on clean Spade trick [5♠, 7♠, 9♠]: MUST burn A♠ / K♠ instead of stranding behind 10♠!
+        const forcedAce = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 10), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 10), card('spades', 14)],
+        });
+        expect(chooseHeartsCpuCard(forcedAce, mulberry32(s * 11)).id).toBe('spades-14');
+
+        const forcedKing = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 10), card('spades', 13), card('clubs', 6)],
+          legalCards: [card('spades', 10), card('spades', 13)],
+        });
+        expect(chooseHeartsCpuCard(forcedKing, mulberry32(s * 13)).id).toBe('spades-13');
+
+        // 2. Holding [A♠, 4♠] (sole low Spade guard) as 4th-to-act on clean [5♠, 7♠, 9♠]: MUST burn A♠ cleanly & keep 4♠!
+        const guardAce = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 4), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 4), card('spades', 14)],
+        });
+        expect(chooseHeartsCpuCard(guardAce, mulberry32(s * 17)).id).toBe('spades-14');
+
+        // 3. Holding [A♠, 4♠] over K♠ as 4th-to-act on clean [5♠, K♠, 9♠]: MUST burn A♠ cleanly & keep 4♠!
+        const overKing = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 4), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 4), card('spades', 14)],
+          currentTrick: [
+            { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+            { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 13) },
+            { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 9) },
+          ],
+        });
+        expect(chooseHeartsCpuCard(overKing, mulberry32(s * 19)).id).toBe('spades-14');
+
+        // Negative guard A: 3rd-to-act (Seat 4 still behind!) -> MUST NOT burn A♠!
+        const thirdToAct = makeHeartsView({
+          difficulty,
+          mySeatIndex: 2,
+          myPlayerId: 'cpu-2',
+          myHand: [card('spades', 4), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 4), card('spades', 14)],
+          currentTrick: [
+            { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+            { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 7) },
+          ],
+        });
+        expect(chooseHeartsCpuCard(thirdToAct, mulberry32(s * 23)).id).toBe('spades-4');
+
+        // Negative guard B: Dirty Spade trick (Q♠ or Heart sloughed in trick!) -> MUST duck 4♠!
+        const dirtyQ = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 4), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 4), card('spades', 14)],
+          currentTrick: [
+            { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+            { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 7) },
+            { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 12) }, // Q♠ in trick!
+          ],
+        });
+        expect(chooseHeartsCpuCard(dirtyQ, mulberry32(s * 29)).id).toBe('spades-4');
+
+        const dirtyHeart = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 4), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 4), card('spades', 14)],
+          currentTrick: [
+            { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+            { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 7) },
+            { playerId: 'cpu-2', seatIndex: 2, card: card('hearts', 9) }, // Heart sloughed!
+          ],
+        });
+        expect(chooseHeartsCpuCard(dirtyHeart, mulberry32(s * 31)).id).toBe('spades-4');
+
+        // Negative guard C: Holding Q♠ ourselves ([A♠, Q♠, 4♠]) -> duck 4♠ instead of needlessly taking lead!
+        const holdsOwnQ = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 4), card('spades', 12), card('spades', 14)],
+          legalCards: [card('spades', 4), card('spades', 12), card('spades', 14)],
+        });
+        expect(chooseHeartsCpuCard(holdsOwnQ, mulberry32(s * 37)).id).toBe('spades-4');
+
+        // 4. Forced over as 4th-to-act on a 1-Heart penalty Spade trick [5♠, 7♠, 9♥] while Q♠ is still out (and NOT in trick):
+        // Both 10♠ and A♠ win the exact same 1-pt trick and nobody acts behind seat 4 -> MUST burn A♠ instead of stranding it!
+        const forcedPenaltySpade = makeHeartsView({
+          difficulty,
+          myHand: [card('spades', 10), card('spades', 14), card('clubs', 6)],
+          legalCards: [card('spades', 10), card('spades', 14)],
+          currentTrick: [
+            { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+            { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 7) },
+            { playerId: 'cpu-2', seatIndex: 2, card: card('hearts', 9) },
+          ],
+        });
+        expect(chooseHeartsCpuCard(forcedPenaltySpade, mulberry32(s * 41)).id).toBe('spades-14');
+      }
+    }
+
+    // 5. Master 4th-to-act capturing J♦ (-10) on clean Spade trick [5♠, J♦, 9♠] holding [A♠, 10♠] MUST burn A♠ (not strand A♠ behind 10♠)!
+    const jackSpadeCapture = makeHeartsView({
+      mode: 'jack_diamonds',
+      difficulty: 'master',
+      myHand: [card('spades', 10), card('spades', 14), card('clubs', 6)],
+      legalCards: [card('spades', 10), card('spades', 14)],
+      currentTrick: [
+        { playerId: 'human', seatIndex: 0, card: card('spades', 5) },
+        { playerId: 'cpu-1', seatIndex: 1, card: card('diamonds', 11) },
+        { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 9) },
+      ],
+    });
+    expect(chooseHeartsCpuCard(jackSpadeCapture, mulberry32(43)).id).toBe('spades-14');
+  });
+
+  it('Bug 2A & Bug 2B: Gin Rummy Relaxed never misses Knock/Gin to noise, preserves 30-pt King set when legalDeadwood is empty, and engine KNOCK_OR_GIN throws on forbidden justPickedDiscardId', () => {
+    // --- Bug 2A (Part 1): Relaxed never misses obvious Knock due to ±2.25 noise across 100 seeds! ---
+    // Melds: [3♠,3♥,3♦] + [6♣,7♣,8♣] + [9♦,10♦]? Wait: 8 cards melded + 3 deadwood = 11 cards!
+    // Melds: [3♠,3♥,3♦,3♣] (4 cards) + [6♣,7♣,8♣,9♣] (4 cards) + deadwood [K♥ (10), 8♦ (8), 2♠ (2)] = 11 cards!
+    // Discarding K♥ leaves 8+2=10 (<= 10 -> LEGAL KNOCK!); discarding 8♦ leaves 10+2=12 (> 10 -> MISSES KNOCK!).
+    const knockNoiseView: GinCpuPublicView = {
+      mode: 'standard',
+      difficulty: 'relaxed',
+      myPlayerId: 'cpu-1',
+      mascotId: 'clover',
+      myHand: [
+        card('spades', 3), card('hearts', 3), card('diamonds', 3), card('clubs', 3),
+        card('clubs', 6), card('clubs', 7), card('clubs', 8), card('clubs', 9),
+        card('hearts', 13), card('diamonds', 8), card('spades', 2),
+      ],
+      phase: 'discarding',
+      knockLimit: 10,
+      stockCount: 20,
+      discardPileHistory: [card('diamonds', 5)],
+      opponentPublicPickups: [],
+    };
+    for (let s = 1; s <= 100; s += 1) {
+      const act = chooseGinCpuAction(knockNoiseView, mulberry32(s * 7919));
+      expect(act).toEqual({
+        type: 'KNOCK_OR_GIN',
+        actorId: 'cpu-1',
+        discardCardId: 'hearts-13',
+      });
+    }
+
+    // --- Bug 2A (Part 2): Empty legalDeadwood (justPickedDiscardId is the ONLY deadwood card!) ---
+    // Melds: 3-card 30-pt King set [K♠, K♥, K♦] + 3-card [9♠, 9♥, 9♦] + 4-card run [2♠, 3♠, 4♠, 5♠] + justPickedDiscardId Q♣ (10 pts).
+    // With knockLimit = 5 (Oklahoma), NO knock exists -> MUST trim an expendable end of the 4-card run (2♠ or 5♠ -> 10 DW),
+    // NEVER shattering the 3-card 30-pt King set (which would leave 30 DW)!
+    const emptyLegalDwNoKnock: GinCpuPublicView = {
+      mode: 'oklahoma',
+      difficulty: 'relaxed',
+      myPlayerId: 'cpu-1',
+      mascotId: 'clover',
+      myHand: [
+        card('spades', 13), card('hearts', 13), card('diamonds', 13),
+        card('spades', 9), card('hearts', 9), card('diamonds', 9),
+        card('spades', 2), card('spades', 3), card('spades', 4), card('spades', 5),
+        card('clubs', 12), // justPickedDiscardId!
+      ],
+      justPickedDiscardId: 'clubs-12',
+      phase: 'discarding',
+      knockLimit: 5,
+      stockCount: 18,
+      discardPileHistory: [card('diamonds', 2)],
+      opponentPublicPickups: [],
+    };
+    for (let s = 1; s <= 40; s += 1) {
+      const act = chooseGinCpuAction(emptyLegalDwNoKnock, mulberry32(s * 101));
+      expect(act.type).toBe('DISCARD');
+      if (act.type === 'DISCARD') {
+        expect(['spades-2', 'spades-5']).toContain(act.cardId);
+      }
+    }
+
+    // Same empty legalDeadwood when knockLimit = 10 -> MUST knock by trimming 2♠ or 5♠ (10 DW <= 10)!
+    const emptyLegalDwCanKnock: GinCpuPublicView = {
+      ...emptyLegalDwNoKnock,
+      mode: 'standard',
+      knockLimit: 10,
+    };
+    const knockTrimAct = chooseGinCpuAction(emptyLegalDwCanKnock, mulberry32(7));
+    expect(knockTrimAct.type).toBe('KNOCK_OR_GIN');
+    if (knockTrimAct.type === 'KNOCK_OR_GIN') {
+      expect(['spades-2', 'spades-5']).toContain(knockTrimAct.discardCardId);
+    }
+
+    // --- Bug 2B: Pure Engine KNOCK_OR_GIN throws explicit Error when discardCardId === justPickedDiscardId ---
+    const ginSt = createInitialGinRummyState({
+      mode: 'standard',
+      opponent: 'vesper',
+      difficulty: 'club',
+      targetMode: 'standard',
+      seed: 2201,
+    });
+    const allDeck = createStandardDeck();
+    const hand11 = [
+      card('spades', 9), card('spades', 10), card('spades', 11),
+      card('hearts', 3), card('diamonds', 3), card('clubs', 3),
+      card('hearts', 4), card('diamonds', 4), card('clubs', 4),
+      card('diamonds', 13), // legal knock discard!
+      card('clubs', 13),    // justPickedDiscardId (FORBIDDEN immediate re-discard!)
+    ];
+    const opp10 = [
+      card('clubs', 14), card('clubs', 2), card('clubs', 5),
+      card('diamonds', 5), card('diamonds', 6), card('diamonds', 7),
+      card('spades', 2), card('spades', 5), card('hearts', 6), card('hearts', 8),
+    ];
+    const used = new Set([...hand11, ...opp10].map((c) => c.id));
+    const rem = allDeck.filter((c) => !used.has(c.id));
+    ginSt.players[0].hand = hand11;
+    ginSt.players[1].hand = opp10;
+    ginSt.discardPile = [rem[0]];
+    ginSt.stock = rem.slice(1);
+    ginSt.phase = 'discarding';
+    ginSt.activePlayerIndex = 0;
+    ginSt.firstUpcardPhase = undefined;
+    ginSt.justPickedDiscardId = 'clubs-13';
+    assertStrictDeckInvariants(collectGinCards(ginSt), 'bug2b-init');
+
+    // Explicit forbidden discardCardId MUST throw (NOT silently substitute diamonds-13!)
+    expect(() =>
+      applyGinRummyAction(ginSt, {
+        type: 'KNOCK_OR_GIN',
+        actorId: 'human',
+        discardCardId: 'clubs-13',
+      }),
+    ).toThrow(/justPickedDiscardId|re-discard|discard pile|Illegal KNOCK_OR_GIN/i);
+
+    // Also throws even when NO other card can knock (eval11.canKnock === false)!
+    const onlyForbiddenKnocks = structuredClone(ginSt);
+    onlyForbiddenKnocks.knockLimit = 5;
+    onlyForbiddenKnocks.players[0].hand = [
+      card('spades', 9), card('spades', 10), card('spades', 11),
+      card('hearts', 3), card('diamonds', 3), card('clubs', 3),
+      card('hearts', 4), card('diamonds', 4), card('clubs', 4),
+      card('diamonds', 2), // 2 pts
+      card('clubs', 13),   // 10 pts, justPickedDiscardId -> discarding diamonds-2 leaves 10 (> 5) so canKnock=false!
+    ];
+    expect(() =>
+      applyGinRummyAction(onlyForbiddenKnocks, {
+        type: 'KNOCK_OR_GIN',
+        actorId: 'human',
+        discardCardId: 'clubs-13',
+      }),
+    ).toThrow(/re-discard|discard pile|Illegal KNOCK_OR_GIN/i);
+
+    // Legal explicit discardCardId ('diamonds-13') AND omitted discardCardId both still work cleanly!
+    const legalRes = applyGinRummyAction(ginSt, {
+      type: 'KNOCK_OR_GIN',
+      actorId: 'human',
+      discardCardId: 'diamonds-13',
+    });
+    expect(legalRes.phase).toBe('hand_over');
+    expect(legalRes.discardPile[legalRes.discardPile.length - 1].id).toBe('diamonds-13');
+    assertGinCardConservation52(legalRes);
+  });
+
+  it('Bug 3A, 3B & 3C: Tactical War Club protects Aces/Kings on routine skirmishes across all mascots, while Master & computeWarHint always slam highest card on final round or 1-card killshot', () => {
+    // --- Bug 3A: Club AI NEVER throws Aces/Kings (rank >= 13) on routine potCount === 0 skirmishes when holding < 13 ---
+    const routineBase: WarCpuPublicView = {
+      mode: 'tactical',
+      difficulty: 'club',
+      roundNumber: 5,
+      maxRounds: 120,
+      phase: 'awaiting_play',
+      warDepth: 0,
+      potCount: 0,
+      myReserve: [card('clubs', 4), card('hearts', 11), card('spades', 14)],
+      myTotalCards: 26,
+      opponentTotalCards: 26,
+      seenPublicRanks: [],
+    };
+    for (const mascotId of ALL_TEN_MASCOTS) {
+      for (let s = 1; s <= 40; s += 1) {
+        // Holding Ace + lower cards -> NEVER plays Ace!
+        const pickA = chooseWarCpuCard({ ...routineBase, mascotId }, mulberry32(s * 17));
+        expect(pickA.rank, `${mascotId} threw away Ace on routine skirmish!`).toBeLessThan(13);
+
+        // Holding King + lower cards -> NEVER plays King!
+        const pickK = chooseWarCpuCard(
+          {
+            ...routineBase,
+            mascotId,
+            myReserve: [card('clubs', 4), card('hearts', 9), card('spades', 13)],
+          },
+          mulberry32(s * 19),
+        );
+        expect(pickK.rank, `${mascotId} threw away King on routine skirmish!`).toBeLessThan(13);
+
+        // Holding BOTH King & Ace + one low card -> protects BOTH champions by playing 4♣!
+        const pickKA = chooseWarCpuCard(
+          {
+            ...routineBase,
+            mascotId,
+            myReserve: [card('clubs', 4), card('hearts', 13), card('spades', 14)],
+          },
+          mulberry32(s * 23),
+        );
+        expect(pickKA.id, `${mascotId} threw away K/A while holding 4♣!`).toBe('clubs-4');
+      }
+    }
+
+    // Distinct mascot flavor preserved on non-Ace/King cards ([3♣, 8♦, Q♠]): flashy/impatient lead Q♠ more often than Aldous!
+    let flashyQueens = 0;
+    let aldousQueens = 0;
+    const nonChampView: WarCpuPublicView = {
+      ...routineBase,
+      myReserve: [card('clubs', 3), card('diamonds', 8), card('spades', 12)],
+    };
+    for (let s = 1; s <= 120; s += 1) {
+      if (chooseWarCpuCard({ ...nonChampView, mascotId: 'pip' }, mulberry32(s * 31)).rank === 12) {
+        flashyQueens += 1;
+      }
+      if (chooseWarCpuCard({ ...nonChampView, mascotId: 'aldous' }, mulberry32(s * 31)).rank === 12) {
+        aldousQueens += 1;
+      }
+    }
+    expect(flashyQueens).toBeGreaterThan(aldousQueens + 15);
+
+    // --- Bug 3B: Master Tactical War AI slams highest card (A♠) on final round OR 1-card killshot (NEVER scouts 2♣!) ---
+    const finalRoundMasterView: WarCpuPublicView = {
+      mode: 'tactical',
+      difficulty: 'master',
+      mascotId: 'vesper',
+      roundNumber: 120,
+      maxRounds: 120,
+      phase: 'awaiting_play',
+      warDepth: 0,
+      potCount: 0,
+      myReserve: [card('clubs', 2), card('diamonds', 6), card('spades', 14)],
+      myTotalCards: 26,
+      opponentTotalCards: 26,
+      seenPublicRanks: [],
+    };
+    expect(chooseWarCpuCard(finalRoundMasterView, mulberry32(1)).id).toBe('spades-14');
+    // Sudden-death round 121 (> maxRounds) -> also A♠!
+    expect(chooseWarCpuCard({ ...finalRoundMasterView, roundNumber: 121 }, mulberry32(2)).id).toBe('spades-14');
+    // 1-card killshot early in match (round 15, opponentTotalCards === 1) -> A♠!
+    expect(
+      chooseWarCpuCard(
+        { ...finalRoundMasterView, roundNumber: 15, opponentTotalCards: 1 },
+        mulberry32(3),
+      ).id,
+    ).toBe('spades-14');
+
+    // --- Bug 3C: computeWarHint recommends highest card (A♠) on final round OR 1-card killshot (NEVER scouts 2♣!) ---
+    const warHintState = createInitialWarState({
+      mode: 'tactical',
+      opponent: 'vesper',
+      difficulty: 'master',
+      seed: 3301,
+    });
+    warHintState.phase = 'awaiting_play';
+    warHintState.pot = [];
+    warHintState.players[0].reserve = [card('clubs', 2), card('diamonds', 6), card('spades', 14)];
+
+    // Final round (roundNumber === maxRounds) -> recommends A♠!
+    const finalRoundState = structuredClone(warHintState);
+    finalRoundState.roundNumber = finalRoundState.maxRounds;
+    expect(toWarCpuPublicView(finalRoundState).maxRounds).toBe(finalRoundState.maxRounds);
+    const finalHint = computeWarHint(finalRoundState);
+    expect(finalHint.card.id).toBe('spades-14');
+    expect(finalHint.reason).toContain('A♠');
+
+    // 1-card killshot (CPU has only 1 total card left!) -> recommends A♠!
+    const killshotState = structuredClone(warHintState);
+    killshotState.roundNumber = 12;
+    killshotState.players[1].reserve = [card('hearts', 5)];
+    killshotState.players[1].drawDeck = [];
+    killshotState.players[1].spoils = [];
+    const killHint = computeWarHint(killshotState);
+    expect(killHint.card.id).toBe('spades-14');
+    expect(killHint.reason).toContain('A♠');
+
+    // --- Simultaneous-duel opponentTotalCards accuracy in playWarDuelStep ---
+    // When Human has 2 total cards left on a routine round (potCount === 0), Club CPU MUST see opponentTotalCards === 2
+    // (NOT 1 due to premature splice!) and protect its Ace (play < 13); when Human truly has 1 card left, CPU slams A♠!
+    const allWar52 = createStandardDeck();
+    const twoCardHuman = [card('clubs', 5), card('diamonds', 9)];
+    const threeCardCpu = [card('clubs', 4), card('hearts', 11), card('spades', 14)];
+    const usedWar = new Set([...twoCardHuman, ...threeCardCpu].map((c) => c.id));
+    const remWar = allWar52.filter((c) => !usedWar.has(c.id));
+
+    const twoCardState = createInitialWarState({
+      mode: 'tactical',
+      opponent: 'barnaby',
+      difficulty: 'club',
+      seed: 3305,
+    });
+    twoCardState.roundNumber = 15;
+    twoCardState.phase = 'awaiting_play';
+    twoCardState.pot = [];
+    twoCardState.players[0].reserve = [...twoCardHuman];
+    twoCardState.players[0].drawDeck = [];
+    twoCardState.players[0].spoils = [];
+    twoCardState.players[1].reserve = [...threeCardCpu];
+    twoCardState.players[1].drawDeck = [...remWar];
+    twoCardState.players[1].spoils = [];
+    assertWarCardConservation52(twoCardState);
+
+    const afterTwoCardStep = playWarDuelStep(twoCardState, 'clubs-5');
+    assertWarCardConservation52(afterTwoCardStep);
+    expect(afterTwoCardStep.lastDuel?.cpuCard.rank).toBeLessThan(13); // Did NOT falsely fire A♠ on a 2-card opponent!
+
+    // Now with Human truly on 1 final card left -> Master & Club BOTH slam A♠ for the killshot!
+    for (const diff of ['master', 'club'] as const) {
+      const oneCardState = structuredClone(twoCardState);
+      oneCardState.config.difficulty = diff;
+      oneCardState.players[0].reserve = [card('clubs', 5)];
+      oneCardState.players[1].drawDeck = [...remWar, card('diamonds', 9)];
+      assertWarCardConservation52(oneCardState);
+      const afterOneCardStep = playWarDuelStep(oneCardState, 'clubs-5');
+      assertWarCardConservation52(afterOneCardStep);
+      expect(afterOneCardStep.lastDuel?.cpuCard.id).toBe('spades-14');
+      expect(afterOneCardStep.phase).toBe('match_over');
+    }
+  });
+});
+
+// ============================================================================
+// 10. CYCLE 2 REBUILD — CRAZY EIGHTS WILD FLAG, GO FISH NEGATIVE MEMORY & GRAMMAR
+// ============================================================================
+describe('10. Cycle 2 Rebuild — Crazy Eights isWildSuitDeclared, Go Fish Negative Memory Realism & Second-Person Grammar Sweep', () => {
+  it('sets Crazy Eights isWildSuitDeclared strictly on Wild 8 plays/suit calls and resets immediately on any normal non-8 play (including rank match K♣ -> K♦)', () => {
+    const base = createInitialCrazyEightsState(
+      {
+        mode: 'countdown_club',
+        playerCount: 2,
+        opponents: ['vesper'],
+        difficulty: 'club',
+        targetMode: 'quick',
+        seed: 7101,
+      },
+      'You',
+    );
+    expect(base.isWildSuitDeclared).toBe(false);
+
+    // Prepare controlled deterministic hands so we can test Wild 8 (direct & 2-step Compass), DRAW, rank-match K♣ -> K♦, and START_NEXT_HAND
+    const st = structuredClone(base);
+    st.activePlayerIndex = 0;
+    st.phase = 'playing';
+    st.discardPile = [card('clubs', 13)]; // K♣ on felt
+    st.activeSuit = 'clubs';
+    st.isWildSuitDeclared = false;
+    st.players[0].hand = [card('spades', 8), card('diamonds', 13), card('hearts', 4)];
+    st.players[1].hand = [card('clubs', 13), card('hearts', 13), card('spades', 7)];
+    // Swap duplicate K♣ in cpu hand to Q♣ so hand is clean
+    st.players[1].hand[0] = card('clubs', 12);
+
+    // 1. Human plays Wild 8♠ without chosenSuit -> enters choosing_wild_suit; suit is NOT declared yet!
+    const choosing = applyCrazyEightsAction(st, {
+      type: 'PLAY_CARD',
+      actorId: 'human',
+      cardId: 'spades-8',
+    });
+    expect(choosing.phase).toBe('choosing_wild_suit');
+    expect(choosing.isWildSuitDeclared).toBe(false);
+
+    // 2. Human calls Hearts via CHOOSE_WILD_SUIT -> activeSuit === 'hearts', isWildSuitDeclared === true
+    const afterWild = applyCrazyEightsAction(choosing, {
+      type: 'CHOOSE_WILD_SUIT',
+      actorId: 'human',
+      suit: 'hearts',
+    });
+    expect(afterWild.phase).toBe('playing');
+    expect(afterWild.activeSuit).toBe('hearts');
+    expect(afterWild.isWildSuitDeclared).toBe(true);
+
+    // 2b. Playing a second Wild 8 on top of a declared Wild 8 clears isWildSuitDeclared while choosing the new suit!
+    const chainedWildState = structuredClone(afterWild);
+    chainedWildState.activePlayerIndex = 0;
+    chainedWildState.players[0].hand = [card('diamonds', 8), card('clubs', 5)];
+    const chainedChoosing = applyCrazyEightsAction(chainedWildState, {
+      type: 'PLAY_CARD',
+      actorId: 'human',
+      cardId: 'diamonds-8',
+    });
+    expect(chainedChoosing.phase).toBe('choosing_wild_suit');
+    expect(chainedChoosing.isWildSuitDeclared).toBe(false);
+
+    // 3. CPU plays normal non-8 match (K♥ matching wild-called Hearts!) -> isWildSuitDeclared resets IMMEDIATELY to false!
+    const afterNormalSuitMatch = applyCrazyEightsAction(afterWild, {
+      type: 'PLAY_CARD',
+      actorId: 'cpu-1',
+      cardId: 'hearts-13',
+    });
+    expect(afterNormalSuitMatch.activeSuit).toBe('hearts');
+    expect(afterNormalSuitMatch.isWildSuitDeclared).toBe(false);
+
+    // 4. Human plays normal rank match (K♦ on K♥, changing suit WITHOUT a Wild 8!) -> isWildSuitDeclared MUST stay false!
+    const afterRankMatch = applyCrazyEightsAction(afterNormalSuitMatch, {
+      type: 'PLAY_CARD',
+      actorId: 'human',
+      cardId: 'diamonds-13',
+    });
+    expect(afterRankMatch.activeSuit).toBe('diamonds');
+    expect(afterRankMatch.isWildSuitDeclared).toBe(false);
+
+    // 5. Direct CPU PLAY_CARD with Wild 8 + chosenSuit sets isWildSuitDeclared === true, then next normal non-8 rank match resets it to false!
+    const directWildState = structuredClone(st);
+    directWildState.activePlayerIndex = 1;
+    directWildState.players[1].hand = [card('hearts', 8), card('spades', 5)];
+    directWildState.players[0].hand = [card('clubs', 13), card('diamonds', 13), card('clubs', 6)];
+    const afterCpuWild = applyCrazyEightsAction(directWildState, {
+      type: 'PLAY_CARD',
+      actorId: 'cpu-1',
+      cardId: 'hearts-8',
+      chosenSuit: 'clubs',
+    });
+    expect(afterCpuWild.activeSuit).toBe('clubs');
+    expect(afterCpuWild.isWildSuitDeclared).toBe(true);
+
+    // Human plays normal K♣ (matching clubs) -> resets false
+    const afterHumanClubs = applyCrazyEightsAction(afterCpuWild, {
+      type: 'PLAY_CARD',
+      actorId: 'human',
+      cardId: 'clubs-13',
+    });
+    expect(afterHumanClubs.isWildSuitDeclared).toBe(false);
+
+    // Now test START_NEXT_HAND resets isWildSuitDeclared to false even if previous hand ended on a Wild 8!
+    const handOverWild = structuredClone(afterCpuWild);
+    handOverWild.phase = 'hand_over';
+    handOverWild.isWildSuitDeclared = true;
+    const nextHand = applyCrazyEightsAction(handOverWild, { type: 'START_NEXT_HAND' });
+    expect(nextHand.isWildSuitDeclared).toBe(false);
+  });
+
+  it('prevents Go Fish Club & Master AI (especially Cleo vesper) from re-asking freshly denied OR freshly emptied (target, rank) with drawsSince === 0 across own asks AND third-party asks', () => {
+    for (const difficulty of ['club', 'master'] as const) {
+      // Scenario A: Own ask_miss (Cleo asked Human for Kings -> Go Fish!) + drawsSince === 0
+      // Scenario B: Own ask_hit (Cleo asked Human for Kings -> Human handed over all Kings!) + drawsSince === 0
+      for (const askKind of ['ask_miss', 'ask_hit'] as const) {
+        const st = createInitialGameState(
+          {
+            rulePreset: 'club',
+            playerCount: 2,
+            opponents: ['vesper'],
+            difficulty,
+            targetMode: 'standard',
+            autoPond: true,
+            worldId: 'park_bench',
+            deckId: 'hoyle_heritage',
+            jumboIndex: true,
+            seed: 7201,
+          },
+          'You',
+        );
+        st.turnNumber = 4;
+        st.players[0].score = 120; // Human is score leader (triggers vesper leader bonus!)
+        st.players[0].hand = [card('clubs', 3), card('diamonds', 4), card('hearts', 5), card('spades', 6)];
+        // Cleo holds a pair of Kings (high Trio hitGain + royal bias!) AND one low untested 3♠
+        st.players[1].hand = [card('spades', 13), card('hearts', 13), card('spades', 3)];
+        st.history = [
+          {
+            seq: 10,
+            handNumber: 1,
+            turnNumber: 3,
+            actorId: 'cpu-1',
+            actorName: 'Cleo',
+            kind: askKind,
+            targetId: 'human',
+            rank: 13,
+            cardsCount: askKind === 'ask_hit' ? 1 : 0,
+            pointsDelta: 0,
+            message:
+              askKind === 'ask_hit'
+                ? 'Cleo asked You for Kings and caught 1!'
+                : 'Cleo asked You for Kings — Go Fish!',
+            replaySnapshot: {
+              pondCount: 24,
+              scores: { human: 120, 'cpu-1': 0 },
+              handSizes: { human: 4, 'cpu-1': 3 },
+              meldsTotal: 0,
+            },
+          },
+        ];
+
+        const view = toCpuPublicView(st, 'cpu-1', 0);
+        const mem = updateCpuMemory(createCpuMemory('cpu-1', difficulty, 1), view);
+        expect(mem.eliminatedRanks.human?.[13]).toBe(3);
+        expect(mem.drawsSinceElimination?.human?.[13]).toBe(0);
+
+        const cands = evaluatePublicAskCandidates(view, mem);
+        const kingCand = cands.find((x) => x.targetId === 'human' && x.rank === 13)!;
+        const threeCand = cands.find((x) => x.targetId === 'human' && x.rank === 3)!;
+        expect(threeCand.expectedPoints).toBeGreaterThan(kingCand.expectedPoints);
+
+        // Across 60 distinct RNG seeds (testing Club variance & Vesper early probe!), Cleo NEVER re-asks Kings!
+        for (let seed = 1; seed <= 60; seed += 1) {
+          const act = chooseCpuAction(view, mem, mulberry32(seed * 37));
+          expect(act.type).toBe('ASK');
+          if (act.type === 'ASK') {
+            expect(act.rank).toBe(3);
+            expect(act.rank).not.toBe(13);
+          }
+        }
+      }
+
+      // Scenario C: Third-party ask_miss AND third-party ask_hit in 3P!
+      // Gus (cpu-1) emptied/denied Human's Kings -> Cleo (cpu-2, vesper) NEVER asks Human for Kings while drawsSince === 0!
+      for (const thirdPartyKind of ['ask_miss', 'ask_hit'] as const) {
+        const st3 = createInitialGameState(
+          {
+            rulePreset: 'club',
+            playerCount: 3,
+            opponents: ['barnaby', 'vesper'],
+            difficulty,
+            targetMode: 'standard',
+            autoPond: true,
+            worldId: 'park_bench',
+            deckId: 'hoyle_heritage',
+            jumboIndex: true,
+            seed: 7205,
+          },
+          'You',
+        );
+        st3.turnNumber = 4;
+        st3.players[0].score = 150; // Human leads (triggers vesper leader bonus!)
+        st3.players[1].score = 20;
+        st3.players[0].hand = [card('clubs', 4), card('diamonds', 5), card('hearts', 6)];
+        st3.players[1].hand = [card('clubs', 7), card('diamonds', 8), card('hearts', 9)];
+        // Cleo holds pair of Kings + untested 2♠
+        st3.players[2].hand = [card('spades', 13), card('hearts', 13), card('spades', 2)];
+        st3.history = [
+          {
+            seq: 12,
+            handNumber: 1,
+            turnNumber: 3,
+            actorId: 'cpu-1',
+            actorName: 'Gus',
+            kind: thirdPartyKind,
+            targetId: 'human',
+            rank: 13,
+            cardsCount: thirdPartyKind === 'ask_hit' ? 1 : 0,
+            pointsDelta: 0,
+            message:
+              thirdPartyKind === 'ask_hit'
+                ? 'Gus asked You for Kings and caught 1!'
+                : 'Gus asked You for Kings — Go Fish!',
+            replaySnapshot: {
+              pondCount: 22,
+              scores: { human: 150, 'cpu-1': 20, 'cpu-2': 0 },
+              handSizes: { human: 3, 'cpu-1': 3, 'cpu-2': 3 },
+              meldsTotal: 0,
+            },
+          },
+        ];
+
+        const cleoView = toCpuPublicView(st3, 'cpu-2', 0);
+        const cleoMem = updateCpuMemory(createCpuMemory('cpu-2', difficulty, 1), cleoView);
+        expect(cleoMem.eliminatedRanks.human?.[13]).toBe(3);
+        expect(cleoMem.drawsSinceElimination?.human?.[13]).toBe(0);
+
+        for (let seed = 1; seed <= 60; seed += 1) {
+          const act = chooseCpuAction(cleoView, cleoMem, mulberry32(seed * 53));
+          expect(act.type).toBe('ASK');
+          if (act.type === 'ASK') {
+            expect(act.targetId === 'human' && act.rank === 13).toBe(false);
+          }
+        }
+      }
+
+      // Scenario D: Club variance / Vesper deceptive probe NEVER jumps onto a drawsSince===0 eliminated candidates[1]
+      // even when Pond > 12 and turnNumber <= 5!
+      const probeSt = createInitialGameState(
+        {
+          rulePreset: 'club',
+          playerCount: 2,
+          opponents: ['vesper'],
+          difficulty,
+          targetMode: 'standard',
+          autoPond: true,
+          worldId: 'park_bench',
+          deckId: 'hoyle_heritage',
+          jumboIndex: true,
+          seed: 7209,
+        },
+        'You',
+      );
+      probeSt.turnNumber = 2;
+      probeSt.players[0].hand = [card('clubs', 5), card('diamonds', 6), card('hearts', 7), card('spades', 8)];
+      probeSt.players[1].hand = [card('spades', 2), card('clubs', 14)]; // Untested 2 vs eliminated Ace
+      probeSt.history = [
+        {
+          seq: 5,
+          handNumber: 1,
+          turnNumber: 1,
+          actorId: 'cpu-1',
+          actorName: 'Cleo',
+          kind: 'ask_miss',
+          targetId: 'human',
+          rank: 14,
+          pointsDelta: 0,
+          message: 'Cleo asked You for Aces — Go Fish!',
+          replaySnapshot: {
+            pondCount: 26,
+            scores: { human: 0, 'cpu-1': 0 },
+            handSizes: { human: 4, 'cpu-1': 2 },
+            meldsTotal: 0,
+          },
+        },
+      ];
+      const probeView = toCpuPublicView(probeSt, 'cpu-1', 0);
+      const probeMem = updateCpuMemory(createCpuMemory('cpu-1', difficulty, 1), probeView);
+      for (let seed = 1; seed <= 100; seed += 1) {
+        const act = chooseCpuAction(probeView, probeMem, mulberry32(seed * 97));
+        expect(act.type).toBe('ASK');
+        if (act.type === 'ASK') {
+          expect(act.rank).toBe(2);
+        }
+      }
+
+      // Scenario E: Anti-nag regression — once Human draws >= 3 cards OR publicly reveals the rank after Cleo's own ask,
+      // pruned memory (drawsSinceElimination === undefined) MUST NOT coalesce to 0 and apply a bogus -45 penalty!
+      const staleNagSt = structuredClone(probeSt);
+      staleNagSt.turnNumber = 18; // Beyond Club/Master memory cutoff so eliminatedRanks prunes cleanly
+      staleNagSt.players[0].hand = [card('spades', 14), card('hearts', 14), card('diamonds', 5), card('clubs', 6)];
+      staleNagSt.players[1].hand = [card('clubs', 14), card('diamonds', 14), card('spades', 2)]; // Pair of Aces vs single 2
+      staleNagSt.history = [
+        {
+          seq: 5,
+          handNumber: 1,
+          turnNumber: 1,
+          actorId: 'cpu-1',
+          actorName: 'Cleo',
+          kind: 'ask_miss',
+          targetId: 'human',
+          rank: 14,
+          pointsDelta: 0,
+          message: 'Cleo asked You for Aces — Go Fish!',
+          replaySnapshot: {
+            pondCount: 26,
+            scores: { human: 0, 'cpu-1': 0 },
+            handSizes: { human: 4, 'cpu-1': 3 },
+            meldsTotal: 0,
+          },
+        },
+        {
+          seq: 6,
+          handNumber: 1,
+          turnNumber: 2,
+          actorId: 'human',
+          actorName: 'You',
+          kind: 'refill',
+          cardsCount: 3,
+          pointsDelta: 0,
+          message: 'You refilled 3 cards from the Pond',
+          replaySnapshot: {
+            pondCount: 23,
+            scores: { human: 0, 'cpu-1': 0 },
+            handSizes: { human: 4, 'cpu-1': 3 },
+            meldsTotal: 0,
+          },
+        },
+      ];
+      const staleView = toCpuPublicView(staleNagSt, 'cpu-1', 0);
+      const staleMem = updateCpuMemory(createCpuMemory('cpu-1', difficulty, 1), staleView);
+      expect(staleMem.drawsSinceElimination?.human?.[14]).toBeUndefined();
+      const staleCands = evaluatePublicAskCandidates(staleView, staleMem);
+      const staleAceCand = staleCands.find((x) => x.targetId === 'human' && x.rank === 14)!;
+      expect(staleAceCand.expectedPoints).toBeGreaterThan(0);
+    }
+  });
+
+  it('produces zero "You takes" / "You draws" / "You reaches" grammar bugs across Hearts, Go Fish, and Crazy Eights when Human is named "You"', () => {
+    // 1. Hearts — Old Moon Survival AND Standard Moon Shot when Human ("You") holds J♦!
+    const allHearts = createStandardDeck().filter((c) => c.suit === 'hearts');
+    const qSpades = card('spades', 12);
+    const jDiamonds = card('diamonds', 11);
+
+    // (a) Old Moon Survival: Cleo (cpu-1) shoots the Moon (26 raw pts), Human ("You") holds J♦ (-10).
+    //     Set scores so New Moon (+26 to rivals) hits ceiling (50) and leaves Human strictly lower than Cleo -> triggers Old Moon (-26 to Cleo)!
+    const oldMoonBase = createInitialHeartsState(
+      {
+        mode: 'jack_diamonds',
+        opponents: ['vesper', 'barnaby', 'pip'],
+        difficulty: 'club',
+        targetMode: 'quick', // threshold = 50
+        seed: 7301,
+      },
+      'You',
+    );
+    oldMoonBase.phase = 'playing';
+    oldMoonBase.trickNumber = 13;
+    oldMoonBase.heartsBroken = true;
+    oldMoonBase.currentTrick = [
+      { playerId: 'cpu-1', seatIndex: 1, card: card('hearts', 14) },
+      { playerId: 'cpu-2', seatIndex: 2, card: card('clubs', 2) },
+      { playerId: 'cpu-3', seatIndex: 3, card: card('clubs', 3) },
+    ];
+    oldMoonBase.activePlayerIndex = 0;
+    oldMoonBase.players[0].hand = [card('clubs', 4)];
+    oldMoonBase.players[1].hand = [];
+    oldMoonBase.players[2].hand = [];
+    oldMoonBase.players[3].hand = [];
+    // Cleo already has all 12 other Hearts + Q♠ captured; A♥ in current trick completes her 26-pt Moon!
+    oldMoonBase.players[1].capturedCards = [...allHearts.filter((c) => c.rank !== 14), qSpades];
+    oldMoonBase.players[0].capturedCards = [jDiamonds];
+    oldMoonBase.players[2].capturedCards = [];
+    oldMoonBase.players[3].capturedCards = [];
+    // Scores: Cleo=45, You=20 (New Moon would put You at 20+26-10=36 < 45 & cpu-2 at 30+26=56 >= 50 -> triggers Old Moon Survival!)
+    oldMoonBase.players[0].totalScore = 20;
+    oldMoonBase.players[1].totalScore = 45;
+    oldMoonBase.players[2].totalScore = 30;
+    oldMoonBase.players[3].totalScore = 30;
+
+    const afterOldMoon = applyHeartsAction(oldMoonBase, {
+      type: 'PLAY_CARD',
+      actorId: 'human',
+      cardId: 'clubs-4',
+    });
+    const oldMoonEvent = afterOldMoon.history.find((h) => h.kind === 'shoot_moon');
+    expect(oldMoonEvent).toBeDefined();
+    expect(oldMoonEvent!.message).toContain('; You take -10 (J♦)');
+    expect(oldMoonEvent!.message).not.toMatch(/\bYou takes\b/i);
+
+    // (b) Standard Moon Shot (non-Old-Moon): Cleo=0, You=0, rivals=0 -> Cleo shoots Moon while You hold J♦ (+16)!
+    const stdMoonBase = structuredClone(oldMoonBase);
+    stdMoonBase.players.forEach((p) => {
+      p.totalScore = 0;
+    });
+    const afterStdMoon = applyHeartsAction(stdMoonBase, {
+      type: 'PLAY_CARD',
+      actorId: 'human',
+      cardId: 'clubs-4',
+    });
+    const stdMoonEvent = afterStdMoon.history.find((h) => h.kind === 'shoot_moon');
+    expect(stdMoonEvent).toBeDefined();
+    expect(stdMoonEvent!.message).toContain('You take +16 with J♦ -10 bonus');
+    expect(stdMoonEvent!.message).not.toMatch(/\bYou takes\b/i);
+
+    // 2. Go Fish — HUMAN_REPLY_ASK miss detail conjugates asker.name cleanly (both "You" and CPU names!)
+    const gfBase = createInitialGameState(
+      {
+        rulePreset: 'club',
+        playerCount: 2,
+        opponents: ['vesper'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        autoPond: true,
+        interactiveHuman: true,
+        worldId: 'park_bench',
+        deckId: 'hoyle_heritage',
+        jumboIndex: true,
+        seed: 7305,
+      },
+      'You',
+    );
+    // Test with asker named "You" (hook miss AND regular miss) to verify conjugateSubject eliminates "You draws" / "You reaches"
+    const gfHookMissYou = structuredClone(gfBase);
+    gfHookMissYou.phase = 'awaiting_human_reply';
+    gfHookMissYou.players[0].hand = [card('clubs', 5)];
+    gfHookMissYou.players[1].name = 'You';
+    gfHookMissYou.players[1].hand = [card('spades', 9)];
+    gfHookMissYou.pendingHumanReply = {
+      askerId: 'cpu-1',
+      askerName: 'You',
+      rank: 9,
+      callHook: true,
+    };
+    const afterGfHookYou = applyGoFishAction(gfHookMissYou, { type: 'HUMAN_REPLY_ASK' });
+    expect(afterGfHookYou.bannerDetail).toContain('You draw from the Pond');
+    expect(afterGfHookYou.bannerDetail).not.toMatch(/\bYou draws\b/i);
+
+    const gfPlainMissYou = structuredClone(gfHookMissYou);
+    gfPlainMissYou.pendingHumanReply = {
+      askerId: 'cpu-1',
+      askerName: 'You',
+      rank: 9,
+      callHook: false,
+    };
+    const afterGfPlainYou = applyGoFishAction(gfPlainMissYou, { type: 'HUMAN_REPLY_ASK' });
+    expect(afterGfPlainYou.bannerDetail).toContain('You reach into the Pond');
+    expect(afterGfPlainYou.bannerDetail).not.toMatch(/\bYou reaches\b/i);
+
+    // Verify normal third-person rival ("Cleo") still conjugates to "Cleo draws" / "Cleo reaches"
+    const gfHookMissCleo = structuredClone(gfHookMissYou);
+    gfHookMissCleo.players[1].name = 'Cleo';
+    gfHookMissCleo.pendingHumanReply = {
+      askerId: 'cpu-1',
+      askerName: 'Cleo',
+      rank: 9,
+      callHook: true,
+    };
+    const afterGfHookCleo = applyGoFishAction(gfHookMissCleo, { type: 'HUMAN_REPLY_ASK' });
+    expect(afterGfHookCleo.bannerDetail).toContain('Cleo draws from the Pond');
+
+    // 3. Crazy Eights Classic — no-match draw detail conjugates actor.name cleanly (zero "You draws")
+    const c8Classic = createInitialCrazyEightsState(
+      {
+        mode: 'classic',
+        playerCount: 2,
+        opponents: ['vesper'],
+        difficulty: 'club',
+        targetMode: 'quick',
+        seed: 7309,
+      },
+      'You',
+    );
+    c8Classic.activePlayerIndex = 1;
+    c8Classic.phase = 'playing';
+    c8Classic.discardPile = [card('spades', 13)];
+    c8Classic.activeSuit = 'spades';
+    c8Classic.players[1].name = 'You';
+    c8Classic.players[1].hand = [card('hearts', 4)];
+    c8Classic.stock = [card('diamonds', 3), card('clubs', 5)]; // pop() yields clubs-5 (non-match!)
+    const afterC8DrawYou = applyCrazyEightsAction(c8Classic, { type: 'DRAW', actorId: 'cpu-1' });
+    expect(afterC8DrawYou.detail).toBe('You draw again hunting a matching card.');
+    expect(afterC8DrawYou.detail).not.toMatch(/\bYou draws\b/i);
+
+    const c8ClassicCleo = structuredClone(c8Classic);
+    c8ClassicCleo.players[1].name = 'Cleo';
+    const afterC8DrawCleo = applyCrazyEightsAction(c8ClassicCleo, { type: 'DRAW', actorId: 'cpu-1' });
+    expect(afterC8DrawCleo.detail).toBe('Cleo draws again hunting a matching card.');
+
+    // 4. Hearts CONFIRM_PASS with lowercase "you" conjugates both "hold" and "lead" cleanly!
+    const heartsPassLower = createInitialHeartsState(
+      {
+        mode: 'classic',
+        opponents: ['vesper', 'barnaby', 'pip'],
+        difficulty: 'club',
+        targetMode: 'quick',
+        seed: 7311,
+      },
+      'you',
+    );
+    heartsPassLower.phase = 'passing';
+    heartsPassLower.passDirection = 'left';
+    // Give Human ("you") 2♣ and keep it unpassed so Human leads Trick 1
+    const twoClubs = card('clubs', 2);
+    for (const p of heartsPassLower.players) {
+      const ix = p.hand.findIndex((c) => c.id === 'clubs-2');
+      if (ix >= 0) p.hand.splice(ix, 1);
+    }
+    heartsPassLower.players[0].hand.push(twoClubs);
+    const threeToPass = heartsPassLower.players[0].hand.filter((c) => c.id !== 'clubs-2').slice(0, 3);
+    heartsPassLower.selectedPassCardIds = threeToPass.map((c) => c.id);
+    const afterLowerPass = applyHeartsAction(heartsPassLower, { type: 'CONFIRM_PASS' });
+    const passEv = afterLowerPass.history.find((h) => h.kind === 'pass_cards');
+    expect(passEv?.message).toContain('you hold 2♣ and lead Trick 1!');
+    expect(passEv?.message).not.toMatch(/\byou leads\b/i);
+  });
 });

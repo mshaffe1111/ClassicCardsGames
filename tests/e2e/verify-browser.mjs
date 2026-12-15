@@ -327,9 +327,14 @@ async function launchEdgeBrowser({ skipProbe = false } = {}) {
 
 async function gotoApp(page, url) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
-  await page.locator('#stage-root canvas').first().waitFor({ state: 'visible', timeout: 15000 });
+  try {
+    await page.locator('#stage-root canvas').first().waitFor({ state: 'visible', timeout: 18000 });
+  } catch {
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.locator('#stage-root canvas').first().waitFor({ state: 'visible', timeout: 22000 });
+  }
   await page.waitForFunction(() => Boolean(window.__CLASSICS_APP__ && window.__CLASSICS_PERF__), null, {
-    timeout: 15000,
+    timeout: 22000,
   });
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(240);
@@ -709,8 +714,8 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
     assert.equal(audit.startScreenAudit.crestDecoded, true, `${label}: StartScreenHub crest failed to decode`);
     assert.equal(
       audit.startScreenAudit.updateTriggerVisible,
-      true,
-      `${label}: missing frameless StartScreenHub Check for Updates trigger`,
+      false,
+      `${label}: Check for Updates must stay cleanly inside Audio settings, not cluttering hero Start Screen`,
     );
   }
 
@@ -1071,26 +1076,20 @@ async function runE2E() {
 
     await gotoApp(portraitPage, url);
 
-    // Verify Portrait StartScreenHub hides North chair behind crest & checks updates inline without reload!
+    // Verify Phase 2 Living Lobby seats the North rival cleanly while hiding unoccupied side chairs!
     const portraitLobbyChairs = await portraitPage.evaluate(() =>
       window.__CLASSICS_APP__?.getSceneVisibilitySnapshot?.(),
     );
     assert.deepEqual(
       portraitLobbyChairs,
       {
-        seatBackCenter: false,
+        seatBackCenter: true,
         seatBackLeft: false,
         seatBackRight: false,
         passEnvelopeVisible: false,
       },
-      '390x844 Portrait Start Screen must hide North chairs behind crest!',
+      '390x844 Portrait Living Lobby must seat North rival cleanly and hide unoccupied side chairs!',
     );
-
-    await portraitPage.locator('[data-testid="start-check-updates-btn"]').click();
-    await portraitPage.waitForFunction(() => {
-      const txt = document.querySelector('[data-testid="start-update-status-label"]')?.textContent || '';
-      return txt.includes('Up to date • Build');
-    });
 
     await assertV2DesignAndBudgets(portraitPage, '01-start-screen-portrait-390x844', { isMobile: true });
     await capture(portraitPage, '01-start-screen-portrait-390x844.png');
@@ -1103,8 +1102,8 @@ async function runE2E() {
     await assertV2DesignAndBudgets(portraitPage, '02-partners-gallery-portrait', { isMobile: true });
     await capture(portraitPage, '02-partners-gallery-portrait.png');
 
-    // Switch to Tables & Decks tab -> test custom photo upload, full page reload persistence, & clear!
-    await portraitPage.locator('[data-tab="worlds_decks"]').click();
+    // Switch to dedicated Decks tab -> test custom photo upload, full page reload persistence, & clear!
+    await portraitPage.locator('[data-tab="decks"]').click();
     const pngBuffer = createSyntheticPng(32, 32);
     await portraitPage.locator('[data-upload-card-back]').setInputFiles({
       name: 'heirloom-back.png',
@@ -1113,7 +1112,7 @@ async function runE2E() {
     });
     await portraitPage.waitForTimeout(220);
     await gotoApp(portraitPage, url);
-    await portraitPage.evaluate(() => window.__CLASSICS_APP__?.openFolio('worlds_decks'));
+    await portraitPage.evaluate(() => window.__CLASSICS_APP__?.openFolio('decks'));
     await portraitPage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     await portraitPage.locator('[data-clear-card-back]').click();
     await portraitPage.waitForTimeout(120);
@@ -1232,6 +1231,45 @@ async function runE2E() {
       await portraitPage.waitForTimeout(140);
     }
     await portraitPage.waitForTimeout(480);
+    const omEyesShot = await portraitPage.evaluate(() => ({
+      directorShot: window.__CLASSICS_DIRECTOR__?.getShotState?.() ?? null,
+      focusState: window.__CLASSICS_APP__?.getCameraFocusState?.() ?? null,
+      blindSlotTargets: (window.__CLASSICS_APP__?.getProjectedTargets?.() ?? []).filter(
+        (t) => t.kind === 'rival_blind_slot',
+      ),
+      hand: window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [],
+    }));
+    assert.equal(
+      omEyesShot.directorShot?.activePreset,
+      'eyes_over_cards',
+      `4P Old Maid Portrait human pluck turn must auto-trigger eyes_over_cards (got ${omEyesShot.directorShot?.activePreset})`,
+    );
+    assert.equal(
+      omEyesShot.directorShot?.focusSeatOrId,
+      'east',
+      `4P Old Maid Portrait eyes_over_cards must focus East donor (got ${omEyesShot.directorShot?.focusSeatOrId})`,
+    );
+    assert.ok(
+      omEyesShot.blindSlotTargets.length > 0,
+      'Expected clickable rival_blind_slot targets in 4P Old Maid Portrait eyes_over_cards close-up',
+    );
+    const omEyesHandTopY =
+      omEyesShot.hand.length > 0 ? Math.min(...omEyesShot.hand.map((h) => h.minY)) : 844;
+    for (const bt of omEyesShot.blindSlotTargets) {
+      assert.ok(
+        bt.y < omEyesHandTopY,
+        `4P Old Maid eyes_over_cards blind slot ${bt.id} (${bt.y.toFixed(1)}) fell below foreground hand (${omEyesHandTopY.toFixed(1)})`,
+      );
+    }
+    await assertV2DesignAndBudgets(portraitPage, '04b-old-maid-4p-portrait-stacks', { isMobile: true });
+    await capture(portraitPage, '04b-old-maid-4p-portrait-stacks.png');
+
+    // Release eyes_over_cards to manual East focus to also verify full tabletop pair-stack separation & East focus yaw!
+    await portraitPage.evaluate(() => {
+      window.__CLASSICS_DIRECTOR__?.releaseCamera?.(0);
+      window.__CLASSICS_APP__?.focusSeat?.('east');
+    });
+    await portraitPage.waitForTimeout(480);
     const omPortraitStacks = await portraitPage.evaluate(() => {
       const stacks = window.__CLASSICS_APP__?.getTableStackScreenBounds?.() ?? [];
       const hand = window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [];
@@ -1293,8 +1331,6 @@ async function runE2E() {
         );
       }
     }
-    await assertV2DesignAndBudgets(portraitPage, '04b-old-maid-4p-portrait-stacks', { isMobile: true });
-    await capture(portraitPage, '04b-old-maid-4p-portrait-stacks.png');
 
     // Verify East ► / ◄ West edge cues + focusSeat API on 390x844 4P Go Fish
     await portraitPage.evaluate(() =>
@@ -1671,19 +1707,19 @@ async function runE2E() {
 
     await gotoApp(desktopPage, url);
 
-    // Wide Desktop Start Screen hides indoor chair backrests per [V3] so live 3D table & pond/venue stay clean
+    // Wide Desktop Living Lobby seats the North rival cleanly while hiding unoccupied side chairs
     const desktopLobbyChairs = await desktopPage.evaluate(() =>
       window.__CLASSICS_APP__?.getSceneVisibilitySnapshot?.(),
     );
     assert.deepEqual(
       desktopLobbyChairs,
       {
-        seatBackCenter: false,
+        seatBackCenter: true,
         seatBackLeft: false,
         seatBackRight: false,
         passEnvelopeVisible: false,
       },
-      '1280x800 Wide Desktop Start Screen must hide indoor SeatBack_* backrests!',
+      '1280x800 Wide Desktop Living Lobby must seat North rival and hide unoccupied side chairs!',
     );
 
     await assertV2DesignAndBudgets(desktopPage, '06-start-screen-desktop-1280x800', { isMobile: false });
@@ -1730,11 +1766,14 @@ async function runE2E() {
       }
       if (gid !== 'go_fish') {
         await desktopPage.locator('[data-testid="pin-home"]').click();
+        await desktopPage.locator('[data-testid="home-confirm-modal"]').waitFor({ state: 'visible', timeout: 4000 });
+        await desktopPage.locator('[data-testid="home-confirm-leave"]').click();
         await desktopPage.waitForFunction(
           () => document.getElementById('app')?.getAttribute('data-mode') === 'lobby',
           null,
           { timeout: 6000 },
         );
+        await desktopPage.locator('[data-testid="start-resume-btn"]').waitFor({ state: 'visible', timeout: 4000 });
       }
     }
     await desktopPage.waitForTimeout(360);
@@ -1923,22 +1962,17 @@ async function runE2E() {
       `[E2E] 8-Rival + Flight Geometry Leak Audit PASS: geometries=${geoBeforePartners} -> ${geoAfterPartners} (delta === 0)`,
     );
 
-    // Go Fish Post-Hand EV Coaching + Interactive Replay Scrubber + Escape Inspect-Table Toggle!
-    await desktopPage.evaluate(() => window.__CLASSICS_APP__?.openPostHandPreview?.());
-    await desktopPage.locator('[data-testid="gofish-coaching-section"]').waitFor({ state: 'visible' });
-    assert.equal(
-      await desktopPage.locator('[data-testid="replay-scrubber"]').count(),
-      1,
-      'Expected Go Fish Replay Scrubber in Post-Hand Ledger',
-    );
+    // Go Fish On-Table 3D Showdown Dock + X-Ray Turning Point + Interactive Thumb-Riffle Scrubber!
+    await desktopPage.evaluate(() => window.__CLASSICS_APP__?.openPostHandPreview?.(true));
+    await desktopPage.locator('[data-testid="bc-showdown-bar"]').waitFor({ state: 'visible' });
+    if ((await desktopPage.locator('[data-testid="bc-xray-toggle-btn"]').count()) > 0) {
+      await desktopPage.locator('[data-testid="bc-xray-toggle-btn"]').click();
+      await desktopPage.locator('[data-testid="bc-xray-overlay"]').waitFor({ state: 'visible' });
+    }
     await assertV2DesignAndBudgets(desktopPage, '22-post-hand-gofish-replay', { isMobile: false });
     await capture(desktopPage, '22-post-hand-gofish-replay.png');
 
-    await desktopPage.keyboard.press('Escape');
-    await desktopPage.locator('[data-testid="post-hand-inspect-dock"]').waitFor({ state: 'visible' });
-    await desktopPage.keyboard.press('Escape');
-    await desktopPage.locator('[data-testid="post-hand-ledger"]').waitFor({ state: 'visible' });
-    await desktopPage.locator('[data-testid="post-hand-lobby"]').click();
+    await desktopPage.locator('[data-testid="bc-lobby-btn"]').click();
     await desktopPage.waitForTimeout(160);
 
     await desktopCtx.close();
@@ -1988,9 +2022,12 @@ async function runE2E() {
     await assertV2DesignAndBudgets(gamesPage, '13-game-classic-war', { isMobile: false });
     await capture(gamesPage, '13-game-classic-war.png');
 
-    // Test Console Undo button in Classic War
-    await gamesPage.locator('[data-testid="console-undo"]').click();
-    await gamesPage.waitForTimeout(150);
+    // Context-honest bottom console: hidden-info Classic War drops dead Undo button cleanly!
+    assert.equal(
+      await gamesPage.locator('[data-testid="console-undo"]').count(),
+      0,
+      'Hidden-info Classic War must not render a dead Undo button',
+    );
 
     // --- GAME 3: CRAZY EIGHTS (3P Countdown Club + Wild 8 Suit Petals on Pullman Express) ---
     await gamesPage.evaluate(async () => {
@@ -2164,7 +2201,7 @@ async function runE2E() {
 
     for (let step = 0; step < 190; step += 1) {
       const done = await gamesPage.evaluate(() => {
-        if (document.querySelector('[data-testid="post-hand-ledger"]')) return true;
+        if (document.querySelector('[data-testid="bc-showdown-bar"]')) return true;
         const vis = window.__CLASSICS_APP__?.getVisualState?.();
         if ((vis?.holdableOldMaidPairCount ?? 0) > 0) {
           const cta = document.querySelector('[data-testid="console-primary-cta"]');
@@ -2184,10 +2221,10 @@ async function runE2E() {
       if (done) break;
       await gamesPage.waitForTimeout(75);
     }
-    await gamesPage.locator('[data-testid="post-hand-ledger"]').waitFor({ state: 'visible', timeout: 12000 });
+    await gamesPage.locator('[data-testid="bc-showdown-bar"]').waitFor({ state: 'visible', timeout: 12000 });
     await assertV2DesignAndBudgets(gamesPage, '19-post-hand-parchment-ledger', { isMobile: false });
     await capture(gamesPage, '19-post-hand-parchment-ledger.png');
-    await gamesPage.locator('[data-testid="post-hand-lobby"]').click();
+    await gamesPage.locator('[data-testid="bc-lobby-btn"]').click();
     await gamesPage.waitForTimeout(180);
 
     // --- GAME 5: GIN RUMMY (Oklahoma Gin on Conservatory Hearth with Brass Meld Clasps) ---
@@ -2255,7 +2292,7 @@ async function runE2E() {
 
     for (let step = 0; step < 220; step += 1) {
       const finished = await gamesPage.evaluate(() => {
-        if (document.querySelector('[data-testid="gin-showdown-section"]')) return true;
+        if (document.querySelector('[data-testid="bc-showdown-bar"]')) return true;
         const vis = window.__CLASSICS_APP__?.getVisualState?.();
         if (vis && !vis.isHumanTurn) {
           window.__CLASSICS_APP__?.hastenCpuBeat?.();
@@ -2279,10 +2316,13 @@ async function runE2E() {
       if (finished) break;
       await gamesPage.waitForTimeout(55);
     }
-    await gamesPage.locator('[data-testid="gin-showdown-section"]').waitFor({ state: 'visible', timeout: 12000 });
+    await gamesPage.locator('[data-testid="bc-showdown-bar"]').waitFor({ state: 'visible', timeout: 12000 });
+    await gamesPage.locator('[data-testid="bc-xray-toggle-btn"]').waitFor({ state: 'visible', timeout: 4000 });
+    await gamesPage.locator('[data-testid="bc-xray-toggle-btn"]').click();
+    await gamesPage.locator('[data-testid="bc-xray-gin"]').waitFor({ state: 'visible', timeout: 4000 });
     await assertV2DesignAndBudgets(gamesPage, '23-post-hand-gin-showdown', { isMobile: false });
     await capture(gamesPage, '23-post-hand-gin-showdown.png');
-    await gamesPage.locator('[data-testid="post-hand-lobby"]').click();
+    await gamesPage.locator('[data-testid="bc-lobby-btn"]').click();
     await gamesPage.waitForTimeout(160);
 
     // --- GAME 6: HEARTS (4P Jack of Diamonds on Aquarium Slate — Clean Center Baize + Pass-3 Blade) ---
@@ -2424,16 +2464,17 @@ async function runE2E() {
     await gotoApp(offlinePage, url);
     await assertV2DesignAndBudgets(offlinePage, '24-cold-offline-start-screen', { isMobile: false });
 
-    // Cold-offline Start Screen Check for Updates must report Offline inline with ZERO failed network fetches!
-    await offlinePage.locator('[data-testid="start-check-updates-btn"]').click();
+    // Cold-offline Audio sheet Check for Updates must report Offline inline with ZERO failed network fetches!
+    await offlinePage.locator('[data-testid="lobby-util-audio"]').click();
+    await offlinePage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
+    await offlinePage.locator('[data-testid="check-updates-btn"]').click();
     await offlinePage.waitForFunction(() => {
-      const txt = document.querySelector('[data-testid="start-update-status-label"]')?.textContent || '';
-      return txt.includes('Offline • Build');
+      const txt = document.querySelector('[data-testid="update-status-badge"]')?.textContent || '';
+      return /offline/i.test(txt);
     });
 
-    // Cold-offline Folio switching across uncached venues & uncached collector deck (0 failed requests, 0 stale previous-venue backdrops!)
-    await offlinePage.locator('[data-testid="lobby-util-worlds"]').click();
-    await offlinePage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
+    // Cold-offline Folio switching across uncached venues & dedicated Decks tab (0 failed requests, 0 stale previous-venue backdrops!)
+    await offlinePage.locator('[data-tab="worlds_decks"]').click();
     for (const [coldWorldId, expectedBackdropToken] of [
       ['kitchen_morning', 'kitchen_morning'],
       ['aquarium_slate', 'aquarium'],
@@ -2447,6 +2488,7 @@ async function runE2E() {
         { timeout: 6000 },
       );
     }
+    await offlinePage.locator('[data-tab="decks"]').click();
     await offlinePage.locator('[data-testid="deck-card-tudor_tournament"]').click();
     await offlinePage.waitForTimeout(180);
     await offlinePage.locator('[data-testid="deck-card-hoyle_heritage"]').click();

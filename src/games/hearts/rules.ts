@@ -3,6 +3,7 @@ import {
   getMascotDef,
   getRankShortLabel,
   getSuitSymbol,
+  isSecondPersonSubject,
 } from '../../core/catalog';
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Suit } from '../../core/types';
@@ -23,6 +24,10 @@ export interface HeartsConfig {
   opponents: [MascotId, MascotId, MascotId]; // 4P: Human + West, North, East
   difficulty: DifficultyTier;
   targetMode: 'quick' | 'standard' | 'grand'; // Match ends at 50 / 100 / 150 pts; LOWEST score wins!
+  /** Optional house rule: true allows playing Q♠ to break Hearts (default false). */
+  heartsQueenBreaks?: boolean;
+  /** Optional house rule: 'none' skips 3-card passing on every hand (default 'standard'). */
+  heartsPassing?: 'standard' | 'none';
   seed?: number;
 }
 
@@ -212,7 +217,9 @@ export function explainIllegalHeartsCard(
       return 'Must lead the Two of Clubs (2♣) to open Trick 1!';
     }
     if (!state.heartsBroken && card.suit === 'hearts') {
-      return 'Cannot lead Hearts until Hearts are broken!';
+      return state.config.heartsQueenBreaks
+        ? 'Cannot lead Hearts until Hearts or Q♠ are broken!'
+        : 'Cannot lead Hearts until Hearts are broken!';
     }
     return 'Select a legal highlighted card to lead!';
   }
@@ -454,7 +461,8 @@ function dealHeartsHand(
     makePlayer(3, existingPlayers?.[3]),
   ];
 
-  const passDirection = getPassDirection(handNumber);
+  const passDirection: PassDirection =
+    config.heartsPassing === 'none' ? 'hold' : getPassDirection(handNumber);
   const isHold = passDirection === 'hold';
   const starter = isHold ? findTwoOfClubsSeat(players) : 0;
 
@@ -467,7 +475,9 @@ function dealHeartsHand(
         ? `Pass 3 Cards Right to ${players[3].name}`
         : passDirection === 'across'
           ? `Pass 3 Cards Across to ${players[2].name}`
-          : `Hold Hand — ${conjugateSubject(players[starter].name, 'Lead', 'Leads')} 2♣`;
+          : config.heartsPassing === 'none'
+            ? `No-Pass Hand — ${conjugateSubject(players[starter].name, 'Lead', 'Leads')} 2♣`
+            : `Hold Hand — ${conjugateSubject(players[starter].name, 'Lead', 'Leads')} 2♣`;
 
   return {
     config,
@@ -929,10 +939,10 @@ export function chooseHeartsCpuCard(
       return qSpade;
     }
 
-    // If J♦ (-10) is in the trick, Master surgically snipes it; Club spots clean J♦ opportunities (~28%)
+    // If J♦ (-10) is in the trick, Master surgically snipes it; Club spots clean J♦ opportunities (~22%)
     const jackPenaltyCap = isMaster ? 8 : 1;
     if (
-      (isMaster || rng.next() < 0.28) &&
+      (isMaster || rng.next() < 0.22) &&
       hasJackBonus &&
       trickPenalty < jackPenaltyCap &&
       !passedQueenHolderVoidBehind &&
@@ -942,14 +952,15 @@ export function chooseHeartsCpuCard(
         .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
         .sort((a, b) => a.rank - b.rank);
       if (winners.length > 0) {
-        return isLastToAct ? winners[0] : winners[winners.length - 1];
+        // In Hearts, winning with the highest winner sheds dangerous high cards (e.g. A♠ instead of stranding A♠ behind 10♠)!
+        return winners[winners.length - 1];
       }
     }
 
     // In jack_diamonds, if we're last-to-act on a clean/low trick and hold J♦ (which beats highestLeadRank),
-    // Master ALWAYS banks J♦ (-10); Club spots clean banks ~36% of the time.
+    // Master ALWAYS banks J♦ (-10); Club spots clean banks ~28% of the time.
     if (
-      (isMaster || (trickPenalty === 0 && rng.next() < 0.36)) &&
+      (isMaster || (trickPenalty === 0 && rng.next() < 0.28)) &&
       view.mode === 'jack_diamonds' &&
       isLastToAct &&
       trickPenalty < 8
@@ -957,6 +968,16 @@ export function chooseHeartsCpuCard(
       const jDiam = legal.find((c) => c.id === JACK_OF_DIAMONDS_ID && c.rank > highestLeadRank);
       if (jDiam) return jDiam;
     }
+
+    // Bug 1A: When sitting 4th-to-act on a clean (0-pt) Spade trick while Q♠ is still out (and not in this trick),
+    // nobody acts behind us so Q♠ CANNOT drop! Safely burn A♠/K♠ for 0 pts instead of stranding them or stripping a sole low Spade guard.
+    const queenInTrick = view.currentTrick.some((t) => t.card.id === QUEEN_OF_SPADES_ID);
+    const isLastToActCleanSpades =
+      isLastToAct &&
+      leadSuit === 'spades' &&
+      trickPenalty === 0 &&
+      !queenGone &&
+      !queenInTrick;
 
     // Try to duck UNDER highestLeadRank while Master strictly protects J♦ (-10) last
     const protectJackInDuck = isMaster && view.mode === 'jack_diamonds';
@@ -971,32 +992,51 @@ export function chooseHeartsCpuCard(
         return b.rank - a.rank;
       });
     if (safeDucks.length > 0) {
-      // On clean (0-penalty) non-Spade tricks, Club occasionally plays loosely (~20% non-Q♠ choice);
+      // On clean (0-penalty) non-Spade tricks, Club occasionally plays loosely (~24% non-Q♠ choice);
       // on ANY penalty trick (trickPenalty > 0), Club ALWAYS ducks (zero drunk penalty-trick blunders!),
-      // choosing a suboptimal lower safe duck ~66% of the time like a real intermediate human.
+      // choosing a suboptimal lower safe duck ~70% of the time like a real intermediate human.
       if (
         !isMaster &&
         trickPenalty === 0 &&
         (queenGone || leadSuit !== 'spades') &&
-        rng.next() < 0.20
+        rng.next() < 0.24
       ) {
         const nonQ = legal.filter((c) => c.id !== QUEEN_OF_SPADES_ID);
         if (nonQ.length > 0) return nonQ[rng.nextInt(nonQ.length)];
       }
-      if (!isMaster && safeDucks.length >= 2 && rng.next() < 0.66) {
+      if (!isMaster && safeDucks.length >= 2 && rng.next() < 0.70) {
         return safeDucks[1 + rng.nextInt(safeDucks.length - 1)];
+      }
+      // Bug 1A: 4th-to-act on a clean Spade trick while holding A♠/K♠ (and NOT Q♠):
+      // shed A♠/K♠ cleanly for 0 pts instead of stripping a sole low Spade guard (e.g. [A♠, 4♠])!
+      if (isLastToActCleanSpades && !holdsQueen && (isMaster || safeDucks.length === 1)) {
+        const highSpadeBurn = legal
+          .filter((c) => c.rank >= 13 && c.rank > highestLeadRank)
+          .sort((a, b) => b.rank - a.rank)[0];
+        if (highSpadeBurn) return highSpadeBurn;
       }
       return safeDucks[0];
     }
 
     // Forced to go over highestLeadRank:
 
-    // Last-to-act high-card burn: Master ALWAYS burns highest non-Q♠ (even on penalty tricks!);
-    // Club remembers to burn high on clean non-Diamond tricks ~20% of the time.
+    // Last-to-act high-card burn: since we are already forced over highestLeadRank with nobody behind us,
+    // Master ALWAYS burns highest non-Q♠ (even on penalty Spade tricks — Q♠ cannot drop behind seat 4!);
+    // on 4th-seat Spade tricks while Q♠ is still out (and not in trick), Club also burns A♠/K♠ cleanly instead of stranding them behind 10♠;
+    // otherwise Club remembers to burn high on clean non-Diamond tricks ~20% of the time.
+    const clubForcedHighSpadeBurn =
+      leadSuit === 'spades' &&
+      !queenGone &&
+      !queenInTrick &&
+      legal.some((c) => c.rank >= 13);
     if (
       isLastToAct &&
-      (isMaster || (trickPenalty === 0 && !(view.mode === 'jack_diamonds' && leadSuit === 'diamonds') && rng.next() < 0.20)) &&
-      (leadSuit !== 'spades' || queenGone || holdsQueen)
+      (isMaster ||
+        clubForcedHighSpadeBurn ||
+        (trickPenalty === 0 &&
+          !(view.mode === 'jack_diamonds' && leadSuit === 'diamonds') &&
+          (leadSuit !== 'spades' || queenGone || holdsQueen || isLastToActCleanSpades) &&
+          rng.next() < 0.20))
     ) {
       const nonQ = legal
         .filter((c) => c.id !== QUEEN_OF_SPADES_ID)
@@ -1276,11 +1316,11 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
     if (usedOldMoonMinus26) {
       const jackSuffix =
         jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx
-          ? `; ${state.players[jackBonusSeat].name} takes -10 (J♦)`
+          ? `; ${conjugateSubject(state.players[jackBonusSeat].name, 'take', 'takes')} -10 (J♦)`
           : '';
       moonMsg = `${shooter.name} SHOT THE MOON (Old Moon Survival: ${shooter.handPoints} pts to ${shooter.name}${jackSuffix})!`;
     } else if (jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx) {
-      moonMsg = `${shooter.name} SHOT THE MOON! Rivals take +26 pts (${state.players[jackBonusSeat].name} takes +16 with J♦ -10 bonus)!`;
+      moonMsg = `${shooter.name} SHOT THE MOON! Rivals take +26 pts (${conjugateSubject(state.players[jackBonusSeat].name, 'take', 'takes')} +16 with J♦ -10 bonus)!`;
     } else if (jackBonusSeat === shooterIdx) {
       moonMsg = `${shooter.name} SHOT THE MOON (-10 pts with J♦)! All 3 rivals take +26 pts!`;
     } else {
@@ -1458,7 +1498,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       actorId: 'human',
       actorName: next.players[0].name,
       kind: 'pass_cards',
-      message: `Passed 3 cards ${next.passDirection}. ${conjugateSubject(sName, 'hold', 'holds')} 2♣ and ${sName === 'You' ? 'lead' : 'leads'} Trick 1!`,
+      message: `Passed 3 cards ${next.passDirection}. ${conjugateSubject(sName, 'hold', 'holds')} 2♣ and ${isSecondPersonSubject(sName) ? 'lead' : 'leads'} Trick 1!`,
     });
     next.headline = `${conjugateSubject(sName, 'Lead', 'Leads')} Trick 1 with 2♣`;
     next.detail = 'Follow lead suit; dodge Hearts (+1) and the Queen of Spades (+13)!';
@@ -1490,7 +1530,10 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
         };
       }
     }
-    if (played.suit === 'hearts') {
+    if (
+      played.suit === 'hearts' ||
+      (Boolean(next.config.heartsQueenBreaks) && played.id === QUEEN_OF_SPADES_ID)
+    ) {
       next.heartsBroken = true;
     }
 
@@ -1563,9 +1606,8 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.trickNumber += 1;
       next.leadPlayerIndex = winningPlay.seatIndex;
       next.activePlayerIndex = winningPlay.seatIndex;
-      const isYou = winner.name === 'You';
-      next.headline = `${winner.name} ${isYou ? 'Take' : 'Takes'} Trick ${next.trickNumber - 1}${netTrickPts !== 0 ? ` (${netTrickPts > 0 ? '+' : ''}${netTrickPts} pts)` : ''}`;
-      next.detail = `${winner.name} ${isYou ? 'lead' : 'leads'} Trick ${next.trickNumber}${next.heartsBroken ? ' • ♥ Hearts Broken' : ' • ♥ Hearts Locked'}.`;
+      next.headline = `${conjugateSubject(winner.name, 'Take', 'Takes')} Trick ${next.trickNumber - 1}${netTrickPts !== 0 ? ` (${netTrickPts > 0 ? '+' : ''}${netTrickPts} pts)` : ''}`;
+      next.detail = `${conjugateSubject(winner.name, 'lead', 'leads')} Trick ${next.trickNumber}${next.heartsBroken ? ' • ♥ Hearts Broken' : ' • ♥ Hearts Locked'}.`;
     }
 
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e04) >>> 0);
@@ -1599,7 +1641,13 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
     winner.capturedCards.push(...sweptCards);
     winner.tricksWonThisHand += claimedTricks;
     next.publicPlayedCards.push(...sweptCards);
-    if (sweptCards.some((c) => c.suit === 'hearts')) {
+    if (
+      sweptCards.some(
+        (c) =>
+          c.suit === 'hearts' ||
+          (Boolean(next.config.heartsQueenBreaks) && c.id === QUEEN_OF_SPADES_ID),
+      )
+    ) {
       next.heartsBroken = true;
     }
 

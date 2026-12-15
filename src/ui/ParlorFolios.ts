@@ -42,13 +42,19 @@ import type { KeyboardFocusCue } from '../scene/TableStage';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
   getGameplayOptions,
+  getHouseRules,
+  normalizeHouseRules,
   type BanterFrequencyMode,
+  type BroadcastOddsMode,
+  type BroadcastPacePreset,
+  type CameraIntensityMode,
   type GamePace,
   type GameplayOptions,
+  type HouseRulesOptions,
   type PreferredSortMode,
 } from '../storage/saveStore';
 
-export type FolioTabId = 'games_setup' | 'partners' | 'worlds_decks' | 'rules_daily' | 'audio';
+export type FolioTabId = 'games_setup' | 'worlds_decks' | 'decks' | 'partners' | 'rules_daily' | 'audio';
 
 export function normalizeFolioTabId(rawTab: string | FolioTabId | undefined | null): FolioTabId {
   switch (rawTab) {
@@ -58,6 +64,9 @@ export function normalizeFolioTabId(rawTab: string | FolioTabId | undefined | nu
     case 'partners':
     case 'rivals':
       return 'partners';
+    case 'decks':
+    case 'card_decks':
+      return 'decks';
     case 'worlds_decks':
     case 'tables_decks':
     case 'tables':
@@ -69,6 +78,7 @@ export function normalizeFolioTabId(rawTab: string | FolioTabId | undefined | nu
       return 'rules_daily';
     case 'audio':
     case 'audio_build':
+    case 'studio':
       return 'audio';
     default:
       return 'games_setup';
@@ -85,6 +95,125 @@ function esc(text: string): string {
 
 function formatCardShort(card: Card): string {
   return `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
+}
+
+function getDeckThumbFallbackDataUri(
+  primaryHex: string,
+  trimHex: string,
+  kind: 'back' | 'tuck',
+): string {
+  const safePrimary = /^#[0-9a-fA-F]{3,8}$/.test(primaryHex) ? primaryHex : '#2E1E16';
+  const safeTrim = /^#[0-9a-fA-F]{3,8}$/.test(trimHex) ? trimHex : '#DFB155';
+  const inner =
+    kind === 'tuck'
+      ? `<rect x="8" y="8" width="64" height="96" rx="6" fill="none" stroke="${safeTrim}" stroke-width="2.4"/><path d="M16 24 H64 M16 88 H64" stroke="${safeTrim}" stroke-width="1.6" opacity="0.72"/><polygon points="40,36 52,56 40,76 28,56" fill="${safeTrim}" opacity="0.9"/>`
+      : `<rect x="7" y="7" width="66" height="98" rx="6" fill="none" stroke="${safeTrim}" stroke-width="2"/><rect x="13" y="13" width="54" height="86" rx="4" fill="none" stroke="${safeTrim}" stroke-width="1.2" stroke-dasharray="4 3"/><circle cx="40" cy="56" r="14" fill="none" stroke="${safeTrim}" stroke-width="2"/><polygon points="40,45 48,56 40,67 32,56" fill="${safeTrim}"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 112" width="80" height="112"><rect width="80" height="112" rx="8" fill="${safePrimary}"/>${inner}</svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+type ClubTableConfigWithHouseRules = ClubTableConfig & {
+  houseRules?: Partial<HouseRulesOptions>;
+};
+
+function resolveActiveHouseRules(
+  cfg: ClubTableConfigWithHouseRules,
+  save?: SaveState,
+): HouseRulesOptions {
+  return normalizeHouseRules({
+    ...(save ? getHouseRules(save) : {}),
+    ...(cfg.houseRules ?? {}),
+  });
+}
+
+function renderHouseRulesRowsHtml(
+  gameId: GameId,
+  hr: HouseRulesOptions,
+  prefix: 'folio' | 'pregame',
+): string {
+  const pill = (
+    key: keyof HouseRulesOptions,
+    val: string,
+    label: string,
+    selected: boolean,
+  ): string =>
+    `<button type="button" class="stamp-toggle folio-seg-btn ${selected ? 'is-selected' : ''}" data-house-rule-key="${key}" data-house-rule-val="${val}" data-testid="${prefix}-hr-${key}-${val}">${esc(label)}</button>`;
+
+  switch (gameId) {
+    case 'classic_war':
+      return `
+        <div class="house-rules-group" data-testid="${prefix}-house-rules">
+          <div class="folio-control-label">House Rules — War Stakes</div>
+          <div class="folio-segmented-2">
+            ${pill('warTieBurnCount', '3', '3 Cards (Classic)', hr.warTieBurnCount === 3)}
+            ${pill('warTieBurnCount', '1', '1 Card (Quick)', hr.warTieBurnCount === 1)}
+          </div>
+        </div>
+      `;
+    case 'hearts':
+      return `
+        <div class="house-rules-group" data-testid="${prefix}-house-rules">
+          <div class="house-rules-pair">
+            <div class="folio-control-group">
+              <div class="folio-control-label">Passing</div>
+              <div class="folio-segmented-2">
+                ${pill('heartsPassing', 'standard', '4-Way', hr.heartsPassing === 'standard')}
+                ${pill('heartsPassing', 'none', 'No Pass', hr.heartsPassing === 'none')}
+              </div>
+            </div>
+            <div class="folio-control-group">
+              <div class="folio-control-label">Q♠ Breaks Hearts</div>
+              <div class="folio-segmented-2">
+                ${pill('heartsQueenBreaks', 'false', 'Off', !hr.heartsQueenBreaks)}
+                ${pill('heartsQueenBreaks', 'true', 'On', hr.heartsQueenBreaks)}
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    case 'crazy_eights':
+      return `
+        <div class="house-rules-group" data-testid="${prefix}-house-rules">
+          <div class="folio-control-label">House Rules — Draw Rule</div>
+          <div class="folio-segmented-2">
+            ${pill('crazyEightsDrawLimit', 'unlimited', 'Until Playable', hr.crazyEightsDrawLimit === 'unlimited')}
+            ${pill('crazyEightsDrawLimit', 'draw_1', 'Draw 1 & Pass', hr.crazyEightsDrawLimit === 'draw_1')}
+          </div>
+        </div>
+      `;
+    case 'gin_rummy':
+      return `
+        <div class="house-rules-group" data-testid="${prefix}-house-rules">
+          <div class="folio-control-label">House Rules — Ending</div>
+          <div class="folio-segmented-2">
+            ${pill('ginStraightOnly', 'false', 'Knock ≤ 10', !hr.ginStraightOnly)}
+            ${pill('ginStraightOnly', 'true', 'Straight Gin', hr.ginStraightOnly)}
+          </div>
+        </div>
+      `;
+    default:
+      return '';
+  }
+}
+
+function parseHouseRulePatch(
+  key: string | undefined,
+  rawVal: string | undefined,
+): Partial<HouseRulesOptions> | null {
+  switch (key) {
+    case 'warTieBurnCount':
+      return { warTieBurnCount: rawVal === '1' ? 1 : 3 };
+    case 'heartsPassing':
+      return { heartsPassing: rawVal === 'none' ? 'none' : 'standard' };
+    case 'heartsQueenBreaks':
+      return { heartsQueenBreaks: rawVal === 'true' };
+    case 'crazyEightsDrawLimit':
+      return { crazyEightsDrawLimit: rawVal === 'draw_1' ? 'draw_1' : 'unlimited' };
+    case 'ginStraightOnly':
+      return { ginStraightOnly: rawVal === 'true' };
+    default:
+      return null;
+  }
 }
 
 export interface GameVariantSpec {
@@ -492,30 +621,42 @@ export function renderParlorFolioModal(
     getSave: () => SaveState;
     audioEngine: AudioEngine;
     inActiveMatch: boolean;
-    onUpdateConfig: (patch: Partial<ClubTableConfig>) => void;
+    onUpdateConfig: (patch: Partial<ClubTableConfig> & { houseRules?: Partial<HouseRulesOptions> }) => void;
     onUpdateProfile: (patch: Partial<SaveState['profile']>) => void;
     onUpdateGameplayOptions?: (patch: Partial<GameplayOptions>) => void;
+    onUpdateHouseRules?: (patch: Partial<HouseRulesOptions>) => void;
     onUpdateAudio: (patch: Partial<SaveState['audio']>) => void;
     onCustomCardBackChanged: (dataUrl?: string) => void;
+    getCustomCardBackUrl?: () => string | undefined;
     onDealGame: (configOverride?: Partial<ClubTableConfig>) => void;
     onReturnLobby: () => void;
     onClose: () => void;
   },
 ): void {
   let activeTab: FolioTabId = normalizeFolioTabId(initialTab);
+  let lastRenderedTab: FolioTabId | null = null;
   let updateStatusText = `BUILD ${getCurrentBuildId()}`;
   let updateReady = false;
 
   const close = () => {
     modalRoot.classList.remove('is-open');
     modalRoot.innerHTML = '';
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('has-modal-open');
+    }
     ctx.onClose();
   };
 
   const render = () => {
-    const cfg = ctx.getConfig();
+    const prevScroll =
+      lastRenderedTab === activeTab
+        ? (modalRoot.querySelector<HTMLElement>('[data-folio-body]')?.scrollTop ?? 0)
+        : 0;
+    lastRenderedTab = activeTab;
+    const cfg = ctx.getConfig() as ClubTableConfigWithHouseRules;
     const save = ctx.getSave();
     const gpOpts = getGameplayOptions(save);
+    const activeHouseRules = resolveActiveHouseRules(cfg, save);
     const gameDef = getGameDef(cfg.gameId);
     const canonicalWorld = resolveWorldId(cfg.worldId);
     const canonicalDeck = resolveDeckId(cfg.deckId);
@@ -562,23 +703,36 @@ export function renderParlorFolioModal(
               .join('')}
           </div>
           <div class="option-row">
-            ${(['relaxed', 'club', 'master'] as DifficultyTier[])
+            ${(
+              [
+                ['relaxed', 'Relaxed AI'],
+                ['club', 'Club AI'],
+                ['master', 'Master AI'],
+              ] as Array<[DifficultyTier, string]>
+            )
               .map(
-                (d) =>
+                ([d, lbl]) =>
                   `<button type="button" class="stamp-toggle ${cfg.difficulty === d ? 'is-selected' : ''}" data-pick-diff="${d}">
-                     ${d.toUpperCase()} AI
+                     ${esc(lbl)}
                    </button>`,
               )
               .join('')}
-            ${(['quick', 'standard', 'grand'] as const)
+            ${(
+              [
+                ['quick', 'Quick Stakes'],
+                ['standard', 'Standard Stakes'],
+                ['grand', 'Grand Stakes'],
+              ] as const
+            )
               .map(
-                (tm) =>
+                ([tm, lbl]) =>
                   `<button type="button" class="stamp-toggle ${cfg.targetMode === tm ? 'is-selected' : ''}" data-pick-target="${tm}">
-                     ${tm.toUpperCase()} Stakes
+                     ${esc(lbl)}
                    </button>`,
               )
               .join('')}
           </div>
+          ${renderHouseRulesRowsHtml(cfg.gameId, activeHouseRules, 'folio')}
         </div>
 
         <div class="ledger-section">
@@ -605,13 +759,13 @@ export function renderParlorFolioModal(
               Hands-On Replies &amp; Manual Pairing: ${gpOpts.manualTableReplies ? 'ON' : 'OFF'}
             </button>
             <button type="button" class="stamp-toggle ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-toggle-four-color="1" data-testid="folio-toggle-four-color">
-              4-Color Suits: ${gpOpts.fourColorSuitMode ? 'ON' : 'OFF'}
+              Suit Palette: ${gpOpts.fourColorSuitMode ? '4-Color Pro' : '2-Color Classic'}
             </button>
           </div>
           <div class="option-row option-row--spaced">
             ${(
               [
-                ['eye_level', 'View: Parlor'],
+                ['eye_level', 'View: Table'],
                 ['seated', 'View: Close Rail'],
                 ['topdown', 'View: Overhead'],
               ] as Array<[CameraMode, string]>
@@ -704,7 +858,7 @@ export function renderParlorFolioModal(
       bodyHtml = `
         <div class="ledger-section" style="margin-bottom:14px;">
           <h3>Seated Rivals (${neededCount} Seated for ${esc(gameDef.title)} ${cfg.playerCount}P • ${MASCOTS_CATALOG.length} Rivals)</h3>
-          <p style="margin:0;font-size:14px;color:#3d2814;">Tap any rival portrait to seat or rotate from all ${MASCOTS_CATALOG.length} table animals. Standby rivals stay queued when toggling 2P / 3P / 4P.</p>
+          <p class="ledger-section__hook" style="margin:0;">Tap any rival portrait to seat or rotate from all ${MASCOTS_CATALOG.length} table animals. Standby rivals stay queued when toggling 2P / 3P / 4P.</p>
         </div>
         <div class="partner-breakout-grid">
           ${MASCOTS_CATALOG.map((m) => {
@@ -745,7 +899,7 @@ export function renderParlorFolioModal(
     } else if (activeTab === 'worlds_decks') {
       bodyHtml = `
         <div class="ledger-section">
-          <h3>Parlor Venues &amp; Table Surfaces</h3>
+          <h3>Venues &amp; Table Surfaces</h3>
           <div class="parchment-grid parchment-grid--venues">
             ${WORLDS_CATALOG.map(
               (w) => {
@@ -771,30 +925,106 @@ export function renderParlorFolioModal(
             ).join('')}
           </div>
         </div>
-
+      `;
+    } else if (activeTab === 'decks') {
+      bodyHtml = `
         <div class="ledger-section">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
-            <h3 style="margin:0;">Illustrated Collector Playing Card Decks</h3>
-            <div class="option-row" style="gap:6px;flex-wrap:wrap;">
-              <label class="brass-plaque-btn" style="display:inline-flex;align-items:center;min-height:44px;padding:4px 10px;text-transform:none;letter-spacing:0;white-space:nowrap;">
-                Upload Custom Card-Back Photo
-                <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />
-              </label>
-              <button type="button" class="stamp-toggle" style="white-space:nowrap;" data-clear-card-back="1">Clear Custom Photo</button>
+          <div class="folio-decks-head">
+            <div>
+              <h3 style="margin:0;">Global Suit Ink Palette</h3>
+              <p class="folio-decks-sub">Applies cleanly across every deck &amp; X-Ray hand view</p>
+            </div>
+            <div class="folio-segmented-2 folio-suit-seg" role="group" aria-label="Global Suit Color Mode">
+              <button
+                type="button"
+                class="stamp-toggle folio-seg-btn ${!gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
+                data-set-four-color="0"
+                data-testid="decks-suit-2color"
+              >2-Color Classic</button>
+              <button
+                type="button"
+                class="stamp-toggle folio-seg-btn ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
+                data-set-four-color="1"
+                data-testid="decks-suit-4color"
+              >4-Color Pro</button>
             </div>
           </div>
+        </div>
+
+        <div class="ledger-section">
+          <h3 style="margin:0 0 8px;">Collector Playing Card Decks (${DECKS_CATALOG.length})</h3>
           <div class="parchment-grid parchment-grid--decks">
-            ${DECKS_CATALOG.map(
-              (d) => `
-                <button type="button" class="parchment-choice parchment-choice--compact ${canonicalDeck === d.id ? 'is-selected' : ''}" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
+            ${DECKS_CATALOG.map((d) => {
+              const customUrl = d.isCustomPhoto ? ctx.getCustomCardBackUrl?.() : undefined;
+              const backRawUrl =
+                customUrl ??
+                d.artPath ??
+                (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp');
+              const tuckRawUrl = d.plateDir
+                ? `${d.plateDir}/tuck_box.webp`
+                : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp';
+              const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
+              const tuckFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'tuck');
+              const backImg = customUrl
+                ? { src: customUrl, deferredOfflineUrl: null }
+                : resolveOfflineSafeImgSrc(backRawUrl, backFallback);
+              const tuckImg = resolveOfflineSafeImgSrc(tuckRawUrl, tuckFallback);
+              const thumbMarkup = `
+                <div class="deck-choice__visual" style="--deck-primary:${esc(d.primaryColor)};--deck-trim:${esc(d.trimColor)};" aria-hidden="true">
+                  <img
+                    class="deck-choice__tuck"
+                    src="${esc(tuckImg.src)}"
+                    data-fallback-src="${esc(tuckFallback)}"
+                    ${tuckImg.deferredOfflineUrl ? `data-offline-src="${esc(tuckImg.deferredOfflineUrl)}"` : ''}
+                    loading="lazy"
+                    decoding="async"
+                    alt=""
+                  />
+                  <img
+                    class="deck-choice__back"
+                    src="${esc(backImg.src)}"
+                    data-fallback-src="${esc(backFallback)}"
+                    ${backImg.deferredOfflineUrl ? `data-offline-src="${esc(backImg.deferredOfflineUrl)}"` : ''}
+                    loading="lazy"
+                    decoding="async"
+                    alt=""
+                  />
+                </div>
+              `;
+              if (d.isCustomPhoto) {
+                return `
+                  <div class="parchment-choice parchment-choice--compact parchment-choice--deck parchment-choice--custom-deck ${canonicalDeck === d.id ? 'is-selected' : ''}" data-testid="deck-card-wrap-${d.id}">
+                    <button type="button" class="deck-card-select-btn" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
+                      ${thumbMarkup}
+                      <div class="deck-choice__copy">
+                        <div class="parchment-choice__title">${esc(d.name)}</div>
+                        <div>
+                          <span class="parchment-choice__tag">${customUrl ? 'Custom Photo Active' : 'Personal Photo Back'}</span>
+                        </div>
+                        <div class="parchment-choice__desc">${esc(d.subtitle)}</div>
+                      </div>
+                    </button>
+                    <div class="deck-custom-actions">
+                      <label class="brass-plaque-btn deck-custom-upload-btn">
+                        Upload Custom Card-Back Photo
+                        <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />
+                      </label>
+                      <button type="button" class="stamp-toggle deck-custom-clear-btn" data-clear-card-back="1">Clear Custom Photo</button>
+                    </div>
+                  </div>
+                `;
+              }
+              return `
+                <button type="button" class="parchment-choice parchment-choice--compact parchment-choice--deck ${canonicalDeck === d.id ? 'is-selected' : ''}" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
+                  ${thumbMarkup}
                   <div class="parchment-choice__title">${esc(d.name)}</div>
                   <div>
-                    <span class="parchment-choice__tag">${d.fourColor ? '4-Color Suit Inks' : '2-Color Fine Press'}</span>
+                    <span class="parchment-choice__tag">${d.fourColor ? '4-Color Edition' : 'Fine Press Stock'}</span>
                   </div>
                   <div class="parchment-choice__desc">${esc(d.subtitle)}</div>
                 </button>
-              `,
-            ).join('')}
+              `;
+            }).join('')}
           </div>
         </div>
       `;
@@ -811,7 +1041,7 @@ export function renderParlorFolioModal(
               ${streakDays
                 .map(
                   (d) =>
-                    `<span class="parchment-choice__tag">${esc(d.dayShort)} ${d.dayNumber}: ${d.completed ? '★ DONE' : '·'}</span>`,
+                    `<span class="parchment-choice__tag ${d.completed ? 'is-done' : ''}" data-testid="daily-pill-${d.dayNumber}">${esc(d.dayShort)} ${d.dayNumber}${d.completed ? ' ★' : ''}</span>`,
                 )
                 .join('')}
             </div>
@@ -820,7 +1050,7 @@ export function renderParlorFolioModal(
         </div>
 
         <div class="ledger-section">
-          <h3>Parlor Rules — ${esc(gameDef.title)}</h3>
+          <h3>Rules — ${esc(gameDef.title)}</h3>
           <p style="margin:0 0 8px;font-size:14px;"><strong>Objective:</strong> ${esc(rules.objective)}</p>
           <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.45;">
             ${rules.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
@@ -862,46 +1092,156 @@ export function renderParlorFolioModal(
         const p = Math.round(v * 100);
         return p >= 100 ? 'Full' : `${p}%`;
       };
+      const musicPct = Math.round(save.audio.musicVolume * 100);
+      const ambPct = Math.round(save.audio.ambienceVolume * 100);
+      const sfxPct = Math.round(save.audio.sfxVolume * 100);
       bodyHtml = `
         <div class="ledger-section">
-          <h3>Brass Pocket-Watch Acoustic Mixer &amp; Jukebox</h3>
+          <h3>Acoustic Mixer &amp; Jukebox</h3>
           <div class="slider-row">
             <label for="sl-music">Chamber Score</label>
-            <input id="sl-music" type="range" min="0" max="100" value="${Math.round(save.audio.musicVolume * 100)}" data-vol="musicVolume" />
-            <span>${fmtVol(save.audio.musicVolume)}</span>
+            <input id="sl-music" class="folio-brass-slider" type="range" min="0" max="100" value="${musicPct}" style="--slider-pct:${musicPct}%;" data-vol="musicVolume" />
+            <span class="slider-row__val">${fmtVol(save.audio.musicVolume)}</span>
           </div>
           <div class="slider-row">
             <label for="sl-amb">Room Bed</label>
-            <input id="sl-amb" type="range" min="0" max="100" value="${Math.round(save.audio.ambienceVolume * 100)}" data-vol="ambienceVolume" />
-            <span>${fmtVol(save.audio.ambienceVolume)}</span>
+            <input id="sl-amb" class="folio-brass-slider" type="range" min="0" max="100" value="${ambPct}" style="--slider-pct:${ambPct}%;" data-vol="ambienceVolume" />
+            <span class="slider-row__val">${fmtVol(save.audio.ambienceVolume)}</span>
           </div>
           <div class="slider-row">
             <label for="sl-sfx">Table Foley</label>
-            <input id="sl-sfx" type="range" min="0" max="100" value="${Math.round(save.audio.sfxVolume * 100)}" data-vol="sfxVolume" />
-            <span>${fmtVol(save.audio.sfxVolume)}</span>
+            <input id="sl-sfx" class="folio-brass-slider" type="range" min="0" max="100" value="${sfxPct}" style="--slider-pct:${sfxPct}%;" data-vol="sfxVolume" />
+            <span class="slider-row__val">${fmtVol(save.audio.sfxVolume)}</span>
           </div>
           <div class="jukebox-readout" data-testid="jukebox-now-playing">
             <div class="jukebox-readout__title">Now Playing: Record ${recordNum} of ${totalRecords} — ${esc(snap.currentTrack.title)}</div>
             <div class="jukebox-readout__sub">${esc(snap.currentTrack.subtitle)}</div>
           </div>
-          <div class="option-row" style="margin-top:10px;">
+          <div class="folio-segmented-2" style="margin-top:10px;">
             <button type="button" class="brass-plaque-btn" data-prev-track="1" data-testid="prev-record-btn">◀ Prev Record</button>
             <button type="button" class="brass-plaque-btn" data-next-track="1" data-testid="next-record-btn">Next Record ▶</button>
-            <button type="button" class="stamp-toggle ${partnerChimesOn ? 'is-selected' : ''}" data-toggle-partner-chimes="1" data-testid="toggle-partner-chimes">
-              Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}
+          </div>
+          <div class="folio-segmented-2" style="margin-top:8px;">
+            <button
+              type="button"
+              class="stamp-toggle ${snap.isMusicPaused ? '' : 'is-selected'}"
+              data-toggle-music-pause="1"
+              data-testid="audio-music-toggle"
+              aria-pressed="${snap.isMusicPaused ? 'true' : 'false'}"
+            >${snap.isMusicPaused ? '▶ Play Music' : '❚❚ Pause Music'}</button>
+            <button
+              type="button"
+              class="stamp-toggle ${snap.isMasterMuted ? 'is-selected' : ''}"
+              data-toggle-master-mute="1"
+              data-testid="audio-quick-mute"
+              aria-pressed="${snap.isMasterMuted ? 'true' : 'false'}"
+            >${snap.isMasterMuted ? '🔇 Unmute All' : '🔊 Quick Mute'}</button>
+          </div>
+          <div class="folio-switch-stack" style="margin-top:8px;">
+            <button type="button" class="folio-switch-row ${partnerChimesOn ? 'is-selected' : ''}" data-toggle-partner-chimes="1" data-testid="toggle-partner-chimes" aria-label="Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}" aria-pressed="${partnerChimesOn ? 'true' : 'false'}">
+              <span class="sr-only">Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}</span>
+              <span class="folio-switch-row__copy" aria-hidden="true">
+                <span class="folio-switch-row__title">Partner Chimes</span>
+                <span class="folio-switch-row__hint">Acoustic cues when rivals react</span>
+              </span>
+              <span class="folio-switch-pill ${partnerChimesOn ? 'is-on' : ''}" aria-hidden="true">${partnerChimesOn ? 'ON' : 'OFF'}</span>
             </button>
-            <button type="button" class="stamp-toggle ${save.audio.ownMusicMode ? 'is-selected' : ''}" data-toggle-own-music="1" data-testid="toggle-own-music">
-              Own Music Mode (Mute Score &amp; Bookmark Track): ${save.audio.ownMusicMode ? 'ON' : 'OFF'}
+            <button type="button" class="folio-switch-row ${save.audio.ownMusicMode ? 'is-selected' : ''}" data-toggle-own-music="1" data-testid="toggle-own-music" aria-label="Own Music Mode: ${save.audio.ownMusicMode ? 'ON' : 'OFF'}" aria-pressed="${save.audio.ownMusicMode ? 'true' : 'false'}">
+              <span class="folio-switch-row__copy" aria-hidden="true">
+                <span class="folio-switch-row__title">Own Music Mode</span>
+                <span class="folio-switch-row__hint">Mutes music &amp; bookmarks track</span>
+              </span>
+              <span class="folio-switch-pill ${save.audio.ownMusicMode ? 'is-on' : ''}" aria-hidden="true">${save.audio.ownMusicMode ? 'ON' : 'OFF'}</span>
             </button>
+          </div>
+        </div>
+
+        <div class="ledger-section">
+          <h3>Broadcast Direction, Odds &amp; Cues</h3>
+          <div class="folio-control-group">
+            <div class="folio-control-label">Camera Intensity</div>
+            <div class="folio-segmented-3">
+              ${(
+                [
+                  ['cinema', 'Cinema'],
+                  ['balanced', 'Balanced'],
+                  ['steady', 'Steady'],
+                ] as Array<[CameraIntensityMode, string]>
+              )
+                .map(
+                  ([mode, lbl]) =>
+                    `<button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.cameraIntensity === mode ? 'is-selected' : ''}" data-pick-camera-intensity="${mode}" data-testid="folio-broadcast-cam-${mode}">
+                       ${esc(lbl)}
+                     </button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="folio-control-group">
+            <div class="folio-control-label">Broadcast Pace</div>
+            <div class="folio-segmented-3">
+              ${(
+                [
+                  ['snappy', 'Snappy'],
+                  ['broadcast', 'Broadcast'],
+                  ['cinema', 'Cinema'],
+                ] as Array<[BroadcastPacePreset, string]>
+              )
+                .map(
+                  ([preset, lbl]) =>
+                    `<button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.pacePreset === preset ? 'is-selected' : ''}" data-pick-pace-preset="${preset}" data-testid="folio-broadcast-tempo-${preset}">
+                       ${esc(lbl)}
+                     </button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="folio-control-group">
+            <div class="folio-control-label">Live Odds &amp; Chyrons</div>
+            <div class="folio-segmented-3">
+              ${(
+                [
+                  ['pure_felt', 'Off'],
+                  ['broadcast', 'Broadcast'],
+                  ['analyst', 'Analyst'],
+                ] as Array<[BroadcastOddsMode, string]>
+              )
+                .map(
+                  ([mode, lbl]) =>
+                    `<button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.oddsMode === mode ? 'is-selected' : ''}" data-pick-odds-mode="${mode}" data-testid="folio-broadcast-odds-${mode}">
+                       ${esc(lbl)}
+                     </button>`,
+                )
+                .join('')}
+            </div>
+          </div>
+          <div class="folio-segmented-2" style="margin-top:8px;">
+            <button type="button" class="stamp-toggle ${gpOpts.voiceFoleyEnabled ? 'is-selected' : ''}" data-toggle-voice-foley="1" data-testid="folio-broadcast-animal-cues">
+              Animal Cues: ${gpOpts.voiceFoleyEnabled ? 'ON' : 'OFF'}
+            </button>
+            <button type="button" class="stamp-toggle ${gpOpts.venueColdOpensEnabled ? 'is-selected' : ''}" data-toggle-cold-opens="1" data-testid="folio-broadcast-cold-opens">
+              Cold Opens: ${gpOpts.venueColdOpensEnabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+          <div class="folio-control-group" style="margin-top:8px;">
+            <div class="folio-control-label">Global Card Suit Palette</div>
+            <div class="folio-segmented-2">
+              <button type="button" class="stamp-toggle folio-seg-btn ${!gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-set-four-color="0" data-testid="audio-suit-2color">
+                2-Color Classic
+              </button>
+              <button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-set-four-color="1" data-testid="audio-suit-4color">
+                4-Color Pro
+              </button>
+            </div>
           </div>
         </div>
 
         <div class="ledger-section">
           <h3>Player Signature &amp; Club Edition Updates</h3>
           <div class="option-row">
-            <label style="font-weight:700;font-size:14px;">
+            <label class="folio-name-label">
               Player Signature:
-              <input type="text" maxlength="14" value="${esc(save.profile.playerName)}" data-player-name="1" style="margin-left:8px;padding:6px 10px;border:2px solid #8d6b35;border-radius:3px;background:#fffaf0;font-family:Georgia,serif;font-size:14px;" />
+              <input type="text" maxlength="14" value="${esc(save.profile.playerName)}" data-player-name="1" class="folio-text-input" />
             </label>
             <button type="button" class="brass-plaque-btn" data-check-updates="1" data-testid="check-updates-btn">
               ${updateReady ? 'Apply Update Now' : 'Check for Updates'}
@@ -913,21 +1253,25 @@ export function renderParlorFolioModal(
     }
 
     modalRoot.classList.add('is-open');
+    if (typeof document !== 'undefined') {
+      document.body.classList.add('has-modal-open');
+    }
     modalRoot.innerHTML = `
       <div class="parlor-folio ${isMahogany ? 'parlor-folio--mahogany' : ''}" role="dialog" aria-modal="true" data-testid="parlor-folio">
         <div class="parlor-folio__header">
           <div>
-            <h2 class="parlor-folio__title">${isMahogany ? 'Choose Your Parlor Partner' : 'The Classics — Parlor Folio'}</h2>
+            <h2 class="parlor-folio__title">${isMahogany ? 'Choose Your Rivals' : 'The Classics • Club Studio'}</h2>
             <p class="parlor-folio__subtitle">${esc(gameDef.title)} (${esc(gameDef.playerCounts)}) • ${esc(WORLDS_CATALOG.find((w) => w.id === canonicalWorld)?.name ?? '')}</p>
           </div>
           <button type="button" class="brass-plaque-btn" data-close-folio="1" data-testid="close-folio-btn">Close</button>
         </div>
         <div class="folio-tabs" role="tablist">
-          <button type="button" class="folio-tab ${activeTab === 'games_setup' ? 'is-active' : ''}" data-tab="games_setup">Games &amp; Ruleset</button>
-          <button type="button" class="folio-tab ${activeTab === 'partners' ? 'is-active' : ''}" data-tab="partners">Partners (${MASCOTS_CATALOG.length})</button>
-          <button type="button" class="folio-tab ${activeTab === 'worlds_decks' ? 'is-active' : ''}" data-tab="worlds_decks">Tables &amp; Decks</button>
-          <button type="button" class="folio-tab ${activeTab === 'rules_daily' ? 'is-active' : ''}" data-tab="rules_daily">Daily &amp; Trophies</button>
-          <button type="button" class="folio-tab ${activeTab === 'audio' ? 'is-active' : ''}" data-tab="audio">Sound &amp; Club</button>
+          <button type="button" class="folio-tab ${activeTab === 'games_setup' ? 'is-active' : ''}" data-tab="games_setup" role="tab" aria-selected="${activeTab === 'games_setup' ? 'true' : 'false'}">Games</button>
+          <button type="button" class="folio-tab ${activeTab === 'worlds_decks' ? 'is-active' : ''}" data-tab="worlds_decks" role="tab" aria-selected="${activeTab === 'worlds_decks' ? 'true' : 'false'}">Venues</button>
+          <button type="button" class="folio-tab ${activeTab === 'decks' ? 'is-active' : ''}" data-tab="decks" role="tab" aria-selected="${activeTab === 'decks' ? 'true' : 'false'}">Decks</button>
+          <button type="button" class="folio-tab ${activeTab === 'partners' ? 'is-active' : ''}" data-tab="partners" role="tab" aria-selected="${activeTab === 'partners' ? 'true' : 'false'}">Rivals</button>
+          <button type="button" class="folio-tab ${activeTab === 'rules_daily' ? 'is-active' : ''}" data-tab="rules_daily" role="tab" aria-selected="${activeTab === 'rules_daily' ? 'true' : 'false'}">Daily</button>
+          <button type="button" class="folio-tab ${activeTab === 'audio' ? 'is-active' : ''}" data-tab="audio" role="tab" aria-selected="${activeTab === 'audio' ? 'true' : 'false'}">Audio</button>
         </div>
         <div class="parlor-folio__body-wrap">
           <div class="parlor-folio__body folio-body" data-folio-body="1">
@@ -943,35 +1287,50 @@ export function renderParlorFolioModal(
                 : ''
             }
           </div>
-          <button type="button" class="wax-seal-btn" data-deal-now="1" data-testid="folio-deal-btn">
-            Deal ${esc(gameDef.title)}
-          </button>
+          ${
+            activeTab === 'audio'
+              ? `<button type="button" class="wax-seal-btn" data-close-folio="1" data-testid="folio-done-btn">Done</button>`
+              : `<button type="button" class="wax-seal-btn" data-deal-now="1" data-testid="folio-deal-btn">Deal ${esc(gameDef.title)}</button>`
+          }
         </div>
       </div>
     `;
 
     hydrateOfflineSafeImages(modalRoot);
+    modalRoot
+      .querySelector<HTMLElement>('.folio-tab.is-active')
+      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
 
     const folioBody = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
     const scrollFade = modalRoot.querySelector<HTMLElement>('[data-folio-scroll-fade]');
     if (folioBody) {
+      if (prevScroll > 0) {
+        folioBody.scrollTop = prevScroll;
+      }
       requestAnimationFrame(() => {
-        // Prevent resting scrollTop=0 mid-line text/card slicing on trophy grids across all rule lengths
+        if (prevScroll > 0) {
+          folioBody.scrollTop = prevScroll;
+        }
+        // Prevent resting scrollTop=0 mid-line text/card slicing on lower rows without ever shoving Row 1 off-screen on short Landscape!
         const bodyRect = folioBody.getBoundingClientRect();
-        if (bodyRect.height > 80 && folioBody.scrollTop === 0) {
+        if (bodyRect.height > 260 && folioBody.scrollTop === 0) {
           const cards = Array.from(folioBody.querySelectorAll<HTMLElement>('.parchment-grid .parchment-choice'));
+          const firstRowTop =
+            cards.length > 0 ? cards[0].getBoundingClientRect().top - bodyRect.top : Infinity;
           let pushPx = 0;
           let pushTop = Infinity;
           for (const card of cards) {
             const r = card.getBoundingClientRect();
             const relTop = r.top - bodyRect.top;
             const relBot = r.bottom - bodyRect.top;
-            if (relTop > 40 && relTop < bodyRect.height - 2 && relBot > bodyRect.height - 2) {
+            // Never push the very first row of a grid below the fold!
+            if (Math.abs(relTop - firstRowTop) <= 8) continue;
+            if (relTop > bodyRect.height * 0.72 && relTop < bodyRect.height - 2 && relBot > bodyRect.height - 2) {
               pushTop = Math.min(pushTop, relTop);
               pushPx = Math.max(pushPx, Math.ceil(bodyRect.height - relTop + 4));
             }
           }
-          if (pushPx > 0 && pushPx < 120) {
+          if (pushPx > 0 && pushPx <= 56) {
             for (const card of cards) {
               const relTop = card.getBoundingClientRect().top - bodyRect.top;
               if (Math.abs(relTop - pushTop) <= 6) {
@@ -999,11 +1358,14 @@ export function renderParlorFolioModal(
       }
     }
 
-    // Wire folio interactions
-    modalRoot.querySelector('[data-close-folio]')?.addEventListener('click', close);
+    // Wire folio interactions (supports both header Close and Studio Done button)
+    modalRoot.querySelectorAll('[data-close-folio]').forEach((b) => {
+      b.addEventListener('click', close);
+    });
     modalRoot.querySelector('[data-return-lobby]')?.addEventListener('click', () => {
       modalRoot.classList.remove('is-open');
       modalRoot.innerHTML = '';
+      if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
       ctx.onReturnLobby();
     });
     modalRoot.querySelector('[data-deal-now]')?.addEventListener('click', () => {
@@ -1012,6 +1374,7 @@ export function renderParlorFolioModal(
       const needsVariantSync = !latestVariants.some((v) => v.id === latestCfg.variantId);
       modalRoot.classList.remove('is-open');
       modalRoot.innerHTML = '';
+      if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
       ctx.onDealGame(needsVariantSync ? { variantId: latestVariants[0].id } : undefined);
     });
 
@@ -1060,6 +1423,20 @@ export function renderParlorFolioModal(
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-target]').forEach((b) => {
       b.addEventListener('click', () => {
         ctx.onUpdateConfig({ targetMode: b.dataset.pickTarget as ClubTableConfig['targetMode'] });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-house-rule-key]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const hrPatch = parseHouseRulePatch(b.dataset.houseRuleKey, b.dataset.houseRuleVal);
+        if (!hrPatch) return;
+        const merged = { ...activeHouseRules, ...hrPatch };
+        if (ctx.onUpdateHouseRules) {
+          ctx.onUpdateHouseRules(hrPatch);
+        } else {
+          ctx.onUpdateConfig({ houseRules: merged });
+        }
         render();
       });
     });
@@ -1137,6 +1514,32 @@ export function renderParlorFolioModal(
       b.addEventListener('click', () => {
         applyGameplayOpt({ handedness: b.dataset.pickHandedness as 'left' | 'right' });
       });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-camera-intensity]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ cameraIntensity: b.dataset.pickCameraIntensity as CameraIntensityMode });
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-odds-mode]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ oddsMode: b.dataset.pickOddsMode as BroadcastOddsMode });
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-pace-preset]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ pacePreset: b.dataset.pickPacePreset as BroadcastPacePreset });
+      });
+    });
+
+    modalRoot.querySelector('[data-toggle-voice-foley]')?.addEventListener('click', () => {
+      applyGameplayOpt({ voiceFoleyEnabled: !gpOpts.voiceFoleyEnabled });
+    });
+
+    modalRoot.querySelector('[data-toggle-cold-opens]')?.addEventListener('click', () => {
+      applyGameplayOpt({ venueColdOpensEnabled: !gpOpts.venueColdOpensEnabled });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-toggle-partner]').forEach((b) => {
@@ -1227,6 +1630,7 @@ export function renderParlorFolioModal(
       const spec = getDailyChallengeForDate();
       modalRoot.classList.remove('is-open');
       modalRoot.innerHTML = '';
+      if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
       ctx.onDealGame({
         gameId: 'go_fish',
         variantId: spec.config.rulePreset,
@@ -1254,10 +1658,33 @@ export function renderParlorFolioModal(
       inp.addEventListener('input', () => {
         const key = inp.dataset.vol as 'musicVolume' | 'ambienceVolume' | 'sfxVolume';
         const pct = Math.max(0, Math.min(100, Math.round(Number(inp.value))));
+        inp.style.setProperty('--slider-pct', `${pct}%`);
         ctx.onUpdateAudio({ [key]: pct / 100 });
         const readout = inp.nextElementSibling;
         if (readout) readout.textContent = pct >= 100 ? 'Full' : `${pct}%`;
       });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-set-four-color]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const wantFour = b.dataset.setFourColor === '1';
+        if (ctx.onUpdateGameplayOptions) {
+          ctx.onUpdateGameplayOptions({ fourColorSuitMode: wantFour });
+        } else {
+          ctx.onUpdateProfile({ fourColorSuitMode: wantFour } as Partial<SaveState['profile']>);
+        }
+        render();
+      });
+    });
+
+    modalRoot.querySelector('[data-toggle-music-pause]')?.addEventListener('click', () => {
+      ctx.audioEngine.toggleMusicPaused();
+      render();
+    });
+
+    modalRoot.querySelector('[data-toggle-master-mute]')?.addEventListener('click', () => {
+      ctx.audioEngine.toggleMasterMuted();
+      render();
     });
 
     modalRoot.querySelector('[data-toggle-own-music]')?.addEventListener('click', () => {
@@ -1348,11 +1775,17 @@ export function renderPostHandParchmentLedger(
   const cleanupModal = () => {
     modalRoot.classList.remove('is-open', 'is-inspecting');
     modalRoot.innerHTML = '';
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('has-modal-open');
+    }
   };
 
   const render = () => {
     modalRoot.classList.add('is-open');
     modalRoot.classList.toggle('is-inspecting', inspectingTable);
+    if (typeof document !== 'undefined') {
+      document.body.classList.toggle('has-modal-open', !inspectingTable);
+    }
 
     if (inspectingTable) {
       modalRoot.innerHTML = `
@@ -1365,7 +1798,7 @@ export function renderPostHandParchmentLedger(
               ? `<button type="button" class="wax-seal-btn" data-dock-return="1" data-testid="dock-return-table-btn">Return to Table</button>`
               : !summary.isMatchOver
                 ? `<button type="button" class="wax-seal-btn" data-dock-next="1" data-testid="dock-next-hand-btn">Deal Next Hand</button>`
-                : `<button type="button" class="wax-seal-btn" data-dock-rematch="1" data-testid="dock-rematch-btn">Fresh Match</button>`
+                : `<button type="button" class="wax-seal-btn" data-dock-rematch="1" data-testid="dock-rematch-btn">New Match</button>`
           }
         </div>
       `;
@@ -1592,7 +2025,7 @@ export function renderPostHandParchmentLedger(
           </button>
           <div class="option-row">
             <button type="button" class="brass-plaque-btn" data-ledger-rematch="1" data-testid="post-hand-rematch">
-              Fresh Match
+              New Match
             </button>
             ${
               !isHandComplete
@@ -1656,8 +2089,10 @@ export function renderPregameSetupModal(
   modalRoot: HTMLElement,
   ctx: {
     getConfig: () => ClubTableConfig;
+    getSave?: () => SaveState;
     audioEngine: AudioEngine;
-    onUpdateConfig: (patch: Partial<ClubTableConfig>) => void;
+    onUpdateConfig: (patch: Partial<ClubTableConfig> & { houseRules?: Partial<HouseRulesOptions> }) => void;
+    onUpdateHouseRules?: (patch: Partial<HouseRulesOptions>) => void;
     onDeal: () => void;
     onCancel: () => void;
   },
@@ -1665,13 +2100,17 @@ export function renderPregameSetupModal(
   const close = () => {
     modalRoot.classList.remove('is-open');
     modalRoot.innerHTML = '';
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('has-modal-open');
+    }
     ctx.onCancel();
   };
 
   const render = () => {
     const prevScroll =
       modalRoot.querySelector<HTMLElement>('[data-folio-body]')?.scrollTop ?? 0;
-    const cfg = ctx.getConfig();
+    const cfg = ctx.getConfig() as ClubTableConfigWithHouseRules;
+    const pregameHouseRules = resolveActiveHouseRules(cfg, ctx.getSave?.());
     const gameDef = getGameDef(cfg.gameId);
     const variants = getVariantsForGame(cfg.gameId);
     const activeVariant =
@@ -1685,6 +2124,9 @@ export function renderPregameSetupModal(
         : `Choose Your Opponents (${neededCount} Seated • ${MASCOTS_CATALOG.length} Rivals)`;
 
     modalRoot.classList.add('is-open');
+    if (typeof document !== 'undefined') {
+      document.body.classList.add('has-modal-open');
+    }
     modalRoot.innerHTML = `
       <div class="parlor-folio parlor-folio--pregame" role="dialog" aria-modal="true" aria-label="${esc(gameDef.title)} Match Setup" data-testid="pregame-setup-modal">
         <div class="parlor-folio__header">
@@ -1719,6 +2161,7 @@ export function renderPregameSetupModal(
                   )
                   .join('')}
               </div>
+              ${renderHouseRulesRowsHtml(cfg.gameId, pregameHouseRules, 'pregame')}
             </div>
 
             <div class="ledger-section">
@@ -1779,7 +2222,7 @@ export function renderPregameSetupModal(
             </div>
 
             <div class="ledger-section">
-              <h3>3. Opponent Skill &amp; Parlor Room</h3>
+              <h3>3. Opponent Skill &amp; Venue</h3>
               <div class="option-row option-row--spaced">
                 ${(
                   [
@@ -1837,6 +2280,9 @@ export function renderPregameSetupModal(
     `;
 
     hydrateOfflineSafeImages(modalRoot);
+    modalRoot
+      .querySelector<HTMLElement>('.folio-tab.is-active')
+      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
 
     const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
     const scrollFade = modalRoot.querySelector<HTMLElement>('[data-folio-scroll-fade]');
@@ -1869,6 +2315,9 @@ export function renderPregameSetupModal(
       void ctx.audioEngine.play('card_riffle');
       modalRoot.classList.remove('is-open');
       modalRoot.innerHTML = '';
+      if (typeof document !== 'undefined') {
+        document.body.classList.remove('has-modal-open');
+      }
       ctx.onDeal();
     });
 
@@ -1876,6 +2325,21 @@ export function renderPregameSetupModal(
       b.addEventListener('click', () => {
         void ctx.audioEngine.play('ui_click');
         ctx.onUpdateConfig({ variantId: b.dataset.pregameVariant! });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-house-rule-key]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const hrPatch = parseHouseRulePatch(b.dataset.houseRuleKey, b.dataset.houseRuleVal);
+        if (!hrPatch) return;
+        void ctx.audioEngine.play('ui_click');
+        const merged = { ...pregameHouseRules, ...hrPatch };
+        if (ctx.onUpdateHouseRules) {
+          ctx.onUpdateHouseRules(hrPatch);
+        } else {
+          ctx.onUpdateConfig({ houseRules: merged });
+        }
         render();
       });
     });
@@ -1965,4 +2429,63 @@ export function renderPregameSetupModal(
   };
 
   render();
+}
+
+/**
+ * 6. Zero-Confirm Home Wipe Protection Prompt — crisp 1-tap obsidian confirmation dialog
+ *    shown when tapping Home mid-hand so players never accidentally wipe Trick 9!
+ */
+export function renderHomeConfirmModal(
+  modalRoot: HTMLElement,
+  ctx: {
+    gameTitle: string;
+    onKeepPlaying: () => void;
+    onLeaveToLobby: () => void;
+  },
+): void {
+  const closeModal = () => {
+    modalRoot.classList.remove('is-open');
+    modalRoot.innerHTML = '';
+    if (typeof document !== 'undefined') {
+      document.body.classList.remove('has-modal-open');
+    }
+  };
+
+  modalRoot.classList.add('is-open');
+  if (typeof document !== 'undefined') {
+    document.body.classList.add('has-modal-open');
+  }
+  modalRoot.innerHTML = `
+    <div
+      class="parlor-confirm-card"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="home-confirm-title"
+      data-testid="home-confirm-modal"
+    >
+      <h2 id="home-confirm-title" class="parlor-confirm-card__title">Leave ${esc(ctx.gameTitle)}?</h2>
+      <p class="parlor-confirm-card__copy">Your current hand stays paused so you can resume right from the Lobby.</p>
+      <div class="parlor-confirm-card__actions">
+        <button
+          type="button"
+          class="wax-seal-btn parlor-confirm-card__keep"
+          data-testid="home-confirm-keep"
+        >Keep Playing</button>
+        <button
+          type="button"
+          class="brass-plaque-btn parlor-confirm-card__leave"
+          data-testid="home-confirm-leave"
+        >Leave to Lobby</button>
+      </div>
+    </div>
+  `;
+
+  modalRoot.querySelector('[data-testid="home-confirm-keep"]')?.addEventListener('click', () => {
+    closeModal();
+    ctx.onKeepPlaying();
+  });
+  modalRoot.querySelector('[data-testid="home-confirm-leave"]')?.addEventListener('click', () => {
+    closeModal();
+    ctx.onLeaveToLobby();
+  });
 }

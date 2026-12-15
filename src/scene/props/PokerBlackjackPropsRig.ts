@@ -1199,9 +1199,23 @@ export class PokerBlackjackPropsRig {
 
   /**
    * Computes canonical tabletop X/Z centers for 1..4 Blackjack South split-hand bet lanes.
+   * On Mobile Portrait (`isPortrait = true`) with 3–4 split hands, switches to a crisp 2x2 grid
+   * (`x = +-0.13m`, `z = +0.05m & +0.23m`) so cards never shrink into 4 tiny horizontal stamps!
    */
-  public static getBlackjackSplitLanePositions(handCount: number): Array<[number, number, number]> {
+  public static getBlackjackSplitLanePositions(
+    handCount: number,
+    isPortrait = false,
+  ): Array<[number, number, number]> {
     const n = Math.max(1, Math.min(4, Math.round(handCount)));
+    if (isPortrait && n >= 3) {
+      const portraitGrid: Array<[number, number, number]> = [
+        [-0.13, 0.0026, 0.05],
+        [0.13, 0.0026, 0.05],
+        [-0.13, 0.0026, 0.23],
+        [0.13, 0.0026, 0.23],
+      ];
+      return portraitGrid.slice(0, n);
+    }
     const spacing = n >= 4 ? 0.145 : n === 3 ? 0.175 : 0.248;
     const out: Array<[number, number, number]> = [];
     for (let i = 0; i < n; i += 1) {
@@ -1390,16 +1404,38 @@ export class PokerBlackjackPropsRig {
       emitChipCluster(p[0], 0.0026, cz, betAmt, 10, 700 + idx * 41);
     });
 
-    // 2c. Blackjack South 1..4 Split Hand bet lanes
+    // 2c. Blackjack South 1..4 Split Hand bet lanes (2x2 Portrait grid for 3-4 splits + twin matching Double-Down stacks!)
     if (state.mode === 'blackjack' && state.blackjackSplitHands && state.blackjackSplitHands.length > 0) {
+      const isPortraitBj = this.puckScale > 1.05;
+      const isPortrait2x2 = isPortraitBj && state.blackjackSplitHands.length >= 3;
       const lanePositions = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(
         state.blackjackSplitHands.length,
+        isPortraitBj,
       );
       state.blackjackSplitHands.forEach((hand, idx) => {
         if (!hand.betChips || hand.betChips <= 0) return;
         const lanePos = lanePositions[Math.min(idx, lanePositions.length - 1)];
-        // Bet stack sits centered INSIDE its inlaid gold betting circle cleanly SOUTH of the cards (0px card overlap!)
-        emitChipCluster(lanePos[0], 0.0026, lanePos[2] + 0.152, hand.betChips, 10, 950 + idx * 29);
+        const betX = isPortrait2x2
+          ? lanePos[0] + (lanePos[0] < 0 ? -0.118 : 0.118)
+          : lanePos[0];
+        const betZ = isPortrait2x2 ? lanePos[2] + 0.024 : lanePos[2] + 0.152;
+        const isDoubled = Boolean(hand.doubleDownCardId);
+        if (isDoubled && hand.betChips >= 2 && hand.betChips % 2 === 0) {
+          // Twin matched-denomination chip stacks for authentic casino Double-Down presentation!
+          // On compact Portrait 2x2 split grid, stack twin columns along Z outboard of cards so ZERO chips touch card faces!
+          const halfBet = Math.floor(hand.betChips / 2);
+          const twinOffset = CHIP_RADIUS_M * 1.15;
+          if (isPortrait2x2) {
+            emitChipCluster(betX, 0.0026, betZ - twinOffset, halfBet, 6, 950 + idx * 29);
+            emitChipCluster(betX, 0.0026, betZ + twinOffset, halfBet, 6, 950 + idx * 29 + 13);
+          } else {
+            emitChipCluster(betX - twinOffset, 0.0026, betZ, halfBet, 6, 950 + idx * 29);
+            emitChipCluster(betX + twinOffset, 0.0026, betZ, halfBet, 6, 950 + idx * 29 + 13);
+          }
+        } else {
+          // Bet stack sits centered INSIDE its inlaid gold betting circle cleanly SOUTH of the cards (0px card overlap!)
+          emitChipCluster(betX, 0.0026, betZ, hand.betChips, 10, 950 + idx * 29);
+        }
       });
       // When Insurance is open, place a crisp 2-chip Insurance side-bet on the left horn of the gold INSURANCE PAYS 2 TO 1 arc (0px letter overlap!)
       if (state.blackjackInsuranceActive) {

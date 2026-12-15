@@ -12,6 +12,36 @@ import type {
   TellKind,
   WorldId,
 } from '../core/types';
+import type {
+  BroadcastOddsMode,
+  BroadcastPacePreset,
+  BystanderReactionSpec,
+  CrazyEightsStockRecycleBeat,
+  DirectorBeatPhase,
+  FeltGhostSlipSpec,
+  GinShowdownSequence,
+  GoFishHandoverBeat,
+  LastCompletedTrick,
+  MobileBroadcastChyron,
+  OldMaidHoverTensionSpec,
+  PostHandBroadcastSummary,
+  WarSpoilsRevealState,
+} from './BroadcastTelemetryContract';
+
+export * from './BroadcastTelemetryContract';
+
+export interface ClassicHouseRules {
+  /** Default 3 (Classic 3-Card War) vs 1 (Quick 1-Card War). */
+  warTieBurnCount?: 3 | 1;
+  /** Default false (Standard) vs true (Q♠ Breaks Hearts). */
+  heartsQueenBreaks?: boolean;
+  /** Default 'standard' (4-Way Pass) vs 'none' (No Pass). */
+  heartsPassing?: 'standard' | 'none';
+  /** Default 'unlimited' (Classic) vs 'draw_1' (Draw 1 & Pass). */
+  crazyEightsDrawLimit?: 'unlimited' | 'draw_1';
+  /** Default false (Standard Knock ≤ 10) vs true (Straight Gin Only, 0 DW). */
+  ginStraightOnly?: boolean;
+}
 
 export interface ClubTableConfig {
   gameId: GameId;
@@ -27,7 +57,10 @@ export interface ClubTableConfig {
   seed?: number;
   isDailyChallenge?: boolean;
   interactiveTableMode?: boolean;
+  houseRules?: ClassicHouseRules;
 }
+
+export type GameMatchConfig = ClubTableConfig;
 
 export type HandGroupKind = 'single' | 'pair' | 'trio' | 'set' | 'run' | 'suit_group';
 
@@ -67,7 +100,30 @@ export type DirectorBeatKind =
   | 'crazy_draw_chain'
   | 'hand_showdown_start'
   | 'match_win'
-  | 'match_bust';
+  | 'match_bust'
+  // Launch-game broadcast beats (Phase 0)
+  | 'war_tie_buildup'
+  | 'war_spoils_reveal'
+  | 'gofish_hook_armed'
+  | 'gofish_caught_on_line'
+  | 'hearts_moon_watch'
+  | 'hearts_queen_danger'
+  | 'gin_knock_reveal_buildup'
+  | 'gin_layoff_cascade'
+  | 'old_maid_hover_tension'
+  | 'crazy_eights_one_card_alert'
+  | 'crazy_eights_recycle'
+  | 'match_point_tension'
+  | 'lead_change'
+  // Day-1 Poker & Blackjack broadcast beats (Phase 0)
+  | 'poker_all_in_runout'
+  | 'poker_river_sweat'
+  | 'poker_hero_tank'
+  | 'poker_bluff_caught'
+  | 'blackjack_dealer_peek_suspense'
+  | 'blackjack_natural_21'
+  | 'blackjack_split_spotlight'
+  | 'blackjack_double_down_flip';
 
 export interface DirectorGameplayBeat {
   seq: number;
@@ -83,6 +139,10 @@ export interface DirectorGameplayBeat {
   intensity?: 'subtle' | 'normal' | 'dramatic';
   label?: string;
   timestamp?: number;
+  phase?: DirectorBeatPhase;
+  bystanderReactions?: BystanderReactionSpec[];
+  leaseMs?: number;
+  skippable?: boolean;
 }
 
 export type HumanQuickReactionId =
@@ -205,6 +265,8 @@ export interface WarTieStageState {
   winnerCompass?: 'south' | 'north';
   spoilsWon?: number;
   recommendedStepMs: number;
+  spoilsReveal?: WarSpoilsRevealState;
+  peelSqueezeProgress?: number;
 }
 
 export interface VisualHandCard {
@@ -350,6 +412,8 @@ export interface VisualRivalSeat {
     headline: string;
     detail?: string;
     tone: 'neutral' | 'positive' | 'warning' | 'hook' | 'celebration';
+    /** Optional air-pocket 2-beat reply stagger delay in ms (e.g. 850ms) */
+    staggerMs?: number;
   };
 }
 
@@ -357,6 +421,8 @@ export interface VisualCenterCard {
   id: string;
   card: Card;
   faceUp: boolean;
+  /** Optional unambiguous seat/player owner ID (e.g. 'human' vs 'cpu-1' in Classic War clashes). */
+  ownerId?: string;
   /** Local offset in meters relative to table center (0, surfaceY, 0) */
   offsetX: number;
   offsetZ: number;
@@ -560,6 +626,34 @@ export interface TableSceneVisualState {
       badgeLabel: string;
     };
   };
+  // Mobile-First Broadcast Telemetry (Phase 0 — 100% additive)
+  activeBroadcastChyron?: MobileBroadcastChyron | null;
+  feltGhostSlip?: FeltGhostSlipSpec | null;
+  postHandBroadcastSummary?: PostHandBroadcastSummary | null;
+  warSpoilsReveal?: WarSpoilsRevealState | null;
+  goFishHandoverBeat?: GoFishHandoverBeat | null;
+  ginShowdownSequence?: GinShowdownSequence | null;
+  /** Optional 3D tabletop showdown meld/deadwood/layoff groups (Gin Rummy). */
+  showdownCards?: {
+    northMelds: Card[][];
+    northDeadwood: Card[];
+    southMelds: Card[][];
+    southDeadwood: Card[];
+    layoffCardIds: string[];
+  } | null;
+  /** Live current-hand penalty points taken by Human in Hearts (e.g. 13 after taking Q♠, -10 after J♦). */
+  humanHandPenaltyPts?: number;
+  /** Live score delta for Human during the active hand (matches humanHandPenaltyPts in Hearts). */
+  humanScoreDelta?: number;
+  /** True ONLY when Crazy Eights' current suit change was declared by an actual Wild 8 (false after normal plays). */
+  crazyEightsWildDeclared?: boolean;
+  lastCompletedTrick?: LastCompletedTrick | null;
+  oldMaidHoverTension?: OldMaidHoverTensionSpec | null;
+  crazyEightsRecycleBeat?: CrazyEightsStockRecycleBeat | null;
+  oneCardDangerSeats?: string[];
+  publicVoidSuits?: Record<string, Suit[]>;
+  broadcastPacePreset?: BroadcastPacePreset;
+  broadcastOddsMode?: BroadcastOddsMode;
 }
 
 export type TableSceneState = TableSceneVisualState;

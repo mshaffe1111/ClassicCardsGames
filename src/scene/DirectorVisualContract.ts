@@ -1,4 +1,12 @@
-import type { Card, MascotId, SeatCompass6Max } from '../core/types';
+import type { Card, GameId, MascotId, SeatCompass6Max, Suit, WorldId } from '../core/types';
+import type { CardFlightEndpoint } from '../games/adapter';
+
+/** Locked Mobile-First Touch & Broadcast Ergonomics Constants (Canonical across Graphics, Gameplay & Presentation Pods). */
+export const TABLE_CAM_HOLD_THRESHOLD_MS = 220;
+export const WAR_PEEL_COMMIT_THRESHOLD = 0.70;
+export const OLD_MAID_PULL_PLUCK_PX = 36;
+export const PILE_SPLAY_HOLD_MS = 180;
+export const MIN_TOUCH_TARGET_PX = 48;
 
 export const DIRECTOR_GAMEPLAY_BEAT_TYPES = [
   'rival_draw',
@@ -26,6 +34,11 @@ export const DIRECTOR_SHOT_PRESETS = [
   'table_focus',
   'dramatic_low',
   'orbit',
+  'eyes_over_cards',
+  'table_cam',
+  'macro_felt',
+  'cold_open',
+  'whip_pan_chain',
 ] as const;
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
@@ -45,7 +58,10 @@ export type DirectorActionKey =
   | 'toss_play'
   | 'poker_peek'
   | 'poker_check'
-  | 'poker_fold';
+  | 'poker_bet'
+  | 'poker_fold'
+  | 'tense_clutch'
+  | 'win_cheer';
 
 export type DirectorGazeTarget = 'player' | 'hand' | 'table' | 'pot';
 
@@ -78,6 +94,8 @@ export interface DirectorGameplayBeat {
 export interface DirectorShotRequest {
   preset: DirectorShotPreset;
   focusSeatOrId?: string | PokerSeatKey;
+  /** Optional shorthand alias for focusSeatOrId used by external directors */
+  focusSeat?: string | PokerSeatKey;
   yawOffsetRad?: number;
   pitchOffsetRad?: number;
   zoomFactor?: number;
@@ -181,9 +199,37 @@ export interface PokerBlackjackVisualState {
   blackjackInsuranceActive?: boolean;
 }
 
+export interface FeltGhostSlipSpec {
+  card?: Card;
+  label: string;
+  worldPos?: [number, number, number];
+  durationMs?: number;
+}
+
+export type LobbySpatialTargetKind = 'rival' | 'window_venue' | 'deck_tuck_box';
+
+export interface XRayTableSnapshot {
+  discardTop?: Card | null;
+  meldsBySeat?: Record<string, Card[][]>;
+  deadwoodBySeat?: Record<string, Card[]>;
+  layoffCardIds?: string[];
+}
+
+export interface LobbySpatialAnchor {
+  kind: LobbySpatialTargetKind;
+  screenX: number;
+  screenY: number;
+  normX: number;
+  normY: number;
+  radiusPx: number;
+  label: string;
+}
+
 export interface DirectorVisualApi {
-  readonly version: '1.0';
+  readonly version: '2.0';
   setShot(req: DirectorShotRequest): DirectorShotState;
+  /** Alias forwarding to setShot(req) for external director compatibility */
+  transitionToShot?(req: DirectorShotRequest): DirectorShotState;
   releaseCamera(blendMs?: number): void;
   getShotState(): DirectorShotState;
   getSeatAnchors(): DirectorSeatWorldAnchor[];
@@ -212,6 +258,43 @@ export interface DirectorVisualApi {
   triggerRiffleShuffleCut(durationMs?: number): void;
   setHoleCardSqueeze(cardId: string, amount01: number): void;
   clearHoleCardSqueezes(): void;
+  // --- v2.0 Mobile-First Broadcast Cinematography & Card-Theater API ---
+  setTableCamActive(active: boolean, locked?: boolean, blendMs?: number): void;
+  isTableCamActive(): boolean;
+  isTableCamLocked(): boolean;
+  setFeltTacticalBloom(active: boolean): void;
+  triggerCameraMicroJolt(px?: number, ms?: number): void;
+  triggerVenueColdOpen(worldId?: WorldId, onComplete?: () => void): void;
+  cancelVenueColdOpen(): void;
+  setRivalTurnHandDip(active: boolean): void;
+  setRivalThinkingFidget(seatOrId: string, intensity01: number, falsePull?: boolean): boolean;
+  triggerBystanderReaction(
+    seatOrId: string,
+    expr: DirectorExpressionKey,
+    delayMs?: number,
+    durationMs?: number,
+  ): boolean;
+  triggerTabletopSlamImpulse(intensity01: number): void;
+  setPileSplayInspect(stackId: string | null): void;
+  triggerHeroPickupPeel(
+    card: Card,
+    fromEndpoint: CardFlightEndpoint | [number, number, number] | string,
+    durationMs?: number,
+  ): void;
+  triggerWarSpoilsDominoFlip(cards: Card[], stolenRoyalIds: string[], durationMs?: number): void;
+  setCrazyEightsBaizeWatermark(suit: Suit | null): void;
+  /** Alias forwarding to setCrazyEightsBaizeWatermark(suit) for external director compatibility */
+  setActiveWildSuit?(suit: Suit | null): void;
+  triggerFeltGhostSlip(spec: FeltGhostSlipSpec): void;
+  // --- v2.0 Phase 2 Second-0 Living Lobby & Spatial Tap Targets ---
+  setLobbyPreviewRival(mascotId: MascotId): void;
+  getLobbySpatialAnchors(): LobbySpatialAnchor[];
+  onLobbySpatialTap(cb: ((kind: LobbySpatialTargetKind) => void) | null): void;
+  triggerLobbyDealTransition(gameId: GameId, onComplete?: () => void): void;
+  // --- Cycle 2 Polish APIs: Global 4-Color Suits, Explicit Showdown Hand Hide & Live X-Ray 3D Scrub ---
+  setFourColorSuits?(enabled: boolean): void;
+  setHandVisible?(visible: boolean): void;
+  setXRayTableSnapshot?(snapshot: XRayTableSnapshot | null): void;
 }
 
 declare global {
@@ -267,6 +350,11 @@ const PRESET_DEFAULTS: Readonly<
   table_focus: { yaw: 0.0, pitch: 0.14, zoom: 0.84, blendMs: 380 },
   dramatic_low: { yaw: 0.08, pitch: -0.15, zoom: 0.82, blendMs: 460 },
   orbit: { yaw: 0.26, pitch: 0.02, zoom: 1.04, blendMs: 620 },
+  eyes_over_cards: { yaw: 0.0, pitch: -0.04, zoom: 0.72, blendMs: 320 },
+  table_cam: { yaw: 0.0, pitch: 0.34, zoom: 1.0, blendMs: 240 },
+  macro_felt: { yaw: 0.0, pitch: -0.18, zoom: 0.70, blendMs: 300 },
+  cold_open: { yaw: 0.0, pitch: 0.06, zoom: 1.12, blendMs: 420 },
+  whip_pan_chain: { yaw: 0.19, pitch: -0.04, zoom: 0.82, blendMs: 180 },
 };
 
 export function normalizeDirectorShotRequest(req: DirectorShotRequest): NormalizedDirectorShot {
@@ -274,15 +362,17 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
     ? req.preset
     : 'seated';
   const def = PRESET_DEFAULTS[preset];
+  // Enforce safe 2.5D stop-motion yaw cones on whip_pan_chain (<= +-14 deg West/East, <= +-16 deg North)
+  const maxYaw = preset === 'whip_pan_chain' ? 0.28 : 0.72;
   return {
     preset,
     focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : null,
-    yawOffsetRad: clampFinite(req.yawOffsetRad, def.yaw, -0.72, 0.72),
+    yawOffsetRad: clampFinite(req.yawOffsetRad, def.yaw, -maxYaw, maxYaw),
     pitchOffsetRad: clampFinite(req.pitchOffsetRad, def.pitch, -0.24, 0.42),
     zoomFactor: clampFinite(req.zoomFactor, def.zoom, 0.62, 1.42),
     fov:
       typeof req.fov === 'number' && Number.isFinite(req.fov)
-        ? Math.max(30, Math.min(72, req.fov))
+        ? Math.max(26, Math.min(72, req.fov))
         : null,
     blendMs: Math.round(clampFinite(req.blendMs, def.blendMs, 0, 3000)),
     holdMs: Math.round(clampFinite(req.holdMs, 0, 0, 15000)),

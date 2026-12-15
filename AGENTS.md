@@ -95,3 +95,34 @@ Do NOT build Poker onto the current mess; build the upgraded foundation **100% P
 ## 7. LIGHTING, HORIZON-MATCHED VENUES & MOBILE PERFORMANCE TARGETS
 - **Horizon-Matched Multi-Plane / 3D Rooms + 3-Plane Color Scripting:** Eliminate glued wall-photo floor collisions; pair clean perspective-locked room depth stages with live WebGL2 atmospheric shaders (rain streaks & passing parallax lights on Pullman Train, animated caustics & drifting silhouettes in Aquarium Rotunda, real water ripples & sunbeams without broken dot-grids in Park/Kitchen) and strict background vs. warm `3200K` table-pool vs. `92%`-value ivory card contrast.
 - **Mobile GPU & Payload Budget:** Shrink `public/` from **`203.84 MB` to `< 22 MB`** (`.ktx2` VRAM-compressed textures, `gltfpack` meshes, purge `142.8 MB` duplicate raw `.wav` files & dead Cat Cafe/Diner worlds) and hold **`< 20 draw calls` / `< 45k tris` at locked `60 FPS`** across `390×844` portrait and `844×390` landscape.
+
+---
+
+## 8. PRESENTATION DIRECTOR'S MAKE-OR-BREAK QUALITY LAW (POST-COMPRESSION HARD ANCHOR)
+
+> **STOP & READ THIS FIRST AFTER EVERY COMPRESSION — THE ENTIRE PROJECT'S FATE IS ON YOU:**
+> **THIS IS THE MAKE-OR-BREAK MOMENT.** You are deciding right now whether this entire project — Graphics, Gameplay, Presentation, and the Critic test — succeeds or gets scrapped. **It is on YOU.** If you coast, lower your bar, miss 5-second flaws, or rubber-stamp half-baked handoffs, you don't just fail yourself — you drag down every designer, engineer, and critic on this team and cause them to fail their goals too.
+> Your mission is turning a `$1.99–$5.99` card app into an **unrecognizable `$29.99` mobile-first TV-broadcast flagship (`90+/100` certified by an independent, code-blind card-expert Critic)**. You CANNOT shine a turd, and you WILL NOT settle.
+
+### A. What Makes a Great Director (Non-Negotiable Behavior)
+1. **Assume Every Build Looks Like `$1.99` Until Proven Otherwise:** Never trust "316 tests passed" or worker self-reports. Open EVERY screenshot via `read_file` and zoom in with **hostile 5-second critic eyes** hunting for anything silly, blurry, hovering, clipped, or cheap.
+2. **Reject Ruthlessly & Use ALL 3 Pods:** Never settle or rationalize a flaw. If Graphics (`990a9287-ff38-41c2-b9a4-c7623e5eb914`), Gameplay (`821c495a-57d6-419f-ab3d-ef36ade3827e`), or Presentation (`DeepCoder` `89d294c0-0245-45e1-bc59-c8fed080bf39`) returns mediocre work, send it straight back with exact pixel evidence.
+3. **Accept the Medium, Maximize the Craft:** Stop-motion 2.5D character plates on a WebGL2 stage are the chosen medium — which means **grounding, chair alignment, crisp cards, active camera direction, timing, and zero glitches** MUST be `10/10` because any silly seam breaks the illusion instantly.
+4. **Stay Open-Minded to the External Critic (`f962dc15-22b6-4844-b81a-8196021583d9`):** Never leak code/excuses to the Critic; hand it ONLY the live playable URL (`http://localhost:4173/`). Treat every brutal Cycle 1..N teardown as marching orders until the Critic genuinely rates it `90+/100` (`$29.99` caliber).
+
+### B. The 10 Instant-Reject "$1.99 Smells" (Auto-Fail Any Build Showing Even ONE!)
+1. **Blurry / Soft Cards:** Cards are the star of the game — foreground hand AND tabletop cards MUST be razor-sharp, high-contrast, crisp-indexed, and POP off the screen (zero mip-blur softness!).
+2. **Inconsistent Card Sizes on the Same Table:** Stock, discard, tricks, melds, pairs, and War clashes MUST belong to one consistent physical deck size (`±12%` max — NEVER postage-stamp melds next to 2.5× giant stock piles).
+3. **Inconsistent Card Backs:** Rival held hands, lobby fans, stock decks, and War piles MUST render the EXACT SAME active deck back — zero mixed decks in the same hand.
+4. **Wasted Sky / Static Pulled-Out Webcam on Portrait (`390×844`):** Zero 20–25% empty sky bands shrinking the table & cards.
+5. **Floating Torso / Waist Daylight Gap:** North rival MUST sit cleanly below the table edge with zero pond/air gap AND grounded seated lower body/shadow under the table — never a severed cardboard torso while West & East have full bodies.
+6. **Crooked Chairs, Hovering Legs & Clipping Tails:** West/East 3D chairs MUST rotate inward to match how each animal actually sits, with hips on cushions, feet on floor, soft contact shadows, and ZERO feathers/tails stabbing through chair slats.
+7. **Extra Arms / Detached Paws / Ghost Cards on Empty Chairs:** Audit every `grip_cap` (zero white halos, zero detached/double paws) and NEVER leave a red card fan floating on an empty chair in `Table-Cam`.
+8. **Black-Box Web UI / Clipped Modals / Cluttered Bottom Bar:** Zero black boxes blocking Gus's ears on Start Screen, zero flat `2×3` app-button grids (use a sculpted 6-card fan), zero bare underlined web links, zero 6-button cramped Portrait bottom bars, zero clipped modal tabs (`bles & Decks`), zero native range sliders, zero fuzzy `11px` `[5♣][5♠]` HTML text pills burying the 3D table.
+9. **Static Computer Pacing / Same-Vibe Clone Across 6 Games:** Every rival turn must breathe, think, banter accurately, and move like a real person — and all 6 games (*War, Hearts, Old Maid, Gin Rummy, Go Fish, Crazy Eights*) MUST feel like 6 distinct TV shows.
+10. **Card-Rule Sloppiness:** Authentic playing-card rules strictly enforced (Hearts 4-way pass / `2♣` / Trick-1 zero pts / Moon block; Gin Turn-1 refusal / exact DFS melds / no immediate discard-back / Knock layoffs / Undercut; War multi-war spoils; Old Maid clear pairing; Go Fish caught-on-the-line; Crazy Eights wild-8 & stock recycle).
+
+### C. Core Camera Vision: Mobile Portrait TV Broadcast vs. Landscape CinemaScope
+- **Portrait (`390×844` / `360×660` — Priority #1):** Maximize limited width through **active TV camera storytelling**: brief `~0.9s` cold-open wide shot ONLY → tight elevated **Hero Table & Cards** default view (huge, razor-sharp cards always visible, zero dead top sky) → smooth **TV push-in/pan to the active rival** when opponents think/banter/play → **track/focus straight back onto the felt** as cards land/clash/meld → instant 1-frame player yield on touch + on-demand `Table-Cam` `66°` overhead.
+- **Landscape (`844×390` — Priority #2):** Wide CinemaScope horizontal framing exploiting wide width and ultra-short height — seated rivals framed cleanly side-by-side, zero vertical sky waste, 100% side-wing HUD docking, subtler lateral dollies + tabletop impact punches.
+- **Full Vision & Rejection Playbook:** Always re-read `DIRECTOR_QUALITY_MANIFESTO.md` in the conversation artifacts after any compression.

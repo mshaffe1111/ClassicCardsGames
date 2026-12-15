@@ -25,6 +25,8 @@ export interface WarConfig {
   mode: WarMode; // 'tactical' = Tactical 3-Card Reserve; 'classic' = Classic Flip; 'blitz' = Blitz 26
   opponent: MascotId;
   difficulty: DifficultyTier;
+  /** Optional house rule: 3 (Classic 3-Card War, default) or 1 (Quick 1-Card War). */
+  warTieBurnCount?: 3 | 1;
   seed?: number;
 }
 
@@ -89,6 +91,7 @@ export interface WarCpuPublicView {
   difficulty: DifficultyTier;
   mascotId?: MascotId;
   roundNumber: number;
+  maxRounds?: number;
   phase: WarState['phase'];
   warDepth: number;
   potCount: number;
@@ -206,6 +209,7 @@ export function toWarCpuPublicView(state: WarState): WarCpuPublicView {
     difficulty: state.config.difficulty,
     mascotId: cpu.mascotId,
     roundNumber: state.roundNumber,
+    maxRounds: state.maxRounds,
     phase: state.phase,
     warDepth: state.warDepth,
     potCount: state.pot.length,
@@ -232,62 +236,94 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
   if (view.difficulty === 'relaxed') {
     return view.myReserve[rng.nextInt(view.myReserve.length)];
   }
+  const effectiveMaxRounds =
+    view.maxRounds ?? (view.mode === 'blitz' ? 26 : view.mode === 'tactical' ? 120 : 2500);
+  const roundsRemaining = effectiveMaxRounds - view.roundNumber;
+  const isFinalOrKillshot = roundsRemaining <= 0 || view.opponentTotalCards <= 1;
+  if (isFinalOrKillshot) {
+    return sorted[sorted.length - 1]; // March strongest champion on final round or 1-card killshot!
+  }
   if (view.phase === 'in_war_tie' || view.potCount >= 4) {
-    return sorted[sorted.length - 1]; // March strongest champion into War!
+    // Master ALWAYS marches its strongest champion into every War tie!
+    // Club also commits strongly, occasionally (~35%) holding back its top card for a feared Double War
+    // ONLY when holding a solid backup card (>= 8) underneath a strictly higher champion (never throwing trash < 8).
+    if (
+      view.difficulty === 'club' &&
+      sorted.length >= 2 &&
+      sorted[sorted.length - 2].rank >= 8 &&
+      sorted[sorted.length - 1].rank > sorted[sorted.length - 2].rank &&
+      rng.next() < 0.35
+    ) {
+      return sorted[sorted.length - 2];
+    }
+    return sorted[sorted.length - 1];
   }
 
   if (view.difficulty === 'master') {
-    const lowest = sorted[0];
-    const middle = sorted[sorted.length - 2];
-    // Master Tactical Reserve strategy:
-    // 1. Shed weak scouts (<= 7) immediately to purify the 3-card reserve into elite War Champions (Q/K/A).
-    if (lowest.rank <= 7) {
-      return lowest;
+    const highest = sorted[sorted.length - 1];
+    // Endgame buzzer / finish-off sprint: when <= 2 rounds remain before cap or rival has <= 2 cards,
+    // stop holding back and slam highest card to seize decisive spoils!
+    if (roundsRemaining <= 2 || view.opponentTotalCards <= 2) {
+      return highest;
     }
-    // 2. Once all 3 reserve cards are >= 8, play middle when <= 11 to dominate standard skirmishes
-    //    while keeping the highest champion locked for 10-card War pots.
-    if (middle.rank <= 11) {
-      return middle;
+    if (roundsRemaining <= 5 && view.myTotalCards <= view.opponentTotalCards) {
+      const safeEnd = sorted.filter((c) => c.rank < 13);
+      return safeEnd.length > 0 ? safeEnd[safeEnd.length - 1] : sorted[0];
     }
-    // 3. With an all-elite reserve (mid >= Q), even `lowest` (>= 8) wins skirmishes while keeping TWO War Champions ready!
-    return lowest;
-  }
-
-  // Personality habits in Tactical 3-Card Reserve at Club tier (varied & honest — Barnaby/Mochi eagerly lead Aces/Kings when holding one, otherwise mix scout/mid/high)
-  if (profile) {
-    if (
-      (profile.faceCardAttachment >= 0.75 || profile.paceScale < 0.88) &&
-      sorted[sorted.length - 1].rank >= 13 &&
-      rng.next() < 0.75
-    ) {
-      return sorted[sorted.length - 1];
-    }
-    if (profile.id === 'aldous' || profile.id === 'vesper' || profile.id === 'clover') {
-      const highest = sorted[sorted.length - 1];
-      const middle = sorted[Math.floor(sorted.length / 2)];
-      if (highest.rank >= 13 && middle.rank >= 7) {
-        return rng.next() < 0.38 ? sorted[0] : middle;
-      }
-      if (highest.rank < 10) {
-        return sorted[0];
-      }
-    }
-    if (profile.gambleAppetite >= 0.85 && rng.next() < 0.42) {
-      return sorted[Math.floor(sorted.length / 2)];
-    }
-  }
-
-  // Club tier fallback: balanced mix of mid leads, scout sacrifices, and high leads
-  const roll = rng.next();
-  const top = sorted[sorted.length - 1];
-  const second = sorted[Math.max(0, sorted.length - 2)];
-  if (roll < 0.28) {
+    // Optimal Tactical 3-Card Reserve Purification:
+    // Shed the lowest reserve card on routine 2-card skirmishes so our TOP TWO champions
+    // stay permanently locked in reserve for 10-card Wars and 18-card Double Wars!
     return sorted[0];
   }
-  if (top.rank === 14 || roll < 0.64) {
-    return second;
+
+  // Bug 3A: Personality habits in Tactical 3-Card Reserve at Club tier —
+  // protect Aces/Kings (rank >= 13) on routine 2-card skirmishes (potCount === 0) whenever a lower reserve card exists,
+  // saving champions for actual Wars/high-value spots while keeping distinct mascot flavor on non-Ace/King cards!
+  const nonChampionCards = view.potCount === 0 ? sorted.filter((c) => c.rank < 13) : sorted;
+  const clubPool = nonChampionCards.length > 0 ? nonChampionCards : [sorted[0]];
+  const poolLow = clubPool[0];
+  const poolMid = clubPool[Math.floor(clubPool.length / 2)];
+  const poolHigh = clubPool[clubPool.length - 1];
+
+  if (profile) {
+    // Flashy / aggressive / impatient mascots (pip, peacock, barnaby, rocco) eagerly press their top non-A/K card!
+    if (
+      (profile.faceCardAttachment >= 0.75 || profile.paceScale < 0.88) &&
+      rng.next() < 0.82
+    ) {
+      return poolHigh;
+    }
+    // Patient / measured mascots (aldous, vesper, clover) favor mid leads & measured scouts over slamming Queens
+    if (profile.id === 'aldous' || profile.id === 'vesper' || profile.id === 'clover') {
+      if (clubPool.length >= 3) {
+        const r = rng.next();
+        return r < 0.14 ? poolLow : r < 0.74 ? poolMid : poolHigh;
+      }
+      const highest = sorted[sorted.length - 1];
+      if (highest.rank >= 13 && poolHigh.rank >= 7) {
+        return rng.next() < 0.16 ? poolLow : poolHigh;
+      }
+      if (highest.rank < 10) {
+        return poolLow;
+      }
+    }
+    if (profile.gambleAppetite >= 0.85 && rng.next() < 0.45) {
+      return poolMid;
+    }
   }
-  return top;
+
+  // Club tier fallback: natural intermediate mix of non-Ace/King leads (avoiding 2-card poolLow collapse)
+  const roll = rng.next();
+  if (clubPool.length === 2) {
+    return roll < 0.14 ? poolLow : poolHigh;
+  }
+  if (roll < 0.12) {
+    return poolLow;
+  }
+  if (roll < 0.42) {
+    return poolMid;
+  }
+  return poolHigh;
 }
 
 export function shuffleHumanWarDeck(state: WarState): WarState {
@@ -341,6 +377,21 @@ export function computeWarHint(state: WarState): { card: Card; reason: string } 
     return {
       card: best,
       reason: `WAR STAKES (${state.pot.length + 2} cards): Deploy your strongest champion (${getRankShortLabel(best.rank)}${getSuitSymbol(best.suit)}) to seize the entire pot!`,
+    };
+  }
+
+  // Bug 3C: On the final round or a 1-card killshot, ALWAYS recommend your highest card (never scout with a low card!)
+  const opponentTotalCards = getTotalWarCards(state.players[1]);
+  const isFinalRound = state.roundNumber >= state.maxRounds;
+  const isKillshot = opponentTotalCards <= 1;
+  if (isFinalRound || isKillshot) {
+    const best = sorted[sorted.length - 1];
+    const cardLabel = `${getRankShortLabel(best.rank)}${getSuitSymbol(best.suit)}`;
+    return {
+      card: best,
+      reason: isKillshot
+        ? `FINAL KNOCKOUT: ${state.players[1].name} is down to their last card — slam your highest card (${cardLabel}) to seal the match!`
+        : `FINAL ROUND: Deploy your strongest card (${cardLabel}) — nothing left to hold back for!`,
     };
   }
 
@@ -419,15 +470,16 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
     return next;
   }
 
+  // Simultaneous duel snapshot BEFORE either side removes its card so opponentTotalCards is exact!
+  const cpuChoice = chooseWarCpuCard(toWarCpuPublicView(next), rng);
+  const cIdx = Math.max(0, cpu.reserve.findIndex((c) => c.id === cpuChoice.id));
+
   let hIdx = 0;
   if (humanCardId) {
     const found = human.reserve.findIndex((c) => c.id === humanCardId);
     if (found >= 0) hIdx = found;
   }
   const humanCard = human.reserve.splice(hIdx, 1)[0];
-
-  const cpuChoice = chooseWarCpuCard(toWarCpuPublicView(next), rng);
-  const cIdx = Math.max(0, cpu.reserve.findIndex((c) => c.id === cpuChoice.id));
   const cpuCard = cpu.reserve.splice(cIdx, 1)[0];
 
   next.pot.push(
@@ -440,10 +492,11 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
   const seq = next.history.length + 1;
 
   if (humanCard.rank === cpuCard.rank) {
-    // WAR! Each side places up to 3 face-down reserve soldiers into the pot!
+    // WAR! Each side places up to warTieBurnCount (default 3; optional Quick 1-Card War = 1) face-down soldiers into the pot!
     next.warDepth += 1;
-    const hBurn = drawBurnCardsForWar(human, 3, rng);
-    const cBurn = drawBurnCardsForWar(cpu, 3, rng);
+    const burnCount = next.config.warTieBurnCount === 1 ? 1 : 3;
+    const hBurn = drawBurnCardsForWar(human, burnCount, rng);
+    const cBurn = drawBurnCardsForWar(cpu, burnCount, rng);
     for (const c of hBurn) next.pot.push({ ownerId: human.id, card: c, faceUp: false });
     for (const c of cBurn) next.pot.push({ ownerId: cpu.id, card: c, faceUp: false });
 
@@ -531,7 +584,8 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
 
     next.phase = 'in_war_tie';
     next.lastDuel = { humanCard, cpuCard, wasWar: true };
-    const msg = `WAR! Tied on ${getRankLabel(humanCard.rank)}s — ${hBurn.length + cBurn.length} face-down soldiers staked (${next.pot.length} in pot)!`;
+    const totalBurned = hBurn.length + cBurn.length;
+    const msg = `WAR! Tied on ${getRankLabel(humanCard.rank)}s — ${totalBurned} face-down soldier${totalBurned === 1 ? '' : 's'} staked (${next.pot.length} in pot)!`;
     next.headline = `WAR DECLARED ON ${getRankLabel(humanCard.rank).toUpperCase()}S!`;
     next.detail =
       next.config.mode === 'tactical'

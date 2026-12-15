@@ -5,6 +5,7 @@ import type {
   CanonicalWorldId,
   PokerTableAnchors,
   SeatCompass6Max,
+  Suit,
   TableLayoutMode,
   WorldId,
 } from '../../core/types';
@@ -735,6 +736,9 @@ export class WorldTableStageController {
   private hideParkWestCorner = false;
   private hideParkEastCorner = false;
   private desiredTableSteamVisible = false;
+  private slamImpulseAgeSec = 0;
+  private slamImpulseIntensity = 0;
+  private slamImpulseOffsetY = 0;
   private readonly propFilteredIndexCache = new WeakMap<
     THREE.BufferGeometry,
     { original: THREE.BufferAttribute; filtered: THREE.BufferAttribute }
@@ -987,6 +991,10 @@ export class WorldTableStageController {
                               + max(0.0, 1.0 - rightSconce / 0.14) * 0.7;
                sampledDiffuseColor.rgb += vec3(1.0, 0.76, 0.38) * glowMask * (flicker - 0.35) * 0.14;
              }
+
+             // Architectural wall-to-floor horizon cohesion AO skirt (softens hard horizontal seam across all indoor/outdoor backdrops, +0 draw calls!)
+             float bottomSeamAo = 1.0 - smoothstep(0.0, 0.11, vVistaUv.y);
+             sampledDiffuseColor.rgb *= mix(1.0, 0.74, bottomSeamAo);
 
              diffuseColor *= sampledDiffuseColor;
            #endif`,
@@ -1431,15 +1439,24 @@ export class WorldTableStageController {
              // 2. Shared Per-Pixel Active Chair & Seated Rival Boot/Foot Shadows (evaluated ONCE across all 6 worlds -> 6x faster FXC compile!)
              if (uParkSeatFlags.x > 0.5) {
                evalChairShadow(p, vec2(0.0, -0.62), 0.0, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               // Grounded North seated boot contact AO pads directly beneath North's under-table boots (+0 draw calls!)
+               float nBootL = 1.0 - smoothstep(0.036, 0.125, length((p - vec2(-0.116, -0.325)) * vec2(0.95, 0.85)));
+               float nBootR = 1.0 - smoothstep(0.036, 0.125, length((p - vec2(0.116, -0.325)) * vec2(0.95, 0.85)));
+               contactAo = max(contactAo, max(nBootL, nBootR) * 0.94);
              }
              if (uParkSeatFlags.y > 0.5) {
                if (uParkSeatFlags.z > 0.5) {
-                 evalChairShadow(p, vec2(-0.642, -0.112), 0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
-                 evalChairShadow(p, vec2(0.642, -0.112), -0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(-0.720, -0.148), 0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(0.720, -0.148), -0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
                } else {
-                 evalChairShadow(p, vec2(-0.725, -0.13), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
-                 evalChairShadow(p, vec2(0.725, -0.13), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(-0.765, -0.160), 0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(0.765, -0.160), -0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
                }
+             }
+             // Soft global wall-floor horizon AO skirt softening the seam where backdrop walls meet the 3D floor (+0 draw calls!)
+             if (!isParkF) {
+               float horizonSkirt = 1.0 - smoothstep(-0.02, 0.44, distFromWall);
+               contactAo = max(contactAo, horizonSkirt * 0.68);
              }
              if (is6Max > 0.5) {
                evalChairShadow(p, vec2(-0.82, 0.08), 1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
@@ -1658,14 +1675,17 @@ export class WorldTableStageController {
              // Shared chair & boot shadows evaluated ONCE across Kitchen/Conservatory/Velvet rugs!
              if (uRugSeatFlags.x > 0.5) {
                evalRugChairShadow(p, vec2(0.0, -0.62), 0.0, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               float nRugBootL = 1.0 - smoothstep(0.036, 0.125, length((p - vec2(-0.116, -0.325)) * vec2(0.95, 0.85)));
+               float nRugBootR = 1.0 - smoothstep(0.036, 0.125, length((p - vec2(0.116, -0.325)) * vec2(0.95, 0.85)));
+               contactAo = max(contactAo, max(nRugBootL, nRugBootR) * 0.94);
              }
              if (uRugSeatFlags.y > 0.5) {
                if (uRugSeatFlags.z > 0.5) {
-                 evalRugChairShadow(p, vec2(-0.642, -0.112), 0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
-                 evalRugChairShadow(p, vec2(0.642, -0.112), -0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(-0.720, -0.148), 0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(0.720, -0.148), -0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
                } else {
-                 evalRugChairShadow(p, vec2(-0.725, -0.13), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
-                 evalRugChairShadow(p, vec2(0.725, -0.13), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(-0.765, -0.160), 0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(0.765, -0.160), -0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
                }
              }
              if (is6MaxR > 0.5) {
@@ -3616,17 +3636,20 @@ export class WorldTableStageController {
       left.scale.set(1, yScale, 1);
       left.rotation.y = 0;
       left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
-      // Unified 1:1 chair/body anchoring across ALL living V3 worlds (matches LivingPartnerRig +-0.677 Portrait clearance!)
+      // Unified 1:1 chair/body anchoring across ALL living V3 worlds:
+      // Align West/East 3D chairs cleanly with side rivals' hips/backrests so ZERO empty seat sticks out in front
+      // and seated legs/feet drop cleanly in front of the front chair apron!
       if (isLivingV3World && !show6MaxWings && isPortrait) {
         const pScale = 0.84;
-        left.position.x = -0.677;
-        left.position.z = -0.112;
+        left.position.x = -0.715;
+        left.position.z = -0.145;
         left.scale.set(pScale, yScale * pScale, pScale);
         left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * (yScale * pScale);
-        left.rotation.y = -0.06; // 0.44 -> 0.38 rad matching LivingPartnerRig Portrait sideYaw!
+        left.rotation.y = 0.32;
       } else if (isLivingV3World) {
-        left.position.x = -0.725;
-        left.position.z = -0.13;
+        left.position.x = -0.748;
+        left.position.z = -0.142;
+        left.rotation.y = 0.26;
       } else {
         left.position.x = baseX;
       }
@@ -3640,14 +3663,15 @@ export class WorldTableStageController {
       right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
       if (isLivingV3World && !show6MaxWings && isPortrait) {
         const pScale = 0.84;
-        right.position.x = 0.677;
-        right.position.z = -0.112;
+        right.position.x = 0.715;
+        right.position.z = -0.145;
         right.scale.set(pScale, yScale * pScale, pScale);
         right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * (yScale * pScale);
-        right.rotation.y = 0.06; // -0.44 -> -0.38 rad matching LivingPartnerRig Portrait sideYaw!
+        right.rotation.y = -0.32;
       } else if (isLivingV3World) {
-        right.position.x = 0.725;
-        right.position.z = -0.13;
+        right.position.x = 0.748;
+        right.position.z = -0.142;
+        right.rotation.y = -0.26;
       } else {
         right.position.x = baseX;
       }
@@ -3807,12 +3831,67 @@ export class WorldTableStageController {
     this.coinTexture.needsUpdate = true;
   }
 
+  public setCrazyEightsBaizeWatermark(suit: Suit | null): void {
+    this.pbrLibrary.setCrazyEightsBaizeWatermark(suit);
+  }
+
+  public getCrazyEightsBaizeWatermark(): Suit | null {
+    return this.pbrLibrary.getCrazyEightsBaizeWatermark();
+  }
+
+  public setFeltTacticalBloom(active: boolean): void {
+    this.pbrLibrary.setFeltTacticalBloom(active);
+  }
+
+  public getFeltTacticalBloomValue(): number {
+    return this.pbrLibrary.getFeltTacticalBloomValue();
+  }
+
+  public getFeltTacticalBloomTarget(): number {
+    return this.pbrLibrary.getFeltTacticalBloomTarget();
+  }
+
+  /**
+   * Triggers a crisp <= 1.5mm damped vertical shiver on the tabletop & decorative props
+   * when heavy cards slam (Q♠ drop, War slam, Gin Knock).
+   */
+  public triggerTabletopSlamImpulse(intensity01: number): void {
+    const clamped = THREE.MathUtils.clamp(Number.isFinite(intensity01) ? intensity01 : 0.7, 0, 1);
+    if (clamped <= 0.005) return;
+    this.slamImpulseIntensity = clamped;
+    this.slamImpulseAgeSec = 0;
+  }
+
+  public getTabletopSlamOffsetY(): number {
+    return this.slamImpulseOffsetY;
+  }
+
   public update(elapsedSec: number, deltaSec: number): void {
     this.backdropTimeUniform.value = elapsedSec;
     this.tableAmbianceTimeUniform.value = elapsedSec;
     this.tableSteamTimeUniform.value = elapsedSec;
     this.archTimeUniform.value = elapsedSec;
     this.floorTimeUniform.value = elapsedSec;
+    this.pbrLibrary.tickPlayfieldEffects(deltaSec);
+
+    if (this.slamImpulseIntensity > 0.001) {
+      this.slamImpulseAgeSec += Math.max(0, Number.isFinite(deltaSec) ? deltaSec : 0);
+      const dur = 0.24;
+      if (this.slamImpulseAgeSec >= dur) {
+        this.slamImpulseIntensity = 0;
+        this.slamImpulseOffsetY = 0;
+      } else {
+        const p = this.slamImpulseAgeSec / dur;
+        // <= 1.5mm (0.0015m) damped vertical table shiver
+        this.slamImpulseOffsetY =
+          -Math.sin(p * Math.PI * 3.5) * Math.exp(-p * 4.2) * 0.0015 * this.slamImpulseIntensity;
+      }
+      if (this.tableModelRoot) {
+        this.tableModelRoot.position.y = this.slamImpulseOffsetY;
+      }
+    } else if (this.tableModelRoot && this.tableModelRoot.position.y !== 0) {
+      this.tableModelRoot.position.y = 0;
+    }
 
     if (this.activeWorldId === 'park_bench') {
       this.parkLivingWorld.update(elapsedSec);

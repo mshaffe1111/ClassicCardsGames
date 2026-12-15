@@ -1,30 +1,34 @@
 :root {
-  /* Fine-Press Bookcloth, Toasted Vellum & Antique Gilt Palette */
+  /* Prestige Obsidian-Glass, Brushed-Brass & Editorial Ivory Broadcast Palette */
   --parlor-ivory: #faf0da;
-  --parlor-ivory-bright: #fff8eb;
+  --parlor-ivory-bright: #fff9ec;
   --parlor-vellum: #f3e6cb;
-  --parlor-brass: #d5a648;
-  --parlor-brass-bright: #f2cf7d;
-  --parlor-brass-deep: #7c5618;
-  --parlor-buckram: #2a1b12;
-  --parlor-buckram-deep: #1e120b;
-  --parlor-walnut: #3b2315;
-  --parlor-claret: #7a1e29;
-  --parlor-oxblood: #8e1e22;
-  --parlor-ink: #22160d;
-  --parlor-ink-soft: #4e3a26;
+  --parlor-brass: #d9ac4f;
+  --parlor-brass-bright: #f5d484;
+  --parlor-brass-deep: #855e1c;
+  --parlor-obsidian: #141210;
+  --parlor-obsidian-deep: #0b0a09;
+  --parlor-obsidian-glass: rgba(18, 15, 13, 0.86);
+  --parlor-buckram: #1f1a17;
+  --parlor-buckram-deep: #120f0d;
+  --parlor-walnut: #2c221b;
+  --parlor-claret: #942330;
+  --parlor-oxblood: #a6262f;
+  --parlor-emerald: #38b87a;
+  --parlor-ink: #1a1512;
+  --parlor-ink-soft: #c9baa0;
 
-  /* Heirloom Bookbinder Spine Dyes */
-  --spine-teal: #1b5e6b;
-  --spine-oxblood: #7e281f;
-  --spine-ochre: #8a5e18;
-  --spine-mulberry: #5d2c52;
-  --spine-forest: #1f573a;
-  --spine-claret: #7a1e29;
+  /* Collector Game Trim Accents */
+  --spine-teal: #1f7a8c;
+  --spine-oxblood: #a63429;
+  --spine-ochre: #b87e1e;
+  --spine-mulberry: #843b74;
+  --spine-forest: #25734b;
+  --spine-claret: #9e2434;
 
-  /* Typography — Editorial Fine-Press Serif */
+  /* Typography — Editorial Broadcast Sans (UI/HUD) + Fine-Press Serif (Ceremonial Display) */
   --font-display: Georgia, 'Palatino Linotype', 'Book Antiqua', serif;
-  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: Consolas, 'Courier New', ui-monospace, monospace;
 
   /* Safe-area tokens */
@@ -34,7 +38,9 @@
   --safe-left: env(safe-area-inset-left, 0px);
 
   /* Elevation & Motion */
-  --shadow-bookcloth: 0 10px 26px rgba(10, 5, 2, 0.54);
-  --shadow-medallion: 0 8px 20px rgba(10, 5, 2, 0.48);
+  --shadow-bookcloth: 0 12px 30px rgba(4, 3, 2, 0.62);
+  --shadow-obsidian: 0 10px 28px rgba(0, 0, 0, 0.56);
+  --shadow-medallion: 0 6px 18px rgba(0, 0, 0, 0.52);
   --ease-parlor: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.2, 1.15, 0.35, 1);
 }
