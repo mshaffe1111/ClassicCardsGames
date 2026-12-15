@@ -1,0 +1,367 @@
+{
+  "schemaVersion": 3,
+  "id": "elephant",
+  "legacyAlias": "aldous",
+  "displayName": "Hector",
+  "title": "Harbormaster Memory Shark",
+  "species": "Savanna Elephant",
+  "badge": "Never Forgets",
+  "tier": "starter",
+  "status": "game_ready",
+  "homeWorldId": "conservatory_hearth",
+  "accentColor": "#455A73",
+  "primaryTell": "tilt_peek",
+  "archetype": "Warm, Heavy & Never Forgets a Card",
+  "pokerArchetype": "Mathematical Card-Counter & Pot-Odds Shark",
+  "files": {
+    "northBase": "./art/characters/elephant/north_base.webp",
+    "northGripCap": "./art/characters/elephant/north_grip_cap.webp",
+    "westSeat": "./art/characters/elephant/west_3q.webp",
+    "westGripCap": "./art/characters/elephant/west_grip_cap.webp",
+    "exprCoreAtlas": "./art/characters/elephant/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/elephant/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/elephant/actions_core_2x2.webp",
+    "actionsDramaAtlas": "./art/characters/elephant/actions_drama_2x2.webp",
+    "avatar": "./art/characters/elephant/avatar.webp"
+  },
+  "atlases": {
+    "sheetSize": [
+      1536,
+      1536
+    ],
+    "cellSize": [
+      768,
+      768
+    ],
+    "stopMotionFps": 11,
+    "expressions": {
+      "idle": {
+        "sheet": "expr_core",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "blink": {
+        "sheet": "expr_core",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "gaze_hand": {
+        "sheet": "expr_core",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "gaze_table": {
+        "sheet": "expr_core",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      },
+      "tell_signature": {
+        "sheet": "expr_react",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "smug_win": {
+        "sheet": "expr_react",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "busted_groan": {
+        "sheet": "expr_react",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "shock_jolt": {
+        "sheet": "expr_react",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "actions": {
+      "reach_draw": {
+        "sheet": "actions_core",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "toss_play": {
+        "sheet": "actions_core",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "poker_peek": {
+        "sheet": "actions_core",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "poker_check": {
+        "sheet": "actions_core",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      },
+      "poker_bet": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "poker_fold": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "tense_clutch": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "win_cheer": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "scaleLock": {
+    "canonicalEyeLineYNorm": 0.2284,
+    "canonicalHeadWidthNorm": 0.5869,
+    "canonicalWaistBaselineYNorm": 0.9492,
+    "maxHeadScaleDriftPct": 4.6,
+    "maxHeadCenterDriftPx": 0.5
+  },
+  "pawSandwich": {
+    "north": {
+      "gripStyle": "bottom_trunk_cradle",
+      "cardFanPivotNorm": [
+        0.592,
+        0.878
+      ],
+      "cardWidthNorm": 0.122,
+      "fanSpreadDeg": 28.0,
+      "fanArcRadiusNorm": 0.25,
+      "irregularity": 0.06,
+      "styleNote": "Held strictly from the BOTTOM in Hector's curled lower trunk tip \u2014 completely clear of his vertical trunk shaft (zero pass-through)"
+    },
+    "west": {
+      "gripStyle": "bottom_trunk_cradle",
+      "cardFanPivotNorm": [
+        0.715,
+        0.755
+      ],
+      "cardWidthNorm": 0.132,
+      "fanSpreadDeg": 26.0,
+      "fanArcRadiusNorm": 0.22,
+      "irregularity": 0.06
+    }
+  },
+  "eyeCentersNorm": {
+    "left": [
+      0.452,
+      0.285
+    ],
+    "right": [
+      0.615,
+      0.305
+    ]
+  },
+  "aiProfile": {
+    "paceScale": 1.22,
+    "clubMemoryWindow": 12,
+    "clubForgetProb": 0.0,
+    "ginEarlyMaxKnockDeadwood": 6,
+    "ginLateMaxKnockDeadwood": 10,
+    "faceCardAttachment": 0.12,
+    "pairStubbornness": 0.2,
+    "ginDiscardSafetyWeight": 1.5,
+    "wildEightConservation": 40,
+    "grudgeFactor": 0.1,
+    "gambleAppetite": 0.34,
+    "bluffSavvy": 0.62,
+    "openingTimidityTurns": 0,
+    "oldMaidPickHabit": "tell_strict"
+  },
+  "quips": {
+    "ask": "You passed on that rank four turns ago\u2014my memory says it's still right there.",
+    "draw": "No rush, friend. Every card turned tells a quiet story.",
+    "meld": "Just as the tides and the odds promised. One clean stack."
+  },
+  "bundleSizeKb": 2085.0,
+  "fileBytes": {
+    "north_base.webp": 203270,
+    "north_grip_cap.webp": 9470,
+    "west_3q.webp": 121418,
+    "west_grip_cap.webp": 1536,
+    "expr_core_2x2.webp": 437170,
+    "expr_react_2x2.webp": 437976,
+    "actions_core_2x2.webp": 424224,
+    "actions_drama_2x2.webp": 475036,
+    "avatar.webp": 24904
+  },
+  "qa": {
+    "north_base": {
+      "width": 1024,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 55.8,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "north_grip_cap": {
+      "width": 1024,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 0.5,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "west_3q": {
+      "width": 768,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 41.8,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "west_grip_cap": {
+      "width": 768,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 0.0,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "expr_core_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 56.7,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "expr_react_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 58.5,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "actions_core_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 56.1,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "actions_drama_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 55.1,
+      "enclosedLargeHoleCount": 3,
+      "pass": true
+    },
+    "avatar": {
+      "width": 256,
+      "height": 256,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 74.2,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    }
+  }
+}

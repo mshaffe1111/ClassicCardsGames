@@ -107,17 +107,11 @@ export async function lookupCachedArrayBuffer(url: string): Promise<ArrayBuffer 
     return null;
   }
   try {
-    let resp = await caches.match(url);
-    if (!resp && typeof window !== 'undefined' && window.location?.href) {
-      const absUrl = new URL(url, window.location.href).href;
-      resp = await caches.match(absUrl);
-      if (!resp) {
-        resp = await caches.match(absUrl, { ignoreSearch: true });
-      }
-    }
-    if (!resp) {
-      resp = await caches.match(url, { ignoreSearch: true });
-    }
+    const queryUrl =
+      typeof window !== 'undefined' && window.location?.href
+        ? new URL(url, window.location.href).href
+        : url;
+    const resp = await caches.match(queryUrl, { ignoreSearch: true });
     if (!resp || !resp.ok) return null;
     return typeof resp.arrayBuffer === 'function'
       ? await resp.arrayBuffer()
@@ -142,14 +136,11 @@ export async function lookupCachedAssetUrl(url: string): Promise<string | null> 
       return null;
     }
     try {
-      let resp = await caches.match(url);
-      if (!resp && typeof window !== 'undefined' && window.location?.href) {
-        const absUrl = new URL(url, window.location.href).href;
-        resp = await caches.match(absUrl);
-        if (!resp) {
-          resp = await caches.match(absUrl, { ignoreSearch: true });
-        }
-      }
+      const queryUrl =
+        typeof window !== 'undefined' && window.location?.href
+          ? new URL(url, window.location.href).href
+          : url;
+      const resp = await caches.match(queryUrl, { ignoreSearch: true });
       if (!resp || !resp.ok) return null;
       const blob = await resp.blob();
       const usable = await blobToUsableUrl(blob);

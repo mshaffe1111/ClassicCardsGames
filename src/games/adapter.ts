@@ -50,6 +50,48 @@ export function resolveSeatCompass(seatIndex: number, playerCount: 2 | 3 | 4): S
   return 'east';
 }
 
+export type DirectorBeatKind =
+  | 'hand_deal_shuffle'
+  | 'rival_draw'
+  | 'rival_play'
+  | 'old_maid_hover_tell'
+  | 'big_score_or_book'
+  | 'caught_old_maid'
+  | 'hearts_queen_drop'
+  | 'gin_knock'
+  | 'undercut'
+  | 'shoot_the_moon'
+  | 'war_tie_clash'
+  | 'go_fish_wish'
+  | 'go_fish_refill'
+  | 'crazy_draw_chain'
+  | 'hand_showdown_start'
+  | 'match_win'
+  | 'match_bust';
+
+export interface DirectorGameplayBeat {
+  seq: number;
+  kind: DirectorBeatKind;
+  id?: string;
+  actorId?: string;
+  actorCompass?: SeatCompass;
+  mascotId?: MascotId;
+  targetId?: string;
+  targetCompass?: SeatCompass;
+  cards?: Card[];
+  pointsDelta?: number;
+  intensity?: 'subtle' | 'normal' | 'dramatic';
+  label?: string;
+  timestamp?: number;
+}
+
+export type HumanQuickReactionId =
+  | 'nice_play'
+  | 'no_way'
+  | 'go_fish_taunt'
+  | 'bluff_check'
+  | 'good_game';
+
 export interface RuleRejectionEvent {
   cardId?: string;
   target?: string;
@@ -183,6 +225,8 @@ export interface VisualHandCard {
   isDangerHighlight?: boolean;
   isNewlyReceived?: boolean;
   isBaitJutted?: boolean;
+  splitHandIndex?: number;
+  isDoubleDownCard?: boolean;
 }
 
 export type PartnerDecisionPosture =
@@ -325,6 +369,8 @@ export interface VisualCenterCard {
   compass?: SeatCompass;
   revealDelayMs?: number;
   beatLabel?: string;
+  splitHandIndex?: number;
+  isDoubleDownCard?: boolean;
 }
 
 export type TableStackKind =
@@ -472,7 +518,25 @@ export interface TableSceneVisualState {
     askerName: string;
     rank: Rank;
     matchingCount: number;
+    callHook?: boolean;
   };
+  lastDirectorBeat?: DirectorGameplayBeat;
+  ginFirstUpcardOption?: {
+    upcard: Card;
+    isDealerOption: boolean;
+    canPass: boolean;
+    mustDrawStock: boolean;
+  };
+  blackjackShoe?: {
+    totalCards: number;
+    remainingCards: number;
+    cutCardDepthCards: number;
+    dealerPeekingHoleCard?: boolean;
+  };
+  pokerPotChips?: number;
+  seatBetChips?: Record<string, number>;
+  dealerSeat?: SeatCompass;
+  communityCards?: Card[];
   slammableGoFishRanks?: Rank[];
   capableGoFishRanks?: Rank[];
   seatCompass?: SeatCompass;

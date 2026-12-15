@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 3,
+  "id": "monkey",
+  "mascotId": "rocco",
+  "displayName": "Jinx",
+  "title": "Chaos Trickster",
+  "species": "Capuchin Monkey",
+  "badge": "Wild",
+  "status": "game_ready",
+  "homeWorldId": "pullman_express",
+  "accentColor": "#C46835",
+  "primaryTell": "decoy_shift",
+  "files": {
+    "northBase": "./art/characters/monkey/north_base.webp",
+    "northGripCap": "./art/characters/monkey/north_grip_cap.webp",
+    "westSeat": "./art/characters/monkey/west_3q.webp",
+    "westGripCap": "./art/characters/monkey/west_grip_cap.webp",
+    "westBlinkEyes": "./art/characters/monkey/west_3q_blink_eyes.webp",
+    "exprCoreAtlas": "./art/characters/monkey/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/monkey/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/monkey/actions_core_2x2.webp",
+    "avatar": "./art/characters/monkey/avatar.webp"
+  },
+  "westBlinkRect": [
+    0.4362,
+    0.15885,
+    0.22005,
+    0.07726
+  ],
+  "westGripUv": [
+    0.722,
+    0.424
+  ],
+  "westFeetUv": [
+    0.665,
+    0.967,
+    0.863,
+    0.93
+  ]
+}

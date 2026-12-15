@@ -569,10 +569,19 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
         const mounted = root.children.filter((c) => c.name === `WorldTable_${wid}`);
         expect(mounted).toHaveLength(1);
 
-        // Backdrop updates to active venue's atmospheric fallback with zero stale previous-venue URL!
+        // Backdrop updates to active venue's procedural living world (park_bench) or atmospheric fallback without stale URL!
         const bd = ctrl.getBackdropState();
-        expect(bd.url).toBe(spec.backdropUrl);
-        expect(bd.isFallback).toBe(true);
+        const diag = ctrl.getLivingWorldDiagnostics();
+        if (wid === 'park_bench') {
+          expect(bd).toEqual({ url: 'procedural://park_bench', isFallback: false });
+          expect(diag.isRealTimeLivingWorld).toBe(true);
+          expect(diag.hasStaticPhotoBackdrop).toBe(false);
+        } else {
+          expect(bd.url).toBe(spec.backdropUrl);
+          expect(bd.isFallback).toBe(true);
+          expect(diag.isRealTimeLivingWorld).toBe(false);
+          expect(diag.hasStaticPhotoBackdrop).toBe(true);
+        }
       }
 
       ctrl.dispose();

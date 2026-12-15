@@ -8,12 +8,16 @@ import type {
   DeckId,
   GameId,
   MascotId,
+  PokerTableDebugState,
   Suit,
+  TableLayoutMode,
   WorldId,
 } from './core/types';
 import type {
   ClubTableConfig,
   CompletedTrickHold,
+  DirectorGameplayBeat,
+  HumanQuickReactionId,
   PartnerDecisionPosture,
   SelectedCardPreview,
   StructuredCoachHint,
@@ -28,7 +32,11 @@ import type {
   HandCardScreenBound,
   TableStackScreenBound,
 } from './scene/cards/CardInstancedPool';
-import { createTableStage, type TableStage } from './scene/index';
+import {
+  createTableStage,
+  type DirectorGameplayBeatType,
+  type TableStage,
+} from './scene/index';
 import type { LobbyUtilityId } from './scene/lobby/DiegeticLobbyStage';
 import type {
   CameraFocusState,
@@ -142,6 +150,9 @@ declare global {
       cycleHandSort: () => void;
       hastenCpuBeat: () => void;
       setCameraMode: (mode: CameraMode) => void;
+      setTableLayoutMode: (mode: TableLayoutMode) => void;
+      getTableLayoutMode: () => TableLayoutMode;
+      getPokerTableDebugState: () => PokerTableDebugState;
       setCameraOrbitAndZoom: (yawRad: number, pitchRad: number, zoomFactor?: number) => void;
       resetCameraOrbitAndZoom: () => void;
       getCameraFocusState: () => CameraFocusState;
@@ -200,7 +211,145 @@ function estimateDealCascadeCount(gameId: GameId): number {
   }
 }
 
-class ClassicsApp {
+export interface ResolvedDirectorBeatDispatch {
+  beatPayload: {
+    type: DirectorGameplayBeatType;
+    actorSeatOrId?: string;
+    targetSeatOrId?: string;
+    mascotId?: MascotId;
+    intensity: number;
+    isQueenCard?: boolean;
+    allowCameraCue: boolean;
+  };
+  postExpressions: Array<{
+    target: string;
+    expr: 'shock_jolt' | 'smug_win' | 'busted_groan';
+    ms: number;
+  }>;
+  postActions: Array<{
+    target: string;
+    action: 'toss_play';
+    ms: number;
+  }>;
+}
+
+export function resolveDirectorBeatDispatchPlan(
+  beat: DirectorGameplayBeat,
+  visualRivals: readonly { playerId: string }[],
+): ResolvedDirectorBeatDispatch | null {
+  let mappedType: DirectorGameplayBeatType | null = null;
+  switch (beat.kind) {
+    case 'hand_deal_shuffle':
+    case 'rival_draw':
+    case 'rival_play':
+    case 'old_maid_hover_tell':
+    case 'big_score_or_book':
+    case 'caught_old_maid':
+    case 'hearts_queen_drop':
+    case 'gin_knock':
+    case 'undercut':
+    case 'shoot_the_moon':
+    case 'hand_showdown_start':
+    case 'match_win':
+    case 'match_bust':
+      mappedType = beat.kind;
+      break;
+    case 'war_tie_clash':
+    case 'go_fish_wish':
+      mappedType = 'big_score_or_book';
+      break;
+    case 'go_fish_refill':
+      mappedType = beat.actorId && beat.actorId !== 'human' ? 'rival_draw' : null;
+      break;
+    case 'crazy_draw_chain':
+      mappedType =
+        beat.actorId && beat.actorId !== 'human' ? 'rival_play' : 'big_score_or_book';
+      break;
+  }
+  if (!mappedType) return null;
+
+  const numericIntensity =
+    beat.intensity === 'subtle' ? 0.55 : beat.intensity === 'dramatic' ? 1.2 : 0.85;
+  const rivalActorId =
+    beat.actorId && beat.actorId !== 'human'
+      ? beat.actorId
+      : beat.actorCompass && beat.actorCompass !== 'south'
+        ? beat.actorCompass
+        : undefined;
+  const rivalTargetId =
+    beat.targetId && beat.targetId !== 'human'
+      ? beat.targetId
+      : beat.targetCompass && beat.targetCompass !== 'south'
+        ? beat.targetCompass
+        : undefined;
+
+  // Resolve human-actor & multi-rival beats cleanly so LivingPartnerRig never skips valid rival reactions
+  // or triggers inverted expressions (e.g. a dumper or CPU Moon shooter playing 'shock_jolt').
+  let actorSeatOrId: string | undefined = rivalActorId ?? beat.actorCompass;
+  let targetSeatOrId: string | undefined = rivalTargetId;
+  const postExpressions: ResolvedDirectorBeatDispatch['postExpressions'] = [];
+  const postActions: ResolvedDirectorBeatDispatch['postActions'] = [];
+
+  if (mappedType === 'hand_deal_shuffle') {
+    actorSeatOrId = undefined;
+  } else if (mappedType === 'shoot_the_moon') {
+    const rivalVictims = visualRivals.filter((r) => r.playerId !== beat.actorId);
+    actorSeatOrId = rivalVictims[0]?.playerId;
+    targetSeatOrId = rivalVictims[0]?.playerId;
+    for (const rv of rivalVictims) {
+      postExpressions.push({ target: rv.playerId, expr: 'shock_jolt', ms: 2200 });
+    }
+    if (rivalActorId) {
+      postExpressions.push({ target: rivalActorId, expr: 'smug_win', ms: 2200 });
+    }
+  } else if (mappedType === 'hearts_queen_drop') {
+    if (rivalTargetId) {
+      actorSeatOrId = rivalTargetId;
+      targetSeatOrId = rivalTargetId;
+      if (rivalActorId && rivalActorId !== rivalTargetId) {
+        postExpressions.push({ target: rivalActorId, expr: 'smug_win', ms: 1500 });
+        postActions.push({ target: rivalActorId, action: 'toss_play', ms: 420 });
+      }
+    } else if (rivalActorId) {
+      actorSeatOrId = rivalActorId;
+      postExpressions.push({ target: rivalActorId, expr: 'smug_win', ms: 1600 });
+    } else {
+      actorSeatOrId = 'south';
+      if (visualRivals.length > 0) {
+        for (const rv of visualRivals) {
+          postExpressions.push({ target: rv.playerId, expr: 'shock_jolt', ms: 1600 });
+        }
+      } else {
+        postExpressions.push({ target: beat.mascotId ?? 'north', expr: 'shock_jolt', ms: 1600 });
+      }
+    }
+  } else if (mappedType === 'undercut' && beat.targetId === 'human') {
+    actorSeatOrId = 'south';
+    postExpressions.push({ target: rivalActorId ?? beat.mascotId ?? 'north', expr: 'smug_win', ms: 1700 });
+  } else if (mappedType === 'match_win' && beat.actorId === 'human') {
+    actorSeatOrId = 'south';
+    postExpressions.push({ target: beat.mascotId ?? 'north', expr: 'busted_groan', ms: 2400 });
+  } else if (mappedType === 'match_bust' && beat.actorId && beat.actorId !== 'human') {
+    actorSeatOrId = 'south';
+    postExpressions.push({ target: rivalActorId ?? beat.mascotId ?? 'north', expr: 'smug_win', ms: 2400 });
+  }
+
+  return {
+    beatPayload: {
+      type: mappedType,
+      actorSeatOrId,
+      targetSeatOrId,
+      mascotId: beat.mascotId,
+      intensity: numericIntensity,
+      isQueenCard: beat.cards?.some((c) => c.id === 'spades-12'),
+      allowCameraCue: false,
+    },
+    postExpressions,
+    postActions,
+  };
+}
+
+export class ClassicsApp {
   private readonly appShell = document.getElementById('app') as HTMLElement;
   private readonly stageRoot = document.getElementById('stage-root') as HTMLElement;
   private readonly uiRoot = document.getElementById('ui-root') as HTMLElement;
@@ -266,7 +415,7 @@ class ClassicsApp {
 
     this.config = {
       gameId: 'go_fish',
-      variantId: 'club',
+      variantId: 'classic',
       playerCount: 2,
       opponents: [...this.partnerLineup],
       difficulty: 'club',
@@ -385,6 +534,7 @@ class ClassicsApp {
             this.mode === 'table' &&
             !this.isFolioOpen &&
             !this.cpuLoopActive &&
+            !this.isResolving &&
             this.controller?.isCpuTurn()
           ) {
             void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -421,6 +571,7 @@ class ClassicsApp {
       this.mode === 'table' &&
       !this.isFolioOpen &&
       !this.cpuLoopActive &&
+      !this.isResolving &&
       this.controller?.isCpuTurn()
     ) {
       void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -539,6 +690,14 @@ class ClassicsApp {
         this.handleUpdateProfile({ cameraMode: mode });
         if (this.mode === 'table') this.renderScreen();
       },
+      setTableLayoutMode: (mode: TableLayoutMode) => {
+        this.tableStage.setTableLayoutMode(mode);
+        if (this.mode === 'table' && this.controller) {
+          this.syncLiveCameraChrome(this.controller.getVisualState());
+        }
+      },
+      getTableLayoutMode: () => this.tableStage.getTableLayoutMode(),
+      getPokerTableDebugState: () => this.tableStage.getPokerTableDebugState(),
       setCameraOrbitAndZoom: (yawRad: number, pitchRad: number, zoomFactor?: number) => {
         this.tableStage.setCameraOrbitAndZoom(yawRad, pitchRad, zoomFactor);
         if (this.mode === 'table' && this.controller) {
@@ -621,7 +780,7 @@ class ClassicsApp {
           if (closingFolio && this.mode === 'table' && this.controller) {
             if (this.controller.isRoundOrMatchOver()) {
               this.openPostHandCeremony();
-            } else {
+            } else if (!this.cpuLoopActive && !this.isResolving && this.controller.isCpuTurn()) {
               void this.driveCpuTurnsIfNeeded(this.runToken);
             }
           }
@@ -664,14 +823,14 @@ class ClassicsApp {
         !this.isFolioOpen &&
         this.controller?.isCpuTurn()
       ) {
-        if (this.cpuLoopActive && this.activeCpuBeatWakeup) {
+        if ((this.cpuLoopActive || this.isResolving) && this.activeCpuBeatWakeup) {
           const elapsed = performance.now() - this.activeCpuBeatStartMs;
           if (elapsed > 2200) {
             const wake = this.activeCpuBeatWakeup;
             this.activeCpuBeatWakeup = null;
             wake();
           }
-        } else if (!this.cpuLoopActive) {
+        } else if (!this.cpuLoopActive && !this.isResolving) {
           void this.driveCpuTurnsIfNeeded(this.runToken);
         }
       }
@@ -700,6 +859,7 @@ class ClassicsApp {
       this.mode === 'table' &&
       !this.isFolioOpen &&
       !this.cpuLoopActive &&
+      !this.isResolving &&
       this.controller?.isCpuTurn()
     ) {
       void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -743,6 +903,7 @@ class ClassicsApp {
       this.mode === 'table' &&
       !this.isFolioOpen &&
       !this.cpuLoopActive &&
+      !this.isResolving &&
       this.controller?.isCpuTurn()
     ) {
       void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -762,6 +923,7 @@ class ClassicsApp {
       this.mode === 'table' &&
       !this.isFolioOpen &&
       !this.cpuLoopActive &&
+      !this.isResolving &&
       this.controller?.isCpuTurn()
     ) {
       void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -781,6 +943,7 @@ class ClassicsApp {
       this.mode === 'table' &&
       !this.isFolioOpen &&
       !this.cpuLoopActive &&
+      !this.isResolving &&
       this.controller?.isCpuTurn()
     ) {
       void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -877,17 +1040,38 @@ class ClassicsApp {
     );
 
     if (token !== this.runToken) return;
-    this.renderScreen();
-    const openingFlights = this.controller.getOpeningDealFlights();
-    const paceMult = getGamePaceMultiplier(this.save);
-    for (const df of openingFlights) {
-      this.tableStage.triggerCardFlightSpec(df, paceMult);
+    const openingRes = this.controller.triggerOpeningDealBeat();
+    const cpuOpensFirst = this.controller.isCpuTurn();
+    if (cpuOpensFirst) {
+      this.isResolving = true;
     }
-    this.renderScreen();
-    if (this.controller.isCpuTurn()) {
-      await this.awaitCpuBeat(scaleMsByGamePace(520, this.save), token);
-      if (token !== this.runToken) return;
+    try {
+      this.renderScreen();
+      this.dispatchDirectorBeats(openingRes.directorBeats);
+      for (const ev of openingRes.audioEvents) {
+        if (ev === 'card_riffle') continue;
+        void this.audioEngine.play(ev);
+      }
+      const openingFlights = openingRes.flights ?? this.controller.getOpeningDealFlights();
+      const paceMult = getGamePaceMultiplier(this.save);
+      for (const df of openingFlights) {
+        this.tableStage.triggerCardFlightSpec(df, paceMult);
+      }
+      this.renderScreen();
+      requestAnimationFrame(() => {
+        if (token === this.runToken && this.mode === 'table' && this.controller && !this.isFolioOpen) {
+          this.syncLiveCameraChrome(this.controller.getVisualState());
+        }
+      });
+      if (cpuOpensFirst && this.controller.isCpuTurn()) {
+        await this.awaitCpuBeat(scaleMsByGamePace(520, this.save), token);
+      }
+    } finally {
+      if (cpuOpensFirst && token === this.runToken) {
+        this.isResolving = false;
+      }
     }
+    if (token !== this.runToken) return;
     await this.driveCpuTurnsIfNeeded(token);
   }
 
@@ -978,6 +1162,7 @@ class ClassicsApp {
     this.cpuLoopActive = false;
     this.cpuLoopOwnerToken = 0;
     this.isResolving = false;
+    this.lastCpuProgressAtMs = 0;
     if (this.activeCpuBeatWakeup) {
       const wake = this.activeCpuBeatWakeup;
       this.activeCpuBeatWakeup = null;
@@ -1001,10 +1186,11 @@ class ClassicsApp {
       this.controller.isRoundOrMatchOver() ||
       !this.controller.isCpuTurn()
     ) {
+      this.lastCpuProgressAtMs = 0;
       return;
     }
     const armedToken = this.runToken;
-    if (!this.cpuLoopActive) {
+    if (!this.cpuLoopActive && !this.isResolving) {
       this.cpuAutoKickTimer = setTimeout(() => {
         this.cpuAutoKickTimer = null;
         if (
@@ -1012,6 +1198,7 @@ class ClassicsApp {
           this.mode === 'table' &&
           !this.isFolioOpen &&
           !this.cpuLoopActive &&
+          !this.isResolving &&
           this.controller?.isCpuTurn()
         ) {
           void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -1038,7 +1225,7 @@ class ClassicsApp {
         this.armCpuTurnWatchdog();
         return;
       }
-      if (this.cpuLoopActive && this.activeCpuBeatWakeup) {
+      if ((this.cpuLoopActive || this.isResolving) && this.activeCpuBeatWakeup) {
         const wake = this.activeCpuBeatWakeup;
         this.activeCpuBeatWakeup = null;
         this.lastCpuProgressAtMs = performance.now();
@@ -1047,16 +1234,34 @@ class ClassicsApp {
         return;
       }
       console.warn('[ClassicsApp] CPU turn watchdog triggered — forcing safe turn completion.');
+      this.runToken += 1;
+      const recoveryToken = this.runToken;
       this.cancelActiveCpuLoopAndDeliberation();
       const cpuCompass = this.resolveActiveCpuCompass();
       const recovered = this.controller.recoverStuckCpuTurnFallback();
-      this.playStepAudioAndFlight(recovered, cpuCompass);
-      this.renderScreen();
-      if (this.controller.isRoundOrMatchOver()) {
-        this.openPostHandCeremony();
-      } else if (this.controller.isCpuTurn()) {
-        void this.driveCpuTurnsIfNeeded(this.runToken);
+      if (recovered.completedTrickHold) {
+        this.isResolving = true;
       }
+      this.playStepAudioAndFlight(recovered, cpuCompass);
+      this.dispatchDirectorBeats(recovered.directorBeats);
+      this.renderScreen();
+      void (async () => {
+        try {
+          if (recovered.completedTrickHold) {
+            await this.resolveCompletedTrickHoldIfNeeded(recovered, recoveryToken);
+          }
+        } finally {
+          if (recovered.completedTrickHold && recoveryToken === this.runToken) {
+            this.isResolving = false;
+          }
+        }
+        if (recoveryToken !== this.runToken || !this.controller || this.isFolioOpen) return;
+        if (this.controller.isRoundOrMatchOver()) {
+          this.openPostHandCeremony();
+        } else if (this.controller.isCpuTurn()) {
+          await this.driveCpuTurnsIfNeeded(recoveryToken);
+        }
+      })();
     }, 3400);
   }
 
@@ -1065,6 +1270,11 @@ class ClassicsApp {
     this.clearEphemeralChromeTimer();
     this.runToken += 1;
     this.cancelActiveCpuLoopAndDeliberation();
+    this.config = {
+      ...this.config,
+      seed: undefined,
+      isDailyChallenge: false,
+    };
     this.isFolioOpen = false;
     this.postHandHandle = null;
     this.stagedFolioConfig = null;
@@ -1104,6 +1314,7 @@ class ClassicsApp {
       this.mode === 'table' &&
       !this.isFolioOpen &&
       !this.cpuLoopActive &&
+      !this.isResolving &&
       this.controller?.isCpuTurn()
     ) {
       void this.driveCpuTurnsIfNeeded(this.runToken);
@@ -1217,6 +1428,7 @@ class ClassicsApp {
       this.hoveredHandCard = null;
       this.tableStage.clearStagedHandCard();
       this.playStepAudioAndFlight(res, 'south');
+      this.dispatchDirectorBeats(res.directorBeats);
       this.renderScreen();
       return;
     }
@@ -1232,33 +1444,77 @@ class ClassicsApp {
     this.tableStage.clearStagedHandCard();
     this.tableStage.setDiegeticCoachHint(null);
     this.playStepAudioAndFlight(res, 'south');
+    this.dispatchDirectorBeats(res.directorBeats);
+    const willPreCpuDwell =
+      !this.controller.isRoundOrMatchOver() &&
+      !res.completedTrickHold &&
+      !res.warTieStage?.active &&
+      Boolean(res.recommendedDwellMs && res.flights && res.flights.length > 0 && this.controller.isCpuTurn());
+    if (res.completedTrickHold || res.warTieStage?.active || willPreCpuDwell) {
+      this.isResolving = true;
+    }
     this.renderScreen();
 
-    if (res.completedTrickHold) {
-      await this.resolveCompletedTrickHoldIfNeeded(res, token);
-      if (token !== this.runToken || !this.controller) return;
-      this.isResolving = false;
-    }
-
-    if (res.warTieStage?.active) {
-      await this.resolveWarTieStageIfNeeded(res, token);
-      if (token !== this.runToken || !this.controller) return;
-      this.isResolving = false;
-    }
-
-    if (this.controller.isRoundOrMatchOver()) {
-      this.isResolving = true;
-      await this.delay(scaleMsByGamePace(620, this.save));
-      if (token !== this.runToken) return;
-      this.isResolving = false;
-      if (!this.isFolioOpen && this.controller?.isRoundOrMatchOver()) {
-        this.openPostHandCeremony();
+    try {
+      if (res.completedTrickHold) {
+        await this.resolveCompletedTrickHoldIfNeeded(res, token);
+        if (token !== this.runToken || !this.controller) return;
+        this.isResolving = false;
       }
-      return;
+
+      if (res.warTieStage?.active) {
+        await this.resolveWarTieStageIfNeeded(res, token);
+        if (token !== this.runToken || !this.controller) return;
+        this.isResolving = false;
+      }
+
+      if (this.controller.isRoundOrMatchOver()) {
+        this.isResolving = true;
+        await this.delay(scaleMsByGamePace(620, this.save));
+        if (token !== this.runToken) return;
+        this.isResolving = false;
+        if (!this.isFolioOpen && this.controller?.isRoundOrMatchOver()) {
+          this.openPostHandCeremony();
+        }
+        return;
+      }
+
+      if (willPreCpuDwell && res.recommendedDwellMs) {
+        const dwellMs = Math.min(720, scaleMsByGamePace(res.recommendedDwellMs, this.save));
+        if (dwellMs > 0) {
+          this.isResolving = true;
+          await this.awaitCpuBeat(dwellMs, token, 180);
+          if (token !== this.runToken || !this.controller) return;
+        }
+        this.isResolving = false;
+      }
+    } finally {
+      if (token === this.runToken) {
+        this.isResolving = false;
+      }
     }
 
-    if (!this.cpuLoopActive) {
+    if (token === this.runToken && !this.cpuLoopActive && !this.isFolioOpen && this.controller) {
       await this.driveCpuTurnsIfNeeded(token);
+    }
+  }
+
+  private dispatchDirectorBeats(beats?: DirectorGameplayBeat[]): void {
+    if (!beats || beats.length === 0) return;
+    const director = this.tableStage.getDirectorApi?.();
+    if (!director) return;
+
+    const visualRivals = this.controller?.getVisualState().rivals ?? [];
+    for (const beat of beats) {
+      const resolved = resolveDirectorBeatDispatchPlan(beat, visualRivals);
+      if (!resolved) continue;
+      director.dispatchBeat(resolved.beatPayload);
+      for (const pe of resolved.postExpressions) {
+        director.triggerRivalExpression(pe.target, pe.expr, pe.ms);
+      }
+      for (const pa of resolved.postActions) {
+        director.triggerRivalAction?.(pa.target, pa.action, pa.ms);
+      }
     }
   }
 
@@ -1359,6 +1615,7 @@ class ClassicsApp {
       !this.controller ||
       token !== this.runToken ||
       this.cpuLoopActive ||
+      this.isResolving ||
       this.isFolioOpen
     ) {
       return;
@@ -1483,6 +1740,7 @@ class ClassicsApp {
 
         this.markCpuLoopProgress();
         this.playStepAudioAndFlight(stepRes, cpuCompass);
+        this.dispatchDirectorBeats(stepRes.directorBeats);
         this.renderScreen();
 
         if (stepRes.completedTrickHold) {
@@ -1503,10 +1761,13 @@ class ClassicsApp {
         }
 
         if (this.controller.isRoundOrMatchOver()) {
-          this.isResolving = false;
+          this.isResolving = true;
           await this.delay(scaleMsByGamePace(640, this.save));
-          if (token === this.runToken && !this.isFolioOpen) {
-            this.openPostHandCeremony();
+          if (token === this.runToken) {
+            this.isResolving = false;
+            if (!this.isFolioOpen) {
+              this.openPostHandCeremony();
+            }
           }
           return;
         }
@@ -1516,6 +1777,9 @@ class ClassicsApp {
         this.cpuLoopActive = false;
         this.cpuLoopOwnerToken = 0;
         this.isResolving = false;
+        if (!this.controller || !this.controller.isCpuTurn()) {
+          this.lastCpuProgressAtMs = 0;
+        }
         this.controller?.setOldMaidProwlSlot(null);
         this.controller?.setCpuDeliberationState(null);
         if (token === this.runToken && !this.isFolioOpen && this.mode === 'table') {
@@ -1592,12 +1856,17 @@ class ClassicsApp {
           this.cancelActiveCpuLoopAndDeliberation();
           const res = this.controller.startNextHand();
           this.playStepAudioAndFlight(res, 'south');
+          this.dispatchDirectorBeats(res.directorBeats);
           this.renderScreen();
           void this.driveCpuTurnsIfNeeded(token);
         },
         onRematch: () => {
           this.postHandHandle = null;
-          void this.startMatch(this.config);
+          void this.startMatch({
+            ...this.config,
+            seed: undefined,
+            isDailyChallenge: false,
+          });
         },
         onReturnLobby: () => {
           this.postHandHandle = null;
@@ -1727,6 +1996,15 @@ class ClassicsApp {
           void this.handleUserResult(this.controller?.handleGoFishSlamMeld(rk) ?? null),
         onWarShuffleDeck: () =>
           void this.handleUserResult(this.controller?.handleWarShuffleDeck() ?? null),
+        onGinPassUpcard: () =>
+          void this.handleUserResult(this.controller?.handleGinPassUpcard() ?? null),
+        onQuickReaction: (reaction: HumanQuickReactionId) => {
+          const res = this.controller?.triggerHumanQuickReaction(reaction) ?? null;
+          if (!res) return;
+          this.playStepAudioAndFlight(res, 'south');
+          this.dispatchDirectorBeats(res.directorBeats);
+          this.renderScreen();
+        },
         onCycleCameraView: () => {
           void this.audioEngine.play('ui_click');
           const nextMode = this.tableStage.cycleCameraMode();
@@ -1999,7 +2277,15 @@ class ClassicsApp {
         const dealBase = this.stagedFolioConfig ?? this.config;
         this.isFolioOpen = false;
         this.stagedFolioConfig = null;
-        void this.startMatch({ ...dealBase, ...override });
+        const nextMatchConfig: ClubTableConfig = override?.isDailyChallenge
+          ? { ...dealBase, ...override, isDailyChallenge: true }
+          : {
+              ...dealBase,
+              ...override,
+              seed: override?.seed,
+              isDailyChallenge: false,
+            };
+        void this.startMatch(nextMatchConfig);
       },
       onReturnLobby: () => this.returnToLobby(),
       onClose: () => {
@@ -2010,7 +2296,7 @@ class ClassicsApp {
         if (this.mode === 'table' && this.controller) {
           if (this.controller.isRoundOrMatchOver()) {
             this.openPostHandCeremony();
-          } else {
+          } else if (!this.cpuLoopActive && !this.isResolving && this.controller.isCpuTurn()) {
             void this.driveCpuTurnsIfNeeded(this.runToken);
           }
         }
@@ -2023,5 +2309,11 @@ class ClassicsApp {
   }
 }
 
-const app = new ClassicsApp();
-void app.init();
+if (
+  typeof document !== 'undefined' &&
+  document.getElementById('app') &&
+  document.getElementById('stage-root')
+) {
+  const app = new ClassicsApp();
+  void app.init();
+}

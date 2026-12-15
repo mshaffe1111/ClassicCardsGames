@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 3,
+  "id": "magpie",
+  "mascotId": "pip",
+  "displayName": "Glimmer",
+  "title": "Royal-Card Hoarder",
+  "species": "Eurasian Magpie",
+  "badge": "Flashy",
+  "status": "game_ready",
+  "homeWorldId": "velvet_club",
+  "accentColor": "#2E6F8E",
+  "primaryTell": "nervous_jitter",
+  "files": {
+    "northBase": "./art/characters/magpie/north_base.webp",
+    "northGripCap": "./art/characters/magpie/north_grip_cap.webp",
+    "westSeat": "./art/characters/magpie/west_3q.webp",
+    "westGripCap": "./art/characters/magpie/west_grip_cap.webp",
+    "westBlinkEyes": "./art/characters/magpie/west_3q_blink_eyes.webp",
+    "exprCoreAtlas": "./art/characters/magpie/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/magpie/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/magpie/actions_core_2x2.webp",
+    "avatar": "./art/characters/magpie/avatar.webp"
+  },
+  "westBlinkRect": [
+    0.40885,
+    0.15104,
+    0.22396,
+    0.07726
+  ],
+  "westGripUv": [
+    0.662,
+    0.438
+  ],
+  "westFeetUv": [
+    0.61,
+    0.966,
+    0.833,
+    0.93
+  ]
+}

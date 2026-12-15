@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 3,
+  "id": "chameleon",
+  "mascotId": "chameleon",
+  "displayName": "Camille",
+  "title": "The Shifty Opportunist",
+  "species": "Veiled Chameleon",
+  "badge": "Bluffer",
+  "status": "game_ready",
+  "homeWorldId": "aquarium_slate",
+  "accentColor": "#2F8B78",
+  "primaryTell": "decoy_shift",
+  "files": {
+    "northBase": "./art/characters/chameleon/north_base.webp",
+    "northGripCap": "./art/characters/chameleon/north_grip_cap.webp",
+    "westSeat": "./art/characters/chameleon/west_3q.webp",
+    "westGripCap": "./art/characters/chameleon/west_grip_cap.webp",
+    "westBlinkEyes": "./art/characters/chameleon/west_3q_blink_eyes.webp",
+    "exprCoreAtlas": "./art/characters/chameleon/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/chameleon/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/chameleon/actions_core_2x2.webp",
+    "avatar": "./art/characters/chameleon/avatar.webp"
+  },
+  "westBlinkRect": [
+    0.40755,
+    0.15017,
+    0.29297,
+    0.08767
+  ],
+  "westGripUv": [
+    0.68,
+    0.452
+  ],
+  "westFeetUv": [
+    0.597,
+    0.966,
+    0.813,
+    0.928
+  ]
+}

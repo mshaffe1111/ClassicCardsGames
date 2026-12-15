@@ -1,12 +1,24 @@
 import type { MascotId, Rank, Suit } from '../core/types';
 import type { PartnerDecisionPosture } from './adapter';
 
+export type PokerArchetype =
+  | 'big_stack_bully'
+  | 'calling_station'
+  | 'trapping_shark'
+  | 'broadway_hunter'
+  | 'tight_rock'
+  | 'pot_odds_pro'
+  | 'maniac_trickster'
+  | 'honest_recreational'
+  | 'flashy_bluffer'
+  | 'adaptive_exploiter';
+
 export interface HumanAiPersonalityProfile {
   id: MascotId;
   archetypeLabel: string;
   strengthSummary: string;
   blindspotSummary: string;
-  /** Multiplier on thinking cadence (0.82 = snappy/impulsive, 1.24 = unhurried/deliberate) */
+  /** Multiplier on thinking cadence (0.80 = hyperactive/impulsive, 1.26 = unhurried/deliberate) */
   paceScale: number;
   /** Public-turn memory horizon in Club difficulty (human-like bounded recall) */
   clubMemoryWindow: number;
@@ -16,7 +28,7 @@ export interface HumanAiPersonalityProfile {
   ginEarlyMaxKnockDeadwood: number;
   /** Gin Rummy: late-stock (< 12 cards) max knock deadwood */
   ginLateMaxKnockDeadwood: number;
-  /** 0..1 attachment to Kings/Queens/Aces (reluctance to discard or pass away royalty!) */
+  /** 0..1 attachment to Kings/Queens/Jacks/Aces (reluctance to discard or pass away royalty!) */
   faceCardAttachment: number;
   /** 0..1 stubbornness about holding 2-card pairs even when dead/costly */
   pairStubbornness: number;
@@ -26,7 +38,7 @@ export interface HumanAiPersonalityProfile {
   wildEightConservation: number;
   /** 0..1 tendency to target whoever wronged or led against them recently */
   grudgeFactor: number;
-  /** 0..1 appetite for high-variance gambits (Shoot the Moon, Hook x2, riskyJ♦ grabs) */
+  /** 0..1 appetite for high-variance gambits (Shoot the Moon, Hook x2, risky J♦ grabs) */
   gambleAppetite: number;
   /** 0..1 probability of projecting or distrusting a bluff tell */
   bluffSavvy: number;
@@ -34,176 +46,252 @@ export interface HumanAiPersonalityProfile {
   openingTimidityTurns: number;
   /** Old Maid slot picking habit ('center' | 'edges' | 'tell_strict' | 'contrarian') */
   oldMaidPickHabit: 'center' | 'edges' | 'tell_strict' | 'contrarian';
+  /** Day-1 Poker expansion archetype mapping */
+  pokerArchetype: PokerArchetype;
+  /** 0..1 Blackjack expansion hit/double-down aggression */
+  blackjackGreed: number;
 }
 
 export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonalityProfile>> = {
+  // Hank — Missouri Mule (Immovable, he/him)
   mochi: {
     id: 'mochi',
-    archetypeLabel: 'Impulsive Tempo Instigator',
-    strengthSummary: 'Blazing tempo streaks, bold Hook wagers, and fast shedding sprints.',
+    archetypeLabel: 'Stubborn Pair-Guarding Grinder',
+    strengthSummary: 'Stubborn early Gin knocks, ironclad pair protection, and immovable grit under pressure.',
     blindspotSummary:
-      'Impatient—knocks immediately on 9–10 deadwood (vulnerable to undercuts), burns Wild 8s early, and chases shiny J♦ traps.',
-    paceScale: 0.82,
+      'Refuses to break held pairs even when matching outs are dead, and knocks at 9–10 deadwood (vulnerable to sharp undercuts).',
+    paceScale: 1.04,
     clubMemoryWindow: 4,
     clubForgetProb: 0.14,
     ginEarlyMaxKnockDeadwood: 10,
     ginLateMaxKnockDeadwood: 10,
-    faceCardAttachment: 0.15,
-    pairStubbornness: 0.25,
-    ginDiscardSafetyWeight: 0.65,
-    wildEightConservation: 10,
-    grudgeFactor: 0.45,
-    gambleAppetite: 0.78,
-    bluffSavvy: 0.20,
+    faceCardAttachment: 0.35,
+    pairStubbornness: 0.88,
+    ginDiscardSafetyWeight: 0.95,
+    wildEightConservation: 32,
+    grudgeFactor: 0.62,
+    gambleAppetite: 0.48,
+    bluffSavvy: 0.28,
     openingTimidityTurns: 0,
-    oldMaidPickHabit: 'edges',
+    oldMaidPickHabit: 'center',
+    pokerArchetype: 'big_stack_bully',
+    blackjackGreed: 0.42,
   },
+  // Gus — Berkshire Pig (The Sloppy Gambler, he/him)
   barnaby: {
     id: 'barnaby',
-    archetypeLabel: 'Proud Face-Card Skipper',
-    strengthSummary: 'Commanding high-rank Books, fearless War leads, and honest table presence.',
+    archetypeLabel: 'Sloppy Gut-Instinct Gambler',
+    strengthSummary: 'Fearless Hook wagers, reckless big-pot pushes, and brisk gut-feel momentum.',
     blindspotSummary:
-      'Royalty pride—clings to unmelded Kings, Queens, and Aces too long in Gin Rummy and Hearts Pass-3, and fires Aces early in War.',
-    paceScale: 1.0,
-    clubMemoryWindow: 6,
-    clubForgetProb: 0.05,
-    ginEarlyMaxKnockDeadwood: 8,
-    ginLateMaxKnockDeadwood: 10,
-    faceCardAttachment: 0.86,
-    pairStubbornness: 0.50,
-    ginDiscardSafetyWeight: 0.90,
-    wildEightConservation: 28,
-    grudgeFactor: 0.35,
-    gambleAppetite: 0.52,
-    bluffSavvy: 0.10,
-    openingTimidityTurns: 0,
-    oldMaidPickHabit: 'center',
-  },
-  vesper: {
-    id: 'vesper',
-    archetypeLabel: 'Over-Clever Trap Architect',
-    strengthSummary: 'Sharp 8-turn card tracking, leader-stalking steals, and deceptive decoy tells.',
-    blindspotSummary:
-      'Gin greed—passes up safe 7–10 pt knocks to hunt pure Gin (+25), and occasionally outsmarts himself suspecting honest tells are traps.',
-    paceScale: 1.15,
-    clubMemoryWindow: 9,
-    clubForgetProb: 0.0,
-    ginEarlyMaxKnockDeadwood: 5,
-    ginLateMaxKnockDeadwood: 9,
-    faceCardAttachment: 0.30,
-    pairStubbornness: 0.35,
-    ginDiscardSafetyWeight: 1.35,
-    wildEightConservation: 42,
-    grudgeFactor: 0.62,
-    gambleAppetite: 0.66,
-    bluffSavvy: 0.85,
-    openingTimidityTurns: 0,
-    oldMaidPickHabit: 'contrarian',
-  },
-  pip: {
-    id: 'pip',
-    archetypeLabel: 'Rigid Probability Purist',
-    strengthSummary: 'Exact suit/rank counting, lethal Cap-4th snipes, and disciplined deadwood math.',
-    blindspotSummary:
-      'Textbook predictability—never bluffs and never deviates from raw EV, making his Gin discards and Hearts ducks readable.',
-    paceScale: 1.12,
-    clubMemoryWindow: 12,
-    clubForgetProb: 0.0,
-    ginEarlyMaxKnockDeadwood: 7,
-    ginLateMaxKnockDeadwood: 10,
-    faceCardAttachment: 0.05,
-    pairStubbornness: 0.15,
-    ginDiscardSafetyWeight: 1.25,
-    wildEightConservation: 36,
-    grudgeFactor: 0.05,
-    gambleAppetite: 0.30,
-    bluffSavvy: 0.45,
-    openingTimidityTurns: 0,
-    oldMaidPickHabit: 'tell_strict',
-  },
-  aldous: {
-    id: 'aldous',
-    archetypeLabel: 'Knock-Shy Attrition Magistrate',
-    strengthSummary: 'Immovable defensive play in Hearts and War; starves opponents of Gin pickups.',
-    blindspotSummary:
-      'Knock-shy caution—fears undercuts so much he refuses to knock on 5–9 deadwood until the stock runs low, letting bold rivals strike first.',
-    paceScale: 1.24,
-    clubMemoryWindow: 7,
-    clubForgetProb: 0.02,
-    ginEarlyMaxKnockDeadwood: 4,
-    ginLateMaxKnockDeadwood: 8,
-    faceCardAttachment: 0.40,
-    pairStubbornness: 0.55,
-    ginDiscardSafetyWeight: 1.65,
-    wildEightConservation: 45,
-    grudgeFactor: 0.15,
-    gambleAppetite: 0.14,
-    bluffSavvy: 0.35,
-    openingTimidityTurns: 1,
-    oldMaidPickHabit: 'center',
-  },
-  bramwell: {
-    id: 'bramwell',
-    archetypeLabel: 'Stubborn Pair-Hoarding Steward',
-    strengthSummary: 'Ironclad pair retention in Go Fish and Old Maid; deep single-suit fortification.',
-    blindspotSummary:
-      'Sunk-cost pair stubbornness—refuses to break held 2-card pairs in Gin Rummy even when matching outs are dead in the discard pile.',
-    paceScale: 1.08,
-    clubMemoryWindow: 6,
-    clubForgetProb: 0.04,
-    ginEarlyMaxKnockDeadwood: 8,
-    ginLateMaxKnockDeadwood: 10,
-    faceCardAttachment: 0.45,
-    pairStubbornness: 0.92,
-    ginDiscardSafetyWeight: 1.10,
-    wildEightConservation: 34,
-    grudgeFactor: 0.40,
-    gambleAppetite: 0.34,
-    bluffSavvy: 0.25,
-    openingTimidityTurns: 0,
-    oldMaidPickHabit: 'tell_strict',
-  },
-  rocco: {
-    id: 'rocco',
-    archetypeLabel: 'Sleeper-Car Wildcard & Grudge Gambler',
-    strengthSummary: 'Hoards Wild 8s & action cards for haymakers; fearless Shoot-the-Moon & Hook gambler.',
-    blindspotSummary:
-      'Tilt & grudges—fixates on paying back whoever stole from him last turn and over-commits to risky Moon runs and hero bluffs.',
-    paceScale: 0.94,
-    clubMemoryWindow: 6,
-    clubForgetProb: 0.08,
+      'Short memory and zero poker face—forgets spoken ranks quickly, splashes loose discards, and telegraphs excitement.',
+    paceScale: 0.86,
+    clubMemoryWindow: 3,
+    clubForgetProb: 0.22,
     ginEarlyMaxKnockDeadwood: 9,
     ginLateMaxKnockDeadwood: 10,
-    faceCardAttachment: 0.50,
-    pairStubbornness: 0.35,
-    ginDiscardSafetyWeight: 0.75,
-    wildEightConservation: 50,
-    grudgeFactor: 0.92,
-    gambleAppetite: 0.90,
-    bluffSavvy: 0.80,
+    faceCardAttachment: 0.42,
+    pairStubbornness: 0.40,
+    ginDiscardSafetyWeight: 0.62,
+    wildEightConservation: 18,
+    grudgeFactor: 0.48,
+    gambleAppetite: 0.88,
+    bluffSavvy: 0.14,
+    openingTimidityTurns: 0,
+    oldMaidPickHabit: 'center',
+    pokerArchetype: 'calling_station',
+    blackjackGreed: 0.86,
+  },
+  // Cleo — Charcoal Alley Cat (Alley-Queen Shark, she/her)
+  vesper: {
+    id: 'vesper',
+    archetypeLabel: 'Patient Trap-Setting Shark',
+    strengthSummary: 'Sharp 6-turn card tracking, icy Gin discard defense, and lethal slow-played traps.',
+    blindspotSummary:
+      'Gin greed—passes up safe 6–10 pt knocks hunting pure Gin, and sometimes outsmarts herself suspecting honest tells are bait.',
+    paceScale: 1.14,
+    clubMemoryWindow: 6,
+    clubForgetProb: 0.06,
+    ginEarlyMaxKnockDeadwood: 5,
+    ginLateMaxKnockDeadwood: 9,
+    faceCardAttachment: 0.28,
+    pairStubbornness: 0.30,
+    ginDiscardSafetyWeight: 1.40,
+    wildEightConservation: 44,
+    grudgeFactor: 0.65,
+    gambleAppetite: 0.62,
+    bluffSavvy: 0.88,
     openingTimidityTurns: 0,
     oldMaidPickHabit: 'contrarian',
+    pokerArchetype: 'trapping_shark',
+    blackjackGreed: 0.56,
   },
-  clover: {
-    id: 'clover',
-    archetypeLabel: 'Quiet Listener & Late-Deck Closer',
-    strengthSummary: 'Remembers every spoken rank and passed suit, unleashing razor-sharp endgame sweeps.',
+  // Glimmer — Eurasian Magpie (Royal-Card Hoarder, she/her)
+  pip: {
+    id: 'pip',
+    archetypeLabel: 'Royal-Card Treasure Hoarder',
+    strengthSummary: 'Relentless collector of Kings, Queens, Jacks, and Aces with sharp opportunistic steals.',
     blindspotSummary:
-      'Opening timidity—plays overly polite and passive during the first 4 turns, passing up early pressure and plucking outer fan edges when nervous.',
-    paceScale: 1.03,
-    clubMemoryWindow: 11,
-    clubForgetProb: 0.01,
+      'Shiny-card fixation—clings to unmelded royalty far too long in Gin Rummy and Hearts Pass-3, making her high cards readable.',
+    paceScale: 0.92,
+    clubMemoryWindow: 5,
+    clubForgetProb: 0.10,
+    ginEarlyMaxKnockDeadwood: 7,
+    ginLateMaxKnockDeadwood: 10,
+    faceCardAttachment: 0.92,
+    pairStubbornness: 0.45,
+    ginDiscardSafetyWeight: 1.05,
+    wildEightConservation: 30,
+    grudgeFactor: 0.42,
+    gambleAppetite: 0.58,
+    bluffSavvy: 0.38,
+    openingTimidityTurns: 0,
+    oldMaidPickHabit: 'edges',
+    pokerArchetype: 'broadway_hunter',
+    blackjackGreed: 0.64,
+  },
+  // Shelldon — Galapagos Tortoise (The Iron Rock, he/him)
+  aldous: {
+    id: 'aldous',
+    archetypeLabel: 'Knock-Shy Defensive Rock',
+    strengthSummary: 'Immovable Hearts penalty dodging, stingy Gin discard safety, and unhurried endurance.',
+    blindspotSummary:
+      'Knock-shy caution—refuses to knock on 5–9 deadwood early out of undercut fear and holds Wild 8s too long against fast sprinters.',
+    paceScale: 1.26,
+    clubMemoryWindow: 5,
+    clubForgetProb: 0.08,
+    ginEarlyMaxKnockDeadwood: 4,
+    ginLateMaxKnockDeadwood: 8,
+    faceCardAttachment: 0.22,
+    pairStubbornness: 0.50,
+    ginDiscardSafetyWeight: 1.65,
+    wildEightConservation: 46,
+    grudgeFactor: 0.15,
+    gambleAppetite: 0.14,
+    bluffSavvy: 0.34,
+    openingTimidityTurns: 1,
+    oldMaidPickHabit: 'tell_strict',
+    pokerArchetype: 'tight_rock',
+    blackjackGreed: 0.16,
+  },
+  // Hector — African Elephant (The Iron Memory, he/him)
+  bramwell: {
+    id: 'bramwell',
+    archetypeLabel: 'Iron-Memory Pot-Odds Shark',
+    strengthSummary: 'Deepest recall in the cast—remembers nearly every ask, pass, and discard to close sets cleanly.',
+    blindspotSummary:
+      'Disciplined by-the-odds play—rarely bluffs wildly and can be pushed off balance early by chaotic tempo swings.',
+    paceScale: 1.12,
+    clubMemoryWindow: 7,
+    clubForgetProb: 0.03,
     ginEarlyMaxKnockDeadwood: 6,
+    ginLateMaxKnockDeadwood: 9,
+    faceCardAttachment: 0.35,
+    pairStubbornness: 0.42,
+    ginDiscardSafetyWeight: 1.45,
+    wildEightConservation: 40,
+    grudgeFactor: 0.32,
+    gambleAppetite: 0.36,
+    bluffSavvy: 0.52,
+    openingTimidityTurns: 0,
+    oldMaidPickHabit: 'tell_strict',
+    pokerArchetype: 'pot_odds_pro',
+    blackjackGreed: 0.38,
+  },
+  // Jinx — Capuchin Monkey (Chaos Trickster, he/him)
+  rocco: {
+    id: 'rocco',
+    archetypeLabel: 'Hyperactive Chaos Trickster',
+    strengthSummary: 'Blistering turn tempo, wild-8 suit chaos, fearless Shoot-the-Moon bids, and sharp bluff calls.',
+    blindspotSummary:
+      'Fierce table grudges and impulsive wild burning—chases payback and risky high-variance swings just to stir trouble.',
+    paceScale: 0.80,
+    clubMemoryWindow: 4,
+    clubForgetProb: 0.15,
+    ginEarlyMaxKnockDeadwood: 9,
     ginLateMaxKnockDeadwood: 10,
     faceCardAttachment: 0.25,
-    pairStubbornness: 0.40,
-    ginDiscardSafetyWeight: 1.20,
-    wildEightConservation: 38,
-    grudgeFactor: 0.12,
-    gambleAppetite: 0.28,
-    bluffSavvy: 0.55,
-    openingTimidityTurns: 4,
+    pairStubbornness: 0.22,
+    ginDiscardSafetyWeight: 0.68,
+    wildEightConservation: 10,
+    grudgeFactor: 0.88,
+    gambleAppetite: 0.90,
+    bluffSavvy: 0.78,
+    openingTimidityTurns: 0,
+    oldMaidPickHabit: 'contrarian',
+    pokerArchetype: 'maniac_trickster',
+    blackjackGreed: 0.92,
+  },
+  // Sunny — Golden Retriever (Zero Poker Face, he/him)
+  clover: {
+    id: 'clover',
+    archetypeLabel: 'Joyful Zero-Poker-Face Friend',
+    strengthSummary: 'Upbeat welcoming rhythm, clean honest draws, and zero table grudges.',
+    blindspotSummary:
+      'Zero poker face and polite opening hesitation—forgets older asks quickly, plays gently for 3 turns, and gives away strong hands.',
+    paceScale: 0.88,
+    clubMemoryWindow: 3,
+    clubForgetProb: 0.20,
+    ginEarlyMaxKnockDeadwood: 8,
+    ginLateMaxKnockDeadwood: 10,
+    faceCardAttachment: 0.35,
+    pairStubbornness: 0.45,
+    ginDiscardSafetyWeight: 0.78,
+    wildEightConservation: 26,
+    grudgeFactor: 0.10,
+    gambleAppetite: 0.44,
+    bluffSavvy: 0.08,
+    openingTimidityTurns: 3,
     oldMaidPickHabit: 'edges',
+    pokerArchetype: 'honest_recreational',
+    blackjackGreed: 0.54,
+  },
+  // Beau — Indian Peacock (The Vain Showboat, he/him)
+  peacock: {
+    id: 'peacock',
+    archetypeLabel: 'Flamboyant Showboat Bluffer',
+    strengthSummary: 'Grandstanding Gin sweeps, dramatic high-risk bluffs, and glamorous royalty finishes.',
+    blindspotSummary:
+      'Vanity and greed—snubs modest early knocks to chase theatrical sweeps and clings to flashy face cards too long.',
+    paceScale: 1.06,
+    clubMemoryWindow: 5,
+    clubForgetProb: 0.10,
+    ginEarlyMaxKnockDeadwood: 4,
+    ginLateMaxKnockDeadwood: 8,
+    faceCardAttachment: 0.82,
+    pairStubbornness: 0.35,
+    ginDiscardSafetyWeight: 0.92,
+    wildEightConservation: 24,
+    grudgeFactor: 0.68,
+    gambleAppetite: 0.86,
+    bluffSavvy: 0.82,
+    openingTimidityTurns: 0,
+    oldMaidPickHabit: 'edges',
+    pokerArchetype: 'flashy_bluffer',
+    blackjackGreed: 0.80,
+  },
+  // Camille — Veiled Chameleon (The Shifty Opportunist, she/her)
+  chameleon: {
+    id: 'chameleon',
+    archetypeLabel: 'Adaptive Bluffing Opportunist',
+    strengthSummary: 'Highest bluff craft in the cast, keen 6-turn tracking, and seamless mid-hand tempo pivots.',
+    blindspotSummary:
+      'Hangs back on Turn 1 to scan the room and occasionally over-finesses simple spots hunting a sneakier angle.',
+    paceScale: 1.08,
+    clubMemoryWindow: 6,
+    clubForgetProb: 0.05,
+    ginEarlyMaxKnockDeadwood: 6,
+    ginLateMaxKnockDeadwood: 9,
+    faceCardAttachment: 0.24,
+    pairStubbornness: 0.30,
+    ginDiscardSafetyWeight: 1.38,
+    wildEightConservation: 38,
+    grudgeFactor: 0.52,
+    gambleAppetite: 0.66,
+    bluffSavvy: 0.94,
+    openingTimidityTurns: 1,
+    oldMaidPickHabit: 'contrarian',
+    pokerArchetype: 'adaptive_exploiter',
+    blackjackGreed: 0.58,
   },
 };
 
@@ -233,7 +321,7 @@ export function buildDecisionDramaSpec(
 ): CpuDecisionDramaSpec {
   const profile = getPersonalityProfile(mascotId);
   const pace = profile?.paceScale ?? 1.0;
-  const clampedJit = Math.max(0, Math.min(1, jitter01));
+  const clampedJit = Number.isFinite(jitter01) ? Math.max(0, Math.min(1, jitter01)) : 0.5;
 
   if (tier === 'snap') {
     return {
@@ -277,12 +365,14 @@ export function getMascotFavoriteSuit(mascotId?: MascotId): Suit {
   switch (mascotId) {
     case 'barnaby':
     case 'aldous':
+    case 'chameleon':
       return 'spades';
     case 'vesper':
     case 'mochi':
       return 'hearts';
     case 'rocco':
     case 'pip':
+    case 'peacock':
       return 'diamonds';
     case 'bramwell':
     case 'clover':

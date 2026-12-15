@@ -252,10 +252,10 @@ describe('Round 2 Hardening — Grammar, EV, Zero-Peeking, Tiebreaks, Governor &
     expect(war.roundNumber).toBe(27);
     expect(war.headline).toContain('Sudden-Death');
 
-    // Old Maid target-score tie at 60+ pts
+    // Old Maid target-score tie at 60+ pts (Tell-Hunter scoring; Seat 0 draws from Right neighbor Seat 2!)
     let om = createInitialOldMaidState(
       {
-        mode: 'classic',
+        mode: 'tell_hunter',
         playerCount: 3,
         opponents: ['vesper', 'clover'],
         difficulty: 'club',
@@ -264,10 +264,10 @@ describe('Round 2 Hardening — Grammar, EV, Zero-Peeking, Tiebreaks, Governor &
       },
       'You',
     );
-    // Set Human = 48, CPU-1 = 53, CPU-2 = 10. Human already safe (safeOrder=1 earlier? No: let Human pick last pair from CPU-1 so Human becomes 1st safe (+15 -> 63) and CPU-1 becomes 2nd safe (+10 -> 63) while CPU-2 holds Q♠!)
-    om.players[0].score = 43;
-    om.players[1].score = 53;
-    om.players[2].score = 10;
+    // Human (Seat 0, 48) picks 9♠ from Right neighbor Seat 2 (48) -> donor Seat 2 empties FIRST (+15 -> 63), Human pairs (+5) & 2nd safe (+10 -> 63), Seat 1 holds Q♠!
+    om.players[0].score = 48;
+    om.players[1].score = 10;
+    om.players[2].score = 48;
     om.safeFinishCount = 0;
     om.players.forEach((p) => {
       p.isSafe = false;
@@ -275,14 +275,46 @@ describe('Round 2 Hardening — Grammar, EV, Zero-Peeking, Tiebreaks, Governor &
     });
     om.activePlayerIndex = 0;
     om.players[0].hand = [card('hearts', 9)];
-    om.players[1].hand = [card('spades', 9)];
-    om.players[2].hand = [{ id: OLD_MAID_CARD_ID, suit: 'spades', rank: 12 }];
+    om.players[1].hand = [{ id: OLD_MAID_CARD_ID, suit: 'spades', rank: 12 }];
+    om.players[2].hand = [card('spades', 9)];
 
     om = applyOldMaidAction(om, { type: 'PICK_SLOT', actorId: 'human', slotIndex: 0 });
     expect(om.players[0].score).toBe(63);
-    expect(om.players[1].score).toBe(63);
+    expect(om.players[2].score).toBe(63);
     // Tied at 63 >= 60 target -> must play tiebreak hand ('hand_over'), NOT 'match_over'!
     expect(om.phase).toBe('hand_over');
+
+    // Also verify Classic Old Maid Safe-Hands tiebreak (both Seat 0 & Seat 2 reach 3 Safe Hands -> 'hand_over'!)
+    let omClassic = createInitialOldMaidState(
+      {
+        mode: 'classic',
+        playerCount: 3,
+        opponents: ['vesper', 'clover'],
+        difficulty: 'club',
+        targetMode: 'standard', // 3 safe hands target
+        seed: 92,
+      },
+      'You',
+    );
+    omClassic.players[0].score = 2;
+    omClassic.players[0].safeWins = 2;
+    omClassic.players[1].score = 0;
+    omClassic.players[1].safeWins = 0;
+    omClassic.players[2].score = 2;
+    omClassic.players[2].safeWins = 2;
+    omClassic.safeFinishCount = 0;
+    omClassic.players.forEach((p) => {
+      p.isSafe = false;
+      p.safeOrder = undefined;
+    });
+    omClassic.activePlayerIndex = 0;
+    omClassic.players[0].hand = [card('hearts', 9)];
+    omClassic.players[1].hand = [{ id: OLD_MAID_CARD_ID, suit: 'spades', rank: 12 }];
+    omClassic.players[2].hand = [card('spades', 9)];
+    omClassic = applyOldMaidAction(omClassic, { type: 'PICK_SLOT', actorId: 'human', slotIndex: 0 });
+    expect(omClassic.players[0].score).toBe(3);
+    expect(omClassic.players[2].score).toBe(3);
+    expect(omClassic.phase).toBe('hand_over');
   });
 
   it('5. Post-Hand Ceremonies: populates Go Fish EV Coaching + Replay Scrubber and Gin Rummy Showdown Card Spread', () => {
@@ -417,8 +449,8 @@ describe('Round 2 Hardening — Grammar, EV, Zero-Peeking, Tiebreaks, Governor &
     audio.dispose();
   });
 
-  it('8. Round 2 Studio Assets & Catalog Metadata: Pip is Snowy Owl, Pullman is leather_inlay, clean forearms & aquarium vista exist', () => {
-    expect(getMascotDef('pip').species).toBe('Snowy Owl');
+  it('8. Round 2 Studio Assets & Catalog Metadata: Glimmer (pip) is Eurasian Magpie, Pullman is leather_inlay, clean forearms & aquarium vista exist', () => {
+    expect(getMascotDef('pip').species).toBe('Eurasian Magpie');
     expect(getWorldDef('pullman_express').audioSurfaceTag).toBe('leather_inlay');
     expect(getWorldDef('conservatory_hearth').rimHex).toBe('#302621');
 

@@ -1,0 +1,369 @@
+{
+  "schemaVersion": 3,
+  "id": "sloppy_pig",
+  "legacyAlias": "rocco",
+  "displayName": "Gus",
+  "title": "The Sloppy Gambler",
+  "species": "Berkshire Pig",
+  "badge": "Reckless",
+  "tier": "starter",
+  "status": "game_ready",
+  "homeWorldId": "velvet_club",
+  "accentColor": "#D47A6A",
+  "primaryTell": "nervous_jitter",
+  "archetype": "Sloppy, Greedy & Reckless",
+  "pokerArchetype": "Loose Splashy Calling-Station",
+  "files": {
+    "northBase": "./art/characters/sloppy_pig/north_base.webp",
+    "northGripCap": "./art/characters/sloppy_pig/north_grip_cap.webp",
+    "westSeat": "./art/characters/sloppy_pig/west_3q.webp",
+    "westGripCap": "./art/characters/sloppy_pig/west_grip_cap.webp",
+    "exprCoreAtlas": "./art/characters/sloppy_pig/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/sloppy_pig/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/sloppy_pig/actions_core_2x2.webp",
+    "actionsDramaAtlas": "./art/characters/sloppy_pig/actions_drama_2x2.webp",
+    "avatar": "./art/characters/sloppy_pig/avatar.webp"
+  },
+  "atlases": {
+    "sheetSize": [
+      1536,
+      1536
+    ],
+    "cellSize": [
+      768,
+      768
+    ],
+    "stopMotionFps": 11,
+    "expressions": {
+      "idle": {
+        "sheet": "expr_core",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "blink": {
+        "sheet": "expr_core",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "gaze_hand": {
+        "sheet": "expr_core",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "gaze_table": {
+        "sheet": "expr_core",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      },
+      "tell_signature": {
+        "sheet": "expr_react",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "smug_win": {
+        "sheet": "expr_react",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "busted_groan": {
+        "sheet": "expr_react",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "shock_jolt": {
+        "sheet": "expr_react",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "actions": {
+      "reach_draw": {
+        "sheet": "actions_core",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "toss_play": {
+        "sheet": "actions_core",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "poker_peek": {
+        "sheet": "actions_core",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "poker_check": {
+        "sheet": "actions_core",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      },
+      "poker_bet": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "poker_fold": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "tense_clutch": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "win_cheer": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "scaleLock": {
+    "canonicalEyeLineYNorm": 0.2186,
+    "canonicalHeadWidthNorm": 0.3828,
+    "canonicalWaistBaselineYNorm": 0.9893,
+    "maxHeadScaleDriftPct": 14.63,
+    "maxHeadCenterDriftPx": 4.4
+  },
+  "pawSandwich": {
+    "north": {
+      "gripStyle": "bottom_cradle_paws",
+      "cardFanPivotNorm": [
+        0.508,
+        0.862
+      ],
+      "cardWidthNorm": 0.138,
+      "fanSpreadDeg": 42.0,
+      "fanArcRadiusNorm": 0.24,
+      "irregularity": 0.85,
+      "strayCardLiftNorm": 0.032,
+      "styleNote": "Crooked, messy fan resting down into his cloven hooves with one card sticking up too high"
+    },
+    "west": {
+      "gripStyle": "bottom_cradle_paws",
+      "cardFanPivotNorm": [
+        0.688,
+        0.735
+      ],
+      "cardWidthNorm": 0.15,
+      "fanSpreadDeg": 34.0,
+      "fanArcRadiusNorm": 0.22,
+      "irregularity": 0.85,
+      "strayCardLiftNorm": 0.028
+    }
+  },
+  "eyeCentersNorm": {
+    "left": [
+      0.46,
+      0.285
+    ],
+    "right": [
+      0.625,
+      0.312
+    ]
+  },
+  "aiProfile": {
+    "paceScale": 0.88,
+    "clubMemoryWindow": 4,
+    "clubForgetProb": 0.16,
+    "ginEarlyMaxKnockDeadwood": 10,
+    "ginLateMaxKnockDeadwood": 10,
+    "faceCardAttachment": 0.45,
+    "pairStubbornness": 0.55,
+    "ginDiscardSafetyWeight": 0.6,
+    "wildEightConservation": 15,
+    "grudgeFactor": 0.72,
+    "gambleAppetite": 0.88,
+    "bluffSavvy": 0.3,
+    "openingTimidityTurns": 0,
+    "oldMaidPickHabit": "edges"
+  },
+  "quips": {
+    "ask": "Come on, hand 'em over\u2014my gut says you're sitting on 'em!",
+    "draw": "Bah, fishing again! Pass the donut.",
+    "meld": "Boom! Didn't even have to count\u2014just felt lucky!"
+  },
+  "bundleSizeKb": 1816.5,
+  "fileBytes": {
+    "north_base.webp": 187034,
+    "north_grip_cap.webp": 21740,
+    "west_3q.webp": 129250,
+    "west_grip_cap.webp": 17078,
+    "expr_core_2x2.webp": 362806,
+    "expr_react_2x2.webp": 361470,
+    "actions_core_2x2.webp": 388152,
+    "actions_drama_2x2.webp": 371122,
+    "avatar.webp": 21480
+  },
+  "qa": {
+    "north_base": {
+      "width": 1024,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 50.3,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "north_grip_cap": {
+      "width": 1024,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 4.3,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "west_3q": {
+      "width": 768,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 42.3,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "west_grip_cap": {
+      "width": 768,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 3.7,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "expr_core_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 50.6,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "expr_react_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 50.8,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "actions_core_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 56.1,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "actions_drama_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 54.3,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "avatar": {
+      "width": 256,
+      "height": 256,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 65.1,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    }
+  }
+}

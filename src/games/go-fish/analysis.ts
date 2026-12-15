@@ -7,20 +7,21 @@ import type {
   Rank,
 } from '../../core/types';
 import {
-  buildMasterPublicMemoryForState,
+  buildPublicMemoryForState,
   evaluatePublicAskCandidates,
   toCpuPublicView,
 } from './ai';
 
 /**
- * Grades a human ASK action against the Master public-info solver at the moment of decision.
+ * Grades a human ASK action against the public-info solver calibrated to the table's difficulty tier.
  */
 export function gradeHumanAskDecision(
   stateBeforeAsk: GameState,
   action: GoFishAction,
 ): DecisionGrade {
+  const difficulty = stateBeforeAsk.config.difficulty;
   const view = toCpuPublicView(stateBeforeAsk, action.actorId);
-  const memory = buildMasterPublicMemoryForState(stateBeforeAsk, action.actorId);
+  const memory = buildPublicMemoryForState(stateBeforeAsk, action.actorId, difficulty);
   const candidates = evaluatePublicAskCandidates(view, memory);
 
   const chosen = candidates.find(
@@ -54,11 +55,13 @@ export function gradeHumanAskDecision(
       }
     : { ...action };
 
+  const tierLabel =
+    difficulty === 'master' ? 'Master' : difficulty === 'club' ? 'Club' : 'Relaxed';
   const chosenLabel = action.rank ? getRankPluralLabel(action.rank) : '?';
   const optimalLabel = optimal ? getRankPluralLabel(optimal.rank) : chosenLabel;
   const note = wasOptimal
-    ? `Sharp read! Asking ${chosen?.targetName ?? 'rival'} for ${chosenLabel} matched the Master line.`
-    : `Master solver preferred asking ${optimal?.targetName ?? 'rival'} for ${optimalLabel}${
+    ? `Sharp read! Asking ${chosen?.targetName ?? 'rival'} for ${chosenLabel} matched the ${tierLabel} line.`
+    : `${tierLabel} solver preferred asking ${optimal?.targetName ?? 'rival'} for ${optimalLabel}${
         isClub && optimal?.shouldCallHook ? ' with Hook' : ''
       } (EV ${optimalEv.toFixed(1)} vs ${chosenEv.toFixed(1)}).`;
 
@@ -150,7 +153,7 @@ export function analyzeHand(state: GameState, humanId: string = 'human'): PostHa
     if (ev.kind === 'ask_hit' && ev.actorId === humanId) {
       humanAskHits += 1;
     }
-    if ((ev.kind === 'fish_draw' || ev.kind === 'fished_wish') && ev.actorId === humanId) {
+    if (ev.kind === 'fish_draw' && ev.actorId === humanId) {
       humanPondDraws += 1;
     }
     if (ev.kind === 'hook_win' && ev.actorId === humanId) {

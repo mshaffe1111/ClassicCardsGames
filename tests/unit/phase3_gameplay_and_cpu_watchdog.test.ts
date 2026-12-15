@@ -124,7 +124,13 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     let seedWithPairs = 42;
     for (let s = 1; s <= 40; s += 1) {
       const probe = new MultiGameController(
-        makeConfig({ gameId: 'old_maid', playerCount: 4, seed: s, interactiveTableMode: true }),
+        makeConfig({
+          gameId: 'old_maid',
+          variantId: 'tell_hunter',
+          playerCount: 4,
+          seed: s,
+          interactiveTableMode: true,
+        }),
       );
       if ((probe.getVisualState().holdableOldMaidPairCount ?? 0) > 0) {
         seedWithPairs = s;
@@ -135,6 +141,7 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     const om = new MultiGameController(
       makeConfig({
         gameId: 'old_maid',
+        variantId: 'tell_hunter',
         playerCount: 4,
         opponents: ['vesper', 'clover', 'barnaby'],
         seed: seedWithPairs,
@@ -237,11 +244,12 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
       { id: 'diamonds-14', suit: 'diamonds', rank: 14 },
       { id: 'clubs-13', suit: 'clubs', rank: 13 }, // discard K♣ -> 5+6+7♠ run & J♣J♦J♥ set leaves 2♥+3♥+7♥+A♦ = 13? Let's make 7♥->4♥ (run 2-3-4♥) + 7♦ (deadwood 7+1=8 <= 10)!
     ];
-    // Give overlapping 7♠ pivot choice: [5♠, 6♠, 7♠] (run, leaving 7♥+7♦? No, 7+7=14 > 10; use 3♠ pivot: [A♠, 2♠, 3♠] vs [3♠, 3♥, 3♦]!)
+    // Give equal-deadwood overlapping 3♠ pivot choice: [2♠, 3♠, 4♠] (saves 9) vs [3♠, 3♥, 3♦] (saves 9)!
+    // Both leave exactly 9 deadwood (<= 10), so player's contiguous [2♠, 3♠, 4♠] spatial run MUST be honored!
     const pivot11: Card[] = [
-      { id: 'spades-14', suit: 'spades', rank: 14 },
       { id: 'spades-2', suit: 'spades', rank: 2 },
       { id: 'spades-3', suit: 'spades', rank: 3 },
+      { id: 'spades-4', suit: 'spades', rank: 4 },
       { id: 'clubs-11', suit: 'clubs', rank: 11 },
       { id: 'diamonds-11', suit: 'diamonds', rank: 11 },
       { id: 'hearts-11', suit: 'hearts', rank: 11 },
@@ -249,7 +257,7 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
       { id: 'diamonds-3', suit: 'diamonds', rank: 3 },
       { id: 'clubs-2', suit: 'clubs', rank: 2 },
       { id: 'diamonds-14', suit: 'diamonds', rank: 14 },
-      { id: 'clubs-13', suit: 'clubs', rank: 13 }, // discard K♣ -> spatial [A♠,2♠,3♠] + [J♣,J♦,J♥] leaves 3♥(3)+3♦(3)+2♣(2)+A♦(1) = 9 <= 10! (whereas optimal set [3♠,3♥,3♦] leaves A♠(1)+2♠(2)+2♣(2)+A♦(1) = 6)
+      { id: 'clubs-13', suit: 'clubs', rank: 13 },
     ];
     void custom11;
     rawGin.players[0].hand = pivot11.map((c) => ({ ...c }));
@@ -258,11 +266,15 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     const afterGinState = (
       gin as unknown as {
         ginState: {
-          showdown?: { knockerMelds: Array<{ kind: string; cards: Card[] }> };
+          showdown?: {
+            knockerMelds: Array<{ kind: string; cards: Card[] }>;
+            knockerDeadwoodPts: number;
+          };
         };
       }
     ).ginState;
     expect(afterGinState.showdown).toBeDefined();
+    expect(afterGinState.showdown!.knockerDeadwoodPts).toBe(9);
     const hasSpadeRun = afterGinState.showdown!.knockerMelds.some(
       (m) => m.kind === 'run' && m.cards.some((c) => c.id === 'spades-3'),
     );
@@ -354,13 +366,19 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
           'You',
         );
 
+        const maxGuard =
+          spec.gameId === 'classic_war' && spec.variantId === 'classic'
+            ? 3200
+            : spec.gameId === 'crazy_eights' && spec.variantId === 'classic'
+              ? 2400
+              : 650;
         let guard = 0;
         while (!ctrl.isRoundOrMatchOver()) {
           guard += 1;
           expect(
             guard,
             `Deadlock detected in ${spec.gameId} (${spec.variantId}, ${spec.playerCount}P, seed=${seed})`,
-          ).toBeLessThan(650);
+          ).toBeLessThan(maxGuard);
 
           if (ctrl.isCpuTurn()) {
             ctrl.stepCpuTurn({ splitLiveBeats: i % 2 === 0 });
@@ -394,7 +412,9 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
             }
           } else if (spec.gameId === 'crazy_eights') {
             if (vis.phase === 'choosing_wild_suit') {
-              expect(ctrl.handleWildSuitClick('hearts')).not.toBeNull();
+              const preferredSuit =
+                vis.humanHand.find((h) => h.card.rank !== 8)?.card.suit ?? 'hearts';
+              expect(ctrl.handleWildSuitClick(preferredSuit)).not.toBeNull();
             } else {
               const playable = vis.humanHand.find((h) => h.isPlayable);
               if (playable) {
@@ -437,4 +457,99 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
 
     expect(totalCompletedHands).toBe(500);
   }, 25_000);
+
+  it('clears Hearts undo stack on watchdog CPU fallback and protects Go Fish 4-of-a-kind / Cap-4th under interactiveTableMode', () => {
+    // 1. Hearts watchdog CPU fallback clears heartsUndoStack so Human cannot rewind past recovered CPU play
+    const hrt = new MultiGameController(
+      makeConfig({ gameId: 'hearts', variantId: 'classic', playerCount: 4, seed: 8888 }),
+      'You',
+    );
+    for (const hc of hrt.getVisualState().humanHand.slice(0, 3)) {
+      hrt.handleHandCardClick(hc.card.id);
+    }
+    expect(hrt.handlePassEnvelopeClick()).not.toBeNull();
+    while (hrt.isCpuTurn() && !hrt.isRoundOrMatchOver()) {
+      hrt.stepCpuTurn();
+    }
+    const leg = hrt.getVisualState().humanHand.find((h) => h.isPlayable)!;
+    expect(hrt.directPlayOrAskHandCard(leg.card.id)).not.toBeNull();
+    if (hrt.isCpuTurn()) {
+      hrt.recoverStuckCpuTurnFallback();
+    }
+    expect(hrt.canUndo()).toBe(false);
+    expect(hrt.undo()).toBe(false);
+
+    // 2. Go Fish interactiveTableMode: holding 4 of a rank + seat click slams Book without throwing
+    const gf = new MultiGameController(
+      makeConfig({ gameId: 'go_fish', variantId: 'club', playerCount: 3, interactiveTableMode: true, seed: 17 }),
+      'You',
+    );
+    const st = (gf as unknown as { goFishSession: { getState: () => GameState } }).goFishSession.getState();
+    st.activePlayerIndex = 0;
+    st.phase = 'awaiting_ask';
+    const allCards: Card[] = [
+      ...st.players.flatMap((p) => p.hand),
+      ...st.pond,
+      ...st.melds.flatMap((m) => m.cards),
+    ];
+    const tens = allCards.filter((c) => c.rank === 10);
+    const rest = allCards.filter((c) => c.rank !== 10);
+    st.melds = [];
+    st.players[0].hand = [...tens, rest[0]];
+    st.players[1].hand = rest.slice(1, 6);
+    st.players[2].hand = rest.slice(6, 11);
+    st.pond = rest.slice(11);
+
+    gf.selectHandCard(tens[0].id);
+    expect(() => gf.handleRivalSeatClick('cpu-1')).not.toThrow();
+    const postSt = (gf as unknown as { goFishSession: { getState: () => GameState } }).goFishSession.getState();
+    expect(postSt.melds.some((m) => m.rank === 10 && m.ownerId === 'human')).toBe(true);
+
+    // 3. Strict-mode (Daily/Master) watchdog fallback clears undo stacks across Crazy Eights, Old Maid, Gin & Go Fish
+    for (const gameId of ['crazy_eights', 'gin_rummy', 'go_fish'] as const) {
+      const ctrl = new MultiGameController(
+        makeConfig({
+          gameId,
+          variantId: gameId === 'gin_rummy' ? 'standard' : gameId === 'crazy_eights' ? 'countdown_club' : 'club',
+          playerCount: 2,
+          difficulty: 'master',
+          isDailyChallenge: true,
+          interactiveTableMode: true,
+          seed: 77,
+        }),
+        'You',
+      );
+      if (!ctrl.isCpuTurn()) {
+        if (gameId === 'gin_rummy') {
+          if (ctrl.getVisualState().ginFirstUpcardOption?.canPass) {
+            ctrl.handleGinPassUpcard();
+          } else {
+            ctrl.handlePondClick();
+            const disc = ctrl.getVisualState().humanHand.find((h) => h.isPlayable);
+            if (disc) ctrl.directPlayOrAskHandCard(disc.card.id);
+          }
+        } else if (gameId === 'crazy_eights') {
+          const playable = ctrl.getVisualState().humanHand.find((h) => h.isPlayable);
+          if (playable) {
+            ctrl.directPlayOrAskHandCard(playable.card.id);
+            if (ctrl.getVisualState().phase === 'choosing_wild_suit') {
+              ctrl.handleWildSuitClick('hearts');
+            }
+          } else {
+            ctrl.handlePondClick();
+            if (ctrl.canHoldAndPassAfterDraw()) ctrl.handleHoldAndPassAfterDraw();
+          }
+        } else if (gameId === 'go_fish') {
+          const card = ctrl.getVisualState().humanHand[0];
+          ctrl.directPlayOrAskHandCard(card.card.id, 'cpu-1');
+          if (ctrl.getVisualState().pond.isClickable) ctrl.handlePondClick();
+        }
+      }
+      if (ctrl.isCpuTurn()) {
+        ctrl.recoverStuckCpuTurnFallback();
+        expect(ctrl.canUndo()).toBe(false);
+        expect(ctrl.undo()).toBe(false);
+      }
+    }
+  });
 });

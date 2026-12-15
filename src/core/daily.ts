@@ -1,5 +1,5 @@
 import { DECKS_CATALOG, MASCOTS_CATALOG, WORLDS_CATALOG } from './catalog';
-import { hashString, mulberry32 } from './rng';
+import { deriveSeed, hashString, mulberry32 } from './rng';
 import type {
   DailyChallengeRecord,
   DifficultyTier,
@@ -44,9 +44,9 @@ const DAILY_TITLES = [
   'Morning Kitchen Blitz',
   'Moonlit Hook Duel',
   'Pullman Express Showdown',
-  'Harbor Captain Trial',
-  'Clockwork Owl Gambit',
-  'Velvet Fox Stakes',
+  'Park Bench Showdown',
+  'Alley Cat Gambit',
+  'Iron Memory Stakes',
 ];
 
 /**
@@ -54,7 +54,7 @@ const DAILY_TITLES = [
  */
 export function getDailyChallengeForDate(dateKey: string = getLocalDateKey()): DailyChallengeSpec {
   const seed = hashString(`the-classics-daily:${dateKey}`);
-  const rng = mulberry32(seed);
+  const rng = mulberry32(deriveSeed(seed, 0x51a7c3));
 
   const world = WORLDS_CATALOG[rng.nextInt(WORLDS_CATALOG.length)];
   const selectableDecks = DECKS_CATALOG.filter((d) => !d.isCustomPhoto);

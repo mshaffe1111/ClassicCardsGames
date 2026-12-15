@@ -7,6 +7,12 @@ import {
 } from '../../core/catalog';
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Rank, Suit } from '../../core/types';
+import {
+  advanceSeedState,
+  createGameRng,
+  dealRoundRobinClockwise,
+  physicalShuffleDeck,
+} from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
 import { getPersonalityProfile } from '../personalities';
 
@@ -62,17 +68,32 @@ export interface GinEvent {
   seq: number;
   actorId: string;
   actorName: string;
-  kind: 'deal' | 'draw_stock' | 'draw_discard' | 'discard' | 'knock' | 'gin' | 'wall_draw';
+  kind:
+    | 'deal'
+    | 'pass_upcard'
+    | 'draw_stock'
+    | 'draw_discard'
+    | 'discard'
+    | 'knock'
+    | 'gin'
+    | 'wall_draw';
   card?: Card;
   points?: number;
   message: string;
 }
+
+export type GinFirstUpcardPhase =
+  | 'non_dealer_option'
+  | 'dealer_option'
+  | 'non_dealer_must_stock';
 
 export interface GinRummyState {
   config: GinRummyConfig;
   handNumber: number;
   turnNumber: number;
   phase: 'drawing' | 'discarding' | 'hand_over' | 'match_over';
+  dealerIndex?: 0 | 1;
+  firstUpcardPhase?: GinFirstUpcardPhase;
   activePlayerIndex: 0 | 1;
   players: [GinPlayerState, GinPlayerState];
   stock: Card[];
@@ -91,6 +112,7 @@ export interface GinRummyState {
 }
 
 export type GinRummyAction =
+  | { type: 'PASS_UPCARD'; actorId: string }
   | { type: 'DRAW_STOCK'; actorId: string }
   | { type: 'DRAW_DISCARD'; actorId: string }
   | { type: 'DISCARD'; actorId: string; cardId: string }
@@ -112,6 +134,7 @@ export interface GinCpuPublicView {
   mascotId?: MascotId;
   myHand: Card[];
   phase: GinRummyState['phase'];
+  firstUpcardPhase?: GinFirstUpcardPhase;
   knockLimit: number;
   topDiscard?: Card;
   justPickedDiscardId?: string;
@@ -147,18 +170,8 @@ interface CandidateMask {
   ptsSaved: number;
 }
 
-/**
- * Exact optimal dynamic/backtracking meld partitioner for <= 11-card Gin Rummy hands.
- * Finds the true global minimum deadwood partition across all non-overlapping Sets & Suited Runs.
- */
-export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
-  const n = cards.length;
-  if (n === 0) {
-    return { melds: [], deadwood: [], deadwoodPoints: 0 };
-  }
-
+function buildGinCandidateMelds(cards: readonly Card[]): CandidateMask[] {
   const cardPts = cards.map((c) => ginDeadwoodValue(c.rank));
-  const totalPts = cardPts.reduce((a, b) => a + b, 0);
   const candidates: CandidateMask[] = [];
 
   // 1. Candidate Sets (3 or 4 of same rank)
@@ -171,7 +184,6 @@ export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
 
   for (const indices of byRank.values()) {
     if (indices.length >= 3) {
-      // All 3-card subsets
       for (let i = 0; i < indices.length; i += 1) {
         for (let j = i + 1; j < indices.length; j += 1) {
           for (let k = j + 1; k < indices.length; k += 1) {
@@ -186,7 +198,8 @@ export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
         }
       }
       if (indices.length === 4) {
-        const mask = (1 << indices[0]) | (1 << indices[1]) | (1 << indices[2]) | (1 << indices[3]);
+        const mask =
+          (1 << indices[0]) | (1 << indices[1]) | (1 << indices[2]) | (1 << indices[3]);
         candidates.push({
           mask,
           meld: { kind: 'set', cards: indices.map((ix) => cards[ix]) },
@@ -223,6 +236,23 @@ export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
       }
     }
   }
+
+  return candidates;
+}
+
+/**
+ * Exact optimal dynamic/backtracking meld partitioner for <= 11-card Gin Rummy hands.
+ * Finds the true global minimum deadwood partition across all non-overlapping Sets & Suited Runs.
+ */
+export function solveOptimalGinMelds(cards: readonly Card[]): GinMeldSolution {
+  const n = cards.length;
+  if (n === 0) {
+    return { melds: [], deadwood: [], deadwoodPoints: 0 };
+  }
+
+  const cardPts = cards.map((c) => ginDeadwoodValue(c.rank));
+  const totalPts = cardPts.reduce((a, b) => a + b, 0);
+  const candidates = buildGinCandidateMelds(cards);
 
   let bestSaved = 0;
   let bestCardCount = 0;
@@ -412,18 +442,6 @@ export function evaluateElevenCardKnockOptions(
   bestDiscardCard?: Card;
   bestAfterDiscard: GinMeldSolution;
 } {
-  if (hand11.length === 11) {
-    const full11 = solveOptimalGinMelds(hand11);
-    if (full11.deadwoodPoints === 0) {
-      return {
-        canBigGin: true,
-        canGin: true,
-        canKnock: true,
-        bestAfterDiscard: full11,
-      };
-    }
-  }
-
   let bestCard: Card | undefined;
   let bestSol: GinMeldSolution | undefined;
 
@@ -446,6 +464,19 @@ export function evaluateElevenCardKnockOptions(
     }
   }
 
+  if (hand11.length === 11) {
+    const full11 = solveOptimalGinMelds(hand11);
+    if (full11.deadwoodPoints === 0) {
+      return {
+        canBigGin: true,
+        canGin: true,
+        canKnock: true,
+        bestDiscardCard: bestCard,
+        bestAfterDiscard: full11,
+      };
+    }
+  }
+
   const resolvedSol = bestSol ?? solveOptimalGinMelds(hand11);
   const canGin = resolvedSol.deadwoodPoints === 0;
   const canKnock = canGin || resolvedSol.deadwoodPoints <= knockLimit;
@@ -458,68 +489,283 @@ export function evaluateElevenCardKnockOptions(
   };
 }
 
+const SUIT_BIT: Record<Suit, number> = {
+  clubs: 1,
+  diamonds: 2,
+  hearts: 4,
+  spades: 8,
+};
+
 /**
- * Computes legal defender layoffs onto knocker's melds during a non-Gin knock!
+ * Exact backtracking defender layoff solver onto knocker's melds during a non-Gin knock.
+ * Explores all valid layoff sequences across Sets (3->4) and Runs (low/high ends) to find
+ * the provable minimum remaining deadwood points!
  */
 export function computeDefenderLayoffs(
   knockerMelds: readonly GinMeld[],
   defenderDeadwood: readonly Card[],
 ): { laidOff: Card[]; remainingDeadwood: Card[]; remainingPoints: number } {
-  const workingMelds = knockerMelds.map((m) => ({
-    kind: m.kind,
-    cards: [...m.cards].sort((a, b) => ginRunOrder(a.rank) - ginRunOrder(b.rank)),
-  }));
-  const pool = [...defenderDeadwood].sort(
-    (a, b) => ginDeadwoodValue(b.rank) - ginDeadwoodValue(a.rank),
-  );
-  const laidOff: Card[] = [];
+  const n = defenderDeadwood.length;
+  if (n === 0 || knockerMelds.length === 0) {
+    const rem = [...defenderDeadwood].sort((a, b) => ginRunOrder(a.rank) - ginRunOrder(b.rank));
+    return {
+      laidOff: [],
+      remainingDeadwood: rem,
+      remainingPoints: rem.reduce((s, c) => s + ginDeadwoodValue(c.rank), 0),
+    };
+  }
 
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (let i = 0; i < pool.length; i += 1) {
-      const card = pool[i];
-      let attached = false;
-      for (const m of workingMelds) {
-        if (m.kind === 'set') {
-          if (m.cards.length < 4 && m.cards[0].rank === card.rank) {
-            m.cards.push(card);
-            attached = true;
-            break;
-          }
-        } else {
-          // Run: check suit & contiguous low or high extension
-          if (m.cards[0].suit === card.suit) {
-            const minOrd = ginRunOrder(m.cards[0].rank);
-            const maxOrd = ginRunOrder(m.cards[m.cards.length - 1].rank);
-            const ord = ginRunOrder(card.rank);
-            if (ord === minOrd - 1) {
-              m.cards.unshift(card);
-              attached = true;
+  interface WorkingMeld {
+    kind: 'set' | 'run';
+    rank: Rank;
+    suit: Suit;
+    size: number;
+    suitMask: number;
+    minOrd: number;
+    maxOrd: number;
+  }
+
+  const melds: WorkingMeld[] = knockerMelds.map((m) => {
+    const sorted = [...m.cards].sort((a, b) => ginRunOrder(a.rank) - ginRunOrder(b.rank));
+    let suitMask = 0;
+    for (const c of sorted) suitMask |= SUIT_BIT[c.suit];
+    return {
+      kind: m.kind,
+      rank: sorted[0].rank,
+      suit: sorted[0].suit,
+      size: sorted.length,
+      suitMask,
+      minOrd: ginRunOrder(sorted[0].rank),
+      maxOrd: ginRunOrder(sorted[sorted.length - 1].rank),
+    };
+  });
+
+  const cards = [...defenderDeadwood];
+  const cardPts = cards.map((c) => ginDeadwoodValue(c.rank));
+  const cardOrds = cards.map((c) => ginRunOrder(c.rank));
+  const totalPts = cardPts.reduce((a, b) => a + b, 0);
+
+  // Defensive fallback only for unrealistic synthetic inputs > 20 cards (real Gin deadwood is <= 10)
+  if (n > 20) {
+    const pool = [...cards].sort((a, b) => ginDeadwoodValue(b.rank) - ginDeadwoodValue(a.rank));
+    const laidOff: Card[] = [];
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (let i = 0; i < pool.length; i += 1) {
+        const card = pool[i];
+        const ord = ginRunOrder(card.rank);
+        for (const wm of melds) {
+          if (wm.kind === 'set') {
+            if (wm.size < 4 && wm.rank === card.rank && (wm.suitMask & SUIT_BIT[card.suit]) === 0) {
+              wm.size += 1;
+              wm.suitMask |= SUIT_BIT[card.suit];
+              laidOff.push(card);
+              pool.splice(i, 1);
+              changed = true;
               break;
             }
-            if (ord === maxOrd + 1) {
-              m.cards.push(card);
-              attached = true;
+          } else if (wm.suit === card.suit) {
+            if (ord === wm.minOrd - 1) {
+              wm.minOrd = ord;
+              laidOff.push(card);
+              pool.splice(i, 1);
+              changed = true;
+              break;
+            }
+            if (ord === wm.maxOrd + 1) {
+              wm.maxOrd = ord;
+              laidOff.push(card);
+              pool.splice(i, 1);
+              changed = true;
               break;
             }
           }
         }
-      }
-      if (attached) {
-        laidOff.push(card);
-        pool.splice(i, 1);
-        changed = true;
-        break;
+        if (changed) break;
       }
     }
+    return {
+      laidOff,
+      remainingDeadwood: pool.sort((a, b) => ginRunOrder(a.rank) - ginRunOrder(b.rank)),
+      remainingPoints: pool.reduce((s, c) => s + ginDeadwoodValue(c.rank), 0),
+    };
   }
 
-  const remainingPoints = pool.reduce((s, c) => s + ginDeadwoodValue(c.rank), 0);
+  const fullMask = (1 << n) - 1;
+  let bestRemPts = totalPts;
+  let bestLaidCount = 0;
+  let bestRemMask = fullMask;
+  let bestOrder: number[] = [];
+  const visited = new Set<string>();
+  const curOrder: number[] = [];
+
+  const makeStateKey = (remMask: number): string => {
+    let key = `${remMask}`;
+    for (let m = 0; m < melds.length; m += 1) {
+      const wm = melds[m];
+      key += wm.kind === 'set' ? `|s${wm.size}:${wm.suitMask}` : `|r${wm.minOrd}-${wm.maxOrd}`;
+    }
+    return key;
+  };
+
+  const dfs = (remMask: number, remPts: number, laidCount: number): void => {
+    if (remPts < bestRemPts || (remPts === bestRemPts && laidCount > bestLaidCount)) {
+      bestRemPts = remPts;
+      bestLaidCount = laidCount;
+      bestRemMask = remMask;
+      bestOrder = [...curOrder];
+    }
+    if (remMask === 0) return;
+
+    const stateKey = makeStateKey(remMask);
+    if (visited.has(stateKey)) return;
+    visited.add(stateKey);
+
+    for (let i = 0; i < n; i += 1) {
+      if ((remMask & (1 << i)) === 0) continue;
+      const card = cards[i];
+      const ord = cardOrds[i];
+      const bit = SUIT_BIT[card.suit];
+      const nextMask = remMask ^ (1 << i);
+      const nextPts = remPts - cardPts[i];
+
+      for (let m = 0; m < melds.length; m += 1) {
+        const wm = melds[m];
+        if (wm.kind === 'set') {
+          if (wm.size < 4 && wm.rank === card.rank && (wm.suitMask & bit) === 0) {
+            wm.size += 1;
+            wm.suitMask |= bit;
+            curOrder.push(i);
+            dfs(nextMask, nextPts, laidCount + 1);
+            curOrder.pop();
+            wm.suitMask ^= bit;
+            wm.size -= 1;
+          }
+        } else if (wm.suit === card.suit) {
+          if (ord === wm.minOrd - 1) {
+            wm.minOrd = ord;
+            curOrder.push(i);
+            dfs(nextMask, nextPts, laidCount + 1);
+            curOrder.pop();
+            wm.minOrd = ord + 1;
+          } else if (ord === wm.maxOrd + 1) {
+            wm.maxOrd = ord;
+            curOrder.push(i);
+            dfs(nextMask, nextPts, laidCount + 1);
+            curOrder.pop();
+            wm.maxOrd = ord - 1;
+          }
+        }
+      }
+    }
+  };
+
+  dfs(fullMask, totalPts, 0);
+
+  const laidOff = bestOrder.map((idx) => cards[idx]);
+  const remainingDeadwood: Card[] = [];
+  for (let i = 0; i < n; i += 1) {
+    if ((bestRemMask & (1 << i)) !== 0) {
+      remainingDeadwood.push(cards[i]);
+    }
+  }
+  remainingDeadwood.sort((a, b) => ginRunOrder(a.rank) - ginRunOrder(b.rank));
+
   return {
     laidOff,
-    remainingDeadwood: pool,
-    remainingPoints,
+    remainingDeadwood,
+    remainingPoints: bestRemPts,
+  };
+}
+
+export interface DefenderShowdownSolution {
+  defenderMelds: GinMeld[];
+  defenderLayoffs: Card[];
+  defenderDeadwood: Card[];
+  defenderNetDeadwoodPts: number;
+}
+
+/**
+ * Provably optimal joint defender showdown solver: searches ALL valid disjoint meld partitions of
+ * `defenderHand` jointly with exact `computeDefenderLayoffs` of leftover cards onto `knockerMelds`,
+ * finding the true global minimum `defenderNetDeadwoodPts`!
+ */
+export function solveOptimalDefenderShowdown(
+  knockerMelds: readonly GinMeld[],
+  defenderHand: readonly Card[],
+): DefenderShowdownSolution {
+  const n = defenderHand.length;
+  if (n === 0) {
+    return {
+      defenderMelds: [],
+      defenderLayoffs: [],
+      defenderDeadwood: [],
+      defenderNetDeadwoodPts: 0,
+    };
+  }
+
+  const candidates = buildGinCandidateMelds(defenderHand);
+  const fullMask = (1 << n) - 1;
+  const layoffCache = new Map<number, ReturnType<typeof computeDefenderLayoffs>>();
+
+  const getLayoff = (leftoverMask: number) => {
+    const cached = layoffCache.get(leftoverMask);
+    if (cached) return cached;
+    const leftover: Card[] = [];
+    for (let i = 0; i < n; i += 1) {
+      if ((leftoverMask & (1 << i)) !== 0) leftover.push(defenderHand[i]);
+    }
+    const res = computeDefenderLayoffs(knockerMelds, leftover);
+    layoffCache.set(leftoverMask, res);
+    return res;
+  };
+
+  let bestNetPts = Infinity;
+  let bestRemCount = Infinity;
+  let bestMeldCards = -1;
+  let bestMelds: GinMeld[] = [];
+  let bestLayoffs: Card[] = [];
+  let bestDeadwood: Card[] = [];
+
+  const dfs = (idx: number, usedMask: number, chosen: GinMeld[]): void => {
+    const leftoverMask = fullMask ^ usedMask;
+    const layoff = getLayoff(leftoverMask);
+    const remCount = layoff.remainingDeadwood.length;
+    const meldCards = chosen.reduce((s, m) => s + m.cards.length, 0);
+
+    if (
+      layoff.remainingPoints < bestNetPts ||
+      (layoff.remainingPoints === bestNetPts && remCount < bestRemCount) ||
+      (layoff.remainingPoints === bestNetPts &&
+        remCount === bestRemCount &&
+        meldCards > bestMeldCards)
+    ) {
+      bestNetPts = layoff.remainingPoints;
+      bestRemCount = remCount;
+      bestMeldCards = meldCards;
+      bestMelds = [...chosen];
+      bestLayoffs = layoff.laidOff;
+      bestDeadwood = layoff.remainingDeadwood;
+    }
+
+    for (let i = idx; i < candidates.length; i += 1) {
+      const cand = candidates[i];
+      if ((usedMask & cand.mask) === 0) {
+        chosen.push(cand.meld);
+        dfs(i + 1, usedMask | cand.mask, chosen);
+        chosen.pop();
+      }
+    }
+  };
+
+  dfs(0, 0, []);
+
+  return {
+    defenderMelds: bestMelds,
+    defenderLayoffs: bestLayoffs,
+    defenderDeadwood: bestDeadwood,
+    defenderNetDeadwoodPts: bestNetPts,
   };
 }
 
@@ -527,24 +773,26 @@ function dealGinHand(
   config: GinRummyConfig,
   existingPlayers: [GinPlayerState, GinPlayerState] | null,
   handNumber: number,
-  seed: number,
   humanName: string,
+  dealerIndex: 0 | 1 = 1,
 ): GinRummyState {
-  const rng = mulberry32(seed >>> 0);
-  const deck = rng.shuffle(createStandardDeck());
+  const starter: 0 | 1 = dealerIndex === 0 ? 1 : 0;
+  const rng = createGameRng(config.seed, handNumber, 0x91a700);
+  const deck = physicalShuffleDeck(createStandardDeck(), rng);
+  const { hands, remainingStock } = dealRoundRobinClockwise(deck, 2, 10, starter);
   const mascot = getMascotDef(config.opponent);
 
   const players: [GinPlayerState, GinPlayerState] = existingPlayers
     ? [
-        { ...existingPlayers[0], hand: deck.slice(0, 10) },
-        { ...existingPlayers[1], hand: deck.slice(10, 20) },
+        { ...existingPlayers[0], hand: hands[0] },
+        { ...existingPlayers[1], hand: hands[1] },
       ]
     : [
         {
           id: 'human',
           name: humanName,
           isHuman: true,
-          hand: deck.slice(0, 10),
+          hand: hands[0],
           score: 0,
           handsWon: 0,
           ginsCount: 0,
@@ -555,7 +803,7 @@ function dealGinHand(
           name: mascot.name,
           isHuman: false,
           mascotId: config.opponent,
-          hand: deck.slice(10, 20),
+          hand: hands[1],
           score: 0,
           handsWon: 0,
           ginsCount: 0,
@@ -563,8 +811,8 @@ function dealGinHand(
         },
       ];
 
-  const openingUpcard = deck[20];
-  const stock = deck.slice(21);
+  const stock = [...remainingStock];
+  const openingUpcard = stock.pop()!;
 
   // Oklahoma Gin: Ace upcard requires Gin (0 deadwood); Spades double hand points!
   const knockLimit =
@@ -575,7 +823,6 @@ function dealGinHand(
       : 10;
   const scoreMultiplier = config.mode === 'oklahoma' && openingUpcard.suit === 'spades' ? 2 : 1;
 
-  const starter: 0 | 1 = handNumber % 2 === 1 ? 0 : 1;
   const upLabel = `${getRankShortLabel(openingUpcard.rank)}${getSuitSymbol(openingUpcard.suit)}`;
   const okNote =
     config.mode === 'oklahoma'
@@ -587,6 +834,8 @@ function dealGinHand(
     handNumber,
     turnNumber: 1,
     phase: 'drawing',
+    dealerIndex,
+    firstUpcardPhase: 'non_dealer_option',
     activePlayerIndex: starter,
     players,
     stock,
@@ -606,9 +855,9 @@ function dealGinHand(
       },
     ],
     undosUsed: 0,
-    seedState: Math.floor(rng.next() * 0xffffffff) >>> 0,
-    headline: `${players[starter].name} to Draw — Stock or ${upLabel}`,
-    detail: `10 cards dealt${okNote}. Draw from Stock or take ${upLabel} from Discard.`,
+    seedState: advanceSeedState(rng.getState(), config.seed, (handNumber ^ 0x91a700) >>> 0),
+    headline: `${players[starter].name} — Take ${upLabel} or Pass`,
+    detail: `10 cards dealt${okNote}. First option on ${upLabel}: take it or pass to ${players[dealerIndex].name}.`,
   };
 }
 
@@ -616,8 +865,8 @@ export function createInitialGinRummyState(
   config: GinRummyConfig,
   humanName = 'You',
 ): GinRummyState {
-  const seed = (config.seed ?? Date.now()) >>> 0;
-  return dealGinHand(config, null, 1, seed, humanName);
+  // Hand 1: CPU at seat 1 deals so Human at seat 0 is non-dealer and acts first!
+  return dealGinHand(config, null, 1, humanName, 1);
 }
 
 export function toGinCpuPublicView(state: GinRummyState, myPlayerId: string): GinCpuPublicView {
@@ -630,6 +879,7 @@ export function toGinCpuPublicView(state: GinRummyState, myPlayerId: string): Gi
     mascotId: me.mascotId,
     myHand: me.hand.map((c) => ({ ...c })),
     phase: state.phase,
+    firstUpcardPhase: state.firstUpcardPhase,
     knockLimit: state.knockLimit,
     topDiscard: state.discardPile[state.discardPile.length - 1]
       ? { ...state.discardPile[state.discardPile.length - 1] }
@@ -740,6 +990,7 @@ export function evaluateGinDrawDecision(
   knockLimit: number,
   stockCount: number,
   unavailableIds?: ReadonlySet<string>,
+  effectiveKnockMax = knockLimit,
 ): GinDrawEvaluation {
   const blocked = new Set<string>(hand10.map((c) => c.id));
   if (topDiscard) blocked.add(topDiscard.id);
@@ -788,10 +1039,14 @@ export function evaluateGinDrawDecision(
     ? `${getRankShortLabel(eval11.bestDiscardCard.rank)}${getSuitSymbol(eval11.bestDiscardCard.suit)}`
     : 'deadwood';
 
+  const knockCap = Math.min(knockLimit, effectiveKnockMax);
   const strictlyIncreasesMeldedCards =
     bestDiscardPickupMeldedCardCount > currentMeldedCardCount;
+  // Never recommend picking up a useless card merely because deadwood was already <= knockLimit!
   const unlocksImmediateKnockOrGin =
-    eval11.canGin || eval11.canBigGin || bestDiscardPickupDeadwood <= knockLimit;
+    eval11.canBigGin ||
+    (eval11.canGin && currentDeadwood > 0) ||
+    (bestDiscardPickupDeadwood <= knockCap && bestDiscardPickupDeadwood < currentDeadwood);
 
   if (strictlyIncreasesMeldedCards || unlocksImmediateKnockOrGin) {
     let reason: string;
@@ -868,35 +1123,185 @@ export function evaluateGinDrawDecision(
   };
 }
 
+function relaxedUpcardDirectlyFormsMeld(hand: readonly Card[], upcard: Card): boolean {
+  let sameRank = 0;
+  const suitOrds = new Set<number>();
+  for (const c of hand) {
+    if (c.rank === upcard.rank) sameRank += 1;
+    if (c.suit === upcard.suit) suitOrds.add(ginRunOrder(c.rank));
+  }
+  if (sameRank >= 2) return true;
+  const ord = ginRunOrder(upcard.rank);
+  if (suitOrds.has(ord - 2) && suitOrds.has(ord - 1)) return true;
+  if (suitOrds.has(ord - 1) && suitOrds.has(ord + 1)) return true;
+  if (suitOrds.has(ord + 1) && suitOrds.has(ord + 2)) return true;
+  return false;
+}
+
+function countLiveDeadwoodConnections(
+  deadwood: readonly Card[],
+  blockedIds: ReadonlySet<string>,
+): number {
+  let score = 0;
+  const rankCounts = new Map<Rank, number>();
+  for (const c of deadwood) {
+    rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+  }
+  for (const [rank, cnt] of rankCounts.entries()) {
+    if (cnt === 2) {
+      let liveOuts = 0;
+      for (const s of ALL_GIN_SUITS) {
+        if (!blockedIds.has(`${s}-${rank}`)) liveOuts += 1;
+      }
+      score += liveOuts * 4;
+    }
+  }
+  for (const suit of ALL_GIN_SUITS) {
+    const ords = deadwood
+      .filter((c) => c.suit === suit)
+      .map((c) => ginRunOrder(c.rank))
+      .sort((a, b) => a - b);
+    for (let i = 0; i < ords.length; i += 1) {
+      for (let j = i + 1; j < ords.length; j += 1) {
+        const diff = ords[j] - ords[i];
+        if (diff === 1) {
+          let outs = 0;
+          if (ords[i] - 1 >= 1) {
+            const rPrev = ALL_GIN_RANKS_IN_RUN_ORDER[ords[i] - 2];
+            if (!blockedIds.has(`${suit}-${rPrev}`)) outs += 1;
+          }
+          if (ords[j] + 1 <= 13) {
+            const rNext = ALL_GIN_RANKS_IN_RUN_ORDER[ords[j]];
+            if (!blockedIds.has(`${suit}-${rNext}`)) outs += 1;
+          }
+          score += outs * 4;
+        } else if (diff === 2) {
+          const rMid = ALL_GIN_RANKS_IN_RUN_ORDER[ords[i]];
+          if (!blockedIds.has(`${suit}-${rMid}`)) score += 3;
+        }
+      }
+    }
+  }
+  return score;
+}
+
 export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyAction {
   const profile = getPersonalityProfile(view.mascotId);
+  const isTurnOneUpcardOption =
+    view.firstUpcardPhase === 'non_dealer_option' || view.firstUpcardPhase === 'dealer_option';
+  const declineDrawAction: GinRummyAction = isTurnOneUpcardOption
+    ? { type: 'PASS_UPCARD', actorId: view.myPlayerId }
+    : { type: 'DRAW_STOCK', actorId: view.myPlayerId };
+
+  // ============================================================================
+  // RELAXED DIFFICULTY: Casual human-level heuristic — ZERO 11-card DFS sweep,
+  // ZERO buried-discard counting, ZERO opponent-pickup tracking.
+  // ============================================================================
+  if (view.difficulty === 'relaxed') {
+    if (view.phase === 'drawing') {
+      if (view.firstUpcardPhase === 'non_dealer_must_stock') {
+        return { type: 'DRAW_STOCK', actorId: view.myPlayerId };
+      }
+      if (view.topDiscard && relaxedUpcardDirectlyFormsMeld(view.myHand, view.topDiscard)) {
+        return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
+      }
+      return declineDrawAction;
+    }
+
+    // Discarding phase (Relaxed): single-pass meld check + casual high-deadwood shed with natural variance
+    const singleSol = solveOptimalGinMelds(view.myHand);
+    if (view.myHand.length === 11 && singleSol.deadwoodPoints === 0) {
+      return { type: 'KNOCK_OR_GIN', actorId: view.myPlayerId };
+    }
+
+    const legalDeadwood = singleSol.deadwood.filter((c) => c.id !== view.justPickedDiscardId);
+    const pool =
+      legalDeadwood.length > 0
+        ? legalDeadwood
+        : view.myHand.filter((c) => c.id !== view.justPickedDiscardId);
+    const candidates = pool.length > 0 ? pool : view.myHand;
+
+    let chosenCard = candidates[0];
+    let bestScore = -Infinity;
+    for (const c of candidates) {
+      const sc = ginDeadwoodValue(c.rank) + (rng.next() - 0.5) * 4.5;
+      if (sc > bestScore) {
+        bestScore = sc;
+        chosenCard = c;
+      }
+    }
+
+    const rem = view.myHand.filter((c) => c.id !== chosenCard.id);
+    const afterSol = solveOptimalGinMelds(rem);
+    if (afterSol.deadwoodPoints <= view.knockLimit) {
+      return {
+        type: 'KNOCK_OR_GIN',
+        actorId: view.myPlayerId,
+        discardCardId: chosenCard.id,
+      };
+    }
+    return {
+      type: 'DISCARD',
+      actorId: view.myPlayerId,
+      cardId: chosenCard.id,
+    };
+  }
+
+  // ============================================================================
+  // CLUB & MASTER DIFFICULTIES (Honest zero-peeking play)
+  // - Club: bounded recent-discard memory (last 5 discards), live opponent pickups,
+  //   all 10 animal personalities, slight human evaluation variance.
+  // - Master: full buried-discard & opponent-pickup tracking, live-out synergy,
+  //   ruthless knock timing, zero random noise.
+  // ============================================================================
+  const isMaster = view.difficulty === 'master';
+  const rememberedDiscards = isMaster
+    ? view.discardPileHistory
+    : view.discardPileHistory.slice(-5);
 
   if (view.phase === 'drawing') {
+    if (view.firstUpcardPhase === 'non_dealer_must_stock') {
+      return { type: 'DRAW_STOCK', actorId: view.myPlayerId };
+    }
     if (view.topDiscard) {
       const unavailable = new Set<string>(view.myHand.map((c) => c.id));
-      for (const d of view.discardPileHistory) unavailable.add(d.id);
+      for (const d of rememberedDiscards) unavailable.add(d.id);
       for (const p of view.opponentPublicPickups) unavailable.add(p.id);
+      const effectiveKnockMax = isMaster
+        ? view.stockCount <= 14
+          ? view.knockLimit
+          : view.stockCount <= 22
+            ? Math.min(view.knockLimit, 9)
+            : Math.min(view.knockLimit, 7)
+        : profile
+          ? view.stockCount >= 12
+            ? profile.ginEarlyMaxKnockDeadwood
+            : profile.ginLateMaxKnockDeadwood
+          : view.knockLimit;
       const drawEval = evaluateGinDrawDecision(
         view.myHand,
         view.topDiscard,
         view.knockLimit,
         view.stockCount,
         unavailable,
+        Math.min(view.knockLimit, effectiveKnockMax),
       );
       if (drawEval.recommendDiscardPile) {
-        // Cautious Aldous refuses non-meld late-stock trims until the wall is imminent (<= 6 stock)
+        // Cautious Tortoise (Shelldon / aldous on Club) refuses non-meld late-stock trims until the wall is imminent (<= 6 stock)
         if (
+          !isMaster &&
           profile?.id === 'aldous' &&
           drawEval.kind === 'late_stock_trim' &&
           view.stockCount > 6
         ) {
-          return { type: 'DRAW_STOCK', actorId: view.myPlayerId };
+          return declineDrawAction;
         }
         return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
       }
 
-      // Barnaby's royalty blindspot: occasionally snatches a face-card (J/Q/K) upcard that pairs his hand early
+      // Royalty hoarder blindspot (Glimmer / Beau on Club): occasionally snatches a face-card (J/Q/K) upcard that pairs hand early
       if (
+        !isMaster &&
         profile &&
         profile.faceCardAttachment >= 0.75 &&
         view.stockCount >= 16 &&
@@ -908,7 +1313,7 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
         return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
       }
     }
-    return { type: 'DRAW_STOCK', actorId: view.myPlayerId };
+    return declineDrawAction;
   }
 
   // Discarding phase (11 cards in hand)
@@ -930,27 +1335,32 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
   if (eval11.canKnock) {
     const dw = eval11.bestAfterDiscard.deadwoodPoints;
     let shouldKnock: boolean;
-    if (profile) {
+    if (profile && !isMaster) {
       const threshold =
         view.stockCount >= 12
           ? profile.ginEarlyMaxKnockDeadwood
           : profile.ginLateMaxKnockDeadwood;
       if (dw <= threshold) {
-        // Even within threshold, Gin-greedy Vesper sometimes gambles one more turn when stock is deep
-        shouldKnock =
-          !(profile.id === 'vesper' && view.stockCount >= 18 && dw >= 4 && rng.next() < 0.35);
+        // Gin-greedy Cleo (vesper) / Beau (peacock) sometimes gamble one more turn when stock is deep
+        shouldKnock = !(
+          (profile.id === 'vesper' || profile.id === 'peacock') &&
+          view.stockCount >= 18 &&
+          dw >= 4 &&
+          rng.next() < 0.35
+        );
       } else {
-        // Above character's comfort threshold (e.g. Aldous holding 7 pts early, Vesper hunting Gin):
-        // hold back unless stock is getting dangerous (< 8 cards)
+        // Above character's comfort threshold: hold back unless stock is getting dangerous (< 8 cards)
         shouldKnock = view.stockCount < 8 && rng.next() < 0.65;
       }
-    } else {
-      // Pure textbook EV (used by Coach Hints when mascotId is undefined)
+    } else if (isMaster) {
+      // Master ruthless EV knock timing: knock fast early before rival melds, even tighter against undercut late
       shouldKnock =
-        view.difficulty !== 'master' ||
-        dw <= 6 ||
-        view.stockCount < 16 ||
-        rng.next() < 0.78;
+        dw <= 7 ||
+        (dw <= 9 && view.stockCount <= 22) ||
+        view.stockCount <= 14;
+    } else {
+      // Pure textbook EV (Coach Hints when mascotId is undefined)
+      shouldKnock = dw <= 7 || view.stockCount < 16 || rng.next() < 0.8;
     }
     if (shouldKnock && eval11.bestDiscardCard) {
       return {
@@ -961,25 +1371,31 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     }
   }
 
-  // Count rank occurrences in current 11-card hand & buried dead outs in discardPileHistory
+  // Count rank occurrences in current 11-card hand & ONLY buried dead outs in rememberedDiscards.
+  // CRITICAL: NEVER count opponentPublicPickups inside deadByRank — opponent pickups are LIVE threats!
   const handRankCounts = new Map<Rank, number>();
   for (const c of view.myHand) {
     handRankCounts.set(c.rank, (handRankCounts.get(c.rank) ?? 0) + 1);
   }
   const deadByRank = new Map<Rank, number>();
   const topLiveId = view.topDiscard?.id;
-  for (const d of view.discardPileHistory) {
+  for (const d of rememberedDiscards) {
     if (d.id === topLiveId) continue;
     deadByRank.set(d.rank, (deadByRank.get(d.rank) ?? 0) + 1);
   }
-  for (const p of view.opponentPublicPickups) {
-    deadByRank.set(p.rank, (deadByRank.get(p.rank) ?? 0) + 1);
+  const oppPickedRankSet = new Set<Rank>(view.opponentPublicPickups.map((p) => p.rank));
+  const masterBlockedIds = new Set<string>();
+  if (isMaster) {
+    for (const c of view.myHand) masterBlockedIds.add(c.id);
+    for (const d of view.discardPileHistory) masterBlockedIds.add(d.id);
+    for (const p of view.opponentPublicPickups) masterBlockedIds.add(p.id);
   }
+
   const fullSol = solveOptimalGinMelds(view.myHand);
   const unmeldedIds = new Set(fullSol.deadwood.map((c) => c.id));
-  const safetyScale = profile?.ginDiscardSafetyWeight ?? 1.0;
+  const safetyScale = isMaster ? Math.max(1.25, profile?.ginDiscardSafetyWeight ?? 1.25) : (profile?.ginDiscardSafetyWeight ?? 1.0);
 
-  // Pick discard balancing deadwood, opponent pickup safety, dead-out awareness, and character attachments
+  // Pick discard balancing deadwood, opponent pickup safety, buried dead-out awareness, and character attachments
   let chosenCard = eval11.bestDiscardCard ?? view.myHand[0];
   let bestPenaltyScore = Infinity;
 
@@ -989,32 +1405,44 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     const sol = solveOptimalGinMelds(rem);
     let risk = sol.deadwoodPoints * 10 - ginDeadwoodValue(c.rank);
     const buriedSameRank = deadByRank.get(c.rank) ?? 0;
-    if (view.difficulty !== 'relaxed') {
-      for (const oppPick of view.opponentPublicPickups) {
-        if (oppPick.rank === c.rank) risk += Math.round(18 * safetyScale); // Don't feed opponent's set!
-        if (
-          oppPick.suit === c.suit &&
-          Math.abs(ginRunOrder(oppPick.rank) - ginRunOrder(c.rank)) <= 2
-        ) {
-          risk += Math.round(14 * safetyScale); // Don't feed opponent's run!
-        }
+    const oppHoldsRank = oppPickedRankSet.has(c.rank);
+
+    for (const oppPick of view.opponentPublicPickups) {
+      if (oppPick.rank === c.rank) {
+        risk += Math.round((isMaster ? 26 : 22) * safetyScale); // NEVER feed opponent's set!
       }
-      // Observant opponents shed dead 2-card pairs whose remaining two cards are already buried/taken!
+      if (
+        oppPick.suit === c.suit &&
+        Math.abs(ginRunOrder(oppPick.rank) - ginRunOrder(c.rank)) <= 2
+      ) {
+        risk += Math.round((isMaster ? 18 : 14) * safetyScale); // NEVER feed opponent's run!
+      }
+    }
+
+    // Only treat buried ranks as dead/safe when the opponent has NOT publicly picked up that rank!
+    if (!oppHoldsRank) {
       if (
         unmeldedIds.has(c.id) &&
         (handRankCounts.get(c.rank) ?? 0) === 2 &&
         buriedSameRank >= 2 &&
-        (!profile || profile.pairStubbornness < 0.85)
+        (!profile || profile.pairStubbornness < 0.85 || isMaster)
       ) {
         risk -= 16;
       }
-      // Discarding a rank where >= 2 are already buried in the pile is much safer against opponent sets
       if (buriedSameRank >= 2) {
         risk -= Math.round(6 * safetyScale);
       }
     }
-    if (profile && unmeldedIds.has(c.id)) {
-      // Barnaby's royalty pride: reluctant to throw away live Kings/Queens early, unless 2+ are already dead!
+
+    if (isMaster) {
+      // Master retains live pairs & 2-way suited connectors early in the hand (worth ~2 deadwood pts when stock >= 14),
+      // then tightens strictly toward raw deadwood minimization as the stock narrows!
+      const connScale = view.stockCount >= 14 ? 1.65 : view.stockCount >= 8 ? 0.9 : 0.35;
+      risk -= Math.round(countLiveDeadwoodConnections(sol.deadwood, masterBlockedIds) * connScale);
+    }
+
+    if (profile && !isMaster && unmeldedIds.has(c.id)) {
+      // Royalty pride (Glimmer / Beau): reluctant to throw away live J/Q/K early unless 2+ are already buried dead!
       if (
         profile.faceCardAttachment >= 0.65 &&
         c.rank >= 11 &&
@@ -1024,7 +1452,7 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
       ) {
         risk += Math.round(profile.faceCardAttachment * 18);
       }
-      // Bramwell's signature blindspot (pairStubbornness 0.92): hates breaking a held 2-card pair!
+      // Stubborn pair protection (Hank / mochi pairStubbornness 0.88): hates breaking a held 2-card pair!
       if (
         profile.pairStubbornness >= 0.65 &&
         (handRankCounts.get(c.rank) ?? 0) === 2 &&
@@ -1033,6 +1461,12 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
         risk += Math.round(profile.pairStubbornness * 26);
       }
     }
+
+    if (!isMaster) {
+      // Slight realistic human evaluation variance on Club
+      risk += (rng.next() - 0.5) * 4.0;
+    }
+
     if (risk < bestPenaltyScore) {
       bestPenaltyScore = risk;
       chosenCard = c;
@@ -1049,6 +1483,7 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
 export function computeGinHint(state: GinRummyState): {
   cardId?: string;
   recommendDiscardPile?: boolean;
+  recommendPassUpcard?: boolean;
   recommendKnock?: boolean;
   drawCoachKind?: GinDrawCoachKind;
   coachTitle?: string;
@@ -1063,6 +1498,22 @@ export function computeGinHint(state: GinRummyState): {
     const unavailable = new Set<string>(human.hand.map((c) => c.id));
     for (const d of state.discardPile) unavailable.add(d.id);
     for (const p of view.opponentPublicPickups) unavailable.add(p.id);
+
+    if (state.firstUpcardPhase === 'non_dealer_must_stock') {
+      const liveMeldOuts = computeGinLiveMeldOuts(human.hand, unavailable);
+      return {
+        recommendDiscardPile: false,
+        drawCoachKind: 'draw_stock',
+        coachTitle: 'Gin Rummy Coach • Draw from Stock',
+        recommendedLabel: 'Draw from Stock',
+        liveMeldOuts,
+        reason:
+          liveMeldOuts.length > 0
+            ? `Both players passed the opening upcard — draw from Stock to chase live meld outs (${liveMeldOuts.join(', ')}).`
+            : 'Both players passed the opening upcard — draw from Stock to start the hand.',
+      };
+    }
+
     const drawEval = evaluateGinDrawDecision(
       human.hand,
       view.topDiscard,
@@ -1070,6 +1521,26 @@ export function computeGinHint(state: GinRummyState): {
       state.stock.length,
       unavailable,
     );
+
+    if (
+      !drawEval.recommendDiscardPile &&
+      (state.firstUpcardPhase === 'non_dealer_option' ||
+        state.firstUpcardPhase === 'dealer_option')
+    ) {
+      const upBadge = view.topDiscard
+        ? `${getRankShortLabel(view.topDiscard.rank)}${getSuitSymbol(view.topDiscard.suit)}`
+        : 'the upcard';
+      return {
+        recommendDiscardPile: false,
+        recommendPassUpcard: true,
+        drawCoachKind: 'draw_stock',
+        coachTitle: 'Gin Rummy Coach • Pass Opening Upcard',
+        recommendedLabel: 'Pass Upcard',
+        liveMeldOuts: drawEval.liveMeldOuts,
+        reason: `${upBadge} forms no meld with your hand — pass the opening upcard instead of giving away your hand shape.`,
+      };
+    }
+
     return {
       recommendDiscardPile: drawEval.recommendDiscardPile,
       drawCoachKind: drawEval.kind,
@@ -1080,7 +1551,7 @@ export function computeGinHint(state: GinRummyState): {
     };
   }
 
-  const act = chooseGinCpuAction(view, mulberry32(19));
+  const act = chooseGinCpuAction({ ...view, difficulty: 'master' }, mulberry32(19));
 
   if (act.type === 'KNOCK_OR_GIN') {
     const c = act.discardCardId ? human.hand.find((x) => x.id === act.discardCardId) : undefined;
@@ -1113,16 +1584,24 @@ export function applyGinRummyAction(
   action: GinRummyAction,
 ): GinRummyState {
   const next = structuredClone(state);
-  const rng = mulberry32(next.seedState || 1);
 
   if (action.type === 'START_NEXT_HAND') {
     if (next.phase !== 'hand_over') return next;
+    // Verbatim Gin Rummy: previous hand's winner becomes dealer; same dealer after a wall_draw!
+    const prevDealer: 0 | 1 = next.dealerIndex ?? 1;
+    let nextDealer: 0 | 1 = prevDealer;
+    if (next.showdown && next.showdown.outcome !== 'wall_draw' && next.showdown.winnerId) {
+      const wIdx = next.players.findIndex((p) => p.id === next.showdown!.winnerId);
+      if (wIdx === 0 || wIdx === 1) {
+        nextDealer = wIdx;
+      }
+    }
     return dealGinHand(
       next.config,
       next.players,
       next.handNumber + 1,
-      (next.seedState ^ 0x27d4eb2d) >>> 0,
       next.players[0].name,
+      nextDealer,
     );
   }
 
@@ -1131,10 +1610,57 @@ export function applyGinRummyAction(
   const defender = next.players[actorIdx === 0 ? 1 : 0];
   if (!actor || actor.id !== action.actorId) return next;
 
+  if (action.type === 'PASS_UPCARD') {
+    if (next.phase !== 'drawing') return next;
+    const dealerIdx: 0 | 1 = next.dealerIndex ?? 1;
+    const nonDealerIdx: 0 | 1 = dealerIdx === 0 ? 1 : 0;
+    const topCard = next.discardPile[next.discardPile.length - 1];
+    const upLabel = topCard
+      ? `${getRankShortLabel(topCard.rank)}${getSuitSymbol(topCard.suit)}`
+      : 'the upcard';
+
+    if (next.firstUpcardPhase === 'non_dealer_option') {
+      next.firstUpcardPhase = 'dealer_option';
+      next.activePlayerIndex = dealerIdx;
+      next.history.push({
+        seq: next.history.length + 1,
+        actorId: actor.id,
+        actorName: actor.name,
+        kind: 'pass_upcard',
+        card: topCard,
+        message: `${conjugateSubject(actor.name, 'pass', 'passes')} the opening upcard ${upLabel}.`,
+      });
+      next.headline = `${next.players[dealerIdx].name} — Take ${upLabel} or Pass`;
+      next.detail = `${actor.name} passed ${upLabel}. Dealer ${next.players[dealerIdx].name} may take ${upLabel} or pass.`;
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9101) >>> 0);
+      return next;
+    }
+
+    if (next.firstUpcardPhase === 'dealer_option') {
+      next.firstUpcardPhase = 'non_dealer_must_stock';
+      next.activePlayerIndex = nonDealerIdx;
+      next.history.push({
+        seq: next.history.length + 1,
+        actorId: actor.id,
+        actorName: actor.name,
+        kind: 'pass_upcard',
+        card: topCard,
+        message: `${conjugateSubject(actor.name, 'pass', 'passes')} the opening upcard ${upLabel}.`,
+      });
+      next.headline = `${next.players[nonDealerIdx].name} to Draw from Stock`;
+      next.detail = `Both players passed ${upLabel} — ${next.players[nonDealerIdx].name} must draw the top card from Stock.`;
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9102) >>> 0);
+      return next;
+    }
+
+    return next;
+  }
+
   if (action.type === 'DRAW_STOCK') {
     if (next.phase !== 'drawing') return next;
     if (next.stock.length <= 2) {
-      // Standard 2-card Gin Rummy wall draw
+      // Standard 2-card Gin Rummy wall draw (checked first to preserve synthetic wall-draw tests)
+      next.firstUpcardPhase = undefined;
       next.phase = 'hand_over';
       next.showdown = {
         outcome: 'wall_draw',
@@ -1149,7 +1675,7 @@ export function applyGinRummyAction(
         defenderNetDeadwoodPts: 0,
       };
       next.headline = 'Two-Card Wall Reached — Hand Drawn';
-      next.detail = 'Stock reached the final 2-card wall with no knock. Deal advances cleanly.';
+      next.detail = 'Stock reached the final 2-card wall with no knock. Same dealer deals next hand.';
       next.history.push({
         seq: next.history.length + 1,
         actorId: actor.id,
@@ -1157,15 +1683,24 @@ export function applyGinRummyAction(
         kind: 'wall_draw',
         message: next.headline,
       });
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9103) >>> 0);
       return next;
     }
 
+    // Verbatim Turn-1 Upcard Pass Rule: must take upcard or PASS_UPCARD before drawing from Stock!
+    if (
+      next.firstUpcardPhase === 'non_dealer_option' ||
+      next.firstUpcardPhase === 'dealer_option'
+    ) {
+      return next;
+    }
+
+    next.firstUpcardPhase = undefined;
     const drawn = next.stock.pop()!;
     actor.hand.push(drawn);
     next.justPickedDiscardId = undefined;
     next.phase = 'discarding';
 
-    const eval11 = evaluateElevenCardKnockOptions(actor.hand, next.knockLimit);
     next.history.push({
       seq: next.history.length + 1,
       actorId: actor.id,
@@ -1174,29 +1709,36 @@ export function applyGinRummyAction(
       card: actor.isHuman ? drawn : undefined,
       message: `${conjugateSubject(actor.name, 'draw', 'draws')} from Stock.`,
     });
-    next.headline = eval11.canGin
-      ? `${actor.name} Can Declare GIN!`
-      : eval11.canKnock
-        ? `${actor.name} Can Knock (Deadwood ${eval11.bestAfterDiscard.deadwoodPoints} ≤ ${next.knockLimit}) or Discard`
-        : actor.name === 'You'
-          ? 'Your Discard'
-          : `${actor.name} to Discard`;
-    next.detail = actor.isHuman
-      ? `Tap any card to discard${eval11.canKnock ? ', or tap the Brass KNOCK/GIN Token!' : '.'}`
-      : `${actor.name} considers their 11 cards...`;
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    if (actor.isHuman) {
+      const eval11 = evaluateElevenCardKnockOptions(actor.hand, next.knockLimit);
+      next.headline = eval11.canGin
+        ? `${actor.name} Can Declare GIN!`
+        : eval11.canKnock
+          ? `${actor.name} Can Knock (Deadwood ${eval11.bestAfterDiscard.deadwoodPoints} ≤ ${next.knockLimit}) or Discard`
+          : actor.name === 'You'
+            ? 'Your Discard'
+            : `${actor.name} to Discard`;
+      next.detail = `Tap any card to discard${eval11.canKnock ? ', or tap the Brass KNOCK/GIN Token!' : '.'}`;
+    } else {
+      // Never leak hidden CPU deadwood or Knock/Gin eligibility in public headline/detail!
+      next.headline = `${actor.name} to Discard`;
+      next.detail = `${actor.name} considers their hand...`;
+    }
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9104) >>> 0);
     return next;
   }
 
   if (action.type === 'DRAW_DISCARD') {
     if (next.phase !== 'drawing' || next.discardPile.length === 0) return next;
+    if (next.firstUpcardPhase === 'non_dealer_must_stock') return next;
+    next.firstUpcardPhase = undefined;
+
     const picked = next.discardPile.pop()!;
     actor.hand.push(picked);
     next.justPickedDiscardId = picked.id;
     next.publicPickedByPlayer[actor.id] = [...(next.publicPickedByPlayer[actor.id] ?? []), picked];
     next.phase = 'discarding';
 
-    const eval11 = evaluateElevenCardKnockOptions(actor.hand, next.knockLimit, picked.id);
     next.history.push({
       seq: next.history.length + 1,
       actorId: actor.id,
@@ -1206,10 +1748,16 @@ export function applyGinRummyAction(
       message: `${conjugateSubject(actor.name, 'take', 'takes')} ${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)} from Discard.`,
     });
     next.headline = `${conjugateSubject(actor.name, 'Pick Up', 'Picks Up')} ${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}`;
-    next.detail = eval11.canKnock
-      ? `Knock ready (${eval11.bestAfterDiscard.deadwoodPoints} deadwood)! Tap Brass Token or discard another card.`
-      : `Choose a different card to discard.`;
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    if (actor.isHuman) {
+      const eval11 = evaluateElevenCardKnockOptions(actor.hand, next.knockLimit, picked.id);
+      next.detail = eval11.canKnock
+        ? `Knock ready (${eval11.bestAfterDiscard.deadwoodPoints} deadwood)! Tap Brass Token or discard another card.`
+        : `Choose a different card to discard.`;
+    } else {
+      // Never leak hidden CPU deadwood or Knock readiness in public detail!
+      next.detail = `${actor.name} considers their hand...`;
+    }
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9105) >>> 0);
     return next;
   }
 
@@ -1222,6 +1770,13 @@ export function applyGinRummyAction(
     const discarded = actor.hand.splice(idx, 1)[0];
     next.discardPile.push(discarded);
     next.justPickedDiscardId = undefined;
+
+    // Prune publicPickedByPlayer whenever actor re-discards a previously picked card!
+    if (next.publicPickedByPlayer[actor.id]?.length) {
+      next.publicPickedByPlayer[actor.id] = next.publicPickedByPlayer[actor.id].filter(
+        (c) => c.id !== discarded.id,
+      );
+    }
 
     next.history.push({
       seq: next.history.length + 1,
@@ -1248,6 +1803,14 @@ export function applyGinRummyAction(
       };
       next.headline = 'Two-Card Wall Reached — Hand Drawn';
       next.detail = 'Only 2 stock cards remain; hand ends in a scoreless parlor draw.';
+      next.history.push({
+        seq: next.history.length + 1,
+        actorId: actor.id,
+        actorName: actor.name,
+        kind: 'wall_draw',
+        message: next.headline,
+      });
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9106) >>> 0);
       return next;
     }
 
@@ -1258,7 +1821,7 @@ export function applyGinRummyAction(
     const lbl = `${getRankShortLabel(discarded.rank)}${getSuitSymbol(discarded.suit)}`;
     next.headline = `${conjugateSubject(actor.name, 'Discard', 'Discards')} ${lbl}`;
     next.detail = `${formatPossessive(nextActor.name)} turn: draw from Stock or take ${lbl}.`;
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9107) >>> 0);
     return next;
   }
 
@@ -1275,27 +1838,44 @@ export function applyGinRummyAction(
     let knockerSol: GinMeldSolution;
     let knockDiscarded: Card | undefined;
 
-    if (eval11.canBigGin && !action.discardCardId) {
+    // P0 Big Gin fix: whenever all 11 cards meld cleanly, ALWAYS declare Big Gin (+31)
+    // even if action.discardCardId was passed (never crash on bridge cards or silently downgrade to +25!).
+    if (eval11.canBigGin) {
       isBigGin = true;
       knockerSol = eval11.bestAfterDiscard;
     } else {
-      const chosenId =
-        action.discardCardId && action.discardCardId !== next.justPickedDiscardId
-          ? action.discardCardId
-          : eval11.bestDiscardCard?.id;
+      const hasValidExplicitDiscard = Boolean(
+        action.discardCardId &&
+          action.discardCardId !== next.justPickedDiscardId &&
+          actor.hand.some((c) => c.id === action.discardCardId),
+      );
+      const chosenId = hasValidExplicitDiscard
+        ? action.discardCardId
+        : eval11.bestDiscardCard?.id;
       if (!chosenId) return next;
       const candHand = actor.hand.filter((c) => c.id !== chosenId);
       const candSol = solveOptimalGinMelds(candHand);
-      // If user clicked Knock without selecting the optimal discard card, fall back to bestDiscardCard cleanly!
+      // If user clicked Knock without selecting a valid knock discard card, fall back to bestDiscardCard cleanly!
       const finalDiscardId =
-        candSol.deadwoodPoints <= next.knockLimit ? chosenId : eval11.bestDiscardCard!.id;
+        candSol.deadwoodPoints <= next.knockLimit ? chosenId : eval11.bestDiscardCard?.id;
+      if (!finalDiscardId) return next;
       const dIdx = actor.hand.findIndex((c) => c.id === finalDiscardId);
+      if (dIdx < 0) return next;
       const discarded = actor.hand.splice(dIdx, 1)[0];
       knockDiscarded = discarded;
       next.discardPile.push(discarded);
+      if (next.publicPickedByPlayer[actor.id]?.length) {
+        next.publicPickedByPlayer[actor.id] = next.publicPickedByPlayer[actor.id].filter(
+          (c) => c.id !== discarded.id,
+        );
+      }
       const optimalSol = solveOptimalGinMelds(actor.hand);
       knockerSol = optimalSol;
-      if (action.orderedHandIds && action.orderedHandIds.length > 0 && optimalSol.deadwoodPoints > 0) {
+      if (
+        action.orderedHandIds &&
+        action.orderedHandIds.length > 0 &&
+        optimalSol.deadwoodPoints > 0
+      ) {
         const byId = new Map(actor.hand.map((c) => [c.id, c]));
         const spatialOrdered: Card[] = [];
         for (const id of action.orderedHandIds) {
@@ -1307,37 +1887,45 @@ export function applyGinRummyAction(
         }
         for (const rem of byId.values()) spatialOrdered.push(rem);
         const spatialSol = solveSpatialFirstGinMelds(spatialOrdered);
+        // Only accept spatial arrangement when it achieves equal-or-better deadwood (NEVER worsen knock deadwood!)
         if (
           spatialSol.contiguousSegments.length > 0 &&
-          spatialSol.deadwoodPoints <= next.knockLimit
+          spatialSol.deadwoodPoints <= optimalSol.deadwoodPoints
         ) {
           knockerSol = spatialSol;
         }
       }
     }
 
-    const defSol = solveOptimalGinMelds(defender.hand);
     const isGin = isBigGin || knockerSol.deadwoodPoints === 0;
     const mult = next.scoreMultiplier;
 
     let outcome: GinShowdownResult['outcome'];
     let winner: GinPlayerState;
     let pts = 0;
+    let defenderMelds: GinMeld[] = [];
     let defenderLayoffs: Card[] = [];
-    let defenderRemDeadwood = defSol.deadwood;
-    let defenderNetPts = defSol.deadwoodPoints;
+    let defenderRemDeadwood: Card[] = [];
+    let defenderNetPts = 0;
 
     if (isGin) {
+      const defSol = solveOptimalGinMelds(defender.hand);
+      defenderMelds = defSol.melds;
+      defenderRemDeadwood = defSol.deadwood;
+      defenderNetPts = defSol.deadwoodPoints;
+
       outcome = isBigGin ? 'big_gin' : 'gin';
       winner = actor;
       const ginBonus = isBigGin ? 31 : 25;
       pts = (ginBonus + defenderNetPts) * mult;
       actor.ginsCount += 1;
     } else {
-      const layoffRes = computeDefenderLayoffs(knockerSol.melds, defSol.deadwood);
-      defenderLayoffs = layoffRes.laidOff;
-      defenderRemDeadwood = layoffRes.remainingDeadwood;
-      defenderNetPts = layoffRes.remainingPoints;
+      // Jointly optimize defender's own meld partition AND exact backtracking layoffs onto knockerMelds!
+      const defShowdown = solveOptimalDefenderShowdown(knockerSol.melds, defender.hand);
+      defenderMelds = defShowdown.defenderMelds;
+      defenderLayoffs = defShowdown.defenderLayoffs;
+      defenderRemDeadwood = defShowdown.defenderDeadwood;
+      defenderNetPts = defShowdown.defenderNetDeadwoodPts;
 
       if (defenderNetPts <= knockerSol.deadwoodPoints) {
         outcome = 'undercut';
@@ -1363,7 +1951,7 @@ export function applyGinRummyAction(
       knockerMelds: knockerSol.melds,
       knockerDeadwood: knockerSol.deadwood,
       knockerDeadwoodPts: knockerSol.deadwoodPoints,
-      defenderMelds: defSol.melds,
+      defenderMelds,
       defenderLayoffs,
       defenderDeadwood: defenderRemDeadwood,
       defenderNetDeadwoodPts: defenderNetPts,
@@ -1405,7 +1993,7 @@ export function applyGinRummyAction(
         : `${next.headline} — ${next.detail}`,
     });
 
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9108) >>> 0);
     return next;
   }
 

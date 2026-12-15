@@ -118,6 +118,7 @@ describe('Gameplay Kinesthetics — Physical Deck Draws, Multi-Beat CPU Pacing, 
     );
     const ginSt = (gin as unknown as { ginState: GinRummyState }).ginState;
     ginSt.phase = 'drawing';
+    ginSt.firstUpcardPhase = undefined;
     ginSt.activePlayerIndex = 0;
     const ginStockDraw = gin.handlePondClick();
     expect(ginStockDraw?.flights).toHaveLength(1);

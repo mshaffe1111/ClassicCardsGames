@@ -84,9 +84,7 @@ function esc(text: string): string {
 }
 
 function formatCardShort(card: Card): string {
-  return card.id === 'spades-12-oldmaid'
-    ? 'Q♠ Old Maid'
-    : `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
+  return `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
 }
 
 export interface GameVariantSpec {
@@ -100,22 +98,22 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
     case 'go_fish':
       return [
         {
-          id: 'club',
-          label: 'Club Trios & Cap 4th',
-          summary: 'Lay 3-of-a-kind Trios right away, cap the 4th card for +15 bonus, or call Hook ×2.',
+          id: 'classic',
+          label: 'Classic 4-Card Books (Traditional)',
+          summary: 'Traditional rules: collect all 4 cards of a rank for a Book (1 pt each), draw 1 card if empty on your turn, and play out all 13 Books.',
         },
         {
-          id: 'classic',
-          label: 'Classic 4-Card Books',
-          summary: 'Traditional parlor rules: collect all 4 cards of a rank to lay a complete Book.',
+          id: 'club',
+          label: 'Club Trios & Cap 4th',
+          summary: 'Lay 3-of-a-kind Trios right away, cap the 4th card for +15 + rank bonus, Call the Hook (±20), or score Clean Out (+15) with 3-card Pond refills.',
         },
       ];
     case 'classic_war':
       return [
         {
           id: 'classic',
-          label: 'Classic Face-Down War',
-          summary: 'True face-down decks: simultaneous random flips, 3-card face-down Wars, and Shuffle Deck anytime.',
+          label: 'Classic Face-Down War (Traditional)',
+          summary: 'True face-down decks: simultaneous flips, 3-down-1-up Wars, FIFO bottom-of-deck returns, and full 52-card capture.',
         },
         {
           id: 'blitz',
@@ -125,33 +123,33 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'tactical',
           label: 'Tactical 3-Card Hand',
-          summary: 'Optional strategic variant: hold 3 cards and pick which rank marches into battle.',
+          summary: 'Optional strategic variant: hold 3 cards, pick which rank marches into battle, and optionally shuffle before War.',
         },
       ];
     case 'crazy_eights':
       return [
         {
-          id: 'countdown_club',
-          label: 'Countdown Action Club',
-          summary: 'Wild 8s plus Draw-2 Twos, Queen Skips, and Jack Reverses.',
+          id: 'classic',
+          label: 'Classic Wild Eights (Traditional)',
+          summary: 'Pure traditional shedding: only 8s are Wild, Draw-Until-Playable, starter 8s bury back into stock, and blocked hands score net difference.',
         },
         {
-          id: 'classic',
-          label: 'Classic Wild Eights',
-          summary: 'Pure traditional shedding where only 8s are Wild.',
+          id: 'countdown_club',
+          label: 'Countdown Action Club',
+          summary: 'Wild 8s plus stackable Draw-2 Twos, Queen Skips, Jack Reverses, and 1-draw with Hold & Pass.',
         },
       ];
     case 'old_maid':
       return [
         {
-          id: 'tell_hunter',
-          label: 'Tell-Hunter Parlor',
-          summary: 'Watch subtle opponent card twitches before plucking from their fan.',
+          id: 'classic',
+          label: 'Classic Pure Blind (Traditional)',
+          summary: '51 cards (1 Queen removed): any two Queens pair off, draw blind from your Right neighbor & offer Left — zero points, zero tells.',
         },
         {
-          id: 'classic',
-          label: 'Classic Pure Blind',
-          summary: 'Traditional blind fan plucking with zero card tells.',
+          id: 'tell_hunter',
+          label: 'Tell-Hunter Parlor',
+          summary: 'Marked Q♠ parlor stakes with subtle card-twitch tells, Mix Hand fan scrambling, and safe-finish scoring.',
         },
       ];
     case 'gin_rummy':
@@ -159,12 +157,12 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'standard',
           label: 'Standard Gin (Knock ≤ 10)',
-          summary: 'Build 3+ card Runs & Sets; Knock at 10 or less deadwood, or go Gin for +25.',
+          summary: 'Traditional Gin: Turn-1 Upcard Pass, 3+ card Runs & Sets, Knock ≤ 10, defender layoffs & +25 Undercut, Gin +25, Big Gin +31.',
         },
         {
           id: 'oklahoma',
           label: 'Oklahoma Gin',
-          summary: 'Opening upcard sets the Knock limit; Spades double the hand score.',
+          summary: 'Opening upcard sets the Knock limit (Ace = Gin-only); Spades double the hand score.',
         },
       ];
     case 'hearts':
@@ -172,12 +170,12 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'classic',
           label: 'Classic Pass-3 Hearts',
-          summary: 'Avoid Hearts (+1) and Q♠ (+13), or capture all 26 pts to Shoot the Moon.',
+          summary: 'Pass 3 (Left/Right/Across/Hold), mandatory 2♣ lead, no points on Trick 1, and 26-pt Shoot the Moon (+26 to rivals or -26 survival).',
         },
         {
           id: 'jack_diamonds',
           label: 'Jack of Diamonds (-10)',
-          summary: 'Classic Hearts plus J♦ awards a -10 point bonus to its taker.',
+          summary: 'Classic Hearts plus capturing J♦ awards a -10 point bonus to its taker.',
         },
       ];
   }
@@ -185,51 +183,51 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
 
 export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: string[] }> = {
   go_fish: {
-    objective: 'Collect matching 3-card Trios (Club) or 4-card Books (Classic, +25 pts each) by asking seated rivals for ranks you hold.',
+    objective: 'Collect complete 4-card Books (Traditional Classic, 1 pt each across all 13 Books) or 3-card Trios & Cap 4th steals (Club Variation) by asking rivals for ranks you hold.',
     bullets: [
-      'Tap any rank in your 3D hand to lift it; tap again (or tap an opponent) to Ask; holding 3 or all 4 of a rank lets you lay the full set cleanly.',
-      'Club Scoring (ranks: 2–10 face value, J/Q/K = 10, A = 15): Trios score 15 + 3× rank value; tapping a 4th matching card caps any open Trio for +15 + rank value.',
-      'Call the Hook (Hook ×2): +20 pts to you on a Hit, or +20 counter-bonus pts to the asked rival on a Miss.',
+      'Traditional Classic: Ask any rival for a rank in your hand to lay complete 4-card Books (1 pt each); if your hand empties on your own turn, draw 1 card from the Pond and play out all 13 Books.',
+      'Club Variation: Lay 3-card Trios right away (15 + 3× rank value; 2–10 face, J/Q/K = 10, A = 15), Cap the 4th card (+15 + rank value), and earn Clean Out (+15) with a visible 3-card Pond refill that ends your streak turn cleanly.',
+      'Call the Hook (Club Variation): Wager ±20 pts on an Ask — +20 to you on a Hit, or +20 counter-bonus to the asked rival on a Miss.',
     ],
   },
   classic_war: {
-    objective: 'Command all 52 cards (or lead at the 26-round Blitz / 120-round Classic cap) across head-to-head Leather Duel Mat flips.',
+    objective: 'Capture all 52 cards in Traditional Classic War (or lead after 26 flips in Blitz 26) via simultaneous head-to-head face-down flips.',
     bullets: [
-      'Classic Face-Down War: Both decks stay strictly face-down — tap Flip Card or your deck to reveal both top cards together, and tap Shuffle Deck anytime to mix your pile.',
+      'Traditional Classic War: Both decks stay strictly face-down with simultaneous flips, FIFO bottom-of-deck returns, and no mid-game shuffling — play until one seat captures all 52 cards.',
       'Matching ranks trigger WAR: 3 face-down burn cards each + 1 decisive face-up War Champion for the entire pot.',
-      'Tactical 3-Card Hand (optional mode): Hold 3 cards and choose which rank marches into each skirmish.',
+      'Variations — Blitz 26: rapid 26-flip sprint; Tactical 3-Card Hand: choose from 3 held cards each round with an optional pre-War shuffle.',
     ],
   },
   crazy_eights: {
-    objective: 'Be first to empty your hand by matching the active suit or top discard rank (50 / 100 / 200-pt match targets).',
+    objective: 'Be first to empty your hand by matching the active suit or top discard rank (50 / 100 / 200-pt targets; penalties: 8 = 50, J/Q/K = 10, Ace = 1, 2–10 = face value).',
     bullets: [
-      '8s are ALWAYS Wild: playing an 8 opens the 4-Point Suit Compass to declare any suit!',
-      'Countdown Club: 2s arm Draw +2 chains (stackable with another 2!), Queens Skip, Jacks Reverse.',
-      'Winner scores penalty points left in rivals’ hands (8 = 50, J/Q/K = 10, Ace = 1, 2–10 = face value).',
+      'Traditional Classic Wild Eights: Only 8s are Wild (declare any suit on the 4-Point Compass), a starter 8 is buried back into stock, Draw-Until-Playable when stuck, and blocked hands score the net difference.',
+      'Countdown Action Club Variation: Adds stackable Draw-2 Twos, Queen Skips, Jack Reverses, and 1-draw with Hold & Pass.',
+      'Empty your hand first to score penalty points left in rivals’ hands and race to the match target.',
     ],
   },
   old_maid: {
-    objective: 'Pair off matching ranks onto wood lanes and avoid being left holding the lone unpairable Queen of Spades (Q♠).',
+    objective: 'Pair off matching ranks onto the table and avoid being the sole loser left holding the final unpaired Queen.',
     bullets: [
-      'Queen of Clubs is removed (51 cards; red Queens pair together) so Q♠ is strictly unpairable; initial dealt pairs clear onto wood for 0 pts.',
-      'Pluck any blind card from your neighbor’s 3D paws: live drawn pairs score +5 pts; pairing out safely awards +15 / +10 / +5 pts; holding Q♠ at hand end costs -10 pts.',
-      'In Tell-Hunter Stakes, watch subtle card twitches before plucking—and tap Mix Hand to scramble your own fan.',
+      'Traditional Classic Pure Blind: 51 cards (1 Queen removed); any two Queens pair off, draw blind from your Right neighbor and offer Left, with zero points and zero tells — sole loser holds the final unpaired Queen.',
+      'Tell-Hunter Variation: Queen of Clubs is removed so marked Q♠ is unpairable — read subtle card-twitch tells before plucking, tap Mix Hand to scramble your fan, and score parlor stakes (+5 live pairs, +15/+10/+5 safe finishes, -10 Old Maid).',
+      'Initial dealt pairs clear onto the table before the first blind draw begins.',
     ],
   },
   gin_rummy: {
-    objective: 'Arrange your 10-card hand into Sets (3–4 of a rank) and Suited Runs (3+ in sequence; Ace low A-2-3; deadwood: A = 1, 2–9 face, 10/J/Q/K = 10).',
+    objective: 'Arrange your 10-card hand into Sets (3–4 of a rank) and Suited Runs (3+ in sequence; Ace low A-2-3; deadwood: A = 1, 2–9 face, 10/J/Q/K = 10) to Knock or go Gin.',
     bullets: [
-      'Each turn: Draw from Stock (left) or Face-Up Discard (right), then discard 1 card so optimal Sets & Runs minimize deadwood.',
-      'Knock when deadwood ≤ Knock Limit (10 in Standard; opening upcard value in Oklahoma, where Ace = Gin-only and Spades score 2×).',
-      'Gin (0 deadwood) adds +25 pts (11-card Big Gin +31); non-Gin knocks allow defender layoffs and award +25 Undercut if defender ties or beats your deadwood!',
+      'Opening & Deal: Every hand starts with the Turn-1 Upcard Pass (non-dealer option → dealer option → Stock draw), and the Winner Deals the next hand.',
+      'Standard Gin (Traditional): Knock at ≤ 10 deadwood; non-Gin knocks allow optimal defender layoffs and award +25 Undercut if defender ties or beats your deadwood, while Gin scores +25 and 11-card Big Gin scores +31.',
+      'Oklahoma Gin Variation: The opening upcard sets the Knock limit (Ace = Gin-only), and a Spade upcard doubles the hand score.',
     ],
   },
   hearts: {
-    objective: 'Finish with the LOWEST cumulative score when any seat reaches 50 / 100 / 150 pts (Hearts = +1 pt, Q♠ = +13 pts; Jack of Diamonds variant = -10 pts).',
+    objective: 'Finish with the LOWEST cumulative score when any seat reaches 50 / 100 / 150 pts (Hearts = +1 pt, Q♠ = +13 pts; optional Jack of Diamonds = -10 pts).',
     bullets: [
-      'Pass-3 Phase: Select 3 cards (rotating Left, Right, Across, Hold) and tap Pass 3 ▸ to exchange.',
-      '2♣ opens Trick 1 (no Hearts or Q♠ on Trick 1); always follow lead suit if able; Hearts cannot be led until broken.',
-      'Shoot the Moon: Capturing ALL 13 Hearts + Q♠ (26 pts) scores 0 for you and slams +26 onto all 3 rivals!',
+      'Classic Pass-3 Hearts (Traditional): Pass 3 cards (rotating Left / Right / Across / Hold), open Trick 1 with the mandatory 2♣ lead, and play no point cards (no Hearts or Q♠) on Trick 1.',
+      'Always follow lead suit if able; Hearts cannot be led until broken.',
+      'Shoot the Moon & Variations: Capturing all 13 Hearts + Q♠ (26 pts) deals +26 to rivals or triggers smart -26 survival; optional Jack of Diamonds (-10) awards a bonus to its taker.',
     ],
   },
 };
@@ -252,7 +250,7 @@ export function renderLobbyDomMirror(
         (g) =>
           `<button type="button" data-testid="lobby-game-${g.id}" data-game-id="${g.id}">Deal ${esc(g.title)} (${esc(g.playerCounts)})</button>`,
       ).join('')}
-      <button type="button" data-testid="lobby-util-partners" data-lobby-util="partners" data-folio-tab="partners">Choose Your Partner (8 Rivals)</button>
+      <button type="button" data-testid="lobby-util-partners" data-lobby-util="partners" data-folio-tab="partners">Choose Your Partner (${MASCOTS_CATALOG.length} Rivals)</button>
       <button type="button" data-testid="lobby-util-worlds" data-lobby-util="worlds" data-folio-tab="worlds_decks">Tables, Collector Decks &amp; Layout</button>
       <button type="button" data-testid="lobby-util-rules_daily" data-lobby-util="rules_daily" data-folio-tab="rules_daily">Rules, Daily Club &amp; Trophies</button>
       <button type="button" data-testid="lobby-util-audio" data-lobby-util="audio" data-folio-tab="audio">Audio Pocket Watch &amp; Updates</button>
@@ -527,9 +525,11 @@ export function renderParlorFolioModal(
 
     if (activeTab === 'games_setup') {
       const variants = getVariantsForGame(cfg.gameId);
+      const activeVariant = variants.find((v) => v.id === cfg.variantId) ?? variants[0];
+      const activeVariantId = activeVariant.id;
       bodyHtml = `
         <div class="ledger-section">
-          <h3>1. Choose Classic Parlor Card Game</h3>
+          <h3>1. Choose Classic Card Game</h3>
           <div class="option-row">
             ${GAMES_CATALOG.map(
               (g) =>
@@ -538,7 +538,7 @@ export function renderParlorFolioModal(
                  </button>`,
             ).join('')}
           </div>
-          <p class="ledger-section__hook">${esc(gameDef.hookSummary)}</p>
+          <p class="ledger-section__hook">${esc(activeVariant.summary)}</p>
         </div>
 
         <div class="ledger-section">
@@ -547,7 +547,7 @@ export function renderParlorFolioModal(
             ${variants
               .map(
                 (v) =>
-                  `<button type="button" class="stamp-toggle ${cfg.variantId === v.id ? 'is-selected' : ''}" data-pick-variant="${v.id}">
+                  `<button type="button" class="stamp-toggle ${activeVariantId === v.id ? 'is-selected' : ''}" data-pick-variant="${v.id}">
                      ${esc(v.label)}
                    </button>`,
               )
@@ -703,8 +703,8 @@ export function renderParlorFolioModal(
       const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
       bodyHtml = `
         <div class="ledger-section" style="margin-bottom:14px;">
-          <h3>Seated Rivals (${neededCount} Seated for ${esc(gameDef.title)} ${cfg.playerCount}P)</h3>
-          <p style="margin:0;font-size:14px;color:#3d2814;">Tap any carved leather frame to seat or rotate your parlor rivals. Standby companions stay queued when toggling 2P / 3P / 4P.</p>
+          <h3>Seated Rivals (${neededCount} Seated for ${esc(gameDef.title)} ${cfg.playerCount}P • ${MASCOTS_CATALOG.length} Rivals)</h3>
+          <p style="margin:0;font-size:14px;color:#3d2814;">Tap any rival portrait to seat or rotate from all ${MASCOTS_CATALOG.length} table animals. Standby rivals stay queued when toggling 2P / 3P / 4P.</p>
         </div>
         <div class="partner-breakout-grid">
           ${MASCOTS_CATALOG.map((m) => {
@@ -713,7 +713,10 @@ export function renderParlorFolioModal(
             const standbyIdx = !isSeated ? cfg.opponents.indexOf(m.id) : -1;
             const homeWorld = WORLDS_CATALOG.find((w) => w.id === m.homeWorldId)?.name ?? '';
             const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
-            const cameoImg = resolveOfflineSafeImgSrc(m.bustPath, cameoFallback);
+            const cameoImg = resolveOfflineSafeImgSrc(
+              typeof navigator !== 'undefined' && navigator.onLine === false ? m.artPath : m.bustPath,
+              cameoFallback,
+            );
             return `
               <button type="button" class="leather-frame-card ${isSeated ? 'is-selected' : ''}" data-toggle-partner="${m.id}" data-testid="partner-card-${m.id}">
                 <div class="leather-frame-card__portrait-well">
@@ -801,18 +804,18 @@ export function renderParlorFolioModal(
       const rules = GAME_RULES_DIGEST[cfg.gameId];
       bodyHtml = `
         <div class="ledger-section">
-          <h3>Wax-Sealed Daily Club Challenge — ${esc(daily.dateKey)}</h3>
+          <h3>Daily Club Challenge — ${esc(daily.dateKey)}</h3>
           <p style="margin:0 0 6px;font-size:14px;"><strong>${esc(daily.title)}</strong> • ${esc(daily.subtitle)} • Current Streak: <strong>${save.dailyStreak} day${save.dailyStreak === 1 ? '' : 's'}</strong></p>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <div class="option-row" style="gap:5px;">
               ${streakDays
                 .map(
                   (d) =>
-                    `<span class="parchment-choice__tag">${esc(d.dayShort)} ${d.dayNumber}: ${d.completed ? '★ SEALED' : '·'}</span>`,
+                    `<span class="parchment-choice__tag">${esc(d.dayShort)} ${d.dayNumber}: ${d.completed ? '★ DONE' : '·'}</span>`,
                 )
                 .join('')}
             </div>
-            <button type="button" class="wax-seal-btn" style="padding:6px 12px;" data-start-daily="1" data-testid="start-daily-btn">Break Wax Seal &amp; Deal Daily Challenge</button>
+            <button type="button" class="wax-seal-btn" style="padding:6px 12px;" data-start-daily="1" data-testid="start-daily-btn">Deal Daily Hand</button>
           </div>
         </div>
 
@@ -921,7 +924,7 @@ export function renderParlorFolioModal(
         </div>
         <div class="folio-tabs" role="tablist">
           <button type="button" class="folio-tab ${activeTab === 'games_setup' ? 'is-active' : ''}" data-tab="games_setup">Games &amp; Ruleset</button>
-          <button type="button" class="folio-tab ${activeTab === 'partners' ? 'is-active' : ''}" data-tab="partners">Partners (8)</button>
+          <button type="button" class="folio-tab ${activeTab === 'partners' ? 'is-active' : ''}" data-tab="partners">Partners (${MASCOTS_CATALOG.length})</button>
           <button type="button" class="folio-tab ${activeTab === 'worlds_decks' ? 'is-active' : ''}" data-tab="worlds_decks">Tables &amp; Decks</button>
           <button type="button" class="folio-tab ${activeTab === 'rules_daily' ? 'is-active' : ''}" data-tab="rules_daily">Daily &amp; Trophies</button>
           <button type="button" class="folio-tab ${activeTab === 'audio' ? 'is-active' : ''}" data-tab="audio">Sound &amp; Club</button>
@@ -1004,9 +1007,12 @@ export function renderParlorFolioModal(
       ctx.onReturnLobby();
     });
     modalRoot.querySelector('[data-deal-now]')?.addEventListener('click', () => {
+      const latestCfg = ctx.getConfig();
+      const latestVariants = getVariantsForGame(latestCfg.gameId);
+      const needsVariantSync = !latestVariants.some((v) => v.id === latestCfg.variantId);
       modalRoot.classList.remove('is-open');
       modalRoot.innerHTML = '';
-      ctx.onDealGame();
+      ctx.onDealGame(needsVariantSync ? { variantId: latestVariants[0].id } : undefined);
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
@@ -1137,7 +1143,7 @@ export function renderParlorFolioModal(
       b.addEventListener('click', () => {
         const pid = b.dataset.togglePartner as MascotId;
         const needed = Math.max(1, cfg.playerCount - 1);
-        const fallbackOrder: MascotId[] = ['barnaby', 'vesper', 'pip', 'mochi', 'aldous', 'bramwell', 'rocco', 'clover'];
+        const fallbackOrder = MASCOTS_CATALOG.map((m) => m.id);
         const fullLineup: MascotId[] = [];
         for (const m of [...cfg.opponents, ...fallbackOrder]) {
           if (!fullLineup.includes(m)) fullLineup.push(m);
@@ -1675,8 +1681,8 @@ export function renderPregameSetupModal(
     const canonicalWorld = resolveWorldId(cfg.worldId);
     const seatHeading =
       neededCount === 1
-        ? 'Choose Your Opponent (1 Seated Across)'
-        : `Choose Your Opponents (${neededCount} Seated Around Table)`;
+        ? `Choose Your Opponent (1 Seated Across • ${MASCOTS_CATALOG.length} Rivals)`
+        : `Choose Your Opponents (${neededCount} Seated • ${MASCOTS_CATALOG.length} Rivals)`;
 
     modalRoot.classList.add('is-open');
     modalRoot.innerHTML = `
@@ -1684,7 +1690,7 @@ export function renderPregameSetupModal(
         <div class="parlor-folio__header">
           <div>
             <h2 class="parlor-folio__title">${esc(gameDef.title)} — Table Setup</h2>
-            <p class="parlor-folio__subtitle">${esc(gameDef.tagline)}</p>
+            <p class="parlor-folio__subtitle">${esc(activeVariant.label)} • ${esc(gameDef.playerCounts)}</p>
           </div>
           <button type="button" class="brass-plaque-btn" data-pregame-back="1" data-testid="pregame-back-btn">← Back</button>
         </div>
@@ -1738,7 +1744,10 @@ export function renderPregameSetupModal(
                   const seatIdx = activeSeatedOpps.indexOf(m.id);
                   const isSeated = seatIdx >= 0;
                   const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
-                  const cameoImg = resolveOfflineSafeImgSrc(m.bustPath, cameoFallback);
+                  const cameoImg = resolveOfflineSafeImgSrc(
+                    typeof navigator !== 'undefined' && navigator.onLine === false ? m.artPath : m.bustPath,
+                    cameoFallback,
+                  );
                   const seatTag = isSeated
                     ? neededCount === 1
                       ? '★ YOUR OPPONENT'
@@ -1761,7 +1770,7 @@ export function renderPregameSetupModal(
                         />
                       </div>
                       <div class="leather-frame-card__nameplate">${esc(m.name)}</div>
-                      <div class="leather-frame-card__badge">${esc(m.species)}</div>
+                      <div class="leather-frame-card__badge">${esc(m.badge)} • ${esc(m.species)}</div>
                       <div class="leather-frame-card__meta">${esc(seatTag)}</div>
                     </button>
                   `;
@@ -1852,6 +1861,11 @@ export function renderPregameSetupModal(
     });
 
     modalRoot.querySelector('[data-pregame-deal]')?.addEventListener('click', () => {
+      const latestCfg = ctx.getConfig();
+      const latestVariants = getVariantsForGame(latestCfg.gameId);
+      if (!latestVariants.some((v) => v.id === latestCfg.variantId)) {
+        ctx.onUpdateConfig({ variantId: latestVariants[0].id });
+      }
       void ctx.audioEngine.play('card_riffle');
       modalRoot.classList.remove('is-open');
       modalRoot.innerHTML = '';

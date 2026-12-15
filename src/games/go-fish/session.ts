@@ -1,4 +1,4 @@
-import { mulberry32 } from '../../core/rng';
+import { createGameRng, type CardPhysicsRng } from '../cardPhysicsRng';
 import type {
   CpuMemory,
   GameState,
@@ -67,11 +67,13 @@ export function getDefaultTargetId(state: GameState): string | undefined {
 export class GoFishSession {
   private state: GameState;
   private cpuMemories: Record<string, CpuMemory>;
+  private memRng: CardPhysicsRng;
   private undoStack: UndoSnapshot[] = [];
   private listeners: Set<SessionListener> = new Set();
 
   constructor(config: GoFishConfig, humanName: string = 'You') {
     this.state = createInitialGameState(config, humanName);
+    this.memRng = createGameRng(config.seed, 0x4d454d);
     this.cpuMemories = {};
     this.initCpuMemories();
     this.syncCpuMemories();
@@ -107,8 +109,7 @@ export class GoFishSession {
       const minSeq =
         existing.handNumber === this.state.handNumber ? existing.lastSeenSeq : 0;
       const view = toCpuPublicView(this.state, p.id, minSeq);
-      const rng = mulberry32(this.state.seedState ^ (p.id.charCodeAt(p.id.length - 1) || 1));
-      this.cpuMemories[p.id] = updateCpuMemory(existing, view, rng);
+      this.cpuMemories[p.id] = updateCpuMemory(existing, view, this.memRng);
     }
   }
 
@@ -174,22 +175,24 @@ export class GoFishSession {
   }
 
   canUndo(): boolean {
+    if (this.state.phase === 'hand_over' || this.state.phase === 'match_over') {
+      return false;
+    }
     return (
       this.undoStack.length > 0 &&
-      (this.state.phase === 'awaiting_ask' ||
-        this.state.phase === 'awaiting_pond_tap' ||
-        this.state.phase === 'awaiting_human_reply')
+      (this.state.phase === 'awaiting_ask' || this.state.phase === 'awaiting_pond_tap')
     );
   }
 
-  private pushUndoSnapshot(): void {
-    this.undoStack.push({
+  private captureUndoSnapshot(): UndoSnapshot {
+    return {
       state: cloneGameState(this.state),
       cpuMemories: this.cloneAllCpuMemories(),
-    });
+    };
   }
 
   undo(): boolean {
+    if (this.state.phase === 'awaiting_human_reply') return false;
     if (!this.canUndo()) return false;
     const snapshot = this.undoStack.pop();
     if (!snapshot) return false;
@@ -212,23 +215,36 @@ export class GoFishSession {
       throw new Error('Human ASK is only allowed during human awaiting_ask phase');
     }
 
-    this.pushUndoSnapshot();
+    const snapshot = this.captureUndoSnapshot();
 
+    const effectiveCallHook = this.state.config.rulePreset === 'club' ? callHook : false;
     const action: GoFishAction = {
       type: 'ASK',
       actorId: active.id,
       targetId,
       rank,
-      callHook: this.state.config.rulePreset === 'club' ? callHook : false,
+      callHook: effectiveCallHook,
     };
 
     const grade = gradeHumanAskDecision(this.state, action);
     const prevSeq = this.state.history.length;
 
-    const rng = mulberry32(this.state.seedState);
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x61736b);
     const nextState = applyGoFishAction(this.state, action, rng);
     nextState.decisionGrades.push(grade);
 
+    // Anti-X-Ray Undo Lock: never allow undoing a Call-the-Hook wager or info-revealing Ask in Daily Challenge / Master!
+    const locksUndo =
+      effectiveCallHook ||
+      Boolean(this.state.config.isDailyChallenge) ||
+      this.state.config.difficulty === 'master' ||
+      nextState.phase === 'hand_over' ||
+      nextState.phase === 'match_over';
+    if (locksUndo) {
+      this.undoStack = [];
+    } else {
+      this.undoStack.push(snapshot);
+    }
     this.state = nextState;
     this.syncCpuMemories();
 
@@ -243,7 +259,7 @@ export class GoFishSession {
       throw new Error('Human CAP_FOURTH is only allowed during human awaiting_ask phase');
     }
 
-    this.pushUndoSnapshot();
+    const snapshot = this.captureUndoSnapshot();
 
     const action: GoFishAction = {
       type: 'CAP_FOURTH',
@@ -252,11 +268,25 @@ export class GoFishSession {
     };
 
     const prevSeq = this.state.history.length;
-    const rng = mulberry32(this.state.seedState);
-    this.state = applyGoFishAction(this.state, action, rng);
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x636170);
+    const nextState = applyGoFishAction(this.state, action, rng);
+    const capEvents = nextState.history.slice(prevSeq);
+    const revealedPondRefill = capEvents.some((ev) => ev.kind === 'refill');
+    const locksUndo =
+      nextState.phase === 'hand_over' ||
+      nextState.phase === 'match_over' ||
+      (revealedPondRefill &&
+        (Boolean(this.state.config.isDailyChallenge) ||
+          this.state.config.difficulty === 'master'));
+    if (locksUndo) {
+      this.undoStack = [];
+    } else {
+      this.undoStack.push(snapshot);
+    }
+    this.state = nextState;
     this.syncCpuMemories();
 
-    const newEvents = this.state.history.slice(prevSeq);
+    const newEvents = capEvents;
     this.notify(newEvents);
     return { action, newEvents, state: this.state };
   }
@@ -270,8 +300,11 @@ export class GoFishSession {
       actorId: 'human',
     };
     const prevSeq = this.state.history.length;
-    const rng = mulberry32(this.state.seedState);
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x726570);
     this.state = applyGoFishAction(this.state, action, rng);
+    if (this.state.phase === 'hand_over' || this.state.phase === 'match_over') {
+      this.undoStack = [];
+    }
     this.syncCpuMemories();
     const newEvents = this.state.history.slice(prevSeq);
     this.notify(newEvents);
@@ -283,17 +316,36 @@ export class GoFishSession {
     if (!active?.isHuman || this.state.phase !== 'awaiting_ask') {
       throw new Error('slamHumanMeld is only valid during human awaiting_ask');
     }
-    this.pushUndoSnapshot();
     const action: GoFishAction = {
       type: 'SLAM_MELD',
       actorId: active.id,
       rank,
     };
     const prevSeq = this.state.history.length;
-    const rng = mulberry32(this.state.seedState);
-    this.state = applyGoFishAction(this.state, action, rng);
+    const prevMelds = this.state.melds.length;
+    const snapshot = this.captureUndoSnapshot();
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x736c616d);
+    const nextState = applyGoFishAction(this.state, action, rng);
+    const meldsFormed = nextState.melds.length - prevMelds;
+    if (meldsFormed <= 0) {
+      return { action, newEvents: [], state: this.state };
+    }
+    const slamEvents = nextState.history.slice(prevSeq);
+    const revealedPondRefill = slamEvents.some((ev) => ev.kind === 'refill');
+    const locksUndo =
+      nextState.phase === 'hand_over' ||
+      nextState.phase === 'match_over' ||
+      (revealedPondRefill &&
+        (Boolean(this.state.config.isDailyChallenge) ||
+          this.state.config.difficulty === 'master'));
+    if (locksUndo) {
+      this.undoStack = [];
+    } else {
+      this.undoStack.push(snapshot);
+    }
+    this.state = nextState;
     this.syncCpuMemories();
-    const newEvents = this.state.history.slice(prevSeq);
+    const newEvents = slamEvents;
     this.notify(newEvents);
     return { action, newEvents, state: this.state };
   }
@@ -311,8 +363,16 @@ export class GoFishSession {
     };
 
     const prevSeq = this.state.history.length;
-    const rng = mulberry32(this.state.seedState);
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x64726177);
     this.state = applyGoFishAction(this.state, action, rng);
+    if (
+      Boolean(this.state.config.isDailyChallenge) ||
+      this.state.config.difficulty === 'master' ||
+      this.state.phase === 'hand_over' ||
+      this.state.phase === 'match_over'
+    ) {
+      this.undoStack = [];
+    }
     this.syncCpuMemories();
 
     const newEvents = this.state.history.slice(prevSeq);
@@ -331,16 +391,19 @@ export class GoFishSession {
     }
 
     this.syncCpuMemories();
-    const view = toCpuPublicView(this.state, active.id, this.state.history.length);
+    const view = toCpuPublicView(this.state, active.id, 0);
     const memory =
       this.cpuMemories[active.id] ??
       createCpuMemory(active.id, this.state.config.difficulty, this.state.handNumber);
 
-    const rng = mulberry32(this.state.seedState);
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x637075);
     const action = chooseCpuAction(view, memory, rng);
 
     const prevSeq = this.state.history.length;
     this.state = applyGoFishAction(this.state, action, rng, options);
+    if (this.state.phase === 'hand_over' || this.state.phase === 'match_over') {
+      this.undoStack = [];
+    }
     this.syncCpuMemories();
 
     const newEvents = this.state.history.slice(prevSeq);
@@ -401,6 +464,9 @@ export class GoFishSession {
       },
     };
     if (patch.difficulty) {
+      if (patch.difficulty === 'master') {
+        this.undoStack = [];
+      }
       for (const mem of Object.values(this.cpuMemories)) {
         mem.difficulty = patch.difficulty;
       }

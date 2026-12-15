@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { getMascotDef } from '../../src/core/catalog';
 import { mulberry32 } from '../../src/core/rng';
 import type { Card, GameState, GoFishConfig, Rank } from '../../src/core/types';
 import {
@@ -127,7 +128,7 @@ describe('Honest CPU AI, Hints, Undo & Post-Hand Analysis', () => {
   });
 
   it('exhibits distinct Mochi, Barnaby, Vesper, and Pip mascot behaviors and tells', () => {
-    // 1. Vesper at Master can emit decoy_shift bluffs and prefers targeting leader in 3P
+    // 1. Vesper at Master can emit bluffs disguised with her exact primaryTell (never leaking 'decoy_shift') and prefers targeting leader in 3P
     const s3P = createInitialGameState(
       makeConfig({ playerCount: 3, opponents: ['barnaby', 'vesper'], difficulty: 'master', seed: 202 }),
     );
@@ -145,10 +146,13 @@ describe('Honest CPU AI, Hints, Undo & Post-Hand Analysis', () => {
     const rank6Barnaby = vesperCandidates.find((c) => c.rank === 6 && c.targetId === 'cpu-1')!;
     expect(rank6Human.expectedPoints).toBeGreaterThan(rank6Barnaby.expectedPoints);
 
+    const vesperMascot = getMascotDef('vesper');
     let sawVesperBluff = false;
     for (let s = 1; s <= 40; s += 1) {
       const tell = maybeGenerateCpuRackTell(s3P.players[2], s3P.config, s, mulberry32(s));
-      if (tell?.isBluff && tell.kind === 'decoy_shift') {
+      if (tell?.isBluff) {
+        expect(tell.kind).toBe(vesperMascot.primaryTell);
+        expect(tell.kind).not.toBe('decoy_shift');
         sawVesperBluff = true;
         break;
       }
@@ -219,10 +223,10 @@ describe('Honest CPU AI, Hints, Undo & Post-Hand Analysis', () => {
     expect(askHint.alternatives.length).toBeGreaterThan(0);
   });
 
-  it('Undo rolls back hands/pond/melds/memory/history in awaiting_ask & awaiting_pond_tap and increments undosUsed AFTER restore', () => {
-    // Part A: awaiting_pond_tap undo (autoPond: false)
+  it('Undo rolls back hands/pond/melds/memory/history in awaiting_ask & awaiting_pond_tap and locks Undo on Call-the-Hook, Daily Challenge, and Master info-reveals', () => {
+    // Part A: awaiting_pond_tap undo (autoPond: false, casual Club non-Hook Ask)
     const session = new GoFishSession(
-      makeConfig({ autoPond: false, difficulty: 'master', seed: 404 }),
+      makeConfig({ autoPond: false, difficulty: 'club', seed: 404 }),
       'UndoTester',
     );
     expect(session.canUndo()).toBe(false);
@@ -273,6 +277,31 @@ describe('Honest CPU AI, Hints, Undo & Post-Hand Analysis', () => {
     expect(handOverSession.getState().phase).toBe('hand_over');
     expect(handOverSession.canUndo()).toBe(false);
     expect(handOverSession.undo()).toBe(false);
+
+    // Part D: Anti-X-Ray Undo Lock — Call-the-Hook Ask, Daily Challenge, and Master info-revealing ASK/DRAW_POND clear undoStack!
+    const hookSession = new GoFishSession(
+      makeConfig({ autoPond: false, difficulty: 'club', seed: 404 }),
+      'HookLockTester',
+    );
+    hookSession.ask('cpu-1', missRank!, true);
+    expect(hookSession.canUndo()).toBe(false);
+    expect(hookSession.undo()).toBe(false);
+
+    const dailySession = new GoFishSession(
+      makeConfig({ autoPond: false, difficulty: 'club', isDailyChallenge: true, seed: 404 }),
+      'DailyLockTester',
+    );
+    dailySession.ask('cpu-1', missRank!, false);
+    expect(dailySession.canUndo()).toBe(false);
+    expect(dailySession.undo()).toBe(false);
+
+    const masterSession = new GoFishSession(
+      makeConfig({ autoPond: false, difficulty: 'master', seed: 404 }),
+      'MasterLockTester',
+    );
+    masterSession.ask('cpu-1', missRank!, false);
+    expect(masterSession.canUndo()).toBe(false);
+    expect(masterSession.undo()).toBe(false);
   });
 
   it('analyzeHand() computes decisionAccuracyPct, bounded luckIndex [-100, 100], and complete ReplayFrame[]', () => {

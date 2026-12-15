@@ -175,6 +175,30 @@ def make_lofted_ring_solid(
     return p_arr, n_arr, np.array(uvs, dtype=np.float32), np.array(indices, dtype=np.uint32)
 
 
+def make_simple_box_geom(sx, sy, sz, pos=(0, 0, 0), rot=(0, 0, 0)):
+    """Lightweight crisp 24-vertex / 12-triangle solid box for small recessed struts, aprons & bronze shoes."""
+    hx, hy, hz = sx * 0.5, sy * 0.5, sz * 0.5
+    faces = [
+        (([[-hx, hy, -hz], [-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz]]), [0.0, 1.0, 0.0]),
+        (([[-hx, -hy, hz], [-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz]]), [0.0, -1.0, 0.0]),
+        (([[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]]), [0.0, 0.0, 1.0]),
+        (([[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]]), [0.0, 0.0, -1.0]),
+        (([[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]]), [1.0, 0.0, 0.0]),
+        (([[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]]), [-1.0, 0.0, 0.0]),
+    ]
+    positions, normals, uvs, indices = [], [], [], []
+    for verts, nrm in faces:
+        base = len(positions)
+        for idx_v, v in enumerate(verts):
+            positions.append(v)
+            normals.append(nrm)
+            uvs.append([0.0 if idx_v in (0, 3) else 1.0, 0.0 if idx_v in (0, 1) else 1.0])
+        indices.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+    p_arr = rot_xyz(positions, *rot) + np.array(pos, dtype=np.float32)
+    n_arr = rot_xyz(normals, *rot)
+    return p_arr, n_arr, np.array(uvs, dtype=np.float32), np.array(indices, dtype=np.uint32)
+
+
 def make_beveled_box_geom(sx, sy, sz, bevel=0.005, corner_r=None, corner_segs=5, bevel_segs=2, pos=(0, 0, 0), rot=(0, 0, 0)):
     """Smooth rounded-corner C1-filleted 3D solid (zero crude 8-gon blocks!)."""
     hx, hz = sx * 0.5, sz * 0.5
@@ -506,7 +530,7 @@ class GlbSceneBuilder:
             "origin": [float(origin[0]), float(origin[1]), float(origin[2])],
         })
 
-    def mat(self, name, rgba, roughness=0.6, metallic=0.0):
+    def mat(self, name, rgba, roughness=0.6, metallic=0.0, force_channel=None):
         is_decal = name.endswith("Mat") or "Mat_" in name
         if is_decal:
             c4 = (float(rgba[0]), float(rgba[1]), float(rgba[2]), float(rgba[3]) if len(rgba) > 3 else 1.0)
@@ -525,26 +549,29 @@ class GlbSceneBuilder:
             return lid
 
         lin_c4 = srgb_to_linear_rgba(rgba)
-        low = name.lower()
-        if any(k in low for k in ("glass", "crystal", "loupecrystal")):
-            g_idx = 6
-            lin_c4 = (lin_c4[0], lin_c4[1], lin_c4[2], 0.36)
-        elif metallic >= 0.5:
-            g_idx = 1
-        elif any(k in low for k in ("limestone", "marble", "travertine", "stoneware_rim")):
-            g_idx = 5
-        elif any(k in low for k in (
-            "stoneware", "china", "porcelain", "paper", "cardstock", "beeswax", "enamel",
-            "wax", "chamois", "ivory", "coffee", "amber", "whiskey", "ebony", "pencil", "fountainpen",
-            "navygildedtuck", "silk"
-        )):
-            g_idx = 4
-        elif any(k in low for k in ("linen", "slate", "mahogany", "tobacco", "baize", "leatherwell", "cedarplank", "heiroak", "heirloomoak")):
-            g_idx = 2
-        elif any(k in low for k in ("leather", "armchair", "velvet", "tartan", "canvas", "cardigan", "chesterfield", "jute", "oxblood", "cognac", "cork")):
-            g_idx = 3
+        if force_channel is not None:
+            g_idx = int(force_channel)
         else:
-            g_idx = 0
+            low = name.lower()
+            if any(k in low for k in ("glass", "crystal", "loupecrystal")):
+                g_idx = 6
+                lin_c4 = (lin_c4[0], lin_c4[1], lin_c4[2], 0.36)
+            elif metallic >= 0.5:
+                g_idx = 1
+            elif any(k in low for k in ("limestone", "marble", "travertine", "stoneware_rim")):
+                g_idx = 5
+            elif any(k in low for k in (
+                "stoneware", "china", "porcelain", "paper", "cardstock", "beeswax", "enamel",
+                "wax", "chamois", "ivory", "coffee", "amber", "whiskey", "ebony", "pencil", "fountainpen",
+                "navygildedtuck", "silk"
+            )):
+                g_idx = 4
+            elif any(k in low for k in ("linen", "slate", "mahogany", "tobacco", "baize", "leatherwell", "cedarplank", "heiroak", "heirloomoak")):
+                g_idx = 2
+            elif any(k in low for k in ("leather", "armchair", "velvet", "tartan", "canvas", "cardigan", "chesterfield", "jute", "oxblood", "cognac", "cork")):
+                g_idx = 3
+            else:
+                g_idx = 0
 
         lid = len(self.mat_styles) + 1
         self.mat_styles[lid] = (g_idx, lin_c4, False)
@@ -1110,161 +1137,292 @@ def add_heirloom_diegetic_controls(
 
 # =============================================================================
 # 1. WORLD 1: SUNLIT PARK BENCH (park_bench_table.glb)
-# Deep oil-rubbed Western Red Cedar planks (0.90m x 0.72m) + full A-frame legs to Y = -0.74 + compass chairs
+# Deep oil-rubbed Western Red Cedar planks (0.92m x 0.74m, modular 6-max leaf to 1.16m x 0.76m)
+# Zero casino brass betting boxes; strictly 2 static table material primitives (MasterPlayfieldPBR + MasterWoodPBR)
 # =============================================================================
+def _add_park_cedar_chair(b: GlbSceneBuilder, node_name, sx, sz, ry, chair_slat, timber, bronze_shoe=None, timber_shade=None, node_origin=None, leg_segs=10):
+    """Heavy, dead-plumb European slatted cedar park garden chair grounded solidly to FLOOR_Y = -0.74m (zero tilting toothpicks!)."""
+    orig = node_origin if node_origin is not None else (sx, 0.0, sz)
+    ca, sa = math.cos(ry), math.sin(ry)
+    shoe_mat = bronze_shoe if bronze_shoe is not None else timber
+    under_mat = timber_shade if timber_shade is not None else timber
+
+    def to_world(lx, lz):
+        return (sx + lx * ca + lz * sa, sz - lx * sa + lz * ca)
+
+    # 1. Slatted beveled cedar seat pan (top flush at Y = -0.325m, compact realistic depth lz in [-0.14, +0.17])
+    for s_lz, s_depth in ((-0.095, 0.092), (0.012, 0.096), (0.118, 0.094)):
+        wx, wz = to_world(0.0, s_lz)
+        b.add_part(
+            node_name,
+            chair_slat,
+            make_rounded_box_geom(
+                0.43, 0.034, s_depth, corner_r=0.010, bevel=0.005, corner_segs=1, bevel_segs=1,
+                pos=(wx, -0.342, wz), rot=(0.0, ry, 0.0),
+            ),
+            node_origin=orig,
+        )
+
+    # 2. Sturdy under-seat apron rails tying all 4 posts solidly together (Y = -0.375m, deeper joinery shade)
+    for side_x in (-0.175, 0.175):
+        wx, wz = to_world(side_x, 0.01)
+        b.add_part(
+            node_name,
+            under_mat,
+            make_simple_box_geom(0.036, 0.046, 0.30, pos=(wx, -0.375, wz), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+    for side_z in (-0.125, 0.135):
+        wx, wz = to_world(0.0, side_z)
+        b.add_part(
+            node_name,
+            under_mat,
+            make_simple_box_geom(0.36, 0.044, 0.034, pos=(wx, -0.375, wz), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+
+    # 3. Four heavy, dead-vertical square cedar timber legs (4.4cm x 4.4cm) + bronze terrace foot shoes on FLOOR_Y = -0.74m
+    leg_h = -0.34 - FLOOR_Y  # 0.40m
+    leg_cy = FLOOR_Y + leg_h * 0.5
+    for lx_c in (-0.175, 0.175):
+        for lz_c in (-0.125, 0.135):
+            wx_l, wz_l = to_world(lx_c, lz_c)
+            b.add_part(
+                node_name,
+                timber,
+                make_simple_box_geom(0.044, leg_h, 0.044, pos=(wx_l, leg_cy, wz_l), rot=(0.0, ry, 0.0)),
+                node_origin=orig,
+            )
+            b.add_part(
+                node_name,
+                shoe_mat,
+                make_simple_box_geom(0.054, 0.018, 0.054, pos=(wx_l, FLOOR_Y + 0.009, wz_l), rot=(0.0, ry, 0.0)),
+                node_origin=orig,
+            )
+
+    # 4. Perimeter H-frame lower cross-stretchers (Y = -0.59m, shadowed joinery tone) — visually locks legs rock-solid & level!
+    for side_x in (-0.175, 0.175):
+        wx, wz = to_world(side_x, 0.005)
+        b.add_part(
+            node_name,
+            under_mat,
+            make_simple_box_geom(0.030, 0.036, 0.27, pos=(wx, -0.59, wz), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+    for side_z in (-0.125, 0.005):
+        wx, wz = to_world(0.0, side_z)
+        b.add_part(
+            node_name,
+            under_mat,
+            make_simple_box_geom(0.35, 0.032, 0.030, pos=(wx, -0.59, wz), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+
+    # 5. Heavy, nearly-vertical park-bench backrest uprights + 3 sculpted horizontal cedar slats (up to Y = +0.25m)
+    for dx in (-0.178, 0.178):
+        wx, wz = to_world(dx, -0.132)
+        b.add_part(
+            node_name,
+            timber,
+            make_rounded_box_geom(0.042, 0.60, 0.040, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, -0.045, wz), rot=(-0.035, ry, 0.0)),
+            node_origin=orig,
+        )
+    for ry_slat, h_rail in ((-0.12, 0.058), (0.04, 0.062), (0.195, 0.072)):
+        lz = -0.138 - (ry_slat + 0.15) * 0.035
+        wx, wz = to_world(0.0, lz)
+        b.add_part(
+            node_name,
+            chair_slat,
+            make_rounded_box_geom(0.42, h_rail, 0.024, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(wx, ry_slat, wz), rot=(-0.035, ry, 0.0)),
+            node_origin=orig,
+        )
+
+
 def build_park_bench():
     b = GlbSceneBuilder()
-    # Deep rich Western Red Cedar heartwood so cream cards pop at >= 10.4:1 WCAG contrast with zero white glare!
-    cedar_a = b.mat("CedarPlankA", (0.25, 0.145, 0.088), roughness=0.84)
-    cedar_b = b.mat("CedarPlankB", (0.225, 0.13, 0.078), roughness=0.86)
-    cedar_c = b.mat("CedarPlankC", (0.275, 0.16, 0.096), roughness=0.82)
-    timber = b.mat("CedarTimberFrame", (0.18, 0.105, 0.062), roughness=0.86)
-    bronze_bolt = b.mat("WeatheredBronzeHardware", (0.34, 0.27, 0.18), roughness=0.38, metallic=0.84)
-    steel = b.mat("BrushedThermosSteel", (0.68, 0.70, 0.73), roughness=0.24, metallic=0.90)
-    mug_green = b.mat("EnamelCampGreen", (0.08, 0.23, 0.14), roughness=0.24)
-    coffee = b.mat("WarmCoffee", (0.08, 0.035, 0.018), roughness=0.12)
-    cork = b.mat("CorkCoaster", (0.42, 0.28, 0.16), roughness=0.90)
-    tartan_g = b.mat("TartanForestCloth", (0.10, 0.20, 0.14), roughness=0.92)
+    # Rich oiled Western Red Cedar heartwood planks with authentic plank-to-plank redwood/honey variation (>= 8.5:1 WCAG contrast vs cream cards!)
+    cedar_a = b.mat("CedarPlankA", (0.325, 0.182, 0.098), roughness=0.52)
+    cedar_b = b.mat("CedarPlankB", (0.285, 0.158, 0.086), roughness=0.56)
+    cedar_c = b.mat("CedarPlankC", (0.355, 0.200, 0.108), roughness=0.50)
+    cedar_d = b.mat("CedarPlankD", (0.305, 0.170, 0.092), roughness=0.54)
+    cedar_e = b.mat("CedarPlankE", (0.338, 0.188, 0.102), roughness=0.52)
+
+    # All non-plank chassis, legs, bolts & grounded tabletop props route to MasterWoodPBR (force_channel=0)
+    # so ParkBenchStaticTable compiles to strictly 2 material primitives (MasterPlayfieldPBR + MasterWoodPBR)!
+    timber = b.mat("CedarTimberFrame", (0.235, 0.132, 0.074), roughness=0.62, force_channel=0)
+    timber_shade = b.mat("CedarTimberUnder", (0.155, 0.086, 0.048), roughness=0.72, force_channel=0)
+    bronze_bolt = b.mat("WeatheredBronzeHardware", (0.44, 0.34, 0.20), roughness=0.32, metallic=0.84, force_channel=0)
+    steel = b.mat("BrushedThermosSteel", (0.76, 0.78, 0.82), roughness=0.24, force_channel=0)
+    mug_green = b.mat("EnamelCampGreen", (0.065, 0.255, 0.145), roughness=0.18, force_channel=0)
+    mug_rim = b.mat("EnamelRimSteel", (0.72, 0.74, 0.76), roughness=0.22, force_channel=0)
+    coffee = b.mat("WarmCoffee", (0.06, 0.028, 0.014), roughness=0.10, force_channel=0)
+    cork = b.mat("CorkCoaster", (0.48, 0.32, 0.18), roughness=0.92, force_channel=0)
+    tartan_static = b.mat("TartanForestClothStatic", (0.095, 0.215, 0.135), roughness=0.92, force_channel=0)
+    leather_static = b.mat("SaddleLeatherWrapStatic", (0.36, 0.185, 0.095), roughness=0.64, force_channel=0)
+    brass_static = b.mat("AntiqueBrassStatic", (0.80, 0.62, 0.24), roughness=0.24, force_channel=0)
+    compass_face = b.mat("CompassDialFaceStatic", (0.90, 0.85, 0.72), roughness=0.36, force_channel=0)
+
+    # Diegetic control materials (separate nodes preserved for TableStageGrounding.test.ts compatibility)
     leather_strap = b.mat("SaddleLeatherWrap", (0.32, 0.18, 0.10), roughness=0.66)
+    tartan_g = b.mat("TartanForestCloth", (0.10, 0.20, 0.14), roughness=0.92)
     brass = b.mat("AntiqueBrass", (0.78, 0.59, 0.24), roughness=0.26, metallic=0.90)
-    brass_inlay = b.mat("BrassTrim", (0.76, 0.58, 0.24), roughness=0.28, metallic=0.88)
     paper = b.mat("ScorepadPaper", (0.96, 0.92, 0.84), roughness=0.86)
     pencil_y = b.mat("CedarPencil", (0.74, 0.48, 0.16), roughness=0.46)
     chamois = b.mat("IvoryChamois", (0.86, 0.79, 0.66), roughness=0.82)
     glass = b.mat("LoupeCrystal", (0.78, 0.89, 0.92), roughness=0.06, metallic=0.10)
 
-    # 5 tight-fitted chamfered Western Red Cedar planks (0.90m x 0.72m outer footprint) + dark sub-deck
-    b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.86, 0.016, 0.68, corner_r=0.018, bevel=0.004, corner_segs=2, pos=(0.0, -0.024, 0.0)))
-    planks = [cedar_a, cedar_b, cedar_c, cedar_a, cedar_b]
-    plank_d = 0.1415
-    gap = 0.0025
+    # 5 hand-milled chamfered Western Red Cedar planks (0.92m x 0.74m outer footprint) + deep recessed shadow sub-deck
+    b.add_part("ParkBenchStaticTable", timber_shade, make_simple_box_geom(0.88, 0.016, 0.70, pos=(0.0, -0.022, 0.0)))
+    planks = [cedar_a, cedar_b, cedar_c, cedar_d, cedar_e]
+    plank_d = 0.1448
+    gap = 0.0040
     start_z = -2 * (plank_d + gap)
+    plank_micro_y = (0.0, -0.0004, 0.0003, -0.0003, 0.0002)
     for i in range(5):
         pz = start_z + i * (plank_d + gap)
-        ring_p = make_rounded_ring_xz(0.45, plank_d * 0.5, 0.010, corner_segs=2)
+        ring_p = make_rounded_ring_xz(0.46, plank_d * 0.5, 0.011, corner_segs=2)
         b.add_part(
             "ParkBenchStaticTable",
             planks[i],
-            make_lofted_ring_solid(ring_p, 0.036, bevel=0.0035, bevel_segs=1, sx_uv=0.90, sz_uv=plank_d, pos=(0.0, -0.018, pz), bottom_cap=False),
+            make_lofted_ring_solid(
+                ring_p, 0.036, bevel=0.0052, bevel_segs=2,
+                sx_uv=0.92, sz_uv=plank_d, pos=(0.0, -0.018 + plank_micro_y[i], pz), bottom_cap=False,
+            ),
         )
-        # Smooth domed bronze carriage bolts flush near outer ends
-        bolt_dome = [(0.007, 0.0), (0.0058, 0.002), (0.0, 0.003)]
-        for bx in (-0.42, 0.42):
-            b.add_part("ParkBenchStaticTable", bronze_bolt, make_lathe_geom(bolt_dome, segs=8, pos=(bx, 0.0, pz)))
+        # Sculpted domed hammered-bronze carriage bolts with flush washer rings near outer plank ends
+        bolt_dome = [(0.0095, 0.0), (0.0095, 0.0008), (0.0072, 0.0009), (0.0062, 0.0024), (0.0, 0.0032)]
+        for bx in (-0.422, 0.422):
+            b.add_part("ParkBenchStaticTable", bronze_bolt, make_lathe_geom(bolt_dome, segs=8, pos=(bx, plank_micro_y[i], pz)))
 
-    # Inlaid brass compartment dividers (Center Well + 4 Bays)
-    add_rectangular_inlay_dividers(b, brass_inlay, half_w=0.372, half_d=0.292)
+    # ZERO casino brass/gold betting-box inlay dividers on rustic cedar picnic planks!
 
     # Heavy under-table cross-battens, angled picnic A-frame legs reaching exact FLOOR_Y = -0.74m + bronze terrace shoes!
-    # Scaled to ±0.42 X and z = ±0.76 so SeatBack_Left/Right at x = ±0.66 clear completely!
     for bx in (-0.42, 0.42):
-        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.068, 0.054, 0.68, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.052, 0.0)))
+        b.add_part("ParkBenchStaticTable", timber_shade, make_simple_box_geom(0.068, 0.054, 0.68, pos=(bx, -0.052, 0.0)))
         for side in (-1, 1):
             b.add_part(
                 "ParkBenchStaticTable",
                 timber,
-                make_rounded_box_geom(0.066, 0.72, 0.072, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.395, side * 0.24), rot=(side * 0.22, 0, 0)),
+                make_rounded_box_geom(0.066, 0.72, 0.072, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.395, side * 0.24), rot=(-side * 0.22, 0, 0)),
             )
             foot_z = side * 0.315
             b.add_part(
                 "ParkBenchStaticTable",
                 bronze_bolt,
-                make_rounded_box_geom(0.092, 0.022, 0.104, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(bx, FLOOR_Y + 0.011, foot_z)),
+                make_simple_box_geom(0.092, 0.022, 0.104, pos=(bx, FLOOR_Y + 0.011, foot_z)),
             )
-        b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.062, 0.054, 0.64, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(bx, -0.38, 0.0)))
+        b.add_part("ParkBenchStaticTable", timber, make_simple_box_geom(0.062, 0.054, 0.64, pos=(bx, -0.38, 0.0)))
 
-    # Lower central longitudinal stretcher beam tying left & right A-frames together
-    b.add_part("ParkBenchStaticTable", timber, make_rounded_box_geom(0.84, 0.048, 0.064, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(0.0, -0.54, 0.0)))
+    # Central longitudinal stretcher beam mortised solidly into both left & right A-frame crossbars at Y = -0.38m (ZERO floating beam!)
+    b.add_part("ParkBenchStaticTable", timber, make_simple_box_geom(0.84, 0.050, 0.066, pos=(0.0, -0.38, 0.0)))
 
-    # 3 Complete Western Red Cedar Park Parlor Chairs (seat saddle at Y = -0.30m + 4 legs to FLOOR_Y = -0.74m + curved backrest slats)
-    chair_slat = b.mat("CedarChairSlat", (0.23, 0.135, 0.080), roughness=0.84)
+    # Modular 6-Max Cedar End-Leaf Extensions (TableLeaf_6Max: 1 MasterPlayfieldPBR mesh expanding to 1.16m x 0.76m, x in [-0.58, +0.58], z in [-0.38, +0.38])
+    for side_x in (-1.0, 1.0):
+        leaf_cx = side_x * 0.52125  # spans [0.4625, 0.580] -> 0.1175m wide with plank joint gap
+        for i in range(5):
+            pz = start_z + i * (plank_d + gap)
+            ring_leaf = make_rounded_ring_xz(0.05875, plank_d * 0.5, 0.008, corner_segs=1)
+            b.add_part(
+                "TableLeaf_6Max",
+                planks[i],
+                make_lofted_ring_solid(ring_leaf, 0.036, bevel=0.0045, bevel_segs=1, sx_uv=0.1175, sz_uv=plank_d, pos=(leaf_cx, -0.018, pz), bottom_cap=False),
+            )
+        # Sturdy under-leaf cross-batten + angled cedar support corbels bracing each overhang cleanly back to the A-frame!
+        b.add_part(
+            "TableLeaf_6Max",
+            cedar_b,
+            make_simple_box_geom(0.044, 0.028, 0.60, pos=(side_x * 0.515, -0.046, 0.0)),
+        )
+        for cz in (-0.225, 0.225):
+            b.add_part(
+                "TableLeaf_6Max",
+                cedar_b,
+                make_simple_box_geom(
+                    0.155,
+                    0.032,
+                    0.044,
+                    pos=(side_x * 0.472, -0.094, cz),
+                    rot=(0.0, 0.0, side_x * 0.68),
+                ),
+            )
+    for side_z in (-1.0, 1.0):
+        rail_ring = make_rounded_ring_xz(0.58, 0.0045, 0.004, corner_segs=1)
+        b.add_part(
+            "TableLeaf_6Max",
+            cedar_b,
+            make_lofted_ring_solid(rail_ring, 0.036, bevel=0.0025, bevel_segs=1, sx_uv=1.16, sz_uv=0.009, pos=(0.0, -0.018, side_z * 0.3755), bottom_cap=False),
+        )
+
+    # 3 Complete Classic-4 Heavy Western Red Cedar Park Garden Chairs grounded to FLOOR_Y = -0.74m
+    # Gentle ±0.44 rad (25 deg) inward side-seat angle at +-0.725m clears front table legs cleanly for boots & sneakers!
+    chair_slat = b.mat("CedarChairSlat", (0.315, 0.178, 0.098), roughness=0.56, force_channel=0)
     chair_specs = (
         ("SeatBack_Center", 0.0, -0.62, 0.0),
-        ("SeatBack_Left", -0.77, -0.10, 0.72),
-        ("SeatBack_Right", 0.77, -0.10, -0.72),
+        ("SeatBack_Left", -0.725, -0.13, 0.44),
+        ("SeatBack_Right", 0.725, -0.13, -0.44),
     )
     for seat_name, sx, sz, ry in chair_specs:
-        orig = (sx, 0.0, sz)
-        ca, sa = math.cos(ry), math.sin(ry)
-        # Cedar seat saddle (top at Y = -0.27m)
-        s_lz = 0.035
-        b.add_part(
-            seat_name,
-            chair_slat,
-            make_rounded_box_geom(
-                0.45, 0.042, 0.31, corner_r=0.024, bevel=0.007, corner_segs=2, bevel_segs=1,
-                pos=(sx + s_lz * sa, -0.291, sz + s_lz * ca), rot=(0.0, ry, 0.0),
-            ),
-            node_origin=orig,
-        )
-        # 4 timber chair legs reaching FLOOR_Y = -0.74m
-        for lx_c in (-0.17, 0.17):
-            for lz_c in (-0.095, 0.145):
-                wx_l = sx + lx_c * ca + lz_c * sa
-                wz_l = sz - lx_c * sa + lz_c * ca
-                b.add_part(
-                    seat_name,
-                    timber,
-                    make_turned_leg_geom(-0.30, FLOOR_Y, r_top=0.021, r_ankle=0.015, segs=12, pos_xz=(wx_l, wz_l)),
-                    node_origin=orig,
-                )
-        # Backrest uprights (from seat up to Y = +0.25m)
-        for dx in (-0.185, 0.185):
-            lz = -0.105
-            wx = sx + dx * ca + lz * sa
-            wz = sz - dx * sa + lz * ca
-            b.add_part(
-                seat_name,
-                timber,
-                make_rounded_box_geom(0.032, 0.56, 0.032, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, -0.02, wz), rot=(-0.08, ry, 0)),
-                node_origin=orig,
-            )
-        for ry_slat, h_rail in ((0.06, 0.056), (0.20, 0.064)):
-            lz = -0.115 - ry_slat * 0.08
-            wx = sx + lz * sa
-            wz = sz + lz * ca
-            b.add_part(
-                seat_name,
-                chair_slat,
-                make_rounded_box_geom(0.41, h_rail, 0.022, corner_r=0.008, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, ry_slat, wz), rot=(-0.09, ry, 0)),
-                node_origin=orig,
-            )
+        _add_park_cedar_chair(b, seat_name, sx, sz, ry, chair_slat, timber, bronze_shoe=bronze_bolt, timber_shade=timber_shade, leg_segs=10)
 
-    # Relocated & Scaled Outer Corner Rim Props (clear of bays & dividers)
-    # 1. Far-right corner (+0.32, -0.29) & (+0.39, -0.24): compact steel thermos + enamel camp mug
+    # 4 Wing Seats merged into 1 single MasterWoodPBR mesh (SeatBack_6MaxWings) grounded to FLOOR_Y = -0.74m
+    # Verified zero-collision 2D OBB arc (>= 24cm wing gap, >= 9cm center gap, clear of TableLeaf_6Max overhang!)
+    wing_specs = (
+        (-0.82, 0.08, 1.32),   # west_near
+        (-0.56, -0.59, 0.24),  # west_far
+        (0.56, -0.59, -0.24),  # east_far
+        (0.82, 0.08, -1.32),   # east_near
+    )
+    for sx, sz, ry in wing_specs:
+        _add_park_cedar_chair(b, "SeatBack_6MaxWings", sx, sz, ry, chair_slat, timber, bronze_shoe=bronze_bolt, timber_shade=timber_shade, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
+
+    # Relocated & Refined Outer Corner Rim Props (merged cleanly into MasterWoodPBR with shader material separation)
+    # 1. Far-right back corner (+0.294, -0.332) & (+0.370, -0.305): cleanly clear of BOTH Hector/Sunny hands AND east_far!
+    tx_t, tz_t = 0.294, -0.332
     thermos_prof = [
         (0.0, 0.0),
-        (0.030, 0.0),
-        (0.032, 0.010),
-        (0.032, 0.115),
-        (0.025, 0.138),
-        (0.027, 0.165),
-        (0.024, 0.170),
-        (0.0, 0.170),
+        (0.023, 0.0),
+        (0.025, 0.006),
+        (0.025, 0.092),
+        (0.024, 0.098),
+        (0.019, 0.112),
+        (0.022, 0.115),
+        (0.022, 0.136),
+        (0.019, 0.141),
+        (0.0, 0.141),
     ]
-    b.add_part("ParkBenchStaticTable", steel, make_lathe_geom(thermos_prof, segs=14, pos=(0.31, 0.0, -0.29)))
-    b.add_part("ParkBenchStaticTable", leather_strap, make_cylinder_geom(0.033, 0.068, segs=14, bevel=0.0015, pos=(0.31, 0.066, -0.29)))
-    b.add_part("ParkBenchStaticTable", cork, make_cylinder_geom(0.038, 0.004, segs=12, pos=(0.39, 0.002, -0.24)))
+    b.add_part("ParkBenchStaticTable", steel, make_lathe_geom(thermos_prof, segs=22, pos=(tx_t, 0.0, tz_t)))
+    b.add_part("ParkBenchStaticTable", leather_static, make_cylinder_geom(0.0262, 0.056, segs=22, bevel=0.002, pos=(tx_t, 0.054, tz_t)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_cylinder_geom(0.0228, 0.007, segs=22, bevel=0.001, pos=(tx_t, 0.115, tz_t)))
+
+    # Realistic 1.18x scaled camp enamel mug on cork coaster (+0.370, -0.305)
+    mx_m, mz_m = 0.370, -0.305
+    ms = 1.18
+    b.add_part("ParkBenchStaticTable", cork, make_cylinder_geom(0.032 * ms, 0.0036, segs=18, pos=(mx_m, 0.0018, mz_m)))
     mug_prof = [
         (0.0, 0.0),
-        (0.028, 0.0),
-        (0.031, 0.008),
-        (0.031, 0.056),
-        (0.033, 0.060),
-        (0.029, 0.060),
-        (0.027, 0.050),
-        (0.0, 0.050),
+        (0.024 * ms, 0.0),
+        (0.0265 * ms, 0.007 * ms),
+        (0.0265 * ms, 0.048 * ms),
+        (0.0285 * ms, 0.052 * ms),
+        (0.0250 * ms, 0.052 * ms),
+        (0.0235 * ms, 0.043 * ms),
+        (0.0, 0.043 * ms),
     ]
-    b.add_part("ParkBenchStaticTable", mug_green, make_lathe_geom(mug_prof, segs=14, pos=(0.39, 0.004, -0.24)))
-    b.add_part("ParkBenchStaticTable", coffee, make_cylinder_geom(0.0265, 0.0025, segs=12, pos=(0.39, 0.053, -0.24)))
-    b.add_part("ParkBenchStaticTable", mug_green, make_torus_geom(0.017, 0.004, maj_segs=10, min_segs=5, pos=(0.422, 0.033, -0.24), rot=(math.pi * 0.5, 0, 0)))
+    b.add_part("ParkBenchStaticTable", mug_green, make_lathe_geom(mug_prof, segs=22, pos=(mx_m, 0.0036, mz_m)))
+    # Brushed steel enamel rolled lip highlight ring + glossy black coffee meniscus + inward-tucked handle (clears East hand!)
+    b.add_part("ParkBenchStaticTable", mug_rim, make_torus_geom(0.0268 * ms, 0.0024, maj_segs=20, min_segs=6, pos=(mx_m, 0.0036 + 0.0518 * ms, mz_m)))
+    b.add_part("ParkBenchStaticTable", coffee, make_cylinder_geom(0.0232 * ms, 0.0026, segs=16, pos=(mx_m, 0.0036 + 0.0438 * ms, mz_m)))
+    # Handle rotated inward toward front-left (-X, +Z) so nothing ever sticks out toward East seat!
+    b.add_part("ParkBenchStaticTable", mug_green, make_torus_geom(0.0145 * ms, 0.0038, maj_segs=12, min_segs=6, pos=(mx_m - 0.020 * ms, 0.0036 + 0.026 * ms, mz_m + 0.018 * ms), rot=(math.pi * 0.5, 0.0, 0.72)))
 
-    # 2. Far-left corner (-0.37, -0.26): compact antique-brass pocket compass on folded forest cloth mat
-    b.add_part("ParkBenchStaticTable", tartan_g, make_rounded_box_geom(0.115, 0.008, 0.115, corner_r=0.016, bevel=0.003, corner_segs=2, pos=(-0.37, 0.004, -0.26), rot=(0, 0.14, 0)))
-    compass_prof = [(0.0, 0.0), (0.028, 0.0), (0.030, 0.004), (0.030, 0.012), (0.026, 0.015), (0.0, 0.015)]
-    b.add_part("ParkBenchStaticTable", brass, make_lathe_geom(compass_prof, segs=14, pos=(-0.37, 0.008, -0.26)))
-    b.add_part("ParkBenchStaticTable", glass, make_cylinder_geom(0.023, 0.0025, segs=12, pos=(-0.37, 0.0235, -0.26)))
-    b.add_part("ParkBenchStaticTable", brass, make_torus_geom(0.009, 0.0018, maj_segs=8, min_segs=4, pos=(-0.37, 0.014, -0.225)))
+    # 2. Far-left corner (-0.365, -0.275): antique-brass pocket compass on folded forest tartan wool cloth
+    cx_c, cz_c = -0.365, -0.275
+    b.add_part("ParkBenchStaticTable", tartan_static, make_rounded_box_geom(0.112, 0.0075, 0.112, corner_r=0.016, bevel=0.003, corner_segs=2, pos=(cx_c, 0.0038, cz_c), rot=(0, 0.14, 0)))
+    compass_prof = [(0.0, 0.0), (0.028, 0.0), (0.0305, 0.004), (0.0305, 0.0125), (0.0265, 0.0155), (0.0, 0.0155)]
+    b.add_part("ParkBenchStaticTable", brass_static, make_lathe_geom(compass_prof, segs=22, pos=(cx_c, 0.0075, cz_c)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0268, 0.0026, maj_segs=20, min_segs=6, pos=(cx_c, 0.0235, cz_c)))
+    b.add_part("ParkBenchStaticTable", compass_face, make_cylinder_geom(0.0238, 0.0024, segs=18, pos=(cx_c, 0.0230, cz_c)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.009, 0.0019, maj_segs=12, min_segs=5, pos=(cx_c, 0.014, cz_c + 0.035)))
 
     add_heirloom_diegetic_controls(
         b, leather_strap, paper, brass, tartan_g, pencil_y, chamois, glass,

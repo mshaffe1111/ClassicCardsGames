@@ -8,7 +8,14 @@ import {
   getRankWithArticle,
   isSecondPersonSubject,
 } from '../../core/catalog';
-import { deriveSeed, mulberry32, shuffleInPlace } from '../../core/rng';
+import {
+  advanceSeedState,
+  createCryptoRng,
+  createGameRng,
+  dealRoundRobinClockwise,
+  isExplicitSeed,
+  physicalShuffleDeck,
+} from '../cardPhysicsRng';
 import type { SeededRng } from '../../core/rng';
 import type {
   Card,
@@ -113,6 +120,45 @@ export function assertScoreReconciliation(players: readonly PlayerState[]): void
       throw new Error(
         `Score reconciliation violation for ${p.id}: score=${p.score}, total=${p.breakdown.total}, sum=${sum}`,
       );
+    }
+  }
+}
+
+export function assertGoFishCardConservation52(state: GameState): void {
+  const seen = new Set<string>();
+  const rankCounts = new Map<Rank, number>();
+  const suitCounts = new Map<Suit, number>();
+
+  const add = (c: Card, loc: string) => {
+    if (seen.has(c.id)) {
+      throw new Error(`Duplicate Go Fish card ${c.id} in ${loc}`);
+    }
+    seen.add(c.id);
+    rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+    suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
+  };
+
+  for (const p of state.players) {
+    for (const c of p.hand) add(c, `player:${p.id}`);
+  }
+  for (const c of state.pond) add(c, 'pond');
+  for (const m of state.melds) {
+    for (const c of m.cards) add(c, `meld:${m.id}`);
+  }
+
+  if (seen.size !== 52) {
+    throw new Error(`Go Fish 52-card conservation violated: count=${seen.size}`);
+  }
+  for (const r of RANKS) {
+    const count = rankCounts.get(r) ?? 0;
+    if (count !== 4) {
+      throw new Error(`Go Fish rank conservation violated for rank ${r}: count=${count}`);
+    }
+  }
+  for (const s of SUITS) {
+    const count = suitCounts.get(s) ?? 0;
+    if (count !== 13) {
+      throw new Error(`Go Fish suit conservation violated for suit ${s}: count=${count}`);
     }
   }
 }
@@ -246,6 +292,100 @@ export function getCapableRanks(state: GameState, playerId: string): Rank[] {
 }
 
 /**
+ * Returns true if any player currently holds a legal Club Rules Cap-4th card.
+ */
+export function hasAnyLegalCapFourth(state: GameState): boolean {
+  if (state.config.rulePreset !== 'club') return false;
+  return state.players.some((p) => getCapableRanks(state, p.id).length > 0);
+}
+
+/**
+ * Returns distinct ranks in `playerId`'s hand that are legal to ASK for:
+ * held count in 1..3 and NOT already present in `state.melds` (eliminates 0%-odds dead-rank asks).
+ */
+export function getAskableRanks(state: GameState, playerId: string): Rank[] {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!player) return [];
+  const meldedRanks = new Set<Rank>(state.melds.map((m) => m.rank));
+  const counts = new Map<Rank, number>();
+  for (const c of player.hand) {
+    counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+  }
+  const askable: Rank[] = [];
+  for (const [rank, count] of counts.entries()) {
+    if (count > 0 && count < 4 && !meldedRanks.has(rank)) {
+      askable.push(rank);
+    }
+  }
+  return askable.sort((a, b) => a - b);
+}
+
+/**
+ * Returns the complete list of legal GoFishActions for `playerId` (defaults to active player).
+ * Never emits an ASK for an already-melded rank or a rank where actor already holds 4 cards.
+ */
+export function getLegalActions(state: GameState, playerId?: string): GoFishAction[] {
+  if (state.phase === 'hand_over') {
+    return [{ type: 'START_NEXT_HAND', actorId: 'dealer' }];
+  }
+  if (state.phase === 'match_over') {
+    return [];
+  }
+  if (state.phase === 'awaiting_human_reply') {
+    return [{ type: 'HUMAN_REPLY_ASK', actorId: 'human' }];
+  }
+
+  const actor = playerId
+    ? state.players.find((p) => p.id === playerId)
+    : state.players[state.activePlayerIndex];
+  if (!actor) return [];
+
+  if (state.phase === 'awaiting_pond_tap') {
+    return [{ type: 'DRAW_POND', actorId: actor.id }];
+  }
+  if (state.phase !== 'awaiting_ask') return [];
+
+  const actions: GoFishAction[] = [];
+  const isClub = state.config.rulePreset === 'club';
+
+  if (isClub) {
+    for (const rank of getCapableRanks(state, actor.id)) {
+      actions.push({ type: 'CAP_FOURTH', actorId: actor.id, rank });
+    }
+  }
+
+  if (actor.isHuman && state.config.interactiveHuman) {
+    const threshold = isClub ? 3 : 4;
+    const counts = new Map<Rank, number>();
+    for (const c of actor.hand) {
+      counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+    }
+    for (const rank of Array.from(counts.keys()).sort((a, b) => a - b)) {
+      if ((counts.get(rank) ?? 0) >= threshold) {
+        actions.push({ type: 'SLAM_MELD', actorId: actor.id, rank });
+      }
+    }
+  }
+
+  const opponents = state.players.filter((p) => p.id !== actor.id && p.hand.length > 0);
+  const askableRanks = getAskableRanks(state, actor.id);
+  for (const target of opponents) {
+    for (const rank of askableRanks) {
+      actions.push({ type: 'ASK', actorId: actor.id, targetId: target.id, rank, callHook: false });
+      if (isClub) {
+        actions.push({ type: 'ASK', actorId: actor.id, targetId: target.id, rank, callHook: true });
+      }
+    }
+  }
+
+  if (actions.length === 0 && state.pond.length > 0) {
+    actions.push({ type: 'DRAW_POND', actorId: actor.id });
+  }
+
+  return actions;
+}
+
+/**
  * Returns distinct ranks held by a player, sorted ascending.
  */
 export function getDistinctRanksInHand(hand: readonly Card[]): Rank[] {
@@ -300,7 +440,7 @@ function resolveAutoMeldsForPlayer(
 
     const points = isClub
       ? meldCards.reduce((acc, c) => acc + getCardPointValue(c.rank), 0) + 15
-      : 25;
+      : 1;
 
     const meld: Meld = {
       id: `meld-${state.handNumber}-${state.melds.length + 1}-${rank}`,
@@ -370,9 +510,20 @@ function resolveAutoMeldsForPlayer(
 
 /**
  * Checks whether the hand must terminate immediately to uphold the Zero-Deadlock Invariant.
+ * - Never terminates while Pond still has cards (`state.pond.length > 0` -> recursive refill must run first!).
+ * - Never terminates while any remaining player still holds a legal Club `CAP_FOURTH` card!
+ * - For 2P: terminates once `pond.length === 0`, no legal Cap-4th remains, and `activeHands <= 1`.
+ * - For 3P: lets the final 2 players finish ALL 13 Books/Trios + Caps once one seat empties!
  */
 function shouldTerminateHand(state: GameState): boolean {
-  return state.pond.length === 0 && state.players.some((p) => p.hand.length === 0);
+  if (state.pond.length > 0) return false;
+  if (hasAnyLegalCapFourth(state)) return false;
+  return (
+    state.players.filter((p) => p.hand.length > 0).length <= 1 ||
+    (state.melds.length === 13 &&
+      state.players.every((p) => p.hand.length === 0) &&
+      state.pond.length === 0)
+  );
 }
 
 /**
@@ -440,17 +591,24 @@ function finalizeHandTermination(state: GameState): void {
 
 /**
  * Executes Recursive Refill + Cascading Auto-Melds for `player` while `player.hand.length === 0 && pond.length > 0`.
- * Returns `true` if the hand ended during refill/cascade.
+ * - Club Rules: refills up to 3 cards.
+ * - Classic Traditional: verbatim 1-card refill.
  */
 function executeRecursiveRefill(
   state: GameState,
   player: PlayerState,
   allowCleanOutBonus: boolean,
-): boolean {
+  forceSlam = false,
+): { terminated: boolean; refilled: boolean } {
+  const isClub = state.config.rulePreset === 'club';
+  const maxRefill = isClub ? 3 : 1;
+  let refilled = false;
+
   while (player.hand.length === 0 && state.pond.length > 0) {
-    const drawCount = Math.min(3, state.pond.length);
+    const drawCount = Math.min(maxRefill, state.pond.length);
     const drawn = state.pond.splice(0, drawCount);
     player.hand = sortCards([...player.hand, ...drawn]);
+    refilled = true;
 
     pushEventAndFrame(state, {
       actorId: player.id,
@@ -462,20 +620,20 @@ function executeRecursiveRefill(
       message: `${player.name} refilled ${drawn.length} card${drawn.length > 1 ? 's' : ''} from the Pond`,
     });
 
-    resolveAutoMeldsForPlayer(state, player, allowCleanOutBonus);
+    resolveAutoMeldsForPlayer(state, player, allowCleanOutBonus, forceSlam);
 
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
-      return true;
+      return { terminated: true, refilled };
     }
   }
 
   if (shouldTerminateHand(state)) {
     finalizeHandTermination(state);
-    return true;
+    return { terminated: true, refilled };
   }
 
-  return false;
+  return { terminated: false, refilled };
 }
 
 function buildPlayersFromConfig(config: GoFishConfig, humanName: string): PlayerState[] {
@@ -525,8 +683,9 @@ function buildPlayersFromConfig(config: GoFishConfig, humanName: string): Player
 }
 
 function dealHandIntoState(state: GameState, rng: SeededRng): void {
-  const deck = shuffleInPlace(createStandardDeck(), rng);
+  const deck = physicalShuffleDeck(createStandardDeck(), rng);
   const cardsPerPlayer = state.config.playerCount === 3 ? 5 : 7;
+  const starterIdx = (state.handNumber - 1) % state.players.length;
 
   for (const p of state.players) {
     p.hand = [];
@@ -536,24 +695,25 @@ function dealHandIntoState(state: GameState, rng: SeededRng): void {
   state.lastAskedRank = undefined;
   state.lastAskedTargetId = undefined;
   state.pendingWishBonus = false;
+  state.pendingHumanReply = undefined;
   state.activeTell = undefined;
   state.history = [];
   state.replayFrames = [];
   state.decisionGrades = [];
   state.turnNumber = 1;
-  state.activePlayerIndex = 0;
+  state.activePlayerIndex = starterIdx;
   state.phase = 'awaiting_ask';
 
-  for (let i = 0; i < cardsPerPlayer; i += 1) {
-    for (const p of state.players) {
-      const card = deck.shift();
-      if (card) p.hand.push(card);
-    }
+  const { hands, remainingStock } = dealRoundRobinClockwise(
+    deck,
+    state.players.length,
+    cardsPerPlayer,
+    starterIdx,
+  );
+  for (let i = 0; i < state.players.length; i += 1) {
+    state.players[i].hand = sortCards(hands[i]);
   }
-  for (const p of state.players) {
-    p.hand = sortCards(p.hand);
-  }
-  state.pond = deck;
+  state.pond = remainingStock;
 
   pushEventAndFrame(state, {
     actorId: 'dealer',
@@ -572,8 +732,8 @@ function dealHandIntoState(state: GameState, rng: SeededRng): void {
   // Recursive refill if any deal-time melds emptied a hand
   for (const p of state.players) {
     if (p.hand.length === 0) {
-      if (executeRecursiveRefill(state, p, false)) {
-        state.seedState = rng.getState();
+      if (executeRecursiveRefill(state, p, false).terminated) {
+        state.seedState = advanceSeedState(rng.getState(), state.config.seed, 0x6465616c ^ state.handNumber);
         return;
       }
     }
@@ -583,12 +743,14 @@ function dealHandIntoState(state: GameState, rng: SeededRng): void {
   const hasCap = getCapableRanks(state, starter.id).length > 0;
   state.bannerTone = 'neutral';
   state.bannerActor = starter.name;
-  state.bannerHeadline = 'Your Lead';
-  state.bannerDetail = hasCap
-    ? 'Tap a card to ask — or Cap 4th!'
-    : 'Tap a card in your hand to ask a rival.';
+  state.bannerHeadline = starter.isHuman ? 'Your Lead' : `${formatPossessive(starter.name)} Lead`;
+  state.bannerDetail = starter.isHuman
+    ? hasCap
+      ? 'Tap a card to ask — or Cap 4th!'
+      : 'Tap a card in your hand to ask a rival.'
+    : `${starter.name} opens Hand ${state.handNumber}.`;
 
-  state.seedState = rng.getState();
+  state.seedState = advanceSeedState(rng.getState(), state.config.seed, 0x6465616c ^ state.handNumber);
   assertScoreReconciliation(state.players);
 }
 
@@ -605,11 +767,10 @@ export function createInitialGameState(
     opponents: normalizedOpponents,
   };
 
-  const initialSeed =
-    typeof normalizedConfig.seed === 'number' && Number.isFinite(normalizedConfig.seed)
-      ? normalizedConfig.seed >>> 0
-      : (Date.now() ^ 0x5f3759df) >>> 0;
-  const rng = mulberry32(initialSeed);
+  const rng = createGameRng(normalizedConfig.seed, 1, 0x6f6615);
+  const initialSeedState = isExplicitSeed(normalizedConfig.seed)
+    ? advanceSeedState(normalizedConfig.seed, normalizedConfig.seed, 0x6f6615)
+    : createCryptoRng().getState();
 
   const state: GameState = {
     config: normalizedConfig,
@@ -628,7 +789,7 @@ export function createInitialGameState(
     replayFrames: [],
     decisionGrades: [],
     undosUsed: 0,
-    seedState: rng.getState(),
+    seedState: initialSeedState,
   };
 
   dealHandIntoState(state, rng);
@@ -662,26 +823,27 @@ export function maybeGenerateCpuRackTell(
   });
 
   const pairEntries = Array.from(byRank.entries()).filter(([, idxs]) => idxs.length >= 2);
+  const neutralHintCaption = `${formatPossessive(player.name)} rack showed a ${mascot.primaryTell.replace('_', ' ')} tell`;
 
   if (pairEntries.length > 0) {
     const focused = focusRank ? pairEntries.find(([r]) => r === focusRank) : undefined;
     const chosen = focused ?? pairEntries[rng.nextInt(pairEntries.length)];
     const slotIndices = chosen[1].slice(0, 2);
 
-    // Master Vesper sometimes disguises a genuine pair or shifts decoy indices
+    // Master bluffers disguise a genuine pair using the exact same primaryTell & neutral caption (zero animation/PublicView leak!)
     if (
       config.difficulty === 'master' &&
       mascot.canBluffAtMaster &&
       rng.next() < 0.35
     ) {
-      const i0 = rng.nextInt(player.hand.length);
-      const i1 = (i0 + 1) % player.hand.length;
+      const i0 = rng.nextInt(player.hand.length - 1);
+      const i1 = i0 + 1;
       return {
         playerId: player.id,
-        kind: 'decoy_shift',
-        slotIndices: [i0, i1].sort((a, b) => a - b),
+        kind: mascot.primaryTell,
+        slotIndices: [i0, i1],
         isBluff: true,
-        hintCaption: `${player.name} shifted two cards thoughtfully`,
+        hintCaption: neutralHintCaption,
         turnNumber,
       };
     }
@@ -691,25 +853,25 @@ export function maybeGenerateCpuRackTell(
       kind: mascot.primaryTell,
       slotIndices,
       isBluff: false,
-      hintCaption: `${formatPossessive(player.name)} rack showed a ${mascot.primaryTell.replace('_', ' ')} tell`,
+      hintCaption: neutralHintCaption,
       turnNumber,
     };
   }
 
-  // Master decoy bluff even without a pair
+  // Master decoy bluff even without a pair (identical primaryTell & neutral caption so bluffs never leak!)
   if (
     config.difficulty === 'master' &&
     mascot.canBluffAtMaster &&
     rng.next() < 0.28
   ) {
-    const i0 = rng.nextInt(player.hand.length);
-    const i1 = (i0 + 1) % player.hand.length;
+    const i0 = rng.nextInt(player.hand.length - 1);
+    const i1 = i0 + 1;
     return {
       playerId: player.id,
-      kind: 'decoy_shift',
-      slotIndices: [i0, i1].sort((a, b) => a - b),
+      kind: mascot.primaryTell,
+      slotIndices: [i0, i1],
       isBluff: true,
-      hintCaption: `${player.name} gave a subtle card glint`,
+      hintCaption: neutralHintCaption,
       turnNumber,
     };
   }
@@ -717,28 +879,31 @@ export function maybeGenerateCpuRackTell(
   return undefined;
 }
 
-function advanceTurn(state: GameState): void {
+function advanceTurn(state: GameState): boolean {
+  state.lastAskedRank = undefined;
+  state.lastAskedTargetId = undefined;
   if (shouldTerminateHand(state)) {
     finalizeHandTermination(state);
-    return;
+    return true;
   }
   const n = state.players.length;
   for (let offset = 1; offset <= n; offset += 1) {
     const candIdx = (state.activePlayerIndex + offset) % n;
     const cand = state.players[candIdx];
     if (cand.hand.length === 0 && state.pond.length > 0) {
-      if (executeRecursiveRefill(state, cand, state.config.rulePreset === 'club')) {
-        return;
+      if (executeRecursiveRefill(state, cand, state.config.rulePreset === 'club').terminated) {
+        return true;
       }
     }
     if (cand.hand.length > 0) {
       state.activePlayerIndex = candIdx;
       state.turnNumber += 1;
       state.phase = 'awaiting_ask';
-      return;
+      return false;
     }
   }
   finalizeHandTermination(state);
+  return true;
 }
 
 function finishPondDraw(
@@ -748,6 +913,10 @@ function finishPondDraw(
   hookMissedBannerPrefix?: string,
   pondIndex?: number,
 ): void {
+  const wishedRank = state.lastAskedRank;
+  state.lastAskedRank = undefined;
+  state.lastAskedTargetId = undefined;
+
   let drawn: Card | undefined;
   if (
     typeof pondIndex === 'number' &&
@@ -765,7 +934,9 @@ function finishPondDraw(
       finalizeHandTermination(state);
       return;
     }
-    advanceTurn(state);
+    if (advanceTurn(state)) {
+      return;
+    }
     const nextActor = state.players[state.activePlayerIndex];
     state.bannerTone = 'neutral';
     state.bannerActor = actor.name;
@@ -774,8 +945,9 @@ function finishPondDraw(
     return;
   }
 
+  const isClub = state.config.rulePreset === 'club';
   actor.hand = sortCards([...actor.hand, drawn]);
-  const wished = state.lastAskedRank !== undefined && drawn.rank === state.lastAskedRank;
+  const wished = wishedRank !== undefined && drawn.rank === wishedRank;
   const drawnLabel = getRankShortLabel(drawn.rank);
 
   pushEventAndFrame(state, {
@@ -805,22 +977,18 @@ function finishPondDraw(
     });
   }
 
-  const meldsFormed = resolveAutoMeldsForPlayer(
-    state,
-    actor,
-    state.config.rulePreset === 'club',
-  );
+  // Always forceSlam = true on Pond draw so a completed Trio (Club) or Book (Classic) melds immediately before turn ends.
+  const meldsFormed = resolveAutoMeldsForPlayer(state, actor, isClub, true);
 
-  // Check immediate hand termination or recursive refill
-  if (actor.hand.length === 0) {
-    if (state.pond.length === 0) {
-      finalizeHandTermination(state);
+  let actorRefilled = false;
+  if (actor.hand.length === 0 && state.pond.length > 0) {
+    const refillRes = executeRecursiveRefill(state, actor, isClub, true);
+    if (refillRes.terminated) {
       return;
     }
-    if (executeRecursiveRefill(state, actor, state.config.rulePreset === 'club')) {
-      return;
-    }
-  } else if (shouldTerminateHand(state)) {
+    actorRefilled = refillRes.refilled;
+  }
+  if (shouldTerminateHand(state)) {
     finalizeHandTermination(state);
     return;
   }
@@ -831,17 +999,31 @@ function finishPondDraw(
     if (tell) state.activeTell = tell;
   }
 
-  if (wished) {
+  const hasOpponentWithCards = state.players.some(
+    (p) => p.id !== actor.id && p.hand.length > 0,
+  );
+  const canKeepWishTurn =
+    wished &&
+    actor.hand.length > 0 &&
+    !(isClub && actorRefilled) &&
+    hasOpponentWithCards;
+
+  if (canKeepWishTurn) {
     state.phase = 'awaiting_ask';
     state.turnNumber += 1;
     state.bannerTone = 'celebration';
     state.bannerActor = actor.name;
     state.bannerHeadline = `Wish Fished! (${drawnLabel})`;
+    const wishSuffix = actor.isHuman
+      ? `Drew your ${drawnLabel} — take another turn!`
+      : `${actor.name} drew their ${drawnLabel} and goes again!`;
     state.bannerDetail = hookMissedBannerPrefix
-      ? `${hookMissedBannerPrefix} Drawn ${drawnLabel} — go again!`
-      : `Drew your ${drawnLabel} — take another turn!`;
+      ? `${hookMissedBannerPrefix} ${wishSuffix}`
+      : wishSuffix;
   } else {
-    advanceTurn(state);
+    if (advanceTurn(state)) {
+      return;
+    }
     const nextPlayer = state.players[state.activePlayerIndex];
     state.bannerTone = hookMissedBannerPrefix ? 'hook' : meldsFormed > 0 ? 'positive' : 'neutral';
     state.bannerActor = actor.name;
@@ -869,14 +1051,21 @@ export function applyGoFishAction(
   options?: { pauseBeforeCpuPondDraw?: boolean },
 ): GameState {
   const state = cloneGameState(prevState);
-  const localRng = rng ?? mulberry32(state.seedState);
+  const localRng = rng ?? createGameRng(state.config.seed, state.seedState, 0x676661);
+  const bumpSeed = (salt: number) => {
+    state.seedState = advanceSeedState(
+      state.seedState,
+      state.config.seed,
+      ((salt ^ localRng.getState() ^ (state.turnNumber << 3) ^ (state.history.length << 7)) >>> 0),
+    );
+  };
 
   if (action.type === 'START_NEXT_HAND') {
     if (state.phase !== 'hand_over') {
       throw new Error(`Cannot START_NEXT_HAND while phase is ${state.phase}`);
     }
     state.handNumber += 1;
-    const handRng = mulberry32(deriveSeed(state.seedState, state.handNumber));
+    const handRng = rng ?? createGameRng(state.config.seed, state.handNumber, 0x6f6615);
     dealHandIntoState(state, handRng);
     return state;
   }
@@ -899,6 +1088,8 @@ export function applyGoFishAction(
     const rankShort = getRankShortLabel(pending.rank);
 
     if (matching.length > 0) {
+      state.lastAskedRank = undefined;
+      state.lastAskedTargetId = undefined;
       const matchIds = new Set(matching.map((c) => c.id));
       human.hand = sortCards(human.hand.filter((c) => !matchIds.has(c.id)));
       asker.hand = sortCards([...asker.hand, ...matching]);
@@ -931,19 +1122,39 @@ export function applyGoFishAction(
       }
 
       const meldsFormed = resolveAutoMeldsForPlayer(state, asker, isClub);
+
+      // Only refill the asker if they emptied their own hand; robbed victim (`human`) waits until their own turn!
+      let askerRefilled = false;
+      if (asker.hand.length === 0 && state.pond.length > 0) {
+        const refillRes = executeRecursiveRefill(state, asker, isClub);
+        if (refillRes.terminated) {
+          bumpSeed(0x72657032);
+          return state;
+        }
+        askerRefilled = refillRes.refilled;
+      }
       if (shouldTerminateHand(state)) {
         finalizeHandTermination(state);
-        state.seedState = localRng.getState();
+        bumpSeed(0x72657033);
         return state;
       }
-      for (const p of [asker, human]) {
-        if (p.hand.length === 0) {
-          if (executeRecursiveRefill(state, p, isClub)) {
-            state.seedState = localRng.getState();
-            return state;
-          }
+
+      const hasOpponentWithCards = state.players.some(
+        (p) => p.id !== asker.id && p.hand.length > 0,
+      );
+      if ((isClub && askerRefilled) || asker.hand.length === 0 || !hasOpponentWithCards) {
+        if (!advanceTurn(state)) {
+          const nextPlayer = state.players[state.activePlayerIndex];
+          state.bannerTone = callHook ? 'hook' : 'warning';
+          state.bannerActor = asker.name;
+          state.bannerHeadline = `Handed Over ${matching.length}×${rankShort}`;
+          state.bannerDetail = `${asker.name} took your ${rankPlural} — ${formatPossessive(nextPlayer.name)} turn.`;
         }
+        bumpSeed(0x72657034);
+        assertScoreReconciliation(state.players);
+        return state;
       }
+
       if (!asker.isHuman && meldsFormed === 0) {
         const tell = maybeGenerateCpuRackTell(
           asker,
@@ -963,7 +1174,7 @@ export function applyGoFishAction(
         meldsFormed > 0
           ? `${asker.name} laid down ${rankPlural} and goes again!`
           : `${asker.name} took your ${rankPlural} and goes again!`;
-      state.seedState = localRng.getState();
+      bumpSeed(0x72657035);
       assertScoreReconciliation(state.players);
       return state;
     }
@@ -999,16 +1210,17 @@ export function applyGoFishAction(
     if (state.pond.length === 0) {
       if (shouldTerminateHand(state)) {
         finalizeHandTermination(state);
-        state.seedState = localRng.getState();
+        bumpSeed(0x72657036);
         return state;
       }
-      advanceTurn(state);
-      const nextPlayer = state.players[state.activePlayerIndex];
-      state.bannerTone = 'positive';
-      state.bannerActor = human.name;
-      state.bannerHeadline = 'Go Fish — Pond Empty';
-      state.bannerDetail = `${formatPossessive(nextPlayer.name)} turn.`;
-      state.seedState = localRng.getState();
+      if (!advanceTurn(state)) {
+        const nextPlayer = state.players[state.activePlayerIndex];
+        state.bannerTone = 'positive';
+        state.bannerActor = human.name;
+        state.bannerHeadline = 'Go Fish — Pond Empty';
+        state.bannerDetail = `${formatPossessive(nextPlayer.name)} turn.`;
+      }
+      bumpSeed(0x72657037);
       assertScoreReconciliation(state.players);
       return state;
     }
@@ -1020,7 +1232,7 @@ export function applyGoFishAction(
     state.bannerDetail = hookMissNote
       ? `${hookMissNote} ${asker.name} draws from the Pond…`
       : `${asker.name} reaches into the Pond…`;
-    state.seedState = localRng.getState();
+    bumpSeed(0x72657038);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1045,25 +1257,54 @@ export function applyGoFishAction(
       action.rank,
     );
     if (meldsFormed === 0) {
+      bumpSeed(0x736c6130);
       return state;
     }
-    if (shouldTerminateHand(state)) {
-      finalizeHandTermination(state);
-      state.seedState = localRng.getState();
-      return state;
+    state.turnNumber += 1;
+    let didRefill = false;
+    const hasOpponentWithCards = state.players.some(
+      (p) => p.id !== activePlayer.id && p.hand.length > 0,
+    );
+    if (!hasOpponentWithCards && activePlayer.isHuman && state.config.interactiveHuman && activePlayer.hand.length > 0) {
+      resolveAutoMeldsForPlayer(state, activePlayer, isClub, true);
     }
     if (activePlayer.hand.length === 0 && state.pond.length > 0) {
-      if (executeRecursiveRefill(state, activePlayer, isClub)) {
-        state.seedState = localRng.getState();
+      const refillRes = executeRecursiveRefill(
+        state,
+        activePlayer,
+        isClub,
+        isClub || !hasOpponentWithCards,
+      );
+      if (refillRes.terminated) {
+        bumpSeed(0x736c6132);
         return state;
       }
+      didRefill = refillRes.refilled;
     }
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
-      state.seedState = localRng.getState();
+      bumpSeed(0x736c6133);
       return state;
     }
+
     const lastMeld = state.melds[state.melds.length - 1];
+    if ((isClub && didRefill) || activePlayer.hand.length === 0 || !hasOpponentWithCards) {
+      if (!advanceTurn(state)) {
+        const nextPlayer = state.players[state.activePlayerIndex];
+        state.bannerTone = 'celebration';
+        state.bannerActor = activePlayer.name;
+        state.bannerHeadline = isClub
+          ? lastMeld.cappedById
+            ? `Slammed Full Book of ${getRankPluralLabel(lastMeld.rank)} (+${lastMeld.pointsAwarded})`
+            : `Slammed Trio of ${getRankPluralLabel(lastMeld.rank)} (+${lastMeld.pointsAwarded})`
+          : `Completed Book of ${getRankPluralLabel(lastMeld.rank)}!`;
+        state.bannerDetail = `${formatPossessive(nextPlayer.name)} turn.`;
+      }
+      bumpSeed(0x736c6134);
+      assertScoreReconciliation(state.players);
+      return state;
+    }
+
     state.bannerTone = 'celebration';
     state.bannerActor = activePlayer.name;
     state.bannerHeadline = isClub
@@ -1075,7 +1316,7 @@ export function applyGoFishAction(
       activePlayer.hand.length > 0
         ? 'Still your turn — pick a card to ask!'
         : 'Still your turn!';
-    state.seedState = localRng.getState();
+    bumpSeed(0x736c6135);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1089,7 +1330,7 @@ export function applyGoFishAction(
       throw new Error(`Cannot DRAW_POND while phase is ${state.phase}`);
     }
     finishPondDraw(state, activePlayer, localRng, undefined, action.pondIndex);
-    state.seedState = localRng.getState();
+    bumpSeed(0x64726177);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1126,6 +1367,7 @@ export function applyGoFishAction(
     activePlayer.breakdown.cap4th += pts;
     activePlayer.capsCount += 1;
     reconcilePlayerScore(activePlayer);
+    state.turnNumber += 1;
 
     pushEventAndFrame(state, {
       actorId: activePlayer.id,
@@ -1138,39 +1380,62 @@ export function applyGoFishAction(
       message: `${activePlayer.name} capped the 4th ${getRankLabel(capCard.rank)} (+${pts} pts)!`,
     });
 
+    let didRefill = false;
+    const hasOpponentWithCards = state.players.some(
+      (p) => p.id !== activePlayer.id && p.hand.length > 0,
+    );
+    if (!hasOpponentWithCards && activePlayer.isHuman && state.config.interactiveHuman && activePlayer.hand.length > 0) {
+      resolveAutoMeldsForPlayer(state, activePlayer, true, true);
+    }
     if (activePlayer.hand.length === 0) {
-      activePlayer.breakdown.cleanOut += 15;
-      reconcilePlayerScore(activePlayer);
-      pushEventAndFrame(state, {
-        actorId: activePlayer.id,
-        actorName: activePlayer.name,
-        kind: 'clean_out',
-        pointsDelta: 15,
-        message: `${conjugateSubject(activePlayer.name, 'emptied your', 'emptied their')} hand on a Cap 4th (+15 Clean Out)!`,
-      });
-
-      if (state.pond.length === 0) {
-        finalizeHandTermination(state);
-        state.seedState = localRng.getState();
-        return state;
+      if (activePlayer.breakdown.cleanOut === prevState.players[state.activePlayerIndex]?.breakdown.cleanOut) {
+        activePlayer.breakdown.cleanOut += 15;
+        reconcilePlayerScore(activePlayer);
+        pushEventAndFrame(state, {
+          actorId: activePlayer.id,
+          actorName: activePlayer.name,
+          kind: 'clean_out',
+          pointsDelta: 15,
+          message: `${conjugateSubject(activePlayer.name, 'emptied your', 'emptied their')} hand on a Cap 4th (+15 Clean Out)!`,
+        });
       }
-      if (executeRecursiveRefill(state, activePlayer, true)) {
-        state.seedState = localRng.getState();
-        return state;
+
+      if (state.pond.length > 0) {
+        const refillRes = executeRecursiveRefill(state, activePlayer, true, true);
+        if (refillRes.terminated) {
+          bumpSeed(0x63617032);
+          return state;
+        }
+        didRefill = refillRes.refilled;
       }
     }
 
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
-      state.seedState = localRng.getState();
+      bumpSeed(0x63617033);
+      return state;
+    }
+
+    if (didRefill || activePlayer.hand.length === 0 || !hasOpponentWithCards) {
+      if (!advanceTurn(state)) {
+        const nextPlayer = state.players[state.activePlayerIndex];
+        state.bannerTone = 'positive';
+        state.bannerActor = activePlayer.name;
+        state.bannerHeadline = `Capped ${getRankShortLabel(capCard.rank)} (+${pts})`;
+        state.bannerDetail = didRefill
+          ? `Capped 4th ${getRankShortLabel(capCard.rank)} & refilled — ${formatPossessive(nextPlayer.name)} turn.`
+          : `Locked 4th ${getRankShortLabel(capCard.rank)} — ${formatPossessive(nextPlayer.name)} turn.`;
+      }
+      bumpSeed(0x63617034);
+      assertScoreReconciliation(state.players);
       return state;
     }
 
     state.bannerTone = 'positive';
     state.bannerActor = activePlayer.name;
     state.bannerHeadline = `Capped ${getRankShortLabel(capCard.rank)} (+${pts})`;
-    state.bannerDetail = `Locked 4th ${getRankShortLabel(capCard.rank)} — still your turn!`;
-    state.seedState = localRng.getState();
+    state.bannerDetail = `Locked 4th ${getRankShortLabel(capCard.rank)} — ${activePlayer.isHuman ? 'still your turn!' : `${activePlayer.name} keeps the turn!`}`;
+    bumpSeed(0x63617035);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1183,8 +1448,20 @@ export function applyGoFishAction(
   if (!target || target.id === activePlayer.id) {
     throw new Error(`Invalid targetId ${action.targetId}`);
   }
-  if (!activePlayer.hand.some((c) => c.rank === action.rank)) {
+  if (target.hand.length === 0) {
+    throw new Error(`Cannot ask empty-handed target ${target.id}`);
+  }
+  const ownRankCount = activePlayer.hand.filter((c) => c.rank === action.rank).length;
+  if (ownRankCount === 0) {
     throw new Error(`Player ${activePlayer.id} must hold at least one ${action.rank} to ask for it`);
+  }
+  if (ownRankCount >= 4) {
+    throw new Error(`Player ${activePlayer.id} already holds all 4 ${action.rank}s and must meld them`);
+  }
+  if (state.melds.some((m) => m.rank === action.rank)) {
+    throw new Error(
+      `Rank ${action.rank} is already melded on the table — cannot ASK for a dead rank`,
+    );
   }
 
   const isClub = state.config.rulePreset === 'club';
@@ -1215,13 +1492,15 @@ export function applyGoFishAction(
       matching.length > 0
         ? `Tap or flick your lifted ${rankPlural} (${matching.length}) to hand them over!`
         : `You hold no ${rankPlural} — tap the Pond to tell ${activePlayer.name} "Go Fish!"`;
-    state.seedState = localRng.getState();
+    bumpSeed(0x61736b30);
     assertScoreReconciliation(state.players);
     return state;
   }
 
   if (matching.length > 0) {
     // HIT
+    state.lastAskedRank = undefined;
+    state.lastAskedTargetId = undefined;
     const matchIds = new Set(matching.map((c) => c.id));
     target.hand = sortCards(target.hand.filter((c) => !matchIds.has(c.id)));
     activePlayer.hand = sortCards([...activePlayer.hand, ...matching]);
@@ -1253,23 +1532,52 @@ export function applyGoFishAction(
       });
     }
 
-    const meldsFormed = resolveAutoMeldsForPlayer(state, activePlayer, isClub);
+    const hasOpponentWithCards = state.players.some(
+      (p) => p.id !== activePlayer.id && p.hand.length > 0,
+    );
+    // If human's turn is forcibly ending because no opponent still holds cards, auto-slam any completed
+    // Trio/Book before handing control to CPU (eliminates Club Trio theft & Classic unmelded Books!).
+    const forceEndSlam = !hasOpponentWithCards && activePlayer.isHuman && Boolean(state.config.interactiveHuman);
+    const meldsFormed = resolveAutoMeldsForPlayer(state, activePlayer, isClub, forceEndSlam);
 
-    // Zero-deadlock check before refilling
+    // Only refill `activePlayer` if they emptied their own hand; robbed victim (`target`) waits until their own turn!
+    let askerRefilled = false;
+    if (activePlayer.hand.length === 0 && state.pond.length > 0) {
+      const refillRes = executeRecursiveRefill(
+        state,
+        activePlayer,
+        isClub,
+        isClub || !hasOpponentWithCards,
+      );
+      if (refillRes.terminated) {
+        bumpSeed(0x61736b32);
+        return state;
+      }
+      askerRefilled = refillRes.refilled;
+    }
+
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
-      state.seedState = localRng.getState();
+      bumpSeed(0x61736b33);
       return state;
     }
 
-    // Refill any empty hands (activePlayer first, then target) if Pond has cards
-    for (const p of [activePlayer, target]) {
-      if (p.hand.length === 0) {
-        if (executeRecursiveRefill(state, p, isClub)) {
-          state.seedState = localRng.getState();
-          return state;
-        }
+    if ((isClub && askerRefilled) || activePlayer.hand.length === 0 || !hasOpponentWithCards) {
+      if (!advanceTurn(state)) {
+        const nextPlayer = state.players[state.activePlayerIndex];
+        state.bannerTone = callHook ? 'hook' : 'positive';
+        state.bannerActor = activePlayer.name;
+        state.bannerHeadline = callHook
+          ? `Hook Hit! +${matching.length}×${rankShort} (+20)`
+          : `Caught ${matching.length}×${rankShort}!`;
+        state.bannerDetail =
+          meldsFormed > 0
+            ? `Melded ${rankPlural} from ${target.name} — ${formatPossessive(nextPlayer.name)} turn.`
+            : `Took ${rankPlural} from ${target.name} — ${formatPossessive(nextPlayer.name)} turn.`;
       }
+      bumpSeed(0x61736b34);
+      assertScoreReconciliation(state.players);
+      return state;
     }
 
     // Generate tell if CPU caught a pair without melding
@@ -1291,12 +1599,13 @@ export function applyGoFishAction(
     state.bannerHeadline = callHook
       ? `Hook Hit! +${matching.length}×${rankShort} (+20)`
       : `Caught ${matching.length}×${rankShort}!`;
+    const goAgainSuffix = activePlayer.isHuman ? 'go again!' : `${activePlayer.name} goes again!`;
     state.bannerDetail =
       meldsFormed > 0
-        ? `Melded ${rankPlural} from ${target.name} — go again!`
-        : `Took ${rankPlural} from ${target.name} — go again!`;
+        ? `Melded ${rankPlural} from ${target.name} — ${goAgainSuffix}`
+        : `Took ${rankPlural} from ${target.name} — ${goAgainSuffix}`;
 
-    state.seedState = localRng.getState();
+    bumpSeed(0x61736b35);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1333,19 +1642,20 @@ export function applyGoFishAction(
   if (state.pond.length === 0) {
     if (shouldTerminateHand(state)) {
       finalizeHandTermination(state);
-      state.seedState = localRng.getState();
+      bumpSeed(0x61736b36);
       return state;
     }
-    advanceTurn(state);
-    const nextPlayer = state.players[state.activePlayerIndex];
-    state.bannerTone = callHook ? 'hook' : 'warning';
-    state.bannerActor = activePlayer.name;
-    state.bannerHeadline = 'Go Fish — Pond Empty';
-    const nextTurnLabel = `${formatPossessive(nextPlayer.name)} turn.`;
-    state.bannerDetail = hookMissNote
-      ? `${hookMissNote} ${nextTurnLabel}`
-      : `No ${rankPlural}; Pond empty. ${nextTurnLabel}`;
-    state.seedState = localRng.getState();
+    if (!advanceTurn(state)) {
+      const nextPlayer = state.players[state.activePlayerIndex];
+      state.bannerTone = callHook ? 'hook' : 'warning';
+      state.bannerActor = activePlayer.name;
+      state.bannerHeadline = 'Go Fish — Pond Empty';
+      const nextTurnLabel = `${formatPossessive(nextPlayer.name)} turn.`;
+      state.bannerDetail = hookMissNote
+        ? `${hookMissNote} ${nextTurnLabel}`
+        : `No ${rankPlural}; Pond empty. ${nextTurnLabel}`;
+    }
+    bumpSeed(0x61736b37);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1359,7 +1669,7 @@ export function applyGoFishAction(
     state.bannerDetail = hookMissNote
       ? `${hookMissNote} Tap any card in the Pond to draw.`
       : `No ${rankPlural} from ${target.name} — pick any card from the Pond!`;
-    state.seedState = localRng.getState();
+    bumpSeed(0x61736b38);
     assertScoreReconciliation(state.players);
     return state;
   }
@@ -1374,14 +1684,14 @@ export function applyGoFishAction(
     state.bannerDetail = hookMissNote
       ? `${hookMissNote} Reaching into the Pond…`
       : `${target.isHuman ? 'You hold' : `${target.name} holds`} no ${rankPlural} — reaching for the Pond…`;
-    state.seedState = localRng.getState();
+    bumpSeed(0x61736b39);
     assertScoreReconciliation(state.players);
     return state;
   }
 
   // Auto-pond draw (default or headless CPU)
   finishPondDraw(state, activePlayer, localRng, hookMissNote);
-  state.seedState = localRng.getState();
+  bumpSeed(0x61736b3a);
   assertScoreReconciliation(state.players);
   return state;
 }
@@ -1395,31 +1705,49 @@ export function recoverGoFishStuckState(prevState: GameState): GameState {
   if (state.phase === 'hand_over' || state.phase === 'match_over') {
     return state;
   }
-  const localRng = mulberry32(state.seedState || 1);
+  const localRng = createGameRng(state.config.seed, state.seedState, 0x726563);
+  const bumpSeed = (salt: number) => {
+    state.seedState = advanceSeedState(state.seedState, state.config.seed, (salt ^ localRng.getState()) >>> 0);
+  };
   const isClub = state.config.rulePreset === 'club';
   if (shouldTerminateHand(state)) {
     finalizeHandTermination(state);
-    state.seedState = localRng.getState();
+    bumpSeed(0x72656330);
     return state;
   }
   const active = state.players[state.activePlayerIndex];
   if (!active) {
     finalizeHandTermination(state);
+    bumpSeed(0x72656331);
     return state;
+  }
+  if (state.phase === 'awaiting_human_reply') {
+    if (state.pendingHumanReply) {
+      return applyGoFishAction(state, {
+        type: 'HUMAN_REPLY_ASK',
+        actorId: 'human',
+      });
+    }
+    state.phase = 'awaiting_ask';
   }
   if (state.phase === 'awaiting_pond_tap') {
     finishPondDraw(state, active, localRng);
-    state.seedState = localRng.getState();
+    bumpSeed(0x72656332);
     return state;
   }
   if (active.hand.length === 0) {
-    if (state.pond.length > 0 && executeRecursiveRefill(state, active, isClub)) {
-      state.seedState = localRng.getState();
+    if (state.pond.length > 0 && executeRecursiveRefill(state, active, isClub).terminated) {
+      bumpSeed(0x72656333);
+      return state;
+    }
+    if (shouldTerminateHand(state)) {
+      finalizeHandTermination(state);
+      bumpSeed(0x72656334);
       return state;
     }
     if (active.hand.length === 0) {
-      finalizeHandTermination(state);
-      state.seedState = localRng.getState();
+      advanceTurn(state);
+      bumpSeed(0x72656335);
       return state;
     }
   }
@@ -1431,22 +1759,36 @@ export function recoverGoFishStuckState(prevState: GameState): GameState {
       rank: capable[0],
     });
   }
+  // If interactive human holds 4 of a rank, slam the meld instead of illegal ASK
+  const rankCounts = new Map<Rank, number>();
+  for (const c of active.hand) {
+    rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+  }
+  const quadRank = Array.from(rankCounts.entries()).find(([, cnt]) => cnt >= 4)?.[0];
+  if (quadRank !== undefined) {
+    return applyGoFishAction(state, {
+      type: 'SLAM_MELD',
+      actorId: active.id,
+      rank: quadRank,
+    });
+  }
   const opp = state.players.find((p) => p.id !== active.id && p.hand.length > 0);
-  if (opp && active.hand.length > 0) {
+  const askableRanks = getAskableRanks(state, active.id);
+  if (opp && askableRanks.length > 0) {
     return applyGoFishAction(state, {
       type: 'ASK',
       actorId: active.id,
       targetId: opp.id,
-      rank: active.hand[0].rank,
+      rank: askableRanks[0],
       callHook: false,
     });
   }
   if (state.pond.length > 0) {
-    finishPondDraw(state, active, localRng);
-    state.seedState = localRng.getState();
+    advanceTurn(state);
+    bumpSeed(0x72656336);
     return state;
   }
   finalizeHandTermination(state);
-  state.seedState = localRng.getState();
+  bumpSeed(0x72656337);
   return state;
 }

@@ -23,6 +23,8 @@ import {
   createCpuMemory,
   createInitialGameState,
   createStandardDeck,
+  getAskableRanks,
+  hasAnyLegalCapFourth,
   toCpuPublicView,
   updateCpuMemory,
 } from '../../src/games/go-fish';
@@ -90,12 +92,11 @@ function assertValidStateInvariants(state: GameState): void {
       throw new Error(`Active player ${active?.id} has 0 cards in phase ${state.phase}`);
     }
     if (state.pond.length === 0) {
-      for (const p of state.players) {
-        if (p.hand.length <= 0) {
-          throw new Error(
-            `Player ${p.id} has 0 cards while pond is empty in active phase ${state.phase}`,
-          );
-        }
+      const playersWithCards = state.players.filter((p) => p.hand.length > 0);
+      if (playersWithCards.length < 2 && !hasAnyLegalCapFourth(state)) {
+        throw new Error(
+          `Only ${playersWithCards.length} player(s) hold cards while pond is empty and no Cap-4th remains in active phase ${state.phase}`,
+        );
       }
     }
   }
@@ -248,14 +249,19 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
             session.drawPond();
           } else {
             const capable = session.getCapableRanksForHuman();
-            if (capable.length > 0 && rng.next() < 0.8) {
+            const human = st.players[0];
+            const nonEmptyOpps = st.players.filter((p) => !p.isHuman && p.hand.length > 0);
+            const askable = getAskableRanks(st, human.id);
+            if (
+              capable.length > 0 &&
+              (nonEmptyOpps.length === 0 || askable.length === 0 || rng.next() < 0.8)
+            ) {
               session.capFourth(capable[rng.nextInt(capable.length)]);
             } else {
-              const human = st.players[0];
-              const nonEmptyOpps = st.players.filter((p) => !p.isHuman && p.hand.length > 0);
               expect(nonEmptyOpps.length).toBeGreaterThan(0);
+              expect(askable.length).toBeGreaterThan(0);
               const target = nonEmptyOpps[rng.nextInt(nonEmptyOpps.length)];
-              const rank = human.hand[rng.nextInt(human.hand.length)].rank;
+              const rank = askable[rng.nextInt(askable.length)];
               const callHook = rng.next() < 0.35;
               session.ask(target.id, rank, callHook);
             }
@@ -273,11 +279,12 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
         session.getState().phase,
         `Game ${gameIdx} (${playerCount}P ${rulePreset} ${difficulty} ${targetMode}) hit max steps ${MAX_STEPS}`,
       ).toBe('match_over');
-      if (session.getState().pond.length > 0) {
+      const finalSt = session.getState();
+      if (finalSt.pond.length > 0) {
         prematurePondEndings.push({
           gameIdx,
-          phase: session.getState().phase,
-          pondRemaining: session.getState().pond.length,
+          phase: finalSt.phase,
+          pondRemaining: finalSt.pond.length,
         });
       }
       totalHandsPlayed += 1;

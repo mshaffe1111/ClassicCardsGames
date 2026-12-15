@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 3,
+  "id": "mule",
+  "mascotId": "mochi",
+  "displayName": "Hank",
+  "title": "Stubborn Mule",
+  "species": "Missouri Mule",
+  "badge": "Immovable",
+  "status": "game_ready",
+  "homeWorldId": "kitchen_morning",
+  "accentColor": "#9C6B43",
+  "primaryTell": "pair_bounce",
+  "files": {
+    "northBase": "./art/characters/mule/north_base.webp",
+    "northGripCap": "./art/characters/mule/north_grip_cap.webp",
+    "westSeat": "./art/characters/mule/west_3q.webp",
+    "westGripCap": "./art/characters/mule/west_grip_cap.webp",
+    "westBlinkEyes": "./art/characters/mule/west_3q_blink_eyes.webp",
+    "exprCoreAtlas": "./art/characters/mule/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/mule/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/mule/actions_core_2x2.webp",
+    "avatar": "./art/characters/mule/avatar.webp"
+  },
+  "westBlinkRect": [
+    0.41016,
+    0.1849,
+    0.25391,
+    0.07292
+  ],
+  "westGripUv": [
+    0.672,
+    0.486
+  ],
+  "westFeetUv": [
+    0.512,
+    0.964,
+    0.762,
+    0.922
+  ]
+}

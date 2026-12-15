@@ -213,8 +213,12 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     expect(gin.getHandSortMode()).toBe('melds');
     expect(gin.getVisualState().handSortMode).toBe('melds');
 
-    // Activate hint, then cycle sort modes and verify hinted card stays highlighted
-    gin.handlePondClick(); // enter discarding phase so a card in hand is hinted
+    // Pass Turn-1 opening upcard if in firstUpcardPhase, then draw from Stock to enter discarding phase
+    if (gin.getVisualState().ginFirstUpcardOption?.canPass) {
+      gin.handleGinPassUpcard();
+      while (gin.isCpuTurn() && !gin.isRoundOrMatchOver()) gin.stepCpuTurn();
+    }
+    gin.handlePondClick(); // draw from Stock -> enter discarding phase so a card in hand is hinted
     const hint = gin.requestStructuredHint();
     expect(hint.highlightCardId).toBeDefined();
 
@@ -351,10 +355,10 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     expect(tramRes).not.toBeNull();
     expect(tramRes?.completedTrickHold).toBeDefined();
     expect(ctrl.isRoundOrMatchOver()).toBe(true);
-    expect(ctrl.canUndo()).toBe(true);
-    expect(ctrl.undo()).toBe(true);
-    expect(ctrl.isRoundOrMatchOver()).toBe(false);
-    expect(ctrl.canClaimRemainingTricks()).toBe(true);
+    // P1-7(a): Post-showdown / post-hand Undo is strictly locked once the hand is over
+    expect(ctrl.canUndo()).toBe(false);
+    expect(ctrl.undo()).toBe(false);
+    expect(ctrl.isRoundOrMatchOver()).toBe(true);
   });
 
   it('4. Compass Seat Telemetry (2P/3P/4P), Recent Plays Ticker (<=8, zero leaks) & Structured Coach Hints across all 6 games', () => {
@@ -715,14 +719,21 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     expect(tacWar.getLastRejection()?.reason).toContain('3-Card Reserve');
     expect(tacWar.getVisualState().humanHand.map((h) => h.card.id)).toEqual(reserveBefore);
 
-    // 4) computeWarHint formats face cards as "Q♠" (never "Queen♠") and never crashes on empty reserve
-    const queenHintState = structuredClone(baseWar);
-    queenHintState.players[0].reserve = [card('spades', 12)];
-    const qHint = computeWarHint(queenHintState);
+    // 4) computeWarHint never peeks at face-down top card in Classic mode, formats Tactical face cards as "Q♠" (never "Queen♠"), and never crashes on empty reserve
+    const classicHintState = structuredClone(baseWar);
+    classicHintState.players[0].reserve = [card('spades', 12)];
+    const classicHint = computeWarHint(classicHintState);
+    expect(classicHint.reason).not.toContain('Q♠');
+    expect(classicHint.reason).toContain('face-down top card');
+
+    const tacticalHintState = structuredClone(baseWar);
+    tacticalHintState.config.mode = 'tactical';
+    tacticalHintState.players[0].reserve = [card('spades', 12), card('clubs', 5), card('hearts', 3)];
+    const qHint = computeWarHint(tacticalHintState);
     expect(qHint.reason).toContain('Q♠');
     expect(qHint.reason).not.toContain('Queen♠');
-    queenHintState.players[0].reserve = [];
-    expect(() => computeWarHint(queenHintState)).not.toThrow();
+    tacticalHintState.players[0].reserve = [];
+    expect(() => computeWarHint(tacticalHintState)).not.toThrow();
   });
 
   it('8. Hearts Coach TRAM Point-Avoidance vs. Moon-Shot Optimality, Jack of Diamonds (-10) Telemetry & Go Fish Pond-Tap Hinting', () => {

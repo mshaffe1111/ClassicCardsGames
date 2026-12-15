@@ -1,0 +1,38 @@
+{
+  "id": "mucha_nouveau_1898",
+  "index": 9,
+  "name": "1898 Mucha Art Nouveau",
+  "tagline": "Pastel sage-mint & blush-peach lithograph with organic flowing whiplash arches & pastel portraits.",
+  "indexStyle": "nouveau_organic",
+  "borderlessBack": false,
+  "stockBg": "#EDF0E4",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "stone_lithograph",
+  "suitInks": {
+    "spades": "#2E3B33",
+    "hearts": "#B5404E",
+    "diamonds": "#B5404E",
+    "clubs": "#2E3B33"
+  },
+  "fourColorInks": {
+    "spades": "#2E3B33",
+    "hearts": "#B5404E",
+    "diamonds": "#3B668C",
+    "clubs": "#2E7052"
+  },
+  "atlas": {
+    "path": "art/decks_v3/mucha_nouveau_1898/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 3311.6
+  }
+}

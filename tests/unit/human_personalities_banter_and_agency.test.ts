@@ -45,20 +45,24 @@ function baseTableCfg(overrides: Partial<ClubTableConfig>): ClubTableConfig {
 }
 
 describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-On Agency', () => {
-  it('1. Defines 8 distinct human AI personalities with unique pace, memory, and blindspots', () => {
+  it('1. Defines 10 distinct aligned animal AI personalities with unique pace, memory, and blindspots', () => {
     const ids = Object.keys(MASCOT_AI_PERSONALITIES) as MascotId[];
-    expect(ids).toHaveLength(8);
-    expect(MASCOT_AI_PERSONALITIES.mochi.paceScale).toBeLessThan(0.9);
-    expect(MASCOT_AI_PERSONALITIES.aldous.paceScale).toBeGreaterThan(1.15);
+    expect(ids).toHaveLength(10);
+    expect(MASCOT_AI_PERSONALITIES.rocco.paceScale).toBeLessThan(0.85);
+    expect(MASCOT_AI_PERSONALITIES.barnaby.paceScale).toBeLessThan(0.9);
+    expect(MASCOT_AI_PERSONALITIES.aldous.paceScale).toBeGreaterThan(1.2);
     expect(MASCOT_AI_PERSONALITIES.aldous.ginEarlyMaxKnockDeadwood).toBeLessThanOrEqual(4);
     expect(MASCOT_AI_PERSONALITIES.mochi.ginEarlyMaxKnockDeadwood).toBe(10);
-    expect(MASCOT_AI_PERSONALITIES.bramwell.pairStubbornness).toBeGreaterThan(0.85);
-    expect(MASCOT_AI_PERSONALITIES.barnaby.faceCardAttachment).toBeGreaterThan(0.8);
+    expect(MASCOT_AI_PERSONALITIES.mochi.pairStubbornness).toBeGreaterThan(0.85);
+    expect(MASCOT_AI_PERSONALITIES.pip.faceCardAttachment).toBeGreaterThan(0.85);
+    expect(MASCOT_AI_PERSONALITIES.bramwell.clubMemoryWindow).toBe(7);
     expect(MASCOT_AI_PERSONALITIES.rocco.grudgeFactor).toBeGreaterThan(0.85);
-    expect(MASCOT_AI_PERSONALITIES.clover.openingTimidityTurns).toBe(4);
+    expect(MASCOT_AI_PERSONALITIES.clover.openingTimidityTurns).toBe(3);
+    expect(MASCOT_AI_PERSONALITIES.peacock.faceCardAttachment).toBeGreaterThan(0.8);
+    expect(MASCOT_AI_PERSONALITIES.chameleon.bluffSavvy).toBeGreaterThan(0.9);
   });
 
-  it('2. Gin Rummy AI: Mochi knocks immediately on 9 deadwood while knock-shy Aldous and Gin-greedy Vesper hold out; Bramwell refuses to break pairs', () => {
+  it('2. Gin Rummy AI: Hank (mochi) knocks immediately on 9 deadwood while knock-shy Shelldon (aldous) and Gin-greedy Cleo (vesper) hold out; Hank refuses to break pairs', () => {
     // 11-card hand: 2 melds (3-4-5♠, 7-7-7♥/♦/♣) + 9-pt deadwood after shedding K♣ (A♦=1, 3♦=3, 5♦=5, K♣=10)
     const hand11: Card[] = [
       card('spades', 3),
@@ -124,25 +128,25 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
       card('spades', 6),
       card('hearts', 4),
     ];
-    const pipDiscard = chooseGinCpuAction(
-      { ...makeView('pip'), myHand: pairHand11 },
-      mulberry32(9),
-    );
-    const bramwellDiscard = chooseGinCpuAction(
+    const hectorDiscard = chooseGinCpuAction(
       { ...makeView('bramwell'), myHand: pairHand11 },
       mulberry32(9),
     );
-    expect(pipDiscard.type).toBe('DISCARD');
-    expect(bramwellDiscard.type).toBe('DISCARD');
-    if (pipDiscard.type === 'DISCARD' && bramwellDiscard.type === 'DISCARD') {
-      // Textbook Pip sheds a 9-pt card; stubborn Bramwell protects his pair of 9s and sheds single 8♥!
-      expect(['diamonds-9', 'clubs-9']).toContain(pipDiscard.cardId);
-      expect(bramwellDiscard.cardId).toBe('hearts-8');
+    const hankDiscard = chooseGinCpuAction(
+      { ...makeView('mochi'), myHand: pairHand11 },
+      mulberry32(9),
+    );
+    expect(hectorDiscard.type).toBe('DISCARD');
+    expect(hankDiscard.type).toBe('DISCARD');
+    if (hectorDiscard.type === 'DISCARD' && hankDiscard.type === 'DISCARD') {
+      // Iron-memory Hector (bramwell) sheds a 9-pt card; stubborn pair-guarder Hank (mochi) protects his pair of 9s and sheds single 8♥!
+      expect(['diamonds-9', 'clubs-9']).toContain(hectorDiscard.cardId);
+      expect(hankDiscard.cardId).toBe('hearts-8');
     }
   });
 
   it('3. Crazy Eights, Hearts, Old Maid & Tactical War express distinct human character habits', () => {
-    // Crazy Eights: Mochi burns a Wild 8 early while Aldous/Rocco conserve their Wild 8
+    // Crazy Eights: Hyperactive Jinx (rocco) burns a Wild 8 early while cautious Shelldon (aldous) conserves his Wild 8
     const c8Hand = [card('hearts', 8), card('clubs', 4), card('spades', 5)];
     const c8Base: CrazyEightsCpuPublicView = {
       mode: 'countdown_club',
@@ -160,12 +164,12 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
       ],
       publicDiscards: [card('clubs', 9)],
     };
-    const mochiC8 = chooseCrazyEightsCpuAction({ ...c8Base, mascotId: 'mochi' }, mulberry32(11));
-    const aldousC8 = chooseCrazyEightsCpuAction({ ...c8Base, mascotId: 'aldous' }, mulberry32(11));
-    expect(mochiC8).toMatchObject({ type: 'PLAY_CARD', cardId: 'hearts-8' });
-    expect(aldousC8).toMatchObject({ type: 'PLAY_CARD', cardId: 'clubs-4' });
+    const jinxC8 = chooseCrazyEightsCpuAction({ ...c8Base, mascotId: 'rocco' }, mulberry32(11));
+    const shelldonC8 = chooseCrazyEightsCpuAction({ ...c8Base, mascotId: 'aldous' }, mulberry32(11));
+    expect(jinxC8).toMatchObject({ type: 'PLAY_CARD', cardId: 'hearts-8' });
+    expect(shelldonC8).toMatchObject({ type: 'PLAY_CARD', cardId: 'clubs-4' });
 
-    // Hearts Pass-3: Barnaby protects his Club/Diamond Kings compared to textbook Pip
+    // Hearts Pass-3: Royal-card hoarder Glimmer (pip) protects her Club King compared to disciplined Hector (bramwell)
     const hrt13: Card[] = [
       card('clubs', 2),
       card('clubs', 5),
@@ -181,10 +185,10 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
       card('hearts', 7),
       card('hearts', 10),
     ];
-    const pipPass = chooseCpuPassThree(hrt13, 'classic', 'club', mulberry32(3), 'pip');
-    const barnabyPass = chooseCpuPassThree(hrt13, 'classic', 'club', mulberry32(3), 'barnaby');
-    expect(pipPass).toContain('clubs-13');
-    expect(barnabyPass).not.toContain('clubs-13');
+    const hectorPass = chooseCpuPassThree(hrt13, 'classic', 'club', mulberry32(3), 'bramwell');
+    const glimmerPass = chooseCpuPassThree(hrt13, 'classic', 'club', mulberry32(3), 'pip');
+    expect(hectorPass).toContain('clubs-13');
+    expect(glimmerPass).not.toContain('clubs-13');
 
     // Old Maid Bait-Jut mind game: Vesper calls your bluff on slot 1, while Barnaby flinches away!
     const omBase: OldMaidCpuPublicView = {
@@ -240,6 +244,8 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
       'bramwell',
       'rocco',
       'clover',
+      'peacock',
+      'chameleon',
     ];
     let crossTableReplies = 0;
 
@@ -275,11 +281,15 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
   });
 
   it('5. Hands-on card agency: spatial Gin meld clasps, bidirectional insertSlot, Crazy Eights Hold & Pass, Old Maid bait-jut & manual pairing, Go Fish interactive replies, and CPU hesitation postures', () => {
-    // A. Gin Rummy spatial meld grouping + table-to-hand insertSlot
+    // A. Gin Rummy spatial meld grouping + table-to-hand insertSlot (after Turn-1 Upcard Pass)
     const ginCtrl = new MultiGameController(
       baseTableCfg({ gameId: 'gin_rummy', variantId: 'standard', opponents: ['aldous'], seed: 2026 }),
     );
     while (ginCtrl.isCpuTurn()) ginCtrl.stepCpuTurn();
+    if (ginCtrl.getVisualState().ginFirstUpcardOption?.canPass) {
+      expect(ginCtrl.handleGinPassUpcard()).not.toBeNull();
+      while (ginCtrl.isCpuTurn()) ginCtrl.stepCpuTurn();
+    }
     expect(ginCtrl.handlePondClick(undefined, 2)).not.toBeNull();
     expect(ginCtrl.hasCustomHandOrder()).toBe(true);
 
@@ -303,10 +313,11 @@ describe('Imperfect Human AI Personalities, Decision Hesitation, Banter & Hands-
     }
     expect(foundHoldPass).toBe(true);
 
-    // C. Old Maid psychological bait-jutting + manual pair laying when interactiveTableMode is enabled
+    // C. Old Maid psychological bait-jutting (Tell-Hunter) + manual pair laying when interactiveTableMode is enabled
     const omManual = new MultiGameController(
       baseTableCfg({
         gameId: 'old_maid',
+        variantId: 'tell_hunter',
         playerCount: 3,
         opponents: ['vesper', 'barnaby'],
         interactiveTableMode: true,

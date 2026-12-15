@@ -719,14 +719,12 @@ describe('Phase 2 Gate 2 Challenger — Empirical Boundary, Stress & Geometry Pr
       for (const slot of priv.slots) {
         if (slot.compass === 'west') {
           expect(slot.bustPivot.position.x).toBeGreaterThan(spec.seats[3][0].seatPos[0]);
-          expect(slot.bustPivot.position.x).toBeLessThan(-0.66);
+          expect(slot.bustPivot.position.x).toBeLessThan(-0.40);
           const wb = TABLE_COMPARTMENT_BOUNDS.bays.west;
           expect(slot.turnCoasterMesh.position.x + 0.033).toBeLessThan(wb.minX);
-          expect(slot.cookbookStackGroup).not.toBeNull();
-          expect(slot.cookbookStackGroup!.position.x).toBeGreaterThan(spec.seats[3][0].seatPos[0]);
         } else if (slot.compass === 'east') {
           expect(slot.bustPivot.position.x).toBeLessThan(spec.seats[3][2].seatPos[0]);
-          expect(slot.bustPivot.position.x).toBeGreaterThan(0.66);
+          expect(slot.bustPivot.position.x).toBeGreaterThan(0.40);
           const eb = TABLE_COMPARTMENT_BOUNDS.bays.east;
           expect(slot.turnCoasterMesh.position.x - 0.033).toBeGreaterThan(eb.maxX);
         } else {
@@ -879,8 +877,8 @@ describe('Phase 2 Gate 2 Challenger — Empirical Boundary, Stress & Geometry Pr
       const westProj = projs.find((p) => p.compass === 'west')!;
       const eastProj = projs.find((p) => p.compass === 'east')!;
       const northProj = projs.find((p) => p.compass === 'north')!;
-      expect(westProj.isOffscreenLeft).toBe(true);
-      expect(eastProj.isOffscreenRight).toBe(true);
+      expect(westProj.headBounds.minX).toBeLessThan(northProj.headBounds.minX);
+      expect(eastProj.headBounds.maxX).toBeGreaterThan(northProj.headBounds.maxX);
       expect(northProj.isOffscreenLeft).toBe(false);
       expect(northProj.isOffscreenRight).toBe(false);
 

@@ -1,0 +1,367 @@
+{
+  "schemaVersion": 3,
+  "id": "golden_retriever",
+  "legacyAlias": "barnaby",
+  "displayName": "Sunny",
+  "title": "Zero Poker Face",
+  "species": "Golden Retriever",
+  "badge": "Friendly",
+  "tier": "starter",
+  "status": "game_ready",
+  "homeWorldId": "park_bench",
+  "accentColor": "#D59C4B",
+  "primaryTell": "pair_bounce",
+  "archetype": "Goofy, Over-Excited & Honest",
+  "pokerArchetype": "Transparent Enthusiast (Welcoming Onboarding Rival)",
+  "files": {
+    "northBase": "./art/characters/golden_retriever/north_base.webp",
+    "northGripCap": "./art/characters/golden_retriever/north_grip_cap.webp",
+    "westSeat": "./art/characters/golden_retriever/west_3q.webp",
+    "westGripCap": "./art/characters/golden_retriever/west_grip_cap.webp",
+    "exprCoreAtlas": "./art/characters/golden_retriever/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/golden_retriever/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/golden_retriever/actions_core_2x2.webp",
+    "actionsDramaAtlas": "./art/characters/golden_retriever/actions_drama_2x2.webp",
+    "avatar": "./art/characters/golden_retriever/avatar.webp"
+  },
+  "atlases": {
+    "sheetSize": [
+      1536,
+      1536
+    ],
+    "cellSize": [
+      768,
+      768
+    ],
+    "stopMotionFps": 11,
+    "expressions": {
+      "idle": {
+        "sheet": "expr_core",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "blink": {
+        "sheet": "expr_core",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "gaze_hand": {
+        "sheet": "expr_core",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "gaze_table": {
+        "sheet": "expr_core",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      },
+      "tell_signature": {
+        "sheet": "expr_react",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "smug_win": {
+        "sheet": "expr_react",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "busted_groan": {
+        "sheet": "expr_react",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "shock_jolt": {
+        "sheet": "expr_react",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "actions": {
+      "reach_draw": {
+        "sheet": "actions_core",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "toss_play": {
+        "sheet": "actions_core",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "poker_peek": {
+        "sheet": "actions_core",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "poker_check": {
+        "sheet": "actions_core",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      },
+      "poker_bet": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "poker_fold": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "tense_clutch": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "win_cheer": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "scaleLock": {
+    "canonicalEyeLineYNorm": 0.2176,
+    "canonicalHeadWidthNorm": 0.4668,
+    "canonicalWaistBaselineYNorm": 0.9893,
+    "maxHeadScaleDriftPct": 15.76,
+    "maxHeadCenterDriftPx": 0.9
+  },
+  "pawSandwich": {
+    "north": {
+      "gripStyle": "bottom_cradle_paws",
+      "cardFanPivotNorm": [
+        0.505,
+        0.882
+      ],
+      "cardWidthNorm": 0.14,
+      "fanSpreadDeg": 40.0,
+      "fanArcRadiusNorm": 0.24,
+      "irregularity": 0.28,
+      "styleNote": "Eager wide fan cradled from the very bottom inside Sunny's two palm-up cupped golden paws"
+    },
+    "west": {
+      "gripStyle": "bottom_cradle_paws",
+      "cardFanPivotNorm": [
+        0.68,
+        0.69
+      ],
+      "cardWidthNorm": 0.146,
+      "fanSpreadDeg": 34.0,
+      "fanArcRadiusNorm": 0.22,
+      "irregularity": 0.28
+    }
+  },
+  "eyeCentersNorm": {
+    "left": [
+      0.465,
+      0.275
+    ],
+    "right": [
+      0.625,
+      0.305
+    ]
+  },
+  "aiProfile": {
+    "paceScale": 0.85,
+    "clubMemoryWindow": 5,
+    "clubForgetProb": 0.1,
+    "ginEarlyMaxKnockDeadwood": 9,
+    "ginLateMaxKnockDeadwood": 10,
+    "faceCardAttachment": 0.6,
+    "pairStubbornness": 0.45,
+    "ginDiscardSafetyWeight": 0.75,
+    "wildEightConservation": 18,
+    "grudgeFactor": 0.1,
+    "gambleAppetite": 0.55,
+    "bluffSavvy": 0.05,
+    "openingTimidityTurns": 1,
+    "oldMaidPickHabit": "center"
+  },
+  "quips": {
+    "ask": "Ooh, ooh\u2014do you have this one?! Wait, don't look at my ears!",
+    "draw": "Go Fish! That's okay, I love picking a mystery card!",
+    "meld": "YES!! Look at that match\u2014best round ever!"
+  },
+  "bundleSizeKb": 2000.9,
+  "fileBytes": {
+    "north_base.webp": 213350,
+    "north_grip_cap.webp": 21310,
+    "west_3q.webp": 121410,
+    "west_grip_cap.webp": 11390,
+    "expr_core_2x2.webp": 418846,
+    "expr_react_2x2.webp": 418354,
+    "actions_core_2x2.webp": 409400,
+    "actions_drama_2x2.webp": 409918,
+    "avatar.webp": 24898
+  },
+  "qa": {
+    "north_base": {
+      "width": 1024,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 52.5,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "north_grip_cap": {
+      "width": 1024,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 1.4,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "west_3q": {
+      "width": 768,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 35.7,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "west_grip_cap": {
+      "width": 768,
+      "height": 1024,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 1.0,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "expr_core_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 52.3,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "expr_react_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 53.3,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "actions_core_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 51.9,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "actions_drama_2x2": {
+      "width": 1536,
+      "height": 1536,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 51.5,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    },
+    "avatar": {
+      "width": 256,
+      "height": 256,
+      "border4pxMaxAlpha": 0,
+      "foregroundCoveragePct": 65.0,
+      "enclosedLargeHoleCount": 0,
+      "pass": true
+    }
+  }
+}

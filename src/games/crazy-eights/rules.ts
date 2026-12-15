@@ -8,6 +8,12 @@ import {
 } from '../../core/catalog';
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Suit } from '../../core/types';
+import {
+  advanceSeedState,
+  createGameRng,
+  dealRoundRobinClockwise,
+  physicalShuffleDeck,
+} from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
 import { getMascotFavoriteSuit, getPersonalityProfile } from '../personalities';
 
@@ -57,7 +63,13 @@ export interface CrazyEightsState {
   pendingDrawCount: number; // > 0 when Draw-2 chain is active in countdown_club
   pendingWildCard?: Card;
   hasDrawnThisTurn?: boolean;
+  knownVoidSuits?: Record<string, Partial<Record<Suit, boolean>>>;
   consecutivePasses: number;
+  recycleCountSinceReduction?: number;
+  minTotalHandCards?: number;
+  turnsSinceProgress?: number;
+  unassistedShedsSinceRecycle?: number;
+  lastRecycledStockSize?: number;
   history: CrazyEightsEvent[];
   undosUsed: number;
   seedState: number;
@@ -89,6 +101,7 @@ export interface CrazyEightsCpuPublicView {
   stockCount: number;
   players: Array<{ id: string; handCount: number; score: number }>;
   publicDiscards: Card[];
+  knownVoidSuits?: Record<string, Partial<Record<Suit, boolean>>>;
 }
 
 export function getCrazyEightsTargetScore(mode: CrazyEightsConfig['targetMode']): number {
@@ -129,23 +142,46 @@ function advanceIndex(idx: number, step: number, count: number): number {
   return (((idx + step) % count) + count) % count;
 }
 
-function replenishStockFromDiscards(state: CrazyEightsState, rng: Prng): void {
-  if (state.stock.length > 0 || state.discardPile.length <= 1) return;
+function getTotalHandCards(state: CrazyEightsState): number {
+  return state.players.reduce((sum, p) => sum + p.hand.length, 0);
+}
+
+function replenishStockFromDiscards(state: CrazyEightsState): boolean {
+  if (state.stock.length > 0 || state.discardPile.length <= 1) return false;
   const top = state.discardPile[state.discardPile.length - 1];
   const under = state.discardPile.slice(0, -1);
-  state.stock = rng.shuffle(under);
+  const rng = createGameRng(
+    state.config.seed,
+    state.handNumber,
+    state.turnNumber,
+    state.history.length,
+    0xc8570c,
+  );
+  state.stock = physicalShuffleDeck(under, rng);
   state.discardPile = [top];
+
+  // Track stock recycles without a strict drop in total hand cards (prevents infinite 4-Eight / rank-suit loops).
+  const totalInHands = getTotalHandCards(state);
+  if (state.minTotalHandCards === undefined) {
+    state.minTotalHandCards = totalInHands;
+  }
+  state.recycleCountSinceReduction = (state.recycleCountSinceReduction ?? 0) + 1;
+  state.lastRecycledStockSize = under.length;
+  if (state.recycleCountSinceReduction === 1) {
+    state.turnsSinceProgress = 0;
+    state.unassistedShedsSinceRecycle = 0;
+  }
+  return true;
 }
 
 function dealHandIntoState(
   config: CrazyEightsConfig,
   existingPlayers: CrazyEightsPlayer[] | null,
   handNumber: number,
-  seed: number,
   humanName: string,
 ): CrazyEightsState {
-  const rng = mulberry32(seed >>> 0);
-  const deck = rng.shuffle(createStandardDeck());
+  const rng = createGameRng(config.seed, handNumber, 0xc80008);
+  const deck = physicalShuffleDeck(createStandardDeck(), rng);
 
   const players: CrazyEightsPlayer[] = existingPlayers
     ? existingPlayers.map((p) => ({ ...p, hand: [] }))
@@ -169,22 +205,39 @@ function dealHandIntoState(
         })),
       ];
 
+  const starterIdx = (handNumber - 1) % players.length;
   const dealPerSeat = players.length === 2 ? 7 : 5;
-  let cursor = 0;
-  for (let r = 0; r < dealPerSeat; r += 1) {
-    for (const p of players) {
-      p.hand.push(deck[cursor]);
-      cursor += 1;
-    }
+  const { hands, remainingStock } = dealRoundRobinClockwise(
+    deck,
+    players.length,
+    dealPerSeat,
+    starterIdx,
+  );
+  for (let i = 0; i < players.length; i += 1) {
+    players[i].hand = hands[i];
   }
 
-  let stock = deck.slice(cursor);
-  // Pick a non-8 starter upcard if available so opening suit is crystal clear
-  let upIdx = stock.findIndex((c) => c.rank !== 8);
-  if (upIdx < 0) upIdx = 0;
-  const upcard = stock.splice(upIdx, 1)[0];
+  // Bicycle verbatim starter-8 burial: pop top card; if it's an 8 and any non-8 exists in stock,
+  // bury it randomly into the middle of stock (never leaving it trapped at stock[0]) and pop next top card.
+  const stock = [...remainingStock];
+  let upcard = stock.pop()!;
+  let buryAttempts = 0;
+  while (upcard.rank === 8 && stock.some((c) => c.rank !== 8)) {
+    buryAttempts += 1;
+    const rawIdx =
+      stock.length <= 1 || buryAttempts > 16
+        ? 0
+        : 1 + rng.nextInt(Math.max(1, stock.length - 1));
+    const insertIdx = Math.max(0, Math.min(stock.length - 1, rawIdx));
+    stock.splice(insertIdx, 0, upcard);
+    upcard = stock.pop()!;
+  }
 
-  const starterIdx = (handNumber - 1) % players.length;
+  const knownVoidSuits: Record<string, Partial<Record<Suit, boolean>>> = {};
+  for (const p of players) {
+    knownVoidSuits[p.id] = {};
+  }
+
   return {
     config,
     handNumber,
@@ -197,7 +250,14 @@ function dealHandIntoState(
     discardPile: [upcard],
     activeSuit: upcard.suit,
     pendingDrawCount: 0,
+    hasDrawnThisTurn: false,
+    knownVoidSuits,
     consecutivePasses: 0,
+    recycleCountSinceReduction: 0,
+    minTotalHandCards: undefined,
+    turnsSinceProgress: 0,
+    unassistedShedsSinceRecycle: 0,
+    lastRecycledStockSize: undefined,
     history: [
       {
         seq: 1,
@@ -209,7 +269,7 @@ function dealHandIntoState(
       },
     ],
     undosUsed: 0,
-    seedState: Math.floor(rng.next() * 0xffffffff) >>> 0,
+    seedState: advanceSeedState(rng.getState(), config.seed, (handNumber ^ 0xc80008) >>> 0),
     headline: `Match ${getSuitSymbol(upcard.suit)} ${upcard.suit.toUpperCase()} or ${getRankLabel(upcard.rank)}s`,
     detail: `${conjugateSubject(players[starterIdx].name, 'lead', 'leads')} Hand ${handNumber}. Wild 8s shift the active suit!`,
   };
@@ -219,8 +279,7 @@ export function createInitialCrazyEightsState(
   config: CrazyEightsConfig,
   humanName = 'You',
 ): CrazyEightsState {
-  const seed = (config.seed ?? Date.now()) >>> 0;
-  return dealHandIntoState(config, null, 1, seed, humanName);
+  return dealHandIntoState(config, null, 1, humanName);
 }
 
 export function toCrazyEightsCpuPublicView(
@@ -246,18 +305,49 @@ export function toCrazyEightsCpuPublicView(
       score: p.score,
     })),
     publicDiscards: state.discardPile.map((c) => ({ ...c })),
+    knownVoidSuits: state.knownVoidSuits ? structuredClone(state.knownVoidSuits) : {},
   };
 }
 
-function pickBestWildSuit(hand: Card[], excludeCardId?: string, mascotId?: MascotId): Suit {
+function pickBestWildSuit(
+  hand: Card[],
+  excludeCardId?: string,
+  mascotId?: MascotId,
+  options?: {
+    nextPlayerVoids?: Partial<Record<Suit, boolean>>;
+    useVoidMemory?: boolean;
+    publicDiscards?: readonly Card[];
+    difficulty?: DifficultyTier;
+  },
+): Suit {
   const suits: Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
   const counts: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  const heldPerSuit: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
   if (mascotId) {
     counts[getMascotFavoriteSuit(mascotId)] += 2.5;
   }
   for (const c of hand) {
     if (c.id === excludeCardId || c.rank === 8) continue;
+    heldPerSuit[c.suit] += 1;
     counts[c.suit] += 10 + getCrazyEightsCardPenalty(c) * 0.25;
+  }
+  if (options?.useVoidMemory && options.nextPlayerVoids) {
+    for (const s of suits) {
+      if (options.nextPlayerVoids[s]) {
+        // Never let a 0-card void suit (+favSuit) outrank a suit we actually hold!
+        counts[s] += heldPerSuit[s] > 0 ? 16 : 4.5;
+      }
+    }
+  }
+  if (options?.difficulty === 'master' && options.publicDiscards) {
+    const seenPerSuit: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+    for (const c of options.publicDiscards) seenPerSuit[c.suit] += 1;
+    for (const c of hand) seenPerSuit[c.suit] += 1;
+    for (const s of suits) {
+      if (heldPerSuit[s] > 0) {
+        counts[s] += seenPerSuit[s] * 0.8;
+      }
+    }
   }
   return suits.reduce((best, s) => (counts[s] > counts[best] ? s : best), 'spades' as Suit);
 }
@@ -281,8 +371,25 @@ export function chooseCrazyEightsCpuAction(
       : { type: 'DRAW', actorId: view.myPlayerId };
   }
 
+  const nonEights = playable.filter((c) => c.rank !== 8);
+  const hasLegalActiveSuitNonEight = nonEights.some((c) => c.suit === view.activeSuit);
+
   if (view.difficulty === 'relaxed') {
-    const pick = playable[rng.nextInt(playable.length)];
+    // Relaxed casual play: simple randomness, ignores voids & countdown traps, never commits Wild-8 same-suit suicide.
+    const safeRelaxed = playable.filter((c) => {
+      if (c.rank !== 8 || !hasLegalActiveSuitNonEight) return true;
+      const chosen = pickBestWildSuit(view.myHand, c.id, view.mascotId);
+      return chosen !== view.activeSuit;
+    });
+    const pool =
+      nonEights.length > 0 && rng.next() < 0.65
+        ? nonEights
+        : safeRelaxed.length > 0
+          ? safeRelaxed
+          : nonEights.length > 0
+            ? nonEights
+            : playable;
+    const pick = pool[rng.nextInt(pool.length)];
     return {
       type: 'PLAY_CARD',
       actorId: view.myPlayerId,
@@ -291,29 +398,83 @@ export function chooseCrazyEightsCpuAction(
     };
   }
 
-  const nonEights = playable.filter((c) => c.rank !== 8);
+  const isMaster = view.difficulty === 'master';
   const myIdx = view.players.findIndex((p) => p.id === view.myPlayerId);
   const nextIdx = advanceIndex(myIdx, view.direction, view.players.length);
-  const nextPlayerLow = view.players[nextIdx].handCount <= 2;
+  const prevIdx = advanceIndex(myIdx, -view.direction, view.players.length);
+  const nextPlayer = view.players[nextIdx];
+  const prevPlayer = view.players[prevIdx];
+  const nextPlayerLow = nextPlayer.handCount <= 2;
+  const nextPlayerVoids = view.knownVoidSuits?.[nextPlayer.id];
+  const useVoidMemory = isMaster || rng.next() < 0.65;
 
-  // Impulsive Mochi allows Wild 8s into the candidate pool when down to <= 1 natural option or to pressure a low neighbor,
-  // rather than wastefully dumping Wild 8s on Turn 1 when holding multiple natural active-suit plays!
+  const wildSuitById = new Map<string, Suit>();
+  for (const c of playable) {
+    if (c.rank === 8) {
+      wildSuitById.set(
+        c.id,
+        pickBestWildSuit(view.myHand, c.id, view.mascotId, {
+          nextPlayerVoids,
+          useVoidMemory,
+          publicDiscards: view.publicDiscards,
+          difficulty: view.difficulty,
+        }),
+      );
+    }
+  }
+
+  // Hard Wild-8 anti-suicide filter: NEVER play a Wild 8 calling the exact same activeSuit when holding a legal non-8 of activeSuit!
+  const safePlayable = playable.filter((c) => {
+    if (c.rank !== 8) return true;
+    if (hasLegalActiveSuitNonEight && wildSuitById.get(c.id) === view.activeSuit) {
+      return false;
+    }
+    return true;
+  });
+
+  const hasOffensiveActionCard =
+    view.mode === 'countdown_club' &&
+    nonEights.some(
+      (n) =>
+        n.rank === 2 ||
+        n.rank === 12 ||
+        (n.rank === 11 &&
+          (view.players.length === 2 ||
+            (nextPlayerLow && (!prevPlayer || prevPlayer.handCount > nextPlayer.handCount)))),
+    );
+
+  // Impulsive characters on Club (low wildEightConservation) may deploy Wild 8s early when down to <= 1 natural play
+  // or pressuring a low neighbor (unless holding an immediate offensive action card), while strictly respecting anti-suicide!
   const allowImpulsiveEight = Boolean(
-    profile && profile.wildEightConservation <= 15 && (nonEights.length <= 1 || nextPlayerLow),
+    !isMaster &&
+      !hasOffensiveActionCard &&
+      profile &&
+      profile.wildEightConservation <= 15 &&
+      (nonEights.length <= 1 || nextPlayerLow),
   );
+  const hasSuitChangingPressureEight =
+    nextPlayerLow &&
+    !hasOffensiveActionCard &&
+    safePlayable.some((c) => c.rank === 8 && wildSuitById.get(c.id) !== view.activeSuit);
+
   const candidates =
-    nonEights.length > 0 &&
-    !allowImpulsiveEight &&
-    !(
-      nextPlayerLow &&
-      playable.some((c) => c.rank === 8 && nonEights.every((n) => n.rank !== 2 && n.rank !== 12))
-    )
+    nonEights.length > 0 && !allowImpulsiveEight && !hasSuitChangingPressureEight
       ? nonEights
-      : playable;
+      : safePlayable.length > 0
+        ? safePlayable
+        : nonEights.length > 0
+          ? nonEights
+          : playable;
 
   const suitCounts: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
   for (const c of view.myHand) {
     if (c.rank !== 8) suitCounts[c.suit] += 1;
+  }
+
+  const seenPerSuit: Record<Suit, number> = { spades: 0, hearts: 0, diamonds: 0, clubs: 0 };
+  if (isMaster) {
+    for (const c of view.publicDiscards) seenPerSuit[c.suit] += 1;
+    for (const c of view.myHand) seenPerSuit[c.suit] += 1;
   }
 
   const wildPenalty = profile ? profile.wildEightConservation : 35;
@@ -323,30 +484,95 @@ export function chooseCrazyEightsCpuAction(
   let bestCard = candidates[0];
   let bestScore = -Infinity;
   for (const c of candidates) {
-    let sc =
-      c.rank === 8
-        ? (nextPlayerLow ? 42 : nonEights.length === 0 ? 55 : 22 - nonEights.length * 6) -
-          wildPenalty * 0.65
-        : getCrazyEightsCardPenalty(c) * 1.2 + suitCounts[c.suit] * suitClusterWeight;
-    if (favSuit && c.suit === favSuit) sc += 1.2;
-    if (profile && profile.pairStubbornness >= 0.8 && c.rank === view.topDiscard.rank) {
-      sc += 5; // Bramwell loves pivoting onto a held rank pair
-    }
-    if (
-      profile &&
-      profile.faceCardAttachment >= 0.75 &&
-      c.rank >= 12 &&
-      c.rank <= 13 &&
-      !(view.mode === 'countdown_club' && c.rank === 12 && nextPlayerLow)
-    ) {
-      sc -= 7; // Barnaby hesitates to dump Queens/Kings early
-    }
-    if (view.mode === 'countdown_club') {
-      if ((c.rank === 2 || c.rank === 12) && nextPlayerLow) sc += 28;
-      else if ((c.rank === 2 || c.rank === 12) && profile && profile.gambleAppetite >= 0.75) {
-        sc += 12; // Rocco/Mochi fire offensive Draw-2s and Queen skips eagerly!
+    let sc: number;
+    if (c.rank === 8) {
+      const chosenSuit = wildSuitById.get(c.id) ?? pickBestWildSuit(view.myHand, c.id, view.mascotId);
+      const changesSuit = chosenSuit !== view.activeSuit;
+      // NEVER add the +42 nextPlayerLow Wild-8 bonus if chosenSuit === view.activeSuit!
+      const baseEight =
+        nextPlayerLow && changesSuit
+          ? 42
+          : nonEights.length === 0
+            ? 55
+            : 22 - nonEights.length * 6;
+      sc = baseEight - wildPenalty * 0.65;
+      if (useVoidMemory && changesSuit && nextPlayerVoids?.[chosenSuit]) {
+        sc += isMaster ? 18 : 11;
       }
-      if (c.rank === 11 && view.players.length === 2) sc += 18; // Plays again in 2P!
+      if (!changesSuit && nonEights.length > 0) {
+        sc -= 40;
+      }
+    } else {
+      sc = getCrazyEightsCardPenalty(c) * 1.2 + suitCounts[c.suit] * suitClusterWeight;
+      if (favSuit && c.suit === favSuit) sc += 1.2;
+      if (profile && profile.pairStubbornness >= 0.8 && c.rank === view.topDiscard.rank) {
+        sc += 5;
+      }
+      if (
+        profile &&
+        profile.faceCardAttachment >= 0.75 &&
+        c.rank >= 12 &&
+        c.rank <= 13 &&
+        !(view.mode === 'countdown_club' && c.rank === 12 && nextPlayerLow)
+      ) {
+        sc -= 7;
+      }
+      if (useVoidMemory && nextPlayerVoids?.[c.suit]) {
+        sc += isMaster ? 18 : 10;
+      }
+      if (isMaster) {
+        // Master card-counting: switching into a heavily depleted suit puts maximum squeeze on a low neighbor.
+        if (nextPlayerLow && c.suit !== view.activeSuit) {
+          sc += seenPerSuit[c.suit] * 0.7;
+        }
+        // Shedding 50-pt/high cards first while avoiding stranding a singleton unless locking a void
+        if (suitCounts[c.suit] === 1 && !nextPlayerVoids?.[c.suit] && getCrazyEightsCardPenalty(c) < 10) {
+          sc -= 2.5;
+        }
+      }
+      if (view.mode === 'countdown_club') {
+        if (c.rank === 2) {
+          if (nextPlayerLow) sc += 28;
+          else if (profile && profile.gambleAppetite >= 0.75) sc += 12;
+          else if (isMaster) sc += 6;
+        } else if (c.rank === 12) {
+          if (view.players.length === 2) {
+            // In 2P Countdown Club, Queen Skip grants an immediate extra turn just like Jack!
+            sc += nextPlayerLow ? 30 : 18;
+            if (
+              isMaster &&
+              view.myHand.some(
+                (h) => h.id !== c.id && (h.suit === c.suit || h.rank === 12 || h.rank === 11),
+              )
+            ) {
+              sc += 10;
+            }
+          } else {
+            if (nextPlayerLow) sc += 28;
+            else if (profile && profile.gambleAppetite >= 0.75) sc += 12;
+          }
+        } else if (c.rank === 11) {
+          if (view.players.length === 2) {
+            sc += nextPlayerLow ? 30 : 18;
+            if (
+              isMaster &&
+              view.myHand.some(
+                (h) => h.id !== c.id && (h.suit === c.suit || h.rank === 11 || h.rank === 12),
+              )
+            ) {
+              sc += 10;
+            }
+          } else if (nextPlayerLow) {
+            // In 3P/4P, Jack Reverse denies the immediate low-card next seat their turn!
+            sc += prevPlayer && prevPlayer.handCount > nextPlayer.handCount ? 26 : 16;
+          } else if (profile && profile.gambleAppetite >= 0.75) {
+            sc += 6;
+          }
+        }
+      }
+      if (!isMaster && candidates.length > 1) {
+        sc += (rng.next() - 0.5) * 3.0;
+      }
     }
     if (sc > bestScore) {
       bestScore = sc;
@@ -359,7 +585,9 @@ export function chooseCrazyEightsCpuAction(
     actorId: view.myPlayerId,
     cardId: bestCard.id,
     chosenSuit:
-      bestCard.rank === 8 ? pickBestWildSuit(view.myHand, bestCard.id, view.mascotId) : undefined,
+      bestCard.rank === 8
+        ? (wildSuitById.get(bestCard.id) ?? pickBestWildSuit(view.myHand, bestCard.id, view.mascotId))
+        : undefined,
   };
 }
 
@@ -369,21 +597,38 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
   reason: string;
 } {
   const human = state.players[0];
+  const nextIdx = advanceIndex(0, state.direction, state.players.length);
+  const nextPlayerVoids = state.knownVoidSuits?.[state.players[nextIdx]?.id ?? ''];
   if (state.phase === 'choosing_wild_suit') {
-    const s = pickBestWildSuit(human.hand);
+    const s = pickBestWildSuit(human.hand, undefined, undefined, {
+      nextPlayerVoids,
+      useVoidMemory: true,
+      publicDiscards: state.discardPile,
+      difficulty: 'master',
+    });
     return {
       recommendedSuit: s,
       reason: `Spin the Brass Compass to ${getSuitSymbol(s)} ${s.toUpperCase()} — your deepest remaining suit!`,
     };
   }
-  const view = toCrazyEightsCpuPublicView(state, human.id);
+  const view: CrazyEightsCpuPublicView = {
+    ...toCrazyEightsCpuPublicView(state, human.id),
+    difficulty: 'master',
+  };
   const act = chooseCrazyEightsCpuAction(view, mulberry32(7));
+  if (act.type === 'PASS_AFTER_DRAW') {
+    return {
+      reason: 'Hold your drawn card and tap Hold & Pass to end your turn.',
+    };
+  }
   if (act.type === 'DRAW') {
     return {
       reason:
         state.pendingDrawCount > 0
           ? `No 2 to deflect — tap the Stock Pile to draw ${state.pendingDrawCount} cards.`
-          : `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw.`,
+          : state.config.mode === 'classic'
+            ? `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw until you find a playable card.`
+            : `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw.`,
     };
   }
   if (act.type === 'PLAY_CARD') {
@@ -404,16 +649,19 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
 }
 
 function scoreFinishedHand(state: CrazyEightsState, winnerIndex: number): void {
+  state.pendingDrawCount = 0;
+  state.hasDrawnThisTurn = false;
   const winner = state.players[winnerIndex];
+  const winnerPenalty = winner.hand.reduce((acc, c) => acc + getCrazyEightsCardPenalty(c), 0);
   let gained = 0;
   for (let i = 0; i < state.players.length; i += 1) {
     if (i === winnerIndex) continue;
-    for (const c of state.players[i].hand) {
-      gained += getCrazyEightsCardPenalty(c);
-    }
+    const oppPenalty = state.players[i].hand.reduce(
+      (acc, c) => acc + getCrazyEightsCardPenalty(c),
+      0,
+    );
+    gained += Math.max(0, oppPenalty - winnerPenalty);
   }
-  // Guarantee at least +10 pts even in a deadlock lowest-hand win
-  if (gained === 0) gained = 10;
   winner.score += gained;
   winner.handsWon += 1;
 
@@ -422,7 +670,9 @@ function scoreFinishedHand(state: CrazyEightsState, winnerIndex: number): void {
   state.phase = isMatch ? 'match_over' : 'hand_over';
   state.headline = isMatch
     ? `${conjugateSubject(winner.name, 'Win', 'Wins')} Crazy Eights (${winner.score} pts)!`
-    : `${conjugateSubject(winner.name, 'Clear', 'Clears')} Hand ${state.handNumber} (+${gained} pts)!`;
+    : winnerPenalty > 0
+      ? `${conjugateSubject(winner.name, 'Win', 'Wins')} Blocked Hand ${state.handNumber} (+${gained} net pts)!`
+      : `${conjugateSubject(winner.name, 'Clear', 'Clears')} Hand ${state.handNumber} (+${gained} pts)!`;
   state.detail = `${conjugateSubject(winner.name, 'reach', 'reaches')} ${winner.score} / ${target} pts.`;
   state.history.push({
     seq: state.history.length + 1,
@@ -434,6 +684,77 @@ function scoreFinishedHand(state: CrazyEightsState, winnerIndex: number): void {
   });
 }
 
+function finishBlockedHand(state: CrazyEightsState, actor: CrazyEightsPlayer): void {
+  // Blocked-hand deadlock scoring: sole lowest penalty wins net difference sum(oppPenalty - winnerPenalty);
+  // tied lowest penalty ends in a 0-pt draw hand (no Seat-0 bias, no fake +10 floor).
+  const penalties = state.players.map((p) =>
+    p.hand.reduce((acc, c) => acc + getCrazyEightsCardPenalty(c), 0),
+  );
+  const minPenalty = Math.min(...penalties);
+  const minIndices = penalties
+    .map((pen, idx) => ({ pen, idx }))
+    .filter((entry) => entry.pen === minPenalty)
+    .map((entry) => entry.idx);
+
+  if (minIndices.length === 1) {
+    scoreFinishedHand(state, minIndices[0]);
+  } else {
+    state.pendingDrawCount = 0;
+    state.hasDrawnThisTurn = false;
+    state.phase = 'hand_over';
+    state.headline = `Hand ${state.handNumber} Blocked — Draw (0 pts)`;
+    state.detail = `Tied at ${minPenalty} penalty pts — no points awarded; deal advances cleanly.`;
+    state.history.push({
+      seq: state.history.length + 1,
+      actorId: actor.id,
+      actorName: actor.name,
+      kind: 'hand_win',
+      count: 0,
+      message: state.headline,
+    });
+  }
+}
+
+function updateProgressAndCheckRecycleStall(
+  state: CrazyEightsState,
+  actor: CrazyEightsPlayer,
+  advanceProgressCounter: boolean,
+): boolean {
+  const totalInHands = getTotalHandCards(state);
+  if (state.minTotalHandCards !== undefined && totalInHands < state.minTotalHandCards) {
+    state.minTotalHandCards = totalInHands;
+    state.recycleCountSinceReduction = 0;
+    state.turnsSinceProgress = 0;
+    state.unassistedShedsSinceRecycle = 0;
+    return false;
+  }
+  const recycles = state.recycleCountSinceReduction ?? 0;
+  if (recycles <= 0) return false;
+  if (advanceProgressCounter) {
+    state.turnsSinceProgress = (state.turnsSinceProgress ?? 0) + 1;
+  }
+  const turnsStalled = state.turnsSinceProgress ?? 0;
+  const unassistedSheds = state.unassistedShedsSinceRecycle ?? 0;
+  const turnStallThreshold = state.players.length * 6;
+  const isTightRecycleLoop = (state.lastRecycledStockSize ?? 52) <= 12;
+
+  // Terminate cleanly once stock recycles repeatedly without any strict drop in total hand cards:
+  // 1. Zero unassisted plays from hand across >= 2 recycles & >= 6 full table rounds (catches BOTH tight & wide draw->play/pass loops);
+  // 2. Tight recycle loops (<= 12 cards recycled back into stock, e.g. 4-Eight / 2-Eight / rank-suit stalls)
+  //    terminate at >= 3 recycles (or >= 2 recycles once stalled >= 6 full table rounds);
+  // 3. Hard ceiling at >= 8 non-progress recycles guarantees termination even on contrived wide-stock Draw-2 cycles
+  //    without false-positiving on active multi-recycle Classic marathons (which shed dozens of cards from hand).
+  const stalledPureRecycleLoop =
+    recycles >= 2 && unassistedSheds === 0 && turnsStalled >= turnStallThreshold;
+  const stalledTightLoop =
+    isTightRecycleLoop && (recycles >= 3 || (recycles >= 2 && turnsStalled >= turnStallThreshold));
+  if (stalledPureRecycleLoop || stalledTightLoop || recycles >= 8) {
+    finishBlockedHand(state, actor);
+    return true;
+  }
+  return false;
+}
+
 function finalizeCardPlay(
   state: CrazyEightsState,
   actorIndex: number,
@@ -441,12 +762,21 @@ function finalizeCardPlay(
   chosenSuit?: Suit,
 ): void {
   const actor = state.players[actorIndex];
+  const wasUnassistedPlay = !state.hasDrawnThisTurn;
   state.activeSuit = card.rank === 8 ? (chosenSuit ?? card.suit) : card.suit;
   state.hasDrawnThisTurn = false;
   state.consecutivePasses = 0;
 
   if (actor.hand.length === 0) {
     scoreFinishedHand(state, actorIndex);
+    return;
+  }
+
+  if (wasUnassistedPlay && (state.recycleCountSinceReduction ?? 0) > 0) {
+    state.unassistedShedsSinceRecycle = (state.unassistedShedsSinceRecycle ?? 0) + 1;
+  }
+
+  if (updateProgressAndCheckRecycleStall(state, actor, true)) {
     return;
   }
 
@@ -492,7 +822,12 @@ export function applyCrazyEightsAction(
   action: CrazyEightsAction,
 ): CrazyEightsState {
   const next = structuredClone(state);
-  const rng = mulberry32(next.seedState || 1);
+  if (!next.knownVoidSuits) {
+    next.knownVoidSuits = {};
+    for (const p of next.players) {
+      next.knownVoidSuits[p.id] = {};
+    }
+  }
 
   if (action.type === 'START_NEXT_HAND') {
     if (next.phase !== 'hand_over') return next;
@@ -500,7 +835,6 @@ export function applyCrazyEightsAction(
       next.config,
       next.players,
       next.handNumber + 1,
-      (next.seedState ^ 0x9e3779b9) >>> 0,
       next.players[0].name,
     );
   }
@@ -523,7 +857,7 @@ export function applyCrazyEightsAction(
       message: `${conjugateSubject(actor.name, 'spin', 'spins')} the Brass Compass to ${getSuitSymbol(action.suit)} ${action.suit}.`,
     });
     finalizeCardPlay(next, actorIndex, wildCard, action.suit);
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc801) >>> 0);
     return next;
   }
 
@@ -536,6 +870,10 @@ export function applyCrazyEightsAction(
 
     actor.hand.splice(idx, 1);
     next.discardPile.push(card);
+    // Clear public void on played suit (strictly public info!)
+    if (next.knownVoidSuits[actor.id]?.[card.suit]) {
+      delete next.knownVoidSuits[actor.id][card.suit];
+    }
     next.history.push({
       seq: next.history.length + 1,
       actorId: actor.id,
@@ -551,12 +889,12 @@ export function applyCrazyEightsAction(
       next.pendingWildCard = card;
       next.headline = 'Spin the Brass Suit-Compass';
       next.detail = 'Tap ♠, ♥, ♦, or ♣ etched on the table medallion to declare the new suit.';
-      next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc802) >>> 0);
       return next;
     }
 
     finalizeCardPlay(next, actorIndex, card, action.chosenSuit ?? card.suit);
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc803) >>> 0);
     return next;
   }
 
@@ -568,12 +906,30 @@ export function applyCrazyEightsAction(
     next.pendingDrawCount = 0;
 
     let drawnCount = 0;
+    let lastDrawnCard: Card | undefined;
     for (let i = 0; i < drawTarget; i += 1) {
-      replenishStockFromDiscards(next, rng);
+      replenishStockFromDiscards(next);
       const c = next.stock.pop();
       if (!c) break;
       actor.hand.push(c);
+      lastDrawnCard = c;
       drawnCount += 1;
+    }
+
+    // Public void tracking (zero peeking!):
+    // - Drawing fresh cards clears stale voids on other suits;
+    // - Drawing/passing without a Draw-2 penalty publicly marks actor void in activeSuit.
+    if (wasPenalty) {
+      if (drawnCount > 0) {
+        next.knownVoidSuits[actor.id] = {};
+      }
+    } else if (drawnCount > 0) {
+      next.knownVoidSuits[actor.id] = { [next.activeSuit]: true };
+    } else {
+      next.knownVoidSuits[actor.id] = {
+        ...(next.knownVoidSuits[actor.id] ?? {}),
+        [next.activeSuit]: true,
+      };
     }
 
     if (drawnCount === 0) {
@@ -586,57 +942,90 @@ export function applyCrazyEightsAction(
         message: `${conjugateSubject(actor.name, 'pass', 'passes')} (stock exhausted).`,
       });
       if (next.consecutivePasses >= next.players.length) {
-        // Rare all-hands deadlock: lowest penalty hand wins cleanly!
-        let bestIdx = 0;
-        let lowest = Infinity;
-        next.players.forEach((p, idx) => {
-          const pen = p.hand.reduce((acc, c) => acc + getCrazyEightsCardPenalty(c), 0);
-          if (pen < lowest) {
-            lowest = pen;
-            bestIdx = idx;
-          }
-        });
-        scoreFinishedHand(next, bestIdx);
+        finishBlockedHand(next, actor);
+        next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc804) >>> 0);
         return next;
       }
-    } else {
-      next.consecutivePasses = 0;
-      next.history.push({
-        seq: next.history.length + 1,
-        actorId: actor.id,
-        actorName: actor.name,
-        kind: 'draw_card',
-        count: drawnCount,
-        message: `${conjugateSubject(actor.name, 'draw', 'draws')} ${drawnCount} card${drawnCount === 1 ? '' : 's'}.`,
-      });
-    }
 
-    // Standard parlor rule: after absorbing a Draw-2 penalty or drawing 1 card when unable/choosing to draw, advance turn cleanly
-    // UNLESS it was a single voluntary draw and the drawn card isn't auto-passed — keeping 1-draw-then-advance (or play if playable on next turn) fast & deadlock-free!
-    if (wasPenalty || drawnCount === 0 || getPlayableCards(next, actor.hand).length === 0) {
       next.hasDrawnThisTurn = false;
       next.activePlayerIndex = advanceIndex(actorIndex, next.direction, next.players.length);
       next.turnNumber += 1;
-      next.headline = wasPenalty
-        ? `${conjugateSubject(actor.name, 'Draw', 'Draws')} ${drawnCount} Cards!`
-        : `${conjugateSubject(actor.name, 'Draw & Pass', 'Draws & Passes')}`;
+      next.headline = `${conjugateSubject(actor.name, 'Pass', 'Passes')} (Stock Empty)`;
       next.detail = `${formatPossessive(next.players[next.activePlayerIndex].name)} turn • Active suit ${getSuitSymbol(next.activeSuit)}.`;
-    } else {
-      // Drawn single card IS playable right away! Actor may play it OR Hold & Pass!
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc805) >>> 0);
+      return next;
+    }
+
+    next.consecutivePasses = 0;
+    next.history.push({
+      seq: next.history.length + 1,
+      actorId: actor.id,
+      actorName: actor.name,
+      kind: 'draw_card',
+      count: drawnCount,
+      message: `${conjugateSubject(actor.name, 'draw', 'draws')} ${drawnCount} card${drawnCount === 1 ? '' : 's'}.`,
+    });
+
+    const newlyDrawnPlayable = Boolean(
+      !wasPenalty && lastDrawnCard && isCrazyEightsCardPlayable(next, lastDrawnCard),
+    );
+
+    if (wasPenalty) {
+      next.hasDrawnThisTurn = false;
+      if (updateProgressAndCheckRecycleStall(next, actor, true)) {
+        next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc806) >>> 0);
+        return next;
+      }
+      next.activePlayerIndex = advanceIndex(actorIndex, next.direction, next.players.length);
+      next.turnNumber += 1;
+      next.headline = `${conjugateSubject(actor.name, 'Draw', 'Draws')} ${drawnCount} Cards!`;
+      next.detail = `${formatPossessive(next.players[next.activePlayerIndex].name)} turn • Active suit ${getSuitSymbol(next.activeSuit)}.`;
+    } else if (newlyDrawnPlayable) {
+      // Drawn card IS playable right away! Actor may play it immediately (or Hold & Pass);
+      // stall check runs on PLAY_CARD / PASS_AFTER_DRAW so the drawer is not penalized with an unplayed drawn card.
       next.hasDrawnThisTurn = true;
       next.headline = `${actor.name} Drew a Playable Card!`;
       next.detail = actor.isHuman
         ? 'Play your matching card now, or choose Hold & Pass to keep it.'
         : `${actor.name} may play the matching card right now.`;
+    } else if (
+      next.config.mode === 'classic' &&
+      (next.stock.length > 0 || next.discardPile.length > 1)
+    ) {
+      // Verbatim Traditional Classic: draw 1-by-1 until drawing a playable card (or stock+discards run out)!
+      next.hasDrawnThisTurn = false;
+      if (updateProgressAndCheckRecycleStall(next, actor, false)) {
+        next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc806) >>> 0);
+        return next;
+      }
+      next.headline = `${conjugateSubject(actor.name, 'Draw', 'Draws')} 1 Card (No Match)`;
+      next.detail = actor.isHuman
+        ? 'Keep drawing from Stock until you pull a playable card.'
+        : `${actor.name} draws again hunting a matching card.`;
+    } else {
+      // Countdown Club / Standard 1-draw-and-pass (or Classic after pulling the very last available card)
+      next.hasDrawnThisTurn = false;
+      if (updateProgressAndCheckRecycleStall(next, actor, true)) {
+        next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc806) >>> 0);
+        return next;
+      }
+      next.activePlayerIndex = advanceIndex(actorIndex, next.direction, next.players.length);
+      next.turnNumber += 1;
+      next.headline = `${conjugateSubject(actor.name, 'Draw & Pass', 'Draws & Passes')}`;
+      next.detail = `${formatPossessive(next.players[next.activePlayerIndex].name)} turn • Active suit ${getSuitSymbol(next.activeSuit)}.`;
     }
 
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc806) >>> 0);
     return next;
   }
 
   if (action.type === 'PASS_AFTER_DRAW') {
     if (next.phase !== 'playing' || !next.hasDrawnThisTurn) return next;
     next.hasDrawnThisTurn = false;
+    next.knownVoidSuits[actor.id] = {
+      ...(next.knownVoidSuits[actor.id] ?? {}),
+      [next.activeSuit]: true,
+    };
     next.history.push({
       seq: next.history.length + 1,
       actorId: actor.id,
@@ -644,11 +1033,15 @@ export function applyCrazyEightsAction(
       kind: 'pass_turn',
       message: `${conjugateSubject(actor.name, 'hold', 'holds')} the drawn card and ${actor.name === 'You' ? 'pass' : 'passes'}.`,
     });
+    if (updateProgressAndCheckRecycleStall(next, actor, true)) {
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc807) >>> 0);
+      return next;
+    }
     next.activePlayerIndex = advanceIndex(actorIndex, next.direction, next.players.length);
     next.turnNumber += 1;
     next.headline = `${conjugateSubject(actor.name, 'Hold & Pass', 'Holds & Passes')}`;
     next.detail = `${formatPossessive(next.players[next.activePlayerIndex].name)} turn • Active suit ${getSuitSymbol(next.activeSuit)}.`;
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc807) >>> 0);
     return next;
   }
 

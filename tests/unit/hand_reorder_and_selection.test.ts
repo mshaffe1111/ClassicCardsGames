@@ -93,7 +93,14 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
     expect(gin.getVisualState().humanHand.map((h) => h.card.id)).toEqual(custom10);
     assertContiguousGroupInvariants(gin.getVisualState().humanHand, 'gin:custom10');
 
-    // Draw 11th card from Stock -> 10 arranged cards stay at exact indices 0..9, new card appends at index 10!
+    // Complete Turn-1 Upcard Pass if active, then draw 11th card from Stock -> 10 arranged cards stay at exact indices 0..9, new card appends at index 10!
+    if (gin.getVisualState().ginFirstUpcardOption?.canPass) {
+      expect(gin.handleGinPassUpcard()).not.toBeNull();
+      while (gin.isCpuTurn() && !gin.isRoundOrMatchOver()) {
+        gin.stepCpuTurn();
+      }
+      expect(gin.getVisualState().humanHand.map((h) => h.card.id)).toEqual(custom10);
+    }
     expect(gin.handlePondClick()).not.toBeNull();
     const afterStockDraw = gin.getVisualState().humanHand.map((h) => h.card.id);
     expect(afterStockDraw).toHaveLength(11);
@@ -378,6 +385,7 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
     );
     const ginInt = (gin as unknown as { ginState: GinRummyState }).ginState;
     ginInt.phase = 'drawing';
+    ginInt.firstUpcardPhase = undefined;
     ginInt.activePlayerIndex = 0;
     if (!ginInt.players[0].hand.some((c) => c.id === 'diamonds-13')) {
       ginInt.players[0].hand[0] = card('diamonds', 13);
@@ -419,19 +427,19 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
 
     expect(gf.setGoFishTarget(gfSt.players[1].id)).toBe(true);
     const askBarnaby = gf.selectHandCard('spades-14');
-    expect(askBarnaby?.actionLabel).toBe('Ask Barnaby for Aces');
+    expect(askBarnaby?.actionLabel).toBe('Ask Gus for Aces');
     expect(gf.getVisualState().selectedCardId).toBe('spades-14');
-    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Barnaby for Aces');
+    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Gus for Aces');
 
     // Arm Call the Hook ×2 -> label reflects Hook wager live
     gf.handlePrimaryCoinClick();
-    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Barnaby for Aces (Hook ×2)');
+    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Gus for Aces (Hook ×2)');
     gf.handlePrimaryCoinClick(); // disarm
-    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Barnaby for Aces');
+    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Gus for Aces');
 
-    // Switch target to Vesper without premature commit -> label updates to "Ask Vesper for Aces"
+    // Switch target to Cleo without premature commit -> label updates to "Ask Cleo for Aces"
     expect(gf.setGoFishTarget(gfSt.players[2].id)).toBe(true);
-    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Vesper for Aces');
+    expect(gf.getVisualState().selectedActionLabel).toBe('Ask Cleo for Aces');
 
     const askRes = gf.commitSelectedCard();
     expect(askRes).not.toBeNull();
@@ -554,8 +562,8 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
     expect(gin.reorderHandCard(ginHand[ginHand.length - 1], 0)).not.toBeNull();
     const cpuTurnPreview = gin.selectHandCard(ginHand[0]);
     expect(cpuTurnPreview?.canCommit).toBe(false);
-    expect(cpuTurnPreview?.actionLabel).toContain('Barnaby’s Turn');
-    expect(cpuTurnPreview?.illegalReason).toContain('Wait for Captain Barnaby');
+    expect(cpuTurnPreview?.actionLabel).toContain('Gus’s Turn');
+    expect(cpuTurnPreview?.illegalReason).toContain('Wait for Gus');
     expect(gin.commitSelectedCard()).toBeNull();
 
     // 6) startNextHand() clears stale custom hand order and stale selectedCardId
@@ -591,9 +599,44 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
     hrt.handleHandCardClick(customBeforePass[2]);
     expect(hrt.handlePassEnvelopeClick()).not.toBeNull();
 
-    // Undo CONFIRM_PASS -> slots 0, 1, 2 MUST be restored at the FRONT [0, 1, 2], NOT pushed to tail [10, 11, 12]!
-    expect(hrt.undo()).toBe(true);
-    expect(hrt.getVisualState().humanHand.map((h) => h.card.id)).toEqual(customBeforePass);
+    // Anti-peek fairness lock: Undo is disabled immediately after sealing Pass-3 so you cannot peek at incoming cards and re-pass!
+    expect(hrt.canUndo()).toBe(false);
+    expect(hrt.undo()).toBe(false);
+
+    // Multi-card adjacent-front-card Undo restoration: Go Fish slamming a 3-card Trio from front slots [0, 1, 2] + Undo restores exact [0, 1, 2] front slots!
+    const gfFront = new MultiGameController(
+      baseConfig({ gameId: 'go_fish', variantId: 'club', opponents: ['barnaby'], interactiveTableMode: true, seed: 888 }),
+      'You',
+    );
+    const gfFrontSt = gfFront.getGoFishAnalyticsPair()!.state;
+    gfFrontSt.activePlayerIndex = 0;
+    gfFrontSt.phase = 'awaiting_ask';
+    gfFrontSt.players[0].hand = [
+      card('spades', 9),
+      card('hearts', 9),
+      card('diamonds', 9),
+      card('clubs', 4),
+      card('spades', 11),
+      card('hearts', 13),
+    ];
+    gfFrontSt.players[1].hand = [card('clubs', 2), card('diamonds', 5)];
+    const customFront6 = [
+      'spades-9',
+      'hearts-9',
+      'diamonds-9',
+      'hearts-13',
+      'clubs-4',
+      'spades-11',
+    ];
+    expect(gfFront.setCustomHandOrder(customFront6)).toEqual(customFront6);
+    expect(gfFront.handleGoFishSlamMeld(9)).not.toBeNull();
+    expect(gfFront.getVisualState().humanHand.map((h) => h.card.id)).toEqual([
+      'hearts-13',
+      'clubs-4',
+      'spades-11',
+    ]);
+    expect(gfFront.undo()).toBe(true);
+    expect(gfFront.getVisualState().humanHand.map((h) => h.card.id)).toEqual(customFront6);
 
     // Also test sequential 2-turn front-card plays + double Undo in Tactical War
     const war = new MultiGameController(
@@ -638,7 +681,7 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
     expect(tapLowest1).not.toBeNull();
     expect(gf.getGoFishAnalyticsPair()!.state.history.length).toBe(historyLenBefore);
     expect(gf.getSelectedCardId()).toBe('clubs-4');
-    expect(gf.getSelectedActionLabel()).toBe('Ask Barnaby for 4s');
+    expect(gf.getSelectedActionLabel()).toBe('Ask Gus for 4s');
 
     // Switch to spades-7, then switch to sibling hearts-7 -> neither switches may auto-fire!
     gf.handleHandCardClick('spades-7');

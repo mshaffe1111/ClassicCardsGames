@@ -181,13 +181,14 @@ export function cloneCpuMemory(memory: CpuMemory): CpuMemory {
 function getMemoryParams(difficulty: DifficultyTier): { windowTurns: number; forgetProb: number } {
   switch (difficulty) {
     case 'relaxed':
-      return { windowTurns: 3, forgetProb: 0.35 };
+      return { windowTurns: 2, forgetProb: 0.42 };
     case 'club':
-      // Sharp, genuinely competitive club rival: crisp 7-turn public memory with zero sloppy forgetting
-      return { windowTurns: 7, forgetProb: 0 };
+      // Human-like club player: bounded recall with modest forgetting
+      return { windowTurns: 5, forgetProb: 0.08 };
     case 'master':
     default:
-      return { windowTurns: 9999, forgetProb: 0 };
+      // Disciplined honest card-counter: 10-turn recall with minimal slip
+      return { windowTurns: 10, forgetProb: 0.02 };
   }
 }
 
@@ -233,20 +234,39 @@ export function updateCpuMemory(
   const baseMemParams = getMemoryParams(next.difficulty);
   const windowTurns =
     next.difficulty === 'club' && memProfile
-      ? Math.max(5, memProfile.clubMemoryWindow)
+      ? Math.max(3, Math.min(7, memProfile.clubMemoryWindow))
       : baseMemParams.windowTurns;
   const forgetProb =
     next.difficulty === 'club' && memProfile
-      ? Math.min(0.06, memProfile.clubForgetProb)
+      ? Math.max(0.04, Math.min(0.25, memProfile.clubForgetProb))
       : baseMemParams.forgetProb;
 
   for (const ev of view.recentHistory) {
     if (ev.seq <= next.lastSeenSeq) continue;
     next.lastSeenSeq = ev.seq;
 
-    const shouldForget = rng ? rng.next() < forgetProb : false;
-
     if (ev.kind === 'ask_hit' && ev.rank && ev.targetId) {
+      // Always apply public belief invalidations BEFORE rolling shouldForget!
+      if (next.certainRanks[ev.targetId]) {
+        delete next.certainRanks[ev.targetId][ev.rank];
+      }
+      next.eliminatedRanks[ev.targetId] ??= {};
+      next.eliminatedRanks[ev.targetId][ev.rank] = ev.turnNumber;
+      next.drawsSinceElimination ??= {};
+      next.drawsSinceElimination[ev.targetId] ??= {};
+      next.drawsSinceElimination[ev.targetId][ev.rank] = 0;
+
+      if (next.eliminatedRanks[ev.actorId]) {
+        delete next.eliminatedRanks[ev.actorId][ev.rank];
+      }
+      if (next.drawsSinceElimination?.[ev.actorId]) {
+        delete next.drawsSinceElimination[ev.actorId][ev.rank];
+      }
+
+      if (ev.replaySnapshot.handSizes[ev.targetId] === 0) {
+        next.certainRanks[ev.targetId] = {};
+      }
+      const shouldForget = rng ? rng.next() < forgetProb : false;
       if (!shouldForget) {
         next.certainRanks[ev.actorId] ??= {};
         next.certainRanks[ev.actorId][ev.rank] = {
@@ -254,22 +274,26 @@ export function updateCpuMemory(
           turnObserved: ev.turnNumber,
           confidence: 0.95,
         };
-        if (next.eliminatedRanks[ev.actorId]) {
-          delete next.eliminatedRanks[ev.actorId][ev.rank];
-        }
-        if (next.drawsSinceElimination?.[ev.actorId]) {
-          delete next.drawsSinceElimination[ev.actorId][ev.rank];
-        }
-        next.eliminatedRanks[ev.targetId] ??= {};
-        next.eliminatedRanks[ev.targetId][ev.rank] = ev.turnNumber;
-        next.drawsSinceElimination ??= {};
-        next.drawsSinceElimination[ev.targetId] ??= {};
-        next.drawsSinceElimination[ev.targetId][ev.rank] = 0;
-        if (next.certainRanks[ev.targetId]) {
-          delete next.certainRanks[ev.targetId][ev.rank];
-        }
       }
     } else if (ev.kind === 'ask_miss' && ev.rank && ev.targetId) {
+      // Always apply public belief invalidations BEFORE rolling shouldForget!
+      if (next.certainRanks[ev.targetId]) {
+        delete next.certainRanks[ev.targetId][ev.rank];
+      }
+      next.eliminatedRanks[ev.targetId] ??= {};
+      next.eliminatedRanks[ev.targetId][ev.rank] = ev.turnNumber;
+      next.drawsSinceElimination ??= {};
+      next.drawsSinceElimination[ev.targetId] ??= {};
+      next.drawsSinceElimination[ev.targetId][ev.rank] = 0;
+
+      if (next.eliminatedRanks[ev.actorId]) {
+        delete next.eliminatedRanks[ev.actorId][ev.rank];
+      }
+      if (next.drawsSinceElimination?.[ev.actorId]) {
+        delete next.drawsSinceElimination[ev.actorId][ev.rank];
+      }
+
+      const shouldForget = rng ? rng.next() < forgetProb : false;
       if (!shouldForget) {
         next.certainRanks[ev.actorId] ??= {};
         next.certainRanks[ev.actorId][ev.rank] = {
@@ -277,45 +301,34 @@ export function updateCpuMemory(
           turnObserved: ev.turnNumber,
           confidence: 0.92,
         };
-        if (next.eliminatedRanks[ev.actorId]) {
-          delete next.eliminatedRanks[ev.actorId][ev.rank];
-        }
-        if (next.drawsSinceElimination?.[ev.actorId]) {
-          delete next.drawsSinceElimination[ev.actorId][ev.rank];
-        }
-        next.eliminatedRanks[ev.targetId] ??= {};
-        next.eliminatedRanks[ev.targetId][ev.rank] = ev.turnNumber;
-        next.drawsSinceElimination ??= {};
-        next.drawsSinceElimination[ev.targetId] ??= {};
-        next.drawsSinceElimination[ev.targetId][ev.rank] = 0;
-        if (next.certainRanks[ev.targetId]) {
-          delete next.certainRanks[ev.targetId][ev.rank];
-        }
       }
     } else if (ev.kind === 'fish_draw' || ev.kind === 'refill') {
-      // Keep positive turnObserved intact so cutoffTurn pruning NEVER deletes recent eliminations!
-      // Instead, track exact hidden cards drawn since elimination in drawsSinceElimination.
+      const drawnCnt = Math.max(1, ev.cardsCount ?? 1);
+      if (ev.kind === 'refill') {
+        // Hand reached 0 cards before refilling, so prior held-rank beliefs are completely invalidated!
+        next.certainRanks[ev.actorId] = {};
+      }
       const elimMap = next.eliminatedRanks[ev.actorId];
       if (elimMap) {
-        const drawnCnt = Math.max(1, ev.cardsCount ?? 1);
-        if (ev.kind === 'refill' && drawnCnt >= 4) {
-          next.eliminatedRanks[ev.actorId] = {};
-          if (next.drawsSinceElimination) {
-            next.drawsSinceElimination[ev.actorId] = {};
-          }
-        } else {
-          next.drawsSinceElimination ??= {};
-          next.drawsSinceElimination[ev.actorId] ??= {};
-          const drawMap = next.drawsSinceElimination[ev.actorId];
-          for (const rk of Object.keys(elimMap)) {
-            const r = Number(rk) as Rank;
-            if (elimMap[r] !== undefined) {
-              drawMap[r] = (drawMap[r] ?? 0) + drawnCnt;
-            }
+        next.drawsSinceElimination ??= {};
+        next.drawsSinceElimination[ev.actorId] ??= {};
+        const drawMap = next.drawsSinceElimination[ev.actorId];
+        for (const rk of Object.keys(elimMap)) {
+          const r = Number(rk) as Rank;
+          if (elimMap[r] !== undefined) {
+            drawMap[r] = (drawMap[r] ?? 0) + drawnCnt;
           }
         }
       }
     } else if (ev.kind === 'fished_wish' && ev.rank) {
+      // Always invalidate elimination BEFORE rolling shouldForget!
+      if (next.eliminatedRanks[ev.actorId]) {
+        delete next.eliminatedRanks[ev.actorId][ev.rank];
+      }
+      if (next.drawsSinceElimination?.[ev.actorId]) {
+        delete next.drawsSinceElimination[ev.actorId][ev.rank];
+      }
+      const shouldForget = rng ? rng.next() < forgetProb : false;
       if (!shouldForget) {
         next.certainRanks[ev.actorId] ??= {};
         next.certainRanks[ev.actorId][ev.rank] = {
@@ -324,10 +337,24 @@ export function updateCpuMemory(
           confidence: 0.98,
         };
       }
-    } else if (ev.kind === 'trio_meld' || ev.kind === 'book_meld' || ev.kind === 'cap_fourth') {
+    } else if (ev.kind === 'trio_meld') {
+      // Only clear the melder's belief — another player may still hold the 4th card!
+      if (ev.replaySnapshot.handSizes[ev.actorId] === 0) {
+        next.certainRanks[ev.actorId] = {};
+      } else if (ev.rank && next.certainRanks[ev.actorId]) {
+        delete next.certainRanks[ev.actorId][ev.rank];
+      }
+    } else if (ev.kind === 'book_meld' || ev.kind === 'cap_fourth') {
+      if (ev.replaySnapshot.handSizes[ev.actorId] === 0) {
+        next.certainRanks[ev.actorId] = {};
+      }
       if (ev.rank) {
         for (const pid of Object.keys(next.certainRanks)) {
           delete next.certainRanks[pid]?.[ev.rank];
+        }
+        for (const pid of Object.keys(next.eliminatedRanks)) {
+          delete next.eliminatedRanks[pid]?.[ev.rank];
+          delete next.drawsSinceElimination?.[pid]?.[ev.rank];
         }
       }
     }
@@ -349,12 +376,17 @@ export function updateCpuMemory(
       }
     }
   }
+  const zeroDrawCutoff = view.turnNumber - Math.max(windowTurns + 4, 10);
   for (const pid of Object.keys(next.eliminatedRanks)) {
     const map = next.eliminatedRanks[pid];
     for (const rankKey of Object.keys(map)) {
       const r = Number(rankKey) as Rank;
       const turn = map[r];
-      if (turn === undefined || Math.abs(turn) < cutoffTurn) {
+      const drawsSince =
+        next.drawsSinceElimination?.[pid]?.[r] ??
+        (turn !== undefined && turn < 0 ? 1 : 0);
+      const effectiveCutoff = drawsSince === 0 ? zeroDrawCutoff : cutoffTurn;
+      if (turn === undefined || Math.abs(turn) < effectiveCutoff) {
         delete map[r];
         delete next.drawsSinceElimination?.[pid]?.[r];
       }
@@ -450,81 +482,114 @@ export function evaluatePublicAskCandidates(
   for (const rank of myRanks) {
     const myCount = countInMyHand.get(rank) ?? 1;
     const meldedCount = meldedByRank.get(rank) ?? 0;
-    const unknownOfRank = Math.max(0, 4 - myCount - meldedCount);
+    const rawUnknownOfRank = Math.max(0, 4 - myCount - meldedCount);
+    // Never ask for an impossible rank where all 4 copies are already melded or held in own hand!
+    if (rawUnknownOfRank === 0) continue;
 
     for (const target of opponents) {
+      // Subtract other opponents' publicly known holdings from unknown copies in 3P+
+      let otherOpponentsCertainCount = 0;
+      for (const opp of opponents) {
+        if (opp.id !== target.id && memory.certainRanks[opp.id]?.[rank]) {
+          otherOpponentsCertainCount += 1;
+        }
+      }
+      const unknownOfRank = Math.max(0, rawUnknownOfRank - otherOpponentsCertainCount);
+
       let hitProb = 0;
       let reason = '';
 
-      if (unknownOfRank === 0) {
-        hitProb = 0;
-        reason = `All 4 ${getRankPluralLabel(rank)} are already accounted for.`;
-      } else {
-        const certain = memory.certainRanks[target.id]?.[rank];
-        const eliminatedTurn = memory.eliminatedRanks[target.id]?.[rank];
-        const rawDrawsSince = memory.drawsSinceElimination?.[target.id]?.[rank];
-        const drawsSince =
-          rawDrawsSince !== undefined
-            ? rawDrawsSince
-            : eliminatedTurn !== undefined && eliminatedTurn < 0
-              ? 1
-              : 0;
+      const certain = memory.certainRanks[target.id]?.[rank];
+      const eliminatedTurn = memory.eliminatedRanks[target.id]?.[rank];
+      const rawDrawsSince = memory.drawsSinceElimination?.[target.id]?.[rank];
+      const drawsSince =
+        rawDrawsSince !== undefined
+          ? rawDrawsSince
+          : eliminatedTurn !== undefined && eliminatedTurn < 0
+            ? 1
+            : 0;
 
-        if (certain && memory.difficulty !== 'relaxed') {
-          hitProb = Math.min(0.98, 0.80 + 0.18 * certain.confidence);
-          reason = `${target.name} recently revealed holding ${getRankPluralLabel(rank)}.`;
-        } else if (certain && memory.difficulty === 'relaxed') {
-          hitProb = 0.74;
-          reason = `${target.name} recently asked for ${getRankPluralLabel(rank)}.`;
-        } else if (eliminatedTurn !== undefined && drawsSince === 0) {
-          // Strict elimination: target had zero of this rank and has NOT drawn from the Pond since!
-          hitProb = 0.01;
-          reason = `${target.name} just confirmed holding zero ${getRankPluralLabel(rank)}.`;
-        } else {
-          // Exact hypergeometric over Pond + non-strictly-eliminated opponent hands
-          let poolSize = view.pondCount;
-          for (const opp of opponents) {
-            const oppElim = memory.eliminatedRanks[opp.id]?.[rank];
-            const oppDraws =
-              memory.drawsSinceElimination?.[opp.id]?.[rank] ??
-              (oppElim !== undefined && oppElim < 0 ? 1 : 0);
-            if (oppElim === undefined) {
-              poolSize += opp.handCount;
-            } else if (oppDraws > 0) {
-              poolSize += Math.min(opp.handCount, oppDraws);
-            }
+      if (certain && memory.difficulty === 'master') {
+        hitProb = Math.min(0.98, 0.80 + 0.18 * certain.confidence);
+        reason = `${target.name} recently revealed holding ${getRankPluralLabel(rank)}.`;
+      } else if (certain && memory.difficulty === 'club') {
+        const ageTurns = Math.max(0, view.turnNumber - certain.turnObserved);
+        hitProb = Math.max(0.55, 0.92 - ageTurns * 0.06);
+        reason = `${target.name} recently revealed holding ${getRankPluralLabel(rank)}.`;
+      } else if (certain && memory.difficulty === 'relaxed') {
+        hitProb = 0.68;
+        reason = `${target.name} recently asked for ${getRankPluralLabel(rank)}.`;
+      } else if (unknownOfRank === 0) {
+        hitProb = 0.02;
+        reason = `Other rivals already account for the remaining ${getRankPluralLabel(rank)}.`;
+      } else if (eliminatedTurn !== undefined && drawsSince === 0) {
+        // Strict elimination: target had zero of this rank and has NOT drawn from the Pond since!
+        hitProb = 0.01;
+        reason = `${target.name} just confirmed holding zero ${getRankPluralLabel(rank)}.`;
+      } else {
+        // Exact hypergeometric over Pond + non-strictly-eliminated opponent hands
+        const targetEligible =
+          eliminatedTurn === undefined
+            ? target.handCount
+            : Math.min(target.handCount, drawsSince);
+        let otherOpponentsPool = 0;
+        for (const opp of opponents) {
+          if (opp.id === target.id) continue;
+          const oppKnownSlot = memory.certainRanks[opp.id]?.[rank] ? 1 : 0;
+          const oppUnknownCards = Math.max(0, opp.handCount - oppKnownSlot);
+          const oppElim = memory.eliminatedRanks[opp.id]?.[rank];
+          const oppDraws =
+            memory.drawsSinceElimination?.[opp.id]?.[rank] ??
+            (oppElim !== undefined && oppElim < 0 ? 1 : 0);
+          if (oppElim === undefined) {
+            otherOpponentsPool += oppUnknownCards;
+          } else if (oppDraws > 0) {
+            otherOpponentsPool += Math.min(oppUnknownCards, oppDraws);
           }
+        }
+        const poolSize = view.pondCount + targetEligible + otherOpponentsPool;
+
+        if (view.pondCount === 0 && otherOpponentsPool === 0 && targetEligible > 0) {
+          // Strict empty-pond endgame deduction gated cleanly by tier (OFF for relaxed!)
+          if (memory.difficulty === 'master') {
+            hitProb = 0.95;
+          } else if (memory.difficulty === 'club') {
+            hitProb = 0.74;
+          } else {
+            hitProb = Math.max(
+              0.15,
+              Math.min(0.45, hypergeometricHitProb(targetEligible + 5, unknownOfRank, targetEligible)),
+            );
+          }
+        } else {
           if (eliminatedTurn !== undefined && drawsSince > 0) {
             // Softened elimination: target missed before, then drew `drawsSince` card(s) from Pond -> realistic small draw-hit chance
             hitProb = hypergeometricHitProb(
-              Math.max(drawsSince, poolSize),
+              Math.max(targetEligible, poolSize),
               unknownOfRank,
-              Math.min(target.handCount, drawsSince),
+              targetEligible,
             );
             hitProb = Math.max(0.02, Math.min(0.32, hitProb));
           } else {
             hitProb = hypergeometricHitProb(
-              Math.max(target.handCount, poolSize),
+              Math.max(targetEligible, poolSize),
               unknownOfRank,
-              target.handCount,
+              targetEligible,
             );
           }
-          // Exact full-certainty endgame deduction when Pond is empty and only this opponent can hold the unknown card(s)!
-          if (view.pondCount === 0 && poolSize <= target.handCount && unknownOfRank > 0) {
-            hitProb = 0.99;
-          } else if (
+          if (
             memory.difficulty !== 'relaxed' &&
             memory.recentTellTurns[target.id] !== undefined &&
             view.turnNumber - memory.recentTellTurns[target.id] <= 2
           ) {
             hitProb = Math.min(0.92, hitProb + 0.06);
           }
-          hitProb = Math.max(0.02, Math.min(0.99, hitProb));
-          reason =
-            myCount >= 2
-              ? `Completes a ${isClub ? 'Trio' : 'pair'} of ${getRankPluralLabel(rank)} (${Math.round(hitProb * 100)}% est. hit).`
-              : `${Math.round(hitProb * 100)}% public odds ${target.name} holds ${getRankWithArticle(rank)}.`;
+          hitProb = Math.max(0.02, Math.min(0.95, hitProb));
         }
+        reason =
+          myCount >= 2
+            ? `Completes a ${isClub ? 'Trio' : 'pair'} of ${getRankPluralLabel(rank)} (${Math.round(hitProb * 100)}% est. hit).`
+            : `${Math.round(hitProb * 100)}% public odds ${target.name} holds ${getRankWithArticle(rank)}.`;
       }
 
       const cardPt = getCardPointValue(rank);
@@ -599,17 +664,19 @@ export function evaluatePublicAskCandidates(
       const hookDelta = isClub ? hitProb * 20 - (1 - hitProb) * 20 : 0;
       const hookExpectedPoints = expectedPoints + hookDelta;
 
-      let baseThreshold = 0.59;
-      if (memory.difficulty === 'master') baseThreshold = 0.55;
-      else if (memory.difficulty === 'club') baseThreshold = 0.59;
+      let baseThreshold = 0.78;
+      if (memory.difficulty === 'master') baseThreshold = 0.68;
+      else if (memory.difficulty === 'club') baseThreshold = 0.78;
       else baseThreshold = 0.99;
 
       const mascotBias = myMascot?.hookThresholdBias ?? 0;
       const appetiteShift = profile ? (0.5 - profile.gambleAppetite) * 0.11 : 0;
+      const minClamp = memory.difficulty === 'master' ? 0.58 : 0.68;
+      const maxClamp = memory.difficulty === 'master' ? 0.88 : 0.92;
       const shouldCallHook =
         isClub &&
         memory.difficulty !== 'relaxed' &&
-        hitProb >= Math.max(0.51, Math.min(0.76, baseThreshold + mascotBias + appetiteShift));
+        hitProb >= Math.max(minClamp, Math.min(maxClamp, baseThreshold + mascotBias + appetiteShift));
 
       candidates.push({
         targetId: target.id,
@@ -670,15 +737,29 @@ export function chooseCpuAction(
     if (view.pondCount > 0) {
       return { type: 'DRAW_POND', actorId: view.myPlayerId };
     }
-    const fallbackTarget = view.players.find((p) => p.id !== view.myPlayerId);
-    const fallbackRank = view.myHand[0]?.rank ?? 14;
-    return {
-      type: 'ASK',
-      actorId: view.myPlayerId,
-      targetId: fallbackTarget?.id ?? 'human',
-      rank: fallbackRank,
-      callHook: false,
-    };
+    const fallbackTarget = view.players.find((p) => p.id !== view.myPlayerId && p.handCount > 0);
+    if (fallbackTarget && view.myHand.length > 0) {
+      const rankCounts = new Map<Rank, number>();
+      for (const c of view.myHand) {
+        rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+      }
+      const legalCard = view.myHand.find((c) => (rankCounts.get(c.rank) ?? 0) < 4);
+      if (!legalCard) {
+        return {
+          type: 'SLAM_MELD',
+          actorId: view.myPlayerId,
+          rank: view.myHand[0].rank,
+        };
+      }
+      return {
+        type: 'ASK',
+        actorId: view.myPlayerId,
+        targetId: fallbackTarget.id,
+        rank: legalCard.rank,
+        callHook: false,
+      };
+    }
+    return { type: 'DRAW_POND', actorId: view.myPlayerId };
   }
 
   const me = view.players.find((p) => p.id === view.myPlayerId);
@@ -686,7 +767,7 @@ export function chooseCpuAction(
 
   let chosen = candidates[0];
   if (memory.difficulty === 'relaxed' && candidates.length > 1) {
-    const pool = candidates.slice(0, Math.min(3, candidates.length));
+    const pool = candidates.slice(0, Math.min(4, candidates.length));
     chosen = pool[rng.nextInt(pool.length)];
   } else if (memory.difficulty === 'club' && candidates.length > 1) {
     const spread = Math.abs(candidates[0].expectedPoints - candidates[1].expectedPoints);
@@ -792,11 +873,22 @@ export function computeMoveHint(state: GameState, playerId: string = 'human'): M
 }
 
 /**
+ * Rebuilds public-info memory for a given player up to `state.history` at a specified difficulty tier.
+ */
+export function buildPublicMemoryForState(
+  state: GameState,
+  playerId: string,
+  difficulty: DifficultyTier = state.config.difficulty,
+): CpuMemory {
+  const view = toCpuPublicView(state, playerId);
+  return updateCpuMemory(createCpuMemory(playerId, difficulty, state.handNumber), view);
+}
+
+/**
  * Rebuilds Master public-info memory for a given player up to `state.history` for move grading.
  */
 export function buildMasterPublicMemoryForState(state: GameState, playerId: string): CpuMemory {
-  const view = toCpuPublicView(state, playerId);
-  return updateCpuMemory(createCpuMemory(playerId, 'master', state.handNumber), view);
+  return buildPublicMemoryForState(state, playerId, 'master');
 }
 
 /**

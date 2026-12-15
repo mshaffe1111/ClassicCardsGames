@@ -1,0 +1,38 @@
+{
+  "id": "edo_ukiyoe_woodblock",
+  "index": 6,
+  "name": "Edo Ukiyo-e Woodblock",
+  "tagline": "Carved cedar woodgrain mulberry paper, Prussian blue waves, vermilion hanko & Kabuki courts.",
+  "indexStyle": "ukiyoe_brush",
+  "borderlessBack": false,
+  "stockBg": "#F1E6CE",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "cedar_woodblock",
+  "suitInks": {
+    "spades": "#163557",
+    "hearts": "#C73422",
+    "diamonds": "#C73422",
+    "clubs": "#163557"
+  },
+  "fourColorInks": {
+    "spades": "#163557",
+    "hearts": "#C73422",
+    "diamonds": "#25679E",
+    "clubs": "#246949"
+  },
+  "atlas": {
+    "path": "art/decks_v3/edo_ukiyoe_woodblock/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 1786.9
+  }
+}

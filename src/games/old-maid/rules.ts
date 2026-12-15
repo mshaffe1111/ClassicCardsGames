@@ -7,8 +7,14 @@ import {
   getSuitSymbol,
   isSecondPersonSubject,
 } from '../../core/catalog';
-import { mulberry32, type Prng } from '../../core/rng';
+import type { Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Rank, TellKind } from '../../core/types';
+import {
+  advanceSeedState,
+  createGameRng,
+  dealEntireDeckClockwise,
+  physicalShuffleDeck,
+} from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
 import { getPersonalityProfile } from '../personalities';
 
@@ -38,6 +44,7 @@ export interface OldMaidPlayer {
   mascotId?: MascotId;
   hand: Card[];
   score: number;
+  safeWins?: number; // Number of hands survived safely (used in multi-hand Classic mode)
   pairsCount: number;
   isSafe: boolean;
   safeOrder?: number; // 1 = first safe (+15), 2 = second safe (+10)...
@@ -67,10 +74,14 @@ export interface OldMaidState {
   turnNumber: number;
   phase: 'playing' | 'hand_over' | 'match_over';
   activePlayerIndex: number;
+  firstHandStarter?: number;
   players: OldMaidPlayer[];
   pairStacks: OldMaidPairStack[];
   safeFinishCount: number;
   oldMaidLoserId?: string;
+  winnerId?: string;
+  initialDealtPairsPending?: boolean;
+  awaitingManualPairAfterPick?: boolean;
   donorTell?: OldMaidDonorTell;
   humanJuttedCardId?: string;
   history: OldMaidEvent[];
@@ -111,12 +122,28 @@ export function createOldMaidDeck51(): Card[] {
 }
 
 /**
- * Finds all pairable card pairs currently held in a hand (excluding the unpairable Q♠ Old Maid).
+ * Returns true iff `card` is strictly unpairable under the active mode.
+ * - In `'tell_hunter'`: `Q♠` (`spades-12`) is the marked unpairable Old Maid card so tells consistently track `Q♠`.
+ * - In `'classic'`: ANY two of the 3 Queens (`Q♠`, `Q♥`, `Q♦`) pair cleanly, leaving whichever odd Queen remains!
  */
-export function getHoldableOldMaidPairs(hand: readonly Card[]): Array<[Card, Card]> {
+export function isCardUnpairableOldMaid(
+  card: Card,
+  mode: OldMaidMode = 'tell_hunter',
+): boolean {
+  return mode === 'tell_hunter' && card.id === OLD_MAID_CARD_ID;
+}
+
+/**
+ * Finds all pairable card pairs currently held in a hand.
+ * Defaults to `'tell_hunter'` for backward compatibility; pass `state.config.mode` internally.
+ */
+export function getHoldableOldMaidPairs(
+  hand: readonly Card[],
+  mode: OldMaidMode = 'tell_hunter',
+): Array<[Card, Card]> {
   const byRank = new Map<Rank, Card[]>();
   for (const c of hand) {
-    if (c.id === OLD_MAID_CARD_ID) continue;
+    if (isCardUnpairableOldMaid(c, mode)) continue;
     const arr = byRank.get(c.rank) ?? [];
     arr.push(c);
     byRank.set(c.rank, arr);
@@ -135,17 +162,11 @@ function purgePairsFromHand(
   pairStacks: OldMaidPairStack[],
   handNumber: number,
   awardLivePoints: boolean,
+  mode: OldMaidMode = 'tell_hunter',
 ): OldMaidPairStack[] {
   const byRank = new Map<Rank, Card[]>();
   for (const c of player.hand) {
-    // Notice: clubs-12 was removed, so if a player holds spades-12 AND hearts-12 + diamonds-12 (3 Queens),
-    // always pair off the red Queens first OR keep spades-12 unpairable? Wait: in classic 51-card Old Maid, ANY two Queens pair off leaving 1 odd Queen!
-    //Wait: if hearts-12 pairs with spades-12, then diamonds-12 becomes the lone unpairable Queen!
-    // To ensure spades-12 (the iconic Queen of Spades!) is ALWAYS the exact unpairable Old Maid card (so `Q♠` tell logic & lore are completely consistent!),
-    // we pair `hearts-12` with `diamonds-12` whenever both exist, and NEVER pair `spades-12`!
-    // Let's check the math: 51 cards = 12 complete 4-card ranks (24 pairs) + 2 red Queens (`hearts-12`, `diamonds-12` = 1 pair) + 1 unpairable `spades-12` = 25 pairs + `Q♠` = 51 cards!
-    // By making `spades-12` strictly unpairable (the true Old Maid!) and pairing `hearts-12` + `diamonds-12`, `spades-12` is GUARANTEED across all games to be the exact final Old Maid card!
-    if (c.id === OLD_MAID_CARD_ID) continue;
+    if (isCardUnpairableOldMaid(c, mode)) continue;
     const bucket = byRank.get(c.rank) ?? [];
     bucket.push(c);
     byRank.set(c.rank, bucket);
@@ -153,6 +174,7 @@ function purgePairsFromHand(
 
   const created: OldMaidPairStack[] = [];
   const pairedIds = new Set<string>();
+  const scorePerPair = awardLivePoints && mode === 'tell_hunter' ? 5 : 0;
 
   for (const [rank, cards] of byRank.entries()) {
     while (cards.length >= 2) {
@@ -168,8 +190,8 @@ function purgePairsFromHand(
       };
       created.push(st);
       player.pairsCount += 1;
-      if (awardLivePoints) {
-        player.score += 5;
+      if (scorePerPair > 0) {
+        player.score += scorePerPair;
       }
     }
   }
@@ -181,10 +203,14 @@ function purgePairsFromHand(
   return created;
 }
 
+/**
+ * Verbatim Bicycle/Hoyle Old Maid: active player draws from their RIGHT neighbor (counter-clockwise),
+ * pairs off, and passes turn clockwise (offering their hand to their LEFT neighbor).
+ */
 export function getDonorIndex(players: readonly OldMaidPlayer[], activeIndex: number): number {
   const n = players.length;
   for (let offset = 1; offset < n; offset += 1) {
-    const idx = (activeIndex + offset) % n;
+    const idx = ((activeIndex - offset) % n + n) % n;
     if (players[idx].hand.length > 0) return idx;
   }
   return -1;
@@ -211,8 +237,19 @@ function refreshDonorTell(state: OldMaidState, rng: Prng): void {
   if (maidSlot < 0) return;
 
   const mascot = getMascotDef(donor.mascotId);
-  const canBluff = state.config.difficulty === 'master' && mascot.canBluffAtMaster;
-  const isBluff = canBluff && rng.next() < 0.35;
+  const donorProfile = getPersonalityProfile(donor.mascotId);
+  // Realistic poker-face tell emission: expressive rivals (~55–75%), stoic rivals (~30–40%)
+  const savvy = Math.max(0, Math.min(1, donorProfile?.bluffSavvy ?? 0.4));
+  const tellEmitProb = Math.max(0.30, Math.min(0.75, 0.76 - savvy * 0.50));
+  if (rng.next() >= tellEmitProb) return;
+
+  let bluffChance = 0;
+  if (state.config.difficulty === 'master') {
+    bluffChance = mascot.canBluffAtMaster ? 0.35 : 0.15;
+  } else if (state.config.difficulty === 'club') {
+    bluffChance = mascot.canBluffAtMaster || savvy >= 0.5 ? 0.18 : 0.12;
+  }
+  const isBluff = bluffChance > 0 && rng.next() < bluffChance;
   let slotIndex = maidSlot;
   if (isBluff) {
     const otherSlots = donor.hand.map((_, i) => i).filter((i) => i !== maidSlot);
@@ -221,27 +258,61 @@ function refreshDonorTell(state: OldMaidState, rng: Prng): void {
 
   state.donorTell = {
     donorId: donor.id,
-    kind: isBluff ? 'decoy_shift' : mascot.primaryTell,
+    kind: mascot.primaryTell,
     slotIndex,
     isBluff,
     caption: `${formatPossessive(donor.name)} card #${slotIndex + 1} gave a subtle ${mascot.badge.toLowerCase()} twitch!`,
   };
 }
 
-function checkSafetyAndHandEnd(state: OldMaidState): boolean {
-  for (const p of state.players) {
+function checkSafetyAndHandEnd(
+  state: OldMaidState,
+  priorityOrderIds?: readonly string[],
+): boolean {
+  const isClassic = state.config.mode === 'classic';
+
+  const orderedPlayers: OldMaidPlayer[] = [];
+  const seenIds = new Set<string>();
+  if (priorityOrderIds) {
+    for (const id of priorityOrderIds) {
+      const pl = state.players.find((x) => x.id === id);
+      if (pl && !seenIds.has(pl.id)) {
+        seenIds.add(pl.id);
+        orderedPlayers.push(pl);
+      }
+    }
+  }
+  for (const pl of state.players) {
+    if (!seenIds.has(pl.id)) {
+      seenIds.add(pl.id);
+      orderedPlayers.push(pl);
+    }
+  }
+
+  for (const p of orderedPlayers) {
     if (!p.isSafe && p.hand.length === 0) {
       p.isSafe = true;
       state.safeFinishCount += 1;
       p.safeOrder = state.safeFinishCount;
-      const bonus = state.safeFinishCount === 1 ? 15 : state.safeFinishCount === 2 ? 10 : 5;
-      p.score += bonus;
+      const bonus = isClassic
+        ? 0
+        : state.safeFinishCount === 1
+          ? 15
+          : state.safeFinishCount === 2
+            ? 10
+            : 5;
+      if (bonus > 0) {
+        p.score += bonus;
+      }
       state.history.push({
         seq: state.history.length + 1,
         actorId: p.id,
         actorName: p.name,
         kind: 'player_safe',
-        message: `${conjugateSubject(p.name, 'pair', 'pairs')} out safely (+${bonus} pts)!`,
+        message:
+          bonus > 0
+            ? `${conjugateSubject(p.name, 'pair', 'pairs')} out safely (+${bonus} pts)!`
+            : `${conjugateSubject(p.name, 'pair', 'pairs')} out safely!`,
       });
     }
   }
@@ -250,40 +321,133 @@ function checkSafetyAndHandEnd(state: OldMaidState): boolean {
   if (remaining.length <= 1) {
     const loser = remaining[0];
     if (loser) {
+      // Defensively clear any unlaid pairs remaining in loser's hand so only the lone Old Maid Queen remains!
+      if (getHoldableOldMaidPairs(loser.hand, state.config.mode).length > 0) {
+        purgePairsFromHand(loser, state.pairStacks, state.handNumber, false, state.config.mode);
+      }
       state.oldMaidLoserId = loser.id;
-      loser.score = Math.max(0, loser.score - 10);
+      if (!isClassic) {
+        loser.score = Math.max(0, loser.score - 10);
+      }
+      const loneQueen = loser.hand.find((c) => c.rank === 12) ?? loser.hand[0];
+      const loneBadge = loneQueen
+        ? `${getRankShortLabel(loneQueen.rank)}${getSuitSymbol(loneQueen.suit)}`
+        : 'Q♠';
       state.history.push({
         seq: state.history.length + 1,
         actorId: loser.id,
         actorName: loser.name,
         kind: 'old_maid_caught',
-        card: loser.hand[0],
-        message: `${conjugateSubject(loser.name, 'are', 'is')} left holding the Old Maid (Q♠)!`,
+        card: loneQueen,
+        message: `${conjugateSubject(loser.name, 'are', 'is')} left holding the Old Maid (${loneBadge})!`,
       });
     }
 
-    const target =
-      state.config.targetMode === 'quick' ? 1 : state.config.targetMode === 'standard' ? 60 : 100;
-    const bestScore = Math.max(...state.players.map((p) => p.score));
-    const tiedAtTop = state.players.filter((p) => p.score === bestScore).length > 1;
-    const reachedTarget = state.config.targetMode === 'quick' || bestScore >= target;
-    const isMatchOver = reachedTarget && !tiedAtTop;
-    state.phase = isMatchOver ? 'match_over' : 'hand_over';
-    const leader = [...state.players].sort((a, b) => b.score - a.score)[0];
-    const isYouLead = isSecondPersonSubject(leader.name);
-    state.headline = isMatchOver
-      ? `${leader.name} ${isYouLead ? 'Win' : 'Wins'} Old Maid (${leader.score} pts)!`
-      : reachedTarget && tiedAtTop
-        ? `Tied at ${bestScore} pts — Sudden-Death Tiebreak Hand!`
-        : `${loser ? loser.name : 'Table'} Caught with Q♠!`;
-    state.detail = loser
-      ? `${loser.name} got stuck with the lone Queen of Spades. ${
-          reachedTarget && tiedAtTop
-            ? `Top score tied at ${bestScore} pts — deal tiebreak hand!`
-            : `${leader.name} ${isYouLead ? 'lead' : 'leads'} with ${leader.score} pts.`
-        }`
-      : 'All pairs cleared!';
+    const loneCard = loser ? loser.hand.find((c) => c.rank === 12) ?? loser.hand[0] : undefined;
+    const loneBadge = loneCard
+      ? `${getRankShortLabel(loneCard.rank)}${getSuitSymbol(loneCard.suit)}`
+      : 'Q♠';
+
+    if (isClassic) {
+      for (const p of state.players) {
+        if (p.id !== loser?.id) {
+          p.safeWins = (p.safeWins ?? 0) + 1;
+          if (state.config.targetMode !== 'quick') {
+            p.score = p.safeWins;
+          }
+        }
+      }
+
+      const nonLosers = state.players
+        .filter((p) => p.id !== loser?.id)
+        .sort((a, b) => (a.safeOrder ?? 99) - (b.safeOrder ?? 99));
+
+      if (state.config.targetMode === 'quick') {
+        const winner = nonLosers[0] ?? state.players[0];
+        state.phase = 'match_over';
+        state.winnerId = winner.id;
+        state.headline = `${loser ? loser.name : 'Table'} Caught as the Old Maid!`;
+        state.detail = loser
+          ? `${loser.name} got stuck with the lone ${loneBadge}. Everyone else escaped safely!`
+          : 'All pairs cleared!';
+      } else {
+        const targetSafeHands = state.config.targetMode === 'standard' ? 3 : 5;
+        const bestScore = Math.max(...state.players.map((p) => p.score));
+        const tiedAtTop = state.players.filter((p) => p.score === bestScore).length > 1;
+        const reachedTarget = bestScore >= targetSafeHands;
+        const isMatchOver = reachedTarget && !tiedAtTop;
+        state.phase = isMatchOver ? 'match_over' : 'hand_over';
+        const leader = [...state.players].sort(
+          (a, b) =>
+            b.score - a.score ||
+            Number(a.id === loser?.id) - Number(b.id === loser?.id) ||
+            (a.safeOrder ?? 99) - (b.safeOrder ?? 99),
+        )[0];
+        state.winnerId = isMatchOver ? leader.id : undefined;
+        const isYouLead = isSecondPersonSubject(leader.name);
+        state.headline = isMatchOver
+          ? `${leader.name} ${isYouLead ? 'Win' : 'Wins'} Old Maid (${leader.score} Safe Hands)!`
+          : reachedTarget && tiedAtTop
+            ? `Tied at ${bestScore} Safe Hands — Sudden-Death Tiebreak Hand!`
+            : `${loser ? loser.name : 'Table'} Caught as the Old Maid!`;
+        state.detail = loser
+          ? `${loser.name} got stuck with the lone ${loneBadge}. ${
+              reachedTarget && tiedAtTop
+                ? `Top standings tied at ${bestScore} safe hands — deal tiebreak hand!`
+                : `${leader.name} ${isYouLead ? 'lead' : 'leads'} with ${leader.score} safe ${leader.score === 1 ? 'hand' : 'hands'}.`
+            }`
+          : 'All pairs cleared!';
+      }
+    } else {
+      // Tell Hunter scoring mode
+      if (state.config.targetMode === 'quick') {
+        // In a 1-hand Quick game, the Old Maid loser can NEVER be declared the winner!
+        const nonLosers = state.players
+          .filter((p) => p.id !== loser?.id)
+          .sort(
+            (a, b) => b.score - a.score || (a.safeOrder ?? 99) - (b.safeOrder ?? 99),
+          );
+        const winner = nonLosers[0] ?? state.players[0];
+        const isYouWin = isSecondPersonSubject(winner.name);
+        state.phase = 'match_over';
+        state.winnerId = winner.id;
+        state.headline = `${winner.name} ${isYouWin ? 'Win' : 'Wins'} Old Maid (${winner.score} pts)!`;
+        state.detail = loser
+          ? `${loser.name} got stuck with the lone ${loneBadge}. ${winner.name} ${isYouWin ? 'escape' : 'escapes'} safely at ${winner.score} pts!`
+          : 'All pairs cleared!';
+      } else {
+        const target = state.config.targetMode === 'standard' ? 60 : 100;
+        const bestScore = Math.max(...state.players.map((p) => p.score));
+        const tiedAtTop = state.players.filter((p) => p.score === bestScore).length > 1;
+        const reachedTarget = bestScore >= target;
+        const isMatchOver = reachedTarget && !tiedAtTop;
+        state.phase = isMatchOver ? 'match_over' : 'hand_over';
+        const leader = [...state.players].sort(
+          (a, b) =>
+            b.score - a.score ||
+            Number(a.id === loser?.id) - Number(b.id === loser?.id) ||
+            (a.safeOrder ?? 99) - (b.safeOrder ?? 99),
+        )[0];
+        state.winnerId = isMatchOver ? leader.id : undefined;
+        const isYouLead = isSecondPersonSubject(leader.name);
+        state.headline = isMatchOver
+          ? `${leader.name} ${isYouLead ? 'Win' : 'Wins'} Old Maid (${leader.score} pts)!`
+          : reachedTarget && tiedAtTop
+            ? `Tied at ${bestScore} pts — Sudden-Death Tiebreak Hand!`
+            : `${loser ? loser.name : 'Table'} Caught with ${loneBadge}!`;
+        state.detail = loser
+          ? `${loser.name} got stuck with the lone ${loneBadge}. ${
+              reachedTarget && tiedAtTop
+                ? `Top score tied at ${bestScore} pts — deal tiebreak hand!`
+                : `${leader.name} ${isYouLead ? 'lead' : 'leads'} with ${leader.score} pts.`
+            }`
+          : 'All pairs cleared!';
+      }
+    }
+
     state.donorTell = undefined;
+    state.awaitingManualPairAfterPick = false;
+    state.initialDealtPairsPending = false;
     return true;
   }
   return false;
@@ -293,11 +457,11 @@ function dealOldMaidHand(
   config: OldMaidConfig,
   existingPlayers: OldMaidPlayer[] | null,
   handNumber: number,
-  seed: number,
   humanName: string,
+  existingFirstHandStarter?: number,
 ): OldMaidState {
-  const rng = mulberry32(seed >>> 0);
-  const deck = rng.shuffle(createOldMaidDeck51());
+  const rng = createGameRng(config.seed, handNumber, 0x01d3a1d);
+  const deck = physicalShuffleDeck(createOldMaidDeck51(), rng);
 
   const players: OldMaidPlayer[] = existingPlayers
     ? existingPlayers.map((p) => ({
@@ -314,6 +478,7 @@ function dealOldMaidHand(
           isHuman: true,
           hand: [],
           score: 0,
+          safeWins: 0,
           pairsCount: 0,
           isSafe: false,
         },
@@ -324,61 +489,95 @@ function dealOldMaidHand(
           mascotId: mId,
           hand: [],
           score: 0,
+          safeWins: 0,
           pairsCount: 0,
           isSafe: false,
         })),
       ];
 
-  deck.forEach((card, idx) => {
-    players[idx % players.length].hand.push(card);
-  });
+  const firstHandStarter =
+    existingFirstHandStarter !== undefined
+      ? ((existingFirstHandStarter % players.length) + players.length) % players.length
+      : rng.nextInt(players.length);
+  const dealStarter = (firstHandStarter + handNumber - 1) % players.length;
+  const dealtHands = dealEntireDeckClockwise(deck, players.length, dealStarter);
+  for (let i = 0; i < players.length; i += 1) {
+    players[i].hand = dealtHands[i];
+  }
 
   const pairStacks: OldMaidPairStack[] = [];
   for (const p of players) {
     if (!(p.isHuman && config.manualHumanPairs)) {
-      purgePairsFromHand(p, pairStacks, handNumber, false);
+      purgePairsFromHand(p, pairStacks, handNumber, false, config.mode);
     }
     p.hand = rng.shuffle(p.hand);
   }
 
-  let starter = (handNumber - 1) % players.length;
+  const human = players.find((p) => p.isHuman);
+  const initialDealtPairsPending = Boolean(
+    config.manualHumanPairs &&
+      human &&
+      getHoldableOldMaidPairs(human.hand, config.mode).length > 0,
+  );
+
+  let starter = dealStarter;
   if (players[starter].hand.length === 0) {
     starter = findNextActiveIndex(players, starter);
   }
 
+  const queenNote =
+    config.mode === 'classic' ? 'Dodge the lone odd Queen!' : 'Dodge the lone Q♠!';
   const state: OldMaidState = {
     config,
     handNumber,
     turnNumber: 1,
     phase: 'playing',
     activePlayerIndex: Math.max(0, starter),
+    firstHandStarter,
     players,
     pairStacks,
     safeFinishCount: 0,
+    initialDealtPairsPending,
+    awaitingManualPairAfterPick: false,
     history: [
       {
         seq: 1,
         actorId: players[Math.max(0, starter)].id,
         actorName: players[Math.max(0, starter)].name,
         kind: 'deal',
-        message: `Hand ${handNumber}: Initial pairs discarded (${pairStacks.length} pairs on table). Dodge the lone Q♠!`,
+        message: initialDealtPairsPending
+          ? `Hand ${handNumber}: Rivals cleared opening pairs (${pairStacks.length} pairs on table). Clear your dealt pairs first!`
+          : `Hand ${handNumber}: Initial pairs discarded (${pairStacks.length} pairs on table). ${queenNote}`,
       },
     ],
     undosUsed: 0,
-    seedState: Math.floor(rng.next() * 0xffffffff) >>> 0,
-    headline: 'Pluck a Blind Card from Neighbor’s Paws',
-    detail: `Initial pairs cleared (${pairStacks.length} pairs). Watch rival tells to dodge the lone Queen of Spades!`,
+    seedState: 1,
+    headline: initialDealtPairsPending
+      ? 'Lay Down Your Opening Pairs'
+      : 'Pluck a Blind Card from Neighbor’s Paws',
+    detail: initialDealtPairsPending
+      ? 'Tap Lay Pairs to clear your dealt pairs first!'
+      : config.mode === 'classic'
+        ? `Initial pairs cleared (${pairStacks.length} pairs). Draw blind and dodge the lone odd Queen!`
+        : `Initial pairs cleared (${pairStacks.length} pairs). Watch rival tells to dodge the lone Queen of Spades!`,
   };
 
-  checkSafetyAndHandEnd(state);
+  if (!initialDealtPairsPending) {
+    checkSafetyAndHandEnd(state);
+  }
   if (state.phase === 'playing') {
     refreshDonorTell(state, rng);
-    const actor = state.players[state.activePlayerIndex];
-    const donor = state.players[getDonorIndex(state.players, state.activePlayerIndex)];
-    state.headline = actor.isHuman
-      ? `Pick a Card from ${formatPossessive(donor.name)} Fan`
-      : `${conjugateSubject(actor.name, 'Eye', 'Eyes')} ${formatPossessive(donor.name)} Fan`;
+    if (!initialDealtPairsPending) {
+      const actor = state.players[state.activePlayerIndex];
+      const donor = state.players[getDonorIndex(state.players, state.activePlayerIndex)];
+      if (donor) {
+        state.headline = actor.isHuman
+          ? `Pick a Card from ${formatPossessive(donor.name)} Fan`
+          : `${conjugateSubject(actor.name, 'Eye', 'Eyes')} ${formatPossessive(donor.name)} Fan`;
+      }
+    }
   }
+  state.seedState = advanceSeedState(rng.getState(), config.seed, 0x01d3a1d ^ handNumber);
   return state;
 }
 
@@ -386,17 +585,17 @@ export function createInitialOldMaidState(
   config: OldMaidConfig,
   humanName = 'You',
 ): OldMaidState {
-  const seed = (config.seed ?? Date.now()) >>> 0;
-  return dealOldMaidHand(config, null, 1, seed, humanName);
+  return dealOldMaidHand(config, null, 1, humanName);
 }
 
 export function toOldMaidCpuPublicView(state: OldMaidState): OldMaidCpuPublicView {
   const actor = state.players[state.activePlayerIndex];
   const donorIdx = getDonorIndex(state.players, state.activePlayerIndex);
   const donor = state.players[donorIdx];
+  const isClassic = state.config.mode === 'classic';
   const donorMascot = donor?.mascotId ? getMascotDef(donor.mascotId) : undefined;
   const baitIdx =
-    donor?.isHuman && state.humanJuttedCardId
+    !isClassic && donor?.isHuman && state.humanJuttedCardId
       ? donor.hand.findIndex((c) => c.id === state.humanJuttedCardId)
       : -1;
   return {
@@ -406,12 +605,13 @@ export function toOldMaidCpuPublicView(state: OldMaidState): OldMaidCpuPublicVie
     myMascotId: actor.mascotId,
     donorId: donor.id,
     donorHandCount: donor.hand.length,
-    donorCanBluff: Boolean(donorMascot?.canBluffAtMaster && state.config.difficulty === 'master'),
+    donorCanBluff:
+      !isClassic && Boolean(donorMascot?.canBluffAtMaster && state.config.difficulty === 'master'),
     donorTell:
-      state.donorTell && state.donorTell.donorId === donor.id
+      !isClassic && state.donorTell && state.donorTell.donorId === donor.id
         ? { slotIndex: state.donorTell.slotIndex, kind: state.donorTell.kind }
         : undefined,
-    humanBaitSlotIndex: baitIdx >= 0 ? baitIdx : undefined,
+    humanBaitSlotIndex: !isClassic && baitIdx >= 0 ? baitIdx : undefined,
   };
 }
 
@@ -431,8 +631,18 @@ function pickSlotByPersonalityHabit(
   }
   if (habit === 'center') {
     const mid = (totalCount - 1) / 2;
-    const sorted = [...slots].sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid));
-    return sorted[0];
+    let minDist = Infinity;
+    let bestSlots: number[] = [];
+    for (const s of slots) {
+      const d = Math.abs(s - mid);
+      if (d < minDist - 1e-9) {
+        minDist = d;
+        bestSlots = [s];
+      } else if (Math.abs(d - minDist) <= 1e-9) {
+        bestSlots.push(s);
+      }
+    }
+    return bestSlots[rng.nextInt(bestSlots.length)];
   }
   return slots[rng.nextInt(slots.length)];
 }
@@ -442,35 +652,52 @@ export function chooseOldMaidCpuSlot(view: OldMaidCpuPublicView, rng: Prng): num
   const profile = getPersonalityProfile(view.myMascotId);
   const allSlots = Array.from({ length: view.donorHandCount }, (_, i) => i);
 
-  // Mind-game interaction when human deliberately juts a bait card toward the CPU!
-  if (view.humanBaitSlotIndex !== undefined && view.humanBaitSlotIndex < view.donorHandCount) {
-    const savvy = profile?.bluffSavvy ?? 0.35;
-    if (profile?.oldMaidPickHabit === 'contrarian' || savvy >= 0.75) {
-      // Vesper & Rocco suspect reverse-psychology and call your bluff 68% of the time!
-      if (rng.next() < 0.68) {
-        return view.humanBaitSlotIndex;
-      }
-    } else if (savvy <= 0.35) {
-      // Barnaby, Mochi & Bramwell flinch away from your jutted card 82% of the time!
-      if (rng.next() < 0.82) {
-        const nonBait = allSlots.filter((s) => s !== view.humanBaitSlotIndex);
-        if (nonBait.length > 0) {
-          return pickSlotByPersonalityHabit(
-            nonBait,
-            view.donorHandCount,
-            profile?.oldMaidPickHabit,
-            rng,
-          );
-        }
+  // Smoothly scaled mind-game response when human juts a bait card in Tell Hunter (zero dead zone!)
+  if (
+    view.mode === 'tell_hunter' &&
+    view.humanBaitSlotIndex !== undefined &&
+    view.humanBaitSlotIndex >= 0 &&
+    view.humanBaitSlotIndex < view.donorHandCount
+  ) {
+    const savvy = Math.max(0, Math.min(1, profile?.bluffSavvy ?? 0.35));
+    const isContrarian = profile?.oldMaidPickHabit === 'contrarian';
+    const effectiveSavvy = isContrarian ? Math.max(savvy, 0.8) : savvy;
+    const callBluffProb = Math.max(0.05, Math.min(0.72, 0.04 + effectiveSavvy * 0.76));
+    const flinchAwayProb = Math.max(0.08, Math.min(0.86, 0.88 - effectiveSavvy * 0.82));
+    const roll = rng.next();
+    if (roll < callBluffProb) {
+      return view.humanBaitSlotIndex;
+    }
+    if (roll < callBluffProb + flinchAwayProb) {
+      const nonBait = allSlots.filter((s) => s !== view.humanBaitSlotIndex);
+      if (nonBait.length > 0) {
+        return pickSlotByPersonalityHabit(
+          nonBait,
+          view.donorHandCount,
+          profile?.oldMaidPickHabit,
+          rng,
+        );
       }
     }
   }
 
-  if (view.donorTell && view.difficulty !== 'relaxed') {
-    const distrustChance =
-      profile?.oldMaidPickHabit === 'contrarian' ? 0.48 : 0.28;
-    const trustTell = !view.donorCanBluff || rng.next() >= distrustChance;
-    if (trustTell) {
+  // Realistic capped tell-dodge accuracy (eliminates 100% CPU-to-CPU freeze!)
+  if (view.mode === 'tell_hunter' && view.donorTell && view.difficulty !== 'relaxed') {
+    const isContrarian = profile?.oldMaidPickHabit === 'contrarian';
+    const isTellStrict = profile?.oldMaidPickHabit === 'tell_strict';
+
+    if (view.difficulty === 'master' && view.donorCanBluff) {
+      const callDecoyProb = isContrarian ? 0.28 : 0.16;
+      if (rng.next() < callDecoyProb) {
+        return view.donorTell.slotIndex;
+      }
+    }
+
+    const baseDodgeProb = view.difficulty === 'master' ? 0.78 : 0.62;
+    const habitDelta = isTellStrict ? 0.05 : isContrarian ? -0.06 : 0;
+    const dodgeProb = Math.max(0.45, Math.min(0.85, baseDodgeProb + habitDelta));
+
+    if (rng.next() < dodgeProb) {
       const safeSlots = allSlots.filter((i) => i !== view.donorTell!.slotIndex);
       if (safeSlots.length > 0) {
         return pickSlotByPersonalityHabit(
@@ -480,10 +707,9 @@ export function chooseOldMaidCpuSlot(view: OldMaidCpuPublicView, rng: Prng): num
           rng,
         );
       }
-    } else {
-      return view.donorTell.slotIndex;
     }
   }
+
   return pickSlotByPersonalityHabit(
     allSlots,
     view.donorHandCount,
@@ -493,12 +719,28 @@ export function chooseOldMaidCpuSlot(view: OldMaidCpuPublicView, rng: Prng): num
 }
 
 export function computeOldMaidHint(state: OldMaidState): { slotIndex: number; reason: string } {
+  const actor = state.players[state.activePlayerIndex];
+  const human = state.players.find((p) => p.isHuman);
+  if (
+    state.config.manualHumanPairs &&
+    human &&
+    (state.initialDealtPairsPending || actor?.isHuman) &&
+    getHoldableOldMaidPairs(human.hand, state.config.mode).length > 0
+  ) {
+    return {
+      slotIndex: 0,
+      reason: 'Tap Lay Pairs to set down your matching pair before drawing!',
+    };
+  }
   const donorIdx = getDonorIndex(state.players, state.activePlayerIndex);
   const donor = state.players[donorIdx];
   if (!donor || donor.hand.length <= 1) {
-    return { slotIndex: 0, reason: `Only 1 card left in ${formatPossessive(donor?.name ?? 'rival')} paw — pluck it!` };
+    return {
+      slotIndex: 0,
+      reason: `Only 1 card left in ${formatPossessive(donor?.name ?? 'rival')} paw — pluck it!`,
+    };
   }
-  if (state.donorTell && state.donorTell.donorId === donor.id) {
+  if (state.config.mode === 'tell_hunter' && state.donorTell && state.donorTell.donorId === donor.id) {
     const avoid = state.donorTell.slotIndex;
     const recommended = (avoid + 1) % donor.hand.length;
     const mascot = donor.mascotId ? getMascotDef(donor.mascotId) : undefined;
@@ -520,7 +762,18 @@ export function computeOldMaidHint(state: OldMaidState): { slotIndex: number; re
 
 export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): OldMaidState {
   const next = structuredClone(state);
-  const rng = mulberry32(next.seedState || 1);
+  const rng = createGameRng(
+    next.config.seed,
+    next.seedState,
+    ((0x6f6d61 ^ next.handNumber ^ (next.turnNumber << 4) ^ (next.history.length << 8)) >>> 0),
+  );
+  const bumpSeed = (salt: number) => {
+    next.seedState = advanceSeedState(
+      next.seedState,
+      next.config.seed,
+      ((salt ^ rng.getState() ^ next.turnNumber) >>> 0),
+    );
+  };
 
   if (action.type === 'START_NEXT_HAND') {
     if (next.phase !== 'hand_over') return next;
@@ -528,35 +781,55 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       next.config,
       next.players,
       next.handNumber + 1,
-      (next.seedState ^ 0x517cc1b7) >>> 0,
       next.players[0].name,
+      next.firstHandStarter,
     );
   }
 
   if (action.type === 'SHUFFLE_OWN_FAN') {
+    if (next.phase !== 'playing') return next;
     const p = next.players.find((pl) => pl.id === action.actorId);
-    if (!p || p.hand.length <= 1) return next;
+    if (!p || p.hand.length <= 1) {
+      bumpSeed(0x73687530);
+      return next;
+    }
     p.hand = rng.shuffle(p.hand);
-    next.history.push({
-      seq: next.history.length + 1,
-      actorId: p.id,
-      actorName: p.name,
-      kind: 'shuffle_fan',
-      message: `${conjugateSubject(p.name, 'shuffle your', 'shuffles their')} held card fan.`,
-    });
+    const prevEvent = next.history[next.history.length - 1];
+    if (!(prevEvent && prevEvent.kind === 'shuffle_fan' && prevEvent.actorId === p.id)) {
+      next.history.push({
+        seq: next.history.length + 1,
+        actorId: p.id,
+        actorName: p.name,
+        kind: 'shuffle_fan',
+        message: `${conjugateSubject(p.name, 'shuffle your', 'shuffles their')} held card fan.`,
+      });
+    }
     next.detail = `${conjugateSubject(p.name, 'shuffled your', 'shuffled their')} card fan positions.`;
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    const donorIdx = getDonorIndex(next.players, next.activePlayerIndex);
+    const donor = donorIdx >= 0 ? next.players[donorIdx] : undefined;
+    if (next.phase === 'playing' && donor && action.actorId === donor.id) {
+      refreshDonorTell(next, rng);
+    }
+    bumpSeed(0x73687531);
     return next;
   }
 
   if (action.type === 'TOGGLE_BAIT_CARD') {
+    if (next.config.mode === 'classic') {
+      bumpSeed(0x62616930);
+      return next;
+    }
     const p = next.players.find((pl) => pl.id === action.actorId);
-    if (!p || !p.isHuman || !p.hand.some((c) => c.id === action.cardId)) return next;
+    if (!p || !p.isHuman || !p.hand.some((c) => c.id === action.cardId)) {
+      bumpSeed(0x62616931);
+      return next;
+    }
     next.humanJuttedCardId =
       next.humanJuttedCardId === action.cardId ? undefined : action.cardId;
     next.detail = next.humanJuttedCardId
       ? 'Card pushed forward as bait — rivals will eye it when drawing from you!'
       : 'Card pulled back flush into your fan.';
+    bumpSeed(0x62616932);
     return next;
   }
 
@@ -564,6 +837,11 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
     if (next.phase !== 'playing') return next;
     const p = next.players.find((pl) => pl.id === action.actorId);
     if (!p) return next;
+
+    const mode = next.config.mode;
+    const wasInitialPending = Boolean(next.initialDealtPairsPending);
+    const wasAfterPick = Boolean(next.awaitingManualPairAfterPick);
+    const awardLivePoints = mode === 'tell_hunter' && !wasInitialPending;
 
     let createdPairs: OldMaidPairStack[] = [];
     if (action.cardIdA && action.cardIdB && action.cardIdA !== action.cardIdB) {
@@ -573,8 +851,8 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
         cA &&
         cB &&
         cA.rank === cB.rank &&
-        cA.id !== OLD_MAID_CARD_ID &&
-        cB.id !== OLD_MAID_CARD_ID
+        !isCardUnpairableOldMaid(cA, mode) &&
+        !isCardUnpairableOldMaid(cB, mode)
       ) {
         p.hand = p.hand.filter((c) => c.id !== cA.id && c.id !== cB.id);
         const st: OldMaidPairStack = {
@@ -586,22 +864,35 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
         next.pairStacks.push(st);
         createdPairs = [st];
         p.pairsCount += 1;
-        p.score += 5;
+        if (awardLivePoints) {
+          p.score += 5;
+        }
       }
     } else {
-      createdPairs = purgePairsFromHand(p, next.pairStacks, next.handNumber, true);
+      createdPairs = purgePairsFromHand(p, next.pairStacks, next.handNumber, awardLivePoints, mode);
     }
 
-    if (createdPairs.length === 0) return next;
+    if (createdPairs.length === 0) {
+      bumpSeed(0x70616930);
+      return next;
+    }
     if (next.humanJuttedCardId && !p.hand.some((c) => c.id === next.humanJuttedCardId)) {
       next.humanJuttedCardId = undefined;
     }
+
+    const remainingPairs = getHoldableOldMaidPairs(p.hand, mode).length;
+    if (remainingPairs === 0) {
+      next.initialDealtPairsPending = false;
+      next.awaitingManualPairAfterPick = false;
+    }
+
     const pr = createdPairs[0];
+    const ptsSuffix = awardLivePoints ? ` (+${createdPairs.length * 5} pts)` : '';
     next.headline =
       createdPairs.length > 1
         ? `${conjugateSubject(p.name, 'Lay Down', 'Lays Down')} ${createdPairs.length} Pairs!`
         : `${conjugateSubject(p.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
-    next.detail = `${conjugateSubject(p.name, 'set', 'sets')} ${createdPairs.length} matching pair${createdPairs.length === 1 ? '' : 's'} onto the felt (+${createdPairs.length * 5} pts).`;
+    next.detail = `${conjugateSubject(p.name, 'set', 'sets')} ${createdPairs.length} matching pair${createdPairs.length === 1 ? '' : 's'} onto the felt${ptsSuffix}.`;
     next.history.push({
       seq: next.history.length + 1,
       actorId: p.id,
@@ -611,20 +902,39 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       message: next.detail,
     });
 
-    const ended = checkSafetyAndHandEnd(next);
-    if (!ended && next.players[next.activePlayerIndex]?.hand.length === 0) {
-      const nextIdx = findNextActiveIndex(next.players, next.activePlayerIndex);
-      next.activePlayerIndex = Math.max(0, nextIdx);
+    const ended = next.initialDealtPairsPending ? false : checkSafetyAndHandEnd(next, [p.id]);
+    if (!ended && next.phase === 'playing') {
+      if (wasAfterPick && !next.awaitingManualPairAfterPick) {
+        const nextIdx = findNextActiveIndex(next.players, next.activePlayerIndex);
+        next.activePlayerIndex = Math.max(0, nextIdx);
+        next.turnNumber += 1;
+      } else if (next.players[next.activePlayerIndex]?.hand.length === 0) {
+        const nextIdx = findNextActiveIndex(next.players, next.activePlayerIndex);
+        next.activePlayerIndex = Math.max(0, nextIdx);
+      }
       refreshDonorTell(next, rng);
     }
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    bumpSeed(0x70616931);
     return next;
   }
 
   if (action.type === 'PICK_SLOT') {
     if (next.phase !== 'playing') return next;
+    if (next.initialDealtPairsPending) {
+      next.detail = 'Lay down your opening dealt pairs before drawing!';
+      bumpSeed(0x7069632f);
+      return next;
+    }
     const actor = next.players[next.activePlayerIndex];
     if (!actor || actor.id !== action.actorId) return next;
+
+    const mode = next.config.mode;
+    // Block plucking while human still holds unlaid pairs!
+    if (actor.isHuman && getHoldableOldMaidPairs(actor.hand, mode).length > 0) {
+      next.detail = 'Lay down your matching pairs before drawing a new card!';
+      bumpSeed(0x70696330);
+      return next;
+    }
 
     const donorIdx = getDonorIndex(next.players, next.activePlayerIndex);
     if (donorIdx < 0) return next;
@@ -635,52 +945,140 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       next.humanJuttedCardId = undefined;
     }
 
-    actor.hand.push(picked);
-    const shouldAutoPurge = !(actor.isHuman && next.config.manualHumanPairs);
-    const createdPairs = shouldAutoPurge
-      ? purgePairsFromHand(actor, next.pairStacks, next.handNumber, true)
-      : [];
-    if (!actor.isHuman) {
-      actor.hand = rng.shuffle(actor.hand);
-    }
+    // Insert newly drawn card at a uniform random slot in actor's fan (eliminates last-slot Old Maid camping!)
+    const insertIdx = rng.nextInt(actor.hand.length + 1);
+    actor.hand.splice(insertIdx, 0, picked);
 
-    if (createdPairs.length > 0) {
-      const pr = createdPairs[0];
-      const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankLabel(pr.rank)}s (+5 pts)!`;
-      next.history.push({
-        seq: next.history.length + 1,
-        actorId: actor.id,
-        actorName: actor.name,
-        donorId: donor.id,
-        kind: 'pick_pair',
-        card: picked,
-        message: msg,
-      });
-      next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
-      next.detail = msg;
-    } else {
-      const secretLabel = actor.isHuman
-        ? `${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}${picked.id === OLD_MAID_CARD_ID ? ' (THE OLD MAID!)' : ''}`
-        : 'a mystery card';
-      const donorPaws = isSecondPersonSubject(donor.name) ? 'your hand' : `${formatPossessive(donor.name)} paws`;
-      const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorPaws} (no pair).`;
-      next.history.push({
-        seq: next.history.length + 1,
-        actorId: actor.id,
-        actorName: actor.name,
-        donorId: donor.id,
-        kind: 'pick_no_pair',
-        card: actor.isHuman ? picked : undefined,
-        message: msg,
-      });
-      next.headline =
-        actor.isHuman && picked.id === OLD_MAID_CARD_ID
+    const isManualHuman = Boolean(actor.isHuman && next.config.manualHumanPairs);
+    const awardLivePoints = mode === 'tell_hunter';
+
+    if (isManualHuman) {
+      const holdableAfter = getHoldableOldMaidPairs(actor.hand, mode);
+      if (holdableAfter.length > 0) {
+        const cardsLeftIfPaired = actor.hand.length - holdableAfter.length * 2;
+        const playersWithCardsIfPaired = next.players.filter(
+          (pl) => (pl.id === actor.id ? cardsLeftIfPaired : pl.hand.length) > 0,
+        ).length;
+        const mustAutoComplete =
+          donor.hand.length === 0 || cardsLeftIfPaired === 0 || playersWithCardsIfPaired <= 1;
+
+        if (mustAutoComplete) {
+          // Auto-complete final/safe-order pair cleanly right before checkSafetyAndHandEnd!
+          const createdPairs = purgePairsFromHand(
+            actor,
+            next.pairStacks,
+            next.handNumber,
+            awardLivePoints,
+            mode,
+          );
+          const pr = createdPairs[0];
+          const ptsSuffix = awardLivePoints ? ' (+5 pts)' : '';
+          const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankLabel(pr.rank)}s${ptsSuffix}!`;
+          next.history.push({
+            seq: next.history.length + 1,
+            actorId: actor.id,
+            actorName: actor.name,
+            donorId: donor.id,
+            kind: 'pick_pair',
+            card: picked,
+            message: msg,
+          });
+          next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
+          next.detail = msg;
+        } else {
+          // Mid-hand live pair draw: keep turn on Human until PAIR_HUMAN_CARDS completes!
+          const matchedRank = holdableAfter[0][0].rank;
+          const msg = `You drew a matching ${getRankLabel(matchedRank)} — tap Lay Pairs!`;
+          next.history.push({
+            seq: next.history.length + 1,
+            actorId: actor.id,
+            actorName: actor.name,
+            donorId: donor.id,
+            kind: 'pick_pair',
+            card: picked,
+            message: msg,
+          });
+          next.headline = `Matched ${getRankLabel(matchedRank)}s!`;
+          next.detail = 'You drew a matching card — tap Lay Pairs!';
+          next.donorTell = undefined;
+          next.awaitingManualPairAfterPick = true;
+          bumpSeed(0x70696331);
+          return next;
+        }
+      } else {
+        const isMarkedMaid = isCardUnpairableOldMaid(picked, mode);
+        const secretLabel = `${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}${isMarkedMaid ? ' (THE OLD MAID!)' : ''}`;
+        const donorPaws = isSecondPersonSubject(donor.name)
+          ? 'your hand'
+          : `${formatPossessive(donor.name)} paws`;
+        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorPaws} (no pair).`;
+        next.history.push({
+          seq: next.history.length + 1,
+          actorId: actor.id,
+          actorName: actor.name,
+          donorId: donor.id,
+          kind: 'pick_no_pair',
+          card: picked,
+          message: msg,
+        });
+        next.headline = isMarkedMaid
           ? 'Gulp — You Plucked the Queen of Spades!'
           : `${conjugateSubject(actor.name, 'Draw', 'Draws')} from ${donor.name}`;
-      next.detail = msg;
+        next.detail = msg;
+      }
+    } else {
+      const createdPairs = purgePairsFromHand(
+        actor,
+        next.pairStacks,
+        next.handNumber,
+        awardLivePoints,
+        mode,
+      );
+      if (!actor.isHuman) {
+        actor.hand = rng.shuffle(actor.hand);
+      }
+
+      if (createdPairs.length > 0) {
+        const pr = createdPairs[0];
+        const ptsSuffix = awardLivePoints ? ' (+5 pts)' : '';
+        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankLabel(pr.rank)}s${ptsSuffix}!`;
+        next.history.push({
+          seq: next.history.length + 1,
+          actorId: actor.id,
+          actorName: actor.name,
+          donorId: donor.id,
+          kind: 'pick_pair',
+          card: picked,
+          message: msg,
+        });
+        next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
+        next.detail = msg;
+      } else {
+        const isMarkedMaid = actor.isHuman && isCardUnpairableOldMaid(picked, mode);
+        const secretLabel = actor.isHuman
+          ? `${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}${isMarkedMaid ? ' (THE OLD MAID!)' : ''}`
+          : 'a mystery card';
+        const donorPaws = isSecondPersonSubject(donor.name)
+          ? 'your hand'
+          : `${formatPossessive(donor.name)} paws`;
+        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorPaws} (no pair).`;
+        next.history.push({
+          seq: next.history.length + 1,
+          actorId: actor.id,
+          actorName: actor.name,
+          donorId: donor.id,
+          kind: 'pick_no_pair',
+          card: actor.isHuman ? picked : undefined,
+          message: msg,
+        });
+        next.headline = isMarkedMaid
+          ? 'Gulp — You Plucked the Queen of Spades!'
+          : `${conjugateSubject(actor.name, 'Draw', 'Draws')} from ${donor.name}`;
+        next.detail = msg;
+      }
     }
 
-    const ended = checkSafetyAndHandEnd(next);
+    const ended = checkSafetyAndHandEnd(next, [donor.id, actor.id]);
     if (!ended) {
       const nextIdx = findNextActiveIndex(next.players, next.activePlayerIndex);
       next.activePlayerIndex = Math.max(0, nextIdx);
@@ -693,10 +1091,11 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       }
     }
 
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    bumpSeed(0x70696332);
     return next;
   }
 
+  bumpSeed(0x6e6f6f70);
   return next;
 }
 

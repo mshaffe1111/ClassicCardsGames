@@ -373,7 +373,7 @@ describe('Hands-On Card Gameplay, 4-Layer Pair Visibility & Zero-Occlusion Speec
     const kingStack = afterCap.tableStacks.find((ts) => ts.cards[0]?.rank === 13);
     expect(kingStack?.cards).toHaveLength(4);
 
-    // 3) Classic War defaults to face-down decks with 0 floating CPU hand cards and working Shuffle Deck!
+    // 3) Classic War defaults to face-down decks with 0 floating CPU hand cards, forbids Shuffle Deck in Classic mode, and allows Shuffle Deck in Tactical mode!
     const war = new MultiGameController(
       makeHandsOnConfig({
         gameId: 'classic_war',
@@ -389,7 +389,21 @@ describe('Hands-On Card Gameplay, 4-Layer Pair Visibility & Zero-Occlusion Speec
     expect(warVis0.humanHand[0].faceDown).toBe(true);
     expect(warVis0.rivals[0].handCount).toBe(0);
     expect(warVis0.pond.count).toBe(26);
-    expect(war.handleWarShuffleDeck()).not.toBeNull();
+    expect(war.handleWarShuffleDeck()).toBeNull();
+    expect(war.getLastRejection()?.reason).toContain('Tactical');
     expect(war.getVisualState().pond.count).toBe(26);
+
+    const tacWar = new MultiGameController(
+      makeHandsOnConfig({
+        gameId: 'classic_war',
+        variantId: 'tactical',
+        playerCount: 2,
+        opponents: ['barnaby'],
+        seed: 55,
+      }),
+      'You',
+    );
+    expect(tacWar.handleWarShuffleDeck()).not.toBeNull();
+    expect(tacWar.getVisualState().pond.count).toBe(23);
   });
 });

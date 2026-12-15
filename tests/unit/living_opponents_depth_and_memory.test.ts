@@ -23,6 +23,8 @@ import {
 import {
   applyGoFishAction,
   createInitialGameState,
+  getAskableRanks,
+  getCapableRanks,
   getDistinctRanksInHand,
 } from '../../src/games/go-fish/rules';
 import { renderParlorTableChrome } from '../../src/ui/ParlorTableChrome';
@@ -90,26 +92,42 @@ describe('Phase 1 Living Opponents: AI Memory Integrity, Turn Reactions & Center
         'cpu-2': 0,
       };
 
+      const recordPondDraws = (events: typeof state.history) => {
+        for (const ev of events) {
+          if (ev.kind === 'fish_draw' || ev.kind === 'refill') {
+            totalDrawsByPlayer[ev.actorId] =
+              (totalDrawsByPlayer[ev.actorId] ?? 0) + Math.max(1, ev.cardsCount ?? 1);
+          }
+        }
+      };
+
       for (let step = 0; step < 90 && state.phase !== 'hand_over' && state.phase !== 'match_over'; step += 1) {
         const actor = state.players[state.activePlayerIndex];
         const prevHistLen = state.history.length;
         if (actor.isHuman) {
           if (state.phase === 'awaiting_pond_tap') {
             state = applyGoFishAction(state, { type: 'DRAW_POND', actorId: actor.id });
-            totalDrawsByPlayer.human += 1;
+            recordPondDraws(state.history.slice(prevHistLen));
           } else {
-            const ranks = getDistinctRanksInHand(actor.hand);
+            const capable = getCapableRanks(state, actor.id);
+            const ranks = getAskableRanks(state, actor.id);
             const target = state.players.find((p) => !p.isHuman && p.hand.length > 0);
-            if (!target || ranks.length === 0) break;
-            state = applyGoFishAction(state, {
-              type: 'ASK',
-              actorId: actor.id,
-              targetId: target.id,
-              rank: ranks[step % ranks.length],
-            });
-            const newEvs = state.history.slice(prevHistLen);
-            if (newEvs.some((e) => e.kind === 'fish_draw')) {
-              totalDrawsByPlayer.human += 1;
+            if (capable.length > 0 && (!target || ranks.length === 0 || step % 3 === 0)) {
+              state = applyGoFishAction(state, {
+                type: 'CAP_FOURTH',
+                actorId: actor.id,
+                rank: capable[0],
+              });
+              recordPondDraws(state.history.slice(prevHistLen));
+            } else {
+              if (!target || ranks.length === 0) break;
+              state = applyGoFishAction(state, {
+                type: 'ASK',
+                actorId: actor.id,
+                targetId: target.id,
+                rank: ranks[step % ranks.length],
+              });
+              recordPondDraws(state.history.slice(prevHistLen));
             }
           }
         } else {
@@ -155,9 +173,7 @@ describe('Phase 1 Living Opponents: AI Memory Integrity, Turn Reactions & Center
 
           state = applyGoFishAction(state, act);
           const newEvs = state.history.slice(prevHistLen);
-          if (newEvs.some((e) => e.kind === 'fish_draw')) {
-            totalDrawsByPlayer[actor.id] = (totalDrawsByPlayer[actor.id] ?? 0) + 1;
-          }
+          recordPondDraws(newEvs);
           const missEv = newEvs.find((e) => e.kind === 'ask_miss');
           if (missEv && missEv.targetId && missEv.rank) {
             lastMissByCpu.set(actor.id, {
@@ -358,7 +374,7 @@ describe('Phase 1 Living Opponents: AI Memory Integrity, Turn Reactions & Center
     const stage = uiRoot.querySelector('[data-testid="parlor-dialogue-stage"]');
     expect(stage).not.toBeNull();
     const subtitle = uiRoot.querySelector('[data-testid="seat-speech-north"]');
-    expect(subtitle?.textContent).toContain('Capt. Barnaby:');
+    expect(subtitle?.textContent).toContain('Gus:');
     expect(subtitle?.textContent).toContain(firstLine!);
   });
 });

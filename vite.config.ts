@@ -55,9 +55,10 @@ export default defineConfig(({ command }) => {
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}',
             'models/{lobby_oak_table,lobby_hearth_tray,park_bench_table}.glb',
-            'art/backdrops/{hearth_lobby,park_bench}.webp',
-            'art/decks/hoyle_heritage/*.webp',
-            'art/mascots/full_seated/{barnaby,vesper}_seated*.webp',
+            'art/backdrops/hearth_lobby.webp',
+            'art/worlds_v2/park_bench/*.webp',
+            'art/decks_v3/vegas_jumbo_1974/atlas_52.webp',
+            'art/characters/{sloppy_pig,sly_cat}/{north_grip_cap,west_3q,west_3q_blink_eyes,west_grip_cap,expr_core_2x2,avatar}.webp',
             'audio/ambience/park_bench.mp3',
             'audio/music/track_01.mp3',
             'audio/sfx/{ui_click,leather_box_open,brass_coin,scorepad_pencil,loupe_chime,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01,mascot_barnaby}.wav',

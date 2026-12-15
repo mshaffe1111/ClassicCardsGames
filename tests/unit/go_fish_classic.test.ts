@@ -94,7 +94,8 @@ describe('Go Fish — Classic Traditional Rules', () => {
     expect(after4.melds[0].cards).toHaveLength(4);
     expect(after4.players[0].meldsCount).toBe(1);
     expect(after4.players[0].breakdown.cleanOut).toBe(0);
-    expect(after4.players[0].breakdown.triosOrBooks).toBe(25);
+    expect(after4.players[0].breakdown.triosOrBooks).toBe(1);
+    expect(after4.players[0].score).toBe(1);
     assertScoreReconciliation(after4.players);
 
     // 3 of a kind must NOT meld
@@ -160,11 +161,11 @@ describe('Go Fish — Classic Traditional Rules', () => {
     const tiedState = createInitialGameState(makeClassicConfig({ targetMode: 'quick', seed: 530 }));
     tiedState.pond = [];
     tiedState.players[0].meldsCount = 6;
-    tiedState.players[0].score = 150;
-    tiedState.players[0].breakdown = { triosOrBooks: 150, cap4th: 0, cleanOut: 0, hookWagers: 0, total: 150 };
+    tiedState.players[0].score = 6;
+    tiedState.players[0].breakdown = { triosOrBooks: 6, cap4th: 0, cleanOut: 0, hookWagers: 0, total: 6 };
     tiedState.players[1].meldsCount = 7;
-    tiedState.players[1].score = 175;
-    tiedState.players[1].breakdown = { triosOrBooks: 175, cap4th: 0, cleanOut: 0, hookWagers: 0, total: 175 };
+    tiedState.players[1].score = 7;
+    tiedState.players[1].breakdown = { triosOrBooks: 7, cap4th: 0, cleanOut: 0, hookWagers: 0, total: 7 };
     tiedState.players[0].hand = [card('spades', 14), card('hearts', 14), card('diamonds', 14)];
     tiedState.players[1].hand = [card('clubs', 14)];
 

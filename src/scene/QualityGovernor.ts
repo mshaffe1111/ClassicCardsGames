@@ -23,7 +23,7 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   balanced: {
     effectiveTier: 'balanced',
-    maxDpr: 1.5,
+    maxDpr: 2.0,
     shadowMapSize: 1024,
     shadowsEnabled: true,
     particleScale: 0.65,
@@ -170,7 +170,8 @@ export class QualityGovernor {
     scene?: THREE.Scene,
   ): void {
     const settings = this.getSettings();
-    const targetDpr = Math.min(window.devicePixelRatio || 1, settings.maxDpr);
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const targetDpr = Math.max(1.0, Math.min(rawDpr, settings.maxDpr));
     if (Math.abs(renderer.getPixelRatio() - targetDpr) > 0.05) {
       renderer.setPixelRatio(targetDpr);
     }

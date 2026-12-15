@@ -202,15 +202,20 @@ export class CardAtlasComposer {
   private inflightKey = '';
   private inflightPromise: Promise<THREE.CanvasTexture> | null = null;
 
-  // Dedicated 4x4 (16-slot) 384x540 texels/card Foreground Hand Hi-DPI Atlas (12.66 MB linear, 0 mipmap bloat!)
+  // Dedicated 4x4 (16-slot) Foreground Hand Hi-DPI Atlas (336x470/card on mobile -> 2.3x-3.1x DPR-2 supersampled, 384x540/card on desktop, fed from 448x628/700x980 print-grade sources!)
   private static readonly HAND_COLS = 4;
   private static readonly HAND_ROWS = 4;
-  private static readonly HAND_CELL_W = 384;
-  private static readonly HAND_CELL_H = 540;
+  private static readonly HAND_CELL_W_DESKTOP = 384;
+  private static readonly HAND_CELL_H_DESKTOP = 540;
+  private static readonly HAND_CELL_W_MOBILE = 336;
+  private static readonly HAND_CELL_H_MOBILE = 470;
+  private handCellW = CardAtlasComposer.HAND_CELL_W_DESKTOP;
+  private handCellH = CardAtlasComposer.HAND_CELL_H_DESKTOP;
   private handCanvas: HTMLCanvasElement | null = null;
   private handTexture: THREE.CanvasTexture | null = null;
   private handSlotKeys: string[] = [];
   private activeDeckForHand: DeckDef | null = null;
+  private activeV3AtlasForHand: HTMLImageElement | null = null;
   private activePlatesForHand = new Map<string, HTMLImageElement | null>();
   private activeJumboForHand = true;
   private activeTrimForHand?: string;
@@ -259,8 +264,10 @@ export class CardAtlasComposer {
     }
 
     const job = (async (): Promise<THREE.CanvasTexture> => {
-      const plateDir = deck.plateDir ?? './art/decks/hoyle_heritage';
+      const plateDir = deck.plateDir ?? './art/decks_v3/vegas_jumbo_1974';
+      const isV3Deck = plateDir.includes('decks_v3/');
       const plateJobs: Array<Promise<[string, HTMLImageElement | null]>> = [];
+      let v3AtlasImg: HTMLImageElement | null = null;
 
       const rankNames: Array<[Rank, string]> = [
         [11, 'jack'],
@@ -268,23 +275,55 @@ export class CardAtlasComposer {
         [13, 'king'],
         [14, 'ace'],
       ];
-      for (const [rk, rName] of rankNames) {
-        for (const suit of SUIT_ORDER) {
-          const key = `${suit}-${rk}`;
-          const heroPlateUrl = `./art/decks/hoyle_heritage/${rName}_${suit}.webp`;
-          plateJobs.push(
-            loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`, heroPlateUrl).then((img) => [key, img]),
-          );
-        }
-      }
 
       const backUrl =
         canonicalId === 'custom_photo' && options.customBackDataUrl
           ? options.customBackDataUrl
           : `${plateDir}/back.webp`;
-      plateJobs.push(
-        loadHtmlImage(backUrl, './art/decks/hoyle_heritage/back.webp').then((img) => ['back', img]),
-      );
+
+      if (isV3Deck) {
+        const heroAtlasFallback = './art/decks_v3/vegas_jumbo_1974/atlas_52.webp';
+        const heroBackFallback = './art/decks_v3/vegas_jumbo_1974/back.webp';
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        // Load print-grade 3584x4396 (448x628/card) HD atlas when online; fall back cleanly to precached atlas_52.webp offline!
+        const atlasPromise = !isOffline
+          ? loadHtmlImage(`${plateDir}/atlas_52_hd.webp`).then((hd) =>
+              hd && hd.width > 0 ? hd : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback),
+            )
+          : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback);
+        const [loadedAtlas, loadedBack] = await Promise.all([
+          atlasPromise,
+          isOffline && canonicalId !== 'custom_photo'
+            ? Promise.resolve(null)
+            : loadHtmlImage(backUrl, heroBackFallback),
+        ]);
+        v3AtlasImg = loadedAtlas;
+        plateJobs.push(Promise.resolve(['back', loadedBack]));
+        // Load full 700x980 V3 courts & Aces when online (offline uses precached atlas_52.webp cleanly!)
+        if (!isOffline) {
+          for (const [rk, rName] of rankNames) {
+            for (const suit of SUIT_ORDER) {
+              const key = `${suit}-${rk}`;
+              plateJobs.push(
+                loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`).then((img) => [key, img]),
+              );
+            }
+          }
+        }
+      } else {
+        for (const [rk, rName] of rankNames) {
+          for (const suit of SUIT_ORDER) {
+            const key = `${suit}-${rk}`;
+            const heroPlateUrl = `./art/decks/hoyle_heritage/${rName}_${suit}.webp`;
+            plateJobs.push(
+              loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`, heroPlateUrl).then((img) => [key, img]),
+            );
+          }
+        }
+        plateJobs.push(
+          loadHtmlImage(backUrl, './art/decks/hoyle_heritage/back.webp').then((img) => ['back', img]),
+        );
+      }
 
       const loadedEntries = await Promise.all(plateJobs);
       const plates = new Map<string, HTMLImageElement | null>(loadedEntries);
@@ -293,44 +332,76 @@ export class CardAtlasComposer {
       canvas.width = cellW * ATLAS_COLS;
       canvas.height = cellH * ATLAS_ROWS;
       const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      // Draw all 52 card faces
-      for (const suit of SUIT_ORDER) {
-        for (const rank of RANK_ORDER) {
-          const cellIdx = getCardAtlasCellIndex(suit, rank);
-          const col = cellIdx % ATLAS_COLS;
-          const row = Math.floor(cellIdx / ATLAS_COLS);
-          this.drawCardFaceCell(
+      if (isV3Deck && v3AtlasImg && v3AtlasImg.width > 0 && v3AtlasImg.height > 0) {
+        // Direct 1:1 8x7 V3 Ultra-HD deck atlas (all 52 real hand-illustrated cards + cell 52 back!)
+        ctx.drawImage(v3AtlasImg, 0, 0, canvas.width, canvas.height);
+        if (plateDir.includes('vegas_jumbo_1974')) {
+          for (const suit of SUIT_ORDER) {
+            for (const rank of RANK_ORDER) {
+              const cellIdx = getCardAtlasCellIndex(suit, rank);
+              const col = cellIdx % ATLAS_COLS;
+              const row = Math.floor(cellIdx / ATLAS_COLS);
+              this.enhanceVegasSqueezeCornerIndices(
+                ctx,
+                col * cellW,
+                row * cellH,
+                cellW,
+                cellH,
+                deck,
+                suit,
+                rank,
+              );
+            }
+          }
+        }
+        const backImg = plates.get('back');
+        if (backImg && backImg.width > 0) {
+          const col = 52 % ATLAS_COLS;
+          const row = Math.floor(52 / ATLAS_COLS);
+          ctx.drawImage(backImg, col * cellW, row * cellH, cellW, cellH);
+        }
+      } else {
+        // Draw all 52 card faces
+        for (const suit of SUIT_ORDER) {
+          for (const rank of RANK_ORDER) {
+            const cellIdx = getCardAtlasCellIndex(suit, rank);
+            const col = cellIdx % ATLAS_COLS;
+            const row = Math.floor(cellIdx / ATLAS_COLS);
+            this.drawCardFaceCell(
+              ctx,
+              col * cellW,
+              row * cellH,
+              cellW,
+              cellH,
+              deck,
+              suit,
+              rank,
+              plates.get(`${suit}-${rank}`) ?? null,
+              options.jumboIndex,
+              options.equippedTrimId,
+            );
+          }
+        }
+
+        // Cell 52: Card Back
+        {
+          const col = 52 % ATLAS_COLS;
+          const row = Math.floor(52 / ATLAS_COLS);
+          this.drawCardBackCell(
             ctx,
             col * cellW,
             row * cellH,
             cellW,
             cellH,
             deck,
-            suit,
-            rank,
-            plates.get(`${suit}-${rank}`) ?? null,
-            options.jumboIndex,
+            plates.get('back') ?? null,
             options.equippedTrimId,
           );
         }
-      }
-
-      // Cell 52: Card Back
-      {
-        const col = 52 % ATLAS_COLS;
-        const row = Math.floor(52 / ATLAS_COLS);
-        this.drawCardBackCell(
-          ctx,
-          col * cellW,
-          row * cellH,
-          cellW,
-          cellH,
-          deck,
-          plates.get('back') ?? null,
-          options.equippedTrimId,
-        );
       }
 
       // Dispose previous deck atlas immediately (Active-Deck-Only Policy!)
@@ -349,13 +420,14 @@ export class CardAtlasComposer {
       this.activeTexture = tex;
       this.activeKey = cacheKey;
       this.activeDeckForHand = deck;
+      this.activeV3AtlasForHand = v3AtlasImg;
       this.activePlatesForHand = plates;
       this.activeJumboForHand = options.jumboIndex;
       this.activeTrimForHand = options.equippedTrimId;
       this.ensureHandHiDpiCanvasAndBack();
-      // RGBA8 + 1.33x mipmap pyramid + 384x540 Hand Atlas
+      // RGBA8 + 1.33x mipmap pyramid for both Table Atlas and Foreground Hand Atlas
       const handBytes =
-        this.handCanvas ? this.handCanvas.width * this.handCanvas.height * 4 : 0;
+        this.handCanvas ? Math.round(this.handCanvas.width * this.handCanvas.height * 4 * 1.333) : 0;
       this.activeVramBytes = Math.round(canvas.width * canvas.height * 4 * 1.333) + handBytes;
       return tex;
     })();
@@ -466,6 +538,61 @@ export class CardAtlasComposer {
       ctx.lineWidth = Math.max(1.1, w * 0.0055);
     }
     ctx.stroke();
+  }
+
+  /**
+   * Overdraws crisp, slightly enlarged (+45%) vector corner squeeze mini-indices on Vegas Strip Jumbo '74
+   * (top-right & inverted bottom-left) so rotated tabletop discards (e.g. 3♠) read effortlessly!
+   */
+  private enhanceVegasSqueezeCornerIndices(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    deck: DeckDef,
+    suit: Suit,
+    rank: Rank,
+  ): void {
+    const ink = getSuitInkColor(deck, suit);
+    const rankLabel = getRankShortLabel(rank);
+    const drawMiniCorner = () => {
+      const cx = w * 0.896;
+      const topY = h * 0.042;
+      const fontPx = Math.max(10, Math.round(h * 0.075));
+      const pipSize = h * 0.053;
+
+      // Cleanly cover the smaller baked squeeze glyph with matched warm cream Vegas cardstock (#F9F5E6)
+      ctx.fillStyle = '#F9F5E6';
+      ctx.fillRect(w * 0.818, h * 0.028, w * 0.152, h * 0.162);
+
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'alphabetic';
+      ctx.font = `900 ${fontPx}px "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
+      ctx.fillStyle = ink;
+      const baseY = topY + fontPx * 0.82;
+      if (rankLabel === '10') {
+        ctx.save();
+        ctx.translate(cx, baseY);
+        ctx.scale(0.76, 1.0);
+        ctx.fillText(rankLabel, 0, 0);
+        ctx.restore();
+      } else {
+        ctx.fillText(rankLabel, cx, baseY);
+      }
+      drawSuitVectorPath(ctx, suit, cx, topY + fontPx * 0.96 + pipSize * 0.44, pipSize, ink);
+    };
+
+    ctx.save();
+    ctx.translate(x, y);
+    drawMiniCorner();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x + w, y + h);
+    ctx.rotate(Math.PI);
+    drawMiniCorner();
+    ctx.restore();
   }
 
   private drawCardFaceCell(
@@ -718,34 +845,80 @@ export class CardAtlasComposer {
   }
 
   private ensureHandHiDpiCanvasAndBack(): void {
-    const cw = CardAtlasComposer.HAND_CELL_W;
-    const ch = CardAtlasComposer.HAND_CELL_H;
-    if (!this.handCanvas) {
+    const shortEdge =
+      typeof window !== 'undefined'
+        ? Math.min(window.innerWidth || 1280, window.innerHeight || 800)
+        : 800;
+    const isMobileHand = shortEdge < 500;
+    const cw = isMobileHand
+      ? CardAtlasComposer.HAND_CELL_W_MOBILE
+      : CardAtlasComposer.HAND_CELL_W_DESKTOP;
+    const ch = isMobileHand
+      ? CardAtlasComposer.HAND_CELL_H_MOBILE
+      : CardAtlasComposer.HAND_CELL_H_DESKTOP;
+    this.handCellW = cw;
+    this.handCellH = ch;
+    const targetW = cw * CardAtlasComposer.HAND_COLS;
+    const targetH = ch * CardAtlasComposer.HAND_ROWS;
+    if (!this.handCanvas || this.handCanvas.width !== targetW || this.handCanvas.height !== targetH) {
+      if (this.handTexture) {
+        this.handTexture.dispose();
+      }
       this.handCanvas = document.createElement('canvas');
-      this.handCanvas.width = cw * CardAtlasComposer.HAND_COLS; // 1536
-      this.handCanvas.height = ch * CardAtlasComposer.HAND_ROWS; // 2160
+      this.handCanvas.width = targetW;
+      this.handCanvas.height = targetH;
       this.handTexture = new THREE.CanvasTexture(this.handCanvas);
       this.handTexture.colorSpace = THREE.SRGBColorSpace;
-      this.handTexture.generateMipmaps = false;
-      this.handTexture.minFilter = THREE.LinearFilter;
+      this.handTexture.generateMipmaps = true;
+      this.handTexture.minFilter = THREE.LinearMipmapLinearFilter;
       this.handTexture.magFilter = THREE.LinearFilter;
+      this.handTexture.anisotropy = this.maxAnisotropy;
     }
     this.handSlotKeys = new Array(16).fill('');
     if (this.activeDeckForHand && this.handCanvas && this.handTexture) {
       const ctx = this.handCanvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       // Slot 15 (bottom-right) permanently stores high-DPI Card Back for the foreground hand mesh
       const col = 15 % CardAtlasComposer.HAND_COLS;
       const row = Math.floor(15 / CardAtlasComposer.HAND_COLS);
-      this.drawCardBackCell(
-        ctx,
-        col * cw,
-        row * ch,
-        cw,
-        ch,
-        this.activeDeckForHand,
-        this.activePlatesForHand.get('back') ?? null,
-        this.activeTrimForHand,
-      );
+      const backImg = this.activePlatesForHand.get('back') ?? null;
+      if (this.activeDeckForHand.plateDir?.includes('decks_v3/') && backImg && backImg.width > 0) {
+        ctx.clearRect(col * cw, row * ch, cw, ch);
+        ctx.drawImage(backImg, col * cw, row * ch, cw, ch);
+      } else if (
+        this.activeDeckForHand.plateDir?.includes('decks_v3/') &&
+        this.activeV3AtlasForHand &&
+        this.activeV3AtlasForHand.width > 0
+      ) {
+        const srcCellW = this.activeV3AtlasForHand.width / ATLAS_COLS;
+        const srcCellH = this.activeV3AtlasForHand.height / ATLAS_ROWS;
+        const bCol = 52 % ATLAS_COLS;
+        const bRow = Math.floor(52 / ATLAS_COLS);
+        ctx.clearRect(col * cw, row * ch, cw, ch);
+        ctx.drawImage(
+          this.activeV3AtlasForHand,
+          bCol * srcCellW,
+          bRow * srcCellH,
+          srcCellW,
+          srcCellH,
+          col * cw,
+          row * ch,
+          cw,
+          ch,
+        );
+      } else {
+        this.drawCardBackCell(
+          ctx,
+          col * cw,
+          row * ch,
+          cw,
+          ch,
+          this.activeDeckForHand,
+          backImg,
+          this.activeTrimForHand,
+        );
+      }
       this.handSlotKeys[15] = '__BACK__';
       this.handTexture.needsUpdate = true;
     }
@@ -794,8 +967,10 @@ export class CardAtlasComposer {
     }
 
     const ctx = this.handCanvas.getContext('2d')!;
-    const cw = CardAtlasComposer.HAND_CELL_W;
-    const ch = CardAtlasComposer.HAND_CELL_H;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    const cw = this.handCellW;
+    const ch = this.handCellH;
     let dirty = false;
 
     for (const c of uniqueCards) {
@@ -811,19 +986,70 @@ export class CardAtlasComposer {
         if (slot === undefined) continue;
         const col = slot % CardAtlasComposer.HAND_COLS;
         const row = Math.floor(slot / CardAtlasComposer.HAND_COLS);
-        this.drawCardFaceCell(
-          ctx,
-          col * cw,
-          row * ch,
-          cw,
-          ch,
-          this.activeDeckForHand,
-          c.suit,
-          c.rank,
-          this.activePlatesForHand.get(`${c.suit}-${c.rank}`) ?? null,
-          this.activeJumboForHand,
-          this.activeTrimForHand,
-        );
+        const isV3Deck = Boolean(this.activeDeckForHand.plateDir?.includes('decks_v3/'));
+        const hiResCardImg = this.activePlatesForHand.get(`${c.suit}-${c.rank}`) ?? null;
+        if (isV3Deck && hiResCardImg && hiResCardImg.width > 0) {
+          // Full 700x980 V3 Court / Ace plate stamped straight into 384x540 foreground hand cell!
+          ctx.clearRect(col * cw, row * ch, cw, ch);
+          ctx.drawImage(hiResCardImg, col * cw, row * ch, cw, ch);
+          if (this.activeDeckForHand.plateDir?.includes('vegas_jumbo_1974')) {
+            this.enhanceVegasSqueezeCornerIndices(
+              ctx,
+              col * cw,
+              row * ch,
+              cw,
+              ch,
+              this.activeDeckForHand,
+              c.suit,
+              c.rank,
+            );
+          }
+        } else if (isV3Deck && this.activeV3AtlasForHand && this.activeV3AtlasForHand.width > 0) {
+          // Direct high-res crop from V3 8x7 atlas_52.webp!
+          const cellIdx = getCardAtlasCellIndex(c.suit, c.rank);
+          const srcCol = cellIdx % ATLAS_COLS;
+          const srcRow = Math.floor(cellIdx / ATLAS_COLS);
+          const srcW = this.activeV3AtlasForHand.width / ATLAS_COLS;
+          const srcH = this.activeV3AtlasForHand.height / ATLAS_ROWS;
+          ctx.clearRect(col * cw, row * ch, cw, ch);
+          ctx.drawImage(
+            this.activeV3AtlasForHand,
+            srcCol * srcW,
+            srcRow * srcH,
+            srcW,
+            srcH,
+            col * cw,
+            row * ch,
+            cw,
+            ch,
+          );
+          if (this.activeDeckForHand.plateDir?.includes('vegas_jumbo_1974')) {
+            this.enhanceVegasSqueezeCornerIndices(
+              ctx,
+              col * cw,
+              row * ch,
+              cw,
+              ch,
+              this.activeDeckForHand,
+              c.suit,
+              c.rank,
+            );
+          }
+        } else {
+          this.drawCardFaceCell(
+            ctx,
+            col * cw,
+            row * ch,
+            cw,
+            ch,
+            this.activeDeckForHand,
+            c.suit,
+            c.rank,
+            hiResCardImg,
+            this.activeJumboForHand,
+            this.activeTrimForHand,
+          );
+        }
         this.handSlotKeys[slot] = `${deckPrefix}${c.id}`;
         cardToSlot.set(c.id, slot);
         dirty = true;

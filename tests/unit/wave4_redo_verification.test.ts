@@ -149,6 +149,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     const ctrl = new MultiGameController(makeClubConfig({ gameId: 'gin_rummy', seed: 42 }), 'You');
     const ginInternal = (ctrl as unknown as { ginState: Record<string, unknown> }).ginState as {
       phase: string;
+      firstUpcardPhase?: string;
       activePlayerIndex: number;
       players: Array<{ hand: Card[] }>;
       discardPile: Card[];
@@ -162,6 +163,14 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     ginInternal.discardPile = [upcardNonMeld];
     ginInternal.stock = Array.from({ length: 22 }, (_, i) => card('spades', ((i % 13) + 1) as Rank));
 
+    // Turn-1 opening upcard option: recommends passing opening upcard cleanly!
+    const turn1PassCoach = ctrl.requestStructuredHint();
+    expect(turn1PassCoach.title).toBe('Gin Rummy Coach • Pass Opening Upcard');
+    expect(turn1PassCoach.highlightTarget).toBe('pass_upcard');
+    expect(turn1PassCoach.reason).toContain('forms no meld with your hand');
+
+    // Mid-hand drawing (after Turn-1 upcard option): recommends Draw from Stock!
+    ginInternal.firstUpcardPhase = undefined;
     const earlyCoach = ctrl.requestStructuredHint();
     expect(earlyCoach.title).toBe('Gin Rummy Coach • Draw from Stock');
     expect(earlyCoach.recommendedLabel).toBe('Draw from Stock');
@@ -362,16 +371,19 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     omInternal.activePlayerIndex = 0;
     sync(ctrl.getVisualState());
 
+    // Classic Old Maid has no point scoring — medallion shows card count without bogus "0 pts"
     const statsText = root.querySelector('.seat-medallion__stats')?.textContent ?? '';
-    expect(statsText).toMatch(/pts\s*•\s*(\d+c|SAFE!)/);
+    expect(statsText).toMatch(/\d+c|SAFE!/);
+    expect(statsText).not.toContain('pts');
     expect(root.querySelector('[data-testid="old-maid-pick-badge"]')?.textContent).toContain(
       '◄ Pick 1',
     );
     expect(root.querySelector('[data-testid="console-mix-hand"]')?.textContent).toContain(
       'Mix Hand',
     );
+    // Clockwise Old Maid: Seat 0 draws from Right neighbor Seat 2 (Sunny, clover)!
     const omPrimary = root.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]');
-    expect(omPrimary?.textContent).toContain('Pluck Vesper');
+    expect(omPrimary?.textContent).toContain('Pluck Sunny');
     expect(omPrimary?.disabled).toBe(true);
 
     // [G3] & [V4] Crazy Eights secondary Draw Stock when legal plays exist + 4-point Wild-8 compass
@@ -557,6 +569,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     const ginSt = (ginCtrl as unknown as {
       ginState: {
         phase: string;
+        firstUpcardPhase?: string;
         activePlayerIndex: number;
         players: Array<{ hand: Card[] }>;
         discardPile: Card[];
@@ -589,8 +602,17 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
       'Take 5♦ ▸',
     );
 
-    // Whereas when upcard forms 0 new melds in early stock, Hint recommends Stock AND Primary CTA says "Draw Stock ▸"
+    // On Turn 1 when upcard forms 0 new melds, Hint recommends passing upcard AND Primary CTA says "Pass Upcard ▸"
     ginSt.discardPile = [card('clubs', 2)];
+    const ginPassHint = ginCtrl.requestStructuredHint();
+    expect(ginPassHint.highlightTarget).toBe('pass_upcard');
+    sync(ginCtrl.getVisualState());
+    expect(root.querySelector('[data-testid="console-primary-cta"]')?.textContent).toContain(
+      'Pass Upcard ▸',
+    );
+
+    // Mid-hand (after Turn-1 upcard option) when upcard forms 0 new melds, Hint recommends Stock AND Primary CTA says "Draw Stock ▸"
+    ginSt.firstUpcardPhase = undefined;
     const ginStockHint = ginCtrl.requestStructuredHint();
     expect(ginStockHint.highlightTarget).toBe('pond');
     sync(ginCtrl.getVisualState());
@@ -653,14 +675,22 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     );
 
     // 5. Mid-hand 0-0 ledger does not falsely crown row 0 with isWinner: true
-    const freshGf = new MultiGameController(
-      makeClubConfig({ gameId: 'go_fish', variantId: 'club', opponents: ['mochi'], seed: 101 }),
-      'You',
-    );
-    const midLedger = freshGf.getPostHandSummary();
-    expect(midLedger.isHandComplete).toBe(false);
-    expect(midLedger.standings.every((s) => s.score === 0)).toBe(true);
-    expect(midLedger.standings.every((s) => !s.isWinner)).toBe(true);
+    let midLedger: ReturnType<MultiGameController['getPostHandSummary']> | null = null;
+    for (let s = 1; s <= 40; s += 1) {
+      const cand = new MultiGameController(
+        makeClubConfig({ gameId: 'go_fish', variantId: 'club', opponents: ['mochi'], seed: s }),
+        'You',
+      );
+      const summary = cand.getPostHandSummary();
+      if (summary.standings.every((row) => row.score === 0)) {
+        midLedger = summary;
+        break;
+      }
+    }
+    expect(midLedger).not.toBeNull();
+    expect(midLedger!.isHandComplete).toBe(false);
+    expect(midLedger!.standings.every((s) => s.score === 0)).toBe(true);
+    expect(midLedger!.standings.every((s) => !s.isWinner)).toBe(true);
 
     // 6. Crazy Eights choosing_wild_suit centers single Wild 8 at offsetX=0 while keeping 3D draw stock physically visible (non-clickable)
     ceSt.players[0].hand = [card('hearts', 8), card('clubs', 4)];

@@ -1,0 +1,500 @@
+import type { Card, MascotId, SeatCompass6Max } from '../core/types';
+
+export const DIRECTOR_GAMEPLAY_BEAT_TYPES = [
+  'rival_draw',
+  'rival_play',
+  'old_maid_hover_tell',
+  'big_score_or_book',
+  'caught_old_maid',
+  'hearts_queen_drop',
+  'gin_knock',
+  'undercut',
+  'shoot_the_moon',
+  'hand_showdown_start',
+  'hand_deal_shuffle',
+  'match_win',
+  'match_bust',
+] as const;
+
+export type DirectorGameplayBeatType = (typeof DIRECTOR_GAMEPLAY_BEAT_TYPES)[number];
+
+export const DIRECTOR_SHOT_PRESETS = [
+  'establishing',
+  'seated',
+  'close_up_rival',
+  'showdown_overhead',
+  'table_focus',
+  'dramatic_low',
+  'orbit',
+] as const;
+
+export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
+
+export type DirectorExpressionKey =
+  | 'idle'
+  | 'blink'
+  | 'gaze_hand'
+  | 'gaze_table'
+  | 'tell_signature'
+  | 'smug_win'
+  | 'busted_groan'
+  | 'shock_jolt';
+
+export type DirectorActionKey =
+  | 'reach_draw'
+  | 'toss_play'
+  | 'poker_peek'
+  | 'poker_check'
+  | 'poker_fold';
+
+export type DirectorGazeTarget = 'player' | 'hand' | 'table' | 'pot';
+
+export type PokerSeatKey =
+  | SeatCompass6Max
+  | 'west'
+  | 'north_west'
+  | 'north_east'
+  | 'east';
+
+export interface DirectorGameplayBeat {
+  type?: DirectorGameplayBeatType;
+  /** Convenience alias for `type` (accepted by Director API callers). */
+  beat?: DirectorGameplayBeatType;
+  actorSeatOrId?: string;
+  /** Convenience alias for `actorSeatOrId`. */
+  actorSeat?: string;
+  targetSeatOrId?: string;
+  /** Convenience alias for `targetSeatOrId`. */
+  targetSeat?: string;
+  mascotId?: MascotId;
+  intensity?: number;
+  durationMs?: number;
+  isQueenCard?: boolean;
+  slotNormX?: number;
+  allowCameraCue?: boolean;
+  meta?: Record<string, unknown>;
+}
+
+export interface DirectorShotRequest {
+  preset: DirectorShotPreset;
+  focusSeatOrId?: string | PokerSeatKey;
+  yawOffsetRad?: number;
+  pitchOffsetRad?: number;
+  zoomFactor?: number;
+  fov?: number;
+  blendMs?: number;
+  holdMs?: number;
+}
+
+export interface NormalizedDirectorShot {
+  preset: DirectorShotPreset;
+  focusSeatOrId: string | null;
+  yawOffsetRad: number;
+  pitchOffsetRad: number;
+  zoomFactor: number;
+  fov: number | null;
+  blendMs: number;
+  holdMs: number;
+}
+
+export interface DirectorShotState {
+  activePreset: DirectorShotPreset | null;
+  isDirectorOwned: boolean;
+  focusSeatOrId: string | null;
+  yawOffsetRad: number;
+  pitchOffsetRad: number;
+  zoomFactor: number;
+  fov: number;
+  holdUntilMs: number;
+}
+
+export interface DirectorAtmosphereMood {
+  hearthFlare?: number;
+  rainIntensity?: number;
+  causticPulse?: number;
+  spotlightFocus?: number;
+  sunbeamWarmth?: number;
+  tensionVignette?: number;
+  durationMs?: number;
+}
+
+export interface ResolvedAtmosphereMood {
+  hearthFlare: number;
+  rainIntensity: number;
+  causticPulse: number;
+  spotlightFocus: number;
+  sunbeamWarmth: number;
+  tensionVignette: number;
+}
+
+export const DEFAULT_ATMOSPHERE_MOOD: Readonly<ResolvedAtmosphereMood> = {
+  hearthFlare: 1.0,
+  rainIntensity: 1.0,
+  causticPulse: 1.0,
+  spotlightFocus: 1.0,
+  sunbeamWarmth: 1.0,
+  tensionVignette: 0.0,
+};
+
+export interface DirectorSeatWorldAnchor {
+  playerId: string;
+  mascotId: MascotId;
+  compass: 'north' | 'west' | 'east';
+  seat6Max?: SeatCompass6Max;
+  eyeWorldPos: [number, number, number];
+  cardFanWorldPos: [number, number, number];
+  rotY: number;
+}
+
+export interface BlackjackShoeVisualState {
+  totalCards: number;
+  remainingCards: number;
+  cutCardDepthCards: number;
+  dealerPeekingHoleCard: boolean;
+}
+
+export interface BlackjackSplitHandVisual {
+  handIndex: number; // 0..3
+  betChips: number;
+  cards: Card[];
+  doubleDownCardId?: string;
+  isActive?: boolean;
+}
+
+export interface PokerBlackjackVisualState {
+  mode: 'inactive' | 'poker' | 'blackjack';
+  dealerSeat?: PokerSeatKey;
+  smallBlindSeat?: PokerSeatKey;
+  bigBlindSeat?: PokerSeatKey;
+  pokerPotChips?: number;
+  pokerSidePots?: number[];
+  seatBetChips?: Partial<Record<PokerSeatKey, number>>;
+  seatStackChips?: Partial<Record<PokerSeatKey, number>>;
+  communityCards?: Card[];
+  /** South player's 2 Texas Hold'em hole cards rendered cleanly on the foreground felt with optional face-down 3D corner squeeze. */
+  pokerHoleCards?: Array<Card & { faceUp?: boolean }>;
+  holeCardSqueeze?: Record<string, number>;
+  blackjackShoe?: BlackjackShoeVisualState;
+  /** North dealer's Blackjack cards (upcard + face-down hole card with live corner peek lift). */
+  blackjackDealerCards?: Array<{ card: Card; faceUp: boolean }>;
+  blackjackSplitHands?: BlackjackSplitHandVisual[];
+  blackjackInsuranceActive?: boolean;
+}
+
+export interface DirectorVisualApi {
+  readonly version: '1.0';
+  setShot(req: DirectorShotRequest): DirectorShotState;
+  releaseCamera(blendMs?: number): void;
+  getShotState(): DirectorShotState;
+  getSeatAnchors(): DirectorSeatWorldAnchor[];
+  triggerRivalExpression(
+    seatOrId: string,
+    expressionKey: DirectorExpressionKey,
+    durationMs?: number,
+  ): boolean;
+  triggerRivalAction(
+    seatOrId: string,
+    actionKey: DirectorActionKey,
+    durationMs?: number,
+  ): boolean;
+  setRivalGaze(seatOrId: string, target: DirectorGazeTarget | null): boolean;
+  triggerOldMaidHoverTell(
+    playerIdOrMascot: string,
+    isQueenCard: boolean,
+    intensity?: number,
+    slotNormX?: number,
+  ): boolean;
+  dispatchBeat(beat: DirectorGameplayBeat): void;
+  setAtmosphereMood(mood: DirectorAtmosphereMood): ResolvedAtmosphereMood;
+  resetAtmosphereMood(): ResolvedAtmosphereMood;
+  getAtmosphereMood(): ResolvedAtmosphereMood;
+  syncPokerBlackjackVisuals(state: PokerBlackjackVisualState | null): void;
+  triggerRiffleShuffleCut(durationMs?: number): void;
+  setHoleCardSqueeze(cardId: string, amount01: number): void;
+  clearHoleCardSqueezes(): void;
+}
+
+declare global {
+  interface Window {
+    __CLASSICS_DIRECTOR__?: DirectorVisualApi;
+  }
+}
+
+function clampFinite(value: number | undefined, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function normalizePokerSeatKey(key: PokerSeatKey): SeatCompass6Max {
+  switch (key) {
+    case 'west':
+      return 'west_near';
+    case 'north_west':
+      return 'west_far';
+    case 'north_east':
+      return 'east_far';
+    case 'east':
+      return 'east_near';
+    default:
+      return key;
+  }
+}
+
+export function clampAtmosphereMood(
+  mood?: Partial<DirectorAtmosphereMood> | null,
+): ResolvedAtmosphereMood {
+  if (!mood) return { ...DEFAULT_ATMOSPHERE_MOOD };
+  return {
+    hearthFlare: clampFinite(mood.hearthFlare, DEFAULT_ATMOSPHERE_MOOD.hearthFlare, 0.2, 2.2),
+    rainIntensity: clampFinite(mood.rainIntensity, DEFAULT_ATMOSPHERE_MOOD.rainIntensity, 0.15, 2.4),
+    causticPulse: clampFinite(mood.causticPulse, DEFAULT_ATMOSPHERE_MOOD.causticPulse, 0.2, 2.2),
+    spotlightFocus: clampFinite(mood.spotlightFocus, DEFAULT_ATMOSPHERE_MOOD.spotlightFocus, 0.35, 2.0),
+    sunbeamWarmth: clampFinite(mood.sunbeamWarmth, DEFAULT_ATMOSPHERE_MOOD.sunbeamWarmth, 0.25, 2.0),
+    tensionVignette: clampFinite(mood.tensionVignette, DEFAULT_ATMOSPHERE_MOOD.tensionVignette, 0.0, 1.0),
+  };
+}
+
+const PRESET_DEFAULTS: Readonly<
+  Record<
+    DirectorShotPreset,
+    { yaw: number; pitch: number; zoom: number; blendMs: number }
+  >
+> = {
+  establishing: { yaw: 0.0, pitch: 0.04, zoom: 1.14, blendMs: 650 },
+  seated: { yaw: 0.0, pitch: -0.06, zoom: 0.94, blendMs: 420 },
+  close_up_rival: { yaw: 0.0, pitch: -0.09, zoom: 0.72, blendMs: 380 },
+  showdown_overhead: { yaw: 0.0, pitch: 0.16, zoom: 1.06, blendMs: 420 },
+  table_focus: { yaw: 0.0, pitch: 0.14, zoom: 0.84, blendMs: 380 },
+  dramatic_low: { yaw: 0.08, pitch: -0.15, zoom: 0.82, blendMs: 460 },
+  orbit: { yaw: 0.26, pitch: 0.02, zoom: 1.04, blendMs: 620 },
+};
+
+export function normalizeDirectorShotRequest(req: DirectorShotRequest): NormalizedDirectorShot {
+  const preset: DirectorShotPreset = DIRECTOR_SHOT_PRESETS.includes(req.preset)
+    ? req.preset
+    : 'seated';
+  const def = PRESET_DEFAULTS[preset];
+  return {
+    preset,
+    focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : null,
+    yawOffsetRad: clampFinite(req.yawOffsetRad, def.yaw, -0.72, 0.72),
+    pitchOffsetRad: clampFinite(req.pitchOffsetRad, def.pitch, -0.24, 0.42),
+    zoomFactor: clampFinite(req.zoomFactor, def.zoom, 0.62, 1.42),
+    fov:
+      typeof req.fov === 'number' && Number.isFinite(req.fov)
+        ? Math.max(30, Math.min(72, req.fov))
+        : null,
+    blendMs: Math.round(clampFinite(req.blendMs, def.blendMs, 0, 3000)),
+    holdMs: Math.round(clampFinite(req.holdMs, 0, 0, 15000)),
+  };
+}
+
+export interface DirectorBeatActionPlan {
+  expression?: DirectorExpressionKey;
+  expressionDurationMs?: number;
+  action?: DirectorActionKey;
+  actionDurationMs?: number;
+  gaze?: DirectorGazeTarget;
+  triggerRiffleShuffle?: boolean;
+  riffleDurationMs?: number;
+  mood?: DirectorAtmosphereMood;
+  cameraCue?: DirectorShotRequest;
+}
+
+/**
+ * Pure deterministic choreographer mapping the 13 shared DirectorGameplayBeat types
+ * into synchronized visual beats (zero side effects — directly unit-testable!).
+ */
+export function resolveDirectorBeatPlan(beat: DirectorGameplayBeat): DirectorBeatActionPlan {
+  const beatType = beat.type ?? beat.beat;
+  const actorSeatOrId = beat.actorSeatOrId ?? beat.actorSeat;
+  const targetSeatOrId = beat.targetSeatOrId ?? beat.targetSeat;
+  const intensity = clampFinite(beat.intensity, 1.0, 0.15, 1.5);
+  const dur = (base: number) =>
+    typeof beat.durationMs === 'number' && Number.isFinite(beat.durationMs)
+      ? Math.max(150, Math.round(beat.durationMs))
+      : base;
+
+  switch (beatType) {
+    case 'rival_draw':
+      return {
+        action: 'reach_draw',
+        actionDurationMs: dur(440),
+        gaze: 'table',
+      };
+    case 'rival_play':
+      return {
+        action: 'toss_play',
+        actionDurationMs: dur(440),
+        gaze: 'table',
+      };
+    case 'old_maid_hover_tell':
+      return {
+        expression: beat.isQueenCard ? 'tell_signature' : 'gaze_hand',
+        expressionDurationMs: dur(650),
+        gaze: 'hand',
+        mood: beat.isQueenCard
+          ? { tensionVignette: Math.min(0.45, 0.25 * intensity), spotlightFocus: 1.15, durationMs: 900 }
+          : undefined,
+      };
+    case 'big_score_or_book':
+      return {
+        expression: 'smug_win',
+        expressionDurationMs: dur(1300),
+        gaze: 'player',
+        mood: {
+          hearthFlare: 1.0 + 0.35 * intensity,
+          sunbeamWarmth: 1.0 + 0.28 * intensity,
+          spotlightFocus: 1.0 + 0.22 * intensity,
+          causticPulse: 1.0 + 0.30 * intensity,
+          durationMs: dur(1600),
+        },
+      };
+    case 'caught_old_maid':
+      return {
+        expression: 'shock_jolt',
+        expressionDurationMs: dur(1650),
+        gaze: 'hand',
+        mood: {
+          tensionVignette: Math.min(0.75, 0.55 * intensity),
+          spotlightFocus: 1.28,
+          rainIntensity: 1.0 + 0.45 * intensity,
+          durationMs: dur(1900),
+        },
+        cameraCue: beat.allowCameraCue
+          ? {
+              preset: 'close_up_rival',
+              focusSeatOrId: actorSeatOrId,
+              blendMs: 360,
+              holdMs: dur(1500),
+            }
+          : undefined,
+      };
+    case 'hearts_queen_drop':
+      return {
+        expression: 'shock_jolt',
+        expressionDurationMs: dur(1600),
+        action: 'toss_play',
+        actionDurationMs: 420,
+        gaze: 'table',
+        mood: {
+          tensionVignette: Math.min(0.82, 0.62 * intensity),
+          spotlightFocus: 1.38,
+          hearthFlare: 1.45,
+          rainIntensity: 1.55,
+          causticPulse: 1.48,
+          durationMs: dur(2100),
+        },
+        cameraCue: beat.allowCameraCue
+          ? {
+              preset: 'dramatic_low',
+              focusSeatOrId: targetSeatOrId ?? actorSeatOrId,
+              blendMs: 380,
+              holdMs: dur(1600),
+            }
+          : undefined,
+      };
+    case 'gin_knock':
+      return {
+        expression: 'smug_win',
+        expressionDurationMs: dur(1500),
+        action: 'poker_check',
+        actionDurationMs: 460,
+        gaze: 'table',
+        mood: {
+          spotlightFocus: 1.32,
+          hearthFlare: 1.32,
+          sunbeamWarmth: 1.25,
+          tensionVignette: 0.28,
+          durationMs: dur(1800),
+        },
+        cameraCue: beat.allowCameraCue
+          ? { preset: 'table_focus', blendMs: 360, holdMs: dur(1500) }
+          : undefined,
+      };
+    case 'undercut':
+      return {
+        expression: 'busted_groan',
+        expressionDurationMs: dur(1700),
+        gaze: 'table',
+        mood: {
+          tensionVignette: 0.48,
+          spotlightFocus: 1.36,
+          hearthFlare: 1.50,
+          durationMs: dur(2000),
+        },
+        cameraCue: beat.allowCameraCue
+          ? {
+              preset: 'close_up_rival',
+              focusSeatOrId: actorSeatOrId,
+              blendMs: 360,
+              holdMs: dur(1600),
+            }
+          : undefined,
+      };
+    case 'shoot_the_moon':
+      return {
+        expression: 'shock_jolt',
+        expressionDurationMs: dur(2200),
+        gaze: 'player',
+        mood: {
+          hearthFlare: 1.75,
+          causticPulse: 1.75,
+          sunbeamWarmth: 1.55,
+          spotlightFocus: 1.55,
+          tensionVignette: 0.55,
+          durationMs: dur(2600),
+        },
+        cameraCue: beat.allowCameraCue
+          ? { preset: 'dramatic_low', blendMs: 420, holdMs: dur(2200) }
+          : undefined,
+      };
+    case 'hand_showdown_start':
+      return {
+        gaze: 'table',
+        mood: {
+          spotlightFocus: 1.24,
+          tensionVignette: 0.20,
+          durationMs: dur(2400),
+        },
+        cameraCue: beat.allowCameraCue
+          ? { preset: 'showdown_overhead', blendMs: 420, holdMs: dur(2400) }
+          : undefined,
+      };
+    case 'hand_deal_shuffle':
+      return {
+        triggerRiffleShuffle: true,
+        riffleDurationMs: dur(550),
+        gaze: 'table',
+      };
+    case 'match_win':
+      return {
+        expression: 'smug_win',
+        expressionDurationMs: dur(2400),
+        gaze: 'player',
+        mood: {
+          hearthFlare: 1.55,
+          sunbeamWarmth: 1.48,
+          causticPulse: 1.45,
+          spotlightFocus: 1.35,
+          tensionVignette: 0.0,
+          durationMs: dur(3200),
+        },
+      };
+    case 'match_bust':
+      return {
+        expression: 'busted_groan',
+        expressionDurationMs: dur(2400),
+        gaze: 'table',
+        mood: {
+          hearthFlare: 0.72,
+          rainIntensity: 1.65,
+          spotlightFocus: 0.85,
+          tensionVignette: 0.58,
+          durationMs: dur(3200),
+        },
+      };
+    default:
+      return {};
+  }
+}

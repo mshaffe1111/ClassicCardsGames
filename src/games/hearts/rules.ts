@@ -6,6 +6,12 @@ import {
 } from '../../core/catalog';
 import { mulberry32, type Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Suit } from '../../core/types';
+import {
+  advanceSeedState,
+  createGameRng,
+  dealEntireDeckClockwise,
+  physicalShuffleDeck,
+} from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
 import { getMascotFavoriteSuit, getPersonalityProfile } from '../personalities';
 
@@ -69,6 +75,7 @@ export interface HeartsState {
   heartsBroken: boolean;
   publicPlayedCards: Card[];
   knownVoidSuits: Record<string, Partial<Record<Suit, boolean>>>;
+  passedCardsBySeat?: Record<string, { recipientId: string; cards: Card[] }>;
   moonShooterId?: string;
   history: HeartsEvent[];
   undosUsed: number;
@@ -100,6 +107,7 @@ export interface HeartsCpuPublicView {
   currentTrick: HeartsTrickPlay[];
   publicPlayedCards: Card[];
   knownVoidSuits: Record<string, Partial<Record<Suit, boolean>>>;
+  myPassedCards?: { recipientId: string; cards: Card[] };
   playerScores: Array<{ id: string; handRawPoints: number; totalScore: number }>;
 }
 
@@ -299,22 +307,39 @@ export function chooseCpuPassThree(
   mascotId?: MascotId,
 ): [string, string, string] {
   if (difficulty === 'relaxed') {
-    const shuffled = rng.shuffle(hand);
-    return [shuffled[0].id, shuffled[1].id, shuffled[2].id];
+    // Simple casual Pass-3: loosely dumps high cards with substantial randomness; keeps J♦ (-10); no short-suit voiding.
+    const casual = [...hand]
+      .map((c) => ({
+        id: c.id,
+        score:
+          c.rank +
+          (c.id === QUEEN_OF_SPADES_ID ? 12 : 0) -
+          (mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID ? 14 : 0) +
+          rng.next() * 14,
+      }))
+      .sort((a, b) => b.score - a.score);
+    return [casual[0].id, casual[1].id, casual[2].id];
   }
+
+  const isMaster = difficulty === 'master';
   const profile = getPersonalityProfile(mascotId);
   const spadeCount = hand.filter((c) => c.suit === 'spades').length;
+  const lowSpadeGuards = hand.filter((c) => c.suit === 'spades' && c.rank < 12).length;
   const suitCounts: Record<Suit, number> = { clubs: 0, diamonds: 0, spades: 0, hearts: 0 };
   for (const c of hand) suitCounts[c.suit] += 1;
 
-  // Rocco Moon-hunt tell: if holding 6+ high control cards (J..A Hearts/Spades + Q♠), pass 3 lowest non-heart losers!
+  // Bold Moon-chasing mascot tell (Jinx / Beau / Gus): if holding 6+ high control cards, pass 3 lowest non-heart losers!
   const moonControlCount = hand.filter(
     (c) =>
       c.id === QUEEN_OF_SPADES_ID ||
       (c.suit === 'hearts' && c.rank >= 10) ||
-      (c.rank >= 13),
+      c.rank >= 13,
   ).length;
-  if (profile && profile.gambleAppetite >= 0.85 && moonControlCount >= 6) {
+  if (
+    profile &&
+    profile.gambleAppetite >= 0.85 &&
+    moonControlCount >= (isMaster ? 6 : 8)
+  ) {
     const moonDitches = [...hand]
       .map((c) => ({
         id: c.id,
@@ -327,21 +352,37 @@ export function chooseCpuPassThree(
 
   const scored = hand.map((c) => {
     let danger: number = c.rank;
-    if (c.id === QUEEN_OF_SPADES_ID) danger = spadeCount >= 5 ? 11 : 40;
-    else if (c.suit === 'spades' && c.rank >= 13) danger = 36 + (c.rank - 13);
-    else if (c.suit === 'hearts' && c.rank >= 11) danger = 22 + c.rank;
-    else if (mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID) danger = -30; // Keep J♦ (-10 pts)!
-    else if ((c.suit === 'clubs' || c.suit === 'diamonds') && suitCounts[c.suit] <= 2 && c.rank >= 8) {
-      danger += profile?.id === 'aldous' ? 18 : 12; // Short-suit voiding!
+    if (c.id === QUEEN_OF_SPADES_ID) {
+      danger = spadeCount >= 5 && lowSpadeGuards >= 3 ? 10 : isMaster ? 42 : 28;
+    } else if (c.suit === 'spades' && c.rank >= 13) {
+      danger =
+        isMaster && spadeCount >= 5 && lowSpadeGuards >= 3
+          ? 16
+          : isMaster
+            ? 36 + (c.rank - 13)
+            : 20 + (c.rank - 13);
+    } else if (c.suit === 'hearts' && c.rank >= 11) {
+      danger = isMaster ? 22 + c.rank : 14 + (c.rank - 10);
+    } else if (mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID) {
+      danger = isMaster ? -35 : -18; // Master always protects J♦; Club reliably protects it
+    } else if (isMaster && (c.suit === 'clubs' || c.suit === 'diamonds') && suitCounts[c.suit] <= 2 && c.rank >= 8) {
+      danger += 18;
+    } else if (isMaster && (c.suit === 'clubs' || c.suit === 'diamonds') && suitCounts[c.suit] === 3 && c.rank >= 10) {
+      danger += 8;
     }
-    // Barnaby's royalty blindspot: hates passing away his prized Club/Diamond Kings and Aces!
+    // Royalty-hoarder blindspot on Club (Glimmer / Beau): reluctant to pass royal Diamonds/Clubs!
     if (
+      !isMaster &&
       profile &&
       profile.faceCardAttachment >= 0.75 &&
       (c.suit === 'clubs' || c.suit === 'diamonds') &&
-      c.rank >= 13
+      c.rank >= 11
     ) {
-      danger -= 15;
+      danger -= 12;
+    }
+    if (!isMaster) {
+      // Natural human Club Pass-3 variance (zero robotic 3-CPU void walls)
+      danger += (rng.next() - 0.5) * 14.0;
     }
     return { id: c.id, danger };
   });
@@ -361,14 +402,14 @@ function dealHeartsHand(
   config: HeartsConfig,
   existingPlayers: [HeartsPlayer, HeartsPlayer, HeartsPlayer, HeartsPlayer] | null,
   handNumber: number,
-  seed: number,
   humanName: string,
 ): HeartsState {
-  const rng = mulberry32(seed >>> 0);
-  const deck = rng.shuffle(createStandardDeck());
+  const rng = createGameRng(config.seed, handNumber, 0x4ea775);
+  const deck = physicalShuffleDeck(createStandardDeck(), rng);
+  const dealtHands = dealEntireDeckClockwise(deck, 4, (handNumber - 1) % 4);
 
   const makePlayer = (idx: number, existing?: HeartsPlayer): HeartsPlayer => {
-    const slice = sortHeartsHand(deck.slice(idx * 13, (idx + 1) * 13));
+    const slice = sortHeartsHand(dealtHands[idx]);
     if (existing) {
       return {
         ...existing,
@@ -442,6 +483,7 @@ function dealHeartsHand(
     heartsBroken: false,
     publicPlayedCards: [],
     knownVoidSuits: { human: {}, 'cpu-1': {}, 'cpu-2': {}, 'cpu-3': {} },
+    passedCardsBySeat: undefined,
     history: [
       {
         seq: 1,
@@ -452,7 +494,7 @@ function dealHeartsHand(
       },
     ],
     undosUsed: 0,
-    seedState: Math.floor(rng.next() * 0xffffffff) >>> 0,
+    seedState: advanceSeedState(rng.getState(), config.seed, (handNumber ^ 0x4ea775) >>> 0),
     headline: passLabel,
     detail: isHold
       ? 'No passing this hand! Whoever holds 2♣ opens Trick 1.'
@@ -464,13 +506,13 @@ export function createInitialHeartsState(
   config: HeartsConfig,
   humanName = 'You',
 ): HeartsState {
-  const seed = (config.seed ?? Date.now()) >>> 0;
-  return dealHeartsHand(config, null, 1, seed, humanName);
+  return dealHeartsHand(config, null, 1, humanName);
 }
 
 export function toHeartsCpuPublicView(state: HeartsState, seatIndex: number): HeartsCpuPublicView {
   const me = state.players[seatIndex];
   const legal = getLegalHeartsCards(state, seatIndex);
+  const ownPass = state.passedCardsBySeat?.[me.id];
   return {
     mode: state.config.mode,
     difficulty: state.config.difficulty,
@@ -484,6 +526,12 @@ export function toHeartsCpuPublicView(state: HeartsState, seatIndex: number): He
     currentTrick: state.currentTrick.map((t) => ({ ...t, card: { ...t.card } })),
     publicPlayedCards: state.publicPlayedCards.map((c) => ({ ...c })),
     knownVoidSuits: structuredClone(state.knownVoidSuits),
+    myPassedCards: ownPass
+      ? {
+          recipientId: ownPass.recipientId,
+          cards: ownPass.cards.map((c) => ({ ...c })),
+        }
+      : undefined,
     playerScores: state.players.map((p) => ({
       id: p.id,
       handRawPoints: p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
@@ -508,10 +556,125 @@ export function chooseHeartsCpuCard(
 
   const legal = view.legalCards;
   if (legal.length <= 1) return legal[0];
+
+  // ============================================================================
+  // RELAXED DIFFICULTY: Casual human-like beginner play — knows basic rule #1
+  // (avoid eating Q♠ / dump Q♠ when void or under A♠/K♠), ignores knownVoidSuits
+  // and myPassedCards, no Moon defense/hunting, no surgical J♦ banking, loose variance.
+  // ============================================================================
   if (view.difficulty === 'relaxed') {
-    return legal[rng.nextInt(legal.length)];
+    const queenGoneRelaxed = view.publicPlayedCards.some((c) => c.id === QUEEN_OF_SPADES_ID);
+    if (view.currentTrick.length === 0) {
+      const safeLeads = legal.filter(
+        (c) =>
+          c.id !== QUEEN_OF_SPADES_ID &&
+          (queenGoneRelaxed || !(c.suit === 'spades' && c.rank >= 13)),
+      );
+      const nonQ = legal.filter((c) => c.id !== QUEEN_OF_SPADES_ID);
+      const pool = safeLeads.length > 0 ? safeLeads : nonQ.length > 0 ? nonQ : legal;
+      if (rng.next() < 0.54) {
+        return pool[rng.nextInt(pool.length)];
+      }
+      const sorted = [...pool].sort((a, b) => a.rank - b.rank);
+      return sorted[rng.nextInt(Math.min(4, sorted.length))];
+    }
+    const leadSuit = view.currentTrick[0].card.suit;
+    const highestLeadRank = view.currentTrick
+      .filter((t) => t.card.suit === leadSuit)
+      .reduce((m, t) => Math.max(m, t.card.rank), 0);
+    const trickPen = view.currentTrick.reduce(
+      (s, t) => s + getRawHeartPenaltyPoints(t.card),
+      0,
+    );
+    const isLastRelaxed = view.currentTrick.length === 3;
+    const hasJackRelaxed =
+      view.mode === 'jack_diamonds' &&
+      view.currentTrick.some((t) => t.card.id === JACK_OF_DIAMONDS_ID);
+    const highestLeadPlayRelaxed = view.currentTrick
+      .filter((t) => t.card.suit === leadSuit)
+      .reduce((best, cur) => (cur.card.rank > best.card.rank ? cur : best));
+    const currentWinIdRelaxed = view.playerScores[highestLeadPlayRelaxed.seatIndex]?.id;
+    const obviousMoonRival = view.playerScores.find(
+      (p) =>
+        p.id !== view.myPlayerId &&
+        p.handRawPoints >= 18 &&
+        view.playerScores.every((q) => q.id === p.id || q.handRawPoints === 0),
+    );
+
+    if (legal[0].suit === leadSuit) {
+      // Casual player notices an obvious >= 18-pt Moon runaway (~55% chance) and tries to block with a non-Q♠ card
+      if (
+        obviousMoonRival &&
+        currentWinIdRelaxed === obviousMoonRival.id &&
+        trickPen > 0 &&
+        rng.next() < 0.55
+      ) {
+        const stoppers = legal
+          .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
+          .sort((a, b) => a.rank - b.rank);
+        if (stoppers.length > 0) return stoppers[0];
+      }
+
+      const qSpade = legal.find((c) => c.id === QUEEN_OF_SPADES_ID);
+      if (qSpade && leadSuit === 'spades' && highestLeadRank > 12) return qSpade;
+
+      // Casual player spots clean J♦ (-10) bonus when clearly open (~24%)
+      if (view.mode === 'jack_diamonds' && trickPen === 0 && rng.next() < 0.24) {
+        if (hasJackRelaxed) {
+          const winners = legal
+            .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
+            .sort((a, b) => a.rank - b.rank);
+          if (winners.length > 0) return isLastRelaxed ? winners[0] : winners[winners.length - 1];
+        }
+        if (isLastRelaxed) {
+          const jDiam = legal.find((c) => c.id === JACK_OF_DIAMONDS_ID && c.rank > highestLeadRank);
+          if (jDiam) return jDiam;
+        }
+      }
+
+      const ducks = legal
+        .filter((c) => c.rank < highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
+        .sort((a, b) => b.rank - a.rank);
+      if (ducks.length > 0) {
+        // Basic rule #1: duck penalty tricks instead of overtaking with high Hearts; on clean tricks, occasionally overtake loosely
+        if (trickPen === 0 && (queenGoneRelaxed || leadSuit !== 'spades') && rng.next() < 0.22) {
+          const nonQ = legal.filter((c) => c.id !== QUEEN_OF_SPADES_ID);
+          if (nonQ.length > 0) return nonQ[rng.nextInt(nonQ.length)];
+        }
+        // Casual beginner frequently ducks with a random lower card (stranding high cards for later)
+        return rng.next() < 0.78 ? ducks[rng.nextInt(ducks.length)] : ducks[0];
+      }
+      const low = legal
+        .filter((c) => c.id !== QUEEN_OF_SPADES_ID)
+        .sort((a, b) => a.rank - b.rank);
+      return low[0] ?? legal[0];
+    }
+    // Off-suit casual shed: dumps Q♠ when void, protects J♦, loosely sheds high cards
+    const qSpade = legal.find((c) => c.id === QUEEN_OF_SPADES_ID);
+    if (qSpade) return qSpade;
+    const nonJack = legal.filter(
+      (c) => !(view.mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID),
+    );
+    const shedPool = nonJack.length > 0 ? nonJack : legal;
+    if (rng.next() < 0.36) {
+      return shedPool[rng.nextInt(shedPool.length)];
+    }
+    const dangerSpade = shedPool
+      .filter((c) => !queenGoneRelaxed && c.suit === 'spades' && c.rank >= 13)
+      .sort((a, b) => b.rank - a.rank);
+    if (dangerSpade.length > 0 && rng.next() < 0.50) return dangerSpade[0];
+    const high = [...shedPool].sort((a, b) => b.rank - a.rank);
+    return high[0];
   }
 
+  // ============================================================================
+  // CLUB & MASTER DIFFICULTIES (Honest zero-peeking play)
+  // - Club: distinct 10-animal personalities, imperfect void memory (~35% ignored),
+  //   human-like lead/duck variance so casual humans win a fair ~24-32% of 4P matches!
+  // - Master: 100% void memory, myPassedCards tracking, remaining-suit counting,
+  //   ruthless Moon-stopping, optimal J♦ sniping, zero noise.
+  // ============================================================================
+  const isMaster = view.difficulty === 'master';
   const profile = getPersonalityProfile(view.mascotId);
   const favSuit = view.mascotId ? getMascotFavoriteSuit(view.mascotId) : undefined;
   const queenGone = view.publicPlayedCards.some((c) => c.id === QUEEN_OF_SPADES_ID);
@@ -522,25 +685,87 @@ export function chooseHeartsCpuCard(
   const myScoreRow = view.playerScores.find((p) => p.id === view.myPlayerId);
   const otherScores = view.playerScores.filter((p) => p.id !== view.myPlayerId);
   const lowestRivalScore = Math.min(...otherScores.map((p) => p.totalScore));
-  const moonThreatRival = otherScores.find(
+
+  // Build effective void memory: 100% on Master; partial human recall (~35-42% retained) on Club
+  const forgetVoidProb = isMaster
+    ? 0
+    : Math.min(0.75, Math.max(0.54, 0.58 + (profile?.clubForgetProb ?? 0.1) * 1.1));
+  const recalledVoids: Record<string, Partial<Record<Suit, boolean>>> = {};
+  for (const [pid, suitMap] of Object.entries(view.knownVoidSuits)) {
+    const kept: Partial<Record<Suit, boolean>> = {};
+    for (const [s, isVoid] of Object.entries(suitMap) as Array<[Suit, boolean | undefined]>) {
+      if (isVoid && (isMaster || rng.next() >= forgetVoidProb)) {
+        kept[s] = true;
+      }
+    }
+    recalledVoids[pid] = kept;
+  }
+
+  // Master-only strictly public counting: unseen cards remaining per suit & own Pass-3 memory!
+  const unseenSuitCounts: Record<Suit, number> = { clubs: 13, diamonds: 13, spades: 13, hearts: 13 };
+  const unseenHigherDiamonds = new Set<number>([12, 13, 14]);
+  if (isMaster) {
+    for (const c of view.publicPlayedCards) {
+      unseenSuitCounts[c.suit] = Math.max(0, unseenSuitCounts[c.suit] - 1);
+      if (c.suit === 'diamonds') unseenHigherDiamonds.delete(c.rank);
+    }
+    for (const c of view.myHand) {
+      unseenSuitCounts[c.suit] = Math.max(0, unseenSuitCounts[c.suit] - 1);
+      if (c.suit === 'diamonds') unseenHigherDiamonds.delete(c.rank);
+    }
+  }
+  const passedQueenTo =
+    isMaster &&
+    !queenGone &&
+    view.myPassedCards?.cards.some((c) => c.id === QUEEN_OF_SPADES_ID)
+      ? view.myPassedCards.recipientId
+      : undefined;
+  const passedHighSpadeTo =
+    isMaster &&
+    !queenGone &&
+    view.myPassedCards?.cards.some((c) => c.suit === 'spades' && c.rank >= 13)
+      ? view.myPassedCards.recipientId
+      : undefined;
+
+  // Master spots Moon threats early (>= 11 raw pts); Club reacts later (>= 15 raw pts) with human reaction chance
+  const moonDetectThreshold = isMaster ? 11 : 15;
+  const rawMoonThreatRival = otherScores.find(
     (p) =>
-      p.handRawPoints >= 14 &&
+      p.handRawPoints >= moonDetectThreshold &&
       view.playerScores.every((q) => q.id === p.id || q.handRawPoints === 0),
   );
+  const moonThreatRival =
+    rawMoonThreatRival && (isMaster || rng.next() < 0.65) ? rawMoonThreatRival : undefined;
 
-  // Gambler Shoot-the-Moon instinct (Rocco): if no rival has taken points yet and we hold heavy control, press for the Moon!
-  const highControlInHand = view.myHand.filter(
-    (c) => (c.suit === 'hearts' && c.rank >= 11) || c.rank >= 13 || c.id === QUEEN_OF_SPADES_ID,
+  // Bug 4 fix: strict huntingOwnMoon trigger + never self-slough Q♠ or high Hearts when void!
+  const myHandRawPts = myScoreRow?.handRawPoints ?? 0;
+  const highControlWinners = view.myHand.filter(
+    (c) =>
+      c.rank >= 13 ||
+      (c.suit === 'hearts' && c.rank >= 11) ||
+      c.id === QUEEN_OF_SPADES_ID,
   ).length;
+  const topRankControl = view.myHand.filter((c) => c.rank >= 12).length;
+  const isBoldMoonMascot = Boolean(profile && profile.gambleAppetite >= 0.8);
   const huntingOwnMoon = Boolean(
-    profile &&
-      profile.gambleAppetite >= 0.85 &&
-      otherScores.every((p) => p.handRawPoints === 0) &&
-      ((myScoreRow?.handRawPoints ?? 0) >= 5 || (view.trickNumber <= 6 && highControlInHand >= 5)),
+    otherScores.every((p) => p.handRawPoints === 0) &&
+      (isMaster
+        ? myHandRawPts >= 16 ||
+          (myHandRawPts >= 10 && highControlWinners >= 3) ||
+          (myHandRawPts >= 5 && highControlWinners >= 4) ||
+          (isBoldMoonMascot && view.trickNumber <= 6 && topRankControl >= 6)
+        : myHandRawPts >= 21 && highControlWinners >= 3),
   );
+
   if (huntingOwnMoon) {
     if (view.currentTrick.length === 0) {
-      const winners = [...legal].sort((a, b) => b.rank - a.rank);
+      const winners = [...legal].sort((a, b) => {
+        // Avoid leading bare Q♠ if another Ace/King winner exists
+        const aBareQ = a.id === QUEEN_OF_SPADES_ID ? 1 : 0;
+        const bBareQ = b.id === QUEEN_OF_SPADES_ID ? 1 : 0;
+        if (aBareQ !== bBareQ) return aBareQ - bBareQ;
+        return b.rank - a.rank;
+      });
       return winners[0];
     }
     const leadS = view.currentTrick[0].card.suit;
@@ -549,42 +774,94 @@ export function chooseHeartsCpuCard(
       .reduce((m, t) => Math.max(m, t.card.rank), 0);
     if (legal[0].suit === leadS) {
       const over = legal.filter((c) => c.rank > highR).sort((a, b) => b.rank - a.rank);
-      if (over.length > 0) return over[0];
+      if (over.length > 0) {
+        return view.currentTrick.length === 3 ? over[over.length - 1] : over[0];
+      }
+      // Cannot win this trick: dump lowest card in suit (never gift Q♠ if another Spade exists!)
+      const nonQLow = legal
+        .filter((c) => c.id !== QUEEN_OF_SPADES_ID)
+        .sort((a, b) => a.rank - b.rank);
+      return nonQLow[0] ?? legal[0];
     }
+    // VOID in leadSuit while hunting own Moon: slough lowest NON-PENALTY card (NEVER slough Q♠ or Hearts!)
+    const nonPenaltyLow = legal
+      .filter((c) => c.id !== QUEEN_OF_SPADES_ID && c.suit !== 'hearts')
+      .sort((a, b) => a.rank - b.rank);
+    if (nonPenaltyLow.length > 0) return nonPenaltyLow[0];
+    const lowestHeart = legal
+      .filter((c) => c.suit === 'hearts')
+      .sort((a, b) => a.rank - b.rank);
+    if (lowestHeart.length > 0) return lowestHeart[0];
+    return legal[0];
   }
 
-  // Leading a trick — uses knownVoidSuits & leader/moon-stopper awareness without peeking!
+  // Leading a trick — uses recalledVoids, Master myPassedCards & unseen-suit counting without peeking!
   if (view.currentTrick.length === 0) {
     const isTimidOpening = Boolean(
-      profile && profile.openingTimidityTurns > 0 && view.trickNumber <= profile.openingTimidityTurns,
+      !isMaster &&
+        profile &&
+        profile.openingTimidityTurns > 0 &&
+        view.trickNumber <= profile.openingTimidityTurns,
     );
     const scored = legal.map((c) => {
-      let score = 20 - c.rank; // Prefer low leads that duck safely
+      let score = isMaster ? 20 - c.rank : 14 - c.rank * 0.52; // Master tightly prefers low leads; Club prefers low leads with modest variance
       if (favSuit && c.suit === favSuit) score += 0.4;
-      if (c.id === QUEEN_OF_SPADES_ID) score -= 50;
-      if (c.suit === 'spades' && c.rank >= 13 && !queenGone) score -= 35;
+      if (c.id === QUEEN_OF_SPADES_ID) score -= 75;
+      if (c.suit === 'spades' && c.rank >= 13 && !queenGone) score -= isMaster ? 42 : 44;
       if (c.suit === 'spades' && c.rank <= 11 && !holdsQueen && !queenGone) {
-        score += isTimidOpening ? -14 : 10; // Clover avoids smoking Q♠ early!
+        if (passedQueenTo && !recalledVoids[passedQueenTo]?.spades) {
+          score += 20; // Master flushes Q♠ out of the seat it passed Q♠ to!
+        } else {
+          score += isTimidOpening ? -14 : isMaster ? 10 : 2; // Sunny/Shelldon avoid smoking Q♠ early!
+        }
       }
-      if (c.suit === 'hearts') score -= 8;
+      if (holdsQueen && !queenGone && c.suit === 'spades') {
+        score -= passedHighSpadeTo ? 28 : isMaster ? 18 : 8;
+      }
+      if (c.suit === 'hearts') score -= isMaster ? 8 : 3;
 
-      // Count how many rivals are publicly known VOID in this suit (slough hazard if we hold high cards!)
-      const voidRivalsInSuit = otherScores.filter(
-        (p) => Boolean(view.knownVoidSuits[p.id]?.[c.suit]),
-      );
+      // Count how many rivals are recalled VOID in this suit (slough hazard if we hold high cards!)
+      const voidRivalsInSuit = otherScores.filter((p) => Boolean(recalledVoids[p.id]?.[c.suit]));
       if (voidRivalsInSuit.length > 0) {
         if (!queenGone && !holdsQueen && c.rank >= 9) {
-          // Avoid leading high cards into a rival void where Q♠ could be dumped on us!
-          score -= 14 * voidRivalsInSuit.length;
+          score -= (isMaster ? 14 : 6) * voidRivalsInSuit.length;
         }
-        // Conversely, if the lowest-score match leader is NOT void while another rival IS void, low leads can stick leader
+        if (passedQueenTo && recalledVoids[passedQueenTo]?.[c.suit] && c.rank >= 7) {
+          score -= 22; // Master avoids leading into the known void of the Q♠ recipient!
+        }
         const leaderVoid = voidRivalsInSuit.some((p) => p.totalScore === lowestRivalScore);
         if (!leaderVoid && c.rank <= 6) {
           score += 5;
         }
       }
       if (holdsHighDangerSpade && !queenGone && c.suit === 'spades') {
-        score -= 18;
+        score -= isMaster ? 18 : 8;
+      }
+      if (isMaster) {
+        if (unseenSuitCounts[c.suit] <= 2 && c.rank >= 8) {
+          score -= 12; // Almost everyone is void in this suit!
+        } else if (unseenSuitCounts[c.suit] >= 6 && c.rank <= 6) {
+          score += 4;
+        }
+        // Master short-suit void creation: early in hand, lead a 1-2 card Club/Diamond <= 10 to open a slough lane for Q♠ / high ♥!
+        const mySuitCount = view.myHand.filter((h) => h.suit === c.suit).length;
+        const holdsSloughHazard =
+          holdsQueen ||
+          holdsHighDangerSpade ||
+          view.myHand.some((h) => h.suit === 'hearts' && h.rank >= 12);
+        if (
+          holdsSloughHazard &&
+          view.trickNumber <= 7 &&
+          (c.suit === 'clubs' || c.suit === 'diamonds') &&
+          mySuitCount <= 2 &&
+          c.rank <= 10 &&
+          !(view.mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID)
+        ) {
+          score += mySuitCount === 1 ? 9 : 5;
+        }
+      } else if (legal.length > 1) {
+        // Authentic Club lead variance: well below the -44 A♠/K♠ and -75 Q♠ guards so Club never blunders high Spades into Q♠!
+        score += (rng.next() - 0.5) * 18.0;
       }
       return { card: c, score };
     });
@@ -607,96 +884,201 @@ export function chooseHeartsCpuCard(
     view.currentTrick.some((t) => t.card.id === JACK_OF_DIAMONDS_ID);
   const isLastToAct = view.currentTrick.length === 3;
 
-  // Check if any yet-to-act seat after us is publicly known void in leadSuit (slough danger!)
+  // Check if any yet-to-act seat after us is recalled void in leadSuit (slough danger!)
   const playedSeats = new Set(view.currentTrick.map((t) => t.seatIndex));
   let remainingVoidDanger = false;
+  let passedQueenHolderVoidBehind = false;
   for (let s = 0; s < 4; s += 1) {
     if (s !== view.mySeatIndex && !playedSeats.has(s)) {
       const pid = view.playerScores[s]?.id;
-      if (pid && view.knownVoidSuits[pid]?.[leadSuit]) {
+      if (pid && recalledVoids[pid]?.[leadSuit]) {
         remainingVoidDanger = true;
+        if (passedQueenTo && pid === passedQueenTo) {
+          passedQueenHolderVoidBehind = true;
+        }
       }
     }
   }
 
   // Following lead suit
   if (legal[0].suit === leadSuit) {
-    // Moon-stopper defense: if one rival has >=14 raw pts and everyone else has 0, take a cheap 1-2 pt heart trick to break their moon!
+    // Bug 5 fix: Moon-stopper defense (no trickPenalty <= 3 cap & no !Q♠ cap — taking a penalty trick beats eating +26!)
     if (
       moonThreatRival &&
       currentWinnerId === moonThreatRival.id &&
-      trickPenalty > 0 &&
-      trickPenalty <= 3 &&
-      !view.currentTrick.some((t) => t.card.id === QUEEN_OF_SPADES_ID)
+      trickPenalty > 0
     ) {
-      const stoppers = legal
+      const nonQStoppers = legal
         .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
         .sort((a, b) => a.rank - b.rank);
-      if (stoppers.length > 0) return stoppers[0];
+      if (nonQStoppers.length > 0) return nonQStoppers[0];
+      const anyStopper = legal
+        .filter((c) => c.rank > highestLeadRank)
+        .sort((a, b) => a.rank - b.rank);
+      if (anyStopper.length > 0) return anyStopper[0];
     }
 
-    // If J♦ (-10) is in the trick, try to WIN it! (Mochi gets greedy even under slough danger!)
-    const jackPenaltyCap = profile?.id === 'mochi' ? 12 : 8;
-    const ignoreJackVoidDanger = profile?.id === 'mochi';
+    // Bug 1 fix: ALWAYS dump Q♠ under A♠/K♠ OUTSIDE & BEFORE safeDucks (even when holding ONLY [Q♠, A♠]!)
+    const qSpade = legal.find((c) => c.id === QUEEN_OF_SPADES_ID);
     if (
+      qSpade &&
+      leadSuit === 'spades' &&
+      highestLeadRank > 12 &&
+      (!moonThreatRival || currentWinnerId !== moonThreatRival.id)
+    ) {
+      return qSpade;
+    }
+
+    // If J♦ (-10) is in the trick, Master surgically snipes it; Club spots clean J♦ opportunities (~28%)
+    const jackPenaltyCap = isMaster ? 8 : 1;
+    if (
+      (isMaster || rng.next() < 0.28) &&
       hasJackBonus &&
       trickPenalty < jackPenaltyCap &&
-      (!remainingVoidDanger || queenGone || ignoreJackVoidDanger)
+      !passedQueenHolderVoidBehind &&
+      (!remainingVoidDanger || queenGone)
     ) {
-      const winners = legal.filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID);
+      const winners = legal
+        .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
+        .sort((a, b) => a.rank - b.rank);
       if (winners.length > 0) {
-        return winners[winners.length - 1];
+        return isLastToAct ? winners[0] : winners[winners.length - 1];
       }
     }
 
-    // Try to duck just UNDER highestLeadRank!
+    // In jack_diamonds, if we're last-to-act on a clean/low trick and hold J♦ (which beats highestLeadRank),
+    // Master ALWAYS banks J♦ (-10); Club spots clean banks ~36% of the time.
+    if (
+      (isMaster || (trickPenalty === 0 && rng.next() < 0.36)) &&
+      view.mode === 'jack_diamonds' &&
+      isLastToAct &&
+      trickPenalty < 8
+    ) {
+      const jDiam = legal.find((c) => c.id === JACK_OF_DIAMONDS_ID && c.rank > highestLeadRank);
+      if (jDiam) return jDiam;
+    }
+
+    // Try to duck UNDER highestLeadRank while Master strictly protects J♦ (-10) last
+    const protectJackInDuck = isMaster && view.mode === 'jack_diamonds';
     const safeDucks = legal
       .filter((c) => c.rank < highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
-      .sort((a, b) => b.rank - a.rank);
+      .sort((a, b) => {
+        if (protectJackInDuck) {
+          const aIsJack = a.id === JACK_OF_DIAMONDS_ID ? 1 : 0;
+          const bIsJack = b.id === JACK_OF_DIAMONDS_ID ? 1 : 0;
+          if (aIsJack !== bIsJack) return aIsJack - bIsJack;
+        }
+        return b.rank - a.rank;
+      });
     if (safeDucks.length > 0) {
-      const qSpade = legal.find((c) => c.id === QUEEN_OF_SPADES_ID);
+      // On clean (0-penalty) non-Spade tricks, Club occasionally plays loosely (~20% non-Q♠ choice);
+      // on ANY penalty trick (trickPenalty > 0), Club ALWAYS ducks (zero drunk penalty-trick blunders!),
+      // choosing a suboptimal lower safe duck ~66% of the time like a real intermediate human.
       if (
-        qSpade &&
-        leadSuit === 'spades' &&
-        highestLeadRank >= 13 &&
-        (!moonThreatRival || currentWinnerId !== moonThreatRival.id)
+        !isMaster &&
+        trickPenalty === 0 &&
+        (queenGone || leadSuit !== 'spades') &&
+        rng.next() < 0.20
       ) {
-        return qSpade; // Legal Q♠ dump under A♠/K♠!
+        const nonQ = legal.filter((c) => c.id !== QUEEN_OF_SPADES_ID);
+        if (nonQ.length > 0) return nonQ[rng.nextInt(nonQ.length)];
+      }
+      if (!isMaster && safeDucks.length >= 2 && rng.next() < 0.66) {
+        return safeDucks[1 + rng.nextInt(safeDucks.length - 1)];
       }
       return safeDucks[0];
     }
 
     // Forced to go over highestLeadRank:
-    if (isLastToAct && trickPenalty === 0 && (leadSuit !== 'spades' || queenGone)) {
-      const nonQ = legal.filter((c) => c.id !== QUEEN_OF_SPADES_ID).sort((a, b) => b.rank - a.rank);
+
+    // Last-to-act high-card burn: Master ALWAYS burns highest non-Q♠ (even on penalty tricks!);
+    // Club remembers to burn high on clean non-Diamond tricks ~20% of the time.
+    if (
+      isLastToAct &&
+      (isMaster || (trickPenalty === 0 && !(view.mode === 'jack_diamonds' && leadSuit === 'diamonds') && rng.next() < 0.20)) &&
+      (leadSuit !== 'spades' || queenGone || holdsQueen)
+    ) {
+      const nonQ = legal
+        .filter((c) => c.id !== QUEEN_OF_SPADES_ID)
+        .sort((a, b) => b.rank - a.rank);
       if (nonQ.length > 0) return nonQ[0];
     }
 
-    const nonQ = legal.filter((c) => c.id !== QUEEN_OF_SPADES_ID).sort((a, b) => a.rank - b.rank);
+    // Avoid exposing J♦ when forced to win before last-to-act (Master card-counting discipline)
+    const protectJackForced =
+      isMaster &&
+      view.mode === 'jack_diamonds' &&
+      !isLastToAct &&
+      unseenHigherDiamonds.size > 0;
+    const nonQ = legal
+      .filter((c) => c.id !== QUEEN_OF_SPADES_ID)
+      .sort((a, b) => {
+        if (protectJackForced) {
+          const aJ = a.id === JACK_OF_DIAMONDS_ID ? 1 : 0;
+          const bJ = b.id === JACK_OF_DIAMONDS_ID ? 1 : 0;
+          if (aJ !== bJ) return aJ - bJ;
+        }
+        return a.rank - b.rank;
+      });
     return nonQ[0] ?? legal[0];
   }
 
-  // Off-suit slough! Avoid feeding points to an active moon-shooter if we can keep 1 heart stopper!
-  if (!moonThreatRival || currentWinnerId !== moonThreatRival.id) {
-    const qSpade = legal.find((c) => c.id === QUEEN_OF_SPADES_ID);
-    if (qSpade) return qSpade;
+  // Off-suit slough!
+  // Bug 3 fix: NEVER slough Q♠ or Hearts onto an Active Moon Shooter (or on Master, when the Moon Shooter still acts behind us!) if ANY non-penalty card exists!
+  const moonThreatSeat = moonThreatRival
+    ? view.playerScores.findIndex((p) => p.id === moonThreatRival.id)
+    : -1;
+  const moonThreatCanWinTrick = Boolean(
+    moonThreatRival &&
+      (currentWinnerId === moonThreatRival.id ||
+        (isMaster &&
+          moonThreatSeat >= 0 &&
+          !playedSeats.has(moonThreatSeat) &&
+          !recalledVoids[moonThreatRival.id]?.[leadSuit])),
+  );
+  if (moonThreatCanWinTrick) {
+    const safeNonPenalty = legal
+      .filter((c) => c.id !== QUEEN_OF_SPADES_ID && c.suit !== 'hearts')
+      .sort((a, b) => {
+        if (view.mode === 'jack_diamonds') {
+          const aJ = a.id === JACK_OF_DIAMONDS_ID ? 1 : 0;
+          const bJ = b.id === JACK_OF_DIAMONDS_ID ? 1 : 0;
+          if (aJ !== bJ) return aJ - bJ;
+        }
+        return a.rank - b.rank;
+      });
+    if (safeNonPenalty.length > 0) return safeNonPenalty[0];
+    const lowestHearts = legal
+      .filter((c) => c.suit === 'hearts')
+      .sort((a, b) => a.rank - b.rank);
+    if (lowestHearts.length > 0) return lowestHearts[0];
+    return legal[0];
   }
+
+  const qSpade = legal.find((c) => c.id === QUEEN_OF_SPADES_ID);
+  if (qSpade) return qSpade;
 
   const highDangerSpade = legal
     .filter((c) => c.suit === 'spades' && c.rank >= 13 && !queenGone)
     .sort((a, b) => b.rank - a.rank);
-  if (highDangerSpade.length > 0) return highDangerSpade[0];
+  if (highDangerSpade.length > 0 && (isMaster || rng.next() < 0.45)) return highDangerSpade[0];
 
-  if (!moonThreatRival || currentWinnerId !== moonThreatRival.id) {
-    const highHearts = legal
-      .filter((c) => c.suit === 'hearts')
-      .sort((a, b) => b.rank - a.rank);
-    if (highHearts.length > 0) return highHearts[0];
+  const highHearts = legal
+    .filter((c) => c.suit === 'hearts')
+    .sort((a, b) => b.rank - a.rank);
+  if (highHearts.length > 0 && (isMaster || rng.next() < 0.40)) {
+    return !isMaster && highHearts.length >= 2 && rng.next() < 0.55
+      ? highHearts[rng.nextInt(highHearts.length)]
+      : highHearts[0];
   }
 
+  // Always protect J♦ (-10 bonus) off-suit when any other card exists (zero ugly J♦ blunders!)
   const nonBonus = legal
     .filter((c) => !(view.mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID))
     .sort((a, b) => b.rank - a.rank);
+  if (!isMaster && nonBonus.length >= 2 && rng.next() < 0.45) {
+    return nonBonus[rng.nextInt(Math.min(3, nonBonus.length))];
+  }
   return nonBonus[0] ?? legal[0];
 }
 
@@ -765,7 +1147,10 @@ export function computeHeartsHint(state: HeartsState): {
       reason: 'Await the next deal.',
     };
   }
-  const view = toHeartsCpuPublicView(state, 0);
+  const view: HeartsCpuPublicView = {
+    ...toHeartsCpuPublicView(state, 0),
+    difficulty: 'master',
+  };
   const legal = view.legalCards;
   const pick = chooseHeartsCpuCard(view, mulberry32(37));
   const lbl = `${getRankShortLabel(pick.rank)}${getSuitSymbol(pick.suit)}`;
@@ -845,38 +1230,76 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
     p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0),
   );
   const shooterIdx = rawPenalties.findIndex((pts) => pts === 26);
+  const threshold = getHeartsEndThreshold(state.config.targetMode);
+  const jackBonusSeat =
+    state.config.mode === 'jack_diamonds'
+      ? state.players.findIndex((p) => p.capturedCards.some((c) => c.id === JACK_OF_DIAMONDS_ID))
+      : -1;
+
+  let usedOldMoonMinus26 = false;
 
   if (shooterIdx >= 0) {
     const shooter = state.players[shooterIdx];
     shooter.moonsShot += 1;
     state.moonShooterId = shooter.id;
-    state.players.forEach((p, idx) => {
+
+    // Smart Old Moon (-26 to self) survival check: if awarding +26 to all 3 rivals would end the match
+    // (>= threshold) AND leave a rival with a strictly lower score than the shooter, apply -26 to shooter instead!
+    const projectedNewMoon = state.players.map((p, idx) => {
       let delta = idx === shooterIdx ? 0 : 26;
-      if (
-        state.config.mode === 'jack_diamonds' &&
-        p.capturedCards.some((c) => c.id === JACK_OF_DIAMONDS_ID)
-      ) {
+      if (idx === jackBonusSeat) delta -= 10;
+      return p.totalScore + delta;
+    });
+    const newMoonHitsCeiling = projectedNewMoon.some((sc) => sc >= threshold);
+    const shooterNewMoonScore = projectedNewMoon[shooterIdx];
+    const rivalBeatsShooterUnderNewMoon = projectedNewMoon.some(
+      (sc, idx) => idx !== shooterIdx && sc < shooterNewMoonScore,
+    );
+    usedOldMoonMinus26 = newMoonHitsCeiling && rivalBeatsShooterUnderNewMoon;
+
+    state.players.forEach((p, idx) => {
+      let delta = usedOldMoonMinus26
+        ? idx === shooterIdx
+          ? -26
+          : 0
+        : idx === shooterIdx
+          ? 0
+          : 26;
+      if (idx === jackBonusSeat) {
         delta -= 10;
       }
       p.handPoints = delta;
       p.totalScore = p.totalScore + delta;
     });
+
+    let moonMsg: string;
+    if (usedOldMoonMinus26) {
+      const jackSuffix =
+        jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx
+          ? `; ${state.players[jackBonusSeat].name} takes -10 (J♦)`
+          : '';
+      moonMsg = `${shooter.name} SHOT THE MOON (Old Moon Survival: ${shooter.handPoints} pts to ${shooter.name}${jackSuffix})!`;
+    } else if (jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx) {
+      moonMsg = `${shooter.name} SHOT THE MOON! Rivals take +26 pts (${state.players[jackBonusSeat].name} takes +16 with J♦ -10 bonus)!`;
+    } else if (jackBonusSeat === shooterIdx) {
+      moonMsg = `${shooter.name} SHOT THE MOON (-10 pts with J♦)! All 3 rivals take +26 pts!`;
+    } else {
+      moonMsg = `${shooter.name} SHOT THE MOON! All 3 rivals take +26 pts!`;
+    }
+
     state.history.push({
       seq: state.history.length + 1,
       actorId: shooter.id,
       actorName: shooter.name,
       kind: 'shoot_moon',
-      points: 26,
-      message: `${shooter.name} SHOT THE MOON! All 3 rivals take +26 pts!`,
+      points: usedOldMoonMinus26 ? -26 : 26,
+      message: moonMsg,
     });
   } else {
     state.moonShooterId = undefined;
     state.players.forEach((p, idx) => {
       let delta = rawPenalties[idx];
-      if (
-        state.config.mode === 'jack_diamonds' &&
-        p.capturedCards.some((c) => c.id === JACK_OF_DIAMONDS_ID)
-      ) {
+      if (idx === jackBonusSeat) {
         delta -= 10;
       }
       p.handPoints = delta;
@@ -884,7 +1307,6 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
     });
   }
 
-  const threshold = getHeartsEndThreshold(state.config.targetMode);
   const someoneHitCeiling = state.players.some((p) => p.totalScore >= threshold);
   const sortedByLowest = [...state.players].sort((a, b) => a.totalScore - b.totalScore);
   const tiedForLowest =
@@ -897,19 +1319,26 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
     const shooter = state.players[shooterIdx];
     const shootsClause = conjugateSubject(shooter.name, 'Shoot', 'Shoots');
     const winsClause = conjugateSubject(leader.name, 'Win', 'Wins');
-    state.headline = state.phase === 'match_over'
-      ? `${shootsClause} the Moon — ${winsClause} Hearts!`
-      : someoneHitCeiling && tiedForLowest
-        ? `${shootsClause} the Moon — Sudden-Death Tiebreak Hand!`
-        : `${shooter.name} SHOT THE MOON (+26 to Rivals)!`;
+    const moonTag = usedOldMoonMinus26
+      ? `(${shooter.handPoints} pts Old Moon Survival)`
+      : jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx
+        ? '(+26 to Rivals, +16 w/ J♦)'
+        : '(+26 to Rivals)';
+    state.headline =
+      state.phase === 'match_over'
+        ? `${shootsClause} the Moon — ${winsClause} Hearts!`
+        : someoneHitCeiling && tiedForLowest
+          ? `${shootsClause} the Moon — Sudden-Death Tiebreak Hand!`
+          : `${shooter.name} SHOT THE MOON ${moonTag}!`;
   } else {
     const winsClause = conjugateSubject(leader.name, 'Win', 'Wins');
     const leadsClause = conjugateSubject(leader.name, 'Lead', 'Leads');
-    state.headline = state.phase === 'match_over'
-      ? `${winsClause} Hearts with Lowest Score (${leader.totalScore} pts)!`
-      : someoneHitCeiling && tiedForLowest
-        ? `Tied at ${leader.totalScore} pts — Sudden-Death Tiebreak Hand!`
-        : `Hand ${state.handNumber} Complete — ${leadsClause} (${leader.totalScore} pts)`;
+    state.headline =
+      state.phase === 'match_over'
+        ? `${winsClause} Hearts with Lowest Score (${leader.totalScore} pts)!`
+        : someoneHitCeiling && tiedForLowest
+          ? `Tied at ${leader.totalScore} pts — Sudden-Death Tiebreak Hand!`
+          : `Hand ${state.handNumber} Complete — ${leadsClause} (${leader.totalScore} pts)`;
   }
 
   state.detail = state.players
@@ -927,7 +1356,13 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
 
 export function applyHeartsAction(state: HeartsState, action: HeartsAction): HeartsState {
   const next = structuredClone(state);
-  const rng = mulberry32(next.seedState || 1);
+  const rng = createGameRng(
+    next.config.seed,
+    next.handNumber,
+    next.trickNumber,
+    next.history.length,
+    next.seedState || 1,
+  );
 
   if (action.type === 'START_NEXT_HAND') {
     if (next.phase !== 'hand_over') return next;
@@ -935,7 +1370,6 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.config,
       next.players,
       next.handNumber + 1,
-      (next.seedState ^ 0x85ebca6b) >>> 0,
       next.players[0].name,
     );
   }
@@ -958,31 +1392,57 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.selectedPassCardIds.length === 3
         ? '3 cards tucked into Leather Envelope — tap Envelope or Brass Seal to pass!'
         : `Select ${3 - next.selectedPassCardIds.length} more card${3 - next.selectedPassCardIds.length === 1 ? '' : 's'} to pass.`;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e01) >>> 0);
     return next;
   }
 
   if (action.type === 'CONFIRM_PASS') {
     if (next.phase !== 'passing' || next.selectedPassCardIds.length !== 3) return next;
+    // Strict guard: human must pass 3 DISTINCT valid card IDs currently in hand!
+    const uniqueHumanPassIds = new Set(next.selectedPassCardIds);
+    if (
+      uniqueHumanPassIds.size !== 3 ||
+      !next.selectedPassCardIds.every((id) => next.players[0].hand.some((c) => c.id === id))
+    ) {
+      return state;
+    }
+
     const offset =
       next.passDirection === 'left' ? 1 : next.passDirection === 'right' ? 3 : 2;
 
     const outgoing: Card[][] = [[], [], [], []];
     for (let seat = 0; seat < 4; seat += 1) {
       const p = next.players[seat];
-      const ids =
+      const rawIds =
         seat === 0
           ? [...next.selectedPassCardIds]
           : chooseCpuPassThree(p.hand, next.config.mode, next.config.difficulty, rng, p.mascotId);
-      for (const id of ids) {
+      const distinctValidIds: string[] = [];
+      for (const id of rawIds) {
+        if (!distinctValidIds.includes(id) && p.hand.some((c) => c.id === id)) {
+          distinctValidIds.push(id);
+        }
+      }
+      for (const c of p.hand) {
+        if (distinctValidIds.length >= 3) break;
+        if (!distinctValidIds.includes(c.id)) distinctValidIds.push(c.id);
+      }
+      for (const id of distinctValidIds.slice(0, 3)) {
         const ix = p.hand.findIndex((c) => c.id === id);
         if (ix >= 0) outgoing[seat].push(p.hand.splice(ix, 1)[0]);
       }
     }
 
+    const passedCardsBySeat: Record<string, { recipientId: string; cards: Card[] }> = {};
     for (let seat = 0; seat < 4; seat += 1) {
       const dest = (seat + offset) % 4;
+      passedCardsBySeat[next.players[seat].id] = {
+        recipientId: next.players[dest].id,
+        cards: outgoing[seat].map((c) => ({ ...c })),
+      };
       next.players[dest].hand = sortHeartsHand([...next.players[dest].hand, ...outgoing[seat]]);
     }
+    next.passedCardsBySeat = passedCardsBySeat;
 
     const senderToHuman = (4 - offset) % 4;
     next.newlyReceivedPassCardIds = outgoing[senderToHuman].map((c) => c.id);
@@ -1002,7 +1462,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
     });
     next.headline = `${conjugateSubject(sName, 'Lead', 'Leads')} Trick 1 with 2♣`;
     next.detail = 'Follow lead suit; dodge Hearts (+1) and the Queen of Spades (+13)!';
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e02) >>> 0);
     return next;
   }
 
@@ -1056,7 +1516,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       const upcoming = next.players[next.activePlayerIndex];
       next.headline = `${conjugateSubject(actor.name, 'Play', 'Plays')} ${cardLabel}`;
       next.detail = `${upcoming.name} to follow ${getSuitSymbol(next.currentTrick[0].card.suit)} ${next.currentTrick[0].card.suit}.`;
-      next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+      next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e03) >>> 0);
       return next;
     }
 
@@ -1078,11 +1538,12 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
     const hasJackBonus =
       next.config.mode === 'jack_diamonds' &&
       trickCards.some((c) => c.id === JACK_OF_DIAMONDS_ID);
+    const netTrickPts = rawPts - (hasJackBonus ? 10 : 0);
 
     next.lastCompletedTrick = {
       plays: [...next.currentTrick],
       winnerId: winner.id,
-      pointsInTrick: rawPts - (hasJackBonus ? 10 : 0),
+      pointsInTrick: netTrickPts,
     };
     next.currentTrick = [];
 
@@ -1092,7 +1553,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       actorName: winner.name,
       kind: 'trick_win',
       card: winningPlay.card,
-      points: rawPts,
+      points: netTrickPts,
       message: `${conjugateSubject(winner.name, 'take', 'takes')} Trick ${next.trickNumber} with ${getRankShortLabel(winningPlay.card.rank)}${getSuitSymbol(winningPlay.card.suit)}${rawPts > 0 ? ` (+${rawPts} pts)` : ''}${hasJackBonus ? ' (J♦ -10 bonus!)' : ''}.`,
     });
 
@@ -1103,11 +1564,11 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.leadPlayerIndex = winningPlay.seatIndex;
       next.activePlayerIndex = winningPlay.seatIndex;
       const isYou = winner.name === 'You';
-      next.headline = `${winner.name} ${isYou ? 'Take' : 'Takes'} Trick ${next.trickNumber - 1}${rawPts > 0 ? ` (+${rawPts} pts)` : ''}`;
+      next.headline = `${winner.name} ${isYou ? 'Take' : 'Takes'} Trick ${next.trickNumber - 1}${netTrickPts !== 0 ? ` (${netTrickPts > 0 ? '+' : ''}${netTrickPts} pts)` : ''}`;
       next.detail = `${winner.name} ${isYou ? 'lead' : 'leads'} Trick ${next.trickNumber}${next.heartsBroken ? ' • ♥ Hearts Broken' : ' • ♥ Hearts Locked'}.`;
     }
 
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e04) >>> 0);
     return next;
   }
 
@@ -1146,11 +1607,12 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
     const sweptJackBonus =
       next.config.mode === 'jack_diamonds' &&
       sweptCards.some((c) => c.id === JACK_OF_DIAMONDS_ID);
+    const sweptNetPts = sweptRawPts - (sweptJackBonus ? 10 : 0);
 
     next.lastCompletedTrick = {
       plays: finalTrickPlays,
       winnerId: winner.id,
-      pointsInTrick: sweptRawPts - (sweptJackBonus ? 10 : 0),
+      pointsInTrick: sweptNetPts,
     };
     next.currentTrick = [];
     next.trickNumber = Math.min(13, next.trickNumber + Math.max(0, claimedTricks - 1));
@@ -1162,12 +1624,12 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       actorName: winner.name,
       kind: 'trick_claim',
       card: masterCard,
-      points: sweptRawPts,
+      points: sweptNetPts,
       message: `${conjugateSubject(winner.name, 'claim', 'claims')} the remaining ${claimedTricks} trick${claimedTricks === 1 ? '' : 's'} (TRAM)!`,
     });
 
     scoreCompletedHeartsHand(next);
-    next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+    next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e05) >>> 0);
     return next;
   }
 

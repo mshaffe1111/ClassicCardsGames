@@ -775,12 +775,15 @@ function auditServiceWorkerPrecache() {
     'models/lobby_oak_table.glb',
     'models/lobby_hearth_tray.glb',
     'models/park_bench_table.glb',
-    'art/mascots/full_seated/barnaby_seated.webp',
-    'art/mascots/full_seated/barnaby_seated_normal.webp',
-    'art/mascots/full_seated/vesper_seated.webp',
-    'art/mascots/full_seated/vesper_seated_normal.webp',
-    'art/mascots/full_seated/barnaby_seated_depth.webp',
-    'art/mascots/full_seated/vesper_seated_depth.webp',
+    'art/worlds_v2/park_bench/overlook_full.webp',
+    'art/worlds_v2/park_bench/park_living_atlas.webp',
+    'art/decks_v3/vegas_jumbo_1974/atlas_52.webp',
+    'art/characters/sloppy_pig/expr_core_2x2.webp',
+    'art/characters/sloppy_pig/west_3q.webp',
+    'art/characters/sloppy_pig/west_3q_blink_eyes.webp',
+    'art/characters/sly_cat/expr_core_2x2.webp',
+    'art/characters/sly_cat/west_3q.webp',
+    'art/characters/sly_cat/west_3q_blink_eyes.webp',
     'audio/ambience/park_bench.mp3',
     'audio/music/track_01.mp3',
   ];
@@ -1092,10 +1095,10 @@ async function runE2E() {
     await assertV2DesignAndBudgets(portraitPage, '01-start-screen-portrait-390x844', { isMobile: true });
     await capture(portraitPage, '01-start-screen-portrait-390x844.png');
 
-    // Open Partners Folio (8 carved stitched-leather breakout frames)
+    // Open Partners Folio (10 carved stitched-leather breakout frames)
     await portraitPage.locator('[data-testid="lobby-util-partners"]').click();
     await portraitPage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
-    assert.equal(await portraitPage.locator('.leather-frame-card').count(), 8, 'Expected all 8 partner frames');
+    assert.equal(await portraitPage.locator('.leather-frame-card').count(), 10, 'Expected all 10 partner frames');
     await portraitPage.locator('[data-testid="partner-card-vesper"]').click();
     await assertV2DesignAndBudgets(portraitPage, '02-partners-gallery-portrait', { isMobile: true });
     await capture(portraitPage, '02-partners-gallery-portrait.png');
@@ -1139,7 +1142,7 @@ async function runE2E() {
     const pregamePortraitCount = await portraitPage
       .locator('[data-testid^="pregame-partner-"]')
       .count();
-    assert.equal(pregamePortraitCount, 8, 'Pre-game setup must display all 8 opponent characters upfront!');
+    assert.equal(pregamePortraitCount, 10, 'Pre-game setup must display all 10 opponent characters upfront!');
     await assertV2DesignAndBudgets(portraitPage, '03b-pregame-setup-portrait-390x844', { isMobile: true });
     await capture(portraitPage, '03b-pregame-setup-portrait-390x844.png');
     await portraitPage.locator('[data-testid="pregame-deal-btn"]').click();
@@ -1209,6 +1212,26 @@ async function runE2E() {
       }),
     );
     await portraitPage.waitForTimeout(540);
+    // Verbatim Old Maid: lay any opening dealt pairs & let any randomized opening CPU turns pass until Human's blind-pluck turn!
+    for (let pStep = 0; pStep < 32; pStep += 1) {
+      const readyToPluck = await portraitPage.evaluate(() => {
+        const vis = window.__CLASSICS_APP__?.getVisualState?.();
+        if (!vis) return false;
+        if ((vis.holdableOldMaidPairCount ?? 0) > 0) {
+          const cta = document.querySelector('[data-testid="console-primary-cta"]');
+          if (cta instanceof HTMLButtonElement && !cta.disabled) cta.click();
+          return false;
+        }
+        if (!vis.isHumanTurn) {
+          window.__CLASSICS_APP__?.hastenCpuBeat?.();
+          return false;
+        }
+        return vis.rivals.some((r) => Boolean(r.allowBlindSlotPick) && r.handCount > 0);
+      });
+      if (readyToPluck) break;
+      await portraitPage.waitForTimeout(140);
+    }
+    await portraitPage.waitForTimeout(480);
     const omPortraitStacks = await portraitPage.evaluate(() => {
       const stacks = window.__CLASSICS_APP__?.getTableStackScreenBounds?.() ?? [];
       const hand = window.__CLASSICS_APP__?.getHandCardScreenBounds?.() ?? [];
@@ -1231,12 +1254,12 @@ async function runE2E() {
     assert.ok(omPortraitStacks.blindSlotTargets.length > 0, 'Expected projected rival_blind_slot targets in 4P Old Maid Portrait');
     assert.equal(
       omPortraitStacks.focusState?.activeFocusSeat,
-      'west',
-      `4P Old Maid Portrait should auto-focus blind donor West (got ${omPortraitStacks.focusState?.activeFocusSeat})`,
+      'east',
+      `4P Old Maid Portrait should auto-focus right-neighbor blind donor East (got ${omPortraitStacks.focusState?.activeFocusSeat})`,
     );
     assert.ok(
-      (omPortraitStacks.focusState?.effectiveYawRad ?? 0) > 0.15,
-      `4P Old Maid Portrait West focus yaw should be > 0.15 rad (got ${omPortraitStacks.focusState?.effectiveYawRad})`,
+      (omPortraitStacks.focusState?.effectiveYawRad ?? 0) < -0.15,
+      `4P Old Maid Portrait East focus yaw should be < -0.15 rad (got ${omPortraitStacks.focusState?.effectiveYawRad})`,
     );
 
     const omHandTopY =
@@ -1316,7 +1339,7 @@ async function runE2E() {
       }),
     );
     await portraitPage.waitForFunction(() => window.__CLASSICS_APP__?.getVisualState()?.isHumanTurn === true);
-    await portraitPage.waitForTimeout(260);
+    await portraitPage.waitForTimeout(680);
 
     // Invalid tap on hand card before drawing from stock -> explicit rule-rejection whisper alert!
     const preDrawBounds = await assertHandCardBoundsAndHitTargets(
@@ -1332,10 +1355,26 @@ async function runE2E() {
       timeout: 4000,
     });
 
-    // Now draw 11th card directly by tapping the physical 3D Stock pile on the table (zero autopilot button!) and verify 11-card bounds + Touch 1st-tap staging label!
+    // Now draw 11th card directly by tapping the physical 3D Stock pile on the table (honoring verbatim Turn-1 Upcard Pass first!)
     const portraitGinStock = await findProjectedTarget(portraitPage, 'pond');
     assert.ok(portraitGinStock, 'Portrait Gin Rummy: missing 3D stock pile target');
-    await portraitPage.touchscreen.tap(portraitGinStock.x, portraitGinStock.y);
+    const portraitHadUpcardOption = await portraitPage.evaluate(
+      () => Boolean(window.__CLASSICS_APP__?.getVisualState()?.ginFirstUpcardOption?.canPass),
+    );
+    if (portraitHadUpcardOption) {
+      await portraitPage.touchscreen.tap(portraitGinStock.x, portraitGinStock.y);
+      await portraitPage.waitForFunction(
+        () => {
+          const v = window.__CLASSICS_APP__?.getVisualState();
+          return Boolean(v && v.isHumanTurn && !v.ginFirstUpcardOption?.canPass);
+        },
+        null,
+        { timeout: 10000 },
+      );
+      await portraitPage.waitForTimeout(220);
+    }
+    const portraitGinStock2 = (await findProjectedTarget(portraitPage, 'pond')) ?? portraitGinStock;
+    await portraitPage.touchscreen.tap(portraitGinStock2.x, portraitGinStock2.y);
     await portraitPage.waitForTimeout(560);
     const gin11Bounds = await assertHandCardBoundsAndHitTargets(
       portraitPage,
@@ -1685,9 +1724,7 @@ async function runE2E() {
         assert.equal(warCheck.faceDown, true, 'Classic War default deal must keep top card strictly face-down');
         assert.equal(warCheck.rivalHandCount, 0, 'Classic War default deal must have 0 floating CPU hand fan cards');
         assert.equal(warCheck.handScreenBoundsLen, 0, 'Classic War default deal must render cards in 3D table deck, not floating mid-air hand');
-        assert.equal(warCheck.hasShuffleBtn, true, 'Classic War must provide tactile Shuffle Deck button');
-        await desktopPage.locator('[data-testid="war-shuffle-deck"]').click();
-        await desktopPage.waitForTimeout(120);
+        assert.equal(warCheck.hasShuffleBtn, false, 'Traditional Classic War must not expose mid-game Shuffle Deck cheat');
         await desktopPage.locator('[data-testid="console-primary-cta"]').click();
         await desktopPage.waitForTimeout(220);
       }
@@ -1707,7 +1744,21 @@ async function runE2E() {
       isMobile: false,
     });
 
-    // Verify Go Fish Hook ×2 Wager Toggle in ParlorTableChrome
+    // Verify default Go Fish is Traditional Classic (0 Hook toggles), then verify Club Hook ×2 Wager Toggle
+    assert.equal(
+      await desktopPage.locator('[data-testid="gofish-hook-toggle"]').count(),
+      0,
+      'Traditional Classic Go Fish must not expose Club Hook ×2 toggle',
+    );
+    await desktopPage.evaluate(() =>
+      window.__CLASSICS_APP__?.startGame('go_fish', {
+        variantId: 'club',
+        worldId: 'park_bench',
+        deckId: 'hoyle_heritage',
+        seed: 4242,
+      }),
+    );
+    await desktopPage.locator('[data-testid="gofish-hook-toggle"]').waitFor({ state: 'visible', timeout: 5000 });
     await desktopPage.locator('[data-testid="gofish-hook-toggle"]').click();
     const armedAfterClick = await desktopPage.evaluate(
       () => window.__CLASSICS_APP__?.getVisualState()?.coin.armed,
@@ -2154,7 +2205,7 @@ async function runE2E() {
       null,
       { timeout: 8000 },
     );
-    await gamesPage.waitForTimeout(220);
+    await gamesPage.waitForTimeout(680);
 
     // Verify 2P chair visibility (SeatBack_Center visible; Left/Right hidden!)
     const gin2pScene = await gamesPage.evaluate(() =>
@@ -2173,7 +2224,24 @@ async function runE2E() {
 
     const ginStock = await findProjectedTarget(gamesPage, 'pond');
     assert.ok(ginStock, 'Gin Rummy: missing 3D stock pile target');
-    await gamesPage.mouse.click(ginStock.x, ginStock.y);
+    const ginHadUpcardOption = await gamesPage.evaluate(
+      () => Boolean(window.__CLASSICS_APP__?.getVisualState()?.ginFirstUpcardOption?.canPass),
+    );
+    if (ginHadUpcardOption) {
+      // Verbatim Turn-1 Upcard Pass: pass opening upcard to Dealer, wait for human turn, then draw Stock
+      await gamesPage.mouse.click(ginStock.x, ginStock.y);
+      await gamesPage.waitForFunction(
+        () => {
+          const v = window.__CLASSICS_APP__?.getVisualState();
+          return Boolean(v && v.isHumanTurn && !v.ginFirstUpcardOption?.canPass);
+        },
+        null,
+        { timeout: 10000 },
+      );
+      await gamesPage.waitForTimeout(220);
+    }
+    const ginStock2 = (await findProjectedTarget(gamesPage, 'pond')) ?? ginStock;
+    await gamesPage.mouse.click(ginStock2.x, ginStock2.y);
     await gamesPage.waitForTimeout(600);
     assert.equal(
       await gamesPage.evaluate(() => window.__CLASSICS_APP__?.getVisualState()?.humanHand.length),

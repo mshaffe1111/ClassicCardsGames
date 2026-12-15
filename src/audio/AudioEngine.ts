@@ -86,7 +86,7 @@ interface ScheduledLayerSpec {
   trackCascade?: boolean;
 }
 
-const MASCOT_MOTIF_COOLDOWN_MS = 8000;
+const MASCOT_MOTIF_COOLDOWN_MS = 4500;
 const INVALID_TAP_COOLDOWN_MS = 70;
 const SHOWDOWN_STINGER_DEDUPE_MS = 80;
 const MAX_DEAL_CASCADE_TICKS = 16;
@@ -186,6 +186,10 @@ export class AudioEngine {
   private readonly lastSurfaceVariantIndex = new Map<string, number>();
   private readonly lastStingerAtMs = new Map<ShowdownStingerMoment, number>();
   private readonly activeDealCascadeVoices = new Set<ActiveCascadeVoice>();
+  private readonly activeMascotChimeVoices = new Set<{
+    source: AudioBufferSourceNode;
+    voiceGain?: GainNode;
+  }>();
   private readonly listeners = new Set<(snapshot: AudioEngineSnapshot) => void>();
   private readonly cleanupTimers = new Set<ReturnType<typeof setTimeout>>();
 
@@ -349,6 +353,9 @@ export class AudioEngine {
     }
     if (partial.partnerChimes !== undefined) {
       this.settings.partnerChimes = Boolean(partial.partnerChimes);
+      if (!this.settings.partnerChimes) {
+        this.stopActiveMascotChimes();
+      }
     }
     if (partial.ownMusicMode !== undefined && partial.ownMusicMode !== prevOwnMusic) {
       this.setOwnMusicMode(partial.ownMusicMode);
@@ -439,22 +446,38 @@ export class AudioEngine {
     if (this.disposed) return;
     if (this.settings.sfxVolume <= 0.001) return;
 
-    if (eventId.startsWith('mascot_')) {
+    const isMascotMotif = eventId.startsWith('mascot_');
+    let stampedMascotAtMs: number | null = null;
+    const prevMascotMotifAtMs = this.lastMascotMotifAtMs;
+    const rollbackMascotCooldown = () => {
+      if (stampedMascotAtMs !== null && this.lastMascotMotifAtMs === stampedMascotAtMs) {
+        this.lastMascotMotifAtMs = prevMascotMotifAtMs;
+      }
+    };
+
+    if (isMascotMotif) {
       if (this.settings.partnerChimes === false) {
         return;
       }
-      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      const nowMs = nowPerfMs();
       if (nowMs - this.lastMascotMotifAtMs < MASCOT_MOTIF_COOLDOWN_MS) {
         return;
       }
       this.lastMascotMotifAtMs = nowMs;
+      stampedMascotAtMs = nowMs;
     }
 
     const variants = SFX_VARIANTS[eventId];
-    if (!variants || variants.length === 0) return;
+    if (!variants || variants.length === 0) {
+      rollbackMascotCooldown();
+      return;
+    }
 
     const ctx = this.ensureContext();
-    if (!ctx) return;
+    if (!ctx) {
+      rollbackMascotCooldown();
+      return;
+    }
 
     if (ctx.state === 'suspended') {
       try {
@@ -462,14 +485,42 @@ export class AudioEngine {
         const resumedState = (ctx as AudioContext).state;
         this.unlocked = resumedState === 'running';
       } catch {
+        rollbackMascotCooldown();
         return;
       }
     }
-    if ((ctx as AudioContext).state !== 'running' || !this.sfxGain) return;
+    if (
+      this.disposed ||
+      this.ctx !== ctx ||
+      (ctx as AudioContext).state !== 'running' ||
+      !this.sfxGain ||
+      this.settings.sfxVolume <= 0.001
+    ) {
+      rollbackMascotCooldown();
+      return;
+    }
+    if (isMascotMotif && this.settings.partnerChimes === false) {
+      rollbackMascotCooldown();
+      return;
+    }
 
     const url = this.pickVariantUrl(eventId, variants);
     const buffer = await this.loadBuffer(url);
-    if (!buffer || this.disposed || !this.sfxGain) return;
+    if (
+      !buffer ||
+      this.disposed ||
+      this.ctx !== ctx ||
+      (ctx as AudioContext).state !== 'running' ||
+      !this.sfxGain ||
+      this.settings.sfxVolume <= 0.001
+    ) {
+      rollbackMascotCooldown();
+      return;
+    }
+    if (isMascotMotif && this.settings.partnerChimes === false) {
+      rollbackMascotCooldown();
+      return;
+    }
 
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -481,8 +532,9 @@ export class AudioEngine {
     }
 
     const playGainVal = clamp01(options?.gain ?? 1.0);
+    let voiceGain: GainNode | undefined;
     if (playGainVal < 0.999) {
-      const voiceGain = ctx.createGain();
+      voiceGain = ctx.createGain();
       voiceGain.gain.setValueAtTime(playGainVal, ctx.currentTime);
       source.connect(voiceGain);
       voiceGain.connect(this.sfxGain);
@@ -490,11 +542,24 @@ export class AudioEngine {
       source.connect(this.sfxGain);
     }
 
+    const mascotVoiceHandle = isMascotMotif ? { source, voiceGain } : null;
+    if (mascotVoiceHandle) {
+      this.activeMascotChimeVoices.add(mascotVoiceHandle);
+    }
+
     source.onended = () => {
+      if (mascotVoiceHandle) {
+        this.activeMascotChimeVoices.delete(mascotVoiceHandle);
+      }
       try {
         source.disconnect();
       } catch {
         // Ignore already-disconnected source
+      }
+      try {
+        voiceGain?.disconnect();
+      } catch {
+        // Ignore already-disconnected gain
       }
     };
     source.start(0);
@@ -1411,6 +1476,7 @@ export class AudioEngine {
   public dispose(): void {
     if (this.disposed) return;
     this.cancelDealCascade();
+    this.stopActiveMascotChimes();
     this.disposed = true;
     this.saveCurrentMusicBookmark();
     this.unbindUnlockListeners();
@@ -2117,6 +2183,29 @@ export class AudioEngine {
       }
     }, fadeMs + 30);
     this.cleanupTimers.add(timer);
+  }
+
+  private stopActiveMascotChimes(): void {
+    if (this.activeMascotChimeVoices.size === 0) return;
+    const voices = Array.from(this.activeMascotChimeVoices);
+    this.activeMascotChimeVoices.clear();
+    for (const voice of voices) {
+      try {
+        voice.source.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+      try {
+        voice.source.disconnect();
+      } catch {
+        // Ignore already-disconnected source
+      }
+      try {
+        voice.voiceGain?.disconnect();
+      } catch {
+        // Ignore already-disconnected gain
+      }
+    }
   }
 
   private stopMusicImmediate(): void {

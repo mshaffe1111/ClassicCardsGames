@@ -1,0 +1,38 @@
+{
+  "id": "cyanotype_blueprint_1958",
+  "index": 7,
+  "name": "1958 Cyanotype Blueprint",
+  "tagline": "Deep Prussian blueprint blue stock, chalk-white technical CAD ink, red revision pen & Stencil Jumbo.",
+  "indexStyle": "blueprint_stencil_jumbo",
+  "borderlessBack": true,
+  "stockBg": "#0E3A69",
+  "darkMode": true,
+  "fourColorNative": false,
+  "printShader": "cyanotype_blueprint",
+  "suitInks": {
+    "spades": "#F4FAFF",
+    "hearts": "#FF9E8C",
+    "diamonds": "#FF9E8C",
+    "clubs": "#F4FAFF"
+  },
+  "fourColorInks": {
+    "spades": "#F4FAFF",
+    "hearts": "#FF9E8C",
+    "diamonds": "#FFE066",
+    "clubs": "#72F2A8"
+  },
+  "atlas": {
+    "path": "art/decks_v3/cyanotype_blueprint_1958/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 7183.7
+  }
+}

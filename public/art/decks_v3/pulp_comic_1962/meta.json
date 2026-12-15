@@ -1,0 +1,38 @@
+{
+  "id": "pulp_comic_1962",
+  "index": 2,
+  "name": "1962 Golden-Age Pulp Comic",
+  "tagline": "Sun-aged yellow newsprint, thick black ink panels, Ben-Day halftone dots & pop-art courts.",
+  "indexStyle": "comic_burst",
+  "borderlessBack": true,
+  "stockBg": "#F6E7BC",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "newsprint_halftone",
+  "suitInks": {
+    "spades": "#111111",
+    "hearts": "#E31E24",
+    "diamonds": "#E31E24",
+    "clubs": "#111111"
+  },
+  "fourColorInks": {
+    "spades": "#111111",
+    "hearts": "#E31E24",
+    "diamonds": "#0077CC",
+    "clubs": "#008F4C"
+  },
+  "atlas": {
+    "path": "art/decks_v3/pulp_comic_1962/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 4615.3
+  }
+}

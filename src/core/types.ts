@@ -35,15 +35,27 @@ export type MascotId =
   | 'aldous'
   | 'bramwell'
   | 'rocco'
-  | 'clover';
+  | 'clover'
+  | 'peacock'
+  | 'chameleon';
 
 export type DeckId =
   | 'hoyle_heritage'
   | 'tudor_tournament'
   | 'reef_menagerie'
   | 'woodland_heraldry'
+  | 'pulp_comic_1962'
+  | 'sailor_tattoo_flash'
+  | 'oaxaca_loteria_folk'
+  | 'cyanotype_blueprint_1958'
+  | 'risograph_garden_1972'
+  | 'mucha_nouveau_1898'
   | 'custom_photo'
-  // Legacy backward-compatible aliases kept for existing saved games & unit tests:
+  // Legacy & V3 alias IDs:
+  | 'vegas_jumbo_1974'
+  | 'shibuya_arcade_1989'
+  | 'edo_ukiyoe_woodblock'
+  | 'house_of_ten_cast'
   | 'classic_crisp'
   | 'four_color_pro'
   | 'reef_nautical'
@@ -54,9 +66,68 @@ export type CanonicalDeckId =
   | 'tudor_tournament'
   | 'reef_menagerie'
   | 'woodland_heraldry'
+  | 'pulp_comic_1962'
+  | 'sailor_tattoo_flash'
+  | 'oaxaca_loteria_folk'
+  | 'cyanotype_blueprint_1958'
+  | 'risograph_garden_1972'
+  | 'mucha_nouveau_1898'
   | 'custom_photo';
 
 export type LayoutMode = 'L1' | 'L2' | 'L3';
+export type TableLayoutMode = 'classic_4' | 'poker_6max';
+export type SeatCompass6Max =
+  | 'south'
+  | 'west_near'
+  | 'west_far'
+  | 'north'
+  | 'east_far'
+  | 'east_near';
+
+export interface PokerTableAnchors {
+  communitySlots: ReadonlyArray<readonly [number, number, number]>; // 5 slots: Flop1..3, Turn, River
+  mainPotPos: readonly [number, number, number];
+  sidePotPositions: ReadonlyArray<readonly [number, number, number]>;
+  communityCardScale: number;
+  holeCardSpacingM: number;
+}
+
+export interface ScreenPoint2D {
+  x: number;
+  y: number;
+}
+
+export interface ScreenBounds2D {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface PokerSeatScreenAnchor {
+  compass: SeatCompass6Max;
+  seatPos: ScreenPoint2D;
+  handAnchorPos: ScreenPoint2D;
+  betZonePos: ScreenPoint2D;
+  stackPos: ScreenPoint2D;
+  dealerPuckPos?: ScreenPoint2D;
+}
+
+export interface PokerTableDebugState {
+  worldId: CanonicalWorldId;
+  tableLayoutMode: TableLayoutMode;
+  viewport: { width: number; height: number };
+  drawCalls: number;
+  triangles: number;
+  isRealTimeLivingWorld: boolean;
+  hasStaticPhotoBackdrop: boolean;
+  animatedUniformTime: number;
+  tableCornerScreenBounds: ScreenBounds2D & { corners?: ScreenPoint2D[] };
+  chairCornerScreenBounds: ScreenBounds2D & { corners?: ScreenPoint2D[] };
+  seatScreenAnchors: PokerSeatScreenAnchor[];
+  communitySlotScreenAnchors: ScreenPoint2D[];
+  mainPotScreenAnchor: ScreenPoint2D;
+}
 export type SurfaceAudioTag =
   | 'wood_plank'
   | 'linen_tablecloth'
@@ -485,7 +556,10 @@ export interface MascotDef {
   seatedBodyPath?: string;
   seatedNormalPath?: string;
   seatedDepthPath?: string;
-  forearmsPath: string;
+  forearmsPath?: string;
+  v3CharDir?: string;
+  v3HasWestSeat?: boolean;
+  v3HasExprSheets?: boolean;
   audioEvent: AudioEventId;
   quips: {
     ask: string;

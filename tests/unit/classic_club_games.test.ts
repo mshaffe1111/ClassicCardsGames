@@ -78,7 +78,7 @@ function card(suit: Suit, rank: Rank): Card {
 }
 
 describe('THE CLASSICS — Catalog & Backward-Compatible Resolution', () => {
-  it('marks all 6 classic games playable, 6 diverse worlds (1/6 felt), 8 partners, and 4 collector decks + custom photo', () => {
+  it('marks all 6 classic games playable, 6 diverse worlds (1/6 felt), 10 partners, and collector decks + custom photo', () => {
     expect(GAMES_CATALOG).toHaveLength(6);
     for (const g of GAMES_CATALOG) {
       expect(g.status).toBe('playable');
@@ -86,8 +86,8 @@ describe('THE CLASSICS — Catalog & Backward-Compatible Resolution', () => {
     }
     expect(WORLDS_CATALOG).toHaveLength(6);
     expect(WORLDS_CATALOG.filter((w) => w.isFelt)).toHaveLength(1);
-    expect(MASCOTS_CATALOG).toHaveLength(8);
-    expect(DECKS_CATALOG).toHaveLength(5);
+    expect(MASCOTS_CATALOG).toHaveLength(10);
+    expect(DECKS_CATALOG).toHaveLength(11);
   });
 
   it('seamlessly resolves legacy WorldId and DeckId aliases to canonical studio definitions', () => {
@@ -115,11 +115,13 @@ describe('Game 02 — Classic War (10 Tests)', () => {
     expect(getTotalWarCards(st.players[1])).toBe(26);
   });
 
-  it('2. deals 1-card flip reserve in Classic Flip and Blitz 26 modes', () => {
+  it('2. deals 1-card flip reserve in Classic Flip (52-card capture) and Blitz 26 modes', () => {
     const classic = createInitialWarState({ mode: 'classic', opponent: 'mochi', difficulty: 'relaxed', seed: 2 });
+    const tactical = createInitialWarState({ mode: 'tactical', opponent: 'mochi', difficulty: 'relaxed', seed: 2 });
     const blitz = createInitialWarState({ mode: 'blitz', opponent: 'mochi', difficulty: 'relaxed', seed: 2 });
     expect(classic.players[0].reserve).toHaveLength(1);
-    expect(classic.maxRounds).toBe(120);
+    expect(classic.maxRounds).toBe(2500);
+    expect(tactical.maxRounds).toBe(120);
     expect(blitz.players[0].reserve).toHaveLength(1);
     expect(blitz.maxRounds).toBe(26);
   });
@@ -248,16 +250,27 @@ describe('Game 02 — Classic War (10 Tests)', () => {
     expect(warHint.card.rank).toBe(14); // Deploys Ace in War!
   });
 
-  it('10. completes Blitz 26 in at most 26 rounds with strict 52-card conservation', () => {
+  it('10. completes Blitz 26 at round 26 (or sudden-death tiebreak if tied 26-26) with strict 52-card conservation', () => {
     let st = createInitialWarState({ mode: 'blitz', opponent: 'clover', difficulty: 'club', seed: 7 });
     let steps = 0;
+    let enteredSuddenDeathAt26 = false;
     while (st.phase !== 'match_over' && steps < 80) {
       steps += 1;
       st = playWarDuelStep(st);
       assertWarCardConservation52(st);
+      if (st.phase === 'awaiting_play' && st.roundNumber === 27 && st.headline.includes('Sudden-Death')) {
+        enteredSuddenDeathAt26 = true;
+        expect(getTotalWarCards(st.players[0])).toBe(26);
+        expect(getTotalWarCards(st.players[1])).toBe(26);
+      }
     }
     expect(st.phase).toBe('match_over');
-    expect(st.roundNumber).toBeLessThanOrEqual(26);
+    if (st.roundNumber > 26) {
+      expect(enteredSuddenDeathAt26).toBe(true);
+      expect(getTotalWarCards(st.players[0])).not.toBe(getTotalWarCards(st.players[1]));
+    } else {
+      expect(st.roundNumber).toBeLessThanOrEqual(26);
+    }
   });
 });
 

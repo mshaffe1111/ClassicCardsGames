@@ -8,8 +8,14 @@ import {
   getSuitSymbol,
   isSecondPersonSubject,
 } from '../../core/catalog';
-import { mulberry32, type Prng } from '../../core/rng';
+import type { Prng } from '../../core/rng';
 import type { Card, DifficultyTier, MascotId, Rank } from '../../core/types';
+import {
+  advanceSeedState,
+  createGameRng,
+  dealEntireDeckClockwise,
+  physicalShuffleDeck,
+} from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
 import { getPersonalityProfile } from '../personalities';
 
@@ -55,7 +61,7 @@ export interface WarRoundEvent {
 export interface WarState {
   config: WarConfig;
   roundNumber: number;
-  maxRounds: number; // 26 in blitz, 120 cap in classic/tactical
+  maxRounds: number; // 26 in blitz, 120 in tactical, 2500 cap in classic
   phase: 'awaiting_play' | 'in_war_tie' | 'match_over';
   warDepth: number;
   pot: WarPotEntry[];
@@ -130,17 +136,26 @@ function drawBurnCardsForWar(p: WarPlayerState, count: number, rng: Prng): Card[
   return burned;
 }
 
+function collectWonPot(winner: WarPlayerState, potCards: Card[], mode: WarMode): void {
+  if (mode === 'classic' || mode === 'blitz') {
+    // Traditional War: place won cards directly on bottom of drawDeck (index 0; top is length - 1)
+    winner.drawDeck.unshift(...potCards);
+  } else {
+    winner.spoils.push(...potCards);
+  }
+}
+
 export function createInitialWarState(config: WarConfig, humanName = 'You'): WarState {
-  const initialSeed = (config.seed ?? Date.now()) >>> 0;
-  const rng = mulberry32(initialSeed);
-  const shuffled = rng.shuffle(createStandardDeck());
+  const rng = createGameRng(config.seed, 0x776172);
+  const shuffled = physicalShuffleDeck(createStandardDeck(), rng);
+  const [humanDeck, cpuDeck] = dealEntireDeckClockwise(shuffled, 2, 0);
 
   const mascot = getMascotDef(config.opponent);
   const human: WarPlayerState = {
     id: 'human',
     name: humanName,
     isHuman: true,
-    drawDeck: shuffled.slice(0, 26),
+    drawDeck: humanDeck,
     reserve: [],
     spoils: [],
     roundsWon: 0,
@@ -151,7 +166,7 @@ export function createInitialWarState(config: WarConfig, humanName = 'You'): War
     name: mascot.name,
     isHuman: false,
     mascotId: config.opponent,
-    drawDeck: shuffled.slice(26, 52),
+    drawDeck: cpuDeck,
     reserve: [],
     spoils: [],
     roundsWon: 0,
@@ -161,7 +176,7 @@ export function createInitialWarState(config: WarConfig, humanName = 'You'): War
   refillReserve(human, config.mode, rng);
   refillReserve(cpu, config.mode, rng);
 
-  const maxRounds = config.mode === 'blitz' ? 26 : 120;
+  const maxRounds = config.mode === 'blitz' ? 26 : config.mode === 'tactical' ? 120 : 2500;
   const headline =
     config.mode === 'tactical'
       ? 'Choose a Soldier from your 3-Card Reserve'
@@ -178,7 +193,7 @@ export function createInitialWarState(config: WarConfig, humanName = 'You'): War
     seenPublicRanks: [],
     history: [],
     undosUsed: 0,
-    seedState: Math.floor(rng.next() * 0xffffffff) >>> 0,
+    seedState: advanceSeedState(rng.getState(), config.seed, 0x776172),
     headline,
     detail: `26 cards each • ${mascot.name} awaits across the leather duel mat.`,
   };
@@ -221,7 +236,24 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
     return sorted[sorted.length - 1]; // March strongest champion into War!
   }
 
-  // Personality habits in Tactical 3-Card Reserve (varied & honest — Barnaby/Mochi eagerly lead Aces/Kings when holding one, otherwise mix scout/mid/high)
+  if (view.difficulty === 'master') {
+    const lowest = sorted[0];
+    const middle = sorted[sorted.length - 2];
+    // Master Tactical Reserve strategy:
+    // 1. Shed weak scouts (<= 7) immediately to purify the 3-card reserve into elite War Champions (Q/K/A).
+    if (lowest.rank <= 7) {
+      return lowest;
+    }
+    // 2. Once all 3 reserve cards are >= 8, play middle when <= 11 to dominate standard skirmishes
+    //    while keeping the highest champion locked for 10-card War pots.
+    if (middle.rank <= 11) {
+      return middle;
+    }
+    // 3. With an all-elite reserve (mid >= Q), even `lowest` (>= 8) wins skirmishes while keeping TWO War Champions ready!
+    return lowest;
+  }
+
+  // Personality habits in Tactical 3-Card Reserve at Club tier (varied & honest — Barnaby/Mochi eagerly lead Aces/Kings when holding one, otherwise mix scout/mid/high)
   if (profile) {
     if (
       (profile.faceCardAttachment >= 0.75 || profile.paceScale < 0.88) &&
@@ -245,19 +277,7 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
     }
   }
 
-  if (view.difficulty === 'master') {
-    const recentAces = view.seenPublicRanks.slice(-16).filter((r) => r === 14).length;
-    const highest = sorted[sorted.length - 1];
-    const middle = sorted[Math.floor(sorted.length / 2)];
-    if (highest.rank === 14 && middle.rank >= 9 && recentAces < 3) {
-      return rng.next() < 0.3 ? sorted[0] : middle;
-    }
-    if (highest.rank >= 12 && rng.next() < 0.62) {
-      return highest;
-    }
-    return rng.next() < 0.5 ? middle : sorted[0];
-  }
-  // Club tier: balanced mix of mid leads, scout sacrifices, and high leads
+  // Club tier fallback: balanced mix of mid leads, scout sacrifices, and high leads
   const roll = rng.next();
   const top = sorted[sorted.length - 1];
   const second = sorted[Math.max(0, sorted.length - 2)];
@@ -271,28 +291,23 @@ export function chooseWarCpuCard(view: WarCpuPublicView, rng: Prng): Card {
 }
 
 export function shuffleHumanWarDeck(state: WarState): WarState {
-  if (state.phase === 'match_over') return state;
+  if (
+    state.phase === 'match_over' ||
+    state.phase === 'in_war_tie' ||
+    state.config.mode !== 'tactical'
+  ) {
+    return state;
+  }
   const next = structuredClone(state);
   const human = next.players[0];
-  const nextSeed = ((next.seedState ^ 0x9e3779b9) + 0x85ebca6b) >>> 0;
-  const rng = mulberry32(nextSeed || 17);
+  const pool = [...human.drawDeck, ...human.spoils];
+  if (pool.length <= 1) return state;
 
-  if (next.config.mode === 'tactical') {
-    const pool = [...human.drawDeck, ...human.spoils];
-    if (pool.length <= 1) return state;
-    human.drawDeck = rng.shuffle(pool);
-    human.spoils = [];
-  } else {
-    const pool = [...human.reserve, ...human.drawDeck, ...human.spoils];
-    if (pool.length <= 1) return state;
-    const mixed = rng.shuffle(pool);
-    human.reserve = [];
-    human.spoils = [];
-    human.drawDeck = mixed;
-    refillReserve(human, next.config.mode, rng);
-  }
+  const rng = createGameRng(next.config.seed, next.seedState, 0x73687566);
+  human.drawDeck = physicalShuffleDeck(pool, rng);
+  human.spoils = [];
 
-  next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+  next.seedState = advanceSeedState(next.seedState, next.config.seed, (0x73687566 ^ rng.getState()) >>> 0);
   const total = getTotalWarCards(human);
   next.headline = 'Deck Shuffled Cleanly!';
   next.detail = `${total} face-down cards mixed — tap Flip Card to duel.`;
@@ -301,7 +316,7 @@ export function shuffleHumanWarDeck(state: WarState): WarState {
 
 export function computeWarHint(state: WarState): { card: Card; reason: string } {
   const human = state.players[0];
-  if (human.reserve.length <= 1) {
+  if (state.config.mode !== 'tactical' || human.reserve.length <= 1) {
     const c =
       human.reserve[0] ??
       human.drawDeck[human.drawDeck.length - 1] ??
@@ -315,23 +330,33 @@ export function computeWarHint(state: WarState): { card: Card; reason: string } 
     }
     return {
       card: c,
-      reason: `Flip your face-down top card (${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}) onto the duel mat — or tap Shuffle Deck anytime to mix your face-down pile.`,
+      reason:
+        'Flip your face-down top card onto the duel mat — higher rank wins the skirmish; ties launch a 3-down, 1-up War!',
     };
   }
+
   const sorted = [...human.reserve].sort((a, b) => a.rank - b.rank);
-  if (state.phase === 'in_war_tie') {
+  if (state.phase === 'in_war_tie' || state.pot.length >= 4) {
     const best = sorted[sorted.length - 1];
     return {
       card: best,
       reason: `WAR STAKES (${state.pot.length + 2} cards): Deploy your strongest champion (${getRankShortLabel(best.rank)}${getSuitSymbol(best.suit)}) to seize the entire pot!`,
     };
   }
+
+  const low = sorted[0];
   const top = sorted[sorted.length - 1];
-  const mid = sorted[1];
-  if (top.rank === 14 && mid && mid.rank >= 10) {
+  const mid = sorted[sorted.length - 2];
+  if (top.rank >= 13 && mid && mid.rank >= 10) {
     return {
       card: mid,
-      reason: `Lead with ${getRankShortLabel(mid.rank)}${getSuitSymbol(mid.suit)} and hold your Ace in reserve for a 10-card War tie-breaker!`,
+      reason: `Lead with ${getRankShortLabel(mid.rank)}${getSuitSymbol(mid.suit)} and hold your ${getRankLabel(top.rank)} in reserve for a 10-card War tie-breaker!`,
+    };
+  }
+  if (top.rank >= 12 && low.rank <= 6) {
+    return {
+      card: low,
+      reason: `Scout with ${getRankShortLabel(low.rank)}${getSuitSymbol(low.suit)} to bait out a high rival card while saving your ${getRankLabel(top.rank)} for a War!`,
     };
   }
   return {
@@ -343,19 +368,54 @@ export function computeWarHint(state: WarState): { card: Card; reason: string } 
 export function playWarDuelStep(state: WarState, humanCardId?: string): WarState {
   if (state.phase === 'match_over') return state;
   const next = structuredClone(state);
-  const rng = mulberry32(next.seedState || 1);
+  const rng = createGameRng(
+    next.config.seed,
+    next.seedState,
+    ((0x77617273 ^ next.roundNumber ^ (next.warDepth << 4) ^ (next.history.length << 8)) >>> 0),
+  );
+  const bumpSeed = (salt: number) => {
+    next.seedState = advanceSeedState(
+      next.seedState,
+      next.config.seed,
+      ((salt ^ rng.getState() ^ next.roundNumber) >>> 0),
+    );
+  };
   const [human, cpu] = next.players;
 
   refillReserve(human, next.config.mode, rng);
   refillReserve(cpu, next.config.mode, rng);
 
+  if (human.reserve.length === 0 && cpu.reserve.length === 0 && next.pot.length > 0) {
+    const humanPot = rng.shuffle(next.pot.filter((e) => e.ownerId === human.id).map((e) => e.card));
+    const cpuPot = rng.shuffle(next.pot.filter((e) => e.ownerId === cpu.id).map((e) => e.card));
+    human.drawDeck.unshift(...humanPot);
+    cpu.drawDeck.unshift(...cpuPot);
+    next.pot = [];
+    next.warDepth = 0;
+    refillReserve(human, next.config.mode, rng);
+    refillReserve(cpu, next.config.mode, rng);
+  }
+
   if (human.reserve.length === 0 || cpu.reserve.length === 0) {
+    if (next.pot.length > 0 && (human.reserve.length > 0 || cpu.reserve.length > 0)) {
+      const survivor = human.reserve.length > 0 ? human : cpu;
+      const potCards = rng.shuffle(next.pot.map((e) => e.card));
+      collectWonPot(survivor, potCards, next.config.mode);
+      next.pot = [];
+      next.warDepth = 0;
+    }
     next.phase = 'match_over';
     const hTotal = getTotalWarCards(human);
     const cTotal = getTotalWarCards(cpu);
-    const winner = hTotal >= cTotal ? human : cpu;
-    next.headline = `${conjugateSubject(winner.name, 'Command', 'Commands')} the Table!`;
-    next.detail = `Final Card Count: ${human.name} ${hTotal} — ${cpu.name} ${cTotal}.`;
+    if (hTotal === cTotal) {
+      next.headline = 'Mutual Exhaustion — Fair Draw!';
+      next.detail = `Final Card Count: ${human.name} ${hTotal} — ${cpu.name} ${cTotal} (Draw).`;
+    } else {
+      const winner = hTotal > cTotal ? human : cpu;
+      next.headline = `${conjugateSubject(winner.name, 'Command', 'Commands')} the Table!`;
+      next.detail = `Final Card Count: ${human.name} ${hTotal} — ${cpu.name} ${cTotal}.`;
+    }
+    bumpSeed(0x707265);
     return next;
   }
 
@@ -390,11 +450,62 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
     refillReserve(human, next.config.mode, rng);
     refillReserve(cpu, next.config.mode, rng);
 
-    // Edge case: if a player completely ran out of cards even for a champion, resolve immediately!
+    // Symmetric simultaneous 0-0 exhaustion: return each player's own staked cards instead of biasing CPU!
+    if (human.reserve.length === 0 && cpu.reserve.length === 0) {
+      const humanPot = rng.shuffle(next.pot.filter((e) => e.ownerId === human.id).map((e) => e.card));
+      const cpuPot = rng.shuffle(next.pot.filter((e) => e.ownerId === cpu.id).map((e) => e.card));
+      human.drawDeck.unshift(...humanPot);
+      cpu.drawDeck.unshift(...cpuPot);
+      next.pot = [];
+      next.warDepth = 0;
+      refillReserve(human, next.config.mode, rng);
+      refillReserve(cpu, next.config.mode, rng);
+
+      if (human.reserve.length === 0 && cpu.reserve.length === 0) {
+        next.lastDuel = { humanCard, cpuCard, wasWar: true };
+        next.history.push({
+          seq,
+          roundNumber: next.roundNumber,
+          kind: 'war_tie',
+          humanCard,
+          cpuCard,
+          potSize: humanPot.length + cpuPot.length,
+          warDepth: 0,
+          message: `Tied on ${getRankPluralLabel(humanCard.rank)} — simultaneous exhaustion ends in a fair draw!`,
+        });
+        next.phase = 'match_over';
+        next.headline = 'Mutual War Exhaustion — Fair Draw!';
+        next.detail = `Both armies ran dry simultaneously on ${getRankPluralLabel(humanCard.rank)}.`;
+        bumpSeed(0x77617230);
+        return next;
+      }
+
+      if (human.reserve.length > 0 && cpu.reserve.length > 0) {
+        next.lastDuel = { humanCard, cpuCard, wasWar: true };
+        next.history.push({
+          seq,
+          roundNumber: next.roundNumber,
+          kind: 'war_tie',
+          humanCard,
+          cpuCard,
+          potSize: humanPot.length + cpuPot.length,
+          warDepth: 0,
+          message: `Both armies ran dry on ${getRankPluralLabel(humanCard.rank)} — each side reclaimed its own staked cards!`,
+        });
+        next.phase = 'awaiting_play';
+        next.roundNumber += 1;
+        next.headline = 'Mutual War Exhaustion — Staked Cards Returned!';
+        next.detail = `Each army reclaimed its own cards from the ${humanPot.length + cpuPot.length}-card War pot — fight on!`;
+        bumpSeed(0x77617231);
+        return next;
+      }
+    }
+
+    // Single-side exhaustion: strictly one player ran out of cards even for a champion!
     if (human.reserve.length === 0 || cpu.reserve.length === 0) {
       const winner = human.reserve.length > 0 ? human : cpu;
       const potCards = rng.shuffle(next.pot.map((e) => e.card));
-      winner.spoils.push(...potCards);
+      collectWonPot(winner, potCards, next.config.mode);
       winner.roundsWon += 1;
       winner.warsWon += 1;
       next.lastDuel = { humanCard, cpuCard, winnerId: winner.id, wasWar: true };
@@ -414,7 +525,7 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
       next.phase = 'match_over';
       next.headline = `${conjugateSubject(winner.name, 'Win', 'Wins')} the War Match!`;
       next.detail = `Captured all 52 cards in an all-in War showdown!`;
-      next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+      bumpSeed(0x77617232);
       return next;
     }
 
@@ -440,7 +551,7 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
     const humanWins = humanCard.rank > cpuCard.rank;
     const winner = humanWins ? human : cpu;
     const potCards = rng.shuffle(next.pot.map((e) => e.card));
-    winner.spoils.push(...potCards);
+    collectWonPot(winner, potCards, next.config.mode);
     winner.roundsWon += 1;
     if (wasWar) winner.warsWon += 1;
 
@@ -470,9 +581,14 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
     const isTiedAtCap = reachedRoundCap && hTotal === cTotal && hTotal > 0 && cTotal > 0;
     if (hTotal === 0 || cTotal === 0 || (reachedRoundCap && !isTiedAtCap)) {
       next.phase = 'match_over';
-      const matchWinner = hTotal > cTotal ? human : cpu;
-      next.headline = `${conjugateSubject(matchWinner.name, 'Win', 'Wins')} Classic War!`;
-      next.detail = `Final Spoils: ${human.name} ${hTotal} cards vs. ${cpu.name} ${cTotal} cards (${next.roundNumber} rounds).`;
+      if (hTotal === cTotal) {
+        next.headline = 'Classic War — Fair Draw!';
+        next.detail = `Final Spoils: ${human.name} ${hTotal} cards vs. ${cpu.name} ${cTotal} cards (${next.roundNumber} rounds).`;
+      } else {
+        const matchWinner = hTotal > cTotal ? human : cpu;
+        next.headline = `${conjugateSubject(matchWinner.name, 'Win', 'Wins')} Classic War!`;
+        next.detail = `Final Spoils: ${human.name} ${hTotal} cards vs. ${cpu.name} ${cTotal} cards (${next.roundNumber} rounds).`;
+      }
     } else if (isTiedAtCap) {
       next.roundNumber += 1;
       next.phase = 'awaiting_play';
@@ -489,7 +605,7 @@ export function playWarDuelStep(state: WarState, humanCardId?: string): WarState
     }
   }
 
-  next.seedState = Math.floor(rng.next() * 0xffffffff) >>> 0;
+  bumpSeed(0x6475656c);
   return next;
 }
 

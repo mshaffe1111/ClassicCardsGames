@@ -1,14 +1,23 @@
 import * as THREE from 'three';
 import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getWorldDef, resolveWorldId } from '../../core/catalog';
-import type { CanonicalWorldId, WorldId } from '../../core/types';
+import type {
+  CanonicalWorldId,
+  PokerTableAnchors,
+  SeatCompass6Max,
+  TableLayoutMode,
+  WorldId,
+} from '../../core/types';
 import type { VisualCoinControl, VisualScorepadModel } from '../../games/adapter';
 import {
   isNavigatorOffline,
   loadOfflineSafeHtmlImage,
   lookupCachedArrayBuffer,
 } from '../../pwa/offlineImages';
+import { IndoorLivingWorld, isSupportedIndoorLivingWorld } from './IndoorLivingWorld';
+import { ParkBenchLivingWorld } from './ParkBenchLivingWorld';
 import { SurfacePbrLibrary, makeSoftCircularMoteTexture } from './SurfacePbrFactory';
+import type { ResolvedAtmosphereMood } from '../DirectorVisualContract';
 
 export interface CompartmentRect {
   minX: number;
@@ -43,17 +52,53 @@ export interface SeatPoseSpec {
   forearmsPos: [number, number, number];
   handAnchorPos: [number, number, number];
   rotY: number;
+  betZonePos?: [number, number, number];
+  stackPos?: [number, number, number];
+  dealerPuckPos?: [number, number, number];
+  compass6Max?: SeatCompass6Max;
 }
 
 export interface TableWorldSpec {
   id: CanonicalWorldId;
   glbUrl: string;
   backdropUrl: string;
-  seats: Record<1 | 2 | 3, SeatPoseSpec[]>;
+  seats: Record<1 | 2 | 3 | 4 | 5, SeatPoseSpec[]>;
+  pokerAnchors: PokerTableAnchors;
   beamColor: string;
   beamOpacity: number;
   particleColor: string;
 }
+
+export const DEFAULT_POKER_ANCHORS: PokerTableAnchors = {
+  // 1.72x broadcast scale (0.68 -> 1.17) positioned at z = -0.068 so North SB puck (z = -0.232),
+  // Main Pot (z = +0.058), and desktop foreground Hole Cards (z = +0.218) maintain wide-open green felt separation!
+  communitySlots: [
+    [-0.292, 0.0026, -0.068],
+    [-0.146, 0.0026, -0.068],
+    [0.0, 0.0026, -0.068],
+    [0.146, 0.0026, -0.068],
+    [0.292, 0.0026, -0.068],
+  ],
+  mainPotPos: [0.0, 0.0026, 0.058],
+  sidePotPositions: [
+    [-0.135, 0.0026, 0.058],
+    [0.135, 0.0026, 0.058],
+  ],
+  communityCardScale: 1.17,
+  holeCardSpacingM: 0.132,
+};
+
+export const HUMAN_SOUTH_POKER_SEAT: SeatPoseSpec = {
+  seatPos: [0.0, 0.0, 0.62],
+  bustPos: [0.0, 0.25, 0.54],
+  forearmsPos: [0.0, 0.075, 0.38],
+  handAnchorPos: [0.0, 0.075, 0.34],
+  rotY: Math.PI,
+  betZonePos: [0.15, 0.0026, 0.185],
+  stackPos: [-0.20, 0.0026, 0.215],
+  dealerPuckPos: [0.235, 0.003, 0.145],
+  compass6Max: 'south',
+};
 
 const COMPASS_NORTH_SEAT: SeatPoseSpec = {
   seatPos: [0.0, 0.0, -0.62],
@@ -61,6 +106,10 @@ const COMPASS_NORTH_SEAT: SeatPoseSpec = {
   forearmsPos: [0.0, 0.075, -0.37],
   handAnchorPos: [0.0, 0.075, -0.33],
   rotY: 0.0,
+  betZonePos: [0.0, 0.0026, -0.19],
+  stackPos: [0.11, 0.0026, -0.225],
+  dealerPuckPos: [-0.145, 0.003, -0.232],
+  compass6Max: 'north',
 };
 
 const COMPASS_WEST_SEAT: SeatPoseSpec = {
@@ -69,6 +118,10 @@ const COMPASS_WEST_SEAT: SeatPoseSpec = {
   forearmsPos: [-0.42, 0.075, 0.01],
   handAnchorPos: [-0.35, 0.075, 0.02],
   rotY: 0.72,
+  betZonePos: [-0.25, 0.0026, 0.105],
+  stackPos: [-0.32, 0.0026, 0.155],
+  dealerPuckPos: [-0.332, 0.003, 0.062],
+  compass6Max: 'west_near',
 };
 
 const COMPASS_EAST_SEAT: SeatPoseSpec = {
@@ -77,13 +130,85 @@ const COMPASS_EAST_SEAT: SeatPoseSpec = {
   forearmsPos: [0.42, 0.075, 0.01],
   handAnchorPos: [0.35, 0.075, 0.02],
   rotY: -0.72,
+  betZonePos: [0.25, 0.0026, 0.105],
+  stackPos: [0.32, 0.0026, 0.155],
+  dealerPuckPos: [0.332, 0.003, 0.062],
+  compass6Max: 'east_near',
 };
 
-function makeCompassSeats(): Record<1 | 2 | 3, SeatPoseSpec[]> {
+const POKER_WEST_NEAR_SEAT: SeatPoseSpec = {
+  seatPos: [-0.82, 0.0, 0.08],
+  bustPos: [-0.72, 0.25, 0.08],
+  forearmsPos: [-0.54, 0.075, 0.08],
+  handAnchorPos: [-0.46, 0.075, 0.08],
+  rotY: 1.32,
+  betZonePos: [-0.25, 0.0026, 0.105],
+  stackPos: [-0.32, 0.0026, 0.155],
+  dealerPuckPos: [-0.332, 0.003, 0.062],
+  compass6Max: 'west_near',
+};
+
+const POKER_WEST_FAR_SEAT: SeatPoseSpec = {
+  seatPos: [-0.56, 0.0, -0.59],
+  bustPos: [-0.50, 0.25, -0.49],
+  forearmsPos: [-0.38, 0.075, -0.36],
+  handAnchorPos: [-0.32, 0.075, -0.31],
+  rotY: 0.24,
+  betZonePos: [-0.185, 0.0026, -0.175],
+  stackPos: [-0.205, 0.0026, -0.220],
+  dealerPuckPos: [-0.245, 0.003, -0.145],
+  compass6Max: 'west_far',
+};
+
+const POKER_NORTH_SEAT: SeatPoseSpec = {
+  seatPos: [0.0, 0.0, -0.64],
+  bustPos: [0.0, 0.25, -0.55],
+  forearmsPos: [0.0, 0.075, -0.39],
+  handAnchorPos: [0.0, 0.075, -0.35],
+  rotY: 0.0,
+  betZonePos: [0.0, 0.0026, -0.185],
+  stackPos: [0.065, 0.0026, -0.225],
+  dealerPuckPos: [-0.145, 0.003, -0.232],
+  compass6Max: 'north',
+};
+
+const POKER_EAST_FAR_SEAT: SeatPoseSpec = {
+  seatPos: [0.56, 0.0, -0.59],
+  bustPos: [0.50, 0.25, -0.49],
+  forearmsPos: [0.38, 0.075, -0.36],
+  handAnchorPos: [0.32, 0.075, -0.31],
+  rotY: -0.24,
+  betZonePos: [0.185, 0.0026, -0.175],
+  stackPos: [0.205, 0.0026, -0.220],
+  dealerPuckPos: [0.245, 0.003, -0.145],
+  compass6Max: 'east_far',
+};
+
+const POKER_EAST_NEAR_SEAT: SeatPoseSpec = {
+  seatPos: [0.82, 0.0, 0.08],
+  bustPos: [0.72, 0.25, 0.08],
+  forearmsPos: [0.54, 0.075, 0.08],
+  handAnchorPos: [0.46, 0.075, 0.08],
+  rotY: -1.32,
+  betZonePos: [0.25, 0.0026, 0.105],
+  stackPos: [0.32, 0.0026, 0.155],
+  dealerPuckPos: [0.332, 0.003, 0.062],
+  compass6Max: 'east_near',
+};
+
+function makeCompassSeats(): Record<1 | 2 | 3 | 4 | 5, SeatPoseSpec[]> {
   return {
     1: [COMPASS_NORTH_SEAT],
     2: [COMPASS_WEST_SEAT, COMPASS_EAST_SEAT],
     3: [COMPASS_WEST_SEAT, COMPASS_NORTH_SEAT, COMPASS_EAST_SEAT],
+    4: [POKER_WEST_NEAR_SEAT, POKER_WEST_FAR_SEAT, POKER_EAST_FAR_SEAT, POKER_EAST_NEAR_SEAT],
+    5: [
+      POKER_WEST_NEAR_SEAT,
+      POKER_WEST_FAR_SEAT,
+      POKER_NORTH_SEAT,
+      POKER_EAST_FAR_SEAT,
+      POKER_EAST_NEAR_SEAT,
+    ],
   };
 }
 
@@ -93,6 +218,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     glbUrl: './models/park_bench_table.glb',
     backdropUrl: './art/backdrops/park_bench.webp',
     seats: makeCompassSeats(),
+    pokerAnchors: DEFAULT_POKER_ANCHORS,
     beamColor: '#FFF0BA',
     beamOpacity: 0.07,
     particleColor: '#FFE8A6',
@@ -102,6 +228,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     glbUrl: './models/kitchen_morning_table.glb',
     backdropUrl: './art/backdrops/kitchen_morning.webp',
     seats: makeCompassSeats(),
+    pokerAnchors: DEFAULT_POKER_ANCHORS,
     beamColor: '#FFE8BA',
     beamOpacity: 0.08,
     particleColor: '#FFF6DE',
@@ -111,6 +238,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     glbUrl: './models/aquarium_slate_table.glb',
     backdropUrl: './art/backdrops_clean/aquarium_gallery.webp',
     seats: makeCompassSeats(),
+    pokerAnchors: DEFAULT_POKER_ANCHORS,
     beamColor: '#6EE2F5',
     beamOpacity: 0.07,
     particleColor: '#9FF2FF',
@@ -120,6 +248,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     glbUrl: './models/conservatory_hearth_table.glb',
     backdropUrl: './art/backdrops/conservatory_hearth.webp',
     seats: makeCompassSeats(),
+    pokerAnchors: DEFAULT_POKER_ANCHORS,
     beamColor: '#FFD59E',
     beamOpacity: 0.07,
     particleColor: '#FFC478',
@@ -129,6 +258,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     glbUrl: './models/pullman_express_table.glb',
     backdropUrl: './art/backdrops/pullman_express.webp',
     seats: makeCompassSeats(),
+    pokerAnchors: DEFAULT_POKER_ANCHORS,
     beamColor: '#FFC980',
     beamOpacity: 0.06,
     particleColor: '#BFD7F0',
@@ -138,6 +268,7 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
     glbUrl: './models/velvet_club_table.glb',
     backdropUrl: './art/backdrops/velvet_club.webp',
     seats: makeCompassSeats(),
+    pokerAnchors: DEFAULT_POKER_ANCHORS,
     beamColor: '#FFE0A3',
     beamOpacity: 0.07,
     particleColor: '#FFE5B2',
@@ -150,6 +281,46 @@ const FLOOR_Y = -0.74;
 const WALL_BACK_Z = -1.56;
 const WALL_HALF_SPAN_X = 2.85;
 const WALL_FLAT_HALF_X = 2.48;
+
+interface TabletopPropDisc {
+  cx: number;
+  cz: number;
+  r: number;
+  matFilter?: string;
+}
+
+/**
+ * Exact tabletop decorative-prop footprints inside merged <World>StaticTable meshes (lanterns,
+ * espresso cups, votive candles, call-bells, tea glasses, sugar pots, compasses) isolated with
+ * >= 8mm margin from structural rails/bolsters so Blackjack shoe & discard tray never collide!
+ */
+const VENUE_DECORATIVE_PROP_DISCS: Readonly<
+  Record<CanonicalWorldId, ReadonlyArray<TabletopPropDisc>>
+> = {
+  park_bench: [], // Handled via pbrLibrary.setHideParkCornerProps (also clears baked tabletop cast shadows)
+  kitchen_morning: [
+    { cx: -0.362, cz: -0.285, r: 0.045 },
+    { cx: 0.365, cz: -0.285, r: 0.052 },
+    { cx: 0.285, cz: -0.322, r: 0.056 },
+  ],
+  aquarium_slate: [
+    { cx: -0.285, cz: -0.275, r: 0.056 },
+    { cx: 0.285, cz: -0.275, r: 0.056 },
+  ],
+  conservatory_hearth: [
+    { cx: -0.295, cz: -0.215, r: 0.052 },
+    { cx: 0.295, cz: -0.215, r: 0.058 },
+  ],
+  pullman_express: [
+    { cx: 0.360, cz: -0.255, r: 0.062, matFilter: 'MasterWoodPBR' },
+    { cx: 0.360, cz: -0.255, r: 0.046, matFilter: 'MasterMetallicPBR' },
+    { cx: -0.360, cz: -0.255, r: 0.048, matFilter: 'MasterMetallicPBR' },
+  ],
+  velvet_club: [
+    { cx: -0.310, cz: -0.200, r: 0.040 },
+    { cx: 0.310, cz: -0.200, r: 0.043 },
+  ],
+};
 
 interface BackdropCropSpec {
   srcTop: number;
@@ -206,8 +377,63 @@ function sampleProsceniumWall(x: number): { x: number; z: number; nx: number; nz
   };
 }
 
-function createRoomFloorGeometry(cols = 56, rows = 18): THREE.BufferGeometry {
-  const frontZ = 1.85;
+function applyFloorVertexColors(geom: THREE.BufferGeometry, bakeParkContactAo: boolean): void {
+  const pos = geom.getAttribute('position') as THREE.BufferAttribute;
+  const col = geom.getAttribute('color') as THREE.BufferAttribute;
+  if (!pos || !col) return;
+
+  const parkFootprints: ReadonlyArray<[number, number, number, number, number]> = [
+    // [cx, cz, rx, rz, strength] — grounded physical contact AO beneath cedar table, legs & chairs!
+    [0.0, 0.0, 0.72, 0.54, 0.38],     // Under-table picnic canopy shadow
+    [-0.42, -0.315, 0.24, 0.24, 0.52], // Table A-frame feet
+    [0.42, -0.315, 0.24, 0.24, 0.52],
+    [-0.42, 0.315, 0.24, 0.24, 0.52],
+    [0.42, 0.315, 0.24, 0.24, 0.52],
+    [0.0, -0.62, 0.30, 0.26, 0.36],    // North chair
+    [-0.68, -0.13, 0.36, 0.34, 0.44],  // West heavy cedar park chair
+    [0.68, -0.13, 0.36, 0.34, 0.44],   // East heavy cedar park chair
+    [-0.56, 0.06, 0.24, 0.22, 0.40],   // West seated character boot floor contact AO
+    [0.56, 0.06, 0.24, 0.22, 0.40],    // East seated character boot floor contact AO
+    [-0.74, 0.04, 0.24, 0.22, 0.24],   // 6-max wing chairs
+    [0.74, 0.04, 0.24, 0.22, 0.24],
+    [-0.56, -0.50, 0.24, 0.22, 0.24],
+    [0.56, -0.50, 0.24, 0.22, 0.24],
+  ];
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x * 0.82, z + 0.12);
+    let shade = r <= 1.32 ? 1.0 : Math.max(0.58, 1.0 - ((r - 1.32) / 1.95) * 0.40);
+
+    if (bakeParkContactAo) {
+      let ao = 1.0;
+      for (const [fx, fz, rx, rz, str] of parkFootprints) {
+        const d = Math.hypot((x - fx) / rx, (z - fz) / rz);
+        if (d < 1.0) {
+          const w = 1.0 - d * d * (3.0 - 2.0 * d);
+          ao *= 1.0 - str * w;
+        }
+      }
+      if (z < -1.42) {
+        const edgeT = Math.max(0, Math.min(1, (-1.42 - z) / 0.18));
+        ao *= 1.0 - 0.18 * edgeT;
+      }
+      shade *= ao;
+    }
+
+    col.setXYZ(i, shade, shade, shade);
+  }
+  col.needsUpdate = true;
+}
+
+function createRoomFloorGeometry(
+  cols = 56,
+  rows = 22,
+  halfSpanX = WALL_HALF_SPAN_X,
+  straightBackWall = false,
+): THREE.BufferGeometry {
+  const frontZ = 3.40;
   const vertCount = (cols + 1) * (rows + 1);
   const pos = new Float32Array(vertCount * 3);
   const norm = new Float32Array(vertCount * 3);
@@ -217,9 +443,9 @@ function createRoomFloorGeometry(cols = 56, rows = 18): THREE.BufferGeometry {
 
   for (let ix = 0; ix <= cols; ix += 1) {
     const u = ix / cols;
-    const x = -WALL_HALF_SPAN_X + u * (WALL_HALF_SPAN_X * 2);
-    const wpt = sampleProsceniumWall(x);
-    const zBack = wpt.z - 0.012;
+    const x = -halfSpanX + u * (halfSpanX * 2);
+    const clampedX = Math.max(-WALL_HALF_SPAN_X, Math.min(WALL_HALF_SPAN_X, x));
+    const zBack = straightBackWall ? WALL_BACK_Z - 0.012 : sampleProsceniumWall(clampedX).z - 0.012;
     for (let iz = 0; iz <= rows; iz += 1) {
       const v = iz / rows;
       const z = zBack + v * (frontZ - zBack);
@@ -235,12 +461,6 @@ function createRoomFloorGeometry(cols = 56, rows = 18): THREE.BufferGeometry {
       // World-scale rectilinear planar UVs (zero circular stretching!)
       uv[idx * 2] = x * 0.24 + 0.5;
       uv[idx * 2 + 1] = z * 0.24 + 0.5;
-
-      const r = Math.hypot(x * 0.82, z + 0.12);
-      const vig = r <= 1.32 ? 1.0 : Math.max(0.58, 1.0 - ((r - 1.32) / 1.95) * 0.40);
-      col[idx * 3] = vig;
-      col[idx * 3 + 1] = vig;
-      col[idx * 3 + 2] = vig;
     }
   }
 
@@ -259,6 +479,7 @@ function createRoomFloorGeometry(cols = 56, rows = 18): THREE.BufferGeometry {
   geom.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
   geom.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   geom.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  applyFloorVertexColors(geom, false);
   geom.setIndex(indices);
   geom.computeBoundingSphere();
   return geom;
@@ -500,14 +721,45 @@ export class WorldTableStageController {
   private readonly texLoader = new THREE.TextureLoader();
 
   private activeWorldId: CanonicalWorldId | null = null;
+  private tableLayoutMode: TableLayoutMode = 'classic_4';
   private floorWorldOverride: CanonicalWorldId | null = null;
   private builtArchWorldId: CanonicalWorldId | null = null;
+  private setWorldSeq = 0;
+  private disposed = false;
   private tableModelRoot: THREE.Group | null = null;
   private lastRivalCount = 1;
+  private activeSeatCountOverride: number | null = null;
   private lastIsPortrait = false;
   private lastIsLobby = false;
-  private seatBackBaseX = new Map<string, number>();
-  private seatBackBaseY = new Map<string, number>();
+  private tableDecorativePropsVisible = true;
+  private hideParkWestCorner = false;
+  private hideParkEastCorner = false;
+  private desiredTableSteamVisible = false;
+  private readonly propFilteredIndexCache = new WeakMap<
+    THREE.BufferGeometry,
+    { original: THREE.BufferAttribute; filtered: THREE.BufferAttribute }
+  >();
+  private readonly seatBackBaseX = new Map<string, number>();
+  private readonly seatBackBaseY = new Map<string, number>();
+
+  private readonly parkLivingWorld: ParkBenchLivingWorld;
+  private readonly indoorLivingWorld: IndoorLivingWorld;
+  private readonly archTimeUniform = { value: 0 };
+  private readonly archIsParkBenchUniform = { value: 0 };
+  private readonly archWorldModeUniform = { value: 0 }; // 0=legacy, 1=park_bench, 2=kitchen_morning, 3=aquarium_slate, 4=conservatory_hearth, 5=pullman_express, 6=velvet_club
+  private readonly floorTimeUniform = { value: 0 };
+  private readonly floorIsParkUniform = { value: 0 };
+  private readonly floorWorldModeUniform = { value: 0 }; // 0=legacy, 1=park_bench, 2=kitchen_morning, 3=aquarium_slate, 4=conservatory_hearth, 5=pullman_express, 6=velvet_club
+  // (hasNorthChair, hasSideChairs, isPortraitTuck, is6Max)
+  private readonly floorSeatFlagsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  // (hasSideOccupantsBoots, isPortraitBoots, 0, 0)
+  private readonly floorBootFlagsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
+  // Exact live world-space foot sole XZ anchors from LivingPartnerRig: (frontX, frontZ, rearX, rearZ), z > 50 = inactive
+  private readonly floorWestFeetUniform = { value: new THREE.Vector4(0, 99, 0, 99) };
+  private readonly floorEastFeetUniform = { value: new THREE.Vector4(0, 99, 0, 99) };
+  private readonly indoorFloorGeom: THREE.BufferGeometry;
+  private readonly parkFloorGeom: THREE.BufferGeometry;
+  private readonly livingIndoorFloorGeom: THREE.BufferGeometry;
 
   private backdropMesh: THREE.Mesh;
   private backdropTexture: THREE.Texture | null = null;
@@ -532,6 +784,7 @@ export class WorldTableStageController {
   private readonly archMetalMat: THREE.MeshStandardMaterial;
 
   private beamMesh: THREE.Mesh;
+  private beamTexture: THREE.CanvasTexture;
   private particles: THREE.Points;
   private moteTexture: THREE.CanvasTexture;
   private particleScale = 1.0;
@@ -786,7 +1039,7 @@ export class WorldTableStageController {
           } else if (abs(uKind - 3.0) < 0.4) {
             // Conservatory Hearth: warm dancing firelight bounce from left fireplace across mahogany rail
             float fl = 0.55 + 0.25 * sin(uTime * 8.1) + 0.20 * cos(uTime * 13.3);
-            float leftBias = smoothstep(0.75, 0.05, vAmbUv.x) * radial;
+            float leftBias = (1.0 - smoothstep(0.05, 0.75, vAmbUv.x)) * radial;
             col = vec3(1.0, 0.54, 0.18);
             alpha = leftBias * fl * 0.095;
           } else if (abs(uKind - 5.0) < 0.4 || abs(uKind - 4.0) < 0.4 || abs(uKind - 1.0) < 0.4) {
@@ -858,14 +1111,425 @@ export class WorldTableStageController {
     this.root.add(this.tableSteamMesh);
 
     // 1B. Real Lit, Shadow-Receiving 3D Architectural Room Floor at y = -0.74m (rectilinear UVs, bounded precisely at room walls!)
-    const floorGeom = createRoomFloorGeometry(56, 18);
+    // Park bench swaps in an extended +-6.8m flagstone terrace geometry so steep orbital views show continuous flagstones (ZERO flat olive ramp!)
+    this.indoorFloorGeom = createRoomFloorGeometry(56, 18, WALL_HALF_SPAN_X, false);
+    this.parkFloorGeom = createRoomFloorGeometry(72, 18, 6.80, false);
+    this.livingIndoorFloorGeom = createRoomFloorGeometry(72, 18, 6.80, true);
     const floorMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       vertexColors: true,
       roughness: 0.46,
       metalness: 0.03,
+      fog: false,
     });
-    this.floorMesh = new THREE.Mesh(floorGeom, floorMat);
+    floorMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uFloorTime = this.floorTimeUniform;
+      shader.uniforms.uFloorIsPark = this.floorIsParkUniform;
+      shader.uniforms.uFloorWorldMode = this.floorWorldModeUniform;
+      shader.uniforms.uParkSeatFlags = this.floorSeatFlagsUniform;
+      shader.uniforms.uParkBootFlags = this.floorBootFlagsUniform;
+      shader.uniforms.uParkWestFeet = this.floorWestFeetUniform;
+      shader.uniforms.uParkEastFeet = this.floorEastFeetUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           varying vec3 vFloorWorldPos;`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vFloorWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uFloorTime;
+           uniform float uFloorIsPark;
+           uniform float uFloorWorldMode;
+           uniform vec4 uParkSeatFlags;
+           uniform vec4 uParkBootFlags;
+           uniform vec4 uParkWestFeet;
+           uniform vec4 uParkEastFeet;
+           varying vec3 vFloorWorldPos;
+           float gFloorStoneLuma = 0.5;
+           float gParkFloorShadowVis = 1.0;
+
+           float flHash21(vec2 p) {
+             p = fract(p * vec2(123.34, 456.21));
+             p += dot(p, p + 45.32);
+             return fract(p.x * p.y);
+           }
+           float flNoise(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             vec2 u = f * f * (3.0 - 2.0 * f);
+             return mix(
+               mix(flHash21(i), flHash21(i + vec2(1.0, 0.0)), u.x),
+               mix(flHash21(i + vec2(0.0, 1.0)), flHash21(i + vec2(1.0, 1.0)), u.x),
+               u.y
+             );
+           }
+           // Exact match to sampleProsceniumWall(x): straight across |x| <= 2.48m, filleted return out to 2.85m, then flat!
+           float flWallZ(float x) {
+             float ax = min(abs(x), 2.85);
+             float dx = max(0.0, ax - 2.48);
+             return -1.56 + (0.52 * dx * dx) / (0.36 + dx);
+           }
+           float flWillowDapple(vec2 xz, float t) {
+             vec2 drift = vec2(t * 0.09, -t * 0.05);
+             vec2 warp = vec2(
+               flNoise(xz * 1.15 + drift + vec2(3.1, 1.7)),
+               flNoise(xz * 1.15 - drift * 0.7 + vec2(7.4, 5.2))
+             ) - 0.5;
+             vec2 q = xz * 1.75 + warp * 1.15 + drift;
+             float n1 = flNoise(q);
+             float n2 = flNoise(q * 2.15 + vec2(11.3, 4.8) - drift * 1.4);
+             float raw = n1 * 0.64 + n2 * 0.36;
+             return smoothstep(0.32, 0.72, raw);
+           }
+           // Organic dual-layer domain-warped underwater caustic filaments (ZERO polka-dot sin*sin grids!)
+           float flAquariumCaustics(vec2 xz, float t) {
+             vec2 wA = vec2(
+               flNoise(xz * 1.85 + vec2(t * 0.24, -t * 0.16) + vec2(2.3, 4.1)),
+               flNoise(xz * 1.85 + vec2(-t * 0.18, t * 0.22) + vec2(8.7, 1.9))
+             ) - 0.5;
+             vec2 q1 = xz * 3.10 + wA * 1.30 + vec2(t * 0.14, t * 0.08);
+             vec2 q2 = xz * 4.25 - wA * 1.10 + vec2(-t * 0.11, t * 0.15) + vec2(5.4, 9.2);
+             float r1 = 1.0 - abs(flNoise(q1) * 2.0 - 1.0);
+             float r2 = 1.0 - abs(flNoise(q2) * 2.0 - 1.0);
+             float web = pow(clamp(r1, 0.0, 1.0), 4.6) * 0.62 + pow(clamp(r2, 0.0, 1.0), 5.0) * 0.48;
+             return clamp(web, 0.0, 1.0);
+           }
+           // Animated 8:30 AM diagonal golden kitchen garden-window sunbeams sweeping across planks & heirloom rug
+           float flKitchenSunbeam(vec2 xz, float t) {
+             float along = dot(xz, vec2(0.93, 0.36));
+             float across = dot(xz, vec2(-0.36, 0.93));
+             float curtainSway = sin(t * 0.85 + across * 2.4) * 0.045;
+             float paneA = smoothstep(-0.08, 0.16, sin((across + curtainSway) * 3.15 + 0.55));
+             float paneB = smoothstep(-0.14, 0.24, sin((across - curtainSway * 0.7) * 5.8 + 1.8));
+             float windowReach = 1.0 - smoothstep(-0.15, 1.85, along);
+             float roomFrontFade = 1.0 - smoothstep(0.95, 2.35, xz.y);
+             float breathe = 0.86 + 0.14 * sin(t * 0.62 + along * 1.4);
+             return clamp((paneA * 0.68 + paneB * 0.32) * windowReach * roomFrontFade * breathe, 0.0, 1.0);
+           }
+           float flBoxSdf(vec2 p, vec2 b) {
+             vec2 d = abs(p) - b;
+             return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+           }
+           float flSegDist(vec2 p, vec2 a, vec2 b) {
+             vec2 pa = p - a;
+             vec2 ba = b - a;
+             float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
+             return length(pa - ba * h);
+           }
+           void evalChairShadow(
+             vec2 p, vec2 cPos, float yaw, vec2 sc, vec2 shadDir,
+             inout float castS, inout float contactAo
+           ) {
+             float ca = cos(yaw);
+             float sa = sin(yaw);
+             // Inverse chair Y-rotation (local = R(-yaw) * (p - cPos))
+             vec2 d = p - cPos;
+             vec2 loc = vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+             // 4 chair foot tight contact AO pads + crisp directional cast tails
+             for (int i = 0; i < 4; i++) {
+               float lx = (i == 0 || i == 2) ? -0.175 * sc.x : 0.175 * sc.x;
+               float lz = (i < 2) ? -0.125 * sc.y : 0.135 * sc.y;
+               vec2 legW = cPos + vec2(lx * ca + lz * sa, -lx * sa + lz * ca);
+               float rLeg = length(p - legW);
+               contactAo = max(contactAo, (1.0 - smoothstep(0.024, 0.088, rLeg)) * 0.96);
+               float legTail = 1.0 - smoothstep(0.024, 0.068, flSegDist(p, legW, legW + shadDir * 0.45));
+               castS = max(castS, legTail * 0.78);
+             }
+             // Projected seat-pan shadow (h = 0.415m) & backrest shadow (h = 0.76m)
+             vec2 dSeat = p - (cPos + shadDir * 0.415);
+             vec2 locSeat = vec2(dSeat.x * ca - dSeat.y * sa, dSeat.x * sa + dSeat.y * ca);
+             float sdSeat = flBoxSdf(locSeat - vec2(0.0, 0.01 * sc.y), vec2(0.23 * sc.x, 0.17 * sc.y));
+             castS = max(castS, (1.0 - smoothstep(-0.02, 0.10, sdSeat)) * 0.86);
+             // Vertical under-chair ambient darkening directly beneath seat pan
+             float sdUnder = flBoxSdf(loc - vec2(0.0, 0.01 * sc.y), vec2(0.23 * sc.x, 0.17 * sc.y));
+             contactAo = max(contactAo, (1.0 - smoothstep(-0.02, 0.16, sdUnder)) * 0.62);
+             // Slatted / upholstered backrest cast shadow (h = 0.74m)
+             vec2 backBase = cPos + vec2(-0.135 * sc.y * sa, -0.135 * sc.y * ca);
+             vec2 dBack = p - (backBase + shadDir * 0.74);
+             vec2 locBack = vec2(dBack.x * ca - dBack.y * sa, dBack.x * sa + dBack.y * ca);
+             float sdBack = flBoxSdf(locBack, vec2(0.22 * sc.x, 0.10 * sc.y));
+             castS = max(castS, (1.0 - smoothstep(-0.02, 0.13, sdBack)) * 0.68);
+           }
+           void evalSeatedBootShadows(
+             vec2 p, vec2 shadDir, vec4 westFeet, vec4 eastFeet,
+             inout float castS, inout float contactAo
+           ) {
+             if (westFeet.y < 50.0) {
+               vec2 wfA = westFeet.xy + vec2(0.0, 0.022);
+               vec2 wfB = westFeet.zw + vec2(0.0, 0.018);
+               float wTight = max(
+                 1.0 - smoothstep(0.036, 0.128, length((p - wfA) * vec2(0.90, 1.06))),
+                 1.0 - smoothstep(0.042, 0.136, length((p - wfB) * vec2(0.88, 1.04)))
+               );
+               float wSoleLip = max(
+                 1.0 - smoothstep(0.015, 0.054, length((p - (wfA + vec2(0.014, 0.024))) * vec2(0.84, 1.42))),
+                 1.0 - smoothstep(0.018, 0.060, length((p - (wfB + vec2(0.012, 0.020))) * vec2(0.82, 1.38)))
+               );
+               contactAo = max(contactAo, max(wTight * 0.99, wSoleLip * 1.00));
+               float wTail = max(
+                 1.0 - smoothstep(0.036, 0.112, flSegDist(p, wfA, wfA + shadDir * 0.28)),
+                 1.0 - smoothstep(0.038, 0.112, flSegDist(p, wfB, wfB + shadDir * 0.26))
+               );
+               castS = max(castS, wTail * 0.84);
+               float bodyW = 1.0 - smoothstep(0.12, 0.36, length((p - (vec2(-0.72, -0.10) + shadDir * 0.60)) * vec2(0.95, 1.15)));
+               castS = max(castS, bodyW * 0.64);
+             }
+             if (eastFeet.y < 50.0) {
+               vec2 efA = eastFeet.xy + vec2(0.0, 0.036);
+               vec2 efB = eastFeet.zw + vec2(0.0, 0.026);
+               float eTight = max(
+                 1.0 - smoothstep(0.046, 0.160, length((p - efA) * vec2(0.82, 0.94))),
+                 1.0 - smoothstep(0.046, 0.154, length((p - efB) * vec2(0.82, 0.96)))
+               );
+               float eSoleLip = max(
+                 1.0 - smoothstep(0.020, 0.076, length((p - (efA + vec2(-0.008, 0.044))) * vec2(0.74, 1.25))),
+                 1.0 - smoothstep(0.022, 0.070, length((p - (efB + vec2(-0.008, 0.032))) * vec2(0.78, 1.30)))
+               );
+               contactAo = max(contactAo, max(eTight * 0.99, eSoleLip * 1.00));
+               float eTail = max(
+                 1.0 - smoothstep(0.042, 0.124, flSegDist(p, efA, efA + shadDir * 0.30)),
+                 1.0 - smoothstep(0.042, 0.120, flSegDist(p, efB, efB + shadDir * 0.28))
+               );
+               castS = max(castS, eTail * 0.84);
+               float bodyE = 1.0 - smoothstep(0.12, 0.36, length((p - (vec2(0.72, -0.10) + shadDir * 0.60)) * vec2(0.95, 1.15)));
+               castS = max(castS, bodyE * 0.64);
+             }
+           }`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           gFloorStoneLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+           gParkFloorShadowVis = 1.0;
+           if (uFloorIsPark > 0.5 || uFloorWorldMode > 1.5) {
+             vec2 p = vFloorWorldPos.xz;
+             bool isParkF = uFloorIsPark > 0.5;
+             bool isKitchenF = !isParkF && abs(uFloorWorldMode - 2.0) < 0.4;
+             bool isAquariumF = !isParkF && abs(uFloorWorldMode - 3.0) < 0.4;
+             bool isConservF = !isParkF && abs(uFloorWorldMode - 4.0) < 0.4;
+             bool isPullmanF = !isParkF && abs(uFloorWorldMode - 5.0) < 0.4;
+             bool isVelvetF = !isParkF && abs(uFloorWorldMode - 6.0) < 0.4;
+
+             vec2 shadDir = isParkF ? vec2(-0.474, 0.368)
+               : isKitchenF ? vec2(0.647, 0.255)
+               : isAquariumF ? vec2(-0.451, -0.294)
+               : isConservF ? vec2(-0.55, -0.25)
+               : isPullmanF ? vec2(-0.42, -0.28)
+               : vec2(-0.24, -0.24);
+
+             float castS = 0.0;
+             float contactAo = 0.0;
+             float is6Max = uParkSeatFlags.w;
+             float distFromWall = isParkF ? (p.y - flWallZ(p.x)) : (p.y - (-1.56));
+             float canopyLight = 1.0;
+             float sunBeam = 0.0;
+
+             // 1. World-specific surface tint, table footprint & architectural base shadows
+             if (isParkF) {
+               float mortarMask = 1.0 - smoothstep(0.07, 0.22, gFloorStoneLuma);
+               diffuseColor.rgb *= mix(1.0, 0.50, mortarMask);
+               float macroMineral = flNoise(p * 0.52 + vec2(1.7, 3.3)) * 0.65 + flNoise(p * 1.18 + vec2(9.4, 5.1)) * 0.35;
+               vec3 stoneToneMod = mix(vec3(0.86, 0.88, 0.92), vec3(1.12, 1.06, 0.95), macroMineral);
+               diffuseColor.rgb *= mix(stoneToneMod, vec3(1.0), mortarMask * 0.65);
+               float backMoss = (1.0 - smoothstep(0.02, 0.44, distFromWall)) * (0.45 + 0.55 * flNoise(p * 4.2 + vec2(4.2, 1.9)));
+               diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.68, 0.84, 0.56), backMoss * (0.28 + 0.72 * mortarMask) * 0.68);
+               float dapple = flWillowDapple(p, uFloorTime);
+               float wingShade = smoothstep(1.05, 2.55, abs(p.x)) * 0.42 + smoothstep(0.65, 1.75, p.y) * 0.20;
+               canopyLight = clamp(dapple * (1.0 - wingShade * 0.48), 0.0, 1.0);
+               diffuseColor.rgb *= mix(vec3(0.54, 0.61, 0.74), vec3(1.22, 1.11, 0.90), canopyLight);
+
+               vec2 tableHalf = is6Max > 0.5 ? vec2(0.58, 0.38) : vec2(0.46, 0.37);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.13, flBoxSdf(p - shadDir * 0.74, tableHalf))) * 0.92);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, flBoxSdf(p, tableHalf * vec2(0.96, 0.94)))) * 0.68);
+               for (int ti = 0; ti < 4; ti++) {
+                 vec2 footP = vec2((ti == 0 || ti == 2) ? -0.42 : 0.42, (ti < 2) ? -0.315 : 0.315);
+                 contactAo = max(contactAo, (1.0 - smoothstep(-0.004, 0.068, flBoxSdf(p - footP, vec2(0.058, 0.064)))) * 0.98);
+                 castS = max(castS, (1.0 - smoothstep(0.032, 0.082, flSegDist(p, footP, footP + shadDir * 0.68))) * 0.84);
+               }
+               castS = max(castS, (1.0 - smoothstep(0.03, 0.11, flSegDist(p, vec2(-0.42, 0.0) + shadDir * 0.36, vec2(0.42, 0.0) + shadDir * 0.36))) * 0.58);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.14, distFromWall)) * 0.88);
+               castS = max(castS, smoothstep(-0.02, 0.05, distFromWall) * (1.0 - smoothstep(0.09, 0.30, distFromWall)) * 0.64);
+               for (int pi = 0; pi < 10; pi++) {
+                 float px = pi == 0 ? -5.60 : pi == 1 ? -4.52 : pi == 2 ? -3.45 : pi == 3 ? -2.48 : pi == 4 ? -1.78
+                          : pi == 5 ? 1.78 : pi == 6 ? 2.48 : pi == 7 ? 3.45 : pi == 8 ? 4.52 : 5.60;
+                 vec2 pierBase = vec2(px, flWallZ(px));
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.07, 0.17, length(p - pierBase))) * 0.86);
+                 castS = max(castS, (1.0 - smoothstep(0.06, 0.16, flSegDist(p, pierBase, pierBase + shadDir * 0.36))) * 0.72);
+               }
+             } else if (isKitchenF) {
+               sunBeam = flKitchenSunbeam(p, uFloorTime);
+               diffuseColor.rgb *= mix(vec3(0.84, 0.80, 0.76), vec3(1.34, 1.18, 0.90), sunBeam);
+               vec2 tableHalfK = is6Max > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, flBoxSdf(p - shadDir * 0.74, tableHalfK))) * 0.88);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, flBoxSdf(p, tableHalfK * vec2(0.97, 0.96)))) * 0.64);
+               for (int ti = 0; ti < 4; ti++) {
+                 vec2 footP = vec2((ti == 0 || ti == 2) ? -0.34 : 0.34, (ti < 2) ? -0.25 : 0.25);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.022, 0.088, length(p - footP))) * 0.96);
+                 castS = max(castS, (1.0 - smoothstep(0.026, 0.072, flSegDist(p, footP, footP + shadDir * 0.68))) * 0.82);
+               }
+               castS = max(castS, (1.0 - smoothstep(0.024, 0.095, flSegDist(p, vec2(-0.34, 0.0) + shadDir * 0.18, vec2(0.34, 0.0) + shadDir * 0.18))) * 0.48);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.22, distFromWall)) * 0.86);
+             } else if (isAquariumF) {
+               float slateTone = flNoise(p * 0.75 + vec2(3.4, 7.1));
+               diffuseColor.rgb *= mix(vec3(0.86, 0.92, 0.96), vec3(1.08, 1.12, 1.14), slateTone);
+               vec2 ovalScaleA = is6Max > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * ovalScaleA) - 0.46)) * 0.86);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.24, length(p * ovalScaleA) - 0.44)) * 0.62);
+               contactAo = max(contactAo, (1.0 - smoothstep(0.255, 0.365, length(p))) * 0.96);
+               castS = max(castS, (1.0 - smoothstep(0.11, 0.21, flSegDist(p, vec2(0.0), shadDir * 0.68))) * 0.80);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.18, distFromWall)) * 0.90);
+             } else if (isConservF) {
+               vec2 tblScaleC = is6Max > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * tblScaleC) - 0.45)) * 0.86);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, length(p * tblScaleC) - 0.43)) * 0.64);
+               contactAo = max(contactAo, (1.0 - smoothstep(0.18, 0.29, length(p))) * 0.95);
+               castS = max(castS, (1.0 - smoothstep(0.10, 0.20, flSegDist(p, vec2(0.0), shadDir * 0.68))) * 0.80);
+               for (int si = 0; si < 4; si++) {
+                 vec2 fp = vec2((si == 0 || si == 2) ? -0.233 : 0.233, (si < 2) ? -0.233 : 0.233);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.024, 0.082, length(p - fp))) * 0.94);
+                 castS = max(castS, (1.0 - smoothstep(0.022, 0.068, flSegDist(p, fp, fp + shadDir * 0.32))) * 0.68);
+               }
+               // Rich dark smoked English oak floorboards all the way up to the real 3D limestone fireplace hearth,
+               // recessed walnut bookcase baseboard, and dark-bronze French-door threshold sill (ZERO flat painted rectangle!).
+               diffuseColor.rgb *= 0.72;
+               // Crisp architectural contact shadow under the protruding 3D limestone hearth apron (x < -0.58, z ~ -1.35..-1.05)
+               float underHearthLip = (1.0 - smoothstep(-0.66, -0.54, p.x)) * (1.0 - smoothstep(-1.32, -1.04, p.y));
+               // Subtle contact shadow along bookcase base & French-door threshold sill
+               float wallCreaseC = 1.0 - smoothstep(-0.01, 0.24, distFromWall);
+               contactAo = max(contactAo, underHearthLip * 0.68);
+               contactAo = max(contactAo, wallCreaseC * 0.74);
+             } else if (isPullmanF) {
+               vec2 tableHalfP = is6Max > 0.5 ? vec2(0.58, 0.36) : vec2(0.45, 0.36);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, flBoxSdf(p - shadDir * 0.74, tableHalfP))) * 0.88);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, flBoxSdf(p, tableHalfP * vec2(0.96, 0.95)))) * 0.66);
+               for (int pi = 0; pi < 2; pi++) {
+                 vec2 pp = vec2(pi == 0 ? -0.26 : 0.26, 0.0);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.115, 0.205, length(p - pp))) * 0.97);
+                 castS = max(castS, (1.0 - smoothstep(0.06, 0.14, flSegDist(p, pp, pp + shadDir * 0.65))) * 0.78);
+               }
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.20, distFromWall)) * 0.90);
+             } else if (isVelvetF) {
+               vec2 tableHalfV = is6Max > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, flBoxSdf(p - shadDir * 0.74, tableHalfV))) * 0.86);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, flBoxSdf(p, tableHalfV * vec2(0.96, 0.95)))) * 0.64);
+               for (int pi = 0; pi < 2; pi++) {
+                 vec2 pp = vec2(pi == 0 ? -0.24 : 0.24, -0.01);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.14, 0.25, length(p - pp))) * 0.95);
+                 castS = max(castS, (1.0 - smoothstep(0.07, 0.16, flSegDist(p, pp, pp + shadDir * 0.62))) * 0.76);
+               }
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.20, distFromWall)) * 0.90);
+             }
+
+             // 2. Shared Per-Pixel Active Chair & Seated Rival Boot/Foot Shadows (evaluated ONCE across all 6 worlds -> 6x faster FXC compile!)
+             if (uParkSeatFlags.x > 0.5) {
+               evalChairShadow(p, vec2(0.0, -0.62), 0.0, vec2(1.0, 1.0), shadDir, castS, contactAo);
+             }
+             if (uParkSeatFlags.y > 0.5) {
+               if (uParkSeatFlags.z > 0.5) {
+                 evalChairShadow(p, vec2(-0.642, -0.112), 0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(0.642, -0.112), -0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
+               } else {
+                 evalChairShadow(p, vec2(-0.725, -0.13), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(0.725, -0.13), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               }
+             }
+             if (is6Max > 0.5) {
+               evalChairShadow(p, vec2(-0.82, 0.08), 1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalChairShadow(p, vec2(-0.56, -0.59), 0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalChairShadow(p, vec2(0.56, -0.59), -0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalChairShadow(p, vec2(0.82, 0.08), -1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
+             }
+             evalSeatedBootShadows(p, shadDir, uParkWestFeet, uParkEastFeet, castS, contactAo);
+
+             // 3. Apply world-calibrated cast shadow tint, contact occlusion & living ambient bounce light!
+             vec3 castTint = isParkF ? vec3(0.20, 0.24, 0.32)
+               : isKitchenF ? vec3(0.30, 0.25, 0.22)
+               : isAquariumF ? vec3(0.22, 0.28, 0.34)
+               : isConservF ? vec3(0.28, 0.22, 0.19)
+               : isPullmanF ? vec3(0.22, 0.20, 0.24)
+               : vec3(0.24, 0.22, 0.24);
+             vec3 aoTint = isParkF ? vec3(0.09, 0.09, 0.11)
+               : isKitchenF ? vec3(0.11, 0.09, 0.08)
+               : isAquariumF ? vec3(0.08, 0.10, 0.12)
+               : isConservF ? vec3(0.10, 0.08, 0.07)
+               : vec3(0.09, 0.08, 0.09);
+             float visMod = isParkF ? (0.45 + 0.55 * canopyLight) : (isKitchenF ? (0.45 + 0.55 * sunBeam) : 1.0);
+             gParkFloorShadowVis = clamp((1.0 - castS * 0.74) * (1.0 - contactAo * 0.88) * visMod, 0.04, 1.0);
+             diffuseColor.rgb *= mix(vec3(1.0), castTint, clamp(castS, 0.0, isParkF ? 0.92 : 0.90));
+             diffuseColor.rgb *= mix(vec3(1.0), aoTint, clamp(contactAo, 0.0, 0.98));
+
+             if (isKitchenF) {
+               diffuseColor.rgb += vec3(0.065, 0.048, 0.018) * sunBeam * gParkFloorShadowVis;
+             } else if (isAquariumF) {
+               float tankProximity = 1.0 - smoothstep(0.05, 2.25, max(0.0, distFromWall));
+               float tankSideGlow = 0.34 + 0.66 * tankProximity;
+               float caustics = flAquariumCaustics(p, uFloorTime);
+               float causticVis = clamp((1.0 - contactAo * 0.88) * (1.0 - castS * 0.54), 0.05, 1.0);
+               diffuseColor.rgb *= 0.82;
+               diffuseColor.rgb += vec3(0.044, 0.195, 0.240) * caustics * tankSideGlow * causticVis * 0.72;
+               diffuseColor.rgb += vec3(0.010, 0.044, 0.058) * tankProximity * causticVis * 0.42;
+             } else if (isConservF) {
+               float flk = 0.58 + 0.24 * sin(uFloorTime * 7.8) + 0.18 * cos(uFloorTime * 13.1 + 0.9);
+               // Physically attenuated, woodgrain-modulated warm firelight reflection on oak planks (ZERO blurry orange smear!)
+               float plankGrainMod = clamp(dot(diffuseColor.rgb, vec3(0.30, 0.58, 0.12)) * 3.8, 0.30, 1.35);
+               float fireDist = length((p - vec2(-1.26, -1.24)) * vec2(0.85, 1.05));
+               float fireGlow = exp(-fireDist * fireDist * 1.65) * smoothstep(-1.42, -1.10, p.y);
+               // Subtle sunlit French-door mullion rays spilling across right oak planks
+               float doorDist = length((p - vec2(1.32, -1.18)) * vec2(0.75, 0.85));
+               float doorGlow = exp(-doorDist * doorDist * 1.15) * smoothstep(0.38, 0.82, p.x);
+               float doorMullion = 0.62 + 0.38 * sin((p.x * 4.4 - p.y * 2.1) * 3.14159);
+               diffuseColor.rgb += vec3(0.088, 0.036, 0.008) * fireGlow * plankGrainMod * (0.82 + 0.18 * flk) * gParkFloorShadowVis;
+               diffuseColor.rgb += vec3(0.095, 0.086, 0.052) * doorGlow * plankGrainMod * (0.68 + 0.32 * doorMullion) * gParkFloorShadowVis;
+             } else if (isPullmanF) {
+               float sway = sin(uFloorTime * 1.9) * 0.04;
+               float lampPool = 1.0 - smoothstep(0.20, 1.55, length(p - vec2(0.32 + sway, -0.18)));
+               float moonGraze = (1.0 - smoothstep(0.05, 1.15, max(0.0, distFromWall))) * (0.65 + 0.35 * smoothstep(-0.2, 0.9, p.x));
+               diffuseColor.rgb += vec3(0.052, 0.032, 0.011) * lampPool * gParkFloorShadowVis;
+               diffuseColor.rgb += vec3(0.012, 0.024, 0.048) * moonGraze * gParkFloorShadowVis;
+             } else if (isVelvetF) {
+               float salonPool = 1.0 - smoothstep(0.25, 1.85, length(p));
+               float harborKiss = (1.0 - smoothstep(0.05, 1.05, max(0.0, distFromWall))) * (1.0 - smoothstep(0.65, 1.55, abs(p.x)));
+               diffuseColor.rgb += vec3(0.044, 0.032, 0.014) * salonPool * gParkFloorShadowVis;
+               diffuseColor.rgb += vec3(0.012, 0.022, 0.042) * harborKiss * gParkFloorShadowVis;
+             }
+           }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+           if (uFloorIsPark > 0.5) {
+             // Natural sandstone grazing sheen on sunlit flat stone tops vs dead-matte mortar & shadowed areas!
+             float mortarR = 1.0 - smoothstep(0.07, 0.22, gFloorStoneLuma);
+             float sunlitStoneR = mix(0.54, 0.94, mortarR);
+             roughnessFactor = mix(0.95, sunlitStoneR, gParkFloorShadowVis);
+           } else if (abs(uFloorWorldMode - 2.0) < 0.4) {
+             // Hand-oiled honey-walnut floorboards: warm satin sheen in sunlit window patches, softer matte in shadows
+             roughnessFactor = mix(0.76, 0.38, gParkFloorShadowVis);
+           } else if (abs(uFloorWorldMode - 3.0) < 0.4) {
+             // Honed Atlantic slate gallery tiles: cool satin caustic reflection on open slate, matte in contact shadows
+             roughnessFactor = mix(0.74, 0.34, gParkFloorShadowVis);
+           } else if (abs(uFloorWorldMode - 4.0) < 0.4) {
+             // Satin hand-rubbed smoked antique English walnut-oak conservatory floorboards (zero loud orange glare!)
+             roughnessFactor = mix(0.84, 0.58, gParkFloorShadowVis);
+           } else if (abs(uFloorWorldMode - 5.0) < 0.4) {
+             // Woven Wagons-Lits Axminster railway runner carpet: rich dead-matte wool pile!
+             roughnessFactor = 0.92;
+           } else if (abs(uFloorWorldMode - 6.0) < 0.4) {
+             // Gleaming 1920s polished dark-walnut herringbone parquet catching soft penthouse sconce reflections
+             roughnessFactor = mix(0.72, 0.32, gParkFloorShadowVis);
+           }`,
+        );
+    };
+    floorMat.customProgramCacheKey = () => 'park-floor-shadows-dapple-v5';
+    this.floorMesh = new THREE.Mesh(this.indoorFloorGeom, floorMat);
     this.floorMesh.position.set(0, FLOOR_Y, 0);
     this.floorMesh.receiveShadow = true;
     this.root.add(this.floorMesh);
@@ -879,10 +1543,174 @@ export class WorldTableStageController {
       alphaTest: 0.02,
       roughness: 0.90,
       metalness: 0.01,
+      fog: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     });
+    rugMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uRugTime = this.floorTimeUniform;
+      shader.uniforms.uRugWorldMode = this.floorWorldModeUniform;
+      shader.uniforms.uRugSeatFlags = this.floorSeatFlagsUniform;
+      shader.uniforms.uRugWestFeet = this.floorWestFeetUniform;
+      shader.uniforms.uRugEastFeet = this.floorEastFeetUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vRugWorldPos;`)
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>\nvRugWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uRugTime;
+           uniform float uRugWorldMode;
+           uniform vec4 uRugSeatFlags;
+           uniform vec4 uRugWestFeet;
+           uniform vec4 uRugEastFeet;
+           varying vec3 vRugWorldPos;
+           float rugBoxSdf(vec2 p, vec2 b) {
+             vec2 d = abs(p) - b;
+             return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+           }
+           float rugSegDist(vec2 p, vec2 a, vec2 b) {
+             vec2 pa = p - a;
+             vec2 ba = b - a;
+             float h = clamp(dot(pa, ba) / max(1e-5, dot(ba, ba)), 0.0, 1.0);
+             return length(pa - ba * h);
+           }
+           void evalRugChairShadow(vec2 p, vec2 cPos, float yaw, vec2 sc, vec2 shadDir, inout float castS, inout float contactAo) {
+             float ca = cos(yaw);
+             float sa = sin(yaw);
+             vec2 d = p - cPos;
+             vec2 loc = vec2(d.x * ca - d.y * sa, d.x * sa + d.y * ca);
+             for (int i = 0; i < 4; i++) {
+               float lx = (i == 0 || i == 2) ? -0.175 * sc.x : 0.175 * sc.x;
+               float lz = (i < 2) ? -0.125 * sc.y : 0.135 * sc.y;
+               vec2 legW = cPos + vec2(lx * ca + lz * sa, -lx * sa + lz * ca);
+               contactAo = max(contactAo, (1.0 - smoothstep(0.024, 0.088, length(p - legW))) * 0.96);
+               castS = max(castS, (1.0 - smoothstep(0.024, 0.068, rugSegDist(p, legW, legW + shadDir * 0.45))) * 0.78);
+             }
+             vec2 dSeat = p - (cPos + shadDir * 0.415);
+             vec2 locSeat = vec2(dSeat.x * ca - dSeat.y * sa, dSeat.x * sa + dSeat.y * ca);
+             castS = max(castS, (1.0 - smoothstep(-0.02, 0.10, rugBoxSdf(locSeat - vec2(0.0, 0.01 * sc.y), vec2(0.23 * sc.x, 0.17 * sc.y)))) * 0.86);
+             contactAo = max(contactAo, (1.0 - smoothstep(-0.02, 0.16, rugBoxSdf(loc - vec2(0.0, 0.01 * sc.y), vec2(0.23 * sc.x, 0.17 * sc.y)))) * 0.62);
+             vec2 backBase = cPos + vec2(-0.135 * sc.y * sa, -0.135 * sc.y * ca);
+             vec2 dBack = p - (backBase + shadDir * 0.74);
+             vec2 locBack = vec2(dBack.x * ca - dBack.y * sa, dBack.x * sa + dBack.y * ca);
+             castS = max(castS, (1.0 - smoothstep(-0.02, 0.13, rugBoxSdf(locBack, vec2(0.22 * sc.x, 0.10 * sc.y)))) * 0.68);
+           }`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           if (abs(uRugWorldMode - 2.0) < 0.4 || abs(uRugWorldMode - 4.0) < 0.4 || abs(uRugWorldMode - 6.0) < 0.4) {
+             bool isKitR = abs(uRugWorldMode - 2.0) < 0.4;
+             bool isConsR = abs(uRugWorldMode - 4.0) < 0.4;
+             vec2 p = vRugWorldPos.xz;
+             vec2 shadDir = isKitR ? vec2(0.647, 0.255) : (isConsR ? vec2(-0.55, -0.25) : vec2(-0.24, -0.24));
+             float castS = 0.0;
+             float contactAo = 0.0;
+             float is6MaxR = uRugSeatFlags.w;
+             float sunBeam = 0.0;
+
+             if (isKitR) {
+               float along = dot(p, vec2(0.93, 0.36));
+               float across = dot(p, vec2(-0.36, 0.93));
+               float sway = sin(uRugTime * 0.85 + across * 2.4) * 0.045;
+               float paneA = smoothstep(-0.08, 0.16, sin((across + sway) * 3.15 + 0.55));
+               float paneB = smoothstep(-0.14, 0.24, sin((across - sway * 0.7) * 5.8 + 1.8));
+               float windowReach = 1.0 - smoothstep(-0.15, 1.85, along);
+               sunBeam = clamp((paneA * 0.68 + paneB * 0.32) * windowReach * (0.86 + 0.14 * sin(uRugTime * 0.62 + along * 1.4)), 0.0, 1.0);
+               diffuseColor.rgb *= mix(vec3(0.84, 0.80, 0.76), vec3(1.30, 1.16, 0.90), sunBeam);
+               vec2 tableHalfR = is6MaxR > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, rugBoxSdf(p - shadDir * 0.74, tableHalfR))) * 0.88);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, rugBoxSdf(p, tableHalfR * vec2(0.97, 0.96)))) * 0.64);
+               for (int ti = 0; ti < 4; ti++) {
+                 vec2 footP = vec2((ti == 0 || ti == 2) ? -0.34 : 0.34, (ti < 2) ? -0.25 : 0.25);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.022, 0.088, length(p - footP))) * 0.96);
+                 castS = max(castS, (1.0 - smoothstep(0.026, 0.072, rugSegDist(p, footP, footP + shadDir * 0.68))) * 0.82);
+               }
+               castS = max(castS, (1.0 - smoothstep(0.024, 0.095, rugSegDist(p, vec2(-0.34, 0.0) + shadDir * 0.18, vec2(0.34, 0.0) + shadDir * 0.18))) * 0.48);
+             } else if (isConsR) {
+               vec2 tblScaleR = is6MaxR > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * tblScaleR) - 0.45)) * 0.86);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, length(p * tblScaleR) - 0.43)) * 0.64);
+               contactAo = max(contactAo, (1.0 - smoothstep(0.18, 0.29, length(p))) * 0.95);
+               castS = max(castS, (1.0 - smoothstep(0.10, 0.20, rugSegDist(p, vec2(0.0), shadDir * 0.68))) * 0.80);
+               for (int si = 0; si < 4; si++) {
+                 vec2 fp = vec2((si == 0 || si == 2) ? -0.233 : 0.233, (si < 2) ? -0.233 : 0.233);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.024, 0.082, length(p - fp))) * 0.94);
+                 castS = max(castS, (1.0 - smoothstep(0.022, 0.068, rugSegDist(p, fp, fp + shadDir * 0.32))) * 0.68);
+               }
+             } else {
+               vec2 tableHalfR = is6MaxR > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, rugBoxSdf(p - shadDir * 0.74, tableHalfR))) * 0.86);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, rugBoxSdf(p, tableHalfR * vec2(0.96, 0.95)))) * 0.64);
+               for (int pi = 0; pi < 2; pi++) {
+                 vec2 pp = vec2(pi == 0 ? -0.24 : 0.24, -0.01);
+                 contactAo = max(contactAo, (1.0 - smoothstep(0.14, 0.25, length(p - pp))) * 0.95);
+                 castS = max(castS, (1.0 - smoothstep(0.07, 0.16, rugSegDist(p, pp, pp + shadDir * 0.62))) * 0.76);
+               }
+             }
+
+             // Shared chair & boot shadows evaluated ONCE across Kitchen/Conservatory/Velvet rugs!
+             if (uRugSeatFlags.x > 0.5) {
+               evalRugChairShadow(p, vec2(0.0, -0.62), 0.0, vec2(1.0, 1.0), shadDir, castS, contactAo);
+             }
+             if (uRugSeatFlags.y > 0.5) {
+               if (uRugSeatFlags.z > 0.5) {
+                 evalRugChairShadow(p, vec2(-0.642, -0.112), 0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(0.642, -0.112), -0.38, vec2(0.84, 0.84), shadDir, castS, contactAo);
+               } else {
+                 evalRugChairShadow(p, vec2(-0.725, -0.13), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(0.725, -0.13), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               }
+             }
+             if (is6MaxR > 0.5) {
+               evalRugChairShadow(p, vec2(-0.82, 0.08), 1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalRugChairShadow(p, vec2(-0.56, -0.59), 0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalRugChairShadow(p, vec2(0.56, -0.59), -0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalRugChairShadow(p, vec2(0.82, 0.08), -1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
+             }
+             if (uRugWestFeet.y < 50.0) {
+               vec2 wfA = uRugWestFeet.xy + vec2(0.0, 0.022);
+               vec2 wfB = uRugWestFeet.zw + vec2(0.0, 0.018);
+               float wTight = max(1.0 - smoothstep(0.036, 0.128, length((p - wfA) * vec2(0.90, 1.06))), 1.0 - smoothstep(0.042, 0.136, length((p - wfB) * vec2(0.88, 1.04))));
+               float wSoleLip = max(1.0 - smoothstep(0.015, 0.054, length((p - (wfA + vec2(0.014, 0.024))) * vec2(0.84, 1.42))), 1.0 - smoothstep(0.018, 0.060, length((p - (wfB + vec2(0.012, 0.020))) * vec2(0.82, 1.38))));
+               contactAo = max(contactAo, max(wTight * 0.99, wSoleLip * 1.00));
+               castS = max(castS, max(1.0 - smoothstep(0.036, 0.112, rugSegDist(p, wfA, wfA + shadDir * 0.28)), 1.0 - smoothstep(0.038, 0.112, rugSegDist(p, wfB, wfB + shadDir * 0.26))) * 0.85);
+               castS = max(castS, (1.0 - smoothstep(0.12, 0.36, length((p - (vec2(-0.72, -0.10) + shadDir * 0.60)) * vec2(0.95, 1.15)))) * 0.64);
+             }
+             if (uRugEastFeet.y < 50.0) {
+               vec2 efA = uRugEastFeet.xy + vec2(0.0, 0.036);
+               vec2 efB = uRugEastFeet.zw + vec2(0.0, 0.026);
+               float eTight = max(1.0 - smoothstep(0.046, 0.160, length((p - efA) * vec2(0.82, 0.94))), 1.0 - smoothstep(0.046, 0.154, length((p - efB) * vec2(0.82, 0.96))));
+               float eSoleLip = max(1.0 - smoothstep(0.020, 0.076, length((p - (efA + vec2(-0.008, 0.044))) * vec2(0.74, 1.25))), 1.0 - smoothstep(0.022, 0.070, length((p - (efB + vec2(-0.008, 0.032))) * vec2(0.78, 1.30))));
+               contactAo = max(contactAo, max(eTight * 0.99, eSoleLip * 1.00));
+               castS = max(castS, max(1.0 - smoothstep(0.042, 0.124, rugSegDist(p, efA, efA + shadDir * 0.30)), 1.0 - smoothstep(0.042, 0.120, rugSegDist(p, efB, efB + shadDir * 0.28))) * 0.85);
+               castS = max(castS, (1.0 - smoothstep(0.12, 0.36, length((p - (vec2(0.72, -0.10) + shadDir * 0.60)) * vec2(0.95, 1.15)))) * 0.64);
+             }
+             float visR = clamp((1.0 - castS * 0.76) * (1.0 - contactAo * 0.90), 0.05, 1.0);
+             diffuseColor.rgb *= mix(vec3(1.0), isKitR ? vec3(0.28, 0.23, 0.20) : vec3(0.22, 0.18, 0.17), clamp(castS, 0.0, 0.92));
+             diffuseColor.rgb *= mix(vec3(1.0), isKitR ? vec3(0.08, 0.06, 0.06) : vec3(0.06, 0.05, 0.05), clamp(contactAo, 0.0, 0.98));
+             if (isKitR) {
+               diffuseColor.rgb += vec3(0.055, 0.040, 0.015) * sunBeam * visR;
+             } else if (isConsR) {
+               float flkR = 0.58 + 0.24 * sin(uRugTime * 7.8) + 0.18 * cos(uRugTime * 13.1 + 0.9);
+               float hearthR = (1.0 - smoothstep(-0.90, 0.85, p.x)) * (1.0 - smoothstep(-0.50, 1.20, p.y));
+               float gardenR = smoothstep(-0.30, 1.10, p.x);
+               diffuseColor.rgb += vec3(0.072, 0.032, 0.007) * hearthR * flkR * visR;
+               diffuseColor.rgb += vec3(0.036, 0.030, 0.014) * gardenR * visR;
+             } else {
+               float salonR = 1.0 - smoothstep(0.25, 1.50, length(p));
+               diffuseColor.rgb += vec3(0.038, 0.028, 0.012) * salonR * visR;
+             }
+           }`,
+        );
+    };
+    rugMat.customProgramCacheKey = () => 'indoor-rug-living-shadows-v3';
     this.rugMesh = new THREE.Mesh(rugGeom, rugMat);
     this.rugMesh.position.set(0, FLOOR_Y + 0.0022, -0.08);
     this.rugMesh.receiveShadow = true;
@@ -910,14 +1738,367 @@ export class WorldTableStageController {
       vertexColors: true,
       roughness: 0.62,
       metalness: 0.03,
+      fog: false,
     });
+    this.archPrimaryMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uArchTime = this.archTimeUniform;
+      shader.uniforms.uArchIsParkBench = this.archIsParkBenchUniform;
+      shader.uniforms.uArchWorldMode = this.archWorldModeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uArchTime;
+           uniform float uArchIsParkBench;
+           uniform float uArchWorldMode;
+           varying vec3 vArchWorldPos;
+           varying vec3 vArchWorldNormal;`,
+        )
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>
+           vArchWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vArchWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+           uniform float uArchTime;
+           uniform float uArchIsParkBench;
+           uniform float uArchWorldMode;
+           varying vec3 vArchWorldPos;
+           varying vec3 vArchWorldNormal;
+           float gArchIsIron = 0.0;
+           float gArchMossMask = 0.0;
+
+           float archHash(vec2 p) {
+             p = fract(p * vec2(127.1, 311.7));
+             p += dot(p, p + 34.23);
+             return fract(p.x * p.y);
+           }
+           float archNoise(vec2 p) {
+             vec2 i = floor(p);
+             vec2 f = fract(p);
+             vec2 u = f * f * (3.0 - 2.0 * f);
+             return mix(
+               mix(archHash(i), archHash(i + vec2(1.0, 0.0)), u.x),
+               mix(archHash(i + vec2(0.0, 1.0)), archHash(i + vec2(1.0, 1.0)), u.x),
+               u.y
+             );
+           }
+           // True 3D chiseled weathered limestone relief heightfield (used for BOTH albedo AND analytic 3D normal perturbation!)
+           float archStoneRelief(vec3 wp, vec3 wn) {
+             float isTop = smoothstep(0.45, 0.82, abs(wn.y));
+             vec2 st = isTop > 0.5 ? wp.xz : vec2(wp.x + wp.z * 0.45, wp.y);
+             float courseY = (wp.y + 0.74) * 9.5;
+             float rowId = floor(courseY);
+             float rowF = fract(courseY);
+             float colC = (wp.x + wp.z * 0.35) * 2.5 + mod(rowId, 2.0) * 0.47;
+             float colF = fract(colC);
+             float hJ = 1.0 - smoothstep(0.008, 0.032, min(rowF, 1.0 - rowF));
+             float vJ = 1.0 - smoothstep(0.006, 0.024, min(colF, 1.0 - colF));
+             float slabF = fract(wp.x * 1.78 + 0.14);
+             float slabJ = (1.0 - smoothstep(0.005, 0.020, min(slabF, 1.0 - slabF))) * isTop;
+             float jnt = max(max(hJ, vJ) * (1.0 - isTop), slabJ);
+             float n1 = archNoise(st * 16.0 + vec2(2.4, 1.1));
+             float n2 = archNoise(st * 44.0 + vec2(5.1, 2.7));
+             float n3 = archNoise(st * 110.0 + vec2(9.3, 6.2));
+             float pits = smoothstep(0.68, 0.94, n2 * 0.55 + n3 * 0.45) * 0.35;
+             return (n1 * 0.45 + n2 * 0.35 + n3 * 0.20) * 0.55 - pits - jnt * 1.25;
+           }`,
+        )
+        .replace(
+          '#include <map_fragment>',
+          `#ifdef USE_MAP
+             // Bypass UV-stretched honed_stone texture on park_bench balustrade (we render crisp 3D world-space normal-mapped limestone!)
+             if (uArchIsParkBench < 0.5) {
+               vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+               diffuseColor *= sampledDiffuseColor;
+             }
+           #endif`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+           if (uArchIsParkBench > 0.5) {
+             vec3 wp = vArchWorldPos;
+             vec3 wn = normalize(vArchWorldNormal);
+             float baseLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+             // Wrought-iron railings & balusters have dark charcoal vertex colors (#222726 -> linear ~0.02); limestone > 0.07
+             gArchIsIron = (baseLuma < 0.055 && wp.y > -0.605) ? 1.0 : 0.0;
+
+             if (gArchIsIron > 0.5) {
+               // Hand-forged oiled charcoal-bronze wrought iron catching crisp warm golden-hour rim highlights
+               float forgeNoise = archNoise(wp.xy * 36.0 + wp.z * 22.0);
+               diffuseColor.rgb = vec3(0.052, 0.050, 0.044) * (0.82 + 0.36 * forgeNoise);
+               float topRim = smoothstep(0.28, 0.90, wn.y);
+               float sideSun = max(0.0, dot(wn, normalize(vec3(1.35, 2.85, -1.05))));
+               diffuseColor.rgb += vec3(0.11, 0.088, 0.048) * (topRim * 0.72 + sideSun * 0.38);
+             } else {
+               // True 3D World-Space Weathered European Cotswold/Bath Limestone matching the 3-arch stone bridge!
+               float isTopFace = smoothstep(0.45, 0.82, abs(wn.y));
+               float isVerticalWall = 1.0 - isTopFace;
+               vec2 stCoord = isTopFace > 0.5 ? wp.xz : vec2(wp.x + wp.z * 0.45, wp.y);
+
+               // 1. Crisp carved ashlar joints & narrow transverse cut-stone coping joints (ZERO blurry blotches!)
+               float courseY = (wp.y + 0.74) * 9.5;
+               float rowId = floor(courseY);
+               float rowFrac = fract(courseY);
+               float colCoord = (wp.x + wp.z * 0.35) * 2.5 + mod(rowId, 2.0) * 0.47;
+               float colId = floor(colCoord);
+               float colFrac = fract(colCoord);
+               float hJoint = 1.0 - smoothstep(0.008, 0.032, min(rowFrac, 1.0 - rowFrac));
+               float vJoint = 1.0 - smoothstep(0.006, 0.024, min(colFrac, 1.0 - colFrac));
+
+               float slabCoord = wp.x * 1.78 + 0.14;
+               float slabId = floor(slabCoord);
+               float slabFrac = fract(slabCoord);
+               float slabJoint = (1.0 - smoothstep(0.005, 0.020, min(slabFrac, 1.0 - slabFrac))) * isTopFace;
+               float jointMask = max(max(hJoint, vJoint) * isVerticalWall, slabJoint);
+
+               // Natural per-block stone variation & fine weathered mineral grain matching the bridge masonry
+               float blockSeed = isTopFace > 0.5 ? archHash(vec2(slabId, 7.3)) : archHash(vec2(colId, rowId));
+               vec3 blockTone = mix(vec3(0.76, 0.74, 0.68), vec3(1.14, 1.07, 0.93), blockSeed);
+               float pitA = archNoise(stCoord * 16.0 + vec2(2.4, 1.1));
+               float pitB = archNoise(stCoord * 44.0 + vec2(5.1, 2.7));
+               float pitC = archNoise(stCoord * 110.0 + vec2(9.3, 6.2));
+               float stoneGrain = 0.70 + (pitA * 0.44 + pitB * 0.34 + pitC * 0.22) * 0.52;
+               float mineralSpeck = smoothstep(0.76, 0.92, pitB * 0.5 + pitC * 0.5) * 0.14;
+               diffuseColor.rgb *= blockTone * stoneGrain;
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.56, 0.54, 0.45), mineralSpeck);
+
+               // Crisp deep carved mortar grooves
+               diffuseColor.rgb *= mix(1.0, 0.26, jointMask);
+
+               // Fine-grained dark forest-olive velvet moss strictly hugging crevices, damp floor base & tight cracks (ZERO mint airbrush blobs!)
+               float mossCluster = archNoise(wp.xz * 7.5 + vec2(wp.y * 8.0, 1.8));
+               float mossVelvet = archNoise(wp.xz * 26.0 + vec2(wp.y * 18.0, 7.1));
+               float mossTex = smoothstep(0.36, 0.76, mossCluster * 0.58 + mossVelvet * 0.42);
+               float lowCrevice = 1.0 - smoothstep(-0.738, -0.655, wp.y);
+               float underLipZone = (1.0 - smoothstep(-0.642, -0.624, wp.y)) * smoothstep(-0.685, -0.652, wp.y) * isVerticalWall;
+               float copingCreviceMoss = isTopFace * slabJoint * mossTex * 0.72;
+               gArchMossMask = clamp((lowCrevice * 0.92 + jointMask * 0.75 + underLipZone * 0.45) * mossTex + copingCreviceMoss, 0.0, 0.85);
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.068, 0.102, 0.038), gArchMossMask * 0.82);
+
+               // Crisp architectural shading: deep under-coping overhang shadow + floor crevice AO + sunlit front coping bevel catchlight!
+               float underCopingShadow = (1.0 - smoothstep(-0.642, -0.625, wp.y)) * smoothstep(-0.688, -0.648, wp.y) * smoothstep(0.32, 0.85, wn.z);
+               float baseFloorAo = 1.0 - 0.66 * (1.0 - smoothstep(-0.742, -0.672, wp.y));
+               diffuseColor.rgb *= (1.0 - underCopingShadow * 0.62) * baseFloorAo;
+
+               // Shared willow-canopy dappled sunlight across balustrade coping & piers!
+               vec2 drift = vec2(uArchTime * 0.09, -uArchTime * 0.05);
+               float archDapple = smoothstep(0.32, 0.72, archNoise(wp.xz * 1.75 + drift) * 0.65 + archNoise(wp.xz * 3.7 - drift) * 0.35);
+               float topSun = smoothstep(0.45, 0.92, wn.y);
+               diffuseColor.rgb *= mix(vec3(0.72, 0.77, 0.85), vec3(1.20, 1.11, 0.92), archDapple);
+               diffuseColor.rgb += vec3(0.095, 0.072, 0.034) * topSun * (0.40 + 0.60 * archDapple) * (1.0 - jointMask);
+             }
+           } else if (abs(uArchWorldMode - 2.0) < 0.4) {
+             // GRANDMA'S MORNING KITCHEN: Shadowed matte cabinet toe-kick & walnut floor shoe (ZERO bright white pipe in front of stove!)
+             vec3 wp = vArchWorldPos;
+             float floorAo = mix(0.56, 1.0, smoothstep(-0.742, -0.706, wp.y));
+             float topShadowLip = mix(1.0, 0.72, smoothstep(-0.696, -0.684, wp.y));
+             float leftSun = 1.0 - smoothstep(-1.4, 1.6, wp.x);
+             diffuseColor.rgb *= floorAo * topShadowLip;
+             diffuseColor.rgb += vec3(0.018, 0.013, 0.005) * leftSun * (0.75 + 0.25 * sin(uArchTime * 0.75));
+           } else if (abs(uArchWorldMode - 3.0) < 0.4) {
+             // ABYSSAL AQUARIUM GALLERY: Compacted 1-draw honed Atlantic basalt curb + patinated verdigris-bronze coping w/ subtle underwater caustic kiss!
+             vec3 wp = vArchWorldPos;
+             vec3 wn = normalize(vArchWorldNormal);
+             float isBronzeCap = smoothstep(-0.650, -0.642, wp.y);
+             float floorAo = mix(0.52, 1.0, smoothstep(-0.742, -0.680, wp.y));
+             float slateGran = 0.90 + 0.20 * archNoise(wp.xz * 18.0 + wp.y * 22.0);
+             float cWave = pow(0.5 + 0.5 * sin(wp.x * 8.5 + wp.y * 14.0 + uArchTime * 1.15), 3.0)
+                         * 0.55 + pow(0.5 + 0.5 * cos(wp.x * 13.0 - uArchTime * 0.92 + 1.1), 3.4) * 0.45;
+             float topKiss = 0.28 + 0.72 * smoothstep(0.15, 0.85, wn.y);
+             diffuseColor.rgb *= floorAo * mix(slateGran, 0.96, isBronzeCap);
+             diffuseColor.rgb += vec3(0.040, 0.185, 0.220) * cWave * topKiss * mix(0.34, 0.46, isBronzeCap);
+           } else if (abs(uArchWorldMode - 4.0) < 0.4) {
+             // SUNLIT GLASS CONSERVATORY: World-space weathered carved French limestone hearthstone (left, ZERO UV stretch!)
+             // with warm dancing firelight bounce & grounded contact AO vs low dark-bronze French-door sill (right)!
+             vec3 wp = vArchWorldPos;
+             vec3 wn = normalize(vArchWorldNormal);
+             float isHearthStone = 1.0 - smoothstep(-0.52, -0.46, wp.x);
+             float floorAo = mix(0.42, 1.0, smoothstep(-0.742, -0.710, wp.y));
+             float flkA = 0.58 + 0.24 * sin(uArchTime * 7.8) + 0.18 * cos(uArchTime * 13.1 + 0.9);
+             if (isHearthStone > 0.01) {
+               // Deeply weathered chiseled French limestone matching the carved mantel blocks right above it (ZERO smooth beige slab!)
+               float sCoarse = archNoise(wp.xz * 6.5 + vec2(wp.y * 14.0, 2.1));
+               float sMed = archNoise(wp.xz * 19.0 + vec2(3.3, wp.y * 18.0));
+               float sFine = archNoise(wp.xz * 48.0 + vec2(4.7, wp.y * 32.0));
+               float sPit = smoothstep(0.55, 0.85, archNoise(wp.xz * 82.0 + vec2(9.1, 1.4)));
+               float jointLine = 1.0 - 0.34 * (1.0 - smoothstep(0.0, 0.016, abs(fract((wp.x + 0.20) * 1.48) - 0.5)));
+               float frontBevel = mix(0.68, 1.0, smoothstep(0.10, 0.75, wn.y));
+               float rightEdgeAo = mix(0.50, 1.0, 1.0 - smoothstep(-0.62, -0.48, wp.x));
+               float sootShadow = mix(0.58, 1.0, smoothstep(-1.55, -1.26, wp.z));
+               vec3 stoneCol = mix(vec3(0.20, 0.18, 0.15), vec3(0.36, 0.32, 0.27), sCoarse * 0.45 + sMed * 0.32 + sFine * 0.23);
+               stoneCol *= (1.0 - sPit * 0.16) * jointLine * frontBevel * floorAo * rightEdgeAo * sootShadow;
+               // Warm dancing amber-orange firelight reflection kissing the carved limestone hearth right below the flames!
+               float fireDist = length((wp.xz - vec2(-1.26, -1.46)) * vec2(0.92, 1.55));
+               float fireBounce = exp(-fireDist * fireDist * 1.55) * (0.76 + 0.24 * flkA);
+               stoneCol += vec3(0.38, 0.16, 0.026) * fireBounce * (0.50 + 0.50 * sMed);
+               diffuseColor.rgb = mix(diffuseColor.rgb * floorAo, stoneCol, isHearthStone);
+             } else {
+               float doorKiss = (1.0 - smoothstep(0.20, 1.20, abs(wp.x - 1.24))) * 0.055;
+               diffuseColor.rgb *= floorAo;
+               diffuseColor.rgb += vec3(0.42, 0.40, 0.30) * doorKiss;
+             }
+           } else if (abs(uArchWorldMode - 5.0) < 0.4) {
+             // RAINY ORIENT EXPRESS PULLMAN: Oiled Art-Deco burl-mahogany carriage dado sill + brushed-brass runner bead
+             vec3 wp = vArchWorldPos;
+             float isBrassBead = smoothstep(-0.686, -0.680, wp.y);
+             float floorAo = mix(0.52, 1.0, smoothstep(-0.742, -0.702, wp.y));
+             float moonKiss = (1.0 - smoothstep(0.1, 1.2, abs(wp.x - 0.35))) * 0.016;
+             diffuseColor.rgb *= floorAo;
+             diffuseColor.rgb += vec3(0.008, 0.018, 0.036) * moonKiss * (1.0 + isBrassBead);
+           } else if (abs(uArchWorldMode - 6.0) < 0.4) {
+             // MIDNIGHT JAZZ & VELVET PARLOR: Deep dark walnut penthouse baseboard + gilded-brass trim bead
+             vec3 wp = vArchWorldPos;
+             float isGiltBead = smoothstep(-0.678, -0.672, wp.y);
+             float floorAo = mix(0.52, 1.0, smoothstep(-0.742, -0.698, wp.y));
+             float sconceWarm = max(1.0 - smoothstep(0.15, 0.95, abs(wp.x + 1.65)), 1.0 - smoothstep(0.15, 0.95, abs(wp.x - 1.65)));
+             diffuseColor.rgb *= floorAo;
+             diffuseColor.rgb += vec3(0.042, 0.028, 0.010) * sconceWarm * (0.65 + 0.35 * isGiltBead);
+           }`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+           if (uArchIsParkBench > 0.5) {
+             if (gArchIsIron > 0.5) {
+               roughnessFactor = 0.28;
+             } else {
+               roughnessFactor = mix(0.74, 0.97, gArchMossMask);
+             }
+           } else if (abs(uArchWorldMode - 2.0) < 0.4) {
+             // Dead-matte shadowed farmhouse toe-kick & walnut floor shoe
+             roughnessFactor = 0.88;
+           } else if (abs(uArchWorldMode - 3.0) < 0.4) {
+             // Honed Atlantic basalt below (-0.646m) + calm satin patinated verdigris-bronze coping above (ZERO bright chrome bumper glare!)
+             float isBronzeCapR = smoothstep(-0.650, -0.642, vArchWorldPos.y);
+             roughnessFactor = mix(0.68, 0.46, isBronzeCapR);
+           } else if (abs(uArchWorldMode - 4.0) < 0.4) {
+             roughnessFactor = 0.72;
+           } else if (abs(uArchWorldMode - 5.0) < 0.4) {
+             float isBrassR = smoothstep(-0.686, -0.680, vArchWorldPos.y);
+             roughnessFactor = mix(0.56, 0.32, isBrassR);
+           } else if (abs(uArchWorldMode - 6.0) < 0.4) {
+             float isGiltR = smoothstep(-0.678, -0.672, vArchWorldPos.y);
+             roughnessFactor = mix(0.54, 0.30, isGiltR);
+           }`,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          `#include <metalnessmap_fragment>
+           if (uArchIsParkBench > 0.5 && gArchIsIron > 0.5) {
+             metalnessFactor = 0.80;
+           } else if (abs(uArchWorldMode - 3.0) < 0.4) {
+             float isBronzeCapM = smoothstep(-0.650, -0.642, vArchWorldPos.y);
+             metalnessFactor = mix(0.04, 0.62, isBronzeCapM);
+           } else if (abs(uArchWorldMode - 4.0) < 0.4) {
+             float isDoorM = smoothstep(0.56, 0.60, vArchWorldPos.x);
+             float isBronzeSaddleM = isDoorM * smoothstep(-0.718, -0.715, vArchWorldPos.y);
+             metalnessFactor = mix(0.02, 0.68, isBronzeSaddleM);
+           } else if (abs(uArchWorldMode - 5.0) < 0.4) {
+             float isBrassM = smoothstep(-0.686, -0.680, vArchWorldPos.y);
+             metalnessFactor = mix(0.03, 0.74, isBrassM);
+           } else if (abs(uArchWorldMode - 6.0) < 0.4) {
+             float isGiltM = smoothstep(-0.678, -0.672, vArchWorldPos.y);
+             metalnessFactor = mix(0.03, 0.78, isGiltM);
+           }`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#ifdef USE_NORMALMAP_OBJECTSPACE
+             if (uArchIsParkBench < 0.5) {
+               normal = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+               #ifdef FLIP_SIDED
+                 normal = - normal;
+               #endif
+               #ifdef DOUBLE_SIDED
+                 normal = normal * faceDirection;
+               #endif
+               normal = normalize( normalMatrix * normal );
+             }
+           #elif defined( USE_NORMALMAP_TANGENTSPACE )
+             if (uArchIsParkBench < 0.5) {
+               vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
+               mapN.xy *= normalScale;
+               normal = normalize( tbn * mapN );
+             }
+           #elif defined( USE_BUMPMAP )
+             if (uArchIsParkBench < 0.5) {
+               normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
+             }
+           #endif
+           if (uArchIsParkBench > 0.5) {
+             // Analytic 3D world-space normal perturbation for real chiseled limestone pores, coping joints & hammered iron!
+             vec3 wnArch = normalize(vArchWorldNormal);
+             float eps = 0.0035;
+             float h0 = archStoneRelief(vArchWorldPos, wnArch);
+             vec3 gWorld = vec3(
+               archStoneRelief(vArchWorldPos + vec3(eps, 0.0, 0.0), wnArch) - h0,
+               archStoneRelief(vArchWorldPos + vec3(0.0, eps, 0.0), wnArch) - h0,
+               archStoneRelief(vArchWorldPos + vec3(0.0, 0.0, eps), wnArch) - h0
+             ) / eps;
+             // Project gradient strictly onto surface tangent plane so geometric face normals stay clean
+             gWorld -= wnArch * dot(gWorld, wnArch);
+             float bumpGain = gArchIsIron > 0.5 ? 0.008 : 0.042;
+             vec3 bumpedWorldN = normalize(wnArch - gWorld * bumpGain);
+             normal = normalize((viewMatrix * vec4(bumpedWorldN, 0.0)).xyz);
+           }`,
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          `#include <dithering_fragment>
+           if (uArchIsParkBench > 0.5) {
+             float archDist = length(cameraPosition - vArchWorldPos);
+             float archHaze = smoothstep(4.2, 17.0, archDist);
+             gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.85, 0.81, 0.70), archHaze * 0.58);
+           }`,
+        );
+    };
+    this.archPrimaryMat.customProgramCacheKey = () => 'arch-park-living-v7';
     this.archMetalMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       vertexColors: true,
       roughness: 0.26,
       metalness: 0.88,
     });
+    this.archMetalMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uArchMetalTime = this.archTimeUniform;
+      shader.uniforms.uArchMetalMode = this.archWorldModeUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vArchMetalPos;\nvarying vec3 vArchMetalNorm;`)
+        .replace(
+          '#include <worldpos_vertex>',
+          `#include <worldpos_vertex>\nvArchMetalPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvArchMetalNorm = normalize(mat3(modelMatrix) * objectNormal);`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>\nuniform float uArchMetalTime;\nuniform float uArchMetalMode;\nvarying vec3 vArchMetalPos;\nvarying vec3 vArchMetalNorm;`,
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+           if (abs(uArchMetalMode - 3.0) < 0.4) {
+             float upMask = 0.30 + 0.70 * smoothstep(0.10, 0.85, vArchMetalNorm.y);
+             float cA = pow(0.5 + 0.5 * sin(vArchMetalPos.x * 7.8 + uArchMetalTime * 1.15), 3.2);
+             float cB = pow(0.5 + 0.5 * cos(vArchMetalPos.x * 12.6 - uArchMetalTime * 0.88 + 1.3), 3.6);
+             totalEmissiveRadiance += vec3(0.055, 0.24, 0.28) * (cA * 0.58 + cB * 0.42) * upMask * 0.36;
+           }`,
+        );
+    };
+    this.archMetalMat.customProgramCacheKey = () => 'arch-metal-caustic-v1';
     this.root.add(this.roomArchGroup);
+
+    // 1F. Real-Time Procedural WebGL2 Living World for park_bench + Reusable Indoor Living World for kitchen_morning & aquarium_slate!
+    this.parkLivingWorld = new ParkBenchLivingWorld(this.maxAnisotropy);
+    this.parkLivingWorld.setActive(false);
+    this.root.add(this.parkLivingWorld.root);
+    this.indoorLivingWorld = new IndoorLivingWorld(this.maxAnisotropy);
+    this.root.add(this.indoorLivingWorld.root);
 
     // 2. Soft Feathered Volumetric Sunbeam / Chandelier Glow
     const beamCanvas = document.createElement('canvas');
@@ -941,6 +2122,7 @@ export class WorldTableStageController {
     const beamTex = new THREE.CanvasTexture(beamCanvas);
     beamTex.generateMipmaps = false;
     beamTex.minFilter = THREE.LinearFilter;
+    this.beamTexture = beamTex;
 
     const beamGeom = new THREE.PlaneGeometry(2.1, 3.2);
     const beamMat = new THREE.MeshBasicMaterial({
@@ -1132,35 +2314,70 @@ export class WorldTableStageController {
     this.pbrLibrary.bindMaterialToKind(useStone ? 'honed_stone' : 'wood_grain', this.archPrimaryMat);
 
     if (worldId === 'park_bench') {
-      // Straight Dressed Sandstone Lakeside Terrace Coping Curb (open across central pond/bridge/willow vista!) + Outer Wing Piers
+      // Strictly 1 compacted mesh (archPrimaryMat only -> 1 draw call, <= 4,800 tris) for lakeside terrace, wings, bridge, pier, far bank, trunks & moored rowboat!
+      // 1. Proscenium sandstone terrace coping curb + lakeside retaining wall plunging cleanly below lake level (y = -0.94m < -0.88m)
+      const retainingWall = new THREE.Mesh(
+        tintGeometry(createProsceniumMoldingGeometry(0.052, -0.052, FLOOR_Y - 0.22, FLOOR_Y), '#534C3E', 0.58),
+        this.archPrimaryMat,
+      );
       const plinth = new THREE.Mesh(
         tintGeometry(createProsceniumMoldingGeometry(0.055, -0.05, FLOOR_Y, FLOOR_Y + 0.105), '#685F4F', 0.68),
         this.archPrimaryMat,
       );
       const coping = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.070, -0.055, FLOOR_Y + 0.105, FLOOR_Y + 0.148), '#837762', 0.82),
+        tintGeometry(createProsceniumMoldingGeometry(0.070, -0.055, FLOOR_Y + 0.105, FLOOR_Y + 0.148), '#857964', 0.84),
         this.archPrimaryMat,
       );
-      this.roomArchGroup.add(plinth, coping);
+      this.roomArchGroup.add(retainingWall, plinth, coping);
 
-      for (const px of [-2.48, -1.78, 1.78, 2.48]) {
-        const wpt = sampleProsceniumWall(px);
+      // Extended flanking sandstone terrace retaining curb & sub-apron (flush BELOW parkFloorGeom so continuous flagstones cover 100% of orbital views!)
+      const edgePt = sampleProsceniumWall(WALL_HALF_SPAN_X);
+      for (const side of [-1, 1] as const) {
+        const flankW = 6.4;
+        const flankCx = side * (WALL_HALF_SPAN_X - 0.01 + flankW * 0.5);
+        const apron = new THREE.Mesh(
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.22, 4.96), '#5D5648', 0.72),
+          this.archPrimaryMat,
+        );
+        apron.position.set(flankCx, FLOOR_Y - 0.132, edgePt.z + 2.48);
+
+        const flankWall = new THREE.Mesh(
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.34, 0.14), '#6A6151', 0.66),
+          this.archPrimaryMat,
+        );
+        flankWall.position.set(flankCx, FLOOR_Y - 0.06, edgePt.z - 0.01);
+
+        const flankCoping = new THREE.Mesh(
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.044, 0.17), '#857964', 0.84),
+          this.archPrimaryMat,
+        );
+        flankCoping.position.set(flankCx, FLOOR_Y + 0.126, edgePt.z - 0.01);
+        this.roomArchGroup.add(apron, flankWall, flankCoping);
+      }
+
+      // Sandstone piers & outer wrought-iron wing guard rails extended cleanly out to +-5.60m (0 extra draws, zero orbital rail cutoff!)
+      for (const px of [-5.60, -4.52, -3.45, -2.48, -1.78, 1.78, 2.48, 3.45, 4.52, 5.60]) {
+        const clampedX = Math.max(-WALL_HALF_SPAN_X, Math.min(WALL_HALF_SPAN_X, px));
+        const wpt = sampleProsceniumWall(clampedX);
+        const pierX = Math.abs(px) > WALL_HALF_SPAN_X ? px : wpt.x + wpt.nx * 0.02;
+        const pierZ = Math.abs(px) > WALL_HALF_SPAN_X ? edgePt.z : wpt.z + wpt.nz * 0.02;
+        const pierYaw = Math.abs(px) > WALL_HALF_SPAN_X ? 0 : Math.atan2(wpt.nx, wpt.nz);
+
         const pier = new THREE.Mesh(
           tintGeometry(new THREE.BoxGeometry(0.16, 0.26, 0.15), '#756A58', 0.72),
           this.archPrimaryMat,
         );
-        pier.position.set(wpt.x + wpt.nx * 0.02, FLOOR_Y + 0.13, wpt.z + wpt.nz * 0.02);
-        pier.rotation.y = Math.atan2(wpt.nx, wpt.nz);
+        pier.position.set(pierX, FLOOR_Y + 0.13, pierZ);
+        pier.rotation.y = pierYaw;
         const cap = new THREE.Mesh(
           tintGeometry(new THREE.BoxGeometry(0.19, 0.034, 0.18), '#8D806B', 0.86),
           this.archPrimaryMat,
         );
-        cap.position.set(wpt.x + wpt.nx * 0.02, FLOOR_Y + 0.275, wpt.z + wpt.nz * 0.02);
-        cap.rotation.y = Math.atan2(wpt.nx, wpt.nz);
+        cap.position.set(pierX, FLOOR_Y + 0.275, pierZ);
+        cap.rotation.y = pierYaw;
         this.roomArchGroup.add(pier, cap);
       }
 
-      // Low wrought-iron terrace guard rails only on the outer peripheral wings (|x| >= 1.78m) so center lake view is completely unobstructed!
       for (const [x0, x1] of [
         [-2.48, -1.78],
         [1.78, 2.48],
@@ -1168,113 +2385,208 @@ export class WorldTableStageController {
         for (const ry of [FLOOR_Y + 0.19, FLOOR_Y + 0.25]) {
           this.roomArchGroup.add(
             new THREE.Mesh(
-              tintGeometry(createProsceniumMoldingGeometry(0.024, 0.004, ry, ry + 0.018, x0, x1, 12), '#3A3F3C', 0.80),
-              this.archMetalMat,
+              tintGeometry(createProsceniumMoldingGeometry(0.024, 0.004, ry, ry + 0.018, x0, x1, 6), '#222726', 0.82),
+              this.archPrimaryMat,
             ),
           );
         }
+        for (let bx = x0 + 0.175; bx < x1 - 0.08; bx += 0.175) {
+          const wpt = sampleProsceniumWall(bx);
+          const bal = new THREE.Mesh(
+            tintGeometry(new THREE.BoxGeometry(0.018, 0.11, 0.018), '#222726', 0.80),
+            this.archPrimaryMat,
+          );
+          bal.position.set(wpt.x + wpt.nx * 0.014, FLOOR_Y + 0.195, wpt.z + wpt.nz * 0.014);
+          this.roomArchGroup.add(bal);
+        }
       }
+      for (const [rx0, rx1] of [
+        [-5.60, -4.52],
+        [-4.52, -3.45],
+        [-3.45, -2.48],
+        [2.48, 3.45],
+        [3.45, 4.52],
+        [4.52, 5.60],
+      ] as const) {
+        const spanW = rx1 - rx0;
+        const rcx = (rx0 + rx1) * 0.5;
+        for (const ry of [FLOOR_Y + 0.198, FLOOR_Y + 0.258]) {
+          const rail = new THREE.Mesh(
+            tintGeometry(new THREE.BoxGeometry(spanW, 0.018, 0.022), '#222726', 0.82),
+            this.archPrimaryMat,
+          );
+          rail.position.set(rcx, ry, edgePt.z);
+          this.roomArchGroup.add(rail);
+        }
+        for (let bx = rx0 + 0.26; bx < rx1 - 0.14; bx += 0.26) {
+          const bal = new THREE.Mesh(
+            tintGeometry(new THREE.BoxGeometry(0.018, 0.11, 0.018), '#222726', 0.80),
+            this.archPrimaryMat,
+          );
+          bal.position.set(bx, FLOOR_Y + 0.198, edgePt.z);
+          this.roomArchGroup.add(bal);
+        }
+      }
+      // Background stone arch bridge, willow grove, antique boathouse, bobbing cedar rowboat,
+      // floating water lilies & swimming mallard duck now render in Ultra-HD inside ParkBenchLivingWorld!
     } else if (worldId === 'aquarium_slate') {
-      // Honed Dark Marble Art Deco Gallery Curb + Sleek Open Double Antique-Brass Gallery Guardrail (see-through to kelp & fish!)
-      const marbleCurb = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.055, -0.05, FLOOR_Y, FLOOR_Y + 0.135), '#162830', 0.68),
+      // Straight continuous low honed Atlantic basalt & patinated verdigris-bronze gallery tank curb across +-6.8m (1 compacted draw call, ZERO forward S-bend collision on 844x390 & orbits!)
+      const spanW = 13.6;
+      const basaltCurb = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.094, 0.112), '#15242D', 0.66),
         this.archPrimaryMat,
       );
-      const brassShoe = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.036, -0.02, FLOOR_Y + 0.135, FLOOR_Y + 0.156), '#B08A3E', 0.82),
-        this.archMetalMat,
+      basaltCurb.position.set(0, FLOOR_Y + 0.047, WALL_BACK_Z);
+      const verdigrisCoping = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.032, 0.124), '#335A53', 0.82),
+        this.archPrimaryMat,
       );
-      const midRail = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.024, 0.002, FLOOR_Y + 0.24, FLOOR_Y + 0.258), '#839886', 0.84),
-        this.archMetalMat,
+      verdigrisCoping.position.set(0, FLOOR_Y + 0.110, WALL_BACK_Z + 0.002);
+      const bronzeFillet = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.011, 0.026), '#6F5B38', 0.88),
+        this.archPrimaryMat,
       );
-      const topRail = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.032, -0.004, FLOOR_Y + 0.33, FLOOR_Y + 0.356), '#CE9F48', 0.88),
-        this.archMetalMat,
-      );
-      this.roomArchGroup.add(marbleCurb, brassShoe, midRail, topRail);
-
-      for (let i = -6; i <= 6; i += 1) {
-        const px = (i / 6) * 2.52;
-        const wpt = sampleProsceniumWall(px);
-        const post = new THREE.Mesh(
-          tintGeometry(new THREE.CylinderGeometry(0.012, 0.015, 0.19, 10), '#C29642', 0.78),
-          this.archMetalMat,
-        );
-        post.position.set(wpt.x + wpt.nx * 0.014, FLOOR_Y + 0.245, wpt.z + wpt.nz * 0.014);
-        this.roomArchGroup.add(post);
-      }
+      bronzeFillet.position.set(0, FLOOR_Y + 0.127, WALL_BACK_Z + 0.052);
+      this.roomArchGroup.add(basaltCurb, verdigrisCoping, bronzeFillet);
     } else if (worldId === 'kitchen_morning') {
-      // True-Scale Rectilinear Farmhouse Skirting Board (6.2cm low profile flush below kitchen stove & cabinets — zero balcony parapet!)
+      // Straight continuous recessed shadowed farmhouse cabinet toe-kick & oiled-walnut floor shoe across +-6.8m (1 draw call, 5.4cm flush profile, ZERO forward S-bend or white pipe collision!)
+      const spanW = 13.6;
       const shoeMolding = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.022, -0.035, FLOOR_Y, FLOOR_Y + 0.022), '#8E643D', 0.72),
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.016, 0.056), '#4B3320', 0.68),
         this.archPrimaryMat,
       );
-      const skirting = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.016, -0.035, FLOOR_Y + 0.022, FLOOR_Y + 0.064), '#CBB896', 0.86),
+      shoeMolding.position.set(0, FLOOR_Y + 0.008, WALL_BACK_Z - 0.004);
+      const toeKickPlinth = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.030, 0.048), '#72604B', 0.80),
         this.archPrimaryMat,
       );
-      this.roomArchGroup.add(shoeMolding, skirting);
+      toeKickPlinth.position.set(0, FLOOR_Y + 0.031, WALL_BACK_Z - 0.008);
+      const shadowBead = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.008, 0.054), '#806E58', 0.84),
+        this.archPrimaryMat,
+      );
+      shadowBead.position.set(0, FLOOR_Y + 0.050, WALL_BACK_Z - 0.006);
+      this.roomArchGroup.add(shoeMolding, toeKickPlinth, shadowBead);
     } else if (worldId === 'conservatory_hearth') {
-      // Flush Honed Marble/Limestone Hearth & Conservatory Floor Skirting + Slim Brass Threshold Strip (zero theater pillars!)
-      const stoneSkirting = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.020, -0.035, FLOOR_Y, FLOOR_Y + 0.066), '#AEA28E', 0.78),
+      // Conservatory Hearth: Flush architectural wall-to-floor grounding with ZERO horizontal gap:
+      //  1) Left Fireplace (x = -6.8..-0.48): Weathered carved French limestone hearthstone extending FLUSH into limestone column!
+      const hearthPlinth = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(6.32, 0.030, 0.22), '#6B6256', 0.52),
         this.archPrimaryMat,
       );
-      const brassThreshold = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.023, 0.012, FLOOR_Y + 0.056, FLOOR_Y + 0.066), '#C5963E', 0.90),
-        this.archMetalMat,
+      hearthPlinth.position.set(-3.64, FLOOR_Y + 0.015, WALL_BACK_Z + 0.07);
+      const fireboxApron = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(1.52, 0.020, 0.26), '#61584D', 0.50),
+        this.archPrimaryMat,
       );
-      this.roomArchGroup.add(stoneSkirting, brassThreshold);
+      fireboxApron.position.set(-1.26, FLOOR_Y + 0.010, WALL_BACK_Z + 0.11);
+      //  2) Center Bookcase (x = -0.48..+0.48): Ultra-slim recessed dark shadow shoe strictly flush against back wall (ZERO protruding bar!)
+      const bookcaseShadowShoe = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(0.98, 0.018, 0.028), '#1A100A', 0.48),
+        this.archPrimaryMat,
+      );
+      bookcaseShadowShoe.position.set(0, FLOOR_Y + 0.009, WALL_BACK_Z - 0.014);
+      //  3) Right French Garden Doors (x = +0.48..+6.8): Low-profile dark weathered-bronze & oak threshold extending FLUSH into black French-door jamb!
+      const doorSill = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(6.32, 0.026, 0.105), '#251D17', 0.54),
+        this.archPrimaryMat,
+      );
+      doorSill.position.set(3.64, FLOOR_Y + 0.013, WALL_BACK_Z + 0.020);
+      const doorBrassTrack = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(6.32, 0.006, 0.050), '#6F5834', 0.82),
+        this.archPrimaryMat,
+      );
+      doorBrassTrack.position.set(3.64, FLOOR_Y + 0.028, WALL_BACK_Z + 0.015);
+      this.roomArchGroup.add(hearthPlinth, fireboxApron, bookcaseShadowShoe, doorSill, doorBrassTrack);
+    } else if (worldId === 'pullman_express') {
+      // Straight continuous 1920s Art-Deco burl-mahogany carriage dado sill & brushed-brass runner strip across +-6.8m (1 compacted draw call!)
+      const spanW = 13.6;
+      const dadoBase = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.054, 0.066), '#381E12', 0.68),
+        this.archPrimaryMat,
+      );
+      dadoBase.position.set(0, FLOOR_Y + 0.027, WALL_BACK_Z - 0.004);
+      const brassBead = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.010, 0.072), '#AE843A', 0.88),
+        this.archPrimaryMat,
+      );
+      brassBead.position.set(0, FLOOR_Y + 0.059, WALL_BACK_Z - 0.002);
+      this.roomArchGroup.add(dadoBase, brassBead);
     } else {
-      // True-Scale Rectilinear Sleeper-Car Sill (pullman_express) & Mahogany Library Baseboard (velvet_club) — zero theater balcony or square blocks!
-      const isPullman = worldId === 'pullman_express';
-      const baseHex = isPullman ? '#331B10' : '#2C160F';
-      const capHex = isPullman ? '#4A2717' : '#402116';
-      const topH = isPullman ? 0.060 : 0.072;
-
+      // Straight continuous 1920s Art-Deco dark-walnut penthouse baseboard & gilded-brass trim strip across +-6.8m (1 compacted draw call!)
+      const spanW = 13.6;
       const baseboard = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.020, -0.035, FLOOR_Y, FLOOR_Y + topH * 0.74), baseHex, 0.70),
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.062, 0.068), '#2B1710', 0.68),
         this.archPrimaryMat,
       );
-      const plinthCap = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.022, -0.035, FLOOR_Y + topH * 0.74, FLOOR_Y + topH), capHex, 0.84),
+      baseboard.position.set(0, FLOOR_Y + 0.031, WALL_BACK_Z - 0.004);
+      const giltStrip = new THREE.Mesh(
+        tintGeometry(new THREE.BoxGeometry(spanW, 0.011, 0.074), '#B88D3E', 0.88),
         this.archPrimaryMat,
       );
-      const brassInlay = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.024, 0.014, FLOOR_Y + topH - 0.008, FLOOR_Y + topH), '#BC8E3A', 0.88),
-        this.archMetalMat,
-      );
-      this.roomArchGroup.add(baseboard, plinthCap, brassInlay);
+      giltStrip.position.set(0, FLOOR_Y + 0.0675, WALL_BACK_Z - 0.002);
+      this.roomArchGroup.add(baseboard, giltStrip);
     }
 
     compactArchitecturalGroup(this.roomArchGroup);
   }
 
   private applyFloorAndRoomStage(worldId: CanonicalWorldId): void {
-    const floorPbr = this.pbrLibrary.getArchitecturalFloorPbr(worldId);
+    const isPark = worldId === 'park_bench';
+    const worldMode = isPark
+      ? 1.0
+      : worldId === 'kitchen_morning'
+        ? 2.0
+        : worldId === 'aquarium_slate'
+          ? 3.0
+          : worldId === 'conservatory_hearth'
+            ? 4.0
+            : worldId === 'pullman_express'
+              ? 5.0
+              : 6.0;
+    const isLivingFloor = worldMode > 0.5;
+    this.archIsParkBenchUniform.value = isPark ? 1.0 : 0.0;
+    this.archWorldModeUniform.value = worldMode;
+    this.floorIsParkUniform.value = isPark ? 1.0 : 0.0;
+    this.floorWorldModeUniform.value = worldMode;
+    // Keep archPrimaryMat.fog = false across all venues (perimeter curb sits at z=-1.55m, well inside park fog near=7.5m,
+    // and indoor worlds have scene.fog = null) to avoid multi-second D3D11 HLSL shader recompiles on every venue switch!
+    if (this.archPrimaryMat.fog) {
+      this.archPrimaryMat.fog = false;
+      this.archPrimaryMat.needsUpdate = true;
+    }
+
+    const targetFloorGeom = isPark
+      ? this.parkFloorGeom
+      : isLivingFloor
+        ? this.livingIndoorFloorGeom
+        : this.indoorFloorGeom;
+    if (this.floorMesh.geometry !== targetFloorGeom) {
+      this.floorMesh.geometry = targetFloorGeom;
+    }
     const floorMat = this.floorMesh.material as THREE.MeshStandardMaterial;
-    floorMat.map = floorPbr.map;
-    floorMat.normalMap = floorPbr.normalMap;
-    floorMat.roughnessMap = floorPbr.roughnessMap ?? null;
-    floorMat.normalScale.set(floorPbr.normalScale, floorPbr.normalScale);
-    floorMat.roughness = floorPbr.roughness;
-    floorMat.metalness = floorPbr.metalness;
-    floorMat.needsUpdate = true;
+    this.pbrLibrary.bindArchitecturalFloorMaterial(worldId, floorMat);
+    // All 3 living worlds use crisp per-pixel analytic directional cast shadows + contact AO in floorMat/rugMat shaders!
+    applyFloorVertexColors(this.floorMesh.geometry, false);
 
     const rugTex = this.pbrLibrary.getParlorRugTexture(worldId);
     if (rugTex) {
       const rugMat = this.rugMesh.material as THREE.MeshStandardMaterial;
+      const hadRugMap = Boolean(rugMat.map);
       rugMat.map = rugTex;
-      rugMat.needsUpdate = true;
+      if (!hadRugMap) rugMat.needsUpdate = true;
       this.rugMesh.visible = true;
     } else {
       this.rugMesh.visible = false;
     }
 
-    const aoMat = this.contactAoMesh.material as THREE.MeshBasicMaterial;
-    aoMat.map = this.pbrLibrary.getTableContactShadowTexture(worldId);
-    aoMat.needsUpdate = true;
+    this.contactAoMesh.visible = !isLivingFloor;
+    if (!isLivingFloor) {
+      const aoMat = this.contactAoMesh.material as THREE.MeshBasicMaterial;
+      const hadAoMap = Boolean(aoMat.map);
+      aoMat.map = this.pbrLibrary.getTableContactShadowTexture(worldId);
+      if (!hadAoMap) aoMat.needsUpdate = true;
+    }
 
     this.rebuildRoomArchitecture(worldId);
   }
@@ -1353,12 +2665,103 @@ export class WorldTableStageController {
     this.currentBackdropIsFallback = true;
     this.pendingBackdropUrl = '';
     const mat = this.backdropMesh.material as THREE.MeshBasicMaterial;
+    const hadMap = Boolean(mat.map);
     mat.map = tex;
-    mat.needsUpdate = true;
+    if (!hadMap) mat.needsUpdate = true;
     if (old && old !== tex) old.dispose();
   }
 
+  public isProceduralLivingWorld(worldId: WorldId): boolean {
+    return resolveWorldId(worldId) === 'park_bench';
+  }
+
+  public isIndoorLivingWorld(worldId: WorldId): boolean {
+    return isSupportedIndoorLivingWorld(resolveWorldId(worldId));
+  }
+
+  public isLivingWorldActive(): boolean {
+    if (!this.activeWorldId) return false;
+    return (
+      this.activeWorldId === 'park_bench' ||
+      this.indoorLivingWorld.isActiveFor(this.activeWorldId)
+    );
+  }
+
+  public setTableLayoutMode(mode: TableLayoutMode): void {
+    if (this.tableLayoutMode === mode) return;
+    this.tableLayoutMode = mode;
+    if (mode === 'classic_4') {
+      this.activeSeatCountOverride = null;
+    }
+    this.syncSeatBackVisibility(this.lastRivalCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  /**
+   * Explicitly updates active rival seat count so unoccupied 6-Max wing chairs (NW/NE) are NEVER visible
+   * when fewer than 4 rivals are seated!
+   */
+  public setActiveSeatCount(rivalCount: number): void {
+    const cleanCount = Math.max(0, Math.min(5, Math.round(rivalCount)));
+    this.activeSeatCountOverride = cleanCount;
+    this.syncSeatBackVisibility(cleanCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  public getTableLayoutMode(): TableLayoutMode {
+    return this.tableLayoutMode;
+  }
+
+  public getPokerAnchors(): PokerTableAnchors {
+    return TABLE_WORLD_SPECS[this.activeWorldId ?? 'park_bench'].pokerAnchors;
+  }
+
+  public getActiveSeatPoses(rivalCount: 1 | 2 | 3 | 4 | 5): SeatPoseSpec[] {
+    return TABLE_WORLD_SPECS[this.activeWorldId ?? 'park_bench'].seats[rivalCount];
+  }
+
+  public getSouthSeatPose(): SeatPoseSpec {
+    return HUMAN_SOUTH_POKER_SEAT;
+  }
+
+  public getLivingWorldDiagnostics(): {
+    worldId: CanonicalWorldId;
+    isRealTimeLivingWorld: boolean;
+    hasStaticPhotoBackdrop: boolean;
+    animatedUniformTime: number;
+    activeLayoutMode: TableLayoutMode;
+  } {
+    const worldId = this.activeWorldId ?? 'park_bench';
+    const isPark = this.isProceduralLivingWorld(worldId);
+    const isIndoorLiving = !isPark && this.indoorLivingWorld.isActiveFor(worldId);
+    const isRealTimeLivingWorld = isPark || isIndoorLiving;
+    return {
+      worldId,
+      isRealTimeLivingWorld,
+      hasStaticPhotoBackdrop: !isRealTimeLivingWorld,
+      animatedUniformTime: isPark
+        ? this.parkLivingWorld.getAnimatedUniformTime()
+        : isIndoorLiving
+          ? this.indoorLivingWorld.getAnimatedUniformTime()
+          : this.backdropTimeUniform.value,
+      activeLayoutMode: this.tableLayoutMode,
+    };
+  }
+
   public setBackdropOverride(backdropUrl: string): void {
+    if (this.activeWorldId && this.isProceduralLivingWorld(this.activeWorldId)) {
+      this.currentBackdropUrl = `procedural://${this.activeWorldId}`;
+      this.currentBackdropIsFallback = false;
+      this.pendingBackdropUrl = '';
+      this.backdropMesh.visible = false;
+      return;
+    }
+    if (this.activeWorldId && this.indoorLivingWorld.isActiveFor(this.activeWorldId)) {
+      this.currentBackdropUrl = `living://${this.activeWorldId}`;
+      this.currentBackdropIsFallback = false;
+      this.pendingBackdropUrl = '';
+      this.backdropMesh.visible = false;
+      return;
+    }
+    this.backdropMesh.visible = true;
     if (
       (this.currentBackdropUrl === backdropUrl &&
         this.backdropTexture !== null &&
@@ -1456,8 +2859,9 @@ export class WorldTableStageController {
       this.currentBackdropIsFallback = false;
       this.pendingBackdropUrl = '';
       const mat = this.backdropMesh.material as THREE.MeshBasicMaterial;
+      const hadMap = Boolean(mat.map);
       mat.map = tex;
-      mat.needsUpdate = true;
+      if (!hadMap) mat.needsUpdate = true;
       if (old && old !== tex) old.dispose();
     };
 
@@ -1495,7 +2899,12 @@ export class WorldTableStageController {
 
   public setParticleScale(scale: number): void {
     this.particleScale = Math.max(0, Math.min(1, scale));
-    this.particles.visible = this.particleScale > 0.05;
+    this.particles.visible = !this.isLivingWorldActive() && this.particleScale > 0.05;
+  }
+
+  public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {
+    this.parkLivingWorld.setAtmosphereMood(mood);
+    this.indoorLivingWorld.setAtmosphereMood(mood);
   }
 
   public getControlRaycastProxies(): THREE.Object3D[] {
@@ -1532,14 +2941,65 @@ export class WorldTableStageController {
   }
 
   public async setWorld(worldId: WorldId): Promise<TableWorldSpec> {
+    const seq = ++this.setWorldSeq;
     const canonical = resolveWorldId(worldId);
     const spec = TABLE_WORLD_SPECS[canonical];
-    if (this.activeWorldId === canonical && this.tableModelRoot) {
-      this.setBackdropOverride(spec.backdropUrl);
+    const isPark = canonical === 'park_bench';
+    const supportsIndoorLiving = isSupportedIndoorLivingWorld(canonical);
+
+    let indoorActive = false;
+    if (supportsIndoorLiving) {
+      const syncAct = this.indoorLivingWorld.tryActivateWorldSync(canonical);
+      if (syncAct !== null) {
+        indoorActive = syncAct;
+      } else {
+        indoorActive = await this.indoorLivingWorld.activateWorld(canonical);
+        if (seq !== this.setWorldSeq || this.disposed) {
+          return spec;
+        }
+      }
+    } else {
+      this.indoorLivingWorld.deactivate();
+    }
+    const isAnyLiving = isPark || indoorActive;
+
+    if (this.activeWorldId === canonical && this.tableModelRoot?.name === `WorldTable_${canonical}`) {
+      this.parkLivingWorld.setActive(isPark);
+      this.pbrLibrary.setLivingPlayfieldMode(canonical);
+      this.backdropMesh.visible = !isAnyLiving;
+      this.beamMesh.visible = !isAnyLiving;
+      this.tableAmbianceMesh.visible = !isAnyLiving;
+      this.particles.visible = !isAnyLiving && this.particleScale > 0.05;
+      if (isPark) {
+        this.tableSteamModeUniform.value = 0;
+        this.desiredTableSteamVisible = false;
+        this.tableSteamMesh.visible = false;
+        this.currentBackdropUrl = 'procedural://park_bench';
+        this.currentBackdropIsFallback = false;
+        this.pendingBackdropUrl = '';
+      } else if (indoorActive) {
+        // Indoor living worlds render authentic curling steam & aquatic micro-bubbles directly inside
+        // IndoorLivingWorld's single merged living-elements pass (saving 1 extra draw call on kitchen_morning!).
+        this.tableSteamModeUniform.value = 0;
+        this.desiredTableSteamVisible = false;
+        this.tableSteamMesh.visible = false;
+        this.currentBackdropUrl = `living://${canonical}`;
+        this.currentBackdropIsFallback = false;
+        this.pendingBackdropUrl = '';
+      } else {
+        this.setBackdropOverride(spec.backdropUrl);
+      }
+      this.applyTableDecorativePropsVisibility();
       return spec;
     }
 
     this.activeWorldId = canonical;
+    this.parkLivingWorld.setActive(isPark);
+    this.pbrLibrary.setLivingPlayfieldMode(canonical);
+    this.backdropMesh.visible = !isAnyLiving;
+    this.beamMesh.visible = !isAnyLiving;
+    this.tableAmbianceMesh.visible = !isAnyLiving;
+
     const worldKindIndex =
       canonical === 'park_bench'
         ? 0
@@ -1554,41 +3014,68 @@ export class WorldTableStageController {
                 : 5;
     this.backdropWorldKindUniform.value = worldKindIndex;
     this.tableAmbianceKindUniform.value = worldKindIndex;
-    if (
+    if (isPark) {
+      this.tableSteamModeUniform.value = 0;
+      this.desiredTableSteamVisible = false;
+      this.tableSteamMesh.visible = false;
+      this.currentBackdropUrl = 'procedural://park_bench';
+      this.currentBackdropIsFallback = false;
+      this.pendingBackdropUrl = '';
+    } else if (indoorActive) {
+      // Indoor living worlds render authentic curling steam & aquatic micro-bubbles directly inside
+      // IndoorLivingWorld's single merged living-elements pass (saving 1 extra draw call on kitchen_morning!).
+      this.tableSteamModeUniform.value = 0;
+      this.desiredTableSteamVisible = false;
+      this.tableSteamMesh.visible = false;
+      this.currentBackdropUrl = `living://${canonical}`;
+      this.currentBackdropIsFallback = false;
+      this.pendingBackdropUrl = '';
+    } else if (
       canonical === 'kitchen_morning' ||
       canonical === 'conservatory_hearth' ||
-      canonical === 'pullman_express' ||
-      canonical === 'park_bench'
+      canonical === 'pullman_express'
     ) {
       this.tableSteamModeUniform.value = 1;
-      this.tableSteamMesh.visible = true;
+      this.desiredTableSteamVisible = true;
+      this.tableSteamMesh.visible = this.tableDecorativePropsVisible;
       // Aligned directly over the relocated corner porcelain teacup / mug on each shrunk venue table!
       if (canonical === 'conservatory_hearth') {
         this.tableSteamMesh.position.set(0.30, 0.14, -0.26);
       } else if (canonical === 'kitchen_morning') {
-        this.tableSteamMesh.position.set(0.37, 0.14, -0.26);
-      } else if (canonical === 'park_bench') {
-        this.tableSteamMesh.position.set(0.39, 0.14, -0.24);
+        this.tableSteamMesh.position.set(0.365, 0.145, -0.285);
       } else {
         this.tableSteamMesh.position.set(-0.37, 0.14, -0.26);
       }
+      this.setBackdropOverride(spec.backdropUrl);
     } else if (canonical === 'velvet_club') {
       this.tableSteamModeUniform.value = 2;
-      this.tableSteamMesh.visible = true;
+      this.desiredTableSteamVisible = true;
+      this.tableSteamMesh.visible = this.tableDecorativePropsVisible;
       this.tableSteamMesh.position.set(-0.35, 0.11, -0.25);
+      this.setBackdropOverride(spec.backdropUrl);
     } else {
       this.tableSteamModeUniform.value = 0;
+      this.desiredTableSteamVisible = false;
       this.tableSteamMesh.visible = false;
+      this.setBackdropOverride(spec.backdropUrl);
     }
-    this.setBackdropOverride(spec.backdropUrl);
     this.applyFloorAndRoomStage(this.floorWorldOverride ?? canonical);
 
     const beamMat = this.beamMesh.material as THREE.MeshBasicMaterial;
     beamMat.color.set(spec.beamColor);
     beamMat.opacity = spec.beamOpacity;
+    // Living worlds render their own authentic sunlit dust motes / champagne micro-bubbles inside ParkBenchLivingWorld / IndoorLivingWorld;
+    // disable the legacy foreground THREE.Points cloud so zero oversized bokeh circles float across cards!
+    this.particles.visible = !isAnyLiving && this.particleScale > 0.05;
     (this.particles.material as THREE.PointsMaterial).color.set(spec.particleColor);
 
     const model = await this.loadWorldGltfOfflineSafe(spec.glbUrl);
+    if (seq !== this.setWorldSeq || this.disposed) {
+      if (model) {
+        this.disposeObjectTree(model);
+      }
+      return spec;
+    }
     if (!model) {
       if (this.tableModelRoot) {
         this.tableModelRoot.name = `WorldTable_${canonical}`;
@@ -1630,7 +3117,17 @@ export class WorldTableStageController {
         const mat = mesh.material as THREE.MeshStandardMaterial;
         const matName = mat?.name ?? '';
         // Cast directional shadows selectively from opaque structural table & chair timber/playfield/leather primitives
-        // (keeps mobile 844x390 well below <= 42 draw calls while casting real table-leg & chair-leg shadows onto the 3D floor!)
+        // On all 6 living worlds, per-pixel analytic directional floor, rug & tabletop shaders cast razor-sharp shadows
+        // for table/legs/chairs/props, so skip redundant shadow-map passes to keep draws strictly <= 19!
+        const isLivingWorldShadowTrim =
+          canonical === 'kitchen_morning' ||
+          canonical === 'aquarium_slate' ||
+          canonical === 'conservatory_hearth' ||
+          canonical === 'pullman_express' ||
+          canonical === 'velvet_club' ||
+          (canonical === 'park_bench' &&
+            (/(SeatBack|Chair|Thermos|Mug|Cup|Bell|Watch|Prop|Wing|Leaf)/i.test(combinedName) ||
+              matName !== 'MasterWoodPBR'));
         const isOpaqueStructuralMat =
           matName === 'MasterWoodPBR' ||
           matName === 'MasterPlayfieldPBR' ||
@@ -1638,6 +3135,7 @@ export class WorldTableStageController {
           matName === 'MasterFabricLeatherPBR';
         mesh.castShadow =
           isOpaqueStructuralMat &&
+          !isLivingWorldShadowTrim &&
           (minY < -0.20 || maxY > 0.032) &&
           !/(Page|Face|Label|Plate|Diegetic|Top)/i.test(combinedName);
         mesh.receiveShadow = matName !== 'MasterGlassPBR';
@@ -1681,6 +3179,7 @@ export class WorldTableStageController {
     this.tableModelRoot = model;
     this.installDiegeticControlProxies(model);
     this.syncSeatBackVisibility(this.lastRivalCount, this.lastIsPortrait);
+    this.applyTableDecorativePropsVisibility();
     return spec;
   }
 
@@ -1811,8 +3310,219 @@ export class WorldTableStageController {
     this.promptTexture.needsUpdate = true;
   }
 
-  public getSeatsForViewport(spec: TableWorldSpec, rivalCount: 1 | 2 | 3, _isPortrait: boolean): SeatPoseSpec[] {
+  public getSeatsForViewport(
+    spec: TableWorldSpec,
+    rivalCount: 1 | 2 | 3 | 4 | 5,
+    _isPortrait: boolean,
+  ): SeatPoseSpec[] {
     return spec.seats[rivalCount];
+  }
+
+  public setParkFloorFootShadows(
+    westFeet: [number, number, number, number] | null,
+    eastFeet: [number, number, number, number] | null,
+  ): void {
+    if (westFeet) {
+      this.floorWestFeetUniform.value.set(westFeet[0], westFeet[1], westFeet[2], westFeet[3]);
+    } else {
+      this.floorWestFeetUniform.value.set(0, 99, 0, 99);
+    }
+    if (eastFeet) {
+      this.floorEastFeetUniform.value.set(eastFeet[0], eastFeet[1], eastFeet[2], eastFeet[3]);
+    } else {
+      this.floorEastFeetUniform.value.set(0, 99, 0, 99);
+    }
+  }
+
+  public setParkTableSeatOccupancy(
+    northOccupied: boolean,
+    westOccupied: boolean,
+    eastOccupied: boolean,
+    isPortraitTuck: boolean,
+  ): void {
+    this.pbrLibrary.setSeatOccupancyFlags(northOccupied, westOccupied, eastOccupied, isPortraitTuck);
+  }
+
+  public setHideParkCornerProps(hideWestCorner: boolean, hideEastCorner: boolean): void {
+    this.hideParkWestCorner = Boolean(hideWestCorner);
+    this.hideParkEastCorner = Boolean(hideEastCorner);
+    const forceHide = !this.tableDecorativePropsVisible;
+    this.pbrLibrary.setHideParkCornerProps(
+      this.hideParkWestCorner || forceHide,
+      this.hideParkEastCorner || forceHide,
+    );
+    if (this.activeWorldId === 'park_bench' && (this.hideParkEastCorner || forceHide)) {
+      this.tableSteamModeUniform.value = 0;
+      this.tableSteamMesh.visible = false;
+    }
+  }
+
+  /**
+   * Hides or restores decorative tabletop props (hurricane lanterns + candle flames, porcelain cups,
+   * votive candles, call-bells, mugs, thermos, compasses) without touching the table or chairs,
+   * guaranteeing zero prop collisions with the Blackjack dealing shoe & discard tray across all 6 venues.
+   */
+  public setTableDecorativePropsVisible(visible: boolean): void {
+    const next = Boolean(visible);
+    if (this.tableDecorativePropsVisible === next) {
+      // Still ensure newly mounted living/table geometries match when called right after world switch
+      this.applyTableDecorativePropsVisibility();
+      return;
+    }
+    this.tableDecorativePropsVisible = next;
+    this.applyTableDecorativePropsVisibility();
+  }
+
+  private applyTableDecorativePropsVisibility(): void {
+    const visible = this.tableDecorativePropsVisible;
+    const forceHide = !visible;
+
+    // 1. Park Bench shader-driven corner props + cast shadows
+    this.pbrLibrary.setHideParkCornerProps(
+      this.hideParkWestCorner || forceHide,
+      this.hideParkEastCorner || forceHide,
+    );
+
+    // 2. Fallback mug steam / candle glow mesh
+    this.tableSteamMesh.visible =
+      this.desiredTableSteamVisible &&
+      visible &&
+      !(this.activeWorldId === 'park_bench' && this.hideParkEastCorner);
+
+    // 3. Living tabletop wick flames inside IndoorLivingElements (propKind 23 Conservatory hurricane, 42 Velvet votive)
+    const livingObj = this.root.getObjectByName('IndoorLivingElements') as THREE.Mesh | undefined;
+    if (livingObj && livingObj.isMesh && livingObj.geometry) {
+      const geom = livingObj.geometry;
+      const propKindAttr = geom.getAttribute('aPropKind') as THREE.BufferAttribute | undefined;
+      const idxAttr = geom.getIndex();
+      if (propKindAttr && idxAttr) {
+        let cached = this.propFilteredIndexCache.get(geom);
+        if (!cached) {
+          const kept: number[] = [];
+          const count = idxAttr.count;
+          for (let i = 0; i + 2 < count; i += 3) {
+            const a = idxAttr.getX(i);
+            const kind = Math.round(propKindAttr.getX(a));
+            if (kind === 23 || kind === 42) continue;
+            kept.push(a, idxAttr.getX(i + 1), idxAttr.getX(i + 2));
+          }
+          const filtered =
+            kept.length < count
+              ? new THREE.BufferAttribute(
+                  idxAttr.array instanceof Uint32Array
+                    ? new Uint32Array(kept)
+                    : new Uint16Array(kept),
+                  1,
+                )
+              : idxAttr;
+          cached = { original: idxAttr, filtered };
+          this.propFilteredIndexCache.set(geom, cached);
+        }
+        const targetIdx = visible ? cached.original : cached.filtered;
+        if (geom.getIndex() !== targetIdx) {
+          geom.setIndex(targetIdx);
+        }
+      }
+    }
+
+    // 4. Venue <World>StaticTable decorative tabletop sub-meshes & baked far-corner prop triangles
+    if (!this.tableModelRoot || !this.activeWorldId) return;
+    this.tableModelRoot.updateMatrixWorld(true);
+    const discs = VENUE_DECORATIVE_PROP_DISCS[this.activeWorldId] ?? [];
+
+    this.tableModelRoot.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry) return;
+      const parentName = obj.parent?.name ?? '';
+      const combinedName = `${parentName}_${obj.name}`;
+      if (!/StaticTable/i.test(combinedName)) return;
+
+      const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
+      const matName = mat?.name ?? '';
+
+      // Pure decorative tabletop sub-meshes (glass chimneys/votive/tumbler, porcelain cups/candles/dials)
+      // toggling .visible saves 1-2 draw calls during Blackjack!
+      if (matName === 'MasterGlassPBR' || matName === 'MasterSmoothPBR') {
+        if (!mesh.geometry.boundingBox) {
+          mesh.geometry.computeBoundingBox();
+        }
+        const bb = mesh.geometry.boundingBox;
+        const me = mesh.matrixWorld.elements;
+        const scaleY = Math.hypot(me[4], me[5], me[6]) || 1;
+        const minY = (bb?.min.y ?? 0) * scaleY + me[13];
+        const maxY = (bb?.max.y ?? 0) * scaleY + me[13];
+        if (minY >= -0.002 && maxY > 0.006) {
+          mesh.visible = visible;
+          return;
+        }
+      }
+
+      if (
+        discs.length === 0 ||
+        (matName !== 'MasterMetallicPBR' && matName !== 'MasterWoodPBR')
+      ) {
+        return;
+      }
+
+      const geom = mesh.geometry;
+      const posAttr = geom.getAttribute('position') as THREE.BufferAttribute | undefined;
+      const idxAttr = geom.getIndex();
+      if (!posAttr || !idxAttr) return;
+
+      let cached = this.propFilteredIndexCache.get(geom);
+      if (!cached) {
+        const applicableDiscs = discs.filter((d) => !d.matFilter || d.matFilter === matName);
+        if (applicableDiscs.length === 0) return;
+
+        const me = mesh.matrixWorld.elements;
+
+        const isVertInPropDisc = (vi: number): boolean => {
+          const lx = posAttr.getX(vi);
+          const ly = posAttr.getY(vi);
+          const lz = posAttr.getZ(vi);
+          const wy = me[1] * lx + me[5] * ly + me[9] * lz + me[13];
+          if (wy < -0.006) return false;
+          const wx = me[0] * lx + me[4] * ly + me[8] * lz + me[12];
+          const wz = me[2] * lx + me[6] * ly + me[10] * lz + me[14];
+          for (let di = 0; di < applicableDiscs.length; di += 1) {
+            const d = applicableDiscs[di];
+            const dx = wx - d.cx;
+            const dz = wz - d.cz;
+            if (dx * dx + dz * dz <= d.r * d.r) return true;
+          }
+          return false;
+        };
+
+        const kept: number[] = [];
+        const count = idxAttr.count;
+        for (let i = 0; i + 2 < count; i += 3) {
+          const a = idxAttr.getX(i);
+          const b = idxAttr.getX(i + 1);
+          const c = idxAttr.getX(i + 2);
+          if (isVertInPropDisc(a) && isVertInPropDisc(b) && isVertInPropDisc(c)) {
+            continue;
+          }
+          kept.push(a, b, c);
+        }
+
+        const filtered =
+          kept.length < count
+            ? new THREE.BufferAttribute(
+                idxAttr.array instanceof Uint32Array
+                  ? new Uint32Array(kept)
+                  : new Uint16Array(kept),
+                1,
+              )
+            : idxAttr;
+        cached = { original: idxAttr, filtered };
+        this.propFilteredIndexCache.set(geom, cached);
+      }
+
+      const targetIdx = visible ? cached.original : cached.filtered;
+      if (geom.getIndex() !== targetIdx) {
+        geom.setIndex(targetIdx);
+      }
+    });
   }
 
   public syncSeatBackVisibility(
@@ -1827,10 +3537,71 @@ export class WorldTableStageController {
     const center = this.tableModelRoot.getObjectByName('SeatBack_Center');
     const left = this.tableModelRoot.getObjectByName('SeatBack_Left');
     const right = this.tableModelRoot.getObjectByName('SeatBack_Right');
+    const leaf6Max = this.tableModelRoot.getObjectByName('TableLeaf_6Max');
+    const wings6Max = this.tableModelRoot.getObjectByName('SeatBack_6MaxWings');
     const hideAllChairs = isLobby;
+    const isLivingV3World =
+      this.activeWorldId === 'park_bench' ||
+      this.activeWorldId === 'kitchen_morning' ||
+      this.activeWorldId === 'aquarium_slate' ||
+      this.activeWorldId === 'conservatory_hearth' ||
+      this.activeWorldId === 'pullman_express' ||
+      this.activeWorldId === 'velvet_club';
+    const isLiving6Max = isLivingV3World && this.tableLayoutMode === 'poker_6max';
+    if (hideAllChairs) {
+      this.activeSeatCountOverride = null;
+    }
+    // Only show extra 6-Max wing chairs (NW/NE/SW/SE) when >= 4 rivals occupy them (or no explicit <4 seat constraint is active)!
+    // Prevents giant empty colliding NW/NE chairs behind 2-3 seated rivals in live Poker mode.
+    const show6MaxWings =
+      isLiving6Max &&
+      !hideAllChairs &&
+      (this.activeSeatCountOverride === null || this.activeSeatCountOverride >= 4);
     const hasNorthOccupant = !hideAllChairs && (rivalCount === 1 || rivalCount >= 3);
-    const hasSideOccupants = !hideAllChairs && rivalCount >= 2;
+    const hasSideOccupants = !hideAllChairs && !show6MaxWings && rivalCount >= 2;
+    const isPortraitSideTuck = isLivingV3World && !show6MaxWings && isPortrait;
+    this.floorSeatFlagsUniform.value.set(
+      hasNorthOccupant ? 1.0 : 0.0,
+      hasSideOccupants ? 1.0 : 0.0,
+      isPortraitSideTuck ? 1.0 : 0.0,
+      show6MaxWings ? 1.0 : 0.0,
+    );
+    this.floorBootFlagsUniform.value.set(
+      hasSideOccupants && rivalCount >= 2 ? 1.0 : 0.0,
+      isPortraitSideTuck ? 1.0 : 0.0,
+      0.0,
+      0.0,
+    );
+    this.pbrLibrary.setSeatOccupancyFlags(
+      hasNorthOccupant && !show6MaxWings,
+      hasSideOccupants,
+      hasSideOccupants,
+      isPortraitSideTuck,
+    );
     const yScale = 1.0;
+
+    if (leaf6Max) {
+      leaf6Max.visible = isLiving6Max && !hideAllChairs;
+    }
+    if (wings6Max) {
+      wings6Max.visible = show6MaxWings;
+    }
+    // Also support per-seat split 6-Max chair meshes if authored by GLB pipeline
+    for (const wingName of [
+      'SeatBack_NW',
+      'SeatBack_NE',
+      'SeatBack_SW',
+      'SeatBack_SE',
+      'SeatBack_WestFar',
+      'SeatBack_EastFar',
+      'SeatBack_WestNear',
+      'SeatBack_EastNear',
+    ]) {
+      const wingObj = this.tableModelRoot.getObjectByName(wingName);
+      if (wingObj) {
+        wingObj.visible = show6MaxWings;
+      }
+    }
 
     if (center) {
       center.visible = hasNorthOccupant;
@@ -1840,15 +3611,46 @@ export class WorldTableStageController {
     }
     if (left) {
       left.visible = hasSideOccupants;
+      const baseX = this.seatBackBaseX.get('SeatBack_Left') ?? -0.77;
       const baseY = this.seatBackBaseY.get('SeatBack_Left') ?? 0;
-      left.scale.y = yScale;
+      left.scale.set(1, yScale, 1);
+      left.rotation.y = 0;
       left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+      // Unified 1:1 chair/body anchoring across ALL living V3 worlds (matches LivingPartnerRig +-0.677 Portrait clearance!)
+      if (isLivingV3World && !show6MaxWings && isPortrait) {
+        const pScale = 0.84;
+        left.position.x = -0.677;
+        left.position.z = -0.112;
+        left.scale.set(pScale, yScale * pScale, pScale);
+        left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * (yScale * pScale);
+        left.rotation.y = -0.06; // 0.44 -> 0.38 rad matching LivingPartnerRig Portrait sideYaw!
+      } else if (isLivingV3World) {
+        left.position.x = -0.725;
+        left.position.z = -0.13;
+      } else {
+        left.position.x = baseX;
+      }
     }
     if (right) {
       right.visible = hasSideOccupants;
+      const baseX = this.seatBackBaseX.get('SeatBack_Right') ?? 0.725;
       const baseY = this.seatBackBaseY.get('SeatBack_Right') ?? 0;
-      right.scale.y = yScale;
+      right.scale.set(1, yScale, 1);
+      right.rotation.y = 0;
       right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+      if (isLivingV3World && !show6MaxWings && isPortrait) {
+        const pScale = 0.84;
+        right.position.x = 0.677;
+        right.position.z = -0.112;
+        right.scale.set(pScale, yScale * pScale, pScale);
+        right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * (yScale * pScale);
+        right.rotation.y = 0.06; // -0.44 -> -0.38 rad matching LivingPartnerRig Portrait sideYaw!
+      } else if (isLivingV3World) {
+        right.position.x = 0.725;
+        right.position.z = -0.13;
+      } else {
+        right.position.x = baseX;
+      }
     }
   }
 
@@ -2009,6 +3811,18 @@ export class WorldTableStageController {
     this.backdropTimeUniform.value = elapsedSec;
     this.tableAmbianceTimeUniform.value = elapsedSec;
     this.tableSteamTimeUniform.value = elapsedSec;
+    this.archTimeUniform.value = elapsedSec;
+    this.floorTimeUniform.value = elapsedSec;
+
+    if (this.activeWorldId === 'park_bench') {
+      this.parkLivingWorld.update(elapsedSec);
+      this.pbrLibrary.setLivingPlayfieldMode('park_bench', elapsedSec);
+    } else if (this.activeWorldId && this.indoorLivingWorld.isActiveFor(this.activeWorldId)) {
+      this.indoorLivingWorld.update(elapsedSec);
+      this.pbrLibrary.setLivingPlayfieldMode(this.activeWorldId, elapsedSec);
+    } else if (this.activeWorldId) {
+      this.pbrLibrary.setLivingPlayfieldMode(this.activeWorldId, elapsedSec);
+    }
 
     if (this.particles.visible) {
       const posAttr = this.particles.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2051,10 +3865,14 @@ export class WorldTableStageController {
   }
 
   public dispose(): void {
+    this.disposed = true;
+    this.setWorldSeq += 1;
     if (this.tableModelRoot) {
       this.pbrLibrary.unbindMaterials(this.tableModelRoot);
       this.disposeObjectTree(this.tableModelRoot);
     }
+    this.parkLivingWorld.dispose();
+    this.indoorLivingWorld.dispose();
     this.disposeRoomArchChildren();
     this.archPrimaryMat.dispose();
     this.archMetalMat.dispose();
@@ -2065,7 +3883,9 @@ export class WorldTableStageController {
     (this.tableAmbianceMesh.material as THREE.Material).dispose();
     this.tableSteamMesh.geometry.dispose();
     (this.tableSteamMesh.material as THREE.Material).dispose();
-    this.floorMesh.geometry.dispose();
+    this.indoorFloorGeom.dispose();
+    this.parkFloorGeom.dispose();
+    this.livingIndoorFloorGeom.dispose();
     (this.floorMesh.material as THREE.Material).dispose();
     this.rugMesh.geometry.dispose();
     (this.rugMesh.material as THREE.Material).dispose();
@@ -2073,6 +3893,7 @@ export class WorldTableStageController {
     (this.contactAoMesh.material as THREE.Material).dispose();
     this.beamMesh.geometry.dispose();
     (this.beamMesh.material as THREE.Material).dispose();
+    this.beamTexture.dispose();
     this.particles.geometry.dispose();
     (this.particles.material as THREE.Material).dispose();
     this.moteTexture.dispose();

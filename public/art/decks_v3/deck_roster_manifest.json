@@ -1,0 +1,387 @@
+{
+  "schemaVersion": "3.0.0",
+  "deckCount": 10,
+  "totalSizeMB": 31.47,
+  "decks": [
+    {
+      "id": "vegas_jumbo_1974",
+      "index": 1,
+      "name": "Vegas Strip Jumbo '74",
+      "tagline": "True Casino JUMBO Index + Full-Bleed Borderless Crimson Bee Diamond Back.",
+      "indexStyle": "jumbo_casino",
+      "borderlessBack": true,
+      "stockBg": "#F9F4E6",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "casino_air_cushion",
+      "suitInks": {
+        "spades": "#121316",
+        "hearts": "#C91622",
+        "diamonds": "#C91622",
+        "clubs": "#121316"
+      },
+      "fourColorInks": {
+        "spades": "#121316",
+        "hearts": "#C91622",
+        "diamonds": "#1054BA",
+        "clubs": "#117D42"
+      },
+      "atlas": {
+        "path": "art/decks_v3/vegas_jumbo_1974/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 1585.6
+      }
+    },
+    {
+      "id": "pulp_comic_1962",
+      "index": 2,
+      "name": "1962 Golden-Age Pulp Comic",
+      "tagline": "Sun-aged yellow newsprint, thick black ink panels, Ben-Day halftone dots & pop-art courts.",
+      "indexStyle": "comic_burst",
+      "borderlessBack": true,
+      "stockBg": "#F6E7BC",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "newsprint_halftone",
+      "suitInks": {
+        "spades": "#111111",
+        "hearts": "#E31E24",
+        "diamonds": "#E31E24",
+        "clubs": "#111111"
+      },
+      "fourColorInks": {
+        "spades": "#111111",
+        "hearts": "#E31E24",
+        "diamonds": "#0077CC",
+        "clubs": "#008F4C"
+      },
+      "atlas": {
+        "path": "art/decks_v3/pulp_comic_1962/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 4615.3
+      }
+    },
+    {
+      "id": "sailor_tattoo_flash",
+      "index": 3,
+      "name": "1950s Sailor Tattoo Flash",
+      "tagline": "Aged flash-sheet buff parchment, heavy black needle outlines, crimson roses & daggers.",
+      "indexStyle": "tattoo_banner",
+      "borderlessBack": false,
+      "stockBg": "#EEDCB8",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "aged_tattoo_flash",
+      "suitInks": {
+        "spades": "#161412",
+        "hearts": "#BD1E24",
+        "diamonds": "#BD1E24",
+        "clubs": "#161412"
+      },
+      "fourColorInks": {
+        "spades": "#161412",
+        "hearts": "#BD1E24",
+        "diamonds": "#1A528A",
+        "clubs": "#1A6B40"
+      },
+      "atlas": {
+        "path": "art/decks_v3/sailor_tattoo_flash/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 3120.0
+      }
+    },
+    {
+      "id": "shibuya_arcade_1989",
+      "index": 4,
+      "name": "Shibuya 1989 Synth-Arcade",
+      "tagline": "Midnight-violet CRT phosphor screen with 4-Color Electric Neon Suits & Arcade Jumbo Index.",
+      "indexStyle": "arcade_jumbo_neon",
+      "borderlessBack": true,
+      "stockBg": "#120D24",
+      "darkMode": true,
+      "fourColorNative": true,
+      "printShader": "crt_phosphor_neon",
+      "suitInks": {
+        "spades": "#3DF5FF",
+        "hearts": "#FF3D9A",
+        "diamonds": "#FFA42E",
+        "clubs": "#4EFF8C"
+      },
+      "fourColorInks": {
+        "spades": "#3DF5FF",
+        "hearts": "#FF3D9A",
+        "diamonds": "#FFA42E",
+        "clubs": "#4EFF8C"
+      },
+      "atlas": {
+        "path": "art/decks_v3/shibuya_arcade_1989/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 1689.6
+      }
+    },
+    {
+      "id": "oaxaca_loteria_folk",
+      "index": 5,
+      "name": "Oaxaca Loteria Woodcut",
+      "tagline": "Terracotta-cream folk print, hand-carved woodcut pips, Talavera mosaic & Calavera courts.",
+      "indexStyle": "loteria_folk_banner",
+      "borderlessBack": false,
+      "stockBg": "#F8EAD0",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "linocut_folk_paper",
+      "suitInks": {
+        "spades": "#1A2456",
+        "hearts": "#D4264E",
+        "diamonds": "#D4264E",
+        "clubs": "#1A2456"
+      },
+      "fourColorInks": {
+        "spades": "#1A2456",
+        "hearts": "#D4264E",
+        "diamonds": "#008791",
+        "clubs": "#1E7A44"
+      },
+      "atlas": {
+        "path": "art/decks_v3/oaxaca_loteria_folk/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 2706.5
+      }
+    },
+    {
+      "id": "edo_ukiyoe_woodblock",
+      "index": 6,
+      "name": "Edo Ukiyo-e Woodblock",
+      "tagline": "Carved cedar woodgrain mulberry paper, Prussian blue waves, vermilion hanko & Kabuki courts.",
+      "indexStyle": "ukiyoe_brush",
+      "borderlessBack": false,
+      "stockBg": "#F1E6CE",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "cedar_woodblock",
+      "suitInks": {
+        "spades": "#163557",
+        "hearts": "#C73422",
+        "diamonds": "#C73422",
+        "clubs": "#163557"
+      },
+      "fourColorInks": {
+        "spades": "#163557",
+        "hearts": "#C73422",
+        "diamonds": "#25679E",
+        "clubs": "#246949"
+      },
+      "atlas": {
+        "path": "art/decks_v3/edo_ukiyoe_woodblock/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 1786.9
+      }
+    },
+    {
+      "id": "cyanotype_blueprint_1958",
+      "index": 7,
+      "name": "1958 Cyanotype Blueprint",
+      "tagline": "Deep Prussian blueprint blue stock, chalk-white technical CAD ink, red revision pen & Stencil Jumbo.",
+      "indexStyle": "blueprint_stencil_jumbo",
+      "borderlessBack": true,
+      "stockBg": "#0E3A69",
+      "darkMode": true,
+      "fourColorNative": false,
+      "printShader": "cyanotype_blueprint",
+      "suitInks": {
+        "spades": "#F4FAFF",
+        "hearts": "#FF9E8C",
+        "diamonds": "#FF9E8C",
+        "clubs": "#F4FAFF"
+      },
+      "fourColorInks": {
+        "spades": "#F4FAFF",
+        "hearts": "#FF9E8C",
+        "diamonds": "#FFE066",
+        "clubs": "#72F2A8"
+      },
+      "atlas": {
+        "path": "art/decks_v3/cyanotype_blueprint_1958/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 7183.7
+      }
+    },
+    {
+      "id": "risograph_garden_1972",
+      "index": 8,
+      "name": "1972 Risograph Folk Garden",
+      "tagline": "Playful Marimekko & Charley Harper screenprint: coral, forest teal & mustard with Bold Modernist Jumbo.",
+      "indexStyle": "scandi_modern_jumbo",
+      "borderlessBack": true,
+      "stockBg": "#FAF6ED",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "risograph_overprint",
+      "suitInks": {
+        "spades": "#124E52",
+        "hearts": "#F0464E",
+        "diamonds": "#F0464E",
+        "clubs": "#124E52"
+      },
+      "fourColorInks": {
+        "spades": "#124E52",
+        "hearts": "#F0464E",
+        "diamonds": "#E89F17",
+        "clubs": "#1C7C54"
+      },
+      "atlas": {
+        "path": "art/decks_v3/risograph_garden_1972/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 3231.8
+      }
+    },
+    {
+      "id": "mucha_nouveau_1898",
+      "index": 9,
+      "name": "1898 Mucha Art Nouveau",
+      "tagline": "Pastel sage-mint & blush-peach lithograph with organic flowing whiplash arches & pastel portraits.",
+      "indexStyle": "nouveau_organic",
+      "borderlessBack": false,
+      "stockBg": "#EDF0E4",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "stone_lithograph",
+      "suitInks": {
+        "spades": "#2E3B33",
+        "hearts": "#B5404E",
+        "diamonds": "#B5404E",
+        "clubs": "#2E3B33"
+      },
+      "fourColorInks": {
+        "spades": "#2E3B33",
+        "hearts": "#B5404E",
+        "diamonds": "#3B668C",
+        "clubs": "#2E7052"
+      },
+      "atlas": {
+        "path": "art/decks_v3/mucha_nouveau_1898/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 3311.6
+      }
+    },
+    {
+      "id": "house_of_ten_cast",
+      "index": 10,
+      "name": "House of Ten \u2014 Cast Edition",
+      "tagline": "Starring our 10 hand-sculpted stop-motion animal rivals with storybook parlor pips & bespoke cast back.",
+      "indexStyle": "storybook_jumbo",
+      "borderlessBack": false,
+      "stockBg": "#F6EFE0",
+      "darkMode": false,
+      "fourColorNative": false,
+      "printShader": "storybook_cotton",
+      "suitInks": {
+        "spades": "#221B17",
+        "hearts": "#B8212C",
+        "diamonds": "#B8212C",
+        "clubs": "#221B17"
+      },
+      "fourColorInks": {
+        "spades": "#221B17",
+        "hearts": "#B8212C",
+        "diamonds": "#1A549E",
+        "clubs": "#1D7044"
+      },
+      "atlas": {
+        "path": "art/decks_v3/house_of_ten_cast/atlas_52.webp",
+        "width": 2048,
+        "height": 2520,
+        "cols": 8,
+        "rows": 7,
+        "backCell": 52
+      },
+      "qa": {
+        "backRot180Pct": 0.0,
+        "outerCornerMaxAlpha": 0,
+        "bottomPipsInverted180": true,
+        "totalSizeKB": 2996.4
+      }
+    }
+  ]
+}
