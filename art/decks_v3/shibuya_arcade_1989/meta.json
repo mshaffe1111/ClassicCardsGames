@@ -1,0 +1,38 @@
+{
+  "id": "shibuya_arcade_1989",
+  "index": 4,
+  "name": "Shibuya 1989 Synth-Arcade",
+  "tagline": "Midnight-violet CRT phosphor screen with 4-Color Electric Neon Suits & Arcade Jumbo Index.",
+  "indexStyle": "arcade_jumbo_neon",
+  "borderlessBack": true,
+  "stockBg": "#120D24",
+  "darkMode": true,
+  "fourColorNative": true,
+  "printShader": "crt_phosphor_neon",
+  "suitInks": {
+    "spades": "#3DF5FF",
+    "hearts": "#FF3D9A",
+    "diamonds": "#FFA42E",
+    "clubs": "#4EFF8C"
+  },
+  "fourColorInks": {
+    "spades": "#3DF5FF",
+    "hearts": "#FF3D9A",
+    "diamonds": "#FFA42E",
+    "clubs": "#4EFF8C"
+  },
+  "atlas": {
+    "path": "art/decks_v3/shibuya_arcade_1989/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 1689.6
+  }
+}

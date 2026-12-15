@@ -1,0 +1,38 @@
+{
+  "id": "risograph_garden_1972",
+  "index": 8,
+  "name": "1972 Risograph Folk Garden",
+  "tagline": "Playful Marimekko & Charley Harper screenprint: coral, forest teal & mustard with Bold Modernist Jumbo.",
+  "indexStyle": "scandi_modern_jumbo",
+  "borderlessBack": true,
+  "stockBg": "#FAF6ED",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "risograph_overprint",
+  "suitInks": {
+    "spades": "#124E52",
+    "hearts": "#F0464E",
+    "diamonds": "#F0464E",
+    "clubs": "#124E52"
+  },
+  "fourColorInks": {
+    "spades": "#124E52",
+    "hearts": "#F0464E",
+    "diamonds": "#E89F17",
+    "clubs": "#1C7C54"
+  },
+  "atlas": {
+    "path": "art/decks_v3/risograph_garden_1972/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 3231.8
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "id": "sailor_tattoo_flash",
+  "index": 3,
+  "name": "1950s Sailor Tattoo Flash",
+  "tagline": "Aged flash-sheet buff parchment, heavy black needle outlines, crimson roses & daggers.",
+  "indexStyle": "tattoo_banner",
+  "borderlessBack": false,
+  "stockBg": "#EEDCB8",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "aged_tattoo_flash",
+  "suitInks": {
+    "spades": "#161412",
+    "hearts": "#BD1E24",
+    "diamonds": "#BD1E24",
+    "clubs": "#161412"
+  },
+  "fourColorInks": {
+    "spades": "#161412",
+    "hearts": "#BD1E24",
+    "diamonds": "#1A528A",
+    "clubs": "#1A6B40"
+  },
+  "atlas": {
+    "path": "art/decks_v3/sailor_tattoo_flash/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 3120.0
+  }
+}

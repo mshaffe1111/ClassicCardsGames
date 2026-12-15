@@ -1,0 +1,38 @@
+{
+  "id": "house_of_ten_cast",
+  "index": 10,
+  "name": "House of Ten \u2014 Cast Edition",
+  "tagline": "Starring our 10 hand-sculpted stop-motion animal rivals with storybook parlor pips & bespoke cast back.",
+  "indexStyle": "storybook_jumbo",
+  "borderlessBack": false,
+  "stockBg": "#F6EFE0",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "storybook_cotton",
+  "suitInks": {
+    "spades": "#221B17",
+    "hearts": "#B8212C",
+    "diamonds": "#B8212C",
+    "clubs": "#221B17"
+  },
+  "fourColorInks": {
+    "spades": "#221B17",
+    "hearts": "#B8212C",
+    "diamonds": "#1A549E",
+    "clubs": "#1D7044"
+  },
+  "atlas": {
+    "path": "art/decks_v3/house_of_ten_cast/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 2996.4
+  }
+}

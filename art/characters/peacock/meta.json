@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 3,
+  "id": "peacock",
+  "mascotId": "peacock",
+  "displayName": "Beau",
+  "title": "The Vain Showboat",
+  "species": "Indian Peacock",
+  "badge": "Showboat",
+  "status": "game_ready",
+  "homeWorldId": "velvet_club",
+  "accentColor": "#1A6B8A",
+  "primaryTell": "glint_pulse",
+  "files": {
+    "northBase": "./art/characters/peacock/north_base.webp",
+    "northGripCap": "./art/characters/peacock/north_grip_cap.webp",
+    "westSeat": "./art/characters/peacock/west_3q.webp",
+    "westGripCap": "./art/characters/peacock/west_grip_cap.webp",
+    "westBlinkEyes": "./art/characters/peacock/west_3q_blink_eyes.webp",
+    "exprCoreAtlas": "./art/characters/peacock/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/peacock/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/peacock/actions_core_2x2.webp",
+    "avatar": "./art/characters/peacock/avatar.webp"
+  },
+  "westBlinkRect": [
+    0.4349,
+    0.15538,
+    0.19792,
+    0.06424
+  ],
+  "westGripUv": [
+    0.708,
+    0.448
+  ],
+  "westFeetUv": [
+    0.656,
+    0.968,
+    0.835,
+    0.931
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "id": "oaxaca_loteria_folk",
+  "index": 5,
+  "name": "Oaxaca Loteria Woodcut",
+  "tagline": "Terracotta-cream folk print, hand-carved woodcut pips, Talavera mosaic & Calavera courts.",
+  "indexStyle": "loteria_folk_banner",
+  "borderlessBack": false,
+  "stockBg": "#F8EAD0",
+  "darkMode": false,
+  "fourColorNative": false,
+  "printShader": "linocut_folk_paper",
+  "suitInks": {
+    "spades": "#1A2456",
+    "hearts": "#D4264E",
+    "diamonds": "#D4264E",
+    "clubs": "#1A2456"
+  },
+  "fourColorInks": {
+    "spades": "#1A2456",
+    "hearts": "#D4264E",
+    "diamonds": "#008791",
+    "clubs": "#1E7A44"
+  },
+  "atlas": {
+    "path": "art/decks_v3/oaxaca_loteria_folk/atlas_52.webp",
+    "width": 2048,
+    "height": 2520,
+    "cols": 8,
+    "rows": 7,
+    "backCell": 52
+  },
+  "qa": {
+    "backRot180Pct": 0.0,
+    "outerCornerMaxAlpha": 0,
+    "bottomPipsInverted180": true,
+    "totalSizeKB": 2706.5
+  }
+}

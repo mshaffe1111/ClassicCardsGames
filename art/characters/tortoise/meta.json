@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 3,
+  "id": "tortoise",
+  "mascotId": "aldous",
+  "displayName": "Shelldon",
+  "title": "The Iron Rock",
+  "species": "Galapagos Tortoise",
+  "badge": "Cautious",
+  "status": "game_ready",
+  "homeWorldId": "aquarium_slate",
+  "accentColor": "#5B7542",
+  "primaryTell": "glint_pulse",
+  "files": {
+    "northBase": "./art/characters/tortoise/north_base.webp",
+    "northGripCap": "./art/characters/tortoise/north_grip_cap.webp",
+    "westSeat": "./art/characters/tortoise/west_3q.webp",
+    "westGripCap": "./art/characters/tortoise/west_grip_cap.webp",
+    "westBlinkEyes": "./art/characters/tortoise/west_3q_blink_eyes.webp",
+    "exprCoreAtlas": "./art/characters/tortoise/expr_core_2x2.webp",
+    "exprReactAtlas": "./art/characters/tortoise/expr_react_2x2.webp",
+    "actionsCoreAtlas": "./art/characters/tortoise/actions_core_2x2.webp",
+    "avatar": "./art/characters/tortoise/avatar.webp"
+  },
+  "westBlinkRect": [
+    0.54688,
+    0.09028,
+    0.25391,
+    0.07726
+  ],
+  "westGripUv": [
+    0.762,
+    0.436
+  ],
+  "westFeetUv": [
+    0.523,
+    0.967,
+    0.822,
+    0.918
+  ]
+}
