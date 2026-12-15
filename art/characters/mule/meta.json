@@ -19,7 +19,8 @@
     "exprCoreAtlas": "./art/characters/mule/expr_core_2x2.webp",
     "exprReactAtlas": "./art/characters/mule/expr_react_2x2.webp",
     "actionsCoreAtlas": "./art/characters/mule/actions_core_2x2.webp",
-    "avatar": "./art/characters/mule/avatar.webp"
+    "avatar": "./art/characters/mule/avatar.webp",
+    "actionsDramaAtlas": "actions_drama_2x2.webp"
   },
   "westBlinkRect": [
     0.41016,
@@ -36,5 +37,57 @@
     0.964,
     0.762,
     0.922
-  ]
+  ],
+  "atlases": {
+    "actions": {
+      "poker_bet": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 0,
+        "uvRect": [
+          0.0,
+          0.0,
+          0.5,
+          0.5
+        ]
+      },
+      "poker_fold": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 0,
+        "uvRect": [
+          0.5,
+          0.0,
+          1.0,
+          0.5
+        ]
+      },
+      "tense_clutch": {
+        "sheet": "actions_drama",
+        "col": 0,
+        "row": 1,
+        "uvRect": [
+          0.0,
+          0.5,
+          0.5,
+          1.0
+        ]
+      },
+      "win_cheer": {
+        "sheet": "actions_drama",
+        "col": 1,
+        "row": 1,
+        "uvRect": [
+          0.5,
+          0.5,
+          1.0,
+          1.0
+        ]
+      }
+    }
+  },
+  "fileBytes": {
+    "actions_drama_2x2.webp": 259052
+  },
+  "bundleSizeKb": 1656.1
 }
