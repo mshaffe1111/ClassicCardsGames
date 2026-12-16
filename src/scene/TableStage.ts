@@ -50,6 +50,7 @@ import {
   normalizeDirectorShotRequest,
   normalizePokerSeatKey,
   resolveDirectorBeatPlan,
+  type DecisionBeatLensSpec,
   type DirectorActionKey,
   type DirectorAtmosphereMood,
   type DirectorExpressionKey,
@@ -253,6 +254,17 @@ export interface TableStage {
   };
   getBackdropState(): { url: string; isFallback: boolean };
   getDirectorApi(): DirectorVisualApi;
+  setDecisionBeatLensOffset?(
+    specOrFovDeltaDeg: DecisionBeatLensSpec | number | null,
+    hoverYawRad?: number,
+    breathingScale?: number,
+  ): void;
+  getDecisionBeatLensState?(): {
+    fovDeltaDeg: number;
+    hoverYawRad: number;
+    breathingScale: number;
+    heatIntensity01: number;
+  };
   triggerRiffleShuffleCut(durationMs?: number): void;
   setHoleCardSqueeze(cardId: string, amount01: number): void;
   clearHoleCardSqueezes(): void;
@@ -655,9 +667,17 @@ export function solveCameraPose(
     };
   }
   // BUG-058: Near-square / narrow tablet aspect ratios (0.85..1.22, e.g. 768x860):
-  // Tight rail-edge Hero framing matching Portrait elegance: ZERO bottom pedestal-leg void, ZERO half-cropped side hands,
-  // full headroom for North rival & generous center felt above the 13-card Hearts hand!
-  if (aspect >= 0.85 && aspect < 1.22) {
+  // For narrow near-square (< 0.98, e.g. 768x860), tighten naturally to fov 42 / z 1.07 so side card-fan edge slivers
+  // stay cleanly off-screen until the camera pans on rival turns, with ZERO pedestal legs & crisp North headroom!
+  if (aspect >= 0.85 && aspect < 0.98) {
+    return {
+      fov: 42,
+      position: new THREE.Vector3(0, 0.84, 1.07),
+      target: new THREE.Vector3(0, 0.110, -0.18),
+      viewOffsetPx: 0,
+    };
+  }
+  if (aspect >= 0.98 && aspect < 1.22) {
     return {
       fov: 44,
       position: new THREE.Vector3(-0.06, 0.86, 1.12),
@@ -873,7 +893,13 @@ export function solveDirectorPresetOptics(params: {
     | 'rail_right'
     | 'table_showcase_overhead'
     | 'cross_table_cam'
-    | 'classic_seated';
+    | 'classic_seated'
+    | 'player_ots'
+    | 'side_duel_angle'
+    | 'rival_pan_iso'
+    | 'overhead_set_showcase'
+    | 'master_establishing'
+    | 'split_screen_duel';
   width: number;
   height: number;
   worldId?: WorldId;
@@ -889,9 +915,285 @@ export function solveDirectorPresetOptics(params: {
     return THREE.MathUtils.radToDeg(Math.atan2(pos.y - tgt.y, horiz));
   };
 
+  if (params.preset === 'player_ots') {
+    // CAM 2B — Over-The-Shoulder Player Turn: distinct diagonal behind-shoulder angle looking past your raised hand
+    // across the warm glowing lamp, felt & all rivals (zero ear-crop / zero West-rival crop, 100% raycast-clickable!).
+    const sideSign =
+      typeof params.requestedYawRad === 'number' && params.requestedYawRad > 0.02 ? 1 : -1;
+    if (viewportClass === 'portrait') {
+      const position = new THREE.Vector3(sideSign * 0.28, 0.74, 1.08);
+      const target = new THREE.Vector3(0.0, 0.155, -0.16);
+      return {
+        preset: 'player_ots',
+        viewportClass,
+        fov: 46,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(sideSign * 0.30, 0.66, 1.12);
+      const target = new THREE.Vector3(0.0, 0.145, -0.15);
+      return {
+        preset: 'player_ots',
+        viewportClass,
+        fov: 41,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(sideSign * 0.28, 0.72, 1.20);
+    const target = new THREE.Vector3(0.0, 0.135, -0.15);
+    return {
+      preset: 'player_ots',
+      viewportClass,
+      fov: 41,
+      position,
+      target,
+      viewOffsetPx: 10,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'side_duel_angle') {
+    // CAM 5 — Side / Low 3/4 Diagonal Rail Cam (+-26..30 deg volumetric angle strictly inside 2.5D safe cone!):
+    // Dramatically frames BOTH sides of a duel across lamp, felt & mahogany bookcase while keeping rival ears 100% unclipped!
+    const sideSign =
+      typeof params.requestedYawRad === 'number' && params.requestedYawRad < -0.02 ? -1 : 1;
+    if (viewportClass === 'portrait') {
+      const position = new THREE.Vector3(sideSign * 0.48, 0.68, 1.12);
+      const target = new THREE.Vector3(0.0, 0.16, -0.18);
+      return {
+        preset: 'side_duel_angle',
+        viewportClass,
+        fov: 45,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(sideSign * 0.56, 0.64, 1.12);
+      const target = new THREE.Vector3(0.0, 0.145, -0.16);
+      return {
+        preset: 'side_duel_angle',
+        viewportClass,
+        fov: 40,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(sideSign * 0.58, 0.66, 1.16);
+    const target = new THREE.Vector3(0.0, 0.13, -0.16);
+    return {
+      preset: 'side_duel_angle',
+      viewportClass,
+      fov: 39,
+      position,
+      target,
+      viewOffsetPx: 8,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'rival_pan_iso') {
+    // CAM 3 — Active Rival Pan / Telephoto ISO (slightly elevated downward sightline -> ZERO bare ceiling wedge,
+    // tight telephoto framing showcasing Living Card-Studying Gaze against rich mahogany/skyline/bar!).
+    const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
+    const isSideSeat = compass === 'west' || compass === 'east';
+    const sideSign = compass === 'west' ? -1 : 1;
+    const anchorX = params.matchedAnchor?.eyeWorldPos[0] ?? (isSideSeat ? sideSign * 0.66 : 0.0);
+    const anchorY = params.matchedAnchor?.eyeWorldPos[1] ?? (isSideSeat ? 0.34 : 0.38);
+    const anchorZ = params.matchedAnchor?.eyeWorldPos[2] ?? (isSideSeat ? -0.12 : -0.44);
+    if (viewportClass === 'portrait') {
+      const position = isSideSeat
+        ? new THREE.Vector3(-sideSign * 0.36, 0.66, 1.06)
+        : new THREE.Vector3(0.44, 0.66, 1.08);
+      const target = isSideSeat
+        ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - 0.12), anchorZ)
+        : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - 0.12), anchorZ);
+      return {
+        preset: 'rival_pan_iso',
+        viewportClass,
+        fov: isSideSeat ? 36 : 35,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = isSideSeat
+        ? new THREE.Vector3(-sideSign * 0.38, 0.66, 1.06)
+        : new THREE.Vector3(0.46, 0.64, 1.08);
+      const target = isSideSeat
+        ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - 0.12), anchorZ)
+        : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - 0.12), anchorZ);
+      return {
+        preset: 'rival_pan_iso',
+        viewportClass,
+        fov: isSideSeat ? 30 : 29,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = isSideSeat
+      ? new THREE.Vector3(-sideSign * 0.40, 0.68, 1.10)
+      : new THREE.Vector3(0.48, 0.66, 1.12);
+    const target = isSideSeat
+      ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.21, anchorY - 0.12), anchorZ)
+      : new THREE.Vector3(anchorX, Math.max(0.22, anchorY - 0.12), anchorZ);
+    return {
+      preset: 'rival_pan_iso',
+      viewportClass,
+      fov: isSideSeat ? 29 : 28,
+      position,
+      target,
+      viewOffsetPx: 0,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'overhead_set_showcase') {
+    // CAM 4 — Automatic Overhead Set / Pair / Book / Meld / War Clash Showcase:
+    // Portrait (~44.5 deg elevated high-3/4 broadcast jib, strictly < 58 deg fade) gives full >= 60px headroom above
+    // North rival's hair tuft/ears while spotlighting the entire tabletop & laid-down sets/books/melds cleanly!
+    if (viewportClass === 'portrait') {
+      const position = new THREE.Vector3(-0.04, 1.24, 1.08);
+      const target = new THREE.Vector3(0.0, 0.04, -0.14);
+      return {
+        preset: 'overhead_set_showcase',
+        viewportClass,
+        fov: 49,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(-0.06, 1.06, 1.06);
+      const target = new THREE.Vector3(0.0, 0.13, -0.13);
+      return {
+        preset: 'overhead_set_showcase',
+        viewportClass,
+        fov: 44,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(-0.08, 1.14, 0.94);
+    const target = new THREE.Vector3(0.0, 0.03, -0.07);
+    return {
+      preset: 'overhead_set_showcase',
+      viewportClass,
+      fov: 42,
+      position,
+      target,
+      viewOffsetPx: 10,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'master_establishing' || params.preset === 'split_screen_duel') {
+    // CAM 1 — High Corner Jib Master (and fallback primary pose for split_screen_duel):
+    if (viewportClass === 'portrait') {
+      const position = new THREE.Vector3(-0.58, 1.22, 1.54);
+      const target = new THREE.Vector3(0.04, 0.10, -0.14);
+      return {
+        preset: params.preset,
+        viewportClass,
+        fov: 47,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(-0.66, 1.16, 1.58);
+      const target = new THREE.Vector3(0.04, 0.15, -0.14);
+      return {
+        preset: params.preset,
+        viewportClass,
+        fov: 44,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(-0.70, 1.18, 1.62);
+    const target = new THREE.Vector3(0.04, 0.12, -0.14);
+    return {
+      preset: params.preset,
+      viewportClass,
+      fov: 43,
+      position,
+      target,
+      viewOffsetPx: 10,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
   if (params.preset === 'rail_left' || params.preset === 'rail_right') {
-    // 3/4 Diagonal Side-Rail Broadcast Cam: low cinematic diagonal sweep past the glowing lamp/teacup across felt!
-    // Orients smoothly toward focusSeatOrId / matchedAnchor (West, North, East) so motivated WSOP rail cuts frame the active rival cleanly!
+    // Bold 30-Degree Diagonal Side-Rail Broadcast Cam (replaces timid 24cm Classic clone with true diagonal TV rail angle!):
     const sideSign = params.preset === 'rail_left' ? -1 : 1;
     const focusCompass = params.focusSeatOrId || params.matchedAnchor
       ? resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor)
@@ -912,17 +1214,17 @@ export function solveDirectorPresetOptics(params: {
           : -0.14;
     if (viewportClass === 'portrait') {
       const targetX = focusCompass
-        ? THREE.MathUtils.clamp(anchorBiasX * 0.48, -0.28, 0.28)
-        : -sideSign * 0.04;
+        ? THREE.MathUtils.clamp(anchorBiasX * 0.58, -0.36, 0.36)
+        : -sideSign * 0.06;
       const targetZ = focusCompass
-        ? THREE.MathUtils.clamp(anchorBiasZ * 0.45 - 0.08, -0.24, -0.06)
-        : -0.14;
-      const position = new THREE.Vector3(sideSign * 0.24, 0.75, 1.09);
-      const target = new THREE.Vector3(targetX, 0.145, targetZ);
+        ? THREE.MathUtils.clamp(anchorBiasZ * 0.55 - 0.08, -0.28, -0.06)
+        : -0.15;
+      const position = new THREE.Vector3(sideSign * 0.56, 0.64, 1.10);
+      const target = new THREE.Vector3(targetX, 0.15, targetZ);
       return {
         preset: params.preset,
         viewportClass,
-        fov: 45,
+        fov: 44,
         position,
         target,
         viewOffsetPx: 0,
@@ -934,17 +1236,17 @@ export function solveDirectorPresetOptics(params: {
     }
     if (viewportClass === 'mobile_landscape') {
       const targetX = focusCompass
-        ? THREE.MathUtils.clamp(anchorBiasX * 0.38, -0.24, 0.24)
-        : -sideSign * 0.05;
+        ? THREE.MathUtils.clamp(anchorBiasX * 0.45, -0.28, 0.28)
+        : -sideSign * 0.06;
       const targetZ = focusCompass
-        ? THREE.MathUtils.clamp(anchorBiasZ * 0.35 - 0.08, -0.22, -0.08)
+        ? THREE.MathUtils.clamp(anchorBiasZ * 0.40 - 0.08, -0.24, -0.08)
         : -0.14;
-      const position = new THREE.Vector3(sideSign * 0.40, 0.76, 1.34);
-      const target = new THREE.Vector3(targetX, 0.18, targetZ);
+      const position = new THREE.Vector3(sideSign * 0.66, 0.66, 1.24);
+      const target = new THREE.Vector3(targetX, 0.19, targetZ);
       return {
         preset: params.preset,
         viewportClass,
-        fov: 46,
+        fov: 42,
         position,
         target,
         viewOffsetPx: 4,
@@ -955,17 +1257,17 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     const targetX = focusCompass
-      ? THREE.MathUtils.clamp(anchorBiasX * 0.40, -0.26, 0.26)
+      ? THREE.MathUtils.clamp(anchorBiasX * 0.45, -0.28, 0.28)
       : -sideSign * 0.06;
-    const position = new THREE.Vector3(sideSign * 0.46, 0.76, 1.32);
-    const target = new THREE.Vector3(targetX, 0.14, -0.14);
+    const position = new THREE.Vector3(sideSign * 0.68, 0.66, 1.24);
+    const target = new THREE.Vector3(targetX, 0.15, -0.14);
     return {
       preset: params.preset,
       viewportClass,
-      fov: 43,
+      fov: 41,
       position,
       target,
-      viewOffsetPx: 12,
+      viewOffsetPx: 10,
       zoomFactor: 1.0,
       clampedYawRad: 0,
       lateralTruckX: 0,
@@ -1584,6 +1886,8 @@ export class ParlorTableStage implements TableStage {
     activePreset: null,
     isDirectorOwned: false,
     focusSeatOrId: null,
+    splitMode: 'rival_vs_felt',
+    secondaryFocusSeatOrId: null,
     yawOffsetRad: 0,
     pitchOffsetRad: 0,
     zoomFactor: 1.0,
@@ -1591,6 +1895,9 @@ export class ParlorTableStage implements TableStage {
     holdUntilMs: 0,
   };
   private directorBlendMs = 420;
+  private lastShotWasHardCut = false;
+  private readonly splitCamPrimary = new THREE.PerspectiveCamera(32, 1, 0.05, 80);
+  private readonly splitCamSecondary = new THREE.PerspectiveCamera(40, 1, 0.05, 80);
   private directorFovOverride: number | null = null;
   private directorHasCustomYaw = false;
   private directorHasCustomPitch = false;
@@ -1599,6 +1906,15 @@ export class ParlorTableStage implements TableStage {
   private tableCamLocked = false;
   private rivalTurnHandDipActive = false;
   private steadicamEnabled = true;
+  // Broadcast Wave-2/3 Living Decision-Beat Lens (heat-coupled FOV tighten, Steadicam breathing scale, Old Maid hover yaw & table pool focus)
+  private targetDecisionFovDeltaDeg = 0;
+  private targetDecisionHoverYawRad = 0;
+  private targetDecisionBreathingScale = 1.0;
+  private targetDecisionHeat01 = 0;
+  private curDecisionFovDeltaDeg = 0;
+  private curDecisionHoverYawRad = 0;
+  private curDecisionBreathingScale = 1.0;
+  private curDecisionHeat01 = 0;
   private cameraMicroJolt: {
     startedAtMs: number;
     durationMs: number;
@@ -1767,6 +2083,8 @@ export class ParlorTableStage implements TableStage {
     this.setFourColorSuits = this.setFourColorSuits.bind(this);
     this.setHandVisible = this.setHandVisible.bind(this);
     this.setXRayTableSnapshot = this.setXRayTableSnapshot.bind(this);
+    this.setDecisionBeatLensOffset = this.setDecisionBeatLensOffset.bind(this);
+    this.getDecisionBeatLensState = this.getDecisionBeatLensState.bind(this);
   }
 
   public async init(
@@ -2923,15 +3241,32 @@ export class ParlorTableStage implements TableStage {
     const h = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
     const isPortrait = w / h < 0.85;
     const isDesktop = !isPortrait && h > 500;
+    const isMobileLand = !isPortrait && h <= 500;
     const isEyesOverCardsPortrait =
       isPortrait &&
       this.directorShot.isDirectorOwned &&
       this.directorShot.activePreset === 'eyes_over_cards';
+    const isRivalPanIsoPortrait =
+      isPortrait &&
+      this.directorShot.isDirectorOwned &&
+      this.directorShot.activePreset === 'rival_pan_iso';
+    // BUG-063: On 844x390 Mobile Landscape during rival ISO/pan/side cams on non-human turns, dip foreground hand -48px
+    // so rival laid-down Books/Melds on Velvet/Park felt remain 100% unobstructed!
+    const isMobileLandRivalIso =
+      isMobileLand &&
+      (!this.lastVisualState?.isHumanTurn || this.directorShot.activePreset === 'rival_pan_iso') &&
+      this.directorShot.isDirectorOwned &&
+      (this.directorShot.activePreset === 'rival_pan_iso' ||
+        this.directorShot.activePreset === 'rail_left' ||
+        this.directorShot.activePreset === 'rail_right' ||
+        this.directorShot.activePreset === 'eyes_over_cards' ||
+        this.directorShot.activePreset === 'side_duel_angle');
     const isDesktopDollyWithCenter =
       isDesktop &&
       (this.rivalTurnHandDipActive ||
         (this.directorShot.isDirectorOwned &&
           (this.directorShot.activePreset === 'eyes_over_cards' ||
+            this.directorShot.activePreset === 'rival_pan_iso' ||
             this.directorShot.activePreset === 'whip_pan_chain')));
     const isOldMaidBlindPluck = Boolean(
       this.lastVisualState?.gameId === 'old_maid' &&
@@ -2948,15 +3283,19 @@ export class ParlorTableStage implements TableStage {
           : h <= 500
             ? -72
             : -42
-        : isEyesOverCardsPortrait
-          ? -16
-          : isDesktopDollyWithCenter
-            ? -54
-            : this.rivalTurnHandDipActive
-              ? isPortrait
-                ? -28
-                : -22
-              : 0;
+        : isMobileLandRivalIso
+          ? -48
+          : isRivalPanIsoPortrait
+            ? -40
+            : isEyesOverCardsPortrait
+              ? -16
+              : isDesktopDollyWithCenter
+                ? -54
+                : this.rivalTurnHandDipActive
+                  ? isPortrait
+                    ? -28
+                    : -22
+                  : 0;
     this.cardPool?.setForegroundHandDipPx(dipPx);
   }
 
@@ -2964,7 +3303,9 @@ export class ParlorTableStage implements TableStage {
     if (!this.partnerManager) return;
     const w = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
     const h = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
-    const isPortrait = w / h < 0.85;
+    const aspect = w / h;
+    const isPortrait = aspect < 0.85;
+    const isNarrowNearSquareTablet = aspect >= 0.85 && aspect < 0.98;
 
     if (this.isLobbyView || this.tableLayoutMode === 'poker_6max') {
       this.partnerManager.setLobbyMode(this.isLobbyView);
@@ -3004,14 +3345,19 @@ export class ParlorTableStage implements TableStage {
             : focusKey === 'north' || focusKey.includes('north')
               ? 'north'
               : null;
-      if (preset === 'eyes_over_cards') {
+      if (preset === 'split_screen_duel') {
+        // Keep ALL rivals visible during Dual-Viewport Split-Screen (supports both rival_vs_felt AND rival_vs_rival face-offs!)
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
+      } else if (preset === 'eyes_over_cards' || preset === 'rival_pan_iso') {
         // NEVER vanish seated side rivals (Cleo/Hector) on North/South center shots — ONLY hide the far off-screen flank
         // when explicitly focused on the opposite flank (`hide: 'west'` when focused East; `hide: 'east'` when focused West)!
-        if (isPortrait) {
+        if (isPortrait || isNarrowNearSquareTablet) {
           if (resolvedCompass === 'east') {
             this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
           } else if (resolvedCompass === 'west') {
             this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
+          } else if (isNarrowNearSquareTablet) {
+            this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
           } else {
             this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
           }
@@ -3019,10 +3365,16 @@ export class ParlorTableStage implements TableStage {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
         }
       } else if (preset === 'whip_pan_chain') {
-        if (isPortrait) {
+        if (isPortrait || isNarrowNearSquareTablet) {
           const hideSeat: 'west' | 'east' | null =
             resolvedCompass === 'west' ? 'east' : resolvedCompass === 'east' ? 'west' : null;
-          this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: hideSeat });
+          this.partnerManager.setDirectorSeatFilter(
+            hideSeat
+              ? { isolate: null, hide: hideSeat }
+              : isNarrowNearSquareTablet
+                ? { isolate: 'north', hide: null }
+                : { isolate: null, hide: null },
+          );
         } else {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
         }
@@ -3035,21 +3387,25 @@ export class ParlorTableStage implements TableStage {
             this.lastVisualState &&
               (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
           );
-        // BUG-033 / BUG-036: In Portrait completed-hand Showdown, isolate North rival cleanly so off-screen West/East
-        // side-seat claws/paws (Beau blue claw at x=0..6%, Sunny paw at x=94..100%) NEVER poke awkwardly into screen edges!
-        if (isCompletedPortraitShowdown) {
+        // BUG-033 / BUG-036 / Step 3 Tablet: In Portrait Showdowns OR centered near-square Tablet (aspect 0.85..0.98),
+        // isolate North rival cleanly so off-screen West/East claws/paws NEVER poke awkwardly into screen borders!
+        if (isCompletedPortraitShowdown || (isNarrowNearSquareTablet && !this.tableCamActive && preset !== 'table_cam')) {
           this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
         } else {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
         }
-      } else if (isPortrait && (preset === 'close_up_rival' || preset === 'dramatic_low')) {
+      } else if ((isPortrait || isNarrowNearSquareTablet) && (preset === 'close_up_rival' || preset === 'dramatic_low')) {
         if (resolvedCompass === 'east') {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
         } else if (resolvedCompass === 'west') {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
+        } else if (isNarrowNearSquareTablet) {
+          this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
         } else {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
         }
+      } else if (isNarrowNearSquareTablet) {
+        this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
       } else {
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
       }
@@ -3070,6 +3426,16 @@ export class ParlorTableStage implements TableStage {
       );
     if (isCompletedPortraitShowdown) {
       this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
+    } else if (isNarrowNearSquareTablet && rivalsList.length >= 2 && this.cameraMode !== 'topdown') {
+      // Step 3 Tablet (768x860, aspect 0.85..0.98): isolate North on centered shots so ZERO disembodied side-rival paws
+      // poke into the far left/right borders; reveal West/East seamlessly the moment they take focus or user thumb-drags!
+      if (this.activeFocusSeat === 'west') {
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
+      } else if (this.activeFocusSeat === 'east') {
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
+      } else {
+        this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
+      }
     } else if (isPortrait && rivalsList.length >= 2 && this.cameraMode !== 'topdown') {
       if (this.activeFocusSeat === 'west' && this.currentCamTarget.x <= 0.04) {
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
@@ -3156,6 +3522,75 @@ export class ParlorTableStage implements TableStage {
 
   public setSteadicamEnabled(enabled: boolean): void {
     this.steadicamEnabled = Boolean(enabled);
+  }
+
+  /**
+   * Living Broadcast Decision-Beat Lens API (accepts either a `DecisionBeatLensSpec | null` object from `src/main.ts`
+   * OR positional `(fovDeltaDeg, hoverYawRad, breathingScale)` arguments). Smoothly drives non-accumulating FOV tightening,
+   * Old Maid hover yaw steering, Steadicam breathing modulation, and warm table-pool spotlight focus across ALL shots,
+   * automatically yielding during Table-Cam, Top-Down, Classic Seated, Steady mode, Lobby, and thumb camera drags!
+   */
+  public setDecisionBeatLensOffset(
+    specOrFovDeltaDeg: DecisionBeatLensSpec | number | null,
+    hoverYawRad?: number,
+    breathingScale?: number,
+  ): void {
+    if (specOrFovDeltaDeg === null || specOrFovDeltaDeg === undefined) {
+      this.targetDecisionFovDeltaDeg = 0;
+      this.targetDecisionHoverYawRad = 0;
+      this.targetDecisionBreathingScale = 1.0;
+      this.targetDecisionHeat01 = 0;
+      return;
+    }
+    if (typeof specOrFovDeltaDeg === 'number') {
+      const fovD = Number.isFinite(specOrFovDeltaDeg) ? specOrFovDeltaDeg : 0;
+      const yawR = typeof hoverYawRad === 'number' && Number.isFinite(hoverYawRad) ? hoverYawRad : 0;
+      const bScale =
+        typeof breathingScale === 'number' && Number.isFinite(breathingScale)
+          ? breathingScale
+          : 1.0;
+      this.targetDecisionFovDeltaDeg = THREE.MathUtils.clamp(fovD, -3.6, 1.2);
+      this.targetDecisionHoverYawRad = THREE.MathUtils.clamp(yawR, -0.085, 0.085);
+      this.targetDecisionBreathingScale = THREE.MathUtils.clamp(bScale, 0.5, 1.55);
+      this.targetDecisionHeat01 = THREE.MathUtils.clamp(Math.abs(fovD) / 3.2, 0, 1);
+      return;
+    }
+    const fovD =
+      typeof specOrFovDeltaDeg.fovDeltaDeg === 'number' && Number.isFinite(specOrFovDeltaDeg.fovDeltaDeg)
+        ? specOrFovDeltaDeg.fovDeltaDeg
+        : 0;
+    const yawR =
+      typeof specOrFovDeltaDeg.hoverYawRad === 'number' && Number.isFinite(specOrFovDeltaDeg.hoverYawRad)
+        ? specOrFovDeltaDeg.hoverYawRad
+        : 0;
+    const bScale =
+      typeof specOrFovDeltaDeg.breathingScale === 'number' &&
+      Number.isFinite(specOrFovDeltaDeg.breathingScale)
+        ? specOrFovDeltaDeg.breathingScale
+        : 1.0;
+    const heat =
+      typeof specOrFovDeltaDeg.heatIntensity01 === 'number' &&
+      Number.isFinite(specOrFovDeltaDeg.heatIntensity01)
+        ? specOrFovDeltaDeg.heatIntensity01
+        : Math.abs(fovD) / 3.2;
+    this.targetDecisionFovDeltaDeg = THREE.MathUtils.clamp(fovD, -3.6, 1.2);
+    this.targetDecisionHoverYawRad = THREE.MathUtils.clamp(yawR, -0.085, 0.085);
+    this.targetDecisionBreathingScale = THREE.MathUtils.clamp(bScale, 0.5, 1.55);
+    this.targetDecisionHeat01 = THREE.MathUtils.clamp(heat, 0, 1);
+  }
+
+  public getDecisionBeatLensState(): {
+    fovDeltaDeg: number;
+    hoverYawRad: number;
+    breathingScale: number;
+    heatIntensity01: number;
+  } {
+    return {
+      fovDeltaDeg: this.curDecisionFovDeltaDeg,
+      hoverYawRad: this.curDecisionHoverYawRad,
+      breathingScale: this.curDecisionBreathingScale,
+      heatIntensity01: this.curDecisionHeat01,
+    };
   }
 
   public setTableCamActive(active: boolean, locked = false, blendMs = 240): void {
@@ -3752,14 +4187,73 @@ export class ParlorTableStage implements TableStage {
       this.directorShot.isDirectorOwned &&
       (this.directorShot.activePreset === 'close_up_rival' ||
         this.directorShot.activePreset === 'macro_felt' ||
+        this.directorShot.activePreset === 'split_screen_duel' ||
+        (this.directorShot.activePreset === 'rival_pan_iso' && !this.lastVisualState?.isHumanTurn) ||
         (this.directorShot.activePreset === 'showdown_overhead' &&
           (this.lastVisualState?.phase === 'hand_over' ||
             this.lastVisualState?.phase === 'match_over')));
     const hideHand = !this.userHandVisible || directorCloseUpHide;
     this.cardPool?.setDirectorHideHumanHand(hideHand);
+    this.cardPool?.setDirectorAllowAllRivalFans(
+      this.directorShot.isDirectorOwned && this.directorShot.activePreset === 'split_screen_duel',
+    );
     if (typeof document !== 'undefined' && document.body) {
       document.body.classList.toggle('director-cinematic-closeup', directorCloseUpHide);
     }
+  }
+
+  private solveSplitScreenRivalCam(
+    cam: THREE.PerspectiveCamera,
+    seatOrId: string | null | undefined,
+    anchors: DirectorSeatWorldAnchor[],
+    paneAspect: number,
+  ): void {
+    let matched: DirectorSeatWorldAnchor | null = null;
+    if (seatOrId) {
+      const k = seatOrId.trim().toLowerCase();
+      matched =
+        anchors.find(
+          (a) =>
+            a.playerId.toLowerCase() === k ||
+            a.mascotId.toLowerCase() === k ||
+            a.compass === k ||
+            a.seat6Max === k ||
+            a.seat6Max === normalizePokerSeatKey(k as PokerSeatKey),
+        ) ?? null;
+    }
+    if (!matched && anchors.length > 0) {
+      matched = anchors.find((a) => a.compass === 'north') ?? anchors[0];
+    }
+    const compass = matched?.compass ?? resolveWhipSeatCompass(seatOrId, matched);
+    const isSide = compass === 'west' || compass === 'east';
+    const sideSign = compass === 'west' ? -1 : 1;
+    const ax = matched?.eyeWorldPos[0] ?? (isSide ? sideSign * 0.66 : 0.0);
+    const ay = matched?.eyeWorldPos[1] ?? (isSide ? 0.34 : 0.38);
+    const az = matched?.eyeWorldPos[2] ?? (isSide ? -0.12 : -0.44);
+    const isTallPane = paneAspect < 0.95;
+    if (isSide) {
+      // Elevated, tightly framed 3/4 side-seat iso keeping rich mahogany bookcase / backlit Art Deco bar behind
+      // Gus & Cleo (ZERO bare teal ceiling strips!) while framing head, eyes & full 3-Layer Paw card fan!
+      cam.position.set(-sideSign * 0.34, 0.68, 1.00);
+      cam.fov = isTallPane ? 34 : 28;
+      cam.lookAt(ax - sideSign * 0.03, Math.max(0.18, ay - 0.13), az);
+    } else {
+      // Elevated North Rival Iso: keeps warm sconce, mahogany trim & twilight skyline behind rival (ZERO bare ceiling!)
+      cam.position.set(0.36, 0.60, 0.94);
+      cam.fov = isTallPane ? 35 : 30;
+      cam.lookAt(ax, Math.max(0.20, ay - 0.13), az);
+    }
+    cam.updateMatrixWorld();
+  }
+
+  private solveSplitScreenFeltCam(cam: THREE.PerspectiveCamera, paneAspect: number): void {
+    // Pure steep tabletop action lens (~71 deg pitch): frames 100% of center baize, candle, drink, tricks, War clash & Books
+    // cleanly edge-to-edge with ZERO rival chin, knuckles, or card-fan tip peeking beneath the brass split seam!
+    const isTallPane = paneAspect < 0.95;
+    cam.position.set(-0.02, 0.96, 0.44);
+    cam.fov = isTallPane ? 37 : 31;
+    cam.lookAt(0.0, 0.0, 0.11);
+    cam.updateMatrixWorld();
   }
 
   private setDirectorShot(req: DirectorShotRequest): DirectorShotState {
@@ -3780,6 +4274,7 @@ export class ParlorTableStage implements TableStage {
     this.directorHasCustomZoom =
       typeof req.zoomFactor === 'number' && Number.isFinite(req.zoomFactor);
     this.directorBlendMs = norm.blendMs;
+    this.lastShotWasHardCut = norm.blendMs <= 60;
     this.directorFovOverride = norm.fov;
     if (norm.preset === 'table_cam') {
       this.tableCamActive = true;
@@ -3795,6 +4290,8 @@ export class ParlorTableStage implements TableStage {
       activePreset: norm.preset,
       isDirectorOwned: true,
       focusSeatOrId: norm.focusSeatOrId,
+      splitMode: norm.splitMode,
+      secondaryFocusSeatOrId: norm.secondaryFocusSeatOrId,
       yawOffsetRad: norm.yawOffsetRad,
       pitchOffsetRad: norm.pitchOffsetRad,
       zoomFactor: norm.zoomFactor,
@@ -3803,7 +4300,8 @@ export class ParlorTableStage implements TableStage {
     };
     this.updateDesiredCameraPose();
     this.lastProjectedRefScreen = [];
-    if (norm.blendMs <= 0) {
+    // Program Bus Atomic Hard Cut (blendMs <= 60ms): snaps pose, FOV & seat isolation cleanly on Frame 0 (zero seasick swoop!)
+    if (norm.blendMs <= 60) {
       this.snapCurrentCameraToDesired();
     }
     this.syncForegroundHandDip();
@@ -3811,7 +4309,7 @@ export class ParlorTableStage implements TableStage {
     this.syncOverheadPitchFeatherFromCamera();
     this.syncDirectorHumanHandVisibility();
     this.directorShot.fov = this.desiredCamPose.fov;
-    if (norm.blendMs <= 0 && !this.isLobbyView) {
+    if (norm.blendMs <= 60 && !this.isLobbyView) {
       this.onCameraProjectionChangeCb?.();
     }
     return { ...this.directorShot };
@@ -3819,6 +4317,7 @@ export class ParlorTableStage implements TableStage {
 
   private releaseDirectorCamera(blendMs = 420): void {
     this.directorBlendMs = Math.max(0, Math.min(3000, Math.round(Number.isFinite(blendMs) ? blendMs : 420)));
+    this.lastShotWasHardCut = false;
     this.directorFovOverride = null;
     this.directorHasCustomYaw = false;
     this.directorHasCustomPitch = false;
@@ -3833,6 +4332,8 @@ export class ParlorTableStage implements TableStage {
       activePreset: null,
       isDirectorOwned: false,
       focusSeatOrId: null,
+      splitMode: 'rival_vs_felt',
+      secondaryFocusSeatOrId: null,
       yawOffsetRad: 0,
       pitchOffsetRad: 0,
       zoomFactor: 1.0,
@@ -3841,14 +4342,14 @@ export class ParlorTableStage implements TableStage {
     };
     this.updateDesiredCameraPose();
     this.lastProjectedRefScreen = [];
-    if (this.directorBlendMs <= 0) {
+    if (this.directorBlendMs <= 60) {
       this.snapCurrentCameraToDesired();
     }
     this.syncForegroundHandDip();
     this.syncDirectorSeatIsolation();
     this.syncOverheadPitchFeatherFromCamera();
     this.syncDirectorHumanHandVisibility();
-    if (this.directorBlendMs <= 0 && !this.isLobbyView) {
+    if (this.directorBlendMs <= 60 && !this.isLobbyView) {
       this.onCameraProjectionChangeCb?.();
     }
   }
@@ -4019,6 +4520,11 @@ export class ParlorTableStage implements TableStage {
       releaseThumbCameraDrag: (velXPxPerSec?: number, velYPxPerSec?: number) =>
         this.releaseThumbCameraDrag(velXPxPerSec, velYPxPerSec),
       setSteadicamEnabled: (enabled: boolean) => this.setSteadicamEnabled(enabled),
+      setDecisionBeatLensOffset: (
+        specOrFovDeltaDeg: DecisionBeatLensSpec | number | null,
+        hoverYawRad?: number,
+        breathingScale?: number,
+      ) => this.setDecisionBeatLensOffset(specOrFovDeltaDeg, hoverYawRad, breathingScale),
     };
     (this.directorApiCache as DirectorVisualApi & {
       setTargetLockSeat?: (seatOrIndex: SeatCompass | number | null) => void;
@@ -4133,13 +4639,21 @@ export class ParlorTableStage implements TableStage {
     this.orbitPitchRad = 0;
     this.cameraZoomFactor = 1.0;
     this.manualOrbitHoldUntilMs = 0;
-    // Release any lingering cold-open / establishing Director shot so Go Fish Ask-Cam locks immediately!
-    if (resolved && this.directorShot.isDirectorOwned && !this.tableCamActive) {
+    // Release ONLY a lingering cold-open / establishing Director intro shot so Go Fish Ask-Cam locks cleanly,
+    // NEVER clobbering active Showrunner broadcast shots (`player_ots`, `side_duel_angle`, `split_screen_duel`, etc.)!
+    if (
+      resolved &&
+      this.directorShot.isDirectorOwned &&
+      !this.tableCamActive &&
+      (this.directorShot.activePreset === 'cold_open' || this.directorShot.activePreset === 'establishing')
+    ) {
       this.directorShot.isDirectorOwned = false;
       this.directorShot.activePreset = null;
       this.directorShot.focusSeatOrId = null;
     }
-    if (resolved && this.partnerManager) {
+    // Only trigger motivated eye contact when actively switching target across multiple rivals (3P/4P),
+    // NEVER locking a 1v1 Go Fish opponent into a permanent creepy stare!
+    if (resolved && this.partnerManager && (this.lastVisualState?.rivals.length ?? 0) > 1) {
       this.partnerManager.setDirectorGazeTarget(resolved, 'player');
     }
     this.updateDesiredCameraPose();
@@ -5054,7 +5568,13 @@ export class ParlorTableStage implements TableStage {
       activePreset === 'rail_right' ||
       activePreset === 'table_showcase_overhead' ||
       activePreset === 'cross_table_cam' ||
-      activePreset === 'classic_seated';
+      activePreset === 'classic_seated' ||
+      activePreset === 'player_ots' ||
+      activePreset === 'side_duel_angle' ||
+      activePreset === 'rival_pan_iso' ||
+      activePreset === 'overhead_set_showcase' ||
+      activePreset === 'master_establishing' ||
+      activePreset === 'split_screen_duel';
     const isCompletedHandShowdown = Boolean(
       this.lastVisualState &&
         (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
@@ -5138,14 +5658,10 @@ export class ParlorTableStage implements TableStage {
         matchedAnchor: matched,
         requestedYawRad: this.directorHasCustomYaw ? this.directorShot.yawOffsetRad : undefined,
         basePose,
+        // Preserve felt context strictly during human interactive donor-picking turns (Old Maid / Go Fish),
+        // unlocking full telephoto TV rival isolation during non-human rival turns!
         preserveFeltContext:
-          activePreset === 'eyes_over_cards' &&
-          (this.lastVisualState?.gameId === 'hearts' ||
-            this.lastVisualState?.gameId === 'go_fish' ||
-            this.lastVisualState?.gameId === 'old_maid' ||
-            this.lastVisualState?.gameId === 'crazy_eights' ||
-            this.lastVisualState?.gameId === 'gin_rummy' ||
-            this.lastVisualState?.gameId === 'classic_war'),
+          activePreset === 'eyes_over_cards' && Boolean(this.lastVisualState?.isHumanTurn),
       });
 
       if (activePreset === 'macro_felt' && this.lastVisualState?.gameId === 'classic_war') {
@@ -6720,13 +7236,13 @@ export class ParlorTableStage implements TableStage {
         this.updateDesiredCameraPose();
       }
 
-      // Release timed Director camera hold cleanly once holdUntilMs expires
+      // Release timed Director camera hold cleanly once holdUntilMs expires (hard cut back if entered via hard TV cut!)
       if (
         this.directorShot.isDirectorOwned &&
         this.directorShot.holdUntilMs > 0 &&
         nowMs >= this.directorShot.holdUntilMs
       ) {
-        this.releaseDirectorCamera(450);
+        this.releaseDirectorCamera(this.lastShotWasHardCut ? 0 : 450);
       }
 
       // Release timed Director atmosphere mood swell cleanly
@@ -6904,6 +7420,31 @@ export class ParlorTableStage implements TableStage {
       const posDist = this.currentCamPos.distanceTo(this.desiredCamPose.position);
       const targetDist = this.currentCamTarget.distanceTo(this.desiredCamPose.target);
 
+      // Smoothly damp Broadcast living decision-beat lens offsets (strictly yields on Lobby/Table-Cam/Seated/Steady/Thumb-Drag!)
+      const decisionLensAllowed =
+        this.steadicamEnabled &&
+        this.cameraMode !== 'seated' &&
+        this.cameraMode !== 'topdown' &&
+        this.directorShot.activePreset !== 'classic_seated' &&
+        !this.isLobbyView &&
+        !this.tableCamActive &&
+        !this.thumbDragActive &&
+        !this.activeGesture &&
+        !this.coldOpenState &&
+        !this.hasCustomCameraOrbit();
+      const decisionAlpha = 1 - Math.exp(-7.5 * deltaSec);
+      const goalDecFov = decisionLensAllowed ? this.targetDecisionFovDeltaDeg : 0;
+      const goalDecYaw = decisionLensAllowed ? this.targetDecisionHoverYawRad : 0;
+      const goalDecBreath = decisionLensAllowed ? this.targetDecisionBreathingScale : 1.0;
+      const goalDecHeat = decisionLensAllowed ? this.targetDecisionHeat01 : 0;
+      this.curDecisionFovDeltaDeg += (goalDecFov - this.curDecisionFovDeltaDeg) * decisionAlpha;
+      this.curDecisionHoverYawRad += (goalDecYaw - this.curDecisionHoverYawRad) * decisionAlpha;
+      this.curDecisionBreathingScale += (goalDecBreath - this.curDecisionBreathingScale) * decisionAlpha;
+      this.curDecisionHeat01 += (goalDecHeat - this.curDecisionHeat01) * decisionAlpha;
+      if (Math.abs(this.curDecisionFovDeltaDeg) < 1e-4 && goalDecFov === 0) this.curDecisionFovDeltaDeg = 0;
+      if (Math.abs(this.curDecisionHoverYawRad) < 1e-5 && goalDecYaw === 0) this.curDecisionHoverYawRad = 0;
+      if (Math.abs(this.curDecisionHeat01) < 1e-4 && goalDecHeat === 0) this.curDecisionHeat01 = 0;
+
       if (
         this.isLobbyView &&
         this.tableLayoutMode === 'classic_4' &&
@@ -6923,16 +7464,25 @@ export class ParlorTableStage implements TableStage {
         this.steadicamEnabled &&
         this.cameraMode !== 'seated' &&
         this.directorShot.activePreset !== 'classic_seated' &&
+        this.directorShot.activePreset !== 'player_ots' &&
+        this.directorShot.activePreset !== 'split_screen_duel' &&
+        !(
+          !this.directorShot.isDirectorOwned &&
+          Boolean(this.lastVisualState?.isHumanTurn) &&
+          this.curDecisionHeat01 < 0.25
+        ) &&
         !this.isLobbyView &&
         !this.tableCamActive &&
         !this.thumbDragActive &&
         !this.activeGesture &&
         !this.coldOpenState
       ) {
-        // Silky handheld TV Steadicam micro-breathing (~0.35 deg slow figure-8 organic drift in Broadcast; rock-steady 0.0 in classic_seated!)
-        const steadyX = Math.sin(elapsedSec * 0.44) * 0.0095 + Math.sin(elapsedSec * 0.21) * 0.0045;
-        const steadyY = Math.sin(elapsedSec * 0.88) * 0.0042;
-        const steadyZ = Math.cos(elapsedSec * 0.31) * 0.0038;
+        // Silky handheld TV Steadicam micro-breathing strictly on active rival/cinematic/climax shots
+        // (100% rock-steady broadcast tripod on CAM 2 / player_ots human turns — zero aimless wander!)
+        const breathScale = this.curDecisionBreathingScale;
+        const steadyX = (Math.sin(elapsedSec * 0.44) * 0.0095 + Math.sin(elapsedSec * 0.21) * 0.0045) * breathScale;
+        const steadyY = Math.sin(elapsedSec * 0.88) * 0.0042 * breathScale;
+        const steadyZ = Math.cos(elapsedSec * 0.31) * 0.0038 * breathScale;
         this.camera.position.set(
           this.currentCamPos.x + steadyX,
           this.currentCamPos.y + steadyY,
@@ -6980,17 +7530,28 @@ export class ParlorTableStage implements TableStage {
           this.camera.position.z += laydownPosZOffset;
         }
       }
-      if (Math.abs(laydownTargetYOffset) > 1e-4) {
-        this.camera.lookAt(
-          this.currentCamTarget.x,
-          this.currentCamTarget.y + laydownTargetYOffset,
-          this.currentCamTarget.z,
-        );
+      if (Math.abs(laydownTargetYOffset) > 1e-4 || Math.abs(this.curDecisionHoverYawRad) > 1e-5) {
+        let lookX = this.currentCamTarget.x;
+        let lookZ = this.currentCamTarget.z;
+        if (Math.abs(this.curDecisionHoverYawRad) > 1e-5) {
+          // Rotate horizontal look vector gently around camera pivot (silky Tell-Hunter yaw pan with zero horizon roll!)
+          const dx = lookX - this.camera.position.x;
+          const dz = lookZ - this.camera.position.z;
+          const cosY = Math.cos(this.curDecisionHoverYawRad);
+          const sinY = Math.sin(this.curDecisionHoverYawRad);
+          lookX = this.camera.position.x + (dx * cosY - dz * sinY);
+          lookZ = this.camera.position.z + (dx * sinY + dz * cosY);
+        }
+        this.camera.lookAt(lookX, this.currentCamTarget.y + laydownTargetYOffset, lookZ);
       } else {
         this.camera.lookAt(this.currentCamTarget);
       }
       let needsProjUpdate = false;
-      const effectiveCamFov = this.currentCamFov + laydownFovOffset;
+      const effectiveCamFov = THREE.MathUtils.clamp(
+        this.currentCamFov + laydownFovOffset + this.curDecisionFovDeltaDeg,
+        24,
+        68,
+      );
       if (Math.abs(this.camera.fov - effectiveCamFov) > 0.015) {
         this.camera.fov = effectiveCamFov;
         needsProjUpdate = true;
@@ -7057,7 +7618,12 @@ export class ParlorTableStage implements TableStage {
             : 0.0;
       this.worldController.setBackgroundLensBlur(targetLensBlur);
 
-      const heatDrama = this.isLobbyView ? 0 : THREE.MathUtils.smoothstep(this.liveTableHeat, 0.45, 0.96);
+      const heatDrama = this.isLobbyView
+        ? 0
+        : Math.max(
+            THREE.MathUtils.smoothstep(this.liveTableHeat, 0.45, 0.96),
+            this.curDecisionHeat01 * 0.65,
+          );
       const doubleWarBoost = !this.isLobbyView && this.liveDoubleWar ? 1.0 : 0.0;
       const macroSpotSwell =
         (activeDirPreset === 'macro_felt' ? 1.42 : isTightCinematicShot ? 1.18 : 1.0) *
@@ -7095,10 +7661,10 @@ export class ParlorTableStage implements TableStage {
         this.venueAccentLight.position.set(-1.22, 0.54 + Math.sin(elapsedSec * 6.0) * 0.03, -0.48);
         this.venueAccentLight.intensity = (0.48 + flicker * 0.46) * mood.hearthFlare;
       } else if (activeCanonical === 'velvet_club') {
-        // Aligned directly above the 3D crystal tabletop candle on the RIGHT corner (+0.266, 0.056, -0.260)!
+        // BUG-041 sync: Aligned directly above the re-grounded 3D crystal tabletop candle on the emerald baize (+0.218, 0.056, -0.202)!
         const candle = 0.5 + 0.3 * Math.sin(elapsedSec * 6.6) + 0.2 * Math.cos(elapsedSec * 11.2);
         this.venueAccentLight.color.set('#FFB858');
-        this.venueAccentLight.position.set(0.266, 0.14, -0.260);
+        this.venueAccentLight.position.set(0.218, 0.14, -0.202);
         this.venueAccentLight.intensity = (0.34 + candle * 0.26) * mood.hearthFlare;
       } else if (activeCanonical === 'pullman_express') {
         // Signature Pullman Train-Cabin Motion (Motion IN THE LIGHT & PHYSICAL OBJECTS — zero pasted bokeh!):
@@ -7193,6 +7759,11 @@ export class ParlorTableStage implements TableStage {
         this.tablePoolSpotLight.target.updateMatrixWorld();
       }
 
+      this.worldController.update(elapsedSec, deltaSec);
+      this.pokerBlackjackRig.update(elapsedSec, deltaSec);
+      // Update living partner rigs FIRST so Frame-0 hands-up actions (`win_cheer`, `toss_play`) immediately sync `hideFan`/tuck into CardInstancedPool!
+      this.partnerManager.update(elapsedSec, deltaSec, this.camera.position);
+
       const hasLivingRivalCards = Boolean(
         this.lastVisualState?.rivals.some(
           (r) =>
@@ -7216,8 +7787,6 @@ export class ParlorTableStage implements TableStage {
         this.cardPool.syncVisualState(this.lastVisualState, this.camera);
       }
 
-      this.worldController.update(elapsedSec, deltaSec);
-      this.pokerBlackjackRig.update(elapsedSec, deltaSec);
       if (this.isLobbyView) {
         if (this.lastLobbyVisualState && this.cardPool && this.camera) {
           this.cardPool.setRivalFanModifiers(this.partnerManager.getLiveRivalFanModifiers());
@@ -7225,10 +7794,8 @@ export class ParlorTableStage implements TableStage {
           this.cardPool.syncVisualState(this.lastLobbyVisualState, this.camera);
         }
         this.lobbyStage?.update?.(deltaSec);
-        this.partnerManager.update(elapsedSec, deltaSec, this.camera.position);
         this.cardPool.tickFlights();
       } else {
-        this.partnerManager.update(elapsedSec, deltaSec, this.camera.position);
         this.cardPool.tickFlights();
       }
 
@@ -7256,16 +7823,69 @@ export class ParlorTableStage implements TableStage {
         isMacroFelt: activeDirPreset === 'macro_felt',
         crimsonEnv01: crimsonEnv,
       });
-      const renderStats = this.cinemaPost
-        ? this.cinemaPost.render(this.scene, this.camera)
-        : (() => {
-            this.renderer.render(this.scene, this.camera);
-            return {
-              drawCalls: this.renderer.info.render.calls,
-              triangles: this.renderer.info.render.triangles,
-              usedPostPipeline: false,
-            };
-          })();
+      // TRUE WEBGL2 DUAL-VIEWPORT 3D SPLIT-SCREEN (`split_screen_duel`) OR Standard 35mm HDR CinemaPostPipeline Render!
+      const isSplitScreenActive =
+        !this.isLobbyView &&
+        this.directorShot.isDirectorOwned &&
+        this.directorShot.activePreset === 'split_screen_duel' &&
+        !this.tableCamActive &&
+        !this.thumbDragActive;
+
+      let renderStats: { drawCalls: number; triangles: number; usedPostPipeline: boolean };
+      if (isSplitScreenActive) {
+        const vw = Math.max(320, this.container.clientWidth || window.innerWidth);
+        const vh = Math.max(240, this.container.clientHeight || window.innerHeight);
+        const splitVertical = vh > vw;
+        const primaryFrac = splitVertical ? 0.46 : 0.50;
+        const paneAAspect = splitVertical ? vw / Math.max(1, vh * primaryFrac) : (vw * primaryFrac) / Math.max(1, vh);
+        const paneBAspect = splitVertical ? vw / Math.max(1, vh * (1 - primaryFrac)) : (vw * (1 - primaryFrac)) / Math.max(1, vh);
+        const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
+        this.partnerManager?.setOverheadPitchFeather(0);
+        this.solveSplitScreenRivalCam(
+          this.splitCamPrimary,
+          this.directorShot.focusSeatOrId,
+          anchors,
+          paneAAspect,
+        );
+        if (this.directorShot.splitMode === 'rival_vs_rival') {
+          const fallbackSecond =
+            anchors.find((a) => a.compass !== (this.directorShot.focusSeatOrId ?? 'north'))?.compass ??
+            'east';
+          this.solveSplitScreenRivalCam(
+            this.splitCamSecondary,
+            this.directorShot.secondaryFocusSeatOrId ?? fallbackSecond,
+            anchors,
+            paneBAspect,
+          );
+        } else {
+          this.solveSplitScreenFeltCam(this.splitCamSecondary, paneBAspect);
+        }
+        renderStats = this.cinemaPost
+          ? this.cinemaPost.renderSplitScreen(this.scene, this.splitCamPrimary, this.splitCamSecondary, {
+              splitVertical,
+              primaryFrac,
+              gutterPx: 3,
+            })
+          : (() => {
+              this.renderer.render(this.scene, this.splitCamPrimary);
+              return {
+                drawCalls: this.renderer.info.render.calls,
+                triangles: this.renderer.info.render.triangles,
+                usedPostPipeline: false,
+              };
+            })();
+      } else {
+        renderStats = this.cinemaPost
+          ? this.cinemaPost.render(this.scene, this.camera)
+          : (() => {
+              this.renderer.render(this.scene, this.camera);
+              return {
+                drawCalls: this.renderer.info.render.calls,
+                triangles: this.renderer.info.render.triangles,
+                usedPostPipeline: false,
+              };
+            })();
+      }
 
       // Publish live GPU telemetry right after render (preserving exact 3D scene draw calls & triangles!)
       const info = this.renderer.info;

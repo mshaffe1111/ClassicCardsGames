@@ -4033,9 +4033,15 @@ export class WorldTableStageController {
       const parkChairScale = this.activeWorldId === 'park_bench' ? 1.08 : 1.0;
       // BUG-041: Narrow North chair slightly behind Hector's wide shoulders so headrest corners never poke behind his ears!
       const mascotWidthScale = northMascot === 'bramwell' ? 0.84 : 1.0;
-      // BUG-036 / BUG-041: Push SeatBack_Center cleanly behind Beau's wide peacock tail fan (-0.095m) & Hector's ears (-0.050m)!
+      // BUG-036 / BUG-041: Push SeatBack_Center cleanly behind Beau's wide peacock tail fan (-0.132m on Park Bench cedar slats, -0.095m indoors!) & Hector's ears (-0.050m)!
       const mascotBackClearanceZ =
-        northMascot === 'peacock' ? -0.095 : northMascot === 'bramwell' ? -0.050 : 0.0;
+        northMascot === 'peacock'
+          ? this.activeWorldId === 'park_bench'
+            ? -0.132
+            : -0.095
+          : northMascot === 'bramwell'
+            ? -0.050
+            : 0.0;
       center.scale.set(parkChairScale * mascotWidthScale, yScale * parkChairScale, 1.0);
       center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale * parkChairScale;
       // Pull SeatBack_Center cleanly flush behind the North rival per venue table depth (closes 33.5cm chair void!)

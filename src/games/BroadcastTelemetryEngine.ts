@@ -46,6 +46,7 @@ import {
   type PostHandBluffConfession,
   type PostHandBroadcastSummary,
   type PostHandMeldGroups,
+  type PostHandShowdownCallback,
   type PostHandTurnTableSnapshot,
   type PostHandTurningPoint,
   type PostHandWinProbPoint,
@@ -544,6 +545,9 @@ export type PublicBroadcastChyronInput =
       activePlayersCount: number;
       totalCardsRemaining: number;
       isFinalShowdown?: boolean;
+      hoverTellDonorName?: string;
+      hoverTellSlotIndex?: number;
+      hoverTellCaption?: string;
     };
 
 function makeChyron(
@@ -979,6 +983,21 @@ export function computePublicBroadcastChyron(
       const safeRemaining = Number.isFinite(input.totalCardsRemaining)
         ? Math.max(0, Math.floor(input.totalCardsRemaining))
         : 0;
+      if (input.hoverTellCaption && input.hoverTellSlotIndex !== undefined) {
+        const who = shortenSeatName(input.hoverTellDonorName ?? 'Rival', 9);
+        const slotNum = Math.max(1, Math.floor(input.hoverTellSlotIndex) + 1);
+        return makeChyron(
+          `oldmaid-tell-${slotNum}`,
+          'P0',
+          ['TELL READ', 'RIVAL TELL'],
+          [
+            `${who} flinched on #${slotNum}`,
+            `Tell spotted on #${slotNum}`,
+          ],
+          'gold',
+          1900,
+        );
+      }
       if (
         input.isFinalShowdown ||
         (safeActive === 2 && safeRemaining > 0 && safeRemaining <= 5)
@@ -1795,6 +1814,8 @@ export interface PostHandBroadcastSummaryInput {
   initialTableSnapshot?: PostHandTurnTableSnapshot;
   /** Optional Gin Rummy knock limit for the hand (default 10; 0..10 in Oklahoma). */
   ginKnockLimit?: number;
+  /** Optional session-memory turning-point rival callback for Showdown. */
+  showdownCallback?: PostHandShowdownCallback;
 }
 
 function clampPct(v: number): number {
@@ -3656,6 +3677,7 @@ export function buildPostHandBroadcastSummary(
     revealedHands,
     ...(meldGroupsBySeat ? { meldGroupsBySeat } : {}),
     bluffConfessions: buildBluffConfessions(input.bluffEvents),
+    ...(input.showdownCallback ? { showdownCallback: { ...input.showdownCallback } } : {}),
   };
 }
 

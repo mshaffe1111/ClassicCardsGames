@@ -1290,19 +1290,27 @@ export class AudioEngine {
     const trim = SURFACE_ACOUSTIC_TRIM[surface];
 
     const riffleUrl = this.pickVariantUrl('card_riffle', SFX_VARIANTS.card_riffle);
-    const snapUrl = this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap);
+    // Rotate across 3 distinct offline-safe linen card-snap takes so 16-card deals never machine-gun a single sample
+    const snapUrls = Array.from(
+      new Set(
+        Array.from({ length: Math.min(3, SFX_VARIANTS.card_snap.length) }, () =>
+          this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
+        ),
+      ),
+    );
     const slideUrls = Array.from(new Set([...bank.slide, ...SFX_VARIANTS.card_slide]));
     const settleSlapUrl = this.pickSurfaceVariantUrl(`${surface}:cascade_settle`, bank.slap);
 
-    const [riffleBuf, snapBuf, settleBuf, ...loadedSlides] = await Promise.all([
+    const [riffleBuf, settleBuf, loadedSnaps, loadedSlides] = await Promise.all([
       requestedCount >= 5 ? this.loadBuffer(riffleUrl) : Promise.resolve(null),
-      this.loadBuffer(snapUrl),
       this.loadBuffer(settleSlapUrl),
-      ...slideUrls.map((u) => this.loadBuffer(u)),
+      Promise.all(snapUrls.map((u) => this.loadBuffer(u))),
+      Promise.all(slideUrls.map((u) => this.loadBuffer(u))),
     ]);
 
     if (this.disposed || !this.sfxGain || cascadeToken !== this.dealCascadeId) return;
 
+    const snapPool = loadedSnaps.filter((b): b is AudioBuffer => b !== null);
     const slidePool = loadedSlides.filter((b): b is AudioBuffer => b !== null);
     const now = ctx.currentTime;
     const leadInSec = riffleBuf ? 0.085 : 0;
@@ -1326,6 +1334,7 @@ export class AudioEngine {
       const seatPan = getSeatCompassPan(compassCycle[i % compassCycle.length]) * 0.82;
       // Gentle MobilityWare-inspired upward harmonic pitch contour without shrillness
       const harmonicLift = 0.96 + 0.011 * Math.min(i, 10) + (Math.random() * 2 - 1) * 0.01;
+      const snapBuf = snapPool.length > 0 ? snapPool[i % snapPool.length] : null;
       const slideBuf = slidePool.length > 0 ? slidePool[i % slidePool.length] : snapBuf;
 
       if (slideBuf) {
@@ -1345,8 +1354,8 @@ export class AudioEngine {
         this.scheduleLayeredBuffer(ctx, now, {
           buffer: snapBuf,
           delaySec: delaySec + 0.005,
-          gain: isLast ? 0.30 : 0.19,
-          playbackRate: 1.04 + 0.008 * Math.min(i, 10),
+          gain: isLast ? 0.30 : 0.21,
+          playbackRate: 1.04 + 0.008 * Math.min(i, 10) + (Math.random() * 2 - 1) * 0.012,
           pan: seatPan,
           lowpassHz: 6200,
           maxDurationSec: 0.12,
@@ -1898,12 +1907,12 @@ export class AudioEngine {
     }
 
     const moodGain: Record<AnimalVocalMood, number> = {
-      smug: 0.78,
-      shock: 0.84,
-      sly: 0.74,
-      salty: 0.80,
-      curious: 0.76,
-      cheer: 0.82,
+      smug: 0.88,
+      shock: 0.94,
+      sly: 0.84,
+      salty: 0.90,
+      curious: 0.86,
+      cheer: 0.92,
     };
 
     const seatPan = getSeatCompassPan(seatCompass);

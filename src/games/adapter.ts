@@ -626,6 +626,8 @@ export interface TableSceneVisualState {
     rank: Rank;
     matchingCount: number;
     callHook?: boolean;
+    /** Bespoke species-voiced rival ask line (<= 52 chars, zero generic "Got any...?" boilerplate). */
+    headline?: string;
   };
   lastDirectorBeat?: DirectorGameplayBeat;
   ginFirstUpcardOption?: {

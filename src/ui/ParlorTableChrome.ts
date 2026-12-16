@@ -644,8 +644,9 @@ function formatSeatStatLine(
   }
 
   if (visual.gameId === 'go_fish' && !rival.secondaryLabel.includes('pts')) {
+    const cleanSecondary = rival.secondaryLabel.replace(/(\S)\s*([•·])\s*(\S)/g, '$1 $2 $3');
     return {
-      text: `${rival.secondaryLabel} • ${rival.handCount}c`,
+      text: `${cleanSecondary} • ${rival.handCount}c`,
       isOneCardAlert: false,
     };
   }
@@ -1430,8 +1431,18 @@ function resolveWhisperPillContent(
     const rep = visual.pendingGoFishReply;
     const askerLabel = compactName(rep.askerName);
     const asksVerb = askerLabel.toLowerCase() === 'you' ? 'ask' : 'asks';
+    const rawHeadline = rep.headline?.trim();
+    const askerPrefixRe = new RegExp(`^${askerLabel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*:\\s*`, 'i');
+    const cleanedHeadline = rawHeadline
+      ? (rep.callHook ? rawHeadline.replace(/^HOOK\s*[×x]\s*2!?\s*/i, '') : rawHeadline)
+          .replace(askerPrefixRe, '')
+          .replace(/^[“"]|[”"]$/g, '')
+          .trim()
+      : '';
     return {
-      text: `${askerLabel} ${asksVerb}: “Got any ${getRankPluralLabel(rep.rank)}?”`,
+      text: cleanedHeadline
+        ? `${askerLabel}: “${cleanedHeadline}”`
+        : `${askerLabel} ${asksVerb}: “Got any ${getRankPluralLabel(rep.rank)}?”`,
       isRejection: false,
       hookBadgeText: rep.callHook ? 'HOOK ×2 (±20)' : undefined,
     };
@@ -3394,11 +3405,107 @@ function rectsOverlap(
   return ox > 0.5 && oy > 0.5;
 }
 
+/**
+ * Release #3 post-render broadcast chrome polish (zero edits to `src/presentation/**`):
+ * 1. Normalizes directed seat banter header spacing (`"Hector• To Glimmer· 4c"` -> `"Hector • To Glimmer · 4c"`).
+ * 2. Tints active Crazy Eights red suit symbols (`♥` / `♦`) in `.bc-game-bug__primary` with crisp warm
+ *    crimson/coral accent instead of gold so players distinguish red vs black suits at a 0.2s glance.
+ */
+export function syncBroadcastPostRenderChrome(root?: Document | HTMLElement | null): void {
+  const scope: Document | HTMLElement | null =
+    root ?? (typeof document !== 'undefined' ? document : null);
+  if (!scope) return;
+
+  // 1. Crazy Eights / directed banter seat pill spacing (`"Hector • To Glimmer · 4c"`)
+  const banterRail = scope.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
+  if (banterRail) {
+    const speakerEl = banterRail.querySelector<HTMLElement>('.bc-banter__speaker');
+    if (speakerEl) {
+      speakerEl.style.columnGap = '6px';
+      const badgeEl = speakerEl.querySelector<HTMLElement>('[data-testid="bc-banter-badge"]');
+      if (badgeEl) {
+        const raw = badgeEl.textContent ?? '';
+        const norm = raw.replace(/^\s*•\s*/, ' • ').replace(/(\S)\s*([•·])\s*(\S)/g, '$1 $2 $3');
+        if (norm !== raw) {
+          badgeEl.textContent = norm;
+        }
+      }
+      const statEl = speakerEl.querySelector<HTMLElement>('[data-testid="bc-banter-stat"]');
+      if (statEl) {
+        const raw = statEl.textContent ?? '';
+        const norm = raw.replace(/^\s*·\s*/, ' · ').replace(/(\S)\s*([•·])\s*(\S)/g, '$1 $2 $3');
+        if (norm !== raw) {
+          statEl.textContent = norm;
+        }
+      }
+      // Also normalize any inline text nodes inside `.bc-banter__speaker` lacking spaces before/after bullets
+      speakerEl.childNodes.forEach((node) => {
+        if (node.nodeType === 3 && node.nodeValue) {
+          const nextVal = node.nodeValue.replace(/(\S)\s*([•·])\s*(\S)/g, '$1 $2 $3');
+          if (nextVal !== node.nodeValue) {
+            node.nodeValue = nextVal;
+          }
+        }
+      });
+    }
+  }
+
+  // 2. Crazy Eights active top-bar suit symbol tint (`♥` / `♦` -> crisp warm crimson/coral accent)
+  // Harmonizes with `BroadcastChrome.ts` `.bc-game-bug__suit-red` (preserving its class if already rendered!)
+  const gameBugEl = scope.querySelector<HTMLElement>('[data-testid="bc-game-bug"]');
+  if (gameBugEl && gameBugEl.getAttribute('data-game-vibe') === 'crazy_eights') {
+    const primaryEl = gameBugEl.querySelector<HTMLElement>('.bc-game-bug__primary');
+    if (primaryEl) {
+      const rawText = primaryEl.textContent ?? '';
+      const suitMatch = rawText.match(/[♥♦♠♣]/);
+      if (suitMatch) {
+        const sym = suitMatch[0];
+        const isRed = sym === '♥' || sym === '♦';
+        const tintKey = isRed ? 'red' : 'black';
+        const iconStyle = isRed
+          ? 'color:#ff6b78 !important;text-shadow:0 0 8px rgba(255,94,107,0.48),0 1px 2px rgba(0,0,0,0.98);'
+          : 'color:#f4f7fc !important;text-shadow:0 1px 2px rgba(0,0,0,0.98);';
+        const existingBroadcastRed = isRed
+          ? primaryEl.querySelector<HTMLElement>('.bc-game-bug__suit-red')
+          : null;
+        if (existingBroadcastRed && existingBroadcastRed.textContent === sym) {
+          existingBroadcastRed.classList.add('bc-game-bug__suit-icon', 'is-red-suit');
+          existingBroadcastRed.setAttribute('data-testid', 'bc-game-bug-suit-icon');
+          existingBroadcastRed.dataset.suitTint = 'red';
+          existingBroadcastRed.setAttribute('style', iconStyle);
+          primaryEl.dataset.suitTint = 'red';
+        } else {
+          const existingIcon = primaryEl.querySelector<HTMLElement>(
+            '[data-testid="bc-game-bug-suit-icon"]',
+          );
+          if (
+            !existingIcon ||
+            existingIcon.textContent !== sym ||
+            existingIcon.dataset.suitTint !== tintKey
+          ) {
+            const idx = rawText.indexOf(sym);
+            const before = rawText.slice(0, idx);
+            const after = rawText.slice(idx + sym.length);
+            const iconClasses = isRed
+              ? 'bc-game-bug__suit-red bc-game-bug__suit-icon is-red-suit'
+              : 'bc-game-bug__suit-icon is-black-suit';
+            primaryEl.dataset.suitTint = tintKey;
+            primaryEl.innerHTML = `${esc(before)}<span class="${iconClasses}" data-testid="bc-game-bug-suit-icon" data-suit-tint="${tintKey}" style="${iconStyle}">${sym}</span>${esc(after)}`;
+          }
+        }
+      } else {
+        delete primaryEl.dataset.suitTint;
+      }
+    }
+  }
+}
+
 export function syncLiveCameraProjectionChrome(
   uiRoot: HTMLElement,
   state: ParlorTableChromeState,
 ): void {
   latestChromeStateByRoot.set(uiRoot, state);
+  syncBroadcastPostRenderChrome(typeof document !== 'undefined' ? document : uiRoot);
   const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
 
@@ -3777,7 +3884,10 @@ export function syncLiveCameraProjectionChrome(
   const liveCameraFocusSeat =
     typeof document !== 'undefined' ? document.body?.dataset.cameraFocusSeat ?? null : null;
   const isMacroFeltCam =
-    (liveCameraPreset === 'macro_felt' || liveCameraPreset === 'table_showcase_overhead') &&
+    (liveCameraPreset === 'macro_felt' ||
+      liveCameraPreset === 'table_showcase_overhead' ||
+      liveCameraPreset === 'overhead_set_showcase' ||
+      liveCameraPreset === 'split_screen_duel') &&
     !isTableCam &&
     !isShowdown;
   const isCloseUpReactionCam = liveCameraPreset === 'close_up_rival' && !isTableCam && !isShowdown;
@@ -4047,15 +4157,65 @@ export function syncLiveCameraProjectionChrome(
                 bottom: Math.min(sh.maxY + Math.round(vh * 0.14), Math.round(vh * 0.42)),
               });
             } else {
-              // Portrait: guard rival torso/collar & held fan while keeping stable table-rail corridor (~43% vh) open across camera pitch shifts!
+              // Portrait: guard rival torso/collar & held fan.
+              // When a tall/large rival (e.g. Hector in 4P Hearts `s3_05`, `sh.maxY >= 288`) sits close
+              // behind the rail, guard his full crimson card fan down to ~51% vh so North NEVER sits on his cards!
+              const portraitFanBottom =
+                (state.visual.gameId === 'hearts' || state.visual.gameId === 'crazy_eights') &&
+                sh.maxY >= 288
+                  ? Math.min(sh.maxY + Math.round(vh * 0.16), Math.round(vh * 0.51))
+                  : Math.min(sh.maxY + Math.round(vh * 0.155), Math.round(vh * 0.43));
               protectedFanRects.push({
                 left: sh.minX - 22,
                 top: sh.maxY + 4,
                 right: sh.maxX + 22,
-                bottom: Math.min(sh.maxY + Math.round(vh * 0.155), Math.round(vh * 0.43)),
+                bottom: portraitFanBottom,
               });
             }
           }
+        }
+      }
+      // On Compact Landscape (`844x390`), protect center felt cards & Gin Stock/Upcard (`8♣`) from ALL rival medallions!
+      if (isShortLandscape) {
+        let addedLandCenterBox = false;
+        for (const tb of state.tableStackBounds ?? []) {
+          if (!Number.isFinite(tb.minX) || tb.maxX <= tb.minX + 6) continue;
+          addedLandCenterBox = true;
+          protectedFanRects.push({
+            left: tb.minX - 6,
+            top: tb.minY - 6,
+            right: tb.maxX + 6,
+            bottom: tb.maxY + 6,
+          });
+        }
+        const landCardHalfW = Math.round(vw * 0.048);
+        const landCardHalfH = Math.round(vh * 0.13);
+        for (const pt of state.projectedTargets ?? []) {
+          if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') {
+            continue;
+          }
+          if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+          addedLandCenterBox = true;
+          protectedFanRects.push({
+            left: pt.x - landCardHalfW,
+            top: pt.y - landCardHalfH,
+            right: pt.x + landCardHalfW,
+            bottom: pt.y + landCardHalfH,
+          });
+        }
+        if (
+          !addedLandCenterBox &&
+          (state.visual.gameId === 'gin_rummy' ||
+            state.visual.gameId === 'crazy_eights' ||
+            state.visual.gameId === 'hearts') &&
+          (state.visual.pond.visible || state.visual.centerCards.length > 0)
+        ) {
+          protectedFanRects.push({
+            left: Math.round(vw * 0.34),
+            top: Math.round(vh * 0.44),
+            right: Math.round(vw * 0.66),
+            bottom: Math.round(vh * 0.76),
+          });
         }
       }
     }
@@ -4173,6 +4333,12 @@ export function syncLiveCameraProjectionChrome(
 
     const hasMultiVisibleRivalsWide =
       (isShortLandscape || isDesktopScreen) && items.length >= 2 && !isTableCam;
+    const hasPortraitSideRivals = state.visual.rivals.some((r) => {
+      const rc = r.seatCompass ?? r.compass;
+      return rc === 'west' || rc === 'east';
+    });
+    const landscapeNorthMaxBottom = Math.round(vh * 0.38);
+
     const isWithinCompassLane = (
       compass: SeatCompass,
       left: number,
@@ -4184,7 +4350,16 @@ export function syncLiveCameraProjectionChrome(
         const clampedHeadLeft = clampX(trueHeadCenterX - w * 0.5, w);
         const clampedHeadCenterX = clampedHeadLeft + w * 0.5;
         const plateCenterX = left + w * 0.5;
-        if (Math.abs(plateCenterX - clampedHeadCenterX) > 24) {
+        // For Landscape North (e.g. Hector in 1v1 Gin whose massive ears reach y <= 0), permit
+        // immediate upper crown/shoulder flanks directly beside his ears so North NEVER drops onto
+        // his held cards or the center `8♣` upcard, while keeping West/East locked tightly above heads!
+        const maxDx =
+          compass === 'north' && !hasMultiVisibleRivalsWide
+            ? Math.max(24, Math.ceil((headRect.right - headRect.left) * 0.5 + w * 0.5 + 36))
+            : compass === 'north' && headRect.top < minTop + 24
+              ? Math.max(24, Math.ceil((headRect.right - headRect.left) * 0.5 + w * 0.5 + 16))
+              : 24;
+        if (Math.abs(plateCenterX - clampedHeadCenterX) > maxDx) {
           return false;
         }
       }
@@ -4197,6 +4372,9 @@ export function syncLiveCameraProjectionChrome(
         return centerX >= vw * 0.56;
       }
       if (compass === 'north') {
+        if (isShortLandscape && !isTableCam && headRect && headRect.top < minTop + 24) {
+          return centerX >= vw * 0.25 && centerX <= vw * 0.75;
+        }
         return centerX >= vw * 0.34 && centerX <= vw * 0.66;
       }
       return true;
@@ -4218,6 +4396,14 @@ export function syncLiveCameraProjectionChrome(
       if (left < edgeMarginX || left + w > vw - edgeMarginX) return false;
       if (isTopdownNorth(compass)) {
         if (top < 48 || top > 76) return false;
+      } else if (
+        isShortLandscape &&
+        !isTableCam &&
+        compass === 'north' &&
+        top + visualH > landscapeNorthMaxBottom
+      ) {
+        // Hard upper crown/shoulder ceiling for Landscape North (`844x390` `d05`): NEVER drop onto held fan or Gin upcard!
+        return false;
       } else if (top < minTop || top + visualH > maxMedallionBottom) {
         return false;
       }
@@ -4229,8 +4415,8 @@ export function syncLiveCameraProjectionChrome(
       // HARD REJECT: ZERO overlap with ANY un-eroded rival head / crest / ears / beak!
       // (On ultra-short 390px Landscape, allow <= 8px outer ear-tip grace ONLY for own top-edge plate at top<=4
       // so tall ears NEVER teleport North onto the curtain or swap West & East across the room!
-      // On Portrait Crazy Eights with banter off, allow relaxing the +4px head pad strictly inside upper sky y=50..115
-      // so `◇ Gus` stays cleanly above Gus's head instead of dropping to y=295 over Gus's paws/held fan!)
+      // On compact 360x660 Portrait Crazy Eights, allow relaxing the +4px head pad strictly inside upper
+      // sky y=50..115 so `◇ Gus` stays cleanly above Gus's hair tuft instead of jumping to y=276!)
       for (const hr of protectedHeadRects) {
         if (allowLandscapeEarTipGrace && isShortLandscape && compass === hr.compass && top <= 4) {
           const graceHeadRect = { ...hr.rect, top: hr.rect.top + 8 };
@@ -4244,7 +4430,7 @@ export function syncLiveCameraProjectionChrome(
           top >= 50 &&
           top <= 115
         ) {
-          const rawSkyGraceRect = { ...hr.raw, top: hr.raw.top + (top <= 62 ? 8 : 0) };
+          const rawSkyGraceRect = top <= 60 ? { ...hr.raw, top: hr.raw.top + 8 } : hr.raw;
           if (rectsOverlap(visualCand, rawSkyGraceRect, 0)) return false;
         } else if (rectsOverlap(visualCand, hr.rect, 0)) {
           return false;
@@ -4278,6 +4464,11 @@ export function syncLiveCameraProjectionChrome(
       (mx, o) => Math.max(mx, Math.ceil(o.bottom) + 6),
       isShortLandscape ? 46 : 52,
     );
+    // Strict Row-0 clear ceiling (excluding Row-1 `[💬]` at top=54px) so Portrait 4P North sky
+    // (`y = 56..85px`) knows the exact pixel where `[🏠]` & `[📹 TV ⚙]` end!
+    const row0ClearY = topBarObstacles
+      .filter((o) => o.top < 36)
+      .reduce((mx, o) => Math.max(mx, Math.ceil(o.bottom) + 4), isShortLandscape ? 46 : 56);
     const centerTopBannerClearY = (() => {
       if (!isShortLandscape || typeof document === 'undefined') return 0;
       let maxBot = 0;
@@ -4412,16 +4603,20 @@ export function syncLiveCameraProjectionChrome(
         state.visual.gameId === 'crazy_eights' &&
         !hasActiveUpperBanter &&
         headRect.top >= minTop + visualH - 6;
-      // Require generous sky headroom (`>= minTop + visualH + 22`, ~98px) before pinning above head
-      // so tight zoomed Pullman/Hearts frames (`headRect.top` breathing 52px <-> 84px) stay rock-steady
-      // below the fan with <=16px delta instead of cliff-teleporting 300px mid-turn, while Hero framing
-      // (`headRect.top >= 98px`) and quiet 360x660 Crazy Eights pin snugly in the upper sky (y=50..115px)!
+      // Portrait 4P Hearts / Crazy Eights / Go Fish (`s3_05`): all 10 rivals across all 5 venues have
+      // `headRect.top = 89..145px` on `390x844` — ample 0px-overlap sky directly below Row-0 (`row0ClearY ~ 56px`):
+      // `max(minTop + 35 (85px), row0ClearY + visualH + headProtectionPad)` guarantees Hector (`89..107px`),
+      // Rocco (`91px`), and Pip (`97px`) stay cleanly in the upper crown safe band across 24-28px plate heights
+      // instead of dropping onto Hector's crimson card fan (`364..419px`), while preserving Pass-29b pitch-lock (`84px < 85px`)!
+      const portraitNorthSkyThreshold = hasPortraitSideRivals
+        ? Math.max(minTop + 35, row0ClearY + visualH + headProtectionPad)
+        : minTop + visualH + 22;
       const preferPortraitNorthSky =
         compass === 'north' &&
         isPortraitView &&
         !isTableCam &&
         state.cameraMode !== 'topdown' &&
-        (isCrazyEightsQuietNorthSky || headRect.top >= minTop + visualH + 22);
+        (isCrazyEightsQuietNorthSky || headRect.top >= portraitNorthSkyThreshold);
       const lockPortraitNorthRail =
         compass === 'north' &&
         isPortraitView &&
@@ -4503,22 +4698,42 @@ export function syncLiveCameraProjectionChrome(
             isCrazyEightsQuietNorthSky ? minTop : portraitSkyFloorY,
             Math.min(skyCapY, headRect.top - visualH - 22),
           );
+          const topSlotCenterX = clampX(
+            Math.min(rightObsLeft - w, Math.max(leftObsRight, trueHeadX)),
+            w,
+          );
           push(trueHeadX, pinnedAboveEarsY);
           push(trueHeadX, Math.min(skyCapY, Math.max(snugUpperFloorY, aboveHeadY)));
           push(centeredX, pinnedAboveEarsY);
+          push(topSlotCenterX, pinnedAboveEarsY);
           push(trueHeadX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
           push(centeredX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
+          push(topSlotCenterX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
           push(trueHeadX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 12));
           push(centeredX, snugUpperFloorY);
           push(trueHeadX, snugUpperFloorY);
+          if (hasPortraitSideRivals) {
+            const topClearCrownY = Math.max(minTop + 2, row0ClearY);
+            const tightCrownClearY = Math.max(minTop + 2, headRect.top - headProtectionPad - visualH - 1);
+            const flushCrownClearY = Math.max(minTop + 2, headRect.top - headProtectionPad - visualH);
+            for (const skyY of [topClearCrownY, tightCrownClearY, flushCrownClearY, 56, minTop + 4, minTop + 2]) {
+              if (skyY + visualH <= headRect.top - headProtectionPad) {
+                push(trueHeadX, skyY);
+                push(centeredX, skyY);
+                push(topSlotCenterX, skyY);
+              }
+            }
+          }
           if (isCrazyEightsQuietNorthSky) {
             for (const skyY of [
+              Math.min(115, Math.max(minTop, headRect.top - visualH - 4)),
               Math.min(115, Math.max(minTop, headRect.top - visualH - 2)),
               Math.min(115, Math.max(minTop, topClearY - 3)),
               Math.min(115, Math.max(minTop, topClearY)),
               minTop + 5,
               minTop + 4,
               minTop,
+              Math.min(115, minTop + 34),
             ]) {
               push(trueHeadX, skyY);
               push(centeredX, skyY);
@@ -4543,7 +4758,8 @@ export function syncLiveCameraProjectionChrome(
             push(cx, belowHeadY);
           }
         } else if (isShortLandscape && !isTableCam) {
-          // Compact Landscape 844x390: lock strictly centered directly above rival's true projected head (`|dx| <= 24px`)!
+          // Compact Landscape 844x390:
+          // Priority A: directly centered above rival's true projected head (`|dx| <= 24px`).
           const tightAboveY = headRect.top - visualH - 2;
           const northTopYs = [
             ...(centerTopBannerClearY > minTop && centerTopBannerClearY + visualH <= headRect.top - 1
@@ -4561,6 +4777,31 @@ export function syncLiveCameraProjectionChrome(
             push(headCenterX + 10, ty);
             push(headCenterX - 20, ty);
             push(headCenterX + 20, ty);
+          }
+          // Priority B (`d05` 844x390 Gin Hector fix): when tall ears/crown fill y <= 24px,
+          // park cleanly in the open upper crown/shoulder sky beside Hector's ears — NEVER dropping
+          // below his head onto his held card fan or the center `8♣` upcard!
+          const maxFlankTop = Math.max(minTop + 4, landscapeNorthMaxBottom - visualH);
+          const flankCrownYs = [
+            minTop + 4,
+            14,
+            24,
+            38,
+            54,
+            Math.min(maxFlankTop, 72),
+            Math.min(maxFlankTop, 92),
+          ];
+          for (const ty of flankCrownYs) {
+            if (outerRightX + w <= vw - edgeMarginX) {
+              push(outerRightX, ty);
+              push(outerRightX + 8, ty);
+              if (outerRightX + 20 + w <= vw - edgeMarginX) push(outerRightX + 20, ty);
+            }
+            if (outerLeftX >= edgeMarginX) {
+              push(outerLeftX, ty);
+              push(outerLeftX - 8, ty);
+              if (outerLeftX - 20 >= edgeMarginX) push(outerLeftX - 20, ty);
+            }
           }
         } else {
           // Desktop (1280x800): pin cleanly 6-10px directly above rival's ears/head — NEVER floating way up on wall sconce!
@@ -4854,7 +5095,7 @@ export function syncLiveCameraProjectionChrome(
     for (const item of items) {
       const candidates = buildCandidates(item);
       let picked: { left: number; top: number } | null = null;
-      const preferCrazyEightsNorthSkyOnly =
+      const preferCrazyEightsQuietNorthSky =
         isPortraitView &&
         !isTableCam &&
         state.cameraMode !== 'topdown' &&
@@ -4871,7 +5112,7 @@ export function syncLiveCameraProjectionChrome(
           })()
         );
 
-      if (preferCrazyEightsNorthSkyOnly) {
+      if (preferCrazyEightsQuietNorthSky) {
         const skyCandidates = candidates.filter((c) => c.top >= 50 && c.top <= 115);
         for (const c of skyCandidates) {
           if (
@@ -4940,8 +5181,8 @@ export function syncLiveCameraProjectionChrome(
             item.compass === 'north' &&
             state.cameraMode !== 'topdown'))
       ) {
-        // Tall-eared Landscape rivals (Mule / Cat) & compact Portrait Crazy Eights North sky:
-        // allow gentle outer ear-tip grace so the plate stays cleanly above its animal instead of jumping onto paws/fan!
+        // Tall-eared Landscape rivals (Mule / Cat / Elephant) & Crazy Eights Portrait North sky:
+        // allow gentle outer ear-tip grace so the plate stays cleanly above its animal instead of jumping onto paws!
         for (const c of candidates) {
           if (
             isCandidateValid(
@@ -4993,6 +5234,8 @@ export function syncLiveCameraProjectionChrome(
           isLockedPortraitNorthFallback &&
           state.visual.gameId === 'crazy_eights' &&
           item.headRect.top >= minTop + item.visualH - 6;
+        const isLandscapeNorthCrownFallback =
+          isShortLandscape && !isTableCam && item.compass === 'north';
         const fallbackNorthY = isCrazyEightsSkyFallback
           ? Math.max(minTop, Math.min(115, item.headRect.top - item.visualH - 6))
           : state.visual.gameId === 'old_maid'
@@ -5005,9 +5248,11 @@ export function syncLiveCameraProjectionChrome(
           ? 50
           : isLockedPortraitNorthFallback
             ? fallbackNorthY
-            : isLockedPortraitSideFallback
-              ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.40))
-              : Math.max(minTop, item.headRect.top - item.visualH - 8);
+            : isLandscapeNorthCrownFallback
+              ? Math.max(minTop, Math.min(Math.round(vh * 0.14), item.headRect.top + 8))
+              : isLockedPortraitSideFallback
+                ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.40))
+                : Math.max(minTop, item.headRect.top - item.visualH - 8);
         let best = candidates[0] ?? {
           left: clampX(idealX, item.w),
           top: isTopdownNorthFallback ? 50 : clampY(idealY, item.visualH),
@@ -5027,11 +5272,16 @@ export function syncLiveCameraProjectionChrome(
           const outOfLanePenalty = isWithinCompassLane(item.compass, c.left, item.w, item.headRect)
             ? 0
             : 500_000_000;
+          const belowCrownBandPenalty =
+            isLandscapeNorthCrownFallback && c.top + item.visualH > landscapeNorthMaxBottom
+              ? 350_000_000
+              : 0;
           const headWeight = topdownNorthHeadReachesRim ? 1_000 : 100_000_000;
           const obsWeight = topdownNorthHeadReachesRim ? 100_000_000 : 5_000_000;
           const centerBias = topdownNorthHeadReachesRim ? Math.abs(c.left - idealX) * 8_000 : 0;
           const score =
             outOfLanePenalty +
+            belowCrownBandPenalty +
             ovHeads * headWeight +
             ovFans * 20_000_000 +
             ovPlaced * 10_000_000 +
@@ -6186,6 +6436,42 @@ export function syncLiveCameraProjectionChrome(
               } else if (aboveHeadTop + stackHeight <= minObTop - 6) {
                 finalBottomPx = Math.max(72, Math.round(vh - (aboveHeadTop + stackHeight)));
               }
+            }
+          }
+          // [BUG-056] Portrait Gin Turn-1 Upcard Prompt (`"Take 8♥ or Pass Upcard"`):
+          // When placed in Corridor B (ABOVE Stock/Discard), nudge ~14px down onto the open leather band
+          // directly above Stock/Discard so it breathes clear of North's seat rail while staying strictly
+          // clear of Stock/Discard and the foreground hand (NEVER teleporting Corridor A prompts upward!).
+          const isPortraitGinUpcardPrompt =
+            state.visual.gameId === 'gin_rummy' &&
+            ((Boolean(state.visual.ginFirstUpcardOption?.canPass) &&
+              /\bpass\s+upcard\b/i.test(whisperPill?.textContent ?? state.visual.diegeticPrompt ?? '')) ||
+              /\btake\s+\S+\s+or\s+pass\s+upcard\b/i.test(whisperPill?.textContent ?? ''));
+          if (isPortraitGinUpcardPrompt) {
+            const realCardTopLimit = (() => {
+              let minRealTop = Infinity;
+              for (const tb of state.tableStackBounds ?? []) {
+                if (Number.isFinite(tb.minY) && tb.maxY > tb.minY + 6 && tb.minY < minHandY - 6 && tb.maxY > vh * 0.28) {
+                  minRealTop = Math.min(minRealTop, tb.minY);
+                }
+              }
+              if (!Number.isFinite(minRealTop)) {
+                const tightHalfH = Math.round(vh * 0.050);
+                for (const pt of state.projectedTargets ?? []) {
+                  if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') continue;
+                  if (!Number.isFinite(pt.y) || pt.y < vh * 0.30 || pt.y > minHandY + 12) continue;
+                  minRealTop = Math.min(minRealTop, pt.y - tightHalfH);
+                }
+              }
+              if (!Number.isFinite(minRealTop)) {
+                minRealTop = Math.round(vh * 0.50) + 14;
+              }
+              return Math.min(handLimitTop, minRealTop);
+            })();
+            const curPromptBottomY = vh - finalBottomPx;
+            if (curPromptBottomY <= realCardTopLimit + 6) {
+              const minClearBottomPx = Math.max(72, Math.round(vh - realCardTopLimit));
+              finalBottomPx = Math.max(minClearBottomPx, finalBottomPx - 14);
             }
           }
           aboveStack.style.bottom = `${finalBottomPx}px`;

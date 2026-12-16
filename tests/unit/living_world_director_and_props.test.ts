@@ -307,7 +307,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
   it('4. DirectorVisualContract normalizes camera shots, clamps atmosphere moods, maps 6-max seats, and plans all 13 beats', () => {
     expect(DIRECTOR_GAMEPLAY_BEAT_TYPES).toHaveLength(13);
-    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(17);
+    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(23);
 
     // Shot clamping & defaults
     const clampedShot = normalizeDirectorShotRequest({
@@ -3091,7 +3091,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       privPool.cardMesh.getMatrixAt(i, m4);
       m4.decompose(p, q, s);
       expect(Math.abs(p.x)).toBeLessThanOrEqual(0.145);
-      expect(Math.abs(p.z)).toBeLessThanOrEqual(0.085);
+      // BUG-061/062: War spoils 2-row fan shifts north [-0.115, +0.045] so bottom row NEVER overlaps South DRAW/WON medallions!
+      expect(p.z).toBeGreaterThanOrEqual(-0.115);
+      expect(p.z).toBeLessThanOrEqual(0.045);
     }
 
     // 28d. Crazy Eights Wild-Suit Brass Medallion renders via shared waxSealMesh (+0 draw calls) AND rival fan stays visible during choosing_wild_suit!
@@ -4444,5 +4446,302 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('setSteadicamEnabled');
     expect(tinyWebps).toEqual([]);
     expect(nonAudioBytes / (1024 * 1024)).toBeLessThanOrEqual(22.0);
+  });
+
+  it('37. Step 3 Final 95/100 Push: setDecisionBeatLensOffset (object + positional + yields), 3-Card War medallion clearance, Tablet <0.98 camera, BUG-038 Gin layoff & BUG-040 Hearts 2-seat/4-seat Showdown', () => {
+    // 37a. ParlorTableStage.setDecisionBeatLensOffset (detached safe, object + positional, hard clamping, Table-Cam/Steady yield!)
+    const rawStage = new ParlorTableStage();
+    const detachedSetLens = rawStage.setDecisionBeatLensOffset;
+    const detachedGetLens = rawStage.getDecisionBeatLensState;
+    expect(() =>
+      detachedSetLens({
+        fovDeltaDeg: -9.5, // clamps to -3.6
+        hoverYawRad: 0.4,  // clamps to +0.085
+        breathingScale: 3.0, // clamps to 1.55
+        heatIntensity01: 1.8, // clamps to 1.0
+      }),
+    ).not.toThrow();
+    const privStage = rawStage as unknown as {
+      targetDecisionFovDeltaDeg: number;
+      targetDecisionHoverYawRad: number;
+      targetDecisionBreathingScale: number;
+      targetDecisionHeat01: number;
+    };
+    expect(privStage.targetDecisionFovDeltaDeg).toBeCloseTo(-3.6, 4);
+    expect(privStage.targetDecisionHoverYawRad).toBeCloseTo(0.085, 4);
+    expect(privStage.targetDecisionBreathingScale).toBeCloseTo(1.55, 4);
+    expect(privStage.targetDecisionHeat01).toBeCloseTo(1.0, 4);
+
+    // Positional signature `(fovDeltaDeg, hoverYawRad, breathingScale)` also supported cleanly!
+    detachedSetLens(-2.4, -0.045, 1.25);
+    expect(privStage.targetDecisionFovDeltaDeg).toBeCloseTo(-2.4, 4);
+    expect(privStage.targetDecisionHoverYawRad).toBeCloseTo(-0.045, 4);
+    expect(privStage.targetDecisionBreathingScale).toBeCloseTo(1.25, 4);
+    expect(detachedGetLens()).toEqual({
+      fovDeltaDeg: 0,
+      hoverYawRad: 0,
+      breathingScale: 1.0,
+      heatIntensity01: 0,
+    });
+
+    // Clearing with null resets all targets cleanly
+    detachedSetLens(null);
+    expect(privStage.targetDecisionFovDeltaDeg).toBe(0);
+    expect(privStage.targetDecisionHoverYawRad).toBe(0);
+    expect(privStage.targetDecisionBreathingScale).toBe(1.0);
+    expect(privStage.targetDecisionHeat01).toBe(0);
+
+    // DirectorVisualApi exposes setDecisionBeatLensOffset forwarding to TableStage
+    const dirApi = rawStage.getDirectorApi();
+    expect(typeof dirApi.setDecisionBeatLensOffset).toBe('function');
+    dirApi.setDecisionBeatLensOffset?.({ fovDeltaDeg: -2.8, hoverYawRad: 0.05, breathingScale: 1.32, heatIntensity01: 0.9 });
+    expect(privStage.targetDecisionFovDeltaDeg).toBeCloseTo(-2.8, 4);
+    expect(privStage.targetDecisionHoverYawRad).toBeCloseTo(0.05, 4);
+
+    // 37b. Source invariants: Velvet candle light aligned to re-grounded crystal candle (+0.218, 0.14, -0.202) & Tablet <0.98 fov 42
+    const rootDir = process.cwd();
+    const stageSrc = fs.readFileSync(path.resolve(rootDir, 'src/scene/TableStage.ts'), 'utf8');
+    expect(stageSrc).toContain('this.venueAccentLight.position.set(0.218, 0.14, -0.202)');
+    expect(stageSrc).toContain('if (aspect >= 0.85 && aspect < 0.98)');
+    expect(stageSrc).toContain('this.curDecisionHeat01 * 0.65');
+
+    // 37c. CardInstancedPool BUG-038 Gin laid-off 10♣ rightmost monotonic layering + BUG-040 Hearts 2-seat (north+west) & 4-seat non-colliding Showdown!
+    const poolScene = new THREE.Scene();
+    const pool = new CardInstancedPool(poolScene);
+    const camPort = new THREE.PerspectiveCamera(48, 390 / 844, 0.05, 40);
+    camPort.position.set(-0.08, 0.82, 1.18);
+    camPort.lookAt(0, 0.11, -0.14);
+    camPort.updateMatrixWorld(true);
+    const mk = (suit: 'spades' | 'hearts' | 'diamonds' | 'clubs', rank: number): Card => ({
+      id: `${suit}-${rank}`,
+      suit,
+      rank: rank as Card['rank'],
+    });
+    const c10c = mk('clubs', 10);
+    const c10d = mk('diamonds', 10);
+    const c10h = mk('hearts', 10);
+    const c10s = mk('spades', 10);
+    const cQs = mk('spades', 12);
+    const cAh = mk('hearts', 14);
+    const cKh = mk('hearts', 13);
+    const c9h = mk('hearts', 9);
+    const c4h = mk('hearts', 4);
+
+    // BUG-038: Even if laid-off 10♣ arrives first in the set array, renderer places it strictly on the RIGHT end with monotonic Y!
+    pool.setXRayTableSnapshot({
+      meldsBySeat: { north: [[c10c, c10d, c10h, c10s]] },
+      layoffCardIds: [c10c.id],
+    });
+    pool.syncVisualState(
+      {
+        gameId: 'gin_rummy',
+        worldId: 'pullman_express',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: false,
+        isHandFocusReady: false,
+        phase: 'hand_over',
+        pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [],
+        humanHand: [],
+        scorepad: { gameTitle: 'Gin Rummy', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      camPort,
+    );
+    const privPool = pool as unknown as {
+      lastTableStackPlacements: Array<{
+        stackId: string;
+        cards: Array<{ worldPos: THREE.Vector3; worldQuat: THREE.Quaternion; cardScale: number }>;
+      }>;
+    };
+    const ginSet = privPool.lastTableStackPlacements[0]?.cards ?? [];
+    expect(ginSet.length).toBe(4);
+    for (let i = 1; i < ginSet.length; i += 1) {
+      expect(ginSet[i].worldPos.x).toBeGreaterThan(ginSet[i - 1].worldPos.x);
+      expect(ginSet[i].worldPos.y).toBeGreaterThan(ginSet[i - 1].worldPos.y);
+    }
+
+    // BUG-040: Hearts Showdown with 2 penalized seats (north + west) MUST separate vertically by >= 20cm (zero 1cm collision!)
+    pool.setXRayTableSnapshot(null);
+    pool.syncVisualState(
+      {
+        gameId: 'hearts',
+        worldId: 'pullman_express',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: false,
+        isHandFocusReady: false,
+        phase: 'hand_over',
+        pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [],
+        humanHand: [],
+        tableTracker: {
+          buttonLabel: 'Out T13',
+          buttonShortLabel: 'Out T13',
+          sheetTitle: 'Hearts',
+          sheetSubtitle: '',
+          seatGroups: [
+            { seatId: 'cpu-n', seatName: 'Hector', compass: 'north', isHuman: false, sets: [{ id: 'p-n', label: '16 pts', cards: [cQs, c4h, c9h] }] },
+            { seatId: 'cpu-w', seatName: 'Glimmer', compass: 'west', isHuman: false, sets: [{ id: 'p-w', label: '2 pts', cards: [cAh, cKh] }] },
+          ],
+        },
+        scorepad: { gameTitle: 'Hearts', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      camPort,
+    );
+    const northPen = privPool.lastTableStackPlacements.find((s) => s.stackId === 'hearts-showdown-pen-cpu-n');
+    const westPen = privPool.lastTableStackPlacements.find((s) => s.stackId === 'hearts-showdown-pen-cpu-w');
+    expect(northPen?.cards.length).toBe(3);
+    expect(westPen?.cards.length).toBe(2);
+    expect(Math.abs(northPen!.cards[0].worldPos.z - westPen!.cards[0].worldPos.z)).toBeGreaterThanOrEqual(0.20);
+    // Q♠ (spades-12) sorted prominently to the rightmost slot (highest X & Y)
+    expect(northPen!.cards[2].worldPos.x).toBeGreaterThan(northPen!.cards[1].worldPos.x + 0.02);
+    pool.dispose();
+  });
+
+  it('38. Release #3 Producer Showrunner Rig, True WebGL2 Split-Screen, Living Card-Studying Gaze & Gold-Master Closers (BUG-036/061/062/063)', () => {
+    // 38a. Contract normalization for all 6 canonical Showrunner presets + splitMode & secondaryFocusSeatOrId
+    const newPresets = [
+      'player_ots',
+      'side_duel_angle',
+      'rival_pan_iso',
+      'overhead_set_showcase',
+      'master_establishing',
+      'split_screen_duel',
+    ] as const;
+    for (const p of newPresets) {
+      expect(DIRECTOR_SHOT_PRESETS).toContain(p);
+      const norm = normalizeDirectorShotRequest({ preset: p, blendMs: 0, focusSeatOrId: 'west' });
+      expect(norm.preset).toBe(p);
+      expect(norm.blendMs).toBe(0);
+    }
+    const splitFelt = normalizeDirectorShotRequest({
+      preset: 'split_screen_duel',
+      focusSeatOrId: 'north',
+      splitMode: 'rival_vs_felt',
+      blendMs: 0,
+    });
+    expect(splitFelt.splitMode).toBe('rival_vs_felt');
+    expect(splitFelt.secondaryFocusSeatOrId).toBeNull();
+    const splitRivalVsRival = normalizeDirectorShotRequest({
+      preset: 'split_screen_duel',
+      focusSeatOrId: 'west',
+      splitMode: 'rival_vs_rival',
+      secondaryFocusSeatOrId: 'east',
+      blendMs: 0,
+    });
+    expect(splitRivalVsRival.splitMode).toBe('rival_vs_rival');
+    expect(splitRivalVsRival.secondaryFocusSeatOrId).toBe('east');
+
+    // 38b. 30-Degree Rule geometric separation & 2.5D safe cone across Portrait (390x844) & Mobile Landscape (844x390)
+    for (const vp of [
+      { w: 390, h: 844 },
+      { w: 844, h: 390 },
+    ]) {
+      const ots = solveDirectorPresetOptics({ preset: 'player_ots', width: vp.w, height: vp.h });
+      expect(Math.abs(ots.position.x)).toBeGreaterThanOrEqual(0.25);
+      const sideDuel = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
+      expect(Math.abs(sideDuel.position.x)).toBeGreaterThanOrEqual(0.44);
+      const rivalIso = solveDirectorPresetOptics({ preset: 'rival_pan_iso', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
+      expect(Math.abs(rivalIso.position.x)).toBeGreaterThanOrEqual(0.40);
+      expect(rivalIso.fov).toBeLessThanOrEqual(36);
+      const overhead = solveDirectorPresetOptics({ preset: 'overhead_set_showcase', width: vp.w, height: vp.h });
+      expect(overhead.pitchDeg).toBeGreaterThanOrEqual(35);
+      expect(overhead.pitchDeg).toBeLessThan(58); // Strictly below 58 deg rival fade threshold!
+      const master = solveDirectorPresetOptics({ preset: 'master_establishing', width: vp.w, height: vp.h });
+      expect(Math.abs(master.position.x)).toBeGreaterThanOrEqual(0.55);
+      expect(master.position.y).toBeGreaterThanOrEqual(1.14);
+    }
+
+    // 38c. Living Card-Studying Gaze Economy: kills creepy stare (~58% studying_hand, <=22% eye_contact_player, >=75% studying on active turn, +13..17 deg chin-dip, 130ms saccade blink)
+    const gazeScene = new THREE.Scene();
+    const gazeMgr = new LivingPartnerRigManager(gazeScene);
+    gazeMgr.setVisible(true);
+    gazeMgr.syncRivals(
+      [
+        { playerId: 'w-g', name: 'Glimmer', mascotId: 'magpie', handCount: 6, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' },
+        { playerId: 'n-h', name: 'Hector', mascotId: 'bramwell', handCount: 6, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' },
+        { playerId: 'e-s', name: 'Shelldon', mascotId: 'aldous', handCount: 6, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' },
+      ],
+      TABLE_WORLD_SPECS.pullman_express.seats[3],
+      'pullman_express',
+      true,
+      'classic_4',
+    );
+    const privMgr = gazeMgr as unknown as {
+      slots: Array<{
+        playerId: string;
+        isV3StopMotion: boolean;
+        v3HabitMode: string;
+        v3IdleGazeQuad: string;
+        v3LastGazeQuad: string;
+        v3SaccadeBlinkUntilSec: number;
+        curV3HeadNodPitch: number;
+      }>;
+    };
+    let calmTotal = 0;
+    let calmHand = 0;
+    let calmEye = 0;
+    let sawSaccadeBlink = false;
+    let maxChinDip = 0;
+    for (let t = 0.5; t <= 60; t += 0.5) {
+      gazeMgr.update(t, 0.5, new THREE.Vector3(0, 0.78, 1.15));
+      for (const s of privMgr.slots) {
+        if (!s.isV3StopMotion) continue;
+        calmTotal += 1;
+        if (s.v3HabitMode === 'studying_hand' && s.v3IdleGazeQuad === 'gaze_hand') calmHand += 1;
+        if (s.v3HabitMode === 'eye_contact_player' && s.v3IdleGazeQuad === 'idle') calmEye += 1;
+        if (s.v3SaccadeBlinkUntilSec > t) sawSaccadeBlink = true;
+        if (s.curV3HeadNodPitch > maxChinDip) maxChinDip = s.curV3HeadNodPitch;
+      }
+    }
+    expect(calmTotal).toBeGreaterThanOrEqual(300);
+    expect(calmHand / calmTotal).toBeGreaterThanOrEqual(0.48);
+    expect(calmEye / calmTotal).toBeLessThanOrEqual(0.22);
+    expect(sawSaccadeBlink).toBe(true);
+    expect(maxChinDip).toBeGreaterThanOrEqual(0.22); // >= ~12.6 deg unmistakable chin-dip studying cards!
+
+    // Active thinking turn -> >= 75% studying own hand (killed old forward-stare fallback!)
+    gazeMgr.syncRivals(
+      [
+        { playerId: 'n-h', name: 'Hector', mascotId: 'bramwell', handCount: 6, score: 0, isActiveTurn: true, isTargetable: false, isSelectedTarget: false, compass: 'north' },
+      ],
+      TABLE_WORLD_SPECS.pullman_express.seats[1],
+      'pullman_express',
+      true,
+      'classic_4',
+    );
+    let activeTotal = 0;
+    let activeHand = 0;
+    for (let t = 61; t <= 80; t += 0.25) {
+      gazeMgr.update(t, 0.25, new THREE.Vector3(0, 0.78, 1.15));
+      const s = privMgr.slots.find((sl) => sl.playerId === 'n-h')!;
+      activeTotal += 1;
+      if (s.v3HabitMode === 'studying_hand' && s.v3IdleGazeQuad === 'gaze_hand') activeHand += 1;
+    }
+    expect(activeHand / activeTotal).toBeGreaterThanOrEqual(0.75);
+    gazeMgr.dispose();
+
+    // 38d. Split-screen pipeline, Program Bus hard cut, BUG-036 Beau Park Bench -0.132m clearance & BUG-063 Landscape hand dip
+    const postSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/post/CinemaPostPipeline.ts'), 'utf8');
+    expect(postSrc).toContain('renderSplitScreen(');
+    expect(postSrc).toContain('setScissorTest(true)');
+    expect(postSrc).toContain('setScissorTest(false)');
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    expect(stageSrc).toContain('lastShotWasHardCut');
+    expect(stageSrc).toContain('renderSplitScreen(');
+    expect(stageSrc).toContain("splitMode === 'rival_vs_rival'");
+    expect(stageSrc).toContain('BUG-063');
+    const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
+    expect(regSrc).toContain("this.activeWorldId === 'park_bench'");
+    expect(regSrc).toContain('-0.132');
   });
 });

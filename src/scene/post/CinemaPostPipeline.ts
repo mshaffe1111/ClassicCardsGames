@@ -650,6 +650,173 @@ export class CinemaPostPipeline {
     };
   }
 
+  /**
+   * TRUE WEBGL2 DUAL-VIEWPORT 3D SPLIT-SCREEN (`split_screen_duel`):
+   * Renders TWO independent aspect-corrected 3D cameras into the existing Linear HDR MSAA RenderTarget
+   * (`0` extra VRAM!) separated by a crisp 3px dark-walnut gutter, then passes both panes together through
+   * the full 35mm Kodak 5219 selective bloom & per-venue ACESFilmic color-grade composite!
+   */
+  public renderSplitScreen(
+    scene: THREE.Scene,
+    primaryCam: THREE.PerspectiveCamera,
+    secondaryCam: THREE.PerspectiveCamera,
+    opts: { splitVertical: boolean; primaryFrac?: number; gutterPx?: number },
+  ): CinemaRenderStats {
+    const splitVertical = opts.splitVertical;
+    const primaryFrac = THREE.MathUtils.clamp(opts.primaryFrac ?? (splitVertical ? 0.46 : 0.50), 0.30, 0.70);
+    const gutterCss = Math.max(2, Math.round(opts.gutterPx ?? 3));
+
+    const drawSize = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(drawSize);
+    const fullW = Math.max(64, Math.floor(drawSize.x));
+    const fullH = Math.max(64, Math.floor(drawSize.y));
+    const pr = Math.max(1, this.renderer.getPixelRatio());
+    const gutter = Math.max(2, Math.round(gutterCss * pr));
+
+    // Three.js viewport origin (0,0) is BOTTOM-LEFT:
+    // - Vertical split (Portrait): Primary = TOP primaryFrac, Secondary = BOTTOM (1 - primaryFrac)
+    // - Horizontal split (Landscape/Desktop): Primary = LEFT primaryFrac, Secondary = RIGHT (1 - primaryFrac)
+    let pX = 0, pY = 0, pW = fullW, pH = fullH;
+    let sX = 0, sY = 0, sW = fullW, sH = fullH;
+    if (splitVertical) {
+      const topH = Math.max(32, Math.floor(fullH * primaryFrac) - Math.floor(gutter * 0.5));
+      const botH = Math.max(32, fullH - topH - gutter);
+      pX = 0; pY = botH + gutter; pW = fullW; pH = topH;
+      sX = 0; sY = 0; sW = fullW; sH = botH;
+    } else {
+      const leftW = Math.max(32, Math.floor(fullW * primaryFrac) - Math.floor(gutter * 0.5));
+      const rightW = Math.max(32, fullW - leftW - gutter);
+      pX = 0; pY = 0; pW = leftW; pH = fullH;
+      sX = leftW + gutter; sY = 0; sW = rightW; sH = fullH;
+    }
+
+    primaryCam.aspect = pW / Math.max(1, pH);
+    primaryCam.clearViewOffset();
+    primaryCam.updateProjectionMatrix();
+    secondaryCam.aspect = sW / Math.max(1, sH);
+    secondaryCam.clearViewOffset();
+    secondaryCam.updateProjectionMatrix();
+
+    const usePost = this.isEnabled() && this.ensureTargets(fullW, fullH);
+    const prevAutoClear = this.renderer.autoClear;
+    const prevClearColor = new THREE.Color();
+    const prevClearAlpha = this.renderer.getClearAlpha();
+    this.renderer.getClearColor(prevClearColor);
+
+    let totalCalls = 0;
+    let totalTris = 0;
+    const rt = usePost ? this.sceneRT : null;
+    try {
+      if (rt) {
+        // Three.js WebGLRenderer.setRenderTarget(rt) restores viewport/scissor from rt.viewport, rt.scissor & rt.scissorTest
+        // after every shadow-map pass inside renderer.render()! Drive rt.viewport/rt.scissor directly so shadow passes
+        // NEVER wipe out the dual-viewport split-screen panes!
+        rt.viewport.set(0, 0, fullW, fullH);
+        rt.scissor.set(0, 0, fullW, fullH);
+        rt.scissorTest = false;
+        this.renderer.setRenderTarget(rt);
+        this.renderer.setClearColor(0x0c0907, 1);
+        this.renderer.clear(true, true, false);
+        this.renderer.autoClear = false;
+
+        // Pane A: Primary Camera (Portrait Top 46% / Wide Left 50%)
+        rt.viewport.set(pX, pY, pW, pH);
+        rt.scissor.set(pX, pY, pW, pH);
+        rt.scissorTest = true;
+        this.renderer.setRenderTarget(rt);
+        this.renderer.clear(true, true, false);
+        this.renderer.render(scene, primaryCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+
+        // Pane B: Secondary Camera (Portrait Bottom 54% / Wide Right 50%)
+        rt.viewport.set(sX, sY, sW, sH);
+        rt.scissor.set(sX, sY, sW, sH);
+        rt.scissorTest = true;
+        this.renderer.setRenderTarget(rt);
+        this.renderer.clear(true, true, false);
+        this.renderer.render(scene, secondaryCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+      } else {
+        this.renderer.setRenderTarget(null);
+        this.renderer.setScissorTest(false);
+        const invPr = 1 / pr;
+        this.renderer.setViewport(0, 0, fullW * invPr, fullH * invPr);
+        this.renderer.setClearColor(0x0c0907, 1);
+        this.renderer.clear(true, true, false);
+        this.renderer.autoClear = false;
+        this.renderer.setScissorTest(true);
+
+        // Pane A: Primary Camera
+        this.renderer.setViewport(pX * invPr, pY * invPr, pW * invPr, pH * invPr);
+        this.renderer.setScissor(pX * invPr, pY * invPr, pW * invPr, pH * invPr);
+        this.renderer.clear(true, true, false);
+        this.renderer.render(scene, primaryCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+
+        // Pane B: Secondary Camera
+        this.renderer.setViewport(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
+        this.renderer.setScissor(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
+        this.renderer.clear(true, true, false);
+        this.renderer.render(scene, secondaryCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+      }
+    } finally {
+      if (rt) {
+        rt.viewport.set(0, 0, fullW, fullH);
+        rt.scissor.set(0, 0, fullW, fullH);
+        rt.scissorTest = false;
+      }
+      this.renderer.setScissorTest(false);
+      this.renderer.autoClear = prevAutoClear;
+      this.renderer.setClearColor(prevClearColor, prevClearAlpha);
+      const cssW = fullW / pr;
+      const cssH = fullH / pr;
+      this.renderer.setRenderTarget(null);
+      this.renderer.setViewport(0, 0, cssW, cssH);
+    }
+
+    if (!usePost) {
+      return {
+        drawCalls: totalCalls,
+        triangles: totalTris,
+        usedPostPipeline: false,
+      };
+    }
+
+    // Shared 35mm HDR selective bloom + per-venue ACESFilmic composite over BOTH split-screen panes!
+    this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.quadMesh.material = this.extractMat;
+    this.renderer.setRenderTarget(this.bloomExtractRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.downMat.uniforms.tInput.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.downMat;
+    this.renderer.setRenderTarget(this.bloomDownRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.upMat.uniforms.tInput.value = this.bloomDownRT!.texture;
+    this.upMat.uniforms.tDetail.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.upMat;
+    this.renderer.setRenderTarget(this.bloomUpRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.compositeMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
+    this.quadMesh.material = this.compositeMat;
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    return {
+      drawCalls: totalCalls,
+      triangles: totalTris,
+      usedPostPipeline: true,
+    };
+  }
+
   private disposeRenderTargets(): void {
     this.sceneRT?.dispose();
     this.bloomExtractRT?.dispose();

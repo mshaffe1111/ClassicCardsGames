@@ -849,6 +849,8 @@ interface MountedPartnerSlot {
   v3BreathScaleY: number;
   v3IdleGazeQuad: 'idle' | 'gaze_hand' | 'gaze_table';
   v3HabitMode: 'eye_contact_player' | 'studying_hand' | 'watching_felt_or_neighbor' | 'casual_waiting_habit';
+  v3LastGazeQuad: 'idle' | 'gaze_hand' | 'gaze_table';
+  v3SaccadeBlinkUntilSec: number;
   v3HabitActionUntilSec: number;
   v3NextCasualHabitSec: number;
   v3ThinkingPhase: RivalThinkingPhase;
@@ -1306,16 +1308,16 @@ export class LivingPartnerRigManager {
           lx = lx0 * cA - dy * sA;
           ly = pivotLy + (lx0 * sA + dy * cA);
         }
-        // 2. Chin-dip / nod pitch (positive dips chin softly down & forward toward own cards; negative lifts chin attentively)
+        // 2. Chin-dip / nod pitch (+14..17 deg unmistakable stop-motion neck bow down over own card fan; negative lifts chin attentively!)
         if (Math.abs(headNodPitch) > 0.0002) {
           const dyFromPivot = Math.max(0, ly - pivotLy);
-          ly -= headNodPitch * headMask * (0.095 + dyFromPivot * 0.22);
-          actShiftZ += headNodPitch * headMask * 0.042;
+          ly -= headNodPitch * headMask * (0.145 + dyFromPivot * 0.30);
+          actShiftZ += headNodPitch * headMask * (0.055 + dyFromPivot * 0.24);
         }
-        // 3. Subtle 3D perspective head-turn yaw (targetTurnYaw ALREADY carries exact compass sign -> NO v3MirrorX double-negation!)
+        // 3. Expressive 3D perspective head-turn yaw (+-13 deg card-reading scan & neighbor turn — zero v3MirrorX double-negation!)
         if (Math.abs(headTurnYaw) > 0.0002) {
-          lx += headTurnYaw * headMask * 0.085;
-          actShiftZ -= nx * headTurnYaw * headMask * 0.052;
+          lx += headTurnYaw * headMask * 0.115;
+          actShiftZ -= nx * headTurnYaw * headMask * 0.068;
         }
       }
       // 4. Subtle upper-torso forward lean strictly above gripping hands & hips (zero card-clipping, zero chair-lift!)
@@ -1768,9 +1770,12 @@ export class LivingPartnerRigManager {
                                  * (0.40 + 0.60 * lampSide) * (0.72 + 0.28 * rightLampProximity) * aboveTable * solidAlphaMask;
               vec3 brassWarmTint = vec3(1.0, 0.737, 0.392);
               vec3 furWarmScatter = diffuseColor.rgb * vec3(1.24, 1.07, 0.82) + vec3(0.072, 0.048, 0.018) * smoothstep(0.025, 0.20, baseLuma);
-              // Warm amber fill floor near the Pullman lamp so East-seat dark teal feathers & navy knitwear stay richly sculpted (NEVER crushed pitch-black!)
+              // Warm amber fill floor near the Pullman lamp + balanced cabin overhead warm key-fill on West/East side seats
+              // so West & East rivals in rival_vs_rival Split-Screen pop as richly as North (ZERO shadowed dark jackets!)
+              float sideSeatFillMask = smoothstep(0.32, 0.62, abs(vV3WorldPos.x)) * aboveTable * solidAlphaMask;
+              vec3 sideCabinFill = vec3(1.0, 0.84, 0.62) * (diffuseColor.rgb * 0.48 + vec3(0.036, 0.026, 0.014)) * sideSeatFillMask * 0.42;
               vec3 eastLampWarmLift = brassWarmTint * (diffuseColor.rgb * 0.42 + vec3(0.032, 0.022, 0.008)) * (0.28 + 0.72 * rightLampProximity) * aboveTable * solidAlphaMask * 0.34;
-              vec3 warmRim = brassWarmTint * furWarmScatter * rightLampRim * 0.66 + eastLampWarmLift;
+              vec3 warmRim = brassWarmTint * furWarmScatter * rightLampRim * 0.66 + eastLampWarmLift + sideCabinFill;
               float lampGraze = smoothstep(0.10, 0.82, dot(v3N, lampKeyDir)) * aboveTable * solidAlphaMask;
               vec3 lampGrazingWrap = brassWarmTint * diffuseColor.rgb * lampGraze * (0.36 + 0.12 * rightLampProximity);
 
@@ -3661,7 +3666,7 @@ export class LivingPartnerRigManager {
         }
       }
 
-      if (forcedBlinkClosed) {
+      if (forcedBlinkClosed || elapsedSec < slot.v3SaccadeBlinkUntilSec) {
         targetUrl = slot.v3BaseUrl;
         col = 1;
         row = 0;
@@ -3669,8 +3674,8 @@ export class LivingPartnerRigManager {
         if (slot.blinkUniform.value > 0.45) {
           col = 1;
           row = 0;
-        } else if (slot.isSelectedTarget) {
-          // Attentive direct eye-contact lock with player when locked as Go Fish ask target!
+        } else if (slot.isSelectedTarget || slot.hasActiveSpeech) {
+          // Intentional motivated eye contact when speaking to YOU or locked as Go Fish ask target!
           col = 0;
           row = 0;
         } else if (slot.directorGazeTarget === 'hand') {
@@ -3682,16 +3687,16 @@ export class LivingPartnerRigManager {
         } else if (slot.directorGazeTarget === 'player') {
           col = 0;
           row = 0;
-        } else if (slot.isActiveTurn || posture === 'scanning_cards') {
-          col = 0;
-          row = 1;
-        } else if (slot.isDeliberatingHeavy || posture === 'thinking_hard' || slot.socialLookTargetX !== null) {
-          col = 1;
-          row = 1;
         } else if (slot.v3IdleGazeQuad === 'gaze_hand') {
           col = 0;
           row = 1;
         } else if (slot.v3IdleGazeQuad === 'gaze_table') {
+          col = 1;
+          row = 1;
+        } else if (slot.isActiveTurn || posture === 'scanning_cards' || posture === 'thinking_hard' || posture === 'hesitating') {
+          col = slot.handCount > 0 ? 0 : 1;
+          row = 1;
+        } else if (slot.isDeliberatingHeavy || slot.socialLookTargetX !== null) {
           col = 1;
           row = 1;
         }
@@ -3728,7 +3733,10 @@ export class LivingPartnerRigManager {
       slot.v3FullSeatedSide &&
       (slot.v3WestExprUrl || V3_WEST_BLINK_PATCHES[slot.mascotId] || V3_WEST_EYE_RIGS[slot.mascotId])
     ) {
-      const blinkClosed = forcedBlinkClosed || slot.blinkUniform.value > 0.45;
+      const blinkClosed =
+        forcedBlinkClosed ||
+        slot.blinkUniform.value > 0.45 ||
+        elapsedSec < slot.v3SaccadeBlinkUntilSec;
       if (blinkClosed && slot.v3WestBlinkUrl && !this.v3ImageCache.get(slot.v3WestBlinkUrl) && !isNavigatorOffline()) {
         this.loadV3Image(slot.v3WestBlinkUrl, () => {
           this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
@@ -4840,8 +4848,10 @@ export class LivingPartnerRigManager {
       v3GripUv,
       v3BreathScaleX: 1.0,
       v3BreathScaleY: 1.0,
-      v3IdleGazeQuad: 'idle',
-      v3HabitMode: 'eye_contact_player',
+      v3IdleGazeQuad: rival.handCount > 0 ? 'gaze_hand' : 'gaze_table',
+      v3HabitMode: rival.handCount > 0 ? 'studying_hand' : 'watching_felt_or_neighbor',
+      v3LastGazeQuad: rival.handCount > 0 ? 'gaze_hand' : 'gaze_table',
+      v3SaccadeBlinkUntilSec: -10,
       v3HabitActionUntilSec: -10,
       v3NextCasualHabitSec: 9.5 + (index * 4.3),
       v3ThinkingPhase: 'idle',
@@ -5174,61 +5184,131 @@ export class LivingPartnerRigManager {
         }
       }
 
-      // 4-Habit Organic Living Sitting Loop (3.6..6.4s staggered per seat; runs naturally even while watching neighbors!)
-      if (
-        slot.isV3StopMotion &&
-        posture === 'idle' &&
-        !slot.isActiveTurn &&
-        !slot.isSelectedTarget &&
-        !slot.directorGazeTarget
-      ) {
-        // Prime-staggered per-seat habit cadence (3.8..6.1s per habit -> 4 distinct human habits!)
-        const habitDurSec = this.isLobbyMode
-          ? 3.8 + ((slot.breathPhaseOffset * 1.13) % 1.4)
-          : 4.1 + ((slot.breathPhaseOffset * 1.37) % 2.1);
-        const habitEpoch = Math.floor((elapsedSec + slot.breathPhaseOffset * 1.7) / habitDurSec);
-        // Pseudo-random non-repeating 4-habit sequence seeded per seat
-        const hHash = Math.abs(Math.floor(Math.sin(habitEpoch * 12.9898 + slot.speechCadenceSeed * 0.71) * 43758.5453)) % 4;
-        slot.v3HabitMode =
-          hHash === 0
-            ? 'eye_contact_player'
-            : hHash === 1
-              ? 'studying_hand'
-              : hHash === 2
-                ? 'watching_felt_or_neighbor'
-                : 'casual_waiting_habit';
+      // PRODUCER LIVING CARD-PLAYER GAZE ECONOMY (Kills Creepy Eye-Contact Stare!):
+      // ~58% studying own cards (gaze_hand + +15 deg chin-dip + saccade-hold card scan),
+      // ~22% watching center felt / active neighbors (gaze_table + head turn),
+      // ~5% clean + 130ms gaze-shift saccade blinks,
+      // ONLY ~15% intentional, motivated eye contact with YOU (speaking, ask-target lock, Old Maid hover, or brief 1.4-2.0s glance up)!
+      if (slot.isV3StopMotion) {
+        const hasCardsInHand = slot.handCount > 0;
+        const isOldMaidHovered = elapsedSec < slot.oldMaidHoverTellUntilSec;
+        const isActiveThinking =
+          slot.isActiveTurn ||
+          slot.v3ThinkingPhase === 'scanning_hand' ||
+          slot.v3ThinkingPhase === 'considering_card' ||
+          posture === 'scanning_cards' ||
+          posture === 'thinking_hard' ||
+          posture === 'hesitating';
 
-        if (slot.v3HabitMode === 'studying_hand') {
-          slot.v3IdleGazeQuad = 'gaze_hand';
-        } else if (slot.v3HabitMode === 'watching_felt_or_neighbor') {
-          slot.v3IdleGazeQuad = 'gaze_table';
-        } else {
-          slot.v3IdleGazeQuad = 'idle';
-        }
-
-        // Habit 3 occasional subtle felt-tap or poker-peek micro-tell on North seat while calmly waiting (~16..24s cadence)
-        if (
-          slot.v3HabitMode === 'casual_waiting_habit' &&
-          !this.isLobbyMode &&
-          slot.compass === 'north' &&
-          slot.v3UsesExprAtlas &&
-          slot.v3ActionsUrl &&
-          elapsedSec >= slot.v3NextCasualHabitSec &&
-          elapsedSec > slot.v3ActionBurstUntilSec + 2.0
-        ) {
-          slot.v3ActionBurstKey = habitEpoch % 2 === 0 ? 'poker_check' : 'poker_peek';
-          slot.v3ActionBurstUntilSec = elapsedSec + 1.05;
-          slot.v3HabitActionUntilSec = elapsedSec + 1.05;
-          slot.v3NextCasualHabitSec = elapsedSec + 16.0 + ((slot.breathPhaseOffset * 3.1) % 8.0);
-        }
-      } else {
-        slot.v3IdleGazeQuad = 'idle';
-        if (slot.v3ThinkingPhase === 'scanning_hand' || slot.v3ThinkingPhase === 'considering_card' || posture === 'scanning_cards' || posture === 'thinking_hard') {
-          slot.v3HabitMode = 'studying_hand';
-        } else if (slot.socialLookTargetX !== null || slot.directorGazeTarget === 'table' || slot.directorGazeTarget === 'pot') {
+        // Explicit Director gaze overrides take priority; multi-rival target selection (3P/4P only — NEVER permanent 1v1 Go Fish lock!),
+        // Old Maid hover tells, and direct spoken banter trigger motivated eye contact with YOU!
+        const isMultiRivalTargetLock = slot.isSelectedTarget && this.slots.length > 1;
+        if (slot.directorGazeTarget === 'hand') {
+          slot.v3HabitMode = hasCardsInHand ? 'studying_hand' : 'watching_felt_or_neighbor';
+          slot.v3IdleGazeQuad = hasCardsInHand ? 'gaze_hand' : 'gaze_table';
+        } else if (slot.directorGazeTarget === 'table' || slot.directorGazeTarget === 'pot') {
           slot.v3HabitMode = 'watching_felt_or_neighbor';
-        } else {
+          slot.v3IdleGazeQuad = 'gaze_table';
+        } else if (slot.directorGazeTarget === 'player' || isOldMaidHovered || isMultiRivalTargetLock) {
           slot.v3HabitMode = 'eye_contact_player';
+          slot.v3IdleGazeQuad = 'idle';
+        } else if (slot.hasActiveSpeech) {
+          // While speaking a line, alternate natural glance at you (65%) with quick glance down at their cards (35%)!
+          const speakPhase = (elapsedSec * 0.65 + slot.speechCadenceSeed * 0.13) % 2.4;
+          if (hasCardsInHand && speakPhase > 1.55) {
+            slot.v3HabitMode = 'studying_hand';
+            slot.v3IdleGazeQuad = 'gaze_hand';
+          } else {
+            slot.v3HabitMode = 'eye_contact_player';
+            slot.v3IdleGazeQuad = 'idle';
+          }
+        } else if (slot.socialLookTargetX !== null) {
+          slot.v3HabitMode = 'watching_felt_or_neighbor';
+          slot.v3IdleGazeQuad = 'gaze_table';
+        } else if (isActiveThinking) {
+          // Active rival turn: 85% unmistakably looking DOWN studying their own hand, 15% brief glance at center felt!
+          const turnBeat = (elapsedSec * 0.45 + slot.breathPhaseOffset) % 3.6;
+          if (hasCardsInHand && turnBeat < 3.05) {
+            slot.v3HabitMode = 'studying_hand';
+            slot.v3IdleGazeQuad = 'gaze_hand';
+          } else {
+            slot.v3HabitMode = 'watching_felt_or_neighbor';
+            slot.v3IdleGazeQuad = 'gaze_table';
+          }
+        } else {
+          // Staggered 12-beat natural waiting rhythm per seat (~2.8..4.0s per beat):
+          // Normal play w/ cards: 7/12 (~58%) studying_hand | 3/12 (~25%) watching_felt_or_neighbor | 2/12 (~17%) brief glance up!
+          // Classic War (0 cards): 9/12 (~75%) watching_felt_or_neighbor | 2/12 (~17%) brief glance up | 1/12 casual habit!
+          // Lobby Start Screen: 6/12 (~50%) studying_hand | 3/12 (~25%) watching_felt | 3/12 (~25%) friendly welcome glance!
+          const beatDurSec = this.isLobbyMode
+            ? 2.8 + ((slot.breathPhaseOffset * 0.91) % 1.1)
+            : 2.9 + ((slot.breathPhaseOffset * 1.17) % 1.3);
+          const beatIdx = Math.floor((elapsedSec + slot.breathPhaseOffset * 2.1) / beatDurSec);
+          const beatFrac = ((elapsedSec + slot.breathPhaseOffset * 2.1) % beatDurSec) / beatDurSec;
+          const slot12 = Math.abs(Math.floor(Math.sin(beatIdx * 12.9898 + slot.speechCadenceSeed * 0.71) * 43758.5453)) % 12;
+
+          if (!hasCardsInHand) {
+            if (slot12 < 10) {
+              slot.v3HabitMode = 'watching_felt_or_neighbor';
+              slot.v3IdleGazeQuad = 'gaze_table';
+            } else {
+              // Brief natural 1.4..1.9s glance up before dipping eyes back down to War clash/piles!
+              slot.v3HabitMode = beatFrac < 0.62 ? 'eye_contact_player' : 'watching_felt_or_neighbor';
+              slot.v3IdleGazeQuad = beatFrac < 0.62 ? 'idle' : 'gaze_table';
+            }
+          } else if (this.isLobbyMode) {
+            if (slot12 < 6) {
+              slot.v3HabitMode = 'studying_hand';
+              slot.v3IdleGazeQuad = 'gaze_hand';
+            } else if (slot12 < 9) {
+              slot.v3HabitMode = 'watching_felt_or_neighbor';
+              slot.v3IdleGazeQuad = 'gaze_table';
+            } else {
+              slot.v3HabitMode = 'eye_contact_player';
+              slot.v3IdleGazeQuad = 'idle';
+            }
+          } else {
+            if (slot12 < 7) {
+              slot.v3HabitMode = 'studying_hand';
+              slot.v3IdleGazeQuad = 'gaze_hand';
+            } else if (slot12 < 10) {
+              slot.v3HabitMode = 'watching_felt_or_neighbor';
+              slot.v3IdleGazeQuad = 'gaze_table';
+            } else {
+              // Brief natural ~1.5-2.0s glance up across the table, then back down to their cards!
+              if (beatFrac < 0.58) {
+                slot.v3HabitMode = 'eye_contact_player';
+                slot.v3IdleGazeQuad = 'idle';
+              } else {
+                slot.v3HabitMode = 'studying_hand';
+                slot.v3IdleGazeQuad = 'gaze_hand';
+              }
+            }
+          }
+
+          // Occasional subtle felt-tap or poker-peek micro-habit while waiting (~18..26s cadence)
+          if (
+            slot12 === 6 &&
+            !this.isLobbyMode &&
+            slot.compass === 'north' &&
+            slot.v3UsesExprAtlas &&
+            slot.v3ActionsUrl &&
+            elapsedSec >= slot.v3NextCasualHabitSec &&
+            elapsedSec > slot.v3ActionBurstUntilSec + 2.5
+          ) {
+            slot.v3ActionBurstKey = beatIdx % 2 === 0 ? 'poker_check' : 'poker_peek';
+            slot.v3ActionBurstUntilSec = elapsedSec + 1.05;
+            slot.v3HabitActionUntilSec = elapsedSec + 1.05;
+            slot.v3NextCasualHabitSec = elapsedSec + 18.0 + ((slot.breathPhaseOffset * 3.1) % 8.0);
+          }
+        }
+
+        // Authentic human 130ms saccade blink whenever gaze target shifts (cards <-> felt <-> player!)
+        if (slot.v3IdleGazeQuad !== slot.v3LastGazeQuad) {
+          slot.v3LastGazeQuad = slot.v3IdleGazeQuad;
+          if (elapsedSec > 0.6) {
+            slot.v3SaccadeBlinkUntilSec = elapsedSec + 0.13;
+          }
         }
       }
 
@@ -5298,56 +5378,60 @@ export class LivingPartnerRigManager {
           0.148,
         );
 
-        // 2. Chin-dip / talking nod pitch (+-7.5 deg = +-0.132 rad!): dips chin down to inspect cards, lifts attentively for player!
-        let targetNodPitch = organicWaveB * 0.028;
+        // 2. Unmistakable Chin-Dip / Card-Reading Neck Bow (+14..17 deg = +0.24..0.29 rad when studying cards! Lifts cleanly for eye contact!)
+        let targetNodPitch = organicWaveB * 0.025;
         if (isStudying) {
           if (gestureKind === 'quick_tap') {
-            targetNodPitch = 0.078 + Math.sin(elapsedSec * 7.2 + slot.breathPhaseOffset) * 0.028;
+            targetNodPitch = 0.22 + Math.sin(elapsedSec * 7.2 + slot.breathPhaseOffset) * 0.032;
           } else if (gestureKind === 'confident_poise') {
-            targetNodPitch = 0.042 + organicWaveB * 0.014;
+            targetNodPitch = 0.19 + organicWaveB * 0.018;
           } else {
+            // Deep, unmistakably readable head-bow down over held card fan (100% legible at 390px phone scale!)
             targetNodPitch =
-              0.095 +
-              Math.sin(elapsedSec * (slot.v3ThinkingPhase === 'considering_card' ? 1.8 : 2.3) + slot.breathPhaseOffset) * 0.024;
+              0.255 +
+              Math.sin(elapsedSec * (slot.v3ThinkingPhase === 'considering_card' ? 1.5 : 2.0) + slot.breathPhaseOffset) * 0.026;
           }
         } else if (isWatchingTable) {
-          targetNodPitch = 0.048 + organicWaveA * 0.018;
+          targetNodPitch = 0.165 + organicWaveA * 0.020;
         } else if (isWatchingPlayer) {
-          targetNodPitch = -0.028 + organicWaveA * 0.022;
+          targetNodPitch = -0.045 + organicWaveA * 0.022;
         }
         if (slot.hasActiveSpeech) {
           targetNodPitch += Math.sin(elapsedSec * 6.2 + slot.speechCadenceSeed) * 0.048;
         }
-        targetNodPitch = THREE.MathUtils.clamp(targetNodPitch + targetHeadPitchX * 0.32, -0.132, 0.132);
+        targetNodPitch = THREE.MathUtils.clamp(targetNodPitch + targetHeadPitchX * 0.34, -0.15, 0.30);
 
-        // 3. Expressive head-turn yaw (+-8 deg = +-0.14 rad!): KILLS the dead sideways stare on West/East side seats!
+        // 3. Stepped Saccade-Hold Card-Reading Yaw (+-12..14 deg!) & Neighbor Head-Turn (zero robotic sine bobbing!)
         const sideInwardSign = slot.compass === 'west' ? 1 : slot.compass === 'east' ? -1 : 0;
+        const saccadeWave = (freq: number): number =>
+          Math.tanh(Math.sin(elapsedSec * freq + slot.breathPhaseOffset * 1.37) * 2.5);
         let targetTurnYaw = organicWaveA * 0.032;
         if (slot.v3FullSeatedSide) {
           if (isStudying) {
-            const scanFreq = gestureKind === 'slow_scan' ? 1.45 : gestureKind === 'nervous_shuffle' ? 5.2 : 2.15;
-            const scanAmp = gestureKind === 'slow_scan' ? 0.072 : gestureKind === 'nervous_shuffle' ? 0.048 : 0.055;
-            // Turn & dip head inward/down toward their own held card fan + personality-matched scan!
-            targetTurnYaw = sideInwardSign * 0.055 + Math.sin(elapsedSec * scanFreq + slot.breathPhaseOffset) * scanAmp;
+            const scanFreq = gestureKind === 'slow_scan' ? 0.95 : gestureKind === 'nervous_shuffle' ? 3.6 : 1.35;
+            const scanAmp = gestureKind === 'slow_scan' ? 0.095 : gestureKind === 'nervous_shuffle' ? 0.068 : 0.082;
+            // Turn & dip head inward/down toward their own held card fan + natural stepped card-reading dwell!
+            targetTurnYaw = sideInwardSign * 0.115 + saccadeWave(scanFreq) * scanAmp;
           } else if (isWatchingTable) {
             // Turn head clearly inward toward the center felt / active speaker!
-            targetTurnYaw = sideInwardSign * 0.115 + organicWaveB * 0.022;
+            targetTurnYaw = sideInwardSign * 0.175 + organicWaveB * 0.028;
           } else if (isWatchingPlayer) {
-            // Subtle attentive turn outward toward YOU seated across the table!
-            targetTurnYaw = -sideInwardSign * 0.068 + organicWaveA * 0.024;
+            // Attentive turn outward toward YOU seated across the table!
+            targetTurnYaw = -sideInwardSign * 0.095 + organicWaveA * 0.026;
           }
         } else {
           if (isStudying) {
-            const scanFreq = gestureKind === 'slow_scan' ? 1.45 : gestureKind === 'nervous_shuffle' ? 5.4 : 2.25;
-            const scanAmp = gestureKind === 'slow_scan' ? 0.105 : gestureKind === 'nervous_shuffle' ? 0.052 : 0.088;
-            targetTurnYaw = Math.sin(elapsedSec * scanFreq + slot.breathPhaseOffset) * scanAmp;
+            const scanFreq = gestureKind === 'slow_scan' ? 0.92 : gestureKind === 'nervous_shuffle' ? 3.8 : 1.28;
+            const scanAmp = gestureKind === 'slow_scan' ? 0.165 : gestureKind === 'nervous_shuffle' ? 0.092 : 0.145;
+            // Natural left -> hold -> center -> hold -> right card-fan scan!
+            targetTurnYaw = saccadeWave(scanFreq) * scanAmp;
           } else if (slot.socialLookTargetX !== null) {
-            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.15, -0.125, 0.125);
+            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.24, -0.21, 0.21);
           } else if (isWatchingTable) {
-            targetTurnYaw = organicWaveB * 0.065;
+            targetTurnYaw = saccadeWave(0.75) * 0.115;
           }
         }
-        targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.24, -0.14, 0.14);
+        targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.28, -0.24, 0.24);
 
         // 4. Subtle upper-torso lean-in (+-1.5cm strictly above gripping hands & hips!)
         const targetUpperLean = THREE.MathUtils.clamp(

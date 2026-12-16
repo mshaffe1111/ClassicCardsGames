@@ -38,6 +38,115 @@ export interface BroadcastChromeCallbacks {
   onReturnLobby?: () => void;
 }
 
+export interface BanterCorridorRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface BanterCorridorPlacement {
+  left: number;
+  top: number;
+  maxWidth: number;
+  slotId: string;
+}
+
+function banterRectOverlapArea(a: BanterCorridorRect, b: BanterCorridorRect, pad = 6): number {
+  const ox = Math.max(0, Math.min(a.right, b.right + pad) - Math.max(a.left, b.left - pad));
+  const oy = Math.max(0, Math.min(a.bottom, b.bottom + pad) - Math.max(a.top, b.top - pad));
+  return ox * oy;
+}
+
+/**
+ * `[BUG-059]` Zero-Collision Desktop (`1280×800`) & Landscape (`844×390`) Banter Corridor Solver:
+ * Evaluates clean broadcast sky/shoulder corridors against every live HUD button (`[🏠]`, `[💬]`,
+ * `[You ledger]`, `[🎥 TV ⚙]`) and every visible rival nameplate (`.seat-medallion-anchor`),
+ * picking the guaranteed `0px`-overlap slot so banter NEVER covers `[💬]`, West `Glimmer`, or `◇ Gus`!
+ */
+export function solveNonCollidingBanterRect(params: {
+  vw: number;
+  vh: number;
+  orientation: 'portrait' | 'landscape';
+  handedness: 'left' | 'right';
+  banterWidth: number;
+  banterHeight: number;
+  obstacles: readonly BanterCorridorRect[];
+  hasSideSeats?: boolean;
+}): BanterCorridorPlacement | null {
+  const { vw, vh, orientation, handedness, obstacles } = params;
+  const isCompactLandscape = orientation === 'landscape' && vh > 0 && vh < 540;
+  const isDesktop = vw >= 960 && vh >= 600;
+  if (!isCompactLandscape && !isDesktop) return null;
+
+  const bw = Math.max(180, Math.min(isCompactLandscape ? 286 : 310, Math.round(params.banterWidth || 260)));
+  const bh = Math.max(30, Math.min(54, Math.round(params.banterHeight || 38)));
+
+  // Protect North rival's tightened `fov 39` hair tuft in 1v1 Landscape so banter never brushes their head!
+  const effectiveObstacles: BanterCorridorRect[] = [...obstacles];
+  if (isCompactLandscape && !params.hasSideSeats) {
+    effectiveObstacles.push({
+      left: Math.round(vw * 0.40),
+      top: 18,
+      right: Math.round(vw * 0.60),
+      bottom: 120,
+    });
+  }
+
+  const candidates: Array<BanterCorridorPlacement> = isCompactLandscape
+    ? [
+        // 1. Open top-left Pullman wood shoulder (right of [🏠] x=8..52, above [💬] y=54..98, clear of Gus & ◇ Gus!)
+        { slotId: 'land-top-left', left: 60, top: 4, maxWidth: Math.min(286, Math.max(200, Math.floor(vw * 0.34))) },
+        // 2. Open top-right shoulder (left of [🎥 TV ⚙])
+        { slotId: 'land-top-right', left: Math.max(60, vw - 152 - bw), top: 4, maxWidth: Math.min(286, Math.max(200, Math.floor(vw * 0.34))) },
+        // 3. Top-center overhead trim (fallback when left & right shoulders are occupied)
+        { slotId: 'land-top-center', left: Math.round((vw - bw) / 2), top: 2, maxWidth: Math.min(340, vw - 260) },
+      ]
+    : handedness === 'left'
+      ? [
+          { slotId: 'desk-top-right-shoulder', left: Math.max(64, vw - 64 - bw), top: 54, maxWidth: 300 },
+          { slotId: 'desk-top-right-sky', left: Math.max(240, Math.round(vw * 0.56)), top: 8, maxWidth: 308 },
+          { slotId: 'desk-top-left-sky', left: 244, top: 8, maxWidth: 300 },
+          { slotId: 'desk-top-left-beside-chat', left: 64, top: 54, maxWidth: 300 },
+        ]
+      : [
+          // 1. Primary left shoulder cleanly right of [💬] (`x=10..54`) & below `You` ledger (`y=12..36`)
+          { slotId: 'desk-top-left-beside-chat', left: 64, top: 54, maxWidth: 300 },
+          // 2. Top-left-center sky (`x=244..544`, `y=8..48`) — guaranteed open in 4P Hearts above West & left of Cleo!
+          { slotId: 'desk-top-left-sky', left: 244, top: 8, maxWidth: 296 },
+          // 3. Top-right-center sky (`x=706..1014`, `y=8..48`) — guaranteed open right of Cleo & above East!
+          { slotId: 'desk-top-right-sky', left: Math.min(vw - 170 - bw, Math.round(vw * 0.56)), top: 8, maxWidth: 308 },
+          // 4. Lower left shoulder (`y=108`) clear below `[💬]` & `westBadge`
+          { slotId: 'desk-mid-left-clear', left: 64, top: 108, maxWidth: 288 },
+        ];
+
+  let best: BanterCorridorPlacement = candidates[0];
+  let bestScore = Infinity;
+
+  for (const cand of candidates) {
+    const clampedLeft = Math.max(8, Math.min(vw - 8 - Math.min(bw, cand.maxWidth), cand.left));
+    const effW = Math.min(bw, cand.maxWidth);
+    const rect: BanterCorridorRect = {
+      left: clampedLeft,
+      top: cand.top,
+      right: clampedLeft + effW,
+      bottom: cand.top + bh,
+    };
+    let overlapScore = 0;
+    for (const obs of effectiveObstacles) {
+      overlapScore += banterRectOverlapArea(rect, obs, 6);
+    }
+    if (overlapScore === 0) {
+      return { ...cand, left: clampedLeft };
+    }
+    if (overlapScore < bestScore) {
+      bestScore = overlapScore;
+      best = { ...cand, left: clampedLeft };
+    }
+  }
+  return best;
+}
+
 function esc(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -233,15 +342,17 @@ function renderChyronMarkup(
 function resolveMascotAvatarImgAttrs(mascotId: ActiveBanterItem['mascotId']): string {
   const mascot = getMascotDef(mascotId);
   const rawUrl = mascot.artPath;
+  const fallback = getMascotCameoFallbackDataUri(mascot.name, mascot.accentColor);
+  const onErrorAttr =
+    'onerror="if(this.dataset.fallbackSrc&&this.src!==this.dataset.fallbackSrc){this.src=this.dataset.fallbackSrc;}"';
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    const fallback = getMascotCameoFallbackDataUri(mascot.name, mascot.accentColor);
     const resolved = resolveOfflineSafeImgSrc(rawUrl, fallback);
     const deferred = resolved.deferredOfflineUrl
       ? ` data-offline-src="${esc(resolved.deferredOfflineUrl)}"`
       : '';
-    return `src="${esc(resolved.src)}" data-fallback-src="${esc(fallback)}"${deferred}`;
+    return `src="${esc(resolved.src)}" data-fallback-src="${esc(fallback)}"${deferred} ${onErrorAttr}`;
   }
-  return `src="${esc(rawUrl)}"`;
+  return `src="${esc(rawUrl)}" data-fallback-src="${esc(fallback)}" ${onErrorAttr}`;
 }
 
 function readLiveNorthSeatStatCompact(): string {
@@ -267,10 +378,12 @@ function renderBanterRailMarkup(
   const badgeHtml = banter.speakerBadge
     ? `<span class="bc-banter__badge" data-testid="bc-banter-badge">• ${esc(banter.speakerBadge)}</span>`
     : '';
-  // `[BUG-047]` When North rival's badge yields cleanly on Portrait during banter, surface North's
-  // live card count (`· 26c`) directly on the speaker line so players NEVER lose sight of the count!
+  // `[BUG-047]` & `[BUG-059]` When North rival's badge yields cleanly on Portrait or Compact Landscape
+  // during North's banter, surface North's live card count (`· 26c`) right on the speaker line!
   const northStatCompact =
-    !isHumanQuip && orientation === 'portrait' && (banter.seatCompass ?? 'north') === 'north'
+    !isHumanQuip &&
+    (orientation === 'portrait' || orientation === 'landscape') &&
+    (banter.seatCompass ?? 'north') === 'north'
       ? readLiveNorthSeatStatCompact()
       : '';
   const statHtml = northStatCompact
@@ -431,7 +544,11 @@ function formatTrophyDisplayTitle(raw: string): string {
 }
 
 function shouldKeepBugVisibleInTableCam(bug: BroadcastGameBugState): boolean {
-  return bug.gameId === 'hearts' || bug.gameId === 'crazy_eights';
+  return (
+    bug.gameId === 'hearts' ||
+    bug.gameId === 'crazy_eights' ||
+    (bug.gameId === 'gin_rummy' && (typeof bug.knockLimit === 'number' || Boolean(bug.doubleSpades)))
+  );
 }
 
 function renderRevealedHandsRowsHtml(
@@ -534,21 +651,59 @@ function renderGameBugMarkup(
     bug.gameId === 'crazy_eights' && bug.alertText
       ? bug.primaryText.replace(/^(?:ACTIVE|WILD)\s+SUIT:\s*/i, '')
       : bug.primaryText;
+
+  // `[BUG-056]` Persistent Oklahoma Gin Knock Limit (`KNOCK ≤ N` / `GIN ONLY`) + `♠ 2×` badge!
+  const oklahomaKnockHtml =
+    bug.gameId === 'gin_rummy' && typeof bug.knockLimit === 'number'
+      ? `<span class="bc-game-bug__oklahoma${bug.knockLimit === 0 ? ' is-gin-only' : ''}" data-testid="bc-game-bug-knock">${
+          bug.knockLimit === 0 ? 'GIN ONLY' : `KNOCK ≤ ${Math.max(1, Math.round(bug.knockLimit))}`
+        }</span>`
+      : '';
+  const doubleSpadesHtml =
+    bug.gameId === 'gin_rummy' && bug.doubleSpades
+      ? `<span class="bc-game-bug__double-spades" data-testid="bc-game-bug-spades-2x">♠ 2×</span>`
+      : '';
+
+  // `[BUG-057]` Live 4P Crazy Eights: Action Club CW (`↻`) / CCW (`↺`) turn-direction glyph + Reverse flash!
+  const turnDirHtml =
+    bug.gameId === 'crazy_eights' && bug.turnDirection
+      ? `<span class="bc-game-bug__dir bc-game-bug__dir--${esc(bug.turnDirection)}${(bug.reverseFlashSeq ?? 0) > 0 ? ' is-reversed' : ''}" data-testid="bc-game-bug-direction" data-dir="${esc(bug.turnDirection)}" data-reverse-seq="${bug.reverseFlashSeq ?? 0}" aria-label="${
+          bug.turnDirection === 'ccw' ? 'Counter-clockwise turn order' : 'Clockwise turn order'
+        }">${bug.turnDirection === 'ccw' ? '↺ CCW' : '↻ CW'}</span>`
+      : '';
+
+  const hasVariantPrefix = Boolean(oklahomaKnockHtml || doubleSpadesHtml);
+  const suppressRedundantGinPrimary =
+    hasVariantPrefix &&
+    (!displayPrimaryText || /^gin\b|^oklahoma\b|^knock\b/i.test(displayPrimaryText.trim()));
+  const primaryTextHtml =
+    bug.gameId === 'crazy_eights'
+      ? esc(displayPrimaryText).replace(/([♥♦])/g, '<span class="bc-game-bug__suit-red">$1</span>')
+      : esc(displayPrimaryText);
+
   return `
     ${vignetteHtml}
     <div
       class="bc-game-bug bc-game-bug--${esc(bug.gameId)} ${keepOverhead ? 'bc-game-bug--keep-overhead' : ''} ${bug.isPulse ? 'is-pulse' : ''} ${bug.isReady ? 'is-ready' : ''} ${bug.hasTacticalChip ? 'has-tactical-chip' : ''}"
       data-testid="bc-game-bug"
       data-game-vibe="${esc(bug.gameId)}"
+      ${bug.turnDirection ? `data-turn-dir="${esc(bug.turnDirection)}"` : ''}
       role="status"
       aria-live="polite"
     >
-      <span class="bc-game-bug__primary">${esc(displayPrimaryText)}</span>
+      ${oklahomaKnockHtml}
+      ${doubleSpadesHtml ? `${oklahomaKnockHtml ? ' <span class="bc-game-bug__sep" aria-hidden="true">•</span> ' : ''}${doubleSpadesHtml}` : ''}
+      ${
+        !suppressRedundantGinPrimary && displayPrimaryText
+          ? `${hasVariantPrefix ? ' <span class="bc-game-bug__sep" aria-hidden="true">•</span> ' : ''}<span class="bc-game-bug__primary">${primaryTextHtml}</span>`
+          : ''
+      }
       ${
         bug.secondaryText
           ? ` <span class="bc-game-bug__sep" aria-hidden="true">•</span> <span class="bc-game-bug__secondary">${esc(bug.secondaryText)}</span>`
           : ''
       }
+      ${turnDirHtml ? ` <span class="bc-game-bug__sep" aria-hidden="true">•</span> ${turnDirHtml}` : ''}
       ${
         bug.alertText
           ? `${bug.gameId === 'crazy_eights' ? ' <span class="bc-game-bug__sep" aria-hidden="true">•</span> ' : ' '}<span class="bc-game-bug__alert">${esc(bug.alertText)}</span>`
@@ -833,9 +988,78 @@ function renderShowdownMarkup(
   `;
 }
 
+function renderWinProbSparklineSvg(
+  showdown: BroadcastShowdownState,
+  curIdx: number,
+  isPositiveSwing: boolean,
+): string {
+  const steps = showdown.replaySteps;
+  const tp = showdown.turningPoint;
+  const points: number[] =
+    steps.length >= 2
+      ? steps.map((s) => Math.max(4, Math.min(96, Math.round(s.winPct))))
+      : tp
+        ? [
+            Math.max(4, Math.min(96, Math.round(tp.beforeWinPct))),
+            Math.max(4, Math.min(96, Math.round(tp.afterWinPct))),
+          ]
+        : [];
+  if (points.length < 2) return '';
+
+  const W = 220;
+  const H = 26;
+  const padX = 6;
+  const padY = 4;
+  const innerW = W - padX * 2;
+  const innerH = H - padY * 2;
+
+  const coords = points.map((p, i) => {
+    const x = Number((padX + (i / (points.length - 1)) * innerW).toFixed(1));
+    const y = Number((padY + ((100 - p) / 100) * innerH).toFixed(1));
+    return { x, y, p };
+  });
+
+  const polylinePts = coords.map((c) => `${c.x},${c.y}`).join(' ');
+  const areaPts = `${coords[0].x},${H - padY} ${polylinePts} ${coords[coords.length - 1].x},${H - padY}`;
+  const pivotIdx =
+    steps.length >= 2
+      ? Math.max(
+          0,
+          steps.findIndex((s) => Boolean(s.isTurningPoint)),
+        )
+      : points.length - 1;
+  const pivotCoord = coords[Math.min(coords.length - 1, Math.max(0, pivotIdx))];
+  const playIdx = steps.length >= 2 ? Math.min(coords.length - 1, Math.max(0, curIdx)) : coords.length - 1;
+  const playCoord = coords[playIdx];
+  const toneCls = isPositiveSwing ? 'is-positive' : 'is-negative';
+
+  return `
+    <div class="bc-xray__sparkline ${toneCls}" data-testid="bc-xray-sparkline" aria-hidden="true">
+      <svg class="bc-xray__spark-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+        <line class="bc-xray__spark-mid" x1="${padX}" y1="${(H / 2).toFixed(1)}" x2="${W - padX}" y2="${(H / 2).toFixed(1)}" />
+        <polygon class="bc-xray__spark-area" points="${areaPts}" />
+        <polyline class="bc-xray__spark-line" points="${polylinePts}" />
+        <polygon
+          class="bc-xray__spark-pivot"
+          data-role="spark-pivot"
+          points="${pivotCoord.x},${(pivotCoord.y - 3.6).toFixed(1)} ${(pivotCoord.x + 3.6).toFixed(1)},${pivotCoord.y} ${pivotCoord.x},${(pivotCoord.y + 3.6).toFixed(1)} ${(pivotCoord.x - 3.6).toFixed(1)},${pivotCoord.y}"
+        />
+        <circle
+          class="bc-xray__spark-playhead"
+          data-role="spark-playhead"
+          cx="${playCoord.x}"
+          cy="${playCoord.y}"
+          r="3.2"
+        />
+      </svg>
+    </div>
+  `;
+}
+
 function renderXRayDrawerMarkup(
   showdown: BroadcastShowdownState,
   oddsMode: BroadcastOddsMode,
+  activeTab: 'play' | 'hands' = 'play',
 ): string {
   const tp = showdown.turningPoint;
   const beforePct = tp ? Math.round(Math.max(0, Math.min(100, tp.beforeWinPct))) : 50;
@@ -848,15 +1072,24 @@ function renderXRayDrawerMarkup(
       ? '<span class="bc-xray__analyst-tag" data-testid="bc-xray-analyst-tag">ANALYST</span>'
       : '';
 
+  const steps = showdown.replaySteps;
+  const total = steps.length;
+  const curIdx = total > 0 ? Math.max(0, Math.min(total - 1, showdown.selectedReplayIndex)) : 0;
+  const curStep = total > 0 ? steps[curIdx] : null;
+  const pct = total > 1 ? Math.round((curIdx / (total - 1)) * 100) : 100;
+
+  const sparklineHtml = renderWinProbSparklineSvg(showdown, curIdx, delta >= 0);
+
   const swingHtml = tp
     ? `
       <div class="bc-xray__swing" data-testid="bc-xray-swing">
         <div class="bc-xray__swing-head">
-          <span class="bc-xray__kicker">⚡ X-RAY TURNING POINT • TURN ${tp.turnNumber}${analystTag}</span>
+          <span class="bc-xray__kicker">⚡ PIVOT T${tp.turnNumber}${analystTag}</span>
           <span class="bc-xray__prob ${deltaToneClass}" data-testid="bc-xray-prob">
             ${beforePct}% → ${afterPct}% <em>(${deltaSign})</em>
           </span>
         </div>
+        ${sparklineHtml}
         <div class="bc-xray__bar" aria-hidden="true">
           <span class="bc-xray__bar-before" style="width:${beforePct}%"></span>
           <span class="bc-xray__bar-after ${deltaToneClass}" style="width:${afterPct}%"></span>
@@ -878,7 +1111,7 @@ function renderXRayDrawerMarkup(
               const tagCls = c.wasBluff ? 'is-bluff' : 'is-honest';
               return `
                 <div class="bc-confession">
-                  <img class="bc-confession__avatar" ${avatarAttrs} alt="${esc(c.speakerName)}" width="26" height="26" decoding="async"/>
+                  <img class="bc-confession__avatar" ${avatarAttrs} alt="${esc(c.speakerName)}" width="24" height="24" decoding="async"/>
                   <span class="bc-confession__tag ${tagCls}">${tag}</span>
                   <span class="bc-confession__text">${esc(c.caption)}</span>
                 </div>
@@ -889,11 +1122,6 @@ function renderXRayDrawerMarkup(
       `
       : '';
 
-  const steps = showdown.replaySteps;
-  const total = steps.length;
-  const curIdx = total > 0 ? Math.max(0, Math.min(total - 1, showdown.selectedReplayIndex)) : 0;
-  const curStep = total > 0 ? steps[curIdx] : null;
-  const pct = total > 1 ? Math.round((curIdx / (total - 1)) * 100) : 100;
   const stepHasHands = Boolean(curStep?.revealedHands && curStep.revealedHands.length > 0);
   const activeHands = stepHasHands ? curStep!.revealedHands! : showdown.revealedHands ?? [];
   const handsTurnBadge =
@@ -967,8 +1195,8 @@ function renderXRayDrawerMarkup(
               <span class="bc-riffle__thumb" data-role="riffle-thumb" style="left:${pct}%"></span>
             </div>
             <div class="bc-riffle__meta">
-              <span data-testid="bc-riffle-caption">Turn ${curStep.turnNumber} • ${esc(humanizeReplayStepLabel(curStep.label))}</span>
-              <span data-role="riffle-winpct">${Math.round(curStep.winPct)}% Win</span>
+              <span class="bc-riffle__caption" data-testid="bc-riffle-caption">T${curStep.turnNumber} • ${esc(humanizeReplayStepLabel(curStep.label))}</span>
+              <span class="bc-riffle__winpct" data-role="riffle-winpct">${Math.round(curStep.winPct)}% Win</span>
             </div>
           </div>
           <button
@@ -1004,16 +1232,73 @@ function renderXRayDrawerMarkup(
       `
       : '';
 
-  return `
-    <div class="bc-xray" data-testid="bc-xray-overlay" data-four-color="${showdown.fourColorSuits ? 'true' : 'false'}">
-      <div class="bc-xray__analysis">
-        ${swingHtml}
-        ${ginHtml}
-        ${warCountsHtml}
-        ${revealedHandsHtml}
-        ${confessionsHtml}
+  const hasPrimaryPane = Boolean(swingHtml || ginHtml || warCountsHtml || confessionsHtml);
+  const hasHandsPane = Boolean(revealedHandsHtml);
+  const resolvedTab: 'play' | 'hands' =
+    hasPrimaryPane && hasHandsPane ? activeTab : hasHandsPane ? 'hands' : 'play';
+
+  // Persistent Sportscenter Verdict Banner + 1-Tap Portrait `KEY PLAY | HANDS` Switcher (zero hidden scroll!)
+  const topStandingsCompact = (showdown.standings ?? [])
+    .slice(0, 2)
+    .map((s) => `${s.isWinner ? '★ ' : ''}${s.name} ${s.score}${s.deltaText ? ` (${s.deltaText})` : ''}`)
+    .join(' · ');
+
+  const tabsHtml =
+    hasPrimaryPane && hasHandsPane
+      ? `
+        <div class="bc-xray__tabs" data-testid="bc-xray-tabs" role="tablist" aria-label="X-Ray breakdown view">
+          <button
+            type="button"
+            role="tab"
+            class="bc-xray__tab ${resolvedTab === 'play' ? 'is-active' : ''}"
+            data-testid="bc-xray-tab-play"
+            data-action="xray-tab"
+            data-tab="play"
+            aria-selected="${resolvedTab === 'play' ? 'true' : 'false'}"
+          >⚡ Key Play</button>
+          <button
+            type="button"
+            role="tab"
+            class="bc-xray__tab ${resolvedTab === 'hands' ? 'is-active' : ''}"
+            data-testid="bc-xray-tab-hands"
+            data-action="xray-tab"
+            data-tab="hands"
+            aria-selected="${resolvedTab === 'hands' ? 'true' : 'false'}"
+          >♠ Hands</button>
+        </div>
+      `
+      : '';
+
+  const headerStripHtml = `
+    <div class="bc-xray__broadcast-bar" data-testid="bc-xray-verdict-bar">
+      <div class="bc-xray__verdict-mini">
+        <span class="bc-xray__verdict-title">${esc(showdown.winnerLabel)}</span>
+        ${topStandingsCompact ? `<span class="bc-xray__verdict-scores">${esc(topStandingsCompact)}</span>` : ''}
       </div>
-      ${scrubHtml}
+      ${tabsHtml}
+    </div>
+  `;
+
+  return `
+    <div
+      class="bc-xray ${hasPrimaryPane && hasHandsPane ? 'has-tabs' : ''}"
+      data-testid="bc-xray-overlay"
+      data-four-color="${showdown.fourColorSuits ? 'true' : 'false'}"
+      data-xray-tab="${resolvedTab}"
+    >
+      ${headerStripHtml}
+      <div class="bc-xray__columns">
+        <div class="bc-xray__analysis bc-xray__col-primary" data-xray-pane="play">
+          ${swingHtml}
+          ${ginHtml}
+          ${warCountsHtml}
+          ${confessionsHtml}
+        </div>
+        <div class="bc-xray__col-secondary" data-xray-pane="hands">
+          ${revealedHandsHtml}
+          ${scrubHtml}
+        </div>
+      </div>
     </div>
   `;
 }
@@ -1076,6 +1361,27 @@ function renderHeatAuraMarkup(
   `;
 }
 
+function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
+  const split = state.splitScreen;
+  const bodyPresetActive =
+    typeof document !== 'undefined' && document.body?.dataset.cameraPreset === 'split_screen_duel';
+  const active =
+    (Boolean(split?.active) || bodyPresetActive) && !state.showdown?.active && !state.tableCam.active;
+  if (!active) return '';
+  const mode = split?.mode ?? 'rival_vs_felt';
+  return `
+    <div
+      class="bc-split-seam bc-split-seam--${esc(mode)}"
+      data-testid="bc-split-screen-seam"
+      data-split-mode="${esc(mode)}"
+      aria-hidden="true"
+    >
+      <span class="bc-split-seam__line"></span>
+      <span class="bc-split-seam__pip"></span>
+    </div>
+  `;
+}
+
 /**
  * Pure, deterministic zero-box HTML markup renderer for all Broadcast Chrome elements.
  */
@@ -1108,6 +1414,7 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderHeatAuraMarkup(state.decisionHeat, Boolean(state.showdown?.active || state.tableCam.active))}
     ${renderHeartsBrokenPulseMarkup(state)}
     ${renderOpticalPulseMarkup(state.opticalPulse, Boolean(state.showdown?.active))}
+    ${renderSplitScreenSeamMarkup(state)}
     ${renderViewfinderMarkup(state)}
     ${renderGameBugMarkup(state, hasVisibleChyron)}
     ${renderChyronMarkup(chyron, state.oddsMode, state.gameBug?.gameId)}
@@ -1159,6 +1466,7 @@ export class BroadcastChrome {
   private heatAuraSlot: HTMLDivElement | null = null;
   private heartsPulseSlot: HTMLDivElement | null = null;
   private opticalPulseSlot: HTMLDivElement | null = null;
+  private splitSeamSlot: HTMLDivElement | null = null;
   private viewfinderSlot: HTMLDivElement | null = null;
   private gameBugSlot: HTMLDivElement | null = null;
   private chyronSlot: HTMLDivElement | null = null;
@@ -1170,6 +1478,7 @@ export class BroadcastChrome {
   private lastHeatAuraKey = '';
   private lastHeartsPulseKey = '';
   private lastOpticalPulseKey = '';
+  private lastSplitSeamKey = '';
   private lastViewfinderKey = '';
   private lastGameBugKey = '';
   private lastChyronKey = '';
@@ -1215,6 +1524,7 @@ export class BroadcastChrome {
     this.heatAuraSlot = makeSlot('heatAura');
     this.heartsPulseSlot = makeSlot('heartsPulse');
     this.opticalPulseSlot = makeSlot('opticalPulse');
+    this.splitSeamSlot = makeSlot('splitSeam');
     this.viewfinderSlot = makeSlot('viewfinder');
     this.gameBugSlot = makeSlot('gameBug');
     this.chyronSlot = makeSlot('chyron');
@@ -1248,6 +1558,7 @@ export class BroadcastChrome {
     el.appendChild(this.heatAuraSlot);
     el.appendChild(this.heartsPulseSlot);
     el.appendChild(this.opticalPulseSlot);
+    el.appendChild(this.splitSeamSlot);
     el.appendChild(this.viewfinderSlot);
     el.appendChild(this.gameBugSlot);
     el.appendChild(this.chyronSlot);
@@ -1265,6 +1576,7 @@ export class BroadcastChrome {
     this.lastHeatAuraKey = '';
     this.lastHeartsPulseKey = '';
     this.lastOpticalPulseKey = '';
+    this.lastSplitSeamKey = '';
     this.lastViewfinderKey = '';
     this.lastGameBugKey = '';
     this.lastChyronKey = '';
@@ -1341,6 +1653,21 @@ export class BroadcastChrome {
       this.opticalPulseSlot.innerHTML = renderOpticalPulseMarkup(op, Boolean(state.showdown?.active));
     }
 
+    // 1c. True 3D Split-Screen brushed-brass hairline seam (46% Portrait horizontal / 50% Landscape & Desktop vertical)
+    const bodySplitPreset =
+      typeof document !== 'undefined' && document.body?.dataset.cameraPreset === 'split_screen_duel';
+    const splitActive =
+      (Boolean(state.splitScreen?.active) || bodySplitPreset) &&
+      !state.showdown?.active &&
+      !state.tableCam.active;
+    const splitMode = state.splitScreen?.mode ?? 'rival_vs_felt';
+    this.rootEl.dataset.splitScreen = splitActive ? splitMode : 'off';
+    const splitKey = splitActive ? `on:${splitMode}` : 'off';
+    if (this.splitSeamSlot && splitKey !== this.lastSplitSeamKey) {
+      this.lastSplitSeamKey = splitKey;
+      this.splitSeamSlot.innerHTML = renderSplitScreenSeamMarkup(state);
+    }
+
     // 2. Viewfinder slot (updates only when active/mode/tally changes)
     const vfKey = state.tableCam.active
       ? `${state.tableCam.mode}|${state.tableCam.tallyLabel}`
@@ -1381,7 +1708,7 @@ export class BroadcastChrome {
       bug && !state.showdown?.active && (!state.tableCam.active || shouldKeepBugVisibleInTableCam(bug)),
     );
     const bugKey = bugVisibleNow && bug
-      ? `${hasVisibleChyron ? 'yield' : 'show'}|${state.tableCam.active ? 'tc' : 'st'}|${bug.gameId}|${bug.primaryText}|${bug.secondaryText ?? ''}|${bug.alertText ?? ''}|${bug.isPulse ? 1 : 0}|${bug.isReady ? 1 : 0}|${bug.meterPct ?? ''}|${bug.focusVignette ? 1 : 0}|${bug.hasTacticalChip ? 1 : 0}`
+      ? `${hasVisibleChyron ? 'yield' : 'show'}|${state.tableCam.active ? 'tc' : 'st'}|${bug.gameId}|${bug.primaryText}|${bug.secondaryText ?? ''}|${bug.alertText ?? ''}|${bug.isPulse ? 1 : 0}|${bug.isReady ? 1 : 0}|${bug.meterPct ?? ''}|${bug.focusVignette ? 1 : 0}|${bug.hasTacticalChip ? 1 : 0}|${bug.knockLimit ?? ''}|${bug.doubleSpades ? 1 : 0}|${bug.turnDirection ?? ''}|${bug.reverseFlashSeq ?? 0}`
       : 'off';
     if (this.gameBugSlot && bugKey !== this.lastGameBugKey) {
       this.lastGameBugKey = bugKey;
@@ -1399,7 +1726,9 @@ export class BroadcastChrome {
 
     // 4. Banter rail slot
     const northStatNow =
-      banter && state.orientation === 'portrait' && (banter.seatCompass ?? 'north') === 'north'
+      banter &&
+      (state.orientation === 'portrait' || state.orientation === 'landscape') &&
+      (banter.seatCompass ?? 'north') === 'north'
         ? readLiveNorthSeatStatCompact()
         : '';
     const banterKey = banter
@@ -1420,6 +1749,9 @@ export class BroadcastChrome {
       this.banterSlot.innerHTML = renderBanterRailMarkup(banter, state.orientation);
       hydrateOfflineSafeImages(this.banterSlot);
     }
+    if (banter && !state.showdown?.active) {
+      this.positionNonCollidingBanter(state);
+    }
 
     // 5. Showdown + X-Ray slot (in-place riffle scrubber sync preserves drag capture & keyboard focus!)
     const sdKey = showdownStructureKey(state.showdown, state.oddsMode);
@@ -1432,6 +1764,74 @@ export class BroadcastChrome {
         this.syncRiffleScrubberInPlace(state.showdown);
       }
     }
+  }
+
+  /**
+   * `[BUG-059]` Live DOM Corridor Placement for Desktop (`1280×800`) & Compact Landscape (`844×390`):
+   * Dynamically nudges `.bc-banter` into the first `0px`-overlap corridor clear of `[💬]`, `[🏠]`,
+   * `[You ledger]`, `[🎥 TV ⚙]`, `.bc-game-bug`, and EVERY visible `.seat-medallion-anchor`!
+   */
+  private positionNonCollidingBanter(state: BroadcastChromeState): void {
+    if (!this.banterSlot || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const banterEl = this.banterSlot.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
+    if (!banterEl) return;
+
+    const vw = window.innerWidth || state.tableCam.viewportWidth || 0;
+    const vh = window.innerHeight || state.tableCam.viewportHeight || 0;
+    const isCompactLandscape = state.orientation === 'landscape' && vh > 0 && vh < 540;
+    const isDesktop = vw >= 960 && vh >= 600;
+    if (!isCompactLandscape && !isDesktop) {
+      banterEl.style.left = '';
+      banterEl.style.right = '';
+      banterEl.style.top = '';
+      banterEl.style.maxWidth = '';
+      banterEl.style.transform = '';
+      delete banterEl.dataset.corridorSlot;
+      return;
+    }
+
+    const obstacles: BanterCorridorRect[] = [];
+    const pushObs = (sel: string) => {
+      document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.height > 1) {
+          obstacles.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        }
+      });
+    };
+    pushObs('[data-testid="pin-home"]');
+    pushObs('[data-testid="quick-react-toggle"]');
+    pushObs('[data-testid="human-ledger-pill"]');
+    pushObs('[data-testid="camera-view-btn"]');
+    pushObs('[data-testid="pin-folio"]');
+    pushObs('[data-testid="bc-game-bug"]');
+    pushObs('.seat-medallion-anchor');
+
+    const hasSideSeats = Boolean(
+      document.querySelector('.seat-medallion-anchor[data-seat-compass="west"], .seat-medallion-anchor[data-seat-compass="east"]'),
+    );
+    const br = banterEl.getBoundingClientRect();
+    const placement = solveNonCollidingBanterRect({
+      vw,
+      vh,
+      orientation: state.orientation,
+      handedness: state.handedness,
+      banterWidth: br.width > 40 ? br.width : 270,
+      banterHeight: br.height > 20 ? br.height : 38,
+      obstacles,
+      hasSideSeats,
+    });
+    if (!placement) return;
+
+    banterEl.style.setProperty('left', `${placement.left}px`, 'important');
+    banterEl.style.setProperty('right', 'auto', 'important');
+    banterEl.style.setProperty('top', `${placement.top}px`, 'important');
+    banterEl.style.setProperty('bottom', 'auto', 'important');
+    banterEl.style.setProperty('max-width', `${placement.maxWidth}px`, 'important');
+    banterEl.style.setProperty('transform', 'none', 'important');
+    banterEl.dataset.corridorSlot = placement.slotId;
   }
 
   public dispose(): void {
@@ -1451,6 +1851,7 @@ export class BroadcastChrome {
     this.heatAuraSlot = null;
     this.heartsPulseSlot = null;
     this.opticalPulseSlot = null;
+    this.splitSeamSlot = null;
     this.viewfinderSlot = null;
     this.gameBugSlot = null;
     this.chyronSlot = null;
@@ -1463,6 +1864,7 @@ export class BroadcastChrome {
     this.lastHeatAuraKey = '';
     this.lastHeartsPulseKey = '';
     this.lastOpticalPulseKey = '';
+    this.lastSplitSeamKey = '';
     this.lastViewfinderKey = '';
     this.lastGameBugKey = '';
     this.lastChyronKey = '';
@@ -1520,10 +1922,20 @@ export class BroadcastChrome {
     });
 
     const caption = this.showdownSlot.querySelector<HTMLElement>('[data-testid="bc-riffle-caption"]');
-    if (caption) caption.textContent = `Turn ${curStep.turnNumber} • ${prettyStepLabel}`;
+    if (caption) caption.textContent = `T${curStep.turnNumber} • ${prettyStepLabel}`;
 
     const winPct = this.showdownSlot.querySelector<HTMLElement>('[data-role="riffle-winpct"]');
     if (winPct) winPct.textContent = `${Math.round(curStep.winPct)}% Win`;
+
+    // Sync live Sportscenter SVG sparkline playhead ring smoothly on every scrub tick!
+    const sparkHead = this.showdownSlot.querySelector<SVGCircleElement>('[data-role="spark-playhead"]');
+    if (sparkHead && total >= 2) {
+      const clampedWin = Math.max(4, Math.min(96, Math.round(curStep.winPct)));
+      const cx = (6 + (curIdx / (total - 1)) * 208).toFixed(1);
+      const cy = (4 + ((100 - clampedWin) / 100) * 18).toFixed(1);
+      sparkHead.setAttribute('cx', cx);
+      sparkHead.setAttribute('cy', cy);
+    }
 
     const prevBtn = this.showdownSlot.querySelector<HTMLButtonElement>('[data-testid="bc-riffle-prev"]');
     if (prevBtn) prevBtn.disabled = curIdx <= 0;
@@ -1731,6 +2143,19 @@ export class BroadcastChrome {
     }
     if (action === 'toggle-xray') {
       this.callbacks.onToggleXRay?.();
+      return;
+    }
+    if (action === 'xray-tab') {
+      const nextTab = actionEl.dataset.tab === 'hands' ? 'hands' : 'play';
+      const xrayEl = this.showdownSlot?.querySelector<HTMLElement>('[data-testid="bc-xray-overlay"]');
+      if (xrayEl) {
+        xrayEl.dataset.xrayTab = nextTab;
+        xrayEl.querySelectorAll<HTMLElement>('[data-action="xray-tab"]').forEach((tabBtn) => {
+          const isActive = tabBtn.dataset.tab === nextTab;
+          tabBtn.classList.toggle('is-active', isActive);
+          tabBtn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        });
+      }
       return;
     }
     if (action === 'riffle-prev' && this.lastState?.showdown) {

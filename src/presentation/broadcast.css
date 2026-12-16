@@ -64,6 +64,10 @@ body[data-camera-preset='macro_felt'] .parlor-table-chrome .seat-medallion-ancho
 body[data-camera-preset='macro_felt'] .parlor-table-chrome .seat-edge-cue,
 body[data-camera-preset='table_showcase_overhead'] .parlor-table-chrome .seat-medallion-anchor,
 body[data-camera-preset='table_showcase_overhead'] .parlor-table-chrome .seat-edge-cue,
+body[data-camera-preset='overhead_set_showcase'] .parlor-table-chrome .seat-medallion-anchor,
+body[data-camera-preset='overhead_set_showcase'] .parlor-table-chrome .seat-edge-cue,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome .seat-medallion-anchor,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome .seat-edge-cue,
 body[data-macro-medallion-hold='1'] .parlor-table-chrome .seat-medallion-anchor,
 .parlor-table-chrome .seat-medallion-anchor.is-macro-hidden {
   opacity: 0 !important;
@@ -87,10 +91,81 @@ body.director-cinematic-closeup .parlor-table-chrome[data-war-interactive='1'] .
 }
 
 body[data-camera-preset='macro_felt'] .bc-tablecam-btn,
-body[data-camera-preset='close_up_rival'] .bc-tablecam-btn {
+body[data-camera-preset='close_up_rival'] .bc-tablecam-btn,
+body[data-camera-preset='overhead_set_showcase'] .bc-tablecam-btn,
+body[data-camera-preset='split_screen_duel'] .bc-tablecam-btn {
   opacity: 0 !important;
   pointer-events: none !important;
   transition: opacity 150ms ease;
+}
+
+/* ---------------------------------------------------------------------------
+ * 0A-2. True WebGL2 3D Split-Screen Razor-Thin Brushed-Brass Hairline Seam
+ *       Matches Graphics' 2px dark-walnut scissor gutter pixel-for-pixel:
+ *       - Portrait: horizontal hairline at exact 46% height
+ *       - Landscape & Desktop: vertical hairline at exact 50% width
+ * ------------------------------------------------------------------------- */
+.bc-split-seam {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  animation: bc-fade-in 140ms ease-out both;
+}
+
+.bc-split-seam__line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 46%;
+  height: 1.5px;
+  transform: translateY(-50%);
+  background: linear-gradient(
+    90deg,
+    rgba(213, 166, 72, 0.25) 0%,
+    rgba(246, 214, 134, 0.92) 22%,
+    rgba(255, 236, 178, 0.98) 50%,
+    rgba(246, 214, 134, 0.92) 78%,
+    rgba(213, 166, 72, 0.25) 100%
+  );
+  box-shadow: 0 0 8px rgba(242, 207, 125, 0.45), 0 1px 2px rgba(0, 0, 0, 0.85);
+}
+
+.bc-split-seam__pip {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: linear-gradient(135deg, #fff4cb 0%, #e4b654 100%);
+  border: 1px solid rgba(28, 18, 10, 0.88);
+  box-shadow: 0 0 8px rgba(242, 207, 125, 0.82), 0 1px 3px rgba(0, 0, 0, 0.96);
+}
+
+.bc-layer[data-orientation='landscape'] .bc-split-seam__line,
+.bc-layer[data-viewport-class='desktop'] .bc-split-seam__line {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  right: auto;
+  width: 1.5px;
+  height: auto;
+  transform: translateX(-50%);
+  background: linear-gradient(
+    180deg,
+    rgba(213, 166, 72, 0.25) 0%,
+    rgba(246, 214, 134, 0.92) 22%,
+    rgba(255, 236, 178, 0.98) 50%,
+    rgba(246, 214, 134, 0.92) 78%,
+    rgba(213, 166, 72, 0.25) 100%
+  );
+}
+
+.bc-layer[data-orientation='landscape'] .bc-split-seam__pip,
+.bc-layer[data-viewport-class='desktop'] .bc-split-seam__pip {
+  left: 50%;
+  top: 50%;
 }
 
 /* Frameless crisp optical drop-shadow on Quick-React SVG glyph (ZERO pill border-radius / ZERO circular smudge!) */
@@ -339,9 +414,20 @@ body[data-camera-preset='close_up_rival'][data-camera-focus-seat='east'] .parlor
 }
 
 body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='west'] .parlor-table-chrome .seat-edge-cue[data-seat-cue='west'],
-body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlor-table-chrome .seat-edge-cue[data-seat-cue='east'] {
+body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlor-table-chrome .seat-edge-cue[data-seat-cue='east'],
+body[data-camera-preset='rival_pan_iso'][data-camera-focus-seat='west'] .parlor-table-chrome .seat-edge-cue[data-seat-cue='west'],
+body[data-camera-preset='rival_pan_iso'][data-camera-focus-seat='east'] .parlor-table-chrome .seat-edge-cue[data-seat-cue='east'] {
   opacity: 0 !important;
   pointer-events: none !important;
+}
+
+/* Keep short dramatic 3D Split-Screen & Overhead Set Showcases 100% free of Row-1 banter text slashing across rival faces! */
+body[data-camera-preset='split_screen_duel'] .bc-banter,
+body[data-camera-preset='overhead_set_showcase'] .bc-banter,
+.bc-layer[data-split-screen]:not([data-split-screen='off']) .bc-banter {
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 140ms ease;
 }
 
 .bc-slot {
@@ -764,6 +850,61 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   color: #ffe294;
 }
 
+.bc-game-bug__suit-red {
+  color: #ff8e99;
+}
+
+/* [BUG-056] Oklahoma Gin Persistent Knock Limit & Double Spades (`KNOCK ≤ 7 • ♠ 2×` / `GIN ONLY`) */
+.bc-game-bug__oklahoma {
+  color: #ffe8a3;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+
+.bc-game-bug__oklahoma.is-gin-only {
+  color: #ff9aa3;
+}
+
+.bc-game-bug__double-spades {
+  color: #98f5c7;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+/* [BUG-057] 4P Crazy Eights: Action Club CW (`↻`) / CCW (`↺`) Turn Direction Glyph + Jack Reverse Flash */
+.bc-game-bug__dir {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #9beeff;
+  transition: color 180ms ease;
+}
+
+.bc-game-bug__dir--ccw {
+  color: #ffd17a;
+}
+
+.bc-game-bug__dir.is-reversed {
+  animation: bc-dir-reverse-flash 580ms cubic-bezier(0.22, 1.28, 0.36, 1) both;
+}
+
+@keyframes bc-dir-reverse-flash {
+  0% {
+    transform: scale(1.28) rotate(-18deg);
+    filter: brightness(1.45);
+  }
+  55% {
+    transform: scale(0.96) rotate(4deg);
+    filter: brightness(1.18);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    filter: brightness(1);
+  }
+}
+
 .bc-layer[data-orientation='landscape'] .bc-game-bug {
   top: calc(52px + var(--bc-safe-top));
   right: calc(8px + var(--bc-safe-right));
@@ -995,8 +1136,10 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   pointer-events: none;
 }
 
-/* Hide ALL chyrons during X-Ray inspection and non-P0 chyrons during Showdown;
+/* Hide ALL chyrons during X-Ray inspection, stale pre-hand banter during Showdown, and non-P0 chyrons during Showdown;
    allow P0 Gin climax ceremony chyrons (`KNOCK! / LAYOFFS / UNDERCUT!`) cleanly in top sky ABOVE 3D melds! */
+.bc-layer[data-showdown='active'] .bc-banter,
+.bc-layer[data-showdown='xray'] .bc-banter,
 .bc-layer[data-showdown='xray'] .bc-chyron,
 .bc-layer[data-showdown='active'] .bc-chyron:not([data-priority='P0']) {
   display: none !important;
@@ -1084,6 +1227,18 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
       North's seat badge (`step_60.png`).
    2. While a P0 Climax Chyron (`⚔ WAR!`, `Q♠ DROPPED!`, `BOOK OF KINGS!`) owns the top sky,
       cleanly yield `.bc-banter` visually so Chyron + Banter NEVER collide (`w2_02_war_flip0_390_t0ms.png`)! */
+/* [BUG-059] Compact Landscape 844x390: when North rival speaks in top-left wood shoulder
+   (`GUS • RECKLESS · 7c`), cleanly yield redundant North seat badge so it NEVER drops onto the Go Fish pond or Gin upcard! */
+@media (max-height: 539px) {
+  body[data-bc-active-banter='1'][data-bc-active-banter-compass='north']
+    .parlor-table-chrome
+    .seat-medallion-anchor[data-seat-compass='north'] {
+    opacity: 0 !important;
+    pointer-events: none !important;
+    transition: opacity 140ms ease;
+  }
+}
+
 @media (max-width: 759px) and (min-height: 540px) {
   body[data-bc-active-banter='1'] .parlor-table-chrome .seat-medallion-anchor[data-seat-compass='north'],
   body[data-bc-active-banter-compass='north'] .parlor-table-chrome .seat-medallion-anchor[data-seat-compass='north'] {
@@ -1111,15 +1266,17 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
  * 3. Frameless 1px Gold-Hairline Climax Chyron (quiet when idle, >= 13px)
  * ------------------------------------------------------------------------- */
 
+/* [BUG-061] Lift Portrait Climax Chyron cleanly into Row-0 Header (`top: 7px`, between `[🏠]` x=6..50 & `[🎥 TV ⚙]` x=288..384)
+   so `⚔ WAR WON!` / `⚔ FLIP WAR!` stays optically aligned with header icons, zero bezel graze, and 100% ABOVE Glimmer/Beau's eyes! */
 .bc-chyron {
   position: absolute;
-  left: calc(16px + var(--bc-safe-left));
-  right: calc(16px + var(--bc-safe-right));
-  top: calc(36px + var(--bc-safe-top));
-  max-width: 360px;
+  left: calc(52px + var(--bc-safe-left));
+  right: calc(108px + var(--bc-safe-right));
+  top: calc(7px + var(--bc-safe-top));
+  max-width: calc(100vw - 160px);
   margin: 0 auto;
   pointer-events: none;
-  padding: 1px 8px 2px;
+  padding: 0 4px 1px;
   background: transparent !important;
   border: none !important;
   border-radius: 0 !important;
@@ -1133,7 +1290,7 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 1px;
 }
 
 .bc-chyron__head {
@@ -1141,14 +1298,16 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   align-items: center;
   justify-content: center;
   flex-wrap: nowrap;
-  gap: 6px;
+  gap: 5px;
   max-width: 100%;
+  line-height: 1.08;
 }
 
 .bc-chyron__badge {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
+  line-height: 1.08;
   text-transform: uppercase;
   color: var(--bc-gold-bright);
   text-shadow: var(--bc-ink-shadow);
@@ -1180,8 +1339,9 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 }
 
 .bc-chyron__detail {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.08;
   color: var(--parlor-ivory-bright, #fff8eb);
   text-shadow: var(--bc-ink-shadow);
   text-align: center;
@@ -1360,8 +1520,12 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   animation: bc-banter-enter 190ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* [BUG-054] Strict ALL-viewport chyron-over-banter yield (`1 CARD!`, `Q♠ DROPPED!`, `WAR!` NEVER collide with banter!) */
 .bc-layer[data-has-chyron='true'] .bc-banter {
-  top: calc(92px + var(--bc-safe-top)) !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+  transition: none !important;
 }
 
 .bc-layer[data-handedness='left'] .bc-banter {
@@ -1447,7 +1611,8 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   text-shadow: var(--bc-ink-shadow);
 }
 
-.bc-layer[data-viewport-class='portrait'] .bc-banter__stat {
+.bc-layer[data-viewport-class='portrait'] .bc-banter__stat,
+.bc-layer[data-orientation='landscape'] .bc-banter__stat {
   display: inline;
 }
 
@@ -1950,10 +2115,10 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 .bc-xray {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 16px 8px;
+  gap: 6px;
+  padding: 9px 14px 7px;
   border: none;
-  border-bottom: 1px solid rgba(255, 235, 195, 0.10);
+  border-bottom: 1px solid rgba(255, 235, 195, 0.12);
   border-radius: 0;
   background: transparent;
   backdrop-filter: none;
@@ -1962,6 +2127,86 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   scrollbar-width: none;
   -ms-overflow-style: none;
   animation: bc-fade-in 160ms ease-out both;
+}
+
+/* Sportscenter Broadcast Verdict Header + 1-Tap Portrait `⚡ Key Play | ♠ Hands` Segment Tabs */
+.bc-xray__broadcast-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid rgba(242, 207, 125, 0.22);
+}
+
+.bc-xray__verdict-mini {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.bc-xray__verdict-title {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff6e0;
+  white-space: nowrap;
+}
+
+.bc-xray__verdict-scores {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--bc-gold-bright);
+  white-space: nowrap;
+}
+
+.bc-xray__tabs {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.bc-xray__tab {
+  min-height: 30px;
+  padding: 0 9px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: rgba(244, 234, 214, 0.72);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.bc-xray__tab.is-active {
+  color: #ffe8a6;
+  border-bottom-color: var(--bc-gold-bright);
+}
+
+.bc-xray__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px 14px;
+  min-width: 0;
+}
+
+.bc-xray__col-secondary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-left: 12px;
+  border-left: 1px solid rgba(242, 207, 125, 0.18);
 }
 
 .bc-xray::-webkit-scrollbar,
@@ -1974,10 +2219,65 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 .bc-xray__analysis {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 5px;
   min-width: 0;
   scrollbar-width: none;
   -ms-overflow-style: none;
+}
+
+/* Wave 3 Craft Leap #1: Live ESPN Win-Probability Momentum Sparkline + Pivot Diamond */
+.bc-xray__sparkline {
+  position: relative;
+  width: 100%;
+  height: 26px;
+  margin: 3px 0 2px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, rgba(255, 245, 220, 0.05) 0%, rgba(255, 245, 220, 0.01) 100%);
+  overflow: hidden;
+}
+
+.bc-xray__spark-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.bc-xray__spark-mid {
+  stroke: rgba(255, 245, 224, 0.18);
+  stroke-width: 0.8;
+  stroke-dasharray: 3 3;
+}
+
+.bc-xray__spark-area {
+  fill: rgba(68, 196, 133, 0.20);
+}
+
+.bc-xray__spark-line {
+  fill: none;
+  stroke: #5ce0a0;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.bc-xray__sparkline.is-negative .bc-xray__spark-area {
+  fill: rgba(224, 60, 72, 0.22);
+}
+
+.bc-xray__sparkline.is-negative .bc-xray__spark-line {
+  stroke: #ff7e8a;
+}
+
+.bc-xray__spark-pivot {
+  fill: #ffe08a;
+  stroke: #160e06;
+  stroke-width: 0.9;
+}
+
+.bc-xray__spark-playhead {
+  fill: #ffffff;
+  stroke: #d5a648;
+  stroke-width: 1.4;
 }
 
 .bc-xray__war-counts {
@@ -2009,39 +2309,49 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 
 .bc-xray__swing-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
+  flex-wrap: nowrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 8px;
+  gap: 6px;
 }
 
 .bc-xray__kicker {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13.5px;
   font-weight: 800;
-  letter-spacing: 0.07em;
+  letter-spacing: 0.05em;
   color: var(--bc-gold-bright);
+  white-space: nowrap;
+  min-width: 0;
 }
 
 .bc-xray__analyst-tag {
   display: inline-block;
-  margin-left: 6px;
-  padding: 0 5px;
-  font-size: 14px;
-  font-weight: 800;
+  margin-left: 2px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10.5px;
+  line-height: 1.25;
+  font-weight: 900;
   letter-spacing: 0.06em;
   color: #181008;
   background: var(--bc-gold-bright);
+  flex-shrink: 0;
 }
 
 .bc-xray__prob {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
   color: var(--parlor-ivory-bright, #fff8eb);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .bc-xray__prob em {
   font-style: normal;
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .bc-xray__prob.is-positive em {
@@ -2052,11 +2362,16 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   color: #ff8e97;
 }
 
+.bc-xray__sparkline + .bc-xray__bar {
+  display: none;
+}
+
 .bc-xray__bar {
   position: relative;
-  height: 7px;
-  margin: 5px 0 4px;
-  background: rgba(255, 245, 224, 0.16);
+  height: 3px;
+  margin: 2px 0 3px;
+  border-radius: 2px;
+  background: rgba(255, 245, 224, 0.14);
   overflow: hidden;
 }
 
@@ -2246,23 +2561,58 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 
 .bc-riffle__meta {
   display: flex;
+  align-items: center;
   justify-content: space-between;
+  flex-wrap: nowrap;
   gap: 8px;
-  margin-top: 8px;
-  font-size: 14px;
-  color: rgba(255, 248, 235, 0.88);
+  margin-top: 6px;
+  font-size: 13.5px;
+  color: rgba(255, 248, 235, 0.90);
 }
 
-/* Portrait Compact Dark Cinema-Glass X-Ray Strip (<= 42dvh default; 54dvh on Gin Rummy so BOTH You & Rival full hand rows render unclipped!)
-   Strictly scoped to narrow Portrait (`data-viewport-class='portrait'`) so Desktop 1280x800 keeps full verdict & layout! */
+.bc-riffle__caption {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.bc-riffle__winpct {
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 800;
+  color: var(--bc-gold-bright);
+}
+
+/* Portrait Zero-Clip Sportscenter X-Ray Strip (<= 45dvh, 1-tap `⚡ Key Play | ♠ Hands` switcher so 0px clips even on 360x660!)
+   Strictly scoped to narrow Portrait (`data-viewport-class='portrait'`) so Desktop 1280x800 shows both columns side-by-side! */
 .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open {
   gap: 0;
   bottom: calc(8px + var(--bc-safe-bottom));
   max-height: 42dvh;
 }
 
-.bc-layer[data-viewport-class='portrait'] .bc-showdown[data-game='gin_rummy'].is-xray-open {
-  max-height: 54dvh;
+/* Override app.css legacy 38dvh Portrait clamp so 360x660 & 390x844 Sportscenter Key Play fits 100% unclipped! */
+body .bc-layer[data-viewport-class='portrait'] .bc-showdown[data-game='gin_rummy'].is-xray-open {
+  max-height: min(332px, 50.5dvh);
+}
+
+@media (max-width: 375px) and (min-height: 540px) {
+  body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-blade {
+    padding: 0 5px !important;
+    font-size: 13px !important;
+    letter-spacing: 0.01em;
+  }
+
+  body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-blade--deal {
+    padding: 0 10px !important;
+  }
+
+  body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__summary,
+  body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__gin,
+  body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-confession {
+    font-size: 13px;
+    line-height: 1.22;
+  }
 }
 
 .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray {
@@ -2271,8 +2621,38 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  padding: 7px 11px 5px;
-  gap: 3px;
+  padding: 7px 11px 4px;
+  gap: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray.has-tabs .bc-xray__tabs {
+  display: inline-flex;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__verdict-scores {
+  display: none;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__columns {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  gap: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray__col-secondary {
+  padding-left: 0;
+  border-left: 0;
+  gap: 4px;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray.has-tabs[data-xray-tab='play'] .bc-xray__hands {
+  display: none;
+}
+
+.bc-layer[data-viewport-class='portrait'] .bc-xray.has-tabs[data-xray-tab='hands'] .bc-xray__col-primary {
+  display: none;
 }
 
 .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__analysis {
@@ -2304,7 +2684,11 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   white-space: nowrap;
 }
 
-.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__bar {
+.bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xray__sparkline + .bc-xray__bar {
+  display: none;
+}
+
+.bc-xray__bar {
   height: 5px;
   margin: 3px 0 2px;
 }
@@ -2526,14 +2910,15 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   right: calc(146px + var(--bc-safe-right));
 }
 
-/* Landscape banter ultra-trim in top-wood rail (bottom <= 33px -> 0px Cleo kiss even at exact t=0ms!) */
+/* [BUG-059] Mobile Landscape 844x390 Banter defaults to open top-left wood shoulder
+   (right of [🏠] x=8..52, above [💬] y=54..98, strictly clear of ◇ Gus & tightened fov-39 hair tuft!) */
 .bc-layer[data-orientation='landscape'] .bc-banter {
-  top: calc(2px + var(--bc-safe-top)) !important;
+  top: calc(4px + var(--bc-safe-top)) !important;
   bottom: auto !important;
-  left: 50% !important;
+  left: calc(60px + var(--bc-safe-left)) !important;
   right: auto !important;
-  transform: translateX(-50%) !important;
-  max-width: min(410px, calc(100vw - 260px)) !important;
+  transform: none !important;
+  max-width: min(286px, calc(100vw - 260px)) !important;
   gap: 6px;
   padding: 0 6px 0 2px;
 }
@@ -2558,9 +2943,9 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 }
 
 .bc-layer[data-orientation='landscape'][data-handedness='left'] .bc-banter {
-  left: 50% !important;
+  left: calc(60px + var(--bc-safe-left)) !important;
   right: auto !important;
-  transform: translateX(-50%) !important;
+  transform: none !important;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-showdown {
@@ -2619,10 +3004,14 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   min-height: 44px;
 }
 
-/* Compact fused 2-column X-Ray drawer on 844x390 Landscape (<= 70dvh so BOTH You & Rival full hands stay unclipped!) */
+/* Compact Sportscenter 2-Column X-Ray Lower-Third on 844x390 Landscape
+   (<= 49dvh / 192px so TOP 51%+ of 3D table & Gus stay 100% VISIBLE, zero empty right void, zero clipped hands!) */
 .bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open {
   gap: 0;
-  max-height: 70dvh;
+  max-height: min(192px, 50dvh);
+  left: calc(24px + var(--bc-safe-left));
+  right: calc(24px + var(--bc-safe-right));
+  max-width: 796px;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open .bc-showdown__verdict {
@@ -2634,26 +3023,97 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 }
 
 .bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open .bc-showdown__dock {
-  padding: 4px 10px;
+  padding: 3px 10px 4px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open .bc-blade,
+.bc-layer[data-orientation='landscape'] .bc-showdown.is-xray-open .bc-blade--deal {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 13px;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-xray {
-  display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
-  padding: 6px 10px;
-  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 10px 4px;
+  flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
 }
 
+.bc-layer[data-orientation='landscape'] .bc-xray__broadcast-bar {
+  padding-bottom: 3px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
 .bc-layer[data-orientation='landscape'] .bc-xray__analysis {
-  max-height: calc(70dvh - 64px);
+  max-height: 118px;
   overflow-y: auto;
   gap: 3px;
   scrollbar-width: none;
   -ms-overflow-style: none;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__col-secondary {
+  max-height: 118px;
+  overflow-y: auto;
+  gap: 3px;
+  padding-left: 10px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__sparkline {
+  height: 20px;
+  margin: 1px 0;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__summary {
+  font-size: 13px;
+  line-height: 1.2;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__hands {
+  padding-top: 0;
+  border-top: 0;
+  gap: 2px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-xray__hands-head {
+  display: none;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-riffle {
+  padding-top: 3px;
+  padding-left: 0;
+  border-top: 1px solid rgba(242, 207, 125, 0.18);
+  border-left: 0;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-riffle__step {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-riffle__track {
+  padding: 4px 8px;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-riffle__meta {
+  margin-top: 3px;
+  font-size: 13px;
 }
 
 /* 844x390 Mobile Landscape HUD Ergonomics: true Left/Right Side-Wing Docking + Unclipped Cards Out/Log Popovers */
@@ -2713,13 +3173,6 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   border-left: 2px solid rgba(242, 207, 125, 0.72);
 }
 
-.bc-layer[data-orientation='landscape'] .bc-riffle {
-  padding-top: 0;
-  padding-left: 10px;
-  border-top: 0;
-  border-left: 1px solid rgba(242, 207, 125, 0.24);
-}
-
 @media (max-height: 500px) and (orientation: landscape) {
   .bc-tablecam-btn {
     top: 58%;
@@ -2774,6 +3227,28 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
   }
 }
 
+/* Near-Square / Tablet Portrait (760px..959px, e.g. 768x860): lift [◎] Table-Cam cleanly
+   into open top-right sky below `🎥 TV / ⚙` so it NEVER overlaps the foreground hand (`A♥`/`10♥`)! */
+@media (min-width: 760px) and (max-width: 959px) and (min-height: 540px) {
+  .bc-tablecam-btn {
+    top: calc(76px + var(--bc-safe-top));
+    bottom: auto;
+    right: calc(16px + var(--bc-safe-right));
+  }
+
+  .bc-layer[data-handedness='left'] .bc-tablecam-btn {
+    right: auto;
+    left: calc(16px + var(--bc-safe-left));
+  }
+
+  .bc-tally {
+    top: calc(76px + var(--bc-safe-top));
+    right: calc(74px + var(--bc-safe-right));
+    left: auto;
+    transform: none;
+  }
+}
+
 /* ---------------------------------------------------------------------------
  * Priority #3: Desktop (>= 960px x 600px)
  * ------------------------------------------------------------------------- */
@@ -2824,18 +3299,20 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
     left: calc(84px + var(--bc-safe-left));
   }
 
+  /* [BUG-059] Desktop banter starts right of [💬] (`left: 64px`) & below `You` ledger (`top: 54px`),
+     and yields smoothly to `positionNonCollidingBanter()` corridor nudges clear of West/North seat badges! */
   .bc-banter {
-    top: calc(60px + var(--bc-safe-top)) !important;
+    top: calc(54px + var(--bc-safe-top)) !important;
     bottom: auto !important;
-    left: calc(16px + var(--bc-safe-left)) !important;
+    left: calc(64px + var(--bc-safe-left)) !important;
     right: auto !important;
     transform: none !important;
-    max-width: 360px !important;
+    max-width: 300px !important;
   }
 
   .bc-layer[data-handedness='left'] .bc-banter {
     left: auto !important;
-    right: calc(16px + var(--bc-safe-right)) !important;
+    right: calc(64px + var(--bc-safe-right)) !important;
   }
 
   .bc-banter__text {
@@ -2844,6 +3321,7 @@ body[data-camera-preset='eyes_over_cards'][data-camera-focus-seat='east'] .parlo
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .bc-game-bug__dir.is-reversed,
   .bc-heat-aura,
   .bc-viewfinder,
   .bc-chyron,

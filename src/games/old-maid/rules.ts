@@ -305,12 +305,13 @@ function refreshDonorTell(state: OldMaidState, rng: Prng): void {
 
   const mascot = getMascotDef(donor.mascotId);
   const donorProfile = getPersonalityProfile(donor.mascotId);
-  // Tell-Hunter mode delivers reliable, fair mind-games: expressive rivals leak tells ~80–90%,
-  // stoic/savvy sharks ~58–74%, with elevated Final Showdown nerve tension at <=3 cards.
+  // Tell-Hunter mode delivers reliable, fair mind-games: expressive rivals leak tells ~84–94%,
+  // stoic/savvy sharks ~72–82%, with elevated Final Showdown nerve tension at <=3 cards (90–96%)
+  // while keeping fair bluffChance intact so Tell-Hunter matches reliably showcase tell/bluff reads.
   const savvy = Math.max(0, Math.min(1, donorProfile?.bluffSavvy ?? 0.4));
-  const baseTellProb = Math.max(0.58, Math.min(0.90, 0.90 - savvy * 0.30));
+  const baseTellProb = Math.max(0.72, Math.min(0.94, 0.94 - savvy * 0.22));
   const tellEmitProb =
-    donor.hand.length <= 3 ? Math.min(0.95, baseTellProb + 0.14) : baseTellProb;
+    donor.hand.length <= 3 ? Math.min(0.96, baseTellProb + 0.14) : baseTellProb;
   if (rng.next() >= tellEmitProb) return;
 
   let bluffChance = 0;

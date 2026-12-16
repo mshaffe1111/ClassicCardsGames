@@ -85,12 +85,12 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   {
     id: 'track_01',
     title: 'Sunlit Porch Fingerstyle',
-    subtitle: 'Solo Jazz Guitar • Warm fingerpicked chord-melody guitar for golden-hour tables',
-    genre: 'Solo Jazz Guitar',
+    subtitle: 'Acoustic Fingerstyle • Warm steel-string acoustic guitar in golden afternoon light',
+    genre: 'Acoustic Fingerstyle',
     url: './audio/music/track_01.mp3',
-    bpm: 84,
-    durationHintSec: 29.2,
-    ensemble: 'solo_jazz_guitar',
+    bpm: 96,
+    durationHintSec: 40.3,
+    ensemble: 'acoustic_folk_guitar',
   },
   {
     id: 'track_02',

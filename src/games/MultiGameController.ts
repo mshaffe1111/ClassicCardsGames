@@ -64,7 +64,9 @@ import {
   type OldMaidHoverTensionSpec,
   type PartnerDecisionPosture,
   type PostHandBroadcastSummary,
+  type PostHandShowdownCallback,
   type PostHandTurnTableSnapshot,
+  type ShowdownCallbackKind,
   type RankDeductionCell,
   type RecentPlayEntry,
   type RivalThinkingGestureKind,
@@ -201,6 +203,8 @@ import type { UniversalHandMilestones } from '../storage/saveStore';
 import {
   BanterPriorityScheduler,
   ParlorBanterEngine,
+  buildHeartsMidTrickQueenGasp,
+  buildShowdownTurningPointCallback,
   classifyBanterPriority,
   getPlayerChatCategories,
   getProtectedDwellMs,
@@ -933,6 +937,11 @@ export class MultiGameController {
     winnerId: null,
     count: 0,
   };
+  private sessionHandStreak: { winnerId: string | null; count: number } = {
+    winnerId: null,
+    count: 0,
+  };
+  private activeShowdownCallback: PostHandShowdownCallback | null = null;
   private sessionOldMaidTellReads = 0;
   private sessionGoFishStealsByPair = new Map<string, number>();
   private sessionGinSnatchesByActor = new Map<string, number>();
@@ -1042,6 +1051,7 @@ export class MultiGameController {
     this.lastOldMaidHoverKey = '';
     this.activeCrazyEightsRecycleBeat = null;
     this.postHandBroadcastSummary = null;
+    this.activeShowdownCallback = null;
     this.initialHandTableSnapshot = undefined;
     this.handBroadcastHistory = [];
     this.broadcastHistorySeq = 0;
@@ -1269,6 +1279,7 @@ export class MultiGameController {
   private bootActiveEngine(): void {
     this.sessionQueenDumpsByPair.clear();
     this.sessionWarStreak = { winnerId: null, count: 0 };
+    this.sessionHandStreak = { winnerId: null, count: 0 };
     this.sessionOldMaidTellReads = 0;
     this.sessionGoFishStealsByPair.clear();
     this.sessionGinSnatchesByActor.clear();
@@ -1651,6 +1662,14 @@ export class MultiGameController {
     const isDraw = effectiveWinnerId === null;
     const humanWon = effectiveWinnerId === 'human';
 
+    if (effectiveWinnerId) {
+      if (this.sessionHandStreak.winnerId === effectiveWinnerId) {
+        this.sessionHandStreak.count += 1;
+      } else {
+        this.sessionHandStreak = { winnerId: effectiveWinnerId, count: 1 };
+      }
+    }
+
     const moonShooterId = this.heartsState?.moonShooterId;
     const oldMaidLoserId = this.oldMaidState?.oldMaidLoserId;
 
@@ -1694,6 +1713,17 @@ export class MultiGameController {
     const seats = this.getSeats();
     const speakerSeat = seats.find((s) => s.playerId === speaker.playerId);
 
+    const canUseTurningPointCallback =
+      !isDraw &&
+      !moonShooterId &&
+      !(oldMaidLoserId && oldMaidLoserId === speaker.playerId);
+    this.activeShowdownCallback = canUseTurningPointCallback
+      ? this.resolveHandShowdownCallback(speaker, !humanWon)
+      : null;
+    if (this.activeShowdownCallback) {
+      this.postHandBroadcastSummary = null;
+    }
+
     // Bug 7A & 7B: Skip end-of-hand celebration/groan on Draws (effectiveWinnerId === null)
     // and NEVER overwrite an already-emitted P0/P1 climax banter from this exact step at 0ms!
     if (!isDraw && !climaxAlreadyEmitted) {
@@ -1726,11 +1756,17 @@ export class MultiGameController {
         if (this.oldMaidState) {
           extraCtx.isClassicMode = this.oldMaidState.config.mode === 'classic';
         }
+        if (this.activeShowdownCallback) {
+          extraCtx.overrideHeadline = this.activeShowdownCallback.text;
+        }
       } else {
         endTrigger = humanWon ? 'hand_loss_groan' : 'hand_win_celebration';
         endPosture = humanWon ? 'caught_groan' : 'celebrate_nod';
         if (this.oldMaidState) {
           extraCtx.isClassicMode = this.oldMaidState.config.mode === 'classic';
+        }
+        if (this.activeShowdownCallback) {
+          extraCtx.overrideHeadline = this.activeShowdownCallback.text;
         }
       }
 
@@ -2718,6 +2754,7 @@ export class MultiGameController {
 
     const spec: OldMaidHoverTensionSpec = {
       donorId: donor.id,
+      donorName: donor.name,
       slotIndex: clampedSlot,
       slotNormX: Math.round(resolvedNormX * 1000) / 1000,
       intensity,
@@ -2726,6 +2763,7 @@ export class MultiGameController {
       isActualQueenSlot,
       shouldTriggerTell,
       tellKind,
+      ...(shouldTriggerTell && activeTell ? { caption: activeTell.caption } : {}),
     };
     this.activeOldMaidHoverTension = spec;
 
@@ -2891,12 +2929,23 @@ export class MultiGameController {
       const st = this.oldMaidState;
       const activePlayersCount = st.players.filter((p) => !p.isSafe && p.hand.length > 0).length;
       const totalCardsRemaining = st.players.reduce((s, p) => s + p.hand.length, 0);
+      const hoverTell =
+        this.activeOldMaidHoverTension?.shouldTriggerTell && this.activeOldMaidHoverTension.caption
+          ? this.activeOldMaidHoverTension
+          : null;
       input = {
         gameId: 'old_maid',
         oddsMode: this.broadcastOddsMode,
         activePlayersCount,
         totalCardsRemaining,
         isFinalShowdown: activePlayersCount === 2 && totalCardsRemaining > 0 && totalCardsRemaining <= 5,
+        ...(hoverTell
+          ? {
+              hoverTellDonorName: hoverTell.donorName,
+              hoverTellSlotIndex: hoverTell.slotIndex,
+              hoverTellCaption: hoverTell.caption,
+            }
+          : {}),
       };
     }
 
@@ -4617,6 +4666,7 @@ export class MultiGameController {
 
   private invalidatePostHandSummaryAndSyncGinShowdown(): void {
     this.postHandBroadcastSummary = null;
+    this.activeShowdownCallback = null;
     if (
       this.ginState &&
       (this.ginState.phase === 'hand_over' || this.ginState.phase === 'match_over') &&
@@ -4631,6 +4681,7 @@ export class MultiGameController {
   private syncPostHandBroadcastSummaryIfOver(): void {
     if (!this.isRoundOrMatchOver()) {
       this.postHandBroadcastSummary = null;
+      this.activeShowdownCallback = null;
       return;
     }
 
@@ -4830,7 +4881,124 @@ export class MultiGameController {
         ? cloneTurnTableSnapshot(this.initialHandTableSnapshot)
         : undefined,
       ginKnockLimit: this.ginState?.knockLimit,
+      ...(this.activeShowdownCallback ? { showdownCallback: this.activeShowdownCallback } : {}),
     });
+  }
+
+  private resolveHandShowdownCallback(
+    speaker: { playerId: string; mascotId: MascotId; name: string },
+    speakerWon: boolean,
+  ): PostHandShowdownCallback | null {
+    let kind: ShowdownCallbackKind | null = null;
+    let trickNumber: number | undefined;
+    let cardCode: string | undefined;
+    let rankPlural: string | undefined;
+    let deadwood: number | undefined;
+    let warDepth: number | undefined;
+    let streakCount: number | undefined;
+
+    if (this.heartsState) {
+      if (this.heartsState.moonShooterId) {
+        kind = 'hearts_moon_drama';
+      } else {
+        const qBeat = this.handBroadcastHistory.find(
+          (b) =>
+            b.kind === 'hearts_queen_drop' ||
+            Boolean(b.cards?.some((c) => c.id === QUEEN_OF_SPADES_ID)),
+        );
+        if (qBeat) {
+          kind = 'hearts_queen_trap';
+          trickNumber = Math.max(1, Math.min(13, qBeat.turn || 1));
+        }
+      }
+    } else if (this.warState) {
+      const topSpoils = [...this.handWarSpoilsReveals].reverse().find(
+        (r) => r.stolenFromLoserRoyals.length > 0 || r.capturedRoyals.length > 0,
+      );
+      if (topSpoils) {
+        const featuredRoyal = topSpoils.stolenFromLoserRoyals[0] ?? topSpoils.capturedRoyals[0];
+        if (featuredRoyal) {
+          kind = 'war_royal_spoils';
+          cardCode = `${getRankShortLabel(featuredRoyal.rank)}${getSuitSymbol(featuredRoyal.suit)}`;
+          warDepth = Math.max(1, topSpoils.warDepth);
+        }
+      }
+    } else if (this.ginState?.showdown) {
+      const sd = this.ginState.showdown;
+      if (sd.outcome === 'undercut') {
+        kind = 'gin_undercut';
+        deadwood = sd.knockerDeadwoodPts;
+      } else if (sd.outcome === 'gin' || sd.outcome === 'big_gin') {
+        kind = 'gin_clean_sweep';
+        deadwood = 0;
+      }
+    } else if (this.oldMaidState) {
+      if (this.handBluffLog.length > 0) {
+        kind = 'old_maid_bluff_trap';
+      } else if (this.handOldMaidFinalStandOffWon || this.handOldMaidTellRead) {
+        kind = 'old_maid_razor_dodge';
+      }
+    } else if (this.goFishSession) {
+      const hist = this.goFishSession.getState().history;
+      const hookEv = [...hist]
+        .reverse()
+        .find((ev) => ev.kind === 'hook_win' || ev.kind === 'hook_loss');
+      if (hookEv && hookEv.rank !== undefined) {
+        kind = 'go_fish_hook_swing';
+        rankPlural = getRankPluralLabel(hookEv.rank);
+      } else {
+        const capEv = [...hist].reverse().find((ev) => ev.kind === 'cap_fourth');
+        if (capEv && capEv.rank !== undefined) {
+          kind = 'go_fish_cap_steal';
+          rankPlural = getRankPluralLabel(capEv.rank);
+        }
+      }
+    } else if (this.crazyState) {
+      const hist = this.crazyState.history;
+      const hasStack =
+        this.handCrazyDrawDeflected ||
+        hist.some((ev) => ev.kind === 'draw_card' && (ev.count ?? 0) >= 4);
+      if (hasStack) {
+        kind = 'crazy_eights_draw2_stack';
+      } else {
+        const lateWild = hist
+          .slice(-6)
+          .some((ev) => (ev.kind === 'play_card' && ev.card?.rank === 8) || ev.kind === 'wild_suit');
+        if (lateWild) {
+          kind = 'crazy_eights_wild_trap';
+        }
+      }
+    }
+
+    if (!kind && this.sessionHandStreak.count >= 2) {
+      kind = 'session_streak_payback';
+      streakCount = this.sessionHandStreak.count;
+    }
+    if (!kind) return null;
+
+    this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
+    const text = buildShowdownTurningPointCallback(
+      {
+        mascotId: speaker.mascotId,
+        kind,
+        speakerWon,
+        trickNumber,
+        cardCode,
+        rankPlural,
+        deadwood,
+        warDepth,
+        streakCount,
+        useRollingMemory: true,
+      },
+      this.banterSeedCounter,
+    );
+    return {
+      speakerId: speaker.playerId,
+      speakerName: speaker.name,
+      speakerMascot: speaker.mascotId,
+      kind,
+      text,
+    };
   }
 
   public updateThemePreferences(
@@ -6751,6 +6919,7 @@ export class MultiGameController {
           rank: gfSt.pendingHumanReply.rank,
           matchingCount: matchCnt,
           callHook: Boolean(gfSt.pendingHumanReply.callHook),
+          headline: gfSt.bannerHeadline,
         };
       } else if (state.isHumanTurn && gfSt.phase === 'awaiting_ask') {
         const caps = this.goFishSession.getCapableRanksForHuman();
@@ -8351,6 +8520,7 @@ export class MultiGameController {
     this.lastNonTiedWarLeaderId = null;
     this.activeCrazyEightsRecycleBeat = null;
     this.postHandBroadcastSummary = null;
+    this.activeShowdownCallback = null;
     if (this.goFishSession && !this.goFishStrictUndoLocked && this.goFishSession.canUndo()) {
       this.goFishHookArmed = false;
       this.lastGoFishAskHadHook = false;
@@ -10475,6 +10645,32 @@ export class MultiGameController {
                   true,
                   'caught_groan',
                 );
+              } else if (trickWinner?.isHuman) {
+                const attr = this.buildHeartsTrickAttributionCtx(hold);
+                const trapLead =
+                  attr.trickLeadPlayerId && attr.trickLeadPlayerId !== 'human'
+                    ? this.heartsState.players.find((p) => !p.isHuman && p.id === attr.trickLeadPlayerId)
+                    : undefined;
+                const speaker = trapLead ?? this.heartsState.players.find((p) => !p.isHuman);
+                if (speaker?.mascotId) {
+                  this.emitTableBanter(
+                    {
+                      trigger: 'hearts_queen_dumped_on_human',
+                      speakerId: speaker.id,
+                      speakerMascot: speaker.mascotId,
+                      targetName: this.playerName,
+                      priorityOverride: 'P1',
+                      overrideHeadline: buildHeartsMidTrickQueenGasp(
+                        speaker.mascotId,
+                        true,
+                        this.banterSeedCounter + completingTrickNum,
+                      ),
+                      ...attr,
+                    },
+                    true,
+                    'confident_lean',
+                  );
+                }
               }
             } else if (dumperPlayer && !dumperPlayer.isHuman && dumperPlayer.mascotId) {
               if (hold.winnerId !== dumperPlayer.id) {
@@ -10616,6 +10812,29 @@ export class MultiGameController {
             if (!p.isHuman) {
               this.triggerPartnerReaction(p.id, 'surprised_jolt', 1800);
             }
+          }
+          const qNextSeat = this.heartsState.players[this.heartsState.activePlayerIndex];
+          const qSpeaker =
+            qNextSeat && !qNextSeat.isHuman
+              ? qNextSeat
+              : this.heartsState.players.find((p) => !p.isHuman);
+          if (qSpeaker?.mascotId) {
+            this.emitTableBanter(
+              {
+                trigger: justBrokeHearts ? 'hearts_broken' : 'hearts_queen_dumped',
+                speakerId: qSpeaker.id,
+                speakerMascot: qSpeaker.mascotId,
+                priorityOverride: 'P1',
+                overrideHeadline: buildHeartsMidTrickQueenGasp(
+                  qSpeaker.mascotId,
+                  false,
+                  this.banterSeedCounter + completingTrickNum,
+                ),
+                ...this.buildHeartsTrickAttributionCtx(),
+              },
+              true,
+              'surprised_jolt',
+            );
           }
         } else if (justBrokeHearts) {
           const speaker =
@@ -13269,7 +13488,20 @@ export class MultiGameController {
               'confident_lean',
             );
           } else {
-            this.triggerPartnerReaction(actorId, 'speaking', 1800);
+            const nowMs = Date.now();
+            this.activeBanterSlips.clear();
+            this.lastBanterExpiresAtMs = nowMs + 5200;
+            this.activeBanterSlips.set(actorId, {
+              headline: this.sanitizeBanterHeadlineForMode(
+                postSt.bannerHeadline,
+                this.banterMaxLengthMode,
+              ),
+              detail: `${getMascotDef(actorMascot).badge} • To ${this.playerName}`,
+              tone: 'warning',
+              isHighDrama: true,
+            });
+            this.queueBanterChime(actorMascot);
+            this.triggerPartnerReaction(actorId, 'speaking', 2200);
           }
         } else if (hookWinEv) {
           this.triggerPartnerReaction(actorId, 'celebrate_nod', 2150);

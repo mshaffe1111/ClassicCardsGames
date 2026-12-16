@@ -2825,6 +2825,7 @@ body.has-modal-open .start-world-hotspots {
   min-width: 48px;
   min-height: 44px;
   padding: 0;
+  overflow: visible !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2846,6 +2847,7 @@ body.has-modal-open .start-world-hotspots {
 .seat-edge-cue__plate {
   position: relative;
   isolation: isolate;
+  overflow: visible !important;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2861,13 +2863,33 @@ body.has-modal-open .start-world-hotspots {
   transition: color 130ms ease, transform 130ms ease;
 }
 
+/* Pure zero-edge feathered bright-venue optical halo (beats heavy 0.90 inline scrim & prevents rectangular edge clipping!) */
 .seat-edge-cue__plate::before {
   content: '';
   position: absolute;
-  inset: -10px -16px;
+  inset: -14px -22px;
   z-index: -1;
   pointer-events: none;
-  background: var(--bright-venue-scrim);
+  background: radial-gradient(
+    closest-side at 50% 50%,
+    rgba(6, 7, 12, 0.56) 0%,
+    rgba(6, 7, 12, 0.24) 52%,
+    rgba(6, 7, 12, 0) 98%
+  ) !important;
+}
+
+/* Wave 3: Refine bright-venue mid-table prompt from heavy glossy stadium oval into architectural smoked-velvet & hairline-brass broadcast bar */
+.turn-whisper-pill__ink {
+  display: inline-block;
+  padding: 3px 12px !important;
+  border-radius: 8px !important;
+  background: linear-gradient(180deg, rgba(12, 13, 18, 0.68) 0%, rgba(8, 9, 14, 0.78) 100%) !important;
+  box-shadow:
+    0 3px 12px rgba(0, 0, 0, 0.44),
+    inset 0 1px 0 rgba(244, 211, 130, 0.30),
+    inset 0 0 0 1px rgba(244, 211, 130, 0.16) !important;
+  backdrop-filter: blur(8px) !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96) !important;
 }
 
 .seat-edge-cue--west {
@@ -4237,9 +4259,9 @@ body .bc-layer .bc-banter {
   .parlor-popover.parlor-popover--has-west.parlor-popover--has-north {
     left: max(10px, var(--safe-left));
     transform: none;
-    top: calc(max(8px, var(--safe-top)) + 106px);
+    top: calc(max(8px, var(--safe-top)) + 84px);
     width: 326px;
-    max-height: min(calc(100dvh - 108px), min(392px, calc(49dvh - max(8px, var(--safe-top)))));
+    max-height: min(calc(100dvh - 108px), min(368px, calc(46dvh - max(8px, var(--safe-top)))));
     padding: 8px 12px;
   }
 
@@ -4253,8 +4275,10 @@ body .bc-layer .bc-banter {
   }
 
   .parlor-popover.parlor-popover--has-west.parlor-popover--has-north .parlor-popover__kicker {
-    font-size: 14px;
+    font-size: 13px;
+    letter-spacing: 0.015em;
     line-height: 1.14;
+    white-space: nowrap;
   }
 
   .parlor-popover.parlor-popover--has-west.parlor-popover--has-north .parlor-popover__subkicker {
@@ -5168,8 +5192,10 @@ body .bc-layer .bc-banter {
   color: #f6d57a;
 }
 
-/* [BUG-051] Gin Rummy Opening `Pass Upcard` CTA — sculpted obsidian/brass interactive button (NEVER bare floating text!) */
-.console-tactical-chip[data-testid='gin-pass-upcard'] {
+/* [BUG-051] & [BUG-059] Sculpted Obsidian/Brass Interactive Tactical CTAs (`Pass Upcard`, `Shuffle Deck`, `Hold & Pass` — NEVER bare floating text!) */
+.console-tactical-chip[data-testid='gin-pass-upcard'],
+.console-tactical-chip[data-testid='war-shuffle-deck'],
+.console-tactical-chip[data-testid='c8-hold-pass'] {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid rgba(244, 211, 130, 0.56) !important;
@@ -5185,7 +5211,11 @@ body .bc-layer .bc-banter {
 }
 
 .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):hover,
-.console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):focus-visible {
+.console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):focus-visible,
+.console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):hover,
+.console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):focus-visible,
+.console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):hover,
+.console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):focus-visible {
   border-color: rgba(255, 232, 164, 0.88) !important;
   color: #ffe89c !important;
   transform: translateY(-1px);
@@ -5195,7 +5225,9 @@ body .bc-layer .bc-banter {
     0 0 14px rgba(244, 211, 130, 0.24) !important;
 }
 
-.console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):active {
+.console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):active,
+.console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):active,
+.console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):active {
   transform: translateY(1px) scale(0.985);
 }
 
@@ -5495,8 +5527,18 @@ body .bc-layer .bc-banter {
       inset 0 1px 0 rgba(255, 240, 202, 0.34),
       0 6px 16px rgba(0, 0, 0, 0.48) !important;
   }
-  /* [BUG-051] Portrait Gin `Pass Upcard`: sleek 30px obsidian/brass visual pill inside full 44px bottom-aligned touch hitbox (clears Q♠/K♣!) */
-  .console-tactical-chip[data-testid='gin-pass-upcard'] {
+  /* [BUG-051] & [BUG-059] Portrait Tactical Action CTAs (`Pass Upcard`, `Shuffle Deck`, `Hold & Pass`): sleek 30px obsidian/brass visual pill inside full 44px bottom-aligned touch hitbox (clears Q♠/K♥/J♣/3♦!) */
+  .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console__tactical:has([data-testid='war-shuffle-deck']) {
+    bottom: max(4px, var(--safe-bottom));
+    right: calc(max(8px, var(--safe-right)) + 96px);
+  }
+  .parlor-table-chrome[data-game='classic_war'] .parlor-thumb-console.is-left-handed .parlor-thumb-console__tactical:has([data-testid='war-shuffle-deck']) {
+    right: auto;
+    left: calc(max(8px, var(--safe-left)) + 96px);
+  }
+  .console-tactical-chip[data-testid='gin-pass-upcard'],
+  .console-tactical-chip[data-testid='war-shuffle-deck'],
+  .console-tactical-chip[data-testid='c8-hold-pass'] {
     padding: 0 !important;
     border: none !important;
     border-radius: 0 !important;
@@ -5504,7 +5546,9 @@ body .bc-layer .bc-banter {
     box-shadow: none !important;
     align-items: flex-end !important;
   }
-  .console-tactical-chip[data-testid='gin-pass-upcard'] > span {
+  .console-tactical-chip[data-testid='gin-pass-upcard'] > span,
+  .console-tactical-chip[data-testid='war-shuffle-deck'] > span,
+  .console-tactical-chip[data-testid='c8-hold-pass'] > span {
     height: 30px;
     padding: 0 13px;
     border: 1px solid rgba(244, 211, 130, 0.58) !important;
@@ -5517,12 +5561,20 @@ body .bc-layer .bc-banter {
       0 6px 16px rgba(0, 0, 0, 0.62) !important;
   }
   .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):hover,
-  .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):focus-visible {
+  .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):focus-visible,
+  .console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):hover,
+  .console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):focus-visible,
+  .console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):hover,
+  .console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):focus-visible {
     border: none !important;
     box-shadow: none !important;
   }
   .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):hover > span,
-  .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):focus-visible > span {
+  .console-tactical-chip[data-testid='gin-pass-upcard']:not(:disabled):focus-visible > span,
+  .console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):hover > span,
+  .console-tactical-chip[data-testid='war-shuffle-deck']:not(:disabled):focus-visible > span,
+  .console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):hover > span,
+  .console-tactical-chip[data-testid='c8-hold-pass']:not(:disabled):focus-visible > span {
     border-color: rgba(255, 232, 164, 0.88) !important;
     color: #ffe89c !important;
   }
@@ -7322,20 +7374,78 @@ body.has-modal-open .start-hub__resume-btn {
     0 8px 18px rgba(0, 0, 0, 0.80);
 }
 
+.deck-strip-item--custom .deck-strip-item__select {
+  position: relative;
+  gap: 0;
+}
+
+.deck-strip-item__custom-badge {
+  position: absolute;
+  bottom: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  padding: 1px 7px;
+  border-radius: 4px;
+  border: 1px solid rgba(244, 211, 130, 0.44);
+  background: rgba(10, 10, 15, 0.90);
+  color: #f6dc9c;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.22;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.72);
+}
+
 .deck-strip-item__custom-actions {
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  margin-top: 2px;
-  padding: 2px;
+  margin-top: 0;
+  padding: 0 2px;
   border-radius: 8px;
   border: 1px solid var(--track-well-border);
   background: var(--track-well-bg);
 }
 
 .deck-strip-item__custom-actions .hairline-choice {
-  padding: 0 10px;
+  flex: 1 1 auto;
+  padding: 0 8px;
+}
+
+.suit-ink-swatches {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 5px;
+  font-style: normal;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.suit-swatch {
+  font-style: normal;
+  font-weight: 800;
+}
+
+.suit-swatch--ink {
+  color: #e6dac4;
+}
+
+.suit-swatch--ruby {
+  color: #ff6e7c;
+}
+
+.suit-swatch--cobalt {
+  color: #5eb8ff;
+}
+
+.suit-swatch--emerald {
+  color: #50e39b;
 }
 
 .deck-strip-upload-label {
@@ -8402,26 +8512,33 @@ body.has-modal-open .start-hub__resume-btn {
   color: #e6dac4;
 }
 
-/* Refined Espresso-Gold Typographic Card Chips inside Rulebook (ZERO jarring bright-white sticker boxes!) */
+/* Tactile Ivory-Linen Inline Playing-Card Tokens inside Rulebook (matches the 3-step illustrated diagrams above!) */
 .rule-card-chip {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 0 5px;
   margin: 0 1px;
   border-radius: 4px;
-  background: rgba(250, 240, 218, 0.10);
-  border: 1px solid rgba(244, 211, 130, 0.36);
+  background: linear-gradient(180deg, #fffaf0 0%, #efe2c6 100%);
+  border: 1px solid rgba(212, 174, 96, 0.85);
+  box-shadow:
+    0 1px 0 rgba(92, 62, 16, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.36);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 800;
-  line-height: 1.22;
+  line-height: 1.24;
+  vertical-align: baseline;
+  white-space: nowrap;
 }
 
 .rule-card-chip--ink {
-  color: #fff7e2;
+  color: #161210;
 }
 
 .rule-card-chip--ruby {
-  color: #ff8c96;
+  color: #b81d2c;
 }
 
 /* Tactile Brass-Trimmed 7-Day Collector Calendar Tiles */

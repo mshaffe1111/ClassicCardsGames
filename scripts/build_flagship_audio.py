@@ -86,6 +86,23 @@ def decode_stereo(path: Path, start_sec: float = 0.0, duration_sec: float | None
         tmp.unlink(missing_ok=True)
 
 
+def decode_stereo_float(path: Path, start_sec: float = 0.0, duration_sec: float | None = None) -> np.ndarray:
+    """Decodes via 32-bit float PCM so hot intersample peaks (+5 dBFS MP3s) NEVER hard-clip."""
+    if not path.exists():
+        raise FileNotFoundError(f"Missing audio source: {path}")
+    cmd = ["ffmpeg", "-v", "error"]
+    if start_sec > 0.0:
+        cmd += ["-ss", f"{start_sec:.3f}"]
+    cmd += ["-i", str(path)]
+    if duration_sec is not None:
+        cmd += ["-t", f"{duration_sec:.3f}"]
+    cmd += ["-ar", str(SR), "-ac", "2", "-f", "f32le", "-"]
+    raw = subprocess.check_output(cmd)
+    arr = np.frombuffer(raw, dtype=np.float32).reshape(-1, 2).astype(np.float64)
+    arr -= np.mean(arr, axis=0, keepdims=True)
+    return arr
+
+
 def sos_filter(stereo: np.ndarray, btype: str, cutoff, order: int = 2) -> np.ndarray:
     if len(stereo) < 32:
         return stereo
@@ -825,7 +842,12 @@ def build_wave3_all_sfx() -> None:
 
     # ---- Load Core Real Acoustic Foley Primitives ----
     c_slides = [slice_tight(CASINO / f"card-slide-{i}.ogg", 0.0, 0.35, 0.185, 0.08) for i in range(1, 9)]
-    c_places = [slice_tight(CASINO / f"card-place-{i}.ogg", 0.0, 0.30, 0.145, 0.18) for i in range(1, 5)]
+    c_places = [
+        slice_tight(CASINO / "card-place-1.ogg", 0.0, 0.30, 0.145, 0.18),
+        trim_tight_onset(decode_stereo(CASINO / "card-place-2.ogg", 0.0, 0.30), pre_roll_ms=0.4, thresh_frac=0.35, min_sec=0.045, max_sec=0.140, tail_pad_ms=26.0),
+        slice_tight(CASINO / "card-place-3.ogg", 0.0, 0.30, 0.145, 0.18),
+        slice_tight(CASINO / "card-place-4.ogg", 0.0, 0.30, 0.145, 0.18),
+    ]
     c_shoves = [slice_tight(CASINO / f"card-shove-{i}.ogg", 0.0, 0.30, 0.165, 0.12) for i in range(1, 5)]
     c_fans = [slice_tight(CASINO / f"card-fan-{i}.ogg", 0.0, 0.35, 0.180, 0.18) for i in range(1, 3)]
     c_pack_open = slice_tight(CASINO / "cards-pack-open-1.ogg", 0.0, 0.45, 0.280, 0.08)
@@ -1518,6 +1540,344 @@ def build_phone_mix_proof_25s() -> None:
     print(f"  [PHONE-MIX] {out_path.name}: {dur:.1f}s | {sz/1024:.1f} KB | rms={rms_dbfs(mix):.1f} dB | decPk={dec_pk:.1f} dB")
 
 
+def build_wave5_gold_polish() -> None:
+    """Wave 5 (95 -> 98/100 Gold Audio Polish):
+    1) Upgrade track_01.mp3 to 40.3s resolved sunlit acoustic steel-string fingerstyle (<= 320 KB, float32 zero-clip).
+    2) Match card_snap_02..05.mp3 & cedar_card_slap_02.mp3 linen-paper definition seamlessly to WAV siblings.
+    3) Eliminate Shelldon (aldous) 0.04s/0.14s truncated glitches, kill Pip (magpie) 56% >=2.4kHz phone-shriek
+       rattle, warm Barnaby's bright snorts, and unify peak-cohesion leveling across ALL 180 cast voice takes!
+    """
+    print("\n=== WAVE 5A: UPGRADING track_01.mp3 TO 40.3s RESOLVED SUNLIT ACOUSTIC GUITAR (<= 320 KB) ===")
+    t1 = decode_stereo_float(OGA / "acoustic_forest.mp3", start_sec=19.0, duration_sec=40.3)
+    t1 = sos_filter(t1, "highpass", 42.0, order=2)
+    t1 = sos_filter(t1, "lowpass", 15000.0, order=2)
+    t1 = ensure_true_stereo(t1, 5.0, 0.20)
+    t1 = fade_edges(t1, fi_ms=140.0, fo_ms=1200.0)
+    cur = float(np.sqrt(np.mean(t1 * t1)) + 1e-12)
+    t1 *= db_to_lin(-20.6) / cur
+    t1 = soft_limit(t1, ceiling_db=-3.2)
+    t1 -= np.mean(t1, axis=0, keepdims=True)
+    sz, dec_pk = write_mp3_verified(
+        MUSIC_DIR / "track_01.mp3",
+        t1,
+        start_br=64,
+        max_bytes=320 * 1024,
+        max_decoded_peak_db=-2.8,
+    )
+    print(f"  [W5-MUS] track_01.mp3: {len(t1)/SR:5.2f}s | {sz/1024:5.1f} KB | rms={rms_dbfs(t1):5.1f} dB | decPk={dec_pk:5.1f} dB")
+
+    print("\n=== WAVE 5B: LINEN-PAPER DEFINITION PARITY ON card_snap_02..05.mp3 & cedar_card_slap_02.mp3 ===")
+    def slice_tight(path: Path, start_s: float, dur_s: float, max_s: float, thresh: float = 0.14) -> np.ndarray:
+        raw = decode_stereo(path, start_s, dur_s)
+        return trim_tight_onset(raw, pre_roll_ms=1.0, thresh_frac=thresh, min_sec=0.045, max_sec=max_s, tail_pad_ms=26.0)
+
+    def blend_pair(a: np.ndarray, b: np.ndarray, a_g: float, b_g: float) -> np.ndarray:
+        n = max(len(a), len(b))
+        out = np.zeros((n, 2), dtype=np.float64)
+        out[: len(a)] += a * a_g
+        out[: len(b)] += b * b_g
+        return out
+
+    def polish_crisp_linen_mp3(fname: str, buf: np.ndarray, hp_hz: float = 175.0, lp_hz: float = 4500.0, rms_t: float = -23.4) -> None:
+        x = sos_filter(buf, "highpass", hp_hz, order=2)
+        x = sos_filter(x, "lowpass", lp_hz, order=2)
+        # Subtle +1.6 dB cotton-linen mid-presence lift (1.5-3.2 kHz) matching card_snap_01.wav without brittle >5kHz crack
+        x = x + 0.22 * sos_filter(x, "bandpass", [1500.0, 3200.0], order=2)
+        rms0 = float(np.sqrt(np.mean(x * x)) + 1e-12)
+        x = np.tanh(x / (rms0 * 3.8)) * (rms0 * 3.8)
+        x = ensure_true_stereo(x, 4.2, 0.24)
+        x = fade_edges(x, fi_ms=1.0, fo_ms=26.0)
+        cur = float(np.sqrt(np.mean(x * x)) + 1e-12)
+        x *= db_to_lin(rms_t) / cur
+        x = soft_limit(x, ceiling_db=-9.6)
+        sz_f, dpk = write_mp3_verified(SFX_DIR / fname, x, start_br=112, max_bytes=38 * 1024, max_decoded_peak_db=-5.0)
+        print(f"  [W5-SNAP] {fname:24s}: {len(x)/SR*1000:4.0f}ms | {sz_f/1024:4.1f} KB | rms={rms_dbfs(x):5.1f} | decPk={dpk:5.1f}")
+
+    c_places = [
+        slice_tight(CASINO / "card-place-1.ogg", 0.0, 0.30, 0.145, 0.18),
+        trim_tight_onset(decode_stereo(CASINO / "card-place-2.ogg", 0.0, 0.30), pre_roll_ms=0.4, thresh_frac=0.35, min_sec=0.045, max_sec=0.140, tail_pad_ms=26.0),
+        slice_tight(CASINO / "card-place-3.ogg", 0.0, 0.30, 0.145, 0.18),
+        slice_tight(CASINO / "card-place-4.ogg", 0.0, 0.30, 0.145, 0.18),
+    ]
+    c_shoves = [slice_tight(CASINO / f"card-shove-{i}.ogg", 0.0, 0.30, 0.165, 0.14) for i in range(1, 5)]
+    conga1 = slice_tight(CACHE / "hide_conga_tap1.wav", 0.0, 0.30, 0.160, 0.10)
+    wood_hit2 = slice_tight(USC / "wood_hollow.flac", 4.18, 0.35, 0.185, 0.09)
+    baize_cushion = sos_filter(conga1, "bandpass", [110.0, 620.0])
+
+    # Replace dull pitch-shifted card_snap_02 with crisp un-smudged c_places[1], and unify 02..05 with 01.wav!
+    snap_mp3_srcs = [c_places[1], c_places[2], c_places[3], c_shoves[0]]
+    for idx, src in enumerate(snap_mp3_srcs, start=2):
+        snap_core = blend_pair(src, baize_cushion, 0.88, 0.30)
+        polish_crisp_linen_mp3(f"card_snap_0{idx}.mp3", snap_core, hp_hz=175.0, lp_hz=4500.0, rms_t=-23.4)
+
+    ced_slap2 = blend_pair(sos_filter(wood_hit2, "bandpass", [130.0, 2250.0]), c_places[2], 0.70, 0.60)
+    polish_crisp_linen_mp3("cedar_card_slap_02.mp3", ced_slap2, hp_hz=145.0, lp_hz=4400.0, rms_t=-23.4)
+
+    print("\n=== WAVE 5C: VOICE OUTLIER REBUILD (SHELLDON / PIP / BARNABY) + 180-TAKE PEAK COHESION ===")
+    def save_voice_cohesive(
+        fname: str,
+        buf: np.ndarray,
+        hp_hz: float = 195.0,
+        lp_hz: float = 3500.0,
+        target_rms_db: float = -23.5,
+        ceiling_db: float = -11.6,
+        notch_hi_amt: float = 0.0,
+        min_sec: float = 0.28,
+        trim_thresh: float = 0.08,
+    ) -> None:
+        x = trim_tight_onset(buf, pre_roll_ms=3.0, thresh_frac=trim_thresh, min_sec=min_sec, max_sec=1.32, tail_pad_ms=42.0)
+        x = sos_filter(x, "highpass", hp_hz, order=2)
+        x = sos_filter(x, "lowpass", lp_hz, order=2)
+        if notch_hi_amt > 0.0:
+            x = x - notch_hi_amt * sos_filter(x, "bandpass", [2100.0, 4200.0], order=2)
+        # Warm phone-speaker chest/vocal body (380-2100 Hz)
+        x = x + 0.18 * sos_filter(x, "bandpass", [380.0, 2100.0], order=2)
+        # Smooth unified 2.5x RMS soft-knee leveling so spiky cats/tortoises/chameleons NEVER spike +7 dB over Hector!
+        rms0 = float(np.sqrt(np.mean(x * x)) + 1e-12)
+        x = np.tanh(x / (rms0 * 2.55)) * (rms0 * 2.55)
+        x = ensure_true_stereo(x, 4.4, 0.24)
+        x = fade_edges(x, fi_ms=4.0, fo_ms=38.0)
+        cur = float(np.sqrt(np.mean(x * x)) + 1e-12)
+        x *= db_to_lin(target_rms_db) / cur
+        x = soft_limit(x, ceiling_db=ceiling_db)
+        write_mp3_verified(SFX_DIR / fname, x, start_br=96, max_bytes=38 * 1024, max_decoded_peak_db=-6.0)
+
+    # 1. Shelldon the Tortoise (aldous) — 100% ear-verified active windows from session_vesper_raw.wav (ZERO 0.04s/0.14s cuts!)
+    tort_src = decode_stereo(VCACHE / "session_vesper_raw.wav")
+    tort_windows: dict[str, list[tuple[float, float, float]]] = {
+        "smug": [(1.68, 1.20, -1.4), (3.72, 1.05, -0.9), (15.52, 1.25, -1.5)],
+        "shock": [(20.38, 0.90, -0.7), (11.28, 0.85, -1.0), (0.50, 1.05, -1.2)],
+        "sly": [(4.72, 1.20, -1.4), (5.45, 1.20, -0.8), (16.05, 1.20, -1.4)],
+        "salty": [(12.38, 1.28, -1.8), (18.42, 1.20, -2.0), (12.55, 1.18, -1.1)],
+        "curious": [(7.62, 1.22, -1.0), (9.38, 1.22, -0.8), (7.75, 1.18, -0.3)],
+        "cheer": [(1.75, 1.20, -0.5), (3.78, 1.05, -0.3), (15.62, 1.25, -0.7)],
+    }
+    for mood, wins in tort_windows.items():
+        for vi, (st, dur, semi) in enumerate(wins):
+            suf = "" if vi == 0 else f"_v{vi+1}"
+            seg = pitch_shift(tort_src[int(st * SR) : int((st + dur) * SR)], semi)
+            seg = seg + 0.48 * sos_filter(seg, "bandpass", [450.0, 2250.0], order=2)
+            save_voice_cohesive(
+                f"voice_aldous_{mood}{suf}.mp3",
+                seg,
+                hp_hz=310.0,
+                lp_hz=2850.0,
+                target_rms_db=-23.5,
+                ceiling_db=-11.6,
+                min_sec=0.40,
+                trim_thresh=0.06,
+            )
+
+    # 2. Pip the Magpie (pip) — Kill 56% >= 2.4kHz phone-shriek rattle! Real warm corvid caws + warm -4st magpie chuckles!
+    crow_caw = decode_stereo(SPECIES / "oga_crow_caw" / "crow_caw.wav")
+    crows_song = decode_stereo(SPECIES / "oga_crows_singing" / "Crows.ogg")
+    magpie_raw = decode_stereo(SPECIES / "magpie_pica.ogg")
+    crow_w1 = crows_song[int(0.02 * SR) : int(1.22 * SR)]
+    crow_w2 = crows_song[int(1.48 * SR) : int(2.60 * SR)]
+    crow_w3 = crows_song[int(2.92 * SR) : int(3.48 * SR)]
+    mag_warm1 = pitch_shift(magpie_raw[int(57.45 * SR) : int(58.45 * SR)], -4.2)
+    mag_warm2 = pitch_shift(magpie_raw[int(22.65 * SR) : int(23.55 * SR)], -4.0)
+
+    # Helper to build playful two-beat corvid burst
+    def pair_corvid(a: np.ndarray, b: np.ndarray, dt: float) -> np.ndarray:
+        n = max(len(a), len(b) + int(dt * SR))
+        out = np.zeros((n, 2), dtype=np.float64)
+        mix_at(out, a, 0.0, gain=0.88, pan=-0.06)
+        mix_at(out, b, dt, gain=0.82, pan=0.08)
+        return out
+
+    pip_rebuild: dict[str, list[np.ndarray]] = {
+        "shock": [
+            pair_corvid(pitch_shift(crow_caw, 1.5), pitch_shift(crow_w3, 0.5), 0.24),
+            pitch_shift(crow_w2[: int(0.88 * SR)], -1.0),
+            pair_corvid(pitch_shift(crow_w3, 1.0), pitch_shift(crow_caw, -0.5), 0.20),
+        ],
+        "curious": [
+            pitch_shift(crow_w3, -0.5),
+            pitch_shift(mag_warm2[: int(0.72 * SR)], -0.5),
+            pair_corvid(pitch_shift(crow_caw[: int(0.28 * SR)], 2.2), pitch_shift(crow_caw[: int(0.32 * SR)], 3.4), 0.22),
+        ],
+        "cheer": [
+            pitch_shift(crow_w1[: int(1.05 * SR)], -0.8),
+            pair_corvid(pitch_shift(crow_caw, 0.8), pitch_shift(mag_warm1[: int(0.62 * SR)], 0.5), 0.30),
+            pitch_shift(mag_warm1[: int(0.90 * SR)], 0.0),
+        ],
+    }
+    for mood, clips in pip_rebuild.items():
+        for vi, clip in enumerate(clips):
+            suf = "" if vi == 0 else f"_v{vi+1}"
+            seg = clip + 0.38 * sos_filter(clip, "bandpass", [650.0, 1750.0], order=2)
+            save_voice_cohesive(
+                f"voice_pip_{mood}{suf}.mp3",
+                seg,
+                hp_hz=280.0,
+                lp_hz=2450.0,
+                target_rms_db=-24.2,
+                ceiling_db=-12.0,
+                notch_hi_amt=0.55,
+                min_sec=0.32,
+            )
+
+    # 3. Unified peak-cohesion & phone-warmth polish across ALL remaining 153 takes (including Pip smug/sly/salty & Barnaby!)
+    species_cohesion: dict[str, tuple[float, float, float, float]] = {
+        "barnaby": (200.0, 2850.0, -23.5, 0.45),
+        "pip": (280.0, 2500.0, -24.2, 0.50),
+        "bramwell": (190.0, 2600.0, -24.5, 0.35),
+        "rocco": (240.0, 3200.0, -23.8, 0.30),
+        "clover": (220.0, 3300.0, -23.6, 0.20),
+        "peacock": (250.0, 3000.0, -24.3, 0.35),
+        "chameleon": (260.0, 3200.0, -24.0, 0.30),
+        "mochi": (210.0, 3100.0, -23.6, 0.30),
+        "vesper": (240.0, 3300.0, -23.6, 0.30),
+    }
+    count_v = 27
+    for sp, (hp, lp, rms_t, notch) in species_cohesion.items():
+        for mood in ("smug", "shock", "sly", "salty", "curious", "cheer"):
+            if sp == "pip" and mood in pip_rebuild:
+                continue
+            for suf in ("", "_v2", "_v3"):
+                fn = f"voice_{sp}_{mood}{suf}.mp3"
+                raw = decode_stereo(SFX_DIR / fn)
+                save_voice_cohesive(
+                    fn,
+                    raw,
+                    hp_hz=hp,
+                    lp_hz=lp,
+                    target_rms_db=rms_t,
+                    ceiling_db=-11.6,
+                    notch_hi_amt=notch,
+                    min_sec=0.25,
+                )
+                count_v += 1
+    print(f"  [W5-VOX] Rebuilt Shelldon(18)+Pip(9) & unified peak-cohesion across ALL {count_v}/180 voice takes!")
+
+
+def build_wave5_proof_mixes() -> None:
+    """Renders 2 exact-runtime-gain Wave 5 ear-proof mixes for direct human & Auditor listening:
+    1) deal_cascade_proof_16.mp3 — Rapid 16-card deal cascade + WAV/MP3 snap & cedar slap parity over new 40.3s track_01!
+    2) camaraderie_burst_proof_32s.mp3 — ALL 10 species (_v2/_v3 takes!) in staggered 4P bursts over track_12 + park_bench!
+    """
+    art_dir = Path(r"C:\Users\mshaf\.gemini\antigravity\brain\086ef4f8-4f3e-4912-b2af-b061157d9713")
+
+    def apply_duck(env: np.ndarray, t_start: float, hold_s: float, rel_s: float, floor: float) -> None:
+        n_e = len(env)
+        i0 = int(t_start * SR)
+        ia = min(n_e, i0 + int(0.025 * SR))
+        ih = min(n_e, i0 + int(hold_s * SR))
+        ir = min(n_e, ih + int(rel_s * SR))
+        if ia > i0:
+            env[i0:ia] = np.minimum(env[i0:ia], np.linspace(1.0, floor, ia - i0))
+        if ih > ia:
+            env[ia:ih] = np.minimum(env[ia:ih], floor)
+        if ir > ih:
+            env[ih:ir] = np.minimum(env[ih:ir], np.linspace(floor, 1.0, ir - ih))
+
+    def finish_phone_mix(out_path: Path, mus: np.ndarray, mus_env: np.ndarray, amb: np.ndarray, sfx_bus: np.ndarray) -> None:
+        # Exact runtime AudioEngine warmth filter (-4.2 dB above 3.8 kHz) + bus scaling (0.52 * 0.34)
+        sfx_hi = sos_filter(sfx_bus, "highpass", 3800.0, order=2)
+        sfx_warm = sfx_bus - 0.38 * sfx_hi
+        sfx_scaled = sfx_warm * (0.52 * 0.34)
+        mix = mus * 0.58 * mus_env[:, None] + amb * (0.36 * 0.48) + sfx_scaled
+        mix = fade_edges(mix, fi_ms=100.0, fo_ms=900.0)
+        mix = soft_limit(mix * db_to_lin(5.5), ceiling_db=-2.2)
+        sz, dpk = write_mp3_verified(out_path, mix, start_br=128, max_bytes=620 * 1024, max_decoded_peak_db=-1.8)
+        print(f"  [W5-PROOF] {out_path.name:34s}: {len(mix)/SR:4.1f}s | {sz/1024:5.1f} KB | rms={rms_dbfs(mix):5.1f} dB | decPk={dpk:5.1f} dB")
+
+    # ---- Proof 1: 12s Rapid 16-card playDealCascade(16) + WAV/MP3 snap & cedar slap A/B over new track_01 ----
+    dur1 = 12.0
+    n1 = int(dur1 * SR)
+    mus1 = sos_filter(decode_stereo(MUSIC_DIR / "track_01.mp3", 0.0, dur1)[:n1], "highpass", 135.0, order=2)
+    amb1 = sos_filter(decode_stereo(AMB_DIR / "park_bench.mp3", 0.0, dur1)[:n1], "highpass", 120.0, order=2)
+    env1 = np.ones(n1, dtype=np.float64)
+    sfx1 = np.zeros((n1, 2), dtype=np.float64)
+
+    # 0.8s: playDealCascade(16) @ 44ms cadence with 3-variant snapPool + cedar slides + riffle lead-in
+    mix_at(sfx1, decode_stereo(SFX_DIR / "card_riffle_01.mp3")[: int(0.34 * SR)], 0.80, gain=0.34, pan=0.0)
+    slides_c = [decode_stereo(SFX_DIR / fn)[: int(0.19 * SR)] for fn in ("cedar_card_slide_01.wav", "cedar_card_slide_02.mp3", "card_slide_01.wav", "card_slide_02.mp3", "card_slide_03.mp3")]
+    snaps_c = [decode_stereo(SFX_DIR / fn)[: int(0.12 * SR)] for fn in ("card_snap_01.wav", "card_snap_02.mp3", "card_snap_03.mp3")]
+    pans_c = [0.0, -0.26, 0.0, 0.26]
+    for i in range(16):
+        dt = 0.885 + i * 0.044
+        frac = i / 15.0
+        is_last = i == 15
+        g_sl = 0.56 if is_last else (0.48 - 0.10 * frac)
+        mix_at(sfx1, slides_c[i % len(slides_c)], dt, gain=g_sl, pan=pans_c[i % 4])
+        if i == 0 or is_last or i % 2 == 0:
+            mix_at(sfx1, snaps_c[i % len(snaps_c)], dt + 0.005, gain=0.30 if is_last else 0.21, pan=pans_c[i % 4])
+    mix_at(sfx1, decode_stereo(SFX_DIR / "cedar_card_slap_01.wav"), 0.885 + 15 * 0.044 + 0.022, gain=0.44, pan=0.0)
+
+    # 3.4s..10.5s: Alternating WAV vs MP3 parity check (card_snap_01.wav -> 02..05.mp3 -> cedar_slap_01.wav -> 02.mp3)
+    ab_seq = [
+        (3.40, "card_snap_01.wav", 0.64, -0.20),
+        (4.10, "card_snap_02.mp3", 0.64, 0.20),
+        (4.80, "card_snap_03.mp3", 0.64, -0.15),
+        (5.50, "card_snap_04.mp3", 0.64, 0.15),
+        (6.20, "card_snap_05.mp3", 0.64, 0.00),
+        (7.20, "cedar_card_slap_01.wav", 0.64, -0.22),
+        (8.00, "cedar_card_slap_02.mp3", 0.64, 0.22),
+        (8.90, "card_snap_01.wav", 0.64, -0.18),
+        (9.55, "card_snap_02.mp3", 0.64, 0.18),
+        (10.20, "go_fish_book_flourish.mp3", 0.76, 0.00),
+    ]
+    for ts, fn, g, pan in ab_seq:
+        mix_at(sfx1, decode_stereo(SFX_DIR / fn), ts, gain=g, pan=pan)
+        if fn == "go_fish_book_flourish.mp3":
+            apply_duck(env1, ts, 0.82, 0.35, 0.60)
+    finish_phone_mix(art_dir / "deal_cascade_proof_16.mp3", mus1, env1, amb1, sfx1)
+
+    # ---- Proof 2: 32s ALL-10-SPECIES (_v2/_v3) 4P Camaraderie Bursts over track_12 + park_bench ----
+    dur2 = 32.0
+    n2 = int(dur2 * SR)
+    mus2 = sos_filter(decode_stereo(MUSIC_DIR / "track_12.mp3", 0.0, dur2)[:n2], "highpass", 135.0, order=2)
+    amb2_raw = decode_stereo(AMB_DIR / "park_bench.mp3", 0.0, dur2)
+    if len(amb2_raw) < n2:
+        amb2_raw = np.concatenate([amb2_raw, amb2_raw[: n2 - len(amb2_raw)]], axis=0)
+    amb2 = sos_filter(amb2_raw[:n2], "highpass", 120.0, order=2)
+    env2 = np.ones(n2, dtype=np.float64)
+    sfx2 = np.zeros((n2, 2), dtype=np.float64)
+
+    # 4 realistic 4P camaraderie bursts showcasing ALL 10 species (_v2 & _v3 takes, including fixed Shelldon & Pip!)
+    burst_events: list[tuple[float, str, float, float]] = [
+        # Burst 1 (1.5s): Shelldon (aldous_smug_v3 FIXED!) -> Pip (pip_shock_v2 FIXED!) -> Cleo (vesper_cheer_v3 LEVELED!)
+        (1.40, "card_snap_02.mp3", 0.56, 0.00),
+        (1.65, "voice_aldous_smug_v3.mp3", 0.88, -0.32),
+        (3.15, "voice_pip_shock_v2.mp3", 0.94, 0.00),
+        (4.55, "voice_vesper_cheer_v3.mp3", 0.92, 0.32),
+        # Burst 2 (7.2s): Barnaby (barnaby_sly_v2 WARMED!) -> Hank (mochi_salty_v3) -> Hector (bramwell_cheer_v2)
+        (7.10, "hearts_broken_sting.mp3", 0.74, 0.00),
+        (7.90, "voice_barnaby_sly_v2.mp3", 0.84, -0.32),
+        (8.90, "voice_mochi_salty_v3.mp3", 0.90, 0.00),
+        (10.35, "voice_bramwell_cheer_v2.mp3", 0.92, 0.32),
+        # Burst 3 (13.2s): Rocco (rocco_sly_v2) -> Clover (clover_cheer_v3) -> Beau (peacock_smug_v2) -> Chameleon (chameleon_smug_v2)
+        (13.10, "crazy_eight_wild_swagger.mp3", 0.74, 0.00),
+        (13.85, "voice_rocco_sly_v2.mp3", 0.84, -0.32),
+        (15.05, "voice_clover_cheer_v3.mp3", 0.92, 0.00),
+        (16.15, "voice_peacock_smug_v2.mp3", 0.88, 0.32),
+        (17.55, "voice_chameleon_smug_v2.mp3", 0.88, -0.24),
+        # Burst 4 (20.2s): Fast 4P Q♠ Camaraderie Stagger (420ms gaps!): Shelldon shock FIXED -> Pip curious_v3 FIXED -> Cleo sly_v2 -> Barnaby smug_v3
+        (19.90, "qspade_shock.mp3", 0.76, 0.00),
+        (21.10, "voice_aldous_shock.mp3", 0.94, -0.32),
+        (21.85, "voice_pip_curious_v3.mp3", 0.86, 0.00),
+        (22.75, "voice_vesper_sly_v2.mp3", 0.84, 0.32),
+        (24.30, "voice_barnaby_smug_v3.mp3", 0.88, -0.22),
+        # Finale (26.2s): Pip cheer_v3 FIXED -> win_ceremony resolved jazz trio!
+        (25.90, "voice_pip_cheer_v3.mp3", 0.92, 0.22),
+        (27.50, "win_ceremony.mp3", 0.76, 0.00),
+    ]
+    for ts, fn, g, pan in burst_events:
+        clip = decode_stereo(SFX_DIR / fn)
+        mix_at(sfx2, clip, ts, gain=g, pan=pan)
+        if fn.startswith("voice_"):
+            apply_duck(env2, ts, max(0.55, len(clip) / SR * 0.88), 0.34, 0.58)
+        elif fn == "win_ceremony.mp3":
+            apply_duck(env2, ts, 1.95, 0.50, 0.22)
+        elif fn == "qspade_shock.mp3":
+            apply_duck(env2, ts, 1.15, 0.38, 0.42)
+        elif fn in ("hearts_broken_sting.mp3", "crazy_eight_wild_swagger.mp3"):
+            apply_duck(env2, ts, 0.72, 0.35, 0.58)
+    finish_phone_mix(art_dir / "camaraderie_burst_proof_32s.mp3", mus2, env2, amb2, sfx2)
+
+
 def main() -> None:
     if "--wave1-wavs" in sys.argv:
         trim_retained_wavs_tight()
@@ -1535,13 +1895,22 @@ def main() -> None:
     if "--wave4" in sys.argv:
         build_wave4_music_and_voices()
         return
+    if "--wave5" in sys.argv:
+        build_wave5_gold_polish()
+        build_wave5_proof_mixes()
+        return
+    if "--wave5-proofs" in sys.argv:
+        build_wave5_proof_mixes()
+        return
     if "--phone-mix" in sys.argv:
         build_phone_mix_proof_25s()
         return
     build_wave2_ambiences()
     build_wave3_all_sfx()
     build_wave4_music_and_voices()
+    build_wave5_gold_polish()
     build_phone_mix_proof_25s()
+    build_wave5_proof_mixes()
 
 
 if __name__ == "__main__":

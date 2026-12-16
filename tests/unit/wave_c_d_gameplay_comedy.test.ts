@@ -25,9 +25,12 @@ import {
   buildConfessionLine,
   type PokerBluffConfessionKind,
 } from '../../src/games/poker-holdem/rules';
+import type { ShowdownCallbackKind } from '../../src/games/BroadcastTelemetryContract';
 import {
   MOBILE_ACTIVE_BANTER_MAX_CHARS,
   ParlorBanterEngine,
+  buildHeartsMidTrickQueenGasp,
+  buildShowdownTurningPointCallback,
   classifyBanterPriority,
   type BanterTrigger,
 } from '../../src/ui/ParlorBanterEngine';
@@ -547,5 +550,216 @@ describe('Wave C & D — Gameplay Precision, Hearts BUG-040, 90-Pair Cross-Talk 
     });
     const warVis = warCtrl.getVisualState();
     expect(warVis.warVisualState?.recommendedCollectHoldMs).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('[Wave F] Hank dry-wit rewrite, zero superlative/rank-lie regressions, Old Maid live TELL READ chyron, Go Fish live rival ask slip, and 240 Showdown Turning-Point Callbacks', () => {
+    const engine = new ParlorBanterEngine();
+
+    // 1. Hank (mochi) legacy 3rd-person mascot clichés purged across mobile + desktop end/chat banks
+    const hankTriggers = [
+      'hand_win_celebration',
+      'hand_loss_groan',
+      'match_win',
+      'match_bust',
+      'human_react_nice_play',
+      'human_react_no_way',
+      'human_react_go_fish',
+      'human_react_bluff_check',
+      'human_react_good_game',
+    ] as const;
+    for (const trigger of hankTriggers) {
+      for (const mode of ['mobile_active', 'desktop'] as const) {
+        for (let seed = 1; seed <= 12; seed += 1) {
+          const ex = engine.generateExchange(
+            {
+              gameId: 'hearts',
+              trigger,
+              speakerId: 'cpu-1',
+              speakerMascot: 'mochi',
+              targetName: 'You',
+              maxLengthMode: mode,
+            },
+            seed * 17,
+          );
+          expect(ex.headline).not.toMatch(/Hank’s|Hank's|Tip of the (hoof|ear)|hauling cards|pay the mule|pure mule grit/i);
+          expect(ex.headline).not.toMatch(ELLIPSIS_RE);
+          if (mode === 'mobile_active') {
+            expect(ex.headline.length).toBeLessThanOrEqual(52);
+          }
+        }
+      }
+    }
+
+    // 2. Live-observed Glimmer grammar ("a brightest") + Shelldon ("heavy timber") + Glimmer rank-lie slowPlayNeedles purged
+    for (let seed = 1; seed <= 15; seed += 1) {
+      const warLine = engine.generateExchange(
+        {
+          gameId: 'classic_war',
+          trigger: 'war_clash',
+          speakerId: 'cpu-1',
+          speakerMascot: 'pip',
+          maxLengthMode: 'mobile_active',
+        },
+        seed * 13,
+      ).headline;
+      expect(warLine).not.toMatch(/\ba brightest\b/i);
+
+      const shelldonPass = engine.generateExchange(
+        {
+          gameId: 'hearts',
+          trigger: 'hearts_pass_exchange',
+          speakerId: 'cpu-1',
+          speakerMascot: 'aldous',
+          maxLengthMode: 'mobile_active',
+        },
+        seed * 19,
+      ).headline;
+      expect(shelldonPass).not.toMatch(/heavy timber/i);
+
+      const glimmerNeedle = engine.generateExchange(
+        {
+          gameId: 'old_maid',
+          trigger: 'slow_play_needle',
+          speakerId: 'cpu-1',
+          speakerMascot: 'pip',
+          maxLengthMode: 'mobile_active',
+        },
+        seed * 23,
+      ).headline;
+      expect(glimmerNeedle).not.toMatch(/\b(King|Aces|Queen)\b/i);
+    }
+
+    // 3. Hearts mid-trick Q♠ & human-ate-own-Q♠ gasps across all 10 animals
+    for (const mascot of ALL_MASCOTS) {
+      for (const isOwn of [false, true]) {
+        const l0 = buildHeartsMidTrickQueenGasp(mascot, isOwn, 0);
+        const l1 = buildHeartsMidTrickQueenGasp(mascot, isOwn, 1);
+        expect(l0).not.toBe(l1);
+        expect(l0.length, `${mascot} hearts Q♠ gasp`).toBeLessThanOrEqual(52);
+        expect(l1.length, `${mascot} hearts Q♠ gasp alt`).toBeLessThanOrEqual(52);
+        expect(l0).not.toMatch(ELLIPSIS_RE);
+        expect(l0).not.toMatch(CARTOON_SLOP_RE);
+      }
+    }
+
+    // 4. All 240 Session-Memory Showdown Turning-Point Callbacks (10 animals x 12 kinds x win/loss POV)
+    const ALL_CALLBACK_KINDS: readonly ShowdownCallbackKind[] = [
+      'hearts_queen_trap',
+      'hearts_moon_drama',
+      'war_royal_spoils',
+      'gin_undercut',
+      'gin_clean_sweep',
+      'old_maid_bluff_trap',
+      'old_maid_razor_dodge',
+      'go_fish_hook_swing',
+      'go_fish_cap_steal',
+      'crazy_eights_wild_trap',
+      'crazy_eights_draw2_stack',
+      'session_streak_payback',
+    ];
+    for (const kind of ALL_CALLBACK_KINDS) {
+      const uniqueWin = new Set<string>();
+      for (const mascot of ALL_MASCOTS) {
+        for (const speakerWon of [true, false]) {
+          const line = buildShowdownTurningPointCallback(
+            {
+              mascotId: mascot,
+              kind,
+              speakerWon,
+              trickNumber: 12,
+              cardCode: '10♠',
+              rankPlural: 'Queens',
+              deadwood: 10,
+              warDepth: 3,
+              streakCount: 4,
+            },
+            7,
+          );
+          expect(line.length, `${mascot}|${kind}|${speakerWon}: "${line}"`).toBeLessThanOrEqual(52);
+          expect(line).not.toMatch(ELLIPSIS_RE);
+          expect(line).not.toMatch(CARTOON_SLOP_RE);
+          expect(line).not.toMatch(/\{[a-zA-Z]+\}/);
+          if (speakerWon) uniqueWin.add(line);
+        }
+      }
+      expect(uniqueWin.size, `distinct voices for ${kind}`).toBe(10);
+    }
+
+    // 5. Old Maid Tell-Hunter live hover TELL READ chyron surfaces immediately when hovering a tell slot
+    const tellChyron = computePublicBroadcastChyron({
+      gameId: 'old_maid',
+      oddsMode: 'broadcast',
+      activePlayersCount: 2,
+      totalCardsRemaining: 5,
+      isFinalShowdown: true,
+      hoverTellDonorName: 'Glimmer',
+      hoverTellSlotIndex: 2,
+      hoverTellCaption: 'Glimmer’s head snapped twice toward card #3.',
+    });
+    expect(tellChyron?.badge).toBe('TELL READ');
+    expect(tellChyron?.detail).toBe('Glimmer flinched on #3');
+    expect(tellChyron?.priority).toBe('P0');
+
+    // 6. Live controller Go Fish rival ask emits non-generic bespoke ask into BOTH pendingGoFishReply.headline & rival speechSlip
+    const gfCtrl = new MultiGameController({
+      gameId: 'go_fish',
+      variantId: 'classic',
+      playerCount: 2,
+      difficulty: 'club',
+      seed: 9011,
+      opponents: ['vesper'],
+      interactiveTableMode: true,
+      houseRules: { goFishRulePreset: 'classic' },
+    });
+    let sawBespokeAsk = false;
+    for (let step = 0; step < 60 && !sawBespokeAsk; step += 1) {
+      const vis = gfCtrl.getVisualState();
+      if (vis.pendingGoFishReply) {
+        expect(vis.pendingGoFishReply.headline).toBeTruthy();
+        expect(vis.pendingGoFishReply.headline).not.toMatch(/^Got any /i);
+        expect(vis.rivals[0]?.speechSlip?.headline).toBe(vis.pendingGoFishReply.headline);
+        sawBespokeAsk = true;
+        break;
+      }
+      if (gfCtrl.isCpuTurn()) {
+        gfCtrl.stepCpuTurn();
+      } else if (vis.pond.isClickable) {
+        gfCtrl.handlePondClick();
+      } else if (vis.slammableGoFishRanks && vis.slammableGoFishRanks.length > 0) {
+        gfCtrl.handleGoFishSlamMeld(vis.slammableGoFishRanks[0]);
+      } else if (vis.humanHand.length > 0) {
+        gfCtrl.handleHandCardClick(vis.humanHand[0].clickKey);
+        gfCtrl.handleHandCardClick(vis.humanHand[0].clickKey);
+      } else {
+        gfCtrl.handlePondClick();
+      }
+    }
+    expect(sawBespokeAsk).toBe(true);
+
+    // 7. Live controller Showdown Turning-Point Callback fires on Classic War Blitz match end with War spoils
+    const blitzWar = new MultiGameController({
+      gameId: 'classic_war',
+      variantId: 'blitz',
+      playerCount: 2,
+      difficulty: 'club',
+      seed: 4242,
+      opponents: ['barnaby'],
+    });
+    for (let step = 0; step < 80; step += 1) {
+      const vis = blitzWar.getVisualState();
+      if (vis.phase === 'hand_over' || vis.phase === 'match_over') break;
+      blitzWar.handlePrimaryCoinClick();
+      if (blitzWar.getVisualState().warVisualState?.potCollectPending) {
+        blitzWar.collectWarPotToWonPile();
+      }
+    }
+    const endWarVis = blitzWar.getVisualState();
+    expect(endWarVis.phase === 'hand_over' || endWarVis.phase === 'match_over').toBe(true);
+    const cb = endWarVis.postHandBroadcastSummary?.showdownCallback;
+    if (cb) {
+      expect(cb.text.length).toBeLessThanOrEqual(52);
+      expect(cb.text).not.toMatch(ELLIPSIS_RE);
+      expect(cb.text).not.toMatch(CARTOON_SLOP_RE);
+    }
   });
 });

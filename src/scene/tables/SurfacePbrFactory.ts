@@ -1511,8 +1511,8 @@ export class SurfacePbrLibrary {
              // Carved conservatory oxblood-mahogany chairs & warm matte Chesterfield leather
              roughnessFactor = clamp(max(roughnessFactor, 0.56), 0.56, 0.80);
            } else if (abs(uIndoorWoodMode - 5.0) < 0.4) {
-             // French-polished walnut Pullman booth chassis (satin sheen) & matte emerald velvet railway chairs
-             roughnessFactor = clamp(roughnessFactor, 0.42, 0.84);
+             // Hand-rubbed satin walnut Pullman booth & side-chair backrests (kills blown-out white specular glare on West/East split-screen!)
+             roughnessFactor = clamp(max(roughnessFactor, 0.62), 0.62, 0.88);
            } else if (abs(uIndoorWoodMode - 6.0) < 0.4) {
              // Regency walnut club chassis, matte tufted saddle-leather bolster & deep emerald club chairs
              roughnessFactor = clamp(max(roughnessFactor, 0.54), 0.54, 0.82);

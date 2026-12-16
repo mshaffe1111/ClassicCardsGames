@@ -20,6 +20,7 @@ export {
   resolveDirectorBeatPlan,
   type BlackjackShoeVisualState,
   type BlackjackSplitHandVisual,
+  type DecisionBeatLensSpec,
   type DirectorActionKey,
   type DirectorAtmosphereMood,
   type DirectorBeatActionPlan,
@@ -39,6 +40,7 @@ export {
   type PokerBlackjackVisualState,
   type PokerSeatKey,
   type ResolvedAtmosphereMood,
+  type SplitScreenMode,
   type XRayTableSnapshot,
 } from './DirectorVisualContract';
 export {

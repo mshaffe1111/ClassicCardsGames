@@ -327,6 +327,29 @@ export interface PostHandBluffConfession {
   line: string;
 }
 
+export type ShowdownCallbackKind =
+  | 'hearts_queen_trap'
+  | 'hearts_moon_drama'
+  | 'war_royal_spoils'
+  | 'gin_undercut'
+  | 'gin_clean_sweep'
+  | 'old_maid_bluff_trap'
+  | 'old_maid_razor_dodge'
+  | 'go_fish_hook_swing'
+  | 'go_fish_cap_steal'
+  | 'crazy_eights_wild_trap'
+  | 'crazy_eights_draw2_stack'
+  | 'session_streak_payback';
+
+export interface PostHandShowdownCallback {
+  speakerId: string;
+  speakerName: string;
+  speakerMascot: MascotId;
+  kind: ShowdownCallbackKind;
+  /** Strictly <= 52 chars, single-line, zero ellipsis — references THAT hand's specific turning point. */
+  text: string;
+}
+
 export interface PostHandBroadcastSummary {
   gameId: GameId;
   handNumber: number;
@@ -336,6 +359,8 @@ export interface PostHandBroadcastSummary {
   /** Optional meld-grouped showdown hands (e.g. Gin Rummy melds, deadwood & layoffs per seat). */
   meldGroupsBySeat?: Record<string, PostHandMeldGroups>;
   bluffConfessions: PostHandBluffConfession[];
+  /** Optional session-memory turning-point rival callback referencing the exact defining play of this hand. */
+  showdownCallback?: PostHandShowdownCallback;
 }
 
 // ---------------------------------------------------------------------------
@@ -488,6 +513,10 @@ export interface OldMaidHoverTensionSpec {
   shouldTriggerTell?: boolean;
   /** Categorization of this hover beat ('honest_nervous' | 'bluff_decoy' | 'calm'); both triggered kinds share identical intensity! */
   tellKind?: OldMaidHoverTellKind;
+  /** Display name of hovered donor seat for live TELL READ chyrons. */
+  donorName?: string;
+  /** Bespoke species-voiced physical tell caption when `shouldTriggerTell` fires (honest OR bluff — zero cheat leak!). */
+  caption?: string;
 }
 
 export interface CrazyEightsStockRecycleBeat {

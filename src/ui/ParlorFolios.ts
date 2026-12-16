@@ -1582,7 +1582,7 @@ export function renderParlorFolioModal(
                 data-set-four-color="0"
                 data-testid="decks-suit-2color"
                 aria-pressed="${!gpOpts.fourColorSuitMode ? 'true' : 'false'}"
-              >2-Color</button>
+              >2-Color<span class="suit-ink-swatches" aria-hidden="true"><i class="suit-swatch suit-swatch--ink">♠</i><i class="suit-swatch suit-swatch--ruby">♥</i></span></button>
               <span class="hairline-switch__sep" aria-hidden="true">/</span>
               <button
                 type="button"
@@ -1590,7 +1590,7 @@ export function renderParlorFolioModal(
                 data-set-four-color="1"
                 data-testid="decks-suit-4color"
                 aria-pressed="${gpOpts.fourColorSuitMode ? 'true' : 'false'}"
-              >4-Color</button>
+              >4-Color<span class="suit-ink-swatches" aria-hidden="true"><i class="suit-swatch suit-swatch--cobalt">♦</i><i class="suit-swatch suit-swatch--emerald">♣</i></span></button>
             </div>
           </div>
           ${trimGroupHtml}
@@ -1660,7 +1660,7 @@ export function renderParlorFolioModal(
                 <div class="deck-strip-item deck-strip-item--custom ${selected ? 'is-selected' : ''}" data-testid="deck-card-wrap-${d.id}">
                   <button type="button" class="deck-strip-item__select" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}" aria-label="${esc(d.name)}">
                     ${fanMarkup}
-                    <span class="deck-strip-item__title">${esc(railLabel)}</span>
+                    <span class="deck-strip-item__custom-badge">${esc(railLabel)}</span>
                   </button>
                   <div class="deck-strip-item__custom-actions">
                     <label class="hairline-choice deck-strip-upload-label">

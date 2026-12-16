@@ -44,6 +44,13 @@ export const DIRECTOR_SHOT_PRESETS = [
   'table_showcase_overhead',
   'cross_table_cam',
   'classic_seated',
+  // Producer Showrunner 6-Camera Live TV Switcher Presets (WSOP / Triton 30-Degree Rule + True WebGL2 3D Split-Screen!)
+  'player_ots',
+  'side_duel_angle',
+  'rival_pan_iso',
+  'overhead_set_showcase',
+  'master_establishing',
+  'split_screen_duel',
 ] as const;
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
@@ -98,11 +105,17 @@ export interface DirectorGameplayBeat {
   meta?: Record<string, unknown>;
 }
 
+export type SplitScreenMode = 'rival_vs_felt' | 'rival_vs_rival';
+
 export interface DirectorShotRequest {
   preset: DirectorShotPreset;
   focusSeatOrId?: string | PokerSeatKey;
   /** Optional shorthand alias for focusSeatOrId used by external directors */
   focusSeat?: string | PokerSeatKey;
+  /** Split-screen duel layout: 'rival_vs_felt' (default, 2P climax / board) or 'rival_vs_rival' (AI vs AI face-off!). */
+  splitMode?: SplitScreenMode;
+  /** Secondary rival seat/id for Pane B when splitMode === 'rival_vs_rival'. */
+  secondaryFocusSeatOrId?: string | PokerSeatKey;
   yawOffsetRad?: number;
   pitchOffsetRad?: number;
   zoomFactor?: number;
@@ -114,6 +127,8 @@ export interface DirectorShotRequest {
 export interface NormalizedDirectorShot {
   preset: DirectorShotPreset;
   focusSeatOrId: string | null;
+  splitMode: SplitScreenMode;
+  secondaryFocusSeatOrId: string | null;
   yawOffsetRad: number;
   pitchOffsetRad: number;
   zoomFactor: number;
@@ -126,6 +141,8 @@ export interface DirectorShotState {
   activePreset: DirectorShotPreset | null;
   isDirectorOwned: boolean;
   focusSeatOrId: string | null;
+  splitMode?: SplitScreenMode;
+  secondaryFocusSeatOrId?: string | null;
   yawOffsetRad: number;
   pitchOffsetRad: number;
   zoomFactor: number;
@@ -245,6 +262,15 @@ export interface LobbySpatialAnchor {
   label: string;
 }
 
+export interface DecisionBeatLensSpec {
+  fovDeltaDeg?: number;
+  hoverYawRad?: number;
+  breathingScale?: number;
+  heatIntensity01?: number;
+  oldMaidHoverTension01?: number;
+  hoverSeatOrId?: string | null;
+}
+
 export interface DirectorVisualApi {
   readonly version: '2.0';
   setShot(req: DirectorShotRequest): DirectorShotState;
@@ -328,6 +354,11 @@ export interface DirectorVisualApi {
   applyThumbCameraDrag?(dxPx: number, dyPx: number): void;
   releaseThumbCameraDrag?(velXPxPerSec?: number, velYPxPerSec?: number): void;
   setSteadicamEnabled?(enabled: boolean): void;
+  setDecisionBeatLensOffset?(
+    specOrFovDeltaDeg: DecisionBeatLensSpec | number | null,
+    hoverYawRad?: number,
+    breathingScale?: number,
+  ): void;
 }
 
 declare global {
@@ -393,6 +424,12 @@ const PRESET_DEFAULTS: Readonly<
   table_showcase_overhead: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
   cross_table_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
   classic_seated: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 360 },
+  player_ots: { yaw: -0.1, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  side_duel_angle: { yaw: 0.1, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  rival_pan_iso: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 480 },
+  overhead_set_showcase: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  master_establishing: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  split_screen_duel: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
 };
 
 export function normalizeDirectorShotRequest(req: DirectorShotRequest): NormalizedDirectorShot {
@@ -405,6 +442,8 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
   return {
     preset,
     focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : null,
+    splitMode: req.splitMode === 'rival_vs_rival' ? 'rival_vs_rival' : 'rival_vs_felt',
+    secondaryFocusSeatOrId: req.secondaryFocusSeatOrId ? String(req.secondaryFocusSeatOrId) : null,
     yawOffsetRad: clampFinite(req.yawOffsetRad, def.yaw, -maxYaw, maxYaw),
     pitchOffsetRad: clampFinite(req.pitchOffsetRad, def.pitch, -0.24, 0.42),
     zoomFactor: clampFinite(req.zoomFactor, def.zoom, 0.62, 1.42),

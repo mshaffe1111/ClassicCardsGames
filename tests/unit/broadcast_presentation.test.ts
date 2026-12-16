@@ -82,6 +82,14 @@ import {
   REACTION_CUTAWAY_MIN_HOLD_MS,
   TABLE_CAM_HOLD_THRESHOLD_MS,
   TIER2_CUTAWAY_COOLDOWN_MS,
+  TV_CALM_SHOT_HOLD_MS,
+  TV_OVERHEAD_SET_MIN_HOLD_MS,
+  TV_PLAYER_ANGLE_PERSIST_TURNS,
+  TV_PROGRAM_BUS_HARD_CUT_MS,
+  TV_RIVAL_PAN_BLEND_MS,
+  TV_RIVAL_PAN_MIN_HOLD_MS,
+  TV_SPLIT_SCREEN_COOLDOWN_MS,
+  TV_SPLIT_SCREEN_HOLD_MS,
   TableCamController,
   clampChyronBadge,
   clampChyronDetail,
@@ -98,6 +106,7 @@ import {
   pickEmphasisWord,
   renderBroadcastChromeMarkup,
   renderEmphasisTextHtml,
+  solveNonCollidingBanterRect,
 } from '../../src/presentation';
 import { normalizeDirectorShotRequest } from '../../src/scene/DirectorVisualContract';
 
@@ -2241,16 +2250,16 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     });
     dir.setOrientation('portrait', { width: 390, height: 844 });
 
-    // Routine opponent turn in Portrait glides onto active rival (`eyes_over_cards`, 320..420ms)
+    // Routine opponent turn in Portrait smoothly pans onto active rival (`rival_pan_iso`)
     const westGlide = dir.requestPortraitRivalFocus(
-      { focusSeatOrId: 'cpu-west', seatCompass: 'west', holdMs: 1200 },
+      { focusSeatOrId: 'cpu-west', seatCompass: 'west', holdMs: 1800 },
       1000,
     );
     expect(westGlide.accepted).toBe(true);
-    expect(westGlide.shotRequest?.preset).toBe('eyes_over_cards');
+    expect(westGlide.shotRequest?.preset).toBe('rival_pan_iso');
     expect(westGlide.shotRequest?.focusSeatOrId).toBe('cpu-west');
-    expect(westGlide.shotRequest?.blendMs).toBeGreaterThanOrEqual(320);
-    expect(westGlide.shotRequest?.blendMs).toBeLessThanOrEqual(420);
+    expect(westGlide.shotRequest?.blendMs).toBeGreaterThanOrEqual(460);
+    expect(westGlide.shotRequest?.blendMs).toBeLessThanOrEqual(620);
 
     // Anti-nausea minimum shot hold prevents frantic back-to-back rival switching inside 520ms
     const rapidSwitch = dir.requestPortraitRivalFocus(
@@ -2290,16 +2299,15 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(playerYield.accepted).toBe(true);
     expect(playerYield.directorOwned).toBe(false);
 
-    // Landscape (`844x390`) preserves wide CinemaScope framing with subtle Tier 1 lean on routine turns
+    // Landscape (`844x390`) also uses true motivated `rival_pan_iso` telephoto pan (zero nervous 6-deg micro-wiggle!)
     dir.setOrientation('landscape', { width: 844, height: 390 });
     const landTurn = dir.requestPortraitRivalFocus(
       { focusSeatOrId: 'cpu-west', seatCompass: 'west', isDramatic: false },
       5000,
     );
     expect(landTurn.accepted).toBe(true);
-    expect(landTurn.tier).toBe(1);
-    expect(Math.abs(landTurn.leanDeg)).toBeGreaterThanOrEqual(6);
-    expect(Math.abs(landTurn.leanDeg)).toBeLessThanOrEqual(10);
+    expect(landTurn.shotRequest?.preset).toBe('rival_pan_iso');
+    expect(landTurn.shotRequest?.focusSeatOrId).toBe('cpu-west');
 
     // Steady mode suppresses all Portrait rival glides & card-landing punches
     dir.setOrientation('portrait', { width: 390, height: 844 });
@@ -2560,7 +2568,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(singleClause).toMatch(/[.!?]$/);
     expect(ensureCompleteBanterSentence('Clean draw, partner!')).toBe('Clean draw, partner!');
 
-    // 16b. Desktop 1280x800 (even when orientation === 'portrait') MUST NOT trigger Portrait eyes_over_cards cuts
+    // 16b. Desktop 1280x800 uses true motivated `rival_pan_iso` telephoto pan (no dead 6-deg micro-wiggle!)
     const dir = createBroadcastDirector({
       preferences: { cameraIntensity: 'balanced', pacePreset: 'broadcast' },
     });
@@ -2570,31 +2578,30 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1000,
     );
     expect(desktopFocus.accepted).toBe(true);
-    expect(desktopFocus.tier).toBe(1);
-    expect(desktopFocus.cutawayKind).toBeNull();
+    expect(desktopFocus.shotRequest?.preset).toBe('rival_pan_iso');
 
-    // 16c. True Portrait anti-nausea guard MUST still protect against rapid seat switching even after routine card-landing reset
+    // 16c. True Portrait anti-fidget guard MUST still protect against rapid seat switching even after routine card-landing reset
     dir.setOrientation('portrait', { width: 390, height: 844 });
     const seat1 = dir.requestPortraitRivalFocus(
-      { focusSeatOrId: 'cpu-west', seatCompass: 'west', holdMs: 1200 },
-      2000,
+      { focusSeatOrId: 'cpu-west', seatCompass: 'west', holdMs: 1800 },
+      4000,
     );
     expect(seat1.accepted).toBe(true);
-    expect(seat1.shotRequest?.preset).toBe('eyes_over_cards');
-    const routineLand = dir.requestCardLandingFocus({ isHighImpact: false }, 2200);
+    expect(seat1.shotRequest?.preset).toBe('rival_pan_iso');
+    const routineLand = dir.requestCardLandingFocus({ isHighImpact: false }, 4200);
     expect(routineLand.tier).toBe(0);
     const rapidSeat2 = dir.requestPortraitRivalFocus(
-      { focusSeatOrId: 'cpu-east', seatCompass: 'east', holdMs: 1200 },
-      2000 + PORTRAIT_RIVAL_MIN_HOLD_MS - 120,
+      { focusSeatOrId: 'cpu-east', seatCompass: 'east', holdMs: 1800 },
+      4000 + PORTRAIT_RIVAL_MIN_HOLD_MS - 120,
     );
     expect(rapidSeat2.accepted).toBe(false);
     expect(rapidSeat2.cooldownRemainingMs).toBeGreaterThan(0);
 
-    // Player interaction resets anti-nausea seat memory immediately
-    dir.notifyPlayerInteraction(2450);
+    // Player interaction resets anti-fidget seat memory immediately
+    dir.notifyPlayerInteraction(4450);
     const afterPlayer = dir.requestPortraitRivalFocus(
-      { focusSeatOrId: 'cpu-east', seatCompass: 'east', holdMs: 1200 },
-      2460,
+      { focusSeatOrId: 'cpu-east', seatCompass: 'east', holdMs: 1800 },
+      4460,
     );
     expect(afterPlayer.accepted).toBe(true);
     expect(afterPlayer.shotRequest?.focusSeatOrId).toBe('cpu-east');
@@ -5774,14 +5781,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         'WAR! Tap your deck to flip',
       );
 
-      // 3. Smooth BroadcastDirector Portrait Steadicam dwell (550..850ms) + remaining dwell helper + 1-frame yield
-      expect(PORTRAIT_RIVAL_MIN_HOLD_MS).toBeGreaterThanOrEqual(550);
-      expect(PORTRAIT_RIVAL_MIN_HOLD_MS).toBeLessThanOrEqual(850);
+      // 3. Calm BroadcastDirector rival-pan breathing hold (>= 1600ms anti-fidget lock) + remaining dwell helper + 1-frame yield
+      expect(PORTRAIT_RIVAL_MIN_HOLD_MS).toBeGreaterThanOrEqual(1600);
+      expect(PORTRAIT_RIVAL_MIN_HOLD_MS).toBeLessThanOrEqual(2400);
       const dir = createBroadcastDirector({ preferences: { cameraIntensity: 'balanced' } });
       dir.setOrientation('portrait', { width: 390, height: 844 });
       dir.requestPortraitRivalFocus({ focusSeatOrId: 'cpu-west', seatCompass: 'west' }, 1000);
-      expect(dir.getPortraitCutRemainingMs(1150)).toBeGreaterThanOrEqual(400);
-      expect(dir.getPortraitCutRemainingMs(1700)).toBe(0);
+      expect(dir.getPortraitCutRemainingMs(1150)).toBeGreaterThanOrEqual(1400);
+      expect(dir.getPortraitCutRemainingMs(1000 + PORTRAIT_RIVAL_MIN_HOLD_MS + 50)).toBe(0);
       const yielded = dir.notifyPlayerInteraction(1160);
       expect(yielded.reason).toBe('yielded_to_player');
       expect(yielded.directorOwned).toBe(false);
@@ -6262,9 +6269,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(afterCooldown.accepted).toBe(true);
     expect(afterCooldown.shotRequest?.preset).toBe('macro_felt');
 
-    // Consecutive AI turns chain West -> North -> East smoothly (650..850ms glide, zero Home-snap between seats!)
+    // Consecutive AI turns chain West -> North -> East smoothly after calm breathing hold (zero Home-snap between seats!)
     const westTurn = dir.requestPortraitRivalFocus(
-      { focusSeatOrId: 'cpu-west', seatCompass: 'west', blendMs: 380 },
+      { focusSeatOrId: 'cpu-west', seatCompass: 'west', blendMs: 520 },
       20_000,
     );
     expect(westTurn.accepted).toBe(true);
@@ -6282,12 +6289,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         focusSeatOrId: 'cpu-north',
         seatCompass: 'north',
         isChainedTransition: true,
-        blendMs: 720,
+        blendMs: 620,
       },
-      21_000,
+      20_000 + PORTRAIT_RIVAL_MIN_HOLD_MS + 100,
     );
     expect(northChain.accepted).toBe(true);
-    expect(northChain.shotRequest?.blendMs).toBe(720);
+    expect(northChain.shotRequest?.blendMs).toBe(620);
     expect(northChain.shotRequest?.focusSeatOrId).toBe('cpu-north');
 
     // 26b. BroadcastChrome: Hearts Show Bug stays visible in Overhead Table-Cam; Hearts crimson penalty deltas;
@@ -8871,7 +8878,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1000,
     );
     expect(pFocus.accepted).toBe(true);
-    expect(pFocus.shotRequest?.preset).toBe('eyes_over_cards');
+    expect(pFocus.shotRequest?.preset).toBe('rival_pan_iso');
     expect(pFocus.shotRequest?.focusSeatOrId).toBe('cpu-west');
 
     dir.setOrientation('landscape', { width: 844, height: 390 });
@@ -8883,10 +8890,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         isThinkingFocus: true,
         thinkMs: 760,
       },
-      2500,
+      3000,
     );
     expect(wideThinkFocus.accepted).toBe(true);
-    expect(wideThinkFocus.shotRequest?.preset).toBe('eyes_over_cards');
+    expect(wideThinkFocus.shotRequest?.preset).toBe('rival_pan_iso');
 
     const wideFastSnap = dir.requestRivalBroadcastFocus(
       {
@@ -8896,12 +8903,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         isThinkingFocus: false,
         thinkMs: 320,
       },
-      3600,
+      5200,
     );
     expect(wideFastSnap.accepted).toBe(true);
-    expect(wideFastSnap.tier).toBe(1);
-    expect(wideFastSnap.shotRequest?.fov).toBeLessThanOrEqual(39);
-    expect(wideFastSnap.shotRequest?.zoomFactor).toBeLessThanOrEqual(0.88);
+    expect(wideFastSnap.shotRequest?.preset).toBe('rival_pan_iso');
+    expect(wideFastSnap.shotRequest?.focusSeatOrId).toBe('cpu-east');
 
     // 31c. requestMacroCardShowcase ALWAYS drives low-angle macro_felt + protected showcase vs lightweight felt-track + instant 1-frame player yield
     dir.setOrientation('portrait', { width: 390, height: 844 });
@@ -9191,14 +9197,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         1,
       );
 
-      // Exact 3-beat Emmy-grade Hearts Q♠ sequence:
-      // 1. Low macro punch onto Q♠ (fov 34) -> 2. Victim shocked face cutaway -> 3. Dumper smug face cutaway!
+      // Exact 3-beat Emmy-grade Hearts Q♠ rival-vs-rival sequence:
+      // 1. Live 3D rival_vs_rival Split-Screen (dumper vs victim!) -> 2. Victim shocked face cutaway -> 3. Dumper smug face cutaway!
       expect(shotCalls.map((s) => s.preset)).toEqual([
-        'macro_felt',
+        'split_screen_duel',
         'close_up_rival',
         'close_up_rival',
       ]);
-      expect(shotCalls[0].fov).toBe(33);
       expect(shotCalls[1].focusSeatOrId).toBe('cpu-north');
       expect(shotCalls[2].focusSeatOrId).toBe('cpu-east');
       expect(exprCalls).toEqual([
@@ -9268,7 +9273,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1570,
     );
     expect(gusTrick2.accepted).toBe(true);
-    expect(gusTrick2.cutawayKind).toBe('eyes_over_cards');
+    expect(gusTrick2.cutawayKind).toBe('rival_pan_iso');
     expect(gusTrick2.shotRequest?.focusSeatOrId).toBe('cpu-north');
 
     // Verify `clearProtectedShot()` clears macro protection cleanly right after trick sweep
@@ -9930,7 +9935,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         1500,
       );
       expect(upCut.accepted).toBe(true);
-      expect(upCut.shotRequest?.preset).toBe('eyes_over_cards');
+      expect(upCut.shotRequest?.preset).toBe('rival_pan_iso');
 
       // H. Pass K & Pass L & 2-Color CSS contracts in broadcast.css
       const bcCss = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
@@ -10009,7 +10014,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         1000,
       );
       expect(fastNorth.accepted).toBe(true);
-      expect(Math.abs(fastNorth.shotRequest?.yawOffsetRad ?? 0)).toBeGreaterThan(0);
+      expect(fastNorth.shotRequest?.preset).toBe('rival_pan_iso');
 
       // B. Forensic #1: Gin P0 climax chyrons (`KNOCK!`, `LAYOFFS`, `UNDERCUT!`) render VISIBLY during Showdown (xrayOpen=false),
       //    while still suppressed cleanly when X-Ray opens (`xrayOpen=true`)!
@@ -10473,17 +10478,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         { reason: 'war_tie_stakes', gameId: 'classic_war', durationMs: 1480, blendMs: 190, fov: 34 },
         6500,
       );
-      expect(warTieClimax.shotRequest?.preset).toBe('macro_felt');
-      expect(warTieClimax.shotRequest?.blendMs).toBeGreaterThanOrEqual(360);
-      expect(warTieClimax.shotRequest?.blendMs).toBeLessThanOrEqual(420);
-      expect(warTieClimax.shotRequest?.fov).toBeGreaterThanOrEqual(42);
+      expect(warTieClimax.shotRequest?.preset).toBe('split_screen_duel');
+      expect(warTieClimax.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
       const warSpoilsClimax = qDir.requestMacroCardShowcase(
         { reason: 'war_spoils_reveal', gameId: 'classic_war', durationMs: 1550, blendMs: 220, fov: 35 },
         7000,
       );
-      expect(warSpoilsClimax.shotRequest?.preset).toBe('macro_felt');
-      expect(warSpoilsClimax.shotRequest?.blendMs).toBeGreaterThanOrEqual(360);
-      expect(warSpoilsClimax.shotRequest?.fov).toBeGreaterThanOrEqual(42);
+      expect(warSpoilsClimax.shotRequest?.preset).toBe('overhead_set_showcase');
+      expect(warSpoilsClimax.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
 
       // Pass P #1 & #3: Crazy Eights simultaneous `1 CARD!` + suit bug renders compact `♥ HEARTS • 1 CARD!`,
       // and X-Ray Final Hands renders `0 cards (Out!)` cleanly for a winning Crazy Eights rival!
@@ -10498,7 +10500,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           isPulse: true,
         },
       });
-      expect(c8CompactBugMarkup).toContain('♥ HEARTS');
+      expect(c8CompactBugMarkup).toContain('bc-game-bug__suit-red">♥</span> HEARTS');
       expect(c8CompactBugMarkup).not.toContain('ACTIVE SUIT:');
       expect(c8CompactBugMarkup).toContain('1 CARD!');
 
@@ -10658,9 +10660,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         1200,
       );
       expect(warClimax.accepted).toBe(true);
-      expect(warClimax.shotRequest?.blendMs).toBeGreaterThanOrEqual(400);
-      expect(warClimax.shotRequest?.blendMs).toBeLessThanOrEqual(450);
-      expect(warClimax.shotRequest?.fov).toBeGreaterThanOrEqual(44);
+      expect(warClimax.shotRequest?.preset).toBe('split_screen_duel');
+      expect(warClimax.shotRequest?.splitMode).toBe('rival_vs_felt');
+      expect(warClimax.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
 
       // 2. Interactive Step-by-Step War Prompts (`Lay Burn 1/3 -> 2/3 -> 3/3 -> FLIP FOR WAR!`) + Stolen Royals Callout
       const warCtrl = new MultiGameController(
@@ -10865,9 +10867,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           },
           5,
         );
-        // Immediately enters table_showcase_overhead + fires war_flip_impact!
+        // Immediately enters overhead_set_showcase + fires war_flip_impact!
         expect(warShotSpy).toHaveBeenCalledWith(
-          expect.objectContaining({ preset: 'table_showcase_overhead' }),
+          expect.objectContaining({ preset: 'overhead_set_showcase', blendMs: TV_PROGRAM_BUS_HARD_CUT_MS }),
         );
         expect(warFlipImpactSpy).toHaveBeenCalledWith('flip', 1);
         expect(warStub.warSpoilsHoldActive).toBe(true);
@@ -10911,20 +10913,19 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         3000,
       );
       expect(crane.accepted).toBe(true);
-      expect(crane.shotRequest?.preset).toBe('table_showcase_overhead');
-      expect(crane.shotRequest?.blendMs).toBeGreaterThanOrEqual(450);
-      expect(crane.shotRequest?.blendMs).toBeLessThanOrEqual(680);
+      expect(crane.shotRequest?.preset).toBe('overhead_set_showcase');
+      expect(crane.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
 
       const railW = dir.requestRailAngleShot({ seatCompass: 'west', focusSeatOrId: 'cpu-west' }, 5200);
       expect(railW.accepted).toBe(true);
-      expect(railW.shotRequest?.preset).toBe('rail_right');
-      const railE = dir.requestRailAngleShot({ seatCompass: 'east', focusSeatOrId: 'cpu-east' }, 7200);
-      expect(railE.accepted).toBe(true);
-      expect(railE.shotRequest?.preset).toBe('rail_left');
+      expect(railW.shotRequest?.preset).toBe('rival_pan_iso');
+      const rail2P = dir.requestRailAngleShot({ gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north' }, 7200);
+      expect(rail2P.accepted).toBe(true);
+      expect(rail2P.shotRequest?.preset).toBe('side_duel_angle');
 
       const crossCam = dir.requestCrossTableTwoShot({ seatCompass: 'north', focusSeatOrId: 'north' }, 9200);
       expect(crossCam.accepted).toBe(true);
-      expect(crossCam.shotRequest?.preset).toBe('cross_table_cam');
+      expect(crossCam.shotRequest?.preset).toBe('master_establishing');
 
       // Classic Seated ('steady') suppresses all TV angle cuts cleanly!
       dir.updatePreferences({ cameraIntensity: 'steady' });
@@ -11220,13 +11221,13 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(camDir.getCameraState(1100).shotRequest?.preset).toBe('classic_seated');
       camDir.updatePreferences({ cameraIntensity: 'balanced' });
 
-      // 2. BroadcastDirector.clearProtectedShot() clears 'table_showcase_overhead' cleanly!
+      // 2. BroadcastDirector.clearProtectedShot() clears 'overhead_set_showcase' cleanly!
       const craneDec = camDir.requestTableShowcaseOverhead(
         { reason: 'go_fish_book', gameId: 'go_fish', durationMs: 1800 },
         2000,
       );
       expect(craneDec.accepted).toBe(true);
-      expect(camDir.getCameraState(2100).cutawayKind).toBe('table_showcase_overhead');
+      expect(camDir.getCameraState(2100).cutawayKind).toBe('overhead_set_showcase');
       camDir.clearProtectedShot();
       expect(camDir.getCameraState(2100).directorOwned).toBe(false);
       expect(camDir.getCameraState(2100).cutawayKind).toBeNull();
@@ -11550,7 +11551,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       1000,
     );
     expect(omMicro.decision.accepted).toBe(true);
-    expect(omMicro.decision.shotRequest?.preset).toBe('table_showcase_overhead');
+    expect(omMicro.decision.shotRequest?.preset).toBe('overhead_set_showcase');
+    expect(omMicro.decision.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
     expect(omMicro.timing.hitstopMs).toBeGreaterThanOrEqual(80);
     expect(omMicro.timing.followThroughMs).toBeGreaterThanOrEqual(1080);
     expect(omMicro.opticalPulse?.kind).toBe('old_maid_snap');
@@ -11618,16 +11620,22 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(book2.timing.followThroughMs).toBeGreaterThan(book1.timing.followThroughMs);
     expect(audioSpy.setBroadcastTensionMix).toHaveBeenCalled();
 
-    // Hearts Q♠ dread drop triggers silence drop, crimson pulse, AND deduplicates competing double-calls inside 600ms!
+    // Hearts Q♠ rival-vs-rival dread drop triggers silence drop, crimson pulse, AND true 3D rival_vs_rival Split-Screen!
     const q1 = dir.requestMicroWinChoreography(
       { reason: 'hearts_qspade', gameId: 'hearts', actorId: 'cpu-east', victimId: 'cpu-north', chyronBadge: 'Q♠ DROPPED!', chyronDetail: '+13 on the felt' },
       9500,
     );
     expect(q1.decision.accepted).toBe(true);
-    expect(q1.decision.shotRequest?.preset).toBe('macro_felt');
+    expect(q1.decision.shotRequest?.preset).toBe('split_screen_duel');
+    expect(q1.decision.shotRequest?.splitMode).toBe('rival_vs_rival');
+    expect(q1.decision.shotRequest?.secondaryFocusSeatOrId).toBe('cpu-north');
     expect(q1.silenceDropMs).toBeGreaterThanOrEqual(240);
     expect(audioSpy.triggerPreRevealSilenceDrop).toHaveBeenCalledWith(260);
-    const qDup = dir.requestMacroCardShowcase({ reason: 'hearts_qspade', gameId: 'hearts' }, 9700);
+    // Human-involved Hearts Q♠ routes to crisp macro_felt and deduplicates competing double-calls inside 600ms!
+    const qHuman = dir.requestMacroCardShowcase({ reason: 'hearts_qspade', gameId: 'hearts' }, 9700);
+    expect(qHuman.accepted).toBe(true);
+    expect(qHuman.shotRequest?.preset).toBe('macro_felt');
+    const qDup = dir.requestMacroCardShowcase({ reason: 'hearts_qspade', gameId: 'hearts' }, 9800);
     expect(qDup.accepted).toBe(true);
     expect(qDup.shotRequest?.preset).toBe('macro_felt');
 
@@ -11676,7 +11684,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(overheadSync.shotRequest.preset).toBe('table_cam');
     expect(overheadSync.tableCam.isLocked).toBe(true);
     const tvSync = dir.syncCameraViewMode('tv_broadcast', 17400);
-    expect(tvSync.shotRequest.preset).toBe('seated');
+    expect(tvSync.shotRequest.preset).toBe('player_ots');
     expect(tvSync.tableCam.active).toBe(false);
     expect(tvSync.steadicamEnabled).toBe(true);
 
@@ -11804,23 +11812,21 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(manualLock.tallyLabel).toBe('● LOCKED');
     dir.onTableCamToggleLock();
 
-    // 2. [w2_07_hearts_844_pass_t1800ms] Short Mobile Landscape (844x390) preserves CinemaScope Tier-1 lean
-    //    on `requestPortraitRivalFocus` AND wide `fov: 42` on `requestRivalBroadcastFocus`!
+    // 2. Mobile Landscape (844x390) uses calibrated `rival_pan_iso` (no old `seated` 6-deg wiggle & no `fov: 42` clamp!)
     dir.setOrientation('landscape', { width: 844, height: 390 });
     const landHeartsDramatic = dir.requestPortraitRivalFocus(
-      { focusSeatOrId: 'cpu-2', seatCompass: 'north', isDramatic: true, holdMs: 1200 },
+      { focusSeatOrId: 'cpu-2', seatCompass: 'north', isDramatic: true, holdMs: 1800 },
       1000,
     );
     expect(landHeartsDramatic.accepted).toBe(true);
-    expect(landHeartsDramatic.tier).toBe(1);
-    expect(landHeartsDramatic.shotRequest?.preset).toBe('seated');
+    expect(landHeartsDramatic.shotRequest?.preset).toBe('rival_pan_iso');
     const landRivalWide = dir.requestRivalBroadcastFocus(
       { gameId: 'hearts', focusSeatOrId: 'cpu-2', seatCompass: 'north', isThinkingFocus: true, thinkMs: 780 },
       1800,
     );
     expect(landRivalWide.accepted).toBe(true);
-    expect(landRivalWide.shotRequest?.preset).toBe('eyes_over_cards');
-    expect(landRivalWide.shotRequest?.fov).toBe(42);
+    expect(landRivalWide.shotRequest?.preset).toBe('rival_pan_iso');
+    expect(landRivalWide.shotRequest?.fov).toBeUndefined();
 
     // 3. Wave 2 Craft Leap: Heat-Coupled Living Decision-Beat Camera Breathing + Old Maid Tell-Hunter Hover Steer
     dir.setOrientation('portrait', { width: 390, height: 844 });
@@ -11936,6 +11942,366 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       chrome.dispose();
     } finally {
       bcHost.remove();
+    }
+  });
+
+  it('39. Wave 3 95/100 Push: BUG-059 Zero-Collision Desktop/Landscape Banter Corridor Solver, ESPN Sportscenter X-Ray Sparkline + Tabs, BUG-054/056/057 & Tablet [◎]', () => {
+    // 1. [BUG-059] Desktop 1280x800 4P Hearts — must avoid [💬] (x=10..54,y=60..104) AND West seat pill (x=233..372,y=60..104)!
+    const deskHeartsObs = [
+      { left: 8, top: 8, right: 52, bottom: 52 },     // home
+      { left: 10, top: 60, right: 54, bottom: 104 },  // chat [💬]
+      { left: 64, top: 12, right: 227, bottom: 36 },  // You ledger
+      { left: 233, top: 60, right: 372, bottom: 104 }, // West badge (Gus/Glimmer)
+      { left: 548, top: 32, right: 691, bottom: 76 },  // North badge (Cleo)
+      { left: 937, top: 58, right: 1110, bottom: 102 }, // East badge
+      { left: 1120, top: 52, right: 1264, bottom: 78 }, // Game bug
+    ];
+    const pDeskHearts = solveNonCollidingBanterRect({
+      vw: 1280,
+      vh: 800,
+      orientation: 'portrait',
+      handedness: 'right',
+      banterWidth: 272,
+      banterHeight: 40,
+      obstacles: deskHeartsObs,
+      hasSideSeats: true,
+    });
+    expect(pDeskHearts).not.toBeNull();
+    for (const obs of deskHeartsObs) {
+      const ox = Math.max(0, Math.min(pDeskHearts!.left + 272, obs.right) - Math.max(pDeskHearts!.left, obs.left));
+      const oy = Math.max(0, Math.min(pDeskHearts!.top + 40, obs.bottom) - Math.max(pDeskHearts!.top, obs.top));
+      expect(ox * oy).toBe(0);
+    }
+
+    // 2. [BUG-059] Landscape 844x390 1v1 Go Fish — must avoid [🏠], [💬], ◇ Gus (488..624,2..46), AND Gus hair tuft (338..506,18..120)!
+    const landGoFishObs = [
+      { left: 8, top: 8, right: 52, bottom: 52 },     // home
+      { left: 8, top: 54, right: 52, bottom: 98 },    // chat
+      { left: 488, top: 2, right: 624, bottom: 46 },  // ◇ Gus
+      { left: 724, top: 8, right: 836, bottom: 52 },  // TV/Gear
+    ];
+    const pLandGoFish = solveNonCollidingBanterRect({
+      vw: 844,
+      vh: 390,
+      orientation: 'landscape',
+      handedness: 'right',
+      banterWidth: 260,
+      banterHeight: 36,
+      obstacles: landGoFishObs,
+      hasSideSeats: false,
+    });
+    expect(pLandGoFish).not.toBeNull();
+    expect(pLandGoFish!.slotId).toBe('land-top-left');
+    expect(pLandGoFish!.left).toBe(60);
+    expect(pLandGoFish!.left + 260).toBeLessThan(338); // Strictly left of Gus's tightened fov-39 hair tuft & ◇ Gus!
+
+    // 3. [BUG-054] Broadcast Grammar Engine: `"You one card away"` -> `"You're one card away!"`
+    expect(clampChyronDetail('You one card away')).toBe("You're one card away!");
+
+    // 4. [BUG-056] Oklahoma Gin & [BUG-057] Action Club Game Bugs + ESPN Sportscenter X-Ray Sparkline & Tabs
+    const dir = createBroadcastDirector();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const chrome = new BroadcastChrome();
+      chrome.mount(host);
+
+      // BUG-056: Oklahoma Gin `KNOCK ≤ 7` + `♠ 2×`
+      dir.setGameBug({
+        gameId: 'gin_rummy',
+        primaryText: 'Oklahoma',
+        knockLimit: 7,
+        doubleSpades: true,
+      });
+      chrome.render(dir.getRenderState(1000));
+      expect(host.querySelector('[data-testid="bc-game-bug-knock"]')?.textContent).toBe('KNOCK ≤ 7');
+      expect(host.querySelector('[data-testid="bc-game-bug-spades-2x"]')?.textContent).toBe('♠ 2×');
+
+      // BUG-056: Ace upcard -> `GIN ONLY`
+      dir.setGameBug({
+        gameId: 'gin_rummy',
+        primaryText: 'Oklahoma',
+        knockLimit: 0,
+        doubleSpades: false,
+      });
+      chrome.render(dir.getRenderState(1100));
+      expect(host.querySelector('[data-testid="bc-game-bug-knock"]')?.textContent).toBe('GIN ONLY');
+      expect(host.querySelector('[data-testid="bc-game-bug-spades-2x"]')).toBeNull();
+
+      // BUG-057: 4P Crazy Eights Action Club CW / CCW direction glyph + Jack Reverse flash seq
+      dir.setGameBug({
+        gameId: 'crazy_eights',
+        primaryText: '♠ SPADES',
+        turnDirection: 'ccw',
+        reverseFlashSeq: 2,
+      });
+      chrome.render(dir.getRenderState(1200));
+      const dirEl = host.querySelector<HTMLElement>('[data-testid="bc-game-bug-direction"]');
+      expect(dirEl?.textContent).toBe('↺ CCW');
+      expect(dirEl?.classList.contains('is-reversed')).toBe(true);
+      expect(dirEl?.dataset.reverseSeq).toBe('2');
+
+      // ESPN Sportscenter X-Ray Showdown: Sparkline + Gold Pivot + Playhead Live Scrub + Persistent Verdict + Tabs!
+      const baseShowdown = {
+        active: true,
+        gameId: 'gin_rummy' as GameId,
+        winnerLabel: 'You Undercut Gus!',
+        scoreSummary: 'Hand 2 • +31 pts',
+        canDealNextHand: true,
+        isMatchOver: false,
+        showMatchActions: true,
+        xrayOpen: true,
+        selectedReplayIndex: 1,
+        standings: [
+          { name: 'You', score: 54, deltaText: '+31', isWinner: true },
+          { name: 'Gus', score: 18, deltaText: '+0', isWinner: false },
+        ],
+        turningPoint: {
+          turnNumber: 3,
+          beforeWinPct: 38,
+          afterWinPct: 94,
+          actorName: 'You',
+          summary: 'Scooped 7♥ to lock Hearts run!',
+        },
+        bluffConfessions: [
+          { mascotId: 'barnaby' as MascotId, speakerName: 'Gus', wasBluff: true, caption: 'Tossed 7♥ by mistake!' },
+        ],
+        revealedHands: [
+          { seatName: 'You', cards: ['4♥', '5♥', '6♥', '7♥', '3♠'], meldGroups: [['4♥', '5♥', '6♥', '7♥']], deadwood: ['3♠'], deadwoodPts: 3 },
+          { seatName: 'Gus', cards: ['J♣', 'Q♣', 'K♣', '9♦'], meldGroups: [['J♣', 'Q♣', 'K♣']], deadwood: ['9♦'], deadwoodPts: 9 },
+        ],
+        replaySteps: [
+          { turnNumber: 1, label: 'draw_stock', winPct: 48 },
+          { turnNumber: 2, label: 'discard', winPct: 38 },
+          { turnNumber: 3, label: 'take_upcard', winPct: 94, isTurningPoint: true },
+        ],
+      };
+
+      chrome.render({
+        ...dir.getRenderState(1300),
+        showdown: baseShowdown,
+      });
+
+      expect(host.querySelector('[data-testid="bc-xray-verdict-bar"]')?.textContent).toContain('You Undercut Gus!');
+      expect(host.querySelector('[data-testid="bc-xray-sparkline"]')).not.toBeNull();
+      expect(host.querySelector('[data-role="spark-pivot"]')).not.toBeNull();
+      const headBefore = host.querySelector<SVGCircleElement>('[data-role="spark-playhead"]')?.getAttribute('cx');
+
+      // Scrubbing live to index 2 moves the SVG sparkline playhead without DOM teardown!
+      chrome.render({
+        ...dir.getRenderState(1350),
+        showdown: { ...baseShowdown, selectedReplayIndex: 2 },
+      });
+      const headAfter = host.querySelector<SVGCircleElement>('[data-role="spark-playhead"]')?.getAttribute('cx');
+      expect(headAfter).not.toBe(headBefore);
+      expect(Number(headAfter)).toBeGreaterThan(Number(headBefore));
+
+      // Portrait 1-tap `⚡ Key Play | ♠ Hands` tab switcher toggles `data-xray-tab` cleanly!
+      const xrayOverlay = host.querySelector<HTMLElement>('[data-testid="bc-xray-overlay"]');
+      const handsTabBtn = host.querySelector<HTMLButtonElement>('[data-testid="bc-xray-tab-hands"]');
+      expect(xrayOverlay?.dataset.xrayTab).toBe('play');
+      handsTabBtn?.click();
+      expect(xrayOverlay?.dataset.xrayTab).toBe('hands');
+      expect(handsTabBtn?.getAttribute('aria-selected')).toBe('true');
+
+      // 5. CSS contracts: ALL-viewport BUG-054 chyron yield, Tablet 760..959px [◎] lift, Landscape 50dvh cap & BUG-059 defaults
+      const bcCss = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
+      expect(bcCss).toContain('@media (min-width: 760px) and (max-width: 959px)');
+      expect(bcCss).toContain('max-height: min(192px, 50dvh);');
+      expect(bcCss).toContain('left: calc(64px + var(--bc-safe-left)) !important;');
+      expect(bcCss).toContain('.bc-game-bug__dir.is-reversed');
+      expect(bcCss).toContain('.bc-xray__sparkline');
+
+      chrome.dispose();
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('40. Producer Showrunner 6-Camera Live TV Switcher, True 3D Split-Screen (rival_vs_felt & rival_vs_rival), Calm Breathing Anti-Flip-Flip, BUG-061 Row-0 War Chyron, Bulletproof BLUFF CONFESSED Avatar & Crazy Eights Crimson Suit', () => {
+    const dir = createBroadcastDirector({
+      preferences: { cameraIntensity: 'balanced', pacePreset: 'broadcast' },
+    });
+    dir.setOrientation('portrait', { width: 390, height: 844 });
+
+    // 1. Hand Open -> tight CAM_2_PLAYER_OTS (`player_ots`, left-shoulder default so Turn-1 cards are HUGE — ZERO pulled-back floor!)
+    const openShot = dir.requestPlayerTurnShot(
+      { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', isHandOpening: true },
+      1000,
+    );
+    expect(openShot.accepted).toBe(true);
+    expect(openShot.shotRequest?.preset).toBe('player_ots');
+    expect(openShot.shotRequest?.yawOffsetRad).toBeLessThan(0);
+    expect(dir.getActiveTvCameraChannel(1050)).toBe('CAM_2_PLAYER_OTS');
+
+    // Calm breathing anti-flip-flip: routine turn inside `TV_CALM_SHOT_HOLD_MS` / `TV_PLAYER_ANGLE_PERSIST_TURNS` holds calmly!
+    const calmHold = dir.requestPlayerTurnShot(
+      { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north' },
+      1900,
+    );
+    expect(calmHold.accepted).toBe(false);
+    expect(calmHold.reason).toBe('calm_hold_preserved');
+
+    // Tapping a card while resting in a player-playable home angle preserves it cleanly (ZERO yank back to seated!)
+    const tapInOts = dir.notifyPlayerInteraction(2000);
+    expect(tapInOts.accepted).toBe(false);
+    expect(tapInOts.reason).toBe('player_angle_preserved');
+
+    // Next 2P rotation moves smoothly into CAM_5_SIDE_DUEL (`side_duel_angle`), and explicit CAM_1_MASTER still works cleanly!
+    const sideDuel = dir.requestPlayerTurnShot(
+      { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', forceRotate: true },
+      4000,
+    );
+    expect(sideDuel.accepted).toBe(true);
+    expect(sideDuel.shotRequest?.preset).toBe('side_duel_angle');
+    expect(dir.getActiveTvCameraChannel(4050)).toBe('CAM_5_SIDE_DUEL');
+
+    const masterBreath = dir.requestPlayerTurnShot(
+      { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', preferredAngle: 'master_establishing' },
+      7000,
+    );
+    expect(masterBreath.accepted).toBe(true);
+    expect(masterBreath.shotRequest?.preset).toBe('master_establishing');
+    expect(dir.getActiveTvCameraChannel(7050)).toBe('CAM_1_MASTER');
+
+    // 2. Character's turn smoothly pans (`blendMs >= 460`) to CAM_3_RIVAL_PAN (`rival_pan_iso`)!
+    const rivalPan = dir.requestRivalBroadcastFocus(
+      { gameId: 'gin_rummy', focusSeatOrId: 'cpu-north', seatCompass: 'north', isThinkingFocus: true, thinkMs: 900 },
+      10_000,
+    );
+    expect(rivalPan.accepted).toBe(true);
+    expect(rivalPan.shotRequest?.preset).toBe('rival_pan_iso');
+    expect(rivalPan.shotRequest?.blendMs).toBeGreaterThanOrEqual(460);
+    expect(dir.getActiveTvCameraChannel(10_100)).toBe('CAM_3_RIVAL_PAN');
+
+    // 3. Automatic Overhead Set/Pair/Book/Meld Showcase (`overhead_set_showcase`, crisp `0ms` TV cut, >= 1750ms hold!)
+    const bookOverhead = dir.requestMicroWinChoreography(
+      { reason: 'go_fish_book', gameId: 'go_fish', actorId: 'human', chyronBadge: 'BOOK OF 7s!', chyronDetail: 'All four 7s laid' },
+      13_000,
+    );
+    expect(bookOverhead.decision.accepted).toBe(true);
+    expect(bookOverhead.decision.shotRequest?.preset).toBe('overhead_set_showcase');
+    expect(bookOverhead.decision.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
+    expect(bookOverhead.decision.shotRequest?.holdMs).toBeGreaterThanOrEqual(TV_OVERHEAD_SET_MIN_HOLD_MS);
+    expect(dir.getActiveTvCameraChannel(13_100)).toBe('CAM_4_OVERHEAD_SET');
+
+    // 4. TRUE 3D SPLIT-SCREEN (`split_screen_duel`) — BOTH `rival_vs_felt` (2P/Final-2) AND `rival_vs_rival` (4P/Poker)!
+    dir.clearProtectedShot();
+    const ineligible4P = dir.requestSplitScreenDuel(
+      { gameId: 'hearts', reason: 'old_maid_final_two', splitMode: 'rival_vs_felt', activeRivalCount: 3, focusSeatOrId: 'cpu-north' },
+      16_000,
+    );
+    expect(ineligible4P.accepted).toBe(false);
+    expect(ineligible4P.reason).toBe('split_screen_ineligible');
+
+    const split2P = dir.requestSplitScreenDuel(
+      { gameId: 'old_maid', reason: 'old_maid_final_two', splitMode: 'rival_vs_felt', activeRivalCount: 1, focusSeatOrId: 'cpu-north', priority: 'P1' },
+      16_500,
+    );
+    expect(split2P.accepted).toBe(true);
+    expect(split2P.shotRequest?.preset).toBe('split_screen_duel');
+    expect(split2P.shotRequest?.splitMode).toBe('rival_vs_felt');
+    expect(split2P.shotRequest?.blendMs).toBe(TV_PROGRAM_BUS_HARD_CUT_MS);
+    expect(split2P.shotRequest?.holdMs).toBeGreaterThanOrEqual(2000);
+    expect(dir.getActiveTvCameraChannel(16_600)).toBe('CAM_6_SPLIT_SCREEN');
+    expect(dir.getRenderState(16_600).splitScreen?.active).toBe(true);
+
+    // Instant 1-frame player tap yield immediately exits active split-screen!
+    const splitYield = dir.notifyPlayerInteraction(17_000);
+    expect(splitYield.accepted).toBe(true);
+    expect(splitYield.reason).toBe('yielded_to_player');
+    expect(dir.getRenderState(17_050).splitScreen).toBeNull();
+
+    // Non-P0 split-screen respects calm 9s cooldown so it NEVER spams!
+    const splitSpam = dir.requestSplitScreenDuel(
+      { gameId: 'old_maid', reason: 'old_maid_final_two', splitMode: 'rival_vs_felt', activeRivalCount: 1, focusSeatOrId: 'cpu-north', priority: 'P1' },
+      20_000,
+    );
+    expect(splitSpam.accepted).toBe(false);
+    expect(splitSpam.reason).toBe('tier2_cooldown_active');
+    expect(TV_SPLIT_SCREEN_COOLDOWN_MS).toBeGreaterThanOrEqual(9000);
+
+    // `rival_vs_rival` Split-Screen (4P Go Fish Ask / Hearts Q♠ face-off / Poker AI vs AI)!
+    const splitRvR = dir.requestSplitScreenDuel(
+      {
+        gameId: 'go_fish',
+        reason: 'rival_vs_rival_ask',
+        splitMode: 'rival_vs_rival',
+        focusSeatOrId: 'cpu-west',
+        secondaryFocusSeatOrId: 'cpu-east',
+        priority: 'P0',
+      },
+      21_000,
+    );
+    expect(splitRvR.accepted).toBe(true);
+    expect(splitRvR.shotRequest?.preset).toBe('split_screen_duel');
+    expect(splitRvR.shotRequest?.splitMode).toBe('rival_vs_rival');
+    expect(splitRvR.shotRequest?.focusSeatOrId).toBe('cpu-west');
+    expect(splitRvR.shotRequest?.secondaryFocusSeatOrId).toBe('cpu-east');
+
+    // Classic (`steady`) mode strictly suppresses ALL 6 TV cameras!
+    dir.syncCameraViewMode('classic_seated', 25_000);
+    expect(dir.requestPlayerTurnShot({ gameId: 'gin_rummy', rivalCount: 1 }, 25_100).reason).toBe('steady_mode_suppressed');
+    expect(dir.requestSplitScreenDuel({ gameId: 'classic_war', reason: 'war_tie_duel', activeRivalCount: 1, priority: 'P0' }, 25_100).reason).toBe('steady_mode_suppressed');
+
+    // 5. BroadcastChrome: Brushed-brass Split-Screen Seam + Bulletproof BLUFF CONFESSED Avatar + Crazy Eights Crimson Suit + BUG-061 CSS!
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const chrome = new BroadcastChrome();
+      chrome.mount(host);
+      dir.syncCameraViewMode('tv_broadcast', 30_000);
+      dir.requestSplitScreenDuel(
+        { gameId: 'classic_war', reason: 'war_tie_duel', splitMode: 'rival_vs_felt', activeRivalCount: 1, priority: 'P0', focusSeatOrId: 'cpu-north' },
+        30_100,
+      );
+      dir.setGameBug({ gameId: 'crazy_eights', primaryText: '♥ HEARTS', turnDirection: 'ccw', reverseFlashSeq: 1 });
+      chrome.render(dir.getRenderState(30_200));
+
+      const seam = host.querySelector('[data-testid="bc-split-screen-seam"]');
+      expect(seam).not.toBeNull();
+      expect(seam?.getAttribute('data-split-mode')).toBe('rival_vs_felt');
+      expect(host.querySelector('.bc-game-bug__suit-red')?.textContent).toBe('♥');
+
+      // Bulletproof BLUFF CONFESSED avatar always carries data-fallback-src & onerror protection (ZERO broken <img> icon!)
+      dir.setShowdownState({
+        active: true,
+        gameId: 'gin_rummy',
+        winnerLabel: 'You Win!',
+        scoreSummary: 'Gin +25',
+        canDealNextHand: true,
+        xrayOpen: true,
+        selectedReplayIndex: 0,
+        turningPoint: { turnNumber: 4, beforeWinPct: 45, afterWinPct: 92, actorName: 'You', summary: 'Drew 7♥ for Gin!' },
+        bluffConfessions: [{ mascotId: 'barnaby', speakerName: 'Gus', wasBluff: true, caption: 'Bluffed holding Aces!' }],
+        replaySteps: [{ turnNumber: 4, label: 'gin', winPct: 92, isTurningPoint: true }],
+      });
+      chrome.render(dir.getRenderState(30_400));
+      const confImg = host.querySelector<HTMLImageElement>('.bc-confession__avatar');
+      expect(confImg).not.toBeNull();
+      expect(confImg?.getAttribute('src')).toContain('sloppy_pig/avatar.webp');
+      expect(confImg?.getAttribute('data-fallback-src')).toContain('data:image/svg+xml');
+      expect(confImg?.getAttribute('onerror')).toContain('dataset.fallbackSrc');
+
+      // CSS Contracts: BUG-061 Row-0 Portrait chyron lift (`top: calc(7px + var(--bc-safe-top))`),
+      // focused `rival_pan_iso` edge-cue hide, Split-Screen/Overhead banter face protection, brushed-brass seam & crimson suit tint!
+      const bcCss = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
+      expect(bcCss).toContain('top: calc(7px + var(--bc-safe-top));');
+      expect(bcCss).toContain('left: calc(52px + var(--bc-safe-left));');
+      expect(bcCss).toContain("body[data-camera-preset='rival_pan_iso'][data-camera-focus-seat='west']");
+      expect(bcCss).toContain("body[data-camera-preset='split_screen_duel'] .bc-banter");
+      expect(bcCss).toContain("body[data-camera-preset='overhead_set_showcase'] .bc-banter");
+      expect(bcCss).toContain('.bc-split-seam__line');
+      expect(bcCss).toContain('.bc-game-bug__suit-red');
+      expect(TV_CALM_SHOT_HOLD_MS).toBeGreaterThanOrEqual(2000);
+      expect(TV_RIVAL_PAN_BLEND_MS).toBeGreaterThanOrEqual(480);
+      expect(TV_RIVAL_PAN_MIN_HOLD_MS).toBeGreaterThanOrEqual(1600);
+      expect(TV_SPLIT_SCREEN_HOLD_MS).toBeGreaterThanOrEqual(2200);
+      expect(TV_PLAYER_ANGLE_PERSIST_TURNS).toBeGreaterThanOrEqual(2);
+
+      chrome.dispose();
+    } finally {
+      host.remove();
     }
   });
 });

@@ -1237,6 +1237,13 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(modalRoot.querySelector('[data-testid="folio-variant-hint"]')?.textContent).toContain(
         'Q♠ also breaks Hearts',
       );
+
+      // 6. Wave 3 craft: Compact zero-void Decks Custom Photo card + Suit Ink visual swatches
+      renderParlorFolioModal(modalRoot, 'decks', baseCtx);
+      expect(modalRoot.querySelector('.deck-strip-item__custom-badge')).not.toBeNull();
+      expect(modalRoot.querySelectorAll('.deck-strip-item--custom .deck-strip-item__title')).toHaveLength(0);
+      expect(modalRoot.querySelector('[data-testid="decks-suit-4color"] .suit-swatch--cobalt')).not.toBeNull();
+      expect(modalRoot.querySelector('[data-testid="decks-suit-4color"] .suit-swatch--emerald')).not.toBeNull();
     } finally {
       modalRoot.remove();
     }

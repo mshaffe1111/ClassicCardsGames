@@ -48,7 +48,46 @@ export type BroadcastCutawayKind =
   | 'rail_right'
   | 'table_showcase_overhead'
   | 'cross_table_cam'
-  | 'classic_seated';
+  | 'classic_seated'
+  | 'player_ots'
+  | 'side_duel_angle'
+  | 'rival_pan_iso'
+  | 'overhead_set_showcase'
+  | 'master_establishing'
+  | 'split_screen_duel';
+
+export type TvCameraChannel =
+  | 'CAM_1_MASTER'
+  | 'CAM_2_PLAYER_OTS'
+  | 'CAM_3_RIVAL_PAN'
+  | 'CAM_4_OVERHEAD_SET'
+  | 'CAM_5_SIDE_DUEL'
+  | 'CAM_6_SPLIT_SCREEN';
+
+export type SplitScreenMode = 'rival_vs_felt' | 'rival_vs_rival';
+
+export type SplitScreenDuelReason =
+  | 'war_tie_duel'
+  | 'old_maid_final_two'
+  | 'gin_knock_duel'
+  | 'go_fish_1v1_steal'
+  | 'crazy_1v1_climax'
+  | 'rival_vs_rival_ask'
+  | 'hearts_qspade_faceoff'
+  | 'poker_allin_showdown';
+
+export interface BroadcastSplitScreenState {
+  active: boolean;
+  mode: SplitScreenMode;
+  reason: SplitScreenDuelReason | null;
+  primarySeatOrId: string | null;
+  secondarySeatOrId: string | null;
+}
+
+export type BroadcastDirectorShotRequest = DirectorShotRequest & {
+  splitMode?: SplitScreenMode;
+  secondaryFocusSeatOrId?: string;
+};
 
 export type MacroShowcaseReason =
   | 'war_duel_flip'
@@ -372,10 +411,26 @@ export type TableCamMode = 'off' | 'momentary_peek' | 'locked';
 
 export const TABLE_CAM_HOLD_THRESHOLD_MS = CANONICAL_TABLE_CAM_HOLD_THRESHOLD_MS;
 export const TIER2_CUTAWAY_COOLDOWN_MS = 4_500;
-export const PORTRAIT_RIVAL_MIN_HOLD_MS = 640;
-export const PORTRAIT_RIVAL_MIN_HOLD_CINEMA_MS = 560;
-export const REACTION_CUTAWAY_MIN_HOLD_MS = 650;
-export const REACTION_CUTAWAY_MAX_HOLD_MS = 850;
+/** Intentional TV Program Bus hard cut (`0ms` atomic frame-0 snap between distinct rigs). */
+export const TV_PROGRAM_BUS_HARD_CUT_MS = 0;
+/** Smooth motivated pan duration when panning across the table to an active rival's turn. */
+export const TV_RIVAL_PAN_BLEND_MS = 520;
+/** Calm breathing hold so player angles (OTS / Side Duel / Master) stay put across turns (zero flip-flip-flip!). */
+export const TV_CALM_SHOT_HOLD_MS = 2_200;
+/** Minimum hold on a rival pan before switching to another routine rival (anti-fidget lock). */
+export const TV_RIVAL_PAN_MIN_HOLD_MS = 1_600;
+/** Minimum protected hold on automatic Overhead Set/Pair/Book/Meld/War showcases so cards read clearly. */
+export const TV_OVERHEAD_SET_MIN_HOLD_MS = 1_750;
+/** Generous breathing hold for true 3D Split-Screen presentation moments. */
+export const TV_SPLIT_SCREEN_HOLD_MS = 2_400;
+/** Cooldown between routine Split-Screen moments so Split-Screen feels special (never wallpaper!). */
+export const TV_SPLIT_SCREEN_COOLDOWN_MS = 9_000;
+/** Number of calm human turns a resting player angle (`player_ots` / `side_duel_angle`) holds before rotating. */
+export const TV_PLAYER_ANGLE_PERSIST_TURNS = 2;
+export const PORTRAIT_RIVAL_MIN_HOLD_MS = TV_RIVAL_PAN_MIN_HOLD_MS;
+export const PORTRAIT_RIVAL_MIN_HOLD_CINEMA_MS = 1_400;
+export const REACTION_CUTAWAY_MIN_HOLD_MS = 750;
+export const REACTION_CUTAWAY_MAX_HOLD_MS = 1_050;
 export const REACTION_ROUTINE_COOLDOWN_MS = 1_100;
 export const BANTER_SEAT_COOLDOWN_MS = 6_000;
 export const BANTER_AMBIENT_TURN_STRIDE = 3;
@@ -478,13 +533,16 @@ export interface BroadcastCameraDecision {
     | 'tier2_cooldown_active'
     | 'table_cam_locked'
     | 'yielded_to_player'
+    | 'player_angle_preserved'
+    | 'calm_hold_preserved'
+    | 'split_screen_ineligible'
     | 'chained_rival_active'
     | 'routine_war_flip_suppressed'
     | 'protected_showcase_active';
   tier: CameraTier;
   cutawayKind: BroadcastCutawayKind | null;
   directorOwned: boolean;
-  shotRequest: DirectorShotRequest | null;
+  shotRequest: BroadcastDirectorShotRequest | null;
   leanDeg: number;
   cooldownRemainingMs: number;
 }
@@ -497,7 +555,7 @@ export interface BroadcastCameraState {
   leanDeg: number;
   activeUntilMs: number;
   lastTier2AtMs: number;
-  shotRequest: DirectorShotRequest | null;
+  shotRequest: BroadcastDirectorShotRequest | null;
   lastYieldAtMs: number;
 }
 
@@ -659,6 +717,14 @@ export interface BroadcastGameBugState {
   meterPct?: number;
   focusVignette?: boolean;
   hasTacticalChip?: boolean;
+  /** `[BUG-056]` Persistent Oklahoma Gin knock ceiling (`0` = `GIN ONLY`, `1..10` = `KNOCK ≤ N`). */
+  knockLimit?: number | null;
+  /** `[BUG-056]` True when Oklahoma Gin upcard was a Spade (`♠ 2×` double-value hand). */
+  doubleSpades?: boolean;
+  /** `[BUG-057]` Live 4P Crazy Eights: Action Club turn direction (`↻` CW vs `↺` CCW). */
+  turnDirection?: 'cw' | 'ccw';
+  /** `[BUG-057]` Monotonic sequence counter bumped on Jack Reverse to trigger directional flash! */
+  reverseFlashSeq?: number;
 }
 
 export type BroadcastHeatAuraKind =
@@ -703,6 +769,8 @@ export interface BroadcastChromeState {
   momentum?: BroadcastMomentumState;
   /** Heat-coupled living decision-beat camera breathing & peripheral optical aura spec. */
   decisionHeat?: DecisionBeatCameraSpec;
+  /** Active true WebGL2 3D Split-Screen presentation state (drives razor-thin brushed-brass divider seam). */
+  splitScreen?: BroadcastSplitScreenState | null;
 }
 
 export interface VisibilityDocumentLike {
@@ -777,7 +845,10 @@ export function clampChyronDetail(
 ): string {
   const budget = Number.isFinite(maxChars) ? Math.floor(maxChars) : CHYRON_MAX_DETAIL_CHARS;
   if (budget <= 0) return '';
-  let candidate = detail.trim();
+  let candidate = detail
+    .trim()
+    // `[BUG-054]` Defensive broadcast grammar polish (never ship `"You one card away"`!)
+    .replace(/\bYou\s+one\s+card\s+away!?/i, "You're one card away!");
   if (candidate.length > budget) {
     // Compact `(+10 cards)` / `(+4 pts)` -> `(+10)` / `(+4)` so spoils totals stay 100% readable inside 28 chars!
     candidate = candidate.replace(/\(([+-]?\d+)\s+(?:cards?|pts?)\)/gi, '($1)');
@@ -1483,8 +1554,7 @@ export class HumanTempoTracker {
 // ---------------------------------------------------------------------------
 
 function cutawayToShotPreset(kind: BroadcastCutawayKind): DirectorShotPreset {
-  // Emit canonical v2.0 DirectorShotPreset values directly so Graphics Director's
-  // bespoke framing & safe 2.5D yaw-cone clamps execute natively!
+  // Emit canonical v2.0 + Producer Showrunner 6-Camera DirectorShotPreset values natively!
   switch (kind) {
     case 'eyes_over_cards':
       return 'eyes_over_cards';
@@ -1506,7 +1576,34 @@ function cutawayToShotPreset(kind: BroadcastCutawayKind): DirectorShotPreset {
       return 'cross_table_cam';
     case 'classic_seated':
       return 'classic_seated';
+    case 'player_ots':
+      return 'player_ots';
+    case 'side_duel_angle':
+      return 'side_duel_angle';
+    case 'rival_pan_iso':
+      return 'rival_pan_iso';
+    case 'overhead_set_showcase':
+      return 'overhead_set_showcase';
+    case 'master_establishing':
+      return 'master_establishing';
+    case 'split_screen_duel':
+      return 'split_screen_duel';
   }
+}
+
+function isPlayerPlayableHomeAngle(kind: BroadcastCutawayKind | null): boolean {
+  return (
+    kind === 'player_ots' ||
+    kind === 'side_duel_angle' ||
+    kind === 'master_establishing' ||
+    kind === 'classic_seated'
+  );
+}
+
+function isDistinctNonHumanRivalId(seatId: string | null | undefined): boolean {
+  if (!seatId) return false;
+  const low = seatId.trim().toLowerCase();
+  return low.length > 0 && low !== 'human' && low !== 'south';
 }
 
 function compassToYawSign(compass?: SeatCompass, fallbackDir?: -1 | 0 | 1): number {
@@ -1519,6 +1616,12 @@ function compassToYawSign(compass?: SeatCompass, fallbackDir?: -1 | 0 | 1): numb
 const SHOT_ANGULAR_PROFILE: Readonly<Record<string, { readonly pitch: number; readonly yaw: number }>> = {
   none: { pitch: 30, yaw: 0 },
   classic_seated: { pitch: 30, yaw: 0 },
+  master_establishing: { pitch: 34, yaw: -16 },
+  player_ots: { pitch: 26, yaw: -22 },
+  side_duel_angle: { pitch: 22, yaw: -32 },
+  rival_pan_iso: { pitch: 18, yaw: 24 },
+  overhead_set_showcase: { pitch: 54, yaw: 0 },
+  split_screen_duel: { pitch: 36, yaw: 0 },
   eyes_over_cards: { pitch: 20, yaw: 0 },
   close_up_rival: { pitch: 14, yaw: 0 },
   macro_felt: { pitch: 52, yaw: -6 },
@@ -1545,6 +1648,10 @@ export function computeAntiWhiplashBlendMs(
   requestedBlendMs: number,
 ): { blendMs: number; angularJumpDeg: number; clamped: boolean } {
   const angularJumpDeg = estimateCutAngularJumpDeg(prevKind, nextKind);
+  // Intentional TV Program Bus hard cut (`0ms` atomic Frame-0 snap between distinct cameras) has ZERO motion blur/whiplash!
+  if (Number.isFinite(requestedBlendMs) && requestedBlendMs <= 0) {
+    return { blendMs: 0, angularJumpDeg, clamped: false };
+  }
   let minSafeBlendMs = 180;
   if (angularJumpDeg >= 30) {
     minSafeBlendMs = 340;
@@ -1615,12 +1722,17 @@ export class BroadcastDirector {
   private protectedMicroWinUntilMs = 0;
   private lastMicroWinReason: MacroShowcaseReason | null = null;
   private lastMicroWinAtMs = -Infinity;
-  private northBoomSideSign: -1 | 1 = 1;
   private railSideToggle: 'left' | 'right' = 'left';
   private tvRivalTurnCounter = 0;
   private turnsSinceLastRail = 0;
   private lastShotKind: BroadcastCutawayKind | null = null;
   private lastShotAtMs = -Infinity;
+  private lastSplitScreenAtMs = -Infinity;
+  private activeSplitScreen: BroadcastSplitScreenState | null = null;
+  private playerTurnCycleIndex = 0;
+  private playerAngleTurnsHeld = 0;
+  private lastPlayerAngleChangeAtMs = -Infinity;
+  private otsShoulderSign: -1 | 1 = -1;
   private continuityTotalCuts = 0;
   private continuityBlockedAborts = 0;
   private continuityOpposingRailPrevented = 0;
@@ -1680,6 +1792,7 @@ export class BroadcastDirector {
       nowMs >= this.camera.activeUntilMs
     ) {
       // Auto-settle back to Tier 0 Master Table once cutaway hold finishes
+      this.activeSplitScreen = null;
       this.camera = {
         ...this.camera,
         tier: 0,
@@ -1694,6 +1807,386 @@ export class BroadcastDirector {
     return {
       ...this.camera,
       shotRequest: this.camera.shotRequest ? { ...this.camera.shotRequest } : null,
+    };
+  }
+
+  /**
+   * Maps the live director camera preset into the 6 canonical Producer Showrunner TV channels:
+   * - `CAM_1_MASTER`       (`master_establishing` / `cross_table_cam` / seated master)
+   * - `CAM_2_PLAYER_OTS`   (`player_ots` Over-The-Shoulder Player Turn)
+   * - `CAM_3_RIVAL_PAN`    (`rival_pan_iso` / `eyes_over_cards` / `close_up_rival` / side-seat rail)
+   * - `CAM_4_OVERHEAD_SET` (`overhead_set_showcase` / `table_showcase_overhead` / `macro_felt` / `table_cam`)
+   * - `CAM_5_SIDE_DUEL`    (`side_duel_angle` 2-Player diagonal rail duel)
+   * - `CAM_6_SPLIT_SCREEN` (`split_screen_duel` True WebGL2 Dual-Viewport 3D Split-Screen)
+   */
+  public getActiveTvCameraChannel(nowMs?: number): TvCameraChannel {
+    const cam = this.getCameraState(nowMs);
+    const preset = cam.shotRequest?.preset ?? cam.cutawayKind;
+    switch (preset) {
+      case 'split_screen_duel':
+        return 'CAM_6_SPLIT_SCREEN';
+      case 'overhead_set_showcase':
+      case 'table_showcase_overhead':
+      case 'macro_felt':
+      case 'table_cam':
+        return 'CAM_4_OVERHEAD_SET';
+      case 'side_duel_angle':
+        return 'CAM_5_SIDE_DUEL';
+      case 'player_ots':
+        return 'CAM_2_PLAYER_OTS';
+      case 'rival_pan_iso':
+      case 'eyes_over_cards':
+      case 'close_up_rival':
+      case 'rail_left':
+      case 'rail_right':
+      case 'whip_pan_chain':
+        return 'CAM_3_RIVAL_PAN';
+      default:
+        return 'CAM_1_MASTER';
+    }
+  }
+
+  public getSplitScreenCooldownRemainingMs(nowMs: number): number {
+    if (!Number.isFinite(this.lastSplitScreenAtMs)) return 0;
+    return Math.max(0, Math.ceil(TV_SPLIT_SCREEN_COOLDOWN_MS - (nowMs - this.lastSplitScreenAtMs)));
+  }
+
+  /**
+   * Producer Showrunner Player-Turn Shot Selector (`player_ots` / `side_duel_angle` / `master_establishing`):
+   * - On YOUR turn in TV mode, selects Over-The-Shoulder (`player_ots`), 2-Player Side Duel (`side_duel_angle`),
+   *   or Broadcast Master (`master_establishing`) with rock-steady `holdMs: 0` while you think.
+   * - Anti-`flip-flip-flip` Breathing Law: holds a calm resting player angle across `TV_PLAYER_ANGLE_PERSIST_TURNS`
+   *   turns (or `TV_CALM_SHOT_HOLD_MS` = `2.2s`) instead of frantically flipping on every single draw!
+   */
+  public requestPlayerTurnShot(
+    req: {
+      gameId?: GameId;
+      rivalCount?: number;
+      focusSeatOrId?: string;
+      isHandOpening?: boolean;
+      forceRotate?: boolean;
+      preferredAngle?: 'player_ots' | 'side_duel_angle' | 'master_establishing';
+      blendMs?: number;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    const protectedRemMs = this.getRemainingProtectedShotMs(nowMs);
+    if (protectedRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: protectedRemMs,
+      };
+    }
+
+    const currentlyInPlayerAngle =
+      this.camera.directorOwned &&
+      (this.camera.cutawayKind === 'player_ots' ||
+        this.camera.cutawayKind === 'side_duel_angle' ||
+        this.camera.cutawayKind === 'master_establishing');
+    const sinceLastPlayerChange = Number.isFinite(this.lastPlayerAngleChangeAtMs)
+      ? Math.max(0, nowMs - this.lastPlayerAngleChangeAtMs)
+      : Infinity;
+    if (
+      currentlyInPlayerAngle &&
+      !req.forceRotate &&
+      !req.preferredAngle &&
+      !req.isHandOpening &&
+      (this.playerAngleTurnsHeld < TV_PLAYER_ANGLE_PERSIST_TURNS ||
+        sinceLastPlayerChange < TV_CALM_SHOT_HOLD_MS)
+    ) {
+      this.playerAngleTurnsHeld += 1;
+      return {
+        accepted: false,
+        reason: 'calm_hold_preserved',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: true,
+        shotRequest: this.camera.shotRequest ? { ...this.camera.shotRequest } : null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: Math.max(0, Math.ceil(TV_CALM_SHOT_HOLD_MS - sinceLastPlayerChange)),
+      };
+    }
+
+    const isTwoPlayerDuel =
+      (typeof req.rivalCount === 'number' && req.rivalCount <= 1) ||
+      req.gameId === 'classic_war' ||
+      req.gameId === 'gin_rummy';
+
+    let chosen: 'player_ots' | 'side_duel_angle' | 'master_establishing';
+    if (req.preferredAngle) {
+      chosen = req.preferredAngle;
+    } else if (req.isHandOpening) {
+      // Open Turn 1 tight on `player_ots` so cards & hero rival immediately own the frame (ZERO pulled-back pedestal-leg floor on Turn 1!).
+      chosen = 'player_ots';
+      this.playerTurnCycleIndex = 1;
+    } else if (isTwoPlayerDuel) {
+      const cycle: readonly ('player_ots' | 'side_duel_angle' | 'master_establishing')[] =
+        req.gameId === 'classic_war'
+          ? ['player_ots', 'side_duel_angle', 'player_ots', 'side_duel_angle']
+          : ['player_ots', 'side_duel_angle', 'player_ots', 'master_establishing'];
+      chosen = cycle[this.playerTurnCycleIndex % cycle.length];
+      this.playerTurnCycleIndex += 1;
+    } else {
+      const cycle: readonly ('player_ots' | 'master_establishing')[] = [
+        'player_ots',
+        'player_ots',
+        'player_ots',
+        'master_establishing',
+      ];
+      chosen = cycle[this.playerTurnCycleIndex % cycle.length];
+      this.playerTurnCycleIndex += 1;
+    }
+
+    let yawOffsetRad = 0;
+    if (chosen === 'player_ots') {
+      // Left-shoulder default keeps right-hand thumb corridor wide open; softly alternates on subsequent OTS rotations
+      yawOffsetRad = this.otsShoulderSign * 0.08;
+      this.otsShoulderSign = this.otsShoulderSign === -1 ? 1 : -1;
+    } else if (chosen === 'side_duel_angle') {
+      yawOffsetRad = this.railSideToggle === 'left' ? -0.12 : 0.12;
+      this.railSideToggle = this.railSideToggle === 'left' ? 'right' : 'left';
+    }
+
+    const rawBlendMs =
+      req.blendMs !== undefined
+        ? Math.round(clamp(req.blendMs, 0, 700))
+        : this.camera.cutawayKind === 'overhead_set_showcase' ||
+            this.camera.cutawayKind === 'split_screen_duel'
+          ? TV_PROGRAM_BUS_HARD_CUT_MS
+          : 440;
+    const blendMs = this.applyAntiWhiplashBlend(chosen, rawBlendMs, nowMs);
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: chosen,
+      ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
+      ...(yawOffsetRad !== 0 ? { yawOffsetRad } : {}),
+      blendMs,
+      holdMs: 0,
+    };
+
+    this.activeSplitScreen = null;
+    this.playerAngleTurnsHeld = 1;
+    this.lastPlayerAngleChangeAtMs = nowMs;
+    this.lastPortraitFocusSeatId = null;
+    this.camera = {
+      ...this.camera,
+      tier: 1,
+      cutawayKind: chosen,
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId ?? null,
+      leanDeg: 0,
+      activeUntilMs: 0,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 1,
+      cutawayKind: chosen,
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: 0,
+    };
+  }
+
+  /**
+   * Producer Showrunner TRUE WEBGL2 3D SPLIT-SCREEN (`split_screen_duel`):
+   * - `rival_vs_felt`: 2-player matches OR when down to the final 2 players (`activeRivalCount <= 1`) —
+   *   Portrait Top 46% Rival Iso / Bottom 54% Steep Felt Duel; Landscape & Desktop Left 50% / Right 50%!
+   * - `rival_vs_rival`: Two distinct non-human rivals head-to-head (4P Go Fish rival-to-rival ask,
+   *   Hearts Q♠ dumper vs victim, upcoming Texas Hold'em AI-vs-AI all-in showdowns!).
+   * - Crisp `0ms` TV Program Bus cut + `2.2s–2.8s` protected breathing hold + `9s` cooldown on non-P0 beats!
+   */
+  public requestSplitScreenDuel(
+    req: {
+      gameId?: GameId;
+      reason: SplitScreenDuelReason;
+      splitMode?: SplitScreenMode;
+      focusSeatOrId?: string;
+      secondaryFocusSeatOrId?: string;
+      activeRivalCount?: number;
+      priority?: BanterPriority;
+      durationMs?: number;
+      forcePreemptProtected?: boolean;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    const mode: SplitScreenMode = req.splitMode ?? 'rival_vs_felt';
+    if (mode === 'rival_vs_felt') {
+      const eligibleTwoLeft =
+        req.activeRivalCount === undefined
+          ? req.gameId === 'classic_war' || req.gameId === 'gin_rummy'
+          : req.activeRivalCount <= 1;
+      if (!eligibleTwoLeft) {
+        return {
+          accepted: false,
+          reason: 'split_screen_ineligible',
+          tier: this.camera.tier,
+          cutawayKind: this.camera.cutawayKind,
+          directorOwned: this.camera.directorOwned,
+          shotRequest: null,
+          leanDeg: this.camera.leanDeg,
+          cooldownRemainingMs: 0,
+        };
+      }
+    } else {
+      const hasTwoDistinctRivals =
+        isDistinctNonHumanRivalId(req.focusSeatOrId) &&
+        isDistinctNonHumanRivalId(req.secondaryFocusSeatOrId) &&
+        req.focusSeatOrId!.trim().toLowerCase() !== req.secondaryFocusSeatOrId!.trim().toLowerCase();
+      if (!hasTwoDistinctRivals) {
+        return {
+          accepted: false,
+          reason: 'split_screen_ineligible',
+          tier: this.camera.tier,
+          cutawayKind: this.camera.cutawayKind,
+          directorOwned: this.camera.directorOwned,
+          shotRequest: null,
+          leanDeg: this.camera.leanDeg,
+          cooldownRemainingMs: 0,
+        };
+      }
+    }
+
+    const isP0 = req.priority === 'P0';
+    const cooldownRemMs = this.getSplitScreenCooldownRemainingMs(nowMs);
+    if (!isP0 && cooldownRemMs > 0) {
+      return {
+        accepted: false,
+        reason: 'tier2_cooldown_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: cooldownRemMs,
+      };
+    }
+
+    const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
+    if (!req.forcePreemptProtected && !isP0 && microRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: microRemMs,
+      };
+    }
+
+    const baseHold = clamp(req.durationMs ?? TV_SPLIT_SCREEN_HOLD_MS, 2000, 3000);
+    const holdMs = Math.round(
+      clamp(baseHold * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset], 1450, 3400),
+    );
+    const primarySeat = req.focusSeatOrId ?? 'north';
+    const secondarySeat = mode === 'rival_vs_rival' ? req.secondaryFocusSeatOrId : undefined;
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: 'split_screen_duel',
+      splitMode: mode,
+      focusSeatOrId: primarySeat,
+      ...(secondarySeat ? { secondaryFocusSeatOrId: secondarySeat } : {}),
+      blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
+      holdMs,
+    };
+
+    this.lastSplitScreenAtMs = nowMs;
+    this.lastPortraitFocusSeatId = null;
+    this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
+    this.protectedMicroWinUntilMs = Math.max(this.protectedMicroWinUntilMs, nowMs + holdMs);
+    this.activeSplitScreen = {
+      active: true,
+      mode,
+      reason: req.reason,
+      primarySeatOrId: primarySeat,
+      secondarySeatOrId: secondarySeat ?? null,
+    };
+    this.recordContinuityCut('split_screen_duel', TV_PROGRAM_BUS_HARD_CUT_MS, nowMs);
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'split_screen_duel',
+      directorOwned: true,
+      focusSeatOrId: primarySeat,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      lastTier2AtMs: nowMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'split_screen_duel',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: TV_SPLIT_SCREEN_COOLDOWN_MS,
     };
   }
 
@@ -1963,55 +2456,16 @@ export class BroadcastDirector {
       };
     }
 
-    // Wide CinemaScope (Mobile Landscape 844x390 OR Desktop >= 900px widescreen):
-    // Short Mobile Landscape (`tc.orientation === 'landscape'`) ALWAYS preserves side-by-side
-    // ensemble framing with a dynamic Tier-1 boom lean (`6..10 deg`) — NEVER blasting Portrait
-    // `fov: 34` `eyes_over_cards` that chops side rivals & hides felt cards behind the player's hand!
-    const isWideCinemaViewport =
-      tc.orientation === 'landscape' ||
-      (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
-    if (isWideCinemaViewport) {
-      const leanDir: -1 | 0 | 1 =
-        req.seatCompass === 'west' ? -1 : req.seatCompass === 'east' ? 1 : 0;
-      const isShortMobileLandscape =
-        tc.orientation === 'landscape' || (tc.viewportHeight > 0 && tc.viewportHeight < 540);
-      if (req.isDramatic && !isShortMobileLandscape) {
-        return this.requestCameraShot(
-          {
-            tier: 2,
-            priority: 'P1',
-            cutawayKind: 'eyes_over_cards',
-            focusSeatOrId: req.focusSeatOrId,
-            seatCompass: req.seatCompass,
-            blendMs: clamp(req.blendMs ?? 360, 320, 420),
-            holdMs: req.holdMs ?? 1250,
-          },
-          nowMs,
-        );
-      }
-      return this.requestCameraShot(
-        {
-          tier: 1,
-          focusSeatOrId: req.focusSeatOrId,
-          seatCompass: req.seatCompass,
-          leanDirection: leanDir,
-          leanDeg: req.isDramatic ? 9.5 : 7.0,
-          blendMs: clamp(req.blendMs ?? 340, 280, 420),
-          holdMs: req.holdMs ?? (req.isDramatic ? 1250 : 1100),
-        },
-        nowMs,
-      );
-    }
-
-    // Portrait TV Storytelling: smooth active rival close-in with anti-nausea minShotHoldMs.
-    // Keep the anti-nausea guard strictly for direct rival-to-rival switches; when currently on
-    // a low felt showcase (`macro_felt`) or face reaction (`close_up_rival`), ALWAYS allow cutting
-    // cleanly UP to the next deliberating rival once its showcase lock finishes!
+    // Producer Showrunner Active Rival Pan (`rival_pan_iso`) across ALL viewports (Portrait, Landscape & Desktop):
+    // Kills the old 6-deg micro-wiggle & static webcam drift; smoothly pans (`480–580ms`) onto the active rival
+    // while enforcing a calm `TV_RIVAL_PAN_MIN_HOLD_MS` (`>= 1.6s`) anti-fidget hold!
     const minHoldMs = this.getPortraitCutMinHoldMs();
     const currentlyOnFeltOrReaction =
       this.camera.cutawayKind === 'macro_felt' ||
       this.camera.cutawayKind === 'close_up_rival' ||
-      this.camera.cutawayKind === 'table_showcase_overhead';
+      this.camera.cutawayKind === 'table_showcase_overhead' ||
+      this.camera.cutawayKind === 'overhead_set_showcase' ||
+      this.camera.cutawayKind === 'split_screen_duel';
     const isSwitchingSeat =
       !currentlyOnFeltOrReaction &&
       this.lastPortraitFocusSeatId !== null &&
@@ -2032,36 +2486,42 @@ export class BroadcastDirector {
       };
     }
 
-    const maxBlendMs = req.isChainedTransition ? 820 : 460;
     const defaultBlendMs = req.isChainedTransition
-      ? 320
-      : this.prefs.cameraIntensity === 'cinema'
-        ? 300
-        : 340;
-    const rawBlendMs = Math.round(clamp(req.blendMs ?? defaultBlendMs, 220, maxBlendMs));
-    const blendMs = this.applyAntiWhiplashBlend('eyes_over_cards', rawBlendMs, nowMs);
+      ? 580
+      : currentlyOnFeltOrReaction
+        ? TV_PROGRAM_BUS_HARD_CUT_MS
+        : TV_RIVAL_PAN_BLEND_MS;
+    const rawBlendMs =
+      req.blendMs === 0
+        ? TV_PROGRAM_BUS_HARD_CUT_MS
+        : Math.round(clamp(req.blendMs ?? defaultBlendMs, 0, 720));
+    const blendMs = this.applyAntiWhiplashBlend('rival_pan_iso', rawBlendMs, nowMs);
     const holdMs = Math.round(
-      clamp(req.holdMs ?? (req.isDramatic ? 1750 : 1350), 580, 2600) *
-        PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+      clamp(
+        req.holdMs ?? (req.isDramatic ? 2350 : 2150),
+        TV_RIVAL_PAN_MIN_HOLD_MS,
+        3200,
+      ) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
     const resolvedFov =
       typeof req.fov === 'number' && Number.isFinite(req.fov)
-        ? clamp(req.fov, 33, 46)
+        ? clamp(req.fov, 28, 44)
         : undefined;
-    const shotRequest: DirectorShotRequest = {
-      preset: 'eyes_over_cards',
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: 'rival_pan_iso',
       focusSeatOrId: req.focusSeatOrId,
       ...(resolvedFov !== undefined ? { fov: resolvedFov } : {}),
       blendMs,
       holdMs,
     };
 
+    this.activeSplitScreen = null;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = req.focusSeatOrId;
     this.camera = {
       ...this.camera,
       tier: 2,
-      cutawayKind: 'eyes_over_cards',
+      cutawayKind: 'rival_pan_iso',
       directorOwned: true,
       focusSeatOrId: req.focusSeatOrId,
       leanDeg: 0,
@@ -2073,7 +2533,7 @@ export class BroadcastDirector {
       accepted: true,
       reason: 'applied',
       tier: 2,
-      cutawayKind: 'eyes_over_cards',
+      cutawayKind: 'rival_pan_iso',
       directorOwned: true,
       shotRequest,
       leanDeg: 0,
@@ -2082,14 +2542,10 @@ export class BroadcastDirector {
   }
 
   /**
-   * Televised WSOP Rival Turn Direction (`requestRivalBroadcastFocus`):
-   * - Portrait (`390x844`): drives Graphics' tight `1.45-1.6x` `eyes_over_cards` close-up
-   *   (`fov 35 deg North / 39 deg Side`) on EVERY meaningful rival turn, tuned by the active
-   *   game's `GameBroadcastShowProfile`.
-   * - Landscape (`844x390`) & Desktop (`1280x800`): cuts cleanly into Graphics' tight CinemaScope
-   *   `eyes_over_cards` (`fov 34-35 deg`) whenever a rival thinks/bluffs/fiddles meaningfully
-   *   (or on every turn in `'cinema'` mode), and uses the upgraded telephoto Tier 1 boom lean
-   *   (`fov 38.5 deg`, `zoom 0.87`) on fast routine snaps!
+   * Producer Showrunner Active Rival Turn Pan (`requestRivalBroadcastFocus`):
+   * Smoothly pans (`blendMs: 520–580`) into Graphics' true telephoto `rival_pan_iso`
+   * across Portrait (`390x844`), Landscape (`844x390`), and Desktop (`1280x800`) —
+   * zero awkward 6-degree Tier-1 side wiggles and zero old `fov: 42` wide-camera overrides!
    */
   public requestRivalBroadcastFocus(
     req: {
@@ -2149,99 +2605,29 @@ export class BroadcastDirector {
     }
 
     const profile = getGameBroadcastProfile(req.gameId);
-    const isWideCinemaViewport =
-      tc.orientation === 'landscape' ||
-      (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
     const desiredBlend =
-      req.blendMs ??
-      (req.isChainedTransition ? profile.chainedGlideBlendMs : profile.rivalCloseUpBlendMs);
+      req.blendMs === 0
+        ? TV_PROGRAM_BUS_HARD_CUT_MS
+        : req.isChainedTransition
+          ? Math.max(TV_RIVAL_PAN_BLEND_MS, Math.min(620, req.blendMs ?? 560))
+          : Math.max(460, Math.min(580, req.blendMs ?? TV_RIVAL_PAN_BLEND_MS));
     const desiredHold =
       req.holdMs ??
-      Math.max(profile.rivalCloseUpHoldMs, Math.min(1850, (req.thinkMs ?? 780) + 520));
+      Math.max(TV_RIVAL_PAN_MIN_HOLD_MS, profile.rivalCloseUpHoldMs, Math.min(2400, (req.thinkMs ?? 920) + 720));
 
-    if (!isWideCinemaViewport) {
-      return this.requestPortraitRivalFocus(
-        {
-          focusSeatOrId: req.focusSeatOrId,
-          seatCompass: req.seatCompass,
-          isDramatic: req.isDramatic,
-          isChainedTransition: req.isChainedTransition,
-          blendMs: Math.max(240, desiredBlend),
-          holdMs: desiredHold,
-          ...(req.fov !== undefined ? { fov: req.fov } : {}),
-        },
-        nowMs,
-      );
-    }
-
-    const wantsWideCloseUp = Boolean(
-      req.isDramatic ||
-        this.prefs.cameraIntensity === 'cinema' ||
-        (req.isThinkingFocus && (req.thinkMs ?? 0) >= 420),
+    return this.requestPortraitRivalFocus(
+      {
+        focusSeatOrId: req.focusSeatOrId,
+        seatCompass: req.seatCompass,
+        isDramatic: req.isDramatic,
+        isChainedTransition: req.isChainedTransition,
+        forcePreemptProtected: req.forcePreemptProtected,
+        blendMs: desiredBlend,
+        holdMs: desiredHold,
+        ...(req.fov !== undefined ? { fov: req.fov } : {}),
+      },
+      nowMs,
     );
-    if (!wantsWideCloseUp) {
-      // NEVER snap fast wide turns to dead-center 0 deg static webcam ('seated' yaw=0):
-      // always apply a crisp directional lateral boom lean (-1 West / +1 East / alternating +-6 deg North)!
-      const leanDir: -1 | 1 =
-        req.seatCompass === 'west'
-          ? -1
-          : req.seatCompass === 'east'
-            ? 1
-            : this.northBoomSideSign;
-      if (req.seatCompass === 'north') {
-        this.northBoomSideSign = this.northBoomSideSign === 1 ? -1 : 1;
-      }
-      return this.requestCameraShot(
-        {
-          tier: 1,
-          focusSeatOrId: req.focusSeatOrId,
-          seatCompass: req.seatCompass,
-          leanDirection: leanDir,
-          leanDeg: req.seatCompass === 'north' ? 6 : 8,
-          blendMs: clamp(desiredBlend, 260, 420),
-          holdMs: desiredHold,
-        },
-        nowMs,
-      );
-    }
-
-    const isShortMobileLandscape =
-      tc.orientation === 'landscape' || (tc.viewportHeight > 0 && tc.viewportHeight < 540);
-    const blendMs = Math.round(clamp(desiredBlend, 240, req.isChainedTransition ? 720 : 420));
-    const holdMs = Math.round(
-      clamp(desiredHold, 760, 2400) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
-    );
-    // On short Mobile Landscape (844x390), keep `eyes_over_cards` wide enough (fov 42 instead of 34)
-    // so side rivals & played center felt cards stay cleanly visible above the 13-card player hand!
-    const shotRequest: DirectorShotRequest = {
-      preset: 'eyes_over_cards',
-      focusSeatOrId: req.focusSeatOrId,
-      ...(isShortMobileLandscape ? { fov: 42 } : {}),
-      blendMs,
-      holdMs,
-    };
-    this.lastPortraitCutAtMs = nowMs;
-    this.lastPortraitFocusSeatId = req.focusSeatOrId;
-    this.camera = {
-      ...this.camera,
-      tier: 2,
-      cutawayKind: 'eyes_over_cards',
-      directorOwned: true,
-      focusSeatOrId: req.focusSeatOrId,
-      leanDeg: 0,
-      activeUntilMs: nowMs + holdMs,
-      shotRequest,
-    };
-    return {
-      accepted: true,
-      reason: 'applied',
-      tier: 2,
-      cutawayKind: 'eyes_over_cards',
-      directorOwned: true,
-      shotRequest,
-      leanDeg: 0,
-      cooldownRemainingMs: 0,
-    };
   }
 
   /**
@@ -2291,7 +2677,6 @@ export class BroadcastDirector {
 
     // Producer Live-Playtest Classic War Zero-Whiplash Fix:
     // Routine 1-card War flips (`war_duel_flip`) perform ZERO camera dive!
-    // Royal Clashes (`war_royal_clash`) and Near-Miss duels (`war_near_miss`) ARE explicitly honored!
     if (req.reason === 'war_duel_flip') {
       return {
         accepted: false,
@@ -2303,6 +2688,42 @@ export class BroadcastDirector {
         leanDeg: 0,
         cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
       };
+    }
+
+    // Producer Showrunner TRUE 3D SPLIT-SCREEN on Classic War Tie Stakes & Champion Flips (2-player duel climax!):
+    if (req.reason === 'war_tie_stakes' || req.reason === 'war_champion_flip') {
+      return this.requestSplitScreenDuel(
+        {
+          gameId: req.gameId ?? 'classic_war',
+          reason: 'war_tie_duel',
+          splitMode: 'rival_vs_felt',
+          focusSeatOrId: req.focusSeatOrId ?? 'north',
+          activeRivalCount: 1,
+          priority: 'P0',
+          durationMs: Math.max(TV_SPLIT_SCREEN_HOLD_MS, req.durationMs ?? TV_SPLIT_SCREEN_HOLD_MS),
+          forcePreemptProtected: true,
+        },
+        nowMs,
+      );
+    }
+
+    // Automatic Overhead Set / Pair / Book / Meld / War Spoils / Hearts Trick Showcase:
+    if (
+      req.reason === 'old_maid_pair' ||
+      req.reason === 'go_fish_book' ||
+      req.reason === 'gin_meld_or_knock' ||
+      req.reason === 'war_spoils_reveal' ||
+      req.reason === 'hearts_penalty_trick'
+    ) {
+      return this.requestTableShowcaseOverhead(
+        {
+          reason: req.reason,
+          gameId: req.gameId,
+          durationMs: req.durationMs,
+          focusSeatOrId: req.focusSeatOrId,
+        },
+        nowMs,
+      );
     }
 
     // Deduplicate fighting Q♠ / Hearts Broken back-to-back camera calls inside 600ms
@@ -2330,102 +2751,57 @@ export class BroadcastDirector {
     const isLightTrack = isRoutineTrack || req.reason === 'go_fish_pond';
     const isWarRoyalOrNearMiss =
       req.reason === 'war_royal_clash' || req.reason === 'war_near_miss';
-    const isWarClimax =
-      req.reason === 'war_tie_stakes' ||
-      req.reason === 'war_champion_flip' ||
-      req.reason === 'war_spoils_reveal';
-    const isWarSpoils = req.reason === 'war_spoils_reveal';
     const isUltraTightClimax =
-      req.reason === 'hearts_qspade' ||
-      req.reason === 'gin_meld_or_knock' ||
-      req.reason === 'hearts_moon_threat';
-    const defaultHold = isWarSpoils
-      ? 2400
-      : isWarRoyalOrNearMiss
-        ? req.reason === 'war_royal_clash'
-          ? 1280
-          : 1020
-        : isLightTrack
-          ? profile.feltTrackHoldMs
-          : req.reason === 'hearts_trick_read'
-            ? 860
-            : profile.macroShowcaseHoldMs;
-    const minHold = isLightTrack
-      ? 420
-      : isWarSpoils
-        ? 1200
+      req.reason === 'hearts_qspade' || req.reason === 'hearts_moon_threat';
+    const defaultHold = isWarRoyalOrNearMiss
+      ? req.reason === 'war_royal_clash'
+        ? 1650
+        : 1350
+      : isLightTrack
+        ? profile.feltTrackHoldMs
         : req.reason === 'hearts_trick_read'
-          ? 680
-          : isWarRoyalOrNearMiss
-            ? 880
-            : 1000;
-    const maxHold = isLightTrack
-      ? 960
-      : isWarSpoils
-        ? 3200
-        : isWarClimax
-          ? 2400
-          : isWarRoyalOrNearMiss
-            ? 1650
-            : 1950;
+          ? 1200
+          : Math.max(1550, profile.macroShowcaseHoldMs);
+    const minHold = isLightTrack ? 520 : req.reason === 'hearts_trick_read' ? 960 : 1200;
+    const maxHold = isLightTrack ? 1100 : 2400;
     const holdMs = Math.round(
       clamp((req.durationMs ?? defaultHold) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset], minHold, maxHold),
     );
-    // Genuine War climaxes use a silky 400-450ms mild broadcast push-in (NEVER violent 190ms/220ms slams!)
-    const rawBlendMs = isWarClimax
-      ? Math.round(clamp(req.blendMs ?? (isWarSpoils ? 430 : 420), 400, 450))
-      : isWarRoyalOrNearMiss
-        ? Math.round(clamp(req.blendMs ?? 280, 240, 360))
-        : Math.round(
-            clamp(
-              req.blendMs ?? (isLightTrack ? profile.feltTrackBlendMs : profile.macroShowcaseBlendMs),
-              180,
-              450,
-            ),
-          );
+    // Crisp TV Program Bus hard cut (`0ms`) onto felt/board camera (zero nervous crab-walk swoops!)
+    const blendMs = isLightTrack ? 260 : TV_PROGRAM_BUS_HARD_CUT_MS;
     const isPortraitViewport =
       tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
-    // Genuine War climaxes enforce Portrait-safe FOV floor (>= 44 deg, default 46 deg matching TableStage soft push-in!)
-    const resolvedFov = isWarClimax
+    const resolvedFov = isWarRoyalOrNearMiss
       ? Math.round(
           clamp(
             typeof req.fov === 'number' && Number.isFinite(req.fov)
-              ? Math.max(isPortraitViewport ? 44 : 40, req.fov)
+              ? req.fov
               : isPortraitViewport
-                ? 46
-                : 42,
-            isPortraitViewport ? 44 : 40,
-            isPortraitViewport ? 48 : 46,
+                ? 44
+                : 39,
+            isPortraitViewport ? 43 : 36,
+            48,
           ),
         )
-      : isWarRoyalOrNearMiss
-        ? Math.round(
-            clamp(
-              typeof req.fov === 'number' && Number.isFinite(req.fov)
-                ? req.fov
-                : isPortraitViewport
-                  ? 44
-                  : 39,
-              isPortraitViewport ? 43 : 36,
-              48,
-            ),
-          )
-        : typeof req.fov === 'number' && Number.isFinite(req.fov)
-          ? clamp(req.fov, 32, 48)
-          : isUltraTightClimax
-            ? 34
-            : isRoutineTrack
-              ? 42
-              : isLightTrack
-                ? 38
-                : undefined;
-    // Reserve extreme pitch `macro_felt` strictly for real climaxes;
-    // routine `rival_card_track` & punchy `war_royal_clash`/`war_near_miss` use `table_focus`!
+      : typeof req.fov === 'number' && Number.isFinite(req.fov)
+        ? clamp(req.fov, 32, 48)
+        : isUltraTightClimax
+          ? 34
+          : isRoutineTrack
+            ? 42
+            : isLightTrack
+              ? 38
+              : undefined;
     const resolvedPreset: DirectorShotRequest['preset'] =
-      isRoutineTrack || isWarRoyalOrNearMiss ? 'table_focus' : 'macro_felt';
-    const blendMs = this.applyAntiWhiplashBlend('macro_felt', rawBlendMs, nowMs);
+      req.reason === 'hearts_trick_read'
+        ? 'overhead_set_showcase'
+        : isRoutineTrack || isWarRoyalOrNearMiss
+          ? 'table_focus'
+          : 'macro_felt';
+    const cutawayKind: BroadcastCutawayKind =
+      resolvedPreset === 'overhead_set_showcase' ? 'overhead_set_showcase' : 'macro_felt';
 
-    const shotRequest: DirectorShotRequest = {
+    const shotRequest: BroadcastDirectorShotRequest = {
       preset: resolvedPreset,
       ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
       ...(resolvedFov !== undefined ? { fov: resolvedFov } : {}),
@@ -2433,19 +2809,18 @@ export class BroadcastDirector {
       holdMs,
     };
 
-    // Leaving rival framing for the tabletop felt: clear `lastPortraitFocusSeatId` and do NOT stamp
-    // `lastPortraitCutAtMs`, so the next rival's deliberation turn ALWAYS cuts cleanly UP into `eyes_over_cards`
-    // once any active showcase lock finishes!
+    this.activeSplitScreen = null;
     this.lastPortraitFocusSeatId = null;
     if (!isLightTrack) {
       this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
       this.lastMicroWinReason = req.reason;
       this.lastMicroWinAtMs = nowMs;
     }
+    this.recordContinuityCut(cutawayKind, blendMs, nowMs);
     this.camera = {
       ...this.camera,
       tier: 2,
-      cutawayKind: 'macro_felt',
+      cutawayKind,
       directorOwned: true,
       focusSeatOrId: req.focusSeatOrId ?? null,
       leanDeg: 0,
@@ -2457,7 +2832,7 @@ export class BroadcastDirector {
       accepted: true,
       reason: 'applied',
       tier: 2,
-      cutawayKind: 'macro_felt',
+      cutawayKind,
       directorOwned: true,
       shotRequest,
       leanDeg: 0,
@@ -2512,35 +2887,37 @@ export class BroadcastDirector {
 
     const isWarSpoils = req.reason === 'war_spoils_reveal';
     const rawHold = clamp(
-      req.durationMs ?? (isWarSpoils ? 2400 : 1750),
-      1350,
+      req.durationMs ?? (isWarSpoils ? 2400 : 1950),
+      TV_OVERHEAD_SET_MIN_HOLD_MS,
       isWarSpoils ? 2600 : 2400,
     );
     const holdMs = Math.round(
       clamp(
         rawHold * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
-        isWarSpoils ? 1500 : 1150,
+        isWarSpoils ? 1650 : 1200,
         3200,
       ),
     );
-    const blendMs = Math.round(clamp(req.blendMs ?? 520, 450, 680));
-    const shotRequest: DirectorShotRequest = {
-      preset: 'table_showcase_overhead',
+    // Crisp TV Program Bus hard cut (`0ms`) directly to steep Overhead Set/Pair/Book/Meld/War Showcase!
+    const blendMs = TV_PROGRAM_BUS_HARD_CUT_MS;
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: 'overhead_set_showcase',
       ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
       blendMs,
       holdMs,
     };
 
+    this.activeSplitScreen = null;
     this.lastPortraitFocusSeatId = null;
     this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
     this.protectedMicroWinUntilMs = Math.max(this.protectedMicroWinUntilMs, nowMs + holdMs);
     this.lastMicroWinReason = req.reason;
     this.lastMicroWinAtMs = nowMs;
-    this.recordContinuityCut('table_showcase_overhead', blendMs, nowMs);
+    this.recordContinuityCut('overhead_set_showcase', blendMs, nowMs);
     this.camera = {
       ...this.camera,
       tier: 2,
-      cutawayKind: 'table_showcase_overhead',
+      cutawayKind: 'overhead_set_showcase',
       directorOwned: true,
       focusSeatOrId: req.focusSeatOrId ?? null,
       leanDeg: 0,
@@ -2552,7 +2929,7 @@ export class BroadcastDirector {
       accepted: true,
       reason: 'applied',
       tier: 2,
-      cutawayKind: 'table_showcase_overhead',
+      cutawayKind: 'overhead_set_showcase',
       directorOwned: true,
       shotRequest,
       leanDeg: 0,
@@ -2566,6 +2943,7 @@ export class BroadcastDirector {
       focusSeatOrId?: string;
       seatCompass?: SeatCompass;
       gameId?: GameId;
+      rivalCount?: number;
       holdMs?: number;
       blendMs?: number;
       forcePreemptProtected?: boolean;
@@ -2617,7 +2995,6 @@ export class BroadcastDirector {
     if (req.side === 'left' || req.side === 'right') {
       resolvedSide = req.side;
     } else if (req.seatCompass === 'west') {
-      // Looking from right rail frames West rival diagonally across the table cleanly!
       resolvedSide = 'right';
     } else if (req.seatCompass === 'east') {
       resolvedSide = 'left';
@@ -2625,26 +3002,36 @@ export class BroadcastDirector {
       resolvedSide = this.railSideToggle;
       this.railSideToggle = this.railSideToggle === 'left' ? 'right' : 'left';
     }
-    const preset: 'rail_left' | 'rail_right' = resolvedSide === 'left' ? 'rail_left' : 'rail_right';
-    const rawBlendMs = Math.round(clamp(req.blendMs ?? 560, 450, 680));
-    const blendMs = this.applyAntiWhiplashBlend(preset, rawBlendMs, nowMs);
+    const isTwoPlayerDuel =
+      req.gameId === 'classic_war' ||
+      req.gameId === 'gin_rummy' ||
+      (typeof req.rivalCount === 'number' && req.rivalCount <= 1);
+    const resolvedKind: BroadcastCutawayKind = isTwoPlayerDuel ? 'side_duel_angle' : 'rival_pan_iso';
+    const rawBlendMs =
+      req.blendMs === 0
+        ? TV_PROGRAM_BUS_HARD_CUT_MS
+        : Math.round(clamp(req.blendMs ?? 540, 440, 680));
+    const blendMs = this.applyAntiWhiplashBlend(resolvedKind, rawBlendMs, nowMs);
     const holdMs = Math.round(
-      clamp(req.holdMs ?? 1750, 950, 2800) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+      clamp(req.holdMs ?? (isTwoPlayerDuel ? 2400 : 1950), TV_RIVAL_PAN_MIN_HOLD_MS, 3200) *
+        PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
-    const shotRequest: DirectorShotRequest = {
-      preset,
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: resolvedKind,
       ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
+      ...(isTwoPlayerDuel ? { yawOffsetRad: resolvedSide === 'left' ? -0.12 : 0.12 } : {}),
       blendMs,
       holdMs,
     };
 
+    this.activeSplitScreen = null;
     this.turnsSinceLastRail = 0;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = req.focusSeatOrId ?? null;
     this.camera = {
       ...this.camera,
       tier: 1,
-      cutawayKind: preset,
+      cutawayKind: resolvedKind,
       directorOwned: true,
       focusSeatOrId: req.focusSeatOrId ?? null,
       leanDeg: resolvedSide === 'left' ? -10 : 10,
@@ -2656,7 +3043,7 @@ export class BroadcastDirector {
       accepted: true,
       reason: 'applied',
       tier: 1,
-      cutawayKind: preset,
+      cutawayKind: resolvedKind,
       directorOwned: true,
       shotRequest,
       leanDeg: resolvedSide === 'left' ? -10 : 10,
@@ -2667,6 +3054,7 @@ export class BroadcastDirector {
   public requestCrossTableTwoShot(
     req: {
       focusSeatOrId?: string;
+      secondaryFocusSeatOrId?: string;
       seatCompass?: SeatCompass;
       gameId?: GameId;
       holdMs?: number;
@@ -2716,25 +3104,52 @@ export class BroadcastDirector {
       };
     }
 
-    const rawBlendMs = Math.round(clamp(req.blendMs ?? 560, 450, 680));
-    const blendMs = this.applyAntiWhiplashBlend('cross_table_cam', rawBlendMs, nowMs);
+    // When two distinct non-human rivals interact cross-table (4P Go Fish Ask / Hearts face-off) and split-screen
+    // cooldown is open, elevate cleanly into true WSOP `rival_vs_rival` 3D Split-Screen!
+    if (
+      isDistinctNonHumanRivalId(req.focusSeatOrId) &&
+      isDistinctNonHumanRivalId(req.secondaryFocusSeatOrId) &&
+      req.focusSeatOrId!.trim().toLowerCase() !== req.secondaryFocusSeatOrId!.trim().toLowerCase() &&
+      this.getSplitScreenCooldownRemainingMs(nowMs) === 0
+    ) {
+      return this.requestSplitScreenDuel(
+        {
+          gameId: req.gameId,
+          reason: 'rival_vs_rival_ask',
+          splitMode: 'rival_vs_rival',
+          focusSeatOrId: req.focusSeatOrId,
+          secondaryFocusSeatOrId: req.secondaryFocusSeatOrId,
+          priority: 'P1',
+          durationMs: Math.max(2200, req.holdMs ?? 2400),
+          forcePreemptProtected: req.forcePreemptProtected,
+        },
+        nowMs,
+      );
+    }
+
+    const rawBlendMs =
+      req.blendMs === 0
+        ? TV_PROGRAM_BUS_HARD_CUT_MS
+        : Math.round(clamp(req.blendMs ?? 480, 420, 680));
+    const blendMs = this.applyAntiWhiplashBlend('master_establishing', rawBlendMs, nowMs);
     const holdMs = Math.round(
-      clamp(req.holdMs ?? 1950, 1100, 3000) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+      clamp(req.holdMs ?? TV_CALM_SHOT_HOLD_MS, 1600, 3200) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
     const focus = req.focusSeatOrId ?? req.seatCompass ?? 'north';
-    const shotRequest: DirectorShotRequest = {
-      preset: 'cross_table_cam',
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: 'master_establishing',
       focusSeatOrId: focus,
       blendMs,
       holdMs,
     };
 
+    this.activeSplitScreen = null;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = focus;
     this.camera = {
       ...this.camera,
       tier: 2,
-      cutawayKind: 'cross_table_cam',
+      cutawayKind: 'master_establishing',
       directorOwned: true,
       focusSeatOrId: focus,
       leanDeg: 0,
@@ -2746,7 +3161,7 @@ export class BroadcastDirector {
       accepted: true,
       reason: 'applied',
       tier: 2,
-      cutawayKind: 'cross_table_cam',
+      cutawayKind: 'master_establishing',
       directorOwned: true,
       shotRequest,
       leanDeg: 0,
@@ -2959,6 +3374,7 @@ export class BroadcastDirector {
       holdMs,
     };
 
+    this.activeSplitScreen = null;
     this.lastPortraitCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = req.focusSeatOrId;
     this.camera = {
@@ -2999,6 +3415,7 @@ export class BroadcastDirector {
     steadicamEnabled: boolean;
   } {
     if (viewMode === 'overhead') {
+      this.activeSplitScreen = null;
       const prev = this.tableCam.getSnapshot();
       const next = this.tableCam.lockForTopViewMode();
       this.syncCameraWithTableCam(prev, next);
@@ -3019,6 +3436,7 @@ export class BroadcastDirector {
     const prevTc = this.tableCam.getSnapshot();
     const releasedTc = prevTc.active ? this.tableCam.release() : prevTc;
     if (viewMode === 'classic_seated') {
+      this.activeSplitScreen = null;
       this.prefs.cameraIntensity = 'steady';
       this.protectedShotUntilMs = 0;
       this.protectedMicroWinUntilMs = 0;
@@ -3050,26 +3468,28 @@ export class BroadcastDirector {
     if (this.prefs.cameraIntensity === 'steady') {
       this.prefs.cameraIntensity = 'balanced';
     }
+    this.activeSplitScreen = null;
     this.syncCameraWithTableCam(prevTc, releasedTc);
-    const shotRequest: DirectorShotRequest = {
-      preset: 'seated',
-      yawOffsetRad: 0,
-      pitchOffsetRad: -0.06,
-      zoomFactor: 0.94,
-      blendMs: 300,
+    // Entering TV Broadcast immediately establishes an unmistakably distinct Over-The-Shoulder angle (never a Classic clone!)
+    const shotRequest: BroadcastDirectorShotRequest = {
+      preset: 'player_ots',
+      yawOffsetRad: -0.08,
+      blendMs: 360,
       holdMs: 0,
     };
+    this.playerAngleTurnsHeld = 1;
+    this.lastPlayerAngleChangeAtMs = nowMs;
     this.camera = {
       ...this.camera,
-      tier: 0,
-      cutawayKind: null,
-      directorOwned: false,
+      tier: 1,
+      cutawayKind: 'player_ots',
+      directorOwned: true,
       focusSeatOrId: null,
       leanDeg: 0,
       activeUntilMs: 0,
       shotRequest,
     };
-    this.recordContinuityCut(null, 300, nowMs);
+    this.recordContinuityCut('player_ots', 360, nowMs);
     return {
       viewMode: 'tv_broadcast',
       tableCam: releasedTc,
@@ -3124,15 +3544,56 @@ export class BroadcastDirector {
     );
     const totalHoldMs = Math.max(followThroughMs, hitstopMs + followThroughMs);
 
-    // 3. Bespoke Per-Game Camera Cutaway Selection (Pixel-Locked to Graphics' TableStage Optics!)
+    // 3. Bespoke Per-Game Camera Cutaway Selection (Producer 6-Camera Live TV Switcher + True 3D Split-Screen!):
+    const isWarTieOrChamp = req.reason === 'war_tie_stakes' || req.reason === 'war_champion_flip';
+    const isRivalVsRivalQSpade =
+      isQSpade &&
+      isDistinctNonHumanRivalId(req.actorId) &&
+      isDistinctNonHumanRivalId(req.victimId) &&
+      req.actorId!.trim().toLowerCase() !== req.victimId!.trim().toLowerCase();
+
     let decision: BroadcastCameraDecision;
-    if (isOldMaidPair || isGoFishBook || isWarSpoils) {
+    if (isWarTieOrChamp) {
+      decision = this.requestSplitScreenDuel(
+        {
+          gameId: req.gameId,
+          reason: 'war_tie_duel',
+          splitMode: 'rival_vs_felt',
+          focusSeatOrId: req.focusSeatOrId ?? 'north',
+          activeRivalCount: 1,
+          priority: 'P0',
+          durationMs: Math.max(TV_SPLIT_SCREEN_HOLD_MS, totalHoldMs),
+          forcePreemptProtected: true,
+        },
+        nowMs,
+      );
+    } else if (isRivalVsRivalQSpade) {
+      decision = this.requestSplitScreenDuel(
+        {
+          gameId: req.gameId,
+          reason: 'hearts_qspade_faceoff',
+          splitMode: 'rival_vs_rival',
+          focusSeatOrId: req.actorId,
+          secondaryFocusSeatOrId: req.victimId,
+          priority: 'P0',
+          durationMs: Math.max(2200, totalHoldMs),
+          forcePreemptProtected: true,
+        },
+        nowMs,
+      );
+    } else if (
+      isOldMaidPair ||
+      isGoFishBook ||
+      isGinClimax ||
+      isWarSpoils ||
+      req.reason === 'hearts_penalty_trick'
+    ) {
       decision = this.requestTableShowcaseOverhead(
         {
           reason: req.reason,
           gameId: req.gameId,
-          durationMs: totalHoldMs,
-          blendMs: isOldMaidPair ? 520 : 560,
+          durationMs: Math.max(TV_OVERHEAD_SET_MIN_HOLD_MS, totalHoldMs),
+          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
           focusSeatOrId: req.focusSeatOrId,
         },
         nowMs,
@@ -3141,8 +3602,8 @@ export class BroadcastDirector {
       decision = this.requestFeltShowcaseFocus(
         {
           kind: 'dramatic_clash',
-          durationMs: totalHoldMs,
-          blendMs: 560,
+          durationMs: Math.max(1500, totalHoldMs),
+          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
           focusSeatOrId: req.focusSeatOrId,
         },
         nowMs,
@@ -3151,11 +3612,12 @@ export class BroadcastDirector {
         decision.shotRequest.pitchOffsetRad = 0;
         decision.shotRequest.yawOffsetRad = 0.08;
         decision.shotRequest.zoomFactor = 1.06;
+        decision.shotRequest.blendMs = TV_PROGRAM_BUS_HARD_CUT_MS;
         this.protectedMicroWinUntilMs = Math.max(this.protectedMicroWinUntilMs, nowMs + totalHoldMs);
       }
     } else {
       const fovBoost = tier >= 3 ? -1 : 0;
-      const requestedFov = isQSpade || isGinClimax
+      const requestedFov = isQSpade
         ? Math.max(33, 34 + fovBoost)
         : req.reason === 'hearts_broken'
           ? 36
@@ -3169,7 +3631,7 @@ export class BroadcastDirector {
           reason: req.reason,
           gameId: req.gameId,
           durationMs: totalHoldMs,
-          blendMs: isQSpade ? 360 : isGinClimax ? 380 : undefined,
+          blendMs: TV_PROGRAM_BUS_HARD_CUT_MS,
           fov: requestedFov,
           focusSeatOrId: req.focusSeatOrId,
         },
@@ -3352,14 +3814,15 @@ export class BroadcastDirector {
         REACTION_CUTAWAY_MAX_HOLD_MS + 100,
       ),
     );
-    const blendMs = Math.round(clamp(req.blendMs ?? profile.reactionCutawayBlendMs, 180, 280));
-    const shotRequest: DirectorShotRequest = {
+    const blendMs = TV_PROGRAM_BUS_HARD_CUT_MS;
+    const shotRequest: BroadcastDirectorShotRequest = {
       preset: 'close_up_rival',
       focusSeatOrId: req.focusSeatOrId,
       blendMs,
       holdMs,
     };
 
+    this.activeSplitScreen = null;
     this.lastReactionCutAtMs = nowMs;
     this.lastPortraitFocusSeatId = null;
     this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
@@ -3683,8 +4146,11 @@ export class BroadcastDirector {
     if (
       this.camera.cutawayKind === 'macro_felt' ||
       this.camera.cutawayKind === 'close_up_rival' ||
-      this.camera.cutawayKind === 'table_showcase_overhead'
+      this.camera.cutawayKind === 'table_showcase_overhead' ||
+      this.camera.cutawayKind === 'overhead_set_showcase' ||
+      this.camera.cutawayKind === 'split_screen_duel'
     ) {
+      this.activeSplitScreen = null;
       this.camera = {
         ...this.camera,
         tier: 0,
@@ -3928,7 +4394,24 @@ export class BroadcastDirector {
       };
     }
 
+    // Preserve rock-steady player-playable home angles (`player_ots`, `side_duel_angle`,
+    // `master_establishing`, `classic_seated`) when tapping/dragging foreground cards!
+    // Immediately yield any cutaway (`split_screen_duel`, `rival_pan_iso`, `overhead_set_showcase`, `close_up_rival`, etc.)!
+    if (this.camera.directorOwned && isPlayerPlayableHomeAngle(this.camera.cutawayKind)) {
+      return {
+        accepted: false,
+        reason: 'player_angle_preserved',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: true,
+        shotRequest: this.camera.shotRequest ? { ...this.camera.shotRequest } : null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
     const wasDirectorOwned = this.camera.directorOwned;
+    this.activeSplitScreen = null;
     this.lastPortraitFocusSeatId = null;
     this.protectedShotUntilMs = 0;
     this.protectedMicroWinUntilMs = 0;
@@ -3960,6 +4443,7 @@ export class BroadcastDirector {
   private syncCameraWithTableCam(prev: TableCamSnapshot, next: TableCamSnapshot): void {
     if (!prev.active && next.active) {
       // Player-owned Table-Cam immediately supersedes any active director cutaway
+      this.activeSplitScreen = null;
       this.protectedShotUntilMs = 0;
       this.protectedMicroWinUntilMs = 0;
       this.camera = {
@@ -4073,6 +4557,12 @@ export class BroadcastDirector {
     this.railSideToggle = 'left';
     this.lastShotKind = null;
     this.lastShotAtMs = -Infinity;
+    this.lastSplitScreenAtMs = -Infinity;
+    this.activeSplitScreen = null;
+    this.playerTurnCycleIndex = 0;
+    this.playerAngleTurnsHeld = 0;
+    this.lastPlayerAngleChangeAtMs = -Infinity;
+    this.otsShoulderSign = -1;
     this.continuityTotalCuts = 0;
     this.continuityBlockedAborts = 0;
     this.continuityOpposingRailPrevented = 0;
@@ -4353,6 +4843,12 @@ export class BroadcastDirector {
       opticalPulse: this.opticalPulse ? { ...this.opticalPulse } : null,
       momentum: this.getMomentumState(),
       decisionHeat: this.getDecisionBeatCameraSpec(this.gameBug?.gameId),
+      splitScreen:
+        this.camera.directorOwned &&
+        this.camera.cutawayKind === 'split_screen_duel' &&
+        this.activeSplitScreen
+          ? { ...this.activeSplitScreen }
+          : null,
     };
   }
 
