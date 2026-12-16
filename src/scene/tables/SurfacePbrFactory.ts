@@ -1197,11 +1197,11 @@ export class SurfacePbrLibrary {
              diffuseColor.rgb *= (1.0 - bolsterAo * 0.48);
              diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.25, 0.11), velvetGoldEdge * 0.22);
 
-             // 2. Live flickering warm crystal candle-lamp pool hugging the Portrait-safe RIGHT corner (+0.266, -0.260) & spilling across center wool!
+             // 2. Live flickering warm crystal candle-lamp pool hugging the Portrait-safe RIGHT corner (+0.218, -0.202) & spilling across center wool!
              float propShadV = 1.0;
              if (uSuppressTabletopPropAo < 0.5) {
                float cFlk = 0.76 + 0.16 * sin(uDappleTime * 8.6) + 0.08 * cos(uDappleTime * 13.4 + 0.7);
-               vec2 vBase = vec2(0.266, -0.260);
+               vec2 vBase = vec2(0.218, -0.202);
                float dVot = length(p - vBase);
                float votHalo = smoothstep(0.028, 0.054, dVot) * (1.0 - smoothstep(0.054, 0.38, dVot)) * upMask;
                diffuseColor.rgb += vec3(0.155, 0.094, 0.028) * votHalo * cFlk;
@@ -1210,7 +1210,7 @@ export class SurfacePbrLibrary {
                vec2 keyDirV = vec2(-0.28, 0.20);
                float vAo = 1.0 - smoothstep(0.030, 0.056, dVot);
                propShadV *= (1.0 - vAo * 0.62);
-               vec2 bBase = vec2(-0.266, -0.260);
+               vec2 bBase = vec2(-0.216, -0.200);
                float bAo = 1.0 - smoothstep(0.034, 0.062, length(p - bBase));
                float bCast = 1.0 - smoothstep(0.024, 0.048, pfSegDist(p, bBase, bBase + keyDirV * 0.042));
                propShadV *= (1.0 - bAo * 0.60) * (1.0 - bCast * 0.30);
@@ -1522,8 +1522,8 @@ export class SurfacePbrLibrary {
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
            if (abs(uIndoorWoodMode - 6.0) < 0.4 && vIndoorWoodPos.y > 0.008 && vIndoorWoodPos.y < 0.058) {
-             // Warm HDR backlit beeswax votive candle inside Portrait-safe crystal holder at (+0.266, -0.260)!
-             vec2 vd = vIndoorWoodPos.xz - vec2(0.266, -0.260);
+             // Warm HDR backlit beeswax votive candle inside Portrait-safe crystal holder at (+0.218, -0.202)!
+             vec2 vd = vIndoorWoodPos.xz - vec2(0.218, -0.202);
              if (length(vd) < 0.022) {
                float topGlow = smoothstep(0.016, 0.052, vIndoorWoodPos.y);
                float flk = 0.84 + 0.16 * sin(uIndoorWoodTime * 8.6);
@@ -1660,16 +1660,20 @@ export class SurfacePbrLibrary {
              if (rG < 0.048) {
                float angG = atan(gd.y, gd.x);
                float facets = 0.70 + 0.30 * pow(abs(cos(angG * 6.0)), 1.8);
-               // Rich translucent amber Russian tea filling faceted 12-sided cut-crystal glass up to y=0.056m + crisp crystal rim to y=0.076m!
+               // BUG-004: Rich translucent Darjeeling tea with deep mahogany-ruby top surface depth, gleaming golden meniscus ring & faceted crystal Fresnel!
                float teaFill = 1.0 - smoothstep(0.054, 0.059, vPullGlassPos.y);
                float meniscus = exp(-pow((vPullGlassPos.y - 0.0565) / 0.0022, 2.0));
                float rimEdge = smoothstep(0.068, 0.076, vPullGlassPos.y);
-               vec3 amberTea = mix(vec3(0.46, 0.15, 0.03), vec3(0.86, 0.42, 0.10), facets * 0.72 + meniscus * 0.45);
+               float topLiquidMask = smoothstep(0.58, 0.88, vPullGlassNorm.y) * teaFill;
+               float radialEdge = smoothstep(0.012, 0.026, rG);
+               vec3 amberSide = mix(vec3(0.32, 0.09, 0.015), vec3(0.84, 0.40, 0.09), facets * 0.72 + meniscus * 0.45);
+               vec3 darkTeaSurface = mix(vec3(0.14, 0.032, 0.008), vec3(0.76, 0.38, 0.11), radialEdge * 0.85);
+               vec3 amberTea = mix(amberSide, darkTeaSurface, topLiquidMask);
                vec3 clearCrystal = vec3(0.88, 0.93, 0.96) * (0.76 + 0.24 * facets);
                diffuseColor.rgb = mix(clearCrystal, amberTea, teaFill);
-               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.80, 0.40), meniscus * 0.65);
-               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 0.95), rimEdge * 0.58);
-               diffuseColor.a = clamp(mix(0.24, 0.74, teaFill) + meniscus * 0.22 + rimEdge * 0.20, 0.18, 0.88);
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 0.82, 0.44), max(meniscus * 0.65, topLiquidMask * radialEdge * 0.48));
+               diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.96, 0.97, 0.95), rimEdge * 0.62);
+               diffuseColor.a = clamp(mix(0.24, 0.78, teaFill) + meniscus * 0.20 + rimEdge * 0.20, 0.18, 0.90);
              } else if (vPullGlassPos.y > 0.108 && length(vPullGlassPos.xz - vec2(0.264, -0.296)) < 0.034) {
                // Warm frosted inner opal lamp bulb inside pleated silk shade at (+0.264, -0.296)!
                diffuseColor.rgb = vec3(1.0, 0.90, 0.68);
@@ -1680,8 +1684,16 @@ export class SurfacePbrLibrary {
         .replace(
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
-           if (abs(uPullGlassMode - 5.0) < 0.4 && vPullGlassPos.y > 0.108 && length(vPullGlassPos.xz - vec2(0.264, -0.296)) < 0.034) {
-             totalEmissiveRadiance += vec3(1.18, 0.82, 0.36);
+           if (abs(uPullGlassMode - 5.0) < 0.4) {
+             if (vPullGlassPos.y > 0.108 && length(vPullGlassPos.xz - vec2(0.264, -0.296)) < 0.034) {
+               totalEmissiveRadiance += vec3(1.18, 0.82, 0.36);
+             } else if (vPullGlassPos.y > 0.012 && length(vPullGlassPos.xz - vec2(-0.264, -0.296)) < 0.046) {
+               vec3 tV = normalize(cameraPosition - vPullGlassPos);
+               vec3 tN = normalize(vPullGlassNorm);
+               float fresT = pow(1.0 - abs(dot(tN, tV)), 2.8);
+               float specRim = smoothstep(0.052, 0.060, vPullGlassPos.y) * (1.0 - smoothstep(0.060, 0.070, vPullGlassPos.y));
+               totalEmissiveRadiance += vec3(0.92, 0.62, 0.24) * (fresT * 0.36 + specRim * 0.26);
+             }
            }`,
         )
         .replace(

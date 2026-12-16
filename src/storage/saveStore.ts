@@ -441,9 +441,9 @@ export function createDefaultSaveState(): ExtendedSaveState {
       houseRules: { ...DEFAULT_HOUSE_RULES },
     },
     audio: {
-      musicVolume: 0.55,
-      ambienceVolume: 0.45,
-      sfxVolume: 0.85,
+      musicVolume: 0.58,
+      ambienceVolume: 0.36,
+      sfxVolume: 0.52,
       ownMusicMode: false,
       currentTrackIndex: 0,
       partnerChimes: true,

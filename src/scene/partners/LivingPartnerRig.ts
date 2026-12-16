@@ -19,7 +19,7 @@ import {
   type RivalThinkingPhase,
 } from '../DirectorVisualContract';
 import { withAssetVersion } from '../assetVersion';
-import type { SeatPoseSpec } from '../tables/TableRegistry';
+import { FLOOR_Y, SIDE_CHAIR_SEAT_PAN_Y, type SeatPoseSpec } from '../tables/TableRegistry';
 
 /**
  * High-subdivision volumetric 3D bas-relief bust shell (64x64 quads) used for compact book-perched Clover.
@@ -328,6 +328,8 @@ interface V3GripRigSpec {
   westWidth: number;
   westYTop: number;
   westBendV: number;
+  /** BUG-053: Exact per-animal measured hip/thigh underside V (0..1) pinned flush onto SIDE_CHAIR_SEAT_PAN_Y! */
+  westHipBottomV: number;
   westFanWidthScale?: number;
   northFanWidthScale?: number;
 }
@@ -347,20 +349,22 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.65,
     westYTop: 0.506,
     westBendV: 0.62,
+    westHipBottomV: 0.695,
     westFanWidthScale: 0.78,
     northFanWidthScale: 0.78,
   },
   barnaby: {
     // Law 5 parity: nested squarely inside Gus's split hooves (zero stray red card back floating under his chin!)
     northGripUv: [0.504, 0.878],
-    // Compensated 4.7% V offset down into Gus's cupped hooves
-    westGripUv: [0.668, 0.527],
+    // Compensated into Gus's continuous forearm + cupped split hooves (zero disembodied trotter!)
+    westGripUv: [0.684, 0.504],
     westFeetUv: [0.466, 0.969, 0.724, 0.961],
     westFullSeated: true,
     northSize: 0.66,
     westWidth: 0.66,
     westYTop: 0.504,
     westBendV: 0.62,
+    westHipBottomV: 0.725,
     westFanWidthScale: 0.80,
     northFanWidthScale: 0.78,
   },
@@ -375,6 +379,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.63,
     westYTop: 0.492,
     westBendV: 0.62,
+    westHipBottomV: 0.688,
     westFanWidthScale: 0.78,
     northFanWidthScale: 0.78,
   },
@@ -388,6 +393,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.63,
     westYTop: 0.498,
     westBendV: 0.62,
+    westHipBottomV: 0.662,
     westFanWidthScale: 0.84,
     northFanWidthScale: 0.80,
   },
@@ -400,6 +406,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.61,
     westYTop: 0.495,
     westBendV: 0.615,
+    westHipBottomV: 0.735,
     westFanWidthScale: 0.86,
     northFanWidthScale: 0.82,
   },
@@ -414,6 +421,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.62,
     westYTop: 0.496,
     westBendV: 0.62,
+    westHipBottomV: 0.665,
     westFanWidthScale: 0.72,
     northFanWidthScale: 0.96,
   },
@@ -428,6 +436,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.61,
     westYTop: 0.506,
     westBendV: 0.640,
+    westHipBottomV: 0.752,
     westFanWidthScale: 0.94,
     northFanWidthScale: 0.94,
   },
@@ -442,6 +451,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.65,
     westYTop: 0.504,
     westBendV: 0.62,
+    westHipBottomV: 0.715,
     westFanWidthScale: 0.86,
     northFanWidthScale: 1.14,
   },
@@ -454,6 +464,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.68,
     westYTop: 0.512,
     westBendV: 0.615,
+    westHipBottomV: 0.692,
     westFanWidthScale: 0.88,
     northFanWidthScale: 0.84,
   },
@@ -467,6 +478,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     westWidth: 0.63,
     westYTop: 0.498,
     westBendV: 0.62,
+    westHipBottomV: 0.698,
     westFanWidthScale: 0.78,
     northFanWidthScale: 0.84,
   },
@@ -1098,7 +1110,9 @@ export class LivingPartnerRigManager {
       const roccoSitLift = slot.mascotId === 'rocco' ? 0.014 : 0;
       const pigSitDrop = slot.mascotId === 'barnaby' ? -0.014 : 0;
       const catSitDrop = slot.mascotId === 'vesper' ? -0.012 : 0;
-      const speciesSitDrop = muleSitDrop + cloverSitDrop + tortoiseSitDrop + roccoSitLift + pigSitDrop + catSitDrop;
+      // BUG-047: Ground empty-hand (Classic War) resting talons cleanly onto the felt rail for tall-perched magpie!
+      const magpieWarRestDrop = slot.mascotId === 'pip' && slot.handCount <= 0 ? -0.016 : 0;
+      const speciesSitDrop = muleSitDrop + cloverSitDrop + tortoiseSitDrop + roccoSitLift + pigSitDrop + catSitDrop + magpieWarRestDrop;
       // Venue-aware North table depth Z: keeps North torso & palms strictly clear of wide round/octagonal tables (Aquarium, Conservatory)!
       const venueNorthZ =
         slot.worldId === 'aquarium_slate'
@@ -1126,41 +1140,17 @@ export class LivingPartnerRigManager {
     }
     const sign = slot.compass === 'west' ? -1 : 1;
     if (slot.v3FullSeatedSide) {
-      // Unified chair/body world origin (+-0.745, -0.140 Desk/Land; +-0.700, -0.125 Port4P) matched 1:1 with TableRegistry SeatBack_Left/Right!
+      // BUG-053: SINGLE CANONICAL SIDE-CHAIR ORIGIN & YAW LOCK (+-0.44 rad == +-25.2 deg baked chair GLB yaw!):
+      // Matched 1:1 with TableRegistry SeatBack_Left/SeatBack_Right for ALL 10 cast members (ZERO uncoupled bird/peacock/portrait drift!).
       const isPortraitPokerTuck = slot.v3PortraitTuck && portraitPokerSemicircle;
-      const isTailedSideRival =
-        slot.mascotId === 'peacock' || slot.mascotId === 'pip' || slot.mascotId === 'chameleon';
-      const birdInwardX = isTailedSideRival
-        ? -sign * (slot.mascotId === 'pip' ? 0.036 : slot.mascotId === 'peacock' ? 0.022 : 0.028)
-        : 0;
-      const birdFwdZ =
-        slot.mascotId === 'peacock'
-          ? 0.042
-          : slot.mascotId === 'pip'
-            ? 0.038
-            : slot.mascotId === 'chameleon'
-              ? -0.012
-              : 0;
-      const isPortraitElephantTuck = slot.v3PortraitTuck && !isPortraitPokerTuck && slot.mascotId === 'bramwell';
-      const isSneakerFootTuck = !isPortraitPokerTuck && slot.mascotId === 'chameleon';
-      const sideX =
-        (isPortraitPokerTuck ? sign * 0.555 : slot.v3PortraitTuck ? sign * 0.700 : sign * 0.745) +
-        birdInwardX;
-      // Zero chair levitation: keep hips planted squarely ON chair cushions (Y=-0.325m) and boots ON floor (Y=-0.74m) across ALL viewports!
-      const sideY = -(1.0 - slot.portraitBustScale) * 0.74;
-      const sideZ =
-        (isPortraitPokerTuck ? -0.18 : slot.v3PortraitTuck ? -0.125 : -0.140) +
-        birdFwdZ +
-        (isPortraitElephantTuck ? -0.026 : isSneakerFootTuck ? -0.016 : 0);
-      const baseSideYaw = isPortraitPokerTuck
-        ? 0.28
-        : slot.mascotId === 'chameleon'
-          ? 0.29
-          : isTailedSideRival
-            ? 0.34
-            : slot.v3PortraitTuck
-              ? 0.38
-              : 0.44;
+      const sideX = isPortraitPokerTuck
+        ? sign * 0.555
+        : slot.v3PortraitTuck
+          ? sign * 0.700
+          : sign * 0.745;
+      const sideY = -(1.0 - slot.portraitBustScale) * Math.abs(FLOOR_Y);
+      const sideZ = isPortraitPokerTuck ? -0.18 : slot.v3PortraitTuck ? -0.125 : -0.140;
+      const baseSideYaw = isPortraitPokerTuck ? 0.28 : 0.44;
       const sideYaw = slot.compass === 'west' ? baseSideYaw : -baseSideYaw;
       return { x: sideX, y: sideY, z: sideZ, yaw: sideYaw };
     }
@@ -1197,46 +1187,78 @@ export class LivingPartnerRigManager {
     }
     const rig = V3_GRIP_RIGS[slot.mascotId];
     const handV = slot.v3GripUv[1];
-    const yTop = rig?.westYTop ?? 0.52;
-    const bendV = rig?.westBendV ?? 0.62;
-    const vHeadTop = 0.058;
+    const hipV = rig?.westHipBottomV ?? 0.700;
+    const vHeadTop = 0.050;
     const vBootBot = 0.970;
-    const yBootBot = -0.738;
-    // Exact 1:1 true-aspect-ratio (1.500 height/width for 768x1152 plates) across head, face, shoulders, torso & arms — zero vertical chest squash!
-    const upperSlope = 1.50 * slot.v3QuadW;
-    const yAtBend = yTop - (bendV - vHeadTop) * upperSlope;
+    const scale = Math.max(0.5, slot.portraitBustScale || 1.0);
+    const sideY = -(1.0 - scale) * Math.abs(FLOOR_Y);
 
-    let ly: number;
-    if (vImg <= bendV) {
-      ly = yTop - (vImg - vHeadTop) * upperSlope;
-    } else if (vImg <= vBootBot) {
-      // C1-continuous cubic Hermite descent from waist bend onto Y=-0.325 cedar seat pan and down to Y=-0.738 flagstones
-      const span = Math.max(1e-4, vBootBot - bendV);
-      const t = (vImg - bendV) / span;
+    // BUG-053: EXACT 4-ANCHOR ANATOMICAL PIN (Head -> Hands -> Hips -> Boots) compensated for portraitBustScale:
+    // 1) HeadTop sits cleanly at natural seated height (+0.49..0.52m)
+    // 2) Hands sit cleanly ABOVE Y=0.00m tabletop (+0.022..+0.036m)
+    // 3) Hip/thigh underside (westHipBottomV) pins 0.000mm FLUSH (-8mm realistic cushion weight sink!) onto SIDE_CHAIR_SEAT_PAN_Y (-0.2648m)
+    // 4) Boots pin 0.000mm FLUSH onto FLOOR_Y (-0.740m)!
+    const yTopW = rig?.westYTop ?? 0.504;
+    const yHandW = slot.mascotId === 'bramwell' ? 0.016 : 0.030;
+    const yHipW = SIDE_CHAIR_SEAT_PAN_Y - 0.008; // -0.2728m -> ZERO floating air gap on all 10 animals!
+    const yBootW = FLOOR_Y;
+
+    const yTop = (yTopW - sideY) / scale;
+    const yHand = (yHandW - sideY) / scale;
+    const yHip = (yHipW - sideY) / scale;
+    const yBoot = (yBootW - sideY) / scale;
+
+    const s01 = (yHand - yTop) / Math.max(0.05, handV - vHeadTop);
+    const s12 = (yHip - yHand) / Math.max(0.05, hipV - handV);
+    const s23 = (yBoot - yHip) / Math.max(0.05, vBootBot - hipV);
+
+    const evalHermite = (t: number, y0: number, y1: number, m0: number, m1: number, span: number): number => {
       const t2 = t * t;
       const t3 = t2 * t;
-      const m0 = -upperSlope * span;
-      const m1 = -1.65 * span;
-      ly =
-        (2 * t3 - 3 * t2 + 1) * yAtBend +
-        (t3 - 2 * t2 + t) * m0 +
-        (-2 * t3 + 3 * t2) * yBootBot +
-        (t3 - t2) * m1;
+      return (
+        (2 * t3 - 3 * t2 + 1) * y0 +
+        (t3 - 2 * t2 + t) * (m0 * span) +
+        (-2 * t3 + 3 * t2) * y1 +
+        (t3 - t2) * (m1 * span)
+      );
+    };
+
+    let ly: number;
+    if (vImg <= vHeadTop) {
+      ly = yTop + (vHeadTop - vImg) * Math.abs(s01);
+    } else if (vImg <= handV) {
+      const span = Math.max(1e-4, handV - vHeadTop);
+      const t = (vImg - vHeadTop) / span;
+      const mEnd = 0.5 * (s01 + s12);
+      ly = evalHermite(t, yTop, yHand, s01, mEnd, span);
+    } else if (vImg <= hipV) {
+      const span = Math.max(1e-4, hipV - handV);
+      const t = (vImg - handV) / span;
+      const mStart = 0.5 * (s01 + s12);
+      const mEnd = 0.5 * (s12 + s23);
+      ly = evalHermite(t, yHand, yHip, mStart, mEnd, span);
+    } else if (vImg <= vBootBot) {
+      const span = Math.max(1e-4, vBootBot - hipV);
+      const t = (vImg - hipV) / span;
+      const mStart = 0.5 * (s12 + s23);
+      ly = evalHermite(t, yHip, yBoot, mStart, s23, span);
     } else {
-      ly = yBootBot - (vImg - vBootBot) * 0.12;
+      ly = yBoot - (vImg - vBootBot) * 0.12;
     }
 
     // Gentle organic chest breathing ONLY on upper torso (keeps boots nailed to floor & hips nailed to seat!)
-    const upperBreath = 1.0 - THREE.MathUtils.smoothstep(vImg, 0.42, 0.70);
-    ly += (slot.v3BreathScaleY - 1.0) * 0.38 * upperBreath;
+    const upperBreath = 1.0 - THREE.MathUtils.smoothstep(vImg, Math.max(0.38, handV - 0.08), hipV - 0.02);
+    ly += (slot.v3BreathScaleY - 1.0) * 0.34 * upperBreath;
 
-    // 3D L-contoured chair-hugging Z curve:
-    // Keep torso upright (-0.048m) strictly past gripping hands, then curve thighs smoothly onto the chair seat (+0.135m)
-    // so ALL 10 rivals' hips sit squarely on cushions AND toes stay |X| >= 0.485m (ZERO under-table toes!)
-    const lapStart = Math.max(0.59, Math.min(0.635, handV + 0.055));
-    const lapEnd = Math.min(0.755, lapStart + 0.125);
+    // BUG-053: Chair-Clearing 3D L-Contour Z Profile (strictly compensated for portraitBustScale!):
+    // - Upper torso & shoulders stay at world Z = -0.024m (+9.1cm IN FRONT OF -0.115m chair backrests & +4.4cm IN FRONT OF Velvet wingbacks!)
+    // - Thighs glide smoothly across the seat cushion right into hipBottomV, clearing +0.186m front chair rims & front legs cleanly to world Z = +0.220m!
+    // - Shins & boots drop vertically at world Z = +0.220m (+3.4cm strictly IN FRONT OF chair front edge & front legs — ZERO chair-through-leg penetration!)
+    const lapStart = Math.max(handV + 0.03, hipV - 0.135);
+    const lapEnd = Math.min(0.82, hipV + 0.042);
     const lapOverSeat = THREE.MathUtils.smoothstep(vImg, lapStart, lapEnd);
-    const lz = -0.048 + lapOverSeat * 0.183; // -0.048 (torso & hands) -> +0.135 (knees & boots cleanly grounded!)
+    const lzWorld = -0.024 + lapOverSeat * 0.244; // -0.024m (torso/shell/tail clear of backrest!) -> +0.220m (knees/shins clear of +0.186m front rail!)
+    const lz = lzWorld / scale;
     return { ly, lz };
   }
 
@@ -1313,32 +1335,10 @@ export class LivingPartnerRigManager {
       : 0.058 * THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) * (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
     const radialArch = Math.max(0.0, 1.0 - nx * nx);
     const bulgeZ = radialArch * headChestRound;
-    // Sculpt rear tail/plume/wing/shell zones smoothly BEHIND solid chair backrest slats across ALL 7 tailed/shelled side rivals
-    // (Beau Peacock extended to vImg=0.80, plus Glimmer, Jinx, Camille, Cleo, Sunny & Shelldon!)
-    let rearTailRecessZ = 0;
-    if (slot.v3FullSeatedSide) {
-      const uImg = slot.v3MirrorX ? 0.5 - nx * 0.5 : 0.5 + nx * 0.5;
-      if (slot.mascotId === 'peacock') {
-        const tailZone =
-          (1.0 - THREE.MathUtils.smoothstep(uImg, 0.30, 0.39)) *
-          (1.0 - THREE.MathUtils.smoothstep(vImg, 0.72, 0.86));
-        rearTailRecessZ = -tailZone * 0.36;
-      } else if (
-        slot.mascotId === 'pip' ||
-        slot.mascotId === 'rocco' ||
-        slot.mascotId === 'chameleon' ||
-        slot.mascotId === 'vesper' ||
-        slot.mascotId === 'clover' ||
-        slot.mascotId === 'aldous'
-      ) {
-        const rearEdge = slot.mascotId === 'aldous' ? 0.34 : 0.36;
-        const tailZone =
-          (1.0 - THREE.MathUtils.smoothstep(uImg, rearEdge - 0.09, rearEdge)) *
-          THREE.MathUtils.smoothstep(vImg, 0.24, 0.36) *
-          (1.0 - THREE.MathUtils.smoothstep(vImg, 0.74, 0.88));
-        rearTailRecessZ = -tailZone * (slot.mascotId === 'aldous' ? 0.14 : 0.22);
-      }
-    }
+    // BUG-036 / BUG-053: ZERO backward rearTailRecessZ folding into solid chair backrest posts!
+    // Because torso world Z sits cleanly at -0.024m (+9.1cm IN FRONT OF every -0.115m chair backrest),
+    // keeping rearTailRecessZ = 0 guarantees ZERO chair posts slicing through Shelldon's shell/shoulder or Beau's tail feathers!
+    const rearTailRecessZ = 0;
     // Subtle Layer-1 chest recess strictly behind the held-card fan UV window (ONLY on Layer-1 bust, zLayerOffset === 0!)
     // Guarantees zero diagonal torso Z-slicing on wide 9-13 card fans across ALL 10 rivals!
     let fanPocketRecessZ = 0;
@@ -2913,6 +2913,9 @@ export class LivingPartnerRigManager {
     const gripUrl = `${m.v3CharDir}/north_grip_cap.webp`;
     this.loadV3Image(baseUrl, () => {});
     this.loadV3Image(gripUrl, () => {});
+    if (m.v3HasExprSheets) {
+      this.loadV3Image(`${m.v3CharDir}/actions_core_2x2.webp`, () => {});
+    }
   }
 
   public getUnreadyV3RivalIds(): Set<string> {
@@ -3582,6 +3585,35 @@ export class LivingPartnerRigManager {
         } else {
           this.loadV3Image(slot.v3ActionsUrl, () => {
             if (this.pokerNorthCupActive) {
+              this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
+            }
+          });
+        }
+      }
+
+      // BUG-033: Keep Showdown losers (e.g. Gus caught with Q♠ in Old Maid) persistently pinned on busted_groan!
+      const isPersistentDefeatPosture =
+        slot.decisionPosture === 'caught_groan' || slot.decisionPosture === 'surprised_jolt';
+      if (
+        !forcedBlinkClosed &&
+        !resolvedFromAction &&
+        !hasDirectorExpr &&
+        isPersistentDefeatPosture &&
+        slot.v3ReactUrl &&
+        !isNavigatorOffline()
+      ) {
+        const cachedReact = this.v3ImageCache.get(slot.v3ReactUrl);
+        if (cachedReact) {
+          targetUrl = slot.v3ReactUrl;
+          col = slot.decisionPosture === 'surprised_jolt' ? 1 : 0;
+          row = 1;
+          resolvedFromAction = true;
+        } else {
+          this.loadV3Image(slot.v3ReactUrl, () => {
+            if (
+              slot.decisionPosture === 'caught_groan' ||
+              slot.decisionPosture === 'surprised_jolt'
+            ) {
               this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
             }
           });

@@ -809,7 +809,7 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
           attacker: 'mochi',
           defender: 'pip',
           trigger: 'war_stolen_royal',
-          expectedCue: /heavy haul|gleaming crowns/i,
+          expectedCue: /heavy haul|face cards/i,
         },
         {
           attacker: 'bramwell',

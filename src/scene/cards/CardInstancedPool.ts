@@ -3332,6 +3332,48 @@ export class CardInstancedPool {
       }
     }
 
+    // BUG-040: Hearts Completed-Hand Showdown — fan each player's captured Hearts & Q♠ penalty cards
+    // physically on the felt at Showdown (ZERO empty green felt!) with Q♠ placed prominently at the right end!
+    const isHeartsShowdown =
+      state.gameId === 'hearts' &&
+      (state.phase === 'hand_over' || state.phase === 'match_over') &&
+      !this.xraySnapshotOverride;
+    if (isHeartsShowdown && state.tableTracker?.seatGroups && state.tableStacks.length === 0) {
+      const heartsPenaltyStacks: VisualTableStack[] = [];
+      for (const sg of state.tableTracker.seatGroups) {
+        const rawPenaltyCards = sg.sets.flatMap((s) => s.cards);
+        if (rawPenaltyCards.length === 0) continue;
+        // Dedupe & sort: Hearts ascending -> J♦ bonus -> Q♠ (spades-12) prominently at the rightmost end!
+        const seen = new Set<string>();
+        const sortedPenalty = rawPenaltyCards
+          .filter((c) => {
+            if (seen.has(c.id)) return false;
+            seen.add(c.id);
+            return true;
+          })
+          .sort((a, b) => {
+            const weight = (c: Card) =>
+              c.id === 'spades-12' ? 300 : c.id === 'diamonds-11' ? 200 : c.rank;
+            return weight(a) - weight(b);
+          });
+        heartsPenaltyStacks.push({
+          id: `hearts-showdown-pen-${sg.seatId}`,
+          ownerId: sg.seatId,
+          ownerCompass: sg.compass,
+          side: sg.compass === 'south' || sg.compass === 'west' ? 'left' : 'right',
+          cards: sortedPenalty,
+          faceUp: true,
+        });
+      }
+      if (heartsPenaltyStacks.length > 0) {
+        state = {
+          ...state,
+          centerCards: [],
+          tableStacks: heartsPenaltyStacks,
+        };
+      }
+    }
+
     const pushTableCard = (
       pos: THREE.Vector3,
       euler: THREE.Euler,
@@ -3563,14 +3605,22 @@ export class CardInstancedPool {
     const isGinShowdown =
       state.gameId === 'gin_rummy' &&
       (state.phase === 'hand_over' || state.phase === 'match_over');
-    const suppressClassicTablePiles = Boolean(isPokerMode || isBlackjackMode || isRiffleActive);
-    const suppressCenterStockAndDiscard = Boolean(
-      suppressClassicTablePiles || (isGinShowdown && !this.xraySnapshotOverride),
+    const isXRayShowingGinMelds = Boolean(
+      this.xraySnapshotOverride &&
+        (this.xraySnapshotOverride.meldsBySeat || this.xraySnapshotOverride.deadwoodBySeat),
     );
+    const suppressClassicTablePiles = Boolean(isPokerMode || isBlackjackMode || isRiffleActive);
+    // BUG-038: Keep Stock & Discard suppressed throughout Gin Showdown AND while X-RAY displays revealed melds/deadwood!
+    const suppressCenterStockAndDiscard = Boolean(
+      suppressClassicTablePiles ||
+        (isGinShowdown && (!this.xraySnapshotOverride || isXRayShowingGinMelds)),
+    );
+    // BUG-038: Suppress foreground human hand immediately on Frame 0 of Gin Showdown (zero 1-beat Knock double-render!)
     const suppressClassicHumanHand = Boolean(
-      (isPokerMode &&
-        this.pokerBlackjackState?.pokerHoleCards &&
-        this.pokerBlackjackState.pokerHoleCards.length > 0) ||
+      isGinShowdown ||
+        (isPokerMode &&
+          this.pokerBlackjackState?.pokerHoleCards &&
+          this.pokerBlackjackState.pokerHoleCards.length > 0) ||
         (isBlackjackMode &&
           this.pokerBlackjackState?.blackjackSplitHands &&
           this.pokerBlackjackState.blackjackSplitHands.length > 0),
@@ -3585,9 +3635,13 @@ export class CardInstancedPool {
       const isDualPileGame = state.gameId === 'gin_rummy' || state.gameId === 'crazy_eights';
       const isWildCompassOpen =
         state.gameId === 'crazy_eights' && state.phase === 'choosing_wild_suit';
+      const isThreeCardWarPiles =
+        state.gameId === 'classic_war' && state.humanHand.length > 0;
       const pondX =
         state.gameId === 'classic_war'
-          ? -0.132
+          ? isThreeCardWarPiles
+            ? -0.172
+            : -0.132
           : isWildCompassOpen
             ? -0.122
             : isDualPileGame
@@ -3597,7 +3651,9 @@ export class CardInstancedPool {
         this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
       const pondZ =
         state.gameId === 'classic_war'
-          ? 0.217
+          ? isThreeCardWarPiles
+            ? 0.052
+            : 0.217
           : isPortraitCenterShift
             ? state.gameId === 'gin_rummy'
               ? -0.090
@@ -3667,7 +3723,9 @@ export class CardInstancedPool {
       } else {
         const stockScale =
           state.gameId === 'classic_war'
-            ? 0.84
+            ? isThreeCardWarPiles
+              ? 0.72
+              : 0.84
             : isWildCompassOpen
               ? 0.90
               : state.gameId === 'crazy_eights' || state.gameId === 'gin_rummy'
@@ -3872,11 +3930,18 @@ export class CardInstancedPool {
           cc.compass === 'north' ||
           (cc.compass === undefined && (cc.id.includes('-c-') || cc.id.includes('cpu')));
         if (state.centerCards.length <= 2) {
-          // BUG-014: Unmistakable South (You) vs North (Rival) Classic War Clash strictly inside centerWell (|x|<=0.175, |z|<=0.120)!
-          // Your card slams cleanly SOUTH-LEFT (-0.058, +0.044) vs Rival's card NORTH-RIGHT (+0.058, -0.044) — +9.4mm felt gap, ZERO overlap, maxZ=0.118m!
-          centerScale = 0.96;
+          // BUG-014 / BUG-047 / BUG-055: Unmistakable South (You) vs North (Rival) Classic War Clash strictly inside centerWell!
+          // In 3-Card Hand mode (humanHand.length > 0), center clash cleanly in upper-mid felt between rival piles & South wing piles!
+          const isThreeCardWarHand = state.humanHand.length > 0;
+          centerScale = isThreeCardWarHand ? 0.86 : 0.96;
           adjX = isNorthWar ? 0.058 : -0.058;
-          adjZ = isNorthWar ? -0.044 : 0.044;
+          adjZ = isThreeCardWarHand
+            ? isNorthWar
+              ? -0.088
+              : -0.022
+            : isNorthWar
+              ? -0.030
+              : 0.030;
           if (activeWarClashWinId && cc.card.id === activeWarClashWinId && this.activeMicroVictory) {
             const wt = THREE.MathUtils.clamp((now - this.activeMicroVictory.startMs) / 460, 0, 1);
             const thump = Math.sin(wt * Math.PI);
@@ -4403,10 +4468,11 @@ export class CardInstancedPool {
       let sz: number;
       let effScale: number;
       if (st.id === 'war-spoils-human') {
-        // YOUR won spoils sits cleanly centered in South Bay (+0.132, +0.215) at 0.78x scale (strictly inside [0.145..0.285] even at 8 deg cant!)
-        sx = 0.132;
-        sz = 0.215;
-        effScale = 0.78;
+        // YOUR won spoils sits cleanly centered in South Bay (+0.132, +0.215), or tucked cleanly on the mid-right wing (+0.172, +0.052) in 3-Card War!
+        const isThreeCardWarSpoils = state.humanHand.length > 0;
+        sx = isThreeCardWarSpoils ? 0.172 : 0.132;
+        sz = isThreeCardWarSpoils ? 0.052 : 0.215;
+        effScale = isThreeCardWarSpoils ? 0.70 : 0.78;
       } else if (isWarCpuDrawStack) {
         // RIVAL'S draw deck sits across the felt top-right in North Bay (+0.132, -0.216), clear of Pullman lamp & props!
         sx = 0.132;
@@ -4490,8 +4556,9 @@ export class CardInstancedPool {
             ? `DRAW\n${st.sealLabel}`
             : st.sealLabel;
         const sealTint = isWarWonPile ? '#8E5E12' : (st.sealColor ?? '#9E1B22');
+        // BUG-047: Clear +3.2mm above stack height & 94mm inward so transient moving card corners NEVER clip through WON/DRAW brass medallions!
         pushWaxSeal(
-          new THREE.Vector3(sx + inwardSign * 0.088, BASE_CARD_Y + 0.005, sz),
+          new THREE.Vector3(sx + inwardSign * 0.094, BASE_CARD_Y + 0.0082, sz),
           taggedSealLabel,
           sealTint,
           0.88,
@@ -4552,8 +4619,21 @@ export class CardInstancedPool {
         overrideStepX?: number,
         overrideBounds?: { minX: number; maxX: number; minZ: number; maxZ: number },
       ) => {
-        const cards = st.cards;
-        if (cards.length === 0) return;
+        // BUG-038: For same-rank Gin Sets containing defender layoffs (e.g. 10♣ laid onto 10♦-10♥-10♠),
+        // order knocker's original cards left and laid-off cards cleanly onto the RIGHT end so zero knocker cards are buried!
+        const rawCards = st.cards;
+        if (rawCards.length === 0) return;
+        const isSameRankSet =
+          state.gameId === 'gin_rummy' &&
+          rawCards.length >= 3 &&
+          rawCards.every((c) => c.rank === rawCards[0].rank) &&
+          rawCards.some((c) => layoffCardIdSet.has(c.id));
+        const cards = isSameRankSet
+          ? [
+              ...rawCards.filter((c) => !layoffCardIdSet.has(c.id)),
+              ...rawCards.filter((c) => layoffCardIdSet.has(c.id)),
+            ]
+          : rawCards;
         // Enforce ONE Physical Deck Size (+-12% max: 0.76-0.86x vs 0.84-0.92x stock/discard — ZERO 0.42-0.44x dollhouse miniatures!)
         const effScale = Math.max(0.76, Math.min(0.86, rawEffScale));
         const baseBay = TABLE_COMPARTMENT_BOUNDS.bays[compass];
@@ -4619,7 +4699,7 @@ export class CardInstancedPool {
 
         const effBayMaxZ =
           state.gameId === 'old_maid' && (compass === 'west' || compass === 'east')
-            ? Math.min(bay.maxZ, 0.095)
+            ? Math.min(bay.maxZ, 0.135)
             : bay.maxZ;
         const minSafeZ = bay.minZ + setHalfSpanZ;
         const maxSafeZ = effBayMaxZ - setHalfSpanZ;
@@ -4643,9 +4723,23 @@ export class CardInstancedPool {
           cardScale: number;
         }> = [];
 
+        const isHeartsPenaltyShowdown =
+          state.gameId === 'hearts' && st.id.startsWith('hearts-showdown-pen-');
         cards.forEach((c, ci) => {
           const centeredIdx = ci - (n - 1) * 0.5;
-          const dx = centeredIdx * cardStepX;
+          const isLayoffCard =
+            layoffCardIdSet.has(c.id) || /layoff/i.test(st.id);
+          const isDeadwoodStack = /deadwood/i.test(st.id);
+          const isHeartsQueenSpades = isHeartsPenaltyShowdown && c.id === 'spades-12';
+          // BUG-038: Strict monotonic left-to-right shingle layering (NEVER lift a non-rightmost layoff card +7.5mm over right neighbors!)
+          // Plus subtle +8mm accent offset on rightmost laid-off card so every rank & suit index in the 4-card meld stays 100% readable!
+          const layoffStepNudgeX =
+            isLayoffCard && ci === n - 1 && n >= 2
+              ? 0.008
+              : isLayoffCard && ci === 0 && n >= 2
+                ? -0.008
+                : 0;
+          const dx = centeredIdx * cardStepX + layoffStepNudgeX;
           const dz = isSplayedInspect
             ? Math.abs(centeredIdx) * 0.009
             : n === 2
@@ -4656,14 +4750,15 @@ export class CardInstancedPool {
             : n === 2
               ? centeredIdx * -0.04
               : centeredIdx * -0.02;
-          const isLayoffCard =
-            layoffCardIdSet.has(c.id) || /layoff/i.test(st.id);
-          const isDeadwoodStack = /deadwood/i.test(st.id);
-          const posY = baseY + ci * 0.0014 + (isLayoffCard ? 0.0075 : 0);
+          const posY =
+            baseY +
+            ci * 0.0014 +
+            (isLayoffCard && ci === n - 1 ? 0.0018 : 0) +
+            (isHeartsQueenSpades ? 0.0018 : 0);
           const pos = new THREE.Vector3(
             cx + dx,
             posY,
-            centerZ + dz + (isLayoffCard ? (compass === 'north' ? 0.014 : -0.014) : 0),
+            centerZ + dz + (isLayoffCard && ci === n - 1 ? (compass === 'north' ? 0.005 : -0.005) : 0),
           );
           const euler = new THREE.Euler(meldPitchX, wingYaw + yaw, 0, 'YXZ');
           const quat = new THREE.Quaternion().setFromEuler(euler);
@@ -4677,9 +4772,13 @@ export class CardInstancedPool {
           if (!this.suppressedStackCardIds.has(c.id) && !activeMicroCenterCardIds.has(c.id)) {
             const glow: [number, number, number] = isLayoffCard
               ? [0.06, 0.34, 0.16]
-              : isInteractiveTrio || isSplayedInspect
-                ? [0.24, 0.18, 0.05]
-                : [0.02, 0.015, 0.004];
+              : isHeartsQueenSpades
+                ? [0.24, 0.08, 0.36]
+                : isHeartsPenaltyShowdown
+                  ? [0.18, 0.03, 0.05]
+                  : isInteractiveTrio || isSplayedInspect
+                    ? [0.24, 0.18, 0.05]
+                    : [0.02, 0.015, 0.004];
             const stackCardTint: [number, number, number] = isDeadwoodStack
               ? [0.91, 0.89, 0.85]
               : BRIGHT_LEGAL_TINT;
@@ -4687,6 +4786,8 @@ export class CardInstancedPool {
             pushTableCard(pos, euler, getCardUvRect(c), glow, effScale, stackCardTint);
             if (isLayoffCard) {
               pushActiveCardFrame(pos, quat, effScale, '#4EF09A');
+            } else if (isHeartsQueenSpades) {
+              pushActiveCardFrame(pos, quat, effScale, '#D084FF');
             } else if (isInteractiveTrio || isSplayedInspect) {
               pushActiveCardFrame(pos, quat, effScale, '#FFE27A');
             }
@@ -4810,9 +4911,9 @@ export class CardInstancedPool {
                 : bay.minX + 0.056
               : (bay.minX + bay.maxX) * 0.5;
           const bayMinZ =
-            state.gameId === 'old_maid' ? Math.max(bay.minZ, -0.155) : bay.minZ;
+            state.gameId === 'old_maid' ? Math.max(bay.minZ, -0.220) : bay.minZ;
           const bayMaxZ =
-            state.gameId === 'old_maid' ? Math.min(bay.maxZ, 0.095) : bay.maxZ;
+            state.gameId === 'old_maid' ? Math.min(bay.maxZ, 0.135) : bay.maxZ;
           const halfZ = CARD_HEIGHT_M * effScale * 0.5 + 0.003;
           const availSpanZ = Math.max(0.02, bayMaxZ - bayMinZ - halfZ * 2);
           const stepZ =
@@ -4883,13 +4984,90 @@ export class CardInstancedPool {
           const splitAt = Math.ceil(stacks.length / 2);
           const rowA = stacks.slice(0, splitAt);
           const rowB = stacks.slice(splitAt);
-          const zA = compass === 'north' ? -0.218 : 0.072;
-          const zB = compass === 'north' ? -0.105 : 0.172;
+          const zA = compass === 'north' ? -0.232 : 0.064;
+          const zB = compass === 'north' ? -0.096 : 0.198;
           emitRow(rowA, zA, 0);
           emitRow(rowB, zB, 0.004);
         } else {
           const midZ = compass === 'north' ? -0.168 : 0.105;
           emitRow(stacks, midZ, 0);
+        }
+      };
+
+      // BUG-040: Dedicated Hearts Showdown Penalty Spread (fans each penalized seat's Hearts & Q♠ across its quadrant — ZERO empty felt!)
+      const layoutHeartsShowdownPenalties = () => {
+        const activeSides = (['north', 'south', 'west', 'east'] as const).filter(
+          (c) => byCompass[c].length > 0,
+        );
+        const halfW = isPortraitStacks ? 0.305 : 0.375;
+        const boundsByCompass: Record<SeatCompass, { minX: number; maxX: number; minZ: number; maxZ: number; cx: number; cz: number }> =
+          activeSides.length <= 2
+            ? {
+                north: { minX: -halfW, maxX: halfW, minZ: -0.26, maxZ: -0.02, cx: 0, cz: -0.145 },
+                south: { minX: -halfW, maxX: halfW, minZ: 0.01, maxZ: 0.25, cx: 0, cz: 0.125 },
+                west: { minX: -halfW, maxX: halfW, minZ: -0.26, maxZ: -0.02, cx: 0, cz: -0.135 },
+                east: { minX: -halfW, maxX: halfW, minZ: 0.01, maxZ: 0.25, cx: 0, cz: 0.115 },
+              }
+            : {
+                north: { minX: -halfW, maxX: halfW, minZ: -0.27, maxZ: -0.09, cx: 0, cz: -0.185 },
+                south: { minX: -halfW, maxX: halfW, minZ: 0.08, maxZ: 0.26, cx: 0, cz: 0.165 },
+                west: { minX: -halfW, maxX: -0.02, minZ: -0.11, maxZ: 0.11, cx: -halfW * 0.56, cz: -0.01 },
+                east: { minX: 0.02, maxX: halfW, minZ: -0.11, maxZ: 0.11, cx: halfW * 0.56, cz: -0.01 },
+              };
+        for (const comp of activeSides) {
+          const st = byCompass[comp][0];
+          const b = boundsByCompass[comp];
+          const effScale = st.cards.length >= 8 ? 0.76 : 0.80;
+          const availW = b.maxX - b.minX - CARD_WIDTH_M * effScale - 0.014;
+          const stepX =
+            st.cards.length > 1
+              ? Math.min(0.036, Math.max(0.016, availW / (st.cards.length - 1)))
+              : 0;
+          emitFaceUpMeldAt(st, comp, b.cx, b.cz, 0.002, effScale, false, stepX, {
+            minX: b.minX,
+            maxX: b.maxX,
+            minZ: b.minZ,
+            maxZ: b.maxZ,
+          });
+        }
+      };
+
+      // BUG-042: Go Fish Completed-Hand Showdown — use full open tabletop across 2 crisp staggered rows per side
+      // (pond is empty! ZERO 13-Book cramped perimeter slivers surrounding an empty brown center!)
+      const isGoFishShowdownSpread =
+        state.gameId === 'go_fish' &&
+        (state.phase === 'hand_over' || state.phase === 'match_over') &&
+        byCompass.west.length === 0 &&
+        byCompass.east.length === 0;
+      const layoutGoFishShowdownBay = (compass: 'north' | 'south', stacks: VisualTableStack[]) => {
+        if (stacks.length === 0) return;
+        const fullBounds =
+          compass === 'north'
+            ? { minX: isPortraitStacks ? -0.315 : -0.385, maxX: isPortraitStacks ? 0.315 : 0.385, minZ: -0.285, maxZ: -0.02 }
+            : { minX: isPortraitStacks ? -0.315 : -0.385, maxX: isPortraitStacks ? 0.315 : 0.385, minZ: 0.015, maxZ: 0.255 };
+        const effScale = 0.76;
+        const cardStepX = 0.016;
+        const emitBooksRow = (rowStacks: VisualTableStack[], rowZ: number, riser: number) => {
+          const bookW = CARD_WIDTH_M * effScale + 3 * cardStepX;
+          const maxSpan = fullBounds.maxX - fullBounds.minX - bookW - 0.012;
+          const step =
+            rowStacks.length > 1
+              ? Math.min(bookW + 0.018, maxSpan / (rowStacks.length - 1))
+              : 0;
+          rowStacks.forEach((st, idx) => {
+            const cx = (idx - (rowStacks.length - 1) * 0.5) * step;
+            emitFaceUpMeldAt(st, compass, cx, rowZ, riser + idx * 0.001, effScale, false, cardStepX, fullBounds);
+          });
+        };
+        if (stacks.length >= 4) {
+          const split = Math.ceil(stacks.length / 2);
+          const zA = compass === 'north' ? -0.228 : 0.068;
+          const zB = compass === 'north' ? -0.098 : 0.194;
+          emitBooksRow(stacks.slice(0, split), zA, 0);
+          emitBooksRow(stacks.slice(split), zB, 0.005);
+        } else {
+          const midZ = compass === 'north' ? -0.162 : 0.118;
+          emitBooksRow(stacks, midZ, 0);
         }
       };
 
@@ -4902,6 +5080,11 @@ export class CardInstancedPool {
         layoutGinShowdownSingleRowBay('south', byCompass.south);
         layoutBayStacks('west', byCompass.west);
         layoutBayStacks('east', byCompass.east);
+      } else if (isHeartsShowdown && faceUpMeldStacks.some((s) => s.id.startsWith('hearts-showdown-pen-'))) {
+        layoutHeartsShowdownPenalties();
+      } else if (isGoFishShowdownSpread) {
+        layoutGoFishShowdownBay('north', byCompass.north);
+        layoutGoFishShowdownBay('south', byCompass.south);
       } else if (usePortraitTwoColumnBays) {
         // Mobile Portrait bays: consistent ONE Physical Deck Size (0.76-0.84x) lifted cleanly onto open felt
         // ABOVE the single-row curved foreground hand (zero buried Go Fish books or Old Maid laid pairs!)
@@ -5058,15 +5241,18 @@ export class CardInstancedPool {
       const baseFanWidth = isPokerTwoCardHold ? (isNorthSeat ? 0.044 : 0.060) : rawBaseFanWidth;
       const actionSpreadMult = fanActionMod ? fanActionMod.spreadMult : 1.0;
       const anchorWidthScale = anchor.fanWidthScale ?? 1.0;
-      // On wide-spaced North hooves/paws (Hank, Gus, Cleo with 1-5c late-game hands!):
-      // - 3..5 cards bridge naturally across both paws (0.138m)
-      // - 2 cards stay TIGHTLY overlapped (0.044m max — ZERO split-apart chest gap or hoof phasing in Crazy Eights!)
+      // BUG-032 + Gameplay Sunny 3c: Keep 1-4 card late-game North hands snugly tucked inside Layer-3 paws
+      // (zero wide chest spread or +18..23mm upward hover on Cleo 1c or Sunny 3c!)
       const minSmallNorthSpan =
-        isNorthSeat && !isPokerTwoCardHold && count >= 3 && count <= 5
+        isNorthSeat && !isPokerTwoCardHold && count === 5
           ? 0.138
-          : isNorthSeat && !isPokerTwoCardHold && count === 2
-            ? 0.042
-            : 0;
+          : isNorthSeat && !isPokerTwoCardHold && count === 4
+            ? 0.112
+            : isNorthSeat && !isPokerTwoCardHold && count === 3
+              ? 0.084
+              : isNorthSeat && !isPokerTwoCardHold && count === 2
+                ? 0.042
+                : 0;
       const rawScaledFanWidth = baseFanWidth * postureSpreadMult * actionSpreadMult * anchorWidthScale;
       const fanWidth =
         isNorthSeat && !isPokerTwoCardHold && count === 2
@@ -5269,7 +5455,7 @@ export class CardInstancedPool {
             fidgetTiltZ += (i >= riffleIdx ? 1 : -1) * 0.048 * fi * w;
             fidgetPeelZ = 0.0018 * fi * w;
           }
-        } else if (isIdleStudyHabit && i === fidgetPrimaryIdx) {
+        } else if (!isLobbyPreviewRival && isIdleStudyHabit && i === fidgetPrimaryIdx) {
           const gentle = 0.5 + 0.5 * Math.sin(nowSecForFan * 1.45 + phaseSeed);
           fidgetLiftY = 0.005 * gentle;
           fidgetTiltZ += 0.024 * gentle;
@@ -5333,10 +5519,8 @@ export class CardInstancedPool {
         const actionShiftX = (fanActionMod ? fanActionMod.shiftX : 0.0) + smallHandHoofShiftX;
         const actionShiftY = fanActionMod ? fanActionMod.shiftY : 0.0;
         const actionShiftZ = fanActionMod?.shiftZ ?? 0.0;
-        const smallNorthGripHoldLiftY =
-          isNorthSeat && anchor.isV3GripLocked && !isPokerTwoCardHold && count <= 5
-            ? 0.014 + (5 - count) * 0.0022
-            : 0.0;
+        // BUG-032: Zero extra upward lift on 1-5 card North hands so Cleo's 1c & Sunny's 3c stay nested cleanly inside Layer-3 paws!
+        const smallNorthGripHoldLiftY = 0.0;
         const baseHeightY =
           (anchor.isV3GripLocked
             ? CARD_HEIGHT_M * cardScale * (isNorthSeat ? 0.24 : 0.21)
@@ -6532,12 +6716,39 @@ export class CardInstancedPool {
       );
       const pondLandscapeTuckPx =
         isShortLandscape && this.lastVisualState?.pond?.isClickable ? -18 : 0;
+      // Broadcast Wave-2: Gently dip player's own 3D foreground hand lower during Old Maid blind-pluck turns
+      // so North/West/East donor fans stay 100% unobstructed in Broadcast view!
+      const isOldMaidBlindPluckActive = Boolean(
+        this.lastVisualState?.gameId === 'old_maid' &&
+          this.lastVisualState.rivals.some((r) => Boolean(r.allowBlindSlotPick)),
+      );
+      const oldMaidBlindDipPx = isOldMaidBlindPluckActive ? (isPortrait ? -18 : -14) : 0;
+      // BUG-055: In Classic War 3-Card Hand mode, tuck the 3 reserve cards cleanly along the bottom bezel so South DRAW/WON piles & clash stay 100% readable!
+      const war3CardHandDipPx =
+        this.lastVisualState?.gameId === 'classic_war' && this.lastVisualState.humanHand.length > 0
+          ? isPortrait
+            ? -68
+            : -34
+          : 0;
+      // Broadcast Wave-2 / Gameplay receipt: gently dip foreground hand during non-human rival turns in 3P/4P games so side rivals' hands & felt stay clear!
+      const rivalTurnDipPx =
+        !isOldMaidBlindPluckActive &&
+        war3CardHandDipPx === 0 &&
+        this.lastVisualState &&
+        !this.lastVisualState.isHumanTurn &&
+        this.lastVisualState.phase === 'playing' &&
+        this.lastVisualState.rivals.length >= 2
+          ? isPortrait
+            ? -16
+            : -24
+          : 0;
+      const extraSituationalDipPx = oldMaidBlindDipPx + war3CardHandDipPx + rivalTurnDipPx;
       const effectiveDipPx =
         this.currentHandDipPx < -120
           ? this.currentHandDipPx * (useTwoTier ? 2.35 : 1.55)
           : useTwoTier && rowIndex === 1
-            ? Math.max(-6, this.currentHandDipPx * 0.25)
-            : this.currentHandDipPx + pondLandscapeTuckPx;
+            ? Math.max(-6, this.currentHandDipPx * 0.25) + extraSituationalDipPx * 0.65
+            : this.currentHandDipPx + pondLandscapeTuckPx + extraSituationalDipPx;
       const dipMeters =
         (effectiveDipPx / Math.max(240, this.viewportHeight)) * (2 * baseVisHalfH);
       const rawBaseCenterY = -Math.min(halfVisH * rowYFrac, maxDownwardCenterY) + dipMeters;
@@ -7468,17 +7679,25 @@ export class CardInstancedPool {
       renderRow(tierFrontCards, 1, tierBackCards.length, twoTierFrontYFrac, 0.018, baseRowScale);
     } else if (isShortLandscape) {
       // Lowered bottom-rim dock on 844x390 Mobile Landscape (0.815 vs old 0.625!) so Go Fish Pond, Gin Stock/Discard & Old Maid donor fan breathe 100% unobstructed above the hand!
-      renderRow(tierFrontCards, 0, 0, 0.815, 0.0, baseRowScale);
+      const landScale =
+        this.lastVisualState?.gameId === 'classic_war' ? baseRowScale * 0.84 : baseRowScale;
+      renderRow(tierFrontCards, 0, 0, 0.815, 0.0, landScale);
     } else {
+      const isClassicWarReserve = this.lastVisualState?.gameId === 'classic_war';
       const portraitSingleYFrac =
-        this.lastVisualState?.gameId === 'old_maid'
-          ? 0.798
-          : tierFrontCards.length >= 11
-            ? 0.775
-            : isEyesOverCardsPeekDip
-              ? 0.68
-              : 0.735;
-      renderRow(tierFrontCards, 0, 0, isPortrait ? portraitSingleYFrac : 0.805, 0.0, baseRowScale);
+        isClassicWarReserve
+          ? 0.815
+          : this.lastVisualState?.gameId === 'old_maid'
+            ? 0.798
+            : tierFrontCards.length >= 11
+              ? 0.775
+              : isEyesOverCardsPeekDip
+                ? 0.68
+                : 0.735;
+      const singleRowScale = isClassicWarReserve
+        ? baseRowScale * (isPortrait ? 0.78 : 0.86)
+        : baseRowScale;
+      renderRow(tierFrontCards, 0, 0, isPortrait ? portraitSingleYFrac : 0.805, 0.0, singleRowScale);
     }
 
     return clipIdx;
@@ -7579,9 +7798,13 @@ export class CardInstancedPool {
         if (sy < minY) minY = sy;
         if (sy > maxY) maxY = sy;
       }
-      // Never pad vertically into the clickable Go Fish Pond above the hand on short Landscape!
-      const suppressTopPadForPond = Boolean(this.lastVisualState?.pond?.isClickable);
-      const pad = suppressTopPadForPond ? 0 : p.isPlayable || p.isElevated ? 4 : 0;
+      // BUG-035: Never pad +4px upward into ANY clickable Stock Pile, Discard Pile, Pond, or Meld above the hand!
+      const suppressTopPadForTablePiles = Boolean(
+        this.lastVisualState?.pond?.isClickable ||
+          this.lastVisualState?.centerCards?.some((c) => Boolean(c.isClickable)) ||
+          this.lastVisualState?.tableStacks?.some((s) => Boolean(s.isClickable)),
+      );
+      const pad = suppressTopPadForTablePiles ? 0 : p.isPlayable || p.isElevated ? 4 : 0;
       if (
         clientX < minX - pad ||
         clientX > maxX + pad ||

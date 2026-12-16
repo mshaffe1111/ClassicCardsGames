@@ -43,6 +43,7 @@ import {
   START_SCREEN_BLADES,
   getGameCoverArtUrl,
   resolvePublicAssetUrl,
+  warmDeckThumbsInBackground,
 } from './StartScreenHub';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
@@ -852,14 +853,18 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
       return hr?.ginStraightOnly
         ? 'Oklahoma Straight Gin: Pure 0-deadwood Gin only; Spade upcards double score.'
         : 'Oklahoma: First upcard sets the max Knock value; Spades double score.';
-    case 'hearts:classic':
+    case 'hearts:classic': {
+      const qBreaks = hr?.heartsQueenBreaks ? ' Q♠ also breaks Hearts.' : '';
       return hr?.heartsPassing === 'none'
-        ? 'Classic (No Pass): Dodge Hearts (+1) & Q♠ (+13) — or Shoot the Moon.'
-        : 'Classic: Pass 3, dodge Hearts (+1) & Q♠ (+13) — or Shoot the Moon.';
-    case 'hearts:jack_diamonds':
+        ? `Classic (No Pass): Dodge Hearts (+1) & Q♠ (+13) — or Shoot the Moon.${qBreaks}`
+        : `Classic: Pass 3, dodge Hearts (+1) & Q♠ (+13) — or Shoot the Moon.${qBreaks}`;
+    }
+    case 'hearts:jack_diamonds': {
+      const qBreaks = hr?.heartsQueenBreaks ? ' Q♠ also breaks Hearts.' : '';
       return hr?.heartsPassing === 'none'
-        ? 'Jack ♦ (-10, No Pass): Hearts + capturing J♦ awards a -10 pt bonus.'
-        : 'Jack ♦ (-10): Classic Hearts plus capturing J♦ awards a -10 pt bonus.';
+        ? `Jack ♦ (-10, No Pass): Hearts + capturing J♦ awards a -10 pt bonus.${qBreaks}`
+        : `Jack ♦ (-10): Classic Hearts plus capturing J♦ awards a -10 pt bonus.${qBreaks}`;
+    }
     default: {
       const variants = getVariantsForGame(gameId);
       return variants.find((v) => v.id === variantId)?.summary ?? '';
@@ -1366,29 +1371,8 @@ function ensureParlorTextureVars(): void {
   rootStyle.setProperty('--tex-linen', `url('${resolvePublicAssetUrl('./textures/card_linen.jpg')}')`);
 }
 
-let preloadedDeckThumbsDone = false;
 function ensureDeckThumbsPreloaded(): void {
-  if (preloadedDeckThumbsDone || typeof window === 'undefined' || typeof Image === 'undefined') return;
-  preloadedDeckThumbsDone = true;
-  DECKS_CATALOG.forEach((d) => {
-    if (d.isCustomPhoto) return;
-    // Eagerly warm ALL 10 decks (tuck + back + atlas_52_hd) so Deck #5 (Pulp Comic)..#10 NEVER flash blank!
-    const urls = [
-      resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
-      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
-      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp'),
-    ];
-    for (const u of urls) {
-      try {
-        const im = new Image();
-        im.decoding = 'sync';
-        im.src = u;
-        void im.decode?.().catch(() => undefined);
-      } catch {
-        // non-fatal
-      }
-    }
-  });
+  warmDeckThumbsInBackground(true);
 }
 
 export function renderParlorFolioModal(
@@ -1414,6 +1398,8 @@ export function renderParlorFolioModal(
   ensureParlorTextureVars();
   let trayKind: SpatialTrayKind = resolveSpatialTrayKind(normalizeFolioTabId(initialTab));
   let dailySubTab: 'daily' | 'trophies' = initialTab === 'trophies' ? 'trophies' : 'daily';
+  let trophyFilter: GameId | 'all' | 'club' = 'all';
+  let nextNonLeadSlot = Math.max(1, ctx.getConfig().playerCount - 2);
   let rulesGameId: GameId = ctx.getConfig().gameId;
   let updateStatusText = `BUILD ${getCurrentBuildId()}`;
   let updateReady = false;
@@ -1508,7 +1494,9 @@ export function renderParlorFolioModal(
       subtitle =
         neededCount === 1
           ? `${getMascotDef(activeSeatedOpps[0] ?? 'barnaby').name} · ${MASCOTS_CATALOG.length} Cast`
-          : `${neededCount} Seated · ${MASCOTS_CATALOG.length} Cast`;
+          : activeSeatedOpps
+              .map((id, i) => (i === 0 ? `${getMascotDef(id).name} (Lead)` : getMascotDef(id).name))
+              .join(' · ');
       headerRightExtra = renderHeaderRailArrows('rivals');
       bodyHtml = `
         <div class="spatial-filmstrip spatial-filmstrip--rivals" data-tray-scroll-x="1" data-testid="rivals-carousel">
@@ -1546,7 +1534,11 @@ export function renderParlorFolioModal(
                 <span class="rival-carousel-item__plaque">
                   <span class="rival-carousel-item__name">${isSeated ? '★ ' : ''}${esc(m.name)}</span>
                   <span class="rival-carousel-item__style">${esc(playstyle)}</span>
-                  ${isSeated ? `<span class="rival-carousel-item__seat-badge">Seat ${seatIdx + 1}</span>` : ''}
+                  ${
+                    isSeated
+                      ? `<span class="rival-carousel-item__seat-badge">${neededCount > 1 && seatIdx === 0 ? 'Lead · 1' : `Seat ${seatIdx + 1}`}</span>`
+                      : ''
+                  }
                 </span>
               </button>
             `;
@@ -1606,7 +1598,7 @@ export function renderParlorFolioModal(
       `;
       bodyHtml = `
         <div class="spatial-filmstrip spatial-filmstrip--decks" data-tray-scroll-x="1" data-testid="decks-filmstrip">
-          ${DECKS_CATALOG.map((d) => {
+          ${DECKS_CATALOG.map((d, deckIdx) => {
             const customUrl = d.isCustomPhoto ? ctx.getCustomCardBackUrl?.() : undefined;
             const backRawUrl =
               customUrl ??
@@ -1628,6 +1620,7 @@ export function renderParlorFolioModal(
             const tuckImg = resolveOfflineSafeImgSrc(tuckRawUrl, tuckFallback);
             const selected = canonicalDeck === d.id;
             const railLabel = shortDeckRailTitle(d.name);
+            const priorityAttr = deckIdx < 4 ? 'fetchpriority="high"' : '';
             const fanMarkup = `
               <span class="deck-strip-item__fan deck-strip-item__fan--trio" aria-hidden="true">
                 <img
@@ -1636,7 +1629,8 @@ export function renderParlorFolioModal(
                   data-fallback-src="${esc(tuckFallback)}"
                   ${tuckImg.deferredOfflineUrl ? `data-offline-src="${esc(tuckImg.deferredOfflineUrl)}"` : ''}
                   loading="eager"
-                  decoding="sync"
+                  decoding="async"
+                  ${priorityAttr}
                   alt=""
                 />
                 <img
@@ -1645,7 +1639,8 @@ export function renderParlorFolioModal(
                   data-fallback-src="${esc(backFallback)}"
                   ${backImg.deferredOfflineUrl ? `data-offline-src="${esc(backImg.deferredOfflineUrl)}"` : ''}
                   loading="eager"
-                  decoding="sync"
+                  decoding="async"
+                  ${priorityAttr}
                   alt=""
                 />
                 <span class="deck-choice__face" data-deck-face="${d.id}">
@@ -1653,7 +1648,8 @@ export function renderParlorFolioModal(
                     class="deck-choice__face-img"
                     src="${esc(faceAtlasUrl)}"
                     loading="eager"
-                    decoding="sync"
+                    decoding="async"
+                    ${priorityAttr}
                     alt=""
                   />
                 </span>
@@ -1731,6 +1727,29 @@ export function renderParlorFolioModal(
         return (GAME_BUCKET_ORDER[a.gameId] ?? 9) - (GAME_BUCKET_ORDER[b.gameId] ?? 9);
       });
 
+      const TROPHY_FILTERS: ReadonlyArray<{ id: GameId | 'all' | 'club'; label: string; pip?: string }> = [
+        { id: 'all', label: 'All' },
+        { id: 'classic_war', label: 'War', pip: '♠' },
+        { id: 'go_fish', label: 'Go Fish', pip: '♣' },
+        { id: 'crazy_eights', label: 'Eights', pip: '♦' },
+        { id: 'old_maid', label: 'Maid', pip: '♠' },
+        { id: 'gin_rummy', label: 'Gin', pip: '♥' },
+        { id: 'hearts', label: 'Hearts', pip: '♥' },
+        { id: 'club', label: 'Club', pip: '★' },
+      ];
+      const filteredAchievements =
+        trophyFilter === 'all'
+          ? sortedAchievements
+          : sortedAchievements.filter((a) => a.gameId === trophyFilter);
+      const filteredUnlocked = filteredAchievements.filter((a) =>
+        save.unlockedAchievementIds.includes(a.id),
+      ).length;
+      const activeFilterMeta = TROPHY_FILTERS.find((f) => f.id === trophyFilter) ?? TROPHY_FILTERS[0];
+      const trophyHeadingText =
+        trophyFilter === 'all'
+          ? `Collector Trophies • ${unlockedCount}/${totalTrophies}`
+          : `Collector Trophies · ${activeFilterMeta.label} ${filteredUnlocked}/${filteredAchievements.length}`;
+
       subtitle = '';
       headerRightExtra = `
         <div class="hairline-choices daily-subtab-switch" role="tablist" aria-label="Daily Challenge and Collector Trophies">
@@ -1785,14 +1804,33 @@ export function renderParlorFolioModal(
           </div>
           <div class="hairline-block hairline-block--trophies" ${dailySubTab !== 'trophies' ? 'hidden' : ''}>
             <div class="trophy-cabinet-bar">
-              <span class="hairline-block__heading">Collector Trophies • ${unlockedCount} of ${totalTrophies}</span>
+              <span class="hairline-block__heading">${esc(trophyHeadingText)}</span>
               <span class="trophy-cabinet-progress" aria-hidden="true">
-                <span class="trophy-cabinet-progress__fill" style="width:${Math.round((unlockedCount / Math.max(1, totalTrophies)) * 100)}%;"></span>
+                <span class="trophy-cabinet-progress__fill" style="width:${Math.round((filteredUnlocked / Math.max(1, filteredAchievements.length)) * 100)}%;"></span>
               </span>
             </div>
+            <div class="trophy-filter-strip" role="tablist" aria-label="Filter Collector Trophies by Game" data-tray-scroll-x="1" data-testid="trophy-filter-strip">
+              ${TROPHY_FILTERS.map((f) => {
+                const isSel = trophyFilter === f.id;
+                const countForFilter =
+                  f.id === 'all'
+                    ? totalTrophies
+                    : ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === f.id).length;
+                return `
+                  <button
+                    type="button"
+                    role="tab"
+                    class="hairline-choice trophy-filter-chip ${isSel ? 'is-selected' : ''}"
+                    data-trophy-filter="${f.id}"
+                    data-testid="trophy-filter-${f.id}"
+                    aria-selected="${isSel ? 'true' : 'false'}"
+                  >${f.pip ? `<span class="trophy-filter-chip__pip" aria-hidden="true">${f.pip}</span>` : ''}${esc(f.label)}${f.id === 'all' ? ` <span class="trophy-filter-chip__count">${countForFilter}</span>` : ''}</button>
+                `;
+              }).join('')}
+            </div>
             <div class="trophy-hairline-scroll">
-              <div class="trophy-hairline-grid">
-                ${sortedAchievements
+              <div class="trophy-hairline-grid" data-trophy-count="${filteredAchievements.length}">
+                ${filteredAchievements
                   .map((a) => {
                     const unlocked = save.unlockedAchievementIds.includes(a.id);
                     const gameTag = getTrophyGameTag(a.gameId);
@@ -2064,10 +2102,13 @@ export function renderParlorFolioModal(
                 ${renderMiniScrub('sl-sfx-lbl', 'Foley', 'sfxVolume', sfxPct, save.audio.sfxVolume)}
               </div>
               <div class="hairline-jukebox-bar">
-                <span class="hairline-jukebox-bar__track" data-testid="jukebox-now-playing">
-                  <span class="sr-only">Now Playing: Record ${recordNum} of ${totalRecords} — </span>${esc(snap.currentTrack.title)}
-                </span>
-                <div class="hairline-jukebox-bar__controls">
+                <div class="hairline-jukebox-head">
+                  <div class="hairline-jukebox-track-wrap">
+                    <span class="hairline-jukebox-bar__track" data-testid="jukebox-now-playing">
+                      <span class="sr-only">Now Playing: Record ${recordNum} of ${totalRecords} — </span>${esc(snap.currentTrack.title)}
+                    </span>
+                    <span class="hairline-jukebox-bar__index" aria-hidden="true">Side ${String(recordNum).padStart(2, '0')} / ${totalRecords}</span>
+                  </div>
                   <div class="hairline-jukebox-transport" role="group" aria-label="Record Transport">
                     <button type="button" class="hairline-icon-btn" data-prev-track="1" data-testid="prev-record-btn" aria-label="Previous Record">◂</button>
                     <button
@@ -2075,10 +2116,13 @@ export function renderParlorFolioModal(
                       class="hairline-choice hairline-choice--transport"
                       data-toggle-music-pause="1"
                       data-testid="audio-music-toggle"
+                      aria-label="${snap.isMusicPaused ? 'Play Music' : 'Pause Music'}"
                       aria-pressed="${snap.isMusicPaused ? 'true' : 'false'}"
-                    >${snap.isMusicPaused ? '▶ Play' : '⏸ Pause'}</button>
+                    ><span class="hairline-transport-icon" aria-hidden="true">${snap.isMusicPaused ? '▶' : '⏸'}</span><span class="hairline-transport-label">${snap.isMusicPaused ? 'Play' : 'Pause'}</span></button>
                     <button type="button" class="hairline-icon-btn" data-next-track="1" data-testid="next-record-btn" aria-label="Next Record">▸</button>
                   </div>
+                </div>
+                <div class="hairline-jukebox-bar__controls">
                   <div class="hairline-jukebox-toggles" role="group" aria-label="Audio Toggles">
                     <button
                       type="button"
@@ -2472,6 +2516,21 @@ export function renderParlorFolioModal(
       }
     }
 
+    // Dynamic left/right soft-edge scroll fade for Trophy filter strip (prevents sheared ♥ icon on Portrait!)
+    const trophyFilterRail = modalRoot.querySelector<HTMLElement>('[data-testid="trophy-filter-strip"]');
+    if (trophyFilterRail) {
+      const syncTrophyFilterFade = () => {
+        const maxX = Math.max(0, trophyFilterRail.scrollWidth - trophyFilterRail.clientWidth);
+        trophyFilterRail.dataset.canScrollLeft = trophyFilterRail.scrollLeft > 4 ? '1' : '0';
+        trophyFilterRail.dataset.canScrollRight = maxX > 4 && trophyFilterRail.scrollLeft < maxX - 4 ? '1' : '0';
+      };
+      syncTrophyFilterFade();
+      trophyFilterRail.addEventListener('scroll', syncTrophyFilterFade, { passive: true });
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(syncTrophyFilterFade);
+      }
+    }
+
     const scrollYEl = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
     if (scrollYEl && prevScrollY > 0) {
       scrollYEl.scrollTop = prevScrollY;
@@ -2516,6 +2575,18 @@ export function renderParlorFolioModal(
         dailySubTab = nextTab;
         void ctx.audioEngine.play('ui_click');
         render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-trophy-filter]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const nextFilter = (b.dataset.trophyFilter || 'all') as GameId | 'all' | 'club';
+        if (nextFilter === trophyFilter) return;
+        trophyFilter = nextFilter;
+        void ctx.audioEngine.play('ui_click');
+        render();
+        const tScroll = modalRoot.querySelector<HTMLElement>('.trophy-hairline-scroll');
+        if (tScroll) tScroll.scrollTop = 0;
       });
     });
 
@@ -2659,6 +2730,10 @@ export function renderParlorFolioModal(
       });
     });
 
+    // [BUG-041] Predictable Multi-Seat Rivals Selection:
+    // - NEVER evicts your chosen Seat 1 (Lead Rival) when adding an unseated rival to a 3P/4P table!
+    // - NEVER unexpectedly resurrects Hank from fallbackOrder[0] when tapping an already-seated rival!
+    // - Tapping an unseated rival fills/cycles non-lead seats (Seat 3 -> Seat 2); tapping a seated non-lead promotes them to Seat 1 (Lead)!
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-toggle-partner]').forEach((b) => {
       b.addEventListener('click', () => {
         const pid = b.dataset.togglePartner as MascotId;
@@ -2669,7 +2744,7 @@ export function renderParlorFolioModal(
           if (!fullLineup.includes(m)) fullLineup.push(m);
           if (fullLineup.length >= 3) break;
         }
-        let activePrefix = fullLineup.slice(0, needed);
+        const activePrefix = fullLineup.slice(0, needed);
         const standbyTail = fullLineup.slice(needed);
 
         if (needed === 1) {
@@ -2680,22 +2755,25 @@ export function renderParlorFolioModal(
           }
           ctx.onUpdateConfig({ opponents: nextLineup });
         } else {
-          if (activePrefix.includes(pid)) {
-            if (activePrefix.length > 1) {
-              activePrefix = activePrefix.filter((x) => x !== pid);
-              for (const m of [...standbyTail, ...fallbackOrder]) {
-                if (m !== pid && !activePrefix.includes(m)) {
-                  activePrefix.push(m);
-                  if (activePrefix.length === needed) break;
-                }
-              }
-            }
+          const existingIdx = activePrefix.indexOf(pid);
+          if (existingIdx > 0) {
+            // Promote tapped seated rival cleanly to Lead Seat 1 (preserving all chosen tablemates!)
+            const prevLead = activePrefix[0];
+            activePrefix[0] = pid;
+            activePrefix[existingIdx] = prevLead;
+          } else if (existingIdx === 0) {
+            // Tapping Lead Seat 1 rotates Seat 2 -> Lead and shifts prior Lead to last seat (zero Hank hijack!)
+            const shifted = activePrefix.shift()!;
+            activePrefix.push(shifted);
           } else {
-            activePrefix.push(pid);
-            while (activePrefix.length > needed) {
-              const rotatedOut = activePrefix.shift()!;
-              standbyTail.unshift(rotatedOut);
+            // Unseated rival: replace current non-lead slot (starts at last seat, NEVER kicks out Lead Seat 1!)
+            const slotIdx = Math.max(1, Math.min(needed - 1, nextNonLeadSlot));
+            const replaced = activePrefix[slotIdx];
+            activePrefix[slotIdx] = pid;
+            if (replaced && !standbyTail.includes(replaced)) {
+              standbyTail.unshift(replaced);
             }
+            nextNonLeadSlot = slotIdx <= 1 ? needed - 1 : slotIdx - 1;
           }
           const nextLineup: MascotId[] = [...activePrefix];
           for (const m of [...standbyTail, ...fallbackOrder]) {
@@ -2704,6 +2782,7 @@ export function renderParlorFolioModal(
           }
           ctx.onUpdateConfig({ opponents: nextLineup });
         }
+        void ctx.audioEngine.play('ui_click');
         render();
       });
     });
@@ -3035,10 +3114,15 @@ export function renderPostHandParchmentLedger(
               ${summary.standings
                 .map((row) => {
                   const deltaLower = (row.deltaText ?? '').toLowerCase();
+                  const isLowScoreGame = /hearts|old maid/i.test(summary.gameTitle);
                   const isPenaltyDelta =
                     /caught|old maid|busted|lost/i.test(deltaLower) ||
-                    (/hearts|old maid/i.test(summary.gameTitle) && /\+[1-9]/.test(deltaLower));
-                  const isCleanDelta = !isPenaltyDelta && /safe|clean|^\+?0\b|-\d+/.test(deltaLower);
+                    (isLowScoreGame && /\+[1-9]/.test(deltaLower));
+                  // [BUG-039] NEVER style "0 Gins" / "0 books" in celebratory mint-green!
+                  const isCleanDelta =
+                    !isPenaltyDelta &&
+                    (/\b(?:safe|clean)\b|-\d+/i.test(deltaLower) ||
+                      (isLowScoreGame && /(?:^|\s|\()\+?0(?:\s+hand|\s+pts|\)|$)/i.test(deltaLower)));
                   const deltaCls = isPenaltyDelta ? 'is-penalty' : isCleanDelta ? 'is-clean' : '';
                   return `
                     <div class="showdown-standing-row ${row.isWinner ? 'is-winner' : ''} ${isPenaltyDelta ? 'is-loser' : ''}">

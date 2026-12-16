@@ -828,10 +828,10 @@ function createPullmanLivingGeometry(): THREE.BufferGeometry {
 function createVelvetClubLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
-  // Living cross-fading flickering tabletop crystal votive candle-lamp flame at Portrait-safe RIGHT corner (+0.266, 0.056, -0.260)
-  const vx = 0.266;
+  // Living cross-fading flickering tabletop crystal votive candle-lamp flame at Portrait-safe RIGHT corner (+0.218, 0.056, -0.202)
+  const vx = 0.218;
   const vy = 0.056;
-  const vz = -0.260;
+  const vz = -0.202;
   for (let qi = 0; qi < 2; qi += 1) {
     appendSubdividedPatch(b, {
       x0: vx - 0.022,
@@ -849,14 +849,14 @@ function createVelvetClubLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // Warm smoky-amber jazz-lounge candle air motes drifting gently above the Portrait-safe crystal votive (+0.266, 0.12..0.30, -0.260) (+0 draw calls!)
+  // Warm smoky-amber jazz-lounge candle air motes drifting gently above the Portrait-safe crystal votive (+0.218, 0.12..0.30, -0.202) (+0 draw calls!)
   const velvetMotes: Array<[number, number, number, number]> = [
-    [0.24, 0.15, -0.24, 0.18],
-    [0.31, 0.21, -0.22, 1.42],
-    [0.19, 0.14, -0.20, 2.66],
-    [0.33, 0.25, -0.27, 3.88],
-    [0.26, 0.29, -0.25, 4.95],
-    [0.21, 0.20, -0.28, 5.82],
+    [0.19, 0.15, -0.18, 0.18],
+    [0.26, 0.21, -0.17, 1.42],
+    [0.15, 0.14, -0.15, 2.66],
+    [0.28, 0.25, -0.21, 3.88],
+    [0.21, 0.29, -0.20, 4.95],
+    [0.17, 0.20, -0.22, 5.82],
   ];
   for (const [mx, my, mz, mph] of velvetMotes) {
     const r = 0.0082;

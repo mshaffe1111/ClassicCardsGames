@@ -27,14 +27,161 @@ import {
 
 export type BlackjackBasicStrategyAction = 'HIT' | 'STAND' | 'DOUBLE' | 'SPLIT' | 'SURRENDER';
 
+export type BlackjackTablemateBanterTrigger =
+  | 'blackjack_bold_double'
+  | 'blackjack_split_action'
+  | 'blackjack_table_bust';
+
 export interface BlackjackTablemateDecision {
   action: BlackjackAction;
   basicStrategyAction: BlackjackBasicStrategyAction;
   deviatedForPersonality: boolean;
   label: string;
   reason: string;
+  /** Crisp <=52-char species-voiced casino tablemate quip derived strictly from public state. */
+  quip: string;
+  /** Optional ParlorBanterEngine trigger hook when the move is high-drama (Double / Split). */
+  banterTrigger?: BlackjackTablemateBanterTrigger;
   timing: HumanTimingDecisionSpec;
   reactionMood: BlackjackReactionMood;
+}
+
+type BlackjackQuipBucket =
+  | 'double'
+  | 'split'
+  | 'surrender'
+  | 'bold_hit'
+  | 'cautious_stand'
+  | 'strong_stand'
+  | 'routine_hit';
+
+const BLACKJACK_TABLEMATE_QUIPS: Readonly<
+  Record<MascotId, Readonly<Record<BlackjackQuipBucket, readonly [string, string]>>>
+> = {
+  mochi: {
+    double: ['Doubling down—ain’t backing off now.', 'Twice the clay on one card. Deal it.'],
+    split: ['Splitting ’em clean—two live shots.', 'Two hands beat one cramped pair.'],
+    surrender: ['Half back beats busting blind.', 'Taking half and walking away clean.'],
+    bold_hit: ['Hitting hard—ain’t sitting scared.', 'Give me one low card, dealer.'],
+    cautious_stand: ['Standing pat. Make the house draw.', 'Not budging—let the dealer sweat.'],
+    strong_stand: ['Solid hand. Staying right here.', 'Good enough—try topping that, house.'],
+    routine_hit: ['Hit me straight off the shoe.', 'One more card—keep ’em coming.'],
+  },
+  barnaby: {
+    double: ['Double down! Live a little!', 'Twice the chips—bring me a ten!'],
+    split: ['Splitting ’em! Twice the thrills!', 'Two hands, double the jackpot!'],
+    surrender: ['Oof—saving half for the next rush!', 'Bailing out—don’t judge me!'],
+    bold_hit: ['Hitting on pure gut! Send a five!', 'Scared money never wins—hit me!'],
+    cautious_stand: ['Staying put—hope the dealer cooks!', 'Holding tight—fingers crossed!'],
+    strong_stand: ['Oh yeah! Standing proud right here!', 'Not touching a hair on this hand!'],
+    routine_hit: ['Hit me! Feeling lucky off this shoe!', 'One more card—let’s climb!'],
+  },
+  vesper: {
+    double: ['Doubling right into the dealer’s flaw.', 'Twice the wager—surgical timing.'],
+    split: ['Splitting neatly into two clean traps.', 'Divide and conquer the shoe.'],
+    surrender: ['Salvaging half. Far more dignified.', 'Folding early—I prefer better odds.'],
+    bold_hit: ['Aggressive draw—worth the edge.', 'One crisp card, please.'],
+    cautious_stand: ['Standing quietly. Let the house stumble.', 'Patience beats busting every time.'],
+    strong_stand: ['Elegant total. Try matching it.', 'Standing pat—barely broke a sweat.'],
+    routine_hit: ['Another card, if you please.', 'Hit—still plenty of runway.'],
+  },
+  pip: {
+    double: ['Doubling up for the big score!', 'Twice the stack—drop a King here!'],
+    split: ['Splitting the haul into two hands!', 'Two stacks mean twice the face cards!'],
+    surrender: ['Grabbing half my chips and bolting!', 'Retreat with half—smarter heist!'],
+    bold_hit: ['Going for broke—toss me a low one!', 'No backing down—hit me fast!'],
+    cautious_stand: ['Guarding this stack—your move, house!', 'Standing tight—don’t push luck!'],
+    strong_stand: ['Vault locked! Beat THAT, dealer!', 'Gorgeous hand—hands off!'],
+    routine_hit: ['Hit me—digging for a face card!', 'One more off the top!'],
+  },
+  aldous: {
+    double: ['Rare double from me—odds demanded it.', 'Calculated double. Bring a paint.'],
+    split: ['Textbook split—protecting the edge.', 'Measured split. Play both calm.'],
+    surrender: ['Half my stack beats zero. Smart bail.', 'Sensible surrender—live for next hand.'],
+    bold_hit: ['Chart says hit, even if it stings.', 'Deep breath—one card off the shoe.'],
+    cautious_stand: ['Standing tight. Let the house bust.', 'Zero need to chase a bad draw.'],
+    strong_stand: ['Lovely total—standing pat.', 'Quiet, steady, and hard to beat.'],
+    routine_hit: ['One careful card, please.', 'Hit slowly—room to improve.'],
+  },
+  bramwell: {
+    double: ['Textbook double against that upcard.', 'Maximum EV spot. One card, please.'],
+    split: ['Splitting for exact mathematical edge.', 'Optimal Vegas split right on cue.'],
+    surrender: ['Late surrender saves half a unit here.', 'Negative EV to fight—surrendering.'],
+    bold_hit: ['Standing loses more long-term. Hit.', 'Math demands the hit on stiff total.'],
+    cautious_stand: ['Standing—dealer holds the bust risk.', 'Holding pat against a weak upcard.'],
+    strong_stand: ['Strong total. Standing cleanly.', 'Locked in—no card improves this.'],
+    routine_hit: ['Hit—building toward nineteen.', 'One more off the shoe, please.'],
+  },
+  rocco: {
+    double: ['Double down! Sweat one wild card!', 'Scared money never doubles—deal it!'],
+    split: ['Split ’em! Twice the hands, twice the noise!', 'Two stacks firing at once—go!'],
+    surrender: ['Tactical retreat—saving ammo for next!', 'Keeping half to cause trouble later!'],
+    bold_hit: ['Hitting hard 16 like a legend—hit me!', 'Zero brakes—slide a small one!'],
+    cautious_stand: ['Whoa, look at me standing responsible!', 'Letting the dealer blow up instead!'],
+    strong_stand: ['Boom! Standing pat—try beating THAT!', 'Locked and loaded—staying right here!'],
+    routine_hit: ['Hit me quick! Keep it rolling!', 'Deal another—let’s crank it up!'],
+  },
+  clover: {
+    double: ['Doubling down! Come on, face card!', 'Brave double—fingers crossed!'],
+    split: ['Splitting ’em! Double the fun!', 'Two hands at once—wish me luck!'],
+    surrender: ['Aw, taking half back—play it safe!', 'Saving half my stack for next hand!'],
+    bold_hit: ['Deep breath—going for the hit!', 'Hope a tiny card’s sitting on top!'],
+    cautious_stand: ['Staying right here—good luck, table!', 'Standing pat—rooting for a bust!'],
+    strong_stand: ['Ooh, love this hand! Standing!', 'Awesome total—not moving an inch!'],
+    routine_hit: ['Hit me please! Let’s see what’s next!', 'One more card—this is fun!'],
+  },
+  peacock: {
+    double: ['Doubling with style—watch closely!', 'Twice the stakes for twice the glory!'],
+    split: ['Two hands deserve double billing!', 'Splitting into a dazzling duet!'],
+    surrender: ['A graceful exit with half my chips.', 'Even stars skip an ugly scene.'],
+    bold_hit: ['Daring draw—hold your applause!', 'Courage under pressure—hit me!'],
+    cautious_stand: ['Poised and standing—let the house sweat.', 'Restraint is its own art form.'],
+    strong_stand: ['Magnificent total! Curtain closed!', 'Perfection needs no further cards!'],
+    routine_hit: ['Another card—build the suspense!', 'Hit me cleanly, dealer!'],
+  },
+  chameleon: {
+    double: ['Doubling while the edge is warm.', 'Calculated double—one card decides.'],
+    split: ['Splitting cleanly to double the angle.', 'Two live lines beat one static pair.'],
+    surrender: ['Cutting losses at fifty percent. Clean.', 'Bad angle—surrendering immediately.'],
+    bold_hit: ['Thin spot—taking the sharper draw.', 'Hit—playing the odds, not the fear.'],
+    cautious_stand: ['Standing quiet. Dealer carries the risk.', 'Patience—waiting for the house error.'],
+    strong_stand: ['Clean total. Standing without a tell.', 'Locked in—your turn, dealer.'],
+    routine_hit: ['Hit—adjusting to the upcard.', 'One more card off the shoe.'],
+  },
+};
+
+/**
+ * Generates a crisp <=52-char species-voiced casino tablemate quip strictly from public hand/upcard data.
+ */
+export function buildBlackjackTablemateQuip(
+  mascotId: MascotId,
+  chosen: BlackjackBasicStrategyAction,
+  hand: Pick<BlackjackSplitHandTelemetry, 'total' | 'isSoft'>,
+  dealerUpcardRank: Rank,
+  deviatedForPersonality: boolean,
+  seed = 0,
+): string {
+  const d = toDealerValue(dealerUpcardRank);
+  let bucket: BlackjackQuipBucket;
+  if (chosen === 'DOUBLE') {
+    bucket = 'double';
+  } else if (chosen === 'SPLIT') {
+    bucket = 'split';
+  } else if (chosen === 'SURRENDER') {
+    bucket = 'surrender';
+  } else if (chosen === 'STAND') {
+    bucket = hand.total >= 18 ? 'strong_stand' : 'cautious_stand';
+  } else {
+    // HIT
+    bucket =
+      deviatedForPersonality || (!hand.isSoft && hand.total >= 15) || (!hand.isSoft && hand.total === 12 && d >= 4 && d <= 6)
+        ? 'bold_hit'
+        : 'routine_hit';
+  }
+  const bank = BLACKJACK_TABLEMATE_QUIPS[mascotId] ?? BLACKJACK_TABLEMATE_QUIPS.mochi;
+  const pool = bank[bucket];
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pool.length;
+  return pool[idx] ?? pool[0];
 }
 
 // ============================================================================
@@ -511,6 +658,20 @@ export function chooseBlackjackTablemateAction(
   const action: BlackjackAction = { type: chosen, actorId: view.seatId };
   const label = formatDecisionLabel(chosen, hand);
   const reactionMood = computeDecisionMood(hand, upcard.rank, chosen, view.mascotId);
+  const quip = buildBlackjackTablemateQuip(
+    view.mascotId,
+    chosen,
+    hand,
+    upcard.rank,
+    deviatedForPersonality,
+    hashPublicViewSeed(view),
+  );
+  const banterTrigger: BlackjackTablemateBanterTrigger | undefined =
+    chosen === 'DOUBLE'
+      ? 'blackjack_bold_double'
+      : chosen === 'SPLIT'
+        ? 'blackjack_split_action'
+        : undefined;
 
   return {
     action,
@@ -518,6 +679,8 @@ export function chooseBlackjackTablemateAction(
     deviatedForPersonality,
     label,
     reason,
+    quip,
+    ...(banterTrigger ? { banterTrigger } : {}),
     timing,
     reactionMood,
   };

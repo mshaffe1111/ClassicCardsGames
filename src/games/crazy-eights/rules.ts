@@ -647,13 +647,17 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
     };
   }
   if (act.type === 'DRAW') {
+    const isUnlimitedDraw =
+      state.config.drawLimit !== undefined
+        ? state.config.drawLimit === 'unlimited'
+        : state.config.mode === 'classic';
     return {
       reason:
         state.pendingDrawCount > 0
           ? `No 2 to deflect — tap the Stock Pile to draw ${state.pendingDrawCount} cards.`
-          : state.config.mode === 'classic'
+          : isUnlimitedDraw
             ? `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw until you find a playable card.`
-            : `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw.`,
+            : `No matching ${getSuitSymbol(state.activeSuit)} or rank — tap the Stock Pile to draw 1 card (auto-passes if unplayable).`,
     };
   }
   if (act.type === 'PLAY_CARD') {

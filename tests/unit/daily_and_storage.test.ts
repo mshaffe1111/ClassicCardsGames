@@ -10,8 +10,10 @@ import { getCurrentBuildId } from '../../src/pwa/updater';
 import {
   START_SCREEN_BLADES,
   START_SCREEN_CARD_ATLAS_URL,
+  getWarmDeckThumbCacheSize,
   renderStartCardAtlasMarkup,
   renderStartScreenHub,
+  warmDeckThumbsInBackground,
 } from '../../src/ui/StartScreenHub';
 import { renderParlorFolioModal } from '../../src/ui/ParlorFolios';
 import {
@@ -1041,6 +1043,12 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         isJukeboxPlaying: () => false,
         getCurrentTrackTitle: () => 'Sunlit Porch Fingerstyle',
         getVolumeSnapshot: () => ({ music: 0.55, ambience: 0.45, sfx: 0.85, muted: false }),
+        getSnapshot: () => ({
+          settings: save.audio,
+          currentTrack: MUSIC_TRACKS[0],
+          isMusicPaused: false,
+          isMasterMuted: false,
+        }),
       } as never;
 
       renderPregameSetupModal(modalRoot, {
@@ -1126,6 +1134,109 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="start-daily-btn"]')!.click();
       expect(dealtDaily?.gameId).toBe(todaySpec.gameId);
       expect(dealtDaily?.isDailyChallenge).toBe(true);
+    } finally {
+      modalRoot.remove();
+    }
+  });
+
+  it('implements Wave 2 craft: Trophy 1-tap game filters, [BUG-041] Rivals 4P Lead-preserving swaps, and Inline Record Deck', () => {
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(modalRoot);
+    try {
+      const save = createDefaultSaveState();
+      let cfg: {
+        gameId: 'hearts';
+        variantId: 'classic';
+        playerCount: 4;
+        opponents: Array<'barnaby' | 'vesper' | 'mochi' | 'rocco' | 'peacock' | 'bramwell'>;
+        difficulty: 'club';
+        targetMode: 'standard';
+        worldId: 'pullman_express';
+        deckId: 'vegas_jumbo_1974';
+        jumboIndex: true;
+        autoPond: true;
+      } = {
+        gameId: 'hearts',
+        variantId: 'classic',
+        playerCount: 4,
+        opponents: ['barnaby', 'vesper', 'rocco'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        worldId: 'pullman_express',
+        deckId: 'vegas_jumbo_1974',
+        jumboIndex: true,
+        autoPond: true,
+      };
+      const stubAudio = {
+        play: vi.fn(),
+        isJukeboxPlaying: () => false,
+        getCurrentTrackTitle: () => 'Sunlit Porch Fingerstyle',
+        getVolumeSnapshot: () => ({ music: 0.55, ambience: 0.45, sfx: 0.85, muted: false }),
+        getSnapshot: () => ({
+          settings: save.audio,
+          currentTrack: MUSIC_TRACKS[0],
+          isMusicPaused: false,
+          isMasterMuted: false,
+        }),
+      } as never;
+      const baseCtx = {
+        getConfig: () => cfg,
+        getSave: () => save,
+        audioEngine: stubAudio,
+        onUpdateConfig: (patch: Partial<typeof cfg>) => {
+          cfg = { ...cfg, ...patch };
+        },
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      };
+
+      // 1. Trophy Cabinet 1-tap Game Filters (24 total -> 3 per classic game -> 6 Club)
+      renderParlorFolioModal(modalRoot, 'trophies', baseCtx);
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(24);
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-hearts"]')!.click();
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(3);
+      expect(modalRoot.textContent).toContain('Collector Trophies · Hearts');
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-club"]')!.click();
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(6);
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-all"]')!.click();
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(24);
+
+      // 2. [BUG-041] Rivals 4P seating NEVER evicts Lead Rival Seat 1 or silently resurrects Hank ('mochi')!
+      renderParlorFolioModal(modalRoot, 'partners', baseCtx);
+      // Initially [barnaby (Lead), vesper, rocco]. Tap unseated Hector ('bramwell') -> replaces Seat 3, keeps barnaby as Lead!
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="partner-card-bramwell"]')!.click();
+      expect(cfg.opponents[0]).toBe('barnaby');
+      expect(cfg.opponents.slice(0, 3)).toContain('bramwell');
+      expect(cfg.opponents.slice(0, 3)).not.toContain('mochi');
+      // Tap seated non-lead Hector ('bramwell') -> promotes Hector cleanly to Lead Seat 1 without displacing tablemates!
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="partner-card-bramwell"]')!.click();
+      expect(cfg.opponents[0]).toBe('bramwell');
+      expect(cfg.opponents.slice(0, 3)).toContain('barnaby');
+      expect(cfg.opponents.slice(0, 3)).not.toContain('mochi');
+
+      // 3. Inline Record Deck preserves Now Playing SR contract + paired transport header + 3-slot toggle bar
+      renderParlorFolioModal(modalRoot, 'audio', baseCtx);
+      expect(modalRoot.querySelector('.hairline-jukebox-head')).not.toBeNull();
+      expect(modalRoot.querySelector('[data-testid="jukebox-now-playing"]')?.textContent).toContain(
+        `Now Playing: Record 1 of ${MUSIC_TRACKS.length} — ${MUSIC_TRACKS[0].title}`,
+      );
+      expect(modalRoot.querySelectorAll('.hairline-jukebox-toggles button')).toHaveLength(3);
+
+      // 4. [BUG-051] Background deck thumbnail cache pre-warms & retains all 10 collector decks (tuck + back + atlas_52_hd)
+      warmDeckThumbsInBackground(true);
+      expect(getWarmDeckThumbCacheSize()).toBeGreaterThanOrEqual(30);
+
+      // 5. [BUG-055b] Hearts Launch Plaque updates live hint when `Q♠ Breaks: On` is toggled
+      cfg = { ...cfg, gameId: 'hearts', variantId: 'classic' };
+      save.profile.houseRules = { ...save.profile.houseRules, heartsQueenBreaks: true };
+      renderParlorFolioModal(modalRoot, 'games_setup', baseCtx);
+      expect(modalRoot.querySelector('[data-testid="folio-variant-hint"]')?.textContent).toContain(
+        'Q♠ also breaks Hearts',
+      );
     } finally {
       modalRoot.remove();
     }

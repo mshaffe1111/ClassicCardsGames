@@ -23,6 +23,7 @@ import type {
   GoFishAction,
   GoFishConfig,
   HandHistoryEvent,
+  MascotId,
   Meld,
   PlayerState,
   RackTell,
@@ -78,6 +79,75 @@ export function sortCards(cards: Card[]): Card[] {
     if (a.rank !== b.rank) return a.rank - b.rank;
     return SUIT_ORDER[a.suit] - SUIT_ORDER[b.suit];
   });
+}
+
+const GO_FISH_MASCOT_ASK_TEMPLATES: Readonly<Record<MascotId, readonly [string, string, string]>> = {
+  mochi: [
+    'Hand over your {rankPlural}. Don’t stall.',
+    'Got {rankPlural}? I’ve got all evening.',
+    'Cough up those {rankPlural}, pal.',
+  ],
+  barnaby: [
+    'My gut says you’re hiding {rankPlural}!',
+    'Bet my last donut you hold {rankPlural}!',
+    'Quit hiding {rankPlural}—slide ’em here!',
+  ],
+  vesper: [
+    'Don’t play coy—slide your {rankPlural}.',
+    'I clocked your {rankPlural} two turns ago.',
+    'Be a dear. Hand over your {rankPlural}.',
+  ],
+  pip: [
+    'Hand over {rankPlural}—don’t make me dig!',
+    'Hiding {rankPlural}? Fork ’em right over!',
+    'I spotted your {rankPlural}—cough ’em up!',
+  ],
+  aldous: [
+    'No rush—hand over your {rankPlural}.',
+    'Checking slowly: got any {rankPlural}?',
+    'Save us both time—pass your {rankPlural}.',
+  ],
+  bramwell: [
+    'You kept {rankPlural} earlier. Slide ’em.',
+    'My count says you hold {rankPlural}. True?',
+    'Two turns ago—{rankPlural}. Pass them now.',
+  ],
+  rocco: [
+    'Fork over your {rankPlural}—quit hoarding!',
+    'Got {rankPlural}? Drop ’em before I riot!',
+    'Pass {rankPlural} and nobody gets burned!',
+  ],
+  clover: [
+    'Ooh, got any {rankPlural}?! Please?!',
+    'Fingers crossed—got any {rankPlural}?',
+    'Hey pal! Sitting on any {rankPlural}?',
+  ],
+  peacock: [
+    'Surrender your {rankPlural}, darling!',
+    'Be gracious—present your {rankPlural}!',
+    'Cue the drama: pass your {rankPlural}!',
+  ],
+  chameleon: [
+    'Your thumb twitched on {rankPlural}. Pass.',
+    'Funny—I’d swear you hold {rankPlural}.',
+    'Drop {rankPlural} out of your blind spot.',
+  ],
+};
+
+export function buildGoFishMascotAskHeadline(
+  mascotId: MascotId | undefined,
+  rankPlural: string,
+  callHook: boolean,
+  seed = 0,
+): string {
+  const pool = mascotId ? GO_FISH_MASCOT_ASK_TEMPLATES[mascotId] : undefined;
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % (pool?.length ?? 1);
+  const raw = pool?.[idx] ?? 'Got any {rankPlural}?';
+  const filled = raw.replace(/\{rankPlural\}/g, rankPlural);
+  if (callHook) {
+    return `HOOK ×2! ${filled}`;
+  }
+  return filled;
 }
 
 export function createStandardDeck(): Card[] {
@@ -1506,7 +1576,12 @@ export function applyGoFishAction(
     };
     state.bannerTone = callHook ? 'hook' : 'warning';
     state.bannerActor = activePlayer.name;
-    state.bannerHeadline = `Got any ${rankPlural}?`;
+    state.bannerHeadline = buildGoFishMascotAskHeadline(
+      activePlayer.mascotId,
+      rankPlural,
+      callHook,
+      state.turnNumber + state.history.length + action.rank,
+    );
     state.bannerDetail =
       matching.length > 0
         ? `Tap or flick your lifted ${rankPlural} (${matching.length}) to hand them over!`

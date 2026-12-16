@@ -9193,7 +9193,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       const recVis = realState.getVisualState();
       expect(recVis.warVisualState?.recycledWonPilePlayerIds).toContain('human');
       expect(recVis.warVisualState?.lastRoundWasWar).toBe(false);
-      expect(recVis.warVisualState?.recommendedCollectHoldMs).toBe(850);
+      expect(recVis.warVisualState?.recommendedCollectHoldMs).toBe(1050);
       expect(realState.collectWarPotToWonPile()).toBe(true);
       expect(realState.getVisualState().centerCards.length).toBe(0);
 

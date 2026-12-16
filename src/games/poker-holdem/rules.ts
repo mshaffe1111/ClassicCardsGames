@@ -1418,48 +1418,446 @@ function resetStreetBettingCounters(state: PokerState): void {
   state.consecutiveAiActions = 0;
 }
 
+interface PokerConfessionVoicePool {
+  fooled: readonly [string, string];
+  caught: readonly [string, string];
+}
+
+const POKER_CONFESSION_BANKS: Readonly<
+  Record<MascotId, Readonly<Record<PokerBluffConfessionKind, PokerConfessionVoicePool>>>
+> = {
+  mochi: {
+    river_bluff: {
+      fooled: [
+        'Nothing behind that shove—pure grit won it.',
+        'Sold you seven-high at full price. Ain’t sorry.',
+      ],
+      caught: [
+        'Fair catch—tried bullying you with empty air.',
+        'Called my bluff straight up. Respect the nerve.',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Stuck my heels in and caught your river air.',
+        'Didn’t buy that story for half a second.',
+      ],
+      caught: [
+        'Ice-cold call—you weren’t budging either.',
+        'Walked straight into a stone-cold call there.',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Two cannons colliding—no folding that river.',
+        'Tough cooler. Nobody lays down a monster there.',
+      ],
+      caught: [
+        'Ran my best hand all night straight into yours.',
+        'Brutal deck—even stubborn can’t beat that.',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Sat quiet on the flop and let you drive right in.',
+        'Checked twice, cashed heavy—textbook ambush.',
+      ],
+      caught: [
+        'Hid a monster and you still smelled smoke early.',
+        'Slow-played it cute and let you slip the hook.',
+      ],
+    },
+  },
+  barnaby: {
+    river_bluff: {
+      fooled: [
+        'Haha! Had literally nothing on that river!',
+        'Pure gut shove—can’t believe you folded that!',
+      ],
+      caught: [
+        'Busted! Fired total air—worth a shot though!',
+        'Aw man, caught me red-handed with junk!',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'My gut yelled CALL and nailed your air!',
+        'Never folding a pair when I’m this curious!',
+      ],
+      caught: [
+        'Whoa, you actually called me down light?!',
+        'Sharp sniff—thought my big bet scared you!',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Two monster hands crashing head-on! Wild!',
+        'What a wreck of a river—deal another!',
+      ],
+      caught: [
+        'Flopped gold and STILL ran right into yours!',
+        'Brutal cooler! Needed a seat belt for that!',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Checked calm for once and sprang a huge trap!',
+        'Haha, didn’t think I could play quiet, huh?!',
+      ],
+      caught: [
+        'Tried playing sneaky and you slipped clean out!',
+        'Slow-played a monster and got zero action!',
+      ],
+    },
+  },
+  vesper: {
+    river_bluff: {
+      fooled: [
+        'Sold you empty air at luxury prices.',
+        'Pure river fiction—and you bought every word.',
+      ],
+      caught: [
+        'Sharp call. You saw past a very pretty bluff.',
+        'Caught me firing air. Credit where due.',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Your river story had three glaring plot holes.',
+        'Called light—never bluff someone watching.',
+      ],
+      caught: [
+        'Annoyingly brave call. You read the air clean.',
+        'Picked off my river line—won’t happen twice.',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Cruel deck tonight—even I almost felt sorry.',
+        'Two monsters on one river. Pure theater.',
+      ],
+      caught: [
+        'Unavoidable cooler. The deck picked favorites.',
+        'Ran a work of art straight into a wrecking ball.',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Kept quiet on the flop and sprung it on cue.',
+        'Let you build my pot for me. How generous.',
+      ],
+      caught: [
+        'Laid a velvet trap and you stepped right over.',
+        'Too subtle for my own good—you escaped clean.',
+      ],
+    },
+  },
+  pip: {
+    river_bluff: {
+      fooled: [
+        'Robbed the whole pot with total river air!',
+        'Cleanest zero-card heist of the evening!',
+      ],
+      caught: [
+        'Hey! You caught my river heist red-handed!',
+        'Busted! Worth trying to swipe that pot though!',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Nobody pulls a river heist on a thief!',
+        'Sniffed out empty air and kept the loot!',
+      ],
+      caught: [
+        'You called me with THAT?! Unbelievable!',
+        'Sharp eyes—picked my bluff right out of air!',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Two royal monsters colliding on one board!',
+        'What a freak river—my vault just overflowed!',
+      ],
+      caught: [
+        'My priceless hand crushed by a bigger one?!',
+        'Brutal cooler—the deck just robbed me blind!',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Kept my treasure hidden till the final street!',
+        'Played quiet early, then swiped the whole pile!',
+      ],
+      caught: [
+        'Sat on a giant hand and you bolted early!',
+        'Tried setting a quiet trap and missed the loot!',
+      ],
+    },
+  },
+  aldous: {
+    river_bluff: {
+      fooled: [
+        'Even a tight rock bluffs once a decade.',
+        'Reputation did ninety percent of the work.',
+      ],
+      caught: [
+        'First bluff all night and you caught it cold.',
+        'Back to tight poker—that river air cost me.',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Your bet felt rushed—patience called clean.',
+        'Waited all orbit for you to overplay air.',
+      ],
+      caught: [
+        'Calm hero call. Hard to get air past you.',
+        'You stayed patient longer than I expected.',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'No escaping a river cooler like that one.',
+        'Two strong hands—tip your cap to the deck.',
+      ],
+      caught: [
+        'Nothing I could fold there. Brutal board.',
+        'Even maximum caution runs into a cooler once.',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Sat still as stone and let the trap shut.',
+        'No rush on the flop—paid off in full.',
+      ],
+      caught: [
+        'Played too cautious and let you escape free.',
+        'Slow-played the nuts and scared nobody in.',
+      ],
+    },
+  },
+  bramwell: {
+    river_bluff: {
+      fooled: [
+        'Held the exact blockers—easy river shove.',
+        'Bluff math worked straight to the decimal.',
+      ],
+      caught: [
+        'Your range wasn’t supposed to call that. Well done.',
+        'Blocker bluff picked off—recalibrating notes.',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Counted every combo—too much air left.',
+        'Your sizing didn’t match value. Easy call.',
+      ],
+      caught: [
+        'Excellent deduction—you nailed my bluff ratio.',
+        'You beat the math on that call. Hats off.',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Top of both ranges colliding—pure variance.',
+        'Zero mistakes from either seat. Brutal board.',
+      ],
+      caught: [
+        'Textbook line straight into a cold deck.',
+        'Once-a-night cooler—nothing to change there.',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Under-repped the flop to maximize river EV.',
+        'Protected my checking range and cashed big.',
+      ],
+      caught: [
+        'Checked the monster and you read the trap.',
+        'Too clever on the turn—you escaped cleanly.',
+      ],
+    },
+  },
+  rocco: {
+    river_bluff: {
+      fooled: [
+        'Total air on the river—fooled you clean!',
+        'Shoved nothing and walked off with the pot!',
+      ],
+      caught: [
+        'Busted! You picked off my wild river bluff!',
+        'Caught me red-handed—still laughing though!',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Called your bluff with pure reckless nerve!',
+        'Can’t fool a chaos merchant on the river!',
+      ],
+      caught: [
+        'Whoa, you actually called?! Zero fear!',
+        'Ice-cold hero call—wrecked my whole stunt!',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Two monsters just blew up the entire felt!',
+        'Absolute demolition derby on that river!',
+      ],
+      caught: [
+        'Ran a nuke straight into a bigger nuke!!',
+        'Brutal cooler—deal the next one faster!',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Pretended to behave for two whole streets!',
+        'Snuck a monster past you—best ambush yet!',
+      ],
+      caught: [
+        'Tried playing sneaky and you dodged clean!',
+        'My quiet act didn’t fool you one bit!',
+      ],
+    },
+  },
+  clover: {
+    river_bluff: {
+      fooled: [
+        'Wait—my bluff worked?! Sorry, had total air!',
+        'Can’t believe I kept a straight face there!',
+      ],
+      caught: [
+        'Haha, totally busted! My ears gave it away!',
+        'Fair call—I am genuinely awful at bluffing!',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Whoa, lucky call! Almost folded that pair!',
+        'Yay! Actually caught a bluff for once!',
+      ],
+      caught: [
+        'Amazing call! You saw right through me!',
+        'Haha, zero chance hiding air from you!',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Whoa—two mega hands at the exact same time!',
+        'What a wild river clash! Good game!',
+      ],
+      caught: [
+        'Aw man, thought mine was unbeatable! Nice hand!',
+        'Brutal cooler—still the coolest pot all night!',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Held my breath on the flop and it worked!',
+        'Sorry for sneaking that monster past you!',
+      ],
+      caught: [
+        'Tried being mysterious and you escaped clean!',
+        'Guess my happy tail tipped the trap early!',
+      ],
+    },
+  },
+  peacock: {
+    river_bluff: {
+      fooled: [
+        'Pure theater—nothing behind that river shove!',
+        'Give me the trophy for that river bluff!',
+      ],
+      caught: [
+        'Tough critic! You called my finest fiction!',
+        'Caught me improvising on opening night!',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Saw straight through that amateur river act!',
+        'Your bluff lacked conviction, darling!',
+      ],
+      caught: [
+        'Bravo! A brutally sharp hero call!',
+        'You ruined my grand bluff finale—respect!',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Pure opera! Two titans colliding on river!',
+        'Front-page drama—and I took the curtain call!',
+      ],
+      caught: [
+        'Tragic plot twist! My masterpiece upstaged!',
+        'What a cruel cooler—critics will weep!',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Saved the big reveal for the final curtain!',
+        'Act One quiet, Act Three standing ovation!',
+      ],
+      caught: [
+        'You walked out before my grand third-act trap!',
+        'Slow-played to perfection and you fled early!',
+      ],
+    },
+  },
+  chameleon: {
+    river_bluff: {
+      fooled: [
+        'You read the decoy, not the actual hand.',
+        'Blended river air straight into value sizing.',
+      ],
+      caught: [
+        'You caught the frequency shift. Well played.',
+        'Saw right through the disguise on that river.',
+      ],
+    },
+    hero_call: {
+      fooled: [
+        'Half-second pause gave your air away. Easy.',
+        'Called light—your rhythm didn’t match value.',
+      ],
+      caught: [
+        'Uncanny call—you mirrored my timing clean.',
+        'Picked off my bluff line. Adjusting already.',
+      ],
+    },
+    cooler: {
+      fooled: [
+        'Zero tells could dodge a board like that.',
+        'Two top hands meeting in the dark. Mine won.',
+      ],
+      caught: [
+        'Even sharp eyes can’t sidestep that cooler.',
+        'Pure deck collision—nothing to adjust there.',
+      ],
+    },
+    slowplay_trap: {
+      fooled: [
+        'Hid a monster in plain sight till the river.',
+        'You bet right into a silent ambush.',
+      ],
+      caught: [
+        'Set a quiet trap and you spotted the angle.',
+        'You stepped off the wire half a beat early.',
+      ],
+    },
+  },
+};
+
 export function buildConfessionLine(
   mascotId: MascotId,
   kind: PokerBluffConfessionKind,
   fooledHuman: boolean,
+  seed = 0,
 ): string {
-  const mascot = getMascotDef(mascotId);
-  const name = mascot.name;
-  let raw: string;
-  switch (kind) {
-    case 'river_bluff':
-      raw = fooledHuman
-        ? mascotId === 'peacock'
-          ? 'Pure theater — nothing behind that river shove!'
-          : mascotId === 'rocco'
-            ? 'Total air on the river — fooled you clean!'
-            : mascotId === 'vesper'
-              ? 'Pushed empty air on the river and took it down.'
-              : `${name} fired river air and got it through!`
-        : mascotId === 'barnaby'
-          ? 'Aw shucks, got caught red-handed firing river air!'
-          : mascotId === 'rocco'
-            ? 'Busted! You picked off my wild river bluff!'
-            : 'Sharp call — I had nothing behind that river bet.';
-      break;
-    case 'hero_call':
-      raw = fooledHuman
-        ? 'Smelled that bluff right away — easy hero call!'
-        : 'Ice-cold hero call — you picked off my bluff!';
-      break;
-    case 'cooler':
-      raw = fooledHuman
-        ? 'Brutal cooler — two monster hands colliding!'
-        : 'What a cooler — ran a monster right into yours!';
-      break;
-    case 'slowplay_trap':
-      raw = fooledHuman
-        ? mascotId === 'vesper'
-          ? 'Hid the claws early and sprung the trap on cue.'
-          : 'Played it quiet on the flop and sprung the trap!'
-        : 'Slow-played the monster, and you slipped out!';
-      break;
-  }
+  const bank = POKER_CONFESSION_BANKS[mascotId] ?? POKER_CONFESSION_BANKS.mochi;
+  const pool = fooledHuman ? bank[kind].fooled : bank[kind].caught;
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pool.length;
+  const raw = pool[idx] ?? pool[0];
   return clampMobileBanterText(raw, 'Big poker swing across the felt.');
 }
 
@@ -1573,7 +1971,7 @@ function buildPostHandXRay(
         street: 'river',
         kind: 'river_bluff',
         fooledHuman,
-        line: buildConfessionLine(seat.mascotId, 'river_bluff', fooledHuman),
+        line: buildConfessionLine(seat.mascotId, 'river_bluff', fooledHuman, state.handNumber + seat.seatIndex),
       });
     }
   }
@@ -1618,7 +2016,7 @@ function buildPostHandXRay(
             street: callEv.street,
             kind: 'hero_call',
             fooledHuman: false,
-            line: buildConfessionLine(aggSeat.mascotId, 'hero_call', false),
+            line: buildConfessionLine(aggSeat.mascotId, 'hero_call', false, state.handNumber + aggSeat.seatIndex),
           });
         }
       } else if (caller.mascotId) {
@@ -1639,7 +2037,7 @@ function buildPostHandXRay(
           street: callEv.street,
           kind: 'hero_call',
           fooledHuman,
-          line: buildConfessionLine(caller.mascotId, 'hero_call', fooledHuman),
+          line: buildConfessionLine(caller.mascotId, 'hero_call', fooledHuman, state.handNumber + caller.seatIndex),
         });
       }
     }
@@ -1679,7 +2077,7 @@ function buildPostHandXRay(
           street: 'showdown',
           kind: 'cooler',
           fooledHuman,
-          line: buildConfessionLine(speaker.mascotId, 'cooler', fooledHuman),
+          line: buildConfessionLine(speaker.mascotId, 'cooler', fooledHuman, state.handNumber + speaker.seatIndex),
         });
       }
     }
@@ -1738,7 +2136,7 @@ function buildPostHandXRay(
         street: springEvent?.street ?? passiveMonsterEvent.street,
         kind: 'slowplay_trap',
         fooledHuman,
-        line: buildConfessionLine(seat.mascotId, 'slowplay_trap', fooledHuman),
+        line: buildConfessionLine(seat.mascotId, 'slowplay_trap', fooledHuman, state.handNumber + seat.seatIndex),
       });
     }
   }

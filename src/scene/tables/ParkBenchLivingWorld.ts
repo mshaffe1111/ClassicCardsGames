@@ -828,8 +828,8 @@ export class ParkBenchLivingWorld {
     this.timeUniform.value = elapsedSec;
     const t = elapsedSec;
 
-    // 1. White Mute Swan gliding serenely & strictly level in open water under the center-right stone bridge arch!
-    const swanX = 0.66 + Math.sin(t * 0.16 + 0.15) * 0.12;
+    // 1. White Mute Swan gliding serenely & strictly level in open sunlit pond water to the right of North rival!
+    const swanX = 0.86 + Math.sin(t * 0.16 + 0.15) * 0.12;
     const swanVx = Math.cos(t * 0.16 + 0.15) * 0.12 * 0.16;
     const swanY = -0.92 + Math.sin(t * 0.32) * 0.008;
     this.swanPosUniform.value.set(swanX, swanY, -4.82);

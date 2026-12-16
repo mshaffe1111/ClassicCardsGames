@@ -3,7 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MultiGameController, type ClubTableConfig } from '../../src/games/MultiGameController';
-import { ClassicsApp } from '../../src/main';
+import {
+  buildBroadcastGameBug,
+  ClassicsApp,
+  shouldShowLiveBroadcastGameBug,
+} from '../../src/main';
 import { createBroadcastDirector } from '../../src/presentation';
 import { getFourColorSuitMode, loadSaveState, updateGameplayOptions } from '../../src/storage/saveStore';
 import {
@@ -1158,5 +1162,757 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(cycleHandSortSpy).toHaveBeenCalledTimes(1);
     expect(renderScreenSpy).toHaveBeenCalledTimes(1);
     expect(driveCpuSpy).not.toHaveBeenCalled();
+  });
+
+  it('16. [BUG-046] Portrait War `Burn 1/3 ▸` & Old Maid `Pluck #2 ▸` keep human ledger strictly above 44px CTA without chopping `"0 Wars"`', () => {
+    setViewport(390, 844);
+    const warCtrl = makeController('classic_war', { variantId: 'blitz_26', playerCount: 2 });
+    const warVis = warCtrl.getVisualState();
+    warVis.isHumanTurn = true;
+    warVis.coin.enabled = true;
+    warVis.coin.armed = true;
+    if (warVis.warVisualState) {
+      warVis.warVisualState = {
+        ...warVis.warVisualState,
+        awaitingBurnLay: true,
+        warStakesLaidCount: 0,
+        warRequiredBurnCount: 3,
+      };
+    }
+    warVis.warTieStage = {
+      active: true,
+      warDepth: 1,
+      stage: 'laying_burns',
+      stepIndex: 0,
+      warStakesLaidCount: 0,
+      warRequiredBurnCount: 3,
+      potSizeAtStake: 4,
+      tieRank: 11,
+      interactiveStepByStep: true,
+      chantLabel: 'Tap deck — Lay Burn 1/3',
+    };
+    warVis.scorepad.subtitle = 'Blitz 26 · Round 19/26';
+    if (warVis.tableTracker) warVis.tableTracker.buttonShortLabel = 'R19/26';
+    warVis.humanHud = { summaryLabel: 'You • 17 cards • 0 Wars' };
+
+    const warState = {
+      visual: warVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+    };
+    renderParlorTableChrome(host, warState, makeNoopCallbacks());
+    const warCta = host.querySelector<HTMLElement>('[data-testid="console-primary-cta"]')!;
+    expect(warCta).toBeTruthy();
+    expect(warCta.hidden).toBe(false);
+    expect(warCta.textContent ?? '').toContain('Burn 1/3');
+    const ledgerEl = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    expect(ledgerEl).toBeTruthy();
+    syncLiveCameraProjectionChrome(host, warState);
+    expect(ledgerEl.style.bottom).toContain('+ 54px');
+    expect(parseInt(ledgerEl.style.maxWidth || '0', 10)).toBeGreaterThanOrEqual(360);
+
+    // Old Maid with active `Pluck #2 ▸` CTA & low foreground hand: ledger bottom floored >= 48px!
+    const omCtrl = makeController('old_maid', { playerCount: 4 });
+    const omVis = omCtrl.getVisualState();
+    omVis.isHumanTurn = true;
+    omVis.holdableOldMaidPairCount = 0;
+    omVis.rivals[1].allowBlindSlotPick = true;
+    omVis.rivals[1].handCount = 4;
+    const omState = {
+      visual: omVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      handCardBounds: [
+        { clickKey: 'c1', cardId: 'c1', minX: 40, maxX: 350, minY: 660, maxY: 816, row: 0 },
+      ],
+    };
+    renderParlorTableChrome(host, omState, makeNoopCallbacks());
+    const omCta = host.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
+    if (omCta) {
+      omCta.hidden = false;
+      omCta.classList.remove('is-idle-hidden');
+    }
+    const omLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    syncLiveCameraProjectionChrome(host, omState);
+    const omBottomMatch = omLedger.style.bottom.match(/\+\s*(\d+)px/);
+    expect(omBottomMatch).toBeTruthy();
+    expect(Number(omBottomMatch![1])).toBeGreaterThanOrEqual(48);
+  });
+
+  it('17. Landscape 844x390 Frame 0 (`t=0ms`): North medallion (`◇ Cleo`) strictly avoids `bc-banter-rail` & `bc-climax-chyron`', () => {
+    setViewport(844, 390);
+    const ctrl = makeController('hearts', { playerCount: 4, opponents: ['pig', 'cat', 'elephant'] });
+    const vis = ctrl.getVisualState();
+    const state = {
+      visual: vis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: vis.rivals[1].playerId,
+          compass: 'north' as const,
+          anchorX: 422,
+          anchorY: 112,
+          headBounds: { minX: 372, maxX: 472, minY: 68, maxY: 160 },
+          safeHeadRect: { minX: 372, maxX: 472, minY: 68, maxY: 160 },
+          heldFanRect: { minX: 356, maxX: 488, minY: 160, maxY: 235 },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+      handCardBounds: [
+        { clickKey: 'h1', cardId: 'h1', minX: 220, maxX: 620, minY: 292, maxY: 382, row: 0 },
+      ],
+    };
+
+    renderParlorTableChrome(host, state, makeNoopCallbacks());
+    const northAnc = host.querySelector<HTMLElement>('.seat-medallion-anchor--north')!;
+    const northBtn = northAnc.querySelector<HTMLElement>('.seat-medallion')!;
+    const northPlate = northAnc.querySelector<HTMLElement>('.seat-medallion__plate')!;
+    northBtn.getBoundingClientRect = () => mkRect(0, 0, 128, 22);
+    northPlate.getBoundingClientRect = () => mkRect(0, 0, 128, 20);
+
+    // Pre-existing top-center banter rail at t=0ms (`top=2..34px`)
+    const banterEl = document.createElement('div');
+    banterEl.dataset.testid = 'bc-banter-rail';
+    banterEl.dataset.banterId = 'frame0-banter';
+    banterEl.dataset.seatCompass = 'north';
+    banterEl.textContent = 'Watch where that Queen lands.';
+    banterEl.getBoundingClientRect = () => {
+      if (banterEl.style.left && banterEl.style.top) {
+        const l = parseFloat(banterEl.style.left);
+        const t = parseFloat(banterEl.style.top);
+        return mkRect(l, t, l + 240, t + 32);
+      }
+      return mkRect(302, 2, 542, 34);
+    };
+    document.body.appendChild(banterEl);
+
+    syncLiveCameraProjectionChrome(host, state);
+    const medL = parseFloat(northAnc.style.left || '0');
+    const medT = parseFloat(northAnc.style.top || '0');
+    const medR = medL + 128;
+    const medB = medT + 20;
+
+    // Must clear BOTH initial Frame-0 banter box [302..542, 2..34] AND Cleo's head [372..472, 68..160]!
+    const hitsFrame0Banter = !(medR <= 302 || medL >= 542 || medB <= 2 || medT >= 34);
+    const hitsCleoHead = !(medR <= 372 || medL >= 472 || medB <= 68 || medT >= 160);
+    expect(hitsFrame0Banter).toBe(false);
+    expect(hitsCleoHead).toBe(false);
+    banterEl.remove();
+  });
+
+  it('18. Live D3D11 Glitches + Edge-Cue Clamp: Old Maid pair-first whisper clears pair ranks, 360x660 Crazy 8s North stays in y=50..115 sky, Pass Upcard centers cleanly in 44px, and Glimmer edge-cue never clips `c`', () => {
+    // 18a. Old Maid 390x844: "Pair twins (or Lay 2 Pairs) first" sits strictly BELOW cleared pair stacks & ABOVE hand
+    setViewport(390, 844);
+    const omCtrl = makeController('old_maid', { playerCount: 4 });
+    const omVis = omCtrl.getVisualState();
+    omVis.isHumanTurn = true;
+    omVis.holdableOldMaidPairCount = 2;
+    omVis.diegeticPrompt = 'Pair twins (or Lay 2 Pairs) first';
+    const omState = {
+      visual: omVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      tableStackBounds: [
+        { stackId: 'om-pair-left', side: 'left' as const, minX: 30, maxX: 66, minY: 380, maxY: 492 },
+        { stackId: 'om-pair-mid', side: 'center' as const, minX: 140, maxX: 250, minY: 360, maxY: 486 },
+      ],
+      handCardBounds: [
+        { clickKey: 'h1', cardId: 'h1', minX: 30, maxX: 360, minY: 592, maxY: 790, row: 0 },
+      ],
+    };
+    renderParlorTableChrome(host, omState, makeNoopCallbacks());
+    const aboveStack = host.querySelector<HTMLElement>('.table-above-hand-stack')!;
+    aboveStack.getBoundingClientRect = () => mkRect(25, 0, 365, 32);
+    syncLiveCameraProjectionChrome(host, omState);
+    const bottomPx = parseFloat(aboveStack.style.bottom || '0');
+    const whisperTopY = 844 - bottomPx - 32;
+    const whisperBottomY = 844 - bottomPx;
+    expect(whisperTopY).toBeGreaterThanOrEqual(492);
+    expect(whisperBottomY).toBeLessThanOrEqual(590);
+
+    // 18b. 360x660 Crazy Eights (banter off): North medallion stays in upper sky y ∈ [50, 115], NEVER drops to y=295!
+    setViewport(360, 660);
+    const c8Ctrl = makeController('crazy_eights', { playerCount: 4, opponents: ['cat', 'pig', 'elephant'] });
+    const c8Vis = c8Ctrl.getVisualState();
+    const c8State = {
+      visual: c8Vis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: c8Vis.rivals[1].playerId,
+          compass: 'north' as const,
+          anchorX: 180,
+          anchorY: 146,
+          headBounds: { minX: 112, maxX: 248, minY: 86, maxY: 204 },
+          safeHeadRect: { minX: 112, maxX: 248, minY: 86, maxY: 204 },
+          heldFanRect: { minX: 100, maxX: 260, minY: 206, maxY: 312 },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+    };
+    renderParlorTableChrome(host, c8State, makeNoopCallbacks());
+    const c8North = host.querySelector<HTMLElement>('.seat-medallion-anchor--north')!;
+    const c8NorthBtn = c8North.querySelector<HTMLElement>('.seat-medallion')!;
+    const c8NorthPlate = c8North.querySelector<HTMLElement>('.seat-medallion__plate')!;
+    c8NorthBtn.getBoundingClientRect = () => mkRect(0, 0, 178, 26);
+    c8NorthPlate.getBoundingClientRect = () => mkRect(0, 0, 178, 24);
+    syncLiveCameraProjectionChrome(host, c8State);
+    const c8NorthTop = parseFloat(c8North.style.top || '0');
+    expect(c8NorthTop).toBeGreaterThanOrEqual(50);
+    expect(c8NorthTop).toBeLessThanOrEqual(115);
+
+    // 18c. Gin Rummy Turn 1 `Pass Upcard` button is crisp 44px & vertically centered (zero top-padding gap!)
+    setViewport(390, 844);
+    const ginCtrl = makeController('gin_rummy', { playerCount: 2 });
+    const ginVis = ginCtrl.getVisualState();
+    ginVis.isHumanTurn = true;
+    ginVis.ginFirstUpcardOption = {
+      upcard: { id: 'hearts-7', suit: 'hearts', rank: 7 },
+      isDealerOption: false,
+      canPass: true,
+      mustDrawStock: false,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: ginVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    const passUpcardBtn = host.querySelector<HTMLButtonElement>('[data-testid="gin-pass-upcard"]')!;
+    expect(passUpcardBtn).toBeTruthy();
+    const passBtnStyle = passUpcardBtn.getAttribute('style') ?? '';
+    expect(passBtnStyle).toContain('align-items:center');
+    expect(passBtnStyle).toContain('height:44px');
+    expect(passBtnStyle).toContain('padding:0 14px');
+    const passSpanStyle = passUpcardBtn.querySelector('span')?.getAttribute('style') ?? '';
+    expect(passSpanStyle).toContain('align-items:center');
+    expect(passSpanStyle).toContain('background:transparent');
+
+    // 18d. Portrait `seat-edge-cue` (`◄ Glimmer · 2c`) lifts z-index & preserves full width so `'c'` never clips!
+    setViewport(390, 844);
+    const gfCtrl = makeController('go_fish', { playerCount: 3, opponents: ['peacock', 'cat'] });
+    const gfVis = gfCtrl.getVisualState();
+    const gfState = {
+      visual: gfVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: gfVis.rivals[0].playerId,
+          compass: 'west' as const,
+          anchorX: -30,
+          anchorY: 180,
+          headBounds: { minX: -90, maxX: -10, minY: 120, maxY: 240 },
+          isOffscreenLeft: true,
+          isOffscreenRight: false,
+        },
+        {
+          playerId: gfVis.rivals[1].playerId,
+          compass: 'east' as const,
+          anchorX: 195,
+          anchorY: 170,
+          headBounds: { minX: 105, maxX: 285, minY: 110, maxY: 230 },
+          safeHeadRect: { minX: 105, maxX: 285, minY: 110, maxY: 230 },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+    };
+    renderParlorTableChrome(host, gfState, makeNoopCallbacks());
+    const westEdgeCue = host.querySelector<HTMLElement>('.seat-edge-cue--west')!;
+    const westEdgePlate = westEdgeCue.querySelector<HTMLElement>('.seat-edge-cue__plate')!;
+    Object.defineProperty(westEdgePlate, 'scrollWidth', { value: 142, configurable: true });
+    westEdgePlate.getBoundingClientRect = () => mkRect(4, 206, 146, 232);
+    westEdgeCue.getBoundingClientRect = () => mkRect(4, 206, 146, 232);
+    syncLiveCameraProjectionChrome(host, gfState);
+    expect(westEdgeCue.style.zIndex).toBe('11');
+    expect(westEdgeCue.style.left).toBe('4px');
+    expect(parseInt(westEdgePlate.style.maxWidth || '0', 10)).toBeGreaterThanOrEqual(142);
+    expect(parseInt(westEdgeCue.style.maxWidth || '0', 10)).toBeLessThanOrEqual(187);
+  });
+
+  it('19. Broadcast Wave 2 Living Lens Hook (`setOldMaidHoverTension` + `getDecisionBeatCameraSpec` + War sweep 1200ms clamp)', () => {
+    const dir = createBroadcastDirector();
+    const setLensSpy = vi.fn();
+    let customOrbit = false;
+    const setShotSpy = vi.fn();
+
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.mode = 'table';
+    stub.isFolioOpen = false;
+    stub.activeShowdownSummary = null;
+    stub.config = { gameId: 'old_maid', playerCount: 4, variantId: 'tell_hunter' };
+    stub.save = loadSaveState();
+    stub.broadcastDirector = dir;
+    stub.lastDecisionLensSig = '';
+    stub.oldMaidLensYawSteerActive = false;
+    stub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      hasCustomCameraOrbit: () => customOrbit,
+      setDecisionBeatLensOffset: setLensSpy,
+      getDirectorApi: () => ({
+        setShot: setShotSpy,
+        getShotState: () => ({ activePreset: 'eyes_over_cards', focusSeatOrId: 'cpu-1', isDirectorOwned: true }),
+      }),
+    };
+
+    dir.setOldMaidHoverTension('cpu-1', 0.9, 0.85, 1000);
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setLensSpy).toHaveBeenCalledTimes(1);
+    const passedSpec = setLensSpy.mock.calls[0][0];
+    expect(passedSpec.hoverSeatOrId).toBe('cpu-1');
+    expect(passedSpec.hoverYawRad).toBeGreaterThan(0);
+
+    // User dragging/orbiting camera MUST yield immediately (`null`, never fighting user drags!)
+    customOrbit = true;
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setLensSpy).toHaveBeenLastCalledWith(null);
+
+    // Fallback without `setDecisionBeatLensOffset`: steers `eyes_over_cards` cleanly & recenters on clear
+    customOrbit = false;
+    stub.lastDecisionLensSig = '';
+    delete (stub.tableStage as Record<string, unknown>).setDecisionBeatLensOffset;
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setShotSpy).toHaveBeenCalledTimes(1);
+    expect(setShotSpy.mock.calls[0][0].preset).toBe('eyes_over_cards');
+    expect(setShotSpy.mock.calls[0][0].yawOffsetRad).toBeGreaterThan(0);
+
+    dir.setOldMaidHoverTension(null, 0.5, 0, 1100);
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setShotSpy).toHaveBeenCalledTimes(2);
+    expect(setShotSpy.mock.calls[1][0].yawOffsetRad).toBe(0);
+
+    // Source contracts for Old Maid hover wiring & War 1200ms routine sweep clamp
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+    expect(mainSrc).toContain('this.broadcastDirector?.setOldMaidHoverTension?.(');
+    expect(mainSrc).toContain('this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now())');
+    expect(mainSrc).toContain('Math.max(780, Math.min(1200, wvs.recommendedCollectHoldMs || 850))');
+  });
+
+  it('20. [BUG-054..057] Variant Polish: `"You\'re one card away"` grammar, Oklahoma Gin `Knock ≤ X` + `♠ 2×`, Action Club `↺ CCW`/`↻ CW`, and `Hand: Left` CTA swap', () => {
+    // 20a. [BUG-054] Normalizes `"You one card away"` -> `"You're one card away"` in chyron forwarding
+    const dir = createBroadcastDirector();
+    const showChyronSpy = vi.spyOn(dir, 'showChyron');
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.mode = 'table';
+    stub.config = { gameId: 'crazy_eights', playerCount: 4, variantId: 'classic' };
+    stub.save = loadSaveState();
+    stub.runToken = 1;
+    stub.activeShowdownSummary = null;
+    stub.oldMaidEyesOverCardsDonor = null;
+    stub.goFishTargetLockKey = null;
+    stub.actionClubDirectionReversedThisHand = false;
+    stub.lastBroadcastBanterKey = '';
+    stub.lastBroadcastChyronKey = '';
+    stub.lastGhostSlipId = '';
+    stub.lastWarSpoilsKey = '';
+    stub.lastGoFishHandoverKey = '';
+    stub.lastCrazyRecycleKey = '';
+    stub.lastHeartsBrokenPulseKey = '';
+    stub.lastWarChoreographyKey = '';
+    stub.lastWarDuelCameraKey = '';
+    stub.lastMicroVictoryId = '';
+    stub.lastCamaraderieKey = '';
+    stub.broadcastDirector = dir;
+    stub.audioEngine = { play: vi.fn().mockResolvedValue(undefined) };
+    stub.renderBroadcastHud = vi.fn();
+    stub.syncBodyCameraPresetDataset = vi.fn();
+    stub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      focusSeatCompass: vi.fn(),
+      getDirectorApi: () => ({
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+        setCrazyEightsBaizeWatermark: vi.fn(),
+      }),
+    };
+    const c8Ctrl = makeController('crazy_eights', { playerCount: 4 });
+    const c8Vis = c8Ctrl.getVisualState();
+    c8Vis.activeBroadcastChyron = {
+      id: 'c8-one-card-human',
+      priority: 'P1',
+      badge: '1 CARD!',
+      detail: 'You one card away',
+      tone: 'amber',
+      ttlMs: 2200,
+    };
+    stub.controller = { getVisualState: () => c8Vis, getSeats: () => [] };
+    (stub.syncBroadcastVisualTelemetry as (v: typeof c8Vis) => void).call(stub, c8Vis);
+    expect(showChyronSpy).toHaveBeenCalled();
+    expect(showChyronSpy.mock.calls[0][0].detail).toBe("You're one card away");
+
+    // 20b. [BUG-056] Oklahoma Gin persistent `Knock ≤ X` + `♠ 2×` chip (standard Gin stays false!)
+    const stdGinVis = makeController('gin_rummy', { variantId: 'classic', playerCount: 2 }).getVisualState();
+    expect(shouldShowLiveBroadcastGameBug(stdGinVis)).toBe(false);
+
+    const okGinVis = makeController('gin_rummy', { variantId: 'oklahoma', playerCount: 2 }).getVisualState();
+    okGinVis.scorepad.gameTitle = 'Oklahoma Gin';
+    okGinVis.scorepad.subtitle = 'Knock ≤ 6 • 2×♠ • Deadwood 24';
+    expect(shouldShowLiveBroadcastGameBug(okGinVis)).toBe(true);
+    const okBug = buildBroadcastGameBug(okGinVis);
+    expect(okBug.primaryText).toBe('Knock ≤ 6');
+    expect(okBug.secondaryText).toBe('♠ 2×');
+
+    // 20c. [BUG-057] Crazy Eights: Action Club 4P compact `↺ CCW` / `↻ CW` direction indicator
+    const acVis = makeController('crazy_eights', { variantId: 'countdown_club', playerCount: 4 }).getVisualState();
+    if (acVis.tableTracker) {
+      acVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CCW';
+    }
+    expect(shouldShowLiveBroadcastGameBug(acVis)).toBe(true);
+    const acRevBug = buildBroadcastGameBug(acVis);
+    expect(acRevBug.secondaryText).toBe('↺ CCW');
+
+    if (acVis.tableTracker) {
+      acVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 0 / 4 • Turn Order: CW';
+    }
+    expect(shouldShowLiveBroadcastGameBug(acVis, { actionClubDirectionChanged: true })).toBe(true);
+    expect(buildBroadcastGameBug(acVis, { actionClubDirectionChanged: true }).secondaryText).toBe('↻ CW');
+
+    // 20d. [BUG-055] `Hand: Left` swaps bottom console CTA & tactical chip cleanly to left thumb wing!
+    setViewport(390, 844);
+    const ginLeftVis = makeController('gin_rummy', { playerCount: 2 }).getVisualState();
+    ginLeftVis.isHumanTurn = true;
+    ginLeftVis.ginFirstUpcardOption = {
+      upcard: { id: 'clubs-8', suit: 'clubs', rank: 8 },
+      isDealerOption: false,
+      canPass: true,
+      mustDrawStock: false,
+    };
+    const leftState = {
+      visual: ginLeftVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'left' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+    };
+    renderParlorTableChrome(host, leftState, makeNoopCallbacks());
+    const consoleEl = host.querySelector<HTMLElement>('[data-testid="parlor-thumb-console"]')!;
+    expect(consoleEl.classList.contains('is-left-handed')).toBe(true);
+    expect(consoleEl.style.flexDirection).toBe('row-reverse');
+    const tacEl = host.querySelector<HTMLElement>('.parlor-thumb-console__tactical')!;
+    expect(tacEl.getAttribute('style') ?? '').toContain('left:max(8px');
+    expect(tacEl.getAttribute('style') ?? '').toContain('right:auto');
+    syncLiveCameraProjectionChrome(host, leftState);
+    const leftLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    expect(leftLedger.style.right).toContain('8px');
+    expect(leftLedger.style.left).toBe('auto');
+  });
+
+  it('21. Wave 2 Adversarial Regressions: 360x660 tight-ear sky lock, 844x390 banner-clear Cleo, Landscape Hand:Left ledger mirror, Gin Turn-1 ledger lift, Living Lens FOV+vertical-drag yield, Straight Oklahoma & tight Old Maid pair floor', () => {
+    // 21a. 360x660 Crazy Eights (banter off) with tight headRect.top=74 MUST stay in upper sky y∈[50,115] (NOT jump to y=292!)
+    setViewport(360, 660);
+    const c8Ctrl = makeController('crazy_eights', { playerCount: 4, opponents: ['cat', 'pig', 'elephant'] });
+    const c8Vis = c8Ctrl.getVisualState();
+    const c8TightState = {
+      visual: c8Vis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: c8Vis.rivals[1].playerId,
+          compass: 'north' as const,
+          anchorX: 180,
+          anchorY: 135,
+          headBounds: { minX: 112, maxX: 248, minY: 74, maxY: 196 },
+          safeHeadRect: { minX: 112, maxX: 248, minY: 74, maxY: 196 },
+          heldFanRect: { minX: 100, maxX: 260, minY: 198, maxY: 288 },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+    };
+    renderParlorTableChrome(host, c8TightState, makeNoopCallbacks());
+    const c8North = host.querySelector<HTMLElement>('.seat-medallion-anchor--north')!;
+    const c8NorthBtn = c8North.querySelector<HTMLElement>('.seat-medallion')!;
+    const c8NorthPlate = c8North.querySelector<HTMLElement>('.seat-medallion__plate')!;
+    c8NorthBtn.getBoundingClientRect = () => mkRect(0, 0, 178, 26);
+    c8NorthPlate.getBoundingClientRect = () => mkRect(0, 0, 178, 24);
+    syncLiveCameraProjectionChrome(host, c8TightState);
+    const tightNorthTop = parseFloat(c8North.style.top || '0');
+    expect(tightNorthTop).toBeGreaterThanOrEqual(50);
+    expect(tightNorthTop).toBeLessThanOrEqual(115);
+
+    // 21b. Landscape 844x390 Frame 0: pin-home (bottom=50) + bc-banter-rail (y=2..33) + Cleo head (minY=62) -> parks at y=41 (0px overlap, NOT y=222!)
+    setViewport(844, 390);
+    const hrtCtrl = makeController('hearts', { playerCount: 4, opponents: ['pig', 'cat', 'elephant'] });
+    const hrtVis = hrtCtrl.getVisualState();
+    const landState = {
+      visual: hrtVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: hrtVis.rivals[1].playerId,
+          compass: 'north' as const,
+          anchorX: 422,
+          anchorY: 108,
+          headBounds: { minX: 372, maxX: 472, minY: 62, maxY: 156 },
+          safeHeadRect: { minX: 372, maxX: 472, minY: 62, maxY: 156 },
+          heldFanRect: { minX: 356, maxX: 488, minY: 156, maxY: 228 },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+      handCardBounds: [
+        { clickKey: 'h1', cardId: 'h1', minX: 220, maxX: 620, minY: 292, maxY: 382, row: 0 },
+      ],
+    };
+    renderParlorTableChrome(host, landState, makeNoopCallbacks());
+    const pinHome = host.querySelector<HTMLElement>('[data-testid="pin-home"]');
+    if (pinHome) pinHome.getBoundingClientRect = () => mkRect(6, 6, 50, 50);
+    const northAnc = host.querySelector<HTMLElement>('.seat-medallion-anchor--north')!;
+    const northBtn = northAnc.querySelector<HTMLElement>('.seat-medallion')!;
+    const northPlate = northAnc.querySelector<HTMLElement>('.seat-medallion__plate')!;
+    northBtn.getBoundingClientRect = () => mkRect(0, 0, 128, 22);
+    northPlate.getBoundingClientRect = () => mkRect(0, 0, 128, 20);
+    const landBanter = document.createElement('div');
+    landBanter.dataset.testid = 'bc-banter-rail';
+    landBanter.dataset.banterId = 'land-tight-frame0';
+    landBanter.dataset.seatCompass = 'north';
+    landBanter.textContent = 'Careful with that Queen.';
+    landBanter.getBoundingClientRect = () => mkRect(220, 2, 624, 33);
+    document.body.appendChild(landBanter);
+    syncLiveCameraProjectionChrome(host, landState);
+    const cleoTop = parseFloat(northAnc.style.top || '0');
+    expect(cleoTop).toBeGreaterThanOrEqual(37);
+    expect(cleoTop + 20).toBeLessThanOrEqual(62);
+    landBanter.remove();
+
+    // 21c. [BUG-055] Landscape 844x390 Hand:Left mirrors human-ledger-pill to right wing beside Sort (NEVER left:310px over player hand!)
+    const landLeftState = { ...landState, handedness: 'left' as const };
+    renderParlorTableChrome(host, landLeftState, makeNoopCallbacks());
+    const sortBtn = host.querySelector<HTMLElement>('[data-testid="console-sort"]');
+    const sortPlate = sortBtn?.querySelector<HTMLElement>('.console-tool-btn__plate') ?? sortBtn;
+    if (sortPlate) sortPlate.getBoundingClientRect = () => mkRect(750, 356, 836, 384);
+    const utilTray = host.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+    if (utilTray) utilTray.getBoundingClientRect = () => mkRect(168, 346, 300, 386);
+    const landCta = host.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
+    if (landCta) landCta.getBoundingClientRect = () => mkRect(8, 342, 160, 386);
+    syncLiveCameraProjectionChrome(host, landLeftState);
+    const landLeftLedger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    expect(landLeftLedger.style.left).toBe('auto');
+    expect(parseInt(landLeftLedger.style.right || '0', 10)).toBeGreaterThanOrEqual(94);
+
+    // 21d. Addendum #2: Portrait Gin active 44px CTA (`Pass Upcard ▸`) with low hand keeps human-ledger-pill >= 48px,
+    //      and `Hand: Left` `console-mix-hand` avoids +8px relative offset when no primary CTA is active!
+    setViewport(390, 844);
+    const ginTurn1Vis = makeController('gin_rummy', { playerCount: 2 }).getVisualState();
+    ginTurn1Vis.isHumanTurn = true;
+    ginTurn1Vis.pond.isClickable = true;
+    ginTurn1Vis.ginFirstUpcardOption = {
+      upcard: { id: 'hearts-7', suit: 'hearts', rank: 7 },
+      isDealerOption: false,
+      canPass: true,
+      mustDrawStock: false,
+    };
+    ginTurn1Vis.structuredHint = {
+      headline: 'Pass opening upcard',
+      reason: 'Does not improve deadwood',
+      highlightTarget: 'pass_upcard',
+    };
+    const ginTurn1State = {
+      visual: ginTurn1Vis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      handCardBounds: [
+        { clickKey: 'g1', cardId: 'g1', minX: 40, maxX: 350, minY: 660, maxY: 816, row: 0 },
+      ],
+    };
+    renderParlorTableChrome(host, ginTurn1State, makeNoopCallbacks());
+    syncLiveCameraProjectionChrome(host, ginTurn1State);
+    const ginTurn1Ledger = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    const ginBotMatch = ginTurn1Ledger.style.bottom.match(/\+\s*(\d+)px/);
+    expect(ginBotMatch).toBeTruthy();
+    expect(Number(ginBotMatch![1])).toBeGreaterThanOrEqual(48);
+
+    // Old Maid Hand:Left without active CTA keeps relative-positioned `console-mix-hand` free of inline `left` offset!
+    const omNoCtaVis = makeController('old_maid', { playerCount: 4 }).getVisualState();
+    omNoCtaVis.isHumanTurn = false;
+    omNoCtaVis.holdableOldMaidPairCount = 0;
+    const omNoCtaState = {
+      visual: omNoCtaVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'left' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+    };
+    renderParlorTableChrome(host, omNoCtaState, makeNoopCallbacks());
+    syncLiveCameraProjectionChrome(host, omNoCtaState);
+    const mixNoCta = host.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+    if (mixNoCta) {
+      expect(mixNoCta.style.left).toBe('');
+    }
+
+    // 21e. Living Lens fallback: applies BOTH yawOffsetRad + bounded non-accumulating FOV tighten, yields on vertical thumb drag!
+    const dir = createBroadcastDirector();
+    let currentShotFov = 44;
+    const setShotSpy = vi.fn().mockImplementation((req: { fov?: number }) => {
+      currentShotFov = typeof req.fov === 'number' ? req.fov : 44;
+    });
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.mode = 'table';
+    stub.isFolioOpen = false;
+    stub.activeShowdownSummary = null;
+    stub.config = { gameId: 'old_maid', playerCount: 4, variantId: 'tell_hunter' };
+    stub.save = loadSaveState();
+    stub.broadcastDirector = dir;
+    stub.lastDecisionLensSig = '';
+    stub.oldMaidLensYawSteerActive = false;
+    stub.oldMaidBaseEyesFov = null;
+    stub.isThumbCamDragging = false;
+    stub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      hasCustomCameraOrbit: () => false,
+      getDirectorApi: () => ({
+        setShot: setShotSpy,
+        getShotState: () => ({
+          activePreset: 'eyes_over_cards',
+          focusSeatOrId: 'cpu-1',
+          isDirectorOwned: true,
+          fov: currentShotFov,
+        }),
+      }),
+    };
+    dir.setOldMaidHoverTension('cpu-1', 0.9, 0.85, 1000);
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setShotSpy).toHaveBeenCalledTimes(1);
+    const firstCall = setShotSpy.mock.calls[0][0];
+    expect(firstCall.yawOffsetRad).toBeGreaterThan(0);
+    expect(firstCall.fov).toBeLessThan(44);
+    expect(firstCall.fov).toBeGreaterThanOrEqual(41.4);
+
+    // Second slot move MUST compute FOV from base (44), NOT accumulate from already-tightened FOV!
+    dir.setOldMaidHoverTension('cpu-1', 0.1, 0.85, 1050);
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setShotSpy).toHaveBeenCalledTimes(2);
+    expect(setShotSpy.mock.calls[1][0].fov).toBe(firstCall.fov);
+
+    // Vertical thumb-drag (`isThumbCamDragging = true` even while `hasCustomCameraOrbit() === false`) blocks immediately!
+    stub.isThumbCamDragging = true;
+    dir.setOldMaidHoverTension('cpu-1', 0.8, 0.9, 1100);
+    (stub.syncDecisionBeatLensToStage as () => void).call(stub);
+    expect(setShotSpy).toHaveBeenCalledTimes(2);
+    expect(stub.lastDecisionLensSig).toBe('off');
+
+    // 21f. [BUG-056] Straight Oklahoma Gin (`Straight Gin (0 DW) • 2×♠`) -> `Knock ≤ 0 (Gin)` + `♠ 2×`;
+    //      [BUG-057] Crazy Eights Wild + ↺ CCW + 1 CARD! stays compact (`WILD ♥`) for 360px top bar!
+    const okStraightVis = makeController('gin_rummy', { variantId: 'oklahoma', playerCount: 2 }).getVisualState();
+    okStraightVis.scorepad.gameTitle = 'Oklahoma Gin';
+    okStraightVis.scorepad.subtitle = 'Straight Gin (0 DW) • 2×♠ • Deadwood 28';
+    const okStraightBug = buildBroadcastGameBug(okStraightVis);
+    expect(okStraightBug.primaryText).toBe('Knock ≤ 0 (Gin)');
+    expect(okStraightBug.secondaryText).toBe('♠ 2×');
+
+    const acCompactVis = makeController('crazy_eights', { variantId: 'countdown_club', playerCount: 4 }).getVisualState();
+    acCompactVis.activeWildSuit = 'hearts';
+    (acCompactVis as typeof acCompactVis & { crazyEightsWildDeclared?: boolean }).crazyEightsWildDeclared = true;
+    acCompactVis.oneCardDangerSeats = ['cpu-1'];
+    if (acCompactVis.tableTracker) {
+      acCompactVis.tableTracker.sheetSubtitle = 'Active Suit: ♥ Hearts • Wild Eights Played: 1 / 4 • Turn Order: CCW';
+    }
+    const acCompactBug = buildBroadcastGameBug(acCompactVis);
+    expect(acCompactBug.primaryText).toBe('WILD ♥');
+    expect(acCompactBug.secondaryText).toBe('↺ CCW');
+    expect(acCompactBug.alertText).toBe('1 CARD!');
+
+    // 21g. Tight Old Maid pair-first daylight (pair stack bottom=550, minHandY=588) stays strictly below pair stack!
+    setViewport(390, 844);
+    const omTightVis = makeController('old_maid', { playerCount: 4 }).getVisualState();
+    omTightVis.isHumanTurn = true;
+    omTightVis.holdableOldMaidPairCount = 2;
+    omTightVis.diegeticPrompt = 'Pair twins (or Lay 2 Pairs) first';
+    const omTightState = {
+      visual: omTightVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      tableStackBounds: [
+        { stackId: 'om-pair-low', side: 'center' as const, minX: 110, maxX: 280, minY: 430, maxY: 550 },
+      ],
+      handCardBounds: [
+        { clickKey: 'h1', cardId: 'h1', minX: 30, maxX: 360, minY: 588, maxY: 790, row: 0 },
+      ],
+    };
+    renderParlorTableChrome(host, omTightState, makeNoopCallbacks());
+    const tightAbove = host.querySelector<HTMLElement>('.table-above-hand-stack')!;
+    tightAbove.getBoundingClientRect = () => mkRect(25, 0, 365, 32);
+    syncLiveCameraProjectionChrome(host, omTightState);
+    const tightBottomPx = parseFloat(tightAbove.style.bottom || '0');
+    const tightWhisperTopY = 844 - tightBottomPx - 32;
+    const tightWhisperBottomY = 844 - tightBottomPx;
+    expect(tightWhisperTopY).toBeGreaterThanOrEqual(550);
+    expect(tightWhisperBottomY).toBeLessThanOrEqual(586);
   });
 });

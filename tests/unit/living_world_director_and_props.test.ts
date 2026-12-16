@@ -1651,10 +1651,10 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     warMat0.decompose(warPos0, warQuat0, warScale0);
     warMat1.decompose(warPos1, warQuat1, warScale1);
     expect(warPos0.x).toBeCloseTo(0.058, 3);
-    expect(warPos0.z).toBeCloseTo(-0.044, 3);
+    expect(warPos0.z).toBeCloseTo(-0.030, 3);
     expect(warScale0.x).toBeCloseTo(0.96, 2);
     expect(warPos1.x).toBeCloseTo(-0.058, 3);
-    expect(warPos1.z).toBeCloseTo(0.044, 3);
+    expect(warPos1.z).toBeCloseTo(0.030, 3);
     expect(warScale1.x).toBeCloseTo(0.96, 2);
 
     // 18b. War Domino Spoils Flip (2x3 Portrait cascade, golden glow [0.24, 0.18, 0.04] on stolenRoyalIds, 0 extra meshes!)
@@ -2105,14 +2105,14 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(privPool.handCardMesh.count).toBe(0);
     expect(privPool.handCardMesh.visible).toBe(false);
 
-    // 22b. setXRayTableSnapshot populates 3D discard top, melds, deadwood & emerald layoff highlight frame live!
+    // 22b. setXRayTableSnapshot populates 3D melds, deadwood & emerald layoff highlight frame live (BUG-038: keeps center Stock/Discard suppressed when melds are shown!)
     cardPool.setXRayTableSnapshot({
       discardTop: cA,
       meldsBySeat: { north: [[c6H, c6D, c6C]] },
       deadwoodBySeat: { north: [c2H] },
       layoffCardIds: [c6C.id],
     });
-    expect(privPool.cardMesh.count).toBeGreaterThanOrEqual(5);
+    expect(privPool.cardMesh.count).toBeGreaterThanOrEqual(4);
     expect(privPool.activeCardFrameMesh.count).toBeGreaterThanOrEqual(1);
     cardPool.setXRayTableSnapshot(null);
 
@@ -4319,7 +4319,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     const pbrSrc = fs.readFileSync(path.join(rootDir, 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
     expect(pbrSrc).toContain('vec2(0.278, -0.264)');
-    expect(pbrSrc).toContain('vec2(0.266, -0.260)');
+    expect(pbrSrc).toContain('vec2(0.218, -0.202)');
     expect(pbrSrc).toContain('ensureCrystalCandleGlassShader');
     expect(pbrSrc).toContain('uFeltImpactState');
 
@@ -4373,7 +4373,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(atlasSrc).toContain('risograph_garden_1972');
     const poolSrc = fs.readFileSync(path.join(rootDir, 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     expect(poolSrc).toContain('forceSinglePass: true');
-    expect(poolSrc).toContain('isGinShowdown && !this.xraySnapshotOverride');
+    expect(poolSrc).toContain('isGinShowdown && (!this.xraySnapshotOverride || isXRayShowingGinMelds)');
     expect(poolSrc).toContain('!isWarSpoilsRevealFanActive');
 
     // 36e. LivingPartnerRig: Beau sideFanClearZ = 0, exact fanYaw = v3RestForFan.yaw, East headTiltZ no-shear & Shelldon expanded side head bounds

@@ -608,22 +608,61 @@ export function solveCameraPose(
   // Default 'eye_level' (Cinematic Angled Over-The-Shoulder Hero Broadcast):
   // - Portrait (390x844 & 360x660): Low-slung asymmetric 3/4 seated Hero angle (kills flat straight-on 0 deg security webcam!),
   //   sweeping diagonally across the warm-lit playfield with curved 3D hand foreground & living rival companionship!
-  // - Landscape (844x390) & Desktop (1280x800): Subtle asymmetric CinemaScope Hero with dramatic table depth & all 3 rivals unclipped!
-  void hasSideRivals;
+  // - Portrait (390x844): Tight rail-edge Broadcast Hero across ALL 6 games (BUG-049: ZERO 2m dollhouse carpet/pedestal-leg void!)
+  // - Landscape (844x390) & Desktop (1280x800): Subtle asymmetric CinemaScope Hero; 1v1 pulls tighter with Stock/Upcard cleanly above hand!
   if (isPortrait) {
+    if (!hasSideRivals) {
+      // BUG-049: Tight rail-edge 1v1 Portrait Hero (Gin/War/2P) — HUGE readable Stock/Upcard with ZERO carpet void
+      // AND guaranteed >= 42px headroom above Hank's tall mule ears during hero_laydown_follow!
+      return {
+        fov: 47,
+        position: new THREE.Vector3(-0.06, 0.80, 1.14),
+        target: new THREE.Vector3(0.02, 0.178, -0.155),
+        viewOffsetPx: 0,
+      };
+    }
     return {
       fov: 48,
-      position: new THREE.Vector3(-0.125, 0.855, 1.255),
-      target: new THREE.Vector3(0.035, 0.088, -0.145),
+      position: new THREE.Vector3(-0.105, 0.825, 1.215),
+      target: new THREE.Vector3(0.030, 0.115, -0.145),
       viewOffsetPx: 0,
     };
   }
   if (isMobileLandscape) {
+    if (!hasSideRivals) {
+      // Tight CinemaScope 1v1 Mobile Landscape (Go Fish/Gin/War/2P): kills 55% empty side-carpet dollhouse waste!
+      return {
+        fov: 39,
+        position: new THREE.Vector3(-0.06, 0.72, 1.04),
+        target: new THREE.Vector3(0.02, 0.135, -0.15),
+        viewOffsetPx: 4,
+      };
+    }
     return {
       fov: 45,
       position: new THREE.Vector3(-0.10, 0.78, 1.32),
       target: new THREE.Vector3(0.03, 0.145, -0.14),
       viewOffsetPx: 4,
+    };
+  }
+  if (!hasSideRivals) {
+    // Tight 1v1 Desktop CinemaScope (Gin/War/2P): keeps BOTH Stock/Upcard cleanly ABOVE 10-card hand AND Gus's full hair/ears unclipped!
+    return {
+      fov: 40,
+      position: new THREE.Vector3(-0.08, 0.84, 1.24),
+      target: new THREE.Vector3(0.02, 0.088, -0.10),
+      viewOffsetPx: 22,
+    };
+  }
+  // BUG-058: Near-square / narrow tablet aspect ratios (0.85..1.22, e.g. 768x860):
+  // Tight rail-edge Hero framing matching Portrait elegance: ZERO bottom pedestal-leg void, ZERO half-cropped side hands,
+  // full headroom for North rival & generous center felt above the 13-card Hearts hand!
+  if (aspect >= 0.85 && aspect < 1.22) {
+    return {
+      fov: 44,
+      position: new THREE.Vector3(-0.06, 0.86, 1.12),
+      target: new THREE.Vector3(0.02, 0.095, -0.18),
+      viewOffsetPx: 0,
     };
   }
   return {
@@ -878,12 +917,12 @@ export function solveDirectorPresetOptics(params: {
       const targetZ = focusCompass
         ? THREE.MathUtils.clamp(anchorBiasZ * 0.45 - 0.08, -0.24, -0.06)
         : -0.14;
-      const position = new THREE.Vector3(sideSign * 0.32, 0.78, 1.24);
-      const target = new THREE.Vector3(targetX, 0.135, targetZ);
+      const position = new THREE.Vector3(sideSign * 0.24, 0.75, 1.09);
+      const target = new THREE.Vector3(targetX, 0.145, targetZ);
       return {
         preset: params.preset,
         viewportClass,
-        fov: 47,
+        fov: 45,
         position,
         target,
         viewOffsetPx: 0,
@@ -1046,12 +1085,13 @@ export function solveDirectorPresetOptics(params: {
   if (params.preset === 'classic_seated') {
     // Rock-steady purist seated view (ZERO Steadicam float, zero aggressive cuts!)
     if (viewportClass === 'portrait') {
-      const position = new THREE.Vector3(0.0, 0.88, 1.32);
-      const target = new THREE.Vector3(0.0, 0.09, -0.14);
+      // BUG-049: Tight rail-edge purist seated framing (ZERO bottom carpet/pedestal-leg void!)
+      const position = new THREE.Vector3(0.0, 0.80, 1.12);
+      const target = new THREE.Vector3(0.0, 0.13, -0.15);
       return {
         preset: 'classic_seated',
         viewportClass,
-        fov: 48,
+        fov: 46,
         position,
         target,
         viewOffsetPx: 0,
@@ -1215,12 +1255,12 @@ export function solveDirectorPresetOptics(params: {
               anchorZ * 0.45,
             );
         const position = isSideSeat
-          ? new THREE.Vector3(-sideSign * 0.24, 0.78, 1.44)
-          : new THREE.Vector3(0.10, 0.74, 1.42);
+          ? new THREE.Vector3(-sideSign * 0.22, 0.77, 1.28)
+          : new THREE.Vector3(0.06, 0.74, 1.10);
         return {
           preset: params.preset,
           viewportClass,
-          fov: isSideSeat ? 46 : 42,
+          fov: isSideSeat ? 46 : 44,
           position,
           target,
           viewOffsetPx: 0,
@@ -2253,6 +2293,7 @@ export class ParlorTableStage implements TableStage {
       westFar: false,
       eastNear: false,
       eastFar: false,
+      northMascot: this.lobbyPreviewMascotId,
     });
     this.worldController.syncSeatBackVisibility(1, isPortrait, false);
     this.worldController.setActiveSeatCount(1);
@@ -2490,6 +2531,18 @@ export class ParlorTableStage implements TableStage {
     const canonicalWorld = resolveWorldId(this.activeWorldId);
     const rivalCount = Math.max(1, Math.min(5, state.rivals.length)) as 1 | 2 | 3 | 4 | 5;
     const hasExplicitCompass = state.rivals.some((r) => Boolean(r.seatCompass ?? r.compass));
+    const findRivalMascotAt = (compass: 'north' | 'west' | 'east'): MascotId | undefined => {
+      if (hasExplicitCompass) {
+        return state.rivals.find((r) => (r.seatCompass ?? r.compass) === compass)?.mascotId;
+      }
+      if (state.rivals.length === 1) return compass === 'north' ? state.rivals[0]?.mascotId : undefined;
+      if (state.rivals.length === 2) {
+        return compass === 'west' ? state.rivals[0]?.mascotId : compass === 'east' ? state.rivals[1]?.mascotId : undefined;
+      }
+      if (compass === 'west') return state.rivals[0]?.mascotId;
+      if (compass === 'north') return state.rivals[1]?.mascotId;
+      return state.rivals[2]?.mascotId;
+    };
     const occupiedSeats = {
       north: hasExplicitCompass
         ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north')
@@ -2504,6 +2557,9 @@ export class ParlorTableStage implements TableStage {
       westFar: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
       eastNear: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 5,
       eastFar: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
+      northMascot: findRivalMascotAt('north'),
+      westMascot: findRivalMascotAt('west'),
+      eastMascot: findRivalMascotAt('east'),
     };
     const northSeatOccupied = occupiedSeats.north;
     const seatBackRivalCount = northSeatOccupied ? (state.rivals.length >= 3 ? Math.min(5, state.rivals.length) : 1) : 2;
@@ -2971,7 +3027,21 @@ export class ParlorTableStage implements TableStage {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
         }
       } else if (preset === 'establishing' || preset === 'cold_open' || preset === 'table_cam' || preset === 'showdown_overhead') {
-        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
+        const isCompletedPortraitShowdown =
+          isPortrait &&
+          !this.tableCamActive &&
+          (preset === 'showdown_overhead' || preset === 'table_cam') &&
+          Boolean(
+            this.lastVisualState &&
+              (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
+          );
+        // BUG-033 / BUG-036: In Portrait completed-hand Showdown, isolate North rival cleanly so off-screen West/East
+        // side-seat claws/paws (Beau blue claw at x=0..6%, Sunny paw at x=94..100%) NEVER poke awkwardly into screen edges!
+        if (isCompletedPortraitShowdown) {
+          this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
+        } else {
+          this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
+        }
       } else if (isPortrait && (preset === 'close_up_rival' || preset === 'dramatic_low')) {
         if (resolvedCompass === 'east') {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
@@ -2991,7 +3061,16 @@ export class ParlorTableStage implements TableStage {
     // NEVER pop Cleo (East) or Hector (West) off a visible chair when focus returns to North/South!
     // Only hide the opposite off-screen side seat when actively panned onto West or East AND the camera has already cleared that flank!
     const rivalsList = this.lastVisualState?.rivals ?? [];
-    if (isPortrait && rivalsList.length >= 2 && this.cameraMode !== 'topdown') {
+    const isCompletedPortraitShowdown =
+      isPortrait &&
+      !this.tableCamActive &&
+      Boolean(
+        this.lastVisualState &&
+          (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
+      );
+    if (isCompletedPortraitShowdown) {
+      this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
+    } else if (isPortrait && rivalsList.length >= 2 && this.cameraMode !== 'topdown') {
       if (this.activeFocusSeat === 'west' && this.currentCamTarget.x <= 0.04) {
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
       } else if (this.activeFocusSeat === 'east' && this.currentCamTarget.x >= -0.04) {
@@ -4862,8 +4941,8 @@ export class ParlorTableStage implements TableStage {
 
     const hasSideRivals = Boolean(
       !this.isLobbyView &&
-        this.lastVisualState &&
-        this.lastVisualState.rivals.length >= 2,
+        ((this.lastVisualState && this.lastVisualState.rivals.length >= 2) ||
+          (this.partnerManager && this.partnerManager.getDirectorSeatWorldAnchors().length >= 2)),
     );
     const isShowdownOverhead =
       this.directorShot.isDirectorOwned && this.directorShot.activePreset === 'showdown_overhead';
@@ -5084,6 +5163,13 @@ export class ParlorTableStage implements TableStage {
           effectiveViewOffsetPx = 0;
           effFov = this.directorFovOverride ?? 36;
         }
+      } else if (activePreset === 'table_showcase_overhead' && isPortrait && this.lastVisualState?.gameId === 'classic_war') {
+        // BUG-047 #3: Tight Portrait Classic War Spoils Showcase (~53 deg pitch < 58 deg rival fade) — 100% wood/felt edge-to-edge, ZERO bottom pedestal legs!
+        basePose.position.set(-0.04, 1.04, 0.72);
+        basePose.target.set(0.0, 0.025, -0.07);
+        targetOffsetVec.set(0, 0, 0);
+        effectiveViewOffsetPx = 8;
+        effFov = this.directorFovOverride ?? 44;
       } else if (activePreset === 'table_cam' && isPortrait && this.lastVisualState?.gameId === 'classic_war') {
         // BUG-016: Tight High-3/4 Classic War Top-Cam (~56.8 deg pitch < 58 deg fade): front wood rail sits at y=93.5%
         // (KILLS 42% bottom carpet void!) while BOTH 3D paper-edged stacks, South-vs-North clash & North rival stay crisp & unclipped!
@@ -5092,24 +5178,41 @@ export class ParlorTableStage implements TableStage {
         targetOffsetVec.set(0, 0, 0);
         effectiveViewOffsetPx = 0;
         effFov = this.directorFovOverride ?? 44;
-      } else if (activePreset === 'table_cam' && isPortrait && isCompletedHandShowdown) {
-        if (this.lastVisualState?.gameId === 'gin_rummy') {
-          // Gin Rummy Knock Showdown Portrait: High-3/4 Broadcast Showdown angle (~44 deg pitch < 58 deg!)
-          // Keeps North rival (Hector) 100% visibly seated & reacting above BOTH players' fanned showdown melds!
-          basePose.position.set(0, 1.18, 1.08);
-          basePose.target.set(0, 0.02, -0.14);
+      } else if (activePreset === 'table_cam' && isCompletedHandShowdown) {
+        const isMobLandShowdown = !isPortrait && w > h && h <= 500;
+        if (isPortrait) {
+          if (this.lastVisualState?.gameId === 'gin_rummy') {
+            // Gin Rummy Knock Showdown Portrait: High-3/4 Broadcast Showdown angle (~44 deg pitch < 58 deg!)
+            // Keeps North rival (Hector) 100% visibly seated & reacting above BOTH players' fanned showdown melds!
+            basePose.position.set(0, 1.18, 1.08);
+            basePose.target.set(0, 0.03, -0.15);
+            targetOffsetVec.set(0, 0, 0);
+            effectiveViewOffsetPx = Math.round(h * 0.085);
+            effFov = this.directorFovOverride ?? 51;
+          } else {
+            // BUG-040 / BUG-041: High-3/4 Completed-Hand Showdown Broadcast angle (~46 deg pitch < 58 deg!):
+            // Frames 100% of Hearts penalty cards, Old Maid pairs & Go Fish Books cleanly in y=14%..66% above .bc-showdown!
+            basePose.position.set(0, 1.22, 1.04);
+            basePose.target.set(0, 0.03, -0.14);
+            targetOffsetVec.set(0, 0, 0);
+            effectiveViewOffsetPx = Math.round(h * 0.095);
+            effFov = this.directorFovOverride ?? 52;
+          }
+        } else if (isMobLandShowdown) {
+          // BUG-042: Mobile Landscape (844x390) High-3/4 Broadcast Jib (~39 deg pitch < 58 deg rival fade!):
+          // Keeps North rival (Hector) + full crown/ears visible at top while Books/Melds/Penalties sit cleanly above .bc-showdown!
+          basePose.position.set(0, 1.06, 1.06);
+          basePose.target.set(0, 0.075, -0.15);
           targetOffsetVec.set(0, 0, 0);
-          effectiveViewOffsetPx = Math.round(h * 0.075);
-          effFov = this.directorFovOverride ?? 52;
+          effectiveViewOffsetPx = Math.round(h * 0.055);
+          effFov = this.directorFovOverride ?? 44;
         } else {
-          // High-3/4 Completed-Hand Showdown Broadcast angle (~46.5 deg pitch < 58 deg!):
-          // Frames 100% of tabletop showdown cards/pairs/tricks cleanly above the bottom Showdown dock
-          // WHILE keeping seated rivals' win/bust reactions visible at the upper table rim (ZERO empty ghost chair!)
-          basePose.position.set(0, 1.24, 1.04);
-          basePose.target.set(0, 0.02, -0.12);
+          // Desktop Completed-Hand Showdown: Elevated ~44 deg High-3/4 showcasing full tabletop + rival reactions!
+          basePose.position.set(0, 1.12, 1.14);
+          basePose.target.set(0, 0.04, -0.14);
           targetOffsetVec.set(0, 0, 0);
-          effectiveViewOffsetPx = Math.round(h * 0.085);
-          effFov = this.directorFovOverride ?? 53;
+          effectiveViewOffsetPx = Math.round(h * 0.065);
+          effFov = this.directorFovOverride ?? 42;
         }
       } else {
         basePose.position.copy(optics.position);
@@ -5136,49 +5239,67 @@ export class ParlorTableStage implements TableStage {
       totalPitchRad = this.directorShot.pitchOffsetRad;
       totalZoom = this.directorShot.zoomFactor;
       if (isEstablishingWide && isPortrait) {
-        // Portrait wide establishing breath: shows all 3 seated rivals & rotated chairs cleanly with ZERO wasted top sky!
-        basePose.position.set(0, 1.30, 2.34);
-        basePose.target.set(0, -0.25, -0.04);
+        // BUG-049: 1v1 games (Gin Rummy, War, 2P — lastVisualState.rivals.length === 1) stay rail-edge tight
+        // (z=1.14, fov=47 — ZERO 2m dollhouse carpet/pedestal-leg void!);
+        // 3P/4P establishing frames all 3 seated rivals cleanly inside 390px (eastProj.isOffscreenRight === false)!
+        const isKnown1v1Portrait = Boolean(
+          this.lastVisualState && this.lastVisualState.rivals.length === 1,
+        );
+        if (isKnown1v1Portrait) {
+          basePose.position.set(0, 0.80, 1.14);
+          basePose.target.set(0, 0.175, -0.155);
+          effFov = this.directorFovOverride ?? 47;
+          effectiveViewOffsetPx = 0;
+        } else {
+          basePose.position.set(0, 1.28, 2.34);
+          basePose.target.set(0, -0.18, -0.06);
+          effFov = this.directorFovOverride ?? 62;
+          effectiveViewOffsetPx = 36;
+        }
         targetOffsetVec.set(0, 0, 0);
-        effFov = this.directorFovOverride ?? 62;
-        effectiveViewOffsetPx = 42;
       } else if (isShowdownOverhead) {
+        const isMobLandShowdown = !isPortrait && w > h && h <= 500;
         if (isPortrait) {
           if (this.lastVisualState?.gameId === 'gin_rummy') {
             // Gin Rummy Knock Showdown Portrait: High-3/4 Broadcast Showdown angle (~44 deg pitch < 58 deg!)
             // Keeps North rival (Hector) 100% visibly seated & reacting above BOTH players' fanned melds & deadwood!
             basePose.position.set(0, 1.18, 1.08);
-            basePose.target.set(0, 0.02, -0.14);
+            basePose.target.set(0, 0.03, -0.15);
+            targetOffsetVec.set(0, 0, 0);
+            totalPitchRad = 0;
+            totalZoom = 1.0;
+            effFov = this.directorFovOverride ?? 51;
+            effectiveViewOffsetPx = Math.round(h * 0.085);
+          } else {
+            // BUG-040 / BUG-041: High-3/4 Completed-Hand Showdown Broadcast angle (~46 deg pitch < 58 deg!):
+            // Keeps seated rival reaction visible at upper rim while Hearts penalties / Books sit cleanly in y=14%..66% above .bc-showdown!
+            basePose.position.set(0, 1.22, 1.04);
+            basePose.target.set(0, 0.03, -0.14);
             targetOffsetVec.set(0, 0, 0);
             totalPitchRad = 0;
             totalZoom = 1.0;
             effFov = this.directorFovOverride ?? 52;
-            effectiveViewOffsetPx = Math.round(h * 0.075);
-          } else {
-            // High-3/4 Completed-Hand Showdown Broadcast angle (~46.5 deg pitch < 58 deg!):
-            // Keeps seated rivals' win/bust reactions visible at the upper table rim (ZERO empty ghost chair!)
-            // while framing 100% of tabletop showdown cards cleanly above the bottom Showdown dock!
-            basePose.position.set(0, 1.24, 1.04);
-            basePose.target.set(0, 0.02, -0.12);
-            targetOffsetVec.set(0, 0, 0);
-            totalPitchRad = 0;
-            totalZoom = 1.0;
-            effFov = this.directorFovOverride ?? 53;
-            effectiveViewOffsetPx = Math.round(h * 0.085);
+            effectiveViewOffsetPx = Math.round(h * 0.095);
           }
+        } else if (isMobLandShowdown) {
+          // BUG-042: Mobile Landscape (844x390) High-3/4 Broadcast Jib (~39 deg pitch < 58 deg rival fade!):
+          // Keeps North rival (Hector) + full crown/ears visible at top & Books/Melds 100% above .bc-showdown!
+          basePose.position.set(0, 1.06, 1.06);
+          basePose.target.set(0, 0.075, -0.15);
+          targetOffsetVec.set(0, 0, 0);
+          totalPitchRad = 0;
+          totalZoom = 1.0;
+          effFov = this.directorFovOverride ?? 44;
+          effectiveViewOffsetPx = Math.round(h * 0.055);
         } else {
-          // Desktop/Landscape high-3/4 table angle (~42-46 deg pitch, centered at (0, 0.05, -0.12)):
-          // keeps North rival's ENTIRE head, ears, crest & nameplate inside viewport with >= 28px headroom while showing full tabletop + riffle shuffle!
-          totalPitchRad = THREE.MathUtils.clamp(totalPitchRad, 0.12, 0.21);
-          totalZoom = Math.max(totalZoom, 1.12);
-          targetOffsetVec.set(
-            0.0 - basePose.target.x,
-            0.05 - basePose.target.y,
-            -0.12 - basePose.target.z,
-          );
-          if (this.directorFovOverride !== null) {
-            effFov = this.directorFovOverride;
-          }
+          // Desktop high-3/4 Showdown angle (~44 deg pitch): full tabletop + rival reactions with >= 28px headroom!
+          basePose.position.set(0, 1.12, 1.14);
+          basePose.target.set(0, 0.04, -0.14);
+          targetOffsetVec.set(0, 0, 0);
+          totalPitchRad = 0;
+          totalZoom = 1.0;
+          effFov = this.directorFovOverride ?? 42;
+          effectiveViewOffsetPx = Math.round(h * 0.065);
         }
       } else if (this.directorFovOverride !== null) {
         effFov = this.directorFovOverride;
@@ -5334,6 +5455,7 @@ export class ParlorTableStage implements TableStage {
   private findHandCardFromScreenPoint(
     clientX: number,
     clientY: number,
+    allowLooseFallback = false,
   ): { clickKey: string; cardId: string; slotIndex: number } | null {
     const hit = this.pickSceneHit(clientX, clientY);
     if (hit?.cardProxy?.kind === 'hand_card' && hit.cardProxy.cardId) {
@@ -5343,24 +5465,46 @@ export class ParlorTableStage implements TableStage {
         slotIndex: hit.cardProxy.slotIndex ?? 0,
       };
     }
+    // BUG-035: If exact 3D scene hit ALREADY landed cleanly on a Stock Pile, Discard Pile, Pond, Rival Fan, or Wild Suit,
+    // NEVER allow the hand bounding-box fallback to reach upward and steal the Stock Pile tap!
+    if (hit?.cardProxy && hit.cardProxy.kind !== 'hand_card') {
+      return null;
+    }
 
-    // Fallback to exact 2D screen bounds for smooth horizontal thumb-scrubbing across neighbor gaps
+    // Fallback to exact 2D screen bounds:
+    // - On pointerdown tap (!allowLooseFallback): ZERO upward minY steal above the hand (only tight 4px horizontal gap tiebreaker)
+    // - During active horizontal touch_scrub (allowLooseFallback): smooth +-20px band scrubbing across neighbor gaps
     const bounds = this.getHandCardScreenBounds();
     if (bounds.length === 0) return null;
+    const padTop = allowLooseFallback ? 18 : 0;
+    const padBottom = allowLooseFallback ? 22 : 10;
+    const maxHorizGap = allowLooseFallback ? 18 : 4;
     let bestIdx = -1;
     let bestDist = Infinity;
+    let bestRow = -1;
+    let bestPlayable = false;
     for (let i = 0; i < bounds.length; i += 1) {
       const b = bounds[i];
-      if (clientY < b.minY - 22 || clientY > b.maxY + 22) continue;
-      if (clientX >= b.minX && clientX <= b.maxX) {
+      if (clientY < b.minY - padTop || clientY > b.maxY + padBottom) continue;
+      const d =
+        clientX >= b.minX && clientX <= b.maxX
+          ? 0
+          : Math.min(Math.abs(clientX - b.minX), Math.abs(clientX - b.maxX));
+      if (d > maxHorizGap) continue;
+      const entry = this.findVisualHandEntry(b.clickKey, b.cardId);
+      const playable = Boolean(entry?.isPlayable);
+      const isBetter =
+        bestIdx < 0 ||
+        (d === 0 && bestDist > 0) ||
+        (d === bestDist && b.row > bestRow) ||
+        (d === bestDist && b.row === bestRow && playable && !bestPlayable) ||
+        (d === bestDist && b.row === bestRow && playable === bestPlayable && i > bestIdx) ||
+        (d > 0 && d < bestDist);
+      if (isBetter) {
+        bestDist = d;
+        bestRow = b.row;
+        bestPlayable = playable;
         bestIdx = i;
-        bestDist = 0;
-      } else {
-        const d = Math.min(Math.abs(clientX - b.minX), Math.abs(clientX - b.maxX));
-        if (d < 18 && d < bestDist) {
-          bestDist = d;
-          bestIdx = i;
-        }
       }
     }
     if (bestIdx >= 0) {
@@ -5801,7 +5945,7 @@ export class ParlorTableStage implements TableStage {
     }
 
     if (g.mode === 'touch_scrub') {
-      const underFinger = this.findHandCardFromScreenPoint(e.clientX, e.clientY);
+      const underFinger = this.findHandCardFromScreenPoint(e.clientX, e.clientY, true);
       if (
         underFinger &&
         (underFinger.cardId !== g.scrubbedCardId || underFinger.clickKey !== g.scrubbedClickKey)

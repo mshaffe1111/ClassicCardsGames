@@ -172,6 +172,14 @@ const SHOWDOWN_STINGER_DEDUPE_MS = 80;
 const MAX_DEAL_CASCADE_TICKS = 16;
 /** Strict LRU ceiling (13.5 MB) keeping decoded Float32 PCM safely under the 14.0 MB budget. */
 const MAX_BUFFER_CACHE_PCM_BYTES = Math.floor(13.5 * 1024 * 1024);
+/**
+ * Real-Hardware Mobile Phone Speaker Calibration:
+ * Pulls SFX/Foley/Voices ~9.4 dB below raw 1.0 so tactile cards, celebrations, and animal
+ * vocals sit warmly & intimately alongside the cozy lounge band — NEVER startling, even on
+ * pre-existing phone saves with `sfxVolume = 0.85`!
+ */
+const SFX_BUS_CALIBRATION = 0.34;
+const AMBIENCE_BUS_CALIBRATION = 0.48;
 /** Acoustic camera-switch gains (-3 dB close-mic SFX, +3 dB overhead room bed). */
 const TABLE_CAM_SFX_GAIN = 0.7079;
 const TABLE_CAM_AMBIENCE_BOOST = 1.4125;
@@ -197,17 +205,17 @@ const VENUE_ROOM_TAIL_PROFILE: Readonly<
 const SURFACE_ACOUSTIC_TRIM: Readonly<
   Record<SurfaceAudioTag, { readonly lowpassHz: number; readonly rateBias: number }>
 > = {
-  wood_plank: { lowpassHz: 7800, rateBias: 1.0 },
-  linen_tablecloth: { lowpassHz: 6200, rateBias: 0.985 },
-  polished_slate: { lowpassHz: 8600, rateBias: 1.025 },
-  leather_inlay: { lowpassHz: 5600, rateBias: 0.975 },
-  wool_felt: { lowpassHz: 4800, rateBias: 0.965 },
+  wood_plank: { lowpassHz: 4400, rateBias: 1.0 },
+  linen_tablecloth: { lowpassHz: 3800, rateBias: 0.985 },
+  polished_slate: { lowpassHz: 5000, rateBias: 1.02 },
+  leather_inlay: { lowpassHz: 3600, rateBias: 0.975 },
+  wool_felt: { lowpassHz: 3200, rateBias: 0.965 },
 };
 
 const DEFAULT_SETTINGS: AudioSettings = {
-  musicVolume: 0.55,
-  ambienceVolume: 0.45,
-  sfxVolume: 0.85,
+  musicVolume: 0.58,
+  ambienceVolume: 0.36,
+  sfxVolume: 0.52,
   ownMusicMode: false,
   currentTrackIndex: 0,
   partnerChimes: true,
@@ -308,6 +316,8 @@ export class AudioEngine {
   private ambienceBroadcastFilter: BiquadFilterNode | null = null;
   private ambienceBroadcastGain: GainNode | null = null;
   private ambienceMobileHpf: BiquadFilterNode | null = null;
+  private sfxWarmthFilter: BiquadFilterNode | null = null;
+  private sfxSafetyLimiter: DynamicsCompressorNode | null = null;
   private sfxBroadcastGain: GainNode | null = null;
 
   private tensionLevel01 = 0;
@@ -981,18 +991,20 @@ export class AudioEngine {
             playbackRate: 1.07 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 6800,
+            lowpassHz: 4600,
+            sendToRoomTail: true,
           });
         }
         if (slideBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: slideBuf,
             delaySec: 0.018,
-            gain: 0.68,
+            gain: 0.62,
             playbackRate: trim.rateBias * (1.03 + jitter()),
             pan: seatPan,
             alwaysCreatePanner: true,
             lowpassHz: trim.lowpassHz,
+            sendToRoomTail: true,
           });
         }
         return;
@@ -1010,11 +1022,12 @@ export class AudioEngine {
         if (surfaceBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: surfaceBuf,
-            gain: 0.62,
+            gain: 0.56,
             playbackRate: trim.rateBias * (1.0 + jitter()),
             pan: seatPan,
             alwaysCreatePanner: true,
             lowpassHz: trim.lowpassHz,
+            sendToRoomTail: true,
           });
         }
         if (paperBuf) {
@@ -1022,10 +1035,12 @@ export class AudioEngine {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: paperBuf,
             delaySec: sameAsset ? 0.012 : 0.004,
-            gain: sameAsset ? 0.24 : 0.56,
+            gain: sameAsset ? 0.22 : 0.50,
             playbackRate: (sameAsset ? 1.05 : 1.01) + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
+            lowpassHz: 4800,
+            sendToRoomTail: true,
           });
         }
         return;
@@ -1043,21 +1058,24 @@ export class AudioEngine {
         if (surfaceBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: surfaceBuf,
-            gain: 0.58,
+            gain: 0.52,
             playbackRate: trim.rateBias * (1.0 + jitter()),
             pan: seatPan,
             alwaysCreatePanner: true,
             lowpassHz: trim.lowpassHz,
+            sendToRoomTail: true,
           });
         }
         if (paperBuf && paperUrl !== surfaceUrl) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: paperBuf,
             delaySec: 0.004,
-            gain: 0.68,
+            gain: 0.56,
             playbackRate: 1.0 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
+            lowpassHz: 4800,
+            sendToRoomTail: true,
           });
         }
         return;
@@ -1077,32 +1095,36 @@ export class AudioEngine {
         if (slapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: slapBuf,
-            gain: 0.70,
+            gain: 0.60,
             playbackRate: trim.rateBias * (0.98 + jitter()),
             pan: seatPan,
             alwaysCreatePanner: true,
             lowpassHz: trim.lowpassHz,
+            sendToRoomTail: true,
           });
         }
         if (thumpBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: thumpBuf,
             delaySec: 0.046,
-            gain: 0.56,
+            gain: 0.52,
             playbackRate: trim.rateBias * (1.03 + jitter() * 0.5),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: Math.min(4600, trim.lowpassHz),
+            lowpassHz: Math.min(3800, trim.lowpassHz),
+            sendToRoomTail: true,
           });
         }
         if (snapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: snapBuf,
             delaySec: 0.090,
-            gain: 0.34,
+            gain: 0.30,
             playbackRate: 1.06 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
+            lowpassHz: 4600,
+            sendToRoomTail: true,
           });
         }
         return;
@@ -1124,44 +1146,48 @@ export class AudioEngine {
         if (slideBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: slideBuf,
-            gain: 0.68,
+            gain: 0.58,
             playbackRate: trim.rateBias * (0.94 + jitter()),
             pan: seatPan,
             alwaysCreatePanner: true,
             lowpassHz: trim.lowpassHz,
+            sendToRoomTail: true,
           });
         }
         if (paperSlideBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: paperSlideBuf,
             delaySec: 0.044,
-            gain: 0.54,
+            gain: 0.48,
             playbackRate: 1.06 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 6600,
+            lowpassHz: 4800,
+            sendToRoomTail: true,
           });
         }
         if (secondPaperBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: secondPaperBuf,
             delaySec: 0.088,
-            gain: 0.42,
+            gain: 0.38,
             playbackRate: 0.98 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 5800,
+            lowpassHz: 4400,
+            sendToRoomTail: true,
           });
         }
         if (settleTapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: settleTapBuf,
             delaySec: 0.138,
-            gain: 0.48,
+            gain: 0.44,
             playbackRate: 0.92 + jitter() * 0.5,
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 3800,
+            lowpassHz: 3400,
+            sendToRoomTail: true,
           });
         }
         return;
@@ -1476,7 +1502,7 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.38, 0.58, -5.0, 1.45, 0.44);
+        this.duckMixPocket(0.22, 0.45, -5.0, 1.55, 0.48);
         if (thumpBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: thumpBuf,
@@ -1515,7 +1541,7 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.38, 0.60, -5.0, 1.35, 0.42);
+        this.duckMixPocket(0.24, 0.48, -5.0, 1.35, 0.45);
         if (snapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: snapBuf,
@@ -1554,7 +1580,7 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.36, 0.55, -5.5, 1.85, 0.48);
+        this.duckMixPocket(0.22, 0.45, -5.5, 1.85, 0.50);
         if (thumpBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: thumpBuf,
@@ -1592,7 +1618,7 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.36, 0.55, -5.5, 1.40, 0.44);
+        this.duckMixPocket(0.22, 0.45, -5.5, 1.45, 0.46);
         if (slateSlapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: slateSlapBuf,
@@ -1669,7 +1695,7 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.36, 0.55, -5.5, 2.10, 0.48);
+        this.duckMixPocket(0.20, 0.42, -5.5, 2.25, 0.55);
         if (tapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: tapBuf,
@@ -1710,7 +1736,7 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.45, 0.65, -4.0, 1.45, 0.42);
+        this.duckMixPocket(0.24, 0.48, -4.5, 1.50, 0.46);
         if (tapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: tapBuf,
@@ -1872,12 +1898,12 @@ export class AudioEngine {
     }
 
     const moodGain: Record<AnimalVocalMood, number> = {
-      smug: 0.96,
-      shock: 1.04,
-      sly: 0.92,
-      salty: 0.98,
-      curious: 0.94,
-      cheer: 1.02,
+      smug: 0.78,
+      shock: 0.84,
+      sly: 0.74,
+      salty: 0.80,
+      curious: 0.76,
+      cheer: 0.82,
     };
 
     const seatPan = getSeatCompassPan(seatCompass);
@@ -1897,19 +1923,18 @@ export class AudioEngine {
         this.fadeOutAnimalVoiceByKey(oldestKey, 45);
       }
     }
-    // Duration-aware mobile-speaker speech ducking: -7.5 dB music (0.42), -4.7 dB ambience (0.58),
-    // and -4.5 dB vocal-pocket EQ carve @ 2.2 kHz held across the actual clip duration!
-    const holdSec = clampRange((buffer.duration || 0.72) * 0.92, 0.55, 1.85);
-    this.duckMixPocket(0.42, 0.58, -4.5, holdSec, 0.36);
+    // Gentle cozy parlor ducking (-4.7 dB music, -2.8 dB ambience, -3.0 dB @ 2.2 kHz pocket)
+    // with zero harsh phone-speaker 2.4 kHz spike so voices feel charming and intimate.
+    const holdSec = clampRange((buffer.duration || 0.72) * 0.90, 0.48, 1.55);
+    this.duckMixPocket(0.58, 0.72, -3.0, holdSec, 0.36);
     const jitter = (Math.random() * 2 - 1) * 0.022;
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
-      gain: moodGain[mood] ?? 0.96,
+      gain: moodGain[mood] ?? 0.78,
       playbackRate: 1.0 + jitter,
       pan: seatPan,
       alwaysCreatePanner: true,
-      lowpassHz: 11800,
-      presenceBoostDb: 2.0,
+      lowpassHz: 5200,
       sendToRoomTail: false,
       trackAnimalSeatKey: seatKey,
     });
@@ -2318,15 +2343,15 @@ export class AudioEngine {
     const holdSec = clampRange((buf.duration || 0.95) * 0.88, isDread ? 0.95 : 0.82, 1.85);
 
     this.duckMixPocket(
-      isDread ? 0.40 : 0.46,
-      isDread ? 0.58 : 0.65,
-      isDread ? -5.0 : -4.0,
+      isDread ? 0.52 : 0.60,
+      isDread ? 0.68 : 0.74,
+      isDread ? -3.5 : -2.8,
       holdSec,
       0.38,
     );
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer: buf,
-      gain: isDread ? 0.86 : 0.82,
+      gain: isDread ? 0.78 : 0.76,
       playbackRate: rate,
       pan: getSeatCompassPan(options?.seatCompass),
       alwaysCreatePanner: Boolean(options?.seatCompass),
@@ -2358,11 +2383,13 @@ export class AudioEngine {
     const jitter = (Math.random() * 2 - 1) * 0.04;
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer: buf,
-      gain: 0.40,
+      gain: 0.34,
       playbackRate: 1.0 + jitter,
       pan: getSeatCompassPan(seatCompass),
       alwaysCreatePanner: true,
-      highpassHz: 1100,
+      highpassHz: 900,
+      lowpassHz: 4600,
+      sendToRoomTail: true,
     });
   }
 
@@ -2450,8 +2477,9 @@ export class AudioEngine {
       if (this.disposed || !this.sfxGain || this.settings.sfxVolume <= 0.001) return;
       this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
         buffer,
-        gain: kind === 'chip_splash' ? 0.78 : 0.56,
+        gain: kind === 'chip_splash' ? 0.68 : 0.46,
         playbackRate: 1.0 + (Math.random() * 2 - 1) * 0.02,
+        lowpassHz: 4800,
       });
     };
 
@@ -2809,6 +2837,8 @@ export class AudioEngine {
         this.musicMobileHpf?.disconnect();
         this.musicVocalPocketEq?.disconnect();
         this.ambienceMobileHpf?.disconnect();
+        this.sfxWarmthFilter?.disconnect();
+        this.sfxSafetyLimiter?.disconnect();
         this.ambienceDuckGain?.disconnect();
         this.tensionBusGain?.disconnect();
         this.foleyRoomSendBus?.disconnect();
@@ -2833,6 +2863,8 @@ export class AudioEngine {
       this.ambienceBroadcastFilter = null;
       this.ambienceBroadcastGain = null;
       this.ambienceMobileHpf = null;
+      this.sfxWarmthFilter = null;
+      this.sfxSafetyLimiter = null;
       this.sfxBroadcastGain = null;
       this.masterLimiter = null;
       this.roomConvolver = null;
@@ -2882,6 +2914,8 @@ export class AudioEngine {
       const musicVocalPocketEq =
         typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
       const ambienceMobileHpf =
+        typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
+      const sfxWarmthFilter =
         typeof ctx.createBiquadFilter === 'function' ? ctx.createBiquadFilter() : null;
 
       const initialMix = this.computeBroadcastMixTargets();
@@ -2963,6 +2997,21 @@ export class AudioEngine {
           ambienceMobileHpf.frequency.setValueAtTime(120, now);
         }
       }
+      if (sfxWarmthFilter) {
+        // Gentle phone-speaker high-shelf warmth (-4.2 dB above 3.8 kHz) kills brittle click harshness
+        sfxWarmthFilter.type = 'highshelf';
+        sfxWarmthFilter.Q.value = 0.707;
+        sfxWarmthFilter.frequency.value = 3800;
+        if (typeof sfxWarmthFilter.frequency.setValueAtTime === 'function') {
+          sfxWarmthFilter.frequency.setValueAtTime(3800, now);
+        }
+        if (sfxWarmthFilter.gain) {
+          sfxWarmthFilter.gain.value = -4.2;
+          if (typeof sfxWarmthFilter.gain.setValueAtTime === 'function') {
+            sfxWarmthFilter.gain.setValueAtTime(-4.2, now);
+          }
+        }
+      }
 
       // Music path: music -> musicDuck -> [musicMobileHpf] -> [musicVocalPocketEq] -> [musicBroadcastFilter] -> musicBroadcastGain -> master
       music.connect(musicDuck);
@@ -2999,8 +3048,28 @@ export class AudioEngine {
       ambTail.connect(ambienceBroadcastGain);
       ambienceBroadcastGain.connect(master);
 
-      // Dry SFX path (voices, UI, celebrations, AND direct card transients): sfx -> sfxBroadcastGain -> master
-      sfx.connect(sfxBroadcastGain);
+      // Warm phone-safe SFX path: sfx -> [sfxWarmthFilter] -> [sfxSafetyLimiter] -> sfxBroadcastGain -> master
+      let sfxTail: AudioNode = sfx;
+      if (sfxWarmthFilter) {
+        sfxTail.connect(sfxWarmthFilter);
+        sfxTail = sfxWarmthFilter;
+      }
+      let sfxSafetyLimiter: DynamicsCompressorNode | null = null;
+      if (typeof ctx.createDynamicsCompressor === 'function') {
+        try {
+          sfxSafetyLimiter = ctx.createDynamicsCompressor();
+          sfxSafetyLimiter.threshold.value = -12.0;
+          sfxSafetyLimiter.knee.value = 14.0;
+          sfxSafetyLimiter.ratio.value = 8.0;
+          sfxSafetyLimiter.attack.value = 0.0015;
+          sfxSafetyLimiter.release.value = 0.085;
+          sfxTail.connect(sfxSafetyLimiter);
+          sfxTail = sfxSafetyLimiter;
+        } catch {
+          sfxSafetyLimiter = null;
+        }
+      }
+      sfxTail.connect(sfxBroadcastGain);
       sfxBroadcastGain.connect(master);
 
       // Feature-detected Master Safety Limiter (mobile phone speaker anti-clipping)
@@ -3071,6 +3140,8 @@ export class AudioEngine {
       this.ambienceBroadcastFilter = ambienceBroadcastFilter;
       this.ambienceBroadcastGain = ambienceBroadcastGain;
       this.ambienceMobileHpf = ambienceMobileHpf;
+      this.sfxWarmthFilter = sfxWarmthFilter;
+      this.sfxSafetyLimiter = sfxSafetyLimiter;
       this.sfxBroadcastGain = sfxBroadcastGain;
       this.masterLimiter = masterLimiter;
       this.roomConvolver = roomConvolver;
@@ -3217,14 +3288,14 @@ export class AudioEngine {
       }
     };
 
-    const safeMusicRatio = clampRange(musicRatio, 0.25, 1.0);
+    const safeMusicRatio = clampRange(musicRatio, 0.18, 1.0);
     const reqMusicUntil = now + safeHold;
     const musicActive = now < this.musicDuckUntilCtxTime;
     const effMusicRatio = musicActive ? Math.min(safeMusicRatio, this.musicDuckFloor) : safeMusicRatio;
     const effMusicUntil = musicActive ? Math.max(this.musicDuckUntilCtxTime, reqMusicUntil) : reqMusicUntil;
     this.musicDuckFloor = effMusicRatio;
     this.musicDuckUntilCtxTime = effMusicUntil;
-    scheduleParamDuck(this.musicDuckGain.gain, effMusicRatio, 1.0, 0.25, 1.0, effMusicUntil, 0.022);
+    scheduleParamDuck(this.musicDuckGain.gain, effMusicRatio, 1.0, 0.18, 1.0, effMusicUntil, 0.022);
 
     if (ambienceRatio < 0.999 && this.ambienceDuckGain) {
       const safeAmbRatio = clampRange(ambienceRatio, 0.35, 1.0);
@@ -3427,8 +3498,9 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const muteMul = this.masterMuted ? 0 : 1;
     const targetMusic = (this.settings.ownMusicMode || this.musicPaused ? 0 : this.settings.musicVolume) * muteMul;
-    const targetAmbience = (this.settings.ownMusicMode ? 0 : this.settings.ambienceVolume) * muteMul;
-    const targetSfx = this.settings.sfxVolume * muteMul;
+    const targetAmbience =
+      (this.settings.ownMusicMode ? 0 : this.settings.ambienceVolume * AMBIENCE_BUS_CALIBRATION) * muteMul;
+    const targetSfx = this.settings.sfxVolume * SFX_BUS_CALIBRATION * muteMul;
     const targetTensionBus = this.silenceDropActive ? targetMusic * 0.015 : targetMusic;
 
     if (immediate) {

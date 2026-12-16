@@ -340,9 +340,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     v3HasExprSheets: true,
     audioEvent: 'mascot_vesper',
     quips: {
-      ask: 'Careful now... I clocked that exact card three turns ago.',
+      ask: 'Careful now — I clocked that exact rank three turns ago.',
       draw: "Take your time, darling. I'm very good at waiting.",
-      meld: 'Neat, quiet, and right into my claws.',
+      meld: 'Neat, quiet, and right where it belongs.',
     },
   },
   {
@@ -367,9 +367,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     v3HasExprSheets: true,
     audioEvent: 'mascot_pip',
     quips: {
-      ask: 'Ooh, shiny! You have a King or Queen hiding over there, yes?',
-      draw: 'Just a little rummage in the nest—never know what glitters!',
-      meld: 'Mine, mine, all gleaming mine!',
+      ask: 'Hand them over — I know you are sitting on something pricey.',
+      draw: 'Quick rummage in the middle — bound to be good.',
+      meld: 'Locked in the vault. Nobody touch that stack.',
     },
   },
   {
@@ -395,7 +395,7 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     v3HasExprSheets: true,
     audioEvent: 'mascot_aldous',
     quips: {
-      ask: 'Slow and steady wins the hand. Shall we see if you hold this one?',
+      ask: 'No hurry. Let’s see if you are actually holding that rank.',
       draw: 'No rush at all. One card from the center suits me fine.',
       meld: 'Safe, quiet, and tucked away cleanly.',
     },
@@ -423,8 +423,8 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     v3HasExprSheets: true,
     audioEvent: 'mascot_bramwell',
     quips: {
-      ask: 'An elephant never forgets—you picked that exact rank two turns back.',
-      draw: 'No hurry. Every card drawn tells a story.',
+      ask: 'You picked up that exact rank two turns ago. Hand them over.',
+      draw: 'No hurry. Every card drawn leaves a receipt.',
       meld: 'Remembered, measured, and neatly laid down.',
     },
   },
@@ -451,8 +451,8 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     v3HasExprSheets: true,
     audioEvent: 'mascot_rocco',
     quips: {
-      ask: 'Ooh-ooh! Bet you ten bananas you got this one right here!',
-      draw: 'Whoops—to the pile! More surprises for me!',
+      ask: 'Bet you half my stack you are sitting on this rank right now!',
+      draw: 'Fine, to the pile — way more chaos in there anyway.',
       meld: 'Bam! Blink and you missed it!',
     },
   },
@@ -535,9 +535,9 @@ export const MASCOTS_CATALOG: readonly MascotDef[] = [
     v3HasExprSheets: true,
     audioEvent: 'mascot_chameleon',
     quips: {
-      ask: 'Funny... my left eye swears you glanced straight at that rank.',
+      ask: 'Funny — my left eye swears you just glanced straight at that rank.',
       draw: 'Blend in, draw one, wait for the angle.',
-      meld: 'Didn’t see that coming? Hard to spot what changes color.',
+      meld: 'Missed that? Easy to overlook what sits in plain sight.',
     },
   },
 ];

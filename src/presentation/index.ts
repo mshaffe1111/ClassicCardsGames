@@ -58,6 +58,7 @@ export {
   type BroadcastContinuityReport,
   type BroadcastCutawayKind,
   type BroadcastGameBugState,
+  type BroadcastHeatAuraKind,
   type BroadcastMomentumState,
   type BroadcastOddsMode,
   type BroadcastOpticalPulseKind,
@@ -74,6 +75,7 @@ export {
   type BroadcastUserPreferences,
   type CameraIntensityMode,
   type CameraTier,
+  type DecisionBeatCameraSpec,
   type EscalationTier,
   type GameBroadcastShowProfile,
   type HandMomentumSignals,
@@ -92,6 +94,7 @@ export {
 export {
   BroadcastChrome,
   createBroadcastChrome,
+  formatBroadcastChyronBadge,
   renderBroadcastChromeMarkup,
   renderEmphasisTextHtml,
   type BroadcastChromeCallbacks,

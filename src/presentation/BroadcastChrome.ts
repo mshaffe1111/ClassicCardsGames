@@ -22,6 +22,7 @@ import {
   type BroadcastOpticalPulseState,
   type BroadcastShowdownRevealedHand,
   type BroadcastShowdownState,
+  type DecisionBeatCameraSpec,
 } from './BroadcastDirector';
 
 export interface BroadcastChromeCallbacks {
@@ -74,7 +75,16 @@ export function renderEmphasisTextHtml(rawText: string, explicitEmphasis?: strin
 function renderViewfinderMarkup(state: BroadcastChromeState): string {
   if (!state.tableCam.active) return '';
   const modeClass = state.tableCam.isLocked ? 'is-locked' : 'is-peek';
-  const tallyText = state.tableCam.tallyLabel || '● OVERHEAD';
+  const tallyText = state.tableCam.tallyLabel;
+  // `[BUG-047]` When top-bar `Top` view mode owns Overhead (`tallyLabel === ''`), keep subtle
+  // gossamer corner brackets ONLY — zero red `● LOCKED` tally stamp duplicating `Top`!
+  const tallyHtml = tallyText
+    ? `
+      <div class="bc-tally ${modeClass}" data-testid="bc-table-cam-tally">
+        <span class="bc-tally__dot" aria-hidden="true"></span>
+        <span class="bc-tally__label">${esc(tallyText.replace(/^●\s*/, ''))}</span>
+      </div>`
+    : '';
   return `
     <div
       class="bc-viewfinder ${modeClass}"
@@ -85,10 +95,7 @@ function renderViewfinderMarkup(state: BroadcastChromeState): string {
       <span class="bc-viewfinder__corner bc-viewfinder__corner--tr"></span>
       <span class="bc-viewfinder__corner bc-viewfinder__corner--bl"></span>
       <span class="bc-viewfinder__corner bc-viewfinder__corner--br"></span>
-      <div class="bc-tally ${modeClass}" data-testid="bc-table-cam-tally">
-        <span class="bc-tally__dot" aria-hidden="true"></span>
-        <span class="bc-tally__label">${esc(tallyText.replace(/^●\s*/, ''))}</span>
-      </div>
+      ${tallyHtml}
     </div>
   `;
 }
@@ -123,13 +130,44 @@ function renderTableCamButtonMarkup(state: BroadcastChromeState): string {
   `;
 }
 
+/**
+ * Broadcast Typographic Grammar Engine (`BUG-042`):
+ * Expands abbreviated plural face ranks (`Ks` -> `Kings`, `As` -> `Aces`, `Qs` -> `Queens`, `Js` -> `Jacks`)
+ * so uppercase broadcast badges NEVER read `"BOOK OF KS!"` (Kansas) or `"BOOK OF AS!"`, while fitting
+ * strictly inside `CHYRON_MAX_BADGE_CHARS` without truncating `"Book of Queens"`!
+ */
+export function formatBroadcastChyronBadge(
+  rawBadge: string,
+  maxChars: number = CHYRON_MAX_BADGE_CHARS,
+): string {
+  const expanded = rawBadge
+    .trim()
+    .replace(/\bAs\b/g, 'Aces')
+    .replace(/\bKs\b/g, 'Kings')
+    .replace(/\bQs\b/g, 'Queens')
+    .replace(/\bJs\b/g, 'Jacks')
+    .replace(/\b(\d+)x\b/g, '$1×');
+  const fitExact =
+    expanded.length === maxChars + 1 && expanded.endsWith('!')
+      ? expanded.slice(0, -1)
+      : expanded;
+  return clampChyronBadge(fitExact, maxChars);
+}
+
+function renderChyronBadgeHtml(formattedBadge: string): string {
+  return esc(formattedBadge).replace(
+    /\b(10|[2-9])s\b/g,
+    '$1<span class="bc-chyron__plural-s">s</span>',
+  );
+}
+
 function renderChyronMarkup(
   chyron: BroadcastChyronState | null,
   oddsMode: BroadcastOddsMode,
   fallbackGameId?: string,
 ): string {
   if (!chyron || !isChyronAllowedForOddsMode(chyron, oddsMode)) return '';
-  const badge = clampChyronBadge(chyron.badge, CHYRON_MAX_BADGE_CHARS);
+  const badge = formatBroadcastChyronBadge(chyron.badge, CHYRON_MAX_BADGE_CHARS);
   const detail = clampChyronDetail(chyron.detail, CHYRON_MAX_DETAIL_CHARS);
   if (!badge && !detail) return '';
   const showId = chyron.gameId ?? fallbackGameId ?? '';
@@ -179,7 +217,7 @@ function renderChyronMarkup(
       <div class="bc-chyron__row">
         <span class="bc-chyron__head">
           ${showOrnamentLeft}
-          <span class="bc-chyron__badge" data-testid="bc-chyron-badge">${esc(badge)}</span>
+          <span class="bc-chyron__badge" data-testid="bc-chyron-badge">${renderChyronBadgeHtml(badge)}</span>
           ${streakHtml}
           ${warStrikeHtml}
           ${showOrnamentRight}
@@ -206,12 +244,37 @@ function resolveMascotAvatarImgAttrs(mascotId: ActiveBanterItem['mascotId']): st
   return `src="${esc(rawUrl)}"`;
 }
 
-function renderBanterRailMarkup(banter: ActiveBanterItem | null): string {
+function readLiveNorthSeatStatCompact(): string {
+  if (typeof document === 'undefined') return '';
+  const statsEl = document.querySelector<HTMLElement>(
+    '.seat-medallion-anchor[data-seat-compass="north"] .seat-medallion__stats',
+  );
+  const raw = (statsEl?.textContent ?? '').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  // Compact verbose `"26 cards"` -> `"26c"` so North's live card count stays visible during Portrait banter (`BUG-047`)!
+  const cardMatch = raw.match(/(\d+)\s*(?:cards?|c)\b/i);
+  if (cardMatch) return `${cardMatch[1]}c`;
+  return raw.slice(0, 14);
+}
+
+function renderBanterRailMarkup(
+  banter: ActiveBanterItem | null,
+  orientation?: BroadcastChromeState['orientation'],
+): string {
   if (!banter) return '';
   const isHumanQuip = banter.seatId === 'human';
   const lineHtml = renderEmphasisTextHtml(banter.text, banter.emphasisWord);
   const badgeHtml = banter.speakerBadge
     ? `<span class="bc-banter__badge" data-testid="bc-banter-badge">• ${esc(banter.speakerBadge)}</span>`
+    : '';
+  // `[BUG-047]` When North rival's badge yields cleanly on Portrait during banter, surface North's
+  // live card count (`· 26c`) directly on the speaker line so players NEVER lose sight of the count!
+  const northStatCompact =
+    !isHumanQuip && orientation === 'portrait' && (banter.seatCompass ?? 'north') === 'north'
+      ? readLiveNorthSeatStatCompact()
+      : '';
+  const statHtml = northStatCompact
+    ? `<span class="bc-banter__stat" data-testid="bc-banter-stat">· ${esc(northStatCompact)}</span>`
     : '';
   const coinInnerHtml = isHumanQuip
     ? `<span class="bc-banter__human-monogram" aria-hidden="true">${esc(
@@ -243,7 +306,7 @@ function renderBanterRailMarkup(banter: ActiveBanterItem | null): string {
         ${coinInnerHtml}
       </span>
       <div class="bc-banter__copy">
-        <span class="bc-banter__speaker">${esc(banter.speakerName)}${badgeHtml}</span>
+        <span class="bc-banter__speaker">${esc(banter.speakerName)}${badgeHtml}${statHtml}</span>
         <p class="bc-banter__text" data-testid="bc-banter-text">${lineHtml}</p>
       </div>
     </aside>
@@ -672,9 +735,12 @@ function renderShowdownMarkup(
         raw,
       ) ||
       /\bfirst option on\b/i.test(raw);
-    // Pass O #4: Remove duplicate score summary line above the 2x2 Hearts Showdown grid & prevent orphan "pts)" wraps!
+    // Pass O #4 + [BUG-040]: Remove duplicate per-seat score summary line above the Hearts Showdown grid
+    // (including strings like `"You: 0 (+0) • Hector: 5 (+5)..."` that omit the literal `"pts"` token)!
     if (hasHeartsStandingsGrid) {
-      if (isStaleTurnPrompt || /\bpts?\b/i.test(raw)) {
+      const looksLikePerSeatScoreDump =
+        /\bpts?\b/i.test(raw) || /\([+-]?\d+\)/.test(raw) || /•/.test(raw) || /:\s*-?\d+/.test(raw);
+      if (isStaleTurnPrompt || looksLikePerSeatScoreDump) {
         const handMatch = raw.match(/\bHand\s+\d+\b/i);
         return showdown.isMatchOver
           ? ''
@@ -990,6 +1056,26 @@ function renderOpticalPulseMarkup(
   `;
 }
 
+function renderHeatAuraMarkup(
+  heat: DecisionBeatCameraSpec | null | undefined,
+  suppress: boolean,
+): string {
+  if (!heat || suppress || heat.heatAuraKind === 'none' || heat.heatIntensity01 <= 0) {
+    return '';
+  }
+  const op = Math.max(0.2, Math.min(0.95, heat.heatIntensity01)).toFixed(2);
+  return `
+    <div
+      class="bc-heat-aura bc-heat-aura--${esc(heat.heatAuraKind)} bc-heat-aura--tier-${heat.escalationTier}"
+      data-testid="bc-heat-aura"
+      data-heat-kind="${esc(heat.heatAuraKind)}"
+      data-escalation-tier="${heat.escalationTier}"
+      style="--bc-heat-opacity:${op};"
+      aria-hidden="true"
+    ></div>
+  `;
+}
+
 /**
  * Pure, deterministic zero-box HTML markup renderer for all Broadcast Chrome elements.
  */
@@ -1014,17 +1100,18 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
 
   const hasVisibleChyron = Boolean(
     chyron &&
-      (clampChyronBadge(chyron.badge, CHYRON_MAX_BADGE_CHARS) ||
+      (formatBroadcastChyronBadge(chyron.badge, CHYRON_MAX_BADGE_CHARS) ||
         clampChyronDetail(chyron.detail, CHYRON_MAX_DETAIL_CHARS)),
   );
 
   return `
+    ${renderHeatAuraMarkup(state.decisionHeat, Boolean(state.showdown?.active || state.tableCam.active))}
     ${renderHeartsBrokenPulseMarkup(state)}
     ${renderOpticalPulseMarkup(state.opticalPulse, Boolean(state.showdown?.active))}
     ${renderViewfinderMarkup(state)}
     ${renderGameBugMarkup(state, hasVisibleChyron)}
     ${renderChyronMarkup(chyron, state.oddsMode, state.gameBug?.gameId)}
-    ${renderBanterRailMarkup(banter)}
+    ${renderBanterRailMarkup(banter, state.orientation)}
     ${renderTableCamButtonMarkup(state)}
     ${renderShowdownMarkup(state.showdown, state.oddsMode)}
   `;
@@ -1069,6 +1156,7 @@ function showdownStructureKey(
 export class BroadcastChrome {
   private host: HTMLElement | null = null;
   private rootEl: HTMLDivElement | null = null;
+  private heatAuraSlot: HTMLDivElement | null = null;
   private heartsPulseSlot: HTMLDivElement | null = null;
   private opticalPulseSlot: HTMLDivElement | null = null;
   private viewfinderSlot: HTMLDivElement | null = null;
@@ -1079,6 +1167,7 @@ export class BroadcastChrome {
   private tableCamLockDot: HTMLSpanElement | null = null;
   private showdownSlot: HTMLDivElement | null = null;
 
+  private lastHeatAuraKey = '';
   private lastHeartsPulseKey = '';
   private lastOpticalPulseKey = '';
   private lastViewfinderKey = '';
@@ -1123,6 +1212,7 @@ export class BroadcastChrome {
       return slot;
     };
 
+    this.heatAuraSlot = makeSlot('heatAura');
     this.heartsPulseSlot = makeSlot('heartsPulse');
     this.opticalPulseSlot = makeSlot('opticalPulse');
     this.viewfinderSlot = makeSlot('viewfinder');
@@ -1155,6 +1245,7 @@ export class BroadcastChrome {
     this.tableCamBtn = camBtn;
     this.tableCamLockDot = camBtn.querySelector<HTMLSpanElement>('.bc-tablecam-btn__lock-dot');
 
+    el.appendChild(this.heatAuraSlot);
     el.appendChild(this.heartsPulseSlot);
     el.appendChild(this.opticalPulseSlot);
     el.appendChild(this.viewfinderSlot);
@@ -1171,6 +1262,7 @@ export class BroadcastChrome {
 
     this.host = host;
     this.rootEl = el;
+    this.lastHeatAuraKey = '';
     this.lastHeartsPulseKey = '';
     this.lastOpticalPulseKey = '';
     this.lastViewfinderKey = '';
@@ -1217,6 +1309,18 @@ export class BroadcastChrome {
 
     // 1. Update persistent Table-Cam button in place (zero DOM replacement!)
     this.syncTableCamButton(state);
+
+    // 1a. Heat-Coupled Living Decision-Beat Peripheral Aura (zero-box tension rim glow on Tier 2+ / Old Maid hover tells)
+    const dh = state.decisionHeat;
+    const dhSuppressed = Boolean(state.showdown?.active || state.tableCam.active);
+    const dhKey =
+      dh && !dhSuppressed && dh.heatAuraKind !== 'none' && dh.heatIntensity01 > 0
+        ? `${dh.heatAuraKind}:${dh.escalationTier}:${Math.round(dh.heatIntensity01 * 20)}`
+        : 'off';
+    if (this.heatAuraSlot && dhKey !== this.lastHeatAuraKey) {
+      this.lastHeatAuraKey = dhKey;
+      this.heatAuraSlot.innerHTML = renderHeatAuraMarkup(dh, dhSuppressed);
+    }
 
     // 1b. Diegetic Broken Hearts crimson edge pulse & Per-Game Broadcast Optical Lens Pulse
     const hpKey =
@@ -1294,8 +1398,12 @@ export class BroadcastChrome {
     }
 
     // 4. Banter rail slot
+    const northStatNow =
+      banter && state.orientation === 'portrait' && (banter.seatCompass ?? 'north') === 'north'
+        ? readLiveNorthSeatStatCompact()
+        : '';
     const banterKey = banter
-      ? `${banter.id}|${banter.mascotId}|${banter.speakerBadge ?? ''}|${banter.text}|${banter.emphasisWord ?? ''}|${banter.tone}|${banter.priority}`
+      ? `${banter.id}|${banter.mascotId}|${banter.speakerBadge ?? ''}|${northStatNow}|${banter.text}|${banter.emphasisWord ?? ''}|${banter.tone}|${banter.priority}`
       : 'off';
     this.rootEl.dataset.hasBanter = banter ? 'true' : 'false';
     if (typeof document !== 'undefined' && document.body) {
@@ -1309,7 +1417,7 @@ export class BroadcastChrome {
     }
     if (this.banterSlot && banterKey !== this.lastBanterKey) {
       this.lastBanterKey = banterKey;
-      this.banterSlot.innerHTML = renderBanterRailMarkup(banter);
+      this.banterSlot.innerHTML = renderBanterRailMarkup(banter, state.orientation);
       hydrateOfflineSafeImages(this.banterSlot);
     }
 
@@ -1340,6 +1448,7 @@ export class BroadcastChrome {
     }
     this.rootEl = null;
     this.host = null;
+    this.heatAuraSlot = null;
     this.heartsPulseSlot = null;
     this.opticalPulseSlot = null;
     this.viewfinderSlot = null;
@@ -1351,6 +1460,7 @@ export class BroadcastChrome {
     this.showdownSlot = null;
     this.activeTableCamPointerId = null;
     this.activeRifflePointerId = null;
+    this.lastHeatAuraKey = '';
     this.lastHeartsPulseKey = '';
     this.lastOpticalPulseKey = '';
     this.lastViewfinderKey = '';

@@ -932,7 +932,9 @@ export function computePublicBroadcastChyron(
           [
             input.oneCardDangerSeats.length === 1
               ? first
-                ? `${first} one card away`
+                ? /^you$/i.test(first)
+                  ? 'You’re one card away!'
+                  : `${first} is one card away`
                 : 'One card left to win'
               : `${input.oneCardDangerSeats.length} seats on 1 card`,
             'One card left to win',

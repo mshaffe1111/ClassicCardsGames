@@ -279,7 +279,10 @@ export const TABLE_WORLD_SPECS: Record<CanonicalWorldId, TableWorldSpec> = {
 
 export type DiegeticControlHit = 'scorepad' | 'eraser_undo' | 'brass_loupe' | 'pond_pebble' | 'hook_coin';
 
-const FLOOR_Y = -0.74;
+export const FLOOR_Y = -0.74;
+/** BUG-053: Canonical ergonomic parlor side-chair vertical scale anchored on FLOOR_Y (-0.740m -> seat pan top = -0.2648m = 47.5cm!). */
+export const SIDE_CHAIR_Y_SCALE = 1.145;
+export const SIDE_CHAIR_SEAT_PAN_Y = FLOOR_Y + (-0.325 - FLOOR_Y) * SIDE_CHAIR_Y_SCALE;
 const WALL_BACK_Z = -1.56;
 const WALL_HALF_SPAN_X = 2.85;
 const WALL_FLAT_HALF_X = 2.48;
@@ -318,8 +321,8 @@ const VENUE_DECORATIVE_PROP_DISCS: Readonly<
     { cx: -0.264, cz: -0.296, r: 0.050, matFilter: 'MasterMetallicPBR' },
   ],
   velvet_club: [
-    { cx: 0.266, cz: -0.260, r: 0.056 },
-    { cx: -0.266, cz: -0.260, r: 0.064 },
+    { cx: 0.218, cz: -0.202, r: 0.054 },
+    { cx: -0.216, cz: -0.200, r: 0.058 },
   ],
 };
 
@@ -819,6 +822,9 @@ export class WorldTableStageController {
     westFar: boolean;
     eastNear: boolean;
     eastFar: boolean;
+    northMascot?: string;
+    westMascot?: string;
+    eastMascot?: string;
   } | null = null;
   private lastIsPortrait = false;
   private lastIsLobby = false;
@@ -2913,6 +2919,9 @@ export class WorldTableStageController {
       westFar: boolean;
       eastNear: boolean;
       eastFar: boolean;
+      northMascot?: string;
+      westMascot?: string;
+      eastMascot?: string;
     } | null,
   ): void {
     this.occupiedSeats = flags ? { ...flags } : null;
@@ -3268,7 +3277,7 @@ export class WorldTableStageController {
       this.tableSteamModeUniform.value = 2;
       this.desiredTableSteamVisible = true;
       this.tableSteamMesh.visible = this.tableDecorativePropsVisible;
-      this.tableSteamMesh.position.set(0.266, 0.118, -0.260);
+      this.tableSteamMesh.position.set(0.218, 0.118, -0.202);
       this.setBackdropOverride(spec.backdropUrl);
     } else {
       this.tableSteamModeUniform.value = 0;
@@ -3357,6 +3366,96 @@ export class WorldTableStageController {
             mesh.geometry.setIndex(keepIdx);
           }
         }
+        // BUG-041: Move Velvet Club rocks glass + coaster (-0.266,-0.260 -> -0.216,-0.200) and crystal candle-lamp (+0.266,-0.260 -> +0.218,-0.202)
+        // cleanly inward onto the flat emerald wool baize well inside the curved padded leather bolster rail (ZERO rail-rim straddling!)
+        if (
+          canonical === 'velvet_club' &&
+          /VelvetClubStaticTable/i.test(combinedName) &&
+          mesh.geometry.attributes.position &&
+          (matName === 'MasterGlassPBR' || matName === 'MasterWoodPBR' || matName === 'MasterMetallicPBR')
+        ) {
+          const posAttr = mesh.geometry.attributes.position as THREE.BufferAttribute;
+          let movedAny = false;
+          for (let vi = 0; vi < posAttr.count; vi += 1) {
+            const vx = posAttr.getX(vi);
+            const vy = posAttr.getY(vi);
+            const vz = posAttr.getZ(vi);
+            // Left rocks glass + ceramic coaster + brass rim (cleanly disjoint from bolster y>=0.011 & studs y∈[0.017..0.021])
+            const isLeftProp =
+              (matName === 'MasterGlassPBR' && vx < 0) ||
+              (matName === 'MasterWoodPBR' &&
+                vx >= -0.322 &&
+                vx <= -0.218 &&
+                vz >= -0.315 &&
+                vz <= -0.214 &&
+                vy >= -0.001 &&
+                vy <= 0.005) ||
+              (matName === 'MasterMetallicPBR' &&
+                vx >= -0.308 &&
+                vx <= -0.224 &&
+                vz >= -0.302 &&
+                vz <= -0.218 &&
+                vy >= 0.001 &&
+                vy <= 0.012);
+            if (isLeftProp) {
+              // Slightly trim oversized coaster perimeter (0.86x around center) so all 4 corners sit 100% flat inside gold piping!
+              const sx = matName === 'MasterWoodPBR' ? -0.270 + (vx + 0.270) * 0.86 : vx;
+              const sz = matName === 'MasterWoodPBR' ? -0.264 + (vz + 0.264) * 0.86 : vz;
+              posAttr.setXYZ(vi, sx + 0.050, vy, sz + 0.060);
+              movedAny = true;
+              continue;
+            }
+            // Right crystal candle-lamp + wax pillar + brass base & crown ring
+            const isRightProp =
+              (matName === 'MasterGlassPBR' && vx > 0) ||
+              (matName === 'MasterWoodPBR' &&
+                vx >= 0.244 &&
+                vx <= 0.288 &&
+                vz >= -0.282 &&
+                vz <= -0.238 &&
+                vy >= 0.010 &&
+                vy <= 0.058) ||
+              (matName === 'MasterMetallicPBR' &&
+                vx >= 0.222 &&
+                vx <= 0.310 &&
+                vz >= -0.305 &&
+                vz <= -0.215 &&
+                ((vy >= 0.000 && vy <= 0.0155) || vy >= 0.068));
+            if (isRightProp) {
+              posAttr.setXYZ(vi, vx - 0.048, vy, vz + 0.058);
+              movedAny = true;
+            }
+          }
+          if (movedAny) {
+            posAttr.needsUpdate = true;
+            mesh.geometry.computeBoundingBox();
+            mesh.geometry.computeBoundingSphere();
+          }
+        }
+        // BUG-005: Trim the protruding stepped center headrest blocks (y > 0.224, |x| < 0.145) from Pullman SeatBack_Center
+        // so narrow-headed rivals (Glimmer) NEVER show an off-center mahogany block sticking up beside their ear!
+        if (
+          canonical === 'pullman_express' &&
+          /SeatBack_Center/i.test(combinedName) &&
+          mesh.geometry.index &&
+          mesh.geometry.attributes.position
+        ) {
+          const posAttr = mesh.geometry.attributes.position as THREE.BufferAttribute;
+          const idxAttr = mesh.geometry.index;
+          const keepIdx: number[] = [];
+          for (let ti = 0; ti + 2 < idxAttr.count; ti += 3) {
+            const a = idxAttr.getX(ti);
+            const b = idxAttr.getX(ti + 1);
+            const c = idxAttr.getX(ti + 2);
+            const avgY = (posAttr.getY(a) + posAttr.getY(b) + posAttr.getY(c)) / 3;
+            const avgX = (posAttr.getX(a) + posAttr.getX(b) + posAttr.getX(c)) / 3;
+            if (avgY > 0.256 || (avgY > 0.224 && Math.abs(avgX) < 0.148)) continue;
+            keepIdx.push(a, b, c);
+          }
+          if (keepIdx.length > 0 && keepIdx.length < idxAttr.count) {
+            mesh.geometry.setIndex(keepIdx);
+          }
+        }
         // Cast real directional shadows from primary tabletop structural timber/rim & metallic props across ALL 6 venues
         // (keeping chair/off-table shadow trim strictly within the <= 19 mobile draw-call budget!)
         const isChairMesh = /(SeatBack|Chair)/i.test(combinedName);
@@ -3424,6 +3523,22 @@ export class WorldTableStageController {
                 const hShade = THREE.MathUtils.clamp(0.68 + (vy + 0.74) * 0.28, 0.58, 0.96);
                 if (tmpC.r > 0.42 && tmpC.g > 0.36 && tmpC.b > 0.26) {
                   cAttr.setXYZ(vi, 0.235 * hShade * writeScale, 0.128 * hShade * writeScale, 0.062 * hShade * writeScale);
+                }
+              }
+              cAttr.needsUpdate = true;
+            } else if (canonical === 'velvet_club' && isChairMesh) {
+              // BUG-041: Deepen pale-tan wooden chair headrest finials into rich cohesive dark walnut so they never clash behind Hector's ears!
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const tmpC = new THREE.Color();
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                tmpC.fromBufferAttribute(cAttr, vi);
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                if (vy > 0.14 && tmpC.r > 0.30 && tmpC.g > 0.22) {
+                  cAttr.setXYZ(vi, 0.115 * writeScale, 0.056 * writeScale, 0.032 * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -3883,6 +3998,7 @@ export class WorldTableStageController {
       isPortraitSideTuck,
     );
     const yScale = 1.0;
+    const sideYScale = isLivingV3World && !show6MaxWings ? SIDE_CHAIR_Y_SCALE : 1.0;
 
     if (leaf6Max) {
       leaf6Max.visible = isLiving6Max && !hideAllChairs;
@@ -3908,12 +4024,19 @@ export class WorldTableStageController {
       }
     }
 
+    const northMascot = this.occupiedSeats?.northMascot;
+
     if (center) {
       center.visible = hasNorthOccupant;
       const baseY = this.seatBackBaseY.get('SeatBack_Center') ?? 0;
       const baseZ = this.seatBackBaseZ.get('SeatBack_Center') ?? -0.58;
       const parkChairScale = this.activeWorldId === 'park_bench' ? 1.08 : 1.0;
-      center.scale.set(parkChairScale, yScale * parkChairScale, 1.0);
+      // BUG-041: Narrow North chair slightly behind Hector's wide shoulders so headrest corners never poke behind his ears!
+      const mascotWidthScale = northMascot === 'bramwell' ? 0.84 : 1.0;
+      // BUG-036 / BUG-041: Push SeatBack_Center cleanly behind Beau's wide peacock tail fan (-0.095m) & Hector's ears (-0.050m)!
+      const mascotBackClearanceZ =
+        northMascot === 'peacock' ? -0.095 : northMascot === 'bramwell' ? -0.050 : 0.0;
+      center.scale.set(parkChairScale * mascotWidthScale, yScale * parkChairScale, 1.0);
       center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale * parkChairScale;
       // Pull SeatBack_Center cleanly flush behind the North rival per venue table depth (closes 33.5cm chair void!)
       if (isLivingV3World) {
@@ -3925,19 +4048,19 @@ export class WorldTableStageController {
               : this.activeWorldId === 'kitchen_morning' || this.activeWorldId === 'velvet_club'
                 ? -0.565
                 : -0.530;
-        center.position.z = Math.max(baseZ, venueCenterChairZ);
+        center.position.z = Math.max(baseZ, venueCenterChairZ) + mascotBackClearanceZ;
       }
     }
     if (left) {
       left.visible = hasWestOccupant;
       const baseX = this.seatBackBaseX.get('SeatBack_Left') ?? -0.745;
       const baseY = this.seatBackBaseY.get('SeatBack_Left') ?? 0;
-      left.scale.set(1, yScale, 1);
-      // All world table GLBs ALREADY bake exact +25.2 deg (+0.44 rad) inward yaw into SeatBack_Left vertices -> keep runtime rotation.y = 0 (ZERO double-rotation!)
+      // BUG-053: Canonical ergonomic parlor seat height (SIDE_CHAIR_Y_SCALE = 1.145 -> seat pan top = -0.265m, feet strictly on FLOOR_Y = -0.740m!)
+      // and 1:1 unified chair origin/yaw (+0.44 rad) shared with LivingPartnerRig for ALL 10 cast members (ZERO uncoupled peacock/bird drift!).
+      left.scale.set(1, sideYScale, 1);
       left.rotation.y = 0;
-      left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+      left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * sideYScale;
       if (isLivingV3World && !show6MaxWings && isPortrait) {
-        // Unified side-seat origin (+-0.700, -0.125) matched 1:1 with LivingPartnerRig so hips sit squarely on cushions!
         left.position.x = -0.700;
         left.position.z = -0.125;
       } else if (isLivingV3World) {
@@ -3951,12 +4074,10 @@ export class WorldTableStageController {
       right.visible = hasEastOccupant;
       const baseX = this.seatBackBaseX.get('SeatBack_Right') ?? 0.745;
       const baseY = this.seatBackBaseY.get('SeatBack_Right') ?? 0;
-      right.scale.set(1, yScale, 1);
-      // All world table GLBs ALREADY bake exact -25.2 deg (-0.44 rad) inward yaw into SeatBack_Right vertices -> keep runtime rotation.y = 0 (ZERO double-rotation!)
+      right.scale.set(1, sideYScale, 1);
       right.rotation.y = 0;
-      right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+      right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * sideYScale;
       if (isLivingV3World && !show6MaxWings && isPortrait) {
-        // Unified side-seat origin (+-0.700, -0.125) matched 1:1 with LivingPartnerRig so hips sit squarely on cushions!
         right.position.x = 0.700;
         right.position.z = -0.125;
       } else if (isLivingV3World) {

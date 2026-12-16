@@ -1,4 +1,4 @@
-import { getDeckDef, getMascotDef, getWorldDef } from '../core/catalog';
+import { DECKS_CATALOG, getDeckDef, getMascotDef, getWorldDef } from '../core/catalog';
 import type { DeckId, GameId, MascotId, WorldId } from '../core/types';
 import { applyAppUpdate, checkForAppUpdate } from '../pwa/updater';
 import { withAssetVersion } from '../scene/assetVersion';
@@ -25,6 +25,53 @@ export function resolvePublicAssetUrl(relPath: string): string {
 
 export function getGameCoverArtUrl(gameId: GameId): string {
   return resolvePublicAssetUrl(`./art/game_covers/${gameId}.webp`);
+}
+
+// Persistent decoded Image cache so Chromium NEVER evicts deck atlas_52_hd.webp bitmaps before `Decks` opens ([BUG-051])
+const retainedDeckThumbCache = new Map<string, HTMLImageElement>();
+let deckThumbWarmScheduled = false;
+
+export function warmDeckThumbsInBackground(immediate = false): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  const warmOneDeck = (d: (typeof DECKS_CATALOG)[number], idx: number) => {
+    if (d.isCustomPhoto) return;
+    const urls = [
+      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp'),
+      resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
+      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
+    ];
+    for (const u of urls) {
+      if (retainedDeckThumbCache.has(u)) continue;
+      try {
+        const im = new Image();
+        if (idx < 4 && 'fetchPriority' in im) {
+          (im as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
+        }
+        im.decoding = 'async';
+        im.src = u;
+        retainedDeckThumbCache.set(u, im);
+        void im.decode?.().catch(() => undefined);
+      } catch {
+        // non-fatal
+      }
+    }
+  };
+  if (immediate) {
+    deckThumbWarmScheduled = true;
+    DECKS_CATALOG.forEach((d, idx) => warmOneDeck(d, idx));
+    return;
+  }
+  if (deckThumbWarmScheduled) return;
+  deckThumbWarmScheduled = true;
+  // Staggered post-boot warm (zero boot-bandwidth contention; Decks #1..#4 ready within ~1.6s!)
+  DECKS_CATALOG.forEach((d, idx) => {
+    if (d.isCustomPhoto) return;
+    window.setTimeout(() => warmOneDeck(d, idx), 900 + idx * 140);
+  });
+}
+
+export function getWarmDeckThumbCacheSize(): number {
+  return retainedDeckThumbCache.size;
 }
 
 export interface StartScreenAtlasSlice {
@@ -1254,4 +1301,7 @@ export function renderStartScreenHub(
     });
     fsBtn.addEventListener('blur', () => callbacks.onKeyboardFocus?.(null));
   }
+
+  // [BUG-051] Pre-warm all 10 collector deck tuck/back/atlas_52_hd.webp bitmaps in background right after Start Screen mounts
+  warmDeckThumbsInBackground(false);
 }

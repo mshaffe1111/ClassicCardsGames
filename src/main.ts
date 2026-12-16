@@ -84,6 +84,7 @@ import {
   type BroadcastShowdownStanding,
   type BroadcastShowdownState,
   type BroadcastSuitAccent,
+  type DecisionBeatCameraSpec,
   type MacroShowcaseReason,
   type ReactionCutawayEmotion,
   type TableCamSnapshot,
@@ -183,6 +184,7 @@ type TableStageCycle2Ext = TableStage & {
   setWarChoreography?: (choreo: WarChoreographyState | null) => void;
   setMicroVictoryBeat?: (beat: MicroVictoryBeat | null) => void;
   applyCamaraderieReactions?: (reactions: CamaraderieReaction[]) => void;
+  setDecisionBeatLensOffset?: (spec: DecisionBeatCameraSpec | null) => void;
 };
 
 type ClubTableConfigWithHouseRules = ClubTableConfig & {
@@ -707,16 +709,18 @@ export function shouldEngageWarCornerPeel(
  */
 export function shouldShowLiveBroadcastGameBug(
   visual: TableSceneVisualState,
-  opts?: { oldMaidEyesOverCardsActive?: boolean },
+  opts?: { oldMaidEyesOverCardsActive?: boolean; actionClubDirectionChanged?: boolean },
 ): boolean {
   switch (visual.gameId) {
     case 'classic_war':
       return Boolean(visual.warTieStage?.active || visual.coin.armed);
     case 'hearts':
       return true;
-    case 'gin_rummy':
-      // Gin Deadwood lives solely inside the unified bottom-left player ledger (zero duplicate DW pill!)
-      return false;
+    case 'gin_rummy': {
+      // Standard Gin Deadwood lives solely inside the unified bottom-left player ledger (zero duplicate DW pill!).
+      // [BUG-056] Oklahoma Gin surfaces a crisp persistent `Knock ≤ X` (+ `♠ 2×` when active!) chip in the top status bar!
+      return /oklahoma/i.test(visual.scorepad.gameTitle);
+    }
     case 'go_fish':
       // Books & Pond are already visible on medallions + felt pond (zero redundant 4th Books pill!)
       return false;
@@ -735,14 +739,20 @@ export function shouldShowLiveBroadcastGameBug(
       const oneCardRival =
         (visual.oneCardDangerSeats && visual.oneCardDangerSeats.length > 0) ||
         visual.rivals.some((r) => r.handCount === 1);
-      return Boolean(isWildDeclared || oneCardRival);
+      // [BUG-057] Crazy Eights: Action Club 3P/4P direction indicator whenever play direction reverses!
+      const dirMatch = visual.tableTracker?.sheetSubtitle?.match(/Turn Order:\s*(CW|CCW)\b/i);
+      const actionClubDir = dirMatch ? (dirMatch[1].toUpperCase() as 'CW' | 'CCW') : null;
+      const showActionClubDir = Boolean(
+        actionClubDir === 'CCW' || (actionClubDir === 'CW' && opts?.actionClubDirectionChanged),
+      );
+      return Boolean(isWildDeclared || oneCardRival || showActionClubDir);
     }
   }
 }
 
 export function buildBroadcastGameBug(
   visual: TableSceneVisualState,
-  opts?: { oldMaidEyesOverCardsActive?: boolean },
+  opts?: { oldMaidEyesOverCardsActive?: boolean; actionClubDirectionChanged?: boolean },
 ): BroadcastGameBugState {
   const hasTacticalChip = Boolean(
     (visual.gameId === 'gin_rummy' &&
@@ -811,6 +821,28 @@ export function buildBroadcastGameBug(
     }
 
     case 'gin_rummy': {
+      // [BUG-056] Oklahoma Gin persistent compact `Knock ≤ X` (and `♠ 2×` when active!) top-bar status chip
+      if (/oklahoma/i.test(visual.scorepad.gameTitle)) {
+        const sub = visual.scorepad.subtitle || '';
+        const knockMatch = sub.match(/Knock\s*≤\s*(\d+)/i);
+        const isGinOnly =
+          /Gin\s+Only|Straight\s+Gin|\(0\s*DW\)/i.test(sub) ||
+          visual.coin.topLabel === 'GIN ONLY' ||
+          (knockMatch !== null && Number(knockMatch[1]) === 0);
+        const hasSpadesDouble = /2×\s*♠|♠\s*2×/i.test(sub);
+        return {
+          gameId: 'gin_rummy',
+          primaryText: isGinOnly
+            ? 'Knock ≤ 0 (Gin)'
+            : knockMatch
+              ? `Knock ≤ ${knockMatch[1]}`
+              : 'Knock ≤ 10',
+          secondaryText: hasSpadesDouble ? '♠ 2×' : undefined,
+          isReady: Boolean(hasSpadesDouble || isGinOnly),
+          isPulse: false,
+          hasTacticalChip,
+        };
+      }
       const dw = visual.humanHud?.ginDeadwood;
       const pts = dw?.points ?? 0;
       const isGin = dw?.status === 'gin' || (dw !== undefined && pts === 0);
@@ -864,10 +896,24 @@ export function buildBroadcastGameBug(
       const oneCardRival =
         (visual.oneCardDangerSeats && visual.oneCardDangerSeats.length > 0) ||
         visual.rivals.some((r) => r.handCount === 1);
+      // [BUG-057] Crazy Eights: Action Club 3P/4P compact `↻ CW` / `↺ CCW` direction indicator when reversed
+      const dirMatch = visual.tableTracker?.sheetSubtitle?.match(/Turn Order:\s*(CW|CCW)\b/i);
+      const actionClubDir = dirMatch ? (dirMatch[1].toUpperCase() as 'CW' | 'CCW') : null;
+      const dirBadge =
+        actionClubDir === 'CCW'
+          ? '↺ CCW'
+          : actionClubDir === 'CW' && opts?.actionClubDirectionChanged
+            ? '↻ CW'
+            : undefined;
       if (activeSuit && isWildDeclared) {
         return {
           gameId: 'crazy_eights',
-          primaryText: `WILD SUIT: ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`,
+          primaryText: dirBadge
+            ? oneCardRival
+              ? `WILD ${getSuitSymbol(activeSuit)}`
+              : `WILD ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
+            : `WILD SUIT: ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`,
+          secondaryText: dirBadge,
           alertText: oneCardRival ? '1 CARD!' : undefined,
           isPulse: true,
           isReady: true,
@@ -877,8 +923,13 @@ export function buildBroadcastGameBug(
       return {
         gameId: 'crazy_eights',
         primaryText: activeSuit
-          ? `ACTIVE SUIT: ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
+          ? dirBadge
+            ? oneCardRival
+              ? `${getSuitSymbol(activeSuit)}`
+              : `${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
+            : `ACTIVE SUIT: ${getSuitSymbol(activeSuit)} ${formatSuitUpperName(activeSuit)}`
           : 'CRAZY 8s',
+        secondaryText: dirBadge,
         alertText: oneCardRival ? '1 CARD!' : undefined,
         isPulse: oneCardRival,
         hasTacticalChip,
@@ -1240,6 +1291,11 @@ export class ClassicsApp {
   } | null = null;
   private oldMaidEyesOverCardsDonor: string | null = null;
   private goFishTargetLockKey: string | null = null;
+  private actionClubDirectionReversedThisHand = false;
+  private lastDecisionLensSig = '';
+  private oldMaidLensYawSteerActive = false;
+  private oldMaidBaseEyesFov: number | null = null;
+  private isThumbCamDragging = false;
   private warNormalSweepTimer: ReturnType<typeof setTimeout> | null = null;
   private warSpoilsHoldActive = false;
   private warSpoilsEarliestCollectAtMs = 0;
@@ -2167,7 +2223,7 @@ export class ClassicsApp {
       return;
     }
     const pacePreset = getPacePreset(this.save);
-    const baseHold = Math.max(780, Math.min(1050, wvs.recommendedCollectHoldMs || 850));
+    const baseHold = Math.max(780, Math.min(1200, wvs.recommendedCollectHoldMs || 850));
     const delayMs = pacePreset === 'snappy' ? Math.max(520, Math.round(baseHold * 0.65)) : baseHold;
     this.warNormalSweepTimer = setTimeout(() => {
       this.warNormalSweepTimer = null;
@@ -2969,12 +3025,125 @@ export class ClassicsApp {
     }
   }
 
+  /**
+   * Broadcast Wave 2 Living Lens Hook:
+   * Feeds `BroadcastDirector.getDecisionBeatCameraSpec(gameId)` into `TableStage`'s Steadicam/lens API
+   * (`setDecisionBeatLensOffset` when exposed, or subtle `eyes_over_cards` hover yaw steer via `director`),
+   * strictly yielding on user thumb-drags, custom orbit, steady mode, top-down, Table-Cam, or Showdown!
+   */
+  private syncDecisionBeatLensToStage(): void {
+    const stageExt = this.getTableStageExt();
+    const director = this.tableStage.getDirectorApi?.();
+    const directorExt = director as
+      | (ReturnType<TableStage['getDirectorApi']> & {
+          setDecisionBeatLensOffset?: (spec: DecisionBeatCameraSpec | null) => void;
+        })
+      | undefined;
+    const applyLensOffset =
+      typeof stageExt?.setDecisionBeatLensOffset === 'function'
+        ? (s: DecisionBeatCameraSpec | null) => stageExt.setDecisionBeatLensOffset?.(s)
+        : typeof directorExt?.setDecisionBeatLensOffset === 'function'
+          ? (s: DecisionBeatCameraSpec | null) => directorExt.setDecisionBeatLensOffset?.(s)
+          : null;
+
+    const camMode = this.tableStage.getCameraMode?.() ?? 'eye_level';
+    const camFocus = this.tableStage.getCameraFocusState?.();
+    const userControllingCamera = Boolean(
+      this.isThumbCamDragging ||
+        this.tableStage.hasCustomCameraOrbit?.() ||
+        camFocus?.manualFocusSeat,
+    );
+    const blocked =
+      this.mode !== 'table' ||
+      this.isFolioOpen ||
+      Boolean(this.activeShowdownSummary) ||
+      camMode === 'topdown' ||
+      camMode === 'seated' ||
+      userControllingCamera ||
+      getCameraIntensity(this.save) === 'steady' ||
+      Boolean(this.broadcastDirector?.tableCam.getSnapshot().active);
+
+    if (blocked || !this.broadcastDirector) {
+      if (this.lastDecisionLensSig !== 'off') {
+        this.lastDecisionLensSig = 'off';
+        if (applyLensOffset) {
+          applyLensOffset(null);
+        }
+      }
+      this.oldMaidLensYawSteerActive = false;
+      this.oldMaidBaseEyesFov = null;
+      return;
+    }
+
+    const spec = this.broadcastDirector.getDecisionBeatCameraSpec?.(this.config.gameId) ?? null;
+    if (!spec) return;
+
+    const sig = `${spec.escalationTier}|${spec.fovDeltaDeg.toFixed(2)}|${spec.breathingScale.toFixed(2)}|${spec.hoverYawRad.toFixed(4)}|${spec.hoverSeatOrId ?? ''}|${spec.heatIntensity01.toFixed(2)}`;
+    if (sig === this.lastDecisionLensSig) return;
+    this.lastDecisionLensSig = sig;
+
+    if (applyLensOffset) {
+      applyLensOffset(spec);
+      return;
+    }
+
+    // Compatible fallback via `director` (zero drag-fighting, zero Portrait FOV yanks):
+    // Apply smooth horizontal hover yaw steer + bounded non-accumulating FOV tighten strictly while
+    // already framed in Old Maid `eyes_over_cards`!
+    const stageShot = director?.getShotState?.();
+    if (
+      this.config.gameId === 'old_maid' &&
+      director &&
+      stageShot?.activePreset === 'eyes_over_cards'
+    ) {
+      const hasActiveHoverSteer = Boolean(
+        spec.hoverSeatOrId && (Math.abs(spec.hoverYawRad) >= 0.002 || spec.fovDeltaDeg <= -0.35),
+      );
+      if (hasActiveHoverSteer && spec.hoverSeatOrId) {
+        if (!this.oldMaidLensYawSteerActive) {
+          this.oldMaidBaseEyesFov =
+            typeof stageShot.fov === 'number' && Number.isFinite(stageShot.fov) && stageShot.fov >= 26
+              ? stageShot.fov
+              : null;
+        }
+        this.oldMaidLensYawSteerActive = true;
+        const clampedFovDelta = Math.max(-2.6, Math.min(0, spec.fovDeltaDeg));
+        const tightenedFov =
+          this.oldMaidBaseEyesFov !== null && clampedFovDelta <= -0.2
+            ? Math.max(32, Number((this.oldMaidBaseEyesFov + clampedFovDelta).toFixed(2)))
+            : undefined;
+        director.setShot({
+          preset: 'eyes_over_cards',
+          focusSeatOrId: spec.hoverSeatOrId,
+          yawOffsetRad: spec.hoverYawRad,
+          ...(tightenedFov !== undefined ? { fov: tightenedFov } : {}),
+          blendMs: 140,
+          holdMs: 0,
+        });
+      } else if (this.oldMaidLensYawSteerActive) {
+        this.oldMaidLensYawSteerActive = false;
+        this.oldMaidBaseEyesFov = null;
+        director.setShot({
+          preset: 'eyes_over_cards',
+          focusSeatOrId: stageShot.focusSeatOrId ?? undefined,
+          yawOffsetRad: 0,
+          blendMs: 240,
+          holdMs: 0,
+        });
+      }
+    } else {
+      this.oldMaidLensYawSteerActive = false;
+      this.oldMaidBaseEyesFov = null;
+    }
+  }
+
   private renderBroadcastHud(): void {
     if (!this.broadcastDirector || !this.broadcastChrome) return;
     if (this.mode !== 'table') {
       this.broadcastChrome.setVisible(false);
       this.lastBroadcastLayoutKey = '';
       this.syncBodyCameraPresetDataset(null);
+      this.syncDecisionBeatLensToStage();
       return;
     }
     this.broadcastChrome.setVisible(true);
@@ -2987,6 +3156,7 @@ export class ClassicsApp {
     this.broadcastChrome.render(state);
     this.syncOldMaidShowdownDangerDeltaChips();
     this.syncBroadcastChromeLayoutIfChanged(state);
+    this.syncDecisionBeatLensToStage();
   }
 
   /**
@@ -3028,6 +3198,7 @@ export class ClassicsApp {
       const nextBodyPreset =
         typeof document !== 'undefined' ? document.body?.dataset.cameraPreset ?? '' : '';
       this.syncBroadcastChromeLayoutIfChanged(state);
+      this.syncDecisionBeatLensToStage();
       // Release camera cleanly back to head-safe Hero Table view whenever a timed director shot expires!
       // (Check TableStage's live `isDirectorOwned` directly instead of comparing `before.directorOwned`
       // after `getCameraState()` already expired it, preventing stuck zoomed/pitched shots on ANY game!)
@@ -3261,6 +3432,8 @@ export class ClassicsApp {
       omLastSlot = -1;
       omLeanRequested = false;
       this.controller?.setOldMaidHoverTension(null, null);
+      this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
+      this.syncDecisionBeatLensToStage();
     };
 
     // 4. Direct Thumb-Drag Camera Look & Lean-Over Overhead Tilt (open felt/backdrop only!)
@@ -3281,6 +3454,7 @@ export class ClassicsApp {
       const vy = thumbCamVy;
       thumbCamPointerId = null;
       thumbCamEngaged = false;
+      this.isThumbCamDragging = false;
       thumbCamVx = 0;
       thumbCamVy = 0;
       if (releaseMomentum && wasEngaged) {
@@ -3638,6 +3812,14 @@ export class ClassicsApp {
           if (slotIndex !== omLastSlot) {
             omLastSlot = slotIndex;
             const hoverSpec = this.controller.setOldMaidHoverTension(omDonorId, slotIndex, normX, true);
+            if (hoverSpec) {
+              this.broadcastDirector?.setOldMaidHoverTension?.(
+                omDonorId,
+                hoverSpec.slotNormX,
+                hoverSpec.intensity,
+                performance.now(),
+              );
+            }
             void this.audioEngine.playMicroTactileTick('scrub_detent');
             const director = this.tableStage.getDirectorApi?.();
             if (hoverSpec && director) {
@@ -3666,6 +3848,9 @@ export class ClassicsApp {
                 }
               }
             }
+            if (hoverSpec) {
+              this.syncDecisionBeatLensToStage();
+            }
           }
           if (dy >= OLD_MAID_PULL_PLUCK_PX && omLastSlot >= 0) {
             const donorId = omDonorId;
@@ -3684,9 +3869,11 @@ export class ClassicsApp {
             const engagePx = window.innerHeight < 540 && window.innerWidth > window.innerHeight ? 6 : 10;
             if (!thumbCamEngaged && totalDist >= engagePx) {
               thumbCamEngaged = true;
+              this.isThumbCamDragging = true;
               swallowNextUpPointerId = e.pointerId;
               cancelCanvasGesture(e.pointerId);
               this.notifyPlayerCameraYield();
+              this.syncDecisionBeatLensToStage();
             }
             if (thumbCamEngaged) {
               e.stopPropagation();
@@ -3733,6 +3920,15 @@ export class ClassicsApp {
                   normX,
                   false,
                 );
+                if (hoverSpec) {
+                  this.broadcastDirector?.setOldMaidHoverTension?.(
+                    donor.playerId,
+                    hoverSpec.slotNormX,
+                    hoverSpec.intensity,
+                    performance.now(),
+                  );
+                  this.syncDecisionBeatLensToStage();
+                }
                 const director = this.tableStage.getDirectorApi?.();
                 if (hoverSpec && director) {
                   const signedSlotNormX = (hoverSpec.slotNormX - 0.5) * 2;
@@ -3751,6 +3947,8 @@ export class ClassicsApp {
             omDesktopHoverDonorId = null;
             omDesktopHoverSlot = -1;
             this.controller.setOldMaidHoverTension(null, null);
+            this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
+            this.syncDecisionBeatLensToStage();
           }
         }
       },
@@ -3762,6 +3960,8 @@ export class ClassicsApp {
         omDesktopHoverDonorId = null;
         omDesktopHoverSlot = -1;
         this.controller?.setOldMaidHoverTension(null, null);
+        this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
+        this.syncDecisionBeatLensToStage();
       }
     });
 
@@ -3849,6 +4049,12 @@ export class ClassicsApp {
     this.lastCamaraderieKey = '';
     this.oldMaidEyesOverCardsDonor = null;
     this.goFishTargetLockKey = null;
+    this.actionClubDirectionReversedThisHand = false;
+    this.lastDecisionLensSig = '';
+    this.oldMaidLensYawSteerActive = false;
+    this.oldMaidBaseEyesFov = null;
+    this.isThumbCamDragging = false;
+    this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
     this.qSpadeShockFiredThisHand = false;
     this.qSpadeStingFiredThisHand = false;
     this.lastGoFishCaughtChimeMs = 0;
@@ -4173,6 +4379,12 @@ export class ClassicsApp {
     this.qSpadeStingFiredThisHand = false;
     this.oldMaidEyesOverCardsDonor = null;
     this.goFishTargetLockKey = null;
+    this.actionClubDirectionReversedThisHand = false;
+    this.lastDecisionLensSig = '';
+    this.oldMaidLensYawSteerActive = false;
+    this.oldMaidBaseEyesFov = null;
+    this.isThumbCamDragging = false;
+    this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
     this.lastGoFishCaughtChimeMs = 0;
     this.lastCrazyRecycleAudioMs = 0;
     this.humanMicroWinStreak = 0;
@@ -4599,6 +4811,12 @@ export class ClassicsApp {
     this.qSpadeStingFiredThisHand = false;
     this.oldMaidEyesOverCardsDonor = null;
     this.goFishTargetLockKey = null;
+    this.actionClubDirectionReversedThisHand = false;
+    this.lastDecisionLensSig = '';
+    this.oldMaidLensYawSteerActive = false;
+    this.oldMaidBaseEyesFov = null;
+    this.isThumbCamDragging = false;
+    this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
     this.lastGoFishCaughtChimeMs = 0;
     this.lastCrazyRecycleAudioMs = 0;
     this.humanMicroWinStreak = 0;
@@ -6308,7 +6526,10 @@ export class ClassicsApp {
         this.broadcastDirector?.showChyron(
           {
             badge: ch.badge,
-            detail: ch.detail ?? '',
+            detail: (ch.detail ?? '').replace(
+              /\bYou(?:\s+is)?\s+one\s+card\s+away\b/gi,
+              "You're one card away",
+            ),
             tone: ch.tone === 'slate' ? 'neutral' : ch.tone,
             priority: ch.priority,
             durationMs: ch.ttlMs,
@@ -6507,6 +6728,7 @@ export class ClassicsApp {
       }
     } else if (this.oldMaidEyesOverCardsDonor !== null) {
       this.oldMaidEyesOverCardsDonor = null;
+      this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
       if (
         !tcActive &&
         !this.activeShowdownSummary &&
@@ -6519,16 +6741,21 @@ export class ClassicsApp {
     // 9.5. Portrait Go Fish Target-Lock ("Ask Cam"): swing smoothly onto locked rival on human turn!
     this.syncGoFishTargetLockCamera(visual);
 
-    // 10. Quiet Per-Game TV Show Broadcast Bug (suppresses redundant pills in War/Gin/Go Fish/normal Crazy 8s!)
-    const showLiveBug = shouldShowLiveBroadcastGameBug(visual, {
+    // 10. Quiet Per-Game TV Show Broadcast Bug (suppresses redundant pills in War/standard Gin/Go Fish/normal Crazy 8s,
+    //     while surfacing Oklahoma Gin `Knock ≤ X` / `♠ 2×` & Action Club reversed `↺ CCW`/`↻ CW` indicators!)
+    if (
+      visual.gameId === 'crazy_eights' &&
+      /Turn Order:\s*CCW\b/i.test(visual.tableTracker?.sheetSubtitle ?? '')
+    ) {
+      this.actionClubDirectionReversedThisHand = true;
+    }
+    const bugOpts = {
       oldMaidEyesOverCardsActive: Boolean(omPluckDonor && !tcActive),
-    });
+      actionClubDirectionChanged: this.actionClubDirectionReversedThisHand,
+    };
+    const showLiveBug = shouldShowLiveBroadcastGameBug(visual, bugOpts);
     this.broadcastDirector?.setGameBug(
-      showLiveBug
-        ? buildBroadcastGameBug(visual, {
-            oldMaidEyesOverCardsActive: Boolean(omPluckDonor && !tcActive),
-          })
-        : null,
+      showLiveBug ? buildBroadcastGameBug(visual, bugOpts) : null,
     );
 
     this.renderBroadcastHud();
@@ -8655,6 +8882,9 @@ export class ClassicsApp {
     }
     if (patch.handedness !== undefined) {
       this.broadcastDirector?.updatePreferences({ handedness: getHandedness(this.save) });
+      if (this.mode === 'table' && this.controller) {
+        this.renderTableChromeOnly(this.controller.getVisualState());
+      }
     }
     if (patch.voiceFoleyEnabled !== undefined) {
       this.broadcastDirector?.setVoiceFoleyEnabled(getVoiceFoleyEnabled(this.save));

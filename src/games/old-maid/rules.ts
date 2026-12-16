@@ -226,6 +226,72 @@ function findNextActiveIndex(players: readonly OldMaidPlayer[], fromIndex: numbe
   return -1;
 }
 
+const OLD_MAID_MASCOT_TELL_CAPTIONS: Record<MascotId, readonly string[]> = {
+  mochi: [
+    'Hank’s jaw tightened when your eyes hit card #{slot}.',
+    'Hank wedged card #{slot} a fraction deeper into his grip.',
+    'Hank went dead still the moment you eyed card #{slot}.',
+  ],
+  barnaby: [
+    'Gus froze mid-chew right over card #{slot}.',
+    'Gus awkwardly nudged card #{slot} half an inch lower.',
+    'Gus whistled off-key the second you glanced at card #{slot}.',
+  ],
+  vesper: [
+    'Cleo’s gaze flicked to card #{slot} for a split second.',
+    'Cleo subtly angled card #{slot} away from your reach.',
+    'Cleo blinked twice right as you studied card #{slot}.',
+  ],
+  pip: [
+    'Glimmer’s head snapped twice toward card #{slot}.',
+    'Glimmer tucked card #{slot} tighter behind its neighbors.',
+    'Glimmer drummed on the edge right under card #{slot}.',
+  ],
+  aldous: [
+    'Shelldon slowly eased card #{slot} a shade farther back.',
+    'Shelldon’s chin dipped right as you eyed card #{slot}.',
+    'Shelldon’s grip tightened ever so slightly on card #{slot}.',
+  ],
+  bramwell: [
+    'Hector tapped the felt once right below card #{slot}.',
+    'Hector paused a beat longer over card #{slot}.',
+    'Hector’s eyes lingered a fraction too long on card #{slot}.',
+  ],
+  rocco: [
+    'Jinx grinned way too wide when you looked at card #{slot}.',
+    'Jinx wiggled card #{slot} like bait on a wire.',
+    'Jinx bounced impatiently right behind card #{slot}.',
+  ],
+  clover: [
+    'Sunny’s ears shot straight up over card #{slot}!',
+    'Sunny tried way too hard not to stare at card #{slot}.',
+    'Sunny’s tail stopped thumping the second you eyed card #{slot}.',
+  ],
+  peacock: [
+    'Beau angled card #{slot} offstage with sudden poise.',
+    'Beau cleared his throat the instant you eyed card #{slot}.',
+    'Beau adjusted card #{slot} a hair lower than the rest.',
+  ],
+  chameleon: [
+    'Camille’s left eye locked dead onto card #{slot}.',
+    'Camille went statue-still right as you neared card #{slot}.',
+    'Camille shifted subtly around card #{slot} without blinking.',
+  ],
+};
+
+function buildOldMaidTellCaption(
+  mascotId: MascotId,
+  slotIndex: number,
+  rng: Prng,
+): string {
+  const pool = OLD_MAID_MASCOT_TELL_CAPTIONS[mascotId];
+  const tpl =
+    pool && pool.length > 0
+      ? pool[rng.nextInt(pool.length)]
+      : 'Subtle tell spotted on card #{slot}.';
+  return tpl.replace(/\{slot\}/g, String(slotIndex + 1));
+}
+
 function refreshDonorTell(state: OldMaidState, rng: Prng): void {
   state.donorTell = undefined;
   if (state.phase !== 'playing' || state.config.mode !== 'tell_hunter') return;
@@ -239,9 +305,12 @@ function refreshDonorTell(state: OldMaidState, rng: Prng): void {
 
   const mascot = getMascotDef(donor.mascotId);
   const donorProfile = getPersonalityProfile(donor.mascotId);
-  // Realistic poker-face tell emission: expressive rivals (~55–75%), stoic rivals (~30–40%)
+  // Tell-Hunter mode delivers reliable, fair mind-games: expressive rivals leak tells ~80–90%,
+  // stoic/savvy sharks ~58–74%, with elevated Final Showdown nerve tension at <=3 cards.
   const savvy = Math.max(0, Math.min(1, donorProfile?.bluffSavvy ?? 0.4));
-  const tellEmitProb = Math.max(0.30, Math.min(0.75, 0.76 - savvy * 0.50));
+  const baseTellProb = Math.max(0.58, Math.min(0.90, 0.90 - savvy * 0.30));
+  const tellEmitProb =
+    donor.hand.length <= 3 ? Math.min(0.95, baseTellProb + 0.14) : baseTellProb;
   if (rng.next() >= tellEmitProb) return;
 
   let bluffChance = 0;
@@ -262,7 +331,7 @@ function refreshDonorTell(state: OldMaidState, rng: Prng): void {
     kind: mascot.primaryTell,
     slotIndex,
     isBluff,
-    caption: `${formatPossessive(donor.name)} card #${slotIndex + 1} gave a subtle ${mascot.badge.toLowerCase()} twitch!`,
+    caption: buildOldMaidTellCaption(donor.mascotId, slotIndex, rng),
   };
 }
 
@@ -431,11 +500,14 @@ function checkSafetyAndHandEnd(
         )[0];
         state.winnerId = isMatchOver ? leader.id : undefined;
         const isYouLead = isSecondPersonSubject(leader.name);
+        const isYouLoser = Boolean(loser && isSecondPersonSubject(loser.name));
         state.headline = isMatchOver
           ? `${leader.name} ${isYouLead ? 'Win' : 'Wins'} Old Maid (${leader.score} pts)!`
           : reachedTarget && tiedAtTop
             ? `Tied at ${bestScore} pts — Sudden-Death Tiebreak Hand!`
-            : `${loser ? loser.name : 'Table'} Caught with ${loneBadge}!`;
+            : isYouLoser
+              ? `You Were Caught with ${loneBadge}!`
+              : `${loser ? loser.name : 'Table'} Caught with ${loneBadge}!`;
         state.detail = loser
           ? `${loser.name} got stuck with the lone ${loneBadge}. ${
               reachedTarget && tiedAtTop
@@ -756,7 +828,7 @@ export function computeOldMaidHint(state: OldMaidState): { slotIndex: number; re
         : '';
     return {
       slotIndex: recommended,
-      reason: `${formatPossessive(donor.name)} card #${avoid + 1} twitched — pluck card #${recommended + 1} to dodge the suspected Old Maid!${bluffNote}`,
+      reason: `${state.donorTell.caption} Pluck card #${recommended + 1} to dodge the suspected Old Maid!${bluffNote}`,
     };
   }
   const mid = Math.floor(donor.hand.length / 2);

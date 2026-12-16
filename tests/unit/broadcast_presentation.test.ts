@@ -92,6 +92,7 @@ import {
   classifyViewportProfile,
   createBroadcastDirector,
   enforceMobileBanterLength,
+  formatBroadcastChyronBadge,
   getGameBroadcastProfile,
   isChyronAllowedForOddsMode,
   pickEmphasisWord,
@@ -11766,6 +11767,172 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       const deltas = Array.from(bcHost.querySelectorAll<HTMLElement>('.bc-standing-chip__delta'));
       expect(deltas[0]?.classList.contains('is-clean')).toBe(true);
       expect(deltas[1]?.classList.contains('is-penalty')).toBe(true);
+      chrome.dispose();
+    } finally {
+      bcHost.remove();
+    }
+  });
+
+  it('38. Wave 2 Live-Audit Hardening: BUG-042 Plural Grammar & Landscape Moat, BUG-040 Duplicate Hearts Score Strip, BUG-045 Optical Scrims, Portrait Chyron/Tally Yield, CinemaScope Landscape Guard & Heat-Coupled Decision-Beat Breathing', () => {
+    const dir = createBroadcastDirector({
+      preferences: { cameraIntensity: 'balanced', pacePreset: 'broadcast' },
+    });
+
+    // 1. [BUG-042] Broadcast Typographic Grammar Engine: zero "BOOK OF KS!" (Kansas) or "BOOK OF AS!" or "10S"
+    expect(formatBroadcastChyronBadge('Book of Ks!')).toBe('Book of Kings!');
+    expect(formatBroadcastChyronBadge('Book of As!')).toBe('Book of Aces!');
+    expect(formatBroadcastChyronBadge('Book of Qs!')).toBe('Book of Queens');
+    expect(formatBroadcastChyronBadge('Book of Js!')).toBe('Book of Jacks!');
+    expect(formatBroadcastChyronBadge('Book of 10s!')).toBe('Book of 10s!');
+    expect(formatBroadcastChyronBadge('2x Streak')).toBe('2× Streak');
+
+    // 1b. [BUG-046] Spoils banner compaction & balanced parentheses: NEVER truncate mid-paren `"YOU WON: A♠ Q♠ Q♦ (+10"`!
+    expect(clampChyronDetail('YOU WON: A♠ Q♠ Q♦ (+10 cards)')).toBe('YOU WON: A♠ Q♠ Q♦ (+10)');
+    expect(clampChyronDetail('YOU WON: A♠ Q♠ Q♦ (+10 cards)').length).toBeLessThanOrEqual(
+      CHYRON_MAX_DETAIL_CHARS,
+    );
+    expect(clampChyronDetail('Spoils sweep bonus (+12 bonus cards)')).not.toMatch(/\([^)]*$/);
+
+    // 1c. [BUG-047] Top-bar `Top` view mode sets `tallyLabel: ''` (zero red `● LOCKED` badge!),
+    //     while explicit `[◎]` Table-Cam button lock STILL displays `● LOCKED`!
+    const topViewSync = dir.syncCameraViewMode('overhead', 800);
+    expect(topViewSync.tableCam.isLocked).toBe(true);
+    expect(topViewSync.tableCam.tallyLabel).toBe('');
+    dir.syncCameraViewMode('tv_broadcast', 850);
+    const manualLock = dir.onTableCamToggleLock();
+    expect(manualLock.isLocked).toBe(true);
+    expect(manualLock.tallyLabel).toBe('● LOCKED');
+    dir.onTableCamToggleLock();
+
+    // 2. [w2_07_hearts_844_pass_t1800ms] Short Mobile Landscape (844x390) preserves CinemaScope Tier-1 lean
+    //    on `requestPortraitRivalFocus` AND wide `fov: 42` on `requestRivalBroadcastFocus`!
+    dir.setOrientation('landscape', { width: 844, height: 390 });
+    const landHeartsDramatic = dir.requestPortraitRivalFocus(
+      { focusSeatOrId: 'cpu-2', seatCompass: 'north', isDramatic: true, holdMs: 1200 },
+      1000,
+    );
+    expect(landHeartsDramatic.accepted).toBe(true);
+    expect(landHeartsDramatic.tier).toBe(1);
+    expect(landHeartsDramatic.shotRequest?.preset).toBe('seated');
+    const landRivalWide = dir.requestRivalBroadcastFocus(
+      { gameId: 'hearts', focusSeatOrId: 'cpu-2', seatCompass: 'north', isThinkingFocus: true, thinkMs: 780 },
+      1800,
+    );
+    expect(landRivalWide.accepted).toBe(true);
+    expect(landRivalWide.shotRequest?.preset).toBe('eyes_over_cards');
+    expect(landRivalWide.shotRequest?.fov).toBe(42);
+
+    // 3. Wave 2 Craft Leap: Heat-Coupled Living Decision-Beat Camera Breathing + Old Maid Tell-Hunter Hover Steer
+    dir.setOrientation('portrait', { width: 390, height: 844 });
+    const calmSpec = dir.getDecisionBeatCameraSpec('classic_war');
+    expect(calmSpec.heatAuraKind).toBe('none');
+    expect(calmSpec.fovDeltaDeg).toBe(0);
+
+    dir.syncHandMomentum({ warDepth: 2, isFinalStretch: true }, 'classic_war');
+    const warHeat = dir.getDecisionBeatCameraSpec('classic_war');
+    expect(warHeat.escalationTier).toBe(4);
+    expect(warHeat.heatAuraKind).toBe('war_spotlight');
+    expect(warHeat.fovDeltaDeg).toBeLessThan(-2.0);
+    expect(warHeat.breathingScale).toBeGreaterThan(1.1);
+
+    const omRight = dir.setOldMaidHoverTension('cpu-north', 0.95, 0.78, 2500);
+    expect(omRight.hoverSeatOrId).toBe('cpu-north');
+    expect(omRight.hoverYawRad).toBeGreaterThan(0.04);
+    expect(omRight.heatAuraKind).toBe('old_maid_prowl');
+    expect(omRight.focusPressureLabel).toBe('TELL SPIKE');
+
+    const omCleared = dir.setOldMaidHoverTension(null, null, 0, 2800);
+    expect(omCleared.hoverSeatOrId).toBeNull();
+    expect(omCleared.hoverYawRad).toBe(0);
+
+    // 4. BroadcastChrome renders numeric plural lowercase span (`10s`), zero-box `.bc-heat-aura`,
+    //    AND strips [BUG-040] Hearts duplicate per-seat scoreSummary even without literal `pts`!
+    const bcHost = document.createElement('div');
+    document.body.appendChild(bcHost);
+    try {
+      const chrome = new BroadcastChrome();
+      chrome.mount(bcHost);
+      chrome.render({
+        orientation: 'landscape',
+        handedness: 'right',
+        oddsMode: 'broadcast',
+        tableCam: {
+          mode: 'off',
+          active: false,
+          isLocked: false,
+          tallyLabel: '',
+          feltTacticalBloom: 0,
+          orientation: 'landscape',
+          viewportWidth: 844,
+          viewportHeight: 390,
+        },
+        chyron: {
+          badge: 'Book of 10s!',
+          detail: 'You laid a full 4-card Book!',
+          tone: 'emerald',
+          priority: 'P0',
+          startedAtMs: 1000,
+          expiresAtMs: 4000,
+          gameId: 'go_fish',
+          escalationTier: 2,
+        },
+        banter: null,
+        showdown: null,
+        decisionHeat: warHeat,
+      });
+      expect(bcHost.querySelector('[data-testid="bc-chyron-badge"] .bc-chyron__plural-s')?.textContent).toBe('s');
+      expect(bcHost.querySelector('[data-testid="bc-heat-aura"]')?.getAttribute('data-heat-kind')).toBe('war_spotlight');
+
+      // [BUG-040] Hearts Showdown duplicate score strip when scoreSummary omits `pts`
+      chrome.render({
+        orientation: 'portrait',
+        handedness: 'right',
+        oddsMode: 'broadcast',
+        tableCam: {
+          mode: 'off',
+          active: false,
+          isLocked: false,
+          tallyLabel: '',
+          feltTacticalBloom: 0,
+          orientation: 'portrait',
+          viewportWidth: 390,
+          viewportHeight: 844,
+        },
+        chyron: null,
+        banter: null,
+        showdown: {
+          active: true,
+          gameId: 'hearts',
+          winnerLabel: 'Hand Complete',
+          scoreSummary: 'You: 0 (+0) • Hector: 5 (+5) • Shelldon: 20 (+20) • Camille: 1 (+1)',
+          isMatchOver: false,
+          canDealNextHand: true,
+          xrayOpen: false,
+          selectedReplayIndex: 0,
+          replaySteps: [],
+          bluffConfessions: [],
+          standings: [
+            { name: 'You', score: 0, deltaText: '+0', isWinner: true },
+            { name: 'Hector', score: 5, deltaText: '+5', isWinner: false },
+            { name: 'Shelldon', score: 20, deltaText: '+20', isWinner: false },
+            { name: 'Camille', score: 1, deltaText: '+1', isWinner: false },
+          ],
+        },
+      });
+      expect(bcHost.querySelector('.bc-showdown__score')).toBeNull();
+
+      // 5. CSS contracts: BUG-045 pure-feathered tally scrim + zero smudge blob on [◎], Portrait-only inline stat,
+      //    BUG-042 Landscape 146px TV moat, Portrait 0ms chyron/tally yields & 360px whisper clamp
+      const bcCss = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
+      expect(bcCss).toContain('.bc-tally::before');
+      expect(bcCss).not.toContain('.bc-tablecam-btn::before');
+      expect(bcCss).toContain(".bc-layer[data-viewport-class='portrait'] .bc-banter__stat");
+      expect(bcCss).toContain('.bc-chyron__plural-s');
+      expect(bcCss).toContain('right: calc(146px + var(--bc-safe-right));');
+      expect(bcCss).toContain(".bc-layer[data-has-chyron='true'] .bc-banter");
+      expect(bcCss).toContain(".bc-layer[data-viewport-class='portrait'][data-has-banter='true'] .bc-tally");
+      expect(bcCss).toContain('max-width: calc(100vw - 120px) !important;');
+      expect(bcCss).toContain('.bc-heat-aura--war_spotlight');
       chrome.dispose();
     } finally {
       bcHost.remove();

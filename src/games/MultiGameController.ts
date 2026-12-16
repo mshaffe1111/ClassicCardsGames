@@ -2731,9 +2731,13 @@ export class MultiGameController {
 
     const now = Date.now();
     const hoverKey = `${donor.id}:${clampedSlot}:${Boolean(isScrubbing)}`;
-    if (hoverKey !== this.lastOldMaidHoverKey || now - this.lastOldMaidHoverBeatAtMs >= 160) {
+    const isFreshHoverSlot = hoverKey !== this.lastOldMaidHoverKey;
+    if (isFreshHoverSlot || now - this.lastOldMaidHoverBeatAtMs >= 160) {
       this.lastOldMaidHoverKey = hoverKey;
       this.lastOldMaidHoverBeatAtMs = now;
+      if (shouldTriggerTell && isFreshHoverSlot) {
+        this.triggerPartnerReaction(donor.id, 'surprised_jolt', 950);
+      }
       this.pushDirectorBeat({
         kind: 'old_maid_hover_tension',
         phase: 'pre_reveal',
@@ -4159,6 +4163,115 @@ export class MultiGameController {
         hold?.winnerId,
       ) !== null
     );
+  }
+
+  private buildHeartsTrickAttributionCtx(hold?: CompletedTrickHold): {
+    trickLeadPlayerId?: string;
+    trickLeadName?: string;
+    trickLeadSuit?: Suit;
+    trickPenaltyPoints?: number;
+    pointsDelta?: number;
+  } {
+    if (!this.heartsState) return {};
+    const leadPlay = hold ? hold.plays[0] : this.heartsState.currentTrick[0];
+    const trickLeadPlayerId = leadPlay?.playerId;
+    const trickLeadPlayer = trickLeadPlayerId
+      ? this.heartsState.players.find((p) => p.id === trickLeadPlayerId)
+      : undefined;
+    const rawPts = hold
+      ? hold.rawPenaltyPoints
+      : this.heartsState.currentTrick.reduce(
+          (sum, tp) => sum + getRawHeartPenaltyPoints(tp.card),
+          0,
+        );
+    return {
+      trickLeadPlayerId,
+      trickLeadName: trickLeadPlayer?.name,
+      trickLeadSuit: leadPlay?.card.suit,
+      ...(rawPts > 0 ? { trickPenaltyPoints: rawPts, pointsDelta: rawPts } : {}),
+    };
+  }
+
+  private emitHeartsHeavyDumpBanterIfWarranted(
+    hold: CompletedTrickHold,
+    completingTrickNum: number,
+  ): void {
+    if (
+      !this.heartsState ||
+      hold.hasQueenOfSpades ||
+      (hold.hasJackOfDiamonds && this.heartsState.config.mode === 'jack_diamonds') ||
+      this.heartsState.moonShooterId ||
+      this.isRoundOrMatchOver() ||
+      this.willTrickTriggerHeartsMoonWatch(completingTrickNum, hold)
+    ) {
+      return;
+    }
+    const winnerPlayer = this.heartsState.players[hold.winnerSeatIndex];
+    if (!winnerPlayer) return;
+    const winnerHandRawPts = winnerPlayer.capturedCards.reduce(
+      (sum, c) => sum + getRawHeartPenaltyPoints(c),
+      0,
+    );
+    const isHeavyTrick =
+      hold.rawPenaltyPoints >= 2 || (hold.rawPenaltyPoints >= 1 && winnerHandRawPts >= 5);
+    if (!isHeavyTrick) return;
+
+    const attr = this.buildHeartsTrickAttributionCtx(hold);
+    const heartSloughPlay = hold.plays.find(
+      (p) => p.card.suit === 'hearts' && p.playerId !== winnerPlayer.id,
+    );
+    const slougherPlayer = heartSloughPlay
+      ? this.heartsState.players.find((p) => p.id === heartSloughPlay.playerId)
+      : undefined;
+
+    if (!winnerPlayer.isHuman && winnerPlayer.mascotId) {
+      if (slougherPlayer && !slougherPlayer.isHuman && slougherPlayer.mascotId) {
+        this.emitTableBanter(
+          {
+            trigger: 'hearts_heavy_dump',
+            speakerId: slougherPlayer.id,
+            speakerMascot: slougherPlayer.mascotId,
+            targetPlayerId: winnerPlayer.id,
+            targetMascot: winnerPlayer.mascotId,
+            targetName: winnerPlayer.name,
+            maxLengthMode: 'air_pocket',
+            priorityOverride: 'P1',
+            ...attr,
+          },
+          true,
+          'confident_lean',
+        );
+      } else {
+        this.emitTableBanter(
+          {
+            trigger: 'hearts_heavy_dump',
+            speakerId: winnerPlayer.id,
+            speakerMascot: winnerPlayer.mascotId,
+            targetName: slougherPlayer?.isHuman ? this.playerName : undefined,
+            priorityOverride: 'P1',
+            ...attr,
+          },
+          true,
+          'caught_groan',
+        );
+      }
+      return;
+    }
+
+    if (winnerPlayer.isHuman && slougherPlayer && !slougherPlayer.isHuman && slougherPlayer.mascotId) {
+      this.emitTableBanter(
+        {
+          trigger: 'hearts_heavy_dump',
+          speakerId: slougherPlayer.id,
+          speakerMascot: slougherPlayer.mascotId,
+          targetName: this.playerName,
+          priorityOverride: 'P1',
+          ...attr,
+        },
+        true,
+        'confident_lean',
+      );
+    }
   }
 
   private rebuildPublicHeartsVoidSuitsFromHistory(): void {
@@ -10357,6 +10470,7 @@ export class MultiGameController {
                     speakerMascot: trickWinner.mascotId,
                     targetName: this.playerName,
                     grudgeCount: qCnt,
+                    ...this.buildHeartsTrickAttributionCtx(hold),
                   },
                   true,
                   'caught_groan',
@@ -10382,17 +10496,29 @@ export class MultiGameController {
                     targetName: trickWinner?.name,
                     grudgeCount: qCnt,
                     maxLengthMode: !victimIsHuman ? 'air_pocket' : undefined,
+                    ...this.buildHeartsTrickAttributionCtx(hold),
                   },
                   true,
                   'confident_lean',
                 );
               } else {
+                const attr = this.buildHeartsTrickAttributionCtx(hold);
+                const leadCpu =
+                  attr.trickLeadPlayerId && attr.trickLeadPlayerId !== dumperPlayer.id
+                    ? this.heartsState.players.find(
+                        (p) => !p.isHuman && p.id === attr.trickLeadPlayerId,
+                      )
+                    : undefined;
                 this.emitTableBanter(
                   {
                     trigger: 'hearts_ate_queen',
                     speakerId: dumperPlayer.id,
                     speakerMascot: dumperPlayer.mascotId,
+                    targetPlayerId: leadCpu?.id,
+                    targetMascot: leadCpu?.mascotId,
+                    targetName: leadCpu?.name,
                     maxLengthMode: 'air_pocket',
+                    ...attr,
                   },
                   true,
                   'caught_groan',
@@ -10465,11 +10591,16 @@ export class MultiGameController {
                   trigger: 'hearts_broken',
                   speakerId: speaker.id,
                   speakerMascot: speaker.mascotId,
+                  maxLengthMode: 'air_pocket',
+                  priorityOverride: 'P1',
+                  ...this.buildHeartsTrickAttributionCtx(hold),
                 },
                 true,
                 'surprised_jolt',
               );
             }
+          } else {
+            this.emitHeartsHeavyDumpBanterIfWarranted(hold, completingTrickNum);
           }
         } else if (card.id === QUEEN_OF_SPADES_ID) {
           this.pushDirectorBeat({
@@ -10496,6 +10627,9 @@ export class MultiGameController {
                 trigger: 'hearts_broken',
                 speakerId: speaker.id,
                 speakerMascot: speaker.mascotId,
+                maxLengthMode: 'air_pocket',
+                priorityOverride: 'P1',
+                ...this.buildHeartsTrickAttributionCtx(),
               },
               true,
               'surprised_jolt',
@@ -13759,6 +13893,7 @@ export class MultiGameController {
               targetPlayerId: nextSeatIsOther && nextSeat ? nextSeat.id : undefined,
               targetMascot: nextSeatIsOtherRival && nextSeat ? nextSeat.mascotId : undefined,
               targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
+              maxLengthMode: nextSeatIsOtherRival ? 'air_pocket' : undefined,
             },
             true,
             'confident_lean',
@@ -14648,6 +14783,7 @@ export class MultiGameController {
                   speakerMascot: winnerPlayer.mascotId,
                   targetName: this.playerName,
                   grudgeCount: qCnt,
+                  ...this.buildHeartsTrickAttributionCtx(hold),
                 },
                 true,
                 'caught_groan',
@@ -14673,17 +14809,29 @@ export class MultiGameController {
                   targetName: winnerPlayer?.name,
                   grudgeCount: qCnt,
                   maxLengthMode: !victimIsHuman ? 'air_pocket' : undefined,
+                  ...this.buildHeartsTrickAttributionCtx(hold),
                 },
                 true,
                 'confident_lean',
               );
             } else {
+              const attr = this.buildHeartsTrickAttributionCtx(hold);
+              const leadCpu =
+                attr.trickLeadPlayerId && attr.trickLeadPlayerId !== dumperPlayer.id
+                  ? this.heartsState.players.find(
+                      (p) => !p.isHuman && p.id === attr.trickLeadPlayerId,
+                    )
+                  : undefined;
               this.emitTableBanter(
                 {
                   trigger: 'hearts_ate_queen',
                   speakerId: dumperPlayer.id,
                   speakerMascot: dumperPlayer.mascotId,
+                  targetPlayerId: leadCpu?.id,
+                  targetMascot: leadCpu?.mascotId,
+                  targetName: leadCpu?.name,
                   maxLengthMode: 'air_pocket',
+                  ...attr,
                 },
                 true,
                 'caught_groan',
@@ -14751,6 +14899,9 @@ export class MultiGameController {
                 trigger: 'hearts_broken',
                 speakerId: actor.id,
                 speakerMascot: actor.mascotId,
+                maxLengthMode: 'air_pocket',
+                priorityOverride: 'P1',
+                ...this.buildHeartsTrickAttributionCtx(hold),
               },
               true,
               'surprised_jolt',
@@ -14765,6 +14916,7 @@ export class MultiGameController {
             intensity: 'normal',
           });
         } else {
+          this.emitHeartsHeavyDumpBanterIfWarranted(hold, completingTrickNum);
           this.pushDirectorBeat({
             kind: 'rival_play',
             actorId: actor.id,
@@ -14780,6 +14932,7 @@ export class MultiGameController {
         const midHighSeat = midHighSeatId
           ? this.heartsState.players.find((p) => p.id === midHighSeatId)
           : undefined;
+        const midAttr = this.buildHeartsTrickAttributionCtx();
         if (midHighSeat && !midHighSeat.isHuman && midHighSeat.id !== actor.id && midHighSeat.mascotId) {
           this.triggerPartnerReaction(midHighSeat.id, 'surprised_jolt', 2100);
           this.emitTableBanter(
@@ -14791,6 +14944,7 @@ export class MultiGameController {
               targetMascot: actor.mascotId,
               targetName: actor.name,
               maxLengthMode: 'air_pocket',
+              ...midAttr,
             },
             true,
             'surprised_jolt',
@@ -14802,6 +14956,7 @@ export class MultiGameController {
               speakerId: actor.id,
               speakerMascot: actor.mascotId,
               targetName: this.playerName,
+              ...midAttr,
             },
             true,
             'confident_lean',
@@ -14813,7 +14968,7 @@ export class MultiGameController {
           actorCompass,
           mascotId: actor.mascotId,
           cards: [card],
-          pointsDelta: 13,
+          pointsDelta: midAttr.trickPenaltyPoints ?? 13,
           intensity: 'dramatic',
           bystanderReactions: this.buildDramaticBystanderReactions([actor.id], 'queen_drop'),
         });
@@ -14823,6 +14978,9 @@ export class MultiGameController {
             trigger: 'hearts_broken',
             speakerId: actor.id,
             speakerMascot: actor.mascotId,
+            maxLengthMode: 'air_pocket',
+            priorityOverride: 'P1',
+            ...this.buildHeartsTrickAttributionCtx(),
           },
           true,
           'surprised_jolt',
@@ -15968,10 +16126,12 @@ export class MultiGameController {
       const compass = resolveSeatCompass(seatIndex, pc);
       const seatMeta = seatByPlayerId.get(p.id);
       const tell = st.activeTell && st.activeTell.playerId === p.id ? st.activeTell : undefined;
+      const isPendingAsker = Boolean(isHumanReply && st.pendingHumanReply?.askerId === p.id);
       const isSpeaker =
-        Boolean(lastGfEv && lastGfEv.actorId === p.id && lastGfEv.kind !== 'deal') &&
-        st.bannerActor === p.name &&
-        !/^(Your |You |Tap |Spin |Pass )/i.test(st.bannerHeadline);
+        isPendingAsker ||
+        (Boolean(lastGfEv && lastGfEv.actorId === p.id && lastGfEv.kind !== 'deal') &&
+          st.bannerActor === p.name &&
+          !/^(Your |You |Tap |Spin |Pass )/i.test(st.bannerHeadline));
       return {
         playerId: p.id,
         seatIndex,
@@ -16377,7 +16537,7 @@ export class MultiGameController {
       lastRoundWasWar,
       collectPending: this.warPotCollectPending,
       potCleared: this.warPotCleared,
-      recommendedCollectHoldMs: lastRoundWasWar ? 2400 : 850,
+      recommendedCollectHoldMs: lastRoundWasWar ? 2400 : 1050,
       recycledWonPilePlayerIds: [...this.lastWarRecycledPlayerIds],
     };
 

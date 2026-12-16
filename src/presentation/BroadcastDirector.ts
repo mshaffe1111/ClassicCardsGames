@@ -661,6 +661,30 @@ export interface BroadcastGameBugState {
   hasTacticalChip?: boolean;
 }
 
+export type BroadcastHeatAuraKind =
+  | 'none'
+  | 'war_spotlight'
+  | 'hearts_dread'
+  | 'old_maid_prowl'
+  | 'gofish_glint'
+  | 'gin_focus'
+  | 'crazy_heat';
+
+export interface DecisionBeatCameraSpec {
+  escalationTier: EscalationTier;
+  /** Subtle hero FOV tightening during tense decision beats (`0` calm -> `-3.2°` climax heat). */
+  fovDeltaDeg: number;
+  /** Steadicam organic breathing multiplier (`0.8` calm -> `1.35` climax heat). */
+  breathingScale: number;
+  /** Gentle horizontal hover yaw steering during Old Maid Tell-Hunter fan inspection (`±0.06 rad`). */
+  hoverYawRad: number;
+  hoverSeatOrId: string | null;
+  oldMaidHoverTension01: number;
+  heatAuraKind: BroadcastHeatAuraKind;
+  heatIntensity01: number;
+  focusPressureLabel: string | null;
+}
+
 export interface BroadcastChromeState {
   orientation: BroadcastOrientation;
   handedness: HandednessMode;
@@ -677,6 +701,8 @@ export interface BroadcastChromeState {
   opticalPulse?: BroadcastOpticalPulseState | null;
   /** Live Balatro-style hand momentum / escalation state. */
   momentum?: BroadcastMomentumState;
+  /** Heat-coupled living decision-beat camera breathing & peripheral optical aura spec. */
+  decisionHeat?: DecisionBeatCameraSpec;
 }
 
 export interface VisibilityDocumentLike {
@@ -742,13 +768,39 @@ export function clampChyronBadge(
 
 /**
  * Enforces `<= 28` character frameless climax chyron detail budget via canonical `fitBroadcastText`.
+ * `[BUG-046]` Compacts verbose parenthetical card units (`(+10 cards)` -> `(+10)`) BEFORE clamping
+ * and guarantees ZERO unclosed mid-parenthesis cutoffs (`"(+10"` -> `"(+10)"` or clean strip)!
  */
 export function clampChyronDetail(
   detail: string,
   maxChars: number = CHYRON_MAX_DETAIL_CHARS,
 ): string {
-  if (Number.isFinite(maxChars) && Math.floor(maxChars) <= 0) return '';
-  return fitBroadcastText(detail, Number.isFinite(maxChars) ? maxChars : CHYRON_MAX_DETAIL_CHARS);
+  const budget = Number.isFinite(maxChars) ? Math.floor(maxChars) : CHYRON_MAX_DETAIL_CHARS;
+  if (budget <= 0) return '';
+  let candidate = detail.trim();
+  if (candidate.length > budget) {
+    // Compact `(+10 cards)` / `(+4 pts)` -> `(+10)` / `(+4)` so spoils totals stay 100% readable inside 28 chars!
+    candidate = candidate.replace(/\(([+-]?\d+)\s+(?:cards?|pts?)\)/gi, '($1)');
+  }
+  let fitted = fitBroadcastText(candidate, budget);
+  const openCount = (fitted.match(/\(/g) ?? []).length;
+  const closeCount = (fitted.match(/\)/g) ?? []).length;
+  if (openCount > closeCount) {
+    const lastOpen = fitted.lastIndexOf('(');
+    const tail = fitted.slice(lastOpen);
+    if (/^\([+-]?\d+$/.test(tail) && fitted.length + 1 <= budget) {
+      fitted = `${fitted})`;
+    } else if (/^\([+-]?\d+$/.test(tail) && lastOpen > 0) {
+      // Fit closed numeric parens cleanly by trimming 1 trailing char before '(' if needed
+      fitted = `${fitted.slice(0, lastOpen).trimEnd()} ${tail})`;
+      if (fitted.length > budget) {
+        fitted = fitted.slice(0, lastOpen).trimEnd();
+      }
+    } else {
+      fitted = fitted.slice(0, lastOpen).trimEnd();
+    }
+  }
+  return fitted;
 }
 
 const HIGH_IMPACT_WORDS =
@@ -822,6 +874,7 @@ export class TableCamController {
   private pointerActive = false;
   private pointerDownAtMs = 0;
   private wasLockedOnDown = false;
+  private suppressTallyForTopMode = false;
   private readonly holdThresholdMs: number;
 
   constructor(holdThresholdMs: number = TABLE_CAM_HOLD_THRESHOLD_MS) {
@@ -831,11 +884,19 @@ export class TableCamController {
   public getSnapshot(): TableCamSnapshot {
     const active = this.mode !== 'off';
     const isLocked = this.mode === 'locked';
+    const tallyLabel: TableCamSnapshot['tallyLabel'] =
+      this.mode === 'locked'
+        ? this.suppressTallyForTopMode
+          ? ''
+          : '● LOCKED'
+        : this.mode === 'momentary_peek'
+          ? '● OVERHEAD'
+          : '';
     return {
       mode: this.mode,
       active,
       isLocked,
-      tallyLabel: this.mode === 'locked' ? '● LOCKED' : this.mode === 'momentary_peek' ? '● OVERHEAD' : '',
+      tallyLabel,
       feltTacticalBloom: active ? 1 : 0,
       orientation: this.orientation,
       viewportWidth: this.viewportWidth,
@@ -848,6 +909,7 @@ export class TableCamController {
     this.pointerActive = true;
     this.pointerDownAtMs = safeNow;
     this.wasLockedOnDown = this.mode === 'locked';
+    this.suppressTallyForTopMode = false;
     if (this.mode === 'off') {
       this.mode = 'momentary_peek';
     }
@@ -891,13 +953,27 @@ export class TableCamController {
   public toggleLock(): TableCamSnapshot {
     this.pointerActive = false;
     this.wasLockedOnDown = false;
+    this.suppressTallyForTopMode = false;
     this.mode = this.mode === 'locked' ? 'off' : 'locked';
+    return this.getSnapshot();
+  }
+
+  /**
+   * `[BUG-047]` Activates unified Overhead mode from the top-bar `Top` view cycle WITHOUT
+   * flashing the red `[◎]` Table-Cam `● LOCKED` viewfinder tally!
+   */
+  public lockForTopViewMode(): TableCamSnapshot {
+    this.pointerActive = false;
+    this.wasLockedOnDown = false;
+    this.mode = 'locked';
+    this.suppressTallyForTopMode = true;
     return this.getSnapshot();
   }
 
   public release(): TableCamSnapshot {
     this.pointerActive = false;
     this.wasLockedOnDown = false;
+    this.suppressTallyForTopMode = false;
     this.mode = 'off';
     return this.getSnapshot();
   }
@@ -1525,6 +1601,10 @@ export class BroadcastDirector {
   private opticalPulse: BroadcastOpticalPulseState | null = null;
   private opticalPulseSeq = 0;
   private momentum: BroadcastMomentumState = createInitialMomentumState();
+  private lastMomentumGameId: GameId | undefined = undefined;
+  private oldMaidHoverSeatId: string | null = null;
+  private oldMaidHoverNormX = 0.5;
+  private oldMaidHoverTension01 = 0;
   private lastTension01 = 0;
   private lastVoicedBanterId = 0;
   private voiceFoleyEnabled = true;
@@ -1884,14 +1964,18 @@ export class BroadcastDirector {
     }
 
     // Wide CinemaScope (Mobile Landscape 844x390 OR Desktop >= 900px widescreen):
-    // preserve side-by-side rivals with gentle Tier 1 lateral leans (close-in only on dramatic beats)!
+    // Short Mobile Landscape (`tc.orientation === 'landscape'`) ALWAYS preserves side-by-side
+    // ensemble framing with a dynamic Tier-1 boom lean (`6..10 deg`) — NEVER blasting Portrait
+    // `fov: 34` `eyes_over_cards` that chops side rivals & hides felt cards behind the player's hand!
     const isWideCinemaViewport =
       tc.orientation === 'landscape' ||
       (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
     if (isWideCinemaViewport) {
       const leanDir: -1 | 0 | 1 =
         req.seatCompass === 'west' ? -1 : req.seatCompass === 'east' ? 1 : 0;
-      if (req.isDramatic) {
+      const isShortMobileLandscape =
+        tc.orientation === 'landscape' || (tc.viewportHeight > 0 && tc.viewportHeight < 540);
+      if (req.isDramatic && !isShortMobileLandscape) {
         return this.requestCameraShot(
           {
             tier: 2,
@@ -1911,8 +1995,9 @@ export class BroadcastDirector {
           focusSeatOrId: req.focusSeatOrId,
           seatCompass: req.seatCompass,
           leanDirection: leanDir,
+          leanDeg: req.isDramatic ? 9.5 : 7.0,
           blendMs: clamp(req.blendMs ?? 340, 280, 420),
-          holdMs: req.holdMs ?? 1100,
+          holdMs: req.holdMs ?? (req.isDramatic ? 1250 : 1100),
         },
         nowMs,
       );
@@ -2120,13 +2205,18 @@ export class BroadcastDirector {
       );
     }
 
+    const isShortMobileLandscape =
+      tc.orientation === 'landscape' || (tc.viewportHeight > 0 && tc.viewportHeight < 540);
     const blendMs = Math.round(clamp(desiredBlend, 240, req.isChainedTransition ? 720 : 420));
     const holdMs = Math.round(
       clamp(desiredHold, 760, 2400) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
+    // On short Mobile Landscape (844x390), keep `eyes_over_cards` wide enough (fov 42 instead of 34)
+    // so side rivals & played center felt cards stay cleanly visible above the 13-card player hand!
     const shotRequest: DirectorShotRequest = {
       preset: 'eyes_over_cards',
       focusSeatOrId: req.focusSeatOrId,
+      ...(isShortMobileLandscape ? { fov: 42 } : {}),
       blendMs,
       holdMs,
     };
@@ -2910,7 +3000,7 @@ export class BroadcastDirector {
   } {
     if (viewMode === 'overhead') {
       const prev = this.tableCam.getSnapshot();
-      const next = prev.isLocked ? prev : this.tableCam.toggleLock();
+      const next = this.tableCam.lockForTopViewMode();
       this.syncCameraWithTableCam(prev, next);
       const shotRequest: DirectorShotRequest = {
         preset: 'table_cam',
@@ -3358,6 +3448,9 @@ export class BroadcastDirector {
     signals: HandMomentumSignals,
     gameId?: GameId,
   ): BroadcastMomentumState {
+    if (gameId) {
+      this.lastMomentumGameId = gameId;
+    }
     if (typeof signals.warDepth === 'number' && Number.isFinite(signals.warDepth)) {
       this.momentum.warDepth = Math.max(0, Math.trunc(signals.warDepth));
     }
@@ -3446,6 +3539,104 @@ export class BroadcastDirector {
     if (this.momentum.oneCardDanger) return 'FINAL CARD';
     if (this.momentum.ginLowDeadwood) return 'KNOCK ZONE';
     return null;
+  }
+
+  /**
+   * Old Maid Tell-Hunter Hover Steering:
+   * Tracks thumb/pointer slide across a rival's pluckable fan (`slotNormX ∈ [0, 1]`)
+   * and feeds subtle horizontal yaw steer (`±3.5°`) + tell-tension lens tightening into
+   * `getDecisionBeatCameraSpec()`, automatically clearing when `donorId === null`.
+   */
+  public setOldMaidHoverTension(
+    donorId: string | null,
+    slotNormX: number | null,
+    tension01: number,
+    _nowMs?: number,
+  ): DecisionBeatCameraSpec {
+    if (!donorId) {
+      this.oldMaidHoverSeatId = null;
+      this.oldMaidHoverNormX = 0.5;
+      this.oldMaidHoverTension01 = 0;
+    } else {
+      this.oldMaidHoverSeatId = donorId;
+      this.oldMaidHoverNormX = clamp(slotNormX ?? 0.5, 0, 1);
+      this.oldMaidHoverTension01 = clamp(tension01, 0, 1);
+      this.lastMomentumGameId = 'old_maid';
+      if (this.oldMaidHoverTension01 >= 0.55) {
+        this.setTension(Math.max(this.lastTension01, clamp(0.45 + this.oldMaidHoverTension01 * 0.35, 0.45, 0.85)), 240);
+      }
+    }
+    return this.getDecisionBeatCameraSpec('old_maid');
+  }
+
+  /**
+   * Heat-Coupled Living Decision-Beat Camera & Peripheral Aura Spec:
+   * Translates live `BroadcastMomentumConductor` heat (`escalationTier 0..4`, `warDepth`,
+   * `oneCardDanger`, `moonStalking`, `ginLowDeadwood`, `oldMaidHoverTension01`) into
+   * smooth FOV tightening, breathing presence, and zero-box per-game peripheral light grading!
+   */
+  public getDecisionBeatCameraSpec(gameId?: GameId): DecisionBeatCameraSpec {
+    const resolvedGame = gameId ?? this.gameBug?.gameId ?? this.lastMomentumGameId;
+    const isSteady = this.prefs.cameraIntensity === 'steady';
+    const tier = this.momentum.escalationTier;
+    const hoverT = this.oldMaidHoverTension01;
+    const effectiveHeat = Math.max(tier / 4, hoverT * 0.85);
+
+    const fovDeltaDeg = isSteady
+      ? 0
+      : Number(
+          clamp(
+            -(tier * 0.72 + (hoverT >= 0.55 ? (hoverT - 0.4) * 2.2 : 0) + (this.momentum.warDepth >= 2 ? 0.6 : 0)),
+            -3.4,
+            0,
+          ).toFixed(2),
+        );
+    const breathingScale = isSteady
+      ? 0
+      : Number(clamp(0.82 + tier * 0.12 + hoverT * 0.18, 0.82, 1.38).toFixed(2));
+    const hoverYawRad =
+      !isSteady && this.oldMaidHoverSeatId
+        ? Number((((this.oldMaidHoverNormX - 0.5) * 2) * 0.061).toFixed(4))
+        : 0;
+
+    let heatAuraKind: BroadcastHeatAuraKind = 'none';
+    if (effectiveHeat >= 0.45 || tier >= 2 || hoverT >= 0.5) {
+      if (resolvedGame === 'hearts' || this.momentum.moonStalking) {
+        heatAuraKind = 'hearts_dread';
+      } else if (resolvedGame === 'old_maid' || hoverT >= 0.5) {
+        heatAuraKind = 'old_maid_prowl';
+      } else if (resolvedGame === 'go_fish') {
+        heatAuraKind = 'gofish_glint';
+      } else if (resolvedGame === 'gin_rummy' || this.momentum.ginLowDeadwood) {
+        heatAuraKind = 'gin_focus';
+      } else if (resolvedGame === 'crazy_eights' || this.momentum.oneCardDanger) {
+        heatAuraKind = 'crazy_heat';
+      } else {
+        heatAuraKind = 'war_spotlight';
+      }
+    }
+
+    const heatIntensity01 =
+      heatAuraKind === 'none'
+        ? 0
+        : Number(clamp(0.28 + tier * 0.16 + hoverT * 0.22, 0.25, 0.95).toFixed(2));
+
+    const focusPressureLabel =
+      hoverT >= 0.65
+        ? 'TELL SPIKE'
+        : this.momentum.heatLabel;
+
+    return {
+      escalationTier: tier,
+      fovDeltaDeg,
+      breathingScale,
+      hoverYawRad,
+      hoverSeatOrId: this.oldMaidHoverSeatId,
+      oldMaidHoverTension01: Number(hoverT.toFixed(2)),
+      heatAuraKind,
+      heatIntensity01,
+      focusPressureLabel,
+    };
   }
 
   public triggerOpticalPulse(
@@ -3861,6 +4052,10 @@ export class BroadcastDirector {
     this.heartsBrokenPulseUntilMs = 0;
     this.opticalPulse = null;
     this.momentum = createInitialMomentumState();
+    this.lastMomentumGameId = undefined;
+    this.oldMaidHoverSeatId = null;
+    this.oldMaidHoverNormX = 0.5;
+    this.oldMaidHoverTension01 = 0;
     this.banterQueue.resetMatchState();
     this.watchdog.completeBeat();
     const prevTc = this.tableCam.getSnapshot();
@@ -4157,6 +4352,7 @@ export class BroadcastDirector {
       heartsBrokenPulseSeq: this.heartsBrokenPulseSeq,
       opticalPulse: this.opticalPulse ? { ...this.opticalPulse } : null,
       momentum: this.getMomentumState(),
+      decisionHeat: this.getDecisionBeatCameraSpec(this.gameBug?.gameId),
     };
   }
 

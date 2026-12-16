@@ -1836,8 +1836,9 @@ export function renderParlorTableChrome(
         data-gin-pass-upcard="1"
         data-testid="gin-pass-upcard"
         aria-label="Pass Opening Upcard"
+        style="box-sizing:border-box;display:inline-flex;align-items:center !important;justify-content:center;height:44px;min-height:44px;max-height:44px;padding:0 14px !important;border:1px solid rgba(244,211,130,0.62) !important;border-radius:10px !important;background:linear-gradient(180deg,rgba(28,25,36,0.94) 0%,rgba(12,11,16,0.96) 100%) !important;color:#fff6e2 !important;box-shadow:inset 0 1px 0 rgba(255,244,210,0.28),0 6px 16px rgba(0,0,0,0.62) !important;font-weight:800;line-height:1;"
       >
-        <span>Pass Upcard</span>
+        <span style="display:inline-flex;align-items:center;justify-content:center;height:auto !important;padding:0 !important;margin:0;border:none !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;line-height:1;">Pass Upcard</span>
       </button>
     `
     : '';
@@ -2847,8 +2848,9 @@ export function renderParlorTableChrome(
         class="parlor-thumb-console ${handedness === 'left' ? 'is-left-handed' : ''} ${showPrimaryCta ? '' : 'has-no-primary-cta'} ${hasVisibleBottomControls ? '' : 'is-console-empty'}"
         aria-label="Table Action Console"
         data-testid="parlor-thumb-console"
+        ${handedness === 'left' ? 'style="flex-direction:row-reverse;"' : ''}
       >
-        <div class="parlor-thumb-console__tools">
+        <div class="parlor-thumb-console__tools"${handedness === 'left' ? ` style="flex-direction:row-reverse;margin-right:0;margin-left:${showPrimaryCta ? '8px' : '0'};"` : ''}>
           ${
             showSortBtn
               ? `<button
@@ -2884,7 +2886,7 @@ export function renderParlorTableChrome(
               : ''
           }
 
-          <div class="parlor-utility-tray" data-testid="parlor-utility-tray">
+          <div class="parlor-utility-tray" data-testid="parlor-utility-tray"${handedness === 'left' ? ' style="margin-left:0;margin-right:auto;"' : ''}>
             <button
               type="button"
               class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'pairs' ? 'is-active' : ''}"
@@ -2955,7 +2957,7 @@ export function renderParlorTableChrome(
 
         ${
           hasTacticalChip
-            ? `<div class="parlor-thumb-console__tactical">
+            ? `<div class="parlor-thumb-console__tactical"${handedness === 'left' ? ' style="left:max(8px,var(--safe-left,0px)) !important;right:auto !important;"' : ''}>
                  ${ginPassUpcardHtml}
                  ${ginKnockHtml}
                  ${hookToggleHtml}
@@ -3500,62 +3502,156 @@ export function syncLiveCameraProjectionChrome(
         validHandRects.length > 0
           ? Math.max(...validHandRects.map((r) => r.bottom))
           : 0;
+      const ctaIsDisabled = Boolean(ctaBtnEl?.hasAttribute('disabled'));
+      const isHeartsDisabledPass =
+        state.visual.gameId === 'hearts' &&
+        state.visual.phase === 'passing_cards' &&
+        ctaIsDisabled;
+      const liftLedgerAboveCta = ctaVisible && !isHeartsDisabledPass;
       const defaultLedgerBottomPx =
-        state.visual.gameId === 'old_maid' ? 38 : ctaVisible ? 30 : 36;
+        state.visual.gameId === 'classic_war' && ctaVisible
+          ? 54
+          : liftLedgerAboveCta
+            ? 50
+            : ctaVisible
+              ? 30
+              : state.visual.gameId === 'old_maid'
+                ? 38
+                : 36;
       // When foreground cream hand cards reach low toward the 48px ledger strip (e.g. Old Maid / Hearts),
-      // tuck `You • N pairs • Mc` cleanly BELOW the cream card edges while staying strictly clear of bottom icons!
+      // tuck `You • N pairs • Mc` cleanly BELOW the cream card edges while keeping >= 48px floor whenever
+      // a 44px primary CTA (`Burn 1/3 ▸`, `Pluck #2 ▸`, Gin Turn-1 `Upcard / Pass`, etc.) is visible!
+      const minLedgerBottomFloor = liftLedgerAboveCta ? 48 : 28;
       const handBottomClearPx =
-        maxHandBottom > 0 && vh - maxHandBottom < defaultLedgerBottomPx + 24
-          ? Math.max(28, Math.min(defaultLedgerBottomPx, Math.floor(vh - maxHandBottom - 26)))
-          : defaultLedgerBottomPx;
+        state.visual.gameId === 'classic_war' && ctaVisible
+          ? defaultLedgerBottomPx
+          : maxHandBottom > 0 && vh - maxHandBottom < defaultLedgerBottomPx + 24
+            ? Math.max(
+                minLedgerBottomFloor,
+                Math.min(defaultLedgerBottomPx, Math.floor(vh - maxHandBottom - 26)),
+              )
+            : defaultLedgerBottomPx;
       humanLedgerEl.style.setProperty(
         'bottom',
         `calc(max(4px, var(--safe-bottom, 0px)) + ${handBottomClearPx}px)`,
         'important',
       );
-      humanLedgerEl.style.left = 'max(8px, var(--safe-left, 0px))';
-      const tacticalEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical');
-      const tacRect = tacticalEl?.getBoundingClientRect();
-      let rightEdgeLimit = vw - 8;
-      if (tacRect && tacRect.width > 1 && tacRect.left > 120) {
-        rightEdgeLimit = Math.min(rightEdgeLimit, tacRect.left - 8);
+      const isLeftHandedPortraitLedger = state.handedness === 'left';
+      if (isLeftHandedPortraitLedger) {
+        humanLedgerEl.style.setProperty('left', 'auto', 'important');
+        humanLedgerEl.style.setProperty('right', 'max(8px, var(--safe-right, 0px))', 'important');
+      } else {
+        humanLedgerEl.style.left = 'max(8px, var(--safe-left, 0px))';
+        humanLedgerEl.style.right = 'auto';
       }
-      const availRight = Math.floor(rightEdgeLimit - 8);
-      if (availRight >= 112) {
-        humanLedgerEl.style.maxWidth = `${availRight}px`;
-      }
-    } else if (isCompactLandscapeQuickPos && !hideHandForTableCam && !isShowdown) {
-      // Mobile Landscape 844x390 Left Wing: dock `You • 0 pts • 0t` cleanly right beside left-docked tools
-      // (`Sort • Suit` / `Mix Hand`, and any left-wing utility tray when present; right-wing tray has right > 48% vw so skipped!)
-      humanLedgerEl.style.top = 'auto';
-      humanLedgerEl.style.bottom = 'max(6px, var(--safe-bottom, 0px))';
-      const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
-      const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
-      const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
-      let leftToolRight = 0;
-      for (const toolEl of [sortBtnEl, mixBtnEl, utilTrayEl]) {
-        if (!toolEl || toolEl.hidden) continue;
-        const target =
-          toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
-        const tr = target.getBoundingClientRect();
-        if (tr.width > 1 && tr.bottom > vh - 64 && tr.right < vw * 0.45) {
-          leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
+      // Mirror fixed Portrait Mix Hand cleanly to the left wing ONLY when it is fixed (ctaVisible),
+      // avoiding +8px offset on relative-positioned inline Mix Hand in other viewports/states!
+      const portraitMixBtn = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      if (portraitMixBtn) {
+        if (isLeftHandedPortraitLedger && ctaVisible) {
+          portraitMixBtn.style.setProperty('left', 'max(8px, var(--safe-left, 0px))', 'important');
+          portraitMixBtn.style.setProperty('right', 'auto', 'important');
+        } else {
+          portraitMixBtn.style.removeProperty('left');
+          portraitMixBtn.style.removeProperty('right');
         }
       }
-      humanLedgerEl.style.left =
-        leftToolRight > 0 ? `${leftToolRight + 10}px` : 'max(10px, var(--safe-left, 0px))';
-      humanLedgerEl.style.maxWidth =
-        state.visual.gameId === 'classic_war' && leftToolRight === 0
-          ? `${Math.min(264, Math.round(vw * 0.32))}px`
-          : `${Math.min(200, Math.round(vw * 0.25))}px`;
+      const tacticalEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical');
+      const tacRect = tacticalEl?.getBoundingClientRect();
+      const ledgerBottomY = vh - handBottomClearPx - 4;
+      const ledgerTopY = ledgerBottomY - 28;
+      const tacSharesVerticalBand = Boolean(
+        tacRect &&
+          tacRect.width > 1 &&
+          tacRect.top < ledgerBottomY &&
+          tacRect.bottom > ledgerTopY,
+      );
+      if (isLeftHandedPortraitLedger) {
+        let leftEdgeLimit = 8;
+        if (tacSharesVerticalBand && tacRect && tacRect.right < vw - 120) {
+          leftEdgeLimit = Math.max(leftEdgeLimit, tacRect.right + 8);
+        }
+        const availLeft = Math.floor(vw - 8 - leftEdgeLimit);
+        if (availLeft >= 112) {
+          humanLedgerEl.style.maxWidth = `${availLeft}px`;
+        }
+      } else {
+        let rightEdgeLimit = vw - 8;
+        if (tacSharesVerticalBand && tacRect && tacRect.left > 120) {
+          rightEdgeLimit = Math.min(rightEdgeLimit, tacRect.left - 8);
+        }
+        const availRight = Math.floor(rightEdgeLimit - 8);
+        if (availRight >= 112) {
+          humanLedgerEl.style.maxWidth = `${availRight}px`;
+        }
+      }
+    } else if (isCompactLandscapeQuickPos && !hideHandForTableCam && !isShowdown) {
+      // Mobile Landscape 844x390 Side Wing:
+      // - Right-handed: dock `You • 0 pts • 0t` cleanly right beside left-docked Sort/Mix tools.
+      // - Left-handed (`[BUG-055]`): mirror `You` cleanly to the right wing beside right-docked Sort/Mix
+      //   so it NEVER gets pushed onto the centered foreground player hand by left-docked CTA + utility tray!
+      humanLedgerEl.style.top = 'auto';
+      humanLedgerEl.style.bottom = 'max(6px, var(--safe-bottom, 0px))';
+      const mixBtnClean = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      if (mixBtnClean) {
+        mixBtnClean.style.removeProperty('left');
+        mixBtnClean.style.removeProperty('right');
+      }
+      const ctaBtnLandEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
+      const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
+      const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+      if (state.handedness === 'left') {
+        let rightToolLeft = vw;
+        for (const toolEl of [sortBtnEl, mixBtnEl]) {
+          if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
+          const target =
+            toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
+          const tr = target.getBoundingClientRect();
+          if (tr.width > 1 && tr.bottom > vh - 64 && tr.left > vw * 0.55) {
+            rightToolLeft = Math.min(rightToolLeft, Math.floor(tr.left));
+          }
+        }
+        humanLedgerEl.style.left = 'auto';
+        humanLedgerEl.style.right =
+          rightToolLeft < vw ? `${Math.max(10, vw - rightToolLeft + 10)}px` : 'max(10px, var(--safe-right, 0px))';
+        humanLedgerEl.style.maxWidth =
+          state.visual.gameId === 'classic_war' && rightToolLeft >= vw
+            ? `${Math.min(264, Math.round(vw * 0.32))}px`
+            : `${Math.min(200, Math.round(vw * 0.25))}px`;
+      } else {
+        let leftToolRight = 0;
+        for (const toolEl of [ctaBtnLandEl, sortBtnEl, mixBtnEl, utilTrayEl]) {
+          if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
+          const target =
+            toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
+          const tr = target.getBoundingClientRect();
+          if (tr.width > 1 && tr.bottom > vh - 64 && tr.right < vw * 0.45) {
+            leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
+          }
+        }
+        humanLedgerEl.style.right = 'auto';
+        humanLedgerEl.style.left =
+          leftToolRight > 0 ? `${leftToolRight + 10}px` : 'max(10px, var(--safe-left, 0px))';
+        humanLedgerEl.style.maxWidth =
+          state.visual.gameId === 'classic_war' && leftToolRight === 0
+            ? `${Math.min(264, Math.round(vw * 0.32))}px`
+            : `${Math.min(200, Math.round(vw * 0.25))}px`;
+      }
     } else if (isDesktopScreen && !hideHandForTableCam && !isShowdown) {
-      // Desktop (1280x800): position `You` strictly right of bottom-left `Sort`/`Mix Hand`/`[Cards|Hint|Log]` (0px overlap!)
+      const mixBtnCleanDesk = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      if (mixBtnCleanDesk) {
+        mixBtnCleanDesk.style.removeProperty('left');
+        mixBtnCleanDesk.style.removeProperty('right');
+      }
+      // Desktop (1280x800): position `You` strictly right of bottom-left `Sort`/`Mix Hand`/`[Cards|Hint|Log]` or left-handed CTA (0px overlap!)
+      const ctaBtnDeskEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
       const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
       const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
       const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
       let leftToolRight = 0;
-      for (const toolEl of [sortBtnEl, mixBtnEl, utilTrayEl]) {
-        if (!toolEl || toolEl.hidden) continue;
+      for (const toolEl of [ctaBtnDeskEl, sortBtnEl, mixBtnEl, utilTrayEl]) {
+        if (!toolEl || toolEl.hidden || toolEl.classList.contains('is-idle-hidden')) continue;
         const tr = toolEl.getBoundingClientRect();
         if (tr.width > 1 && tr.bottom > vh - 84 && tr.right < vw * 0.52) {
           leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
@@ -3760,7 +3856,7 @@ export function syncLiveCameraProjectionChrome(
       const el = searchGlobal
         ? document.querySelector<HTMLElement>(sel)
         : uiRoot.querySelector<HTMLElement>(sel);
-      if (!el) return;
+      if (!el || el.hidden) return;
       const r = el.getBoundingClientRect();
       if (r.width > 1 && r.height > 1) {
         const rect = {
@@ -3787,7 +3883,10 @@ export function syncLiveCameraProjectionChrome(
     pushDomObstacle('[data-testid="parlor-thumb-console"]', false);
     pushDomObstacle('[data-testid="bc-table-cam-tally"]', false, true, 6);
     pushDomObstacle('[data-testid="bc-table-cam-btn"]', false, true, isShortLandscape ? 4 : 12);
-    pushDomObstacle('[data-testid="bc-climax-chyron"]', !isShortLandscape, true, 4);
+    if (!isPortraitView) {
+      pushDomObstacle('[data-testid="bc-banter-rail"]', true, true, 4);
+    }
+    pushDomObstacle('[data-testid="bc-climax-chyron"]', true, true, 4);
     pushDomObstacle('[data-testid="bc-game-bug"]', !isShortLandscape, true, 4);
     const chromeRootForObs = uiRoot.querySelector<HTMLElement>('.parlor-table-chrome');
     if (isShortLandscape && chromeRootForObs?.dataset.hasNorth !== '1') {
@@ -4129,11 +4228,24 @@ export function syncLiveCameraProjectionChrome(
 
       // HARD REJECT: ZERO overlap with ANY un-eroded rival head / crest / ears / beak!
       // (On ultra-short 390px Landscape, allow <= 8px outer ear-tip grace ONLY for own top-edge plate at top<=4
-      // so tall ears NEVER teleport North onto the curtain or swap West & East across the room!)
+      // so tall ears NEVER teleport North onto the curtain or swap West & East across the room!
+      // On Portrait Crazy Eights with banter off, allow relaxing the +4px head pad strictly inside upper sky y=50..115
+      // so `◇ Gus` stays cleanly above Gus's head instead of dropping to y=295 over Gus's paws/held fan!)
       for (const hr of protectedHeadRects) {
         if (allowLandscapeEarTipGrace && isShortLandscape && compass === hr.compass && top <= 4) {
           const graceHeadRect = { ...hr.rect, top: hr.rect.top + 8 };
           if (rectsOverlap(visualCand, graceHeadRect, 0)) return false;
+        } else if (
+          allowLandscapeEarTipGrace &&
+          isPortraitView &&
+          state.visual.gameId === 'crazy_eights' &&
+          compass === 'north' &&
+          hr.compass === 'north' &&
+          top >= 50 &&
+          top <= 115
+        ) {
+          const rawSkyGraceRect = { ...hr.raw, top: hr.raw.top + (top <= 62 ? 8 : 0) };
+          if (rectsOverlap(visualCand, rawSkyGraceRect, 0)) return false;
         } else if (rectsOverlap(visualCand, hr.rect, 0)) {
           return false;
         }
@@ -4166,6 +4278,19 @@ export function syncLiveCameraProjectionChrome(
       (mx, o) => Math.max(mx, Math.ceil(o.bottom) + 6),
       isShortLandscape ? 46 : 52,
     );
+    const centerTopBannerClearY = (() => {
+      if (!isShortLandscape || typeof document === 'undefined') return 0;
+      let maxBot = 0;
+      for (const sel of ['[data-testid="bc-banter-rail"]', '[data-testid="bc-climax-chyron"]']) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (!el || el.hidden) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.height > 1 && r.top < topBarMaxY) {
+          maxBot = Math.max(maxBot, Math.ceil(r.bottom));
+        }
+      }
+      return maxBot > 0 ? maxBot + 8 : 0;
+    })();
 
     const buildCandidates = (item: MedallionItem): Array<{ left: number; top: number }> => {
       const { compass, proj, headRect, w, visualH } = item;
@@ -4270,16 +4395,33 @@ export function syncLiveCameraProjectionChrome(
           rivalForCompass.handCount > 0,
       );
       const portraitSkyFloorY = minTop + 2;
+      const hasActiveUpperBanter = Boolean(
+        typeof document !== 'undefined' &&
+          (() => {
+            const bEl = document.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
+            if (!bEl || bEl.hidden || !bEl.textContent?.trim()) return false;
+            const br = bEl.getBoundingClientRect();
+            return br.width > 1 && br.height > 1 && br.top < vh * 0.45;
+          })(),
+      );
+      const isCrazyEightsQuietNorthSky =
+        compass === 'north' &&
+        isPortraitView &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        state.visual.gameId === 'crazy_eights' &&
+        !hasActiveUpperBanter &&
+        headRect.top >= minTop + visualH - 6;
       // Require generous sky headroom (`>= minTop + visualH + 22`, ~98px) before pinning above head
       // so tight zoomed Pullman/Hearts frames (`headRect.top` breathing 52px <-> 84px) stay rock-steady
       // below the fan with <=16px delta instead of cliff-teleporting 300px mid-turn, while Hero framing
-      // (`headRect.top >= 98px`) pins snugly 6-14px above Cleo / Gus / Jinx's head!
+      // (`headRect.top >= 98px`) and quiet 360x660 Crazy Eights pin snugly in the upper sky (y=50..115px)!
       const preferPortraitNorthSky =
         compass === 'north' &&
         isPortraitView &&
         !isTableCam &&
         state.cameraMode !== 'topdown' &&
-        headRect.top >= minTop + visualH + 22;
+        (isCrazyEightsQuietNorthSky || headRect.top >= minTop + visualH + 22);
       const lockPortraitNorthRail =
         compass === 'north' &&
         isPortraitView &&
@@ -4351,16 +4493,39 @@ export function syncLiveCameraProjectionChrome(
         if (preferPortraitNorthSky) {
           // [BUG-034] Pin SNUGLY 6-14px strictly ABOVE rival's head/ears (never floating 80px up onto
           // the kitchen shelf when plenty of headroom exists right over Jinx's / Gus's / Cleo's head!).
-          const pinnedAboveEarsY = Math.max(portraitSkyFloorY, headRect.top - visualH - 6);
-          const snugUpperFloorY = Math.max(portraitSkyFloorY, headRect.top - visualH - 22);
+          // On compact 360x660 Crazy Eights with banter off, keep `◇ Gus` strictly in upper sky `y = 50..115px`!
+          const skyCapY = isCrazyEightsQuietNorthSky ? 115 : Math.max(115, headRect.top - visualH - 6);
+          const pinnedAboveEarsY = Math.min(
+            skyCapY,
+            Math.max(isCrazyEightsQuietNorthSky ? minTop : portraitSkyFloorY, headRect.top - visualH - 6),
+          );
+          const snugUpperFloorY = Math.max(
+            isCrazyEightsQuietNorthSky ? minTop : portraitSkyFloorY,
+            Math.min(skyCapY, headRect.top - visualH - 22),
+          );
           push(trueHeadX, pinnedAboveEarsY);
-          push(trueHeadX, Math.max(snugUpperFloorY, aboveHeadY));
+          push(trueHeadX, Math.min(skyCapY, Math.max(snugUpperFloorY, aboveHeadY)));
           push(centeredX, pinnedAboveEarsY);
           push(trueHeadX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
           push(centeredX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
           push(trueHeadX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 12));
           push(centeredX, snugUpperFloorY);
           push(trueHeadX, snugUpperFloorY);
+          if (isCrazyEightsQuietNorthSky) {
+            for (const skyY of [
+              Math.min(115, Math.max(minTop, headRect.top - visualH - 2)),
+              Math.min(115, Math.max(minTop, topClearY - 3)),
+              Math.min(115, Math.max(minTop, topClearY)),
+              minTop + 5,
+              minTop + 4,
+              minTop,
+            ]) {
+              push(trueHeadX, skyY);
+              push(centeredX, skyY);
+              push(clampX(leftObsRight, w), skyY);
+              push(clampX(rightObsLeft - w, w), skyY);
+            }
+          }
           push(trueHeadX, lockedNorthRailY);
           push(centeredX, lockedNorthRailY);
           push(trueHeadX, belowHeadY);
@@ -4381,8 +4546,12 @@ export function syncLiveCameraProjectionChrome(
           // Compact Landscape 844x390: lock strictly centered directly above rival's true projected head (`|dx| <= 24px`)!
           const tightAboveY = headRect.top - visualH - 2;
           const northTopYs = [
+            ...(centerTopBannerClearY > minTop && centerTopBannerClearY + visualH <= headRect.top - 1
+              ? [centerTopBannerClearY]
+              : []),
             ...(aboveHeadY >= minTop ? [aboveHeadY] : []),
             ...(tightAboveY >= minTop ? [tightAboveY] : []),
+            ...(topClearY > minTop && topClearY + visualH <= headRect.top - 1 ? [topClearY] : []),
             minTop + 2,
             minTop,
           ];
@@ -4685,27 +4854,94 @@ export function syncLiveCameraProjectionChrome(
     for (const item of items) {
       const candidates = buildCandidates(item);
       let picked: { left: number; top: number } | null = null;
-      for (const c of candidates) {
-        if (
-          isCandidateValid(
-            c.left,
-            c.top,
-            item.w,
-            item.visualH,
-            placedVisualRects,
-            item.compass,
-            false,
-            item.headRect,
-          )
-        ) {
-          picked = c;
-          break;
+      const preferCrazyEightsNorthSkyOnly =
+        isPortraitView &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        state.visual.gameId === 'crazy_eights' &&
+        item.compass === 'north' &&
+        item.headRect.top >= minTop + item.visualH - 6 &&
+        !(
+          typeof document !== 'undefined' &&
+          (() => {
+            const bEl = document.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
+            if (!bEl || bEl.hidden || !bEl.textContent?.trim()) return false;
+            const br = bEl.getBoundingClientRect();
+            return br.width > 1 && br.height > 1 && br.top < vh * 0.45;
+          })()
+        );
+
+      if (preferCrazyEightsNorthSkyOnly) {
+        const skyCandidates = candidates.filter((c) => c.top >= 50 && c.top <= 115);
+        for (const c of skyCandidates) {
+          if (
+            isCandidateValid(
+              c.left,
+              c.top,
+              item.w,
+              item.visualH,
+              placedVisualRects,
+              item.compass,
+              false,
+              item.headRect,
+            )
+          ) {
+            picked = c;
+            break;
+          }
+        }
+        if (!picked) {
+          for (const c of skyCandidates) {
+            if (
+              isCandidateValid(
+                c.left,
+                c.top,
+                item.w,
+                item.visualH,
+                placedVisualRects,
+                item.compass,
+                true,
+                item.headRect,
+              )
+            ) {
+              picked = c;
+              break;
+            }
+          }
         }
       }
 
-      if (!picked && isShortLandscape && !isTableCam) {
-        // Tall-eared Landscape rivals (Mule / Cat): allow top-rail centered plate with <= 8px outer ear-tip grace
-        // so the plate stays centered directly above its seated animal instead of jumping sideways or swapping!
+      if (!picked) {
+        for (const c of candidates) {
+          if (
+            isCandidateValid(
+              c.left,
+              c.top,
+              item.w,
+              item.visualH,
+              placedVisualRects,
+              item.compass,
+              false,
+              item.headRect,
+            )
+          ) {
+            picked = c;
+            break;
+          }
+        }
+      }
+
+      if (
+        !picked &&
+        !isTableCam &&
+        (isShortLandscape ||
+          (isPortraitView &&
+            state.visual.gameId === 'crazy_eights' &&
+            item.compass === 'north' &&
+            state.cameraMode !== 'topdown'))
+      ) {
+        // Tall-eared Landscape rivals (Mule / Cat) & compact Portrait Crazy Eights North sky:
+        // allow gentle outer ear-tip grace so the plate stays cleanly above its animal instead of jumping onto paws/fan!
         for (const c of candidates) {
           if (
             isCandidateValid(
@@ -4753,8 +4989,13 @@ export function syncLiveCameraProjectionChrome(
               ? clampX((item.headRect.left + item.headRect.right) * 0.5 - item.w * 0.5, item.w)
               : (vw - item.w) * 0.5
             : item.proj.anchorX - item.w * 0.5;
-        const fallbackNorthY =
-          state.visual.gameId === 'old_maid'
+        const isCrazyEightsSkyFallback =
+          isLockedPortraitNorthFallback &&
+          state.visual.gameId === 'crazy_eights' &&
+          item.headRect.top >= minTop + item.visualH - 6;
+        const fallbackNorthY = isCrazyEightsSkyFallback
+          ? Math.max(minTop, Math.min(115, item.headRect.top - item.visualH - 6))
+          : state.visual.gameId === 'old_maid'
             ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.38))
             : state.visual.gameId === 'gin_rummy' &&
                 (ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54))
@@ -5281,18 +5522,21 @@ export function syncLiveCameraProjectionChrome(
     cue.classList.remove('is-yielded');
     if (vw > 0 && vh > 0) {
       const isPortraitCue = vw < 760 && vh >= 540;
-      // [BUG-034] Clamp West/East side-seat pills strictly to outer screen margins (`4px`) and
-      // constrain plate width cleanly away from North rival's face/brow X-band (`0px` face overlap!).
+      // [BUG-034] Clamp West/East side-seat pills strictly to outer screen margins (`4px`), lift above portrait
+      // overlays (`zIndex: 11`), and NEVER clip trailing `'c'` on `◄ Glimmer · 2c` when Broadcast focuses a side rival!
       const cuePlateEl = cue.querySelector<HTMLElement>('.seat-edge-cue__plate');
       if (compass === 'west') {
-        cue.style.left = '4px';
-        cue.style.right = 'auto';
+        cue.style.setProperty('left', '4px', 'important');
+        cue.style.setProperty('right', 'auto', 'important');
       } else if (compass === 'east') {
-        cue.style.right = '4px';
-        cue.style.left = 'auto';
+        cue.style.setProperty('right', '4px', 'important');
+        cue.style.setProperty('left', 'auto', 'important');
       }
-      if (cuePlateEl) {
-        if (isPortraitCue) {
+      if (isPortraitCue) {
+        const maxViewportCueW = Math.min(Math.floor(vw * 0.48), Math.max(140, vw - 16));
+        cue.style.zIndex = '11';
+        cue.style.setProperty('max-width', `${maxViewportCueW}px`, 'important');
+        if (cuePlateEl) {
           type CueRectLike = { left: number; top: number; right: number; bottom: number };
           const northHead = visibleHeadBoxesForCues.reduce<CueRectLike | null>(
             (best, h) => {
@@ -5306,13 +5550,24 @@ export function syncLiveCameraProjectionChrome(
             ? compass === 'west'
               ? Math.floor(northHead.left - 8)
               : Math.floor(vw - northHead.right - 8)
-            : Math.floor(vw * 0.34);
-          if (marginRoom >= 72) {
-            cuePlateEl.style.maxWidth = `${Math.min(138, marginRoom)}px`;
-          } else {
-            cuePlateEl.style.maxWidth = `${Math.min(126, Math.round(vw * 0.34))}px`;
-          }
-        } else {
+            : Math.floor(vw * 0.44);
+          // Clear stale clamped maxWidth before measuring natural label width so `'c'` on `◄ Glimmer · 2c` never clips!
+          cuePlateEl.style.maxWidth = '';
+          const naturalPlateW = Math.ceil(
+            Math.max(cuePlateEl.scrollWidth || 0, cuePlateEl.getBoundingClientRect().width || 0),
+          );
+          // Only narrow to `marginRoom` when the full pill label fits unclipped; otherwise keep full readable width
+          // (`<= 48% vw`) and let the vertical head-avoidance solver park it cleanly above/below the head!
+          const safePlateMaxW =
+            marginRoom >= Math.max(132, naturalPlateW + 4)
+              ? Math.min(maxViewportCueW, marginRoom)
+              : maxViewportCueW;
+          cuePlateEl.style.maxWidth = `${safePlateMaxW}px`;
+        }
+      } else {
+        cue.style.zIndex = '';
+        cue.style.maxWidth = '';
+        if (cuePlateEl) {
           cuePlateEl.style.maxWidth = '';
         }
       }
@@ -5657,15 +5912,15 @@ export function syncLiveCameraProjectionChrome(
           let hasRealTableStackBounds = false;
           for (const tb of state.tableStackBounds ?? []) {
             if (!Number.isFinite(tb.minX) || tb.maxX <= tb.minX + 6) continue;
-            // In Old Maid, ignore far-left / far-right pair piles outside the center prompt lane
-            // so `"Pair twins..."` & `"Pluck 1 card..."` stay cleanly on the open lower felt band (NEVER pushed up onto paws/fans!)
+            // In Old Maid, include ALL cleared face-up pair stacks intersecting the horizontal prompt lane
+            // (`[pLeft - 4, pRight + 4]`) so `"Pair twins (or Lay N Pairs) first"` NEVER overlaps cleared pair ranks!
             if (
               state.visual.gameId === 'old_maid' &&
-              (tb.maxX < pLeft + 44 || tb.minX > pRight - 44)
+              (tb.maxX < pLeft - 4 || tb.minX > pRight + 4)
             ) {
               continue;
             }
-            if (tb.minY < minHandY - 6 && tb.maxY > vh * 0.30) {
+            if (tb.minY < minHandY - 6 && tb.maxY > vh * 0.28) {
               hasRealTableStackBounds = true;
               feltCardBoxes.push({
                 left: tb.minX - 6,
@@ -5699,6 +5954,11 @@ export function syncLiveCameraProjectionChrome(
               bottom: pt.y + cardHalfH,
             });
           }
+          const isOldMaidPairFirstPrompt = Boolean(
+            state.visual.gameId === 'old_maid' &&
+              ((state.visual.holdableOldMaidPairCount ?? 0) > 0 ||
+                /pair\s+twins|lay\s+\d*\s*pair/i.test(whisperPill?.textContent ?? '')),
+          );
           if (state.cameraMode !== 'topdown') {
             if (
               feltCardBoxes.length === 0 &&
@@ -5729,6 +5989,20 @@ export function syncLiveCameraProjectionChrome(
               });
             } else if (
               feltCardBoxes.length === 0 &&
+              isOldMaidPairFirstPrompt &&
+              (state.visual.tableStacks.length > 0 ||
+                (state.visual.tableTracker?.seatGroups?.some((g) => g.sets.length > 0) ?? false))
+            ) {
+              // Guard cleared face-up Old Maid pair ranks on the mid-upper felt (~36%..54% vh on Portrait 390x844)
+              // so `"Pair twins (or Lay N Pairs) first"` ALWAYS offsets strictly below cleared pair ranks!
+              feltCardBoxes.push({
+                left: Math.round(vw * 0.10),
+                top: Math.round(vh * 0.36),
+                right: Math.round(vw * 0.90),
+                bottom: Math.round(vh * 0.54),
+              });
+            } else if (
+              feltCardBoxes.length === 0 &&
               (state.visual.gameId === 'crazy_eights' || state.visual.gameId === 'gin_rummy') &&
               (state.visual.pond.visible || state.visual.centerCards.length > 0)
             ) {
@@ -5744,10 +6018,9 @@ export function syncLiveCameraProjectionChrome(
           const minTopAllowed = Math.max(84, Math.round(vh * 0.24), northMedBottom + 6);
           const maxBottomPx = Math.max(72, Math.round(vh - minTopAllowed - stackHeight));
           const twoTierMinBottomPx = isDenseTwoTierHand ? Math.round(vh * 0.305) : 72;
-          const handLimitTop = Math.min(
-            minHandY - handGapPx,
-            vh - twoTierMinBottomPx,
-          );
+          const handLimitTop = isOldMaidPairFirstPrompt
+            ? minHandY - 8
+            : Math.min(minHandY - handGapPx, vh - twoTierMinBottomPx);
 
           let finalBottomPx: number;
           if (feltCardBoxes.length > 0) {
@@ -5780,6 +6053,16 @@ export function syncLiveCameraProjectionChrome(
               // Keep turn prompts (`Play Clubs (♣)...`) pinned cleanly in the lower prompt lane above the player hand
               // BEFORE ever considering jumping up into Corridor B near rival hands!
               chosenTop = Math.min(corrABottom - stackHeight, corrA6Top + 2);
+            } else if (
+              isOldMaidPairFirstPrompt &&
+              minHandY - 4 - (maxFeltBottom - (hasRealTableStackBounds ? 6 : 0) + 2) >= stackHeight
+            ) {
+              // Keep Old Maid `"Pair twins (or Lay N Pairs) first"` strictly clear BELOW cleared face-up pair ranks
+              // on the felt (`390x844`) rather than jumping over cleared pair ranks or rival paws!
+              const rawPairFloorY = maxFeltBottom - (hasRealTableStackBounds ? 6 : 0) + 2;
+              const preferredPairFloorY =
+                minHandY - 4 - (maxFeltBottom + 2) >= stackHeight ? maxFeltBottom + 2 : rawPairFloorY;
+              chosenTop = Math.min(minHandY - 4 - stackHeight, preferredPairFloorY);
             } else if (corrB14Bottom - corrBTop >= stackHeight) {
               chosenTop = corrB14Bottom - stackHeight;
             } else if (corrB6Bottom - corrBTop >= stackHeight) {
@@ -5788,7 +6071,10 @@ export function syncLiveCameraProjectionChrome(
               // Tight viewport fallback: scan vertical slot strictly above Row 1 (`minHandY - stackHeight - handGapPx`),
               // minimizing overlap with hand, felt cards & North nameplate
               const scanMinY = Math.max(84, northMedBottom + 6);
-              const scanMaxY = Math.max(scanMinY, Math.floor(minHandY - stackHeight - handGapPx));
+              const scanMaxY = Math.max(
+                scanMinY,
+                Math.floor(minHandY - stackHeight - (isOldMaidPairFirstPrompt ? 6 : handGapPx)),
+              );
               let bestY = scanMinY;
               let bestPenalty = Infinity;
               const promptOvArea = (
@@ -5800,10 +6086,13 @@ export function syncLiveCameraProjectionChrome(
                 const oy = Math.max(0, Math.min(a.bottom, b.bottom + pad) - Math.max(a.top, b.top - pad));
                 return ox * oy;
               };
+              const scanTargetY = isOldMaidPairFirstPrompt
+                ? maxFeltBottom + 8
+                : minFeltTop - stackHeight - preferredFeltGap;
               for (let y = scanMinY; y <= scanMaxY; y += 4) {
                 const box = { left: pLeft, top: y, right: pRight, bottom: y + stackHeight };
                 let handOv = 0;
-                for (const hr of validHandRects) handOv += promptOvArea(box, hr, handGapPx);
+                for (const hr of validHandRects) handOv += promptOvArea(box, hr, isOldMaidPairFirstPrompt ? 4 : handGapPx);
                 let feltOv = 0;
                 for (const fb of feltCardBoxes) feltOv += promptOvArea(box, fb, 4);
                 const northPen = y < northMedBottom + 6 ? (northMedBottom + 6 - y) * 180 : 0;
@@ -5811,7 +6100,7 @@ export function syncLiveCameraProjectionChrome(
                   handOv * 10_000 +
                   feltOv * 500 +
                   northPen +
-                  Math.abs(y - (minFeltTop - stackHeight - preferredFeltGap)) * 0.1;
+                  Math.abs(y - scanTargetY) * 0.1;
                 if (penalty < bestPenalty) {
                   bestPenalty = penalty;
                   bestY = y;

@@ -636,16 +636,17 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     const firstCount = harness.sources.length;
     expect(firstCount).toBe(3);
 
-    // First 5 filters are static broadcast/mobile mix filters wired in ensureContext()
-    // ([0..1] = 20 kHz broadcast lowpasses, [2] = 135 Hz music HPF, [3] = 2.2 kHz vocal pocket EQ, [4] = 120 Hz ambience HPF);
+    // First 6 filters are static broadcast/mobile mix filters wired in ensureContext()
+    // ([0..1] = 20 kHz broadcast lowpasses, [2] = 135 Hz music HPF, [3] = 2.2 kHz vocal pocket EQ,
+    //  [4] = 120 Hz ambience HPF, [5] = 3.8 kHz phone-safe SFX warmth high-shelf);
     // the 3 voice filters on invalid-tap reject are warm, non-harsh lowpass filters <= 1350 Hz
-    expect(harness.filters.length).toBe(8);
+    expect(harness.filters.length).toBe(9);
     for (const busFilter of harness.filters.slice(0, 2)) {
       expect(busFilter.type).toBe('lowpass');
       const busHz = busFilter.frequency.calls[0]?.value ?? busFilter.frequency.value;
       expect(busHz).toBe(20000);
     }
-    const rejectFilters = harness.filters.slice(5);
+    const rejectFilters = harness.filters.slice(6);
     expect(rejectFilters.length).toBe(3);
     for (const f of rejectFilters) {
       expect(f.type).toBe('lowpass');
@@ -1014,9 +1015,9 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
 
     // Exact static bus topology created inside ensureContext() (before streaming fadeGains):
     // gains[0..10] = master, music, musicDuck, ambience, sfx, musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain, ambienceDuck, tensionBus, foleyRoomSendBus
-    // filters[0..4] = musicBroadcastFilter, ambienceBroadcastFilter, musicMobileHpf, musicVocalPocketEq, ambienceMobileHpf
+    // filters[0..5] = musicBroadcastFilter, ambienceBroadcastFilter, musicMobileHpf, musicVocalPocketEq, ambienceMobileHpf, sfxWarmthFilter
     expect(harness.gains.length).toBeGreaterThanOrEqual(11);
-    expect(harness.filters.length).toBe(5);
+    expect(harness.filters.length).toBe(6);
     const busGainsBefore = harness.gains.slice(0, 11);
     const filterCountAtUnlock = harness.filters.length;
 
@@ -1335,8 +1336,8 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(recentDuckRamps.length).toBeGreaterThanOrEqual(2);
     expect(recentDuckRamps.at(-1)?.value).toBeLessThanOrEqual(0.38);
 
-    // Standalone animal vocal applies mobile-speaker -7.5 dB (0.42) music pocket, -4.7 dB (0.58) ambience duck,
-    // -4.5 dB 2.2 kHz vocal-pocket EQ carve, and strong >= 0.90 dry presence voice gain!
+    // Standalone animal vocal applies gentle cozy phone-safe ducking (-4.7 dB / 0.58 music pocket,
+    // -2.8 dB / 0.72 ambience duck, -3.0 dB 2.2 kHz EQ carve, and warm non-startling voice gain)
     harness.advanceTime(3.0);
     const standaloneDuckBefore = duckBus.gain.calls.length;
     const standaloneAmbDuckBefore = ambDuckBus.gain.calls.length;
@@ -1347,17 +1348,18 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     const standaloneDuckRamp = duckBus.gain.calls
       .slice(standaloneDuckBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneDuckRamp?.value).toBeCloseTo(0.42, 2);
+    expect(standaloneDuckRamp?.value).toBeCloseTo(0.58, 2);
     const standaloneAmbDuckRamp = ambDuckBus.gain.calls
       .slice(standaloneAmbDuckBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneAmbDuckRamp?.value).toBeCloseTo(0.58, 2);
+    expect(standaloneAmbDuckRamp?.value).toBeCloseTo(0.72, 2);
     const standaloneEqRamp = vocalPocketEq.gain.calls
       .slice(standaloneEqBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) < -0.5);
-    expect(standaloneEqRamp?.value).toBeCloseTo(-4.5, 1);
+    expect(standaloneEqRamp?.value).toBeCloseTo(-3.0, 1);
     const vocalVoiceGain = harness.gains.slice(standaloneGainsBefore).at(-1);
-    expect(vocalVoiceGain?.gain.value).toBeGreaterThanOrEqual(0.90);
+    expect(vocalVoiceGain?.gain.value).toBeGreaterThanOrEqual(0.70);
+    expect(vocalVoiceGain?.gain.value).toBeLessThanOrEqual(0.86);
 
     // Animal vocal polyphony cap: 3rd concurrent seat crossfades out oldest voice cleanly (45ms fade + 30ms stop guard)
     await engine.playAnimalVocal('pip', 'smug', 'east');
