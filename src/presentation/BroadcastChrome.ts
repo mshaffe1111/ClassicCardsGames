@@ -376,10 +376,10 @@ function renderBanterRailMarkup(
   const isHumanQuip = banter.seatId === 'human';
   const lineHtml = renderEmphasisTextHtml(banter.text, banter.emphasisWord);
   const badgeHtml = banter.speakerBadge
-    ? `<span class="bc-banter__badge" data-testid="bc-banter-badge">• ${esc(banter.speakerBadge)}</span>`
+    ? `<span class="bc-banter__badge" data-testid="bc-banter-badge"> • ${esc(banter.speakerBadge)}</span>`
     : '';
   // `[BUG-047]` & `[BUG-059]` When North rival's badge yields cleanly on Portrait or Compact Landscape
-  // during North's banter, surface North's live card count (`· 26c`) right on the speaker line!
+  // during North's banter, surface North's live card count (` · 26c`) right on the speaker line!
   const northStatCompact =
     !isHumanQuip &&
     (orientation === 'portrait' || orientation === 'landscape') &&
@@ -387,7 +387,7 @@ function renderBanterRailMarkup(
       ? readLiveNorthSeatStatCompact()
       : '';
   const statHtml = northStatCompact
-    ? `<span class="bc-banter__stat" data-testid="bc-banter-stat">· ${esc(northStatCompact)}</span>`
+    ? `<span class="bc-banter__stat" data-testid="bc-banter-stat"> · ${esc(northStatCompact)}</span>`
     : '';
   const coinInnerHtml = isHumanQuip
     ? `<span class="bc-banter__human-monogram" aria-hidden="true">${esc(
@@ -630,6 +630,7 @@ function renderRevealedHandsRowsHtml(
 function renderGameBugMarkup(
   state: BroadcastChromeState,
   suppressBugForChyron = false,
+  playReverseFlash?: boolean,
 ): string {
   const bug = state.gameBug;
   if (!bug || state.showdown?.active) return '';
@@ -664,10 +665,11 @@ function renderGameBugMarkup(
       ? `<span class="bc-game-bug__double-spades" data-testid="bc-game-bug-spades-2x">♠ 2×</span>`
       : '';
 
-  // `[BUG-057]` Live 4P Crazy Eights: Action Club CW (`↻`) / CCW (`↺`) turn-direction glyph + Reverse flash!
+  // `[BUG-057]` Live 4P Crazy Eights: Action Club CW (`↻`) / CCW (`↺`) turn-direction glyph + monotonic Reverse flash!
+  const shouldFlashReverse = playReverseFlash ?? ((bug.reverseFlashSeq ?? 0) > 0);
   const turnDirHtml =
     bug.gameId === 'crazy_eights' && bug.turnDirection
-      ? `<span class="bc-game-bug__dir bc-game-bug__dir--${esc(bug.turnDirection)}${(bug.reverseFlashSeq ?? 0) > 0 ? ' is-reversed' : ''}" data-testid="bc-game-bug-direction" data-dir="${esc(bug.turnDirection)}" data-reverse-seq="${bug.reverseFlashSeq ?? 0}" aria-label="${
+      ? `<span class="bc-game-bug__dir bc-game-bug__dir--${esc(bug.turnDirection)}${shouldFlashReverse ? ' is-reversed' : ''}" data-testid="bc-game-bug-direction" data-dir="${esc(bug.turnDirection)}" data-reverse-seq="${bug.reverseFlashSeq ?? 0}" aria-label="${
           bug.turnDirection === 'ccw' ? 'Counter-clockwise turn order' : 'Clockwise turn order'
         }">${bug.turnDirection === 'ccw' ? '↺ CCW' : '↻ CW'}</span>`
       : '';
@@ -1481,6 +1483,7 @@ export class BroadcastChrome {
   private lastSplitSeamKey = '';
   private lastViewfinderKey = '';
   private lastGameBugKey = '';
+  private lastReverseFlashSeq = 0;
   private lastChyronKey = '';
   private lastBanterKey = '';
   private lastShowdownKey = '';
@@ -1579,6 +1582,7 @@ export class BroadcastChrome {
     this.lastSplitSeamKey = '';
     this.lastViewfinderKey = '';
     this.lastGameBugKey = '';
+    this.lastReverseFlashSeq = 0;
     this.lastChyronKey = '';
     this.lastBanterKey = '';
     this.lastShowdownKey = '';
@@ -1712,7 +1716,11 @@ export class BroadcastChrome {
       : 'off';
     if (this.gameBugSlot && bugKey !== this.lastGameBugKey) {
       this.lastGameBugKey = bugKey;
-      this.gameBugSlot.innerHTML = renderGameBugMarkup(state, hasVisibleChyron);
+      const curReverseSeq =
+        bugVisibleNow && bug?.gameId === 'crazy_eights' ? (bug.reverseFlashSeq ?? 0) : 0;
+      const shouldFlashReverse = curReverseSeq > this.lastReverseFlashSeq;
+      this.lastReverseFlashSeq = curReverseSeq;
+      this.gameBugSlot.innerHTML = renderGameBugMarkup(state, hasVisibleChyron, shouldFlashReverse);
     }
 
     // 3. Chyron slot
@@ -1867,6 +1875,7 @@ export class BroadcastChrome {
     this.lastSplitSeamKey = '';
     this.lastViewfinderKey = '';
     this.lastGameBugKey = '';
+    this.lastReverseFlashSeq = 0;
     this.lastChyronKey = '';
     this.lastBanterKey = '';
     this.lastShowdownKey = '';

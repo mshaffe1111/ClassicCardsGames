@@ -969,17 +969,18 @@ export function solveDirectorPresetOptics(params: {
   }
 
   if (params.preset === 'side_duel_angle') {
-    // CAM 5 — Side / Low 3/4 Diagonal Rail Cam (+-26..30 deg volumetric angle strictly inside 2.5D safe cone!):
-    // Dramatically frames BOTH sides of a duel across lamp, felt & mahogany bookcase while keeping rival ears 100% unclipped!
+    // CAM 5 — Low Ringside Poker-Rail Duel Angle (BUG-065 strictly inside 13.5..15.5 deg volumetric 2.5D cone!):
+    // Achieves huge WSOP TV contrast via low ringside elevation (y=0.54..0.56) + tight focal length (fov 41/36/36)
+    // WITHOUT swinging 26..30 deg sideways and wafer-flattening stop-motion characters!
     const sideSign =
       typeof params.requestedYawRad === 'number' && params.requestedYawRad < -0.02 ? -1 : 1;
     if (viewportClass === 'portrait') {
-      const position = new THREE.Vector3(sideSign * 0.48, 0.68, 1.12);
-      const target = new THREE.Vector3(0.0, 0.16, -0.18);
+      const position = new THREE.Vector3(sideSign * 0.36, 0.56, 1.14);
+      const target = new THREE.Vector3(0.0, 0.175, -0.18);
       return {
         preset: 'side_duel_angle',
         viewportClass,
-        fov: 45,
+        fov: 42,
         position,
         target,
         viewOffsetPx: 0,
@@ -990,12 +991,12 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     if (viewportClass === 'mobile_landscape') {
-      const position = new THREE.Vector3(sideSign * 0.56, 0.64, 1.12);
-      const target = new THREE.Vector3(0.0, 0.145, -0.16);
+      const position = new THREE.Vector3(sideSign * 0.34, 0.54, 1.18);
+      const target = new THREE.Vector3(0.0, 0.14, -0.16);
       return {
         preset: 'side_duel_angle',
         viewportClass,
-        fov: 40,
+        fov: 38,
         position,
         target,
         viewOffsetPx: 4,
@@ -1005,12 +1006,12 @@ export function solveDirectorPresetOptics(params: {
         pitchDeg: computePitchDeg(position, target),
       };
     }
-    const position = new THREE.Vector3(sideSign * 0.58, 0.66, 1.16);
+    const position = new THREE.Vector3(sideSign * 0.44, 0.56, 1.18);
     const target = new THREE.Vector3(0.0, 0.13, -0.16);
     return {
       preset: 'side_duel_angle',
       viewportClass,
-      fov: 39,
+      fov: 36,
       position,
       target,
       viewOffsetPx: 8,
@@ -1022,8 +1023,7 @@ export function solveDirectorPresetOptics(params: {
   }
 
   if (params.preset === 'rival_pan_iso') {
-    // CAM 3 — Active Rival Pan / Telephoto ISO (slightly elevated downward sightline -> ZERO bare ceiling wedge,
-    // tight telephoto framing showcasing Living Card-Studying Gaze against rich mahogany/skyline/bar!).
+    // CAM 3 — Active Rival Pan / Telephoto ISO (BUG-065 face-to-face <= 10 deg North volumetric cone + aligned 3/4 side cone!):
     const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
     const isSideSeat = compass === 'west' || compass === 'east';
     const sideSign = compass === 'west' ? -1 : 1;
@@ -1032,15 +1032,15 @@ export function solveDirectorPresetOptics(params: {
     const anchorZ = params.matchedAnchor?.eyeWorldPos[2] ?? (isSideSeat ? -0.12 : -0.44);
     if (viewportClass === 'portrait') {
       const position = isSideSeat
-        ? new THREE.Vector3(-sideSign * 0.36, 0.66, 1.06)
-        : new THREE.Vector3(0.44, 0.66, 1.08);
+        ? new THREE.Vector3(-sideSign * 0.36, 0.64, 1.06)
+        : new THREE.Vector3(0.24, 0.58, 1.08);
       const target = isSideSeat
         ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - 0.12), anchorZ)
         : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - 0.12), anchorZ);
       return {
         preset: 'rival_pan_iso',
         viewportClass,
-        fov: isSideSeat ? 36 : 35,
+        fov: isSideSeat ? 35 : 33,
         position,
         target,
         viewOffsetPx: 0,
@@ -1052,15 +1052,15 @@ export function solveDirectorPresetOptics(params: {
     }
     if (viewportClass === 'mobile_landscape') {
       const position = isSideSeat
-        ? new THREE.Vector3(-sideSign * 0.38, 0.66, 1.06)
-        : new THREE.Vector3(0.46, 0.64, 1.08);
+        ? new THREE.Vector3(-sideSign * 0.38, 0.64, 1.06)
+        : new THREE.Vector3(0.26, 0.56, 1.08);
       const target = isSideSeat
         ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - 0.12), anchorZ)
         : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - 0.12), anchorZ);
       return {
         preset: 'rival_pan_iso',
         viewportClass,
-        fov: isSideSeat ? 30 : 29,
+        fov: isSideSeat ? 29 : 28,
         position,
         target,
         viewOffsetPx: 0,
@@ -1071,15 +1071,15 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     const position = isSideSeat
-      ? new THREE.Vector3(-sideSign * 0.40, 0.68, 1.10)
-      : new THREE.Vector3(0.48, 0.66, 1.12);
+      ? new THREE.Vector3(-sideSign * 0.40, 0.66, 1.10)
+      : new THREE.Vector3(0.28, 0.58, 1.12);
     const target = isSideSeat
       ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.21, anchorY - 0.12), anchorZ)
       : new THREE.Vector3(anchorX, Math.max(0.22, anchorY - 0.12), anchorZ);
     return {
       preset: 'rival_pan_iso',
       viewportClass,
-      fov: isSideSeat ? 29 : 28,
+      fov: isSideSeat ? 28 : 27,
       position,
       target,
       viewOffsetPx: 0,
@@ -4232,15 +4232,16 @@ export class ParlorTableStage implements TableStage {
     const az = matched?.eyeWorldPos[2] ?? (isSide ? -0.12 : -0.44);
     const isTallPane = paneAspect < 0.95;
     if (isSide) {
-      // Elevated, tightly framed 3/4 side-seat iso keeping rich mahogany bookcase / backlit Art Deco bar behind
-      // Gus & Cleo (ZERO bare teal ceiling strips!) while framing head, eyes & full 3-Layer Paw card fan!
-      cam.position.set(-sideSign * 0.34, 0.68, 1.00);
+      // Elevated, tightly framed 3/4 side-seat iso aligned squarely with the 25 deg 3/4 side plates
+      // (subtle +2 deg right breathing nudge on Landscape East pane so Pullman brass lamp clears the 50% seam!)
+      const eastLampNudge = !isTallPane && compass === 'east' ? 0.035 : 0.0;
+      cam.position.set(-sideSign * 0.34, 0.66, 1.00);
       cam.fov = isTallPane ? 34 : 28;
-      cam.lookAt(ax - sideSign * 0.03, Math.max(0.18, ay - 0.13), az);
+      cam.lookAt(ax - sideSign * 0.03 + eastLampNudge, Math.max(0.18, ay - 0.13), az);
     } else {
-      // Elevated North Rival Iso: keeps warm sconce, mahogany trim & twilight skyline behind rival (ZERO bare ceiling!)
-      cam.position.set(0.36, 0.60, 0.94);
-      cam.fov = isTallPane ? 35 : 30;
+      // BUG-065 Face-to-Face Volumetric North Rival Iso (<= 10 deg off North normal -> ZERO sideways backrest gap!)
+      cam.position.set(0.22, 0.58, 0.96);
+      cam.fov = isTallPane ? 34 : 29;
       cam.lookAt(ax, Math.max(0.20, ay - 0.13), az);
     }
     cam.updateMatrixWorld();
@@ -5180,7 +5181,7 @@ export class ParlorTableStage implements TableStage {
             ? ['top', 'left', 'bottom', 'right']
             : compass === 'east'
               ? ['top', 'right', 'bottom', 'left']
-              : ['top', 'right', 'left', 'bottom'];
+              : ['top', 'right', 'left'];
 
       const overlapAreaAgainstHeads = (cand: SafeNameplateAnchor): number => {
         const l = cand.x - plateHalfW;
@@ -7169,7 +7170,7 @@ export class ParlorTableStage implements TableStage {
             } else if (inst.isInstancedMesh && inst.instanceMatrix.count === 36) {
               brassClips.push(obj);
             }
-          } else if (nextInWorld && pts.isPoints) {
+          } else if ((nextInWorld && pts.isPoints) || obj.name === 'IndoorLivingAtmosphere') {
             particles.push(obj);
           }
         }
@@ -7452,9 +7453,9 @@ export class ParlorTableStage implements TableStage {
         !this.coldOpenState &&
         !this.lobbyDealTransition
       ) {
-        // Gentle breathing parlor sway on the live 3D venue table
-        const swayX = Math.sin(elapsedSec * 0.46) * 0.024;
-        const swayY = Math.cos(elapsedSec * 0.34) * 0.010;
+        // Calmed breathing parlor sway on the live 3D venue table (minimal horizontal parallax against chair backrest!)
+        const swayX = Math.sin(elapsedSec * 0.42) * 0.009;
+        const swayY = Math.cos(elapsedSec * 0.34) * 0.008;
         this.camera.position.set(
           this.currentCamPos.x + swayX,
           this.currentCamPos.y + swayY,
@@ -7477,12 +7478,12 @@ export class ParlorTableStage implements TableStage {
         !this.activeGesture &&
         !this.coldOpenState
       ) {
-        // Silky handheld TV Steadicam micro-breathing strictly on active rival/cinematic/climax shots
-        // (100% rock-steady broadcast tripod on CAM 2 / player_ots human turns — zero aimless wander!)
+        // BUG-065 Zero-Parallax Steadicam Micro-Breathing: 88% damped horizontal X-sway (prevents lateral sliding
+        // between 2.5D characters and 3D chair backrests!) while keeping subtle vertical/depth broadcast breathing!
         const breathScale = this.curDecisionBreathingScale;
-        const steadyX = (Math.sin(elapsedSec * 0.44) * 0.0095 + Math.sin(elapsedSec * 0.21) * 0.0045) * breathScale;
-        const steadyY = Math.sin(elapsedSec * 0.88) * 0.0042 * breathScale;
-        const steadyZ = Math.cos(elapsedSec * 0.31) * 0.0038 * breathScale;
+        const steadyX = (Math.sin(elapsedSec * 0.44) * 0.0012 + Math.sin(elapsedSec * 0.21) * 0.0005) * breathScale;
+        const steadyY = Math.sin(elapsedSec * 0.88) * 0.0038 * breathScale;
+        const steadyZ = Math.cos(elapsedSec * 0.31) * 0.0032 * breathScale;
         this.camera.position.set(
           this.currentCamPos.x + steadyX,
           this.currentCamPos.y + steadyY,

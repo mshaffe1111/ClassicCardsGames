@@ -4642,6 +4642,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(splitRivalVsRival.secondaryFocusSeatOrId).toBe('east');
 
     // 38b. 30-Degree Rule geometric separation & 2.5D safe cone across Portrait (390x844) & Mobile Landscape (844x390)
+    // 38b. 2.5D Volumetric Safe Cone (<= 16 deg off North normal!) & distinct TV elevation/focal contrast across Portrait & Mobile Landscape
     for (const vp of [
       { w: 390, h: 844 },
       { w: 844, h: 390 },
@@ -4649,10 +4650,13 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       const ots = solveDirectorPresetOptics({ preset: 'player_ots', width: vp.w, height: vp.h });
       expect(Math.abs(ots.position.x)).toBeGreaterThanOrEqual(0.25);
       const sideDuel = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
-      expect(Math.abs(sideDuel.position.x)).toBeGreaterThanOrEqual(0.44);
+      expect(Math.abs(sideDuel.position.x)).toBeGreaterThanOrEqual(0.34);
+      expect(Math.abs(sideDuel.position.x)).toBeLessThanOrEqual(0.45); // BUG-065: <= 16 deg volumetric safe cone!
+      expect(sideDuel.position.y).toBeLessThanOrEqual(0.58); // Distinct low ringside poker-rail lens!
       const rivalIso = solveDirectorPresetOptics({ preset: 'rival_pan_iso', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
-      expect(Math.abs(rivalIso.position.x)).toBeGreaterThanOrEqual(0.40);
-      expect(rivalIso.fov).toBeLessThanOrEqual(36);
+      expect(Math.abs(rivalIso.position.x)).toBeGreaterThanOrEqual(0.22);
+      expect(Math.abs(rivalIso.position.x)).toBeLessThanOrEqual(0.30); // BUG-065: <= 10 deg face-to-face volumetric cone!
+      expect(rivalIso.fov).toBeLessThanOrEqual(34);
       const overhead = solveDirectorPresetOptics({ preset: 'overhead_set_showcase', width: vp.w, height: vp.h });
       expect(overhead.pitchDeg).toBeGreaterThanOrEqual(35);
       expect(overhead.pitchDeg).toBeLessThan(58); // Strictly below 58 deg rival fade threshold!
@@ -4661,7 +4665,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       expect(master.position.y).toBeGreaterThanOrEqual(1.14);
     }
 
-    // 38c. Living Card-Studying Gaze Economy: kills creepy stare (~58% studying_hand, <=22% eye_contact_player, >=75% studying on active turn, +13..17 deg chin-dip, 130ms saccade blink)
+    // 38c. Living Card-Studying Gaze Economy + BUG-065 Rigid Stop-Motion Poise (kills creepy stare WITHOUT vertex paper-folding!)
     const gazeScene = new THREE.Scene();
     const gazeMgr = new LivingPartnerRigManager(gazeScene);
     gazeMgr.setVisible(true);
@@ -4685,13 +4689,16 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
         v3LastGazeQuad: string;
         v3SaccadeBlinkUntilSec: number;
         curV3HeadNodPitch: number;
+        curV3HeadTurnYaw: number;
       }>;
+      v3GroundingBatchMesh: THREE.Mesh;
     };
     let calmTotal = 0;
     let calmHand = 0;
     let calmEye = 0;
     let sawSaccadeBlink = false;
     let maxChinDip = 0;
+    let maxTurnYaw = 0;
     for (let t = 0.5; t <= 60; t += 0.5) {
       gazeMgr.update(t, 0.5, new THREE.Vector3(0, 0.78, 1.15));
       for (const s of privMgr.slots) {
@@ -4701,13 +4708,21 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
         if (s.v3HabitMode === 'eye_contact_player' && s.v3IdleGazeQuad === 'idle') calmEye += 1;
         if (s.v3SaccadeBlinkUntilSec > t) sawSaccadeBlink = true;
         if (s.curV3HeadNodPitch > maxChinDip) maxChinDip = s.curV3HeadNodPitch;
+        if (Math.abs(s.curV3HeadTurnYaw) > maxTurnYaw) maxTurnYaw = Math.abs(s.curV3HeadTurnYaw);
       }
     }
     expect(calmTotal).toBeGreaterThanOrEqual(300);
     expect(calmHand / calmTotal).toBeGreaterThanOrEqual(0.48);
     expect(calmEye / calmTotal).toBeLessThanOrEqual(0.22);
     expect(sawSaccadeBlink).toBe(true);
-    expect(maxChinDip).toBeGreaterThanOrEqual(0.22); // >= ~12.6 deg unmistakable chin-dip studying cards!
+    // BUG-065 Anti-Paper-Folding Invariant: painted BL/BR look-down eye plates carry card-studying gaze;
+    // vertex head nod & yaw stay strictly rigid (<= 0.055 rad nod, <= 0.055 rad yaw -> ZERO skull squash or paper-flap bend!)
+    expect(maxChinDip).toBeGreaterThan(0.02);
+    expect(maxChinDip).toBeLessThanOrEqual(0.055);
+    expect(maxTurnYaw).toBeLessThanOrEqual(0.055);
+    // BUG-065 1-Draw-Call Physical Grounding Batch (Tabletop Forearm Shadows + Chair Backrest/Cushion AO + North Lap) is live!
+    expect(privMgr.v3GroundingBatchMesh.visible).toBe(true);
+    expect(privMgr.v3GroundingBatchMesh.name).toBe('V3GroundingContactBatch');
 
     // Active thinking turn -> >= 75% studying own hand (killed old forward-stare fallback!)
     gazeMgr.syncRivals(
@@ -4730,7 +4745,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(activeHand / activeTotal).toBeGreaterThanOrEqual(0.75);
     gazeMgr.dispose();
 
-    // 38d. Split-screen pipeline, Program Bus hard cut, BUG-036 Beau Park Bench -0.132m clearance & BUG-063 Landscape hand dip
+    // 38d. Split-screen pipeline, Program Bus hard cut, BUG-036 Beau Park Bench -0.118m clearance & BUG-063 Landscape hand dip
     const postSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/post/CinemaPostPipeline.ts'), 'utf8');
     expect(postSrc).toContain('renderSplitScreen(');
     expect(postSrc).toContain('setScissorTest(true)');
@@ -4740,8 +4755,56 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(stageSrc).toContain('renderSplitScreen(');
     expect(stageSrc).toContain("splitMode === 'rival_vs_rival'");
     expect(stageSrc).toContain('BUG-063');
+    expect(stageSrc).toContain('BUG-065');
     const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
     expect(regSrc).toContain("this.activeWorldId === 'park_bench'");
-    expect(regSrc).toContain('-0.132');
+    expect(regSrc).toContain('-0.118');
+  });
+
+  it('39. Release #5 BUG-065 Anti-Paper-Floating Overhaul: 1-draw-call tabletop/chair grounding shadows, snug backrests, venue felt-bounce uplight & zero-parallax Steadicam', () => {
+    const rigSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    // 39a. Vertex paper-fold warp strictly eliminated (zero old 0.145+dy*0.30 accordion squash!)
+    expect(rigSrc).not.toContain('0.145 + dyFromPivot * 0.30');
+    expect(rigSrc).not.toContain('0.055 + dyFromPivot * 0.24');
+    // 39b. 1-Draw-Call V3GroundingContactBatch + Tabletop Forearm Shadow + Chair Backrest AO + Shaded North Lap + Venue Felt Bounce + Silhouette Soft Wrap
+    expect(rigSrc).toContain('V3GroundingContactBatch');
+    expect(rigSrc).toContain('updateV3GroundingBatchGeometry');
+    expect(rigSrc).toContain('venueFeltBounceCol');
+    expect(rigSrc).toContain('edgeSoftMask');
+    expect(rigSrc).toContain('northCamYawComp');
+
+    // 39c. Verify V3GroundingContactBatch writes active tabletop, chair backrest AO & North lap quads with valid world Y
+    const s39 = new THREE.Scene();
+    const mgr39 = new LivingPartnerRigManager(s39);
+    mgr39.setVisible(true);
+    mgr39.syncRivals(
+      [
+        { playerId: 'w1', name: 'Gus', mascotId: 'barnaby', handCount: 6, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' },
+        { playerId: 'n1', name: 'Hector', mascotId: 'bramwell', handCount: 6, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' },
+        { playerId: 'e1', name: 'Cleo', mascotId: 'vesper', handCount: 6, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' },
+      ],
+      TABLE_WORLD_SPECS.velvet_club.seats[3],
+      'velvet_club',
+      false,
+      'classic_4',
+    );
+    const gm = (mgr39 as unknown as { v3GroundingBatchMesh: THREE.Mesh; v3GroundingBatchGeom: THREE.BufferGeometry });
+    expect(gm.v3GroundingBatchMesh.visible).toBe(true);
+    const posA = gm.v3GroundingBatchGeom.getAttribute('position') as THREE.BufferAttribute;
+    let activeQuads = 0;
+    for (let q = 0; q < 18; q += 1) {
+      if (posA.getY(q * 4) > -50) activeQuads += 1;
+    }
+    // 3 rivals x 3 grounding quads each (North: tabletop forearm shadow + backrest AO + under-table lap; West/East: backrest AO + seat cushion AO + tabletop forearm shadow) = 9 active quads!
+    expect(activeQuads).toBe(9);
+    // Overhead feather > 0.85 smoothly hides grounding shadows alongside characters (zero ghost shadows on empty chairs!)
+    mgr39.setOverheadPitchFeather(0.92);
+    expect(gm.v3GroundingBatchMesh.visible).toBe(false);
+    mgr39.dispose();
+
+    // 39d. Steadicam horizontal X-sway strictly damped (<= 0.002m -> zero chair backrest parallax drift!)
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    expect(stageSrc).toContain('* 0.0012');
+    expect(stageSrc).not.toContain('* 0.0095');
   });
 });

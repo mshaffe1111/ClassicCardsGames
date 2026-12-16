@@ -656,22 +656,22 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(director.getCameraState(0).tier).toBe(0);
     expect(director.getCameraState(0).directorOwned).toBe(false);
 
-    // Tier 1 conversational safe lean strictly bounded to 6..10 deg
+    // Tier 1 conversational safe lean strictly bounded inside the BUG-065 2.5D volumetric cone (4..7 deg)
     const leanWest = director.requestCameraShot(
       { tier: 1, seatCompass: 'west', focusSeatOrId: 'cpu-west' },
       1000,
     );
     expect(leanWest.accepted).toBe(true);
-    expect(Math.abs(leanWest.leanDeg)).toBeGreaterThanOrEqual(6);
-    expect(Math.abs(leanWest.leanDeg)).toBeLessThanOrEqual(10);
+    expect(Math.abs(leanWest.leanDeg)).toBeGreaterThanOrEqual(4);
+    expect(Math.abs(leanWest.leanDeg)).toBeLessThanOrEqual(7);
     expect(leanWest.leanDeg).toBeLessThan(0);
 
-    // Extreme lean input still clamped safely inside [6, 10]
+    // Extreme lean input still clamped safely inside [4, 7]
     const leanClamped = director.requestCameraShot(
       { tier: 1, seatCompass: 'east', leanDeg: 45 },
       1500,
     );
-    expect(leanClamped.leanDeg).toBe(10);
+    expect(leanClamped.leanDeg).toBe(7);
 
     // Tier 2 full cutaway accepted at t = 2000 (canonical v2.0 DirectorShotPreset!)
     const cut1 = director.requestCameraShot(
@@ -12262,6 +12262,27 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(seam).not.toBeNull();
       expect(seam?.getAttribute('data-split-mode')).toBe('rival_vs_felt');
       expect(host.querySelector('.bc-game-bug__suit-red')?.textContent).toBe('♥');
+      // Reverse flash triggers strictly when `reverseFlashSeq` increments (0 -> 1), NOT on subsequent suit changes!
+      expect(host.querySelector('[data-testid="bc-game-bug-direction"]')?.classList.contains('is-reversed')).toBe(true);
+      dir.setGameBug({ gameId: 'crazy_eights', primaryText: '♦ DIAMONDS', turnDirection: 'ccw', reverseFlashSeq: 1 });
+      chrome.render(dir.getRenderState(30_250));
+      expect(host.querySelector('[data-testid="bc-game-bug-direction"]')?.classList.contains('is-reversed')).toBe(false);
+
+      // Directed speaker badge natively preserves clean spacing around `•` (`Hector • To Glimmer`) without post-render patching
+      dir.enqueueBanter(
+        {
+          seatId: 'cpu-north',
+          mascotId: 'bramwell',
+          speakerName: 'Hector',
+          speakerBadge: 'To Glimmer',
+          text: 'Got any Queens?',
+          priority: 'P1',
+          seatCompass: 'north',
+        },
+        30_300,
+      );
+      chrome.render(dir.getRenderState(30_320));
+      expect(host.querySelector('.bc-banter__speaker')?.textContent).toBe('Hector • To Glimmer');
 
       // Bulletproof BLUFF CONFESSED avatar always carries data-fallback-src & onerror protection (ZERO broken <img> icon!)
       dir.setShowdownState({

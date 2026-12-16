@@ -341,7 +341,8 @@ export class DiegeticLobbyStage {
     this.tuckBoxMesh = new THREE.Mesh(tuckGeom, tuckMat);
     this.tuckBoxMesh.name = 'LobbyCollectorTuckBox';
     this.tuckBoxMesh.position.set(0, TUCK_BOX_REST_LOCAL_Y, 0);
-    this.tuckBoxMesh.castShadow = true;
+    // Grounded via shared 1-draw-call V3GroundingContactBatch shadow quad (keeps Lobby strictly <= 16 draws with full hero grounding!)
+    this.tuckBoxMesh.castShadow = false;
     this.tuckBoxMesh.receiveShadow = true;
     this.tuckBoxMesh.userData.lobbySpatialTarget = 'deck_tuck_box';
 

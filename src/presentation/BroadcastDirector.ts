@@ -1616,21 +1616,21 @@ function compassToYawSign(compass?: SeatCompass, fallbackDir?: -1 | 0 | 1): numb
 const SHOT_ANGULAR_PROFILE: Readonly<Record<string, { readonly pitch: number; readonly yaw: number }>> = {
   none: { pitch: 30, yaw: 0 },
   classic_seated: { pitch: 30, yaw: 0 },
-  master_establishing: { pitch: 34, yaw: -16 },
-  player_ots: { pitch: 26, yaw: -22 },
-  side_duel_angle: { pitch: 22, yaw: -32 },
-  rival_pan_iso: { pitch: 18, yaw: 24 },
-  overhead_set_showcase: { pitch: 54, yaw: 0 },
-  split_screen_duel: { pitch: 36, yaw: 0 },
+  master_establishing: { pitch: 34, yaw: -12 },
+  player_ots: { pitch: 26, yaw: -11 },
+  side_duel_angle: { pitch: 18, yaw: -14 },
+  rival_pan_iso: { pitch: 16, yaw: 10 },
+  overhead_set_showcase: { pitch: 45, yaw: 0 },
+  split_screen_duel: { pitch: 34, yaw: 0 },
   eyes_over_cards: { pitch: 20, yaw: 0 },
   close_up_rival: { pitch: 14, yaw: 0 },
   macro_felt: { pitch: 52, yaw: -6 },
   table_showcase_overhead: { pitch: 50, yaw: 0 },
   table_cam: { pitch: 64, yaw: 0 },
-  rail_left: { pitch: 28, yaw: -14 },
-  rail_right: { pitch: 28, yaw: 14 },
-  cross_table_cam: { pitch: 26, yaw: 10 },
-  whip_pan_chain: { pitch: 22, yaw: 12 },
+  rail_left: { pitch: 20, yaw: -14 },
+  rail_right: { pitch: 20, yaw: 14 },
+  cross_table_cam: { pitch: 24, yaw: 8 },
+  whip_pan_chain: { pitch: 20, yaw: 10 },
 };
 
 export function estimateCutAngularJumpDeg(
@@ -2268,11 +2268,11 @@ export class BroadcastDirector {
       };
     }
 
-    // Tier 1: Conversational subtle safe lean (strictly 6..10 deg)
+    // Tier 1: Conversational subtle safe lean strictly inside the 2.5D volumetric cone (`4..7 deg`, BUG-065)
     if (req.tier === 1) {
-      const baseDeg = this.prefs.cameraIntensity === 'cinema' ? 9.5 : 7.0;
+      const baseDeg = this.prefs.cameraIntensity === 'cinema' ? 6.5 : 5.0;
       const rawDeg = req.leanDeg ?? baseDeg;
-      const magDeg = clamp(Math.abs(rawDeg), 6.0, 10.0);
+      const magDeg = clamp(Math.abs(rawDeg), 4.0, 7.0);
       const inferredDir: -1 | 0 | 1 | undefined =
         req.leanDirection !== undefined
           ? req.leanDirection

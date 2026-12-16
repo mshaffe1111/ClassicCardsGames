@@ -4033,27 +4033,28 @@ export class WorldTableStageController {
       const parkChairScale = this.activeWorldId === 'park_bench' ? 1.08 : 1.0;
       // BUG-041: Narrow North chair slightly behind Hector's wide shoulders so headrest corners never poke behind his ears!
       const mascotWidthScale = northMascot === 'bramwell' ? 0.84 : 1.0;
-      // BUG-036 / BUG-041: Push SeatBack_Center cleanly behind Beau's wide peacock tail fan (-0.132m on Park Bench cedar slats, -0.095m indoors!) & Hector's ears (-0.050m)!
+      // BUG-036 / BUG-041 / BUG-065: Snug SeatBack_Center closely behind North rival (~4.5cm cushion depth instead of 11-16cm air gap!)
+      // while preserving Beau's wide peacock tail clearance (-0.118m on Park Bench cedar slats, -0.082m indoors!) & Hector (-0.018m)!
       const mascotBackClearanceZ =
         northMascot === 'peacock'
           ? this.activeWorldId === 'park_bench'
-            ? -0.132
-            : -0.095
+            ? -0.118
+            : -0.082
           : northMascot === 'bramwell'
-            ? -0.050
+            ? -0.018
             : 0.0;
       center.scale.set(parkChairScale * mascotWidthScale, yScale * parkChairScale, 1.0);
       center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale * parkChairScale;
-      // Pull SeatBack_Center cleanly flush behind the North rival per venue table depth (closes 33.5cm chair void!)
+      // Snug SeatBack_Center flush behind North rival per venue table depth (closes 6.2cm of floating parallax gap!)
       if (isLivingV3World) {
         const venueCenterChairZ =
           this.activeWorldId === 'aquarium_slate'
-            ? -0.625
+            ? -0.562
             : this.activeWorldId === 'conservatory_hearth'
-              ? -0.590
+              ? -0.528
               : this.activeWorldId === 'kitchen_morning' || this.activeWorldId === 'velvet_club'
-                ? -0.565
-                : -0.530;
+                ? -0.502
+                : -0.468;
         center.position.z = Math.max(baseZ, venueCenterChairZ) + mascotBackClearanceZ;
       }
     }

@@ -979,6 +979,11 @@ export class LivingPartnerRigManager {
   private v3GripBatchGeom: THREE.BufferGeometry;
   private readonly v3GripBatchMat: THREE.MeshStandardMaterial;
   private readonly v3GripBatchMesh: THREE.Mesh;
+  private readonly v3GroundingBatchTex: THREE.CanvasTexture;
+  private readonly v3GroundingBatchGeom: THREE.BufferGeometry;
+  private readonly v3GroundingBatchMat: THREE.MeshBasicMaterial;
+  private readonly v3GroundingBatchMesh: THREE.Mesh;
+  private static readonly V3_GROUNDING_MAX_QUADS = 18;
   private readonly v3IsParkUniform = { value: 0.0 };
   private readonly v3WorldModeUniform = { value: 0.0 }; // 0=legacy, 1=park_bench, 2=kitchen_morning, 3=aquarium_slate, 4=conservatory_hearth, 5=pullman_express, 6=velvet_club
   private readonly v3TimeUniform = { value: 0.0 };
@@ -1252,14 +1257,16 @@ export class LivingPartnerRigManager {
     const upperBreath = 1.0 - THREE.MathUtils.smoothstep(vImg, Math.max(0.38, handV - 0.08), hipV - 0.02);
     ly += (slot.v3BreathScaleY - 1.0) * 0.34 * upperBreath;
 
-    // BUG-053: Chair-Clearing 3D L-Contour Z Profile (strictly compensated for portraitBustScale!):
-    // - Upper torso & shoulders stay at world Z = -0.024m (+9.1cm IN FRONT OF -0.115m chair backrests & +4.4cm IN FRONT OF Velvet wingbacks!)
-    // - Thighs glide smoothly across the seat cushion right into hipBottomV, clearing +0.186m front chair rims & front legs cleanly to world Z = +0.220m!
-    // - Shins & boots drop vertically at world Z = +0.220m (+3.4cm strictly IN FRONT OF chair front edge & front legs — ZERO chair-through-leg penetration!)
+    // BUG-053 / BUG-065: Chair-Hugging 3D L-Contour Z Profile (strictly compensated for portraitBustScale!):
+    // - Upper torso & shoulders sit snugly pressed into the chair cushion at world Z = -0.062m (-0.042m for Beau tail / Shelldon shell),
+    //   eliminating the 9.1cm floating backrest air gap while staying +5.3cm clear of -0.115m chair slats!
+    // - Thighs glide smoothly across the seat cushion right into hipBottomV, clearing +0.186m front chair rims cleanly to world Z = +0.218m!
+    // - Shins & boots drop vertically at world Z = +0.218m (+3.2cm strictly IN FRONT OF chair front edge & front legs — ZERO chair-through-leg penetration!)
     const lapStart = Math.max(handV + 0.03, hipV - 0.135);
     const lapEnd = Math.min(0.82, hipV + 0.042);
     const lapOverSeat = THREE.MathUtils.smoothstep(vImg, lapStart, lapEnd);
-    const lzWorld = -0.024 + lapOverSeat * 0.244; // -0.024m (torso/shell/tail clear of backrest!) -> +0.220m (knees/shins clear of +0.186m front rail!)
+    const torsoBackZ = slot.mascotId === 'peacock' || slot.mascotId === 'aldous' ? -0.042 : -0.062;
+    const lzWorld = torsoBackZ + lapOverSeat * (0.218 - torsoBackZ);
     const lz = lzWorld / scale;
     return { ly, lz };
   }
@@ -1279,8 +1286,9 @@ export class LivingPartnerRigManager {
     let lx = nx * hw;
     let ly = prof.ly;
 
-    // Soft-hinged stop-motion neck & upper-torso acting strictly ABOVE hands/elbows/hips (0.00mm drift on grip caps, cards & chair contact!):
-    // Supports expressive +-8.5 deg head cocks, +-7.5 deg card-studying chin-dips/nods, +-8 deg gaze head-turns & subtle upper-torso lean-in!
+    // BUG-065 Anti-Paper-Folding Rigid Stop-Motion Poise:
+    // Crisp painted expr_core_2x2.webp BL/BR look-down eye plates + clean blinks carry 100% of card-studying acting;
+    // vertex offsets stay ultra-subtle & rigid (<= 2.5mm nod, <= 1.5mm yaw/Z) — ZERO accordion skull squash, ZERO paper-flap bending, ZERO neck shear!
     const headTiltZ = slot.curV3HeadCuriosityTiltZ;
     const headNodPitch = slot.curV3HeadNodPitch;
     const headTurnYaw = slot.curV3HeadTurnYaw;
@@ -1293,12 +1301,12 @@ export class LivingPartnerRigManager {
       Math.abs(upperLeanZ) > 0.0002
     ) {
       const headMask = slot.v3FullSeatedSide
-        ? 1.0 - THREE.MathUtils.smoothstep(vImg, 0.25, 0.40)
-        : 1.0 - THREE.MathUtils.smoothstep(vImg, 0.43, 0.63);
+        ? 1.0 - THREE.MathUtils.smoothstep(vImg, 0.24, 0.39)
+        : 1.0 - THREE.MathUtils.smoothstep(vImg, 0.42, 0.62);
       if (headMask > 0.0005) {
         const pivotV = slot.v3FullSeatedSide ? 0.33 : 0.52;
         const pivotLy = LivingPartnerRigManager.sampleV3SeatedProfile(slot, pivotV).ly;
-        // 1. Expressive head-cock / curiosity roll around neck pivot (preserve lx0 to prevent in-place shear!)
+        // 1. Subtle rigid stop-motion head cock (<= +-1.8 deg) around neck pivot
         if (Math.abs(headTiltZ) > 0.0002) {
           const ang = headTiltZ * headMask;
           const cA = Math.cos(ang);
@@ -1308,41 +1316,34 @@ export class LivingPartnerRigManager {
           lx = lx0 * cA - dy * sA;
           ly = pivotLy + (lx0 * sA + dy * cA);
         }
-        // 2. Chin-dip / nod pitch (+14..17 deg unmistakable stop-motion neck bow down over own card fan; negative lifts chin attentively!)
+        // 2. Micro stop-motion chin nod (<= 2mm vertical / <= 0.8mm Z — ZERO skull squashing or paper-fold curl!)
         if (Math.abs(headNodPitch) > 0.0002) {
-          const dyFromPivot = Math.max(0, ly - pivotLy);
-          ly -= headNodPitch * headMask * (0.145 + dyFromPivot * 0.30);
-          actShiftZ += headNodPitch * headMask * (0.055 + dyFromPivot * 0.24);
+          ly -= headNodPitch * headMask * 0.036;
+          actShiftZ += headNodPitch * headMask * 0.012;
         }
-        // 3. Expressive 3D perspective head-turn yaw (+-13 deg card-reading scan & neighbor turn — zero v3MirrorX double-negation!)
+        // 3. Micro stop-motion gaze turn (<= 1.5mm — ZERO sideways rubber neck shear!)
         if (Math.abs(headTurnYaw) > 0.0002) {
-          lx += headTurnYaw * headMask * 0.115;
-          actShiftZ -= nx * headTurnYaw * headMask * 0.068;
+          lx += headTurnYaw * headMask * 0.026;
+          actShiftZ -= nx * headTurnYaw * headMask * 0.016;
         }
       }
-      // 4. Subtle upper-torso forward lean strictly above gripping hands & hips (zero card-clipping, zero chair-lift!)
+      // 4. Micro upper-torso breathing settle (<= 6mm strictly above gripping hands & hips!)
       if (Math.abs(upperLeanZ) > 0.0002) {
         const upperTorsoMask = slot.v3FullSeatedSide
           ? 1.0 - THREE.MathUtils.smoothstep(vImg, 0.34, 0.45)
           : 1.0 - THREE.MathUtils.smoothstep(vImg, 0.50, 0.72);
         actShiftZ += upperLeanZ * upperTorsoMask;
-        ly -= Math.max(0, upperLeanZ) * upperTorsoMask * 0.16;
       }
     }
 
-    // Sculpted cylindrical body volume: fullest across head/muzzle/chest, smoothly tapering toward edges & lower ankles
-    // (For Beau's East/West side seat, keep chest/neck relief gentler so wide 8-13c Old Maid blind-pick fans NEVER clip his blue neck!)
+    // Richer sculpted cylindrical torso/head volume so oblique TV lenses see rounded 3D mass rather than a flat wafer!
     const headChestRound = slot.v3FullSeatedSide
-      ? (slot.mascotId === 'peacock' ? 0.024 : 0.048) * (1.0 - 0.34 * THREE.MathUtils.smoothstep(vImg, 0.56, 0.84))
-      : 0.058 * THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) * (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
+      ? (slot.mascotId === 'peacock' ? 0.032 : 0.058) * (1.0 - 0.32 * THREE.MathUtils.smoothstep(vImg, 0.56, 0.84))
+      : 0.072 * THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) * (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
     const radialArch = Math.max(0.0, 1.0 - nx * nx);
     const bulgeZ = radialArch * headChestRound;
-    // BUG-036 / BUG-053: ZERO backward rearTailRecessZ folding into solid chair backrest posts!
-    // Because torso world Z sits cleanly at -0.024m (+9.1cm IN FRONT OF every -0.115m chair backrest),
-    // keeping rearTailRecessZ = 0 guarantees ZERO chair posts slicing through Shelldon's shell/shoulder or Beau's tail feathers!
     const rearTailRecessZ = 0;
     // Subtle Layer-1 chest recess strictly behind the held-card fan UV window (ONLY on Layer-1 bust, zLayerOffset === 0!)
-    // Guarantees zero diagonal torso Z-slicing on wide 9-13 card fans across ALL 10 rivals!
     let fanPocketRecessZ = 0;
     if (zLayerOffset === 0 && slot.handCount > 0) {
       const uImg = slot.v3MirrorX ? 0.5 - nx * 0.5 : 0.5 + nx * 0.5;
@@ -1357,8 +1358,8 @@ export class LivingPartnerRigManager {
     }
     const lz = prof.lz + bulgeZ + rearTailRecessZ + fanPocketRecessZ + actShiftZ + zLayerOffset;
 
-    // Outward 3D rounded cylinder normal (enables realistic directional sun modeling, cheek/shoulder falloff & golden rim!)
-    const horizTilt = nx * 0.68;
+    // Outward 3D rounded cylinder normal (enables realistic directional lighting, cheek/shoulder falloff & volumetric wrap!)
+    const horizTilt = nx * 0.76;
     const crownTilt = (1.0 - THREE.MathUtils.smoothstep(vImg, 0.05, 0.28)) * 0.36;
     const chinUnderTilt =
       slot.v3FullSeatedSide
@@ -1770,14 +1771,15 @@ export class LivingPartnerRigManager {
                                  * (0.40 + 0.60 * lampSide) * (0.72 + 0.28 * rightLampProximity) * aboveTable * solidAlphaMask;
               vec3 brassWarmTint = vec3(1.0, 0.737, 0.392);
               vec3 furWarmScatter = diffuseColor.rgb * vec3(1.24, 1.07, 0.82) + vec3(0.072, 0.048, 0.018) * smoothstep(0.025, 0.20, baseLuma);
-              // Warm amber fill floor near the Pullman lamp + balanced cabin overhead warm key-fill on West/East side seats
-              // so West & East rivals in rival_vs_rival Split-Screen pop as richly as North (ZERO shadowed dark jackets!)
+              // Physically grounded venue-matched cabin warm wrap & tabletop cognac-leather bounce uplight
+              // (strictly albedo-driven with a minimal satin feather/fur sheen floor so dark-plumage Glimmer/Beau read cleanly without flat grey lift!)
+              vec3 darkFurAlbedo = max(diffuseColor.rgb, vec3(0.088, 0.072, 0.056));
               float sideSeatFillMask = smoothstep(0.32, 0.62, abs(vV3WorldPos.x)) * aboveTable * solidAlphaMask;
-              vec3 sideCabinFill = vec3(1.0, 0.84, 0.62) * (diffuseColor.rgb * 0.48 + vec3(0.036, 0.026, 0.014)) * sideSeatFillMask * 0.42;
-              vec3 eastLampWarmLift = brassWarmTint * (diffuseColor.rgb * 0.42 + vec3(0.032, 0.022, 0.008)) * (0.28 + 0.72 * rightLampProximity) * aboveTable * solidAlphaMask * 0.34;
+              vec3 sideCabinFill = vec3(1.0, 0.80, 0.54) * darkFurAlbedo * (0.34 + 0.38 * max(0.0, v3N.y + 0.45)) * sideSeatFillMask * 0.52;
+              vec3 eastLampWarmLift = brassWarmTint * darkFurAlbedo * (0.28 + 0.72 * rightLampProximity) * aboveTable * solidAlphaMask * 0.30;
               vec3 warmRim = brassWarmTint * furWarmScatter * rightLampRim * 0.66 + eastLampWarmLift + sideCabinFill;
               float lampGraze = smoothstep(0.10, 0.82, dot(v3N, lampKeyDir)) * aboveTable * solidAlphaMask;
-              vec3 lampGrazingWrap = brassWarmTint * diffuseColor.rgb * lampGraze * (0.36 + 0.12 * rightLampProximity);
+              vec3 lampGrazingWrap = brassWarmTint * darkFurAlbedo * lampGraze * (0.38 + 0.14 * rightLampProximity);
 
               // 2. Unmistakable cool 6500K twilight alpine rainy-window rim (#68B0FF) along North's left ear/shoulder + diagonal passing-station amber wash!
               float leftWindowRim = clamp(
@@ -1829,9 +1831,10 @@ export class LivingPartnerRigManager {
                                   * (0.46 + 0.54 * harborBack) * aboveTable * solidAlphaMask;
               vec3 amberKeyTint = vec3(1.0, 0.74, 0.38);
               vec3 indigoSkyTint = vec3(0.42, 0.62, 1.0);
-              vec3 amberKeyRim = amberKeyTint * (diffuseColor.rgb * 1.15 + vec3(0.06, 0.04, 0.014) * smoothstep(0.025, 0.20, baseLuma)) * amberRimMask * 0.44 * candleFlicker;
-              vec3 harborRim = indigoSkyTint * (diffuseColor.rgb * 0.94 + vec3(0.09, 0.13, 0.22) * smoothstep(0.015, 0.18, baseLuma)) * indigoRimMask * 0.42;
-              vec3 emeraldBounce = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.22;
+              vec3 darkVelvetAlbedo = max(diffuseColor.rgb, vec3(0.072, 0.064, 0.056));
+              vec3 amberKeyRim = amberKeyTint * (darkVelvetAlbedo * 1.15 + vec3(0.06, 0.04, 0.014) * smoothstep(0.025, 0.20, baseLuma)) * amberRimMask * 0.48 * candleFlicker;
+              vec3 harborRim = indigoSkyTint * (darkVelvetAlbedo * 0.96 + vec3(0.09, 0.13, 0.22) * smoothstep(0.015, 0.18, baseLuma)) * indigoRimMask * 0.44;
+              vec3 emeraldBounce = uV3BounceColor * darkVelvetAlbedo * nearTableZone * 0.24;
               gl_FragColor.rgb += (amberKeyRim + harborRim + emeraldBounce) * solidAlphaMask;
             } else {
               // Legacy venues (preserved behavior + strict interior alpha clamp)
@@ -1843,9 +1846,24 @@ export class LivingPartnerRigManager {
               vec3 bounceAdd = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.10;
               gl_FragColor.rgb += (warmRim + bounceAdd) * solidAlphaMask;
             }
-            // Universal forearm/wrist table-edge contact-AO grounding (anchors resting elbows/arms cleanly into the tabletop across all 6 venues!)
-            float tableContactAo = mix(0.64, 1.0, smoothstep(-0.012, 0.068, vV3WorldPos.y));
-            gl_FragColor.rgb *= mix(1.0, tableContactAo, 0.88);
+            // BUG-065 Grounded Venue Tabletop Felt-Bounce Uplight (emerald baize in Velvet, cognac leather in Pullman, warm cedar in Park!)
+            // Physically kisses undersides of forearms, wrists & chins so characters sit INSIDE the lit 3D table bounce volume!
+            vec3 venueFeltBounceCol = isVelvetM > 0.5
+              ? vec3(0.24, 0.68, 0.40)
+              : (isPullmanM > 0.5
+                  ? vec3(0.94, 0.58, 0.30)
+                  : (uV3IsPark > 0.5
+                      ? vec3(0.96, 0.76, 0.48)
+                      : (isAquariumM > 0.5 ? vec3(0.32, 0.74, 0.82) : uV3BounceColor)));
+            float feltBounceReach = smoothstep(-0.02, 0.04, vV3WorldPos.y) * (1.0 - smoothstep(0.08, 0.34, vV3WorldPos.y));
+            float downFacingMask = clamp(0.65 - v3N.y * 0.55, 0.25, 1.0);
+            gl_FragColor.rgb += venueFeltBounceCol * diffuseColor.rgb * feltBounceReach * downFacingMask * solidAlphaMask * 0.22;
+            // Deepened forearm/wrist/hem table-rim contact-AO grounding (weights resting elbows & sweaters heavily onto the table rim!)
+            float tableContactAo = mix(0.46, 1.0, smoothstep(-0.016, 0.058, vV3WorldPos.y));
+            gl_FragColor.rgb *= mix(1.0, tableContactAo, 0.92);
+            // Soft outer 1-2px silhouette atmospheric wrap (kills hard "Photoshop scissors cutout" ring against 3D chairs & backdrops!)
+            float edgeSoftMask = smoothstep(0.06, 0.72, diffuseColor.a) * (1.0 - smoothstep(0.72, 0.96, diffuseColor.a));
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * uV3AmbientTint * 0.88 + uV3RimColor * 0.04, edgeSoftMask * 0.42);
             // Real-time Sobel 3D Tactile Fur/Knit Velvet Specular Kiss + Wet Eye/Snout Catchlight Micro-Sheen!
             if (uV3IsGripLayer < 0.5 && solidAlphaMask > 0.25) {
               vec3 keyLightDirS = isKitchenM > 0.5
@@ -1972,6 +1990,29 @@ export class LivingPartnerRigManager {
     this.v3GripBatchMesh.visible = false;
     this.root.add(this.v3GripBatchMesh);
 
+    // BUG-065: 1-Draw-Call Physical Grounding Contact Shadow, Chair Backrest AO & Shaded North Lap Batch!
+    // Renders tabletop forearm/card shadows + chair backrest/seat AO shadows + North under-table seated lap in ONE draw call!
+    this.v3GroundingBatchTex = this.makeGroundingShadowAtlasTexture();
+    this.v3GroundingBatchGeom = LivingPartnerRigManager.createDynamicFlatQuadBatchGeometry(
+      LivingPartnerRigManager.V3_GROUNDING_MAX_QUADS,
+    );
+    this.v3GroundingBatchMat = new THREE.MeshBasicMaterial({
+      map: this.v3GroundingBatchTex,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+      opacity: 1.0,
+    });
+    this.v3GroundingBatchMesh = new THREE.Mesh(this.v3GroundingBatchGeom, this.v3GroundingBatchMat);
+    this.v3GroundingBatchMesh.name = 'V3GroundingContactBatch';
+    this.v3GroundingBatchMesh.castShadow = false;
+    this.v3GroundingBatchMesh.receiveShadow = false;
+    this.v3GroundingBatchMesh.frustumCulled = false;
+    this.v3GroundingBatchMesh.renderOrder = 3;
+    this.v3GroundingBatchMesh.visible = false;
+    this.root.add(this.v3GroundingBatchMesh);
+
     const zeroDepth = new Uint8Array([0, 0, 0, 255]);
     this.neutralDepthTex = new THREE.DataTexture(zeroDepth, 1, 1, THREE.RGBAFormat);
     this.neutralDepthTex.needsUpdate = true;
@@ -1994,6 +2035,79 @@ export class LivingPartnerRigManager {
       roughness: 0.66,
       metalness: 0.08,
     });
+  }
+
+  private static createDynamicFlatQuadBatchGeometry(maxQuads: number): THREE.BufferGeometry {
+    const positions = new Float32Array(maxQuads * 4 * 3);
+    const uvs = new Float32Array(maxQuads * 4 * 2);
+    const indices: number[] = [];
+    for (let q = 0; q < maxQuads; q += 1) {
+      const b = q * 4;
+      indices.push(b, b + 1, b + 2, b, b + 2, b + 3);
+      for (let k = 0; k < 4; k += 1) {
+        positions[(b + k) * 3 + 1] = -99;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    g.setIndex(indices);
+    return g;
+  }
+
+  /**
+   * 256x256 2x2 Procedural Contact Shadow & AO Atlas for V3GroundingContactBatch:
+   * - Top-Left  (u 0..0.5, v 0.5..1.0): North Dual-Forearm + Held-Card Tabletop Contact Shadow
+   * - Top-Right (u 0.5..1.0, v 0.5..1.0): Chair Backrest Contact AO Shadow
+   * - Bot-Left  (u 0..0.5, v 0..0.5): Grounded Dark Under-Table North Seated Lap Silhouette
+   * - Bot-Right (u 0.5..1.0, v 0..0.5): Soft Radial Contact Shadow (Side Tabletop Forearms + Chair Seat Cushion Hips)
+   */
+  private makeGroundingShadowAtlasTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, 256, 256);
+
+    const drawEllip = (cx: number, cy: number, rx: number, ry: number, coreAlpha: number, r = 10, g = 8, b = 7) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(rx, ry);
+      const grad = ctx.createRadialGradient(0, 0, 0.05, 0, 0, 1.0);
+      grad.addColorStop(0.0, `rgba(${r},${g},${b},${coreAlpha.toFixed(3)})`);
+      grad.addColorStop(0.42, `rgba(${r},${g},${b},${(coreAlpha * 0.68).toFixed(3)})`);
+      grad.addColorStop(0.76, `rgba(${r},${g},${b},${(coreAlpha * 0.22).toFixed(3)})`);
+      grad.addColorStop(1.0, `rgba(${r},${g},${b},0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Q(0,0) Canvas Top-Left (y=0..128 -> UV v=0.5..1.0): North Dual-Forearm & Held-Card Tabletop Contact Shadow
+    drawEllip(38, 66, 30, 24, 0.56);   // Viewer-left resting forearm/elbow core
+    drawEllip(90, 66, 30, 24, 0.56);   // Viewer-right resting forearm/elbow core
+    drawEllip(64, 72, 46, 26, 0.36);   // Soft central held-card fan & chest shadow bridge
+
+    // Q(1,0) Canvas Top-Right (x=128..256, y=0..128 -> UV u=0.5..1, v=0.5..1): Chair Backrest Contact AO Shadow
+    drawEllip(192, 68, 44, 48, 0.62, 8, 6, 5);
+    drawEllip(192, 76, 34, 34, 0.44, 6, 4, 4);
+
+    // Q(0,1) Canvas Bot-Left (x=0..128, y=128..256 -> UV u=0..0.5, v=0..0.5): North Under-Table Shaded Seated Lap Volume
+    drawEllip(64, 174, 46, 36, 0.86, 12, 10, 9);   // Shadowed upper waist/torso tucked directly behind table rail
+    drawEllip(64, 212, 42, 34, 0.72, 10, 8, 8);    // Seated thighs/lap resting onto chair cushion
+
+    // Q(1,1) Canvas Bot-Right (x=128..256, y=128..256 -> UV u=0.5..1, v=0..0.5): Soft Radial Forearm & Hip Cushion Shadow
+    drawEllip(192, 192, 48, 44, 0.58, 10, 8, 7);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.needsUpdate = true;
+    return tex;
   }
 
   private makeVintageCookbookTexture(): THREE.CanvasTexture {
@@ -2514,6 +2628,8 @@ export class LivingPartnerRigManager {
     const hasV3 = this.slots.some((s) => s.isV3StopMotion && s.v3BatchIdx >= 0);
     this.v3BustBatchMesh.visible = hasV3 && !hideBustsForOverhead;
     this.v3GripBatchMesh.visible = hasV3 && !hideBustsForOverhead;
+    this.v3GroundingBatchMesh.visible = hasV3 && !hideBustsForOverhead;
+    this.v3GroundingBatchMat.opacity = 1.0 - THREE.MathUtils.smoothstep(clamped, 0.35, 0.82);
     for (const slot of this.slots) {
       if (!slot.isV3StopMotion) {
         slot.bustMat.opacity = hideBustsForOverhead ? 0.0 : 1.0 - clamped;
@@ -5335,7 +5451,9 @@ export class LivingPartnerRigManager {
       }
 
       if (slot.isV3StopMotion) {
-        // Unlocked expressive soft-hinged neck/head & upper-torso acting (+-8.5 deg head cocks, +-7.5 deg chin-dips/nods, +-8 deg gaze head-turns, +-1.5cm lean-in)
+        // BUG-065 Anti-Paper-Folding Rigid Stop-Motion Poise:
+        // Crisp painted gaze_hand/gaze_table eye plates + 130ms saccade blinks carry 100% of card-studying life;
+        // vertex poise stays ultra-rigid & tangible (<= +-1.8 deg tilt, <= 0.052 nod, <= +-0.052 yaw -> ZERO paper-flap squash!)
         const organicWaveA = Math.sin(elapsedSec * 0.88 + slot.breathPhaseOffset * 1.15);
         const organicWaveB = Math.cos(elapsedSec * 0.57 + slot.breathPhaseOffset * 1.93);
         const isStudying =
@@ -5353,96 +5471,71 @@ export class LivingPartnerRigManager {
         const isWatchingPlayer =
           !isStudying &&
           !isWatchingTable &&
-          (slot.v3HabitMode === 'eye_contact_player' || slot.directorGazeTarget === 'player' || slot.isSelectedTarget);
+          (slot.v3HabitMode === 'eye_contact_player' || slot.directorGazeTarget === 'player' || (slot.isSelectedTarget && this.slots.length > 1));
 
-        // 1. Head roll / curiosity cock (+-8.5 deg = +-0.148 rad!) shaped by live Wave-1 thinkingGestureKind!
+        // 1. Subtle rigid head curiosity tilt (<= +-1.8 deg = +-0.032 rad)
         const gestureKind = slot.v3ThinkingGestureKind;
         const idleCock =
           isStudying
             ? gestureKind === 'decoy_slide'
-              ? 0.058 + Math.sin(elapsedSec * 1.4 + slot.breathPhaseOffset) * 0.042
-              : gestureKind === 'nervous_shuffle'
-                ? Math.sin(elapsedSec * 5.8 + slot.breathPhaseOffset) * 0.036
-                : gestureKind === 'confident_poise'
-                  ? organicWaveA * 0.022
-                  : Math.sin(elapsedSec * 1.55 + slot.breathPhaseOffset) * 0.072 - 0.025
+              ? 0.016 + Math.sin(elapsedSec * 1.2 + slot.breathPhaseOffset) * 0.010
+              : Math.sin(elapsedSec * 1.1 + slot.breathPhaseOffset) * 0.014
             : isWatchingPlayer
-              ? organicWaveA * 0.058 + (slot.isSelectedTarget ? 0.042 : 0.018)
-              : isWatchingTable
-                ? organicWaveB * 0.048
-                : organicWaveA * 0.052 + organicWaveB * 0.026;
-        const speechRoll = slot.hasActiveSpeech ? Math.cos(elapsedSec * 4.2 + slot.speechCadenceSeed) * 0.055 : 0;
+              ? organicWaveA * 0.014
+              : organicWaveB * 0.012;
+        const speechRoll = slot.hasActiveSpeech ? Math.cos(elapsedSec * 3.8 + slot.speechCadenceSeed) * 0.014 : 0;
         const targetCuriosityTilt = THREE.MathUtils.clamp(
-          idleCock + targetHeadRollZ * 0.42 + speechRoll,
-          -0.148,
-          0.148,
+          idleCock + targetHeadRollZ * 0.10 + speechRoll,
+          -0.032,
+          0.032,
         );
 
-        // 2. Unmistakable Chin-Dip / Card-Reading Neck Bow (+14..17 deg = +0.24..0.29 rad when studying cards! Lifts cleanly for eye contact!)
-        let targetNodPitch = organicWaveB * 0.025;
+        // 2. Ultra-subtle rigid nod poise (<= +0.052 -> <= 2mm micro-dip, ZERO accordion skull squash!)
+        let targetNodPitch = organicWaveB * 0.008;
         if (isStudying) {
-          if (gestureKind === 'quick_tap') {
-            targetNodPitch = 0.22 + Math.sin(elapsedSec * 7.2 + slot.breathPhaseOffset) * 0.032;
-          } else if (gestureKind === 'confident_poise') {
-            targetNodPitch = 0.19 + organicWaveB * 0.018;
-          } else {
-            // Deep, unmistakably readable head-bow down over held card fan (100% legible at 390px phone scale!)
-            targetNodPitch =
-              0.255 +
-              Math.sin(elapsedSec * (slot.v3ThinkingPhase === 'considering_card' ? 1.5 : 2.0) + slot.breathPhaseOffset) * 0.026;
-          }
+          targetNodPitch = 0.044 + organicWaveB * 0.006;
         } else if (isWatchingTable) {
-          targetNodPitch = 0.165 + organicWaveA * 0.020;
+          targetNodPitch = 0.028 + organicWaveA * 0.006;
         } else if (isWatchingPlayer) {
-          targetNodPitch = -0.045 + organicWaveA * 0.022;
+          targetNodPitch = -0.012 + organicWaveA * 0.006;
         }
         if (slot.hasActiveSpeech) {
-          targetNodPitch += Math.sin(elapsedSec * 6.2 + slot.speechCadenceSeed) * 0.048;
+          targetNodPitch += Math.sin(elapsedSec * 5.6 + slot.speechCadenceSeed) * 0.012;
         }
-        targetNodPitch = THREE.MathUtils.clamp(targetNodPitch + targetHeadPitchX * 0.34, -0.15, 0.30);
+        targetNodPitch = THREE.MathUtils.clamp(targetNodPitch + targetHeadPitchX * 0.06, -0.030, 0.052);
 
-        // 3. Stepped Saccade-Hold Card-Reading Yaw (+-12..14 deg!) & Neighbor Head-Turn (zero robotic sine bobbing!)
+        // 3. Subtle stepped card-reading gaze poise (<= +-0.052 -> <= 1.5mm, ZERO sideways neck shear!)
         const sideInwardSign = slot.compass === 'west' ? 1 : slot.compass === 'east' ? -1 : 0;
         const saccadeWave = (freq: number): number =>
-          Math.tanh(Math.sin(elapsedSec * freq + slot.breathPhaseOffset * 1.37) * 2.5);
-        let targetTurnYaw = organicWaveA * 0.032;
+          Math.tanh(Math.sin(elapsedSec * freq + slot.breathPhaseOffset * 1.37) * 2.4);
+        let targetTurnYaw = organicWaveA * 0.010;
         if (slot.v3FullSeatedSide) {
           if (isStudying) {
-            const scanFreq = gestureKind === 'slow_scan' ? 0.95 : gestureKind === 'nervous_shuffle' ? 3.6 : 1.35;
-            const scanAmp = gestureKind === 'slow_scan' ? 0.095 : gestureKind === 'nervous_shuffle' ? 0.068 : 0.082;
-            // Turn & dip head inward/down toward their own held card fan + natural stepped card-reading dwell!
-            targetTurnYaw = sideInwardSign * 0.115 + saccadeWave(scanFreq) * scanAmp;
+            targetTurnYaw = sideInwardSign * 0.024 + saccadeWave(1.15) * 0.018;
           } else if (isWatchingTable) {
-            // Turn head clearly inward toward the center felt / active speaker!
-            targetTurnYaw = sideInwardSign * 0.175 + organicWaveB * 0.028;
+            targetTurnYaw = sideInwardSign * 0.036 + organicWaveB * 0.008;
           } else if (isWatchingPlayer) {
-            // Attentive turn outward toward YOU seated across the table!
-            targetTurnYaw = -sideInwardSign * 0.095 + organicWaveA * 0.026;
+            targetTurnYaw = -sideInwardSign * 0.022 + organicWaveA * 0.008;
           }
         } else {
           if (isStudying) {
-            const scanFreq = gestureKind === 'slow_scan' ? 0.92 : gestureKind === 'nervous_shuffle' ? 3.8 : 1.28;
-            const scanAmp = gestureKind === 'slow_scan' ? 0.165 : gestureKind === 'nervous_shuffle' ? 0.092 : 0.145;
-            // Natural left -> hold -> center -> hold -> right card-fan scan!
-            targetTurnYaw = saccadeWave(scanFreq) * scanAmp;
+            targetTurnYaw = saccadeWave(1.12) * 0.036;
           } else if (slot.socialLookTargetX !== null) {
-            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.24, -0.21, 0.21);
+            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.06, -0.048, 0.048);
           } else if (isWatchingTable) {
-            targetTurnYaw = saccadeWave(0.75) * 0.115;
+            targetTurnYaw = saccadeWave(0.75) * 0.026;
           }
         }
-        targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.28, -0.24, 0.24);
+        targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.08, -0.052, 0.052);
 
-        // 4. Subtle upper-torso lean-in (+-1.5cm strictly above gripping hands & hips!)
+        // 4. Micro upper-torso breathing settle (<= 6mm, keeps shoulders rock-solid against chair!)
         const targetUpperLean = THREE.MathUtils.clamp(
-          (isStudying ? (gestureKind === 'decoy_slide' ? 0.015 : 0.012) : isWatchingTable ? 0.009 : isWatchingPlayer ? 0.004 : 0.0) +
-            Math.max(0, breath) * 0.003 +
-            (slot.hasActiveSpeech ? 0.006 : 0),
-          -0.010,
-          0.015,
+          (isStudying ? 0.004 : isWatchingTable ? 0.003 : 0.001) + Math.max(0, breath) * 0.0018,
+          -0.004,
+          0.006,
         );
 
-        const v3ActLerp = 1 - Math.exp(-clampedDt * 6.5);
+        const v3ActLerp = 1 - Math.exp(-clampedDt * 5.8);
         slot.curV3HeadCuriosityTiltZ += (targetCuriosityTilt - slot.curV3HeadCuriosityTiltZ) * v3ActLerp;
         slot.curV3HeadNodPitch += (targetNodPitch - slot.curV3HeadNodPitch) * v3ActLerp;
         slot.curV3HeadTurnYaw += (targetTurnYaw - slot.curV3HeadTurnYaw) * v3ActLerp;
@@ -5685,20 +5778,26 @@ export class LivingPartnerRigManager {
             : 0.0;
         slot.curActionHemDropY += (targetHemDrop - slot.curActionHemDropY) * (1 - Math.exp(-10.0 * deltaSec));
         const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
-        // Keep full-seated boots nailed cleanly to FLOOR_Y (zero bustPivot pitch/roll/yaw sway on v3FullSeatedSide!)
-        const liftGain = slot.v3FullSeatedSide ? 0.0 : 0.88;
-        const leanGain = slot.v3FullSeatedSide ? 0.0 : 0.48;
+        // BUG-065 Anti-Paper-Card Rocking: Keep elbows/waist anchored firmly to table rim & chair!
+        // For North, gently stabilize yaw ~36% toward camera azimuth (clamped <= +-8 deg) so oblique TV cameras
+        // NEVER stare edge-on at a flat wafer, while killing wobbly torso pitch/roll card rocking!
+        const liftGain = slot.v3FullSeatedSide ? 0.0 : 0.42;
+        const leanGain = slot.v3FullSeatedSide ? 0.0 : 0.22;
         const leanFwdX = slot.v3FullSeatedSide ? 0 : Math.sin(rest.yaw) * slot.curSpeciesLeanZ;
         const leanFwdZ = slot.v3FullSeatedSide ? 0 : Math.cos(rest.yaw) * slot.curSpeciesLeanZ;
+        const northCamYawComp =
+          !slot.v3FullSeatedSide && slot.compass === 'north'
+            ? THREE.MathUtils.clamp(camSightAzimuth * 0.36, -0.14, 0.14)
+            : 0;
         slot.bustPivot.position.set(
           rest.x + leanFwdX,
           rest.y + slot.curLiftY * liftGain + (slot.v3FullSeatedSide ? 0 : slot.curSpeciesSinkY),
           rest.z + slot.curLeanZ * leanGain + leanFwdZ,
         );
         slot.bustPivot.rotation.set(
-          slot.v3FullSeatedSide ? 0 : slot.curTorsoPitchX * 0.62,
-          slot.v3FullSeatedSide ? rest.yaw : rest.yaw + slot.curHeadYaw * 0.28,
-          slot.v3FullSeatedSide ? 0 : slot.curTorsoRollZ * 0.58,
+          slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoPitchX * 0.12, -0.012, 0.012),
+          slot.v3FullSeatedSide ? rest.yaw : rest.yaw + northCamYawComp,
+          slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoRollZ * 0.14, -0.012, 0.012),
         );
       } else if (slot.isFullSeated) {
         slot.bustPivot.position.set(
@@ -5968,6 +6067,9 @@ export class LivingPartnerRigManager {
     const anySlotHoldsCards = v3Slots.some((s) => s.handCount > 0);
     this.v3BustBatchMesh.visible = hasV3;
     this.v3GripBatchMesh.visible = hasV3 && anySlotHoldsCards;
+    this.v3GroundingBatchMesh.visible = hasV3;
+    const groundFade = 1.0 - THREE.MathUtils.smoothstep(this.v3OverheadFeatherUniform.value, 0.35, 0.82);
+    this.v3GroundingBatchMat.opacity = groundFade;
 
     if (!hasV3) return;
 
@@ -6128,6 +6230,187 @@ export class LivingPartnerRigManager {
     gUv.needsUpdate = true;
     gSlotUv.needsUpdate = true;
     gGripMeta.needsUpdate = true;
+    this.updateV3GroundingBatchGeometry(v3Slots);
+  }
+
+  /**
+   * BUG-065: Writes all Tabletop Forearm/Card Contact Shadows, Chair Backrest AO Shadows, Side Chair Cushion Shadows,
+   * and North Grounded Under-Table Seated Lap Volumes into ONE SINGLE 1-draw-call mesh (`V3GroundingContactBatch`)!
+   */
+  private updateV3GroundingBatchGeometry(v3Slots: MountedPartnerSlot[]): void {
+    const posAttr = this.v3GroundingBatchGeom.getAttribute('position') as THREE.BufferAttribute;
+    const uvAttr = this.v3GroundingBatchGeom.getAttribute('uv') as THREE.BufferAttribute;
+    const maxQ = LivingPartnerRigManager.V3_GROUNDING_MAX_QUADS;
+    let qIdx = 0;
+
+    const writeWorldQuad = (
+      p0: THREE.Vector3,
+      p1: THREE.Vector3,
+      p2: THREE.Vector3,
+      p3: THREE.Vector3,
+      u0: number,
+      v0: number,
+      u1: number,
+      v1: number,
+    ) => {
+      if (qIdx >= maxQ) return;
+      const b = qIdx * 4;
+      posAttr.setXYZ(b, p0.x, p0.y, p0.z);
+      posAttr.setXYZ(b + 1, p1.x, p1.y, p1.z);
+      posAttr.setXYZ(b + 2, p2.x, p2.y, p2.z);
+      posAttr.setXYZ(b + 3, p3.x, p3.y, p3.z);
+      uvAttr.setXY(b, u0, v0);
+      uvAttr.setXY(b + 1, u1, v0);
+      uvAttr.setXY(b + 2, u1, v1);
+      uvAttr.setXY(b + 3, u0, v1);
+      qIdx += 1;
+    };
+
+    const writeHorizQuad = (
+      cx: number,
+      y: number,
+      cz: number,
+      halfW: number,
+      halfD: number,
+      rotY: number,
+      u0: number,
+      v0: number,
+      u1: number,
+      v1: number,
+    ) => {
+      const c = Math.cos(rotY);
+      const s = Math.sin(rotY);
+      const pt = (lx: number, lz: number) =>
+        new THREE.Vector3(cx + lx * c + lz * s, y, cz - lx * s + lz * c);
+      writeWorldQuad(
+        pt(-halfW, halfD),
+        pt(halfW, halfD),
+        pt(halfW, -halfD),
+        pt(-halfW, -halfD),
+        u0,
+        v0,
+        u1,
+        v1,
+      );
+    };
+
+    const writeVertQuad = (
+      cx: number,
+      cy: number,
+      cz: number,
+      halfW: number,
+      halfH: number,
+      rotY: number,
+      u0: number,
+      v0: number,
+      u1: number,
+      v1: number,
+    ) => {
+      const c = Math.cos(rotY);
+      const s = Math.sin(rotY);
+      const pt = (lx: number, ly: number) =>
+        new THREE.Vector3(cx + lx * c, cy + ly, cz - lx * s);
+      writeWorldQuad(
+        pt(-halfW, -halfH),
+        pt(halfW, -halfH),
+        pt(halfW, halfH),
+        pt(-halfW, halfH),
+        u0,
+        v0,
+        u1,
+        v1,
+      );
+    };
+
+    const p0 = new THREE.Vector3();
+    const p1 = new THREE.Vector3();
+    const p2 = new THREE.Vector3();
+    const p3 = new THREE.Vector3();
+
+    for (const slot of v3Slots) {
+      if (this.isSlotFilteredByDirector(slot)) continue;
+      const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
+      const isNorth = slot.compass === 'north';
+
+      if (isNorth) {
+        // 1. North Tabletop Forearm & Held-Card Contact Shadow (Q00: u 0.02..0.48, v 0.52..0.98)
+        // On oval Velvet Club, keep contact shadow tucked strictly inside the inner baize perimeter so it NEVER slices the curved bolster!
+        const isVelvet = slot.worldId === 'velvet_club';
+        const tableShadZ = isVelvet
+          ? -0.286
+          : slot.worldId === 'aquarium_slate'
+            ? -0.400
+            : slot.worldId === 'conservatory_hearth'
+              ? -0.370
+              : slot.worldId === 'kitchen_morning'
+                ? -0.345
+                : -0.335;
+        const tableShadY = isVelvet ? 0.0020 : 0.0016;
+        const northHalfW = isVelvet ? 0.212 : 0.255;
+        const northHalfD = isVelvet ? 0.066 : 0.088;
+        writeHorizQuad(rest.x, tableShadY, tableShadZ, northHalfW, northHalfD, 0, 0.02, 0.52, 0.48, 0.98);
+
+        // 2. North Chair Backrest Contact AO Shadow directly behind shoulders/back (Q10: u 0.52..0.98, v 0.52..0.98)
+        writeVertQuad(rest.x, rest.y - 0.03, rest.z - 0.034, 0.25, 0.24, 0, 0.52, 0.52, 0.98, 0.98);
+
+        // 3. North Grounded Shaded Under-Table Seated Lap Volume descending into chair cushion (Q01: u 0.02..0.48, v 0.02..0.48)
+        writeVertQuad(rest.x, -0.155, rest.z - 0.016, 0.245, 0.175, 0, 0.02, 0.02, 0.48, 0.48);
+      } else if (slot.v3FullSeatedSide) {
+        const scale = Math.max(0.5, slot.portraitBustScale || 1.0);
+        const sideY = -(1.0 - scale) * Math.abs(FLOOR_Y);
+        slot.bustPivot.updateMatrixWorld(true);
+        const mw = slot.bustPivot.matrixWorld;
+
+        // 1. Side Chair Backrest Contact AO Shadow right in front of -0.115m wooden chair slats (Q10: u 0.52..0.98, v 0.52..0.98)
+        const aoBackLz = -0.098 / scale;
+        const aoCenterY = (0.04 - sideY) / scale;
+        const aoHalfW = 0.215 / scale;
+        const aoHalfH = 0.245 / scale;
+        p0.set(-aoHalfW, aoCenterY - aoHalfH, aoBackLz).applyMatrix4(mw);
+        p1.set(aoHalfW, aoCenterY - aoHalfH, aoBackLz).applyMatrix4(mw);
+        p2.set(aoHalfW, aoCenterY + aoHalfH, aoBackLz).applyMatrix4(mw);
+        p3.set(-aoHalfW, aoCenterY + aoHalfH, aoBackLz).applyMatrix4(mw);
+        writeWorldQuad(p0, p1, p2, p3, 0.52, 0.52, 0.98, 0.98);
+
+        // 2. Side Chair Seat-Pan Hip Contact Shadow flat on cushion under seated hips (Q11: u 0.52..0.98, v 0.02..0.48)
+        const hipPanY = (SIDE_CHAIR_SEAT_PAN_Y + 0.006 - sideY) / scale;
+        const panHalfW = 0.195 / scale;
+        const panZ0 = -0.075 / scale;
+        const panZ1 = 0.175 / scale;
+        p0.set(-panHalfW, hipPanY, panZ1).applyMatrix4(mw);
+        p1.set(panHalfW, hipPanY, panZ1).applyMatrix4(mw);
+        p2.set(panHalfW, hipPanY, panZ0).applyMatrix4(mw);
+        p3.set(-panHalfW, hipPanY, panZ0).applyMatrix4(mw);
+        writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
+
+        // 3. Side Chair Floor & Boots Contact Shadow directly on room floor under seated legs/boots (Q11: u 0.52..0.98, v 0.02..0.48)
+        // Replaces floating tabletop edge smudge (which clipped curved oval bolsters like Velvet Club when West/East hold cards over their laps!)
+        const floorShadowY = (FLOOR_Y + 0.004 - sideY) / scale;
+        const footHalfW = 0.235 / scale;
+        const footZ0 = -0.10 / scale;
+        const footZ1 = 0.24 / scale;
+        p0.set(-footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
+        p1.set(footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
+        p2.set(footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
+        p3.set(-footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
+        writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
+      }
+    }
+
+    // Lobby Collector Tuck Box soft contact shadow batched inside V3GroundingContactBatch (+0 extra draw calls -> <= 16 Lobby draws!)
+    if (this.isLobbyMode) {
+      writeHorizQuad(-0.275, 0.0014, 0.145, 0.085, 0.115, 0.18, 0.52, 0.02, 0.98, 0.48);
+    }
+
+    // Park unused quads safely below floor
+    for (let q = qIdx; q < maxQ; q += 1) {
+      const b = q * 4;
+      for (let k = 0; k < 4; k += 1) {
+        posAttr.setXYZ(b + k, 0, -99, 0);
+      }
+    }
+    posAttr.needsUpdate = true;
+    uvAttr.needsUpdate = true;
   }
 
   /**
@@ -6183,6 +6466,7 @@ export class LivingPartnerRigManager {
     this.slots = [];
     this.v3BustBatchMesh.visible = false;
     this.v3GripBatchMesh.visible = false;
+    this.v3GroundingBatchMesh.visible = false;
   }
 
   public dispose(): void {
@@ -6198,6 +6482,9 @@ export class LivingPartnerRigManager {
     this.v3GripBatchGeom.dispose();
     this.v3GripBatchMat.dispose();
     this.v3GripBatchTex.dispose();
+    this.v3GroundingBatchGeom.dispose();
+    this.v3GroundingBatchMat.dispose();
+    this.v3GroundingBatchTex.dispose();
     this.v3ImageCache.clear();
     this.mergedBookStack.coversGeom.dispose();
     this.mergedBookStack.pagesGeom.dispose();
