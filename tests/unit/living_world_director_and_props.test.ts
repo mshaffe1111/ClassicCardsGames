@@ -4771,7 +4771,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(rigSrc).toContain('updateV3GroundingBatchGeometry');
     expect(rigSrc).toContain('venueFeltBounceCol');
     expect(rigSrc).toContain('edgeSoftMask');
-    expect(rigSrc).toContain('northCamYawComp');
+    expect(rigSrc).toContain('rearCamYawComp');
 
     // 39c. Verify V3GroundingContactBatch writes active tabletop, chair backrest AO & North lap quads with valid world Y
     const s39 = new THREE.Scene();
@@ -4795,7 +4795,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     for (let q = 0; q < 18; q += 1) {
       if (posA.getY(q * 4) > -50) activeQuads += 1;
     }
-    // 3 rivals x 3 grounding quads each (North: tabletop forearm shadow + backrest AO + under-table lap; West/East: backrest AO + seat cushion AO + tabletop forearm shadow) = 9 active quads!
+    // 3 rivals x 3 grounding quads each (North: tabletop forearm shadow + backrest AO + under-table lap; West/East: backrest AO + seat cushion AO + floor/boots shadow) = 9 active quads!
     expect(activeQuads).toBe(9);
     // Overhead feather > 0.85 smoothly hides grounding shadows alongside characters (zero ghost shadows on empty chairs!)
     mgr39.setOverheadPitchFeather(0.92);
@@ -4806,5 +4806,596 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
     expect(stageSrc).toContain('* 0.0012');
     expect(stageSrc).not.toContain('* 0.0095');
+  });
+
+  it('40. Phase 1 Poker 6-Max & Casino Blackjack Certification: <= 20 draws across ALL 6 worlds, 15 NW/NE grounding quads, NW/NE volumetric iso & Portrait 3D hole-card squeeze', async () => {
+    // 40a. 6-Max NW & NE BUG-065 Grounding Parity (5 rivals x 3 quads = 15 active grounding quads inside 1 draw call!) + Poker action poses
+    const s40 = new THREE.Scene();
+    const mgr40 = new LivingPartnerRigManager(s40);
+    mgr40.setVisible(true);
+    mgr40.setPokerNorthCupActive(true);
+    const rivals6Max = [
+      { playerId: 'p1', name: 'Gus', mascotId: 'barnaby' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' as const, compass6Max: 'west_near' as const },
+      { playerId: 'p2', name: 'Glimmer', mascotId: 'pip' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' as const, compass6Max: 'west_far' as const },
+      { playerId: 'p3', name: 'Hector', mascotId: 'bramwell' as const, handCount: 2, score: 0, isActiveTurn: true, isTargetable: false, isSelectedTarget: false, compass: 'north' as const, compass6Max: 'north' as const },
+      { playerId: 'p4', name: 'Cleo', mascotId: 'vesper' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' as const, compass6Max: 'east_far' as const },
+      { playerId: 'p5', name: 'Camille', mascotId: 'chameleon' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' as const, compass6Max: 'east_near' as const },
+    ];
+    mgr40.syncRivals(rivals6Max, TABLE_WORLD_SPECS.velvet_club.seats[5], 'velvet_club', false, 'poker_6max');
+    const gm40 = mgr40 as unknown as { v3GroundingBatchMesh: THREE.Mesh; v3GroundingBatchGeom: THREE.BufferGeometry };
+    const pos40 = gm40.v3GroundingBatchGeom.getAttribute('position') as THREE.BufferAttribute;
+    let active6MaxQuads = 0;
+    for (let q = 0; q < 18; q += 1) {
+      if (pos40.getY(q * 4) > -50) active6MaxQuads += 1;
+    }
+    expect(active6MaxQuads).toBe(15);
+
+    // Trigger all 4 Day-1 Poker action poses across North, NW/NE, and side seats
+    expect(mgr40.triggerDirectorAction('north', 'poker_peek', 900)).toBe(true);
+    expect(mgr40.triggerDirectorAction('west_far', 'poker_check', 900)).toBe(true);
+    expect(mgr40.triggerDirectorAction('east_far', 'poker_bet', 900)).toBe(true);
+    expect(mgr40.triggerDirectorAction('west_near', 'poker_fold', 900)).toBe(true);
+    mgr40.update(0.35, 0.05, new THREE.Vector3(0, 0.9, 1.5));
+    const fanMods = mgr40.getLiveRivalFanModifiers();
+    expect(fanMods.get('p4')?.hideFan).toBe(true); // NE poker_bet hands-off hide
+    expect(fanMods.get('p1')?.hideFan).toBe(true); // West-Near poker_fold muck hide
+
+    // 40b. Blackjack shoe contact shadows batched inside V3GroundingContactBatch (+0 extra draws -> 3 North + 2 Shoe = 5 quads!)
+    mgr40.setPokerNorthCupActive(false);
+    mgr40.syncRivals(
+      [{ playerId: 'd1', name: 'Cleo', mascotId: 'vesper', handCount: 0, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' }],
+      TABLE_WORLD_SPECS.velvet_club.seats[1],
+      'velvet_club',
+      false,
+      'classic_4',
+    );
+    mgr40.setBlackjackShoeShadowsVisible(true);
+    let activeBjQuads = 0;
+    for (let q = 0; q < 18; q += 1) {
+      if (pos40.getY(q * 4) > -50) activeBjQuads += 1;
+    }
+    expect(activeBjQuads).toBe(5);
+    mgr40.dispose();
+
+    // 40c. NW/NE 6-Max rival_pan_iso volumetric cone strictly face-to-face (<= 14 deg off NW/NE bust normal!)
+    const nwIso = solveDirectorPresetOptics({
+      preset: 'rival_pan_iso',
+      width: 390,
+      height: 844,
+      focusSeatOrId: 'west_far',
+      matchedAnchor: {
+        playerId: 'p2',
+        mascotId: 'pip',
+        compass: 'west',
+        seat6Max: 'west_far',
+        eyeWorldPos: [-0.56, 0.36, -0.495],
+        cardFanWorldPos: [-0.46, 0.14, -0.34],
+      },
+    });
+    const camToNwAng = Math.atan2(nwIso.position.x - (-0.56), nwIso.position.z - (-0.495));
+    // NW bust faces +0.24 rad (~+13.7 deg) inward -> camera angle matches bust normal within <= 6 deg!
+    expect(Math.abs(THREE.MathUtils.radToDeg(camToNwAng - 0.24))).toBeLessThanOrEqual(6.0);
+
+    // 40d. Portrait Poker Face-Down 3D Corner Squeeze bends table card cleanly (NOT hardcoded faceDown=false!)
+    const sCard = new THREE.Scene();
+    const pool = new CardInstancedPool(sCard, 4);
+    pool.setViewportAndFocus(390, 844, true);
+    const pCam = new THREE.PerspectiveCamera(66, 390 / 844, 0.05, 30);
+    pCam.position.set(0, 2.22, 2.74);
+    pCam.lookAt(0, -0.02, -0.06);
+    pCam.updateMatrixWorld();
+    const holeA: Card = { id: 'spades-14', suit: 'spades', rank: 14 };
+    const holeB: Card = { id: 'hearts-13', suit: 'hearts', rank: 13 };
+    pool.syncPokerBlackjackVisuals({
+      mode: 'poker',
+      communityCards: [
+        { id: 'clubs-10', suit: 'clubs', rank: 10 },
+        { id: 'diamonds-11', suit: 'diamonds', rank: 11 },
+        { id: 'spades-12', suit: 'spades', rank: 12 },
+        { id: 'hearts-2', suit: 'hearts', rank: 2 },
+        { id: 'clubs-7', suit: 'clubs', rank: 7 },
+      ],
+      pokerHoleCards: [
+        { ...holeA, faceUp: false },
+        { ...holeB, faceUp: false },
+      ],
+      holeCardSqueeze: { 'spades-14': 0.85 },
+    });
+    pool.syncVisualState(
+      {
+        gameId: 'hearts',
+        worldId: 'velvet_club',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: true,
+        phase: 'playing',
+        pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [],
+        humanHand: [],
+        scorepad: { gameTitle: 'Poker', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      pCam,
+    );
+    const squeezeAttr = (pool as unknown as { cornerSqueezeAttr: THREE.InstancedBufferAttribute }).cornerSqueezeAttr;
+    let maxAppliedSqueeze = 0;
+    for (let i = 0; i < squeezeAttr.count; i += 1) {
+      maxAppliedSqueeze = Math.max(maxAppliedSqueeze, Math.abs(squeezeAttr.getX(i)));
+    }
+    expect(maxAppliedSqueeze).toBeGreaterThanOrEqual(0.8);
+    pool.dispose();
+
+    // 40e. Strict <= 20 Draw Calls & < 45k Tris across ALL 6 Canonical Worlds in BOTH 6-Max Poker AND Casino Blackjack!
+    const loader40 = new GLTFLoader();
+    vi.spyOn(loader40, 'loadAsync').mockImplementation(async (url: string) => {
+      const rel = url.replace(/^\.\//, 'public/');
+      const parsed = await parseGlbFromDisk(rel);
+      return { scene: parsed } as unknown as Awaited<ReturnType<GLTFLoader['loadAsync']>>;
+    });
+
+    const ALL_6_WORLDS = [
+      'park_bench',
+      'kitchen_morning',
+      'aquarium_slate',
+      'conservatory_hearth',
+      'pullman_express',
+      'velvet_club',
+    ] as const;
+
+    for (const wid of ALL_6_WORLDS) {
+      const scene = new THREE.Scene();
+      const pbr = new SurfacePbrLibrary(4);
+      const ctrl = new WorldTableStageController(scene, loader40, pbr, 4);
+      const partners = new LivingPartnerRigManager(scene);
+      const cards = new CardInstancedPool(scene, 4);
+      const pbRig = new PokerBlackjackPropsRig(scene, loader40, 4);
+      const cam = new THREE.PerspectiveCamera(44, 1280 / 800, 0.05, 50);
+      cam.position.set(0, 1.24, 1.62);
+      cam.lookAt(0, 0, -0.08);
+      cam.updateMatrixWorld();
+
+      await ctrl.setWorld(wid);
+      pbRig.setWorldId(wid);
+
+      // Helper matching TableStage.enforceParkBenchDrawBudget() draw/triangle accounting (shadows ON!)
+      const stageStub = {
+        scene,
+        renderer: { shadowMap: { enabled: true } },
+        worldController: ctrl,
+        activeWorldId: wid,
+        activePokerBlackjackMode: 'poker' as 'inactive' | 'poker' | 'blackjack',
+        budgetHiddenObjs: new Set<THREE.Object3D>(),
+        budgetShadowDisabledObjs: new Set<THREE.Mesh>(),
+        governor: null,
+        ensurePartnerSyncRivalsHook: () => {},
+      };
+      const hideRetired = (ParlorTableStage.prototype as unknown as { hideRetiredDiegeticTableProps: (hide: boolean) => void })
+        .hideRetiredDiegeticTableProps;
+      hideRetired.call(stageStub, true);
+      const enforceBudget = (ParlorTableStage.prototype as unknown as { enforceParkBenchDrawBudget: () => void })
+        .enforceParkBenchDrawBudget;
+
+      const countDrawsAndTris = () => {
+        let draws = 0;
+        let tris = 0;
+        const list: string[] = [];
+        const walk = (o: THREE.Object3D) => {
+          if (!o.visible) return;
+          const m = o as THREE.Mesh;
+          const inst = o as THREE.InstancedMesh;
+          const pts = o as THREE.Points;
+          if (m.isMesh || pts.isPoints) {
+            const count = inst.isInstancedMesh ? inst.count : 1;
+            const mats = Array.isArray(m.material) ? m.material : [m.material];
+            const visMats = mats.filter((mt) => mt && mt.visible !== false);
+            if (count > 0 && visMats.length > 0) {
+              let p = 0;
+              for (const mt of visMats) {
+                const dbl =
+                  Boolean(mt.transparent) &&
+                  mt.side === THREE.DoubleSide &&
+                  !(mt as THREE.Material & { forceSinglePass?: boolean }).forceSinglePass;
+                p += dbl ? 2 : 1;
+              }
+              const s = m.isMesh && m.castShadow ? 1 : 0;
+              draws += Math.max(1, p) + s;
+              const g = m.geometry;
+              const baseTris = g?.index ? g.index.count / 3 : (g?.getAttribute('position')?.count ?? 0) / 3;
+              tris += baseTris * count;
+              list.push(`${o.name || g?.type}(p=${p},s=${s})`);
+            }
+          }
+          for (const c of o.children) walk(c);
+        };
+        walk(scene);
+        return { draws, tris, list };
+      };
+
+      // --- 1. 6-MAX TEXAS HOLD'EM POKER ---
+      ctrl.setTableLayoutMode('poker_6max');
+      ctrl.setTableDecorativePropsVisible(false);
+      ctrl.setActiveSeatCount(5);
+      ctrl.syncSeatBackVisibility(5, false, false);
+      partners.setVisible(true);
+      partners.setPokerNorthCupActive(true);
+      const anchorsP = partners.syncRivals(rivals6Max, TABLE_WORLD_SPECS[wid].seats[5], wid, false, 'poker_6max');
+      cards.setRivalHandAnchors(anchorsP);
+      const pokerState: PokerBlackjackVisualState = {
+        mode: 'poker',
+        dealerSeat: 'north',
+        smallBlindSeat: 'east',
+        bigBlindSeat: 'south',
+        pokerPotChips: 485,
+        pokerSidePots: [120],
+        seatStackChips: { south: 1200, west: 850, north_west: 640, north: 920, north_east: 410, east: 1500 },
+        seatBetChips: { south: 50, north: 50, east: 25 },
+        communityCards: [
+          { id: 'spades-14', suit: 'spades', rank: 14 },
+          { id: 'hearts-13', suit: 'hearts', rank: 13 },
+          { id: 'diamonds-12', suit: 'diamonds', rank: 12 },
+          { id: 'clubs-11', suit: 'clubs', rank: 11 },
+          { id: 'spades-10', suit: 'spades', rank: 10 },
+        ],
+        pokerHoleCards: [
+          { id: 'hearts-14', suit: 'hearts', rank: 14, faceUp: false },
+          { id: 'diamonds-14', suit: 'diamonds', rank: 14, faceUp: false },
+        ],
+        holeCardSqueeze: { 'hearts-14': 0.8 },
+      };
+      pbRig.syncVisualState(pokerState);
+      cards.syncPokerBlackjackVisuals(pokerState);
+      cards.syncVisualState(
+        {
+          gameId: 'hearts',
+          worldId: wid,
+          deckId: 'hoyle_heritage',
+          isHumanTurn: true,
+          isHandFocusReady: true,
+          phase: 'playing',
+          pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+          centerCards: [],
+          tableStacks: [],
+          rivals: rivals6Max.map((r) => ({ ...r, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: r.compass })),
+          humanHand: [],
+          scorepad: { gameTitle: 'Holdem', subtitle: '', rows: [], footerPrompt: '' },
+          coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+          canUndo: false,
+          canHint: false,
+        },
+        cam,
+      );
+      stageStub.activePokerBlackjackMode = 'poker';
+      enforceBudget.call(stageStub);
+      const pokerStats = countDrawsAndTris();
+      expect(
+        pokerStats.draws,
+        `${wid} 6-Max Poker draws ${pokerStats.draws} > 20 -> ${pokerStats.list.join(', ')}`,
+      ).toBeLessThanOrEqual(20);
+      expect(pokerStats.tris, `${wid} 6-Max Poker tris ${pokerStats.tris} >= 45000`).toBeLessThan(45000);
+
+      // --- 2. CASINO BLACKJACK (4-Hand Split + Sideways Double Down + Shoe + Dealer Peek) ---
+      ctrl.setTableLayoutMode('classic_4');
+      ctrl.setTableDecorativePropsVisible(false);
+      ctrl.setActiveSeatCount(1);
+      ctrl.syncSeatBackVisibility(1, false, false);
+      partners.setPokerNorthCupActive(false);
+      partners.setBlackjackDealerActive(true);
+      partners.setBlackjackShoeShadowsVisible(true);
+      const dealerOnly = [
+        { playerId: 'd1', name: 'Cleo', mascotId: 'vesper' as const, handCount: 0, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' as const },
+      ];
+      const anchorsBj = partners.syncRivals(dealerOnly, TABLE_WORLD_SPECS[wid].seats[1], wid, false, 'classic_4');
+      cards.setRivalHandAnchors(anchorsBj);
+      const bjState: PokerBlackjackVisualState = {
+        mode: 'blackjack',
+        blackjackInsuranceActive: true,
+        seatStackChips: { south: 1500 },
+        blackjackShoe: { totalCards: 312, remainingCards: 184, cutCardDepthCards: 60, dealerPeekingHoleCard: true },
+        blackjackDealerCards: [
+          { card: { id: 'spades-14', suit: 'spades', rank: 14 }, faceUp: true },
+          { card: { id: 'hearts-13', suit: 'hearts', rank: 13 }, faceUp: false },
+        ],
+        blackjackSplitHands: [
+          { handIndex: 0, betChips: 100, cards: [{ id: 'clubs-8', suit: 'clubs', rank: 8 }, { id: 'diamonds-3', suit: 'diamonds', rank: 3 }, { id: 'hearts-10', suit: 'hearts', rank: 10 }], doubleDownCardId: 'hearts-10', isActive: false },
+          { handIndex: 1, betChips: 50, cards: [{ id: 'spades-8', suit: 'spades', rank: 8 }, { id: 'clubs-12', suit: 'clubs', rank: 12 }], isActive: true },
+          { handIndex: 2, betChips: 50, cards: [{ id: 'hearts-8', suit: 'hearts', rank: 8 }, { id: 'diamonds-9', suit: 'diamonds', rank: 9 }], isActive: false },
+          { handIndex: 3, betChips: 50, cards: [{ id: 'diamonds-8', suit: 'diamonds', rank: 8 }, { id: 'clubs-14', suit: 'clubs', rank: 14 }], isActive: false },
+        ],
+      };
+      pbRig.syncVisualState(bjState);
+      await new Promise((r) => setTimeout(r, 15));
+      cards.syncPokerBlackjackVisuals(bjState);
+      cards.syncVisualState(
+        {
+          gameId: 'hearts',
+          worldId: wid,
+          deckId: 'hoyle_heritage',
+          isHumanTurn: true,
+          isHandFocusReady: true,
+          phase: 'playing',
+          pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+          centerCards: [],
+          tableStacks: [],
+          rivals: dealerOnly.map((r) => ({ ...r, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: r.compass })),
+          humanHand: [],
+          scorepad: { gameTitle: 'Blackjack', subtitle: '', rows: [], footerPrompt: '' },
+          coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+          canUndo: false,
+          canHint: false,
+        },
+        cam,
+      );
+      stageStub.activePokerBlackjackMode = 'blackjack';
+      enforceBudget.call(stageStub);
+      const bjStats = countDrawsAndTris();
+      expect(
+        bjStats.draws,
+        `${wid} Blackjack draws ${bjStats.draws} > 20 -> ${bjStats.list.join(', ')}`,
+      ).toBeLessThanOrEqual(20);
+      expect(bjStats.tris, `${wid} Blackjack tris ${bjStats.tris} >= 45000`).toBeLessThan(45000);
+
+      pbRig.dispose();
+      cards.dispose();
+      partners.dispose();
+      ctrl.dispose();
+    }
+  });
+
+  it('41. Stage 2 Grand-Slam AAA Cinema: zero-teleport Burn+Flop/Shoe/Discard flights, 9-style clay chip arcs, Showdown +16mm lift, Live Best-5, Stare-Down <=1.35x cap & Chip-Drag ALL-IN line', async () => {
+    const scene = new THREE.Scene();
+    const loader = new GLTFLoader();
+    vi.spyOn(loader, 'loadAsync').mockImplementation(async (url: string) => {
+      const rel = url.replace(/^\.\//, 'public/');
+      const parsed = await parseGlbFromDisk(rel);
+      return { scene: parsed } as unknown as Awaited<ReturnType<GLTFLoader['loadAsync']>>;
+    });
+    const pbr = new SurfacePbrLibrary(4);
+    const ctrl = new WorldTableStageController(scene, loader, pbr, 4);
+    const partners = new LivingPartnerRigManager(scene);
+    const cards = new CardInstancedPool(scene, 4);
+    const pbRig = new PokerBlackjackPropsRig(scene, loader, 4);
+    const cam = new THREE.PerspectiveCamera(50, 390 / 844, 0.06, 40);
+    cam.position.set(0, 1.46, 1.72);
+    cam.lookAt(0, 0.08, -0.14);
+    cam.updateMatrixWorld();
+
+    await ctrl.setWorld('velvet_club');
+    pbRig.setWorldId('velvet_club');
+    pbRig.setPortraitScale(true);
+
+    const dummyVisual: TableSceneVisualState = {
+      gameId: 'hearts',
+      worldId: 'velvet_club',
+      deckId: 'vegas_jumbo_1974',
+      isHumanTurn: true,
+      isHandFocusReady: true,
+      phase: 'playing',
+      pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+      centerCards: [],
+      tableStacks: [],
+      rivals: [
+        { playerId: 'p1', name: 'Gus', mascotId: 'barnaby', handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west', secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'west' },
+        { playerId: 'p2', name: 'Hank', mascotId: 'hank', handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west', secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'west' },
+        { playerId: 'p3', name: 'Cleo', mascotId: 'vesper', handCount: 2, score: 0, isActiveTurn: true, isTargetable: false, isSelectedTarget: false, compass: 'north', secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'north' },
+        { playerId: 'p4', name: 'Hector', mascotId: 'hector', handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east', secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'east' },
+        { playerId: 'p5', name: 'Glimmer', mascotId: 'glimmer', handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east', secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'east' },
+      ],
+      humanHand: [],
+      scorepad: { gameTitle: 'Holdem', subtitle: '', rows: [], footerPrompt: '' },
+      coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+      canUndo: false,
+      canHint: false,
+    };
+
+    const seats = TABLE_WORLD_SPECS.velvet_club.seats[5];
+    partners.setVisible(true);
+    const anchors = partners.syncRivals(dummyVisual.rivals, seats, 'velvet_club', false, 'poker_6max');
+    cards.setRivalHandAnchors(anchors);
+
+    // 41a. Cold Poker Preflop mount -> zero spurious mount flights
+    const preflopState: PokerBlackjackVisualState = {
+      mode: 'poker',
+      dealerSeat: 'north',
+      smallBlindSeat: 'east',
+      bigBlindSeat: 'south',
+      pokerPotChips: 30,
+      seatStackChips: { south: 5200, north: 1200, west: 850 },
+      seatBetChips: { south: 20, north: 10 },
+      communityCards: [],
+      pokerHoleCards: [
+        { id: 'hearts-14', suit: 'hearts', rank: 14, faceUp: false },
+        { id: 'hearts-13', suit: 'hearts', rank: 13, faceUp: false },
+      ],
+      holeCardSqueeze: { 'hearts-14': 0.86 },
+    };
+    pbRig.syncVisualState(preflopState);
+    cards.syncPokerBlackjackVisuals(preflopState);
+    cards.syncVisualState(dummyVisual, cam);
+    expect(pbRig.getActiveChipTossCount()).toBe(0);
+    expect(cards.getActiveMaxSqueeze01()).toBeCloseTo(0.86, 2);
+
+    // 41b. Same-mode Flop transition -> launches 120ms Burn card + 3 staggered Flop flights (4 total!) + All-In splash!
+    const flopCards = [
+      { id: 'hearts-12', suit: 'hearts' as const, rank: 12 as const },
+      { id: 'hearts-11', suit: 'hearts' as const, rank: 11 as const },
+      { id: 'spades-10', suit: 'spades' as const, rank: 10 as const },
+    ];
+    const flopState: PokerBlackjackVisualState = {
+      ...preflopState,
+      pokerPotChips: 340,
+      seatBetChips: { south: 20, north: 300 },
+      pokerAllInSeats: ['north'],
+      communityCards: flopCards,
+      liveBestFiveCardIds: ['hearts-14', 'hearts-13', 'hearts-12', 'hearts-11', 'spades-10'],
+      pokerHoleCards: [
+        { id: 'hearts-14', suit: 'hearts', rank: 14, faceUp: true },
+        { id: 'hearts-13', suit: 'hearts', rank: 13, faceUp: true },
+      ],
+      holeCardSqueeze: {},
+    };
+    pbRig.syncVisualState(flopState);
+    cards.syncPokerBlackjackVisuals(flopState);
+    expect(cards.hasActiveFlights()).toBe(true);
+    expect(pbRig.getActiveChipTossCount()).toBeGreaterThanOrEqual(8); // All-In shove + pot collect!
+
+    // 41c. Direct 3D Chip-Drag Preview + ALL-IN gold line + Hole-Card free-check bounce-back & fold flick!
+    pbRig.setChipDragPreview({ amountChips: 600, dragProgress01: 0.92, isAllIn: true });
+    expect(pbRig.getActiveChipDragPreview()?.isAllIn).toBe(true);
+    expect(pbRig.getRenderedChipCount()).toBeGreaterThan(0);
+    pbRig.setChipDragPreview(null);
+    cards.triggerHoleCardFoldFlick(true); // Free-check rubbery bounce-back
+    expect(cards.hasActiveFlights()).toBe(true);
+
+    // 41d. Interactive River Sweat + 1-Tap Rabbit Hunt + 3D Showdown Theater (+16mm lift, revealed rival cards, pot sweep!)
+    const showdownState: PokerBlackjackVisualState = {
+      ...flopState,
+      communityCards: [
+        ...flopCards,
+        { id: 'hearts-10', suit: 'hearts', rank: 10 },
+        { id: 'clubs-2', suit: 'clubs', rank: 2 },
+      ],
+      winningFiveCardIds: ['hearts-14', 'hearts-13', 'hearts-12', 'hearts-11', 'hearts-10'],
+      revealedRivalHoleCards: {
+        north: [
+          { id: 'spades-14', suit: 'spades', rank: 14, faceUp: true },
+          { id: 'diamonds-14', suit: 'diamonds', rank: 14, faceUp: true },
+        ],
+      },
+      muckedRivalSeats: ['west'],
+      potWinnerSeat: 'south',
+      riverSweatCard: { card: { id: 'clubs-2', suit: 'clubs', rank: 2 }, faceUp: false, squeezeProgress: 0.72 },
+    };
+    pbRig.syncVisualState(showdownState);
+    cards.syncPokerBlackjackVisuals(showdownState);
+    cards.syncVisualState(dummyVisual, cam);
+    expect(cards.hasActiveFlights()).toBe(true);
+    expect(pbRig.getActiveChipTossCount()).toBeGreaterThanOrEqual(6); // pot_sweep curved ribbon!
+    cards.triggerRabbitHunt([{ id: 'diamonds-9', suit: 'diamonds', rank: 9 }]);
+    expect(cards.hasActiveFlights()).toBe(true);
+
+    // 41e. Casino Royale Stare-Down: strictly capped <= 1.35x FOV (Portrait >= 26 deg, Landscape >= 24 deg) + all 6 tells!
+    const stareOpticsPortrait = solveDirectorPresetOptics({
+      preset: 'rival_pan_iso',
+      width: 390,
+      height: 844,
+      focusSeatOrId: 'north',
+      requestedFov: 18, // Even if caller requests extreme 18 deg, Graphics clamps strictly >= 26 deg!
+    });
+    expect(stareOpticsPortrait.fov).toBeGreaterThanOrEqual(26);
+    const stareOpticsLand = solveDirectorPresetOptics({
+      preset: 'rival_pan_iso',
+      width: 844,
+      height: 390,
+      focusSeatOrId: 'north',
+      requestedFov: 16,
+    });
+    expect(stareOpticsLand.fov).toBeGreaterThanOrEqual(24);
+    for (const tell of [
+      'nervous_avert',
+      'double_blink',
+      'card_fidget',
+      'calm_lock',
+      'smug_slip',
+      'hollywood_reverse_tell',
+    ] as const) {
+      expect(partners.triggerStareDownTell('north', tell, 1800)).toBe(true);
+      expect(partners.getActiveStareDownTell()?.tellType).toBe(tell);
+      partners.update(0.42, 0.016, cam.position);
+    }
+    partners.releaseStareDownTell();
+    expect(partners.getActiveStareDownTell()).toBeNull();
+
+    // 41f. Blackjack Shoe-Mouth Deals + Sideways -90 deg Double-Down Squeeze + 3:2 Payout + Discard Tray Sweep!
+    const bjDeal1: PokerBlackjackVisualState = {
+      mode: 'blackjack',
+      seatStackChips: { south: 2600 },
+      blackjackShoe: { totalCards: 312, remainingCards: 210, cutCardDepthCards: 60, dealerPeekingHoleCard: false },
+      blackjackDealerCards: [
+        { card: { id: 'spades-10', suit: 'spades', rank: 10 }, faceUp: true },
+        { card: { id: 'clubs-7', suit: 'clubs', rank: 7 }, faceUp: false },
+      ],
+      blackjackSplitHands: [
+        {
+          handIndex: 0,
+          betChips: 100,
+          cards: [
+            { id: 'hearts-6', suit: 'hearts', rank: 6 },
+            { id: 'diamonds-5', suit: 'diamonds', rank: 5 },
+          ],
+          isActive: true,
+        },
+      ],
+    };
+    pbRig.syncVisualState(bjDeal1);
+    cards.syncPokerBlackjackVisuals(bjDeal1);
+
+    // Hit / Double-Down from shoe mouth + 3:2 Payout event (Gameplay ratio/netChips schema!)
+    const bjDoubleAndPay: PokerBlackjackVisualState = {
+      ...bjDeal1,
+      blackjackSplitHands: [
+        {
+          handIndex: 0,
+          betChips: 200,
+          cards: [
+            { id: 'hearts-6', suit: 'hearts', rank: 6 },
+            { id: 'diamonds-5', suit: 'diamonds', rank: 5 },
+            { id: 'spades-14', suit: 'spades', rank: 14 },
+          ],
+          doubleDownCardId: 'spades-14',
+          isActive: true,
+        },
+      ],
+      blackjackDoubleSqueeze: { handIndex: 0, cardId: 'spades-14', progress01: 0.78 },
+      blackjackPayoutEvent: { seq: 1, handIndex: 0, ratio: '3:2', netChips: 300 },
+    };
+    pbRig.syncVisualState(bjDoubleAndPay);
+    cards.syncPokerBlackjackVisuals(bjDoubleAndPay);
+    cards.syncVisualState(dummyVisual, cam);
+    expect(cards.hasActiveFlights()).toBe(true);
+    expect(pbRig.getActiveChipTossCount()).toBeGreaterThanOrEqual(8); // Double-down twin slide + 3:2 payout!
+    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.242, 0.024, -0.118]);
+
+    // Hand-end discard sweep into smoked acrylic tray!
+    cards.triggerBlackjackDiscardSweep();
+    expect(cards.hasActiveFlights()).toBe(true);
+
+    // 41g. DeepCoder Catch: 2P Blackjack (2 rivals: tablemate + Dealer) & 4P Blackjack (4 rivals: 3 tablemates + Dealer)
+    //      MUST pin the House Dealer dead-center NORTH (bustPos.x === 0, compass === 'north') behind the shoe!
+    const bj2pRivals = [
+      { playerId: 'ai-1', name: 'Cleo', mascotId: 'vesper' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'west' as const },
+      { playerId: 'dealer', name: 'Shelldon', mascotId: 'shelldon' as const, handCount: 0, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'north' as const },
+    ];
+    const poses2p = ctrl.getSeatsForRivals(TABLE_WORLD_SPECS.velvet_club, bj2pRivals, false);
+    expect(poses2p).toHaveLength(2);
+    expect(Math.abs(poses2p[1].bustPos[0])).toBeLessThan(0.05); // Dealer dead-center NORTH!
+    expect(poses2p[0].bustPos[0]).toBeLessThan(-0.3); // Tablemate WEST!
+    partners.syncRivals(bj2pRivals, poses2p, 'velvet_club', false, 'classic_4');
+    const anchors2p = partners.getDirectorSeatWorldAnchors();
+    expect(anchors2p.find((a) => a.playerId === 'dealer')?.compass).toBe('north');
+    expect(Math.abs(anchors2p.find((a) => a.playerId === 'dealer')!.eyeWorldPos[0])).toBeLessThan(0.05);
+
+    const bj4pRivals = [
+      { playerId: 'ai-1', name: 'Gus', mascotId: 'barnaby' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'west' as const },
+      { playerId: 'ai-2', name: 'Hank', mascotId: 'hank' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'west' as const },
+      { playerId: 'dealer', name: 'Shelldon', mascotId: 'shelldon' as const, handCount: 0, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'north' as const },
+      { playerId: 'ai-3', name: 'Cleo', mascotId: 'vesper' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'east' as const },
+    ];
+    const poses4p = ctrl.getSeatsForRivals(TABLE_WORLD_SPECS.velvet_club, bj4pRivals, false);
+    expect(poses4p).toHaveLength(4);
+    expect(Math.abs(poses4p[2].bustPos[0])).toBeLessThan(0.05); // 4P Dealer dead-center NORTH!
+    expect(poses4p[2].compass6Max).toBe('north');
+    partners.syncRivals(bj4pRivals, poses4p, 'velvet_club', false, 'poker_6max');
+    const anchors4p = partners.getDirectorSeatWorldAnchors();
+    expect(anchors4p.find((a) => a.playerId === 'dealer')?.compass).toBe('north');
+    expect(anchors4p.find((a) => a.playerId === 'dealer')?.seat6Max).toBe('north');
+
+    pbRig.dispose();
+    cards.dispose();
+    partners.dispose();
+    ctrl.dispose();
   });
 });

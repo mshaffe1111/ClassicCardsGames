@@ -78,8 +78,11 @@ function card(suit: Suit, rank: Rank): Card {
 }
 
 describe('THE CLASSICS — Catalog & Backward-Compatible Resolution', () => {
-  it('marks all 6 classic games playable, 6 diverse worlds (1/6 felt), 10 partners, and collector decks + custom photo', () => {
-    expect(GAMES_CATALOG).toHaveLength(6);
+  it('marks all 8 parlor & casino games playable, 6 diverse worlds (1/6 felt), 10 partners, and collector decks + custom photo', () => {
+    expect(GAMES_CATALOG).toHaveLength(8);
+    expect(GAMES_CATALOG.map((g) => g.id)).toEqual(
+      expect.arrayContaining(['poker_holdem', 'blackjack']),
+    );
     for (const g of GAMES_CATALOG) {
       expect(g.status).toBe('playable');
       expect(g.targetMilestone).toBe('Now Playing');

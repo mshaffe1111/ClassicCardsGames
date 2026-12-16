@@ -105,6 +105,72 @@ export const GAMES_CATALOG: readonly GameCatalogEntry[] = [
     accentColor: '#A83240',
     charmLabel: 'Crimson Wax Heart Seal',
   },
+  {
+    id: 'poker_holdem',
+    numberBadge: '07',
+    title: 'Texas Hold’em',
+    tagline: '6-Max No-Limit clay chips, corner-peel hole cards, side pots & animal bluffs',
+    status: 'playable',
+    playerCounts: '2P–6P',
+    supportedPlayerCounts: [2, 3, 4, 5, 6],
+    hookSummary:
+      'Authentic WSOP/TDA 6-Max No-Limit Texas Hold’em with live Flop/Turn/River drama, physical clay chip stacks, exact side pots, honest pot-odds telemetry, and 10 distinct animal betting personalities.',
+    plannedModes: ['No-Limit Hold’em', 'Turbo Blinds', 'Heads-Up Showdown'],
+    targetMilestone: 'Now Playing',
+    accentColor: '#1E6B4B',
+    charmLabel: 'Clay Dealer Puck',
+    coverArt: 'art/game_covers/poker_holdem.webp',
+    variants: [
+      {
+        id: 'no_limit_club',
+        label: 'No-Limit Hold’em',
+        summary: 'Venue stakes ($5/$10 Park · $25/$50 Club · $100/$200 Velvet), 50BB stacks, and 2–6 seat psychology.',
+      },
+      {
+        id: 'turbo_blinds',
+        label: 'Turbo Blinds',
+        summary: 'Sit-and-Go escalation starting $15/$30 with $5 antes—blinds rise every 5 hands until one winner remains.',
+      },
+      {
+        id: 'heads_up_duel',
+        label: 'Heads-Up Showdown',
+        summary: 'High-pressure 1-on-1 duel where the Dealer posts Small Blind and every hand is live.',
+      },
+    ],
+  },
+  {
+    id: 'blackjack',
+    numberBadge: '08',
+    title: 'Blackjack',
+    tagline: 'Multi-deck Vegas shoe, 3:2 Naturals, Doubles, Splits & rowdy animal tablemates',
+    status: 'playable',
+    playerCounts: '1P–4P vs Dealer',
+    supportedPlayerCounts: [1, 2, 3, 4],
+    hookSummary:
+      'Authentic Vegas & Atlantic City Blackjack against the House Dealer—complete with dealer Ace/10 peek suspense, 3:2 Naturals, Double Down, Split Pairs up to 4 hands, Insurance, Late Surrender, and AI tablemates.',
+    plannedModes: ['Classic 3:2 Vegas', 'Single-Deck Atlantic', 'High-Roller 6-Deck'],
+    targetMilestone: 'Now Playing',
+    accentColor: '#B5892E',
+    charmLabel: 'Mahogany Card Shoe',
+    coverArt: 'art/game_covers/blackjack.webp',
+    variants: [
+      {
+        id: 'vegas_3_2',
+        label: 'Classic 3:2 Vegas',
+        summary: '6-deck shoe, Dealer stands on all 17s (S17), 3:2 Naturals, DAS, Late Surrender & optional 21+3 side bet.',
+      },
+      {
+        id: 'single_deck',
+        label: 'Single-Deck Atlantic',
+        summary: 'Crisp single-deck 3:2 action ($5–$250), sharp shoe penetration, optional 21+3 side bet & House Rules.',
+      },
+      {
+        id: 'high_roller_6deck',
+        label: 'High-Roller 6-Deck',
+        summary: '6-deck VIP limits ($25 min / $500 max), S17, 3:2 Naturals, and 2,500-chip bankroll.',
+      },
+    ],
+  },
 ];
 
 export const WORLDS_CATALOG: readonly WorldDef[] = [
@@ -907,6 +973,58 @@ export const ACHIEVEMENTS_CATALOG: readonly AchievementDef[] = [
     gameId: 'hearts',
     tier: 'gold',
     rewardUnlockId: 'emote_moon_encore',
+  },
+
+  // --- TEXAS HOLD'EM POKER (3) ---
+  {
+    id: 'poker_monster_hand',
+    title: 'Full House Royalty',
+    description: 'Win a Texas Hold’em showdown with a Full House, Four of a Kind, Straight Flush, or Royal Flush.',
+    icon: 'crown',
+    gameId: 'poker_holdem',
+    tier: 'bronze',
+  },
+  {
+    id: 'poker_stone_bluff',
+    title: 'Stone-Cold Bluff',
+    description: 'Take down a Texas Hold’em pot uncontested with a fearless bet or win a full Hold’em table.',
+    icon: 'flame',
+    gameId: 'poker_holdem',
+    tier: 'silver',
+  },
+  {
+    id: 'poker_hero_call',
+    title: 'River Hero Call',
+    description: 'Call down a rival’s bluff at Showdown or sweep a 6-Max Hold’em table.',
+    icon: 'eye',
+    gameId: 'poker_holdem',
+    tier: 'gold',
+  },
+
+  // --- CASINO BLACKJACK (3) ---
+  {
+    id: 'blackjack_natural_21',
+    title: 'Natural Twenty-One',
+    description: 'Hit a two-card Natural Blackjack off the shoe for a 3:2 payout against the House.',
+    icon: 'sparkles',
+    gameId: 'blackjack',
+    tier: 'bronze',
+  },
+  {
+    id: 'blackjack_double_win',
+    title: 'Bold Double Down',
+    description: 'Double Down your Blackjack wager and beat the House Dealer on the single draw.',
+    icon: 'zap',
+    gameId: 'blackjack',
+    tier: 'silver',
+  },
+  {
+    id: 'blackjack_split_sweep',
+    title: 'Split-Hand Sweep',
+    description: 'Split a pair and beat the House Dealer across every split hand on the same deal.',
+    icon: 'trophy',
+    gameId: 'blackjack',
+    tier: 'gold',
   },
 
   // --- CLUB & CROSS-GAME MASTERY (6) ---

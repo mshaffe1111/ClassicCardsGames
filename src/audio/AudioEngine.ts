@@ -1,11 +1,20 @@
 import { getWorldDef } from '../core/catalog';
-import type { AudioEventId, AudioSettings, MascotId, SurfaceAudioTag, WorldId } from '../core/types';
+import type {
+  AudioEventId,
+  AudioSettings,
+  MascotId,
+  SeatCompass6Max,
+  SurfaceAudioTag,
+  WorldId,
+} from '../core/types';
 import {
   ANIMAL_VOICE_FOLEY_URLS,
   ANIMAL_VOICE_FOLEY_VARIANTS,
   BROADCAST_MICRO_FOLEY_URLS,
+  CASINO_SUSPENSE_SFX_URLS,
   DECOY_FIDDLE_URLS,
   DYNAMIC_AMBIENCE_URLS,
+  GRAND_SLAM_CASINO_SFX_URLS,
   HAND_SCRUB_TICK_URLS,
   MASCOT_CHIME_URLS,
   MENU_UI_SFX_URLS,
@@ -19,6 +28,7 @@ import {
   resolveSurfaceAudioTag,
   type AnimalVocalMood,
   type BroadcastMicroFoleyId,
+  type CasinoSuspenseCueId,
   type ExtendedAudioEventId,
   type MenuUiFoleyKind,
   type MicroTactileTickKind,
@@ -31,7 +41,18 @@ export type SeatedCardActionKind = 'deal' | 'slide' | 'slap' | 'meld' | 'sweep';
 export type PlayerChatSendTone = 'friendly' | 'tease' | 'bold' | 'neutral';
 export type SeatCompass = 'south' | 'west' | 'north' | 'east';
 export type SixMaxSeatCompass = 'south' | 'sw' | 'nw' | 'north' | 'ne' | 'se';
-export type AnySeatCompass = SeatCompass | SixMaxSeatCompass;
+export type AnySeatCompass = SeatCompass | SixMaxSeatCompass | SeatCompass6Max;
+export type CasinoSuspenseMode = 'none' | CasinoSuspenseCueId;
+export type StareDownTellKind = 'nervous_bluff' | 'calm_monster' | 'neutral';
+export type CardSqueezeAudioKind = 'poker_hole' | 'poker_river' | 'blackjack_double';
+export type TableHeatTier = 0 | 1 | 2 | 3;
+
+export interface StareDownOptions {
+  seatCompass?: AnySeatCompass;
+  tellKind?: StareDownTellKind;
+  mascotId?: MascotId;
+  tellDelayMs?: number;
+}
 export type ShowdownStingerMoment =
   | 'war_tie'
   | 'gin'
@@ -94,6 +115,10 @@ export const SEAT_COMPASS_PAN_6MAX: Readonly<Record<AnySeatCompass, number>> = {
   nw: -0.26,
   ne: 0.26,
   se: 0.44,
+  west_near: -0.44,
+  west_far: -0.26,
+  east_far: 0.26,
+  east_near: 0.44,
 };
 
 export function getSeatCompassPan(seatCompass?: AnySeatCompass): number {
@@ -104,6 +129,8 @@ export function getSeatCompassPan(seatCompass?: AnySeatCompass): number {
 export interface PlaySfxOptions {
   gain?: number;
   pitchJitter?: number;
+  seatCompass?: AnySeatCompass;
+  pan?: number;
 }
 
 export interface AudioEngineSnapshot {
@@ -228,6 +255,13 @@ const ORGANIC_PITCH_EVENTS = new Set<AudioEventId>([
   'felt_tap',
   'chip_clink',
   'pond_splash',
+  'chip_bet_single',
+  'chip_stack_push',
+  'poker_check_tap',
+  'poker_hole_squeeze',
+  'poker_muck_fold',
+  'blackjack_shoe_slide',
+  'blackjack_dealer_bust',
 ]);
 
 const TABLETOP_ROOM_EVENTS = new Set<ExtendedAudioEventId>([
@@ -246,6 +280,15 @@ const TABLETOP_ROOM_EVENTS = new Set<ExtendedAudioEventId>([
   'chip_riffle',
   'hoof_tap',
   'tail_thump',
+  'chip_bet_single',
+  'chip_stack_push',
+  'chip_all_in_shove',
+  'chip_pot_sweep',
+  'poker_check_tap',
+  'poker_hole_squeeze',
+  'poker_muck_fold',
+  'blackjack_shoe_slide',
+  'blackjack_dealer_bust',
 ]);
 
 const OFFLINE_PRECACHED_SFX_URLS = new Set<string>([
@@ -326,6 +369,22 @@ export class AudioEngine {
   private tableCamActive = false;
   private atmosphereAmbienceGainMul = 1.0;
   private atmosphereAmbienceCutoffHz = 20000;
+  private tableHeatTier: TableHeatTier = 0;
+  private potGravityBb = 0;
+  private shortStackSurvivalActive = false;
+  private activeStareDownHeartbeat: { source: AudioBufferSourceNode; gainNode: GainNode } | null = null;
+  private stareDownTellTimer: ReturnType<typeof setTimeout> | null = null;
+  private stareDownActive = false;
+  private stareDownTellCounter = 0;
+  private lastSqueezeTickAtMs = -Infinity;
+  private lastSqueezeProgress01 = 0;
+  private squeezeRevealSnapped = false;
+  private squeezeTickCounter = 0;
+  private squeezeSettleTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastBetScrubAtMs = -Infinity;
+  private betScrubTickCounter = 0;
+  private betScrubAllInLocked = false;
+  private allInDropTimers = new Set<ReturnType<typeof setTimeout>>();
 
   private readonly bufferCache = new Map<string, AudioBuffer>();
   private readonly pendingLoads = new Map<string, Promise<AudioBuffer | null>>();
@@ -687,6 +746,8 @@ export class AudioEngine {
       this.stopMusicImmediate();
       this.stopAmbienceImmediate();
       this.stopTensionPulseImmediate();
+      this.stopStareDownHeartbeatImmediate();
+      this.clearAllInDropTimers();
       this.evictBuffersMatching((k) => k.includes('/music/') || k.includes('/ambience/'));
     } else {
       this.syncBusGains(true);
@@ -860,22 +921,54 @@ export class AudioEngine {
       source.playbackRate.value = 1 + (Math.random() * 2 - 1) * jitter;
     }
 
+    // Broadcast sidechain music/ambience ducking for dramatic Poker & Blackjack moments
+    // (strictly zero-leak in Own Music Mode inside duckMixPocket!)
+    if (eventId === 'blackjack_natural_21') {
+      // Rare Natural 21 (~4.8% of hands): full -14 dB (0.20) music duck for 1.95s matching win_ceremony/gin_win_fanfare
+      this.duckMixPocket(0.20, 0.44, -5.0, 1.95, 0.50);
+    } else if (eventId === 'blackjack_dealer_bust') {
+      // Non-pitched tactile bust foley (~28% of hands): crisp gentle tabletop pocket without cutting jukebox flow
+      this.duckMixPocket(0.68, 0.80, -2.0, 0.80, 0.32);
+    } else if (eventId === 'chip_all_in_shove') {
+      this.duckMixPocket(0.60, 0.74, -2.5, 0.85, 0.35);
+    } else if (eventId === 'chip_pot_sweep') {
+      this.duckMixPocket(0.72, 0.82, -2.0, 0.75, 0.32);
+    }
+
     const playGainVal = clamp01(options?.gain ?? 1.0);
     const sendToRoom = TABLETOP_ROOM_EVENTS.has(eventId) && this.foleyRoomSendBus !== null;
+    const resolvedPan =
+      options?.pan !== undefined && Number.isFinite(options.pan)
+        ? clampRange(options.pan, -1, 1)
+        : options?.seatCompass !== undefined
+          ? getSeatCompassPan(options.seatCompass)
+          : 0;
+    const needsPanner =
+      (options?.seatCompass !== undefined || Math.abs(resolvedPan) > 0.001) &&
+      typeof ctx.createStereoPanner === 'function';
+
     let voiceGain: GainNode | undefined;
+    let panner: StereoPannerNode | undefined;
+    let tailNode: AudioNode = source;
     if (playGainVal < 0.999) {
       voiceGain = ctx.createGain();
       voiceGain.gain.setValueAtTime(playGainVal, ctx.currentTime);
-      source.connect(voiceGain);
-      voiceGain.connect(this.sfxGain);
-      if (sendToRoom && this.foleyRoomSendBus) {
-        voiceGain.connect(this.foleyRoomSendBus);
+      tailNode.connect(voiceGain);
+      tailNode = voiceGain;
+    }
+    if (needsPanner) {
+      panner = ctx.createStereoPanner();
+      if (typeof panner.pan.setValueAtTime === 'function') {
+        panner.pan.setValueAtTime(resolvedPan, ctx.currentTime);
+      } else {
+        panner.pan.value = resolvedPan;
       }
-    } else {
-      source.connect(this.sfxGain);
-      if (sendToRoom && this.foleyRoomSendBus) {
-        source.connect(this.foleyRoomSendBus);
-      }
+      tailNode.connect(panner);
+      tailNode = panner;
+    }
+    tailNode.connect(this.sfxGain);
+    if (sendToRoom && this.foleyRoomSendBus) {
+      tailNode.connect(this.foleyRoomSendBus);
     }
 
     const mascotVoiceHandle = isMascotMotif ? { source, voiceGain } : null;
@@ -896,6 +989,11 @@ export class AudioEngine {
         voiceGain?.disconnect();
       } catch {
         // Ignore already-disconnected gain
+      }
+      try {
+        panner?.disconnect();
+      } catch {
+        // Ignore already-disconnected panner
       }
     };
     source.start(0);
@@ -1933,18 +2031,18 @@ export class AudioEngine {
       }
     }
     // Gentle cozy parlor ducking (-4.7 dB music, -2.8 dB ambience, -3.0 dB @ 2.2 kHz pocket)
-    // with zero harsh phone-speaker 2.4 kHz spike so voices feel charming and intimate.
-    const holdSec = clampRange((buffer.duration || 0.72) * 0.90, 0.48, 1.55);
+    // tightened cleanly for short 0.25-0.28s surprise vocals + subtle venue room send for seated rivals.
+    const holdSec = clampRange((buffer.duration || 0.72) * 0.88, 0.32, 1.55);
     this.duckMixPocket(0.58, 0.72, -3.0, holdSec, 0.36);
     const jitter = (Math.random() * 2 - 1) * 0.022;
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
-      gain: moodGain[mood] ?? 0.78,
+      gain: moodGain[mood] ?? 0.88,
       playbackRate: 1.0 + jitter,
       pan: seatPan,
       alwaysCreatePanner: true,
       lowpassHz: 5200,
-      sendToRoomTail: false,
+      sendToRoomTail: Boolean(seatCompass && seatCompass !== 'south'),
       trackAnimalSeatKey: seatKey,
     });
   }
@@ -2686,16 +2784,18 @@ export class AudioEngine {
    */
   public playCamaraderieReactionChain(
     reactions: ReadonlyArray<CamaraderieReactionItem>,
+    minGapMs = 360,
   ): void {
     if (this.disposed || !this.arePartnerChimesEnabled() || this.settings.sfxVolume <= 0.001) {
       return;
     }
     this.clearCamaraderieTimers();
+    const safeMinGap = Math.max(120, Math.round(minGapMs));
     let scheduledAtMs = 0;
     for (let i = 0; i < reactions.length; i += 1) {
       const item = reactions[i];
       const requested = Math.max(0, Math.round(item.delayMs ?? i * 420));
-      const delayMs = i === 0 ? requested : Math.max(requested, scheduledAtMs + 360);
+      const delayMs = i === 0 ? requested : Math.max(requested, scheduledAtMs + safeMinGap);
       scheduledAtMs = delayMs;
       if (delayMs <= 4) {
         void this.playAnimalVocal(item.mascotId, item.mood, item.seatCompass);
@@ -2785,6 +2885,1101 @@ export class AudioEngine {
   }
 
   /**
+   * WSOP / Monte Carlo Casino Suspense & Room-Hush Choreography:
+   * - `poker_all_in_runout`: Drops the lounge band into a hushed velvet distance (-11 dB +
+   *   warm lowpass + Strachan tension bed) and triggers the unpitched orchestral chest pulse.
+   * - `poker_river_sweat`: Tighter 94 BPM River heartbeat + cardstock anticipation breath.
+   * - `blackjack_dealer_peek_suspense`: Intimate close-mic dealer hole-card peek hush & breath.
+   * - `none`: Releases room-hush smoothly so the live ensemble blooms back into the room.
+   * Strictly preserves Own Music Mode 0.0000 music/ambience/tension zero-leak!
+   */
+  public async setCasinoSuspenseMode(
+    mode: CasinoSuspenseMode,
+    durationMs = 420,
+  ): Promise<void> {
+    if (this.disposed) return;
+
+    if (mode === 'none') {
+      this.setBroadcastTensionMix(0, durationMs);
+      return;
+    }
+
+    if (mode === 'poker_all_in_runout') {
+      this.setBroadcastTensionMix(0.92, durationMs);
+      this.duckMixPocket(0.28, 1.0, -3.5, 3.5, 0.55);
+    } else if (mode === 'poker_river_sweat') {
+      this.setBroadcastTensionMix(0.78, Math.min(durationMs, 350));
+      this.duckMixPocket(0.40, 1.0, -3.0, 2.65, 0.45);
+    } else if (mode === 'blackjack_dealer_peek_suspense') {
+      this.duckMixPocket(0.32, 0.62, -4.0, 1.55, 0.36);
+    }
+
+    if (this.settings.sfxVolume <= 0.001) return;
+    const url = CASINO_SUSPENSE_SFX_URLS[mode];
+    if (!url) return;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: mode === 'blackjack_dealer_peek_suspense' ? 0.92 : 0.88,
+      playbackRate: 1.0,
+      lowpassHz: 3400,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Sequential WSOP Flop `1..2..3` Micro-Pitch Cadence + Optional 120ms Burn-Card Ritual:
+   * Optionally tucks a crisp face-down burn card left (`-0.28` pan) 120ms ahead (`shhh—TUCK-TUCK-THWACK!`),
+   * then sweeps left -> center -> right (`-0.24 -> 0 -> +0.24`) across 3 distinct offline-safe
+   * linen slides & snaps + active table surface with subtle ascending pitch (`0.97 -> 1.015 -> 1.06`).
+   */
+  public async playPokerFlopCascade(
+    intervalMs = 120,
+    explicitSurface?: SurfaceFoleyMaterial,
+    includeBurnCard = true,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const stepSec = clampRange(Number.isFinite(intervalMs) ? intervalMs : 120, 75, 320) / 1000;
+    const surface = this.resolveActiveSurface(explicitSurface);
+    const bank = SURFACE_FOLEY_URLS[surface] ?? SURFACE_FOLEY_URLS.wood_plank;
+    const trim = SURFACE_ACOUSTIC_TRIM[surface];
+
+    const slideUrls = Array.from({ length: 3 }, () =>
+      this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide),
+    );
+    const snapUrls = Array.from({ length: 3 }, () =>
+      this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap),
+    );
+    const surfaceSlapUrl = this.pickSurfaceVariantUrl(`${surface}:flop_slap`, bank.slap);
+
+    const [surfaceBuf, slides, snaps] = await Promise.all([
+      this.loadBuffer(surfaceSlapUrl),
+      Promise.all(slideUrls.map((u) => this.loadBuffer(u))),
+      Promise.all(snapUrls.map((u) => this.loadBuffer(u))),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    const burnLeadSec = includeBurnCard ? 0.12 : 0;
+    if (includeBurnCard && slides[0]) {
+      // Crisp 120ms face-down WSOP dealer burn-card tuck toward left muck (-0.28 pan)
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: slides[0],
+        delaySec: 0,
+        gain: 0.34,
+        playbackRate: 0.94,
+        pan: -0.28,
+        alwaysCreatePanner: true,
+        lowpassHz: 3200,
+        maxDurationSec: 0.115,
+        sendToRoomTail: true,
+      });
+    }
+    const pans = [-0.24, 0.0, 0.24] as const;
+    const rates = [0.97, 1.015, 1.06] as const;
+    const weights = [0.78, 0.86, 0.96] as const;
+
+    for (let i = 0; i < 3; i += 1) {
+      const dt = burnLeadSec + i * stepSec;
+      const jitter = (Math.random() * 2 - 1) * 0.006;
+      const rate = rates[i] + jitter;
+      const weight = weights[i];
+      const pan = pans[i];
+
+      const slideBuf = slides[i];
+      if (slideBuf) {
+        this.scheduleLayeredBuffer(ctx, now, {
+          buffer: slideBuf,
+          delaySec: dt,
+          gain: 0.48 * weight,
+          playbackRate: trim.rateBias * rate,
+          pan,
+          alwaysCreatePanner: true,
+          lowpassHz: trim.lowpassHz,
+          sendToRoomTail: true,
+        });
+      }
+      const snapBuf = snaps[i];
+      if (snapBuf) {
+        this.scheduleLayeredBuffer(ctx, now, {
+          buffer: snapBuf,
+          delaySec: dt + 0.012,
+          gain: 0.68 * weight,
+          playbackRate: rate,
+          pan,
+          alwaysCreatePanner: true,
+          lowpassHz: 4800,
+          sendToRoomTail: true,
+        });
+      }
+      if (surfaceBuf && i === 2) {
+        // Authoritative 3rd Flop card table anchor!
+        this.scheduleLayeredBuffer(ctx, now, {
+          buffer: surfaceBuf,
+          delaySec: dt + 0.014,
+          gain: 0.44,
+          playbackRate: trim.rateBias * 1.02,
+          pan,
+          alwaysCreatePanner: true,
+          lowpassHz: trim.lowpassHz,
+          sendToRoomTail: true,
+        });
+      }
+    }
+  }
+
+  /**
+   * Dramatic Poker Turn (4th Street) & River (5th Street) Board Reveal:
+   * On All-In sweats, drops a crisp 220ms vacuum silence beat immediately before the weighted
+   * River card lands across the felt (0.0000 Own Music Mode leak).
+   */
+  public async playPokerStreetReveal(
+    street: 'turn' | 'river',
+    isAllInSweat = false,
+    explicitSurface?: SurfaceFoleyMaterial,
+  ): Promise<void> {
+    if (this.disposed) return;
+    if (isAllInSweat && street === 'river') {
+      this.triggerPreRevealSilenceDrop(220);
+    }
+    if (this.settings.sfxVolume <= 0.001) return;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const surface = this.resolveActiveSurface(explicitSurface);
+    const bank = SURFACE_FOLEY_URLS[surface] ?? SURFACE_FOLEY_URLS.wood_plank;
+    const trim = SURFACE_ACOUSTIC_TRIM[surface];
+    const [surfaceBuf, snapBuf] = await Promise.all([
+      this.loadBuffer(this.pickSurfaceVariantUrl(`${surface}:${street}_slap`, bank.slap)),
+      this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    const delaySec = isAllInSweat && street === 'river' ? 0.22 : 0;
+    const pan = street === 'river' ? 0.24 : 0.14;
+    if (surfaceBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: surfaceBuf,
+        delaySec,
+        gain: street === 'river' ? 0.78 : 0.64,
+        playbackRate: trim.rateBias * (street === 'river' ? 0.96 : 1.01),
+        pan,
+        alwaysCreatePanner: true,
+        lowpassHz: trim.lowpassHz,
+        sendToRoomTail: true,
+      });
+    }
+    if (snapBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: snapBuf,
+        delaySec: delaySec + 0.004,
+        gain: street === 'river' ? 0.64 : 0.56,
+        playbackRate: street === 'river' ? 1.04 : 1.02,
+        pan,
+        alwaysCreatePanner: true,
+        lowpassHz: 4800,
+        sendToRoomTail: true,
+      });
+    }
+  }
+
+  /**
+   * Escalating Blackjack Dealing-Shoe Hit Choreography:
+   * Alternates across both silky acrylic shoe-slide takes with gentle ascending anticipation
+   * pitch (`hitIndex = 0..4`) and optional spatial seat panning.
+   */
+  public async playBlackjackShoeHit(
+    hitIndex = 0,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const variants = SFX_VARIANTS.blackjack_shoe_slide;
+    const safeIdx = Math.max(0, Math.trunc(Number.isFinite(hitIndex) ? hitIndex : 0));
+    const url = variants[safeIdx % variants.length] ?? variants[0];
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    const pitchRise = 1.0 + Math.min(safeIdx, 4) * 0.024 + (Math.random() * 2 - 1) * 0.008;
+    const pan = getSeatCompassPan(seatCompass);
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: 0.90,
+      playbackRate: clampRange(pitchRise, 0.96, 1.14),
+      pan,
+      alwaysCreatePanner: Boolean(seatCompass),
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Sample-Accurate Casino Royale 3-Beat All-In Drop (`0ms` clay avalanche -> `180ms` dead-silent
+   * music/ambience vacuum scheduled directly on `AudioContext.currentTime` while bare clay chips
+   * crash -> `320ms` atomic Beat-1 upright-bass/timpani heartbeat cut with < 0.5ms hardware jitter!).
+   * Strictly zero-leak in Own Music Mode (only physical clay shove plays over user's Spotify).
+   */
+  public async playAllInThreeBeatDrop(seatCompass?: AnySeatCompass): Promise<void> {
+    if (this.disposed) return;
+    this.clearAllInDropTimers();
+    if (this.settings.ownMusicMode) {
+      if (this.settings.sfxVolume > 0.001) {
+        void this.play('chip_all_in_shove', { seatCompass });
+      }
+      return;
+    }
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const [shoveBuf, runoutBuf] = await Promise.all([
+      this.loadBuffer(SFX_VARIANTS.chip_all_in_shove[0]),
+      this.loadBuffer(CASINO_SUSPENSE_SFX_URLS.poker_all_in_runout),
+    ]);
+    if (this.disposed || !this.sfxGain || this.ctx !== ctx) return;
+
+    const now = ctx.currentTime;
+    const tVac = now + 0.18;
+    const tBeat1 = now + 0.32;
+    const pan = getSeatCompassPan(seatCompass);
+
+    // Beat 0 (0ms): Heavy clay chip avalanche across felt
+    if (shoveBuf && this.settings.sfxVolume > 0.001) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: shoveBuf,
+        gain: 0.96,
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+        sendToRoomTail: true,
+      });
+    }
+
+    // Beat 1 (180ms -> 320ms): Sample-accurate Web Audio room vacuum while clay chips ring bare!
+    const scheduleVacuumEnvelope = (param: AudioParam | undefined, floorVal: number, postVal: number) => {
+      if (
+        !param ||
+        typeof param.setValueAtTime !== 'function' ||
+        typeof param.linearRampToValueAtTime !== 'function'
+      ) {
+        return;
+      }
+      try {
+        const cur = Number.isFinite(param.value) ? param.value : 1.0;
+        if (typeof param.cancelScheduledValues === 'function') {
+          param.cancelScheduledValues(now);
+        }
+        param.setValueAtTime(cur, now);
+        param.setValueAtTime(cur, tVac);
+        param.linearRampToValueAtTime(floorVal, tVac + 0.022);
+        param.setValueAtTime(floorVal, tBeat1);
+        param.linearRampToValueAtTime(postVal, tBeat1 + 0.085);
+      } catch {
+        // Ignore partial mock AudioParams
+      }
+    };
+
+    if (!this.settings.ownMusicMode) {
+      scheduleVacuumEnvelope(this.musicBroadcastGain?.gain, 0.02, 0.42);
+      scheduleVacuumEnvelope(this.ambienceBroadcastGain?.gain, 0.03, 1.15);
+      if (
+        this.musicBroadcastFilter &&
+        typeof this.musicBroadcastFilter.frequency.setValueAtTime === 'function' &&
+        typeof this.musicBroadcastFilter.frequency.linearRampToValueAtTime === 'function'
+      ) {
+        try {
+          const curHz = Number.isFinite(this.musicBroadcastFilter.frequency.value)
+            ? this.musicBroadcastFilter.frequency.value
+            : 20000;
+          this.musicBroadcastFilter.frequency.setValueAtTime(curHz, tVac);
+          this.musicBroadcastFilter.frequency.linearRampToValueAtTime(1850, tBeat1 + 0.08);
+        } catch {
+          // Ignore partial mocks
+        }
+      }
+      this.tensionLevel01 = 0.92;
+      this.duckMixPocket(0.28, 1.0, -3.5, 3.8, 0.55);
+    }
+
+    // Beat 2 (exact 320ms sample-clock!): 4ms-onset upright-bass/timpani heartbeat locks to Split-Screen cut!
+    if (runoutBuf && this.settings.sfxVolume > 0.001) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: runoutBuf,
+        delaySec: 0.32,
+        gain: 0.90,
+        playbackRate: 1.0,
+        lowpassHz: 3400,
+        sendToRoomTail: true,
+      });
+    }
+
+    const tSync = setTimeout(() => {
+      this.allInDropTimers.delete(tSync);
+      this.cleanupTimers.delete(tSync);
+      if (this.disposed || this.settings.ownMusicMode || this.stareDownActive) return;
+      this.syncTensionPulseLayer(0.45);
+    }, 3350);
+    this.allInDropTimers.add(tSync);
+    this.cleanupTimers.add(tSync);
+  }
+
+  /**
+   * Sergio Leone / Casino Royale "Stare-Down":
+   * Ducks parlor jazz -10 dB (0.32), brings in intimate 66 BPM organic heartbeat (0.0000 leak
+   * in Own Music Mode!), and fires an authentic text-free physical species tell at `tellDelayMs`
+   * (default 480ms locked 1:1 to Broadcast's `blendMs: 480` telephoto eye-zoom!).
+   */
+  public async startStareDown(options?: StareDownOptions): Promise<void> {
+    if (this.disposed) return;
+    this.stopStareDown(120);
+    this.stareDownActive = true;
+
+    const tellKind: StareDownTellKind = options?.tellKind ?? 'neutral';
+    const seatPan = getSeatCompassPan(options?.seatCompass);
+    const tellDelayMs = Math.round(clampRange(options?.tellDelayMs ?? 480, 120, 1200));
+
+    if (!this.settings.ownMusicMode) {
+      this.setBroadcastTensionMix(0.92, 280);
+      // Intimate cinema room-hush (-10 dB music, -6.7 dB ambience) so Pullman rail/wood never masks physical tells!
+      this.duckMixPocket(0.32, 0.46, -3.5, 4.2, 0.45);
+      // Start intimate 66 BPM organic heartbeat loop on tensionBusGain (strictly zero-leak in Own Music Mode!)
+      const ctx = this.ensureContext();
+      if (ctx && ctx.state === 'running' && this.tensionBusGain && !this.musicPaused && !this.masterMuted) {
+        const hbBuf = await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat);
+        if (
+          hbBuf &&
+          !this.disposed &&
+          this.stareDownActive &&
+          !this.settings.ownMusicMode &&
+          !this.musicPaused &&
+          !this.masterMuted &&
+          this.ctx === ctx &&
+          this.tensionBusGain
+        ) {
+          const now = ctx.currentTime;
+          const gainNode = ctx.createGain();
+          gainNode.gain.value = 0;
+          if (typeof gainNode.gain.setValueAtTime === 'function') {
+            gainNode.gain.setValueAtTime(0, now);
+            gainNode.gain.linearRampToValueAtTime(0.46, now + 0.18);
+          } else {
+            gainNode.gain.value = 0.46;
+          }
+          gainNode.connect(this.tensionBusGain);
+          const source = ctx.createBufferSource();
+          source.buffer = hbBuf;
+          source.loop = true;
+          // Biometric heartbeat rate: ice-cold steady 1.00 on calm monster vs elevated 1.08 on nervous bluff!
+          source.playbackRate.value =
+            tellKind === 'nervous_bluff' ? 1.08 : tellKind === 'calm_monster' ? 1.0 : 1.02;
+          if (hbBuf.duration > 1.2) {
+            source.loopStart = MP3_LOOP_LEAD_TRIM_SEC;
+            source.loopEnd = Math.max(0.8, hbBuf.duration - MP3_LOOP_TAIL_TRIM_SEC);
+          }
+          source.connect(gainNode);
+          source.start(now, hbBuf.duration > 1.2 ? MP3_LOOP_LEAD_TRIM_SEC : 0);
+          this.activeStareDownHeartbeat = { source, gainNode };
+        }
+      }
+    }
+
+    if (tellKind === 'neutral' || this.settings.sfxVolume <= 0.001 || !this.arePartnerChimesEnabled()) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      this.cleanupTimers.delete(timer);
+      if (this.stareDownTellTimer === timer) {
+        this.stareDownTellTimer = null;
+      }
+      if (this.disposed || !this.stareDownActive || this.settings.sfxVolume <= 0.001) return;
+      void this.fireStareDownPhysicalTell(tellKind, options?.mascotId, seatPan);
+    }, tellDelayMs);
+    this.stareDownTellTimer = timer;
+    this.cleanupTimers.add(timer);
+  }
+
+  private async fireStareDownPhysicalTell(
+    tellKind: StareDownTellKind,
+    mascotId: MascotId | undefined,
+    seatPan: number,
+  ): Promise<void> {
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed || !this.stareDownActive) return;
+
+    let url: string;
+    let lpHz = 3200;
+    if (tellKind === 'calm_monster') {
+      if (mascotId === 'clover') {
+        // Sunny (Golden Retriever) flops a monster -> authentic muffled under-chair happy tail thump!
+        url = BROADCAST_MICRO_FOLEY_URLS.tail_thump;
+        lpHz = 1350;
+      } else if (mascotId === 'mochi') {
+        // Hank (Missouri Mule) -> stubborn grounded hoof tap
+        url = BROADCAST_MICRO_FOLEY_URLS.hoof_tap;
+        lpHz = 1750;
+      } else if (mascotId === 'vesper') {
+        // Cleo (Alley Cat) -> alternates across both calm relaxed purr-breath takes
+        const calmBreaths = [
+          GRAND_SLAM_CASINO_SFX_URLS.monsterTells[0],
+          GRAND_SLAM_CASINO_SFX_URLS.monsterTells[1],
+        ];
+        url = calmBreaths[this.stareDownTellCounter % calmBreaths.length];
+        this.stareDownTellCounter += 1;
+        lpHz = 2400;
+      } else {
+        const list = GRAND_SLAM_CASINO_SFX_URLS.monsterTells;
+        url = list[this.stareDownTellCounter % list.length];
+        this.stareDownTellCounter += 1;
+      }
+    } else {
+      const list = GRAND_SLAM_CASINO_SFX_URLS.bluffTells;
+      url = list[this.stareDownTellCounter % list.length];
+      this.stareDownTellCounter += 1;
+    }
+
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+    const isHeavyweight =
+      mascotId === 'barnaby' ||
+      mascotId === 'mochi' ||
+      mascotId === 'bramwell' ||
+      mascotId === 'aldous';
+    const speciesMassRate =
+      tellKind === 'nervous_bluff'
+        ? isHeavyweight
+          ? 0.93
+          : mascotId
+            ? 1.04
+            : 1.0
+        : 1.0;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: 0.88,
+      playbackRate: speciesMassRate + (Math.random() * 2 - 1) * 0.02,
+      pan: seatPan,
+      alwaysCreatePanner: true,
+      lowpassHz: lpHz,
+      sendToRoomTail: true,
+    });
+  }
+
+  public stopStareDown(releaseMs = 360): void {
+    this.stareDownActive = false;
+    if (this.stareDownTellTimer !== null) {
+      clearTimeout(this.stareDownTellTimer);
+      this.cleanupTimers.delete(this.stareDownTellTimer);
+      this.stareDownTellTimer = null;
+    }
+    if (this.activeStareDownHeartbeat) {
+      const active = this.activeStareDownHeartbeat;
+      this.activeStareDownHeartbeat = null;
+      this.fadeOutAndStop(active.source, active.gainNode, Math.max(80, Math.round(releaseMs)));
+    }
+    if (!this.disposed) {
+      this.setBroadcastTensionMix(0, releaseMs);
+    }
+  }
+
+  /**
+   * Text-Free Physical Tell: muffled warm under-table Golden Retriever tail-thump when Sunny
+   * (`clover`) flops Two Pair+ (`visual.rivals[i].tailThumpAudio`).
+   */
+  public async playSunnyTailThumpTell(seatCompass?: AnySeatCompass): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001 || !this.arePartnerChimesEnabled()) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(BROADCAST_MICRO_FOLEY_URLS.tail_thump);
+    if (!buf || this.disposed || !this.sfxGain) return;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: 0.72,
+      playbackRate: 0.98 + (Math.random() * 2 - 1) * 0.03,
+      pan: getSeatCompassPan(seatCompass),
+      alwaysCreatePanner: true,
+      lowpassHz: 1350,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Continuous Progress-Modulated 3D Card-Peel (Poker Hole, River Sweat, Sideways Blackjack Double):
+   * Emits rising-pitch cotton-linen curl micro-grains (`0.86 -> 1.18`) synced to thumb drag `0..1`,
+   * firing a hushed crisp reveal snap at Graphics' exact `0.86` (104.5 deg) readability threshold!
+   */
+  public async updateCardSqueezeProgress(
+    progress01: number,
+    velocity01 = 0.5,
+    kind: CardSqueezeAudioKind = 'poker_hole',
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const p = clamp01(progress01);
+    const vel = clamp01(velocity01);
+    const delta = Math.abs(p - this.lastSqueezeProgress01);
+    this.lastSqueezeProgress01 = p;
+
+    if (p < 0.06) {
+      this.squeezeRevealSnapped = false;
+      return;
+    }
+
+    // Subtle music focus tuck proportional to curl depth (-2..-5 dB, zero leak in Own Music Mode!)
+    if (!this.settings.ownMusicMode && p >= 0.22) {
+      const floor = clampRange(0.76 - 0.24 * p, 0.52, 0.76);
+      this.duckMixPocket(floor, 0.85, -2.0, 0.35, 0.28);
+    }
+
+    // Exact 0.86 readability peak threshold (matched 1:1 to Graphics CardInstancedPool 104.5 deg curl!)
+    if (p >= 0.86 && !this.squeezeRevealSnapped) {
+      this.squeezeRevealSnapped = true;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(10);
+        }
+      } catch {
+        // Ignore platforms without Vibration API
+      }
+      const ctx = await this.ensureRunningSfxContext();
+      if (!ctx || !this.sfxGain || this.disposed) return;
+      const snapBuf = await this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap));
+      if (!snapBuf || this.disposed || !this.sfxGain) return;
+      this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+        buffer: snapBuf,
+        gain: kind === 'poker_river' ? 0.68 : 0.56,
+        playbackRate: kind === 'blackjack_double' ? 1.08 : 1.04,
+        lowpassHz: 4400,
+        sendToRoomTail: true,
+      });
+      return;
+    }
+
+    const nowMs = nowPerfMs();
+    if (delta < 0.025 || nowMs - this.lastSqueezeTickAtMs < 46) return;
+    this.lastSqueezeTickAtMs = nowMs;
+
+    const url = HAND_SCRUB_TICK_URLS[this.squeezeTickCounter % HAND_SCRUB_TICK_URLS.length];
+    this.squeezeTickCounter += 1;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: clampRange(0.28 + 0.42 * p + 0.14 * vel, 0.26, 0.84),
+      playbackRate: clampRange(0.86 + 0.32 * p + (Math.random() * 2 - 1) * 0.015, 0.82, 1.24),
+      pan: (p - 0.5) * 0.16,
+      alwaysCreatePanner: true,
+      highpassHz: 420,
+      lowpassHz: 3400 + 900 * p,
+      sendToRoomTail: true,
+    });
+  }
+
+  public endCardSqueeze(): void {
+    const releasedAt = this.lastSqueezeProgress01;
+    this.lastSqueezeProgress01 = 0;
+    this.squeezeRevealSnapped = false;
+    if (this.squeezeSettleTimer !== null) {
+      clearTimeout(this.squeezeSettleTimer);
+      this.cleanupTimers.delete(this.squeezeSettleTimer);
+      this.squeezeSettleTimer = null;
+    }
+    // On release below 0.78, fire soft felt laydown thud at ~160ms matching Graphics' spring landing!
+    if (releasedAt >= 0.18 && releasedAt < 0.78 && !this.disposed && this.settings.sfxVolume > 0.001) {
+      const timer = setTimeout(() => {
+        this.cleanupTimers.delete(timer);
+        if (this.squeezeSettleTimer === timer) this.squeezeSettleTimer = null;
+        if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+        void this.play('felt_tap', { gain: 0.44 });
+      }, 160);
+      this.squeezeSettleTimer = timer;
+      this.cleanupTimers.add(timer);
+    }
+  }
+
+  /**
+   * Physical 3D Chip-Drag Clink Ladder + Brushed-Brass Caliper Notches + Mechanical ALL-IN Detent & Un-Latch:
+   * - Emits ascending Paulson 14g clay edge ticks (`0.90 -> 1.24`) as the player scrubs upward.
+   * - Explicit `isNotchSnap = true` (or proximity to `0.25 / 0.33 / 0.50 / 0.67 / 0.75`) fires a crisp
+   *   machined clay+brass magnetic caliper detent click (bypassing drag throttle so `Min · ⅓ · ½ · Pot` never drops!).
+   * - Crossing `>= 0.88` (or `isAllInLock = true`) locks `chip_all_in_detent.mp3`; backing off below `0.82`
+   *   fires a soft descending mechanical un-latch click!
+   */
+  public async playBetScrubTick(
+    fraction01: number,
+    isAllInLock = false,
+    seatCompass?: AnySeatCompass,
+    isNotchSnap = false,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const f = clamp01(fraction01);
+    const hitAllIn = isAllInLock || f >= 0.88;
+    let didUnlatchAllIn = false;
+
+    if (!hitAllIn && f < 0.82) {
+      if (this.betScrubAllInLocked) {
+        didUnlatchAllIn = true;
+      }
+      this.betScrubAllInLocked = false;
+    }
+
+    if (hitAllIn) {
+      if (this.betScrubAllInLocked) return;
+      this.betScrubAllInLocked = true;
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate([10, 20, 14]);
+        }
+      } catch {
+        // Ignore
+      }
+      const ctx = await this.ensureRunningSfxContext();
+      if (!ctx || !this.sfxGain || this.disposed) return;
+      const detentBuf = await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent);
+      if (!detentBuf || this.disposed || !this.sfxGain) return;
+      this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+        buffer: detentBuf,
+        gain: 0.94,
+        pan: getSeatCompassPan(seatCompass),
+        alwaysCreatePanner: Boolean(seatCompass),
+        sendToRoomTail: true,
+      });
+      return;
+    }
+
+    if (didUnlatchAllIn) {
+      this.lastBetScrubAtMs = nowPerfMs();
+      try {
+        if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+          navigator.vibrate(6);
+        }
+      } catch {
+        // Ignore
+      }
+      const ctx = await this.ensureRunningSfxContext();
+      if (!ctx || !this.sfxGain || this.disposed) return;
+      const unlatchBuf = await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[2]);
+      if (!unlatchBuf || this.disposed || !this.sfxGain) return;
+      this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+        buffer: unlatchBuf,
+        gain: 0.72,
+        playbackRate: 0.78,
+        pan: getSeatCompassPan(seatCompass) || (f - 0.5) * 0.14,
+        alwaysCreatePanner: true,
+        lowpassHz: 2900,
+        maxDurationSec: 0.075,
+        sendToRoomTail: true,
+      });
+      return;
+    }
+
+    const nowMs = nowPerfMs();
+    if (!isNotchSnap && nowMs - this.lastBetScrubAtMs < 36) return;
+    this.lastBetScrubAtMs = nowMs;
+
+    const nearPresetNotch =
+      isNotchSnap ||
+      Math.abs(f - 0.25) < 0.025 ||
+      Math.abs(f - 0.333) < 0.025 ||
+      Math.abs(f - 0.5) < 0.025 ||
+      Math.abs(f - 0.667) < 0.025 ||
+      Math.abs(f - 0.75) < 0.025;
+
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(nearPresetNotch ? 8 : 4);
+      }
+    } catch {
+      // Ignore
+    }
+
+    const ticks = GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks;
+    const url = ticks[this.betScrubTickCounter % ticks.length];
+    this.betScrubTickCounter += 1;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const [buf, brassBuf] = await Promise.all([
+      this.loadBuffer(url),
+      nearPresetNotch ? this.loadBuffer(SFX_VARIANTS.brass_coin[0]) : Promise.resolve(null),
+    ]);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    const pan = getSeatCompassPan(seatCompass) || (f - 0.5) * 0.14;
+    this.scheduleLayeredBuffer(ctx, now, {
+      buffer: buf,
+      gain: clampRange((nearPresetNotch ? 0.80 : 0.62) + 0.20 * f, 0.55, 0.94),
+      playbackRate: clampRange(
+        0.90 + 0.34 * f + (nearPresetNotch ? 0.03 : 0) + (Math.random() * 2 - 1) * 0.012,
+        0.88,
+        1.30,
+      ),
+      pan,
+      alwaysCreatePanner: true,
+      sendToRoomTail: true,
+    });
+    if (brassBuf && nearPresetNotch) {
+      // Subtle 55ms machined brushed-brass caliper notch kiss for Min · ⅓ · ½ · Pot snap!
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: brassBuf,
+        delaySec: 0.004,
+        gain: 0.18,
+        playbackRate: clampRange(0.96 + 0.18 * f, 0.94, 1.18),
+        pan,
+        alwaysCreatePanner: true,
+        lowpassHz: 4200,
+        maxDurationSec: 0.055,
+      });
+    }
+  }
+
+  /**
+   * "The Acoustic Chip Tell" (synced 1:1 with Graphics `ChipTransferSpec.tellSloppiness01`):
+   * - `0.0` (Monster / calm precision): Clean heavy unified clay column push.
+   * - `>= 0.55` (Nervous bluff splash): Layers 1-2 loose stray clay chips wobbling off the stack!
+   */
+  public async playChipBetWithTell(
+    tier: 'single' | 'stack' | 'all_in',
+    tellSloppiness01 = 0,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const eventId: AudioEventId =
+      tier === 'all_in'
+        ? 'chip_all_in_shove'
+        : tier === 'stack'
+          ? 'chip_stack_push'
+          : 'chip_bet_single';
+    await this.play(eventId, { seatCompass });
+
+    const slop = clamp01(tellSloppiness01);
+    if (slop < 0.55) return;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const [t1, t2] = await Promise.all([
+      this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[0]),
+      this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[2]),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const pan = getSeatCompassPan(seatCompass);
+    if (t1) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: t1,
+        delaySec: 0.115,
+        gain: 0.46 + 0.18 * slop,
+        playbackRate: 1.06 + (Math.random() * 2 - 1) * 0.04,
+        pan: clampRange(pan + 0.08, -0.65, 0.65),
+        alwaysCreatePanner: true,
+        sendToRoomTail: true,
+      });
+    }
+    if (t2 && slop >= 0.72) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: t2,
+        delaySec: 0.195,
+        gain: 0.42 + 0.14 * slop,
+        playbackRate: 0.96 + (Math.random() * 2 - 1) * 0.04,
+        pan: clampRange(pan - 0.06, -0.65, 0.65),
+        alwaysCreatePanner: true,
+        sendToRoomTail: true,
+      });
+    }
+  }
+
+  /** Playful conspiratorial Rabbit Hunt card-flip cue (`poker_rabbit_hunt.mp3`). */
+  public async playPokerRabbitHuntReveal(): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.pokerRabbitHunt);
+    if (!buf || this.disposed || !this.sfxGain) return;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: 0.90,
+      pan: 0.14,
+      alwaysCreatePanner: true,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Unpitched tactile double clay/wood inflection when Turn/River flips the All-In equity leader.
+   */
+  public async playEquitySwingTick(favoredHuman: boolean): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const [t1, t2] = await Promise.all([
+      this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[1]),
+      this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[0]),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    if (t1) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: t1,
+        gain: 0.70,
+        playbackRate: favoredHuman ? 1.08 : 0.94,
+        pan: favoredHuman ? -0.06 : 0.06,
+        alwaysCreatePanner: true,
+      });
+    }
+    if (t2) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: t2,
+        delaySec: 0.075,
+        gain: 0.78,
+        playbackRate: favoredHuman ? 1.24 : 0.84,
+        pan: favoredHuman ? 0.08 : -0.08,
+        alwaysCreatePanner: true,
+      });
+    }
+  }
+
+  /** Crisp close-miked acrylic cut-card window flick right before the Blackjack 2-packet riffle shuffle. */
+  public async playBlackjackCutCardFlick(): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(SFX_VARIANTS.blackjack_shoe_slide[0]);
+    if (!buf || this.disposed || !this.sfxGain) return;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: 0.72,
+      playbackRate: 1.15,
+      pan: -0.18,
+      alwaysCreatePanner: true,
+      maxDurationSec: 0.14,
+      sendToRoomTail: true,
+    });
+  }
+
+  /** Unpitched tactile antique-brass & clay sparkle for Blackjack `21+3` side-bet wins (0% key clash!). */
+  public async playBlackjackSideBetWin(payoutMult = 5): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const [coinBuf, chipBuf] = await Promise.all([
+      this.loadBuffer(SFX_VARIANTS.brass_coin[0]),
+      this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    const lift = payoutMult >= 25 ? 1.12 : payoutMult >= 10 ? 1.06 : 1.0;
+    if (chipBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: chipBuf,
+        gain: 0.82,
+        playbackRate: lift,
+        pan: -0.10,
+        alwaysCreatePanner: true,
+        sendToRoomTail: true,
+      });
+    }
+    if (coinBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: coinBuf,
+        delaySec: 0.055,
+        gain: 0.62,
+        playbackRate: lift * 1.04,
+        pan: 0.12,
+        alwaysCreatePanner: true,
+        sendToRoomTail: true,
+      });
+    }
+  }
+
+  /**
+   * Zero-Modal Blackjack Dealer-Bust Table Cheer:
+   * Fires our 100% non-pitched `blackjack_dealer_bust.mp3` (bust slap + muck sweep + clay payout)
+   * followed 220ms later by joyful staggered tablemate `cheer` voices (~38% anti-fatigue rate
+   * so Hand #50 never gets repetitive; pass `forceCheer = true` for deterministic big busts!).
+   */
+  public async playBlackjackDealerBustTableCelebrate(
+    survivors: ReadonlyArray<{ mascotId: MascotId; seatCompass?: AnySeatCompass }> = [],
+    forceCheer = false,
+  ): Promise<void> {
+    if (this.disposed) return;
+    await this.play('blackjack_dealer_bust');
+    if (
+      survivors.length > 0 &&
+      this.arePartnerChimesEnabled() &&
+      (forceCheer || Math.random() < 0.38)
+    ) {
+      this.playCamaraderieReactionChain(
+        survivors.slice(0, 3).map((s, idx) => ({
+          mascotId: s.mascotId,
+          mood: 'cheer' as const,
+          seatCompass: s.seatCompass,
+          delayMs: 220 + idx * 380,
+        })),
+      );
+    }
+  }
+
+  /**
+   * Pitch D ("Flash the Bluff"): Cheeky crisp twin-card flash flip followed by staggered
+   * table-wide `shock`/`salty` rival reactions. Accepts either an explicit rival list OR a
+   * folded reactor count (BroadcastAudioBridge compatibility), switching to a snappy 220ms
+   * 6-Max micro-gasp stagger when 4-5 folded rivals react simultaneously!
+   */
+  public async playFlashBluffReveal(
+    reactors:
+      | number
+      | ReadonlyArray<{ mascotId: MascotId; seatCompass?: AnySeatCompass }> = [],
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const [snap1, snap2] = await Promise.all([
+      this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
+      this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+    const now = ctx.currentTime;
+    if (snap1) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: snap1,
+        gain: 0.80,
+        playbackRate: 1.04,
+        pan: -0.10,
+        alwaysCreatePanner: true,
+        sendToRoomTail: true,
+      });
+    }
+    if (snap2) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: snap2,
+        delaySec: 0.065,
+        gain: 0.86,
+        playbackRate: 1.11,
+        pan: 0.10,
+        alwaysCreatePanner: true,
+        sendToRoomTail: true,
+      });
+    }
+
+    const defaultSixMaxCast: ReadonlyArray<{ mascotId: MascotId; seatCompass: AnySeatCompass }> = [
+      { mascotId: 'barnaby', seatCompass: 'west_near' },
+      { mascotId: 'vesper', seatCompass: 'west_far' },
+      { mascotId: 'clover', seatCompass: 'north' },
+      { mascotId: 'pip', seatCompass: 'east_far' },
+      { mascotId: 'mochi', seatCompass: 'east_near' },
+    ];
+    const resolvedReactors: ReadonlyArray<{ mascotId: MascotId; seatCompass?: AnySeatCompass }> =
+      typeof reactors === 'number'
+        ? defaultSixMaxCast.slice(0, clampRange(Math.trunc(reactors), 0, 5))
+        : reactors.slice(0, 5);
+
+    if (resolvedReactors.length > 0 && this.arePartnerChimesEnabled()) {
+      const isFullTable6Max = resolvedReactors.length >= 4;
+      const stepMs = isFullTable6Max ? 220 : 380;
+      const baseDelayMs = isFullTable6Max ? 140 : 155;
+      this.playCamaraderieReactionChain(
+        resolvedReactors.map((r, idx) => ({
+          mascotId: r.mascotId,
+          mood: idx % 2 === 0 ? ('shock' as const) : ('salty' as const),
+          seatCompass: r.seatCompass,
+          delayMs: baseDelayMs + idx * stepMs,
+        })),
+        isFullTable6Max ? 220 : 360,
+      );
+    }
+  }
+
+  /**
+   * 100% Unpitched Antique-Brass Foil Shimmer when Poker live hand-rank upgrades on Flop/Turn/River
+   * (zero competing pitched notes -> 0% polytonal key clash across all 14 jukebox tracks!).
+   */
+  public async playPokerHandUpgradeGlint(tier: 1 | 2 | 3 = 1): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const url =
+      tier >= 3
+        ? WAR_ESCALATION_URLS.royalShimmer
+        : tier === 2
+          ? SFX_VARIANTS.loupe_chime[0]
+          : GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[2];
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: tier >= 3 ? 0.54 : tier === 2 ? 0.44 : 0.36,
+      playbackRate: tier >= 3 ? 1.04 : tier === 2 ? 1.02 : 1.12,
+      lowpassHz: 4000,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Couples live `visual.tableHeatTier` (`0=Cool .. 3=On Fire`) subtly into room ambience warmth.
+   * Strictly 0.0000 leak in Own Music Mode!
+   */
+  public setTableHeatTier(tier: TableHeatTier): void {
+    if (this.disposed) return;
+    const next = clampRange(Math.trunc(tier), 0, 3) as TableHeatTier;
+    if (this.tableHeatTier === next) return;
+    this.tableHeatTier = next;
+    if (this.settings.ownMusicMode) return;
+    this.ensureContext();
+    this.applyBroadcastMixTargets(0.45);
+  }
+
+  /**
+   * Couples Pot-Gravity Spotlight Narrowing (`>= 15 BB`) & Short-Stack Survival (`<= 5 BB`)
+   * subtly into parlor music/ambience focus (-2..-3.5 dB). Strictly 0.0000 leak in Own Music Mode!
+   */
+  public setPotGravityMix(potBigBlinds: number, isShortStackSurvival = false): void {
+    if (this.disposed) return;
+    this.potGravityBb = Math.max(0, Number.isFinite(potBigBlinds) ? potBigBlinds : 0);
+    this.shortStackSurvivalActive = Boolean(isShortStackSurvival);
+    if (this.settings.ownMusicMode) return;
+    this.ensureContext();
+    this.applyBroadcastMixTargets(0.45);
+  }
+
+  private stopStareDownHeartbeatImmediate(): void {
+    this.stareDownActive = false;
+    if (this.stareDownTellTimer !== null) {
+      clearTimeout(this.stareDownTellTimer);
+      this.cleanupTimers.delete(this.stareDownTellTimer);
+      this.stareDownTellTimer = null;
+    }
+    if (!this.activeStareDownHeartbeat) return;
+    const { source, gainNode } = this.activeStareDownHeartbeat;
+    this.activeStareDownHeartbeat = null;
+    try {
+      source.stop();
+      source.disconnect();
+      gainNode.disconnect();
+    } catch {
+      // Ignore already stopped
+    }
+  }
+
+  private clearAllInDropTimers(): void {
+    for (const timer of this.allInDropTimers) {
+      clearTimeout(timer);
+      this.cleanupTimers.delete(timer);
+    }
+    this.allInDropTimers.clear();
+  }
+
+  /**
    * Deterministic snapshot of the current television broadcast mix targets.
    */
   public getBroadcastMixState(): BroadcastMixState {
@@ -2822,6 +4017,13 @@ export class AudioEngine {
     this.stopMusicImmediate();
     this.stopAmbienceImmediate();
     this.stopTensionPulseImmediate();
+    this.stopStareDownHeartbeatImmediate();
+    this.clearAllInDropTimers();
+    if (this.squeezeSettleTimer !== null) {
+      clearTimeout(this.squeezeSettleTimer);
+      this.cleanupTimers.delete(this.squeezeSettleTimer);
+      this.squeezeSettleTimer = null;
+    }
 
     for (const timer of this.cleanupTimers) {
       clearTimeout(timer);
@@ -3610,28 +4812,39 @@ export class AudioEngine {
 
     const tensionAmbBoost = t >= 0.6 ? 1.04 + 0.14 * ((t - 0.6) / 0.4) : 1.0 + 0.04 * (t / 0.6);
     const tableCamAmbMul = this.tableCamActive ? TABLE_CAM_AMBIENCE_BOOST : 1.0;
+    const tableHeatAmbMul = 1.0 + this.tableHeatTier * 0.045;
+    const potGravityFrac = this.potGravityBb >= 15 ? clampRange((this.potGravityBb - 15) / 25, 0, 1) : 0;
+    const potGravityMusicMul = 1.0 - 0.24 * potGravityFrac - (this.shortStackSurvivalActive ? 0.14 : 0);
+    const potGravityLpCap =
+      potGravityFrac > 0.01 || this.shortStackSurvivalActive
+        ? Math.round(14500 - 8500 * Math.max(potGravityFrac, this.shortStackSurvivalActive ? 0.55 : 0))
+        : 20000;
 
     const musicTargetGain = this.settings.ownMusicMode
       ? 0
       : this.silenceDropActive
         ? 0.02
-        : clampRange(tensionMusicGain, 0.38, 1.0);
+        : clampRange(tensionMusicGain * potGravityMusicMul, 0.34, 1.0);
 
     const ambienceTargetGain = this.settings.ownMusicMode
       ? 0
       : this.silenceDropActive
         ? 0.03
-        : clampRange(tensionAmbBoost * tableCamAmbMul * this.atmosphereAmbienceGainMul, 0.35, 1.75);
+        : clampRange(
+            tensionAmbBoost * tableCamAmbMul * this.atmosphereAmbienceGainMul * tableHeatAmbMul,
+            0.35,
+            1.75,
+          );
 
     const ambienceLowpassHz = this.tableCamActive
       ? Math.max(this.atmosphereAmbienceCutoffHz, 16000)
-      : this.atmosphereAmbienceCutoffHz;
+      : Math.min(20000, this.atmosphereAmbienceCutoffHz + this.tableHeatTier * 450);
 
     const sfxTargetGain = this.tableCamActive ? TABLE_CAM_SFX_GAIN : 1.0;
 
     return {
       musicTargetGain,
-      musicLowpassHz: Math.round(clampRange(musicLowpassHz, 1600, 20000)),
+      musicLowpassHz: Math.round(clampRange(Math.min(musicLowpassHz, potGravityLpCap), 1600, 20000)),
       ambienceTargetGain,
       ambienceLowpassHz: Math.round(clampRange(ambienceLowpassHz, 3200, 20000)),
       sfxTargetGain,
@@ -3643,6 +4856,9 @@ export class AudioEngine {
       this.tensionLevel01 > 0.001 ||
       this.tableCamActive ||
       this.silenceDropActive ||
+      this.tableHeatTier > 0 ||
+      this.potGravityBb >= 15 ||
+      this.shortStackSurvivalActive ||
       Math.abs(this.atmosphereAmbienceGainMul - 1.0) > 0.001 ||
       this.atmosphereAmbienceCutoffHz < 19999
     );
@@ -4308,7 +5524,8 @@ export class AudioEngine {
     if (!ctx || ctx.state !== 'running' || !this.tensionBusGain) return;
 
     const t = this.tensionLevel01;
-    if (t < 0.42) {
+    // Suppress generic 52 BPM tension_pulse during Poker Stare-Down so biometric 66.7/72 BPM heartbeat never flams!
+    if (t < 0.42 || this.stareDownActive) {
       if (this.activeTensionPulse) {
         const active = this.activeTensionPulse;
         this.activeTensionPulse = null;
@@ -4336,6 +5553,7 @@ export class AudioEngine {
           this.masterMuted ||
           this.settings.musicVolume <= 0.001 ||
           this.tensionLevel01 < 0.42 ||
+          this.stareDownActive ||
           this.activeTensionPulse ||
           !this.ctx ||
           !this.tensionBusGain ||

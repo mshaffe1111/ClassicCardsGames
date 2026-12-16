@@ -20,9 +20,11 @@ import type {
   HandHistoryEvent,
   MascotId,
   Meld,
+  PokerStareDownTellType,
   PostHandAnalysis,
   Rank,
   ReplayFrame,
+  SeatCompass6Max,
   Suit,
 } from '../core/types';
 import {
@@ -33,7 +35,11 @@ import {
   WAR_SPOILS_REVEAL_DURATION_MS,
   normalizeBroadcastPacePreset,
   resolveSeatCompass,
+  resolveSeatCompass6Max,
   toBroadcastPaceProfile,
+  type BlackjackHudHandTotal,
+  type BlackjackHudTelemetry,
+  type BlackjackSideBet21Plus3Result,
   type BroadcastOddsMode,
   type BroadcastPaceInput,
   type BroadcastPacePreset,
@@ -44,6 +50,8 @@ import {
   type CamaraderieReaction,
   type CardFlightEndpoint,
   type CardFlightSpec,
+  type ChipTransferEvent,
+  type ChipTransferKind,
   type ClubTableConfig,
   type CompletedTrickHold,
   type CompletedTrickPlayCard,
@@ -63,12 +71,29 @@ import {
   type MobileBroadcastChyron,
   type OldMaidHoverTensionSpec,
   type PartnerDecisionPosture,
+  type PokerAllInEquityHud,
+  type PokerAllInEquityRow,
+  type PokerBroadcastSnapshot,
+  type PokerChipSplashStyle,
+  type PokerDossierUnlockNote,
+  type PokerFlashedBluffResult,
+  type PokerHudSeatSnapshot,
+  type PokerHudTelemetry,
+  type PokerLastActionTag,
+  type PokerLiveHandRankBadge,
+  type PokerRabbitHuntResult,
+  type PokerRivalActionKey,
+  type PokerShowdownRevealEntry,
+  type PokerShowdownRevealHud,
+  type PokerStareDownAudioTellKind,
+  type PokerStareDownResult,
   type PostHandBroadcastSummary,
   type PostHandShowdownCallback,
   type PostHandTurnTableSnapshot,
   type ShowdownCallbackKind,
   type RankDeductionCell,
   type RecentPlayEntry,
+  type RivalActionBeat,
   type RivalThinkingGestureKind,
   type RivalThinkingPhase,
   type RuleRejectionEvent,
@@ -77,6 +102,7 @@ import {
   type SeatRankChip,
   type SeatSummary,
   type SelectedCardPreview,
+  type StreetDealEvent,
   type StructuredCoachHint,
   type TableCardsTrackerModel,
   type TableRivalryArc,
@@ -105,10 +131,14 @@ import {
   clampChyronDetail,
   clampMobileBanterText,
   computeHumanTimingDecision,
+  computePokerPotOddsAndOuts,
   computePostHumanLaydownSettleMs,
   computePublicBroadcastChyron,
   detectNewlyFormedGinMeld,
+  evaluatePokerHand,
   fitBroadcastText,
+  formatPokerOutsSummary,
+  getBestPokerFiveCardIds,
   resolveRivalThinkingPhase,
   resolveThinkingGestureKind,
   type CamaraderieBeatKind,
@@ -193,17 +223,52 @@ import {
   type OldMaidState,
 } from './old-maid';
 import {
+  DEFAULT_POKER_OPPONENTS,
+  applyPokerAction,
+  createInitialPokerState,
+  getPokerLegalActions,
+  stepPokerCpuTurn,
+  toPokerBlackjackSceneVisual,
+  toPokerBroadcastSnapshot,
+  type PokerPlayerCount,
+  type PokerState,
+} from './poker-holdem';
+import {
+  applyBlackjackAction,
+  chooseBlackjackTablemateBet,
+  computeVegasBasicStrategyAction,
+  createBlackjackState,
+  evaluateBlackjackHand,
+  getBlackjackLegalActions,
+  resolveTablemateInsuranceOffers,
+  stepBlackjackTablemate,
+  toBlackjackBroadcastSnapshot,
+  toBlackjackSceneVisual,
+  type BlackjackDeckCount,
+  type BlackjackState,
+} from './blackjack';
+import {
   buildDecisionDramaSpec,
   getMascotPronouns,
   getPersonalityProfile,
   type CpuDecisionDramaSpec,
   type CpuDecisionDramaTier,
 } from './personalities';
-import type { UniversalHandMilestones } from '../storage/saveStore';
+import {
+  recordRivalReadDossierEntry,
+  type UniversalHandMilestones,
+} from '../storage/saveStore';
 import {
   BanterPriorityScheduler,
   ParlorBanterEngine,
+  buildBlackjackRailCamaraderieQuip,
   buildHeartsMidTrickQueenGasp,
+  buildPokerFlashBluffQuip,
+  buildPokerBotVsBotQuip,
+  buildPokerRabbitHuntQuip,
+  buildPokerStareDownObservation,
+  buildPokerTableActionQuip,
+  buildPokerTiltCallbackQuip,
   buildShowdownTurningPointCallback,
   classifyBanterPriority,
   getPlayerChatCategories,
@@ -222,25 +287,49 @@ import {
   type PlayerChatOutcomeKind,
   type PlayerChatPhraseOption,
   type PlayerChatVocalMood,
+  type PokerBotVsBotActionKind,
+  type PokerTableActionQuipKind,
   type RivalChatReply,
 } from '../ui/ParlorBanterEngine';
 
 export {
   getMascotPronouns,
   resolveSeatCompass,
+  resolveSeatCompass6Max,
+  type BlackjackHudHandTotal,
+  type BlackjackHudTelemetry,
+  type BlackjackSideBet21Plus3Result,
   type CardFlightEndpoint,
   type CardFlightSpec,
+  type ChipTransferEvent,
   type CompletedTrickHold,
   type CompletedTrickPlayCard,
   type DirectorBeatKind,
   type DirectorGameplayBeat,
   type HandSortMode,
   type HumanQuickReactionId,
+  type PokerAllInEquityHud,
+  type PokerAllInEquityRow,
+  type PokerChipSplashStyle,
+  type PokerDossierUnlockNote,
+  type PokerFlashedBluffResult,
+  type PokerHudSeatSnapshot,
+  type PokerHudTelemetry,
+  type PokerLastActionTag,
+  type PokerLiveHandRankBadge,
+  type PokerRabbitHuntResult,
+  type PokerRivalActionKey,
+  type PokerShowdownRevealEntry,
+  type PokerShowdownRevealHud,
+  type PokerStareDownAudioTellKind,
+  type PokerStareDownResult,
   type RecentPlayEntry,
+  type RivalActionBeat,
   type RuleRejectionEvent,
   type SeatCompass,
   type SeatSummary,
   type SelectedCardPreview,
+  type StreetDealEvent,
   type StructuredCoachHint,
   type TableSceneState,
   type TableStackKind,
@@ -269,9 +358,30 @@ export interface StepExecutionResult {
   preStepWakeMs?: number;
   /** True when a defensive off-turn action (e.g. Old Maid bait-jut or fan mix) should not interrupt an active CPU beat. */
   isPassiveDuringCpuTurn?: boolean;
+  /** Optional stop-motion rival pose action beat for 6-Max Poker & Blackjack (`poker_peek`, `poker_check`, `poker_bet`, `poker_fold`). */
+  rivalAction?: RivalActionBeat;
+  /** Physical chip-arc / pot-sweep animation events emitted by this Poker or Blackjack step. */
+  chipTransferEvents?: ChipTransferEvent[];
+  /** Physical sequential community-card deal event (`flop` = 3 cards, `turn` = 1 card, `river` = 1 card). */
+  streetDealEvent?: StreetDealEvent | null;
+  /** Exact count of physical cards dealt from the Blackjack shoe during this step. */
+  blackjackShoeDealCount?: number;
+  /** Exact 21+3 side-bet payout multiplier (`5 | 10 | 30 | 40 | 100`) on opening-deal win -> drives `AudioEngine.playBlackjackSideBetWin(mult)`! */
+  blackjackSideBetWinMultiplier?: number;
 }
 
-const DEFAULT_ROSTER_FALLBACK: readonly MascotId[] = ['barnaby', 'vesper', 'pip', 'mochi'];
+const DEFAULT_ROSTER_FALLBACK: readonly MascotId[] = [
+  'barnaby',
+  'vesper',
+  'pip',
+  'mochi',
+  'bramwell',
+  'rocco',
+  'aldous',
+  'clover',
+  'peacock',
+  'chameleon',
+];
 const HAND_SORT_CYCLE: readonly HandSortMode[] = ['melds', 'rank', 'suit'];
 const HEARTS_HAND_SORT_CYCLE: readonly HandSortMode[] = ['suit', 'rank'];
 
@@ -295,6 +405,8 @@ function defaultHandSortModeForGame(gameId: GameId): HandSortMode {
     case 'go_fish':
     case 'classic_war':
     case 'old_maid':
+    case 'poker_holdem':
+    case 'blackjack':
       return 'rank';
   }
 }
@@ -312,10 +424,29 @@ function shortPartnerName(name: string): string {
   return stripped || name.trim() || 'Rival';
 }
 
-function ensureOpponentCount(opponents: readonly MascotId[], needed: number): MascotId[] {
+const DEFAULT_BLACKJACK_DEALER_ORDER: readonly MascotId[] = [
+  'bramwell',
+  'aldous',
+  'vesper',
+  'mochi',
+  'chameleon',
+  'peacock',
+  'pip',
+  'barnaby',
+  'rocco',
+  'clover',
+];
+
+function ensureOpponentCount(
+  opponents: readonly MascotId[],
+  needed: number,
+  exclude: readonly MascotId[] = [],
+): MascotId[] {
+  if (needed <= 0) return [];
+  const blocked = new Set(exclude);
   const out: MascotId[] = [];
   for (const m of [...opponents, ...DEFAULT_ROSTER_FALLBACK]) {
-    if (!out.includes(m)) out.push(m);
+    if (!blocked.has(m) && !out.includes(m)) out.push(m);
     if (out.length === needed) break;
   }
   return out;
@@ -323,6 +454,19 @@ function ensureOpponentCount(opponents: readonly MascotId[], needed: number): Ma
 
 function pluralUnit(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`;
+}
+
+function formatChipUsd(val: number): string {
+  const rounded = Math.round(val * 100) / 100;
+  const abs = Math.abs(rounded);
+  return Number.isInteger(abs) ? `$${abs}` : `$${abs.toFixed(2)}`;
+}
+
+function formatSignedChipUsd(val: number): string {
+  const rounded = Math.round(val * 100) / 100;
+  if (rounded > 0) return `+${formatChipUsd(rounded)}`;
+  if (rounded < 0) return `-${formatChipUsd(rounded)}`;
+  return `+$0`;
 }
 
 function capitalizeWord(word: string): string {
@@ -558,6 +702,22 @@ function estimateCalibratedBeatDelta(
       if (beat.kind === 'play_card') return sign * 4;
       return 0;
     }
+    case 'poker_holdem': {
+      if (beat.kind === 'pot_award' || beat.kind === 'showdown') return sign * 38;
+      if (beat.kind === 'all_in') return sign * 24;
+      if (beat.kind === 'raise' || beat.kind === 'bet') return sign * 12;
+      if (beat.kind === 'fold') return actorIsHuman ? -36 : 14;
+      if (beat.kind === 'call') return sign * 5;
+      return 0;
+    }
+    case 'blackjack': {
+      if (beat.kind === 'dealer_bust') return 36;
+      if (beat.kind === 'settle') return (beat.pointsDelta ?? 0) >= 0 ? 32 : -32;
+      if (beat.kind === 'double') return actorIsHuman ? 18 : 6;
+      if (beat.kind === 'split') return actorIsHuman ? 14 : 4;
+      if (beat.kind === 'surrender') return actorIsHuman ? -24 : 0;
+      return 0;
+    }
   }
 }
 
@@ -687,6 +847,16 @@ const STEP_CLIMAX_BANTER_TRIGGERS: ReadonlySet<BanterTrigger> = new Set<BanterTr
   'gofish_caught_on_line',
   'go_fish_hook_hit',
   'go_fish_hook_miss',
+  'poker_slow_roll',
+  'poker_bluff_reveal',
+  'poker_all_in_sweat',
+  'poker_cooler_clash',
+  'poker_hero_call',
+  'blackjack_dealer_bust',
+  'blackjack_natural_21',
+  'blackjack_bold_double',
+  'blackjack_split_action',
+  'blackjack_table_bust',
 ]);
 
 type TrackedBluffEvent = PostHandBluffEventInput & { actorId?: string };
@@ -844,6 +1014,58 @@ export class MultiGameController {
   private heartsUndoStack: HeartsState[] = [];
   private heartsBroadcastUndoStack: BroadcastUndoSnapshot[] = [];
 
+  private pokerState: PokerState | null = null;
+  private pokerHoleSqueeze = 0;
+  private pokerRiverSweatProgress = 0;
+  private pokerStareDownUsedThisHand = false;
+  private activePokerStareDown: PokerStareDownResult | null = null;
+  private pendingPokerStareDownRead: {
+    seatId: string;
+    mascotId: MascotId;
+    speakerName: string;
+    tellType: PokerStareDownTellType;
+    targetHadWeakHand: boolean;
+    humanDecision: 'call' | 'fold' | 'raise' | null;
+  } | null = null;
+  private pokerDossierUnlockNote: PokerDossierUnlockNote | null = null;
+  private pokerRabbitHuntResult: PokerRabbitHuntResult | null = null;
+  private pokerFlashedBluffResult: PokerFlashedBluffResult | null = null;
+  private pokerLastHeroHandRankCategory: string | null = null;
+  private pokerLastHeroHandRankStreet: string | null = null;
+  private pokerSeatChipSplashStyle = new Map<string, PokerChipSplashStyle>();
+  private pokerSeatTailThump = new Set<string>();
+  private pokerStareDownSeq = 0;
+  private blackjackState: BlackjackState | null = null;
+  private blackjackResolvedDealerMascotId: MascotId = 'bramwell';
+  private pendingBlackjackSideBetChips = 0;
+  private activeBlackjackSideBetResult: BlackjackSideBet21Plus3Result | null = null;
+  private blackjackPayoutSeq = 0;
+  private lastBlackjackPayoutEvent: {
+    seq: number;
+    handIndex?: number;
+    amount?: number;
+    isBlackjack3To2?: boolean;
+    seat?: SeatCompass6Max;
+    ratio?: '3:2' | '6:5' | '1:1' | 'push' | 'loss';
+    netChips?: number;
+  } | null = null;
+  private pendingBlackjackDoubleReveal: {
+    preState: BlackjackState;
+    postState: BlackjackState;
+    handIndex: number;
+    cardId: string;
+    doubleCard: Card;
+    squeezeProgress: number;
+    deferredChipTransfers: ChipTransferEvent[];
+    deferredShoeDealCount: number;
+  } | null = null;
+  private activeRivalAction: { beat: RivalActionBeat; expiresAtMs: number } | null = null;
+  private lastChipTransferEvents: ChipTransferEvent[] = [];
+  private lastStreetDealEvent: StreetDealEvent | null = null;
+  private lastBlackjackShoeDealCount = 0;
+  private chipTransferSeq = 0;
+  private streetDealSeq = 0;
+
   // Interactive selection & hint state
   private goFishSelectedRank?: Rank;
   private goFishSelectedTargetId?: string;
@@ -945,6 +1167,17 @@ export class MultiGameController {
   private sessionOldMaidTellReads = 0;
   private sessionGoFishStealsByPair = new Map<string, number>();
   private sessionGinSnatchesByActor = new Map<string, number>();
+  private sessionPokerThreeBetPairs = new Map<string, number>();
+  private sessionPokerBluffCatches = 0;
+  private sessionPokerStareDownCooldownHands = 0;
+  private sessionPokerCaughtBluffsBySeat = new Map<string, number>();
+  private sessionPokerTiltedHandsBySeat = new Map<string, number>();
+  private sessionPokerBlindLevel = 1;
+  private sessionPokerStakeTierLabel = '';
+  private sessionBlackjackWinStreak = 0;
+  private sessionBlackjackDealerBustStreak = 0;
+  private sessionBlackjackLastBetChips = 25;
+  private sessionBlackjackLastSideBetChips = 0;
   private heartsActiveMoonWatcherId: string | null = null;
   private lastNonTiedWarLeaderId: string | null = null;
   private oldMaidTurnProbedTell: {
@@ -986,9 +1219,18 @@ export class MultiGameController {
   private handCrazyDrawDeflected = false;
   private handOldMaidTellRead = false;
   private handOldMaidFinalStandOffWon = false;
+  private handPokerMonsterWon = false;
+  private handPokerBluffWon = false;
+  private handPokerHeroCall = false;
+  private handBlackjackNatural21 = false;
+  private handBlackjackDoubleWin = false;
+  private handBlackjackSplitSweep = false;
 
   private beginActionStep(): void {
     this.emittedClimaxBanterThisStep = false;
+    this.lastChipTransferEvents = [];
+    this.lastStreetDealEvent = null;
+    this.lastBlackjackShoeDealCount = 0;
     if (this.handBroadcastHistory.length === 0 && !this.isRoundOrMatchOver()) {
       const canSyncInitial =
         (this.heartsState &&
@@ -1001,7 +1243,9 @@ export class MultiGameController {
         (this.warState && this.warState.pot.length === 0 && !this.warState.lastDuel) ||
         (this.goFishSession && this.goFishSession.getState().phase === 'awaiting_ask') ||
         (this.oldMaidState && this.oldMaidState.phase === 'playing') ||
-        Boolean(this.ginState);
+        Boolean(this.ginState) ||
+        Boolean(this.pokerState) ||
+        Boolean(this.blackjackState);
       if (canSyncInitial) {
         this.initialHandTableSnapshot = this.captureCurrentTableSnapshot();
       }
@@ -1071,6 +1315,31 @@ export class MultiGameController {
     this.handCrazyDrawDeflected = false;
     this.handOldMaidTellRead = false;
     this.handOldMaidFinalStandOffWon = false;
+    this.handPokerMonsterWon = false;
+    this.handPokerBluffWon = false;
+    this.handPokerHeroCall = false;
+    this.handBlackjackNatural21 = false;
+    this.handBlackjackDoubleWin = false;
+    this.handBlackjackSplitSweep = false;
+    this.activeRivalAction = null;
+    this.pokerHoleSqueeze = 0;
+    this.pokerRiverSweatProgress = 0;
+    this.pokerStareDownUsedThisHand = false;
+    this.activePokerStareDown = null;
+    this.pendingPokerStareDownRead = null;
+    this.pokerDossierUnlockNote = null;
+    this.pokerRabbitHuntResult = null;
+    this.pokerFlashedBluffResult = null;
+    this.pokerLastHeroHandRankCategory = null;
+    this.pokerLastHeroHandRankStreet = null;
+    this.pokerSeatChipSplashStyle.clear();
+    this.pokerSeatTailThump.clear();
+    this.activeBlackjackSideBetResult = null;
+    this.lastBlackjackPayoutEvent = null;
+    this.pendingBlackjackDoubleReveal = null;
+    this.lastChipTransferEvents = [];
+    this.lastStreetDealEvent = null;
+    this.lastBlackjackShoeDealCount = 0;
     this.goFishBroadcastUndoStack = [];
     this.warBroadcastUndoStack = [];
     this.crazyBroadcastUndoStack = [];
@@ -1276,13 +1545,53 @@ export class MultiGameController {
     return 'classic';
   }
 
+  private static resolvePokerVariant(
+    variantId: string | undefined,
+  ): 'no_limit_club' | 'turbo_blinds' | 'heads_up_duel' {
+    const token = MultiGameController.normalizeVariantToken(variantId);
+    if (token === 'turbo_blinds' || token.includes('turbo')) return 'turbo_blinds';
+    if (token === 'heads_up_duel' || token.includes('heads_up') || token.includes('duel')) {
+      return 'heads_up_duel';
+    }
+    return 'no_limit_club';
+  }
+
+  private static resolveBlackjackVariant(
+    variantId: string | undefined,
+  ): 'vegas_3_2' | 'single_deck' | 'high_roller_6deck' {
+    const token = MultiGameController.normalizeVariantToken(variantId);
+    if (token === 'single_deck' || token.includes('single')) return 'single_deck';
+    if (token === 'high_roller_6deck' || token.includes('high_roller')) return 'high_roller_6deck';
+    return 'vegas_3_2';
+  }
+
   private bootActiveEngine(): void {
+    this.goFishSession = null;
+    this.warState = null;
+    this.crazyState = null;
+    this.oldMaidState = null;
+    this.ginState = null;
+    this.heartsState = null;
+    this.pokerState = null;
+    this.blackjackState = null;
     this.sessionQueenDumpsByPair.clear();
     this.sessionWarStreak = { winnerId: null, count: 0 };
     this.sessionHandStreak = { winnerId: null, count: 0 };
     this.sessionOldMaidTellReads = 0;
     this.sessionGoFishStealsByPair.clear();
     this.sessionGinSnatchesByActor.clear();
+    this.sessionPokerThreeBetPairs.clear();
+    this.sessionPokerBluffCatches = 0;
+    this.sessionPokerStareDownCooldownHands = 0;
+    this.sessionPokerCaughtBluffsBySeat.clear();
+    this.sessionPokerTiltedHandsBySeat.clear();
+    this.sessionPokerBlindLevel = 1;
+    this.sessionPokerStakeTierLabel = '';
+    this.sessionBlackjackWinStreak = 0;
+    this.sessionBlackjackDealerBustStreak = 0;
+    this.sessionBlackjackLastBetChips = 25;
+    this.sessionBlackjackLastSideBetChips = 0;
+    this.pendingBlackjackSideBetChips = 0;
     this.resetBroadcastHandState();
     const c = this.config;
     if (c.gameId === 'go_fish') {
@@ -1316,11 +1625,12 @@ export class MultiGameController {
       );
     } else if (c.gameId === 'crazy_eights') {
       const mode: CrazyEightsMode = MultiGameController.resolveCrazyEightsMode(c.variantId);
+      const c8Count = Math.min(4, Math.max(2, c.playerCount)) as 2 | 3 | 4;
       this.crazyState = createInitialCrazyEightsState(
         {
           mode,
-          playerCount: c.playerCount,
-          opponents: c.opponents,
+          playerCount: c8Count,
+          opponents: c.opponents.slice(0, c8Count - 1),
           difficulty: c.difficulty,
           targetMode: c.targetMode,
           drawLimit: c.houseRules?.crazyEightsDrawLimit,
@@ -1330,11 +1640,12 @@ export class MultiGameController {
       );
     } else if (c.gameId === 'old_maid') {
       const mode: OldMaidMode = MultiGameController.resolveOldMaidMode(c.variantId);
+      const omCount = Math.min(4, Math.max(2, c.playerCount)) as 2 | 3 | 4;
       this.oldMaidState = createInitialOldMaidState(
         {
           mode,
-          playerCount: c.playerCount,
-          opponents: c.opponents,
+          playerCount: omCount,
+          opponents: c.opponents.slice(0, omCount - 1),
           difficulty: c.difficulty,
           targetMode: c.targetMode,
           manualHumanPairs: Boolean(c.interactiveTableMode),
@@ -1370,6 +1681,127 @@ export class MultiGameController {
         },
         this.playerName,
       );
+    } else if (c.gameId === 'poker_holdem') {
+      const pokerVariant = MultiGameController.resolvePokerVariant(c.variantId);
+      const pc: PokerPlayerCount =
+        pokerVariant === 'heads_up_duel'
+          ? 2
+          : (Math.min(6, Math.max(2, c.playerCount)) as PokerPlayerCount);
+      const canonWorld = resolveWorldId(c.worldId);
+      let smallBlind = 25;
+      let bigBlind = 50;
+      let ante = 0;
+      let startingStack = 2500;
+      let tierLabel = 'Pullman Mid-Stakes · $25/$50';
+
+      if (pokerVariant === 'turbo_blinds') {
+        smallBlind = 15;
+        bigBlind = 30;
+        ante = c.houseRules?.pokerAntes === false ? 0 : 5;
+        startingStack = c.targetMode === 'quick' ? 600 : c.targetMode === 'grand' ? 2500 : 1000;
+        tierLabel = 'Turbo Sit-and-Go · Lv 1';
+      } else if (canonWorld === 'park_bench' || canonWorld === 'kitchen_morning') {
+        smallBlind = 5;
+        bigBlind = 10;
+        ante = c.houseRules?.pokerAntes ? 2 : 0;
+        startingStack = c.targetMode === 'quick' ? 300 : c.targetMode === 'grand' ? 1000 : 500;
+        tierLabel =
+          canonWorld === 'park_bench' ? 'Park Casual · $5/$10' : 'Kitchen Casual · $5/$10';
+      } else if (canonWorld === 'velvet_club') {
+        smallBlind = 100;
+        bigBlind = 200;
+        ante = c.houseRules?.pokerAntes ? 25 : 0;
+        startingStack = c.targetMode === 'quick' ? 6000 : c.targetMode === 'grand' ? 20000 : 10000;
+        tierLabel = 'Velvet High-Stakes · $100/$200';
+      } else {
+        smallBlind = 25;
+        bigBlind = 50;
+        ante = c.houseRules?.pokerAntes ? 5 : 0;
+        startingStack = c.targetMode === 'quick' ? 1500 : c.targetMode === 'grand' ? 5000 : 2500;
+        tierLabel =
+          canonWorld === 'aquarium_slate'
+            ? 'Aquarium Mid-Stakes · $25/$50'
+            : canonWorld === 'conservatory_hearth'
+              ? 'Conservatory Club · $25/$50'
+              : 'Pullman Mid-Stakes · $25/$50';
+      }
+      this.sessionPokerBlindLevel = 1;
+      this.sessionPokerStakeTierLabel = tierLabel;
+
+      const opps = ensureOpponentCount(
+        c.opponents.length > 0 ? c.opponents : DEFAULT_POKER_OPPONENTS,
+        pc - 1,
+      );
+      const carriedPokerChips =
+        typeof c.startingBankroll === 'number' &&
+        Number.isFinite(c.startingBankroll) &&
+        Math.floor(c.startingBankroll) >= bigBlind
+          ? Math.floor(c.startingBankroll)
+          : undefined;
+      this.pokerState = createInitialPokerState(
+        {
+          playerCount: pc,
+          opponents: opps,
+          difficulty: c.difficulty,
+          smallBlind,
+          bigBlind,
+          ante,
+          startingStack,
+          ...(carriedPokerChips !== undefined
+            ? {
+                startingStacks: [
+                  carriedPokerChips,
+                  ...Array.from({ length: pc - 1 }, () => startingStack),
+                ],
+              }
+            : {}),
+          pacePreset: this.broadcastPacePreset,
+          autoRunout: false,
+          seed: c.seed,
+        },
+        this.playerName,
+      );
+    } else if (c.gameId === 'blackjack') {
+      const bjVariant = MultiGameController.resolveBlackjackVariant(c.variantId);
+      const deckCount: BlackjackDeckCount = bjVariant === 'single_deck' ? 1 : 6;
+      const minBet = bjVariant === 'high_roller_6deck' ? 25 : 5;
+      const maxBet = bjVariant === 'single_deck' ? 250 : 500;
+      const defaultBet = bjVariant === 'high_roller_6deck' ? 50 : 25;
+      this.sessionBlackjackLastBetChips = defaultBet;
+      this.sessionBlackjackLastSideBetChips = 0;
+      this.pendingBlackjackSideBetChips = 0;
+      const defaultBjBankroll =
+        c.targetMode === 'quick' ? 500 : c.targetMode === 'grand' ? 2500 : 1000;
+      const startingBankroll =
+        typeof c.startingBankroll === 'number' &&
+        Number.isFinite(c.startingBankroll) &&
+        Math.floor(c.startingBankroll) >= minBet
+          ? Math.floor(c.startingBankroll)
+          : defaultBjBankroll;
+      const tablemateCount = Math.max(0, Math.min(3, c.playerCount - 1));
+      const initialOpponents = ensureOpponentCount(c.opponents, tablemateCount);
+      const chosenDealer: MascotId =
+        c.houseRules?.blackjackDealerMascotId ??
+        DEFAULT_BLACKJACK_DEALER_ORDER.find((m) => !initialOpponents.includes(m)) ??
+        'bramwell';
+      this.blackjackResolvedDealerMascotId = chosenDealer;
+      const tablemates = ensureOpponentCount(c.opponents, tablemateCount, [chosenDealer]);
+      this.blackjackState = createBlackjackState({
+        deckCount,
+        ruleSet: c.houseRules?.blackjackDealerHitsSoft17 ? 'h17' : 's17',
+        payoutRatio: c.houseRules?.blackjackPayout ?? '3:2',
+        allowDoubleAfterSplit: true,
+        allowLateSurrender: c.houseRules?.blackjackLateSurrender ?? true,
+        tablemates,
+        difficulty: c.difficulty,
+        pacePreset: this.broadcastPacePreset,
+        minBet,
+        maxBet,
+        defaultBet,
+        startingBankroll,
+        humanName: this.playerName,
+        seed: c.seed,
+      });
     }
     this.initialHandTableSnapshot = this.captureCurrentTableSnapshot();
     this.triggerOpeningWaveSpotlightIfAny();
@@ -1522,6 +1954,8 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.turnNumber;
     if (this.ginState) return this.ginState.turnNumber;
     if (this.heartsState) return this.heartsState.trickNumber * 4 + this.heartsState.currentTrick.length;
+    if (this.pokerState) return Math.max(1, this.pokerState.history.length);
+    if (this.blackjackState) return Math.max(1, this.blackjackState.history.length);
     return 1;
   }
 
@@ -1617,6 +2051,27 @@ export class MultiGameController {
       return humanCards > cpuCards ? 'human' : this.warState.players[1].id;
     }
 
+    if (this.pokerState) {
+      const winners = this.pokerState.postHandXRay?.winnerSeatIds ?? [];
+      if (winners.length === 1) return winners[0];
+      if (winners.length > 1) {
+        return winners.includes('human') ? null : winners[0];
+      }
+      const wonSeats = this.pokerState.seats.filter((s) => s.wonChipsThisHand > 0);
+      if (wonSeats.length === 1) return wonSeats[0].id;
+      return null;
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const net =
+        st.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+        st.humanInsuranceNetPayoutChips;
+      if (net > 0) return 'human';
+      if (net < 0) return 'dealer';
+      return null;
+    }
+
     return null;
   }
 
@@ -1651,6 +2106,18 @@ export class MultiGameController {
     const rivals = this.getSeatedRivalSummaries();
     if (rivals.length === 0) {
       this.banterScheduler.clear();
+      const hasClimax = this.pendingDirectorBeats.some(
+        (b) => b.kind === 'blackjack_natural_21' || b.kind === 'blackjack_dealer_peek_suspense',
+      );
+      if (!hasClimax) {
+        this.pushDirectorBeat({
+          kind: 'hand_showdown_start',
+          phase: 'post_reveal',
+          actorId: summary.winnerId,
+          actorCompass: summary.winnerId === 'human' ? 'south' : 'north',
+          intensity: 'dramatic',
+        });
+      }
       return;
     }
 
@@ -2112,6 +2579,36 @@ export class MultiGameController {
         } else if (st.showdown.winnerId) {
           lastOutcome = 'rival_win_hand';
         }
+      }
+    } else if (this.pokerState) {
+      const st = this.pokerState;
+      const human = st.seats[0];
+      const maxRivalStack = Math.max(0, ...st.seats.slice(1).map((s) => s.stack));
+      humanLeading = (human?.stack ?? 0) >= maxRivalStack;
+      isHighTension =
+        st.phase === 'all_in_runout' ||
+        st.street === 'river' ||
+        st.potChips >= st.config.bigBlind * 8;
+      if (st.phase === 'hand_over' || st.phase === 'match_over') {
+        const winners = st.postHandXRay?.winnerSeatIds ?? [];
+        if (winners.includes('human')) lastOutcome = 'human_win_hand';
+        else if (winners.length > 0) lastOutcome = 'rival_win_hand';
+      } else if (st.lastBeat?.actionBeat === 'all_in_shove') {
+        lastOutcome = 'rival_big_play';
+      }
+    } else if (this.blackjackState) {
+      const st = this.blackjackState;
+      humanLeading = st.humanBankrollChips >= st.config.startingBankroll;
+      isHighTension =
+        st.phase === 'dealer_peek' ||
+        st.phase === 'insurance_offer' ||
+        st.humanHands.length > 1;
+      if (st.phase === 'hand_over') {
+        const net =
+          st.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+          st.humanInsuranceNetPayoutChips;
+        if (net > 0) lastOutcome = 'human_win_hand';
+        else if (net < 0) lastOutcome = 'rival_win_hand';
       }
     }
 
@@ -2621,6 +3118,58 @@ export class MultiGameController {
       }
       // Strictly NEVER read donorTell.isBluff into active drawer's timing (zero hidden-info leak!)
       isBluff = false;
+    } else if (this.pokerState) {
+      const st = this.pokerState;
+      seatCount = st.seats.filter((s) => !s.eliminated).length;
+      const bb = Math.max(1, st.config.bigBlind);
+      const activeSeat =
+        st.activeSeatIndex !== null ? st.seats[st.activeSeatIndex] : undefined;
+      const toCall = activeSeat
+        ? Math.min(activeSeat.stack, Math.max(0, st.currentBet - activeSeat.streetBet))
+        : 0;
+      if (st.phase === 'all_in_runout') {
+        isPublicLeverageBeat = true;
+        decisionEntropy = 0.86;
+        dramaticContext = 'big_pot';
+        isMonsterHand = true;
+      } else if (
+        st.street === 'river' ||
+        st.potChips >= bb * 10 ||
+        toCall >= bb * 4 ||
+        (activeSeat && toCall >= activeSeat.stack && toCall > 0)
+      ) {
+        isPublicLeverageBeat = true;
+        decisionEntropy = st.street === 'river' ? 0.84 : 0.74;
+        dramaticContext = 'big_pot';
+        isMonsterHand = st.potChips >= bb * 14;
+      } else if (toCall === 0 && st.street === 'preflop') {
+        decisionEntropy = 0.34;
+      } else {
+        decisionEntropy = Math.min(0.62, 0.38 + (st.streetRaiseCount >= 2 ? 0.16 : 0));
+      }
+      isBluff = false;
+    } else if (this.blackjackState) {
+      const st = this.blackjackState;
+      seatCount = 1 + st.tablemates.length;
+      if (st.phase === 'dealer_peek' || st.phase === 'insurance_offer') {
+        isPublicLeverageBeat = true;
+        decisionEntropy = 0.78;
+        dramaticContext = 'big_pot';
+      } else {
+        const tm = st.tablemates.find((t) => t.seatId === st.activeActorId);
+        const h = tm?.hands[tm.activeHandIndex];
+        const total = h?.total ?? 12;
+        if (total >= 19 || total <= 8) {
+          isForcedOrTrivial = true;
+          decisionEntropy = 0.14;
+        } else if (total >= 12 && total <= 16) {
+          isPublicLeverageBeat = true;
+          decisionEntropy = 0.64;
+        } else {
+          decisionEntropy = 0.42;
+        }
+      }
+      isBluff = false;
     }
 
     // Reserve compressed 6-Max fold-wave clamping strictly for 5+ seat Poker waves (NEVER 3P Go Fish / 4P Hearts!)
@@ -2957,6 +3506,42 @@ export class MultiGameController {
             }
           : {}),
       };
+    } else if (this.pokerState) {
+      const st = this.pokerState;
+      const activePlayersInPot = st.seats.filter((s) => !s.folded && !s.eliminated).length;
+      input = {
+        gameId: 'poker_holdem',
+        oddsMode: this.broadcastOddsMode,
+        street: st.street,
+        potChips: st.potChips,
+        sidePotCount: Math.max(0, st.sidePots.length - 1),
+        isAllInRunout: st.phase === 'all_in_runout',
+        activePlayersInPot,
+      };
+    } else if (this.blackjackState) {
+      const st = this.blackjackState;
+      const dealerEval =
+        st.dealerHoleRevealed && st.dealerCards.length > 0
+          ? evaluateBlackjackHand(st.dealerCards, false)
+          : null;
+      const humanNatural = st.humanHands.some((h) => h.isNaturalBlackjack);
+      const activeHumanHand = st.humanHands[st.activeSplitIndex];
+      input = {
+        gameId: 'blackjack',
+        oddsMode: this.broadcastOddsMode,
+        isDealerPeeking:
+          st.phase === 'dealer_peek' ||
+          st.dealerPeekBeat === 'peeking_ace' ||
+          st.dealerPeekBeat === 'peeking_ten',
+        dealerBlackjack:
+          st.dealerPeekBeat === 'dealer_blackjack_reveal' ||
+          Boolean(dealerEval?.isNaturalBlackjack),
+        dealerBusted: Boolean(dealerEval?.isBust),
+        humanNatural21: humanNatural,
+        splitHandCount: st.humanHands.length,
+        insuranceActive: st.phase === 'insurance_offer',
+        doubleDownActive: Boolean(activeHumanHand?.doubleDownCardId),
+      };
     }
 
     if (!input) return null;
@@ -3058,6 +3643,36 @@ export class MultiGameController {
         priority: 'P2',
         badge: clampChyronBadge('LIVE ODDS', 'LIVE ODDS'),
         detail: clampChyronDetail(`${cardsLeft} cards • ${activeSeats} seats`, 'Live odds'),
+        tone: 'slate',
+        ttlMs: 2200,
+        analystOnly: true,
+      };
+    }
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const liveSeats = st.seats.filter((s) => !s.folded && !s.eliminated).length;
+      return {
+        id: `analyst-poker-${st.street}-${st.potChips}-${liveSeats}`,
+        priority: 'P2',
+        badge: clampChyronBadge('POT TELEMETRY', 'POT TELEMETRY'),
+        detail: clampChyronDetail(
+          `Pot $${st.potChips} • ${liveSeats} live • BB $${st.config.bigBlind}`,
+          'Pot telemetry',
+        ),
+        tone: 'slate',
+        ttlMs: 2200,
+        analystOnly: true,
+      };
+    }
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const snap = toBlackjackBroadcastSnapshot(st);
+      const bustPart = snap.dealerBustOdds ? ` • Bust ${Math.round(snap.dealerBustOdds.bustPct)}%` : '';
+      return {
+        id: `analyst-bj-${st.shoe.length}-${st.dealerCards[0]?.id ?? 'none'}`,
+        priority: 'P2',
+        badge: clampChyronBadge('SHOE COUNT', 'SHOE COUNT'),
+        detail: clampChyronDetail(`${st.shoe.length}/${st.totalShoeCards} left${bustPart}`, 'Shoe count'),
         tone: 'slate',
         ttlMs: 2200,
         analystOnly: true,
@@ -3396,8 +4011,41 @@ export class MultiGameController {
       if (minHand <= 2) heat = Math.max(heat, 0.72);
       if (st.pendingDrawCount > 0) heat = Math.max(heat, st.pendingDrawCount >= 4 ? 0.92 : 0.78);
       if (minHand <= 1) heat = Math.max(heat, 0.90);
+    } else if (this.pokerState) {
+      const st = this.pokerState;
+      if (st.phase === 'match_over' || st.phase === 'all_in_runout') return 0.96;
+      if (st.phase === 'hand_over') return 0.9;
+      const bb = Math.max(1, st.config.bigBlind);
+      const potRatio = Math.min(1, st.potChips / (bb * 20));
+      const streetBase =
+        st.street === 'preflop' ? 0.22 : st.street === 'flop' ? 0.40 : st.street === 'turn' ? 0.58 : 0.76;
+      heat = streetBase + potRatio * 0.28;
+      if (st.seats.some((s) => s.allIn && !s.folded)) heat = Math.max(heat, 0.92);
+    } else if (this.blackjackState) {
+      const st = this.blackjackState;
+      if (st.phase === 'betting') return 0.18;
+      if (st.phase === 'hand_over') return 0.88;
+      if (st.phase === 'dealer_peek' || st.phase === 'insurance_offer') return 0.86;
+      heat = 0.42;
+      if (st.humanHands.length > 1) heat = Math.max(heat, 0.74);
+      if (st.humanHands.some((h) => Boolean(h.doubleDownCardId))) heat = Math.max(heat, 0.80);
+      if (st.humanHands.some((h) => h.isNaturalBlackjack)) heat = Math.max(heat, 0.92);
     }
     return Math.round(Math.max(0, Math.min(1, heat)) * 100) / 100;
+  }
+
+  private computeTableHeatTier(): 0 | 1 | 2 | 3 {
+    const heat = this.computeCurrentTableHeat();
+    if (
+      heat >= 0.85 ||
+      this.sessionBlackjackWinStreak >= 3 ||
+      this.pokerState?.phase === 'all_in_runout'
+    ) {
+      return 3;
+    }
+    if (heat >= 0.65 || this.sessionBlackjackWinStreak >= 2) return 2;
+    if (heat >= 0.38) return 1;
+    return 0;
   }
 
   private emitGoFishBookMicroVictory(melds: readonly Meld[], victimId?: string): boolean {
@@ -4671,6 +5319,32 @@ export class MultiGameController {
           summary: ev.message,
         }));
     }
+    if (this.pokerState) {
+      return this.pokerState.history
+        .filter((ev) => ev.kind !== 'deal' && ev.kind !== 'ante')
+        .map((ev) => ({
+          seq: ev.seq,
+          actorId: ev.actorId,
+          actorName: ev.actorName,
+          kind: ev.kind,
+          cards: ev.cards ? ev.cards.map((c) => ({ ...c })) : undefined,
+          pointsDelta: ev.amountChips,
+          summary: ev.message,
+        }));
+    }
+    if (this.blackjackState) {
+      return this.blackjackState.history
+        .filter((ev) => ev.kind !== 'shoe_shuffle')
+        .map((ev) => ({
+          seq: ev.seq,
+          actorId: ev.actorId,
+          actorName: ev.actorName,
+          kind: ev.kind,
+          cards: ev.card ? [{ ...ev.card }] : undefined,
+          pointsDelta: ev.amountChips,
+          summary: ev.message,
+        }));
+    }
     return [];
   }
 
@@ -4854,6 +5528,61 @@ export class MultiGameController {
         handPoints: p.handPoints,
         hand: p.hand,
       }));
+    } else if (this.pokerState) {
+      const st = this.pokerState;
+      handNumber = st.handNumber;
+      const xray = st.postHandXRay;
+      const winners = xray?.winnerSeatIds ?? [];
+      if (winners.length === 1) {
+        winnerId = winners[0];
+        winnerName = st.seats.find((s) => s.id === winnerId)?.name ?? this.playerName;
+      } else if (winners.length > 1) {
+        winnerId = winners.includes('human') ? 'draw' : winners[0];
+        winnerName = winners.includes('human')
+          ? 'Split Pot'
+          : st.seats.find((s) => s.id === winners[0])?.name ?? 'Split Pot';
+      }
+      players = st.seats.map((s) => ({
+        id: s.id,
+        name: s.name,
+        isHuman: s.isHuman,
+        mascotId: s.mascotId,
+        score: s.stack,
+        hand: s.revealedAtShowdown || s.isHuman ? s.holeCards : [],
+      }));
+    } else if (this.blackjackState) {
+      const st = this.blackjackState;
+      handNumber = st.handNumber;
+      const net =
+        st.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+        st.humanInsuranceNetPayoutChips;
+      if (net > 0) {
+        winnerId = 'human';
+        winnerName = st.humanName;
+      } else if (net < 0) {
+        winnerId = 'dealer';
+        winnerName = 'House Dealer';
+      } else {
+        winnerId = 'draw';
+        winnerName = 'Push';
+      }
+      players = [
+        {
+          id: 'human',
+          name: st.humanName,
+          isHuman: true,
+          score: st.humanBankrollChips,
+          hand: st.humanHands.flatMap((h) => h.cards),
+        },
+        ...st.tablemates.map((tm) => ({
+          id: tm.seatId,
+          name: tm.name,
+          isHuman: false,
+          mascotId: tm.mascotId,
+          score: tm.bankrollChips,
+          hand: tm.hands.flatMap((h) => h.cards),
+        })),
+      ];
     }
 
     const startPct = Math.round((100 / Math.max(2, players.length)) * 10) / 10;
@@ -5037,6 +5766,12 @@ export class MultiGameController {
     if (this.oldMaidState) this.oldMaidState.players[0].name = clean;
     if (this.ginState) this.ginState.players[0].name = clean;
     if (this.heartsState) this.heartsState.players[0].name = clean;
+    if (this.pokerState && this.pokerState.seats[0]?.isHuman) {
+      this.pokerState.seats[0].name = clean;
+    }
+    if (this.blackjackState) {
+      this.blackjackState.humanName = clean;
+    }
   }
 
   public setBanterFrequency(freq: BanterFrequency): void {
@@ -5126,6 +5861,21 @@ export class MultiGameController {
       const st = this.crazyState;
       const minHand = Math.min(...st.players.map((p) => p.hand.length));
       return Math.min(1, Math.max(0, 1 - minHand / 7));
+    }
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const map: Record<string, number> = {
+        preflop: 0.2,
+        flop: 0.45,
+        turn: 0.7,
+        river: 0.9,
+        showdown: 1,
+      };
+      return map[st.street] ?? 0.25;
+    }
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      return Math.min(1, Math.max(0, (st.totalShoeCards - st.shoe.length) / Math.max(1, st.totalShoeCards)));
     }
     return undefined;
   }
@@ -5454,6 +6204,16 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.players[this.oldMaidState.activePlayerIndex]?.id;
     if (this.ginState) return this.ginState.players[this.ginState.activePlayerIndex]?.id;
     if (this.heartsState) return this.heartsState.players[this.heartsState.activePlayerIndex]?.id;
+    if (this.pokerState) {
+      if (this.pokerState.phase === 'all_in_runout') return 'dealer';
+      return this.pokerState.activeSeatIndex !== null
+        ? this.pokerState.seats[this.pokerState.activeSeatIndex]?.id
+        : undefined;
+    }
+    if (this.blackjackState) {
+      if (this.blackjackState.phase === 'dealer_peek') return 'dealer';
+      return this.blackjackState.activeActorId ?? undefined;
+    }
     return undefined;
   }
 
@@ -5570,6 +6330,22 @@ export class MultiGameController {
       return buildDecisionDramaSpec(tier, mascotId, 'oldmaid_pluck', jit);
     }
 
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const tier: CpuDecisionDramaTier =
+        st.phase === 'all_in_runout' || st.street === 'river' || st.potChips >= st.config.bigBlind * 10
+          ? 'big_decision'
+          : 'consider';
+      return buildDecisionDramaSpec(tier, mascotId, 'poker_betting', jit);
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const tier: CpuDecisionDramaTier =
+        st.phase === 'dealer_peek' || st.phase === 'insurance_offer' ? 'big_decision' : 'consider';
+      return buildDecisionDramaSpec(tier, mascotId, 'blackjack_turn', jit);
+    }
+
     return buildDecisionDramaSpec('consider', mascotId, 'default_turn', jit);
   }
 
@@ -5659,6 +6435,21 @@ export class MultiGameController {
       }
     }
 
+    if (this.pokerState) {
+      const human = this.pokerState.seats[0];
+      if (this.handPokerMonsterWon) m.pokerMonsterHand = true;
+      if (this.handPokerBluffWon) m.pokerBluffWon = true;
+      if (this.handPokerHeroCall) m.pokerHeroCall = true;
+      if (human) m.pokerBankrollAfter = human.stack;
+    }
+
+    if (this.blackjackState) {
+      if (this.handBlackjackNatural21) m.blackjackNatural21 = true;
+      if (this.handBlackjackDoubleWin) m.blackjackDoubleWin = true;
+      if (this.handBlackjackSplitSweep) m.blackjackSplitSweep = true;
+      m.blackjackBankrollAfter = this.blackjackState.humanBankrollChips;
+    }
+
     return m;
   }
 
@@ -5695,6 +6486,19 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.players[this.oldMaidState.activePlayerIndex]?.name;
     if (this.ginState) return this.ginState.players[this.ginState.activePlayerIndex]?.name;
     if (this.heartsState) return this.heartsState.players[this.heartsState.activePlayerIndex]?.name;
+    if (this.pokerState) {
+      if (this.pokerState.phase === 'all_in_runout') return 'Dealer';
+      return this.pokerState.activeSeatIndex !== null
+        ? this.pokerState.seats[this.pokerState.activeSeatIndex]?.name
+        : undefined;
+    }
+    if (this.blackjackState) {
+      if (this.blackjackState.phase === 'dealer_peek') return 'House Dealer';
+      const tm = this.blackjackState.tablemates.find(
+        (t) => t.seatId === this.blackjackState!.activeActorId,
+      );
+      return tm?.name ?? 'House Dealer';
+    }
     return undefined;
   }
 
@@ -5755,6 +6559,8 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.handNumber;
     if (this.ginState) return this.ginState.handNumber;
     if (this.heartsState) return this.heartsState.handNumber;
+    if (this.pokerState) return this.pokerState.handNumber;
+    if (this.blackjackState) return this.blackjackState.handNumber;
     return 1;
   }
 
@@ -5765,6 +6571,8 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.players[0]?.hand ?? [];
     if (this.ginState) return this.ginState.players[0]?.hand ?? [];
     if (this.heartsState) return this.heartsState.players[0]?.hand ?? [];
+    if (this.pokerState) return this.pokerState.seats[0]?.holeCards ?? [];
+    if (this.blackjackState) return this.blackjackState.humanHands.flatMap((h) => h.cards);
     return [];
   }
 
@@ -6697,6 +7505,35 @@ export class MultiGameController {
         ...humanChips,
       };
     }
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const human = st.seats[0];
+      if (!human) return undefined;
+      const handLabel =
+        !human.folded && human.holeCards.length === 2
+          ? this.computePokerBestHandLabel(human.holeCards, st.communityCards)
+          : human.folded
+            ? 'Folded'
+            : 'Seated';
+      return {
+        summaryLabel: `${human.name} • $${human.stack} • ${handLabel}`,
+        ...humanChips,
+      };
+    }
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const activeHand = st.humanHands[st.activeSplitIndex];
+      const betLabel =
+        st.phase === 'betting'
+          ? `Bet $${st.pendingBetChips}`
+          : activeHand
+            ? `Hand ${activeHand.isSoft ? `Soft ${activeHand.total}` : activeHand.total} • Bet $${activeHand.betChips}`
+            : `Bankroll $${st.humanBankrollChips}`;
+      return {
+        summaryLabel: `${st.humanName} • $${st.humanBankrollChips} • ${betLabel}`,
+        ...humanChips,
+      };
+    }
     return undefined;
   }
 
@@ -6898,6 +7735,9 @@ export class MultiGameController {
     if (this.activeRivalryArc && nowMs > this.activeRivalryArc.expiresAtMs) {
       this.activeRivalryArc = null;
     }
+    if (this.activeRivalAction && nowMs > this.activeRivalAction.expiresAtMs) {
+      this.activeRivalAction = null;
+    }
     if (this.lastCardLandedWatch && nowMs > this.lastCardLandedWatch.expiresAtMs) {
       this.lastCardLandedWatch = null;
     }
@@ -7067,7 +7907,24 @@ export class MultiGameController {
         ? { camaraderieReactions: this.activeCamaraderie.reactions.map((r) => ({ ...r })) }
         : {}),
       tableHeat: this.computeCurrentTableHeat(),
+      tableHeatTier: this.computeTableHeatTier(),
+      pokerStareDown: this.activePokerStareDown ? { ...this.activePokerStareDown } : null,
       rivalryArc: this.activeRivalryArc?.arc ? { ...this.activeRivalryArc.arc } : null,
+      rivalAction: this.activeRivalAction?.beat ? { ...this.activeRivalAction.beat } : null,
+      ...(this.lastChipTransferEvents.length > 0
+        ? { chipTransferEvents: this.lastChipTransferEvents.map((e) => ({ ...e })) }
+        : {}),
+      ...(this.lastStreetDealEvent
+        ? {
+            streetDealEvent: {
+              ...this.lastStreetDealEvent,
+              cards: this.lastStreetDealEvent.cards.map((c) => ({ ...c })),
+            },
+          }
+        : {}),
+      ...(this.lastBlackjackShoeDealCount > 0
+        ? { blackjackShoeDealCount: this.lastBlackjackShoeDealCount }
+        : {}),
     };
   }
 
@@ -8389,6 +9246,8 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.phase === 'hand_over' || this.oldMaidState.phase === 'match_over';
     if (this.ginState) return this.ginState.phase === 'hand_over' || this.ginState.phase === 'match_over';
     if (this.heartsState) return this.heartsState.phase === 'hand_over' || this.heartsState.phase === 'match_over';
+    if (this.pokerState) return this.pokerState.phase === 'hand_over' || this.pokerState.phase === 'match_over';
+    if (this.blackjackState) return this.blackjackState.phase === 'hand_over';
     return false;
   }
 
@@ -8399,6 +9258,8 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.phase === 'match_over';
     if (this.ginState) return this.ginState.phase === 'match_over';
     if (this.heartsState) return this.heartsState.phase === 'match_over';
+    if (this.pokerState) return this.pokerState.phase === 'match_over';
+    if (this.blackjackState) return false;
     return false;
   }
 
@@ -8431,6 +9292,29 @@ export class MultiGameController {
     if (this.heartsState) {
       return this.heartsState.phase === 'playing' && !this.heartsState.players[this.heartsState.activePlayerIndex].isHuman;
     }
+    if (this.pokerState) {
+      if (this.pokerState.phase === 'all_in_runout') {
+        // In interactive browser mode, pause right before the River card so Hero can swipe-peel "Sweat the River"!
+        const human = this.pokerState.seats[0];
+        const waitingForRiverSweat =
+          Boolean(this.config.interactiveTableMode) &&
+          this.pokerState.communityCards.length === 4 &&
+          Boolean(human && !human.folded && !human.eliminated);
+        return !waitingForRiverSweat;
+      }
+      return (
+        this.pokerState.phase === 'betting' &&
+        this.pokerState.activeSeatIndex !== null &&
+        !this.pokerState.seats[this.pokerState.activeSeatIndex]?.isHuman
+      );
+    }
+    if (this.blackjackState) {
+      if (this.pendingBlackjackDoubleReveal) return false;
+      const ph = this.blackjackState.phase;
+      if (ph === 'dealer_peek' || ph === 'tablemate_turn') return true;
+      if (ph === 'insurance_offer' && this.blackjackState.activeActorId !== 'human') return true;
+      return false;
+    }
     return false;
   }
 
@@ -8440,6 +9324,20 @@ export class MultiGameController {
     if (this.oldMaidState) return this.oldMaidState.players[this.oldMaidState.activePlayerIndex]?.mascotId;
     if (this.ginState) return this.ginState.players[this.ginState.activePlayerIndex]?.mascotId;
     if (this.heartsState) return this.heartsState.players[this.heartsState.activePlayerIndex]?.mascotId;
+    if (this.pokerState) {
+      if (this.pokerState.phase === 'betting' && this.pokerState.activeSeatIndex !== null) {
+        return this.pokerState.seats[this.pokerState.activeSeatIndex]?.mascotId;
+      }
+      return undefined;
+    }
+    if (this.blackjackState) {
+      if (this.blackjackState.phase === 'tablemate_turn' || this.blackjackState.phase === 'insurance_offer') {
+        return this.blackjackState.tablemates.find(
+          (t) => t.seatId === this.blackjackState!.activeActorId,
+        )?.mascotId;
+      }
+      return undefined;
+    }
     return undefined;
   }
 
@@ -9112,6 +10010,170 @@ export class MultiGameController {
       return structured;
     }
 
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const human = st.seats[0];
+      let structured: StructuredCoachHint;
+      if (!human || st.phase !== 'betting' || st.activeSeatIndex !== 0) {
+        structured = {
+          title: 'Hold’em Coach',
+          recommendedLabel: st.phase === 'all_in_runout' ? 'Watch Runout' : 'Wait for Action',
+          reason:
+            st.phase === 'all_in_runout'
+              ? 'All-in runout live — board cards are dealing out to showdown.'
+              : 'Wait for action to reach your seat.',
+        };
+      } else {
+        const legal = getPokerLegalActions(st, 0);
+        const odds = computePokerPotOddsAndOuts(
+          human.holeCards,
+          st.communityCards,
+          st.potChips,
+          legal.toCallChips,
+        );
+        const handLabel = this.computePokerBestHandLabel(human.holeCards, st.communityCards);
+        const isPreflop = st.communityCards.length === 0;
+        const isPocketPair =
+          human.holeCards.length === 2 && human.holeCards[0].rank === human.holeCards[1].rank;
+        const highRank = Math.max(human.holeCards[0]?.rank ?? 2, human.holeCards[1]?.rank ?? 2);
+        const suited =
+          human.holeCards.length === 2 && human.holeCards[0].suit === human.holeCards[1].suit;
+        const madeStrength = !isPreflop
+          ? evaluatePokerHand([...human.holeCards, ...st.communityCards]).category
+          : isPocketPair
+            ? 'one_pair'
+            : 'high_card';
+        const nextHitPct = odds.street === 'flop' ? odds.turnHitPct : odds.riverHitPct;
+
+        if (legal.canCheck) {
+          const strongSpot =
+            madeStrength === 'two_pair' ||
+            madeStrength === 'three_of_a_kind' ||
+            madeStrength === 'straight' ||
+            madeStrength === 'flush' ||
+            madeStrength === 'full_house' ||
+            madeStrength === 'four_of_a_kind' ||
+            madeStrength === 'straight_flush' ||
+            (isPreflop && (isPocketPair || (highRank >= 13 && suited)));
+          structured =
+            strongSpot && legal.canBet
+              ? {
+                  title: `Hold’em Coach • Value Spot (${handLabel})`,
+                  recommendedLabel: `Bet $${Math.min(legal.maxRaiseToChips, Math.max(legal.minRaiseToChips, Math.round(st.potChips * 0.5)))}`,
+                  reason: `You hold ${handLabel} — build the $${st.potChips} pot for value while charging draws.`,
+                }
+              : {
+                  title: `Hold’em Coach • Free Card (${handLabel})`,
+                  recommendedLabel: 'Check',
+                  reason:
+                    odds.totalOuts > 0
+                      ? `Free check with ${handLabel} and ${odds.totalOuts} live outs (~${Math.round(nextHitPct)}% next card).`
+                      : `Check free with ${handLabel} to control the $${st.potChips} pot.`,
+                };
+        } else {
+          const strongCall =
+            madeStrength !== 'high_card' ||
+            odds.totalOuts >= 8 ||
+            (isPreflop && (isPocketPair || highRank >= 12));
+          const goodOdds =
+            odds.isProfitableCall ||
+            odds.potOddsPct <= 24 ||
+            nextHitPct >= odds.potOddsPct ||
+            (isPreflop && legal.toCallChips <= st.config.bigBlind);
+          if (strongCall || goodOdds) {
+            structured = {
+              title: `Hold’em Coach • Pot Odds ${Math.round(odds.potOddsPct)}%`,
+              recommendedLabel: `Call $${legal.toCallChips}`,
+              reason:
+                odds.totalOuts > 0
+                  ? `${handLabel} with ${odds.totalOuts} outs (~${Math.round(nextHitPct)}% hit) vs ${Math.round(odds.potOddsPct)}% pot odds — profitable call.`
+                  : `${handLabel} holds enough equity to call $${legal.toCallChips} into $${st.potChips} (${Math.round(odds.potOddsPct)}% odds).`,
+            };
+          } else {
+            structured = {
+              title: `Hold’em Coach • Steep Price (${Math.round(odds.potOddsPct)}%)`,
+              recommendedLabel: 'Fold',
+              reason: `Calling $${legal.toCallChips} needs ${Math.round(odds.potOddsPct)}% equity — with ${handLabel} and ${odds.totalOuts} outs, a disciplined fold saves chips.`,
+            };
+          }
+        }
+      }
+      this.activeHintCaption = structured.reason;
+      this.activeStructuredHint = structured;
+      return structured;
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      let structured: StructuredCoachHint;
+      if (st.phase === 'betting') {
+        const canAfford = Math.floor(st.humanBankrollChips) >= st.config.minBet;
+        structured = canAfford
+          ? {
+              title: 'Blackjack Coach • Ready to Deal',
+              recommendedLabel: `Deal $${Math.max(st.config.minBet, st.pendingBetChips)}`,
+              reason: `Set your chip wager ($${st.config.minBet}–$${Math.min(st.config.maxBet, Math.floor(st.humanBankrollChips))}) and tap Deal.`,
+            }
+          : {
+              title: 'Blackjack Coach • Rebuy Needed',
+              recommendedLabel: 'Rebuy Chips',
+              reason: 'Your chip stack is below the table minimum — rebuy fresh chips to deal.',
+            };
+      } else if (st.phase === 'insurance_offer') {
+        structured = {
+          title: 'Blackjack Coach • Vegas Basic Strategy',
+          recommendedLabel: 'Decline Insurance',
+          reason:
+            'Basic Strategy always declines Insurance and Even Money — the side bet carries a ~7.4% house edge.',
+        };
+      } else if (st.phase === 'player_turn') {
+        const hand = st.humanHands[st.activeSplitIndex];
+        const upcard = st.dealerCards[0];
+        const legal = getBlackjackLegalActions(st, 'human');
+        if (hand && upcard) {
+          const rec = computeVegasBasicStrategyAction(
+            hand,
+            upcard.rank,
+            legal,
+            st.config.ruleSet,
+            st.config.allowDoubleAfterSplit,
+          );
+          const handDesc = `${hand.isSoft ? 'Soft' : 'Hard'} ${hand.total}`;
+          const upLabel = formatCardBadge(upcard);
+          const reasonByAction: Record<typeof rec, string> = {
+            HIT: `Basic Strategy hits ${handDesc} vs Dealer ${upLabel} to maximize long-term EV.`,
+            STAND: `Basic Strategy stands on ${handDesc} vs Dealer ${upLabel} — let the house take the bust risk.`,
+            DOUBLE: `Prime Vegas Double spot: ${handDesc} vs Dealer ${upLabel} earns maximum EV on 1 card.`,
+            SPLIT: `Basic Strategy splits this pair against Dealer ${upLabel} to play two higher-EV hands.`,
+            SURRENDER: `Late Surrender saves half your wager on tough ${handDesc} vs Dealer ${upLabel}.`,
+          };
+          structured = {
+            title: `Blackjack Coach • Vegas ${st.config.ruleSet.toUpperCase()}`,
+            recommendedLabel: rec,
+            reason: reasonByAction[rec],
+          };
+        } else {
+          structured = {
+            title: 'Blackjack Coach',
+            recommendedLabel: 'Stand',
+            reason: 'Play your active Blackjack hand.',
+          };
+        }
+      } else {
+        structured = {
+          title: 'Blackjack Coach',
+          recommendedLabel: st.phase === 'hand_over' ? 'Next Hand' : 'Watch Table',
+          reason:
+            st.phase === 'hand_over'
+              ? 'Hand settled — start the next hand when ready.'
+              : 'Wait for the tablemates and dealer to finish acting.',
+        };
+      }
+      this.activeHintCaption = structured.reason;
+      this.activeStructuredHint = structured;
+      return structured;
+    }
+
     return {
       title: 'Table Coach',
       recommendedLabel: 'Play Highlighted Move',
@@ -9249,6 +10311,126 @@ export class MultiGameController {
     } else if (this.heartsState) {
       this.clearHeartsUndoStack();
       this.heartsState = applyHeartsAction(this.heartsState, { type: 'START_NEXT_HAND' });
+    } else if (this.pokerState) {
+      // Tick Stare-Down orbit cooldown & 5-hand AI Tilt counters down cleanly between hands
+      if (this.sessionPokerStareDownCooldownHands > 0) {
+        this.sessionPokerStareDownCooldownHands = Math.max(
+          0,
+          this.sessionPokerStareDownCooldownHands - 1,
+        );
+      }
+      for (const [seatId, rem] of Array.from(this.sessionPokerTiltedHandsBySeat.entries())) {
+        if (rem <= 1) this.sessionPokerTiltedHandsBySeat.delete(seatId);
+        else this.sessionPokerTiltedHandsBySeat.set(seatId, rem - 1);
+      }
+
+      const st = this.pokerState;
+      const human = st.seats[0];
+      const pokerVariant = MultiGameController.resolvePokerVariant(this.config.variantId);
+      if (st.phase === 'match_over') {
+        const nextSeed =
+          st.config.seed !== undefined
+            ? ((st.config.seed ^ st.seedState ^ 0x504f4b52) >>> 0)
+            : undefined;
+        const resetSb = pokerVariant === 'turbo_blinds' ? 15 : st.config.smallBlind;
+        const resetBb = pokerVariant === 'turbo_blinds' ? 30 : st.config.bigBlind;
+        const resetAnte =
+          pokerVariant === 'turbo_blinds'
+            ? this.config.houseRules?.pokerAntes === false
+              ? 0
+              : 5
+            : st.config.ante;
+        this.sessionPokerBlindLevel = 1;
+        if (pokerVariant === 'turbo_blinds') {
+          this.sessionPokerStakeTierLabel = 'Turbo Sit-and-Go · Lv 1';
+        }
+        this.pokerState = createInitialPokerState(
+          {
+            playerCount: st.config.playerCount,
+            opponents: st.config.opponents,
+            difficulty: st.config.difficulty,
+            smallBlind: resetSb,
+            bigBlind: resetBb,
+            ante: resetAnte,
+            startingStack: st.config.startingStack,
+            pacePreset: this.broadcastPacePreset,
+            autoRunout: false,
+            seed: nextSeed,
+          },
+          this.playerName,
+        );
+      } else {
+        // Anti-softlock: if Human busted while 2+ rivals still hold chips, cleanly top up Human before next deal!
+        if (human && human.stack <= 0) {
+          const topUp = st.config.startingStack;
+          human.stack = topUp;
+          human.eliminated = false;
+          st.tableTotalChips += topUp;
+        }
+        const alive = st.seats.filter((s) => s.stack > 0);
+        if (alive.length < 2) {
+          const nextSeed =
+            st.config.seed !== undefined
+              ? ((st.config.seed ^ st.seedState ^ 0x504f4b53) >>> 0)
+              : undefined;
+          this.sessionPokerBlindLevel = 1;
+          this.pokerState = createInitialPokerState(
+            {
+              playerCount: st.config.playerCount,
+              opponents: st.config.opponents,
+              difficulty: st.config.difficulty,
+              smallBlind: st.config.smallBlind,
+              bigBlind: st.config.bigBlind,
+              ante: st.config.ante,
+              startingStack: st.config.startingStack,
+              pacePreset: this.broadcastPacePreset,
+              autoRunout: false,
+              seed: nextSeed,
+            },
+            this.playerName,
+          );
+        } else {
+          // Turbo Sit-and-Go: cleanly escalate blinds every 5 hands!
+          const nextHandNum = st.handNumber + 1;
+          if (pokerVariant === 'turbo_blinds') {
+            const ladder: ReadonlyArray<{ sb: number; bb: number; ante: number }> = [
+              { sb: 15, bb: 30, ante: 5 },
+              { sb: 25, bb: 50, ante: 10 },
+              { sb: 50, bb: 100, ante: 15 },
+              { sb: 100, bb: 200, ante: 25 },
+              { sb: 200, bb: 400, ante: 50 },
+            ];
+            const lvlIdx = Math.min(ladder.length - 1, Math.floor((nextHandNum - 1) / 5));
+            const rung = ladder[lvlIdx];
+            this.sessionPokerBlindLevel = lvlIdx + 1;
+            st.config.smallBlind = rung.sb;
+            st.config.bigBlind = rung.bb;
+            st.config.ante = this.config.houseRules?.pokerAntes === false ? 0 : rung.ante;
+            this.sessionPokerStakeTierLabel = `Turbo Sit-and-Go · Lv ${this.sessionPokerBlindLevel}`;
+          }
+          this.pokerState = applyPokerAction(st, { type: 'START_NEXT_HAND' });
+        }
+      }
+    } else if (this.blackjackState) {
+      if (this.pendingBlackjackDoubleReveal) {
+        this.blackjackState = this.pendingBlackjackDoubleReveal.postState;
+        this.pendingBlackjackDoubleReveal = null;
+      }
+      let nextBj = this.blackjackState;
+      if (nextBj.phase === 'hand_over') {
+        // Keep animal tablemates funded across long sessions so the table never goes silent!
+        for (const tm of nextBj.tablemates) {
+          if (tm.bankrollChips < nextBj.config.minBet) {
+            nextBj = applyBlackjackAction(nextBj, {
+              type: 'REBUY',
+              actorId: tm.seatId,
+              amountChips: nextBj.config.startingBankroll,
+            });
+          }
+        }
+        nextBj = applyBlackjackAction(nextBj, { type: 'START_NEXT_HAND' });
+      }
+      this.blackjackState = nextBj;
     }
     this.initialHandTableSnapshot = this.captureCurrentTableSnapshot();
     this.triggerOpeningWaveSpotlightIfAny();
@@ -12963,7 +14145,2557 @@ export class MultiGameController {
       }
     }
 
+    if (this.pokerState) {
+      const legal = getPokerLegalActions(this.pokerState, 0);
+      if (this.pokerState.phase === 'betting' && this.pokerState.activeSeatIndex === 0) {
+        if (legal.canCheck) return this.pokerCheck();
+        if (legal.canCall) return this.pokerCall();
+      }
+      return this.rejectTap('Wait for action to reach your seat!', { target: 'coin' });
+    }
+
+    if (this.blackjackState) {
+      if (this.blackjackState.phase === 'betting') {
+        return this.blackjackDeal();
+      }
+      if (this.blackjackState.phase === 'insurance_offer') {
+        return this.blackjackInsurance(false);
+      }
+      if (this.blackjackState.phase === 'player_turn') {
+        return this.blackjackStand();
+      }
+      return this.rejectTap('Wait for the Blackjack table to finish acting!', { target: 'coin' });
+    }
+
     return this.rejectTap('Table medallion is not active right now!', { target: 'coin' });
+  }
+
+  // ==========================================================================
+  // 6-MAX NO-LIMIT TEXAS HOLD'EM & CASINO BLACKJACK DEDICATED ACTIONS
+  // ==========================================================================
+
+  private setRivalActionBeat(
+    seatId: string,
+    compass: SeatCompass6Max,
+    actionKey: PokerRivalActionKey,
+    durationMs = 950,
+  ): RivalActionBeat {
+    const beat: RivalActionBeat = { seatId, compass, actionKey, durationMs };
+    this.activeRivalAction = {
+      beat,
+      expiresAtMs: Date.now() + Math.max(450, durationMs),
+    };
+    return beat;
+  }
+
+  private computePokerBestHandLabel(holeCards: readonly Card[], communityCards: readonly Card[]): string {
+    if (holeCards.length < 2) return 'No Cards';
+    if (communityCards.length >= 3) {
+      return evaluatePokerHand([...holeCards, ...communityCards]).categoryLabel;
+    }
+    const [a, b] = holeCards;
+    if (a.rank === b.rank) {
+      return `Pocket ${getRankPluralLabel(a.rank)}`;
+    }
+    const hi = a.rank >= b.rank ? a : b;
+    const lo = a.rank >= b.rank ? b : a;
+    return `${getRankShortLabel(hi.rank)}-${getRankShortLabel(lo.rank)}${a.suit === b.suit ? ' Suited' : ' High'}`;
+  }
+
+  private static computePokerChipTell(
+    mascotId: MascotId | undefined,
+    wasBluff: boolean,
+    isTilted: boolean,
+    isAllIn: boolean,
+    seed: number,
+  ): { sloppiness01: number; splashStyle: PokerChipSplashStyle } {
+    const hash01 = ((Math.imul(seed ^ 0x5f356495, 2654435761) >>> 0) % 1000) / 1000;
+    const isShark = mascotId === 'vesper' || mascotId === 'chameleon' || mascotId === 'peacock';
+    const isLaser = mascotId === 'bramwell' || mascotId === 'aldous';
+    const isSloppy = mascotId === 'barnaby' || mascotId === 'rocco';
+
+    let sloppiness = 0.28;
+    if (isSloppy) {
+      sloppiness = wasBluff ? 0.86 : isAllIn ? 0.72 : 0.48;
+    } else if (isLaser) {
+      sloppiness = wasBluff ? 0.30 : 0.08;
+    } else if (isShark) {
+      // Sharks occasionally invert/Hollywood their chip motion so players must earn real reads!
+      const reverseTell = hash01 < 0.42;
+      sloppiness = wasBluff ? (reverseTell ? 0.14 : 0.56) : reverseTell ? 0.44 : 0.16;
+    } else if (mascotId === 'clover') {
+      sloppiness = wasBluff ? 0.76 : 0.24;
+    } else {
+      sloppiness = wasBluff ? 0.66 : 0.22;
+    }
+    if (isTilted) {
+      sloppiness = Math.min(0.98, sloppiness + 0.22);
+    }
+    const clamped = Math.round(Math.max(0, Math.min(1, sloppiness)) * 100) / 100;
+    const splashStyle: PokerChipSplashStyle =
+      clamped >= 0.62 ? 'sloppy_bluff' : clamped <= 0.22 ? 'measured_value' : 'confident_snap';
+    return { sloppiness01: clamped, splashStyle };
+  }
+
+  private buildPokerStepDiffEvents(
+    prev: PokerState,
+    next: PokerState,
+  ): { chipTransfers: ChipTransferEvent[]; streetDeal: StreetDealEvent | null } {
+    const chipTransfers: ChipTransferEvent[] = [];
+    const newEvents = next.history.slice(prev.history.length);
+    for (const ev of newEvents) {
+      const seat = next.seats.find((s) => s.id === ev.actorId);
+      const amt = ev.amountChips ?? 0;
+      if (!seat || amt <= 0) continue;
+      if (
+        ev.kind === 'ante' ||
+        ev.kind === 'small_blind' ||
+        ev.kind === 'big_blind' ||
+        ev.kind === 'bet' ||
+        ev.kind === 'call' ||
+        ev.kind === 'raise' ||
+        ev.kind === 'all_in'
+      ) {
+        this.chipTransferSeq += 1;
+        const kind: ChipTransferKind =
+          ev.kind === 'small_blind' || ev.kind === 'big_blind' ? 'blind' : ev.kind;
+        let tellSloppiness01: number | undefined;
+        if (
+          !seat.isHuman &&
+          (ev.kind === 'bet' || ev.kind === 'raise' || ev.kind === 'all_in' || ev.kind === 'call')
+        ) {
+          const isTilted = (this.sessionPokerTiltedHandsBySeat.get(seat.id) ?? 0) > 0;
+          const tell = MultiGameController.computePokerChipTell(
+            seat.mascotId,
+            Boolean(ev.meta?.wasBluffIntent),
+            isTilted,
+            ev.kind === 'all_in',
+            next.handNumber * 31 + ev.seq * 17 + seat.seatIndex,
+          );
+          tellSloppiness01 = tell.sloppiness01;
+          this.pokerSeatChipSplashStyle.set(seat.id, tell.splashStyle);
+        }
+        chipTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: seat.compass,
+          toSeatOrPot: 'pot',
+          amountChips: amt,
+          kind,
+          ...(tellSloppiness01 !== undefined ? { tellSloppiness01 } : {}),
+        });
+      } else if (ev.kind === 'uncalled_refund') {
+        this.chipTransferSeq += 1;
+        chipTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: 'pot',
+          toSeatOrPot: seat.compass,
+          amountChips: amt,
+          kind: 'refund',
+        });
+      } else if (ev.kind === 'pot_award') {
+        this.chipTransferSeq += 1;
+        chipTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: 'pot',
+          toSeatOrPot: seat.compass,
+          amountChips: amt,
+          kind: 'pot_sweep',
+        });
+      }
+    }
+
+    // Live text-free Sunny (`clover`) tail-thump tell when he hits a postflop monster (Two Pair+)!
+    if (next.communityCards.length >= 3) {
+      for (const s of next.seats) {
+        if (s.mascotId === 'clover' && !s.folded && !s.eliminated && s.holeCards.length === 2) {
+          const ev = evaluatePokerHand([...s.holeCards, ...next.communityCards]);
+          if (ev.categoryIndex >= 2) {
+            this.pokerSeatTailThump.add(s.id);
+          } else {
+            this.pokerSeatTailThump.delete(s.id);
+          }
+        }
+      }
+    }
+
+    let streetDeal: StreetDealEvent | null = null;
+    if (next.communityCards.length > prev.communityCards.length) {
+      const prevLen = prev.communityCards.length;
+      const nextLen = next.communityCards.length;
+      if (prevLen === 0 && nextLen >= 3) {
+        this.streetDealSeq += 1;
+        streetDeal = {
+          seq: this.streetDealSeq,
+          street: 'flop',
+          cards: next.communityCards.slice(0, 3).map((c) => ({ ...c })),
+          burnedCount: 1,
+        };
+      } else if (prevLen < 4 && nextLen >= 4) {
+        this.streetDealSeq += 1;
+        streetDeal = {
+          seq: this.streetDealSeq,
+          street: 'turn',
+          cards: [{ ...next.communityCards[3] }],
+          burnedCount: 1,
+        };
+      } else if (prevLen < 5 && nextLen >= 5) {
+        this.streetDealSeq += 1;
+        streetDeal = {
+          seq: this.streetDealSeq,
+          street: 'river',
+          cards: [{ ...next.communityCards[4] }],
+          burnedCount: 1,
+        };
+      }
+    }
+
+    this.lastChipTransferEvents = chipTransfers;
+    this.lastStreetDealEvent = streetDeal;
+    return { chipTransfers, streetDeal };
+  }
+
+  private buildBlackjackStepDiffEvents(
+    prev: BlackjackState,
+    next: BlackjackState,
+  ): { chipTransfers: ChipTransferEvent[]; shoeDealCount: number } {
+    const chipTransfers: ChipTransferEvent[] = [];
+    const newEvents = next.history.slice(prev.history.length);
+    const compassOf = (actorId: string): SeatCompass6Max => {
+      if (actorId === 'human') return 'south';
+      return next.tablemates.find((t) => t.seatId === actorId)?.compass ?? 'north';
+    };
+
+    for (const ev of newEvents) {
+      const amt = ev.amountChips ?? 0;
+      if (ev.kind === 'deal' || ev.kind === 'double' || ev.kind === 'split') {
+        if (amt > 0) {
+          this.chipTransferSeq += 1;
+          chipTransfers.push({
+            id: `ct-${this.chipTransferSeq}`,
+            fromSeat: compassOf(ev.actorId),
+            toSeatOrPot: 'house',
+            amountChips: amt,
+            kind: 'bj_wager',
+          });
+        }
+      } else if (ev.kind === 'insurance' && amt > 0) {
+        this.chipTransferSeq += 1;
+        chipTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: compassOf(ev.actorId),
+          toSeatOrPot: 'house',
+          amountChips: amt,
+          kind: 'bj_insurance',
+        });
+      }
+    }
+
+    // Settlement transfers when hand completes (human + tablemates)
+    if (next.phase === 'hand_over' && prev.phase !== 'hand_over') {
+      const humanNet =
+        next.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+        next.humanInsuranceNetPayoutChips;
+      const hasNaturalBj = next.humanHands.some(
+        (h) => h.isNaturalBlackjack && h.outcome === 'blackjack',
+      );
+      this.blackjackPayoutSeq += 1;
+      const payoutRatio: '3:2' | '6:5' | '1:1' | 'push' | 'loss' = hasNaturalBj
+        ? next.config.payoutRatio
+        : humanNet > 0
+          ? '1:1'
+          : humanNet < 0
+            ? 'loss'
+            : 'push';
+      this.lastBlackjackPayoutEvent = {
+        seq: this.blackjackPayoutSeq,
+        handIndex: 0,
+        amount: Math.abs(humanNet),
+        isBlackjack3To2: hasNaturalBj && next.config.payoutRatio === '3:2',
+        seat: 'south',
+        ratio: payoutRatio,
+        netChips: humanNet,
+      };
+      if (humanNet > 0) {
+        this.chipTransferSeq += 1;
+        chipTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: 'house',
+          toSeatOrPot: 'south',
+          amountChips: humanNet,
+          kind: 'bj_payout',
+        });
+      } else if (humanNet < 0) {
+        this.chipTransferSeq += 1;
+        chipTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: 'south',
+          toSeatOrPot: 'house',
+          amountChips: Math.abs(humanNet),
+          kind: 'bj_loss',
+        });
+      }
+      for (const tm of next.tablemates) {
+        const tmNet =
+          tm.hands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+          tm.insuranceNetPayoutChips;
+        if (tmNet > 0) {
+          this.chipTransferSeq += 1;
+          chipTransfers.push({
+            id: `ct-${this.chipTransferSeq}`,
+            fromSeat: 'house',
+            toSeatOrPot: tm.compass,
+            amountChips: tmNet,
+            kind: 'bj_payout',
+          });
+        } else if (tmNet < 0) {
+          this.chipTransferSeq += 1;
+          chipTransfers.push({
+            id: `ct-${this.chipTransferSeq}`,
+            fromSeat: tm.compass,
+            toSeatOrPot: 'house',
+            amountChips: Math.abs(tmNet),
+            kind: 'bj_loss',
+          });
+        }
+      }
+    }
+
+    const shoeDealCount =
+      next.shoeNumber === prev.shoeNumber ? Math.max(0, prev.shoe.length - next.shoe.length) : 0;
+    this.lastChipTransferEvents = chipTransfers;
+    this.lastBlackjackShoeDealCount = shoeDealCount;
+    return { chipTransfers, shoeDealCount };
+  }
+
+  private buildPokerAllInEquityHud(
+    st: PokerState,
+    snapshot: PokerBroadcastSnapshot,
+  ): PokerAllInEquityHud | null {
+    // STRICT ZERO-PEEKING INVARIANT: never populate All-In equities unless legally tabled in `all_in_runout`!
+    if (st.phase !== 'all_in_runout' || !snapshot.allInRunout) {
+      return null;
+    }
+    const runout = snapshot.allInRunout;
+    const liveSeats = st.seats.filter((s) => !s.folded && !s.eliminated && s.holeCards.length === 2);
+    if (liveSeats.length < 2) return null;
+
+    const maxEquity = Math.max(...liveSeats.map((s) => runout.seatEquities[s.id] ?? 0));
+    const rows: PokerAllInEquityRow[] = liveSeats.map((s) => {
+      const equityPct = Math.round((runout.seatEquities[s.id] ?? 0) * 10) / 10;
+      const isFavorite = equityPct >= maxEquity - 0.1 && equityPct > 0;
+      const outCards = (runout.seatOuts[s.id] ?? []).map((c) => ({ ...c }));
+      const handLabel =
+        runout.seatCategories[s.id] ?? this.computePokerBestHandLabel(s.holeCards, st.communityCards);
+      return {
+        seatId: s.id,
+        name: s.name,
+        mascotId: s.mascotId,
+        compass: s.compass,
+        equityPct,
+        handLabel,
+        outCards,
+        outsSummary: formatPokerOutsSummary(outCards, isFavorite, equityPct),
+        isFavorite,
+      };
+    });
+
+    rows.sort((a, b) => b.equityPct - a.equityPct);
+    return {
+      street: runout.street,
+      exact: runout.exact,
+      boardsEvaluated: runout.boardsEvaluated,
+      rows,
+    };
+  }
+
+  private static formatPokerDetailedHandLabel(cards: readonly Card[]): string {
+    if (cards.length < 5) {
+      if (cards.length === 2) {
+        if (cards[0].rank === cards[1].rank) {
+          return `Pocket ${getRankShortLabel(cards[0].rank)}s`;
+        }
+        const hi = Math.max(cards[0].rank, cards[1].rank) as Rank;
+        return `High Card (${getRankShortLabel(hi)})`;
+      }
+      return 'Hand';
+    }
+    const ev = evaluatePokerHand(cards);
+    const best5Ids = new Set(getBestPokerFiveCardIds(cards));
+    const best5 = cards.filter((c) => best5Ids.has(c.id));
+    const sorted = [...best5].sort((a, b) => b.rank - a.rank);
+    const rankCounts = new Map<Rank, number>();
+    for (const c of sorted) {
+      rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+    }
+    const groups = Array.from(rankCounts.entries()).sort((a, b) =>
+      b[1] !== a[1] ? b[1] - a[1] : b[0] - a[0],
+    );
+    const r = (rank: Rank) => getRankShortLabel(rank);
+    switch (ev.category) {
+      case 'straight_flush': {
+        const isWheel =
+          sorted.some((c) => c.rank === 14) && sorted.some((c) => c.rank === 2);
+        if (!isWheel && sorted[0]?.rank === 14) return 'Royal Flush';
+        return `${isWheel ? '5' : r(sorted[0].rank)}-High Straight Flush`;
+      }
+      case 'four_of_a_kind':
+        return `Four ${r(groups[0][0])}s`;
+      case 'full_house':
+        return `Full House (${r(groups[0][0])}s full of ${r(groups[1][0])}s)`;
+      case 'flush': {
+        const top = sorted[0];
+        return top
+          ? `Flush (${r(top.rank)}${getSuitSymbol(top.suit)} high)`
+          : 'Flush';
+      }
+      case 'straight': {
+        const isWheel =
+          sorted.some((c) => c.rank === 14) && sorted.some((c) => c.rank === 2);
+        return `${isWheel ? '5' : r(sorted[0].rank)}-High Straight`;
+      }
+      case 'three_of_a_kind':
+        return `Three ${r(groups[0][0])}s`;
+      case 'two_pair':
+        return `Two Pair (${r(groups[0][0])}s & ${r(groups[1][0])}s)`;
+      case 'one_pair': {
+        const kicker = groups.find((g) => g[1] === 1)?.[0];
+        return kicker
+          ? `Pair of ${r(groups[0][0])}s (${r(kicker)} kicker)`
+          : `Pair of ${r(groups[0][0])}s`;
+      }
+      case 'high_card':
+      default:
+        return sorted[0] ? `High Card (${r(sorted[0].rank)})` : 'High Card';
+    }
+  }
+
+  private buildPokerLiveHandRankBadge(
+    st: PokerState,
+    snapshot: PokerBroadcastSnapshot,
+  ): PokerLiveHandRankBadge | null {
+    const human = st.seats[0];
+    if (!human || human.folded || human.eliminated || human.holeCards.length !== 2) {
+      return null;
+    }
+    const allHeroCards = [...human.holeCards, ...st.communityCards];
+    let madeLabel: string;
+    let kickerLabel: string | undefined;
+    let tier: PokerLiveHandRankBadge['tier'] = 'high';
+    let categoryKey = 'high_card';
+    let liveBestFiveCardIds: string[] = [];
+
+    if (st.communityCards.length >= 3) {
+      const ev = evaluatePokerHand(allHeroCards);
+      categoryKey = ev.category;
+      madeLabel = ev.categoryLabel;
+      liveBestFiveCardIds = getBestPokerFiveCardIds(allHeroCards);
+      const detailed = MultiGameController.formatPokerDetailedHandLabel(allHeroCards);
+      if (detailed !== madeLabel) {
+        const m = /\(([^)]+)\)/.exec(detailed);
+        if (m?.[1]) kickerLabel = m[1];
+      }
+      if (ev.categoryIndex >= 5) tier = 'monster';
+      else if (ev.categoryIndex >= 2) tier = 'strong';
+      else if (ev.categoryIndex === 1) tier = 'pair';
+      else tier = 'high';
+    } else {
+      const [c0, c1] = human.holeCards;
+      const hi = Math.max(c0.rank, c1.rank) as Rank;
+      const lo = Math.min(c0.rank, c1.rank) as Rank;
+      if (c0.rank === c1.rank) {
+        categoryKey = 'one_pair';
+        madeLabel = `Pocket ${getRankShortLabel(hi)}s`;
+        tier = hi >= 11 ? 'strong' : 'pair';
+      } else {
+        madeLabel = `${getRankShortLabel(hi)}-${getRankShortLabel(lo)}${c0.suit === c1.suit ? ' Suited' : ''}`;
+        tier = 'high';
+      }
+      liveBestFiveCardIds = [c0.id, c1.id];
+    }
+
+    const potOdds = snapshot.heroPotOdds;
+    const outsCount = st.communityCards.length >= 3 && st.communityCards.length < 5 ? (potOdds?.totalOuts ?? 0) : 0;
+    let drawLabel: string | undefined;
+    if (outsCount > 0 && potOdds) {
+      const parts = potOdds.categories
+        .filter((cat) => cat.cards.length >= 4)
+        .slice(0, 2)
+        .map((cat) => cat.label);
+      drawLabel =
+        parts.length > 0 ? `${parts.join(' + ')} · ${outsCount} outs` : `${outsCount} live outs`;
+    }
+
+    const catOrder: Record<string, number> = {
+      high_card: 0,
+      one_pair: 1,
+      two_pair: 2,
+      three_of_a_kind: 3,
+      straight: 4,
+      flush: 5,
+      full_house: 6,
+      four_of_a_kind: 7,
+      straight_flush: 8,
+    };
+    let justImproved = false;
+    if (
+      this.pokerLastHeroHandRankStreet !== null &&
+      this.pokerLastHeroHandRankStreet !== st.street &&
+      this.pokerLastHeroHandRankCategory !== null &&
+      (catOrder[categoryKey] ?? 0) > (catOrder[this.pokerLastHeroHandRankCategory] ?? 0)
+    ) {
+      justImproved = true;
+    }
+    this.pokerLastHeroHandRankCategory = categoryKey;
+    this.pokerLastHeroHandRankStreet = st.street;
+
+    return {
+      madeLabel,
+      label: madeLabel,
+      ...(kickerLabel ? { kickerLabel } : {}),
+      ...(drawLabel ? { drawLabel } : {}),
+      outsCount,
+      tier,
+      tone: tier,
+      justImproved,
+      liveBestFiveCardIds,
+    };
+  }
+
+  private static evaluateBlackjack21Plus3(
+    playerCards: readonly Card[],
+    dealerUpcard: Card,
+    wagerChips: number,
+  ): BlackjackSideBet21Plus3Result {
+    const cleanWager = Math.max(0, Math.floor(wagerChips));
+    if (cleanWager <= 0 || playerCards.length < 2) {
+      return {
+        wagerChips: 0,
+        outcome: 'lose',
+        label: 'No 21+3',
+        multiplier: 0,
+        netPayoutChips: 0,
+        winningCards: [],
+      };
+    }
+    const trio: Card[] = [{ ...playerCards[0] }, { ...playerCards[1] }, { ...dealerUpcard }];
+    const allSameSuit = trio[0].suit === trio[1].suit && trio[1].suit === trio[2].suit;
+    const allSameRank = trio[0].rank === trio[1].rank && trio[1].rank === trio[2].rank;
+    const ranks = trio.map((c) => c.rank).sort((a, b) => a - b);
+    const isWheelStraight = ranks[0] === 2 && ranks[1] === 3 && ranks[2] === 14;
+    const isNormalStraight = ranks[1] === ranks[0] + 1 && ranks[2] === ranks[1] + 1;
+    const isStraight = isWheelStraight || isNormalStraight;
+
+    if (allSameRank && allSameSuit) {
+      return {
+        wagerChips: cleanWager,
+        outcome: 'suited_trips',
+        label: '21+3 Suited Trips (100:1)!',
+        multiplier: 100,
+        netPayoutChips: cleanWager * 100,
+        winningCards: trio,
+      };
+    }
+    if (isStraight && allSameSuit) {
+      return {
+        wagerChips: cleanWager,
+        outcome: 'straight_flush',
+        label: '21+3 Straight Flush (40:1)!',
+        multiplier: 40,
+        netPayoutChips: cleanWager * 40,
+        winningCards: trio,
+      };
+    }
+    if (allSameRank) {
+      return {
+        wagerChips: cleanWager,
+        outcome: 'three_of_a_kind',
+        label: '21+3 Three of a Kind (30:1)!',
+        multiplier: 30,
+        netPayoutChips: cleanWager * 30,
+        winningCards: trio,
+      };
+    }
+    if (isStraight) {
+      return {
+        wagerChips: cleanWager,
+        outcome: 'straight',
+        label: '21+3 Straight (10:1)!',
+        multiplier: 10,
+        netPayoutChips: cleanWager * 10,
+        winningCards: trio,
+      };
+    }
+    if (allSameSuit) {
+      return {
+        wagerChips: cleanWager,
+        outcome: 'flush',
+        label: '21+3 Flush (5:1)!',
+        multiplier: 5,
+        netPayoutChips: cleanWager * 5,
+        winningCards: trio,
+      };
+    }
+    return {
+      wagerChips: cleanWager,
+      outcome: 'lose',
+      label: 'No 21+3 Match',
+      multiplier: 0,
+      netPayoutChips: -cleanWager,
+      winningCards: [],
+    };
+  }
+
+  private buildPokerShowdownRevealHud(st: PokerState): PokerShowdownRevealHud | null {
+    if (st.phase !== 'hand_over' && st.phase !== 'match_over') {
+      return null;
+    }
+    const xray = st.postHandXRay;
+    const winnerSeatIds = xray?.winnerSeatIds ? [...xray.winnerSeatIds] : [];
+    const winnerSet = new Set(winnerSeatIds);
+    const totalPot = xray?.totalPotChips ?? st.settledPotChips ?? st.potChips;
+    // IMPORTANT: Never filter out `s.eliminated` at Showdown — a seat that just busted out in an All-In
+    // showdown gets marked `eliminated = true` during settlement, yet MUST appear in Showdown reveals!
+    const showdownSeatIds = new Set((xray?.showdownRankings ?? []).map((r) => r.seatId));
+    const contenders = st.seats.filter(
+      (s) =>
+        !s.folded &&
+        s.holeCards.length === 2 &&
+        (showdownSeatIds.size > 0 ? showdownSeatIds.has(s.id) : !s.eliminated),
+    );
+
+    // Uncontested fold pot: nobody is forced to show hole cards (unless already revealed at showdown)
+    if (contenders.length <= 1 || !xray || xray.showdownRankings.length === 0) {
+      return {
+        winningCardIds: [],
+        winnerSeatIds,
+        potChips: totalPot,
+        winningHandLabel: 'Uncontested Pot',
+        revealedRivalHands: [],
+      };
+    }
+
+    // WSOP Aggressor-First Showdown Reveal Order:
+    // Last bet/raise/all-in aggressor on the final street shows FIRST; otherwise first active seat left of Dealer Button!
+    const wasAllInShowdown = st.history.some((ev) => ev.kind === 'all_in_table');
+    const contenderIds = new Set(contenders.map((s) => s.id));
+    const streetsOrder: readonly PokerState['street'][] = ['river', 'turn', 'flop', 'preflop'];
+    let firstShowSeatIdx = -1;
+    for (const str of streetsOrder) {
+      const lastAgg = [...st.history]
+        .reverse()
+        .find(
+          (ev) =>
+            ev.street === str &&
+            contenderIds.has(ev.actorId) &&
+            (ev.kind === 'bet' || ev.kind === 'raise' || ev.kind === 'all_in'),
+        );
+      if (lastAgg) {
+        firstShowSeatIdx = st.seats.findIndex((s) => s.id === lastAgg.actorId);
+        break;
+      }
+    }
+    if (firstShowSeatIdx < 0) {
+      const n = st.seats.length;
+      for (let off = 1; off <= n; off += 1) {
+        const idx = (st.dealerSeatIndex + off) % n;
+        if (contenderIds.has(st.seats[idx].id)) {
+          firstShowSeatIdx = idx;
+          break;
+        }
+      }
+    }
+
+    const orderedContenders: PokerState['seats'][number][] = [];
+    const n = st.seats.length;
+    for (let off = 0; off < n; off += 1) {
+      const seat = st.seats[(firstShowSeatIdx + off) % n];
+      if (contenderIds.has(seat.id)) orderedContenders.push(seat);
+    }
+
+    const rankBySeat = new Map(xray.showdownRankings.map((r) => [r.seatId, r]));
+    let bestShownScore = -1;
+    const revealedRivalHands: PokerShowdownRevealEntry[] = [];
+
+    orderedContenders.forEach((seat, idx) => {
+      const rankRow = rankBySeat.get(seat.id);
+      const score = rankRow?.score ?? evaluatePokerHand([...seat.holeCards, ...st.communityCards]).score;
+      const isWinner = winnerSet.has(seat.id) || seat.wonChipsThisHand > 0;
+      // WSOP Muck rule: Reveal #1 always shows; All-In showdown forces all cards face-up;
+      // subsequent non-winning hands beaten by an already-shown hand cleanly muck!
+      const mustShow =
+        idx === 0 ||
+        wasAllInShowdown ||
+        isWinner ||
+        seat.isHuman ||
+        score >= bestShownScore;
+      const mucked = !mustShow;
+      if (!mucked && score > bestShownScore) {
+        bestShownScore = score;
+      }
+      revealedRivalHands.push({
+        seatId: seat.id,
+        name: seat.name,
+        mascotId: seat.mascotId,
+        compass: seat.compass,
+        cards: mucked
+          ? null
+          : [{ ...seat.holeCards[0] }, { ...seat.holeCards[1] }],
+        handRankLabel: mucked
+          ? 'Mucked'
+          : rankRow?.categoryLabel ?? this.computePokerBestHandLabel(seat.holeCards, st.communityCards),
+        mucked,
+        isWinner,
+        wonChips: seat.wonChipsThisHand,
+        revealOrder: idx + 1,
+      });
+    });
+
+    const primaryWinner =
+      st.seats.find((s) => s.id === winnerSeatIds[0]) ??
+      orderedContenders.find((s) => winnerSet.has(s.id)) ??
+      orderedContenders[0];
+    const winningCardIds =
+      primaryWinner && st.communityCards.length >= 3
+        ? getBestPokerFiveCardIds([...primaryWinner.holeCards, ...st.communityCards])
+        : [];
+    const topRankRow = primaryWinner ? rankBySeat.get(primaryWinner.id) : xray.showdownRankings[0];
+    const detailedWinnerLabel =
+      primaryWinner && st.communityCards.length >= 3
+        ? MultiGameController.formatPokerDetailedHandLabel([
+            ...primaryWinner.holeCards,
+            ...st.communityCards,
+          ])
+        : topRankRow?.categoryLabel ?? 'Showdown';
+
+    // Best beaten non-folded Showdown hand ("what beat what" clarity for Flush / Two-Pair kicker ties!)
+    const runnerUpRank = xray.showdownRankings
+      .filter((r) => !winnerSet.has(r.seatId))
+      .sort((a, b) => b.score - a.score)[0];
+    const runnerUpSeat = runnerUpRank
+      ? st.seats.find((s) => s.id === runnerUpRank.seatId)
+      : undefined;
+    const runnerUpHandLabel =
+      runnerUpSeat && st.communityCards.length >= 3
+        ? MultiGameController.formatPokerDetailedHandLabel([
+            ...runnerUpSeat.holeCards,
+            ...st.communityCards,
+          ])
+        : runnerUpRank?.categoryLabel;
+    const whatBeatWhatSummary =
+      runnerUpHandLabel && winnerSeatIds.length === 1
+        ? `${detailedWinnerLabel} beats ${runnerUpHandLabel}`
+        : undefined;
+
+    return {
+      winningCardIds,
+      winnerSeatIds,
+      potChips: totalPot,
+      winningHandLabel: topRankRow?.categoryLabel ?? 'Showdown',
+      ...(runnerUpHandLabel ? { runnerUpHandLabel } : {}),
+      ...(whatBeatWhatSummary ? { whatBeatWhatSummary } : {}),
+      rivalReadNote: this.pokerDossierUnlockNote ? { ...this.pokerDossierUnlockNote } : null,
+      revealedRivalHands,
+    };
+  }
+
+  private syncPokerPostHandEffects(
+    prevState: PokerState,
+    nextState: PokerState,
+    audioEvents: AudioEventId[],
+  ): void {
+    const isNowOver = nextState.phase === 'hand_over' || nextState.phase === 'match_over';
+    const wasOver = prevState.phase === 'hand_over' || prevState.phase === 'match_over';
+    if (!isNowOver || wasOver) return;
+
+    audioEvents.push('chip_pot_sweep');
+    const xray = nextState.postHandXRay;
+    const humanWon = Boolean(xray?.winnerSeatIds.includes('human'));
+
+    // Evaluate Hold'em Collector Trophy milestones (monster hand / stone bluff / hero call)
+    if (xray && humanWon) {
+      const humanRank = xray.showdownRankings.find((r) => r.seatId === 'human');
+      if (
+        humanRank &&
+        (humanRank.category === 'full_house' ||
+          humanRank.category === 'four_of_a_kind' ||
+          humanRank.category === 'straight_flush')
+      ) {
+        this.handPokerMonsterWon = true;
+      }
+      // Stone bluff: won pot with zero showdown rankings (all rivals folded) after raising/betting on turn/river with <= high_card
+      if (xray.showdownRankings.length === 0) {
+        const humanLateAgg = [...nextState.history]
+          .reverse()
+          .find(
+            (ev) =>
+              ev.actorId === 'human' &&
+              (ev.street === 'turn' || ev.street === 'river') &&
+              (ev.kind === 'bet' || ev.kind === 'raise' || ev.kind === 'all_in'),
+          );
+        if (
+          humanLateAgg &&
+          (!humanLateAgg.meta?.handCategoryAtAction ||
+            humanLateAgg.meta.handCategoryAtAction === 'high_card')
+        ) {
+          this.handPokerBluffWon = true;
+        }
+      }
+      // Hero call: called a river bet/raise/all-in and won at showdown
+      if (xray.showdownRankings.length >= 2) {
+        const humanRiverCall = nextState.history.some(
+          (ev) =>
+            ev.actorId === 'human' &&
+            ev.street === 'river' &&
+            (ev.kind === 'call' || ev.kind === 'all_in') &&
+            (ev.meta?.toCallBeforeAction ?? 0) > 0,
+        );
+        if (humanRiverCall) {
+          this.handPokerHeroCall = true;
+        }
+      }
+    }
+
+    // Fire species-voiced 160-line Bluff / Cooler / Hero-Call / Slowplay Confession + 6-Max Camaraderie & Rivalry Arcs!
+    const confession = xray?.bluffConfessions[0];
+    if (confession) {
+      const triggerByKind: Record<typeof confession.kind, BanterTrigger> = {
+        river_bluff: 'poker_bluff_reveal',
+        hero_call: 'poker_hero_call',
+        cooler: 'poker_cooler_clash',
+        slowplay_trap: 'poker_slow_roll',
+      };
+      const speakerSeat = nextState.seats.find((s) => s.id === confession.seatId);
+      const speakerCompass = speakerSeat
+        ? resolveSeatCompass(speakerSeat.seatIndex, nextState.seats.length as 2 | 3 | 4 | 5 | 6)
+        : 'north';
+      this.emitTableBanter(
+        {
+          trigger: triggerByKind[confession.kind],
+          speakerId: confession.seatId,
+          speakerMascot: confession.mascotId,
+          targetPlayerId: 'human',
+          targetName: this.playerName,
+          overrideHeadline: confession.line,
+        },
+        true,
+        confession.fooledHuman ? 'confident_lean' : 'caught_groan',
+      );
+      if (confession.kind === 'river_bluff' || confession.kind === 'hero_call') {
+        this.sessionPokerBluffCatches += 1;
+        if (!confession.fooledHuman && confession.seatId !== 'human') {
+          this.sessionPokerCaughtBluffsBySeat.set(
+            confession.seatId,
+            (this.sessionPokerCaughtBluffsBySeat.get(confession.seatId) ?? 0) + 1,
+          );
+          // Getting caught red-handed on a bluff tilts reactive rivals for 3 hands!
+          this.sessionPokerTiltedHandsBySeat.set(confession.seatId, 3);
+        }
+        this.emitCamaraderieBeat('poker_bluff_caught', {
+          winnerId: humanWon ? 'human' : confession.seatId,
+          victimId: humanWon ? confession.seatId : 'human',
+          durationMs: 1550,
+        });
+        this.setActiveRivalryArc(
+          {
+            kind: 'poker_bluff_feud',
+            actorId: confession.seatId,
+            targetId: 'human',
+            count: this.sessionPokerBluffCatches,
+            label:
+              confession.kind === 'hero_call'
+                ? `Hero Call vs ${shortPartnerName(confession.actorName)}!`
+                : `Bluff Feud: ${shortPartnerName(confession.actorName)}`,
+          },
+          2800,
+        );
+        this.pushDirectorBeat({
+          kind: 'poker_bluff_caught',
+          phase: 'post_reveal',
+          actorId: confession.seatId,
+          actorCompass: speakerCompass,
+          mascotId: confession.mascotId,
+          intensity: 'dramatic',
+          label: confession.kind === 'hero_call' ? 'HERO CALL!' : 'BLUFF EXPOSED!',
+        });
+      } else if (confession.kind === 'cooler') {
+        this.emitCamaraderieBeat('poker_cooler_showdown', {
+          winnerId: xray?.winnerSeatIds[0],
+          durationMs: 1550,
+        });
+      }
+    }
+
+    // Verify post-hand Stare-Down read & persist into SaveState.rivalReadDossier (zero cheat leak mid-hand!)
+    if (this.pendingPokerStareDownRead) {
+      const read = this.pendingPokerStareDownRead;
+      const targetSeat = nextState.seats.find((s) => s.id === read.seatId);
+      const targetShown = Boolean(
+        xray?.showdownRankings.some((r) => r.seatId === read.seatId) ||
+          targetSeat?.revealedAtShowdown,
+      );
+      if (targetSeat && targetShown) {
+        const readAccurate =
+          (read.targetHadWeakHand && (read.humanDecision === 'call' || read.humanDecision === 'raise' || humanWon)) ||
+          (!read.targetHadWeakHand && read.humanDecision === 'fold');
+        if (readAccurate) {
+          const summary =
+            read.tellType === 'hollywood_reverse_tell'
+              ? `${shortPartnerName(read.speakerName)} can Hollywood reverse-tell on big bets.`
+              : read.targetHadWeakHand
+                ? `${shortPartnerName(read.speakerName)} leaks ${read.tellType.replace(/_/g, ' ')} when bluffing.`
+                : `${shortPartnerName(read.speakerName)} locks ${read.tellType.replace(/_/g, ' ')} with real value.`;
+          let verifiedCount = 1;
+          try {
+            const rec = recordRivalReadDossierEntry(read.mascotId, {
+              tellType: read.tellType,
+              summary,
+            });
+            verifiedCount = rec.entry.verifiedCount;
+          } catch {
+            // Safe SSR/Node fallback if storage unavailable
+          }
+          if (read.targetHadWeakHand && humanWon) {
+            this.sessionPokerCaughtBluffsBySeat.set(
+              read.seatId,
+              (this.sessionPokerCaughtBluffsBySeat.get(read.seatId) ?? 0) + 1,
+            );
+          }
+          this.pokerDossierUnlockNote = {
+            mascotId: read.mascotId,
+            speakerName: read.speakerName,
+            tellType: read.tellType,
+            note: summary,
+            verifiedCount,
+          };
+        }
+      }
+      this.pendingPokerStareDownRead = null;
+    }
+
+    // Cross-rival Knockout celebration banter when a seat busts out of the table!
+    const newlyBusted = nextState.seats.find(
+      (s, i) => !s.isHuman && s.stack === 0 && (prevState.seats[i]?.stack ?? 0) > 0,
+    );
+    if (newlyBusted && !confession) {
+      const commentator = nextState.seats.find(
+        (s) => !s.isHuman && s.id !== newlyBusted.id && s.stack > 0 && s.mascotId,
+      );
+      if (commentator?.mascotId) {
+        this.emitTableBanter(
+          {
+            trigger: 'poker_all_in_sweat',
+            speakerId: commentator.id,
+            speakerMascot: commentator.mascotId,
+            targetPlayerId: newlyBusted.id,
+            targetName: newlyBusted.name,
+            overrideHeadline: buildPokerTiltCallbackQuip(
+              commentator.mascotId,
+              newlyBusted.name,
+              'knockout_celebrate',
+            ),
+          },
+          true,
+          'celebrate_nod',
+        );
+      }
+    }
+
+    // Chip-Leader Bounty rivalry arc when any seat crosses 1.6x starting stack
+    const chipLeader = [...nextState.seats].sort((a, b) => b.stack - a.stack)[0];
+    if (
+      !confession &&
+      chipLeader &&
+      chipLeader.stack >= nextState.config.startingStack * 1.6 &&
+      nextState.handNumber >= 2
+    ) {
+      this.setActiveRivalryArc(
+        {
+          kind: 'poker_chip_leader_bounty',
+          actorId: chipLeader.id,
+          count: chipLeader.handsWon,
+          label: `Chip Leader: ${shortPartnerName(chipLeader.name)} ($${chipLeader.stack})`,
+        },
+        2400,
+      );
+    }
+  }
+
+  private executeHumanPokerAction(
+    action:
+      | { type: 'FOLD'; actorId: string }
+      | { type: 'CHECK'; actorId: string }
+      | { type: 'CALL'; actorId: string }
+      | { type: 'BET'; actorId: string; amount: number }
+      | { type: 'RAISE'; actorId: string; raiseTo: number }
+      | { type: 'ALL_IN'; actorId: string },
+  ): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const inactive = this.rejectIfInactiveTurn({ target: 'poker' });
+    if (inactive === null) return null;
+
+    const prev = this.pokerState;
+    if (prev.phase !== 'betting' || prev.activeSeatIndex !== 0) {
+      return this.rejectTap('Wait for Hold’em action to reach your seat!', { target: 'poker' });
+    }
+
+    const next = applyPokerAction(prev, action);
+    if (next.lastRejection) {
+      return this.rejectTap(next.lastRejection.reason, { target: 'poker' });
+    }
+
+    const wasRoundOver = this.isRoundOrMatchOver();
+    this.clearHint();
+    this.clearRejection();
+    if (this.pendingPokerStareDownRead) {
+      this.pendingPokerStareDownRead.humanDecision =
+        action.type === 'FOLD'
+          ? 'fold'
+          : action.type === 'CALL'
+            ? 'call'
+            : action.type === 'BET' || action.type === 'RAISE' || action.type === 'ALL_IN'
+              ? 'raise'
+              : null;
+    }
+    this.activePokerStareDown = null;
+    this.pokerState = next;
+    const { chipTransfers, streetDeal } = this.buildPokerStepDiffEvents(prev, next);
+
+    const audioEvents: AudioEventId[] = [];
+    if (action.type === 'FOLD') audioEvents.push('poker_muck_fold');
+    else if (action.type === 'CHECK') audioEvents.push('poker_check_tap');
+    else if (action.type === 'ALL_IN') audioEvents.push('chip_all_in_shove');
+    else if (action.type === 'BET' || action.type === 'RAISE') audioEvents.push('chip_stack_push');
+    else audioEvents.push('chip_bet_single');
+
+    const newEv = next.history[next.history.length - 1];
+    if (newEv) {
+      this.recordHandBroadcastBeat({
+        turn: next.history.length,
+        actorId: 'human',
+        actorName: this.playerName,
+        kind: newEv.kind,
+        pointsDelta: newEv.amountChips,
+        summary: newEv.message,
+      });
+    }
+
+    if (action.type === 'ALL_IN' || next.phase === 'all_in_runout') {
+      this.emitCamaraderieBeat('poker_all_in', {
+        winnerId: 'human',
+        durationMs: 1550,
+      });
+      this.setActiveRivalryArc(
+        {
+          kind: 'poker_all_in_clash',
+          actorId: 'human',
+          count: 1,
+          label: `ALL-IN CLASH • Pot $${next.potChips}`,
+        },
+        2600,
+      );
+    } else if (
+      (action.type === 'RAISE' && next.streetRaiseCount >= 2) ||
+      ((action.type === 'BET' || action.type === 'RAISE') &&
+        (newEv?.amountChips ?? 0) >= next.config.bigBlind * 4)
+    ) {
+      this.emitCamaraderieBeat('poker_big_raise', {
+        actorId: 'human',
+        durationMs: 1350,
+      });
+      const prevAgg = prev.lastFullRaiseSeatId
+        ? prev.seats.find((s) => s.id === prev.lastFullRaiseSeatId && !s.isHuman)
+        : undefined;
+      if (prevAgg) {
+        const pairKey = `human:${prevAgg.id}`;
+        const cnt = (this.sessionPokerThreeBetPairs.get(pairKey) ?? 0) + 1;
+        this.sessionPokerThreeBetPairs.set(pairKey, cnt);
+        this.setActiveRivalryArc(
+          {
+            kind: 'poker_three_bet_war',
+            actorId: 'human',
+            targetId: prevAgg.id,
+            count: cnt,
+            label: `3-Bet Feud vs ${shortPartnerName(prevAgg.name)}`,
+          },
+          2500,
+        );
+      }
+    }
+
+    if (next.phase === 'all_in_runout') {
+      this.pushDirectorBeat({
+        kind: 'poker_all_in_runout',
+        phase: 'pre_reveal',
+        actorId: 'human',
+        actorCompass: 'south',
+        intensity: 'dramatic',
+        label: 'ALL-IN RUNOUT!',
+      });
+      const liveRival = next.seats.find((s) => !s.isHuman && !s.folded && !s.eliminated && s.mascotId);
+      if (liveRival?.mascotId) {
+        this.emitTableBanter(
+          {
+            trigger: 'poker_all_in_sweat',
+            speakerId: liveRival.id,
+            speakerMascot: liveRival.mascotId,
+            targetPlayerId: 'human',
+            targetName: this.playerName,
+          },
+          true,
+          'nervous_watch',
+        );
+      }
+    } else if (next.street === 'river' && prev.street !== 'river') {
+      this.pushDirectorBeat({
+        kind: 'poker_river_sweat',
+        phase: 'pre_reveal',
+        actorId: 'human',
+        actorCompass: 'south',
+        intensity: 'normal',
+        label: 'RIVER CARD',
+      });
+    }
+
+    this.syncPokerPostHandEffects(prev, next, audioEvents);
+    this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+
+    return {
+      audioEvents: this.drainBanterChimes(audioEvents),
+      directorBeats: this.drainDirectorBeats(),
+      ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+      ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
+      recommendedPostHumanSettleMs: this.getPostHumanLaydownSettleMs(),
+      recommendedDwellMs: next.phase === 'all_in_runout' ? 1150 : 620,
+    };
+  }
+
+  public pokerFold(forceAllowFreeFold = false): StepExecutionResult | null {
+    if (this.pokerState && !forceAllowFreeFold) {
+      const legal = getPokerLegalActions(this.pokerState, 0);
+      if (
+        this.pokerState.phase === 'betting' &&
+        this.pokerState.activeSeatIndex === 0 &&
+        legal.canCheck &&
+        legal.toCallChips === 0
+      ) {
+        return this.rejectTap('Check is free — no need to fold!', { target: 'poker' });
+      }
+    }
+    return this.executeHumanPokerAction({ type: 'FOLD', actorId: 'human' });
+  }
+
+  public pokerCheck(): StepExecutionResult | null {
+    return this.executeHumanPokerAction({ type: 'CHECK', actorId: 'human' });
+  }
+
+  public pokerCall(): StepExecutionResult | null {
+    return this.executeHumanPokerAction({ type: 'CALL', actorId: 'human' });
+  }
+
+  public pokerBetOrRaise(amountChips: number): StepExecutionResult | null {
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const cleanAmount = Math.floor(Number.isFinite(amountChips) ? amountChips : 0);
+    const legal = getPokerLegalActions(this.pokerState, 0);
+    if (cleanAmount >= legal.maxRaiseToChips && legal.canAllIn) {
+      return this.executeHumanPokerAction({ type: 'ALL_IN', actorId: 'human' });
+    }
+    if (this.pokerState.currentBet === 0) {
+      return this.executeHumanPokerAction({ type: 'BET', actorId: 'human', amount: cleanAmount });
+    }
+    return this.executeHumanPokerAction({ type: 'RAISE', actorId: 'human', raiseTo: cleanAmount });
+  }
+
+  public pokerAllIn(): StepExecutionResult | null {
+    return this.executeHumanPokerAction({ type: 'ALL_IN', actorId: 'human' });
+  }
+
+  public pokerSetHolePeek(progress01: number): StepExecutionResult | null {
+    if (!this.pokerState) return null;
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(progress01) ? progress01 : 0));
+    const prev = this.pokerHoleSqueeze;
+    this.pokerHoleSqueeze = clamped;
+    const audioEvents: AudioEventId[] = prev < 0.15 && clamped >= 0.15 ? ['poker_hole_squeeze'] : [];
+    return {
+      audioEvents,
+      isPassiveDuringCpuTurn: true,
+    };
+  }
+
+  public pokerRebuy(amountChips?: number): StepExecutionResult | null {
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const st = this.pokerState;
+    if (st.phase !== 'hand_over' && st.phase !== 'match_over') {
+      return this.rejectTap('Rebuys are available between hands!', { target: 'poker' });
+    }
+    const human = st.seats[0];
+    if (!human) return null;
+    const rawAmt =
+      amountChips !== undefined && Number.isFinite(amountChips)
+        ? Math.floor(amountChips)
+        : st.config.startingStack;
+    const amount = Math.max(st.config.bigBlind * 5, rawAmt);
+    const next = structuredClone(st);
+    next.seats[0].stack += amount;
+    next.seats[0].eliminated = false;
+    next.tableTotalChips += amount;
+    const aliveCount = next.seats.filter((s) => s.stack > 0).length;
+    if (next.phase === 'match_over' && aliveCount >= 2) {
+      next.phase = 'hand_over';
+    }
+    next.headline = `Rebought $${amount}`;
+    next.detail = `Stack: $${next.seats[0].stack} — deal next hand!`;
+    this.pokerState = next;
+    this.clearRejection();
+    return {
+      audioEvents: ['chip_stack_push'],
+    };
+  }
+
+  private getEligiblePokerStareDownSeatIds(st: PokerState): string[] {
+    if (
+      st.phase !== 'betting' ||
+      st.activeSeatIndex !== 0 ||
+      this.pokerStareDownUsedThisHand ||
+      this.sessionPokerStareDownCooldownHands > 0
+    ) {
+      return [];
+    }
+    const human = st.seats[0];
+    if (!human || human.folded || human.eliminated) return [];
+    const legal = getPokerLegalActions(st, 0);
+    const bb = Math.max(1, st.config.bigBlind);
+    const effStack = Math.max(bb, human.stack + human.totalCommitted);
+    const bigPotOrLatePressure =
+      legal.toCallChips >= bb * 3 ||
+      st.potChips >= effStack * 0.3 ||
+      ((st.street === 'turn' || st.street === 'river') && legal.toCallChips > 0);
+    const ids: string[] = [];
+    for (const s of st.seats.slice(1)) {
+      if (s.folded || s.eliminated || !s.mascotId) continue;
+      const madePressureBet =
+        s.allIn ||
+        (s.streetBet > 0 &&
+          s.streetBet >= st.currentBet &&
+          (bigPotOrLatePressure || s.streetBet >= bb * 3));
+      if (madePressureBet) {
+        ids.push(s.id);
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * Home Run #1: 1-per-orbit Casino Royale Stare-Down read on a big-pot betting rival.
+   * Strictly fair & zero cheat leaks: sharks (`vesper`, `chameleon`, `peacock`) can reverse-tell!
+   */
+  public pokerStareDown(seatId: string): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const st = this.pokerState;
+    const eligible = this.getEligiblePokerStareDownSeatIds(st);
+    if (!eligible.includes(seatId)) {
+      return this.rejectTap(
+        this.pokerStareDownUsedThisHand || this.sessionPokerStareDownCooldownHands > 0
+          ? 'Stare-Down recharges next orbit!'
+          : 'Save Stare-Down for a big bet or All-In!',
+        { target: seatId },
+      );
+    }
+    const target = st.seats.find((s) => s.id === seatId);
+    if (!target || !target.mascotId) return null;
+
+    // Privately classify rival's true hand strength to generate authentic personality-weighted physical tell (NEVER exposed!)
+    let targetHadWeakHand = false;
+    let targetHadStrongHand = false;
+    if (st.communityCards.length >= 3 && target.holeCards.length === 2) {
+      const ev = evaluatePokerHand([...target.holeCards, ...st.communityCards]);
+      targetHadWeakHand = ev.categoryIndex === 0;
+      targetHadStrongHand = ev.categoryIndex >= 2;
+    } else if (target.holeCards.length === 2) {
+      const [c0, c1] = target.holeCards;
+      const hi = Math.max(c0.rank, c1.rank);
+      const pair = c0.rank === c1.rank;
+      targetHadWeakHand = !pair && hi <= 10;
+      targetHadStrongHand = pair && hi >= 10 || (hi === 14 && Math.min(c0.rank, c1.rank) >= 12);
+    }
+
+    const roll =
+      (((Math.imul(st.seedState ^ (st.handNumber * 97 + target.seatIndex * 13), 2654435761) >>> 0) %
+        1000) /
+        1000);
+    const isShark =
+      target.mascotId === 'vesper' ||
+      target.mascotId === 'chameleon' ||
+      target.mascotId === 'peacock';
+    let tellType: PokerStareDownTellType;
+    let audioTellKind: PokerStareDownAudioTellKind;
+
+    if (isShark && roll < 0.42) {
+      tellType = 'hollywood_reverse_tell';
+      audioTellKind = targetHadWeakHand ? 'calm_monster' : 'neutral';
+    } else if (target.mascotId === 'bramwell' && roll < 0.55) {
+      tellType = 'calm_lock';
+      audioTellKind = targetHadStrongHand ? 'calm_monster' : 'neutral';
+    } else if (targetHadWeakHand) {
+      tellType = roll < 0.35 ? 'double_blink' : roll < 0.7 ? 'nervous_avert' : 'card_fidget';
+      audioTellKind = 'nervous_bluff';
+    } else if (targetHadStrongHand) {
+      tellType =
+        target.mascotId === 'clover' || target.mascotId === 'barnaby' || roll < 0.5
+          ? 'smug_slip'
+          : 'calm_lock';
+      audioTellKind = 'calm_monster';
+    } else {
+      tellType = roll < 0.5 ? 'calm_lock' : 'card_fidget';
+      audioTellKind = 'neutral';
+    }
+
+    this.pokerStareDownSeq += 1;
+    this.pokerStareDownUsedThisHand = true;
+    const aliveCount = st.seats.filter((s) => !s.eliminated).length;
+    this.sessionPokerStareDownCooldownHands = Math.max(2, aliveCount - 1);
+
+    const captionHint = buildPokerStareDownObservation(target.mascotId, tellType);
+    const result: PokerStareDownResult = {
+      seq: this.pokerStareDownSeq,
+      targetSeatId: target.id,
+      targetName: target.name,
+      targetMascotId: target.mascotId,
+      targetCompass: target.compass,
+      tellType,
+      audioTellKind,
+      captionHint,
+      durationMs: 1850,
+    };
+    this.activePokerStareDown = result;
+    this.pendingPokerStareDownRead = {
+      seatId: target.id,
+      mascotId: target.mascotId,
+      speakerName: target.name,
+      tellType,
+      targetHadWeakHand,
+      humanDecision: null,
+    };
+
+    this.pushDirectorBeat({
+      kind: 'poker_stare_down',
+      phase: 'pre_reveal',
+      actorId: target.id,
+      actorCompass: resolveSeatCompass(target.seatIndex, st.seats.length as 2 | 3 | 4 | 5 | 6),
+      mascotId: target.mascotId,
+      intensity: 'dramatic',
+      label: captionHint,
+    });
+    this.triggerPartnerReaction(
+      target.id,
+      tellType === 'nervous_avert' || tellType === 'double_blink'
+        ? 'nervous_watch'
+        : tellType === 'smug_slip'
+          ? 'confident_lean'
+          : 'hesitating',
+      1850,
+    );
+    this.clearRejection();
+
+    return {
+      audioEvents: ['loupe_chime'],
+      directorBeats: this.drainDirectorBeats(),
+      recommendedDwellMs: 1650,
+    };
+  }
+
+  /**
+   * Home Run #2A: Interactive "Sweat the River" squeeze during All-In Runout right before the 5th board card.
+   */
+  public pokerSetRiverSweat(progress01: number): StepExecutionResult | null {
+    if (!this.pokerState) return null;
+    const st = this.pokerState;
+    const human = st.seats[0];
+    if (
+      st.phase !== 'all_in_runout' ||
+      st.communityCards.length !== 4 ||
+      !human ||
+      human.folded ||
+      human.eliminated
+    ) {
+      return null;
+    }
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(progress01) ? progress01 : 0));
+    const prev = this.pokerRiverSweatProgress;
+    this.pokerRiverSweatProgress = clamped;
+    if (clamped >= 0.92) {
+      return this.pokerCommitRiverSweat();
+    }
+    const audioEvents: AudioEventId[] =
+      prev < 0.15 && clamped >= 0.15 ? ['poker_hole_squeeze'] : [];
+    return {
+      audioEvents,
+      isPassiveDuringCpuTurn: true,
+    };
+  }
+
+  public pokerCommitRiverSweat(): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const prev = this.pokerState;
+    if (prev.phase !== 'all_in_runout') {
+      return this.rejectTap('No All-In River sweat is active!', { target: 'poker' });
+    }
+    const wasRoundOver = this.isRoundOrMatchOver();
+    this.pokerRiverSweatProgress = 0;
+    const next = applyPokerAction(prev, { type: 'ADVANCE_RUNOUT' });
+    this.pokerState = next;
+    const { chipTransfers, streetDeal } = this.buildPokerStepDiffEvents(prev, next);
+    const audioEvents: AudioEventId[] = ['card_snap'];
+    this.pushDirectorBeat({
+      kind: 'poker_river_sweat',
+      phase: 'post_reveal',
+      actorId: 'dealer',
+      actorCompass: 'north',
+      intensity: 'dramatic',
+      label: 'RIVER SHOWDOWN!',
+    });
+    this.syncPokerPostHandEffects(prev, next, audioEvents);
+    this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+    return {
+      audioEvents: this.drainBanterChimes(audioEvents),
+      directorBeats: this.drainDirectorBeats(),
+      ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+      ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
+      recommendedDwellMs: 1350,
+    };
+  }
+
+  /**
+   * Home Run #2B: Authentic 1-tap Cardroom `🐇 Rabbit Hunt` — peeks un-dealt board cards non-destructively
+   * after an early fold with ZERO mutation to `st.deck` or chip conservation!
+   */
+  public pokerRabbitHunt(): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const st = this.pokerState;
+    const contenders = st.seats.filter((s) => !s.folded && !s.eliminated);
+    if (
+      (st.phase !== 'hand_over' && st.phase !== 'match_over') ||
+      st.communityCards.length >= 5 ||
+      contenders.length > 1
+    ) {
+      return this.rejectTap('Rabbit Hunt is available after an early pre-River fold!', {
+        target: 'poker',
+      });
+    }
+    if (this.pokerRabbitHuntResult) {
+      return { audioEvents: [] };
+    }
+
+    // Mirror exact WSOP `dealNextCommunityStreet` burn-and-deal `pop()` order NON-DESTRUCTIVELY!
+    let cursor = st.deck.length - 1;
+    const peeked: Card[] = [];
+    let burnedCount = 0;
+    let boardLen = st.communityCards.length;
+    if (boardLen === 0 && cursor >= 3) {
+      cursor -= 1; // Flop burn
+      burnedCount += 1;
+      for (let i = 0; i < 3 && cursor >= 0; i += 1) {
+        peeked.push({ ...st.deck[cursor] });
+        cursor -= 1;
+      }
+      boardLen = 3;
+    }
+    if (boardLen === 3 && cursor >= 1) {
+      cursor -= 1; // Turn burn
+      burnedCount += 1;
+      peeked.push({ ...st.deck[cursor] });
+      cursor -= 1;
+      boardLen = 4;
+    }
+    if (boardLen === 4 && cursor >= 1) {
+      cursor -= 1; // River burn
+      burnedCount += 1;
+      peeked.push({ ...st.deck[cursor] });
+      cursor -= 1;
+    }
+
+    const human = st.seats[0];
+    const fullBoard = [...st.communityCards, ...peeked];
+    let wouldHaveMadeLabel: string | undefined;
+    let wouldHaveHit = false;
+    if (human && human.holeCards.length === 2 && fullBoard.length >= 5) {
+      const heroEval = evaluatePokerHand([...human.holeCards, ...fullBoard]);
+      wouldHaveMadeLabel = MultiGameController.formatPokerDetailedHandLabel([
+        ...human.holeCards,
+        ...fullBoard,
+      ]);
+      const winner = contenders[0];
+      if (winner && !winner.isHuman && winner.holeCards.length === 2) {
+        const winEval = evaluatePokerHand([...winner.holeCards, ...fullBoard]);
+        wouldHaveHit = heroEval.score > winEval.score;
+      } else {
+        wouldHaveHit = heroEval.categoryIndex >= 2;
+      }
+    }
+
+    const cardListStr = peeked.map((c) => formatCardBadge(c)).join(' ');
+    const headline = wouldHaveMadeLabel
+      ? wouldHaveHit
+        ? `Rabbit Hunt: ${cardListStr} — Would've hit ${wouldHaveMadeLabel}!`
+        : `Rabbit Hunt: ${cardListStr} — Clean fold (${wouldHaveMadeLabel})`
+      : `Rabbit Hunt: ${cardListStr}`;
+
+    const speaker =
+      contenders.find((s) => !s.isHuman && s.mascotId) ??
+      st.seats.find((s) => !s.isHuman && !s.eliminated && s.mascotId);
+    const rivalQuip = speaker?.mascotId
+      ? buildPokerRabbitHuntQuip(speaker.mascotId, wouldHaveHit)
+      : undefined;
+
+    this.pokerRabbitHuntResult = {
+      cards: peeked,
+      burnedCount,
+      ...(wouldHaveMadeLabel ? { wouldHaveMadeLabel } : {}),
+      headline,
+      ...(rivalQuip ? { rivalQuip } : {}),
+      ...(speaker?.mascotId ? { speakerMascotId: speaker.mascotId } : {}),
+    };
+
+    this.pushDirectorBeat({
+      kind: 'poker_rabbit_hunt',
+      phase: 'post_reveal',
+      actorId: 'dealer',
+      actorCompass: 'north',
+      intensity: 'normal',
+      label: headline,
+      cards: peeked.map((c) => ({ ...c })),
+    });
+    if (speaker?.mascotId && rivalQuip) {
+      this.emitTableBanter(
+        {
+          trigger: 'poker_bluff_reveal',
+          speakerId: speaker.id,
+          speakerMascot: speaker.mascotId,
+          targetPlayerId: 'human',
+          targetName: this.playerName,
+          overrideHeadline: rivalQuip,
+        },
+        true,
+        wouldHaveHit ? 'surprised_jolt' : 'confident_lean',
+      );
+    }
+
+    return {
+      audioEvents: this.drainBanterChimes(['card_slide']),
+      directorBeats: this.drainDirectorBeats(),
+      recommendedDwellMs: 1450,
+    };
+  }
+
+  /**
+   * Studio Pitch D (`b80bf3d8`): Optional post-fold `🃏 Flash Bluff` reveal when Hero wins an uncontested pot!
+   * Flips South's 2 hole cards face-up and puts folded rivals on REAL 5-hand AI Tilt!
+   */
+  public pokerFlashBluff(): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const st = this.pokerState;
+    const xray = st.postHandXRay;
+    const human = st.seats[0];
+    if (
+      (st.phase !== 'hand_over' && st.phase !== 'match_over') ||
+      !human ||
+      human.holeCards.length !== 2 ||
+      !xray?.winnerSeatIds.includes('human') ||
+      (xray?.showdownRankings.length ?? 0) > 0
+    ) {
+      return this.rejectTap('Flash Bluff is available right after winning an uncontested pot!', {
+        target: 'poker',
+      });
+    }
+    if (this.pokerFlashedBluffResult) {
+      return { audioEvents: [] };
+    }
+
+    const cards: [Card, Card] = [{ ...human.holeCards[0] }, { ...human.holeCards[1] }];
+    human.revealedAtShowdown = true;
+    let wasTrueBluff = true;
+    if (st.communityCards.length >= 3) {
+      const ev = evaluatePokerHand([...cards, ...st.communityCards]);
+      wasTrueBluff = ev.categoryIndex <= 1;
+    } else {
+      const hi = Math.max(cards[0].rank, cards[1].rank);
+      wasTrueBluff = cards[0].rank !== cards[1].rank && hi < 13;
+    }
+
+    // Put rivals who folded to Hero's pressure on REAL 5-hand AI Tilt!
+    const foldedRivals = st.seats.filter((s) => !s.isHuman && s.folded && !s.eliminated);
+    const tiltedSeatIds: string[] = [];
+    const tiltedSeatNames: string[] = [];
+    if (wasTrueBluff) {
+      for (const r of foldedRivals) {
+        this.sessionPokerTiltedHandsBySeat.set(r.id, 5);
+        tiltedSeatIds.push(r.id);
+        tiltedSeatNames.push(shortPartnerName(r.name));
+      }
+    }
+
+    // Last rival who folded reacts with stunned table roast
+    const lastFolderEv = [...st.history]
+      .reverse()
+      .find((ev) => ev.kind === 'fold' && ev.actorId !== 'human');
+    const reactor =
+      (lastFolderEv ? st.seats.find((s) => s.id === lastFolderEv.actorId) : undefined) ??
+      foldedRivals[0];
+    this.banterSeedCounter = (this.banterSeedCounter + 37) >>> 0;
+    const rivalQuip = reactor?.mascotId
+      ? buildPokerFlashBluffQuip(reactor.mascotId, wasTrueBluff, this.banterSeedCounter)
+      : undefined;
+
+    const badgeStr = `${formatCardBadge(cards[0])} ${formatCardBadge(cards[1])}`;
+    const headline = wasTrueBluff
+      ? `FLASHED BLUFF (${badgeStr}) — Table Tilted!`
+      : `SHOWED THE GOODS (${badgeStr})!`;
+
+    this.pokerFlashedBluffResult = {
+      cards,
+      wasTrueBluff,
+      headline,
+      ...(rivalQuip ? { rivalQuip } : {}),
+      ...(reactor?.mascotId ? { speakerMascotId: reactor.mascotId } : {}),
+      tiltedSeatIds,
+      tiltedSeatNames,
+    };
+
+    this.emitCamaraderieBeat('poker_bluff_caught', {
+      winnerId: 'human',
+      victimId: reactor?.id,
+      durationMs: 1650,
+    });
+    this.pushDirectorBeat({
+      kind: 'poker_bluff_caught',
+      phase: 'post_reveal',
+      actorId: 'human',
+      actorCompass: 'south',
+      intensity: 'dramatic',
+      label: headline,
+      cards,
+    });
+    if (reactor?.mascotId && rivalQuip) {
+      this.emitTableBanter(
+        {
+          trigger: 'poker_bluff_reveal',
+          speakerId: reactor.id,
+          speakerMascot: reactor.mascotId,
+          targetPlayerId: 'human',
+          targetName: this.playerName,
+          overrideHeadline: rivalQuip,
+        },
+        true,
+        wasTrueBluff ? 'surprised_jolt' : 'caught_groan',
+      );
+    }
+
+    return {
+      audioEvents: this.drainBanterChimes(['card_snap']),
+      directorBeats: this.drainDirectorBeats(),
+      recommendedDwellMs: 1450,
+    };
+  }
+
+  /**
+   * Critic `b80bf3d8` Anti-Fold-Jail Escape: The millisecond Human folds in 6-Max Hold'em,
+   * 1 tap fast-resolves all remaining CPU street action cleanly with 100% chip conservation!
+   */
+  public pokerSkipToNextHand(): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.pokerState) {
+      return this.rejectTap('Texas Hold’em is not active!', { target: 'poker' });
+    }
+    const startState = this.pokerState;
+    const human = startState.seats[0];
+    if (!human || !human.folded) {
+      return this.rejectTap('Skip is available once you have folded the current hand!', {
+        target: 'poker',
+      });
+    }
+    if (startState.phase === 'hand_over' || startState.phase === 'match_over') {
+      return { audioEvents: [] };
+    }
+
+    const wasRoundOver = this.isRoundOrMatchOver();
+    let cur = startState;
+    let guard = 0;
+    while (cur.phase !== 'hand_over' && cur.phase !== 'match_over' && guard < 96) {
+      if (cur.phase === 'all_in_runout') {
+        cur = applyPokerAction(cur, { type: 'ADVANCE_RUNOUT' });
+      } else if (cur.phase === 'betting' && cur.activeSeatIndex !== null) {
+        const actor = cur.seats[cur.activeSeatIndex];
+        if (!actor || actor.isHuman) break;
+        const isTilted = (this.sessionPokerTiltedHandsBySeat.get(actor.id) ?? 0) > 0;
+        cur = stepPokerCpuTurn(cur, undefined, { isTilted }).state;
+      } else {
+        break;
+      }
+      guard += 1;
+    }
+
+    this.pokerState = cur;
+    const { chipTransfers, streetDeal } = this.buildPokerStepDiffEvents(startState, cur);
+    const audioEvents: AudioEventId[] = ['card_slide'];
+    this.syncPokerPostHandEffects(startState, cur, audioEvents);
+    this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+
+    return {
+      audioEvents: this.drainBanterChimes(audioEvents),
+      directorBeats: this.drainDirectorBeats(),
+      ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+      ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
+      recommendedDwellMs: 720,
+    };
+  }
+
+  private syncBlackjackPostActionEffects(
+    prevState: BlackjackState,
+    nextState: BlackjackState,
+    audioEvents: AudioEventId[],
+  ): void {
+    // Check Natural 21 celebration
+    const prevHadNatural = prevState.humanHands.some((h) => h.isNaturalBlackjack);
+    const nextHasNatural = nextState.humanHands.some((h) => h.isNaturalBlackjack);
+    if (nextHasNatural && !prevHadNatural) {
+      this.handBlackjackNatural21 = true;
+      audioEvents.push('blackjack_natural_21');
+      this.pushDirectorBeat({
+        kind: 'blackjack_natural_21',
+        phase: 'post_reveal',
+        actorId: 'human',
+        actorCompass: 'south',
+        intensity: 'dramatic',
+        label: 'BLACKJACK 21!',
+      });
+      this.emitCamaraderieBeat('blackjack_natural_21', {
+        winnerId: 'human',
+        durationMs: 1550,
+      });
+      const buddy = nextState.tablemates[0];
+      if (buddy) {
+        this.emitTableBanter(
+          {
+            trigger: 'blackjack_natural_21',
+            speakerId: buddy.seatId,
+            speakerMascot: buddy.mascotId,
+            targetPlayerId: 'human',
+            targetName: this.playerName,
+          },
+          true,
+          'celebrate_nod',
+        );
+      }
+    }
+
+    // Check Hand Settlement (Dealer Bust, Dealer 21 Groan, Double Win, Split Sweep, Hot Streak Arcs)
+    if (nextState.phase === 'hand_over' && prevState.phase !== 'hand_over') {
+      const dealerEval =
+        nextState.dealerHoleRevealed && nextState.dealerCards.length > 0
+          ? evaluateBlackjackHand(nextState.dealerCards, false)
+          : null;
+      const humanNet =
+        nextState.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+        nextState.humanInsuranceNetPayoutChips;
+
+      if (dealerEval?.isBust) {
+        audioEvents.push('blackjack_dealer_bust');
+        this.sessionBlackjackDealerBustStreak += 1;
+        this.emitCamaraderieBeat('blackjack_dealer_bust', {
+          winnerId: 'human',
+          durationMs: 1600,
+        });
+        if (this.sessionBlackjackDealerBustStreak >= 2) {
+          this.setActiveRivalryArc(
+            {
+              kind: 'blackjack_dealer_bust_streak',
+              actorId: 'dealer',
+              count: this.sessionBlackjackDealerBustStreak,
+              label: `Hot Shoe: ${this.sessionBlackjackDealerBustStreak} Dealer Busts!`,
+            },
+            2600,
+          );
+        }
+        // Studio Consensus Lock: throttle routine Dealer-Bust banter quips to ~40% (always fire on 2+ bust streak!)
+        // so Hand #50 keeps fresh 5-second casino flow!
+        const shouldSpeakBust =
+          this.sessionBlackjackDealerBustStreak >= 2 || nextState.handNumber % 5 === 1 || nextState.handNumber % 5 === 3;
+        const buddy =
+          nextState.tablemates.length > 0
+            ? nextState.tablemates[nextState.handNumber % nextState.tablemates.length]
+            : undefined;
+        if (buddy && shouldSpeakBust) {
+          this.emitTableBanter(
+            {
+              trigger: 'blackjack_dealer_bust',
+              speakerId: buddy.seatId,
+              speakerMascot: buddy.mascotId,
+              targetPlayerId: 'human',
+              targetName: this.playerName,
+            },
+            this.sessionBlackjackDealerBustStreak >= 2,
+            'celebrate_nod',
+          );
+        }
+      } else {
+        this.sessionBlackjackDealerBustStreak = 0;
+        if (dealerEval && dealerEval.total === 21 && humanNet < 0) {
+          this.emitCamaraderieBeat('blackjack_dealer_21', {
+            durationMs: 1500,
+          });
+          const buddy = nextState.tablemates[0];
+          if (buddy) {
+            this.banterSeedCounter = (this.banterSeedCounter + 23) >>> 0;
+            this.emitTableBanter(
+              {
+                trigger: 'blackjack_table_bust',
+                speakerId: buddy.seatId,
+                speakerMascot: buddy.mascotId,
+                targetPlayerId: 'human',
+                targetName: this.playerName,
+                overrideHeadline: buildBlackjackRailCamaraderieQuip(
+                  buddy.mascotId,
+                  'dealer_21_groan',
+                  this.banterSeedCounter,
+                ),
+              },
+              true,
+              'caught_groan',
+            );
+          }
+        } else if (humanNet < 0 && nextState.humanHands.every((h) => h.outcome === 'bust')) {
+          const buddy = nextState.tablemates[0];
+          if (buddy) {
+            this.emitTableBanter(
+              {
+                trigger: 'blackjack_table_bust',
+                speakerId: buddy.seatId,
+                speakerMascot: buddy.mascotId,
+                targetPlayerId: 'human',
+                targetName: this.playerName,
+              },
+              false,
+              'caught_groan',
+            );
+          }
+        }
+      }
+
+      if (humanNet > 0) {
+        audioEvents.push('chip_pot_sweep');
+        this.sessionBlackjackWinStreak += 1;
+        if (this.sessionBlackjackWinStreak >= 2 && this.sessionBlackjackDealerBustStreak < 2) {
+          this.setActiveRivalryArc(
+            {
+              kind: 'blackjack_hot_streak',
+              actorId: 'human',
+              count: this.sessionBlackjackWinStreak,
+              label: `${this.sessionBlackjackWinStreak} Straight Wins vs House!`,
+            },
+            2500,
+          );
+        }
+      } else if (humanNet < 0) {
+        this.sessionBlackjackWinStreak = 0;
+      }
+
+      if (
+        nextState.humanHands.some(
+          (h) =>
+            Boolean(h.doubleDownCardId) &&
+            (h.outcome === 'win' || h.outcome === 'blackjack') &&
+            (h.netPayoutChips ?? 0) > 0,
+        )
+      ) {
+        this.handBlackjackDoubleWin = true;
+      }
+
+      if (
+        nextState.humanHands.length >= 2 &&
+        nextState.humanHands.every(
+          (h) => (h.outcome === 'win' || h.outcome === 'blackjack') && (h.netPayoutChips ?? 0) > 0,
+        )
+      ) {
+        this.handBlackjackSplitSweep = true;
+      }
+    }
+  }
+
+  public blackjackPlaceBet(amountChips: number): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    if (this.blackjackState.phase !== 'betting') {
+      return this.rejectTap('Adjust your bet before dealing the hand!', { target: 'blackjack' });
+    }
+    const maxAllowed = Math.min(
+      this.blackjackState.config.maxBet,
+      Math.floor(this.blackjackState.humanBankrollChips),
+    );
+    if (maxAllowed < this.blackjackState.config.minBet) {
+      return this.rejectTap('Bankroll below table minimum — rebuy chips first!', {
+        target: 'blackjack',
+      });
+    }
+    const clamped = Math.max(
+      this.blackjackState.config.minBet,
+      Math.min(maxAllowed, Math.floor(Number.isFinite(amountChips) ? amountChips : this.blackjackState.config.defaultBet)),
+    );
+    try {
+      this.blackjackState = applyBlackjackAction(this.blackjackState, {
+        type: 'PLACE_BET',
+        amountChips: clamped,
+      });
+      this.sessionBlackjackLastBetChips = clamped;
+      // Clamp any queued 21+3 side bet so main + side never exceeds bankroll
+      const spare = Math.max(0, Math.floor(this.blackjackState.humanBankrollChips) - clamped);
+      if (this.pendingBlackjackSideBetChips > spare) {
+        this.pendingBlackjackSideBetChips = spare;
+      }
+      this.clearRejection();
+      return {
+        audioEvents: ['chip_bet_single'],
+      };
+    } catch (err) {
+      return this.rejectTap(err instanceof Error ? err.message : 'Illegal wager.', {
+        target: 'blackjack',
+      });
+    }
+  }
+
+  /**
+   * Optional Casino Blackjack `21+3` Side Bet (Flush 5:1 / Straight 10:1 / Trips 30:1 / Straight Flush 40:1 / Suited Trips 100:1).
+   * Pass `0` to clear the side bet before dealing.
+   */
+  public blackjackPlaceSideBet(amountChips: number): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    if (this.blackjackState.phase !== 'betting') {
+      return this.rejectTap('Place your 21+3 side bet before dealing!', { target: 'blackjack' });
+    }
+    const clean = Math.max(0, Math.floor(Number.isFinite(amountChips) ? amountChips : 0));
+    const maxSide = Math.max(
+      0,
+      Math.min(
+        100,
+        Math.floor(this.blackjackState.humanBankrollChips) - this.blackjackState.pendingBetChips,
+      ),
+    );
+    if (clean > maxSide) {
+      return this.rejectTap(
+        maxSide > 0
+          ? `Max 21+3 side bet with current bankroll is $${maxSide}!`
+          : 'Not enough spare chips for a 21+3 side bet!',
+        { target: 'blackjack_side_bet' },
+      );
+    }
+    this.pendingBlackjackSideBetChips = clean;
+    this.sessionBlackjackLastSideBetChips = clean;
+    this.clearRejection();
+    return {
+      audioEvents: clean > 0 ? ['chip_bet_single'] : ['ui_click'],
+    };
+  }
+
+  /**
+   * Critic `b80bf3d8` Instant `0.3s` 1-Tap `Rebet & Deal ▸` (or `2× Rebet`) from settlement or betting!
+   * Auto-scales side bet safely so players never get locked out when bankroll dips.
+   */
+  public blackjackRebetAndDeal(multiplier: 1 | 2 = 1): StepExecutionResult | null {
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    if (this.pendingBlackjackDoubleReveal) {
+      this.blackjackRevealDoubleCard();
+    }
+    if (this.blackjackState.phase === 'hand_over') {
+      this.startNextHand();
+    }
+    if (!this.blackjackState || this.blackjackState.phase !== 'betting') {
+      return this.rejectTap('Rebet is available between Blackjack hands!', { target: 'blackjack' });
+    }
+    const st = this.blackjackState;
+    const bankroll = Math.floor(st.humanBankrollChips);
+    if (bankroll < st.config.minBet) {
+      return this.rejectTap('Bankroll below table minimum — rebuy chips first!', {
+        target: 'blackjack',
+      });
+    }
+    const desiredMain = Math.max(
+      st.config.minBet,
+      Math.min(st.config.maxBet, bankroll, Math.floor(this.sessionBlackjackLastBetChips * multiplier)),
+    );
+    const spareAfterMain = Math.max(0, bankroll - desiredMain);
+    const desiredSide =
+      this.sessionBlackjackLastSideBetChips > 0
+        ? Math.min(100, spareAfterMain, this.sessionBlackjackLastSideBetChips)
+        : 0;
+    this.pendingBlackjackSideBetChips = desiredSide;
+    return this.blackjackDeal(desiredMain);
+  }
+
+  public blackjackDeal(betChips?: number): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    if (this.blackjackState.phase !== 'betting') {
+      return this.rejectTap('Hand is already in progress!', { target: 'blackjack' });
+    }
+    let pre = this.blackjackState;
+    if (Math.floor(pre.humanBankrollChips) < pre.config.minBet) {
+      return this.rejectTap('Bankroll below table minimum — rebuy chips to deal!', {
+        target: 'blackjack',
+      });
+    }
+    // Keep AI tablemates funded automatically so seats never go dead
+    for (const tm of pre.tablemates) {
+      if (tm.bankrollChips < pre.config.minBet) {
+        pre = applyBlackjackAction(pre, {
+          type: 'REBUY',
+          actorId: tm.seatId,
+          amountChips: pre.config.startingBankroll,
+        });
+      }
+    }
+    const tablemateBets: Partial<Record<string, number>> = {};
+    const betRng = createGameRng(pre.config.seed, pre.seedState, pre.handNumber + 77);
+    for (const tm of pre.tablemates) {
+      const amt = chooseBlackjackTablemateBet(
+        tm.mascotId,
+        tm.bankrollChips,
+        pre.config.minBet,
+        pre.config.maxBet,
+        pre.config.defaultBet,
+        betRng,
+      );
+      if (amt >= pre.config.minBet) {
+        tablemateBets[tm.seatId] = amt;
+      }
+    }
+
+    const wasRoundOver = this.isRoundOrMatchOver();
+    try {
+      const next = applyBlackjackAction(pre, {
+        type: 'DEAL_HAND',
+        ...(betChips !== undefined ? { betChips: Math.floor(betChips) } : {}),
+        tablemateBets,
+      });
+      this.sessionBlackjackLastBetChips =
+        next.humanHands[0]?.betChips ?? betChips ?? pre.pendingBetChips;
+
+      // Evaluate optional 21+3 side bet cleanly on the opening deal with exact zero-sum houseNetChips conservation!
+      const sideBetWager = Math.min(
+        this.pendingBlackjackSideBetChips,
+        Math.max(0, Math.floor(next.humanBankrollChips)),
+      );
+      this.activeBlackjackSideBetResult = null;
+      let sideBetWinMultiplier = 0;
+      const sideBetTransfers: ChipTransferEvent[] = [];
+      const sideBetAudio: AudioEventId[] = [];
+      if (
+        sideBetWager > 0 &&
+        next.humanHands[0] &&
+        next.humanHands[0].cards.length >= 2 &&
+        next.dealerCards.length >= 1
+      ) {
+        const sbRes = MultiGameController.evaluateBlackjack21Plus3(
+          next.humanHands[0].cards,
+          next.dealerCards[0],
+          sideBetWager,
+        );
+        this.activeBlackjackSideBetResult = sbRes;
+        this.sessionBlackjackLastSideBetChips = sideBetWager;
+        next.humanBankrollChips =
+          Math.round((next.humanBankrollChips + sbRes.netPayoutChips) * 100) / 100;
+        next.houseNetChips =
+          Math.round((next.houseNetChips - sbRes.netPayoutChips) * 100) / 100;
+        this.chipTransferSeq += 1;
+        sideBetTransfers.push({
+          id: `ct-${this.chipTransferSeq}`,
+          fromSeat: 'south',
+          toSeatOrPot: 'house',
+          amountChips: sideBetWager,
+          kind: 'bj_wager',
+        });
+        if (sbRes.netPayoutChips > 0) {
+          this.chipTransferSeq += 1;
+          sideBetTransfers.push({
+            id: `ct-${this.chipTransferSeq}`,
+            fromSeat: 'house',
+            toSeatOrPot: 'south',
+            amountChips: sbRes.netPayoutChips,
+            kind: 'bj_payout',
+          });
+          sideBetAudio.push('chip_pot_sweep');
+          sideBetWinMultiplier = sbRes.multiplier;
+          next.headline = sbRes.label;
+          next.detail = `21+3 paid +$${sbRes.netPayoutChips} on the opening deal!`;
+        }
+      } else {
+        this.sessionBlackjackLastSideBetChips = 0;
+      }
+      this.pendingBlackjackSideBetChips = 0;
+
+      this.clearHint();
+      this.clearRejection();
+      this.blackjackState = next;
+      const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(pre, next);
+      const mergedTransfers = [...sideBetTransfers, ...chipTransfers];
+      this.lastChipTransferEvents = mergedTransfers;
+      const audioEvents: AudioEventId[] = ['chip_bet_single', 'blackjack_shoe_slide', ...sideBetAudio];
+      if (next.shoeNumber > pre.shoeNumber) {
+        audioEvents.push('card_riffle');
+        const buddy = next.tablemates[0];
+        if (buddy) {
+          this.emitTableBanter(
+            {
+              trigger: 'opening_deal',
+              speakerId: buddy.seatId,
+              speakerMascot: buddy.mascotId,
+              targetPlayerId: 'human',
+              targetName: this.playerName,
+              overrideHeadline: 'Fresh shoe—count starts at zero.',
+            },
+            false,
+            'speaking',
+          );
+        }
+      }
+      if (next.phase === 'dealer_peek' || next.phase === 'insurance_offer') {
+        this.pushDirectorBeat({
+          kind: 'blackjack_dealer_peek_suspense',
+          phase: 'pre_reveal',
+          actorId: 'dealer',
+          actorCompass: 'north',
+          intensity: 'dramatic',
+          label: next.phase === 'insurance_offer' ? 'INSURANCE OPEN' : 'DEALER PEEKING',
+        });
+      } else if (
+        next.phase === 'player_turn' &&
+        next.dealerCards[0] &&
+        next.dealerCards[0].rank >= 4 &&
+        next.dealerCards[0].rank <= 6 &&
+        next.tablemates.length > 0 &&
+        !next.humanHands.some((h) => h.isNaturalBlackjack)
+      ) {
+        // Cooperative casino rail cheer when Dealer shows a prime 4/5/6 bust card!
+        const buddy = next.tablemates[next.handNumber % next.tablemates.length];
+        this.banterSeedCounter = (this.banterSeedCounter + 19) >>> 0;
+        this.emitTableBanter(
+          {
+            trigger: 'opening_deal',
+            speakerId: buddy.seatId,
+            speakerMascot: buddy.mascotId,
+            targetPlayerId: 'human',
+            targetName: this.playerName,
+            overrideHeadline: buildBlackjackRailCamaraderieQuip(
+              buddy.mascotId,
+              'weak_dealer_upcard',
+              this.banterSeedCounter,
+            ),
+          },
+          false,
+          'speaking',
+        );
+      }
+      this.syncBlackjackPostActionEffects(pre, next, audioEvents);
+      this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+      return {
+        audioEvents: this.drainBanterChimes(audioEvents),
+        directorBeats: this.drainDirectorBeats(),
+        ...(mergedTransfers.length > 0 ? { chipTransferEvents: mergedTransfers } : {}),
+        ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
+        ...(sideBetWinMultiplier > 0 ? { blackjackSideBetWinMultiplier: sideBetWinMultiplier } : {}),
+        recommendedDwellMs: next.phase === 'dealer_peek' ? 920 : 620,
+      };
+    } catch (err) {
+      return this.rejectTap(err instanceof Error ? err.message : 'Unable to deal Blackjack hand.', {
+        target: 'blackjack',
+      });
+    }
+  }
+
+  private executeHumanBlackjackTurnAction(
+    kind: 'HIT' | 'STAND' | 'DOUBLE' | 'SPLIT' | 'SURRENDER',
+    options?: { interactivePeel?: boolean },
+  ): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    if (this.pendingBlackjackDoubleReveal) {
+      this.blackjackRevealDoubleCard();
+    }
+    const inactive = this.rejectIfInactiveTurn({ target: 'blackjack' });
+    if (inactive === null) return null;
+
+    const prev = this.blackjackState;
+    if (prev.phase !== 'player_turn' || prev.activeActorId !== 'human') {
+      return this.rejectTap('Wait for your Blackjack turn!', { target: 'blackjack' });
+    }
+
+    const wasRoundOver = this.isRoundOrMatchOver();
+    try {
+      const next = applyBlackjackAction(prev, { type: kind, actorId: 'human' });
+      this.clearHint();
+      this.clearRejection();
+
+      // Home Run #2C: Interactive "Squeeze the Double-Down" — hold sideways 90-deg 3rd card face-down
+      // without spoiling dealer outcome until peeled (`blackjackSetDoubleSqueeze` / `blackjackRevealDoubleCard`)!
+      const useInteractiveDoublePeel =
+        kind === 'DOUBLE' &&
+        (options?.interactivePeel === true || Boolean(this.config.interactiveTableMode));
+      const doubledHand = next.humanHands[prev.activeSplitIndex];
+      const doubleCard =
+        doubledHand?.doubleDownCardId
+          ? doubledHand.cards.find((c) => c.id === doubledHand.doubleDownCardId)
+          : undefined;
+      if (useInteractiveDoublePeel && doubledHand && doubleCard) {
+        const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(prev, next);
+        const wagerOnlyTransfers = chipTransfers.filter((t) => t.kind === 'bj_wager');
+        const deferredTransfers = chipTransfers.filter((t) => t.kind !== 'bj_wager');
+        this.lastChipTransferEvents = wagerOnlyTransfers;
+        this.lastBlackjackShoeDealCount = 1;
+        this.pendingBlackjackDoubleReveal = {
+          preState: prev,
+          postState: next,
+          handIndex: prev.activeSplitIndex,
+          cardId: doubleCard.id,
+          doubleCard: { ...doubleCard },
+          squeezeProgress: 0,
+          deferredChipTransfers: deferredTransfers,
+          deferredShoeDealCount: Math.max(0, shoeDealCount - 1),
+        };
+        this.pushDirectorBeat({
+          kind: 'blackjack_double_down_flip',
+          phase: 'pre_reveal',
+          actorId: 'human',
+          actorCompass: 'south',
+          intensity: 'dramatic',
+          label: 'TAP TO PEEL DOUBLE!',
+        });
+        this.emitCamaraderieBeat('blackjack_bold_double', {
+          winnerId: 'human',
+          durationMs: 1450,
+        });
+        return {
+          audioEvents: ['chip_stack_push', 'blackjack_shoe_slide'],
+          directorBeats: this.drainDirectorBeats(),
+          ...(wagerOnlyTransfers.length > 0 ? { chipTransferEvents: wagerOnlyTransfers } : {}),
+          blackjackShoeDealCount: 1,
+          recommendedDwellMs: 920,
+        };
+      }
+
+      this.blackjackState = next;
+      const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(prev, next);
+
+      const audioEvents: AudioEventId[] = [];
+      if (kind === 'HIT') audioEvents.push('blackjack_shoe_slide');
+      else if (kind === 'STAND') audioEvents.push('poker_check_tap');
+      else if (kind === 'DOUBLE') {
+        audioEvents.push('chip_stack_push', 'blackjack_shoe_slide');
+        this.pushDirectorBeat({
+          kind: 'blackjack_double_down_flip',
+          phase: 'pre_reveal',
+          actorId: 'human',
+          actorCompass: 'south',
+          intensity: 'dramatic',
+          label: 'DOUBLE DOWN!',
+        });
+        this.emitCamaraderieBeat('blackjack_bold_double', {
+          winnerId: 'human',
+          durationMs: 1450,
+        });
+        const buddy = next.tablemates[0];
+        if (buddy) {
+          this.emitTableBanter(
+            {
+              trigger: 'blackjack_bold_double',
+              speakerId: buddy.seatId,
+              speakerMascot: buddy.mascotId,
+              targetPlayerId: 'human',
+              targetName: this.playerName,
+            },
+            true,
+            'surprised_jolt',
+          );
+        }
+      } else if (kind === 'SPLIT') {
+        audioEvents.push('chip_stack_push', 'blackjack_shoe_slide');
+        this.pushDirectorBeat({
+          kind: 'blackjack_split_spotlight',
+          phase: 'pre_reveal',
+          actorId: 'human',
+          actorCompass: 'south',
+          intensity: 'normal',
+          label: `SPLIT (${next.humanHands.length} HANDS)`,
+        });
+        this.emitCamaraderieBeat('blackjack_split_action', {
+          winnerId: 'human',
+          durationMs: 1400,
+        });
+        if (next.humanHands.length >= 2) {
+          this.setActiveRivalryArc(
+            {
+              kind: 'blackjack_split_surge',
+              actorId: 'human',
+              count: next.humanHands.length,
+              label: `Split Surge (${next.humanHands.length} Live Hands!)`,
+            },
+            2200,
+          );
+        }
+        const buddy = next.tablemates[0];
+        if (buddy) {
+          this.emitTableBanter(
+            {
+              trigger: 'blackjack_split_action',
+              speakerId: buddy.seatId,
+              speakerMascot: buddy.mascotId,
+              targetPlayerId: 'human',
+              targetName: this.playerName,
+            },
+            false,
+            'confident_lean',
+          );
+        }
+      } else if (kind === 'SURRENDER') {
+        audioEvents.push('poker_muck_fold');
+      }
+
+      const lastEv = next.history[next.history.length - 1];
+      if (lastEv) {
+        this.recordHandBroadcastBeat({
+          turn: next.history.length,
+          actorId: 'human',
+          actorName: this.playerName,
+          kind: lastEv.kind,
+          pointsDelta: lastEv.amountChips,
+          summary: lastEv.message,
+        });
+      }
+
+      this.syncBlackjackPostActionEffects(prev, next, audioEvents);
+      this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+
+      return {
+        audioEvents: this.drainBanterChimes(audioEvents),
+        directorBeats: this.drainDirectorBeats(),
+        ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+        ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
+        recommendedPostHumanSettleMs: this.getPostHumanLaydownSettleMs(),
+        recommendedDwellMs: kind === 'DOUBLE' || kind === 'SPLIT' ? 900 : 580,
+      };
+    } catch (err) {
+      return this.rejectTap(err instanceof Error ? err.message : `Illegal Blackjack action: ${kind}`, {
+        target: 'blackjack',
+      });
+    }
+  }
+
+  public blackjackHit(): StepExecutionResult | null {
+    return this.executeHumanBlackjackTurnAction('HIT');
+  }
+
+  public blackjackStand(): StepExecutionResult | null {
+    return this.executeHumanBlackjackTurnAction('STAND');
+  }
+
+  public blackjackDouble(options?: { interactivePeel?: boolean }): StepExecutionResult | null {
+    return this.executeHumanBlackjackTurnAction('DOUBLE', options);
+  }
+
+  /**
+   * Home Run #2C: Scrub squeeze progress (`0..1`) on the sideways 90-deg face-down Double-Down card.
+   * Auto-reveals & commits dealer settlement cleanly once squeezed past `0.82`!
+   */
+  public blackjackSetDoubleSqueeze(progress01: number): StepExecutionResult | null {
+    if (!this.pendingBlackjackDoubleReveal) return null;
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(progress01) ? progress01 : 0));
+    const prev = this.pendingBlackjackDoubleReveal.squeezeProgress;
+    this.pendingBlackjackDoubleReveal.squeezeProgress = clamped;
+    if (clamped >= 0.82) {
+      return this.blackjackRevealDoubleCard();
+    }
+    const audioEvents: AudioEventId[] =
+      prev < 0.15 && clamped >= 0.15 ? ['poker_hole_squeeze'] : [];
+    return {
+      audioEvents,
+      isPassiveDuringCpuTurn: true,
+    };
+  }
+
+  /**
+   * Commits the face-down Double-Down card reveal, exposing the 3rd card & settling Dealer/Tablemates cleanly!
+   */
+  public blackjackRevealDoubleCard(): StepExecutionResult | null {
+    this.beginActionStep();
+    const pending = this.pendingBlackjackDoubleReveal;
+    if (!pending) return null;
+    this.pendingBlackjackDoubleReveal = null;
+    const wasRoundOver = this.isRoundOrMatchOver();
+    const prev = pending.preState;
+    const next = pending.postState;
+    this.blackjackState = next;
+    this.lastChipTransferEvents = pending.deferredChipTransfers;
+    this.lastBlackjackShoeDealCount = pending.deferredShoeDealCount;
+
+    const audioEvents: AudioEventId[] = ['card_snap'];
+    this.pushDirectorBeat({
+      kind: 'blackjack_double_down_flip',
+      phase: 'post_reveal',
+      actorId: 'human',
+      actorCompass: 'south',
+      intensity: 'dramatic',
+      label: `DOUBLE REVEALED: ${formatCardBadge(pending.doubleCard)}`,
+      cards: [{ ...pending.doubleCard }],
+    });
+    const buddy = next.tablemates[0];
+    if (buddy) {
+      this.emitTableBanter(
+        {
+          trigger: 'blackjack_bold_double',
+          speakerId: buddy.seatId,
+          speakerMascot: buddy.mascotId,
+          targetPlayerId: 'human',
+          targetName: this.playerName,
+        },
+        true,
+        'surprised_jolt',
+      );
+    }
+    this.syncBlackjackPostActionEffects(prev, next, audioEvents);
+    this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+    return {
+      audioEvents: this.drainBanterChimes(audioEvents),
+      directorBeats: this.drainDirectorBeats(),
+      ...(pending.deferredChipTransfers.length > 0
+        ? { chipTransferEvents: pending.deferredChipTransfers }
+        : {}),
+      ...(pending.deferredShoeDealCount > 0
+        ? { blackjackShoeDealCount: pending.deferredShoeDealCount }
+        : {}),
+      recommendedDwellMs: 920,
+    };
+  }
+
+  public blackjackSplit(): StepExecutionResult | null {
+    return this.executeHumanBlackjackTurnAction('SPLIT');
+  }
+
+  public blackjackSurrender(): StepExecutionResult | null {
+    return this.executeHumanBlackjackTurnAction('SURRENDER');
+  }
+
+  public blackjackInsurance(take: boolean, evenMoney = false): StepExecutionResult | null {
+    this.beginActionStep();
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    const prev = this.blackjackState;
+    if (prev.phase !== 'insurance_offer') {
+      return this.rejectTap('Insurance is not currently open!', { target: 'blackjack' });
+    }
+    const legal = getBlackjackLegalActions(prev, 'human');
+    const wasRoundOver = this.isRoundOrMatchOver();
+    try {
+      const actionType =
+        take && evenMoney && legal.canTakeEvenMoney
+          ? 'TAKE_EVEN_MONEY'
+          : take && legal.canTakeInsurance
+            ? 'TAKE_INSURANCE'
+            : 'DECLINE_INSURANCE';
+      let next = applyBlackjackAction(prev, { type: actionType, actorId: 'human' });
+      if (next.phase === 'insurance_offer') {
+        next = resolveTablemateInsuranceOffers(next).state;
+      }
+      this.clearHint();
+      this.clearRejection();
+      this.blackjackState = next;
+      const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(prev, next);
+
+      const audioEvents: AudioEventId[] =
+        actionType === 'TAKE_INSURANCE' || actionType === 'TAKE_EVEN_MONEY'
+          ? ['chip_bet_single']
+          : ['poker_check_tap'];
+      if (next.phase === 'dealer_peek') {
+        this.pushDirectorBeat({
+          kind: 'blackjack_dealer_peek_suspense',
+          phase: 'pre_reveal',
+          actorId: 'dealer',
+          actorCompass: 'north',
+          intensity: 'dramatic',
+          label: 'DEALER PEEKING',
+        });
+      }
+      this.syncBlackjackPostActionEffects(prev, next, audioEvents);
+      this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+
+      return {
+        audioEvents: this.drainBanterChimes(audioEvents),
+        directorBeats: this.drainDirectorBeats(),
+        ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+        ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
+        recommendedDwellMs: next.phase === 'dealer_peek' ? 920 : 620,
+      };
+    } catch (err) {
+      return this.rejectTap(err instanceof Error ? err.message : 'Insurance action failed.', {
+        target: 'blackjack',
+      });
+    }
+  }
+
+  public blackjackRebuy(amountChips?: number): StepExecutionResult | null {
+    if (!this.blackjackState) {
+      return this.rejectTap('Blackjack is not active!', { target: 'blackjack' });
+    }
+    const st = this.blackjackState;
+    if (st.phase !== 'betting' && st.phase !== 'hand_over') {
+      return this.rejectTap('Rebuy is available between Blackjack hands!', { target: 'blackjack' });
+    }
+    const rawAmt =
+      amountChips !== undefined && Number.isFinite(amountChips)
+        ? Math.floor(amountChips)
+        : st.config.startingBankroll;
+    const amount = Math.max(st.config.minBet * 5, rawAmt);
+    try {
+      this.blackjackState = applyBlackjackAction(st, {
+        type: 'REBUY',
+        actorId: 'human',
+        amountChips: amount,
+      });
+      this.clearRejection();
+      return {
+        audioEvents: ['chip_stack_push'],
+      };
+    } catch (err) {
+      return this.rejectTap(err instanceof Error ? err.message : 'Unable to rebuy chips.', {
+        target: 'blackjack',
+      });
+    }
   }
 
   private executeGoFishAsk(targetId: string, rank: Rank): StepExecutionResult | null {
@@ -15354,6 +19086,465 @@ export class MultiGameController {
       };
     }
 
+    if (this.pokerState) {
+      const prev = this.pokerState;
+      const wasRoundOver = this.isRoundOrMatchOver();
+
+      if (prev.phase === 'all_in_runout') {
+        const next = applyPokerAction(prev, { type: 'ADVANCE_RUNOUT' });
+        this.pokerState = next;
+        const { chipTransfers, streetDeal } = this.buildPokerStepDiffEvents(prev, next);
+        const audioEvents: AudioEventId[] = ['card_slide'];
+        this.pushDirectorBeat({
+          kind: 'poker_all_in_runout',
+          phase: next.phase === 'all_in_runout' ? 'pre_reveal' : 'post_reveal',
+          actorId: 'dealer',
+          actorCompass: 'north',
+          intensity: 'dramatic',
+          label:
+            next.street === 'flop'
+              ? 'ALL-IN FLOP'
+              : next.street === 'turn'
+                ? 'ALL-IN TURN'
+                : next.street === 'river'
+                  ? 'ALL-IN RIVER'
+                  : 'SHOWDOWN!',
+        });
+        this.syncPokerPostHandEffects(prev, next, audioEvents);
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        return {
+          audioEvents: this.drainBanterChimes(audioEvents),
+          directorBeats: this.drainDirectorBeats(),
+          ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+          ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
+          recommendedDwellMs: 1250,
+        };
+      }
+
+      if (prev.phase === 'betting' && prev.activeSeatIndex !== null) {
+        const actor = prev.seats[prev.activeSeatIndex];
+        if (!actor || actor.isHuman) return { audioEvents: [] };
+
+        const actorIsTilted = (this.sessionPokerTiltedHandsBySeat.get(actor.id) ?? 0) > 0;
+        const { state: next, decision } = stepPokerCpuTurn(prev, undefined, {
+          isTilted: actorIsTilted,
+        });
+        this.pokerState = next;
+        const { chipTransfers, streetDeal } = this.buildPokerStepDiffEvents(prev, next);
+
+        const audioEvents: AudioEventId[] = [];
+        let actionKey: PokerRivalActionKey = 'poker_check';
+        let reactionPosture: PartnerDecisionPosture = 'confident_lean';
+
+        switch (decision.action.type) {
+          case 'FOLD':
+            audioEvents.push('poker_muck_fold');
+            actionKey = 'poker_fold';
+            reactionPosture = 'caught_groan';
+            break;
+          case 'CHECK':
+            audioEvents.push('poker_check_tap');
+            actionKey =
+              actor.mascotId === 'clover' && decision.timing.thinkMs >= 1100
+                ? 'poker_peek'
+                : 'poker_check';
+            reactionPosture = 'idle';
+            break;
+          case 'CALL':
+            audioEvents.push('chip_bet_single');
+            actionKey =
+              actor.mascotId === 'clover' && decision.timing.thinkMs >= 1200
+                ? 'poker_peek'
+                : 'poker_bet';
+            reactionPosture = 'confident_lean';
+            break;
+          case 'BET':
+          case 'RAISE':
+            audioEvents.push('chip_stack_push');
+            actionKey = 'poker_bet';
+            reactionPosture = 'confident_lean';
+            break;
+          case 'ALL_IN':
+            audioEvents.push('chip_all_in_shove');
+            actionKey = 'poker_bet';
+            reactionPosture = 'surprised_jolt';
+            break;
+        }
+
+        const rivalAction = this.setRivalActionBeat(
+          actor.id,
+          actor.compass,
+          actionKey,
+          decision.action.type === 'ALL_IN' ? 1200 : 880,
+        );
+        this.triggerPartnerReaction(actor.id, reactionPosture, 1450);
+
+        const lastEv = next.history[next.history.length - 1];
+        if (lastEv) {
+          this.recordHandBroadcastBeat({
+            turn: next.history.length,
+            actorId: actor.id,
+            actorName: actor.name,
+            kind: lastEv.kind,
+            pointsDelta: lastEv.amountChips,
+            summary: lastEv.message,
+          });
+        }
+
+        const actorCompass = resolveSeatCompass(
+          actor.seatIndex,
+          next.seats.length as 2 | 3 | 4 | 5 | 6,
+        );
+        const bb = Math.max(1, next.config.bigBlind);
+        const actedAmount = lastEv?.amountChips ?? 0;
+
+        // 6-Max Living Camaraderie, Rivalry Arcs & Mid-Hand Species Table Talk (strictly public-only!)
+        if (decision.action.type === 'ALL_IN' || next.phase === 'all_in_runout') {
+          this.emitCamaraderieBeat('poker_all_in', {
+            winnerId: actor.id,
+            durationMs: 1550,
+          });
+          this.setActiveRivalryArc(
+            {
+              kind: 'poker_all_in_clash',
+              actorId: actor.id,
+              count: 1,
+              label: `${shortPartnerName(actor.name)} ALL-IN • Pot $${next.potChips}`,
+            },
+            2600,
+          );
+        } else if (
+          (decision.action.type === 'RAISE' && next.streetRaiseCount >= 2) ||
+          ((decision.action.type === 'BET' || decision.action.type === 'RAISE') &&
+            actedAmount >= bb * 4)
+        ) {
+          this.emitCamaraderieBeat('poker_big_raise', {
+            actorId: actor.id,
+            durationMs: 1350,
+          });
+          if (prev.lastFullRaiseSeatId === 'human') {
+            const pairKey = `${actor.id}:human`;
+            const cnt = (this.sessionPokerThreeBetPairs.get(pairKey) ?? 0) + 1;
+            this.sessionPokerThreeBetPairs.set(pairKey, cnt);
+            this.setActiveRivalryArc(
+              {
+                kind: 'poker_three_bet_war',
+                actorId: actor.id,
+                targetId: 'human',
+                count: cnt,
+                label: `3-Bet Feud: ${shortPartnerName(actor.name)} vs You`,
+              },
+              2500,
+            );
+          }
+        }
+
+        if (next.phase === 'all_in_runout') {
+          this.pushDirectorBeat({
+            kind: 'poker_all_in_runout',
+            phase: 'pre_reveal',
+            actorId: actor.id,
+            actorCompass,
+            mascotId: actor.mascotId,
+            intensity: 'dramatic',
+            label: 'ALL-IN RUNOUT!',
+          });
+          if (actor.mascotId) {
+            this.emitTableBanter(
+              {
+                trigger: 'poker_all_in_sweat',
+                speakerId: actor.id,
+                speakerMascot: actor.mascotId,
+                targetPlayerId: 'human',
+                targetName: this.playerName,
+              },
+              true,
+              'confident_lean',
+            );
+          }
+        } else if (
+          next.phase === 'betting' &&
+          next.activeSeatIndex === 0 &&
+          next.currentBet - next.seats[0].streetBet >= bb * 4
+        ) {
+          this.pushDirectorBeat({
+            kind: 'poker_hero_tank',
+            phase: 'pre_reveal',
+            actorId: actor.id,
+            actorCompass,
+            mascotId: actor.mascotId,
+            intensity: 'dramatic',
+            label: 'TOUGH DECISION',
+          });
+        } else if (
+          next.street === 'river' &&
+          (decision.action.type === 'BET' ||
+            decision.action.type === 'RAISE' ||
+            decision.action.type === 'ALL_IN')
+        ) {
+          this.pushDirectorBeat({
+            kind: 'poker_river_sweat',
+            phase: 'pre_reveal',
+            actorId: actor.id,
+            actorCompass,
+            mascotId: actor.mascotId,
+            intensity: 'dramatic',
+            label: 'RIVER PRESSURE',
+          });
+        }
+
+        // High-drama mid-hand Poker species quips + 6-Max Bot-vs-Bot Cross-Talk (zero routine-fold spam; public-only!)
+        if (actor.mascotId && next.phase === 'betting') {
+          const humanFolded = Boolean(next.seats[0]?.folded || next.seats[0]?.eliminated);
+          const recentAggEv = [...prev.history]
+            .reverse()
+            .find(
+              (ev) =>
+                ev.street === prev.street &&
+                ev.actorId !== actor.id &&
+                (ev.kind === 'bet' || ev.kind === 'raise' || ev.kind === 'all_in'),
+            );
+          const aggSeat = recentAggEv
+            ? prev.seats.find((s) => s.id === recentAggEv.actorId)
+            : prev.lastFullRaiseSeatId && prev.lastFullRaiseSeatId !== actor.id
+              ? prev.seats.find((s) => s.id === prev.lastFullRaiseSeatId)
+              : undefined;
+          const fallbackRivalTarget = humanFolded
+            ? next.seats.find(
+                (s) => !s.isHuman && s.id !== actor.id && !s.folded && !s.eliminated && s.mascotId,
+              )
+            : undefined;
+          const opposingBot =
+            aggSeat && !aggSeat.isHuman && aggSeat.mascotId
+              ? aggSeat
+              : fallbackRivalTarget;
+
+          let quipKind: PokerTableActionQuipKind | null = null;
+          if (decision.action.type === 'ALL_IN') {
+            quipKind = 'all_in_shove';
+          } else if (
+            prev.street === 'river' &&
+            (decision.action.type === 'BET' || decision.action.type === 'RAISE')
+          ) {
+            quipKind = 'river_bet';
+          } else if (
+            decision.action.type === 'RAISE' &&
+            (next.streetRaiseCount >= 2 || actedAmount >= bb * (opposingBot ? 2 : 3))
+          ) {
+            quipKind = 'big_raise';
+          } else if (
+            decision.action.type === 'CALL' &&
+            actedAmount >= bb * (opposingBot && humanFolded ? 2 : 4)
+          ) {
+            quipKind = 'bold_call';
+          } else if (
+            decision.action.type === 'FOLD' &&
+            prev.street !== 'preflop' &&
+            prev.currentBet >= bb * 3
+          ) {
+            quipKind = 'tough_fold';
+          }
+          if (quipKind) {
+            this.banterSeedCounter = (this.banterSeedCounter + 29) >>> 0;
+            const useBotVsBot =
+              Boolean(opposingBot?.mascotId) &&
+              (humanFolded ||
+                (aggSeat !== undefined && !aggSeat.isHuman) ||
+                next.streetRaiseCount >= 2);
+            let overrideLine: string;
+            let targetPlayerId = 'human';
+            let targetName = this.playerName;
+            if (useBotVsBot && opposingBot?.mascotId) {
+              const botActionKind: PokerBotVsBotActionKind =
+                quipKind === 'all_in_shove'
+                  ? 'all_in_at_bot'
+                  : quipKind === 'bold_call'
+                    ? 'call_bot'
+                    : quipKind === 'tough_fold'
+                      ? 'fold_to_bot'
+                      : 'raise_at_bot';
+              overrideLine = buildPokerBotVsBotQuip(
+                actor.mascotId,
+                opposingBot.mascotId,
+                botActionKind,
+                this.banterSeedCounter,
+              );
+              targetPlayerId = opposingBot.id;
+              targetName = opposingBot.name;
+            } else if (
+              actorIsTilted &&
+              (decision.action.type === 'CALL' ||
+                decision.action.type === 'RAISE' ||
+                decision.action.type === 'BET')
+            ) {
+              overrideLine = buildPokerTiltCallbackQuip(
+                actor.mascotId,
+                this.playerName,
+                decision.action.type === 'CALL' ? 'tilted_call' : 'tilted_raise',
+              );
+            } else {
+              overrideLine = buildPokerTableActionQuip(
+                actor.mascotId,
+                quipKind,
+                this.banterSeedCounter,
+              );
+            }
+            this.emitTableBanter(
+              {
+                trigger: quipKind === 'all_in_shove' ? 'poker_all_in_sweat' : 'opening_deal',
+                speakerId: actor.id,
+                speakerMascot: actor.mascotId,
+                targetPlayerId,
+                targetName,
+                overrideHeadline: overrideLine,
+              },
+              quipKind === 'all_in_shove' || quipKind === 'river_bet' || actorIsTilted || useBotVsBot,
+              reactionPosture,
+            );
+          }
+        }
+
+        this.syncPokerPostHandEffects(prev, next, audioEvents);
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+
+        return {
+          audioEvents: this.drainBanterChimes(audioEvents),
+          directorBeats: this.drainDirectorBeats(),
+          rivalAction,
+          ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+          ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
+          preStepWakeMs: 220,
+          recommendedDwellMs:
+            decision.action.type === 'ALL_IN'
+              ? 1280
+              : decision.action.type === 'FOLD'
+                ? 580
+                : 820,
+        };
+      }
+    }
+
+    if (this.blackjackState) {
+      const prev = this.blackjackState;
+      const wasRoundOver = this.isRoundOrMatchOver();
+
+      if (prev.phase === 'insurance_offer' && prev.activeActorId !== 'human') {
+        const { state: next } = resolveTablemateInsuranceOffers(prev);
+        this.blackjackState = next;
+        const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(prev, next);
+        const audioEvents: AudioEventId[] = ['poker_check_tap'];
+        if (next.phase === 'dealer_peek') {
+          this.pushDirectorBeat({
+            kind: 'blackjack_dealer_peek_suspense',
+            phase: 'pre_reveal',
+            actorId: 'dealer',
+            actorCompass: 'north',
+            intensity: 'dramatic',
+            label: 'DEALER PEEKING',
+          });
+        }
+        this.syncBlackjackPostActionEffects(prev, next, audioEvents);
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        return {
+          audioEvents: this.drainBanterChimes(audioEvents),
+          directorBeats: this.drainDirectorBeats(),
+          ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+          ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
+          recommendedDwellMs: 760,
+        };
+      }
+
+      if (prev.phase === 'dealer_peek') {
+        const next = applyBlackjackAction(prev, { type: 'RESOLVE_DEALER_PEEK' });
+        this.blackjackState = next;
+        const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(prev, next);
+        const audioEvents: AudioEventId[] =
+          next.dealerPeekBeat === 'dealer_blackjack_reveal'
+            ? ['blackjack_shoe_slide']
+            : ['poker_check_tap'];
+        this.pushDirectorBeat({
+          kind: 'blackjack_dealer_peek_suspense',
+          phase: 'post_reveal',
+          actorId: 'dealer',
+          actorCompass: 'north',
+          intensity: next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 'dramatic' : 'normal',
+          label:
+            next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 'DEALER BLACKJACK!' : 'NO BLACKJACK',
+        });
+        this.syncBlackjackPostActionEffects(prev, next, audioEvents);
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+        return {
+          audioEvents: this.drainBanterChimes(audioEvents),
+          directorBeats: this.drainDirectorBeats(),
+          ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+          ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
+          recommendedDwellMs: next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 1280 : 680,
+        };
+      }
+
+      if (prev.phase === 'tablemate_turn') {
+        const actingTm = prev.tablemates.find((t) => t.seatId === prev.activeActorId);
+        const stepped = stepBlackjackTablemate(prev);
+        if (!stepped) return { audioEvents: [] };
+        const { state: next, decision } = stepped;
+        this.blackjackState = next;
+        const { chipTransfers, shoeDealCount } = this.buildBlackjackStepDiffEvents(prev, next);
+
+        const audioEvents: AudioEventId[] = [];
+        let actionKey: PokerRivalActionKey = 'poker_peek';
+        if (decision.action.type === 'DOUBLE' || decision.action.type === 'SPLIT') {
+          audioEvents.push('chip_stack_push', 'blackjack_shoe_slide');
+          actionKey = 'poker_bet';
+        } else if (decision.action.type === 'HIT') {
+          audioEvents.push('blackjack_shoe_slide');
+          actionKey = 'poker_peek';
+        } else if (decision.action.type === 'SURRENDER') {
+          audioEvents.push('poker_muck_fold');
+          actionKey = 'poker_fold';
+        } else {
+          audioEvents.push('poker_check_tap');
+          actionKey = 'poker_check';
+        }
+
+        const rivalAction = actingTm
+          ? this.setRivalActionBeat(actingTm.seatId, actingTm.compass, actionKey, 860)
+          : undefined;
+
+        if (actingTm) {
+          this.emitTableBanter(
+            {
+              trigger: decision.banterTrigger ?? 'opening_deal',
+              speakerId: actingTm.seatId,
+              speakerMascot: actingTm.mascotId,
+              targetPlayerId: 'human',
+              targetName: this.playerName,
+              overrideHeadline: decision.quip,
+            },
+            Boolean(decision.banterTrigger),
+            decision.reactionMood === 'groan'
+              ? 'caught_groan'
+              : decision.reactionMood === 'cheer'
+                ? 'celebrate_nod'
+                : 'speaking',
+          );
+        }
+
+        this.syncBlackjackPostActionEffects(prev, next, audioEvents);
+        this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
+
+        return {
+          audioEvents: this.drainBanterChimes(audioEvents),
+          directorBeats: this.drainDirectorBeats(),
+          rivalAction,
+          ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
+          ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
+          preStepWakeMs: 220,
+          recommendedDwellMs:
+            decision.action.type === 'DOUBLE' || decision.action.type === 'SPLIT' ? 980 : 720,
+        };
+      }
+    }
+
     return { audioEvents: [] };
   }
 
@@ -15367,6 +19558,10 @@ export class MultiGameController {
     this.activeDeliberation = null;
     this.oldMaidProwl = null;
     this.pendingOldMaidCpuPick = null;
+    if (this.pendingBlackjackDoubleReveal) {
+      const revealed = this.blackjackRevealDoubleCard();
+      if (revealed) return revealed;
+    }
     if (!this.isCpuTurn()) {
       return { audioEvents: [] };
     }
@@ -15391,6 +19586,14 @@ export class MultiGameController {
       if (this.heartsState) {
         const s = this.heartsState;
         return `hrt:${s.phase}:${s.activePlayerIndex}:${s.trickNumber}:${s.currentTrick.length}:${s.history.length}`;
+      }
+      if (this.pokerState) {
+        const s = this.pokerState;
+        return `pk:${s.phase}:${s.street}:${s.activeSeatIndex}:${s.history.length}`;
+      }
+      if (this.blackjackState) {
+        const s = this.blackjackState;
+        return `bj:${s.phase}:${s.activeActorId}:${s.history.length}`;
       }
       return 'idle';
     };
@@ -15755,6 +19958,52 @@ export class MultiGameController {
       }
     }
 
+    if (this.pokerState) {
+      if (this.pokerState.phase === 'all_in_runout') {
+        this.pokerState = applyPokerAction(this.pokerState, { type: 'ADVANCE_RUNOUT' });
+        return { audioEvents: ['card_slide'], recommendedDwellMs: 650 };
+      }
+      if (this.pokerState.phase === 'betting' && this.pokerState.activeSeatIndex !== null) {
+        const actor = this.pokerState.seats[this.pokerState.activeSeatIndex];
+        if (actor && !actor.isHuman) {
+          const legal = getPokerLegalActions(this.pokerState, this.pokerState.activeSeatIndex);
+          this.pokerState = applyPokerAction(
+            this.pokerState,
+            legal.canCheck
+              ? { type: 'CHECK', actorId: actor.id }
+              : { type: 'FOLD', actorId: actor.id },
+          );
+          return {
+            audioEvents: [legal.canCheck ? 'poker_check_tap' : 'poker_muck_fold'],
+            recommendedDwellMs: 540,
+          };
+        }
+      }
+    }
+
+    if (this.blackjackState) {
+      if (this.blackjackState.phase === 'dealer_peek') {
+        this.blackjackState = applyBlackjackAction(this.blackjackState, {
+          type: 'RESOLVE_DEALER_PEEK',
+        });
+        return { audioEvents: ['poker_check_tap'], recommendedDwellMs: 540 };
+      }
+      if (
+        this.blackjackState.phase === 'insurance_offer' &&
+        this.blackjackState.activeActorId !== 'human'
+      ) {
+        this.blackjackState = resolveTablemateInsuranceOffers(this.blackjackState).state;
+        return { audioEvents: ['poker_check_tap'], recommendedDwellMs: 540 };
+      }
+      if (this.blackjackState.phase === 'tablemate_turn' && this.blackjackState.activeActorId) {
+        this.blackjackState = applyBlackjackAction(this.blackjackState, {
+          type: 'STAND',
+          actorId: this.blackjackState.activeActorId,
+        });
+        return { audioEvents: ['poker_check_tap'], recommendedDwellMs: 540 };
+      }
+    }
+
     return { audioEvents: [] };
   }
 
@@ -16004,6 +20253,103 @@ export class MultiGameController {
       });
     }
 
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const pc = st.seats.length as 2 | 3 | 4 | 5 | 6;
+      return st.seats.map((s, ix) => {
+        const compass = resolveSeatCompass(ix, pc);
+        const roleTags: string[] = [];
+        if (ix === st.dealerSeatIndex) roleTags.push('BTN');
+        if (ix === st.smallBlindSeatIndex) roleTags.push('SB');
+        if (ix === st.bigBlindSeatIndex) roleTags.push('BB');
+        const statusTag = s.eliminated
+          ? 'OUT'
+          : s.folded
+            ? 'FOLDED'
+            : s.allIn
+              ? 'ALL-IN'
+              : s.streetBet > 0
+                ? `Bet $${s.streetBet}`
+                : roleTags.join('/') || `$${s.stack}`;
+        const lastActionShort = s.lastAction
+          ? s.lastAction.kind === 'fold'
+            ? 'Folded'
+            : s.lastAction.kind === 'check'
+              ? 'Checked'
+              : s.lastAction.kind === 'all_in'
+                ? `All-In $${s.lastAction.amountChips ?? s.streetBet}`
+                : s.lastAction.amountChips
+                  ? `${capitalizeWord(s.lastAction.kind)} $${s.lastAction.amountChips}`
+                  : capitalizeWord(s.lastAction.kind)
+          : undefined;
+        return {
+          seatIndex: ix,
+          playerId: s.id,
+          isHuman: s.isHuman,
+          compass,
+          seatCompass: compass,
+          name: s.name,
+          mascotId: s.mascotId,
+          score: s.stack,
+          handCount: s.folded || s.eliminated ? 0 : s.holeCards.length,
+          secondaryStatLabel: roleTags.length > 0 && !s.folded && !s.eliminated && !s.allIn
+            ? `${roleTags.join('/')} • $${s.stack}`
+            : statusTag,
+          isActiveTurn: st.phase === 'betting' && st.activeSeatIndex === ix,
+          lastActionShort,
+        };
+      });
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const pc = Math.max(1, Math.min(4, 1 + st.tablemates.length)) as 1 | 2 | 3 | 4;
+      const activeHumanHand = st.humanHands[st.activeSplitIndex] ?? st.humanHands[0];
+      const humanSeat: SeatSummary = {
+        seatIndex: 0,
+        playerId: 'human',
+        isHuman: true,
+        compass: 'south',
+        seatCompass: 'south',
+        name: st.humanName,
+        score: st.humanBankrollChips,
+        handCount: st.humanHands.reduce((acc, h) => acc + h.cards.length, 0),
+        secondaryStatLabel:
+          st.phase === 'betting'
+            ? `Bet $${st.pendingBetChips}`
+            : activeHumanHand
+              ? `${activeHumanHand.isSoft ? `Soft ${activeHumanHand.total}` : activeHumanHand.total} • $${activeHumanHand.betChips}`
+              : `$${st.humanBankrollChips}`,
+        isActiveTurn:
+          st.phase === 'betting' ||
+          st.phase === 'player_turn' ||
+          (st.phase === 'insurance_offer' && st.activeActorId === 'human'),
+      };
+      const tmSeats: SeatSummary[] = st.tablemates.map((tm, idx) => {
+        const compass = resolveSeatCompass(idx + 1, pc);
+        const h = tm.hands[tm.activeHandIndex] ?? tm.hands[0];
+        return {
+          seatIndex: idx + 1,
+          playerId: tm.seatId,
+          isHuman: false,
+          compass,
+          seatCompass: compass,
+          name: tm.name,
+          mascotId: tm.mascotId,
+          score: tm.bankrollChips,
+          handCount: tm.hands.reduce((acc, x) => acc + x.cards.length, 0),
+          secondaryStatLabel: h
+            ? `${h.isSoft ? `Soft ${h.total}` : h.total} • $${h.betChips}`
+            : `$${tm.bankrollChips}`,
+          isActiveTurn:
+            (st.phase === 'tablemate_turn' || st.phase === 'insurance_offer') &&
+            st.activeActorId === tm.seatId,
+          lastActionShort: tm.lastActionLabel,
+        };
+      });
+      return [humanSeat, ...tmSeats];
+    }
+
     const st = this.heartsState!;
     return st.players.map((p, ix) => {
       const compass = resolveSeatCompass(ix, 4);
@@ -16187,6 +20533,54 @@ export class MultiGameController {
       });
     }
 
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const pc = st.seats.length as 2 | 3 | 4 | 5 | 6;
+      return st.history.slice(-8).map((ev) => {
+        const seatIdx = st.seats.findIndex((s) => s.id === ev.actorId);
+        return {
+          id: `pk-${ev.seq}`,
+          actorId: ev.actorId,
+          actorCompass: seatIdx >= 0 ? resolveSeatCompass(seatIdx, pc) : undefined,
+          actorName: ev.actorName,
+          summary: ev.message,
+          isHighlight:
+            ev.kind === 'all_in' ||
+            ev.kind === 'raise' ||
+            ev.kind === 'showdown' ||
+            ev.kind === 'pot_award',
+        };
+      });
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const pc = Math.max(1, Math.min(4, 1 + st.tablemates.length)) as 1 | 2 | 3 | 4;
+      return st.history.slice(-8).map((ev) => {
+        const tmIdx = st.tablemates.findIndex((t) => t.seatId === ev.actorId);
+        const compass: SeatCompass | undefined =
+          ev.actorId === 'human'
+            ? 'south'
+            : ev.actorId === 'dealer'
+              ? 'north'
+              : tmIdx >= 0
+                ? resolveSeatCompass(tmIdx + 1, pc)
+                : undefined;
+        return {
+          id: `bj-${ev.seq}`,
+          actorId: ev.actorId,
+          actorCompass: compass,
+          actorName: ev.actorName,
+          summary: ev.message,
+          isHighlight:
+            ev.kind === 'double' ||
+            ev.kind === 'split' ||
+            ev.kind === 'dealer_bust' ||
+            ev.kind === 'settle',
+        };
+      });
+    }
+
     const st = this.heartsState!;
     return st.history.slice(-8).map((ev) => {
       const seatIdx = st.players.findIndex((p) => p.id === ev.actorId);
@@ -16250,9 +20644,866 @@ export class MultiGameController {
     else if (this.crazyState) state = this.projectCrazyEightsVisualState(worldId, deckId);
     else if (this.oldMaidState) state = this.projectOldMaidVisualState(worldId, deckId);
     else if (this.ginState) state = this.projectGinVisualState(worldId, deckId);
+    else if (this.pokerState) state = this.projectPokerVisualState(worldId, deckId);
+    else if (this.blackjackState) state = this.projectBlackjackVisualState(worldId, deckId);
     else state = this.projectHeartsVisualState(worldId, deckId);
 
     return this.attachSelectionAndOrderVisualTelemetry(state);
+  }
+
+  private projectPokerVisualState(
+    worldId: TableSceneVisualState['worldId'],
+    deckId: TableSceneVisualState['deckId'],
+  ): TableSceneVisualState {
+    const st = this.pokerState!;
+    const pc = st.seats.length as 2 | 3 | 4 | 5 | 6;
+    const human = st.seats[0];
+    const isHumanTurn = st.phase === 'betting' && st.activeSeatIndex === 0;
+    const legal = isHumanTurn ? getPokerLegalActions(st, 0) : null;
+    const snapshot = toPokerBroadcastSnapshot(st, this.pokerHoleSqueeze);
+    const bridge = toPokerBlackjackSceneVisual(st, this.pokerHoleSqueeze);
+
+    const bestHandRankLabel =
+      human && !human.folded && human.holeCards.length === 2
+        ? this.computePokerBestHandLabel(human.holeCards, st.communityCards)
+        : human?.folded
+          ? 'Folded'
+          : 'Eliminated';
+
+    const blindsLabel =
+      st.config.ante > 0
+        ? `$${st.config.smallBlind}/$${st.config.bigBlind} • Ante $${st.config.ante}`
+        : `$${st.config.smallBlind}/$${st.config.bigBlind}`;
+    const streetLabelMap: Record<PokerState['street'], string> = {
+      preflop: 'PREFLOP',
+      flop: 'FLOP',
+      turn: 'TURN',
+      river: 'RIVER',
+      showdown: 'SHOWDOWN',
+    };
+
+    const allInEquity = this.buildPokerAllInEquityHud(st, snapshot);
+    const showdownReveal = this.buildPokerShowdownRevealHud(st);
+    const liveHandRank = this.buildPokerLiveHandRankBadge(st, snapshot);
+    const allInRowBySeat = new Map((allInEquity?.rows ?? []).map((r) => [r.seatId, r]));
+    const showdownEntryBySeat = new Map(
+      (showdownReveal?.revealedRivalHands ?? []).map((r) => [r.seatId, r]),
+    );
+    const winningCardIdSet = new Set(showdownReveal?.winningCardIds ?? []);
+    const tableHeatTier = this.computeTableHeatTier();
+    const mapPokerActionTag = (
+      kind: PokerState['seats'][number]['lastAction'] extends infer T
+        ? T extends { kind: infer K }
+          ? K
+          : never
+        : never,
+    ): PokerLastActionTag | undefined => {
+      switch (kind) {
+        case 'check':
+          return 'CHECK';
+        case 'call':
+          return 'CALL';
+        case 'bet':
+          return 'BET';
+        case 'raise':
+          return 'RAISE';
+        case 'all_in':
+          return 'ALL-IN';
+        case 'fold':
+          return 'FOLD';
+        default:
+          return undefined;
+      }
+    };
+
+    const seatStacks: PokerHudSeatSnapshot[] = st.seats.map((s, ix) => {
+      const eqRow = allInRowBySeat.get(s.id);
+      const sdEntry = showdownEntryBySeat.get(s.id);
+      // STRICT ZERO-PEEKING INVARIANT: rival hole cards are strictly undefined mid-hand!
+      const revealedHoleCards: [Card, Card] | null | undefined =
+        st.phase === 'all_in_runout' && !s.folded && !s.eliminated && s.holeCards.length === 2
+          ? [{ ...s.holeCards[0] }, { ...s.holeCards[1] }]
+          : sdEntry
+            ? sdEntry.cards
+            : s.isHuman && this.pokerFlashedBluffResult
+              ? [
+                  { ...this.pokerFlashedBluffResult.cards[0] },
+                  { ...this.pokerFlashedBluffResult.cards[1] },
+                ]
+              : undefined;
+      const lastActionTag = s.lastAction ? mapPokerActionTag(s.lastAction.kind) : undefined;
+      const lastActionAmount = s.lastAction?.amountChips;
+      const caughtBluffCount = this.sessionPokerCaughtBluffsBySeat.get(s.id) ?? 0;
+      const chipSplashStyle = this.pokerSeatChipSplashStyle.get(s.id);
+      const tailThumpAudio = this.pokerSeatTailThump.has(s.id);
+      const tiltedHandsRemaining = this.sessionPokerTiltedHandsBySeat.get(s.id) ?? 0;
+      return {
+        seatId: s.id,
+        name: s.name,
+        mascotId: s.mascotId,
+        compass: s.compass,
+        stack: s.stack,
+        streetBet: s.streetBet,
+        folded: s.folded,
+        allIn: s.allIn,
+        eliminated: s.eliminated,
+        isDealer: ix === st.dealerSeatIndex,
+        isSmallBlind: ix === st.smallBlindSeatIndex,
+        isBigBlind: ix === st.bigBlindSeatIndex,
+        lastActionLabel: s.lastAction
+          ? s.lastAction.kind === 'fold'
+            ? 'FOLD'
+            : s.lastAction.kind === 'check'
+              ? 'CHECK'
+              : s.lastAction.kind === 'all_in'
+                ? `ALL-IN $${s.lastAction.amountChips ?? s.streetBet}`
+                : s.lastAction.amountChips
+                  ? `${s.lastAction.kind.toUpperCase()} $${s.lastAction.amountChips}`
+                  : s.lastAction.kind.toUpperCase()
+          : undefined,
+        ...(lastActionTag ? { lastActionTag } : {}),
+        ...(lastActionAmount !== undefined ? { lastActionAmount } : {}),
+        ...(caughtBluffCount > 0 ? { caughtBluffCount } : {}),
+        ...(chipSplashStyle ? { chipSplashStyle } : {}),
+        ...(tailThumpAudio ? { tailThumpAudio: true } : {}),
+        ...(tiltedHandsRemaining > 0 ? { isTilted: true, tiltedHandsRemaining } : {}),
+        ...(revealedHoleCards !== undefined ? { revealedHoleCards } : {}),
+        ...(sdEntry
+          ? { showdownRankLabel: sdEntry.handRankLabel }
+          : eqRow
+            ? { showdownRankLabel: eqRow.handLabel }
+            : {}),
+        ...(eqRow
+          ? {
+              allInEquityPct: eqRow.equityPct,
+              allInOutsSummary: eqRow.outsSummary,
+            }
+          : {}),
+      };
+    });
+
+    const canStareDownSeatIds = this.getEligiblePokerStareDownSeatIds(st);
+    const canSweatRiver = Boolean(
+      st.phase === 'all_in_runout' &&
+        st.communityCards.length === 4 &&
+        human &&
+        !human.folded &&
+        !human.eliminated,
+    );
+    const liveContenders = st.seats.filter((s) => !s.folded && !s.eliminated);
+    const canRabbitHunt = Boolean(
+      (st.phase === 'hand_over' || st.phase === 'match_over') &&
+        st.communityCards.length < 5 &&
+        liveContenders.length <= 1 &&
+        !this.pokerRabbitHuntResult,
+    );
+    const canFlashBluff = Boolean(
+      (st.phase === 'hand_over' || st.phase === 'match_over') &&
+        human &&
+        human.holeCards.length === 2 &&
+        st.postHandXRay?.winnerSeatIds.includes('human') &&
+        (st.postHandXRay?.showdownRankings.length ?? 0) === 0 &&
+        !this.pokerFlashedBluffResult,
+    );
+    const canSkipToNextHand = Boolean(
+      human?.folded && (st.phase === 'betting' || st.phase === 'all_in_runout'),
+    );
+    const toCall = legal?.toCallChips ?? 0;
+    const potOddsPct =
+      snapshot.heroPotOdds && toCall > 0 ? Math.round(snapshot.heroPotOdds.potOddsPct) : null;
+    let callPotOddsLabel: string | undefined;
+    if (this.broadcastOddsMode !== 'pure_felt' && isHumanTurn && toCall > 0) {
+      const ratio = st.potChips / Math.max(1, toCall);
+      callPotOddsLabel =
+        ratio >= 1.5
+          ? `${Math.round(ratio * 10) / 10}:1 odds`
+          : potOddsPct !== null
+            ? `${potOddsPct}% pot`
+            : undefined;
+    }
+    const isTurbo = MultiGameController.resolvePokerVariant(this.config.variantId) === 'turbo_blinds';
+    const handsUntilBlindUp = isTurbo ? 5 - ((st.handNumber - 1) % 5) : undefined;
+
+    // 1:1 Zero-Glue Graphics Bridge Hydration (`PokerBlackjackVisualState` in DirectorVisualContract.ts)
+    const revealedRivalHoleCardsBridge: Partial<
+      Record<SeatCompass6Max, Array<Card & { faceUp?: boolean }>>
+    > = {};
+    const muckedRivalSeatsBridge: SeatCompass6Max[] = [];
+    const pokerAllInSeatsBridge: SeatCompass6Max[] = [];
+    for (const s of st.seats) {
+      if (s.allIn && !s.folded && !s.eliminated) {
+        pokerAllInSeatsBridge.push(s.compass);
+      }
+      if (!s.isHuman) {
+        const snap = seatStacks[s.seatIndex];
+        const sdEntry = showdownEntryBySeat.get(s.id);
+        if (snap?.revealedHoleCards) {
+          revealedRivalHoleCardsBridge[s.compass] = [
+            { ...snap.revealedHoleCards[0], faceUp: true },
+            { ...snap.revealedHoleCards[1], faceUp: true },
+          ];
+        }
+        if (s.folded || sdEntry?.mucked) {
+          muckedRivalSeatsBridge.push(s.compass);
+        }
+      }
+    }
+    const winnerSeatObj =
+      showdownReveal?.winnerSeatIds[0]
+        ? st.seats.find((s) => s.id === showdownReveal.winnerSeatIds[0])
+        : undefined;
+    bridge.liveBestFiveCardIds =
+      (st.phase === 'betting' || st.phase === 'all_in_runout') &&
+      st.communityCards.length >= 3 &&
+      liveHandRank
+        ? [...liveHandRank.liveBestFiveCardIds]
+        : [];
+    bridge.winningFiveCardIds = showdownReveal ? [...showdownReveal.winningCardIds] : [];
+    bridge.revealedRivalHoleCards = revealedRivalHoleCardsBridge;
+    bridge.muckedRivalSeats = muckedRivalSeatsBridge;
+    bridge.potWinnerSeat = winnerSeatObj ? winnerSeatObj.compass : null;
+    bridge.pokerAllInSeats = pokerAllInSeatsBridge;
+    bridge.riverSweatCard =
+      canSweatRiver && st.deck.length >= 2
+        ? {
+            card: { ...st.deck[st.deck.length - 2] },
+            faceUp: this.pokerRiverSweatProgress >= 0.82,
+            squeezeProgress: this.pokerRiverSweatProgress,
+          }
+        : null;
+    bridge.rabbitHuntCards = this.pokerRabbitHuntResult
+      ? this.pokerRabbitHuntResult.cards.map((c) => ({ ...c }))
+      : undefined;
+    bridge.pokerStareDown = this.activePokerStareDown
+      ? {
+          targetSeatId: this.activePokerStareDown.targetSeatId,
+          targetCompass: this.activePokerStareDown.targetCompass,
+          mascotId: this.activePokerStareDown.targetMascotId,
+          tellType: this.activePokerStareDown.tellType,
+          durationMs: this.activePokerStareDown.durationMs,
+        }
+      : null;
+    bridge.tableHeatTier = tableHeatTier;
+    if (this.pokerFlashedBluffResult && bridge.pokerHoleCards) {
+      bridge.pokerHoleCards = bridge.pokerHoleCards.map((c) => ({ ...c, faceUp: true }));
+    }
+
+    const pokerHud: PokerHudTelemetry = {
+      phase: st.phase,
+      street: st.street,
+      streetLabel: streetLabelMap[st.street],
+      blindsLabel,
+      potSize: st.potChips,
+      sidePots: snapshot.sidePots,
+      toCall,
+      minRaise: legal?.minRaiseToChips ?? 0,
+      maxRaise: legal?.maxRaiseToChips ?? 0,
+      canFold: Boolean(isHumanTurn && legal?.canFold),
+      canCheck: Boolean(isHumanTurn && legal?.canCheck),
+      canCall: Boolean(isHumanTurn && legal?.canCall),
+      canBetOrRaise: Boolean(isHumanTurn && (legal?.canBet || legal?.canRaise)),
+      canAllIn: Boolean(isHumanTurn && legal?.canAllIn),
+      isBetNotRaise: Boolean(isHumanTurn && st.currentBet === 0),
+      suggestedRaiseChips: snapshot.heroGesture.suggestedRaiseChips,
+      potOddsPct,
+      ...(callPotOddsLabel ? { callPotOddsLabel } : {}),
+      bestHandRankLabel,
+      humanStack: human?.stack ?? 0,
+      humanStreetBet: human?.streetBet ?? 0,
+      holeCardSqueeze: this.pokerHoleSqueeze,
+      dealerSeatId: st.seats[st.dealerSeatIndex]?.id ?? 'human',
+      dealerSeatCompass: st.seats[st.dealerSeatIndex]?.compass ?? 'south',
+      activeSeatId: snapshot.activeSeatId,
+      isAllInRunout: st.phase === 'all_in_runout',
+      canRebuy: Boolean(
+        (st.phase === 'hand_over' || st.phase === 'match_over') &&
+          human &&
+          human.stack < st.config.bigBlind,
+      ),
+      seatStacks,
+      allInEquity,
+      showdownReveal,
+      stakeTierLabel: this.sessionPokerStakeTierLabel || blindsLabel,
+      ...(isTurbo ? { blindLevel: this.sessionPokerBlindLevel, handsUntilBlindUp } : {}),
+      freeCheckGuard: Boolean(isHumanTurn && legal?.canCheck && toCall === 0),
+      canSkipToNextHand,
+      canStareDownSeatIds,
+      stareDownUsedThisHand: this.pokerStareDownUsedThisHand,
+      stareDownCooldownHands: this.sessionPokerStareDownCooldownHands,
+      liveHandRank,
+      canSweatRiver,
+      riverSweatPending: canSweatRiver,
+      riverSweatProgress: this.pokerRiverSweatProgress,
+      canRabbitHunt,
+      ...(this.pokerRabbitHuntResult
+        ? {
+            rabbitHuntCards: this.pokerRabbitHuntResult.cards.map((c) => ({ ...c })),
+            rabbitHuntResult: {
+              ...this.pokerRabbitHuntResult,
+              cards: this.pokerRabbitHuntResult.cards.map((c) => ({ ...c })),
+            },
+          }
+        : { rabbitHuntResult: null }),
+      canFlashBluff,
+      flashedBluffResult: this.pokerFlashedBluffResult
+        ? {
+            ...this.pokerFlashedBluffResult,
+            cards: [
+              { ...this.pokerFlashedBluffResult.cards[0] },
+              { ...this.pokerFlashedBluffResult.cards[1] },
+            ],
+            tiltedSeatIds: [...this.pokerFlashedBluffResult.tiltedSeatIds],
+            tiltedSeatNames: [...this.pokerFlashedBluffResult.tiltedSeatNames],
+          }
+        : null,
+      dossierUnlockNote: this.pokerDossierUnlockNote ? { ...this.pokerDossierUnlockNote } : null,
+    };
+
+    const seatBetChipsById: Record<string, number> = {};
+    for (const s of st.seats) {
+      seatBetChipsById[s.id] = s.streetBet;
+    }
+
+    const humanFaceUp = Boolean(
+      this.pokerHoleSqueeze >= 0.7 ||
+        Boolean(this.pokerFlashedBluffResult) ||
+        human?.revealedAtShowdown ||
+        st.phase === 'hand_over' ||
+        st.phase === 'match_over',
+    );
+    const humanHand: VisualHandCard[] =
+      human && !human.folded && !human.eliminated
+        ? human.holeCards.map((c, idx) => ({
+            card: { ...c },
+            clickKey: c.id,
+            groupId: 'poker-hole',
+            groupKind: 'pair',
+            indexInGroup: idx,
+            groupSize: human.holeCards.length,
+            isSelected: winningCardIdSet.has(c.id),
+            isPlayable: isHumanTurn,
+            isHinted: winningCardIdSet.has(c.id),
+            faceDown: !humanFaceUp,
+          }))
+        : [];
+
+    const centerCards: VisualCenterCard[] = st.communityCards.map((c, i) => ({
+      id: `poker-board-${i}-${c.id}`,
+      card: { ...c },
+      faceUp: true,
+      offsetX: (i - (st.communityCards.length - 1) / 2) * 0.135,
+      offsetZ: 0,
+      highlight:
+        winningCardIdSet.size > 0
+          ? winningCardIdSet.has(c.id)
+            ? 'winner'
+            : 'none'
+          : 'none',
+    }));
+
+    const rivals: VisualRivalSeat[] = st.seats.slice(1).map((s) => {
+      const compass = resolveSeatCompass(s.seatIndex, pc);
+      const seatSnap = seatStacks[s.seatIndex];
+      const roleBits: string[] = [];
+      if (s.seatIndex === st.dealerSeatIndex) roleBits.push('BTN');
+      if (s.seatIndex === st.smallBlindSeatIndex) roleBits.push('SB');
+      if (s.seatIndex === st.bigBlindSeatIndex) roleBits.push('BB');
+      const stateTag = s.eliminated
+        ? 'OUT'
+        : s.folded
+          ? 'FOLDED'
+          : s.allIn
+            ? 'ALL-IN'
+            : s.streetBet > 0
+              ? `Bet $${s.streetBet}`
+              : roleBits.join('/') || '';
+      return {
+        playerId: s.id,
+        seatIndex: s.seatIndex,
+        seatCompass: compass,
+        compass,
+        seatCompass6Max: s.compass,
+        name: s.name,
+        mascotId: s.mascotId ?? 'barnaby',
+        score: s.stack,
+        secondaryLabel: stateTag ? `$${s.stack} • ${stateTag}` : `$${s.stack}`,
+        handCount: s.folded || s.eliminated ? 0 : s.holeCards.length,
+        isActiveTurn: st.phase === 'betting' && st.activeSeatIndex === s.seatIndex,
+        isTargetable: false,
+        isSelectedTarget: false,
+        isDealer: s.seatIndex === st.dealerSeatIndex,
+        isSmallBlind: s.seatIndex === st.smallBlindSeatIndex,
+        isBigBlind: s.seatIndex === st.bigBlindSeatIndex,
+        isFolded: s.folded,
+        isAllIn: s.allIn,
+        isEliminated: s.eliminated,
+        betChips: s.streetBet,
+        stackChips: s.stack,
+        lastActionShort: seatSnap?.lastActionLabel,
+        ...(seatSnap?.lastActionTag ? { lastActionTag: seatSnap.lastActionTag } : {}),
+        ...(seatSnap?.lastActionAmount !== undefined
+          ? { lastActionAmount: seatSnap.lastActionAmount }
+          : {}),
+        ...(seatSnap?.caughtBluffCount ? { caughtBluffCount: seatSnap.caughtBluffCount } : {}),
+        ...(seatSnap?.chipSplashStyle ? { chipSplashStyle: seatSnap.chipSplashStyle } : {}),
+        ...(seatSnap?.tailThumpAudio ? { tailThumpAudio: true } : {}),
+        ...(seatSnap?.isTilted
+          ? { isTilted: true, tiltedHandsRemaining: seatSnap.tiltedHandsRemaining }
+          : {}),
+        ...(seatSnap?.revealedHoleCards !== undefined
+          ? { revealedHoleCards: seatSnap.revealedHoleCards }
+          : {}),
+        ...(seatSnap?.showdownRankLabel ? { showdownRankLabel: seatSnap.showdownRankLabel } : {}),
+        ...(seatSnap?.allInEquityPct !== undefined
+          ? { allInEquityPct: seatSnap.allInEquityPct }
+          : {}),
+        ...(seatSnap?.allInOutsSummary ? { allInOutsSummary: seatSnap.allInOutsSummary } : {}),
+      };
+    });
+
+    const maxStack = Math.max(...st.seats.map((s) => s.stack), 0);
+    const activeActor =
+      st.activeSeatIndex !== null ? st.seats[st.activeSeatIndex] : undefined;
+
+    const diegeticPrompt =
+      st.phase === 'match_over'
+        ? st.headline
+        : st.phase === 'hand_over'
+          ? st.headline
+          : st.phase === 'all_in_runout'
+            ? `ALL-IN RUNOUT • Pot $${st.potChips}`
+            : isHumanTurn
+              ? legal?.canCheck
+                ? `Your turn • Check or Bet ($${st.potChips} pot)`
+                : `Your turn • $${legal?.toCallChips ?? 0} to call ($${st.potChips} pot)`
+              : `${activeActor?.name ?? 'Rival'} deciding • Pot $${st.potChips}`;
+
+    return {
+      gameId: 'poker_holdem',
+      worldId,
+      deckId,
+      isHumanTurn,
+      isHandFocusReady: isHumanTurn,
+      phase:
+        st.phase === 'match_over'
+          ? 'match_over'
+          : st.phase === 'hand_over'
+            ? 'hand_over'
+            : 'playing',
+      pond: {
+        visible: false,
+        count: st.deck.length,
+        style: 'neat_stock',
+        isClickable: false,
+        shimmer: false,
+        pebbleLabel: `POT $${st.potChips}`,
+      },
+      centerCards,
+      tableStacks: [],
+      rivals,
+      humanHand,
+      scorepad: {
+        gameTitle: 'Texas Hold’em',
+        subtitle: `Hand ${st.handNumber} • ${streetLabelMap[st.street]} • ${blindsLabel}`,
+        rows: st.seats.map((s, ix) => ({
+          name: s.name,
+          scoreText: `$${s.stack}`,
+          detailText: s.folded
+            ? 'Folded'
+            : s.allIn
+              ? 'ALL-IN'
+              : s.streetBet > 0
+                ? `Bet $${s.streetBet}`
+                : ix === st.dealerSeatIndex
+                  ? 'Dealer'
+                  : 'In Hand',
+          isLeader: s.stack === maxStack && maxStack > 0,
+          isActive: st.phase === 'betting' && st.activeSeatIndex === ix,
+        })),
+        footerPrompt: diegeticPrompt,
+      },
+      coin: {
+        visible: isHumanTurn,
+        topLabel: legal?.canCheck ? 'CHECK' : 'CALL',
+        subLabel: legal?.canCheck ? 'FREE' : `$${legal?.toCallChips ?? 0}`,
+        armed: false,
+        enabled: isHumanTurn && Boolean(legal?.canCheck || legal?.canCall),
+        accentHex: legal?.canCheck ? '#22c55e' : '#eab308',
+      },
+      canUndo: false,
+      canHint: isHumanTurn,
+      hintCaption: this.activeHintCaption,
+      diegeticPrompt,
+      statusRibbon: {
+        actor: activeActor?.name ?? 'Hold’em Table',
+        headline: st.headline,
+        detail: st.detail,
+        tone:
+          st.phase === 'all_in_runout'
+            ? 'hook'
+            : st.phase === 'hand_over' || st.phase === 'match_over'
+              ? 'celebration'
+              : 'neutral',
+      },
+      pokerPotChips: st.potChips,
+      seatBetChips: seatBetChipsById,
+      dealerSeat: resolveSeatCompass(st.dealerSeatIndex, pc),
+      communityCards: st.communityCards.map((c) => ({ ...c })),
+      pokerBlackjackState: bridge,
+      pokerHud,
+      blackjackHud: null,
+      pokerBroadcastSnapshot: snapshot,
+      blackjackBroadcastSnapshot: null,
+      ...this.buildCommonVisualTelemetry(),
+    };
+  }
+
+  private projectBlackjackVisualState(
+    worldId: TableSceneVisualState['worldId'],
+    deckId: TableSceneVisualState['deckId'],
+  ): TableSceneVisualState {
+    const pendingDouble = this.pendingBlackjackDoubleReveal;
+    const st = pendingDouble ? pendingDouble.preState : this.blackjackState!;
+    const pc = Math.max(1, Math.min(4, 1 + st.tablemates.length)) as 1 | 2 | 3 | 4;
+    const snapshot = toBlackjackBroadcastSnapshot(st);
+    const bridge = toBlackjackSceneVisual(st);
+    const legal = snapshot.legalActions;
+    const tableHeatTier = this.computeTableHeatTier();
+    const customDealerMascotId = this.config.houseRules?.blackjackDealerMascotId;
+    const dealerMascotId = customDealerMascotId ?? this.blackjackResolvedDealerMascotId;
+    const dealerName = customDealerMascotId
+      ? `${getMascotDef(customDealerMascotId).name} (Dealer)`
+      : 'House Dealer';
+
+    const isHumanTurn =
+      Boolean(pendingDouble) ||
+      st.phase === 'betting' ||
+      st.phase === 'player_turn' ||
+      (st.phase === 'insurance_offer' && st.activeActorId === 'human');
+
+    const dealerEval =
+      !pendingDouble && st.dealerHoleRevealed && st.dealerCards.length > 0
+        ? evaluateBlackjackHand(st.dealerCards, false)
+        : null;
+    const dealerTotalLabel = dealerEval
+      ? dealerEval.isBust
+        ? `BUST (${dealerEval.total})`
+        : dealerEval.isNaturalBlackjack
+          ? 'BLACKJACK (21)'
+          : dealerEval.isSoft
+            ? `Soft ${dealerEval.total}`
+            : `${dealerEval.total}`
+      : snapshot.dealerUpcard
+        ? `Showing ${formatCardBadge(snapshot.dealerUpcard)}`
+        : 'Dealer Ready';
+
+    const playerHandTotals: BlackjackHudHandTotal[] = st.humanHands.map((h) => {
+      const isPendingDbl = Boolean(pendingDouble && pendingDouble.handIndex === h.handIndex);
+      const baseBet = isPendingDbl ? h.betChips * 2 : h.betChips;
+      return {
+        handIndex: h.handIndex,
+        totalLabel: isPendingDbl
+          ? `${h.total} + ?`
+          : h.isNaturalBlackjack
+            ? 'BJ 21'
+            : h.total > 21
+              ? `BUST (${h.total})`
+              : h.isSoft
+                ? `Soft ${h.total}`
+                : `${h.total}`,
+        betChips: baseBet,
+        status: isPendingDbl ? 'doubled' : h.status,
+        outcome: isPendingDbl ? undefined : h.outcome,
+        netPayoutChips: isPendingDbl ? undefined : h.netPayoutChips,
+        isActive:
+          isPendingDbl ||
+          (!pendingDouble &&
+            st.phase === 'player_turn' &&
+            h.handIndex === st.activeSplitIndex &&
+            h.status === 'active'),
+      };
+    });
+
+    const canAffordMin = Math.floor(st.humanBankrollChips) >= st.config.minBet;
+    const currentBet =
+      st.phase === 'betting'
+        ? st.pendingBetChips
+        : playerHandTotals.reduce((acc, h) => acc + h.betChips, 0);
+    const activeHumanHand = st.humanHands[st.activeSplitIndex];
+    const isHighRiskHit = Boolean(
+      !pendingDouble &&
+        st.phase === 'player_turn' &&
+        legal.canHit &&
+        activeHumanHand &&
+        !activeHumanHand.isSoft &&
+        activeHumanHand.total >= 18 &&
+        activeHumanHand.total <= 20,
+    );
+    const canRebetAndDeal = Boolean(
+      !pendingDouble && (st.phase === 'hand_over' || st.phase === 'betting') && canAffordMin,
+    );
+    const canPlaceSideBet = Boolean(
+      !pendingDouble &&
+        st.phase === 'betting' &&
+        Math.floor(st.humanBankrollChips) - st.pendingBetChips >= 5,
+    );
+
+    // Hydrate Graphics 1:1 Blackjack bridge fields (Double-Down sideways squeeze + 3D payout cascade + heat tier!)
+    if (pendingDouble && bridge.blackjackSplitHands) {
+      const targetSplit = bridge.blackjackSplitHands[pendingDouble.handIndex];
+      if (targetSplit) {
+        targetSplit.betChips = targetSplit.betChips * 2;
+        targetSplit.cards = [...targetSplit.cards, { ...pendingDouble.doubleCard }];
+        targetSplit.doubleDownCardId = pendingDouble.cardId;
+        targetSplit.isActive = true;
+      }
+      bridge.blackjackDoubleSqueeze = {
+        handIndex: pendingDouble.handIndex,
+        cardId: pendingDouble.cardId,
+        progress01: pendingDouble.squeezeProgress,
+      };
+    } else {
+      bridge.blackjackDoubleSqueeze = null;
+    }
+    bridge.blackjackPayoutEvent = pendingDouble ? null : this.lastBlackjackPayoutEvent;
+    bridge.tableHeatTier = tableHeatTier;
+
+    const blackjackHud: BlackjackHudTelemetry = {
+      phase: pendingDouble ? 'player_turn' : st.phase,
+      ruleLabel: `${st.config.deckCount}-Deck ${st.config.ruleSet.toUpperCase()} • ${st.config.payoutRatio}`,
+      bankroll: pendingDouble
+        ? Math.max(0, st.humanBankrollChips - (st.humanHands[pendingDouble.handIndex]?.betChips ?? 0))
+        : st.humanBankrollChips,
+      currentBet,
+      minBet: st.config.minBet,
+      maxBet: Math.min(st.config.maxBet, Math.floor(st.humanBankrollChips)),
+      canPlaceBet: !pendingDouble && st.phase === 'betting' && canAffordMin,
+      canDeal: !pendingDouble && st.phase === 'betting' && canAffordMin && st.pendingBetChips >= st.config.minBet,
+      canHit: !pendingDouble && st.phase === 'player_turn' && legal.canHit,
+      canStand: !pendingDouble && st.phase === 'player_turn' && legal.canStand,
+      canDouble: !pendingDouble && st.phase === 'player_turn' && legal.canDouble,
+      canSplit: !pendingDouble && st.phase === 'player_turn' && legal.canSplit,
+      canInsure: !pendingDouble && st.phase === 'insurance_offer' && legal.canTakeInsurance,
+      canTakeEvenMoney: !pendingDouble && st.phase === 'insurance_offer' && legal.canTakeEvenMoney,
+      canSurrender: !pendingDouble && st.phase === 'player_turn' && legal.canSurrender,
+      canRebuy: !pendingDouble && (st.phase === 'betting' || st.phase === 'hand_over') && !canAffordMin,
+      insuranceCost: legal.insuranceCostChips,
+      activeSplitHandIndex: st.activeSplitIndex,
+      dealerTotalLabel,
+      dealerUpcardBustPct: snapshot.dealerBustOdds?.bustPct,
+      dealerPeekBeat: st.dealerPeekBeat,
+      shoeRemaining: pendingDouble
+        ? Math.max(0, snapshot.shoe.remainingCards - 1)
+        : snapshot.shoe.remainingCards,
+      shoeTotal: snapshot.shoe.totalCards,
+      cutCardReached: snapshot.shoe.cutCardReached,
+      playerHandTotals,
+      isHighRiskHit,
+      canRebetAndDeal,
+      lastBetChips: this.sessionBlackjackLastBetChips,
+      lastSideBetChips: this.sessionBlackjackLastSideBetChips,
+      lastMainBet: this.sessionBlackjackLastBetChips,
+      lastSideBet21Plus3: this.sessionBlackjackLastSideBetChips,
+      canPeelDoubleDown: Boolean(pendingDouble),
+      doubleDownSqueezePending: Boolean(pendingDouble),
+      doubleDownPeelPending: Boolean(pendingDouble),
+      doubleDownSqueezeProgress: pendingDouble?.squeezeProgress ?? 0,
+      ...(pendingDouble ? { doubleDownCardId: pendingDouble.cardId } : {}),
+      hotStreakCount: this.sessionBlackjackWinStreak,
+      sideBet21Plus3Chips:
+        st.phase === 'betting'
+          ? this.pendingBlackjackSideBetChips
+          : this.activeBlackjackSideBetResult?.wagerChips ?? 0,
+      canPlaceSideBet,
+      sideBet21Plus3Result: this.activeBlackjackSideBetResult
+        ? {
+            ...this.activeBlackjackSideBetResult,
+            winningCards: this.activeBlackjackSideBetResult.winningCards.map((c) => ({ ...c })),
+          }
+        : null,
+      ...(dealerMascotId ? { dealerMascotId } : {}),
+      dealerName,
+    };
+
+    const humanHand: VisualHandCard[] = [];
+    for (const h of st.humanHands) {
+      const isPendingDbl = Boolean(pendingDouble && pendingDouble.handIndex === h.handIndex);
+      const displayCards = isPendingDbl
+        ? [...h.cards, pendingDouble!.doubleCard]
+        : h.cards;
+      displayCards.forEach((c, idx) => {
+        const isMaskedDouble = Boolean(isPendingDbl && c.id === pendingDouble!.cardId);
+        humanHand.push({
+          card: isMaskedDouble
+            ? { id: pendingDouble!.cardId, suit: c.suit, rank: c.rank }
+            : { ...c },
+          clickKey: c.id,
+          groupId: `bj-hand-${h.handIndex}`,
+          groupKind: st.humanHands.length > 1 ? 'set' : 'pair',
+          indexInGroup: idx,
+          groupSize: displayCards.length,
+          isSelected: st.phase === 'player_turn' && h.handIndex === st.activeSplitIndex,
+          isPlayable:
+            isMaskedDouble ||
+            (!pendingDouble && st.phase === 'player_turn' && h.handIndex === st.activeSplitIndex),
+          isHinted: isMaskedDouble,
+          ...(isMaskedDouble ? { faceDown: true } : {}),
+          splitHandIndex: h.handIndex,
+          isDoubleDownCard: isMaskedDouble || h.doubleDownCardId === c.id,
+        });
+      });
+    }
+
+    const dealerCardsFromBridge = bridge.blackjackDealerCards ?? [];
+    const centerCards: VisualCenterCard[] = dealerCardsFromBridge.map((dc, idx) => ({
+      id: `bj-dealer-${idx}-${dc.faceUp ? dc.card.id : 'hole'}`,
+      card: { ...dc.card },
+      faceUp: dc.faceUp,
+      ownerId: 'dealer',
+      offsetX: (idx - (dealerCardsFromBridge.length - 1) / 2) * 0.135,
+      offsetZ: -0.18,
+      compass: 'north',
+    }));
+
+    const rivals: VisualRivalSeat[] = st.tablemates.map((tm, idx) => {
+      const compass = resolveSeatCompass(idx + 1, pc);
+      const activeHand = tm.hands[tm.activeHandIndex] ?? tm.hands[0];
+      const totalBet = tm.hands.reduce((acc, h) => acc + h.betChips, 0);
+      return {
+        playerId: tm.seatId,
+        seatIndex: idx + 1,
+        seatCompass: compass,
+        compass,
+        seatCompass6Max: tm.compass,
+        name: tm.name,
+        mascotId: tm.mascotId,
+        score: tm.bankrollChips,
+        secondaryLabel: activeHand
+          ? `$${tm.bankrollChips} • ${activeHand.isSoft ? `Soft ${activeHand.total}` : activeHand.total}`
+          : `$${tm.bankrollChips}`,
+        handCount: tm.hands.reduce((acc, h) => acc + h.cards.length, 0),
+        isActiveTurn:
+          (st.phase === 'tablemate_turn' || st.phase === 'insurance_offer') &&
+          st.activeActorId === tm.seatId,
+        isTargetable: false,
+        isSelectedTarget: false,
+        betChips: totalBet,
+        stackChips: tm.bankrollChips,
+        lastActionShort: tm.lastActionLabel,
+      };
+    });
+
+    const diegeticPrompt =
+      st.phase === 'betting'
+        ? canAffordMin
+          ? `Wager $${st.pendingBetChips} • Tap Deal to start`
+          : 'Bankroll low — Rebuy chips to deal!'
+        : st.phase === 'insurance_offer'
+          ? `Dealer shows ${snapshot.dealerUpcard ? formatCardBadge(snapshot.dealerUpcard) : 'A'} • Insurance $${legal.insuranceCostChips}`
+          : st.phase === 'dealer_peek'
+            ? 'Dealer peeking for Blackjack…'
+            : st.phase === 'player_turn'
+              ? `Your Hand: ${playerHandTotals[st.activeSplitIndex]?.totalLabel ?? ''} vs Dealer ${dealerTotalLabel}`
+              : st.phase === 'tablemate_turn'
+                ? `${st.tablemates.find((t) => t.seatId === st.activeActorId)?.name ?? 'Tablemate'} playing…`
+                : st.headline;
+
+    return {
+      gameId: 'blackjack',
+      worldId,
+      deckId,
+      isHumanTurn,
+      isHandFocusReady: st.phase === 'player_turn',
+      phase: st.phase === 'hand_over' ? 'hand_over' : 'playing',
+      pond: {
+        visible: true,
+        count: snapshot.shoe.remainingCards,
+        style: 'neat_stock',
+        isClickable: st.phase === 'player_turn' && legal.canHit,
+        shimmer: st.phase === 'player_turn' && legal.canHit,
+        pebbleLabel: `SHOE ${snapshot.shoe.remainingCards}`,
+      },
+      centerCards,
+      tableStacks: [],
+      rivals,
+      humanHand,
+      scorepad: {
+        gameTitle: 'Blackjack',
+        subtitle: `${blackjackHud.ruleLabel} • Hand ${st.handNumber}`,
+        rows: [
+          {
+            name: dealerName,
+            scoreText: dealerTotalLabel,
+            detailText: `Shoe ${snapshot.shoe.remainingCards}/${snapshot.shoe.totalCards}`,
+            isLeader: false,
+            isActive: st.phase === 'dealer_peek',
+          },
+          {
+            name: st.humanName,
+            scoreText: formatChipUsd(st.humanBankrollChips),
+            detailText: playerHandTotals.map((h) => h.totalLabel).join(' / ') || `Bet $${st.pendingBetChips}`,
+            isLeader: true,
+            isActive: isHumanTurn,
+          },
+          ...st.tablemates.map((tm) => ({
+            name: tm.name,
+            scoreText: formatChipUsd(tm.bankrollChips),
+            detailText: tm.lastActionLabel ?? 'Seated',
+            isLeader: false,
+            isActive: st.phase === 'tablemate_turn' && st.activeActorId === tm.seatId,
+          })),
+        ],
+        footerPrompt: diegeticPrompt,
+      },
+      coin: {
+        visible: isHumanTurn,
+        topLabel:
+          st.phase === 'betting'
+            ? 'DEAL'
+            : st.phase === 'insurance_offer'
+              ? 'NO INS'
+              : 'STAND',
+        subLabel:
+          st.phase === 'betting'
+            ? `$${st.pendingBetChips}`
+            : st.phase === 'insurance_offer'
+              ? 'SKIP'
+              : playerHandTotals[st.activeSplitIndex]?.totalLabel ?? 'HOLD',
+        armed: st.phase === 'betting' && blackjackHud.canDeal,
+        enabled:
+          (st.phase === 'betting' && blackjackHud.canDeal) ||
+          st.phase === 'insurance_offer' ||
+          (st.phase === 'player_turn' && legal.canStand),
+        accentHex: st.phase === 'betting' ? '#eab308' : '#22c55e',
+      },
+      canUndo: false,
+      canHint: isHumanTurn,
+      hintCaption: this.activeHintCaption,
+      diegeticPrompt,
+      statusRibbon: {
+        actor: st.phase === 'dealer_peek' ? dealerName : st.humanName,
+        headline: st.headline,
+        detail: st.detail,
+        tone:
+          st.phase === 'dealer_peek' || st.phase === 'insurance_offer'
+            ? 'hook'
+            : st.phase === 'hand_over'
+              ? 'celebration'
+              : 'neutral',
+      },
+      blackjackShoe: {
+        totalCards: snapshot.shoe.totalCards,
+        remainingCards: snapshot.shoe.remainingCards,
+        cutCardDepthCards: snapshot.shoe.cutCardDepthCards,
+        dealerPeekingHoleCard: snapshot.shoe.dealerPeekingHoleCard,
+      },
+      pokerBlackjackState: bridge,
+      pokerHud: null,
+      blackjackHud,
+      pokerBroadcastSnapshot: null,
+      blackjackBroadcastSnapshot: snapshot,
+      ...this.buildCommonVisualTelemetry(),
+    };
   }
 
   private projectGoFishVisualState(
@@ -18684,6 +23935,152 @@ export class MultiGameController {
       };
     }
 
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const xray = st.postHandXRay;
+      const sorted = [...st.seats].sort((a, b) => b.stack - a.stack);
+      const winners = xray?.winnerSeatIds ?? [];
+      const topWinner =
+        winners.length > 0
+          ? st.seats.find((s) => s.id === winners[0]) ?? sorted[0]
+          : sorted[0];
+      const topRank = xray?.showdownRankings[0];
+      const confession = xray?.bluffConfessions[0];
+      return {
+        gameId: 'poker_holdem',
+        gameTitle: gDef.title,
+        handNumber: st.handNumber,
+        isHandComplete,
+        isMatchOver: st.phase === 'match_over',
+        winnerId: winners.length > 1 && winners.includes('human') ? 'draw' : topWinner.id,
+        winnerName:
+          winners.length > 1
+            ? winners.map((id) => st.seats.find((s) => s.id === id)?.name ?? id).join(' & ')
+            : topWinner.name,
+        headline: isHandComplete ? st.headline : 'LIVE HOLD’EM TABLE LEDGER',
+        subheadline: st.detail,
+        undosUsed: 0,
+        recentPlays,
+        standings: sorted.map((s) => {
+          const delta = s.stack - s.startingHandStack;
+          const rankRow = xray?.showdownRankings.find((r) => r.seatId === s.id);
+          return {
+            playerId: s.id,
+            name: s.name,
+            score: s.stack,
+            deltaText: formatSignedChipUsd(delta),
+            detail: rankRow
+              ? rankRow.categoryLabel
+              : s.eliminated
+                ? 'Eliminated'
+                : s.folded
+                  ? 'Folded'
+                  : 'In Hand',
+            isWinner: winners.length > 0 ? winners.includes(s.id) : s.id === sorted[0].id,
+          };
+        }),
+        highlights: [
+          { label: 'Total Pot', value: `$${xray?.totalPotChips ?? st.potChips}` },
+          {
+            label: 'Winning Hand',
+            value: topRank ? topRank.categoryLabel : isHandComplete ? 'Uncontested Pot' : st.street.toUpperCase(),
+          },
+          ...(this.buildPokerShowdownRevealHud(st)?.whatBeatWhatSummary
+            ? [{ label: 'Showdown', value: this.buildPokerShowdownRevealHud(st)!.whatBeatWhatSummary! }]
+            : []),
+          ...(confession ? [{ label: `${confession.actorName} Says`, value: confession.line }] : []),
+        ],
+      };
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const sideBet = this.activeBlackjackSideBetResult;
+      const sideBetNet = sideBet ? sideBet.netPayoutChips : 0;
+      const net =
+        st.humanHands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+        st.humanInsuranceNetPayoutChips +
+        sideBetNet;
+      const dealerEval =
+        st.dealerHoleRevealed && st.dealerCards.length > 0
+          ? evaluateBlackjackHand(st.dealerCards, false)
+          : null;
+      const isBigSideBetJackpot = Boolean(sideBet && sideBet.multiplier >= 30);
+      const winnerId = net > 0 ? 'human' : net < 0 ? 'dealer' : 'draw';
+      const winnerName = net > 0 ? st.humanName : net < 0 ? 'House Dealer' : 'Push';
+      const baseHeadline = isBigSideBetJackpot
+        ? `${sideBet!.label} (+$${sideBet!.netPayoutChips})`
+        : st.headline;
+      return {
+        gameId: 'blackjack',
+        gameTitle: gDef.title,
+        handNumber: st.handNumber,
+        isHandComplete,
+        isMatchOver: false,
+        winnerId,
+        winnerName,
+        headline: isHandComplete ? baseHeadline : 'LIVE BLACKJACK TABLE LEDGER',
+        subheadline:
+          sideBet && sideBet.netPayoutChips > 0
+            ? `${st.detail} • 21+3 Paid +$${sideBet.netPayoutChips}`
+            : st.detail,
+        undosUsed: 0,
+        recentPlays,
+        standings: [
+          {
+            playerId: 'human',
+            name: st.humanName,
+            score: st.humanBankrollChips,
+            deltaText: formatSignedChipUsd(net),
+            detail:
+              st.humanHands
+                .map((h) => `${h.total}${h.outcome ? ` (${h.outcome.toUpperCase()})` : ''}`)
+                .join(' • ') || `Bet $${st.pendingBetChips}`,
+            isWinner: net > 0,
+          },
+          ...st.tablemates.map((tm) => {
+            const tmNet =
+              tm.hands.reduce((acc, h) => acc + (h.netPayoutChips ?? 0), 0) +
+              tm.insuranceNetPayoutChips;
+            return {
+              playerId: tm.seatId,
+              name: tm.name,
+              score: tm.bankrollChips,
+              deltaText: formatSignedChipUsd(tmNet),
+              detail:
+                tm.hands
+                  .map((h) => `${h.total}${h.outcome ? ` (${h.outcome.toUpperCase()})` : ''}`)
+                  .join(' • ') || 'Seated',
+              isWinner: tmNet > 0,
+            };
+          }),
+        ],
+        highlights: [
+          ...(sideBet && sideBet.wagerChips > 0
+            ? [
+                {
+                  label: '21+3 Side Bet',
+                  value:
+                    sideBet.netPayoutChips > 0
+                      ? `${sideBet.label} (+$${sideBet.netPayoutChips})`
+                      : `No match (-$${sideBet.wagerChips})`,
+                },
+              ]
+            : []),
+          {
+            label: 'Dealer Hand',
+            value: dealerEval
+              ? dealerEval.isBust
+                ? `BUST (${dealerEval.total})`
+                : `${dealerEval.total}`
+              : 'Hole Hidden',
+          },
+          { label: 'Table Rules', value: `${st.config.deckCount}D ${st.config.ruleSet.toUpperCase()} • ${st.config.payoutRatio}` },
+          { label: 'Shoe Left', value: `${st.shoe.length} / ${st.totalShoeCards}` },
+        ],
+      };
+    }
+
     const st = this.heartsState!;
     const sorted = [...st.players].sort((a, b) => a.totalScore - b.totalScore); // LOWEST wins Hearts!
     const jackHolder =
@@ -19145,6 +24542,42 @@ export class MultiGameController {
           suitCounts,
           recentDiscards: st.discardPile.slice(-8).reverse(),
         },
+      };
+    }
+
+    if (this.pokerState) {
+      const st = this.pokerState;
+      const boardText =
+        st.communityCards.length > 0
+          ? st.communityCards.map(formatCardBadge).join(' ')
+          : 'Preflop (No Board Yet)';
+      return {
+        buttonLabel: `Pot • $${st.potChips}`,
+        buttonShortLabel: `Pot $${st.potChips}`,
+        sheetTitle: `TEXAS HOLD’EM TABLE LEDGER (HAND ${st.handNumber})`,
+        sheetSubtitle: `Blinds $${st.config.smallBlind}/$${st.config.bigBlind}${st.config.ante > 0 ? ` • Ante $${st.config.ante}` : ''} • Board: ${boardText}`,
+        recentNotes: st.history
+          .slice(-6)
+          .reverse()
+          .map((e) => e.message),
+      };
+    }
+
+    if (this.blackjackState) {
+      const st = this.blackjackState;
+      const snap = toBlackjackBroadcastSnapshot(st);
+      const bustNote = snap.dealerBustOdds
+        ? ` • Dealer Bust ${Math.round(snap.dealerBustOdds.bustPct)}%`
+        : '';
+      return {
+        buttonLabel: `Shoe • ${st.shoe.length}`,
+        buttonShortLabel: `Shoe ${st.shoe.length}`,
+        sheetTitle: `BLACKJACK SHOE & TABLE LEDGER (HAND ${st.handNumber})`,
+        sheetSubtitle: `${st.config.deckCount}-Deck ${st.config.ruleSet.toUpperCase()} (${st.config.payoutRatio}) • ${st.shoe.length}/${st.totalShoeCards} cards left${bustNote}`,
+        recentNotes: st.history
+          .slice(-6)
+          .reverse()
+          .map((e) => e.message),
       };
     }
 

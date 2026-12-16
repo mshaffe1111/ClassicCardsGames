@@ -88,7 +88,7 @@ export interface StartScreenGameBladeSpec {
   id: GameId;
   title: string;
   spineLabel: string;
-  seatLabel: '2–3P' | '2P' | '2–4P' | '4P';
+  seatLabel: '1–4P' | '2–3P' | '2P' | '2–4P' | '2–6P' | '4P';
   cornerSuit: '♠' | '♥' | '♦' | '♣';
   suitTone: 'ink' | 'ruby';
   accentHex: string;
@@ -154,11 +154,49 @@ export const START_SCREEN_BLADES: readonly StartScreenGameBladeSpec[] = [
     enamelMid: '#103744',
     enamelDeep: '#081f29',
     foilHex: '#f4d382',
-    fanTiltDeg: -1.9,
-    fanLiftPx: 0,
+    fanTiltDeg: -3.2,
+    fanLiftPx: 2,
     atlasSlices: [
       { code: '10♦', col: 2, row: 4, rotDeg: -12, txPx: -12, tyPx: 3 },
       { code: 'A♣', col: 3, row: 6, rotDeg: 9, txPx: 12, tyPx: -2 },
+    ],
+  },
+  {
+    id: 'poker_holdem',
+    title: 'Texas Hold’em',
+    spineLabel: 'Poker',
+    seatLabel: '2–6P',
+    cornerSuit: '♠',
+    suitTone: 'ink',
+    accentHex: '#1D4F91',
+    enamelTop: '#173f78',
+    enamelMid: '#0c2448',
+    enamelDeep: '#061329',
+    foilHex: '#f7dc8e',
+    fanTiltDeg: -1.1,
+    fanLiftPx: 0,
+    atlasSlices: [
+      { code: 'A♠', col: 4, row: 1, rotDeg: -10, txPx: -12, tyPx: 2 },
+      { code: 'A♥', col: 1, row: 3, rotDeg: 11, txPx: 12, tyPx: -2 },
+    ],
+  },
+  {
+    id: 'blackjack',
+    title: 'Blackjack',
+    spineLabel: '21',
+    seatLabel: '1–4P',
+    cornerSuit: '♠',
+    suitTone: 'ink',
+    accentHex: '#B5892E',
+    enamelTop: '#2b2722',
+    enamelMid: '#18161a',
+    enamelDeep: '#0b0a0e',
+    foilHex: '#ffe39a',
+    fanTiltDeg: 1.1,
+    fanLiftPx: 0,
+    atlasSlices: [
+      { code: 'A♠', col: 4, row: 1, rotDeg: -11, txPx: -12, tyPx: 2 },
+      { code: 'J♠', col: 1, row: 1, rotDeg: 10, txPx: 12, tyPx: -2 },
     ],
   },
   {
@@ -173,8 +211,8 @@ export const START_SCREEN_BLADES: readonly StartScreenGameBladeSpec[] = [
     enamelMid: '#3b163a',
     enamelDeep: '#200a21',
     foilHex: '#f4d492',
-    fanTiltDeg: 1.9,
-    fanLiftPx: 0,
+    fanTiltDeg: 3.2,
+    fanLiftPx: 2,
     atlasSlices: [
       { code: 'BACK', col: 4, row: 6, rotDeg: -12, txPx: -13, tyPx: 4, scale: 0.94 },
       { code: 'Q♠', col: 2, row: 1, rotDeg: 5, txPx: 7, tyPx: -2, scale: 1.05 },
@@ -462,10 +500,10 @@ export function renderStartScreenHub(
     .replace(/^Professor\s+/i, 'Prof. ');
   let isMuted = Boolean(context.isMasterMuted);
 
-  // Default to center-balanced card (index 2: Crazy Eights) when unspecified, or honor explicit featuredGameId
+  // Default to center-balanced flagship card (index 3: Texas Hold'em beside Blackjack & Go Fish) or honor explicit featuredGameId
   const initialIdx = context.featuredGameId
     ? Math.max(0, START_SCREEN_BLADES.findIndex((b) => b.id === context.featuredGameId))
-    : 2;
+    : 3;
   let featuredIdx = initialIdx;
   let featuredGame: StartScreenGameBladeSpec = START_SCREEN_BLADES[featuredIdx] ?? START_SCREEN_BLADES[0];
 
@@ -557,6 +595,14 @@ export function renderStartScreenHub(
     return idx < activeIdx ? 'left' : 'right';
   };
 
+  const visFor = (idx: number, activeIdx: number): 'full' | 'peek' | 'off' => {
+    const center = Math.max(2.5, Math.min(START_SCREEN_BLADES.length - 3.5, activeIdx));
+    const delta = Math.abs(idx - center);
+    if (delta <= 2.6) return 'full';
+    if (delta <= 3.2) return 'peek';
+    return 'off';
+  };
+
   uiRoot.innerHTML = `
     <section
       class="start-hub start-hub--diorama start-hub--flagship ${resumeBtnHtml ? 'has-resumable' : ''}"
@@ -565,7 +611,7 @@ export function renderStartScreenHub(
       data-testid="start-screen-hub"
       style="--atlas-url:url('${esc(atlasUrl)}');"
     >
-      <h1 class="sr-only">THE CLASSICS — Six Classic Tabletop Card Games</h1>
+      <h1 class="sr-only">THE CLASSICS — Eight Classic Tabletop Card Games</h1>
 
       <header class="start-hub__topbar">
         <div class="start-hub__brand-cluster">
@@ -652,9 +698,27 @@ export function renderStartScreenHub(
       </nav>
 
       <div class="start-hub__fan-dock">
-        <div class="start-hub__fan-whisper" data-testid="start-fan-whisper" aria-hidden="true">
-          <span class="start-hub__fan-whisper-arrow">↑</span>
-          <span>Flick up to deal</span>
+        <div class="start-hub__fan-whisper" data-testid="start-fan-whisper">
+          <button
+            type="button"
+            class="start-hub__fan-nudge start-hub__fan-nudge--prev"
+            data-fan-prev="1"
+            data-testid="start-fan-prev"
+            aria-label="Previous game"
+            ${featuredIdx <= 0 ? 'disabled' : ''}
+          >‹</button>
+          <span class="start-hub__fan-whisper-cue" aria-hidden="true">
+            <span class="start-hub__fan-whisper-arrow">↑</span>
+            <span>Flick up to deal</span>
+          </span>
+          <button
+            type="button"
+            class="start-hub__fan-nudge start-hub__fan-nudge--next"
+            data-fan-next="1"
+            data-testid="start-fan-next"
+            aria-label="Next game"
+            ${featuredIdx >= START_SCREEN_BLADES.length - 1 ? 'disabled' : ''}
+          >›</button>
         </div>
 
         <div
@@ -663,10 +727,12 @@ export function renderStartScreenHub(
           aria-label="Choose a Card Game to Deal"
           data-testid="start-game-fan"
           data-active-index="${featuredIdx}"
+          style="--active-index:${featuredIdx};--fan-count:${START_SCREEN_BLADES.length};"
         >
           ${START_SCREEN_BLADES.map((b, idx) => {
             const isFeat = idx === featuredIdx;
             const side = sideFor(idx, featuredIdx);
+            const vis = visFor(idx, featuredIdx);
             const dist = Math.abs(idx - featuredIdx);
             const zOrder = 24 - dist * 3;
             const coverUrl = getGameCoverArtUrl(b.id);
@@ -676,6 +742,7 @@ export function renderStartScreenHub(
                 role="listitem"
                 data-card-slot="${b.id}"
                 data-fan-side="${side}"
+                data-fan-vis="${vis}"
                 style="--blade-spine:${b.accentHex};--card-enamel-top:${b.enamelTop};--card-enamel-mid:${b.enamelMid};--card-enamel-deep:${b.enamelDeep};--card-foil:${b.foilHex};--fan-tilt:${b.fanTiltDeg}deg;--fan-lift:${b.fanLiftPx}px;--fan-index:${idx};--fan-dist:${dist};--fan-z:${zOrder};"
               >
                 <button
@@ -739,6 +806,13 @@ export function renderStartScreenHub(
             `;
           }).join('')}
         </div>
+
+        <div class="start-hub__fan-dots" aria-hidden="true" data-testid="start-fan-dots">
+          ${START_SCREEN_BLADES.map(
+            (b, idx) =>
+              `<span class="start-hub__fan-dot ${idx === featuredIdx ? 'is-active' : ''}" data-fan-dot="${b.id}"></span>`,
+          ).join('')}
+        </div>
       </div>
 
       <div class="sr-only">
@@ -753,6 +827,8 @@ export function renderStartScreenHub(
 
   const fanEl = uiRoot.querySelector<HTMLElement>('[data-testid="start-game-fan"]');
   const setupBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="start-setup-btn"]');
+  const fanPrevBtn = uiRoot.querySelector<HTMLButtonElement>('[data-fan-prev]');
+  const fanNextBtn = uiRoot.querySelector<HTMLButtonElement>('[data-fan-next]');
 
   const setFeaturedGame = (gameId: GameId, opts?: { playTick?: boolean }) => {
     const nextIdx = START_SCREEN_BLADES.findIndex((b) => b.id === gameId);
@@ -763,14 +839,22 @@ export function renderStartScreenHub(
     featuredGame = found;
     if (fanEl) {
       fanEl.dataset.activeIndex = String(nextIdx);
+      fanEl.style.setProperty('--active-index', String(nextIdx));
     }
+    if (fanPrevBtn) fanPrevBtn.disabled = nextIdx <= 0;
+    if (fanNextBtn) fanNextBtn.disabled = nextIdx >= START_SCREEN_BLADES.length - 1;
+    uiRoot.querySelectorAll<HTMLElement>('[data-fan-dot]').forEach((dotEl, idx) => {
+      dotEl.classList.toggle('is-active', idx === nextIdx);
+    });
     uiRoot.querySelectorAll<HTMLElement>('[data-card-slot]').forEach((slotEl, idx) => {
       const isMatch = idx === nextIdx;
       const side = sideFor(idx, nextIdx);
+      const vis = visFor(idx, nextIdx);
       const dist = Math.abs(idx - nextIdx);
       const zOrder = 24 - dist * 3;
       slotEl.classList.toggle('is-featured', isMatch);
       slotEl.dataset.fanSide = side;
+      slotEl.dataset.fanVis = vis;
       slotEl.style.setProperty('--fan-dist', String(dist));
       slotEl.style.setProperty('--fan-z', String(zOrder));
       const cardBtn = slotEl.querySelector<HTMLButtonElement>('[data-game-id]');
@@ -1067,6 +1151,17 @@ export function renderStartScreenHub(
     window.addEventListener('resize', syncStartScreenPins, winOpts);
   }
 
+  fanPrevBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const prev = START_SCREEN_BLADES[Math.max(0, featuredIdx - 1)];
+    if (prev) setFeaturedGame(prev.id, { playTick: true });
+  });
+  fanNextBtn?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const next = START_SCREEN_BLADES[Math.min(START_SCREEN_BLADES.length - 1, featuredIdx + 1)];
+    if (next) setFeaturedGame(next.id, { playTick: true });
+  });
+
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-game-id]').forEach((btn) => {
     const gameId = btn.dataset.gameId as GameId;
     const slotEl = btn.closest<HTMLElement>('[data-card-slot]');
@@ -1142,7 +1237,7 @@ export function renderStartScreenHub(
     callbacks.onSelectGame(featuredGame.id);
   });
 
-  uiRoot.querySelector('.start-hub__fan-whisper')?.addEventListener('click', () => {
+  uiRoot.querySelector('.start-hub__fan-whisper-cue')?.addEventListener('click', () => {
     (callbacks.onQuickDeal ?? callbacks.onSelectGame)(featuredGame.id);
   });
 

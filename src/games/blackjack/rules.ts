@@ -1198,6 +1198,19 @@ function voidUnsettledHandAsPush(
   hand.settled = true;
 }
 
+function formatUsdChips(val: number): string {
+  const abs = Math.abs(roundChips(val));
+  return Number.isInteger(abs) ? `$${abs}` : `$${abs.toFixed(2)}`;
+}
+
+function formatSignedUsdChips(val: number): string {
+  const clean = roundChips(val);
+  const absStr = formatUsdChips(clean);
+  if (clean > 0) return `+${absStr}`;
+  if (clean < 0) return `-${absStr}`;
+  return absStr;
+}
+
 function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
   const dealerEval = evaluateBlackjackHand(state.dealerCards, false);
   const humanNet = roundChips(
@@ -1210,13 +1223,13 @@ function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
     const humanEven = state.humanHands.some((h) => h.evenMoneyTaken);
     if (humanEven) {
       state.headline = 'Dealer Blackjack — Even Money Paid';
-      state.detail = `Dealer revealed Blackjack; Even Money locked in +$${humanNet}`;
+      state.detail = `Dealer revealed Blackjack; Even Money locked in ${formatSignedUsdChips(humanNet)}`;
       return;
     }
     if (humanPush) {
       if (state.humanInsuranceNetPayoutChips > 0) {
         state.headline = 'Dealer Blackjack — Push + Insurance Pays 2:1';
-        state.detail = `Natural 21 pushed; Insurance paid +$${state.humanInsuranceNetPayoutChips}`;
+        state.detail = `Natural 21 pushed; Insurance paid ${formatSignedUsdChips(state.humanInsuranceNetPayoutChips)}`;
         return;
       }
       state.headline = 'Dealer Blackjack — Push';
@@ -1225,7 +1238,7 @@ function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
     }
     if (state.humanInsuranceNetPayoutChips > 0) {
       state.headline = 'Dealer Blackjack — Insurance Pays 2:1';
-      state.detail = `Insurance paid +$${state.humanInsuranceNetPayoutChips} against Dealer Natural 21`;
+      state.detail = `Insurance paid ${formatSignedUsdChips(state.humanInsuranceNetPayoutChips)} against Dealer Natural 21`;
       return;
     }
     state.headline = 'Dealer Natural Blackjack';
@@ -1236,7 +1249,7 @@ function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
   const allEvenMoney =
     state.humanHands.length > 0 && state.humanHands.every((h) => h.evenMoneyTaken);
   if (allEvenMoney) {
-    state.headline = `Even Money Paid (+$${humanNet})`;
+    state.headline = `Even Money Paid (${formatSignedUsdChips(humanNet)})`;
     state.detail = dealerEval.isBust
       ? `Dealer busted ${dealerEval.total} — 1:1 Even Money locked in`
       : `Dealer revealed ${dealerEval.total} — 1:1 payout locked in`;
@@ -1247,22 +1260,22 @@ function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
   if (allNatural) {
     state.headline = `Blackjack Pays ${state.config.payoutRatio}`;
     state.detail = dealerEval.isBust
-      ? `Natural 21 wins +$${humanNet} as Dealer busts ${dealerEval.total}`
-      : `Natural 21 wins +$${humanNet} against Dealer ${dealerEval.total}`;
+      ? `Natural 21 wins ${formatSignedUsdChips(humanNet)} as Dealer busts ${dealerEval.total}`
+      : `Natural 21 wins ${formatSignedUsdChips(humanNet)} against Dealer ${dealerEval.total}`;
     return;
   }
 
   const allSurrendered = state.humanHands.length > 0 && state.humanHands.every((h) => h.outcome === 'surrender');
   if (allSurrendered) {
     state.headline = 'Hand Surrendered';
-    state.detail = `Half wager returned; net ${humanNet >= 0 ? `+$${humanNet}` : `-$${Math.abs(humanNet)}`}`;
+    state.detail = `Half wager returned; net ${formatSignedUsdChips(humanNet)}`;
     return;
   }
 
   const allBusted = state.humanHands.length > 0 && state.humanHands.every((h) => h.outcome === 'bust');
   if (allBusted) {
     state.headline = 'Bust — House Wins';
-    state.detail = `Net -$${Math.abs(humanNet)} on the hand`;
+    state.detail = `Net -${formatUsdChips(humanNet)} on the hand`;
     return;
   }
 
@@ -1285,15 +1298,15 @@ function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
         : `Dealer Busts ${dealerEval.total}`;
     state.detail =
       humanNet > 0
-        ? `Net +$${humanNet} on the hand`
+        ? `Net ${formatSignedUsdChips(humanNet)} on the hand`
         : humanNet === 0
           ? 'Even on the hand'
-          : `Net -$${Math.abs(humanNet)} on the hand`;
+          : `Net -${formatUsdChips(humanNet)} on the hand`;
     return;
   }
 
   if (humanNet > 0) {
-    state.headline = `You Win +$${humanNet}`;
+    state.headline = `You Win ${formatSignedUsdChips(humanNet)}`;
     state.detail = `Dealer stood on ${dealerEval.total}`;
   } else if (humanNet === 0) {
     state.headline = `Push vs Dealer ${dealerEval.total}`;
@@ -1304,10 +1317,10 @@ function buildShowdownHeadlineAndDetail(state: BlackjackState): void {
     state.humanInsuranceNetPayoutChips < 0
   ) {
     state.headline = `Push vs Dealer ${dealerEval.total}`;
-    state.detail = `Main wager returned; Insurance lost -$${Math.abs(state.humanInsuranceNetPayoutChips)}`;
+    state.detail = `Main wager returned; Insurance lost -${formatUsdChips(state.humanInsuranceNetPayoutChips)}`;
   } else {
     state.headline = `Dealer Wins With ${dealerEval.total}`;
-    state.detail = `Net -$${Math.abs(humanNet)} on the hand`;
+    state.detail = `Net -${formatUsdChips(humanNet)} on the hand`;
   }
 }
 

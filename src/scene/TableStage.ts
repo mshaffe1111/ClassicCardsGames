@@ -50,6 +50,8 @@ import {
   normalizeDirectorShotRequest,
   normalizePokerSeatKey,
   resolveDirectorBeatPlan,
+  type ChipDragPreviewState,
+  type ChipTransferSpec,
   type DecisionBeatLensSpec,
   type DirectorActionKey,
   type DirectorAtmosphereMood,
@@ -68,6 +70,8 @@ import {
   type PokerSeatKey,
   type ResolvedAtmosphereMood,
   type RivalThinkingPhase,
+  type SouthChipStackScreenAnchor,
+  type StareDownTellType,
   type XRayTableSnapshot,
 } from './DirectorVisualContract';
 import { LivingPartnerRigManager } from './partners/LivingPartnerRig';
@@ -269,6 +273,18 @@ export interface TableStage {
   setHoleCardSqueeze(cardId: string, amount01: number): void;
   clearHoleCardSqueezes(): void;
   syncPokerBlackjackVisuals(state: PokerBlackjackVisualState | null): void;
+  triggerChipTransfer(spec: ChipTransferSpec): void;
+  triggerBlackjackDiscardSweep(): void;
+  triggerBlackjackReshuffleCeremony(): void;
+  getBlackjackShoeMouthWorldPos(): [number, number, number];
+  triggerStareDown(seatOrId: string, tellType: StareDownTellType, durationMs?: number): boolean;
+  releaseStareDown(): void;
+  triggerRabbitHunt(cards: Card[]): void;
+  setChipDragPreview(preview: ChipDragPreviewState | null): void;
+  getSouthChipStackScreenAnchor(): SouthChipStackScreenAnchor | null;
+  setTableHeatTier(tier: 0 | 1 | 2 | 3): void;
+  triggerFeltCheckTap(normX?: number, normY?: number): void;
+  triggerHoleCardFoldFlick(bounceBackFreeCheck?: boolean): void;
   setAtmosphereMood(mood: DirectorAtmosphereMood): ResolvedAtmosphereMood;
   resetAtmosphereMood(): ResolvedAtmosphereMood;
   // v2.0 Mobile-First Broadcast Cinematography & Card-Theater API
@@ -399,15 +415,15 @@ export function solveCameraPose(
     if (isMobileLandscape) {
       return {
         fov: 42,
-        position: new THREE.Vector3(0, 0.96, 1.12),
-        target: new THREE.Vector3(0, -0.02, -0.08),
+        position: new THREE.Vector3(0, 0.98, 1.18),
+        target: new THREE.Vector3(0, 0.025, -0.08),
         viewOffsetPx: 10,
       };
     }
     return {
       fov: 40,
-      position: new THREE.Vector3(0, 1.06, 1.31),
-      target: new THREE.Vector3(0, 0.072, -0.08),
+      position: new THREE.Vector3(0, 1.06, 1.38),
+      target: new THREE.Vector3(0, 0.095, -0.08),
       viewOffsetPx: 30,
     };
   }
@@ -430,30 +446,30 @@ export function solveCameraPose(
     };
   }
 
-  // Tight Mobile Portrait Poker & Blackjack framing: pulls camera cleanly so BOTH Hank & Camille's full faces sit inside 390x844
-  // while keeping Flop huge & leaving the lower ~28% open for LARGE Hi-DPI foreground Player Hole Cards!
+  // Heroic Mobile Portrait Poker & Blackjack framing (BUG-067 / BUG-077 KILLER — matches live_bj03_390_settled gold standard!):
+  // Table front apron fills down to ~82-84% right behind bottom controls (0% wooden pedestal-leg chasm!) while keeping North/NW/NE heads & ears unclipped!
   if (!isLobby && isPortrait && pokerBlackjackMode !== 'inactive' && cameraMode !== 'topdown' && layoutMode !== 'L2') {
     if (pokerBlackjackMode === 'blackjack') {
       return {
-        fov: 47,
-        position: new THREE.Vector3(0, 1.32, 1.32),
-        target: new THREE.Vector3(0, 0.01, -0.03),
-        viewOffsetPx: 14,
+        fov: 48,
+        position: new THREE.Vector3(0, 1.22, 1.18),
+        target: new THREE.Vector3(0, 0.11, -0.11),
+        viewOffsetPx: 0,
       };
     }
     if (rivalCount >= 4) {
       return {
-        fov: 66,
-        position: new THREE.Vector3(0, 2.22, 2.74),
-        target: new THREE.Vector3(0, -0.02, -0.06),
-        viewOffsetPx: 36,
+        fov: 50,
+        position: new THREE.Vector3(0, 1.24, 1.32),
+        target: new THREE.Vector3(0, 0.09, -0.14),
+        viewOffsetPx: 0,
       };
     }
     return {
-      fov: 64,
-      position: new THREE.Vector3(0, 1.72, 2.26),
-      target: new THREE.Vector3(0, -0.01, -0.06),
-      viewOffsetPx: 26,
+      fov: 49,
+      position: new THREE.Vector3(0, 1.20, 1.28),
+      target: new THREE.Vector3(0, 0.09, -0.13),
+      viewOffsetPx: 0,
     };
   }
 
@@ -906,8 +922,10 @@ export function solveDirectorPresetOptics(params: {
   focusSeatOrId?: string | null;
   matchedAnchor?: DirectorSeatWorldAnchor | null;
   requestedYawRad?: number;
+  requestedFov?: number;
   basePose?: CameraPose;
   preserveFeltContext?: boolean;
+  pokerBlackjackMode?: 'inactive' | 'poker' | 'blackjack';
 }): DirectorPresetOpticsResult {
   const viewportClass = classifyDirectorViewport(params.width, params.height);
   const computePitchDeg = (pos: THREE.Vector3, tgt: THREE.Vector3): number => {
@@ -920,6 +938,29 @@ export function solveDirectorPresetOptics(params: {
     // across the warm glowing lamp, felt & all rivals (zero ear-crop / zero West-rival crop, 100% raycast-clickable!).
     const sideSign =
       typeof params.requestedYawRad === 'number' && params.requestedYawRad > 0.02 ? 1 : -1;
+    // In 6-Max Poker & Casino Blackjack, preserve full board width (ALL 5 Community Cards + Pot + Pucks OR Shoe + Dealer + 1..4 Split Hands!)
+    // while giving a dramatic diagonal <= 12 deg ringside shoulder angle!
+    if (params.pokerBlackjackMode && params.pokerBlackjackMode !== 'inactive' && params.basePose) {
+      const shoulderX = sideSign * (viewportClass === 'portrait' ? 0.22 : 0.28);
+      const position = new THREE.Vector3(
+        shoulderX,
+        Math.max(0.58, params.basePose.position.y - (viewportClass === 'portrait' ? 0.05 : 0.06)),
+        params.basePose.position.z + (viewportClass === 'portrait' ? 0.02 : 0.02),
+      );
+      const target = params.basePose.target.clone();
+      return {
+        preset: 'player_ots',
+        viewportClass,
+        fov: params.basePose.fov,
+        position,
+        target,
+        viewOffsetPx: params.basePose.viewOffsetPx,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
     if (viewportClass === 'portrait') {
       const position = new THREE.Vector3(sideSign * 0.28, 0.74, 1.08);
       const target = new THREE.Vector3(0.0, 0.155, -0.16);
@@ -1023,24 +1064,53 @@ export function solveDirectorPresetOptics(params: {
   }
 
   if (params.preset === 'rival_pan_iso') {
-    // CAM 3 — Active Rival Pan / Telephoto ISO (BUG-065 face-to-face <= 10 deg North volumetric cone + aligned 3/4 side cone!):
+    // CAM 3 — Active Rival Pan / Telephoto ISO (BUG-065 face-to-face <= 10 deg North/NW/NE volumetric cone + aligned 3/4 side cone!):
     const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
-    const isSideSeat = compass === 'west' || compass === 'east';
-    const sideSign = compass === 'west' ? -1 : 1;
-    const anchorX = params.matchedAnchor?.eyeWorldPos[0] ?? (isSideSeat ? sideSign * 0.66 : 0.0);
+    const rawKey = (params.focusSeatOrId ?? '').trim().toLowerCase();
+    const isFarWing6Max =
+      params.matchedAnchor?.seat6Max === 'west_far' ||
+      params.matchedAnchor?.seat6Max === 'east_far' ||
+      rawKey === 'west_far' ||
+      rawKey === 'north_west' ||
+      rawKey === 'east_far' ||
+      rawKey === 'north_east';
+    const isSideSeat = !isFarWing6Max && (compass === 'west' || compass === 'east');
+    const sideSign =
+      params.matchedAnchor?.seat6Max === 'west_far' || rawKey === 'west_far' || rawKey === 'north_west' || compass === 'west'
+        ? -1
+        : 1;
+    const anchorX =
+      params.matchedAnchor?.eyeWorldPos[0] ?? (isFarWing6Max ? sideSign * 0.56 : isSideSeat ? sideSign * 0.66 : 0.0);
     const anchorY = params.matchedAnchor?.eyeWorldPos[1] ?? (isSideSeat ? 0.34 : 0.38);
-    const anchorZ = params.matchedAnchor?.eyeWorldPos[2] ?? (isSideSeat ? -0.12 : -0.44);
+    const anchorZ =
+      params.matchedAnchor?.eyeWorldPos[2] ?? (isFarWing6Max ? -0.495 : isSideSeat ? -0.12 : -0.44);
+    // Honor telephoto Stare-Down FOV requests STRICTLY capped <= 1.35x (fov >= 26 deg Portrait / >= 24 deg Landscape-Desktop)
+    // so 1024px stop-motion plates stay razor-sharp & BUG-065 solid with eyes dead-center and zero chin/forehead crop!
+    const isTelephotoStare =
+      typeof params.requestedFov === 'number' &&
+      Number.isFinite(params.requestedFov) &&
+      params.requestedFov <= 33;
+    const isPortraitPokerIso =
+      viewportClass === 'portrait' && params.pokerBlackjackMode === 'poker';
+    const eyeAimDropY = isPortraitPokerIso ? 0.06 : isTelephotoStare ? 0.085 : 0.12;
     if (viewportClass === 'portrait') {
-      const position = isSideSeat
-        ? new THREE.Vector3(-sideSign * 0.36, 0.64, 1.06)
-        : new THREE.Vector3(0.24, 0.58, 1.08);
+      const baseFov = isSideSeat ? 35 : 33;
+      const clampedFov =
+        typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+          ? THREE.MathUtils.clamp(params.requestedFov, 26, 42)
+          : baseFov;
+      const position = isFarWing6Max
+        ? new THREE.Vector3(anchorX - sideSign * 0.28, 0.58, 1.02)
+        : isSideSeat
+          ? new THREE.Vector3(-sideSign * 0.36, 0.64, 1.06)
+          : new THREE.Vector3(0.24, 0.58, 1.08);
       const target = isSideSeat
-        ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - 0.12), anchorZ)
-        : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - 0.12), anchorZ);
+        ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - eyeAimDropY), anchorZ)
+        : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - eyeAimDropY), anchorZ);
       return {
         preset: 'rival_pan_iso',
         viewportClass,
-        fov: isSideSeat ? 35 : 33,
+        fov: clampedFov,
         position,
         target,
         viewOffsetPx: 0,
@@ -1051,16 +1121,23 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     if (viewportClass === 'mobile_landscape') {
-      const position = isSideSeat
-        ? new THREE.Vector3(-sideSign * 0.38, 0.64, 1.06)
-        : new THREE.Vector3(0.26, 0.56, 1.08);
+      const baseFov = isSideSeat ? 29 : 28;
+      const clampedFov =
+        typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+          ? THREE.MathUtils.clamp(params.requestedFov, 24, 36)
+          : baseFov;
+      const position = isFarWing6Max
+        ? new THREE.Vector3(anchorX - sideSign * 0.30, 0.56, 1.02)
+        : isSideSeat
+          ? new THREE.Vector3(-sideSign * 0.38, 0.64, 1.06)
+          : new THREE.Vector3(0.26, 0.56, 1.08);
       const target = isSideSeat
-        ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - 0.12), anchorZ)
-        : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - 0.12), anchorZ);
+        ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.20, anchorY - eyeAimDropY), anchorZ)
+        : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - eyeAimDropY), anchorZ);
       return {
         preset: 'rival_pan_iso',
         viewportClass,
-        fov: isSideSeat ? 29 : 28,
+        fov: clampedFov,
         position,
         target,
         viewOffsetPx: 0,
@@ -1070,16 +1147,23 @@ export function solveDirectorPresetOptics(params: {
         pitchDeg: computePitchDeg(position, target),
       };
     }
-    const position = isSideSeat
-      ? new THREE.Vector3(-sideSign * 0.40, 0.66, 1.10)
-      : new THREE.Vector3(0.28, 0.58, 1.12);
+    const baseFov = isSideSeat ? 28 : 27;
+    const clampedFov =
+      typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+        ? THREE.MathUtils.clamp(params.requestedFov, 24, 36)
+        : baseFov;
+    const position = isFarWing6Max
+      ? new THREE.Vector3(anchorX - sideSign * 0.30, 0.58, 1.06)
+      : isSideSeat
+        ? new THREE.Vector3(-sideSign * 0.40, 0.66, 1.10)
+        : new THREE.Vector3(0.28, 0.58, 1.12);
     const target = isSideSeat
-      ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.21, anchorY - 0.12), anchorZ)
-      : new THREE.Vector3(anchorX, Math.max(0.22, anchorY - 0.12), anchorZ);
+      ? new THREE.Vector3(anchorX - sideSign * 0.04, Math.max(0.21, anchorY - eyeAimDropY), anchorZ)
+      : new THREE.Vector3(anchorX, Math.max(0.22, anchorY - eyeAimDropY), anchorZ);
     return {
       preset: 'rival_pan_iso',
       viewportClass,
-      fov: isSideSeat ? 28 : 27,
+      fov: clampedFov,
       position,
       target,
       viewOffsetPx: 0,
@@ -1870,6 +1954,10 @@ export class ParlorTableStage implements TableStage {
   private loader!: GLTFLoader;
   private pbrLibrary!: SurfacePbrLibrary;
   private activePokerBlackjackMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
+  private tableHeatTier: 0 | 1 | 2 | 3 = 0;
+  private lastSyncedStareDownSig = '';
+  private lastSuppressPortraitFgHoles = false;
+  private readonly potWarmScratchColor = new THREE.Color('#FFD27D');
   private rifflePromptHideTimer: number | null = null;
   private atlasComposer!: CardAtlasComposer;
   private cardPool!: CardInstancedPool;
@@ -2243,6 +2331,14 @@ export class ParlorTableStage implements TableStage {
     this.cardPool = new CardInstancedPool(this.scene, maxAniso);
     this.cardPool.setWorldLightRig(canonicalWorld);
     this.cardPool.setDeckMaterialProfile(resolveDeckId(this.activeDeckId));
+    this.cardPool.setOnPokerBlackjackCardLanded((wx, wz, dramatic) => {
+      if (this.disposed) return;
+      if (dramatic) {
+        this.worldController?.triggerFeltImpactRipple(wx, wz, 0.68, 0.96, 0.72, 0.34);
+      } else {
+        this.worldController?.triggerFeltImpactRipple(wx, wz, 0.36, 0.88, 0.68, 0.32);
+      }
+    });
     this.pokerBlackjackRig = new PokerBlackjackPropsRig(this.scene, this.loader, maxAniso);
     this.pokerBlackjackRig.setWorldId(canonicalWorld);
     this.lobbyStage = new DiegeticLobbyStage(
@@ -2847,11 +2943,31 @@ export class ParlorTableStage implements TableStage {
     }
 
     const canonicalWorld = resolveWorldId(this.activeWorldId);
-    const rivalCount = Math.max(1, Math.min(5, state.rivals.length)) as 1 | 2 | 3 | 4 | 5;
-    const hasExplicitCompass = state.rivals.some((r) => Boolean(r.seatCompass ?? r.compass));
+    const isDealerOrNorthRival = (r: VisualRivalSeat): boolean =>
+      r.playerId.toLowerCase() === 'dealer' ||
+      (r.seatCompass ?? r.compass) === 'north' ||
+      r.seatCompass6Max === 'north';
+    const hasNorthOrDealer = state.rivals.some(isDealerOrNorthRival);
+    const hasExplicitCompass =
+      hasNorthOrDealer || state.rivals.some((r) => Boolean(r.seatCompass ?? r.compass));
+    const prelimSpec = TABLE_WORLD_SPECS[canonicalWorld] ?? TABLE_WORLD_SPECS.park_bench;
+    const prelimPoses = this.worldController.getSeatsForRivals(prelimSpec, state.rivals, false);
     const findRivalMascotAt = (compass: 'north' | 'west' | 'east'): MascotId | undefined => {
+      if (compass === 'north' && hasNorthOrDealer) {
+        return state.rivals.find(isDealerOrNorthRival)?.mascotId;
+      }
       if (hasExplicitCompass) {
-        return state.rivals.find((r) => (r.seatCompass ?? r.compass) === compass)?.mascotId;
+        const hit = state.rivals.find((r, idx) => {
+          if (isDealerOrNorthRival(r)) return compass === 'north';
+          const c = r.seatCompass ?? r.compass;
+          if (c) return c === compass;
+          const p = prelimPoses[idx];
+          if (!p) return false;
+          if (compass === 'west') return p.bustPos[0] < -0.2;
+          if (compass === 'east') return p.bustPos[0] > 0.2;
+          return Math.abs(p.bustPos[0]) <= 0.2;
+        });
+        return hit?.mascotId;
       }
       if (state.rivals.length === 1) return compass === 'north' ? state.rivals[0]?.mascotId : undefined;
       if (state.rivals.length === 2) {
@@ -2861,26 +2977,34 @@ export class ParlorTableStage implements TableStage {
       if (compass === 'north') return state.rivals[1]?.mascotId;
       return state.rivals[2]?.mascotId;
     };
+    const is4PlusWingTable =
+      state.rivals.length >= 4 && (this.tableLayoutMode === 'poker_6max' || hasNorthOrDealer);
     const occupiedSeats = {
-      north: hasExplicitCompass
-        ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north')
-        : state.rivals.length === 1 || state.rivals.length >= 3,
-      west: hasExplicitCompass
-        ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west')
-        : state.rivals.length >= 2,
-      east: hasExplicitCompass
-        ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'east')
-        : state.rivals.length >= 2,
-      westNear: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
-      westFar: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
-      eastNear: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 5,
-      eastFar: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
+      north: hasNorthOrDealer
+        ? true
+        : hasExplicitCompass
+          ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north')
+          : state.rivals.length === 1 || state.rivals.length >= 3,
+      west: hasNorthOrDealer
+        ? prelimPoses.some((p) => p.bustPos[0] < -0.2)
+        : hasExplicitCompass
+          ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west')
+          : state.rivals.length >= 2,
+      east: hasNorthOrDealer
+        ? prelimPoses.some((p) => p.bustPos[0] > 0.2)
+        : hasExplicitCompass
+          ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'east')
+          : state.rivals.length >= 2,
+      westNear: is4PlusWingTable && prelimPoses.some((p) => p.compass6Max === 'west_near'),
+      westFar: is4PlusWingTable && prelimPoses.some((p) => p.compass6Max === 'west_far'),
+      eastNear: is4PlusWingTable && prelimPoses.some((p) => p.compass6Max === 'east_near'),
+      eastFar: is4PlusWingTable && prelimPoses.some((p) => p.compass6Max === 'east_far'),
       northMascot: findRivalMascotAt('north'),
       westMascot: findRivalMascotAt('west'),
       eastMascot: findRivalMascotAt('east'),
     };
     const northSeatOccupied = occupiedSeats.north;
-    const seatBackRivalCount = northSeatOccupied ? (state.rivals.length >= 3 ? Math.min(5, state.rivals.length) : 1) : 2;
+    const seatBackRivalCount = northSeatOccupied ? (state.rivals.length >= 3 ? Math.min(5, state.rivals.length) : state.rivals.length === 2 ? 3 : 1) : 2;
     const w0 = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h0 = Math.max(240, this.container.clientHeight || window.innerHeight);
     const isPortrait0 = w0 / h0 < 0.85;
@@ -2897,7 +3021,7 @@ export class ParlorTableStage implements TableStage {
       this.worldController.setOccupiedSeats(occupiedSeats);
       this.worldController.setActiveSeatCount(seatBackRivalCount);
       this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait, false);
-      const seatPoses = this.worldController.getSeatsForViewport(spec, rivalCount, isPortrait);
+      const seatPoses = this.worldController.getSeatsForRivals(spec, state.rivals, isPortrait);
       this.partnerManager.setVisible(true);
       this.rivalAnchors = this.partnerManager.syncRivals(
         state.rivals,
@@ -3149,11 +3273,112 @@ export class ParlorTableStage implements TableStage {
     this.cardPool?.clearHoleCardSqueezes();
   }
 
+  public triggerChipTransfer(spec: ChipTransferSpec): void {
+    if (this.disposed) return;
+    this.pokerBlackjackRig?.triggerChipTransfer(spec);
+  }
+
+  public triggerBlackjackDiscardSweep(): void {
+    if (this.disposed) return;
+    this.cardPool?.triggerBlackjackDiscardSweep();
+  }
+
+  public triggerBlackjackReshuffleCeremony(): void {
+    if (this.disposed) return;
+    this.cardPool?.triggerBlackjackDiscardSweep();
+    this.cardPool?.triggerRiffleShuffleCut(560);
+    this.worldController?.triggerFeltImpactRipple(0.10, -0.10, 1.05, 1.0, 0.82, 0.44);
+  }
+
+  public getBlackjackShoeMouthWorldPos(): [number, number, number] {
+    return (
+      this.pokerBlackjackRig?.getBlackjackShoeMouthWorldPos() ?? [0.242, 0.024, -0.118]
+    );
+  }
+
+  public triggerStareDown(
+    seatOrId: string,
+    tellType: StareDownTellType,
+    durationMs = 2400,
+  ): boolean {
+    if (this.disposed || !this.partnerManager) return false;
+    return this.partnerManager.triggerStareDownTell(seatOrId, tellType, durationMs);
+  }
+
+  public releaseStareDown(): void {
+    if (this.disposed) return;
+    this.partnerManager?.releaseStareDownTell();
+  }
+
+  public triggerRabbitHunt(cards: Card[]): void {
+    if (this.disposed) return;
+    this.cardPool?.triggerRabbitHunt(cards);
+  }
+
+  public setChipDragPreview(preview: ChipDragPreviewState | null): void {
+    if (this.disposed) return;
+    this.pokerBlackjackRig?.setChipDragPreview(preview);
+    if (preview?.isAllIn) {
+      this.worldController?.triggerFeltImpactRipple(0.20, 0.15, 0.92, 1.12, 0.84, 0.36);
+    }
+  }
+
+  public getSouthChipStackScreenAnchor(): SouthChipStackScreenAnchor | null {
+    if (this.disposed || !this.camera || !this.container || !this.pokerBlackjackRig?.isActive()) {
+      return null;
+    }
+    const [wx, wy, wz] = this.pokerBlackjackRig.getSouthChipStackWorldPos();
+    const v = new THREE.Vector3(wx, wy + 0.02, wz).project(this.camera);
+    const w = Math.max(320, this.container.clientWidth || window.innerWidth);
+    const h = Math.max(240, this.container.clientHeight || window.innerHeight);
+    return {
+      screenX: Number(((v.x * 0.5 + 0.5) * w).toFixed(1)),
+      screenY: Number(((-v.y * 0.5 + 0.5) * h).toFixed(1)),
+      radiusPx: w < 500 ? 46 : 54,
+      visible: v.z >= -1 && v.z <= 1,
+    };
+  }
+
+  public setTableHeatTier(tier: 0 | 1 | 2 | 3): void {
+    if (this.disposed) return;
+    const clamped = Math.max(0, Math.min(3, Math.round(tier))) as 0 | 1 | 2 | 3;
+    this.tableHeatTier = clamped;
+  }
+
+  public triggerFeltCheckTap(normX = 0.5, normY = 0.62): void {
+    if (this.disposed) return;
+    const wx = THREE.MathUtils.clamp((normX - 0.5) * 0.58, -0.26, 0.26);
+    const wz = THREE.MathUtils.clamp((normY - 0.5) * 0.44, -0.18, 0.22);
+    this.worldController?.triggerFeltImpactRipple(wx, wz, 1.25, 1.15, 0.88, 0.38);
+  }
+
+  public triggerHoleCardFoldFlick(bounceBackFreeCheck = false): void {
+    if (this.disposed) return;
+    this.cardPool?.triggerHoleCardFoldFlick(bounceBackFreeCheck);
+  }
+
   public syncPokerBlackjackVisuals(state: PokerBlackjackVisualState | null): void {
     if (this.disposed) return;
     const nextMode = state?.mode ?? 'inactive';
     const modeChanged = this.activePokerBlackjackMode !== nextMode;
     this.activePokerBlackjackMode = nextMode;
+    if (state?.tableHeatTier !== undefined) {
+      this.setTableHeatTier(state.tableHeatTier);
+    } else if (nextMode === 'inactive') {
+      this.tableHeatTier = 0;
+    }
+    if (state?.pokerStareDown) {
+      const sd = state.pokerStareDown;
+      const targetKey = sd.targetCompass ?? sd.targetSeatId ?? sd.mascotId ?? 'north';
+      const sig = `${targetKey}:${sd.tellType}:${sd.durationMs ?? 2400}`;
+      if (sig !== this.lastSyncedStareDownSig) {
+        this.lastSyncedStareDownSig = sig;
+        this.triggerStareDown(targetKey, sd.tellType, sd.durationMs ?? 2400);
+      }
+    } else if (this.lastSyncedStareDownSig) {
+      this.lastSyncedStareDownSig = '';
+      this.releaseStareDown();
+    }
     let isPortraitViewport = false;
     if (this.container) {
       const cw = Math.max(320, this.container.clientWidth || window.innerWidth);
@@ -3176,6 +3401,8 @@ export class ParlorTableStage implements TableStage {
     this.partnerManager?.setBlackjackDealerActive(
       Boolean(state?.mode === 'blackjack' && (state.blackjackDealerCards?.length ?? 0) > 0),
     );
+    // Batch 3D Blackjack Dealing Shoe & Discard Tray soft tabletop contact shadows inside 1-draw V3GroundingContactBatch (+0 draws!)
+    this.partnerManager?.setBlackjackShoeShadowsVisible(state?.mode === 'blackjack');
     // Center-cupped North Poker hand posture + tucked Mobile Portrait Poker semicircle so Hank & Camille fit 100% unclipped in 390px!
     this.partnerManager?.setPokerNorthCupActive(state?.mode === 'poker');
     this.partnerManager?.setPortraitPokerSemicircle(Boolean(isPortraitViewport && state?.mode === 'poker'));
@@ -4225,24 +4452,54 @@ export class ParlorTableStage implements TableStage {
       matched = anchors.find((a) => a.compass === 'north') ?? anchors[0];
     }
     const compass = matched?.compass ?? resolveWhipSeatCompass(seatOrId, matched);
-    const isSide = compass === 'west' || compass === 'east';
-    const sideSign = compass === 'west' ? -1 : 1;
-    const ax = matched?.eyeWorldPos[0] ?? (isSide ? sideSign * 0.66 : 0.0);
+    const rawSeatKey = (seatOrId ?? '').trim().toLowerCase();
+    const isFarWing6Max =
+      matched?.seat6Max === 'west_far' ||
+      matched?.seat6Max === 'east_far' ||
+      rawSeatKey === 'west_far' ||
+      rawSeatKey === 'north_west' ||
+      rawSeatKey === 'east_far' ||
+      rawSeatKey === 'north_east';
+    const isSide = !isFarWing6Max && (compass === 'west' || compass === 'east');
+    const sideSign =
+      matched?.seat6Max === 'west_far' || rawSeatKey === 'west_far' || rawSeatKey === 'north_west' || compass === 'west'
+        ? -1
+        : 1;
+    const ax = matched?.eyeWorldPos[0] ?? (isFarWing6Max ? sideSign * 0.56 : isSide ? sideSign * 0.66 : 0.0);
     const ay = matched?.eyeWorldPos[1] ?? (isSide ? 0.34 : 0.38);
-    const az = matched?.eyeWorldPos[2] ?? (isSide ? -0.12 : -0.44);
+    const az = matched?.eyeWorldPos[2] ?? (isFarWing6Max ? -0.495 : isSide ? -0.12 : -0.44);
     const isTallPane = paneAspect < 0.95;
-    if (isSide) {
+    const isPokerOrBjSplit =
+      this.activePokerBlackjackMode === 'poker' || this.activePokerBlackjackMode === 'blackjack';
+    // BUG-071 FIX: In Poker/Blackjack Split-Screen Pane A (top 46%), frame strictly onto the rival's face, eyes & shoulders
+    // strictly ABOVE the center community board so ZERO duplicate Flop/Turn cards bleed into Pane A above Pane B!
+    const splitLookDropY = isPokerOrBjSplit ? 0.01 : 0.13;
+    const splitMinLookY = isPokerOrBjSplit ? 0.30 : 0.20;
+    const splitCamY = isPokerOrBjSplit ? 0.50 : 0.58;
+    const splitFov = isPokerOrBjSplit
+      ? isTallPane
+        ? 26
+        : 25
+      : isTallPane
+        ? 34
+        : 29;
+    if (isFarWing6Max) {
+      // BUG-065 Face-to-Face Volumetric 6-Max NW/NE Wing Iso (<= 4 deg off wing bust normal -> ZERO oblique wafering!)
+      cam.position.set(ax - sideSign * 0.28, splitCamY, 0.96);
+      cam.fov = splitFov;
+      cam.lookAt(ax, Math.max(splitMinLookY, ay - splitLookDropY), az);
+    } else if (isSide) {
       // Elevated, tightly framed 3/4 side-seat iso aligned squarely with the 25 deg 3/4 side plates
       // (subtle +2 deg right breathing nudge on Landscape East pane so Pullman brass lamp clears the 50% seam!)
       const eastLampNudge = !isTallPane && compass === 'east' ? 0.035 : 0.0;
-      cam.position.set(-sideSign * 0.34, 0.66, 1.00);
-      cam.fov = isTallPane ? 34 : 28;
-      cam.lookAt(ax - sideSign * 0.03 + eastLampNudge, Math.max(0.18, ay - 0.13), az);
+      cam.position.set(-sideSign * 0.34, isPokerOrBjSplit ? 0.58 : 0.66, 1.00);
+      cam.fov = isPokerOrBjSplit ? (isTallPane ? 28 : 25) : isTallPane ? 34 : 28;
+      cam.lookAt(ax - sideSign * 0.03 + eastLampNudge, Math.max(isPokerOrBjSplit ? 0.26 : 0.18, ay - splitLookDropY), az);
     } else {
       // BUG-065 Face-to-Face Volumetric North Rival Iso (<= 10 deg off North normal -> ZERO sideways backrest gap!)
-      cam.position.set(0.22, 0.58, 0.96);
-      cam.fov = isTallPane ? 34 : 29;
-      cam.lookAt(ax, Math.max(0.20, ay - 0.13), az);
+      cam.position.set(0.22, splitCamY, 0.96);
+      cam.fov = splitFov;
+      cam.lookAt(ax, Math.max(splitMinLookY, ay - splitLookDropY), az);
     }
     cam.updateMatrixWorld();
   }
@@ -4251,6 +4508,15 @@ export class ParlorTableStage implements TableStage {
     // Pure steep tabletop action lens (~71 deg pitch): frames 100% of center baize, candle, drink, tricks, War clash & Books
     // cleanly edge-to-edge with ZERO rival chin, knuckles, or card-fan tip peeking beneath the brass split seam!
     const isTallPane = paneAspect < 0.95;
+    if (this.activePokerBlackjackMode === 'poker' || this.activePokerBlackjackMode === 'blackjack') {
+      // Steep overhead Poker/Blackjack Felt split lens (~81.6 deg pitch): frames ALL 5 Community Cards + Main Pot + South Hole Cards
+      // 100% unclipped edge-to-edge while cutting strictly IN FRONT of North rival's forearms (ZERO duplicate arms under the brass split seam!)
+      cam.position.set(0.0, 1.18, 0.24);
+      cam.fov = isTallPane ? 41 : 34;
+      cam.lookAt(0.0, 0.0, 0.065);
+      cam.updateMatrixWorld();
+      return;
+    }
     cam.position.set(-0.02, 0.96, 0.44);
     cam.fov = isTallPane ? 37 : 31;
     cam.lookAt(0.0, 0.0, 0.11);
@@ -4461,6 +4727,20 @@ export class ParlorTableStage implements TableStage {
       getAtmosphereMood: (): ResolvedAtmosphereMood => ({ ...this.currentAtmosphereMood }),
       syncPokerBlackjackVisuals: (state: PokerBlackjackVisualState | null) =>
         this.syncPokerBlackjackVisuals(state),
+      triggerChipTransfer: (spec: ChipTransferSpec) => this.triggerChipTransfer(spec),
+      triggerBlackjackDiscardSweep: () => this.triggerBlackjackDiscardSweep(),
+      triggerBlackjackReshuffleCeremony: () => this.triggerBlackjackReshuffleCeremony(),
+      getBlackjackShoeMouthWorldPos: () => this.getBlackjackShoeMouthWorldPos(),
+      triggerStareDown: (seatOrId: string, tellType: StareDownTellType, durationMs?: number) =>
+        this.triggerStareDown(seatOrId, tellType, durationMs),
+      releaseStareDown: () => this.releaseStareDown(),
+      triggerRabbitHunt: (cards: Card[]) => this.triggerRabbitHunt(cards),
+      setChipDragPreview: (preview: ChipDragPreviewState | null) => this.setChipDragPreview(preview),
+      getSouthChipStackScreenAnchor: () => this.getSouthChipStackScreenAnchor(),
+      setTableHeatTier: (tier: 0 | 1 | 2 | 3) => this.setTableHeatTier(tier),
+      triggerFeltCheckTap: (normX?: number, normY?: number) => this.triggerFeltCheckTap(normX, normY),
+      triggerHoleCardFoldFlick: (bounceBackFreeCheck?: boolean) =>
+        this.triggerHoleCardFoldFlick(bounceBackFreeCheck),
       triggerRiffleShuffleCut: (durationMs?: number) => this.triggerRiffleShuffleCut(durationMs),
       setHoleCardSqueeze: (cardId: string, amount01: number) =>
         this.setHoleCardSqueeze(cardId, amount01),
@@ -5178,9 +5458,9 @@ export class ParlorTableStage implements TableStage {
               ? ['top', 'right', 'left']
               : ['top', 'left', 'right']
           : compass === 'west'
-            ? ['top', 'left', 'bottom', 'right']
+            ? ['top', 'left', 'right']
             : compass === 'east'
-              ? ['top', 'right', 'bottom', 'left']
+              ? ['top', 'right', 'left']
               : ['top', 'right', 'left'];
 
       const overlapAreaAgainstHeads = (cand: SafeNameplateAnchor): number => {
@@ -5658,7 +5938,9 @@ export class ParlorTableStage implements TableStage {
         focusSeatOrId: this.directorShot.focusSeatOrId,
         matchedAnchor: matched,
         requestedYawRad: this.directorHasCustomYaw ? this.directorShot.yawOffsetRad : undefined,
+        requestedFov: this.directorFovOverride ?? undefined,
         basePose,
+        pokerBlackjackMode: this.activePokerBlackjackMode,
         // Preserve felt context strictly during human interactive donor-picking turns (Old Maid / Go Fish),
         // unlocking full telephoto TV rival isolation during non-human rival turns!
         preserveFeltContext:
@@ -5736,7 +6018,7 @@ export class ParlorTableStage implements TableStage {
         basePose.target.copy(optics.target);
         targetOffsetVec.set(0, 0, 0);
         effectiveViewOffsetPx = optics.viewOffsetPx;
-        effFov = this.directorFovOverride ?? optics.fov;
+        effFov = activePreset === 'rival_pan_iso' ? optics.fov : (this.directorFovOverride ?? optics.fov);
       }
 
       if (activePreset === 'whip_pan_chain') {
@@ -7115,6 +7397,7 @@ export class ParlorTableStage implements TableStage {
     const waxSeals: THREE.Object3D[] = [];
     const brassClips: THREE.Object3D[] = [];
     const envelopeWaxes: THREE.Object3D[] = [];
+    const worldShadowCasters: THREE.Mesh[] = [];
     const shadowsActive = Boolean(this.renderer?.shadowMap?.enabled);
     let drawCount = 0;
 
@@ -7153,6 +7436,9 @@ export class ParlorTableStage implements TableStage {
           drawCount += Math.max(1, passCost);
           if (shadowsActive && mesh.isMesh && mesh.castShadow) {
             drawCount += 1;
+            if (nextInWorld) {
+              worldShadowCasters.push(mesh);
+            }
           }
           if (nextInPartner) {
             if (obj.parent?.name.startsWith('LivingPartner_')) {
@@ -7183,8 +7469,12 @@ export class ParlorTableStage implements TableStage {
 
     visit(this.scene, false, false, false);
 
-    const MAX_PARK_BENCH_DRAWS =
-      resolveWorldId(this.activeWorldId) === 'pullman_express' ? 25 : 19;
+    const isPokerOrBlackjack = this.activePokerBlackjackMode !== 'inactive';
+    const MAX_PARK_BENCH_DRAWS = isPokerOrBlackjack
+      ? 20
+      : resolveWorldId(this.activeWorldId) === 'pullman_express'
+        ? 25
+        : 19;
     if (drawCount <= MAX_PARK_BENCH_DRAWS) return;
 
     const shed = (list: THREE.Object3D[], keepCount = 0): void => {
@@ -7210,6 +7500,19 @@ export class ParlorTableStage implements TableStage {
     shed(brassClips, 0);
     shed(envelopeWaxes, 0);
     shed(focusRings, 0);
+    // In Poker 6-Max & Blackjack (strict <= 20 draw ceiling across ALL 6 venues including Pullman!),
+    // temporarily trim redundant world-table/chair shadow passes while keeping V3GroundingContactBatch, baked chip/puck AO & CardShadowMesh 100% intact!
+    if (isPokerOrBlackjack && drawCount > MAX_PARK_BENCH_DRAWS) {
+      for (const caster of worldShadowCasters) {
+        if (drawCount <= MAX_PARK_BENCH_DRAWS) break;
+        if (caster.castShadow) {
+          caster.castShadow = false;
+          caster.userData.__budgetShadowSuppressed = true;
+          this.budgetShadowDisabledObjs.add(caster);
+          drawCount -= 1;
+        }
+      }
+    }
   }
 
   private startRenderLoop(): void {
@@ -7619,41 +7922,65 @@ export class ParlorTableStage implements TableStage {
             : 0.0;
       this.worldController.setBackgroundLensBlur(targetLensBlur);
 
+      const activeStareDown = !this.isLobbyView ? this.partnerManager.getActiveStareDownTell() : null;
+      const stareDownEnv = activeStareDown ? 1.0 : 0.0;
+      const squeezeBreath01 = !this.isLobbyView ? this.cardPool.getActiveMaxSqueeze01() : 0.0;
+      const tierHeat01 = !this.isLobbyView ? this.tableHeatTier / 3.0 : 0.0;
+      const potGravity01 = THREE.MathUtils.clamp((mood.spotlightFocus - 1.0) / 0.65, 0, 1);
+
       const heatDrama = this.isLobbyView
         ? 0
         : Math.max(
             THREE.MathUtils.smoothstep(this.liveTableHeat, 0.45, 0.96),
             this.curDecisionHeat01 * 0.65,
+            tierHeat01 * 0.85,
           );
       const doubleWarBoost = !this.isLobbyView && this.liveDoubleWar ? 1.0 : 0.0;
       const macroSpotSwell =
         (activeDirPreset === 'macro_felt' ? 1.42 : isTightCinematicShot ? 1.18 : 1.0) *
-        (1.0 + heatDrama * 0.24 + doubleWarBoost * 0.18);
+        (1.0 + heatDrama * 0.24 + doubleWarBoost * 0.18 + squeezeBreath01 * 0.14);
       const crimsonRemMs = this.crimsonSpotlightStingUntilMs - nowMs;
       const crimsonEnv = crimsonRemMs > 0 ? Math.sin(THREE.MathUtils.clamp(crimsonRemMs / 780, 0, 1) * Math.PI) : 0;
       const macroHemiCut =
         (activeDirPreset === 'macro_felt' ? 0.72 : 1.0) *
         (1.0 - 0.30 * crimsonEnv) *
-        (1.0 - heatDrama * 0.20 - doubleWarBoost * 0.12);
+        (1.0 - heatDrama * 0.18 - doubleWarBoost * 0.12) *
+        (1.0 - potGravity01 * 0.18) *
+        (1.0 - stareDownEnv * 0.28) *
+        (1.0 - squeezeBreath01 * 0.12);
       this.hemiLight.intensity =
         this.baseVenueLightIntensities.hemi * (1.0 - 0.32 * mood.tensionVignette) * macroHemiCut;
       this.keyDirLight.intensity =
         this.baseVenueLightIntensities.key *
+        (1.0 - stareDownEnv * 0.22) *
         THREE.MathUtils.lerp(1.0, mood.sunbeamWarmth, activeCanonical === 'park_bench' || activeCanonical === 'kitchen_morning' ? 0.55 : 0.22);
       this.tablePoolSpotLight.intensity =
-        this.baseVenueLightIntensities.pool * mood.spotlightFocus * macroSpotSwell * (1.0 + 0.35 * crimsonEnv);
+        this.baseVenueLightIntensities.pool *
+        mood.spotlightFocus *
+        macroSpotSwell *
+        (1.0 + 0.35 * crimsonEnv + tierHeat01 * 0.12);
       if (crimsonEnv > 0.01 || doubleWarBoost > 0.5) {
         const stingBlend = Math.max(crimsonEnv * 0.52, doubleWarBoost * 0.22);
         this.tablePoolSpotLight.color.copy(this.baseVenuePoolColor).lerp(this.stingScratchColor, stingBlend);
+      } else if (potGravity01 > 0.04 || tierHeat01 > 0.04 || squeezeBreath01 > 0.04) {
+        // Pot-Gravity Spotlight Warming (3200K -> 2850K) + Squeeze Breath + Table Heat golden warmth!
+        const warmBlend = Math.min(0.42, potGravity01 * 0.26 + tierHeat01 * 0.20 + squeezeBreath01 * 0.16);
+        this.tablePoolSpotLight.color.copy(this.baseVenuePoolColor).lerp(this.potWarmScratchColor, warmBlend);
       } else {
         // Unconditionally restore canonical base spotlight color across ALL 6 venues (kills permanent red/amber stain!)
         this.tablePoolSpotLight.color.copy(this.baseVenuePoolColor);
       }
+      // Pot-Gravity Spotlight Narrowing (0.54 -> 0.41 rad on big pots / All-Ins / Dealer Peek / Stare-Down!)
       this.tablePoolSpotLight.angle =
         this.baseVenueLightIntensities.poolAngle *
-        (1.0 -
-          0.18 * THREE.MathUtils.clamp(mood.spotlightFocus * macroSpotSwell - 1.0, 0, 1) -
-          heatDrama * 0.08);
+        Math.max(
+          0.66,
+          1.0 -
+            0.24 * Math.max(potGravity01, THREE.MathUtils.clamp(mood.spotlightFocus * macroSpotSwell - 1.0, 0, 1)) -
+            heatDrama * 0.08 -
+            stareDownEnv * 0.10 -
+            squeezeBreath01 * 0.07,
+        );
 
       if (activeCanonical === 'conservatory_hearth') {
         const flicker =
@@ -7738,6 +8065,22 @@ export class ParlorTableStage implements TableStage {
         const tz = seatA ? seatA.eyeWorldPos[2] : askCompass === 'north' ? -0.48 : -0.02;
         this.currentAskSpotPos.lerp(new THREE.Vector3(tx, ty, tz), askLerp);
       }
+      if (activeStareDown) {
+        // Chiaroscuro Casino Royale Stare-Down rim-spotlight focused cleanly onto ONLY the stared-down rival's face & hands!
+        const seatAnchors = this.partnerManager.getDirectorSeatWorldAnchors();
+        const sdAnchor =
+          seatAnchors.find((a) => a.playerId === activeStareDown.slotPlayerId) ?? seatAnchors[0];
+        if (sdAnchor) {
+          this.venueAccentLight.color.set('#FFD78A');
+          this.venueAccentLight.position.set(
+            sdAnchor.eyeWorldPos[0] * 0.80,
+            Math.max(0.46, sdAnchor.eyeWorldPos[1] + 0.16),
+            sdAnchor.eyeWorldPos[2] + 0.34,
+          );
+          this.venueAccentLight.intensity = Math.max(this.venueAccentLight.intensity, 0.82);
+        }
+      }
+
       if (this.currentAskSpotBlend > 0.01) {
         const b = this.currentAskSpotBlend;
         this.tablePoolSpotLight.target.position
@@ -7773,9 +8116,20 @@ export class ParlorTableStage implements TableStage {
             (r.decisionPosture !== undefined && r.decisionPosture !== 'idle'),
         ),
       );
+      const suppressPortraitFgHoles = Boolean(
+        this.directorShot.isDirectorOwned &&
+          (this.directorShot.activePreset === 'rival_pan_iso' ||
+            this.directorShot.activePreset === 'close_up_rival' ||
+            this.directorShot.activePreset === 'split_screen_duel' ||
+            this.directorShot.activePreset === 'table_cam'),
+      );
+      const suppressFgChanged = suppressPortraitFgHoles !== this.lastSuppressPortraitFgHoles;
+      this.lastSuppressPortraitFgHoles = suppressPortraitFgHoles;
+      this.cardPool.setSuppressPortraitPokerForegroundHoleCards(suppressPortraitFgHoles);
       if (
         !this.isLobbyView &&
         (posDist > 0.002 ||
+          suppressFgChanged ||
           this.cardPool.hasActiveFlights() ||
           hasLivingRivalCards ||
           this.partnerManager.hasActiveActionBurst() ||
@@ -7808,6 +8162,8 @@ export class ParlorTableStage implements TableStage {
         this.partnerManager.setEventLightBounce(1.45, 0.18, 0.24, Math.min(1.0, crimsonEnv * 0.85));
       } else if (doubleWarBoost > 0.5) {
         this.partnerManager.setEventLightBounce(1.25, 0.86, 0.32, 0.38 + feltImp * 0.42);
+      } else if (tierHeat01 > 0.05) {
+        this.partnerManager.setEventLightBounce(1.24, 0.88, 0.42, tierHeat01 * 0.34 + feltImp * 0.28);
       } else if (feltImp > 0.02) {
         this.partnerManager.setEventLightBounce(1.22, 0.92, 0.48, feltImp * 0.44);
       } else {
@@ -7819,7 +8175,7 @@ export class ParlorTableStage implements TableStage {
         elapsedSec,
         exposure: this.renderer.toneMappingExposure,
         tableHeat01: heatDrama,
-        tensionVignette01: mood.tensionVignette,
+        tensionVignette01: Math.min(0.88, mood.tensionVignette + squeezeBreath01 * 0.12 + stareDownEnv * 0.18),
         isTightShot: isTightCinematicShot,
         isMacroFelt: activeDirPreset === 'macro_felt',
         crimsonEnv01: crimsonEnv,
@@ -7861,11 +8217,22 @@ export class ParlorTableStage implements TableStage {
         } else {
           this.solveSplitScreenFeltCam(this.splitCamSecondary, paneBAspect);
         }
+        const isFeltSecondaryPane = this.directorShot.splitMode !== 'rival_vs_rival';
         renderStats = this.cinemaPost
           ? this.cinemaPost.renderSplitScreen(this.scene, this.splitCamPrimary, this.splitCamSecondary, {
               splitVertical,
               primaryFrac,
               gutterPx: 3,
+              onBeforeSecondaryPass: isFeltSecondaryPane
+                ? () => {
+                    this.partnerManager?.setOverheadPitchFeather(1.0);
+                  }
+                : undefined,
+              onAfterSecondaryPass: isFeltSecondaryPane
+                ? () => {
+                    this.partnerManager?.setOverheadPitchFeather(0);
+                  }
+                : undefined,
             })
           : (() => {
               this.renderer.render(this.scene, this.splitCamPrimary);

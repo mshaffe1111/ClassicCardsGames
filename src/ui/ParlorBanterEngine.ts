@@ -8,6 +8,7 @@ import {
 } from '../core/catalog';
 import type { GameId, MascotId, Rank, Suit } from '../core/types';
 import type { ShowdownCallbackKind } from '../games/BroadcastTelemetryContract';
+import { clampMobileBanterText } from '../games/BroadcastTelemetryEngine';
 
 export const MOBILE_ACTIVE_BANTER_MAX_CHARS = 52;
 export const AIR_POCKET_REPLY_STAGGER_MS = 850;
@@ -681,6 +682,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Try dumping penalty points on me and I’ll remember who threw ’em next hand.',
         'Don’t need tricks to win Hearts—just need a thick hide and low cards.',
       ],
+      poker_holdem: [
+        'Big stack beats fancy stories. Push clay when the board’s dry and watch folks fold.',
+        'Don’t chase gutshots with half your stack—wait for real iron, then lean heavy.',
+        'Try bluffing me off top pair and you’ll be buying back in before dessert.',
+      ],
+      blackjack: [
+        'Stand on hard seventeen and let the House cook itself past twenty-one.',
+        'Double down on eleven against a weak upcard—no reason to get bashful there.',
+        'Never buy insurance unless you enjoy handing free chips to the felt.',
+      ],
       crazy_eights: [
         'I hang onto my Wild Eights till I’m boxed into a fence corner.',
         'Give me Hearts when I flip the suit—steady ground, zero drama.',
@@ -1047,6 +1058,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Ooh, if I’ve got big Hearts, why duck when you can try shooting the whole Moon?!',
         'Sure, I eat twenty points sometimes—but when the big splash hits, everybody screams!',
         'Safe play is boring! Pass the snacks and let’s make this trick spicy!',
+      ],
+      poker_holdem: [
+        'Fold suited connectors?! No chance—my gut says this flop’s got fireworks written all over it!',
+        'I’m calling to see the turn, and yeah, probably the river too—don’t judge me!',
+        'Big pots beat boring folds every single night of the week!',
+      ],
+      blackjack: [
+        'Double down on ten, split eights, and pray for a face card—that’s my whole book!',
+        'Standing on sixteen feels cowardly; hit me and let’s see if luck’s awake!',
+        'Nothing tastes sweeter than watching the Dealer bust with a giant bet out front!',
       ],
       crazy_eights: [
         'Hold onto a Wild Eight? No way—I fire those babies off the second things get interesting!',
@@ -1415,6 +1436,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Lead low into a void, sit back, and watch the claws come out.',
         'I track every broken suit from Trick Two. Don’t try slipping past emerald eyes.',
       ],
+      poker_holdem: [
+        'Why bet the flop with a set when checking invites you to hang yourself on the turn?',
+        'Check-raise on a wet river is my love language, darling.',
+        'Your bet sizing just told me your exact hand—do keep talking.',
+      ],
+      blackjack: [
+        'Double against a Dealer six, stay quiet against a ten—elegance is just good math.',
+        'Split Aces, stand on nineteen, and let the House stumble over its own shoe.',
+        'Late surrender saves half a stack with far more dignity than busting on sixteen.',
+      ],
       crazy_eights: [
         'A Wild Eight isn’t for panicking—it’s the trapdoor I pull when you think you’ve won.',
         'Hearts is my favorite pivot when it’s time to cut off your escape.',
@@ -1781,6 +1812,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'I hang onto high Diamonds and Clubs a bit too long because they sparkle so nicely.',
         'The Queen of Spades is shiny, sure—just the cursed kind of shiny! Keep her away!',
       ],
+      poker_holdem: [
+        'Pocket Queens, Ace-King, King-Queen—if it wears a crown, I’m raising preflop!',
+        'Small suited junk goes straight in the muck; I only play royalty!',
+        'Show me a big stack of gold chips and watch my eyes light right up!',
+      ],
+      blackjack: [
+        'Ace and a picture card right off the shoe—now THAT is a proper 3:2 heist!',
+        'Splitting face cards? Tempting, sure, even if Hector glares at me for it!',
+        'Double down whenever a ten-value card finishes the job—go big!',
+      ],
       crazy_eights: [
         'Diamonds are the shiniest suit in the whole deck—guess where my Wild Eights go!',
         'I hate dumping Jacks and Queens early when I’ve got dull little number cards to shed.',
@@ -2146,6 +2187,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Duck under the big tricks, tuck into your shell when Spades fly, and stay at zero.',
         'Let everybody else chase glory while your score stays quiet as still water.',
         'One careful pass at the start saves twenty points of trouble later.',
+      ],
+      poker_holdem: [
+        'Fold nine hands in a row, then raise with the nuts—everybody forgets until it’s too late.',
+        'Chips saved on a bad flop spend just as nicely as chips won on a river.',
+        'When I finally push across the bet line, you ought to think twice before calling.',
+      ],
+      blackjack: [
+        'Stand on twelve against a Dealer four, five, or six—let the House do the busting.',
+        'Never chase wild doubles when a steady hand already beats a shaky upcard.',
+        'Half a bet back on late surrender beats donating the whole stack to an Ace.',
       ],
       crazy_eights: [
         'My Wild Eights stay tucked inside the shell till there’s genuinely nothing else left.',
@@ -2514,6 +2565,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Once a suit breaks, I remember every missing rank down to the Two.',
         'Good Hearts isn’t loud; it’s knowing who’s void before Trick Five.',
       ],
+      poker_holdem: [
+        'Nine flush outs on the flop means roughly thirty-five percent by the river—check your pot odds.',
+        'Position and price govern every call; heroics belong in novels, not chip stacks.',
+        'I remember what you three-bet three orbits ago. Adjust accordingly.',
+      ],
+      blackjack: [
+        'Always split Aces and Eights, never split Tens, and stand hard twelve versus a six.',
+        'Insurance is a losing proposition unless the remaining shoe is remarkably ten-dense.',
+        'Basic strategy cuts the House edge to under half a percent—no mysticism needed.',
+      ],
       crazy_eights: [
         'Track which suits ran dry and save your Wild Eight for the exact turn the deck locks.',
         'Clubs feels grounded when I choose a suit—steady, solid, dependable.',
@@ -2879,6 +2940,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Nobody’s taken a Heart yet? Buckle up—I’m shooting straight for the Moon!',
         'Blow up trying? Sure, happens! Land all twenty-six on everybody else? PURE COMEDY!',
         'Break Hearts early, stir the pot, watch everyone panic!',
+      ],
+      poker_holdem: [
+        'Seven-two offsuit?! Raise it anyway—nobody puts you on pure chaos!',
+        'Three-bet light from the button and watch the whole table start sweating!',
+        'Half the fun of Hold’em is shoving on air and watching Hector’s math brain glitch!',
+      ],
+      blackjack: [
+        'Split everything, double on vibes, and make the Dealer sweat every draw!',
+        'Hard sixteen against a ten? Hit it anyway—go down swinging or look like a genius!',
+        'Two split hands going double-down at once—that’s how you wake up a casino!',
       ],
       crazy_eights: [
         'Why hoard Wild Eights?! I burn ’em the SECOND I can flip the suit to Diamonds and wreck your plan!',
@@ -3246,6 +3317,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Oops, I hate sticking friends with the Queen, even though that’s the whole game!',
         'Just happy to be dealt in! Wait—why is everyone throwing Hearts at me?!',
       ],
+      poker_holdem: [
+        'Ooh, I try to keep a poker face, I really do—just don’t look under the table when I hit trips!',
+        'If I’ve got a good pair, I bet! If I miss, I fold! Wait—was I not supposed to say that?!',
+        'Win or bust, pushing real clay chips around with friends is the absolute best!',
+      ],
+      blackjack: [
+        'Wait, we’re ALL rooting against the House together?! Oh boy, teamwork!!',
+        'Whenever someone at the table hits Natural 21, I cheer louder than they do!',
+        'Oops, I busted on twenty-two again—at least the Dealer’s upcard looks shaky!',
+      ],
       crazy_eights: [
         'Clubs is my favorite—looks like a little puppy paw! Well, sort of!',
         'I try saving my Wild Eight for a bit, then get way too excited and cheer when I drop it!',
@@ -3612,6 +3693,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Dull low-card hiding is for tortoises; give me high drama and gleaming Diamonds!',
         'Pass away my radiant Aces? Only if the script demands a plot twist.',
       ],
+      poker_holdem: [
+        'A timid min-bet? Please, darling—if we’re raising the river, we make it a spectacle!',
+        'Nothing sells a grand bluff like pushing a tall stack with effortless poise.',
+        'All-in under the spotlight—win or bust, the audience remembers the showstopper!',
+      ],
+      blackjack: [
+        'A crisp 3:2 Natural Blackjack deserves velvet curtains and an immediate encore!',
+        'Doubling down with flair turns a quiet shoe into opening-night theater!',
+        'Splitting into three active stacks? Darling, I was born for multi-act drama!',
+      ],
       crazy_eights: [
         'Diamonds match my plumage best—naturally my Wild Eights steer straight there!',
         'I burn Wilds for flair and big swings; nothing ruins a show like timid pacing.',
@@ -3977,6 +4068,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Blend into the middle of the pack for three tricks, then vanish into a clean void.',
         'Watch both of my eyes—no, actually, don’t. That’s how folks miss the Spade ambush.',
         'I mirror whoever’s controlling the tempo until the exact trick it breaks their way.',
+      ],
+      poker_holdem: [
+        'Raise tight when the table’s loose, steal blinds when they tighten—mirror and exploit.',
+        'My timing stays identical whether I hold pocket Aces or pure seven-high air.',
+        'You glanced at your stack a beat too fast after the flop. Interesting.',
+      ],
+      blackjack: [
+        'Watch the upcard, track the ratio of faces on the felt, and strike when the edge tilts.',
+        'Soft doubles look reckless until you run the math—then they look inevitable.',
+        'Dealer peeked a fraction long on that Ace—stay sharp.',
       ],
       crazy_eights: [
         'Spades is quiet, sleek, and hard to spot coming—my favorite Wild Eight pivot.',
@@ -14940,6 +15041,10 @@ export const PLAYER_CHAT_CATEGORIES: readonly PlayerChatCategorySpec[] = [
     label: 'Brag',
     shortLabel: 'Brag',
     phrases: [
+      { id: 'brag_poker_ship', category: 'brag', label: 'Ship the pot!', bubbleText: 'Ship the pot!', gameIds: ['poker_holdem'] },
+      { id: 'brag_poker_value', category: 'brag', label: 'Thanks for the thin call!', bubbleText: 'Thanks for the thin call!', gameIds: ['poker_holdem'] },
+      { id: 'brag_bj_21', category: 'brag', label: 'Natural twenty-one!', bubbleText: 'Natural twenty-one!', gameIds: ['blackjack'] },
+      { id: 'brag_bj_double', category: 'brag', label: 'Double down, baby!', bubbleText: 'Double down, baby!', gameIds: ['blackjack'] },
       { id: 'brag_pot', category: 'brag', label: 'Hand over that pot!', bubbleText: 'Hand over that pot!', gameIds: ['classic_war'] },
       { id: 'brag_hook', category: 'brag', label: 'Read you like a book!', bubbleText: 'Read you like a book!', gameIds: ['go_fish', 'old_maid', 'gin_rummy'] },
       { id: 'brag_clean', category: 'brag', label: 'Clean sweep!', bubbleText: 'Clean sweep!', gameIds: ['hearts', 'crazy_eights', 'gin_rummy'] },
@@ -14954,6 +15059,10 @@ export const PLAYER_CHAT_CATEGORIES: readonly PlayerChatCategorySpec[] = [
     label: 'Congratulate',
     shortLabel: 'Props',
     phrases: [
+      { id: 'props_poker_laydown', category: 'congratulate', label: 'Nice laydown.', bubbleText: 'Nice laydown.', gameIds: ['poker_holdem'] },
+      { id: 'props_poker_river', category: 'congratulate', label: 'Brutal river—well played.', bubbleText: 'Brutal river—well played.', gameIds: ['poker_holdem'] },
+      { id: 'props_bj_bust', category: 'congratulate', label: 'Bust the house!', bubbleText: 'Bust the house!', gameIds: ['blackjack'] },
+      { id: 'props_bj_split', category: 'congratulate', label: 'Bold split—respect!', bubbleText: 'Bold split—respect!', gameIds: ['blackjack'] },
       { id: 'props_flip', category: 'congratulate', label: 'What a flip!', bubbleText: 'What a flip!', gameIds: ['classic_war'] },
       { id: 'props_sharp', category: 'congratulate', label: 'Sharp read!', bubbleText: 'Sharp read!', gameIds: ['go_fish', 'gin_rummy', 'hearts'] },
       { id: 'props_respect', category: 'congratulate', label: 'Okay, I respect that.', bubbleText: 'Okay, I respect that.' },
@@ -14967,6 +15076,11 @@ export const PLAYER_CHAT_CATEGORIES: readonly PlayerChatCategorySpec[] = [
     label: 'Tease / Bluff',
     shortLabel: 'Tease',
     phrases: [
+      { id: 'tease_poker_bluff', category: 'tease', label: 'Show me the bluff!', bubbleText: 'Show me the bluff!', gameIds: ['poker_holdem'] },
+      { id: 'tease_poker_allin', category: 'tease', label: 'All-in or fold!', bubbleText: 'All-in or fold!', gameIds: ['poker_holdem'] },
+      { id: 'tease_poker_air', category: 'tease', label: 'Smells like pure air.', bubbleText: 'Smells like pure air.', gameIds: ['poker_holdem'] },
+      { id: 'tease_bj_ten', category: 'tease', label: 'Dealer’s got a ten!', bubbleText: 'Dealer’s got a ten!', gameIds: ['blackjack'] },
+      { id: 'tease_bj_sweat', category: 'tease', label: 'House is sweating that six!', bubbleText: 'House is sweating that six!', gameIds: ['blackjack'] },
       { id: 'tease_bluff', category: 'tease', label: 'Nice poker face!', bubbleText: 'Nice poker face!', gameIds: ['old_maid', 'go_fish'] },
       { id: 'tease_dare', category: 'tease', label: 'Pick this one, I dare you.', bubbleText: 'Pick this one, I dare you.', gameIds: ['old_maid'] },
       { id: 'tease_watch', category: 'tease', label: 'Watch the suit!', bubbleText: 'Watch the suit!', gameIds: ['crazy_eights', 'hearts'] },
@@ -14984,6 +15098,10 @@ export const PLAYER_CHAT_CATEGORIES: readonly PlayerChatCategorySpec[] = [
     label: 'Groan / Sweat',
     shortLabel: 'Groan',
     phrases: [
+      { id: 'groan_poker_cooler', category: 'groan', label: 'Walked into a monster!', bubbleText: 'Walked into a monster!', gameIds: ['poker_holdem'] },
+      { id: 'groan_poker_river', category: 'groan', label: 'Two-outered on the river!', bubbleText: 'Two-outered on the river!', gameIds: ['poker_holdem'] },
+      { id: 'groan_bj_16', category: 'groan', label: 'Sixteen again—brutal!', bubbleText: 'Sixteen again—brutal!', gameIds: ['blackjack'] },
+      { id: 'groan_bj_dealer21', category: 'groan', label: 'Dealer twenty-one?!', bubbleText: 'Dealer twenty-one?!', gameIds: ['blackjack'] },
       { id: 'groan_queen', category: 'groan', label: 'Not the Queen!', bubbleText: 'Not the Queen!', gameIds: ['hearts', 'old_maid'] },
       { id: 'groan_pond', category: 'groan', label: 'Back to the pond!', bubbleText: 'Back to the pond!', gameIds: ['go_fish'] },
       { id: 'groan_war', category: 'groan', label: 'My Aces were in there!', bubbleText: 'My Aces were in there!', gameIds: ['classic_war'] },
@@ -14998,6 +15116,10 @@ export const PLAYER_CHAT_CATEGORIES: readonly PlayerChatCategorySpec[] = [
     label: 'Table Talk',
     shortLabel: 'Talk',
     phrases: [
+      { id: 'talk_poker_blinds', category: 'table_talk', label: 'Blinds aren’t paying themselves!', bubbleText: 'Blinds aren’t paying themselves!', gameIds: ['poker_holdem'] },
+      { id: 'talk_poker_paint', category: 'table_talk', label: 'Dealer, bring paint!', bubbleText: 'Dealer, bring paint!', gameIds: ['poker_holdem'] },
+      { id: 'talk_bj_hot', category: 'table_talk', label: 'Shoe’s running hot!', bubbleText: 'Shoe’s running hot!', gameIds: ['blackjack'] },
+      { id: 'talk_bj_paint', category: 'table_talk', label: 'Send us a ten, dealer!', bubbleText: 'Send us a ten, dealer!', gameIds: ['blackjack'] },
       { id: 'talk_fish', category: 'table_talk', label: 'Go Fish!', bubbleText: 'Go Fish!', gameIds: ['go_fish'] },
       { id: 'talk_knock', category: 'table_talk', label: 'Getting close to Gin!', bubbleText: 'Getting close to Gin!', gameIds: ['gin_rummy'] },
       {
@@ -15206,6 +15328,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Blaming the shuffler already? Classic.', 'Same 52 cards for both of us, pal.'],
       groan_queen: ['Never invite royalty you can’t feed.', 'Thirteen points builds character.'],
       groan_war: ['Should’ve buried ’em deeper in the stack.', 'War taxes everybody’s Aces sooner or later.'],
+      tease_poker_bluff: ['Pay to see it, pal. Free tours are closed.', 'Call the bet if you’re that curious.'],
+      tease_poker_allin: ['Don’t tempt a big stack with an open lane.', 'Careful—I’ve shoved lighter than this.'],
+      brag_poker_ship: ['Keep ’em stacked neat. I’m renting ’em back.', 'Enjoy the clay while it’s still warm.'],
+      props_poker_laydown: ['Only fold when the barn’s actually on fire.', 'Saved my chips for a better fight.'],
+      props_bj_bust: ['Make the house draw—works every time.', 'Love watching the dealer overshoot twenty-one.'],
+      brag_bj_double: ['Guts on eleven. That’s honest card play.', 'Double the clay, zero hesitation.'],
+      tease_bj_ten: ['Don’t jinx the shoe before I stand.', 'House always flashes paint when you stare.'],
     },
     gameFlavor: {
       gin_rummy: { brag: 'Save the victory lap—let’s count deadwood.' },
@@ -15214,6 +15343,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       go_fish: { groan: 'Pond’s deep. Keep digging.' },
       crazy_eights: { brag: 'Enjoy the sprint—one Wild stops it cold.' },
       old_maid: { tease: 'Hover all you like. Dead center never lies.' },
+      poker_holdem: { tease: 'Big talk for a short stack. Raise or fold.' },
+      blackjack: { table_talk: 'Beat the house first; brag after the shoe.' },
     },
   },
   // Gus (barnaby) — Sloppy Berkshire Pig (shameless gut gambler, funny & impulsive — ZERO greeting-card slop)
@@ -15277,6 +15408,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Hey, I washed the frosting off first!', 'Blame the deck—it’s way more fun!'],
       groan_queen: ['Ouch—she hits like a bowling ball!', 'Better on your side than my snack tray!'],
       groan_war: ['Finders keepers on the battle mat!', 'Your Aces look real cozy in my pile!'],
+      tease_poker_bluff: ['Wait—seven-deuce counts as a bluff?!', 'Pay me twenty bucks and I’ll flip it!'],
+      tease_poker_allin: ['Don’t threaten me with a good time!', 'All-in? Say less—my chips are sliding!'],
+      brag_poker_ship: ['Hey, my lucky snack chip was in there!', 'Stack ’em high—I’m splashing back next hand!'],
+      props_poker_laydown: ['Took every ounce of willpower not to call!', 'Folding hurts my soul—don’t get used to it!'],
+      props_bj_bust: ['YES!! Free donuts when the house busts!', 'C’mon dealer, pull a big fat Queen!'],
+      brag_bj_double: ['THAT’S how you play! Twice the thrills!', 'No fear on the double—love that energy!'],
+      tease_bj_ten: ['Shh!! Don’t speak a dealer twenty into life!', 'Knock on wood before you jinx my twenty!'],
     },
     gameFlavor: {
       classic_war: { brag: 'Half that pot had my crumbs on it!' },
@@ -15285,6 +15423,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       crazy_eights: { brag: 'Wait till I panic-drop a Wild Eight!' },
       gin_rummy: { groan: 'Deadwood? I call it decorative garnish!' },
       old_maid: { tease: 'Pick any crooked card—surprise yourself!' },
+      poker_holdem: { tease: 'Calling stations never die—we just rebuy!' },
+      blackjack: { brag: 'Two cards, twenty-one—order another round!' },
     },
   },
   // Cleo (vesper) — Charcoal Alley Cat (razor-cold lounge wit, passive-aggressive elegance)
@@ -15348,6 +15488,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Blaming the shuffle is so terribly cliché.', 'The deck isn’t cruel—just honest.'],
       groan_queen: ['She does have a knack for finding you.', 'Thirteen points suits your dramatic streak.'],
       groan_war: ['Your Aces are in much better company now.', 'Tragic loss. They look lovely in my stack.'],
+      tease_poker_bluff: ['Darling, paying to see my cards costs extra.', 'Call the river if you’re feeling brave.'],
+      tease_poker_allin: ['How terribly loud. Traps work much quieter.', 'Shove away—I’ve been waiting since the flop.'],
+      brag_poker_ship: ['Keep them polished until the next orbit.', 'Cute pot. Let’s play for real stacks next.'],
+      props_poker_laydown: ['Discipline separates sharks from snacks.', 'Even I don’t pay off an obvious set.'],
+      props_bj_bust: ['Watching the house stumble never gets old.', 'Elegance is letting the dealer bust alone.'],
+      brag_bj_double: ['Bold double—almost as sharp as my timing.', 'Fortune favors clean math and cold nerves.'],
+      tease_bj_ten: ['Then I suppose standing on nineteen was wise.', 'Let the house peek—I barely raised an eyebrow.'],
     },
     gameFlavor: {
       classic_war: { brag: 'Keep those spoils warm—I’m taking them back.' },
@@ -15356,6 +15503,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       gin_rummy: { brag: 'Enjoy the knock—next hand I go straight Gin.' },
       go_fish: { tease: 'I clocked your rank three turns ago.' },
       crazy_eights: { groan: 'Wrong suit at the wrong second. Tragic.' },
+      poker_holdem: { tease: 'Check-raising you is practically a hobby.' },
+      blackjack: { groan: 'Dealer twenty-one? How dreadfully rude.' },
     },
   },
   // Glimmer (pip) — Eurasian Magpie (frantic heist-gremlin energy, royalty-obsessed)
@@ -15418,6 +15567,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Hey, if the Kings are buried, I’m mad too!', 'Demand a recount—where are the Aces?!'],
       groan_queen: ['Hey—NOT the shiny Queen I wanted!', 'That’s the ONE royal you don’t hoard!'],
       groan_war: ['MY ACES!! Give ’em back right now!', 'Ooh, buried royalty! Best loot ever!'],
+      tease_poker_bluff: ['I ONLY raise when I see shiny paint!', 'Call and see how many Kings I’m sitting on!'],
+      tease_poker_allin: ['All-in?! Wait—are there Aces on that board?!', 'Ooh, giant chip pile! Now I’m wide awake!'],
+      brag_poker_ship: ['Hey—my best brass chip was in that stack!', 'Enjoy the loot—I’m raiding the next pot!'],
+      props_poker_laydown: ['Throwing away a King hurt my actual heart!', 'Saved my chips for better Broadway cards!'],
+      props_bj_bust: ['YES!! Send a giant ten to sink the house!', 'Bust ’em! Pay out every stack on the rail!'],
+      brag_bj_double: ['Double the clay, drop a face card right now!', 'Big heist energy—bring on a King!'],
+      tease_bj_ten: ['Don’t say that! Those tens belong in MY hand!', 'Hide the face cards from the house!'],
     },
     gameFlavor: {
       classic_war: { brag: 'My royals! I’m winning that whole stack back!' },
@@ -15426,6 +15582,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       go_fish: { brag: 'Enjoy that set—I’m raiding your Queens next!' },
       crazy_eights: { tease: 'Keep your dull twos—watch this pivot!' },
       old_maid: { groan: 'Only time a Queen ruins my whole day!' },
+      poker_holdem: { brag: 'Give me King-Queen suited and watch the heist!' },
+      blackjack: { table_talk: 'Shoe’s packed with face cards—I can tell!' },
     },
   },
   // Shelldon (aldous) — Galapagos Tortoise (exasperated old-timer dry humor, proud survivor)
@@ -15488,6 +15646,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Blaming the deck takes less time than thinking.', 'Give the cards three turns—they even out.'],
       groan_queen: ['And that is precisely why I duck under spades.', 'Thirteen points? Glad I kept my head down.'],
       groan_war: ['Even slow piles flip big eventually.', 'Patience wins the 52-card marathon.'],
+      tease_poker_bluff: ['Me, bluffing? Check the calendar—rare event.', 'I fold ninety percent of hands. Do the math.'],
+      tease_poker_allin: ['Wake me when I actually hold pocket Aces.', 'Go ahead and shove—I’m comfortable folding.'],
+      brag_poker_ship: ['Well scooped. Still zero rush on my clock.', 'Stack ’em tidy; blinds climb slow tonight.'],
+      props_poker_laydown: ['Folding cheap beats going broke loud.', 'Surviving ugly rivers is my whole career.'],
+      props_bj_bust: ['Patience pays when the house hits sixteen.', 'Stand tight and watch the dealer do the work.'],
+      brag_bj_double: ['Brave double—glad the card cooperated!', 'Bold play. I’d still double on eleven too.'],
+      tease_bj_ten: ['Which is why standing on eighteen felt lovely.', 'Never buy insurance—just breathe and wait.'],
     },
     gameFlavor: {
       hearts: { groan: 'And that is why I never lead high spades.' },
@@ -15496,6 +15661,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       classic_war: { brag: 'Enjoy the skirmish—War is a long road.' },
       crazy_eights: { tease: 'Burn your Wilds early. I’ll stroll past.' },
       go_fish: { groan: 'Pond’s calm. One card at a time.' },
+      poker_holdem: { tease: 'Folded ten hands straight—still in my chair.' },
+      blackjack: { table_talk: 'Steady bets outlast every hot streak.' },
     },
   },
   // Hector (bramwell) — African Elephant (casually recites devastating receipts & dry grandmaster wit)
@@ -15559,6 +15726,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['The deck is fair; variance just has sharp elbows.', 'Actually, the shuffle was statistically normal.'],
       groan_queen: ['Tough break—count remaining spades carefully.', 'I logged where she went. Cold comfort, I know.'],
       groan_war: ['Two Aces down—only two left in circulation.', 'Painful spoils, though the math keeps turning.'],
+      tease_poker_bluff: ['My pot-odds ratio required that bet. Honest.', 'Three-to-one price—hardly a wild bluff.'],
+      tease_poker_allin: ['All-in? Let me verify my exact equity first.', 'Bold shove—I remember your last two rivers.'],
+      brag_poker_ship: ['Clean value line. Updating my range notes.', 'Well played—your sizing finally made sense.'],
+      props_poker_laydown: ['Folding to an under-priced river saves stacks.', 'Negative EV call—easy fold on the math.'],
+      props_bj_bust: ['Dealer shows a six—42% bust probability!', 'Textbook house bust right on mathematical cue.'],
+      brag_bj_double: ['Optimal Vegas double—textbook EV execution.', 'Hard eleven vs six? Always double that spot.'],
+      tease_bj_ten: ['30.8% chance of a ten underneath—stay calm.', 'Statistically plausible, yet never take Insurance.'],
     },
     gameFlavor: {
       go_fish: { tease: 'Careful—I remember every rank you asked.' },
@@ -15567,6 +15741,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       gin_rummy: { tease: 'I remember every discard you passed up.' },
       crazy_eights: { brag: 'Three Eights left unseen—stay sharp.' },
       old_maid: { tease: 'Only a few unlinked pairs left on felt.' },
+      poker_holdem: { tease: 'Your river raise size tipped your whole range.' },
+      blackjack: { table_talk: 'Basic Strategy cuts the house edge razor thin.' },
     },
   },
   // Jinx (rocco) — Capuchin Monkey (unhinged chaotic-neutral instigator — ZERO cartoon banana clichés!)
@@ -15631,6 +15807,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Don’t look at me—I only shuffled it ONCE!', 'Chaos deck best deck! Deal on!'],
       groan_queen: ['AHAHA! Sorry—she just loves drama!', 'Thirteen points! Classic plot twist!'],
       groan_war: ['Buried Aces?! Greatest heist all night!', 'War eats royalty for breakfast! Flip again!'],
+      tease_poker_bluff: ['Call it and find out—I barely looked myself!', 'Fifty percent bluff, fifty percent pure chaos!'],
+      tease_poker_allin: ['OH NOW WE’RE TALKING! Push the whole pile!', 'All-in?! Don’t blink—I’m calling for the plot!'],
+      brag_poker_ship: ['Enjoy those chips—I’m three-betting you next!', 'Nice pot! Shame I’m about to wreck your orbit!'],
+      props_poker_laydown: ['Only folded so my NEXT bluff hits twice as hard!', 'Tactical fold—reloading for maximum noise!'],
+      props_bj_bust: ['KABOOM!! Dealer busts, whole rail gets paid!', 'Give ’em a face card and watch the house fold!'],
+      brag_bj_double: ['DOUBLE DOWN!! Zero brakes, maximum sweat!', 'That’s my kind of reckless—send a ten!'],
+      tease_bj_ten: ['Shhh—if the dealer flips 21 I’m flipping tables!', 'Don’t manifest house magic on my split hand!'],
     },
     gameFlavor: {
       crazy_eights: { tease: 'Wait till I drop a Wild Eight from orbit!' },
@@ -15639,6 +15822,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       hearts: { tease: 'Keep passing spades—I love fireworks!' },
       go_fish: { tease: 'Go ahead—ask me anything, I dare ya!' },
       gin_rummy: { brag: 'Fast knock? Wait till I undercut ya!' },
+      poker_holdem: { tease: 'Preflop three-bet with nonsense? My favorite!' },
+      blackjack: { brag: 'Splitting pairs into pure rail mayhem!' },
     },
   },
   // Sunny (clover) — Golden Retriever (earnest self-snitching, absurd optimism, over-apologizing)
@@ -15702,6 +15887,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Aw, mean deck! Should we give it a pep talk?', 'Don’t worry, the nice cards are next!'],
       groan_queen: ['Oh no!! Sorry she landed on your side!', 'Yikes! That Queen is SO rude!'],
       groan_war: ['Whoa, giant clash!! Flip the next one!', 'Sorry about your Aces—what a wild War!'],
+      tease_poker_bluff: ['Wait—I’m way too honest to bluff! Usually!', 'Aw man, did my grin give away my pair?!'],
+      tease_poker_allin: ['WHOA—all the chips?! My heart’s pounding!', 'Wait, really?! Good luck—hope it’s a chop!'],
+      brag_poker_ship: ['Awesome pot!! You played that street SO well!', 'Nice scoop! Wait till I catch a flush next!'],
+      props_poker_laydown: ['Phew! Saved my chips for a friendlier flop!', 'Thanks! Folding is hard when cards look cute!'],
+      props_bj_bust: ['YEAH!! Team Table beats the House!!', 'C’mon dealer, pull a giant card for us!'],
+      brag_bj_double: ['WHOA—brave double!! Rooting for a ten!!', 'YES!! Nothing beats a clutch double down!'],
+      tease_bj_ten: ['Oh no, don’t say that!! Positive shoe vibes!!', 'Crossing my paws for a low hole card!'],
     },
     gameFlavor: {
       classic_war: { brag: 'Giant clash!! Ready for the next flip?!' },
@@ -15710,6 +15902,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       hearts: { groan: 'Oh man, thirteen points is SO rough!' },
       crazy_eights: { brag: 'Ooh, shiny Wild Eight energy!' },
       gin_rummy: { tease: 'Wait—am I supposed to hide my melds?!' },
+      poker_holdem: { brag: 'Whoa, huge pot!! Best Hold’em night ever!' },
+      blackjack: { congratulate: 'Us against the house—best team in the club!' },
     },
   },
   // Beau (peacock) — Indian Peacock (theatrical prima-donna diva directing an opera about himself)
@@ -15772,6 +15966,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Dreadful choreography from that shuffle!', 'Fire the stagehand who shuffled this!'],
       groan_queen: ['Oh, the drama! Keep that menace off my silk!', 'Thirteen points? Truly operatic tragedy!'],
       groan_war: ['Take your applause—I’m reclaiming the stage!', 'Such theatrical bloodshed on the mat!'],
+      tease_poker_bluff: ['Darling, a true artist never reveals the trick.', 'Pay the river ticket if you want the encore!'],
+      tease_poker_allin: ['All-in?! Finally, stakes worthy of my entrance!', 'Push every chip—let the spotlight burn bright!'],
+      brag_poker_ship: ['Enjoy Act One, darling. Act Three is mine.', 'A lovely pot—though my stack wears gold better.'],
+      props_poker_laydown: ['Even a star exits an ugly scene gracefully.', 'I save my grand climax for prettier flops.'],
+      props_bj_bust: ['Bravo! Nothing tops a tragic house collapse!', 'Cue the brass—the dealer has overdrawn!'],
+      brag_bj_double: ['Double down with panache—standing ovation!', 'Now THAT is headline casino choreography!'],
+      tease_bj_ten: ['How gauche of the house to ruin a lovely night.', 'Let the dealer peek—I remain utterly radiant.'],
     },
     gameFlavor: {
       classic_war: { brag: 'Take your applause—I’m reclaiming the stage!' },
@@ -15780,6 +15981,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       gin_rummy: { brag: 'Modest knock? I hold out for pure Gin.' },
       go_fish: { tease: 'Do be gracious and surrender my rank.' },
       old_maid: { tease: 'Admire the fan—just pick wisely, darling.' },
+      poker_holdem: { tease: 'A showstopping river bluff—hold your applause!' },
+      blackjack: { brag: 'Twenty-one in two cards? Pure box-office gold!' },
     },
   },
   // Camille (chameleon) — Veiled Chameleon (uncanny deadpan surveillance humor & unsettling calm)
@@ -15842,6 +16045,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       groan_deck: ['Blaming variance hides a tilt. Clever—almost.', 'Same deck, different angles. Adapt.'],
       groan_queen: ['Never saw her sliding over, did you?', 'Thirteen points—classic blind-spot hit.'],
       groan_war: ['Painful flip. Watch the stack ratios shift.', 'Aces vanish fast when Wars cascade.'],
+      tease_poker_bluff: ['Careful—you call when I value bet, fold when I air.', 'Paid attention to your timing. Make the call.'],
+      tease_poker_allin: ['Shoving changes the geometry. Interesting choice.', 'All-in tells me more than your cards ever do.'],
+      brag_poker_ship: ['Logged your bet sizing. Adjusting next orbit.', 'Good pot. Watch how fast the table adapts.'],
+      props_poker_laydown: ['Bad price, bad angle—cleanest fold on earth.', 'No ego in saving chips for a sharper spot.'],
+      props_bj_bust: ['Dealer’s bust card arrived right on schedule.', 'Patience at the rail pays clean dividends.'],
+      brag_bj_double: ['Sharp double—caught the exact weak upcard.', 'Good spot. One card, double the return.'],
+      tease_bj_ten: ['Watch the dealer’s shoulders when they peek.', 'Even if it’s twenty, basic strategy holds.'],
     },
     gameFlavor: {
       old_maid: { tease: 'Go ahead—try reading two angles at once.' },
@@ -15850,6 +16060,8 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       classic_war: { tease: 'Even blind flips expose your nerve.' },
       hearts: { tease: 'Keep watching spades—you’ll miss the real trap.' },
       crazy_eights: { brag: 'Nice suit swap. Already had the counter.' },
+      poker_holdem: { tease: 'Your bet tempo just answered my whole question.' },
+      blackjack: { table_talk: 'Track the upcard, ignore the noise.' },
     },
   },
 };
@@ -16677,4 +16889,564 @@ export function buildShowdownTurningPointCallback(
   }
   void seed;
   return filled;
+}
+
+// ============================================================================
+// 95/100 AAA CASINO TABLE QUIPS — MID-HAND HOLD'EM & COOPERATIVE BLACKJACK RAIL
+// ============================================================================
+
+export type PokerTableActionQuipKind =
+  | 'big_raise'
+  | 'river_bet'
+  | 'tough_fold'
+  | 'bold_call'
+  | 'all_in_shove';
+
+const POKER_TABLE_ACTION_QUIPS: Readonly<
+  Record<MascotId, Readonly<Record<PokerTableActionQuipKind, readonly [string, string]>>>
+> = {
+  mochi: {
+    big_raise: ['Bumping the rent. Pay up or step out.', 'Making it expensive to stay at this rail.'],
+    river_bet: ['One last question on the river. Answer it.', 'River’s down—let’s see who blinks first.'],
+    tough_fold: ['You got me off it. Enjoy the cheap pot.', 'Folding now—remembering your sizing later.'],
+    bold_call: ['Not budging off this hand. Let’s see it.', 'I’ll pay that price—show me something real.'],
+    all_in_shove: ['Whole stack in the middle. Your move.', 'Shoving every chip—step up or clear out.'],
+  },
+  barnaby: {
+    big_raise: ['Ooh, bumping it up! Let’s build a monster pot!', 'Splashing the clay—who’s coming along?!'],
+    river_bet: ['River bet from pure gut! Dare ya to call!', 'Tossing chips on the river—feeling spicy!'],
+    tough_fold: ['Ugh, folding hurts my soul! Keep the change!', 'Okay fine, too rich even for me!'],
+    bold_call: ['Can’t fold now—pot looks way too tasty!', 'Calling! I gotta see what you’re cooking!'],
+    all_in_shove: ['ALL IN!! Push the whole tray in there!', 'Every last chip—sink or swim, baby!!'],
+  },
+  vesper: {
+    big_raise: ['Let’s raise the price of admission, darling.', 'A modest raise to thin out the amateurs.'],
+    river_bet: ['Final street. Do make an entertaining mistake.', 'One last silky bet—care to look?'],
+    tough_fold: ['Too tedious to contest. Take the scraps.', 'I save my chips for cleaner ambushes.'],
+    bold_call: ['Your story has a tiny leak. I call.', 'Amusing bet. Let’s inspect your cards.'],
+    all_in_shove: ['All in. Do try not to faint.', 'Every chip across the line—your turn, darling.'],
+  },
+  pip: {
+    big_raise: ['Raising big—dibs on every chip in this pot!', 'Making it spicy for the good cards!'],
+    river_bet: ['River heist! Pay up or scatter!', 'One big river swing—try catching me!'],
+    tough_fold: ['Gah! Tossing my cards—next pot’s MINE!', 'Retreating with my stash intact!'],
+    bold_call: ['Calling fast—don’t think I missed that!', 'I’m paying to peek at those royals!'],
+    all_in_shove: ['ALL IN!! Whole treasure chest on the felt!', 'Shoving everything—winner takes the vault!'],
+  },
+  aldous: {
+    big_raise: ['Rare raise from me. Think twice before calling.', 'When I raise, I actually brought cards.'],
+    river_bet: ['Measured river bet. No need to rush your fold.', 'Patient value on fifth street. Your call.'],
+    tough_fold: ['Cheap fold beats a noisy bust. Carry on.', 'Living to play another fifty orbits.'],
+    bold_call: ['Price looks fair enough. I’ll call quiet.', 'Staying put—let’s see what you built.'],
+    all_in_shove: ['Took an hour to shove—means I mean business.', 'All my chips in slow motion. Good luck.'],
+  },
+  bramwell: {
+    big_raise: ['Pricing out draws cleanly. Your decision.', 'Correct raise sizing for this board texture.'],
+    river_bet: ['Polarized river bet—do the math carefully.', 'Charging the exact price on fifth street.'],
+    tough_fold: ['Pot odds aren’t there. Disciplined fold.', 'Saving chips—negative EV spot here.'],
+    bold_call: ['Getting proper odds to call. Let’s see.', 'Range math says call—sliding chips in.'],
+    all_in_shove: ['Maximum pressure—putting every chip to work.', 'All in. The math demanded a full shove.'],
+  },
+  rocco: {
+    big_raise: ['BOOM—three-betting just to watch you sweat!', 'Cranking the stakes! Nobody limps on my watch!'],
+    river_bet: ['River bomb!! Fifty-fifty it’s pure air!', 'Slamming the river—call me if you dare!'],
+    tough_fold: ['Fine, fold! Reloading chaos for next orbit!', 'Tactical bail—don’t get comfy!'],
+    bold_call: ['Calling purely to ruin your bluff!', 'No way I’m folding—flip ’em over!'],
+    all_in_shove: ['ALL IN!! Zero brakes, maximum fireworks!!', 'Shoving the whole tower—let’s gamble!!'],
+  },
+  clover: {
+    big_raise: ['Ooh, raising!! Hope I didn’t make it too scary!', 'Big raise—really love these two cards!'],
+    river_bet: ['Okay, betting the river! Please don’t hate me!', 'One last bet—this hand got SO exciting!'],
+    tough_fold: ['Aw, gotta fold—nice bet, friend!', 'Too steep for me! Good luck, everyone!'],
+    bold_call: ['Calling!! Win or lose, I HAVE to see!', 'Sliding chips in—fingers crossed!!'],
+    all_in_shove: ['WHOA—going all-in!! Heart’s racing!!', 'All my chips!! May the best hand win!!'],
+  },
+  peacock: {
+    big_raise: ['Raising the curtain—match this elegance!', 'A grand raise worthy of opening night!'],
+    river_bet: ['Behold my river finale! Applaud or fold!', 'Fifth-street drama—pay to witness greatness!'],
+    tough_fold: ['A graceful exit beats an ugly showdown.', 'I fold—even stars skip a dull scene.'],
+    bold_call: ['I shall call and judge your performance.', 'Paying the ticket to see this reveal.'],
+    all_in_shove: ['ALL IN!! Center stage, spotlight blazing!!', 'Every golden chip forward—curtain up!!'],
+  },
+  chameleon: {
+    big_raise: ['You paused half a beat. Raising right back.', 'Adjusting stakes to your exact tell.'],
+    river_bet: ['River pressure right where your range thins.', 'One clean river bet—take your time.'],
+    tough_fold: ['Bad angle. Folding without donating a chip.', 'Logged your line. Folding cleanly.'],
+    bold_call: ['Your sizing gave it away. Calling.', 'Matching that bet—show the real hand.'],
+    all_in_shove: ['All in. Let’s test your nerve cleanly.', 'Full stack forward—your move to adapt.'],
+  },
+};
+
+const recentPokerQuipsByMascot = new Map<MascotId, string>();
+
+/**
+ * Generates a crisp <= 52-char, species-voiced Hold'em table quip strictly from public betting actions
+ * (ZERO hidden hole-card peeking!).
+ */
+export function buildPokerTableActionQuip(
+  mascotId: MascotId,
+  kind: PokerTableActionQuipKind,
+  seed = 0,
+): string {
+  const bank = POKER_TABLE_ACTION_QUIPS[mascotId] ?? POKER_TABLE_ACTION_QUIPS.mochi;
+  const pair = bank[kind];
+  const prev = recentPokerQuipsByMascot.get(mascotId);
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pair.length;
+  let chosen = pair[idx] ?? pair[0];
+  if (chosen === prev && pair.length > 1) {
+    chosen = pair[(idx + 1) % pair.length];
+  }
+  recentPokerQuipsByMascot.set(mascotId, chosen);
+  return clampMobileBanterText(chosen);
+}
+
+export type BlackjackRailCamaraderieKind = 'weak_dealer_upcard' | 'dealer_21_groan';
+
+const BLACKJACK_RAIL_CAMARADERIE: Readonly<
+  Record<MascotId, Readonly<Record<BlackjackRailCamaraderieKind, readonly [string, string]>>>
+> = {
+  mochi: {
+    weak_dealer_upcard: ['Dealer’s showing a bust card—hold tight!', 'House has a weak upcard—let ’em cook!'],
+    dealer_21_groan: ['Dealer pulled 21 clean—shake it off.', 'House got lucky there. Next hand’s ours.'],
+  },
+  barnaby: {
+    weak_dealer_upcard: ['Ooh, weak dealer card—time for the house to bust!', 'Dealer’s sweating that low card—let’s eat!'],
+    dealer_21_groan: ['Aw man, dealer 21?! Highway robbery!', 'Boo!! House pulled magic out of that shoe!'],
+  },
+  vesper: {
+    weak_dealer_upcard: ['Dealer’s showing trouble—let the house stumble.', 'Weak upcard. Stand sharp and collect.'],
+    dealer_21_groan: ['Dealer 21. How tediously rude of the house.', 'House took that one—we’ll collect next shoe.'],
+  },
+  pip: {
+    weak_dealer_upcard: ['Dealer’s wobbling—one big ten sinks the house!', 'Prime bust card showing—pay us all!'],
+    dealer_21_groan: ['Hey!! The house stole our face cards!', 'Dealer 21?! Demand a fresh shoe!'],
+  },
+  aldous: {
+    weak_dealer_upcard: ['Classic bust card on the house—stay patient.', 'Dealer’s in a tight spot—let them draw.'],
+    dealer_21_groan: ['House hit 21. Breathe slow—we outlast ’em.', 'Tough dealer pull. Steady bets win the night.'],
+  },
+  bramwell: {
+    weak_dealer_upcard: ['Dealer upcard carries ~40% bust odds—stand tight!', 'High house-bust spot—textbook rail edge!'],
+    dealer_21_groan: ['Dealer 21—painful variance, keep playing optimal.', 'House drew clean. Stay disciplined next hand.'],
+  },
+  rocco: {
+    weak_dealer_upcard: ['Dealer’s showing a weak one—BUST ’EM!!', 'House is cooked—send a giant King!!'],
+    dealer_21_groan: ['NO WAY—dealer 21?! Rematch right now!!', 'Rigged shoe!! Come on, next hand we crush ’em!'],
+  },
+  clover: {
+    weak_dealer_upcard: ['Dealer’s got a tough card—go Team Table!!', 'Rooting for a house bust—we got this!!'],
+    dealer_21_groan: ['Aw, dealer 21! Don’t worry, we’ll get ’em next!', 'Ouch, tough break for the rail—keep smiling!'],
+  },
+  peacock: {
+    weak_dealer_upcard: ['The house falters! Watch them bust on cue!', 'A fragile upcard—prepare our victory bows!'],
+    dealer_21_groan: ['Dealer 21? What a dreadful plot twist!', 'Upstaged by the house—unacceptable, deal again!'],
+  },
+  chameleon: {
+    weak_dealer_upcard: ['Weak dealer upcard—odds just tilted our way.', 'House carries the bust risk now. Stay calm.'],
+    dealer_21_groan: ['House clipped 21. Reset and track the next deal.', 'Tough house draw. Our edge comes right back.'],
+  },
+};
+
+export function buildBlackjackRailCamaraderieQuip(
+  mascotId: MascotId,
+  kind: BlackjackRailCamaraderieKind,
+  seed = 0,
+): string {
+  const bank = BLACKJACK_RAIL_CAMARADERIE[mascotId] ?? BLACKJACK_RAIL_CAMARADERIE.clover;
+  const pair = bank[kind];
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pair.length;
+  return clampMobileBanterText(pair[idx] ?? pair[0]);
+}
+
+export type PokerStareDownCueKind =
+  | 'nervous_avert'
+  | 'double_blink'
+  | 'card_fidget'
+  | 'calm_lock'
+  | 'smug_slip'
+  | 'hollywood_reverse_tell';
+
+const POKER_STARE_DOWN_OBSERVATIONS: Readonly<
+  Record<MascotId, Readonly<Record<PokerStareDownCueKind, string>>>
+> = {
+  mochi: {
+    nervous_avert: 'Hank’s jaw clenches; eyes flick away.',
+    double_blink: 'Hank blinks twice and shifts his straw.',
+    card_fidget: 'Hank’s hoof taps the rail out of rhythm.',
+    calm_lock: 'Hank stares straight ahead, stone-still.',
+    smug_slip: 'Hank leans back on both elbows, grinning.',
+    hollywood_reverse_tell: 'Hank stares hard — almost too steady.',
+  },
+  barnaby: {
+    nervous_avert: 'Gus glances down at his donut crumbs.',
+    double_blink: 'Gus double-blinks and wipes his snout.',
+    card_fidget: 'Gus’s hooves tap unevenly by his stack.',
+    calm_lock: 'Gus freezes mid-chew, locked on the felt.',
+    smug_slip: 'Gus can’t hide a crooked grin.',
+    hollywood_reverse_tell: 'Gus forces a goofy poker face.',
+  },
+  vesper: {
+    nervous_avert: 'Cleo’s tail tip flicks once, eyes cool.',
+    double_blink: 'Cleo drops one slow blink, unreadable.',
+    card_fidget: 'Cleo’s claw taps her top chip twice.',
+    calm_lock: 'Cleo doesn’t blink once — pure ice.',
+    smug_slip: 'Cleo’s whiskers tilt up a millimeter.',
+    hollywood_reverse_tell: 'Cleo holds your gaze without flinching.',
+  },
+  pip: {
+    nervous_avert: 'Glimmer’s beak darts sideways off the pot.',
+    double_blink: 'Glimmer blinks fast and ruffles her crest.',
+    card_fidget: 'Glimmer fiddles rapidly with a brass coin.',
+    calm_lock: 'Glimmer’s eyes gleam, locked on the felt.',
+    smug_slip: 'Glimmer perches tall, guarding her stack.',
+    hollywood_reverse_tell: 'Glimmer hops sharply — hard to read.',
+  },
+  aldous: {
+    nervous_avert: 'Shelldon’s chin dips toward his collar.',
+    double_blink: 'Shelldon blinks slowly, glancing at stacks.',
+    card_fidget: 'Shelldon pulls his cards half an inch closer.',
+    calm_lock: 'Shelldon sits like carved stone.',
+    smug_slip: 'Shelldon nods once, completely relaxed.',
+    hollywood_reverse_tell: 'Shelldon freezes — impossible to tell.',
+  },
+  bramwell: {
+    nervous_avert: 'Hector’s trunk curls tighter by his cards.',
+    double_blink: 'Hector blinks deliberately, weighing the pot.',
+    card_fidget: 'Hector squares his chip column twice.',
+    calm_lock: 'Hector meets your eyes with calm weight.',
+    smug_slip: 'Hector’s trunk rests relaxed by his stack.',
+    hollywood_reverse_tell: 'Hector stays utterly composed — no leak.',
+  },
+  rocco: {
+    nervous_avert: 'Jinx bounces on the chair rail, looking off.',
+    double_blink: 'Jinx blinks fast with a restless twitch.',
+    card_fidget: 'Jinx shuffles two chips erratically.',
+    calm_lock: 'Jinx suddenly stops moving — dead quiet.',
+    smug_slip: 'Jinx flashes a wicked sideways grin.',
+    hollywood_reverse_tell: 'Jinx grins wildly — bluff or monster?',
+  },
+  clover: {
+    nervous_avert: 'Sunny’s ears droop a bit; eyes dart down.',
+    double_blink: 'Sunny blinks fast and swallows hard.',
+    card_fidget: 'Sunny’s paws pat the felt nervously.',
+    calm_lock: 'Sunny sits upright, tail thumping under chair.',
+    smug_slip: 'Sunny’s tail thumps loudly under the table!',
+    hollywood_reverse_tell: 'Sunny tries holding still — tail twitches.',
+  },
+  peacock: {
+    nervous_avert: 'Beau adjusts his cuff, dodging eye contact.',
+    double_blink: 'Beau flutters a quick blink past the pot.',
+    card_fidget: 'Beau spins his signet ring anxiously.',
+    calm_lock: 'Beau poses chin-up with regal poise.',
+    smug_slip: 'Beau fans his posture wide with pure pride.',
+    hollywood_reverse_tell: 'Beau strikes a theatrical pose — pure act.',
+  },
+  chameleon: {
+    nervous_avert: 'One turret eye slides away from the pot.',
+    double_blink: 'Camille’s scales dim slightly for a beat.',
+    card_fidget: 'Camille’s grip tightens around her edge.',
+    calm_lock: 'Both turret eyes lock dead onto yours.',
+    smug_slip: 'Camille tilts her head, cool and patient.',
+    hollywood_reverse_tell: 'Camille mirrors your exact posture back.',
+  },
+};
+
+export function buildPokerStareDownObservation(
+  mascotId: MascotId,
+  tellType: PokerStareDownCueKind,
+): string {
+  const bank = POKER_STARE_DOWN_OBSERVATIONS[mascotId] ?? POKER_STARE_DOWN_OBSERVATIONS.mochi;
+  return clampMobileBanterText(bank[tellType] ?? bank.calm_lock);
+}
+
+const POKER_FLASH_BLUFF_QUIPS: Readonly<
+  Record<MascotId, { trueBluff: readonly [string, string]; valueFlash: readonly [string, string] }>
+> = {
+  mochi: {
+    trueBluff: ['Won’t catch me folding twice to junk.', 'You’re lucky I didn’t look you up!'],
+    valueFlash: ['Fair enough—you actually had the goods.', 'Good fold by me. Keep your monster.'],
+  },
+  barnaby: {
+    trueBluff: ['You bet THAT?! Calling you next hand!', 'Dropped my snack over pure air?!'],
+    valueFlash: ['Whoa, glad I folded! You had a hammer!', 'Okay, good laydown—nearly paid that!'],
+  },
+  vesper: {
+    trueBluff: ['Flashing rags? File that under mistakes.', 'Cute stunt. Try that again on the River.'],
+    valueFlash: ['Showing strength for free? Noted.', 'Clean fold on my end. Nice hand.'],
+  },
+  pip: {
+    trueBluff: ['Not even a Jack?! Give my chips back!', 'Zero royals and you shoved?! Furious!'],
+    valueFlash: ['Ooh, shiny hand! Good thing I bailed!', 'Okay, fine, those cards actually shine.'],
+  },
+  aldous: {
+    trueBluff: ['Reckless nonsense. I won’t fold next time.', 'Fifty years here and THAT takes a pot?!'],
+    valueFlash: ['Discipline rewarded. Saved my stack.', 'Knew it smelled heavy. Wise fold.'],
+  },
+  bramwell: {
+    trueBluff: ['Bold frequency. Widening my call range.', 'Noted in ink. Won’t work twice.'],
+    valueFlash: ['Sound fold confirmed. Solid hand.', 'Exact holding I put you on.'],
+  },
+  rocco: {
+    trueBluff: ['HAHA!! Okay, war is officially on now!', 'Oh you wanna play dirty?! Watch me!'],
+    valueFlash: ['Aw, you actually had it? Boring!', 'Boo! I wanted a stone-cold bluff!'],
+  },
+  clover: {
+    trueBluff: ['Wait—you had NOTHING?! Haha, got me!', 'Whoa, bold bluff! I’m watching you now!'],
+    valueFlash: ['Phew! Really glad I folded that one!', 'Nice hand! Good thing I stepped aside!'],
+  },
+  peacock: {
+    trueBluff: ['Insolent theater! Expect swift payback!', 'Bluffing ME?! Prepare for my encore!'],
+    valueFlash: ['A respectable holding. Wise exit by me.', 'Hmph. Acceptable—I saved my spotlight.'],
+  },
+  chameleon: {
+    trueBluff: ['Free data. Adjusting my calls right now.', 'You showed your gear. Thank you.'],
+    valueFlash: ['Read confirmed. Clean escape.', 'Expected strength. Good laydown.'],
+  },
+};
+
+export function buildPokerFlashBluffQuip(
+  mascotId: MascotId,
+  wasTrueBluff: boolean,
+  seed = 0,
+): string {
+  const bank = POKER_FLASH_BLUFF_QUIPS[mascotId] ?? POKER_FLASH_BLUFF_QUIPS.barnaby;
+  const pair = wasTrueBluff ? bank.trueBluff : bank.valueFlash;
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pair.length;
+  return clampMobileBanterText(pair[idx] ?? pair[0]);
+}
+
+const POKER_RABBIT_HUNT_QUIPS: Readonly<
+  Record<MascotId, { wouldHaveHit: string; cleanFold: string }>
+> = {
+  mochi: {
+    wouldHaveHit: 'Folded the winner. Don’t dwell on it.',
+    cleanFold: 'Smart laydown. Nothing there for you.',
+  },
+  barnaby: {
+    wouldHaveHit: 'Ouch! Good thing you folded—my pot!',
+    cleanFold: 'Hey, clean fold! Saved your stack!',
+  },
+  vesper: {
+    wouldHaveHit: 'Painful peek. Never chase the rabbit.',
+    cleanFold: 'Discipline paid off. Missed clean.',
+  },
+  pip: {
+    wouldHaveHit: 'Ooh, shiny card! Still my pot though!',
+    cleanFold: 'Total brick! Glad I scooped early!',
+  },
+  aldous: {
+    wouldHaveHit: 'Shouldn’t have looked. Saves gray hairs.',
+    cleanFold: 'Wise fold. Patience beats curiosity.',
+  },
+  bramwell: {
+    wouldHaveHit: 'Sound fold mathematically. Brutal card.',
+    cleanFold: 'Clean brick. Your fold odds held up.',
+  },
+  rocco: {
+    wouldHaveHit: 'OHHH!! You folded the winner! HAHA!',
+    cleanFold: 'Boring brick! No fireworks at all!',
+  },
+  clover: {
+    wouldHaveHit: 'Aw man, that would’ve been huge!',
+    cleanFold: 'Phew! Good fold—saved your chips!',
+  },
+  peacock: {
+    wouldHaveHit: 'Tragic! The drama writes itself!',
+    cleanFold: 'Dull card. My pressure did the work.',
+  },
+  chameleon: {
+    wouldHaveHit: 'Ouch. That card stings a little.',
+    cleanFold: 'Clean miss. Sharp fold.',
+  },
+};
+
+export function buildPokerRabbitHuntQuip(
+  mascotId: MascotId,
+  wouldHaveHit: boolean,
+): string {
+  const bank = POKER_RABBIT_HUNT_QUIPS[mascotId] ?? POKER_RABBIT_HUNT_QUIPS.barnaby;
+  return clampMobileBanterText(wouldHaveHit ? bank.wouldHaveHit : bank.cleanFold);
+}
+
+export function buildPokerTiltCallbackQuip(
+  mascotId: MascotId,
+  targetName: string,
+  kind: 'tilted_call' | 'tilted_raise' | 'knockout_celebrate',
+): string {
+  const shortTarget = targetName.split(/\s+/)[0] || 'friend';
+  if (kind === 'knockout_celebrate') {
+    const lines: Record<MascotId, string> = {
+      mochi: `${shortTarget}’s out of chips. One chair lighter.`,
+      barnaby: `Boom!! ${shortTarget} just busted out!`,
+      vesper: `${shortTarget}’s chair is empty. Who’s next?`,
+      pip: `All of ${shortTarget}’s shiny chips—gone!`,
+      aldous: `Down a player. Slow and steady survives.`,
+      bramwell: `${shortTarget} eliminated. ICM tightens now.`,
+      rocco: `KNOCKOUT!! Bye-bye, ${shortTarget}!!`,
+      clover: `Aw, tough bust ${shortTarget}—great game!`,
+      peacock: `Exit stage left, ${shortTarget}!`,
+      chameleon: `${shortTarget} is out. Adjusting to shorter table.`,
+    };
+    return clampMobileBanterText(lines[mascotId] ?? lines.mochi);
+  }
+  if (kind === 'tilted_call') {
+    const lines: Record<MascotId, string> = {
+      mochi: `Still remember that bluff—I’m calling.`,
+      barnaby: `Not folding after that stunt! Call!`,
+      vesper: `You flashed air earlier. Let’s see it.`,
+      pip: `No way you’re stealing twice—call!`,
+      aldous: `Fool me once. I’m looking you up.`,
+      bramwell: `Adjusting for your flashed bluff—call.`,
+      rocco: `Calling!! Show me another rag bluff!!`,
+      clover: `Haha, gotta keep you honest—call!`,
+      peacock: `Not falling for that act twice—call!`,
+      chameleon: `Your bluff range is wide—easy call.`,
+    };
+    return clampMobileBanterText(lines[mascotId] ?? lines.barnaby);
+  }
+  const raiseLines: Record<MascotId, string> = {
+    mochi: `Payback time—raising it right back.`,
+    barnaby: `Oh I’m firing back now—raise!!`,
+    vesper: `My turn to apply pressure—raise.`,
+    pip: `Taking my chips back—raise!!`,
+    aldous: `Enough nonsense. Putting chips in.`,
+    bramwell: `Counter-adjusting your aggression—raise.`,
+    rocco: `Revenge raise!! Let’s gamble!!`,
+    clover: `Okay, my turn to be bold—raise!`,
+    peacock: `Encore time—raising with flair!`,
+    chameleon: `Punishing your loose line—raise.`,
+  };
+  return clampMobileBanterText(raiseLines[mascotId] ?? raiseLines.rocco);
+}
+
+export type PokerBotVsBotActionKind =
+  | 'raise_at_bot'
+  | 'call_bot'
+  | 'fold_to_bot'
+  | 'all_in_at_bot';
+
+/**
+ * Signature pair-specific Hold'em cross-talk when two seated animals clash in 6-Max
+ * (zero generic "nice move!" filler, zero raw IDs, <= 52 chars, zero ellipsis!).
+ */
+const POKER_PAIR_ROASTS: Readonly<Record<string, readonly string[]>> = {
+  'vesper:barnaby': ['Calling with crumbs on your chin, Gus?', 'Save the snack money, Gus—fold now.'],
+  'bramwell:barnaby': ['Gus calls ninety percent of flops—raising.', 'Classic Gus splash. Raising for value.'],
+  'mochi:barnaby': ['Quit splashing chips like water, Gus.', 'Not folding to donut crumbs, Gus.'],
+  'rocco:barnaby': ['Feed me those snacks, Gus—all in!!', 'Calling you down, Gus—show the junk!!'],
+  'aldous:barnaby': ['Reckless as ever, Gus. Calling.', 'Messy stack, Gus—easy call for me.'],
+  'peacock:barnaby': ['Dreadfully messy stack, Gus—raise!', 'No elegance at all, Gus! Raising!'],
+  'pip:barnaby': ['Slide those shiny chips over, Gus!', 'Gus is leaking chips—I’m taking ’em!'],
+  'chameleon:barnaby': ['Gus calls anything. Value-betting thick.', 'Easy spot against Gus—raising clean.'],
+  'clover:barnaby': ['Ooh, huge splash Gus—I’m calling!', 'Haha, love the gamble Gus—let’s go!'],
+
+  'barnaby:vesper': ['Whoa, Cleo raised?! Hold my snack!', 'Ice queen’s trapping—calling anyway!'],
+  'rocco:vesper': ['Cleo thinks she’s slick—re-raising!!', 'Nice icy glare, Cleo—shoving anyway!!'],
+  'mochi:vesper': ['Not buying your silent act, Cleo.', 'Traps don’t scare a mule, Cleo.'],
+  'bramwell:vesper': ['Cleo’s slow-play range is tight—respect.', 'Classic Cleo check-raise. Weighing odds.'],
+  'peacock:vesper': ['Enough icy glares, Cleo—top THIS bet!', 'I’m stealing your scene, Cleo—raise!'],
+  'chameleon:vesper': ['Two sharks in one pot, Cleo. Raising.', 'I read that trap two streets back, Cleo.'],
+  'aldous:vesper': ['Cleo never raises light—saving my stack.', 'Too sharp for me, Cleo. Stepping aside.'],
+  'pip:vesper': ['Betting you’re hiding Queens, Cleo!', 'Hand over those shiny chips, Cleo!'],
+  'clover:vesper': ['Whoa Cleo, scary raise—I’m still in!', 'Cleo’s got the poker face on—calling!'],
+
+  'aldous:rocco': ['Settle down, Jinx. Calling your noise.', 'Bouncing off the chair won’t win, Jinx.'],
+  'vesper:rocco': ['Another manic shove, Jinx? How dull.', 'Calm down, Jinx—calling effortlessly.'],
+  'bramwell:rocco': ['Jinx overbets half his rivers—call.', 'Wild sizing, Jinx. Math says call.'],
+  'mochi:rocco': ['Quit bouncing on the rail, Jinx—call.', 'All noise, no weight, Jinx. Raising.'],
+  'barnaby:rocco': ['Haha, let’s gamble Jinx—calling!', 'Jinx went crazy again—count me in!'],
+  'peacock:rocco': ['Chaos isn’t style, Jinx—re-raise!', 'Dreadful manners, Jinx! Raising you!'],
+  'chameleon:rocco': ['Predictable chaos, Jinx. Trapping you.', 'Spotted your bluff pace, Jinx—call.'],
+  'clover:rocco': ['Jinx is going wild again—love it!', 'Whoa Jinx, big pile! Let’s see ’em!'],
+  'pip:rocco': ['Hands off my shiny stack, Jinx!', 'No way you’re stealing this pot, Jinx!'],
+
+  'barnaby:aldous': ['Whoa!! Shelldon ACTUALLY bet?! Run!!', 'Shelldon woke up—must be pocket Aces!'],
+  'rocco:aldous': ['Shelldon finally played a hand—raise!!', 'Too slow, Shelldon—stealing your pot!!'],
+  'vesper:aldous': ['Shelldon put chips in? Aces or steel.', 'Rare bet from Shelldon. Careful now.'],
+  'bramwell:aldous': ['Shelldon’s range is pure granite here.', 'Textbook rock bet, Shelldon. Respect.'],
+  'mochi:aldous': ['Bout time you played a hand, Shelldon.', 'Two stubborn rocks—let’s clash, Shelldon.'],
+  'peacock:aldous': ['A bet from Shelldon?! Front-page news!', 'At last, Shelldon joins the drama!'],
+  'clover:aldous': ['Go Shelldon! Show us that monster!', 'Rooting for your big hand, Shelldon!'],
+  'pip:aldous': ['Shelldon only bets pure gold—yikes!', 'Betting Shelldon’s sitting on Kings!'],
+  'chameleon:aldous': ['Zero bluffs in Shelldon’s line. Noted.', 'Tightest bet on Earth, Shelldon.'],
+
+  'vesper:peacock': ['All theater, Beau. Raising you back.', 'Save the bow for after showdown, Beau.'],
+  'mochi:peacock': ['Fancy talk doesn’t beat my cards, Beau.', 'Less drama, more chips, Beau.'],
+  'barnaby:peacock': ['Ooh, Beau’s putting on a show—calling!', 'Fancy raise, Beau—here comes mine!'],
+  'rocco:peacock': ['Stealing your spotlight, Beau—raise!!', 'Boom!! Ruined your big entrance, Beau!'],
+  'bramwell:peacock': ['Beau bluffs high frequency here—call.', 'Flashy sizing, Beau—pot odds say call.'],
+
+  'vesper:bramwell': ['Math won’t save you on this board, Hector.', 'Your odds forgot one trap, Hector.'],
+  'rocco:bramwell': ['Forget the math, Hector—let’s gamble!!', 'Messing up your chart, Hector—raise!!'],
+  'barnaby:bramwell': ['Hector’s counting outs—I’m trusting gut!', 'Stop doing math at me, Hector—call!'],
+  'chameleon:bramwell': ['Textbooks are readable, Hector. Raising.', 'Adjusting past your odds, Hector.'],
+
+  'vesper:mochi': ['Stubbornness gets expensive, Hank.', 'Keep digging in, Hank—I’ll collect.'],
+  'barnaby:mochi': ['Hank won’t budge—guess I’m shoving!', 'Stubborn as ever, Hank—calling!'],
+  'rocco:mochi': ['Can’t bully ME off this pot, Hank!!', 'Re-raising the big stack, Hank!!'],
+
+  'vesper:chameleon': ['Stop mirroring my tempo, Camille.', 'Cute mimicry, Camille—raising back.'],
+  'bramwell:chameleon': ['Adapting to your adaptation, Camille.', 'Sharp line, Camille—pot odds hold.'],
+  'rocco:chameleon': ['Try reading pure chaos, Camille!!', 'Can’t mirror random, Camille—raise!!'],
+
+  'barnaby:pip': ['Sorry Glimmer, keeping my shiny chips!', 'She’s hunting Kings again—calling!'],
+  'vesper:pip': ['Broadways missed this board, Glimmer.', 'Shiny cards don’t always win, Glimmer.'],
+  'rocco:pip': ['No royals on this flop, Glimmer—raise!!', 'Taking your shiny pile, Glimmer!!'],
+
+  'barnaby:clover': ['Sunny’s tail is wagging—uh oh!', 'Sorry buddy, gotta call you, Sunny!'],
+  'vesper:clover': ['Your face gives everything away, Sunny.', 'Honest bet, Sunny. Stepping clear.'],
+  'rocco:clover': ['Haha, love ya Sunny—raising anyway!!', 'Not letting you limp free, Sunny!!'],
+};
+
+const recentBotVsBotQuips = new Map<string, string>();
+
+/**
+ * Generates crisp, species-accurate Bot-vs-Bot 6-Max Hold'em cross-talk addressing
+ * the exact opposing animal by canonical first name (`<= 52 chars`, zero ellipsis!).
+ */
+export function buildPokerBotVsBotQuip(
+  speakerMascot: MascotId,
+  targetMascot: MascotId,
+  actionKind: PokerBotVsBotActionKind,
+  seed = 0,
+): string {
+  const targetFirst = getMascotDef(targetMascot).name.split(/\s+/)[0] || 'friend';
+  const pairKey = `${speakerMascot}:${targetMascot}`;
+  const customPair = POKER_PAIR_ROASTS[pairKey];
+
+  const fallbackByAction: Record<PokerBotVsBotActionKind, readonly string[]> = {
+    raise_at_bot: [
+      `Back off my pot, ${targetFirst}—raising!`,
+      `Not backing down from ${targetFirst}—raise!`,
+      `Your turn to sweat, ${targetFirst}!`,
+    ],
+    call_bot: [
+      `Not folding to ${targetFirst}—call!`,
+      `Show me what you got, ${targetFirst}!`,
+      `Keeping ${targetFirst} honest—calling!`,
+    ],
+    fold_to_bot: [
+      `Keep it this time, ${targetFirst}.`,
+      `Too steep from ${targetFirst}—I’m out.`,
+      `Smart bet, ${targetFirst}—saving chips.`,
+    ],
+    all_in_at_bot: [
+      `All in right at you, ${targetFirst}!`,
+      `Stack’s in the middle, ${targetFirst}!`,
+      `Call for it all, ${targetFirst}!`,
+    ],
+  };
+
+  const pool =
+    customPair && actionKind !== 'fold_to_bot'
+      ? [...customPair, ...fallbackByAction[actionKind]]
+      : fallbackByAction[actionKind];
+  const prev = recentBotVsBotQuips.get(pairKey);
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pool.length;
+  let chosen = pool[idx] ?? pool[0];
+  if (chosen === prev && pool.length > 1) {
+    chosen = pool[(idx + 1) % pool.length];
+  }
+  recentBotVsBotQuips.set(pairKey, chosen);
+  return clampMobileBanterText(chosen);
 }

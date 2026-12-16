@@ -76,6 +76,27 @@ export type SpatialTrayKind =
   | 'settings'
   | 'games_setup';
 
+function shortRulebookTabLabel(gameId: GameId): string {
+  switch (gameId) {
+    case 'go_fish':
+      return 'Go Fish';
+    case 'classic_war':
+      return 'War';
+    case 'crazy_eights':
+      return 'Eights';
+    case 'old_maid':
+      return 'Old Maid';
+    case 'gin_rummy':
+      return 'Gin';
+    case 'hearts':
+      return 'Hearts';
+    case 'poker_holdem':
+      return 'Hold’em';
+    case 'blackjack':
+      return 'Blackjack';
+  }
+}
+
 export function normalizeFolioTabId(
   rawTab: string | FolioTabId | undefined | null,
 ): Exclude<FolioTabId, 'rules_daily'> {
@@ -142,6 +163,8 @@ const GAME_CREST_PALETTE: Readonly<
   old_maid: { suit: '♠', tone: 'gold', top: '#582654', mid: '#3b163a', deep: '#200a21' },
   gin_rummy: { suit: '♥', tone: 'ruby', top: '#185339', mid: '#0e3826', deep: '#071f15' },
   hearts: { suit: '♥', tone: 'ruby', top: '#74182e', mid: '#4e0e1e', deep: '#2b0610' },
+  poker_holdem: { suit: '♠', tone: 'gold', top: '#173f78', mid: '#0c2448', deep: '#061329' },
+  blackjack: { suit: '♠', tone: 'gold', top: '#352e22', mid: '#1a181c', deep: '#0b0a0e' },
 };
 
 function getPlaybillStyleAttr(gameId: GameId): string {
@@ -244,6 +267,20 @@ function renderRulebookDiagramHtml(gameId: GameId): string {
         { caption: 'Lone Queen', cards: [{ label: 'Q♠', tone: 'gold' }], outcome: 'Avoid Last!' },
       ];
       break;
+    case 'poker_holdem':
+      steps = [
+        { caption: '2 Hole Cards', cards: [{ label: 'A♠' }, { label: 'K♠' }], outcome: 'Corner Peek' },
+        { caption: 'Flop → River', cards: [{ label: 'Q♠' }, { label: 'J♠' }, { label: '10♠' }], outcome: '5 Shared Board' },
+        { caption: 'Royal Flush', cards: [{ label: 'A♠', tone: 'gold' }, { label: 'K♠', tone: 'gold' }], outcome: 'Best 5 Wins!' },
+      ];
+      break;
+    case 'blackjack':
+      steps = [
+        { caption: 'Natural 21', cards: [{ label: 'A♠', tone: 'gold' }, { label: 'K♦', tone: 'ruby' }], outcome: 'Pays 3:2!' },
+        { caption: 'Hit / Double', cards: [{ label: '6♣' }, { label: '5♥', tone: 'ruby' }, { label: '10♠' }], outcome: '21 Wins!' },
+        { caption: 'Beat Dealer', cards: [{ label: '10♥', tone: 'ruby' }, { label: '', tone: 'back' }], outcome: 'Stand on 17' },
+      ];
+      break;
     default:
       steps = [
         { caption: 'Ask Held Rank', cards: [{ label: '7♠' }] },
@@ -336,6 +373,10 @@ function getTrophyGameTag(gameId: GameId | 'club'): string {
       return 'Old Maid';
     case 'go_fish':
       return 'Go Fish';
+    case 'poker_holdem':
+      return 'Texas Hold’em';
+    case 'blackjack':
+      return 'Blackjack';
     case 'club':
     default:
       return 'Club';
@@ -624,6 +665,89 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       },
     ],
   },
+  poker_holdem: {
+    specs: '2–6 Players · 52 Cards · No-Limit Hold’em, Turbo Blinds & Heads-Up',
+    tagline: 'Peel your hole cards, read every animal tell, and sweep the clay chip pot.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Make the strongest 5-card poker hand using any combination of your 2 private Hole Cards and the 5 shared Community Cards — or force every rival to Fold before Showdown.',
+      },
+      {
+        num: '02',
+        heading: 'Blinds & The Deal',
+        body: 'The brass Dealer Puck (D) rotates clockwise each hand. The two seats left of the Button post the Small Blind and Big Blind, then every player receives 2 face-down Hole Cards.',
+      },
+      {
+        num: '03',
+        heading: 'Four Betting Streets',
+        body: 'Action runs clockwise across four escalating streets:',
+        items: [
+          'Pre-Flop: Act on your 2 Hole Cards (Fold, Call the Big Blind, or Raise).',
+          'Flop (3 Cards): Three shared Community Cards flip face-up in the center.',
+          'Turn (4th) & River (5th): One final shared card flips on each street, followed by betting and Showdown.',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Hand Rankings (High to Low)',
+        body: 'Royal Flush ([A♠][K♠][Q♠][J♠][10♠]) → Straight Flush → Four of a Kind → Full House → Flush → Straight → Three of a Kind → Two Pair → One Pair → High Card.',
+      },
+      {
+        num: '05',
+        heading: 'All-In & Side Pots',
+        body: 'Going All-In puts your entire remaining chip stack in the middle. Any extra bets between deeper stacks automatically build exact Side Pots so every chip settles fairly.',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Press and hold your face-down Hole Cards to corner-peel them. Tap Fold, Check/Call, or open Raise ▸ for sculpted Min / ½ Pot / Pot / All-In presets and clay chip denominations.',
+      },
+    ],
+  },
+  blackjack: {
+    specs: '1–4 Players vs. House Dealer · 3:2 Naturals · S17 / H17 Shoes',
+    tagline: 'Beat the House Dealer as close to 21 as you dare without busting.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Finish with a higher hand total than the House Dealer without exceeding 21. Number cards count face value, [J♠][Q♥][K♦] count 10, and [A♠] counts as 11 or 1.',
+      },
+      {
+        num: '02',
+        heading: 'Wager & The Deal',
+        body: 'Tap sculpted clay chips ($5, $25, $100, $500) to build your wager, then hit Deal. Every player gets 2 face-up cards; the Dealer gets 1 upcard and 1 face-down Hole Card.',
+      },
+      {
+        num: '03',
+        heading: 'Natural Blackjack (3:2)',
+        body: 'An opening [A♠] plus any 10-value card ([10♥][J♠][Q♦][K♣]) is a Natural Blackjack paying 3:2 immediately (unless the Dealer also flips a Natural for a Push).',
+      },
+      {
+        num: '04',
+        heading: 'Player Decisions',
+        body: 'Act on your hand in turn before the Dealer reveals the Hole Card:',
+        items: [
+          'Hit / Stand: Draw another card or lock in your total.',
+          'Double Down: Double your wager for exactly one final card on strong starting totals.',
+          'Split Pairs: Split matching ranks (e.g. [8♠][8♥]) into separate hands with an equal second wager.',
+          'Insurance & Late Surrender: Insure against a Dealer [A♠] upcard (2:1) or forfeit half your wager on brutal matchups.',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Dealer Play (S17 vs. H17)',
+        body: 'Once all seats finish, the Dealer flips the Hole Card and draws until reaching 17+. Classic 3:2 Vegas & High-Roller stand on all 17s (S17); Single-Deck Atlantic hits Soft 17 (H17).',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Stack clay chips and tap Deal ▸ to start, then use the crisp one-thumb Hit / Stand / Double / Split blades while your live Soft/Hard total floats beside your hand.',
+      },
+    ],
+  },
 };
 
 function renderSuitCrownEyebrow(label: string): string {
@@ -675,7 +799,13 @@ function shortVariantLabel(label: string): string {
     .replace(/^Standard Gin \(Knock ≤ 10\)$/i, 'Standard')
     .replace(/^Oklahoma Gin$/i, 'Oklahoma')
     .replace(/^Classic Pass-3 Hearts$/i, 'Classic')
-    .replace(/^Jack of Diamonds \(-10\)$/i, 'Jack ♦ (-10)');
+    .replace(/^Jack of Diamonds \(-10\)$/i, 'Jack ♦ (-10)')
+    .replace(/^No-Limit Hold’em$/i, 'No-Limit')
+    .replace(/^Turbo Blinds$/i, 'Turbo Blinds')
+    .replace(/^Heads-Up Showdown$/i, 'Heads-Up')
+    .replace(/^Classic 3:2 Vegas$/i, '3:2 Vegas')
+    .replace(/^Single-Deck Atlantic$/i, 'Single-Deck')
+    .replace(/^High-Roller 6-Deck$/i, 'High-Roller');
 }
 
 function esc(text: string): string {
@@ -789,6 +919,42 @@ function renderInlineHouseRulesHtml(
           </div>
         </div>
       `;
+    case 'poker_holdem':
+      return `
+        <div class="hairline-subrow" data-testid="${prefix}-house-rules">
+          <span class="hairline-subrow__label">Antes</span>
+          <div class="hairline-choices">
+            ${opt('pokerAntes', 'false', 'Blinds Only', !hr.pokerAntes)}
+            ${sep}
+            ${opt('pokerAntes', 'true', 'Table Antes', Boolean(hr.pokerAntes))}
+          </div>
+        </div>
+      `;
+    case 'blackjack':
+      return `
+        <div class="hairline-subrow" data-testid="${prefix}-house-rules">
+          <div class="hairline-pair-group">
+            <span class="hairline-subrow__label">Soft 17</span>
+            <div class="hairline-choices">
+              ${opt('blackjackDealerHitsSoft17', 'false', 'S17', !hr.blackjackDealerHitsSoft17)}
+              ${sep}
+              ${opt('blackjackDealerHitsSoft17', 'true', 'H17', Boolean(hr.blackjackDealerHitsSoft17))}
+            </div>
+          </div>
+          <div class="hairline-pair-group">
+            <span class="hairline-subrow__label">Dealer</span>
+            <div class="hairline-choices">
+              ${opt('blackjackDealerMascotId', '', 'Auto', !hr.blackjackDealerMascotId)}
+              ${sep}
+              ${opt('blackjackDealerMascotId', 'vesper', 'Cleo', hr.blackjackDealerMascotId === 'vesper')}
+              ${sep}
+              ${opt('blackjackDealerMascotId', 'barnaby', 'Gus', hr.blackjackDealerMascotId === 'barnaby')}
+              ${sep}
+              ${opt('blackjackDealerMascotId', 'bramwell', 'Hector', hr.blackjackDealerMascotId === 'bramwell')}
+            </div>
+          </div>
+        </div>
+      `;
     default:
       return '';
   }
@@ -809,6 +975,15 @@ function parseHouseRulePatch(
       return { crazyEightsDrawLimit: rawVal === 'draw_1' ? 'draw_1' : 'unlimited' };
     case 'ginStraightOnly':
       return { ginStraightOnly: rawVal === 'true' };
+    case 'pokerAntes':
+      return { pokerAntes: rawVal === 'true' };
+    case 'blackjackDealerHitsSoft17':
+      return { blackjackDealerHitsSoft17: rawVal === 'true' };
+    case 'blackjackDealerMascotId':
+      return {
+        blackjackDealerMascotId:
+          rawVal && rawVal.length > 0 ? (rawVal as MascotId) : undefined,
+      };
     default:
       return null;
   }
@@ -865,6 +1040,22 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
         ? `Jack ♦ (-10, No Pass): Hearts + capturing J♦ awards a -10 pt bonus.${qBreaks}`
         : `Jack ♦ (-10): Classic Hearts plus capturing J♦ awards a -10 pt bonus.${qBreaks}`;
     }
+    case 'poker_holdem:no_limit_club':
+      return 'No-Limit: Venue stakes ($5/$10 Park · $25/$50 Club · $100/$200 Velvet), 50BB stacks & 2–6 seat play.';
+    case 'poker_holdem:turbo_blinds':
+      return 'Turbo Blinds: $15/$30 + $5 antes — blinds rise every 5 hands until one winner remains.';
+    case 'poker_holdem:heads_up_duel':
+      return 'Heads-Up: Intense 1-on-1 duel where the Dealer Button posts Small Blind.';
+    case 'blackjack:vegas_3_2':
+      return hr?.blackjackDealerHitsSoft17
+        ? '3:2 Vegas: 6-deck shoe, Dealer hits Soft 17 (H17), DAS, Late Surrender & optional 21+3.'
+        : '3:2 Vegas: 6-deck shoe, Dealer stands all 17s (S17), DAS, Late Surrender & optional 21+3.';
+    case 'blackjack:single_deck':
+      return hr?.blackjackDealerHitsSoft17
+        ? 'Single-Deck: Crisp 1-deck 3:2 ($5–$250), H17, optional 21+3 & House Rules.'
+        : 'Single-Deck: Crisp 1-deck 3:2 ($5–$250), S17, optional 21+3 & House Rules.';
+    case 'blackjack:high_roller_6deck':
+      return 'High-Roller: VIP 6-deck limits ($25–$500), 3:2 Naturals, optional 21+3 & $2,500 bankroll.';
     default: {
       const variants = getVariantsForGame(gameId);
       return variants.find((v) => v.id === variantId)?.summary ?? '';
@@ -968,6 +1159,42 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
           summary: 'Classic Hearts plus capturing J♦ awards a -10 point bonus to its taker.',
         },
       ];
+    case 'poker_holdem':
+      return [
+        {
+          id: 'no_limit_club',
+          label: 'No-Limit Hold’em',
+          summary: 'Venue stakes ($5/$10 Park · $25/$50 Club · $100/$200 Velvet), 50BB stacks, and 2–6 seat psychology.',
+        },
+        {
+          id: 'turbo_blinds',
+          label: 'Turbo Blinds',
+          summary: 'Sit-and-Go escalation starting $15/$30 with $5 antes—blinds rise every 5 hands until one winner remains.',
+        },
+        {
+          id: 'heads_up_duel',
+          label: 'Heads-Up Showdown',
+          summary: 'High-pressure 1-on-1 duel where the Dealer posts Small Blind and every hand is live.',
+        },
+      ];
+    case 'blackjack':
+      return [
+        {
+          id: 'vegas_3_2',
+          label: 'Classic 3:2 Vegas',
+          summary: '6-deck shoe, Dealer stands on all 17s (S17), 3:2 Naturals, DAS, Late Surrender & optional 21+3 side bet.',
+        },
+        {
+          id: 'single_deck',
+          label: 'Single-Deck Atlantic',
+          summary: 'Crisp single-deck 3:2 action ($5–$250), sharp shoe penetration, optional 21+3 side bet & House Rules.',
+        },
+        {
+          id: 'high_roller_6deck',
+          label: 'High-Roller 6-Deck',
+          summary: '6-deck VIP limits ($25 min / $500 max), S17, 3:2 Naturals, and 2,500-chip bankroll.',
+        },
+      ];
   }
 }
 
@@ -1024,6 +1251,24 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
       'Classic Pass-3 Hearts (Traditional): Pass 3 cards (rotating Left / Right / Across / Hold), open Trick 1 with the mandatory 2♣ lead, and play no point cards (no Hearts or Q♠) on Trick 1.',
       'Always follow lead suit if able; Hearts cannot be led until broken.',
       'Shoot the Moon & Variations: Capturing all 13 Hearts + Q♠ (26 pts) deals +26 to rivals or triggers smart -26 survival; optional Jack of Diamonds (-10) awards a bonus to its taker.',
+    ],
+  },
+  poker_holdem: {
+    objective:
+      'Build the strongest 5-card hand from your 2 Hole Cards and 5 Community Cards — or bluff the entire table out of the pot.',
+    bullets: [
+      'Four Betting Streets: Pre-Flop, Flop (3 cards), Turn (4th), and River (5th) with rotating Dealer Button and Blinds.',
+      '6-Max Clay Chip Play: Fold, Check/Call, Raise with quick Pot presets or denomination chips, and exact Side Pots on All-Ins.',
+      'Modes: No-Limit Hold’em ($5/$10 Park · $25/$50 Club · $100/$200 Velvet, 50BB), Turbo Blinds ($15/$30 + $5 ante), or Heads-Up Showdown.',
+    ],
+  },
+  blackjack: {
+    objective:
+      'Outscore the House Dealer as close to 21 as possible without busting, with 3:2 Natural Blackjacks.',
+    bullets: [
+      'Natural 21: An opening Ace + 10-value card pays 3:2 instantly against non-Blackjack dealer hands.',
+      'Full Casino Actions: Hit, Stand, Double Down, Split Pairs up to 4 hands, Insurance (2:1), and Late Surrender.',
+      'Table Rules: Classic 3:2 Vegas (6-deck S17), Single-Deck Atlantic ($5–$250), or High-Roller 6-Deck ($25–$500) + optional 21+3 side bet (5:1–100:1).',
     ],
   },
 };
@@ -1488,15 +1733,18 @@ export function renderParlorFolioModal(
       `;
     } else if (trayKind === 'partners') {
       trayVariantCls = 'spatial-tray--open-stage spatial-tray--carousel';
-      const neededCount = Math.max(1, cfg.playerCount - 1);
+      const neededCount =
+        cfg.gameId === 'blackjack' ? Math.max(0, cfg.playerCount - 1) : Math.max(1, cfg.playerCount - 1);
       const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
       title = 'Rivals';
       subtitle =
-        neededCount === 1
-          ? `${getMascotDef(activeSeatedOpps[0] ?? 'barnaby').name} · ${MASCOTS_CATALOG.length} Cast`
-          : activeSeatedOpps
-              .map((id, i) => (i === 0 ? `${getMascotDef(id).name} (Lead)` : getMascotDef(id).name))
-              .join(' · ');
+        neededCount === 0
+          ? `House Dealer · Solo Blackjack`
+          : neededCount === 1
+            ? `${getMascotDef(activeSeatedOpps[0] ?? 'barnaby').name} · ${MASCOTS_CATALOG.length} Cast`
+            : activeSeatedOpps
+                .map((id, i) => (i === 0 ? `${getMascotDef(id).name} (Lead)` : getMascotDef(id).name))
+                .join(' · ');
       headerRightExtra = renderHeaderRailArrows('rivals');
       bodyHtml = `
         <div class="spatial-filmstrip spatial-filmstrip--rivals" data-tray-scroll-x="1" data-testid="rivals-carousel">
@@ -1511,6 +1759,17 @@ export function renderParlorFolioModal(
               cameoFallback,
             );
             const playstyle = RIVAL_PLAYSTYLE_SHORT[m.id] ?? m.badge;
+            const dossierMap = (
+              save as unknown as {
+                rivalReadDossier?: Partial<
+                  Record<MascotId, Array<{ tellType?: string; summary: string; verifiedCount?: number }>>
+                >;
+              }
+            ).rivalReadDossier;
+            const topTell = dossierMap?.[m.id]?.[0];
+            const tellBadgeHtml = topTell?.summary
+              ? `<span class="rival-carousel-item__tell" data-testid="rival-tell-${m.id}" title="${esc(topTell.summary)}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M1.5 8s2.6-4.2 6.5-4.2S14.5 8 14.5 8s-2.6 4.2-6.5 4.2S1.5 8 1.5 8Z"/><circle cx="8" cy="8" r="2"/></svg>${esc(topTell.summary)}${topTell.verifiedCount && topTell.verifiedCount > 1 ? ` ×${topTell.verifiedCount}` : ''}</span>`
+              : '';
             return `
               <button
                 type="button"
@@ -1534,6 +1793,7 @@ export function renderParlorFolioModal(
                 <span class="rival-carousel-item__plaque">
                   <span class="rival-carousel-item__name">${isSeated ? '★ ' : ''}${esc(m.name)}</span>
                   <span class="rival-carousel-item__style">${esc(playstyle)}</span>
+                  ${tellBadgeHtml}
                   ${
                     isSeated
                       ? `<span class="rival-carousel-item__seat-badge">${neededCount > 1 && seatIdx === 0 ? 'Lead · 1' : `Seat ${seatIdx + 1}`}</span>`
@@ -1704,13 +1964,15 @@ export function renderParlorFolioModal(
 
       // Interleave all 6 Classic Games + Club evenly on Page 1 (unlocked first, then Bronze->Silver->Gold across all 6 games!)
       const GAME_BUCKET_ORDER: Record<GameId | 'club', number> = {
-        hearts: 0,
-        gin_rummy: 1,
-        classic_war: 2,
-        crazy_eights: 3,
-        old_maid: 4,
-        go_fish: 5,
-        club: 6,
+        poker_holdem: 0,
+        blackjack: 1,
+        hearts: 2,
+        gin_rummy: 3,
+        classic_war: 4,
+        crazy_eights: 5,
+        old_maid: 6,
+        go_fish: 7,
+        club: 8,
       };
       const TIER_ORDER: Record<'bronze' | 'silver' | 'gold', number> = {
         bronze: 0,
@@ -1729,6 +1991,8 @@ export function renderParlorFolioModal(
 
       const TROPHY_FILTERS: ReadonlyArray<{ id: GameId | 'all' | 'club'; label: string; pip?: string }> = [
         { id: 'all', label: 'All' },
+        { id: 'poker_holdem', label: 'Hold’em', pip: '♠' },
+        { id: 'blackjack', label: '21', pip: '♠' },
         { id: 'classic_war', label: 'War', pip: '♠' },
         { id: 'go_fish', label: 'Go Fish', pip: '♣' },
         { id: 'crazy_eights', label: 'Eights', pip: '♦' },
@@ -1809,24 +2073,42 @@ export function renderParlorFolioModal(
                 <span class="trophy-cabinet-progress__fill" style="width:${Math.round((filteredUnlocked / Math.max(1, filteredAchievements.length)) * 100)}%;"></span>
               </span>
             </div>
-            <div class="trophy-filter-strip" role="tablist" aria-label="Filter Collector Trophies by Game" data-tray-scroll-x="1" data-testid="trophy-filter-strip">
-              ${TROPHY_FILTERS.map((f) => {
-                const isSel = trophyFilter === f.id;
-                const countForFilter =
-                  f.id === 'all'
-                    ? totalTrophies
-                    : ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === f.id).length;
-                return `
-                  <button
-                    type="button"
-                    role="tab"
-                    class="hairline-choice trophy-filter-chip ${isSel ? 'is-selected' : ''}"
-                    data-trophy-filter="${f.id}"
-                    data-testid="trophy-filter-${f.id}"
-                    aria-selected="${isSel ? 'true' : 'false'}"
-                  >${f.pip ? `<span class="trophy-filter-chip__pip" aria-hidden="true">${f.pip}</span>` : ''}${esc(f.label)}${f.id === 'all' ? ` <span class="trophy-filter-chip__count">${countForFilter}</span>` : ''}</button>
-                `;
-              }).join('')}
+            <div class="trophy-filter-bar" data-testid="trophy-filter-bar">
+              <button
+                type="button"
+                class="trophy-filter-nudge trophy-filter-nudge--prev"
+                data-trophy-filter-prev="1"
+                data-testid="trophy-filter-prev"
+                aria-label="Scroll trophy filters left"
+                hidden
+              >‹</button>
+              <div class="trophy-filter-strip" role="tablist" aria-label="Filter Collector Trophies by Game" data-tray-scroll-x="1" data-testid="trophy-filter-strip">
+                ${TROPHY_FILTERS.map((f) => {
+                  const isSel = trophyFilter === f.id;
+                  const countForFilter =
+                    f.id === 'all'
+                      ? totalTrophies
+                      : ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === f.id).length;
+                  return `
+                    <button
+                      type="button"
+                      role="tab"
+                      class="hairline-choice trophy-filter-chip ${isSel ? 'is-selected' : ''}"
+                      data-trophy-filter="${f.id}"
+                      data-testid="trophy-filter-${f.id}"
+                      aria-selected="${isSel ? 'true' : 'false'}"
+                    >${f.pip ? `<span class="trophy-filter-chip__pip" aria-hidden="true">${f.pip}</span>` : ''}${esc(f.label)}${f.id === 'all' ? ` <span class="trophy-filter-chip__count">${countForFilter}</span>` : ''}</button>
+                  `;
+                }).join('')}
+              </div>
+              <button
+                type="button"
+                class="trophy-filter-nudge trophy-filter-nudge--next"
+                data-trophy-filter-next="1"
+                data-testid="trophy-filter-next"
+                aria-label="Scroll trophy filters right"
+                hidden
+              >›</button>
             </div>
             <div class="trophy-hairline-scroll">
               <div class="trophy-hairline-grid" data-trophy-count="${filteredAchievements.length}">
@@ -1887,11 +2169,15 @@ export function renderParlorFolioModal(
                   class="rulebook-game-tab ${isShown ? 'is-selected' : ''} ${isPlayingNow ? 'is-live-game' : ''}"
                   data-rules-game="${g.id}"
                   data-testid="rules-game-${g.id}"
+                  aria-label="${esc(g.title)}"
                   aria-selected="${isShown ? 'true' : 'false'}"
                   style="--tab-enamel:${p.top};"
                 >
                   <span class="rulebook-game-tab__pip rulebook-game-tab__pip--${p.tone}" aria-hidden="true">${p.suit}</span>
-                  <span class="rulebook-game-tab__label">${esc(g.title)}</span>
+                  <span class="rulebook-game-tab__label">
+                    <span class="rulebook-tab-full">${esc(g.title)}</span>
+                    <span class="rulebook-tab-short" aria-hidden="true">${esc(shortRulebookTabLabel(g.id))}</span>
+                  </span>
                   ${isPlayingNow ? '<span class="rulebook-game-tab__live" aria-label="Currently playing">★</span>' : ''}
                 </button>
               `;
@@ -1960,12 +2246,12 @@ export function renderParlorFolioModal(
               gameDef.supportedPlayerCounts.length > 1
                 ? `
                   <div class="hairline-row" data-launch-row="1">
-                    <span class="hairline-row__label">Players</span>
+                    <span class="hairline-row__label">${cfg.gameId === 'blackjack' ? 'Seats' : 'Players'}</span>
                     <div class="hairline-choices">
                       ${gameDef.supportedPlayerCounts
                         .map(
                           (pc) =>
-                            `<button type="button" class="hairline-choice ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pick-seats="${pc}">${pc}P</button>`,
+                            `<button type="button" class="hairline-choice ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pick-seats="${pc}">${cfg.gameId === 'blackjack' && pc === 1 ? 'Solo' : `${pc}P`}</button>`,
                         )
                         .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
                     </div>
@@ -2516,18 +2802,42 @@ export function renderParlorFolioModal(
       }
     }
 
-    // Dynamic left/right soft-edge scroll fade for Trophy filter strip (prevents sheared ♥ icon on Portrait!)
+    // Dynamic left/right soft-edge scroll fade + interactive brass ‹ / › chevrons for 10-chip Trophy filter strip!
     const trophyFilterRail = modalRoot.querySelector<HTMLElement>('[data-testid="trophy-filter-strip"]');
     if (trophyFilterRail) {
+      const prevNudge = modalRoot.querySelector<HTMLButtonElement>('[data-trophy-filter-prev]');
+      const nextNudge = modalRoot.querySelector<HTMLButtonElement>('[data-trophy-filter-next]');
       const syncTrophyFilterFade = () => {
         const maxX = Math.max(0, trophyFilterRail.scrollWidth - trophyFilterRail.clientWidth);
-        trophyFilterRail.dataset.canScrollLeft = trophyFilterRail.scrollLeft > 4 ? '1' : '0';
-        trophyFilterRail.dataset.canScrollRight = maxX > 4 && trophyFilterRail.scrollLeft < maxX - 4 ? '1' : '0';
+        const canLeft = trophyFilterRail.scrollLeft > 4;
+        const canRight = maxX > 4 && trophyFilterRail.scrollLeft < maxX - 4;
+        trophyFilterRail.dataset.canScrollLeft = canLeft ? '1' : '0';
+        trophyFilterRail.dataset.canScrollRight = canRight ? '1' : '0';
+        if (prevNudge) prevNudge.hidden = !canLeft;
+        if (nextNudge) nextNudge.hidden = !canRight;
       };
+      const stepTrophyFilter = (dir: -1 | 1) => {
+        void ctx.audioEngine.play('ui_click');
+        const nextLeft = trophyFilterRail.scrollLeft + dir * 168;
+        if (typeof trophyFilterRail.scrollTo === 'function') {
+          trophyFilterRail.scrollTo({ left: nextLeft, behavior: 'smooth' });
+        } else {
+          trophyFilterRail.scrollLeft = nextLeft;
+        }
+        syncTrophyFilterFade();
+      };
+      prevNudge?.addEventListener('click', () => stepTrophyFilter(-1));
+      nextNudge?.addEventListener('click', () => stepTrophyFilter(1));
       syncTrophyFilterFade();
       trophyFilterRail.addEventListener('scroll', syncTrophyFilterFade, { passive: true });
       if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-        window.requestAnimationFrame(syncTrophyFilterFade);
+        window.requestAnimationFrame(() => {
+          trophyFilterRail.querySelector<HTMLElement>('.is-selected')?.scrollIntoView?.({
+            inline: 'nearest',
+            block: 'nearest',
+          });
+          syncTrophyFilterFade();
+        });
       }
     }
 
@@ -2598,6 +2908,10 @@ export function renderParlorFolioModal(
         if (body) body.scrollTop = 0;
       });
     });
+    modalRoot.querySelector<HTMLElement>('.rulebook-game-tab.is-selected')?.scrollIntoView?.({
+      block: 'nearest',
+      inline: 'nearest',
+    });
 
     modalRoot.querySelector('[data-return-lobby]')?.addEventListener('click', () => {
       modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
@@ -2638,7 +2952,7 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-seats]').forEach((b) => {
       b.addEventListener('click', () => {
-        const pc = Number(b.dataset.pickSeats) as 2 | 3 | 4;
+        const pc = Number(b.dataset.pickSeats) as ClubTableConfig['playerCount'];
         ctx.onUpdateConfig({ playerCount: pc });
         render();
       });
@@ -2738,11 +3052,12 @@ export function renderParlorFolioModal(
       b.addEventListener('click', () => {
         const pid = b.dataset.togglePartner as MascotId;
         const needed = Math.max(1, cfg.playerCount - 1);
+        const rosterSlots = Math.max(5, needed);
         const fallbackOrder = MASCOTS_CATALOG.map((m) => m.id);
         const fullLineup: MascotId[] = [];
         for (const m of [...cfg.opponents, ...fallbackOrder]) {
           if (!fullLineup.includes(m)) fullLineup.push(m);
-          if (fullLineup.length >= 3) break;
+          if (fullLineup.length >= rosterSlots) break;
         }
         const activePrefix = fullLineup.slice(0, needed);
         const standbyTail = fullLineup.slice(needed);
@@ -2751,7 +3066,7 @@ export function renderParlorFolioModal(
           const nextLineup: MascotId[] = [pid];
           for (const m of fullLineup) {
             if (!nextLineup.includes(m)) nextLineup.push(m);
-            if (nextLineup.length === 3) break;
+            if (nextLineup.length === rosterSlots) break;
           }
           ctx.onUpdateConfig({ opponents: nextLineup });
         } else {
@@ -3519,11 +3834,15 @@ export function renderPregameSetupModal(
                       class="rulebook-game-tab ${isShown ? 'is-selected' : ''}"
                       data-inline-rules-game="${g.id}"
                       data-testid="rules-game-${g.id}"
+                      aria-label="${esc(g.title)}"
                       aria-selected="${isShown ? 'true' : 'false'}"
                       style="--tab-enamel:${p.top};"
                     >
                       <span class="rulebook-game-tab__pip rulebook-game-tab__pip--${p.tone}" aria-hidden="true">${p.suit}</span>
-                      <span class="rulebook-game-tab__label">${esc(g.title)}</span>
+                      <span class="rulebook-game-tab__label">
+                        <span class="rulebook-tab-full">${esc(g.title)}</span>
+                        <span class="rulebook-tab-short" aria-hidden="true">${esc(shortRulebookTabLabel(g.id))}</span>
+                      </span>
                     </button>
                   `;
                 }).join('')}
@@ -3583,6 +3902,10 @@ export function renderPregameSetupModal(
           if (body) body.scrollTop = 0;
         });
       });
+      modalRoot.querySelector<HTMLElement>('.rulebook-game-tab.is-selected')?.scrollIntoView?.({
+        block: 'nearest',
+        inline: 'nearest',
+      });
       modalRoot.querySelectorAll('[data-pregame-back], [data-pregame-backdrop]').forEach((btn) => {
         btn.addEventListener('click', () => {
           void ctx.audioEngine.play('ui_click');
@@ -3610,12 +3933,12 @@ export function renderPregameSetupModal(
       gameDef.supportedPlayerCounts.length > 1
         ? `
           <div class="hairline-row" data-launch-row="1">
-            <span class="hairline-row__label">Players</span>
+            <span class="hairline-row__label">${cfg.gameId === 'blackjack' ? 'Seats' : 'Players'}</span>
             <div class="hairline-choices">
               ${gameDef.supportedPlayerCounts
                 .map(
                   (pc) =>
-                    `<button type="button" class="hairline-choice ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pregame-seats="${pc}" data-testid="pregame-seats-${pc}">${pc}P</button>`,
+                    `<button type="button" class="hairline-choice ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pregame-seats="${pc}" data-testid="pregame-seats-${pc}">${cfg.gameId === 'blackjack' && pc === 1 ? 'Solo' : `${pc}P`}</button>`,
                 )
                 .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
             </div>
@@ -3692,7 +4015,33 @@ export function renderPregameSetupModal(
             ${renderGameCoverThumb(cfg.gameId, 'sm')}
             <div class="spatial-tray__title-col">
               <h2 class="spatial-tray__title">${esc(gameDef.title)}</h2>
-              <span class="spatial-tray__sub">${esc(worldShort)} · ${esc(leadRival)}</span>
+              <span class="spatial-tray__sub">${esc(worldShort)} · ${esc(
+                cfg.gameId === 'blackjack'
+                  ? pregameHouseRules.blackjackDealerMascotId
+                    ? `${cfg.playerCount === 1 ? 'Solo' : `${cfg.playerCount}P`} · Dealer: ${
+                        MASCOTS_CATALOG.find((m) => m.id === pregameHouseRules.blackjackDealerMascotId)?.name.split(/\s+/)[0] ??
+                        'Dealer'
+                      }`
+                    : cfg.playerCount === 1
+                      ? 'Solo vs. House Dealer'
+                      : `${cfg.playerCount}P vs. House Dealer`
+                  : cfg.gameId === 'poker_holdem'
+                    ? (() => {
+                        const blindTier =
+                          activeVariant.id === 'turbo_blinds'
+                            ? '$15/$30 Turbo'
+                            : canonicalWorld === 'park_bench' || canonicalWorld === 'kitchen_morning'
+                              ? '$5/$10 Blinds'
+                              : canonicalWorld === 'velvet_club'
+                                ? '$100/$200 Blinds'
+                                : '$25/$50 Blinds';
+                        if (cfg.playerCount <= 2) {
+                          return `Heads-Up vs. ${leadRival} · ${blindTier}`;
+                        }
+                        return `${cfg.playerCount}-Max Table · ${blindTier}${pregameHouseRules.pokerAntes ? ' + Ante' : ''}`;
+                      })()
+                    : leadRival,
+              )}</span>
             </div>
           </div>
           <div class="spatial-tray__header-actions">
@@ -3810,7 +4159,7 @@ export function renderPregameSetupModal(
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-seats]').forEach((b) => {
       b.addEventListener('click', () => {
         void ctx.audioEngine.play('ui_click');
-        const pc = Number(b.dataset.pregameSeats) as 2 | 3 | 4;
+        const pc = Number(b.dataset.pregameSeats) as ClubTableConfig['playerCount'];
         ctx.onUpdateConfig({ playerCount: pc });
         render();
       });

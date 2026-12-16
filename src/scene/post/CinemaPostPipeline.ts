@@ -660,7 +660,13 @@ export class CinemaPostPipeline {
     scene: THREE.Scene,
     primaryCam: THREE.PerspectiveCamera,
     secondaryCam: THREE.PerspectiveCamera,
-    opts: { splitVertical: boolean; primaryFrac?: number; gutterPx?: number },
+    opts: {
+      splitVertical: boolean;
+      primaryFrac?: number;
+      gutterPx?: number;
+      onBeforeSecondaryPass?: () => void;
+      onAfterSecondaryPass?: () => void;
+    },
   ): CinemaRenderStats {
     const splitVertical = opts.splitVertical;
     const primaryFrac = THREE.MathUtils.clamp(opts.primaryFrac ?? (splitVertical ? 0.46 : 0.50), 0.30, 0.70);
@@ -730,6 +736,7 @@ export class CinemaPostPipeline {
         totalTris += this.renderer.info.render.triangles;
 
         // Pane B: Secondary Camera (Portrait Bottom 54% / Wide Right 50%)
+        opts.onBeforeSecondaryPass?.();
         rt.viewport.set(sX, sY, sW, sH);
         rt.scissor.set(sX, sY, sW, sH);
         rt.scissorTest = true;
@@ -757,6 +764,7 @@ export class CinemaPostPipeline {
         totalTris += this.renderer.info.render.triangles;
 
         // Pane B: Secondary Camera
+        opts.onBeforeSecondaryPass?.();
         this.renderer.setViewport(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
         this.renderer.setScissor(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
         this.renderer.clear(true, true, false);
@@ -765,6 +773,7 @@ export class CinemaPostPipeline {
         totalTris += this.renderer.info.render.triangles;
       }
     } finally {
+      opts.onAfterSecondaryPass?.();
       if (rt) {
         rt.viewport.set(0, 0, fullW, fullH);
         rt.scissor.set(0, 0, fullW, fullH);

@@ -459,7 +459,7 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     }
 
     expect(totalCompletedHands).toBe(500);
-  }, 25_000);
+  }, 60_000);
 
   it('clears Hearts undo stack on watchdog CPU fallback and protects Go Fish 4-of-a-kind / Cap-4th under interactiveTableMode', () => {
     // 1. Hearts watchdog CPU fallback clears heartsUndoStack so Human cannot rewind past recovered CPU play

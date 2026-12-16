@@ -203,6 +203,95 @@ export interface BlackjackSplitHandVisual {
   isActive?: boolean;
 }
 
+export interface ChipTransferSpec {
+  from:
+    | PokerSeatKey
+    | 'main_pot'
+    | 'pot'
+    | 'dealer_tray'
+    | 'house'
+    | 'bj_hand_0'
+    | 'bj_hand_1'
+    | 'bj_hand_2'
+    | 'bj_hand_3';
+  to:
+    | PokerSeatKey
+    | 'main_pot'
+    | 'pot'
+    | 'dealer_tray'
+    | 'house'
+    | 'bj_hand_0'
+    | 'bj_hand_1'
+    | 'bj_hand_2'
+    | 'bj_hand_3';
+  amount: number;
+  style?:
+    | 'bet_slide'
+    | 'all_in_splash'
+    | 'pot_collect'
+    | 'pot_sweep'
+    | 'double_down'
+    | 'blackjack_payout'
+    | 'bj_wager'
+    | 'bj_insurance'
+    | 'bj_loss';
+  /** Physical table tell sloppiness (0 = Shelldon/Hector laser-neat stack push; 1 = Gus messy bluff splash!). */
+  tellSloppiness01?: number;
+}
+
+export interface BlackjackPayoutVisualEvent {
+  seq: number;
+  handIndex?: number;
+  amount?: number;
+  isBlackjack3To2?: boolean;
+  /** Gameplay adapter compatibility fields (1:1 zero-glue alignment with PokerBlackjackSceneVisualBridge!) */
+  seat?: PokerSeatKey;
+  ratio?: '3:2' | '6:5' | '1:1' | 'push' | 'loss';
+  netChips?: number;
+}
+
+export type StareDownTellType =
+  | 'nervous_avert'
+  | 'double_blink'
+  | 'card_fidget'
+  | 'calm_lock'
+  | 'smug_slip'
+  | 'hollywood_reverse_tell';
+
+export interface PokerStareDownVisualState {
+  targetSeatId?: string;
+  targetCompass?: PokerSeatKey;
+  mascotId?: MascotId;
+  tellType: StareDownTellType;
+  durationMs?: number;
+}
+
+export interface RiverSweatVisualState {
+  card: Card;
+  faceUp: boolean;
+  squeezeProgress: number;
+}
+
+export interface BlackjackDoubleSqueezeVisualState {
+  handIndex: number;
+  cardId: string;
+  progress01: number;
+}
+
+export interface ChipDragPreviewState {
+  amountChips: number;
+  dragProgress01: number;
+  isAllIn?: boolean;
+  handIndex?: number;
+}
+
+export interface SouthChipStackScreenAnchor {
+  screenX: number;
+  screenY: number;
+  radiusPx: number;
+  visible: boolean;
+}
+
 export interface PokerBlackjackVisualState {
   mode: 'inactive' | 'poker' | 'blackjack';
   dealerSeat?: PokerSeatKey;
@@ -216,11 +305,37 @@ export interface PokerBlackjackVisualState {
   /** South player's 2 Texas Hold'em hole cards rendered cleanly on the foreground felt with optional face-down 3D corner squeeze. */
   pokerHoleCards?: Array<Card & { faceUp?: boolean }>;
   holeCardSqueeze?: Record<string, number>;
+  /** Current player's live Best-5 card IDs on Flop/Turn/River: subtle warm-gold micro-rim shimmer! */
+  liveBestFiveCardIds?: string[];
+  /** Exact 5 winning card IDs at Hold'em Showdown: physically elevates +16mm with warm gold rim halo while dimming non-winning cards! */
+  winningFiveCardIds?: string[];
+  /** Surviving rivals' 2 hole cards physically flipped face-up right in front of their 6-Max seats on the felt at Showdown! */
+  revealedRivalHoleCards?: Partial<Record<PokerSeatKey, Array<Card & { faceUp?: boolean }>>>;
+  /** Folded/mucked rival seats whose 2 face-down cards physically flick into the center muck bay! */
+  muckedRivalSeats?: PokerSeatKey[];
+  /** Winning seat key at Hold'em Showdown (drives curved 3D clay pot sweep across the baize into the winner's stack!). */
+  potWinnerSeat?: PokerSeatKey | null;
+  /** Active All-In seats (triggers dramatic multi-column cascading clay chip splash across the bet line!). */
+  pokerAllInSeats?: PokerSeatKey[];
+  /** Interactive 3D "Sweat the River" macro peel card during All-In runout! */
+  riverSweatCard?: RiverSweatVisualState | null;
+  /** 1-Tap Rabbit Hunt un-dealt Turn/River ethereal ghost-flip cards after an early fold! */
+  rabbitHuntCards?: Card[];
+  /** Casino Royale Stare-Down eye-read tell state (spotlight + physical rival tell performance!). */
+  pokerStareDown?: PokerStareDownVisualState | null;
+  /** Venue Table Heat tier (0=Cool, 1=Warm, 2=Hot, 3=On Fire): drives warm overhead lamp, hearth & gold bounce escalation! */
+  tableHeatTier?: 0 | 1 | 2 | 3;
+  /** Direct 3D South chip-stack forward-drag bet preview (slides live clay column + gold ALL-IN felt line glow!). */
+  chipDragPreview?: ChipDragPreviewState | null;
   blackjackShoe?: BlackjackShoeVisualState;
   /** North dealer's Blackjack cards (upcard + face-down hole card with live corner peek lift). */
   blackjackDealerCards?: Array<{ card: Card; faceUp: boolean }>;
   blackjackSplitHands?: BlackjackSplitHandVisual[];
+  /** Interactive sideways 90-deg Blackjack Double-Down face-down peel state! */
+  blackjackDoubleSqueeze?: BlackjackDoubleSqueezeVisualState | null;
   blackjackInsuranceActive?: boolean;
+  /** Monotonic Blackjack payout event driving physical 3D Dealer-to-Player winning clay chip flights (3:2 / 1:1 / loss rake)! */
+  blackjackPayoutEvent?: BlackjackPayoutVisualEvent | null;
 }
 
 export interface FeltGhostSlipSpec {
@@ -301,6 +416,27 @@ export interface DirectorVisualApi {
   resetAtmosphereMood(): ResolvedAtmosphereMood;
   getAtmosphereMood(): ResolvedAtmosphereMood;
   syncPokerBlackjackVisuals(state: PokerBlackjackVisualState | null): void;
+  triggerChipTransfer?(spec: ChipTransferSpec): void;
+  triggerBlackjackDiscardSweep?(): void;
+  triggerBlackjackReshuffleCeremony?(): void;
+  getBlackjackShoeMouthWorldPos?(): [number, number, number];
+  /** Casino Royale Stare-Down eye-read spotlight + physical rival tell performance! */
+  triggerStareDown?(
+    seatOrId: string,
+    tellType: StareDownTellType,
+    durationMs?: number,
+  ): boolean;
+  releaseStareDown?(): void;
+  /** 1-Tap Rabbit Hunt ethereal flip of un-dealt Turn/River board cards! */
+  triggerRabbitHunt?(cards: Card[]): void;
+  /** Direct 3D South chip-stack forward drag preview + glowing gold ALL-IN bet line! */
+  setChipDragPreview?(preview: ChipDragPreviewState | null): void;
+  getSouthChipStackScreenAnchor?(): SouthChipStackScreenAnchor | null;
+  setTableHeatTier?(tier: 0 | 1 | 2 | 3): void;
+  /** Physical double-tap felt Check concentric warm-gold micro-ripple! */
+  triggerFeltCheckTap?(normX?: number, normY?: number): void;
+  /** Physical hole-card forward fold/muck flick (or rubbery free-check guard bounce-back!). */
+  triggerHoleCardFoldFlick?(bounceBackFreeCheck?: boolean): void;
   triggerRiffleShuffleCut(durationMs?: number): void;
   setHoleCardSqueeze(cardId: string, amount01: number): void;
   clearHoleCardSqueezes(): void;

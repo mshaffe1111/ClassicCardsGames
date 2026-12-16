@@ -293,9 +293,9 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     const twoDaysAgoKey = shiftDateKey(todayKey, -2);
     const dailySpec = getDailyChallengeForDate(todayKey);
 
-    // Verify 24 balanced trophies (3 per game + 6 Club) & non-Victorian Collector Unlocks
-    expect(ACHIEVEMENTS_CATALOG).toHaveLength(24);
-    for (const gid of DAILY_GAME_ROTATION) {
+    // Verify 30 balanced trophies (3 per game × 8 games + 6 Club) & non-Victorian Collector Unlocks
+    expect(ACHIEVEMENTS_CATALOG).toHaveLength(30);
+    for (const gid of [...DAILY_GAME_ROTATION, 'poker_holdem', 'blackjack'] as const) {
       expect(ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === gid)).toHaveLength(3);
     }
     expect(ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === 'club')).toHaveLength(6);
@@ -391,11 +391,17 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
           heartsZeroHand: true,
           heartsJackDiamonds: true,
           heartsShotMoon: true,
+          pokerMonsterHand: true,
+          pokerBluffWon: true,
+          pokerHeroCall: true,
+          blackjackNatural21: true,
+          blackjackDoubleWin: true,
+          blackjackSplitSweep: true,
         },
       },
     );
 
-    expect(unlocked.newlyUnlockedAchievements).toHaveLength(24);
+    expect(unlocked.newlyUnlockedAchievements).toHaveLength(30);
     expect(unlocked.newlyUnlockedCollectors).toEqual(
       expect.arrayContaining([
         'trim_parlor_gilt',
@@ -538,17 +544,17 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         },
       );
 
-      // 1. Verify 6 unique real vegas_jumbo_1974 atlas playing-card compositions + BUG-001 real <img> covers (zero CSS relative path 404s!)
+      // 1. Verify 8 unique real vegas_jumbo_1974 atlas playing-card compositions + BUG-001 real <img> covers (zero CSS relative path 404s!)
       const hubSection = root.querySelector<HTMLElement>('[data-testid="start-screen-hub"]')!;
       expect(hubSection.style.getPropertyValue('--atlas-url')).toContain(START_SCREEN_CARD_ATLAS_URL);
       expect(root.querySelectorAll('svg.bookcloth-blade__emblem')).toHaveLength(0);
       expect(root.querySelectorAll('img.bookcloth-blade__emblem')).toHaveLength(0);
       const coverImgs = Array.from(root.querySelectorAll<HTMLImageElement>('img.collector-game-card__artwork'));
-      expect(coverImgs).toHaveLength(6);
+      expect(coverImgs).toHaveLength(8);
       expect(coverImgs.every((im) => im.getAttribute('src')?.includes('/art/game_covers/'))).toBe(true);
 
       const artWrappers = Array.from(root.querySelectorAll<HTMLElement>('.collector-card-art'));
-      expect(artWrappers).toHaveLength(6);
+      expect(artWrappers).toHaveLength(8);
       const uniqueCompositions = new Set(
         artWrappers.map((el) =>
           Array.from(el.querySelectorAll<HTMLElement>('.collector-card-art__slice'))
@@ -556,7 +562,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
             .join('+'),
         ),
       );
-      expect(uniqueCompositions.size).toBe(6);
+      expect(uniqueCompositions.size).toBe(8);
 
       for (const blade of START_SCREEN_BLADES) {
         const markup = renderStartCardAtlasMarkup(blade);
@@ -686,7 +692,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(fan.dataset.activeIndex).toBe('2');
 
       const slots = Array.from(root.querySelectorAll<HTMLElement>('[data-card-slot]'));
-      expect(slots).toHaveLength(6);
+      expect(slots).toHaveLength(8);
       expect(slots.map((s) => s.dataset.fanSide)).toEqual([
         'left',
         'left',
@@ -694,13 +700,15 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         'right',
         'right',
         'right',
+        'right',
+        'right',
       ]);
 
       // Every card exposes both left and right vertical outer-spine indices for overlapped flanking reads
-      expect(root.querySelectorAll('.collector-game-card__spine--left')).toHaveLength(6);
-      expect(root.querySelectorAll('.collector-game-card__spine--right')).toHaveLength(6);
+      expect(root.querySelectorAll('.collector-game-card__spine--left')).toHaveLength(8);
+      expect(root.querySelectorAll('.collector-game-card__spine--right')).toHaveLength(8);
 
-      // Horizontal thumb scrub across the 6-card fan switches the active card without triggering click
+      // Horizontal thumb scrub across the 8-card fan switches the active card without triggering click
       Object.defineProperty(fan, 'getBoundingClientRect', {
         value: () => ({ left: 0, right: 360, width: 360, top: 500, bottom: 650, height: 150 }),
         configurable: true,
@@ -711,8 +719,8 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
 
       crazyBtn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 600 }));
       fan.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 330, clientY: 598 }));
-      expect(fan.dataset.activeIndex).toBe('5');
-      expect(slots[5].dataset.fanSide).toBe('center');
+      expect(fan.dataset.activeIndex).toBe('7');
+      expect(slots[7].dataset.fanSide).toBe('center');
       expect(slots[2].dataset.fanSide).toBe('left');
 
       crazyBtn.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 330, clientY: 598 }));
@@ -841,7 +849,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       });
 
       const tabs = modalRoot.querySelectorAll<HTMLButtonElement>('[data-rules-game]');
-      expect(tabs).toHaveLength(6);
+      expect(tabs).toHaveLength(8);
       expect(modalRoot.textContent).toContain('Playing Now: Go Fish');
       expect(modalRoot.querySelectorAll('.rulebook-section')).toHaveLength(6);
 
@@ -1129,7 +1137,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(modalRoot.textContent).toContain(todaySpec.gameTitle);
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="daily-subtab-trophies"]')!.click();
       expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(ACHIEVEMENTS_CATALOG.length);
-      expect(ACHIEVEMENTS_CATALOG.length).toBe(24);
+      expect(ACHIEVEMENTS_CATALOG.length).toBe(30);
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="daily-subtab-daily"]')!.click();
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="start-daily-btn"]')!.click();
       expect(dealtDaily?.gameId).toBe(todaySpec.gameId);
@@ -1194,16 +1202,16 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         onClose: () => {},
       };
 
-      // 1. Trophy Cabinet 1-tap Game Filters (24 total -> 3 per classic game -> 6 Club)
+      // 1. Trophy Cabinet 1-tap Game Filters (30 total -> 3 per game × 8 games -> 6 Club)
       renderParlorFolioModal(modalRoot, 'trophies', baseCtx);
-      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(24);
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(30);
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-hearts"]')!.click();
       expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(3);
       expect(modalRoot.textContent).toContain('Collector Trophies · Hearts');
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-club"]')!.click();
       expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(6);
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-all"]')!.click();
-      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(24);
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(30);
 
       // 2. [BUG-041] Rivals 4P seating NEVER evicts Lead Rival Seat 1 or silently resurrects Hank ('mochi')!
       renderParlorFolioModal(modalRoot, 'partners', baseCtx);
@@ -1245,6 +1253,195 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(modalRoot.querySelector('[data-testid="decks-suit-4color"] .suit-swatch--cobalt')).not.toBeNull();
       expect(modalRoot.querySelector('[data-testid="decks-suit-4color"] .suit-swatch--emerald')).not.toBeNull();
     } finally {
+      modalRoot.remove();
+    }
+  });
+
+  it('Phase 1 Poker & Blackjack expansion: 8-game Start Screen nudges, 6-Max & Solo-4P Launch Plaques, Illustrated Rulebooks, 30-Trophy filters & zero-box CSS contract', async () => {
+    const startRoot = document.createElement('div');
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(startRoot);
+    document.body.appendChild(modalRoot);
+    const quickDealt: string[] = [];
+
+    try {
+      // 1. 8-game Start Screen fan: Hold'em defaults centered (idx 3), ‹ / › nudges step cleanly without triggering quick-deal!
+      renderStartScreenHub(
+        startRoot,
+        {
+          worldId: 'pullman_express',
+          deckId: 'vegas_jumbo_1974',
+          leadPartnerId: 'barnaby',
+          dailyStreak: 2,
+          featuredGameId: 'poker_holdem',
+        },
+        {
+          onSelectGame: () => {},
+          onQuickDeal: (gid) => quickDealt.push(gid),
+          onOpenFolio: () => {},
+        },
+      );
+      const fan = startRoot.querySelector<HTMLElement>('[data-testid="start-game-fan"]')!;
+      expect(fan.dataset.activeIndex).toBe('3');
+      expect(startRoot.querySelectorAll('.start-hub__fan-dot')).toHaveLength(8);
+      const nextBtn = startRoot.querySelector<HTMLButtonElement>('[data-testid="start-fan-next"]')!;
+      const prevBtn = startRoot.querySelector<HTMLButtonElement>('[data-testid="start-fan-prev"]')!;
+      nextBtn.click();
+      expect(fan.dataset.activeIndex).toBe('4'); // blackjack
+      expect(quickDealt).toHaveLength(0);
+      prevBtn.click();
+      prevBtn.click();
+      expect(fan.dataset.activeIndex).toBe('2'); // go_fish
+      expect(quickDealt).toHaveLength(0);
+
+      // 2. Texas Hold'em Launch Plaque (2P..6P 6-Max + 3 variants) + Rulebook + 3 trophies
+      const save = createDefaultSaveState();
+      let cfg = {
+        gameId: 'poker_holdem' as const,
+        variantId: 'no_limit_club',
+        playerCount: 6 as 1 | 2 | 3 | 4 | 5 | 6,
+        opponents: ['barnaby', 'vesper', 'rocco', 'bramwell', 'mochi'] as ClubTableConfig['opponents'],
+        difficulty: 'club' as const,
+        targetMode: 'classic' as const,
+        worldId: 'pullman_express' as const,
+        deckId: 'vegas_jumbo_1974' as const,
+      };
+      const stubAudio = {
+        play: () => Promise.resolve(),
+        getState: () => ({
+          masterVolume: 0.78,
+          musicVolume: 0.56,
+          sfxVolume: 0.84,
+          ambienceVolume: 0.42,
+          voVolume: 0.85,
+          muted: false,
+          currentTrackIndex: 0,
+          currentTrack: MUSIC_TRACKS[0],
+          isMusicPaused: false,
+          isMasterMuted: false,
+        }),
+      } as never;
+      const ctx = {
+        getConfig: () => cfg,
+        getSave: () => save,
+        audioEngine: stubAudio,
+        onUpdateConfig: (patch: Partial<ClubTableConfig>) => {
+          cfg = { ...cfg, ...patch } as typeof cfg;
+        },
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      };
+
+      renderParlorFolioModal(modalRoot, 'games_setup', ctx);
+      expect(modalRoot.querySelectorAll('[data-pick-seats]')).toHaveLength(5); // 2P..6P
+      expect(modalRoot.querySelector('[data-pick-variant="no_limit_club"]')).not.toBeNull();
+      expect(modalRoot.querySelector('[data-pick-variant="turbo_blinds"]')).not.toBeNull();
+      expect(modalRoot.querySelector('[data-pick-variant="heads_up_duel"]')).not.toBeNull();
+
+      renderParlorFolioModal(modalRoot, 'rules', ctx);
+      expect(modalRoot.querySelector('.rulebook-hero__title')?.textContent).toContain('Hold');
+      expect(modalRoot.querySelectorAll('.rulebook-section')).toHaveLength(6);
+      expect(modalRoot.querySelectorAll('.rulebook-diagram__step')).toHaveLength(3);
+
+      renderParlorFolioModal(modalRoot, 'trophies', ctx);
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-poker_holdem"]')!.click();
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(3);
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-blackjack"]')!.click();
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(3);
+
+      // 3. Casino Blackjack Launch Plaque (Solo / 2P / 3P / 4P + 3 variants) + Rulebook
+      cfg = {
+        ...cfg,
+        gameId: 'blackjack' as unknown as typeof cfg.gameId,
+        variantId: 'vegas_3_2',
+        playerCount: 1,
+      };
+      renderParlorFolioModal(modalRoot, 'games_setup', ctx);
+      const seatBtns = Array.from(modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-seats]'));
+      expect(seatBtns.map((b) => b.dataset.pickSeats)).toEqual(['1', '2', '3', '4']);
+      expect(seatBtns[0].textContent?.trim()).toBe('Solo');
+      expect(modalRoot.querySelector('[data-pick-variant="vegas_3_2"]')).not.toBeNull();
+      expect(modalRoot.querySelector('[data-pick-variant="single_deck"]')).not.toBeNull();
+      expect(modalRoot.querySelector('[data-pick-variant="high_roller_6deck"]')).not.toBeNull();
+
+      renderParlorFolioModal(modalRoot, 'rules', ctx);
+      expect(modalRoot.querySelector('.rulebook-hero__title')?.textContent).toBe('Blackjack');
+      expect(modalRoot.querySelectorAll('.rulebook-section')).toHaveLength(6);
+      expect(modalRoot.querySelectorAll('.rulebook-diagram__step')).toHaveLength(3);
+
+      // 4. Zero-box Poker & Blackjack CSS contract verification (zero native range inputs, zero scaleX!)
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+      for (const cls of [
+        '.poker-action-dock',
+        '.poker-bet-drawer',
+        '.poker-bet-scrub',
+        '.poker-pot-pill',
+        '.poker-dealer-btn',
+        '.poker-squeeze-hint',
+        '.bj-wager-dock',
+        '.bj-action-dock',
+        '.bj-chip-btn--5',
+        '.bj-chip-btn--500',
+        '.bj-hand-total--blackjack',
+        '.bj-hand-total--active-split',
+        '.poker-hand-rank-pill',
+        '.poker-hand-rank-pill--monster',
+        '.poker-hand-rank-pill.is-upgraded',
+        '.bc-equity-strip',
+        '.bc-equity-strip__pivot',
+        '.poker-seat-badge',
+        '.poker-seat-action-tag--allin',
+        '.poker-seat-tell-tag',
+        '.poker-staredown-btn',
+        '.poker-fold-skip-bar',
+        '.poker-skip-btn',
+        '.poker-rabbit-btn',
+        '.poker-sweat-whisper',
+        '.bj-peel-whisper',
+        '.bj-btn--rebet-deal',
+        '.bj-sidebet-toggle',
+        '.bj-insurance-bar',
+        '.bj-dealer-bust-banner',
+        '.bj-sidebet-win-burst',
+        '.bj-cut-card-whisper',
+        '.bj-btn--double.is-hard-eleven',
+        '.poker-flash-bluff-btn',
+        '.poker-rabbit-hunt-btn',
+        '.poker-skip-hand-btn',
+        '.seat-medallion.is-staredown-armed',
+        '.seat-medallion.is-tilted',
+        '.poker-showdown-vs',
+        '.table-heat-badge',
+        '.trophy-filter-nudge',
+      ]) {
+        expect(appCss).toContain(cls);
+      }
+      expect(appCss).not.toContain('input[type="range"]');
+      expect(appCss).not.toContain('scaleX(');
+
+      // 5. Rival Read Dossier inline caught-tell badge inside Rivals carousel (zero modal popup!)
+      const saveWithTell = createDefaultSaveState() as ReturnType<typeof createDefaultSaveState> & {
+        rivalReadDossier?: Record<string, Array<{ tellType: string; summary: string; verifiedCount: number }>>;
+      };
+      saveWithTell.rivalReadDossier = {
+        barnaby: [{ tellType: 'double_blink', summary: 'Double-blinks on missed River draws', verifiedCount: 2 }],
+      };
+      renderParlorFolioModal(modalRoot, 'partners', {
+        ...ctx,
+        getSave: () => saveWithTell,
+      });
+      const tellBadge = modalRoot.querySelector<HTMLElement>('[data-testid="rival-tell-barnaby"]');
+      expect(tellBadge).not.toBeNull();
+      expect(tellBadge?.textContent).toContain('Double-blinks on missed River draws');
+      expect(tellBadge?.textContent).toContain('×2');
+    } finally {
+      startRoot.remove();
       modalRoot.remove();
     }
   });

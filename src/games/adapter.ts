@@ -7,7 +7,9 @@ import type {
   DifficultyTier,
   GameId,
   MascotId,
+  PokerStareDownTellType,
   Rank,
+  SeatCompass6Max,
   Suit,
   TellKind,
   WorldId,
@@ -35,8 +37,46 @@ import type {
   WarChoreographyState,
   WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
+import type {
+  BlackjackBroadcastSnapshot,
+  BlackjackDealerPeekBeat,
+  PokerBlackjackSceneVisualBridge,
+  PokerBroadcastSnapshot,
+  PokerSidePotSpec,
+  PokerStreet,
+} from './PokerBlackjackContract';
 
 export * from './BroadcastTelemetryContract';
+export {
+  POKER_CHIP_DENOMINATIONS,
+  POKER_SEAT_COMPASS_6MAX,
+  snapChipBetAmount,
+  type BlackjackBroadcastSnapshot,
+  type BlackjackDealerPeekBeat,
+  type BlackjackHandOutcome,
+  type BlackjackHandStatus,
+  type BlackjackLegalActions,
+  type BlackjackPayoutRatio,
+  type BlackjackShoeSceneState,
+  type BlackjackShoeTelemetry,
+  type BlackjackSplitHandSceneState,
+  type BlackjackSplitHandTelemetry,
+  type BlackjackTablemateSeatTelemetry,
+  type PokerActionBeatKind,
+  type PokerAllInRunoutTelemetry,
+  type PokerBlackjackSceneVisualBridge,
+  type PokerBluffConfession,
+  type PokerBluffConfessionKind,
+  type PokerBroadcastBeat,
+  type PokerBroadcastSnapshot,
+  type PokerChipDenomination,
+  type PokerHeroGestureContract,
+  type PokerPostHandXRaySummary,
+  type PokerShowdownSeatRanking,
+  type PokerSidePotSpec,
+  type PokerStreet,
+  type PokerXRayCurvePoint,
+} from './PokerBlackjackContract';
 
 export interface ClassicHouseRules {
   /** Default 3 (Classic 3-Card War) vs 1 (Quick 1-Card War). */
@@ -49,13 +89,23 @@ export interface ClassicHouseRules {
   crazyEightsDrawLimit?: 'unlimited' | 'draw_1';
   /** Default false (Standard Knock ≤ 10) vs true (Straight Gin Only, 0 DW). */
   ginStraightOnly?: boolean;
+  /** Blackjack dealer rule: false = Stand on Soft 17 (S17), true = Hit Soft 17 (H17). */
+  blackjackDealerHitsSoft17?: boolean;
+  /** Blackjack natural payout: '3:2' (Vegas Classic) or '6:5'. */
+  blackjackPayout?: '3:2' | '6:5';
+  /** Blackjack Late Surrender toggle (default true). */
+  blackjackLateSurrender?: boolean;
+  /** Optional House Dealer mascot host for Blackjack (defaults to neutral House Dealer). */
+  blackjackDealerMascotId?: MascotId;
+  /** Hold'em ante toggle for Turbo / Club action. */
+  pokerAntes?: boolean;
 }
 
 export interface ClubTableConfig {
   gameId: GameId;
   variantId: string;
-  playerCount: 2 | 3 | 4;
-  opponents: MascotId[]; // length = playerCount - 1
+  playerCount: 1 | 2 | 3 | 4 | 5 | 6;
+  opponents: MascotId[]; // length = playerCount - 1 (or 0..3 tablemates in Blackjack)
   difficulty: DifficultyTier;
   targetMode: 'quick' | 'standard' | 'grand';
   worldId: WorldId;
@@ -65,6 +115,8 @@ export interface ClubTableConfig {
   seed?: number;
   isDailyChallenge?: boolean;
   interactiveTableMode?: boolean;
+  /** Optional persisted club bankroll carried over for Texas Hold'em & Blackjack (falls back to venue/mode default when undefined or busted <= 0). */
+  startingBankroll?: number;
   houseRules?: ClassicHouseRules;
 }
 
@@ -78,17 +130,59 @@ export type SeatCompass = 'south' | 'west' | 'north' | 'east';
 
 /**
  * Canonical Parlor Compass Mapping:
- * - 2P: 0=South (Human), 1=North
+ * - 1P..2P: 0=South (Human), 1=North
  * - 3P: 0=South (Human), 1=West, 2=East
  * - 4P: 0=South (Human), 1=West, 2=North, 3=East
+ * - 5P..6P: 0=South, 1..2=West, 3=North, 4..5=East (coarse 4-way fallback; use resolveSeatCompass6Max for exact 6-Max slots)
  */
-export function resolveSeatCompass(seatIndex: number, playerCount: 2 | 3 | 4): SeatCompass {
+export function resolveSeatCompass(
+  seatIndex: number,
+  playerCount: 1 | 2 | 3 | 4 | 5 | 6,
+): SeatCompass {
   if (seatIndex <= 0) return 'south';
-  if (playerCount === 2) return 'north';
+  if (playerCount <= 2) return 'north';
   if (playerCount === 3) return seatIndex === 1 ? 'west' : 'east';
-  if (seatIndex === 1) return 'west';
-  if (seatIndex === 2) return 'north';
+  if (playerCount === 4) {
+    if (seatIndex === 1) return 'west';
+    if (seatIndex === 2) return 'north';
+    return 'east';
+  }
+  if (playerCount === 5) {
+    if (seatIndex === 1 || seatIndex === 2) return 'west';
+    if (seatIndex === 3) return 'north';
+    return 'east';
+  }
+  if (seatIndex === 1 || seatIndex === 2) return 'west';
+  if (seatIndex === 3) return 'north';
   return 'east';
+}
+
+/**
+ * Exact 6-Max Seat Compass Mapping (`SeatCompass6Max`):
+ * - 2P: south, north
+ * - 3P: south, west_near, east_near
+ * - 4P: south, west_near, north, east_near
+ * - 5P: south, west_near, west_far, east_far, east_near
+ * - 6P: south, west_near, west_far, north, east_far, east_near
+ */
+export function resolveSeatCompass6Max(
+  seatIndex: number,
+  playerCount: 1 | 2 | 3 | 4 | 5 | 6,
+): SeatCompass6Max {
+  if (seatIndex <= 0) return 'south';
+  if (playerCount <= 2) return 'north';
+  if (playerCount === 3) return seatIndex === 1 ? 'west_near' : 'east_near';
+  if (playerCount === 4) {
+    if (seatIndex === 1) return 'west_near';
+    if (seatIndex === 2) return 'north';
+    return 'east_near';
+  }
+  if (playerCount === 5) {
+    const order: readonly SeatCompass6Max[] = ['south', 'west_near', 'west_far', 'east_far', 'east_near'];
+    return order[Math.min(seatIndex, order.length - 1)];
+  }
+  const order6: readonly SeatCompass6Max[] = ['south', 'west_near', 'west_far', 'north', 'east_far', 'east_near'];
+  return order6[Math.min(seatIndex, order6.length - 1)];
 }
 
 export type DirectorBeatKind =
@@ -130,6 +224,8 @@ export type DirectorBeatKind =
   | 'poker_river_sweat'
   | 'poker_hero_tank'
   | 'poker_bluff_caught'
+  | 'poker_stare_down'
+  | 'poker_rabbit_hunt'
   | 'blackjack_dealer_peek_suspense'
   | 'blackjack_natural_21'
   | 'blackjack_split_spotlight'
@@ -449,6 +545,37 @@ export interface VisualRivalSeat {
   rankChipsPrefix?: string;
   rankChips?: SeatRankChip[];
   rankChipsOverflowCount?: number;
+  seatCompass6Max?: SeatCompass6Max;
+  isDealer?: boolean;
+  isSmallBlind?: boolean;
+  isBigBlind?: boolean;
+  isFolded?: boolean;
+  isAllIn?: boolean;
+  isEliminated?: boolean;
+  betChips?: number;
+  stackChips?: number;
+  /** Strictly undefined mid-hand! Populated ONLY during legally tabled All-In Runout or non-mucked Showdown. */
+  revealedHoleCards?: [Card, Card] | null;
+  /** Showdown / All-In Runout hand category label (e.g. 'Flush', 'Two Pair', 'Mucked'). */
+  showdownRankLabel?: string;
+  /** Strictly undefined unless Hold'em `all_in_runout` is active with cards legally face-up! */
+  allInEquityPct?: number;
+  /** Human-readable ESPN/PokerGO live outs summary during `all_in_runout` (e.g. '11 outs · Any ♥ or 9'). */
+  allInOutsSummary?: string;
+  /** Ultra-scannable 0.1s Poker action tag for 6-Max mobile nameplates. */
+  lastActionTag?: PokerLastActionTag;
+  /** Numeric chip amount paired with `lastActionTag` (when applicable). */
+  lastActionAmount?: number;
+  /** Session count of caught bluffs on this rival (inline "Caught bluffing ×2" read badge). */
+  caughtBluffCount?: number;
+  /** Live text-free physical chip push tell style (never leaks hidden cards!). */
+  chipSplashStyle?: PokerChipSplashStyle;
+  /** True when Sunny (`clover`) hits a big flop/turn monster — triggers muffled under-chair tail-thump audio cue! */
+  tailThumpAudio?: boolean;
+  /** True when this rival is currently on 5-hand AI Tilt (drives fuming expr + sloppy chips, zero RPG badge!). */
+  isTilted?: boolean;
+  /** Remaining tilted hands (0..5) when on AI Tilt. */
+  tiltedHandsRemaining?: number;
   speechSlip?: {
     headline: string;
     detail?: string;
@@ -559,6 +686,319 @@ export interface FlightBeatSpec {
   to: 'pond' | 'discard' | 'human' | 'meld_left' | 'meld_right' | { rivalId: string };
   audio?: AudioEventId;
   durationMs?: number;
+}
+
+export type PokerRivalActionKey = 'poker_peek' | 'poker_check' | 'poker_bet' | 'poker_fold';
+
+export interface RivalActionBeat {
+  seatId: string;
+  compass: SeatCompass6Max;
+  actionKey: PokerRivalActionKey;
+  durationMs: number;
+}
+
+export type ChipTransferKind =
+  | 'blind'
+  | 'ante'
+  | 'bet'
+  | 'call'
+  | 'raise'
+  | 'all_in'
+  | 'pot_sweep'
+  | 'refund'
+  | 'bj_wager'
+  | 'bj_payout'
+  | 'bj_insurance'
+  | 'bj_loss';
+
+export type PokerLastActionTag = 'CHECK' | 'CALL' | 'BET' | 'RAISE' | 'ALL-IN' | 'FOLD';
+export type PokerChipSplashStyle = 'sloppy_bluff' | 'measured_value' | 'confident_snap';
+export type PokerStareDownAudioTellKind = 'nervous_bluff' | 'calm_monster' | 'neutral';
+
+export interface PokerStareDownResult {
+  seq: number;
+  targetSeatId: string;
+  targetName: string;
+  targetMascotId: MascotId;
+  targetCompass: SeatCompass6Max;
+  tellType: PokerStareDownTellType;
+  audioTellKind: PokerStareDownAudioTellKind;
+  /** Subtle physical-behavior cue only (strictly zero hidden cards, zero percentages, zero "seems nervous!" slop). */
+  captionHint: string;
+  durationMs: number;
+}
+
+export interface PokerRabbitHuntResult {
+  cards: Card[];
+  burnedCount: number;
+  wouldHaveMadeLabel?: string;
+  headline: string;
+  rivalQuip?: string;
+  speakerMascotId?: MascotId;
+}
+
+export interface PokerFlashedBluffResult {
+  cards: [Card, Card];
+  wasTrueBluff: boolean;
+  headline: string;
+  rivalQuip?: string;
+  speakerMascotId?: MascotId;
+  tiltedSeatIds: string[];
+  tiltedSeatNames: string[];
+}
+
+export interface PokerLiveHandRankBadge {
+  madeLabel: string;
+  /** Compatibility alias synced 1:1 with `madeLabel` for UI chrome. */
+  label?: string;
+  kickerLabel?: string;
+  drawLabel?: string;
+  outsCount: number;
+  tier: 'high' | 'pair' | 'strong' | 'monster';
+  /** Compatibility alias synced 1:1 with `tier` for UI chrome. */
+  tone?: 'high' | 'pair' | 'strong' | 'monster';
+  justImproved: boolean;
+  liveBestFiveCardIds: string[];
+}
+
+export interface PokerDossierUnlockNote {
+  mascotId: MascotId;
+  speakerName: string;
+  tellType: PokerStareDownTellType;
+  note: string;
+  verifiedCount: number;
+}
+
+export interface BlackjackSideBet21Plus3Result {
+  wagerChips: number;
+  outcome: 'suited_trips' | 'straight_flush' | 'three_of_a_kind' | 'straight' | 'flush' | 'lose';
+  label: string;
+  multiplier: number;
+  netPayoutChips: number;
+  winningCards: Card[];
+}
+
+export interface ChipTransferEvent {
+  id: string;
+  fromSeat: SeatCompass6Max | 'pot' | 'house';
+  toSeatOrPot: SeatCompass6Max | 'pot' | 'house';
+  amountChips: number;
+  kind: ChipTransferKind;
+  /** 0.0 = laser-neat stack push (Hector/Shelldon), 1.0 = messy sloppy splash (Gus/Jinx bluff). */
+  tellSloppiness01?: number;
+}
+
+export interface StreetDealEvent {
+  seq: number;
+  street: 'flop' | 'turn' | 'river';
+  cards: Card[];
+  /** Physical WSOP burn card count tucked before dealing this street (always 1). */
+  burnedCount?: number;
+}
+
+export interface PokerAllInEquityRow {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass6Max;
+  equityPct: number;
+  handLabel: string;
+  outCards: Card[];
+  outsSummary: string;
+  isFavorite: boolean;
+}
+
+export interface PokerAllInEquityHud {
+  street: 'preflop' | 'flop' | 'turn' | 'river';
+  exact: boolean;
+  boardsEvaluated: number;
+  rows: PokerAllInEquityRow[];
+}
+
+export interface PokerShowdownRevealEntry {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass6Max;
+  /** Non-null when legally shown; strictly null when a beaten seat mucks at Showdown! */
+  cards: [Card, Card] | null;
+  handRankLabel: string;
+  mucked: boolean;
+  isWinner: boolean;
+  wonChips: number;
+  /** 1-based WSOP aggressor-first reveal order. */
+  revealOrder: number;
+}
+
+export interface PokerShowdownRevealHud {
+  /** Exact best 5-card winning hand IDs across board + winner hole cards (empty on uncontested fold pot). */
+  winningCardIds: string[];
+  winnerSeatIds: string[];
+  potChips: number;
+  winningHandLabel: string;
+  /** Best beaten non-folded Showdown hand with kicker detail (e.g. "Flush (Q♥ high)"). */
+  runnerUpHandLabel?: string;
+  /** Instant 0.2s tiebreak clarity line (e.g. "Flush (A♥ high) beats Flush (Q♥ high)"). */
+  whatBeatWhatSummary?: string;
+  /** Verified post-hand Rival Read Dossier entry learned from Stare-Down this hand. */
+  rivalReadNote?: PokerDossierUnlockNote | null;
+  /** All non-folded Showdown seats in WSOP aggressor-first reveal order. */
+  revealedRivalHands: PokerShowdownRevealEntry[];
+}
+
+export interface PokerHudSeatSnapshot {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  compass: SeatCompass6Max;
+  stack: number;
+  streetBet: number;
+  folded: boolean;
+  allIn: boolean;
+  eliminated: boolean;
+  isDealer: boolean;
+  isSmallBlind: boolean;
+  isBigBlind: boolean;
+  lastActionLabel?: string;
+  lastActionTag?: PokerLastActionTag;
+  lastActionAmount?: number;
+  caughtBluffCount?: number;
+  chipSplashStyle?: PokerChipSplashStyle;
+  tailThumpAudio?: boolean;
+  isTilted?: boolean;
+  tiltedHandsRemaining?: number;
+  /** Strictly null/undefined mid-hand; populated ONLY when legally tabled in All-In Runout or non-mucked Showdown. */
+  revealedHoleCards?: [Card, Card] | null;
+  showdownRankLabel?: string;
+  allInEquityPct?: number;
+  allInOutsSummary?: string;
+}
+
+export interface PokerHudTelemetry {
+  phase: 'betting' | 'all_in_runout' | 'hand_over' | 'match_over';
+  street: PokerStreet;
+  streetLabel: string;
+  blindsLabel: string;
+  potSize: number;
+  sidePots: PokerSidePotSpec[];
+  toCall: number;
+  minRaise: number;
+  maxRaise: number;
+  canFold: boolean;
+  canCheck: boolean;
+  canCall: boolean;
+  canBetOrRaise: boolean;
+  canAllIn: boolean;
+  isBetNotRaise: boolean;
+  suggestedRaiseChips: readonly number[];
+  potOddsPct: number | null;
+  /** Subtle 1-line odds cue for `.poker-btn--call` (e.g. "3:1 odds") — undefined in `pure_felt` mode or when Check is free. */
+  callPotOddsLabel?: string;
+  bestHandRankLabel: string;
+  humanStack: number;
+  humanStreetBet: number;
+  holeCardSqueeze: number;
+  dealerSeatId: string;
+  dealerSeatCompass: SeatCompass6Max;
+  activeSeatId: string | null;
+  isAllInRunout: boolean;
+  canRebuy: boolean;
+  seatStacks: PokerHudSeatSnapshot[];
+  /** Strictly null whenever any opponent hole card is hidden! Populated ONLY during legally tabled All-In Runout. */
+  allInEquity: PokerAllInEquityHud | null;
+  /** Strictly null until hand_over / match_over! Contains exact 5 winning card IDs & WSOP aggressor-first reveals. */
+  showdownReveal: PokerShowdownRevealHud | null;
+  /** Venue stakes tier or Sit-and-Go level label (e.g. "Pullman Mid-Stakes · $25/$50"). */
+  stakeTierLabel?: string;
+  /** Turbo Sit-and-Go blind level (1+) & countdown to next escalation. */
+  blindLevel?: number;
+  handsUntilBlindUp?: number;
+  /** True when Check is free (`toCall === 0 && canCheck`) to prevent accidental mis-tap Folds. */
+  freeCheckGuard: boolean;
+  /** True after Human folds while CPUs are still playing -> 1-tap `pokerSkipToNextHand()` kills Fold-Jail! */
+  canSkipToNextHand: boolean;
+  /** Rival seat IDs eligible for 1-per-orbit big-pot `pokerStareDown(seatId)`. */
+  canStareDownSeatIds: string[];
+  stareDownUsedThisHand: boolean;
+  stareDownCooldownHands: number;
+  /** Live made-hand + draw-outs badge using strictly Hero's own hole cards + public board. */
+  liveHandRank: PokerLiveHandRankBadge | null;
+  /** True during All-In Runout right before River reveal so Hero can swipe-peel the River! */
+  canSweatRiver: boolean;
+  riverSweatPending: boolean;
+  riverSweatProgress: number;
+  /** True after an early fold (`communityCards.length < 5`) for 1-tap `pokerRabbitHunt()`. */
+  canRabbitHunt: boolean;
+  rabbitHuntCards?: Card[];
+  rabbitHuntResult?: PokerRabbitHuntResult | null;
+  /** True after Hero wins an uncontested fold pot — optional `pokerFlashBluff()` triggers real 5-hand AI Tilt! */
+  canFlashBluff: boolean;
+  flashedBluffResult?: PokerFlashedBluffResult | null;
+  /** Verified post-hand Rival Read Dossier unlock note (mirrors `showdownReveal.rivalReadNote`). */
+  dossierUnlockNote?: PokerDossierUnlockNote | null;
+}
+
+export interface BlackjackHudHandTotal {
+  handIndex: 0 | 1 | 2 | 3;
+  totalLabel: string;
+  betChips: number;
+  status: string;
+  outcome?: string;
+  netPayoutChips?: number;
+  isActive: boolean;
+}
+
+export interface BlackjackHudTelemetry {
+  phase: 'betting' | 'insurance_offer' | 'dealer_peek' | 'player_turn' | 'tablemate_turn' | 'hand_over';
+  ruleLabel: string;
+  bankroll: number;
+  currentBet: number;
+  minBet: number;
+  maxBet: number;
+  canPlaceBet: boolean;
+  canDeal: boolean;
+  canHit: boolean;
+  canStand: boolean;
+  canDouble: boolean;
+  canSplit: boolean;
+  canInsure: boolean;
+  canTakeEvenMoney: boolean;
+  canSurrender: boolean;
+  canRebuy: boolean;
+  insuranceCost: number;
+  activeSplitHandIndex: 0 | 1 | 2 | 3;
+  dealerTotalLabel: string;
+  dealerUpcardBustPct?: number;
+  dealerPeekBeat: BlackjackDealerPeekBeat;
+  shoeRemaining: number;
+  shoeTotal: number;
+  cutCardReached: boolean;
+  playerHandTotals: BlackjackHudHandTotal[];
+  /** True on Hard 18..20 so raw felt-tap Hit is guarded against mis-taps (explicit Hit button still works). */
+  isHighRiskHit: boolean;
+  /** True when `blackjackRebetAndDeal(1 | 2)` is ready for instant 0.3s next-hand flow. */
+  canRebetAndDeal: boolean;
+  lastBetChips: number;
+  /** Previous hand's optional `21+3` side bet carried on `Rebet & Deal` (displayed explicitly as `+$X (21+3)`!). */
+  lastSideBetChips: number;
+  /** Convenience aliases synced 1:1 with `lastBetChips` / `lastSideBetChips`. */
+  lastMainBet?: number;
+  lastSideBet21Plus3?: number;
+  /** True while Hero's sideways 90-deg Double-Down 3rd card is held face-down waiting for squeeze/tap peel. */
+  canPeelDoubleDown: boolean;
+  doubleDownSqueezePending: boolean;
+  doubleDownPeelPending: boolean;
+  doubleDownSqueezeProgress: number;
+  doubleDownCardId?: string;
+  /** Consecutive wins vs House (`>= 3` drives `🔥 3× HOT SHOE`). */
+  hotStreakCount: number;
+  /** Optional `21+3` side bet wager & immediate opening-deal evaluation result. */
+  sideBet21Plus3Chips: number;
+  canPlaceSideBet: boolean;
+  sideBet21Plus3Result?: BlackjackSideBet21Plus3Result | null;
+  /** Optional House Dealer mascot host (defaults to "House Dealer"). */
+  dealerMascotId?: MascotId;
+  dealerName: string;
 }
 
 export interface TableSceneVisualState {
@@ -733,8 +1173,30 @@ export interface TableSceneVisualState {
   camaraderieReactions?: CamaraderieReaction[];
   /** Live 0..1 public table tension dial for dynamic lighting, ambient audio stems & camera breathing. */
   tableHeat?: number;
+  /** Discrete venue heat tier (`0`=Cool, `1`=Warm, `2`=Hot, `3`=Molten) synced across Graphics, Broadcast & Audio. */
+  tableHeatTier?: 0 | 1 | 2 | 3;
+  /** Active Casino Royale Stare-Down read result (strictly zero hidden cards / cheat leak!). */
+  pokerStareDown?: PokerStareDownResult | null;
   /** Active session-persistent rivalry story beat (hot streak, double war, repeat Q♠, tell read, final standoff). */
   rivalryArc?: TableRivalryArc | null;
+  /** 1:1 structural bridge to `PokerBlackjackVisualState` in `src/scene/DirectorVisualContract.ts:206`. */
+  pokerBlackjackState?: PokerBlackjackSceneVisualBridge | null;
+  /** Live Texas Hold'em HUD telemetry (legal actions, blinds, pot/side pots, pot odds, best hand label, 6-Max stacks). */
+  pokerHud?: PokerHudTelemetry | null;
+  /** Live Casino Blackjack HUD telemetry (shoe, dealer total/peek beat, split hands, legal actions, bankroll). */
+  blackjackHud?: BlackjackHudTelemetry | null;
+  /** Full canonical Hold'em broadcast snapshot (side pots, honest all-in runout equities, X-Ray confessions). */
+  pokerBroadcastSnapshot?: PokerBroadcastSnapshot | null;
+  /** Full canonical Blackjack broadcast snapshot (shoe telemetry, tablemates, dealer bust %). */
+  blackjackBroadcastSnapshot?: BlackjackBroadcastSnapshot | null;
+  /** Most recent Poker/Blackjack stop-motion rival action cue (`poker_peek`, `poker_check`, `poker_bet`, `poker_fold`). */
+  rivalAction?: RivalActionBeat | null;
+  /** Physical chip-arc / pot-sweep animation events emitted by the most recent Poker or Blackjack action. */
+  chipTransferEvents?: ChipTransferEvent[];
+  /** Physical sequential community-card deal event (`flop` = 3 cards, `turn` = 1 card, `river` = 1 card). */
+  streetDealEvent?: StreetDealEvent | null;
+  /** Number of physical cards dealt from the Blackjack shoe on the most recent step (`0` when no card dealt). */
+  blackjackShoeDealCount?: number;
 }
 
 export type TableSceneState = TableSceneVisualState;

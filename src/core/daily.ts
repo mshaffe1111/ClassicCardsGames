@@ -155,6 +155,24 @@ const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
     playerCounts: [4],
     targetModes: ['quick', 'standard'],
   },
+  poker_holdem: {
+    titles: ['6-Max Velvet Felt', 'Turbo Blinds Showdown', 'Heads-Up High Stakes'],
+    variants: [
+      { id: 'no_limit_club', label: 'No-Limit Hold’em', twistBadge: 'No-Limit 10/20' },
+      { id: 'turbo_blinds', label: 'Turbo Blinds', twistBadge: 'Turbo 25/50 + Ante' },
+    ],
+    playerCounts: [2, 3, 4],
+    targetModes: ['quick', 'standard'],
+  },
+  blackjack: {
+    titles: ['Vegas 3:2 Shoe', 'Single-Deck Challenge', 'High-Roller Twenty-One'],
+    variants: [
+      { id: 'vegas_3_2', label: 'Classic 3:2 Vegas', twistBadge: '6-Deck S17 • 3:2' },
+      { id: 'single_deck', label: 'Single-Deck Atlantic', twistBadge: 'Single-Deck • 3:2' },
+    ],
+    playerCounts: [2, 3, 4],
+    targetModes: ['quick', 'standard'],
+  },
 };
 
 function parseEpochDay(dateKey: string): number {

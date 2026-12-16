@@ -5,13 +5,20 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MultiGameController, type ClubTableConfig } from '../../src/games/MultiGameController';
 import {
   buildBroadcastGameBug,
+  buildMatchOpponentRoster,
   ClassicsApp,
+  isPointInPokerHoleCardZone,
+  normalizeCasinoVisualState,
+  resolveDesiredTableLayoutMode,
   shouldShowLiveBroadcastGameBug,
 } from '../../src/main';
 import { createBroadcastChrome, createBroadcastDirector } from '../../src/presentation';
 import { getFourColorSuitMode, loadSaveState, updateGameplayOptions } from '../../src/storage/saveStore';
 import {
+  closePokerBetDrawer,
+  isPokerBetDrawerOpen,
   renderParlorTableChrome,
+  resetCasinoChromeTransientState,
   syncBroadcastPostRenderChrome,
   syncLiveCameraProjectionChrome,
   type ParlorTableChromeCallbacks,
@@ -3703,5 +3710,3255 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     bcRoot.remove();
     omRoot.remove();
     stageRoot.remove();
+  });
+});
+
+describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", () => {
+  const prevW = window.innerWidth;
+  const prevH = window.innerHeight;
+  let host: HTMLDivElement;
+
+  beforeEach(() => {
+    host = document.createElement('div');
+    document.body.innerHTML = '';
+    document.body.appendChild(host);
+    document.body.className = '';
+    resetCasinoChromeTransientState();
+    setViewport(390, 844);
+  });
+
+  afterEach(() => {
+    resetCasinoChromeTransientState();
+    host.remove();
+    document.body.innerHTML = '';
+    setViewport(prevW, prevH);
+  });
+
+  it('P1. Texas Hold’em zero-box controls: squeeze hint ONLY when face-down, bet drawer presets/chips/custom slider (zero <input type="range">), rebuy, and suppressed redundant turn whisper', () => {
+    const ctrl = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+      seed: 1010,
+    });
+    const vis = ctrl.getVisualState();
+    vis.phase = 'playing';
+    vis.isHumanTurn = true;
+    vis.diegeticPrompt = 'Your turn • $20 to call';
+    vis.pokerBlackjackState = {
+      ...(vis.pokerBlackjackState ?? { mode: 'poker' }),
+      mode: 'poker',
+      pokerHoleCards: [
+        { id: 'spades-14', suit: 'spades', rank: 14, faceUp: false },
+        { id: 'hearts-14', suit: 'hearts', rank: 14, faceUp: false },
+      ],
+    };
+    vis.pokerHud = {
+      ...(vis.pokerHud!),
+      streetLabel: 'PREFLOP',
+      blindsLabel: '10/20',
+      potSize: 120,
+      toCall: 20,
+      minRaise: 40,
+      maxRaise: 980,
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      canBetOrRaise: true,
+      canAllIn: true,
+      isBetNotRaise: false,
+      suggestedRaiseChips: [40, 80, 140, 980],
+      humanStack: 980,
+      holeCardSqueeze: 0,
+      canRebuy: false,
+    };
+
+    const cbs = makeNoopCallbacks({
+      onPokerFold: vi.fn(),
+      onPokerCheck: vi.fn(),
+      onPokerCall: vi.fn(),
+      onPokerBetOrRaise: vi.fn(),
+      onPokerAllIn: vi.fn(),
+      onPokerRebuy: vi.fn(),
+    });
+
+    const chromeState = {
+      visual: vis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+    };
+
+    renderParlorTableChrome(host, chromeState, cbs);
+
+    // ZERO native <input type="range"> anywhere!
+    expect(host.querySelector('input[type="range"]')).toBeNull();
+    // Face-down hole cards -> squeeze hint visible; redundant turn whisper suppressed!
+    const squeezeHint = host.querySelector<HTMLElement>('[data-testid="poker-squeeze-hint"]');
+    expect(squeezeHint?.textContent).toContain('Peel hole-card corners to peek');
+    expect(host.querySelector('[data-testid="turn-whisper-pill"]')).toBeNull();
+    // Poker action buttons: 3 clean blades ONLY on default rail (NO redundant 4th All-In button!)
+    expect(host.querySelector('[data-testid="poker-btn-fold"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="poker-btn-call"]')?.textContent).toContain('$20');
+    expect(host.querySelector('[data-testid="poker-btn-raise"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="poker-btn-allin"]')).toBeNull();
+
+    // Toggle Raise drawer open -> in-place morph hides default bar cleanly & tests presets/chips/scrub
+    const dockEl = host.querySelector<HTMLElement>('[data-testid="poker-action-dock"]')!;
+    const barEl = host.querySelector<HTMLElement>('.poker-action-dock__bar')!;
+    const raiseBtn = host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-raise"]')!;
+    const drawer = host.querySelector<HTMLElement>('[data-testid="poker-bet-drawer"]')!;
+    expect(drawer.classList.contains('is-open')).toBe(false);
+    expect(dockEl.classList.contains('is-raise-open')).toBe(false);
+    expect(barEl.hidden).toBe(false);
+    raiseBtn.click();
+    expect(drawer.classList.contains('is-open')).toBe(true);
+    expect(dockEl.classList.contains('is-raise-open')).toBe(true);
+    expect(barEl.hidden).toBe(true);
+    expect(isPokerBetDrawerOpen()).toBe(true);
+
+    // Preset buttons (Min / ⅓ / ½ / Pot / All-In) — NO redundant chip-picker row inside open-felt Raise Morph!
+    const potPreset = host.querySelector<HTMLButtonElement>('[data-testid="poker-preset-pot"]')!;
+    potPreset.click();
+    expect(host.querySelector('[data-testid="poker-bet-drawer-amount"]')?.textContent).toBe('$140');
+    expect(potPreset.classList.contains('is-active')).toBe(true);
+    expect(host.querySelector('[data-testid="poker-chip-100"]')).toBeNull();
+
+    // Custom pointer-draggable `.poker-bet-scrub` (`role="slider"`, `--scrub-pct`)
+    const scrub = host.querySelector<HTMLElement>('[data-testid="poker-bet-scrub"]')!;
+    const track = scrub.querySelector<HTMLElement>('.poker-bet-scrub__track')!;
+    expect(scrub.getAttribute('role')).toBe('slider');
+    track.getBoundingClientRect = () => mkRect(50, 700, 250, 708); // width 200
+    const EvCtor = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+    scrub.dispatchEvent(new EvCtor('pointerdown', { clientX: 150, clientY: 704, bubbles: true }));
+    const valMid = Number(scrub.getAttribute('aria-valuenow'));
+    expect(valMid).toBeGreaterThanOrEqual(450);
+    expect(valMid).toBeLessThanOrEqual(550);
+    expect(scrub.style.getPropertyValue('--scrub-pct')).toMatch(/%$/);
+    scrub.dispatchEvent(new EvCtor('pointerup', { clientX: 150, clientY: 704, bubbles: true }));
+
+    // Confirm commits drafted raise amount and closes drawer (restoring 3-blade bar in-place!)
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-bet-confirm"]')!.click();
+    expect(cbs.onPokerBetOrRaise).toHaveBeenCalledWith(valMid);
+    expect(isPokerBetDrawerOpen()).toBe(false);
+    expect(barEl.hidden).toBe(false);
+
+    // All-In commits cleanly from inside the In-Place Raise Morph (with .is-allin-threshold glow!)
+    raiseBtn.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-preset-all_in"]')!.click();
+    expect(drawer.classList.contains('is-allin-threshold')).toBe(true);
+    expect(scrub.classList.contains('is-allin-threshold')).toBe(true);
+    expect(host.querySelector('[data-testid="poker-bet-confirm"]')?.textContent).toContain('ALL-IN');
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-bet-confirm"]')!.click();
+    expect(cbs.onPokerAllIn).toHaveBeenCalledTimes(1);
+
+    // Fold / Call actions fire cleanly
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-fold"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-call"]')!.click();
+    expect(cbs.onPokerFold).toHaveBeenCalledTimes(1);
+    expect(cbs.onPokerCall).toHaveBeenCalledTimes(1);
+
+    // Revealed hole cards MUST hide `.poker-squeeze-hint`!
+    vis.pokerHud.holeCardSqueeze = 1;
+    vis.pokerBlackjackState.pokerHoleCards = [
+      { id: 'spades-14', suit: 'spades', rank: 14, faceUp: true },
+      { id: 'hearts-14', suit: 'hearts', rank: 14, faceUp: true },
+    ];
+    renderParlorTableChrome(host, chromeState, cbs);
+    expect(host.querySelector('[data-testid="poker-squeeze-hint"]')).toBeNull();
+
+    // Rebuy state swaps bar cleanly to Rebuy blade
+    vis.pokerHud.canRebuy = true;
+    renderParlorTableChrome(host, chromeState, cbs);
+    const rebuyBtn = host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-rebuy"]')!;
+    expect(rebuyBtn).toBeTruthy();
+    rebuyBtn.click();
+    expect(cbs.onPokerRebuy).toHaveBeenCalledTimes(1);
+    closePokerBetDrawer();
+  });
+
+  it('P2. Casino Blackjack zero-box wager dock, legal-only turn/insurance dock, and floating .bj-hand-total badges', () => {
+    const ctrl = makeController('blackjack', {
+      variantId: 'vegas_6deck',
+      playerCount: 1,
+      opponents: [],
+      seed: 2020,
+    });
+    const vis = normalizeCasinoVisualState(ctrl.getVisualState());
+    const cbs = makeNoopCallbacks({
+      onBlackjackPlaceBet: vi.fn(),
+      onBlackjackDeal: vi.fn(),
+      onBlackjackHit: vi.fn(),
+      onBlackjackStand: vi.fn(),
+      onBlackjackDouble: vi.fn(),
+      onBlackjackSplit: vi.fn(),
+      onBlackjackInsurance: vi.fn(),
+      onBlackjackSurrender: vi.fn(),
+      onBlackjackRebuy: vi.fn(),
+    });
+
+    // Betting phase -> `.bj-wager-dock` with chips, Clear, Rebet, Deal
+    vis.blackjackHud = {
+      ...(vis.blackjackHud!),
+      phase: 'betting',
+      bankroll: 1000,
+      currentBet: 25,
+      minBet: 5,
+      maxBet: 500,
+      canPlaceBet: true,
+      canDeal: true,
+      canRebuy: false,
+    };
+    const state = {
+      visual: vis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+    };
+    renderParlorTableChrome(host, state, cbs);
+    expect(host.querySelector('[data-testid="bj-wager-dock"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="bj-bet-amount"]')?.textContent).toBe('Bet $25');
+    expect(host.querySelector('[data-testid="bj-bankroll"]')?.textContent).toBe('Bank $1,000');
+
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-chip-100"]')!.click();
+    expect(cbs.onBlackjackPlaceBet).toHaveBeenCalledWith(125);
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-clear"]')!.click();
+    expect(cbs.onBlackjackPlaceBet).toHaveBeenCalledWith(5);
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-deal"]')!.click();
+    expect(cbs.onBlackjackDeal).toHaveBeenCalledWith(25);
+
+    // Active turn phase -> `.bj-action-dock` renders ONLY legal/enabled buttons + floating split `.bj-hand-total` badges
+    vis.blackjackHud = {
+      ...vis.blackjackHud,
+      phase: 'player_turn',
+      canHit: true,
+      canStand: true,
+      canDouble: true,
+      canSplit: false,
+      canSurrender: false,
+      canInsure: false,
+      canTakeEvenMoney: false,
+      dealerTotalLabel: '17',
+      activeSplitHandIndex: 1,
+      playerHandTotals: [
+        { handIndex: 0, totalLabel: 'Soft 18', betChips: 25, status: 'stood', isActive: false },
+        { handIndex: 1, totalLabel: '14', betChips: 25, status: 'active', isActive: true },
+      ],
+    };
+    renderParlorTableChrome(host, state, cbs);
+    expect(host.querySelector('[data-testid="bj-wager-dock"]')).toBeNull();
+    expect(host.querySelector('[data-testid="bj-btn-hit"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="bj-btn-stand"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="bj-btn-double"]')?.textContent).toContain('2×');
+    expect(host.querySelector('[data-testid="bj-btn-split"]')).toBeNull();
+    expect(host.querySelector('[data-testid="bj-btn-surrender"]')).toBeNull();
+
+    const dealerBadge = host.querySelector<HTMLElement>('[data-testid="bj-dealer-total"]')!;
+    expect(dealerBadge.classList.contains('bj-hand-total')).toBe(true);
+    expect(dealerBadge.textContent).toContain('17');
+
+    const h0 = host.querySelector<HTMLElement>('[data-testid="bj-player-total-0"]')!;
+    const h1 = host.querySelector<HTMLElement>('[data-testid="bj-player-total-1"]')!;
+    expect(h0.classList.contains('bj-hand-total--soft')).toBe(true);
+    expect(h1.classList.contains('bj-hand-total--active-split')).toBe(true);
+
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-hit"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-stand"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-double"]')!.click();
+    expect(cbs.onBlackjackHit).toHaveBeenCalledTimes(1);
+    expect(cbs.onBlackjackStand).toHaveBeenCalledTimes(1);
+    expect(cbs.onBlackjackDouble).toHaveBeenCalledTimes(1);
+
+    // Insurance offer -> renders Insurance + Decline only
+    vis.blackjackHud = {
+      ...vis.blackjackHud,
+      phase: 'insurance_offer',
+      canInsure: true,
+      canTakeEvenMoney: false,
+      insuranceCost: 12,
+    };
+    renderParlorTableChrome(host, state, cbs);
+    const insBtn = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-insurance"]')!;
+    expect(insBtn.textContent).toContain('$12');
+    insBtn.click();
+    expect(cbs.onBlackjackInsurance).toHaveBeenCalledWith(true, false);
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-insurance-decline"]')!.click();
+    expect(cbs.onBlackjackInsurance).toHaveBeenCalledWith(false, false);
+  });
+
+  it('P3. Critical Nameplate Sightline Fixes: Blackjack North Dealer (`Cleo • Dealer • 17`) & 6-Max Hold’em (`$980` + badges) anchor strictly ABOVE heads via safeNameplateAnchor (ZERO `pts • 0c` / `2c`!)', () => {
+    setViewport(1280, 800);
+
+    // 3a. Blackjack Solo North Dealer Cleo (honors houseRules.blackjackDealerMascotId!)
+    const bjCtrl = makeController('blackjack', {
+      variantId: 'vegas_6deck',
+      playerCount: 1,
+      opponents: [],
+      houseRules: { blackjackDealerMascotId: 'vesper' },
+    });
+    const bjVis = normalizeCasinoVisualState(bjCtrl.getVisualState());
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      phase: 'player_turn',
+      dealerTotalLabel: '17',
+    };
+    const dealerSeat = bjVis.rivals.find((r) => r.playerId === 'dealer')!;
+    expect(dealerSeat).toBeTruthy();
+    expect(dealerSeat.name).toBe('Cleo');
+    expect(dealerSeat.seatCompass).toBe('north');
+
+    const bjState = {
+      visual: bjVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: 'dealer',
+          compass: 'north' as const,
+          anchorX: 640,
+          anchorY: 168,
+          headBounds: { minX: 576, maxX: 704, minY: 112, maxY: 224 },
+          safeHeadRect: { minX: 576, maxX: 704, minY: 112, maxY: 224 },
+          safeNameplateAnchor: { x: 640, y: 88, side: 'top' as const, prefer: 'above' as const },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+    };
+    renderParlorTableChrome(host, bjState, makeNoopCallbacks());
+    const dealerAnchor = host.querySelector<HTMLElement>('.seat-medallion-anchor[data-seat-player-id="dealer"]')!;
+    const dealerBtn = dealerAnchor.querySelector<HTMLElement>('.seat-medallion')!;
+    const dealerPlate = dealerAnchor.querySelector<HTMLElement>('.seat-medallion__plate')!;
+    dealerBtn.getBoundingClientRect = () => mkRect(0, 0, 172, 26);
+    dealerPlate.getBoundingClientRect = () => mkRect(0, 0, 172, 24);
+    syncLiveCameraProjectionChrome(host, bjState);
+
+    const dealerText = dealerBtn.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    expect(dealerText).toContain('Cleo');
+    expect(dealerText).toContain('Dealer');
+    expect(dealerText).toContain('17');
+    expect(dealerText).not.toMatch(/pts|\b0c\b/i);
+    const dealerTop = parseFloat(dealerAnchor.style.top || '999');
+    expect(dealerTop + 24).toBeLessThanOrEqual(112);
+
+    // 3b. 6-Max Hold'em 5 Rival Seats (`west_near`, `west_far`, `north`, `east_far`, `east_near`)
+    const pkCtrl = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+      seed: 7777,
+    });
+    const pkVis = pkCtrl.getVisualState();
+    expect(pkVis.rivals.length).toBe(5);
+    pkVis.rivals[0].stackChips = 980;
+    pkVis.rivals[0].isDealer = true;
+    pkVis.rivals[1].stackChips = 990;
+    pkVis.rivals[1].isSmallBlind = true;
+    pkVis.rivals[2].stackChips = 980;
+    pkVis.rivals[2].isBigBlind = true;
+    pkVis.rivals[3].stackChips = 840;
+    pkVis.rivals[3].isFolded = true;
+    pkVis.rivals[4].stackChips = 0;
+    pkVis.rivals[4].isAllIn = true;
+
+    const pkXs = [150, 390, 640, 890, 1130];
+    const pkState = {
+      visual: pkVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: pkVis.rivals.map((r, i) => ({
+        playerId: r.playerId,
+        compass: (r.seatCompass ?? r.compass ?? 'north') as 'west' | 'north' | 'east',
+        anchorX: pkXs[i],
+        anchorY: 175,
+        headBounds: { minX: pkXs[i] - 54, maxX: pkXs[i] + 54, minY: 120, maxY: 230 },
+        safeHeadRect: { minX: pkXs[i] - 54, maxX: pkXs[i] + 54, minY: 120, maxY: 230 },
+        safeNameplateAnchor: { x: pkXs[i], y: 92, side: 'top' as const, prefer: 'above' as const },
+        isOffscreenLeft: false,
+        isOffscreenRight: false,
+      })),
+    };
+    renderParlorTableChrome(host, pkState, makeNoopCallbacks());
+    pkVis.rivals.forEach((r) => {
+      const anc = host.querySelector<HTMLElement>(`.seat-medallion-anchor[data-seat-player-id="${r.playerId}"]`)!;
+      const btn = anc.querySelector<HTMLElement>('.seat-medallion')!;
+      const pl = anc.querySelector<HTMLElement>('.seat-medallion__plate')!;
+      btn.getBoundingClientRect = () => mkRect(0, 0, 148, 26);
+      pl.getBoundingClientRect = () => mkRect(0, 0, 148, 24);
+    });
+    syncLiveCameraProjectionChrome(host, pkState);
+
+    for (const r of pkVis.rivals) {
+      const key6 = r.seatCompass6Max!;
+      const btn = host.querySelector<HTMLElement>(`[data-testid="seat-medallion-${key6}"]`)!;
+      const anc = btn.closest<HTMLElement>('.seat-medallion-anchor')!;
+      const txt = btn.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+      expect(txt).toContain('$');
+      expect(txt).not.toMatch(/\bpts\b|\b2c\b/i);
+      const top = parseFloat(anc.style.top || '999');
+      expect(top + 24).toBeLessThanOrEqual(122);
+    }
+    expect(host.querySelector('[data-testid="poker-dealer-puck-west_near"]')?.textContent).toBe('D');
+    expect(host.querySelector('[data-testid="seat-medallion-west_far"]')?.textContent).toContain('SB');
+    expect(host.querySelector('[data-testid="seat-medallion-north"]')?.textContent).toContain('BB');
+    expect(host.querySelector('[data-testid="seat-medallion-east_far"]')?.textContent).toContain('FOLD');
+    expect(host.querySelector('[data-testid="seat-medallion-east_near"]')?.textContent).toContain('ALL-IN');
+  });
+
+  it('P4. Main plumbing: 1P–6P roster/layout, BroadcastGameBug (1-based BJ hand index), syncPokerBlackjackVisuals + Lobby null clear, rivalAction + spatial 6-Max audio', () => {
+    // 1P–6P roster & layout modes
+    expect(buildMatchOpponentRoster('blackjack', 1, ['barnaby'], ['vesper'])).toEqual([]);
+    expect(buildMatchOpponentRoster('blackjack', 4, ['barnaby'], ['vesper'])).toHaveLength(3);
+    expect(buildMatchOpponentRoster('poker_holdem', 6, ['barnaby', 'vesper'], ['pip'])).toHaveLength(5);
+    expect(resolveDesiredTableLayoutMode('blackjack', 1)).toBe('classic_4');
+    expect(resolveDesiredTableLayoutMode('blackjack', 4)).toBe('poker_6max');
+    expect(resolveDesiredTableLayoutMode('poker_holdem', 4)).toBe('classic_4');
+    expect(resolveDesiredTableLayoutMode('poker_holdem', 6)).toBe('poker_6max');
+
+    // GameBug structured Poker & Blackjack telemetry
+    const pkVis = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+    }).getVisualState();
+    pkVis.pokerHud = { ...(pkVis.pokerHud!), blindsLabel: '25/50', potSize: 340, isAllInRunout: true };
+    expect(shouldShowLiveBroadcastGameBug(pkVis)).toBe(true);
+    const pkBug = buildBroadcastGameBug(pkVis);
+    expect(pkBug.pokerBlindsText).toBe('25/50');
+    expect(pkBug.pokerPotAmount).toBe(340);
+    expect(pkBug.pokerAllIn).toBe(true);
+
+    const bjVis = makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] }).getVisualState();
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      shoeRemaining: 284,
+      bankroll: 1250,
+      currentBet: 50,
+      activeSplitHandIndex: 1, // 0-based in controller -> MUST become 2 (1-based) in BroadcastGameBug!
+      playerHandTotals: [
+        { handIndex: 0, totalLabel: '18', betChips: 50, status: 'stood', isActive: false },
+        { handIndex: 1, totalLabel: '12', betChips: 50, status: 'active', isActive: true },
+      ],
+    };
+    expect(shouldShowLiveBroadcastGameBug(bjVis)).toBe(true);
+    const bjBug = buildBroadcastGameBug(bjVis);
+    expect(bjBug.blackjackShoeRemaining).toBe(284);
+    expect(bjBug.blackjackBankroll).toBe(1250);
+    expect(bjBug.blackjackBetAmount).toBe(50);
+    expect(bjBug.blackjackActiveHandIndex).toBe(2);
+    expect(bjBug.blackjackTotalHands).toBe(2);
+
+    // syncPokerBlackjackVisuals + rivalAction + spatial 6-Max audio
+    const syncPokerBjSpy = vi.fn();
+    const triggerRivalActionSpy = vi.fn();
+    const audioPlaySpy = vi.fn().mockResolvedValue(undefined);
+    const playSeatedSpy = vi.fn().mockResolvedValue(undefined);
+
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max' };
+    stub.save = loadSaveState();
+    stub.humanLaydownSettleUntilMs = 0;
+    stub.crazyEightsLegalGlintUntilMs = 0;
+    stub.activeXRayWarCounts = null;
+    stub.lastRivalActionKey = '';
+    stub.lastRivalActionAtMs = 0;
+    stub.lastMicroVictoryId = '';
+    stub.controller = { getVisualState: () => pkVis };
+    stub.audioEngine = {
+      play: audioPlaySpy,
+      playSeatedCardAction: playSeatedSpy,
+      playShowdownStinger: vi.fn(),
+      playDealCascade: vi.fn(),
+    };
+    stub.tableStage = {
+      syncVisualState: vi.fn(),
+      triggerCardFlightSpec: vi.fn(),
+      triggerCardFlight: vi.fn(),
+      getDirectorApi: () => ({
+        syncPokerBlackjackVisuals: syncPokerBjSpy,
+        triggerRivalAction: triggerRivalActionSpy,
+      }),
+    };
+
+    (stub.syncStageVisualState as (v: typeof pkVis) => void).call(stub, pkVis);
+    expect(syncPokerBjSpy).toHaveBeenCalledWith(pkVis.pokerBlackjackState);
+
+    // Non-casino game MUST clear with `null`!
+    const gfVis = makeController('go_fish', { playerCount: 2 }).getVisualState();
+    (stub.syncStageVisualState as (v: typeof gfVis) => void).call(stub, gfVis);
+    expect(syncPokerBjSpy).toHaveBeenLastCalledWith(null);
+
+    // stepResult.rivalAction triggers director.triggerRivalAction + spatial 6-Max audio!
+    (stub.playStepAudioAndFlight as (res: unknown, comp: string) => void).call(
+      stub,
+      {
+        audioEvents: ['chip_stack_push'],
+        rivalAction: {
+          seatId: 'cpu-4',
+          compass: 'east_far',
+          actionKey: 'poker_bet',
+          durationMs: 720,
+        },
+      },
+      'east',
+    );
+    expect(triggerRivalActionSpy).toHaveBeenCalledWith('cpu-4', 'poker_bet', 720);
+    expect(audioPlaySpy).toHaveBeenCalledWith('chip_stack_push', { seatCompass: 'east_far' });
+  });
+
+  it('P5. Tactile Poker Gestures: 3D Hole-Card Corner Squeeze (early release & >= 0.70 reveal), Double-Tap Felt Check (< 320ms), and Upward Flick Fold (dy < -75px)', () => {
+    setViewport(390, 844);
+    expect(isPointInPokerHoleCardZone(195, 680, 390, 844, [])).toBe(true);
+    expect(isPointInPokerHoleCardZone(195, 300, 390, 844, [])).toBe(false);
+
+    const stageRoot = document.createElement('div');
+    document.body.appendChild(stageRoot);
+
+    const setHoleSqueezeSpy = vi.fn();
+    const clearHoleSqueezeSpy = vi.fn();
+    const pokerSetHolePeekSpy = vi.fn();
+    const pokerCheckSpy = vi.fn().mockReturnValue({ audioEvents: ['poker_check_tap'] });
+    const pokerFoldSpy = vi.fn().mockReturnValue({ audioEvents: ['poker_muck_fold'] });
+    const handleUserResultSpy = vi.fn().mockResolvedValue(undefined);
+
+    let faceUp = false;
+    let squeezeVal = 0;
+    const makePokerVis = () => {
+      const v = makeController('poker_holdem', {
+        variantId: 'nl_holdem_6max',
+        playerCount: 2,
+        opponents: ['vesper'],
+      }).getVisualState();
+      v.phase = 'playing';
+      v.isHumanTurn = true;
+      v.pokerBlackjackState = {
+        mode: 'poker',
+        pokerHoleCards: [
+          { id: 'spades-14', suit: 'spades', rank: 14, faceUp },
+          { id: 'hearts-13', suit: 'hearts', rank: 13, faceUp },
+        ],
+      };
+      v.pokerHud = {
+        ...(v.pokerHud!),
+        holeCardSqueeze: squeezeVal,
+        canCheck: true,
+        canFold: true,
+      };
+      return v;
+    };
+
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.stageRoot = stageRoot;
+    stub.mode = 'table';
+    stub.isFolioOpen = false;
+    stub.isResolving = false;
+    stub.warSpoilsHoldActive = false;
+    stub.activeShowdownSummary = null;
+    stub.activePopover = null;
+    stub.config = { gameId: 'poker_holdem', playerCount: 2 };
+    stub.audioEngine = {
+      playMicroTactileTick: vi.fn().mockResolvedValue(undefined),
+    };
+    stub.controller = {
+      getVisualState: () => makePokerVis(),
+      pokerSetHolePeek: (p: number) => {
+        squeezeVal = p;
+        if (p >= 0.7) faceUp = true;
+        pokerSetHolePeekSpy(p);
+      },
+      pokerCheck: pokerCheckSpy,
+      pokerFold: pokerFoldSpy,
+    };
+    stub.tableStage = {
+      getHandCardScreenBounds: () => [],
+      getTableStackScreenBounds: () => [],
+      getProjectedTargets: () => [],
+      getSeatScreenProjections: () => [],
+      getDirectorApi: () => ({
+        setHoleCardSqueeze: setHoleSqueezeSpy,
+        clearHoleCardSqueezes: clearHoleSqueezeSpy,
+      }),
+    };
+    stub.notifyPlayerCameraYield = vi.fn();
+    stub.clearActivePileSplay = vi.fn();
+    stub.syncCanvasHoverToLockedSelection = vi.fn();
+    stub.syncStageVisualState = vi.fn();
+    stub.renderTableChromeOnly = vi.fn();
+    stub.renderScreen = vi.fn();
+    stub.handleUserResult = handleUserResultSpy;
+
+    (stub.bindBroadcastTouchGestures as () => void).call(stub);
+    const EvCtor = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+
+    // 5a. Early Corner Squeeze release (< 0.70) reverts peek & clears squeezes
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 195, clientY: 700, pointerId: 1, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointermove', { clientX: 195, clientY: 650, pointerId: 1, bubbles: true }));
+    expect(setHoleSqueezeSpy).toHaveBeenCalledWith('spades-14', expect.closeTo(50 / 115, 2));
+    expect(pokerSetHolePeekSpy).toHaveBeenCalledWith(expect.closeTo(50 / 115, 2));
+    stageRoot.dispatchEvent(new EvCtor('pointerup', { clientX: 195, clientY: 650, pointerId: 1, bubbles: true }));
+    expect(clearHoleSqueezeSpy).toHaveBeenCalled();
+    expect(pokerSetHolePeekSpy).toHaveBeenLastCalledWith(0);
+    expect(faceUp).toBe(false);
+
+    // 5b. Full Corner Squeeze (>= 0.70) locks hole cards revealed!
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 195, clientY: 720, pointerId: 2, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointermove', { clientX: 195, clientY: 625, pointerId: 2, bubbles: true }));
+    expect(faceUp).toBe(true);
+    expect(pokerSetHolePeekSpy).toHaveBeenLastCalledWith(1);
+    expect(clearHoleSqueezeSpy).toHaveBeenCalled();
+
+    // 5c. Double-Tap Open Felt (< 320ms) -> Check!
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 195, clientY: 360, pointerId: 3, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointerup', { clientX: 195, clientY: 360, pointerId: 3, bubbles: true }));
+    expect(pokerCheckSpy).not.toHaveBeenCalled();
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 200, clientY: 362, pointerId: 4, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointerup', { clientX: 200, clientY: 362, pointerId: 4, bubbles: true }));
+    expect(pokerCheckSpy).toHaveBeenCalledTimes(1);
+    expect(handleUserResultSpy).toHaveBeenCalledTimes(1);
+
+    // 5d. Upward Flick (dy < -75px) on REVEALED hole cards -> Fold!
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 195, clientY: 720, pointerId: 5, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointermove', { clientX: 195, clientY: 620, pointerId: 5, bubbles: true }));
+    expect(pokerFoldSpy).toHaveBeenCalledTimes(1);
+
+    stageRoot.remove();
+  });
+
+  it('P6. Broadcast HOLDEM_WSOP & BLACKJACK_VIP Showrunner Beats, syncHandMomentum casino flags & openPostHandCeremony pokerBreakdown/blackjackBreakdown', () => {
+    const dir = createBroadcastDirector();
+    const pokerBeatSpy = vi.spyOn(dir, 'requestPokerStreetBeat');
+    const bjBeatSpy = vi.spyOn(dir, 'requestBlackjackBeat');
+    const momentumSpy = vi.spyOn(dir, 'syncHandMomentum');
+    const setShowdownSpy = vi.spyOn(dir, 'setShowdownState');
+
+    const pkCtrl = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 3,
+      opponents: ['vesper', 'barnaby'],
+      seed: 9090,
+    });
+    const pkVis = pkCtrl.getVisualState();
+    pkVis.pokerHud = { ...(pkVis.pokerHud!), streetLabel: 'FLOP', potSize: 220, isAllInRunout: true };
+    pkVis.pokerBroadcastSnapshot = {
+      ...(pkVis.pokerBroadcastSnapshot!),
+      handNumber: 2,
+      street: 'flop',
+      potChips: 220,
+      postHandXRay: {
+        handNumber: 2,
+        totalPotChips: 220,
+        boardCards: [
+          { id: 'spades-14', suit: 'spades', rank: 14 },
+          { id: 'hearts-13', suit: 'hearts', rank: 13 },
+          { id: 'clubs-12', suit: 'clubs', rank: 12 },
+        ],
+        sidePots: [
+          {
+            potIndex: 0,
+            label: 'Main Pot',
+            amount: 220,
+            eligibleSeatIds: ['human', pkVis.rivals[0].playerId],
+            winnerSeatIds: ['human'],
+          },
+        ],
+        winnerSeatIds: ['human'],
+        revealedHoleCards: {},
+        showdownRankings: [
+          {
+            seatId: 'human',
+            name: 'You',
+            holeCards: [
+              { id: 'diamonds-14', suit: 'diamonds', rank: 14 },
+              { id: 'clubs-14', suit: 'clubs', rank: 14 },
+            ],
+            category: 'three_of_a_kind',
+            categoryLabel: 'Three of a Kind, Aces',
+            score: 4000,
+            wonChips: 220,
+            netChips: 110,
+          },
+        ],
+        winProbCurve: [],
+        turningPoint: {
+          step: 1,
+          street: 'flop',
+          actorId: 'human',
+          headline: 'Flopped Top Set',
+          subline: 'Aces hold',
+          swingPct: 42,
+        },
+        bluffConfessions: [],
+      },
+    };
+
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(modalRoot);
+
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.mode = 'table';
+    stub.config = { gameId: 'poker_holdem', playerCount: 3, variantId: 'nl_holdem_6max', deckId: 'vegas_jumbo_1974' };
+    stub.save = loadSaveState();
+    stub.runToken = 1;
+    stub.modalRoot = modalRoot;
+    stub.uiRoot = host;
+    stub.recordedHandKeys = new Set<string>();
+    stub.handReplaySnapshots = [];
+    stub.ginShowdownTimers = [];
+    stub.reactionCutawayTimers = [];
+    stub.activeShowdownSummary = null;
+    stub.oldMaidEyesOverCardsDonor = null;
+    stub.goFishTargetLockKey = null;
+    stub.lastBroadcastBanterKey = '';
+    stub.lastBroadcastChyronKey = '';
+    stub.lastGhostSlipId = '';
+    stub.lastWarSpoilsKey = '';
+    stub.lastGoFishHandoverKey = '';
+    stub.lastCrazyRecycleKey = '';
+    stub.lastHeartsBrokenPulseKey = '';
+    stub.lastWarChoreographyKey = '';
+    stub.lastWarDuelCameraKey = '';
+    stub.lastMicroVictoryId = '';
+    stub.lastCamaraderieKey = '';
+    stub.lastPokerStreetBeatKey = '';
+    stub.lastPokerSplitPotBeatKey = '';
+    stub.lastPokerAiReraiseSeq = -1;
+    stub.lastPokerAiBetStreetKey = '';
+    stub.lastPokerAiBetActorId = '';
+    stub.lastBlackjackPeekBeatKey = '';
+    stub.lastBlackjackDealerRunoutKey = '';
+    stub.lastBlackjackDealerBustKey = '';
+    stub.prevBlackjackDealerHoleRevealed = false;
+    stub.broadcastDirector = dir;
+    stub.audioEngine = {
+      play: vi.fn().mockResolvedValue(undefined),
+      playShowdownStinger: vi.fn().mockResolvedValue(undefined),
+    };
+    stub.renderBroadcastHud = vi.fn();
+    stub.renderTableChromeOnly = vi.fn();
+    stub.syncBodyCameraPresetDataset = vi.fn();
+    stub.clearWarCollectState = vi.fn();
+    stub.clearActivePileSplay = vi.fn();
+    stub.clearGinShowdownTimers = vi.fn();
+    stub.clearReactionCutawayTimers = vi.fn();
+    stub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      focusSeatCompass: vi.fn(),
+      setHandVisible: vi.fn(),
+      getDirectorApi: () => ({
+        dispatchBeat: vi.fn(),
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        setFeltTacticalBloom: vi.fn(),
+        setRivalTurnHandDip: vi.fn(),
+        triggerRivalExpression: vi.fn(),
+        triggerCameraMicroJolt: vi.fn(),
+        triggerTabletopSlamImpulse: vi.fn(),
+        setCrazyEightsBaizeWatermark: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+      }),
+    };
+    stub.controller = {
+      getVisualState: () => pkVis,
+      getSeats: () => [],
+      getPostHandSummary: () => ({
+        gameId: 'poker_holdem',
+        gameTitle: "Texas Hold'em",
+        handNumber: 2,
+        isHandComplete: true,
+        isMatchOver: false,
+        winnerId: 'human',
+        winnerName: 'You',
+        headline: 'You Win $220!',
+        subheadline: 'Three of a Kind, Aces',
+        undosUsed: 0,
+        standings: [{ playerId: 'human', name: 'You', score: 1110, deltaText: '+$110', detail: '', isWinner: true }],
+        highlights: [],
+      }),
+      getGoFishAnalyticsPair: () => null,
+      getHandProgressionMilestones: () => ({ pokerBankrollAfter: 1110 }),
+      getPostHandBroadcastSummary: () => null,
+    };
+
+    // Flop telemetry triggers `requestPokerStreetBeat({ beat: 'flop' })` & `syncHandMomentum({ pokerAllIn: true, pokerStreet: 'flop' })`
+    (stub.syncBroadcastVisualTelemetry as (v: typeof pkVis) => void).call(stub, pkVis);
+    expect(pokerBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'flop', potAmount: 220 }), expect.any(Number));
+    expect(momentumSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ pokerAllIn: true, pokerStreet: 'flop' }),
+      'poker_holdem',
+    );
+
+    // Director beat triggers `poker_all_in_runout` -> `hero_allin`
+    (stub.dispatchDirectorBeats as (b: unknown[]) => void).call(stub, [
+      { seq: 1, kind: 'poker_all_in_runout', actorId: 'human', targetId: pkVis.rivals[0].playerId, intensity: 'dramatic' },
+    ]);
+    expect(pokerBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'hero_allin' }), expect.any(Number));
+
+    // openPostHandCeremony populates `pokerBreakdown`!
+    (stub.openPostHandCeremony as () => void).call(stub);
+    const pkShowdown = setShowdownSpy.mock.calls[0][0]!;
+    expect(pkShowdown.pokerBreakdown?.winningHandRank).toBe('Three of a Kind, Aces');
+    expect(pkShowdown.pokerBreakdown?.pots?.[0].amount).toBe(220);
+
+    // Now verify Blackjack Showrunner beats (`dealer_peek`, `dealer_bust`) & `blackjackBreakdown`!
+    const bjCtrl = makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] });
+    const bjVis = normalizeCasinoVisualState(bjCtrl.getVisualState());
+    bjVis.blackjackHud = { ...(bjVis.blackjackHud!), dealerPeekBeat: 'peeking_ace', dealerTotalLabel: 'Bust 24' };
+    bjVis.blackjackBroadcastSnapshot = {
+      ...(bjVis.blackjackBroadcastSnapshot!),
+      handNumber: 3,
+      dealerPeekBeat: 'peeking_ace',
+      dealerHoleRevealed: true,
+      dealerTotal: 24,
+      humanHands: [
+        {
+          handIndex: 0,
+          betChips: 50,
+          cards: [
+            { id: 'spades-14', suit: 'spades', rank: 14 },
+            { id: 'hearts-13', suit: 'hearts', rank: 13 },
+          ],
+          total: 21,
+          isSoft: true,
+          isNaturalBlackjack: true,
+          isFromSplit: false,
+          isSplitAce: false,
+          status: 'blackjack',
+          outcome: 'blackjack',
+          netPayoutChips: 75,
+        },
+      ],
+    };
+    stub.config = { gameId: 'blackjack', playerCount: 1, variantId: 'vegas_6deck', deckId: 'vegas_jumbo_1974' };
+    stub.controller = {
+      getVisualState: () => bjVis,
+      getSeats: () => [],
+      getPostHandSummary: () => ({
+        gameId: 'blackjack',
+        gameTitle: 'Blackjack',
+        handNumber: 3,
+        isHandComplete: true,
+        isMatchOver: false,
+        winnerId: 'human',
+        winnerName: 'You',
+        headline: 'BLACKJACK! +$75',
+        subheadline: 'Dealer Busts 24',
+        undosUsed: 0,
+        standings: [{ playerId: 'human', name: 'You', score: 1075, deltaText: '+$75', detail: '', isWinner: true }],
+        highlights: [],
+      }),
+      getGoFishAnalyticsPair: () => null,
+      getHandProgressionMilestones: () => ({ blackjackBankrollAfter: 1075 }),
+      getPostHandBroadcastSummary: () => null,
+    };
+
+    (stub.syncBroadcastVisualTelemetry as (v: typeof bjVis) => void).call(stub, bjVis);
+    expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'dealer_peek' }), expect.any(Number));
+    expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'dealer_bust' }), expect.any(Number));
+    expect(momentumSpy).toHaveBeenCalledWith(
+      expect.objectContaining({ blackjackDealerPeek: true, blackjackNatural: true }),
+      'blackjack',
+    );
+
+    (stub.openPostHandCeremony as () => void).call(stub);
+    const bjShowdown = setShowdownSpy.mock.calls[1][0]!;
+    expect(bjShowdown.blackjackBreakdown?.dealerTotalText).toBe('Bust 24');
+    expect(bjShowdown.blackjackBreakdown?.hands[0].outcome).toBe('blackjack');
+    expect(bjShowdown.blackjackBreakdown?.hands[0].payoutText).toBe('+$75');
+    expect(bjShowdown.blackjackBreakdown?.netDeltaText).toBe('+$75');
+
+    modalRoot.remove();
+  });
+
+  it('P7. Review Hardening: Blackjack Even Money forwards (true, true), Poker/BJ Rebuy avoids Showdown soft-loop, and Hole-Squeeze plays poker_hole_squeeze SFX without plain-tap churn', () => {
+    // 7a. Clicking Even Money inside real ClassicsApp.renderTableChromeOnly MUST pass evenMoney = true!
+    const bjCtrl = makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] });
+    const bjVis = normalizeCasinoVisualState(bjCtrl.getVisualState());
+    bjVis.phase = 'playing';
+    bjVis.isHumanTurn = true;
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      phase: 'insurance_offer',
+      canTakeEvenMoney: true,
+      canInsure: false,
+      insuranceCost: 0,
+      canRebuy: false,
+    };
+
+    const bjInsuranceSpy = vi.fn().mockReturnValue({ audioEvents: ['chip_bet_single'] });
+    const pokerRebuySpy = vi.fn().mockReturnValue({ audioEvents: ['chip_stack_push'] });
+    const bjRebuySpy = vi.fn().mockReturnValue({ audioEvents: ['chip_stack_push'] });
+    const handleShowdownNextHandSpy = vi.fn();
+    const handleUserResultSpy = vi.fn().mockResolvedValue(undefined);
+    const playStepSpy = vi.fn();
+
+    let roundOverFlag = false;
+    const appStub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    appStub.uiRoot = host;
+    appStub.mode = 'table';
+    appStub.isFolioOpen = false;
+    appStub.activePopover = null;
+    appStub.activeStructuredHint = null;
+    appStub.lastCompletedTrickSnapshot = null;
+    appStub.stagedHandCard = null;
+    appStub.hoveredHandCard = null;
+    appStub.ephemeralTableFeedback = null;
+    appStub.activeShowdownSummary = null;
+    appStub.lastSyncedMinHandY = -1;
+    appStub.lastPlayerChatOutcome = 'neutral';
+    appStub.config = { gameId: 'blackjack', playerCount: 1, variantId: 'vegas_6deck' };
+    appStub.save = loadSaveState();
+    appStub.broadcastDirector = createBroadcastDirector();
+    appStub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      hasCustomCameraOrbit: () => false,
+      getSeatScreenProjections: () => [],
+      getHandCardScreenBounds: () => [],
+      getTableStackScreenBounds: () => [],
+      getProjectedTargets: () => [],
+      getDirectorApi: () => ({ getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }) }),
+    };
+    appStub.controller = {
+      getVisualState: () => bjVis,
+      isRoundOrMatchOver: () => roundOverFlag,
+      isMatchOver: () => false,
+      blackjackInsurance: bjInsuranceSpy,
+      pokerRebuy: pokerRebuySpy,
+      blackjackRebuy: bjRebuySpy,
+      previewCardAction: () => null,
+    };
+    appStub.handleUserResult = handleUserResultSpy;
+    appStub.handleShowdownNextHand = handleShowdownNextHandSpy;
+    appStub.playStepAudioAndFlight = playStepSpy;
+    appStub.persistCasinoBankrollIfApplicable = vi.fn();
+    appStub.syncLiveCameraChrome = vi.fn();
+    appStub.syncBodyCameraPresetDataset = vi.fn();
+    appStub.renderBroadcastHud = vi.fn();
+
+    (appStub.renderTableChromeOnly as (v: typeof bjVis) => void).call(appStub, bjVis);
+    const evenMoneyBtn = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-even-money"]')!;
+    expect(evenMoneyBtn).toBeTruthy();
+    evenMoneyBtn.click();
+    expect(bjInsuranceSpy).toHaveBeenCalledWith(true, true);
+
+    // 7b. Poker Rebuy when round is over (`hand_over`) MUST play step audio & call handleShowdownNextHand (NOT re-open Showdown!)
+    const pkVis = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 2,
+      opponents: ['vesper'],
+    }).getVisualState();
+    pkVis.pokerHud = { ...(pkVis.pokerHud!), canRebuy: true, humanStack: 0 };
+    appStub.config = { gameId: 'poker_holdem', playerCount: 2, variantId: 'nl_holdem_6max' };
+    roundOverFlag = true;
+    (appStub.renderTableChromeOnly as (v: typeof pkVis) => void).call(appStub, pkVis);
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-rebuy"]')!.click();
+    expect(pokerRebuySpy).toHaveBeenCalledTimes(1);
+    expect(playStepSpy).toHaveBeenCalledTimes(1);
+    expect(handleShowdownNextHandSpy).toHaveBeenCalledTimes(1);
+    expect(handleUserResultSpy).toHaveBeenCalledTimes(1); // Only from Even Money above, NOT rebuy!
+
+    // 7c. 3D Hole-Card Squeeze plays `poker_hole_squeeze` SFX returned by controller, and plain tap does NOT spuriously call pokerSetHolePeek(0)
+    const stageRoot = document.createElement('div');
+    document.body.appendChild(stageRoot);
+    const audioPlaySpy = vi.fn().mockResolvedValue(undefined);
+    const peekSpy = vi.fn((p: number) => ({
+      audioEvents: p >= 0.15 ? ['poker_hole_squeeze'] : [],
+      isPassiveDuringCpuTurn: true,
+    }));
+    const sqVis = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 2,
+      opponents: ['vesper'],
+    }).getVisualState();
+    sqVis.phase = 'playing';
+    sqVis.isHumanTurn = true;
+    sqVis.pokerBlackjackState = {
+      mode: 'poker',
+      pokerHoleCards: [
+        { id: 'spades-14', suit: 'spades', rank: 14, faceUp: false },
+        { id: 'hearts-13', suit: 'hearts', rank: 13, faceUp: false },
+      ],
+    };
+    sqVis.pokerHud = { ...(sqVis.pokerHud!), holeCardSqueeze: 0, canCheck: true, canFold: true };
+
+    const gStub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    gStub.stageRoot = stageRoot;
+    gStub.mode = 'table';
+    gStub.isFolioOpen = false;
+    gStub.isResolving = false;
+    gStub.warSpoilsHoldActive = false;
+    gStub.activeShowdownSummary = null;
+    gStub.activePopover = null;
+    gStub.config = { gameId: 'poker_holdem', playerCount: 2 };
+    gStub.audioEngine = {
+      play: audioPlaySpy,
+      playMicroTactileTick: vi.fn().mockResolvedValue(undefined),
+    };
+    gStub.controller = {
+      getVisualState: () => sqVis,
+      pokerSetHolePeek: peekSpy,
+    };
+    gStub.tableStage = {
+      getHandCardScreenBounds: () => [],
+      getTableStackScreenBounds: () => [],
+      getProjectedTargets: () => [],
+      getSeatScreenProjections: () => [],
+      getDirectorApi: () => ({
+        setHoleCardSqueeze: vi.fn(),
+        clearHoleCardSqueezes: vi.fn(),
+      }),
+    };
+    gStub.notifyPlayerCameraYield = vi.fn();
+    gStub.clearActivePileSplay = vi.fn();
+    gStub.syncCanvasHoverToLockedSelection = vi.fn();
+    gStub.syncStageVisualState = vi.fn();
+    gStub.renderTableChromeOnly = vi.fn();
+    gStub.renderScreen = vi.fn();
+
+    (gStub.bindBroadcastTouchGestures as () => void).call(gStub);
+    const EvCtor = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+
+    // Plain tap (no drag) on face-down hole cards MUST NOT spuriously call pokerSetHolePeek(0)
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 195, clientY: 700, pointerId: 11, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointerup', { clientX: 195, clientY: 700, pointerId: 11, bubbles: true }));
+    expect(peekSpy).not.toHaveBeenCalled();
+
+    // Upward squeeze drag MUST forward returned `poker_hole_squeeze` SFX to audioEngine.play!
+    stageRoot.dispatchEvent(new EvCtor('pointerdown', { clientX: 195, clientY: 700, pointerId: 12, bubbles: true }));
+    stageRoot.dispatchEvent(new EvCtor('pointermove', { clientX: 195, clientY: 660, pointerId: 12, bubbles: true }));
+    expect(audioPlaySpy).toHaveBeenCalledWith('poker_hole_squeeze', { seatCompass: 'south' });
+    stageRoot.dispatchEvent(new EvCtor('pointerup', { clientX: 195, clientY: 660, pointerId: 12, bubbles: true }));
+    expect(peekSpy).toHaveBeenLastCalledWith(0);
+
+    stageRoot.remove();
+  });
+
+  it('P8. Review Hardening: Blackjack 1P-4P Dealer ordering, live floating Dealer badge on Showing A♠, zero duplicate Poker Dealer D, .poker-hand-rank-pill & .poker-seat-badge', () => {
+    // 8a. Blackjack 1P / 2P / 3P / 4P Dealer ordering (never unshifting Dealer onto west_near or stacking in 2P West chair!)
+    const bj1 = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] }).getVisualState(),
+    );
+    expect(bj1.rivals.map((r) => r.playerId)).toEqual(['dealer']);
+
+    const bj2 = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 2, opponents: ['barnaby'] }).getVisualState(),
+    );
+    expect(bj2.rivals.length).toBe(2);
+    expect(bj2.rivals[0].seatCompass).toBe('west');
+    expect(bj2.rivals[1].playerId).toBe('dealer');
+
+    const bj3 = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 3, opponents: ['barnaby', 'mochi'] }).getVisualState(),
+    );
+    expect(bj3.rivals.map((r) => r.seatCompass)).toEqual(['west', 'north', 'east']);
+    expect(bj3.rivals[1].playerId).toBe('dealer');
+
+    const bj4 = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 4, opponents: ['barnaby', 'mochi', 'pip'] }).getVisualState(),
+    );
+    expect(bj4.rivals.length).toBe(4);
+    expect(bj4.rivals[2].playerId).toBe('dealer'); // Front-facing rear index 2, NOT sideways west_near index 0!
+
+    // 8b. Live Blackjack `Showing A♠` during player_turn renders floating `Dealer A♠` badge while keeping Dealer nameplate clean `Cleo • Dealer`
+    bj1.blackjackHud = {
+      ...(bj1.blackjackHud!),
+      phase: 'player_turn',
+      canHit: true,
+      canStand: true,
+      dealerTotalLabel: 'Showing A♠',
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bj1,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector('[data-testid="bj-dealer-total"]')?.textContent).toBe('Dealer A♠');
+    const northMedText = host.querySelector('[data-testid="seat-medallion-north"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    expect(northMedText).toMatch(/Hector|Cleo/);
+    expect(northMedText).toContain('Dealer');
+    expect(northMedText).not.toContain('Showing');
+
+    // 8c. Poker Dealer nameplate has sculpted `D` puck ONCE (no duplicate `• D`), renders `.poker-seat-badge` & `.poker-hand-rank-pill`!
+    const pkVis = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+      seed: 3141,
+    }).getVisualState();
+    pkVis.rivals[0].isDealer = true;
+    pkVis.rivals[0].isSmallBlind = false;
+    pkVis.rivals[0].isBigBlind = false;
+    pkVis.rivals[0].isFolded = false;
+    pkVis.rivals[0].isAllIn = false;
+    pkVis.rivals[0].stackChips = 980;
+    pkVis.rivals[0].lastActionShort = 'RAISE $80';
+    pkVis.pokerBlackjackState = {
+      mode: 'poker',
+      pokerHoleCards: [
+        { id: 'spades-14', suit: 'spades', rank: 14, faceUp: true },
+        { id: 'hearts-14', suit: 'hearts', rank: 14, faceUp: true },
+      ],
+    };
+    pkVis.pokerHud = {
+      ...(pkVis.pokerHud!),
+      holeCardSqueeze: 1,
+      liveHandRank: {
+        madeLabel: 'Full House',
+        kickerLabel: 'Aces over Kings',
+        outsCount: 0,
+        tier: 'monster',
+        justImproved: false,
+        liveBestFiveCardIds: [],
+      },
+      bestHandRankLabel: 'Full House',
+      canFold: true,
+      canCheck: true,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    const dealerBtnEl = host.querySelector<HTMLElement>('[data-testid="seat-medallion-west_near"]')!;
+    const dealerStatsText = dealerBtnEl.querySelector('.seat-medallion__stats')?.textContent ?? '';
+    expect(host.querySelector('[data-testid="poker-dealer-puck-west_near"]')?.textContent).toBe('D');
+    expect(dealerStatsText).not.toMatch(/•\s*D\b/);
+    const seatBadge = host.querySelector<HTMLElement>('[data-testid="poker-seat-badge-west_near"]')!;
+    expect(seatBadge.classList.contains('poker-seat-badge--raise')).toBe(true);
+    expect(seatBadge.textContent).toBe('RAISE $80');
+
+    const rankPill = host.querySelector<HTMLElement>('[data-testid="poker-hand-rank-pill"]')!;
+    expect(rankPill.classList.contains('poker-hand-rank-pill--monster')).toBe(true);
+    expect(rankPill.textContent).toContain('Full House');
+
+    // Also verify fallback to `bestHandRankLabel` when `liveHandRank` is null
+    pkVis.pokerHud = {
+      ...pkVis.pokerHud,
+      liveHandRank: null,
+      bestHandRankLabel: 'Four of a Kind',
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    const fallbackRankPill = host.querySelector<HTMLElement>('[data-testid="poker-hand-rank-pill"]')!;
+    expect(fallbackRankPill.classList.contains('poker-hand-rank-pill--monster')).toBe(true);
+    expect(fallbackRankPill.textContent).toContain('Four of a Kind');
+  });
+
+  it('P9. Review Hardening: Landscape 844x390 & Portrait 390x844 Casino HUD zero-overlap (even with locked banter!), All-In Equity Strip, Chip Transfers, Flop/River/Shoe Audio & Table Heat', () => {
+    // 9a. Landscape 844x390 Casino HUD docks utility tray left & human-ledger left (0px overlap with right-wing Casino Dock), even when banter is locked!
+    setViewport(844, 390);
+    const pkVis = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+    }).getVisualState();
+    pkVis.pokerHud = {
+      ...(pkVis.pokerHud!),
+      canFold: true,
+      canCheck: true,
+      canBetOrRaise: true,
+      canAllIn: true,
+      minRaise: 40,
+      maxRaise: 980,
+      humanStack: 980,
+    };
+    const landState = {
+      visual: pkVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right' as const,
+      fourColorSuits: false,
+      useBroadcastHud: true,
+    };
+    renderParlorTableChrome(host, landState, makeNoopCallbacks());
+    const utilTray = host.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]')!;
+    utilTray.getBoundingClientRect = () => mkRect(8, 342, 152, 386);
+
+    // Mount a locked banter element to verify Section 4b-2 STILL executes before locked-banter early return!
+    const banter = document.createElement('div');
+    banter.dataset.testid = 'bc-banter-rail';
+    banter.dataset.banterId = 'locked-casino';
+    banter.dataset.seatCompass = 'north';
+    banter.textContent = 'Check it over.';
+    banter.getBoundingClientRect = () => mkRect(280, 10, 480, 42);
+    document.body.appendChild(banter);
+    syncLiveCameraProjectionChrome(host, landState);
+    // Run second time so banter hits the lockedStillClean early-return path!
+    syncLiveCameraProjectionChrome(host, landState);
+
+    expect(utilTray.style.marginLeft).toBe('0px');
+    const ledgerLand = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    expect(parseInt(ledgerLand.style.left || '0', 10)).toBeGreaterThanOrEqual(156);
+    expect(parseInt(ledgerLand.style.left || '0', 10) + parseInt(ledgerLand.style.maxWidth || '0', 10)).toBeLessThanOrEqual(600);
+    banter.remove();
+
+    // 9b. Portrait 390x844 Casino HUD tucks `human-ledger-pill` to bottom +10px strictly BELOW `.casino-dock-anchor` (bottom 56px+)
+    setViewport(390, 844);
+    renderParlorTableChrome(host, landState, makeNoopCallbacks());
+    syncLiveCameraProjectionChrome(host, landState);
+    const ledgerPort = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+    expect(ledgerPort.style.bottom).toContain('10px');
+    const casinoAnchorPort = host.querySelector<HTMLElement>('[data-testid="casino-dock-anchor"]')!;
+    expect(casinoAnchorPort.style.inset).toContain('56px');
+
+    // 9c. Phase 1 Bridges: All-In Equity Strip -> BroadcastChrome `.bc-equity-strip`, Chip Transfers, Street/Shoe Audio & Table Heat!
+    const dir = createBroadcastDirector();
+    const bcRoot = document.createElement('div');
+    document.body.appendChild(bcRoot);
+    const bcChrome = createBroadcastChrome();
+    bcChrome.mount(bcRoot);
+
+    const triggerChipSpy = vi.fn();
+    const setHeatSpy = vi.fn();
+    const flopCascadeSpy = vi.fn().mockResolvedValue(undefined);
+    const streetRevealSpy = vi.fn().mockResolvedValue(undefined);
+    const shoeHitSpy = vi.fn().mockResolvedValue(undefined);
+    const audioPlaySpy = vi.fn().mockResolvedValue(undefined);
+
+    pkVis.tableHeat = 0.9;
+    pkVis.tableHeatTier = 3;
+    pkVis.pokerHud = {
+      ...(pkVis.pokerHud!),
+      isAllInRunout: true,
+      potSize: 640,
+      allInEquity: {
+        street: 'turn',
+        exact: true,
+        boardsEvaluated: 44,
+        rows: [
+          {
+            seatId: 'human',
+            name: 'You',
+            compass: 'south',
+            equityPct: 77,
+            handLabel: 'Pocket Aces',
+            outCards: [],
+            outsSummary: 'Ahead',
+            isFavorite: true,
+          },
+          {
+            seatId: pkVis.rivals[0].playerId,
+            name: 'Gus',
+            compass: 'west_near',
+            equityPct: 23,
+            handLabel: 'Flush Draw',
+            outCards: [],
+            outsSummary: '9 outs · Any ♥',
+            isFavorite: false,
+          },
+        ],
+      },
+    };
+
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.mode = 'table';
+    stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max' };
+    stub.save = loadSaveState();
+    stub.runToken = 1;
+    stub.activeShowdownSummary = null;
+    stub.oldMaidEyesOverCardsDonor = null;
+    stub.goFishTargetLockKey = null;
+    stub.humanLaydownSettleUntilMs = 0;
+    stub.crazyEightsLegalGlintUntilMs = 0;
+    stub.activeXRayWarCounts = null;
+    stub.lastBroadcastBanterKey = '';
+    stub.lastBroadcastChyronKey = '';
+    stub.lastGhostSlipId = '';
+    stub.lastWarSpoilsKey = '';
+    stub.lastGoFishHandoverKey = '';
+    stub.lastCrazyRecycleKey = '';
+    stub.lastHeartsBrokenPulseKey = '';
+    stub.lastWarChoreographyKey = '';
+    stub.lastWarDuelCameraKey = '';
+    stub.lastMicroVictoryId = '';
+    stub.lastCamaraderieKey = '';
+    stub.lastPokerStreetBeatKey = '';
+    stub.lastPokerSplitPotBeatKey = '';
+    stub.lastPokerAiReraiseSeq = -1;
+    stub.lastPokerAiBetStreetKey = '';
+    stub.lastPokerAiBetActorId = '';
+    stub.lastRivalActionKey = '';
+    stub.lastRivalActionAtMs = 0;
+    stub.broadcastDirector = dir;
+    stub.controller = { getVisualState: () => pkVis, getSeats: () => [] };
+    stub.audioEngine = {
+      play: audioPlaySpy,
+      playSeatedCardAction: vi.fn().mockResolvedValue(undefined),
+      playShowdownStinger: vi.fn().mockResolvedValue(undefined),
+      playDealCascade: vi.fn().mockResolvedValue(undefined),
+      playPokerFlopCascade: flopCascadeSpy,
+      playPokerStreetReveal: streetRevealSpy,
+      playBlackjackShoeHit: shoeHitSpy,
+    };
+    stub.renderBroadcastHud = () => bcChrome.render(dir.getRenderState(2000));
+    stub.syncBodyCameraPresetDataset = vi.fn();
+    stub.tableStage = {
+      syncVisualState: vi.fn(),
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      focusSeatCompass: vi.fn(),
+      triggerCardFlightSpec: vi.fn(),
+      triggerCardFlight: vi.fn(),
+      getDirectorApi: () => ({
+        dispatchBeat: vi.fn(),
+        syncPokerBlackjackVisuals: vi.fn(),
+        triggerRivalAction: vi.fn(),
+        triggerChipTransfer: triggerChipSpy,
+        setTableHeatTier: setHeatSpy,
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+      }),
+    };
+
+    (stub.syncStageVisualState as (v: typeof pkVis) => void).call(stub, pkVis);
+    expect(setHeatSpy).toHaveBeenCalledWith(3);
+
+    (stub.syncBroadcastVisualTelemetry as (v: typeof pkVis) => void).call(stub, pkVis);
+    expect(bcRoot.querySelector('[data-testid="bc-allin-equity"]')).toBeTruthy();
+    expect(bcRoot.querySelector('[data-testid="bc-allin-hero"]')?.textContent).toContain('77%');
+
+    // Non-runout clears All-In Equity Strip cleanly!
+    pkVis.pokerHud.isAllInRunout = false;
+    pkVis.pokerHud.allInEquity = null;
+    (stub.syncBroadcastVisualTelemetry as (v: typeof pkVis) => void).call(stub, pkVis);
+    expect(bcRoot.querySelector('[data-testid="bc-allin-equity"]')).toBeNull();
+
+    // Verify resolveActiveCpuSpatialCompass preserves exact 6-Max compass BEFORE stepping,
+    // and playStepAudioAndFlight never overwrites acting seat's compass with a DIFFERENT post-step active rival!
+    pkVis.rivals.forEach((r, idx) => {
+      r.isActiveTurn = idx === 2; // North is now active AFTER west_near already stepped
+    });
+    expect(
+      (stub.resolveActiveCpuSpatialCompass as () => string).call(stub),
+    ).toBe('north');
+    pkVis.rivals.forEach((r, idx) => {
+      r.isActiveTurn = idx === 0; // west_near active pre-step
+    });
+    expect(
+      (stub.resolveActiveCpuSpatialCompass as () => string).call(stub),
+    ).toBe('west_near');
+    pkVis.rivals.forEach((r, idx) => {
+      r.isActiveTurn = idx === 2; // Post-step turn moved to north while west_near's audio plays
+    });
+
+    // Chip transfers + Flop cascade + River reveal + BJ shoe hit (deduplicating raw blackjack_shoe_slide)
+    (stub.playStepAudioAndFlight as (res: unknown, comp: string) => void).call(
+      stub,
+      {
+        audioEvents: ['chip_all_in_shove', 'blackjack_shoe_slide'],
+        chipTransferEvents: [
+          { id: 'ct-1', fromSeat: 'west_near', toSeatOrPot: 'pot', amountChips: 320, kind: 'all_in', tellSloppiness01: 0.9 },
+        ],
+        streetDealEvent: { seq: 1, street: 'flop', cards: [] },
+        blackjackShoeDealCount: 2,
+      },
+      'west_near',
+    );
+    expect(triggerChipSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: 'west_near',
+        to: 'pot',
+        amount: 320,
+        style: 'all_in_splash',
+        tellSloppiness01: 0.9,
+      }),
+    );
+    expect(flopCascadeSpy).toHaveBeenCalledTimes(1);
+    expect(shoeHitSpy).toHaveBeenCalledWith(1, 'west_near');
+    expect(audioPlaySpy).not.toHaveBeenCalledWith('blackjack_shoe_slide', expect.anything());
+
+    bcChrome.dispose();
+    bcRoot.remove();
+  });
+
+  it('P10. Phase 2B Mobile UI Open-Felt Parity: 3-blade rail + In-Place Raise Morph + short-stack preset dedupe + ZERO OS emojis + data-tilted + 21+3 Rebet label + Hard-11 Double + Lower-Felt Insurance Bar', () => {
+    setViewport(390, 844);
+    resetCasinoChromeTransientState();
+
+    // 10a. Hold'em 6-Max corridor classes (--w/--nw/--ne/--e), zero-text tilt rim, armed Stare-Down, short-stack preset dedupe, ZERO OS emojis!
+    const pkVis = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+      seed: 2026,
+    }).getVisualState();
+    pkVis.rivals[0].isTilted = true;
+    pkVis.pokerHud = {
+      ...(pkVis.pokerHud!),
+      toCall: 20,
+      callPotOddsLabel: '3:1 pot',
+      potSize: 60,
+      minRaise: 40,
+      maxRaise: 60, // Short stack: ⅓, ½, Pot collapse -> MUST deduplicate!
+      humanStack: 60,
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      canBetOrRaise: true,
+      canAllIn: true,
+      canRebuy: false,
+      freeCheckGuard: false,
+      canStareDownSeatIds: [pkVis.rivals[1].playerId],
+      stareDownUsedThisHand: false,
+      canSkipToNextHand: true,
+      canRabbitHunt: true,
+      canFlashBluff: true,
+      riverSweatPending: true,
+      riverSweatProgress: 0.45,
+      liveHandRank: {
+        madeLabel: 'Flush',
+        kickerLabel: 'Ace high',
+        outsCount: 0,
+        tier: 'strong',
+        justImproved: true,
+        liveBestFiveCardIds: [],
+      },
+    };
+    const cbs = {
+      ...makeNoopCallbacks(),
+      onPokerStareDown: vi.fn(),
+      onPokerRabbitHunt: vi.fn(),
+      onPokerFlashBluff: vi.fn(),
+      onPokerSkipToNextHand: vi.fn(),
+      onPokerCommitRiverSweat: vi.fn(),
+      onPokerBetScrubChange: vi.fn(),
+      onPokerBetDrawerToggle: vi.fn(),
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        ephemeralFeedback: { reason: 'Free check!', timestamp: Date.now() },
+      },
+      cbs,
+    );
+
+    // Verify 6-Max corridor shorthand classes for Mobile UI zero-collision CSS!
+    expect(host.querySelector('.seat-medallion-anchor--w')).toBeTruthy();
+    expect(host.querySelector('.seat-medallion-anchor--nw')).toBeTruthy();
+    expect(host.querySelector('.seat-medallion-anchor--ne')).toBeTruthy();
+    expect(host.querySelector('.seat-medallion-anchor--e')).toBeTruthy();
+
+    // Tilted rival: zero-text ember rim attributes, ZERO 🔥 emoji or TILT text!
+    const tiltedMed = host.querySelector<HTMLElement>('[data-testid="seat-medallion-west_near"]')!;
+    expect(tiltedMed.dataset.tilted).toBe('true');
+    expect(tiltedMed.classList.contains('is-tilted')).toBe(true);
+    expect(tiltedMed.textContent).not.toMatch(/🔥|\bTILT\b/i);
+
+    // ZERO OS emojis anywhere across all Phase 2B casino buttons!
+    expect(host.innerHTML).not.toMatch(/[🐇🃏🔥👁⏩]/u);
+    expect(host.querySelector('[data-testid="poker-btn-call"]')?.textContent).toContain('3:1 pot');
+    expect(host.querySelector('[data-testid="poker-action-dock"]')?.classList.contains('is-short-stack')).toBe(true);
+
+    // Short-stack presets strictly deduplicated (no two buttons share the same chip amount!)
+    const presetAmounts = Array.from(host.querySelectorAll<HTMLButtonElement>('[data-poker-preset]')).map(
+      (b) => Number(b.dataset.pokerPreset),
+    );
+    expect(new Set(presetAmounts).size).toBe(presetAmounts.length);
+
+    // Direct-touch armed rival medallion fires Stare-Down!
+    const armedMed = host.querySelector<HTMLButtonElement>('[data-testid="seat-medallion-west_far"]')!;
+    expect(armedMed.dataset.staredownArmed).toBe('1');
+    armedMed.click();
+    expect(cbs.onPokerStareDown).toHaveBeenCalledWith(pkVis.rivals[1].playerId);
+
+    // Rabbit Hunt, Flash Bluff, Skip to Next Hand, River Sweat 1-tap bypass, Free-Check whisper
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-rabbit-hunt-btn"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-flash-bluff-btn"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-skip-hand-btn"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-sweat-whisper"]')!.click();
+    expect(cbs.onPokerRabbitHunt).toHaveBeenCalledTimes(1);
+    expect(cbs.onPokerFlashBluff).toHaveBeenCalledTimes(1);
+    expect(cbs.onPokerSkipToNextHand).toHaveBeenCalledTimes(1);
+    expect(cbs.onPokerCommitRiverSweat).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-testid="poker-free-check-whisper"]')?.textContent).toBe('Free check!');
+
+    // 10b. Blackjack explicit 21+3 Rebet label, 21+3 side-bet toggle, Hard 11 Double breath, Lower-Felt Insurance bar!
+    const bjVis = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] }).getVisualState(),
+    );
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      phase: 'betting',
+      bankroll: 1000,
+      currentBet: 50,
+      canPlaceBet: true,
+      canDeal: true,
+      canPlaceSideBet: true,
+      sideBet21Plus3Chips: 0,
+      canRebetAndDeal: true,
+      lastBetChips: 50,
+      lastSideBetChips: 10,
+      cutCardReached: true,
+    };
+    const bjCbs = {
+      ...makeNoopCallbacks(),
+      onBlackjackPlaceSideBet: vi.fn(),
+      onBlackjackRebetAndDeal: vi.fn(),
+      onBlackjackInsurance: vi.fn(),
+      onBlackjackRevealDoubleCard: vi.fn(),
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    const rebetBtnWithSide = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-rebet-deal"]')!;
+    expect(rebetBtnWithSide.textContent).toBe('Rebet $50 + $10 (21+3) ▸');
+    rebetBtnWithSide.click();
+    expect(bjCbs.onBlackjackRebetAndDeal).toHaveBeenCalledWith(1);
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-sidebet-21plus3"]')!.click();
+    expect(bjCbs.onBlackjackPlaceSideBet).toHaveBeenCalledWith(10);
+
+    // Pre-deal when currentBet === lastBetChips && lastSideBetChips === 0 -> single gold CTA (`Clear | 2× | Deal $50 ▸`), zero duplicate Deal!
+    bjVis.blackjackHud.lastSideBetChips = 0;
+    bjCbs.onBlackjackPlaceBet = vi.fn();
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    expect(host.querySelector('[data-testid="bj-btn-rebet-deal"]')).toBeNull();
+    expect(host.querySelector('[data-testid="bj-btn-deal"]')?.textContent).toBe('Deal $50 ▸');
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-wager-2x"]')!.click();
+    expect(bjCbs.onBlackjackPlaceBet).toHaveBeenCalledWith(100);
+
+    // Post-hand (`phase: 'hand_over'`) without prior side bet -> instant 1-tap `Rebet $50 & Deal ▸` + `2× Rebet ▸`!
+    bjVis.blackjackHud.phase = 'hand_over';
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    expect(host.querySelector('[data-testid="bj-btn-rebet-deal"]')?.textContent).toBe('Rebet $50 & Deal ▸');
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-rebet-deal-2x"]')!.click();
+    expect(bjCbs.onBlackjackRebetAndDeal).toHaveBeenCalledWith(2);
+
+    // Hard 11 -> `.is-hard-eleven` on DOUBLE 2× + Double Peel Whisper!
+    bjVis.blackjackHud.phase = 'player_turn';
+    bjVis.blackjackHud.canHit = true;
+    bjVis.blackjackHud.canStand = true;
+    bjVis.blackjackHud.canDouble = true;
+    bjVis.blackjackHud.doubleDownSqueezePending = true;
+    bjVis.blackjackHud.playerHandTotals = [
+      { handIndex: 0, totalLabel: '11', betChips: 50, status: 'active', isActive: true },
+    ];
+    bjVis.blackjackBroadcastSnapshot = null;
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    expect(host.querySelector('[data-testid="bj-btn-double"]')?.classList.contains('is-hard-eleven')).toBe(true);
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-peel-whisper"]')!.click();
+    expect(bjCbs.onBlackjackRevealDoubleCard).toHaveBeenCalledTimes(1);
+
+    // Insurance offer -> lower-felt `.bj-insurance-bar` cleanly wired inside `.casino-dock-anchor`!
+    bjVis.blackjackHud.phase = 'insurance_offer';
+    bjVis.blackjackHud.canInsure = true;
+    bjVis.blackjackHud.canTakeEvenMoney = false;
+    bjVis.blackjackHud.insuranceCost = 25;
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    const insBar = host.querySelector<HTMLElement>('[data-testid="bj-insurance-bar"]')!;
+    expect(insBar).toBeTruthy();
+    expect(insBar.closest('[data-testid="casino-dock-anchor"]')).toBeTruthy();
+    insBar.querySelector<HTMLButtonElement>('[data-testid="bj-btn-insurance"]')!.click();
+    expect(bjCbs.onBlackjackInsurance).toHaveBeenCalledWith(true, false);
+  });
+
+  it('P11. Phase 2B Master Zero-Ghost-Engine Wiring: 8 Broadcast Hooks, 1650ms 3D Felt Showdown Staging, Stare-Down, Audio Cinema & Graphics Tactile Hooks', () => {
+    vi.useFakeTimers();
+    try {
+      const dir = createBroadcastDirector();
+      const bcRoot = document.createElement('div');
+      document.body.appendChild(bcRoot);
+      const bcChrome = createBroadcastChrome();
+      bcChrome.mount(bcRoot);
+
+      const notifyNewHandSpy = vi.spyOn(dir, 'notifyNewPokerHand');
+      const stareBeatSpy = vi.spyOn(dir, 'requestPokerStareDownBeat');
+      const endStareSpy = vi.spyOn(dir, 'endPokerStareDownBeat');
+      const showdownBeatSpy = vi.spyOn(dir, 'requestPokerShowdownBeat');
+      const setShowdownSpy = vi.spyOn(dir, 'setShowdownState');
+      const pokerBeatSpy = vi.spyOn(dir, 'requestPokerStreetBeat');
+      const bjBeatSpy = vi.spyOn(dir, 'requestBlackjackBeat');
+      const rabbitBeatSpy = vi.spyOn(dir, 'requestPokerRabbitHuntBeat');
+      const flashBeatSpy = vi.spyOn(dir, 'requestPokerFlashBluffBeat');
+      const fastFwdSpy = vi.spyOn(dir, 'cancelCutawaysForFastForward');
+
+      const audioMocks = {
+        play: vi.fn().mockResolvedValue(undefined),
+        playSeatedCardAction: vi.fn().mockResolvedValue(undefined),
+        playShowdownStinger: vi.fn().mockResolvedValue(undefined),
+        playDealCascade: vi.fn().mockResolvedValue(undefined),
+        playInvalidTapReject: vi.fn().mockResolvedValue(undefined),
+        playMicroTactileTick: vi.fn().mockResolvedValue(undefined),
+        setTableHeatTier: vi.fn(),
+        setPotGravityMix: vi.fn(),
+        playSunnyTailThumpTell: vi.fn().mockResolvedValue(undefined),
+        playPokerHandUpgradeGlint: vi.fn().mockResolvedValue(undefined),
+        playAllInThreeBeatDrop: vi.fn().mockResolvedValue(undefined),
+        playChipBetWithTell: vi.fn().mockResolvedValue(undefined),
+        playPokerFlopCascade: vi.fn().mockResolvedValue(undefined),
+        playPokerStreetReveal: vi.fn().mockResolvedValue(undefined),
+        playBlackjackShoeHit: vi.fn().mockResolvedValue(undefined),
+        playBlackjackCutCardFlick: vi.fn().mockResolvedValue(undefined),
+        playBlackjackDealerBustTableCelebrate: vi.fn().mockResolvedValue(undefined),
+        startStareDown: vi.fn().mockResolvedValue(undefined),
+        stopStareDown: vi.fn(),
+        playPokerRabbitHuntReveal: vi.fn().mockResolvedValue(undefined),
+        playFlashBluffReveal: vi.fn().mockResolvedValue(undefined),
+      };
+      const directorMocks = {
+        syncPokerBlackjackVisuals: vi.fn(),
+        triggerRivalAction: vi.fn(),
+        triggerChipTransfer: vi.fn(),
+        triggerStareDown: vi.fn().mockReturnValue(true),
+        releaseStareDown: vi.fn(),
+        triggerRabbitHunt: vi.fn(),
+        triggerBlackjackReshuffleCeremony: vi.fn(),
+        triggerFeltCheckTap: vi.fn(),
+        triggerHoleCardFoldFlick: vi.fn(),
+        setChipDragPreview: vi.fn(),
+        setTableHeatTier: vi.fn(),
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        setRivalTurnHandDip: vi.fn(),
+        setFeltTacticalBloom: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+      };
+
+      const pkCtrl = makeController('poker_holdem', {
+        variantId: 'nl_holdem_6max',
+        playerCount: 6,
+        opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'peacock'],
+        seed: 7777,
+      });
+      const pkVis = pkCtrl.getVisualState();
+      pkVis.tableHeatTier = 3;
+      pkVis.rivals[0].tailThumpAudio = true;
+      pkVis.pokerStareDown = {
+        seq: 1,
+        targetSeatId: pkVis.rivals[0].playerId,
+        targetName: 'Gus',
+        targetMascotId: 'barnaby',
+        targetCompass: 'west_near',
+        tellType: 'double_blink',
+        audioTellKind: 'nervous_bluff',
+        captionHint: '',
+        durationMs: 2000,
+      };
+      const board5 = [
+        { id: 'hearts-14', suit: 'hearts' as const, rank: 14 as const },
+        { id: 'hearts-13', suit: 'hearts' as const, rank: 13 as const },
+        { id: 'hearts-9', suit: 'hearts' as const, rank: 9 as const },
+        { id: 'clubs-4', suit: 'clubs' as const, rank: 4 as const },
+        { id: 'spades-2', suit: 'spades' as const, rank: 2 as const },
+      ];
+      const heroHole = [
+        { id: 'hearts-12', suit: 'hearts' as const, rank: 12 as const, faceUp: true },
+        { id: 'hearts-7', suit: 'hearts' as const, rank: 7 as const, faceUp: true },
+      ];
+      pkVis.pokerBlackjackState = {
+        mode: 'poker',
+        communityCards: board5,
+        pokerHoleCards: heroHole,
+      };
+      pkVis.pokerHud = {
+        ...(pkVis.pokerHud!),
+        potSize: 640,
+        humanStack: 90,
+        blindsLabel: '$10/$20',
+        isAllInRunout: true,
+        riverSweatPending: true,
+        freeCheckGuard: true,
+        liveHandRank: {
+          madeLabel: 'Flush',
+          kickerLabel: 'Ace high',
+          outsCount: 0,
+          tier: 'monster',
+          justImproved: true,
+          liveBestFiveCardIds: ['hearts-14', 'hearts-13', 'hearts-12', 'hearts-9', 'hearts-7'],
+        },
+        dossierUnlockNote: {
+          mascotId: 'barnaby',
+          speakerName: 'Gus',
+          tellType: 'double_blink',
+          note: 'Gus double-blinks on missed River draws',
+          verifiedCount: 1,
+        },
+        showdownReveal: {
+          winningCardIds: ['hearts-14', 'hearts-13', 'hearts-12', 'hearts-9', 'hearts-7'],
+          winnerSeatIds: ['human'],
+          potChips: 640,
+          winningHandLabel: 'Flush, Ace High',
+          runnerUpHandLabel: 'Flush, Queen High',
+          whatBeatWhatSummary: 'Flush (A♥ high) beats Flush (Q♥ high)',
+          rivalReadNote: null,
+          revealedRivalHands: [
+            {
+              seatId: 'human',
+              name: 'You',
+              compass: 'south',
+              cards: [heroHole[0], heroHole[1]],
+              handRankLabel: 'Flush, Ace High',
+              mucked: false,
+              isWinner: true,
+              wonChips: 640,
+              revealOrder: 1,
+            },
+            {
+              seatId: pkVis.rivals[0].playerId,
+              name: 'Gus',
+              mascotId: 'barnaby',
+              compass: 'west_near',
+              cards: null,
+              handRankLabel: 'Mucked',
+              mucked: true,
+              isWinner: false,
+              wonChips: 0,
+              revealOrder: 2,
+            },
+          ],
+        },
+      };
+      pkVis.pokerBroadcastSnapshot = {
+        ...(pkVis.pokerBroadcastSnapshot!),
+        handNumber: 2,
+        lastBeat: {
+          seq: 11,
+          handNumber: 2,
+          street: 'turn',
+          actorId: pkVis.rivals[1].playerId,
+          actorName: 'Cleo',
+          actorCompass: 'west_far',
+          actionBeat: 'all_in_shove',
+          amountChips: 320,
+          potAfterChips: 640,
+          headline: 'Cleo shoves $320!',
+        },
+      };
+
+      const modalRoot = document.createElement('div');
+      const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+      stub.mode = 'table';
+      stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max', deckId: 'classic_linen', worldId: 'velvet_club' };
+      stub.save = loadSaveState();
+      stub.runToken = 1;
+      stub.isFolioOpen = false;
+      stub.activePopover = null;
+      stub.activeShowdownSummary = null;
+      stub.recordedHandKeys = new Set<string>();
+      stub.handReplaySnapshots = [];
+      stub.ginShowdownTimers = [];
+      stub.reactionCutawayTimers = [];
+      stub.pokerStareDownTimer = null;
+      stub.pokerShowdownRevealTimer = null;
+      stub.oldMaidEyesOverCardsDonor = null;
+      stub.goFishTargetLockKey = null;
+      stub.humanLaydownSettleUntilMs = 0;
+      stub.crazyEightsLegalGlintUntilMs = 0;
+      stub.activeXRayWarCounts = null;
+      stub.lastBroadcastBanterKey = '';
+      stub.lastBroadcastChyronKey = '';
+      stub.lastGhostSlipId = '';
+      stub.lastWarSpoilsKey = '';
+      stub.lastGoFishHandoverKey = '';
+      stub.lastCrazyRecycleKey = '';
+      stub.lastHeartsBrokenPulseKey = '';
+      stub.lastWarChoreographyKey = '';
+      stub.lastWarDuelCameraKey = '';
+      stub.lastMicroVictoryId = '';
+      stub.lastCamaraderieKey = '';
+      stub.lastPokerStreetBeatKey = '';
+      stub.lastPokerSplitPotBeatKey = '';
+      stub.lastPokerAiReraiseSeq = 10;
+      stub.lastPokerAiBetStreetKey = '2:turn';
+      stub.lastPokerAiBetActorId = pkVis.rivals[0].playerId;
+      stub.lastPokerNotifiedHandNumber = 1;
+      stub.lastPokerStareDownSeq = -1;
+      stub.lastPokerUpgradeGlintKey = '';
+      stub.lastSunnyTailThumpKey = '';
+      stub.lastPokerRiverSweatCueKey = '';
+      stub.lastBjDoublePeelCueKey = '';
+      stub.lastBlackjackCutCardHand = -1;
+      stub.prevBlackjackShoeRemaining = 220;
+      stub.lastBlackjackPeekBeatKey = '';
+      stub.lastBlackjackDealerRunoutKey = '';
+      stub.lastBlackjackDealerBustKey = '';
+      stub.prevBlackjackDealerHoleRevealed = false;
+      stub.lastRivalActionKey = '';
+      stub.lastRivalActionAtMs = 0;
+      stub.broadcastDirector = dir;
+      stub.modalRoot = modalRoot;
+      stub.uiRoot = host;
+      stub.audioEngine = audioMocks;
+      stub.controller = {
+        getVisualState: () => pkVis,
+        getSeats: () => pkCtrl.getSeats(),
+        getPostHandSummary: () => ({
+          gameId: 'poker_holdem',
+          gameTitle: "Texas Hold'em",
+          handNumber: 2,
+          isHandComplete: true,
+          isMatchOver: false,
+          winnerId: 'human',
+          winnerName: 'You',
+          headline: 'You Win $640!',
+          subheadline: 'Flush, Ace High',
+          undosUsed: 0,
+          standings: [{ playerId: 'human', name: 'You', score: 1640, deltaText: '+$640', detail: '', isWinner: true }],
+          highlights: [],
+        }),
+        getGoFishAnalyticsPair: () => null,
+        getHandProgressionMilestones: () => ({}),
+        getPostHandBroadcastSummary: () => null,
+        pokerFold: vi.fn(),
+        pokerRabbitHunt: vi.fn().mockReturnValue({ audioEvents: [] }),
+        pokerFlashBluff: vi.fn().mockReturnValue({ audioEvents: [] }),
+        pokerSkipToNextHand: vi.fn().mockReturnValue({ audioEvents: [] }),
+      };
+      stub.renderBroadcastHud = () => bcChrome.render(dir.getRenderState(2500));
+      stub.renderTableChromeOnly = vi.fn();
+      stub.handleUserResult = vi.fn().mockResolvedValue(undefined);
+      stub.syncBodyCameraPresetDataset = vi.fn();
+      stub.tableStage = {
+        syncVisualState: vi.fn(),
+        getCameraMode: () => 'eye_level',
+        getCameraFocusState: () => ({ manualFocusSeat: null }),
+        setTargetLockSeat: vi.fn(),
+        focusSeatCompass: vi.fn(),
+        setHandVisible: vi.fn(),
+        triggerCardFlightSpec: vi.fn(),
+        triggerCardFlight: vi.fn(),
+        getDirectorApi: () => directorMocks,
+      };
+
+      // 11a. Table Heat Tier + Pot Gravity + Sunny Tail Thump + Hand Upgrade Glint
+      (stub.syncStageVisualState as (v: typeof pkVis) => void).call(stub, pkVis);
+      expect(directorMocks.setTableHeatTier).toHaveBeenCalledWith(3);
+      expect(audioMocks.setTableHeatTier).toHaveBeenCalledWith(3);
+      expect(audioMocks.setPotGravityMix).toHaveBeenCalledWith(32, true);
+      expect(audioMocks.playSunnyTailThumpTell).toHaveBeenCalledWith('west_near');
+      expect(audioMocks.playPokerHandUpgradeGlint).toHaveBeenCalledWith(3);
+
+      // 11b. notifyNewPokerHand + Stare-Down + ai_vs_ai_allin (with tags + 3-Beat Drop) + interactiveSweat + tableHeatTier momentum!
+      (stub.syncBroadcastVisualTelemetry as (v: typeof pkVis) => void).call(stub, pkVis);
+      expect(notifyNewHandSpy).toHaveBeenCalled();
+      expect(stareBeatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ targetSeatId: pkVis.rivals[0].playerId, tellType: 'double_blink' }),
+        expect.any(Number),
+      );
+      expect(directorMocks.triggerStareDown).toHaveBeenCalledWith(pkVis.rivals[0].playerId, 'double_blink', 2000);
+      expect(audioMocks.startStareDown).toHaveBeenCalledWith(
+        expect.objectContaining({ seatCompass: 'west_near', tellKind: 'nervous_bluff' }),
+      );
+      expect(pokerBeatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ beat: 'river_sweat', interactiveSweat: true }),
+        expect.any(Number),
+      );
+      expect(pokerBeatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          beat: 'ai_vs_ai_allin',
+          isCalledAllInRunout: true,
+          primaryTag: expect.stringContaining('CLEO'),
+          secondaryTag: expect.stringContaining('GUS'),
+        }),
+        expect.any(Number),
+      );
+      expect(audioMocks.playAllInThreeBeatDrop).toHaveBeenCalledWith('west_far');
+      expect(document.body.dataset.tableHeat).toBe('molten');
+
+      // Stare-Down auto-releases cleanly on durationMs expiry
+      vi.advanceTimersByTime(2100);
+      expect(endStareSpy).toHaveBeenCalled();
+      expect(audioMocks.stopStareDown).toHaveBeenCalled();
+      expect(directorMocks.releaseStareDown).toHaveBeenCalled();
+
+      // 11c. Free-Check Guard bounces hole cards back without calling pokerFold!
+      (stub.handlePokerFoldWithFreeCheckGuard as () => void).call(stub);
+      expect(directorMocks.triggerHoleCardFoldFlick).toHaveBeenCalledWith(true);
+      expect((stub.controller as { pokerFold: ReturnType<typeof vi.fn> }).pokerFold).not.toHaveBeenCalled();
+
+      // 11d. Chip Bet Tell Audio + Flop Cascade with burn card!
+      (stub.playStepAudioAndFlight as (r: unknown, c: string) => void).call(
+        stub,
+        {
+          audioEvents: ['chip_bet_single'],
+          chipTransferEvents: [
+            { id: 'c1', fromSeat: 'west_near', toSeatOrPot: 'pot', amountChips: 80, kind: 'bet', tellSloppiness01: 0.75 },
+          ],
+          streetDealEvent: { seq: 2, street: 'flop', cards: [] },
+        },
+        'west_near',
+      );
+      expect(audioMocks.playChipBetWithTell).toHaveBeenCalledWith('stack', 0.75, 'west_near');
+      expect(audioMocks.playPokerFlopCascade).toHaveBeenCalledWith(120, undefined, true);
+
+      // 11e. 1-Tap Rabbit Hunt, Flash Bluff, and Skip to Next Hand!
+      pkVis.pokerHud.rabbitHuntCards = [board5[4]];
+      pkVis.pokerHud.flashedBluffResult = {
+        cards: [heroHole[0], heroHole[1]],
+        wasTrueBluff: true,
+        headline: 'Flashed Q♥ 7♥!',
+        tiltedSeatIds: [pkVis.rivals[0].playerId],
+        tiltedSeatNames: ['Gus'],
+      };
+      (stub.handlePokerRabbitHuntAction as () => void).call(stub);
+      expect(directorMocks.triggerRabbitHunt).toHaveBeenCalledWith([board5[4]]);
+      expect(rabbitBeatSpy).toHaveBeenCalled();
+      (stub.handlePokerFlashBluffAction as () => void).call(stub);
+      expect(flashBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ cardsLabel: 'Q♥ 7♥' }), expect.any(Number));
+      (stub.handlePokerSkipToNextHandAction as () => void).call(stub);
+      expect(fastFwdSpy).toHaveBeenCalled();
+
+      // 11f. 3D Felt Showdown Staging: requestPokerShowdownBeat waits 1650ms BEFORE setShowdownState glides in with exact 5 winningCards + mucked + dossierUnlockNote + whatBeatWhatSummary!
+      (stub.openPostHandCeremony as () => void).call(stub);
+      expect(showdownBeatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          winnerName: 'You',
+          potAmount: 640,
+          winningHandRank: 'Flush, Ace High',
+          runnerUpHandRank: 'Flush, Queen High',
+        }),
+        expect.any(Number),
+      );
+      expect(setShowdownSpy).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1700);
+      expect(setShowdownSpy).toHaveBeenCalledTimes(1);
+      const sdArg = setShowdownSpy.mock.calls[0][0]!;
+      expect(sdArg.pokerBreakdown?.winningCards).toEqual(['A♥', 'K♥', 'Q♥', '9♥', '7♥']);
+      expect(sdArg.scoreSummary).toBe('Flush (A♥ high) beats Flush (Q♥ high)');
+      expect(sdArg.dossierUnlockNote).toEqual(expect.objectContaining({ note: 'Gus double-blinks on missed River draws' }));
+      expect(sdArg.revealedHands?.find((h) => h.seatName === 'Gus')?.mucked).toBe(true);
+      expect(sdArg.revealedHands?.find((h) => h.seatName === 'You')?.isWinner).toBe(true);
+
+      // 11g. Blackjack Cut Card Warning, Shoe Reshuffle Ceremony, Interactive Double Peel, Dealer Bust Celebrate & dealerCards in X-Ray!
+      const bjVis = normalizeCasinoVisualState(
+        makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] }).getVisualState(),
+      );
+      bjVis.blackjackHud = {
+        ...(bjVis.blackjackHud!),
+        shoeRemaining: 300, // Jumped UP from prevBlackjackShoeRemaining (220) -> reshuffle!
+        cutCardReached: true,
+        doubleDownSqueezePending: true,
+        dealerTotalLabel: 'Bust 23',
+      };
+      bjVis.blackjackBroadcastSnapshot = {
+        ...(bjVis.blackjackBroadcastSnapshot!),
+        handNumber: 4,
+        dealerHoleRevealed: true,
+        dealerTotal: 23,
+        tablemates: [],
+        humanHands: [
+          {
+            handIndex: 0,
+            betChips: 50,
+            cards: [board5[0], board5[1]],
+            total: 20,
+            isSoft: false,
+            isNaturalBlackjack: false,
+            isFromSplit: false,
+            isSplitAce: false,
+            status: 'stood',
+            outcome: 'win',
+            netPayoutChips: 50,
+          },
+        ],
+      };
+      bjVis.pokerBlackjackState = {
+        mode: 'blackjack',
+        blackjackDealerCards: [
+          { card: board5[0], faceUp: true },
+          { card: board5[1], faceUp: true },
+          { card: board5[2], faceUp: true },
+        ],
+      };
+      (stub.config as { gameId: string }).gameId = 'blackjack';
+      (stub.controller as { getVisualState: () => unknown; getPostHandSummary: () => unknown }).getVisualState = () => bjVis;
+      (stub.controller as { getPostHandSummary: () => unknown }).getPostHandSummary = () => ({
+        gameId: 'blackjack',
+        gameTitle: 'Casino Blackjack',
+        handNumber: 4,
+        isHandComplete: true,
+        isMatchOver: false,
+        winnerId: 'human',
+        winnerName: 'You',
+        headline: 'Dealer Busts!',
+        subheadline: '+$50',
+        undosUsed: 0,
+        standings: [{ playerId: 'human', name: 'You', score: 1050, deltaText: '+$50', detail: '', isWinner: true }],
+        highlights: [],
+      });
+
+      (stub.syncBroadcastVisualTelemetry as (v: typeof bjVis) => void).call(stub, bjVis);
+      expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'shoe_reshuffle' }), expect.any(Number));
+      expect(directorMocks.triggerBlackjackReshuffleCeremony).toHaveBeenCalledTimes(1);
+      expect(audioMocks.playBlackjackCutCardFlick).toHaveBeenCalled();
+      expect(bjBeatSpy).toHaveBeenCalledWith(expect.objectContaining({ beat: 'cut_card_warning' }), expect.any(Number));
+      expect(bjBeatSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ beat: 'double_down', interactivePeel: true }),
+        expect.any(Number),
+      );
+      expect(audioMocks.playBlackjackDealerBustTableCelebrate).toHaveBeenCalled();
+
+      (stub.openPostHandCeremony as () => void).call(stub);
+      const bjSdArg = setShowdownSpy.mock.calls[1][0]!;
+      expect(bjSdArg.blackjackBreakdown?.dealerCards).toEqual(['A♥', 'K♥', '9♥']);
+
+      bcChrome.dispose();
+      bcRoot.remove();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('P12. Live-3D Addendum Regressions: BUG-067/068 6-Max pairwise non-overlap across 360/844/1280 + BUG-070 Split-Screen/Stare-Down hint hide + BUG-073 5:1+ + BUG-078 anti-spoiler + BUG-080/081 formatting & Dealer brow/chat clearance', () => {
+    const rectsHit = (
+      a: { left: number; top: number; right: number; bottom: number },
+      b: { left: number; top: number; right: number; bottom: number },
+    ) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+
+    // 12a. BUG-068: buildMatchOpponentRoster ALWAYS returns 5 unique canonical mascots (never 3 Hank clones!)
+    const roster6Max = buildMatchOpponentRoster('poker_holdem', 6, [
+      'mochi',
+      'not_a_mascot' as unknown as 'mochi',
+      'Hank' as unknown as 'mochi',
+      'gus' as unknown as 'barnaby',
+      'bogus_clone' as unknown as 'mochi',
+    ]);
+    expect(roster6Max).toHaveLength(5);
+    expect(new Set(roster6Max).size).toBe(5);
+    expect(roster6Max.filter((m) => m === 'mochi')).toHaveLength(1);
+    expect(roster6Max).toContain('barnaby');
+
+    // 12b. BUG-067 (`360x660` Portrait, `844x390` Landscape, `1280x800` Desktop):
+    // 0px pairwise overlap across all 5 seats + 0px collision with [🏠], [💬], [📹 TV ⚙], You • $X, and Portrait y=40..76 banter!
+    const pkCtrl = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'aldous'],
+      seed: 9021,
+    });
+    const pkVis = pkCtrl.getVisualState();
+    const readMedallionRects = (wGuess: number, hGuess = 24) =>
+      Array.from(host.querySelectorAll<HTMLElement>('.seat-medallion-anchor')).map((anc) => {
+        const left = Number.parseFloat(anc.style.left || '0');
+        const top = Number.parseFloat(anc.style.top || '0');
+        return {
+          seat: anc.getAttribute('data-seat-compass-6max') ?? anc.dataset.seatCompass ?? 'north',
+          left,
+          top,
+          right: left + wGuess,
+          bottom: top + hGuess,
+        };
+      });
+
+    // Portrait 360x660 (`live_01` / `live_02`): west_far MUST clear [💬] AND all 5 seats MUST sit at y >= 84 below banter!
+    setViewport(360, 660);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    host.querySelectorAll<HTMLElement>('.seat-medallion').forEach((b) => {
+      b.getBoundingClientRect = () => mkRect(0, 0, 108, 24);
+      const plate = b.querySelector<HTMLElement>('.seat-medallion__plate');
+      if (plate) plate.getBoundingClientRect = () => mkRect(0, 0, 108, 22);
+    });
+    const home360 = host.querySelector<HTMLElement>('[data-testid="pin-home"]');
+    if (home360) home360.getBoundingClientRect = () => mkRect(6, 6, 48, 48);
+    const chat360 = host.querySelector<HTMLElement>('[data-testid="quick-react-toggle"]');
+    if (chat360) chat360.getBoundingClientRect = () => mkRect(10, 54, 50, 90);
+    const cam360 = host.querySelector<HTMLElement>('[data-testid="camera-view-btn"]');
+    if (cam360) cam360.getBoundingClientRect = () => mkRect(240, 6, 306, 46);
+    const gear360 = host.querySelector<HTMLElement>('[data-testid="pin-folio"]');
+    if (gear360) gear360.getBoundingClientRect = () => mkRect(312, 6, 354, 46);
+    const projs360 = [
+      { playerId: pkVis.rivals[0].playerId, compass: 'west' as const, anchorX: 52, anchorY: 220, headBounds: { minX: 20, maxX: 88, minY: 168, maxY: 242 } },
+      { playerId: pkVis.rivals[1].playerId, compass: 'west' as const, anchorX: 98, anchorY: 166, headBounds: { minX: 66, maxX: 132, minY: 122, maxY: 192 } },
+      { playerId: pkVis.rivals[2].playerId, compass: 'north' as const, anchorX: 180, anchorY: 152, headBounds: { minX: 146, maxX: 214, minY: 112, maxY: 184 } },
+      { playerId: pkVis.rivals[3].playerId, compass: 'east' as const, anchorX: 262, anchorY: 166, headBounds: { minX: 228, maxX: 294, minY: 122, maxY: 192 } },
+      { playerId: pkVis.rivals[4].playerId, compass: 'east' as const, anchorX: 308, anchorY: 220, headBounds: { minX: 272, maxX: 340, minY: 168, maxY: 242 } },
+    ];
+    syncLiveCameraProjectionChrome(host, {
+      visual: pkVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: projs360,
+    });
+    const rects360 = readMedallionRects(108, 22);
+    expect(rects360).toHaveLength(5);
+    const chatBox360 = { left: 10, top: 54, right: 50, bottom: 90 };
+    for (const r of rects360) {
+      expect(r.top).toBeGreaterThanOrEqual(84);
+      expect(rectsHit(r, chatBox360)).toBe(false);
+    }
+    for (let i = 0; i < rects360.length; i += 1) {
+      for (let j = i + 1; j < rects360.length; j += 1) {
+        expect(rectsHit(rects360[i], rects360[j])).toBe(false);
+      }
+    }
+
+    // Landscape 844x390 (`live_04` / `live_05`): east_far & east_near MUST clear [📹 TV ⚙] AND each other!
+    setViewport(844, 390);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    host.querySelectorAll<HTMLElement>('.seat-medallion').forEach((b) => {
+      b.getBoundingClientRect = () => mkRect(0, 0, 126, 22);
+      const plate = b.querySelector<HTMLElement>('.seat-medallion__plate');
+      if (plate) plate.getBoundingClientRect = () => mkRect(0, 0, 126, 20);
+    });
+    const projs844 = [
+      { playerId: pkVis.rivals[0].playerId, compass: 'west' as const, anchorX: 112, anchorY: 146, headBounds: { minX: 78, maxX: 146, minY: 116, maxY: 184 } },
+      { playerId: pkVis.rivals[1].playerId, compass: 'west' as const, anchorX: 256, anchorY: 102, headBounds: { minX: 222, maxX: 290, minY: 66, maxY: 136 } },
+      { playerId: pkVis.rivals[2].playerId, compass: 'north' as const, anchorX: 422, anchorY: 94, headBounds: { minX: 388, maxX: 456, minY: 58, maxY: 128 } },
+      { playerId: pkVis.rivals[3].playerId, compass: 'east' as const, anchorX: 590, anchorY: 102, headBounds: { minX: 556, maxX: 624, minY: 66, maxY: 136 } },
+      { playerId: pkVis.rivals[4].playerId, compass: 'east' as const, anchorX: 726, anchorY: 146, headBounds: { minX: 692, maxX: 760, minY: 116, maxY: 184 } },
+    ];
+    syncLiveCameraProjectionChrome(host, {
+      visual: pkVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: projs844,
+    });
+    const rects844 = readMedallionRects(126, 20);
+    const topRight844 = { left: 844 - 165, top: 0, right: 844, bottom: 52 };
+    const topLeft844 = { left: 0, top: 0, right: 54, bottom: 92 };
+    for (const r of rects844) {
+      expect(rectsHit(r, topRight844)).toBe(false);
+      expect(rectsHit(r, topLeft844)).toBe(false);
+    }
+    for (let i = 0; i < rects844.length; i += 1) {
+      for (let j = i + 1; j < rects844.length; j += 1) {
+        expect(rectsHit(rects844[i], rects844[j])).toBe(false);
+      }
+    }
+    // live_pk03_raise_844: strict left-to-right horizontal identity ordering (`west_far < north < east_far`)!
+    const wf844 = rects844.find((r) => r.seat === 'west_far')!;
+    const n844 = rects844.find((r) => r.seat === 'north')!;
+    const ef844 = rects844.find((r) => r.seat === 'east_far')!;
+    expect((wf844.left + wf844.right) * 0.5).toBeLessThan((n844.left + n844.right) * 0.5);
+    expect((n844.left + n844.right) * 0.5).toBeLessThan((ef844.left + ef844.right) * 0.5);
+
+    // Desktop 1280x800 (`live_06` / `gs11`): zero overlap with You • $1,000 AND zero east_near/east_far overlap!
+    setViewport(1280, 800);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    host.querySelectorAll<HTMLElement>('.seat-medallion').forEach((b) => {
+      b.getBoundingClientRect = () => mkRect(0, 0, 144, 24);
+      const plate = b.querySelector<HTMLElement>('.seat-medallion__plate');
+      if (plate) plate.getBoundingClientRect = () => mkRect(0, 0, 144, 22);
+    });
+    const ledger1280 = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+    if (ledger1280) ledger1280.getBoundingClientRect = () => mkRect(60, 12, 240, 44);
+    const projs1280 = [
+      { playerId: pkVis.rivals[0].playerId, compass: 'west' as const, anchorX: 160, anchorY: 168, headBounds: { minX: 112, maxX: 208, minY: 112, maxY: 224 } },
+      { playerId: pkVis.rivals[1].playerId, compass: 'west' as const, anchorX: 390, anchorY: 152, headBounds: { minX: 342, maxX: 438, minY: 96, maxY: 208 } },
+      { playerId: pkVis.rivals[2].playerId, compass: 'north' as const, anchorX: 640, anchorY: 142, headBounds: { minX: 592, maxX: 688, minY: 88, maxY: 198 } },
+      { playerId: pkVis.rivals[3].playerId, compass: 'east' as const, anchorX: 890, anchorY: 152, headBounds: { minX: 842, maxX: 938, minY: 96, maxY: 208 } },
+      { playerId: pkVis.rivals[4].playerId, compass: 'east' as const, anchorX: 1120, anchorY: 168, headBounds: { minX: 1072, maxX: 1168, minY: 112, maxY: 224 } },
+    ];
+    syncLiveCameraProjectionChrome(host, {
+      visual: pkVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: projs1280,
+    });
+    const rects1280 = readMedallionRects(144, 22);
+    const ledgerBox1280 = { left: 60, top: 12, right: 240, bottom: 44 };
+    for (const r of rects1280) {
+      expect(rectsHit(r, ledgerBox1280)).toBe(false);
+    }
+    // live_06: east_near (`Shelldon`) MUST stay beside Shelldon (`x >= 940`), NEVER wandering left onto Hank's jacket!
+    const eastNear1280 = rects1280.find((r) => r.seat === 'east_near');
+    expect(eastNear1280?.left ?? 0).toBeGreaterThanOrEqual(940);
+    for (let i = 0; i < rects1280.length; i += 1) {
+      for (let j = i + 1; j < rects1280.length; j += 1) {
+        expect(rectsHit(rects1280[i], rects1280[j])).toBe(false);
+      }
+    }
+
+    // 12c. BUG-078 (P0 anti-spoiler) + BUG-070 (hide squeeze hint during Stare-Down & Split-Screen) + 1-time Hand-1 whisper retirement
+    pkVis.pokerHud = {
+      ...(pkVis.pokerHud!),
+      humanStack: 2500,
+      holeCardSqueeze: 0.35,
+      bestHandRankLabel: 'K-5 Suited',
+      canFold: true,
+      canCheck: true,
+      canStareDownSeatIds: [pkVis.rivals[0].playerId],
+      stareDownUsedThisHand: false,
+      liveHandRank: {
+        madeLabel: 'Pair of Kings',
+        outsCount: 0,
+        tier: 'pair',
+        justImproved: false,
+        liveBestFiveCardIds: [],
+      },
+    };
+    pkVis.pokerBlackjackState = {
+      mode: 'poker',
+      pokerHoleCards: [
+        { id: 'spades-13', suit: 'spades', rank: 13, faceUp: false },
+        { id: 'spades-5', suit: 'spades', rank: 5, faceUp: false },
+      ],
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        stareDownHintRetired: false,
+        splitScreenActive: false,
+      },
+      makeNoopCallbacks(),
+    );
+    // Hole cards still face-down -> ZERO hand-rank spoiler in You pill OR poker-hand-rank-pill!
+    expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('$2,500');
+    expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).not.toContain('K-5 Suited');
+    expect(host.querySelector('[data-testid="poker-hand-rank-pill"]')).toBeNull();
+    expect(host.querySelector('[data-testid="poker-squeeze-hint"]')).toBeTruthy();
+    expect(host.querySelector('[data-testid="poker-staredown-hint"]')?.textContent).toBe('Tap face to Read');
+
+    // Split-Screen active alone MUST hide BOTH squeeze hint AND "Tap face to Read" (`gs06` fix)!
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        stareDownHintRetired: false,
+        splitScreenActive: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector('[data-testid="poker-squeeze-hint"]')).toBeNull();
+    expect(host.querySelector('[data-testid="poker-staredown-hint"]')).toBeNull();
+
+    // Retired Stare-Down hint also stays hidden even outside Split-Screen!
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        stareDownHintRetired: true,
+        splitScreenActive: false,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector('[data-testid="poker-staredown-hint"]')).toBeNull();
+
+    // Once hole cards are peeled (`holeCardSqueeze >= 0.72`), hand rank unlocks cleanly!
+    pkVis.pokerHud.holeCardSqueeze = 0.85;
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('K-5 Suited');
+    expect(host.querySelector('[data-testid="poker-hand-rank-pill"]')?.textContent).toContain('Pair of Kings');
+
+    // 12d. BUG-073 (`5:1+`), BUG-080 (`$12.50` / `$1,037.50` + Dealer brow clearance at `390x844` + `Dealer A♣` clear of `[💬]` at `844x390`)
+    const bjVis = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] }).getVisualState(),
+    );
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      phase: 'betting',
+      bankroll: 1037.5,
+      currentBet: 25,
+      canPlaceBet: true,
+      canDeal: true,
+      canPlaceSideBet: true,
+      sideBet21Plus3Chips: 0,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector('[data-testid="bj-btn-sidebet-21plus3"]')?.textContent).toContain('5:1+');
+    expect(host.querySelector('[data-testid="bj-btn-sidebet-21plus3"]')?.textContent).not.toContain('9:1+');
+    expect(host.querySelector('[data-testid="bj-bankroll"]')?.textContent).toContain('$1,037.50');
+    expect(host.querySelector('[data-testid="human-ledger-pill"]')?.textContent).toContain('$1,037.50');
+
+    // Insurance $12.50 + Dealer A♣ clear of `[💬]` on 844x390 + Dealer nameplate strictly off forehead on 390x844!
+    bjVis.blackjackHud.phase = 'insurance_offer';
+    bjVis.blackjackHud.canInsure = true;
+    bjVis.blackjackHud.canTakeEvenMoney = false;
+    bjVis.blackjackHud.insuranceCost = 12.5;
+    bjVis.blackjackHud.dealerTotalLabel = 'Showing A♣';
+    setViewport(390, 844);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector('[data-testid="bj-btn-insurance"]')?.textContent).toContain('$12.50');
+    const dealerBtn390 = host.querySelector<HTMLElement>('[data-testid="seat-medallion-north"]')!;
+    dealerBtn390.getBoundingClientRect = () => mkRect(0, 0, 128, 24);
+    const dealerPlate390 = dealerBtn390.querySelector<HTMLElement>('.seat-medallion__plate');
+    if (dealerPlate390) dealerPlate390.getBoundingClientRect = () => mkRect(0, 0, 128, 22);
+    const pushedDealerHead = { minX: 144, maxX: 246, minY: 96, maxY: 194 };
+    syncLiveCameraProjectionChrome(host, {
+      visual: bjVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: 'dealer',
+          compass: 'north',
+          anchorX: 195,
+          anchorY: 140,
+          headBounds: pushedDealerHead,
+          // Simulate bad forehead anchor from camera push-in (`live_08` / `live_10`)
+          safeNameplateAnchor: { x: 195, y: 112 },
+        },
+      ],
+    });
+    const dealerAnchor390 = host.querySelector<HTMLElement>('.seat-medallion-anchor--north')!;
+    const dLeft = Number.parseFloat(dealerAnchor390.style.left || '0');
+    const dTop = Number.parseFloat(dealerAnchor390.style.top || '0');
+    expect(
+      rectsHit(
+        { left: dLeft, top: dTop, right: dLeft + 128, bottom: dTop + 22 },
+        { left: pushedDealerHead.minX, top: pushedDealerHead.minY, right: pushedDealerHead.maxX, bottom: pushedDealerHead.maxY },
+      ),
+    ).toBe(false);
+
+    // 1280x800 Desktop (`live_13`): tall Hector Dealer MUST sit beside Hector's ear (`y >= 64..130`), NEVER floating at `y = 13px` ceiling!
+    setViewport(1280, 800);
+    const tallHectorHead1280 = { minX: 575, maxX: 705, minY: 66, maxY: 186 };
+    syncLiveCameraProjectionChrome(host, {
+      visual: bjVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: 'dealer',
+          compass: 'north',
+          anchorX: 640,
+          anchorY: 126,
+          headBounds: tallHectorHead1280,
+        },
+      ],
+    });
+    const d1280Left = Number.parseFloat(dealerAnchor390.style.left || '0');
+    const d1280Top = Number.parseFloat(dealerAnchor390.style.top || '0');
+    expect(d1280Top).toBeGreaterThanOrEqual(64);
+    expect(d1280Top).toBeLessThanOrEqual(130);
+    expect(
+      rectsHit(
+        { left: d1280Left, top: d1280Top, right: d1280Left + 128, bottom: d1280Top + 22 },
+        { left: tallHectorHead1280.minX, top: tallHectorHead1280.minY, right: tallHectorHead1280.maxX, bottom: tallHectorHead1280.maxY },
+      ),
+    ).toBe(false);
+
+    // 844x390 Landscape: `bj-dealer-total-anchor` (`Dealer A♣`) MUST stay clear of `[💬]` (`left >= 64px`)!
+    setViewport(844, 390);
+    syncLiveCameraProjectionChrome(host, {
+      visual: bjVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        {
+          playerId: 'dealer',
+          compass: 'north',
+          anchorX: 422,
+          anchorY: 112,
+          headBounds: { minX: 382, maxX: 462, minY: 64, maxY: 146 },
+        },
+      ],
+    });
+    const dealerTotalEl = host.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]')!;
+    expect(Number.parseFloat(dealerTotalEl.style.left || '0')).toBeGreaterThanOrEqual(64);
+  });
+
+  it('P13. Main Phase 2B Addenda: preflop->PRE P0 fix, BUG-074 playBlackjackSideBetWin + endCardSqueeze, BUG-076 All-In runout rival_vs_felt, startingBankroll carryover, showMatchActions:false, BUG-081 -$25/+$37.50 & zero-modal Blackjack settled Rebet', () => {
+    // 13a. P0 bug: `'preflop'` MUST map to `'PRE'`, NEVER `'FLOP'`!
+    const pkCtrl = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'mochi', 'aldous'],
+      startingBankroll: 1450,
+      seed: 4444,
+    });
+    const pkVis = pkCtrl.getVisualState();
+    expect(pkVis.pokerHud?.humanStack).toBe(1450);
+    const preflopBug = buildBroadcastGameBug(pkVis);
+    expect(preflopBug.pokerStreet).toBe('PRE');
+    expect(preflopBug.secondaryText).toBe('PRE');
+
+    // Persistent startingBankroll carryover on Blackjack too!
+    const bjCtrl = makeController('blackjack', {
+      variantId: 'vegas_6deck',
+      playerCount: 1,
+      opponents: [],
+      startingBankroll: 1450,
+      seed: 4445,
+    });
+    expect(bjCtrl.getVisualState().blackjackHud?.bankroll).toBe(1450);
+
+    // 13b. BUG-074 (`playBlackjackSideBetWin` + `endCardSqueeze`) + BUG-076 (`rival_vs_felt` on All-In Board Runout!)
+    const dir = createBroadcastDirector();
+    const audioMocks = {
+      play: vi.fn().mockResolvedValue(undefined),
+      playSeatedCardAction: vi.fn().mockResolvedValue(undefined),
+      playShowdownStinger: vi.fn().mockResolvedValue(undefined),
+      playDealCascade: vi.fn().mockResolvedValue(undefined),
+      playBlackjackSideBetWin: vi.fn().mockResolvedValue(undefined),
+      endCardSqueeze: vi.fn(),
+      stopStareDown: vi.fn(),
+      setTableHeatTier: vi.fn(),
+      setPotGravityMix: vi.fn(),
+      playAllInThreeBeatDrop: vi.fn().mockResolvedValue(undefined),
+    };
+    const setShowdownSpy = vi.spyOn(dir, 'setShowdownState');
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.mode = 'table';
+    stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max', deckId: 'classic_linen', worldId: 'velvet_club' };
+    stub.save = loadSaveState();
+    stub.runToken = 1;
+    stub.isFolioOpen = false;
+    stub.activePopover = null;
+    stub.activeShowdownSummary = null;
+    stub.recordedHandKeys = new Set<string>();
+    stub.handReplaySnapshots = [];
+    stub.ginShowdownTimers = [];
+    stub.reactionCutawayTimers = [];
+    stub.pokerStareDownTimer = null;
+    stub.pokerShowdownRevealTimer = null;
+    stub.oldMaidEyesOverCardsDonor = null;
+    stub.goFishTargetLockKey = null;
+    stub.humanLaydownSettleUntilMs = 0;
+    stub.crazyEightsLegalGlintUntilMs = 0;
+    stub.activeXRayWarCounts = null;
+    stub.lastBroadcastBanterKey = '';
+    stub.lastBroadcastChyronKey = '';
+    stub.lastGhostSlipId = '';
+    stub.lastWarSpoilsKey = '';
+    stub.lastGoFishHandoverKey = '';
+    stub.lastCrazyRecycleKey = '';
+    stub.lastHeartsBrokenPulseKey = '';
+    stub.lastWarChoreographyKey = '';
+    stub.lastWarDuelCameraKey = '';
+    stub.lastMicroVictoryId = '';
+    stub.lastCamaraderieKey = '';
+    stub.lastRivalActionKey = '';
+    stub.lastRivalActionAtMs = 0;
+    stub.broadcastDirector = dir;
+    stub.modalRoot = document.createElement('div');
+    stub.uiRoot = host;
+    stub.audioEngine = audioMocks;
+    stub.renderBroadcastHud = vi.fn();
+    stub.renderTableChromeOnly = vi.fn();
+    stub.syncBodyCameraPresetDataset = vi.fn();
+    stub.controller = {
+      getVisualState: () => pkVis,
+      getSeats: () => pkCtrl.getSeats(),
+      isMatchOver: () => false,
+      getGoFishAnalyticsPair: () => null,
+      getHandProgressionMilestones: () => ({}),
+      getPostHandBroadcastSummary: () => null,
+      getPostHandSummary: () => ({
+        gameId: 'blackjack',
+        gameTitle: 'Casino Blackjack',
+        handNumber: 2,
+        isHandComplete: true,
+        isMatchOver: false,
+        winnerId: 'human',
+        winnerName: 'You',
+        headline: 'Natural Blackjack! +$37.5',
+        subheadline: 'Payout +$37.5',
+        undosUsed: 0,
+        standings: [{ playerId: 'human', name: 'You', score: 1037.5, deltaText: '$-25', detail: '', isWinner: false }],
+        highlights: [],
+      }),
+    };
+    stub.tableStage = {
+      syncVisualState: vi.fn(),
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      focusSeatCompass: vi.fn(),
+      setHandVisible: vi.fn(),
+      triggerCardFlightSpec: vi.fn(),
+      triggerCardFlight: vi.fn(),
+      getDirectorApi: () => ({
+        dispatchBeat: vi.fn(),
+        syncPokerBlackjackVisuals: vi.fn(),
+        triggerChipTransfer: vi.fn(),
+        setTableHeatTier: vi.fn(),
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        releaseStareDown: vi.fn(),
+        setChipDragPreview: vi.fn(),
+        triggerCameraMicroJolt: vi.fn(),
+        triggerTabletopSlamImpulse: vi.fn(),
+        setRivalTurnHandDip: vi.fn(),
+        setFeltTacticalBloom: vi.fn(),
+        triggerRivalExpression: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+      }),
+    };
+
+    // BUG-074 #1: playBlackjackSideBetWin fires on opening deal multiplier
+    (stub.playStepAudioAndFlight as (res: unknown, comp: string) => void).call(
+      stub,
+      { audioEvents: [], blackjackSideBetWinMultiplier: 30 },
+      'south',
+    );
+    expect(audioMocks.playBlackjackSideBetWin).toHaveBeenCalledWith(30);
+
+    // BUG-074 #2: resetCasinoPerHandTrackers calls endCardSqueeze()
+    (stub.resetCasinoPerHandTrackers as () => void).call(stub);
+    expect(audioMocks.endCardSqueeze).toHaveBeenCalledTimes(1);
+
+    // BUG-076: Called All-In Board Runout MUST activate `rival_vs_felt` (Pane B = 5-card Community Board + ESPN Equity Strip!), NEVER `rival_vs_rival`!
+    (stub.dispatchDirectorBeats as (beats: unknown[]) => void).call(stub, [
+      {
+        seq: 1,
+        kind: 'poker_all_in_runout',
+        actorId: pkVis.rivals[0].playerId,
+        targetId: pkVis.rivals[1].playerId,
+      },
+    ]);
+    const splitState = dir.getRenderState(performance.now() + 20).splitScreen;
+    expect(splitState?.active).toBe(true);
+    expect(splitState?.mode).toBe('rival_vs_felt');
+
+    // 13c. BUG-080/081 + showMatchActions:false in Blackjack openPostHandCeremony!
+    const bjSettledVis = normalizeCasinoVisualState(bjCtrl.getVisualState());
+    bjSettledVis.blackjackHud = {
+      ...(bjSettledVis.blackjackHud!),
+      phase: 'hand_over',
+      bankroll: 1037.5,
+      lastBetChips: 25,
+      lastSideBetChips: 10,
+      canRebetAndDeal: true,
+      canRebuy: false,
+      dealerTotalLabel: 'Bust 23',
+    };
+    bjSettledVis.blackjackBroadcastSnapshot = {
+      ...(bjSettledVis.blackjackBroadcastSnapshot!),
+      dealerHoleRevealed: true,
+      dealerTotal: 23,
+      humanHands: [
+        {
+          handIndex: 0,
+          betChips: 25,
+          cards: [],
+          total: 21,
+          isSoft: true,
+          isNaturalBlackjack: true,
+          isFromSplit: false,
+          isSplitAce: false,
+          status: 'blackjack',
+          outcome: 'blackjack',
+          netPayoutChips: 37.5,
+        },
+      ],
+    };
+    (stub.config as { gameId: string }).gameId = 'blackjack';
+    (stub.controller as { getVisualState: () => unknown }).getVisualState = () => bjSettledVis;
+    (stub.openPostHandCeremony as () => void).call(stub);
+    const bjSdArg = setShowdownSpy.mock.calls[0][0]!;
+    expect(bjSdArg.showMatchActions).toBe(false);
+    expect(bjSdArg.blackjackBreakdown?.hands[0].payoutText).toBe('+$37.50');
+    expect(bjSdArg.blackjackBreakdown?.netDeltaText).toBe('+$37.50');
+    expect(bjSdArg.standings?.[0].deltaText).toBe('-$25');
+    expect(bjSdArg.winnerLabel).toBe('Natural Blackjack! +$37.50');
+
+    // 13d. BUG-081 Zero-Modal Blackjack Fast On-Table Settlement keeps Showdown NULL and surfaces 1-tap Rebet on open felt!
+    setShowdownSpy.mockClear();
+    const handledFast = (stub.handleBlackjackFastOnTableSettlement as () => boolean).call(stub);
+    expect(handledFast).toBe(true);
+    expect(setShowdownSpy).toHaveBeenCalledWith(null);
+    expect(stub.renderTableChromeOnly).toHaveBeenCalledWith(bjSettledVis);
+  });
+
+  it('P14. Review Hardening: 6-Max strict L->R monotonicity (live_pk03_raise_844 tall-crest/wide-badge torture), Dealer badge vs medallion 0px collision, BJ .bj-btn--double-rebet + New Bet + Clear 21+3 + hand_over payout delta, single-fire Stare-Down audio bridge, isNotchSnap forwarding & cross-game bankroll isolation', () => {
+    const rectsHit = (
+      a: { left: number; top: number; right: number; bottom: number },
+      b: { left: number; top: number; right: number; bottom: number },
+    ) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+
+    // 14a. live_pk03_raise_844 adversarial torture: tall north Peacock crest (minY=16) + wide 182px RAISE badge!
+    // MUST preserve strict horizontal monotonicity: west_near < west_far < north < east_far < east_near with 0px overlap!
+    const pkCtrl = makeController('poker_holdem', {
+      variantId: 'nl_holdem_6max',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'peacock', 'mochi', 'aldous'],
+      seed: 9123,
+    });
+    const pkVis = pkCtrl.getVisualState();
+    setViewport(844, 390);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    const widthsBySeat844: Record<string, number> = {
+      west_near: 138,
+      west_far: 148,
+      north: 182,
+      east_far: 148,
+      east_near: 152,
+    };
+    host.querySelectorAll<HTMLElement>('.seat-medallion-anchor').forEach((anc) => {
+      const seat = anc.getAttribute('data-seat-compass-6max') ?? 'north';
+      const w = widthsBySeat844[seat] ?? 140;
+      const btn = anc.querySelector<HTMLElement>('.seat-medallion')!;
+      btn.getBoundingClientRect = () => mkRect(0, 0, w, 24);
+      const plate = btn.querySelector<HTMLElement>('.seat-medallion__plate');
+      if (plate) plate.getBoundingClientRect = () => mkRect(0, 0, w, 22);
+    });
+    const projsTallNorth844 = [
+      { playerId: pkVis.rivals[0].playerId, compass: 'west' as const, anchorX: 82, anchorY: 132, headBounds: { minX: 46, maxX: 118, minY: 96, maxY: 168 } },
+      { playerId: pkVis.rivals[1].playerId, compass: 'west' as const, anchorX: 229, anchorY: 78, headBounds: { minX: 192, maxX: 266, minY: 42, maxY: 114 } },
+      // Tall crest reaching minY=16 directly under top rail!
+      { playerId: pkVis.rivals[2].playerId, compass: 'north' as const, anchorX: 422, anchorY: 62, headBounds: { minX: 368, maxX: 476, minY: 16, maxY: 108 } },
+      { playerId: pkVis.rivals[3].playerId, compass: 'east' as const, anchorX: 615, anchorY: 78, headBounds: { minX: 578, maxX: 652, minY: 42, maxY: 114 } },
+      { playerId: pkVis.rivals[4].playerId, compass: 'east' as const, anchorX: 742, anchorY: 132, headBounds: { minX: 706, maxX: 778, minY: 96, maxY: 168 } },
+    ];
+    syncLiveCameraProjectionChrome(host, {
+      visual: pkVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: projsTallNorth844,
+    });
+    const resolved844 = Array.from(host.querySelectorAll<HTMLElement>('.seat-medallion-anchor')).map((anc) => {
+      const seat = anc.getAttribute('data-seat-compass-6max') ?? 'north';
+      const w = widthsBySeat844[seat] ?? 140;
+      const left = Number.parseFloat(anc.style.left || '0');
+      const top = Number.parseFloat(anc.style.top || '0');
+      return { seat, left, top, right: left + w, bottom: top + 22, cx: left + w * 0.5 };
+    });
+    const bySeat844 = Object.fromEntries(resolved844.map((r) => [r.seat, r]));
+    expect(bySeat844.west_near.cx).toBeLessThan(bySeat844.west_far.cx);
+    expect(bySeat844.west_far.cx).toBeLessThan(bySeat844.north.cx);
+    expect(bySeat844.north.cx).toBeLessThan(bySeat844.east_far.cx);
+    expect(bySeat844.east_far.cx).toBeLessThan(bySeat844.east_near.cx);
+    for (let i = 0; i < resolved844.length; i += 1) {
+      for (let j = i + 1; j < resolved844.length; j += 1) {
+        expect(rectsHit(resolved844[i], resolved844[j])).toBe(false);
+      }
+    }
+
+    // 14b. Blackjack `bj-dealer-total-anchor` (`Dealer A♣`) MUST NOT overlap `seat-medallion-north` (`Hector • Dealer`) on 1280x800 (`live_13`) OR `360x660` (`live_08`)!
+    const bjVis = normalizeCasinoVisualState(
+      makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 1, opponents: [] }).getVisualState(),
+    );
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      phase: 'player_turn',
+      bankroll: 1037.5,
+      currentBet: 25,
+      dealerTotalLabel: 'Showing A♣',
+      canHit: true,
+      canStand: true,
+      playerHandTotals: [
+        { handIndex: 0, totalLabel: '20', betChips: 25, status: 'active', isActive: true },
+      ],
+    };
+    setViewport(1280, 800);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    const dealerBtn1280 = host.querySelector<HTMLElement>('[data-testid="seat-medallion-north"]')!;
+    dealerBtn1280.getBoundingClientRect = () => mkRect(0, 0, 134, 24);
+    const dealerPlate1280 = dealerBtn1280.querySelector<HTMLElement>('.seat-medallion__plate');
+    if (dealerPlate1280) dealerPlate1280.getBoundingClientRect = () => mkRect(0, 0, 134, 22);
+    const dealerBadge1280 = host.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]')!;
+    dealerBadge1280.getBoundingClientRect = () => mkRect(0, 0, 96, 26);
+    const tallDealerHead1280 = { minX: 575, maxX: 705, minY: 66, maxY: 186 };
+    syncLiveCameraProjectionChrome(host, {
+      visual: bjVis,
+      stagedCard: null,
+      activePopover: null,
+      activeHint: null,
+      lastCompletedTrick: null,
+      handedness: 'right',
+      fourColorSuits: false,
+      useBroadcastHud: true,
+      seatProjections: [
+        { playerId: 'dealer', compass: 'north', anchorX: 640, anchorY: 126, headBounds: tallDealerHead1280 },
+      ],
+    });
+    const dealerAnc1280 = host.querySelector<HTMLElement>('.seat-medallion-anchor--north')!;
+    const medRect1280 = {
+      left: Number.parseFloat(dealerAnc1280.style.left || '0'),
+      top: Number.parseFloat(dealerAnc1280.style.top || '0'),
+      right: Number.parseFloat(dealerAnc1280.style.left || '0') + 134,
+      bottom: Number.parseFloat(dealerAnc1280.style.top || '0') + 22,
+    };
+    const badgeRect1280 = {
+      left: Number.parseFloat(dealerBadge1280.style.left || '0'),
+      top: Number.parseFloat(dealerBadge1280.style.top || '0'),
+      right: Number.parseFloat(dealerBadge1280.style.left || '0') + 96,
+      bottom: Number.parseFloat(dealerBadge1280.style.top || '0') + 26,
+    };
+    expect(rectsHit(medRect1280, badgeRect1280)).toBe(false);
+    expect(
+      rectsHit(badgeRect1280, {
+        left: tallDealerHead1280.minX,
+        top: tallDealerHead1280.minY,
+        right: tallDealerHead1280.maxX,
+        bottom: tallDealerHead1280.maxY,
+      }),
+    ).toBe(false);
+
+    // 14c. Blackjack CSS class parity (`.bj-btn--double-rebet`), `New Bet` button, `Clear` clears 21+3, `hand_over` payout suffix, and Log popover `$1,037.50`!
+    const bjCbs = {
+      ...makeNoopCallbacks(),
+      onBlackjackPlaceBet: vi.fn(),
+      onBlackjackPlaceSideBet: vi.fn(),
+      onBlackjackRebetAndDeal: vi.fn(),
+      onBlackjackNewBet: vi.fn(),
+    };
+    bjVis.blackjackHud = {
+      ...(bjVis.blackjackHud!),
+      phase: 'betting',
+      minBet: 5,
+      maxBet: 500,
+      bankroll: 1037.5,
+      currentBet: 5,
+      lastBetChips: 5,
+      lastSideBetChips: 10,
+      sideBet21Plus3Chips: 10,
+      canPlaceBet: true,
+      canDeal: true,
+      canPlaceSideBet: true,
+      canRebetAndDeal: true,
+    };
+    setViewport(390, 844);
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    // Pre-deal `2×` MUST use `.bj-btn--double-rebet` (styled in app.css), NOT dead `.bj-btn--double-wager`!
+    const pre2xBtn = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-wager-2x"]')!;
+    expect(pre2xBtn.classList.contains('bj-btn--double-rebet')).toBe(true);
+    // `Clear` MUST be enabled when only `21+3` side bet is placed, and clicking Clear resets BOTH main bet and 21+3!
+    const clearBtn = host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-clear"]')!;
+    expect(clearBtn.disabled).toBe(false);
+    clearBtn.click();
+    expect(bjCbs.onBlackjackPlaceBet).toHaveBeenCalledWith(5);
+    expect(bjCbs.onBlackjackPlaceSideBet).toHaveBeenCalledWith(0);
+
+    // Post-hand instant rebet: `.bj-btn--double-rebet` + `New Bet` button + hand_over payout suffix `+$37.50`!
+    bjVis.blackjackHud.phase = 'hand_over';
+    bjVis.blackjackHud.lastBetChips = 25;
+    bjVis.blackjackHud.lastSideBetChips = 10;
+    bjVis.blackjackHud.playerHandTotals = [
+      { handIndex: 0, totalLabel: 'BJ 21', betChips: 25, status: 'blackjack', outcome: 'blackjack', netPayoutChips: 37.5, isActive: false },
+    ];
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    expect(host.querySelector('[data-testid="bj-btn-rebet-deal-2x"]')?.classList.contains('bj-btn--double-rebet')).toBe(true);
+    expect(host.querySelector('[data-testid="bj-player-total-0"]')?.textContent).toBe('BJ 21 · +$37.50');
+    host.querySelector<HTMLButtonElement>('[data-testid="bj-btn-new-bet"]')!.click();
+    expect(bjCbs.onBlackjackNewBet).toHaveBeenCalledTimes(1);
+
+    // Log popover formats fractional Blackjack bankroll `$1,037.50` (not `1037.5`)
+    bjVis.seats = [
+      { playerId: 'human', name: 'You', isHuman: true, seatCompass: 'south', score: 1037.5, secondaryStatLabel: 'Bankroll', isActiveTurn: false, handCount: 2 },
+    ];
+    renderParlorTableChrome(
+      host,
+      {
+        visual: bjVis,
+        stagedCard: null,
+        activePopover: 'log',
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      bjCbs,
+    );
+    expect(host.querySelector('.popover-standing-row__score')?.textContent).toBe('$1,037.50');
+
+    // 14d. Single-fire Stare-Down audio (ZERO async double-start heartbeat leak when BroadcastDirector has audioBridge!)
+    const audioStartSpy = vi.fn().mockResolvedValue(undefined);
+    const audioScrubSpy = vi.fn().mockResolvedValue(undefined);
+    const stub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    stub.stareDownAudioFiredViaBridge = false;
+    stub.pendingStareDownAudioOpts = null;
+    stub.audioEngine = {
+      startStareDown: audioStartSpy,
+      stopStareDown: vi.fn(),
+      playBetScrubTick: audioScrubSpy,
+      setTableHeatTier: vi.fn(),
+      setPotGravityMix: vi.fn(),
+      playShowdownStinger: vi.fn().mockResolvedValue(undefined),
+      play: vi.fn().mockResolvedValue(undefined),
+    };
+    const bridgedDir = createBroadcastDirector({
+      audioBridge: {
+        startStareDown: (opts) => {
+          stub.stareDownAudioFiredViaBridge = true;
+          const pending = stub.pendingStareDownAudioOpts as Record<string, unknown> | null;
+          const merged = pending ? { ...opts, ...pending } : opts;
+          stub.pendingStareDownAudioOpts = null;
+          return audioStartSpy(merged);
+        },
+        stopStareDown: vi.fn(),
+      },
+    });
+    stub.broadcastDirector = bridgedDir;
+    stub.mode = 'table';
+    stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max', deckId: 'classic_linen', worldId: 'velvet_club' };
+    stub.save = loadSaveState();
+    stub.runToken = 1;
+    stub.isFolioOpen = false;
+    stub.activePopover = null;
+    stub.activeShowdownSummary = null;
+    stub.recordedHandKeys = new Set<string>();
+    stub.handReplaySnapshots = [];
+    stub.ginShowdownTimers = [];
+    stub.reactionCutawayTimers = [];
+    stub.pokerStareDownTimer = null;
+    stub.pokerShowdownRevealTimer = null;
+    stub.oldMaidEyesOverCardsDonor = null;
+    stub.goFishTargetLockKey = null;
+    stub.lastBroadcastBanterKey = '';
+    stub.lastBroadcastChyronKey = '';
+    stub.lastGhostSlipId = '';
+    stub.lastWarSpoilsKey = '';
+    stub.lastGoFishHandoverKey = '';
+    stub.lastCrazyRecycleKey = '';
+    stub.lastHeartsBrokenPulseKey = '';
+    stub.lastWarChoreographyKey = '';
+    stub.lastWarDuelCameraKey = '';
+    stub.lastMicroVictoryId = '';
+    stub.lastCamaraderieKey = '';
+    stub.lastPokerNotifiedHandNumber = 1;
+    stub.lastPokerStareDownSeq = -1;
+    stub.lastPokerStreetBeatKey = '';
+    stub.lastPokerSplitPotBeatKey = '';
+    stub.lastPokerAiReraiseSeq = -1;
+    stub.lastPokerRiverSweatCueKey = '';
+    stub.renderBroadcastHud = vi.fn();
+    stub.renderTableChromeOnly = vi.fn();
+    stub.syncBodyCameraPresetDataset = vi.fn();
+    stub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      getDirectorApi: () => ({
+        triggerStareDown: vi.fn().mockReturnValue(true),
+        releaseStareDown: vi.fn(),
+        setShot: vi.fn(),
+        setChipDragPreview: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+      }),
+    };
+    const pkStareVis = pkCtrl.getVisualState();
+    pkStareVis.pokerStareDown = {
+      seq: 7,
+      targetSeatId: pkStareVis.rivals[0].playerId,
+      targetName: 'Gus',
+      targetMascotId: 'barnaby',
+      targetCompass: 'west_near',
+      tellType: 'double_blink',
+      audioTellKind: 'nervous_bluff',
+      captionHint: '',
+      durationMs: 2000,
+    };
+    stub.controller = {
+      getVisualState: () => pkStareVis,
+      getSeats: () => pkCtrl.getSeats(),
+    };
+    (stub.syncBroadcastVisualTelemetry as (v: typeof pkStareVis) => void).call(stub, pkStareVis);
+    // MUST fire ONCE (not twice!) AND retain the exact 6-Max spatial compass `west_near` + `tellDelayMs: 480`!
+    expect(audioStartSpy).toHaveBeenCalledTimes(1);
+    expect(audioStartSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        seatCompass: 'west_near',
+        tellKind: 'nervous_bluff',
+        mascotId: 'barnaby',
+        tellDelayMs: 480,
+      }),
+    );
+
+    // 14e. Poker preset notch click forwards `isNotchSnap = true` all the way to `audioEngine.playBetScrubTick(..., true)`!
+    const scrubCb = vi.fn();
+    pkStareVis.pokerStareDown = null;
+    pkStareVis.pokerHud = {
+      ...(pkStareVis.pokerHud!),
+      canFold: true,
+      canCall: true,
+      canBetOrRaise: true,
+      canAllIn: true,
+      canRebuy: false,
+      toCall: 20,
+      minRaise: 40,
+      maxRaise: 1000,
+      potSize: 120,
+      humanStack: 1000,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: pkStareVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      { ...makeNoopCallbacks(), onPokerBetScrubChange: scrubCb },
+    );
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-raise"]')!.click();
+    host.querySelector<HTMLButtonElement>('[data-testid="poker-preset-half_pot"]')!.click();
+    expect(scrubCb).toHaveBeenCalledWith(expect.any(Number), false, true, expect.any(Number));
+
+    // 14f. Multi-hand Blackjack controller flow: 21+3 side bet -> deal -> step CPU peek/dealer -> stand -> Rebet & Deal (1x) -> New Bet (`startNextHand`)!
+    const multiBj = makeController('blackjack', {
+      variantId: 'vegas_6deck',
+      playerCount: 1,
+      opponents: [],
+      startingBankroll: 1200,
+      seed: 8888,
+    });
+    const finishBjHand = () => {
+      for (let g = 0; g < 24; g += 1) {
+        const ph = multiBj.getVisualState().blackjackHud?.phase;
+        if (ph === 'hand_over' || ph === 'betting') break;
+        if (ph === 'insurance_offer') {
+          multiBj.blackjackInsurance(false, false);
+        } else if (ph === 'player_turn') {
+          multiBj.blackjackStand();
+        } else if (multiBj.isCpuTurn()) {
+          multiBj.stepCpuTurn();
+        } else {
+          break;
+        }
+      }
+    };
+    expect(multiBj.getVisualState().blackjackHud?.bankroll).toBe(1200);
+    expect(multiBj.blackjackPlaceBet(25)).toBeTruthy();
+    expect(multiBj.blackjackPlaceSideBet(10)).toBeTruthy();
+    expect(multiBj.blackjackDeal(25)).toBeTruthy();
+    finishBjHand();
+    expect(multiBj.getVisualState().blackjackHud?.phase).toBe('hand_over');
+    // Hand 2 via instant 1-tap Rebet & Deal (1x)
+    expect(multiBj.blackjackRebetAndDeal(1)).toBeTruthy();
+    finishBjHand();
+    expect(multiBj.getVisualState().blackjackHud?.phase).toBe('hand_over');
+    // Escape instant rebet cleanly via `startNextHand()` (`New Bet`) back to `betting`!
+    expect(multiBj.startNextHand()).toBeTruthy();
+    expect(multiBj.getVisualState().blackjackHud?.phase).toBe('betting');
+
+    // 14g. Poker bankroll persists immediately inside `openPostHandCeremony` (not only on returnToLobby)!
+    pkStareVis.pokerHud.humanStack = 1875;
+    stub.config = { gameId: 'poker_holdem', playerCount: 6, variantId: 'nl_holdem_6max', deckId: 'classic_linen', worldId: 'velvet_club' };
+    stub.modalRoot = document.createElement('div');
+    stub.uiRoot = host;
+    stub.controller = {
+      getVisualState: () => pkStareVis,
+      getSeats: () => pkCtrl.getSeats(),
+      isMatchOver: () => false,
+      getGoFishAnalyticsPair: () => null,
+      getHandProgressionMilestones: () => ({}),
+      getPostHandBroadcastSummary: () => null,
+      getPostHandSummary: () => ({
+        gameId: 'poker_holdem',
+        gameTitle: "Texas Hold'em",
+        handNumber: 1,
+        isHandComplete: true,
+        isMatchOver: false,
+        winnerId: 'human',
+        winnerName: 'You',
+        headline: 'You Win!',
+        subheadline: '+$875',
+        undosUsed: 0,
+        standings: [{ playerId: 'human', name: 'You', score: 1875, deltaText: '+$875', detail: '', isWinner: true }],
+        highlights: [],
+      }),
+    };
+    stub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      setHandVisible: vi.fn(),
+      getDirectorApi: () => ({
+        setRivalTurnHandDip: vi.fn(),
+        setShot: vi.fn(),
+        setFeltTacticalBloom: vi.fn(),
+        triggerRivalExpression: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+      }),
+    };
+    (stub.openPostHandCeremony as () => void).call(stub);
+    expect((stub.save as { stats: { pokerBankroll?: number } }).stats.pokerBankroll).toBe(1875);
   });
 });

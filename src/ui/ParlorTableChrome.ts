@@ -7,21 +7,22 @@ import {
   getSuitSymbol,
 } from '../core/catalog';
 import type { CameraMode, Card, HandednessMode, Rank, Suit } from '../core/types';
-import type {
-  CompletedTrickHold,
-  HandSortMode,
-  HumanQuickReactionId,
-  RankDeductionCell,
-  SeatCollectedSetGroup,
-  SeatCompass,
-  SeatRankChip,
-  SeatSummary,
-  SelectedCardPreview,
-  StructuredCoachHint,
-  TableSpotlightReveal,
-  TableSceneVisualState,
-  VisualHandCard,
-  VisualRivalSeat,
+import {
+  snapChipBetAmount,
+  type CompletedTrickHold,
+  type HandSortMode,
+  type HumanQuickReactionId,
+  type RankDeductionCell,
+  type SeatCollectedSetGroup,
+  type SeatCompass,
+  type SeatRankChip,
+  type SeatSummary,
+  type SelectedCardPreview,
+  type StructuredCoachHint,
+  type TableSpotlightReveal,
+  type TableSceneVisualState,
+  type VisualHandCard,
+  type VisualRivalSeat,
 } from '../games/adapter';
 import type {
   CameraFocusState,
@@ -65,6 +66,10 @@ export interface SeatScreenProjectionExt extends SeatScreenProjection {
 
 let quickReactionDrawerOpen = false;
 let quickReactionActiveCategory: PlayerChatCategoryId | null = null;
+let pokerBetDrawerOpen = false;
+let pokerDraftBetAmount = 0;
+let pokerLastTurnSig = '';
+let bjLastWagerAmount = 25;
 const latestChromeStateByRoot = new WeakMap<HTMLElement, ParlorTableChromeState>();
 
 export function resetQuickReactionDrawerState(): void {
@@ -74,6 +79,20 @@ export function resetQuickReactionDrawerState(): void {
 
 export function isQuickReactionDrawerOpen(): boolean {
   return quickReactionDrawerOpen;
+}
+
+export function resetCasinoChromeTransientState(): void {
+  pokerBetDrawerOpen = false;
+  pokerDraftBetAmount = 0;
+  pokerLastTurnSig = '';
+}
+
+export function isPokerBetDrawerOpen(): boolean {
+  return pokerBetDrawerOpen;
+}
+
+export function closePokerBetDrawer(): void {
+  pokerBetDrawerOpen = false;
 }
 
 const CHAT_TIER1_DISPLAY_LABEL: Record<PlayerChatCategoryId, string> = {
@@ -348,6 +367,10 @@ export interface ParlorTableChromeState {
   tableCamActive?: boolean;
   activeCameraPreset?: string | null;
   isMatchOver?: boolean;
+  /** Retires the 1-time-only Hand-1 `"Tap face to Read"` Stare-Down onboarding whisper after first use. */
+  stareDownHintRetired?: boolean;
+  /** True while BroadcastDirector is displaying a 3D Split-Screen duel (suppresses bottom hole-card squeeze hint). */
+  splitScreenActive?: boolean;
 }
 
 export interface ParlorTableChromeCallbacks {
@@ -388,6 +411,74 @@ export interface ParlorTableChromeCallbacks {
   onResetCameraView?: () => void;
   onFocusSeatCue?: (compass: SeatCompass | null) => void;
   onKeyboardFocus?: (cue: KeyboardFocusCue | null) => void;
+  onPokerFold?: () => void;
+  onPokerCheck?: () => void;
+  onPokerCall?: () => void;
+  onPokerBetOrRaise?: (amountChips: number) => void;
+  onPokerAllIn?: () => void;
+  onPokerRebuy?: (amountChips?: number) => void;
+  onPokerStareDown?: (seatId: string) => void;
+  onPokerRabbitHunt?: () => void;
+  onPokerFlashBluff?: () => void;
+  onPokerSkipToNextHand?: () => void;
+  onPokerCommitRiverSweat?: () => void;
+  onPokerBetScrubChange?: (
+    fraction01: number,
+    isAllInLock: boolean,
+    isNotchSnap: boolean,
+    draftChips: number,
+  ) => void;
+  onPokerBetDrawerToggle?: (open: boolean) => void;
+  onBlackjackPlaceBet?: (amountChips: number) => void;
+  onBlackjackPlaceSideBet?: (amountChips: number) => void;
+  onBlackjackRebetAndDeal?: (multiplier?: 1 | 2) => void;
+  onBlackjackNewBet?: () => void;
+  onBlackjackDeal?: (betChips?: number) => void;
+  onBlackjackHit?: () => void;
+  onBlackjackStand?: () => void;
+  onBlackjackDouble?: () => void;
+  onBlackjackRevealDoubleCard?: () => void;
+  onBlackjackSplit?: () => void;
+  onBlackjackInsurance?: (take: boolean, evenMoney?: boolean) => void;
+  onBlackjackSurrender?: () => void;
+  onBlackjackRebuy?: (amountChips?: number) => void;
+}
+
+const CASINO_SVG_FAST_FORWARD = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l7 6-7 6V6Z"/><path d="M13 6l7 6-7 6V6Z"/></svg>`;
+const CASINO_SVG_RABBIT_PEEK = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="11" height="16" rx="2"/><path d="M15 8h3a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-6"/><path d="M9.5 10l1.5 2-1.5 2-1.5-2 1.5-2Z"/></svg>`;
+const CASINO_SVG_FLASH_CARDS = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="10" height="14" rx="1.8" transform="rotate(-8 8 12)"/><rect x="11" y="5" width="10" height="14" rx="1.8" transform="rotate(8 16 12)"/></svg>`;
+const CASINO_SVG_DIAMOND = `<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8 1.5L14 8 8 14.5 2 8 8 1.5Z"/></svg>`;
+const CASINO_SVG_CLOSE_X = `<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>`;
+
+function formatCasinoChips(amount: number): string {
+  const safe = Number.isFinite(amount) ? Math.max(0, amount) : 0;
+  const hasCents = Math.abs(safe - Math.round(safe)) > 0.004;
+  return `$${
+    hasCents
+      ? safe.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : Math.round(safe).toLocaleString('en-US')
+  }`;
+}
+
+function normalizeCasinoCurrencyString(text: string): string {
+  return text
+    .replace(/\$-(\d[\d,]*(?:\.\d+)?)/g, '-$$$1')
+    .replace(/([+-]?\$)(\d[\d,]*)\.(\d)(?!\d)/g, '$1$2.$30');
+}
+
+function resolveSixMaxCorridorClass(seatKey: string): string {
+  switch (seatKey) {
+    case 'west_near':
+      return 'seat-medallion-anchor--w';
+    case 'west_far':
+      return 'seat-medallion-anchor--nw';
+    case 'east_far':
+      return 'seat-medallion-anchor--ne';
+    case 'east_near':
+      return 'seat-medallion-anchor--e';
+    default:
+      return '';
+  }
 }
 
 function isBrightDaytimeVenue(worldId: string | undefined): boolean {
@@ -518,6 +609,8 @@ const HIDDEN_INFO_NO_UNDO_GAMES = new Set<TableSceneVisualState['gameId']>([
   'old_maid',
   'gin_rummy',
   'hearts',
+  'poker_holdem',
+  'blackjack',
 ]);
 
 const HEARTS_PENALTY_TAG_REGEX = /\((?:[+-](?:\d+(?:[♥♦♠♣]?|\s+MOON)|Q♠|J♦)\s*)+\)/;
@@ -604,12 +697,89 @@ function formatHeartsPenaltyTag(
   return pts > 0 ? `(+${pts})` : `(${pts})`;
 }
 
+function isBlackjackDealerRival(visual: TableSceneVisualState, rival: VisualRivalSeat): boolean {
+  if (visual.gameId !== 'blackjack') return false;
+  if (rival.playerId === 'dealer' || Boolean(rival.isDealer)) return true;
+  const comp = rival.seatCompass ?? rival.compass;
+  return comp === 'north' && (!rival.seatCompass6Max || rival.seatCompass6Max === 'north');
+}
+
+function formatDealerRevealedTotalCompact(rawLabel?: string): string | null {
+  const lbl = (rawLabel ?? '').trim();
+  if (!lbl || /^dealer\s+ready$/i.test(lbl) || /^showing\b/i.test(lbl)) return null;
+  if (/blackjack/i.test(lbl)) return 'BJ 21';
+  const bustMatch = lbl.match(/bust\s*\((\d+)\)/i);
+  if (bustMatch) return `Bust ${bustMatch[1]}`;
+  if (/^(?:soft\s+)?\d+$/i.test(lbl)) return lbl;
+  return null;
+}
+
+function formatDealerLiveBadgeText(rawLabel?: string): string | null {
+  const revealed = formatDealerRevealedTotalCompact(rawLabel);
+  if (revealed) return `Dealer ${revealed}`;
+  const lbl = (rawLabel ?? '').trim();
+  const showingMatch = lbl.match(/^showing\s+(.+)$/i);
+  if (showingMatch) {
+    const up = showingMatch[1].trim();
+    return up ? `Dealer ${up}` : null;
+  }
+  return null;
+}
+
+function resolvePokerSeatBadgeClass(actionText: string): string {
+  const low = actionText.trim().toLowerCase();
+  if (/all-?in/.test(low)) return 'poker-seat-badge--allin';
+  if (/fold/.test(low)) return 'poker-seat-badge--fold';
+  if (/raise|3-?bet|4-?bet/.test(low)) return 'poker-seat-badge--raise';
+  if (/bet/.test(low)) return 'poker-seat-badge--bet';
+  if (/call/.test(low)) return 'poker-seat-badge--call';
+  if (/check/.test(low)) return 'poker-seat-badge--check';
+  if (/\b(?:sb|bb|blind|ante)\b/.test(low)) return 'poker-seat-badge--blind';
+  if (/win|won/.test(low)) return 'poker-seat-badge--winner';
+  return 'poker-seat-badge--check';
+}
+
 function formatSeatStatLine(
   visual: TableSceneVisualState,
   rival: VisualRivalSeat,
   seatMeta?: SeatSummary,
 ): { text: string; penaltyTag?: string; isOneCardAlert: boolean } {
   const isOneCardAlert = visual.gameId === 'crazy_eights' && rival.handCount === 1;
+
+  if (visual.gameId === 'poker_holdem') {
+    const stack = Math.max(0, rival.stackChips ?? rival.score ?? 0);
+    const badges: string[] = [];
+    // Note: sculpted ivory `.poker-dealer-btn` (`D`) puck is rendered directly on the nameplate,
+    // so omit redundant plain-text `D` from badges here!
+    if (rival.isSmallBlind) badges.push('SB');
+    if (rival.isBigBlind) badges.push('BB');
+    if (rival.isEliminated) badges.push('OUT');
+    else if (rival.isFolded) badges.push('FOLD');
+    else if (rival.isAllIn) badges.push('ALL-IN');
+    const stackStr = formatCasinoChips(stack);
+    return {
+      text: badges.length > 0 ? `${stackStr} • ${badges.join(' ')}` : stackStr,
+      isOneCardAlert: false,
+    };
+  }
+
+  if (visual.gameId === 'blackjack') {
+    if (isBlackjackDealerRival(visual, rival)) {
+      const compactTotal = formatDealerRevealedTotalCompact(visual.blackjackHud?.dealerTotalLabel);
+      return {
+        text: compactTotal ? `Dealer • ${compactTotal}` : 'Dealer',
+        isOneCardAlert: false,
+      };
+    }
+    const chips = Math.max(0, rival.stackChips ?? rival.score ?? 0);
+    const chipsStr = formatCasinoChips(chips);
+    const totalSuffixMatch =
+      rival.handCount > 0 ? rival.secondaryLabel?.match(/[•·]\s*((?:Soft\s+)?\d+|BJ\s*21|BUST.*)$/i) : null;
+    return {
+      text: totalSuffixMatch ? `${chipsStr} • ${totalSuffixMatch[1].trim()}` : chipsStr,
+      isOneCardAlert: false,
+    };
+  }
 
   if (visual.gameId === 'hearts') {
     const rawDeltaMatch = seatMeta?.secondaryStatLabel.match(HEARTS_PENALTY_TAG_REGEX);
@@ -1607,6 +1777,14 @@ export function renderParlorTableChrome(
 
   const renderSeatMedallion = (rival: VisualRivalSeat): string => {
     const compass: SeatCompass = rival.seatCompass ?? rival.compass ?? 'north';
+    const seatKey6Max = rival.seatCompass6Max ?? compass;
+    const isPoker6MaxSeat = visual.gameId === 'poker_holdem' && Boolean(rival.seatCompass6Max);
+    const isBjDealerSeat = isBlackjackDealerRival(visual, rival);
+    const medallionTestId = isBjDealerSeat
+      ? 'seat-medallion-north'
+      : isPoker6MaxSeat
+        ? `seat-medallion-${seatKey6Max}`
+        : `seat-medallion-${compass}`;
     const seatMeta = seatByPlayerId.get(rival.playerId);
     const stat = formatSeatStatLine(visual, rival, seatMeta);
     const isDropTarget = visual.gameId === 'go_fish' && rival.isTargetable;
@@ -1628,14 +1806,30 @@ export function renderParlorTableChrome(
       visual.rivals.some((r) => r.isTargetable);
     const isGoFishLocked = isGoFishMultiTarget && Boolean(rival.isSelectedTarget);
     const isGoFishDimmed = isGoFishMultiTarget && !rival.isSelectedTarget;
+    const isPokerRivalTilted = Boolean(visual.gameId === 'poker_holdem' && rival.isTilted);
+    const isPokerStareDownArmed = Boolean(
+      visual.gameId === 'poker_holdem' &&
+        !showdownActive &&
+        activePopover === null &&
+        visual.pokerHud &&
+        !visual.pokerHud.stareDownUsedThisHand &&
+        visual.pokerHud.canStareDownSeatIds?.includes(rival.playerId),
+    );
+    const sixMaxCorridorCls = isPoker6MaxSeat ? resolveSixMaxCorridorClass(seatKey6Max) : '';
 
     const cls = [
       'seat-medallion',
       `seat-medallion--${compass}`,
+      isPoker6MaxSeat ? `seat-medallion--${seatKey6Max}` : '',
+      isBjDealerSeat ? 'seat-medallion--bj-dealer' : '',
       hasNorthRival && (compass === 'west' || compass === 'east') ? 'seat-medallion--4p-side' : '',
       rival.isActiveTurn ? 'is-active-turn' : '',
       rival.isTargetable ? 'is-targetable' : '',
       rival.isSelectedTarget ? 'is-selected-target' : '',
+      rival.isFolded ? 'is-folded' : '',
+      rival.isAllIn ? 'is-allin' : '',
+      isPokerRivalTilted ? 'is-tilted' : '',
+      isPokerStareDownArmed ? 'is-staredown-armed' : '',
       isGoFishLocked ? 'is-gofish-locked' : '',
       isGoFishDimmed ? 'is-gofish-dimmed' : '',
     ]
@@ -1644,24 +1838,32 @@ export function renderParlorTableChrome(
 
     return `
       <div
-        class="seat-medallion-anchor seat-medallion-anchor--${compass} ${hasNorthRival ? 'has-north' : ''} ${hasSideRivals ? 'has-side-rivals' : ''} ${isOffscreen ? 'is-offscreen' : ''}"
+        class="seat-medallion-anchor seat-medallion-anchor--${compass} ${isPoker6MaxSeat ? `seat-medallion-anchor--${seatKey6Max}` : ''} ${sixMaxCorridorCls} ${hasNorthRival ? 'has-north' : ''} ${hasSideRivals ? 'has-side-rivals' : ''} ${isOffscreen ? 'is-offscreen' : ''}"
         data-seat-compass="${compass}"
+        data-seat-compass-6max="${seatKey6Max}"
         data-seat-player-id="${esc(rival.playerId)}"
       >
         <button
           type="button"
           class="${cls}"
-          data-testid="seat-medallion-${compass}"
+          data-testid="${esc(medallionTestId)}"
           data-rival-seat="${esc(rival.playerId)}"
+          ${isPokerRivalTilted ? 'data-tilted="true" data-rival-tilted="1"' : ''}
+          ${isPokerStareDownArmed ? `data-staredown-armed="1" data-staredown-target="${esc(rival.playerId)}"` : ''}
           ${isDropTarget ? `data-drop-rival="${esc(rival.playerId)}"` : ''}
-          aria-label="${esc(rival.name)} (${compass} seat${isGoFishLocked ? ', target locked to ask' : ''}): ${esc(stat.text)}"
+          aria-label="${esc(rival.name)} (${seatKey6Max} seat${isGoFishLocked ? ', target locked to ask' : ''}${isPokerStareDownArmed ? ', tap to stare down' : ''}): ${esc(stat.text)}"
         >
           <span class="seat-medallion__plate"${
-            isBrightVenue || isGoFishLocked
-              ? ` style="${brightPlateScrimCss}${isGoFishLocked ? 'text-shadow:0 1px 4px rgba(8,10,14,0.96),0 0 10px rgba(8,10,14,0.78);' : ''}"`
+            isBrightVenue || isGoFishLocked || rival.isFolded
+              ? ` style="${brightPlateScrimCss}${isGoFishLocked ? 'text-shadow:0 1px 4px rgba(8,10,14,0.96),0 0 10px rgba(8,10,14,0.78);' : ''}${rival.isFolded ? 'opacity:0.64;' : ''}"`
               : ''
           }>
             <span class="seat-medallion__turn-dot" aria-hidden="true"></span>
+            ${
+              visual.gameId === 'poker_holdem' && rival.isDealer
+                ? `<span class="poker-dealer-btn" data-testid="poker-dealer-puck-${esc(seatKey6Max)}" style="width:18px;height:18px;font-size:11px;margin-right:3px;flex:0 0 auto;">D</span>`
+                : ''
+            }
             ${
               isGoFishLocked
                 ? `<span class="seat-medallion__ask-tag" data-testid="gofish-ask-lock-tag">ASK ▸</span>`
@@ -1681,6 +1883,15 @@ export function renderParlorTableChrome(
                     : esc(stat.text)
                 }</span>
                 ${
+                  visual.gameId === 'poker_holdem' &&
+                  rival.lastActionShort &&
+                  !rival.isFolded &&
+                  !rival.isAllIn &&
+                  !rival.isEliminated
+                    ? `<span class="poker-seat-badge ${resolvePokerSeatBadgeClass(rival.lastActionShort)}" data-testid="poker-seat-badge-${esc(seatKey6Max)}" style="margin-left:4px;padding:1px 6px;font-size:11px;">${esc(rival.lastActionShort)}</span>`
+                    : ''
+                }
+                ${
                   visual.gameId === 'old_maid' &&
                   visual.isHumanTurn &&
                   Boolean(rival.allowBlindSlotPick) &&
@@ -1696,8 +1907,14 @@ export function renderParlorTableChrome(
     `;
   };
 
-  const westRival = visual.rivals.find((r) => (r.seatCompass ?? r.compass) === 'west');
-  const eastRival = visual.rivals.find((r) => (r.seatCompass ?? r.compass) === 'east');
+  const isMultiSide6Max =
+    (visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack') && visual.rivals.length >= 4;
+  const westRival = isMultiSide6Max
+    ? undefined
+    : visual.rivals.find((r) => (r.seatCompass ?? r.compass) === 'west');
+  const eastRival = isMultiSide6Max
+    ? undefined
+    : visual.rivals.find((r) => (r.seatCompass ?? r.compass) === 'east');
   const renderEdgeSeatCue = (
     compass: 'west' | 'east',
     rival: VisualRivalSeat | undefined,
@@ -1715,7 +1932,11 @@ export function renderParlorTableChrome(
     const shortName = esc(firstWordName(rival.name));
     const seatMeta = seatByPlayerId.get(rival.playerId);
     let countTag =
-      visual.gameId === 'old_maid' && rival.handCount === 0 ? 'SAFE' : `${rival.handCount}c`;
+      visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack'
+        ? formatCasinoChips(Math.max(0, rival.stackChips ?? rival.score ?? 0))
+        : visual.gameId === 'old_maid' && rival.handCount === 0
+          ? 'SAFE'
+          : `${rival.handCount}c`;
     if (visual.gameId === 'go_fish') {
       const bookSrc = `${seatMeta?.secondaryStatLabel ?? ''} ${rival.secondaryLabel ?? ''}`;
       const bookMatch = bookSrc.match(/(\d+)\s*(book|books|set|sets)\b/i);
@@ -2015,12 +2236,744 @@ export function renderParlorTableChrome(
       (visual.microVictoryBeat?.kind === 'old_maid_pair' ||
         visual.activeSpotlightReveal?.tone === 'pair'),
   );
+
+  // --- Phase 2 Zero-Box Obsidian/Brass Texas Hold'em & Casino Blackjack Controls ---
+  const pokerHud = visual.gameId === 'poker_holdem' ? visual.pokerHud ?? null : null;
+  const bjHud = visual.gameId === 'blackjack' ? visual.blackjackHud ?? null : null;
+  if (bjHud && bjHud.currentBet > 0) {
+    bjLastWagerAmount = bjHud.currentBet;
+  }
+
+  const pokerHoleCards = visual.pokerBlackjackState?.pokerHoleCards ?? [];
+  // [BUG-078] Gate ALL hand-rank readouts (both top-left `You • $X` ledger AND `.poker-hand-rank-pill`)
+  // strictly behind `holeCardSqueeze >= 0.72` / face-up hole cards so hidden hole cards are NEVER spoiled!
+  const isPokerHoleCardsFaceDown = Boolean(
+    pokerHud &&
+      !showdownActive &&
+      visual.phase === 'playing' &&
+      pokerHud.holeCardSqueeze < 0.72 &&
+      ((pokerHoleCards.length > 0 && pokerHoleCards.some((c) => c.faceUp !== true)) ||
+        (visual.humanHand.length > 0 && visual.humanHand.some((c) => Boolean(c.faceDown)))),
+  );
+  const hasFaceDownPokerHoleCards = Boolean(isPokerHoleCardsFaceDown && activePopover === null);
+
+  const showPokerActionDock = Boolean(
+    pokerHud &&
+      !showdownActive &&
+      activePopover === null &&
+      (pokerHud.canRebuy ||
+        pokerHud.canFold ||
+        pokerHud.canCheck ||
+        pokerHud.canCall ||
+        pokerHud.canBetOrRaise ||
+        pokerHud.canAllIn),
+  );
+
+  if (!showPokerActionDock || !pokerHud?.canBetOrRaise || pokerHud.canRebuy) {
+    pokerBetDrawerOpen = false;
+  }
+  let pokerMinRaise = 0;
+  let pokerMaxRaise = 0;
+  let pokerPresets: Array<{ key: string; label: string; amount: number }> = [];
+  if (pokerHud && pokerHud.canBetOrRaise && !pokerHud.canRebuy) {
+    pokerMinRaise = Math.max(1, Math.floor(pokerHud.minRaise));
+    pokerMaxRaise = Math.max(pokerMinRaise, Math.floor(pokerHud.maxRaise));
+    const turnSig = `${pokerHud.streetLabel}|${pokerHud.toCall}|${pokerMinRaise}|${pokerMaxRaise}|${pokerHud.potSize}|${pokerHud.humanStack}`;
+    if (turnSig !== pokerLastTurnSig) {
+      pokerLastTurnSig = turnSig;
+      pokerDraftBetAmount = pokerMinRaise;
+    } else {
+      pokerDraftBetAmount = Math.max(
+        pokerMinRaise,
+        Math.min(pokerMaxRaise, Math.floor(pokerDraftBetAmount || pokerMinRaise)),
+      );
+    }
+    const rawSuggested = pokerHud.suggestedRaiseChips ?? [];
+    const thirdPotRaw = snapChipBetAmount(
+      Math.max(pokerMinRaise, Math.round(pokerHud.toCall + Math.max(pokerHud.potSize, pokerMinRaise) / 3)),
+      pokerMinRaise,
+      pokerMaxRaise,
+    );
+    const halfPotRaw =
+      rawSuggested.length >= 2 && Number.isFinite(rawSuggested[1])
+        ? rawSuggested[1]
+        : snapChipBetAmount(
+            Math.max(pokerMinRaise, Math.round(pokerHud.toCall + Math.max(pokerHud.potSize, pokerMinRaise) * 0.5)),
+            pokerMinRaise,
+            pokerMaxRaise,
+          );
+    const potRaw =
+      rawSuggested.length >= 3 && Number.isFinite(rawSuggested[2])
+        ? rawSuggested[2]
+        : snapChipBetAmount(
+            Math.max(pokerMinRaise, pokerHud.toCall + pokerHud.potSize),
+            pokerMinRaise,
+            pokerMaxRaise,
+          );
+    const candidatePresets: Array<{ key: string; label: string; amount: number }> = [
+      { key: 'min', label: 'Min', amount: pokerMinRaise },
+      {
+        key: 'third_pot',
+        label: '⅓',
+        amount: Math.max(pokerMinRaise, Math.min(pokerMaxRaise, Math.floor(thirdPotRaw))),
+      },
+      {
+        key: 'half_pot',
+        label: '½',
+        amount: Math.max(pokerMinRaise, Math.min(pokerMaxRaise, Math.floor(halfPotRaw))),
+      },
+      {
+        key: 'pot',
+        label: 'Pot',
+        amount: Math.max(pokerMinRaise, Math.min(pokerMaxRaise, Math.floor(potRaw))),
+      },
+      { key: 'all_in', label: 'All-In', amount: pokerMaxRaise },
+    ];
+    // Deduplicate pot fractions on short stacks so no two brass tick labels map to the same chip amount!
+    const seenPresetAmounts = new Set<number>();
+    const deduped: Array<{ key: string; label: string; amount: number }> = [];
+    for (const pr of candidatePresets) {
+      if (pr.key === 'all_in') {
+        if (pr.amount === pokerMinRaise && deduped.length === 1) {
+          deduped[0] = pr;
+          continue;
+        }
+        if (seenPresetAmounts.has(pr.amount)) {
+          const dupIdx = deduped.findIndex((d) => d.amount === pr.amount && d.key !== 'min');
+          if (dupIdx >= 0) {
+            deduped[dupIdx] = pr;
+            continue;
+          }
+          continue;
+        }
+      } else if (seenPresetAmounts.has(pr.amount)) {
+        continue;
+      }
+      seenPresetAmounts.add(pr.amount);
+      deduped.push(pr);
+    }
+    pokerPresets = deduped;
+  } else if (visual.gameId !== 'poker_holdem') {
+    pokerBetDrawerOpen = false;
+    pokerLastTurnSig = '';
+  }
+
+  const showPokerSqueezeHint = Boolean(
+    hasFaceDownPokerHoleCards &&
+      !pokerBetDrawerOpen &&
+      !visual.pokerStareDown &&
+      !pokerHud?.riverSweatPending &&
+      !state.splitScreenActive &&
+      state.activeCameraPreset !== 'split_screen_duel',
+  );
+  const pokerBlindsMatch = pokerHud?.blindsLabel?.match(/\/\s*\$?([\d,]+)/);
+  const pokerBigBlindVal = pokerBlindsMatch
+    ? Math.max(1, Number(pokerBlindsMatch[1].replace(/,/g, '')) || 20)
+    : 20;
+  const isPokerShortStack = Boolean(
+    pokerHud && pokerHud.humanStack > 0 && pokerHud.humanStack <= pokerBigBlindVal * 5,
+  );
+
+  const showBlackjackWagerDock = Boolean(
+    bjHud && !showdownActive && activePopover === null && bjHud.phase === 'betting',
+  );
+  const showBlackjackHandOverRebet = Boolean(
+    bjHud &&
+      !showdownActive &&
+      activePopover === null &&
+      bjHud.phase === 'hand_over' &&
+      bjHud.canRebetAndDeal &&
+      !bjHud.canRebuy &&
+      bjHud.lastBetChips > 0,
+  );
+  const showBlackjackInsuranceBar = Boolean(
+    bjHud &&
+      !showdownActive &&
+      activePopover === null &&
+      bjHud.phase === 'insurance_offer' &&
+      (bjHud.canInsure || bjHud.canTakeEvenMoney),
+  );
+  const showBlackjackActionDock = Boolean(
+    bjHud &&
+      !showdownActive &&
+      activePopover === null &&
+      bjHud.phase === 'player_turn' &&
+      (bjHud.canHit || bjHud.canStand || bjHud.canDouble || bjHud.canSplit || bjHud.canSurrender),
+  );
+
+  const pokerSqueezeHintHtml = showPokerSqueezeHint
+    ? `<div class="poker-squeeze-hint" data-testid="poker-squeeze-hint" role="status">↑ Peel hole-card corners to peek</div>`
+    : '';
+
+  const pokerFreeCheckWhisperHtml =
+    visual.gameId === 'poker_holdem' &&
+    !showdownActive &&
+    activePopover === null &&
+    state.ephemeralFeedback?.reason &&
+    /free check/i.test(state.ephemeralFeedback.reason)
+      ? `<div class="poker-free-check-whisper" data-testid="poker-free-check-whisper" role="status">Free check!</div>`
+      : '';
+
+  const pokerShowdownVsHtml =
+    pokerHud &&
+    !showdownActive &&
+    activePopover === null &&
+    pokerHud.showdownReveal?.whatBeatWhatSummary
+      ? `<div class="poker-showdown-vs" data-testid="poker-showdown-vs" role="status">${esc(pokerHud.showdownReveal.whatBeatWhatSummary)}</div>`
+      : '';
+
+  const pokerRiverSweatHtml =
+    pokerHud && !showdownActive && activePopover === null && pokerHud.riverSweatPending
+      ? `<button type="button" class="poker-sweat-whisper" data-poker-sweat-commit="1" data-testid="poker-sweat-whisper" style="--peel-pct:${Math.round(Math.max(0, Math.min(1, pokerHud.riverSweatProgress ?? 0)) * 100)}%;">↑ Peel or Tap to Flip River</button>`
+      : '';
+
+  const pokerRabbitResultHtml =
+    pokerHud && activePopover === null && pokerHud.rabbitHuntResult
+      ? `<div class="poker-rabbit-result" data-testid="poker-rabbit-result" role="status">${CASINO_SVG_RABBIT_PEEK}<span>${esc(pokerHud.rabbitHuntResult.headline)}</span></div>`
+      : '';
+
+  const pokerFoldSkipBarHtml = (() => {
+    if (!pokerHud || activePopover !== null) return '';
+    const pieces: string[] = [];
+    if (pokerHud.canRabbitHunt) {
+      pieces.push(
+        `<button type="button" class="poker-rabbit-hunt-btn" data-poker-extra="rabbit-hunt" data-testid="poker-rabbit-hunt-btn">${CASINO_SVG_RABBIT_PEEK}<span>Rabbit Hunt</span></button>`,
+      );
+    }
+    if (pokerHud.canFlashBluff) {
+      pieces.push(
+        `<button type="button" class="poker-flash-bluff-btn" data-poker-extra="flash-bluff" data-testid="poker-flash-bluff-btn">${CASINO_SVG_FLASH_CARDS}<span>Flash Bluff</span></button>`,
+      );
+    }
+    if (!showdownActive && pokerHud.canSkipToNextHand) {
+      pieces.push(
+        `<button type="button" class="poker-skip-hand-btn" data-poker-extra="skip-hand" data-testid="poker-skip-hand-btn">${CASINO_SVG_FAST_FORWARD}<span>Skip to Next Hand</span></button>`,
+      );
+    }
+    if (pieces.length === 0) return '';
+    return `<div class="poker-fold-skip-bar" data-testid="poker-fold-skip-bar" role="group" aria-label="Post-Fold & Bluff Actions">${pieces.join('')}</div>`;
+  })();
+
+  const pokerStareDownBtnHtml = (() => {
+    if (
+      !pokerHud ||
+      showdownActive ||
+      activePopover !== null ||
+      pokerBetDrawerOpen ||
+      !showPokerActionDock ||
+      visual.pokerStareDown ||
+      pokerHud.stareDownUsedThisHand ||
+      !pokerHud.canStareDownSeatIds ||
+      pokerHud.canStareDownSeatIds.length === 0 ||
+      state.stareDownHintRetired ||
+      state.splitScreenActive ||
+      state.activeCameraPreset === 'split_screen_duel'
+    ) {
+      return '';
+    }
+    // 1-Time-Only Hand-1 Direct-Touch Onboarding Whisper (retires permanently after first Stare-Down use;
+    // eligible rivals glow with clean 1px antique-brass rim via `.seat-medallion.is-staredown-armed` — zero permanent button clutter!)
+    return `<div class="poker-staredown-hint" data-testid="poker-staredown-hint" role="status">Tap face to Read</div>`;
+  })();
+
+  const pokerActionDockHtml = (() => {
+    if (!showPokerActionDock || !pokerHud) return '';
+    const fmtChips = formatCasinoChips;
+    const scrubSpan = Math.max(1, pokerMaxRaise - pokerMinRaise);
+    const scrubPct =
+      pokerMaxRaise <= pokerMinRaise
+        ? 100
+        : Math.max(0, Math.min(100, ((pokerDraftBetAmount - pokerMinRaise) / scrubSpan) * 100));
+    const isAllInThreshold = scrubPct >= 88 || pokerDraftBetAmount >= pokerMaxRaise;
+    const effectiveConfirmAmount = isAllInThreshold ? pokerMaxRaise : pokerDraftBetAmount;
+    const confirmLabel = isAllInThreshold
+      ? `ALL-IN ${fmtChips(effectiveConfirmAmount)} ▸`
+      : `${pokerHud.isBetNotRaise ? 'Bet' : 'Raise'} ${fmtChips(effectiveConfirmAmount)} ▸`;
+    const betDrawerHtml =
+      pokerHud.canBetOrRaise && !pokerHud.canRebuy
+        ? `
+          <div class="poker-bet-drawer ${pokerBetDrawerOpen ? 'is-open' : ''} ${isAllInThreshold ? 'is-allin-threshold' : ''}" data-testid="poker-bet-drawer" role="region" aria-label="Bet or Raise Sizing">
+            <div class="poker-bet-drawer__header">
+              <span class="poker-bet-drawer__amount" data-testid="poker-bet-drawer-amount">${fmtChips(effectiveConfirmAmount)}</span>
+              <div class="poker-bet-drawer__actions">
+                <button type="button" class="poker-bet-drawer__cancel" data-poker-drawer-cancel="1" data-testid="poker-bet-cancel" aria-label="Cancel Raise">${CASINO_SVG_CLOSE_X}</button>
+                <button type="button" class="poker-bet-drawer__confirm" data-poker-drawer-confirm="1" data-testid="poker-bet-confirm">${confirmLabel}</button>
+              </div>
+            </div>
+            <div class="poker-bet-presets" role="group" aria-label="Quick Bet Presets">
+              ${pokerPresets
+                .map(
+                  (pr) => `
+                    <button
+                      type="button"
+                      class="poker-preset-btn ${effectiveConfirmAmount === pr.amount ? 'is-active' : ''}"
+                      data-poker-preset="${pr.amount}"
+                      data-poker-preset-key="${pr.key}"
+                      data-testid="poker-preset-${pr.key}"
+                    >${esc(pr.label)}</button>
+                  `,
+                )
+                .join('')}
+            </div>
+            <div
+              class="poker-bet-scrub ${isAllInThreshold ? 'is-allin-threshold' : ''}"
+              data-poker-scrub="1"
+              data-testid="poker-bet-scrub"
+              role="slider"
+              tabindex="0"
+              aria-label="Bet Amount Scrub Rail"
+              aria-valuemin="${pokerMinRaise}"
+              aria-valuemax="${pokerMaxRaise}"
+              aria-valuenow="${effectiveConfirmAmount}"
+              aria-valuetext="${fmtChips(effectiveConfirmAmount)}"
+              style="--scrub-pct:${scrubPct.toFixed(2)}%;"
+            >
+              <div class="poker-bet-scrub__track">
+                <div class="poker-bet-scrub__fill"></div>
+                <div class="poker-bet-scrub__thumb"></div>
+              </div>
+            </div>
+          </div>
+        `
+        : '';
+
+    const callSubText = pokerHud.callPotOddsLabel
+      ? `${fmtChips(pokerHud.toCall)} · ${pokerHud.callPotOddsLabel}`
+      : fmtChips(pokerHud.toCall);
+    // Default Hold'em rail = 3 clean blades ONLY (`Fold`, `Check`/`Call`, `Bet ▸`/`Raise ▸`).
+    // All-In lives inside the In-Place Raise Morph (or as the 3rd blade ONLY when short-stacked & cannot raise normally)!
+    const barButtonsHtml = pokerHud.canRebuy
+      ? `<button type="button" class="poker-btn poker-btn--raise" data-poker-action="rebuy" data-testid="poker-btn-rebuy">Rebuy<span class="poker-btn__sub">$1,000</span></button>`
+      : [
+          pokerHud.canFold
+            ? `<button type="button" class="poker-btn poker-btn--fold" data-poker-action="fold" data-testid="poker-btn-fold"${pokerHud.freeCheckGuard ? ' data-free-check-guard="1"' : ''}>Fold</button>`
+            : '',
+          pokerHud.canCheck
+            ? `<button type="button" class="poker-btn poker-btn--check" data-poker-action="check" data-testid="poker-btn-check">Check</button>`
+            : pokerHud.canCall
+              ? `<button type="button" class="poker-btn poker-btn--call" data-poker-action="call" data-testid="poker-btn-call">Call<span class="poker-btn__sub">${esc(callSubText)}</span></button>`
+              : '',
+          pokerHud.canBetOrRaise
+            ? `<button type="button" class="poker-btn poker-btn--raise" data-poker-action="toggle-raise" data-testid="poker-btn-raise" aria-expanded="${pokerBetDrawerOpen ? 'true' : 'false'}">${pokerHud.isBetNotRaise ? 'Bet' : 'Raise'} ▸<span class="poker-btn__sub">${fmtChips(pokerMinRaise)}</span></button>`
+            : pokerHud.canAllIn
+              ? `<button type="button" class="poker-btn poker-btn--allin" data-poker-action="allin" data-testid="poker-btn-allin">All-In<span class="poker-btn__sub">${fmtChips(pokerHud.maxRaise)}</span></button>`
+              : '',
+        ]
+          .filter(Boolean)
+          .join('');
+
+    return `
+      <div class="poker-action-dock ${pokerBetDrawerOpen ? 'is-raise-open' : ''} ${isPokerShortStack ? 'is-short-stack' : ''}" data-testid="poker-action-dock" role="region" aria-label="Texas Hold'em Controls">
+        ${betDrawerHtml}
+        <div class="poker-action-dock__bar"${pokerBetDrawerOpen ? ' hidden' : ''}>
+          ${barButtonsHtml}
+        </div>
+      </div>
+    `;
+  })();
+
+  const formatBjRebetLabel = (mainChips: number, sideChips: number): string => {
+    const fmtChips = formatCasinoChips;
+    return sideChips > 0
+      ? `Rebet ${fmtChips(mainChips)} + ${fmtChips(sideChips)} (21+3) ▸`
+      : `Rebet ${fmtChips(mainChips)} & Deal ▸`;
+  };
+
+  const bjWagerDockHtml = (() => {
+    if ((!showBlackjackWagerDock && !showBlackjackHandOverRebet) || !bjHud) return '';
+    const fmtChips = formatCasinoChips;
+    const maxAllowed = Math.min(bjHud.maxBet, Math.floor(bjHud.bankroll));
+    const lastMain = bjHud.lastBetChips > 0 ? bjHud.lastBetChips : bjLastWagerAmount;
+    const lastSide = Math.max(0, Math.floor(bjHud.lastSideBetChips ?? 0));
+    const rebetTarget = Math.min(maxAllowed, Math.max(bjHud.minBet, lastMain));
+    if (showBlackjackHandOverRebet && !showBlackjackWagerDock) {
+      const rebetLabel = formatBjRebetLabel(lastMain, lastSide);
+      const canDoubleRebet =
+        lastMain * 2 <= bjHud.maxBet && bjHud.bankroll >= lastMain * 2 + lastSide;
+      const isCompactLandInstant =
+        typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
+      const instantGridStyle = isCompactLandInstant
+        ? ''
+        : canDoubleRebet
+          ? ' style="grid-template-columns:minmax(64px,0.68fr) minmax(92px,0.92fr) minmax(146px,1.4fr);"'
+          : ' style="grid-template-columns:minmax(72px,0.72fr) minmax(170px,1.28fr);"';
+      return `
+        <div class="bj-wager-dock bj-wager-dock--instant-rebet" data-testid="bj-wager-dock" role="region" aria-label="Blackjack Instant Rebet">
+          <div class="bj-wager-controls"${instantGridStyle}>
+            <button type="button" class="bj-btn bj-btn--clear" data-bj-action="new-bet" data-testid="bj-btn-new-bet"${isCompactLandInstant && !canDoubleRebet ? ' style="grid-column:1 / -1;"' : ''}>New Bet</button>
+            ${
+              canDoubleRebet
+                ? `<button type="button" class="bj-btn bj-btn--double-rebet" data-bj-action="rebet-deal-2x" data-testid="bj-btn-rebet-deal-2x">2× Rebet ▸<span class="bj-btn__sub">${fmtChips(lastMain * 2)}</span></button>`
+                : ''
+            }
+            <button type="button" class="bj-btn bj-btn--rebet-deal" data-bj-action="rebet-deal" data-testid="bj-btn-rebet-deal">${esc(rebetLabel)}</button>
+          </div>
+        </div>
+      `;
+    }
+    if (bjHud.canRebuy) {
+      return `
+        <div class="bj-wager-dock" data-testid="bj-wager-dock" role="region" aria-label="Blackjack Wager">
+          <div class="bj-bet-readout">
+            <span class="bj-bet-readout__bet" data-testid="bj-bet-amount">Bet ${fmtChips(bjHud.currentBet)}</span>
+            <span class="bj-bet-readout__bank" data-testid="bj-bankroll">Bank ${fmtChips(bjHud.bankroll)}</span>
+          </div>
+          <div class="bj-wager-controls">
+            <button type="button" class="bj-btn bj-btn--deal" data-bj-action="rebuy" data-testid="bj-btn-rebuy" style="grid-column:1 / -1;">Rebuy<span class="bj-btn__sub">$1,000</span></button>
+          </div>
+        </div>
+      `;
+    }
+    const sideActive = (bjHud.sideBet21Plus3Chips ?? 0) > 0;
+    const sideBetRowHtml = bjHud.canPlaceSideBet
+      ? `
+        <div class="bj-sidebet-row" data-testid="bj-sidebet-row">
+          <button
+            type="button"
+            class="bj-sidebet-toggle ${sideActive ? 'is-active' : ''}"
+            data-bj-action="toggle-sidebet"
+            data-testid="bj-btn-sidebet-21plus3"
+            aria-pressed="${sideActive ? 'true' : 'false'}"
+          >${CASINO_SVG_DIAMOND}<span>21+3</span><span class="bj-sidebet-toggle__payout">${sideActive ? fmtChips(bjHud.sideBet21Plus3Chips) : '5:1+'}</span></button>
+        </div>
+      `
+      : '';
+    const currentSideChips = Math.max(0, Math.floor(bjHud.sideBet21Plus3Chips ?? 0));
+    const matchesPriorWagerExactly =
+      bjHud.currentBet === lastMain && currentSideChips === lastSide;
+    const hasExplicitRebetDeal = Boolean(
+      bjHud.canRebetAndDeal && bjHud.lastBetChips > 0 && !matchesPriorWagerExactly,
+    );
+    const canDoublePreDealBet = Boolean(
+      bjHud.canPlaceBet && bjHud.currentBet > 0 && bjHud.currentBet * 2 <= maxAllowed,
+    );
+    const dealCtaLabel = sideActive
+      ? `Deal ${fmtChips(bjHud.currentBet + currentSideChips)} ▸`
+      : `Deal ${fmtChips(bjHud.currentBet)} ▸`;
+    const rebetDealLabel = formatBjRebetLabel(lastMain, lastSide);
+    return `
+      <div class="bj-wager-dock" data-testid="bj-wager-dock" role="region" aria-label="Blackjack Wager">
+        <div class="bj-bet-readout">
+          <span class="bj-bet-readout__bet" data-testid="bj-bet-amount">Bet ${fmtChips(bjHud.currentBet)}${sideActive ? ` + ${fmtChips(bjHud.sideBet21Plus3Chips)} (21+3)` : ''}</span>
+          <span class="bj-bet-readout__bank" data-testid="bj-bankroll">Bank ${fmtChips(bjHud.bankroll)}</span>
+        </div>
+        ${sideBetRowHtml}
+        <div class="bj-chip-rack" role="group" aria-label="Blackjack Clay Chips">
+          ${([5, 25, 100, 500] as const)
+            .map((denom) => {
+              const disabled = !bjHud.canPlaceBet || bjHud.currentBet >= maxAllowed || denom > maxAllowed;
+              return `
+                <button
+                  type="button"
+                  class="bj-chip-btn bj-chip-btn--${denom}"
+                  data-bj-chip="${denom}"
+                  data-testid="bj-chip-${denom}"
+                  aria-label="Add $${denom} wager chip"
+                  ${disabled ? 'disabled' : ''}
+                >$${denom}</button>
+              `;
+            })
+            .join('')}
+        </div>
+        <div class="bj-wager-controls">
+          <button type="button" class="bj-btn bj-btn--clear" data-bj-action="clear" data-testid="bj-btn-clear" ${!bjHud.canPlaceBet || (bjHud.currentBet <= bjHud.minBet && currentSideChips <= 0) ? 'disabled' : ''}>Clear</button>
+          ${
+            hasExplicitRebetDeal
+              ? `<button type="button" class="bj-btn bj-btn--rebet-deal" data-bj-action="rebet-deal" data-testid="bj-btn-rebet-deal">${esc(rebetDealLabel)}</button>`
+              : matchesPriorWagerExactly
+                ? `<button type="button" class="bj-btn bj-btn--double-rebet" data-bj-action="double-bet" data-testid="bj-btn-wager-2x" ${!canDoublePreDealBet ? 'disabled' : ''}>2×</button>`
+                : `<button type="button" class="bj-btn bj-btn--rebet" data-bj-action="rebet" data-testid="bj-btn-rebet" data-rebet-amount="${rebetTarget}" ${!bjHud.canPlaceBet || maxAllowed < bjHud.minBet ? 'disabled' : ''}>Rebet</button>`
+          }
+          <button type="button" class="bj-btn bj-btn--deal" data-bj-action="deal" data-testid="bj-btn-deal" ${!bjHud.canDeal ? 'disabled' : ''}>${esc(dealCtaLabel)}</button>
+        </div>
+      </div>
+    `;
+  })();
+
+  const resolveBjTotalModifierClasses = (
+    totalLabel: string,
+    status?: string,
+    outcome?: string,
+    isActiveSplit?: boolean,
+  ): string => {
+    const out: string[] = ['bj-hand-total'];
+    const low = totalLabel.toLowerCase();
+    if (outcome === 'blackjack' || status === 'blackjack' || /\b(?:blackjack|bj)\b/.test(low)) {
+      out.push('bj-hand-total--blackjack');
+    } else if (outcome === 'bust' || status === 'busted' || /\bbust\b/.test(low)) {
+      out.push('bj-hand-total--bust');
+    } else if (outcome === 'win') {
+      out.push('bj-hand-total--win');
+    } else if (outcome === 'push') {
+      out.push('bj-hand-total--push');
+    } else if (/\bsoft\b/.test(low) || low.includes('/')) {
+      out.push('bj-hand-total--soft');
+    }
+    if (isActiveSplit) {
+      out.push('bj-hand-total--active-split');
+    }
+    return out.join(' ');
+  };
+
+  const bjPlayerTotalsStripHtml = (() => {
+    if (!bjHud || bjHud.phase === 'betting' || showdownActive || activePopover !== null) return '';
+    if (!bjHud.playerHandTotals || bjHud.playerHandTotals.length === 0) return '';
+    const isSplit = bjHud.playerHandTotals.length > 1;
+    return `
+      <div class="bj-player-totals-row" data-testid="bj-player-totals-row" style="display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;">
+        ${bjHud.playerHandTotals
+          .map((ht) => {
+            const cls = resolveBjTotalModifierClasses(
+              ht.totalLabel,
+              ht.status,
+              ht.outcome,
+              isSplit && ht.isActive,
+            );
+            const prefix = isSplit ? `H${ht.handIndex + 1} · ` : '';
+            const payoutSuffix =
+              bjHud.phase === 'hand_over' && typeof ht.netPayoutChips === 'number'
+                ? Math.abs(ht.netPayoutChips) < 0.004
+                  ? ' · PUSH'
+                  : ht.netPayoutChips > 0
+                    ? ` · +${formatCasinoChips(ht.netPayoutChips)}`
+                    : ` · -${formatCasinoChips(Math.abs(ht.netPayoutChips))}`
+                : '';
+            return `<span class="${cls}" data-testid="bj-player-total-${ht.handIndex}" data-hand-index="${ht.handIndex}">${esc(`${prefix}${ht.totalLabel}${payoutSuffix}`)}</span>`;
+          })
+          .join('')}
+      </div>
+    `;
+  })();
+
+  const bjDealerTotalBadgeHtml = (() => {
+    if (!bjHud || bjHud.phase === 'betting' || showdownActive || activePopover !== null) return '';
+    const liveDealerText = formatDealerLiveBadgeText(bjHud.dealerTotalLabel);
+    if (!liveDealerText) return '';
+    const cls = resolveBjTotalModifierClasses(bjHud.dealerTotalLabel);
+    return `
+      <div class="bj-dealer-total-anchor" data-testid="bj-dealer-total-anchor" style="position:fixed;top:96px;right:max(14px,var(--safe-right,0px));z-index:14;pointer-events:none;">
+        <span class="${cls}" data-testid="bj-dealer-total">${esc(liveDealerText)}</span>
+      </div>
+    `;
+  })();
+
+  const pokerHandRankPillHtml = (() => {
+    if (
+      !pokerHud ||
+      showdownActive ||
+      activePopover !== null ||
+      hasFaceDownPokerHoleCards ||
+      pokerBetDrawerOpen
+    ) {
+      return '';
+    }
+    const rawLabel = (pokerHud.liveHandRank?.madeLabel ?? pokerHud.bestHandRankLabel ?? '').trim();
+    if (!rawLabel) return '';
+    const toneMod = (() => {
+      const tier = pokerHud.liveHandRank?.tier;
+      const cat = rawLabel.toLowerCase();
+      if (tier === 'monster' || /royal|straight\s+flush|four\s+of|full\s+house/.test(cat)) {
+        return 'poker-hand-rank-pill--monster';
+      }
+      if (tier === 'strong' || /flush|straight|three\s+of|two\s+pair/.test(cat)) {
+        return 'poker-hand-rank-pill--strong';
+      }
+      if (pokerHud.liveHandRank?.drawLabel && (tier === 'high' || /draw/.test(cat))) {
+        return 'poker-hand-rank-pill--draw';
+      }
+      return '';
+    })();
+    const kickerText = (
+      pokerHud.liveHandRank?.drawLabel ??
+      pokerHud.liveHandRank?.kickerLabel ??
+      ''
+    ).trim();
+    return `
+      <div class="poker-hand-rank-pill ${toneMod} ${pokerHud.liveHandRank?.justImproved ? 'is-upgraded' : ''}" data-testid="poker-hand-rank-pill" role="status">
+        <span class="poker-hand-rank-pill__icon" aria-hidden="true">♦</span>
+        <span class="poker-hand-rank-pill__label">${esc(rawLabel)}</span>
+        ${kickerText ? `<span class="poker-hand-rank-pill__kicker">${esc(kickerText)}</span>` : ''}
+      </div>
+    `;
+  })();
+
+  const bjSideBetBurstHtml =
+    bjHud &&
+    !showdownActive &&
+    activePopover === null &&
+    bjHud.sideBet21Plus3Result &&
+    bjHud.sideBet21Plus3Result.netPayoutChips > 0
+      ? `<div class="bj-sidebet-win-burst" data-testid="bj-sidebet-win-burst" role="status">${CASINO_SVG_DIAMOND}<span>21+3 ${esc(bjHud.sideBet21Plus3Result.label)} +${formatCasinoChips(bjHud.sideBet21Plus3Result.netPayoutChips)}</span></div>`
+      : '';
+
+  const bjDealerBustBannerHtml =
+    bjHud &&
+    !showdownActive &&
+    activePopover === null &&
+    bjHud.phase === 'hand_over' &&
+    /\bbust\b/i.test(bjHud.dealerTotalLabel)
+      ? `<div class="bj-dealer-bust-banner" data-testid="bj-dealer-bust-banner" role="status">DEALER BUSTS • TABLE WINS!</div>`
+      : '';
+
+  const bjCutCardWhisperHtml =
+    bjHud &&
+    !showdownActive &&
+    activePopover === null &&
+    bjHud.cutCardReached &&
+    (bjHud.phase === 'betting' || bjHud.phase === 'hand_over')
+      ? `<div class="bj-cut-card-whisper" data-testid="bj-cut-card-whisper" role="status">Cut Card Reached — Fresh Shoe Next</div>`
+      : '';
+
+  const bjDoublePeelHtml =
+    bjHud &&
+    !showdownActive &&
+    activePopover === null &&
+    (bjHud.doubleDownSqueezePending || bjHud.canPeelDoubleDown)
+      ? `<button type="button" class="bj-peel-whisper" data-bj-peel-reveal="1" data-testid="bj-peel-whisper" style="--peel-pct:${Math.round(Math.max(0, Math.min(1, bjHud.doubleDownSqueezeProgress ?? 0)) * 100)}%;">↑ Peel or Tap to Reveal Double</button>`
+      : '';
+
+  // Inline Lower-Felt Blackjack Insurance Bar (sits cleanly BELOW Dealer's cards — NEVER over Dealer's face!)
+  const bjInsuranceBarHtml = (() => {
+    if (!showBlackjackInsuranceBar || !bjHud) return '';
+    const isEvenMoney = Boolean(bjHud.canTakeEvenMoney);
+    const kicker = isEvenMoney
+      ? 'NATURAL 21 • EVEN MONEY 1:1?'
+      : 'DEALER ACE • INSURANCE PAYS 2:1';
+    const acceptBtn = isEvenMoney
+      ? `<button type="button" class="bj-btn bj-btn--even-money" data-bj-action="insurance-accept" data-testid="bj-btn-even-money">Even Money<span class="bj-btn__sub">1:1</span></button>`
+      : `<button type="button" class="bj-btn bj-btn--insure" data-bj-action="insurance-accept" data-testid="bj-btn-insurance">Insurance<span class="bj-btn__sub">${formatCasinoChips(bjHud.insuranceCost)}</span></button>`;
+    const declineBtn = `<button type="button" class="bj-btn bj-btn--decline" data-bj-action="insurance-decline" data-testid="bj-btn-insurance-decline">${isEvenMoney ? 'No Thanks' : 'No Insurance'}</button>`;
+    return `
+      <div class="bj-insurance-bar" data-testid="bj-insurance-bar" role="region" aria-label="Blackjack Insurance Offer">
+        <span class="bj-insurance-bar__kicker">${esc(kicker)}</span>
+        <div class="bj-insurance-bar__actions">
+          ${acceptBtn}
+          ${declineBtn}
+        </div>
+      </div>
+    `;
+  })();
+
+  const bjActionDockHtml = (() => {
+    if (!showBlackjackActionDock || !bjHud) return '';
+    const activeBjSnapHand = visual.blackjackBroadcastSnapshot?.humanHands?.[bjHud.activeSplitHandIndex];
+    const activeBjHudHand =
+      bjHud.playerHandTotals.find((h) => h.isActive) ??
+      bjHud.playerHandTotals[bjHud.activeSplitHandIndex];
+    const isHardEleven = Boolean(
+      bjHud.canDouble &&
+        (activeBjSnapHand
+          ? activeBjSnapHand.total === 11 && !activeBjSnapHand.isSoft
+          : /^11$/.test((activeBjHudHand?.totalLabel ?? '').trim())),
+    );
+    const buttons: string[] = [];
+    if (bjHud.canHit) {
+      buttons.push(
+        `<button type="button" class="bj-btn bj-btn--hit" data-bj-action="hit" data-testid="bj-btn-hit"${bjHud.isHighRiskHit ? ' data-high-risk-hit="1"' : ''}>Hit</button>`,
+      );
+    }
+    if (bjHud.canStand) {
+      buttons.push(
+        `<button type="button" class="bj-btn bj-btn--stand" data-bj-action="stand" data-testid="bj-btn-stand">Stand</button>`,
+      );
+    }
+    if (bjHud.canDouble) {
+      buttons.push(
+        `<button type="button" class="bj-btn bj-btn--double ${isHardEleven ? 'is-hard-eleven' : ''}" data-bj-action="double" data-testid="bj-btn-double">Double<span class="bj-btn__sub">2×</span></button>`,
+      );
+    }
+    if (bjHud.canSplit) {
+      buttons.push(
+        `<button type="button" class="bj-btn bj-btn--split" data-bj-action="split" data-testid="bj-btn-split">Split</button>`,
+      );
+    }
+    if (bjHud.canSurrender) {
+      buttons.push(
+        `<button type="button" class="bj-btn bj-btn--surrender" data-bj-action="surrender" data-testid="bj-btn-surrender">Surrender</button>`,
+      );
+    }
+    if (buttons.length === 0) return '';
+    return `
+      <div class="bj-action-dock" data-testid="bj-action-dock" role="region" aria-label="Blackjack Turn Controls">
+        <div class="bj-action-dock__bar">
+          ${buttons.join('')}
+        </div>
+      </div>
+    `;
+  })();
+
+  const hasCasinoDockContent = Boolean(
+    pokerSqueezeHintHtml ||
+      pokerFreeCheckWhisperHtml ||
+      pokerShowdownVsHtml ||
+      pokerRiverSweatHtml ||
+      pokerRabbitResultHtml ||
+      pokerFoldSkipBarHtml ||
+      pokerStareDownBtnHtml ||
+      pokerHandRankPillHtml ||
+      pokerActionDockHtml ||
+      bjSideBetBurstHtml ||
+      bjDealerBustBannerHtml ||
+      bjCutCardWhisperHtml ||
+      bjDoublePeelHtml ||
+      bjInsuranceBarHtml ||
+      bjWagerDockHtml ||
+      bjPlayerTotalsStripHtml ||
+      bjActionDockHtml,
+  );
+  const isCompactLandscapeDockPos =
+    typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
+  const isPortraitDockPos =
+    typeof window !== 'undefined' &&
+    window.innerWidth > 0 &&
+    window.innerWidth < 760 &&
+    window.innerHeight >= 540;
+  const casinoDockAnchorStyle = isCompactLandscapeDockPos
+    ? 'position:fixed;inset:0;pointer-events:none;z-index:26;'
+    : isPortraitDockPos
+      ? 'position:fixed;left:0;right:0;bottom:calc(56px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:26;'
+      : 'position:fixed;left:0;right:0;bottom:calc(12px + env(safe-area-inset-bottom, 0px));display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none;z-index:26;';
+  const casinoDockHtml = hasCasinoDockContent
+    ? `
+      <div class="casino-dock-anchor" data-testid="casino-dock-anchor" style="${casinoDockAnchorStyle}">
+        ${pokerFreeCheckWhisperHtml}
+        ${pokerShowdownVsHtml}
+        ${pokerRiverSweatHtml}
+        ${pokerRabbitResultHtml}
+        ${pokerFoldSkipBarHtml}
+        ${pokerStareDownBtnHtml}
+        ${pokerSqueezeHintHtml}
+        ${pokerHandRankPillHtml}
+        ${bjSideBetBurstHtml}
+        ${bjDealerBustBannerHtml}
+        ${bjCutCardWhisperHtml}
+        ${bjDoublePeelHtml}
+        ${bjInsuranceBarHtml}
+        ${bjPlayerTotalsStripHtml}
+        ${pokerActionDockHtml}
+        ${bjWagerDockHtml}
+        ${bjActionDockHtml}
+      </div>
+    `
+    : '';
+
   const whisper = resolveWhisperPillContent(
     visual,
     stagedEntry,
     hoverPreview,
     state.ephemeralFeedback,
   );
+  // Suppress redundant Poker/Blackjack turn whispers (e.g. "Your turn • $20 to call" stamped over revealed Aces)
+  // while the live zero-box casino dock is mounted; still allow explicit rejection alerts!
+  const suppressRedundantCasinoWhisper =
+    !whisper.isRejection &&
+    (showPokerActionDock ||
+      showBlackjackWagerDock ||
+      showBlackjackHandOverRebet ||
+      showBlackjackInsuranceBar ||
+      showBlackjackActionDock ||
+      showPokerSqueezeHint ||
+      Boolean(pokerFoldSkipBarHtml));
   const isWarWhisperWrap = visual.gameId === 'classic_war' || whisper.text.length > 32;
   const isCompactPrompt =
     !whisper.isRejection &&
@@ -2041,6 +2994,7 @@ export function renderParlorTableChrome(
     !showdownActive &&
     !showWildPetals &&
     !isOldMaidPairRevealActive &&
+    !suppressRedundantCasinoWhisper &&
     activePopover === null &&
     whisper.text
       ? `
@@ -2139,7 +3093,11 @@ export function renderParlorTableChrome(
                       <span class="popover-standing-row__compass">${s.seatCompass.charAt(0).toUpperCase()}</span>
                       <span class="popover-standing-row__name">${esc(rowName)}</span>
                       <span class="popover-standing-row__detail">${esc(s.secondaryStatLabel)}</span>
-                      <span class="popover-standing-row__score">${s.score}</span>
+                      <span class="popover-standing-row__score">${
+                        visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack'
+                          ? esc(formatCasinoChips(s.score))
+                          : s.score
+                      }</span>
                     </div>
                   `;
                   },
@@ -2509,7 +3467,9 @@ export function renderParlorTableChrome(
         (!showdownActive &&
           (state.cameraFocusState?.cameraMode as string | undefined) === 'table_cam')),
   );
+  const isCasinoGame = visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack';
   const showSortBtn =
+    !isCasinoGame &&
     !hideHandForTableCam &&
     !isFaceDownWarHand &&
     !(visual.gameId === 'old_maid' && primaryCta.enabled) &&
@@ -2528,8 +3488,9 @@ export function renderParlorTableChrome(
   const hideStandardWarFlipBar =
     isFaceDownWarHand && visual.phase === 'playing' && !isInteractiveWarStepAction;
   const showPrimaryCta =
-    (!hideStandardWarFlipBar && primaryCta.enabled) ||
-    (visual.gameId === 'hearts' && visual.phase === 'passing_cards');
+    !isCasinoGame &&
+    ((!hideStandardWarFlipBar && primaryCta.enabled) ||
+      (visual.gameId === 'hearts' && visual.phase === 'passing_cards'));
   const hasVisibleBottomControls =
     showSortBtn || showUndoBtn || hasTacticalChip || showPrimaryCta || true;
   const sortLabel = formatSortModeLabel(visual.handSortMode, visual.hasCustomHandOrder);
@@ -2566,12 +3527,34 @@ export function renderParlorTableChrome(
         : visual.gameId === 'classic_war'
           ? 'Duels'
           : 'Cards';
-  const rawHumanSummary = visual.humanHud?.summaryLabel ?? 'You';
+  const rawHumanSummary = (() => {
+    if (visual.gameId === 'poker_holdem' && visual.pokerHud) {
+      const stackText = formatCasinoChips(visual.pokerHud.humanStack);
+      // [BUG-078] NEVER spoil face-down hole cards in the top-left ledger pill before the player peeks!
+      const bestHand = isPokerHoleCardsFaceDown
+        ? ''
+        : (visual.pokerHud.bestHandRankLabel?.trim() ?? '');
+      return bestHand ? `You • ${stackText} • ${bestHand}` : `You • ${stackText}`;
+    }
+    if (visual.gameId === 'blackjack' && visual.blackjackHud) {
+      const bankText = formatCasinoChips(visual.blackjackHud.bankroll);
+      return visual.blackjackHud.currentBet > 0 && visual.blackjackHud.phase !== 'betting'
+        ? `You • ${bankText} • Bet ${formatCasinoChips(visual.blackjackHud.currentBet)}`
+        : `You • ${bankText}`;
+    }
+    return normalizeCasinoCurrencyString(visual.humanHud?.summaryLabel ?? 'You');
+  })();
   const compactHumanSummary = (() => {
     const isNarrowPhone =
-      typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth <= 375;
+      typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth <= 430;
     const isCompactLandscape =
       typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
+    if ((isNarrowPhone || isCompactLandscape) && visual.gameId === 'poker_holdem' && visual.pokerHud) {
+      return `You · ${formatCasinoChips(visual.pokerHud.humanStack)}`;
+    }
+    if ((isNarrowPhone || isCompactLandscape) && visual.gameId === 'blackjack' && visual.blackjackHud) {
+      return `You · ${formatCasinoChips(visual.blackjackHud.bankroll)}`;
+    }
     if (!isNarrowPhone && !isCompactLandscape) return rawHumanSummary;
     return rawHumanSummary
       .replace(/\s*[•·]\s*(\d+)\s*tricks?\b/gi, ' · $1t')
@@ -2851,9 +3834,13 @@ export function renderParlorTableChrome(
 
       ${spotlightHtml}
 
+      ${bjDealerTotalBadgeHtml}
+
       <div class="table-above-hand-stack">
         ${whisperHtml}
       </div>
+
+      ${casinoDockHtml}
 
       ${popoverHtml}
 
@@ -2899,7 +3886,7 @@ export function renderParlorTableChrome(
               : ''
           }
 
-          <div class="parlor-utility-tray" data-testid="parlor-utility-tray"${handedness === 'left' ? ' style="margin-left:0;margin-right:auto;"' : ''}>
+          <div class="parlor-utility-tray" data-testid="parlor-utility-tray"${handedness === 'left' || (isCasinoGame && isCompactLandscapeDockPos) ? ' style="margin-left:0;margin-right:auto;"' : ''}>
             <button
               type="button"
               class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'pairs' ? 'is-active' : ''}"
@@ -3148,7 +4135,12 @@ export function renderParlorTableChrome(
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-rival-seat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const rid = btn.dataset.rivalSeat;
-      if (rid) callbacks.onRivalSeat(rid);
+      if (!rid) return;
+      if (btn.dataset.staredownArmed === '1' && callbacks.onPokerStareDown) {
+        callbacks.onPokerStareDown(rid);
+        return;
+      }
+      callbacks.onRivalSeat(rid);
     });
   });
 
@@ -3395,6 +4387,293 @@ export function renderParlorTableChrome(
   uiRoot
     .querySelector('[data-testid="sr-hint"]')
     ?.addEventListener('click', callbacks.onToggleHintPopover);
+
+  // --- Wire Zero-Box Texas Hold'em Poker Controls & Open-Felt In-Place Brass Caliper ---
+  uiRoot
+    .querySelector<HTMLButtonElement>('[data-poker-staredown]')
+    ?.addEventListener('click', (evt) => {
+      const targetId = (evt.currentTarget as HTMLButtonElement).dataset.pokerStaredown;
+      if (targetId) callbacks.onPokerStareDown?.(targetId);
+    });
+  uiRoot
+    .querySelector<HTMLButtonElement>('[data-poker-sweat-commit="1"]')
+    ?.addEventListener('click', () => callbacks.onPokerCommitRiverSweat?.());
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-poker-extra]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.pokerExtra;
+      if (act === 'rabbit-hunt') callbacks.onPokerRabbitHunt?.();
+      else if (act === 'flash-bluff') callbacks.onPokerFlashBluff?.();
+      else if (act === 'skip-hand') callbacks.onPokerSkipToNextHand?.();
+    });
+  });
+
+  const pokerDockEl = uiRoot.querySelector<HTMLElement>('[data-testid="poker-action-dock"]');
+  if (pokerDockEl && pokerHud) {
+    const drawerEl = pokerDockEl.querySelector<HTMLElement>('[data-testid="poker-bet-drawer"]');
+    const barEl = pokerDockEl.querySelector<HTMLElement>('.poker-action-dock__bar');
+    const amountEl = pokerDockEl.querySelector<HTMLElement>('[data-testid="poker-bet-drawer-amount"]');
+    const confirmBtn = pokerDockEl.querySelector<HTMLButtonElement>('[data-testid="poker-bet-confirm"]');
+    const raiseToggleBtn = pokerDockEl.querySelector<HTMLButtonElement>('[data-testid="poker-btn-raise"]');
+    const scrubEl = pokerDockEl.querySelector<HTMLElement>('[data-poker-scrub="1"]');
+    const squeezeHintEl = uiRoot.querySelector<HTMLElement>('[data-testid="poker-squeeze-hint"]');
+    const stareDownHintEl = uiRoot.querySelector<HTMLElement>('[data-testid="poker-staredown-hint"]');
+    const fmtDollar = formatCasinoChips;
+    const initSpan = Math.max(1, pokerMaxRaise - pokerMinRaise);
+    const initFrac =
+      pokerMaxRaise <= pokerMinRaise
+        ? 1
+        : Math.max(0, Math.min(1, (pokerDraftBetAmount - pokerMinRaise) / initSpan));
+    let lastNotchBucket = Math.round(initFrac * 4);
+
+    const syncDraftBetDom = (nextAmount: number, notifyScrub = true, forceNotch = false) => {
+      const clampedRaw = Math.max(
+        pokerMinRaise,
+        Math.min(pokerMaxRaise, Math.floor(Number.isFinite(nextAmount) ? nextAmount : pokerMinRaise)),
+      );
+      const span = Math.max(1, pokerMaxRaise - pokerMinRaise);
+      const rawFrac01 =
+        pokerMaxRaise <= pokerMinRaise
+          ? 1
+          : Math.max(0, Math.min(1, (clampedRaw - pokerMinRaise) / span));
+      const isAllInLock = rawFrac01 >= 0.88 || clampedRaw >= pokerMaxRaise;
+      const clamped = isAllInLock ? pokerMaxRaise : clampedRaw;
+      pokerDraftBetAmount = clamped;
+      const frac01 = isAllInLock ? 1 : rawFrac01;
+      const pct = frac01 * 100;
+      const confirmLabel = isAllInLock
+        ? `ALL-IN ${fmtDollar(clamped)} ▸`
+        : `${pokerHud.isBetNotRaise ? 'Bet' : 'Raise'} ${fmtDollar(clamped)} ▸`;
+      if (amountEl) amountEl.textContent = fmtDollar(clamped);
+      if (confirmBtn) confirmBtn.textContent = confirmLabel;
+      drawerEl?.classList.toggle('is-allin-threshold', isAllInLock);
+      if (scrubEl) {
+        scrubEl.classList.toggle('is-allin-threshold', isAllInLock);
+        scrubEl.style.setProperty('--scrub-pct', `${pct.toFixed(2)}%`);
+        scrubEl.setAttribute('aria-valuenow', String(clamped));
+        scrubEl.setAttribute('aria-valuetext', fmtDollar(clamped));
+      }
+      pokerDockEl.querySelectorAll<HTMLButtonElement>('[data-poker-preset]').forEach((btn) => {
+        const val = Number(btn.dataset.pokerPreset);
+        btn.classList.toggle('is-active', val === clamped);
+      });
+      if (notifyScrub) {
+        const bucket = Math.round(frac01 * 4);
+        const isNotchSnap = forceNotch || bucket !== lastNotchBucket;
+        lastNotchBucket = bucket;
+        callbacks.onPokerBetScrubChange?.(frac01, isAllInLock, isNotchSnap, clamped);
+      }
+    };
+
+    const setDrawerOpen = (open: boolean) => {
+      pokerBetDrawerOpen = open;
+      pokerDockEl.classList.toggle('is-raise-open', open);
+      drawerEl?.classList.toggle('is-open', open);
+      if (barEl) barEl.hidden = open;
+      raiseToggleBtn?.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (squeezeHintEl) {
+        squeezeHintEl.style.display = open ? 'none' : '';
+      }
+      if (stareDownHintEl) {
+        stareDownHintEl.style.display = open ? 'none' : '';
+      }
+      callbacks.onPokerBetDrawerToggle?.(open);
+    };
+
+    pokerDockEl.querySelectorAll<HTMLButtonElement>('[data-poker-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.pokerAction;
+        if (act === 'fold') {
+          setDrawerOpen(false);
+          callbacks.onPokerFold?.();
+        } else if (act === 'check') {
+          setDrawerOpen(false);
+          callbacks.onPokerCheck?.();
+        } else if (act === 'call') {
+          setDrawerOpen(false);
+          callbacks.onPokerCall?.();
+        } else if (act === 'allin') {
+          setDrawerOpen(false);
+          callbacks.onPokerAllIn?.();
+        } else if (act === 'rebuy') {
+          setDrawerOpen(false);
+          callbacks.onPokerRebuy?.();
+        } else if (act === 'toggle-raise') {
+          setDrawerOpen(!pokerBetDrawerOpen);
+        }
+      });
+    });
+
+    pokerDockEl
+      .querySelector<HTMLButtonElement>('[data-poker-drawer-cancel]')
+      ?.addEventListener('click', () => setDrawerOpen(false));
+
+    confirmBtn?.addEventListener('click', () => {
+      const amountToCommit = pokerDraftBetAmount;
+      setDrawerOpen(false);
+      if (amountToCommit >= pokerMaxRaise && pokerHud.canAllIn) {
+        callbacks.onPokerAllIn?.();
+      } else {
+        callbacks.onPokerBetOrRaise?.(amountToCommit);
+      }
+    });
+
+    pokerDockEl.querySelectorAll<HTMLButtonElement>('[data-poker-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const amt = Number(btn.dataset.pokerPreset);
+        if (Number.isFinite(amt)) {
+          syncDraftBetDom(amt, true, true);
+        }
+      });
+    });
+
+    if (scrubEl) {
+      const trackEl = scrubEl.querySelector<HTMLElement>('.poker-bet-scrub__track') ?? scrubEl;
+      const updateFromClientX = (clientX: number) => {
+        const r = trackEl.getBoundingClientRect();
+        const width = r.width > 1 ? r.width : 200;
+        const ratio = Math.max(0, Math.min(1, (clientX - r.left) / width));
+        const raw = pokerMinRaise + ratio * (pokerMaxRaise - pokerMinRaise);
+        const snapped =
+          ratio >= 0.88
+            ? pokerMaxRaise
+            : ratio <= 0.015
+              ? pokerMinRaise
+              : snapChipBetAmount(raw, pokerMinRaise, pokerMaxRaise);
+        syncDraftBetDom(snapped, true, ratio >= 0.88);
+      };
+      let draggingScrub = false;
+      scrubEl.addEventListener('pointerdown', (evt) => {
+        draggingScrub = true;
+        evt.stopPropagation();
+        try {
+          scrubEl.setPointerCapture?.(evt.pointerId);
+        } catch {
+          // Synthetic pointer events in JSDOM may not register active pointer IDs
+        }
+        updateFromClientX(evt.clientX);
+      });
+      scrubEl.addEventListener('pointermove', (evt) => {
+        if (!draggingScrub) return;
+        evt.stopPropagation();
+        updateFromClientX(evt.clientX);
+      });
+      const stopScrub = (evt: PointerEvent) => {
+        if (!draggingScrub) return;
+        draggingScrub = false;
+        evt.stopPropagation();
+        try {
+          scrubEl.releasePointerCapture?.(evt.pointerId);
+        } catch {
+          // ignore
+        }
+      };
+      scrubEl.addEventListener('pointerup', stopScrub);
+      scrubEl.addEventListener('pointercancel', stopScrub);
+      scrubEl.addEventListener('keydown', (evt) => {
+        const step = Math.max(5, Math.round((pokerMaxRaise - pokerMinRaise) / 20));
+        if (evt.key === 'ArrowRight' || evt.key === 'ArrowUp') {
+          evt.preventDefault();
+          syncDraftBetDom(pokerDraftBetAmount + step, true, false);
+        } else if (evt.key === 'ArrowLeft' || evt.key === 'ArrowDown') {
+          evt.preventDefault();
+          syncDraftBetDom(pokerDraftBetAmount - step, true, false);
+        } else if (evt.key === 'Home') {
+          evt.preventDefault();
+          syncDraftBetDom(pokerMinRaise, true, true);
+        } else if (evt.key === 'End') {
+          evt.preventDefault();
+          syncDraftBetDom(pokerMaxRaise, true, true);
+        }
+      });
+    }
+  }
+
+  // --- Wire Zero-Box Casino Blackjack Wager, 21+3 Side Bet, Rebet & Deal, Insurance & Turn Controls ---
+  uiRoot
+    .querySelector<HTMLButtonElement>('[data-bj-peel-reveal="1"]')
+    ?.addEventListener('click', () => callbacks.onBlackjackRevealDoubleCard?.());
+
+  const bjWagerEl = uiRoot.querySelector<HTMLElement>('[data-testid="bj-wager-dock"]');
+  if (bjWagerEl && bjHud) {
+    const maxAllowed = Math.min(bjHud.maxBet, Math.floor(bjHud.bankroll));
+    bjWagerEl.querySelectorAll<HTMLButtonElement>('[data-bj-chip]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const denom = Number(btn.dataset.bjChip);
+        if (!Number.isFinite(denom) || denom <= 0) return;
+        const nextBet = Math.min(maxAllowed, Math.max(bjHud.minBet, bjHud.currentBet + denom));
+        callbacks.onBlackjackPlaceBet?.(nextBet);
+      });
+    });
+    bjWagerEl.querySelectorAll<HTMLButtonElement>('[data-bj-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.bjAction;
+        if (act === 'clear') {
+          callbacks.onBlackjackPlaceBet?.(bjHud.minBet);
+          if ((bjHud.sideBet21Plus3Chips ?? 0) > 0) {
+            callbacks.onBlackjackPlaceSideBet?.(0);
+          }
+        } else if (act === 'new-bet') {
+          callbacks.onBlackjackNewBet?.();
+        } else if (act === 'double-bet') {
+          const doubled = Math.min(maxAllowed, Math.max(bjHud.minBet, bjHud.currentBet * 2));
+          callbacks.onBlackjackPlaceBet?.(doubled);
+        } else if (act === 'rebet') {
+          const amt = Number(btn.dataset.rebetAmount) || bjHud.minBet;
+          callbacks.onBlackjackPlaceBet?.(Math.min(maxAllowed, Math.max(bjHud.minBet, amt)));
+        } else if (act === 'rebet-deal') {
+          callbacks.onBlackjackRebetAndDeal?.(1);
+        } else if (act === 'rebet-deal-2x') {
+          callbacks.onBlackjackRebetAndDeal?.(2);
+        } else if (act === 'toggle-sidebet') {
+          const curSide = Math.max(0, Math.floor(bjHud.sideBet21Plus3Chips ?? 0));
+          const spare = Math.max(0, Math.min(100, Math.floor(bjHud.bankroll) - bjHud.currentBet));
+          const nextSide =
+            curSide === 0
+              ? Math.min(spare, 10)
+              : curSide < 25 && spare >= 25
+                ? 25
+                : 0;
+          callbacks.onBlackjackPlaceSideBet?.(nextSide);
+        } else if (act === 'deal') {
+          callbacks.onBlackjackDeal?.(bjHud.currentBet);
+        } else if (act === 'rebuy') {
+          callbacks.onBlackjackRebuy?.();
+        }
+      });
+    });
+  }
+
+  const bjInsBarEl = uiRoot.querySelector<HTMLElement>('[data-testid="bj-insurance-bar"]');
+  if (bjInsBarEl && bjHud) {
+    bjInsBarEl.querySelectorAll<HTMLButtonElement>('[data-bj-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.bjAction;
+        if (act === 'insurance-accept') {
+          callbacks.onBlackjackInsurance?.(true, Boolean(bjHud.canTakeEvenMoney));
+        } else if (act === 'insurance-decline') {
+          callbacks.onBlackjackInsurance?.(false, Boolean(bjHud.canTakeEvenMoney));
+        }
+      });
+    });
+  }
+
+  const bjActionEl = uiRoot.querySelector<HTMLElement>('[data-testid="bj-action-dock"]');
+  if (bjActionEl && bjHud) {
+    bjActionEl.querySelectorAll<HTMLButtonElement>('[data-bj-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const act = btn.dataset.bjAction;
+        if (act === 'hit') callbacks.onBlackjackHit?.();
+        else if (act === 'stand') callbacks.onBlackjackStand?.();
+        else if (act === 'double') callbacks.onBlackjackDouble?.();
+        else if (act === 'split') callbacks.onBlackjackSplit?.();
+        else if (act === 'surrender') callbacks.onBlackjackSurrender?.();
+        else if (act === 'insurance-accept')
+          callbacks.onBlackjackInsurance?.(true, Boolean(bjHud.canTakeEvenMoney));
+        else if (act === 'insurance-decline')
+          callbacks.onBlackjackInsurance?.(false, Boolean(bjHud.canTakeEvenMoney));
+      });
+    });
+  }
 }
 
 function rectsOverlap(
@@ -3598,7 +4877,26 @@ export function syncLiveCameraProjectionChrome(
     humanLedgerEl.style.left = '';
     humanLedgerEl.style.right = '';
     humanLedgerEl.style.maxWidth = '';
+    const isCasinoLedgerGame =
+      state.visual.gameId === 'poker_holdem' || state.visual.gameId === 'blackjack';
+    const hasLiveCasinoDockEl = Boolean(
+      uiRoot.querySelector<HTMLElement>('[data-testid="casino-dock-anchor"]'),
+    );
     if (isPortraitQuickPos && !hideHandForTableCam) {
+      if (isCasinoLedgerGame && hasLiveCasinoDockEl) {
+        // Portrait Casino Games (360x660 / 390x844): Sort/Undo/CTA are hidden, so tuck `You · $980`
+        // cleanly on the open bottom-left row across from `.parlor-utility-tray` (bottom-right),
+        // keeping 16px clean daylight strictly BELOW `.casino-dock-anchor` (`bottom: 56px+`)!
+        humanLedgerEl.style.top = 'auto';
+        humanLedgerEl.style.setProperty(
+          'bottom',
+          'calc(max(6px, var(--safe-bottom, 0px)) + 10px)',
+          'important',
+        );
+        humanLedgerEl.style.setProperty('left', 'max(10px, var(--safe-left, 0px))', 'important');
+        humanLedgerEl.style.setProperty('right', 'auto', 'important');
+        humanLedgerEl.style.maxWidth = `${Math.max(120, Math.floor(vw * 0.48))}px`;
+      } else {
       // Pass O #2: Keep `.human-ledger-pill` permanently on its own slim row ABOVE the bottom action bar
       // on Portrait phones (`<= 480px`) so `You • 3 pairs • 5c` & `You • 0 pts (+13) • 3 tricks` NEVER
       // collide with `Sort`, `Mix`, `[Pairs]`, `[Cards Out]`, or primary CTAs!
@@ -3694,11 +4992,26 @@ export function syncLiveCameraProjectionChrome(
           humanLedgerEl.style.maxWidth = `${availRight}px`;
         }
       }
+      }
     } else if (isCompactLandscapeQuickPos && !hideHandForTableCam && !isShowdown) {
       // Mobile Landscape 844x390 Side Wing:
-      // - Right-handed: dock `You • 0 pts • 0t` cleanly right beside left-docked Sort/Mix tools.
-      // - Left-handed (`[BUG-055]`): mirror `You` cleanly to the right wing beside right-docked Sort/Mix
-      //   so it NEVER gets pushed onto the centered foreground player hand by left-docked CTA + utility tray!
+      // - Casino Games: Right-wing `.poker-action-dock`/`.bj-wager-dock`/`.bj-action-dock` owns bottom-right (`right: 10px; width: ~236px`),
+      //   so dock `.parlor-utility-tray` bottom-left & park `You · $980` strictly on the left wing (`0px` overlap!).
+      // - Classic Games: Right-handed docks `You` beside left tools; Left-handed mirrors `You` to right wing.
+      const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+      if (isCasinoLedgerGame && hasLiveCasinoDockEl) {
+        if (utilTrayEl) {
+          utilTrayEl.style.marginLeft = '0';
+          utilTrayEl.style.marginRight = 'auto';
+        }
+        const ur = utilTrayEl?.getBoundingClientRect();
+        const utilRight = ur && ur.width > 1 && ur.right < vw * 0.5 ? Math.ceil(ur.right) : 148;
+        humanLedgerEl.style.top = 'auto';
+        humanLedgerEl.style.bottom = 'max(10px, var(--safe-bottom, 0px))';
+        humanLedgerEl.style.right = 'auto';
+        humanLedgerEl.style.left = `${utilRight + 10}px`;
+        humanLedgerEl.style.maxWidth = `${Math.max(108, Math.min(180, Math.floor(vw - 260 - utilRight)))}px`;
+      } else {
       humanLedgerEl.style.top = 'auto';
       humanLedgerEl.style.bottom = 'max(6px, var(--safe-bottom, 0px))';
       const mixBtnClean = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
@@ -3709,7 +5022,6 @@ export function syncLiveCameraProjectionChrome(
       const ctaBtnLandEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
       const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
       const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
-      const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
       if (state.handedness === 'left') {
         let rightToolLeft = vw;
         for (const toolEl of [sortBtnEl, mixBtnEl]) {
@@ -3746,6 +5058,7 @@ export function syncLiveCameraProjectionChrome(
           state.visual.gameId === 'classic_war' && leftToolRight === 0
             ? `${Math.min(264, Math.round(vw * 0.32))}px`
             : `${Math.min(200, Math.round(vw * 0.25))}px`;
+      }
       }
     } else if (isDesktopScreen && !hideHandForTableCam && !isShowdown) {
       const mixBtnCleanDesk = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
@@ -3903,14 +5216,33 @@ export function syncLiveCameraProjectionChrome(
   const projByPlayerId = new Map(projections.map((p) => [p.playerId, p]));
   const projByCompass = new Map(projections.map((p) => [p.compass, p]));
 
-  uiRoot.querySelectorAll<HTMLElement>('.seat-medallion-anchor').forEach((anchor) => {
+  const allMedallionAnchors = Array.from(
+    uiRoot.querySelectorAll<HTMLElement>('.seat-medallion-anchor'),
+  );
+  const hasExactFocusSeatMatch = Boolean(
+    isCloseUpReactionCam &&
+      liveCameraFocusSeat &&
+      allMedallionAnchors.some(
+        (a) =>
+          a.dataset.seatPlayerId === liveCameraFocusSeat ||
+          a.getAttribute('data-seat-compass-6max') === liveCameraFocusSeat,
+      ),
+  );
+  allMedallionAnchors.forEach((anchor) => {
     anchor.classList.toggle('is-macro-hidden', isMacroFeltCam);
     if (isMacroFeltCam) {
       anchor.style.opacity = '0';
       anchor.style.pointerEvents = 'none';
     } else if (isCloseUpReactionCam) {
       const comp = anchor.dataset.seatCompass ?? '';
-      const isFocusedSeat = Boolean(liveCameraFocusSeat && comp === liveCameraFocusSeat);
+      const comp6 = anchor.getAttribute('data-seat-compass-6max') ?? '';
+      const pid = anchor.dataset.seatPlayerId ?? '';
+      const isFocusedSeat = Boolean(
+        liveCameraFocusSeat &&
+          (hasExactFocusSeatMatch
+            ? pid === liveCameraFocusSeat || comp6 === liveCameraFocusSeat
+            : comp === liveCameraFocusSeat),
+      );
       anchor.classList.toggle('is-reaction-lower-third', isFocusedSeat);
       if (isFocusedSeat) {
         anchor.style.opacity = '';
@@ -3931,16 +5263,33 @@ export function syncLiveCameraProjectionChrome(
     }
   });
 
+  const resolvedMedallionRects = new Map<
+    HTMLElement,
+    { left: number; top: number; right: number; bottom: number }
+  >();
+
   if (vw > 0 && vh > 0 && projections.length > 0 && !isMacroFeltCam && !isCloseUpReactionCam) {
     // Enforce strict >= 8px horizontal viewport clamping on ALL West/North/East active rival nameplates
     // (`x ∈ [8px, vw - w - 8px]` — NEVER clipping `K ▸ Glimmer` off the left edge or right edge!).
     const edgeMarginX = 8;
     const isShortLandscape = vh < 540 && vw > vh;
     const isPortraitView = vw < 760 && vh >= 540;
+    const isCasinoTableEarly =
+      state.visual.gameId === 'poker_holdem' || state.visual.gameId === 'blackjack';
+    const isPoker6MaxTable =
+      state.visual.gameId === 'poker_holdem' && state.visual.rivals.length >= 4;
     // Reserve Row 0 (y < 50) on Portrait phones strictly for the top bar ([Home] | [Pairs/Hint/Log] | [Angle | Gear])!
+    // On Portrait 6-Max Hold'em, reserve y < 84px for Row-0 + Broadcast's tightened banter rail (`y = 40..76px`)!
     // On Compact Landscape (844x390), allow minTop=2 so centered top-rail nameplates clear tall mule/cat ears!
     // On Desktop (>= 960x540), enforce >= 12px top margin so North nameplates (e.g. Gin 1280x800) never hug the top edge!
-    const minTop = isPortraitView ? 50 : isShortLandscape ? 2 : 12;
+    const minTop =
+      isPortraitView && isPoker6MaxTable && !isTableCam
+        ? 84
+        : isPortraitView
+          ? 50
+          : isShortLandscape
+            ? 2
+            : 12;
     const handCeiling =
       validHandRects.length > 0 && !hideHandForTableCam ? Math.floor(minHandY - 8) : vh - 48;
     const maxMedallionBottom = Math.max(
@@ -3984,14 +5333,35 @@ export function syncLiveCameraProjectionChrome(
       }
     };
     pushDomObstacle('[data-testid="pin-home"]', true);
-    pushDomObstacle('[data-testid="quick-react-toggle"]', !isShortLandscape);
+    pushDomObstacle(
+      '[data-testid="quick-react-toggle"]',
+      isCasinoTableEarly ? true : !isShortLandscape,
+      false,
+      isCasinoTableEarly ? 4 : 0,
+    );
+    pushDomObstacle('[data-testid="chat-toggle-btn"]', true, false, 4);
     pushDomObstacle('[data-testid="parlor-utility-tray"]', true);
     pushDomObstacle('[data-testid="console-pairs-tracker"]', true);
     pushDomObstacle('[data-testid="console-hint"]', true);
     pushDomObstacle('[data-testid="console-log"]', true);
-    pushDomObstacle('[data-testid="camera-view-btn"]', true, false, isShortLandscape ? 2 : 0);
-    pushDomObstacle('[data-testid="pin-folio"]', true, false, isShortLandscape ? 2 : 0);
-    pushDomObstacle('[data-testid="human-ledger-pill"]', !isShortLandscape);
+    pushDomObstacle(
+      '[data-testid="camera-view-btn"]',
+      true,
+      false,
+      isShortLandscape || isCasinoTableEarly ? 4 : 0,
+    );
+    pushDomObstacle(
+      '[data-testid="pin-folio"]',
+      true,
+      false,
+      isShortLandscape || isCasinoTableEarly ? 4 : 0,
+    );
+    pushDomObstacle(
+      '[data-testid="human-ledger-pill"]',
+      !isShortLandscape,
+      false,
+      isCasinoTableEarly && isDesktopScreen ? 6 : 0,
+    );
     pushDomObstacle('[data-testid="parlor-thumb-console"]', false);
     pushDomObstacle('[data-testid="bc-table-cam-tally"]', false, true, 6);
     pushDomObstacle('[data-testid="bc-table-cam-btn"]', false, true, isShortLandscape ? 4 : 12);
@@ -4003,6 +5373,31 @@ export function syncLiveCameraProjectionChrome(
     const chromeRootForObs = uiRoot.querySelector<HTMLElement>('.parlor-table-chrome');
     if (isShortLandscape && chromeRootForObs?.dataset.hasNorth !== '1') {
       pushDomObstacle('[data-testid="turn-whisper-pill"]', true);
+    }
+
+    // [BUG-067 / BUG-068] Hard-reserved corner chrome guards on Casino tables (Poker 6-Max & Blackjack)
+    // so West/NW/NE/East nameplates NEVER stab `[🏠]`, `[💬]`, `[📹 TV ⚙]`, or Desktop `You • $1,000`!
+    if (isCasinoTableEarly && !isTableCam) {
+      const casinoCornerGuards: ScreenRect[] = isPortraitView
+        ? [
+            { left: 0, top: 0, right: 56, bottom: 98 },
+            { left: Math.max(0, vw - 136), top: 0, right: vw, bottom: 54 },
+            ...(isPoker6MaxTable ? [{ left: 48, top: 38, right: vw - 8, bottom: 80 }] : []),
+          ]
+        : isShortLandscape
+          ? [
+              { left: 0, top: 0, right: 58, bottom: 96 },
+              { left: Math.max(0, vw - 168), top: 0, right: vw, bottom: 56 },
+            ]
+          : [
+              { left: 0, top: 0, right: Math.min(280, Math.round(vw * 0.25)), bottom: 60 },
+              { left: 0, top: 52, right: 58, bottom: 106 },
+              { left: Math.max(0, vw - 172), top: 0, right: vw, bottom: 60 },
+            ];
+      for (const cg of casinoCornerGuards) {
+        uiObstacles.push(cg);
+        topBarObstacles.push(cg);
+      }
     }
 
     if (topBarObstacles.length === 0) {
@@ -4017,7 +5412,12 @@ export function syncLiveCameraProjectionChrome(
     // In Overhead Table-Cam (`isTableCam`), rival characters are hidden above the felt so vanished-chair head boxes
     // must NOT push rim medallions down into the middle of the playing felt!
     const headProtectionPad = isShortLandscape ? 1 : 4;
-    const protectedHeadRects: Array<{ compass: SeatCompass; raw: ScreenRect; rect: ScreenRect }> =
+    const protectedHeadRects: Array<{
+      playerId: string;
+      compass: SeatCompass;
+      raw: ScreenRect;
+      rect: ScreenRect;
+    }> =
       isTableCam
         ? []
         : projections
@@ -4031,6 +5431,7 @@ export function syncLiveCameraProjectionChrome(
                 bottom: src.maxY,
               };
               return {
+                playerId: p.playerId,
                 compass: p.compass,
                 raw,
                 rect: {
@@ -4235,6 +5636,7 @@ export function syncLiveCameraProjectionChrome(
     interface MedallionItem {
       anchor: HTMLElement;
       compass: SeatCompass;
+      seatKey6Max: string;
       proj: SeatScreenProjectionExt;
       headRect: ScreenRect;
       w: number;
@@ -4298,6 +5700,7 @@ export function syncLiveCameraProjectionChrome(
       items.push({
         anchor,
         compass,
+        seatKey6Max: anchor.getAttribute('data-seat-compass-6max') ?? compass,
         proj,
         headRect: {
           left: srcHead.minX,
@@ -4311,9 +5714,24 @@ export function syncLiveCameraProjectionChrome(
       });
     });
 
-    // Deterministic compass order: north first, then west, then east
+    // Deterministic compass order: north first, then 6-Max far seats before near seats, then west/east
+    const orderRank6Max: Record<string, number> = {
+      north: 0,
+      west_far: 1,
+      east_far: 2,
+      west_near: 3,
+      east_near: 4,
+      west: 5,
+      east: 6,
+      south: 7,
+    };
     const orderRank: Record<SeatCompass, number> = { north: 0, west: 1, east: 2, south: 3 };
-    items.sort((a, b) => orderRank[a.compass] - orderRank[b.compass]);
+    items.sort((a, b) =>
+      isCasinoTableEarly
+        ? (orderRank6Max[a.seatKey6Max] ?? orderRank[a.compass]) -
+          (orderRank6Max[b.seatKey6Max] ?? orderRank[b.compass])
+        : orderRank[a.compass] - orderRank[b.compass],
+    );
 
     const clampX = (x: number, w: number): number =>
       Math.max(edgeMarginX, Math.min(vw - edgeMarginX - w, Math.round(x)));
@@ -4335,11 +5753,89 @@ export function syncLiveCameraProjectionChrome(
 
     const hasMultiVisibleRivalsWide =
       (isShortLandscape || isDesktopScreen) && items.length >= 2 && !isTableCam;
+    const isCasinoTable =
+      state.visual.gameId === 'poker_holdem' || state.visual.gameId === 'blackjack';
+    if (isCasinoTable && !isTableCam) {
+      // Protect center Blackjack dealer cards (A♠) and Texas Hold'em community board & South hole cards
+      // from ANY rival/dealer nameplate drop!
+      protectedFanRects.push({
+        left: Math.round(vw * 0.24),
+        top: Math.round(vh * 0.34),
+        right: Math.round(vw * 0.76),
+        bottom: Math.round(vh * 0.86),
+      });
+    }
     const hasPortraitSideRivals = state.visual.rivals.some((r) => {
       const rc = r.seatCompass ?? r.compass;
       return rc === 'west' || rc === 'east';
     });
     const landscapeNorthMaxBottom = Math.round(vh * 0.38);
+
+    const horizOrder6MaxMap: Record<string, number> = {
+      west_near: 0,
+      west: 0,
+      west_far: 1,
+      north: 2,
+      east_far: 3,
+      east_near: 4,
+      east: 4,
+    };
+    const getSixMaxHorizRank = (seatKey: string, compass: SeatCompass): number =>
+      horizOrder6MaxMap[seatKey] ?? horizOrder6MaxMap[compass] ?? 2;
+    const sixMaxHeadCenterByRank = new Map<number, number>();
+    if (isPoker6MaxTable && !isTableCam) {
+      for (const it of items) {
+        const rk = getSixMaxHorizRank(it.seatKey6Max, it.compass);
+        sixMaxHeadCenterByRank.set(rk, (it.headRect.left + it.headRect.right) * 0.5);
+      }
+    }
+
+    type PlacedSixMaxEntry = {
+      playerId: string;
+      horizRank: number;
+      rect: ScreenRect;
+      centerX: number;
+    };
+
+    const preservesSixMaxHorizontalOrder = (
+      item: MedallionItem,
+      left: number,
+      top: number,
+      w: number,
+      visualH: number,
+      placedList: PlacedSixMaxEntry[],
+      minGap: number,
+    ): boolean => {
+      if (!isPoker6MaxTable || isTableCam) return true;
+      const rank = getSixMaxHorizRank(item.seatKey6Max, item.compass);
+      const centerX = left + w * 0.5;
+      // Never cross an adjacent seated rival's true projected head center (`live_pk03_raise_844` nw <-> north swap killer!)
+      const headMargin = isPortraitView ? 4 : 10;
+      for (const [otherRank, otherHeadCx] of sixMaxHeadCenterByRank.entries()) {
+        if (otherRank === rank) continue;
+        // On ultra-narrow Portrait (360px), always lock strict west_far < north < east_far head corridors;
+        // on Landscape/Desktop, lock ALL 5 corridors (`west_near < west_far < north < east_far < east_near`).
+        if (isPortraitView && Math.abs(otherRank - rank) === 1 && (rank === 0 || rank === 4 || otherRank === 0 || otherRank === 4)) {
+          continue;
+        }
+        if (otherRank < rank && centerX < otherHeadCx + headMargin) return false;
+        if (otherRank > rank && centerX > otherHeadCx - headMargin) return false;
+      }
+      // Enforce strict left-to-right monotonic ordering against every already-placed 6-Max badge
+      for (const pe of placedList) {
+        if (pe.playerId === item.proj.playerId || pe.horizRank === rank) continue;
+        const vertOverlap =
+          Math.min(top + visualH, pe.rect.bottom) - Math.max(top, pe.rect.top) > -minGap;
+        if (pe.horizRank < rank) {
+          if (centerX < pe.centerX + 8) return false;
+          if (vertOverlap && left < pe.rect.right + minGap) return false;
+        } else {
+          if (centerX > pe.centerX - 8) return false;
+          if (vertOverlap && left + w + minGap > pe.rect.left) return false;
+        }
+      }
+      return true;
+    };
 
     const isWithinCompassLane = (
       compass: SeatCompass,
@@ -4355,8 +5851,9 @@ export function syncLiveCameraProjectionChrome(
         // For Landscape North (e.g. Hector in 1v1 Gin whose massive ears reach y <= 0), permit
         // immediate upper crown/shoulder flanks directly beside his ears so North NEVER drops onto
         // his held cards or the center `8♣` upcard, while keeping West/East locked tightly above heads!
-        const maxDx =
-          compass === 'north' && !hasMultiVisibleRivalsWide
+        const maxDx = isCasinoTable
+          ? Math.max(136, Math.ceil((headRect.right - headRect.left) * 0.5 + w * 0.5 + 48))
+          : compass === 'north' && !hasMultiVisibleRivalsWide
             ? Math.max(24, Math.ceil((headRect.right - headRect.left) * 0.5 + w * 0.5 + 36))
             : compass === 'north' && headRect.top < minTop + 24
               ? Math.max(24, Math.ceil((headRect.right - headRect.left) * 0.5 + w * 0.5 + 16))
@@ -4367,6 +5864,18 @@ export function syncLiveCameraProjectionChrome(
       }
       if (!hasMultiVisibleRivalsWide) return true;
       const centerX = left + w * 0.5;
+      if (isCasinoTable) {
+        if (isShortLandscape) {
+          // Strict disjoint horizontal bands on 844x390 so west_far NEVER swaps past north (`live_pk03_raise_844`)!
+          if (compass === 'west') return centerX <= vw * 0.41;
+          if (compass === 'east') return centerX >= vw * 0.59;
+          if (compass === 'north') return centerX >= vw * 0.415 && centerX <= vw * 0.585;
+        }
+        if (compass === 'west') return centerX <= vw * 0.46;
+        if (compass === 'east') return centerX >= vw * 0.54;
+        if (compass === 'north') return centerX >= vw * 0.40 && centerX <= vw * 0.60;
+        return true;
+      }
       if (compass === 'west') {
         return centerX <= vw * 0.44;
       }
@@ -4394,6 +5903,8 @@ export function syncLiveCameraProjectionChrome(
       compass?: SeatCompass,
       allowLandscapeEarTipGrace = false,
       headRect?: ScreenRect,
+      itemForOrder?: MedallionItem,
+      placedSixMax?: PlacedSixMaxEntry[],
     ): boolean => {
       if (left < edgeMarginX || left + w > vw - edgeMarginX) return false;
       if (isTopdownNorth(compass)) {
@@ -4413,15 +5924,26 @@ export function syncLiveCameraProjectionChrome(
       const visualCand = makeVisualRect(left, top, w, visualH);
       const placedPad = vw < 520 ? 4 : 6;
       const obstaclePad = vw < 520 ? 3 : 4;
+      if (
+        itemForOrder &&
+        placedSixMax &&
+        !preservesSixMaxHorizontalOrder(itemForOrder, left, top, w, visualH, placedSixMax, placedPad)
+      ) {
+        return false;
+      }
 
       // HARD REJECT: ZERO overlap with ANY un-eroded rival head / crest / ears / beak!
-      // (On ultra-short 390px Landscape, allow <= 8px outer ear-tip grace ONLY for own top-edge plate at top<=4
-      // so tall ears NEVER teleport North onto the curtain or swap West & East across the room!
+      // (On ultra-short 390px Landscape, allow <= 8px (or <= 14px on tall 6-Max crown tips) outer ear-tip grace
+      // ONLY for own top-edge plate at top<=4 so tall crests NEVER teleport North onto Cleo's head!
       // On compact 360x660 Portrait Crazy Eights, allow relaxing the +4px head pad strictly inside upper
       // sky y=50..115 so `◇ Gus` stays cleanly above Gus's hair tuft instead of jumping to y=276!)
       for (const hr of protectedHeadRects) {
-        if (allowLandscapeEarTipGrace && isShortLandscape && compass === hr.compass && top <= 4) {
-          const graceHeadRect = { ...hr.rect, top: hr.rect.top + 8 };
+        const isOwnHead = itemForOrder
+          ? hr.playerId === itemForOrder.proj.playerId
+          : compass === hr.compass;
+        if (allowLandscapeEarTipGrace && isShortLandscape && isOwnHead && top <= 4) {
+          const tipGracePx = isPoker6MaxTable ? 14 : 8;
+          const graceHeadRect = { ...hr.rect, top: hr.rect.top + tipGracePx };
           if (rectsOverlap(visualCand, graceHeadRect, 0)) return false;
         } else if (
           allowLandscapeEarTipGrace &&
@@ -4573,6 +6095,252 @@ export function syncLiveCameraProjectionChrome(
           for (const lx of rimXs) {
             pushRim(lx, ty);
           }
+        }
+        return out;
+      }
+
+      // Priority 0 (Casino 6-Max Hold'em & Blackjack Dealer Sightline & Zero-Overlap Fix — BUG-067/068/080):
+      // Strictly protect Dealer forehead/ears (`live_08`/`live_10`), eliminate Desktop `y=18px` ceiling drift,
+      // stagger 6-Max `west_far`/`west_near` & `east_far`/`east_near` into clean non-overlapping lanes clear of
+      // `[🏠]`, `[💬]`, `[📹 TV ⚙]`, `You • $1,000`, and Portrait `y=40..76` banter!
+      if (isCasinoTable && !isTableCam && !isTopdownNorth(compass)) {
+        const seatKey = item.seatKey6Max;
+        const isBjDealer = state.visual.gameId === 'blackjack' && compass === 'north';
+        const anchorClearsHead = (ax: number, ay: number): boolean =>
+          !rectsOverlap(makeVisualRect(clampX(ax, w), clampY(ay, visualH), w, visualH), headRect, headProtectionPad);
+        const rawAboveY = headRect.top - visualH - 6;
+        const rawTightAboveY = headRect.top - visualH - 2;
+        const rawHighAboveY = headRect.top - visualH - 14;
+        const canSitAboveHead = rawTightAboveY >= minTop;
+
+        // 0a. Blackjack House Dealer: lift cleanly ~18px above Dealer's brow/crown (kills live_10 forehead overlap!)
+        // AND on Desktop (`1280x800` live_13), pair cleanly beside Dealer's ear at `y = 80..120px` whenever crown is tall
+        // so `◇ Hector · Dealer` NEVER floats up at the `y = 13px` top ceiling!
+        if (isBjDealer) {
+          const bjHighCrownY = headRect.top - visualH - 18;
+          const bjMidCrownY = headRect.top - visualH - 12;
+          const bjSnugCrownY = headRect.top - visualH - 6;
+          const desktopCeilingFloor = isDesktopScreen ? 64 : minTop;
+          const tryDesktopEarFlankFirst = isDesktopScreen && bjSnugCrownY < desktopCeilingFloor;
+          if (tryDesktopEarFlankFirst) {
+            const deskEarYs = [
+              Math.max(76, Math.min(116, Math.round(headRect.top + 18))),
+              Math.max(80, Math.min(120, Math.round(headRect.top + 30))),
+              Math.max(72, Math.min(108, Math.round(headRect.top + 6))),
+              100,
+              84,
+              118,
+            ];
+            for (const ty of deskEarYs) {
+              if (outerRightX + w <= vw - edgeMarginX) {
+                push(outerRightX + 4, ty);
+                push(outerRightX + 14, ty);
+              }
+              if (outerLeftX >= Math.max(edgeMarginX, leftObsRight)) {
+                push(outerLeftX - 4, ty);
+                push(outerLeftX - 14, ty);
+              }
+            }
+          }
+          for (const ty of [bjHighCrownY, bjMidCrownY, bjSnugCrownY]) {
+            if (ty >= desktopCeilingFloor && ty + visualH <= headRect.top - 4) {
+              push(headCenterX, ty);
+              push(cx, ty);
+              push((vw - w) * 0.5, ty);
+              push(headCenterX + 14, ty);
+              push(headCenterX - 14, ty);
+            }
+          }
+          if (proj.safeNameplateAnchor) {
+            const a = proj.safeNameplateAnchor;
+            const ax = a.x - w * 0.5;
+            const ay = a.y - visualH * 0.5;
+            if (
+              anchorClearsHead(ax, ay) &&
+              (!isDesktopScreen || (ay >= desktopCeilingFloor && Math.abs(ay - bjHighCrownY) <= 56))
+            ) {
+              push(ax, ay);
+              push(ax + 12, ay);
+              push(ax - 12, ay);
+            }
+          }
+          // Clean upper crown/ear flanks strictly outside `headRect` (`live_08` & `live_10` pushed-in Portrait fix!)
+          const dealerFlankYs = [
+            Math.max(minTop, headRect.top + 8),
+            Math.max(minTop, headRect.top + 22),
+            Math.max(minTop, headRect.top - 4),
+            Math.max(minTop, headRect.top + 36),
+            Math.max(minTop, Math.min(Math.round(vh * 0.28), headRect.bottom - visualH)),
+          ];
+          for (const ty of dealerFlankYs) {
+            if (outerRightX + w <= vw - edgeMarginX) {
+              push(outerRightX, ty);
+              push(outerRightX + 8, ty);
+            }
+            push(vw - edgeMarginX - w, ty);
+            if (outerLeftX >= Math.max(edgeMarginX, leftObsRight)) {
+              push(outerLeftX, ty);
+              push(outerLeftX - 8, ty);
+            }
+          }
+        } else {
+          // 0b. Hold'em 6-Max & Blackjack Tablemates: staggered per-corridor candidates clear of corner chrome & each other
+          const safeLeftStart = Math.max(edgeMarginX, leftObsRight);
+          const safeRightMaxLeft = Math.max(edgeMarginX, rightObsLeft - w);
+          if (proj.safeNameplateAnchor) {
+            const a = proj.safeNameplateAnchor;
+            const ax = a.x - w * 0.5;
+            const ay = a.y - visualH * 0.5;
+            if (ay >= minTop && anchorClearsHead(ax, ay)) {
+              push(ax, ay);
+              push(ax - 14, ay);
+              push(ax + 14, ay);
+            }
+          }
+          if (canSitAboveHead) {
+            const aboveYs = [
+              Math.max(minTop, rawAboveY),
+              Math.max(minTop, rawTightAboveY),
+              Math.max(minTop, rawHighAboveY),
+            ];
+            for (const ty of aboveYs) {
+              if (seatKey === 'west_far') {
+                push(Math.max(safeLeftStart, headCenterX), ty);
+                push(headCenterX, ty);
+                push(safeLeftStart, ty);
+                push(Math.max(safeLeftStart, headCenterX + 18), ty);
+              } else if (seatKey === 'east_far') {
+                push(Math.min(safeRightMaxLeft, headCenterX), ty);
+                push(headCenterX, ty);
+                push(safeRightMaxLeft, ty);
+                push(Math.min(safeRightMaxLeft, headCenterX - 18), ty);
+              } else if (seatKey === 'west_near') {
+                push(edgeMarginX, Math.max(isShortLandscape ? 58 : isPortraitView ? 102 : 64, ty));
+                push(headCenterX, ty);
+                push(Math.max(safeLeftStart, headCenterX), ty);
+                push(edgeMarginX, ty);
+              } else if (seatKey === 'east_near') {
+                const eastNearFloorY = isShortLandscape ? 58 : isDesktopScreen ? 64 : minTop;
+                push(vw - edgeMarginX - w, Math.max(eastNearFloorY, ty));
+                push(headCenterX, Math.max(eastNearFloorY, ty));
+                push(Math.min(safeRightMaxLeft, headCenterX), ty);
+                push(vw - edgeMarginX - w, ty);
+              } else {
+                push(headCenterX, ty);
+                push(cx, ty);
+                push((vw - w) * 0.5, ty);
+                push(headCenterX - 18, ty);
+                push(headCenterX + 18, ty);
+              }
+            }
+          }
+          // Dedicated staggered upper/mid flanks for tight 360x660 / 844x390 / 1280x800 6-Max frames
+          const staggerYs = isShortLandscape
+            ? seatKey === 'west_far'
+              ? [28, 36, 48, 60, 16, 6]
+              : seatKey === 'east_far'
+                ? [28, 36, 16, 6, 56, 78]
+                : seatKey === 'west_near' || seatKey === 'east_near'
+                  ? [58, 74, 92, 108, 126, Math.max(58, headRect.top - visualH - 4)]
+                  : [6, 16, 28, Math.max(6, rawAboveY)]
+            : isPortraitView
+              ? seatKey === 'west_far' || seatKey === 'east_far'
+                ? [minTop, minTop + 14, minTop + 28, Math.max(minTop, rawAboveY), 102, 124]
+                : seatKey === 'west_near' || seatKey === 'east_near'
+                  ? [
+                      Math.max(102, rawAboveY),
+                      Math.max(102, headRect.top + 8),
+                      126,
+                      152,
+                      178,
+                      Math.max(102, belowHeadY),
+                    ]
+                  : [minTop, minTop + 12, Math.max(minTop, rawAboveY), Math.max(minTop, headRect.top - visualH - 4)]
+              : seatKey === 'west_far' || seatKey === 'east_far'
+                ? [Math.max(minTop, rawAboveY), Math.max(minTop, rawHighAboveY), 18, 44, 66]
+                : seatKey === 'west_near' || seatKey === 'east_near'
+                  ? [
+                      Math.max(66, rawAboveY),
+                      Math.max(66, rawTightAboveY),
+                      68,
+                      96,
+                      124,
+                      Math.max(66, headRect.top + 12),
+                    ]
+                  : [Math.max(minTop, rawAboveY), Math.max(minTop, rawHighAboveY), 16, 36];
+
+          for (const ty of staggerYs) {
+            if (compass === 'west') {
+              const xFloor = ty < (isDesktopScreen ? 64 : 98) ? safeLeftStart : edgeMarginX;
+              push(Math.max(xFloor, headCenterX), ty);
+              push(xFloor, ty);
+              if (outerLeftX >= xFloor) push(outerLeftX, ty);
+              if (outerRightX + w <= vw * 0.49) push(Math.max(xFloor, outerRightX), ty);
+            } else if (compass === 'east') {
+              const xCeil = ty < 58 ? safeRightMaxLeft : vw - edgeMarginX - w;
+              push(Math.min(xCeil, headCenterX), ty);
+              push(xCeil, ty);
+              if (outerRightX <= xCeil) push(outerRightX, ty);
+              if (outerLeftX >= vw * 0.51) push(Math.min(xCeil, outerLeftX), ty);
+            } else {
+              push(headCenterX, ty);
+              push((vw - w) * 0.5, ty);
+              if (outerRightX + w <= safeRightMaxLeft + w) push(outerRightX, ty);
+              if (outerLeftX >= safeLeftStart) push(outerLeftX, ty);
+            }
+          }
+        }
+
+        // 0c. Lane-scoped open-pocket grid scan (guarantees 0px head/chrome/medallion collision!)
+        const idealCasinoX = isBjDealer
+          ? headCenterX
+          : compass === 'west'
+            ? Math.max(edgeMarginX, Math.min(headCenterX, vw * 0.44 - w * 0.5))
+            : compass === 'east'
+              ? Math.min(vw - edgeMarginX - w, Math.max(headCenterX, vw * 0.56 - w * 0.5))
+              : headCenterX;
+        const idealCasinoY =
+          isBjDealer && isDesktopScreen
+            ? Math.max(76, Math.min(118, canSitAboveHead && rawAboveY >= 64 ? rawAboveY : headRect.top + 18))
+            : canSitAboveHead
+              ? Math.max(minTop, rawAboveY)
+              : Math.max(minTop, headRect.top + 6);
+        const casinoScanMaxY = Math.min(
+          maxMedallionBottom - visualH,
+          Math.round(vh * (isShortLandscape ? 0.56 : 0.46)),
+        );
+        const scanMinX =
+          seatKey === 'east_near' && isDesktopScreen
+            ? Math.max(Math.floor(vw * 0.74), Math.floor(headRect.left - w - 24))
+            : compass === 'east'
+              ? Math.max(edgeMarginX, Math.floor(vw * 0.50))
+              : compass === 'north' && isShortLandscape
+                ? Math.max(edgeMarginX, Math.floor(vw * 0.30))
+                : edgeMarginX;
+        const scanMaxX =
+          seatKey === 'west_near' && isDesktopScreen
+            ? Math.min(vw - edgeMarginX - w, Math.max(edgeMarginX, Math.ceil(vw * 0.28 - w)))
+            : compass === 'west'
+              ? Math.min(vw - edgeMarginX - w, Math.ceil(vw * 0.50 - w))
+              : compass === 'north' && isShortLandscape
+                ? Math.min(vw - edgeMarginX - w, Math.ceil(vw * 0.70 - w))
+                : vw - edgeMarginX - w;
+        const casinoGrid: Array<{ left: number; top: number; dist: number }> = [];
+        const cStepX = vw < 440 ? 8 : 14;
+        const cStepY = 8;
+        const casinoScanStartY = isBjDealer && isDesktopScreen ? Math.max(minTop, 64) : minTop;
+        for (let ty = casinoScanStartY; ty <= casinoScanMaxY; ty += cStepY) {
+          for (let lx = scanMinX; lx <= Math.max(scanMinX, scanMaxX); lx += cStepX) {
+            casinoGrid.push({
+              left: lx,
+              top: ty,
+              dist: Math.hypot(lx - idealCasinoX, ty - idealCasinoY),
+            });
+          }
+        }
+        casinoGrid.sort((a, b) => a.dist - b.dist);
+        for (const cg of casinoGrid) {
+          push(cg.left, cg.top);
         }
         return out;
       }
@@ -5092,6 +6860,7 @@ export function syncLiveCameraProjectionChrome(
     };
 
     const placedVisualRects: ScreenRect[] = [];
+    const placedSixMaxEntries: PlacedSixMaxEntry[] = [];
     const resolvedEntries: Array<{ item: MedallionItem; left: number; top: number }> = [];
 
     for (const item of items) {
@@ -5127,6 +6896,8 @@ export function syncLiveCameraProjectionChrome(
               item.compass,
               false,
               item.headRect,
+              item,
+              placedSixMaxEntries,
             )
           ) {
             picked = c;
@@ -5145,6 +6916,8 @@ export function syncLiveCameraProjectionChrome(
                 item.compass,
                 true,
                 item.headRect,
+                item,
+                placedSixMaxEntries,
               )
             ) {
               picked = c;
@@ -5166,6 +6939,8 @@ export function syncLiveCameraProjectionChrome(
               item.compass,
               false,
               item.headRect,
+              item,
+              placedSixMaxEntries,
             )
           ) {
             picked = c;
@@ -5183,8 +6958,8 @@ export function syncLiveCameraProjectionChrome(
             item.compass === 'north' &&
             state.cameraMode !== 'topdown'))
       ) {
-        // Tall-eared Landscape rivals (Mule / Cat / Elephant) & Crazy Eights Portrait North sky:
-        // allow gentle outer ear-tip grace so the plate stays cleanly above its animal instead of jumping onto paws!
+        // Tall-eared Landscape rivals (Mule / Cat / Elephant / Peacock) & Crazy Eights Portrait North sky:
+        // allow gentle outer ear-tip grace so the plate stays cleanly above its animal instead of jumping onto paws or neighbors!
         for (const c of candidates) {
           if (
             isCandidateValid(
@@ -5196,6 +6971,8 @@ export function syncLiveCameraProjectionChrome(
               item.compass,
               true,
               item.headRect,
+              item,
+              placedSixMaxEntries,
             )
           ) {
             picked = c;
@@ -5205,18 +6982,21 @@ export function syncLiveCameraProjectionChrome(
       }
 
       if (!picked) {
-        // Scored fallback: head overlap carries 100,000,000 weight so face protection ALWAYS wins!
+        // Scored fallback: head overlap carries 100,000,000 weight, while 6-Max horizontal seat crossover
+        // carries 2,000,000,000,000 so `north` NEVER teleports over `west_far` (and vice versa)!
         // In playable Top (`cameraMode === 'topdown'`) North rim mode, stay strictly in `y = 48..76px`
         // clearing top chrome / game bug and staying centered rather than dropping onto the felt or colliding with top buttons!
         const isTopdownNorthFallback = isTopdownNorth(item.compass);
         const topdownNorthHeadReachesRim =
           isTopdownNorthFallback && item.headRect.top < 76 + item.visualH;
         const isLockedPortraitNorthFallback =
+          !isCasinoTable &&
           item.compass === 'north' &&
           isPortraitView &&
           !isTableCam &&
           state.cameraMode !== 'topdown';
         const isLockedPortraitSideFallback =
+          !isCasinoTable &&
           (item.compass === 'west' || item.compass === 'east') &&
           isPortraitView &&
           !isTableCam &&
@@ -5227,11 +7007,13 @@ export function syncLiveCameraProjectionChrome(
           Math.abs(item.proj.anchorX - vw * 0.5) > vw * 0.08;
         const idealX = isTopdownNorthFallback
           ? clampX((vw - item.w) * 0.5, item.w)
-          : isLockedPortraitNorthFallback
-            ? isOldMaidDiagonalNorthFallback
-              ? clampX((item.headRect.left + item.headRect.right) * 0.5 - item.w * 0.5, item.w)
-              : (vw - item.w) * 0.5
-            : item.proj.anchorX - item.w * 0.5;
+          : isCasinoTable && item.proj.safeNameplateAnchor
+            ? clampX(item.proj.safeNameplateAnchor.x - item.w * 0.5, item.w)
+            : isLockedPortraitNorthFallback
+              ? isOldMaidDiagonalNorthFallback
+                ? clampX((item.headRect.left + item.headRect.right) * 0.5 - item.w * 0.5, item.w)
+                : (vw - item.w) * 0.5
+              : item.proj.anchorX - item.w * 0.5;
         const isCrazyEightsSkyFallback =
           isLockedPortraitNorthFallback &&
           state.visual.gameId === 'crazy_eights' &&
@@ -5248,18 +7030,21 @@ export function syncLiveCameraProjectionChrome(
               : Math.max(item.headRect.bottom + 8, Math.round(vh * 0.425));
         const idealY = isTopdownNorthFallback
           ? 50
-          : isLockedPortraitNorthFallback
-            ? fallbackNorthY
-            : isLandscapeNorthCrownFallback
-              ? Math.max(minTop, Math.min(Math.round(vh * 0.14), item.headRect.top + 8))
-              : isLockedPortraitSideFallback
-                ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.40))
-                : Math.max(minTop, item.headRect.top - item.visualH - 8);
+          : isCasinoTable && item.proj.safeNameplateAnchor
+            ? clampY(item.proj.safeNameplateAnchor.y - item.visualH * 0.5, item.visualH)
+            : isLockedPortraitNorthFallback
+              ? fallbackNorthY
+              : isLandscapeNorthCrownFallback
+                ? Math.max(minTop, Math.min(Math.round(vh * 0.14), item.headRect.top + 8))
+                : isLockedPortraitSideFallback
+                  ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.40))
+                  : Math.max(minTop, item.headRect.top - item.visualH - 8);
         let best = candidates[0] ?? {
           left: clampX(idealX, item.w),
           top: isTopdownNorthFallback ? 50 : clampY(idealY, item.visualH),
         };
         let bestScore = Infinity;
+        const fallbackPad = vw < 520 ? 4 : 6;
         for (const c of candidates) {
           const vr = makeVisualRect(c.left, c.top, item.w, item.visualH);
           let ovHeads = 0;
@@ -5271,6 +7056,17 @@ export function syncLiveCameraProjectionChrome(
           let ovObs = 0;
           for (const ob of uiObstacles) ovObs += rectOverlapArea(vr, ob, 3);
           const dist = Math.hypot(c.left - idealX, c.top - idealY);
+          const sixMaxOrderPenalty = preservesSixMaxHorizontalOrder(
+            item,
+            c.left,
+            c.top,
+            item.w,
+            item.visualH,
+            placedSixMaxEntries,
+            fallbackPad,
+          )
+            ? 0
+            : 2_000_000_000_000;
           const outOfLanePenalty = isWithinCompassLane(item.compass, c.left, item.w, item.headRect)
             ? 0
             : 500_000_000;
@@ -5282,6 +7078,7 @@ export function syncLiveCameraProjectionChrome(
           const obsWeight = topdownNorthHeadReachesRim ? 100_000_000 : 5_000_000;
           const centerBias = topdownNorthHeadReachesRim ? Math.abs(c.left - idealX) * 8_000 : 0;
           const score =
+            sixMaxOrderPenalty +
             outOfLanePenalty +
             belowCrownBandPenalty +
             ovHeads * headWeight +
@@ -5299,7 +7096,176 @@ export function syncLiveCameraProjectionChrome(
       }
 
       resolvedEntries.push({ item, left: picked.left, top: picked.top });
-      placedVisualRects.push(makeVisualRect(picked.left, picked.top, item.w, item.visualH));
+      const pickedRect = makeVisualRect(picked.left, picked.top, item.w, item.visualH);
+      placedVisualRects.push(pickedRect);
+      placedSixMaxEntries.push({
+        playerId: item.proj.playerId,
+        horizRank: getSixMaxHorizRank(item.seatKey6Max, item.compass),
+        rect: pickedRect,
+        centerX: picked.left + item.w * 0.5,
+      });
+    }
+
+    // [BUG-067 / live_pk03_raise_844] Deterministic pairwise non-overlap sweep for Casino 6-Max/Blackjack medallions:
+    // guarantees 0px pairwise overlap AND strict left-to-right 6-Max horizontal order (`west_near < west_far < north < east_far < east_near`)!
+    if (isCasinoTable && resolvedEntries.length > 1) {
+      const minGap = isDesktopScreen || isShortLandscape ? 6 : 4;
+      const toPlacedListExcluding = (skipIdx: number): PlacedSixMaxEntry[] =>
+        resolvedEntries
+          .filter((_, idx) => idx !== skipIdx)
+          .map((e) => ({
+            playerId: e.item.proj.playerId,
+            horizRank: getSixMaxHorizRank(e.item.seatKey6Max, e.item.compass),
+            rect: makeVisualRect(e.left, e.top, e.item.w, e.item.visualH),
+            centerX: e.left + e.item.w * 0.5,
+          }));
+      const canApplyEntryMove = (
+        entryIdx: number,
+        candLeft: number,
+        candTop: number,
+        enforceHeads: boolean,
+      ): boolean => {
+        const entry = resolvedEntries[entryIdx];
+        const cxN = clampX(candLeft, entry.item.w);
+        const cyN = clampY(candTop, entry.item.visualH);
+        const cr = makeVisualRect(cxN, cyN, entry.item.w, entry.item.visualH);
+        const others = toPlacedListExcluding(entryIdx);
+        if (others.some((o) => rectsOverlap(cr, o.rect, minGap))) return false;
+        if (uiObstacles.some((ob) => rectsOverlap(cr, ob, 3))) return false;
+        if (
+          !preservesSixMaxHorizontalOrder(
+            entry.item,
+            cxN,
+            cyN,
+            entry.item.w,
+            entry.item.visualH,
+            others,
+            minGap,
+          )
+        ) {
+          return false;
+        }
+        if (
+          enforceHeads &&
+          protectedHeadRects.some(
+            (hr) => hr.playerId !== entry.item.proj.playerId && rectsOverlap(cr, hr.rect, 0),
+          )
+        ) {
+          return false;
+        }
+        entry.left = cxN;
+        entry.top = cyN;
+        return true;
+      };
+
+      for (let pass = 0; pass < 4; pass += 1) {
+        let adjusted = false;
+        for (let i = 0; i < resolvedEntries.length; i += 1) {
+          for (let j = i + 1; j < resolvedEntries.length; j += 1) {
+            const a = resolvedEntries[i];
+            const b = resolvedEntries[j];
+            const ra = makeVisualRect(a.left, a.top, a.item.w, a.item.visualH);
+            const rb = makeVisualRect(b.left, b.top, b.item.w, b.item.visualH);
+            if (!rectsOverlap(ra, rb, minGap)) continue;
+            const rankA = getSixMaxHorizRank(a.item.seatKey6Max, a.item.compass);
+            const rankB = getSixMaxHorizRank(b.item.seatKey6Max, b.item.compass);
+            const belowTop = Math.round(ra.bottom + minGap);
+            const aboveTop = Math.round(ra.top - b.item.visualH - minGap);
+            const leftShift = Math.round(ra.left - b.item.w - minGap);
+            const rightShift = Math.round(ra.right + minGap);
+            // Only push `b` in its order-preserving horizontal direction (NEVER cross `a`!)
+            const nudgesB: Array<{ left: number; top: number }> = [
+              { left: b.left, top: belowTop },
+              { left: b.left, top: aboveTop },
+              ...(rankB > rankA
+                ? [
+                    { left: rightShift, top: b.top },
+                    { left: rightShift, top: belowTop },
+                    { left: rightShift, top: aboveTop },
+                  ]
+                : rankB < rankA
+                  ? [
+                      { left: leftShift, top: b.top },
+                      { left: leftShift, top: belowTop },
+                      { left: leftShift, top: aboveTop },
+                    ]
+                  : [
+                      { left: leftShift, top: b.top },
+                      { left: rightShift, top: b.top },
+                    ]),
+            ];
+            let resolvedPair = false;
+            for (const enforceHeads of [true, false]) {
+              for (const cand of nudgesB) {
+                if (canApplyEntryMove(j, cand.left, cand.top, enforceHeads)) {
+                  adjusted = true;
+                  resolvedPair = true;
+                  break;
+                }
+              }
+              if (resolvedPair) break;
+              // Fallback: also allow nudging `a` outward in its own order-preserving direction
+              const nudgesA: Array<{ left: number; top: number }> =
+                rankA < rankB
+                  ? [
+                      { left: Math.round(rb.left - a.item.w - minGap), top: a.top },
+                      { left: a.left, top: Math.round(rb.top - a.item.visualH - minGap) },
+                      { left: a.left, top: Math.round(rb.bottom + minGap) },
+                    ]
+                  : [
+                      { left: Math.round(rb.right + minGap), top: a.top },
+                      { left: a.left, top: Math.round(rb.top - a.item.visualH - minGap) },
+                      { left: a.left, top: Math.round(rb.bottom + minGap) },
+                    ];
+              for (const cand of nudgesA) {
+                if (canApplyEntryMove(i, cand.left, cand.top, enforceHeads)) {
+                  adjusted = true;
+                  resolvedPair = true;
+                  break;
+                }
+              }
+              if (resolvedPair) break;
+            }
+          }
+        }
+        if (!adjusted) break;
+      }
+
+      // Final 6-Max Monotonicity Guard: verify `centerX(west_near) < centerX(west_far) < centerX(north) < centerX(east_far) < centerX(east_near)`
+      if (isPoker6MaxTable && !isTableCam) {
+        const byOrder = resolvedEntries
+          .map((entry, idx) => ({
+            entry,
+            idx,
+            rank: getSixMaxHorizRank(entry.item.seatKey6Max, entry.item.compass),
+          }))
+          .sort((x, y) => x.rank - y.rank);
+        for (let k = 0; k < byOrder.length - 1; k += 1) {
+          const leftWrap = byOrder[k];
+          const rightWrap = byOrder[k + 1];
+          const leftCx = leftWrap.entry.left + leftWrap.entry.item.w * 0.5;
+          const rightCx = rightWrap.entry.left + rightWrap.entry.item.w * 0.5;
+          if (leftCx >= rightCx - 2) {
+            const targetLeftX = clampX(
+              (leftWrap.entry.item.headRect.left + leftWrap.entry.item.headRect.right) * 0.5 -
+                leftWrap.entry.item.w * 0.5,
+              leftWrap.entry.item.w,
+            );
+            const targetRightX = clampX(
+              (rightWrap.entry.item.headRect.left + rightWrap.entry.item.headRect.right) * 0.5 -
+                rightWrap.entry.item.w * 0.5,
+              rightWrap.entry.item.w,
+            );
+            const staggerY = clampY(
+              leftWrap.entry.top + leftWrap.entry.item.visualH + minGap,
+              rightWrap.entry.item.visualH,
+            );
+            if (!canApplyEntryMove(leftWrap.idx, targetLeftX, leftWrap.entry.top, false)) {
+              canApplyEntryMove(rightWrap.idx, targetRightX, staggerY, false);
+            }
+          }
+        }
+      }
     }
 
     for (const entry of resolvedEntries) {
@@ -5315,6 +7281,12 @@ export function syncLiveCameraProjectionChrome(
       entry.item.anchor.style.alignItems = 'flex-start';
       entry.item.anchor.style.margin = '0';
       entry.item.anchor.style.transform = 'none';
+      resolvedMedallionRects.set(entry.item.anchor, {
+        left: clampedLeft,
+        top: finalTop,
+        right: clampedLeft + entry.item.w,
+        bottom: finalTop + entry.item.visualH,
+      });
     }
   }
 
@@ -6495,6 +8467,195 @@ export function syncLiveCameraProjectionChrome(
       tableCamBtn.style.top = '';
     }
 
+    // 4b-2. Coordinate Casino Dock Anchor, Landscape Utility-Tray De-Collision & Blackjack Dealer Total Badge
+    //       BEFORE banter placement so locked-banter early return NEVER skips casino HUD layout AND banter avoids them!
+    const casinoDockEl = uiRoot.querySelector<HTMLElement>('[data-testid="casino-dock-anchor"]');
+    if (casinoDockEl) {
+      const utilTrayForCasino = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+      if (isLandscapeScreen) {
+        if (utilTrayForCasino) {
+          utilTrayForCasino.style.marginLeft = '0';
+          utilTrayForCasino.style.marginRight = 'auto';
+        }
+        casinoDockEl.style.position = 'fixed';
+        casinoDockEl.style.inset = '0';
+        casinoDockEl.style.left = '0';
+        casinoDockEl.style.right = '0';
+        casinoDockEl.style.bottom = '0';
+        casinoDockEl.style.display = 'block';
+        const centerLandEls: Array<{ selector: string; bottomPx: number }> = [
+          { selector: '[data-testid="poker-squeeze-hint"]', bottomPx: 12 },
+          { selector: '[data-testid="poker-hand-rank-pill"]', bottomPx: 12 },
+          { selector: '[data-testid="bj-player-totals-row"]', bottomPx: 12 },
+          { selector: '[data-testid="bj-insurance-bar"]', bottomPx: 14 },
+          { selector: '[data-testid="poker-fold-skip-bar"]', bottomPx: 12 },
+          { selector: '[data-testid="poker-sweat-whisper"]', bottomPx: 14 },
+          { selector: '[data-testid="bj-peel-whisper"]', bottomPx: 14 },
+          { selector: '[data-testid="poker-staredown-hint"]', bottomPx: 52 },
+          { selector: '[data-testid="poker-free-check-whisper"]', bottomPx: 54 },
+          { selector: '[data-testid="poker-showdown-vs"]', bottomPx: 52 },
+          { selector: '[data-testid="poker-rabbit-result"]', bottomPx: 62 },
+          { selector: '[data-testid="bj-dealer-bust-banner"]', bottomPx: 56 },
+          { selector: '[data-testid="bj-sidebet-win-burst"]', bottomPx: 56 },
+          { selector: '[data-testid="bj-cut-card-whisper"]', bottomPx: 62 },
+        ];
+        for (const item of centerLandEls) {
+          const el = casinoDockEl.querySelector<HTMLElement>(item.selector);
+          if (!el) continue;
+          el.style.position = 'fixed';
+          el.style.left = '50%';
+          el.style.bottom = `${item.bottomPx}px`;
+          el.style.transform = 'translateX(-50%)';
+        }
+      } else if (isPortraitScreen) {
+        casinoDockEl.style.position = 'fixed';
+        casinoDockEl.style.inset = 'auto 0 calc(56px + env(safe-area-inset-bottom, 0px)) 0';
+        casinoDockEl.style.display = 'flex';
+        casinoDockEl.style.flexDirection = 'column';
+        casinoDockEl.style.alignItems = 'center';
+        casinoDockEl.style.gap = '6px';
+      } else {
+        casinoDockEl.style.position = 'fixed';
+        casinoDockEl.style.inset = 'auto 0 calc(12px + env(safe-area-inset-bottom, 0px)) 0';
+        casinoDockEl.style.display = 'flex';
+        casinoDockEl.style.flexDirection = 'column';
+        casinoDockEl.style.alignItems = 'center';
+        casinoDockEl.style.gap = '6px';
+      }
+    }
+
+    const bjDealerAnchorEl = uiRoot.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]');
+    if (bjDealerAnchorEl) {
+      const dealerProj = projByPlayerId.get('dealer') ?? projByCompass.get('north');
+      const dealerHead = dealerProj ? (dealerProj.safeHeadRect ?? dealerProj.headBounds) : null;
+      const chatToggleEl =
+        uiRoot.querySelector<HTMLElement>('[data-testid="quick-react-toggle"]') ??
+        uiRoot.querySelector<HTMLElement>('[data-testid="chat-toggle-btn"]');
+      const chatRect = chatToggleEl?.getBoundingClientRect();
+      const chatRight =
+        chatRect && chatRect.width > 1 && chatRect.left < vw * 0.35
+          ? Math.ceil(chatRect.right) + 8
+          : isLandscapeScreen
+            ? 64
+            : 12;
+      const minSafeDealerLeft = Math.max(isLandscapeScreen ? 64 : 10, chatRight);
+      const badgeRectNow = bjDealerAnchorEl.getBoundingClientRect();
+      const badgeW = Math.max(78, Math.ceil(badgeRectNow.width || 88));
+      const badgeH = Math.max(24, Math.ceil(badgeRectNow.height || 26));
+      const rightEdgeLimit = isPortraitScreen ? vw - badgeW - 10 : vw - badgeW - 14;
+      const minSafeDealerTop = isPortraitScreen ? 58 : 56;
+      const maxSafeDealerTop = Math.max(minSafeDealerTop + 20, Math.round(vh * 0.42));
+
+      // Guard against colliding with resolved North Dealer nameplate (`Cleo • Dealer` / `Hector • Dealer`),
+      // Dealer head, `[💬]`, `[🏠]`, and `[📹 TV ⚙]`!
+      const dealerBadgeObs: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+      let northDealerMedRect: { left: number; top: number; right: number; bottom: number } | null = null;
+      for (const [anc, rect] of resolvedMedallionRects.entries()) {
+        dealerBadgeObs.push(rect);
+        if (anc.dataset.seatCompass === 'north' || anc.querySelector('.seat-medallion--bj-dealer')) {
+          northDealerMedRect = rect;
+        }
+      }
+      if (dealerHead && dealerHead.maxX > dealerHead.minX) {
+        dealerBadgeObs.push({
+          left: dealerHead.minX - 4,
+          top: dealerHead.minY - 4,
+          right: dealerHead.maxX + 4,
+          bottom: dealerHead.maxY + 4,
+        });
+      }
+      if (isLandscapeScreen) {
+        dealerBadgeObs.push(
+          { left: 0, top: 0, right: Math.max(60, minSafeDealerLeft - 2), bottom: 96 },
+          { left: Math.max(0, vw - 168), top: 0, right: vw, bottom: 56 },
+        );
+      } else if (isPortraitScreen) {
+        dealerBadgeObs.push(
+          { left: 0, top: 0, right: 56, bottom: 98 },
+          { left: Math.max(0, vw - 136), top: 0, right: vw, bottom: 54 },
+        );
+      } else {
+        dealerBadgeObs.push(
+          { left: 0, top: 0, right: Math.min(280, Math.round(vw * 0.25)), bottom: 60 },
+          { left: 0, top: 52, right: 58, bottom: 106 },
+          { left: Math.max(0, vw - 172), top: 0, right: vw, bottom: 60 },
+        );
+      }
+
+      if (dealerHead && dealerHead.maxX > dealerHead.minX) {
+        const rightOfHeadX = Math.max(
+          minSafeDealerLeft,
+          Math.min(rightEdgeLimit, Math.ceil(dealerHead.maxX + 12)),
+        );
+        const leftOfHeadX = Math.max(
+          minSafeDealerLeft,
+          Math.min(rightEdgeLimit, Math.floor(dealerHead.minX - badgeW - 12)),
+        );
+        const topNearDealerY = Math.max(
+          minSafeDealerTop,
+          Math.min(Math.round(vh * 0.30), Math.round(dealerHead.minY + 12)),
+        );
+        const dealerCandidates: Array<{ left: number; top: number }> = [
+          { left: rightOfHeadX, top: topNearDealerY },
+          ...(northDealerMedRect
+            ? [
+                {
+                  left: Math.max(minSafeDealerLeft, Math.min(rightEdgeLimit, Math.round(northDealerMedRect.left))),
+                  top: Math.max(minSafeDealerTop, Math.min(maxSafeDealerTop, Math.round(northDealerMedRect.bottom + 6))),
+                },
+              ]
+            : []),
+          { left: leftOfHeadX, top: topNearDealerY },
+          {
+            left: Math.max(
+              minSafeDealerLeft,
+              Math.min(rightEdgeLimit, Math.round((dealerHead.minX + dealerHead.maxX - badgeW) * 0.5)),
+            ),
+            top: Math.max(minSafeDealerTop, Math.min(maxSafeDealerTop, Math.round(dealerHead.maxY + 8))),
+          },
+          {
+            left: rightOfHeadX,
+            top: Math.max(minSafeDealerTop, Math.min(maxSafeDealerTop, Math.round(dealerHead.maxY + 8))),
+          },
+          {
+            left: leftOfHeadX,
+            top: Math.max(minSafeDealerTop, Math.min(maxSafeDealerTop, Math.round(dealerHead.maxY + 8))),
+          },
+        ];
+        let pickedDealerPos = dealerCandidates[0];
+        let bestDealerOv = Infinity;
+        for (const cand of dealerCandidates) {
+          const cr = {
+            left: cand.left,
+            top: cand.top,
+            right: cand.left + badgeW,
+            bottom: cand.top + badgeH,
+          };
+          let ov = 0;
+          for (const ob of dealerBadgeObs) {
+            const ox = Math.max(0, Math.min(cr.right, ob.right + 4) - Math.max(cr.left, ob.left - 4));
+            const oy = Math.max(0, Math.min(cr.bottom, ob.bottom + 4) - Math.max(cr.top, ob.top - 4));
+            ov += ox * oy;
+          }
+          if (ov === 0) {
+            pickedDealerPos = cand;
+            bestDealerOv = 0;
+            break;
+          }
+          if (ov < bestDealerOv) {
+            bestDealerOv = ov;
+            pickedDealerPos = cand;
+          }
+        }
+        bjDealerAnchorEl.style.setProperty('left', `${pickedDealerPos.left}px`, 'important');
+        bjDealerAnchorEl.style.setProperty('right', 'auto', 'important');
+        bjDealerAnchorEl.style.setProperty('top', `${pickedDealerPos.top}px`, 'important');
+      } else if (isLandscapeScreen) {
+        bjDealerAnchorEl.style.setProperty('left', `${minSafeDealerLeft}px`, 'important');
+        bjDealerAnchorEl.style.setProperty('right', 'auto', 'important');
+      }
+    }
+
     // 4c. Dock `.bc-banter` in the safe upper-mid broadcast corridor — HARD 0px overlap with hand cards, medallions, rival card fans & Wild-8 compass!
     const banterEl =
       typeof document !== 'undefined'
@@ -6558,6 +8719,13 @@ export function syncLiveCameraProjectionChrome(
       const medByCompass = new Map<SeatCompass, BoxRect>();
       uiRoot.querySelectorAll<HTMLElement>('.seat-medallion-anchor').forEach((anc) => {
         if (anc.classList.contains('is-offscreen')) return;
+        const resolvedBox = resolvedMedallionRects.get(anc);
+        if (resolvedBox && resolvedBox.right > resolvedBox.left + 1) {
+          medObs.push(resolvedBox);
+          const comp = (anc.dataset.seatCompass ?? 'north') as SeatCompass;
+          medByCompass.set(comp, resolvedBox);
+          return;
+        }
         const plate = anc.querySelector<HTMLElement>('.seat-medallion__plate') ?? anc;
         const r = plate.getBoundingClientRect();
         if (r.width > 1 && r.height > 1) {
@@ -6702,6 +8870,11 @@ export function syncLiveCameraProjectionChrome(
       if (!isTableCam && !isShowdown) {
         addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]'));
         addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="wild-suit-petals"]'));
+        addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]'));
+        addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="poker-action-dock"]'));
+        addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="bj-wager-dock"]'));
+        addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="bj-action-dock"]'));
+        addRectIfVisible(whisperObs, uiRoot.querySelector<HTMLElement>('[data-testid="poker-hand-rank-pill"]'));
       }
       const camBtnObs: BoxRect[] = [];
       addRectIfVisible(camBtnObs, tableCamBtn);
@@ -6932,6 +9105,12 @@ export function syncLiveCameraProjectionChrome(
           }
         } else {
           // Mobile Portrait (390x844 — e.g. `07_oldmaid_390`):
+          // On Portrait 6-Max Hold'em, prefer Broadcast's tightened safe-band (`y = 40..76px; left >= 52px`)
+          // strictly ABOVE the `y >= 84px` 6-Max rival medallions so `0px` overlap ever occurs!
+          if (state.visual.gameId === 'poker_holdem' && state.visual.rivals.length >= 4) {
+            addCand(Math.max(52, padX), 40, 0, 40);
+            addCand(Math.max(52, (vw - boxW) * 0.5), 40, 1, 40);
+          }
           // STRICTLY prefer the open upper-sky optical lane ABOVE rival head/ears FIRST; if close-up head fills
           // upper sky, anchor cleanly in the lower-felt optical lane strictly BELOW rival head & held fan!
           const oppositeSideX =
@@ -7004,6 +9183,9 @@ export function syncLiveCameraProjectionChrome(
         let best = candidates[0] ?? { left: clampBX(padX), top: clampBY(safeTopFloor), bias: 0 };
         let bestCost = Infinity;
         let bestStackOv = 0;
+        const isCasinoBanterGame =
+          state.visual.gameId === 'poker_holdem' || state.visual.gameId === 'blackjack';
+        const medObsWeight = isCasinoBanterGame ? 22_000_000 : 1_500_000;
         for (const c of candidates) {
           const box: BoxRect = { left: c.left, top: c.top, right: c.left + boxW, bottom: c.top + boxH };
           const stackOv = ovArea(box, centerStackObs, 4);
@@ -7015,7 +9197,7 @@ export function syncLiveCameraProjectionChrome(
             ovArea(box, whisperObs, 8) * 9_500_000 +
             ovArea(box, chyronObs, 8) * 8_000_000 +
             ovArea(box, topObs, 4) * 2_000_000 +
-            ovArea(box, medObs, 4) * 1_500_000 +
+            ovArea(box, medObs, 4) * medObsWeight +
             ovArea(box, camBtnObs, 4) * 1_000_000 +
             c.bias;
           if (cost < bestCost) {

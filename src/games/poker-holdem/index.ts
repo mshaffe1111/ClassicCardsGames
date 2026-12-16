@@ -3,6 +3,7 @@ import {
   choosePokerCpuDecision,
   toPokerCpuPublicView,
   type PokerCpuDecision,
+  type PokerCpuDecisionOptions,
 } from './ai';
 import { applyPokerAction, type PokerState } from './rules';
 
@@ -16,12 +17,13 @@ export * from './ai';
 export function stepPokerCpuTurn(
   state: PokerState,
   rng?: SeededRng,
+  options?: PokerCpuDecisionOptions,
 ): { state: PokerState; decision: PokerCpuDecision } {
   if (state.phase !== 'betting' || state.activeSeatIndex === null) {
     throw new Error(`stepPokerCpuTurn called outside active betting turn (phase=${state.phase}).`);
   }
   const view = toPokerCpuPublicView(state, state.activeSeatIndex);
-  const decision = choosePokerCpuDecision(view, rng);
+  const decision = choosePokerCpuDecision(view, rng, options);
   const next = applyPokerAction(state, decision.action, {
     timing: decision.timing,
     intent: {

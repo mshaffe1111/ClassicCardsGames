@@ -1,4 +1,4 @@
-import type { Card, MascotId, SeatCompass6Max } from '../core/types';
+import type { Card, MascotId, PokerStareDownTellType, SeatCompass6Max } from '../core/types';
 import type {
   BlackjackDealerBustResult,
   BlackjackRuleSet,
@@ -80,6 +80,36 @@ export interface BlackjackSplitHandSceneState {
   isActive?: boolean;
 }
 
+export interface PokerBlackjackPayoutVisualEvent {
+  seq: number;
+  handIndex?: number;
+  amount?: number;
+  isBlackjack3To2?: boolean;
+  seat?: SeatCompass6Max;
+  ratio?: '3:2' | '6:5' | '1:1' | 'push' | 'loss';
+  netChips?: number;
+}
+
+export interface PokerStareDownSceneState {
+  targetSeatId?: string;
+  targetCompass?: SeatCompass6Max;
+  mascotId?: MascotId;
+  tellType: PokerStareDownTellType;
+  durationMs?: number;
+}
+
+export interface RiverSweatSceneState {
+  card: Card;
+  faceUp: boolean;
+  squeezeProgress: number;
+}
+
+export interface BlackjackDoubleSqueezeSceneState {
+  handIndex: number;
+  cardId: string;
+  progress01: number;
+}
+
 export interface PokerBlackjackSceneVisualBridge {
   mode: 'inactive' | 'poker' | 'blackjack';
   dealerSeat?: SeatCompass6Max;
@@ -92,10 +122,34 @@ export interface PokerBlackjackSceneVisualBridge {
   communityCards?: Card[];
   pokerHoleCards?: Array<Card & { faceUp?: boolean }>;
   holeCardSqueeze?: Record<string, number>;
+  /** Mid-hand live Best-5 card IDs across Hero hole cards + community board for subtle gold rim cue. */
+  liveBestFiveCardIds?: string[];
+  /** Exact 5 winning card IDs at Hold'em Showdown (+18mm gold lift + non-winner dim). */
+  winningFiveCardIds?: string[];
+  /** Surviving rivals' 2 hole cards physically flipped face-up right in front of their 6-Max seats at Showdown / All-In Runout. */
+  revealedRivalHoleCards?: Partial<Record<SeatCompass6Max, Array<Card & { faceUp?: boolean }>>>;
+  /** Folded/mucked rival seats whose 2 face-down cards flick into the center muck bay. */
+  muckedRivalSeats?: SeatCompass6Max[];
+  /** Winning seat key at Hold'em Showdown (drives curved 3D clay pot sweep across the baize). */
+  potWinnerSeat?: SeatCompass6Max | null;
+  /** Active All-In seats (triggers dramatic multi-column cascading clay chip splash). */
+  pokerAllInSeats?: SeatCompass6Max[];
+  /** Interactive 3D "Sweat the River" peel card during All-In runout. */
+  riverSweatCard?: RiverSweatSceneState | null;
+  /** 1-Tap Rabbit Hunt un-dealt Turn/River ethereal ghost-flip cards after an early fold. */
+  rabbitHuntCards?: Card[];
+  /** Casino Royale Stare-Down physical rival tell performance cue. */
+  pokerStareDown?: PokerStareDownSceneState | null;
+  /** Venue Table Heat tier (0=Cool, 1=Warm, 2=Hot, 3=Molten). */
+  tableHeatTier?: 0 | 1 | 2 | 3;
   blackjackShoe?: BlackjackShoeSceneState;
   blackjackDealerCards?: Array<{ card: Card; faceUp: boolean }>;
   blackjackSplitHands?: BlackjackSplitHandSceneState[];
+  /** Interactive sideways 90-deg Blackjack Double-Down face-down peel state. */
+  blackjackDoubleSqueeze?: BlackjackDoubleSqueezeSceneState | null;
   blackjackInsuranceActive?: boolean;
+  /** Monotonic Blackjack payout event driving physical 3D Dealer-to-Player chip cascades. */
+  blackjackPayoutEvent?: PokerBlackjackPayoutVisualEvent | null;
 }
 
 // ---------------------------------------------------------------------------

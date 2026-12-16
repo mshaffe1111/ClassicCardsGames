@@ -58,6 +58,11 @@ export type MicroWinCelebrationKind =
 
 export type MenuUiFoleyKind = 'tray_open' | 'tray_close' | 'toggle_snap' | 'chip_splash';
 
+export type CasinoSuspenseCueId =
+  | 'poker_all_in_runout'
+  | 'poker_river_sweat'
+  | 'blackjack_dealer_peek_suspense';
+
 export type ExtendedAudioEventId =
   | AudioEventId
   | 'mascot_peacock'
@@ -119,7 +124,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Felt Piano',
     url: './audio/music/track_04.mp3',
     bpm: 74,
-    durationHintSec: 44.0,
+    durationHintSec: 68.4,
     ensemble: 'felt_upright_piano',
   },
   {
@@ -369,6 +374,25 @@ export const SFX_VARIANTS: Record<AudioEventId, readonly string[]> = {
   loupe_chime: ['./audio/sfx/loupe_chime.mp3'],
   ui_click: ['./audio/sfx/ui_click.wav'],
   win_ceremony: ['./audio/sfx/win_ceremony.mp3'],
+  chip_bet_single: [
+    './audio/sfx/chip_bet_single.mp3',
+    './audio/sfx/chip_bet_single_02.mp3',
+  ],
+  chip_stack_push: ['./audio/sfx/chip_stack_push.mp3'],
+  chip_all_in_shove: ['./audio/sfx/chip_all_in_shove.mp3'],
+  chip_pot_sweep: ['./audio/sfx/chip_pot_sweep.mp3'],
+  poker_check_tap: [
+    './audio/sfx/poker_check_tap.mp3',
+    './audio/sfx/poker_check_tap_02.mp3',
+  ],
+  poker_hole_squeeze: ['./audio/sfx/poker_hole_squeeze.mp3'],
+  poker_muck_fold: ['./audio/sfx/poker_muck_fold.mp3'],
+  blackjack_shoe_slide: [
+    './audio/sfx/blackjack_shoe_slide.mp3',
+    './audio/sfx/blackjack_shoe_slide_02.mp3',
+  ],
+  blackjack_natural_21: ['./audio/sfx/blackjack_natural_21.mp3'],
+  blackjack_dealer_bust: ['./audio/sfx/blackjack_dealer_bust.mp3'],
 };
 
 export const MASCOT_CHIME_URLS: Readonly<Record<MascotId, string>> = {
@@ -501,6 +525,34 @@ export const SHOWDOWN_SFX_URLS = {
   hand_loss: './audio/sfx/hand_loss_cadence.mp3',
 } as const;
 
+export const CASINO_SUSPENSE_SFX_URLS: Readonly<Record<CasinoSuspenseCueId, string>> = {
+  poker_all_in_runout: './audio/sfx/poker_all_in_runout.mp3',
+  poker_river_sweat: './audio/sfx/poker_river_sweat.mp3',
+  blackjack_dealer_peek_suspense: './audio/sfx/blackjack_dealer_peek_suspense.mp3',
+};
+
+export const GRAND_SLAM_CASINO_SFX_URLS = {
+  staredownHeartbeat: './audio/sfx/poker_staredown_heartbeat.mp3',
+  bluffTells: [
+    './audio/sfx/tell_bluff_nervous_fidget.mp3',
+    './audio/sfx/tell_bluff_nervous_fidget_02.mp3',
+    './audio/sfx/tell_bluff_chair_shift.mp3',
+    './audio/sfx/tell_bluff_chair_shift_02.mp3',
+  ] as readonly string[],
+  monsterTells: [
+    './audio/sfx/tell_monster_calm_breath.mp3',
+    './audio/sfx/tell_monster_calm_breath_02.mp3',
+    './audio/sfx/tell_monster_chip_guard.mp3',
+  ] as readonly string[],
+  chipDragTicks: [
+    './audio/sfx/chip_drag_tick_01.mp3',
+    './audio/sfx/chip_drag_tick_02.mp3',
+    './audio/sfx/chip_drag_tick_03.mp3',
+  ] as readonly string[],
+  chipAllInDetent: './audio/sfx/chip_all_in_detent.mp3',
+  pokerRabbitHunt: './audio/sfx/poker_rabbit_hunt.mp3',
+} as const;
+
 export const VENUE_DEFAULT_TRACK_INDEX: Readonly<Record<WorldId, number>> = {
   park_bench: 8,
   kitchen_morning: 1,
@@ -530,6 +582,8 @@ export const AUDIO_MANIFEST = {
   warEscalation: WAR_ESCALATION_URLS,
   microWinSfx: MICRO_WIN_SFX_URLS,
   showdownSfx: SHOWDOWN_SFX_URLS,
+  casinoSuspenseSfx: CASINO_SUSPENSE_SFX_URLS,
+  grandSlamCasinoSfx: GRAND_SLAM_CASINO_SFX_URLS,
 } as const;
 
 /**
@@ -594,5 +648,14 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
   for (const u of Object.values(SHOWDOWN_SFX_URLS)) {
     urls.add(u);
   }
+  for (const u of Object.values(CASINO_SUSPENSE_SFX_URLS)) {
+    urls.add(u);
+  }
+  urls.add(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat);
+  for (const u of GRAND_SLAM_CASINO_SFX_URLS.bluffTells) urls.add(u);
+  for (const u of GRAND_SLAM_CASINO_SFX_URLS.monsterTells) urls.add(u);
+  for (const u of GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks) urls.add(u);
+  urls.add(GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent);
+  urls.add(GRAND_SLAM_CASINO_SFX_URLS.pokerRabbitHunt);
   return Array.from(urls);
 }

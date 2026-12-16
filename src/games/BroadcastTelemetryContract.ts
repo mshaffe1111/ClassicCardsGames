@@ -129,7 +129,14 @@ export type TableRivalryArcKind =
   | 'crazy_draw_stack'
   | 'gin_undercut'
   | 'gin_clean_sweep'
-  | 'gin_discard_snatch';
+  | 'gin_discard_snatch'
+  | 'poker_three_bet_war'
+  | 'poker_bluff_feud'
+  | 'poker_chip_leader_bounty'
+  | 'poker_all_in_clash'
+  | 'blackjack_hot_streak'
+  | 'blackjack_dealer_bust_streak'
+  | 'blackjack_split_surge';
 
 export interface TableRivalryArc {
   kind: TableRivalryArcKind;

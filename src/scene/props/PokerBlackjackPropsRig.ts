@@ -5,6 +5,8 @@ import { isNavigatorOffline, lookupCachedArrayBuffer } from '../../pwa/offlineIm
 import {
   normalizePokerSeatKey,
   type BlackjackShoeVisualState,
+  type ChipDragPreviewState,
+  type ChipTransferSpec,
   type PokerBlackjackVisualState,
   type PokerSeatKey,
 } from '../DirectorVisualContract';
@@ -18,6 +20,15 @@ export const MAX_CLAY_CHIP_INSTANCES = 256;
 export const CHIP_RADIUS_M = 0.0195;
 export const CHIP_HEIGHT_M = 0.0034;
 export const CHIP_MAX_JITTER_M = 0.00115; // <= 1.2mm organic hand-stacked offset
+
+/** Exact world-space dispensing chute mouth of the angled 3D Blackjack shoe (+0.26, 0, -0.20, yaw -0.24 rad). */
+export const BLACKJACK_SHOE_MOUTH_WORLD: readonly [number, number, number] = [0.242, 0.024, -0.118];
+/** Exact world-space mouth of the smoked-acrylic Blackjack discard tray (-0.26, 0, -0.20, yaw +0.24 rad). */
+export const BLACKJACK_DISCARD_MOUTH_WORLD: readonly [number, number, number] = [-0.252, 0.034, -0.192];
+/** Exact world-space inward angle of the Blackjack shoe chute. */
+export const BLACKJACK_SHOE_YAW_RAD = -0.24;
+/** Dealer casino chip rack anchor behind North Blackjack cards. */
+export const BLACKJACK_DEALER_TRAY_WORLD: readonly [number, number, number] = [0.06, 0.0026, -0.25];
 
 export interface ChipDenominationDef {
   index: number;
@@ -598,9 +609,24 @@ function buildBeveledPuckGeometry(
   return geom;
 }
 
+function computeBlackjackBetSpotPos(
+  lanePos: [number, number, number],
+  isPortrait2x2: boolean,
+): [number, number] {
+  const rawX = isPortrait2x2
+    ? lanePos[0] + (lanePos[0] < 0 ? -0.108 : 0.108)
+    : lanePos[0];
+  // BUG-072 FIX: Keep 1-2 hand betting circle cleanly at z = +0.252m (>= 5.6cm pure green felt south of 5♦'s bottom index!)
+  const rawZ = isPortrait2x2 ? lanePos[2] + 0.020 : lanePos[2] + 0.154;
+  return clampToInnerFeltEllipse(rawX, rawZ);
+}
+
 function drawBlackjackFeltInlayCanvas(
   canvas: HTMLCanvasElement,
   activeHandIndex: number | null,
+  handCount = 2,
+  isPortrait = false,
+  insuranceActive = false,
 ): void {
   const width = canvas.width;
   const height = canvas.height;
@@ -608,8 +634,8 @@ function drawBlackjackFeltInlayCanvas(
   if (!ctx) return;
   ctx.clearRect(0, 0, width, height);
 
-  const goldMain = '#DFB85C';
-  const goldInner = 'rgba(223, 184, 92, 0.84)';
+  const goldMain = insuranceActive ? '#FFE48E' : '#DFB85C';
+  const goldInner = insuranceActive ? 'rgba(255, 232, 152, 0.96)' : 'rgba(223, 184, 92, 0.84)';
   const inkShadow = 'rgba(18, 12, 4, 0.44)';
 
   // Map world (wx, wz) inside [x: -0.29..+0.29, z: -0.055..+0.305] to canvas pixels
@@ -617,7 +643,7 @@ function drawBlackjackFeltInlayCanvas(
   const toPxY = (wz: number) => ((wz + 0.055) / 0.36) * height;
   const scaleX = width / 0.58;
 
-  // 1. Curved Gold-Leaf Insurance Crescent ("INSURANCE PAYS 2 TO 1" — permanent Monte Carlo felt print!)
+  // 1. Curved Gold-Leaf Insurance Crescent ("INSURANCE PAYS 2 TO 1" — permanent Monte Carlo felt print, glowing luminous antique-gold when Insurance is open!)
   const arcCx = toPxX(0);
   const arcCy = toPxY(0.242);
   const rOuterPx = 0.298 * scaleX;
@@ -626,6 +652,16 @@ function drawBlackjackFeltInlayCanvas(
   const halfAng = 0.68;
   const aStart = -Math.PI * 0.5 - halfAng;
   const aEnd = -Math.PI * 0.5 + halfAng;
+
+  if (insuranceActive) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(arcCx, arcCy, rMidPx, aStart, aEnd);
+    ctx.strokeStyle = 'rgba(255, 224, 124, 0.28)';
+    ctx.lineWidth = (rOuterPx - rInnerPx) * 1.12;
+    ctx.stroke();
+    ctx.restore();
+  }
 
   const strokeArc = (rPx: number, lw: number, col: string) => {
     ctx.beginPath();
@@ -669,19 +705,24 @@ function drawBlackjackFeltInlayCanvas(
     ctx.restore();
   }
 
-  // 2. Two Crisp Monte Carlo Inlaid Gold Betting Circles cleanly SOUTH of Player Split Hands (x = +-0.124, z = +0.268)
+  // 2. Crisp Monte Carlo Inlaid Gold Betting Circles dynamically matched to 1..4 active Blackjack hands!
   //    Active hand receives a luminous antique-gold halo ring + bright inner rim so player instantly sees which split hand is active!
-  const spots = [-0.124, 0.124];
-  spots.forEach((bx, spotIdx) => {
+  const clampedCount = Math.max(1, Math.min(4, Math.round(handCount || 1)));
+  const isPortrait2x2 = isPortrait && clampedCount >= 3;
+  const lanes = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(clampedCount, isPortrait);
+  const circleRadiusM = clampedCount >= 3 ? 0.028 : 0.036;
+  const innerRadiusM = clampedCount >= 3 ? 0.022 : 0.029;
+  lanes.forEach((lanePos, spotIdx) => {
+    const [bx, bz] = computeBlackjackBetSpotPos(lanePos, isPortrait2x2);
     const cx = toPxX(bx);
-    const cy = toPxY(0.268);
-    const rOut = 0.036 * scaleX;
-    const rIn = 0.029 * scaleX;
+    const cy = toPxY(bz);
+    const rOut = circleRadiusM * scaleX;
+    const rIn = innerRadiusM * scaleX;
     const isActiveSpot = activeHandIndex === spotIdx;
 
     if (isActiveSpot) {
       const aura = ctx.createRadialGradient(cx, cy, rIn * 0.65, cx, cy, rOut * 1.62);
-      aura.addColorStop(0.0, 'rgba(255, 224, 128, 0.42)');
+      aura.addColorStop(0.0, 'rgba(255, 224, 128, 0.44)');
       aura.addColorStop(0.55, 'rgba(246, 200, 88, 0.30)');
       aura.addColorStop(1.0, 'rgba(246, 200, 88, 0.0)');
       ctx.beginPath();
@@ -692,7 +733,7 @@ function drawBlackjackFeltInlayCanvas(
 
     ctx.beginPath();
     ctx.arc(cx, cy, rOut, 0, Math.PI * 2);
-    ctx.fillStyle = isActiveSpot ? 'rgba(255, 224, 130, 0.22)' : 'rgba(223, 184, 92, 0.09)';
+    ctx.fillStyle = isActiveSpot ? 'rgba(255, 224, 130, 0.24)' : 'rgba(223, 184, 92, 0.09)';
     ctx.fill();
     ctx.strokeStyle = inkShadow;
     ctx.lineWidth = isActiveSpot ? 6.5 : 5.0;
@@ -711,14 +752,110 @@ function drawBlackjackFeltInlayCanvas(
     ctx.translate(cx, cy);
     ctx.fillStyle = isActiveSpot ? 'rgba(255, 236, 165, 0.78)' : 'rgba(223, 184, 92, 0.48)';
     ctx.beginPath();
-    ctx.moveTo(0, -10);
-    ctx.lineTo(7, 0);
-    ctx.lineTo(0, 10);
-    ctx.lineTo(-7, 0);
+    ctx.moveTo(0, -9);
+    ctx.lineTo(6.5, 0);
+    ctx.lineTo(0, 9);
+    ctx.lineTo(-6.5, 0);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   });
+
+  // 3. Physical Felt Brushed-Brass "21+3" Side-Bet Diamond (STRICTLY single-hand Blackjack only — auto-hidden on 2..4 Split hands, 0px bankroll/card overlap, +0 extra draw calls!)
+  if (clampedCount === 1) {
+    const [dxW, dzW] = clampToInnerFeltEllipse(-0.112, 0.264);
+    const dCx = toPxX(dxW);
+    const dCy = toPxY(dzW);
+    const dHalf = 0.025 * scaleX;
+    ctx.save();
+    ctx.translate(dCx, dCy);
+    ctx.beginPath();
+    ctx.moveTo(0, -dHalf);
+    ctx.lineTo(dHalf * 1.18, 0);
+    ctx.lineTo(0, dHalf);
+    ctx.lineTo(-dHalf * 1.18, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(223, 184, 92, 0.12)';
+    ctx.fill();
+    ctx.strokeStyle = inkShadow;
+    ctx.lineWidth = 4.5;
+    ctx.stroke();
+    ctx.strokeStyle = '#DFB85C';
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    ctx.font = '800 18px Georgia, "Times New Roman", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#F2D485';
+    ctx.fillText('21+3', 0, 1);
+    ctx.restore();
+  }
+}
+
+function drawPokerAllInFeltLineCanvas(
+  canvas: HTMLCanvasElement,
+  dragProgress01: number,
+  isAllIn: boolean,
+): void {
+  const width = canvas.width;
+  const height = canvas.height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  ctx.clearRect(0, 0, width, height);
+
+  const toPxX = (wx: number) => ((wx + 0.29) / 0.58) * width;
+  const toPxY = (wz: number) => ((wz + 0.055) / 0.36) * height;
+  const intensity = THREE.MathUtils.clamp(isAllIn ? 1.0 : dragProgress01, 0, 1);
+  if (intensity <= 0.04) return;
+
+  // Curved antique-gold betting line arching cleanly across South felt between stack & pot!
+  const yLine = toPxY(0.148);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(toPxX(-0.24), yLine + 24);
+  ctx.quadraticCurveTo(toPxX(0.0), yLine - 28, toPxX(0.24), yLine + 24);
+  if (isAllIn) {
+    ctx.strokeStyle = 'rgba(255, 224, 118, 0.34)';
+    ctx.lineWidth = 26;
+    ctx.stroke();
+  }
+  ctx.strokeStyle = isAllIn
+    ? 'rgba(255, 236, 156, 0.96)'
+    : `rgba(223, 184, 92, ${(0.35 + intensity * 0.50).toFixed(2)})`;
+  ctx.lineWidth = isAllIn ? 6.5 : 3.8;
+  ctx.setLineDash(isAllIn ? [] : [18, 12]);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Crisp gold ALL-IN bet target ring at South active bet spot (+0.248 -> +0.205 inside inlay quad!)
+  const ringCx = toPxX(0.205);
+  const ringCy = toPxY(0.148);
+  const ringR = (isAllIn ? 48 : 38) * (0.9 + intensity * 0.14);
+  const grad = ctx.createRadialGradient(ringCx, ringCy, ringR * 0.25, ringCx, ringCy, ringR * 1.55);
+  grad.addColorStop(0.0, isAllIn ? 'rgba(255, 228, 128, 0.52)' : 'rgba(223, 184, 92, 0.22)');
+  grad.addColorStop(1.0, 'rgba(255, 228, 128, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(ringCx, ringCy, ringR * 1.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(ringCx, ringCy, ringR, 0, Math.PI * 2);
+  ctx.strokeStyle = isAllIn ? '#FFF0A8' : '#DFB85C';
+  ctx.lineWidth = isAllIn ? 5.0 : 3.0;
+  ctx.stroke();
+
+  if (isAllIn) {
+    ctx.font = '900 30px Georgia, "Times New Roman", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(18, 12, 4, 0.78)';
+    ctx.lineWidth = 4.5;
+    const textY = toPxY(0.205);
+    ctx.strokeText('ALL-IN', toPxX(0.0), textY);
+    ctx.fillStyle = '#FFE999';
+    ctx.fillText('ALL-IN', toPxX(0.0), textY);
+  }
+  ctx.restore();
 }
 
 function buildInsuranceArcTexture(maxAnisotropy: number): {
@@ -777,9 +914,23 @@ export class PokerBlackjackPropsRig {
   private readonly chipMesh: THREE.InstancedMesh;
   private staticChipCount = 0;
   private lastPotAmount = 0;
+  private lastSyncedMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
+  private lastSeatBetChips: Partial<Record<SeatCompass6Max, number>> = {};
+  private lastSeatStackChips: Partial<Record<SeatCompass6Max, number>> = {};
+  private lastAllInSeats = new Set<SeatCompass6Max>();
+  private lastPotWinnerSeat: SeatCompass6Max | null = null;
+  private lastBjSplitHands: Array<{ betChips: number; doubleDownCardId?: string }> = [];
+  private lastBjPayoutSeq: number | null = null;
+  private lastBjInsuranceActive = false;
+  private lastBjSplitCount = 1;
+  private chipDragPreview: ChipDragPreviewState | null = null;
+  private lastPokerAllInLineSig = '';
   private readonly activeChipTosses: Array<{
     fromX: number;
+    fromY: number;
     fromZ: number;
+    ctrlX: number;
+    ctrlZ: number;
     toX: number;
     toZ: number;
     toY: number;
@@ -789,7 +940,9 @@ export class PokerBlackjackPropsRig {
     delaySec: number;
     spinSpeed: number;
     arcHeight: number;
+    maxTilt: number;
     yawEnd: number;
+    style: NonNullable<ChipTransferSpec['style']>;
   }> = [];
 
   // 1-Draw Instanced Dealer (D), Small Blind (SB), and Big Blind (BB) Pucks (single 3x1 atlas!)
@@ -808,6 +961,7 @@ export class PokerBlackjackPropsRig {
   private readonly insuranceArcMesh: THREE.Mesh;
   private readonly insuranceArcMat: THREE.MeshStandardMaterial;
   private lastActiveBlackjackHandIdx: number | null = null;
+  private lastBlackjackInlaySignature = '';
   private puckScale = 1.0;
 
   // Dynamic Active-Deck Card-Back Texture applied onto Blackjack shoeCardWedge & discardStack (ZERO generic red blocks!)
@@ -815,7 +969,8 @@ export class PokerBlackjackPropsRig {
   private deckBackMat: THREE.MeshStandardMaterial | null = null;
   private deckEdgeMat: THREE.MeshStandardMaterial | null = null;
 
-  // Lazy-Loaded 3D Blackjack Multi-Deck Shoe & Discard Tray (strictly <= 5 primitives!)
+  // Lazy-Loaded 3D Blackjack Multi-Deck Shoe & Discard Tray — compressed from 11 draws -> strictly 3 draws!
+  // (Draw 1: BlackjackShoeOpaqueBatch [shoe_body + cut_card_marker], Draw 2: BlackjackDeckStacksBatch [shoe_card_wedge + discard_stack], Draw 3: discard_tray single-pass glass!)
   private shoeGroup: THREE.Group | null = null;
   private shoePivot: THREE.Group | null = null;
   private shoeLoadRequested = false;
@@ -828,6 +983,26 @@ export class PokerBlackjackPropsRig {
   private shoeWedgeLenM = 0.118;
   private lastBlackjackShoeState: BlackjackShoeVisualState | null = null;
   private dealerPeekingActive = false;
+  private shoeOpaqueBatchMesh: THREE.Mesh | null = null;
+  private shoeOpaqueBatchParts: Array<{
+    proxy: THREE.Object3D;
+    basePositions: Float32Array;
+    baseNormals: Float32Array;
+    vertOffset: number;
+    vertCount: number;
+  }> = [];
+  private shoeDeckBatchMesh: THREE.Mesh | null = null;
+  private shoeDeckBatchParts: Array<{
+    proxy: THREE.Object3D;
+    basePositions: Float32Array;
+    baseNormals: Float32Array;
+    vertOffset: number;
+    vertCount: number;
+  }> = [];
+  private readonly shoeScratchMat = new THREE.Matrix4();
+  private readonly shoeScratchNormMat = new THREE.Matrix3();
+  private readonly shoeScratchVec = new THREE.Vector3();
+  private readonly shoeScratchRootInv = new THREE.Matrix4();
 
   constructor(parentScene: THREE.Scene, loader: GLTFLoader, maxAnisotropy = 4) {
     this.loader = loader;
@@ -979,7 +1154,8 @@ export class PokerBlackjackPropsRig {
     this.puckMesh.name = 'PokerPucksInstanced';
     this.puckMesh.count = 0;
     this.puckMesh.visible = false;
-    this.puckMesh.castShadow = true;
+    // Baked dark felt-contact drop-shadow foot skirt grounds all 3 pucks while saving 1 shadow draw call (<= 20 draws!)
+    this.puckMesh.castShadow = false;
     this.puckMesh.receiveShadow = true;
     this.puckMesh.frustumCulled = false;
     this.root.add(this.puckMesh);
@@ -1100,70 +1276,185 @@ export class PokerBlackjackPropsRig {
 
   private applyDeckBackToShoeStacks(): void {
     if (!this.deckBackMat) return;
-    const retextureStack = (node: THREE.Object3D | null) => {
-      if (!node) return;
-      node.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (!mesh.isMesh) return;
-        const geom = mesh.geometry as THREE.BufferGeometry;
-        const pos = geom.getAttribute('position') as THREE.BufferAttribute | undefined;
-        const norm = geom.getAttribute('normal') as THREE.BufferAttribute | undefined;
-        if (pos) {
-          geom.computeBoundingBox();
-          const bb = geom.boundingBox;
-          if (bb) {
-            const minX = bb.min.x;
-            const spanX = Math.max(1e-4, bb.max.x - bb.min.x);
-            const minZ = bb.min.z;
-            const spanZ = Math.max(1e-4, bb.max.z - bb.min.z);
-            const minY = bb.min.y;
-            const spanY = Math.max(1e-4, bb.max.y - bb.min.y);
-            const uvs = new Float32Array(pos.count * 2);
-            const cols = new Float32Array(pos.count * 3);
-            for (let i = 0; i < pos.count; i += 1) {
-              const px = pos.getX(i);
-              const py = pos.getY(i);
-              const pz = pos.getZ(i);
-              const ny = norm ? Math.abs(norm.getY(i)) : 1.0;
-              const nz = norm ? Math.abs(norm.getZ(i)) : 0.0;
-              const isCardFace = ny > 0.55 || (node === this.shoeCardWedge && nz > 0.45);
-              if (isCardFace) {
-                const u = THREE.MathUtils.clamp((px - minX) / spanX, 0.02, 0.98);
-                const v =
-                  ny > 0.55
-                    ? THREE.MathUtils.clamp((pz - minZ) / spanZ, 0.02, 0.98)
-                    : THREE.MathUtils.clamp((py - minY) / spanY, 0.02, 0.98);
-                uvs[i * 2] = u;
-                uvs[i * 2 + 1] = 1.0 - v;
-                cols[i * 3] = 1.0;
-                cols[i * 3 + 1] = 1.0;
-                cols[i * 3 + 2] = 1.0;
-              } else {
-                // Warm ivory cardstock cut-edges along stack sides (avoid sampling dark navy/black deck-back corner pixels!)
-                uvs[i * 2] = 0.004;
-                uvs[i * 2 + 1] = 0.004;
-                cols[i * 3] = 0.94;
-                cols[i * 3 + 1] = 0.90;
-                cols[i * 3 + 2] = 0.82;
-              }
-            }
-            geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-            geom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-            this.deckBackMat!.vertexColors = true;
-            this.deckBackMat!.needsUpdate = true;
-            // Assign dedicated pure cotton-ivory edge material to edge-only meshes when no card face vertices exist!
-            const hasFaceVerts = cols.some((v, idx) => idx % 3 === 0 && v > 0.99);
-            if (!hasFaceVerts && this.deckEdgeMat) {
-              mesh.material = this.deckEdgeMat;
-              return;
-            }
+    this.deckBackMat.vertexColors = true;
+    this.deckBackMat.needsUpdate = true;
+    if (this.shoeDeckBatchMesh) {
+      this.shoeDeckBatchMesh.material = this.deckBackMat;
+    }
+  }
+
+  private buildDynamicMergedShoeBatch(
+    batchName: string,
+    entries: Array<{ proxy: THREE.Object3D; geom: THREE.BufferGeometry; isCardWedge?: boolean }>,
+    material: THREE.Material,
+    paintCardBackUvs: boolean,
+  ): {
+    mesh: THREE.Mesh;
+    parts: Array<{
+      proxy: THREE.Object3D;
+      basePositions: Float32Array;
+      baseNormals: Float32Array;
+      vertOffset: number;
+      vertCount: number;
+    }>;
+  } | null {
+    const valid = entries.filter((e) => e.geom && e.geom.getAttribute('position'));
+    if (valid.length === 0) return null;
+    let totalVerts = 0;
+    const allIndices: number[] = [];
+    const parts: Array<{
+      proxy: THREE.Object3D;
+      basePositions: Float32Array;
+      baseNormals: Float32Array;
+      vertOffset: number;
+      vertCount: number;
+    }> = [];
+    const mergedPos: number[] = [];
+    const mergedNorm: number[] = [];
+    const mergedUv: number[] = [];
+    const mergedCol: number[] = [];
+
+    for (const entry of valid) {
+      const geom = entry.geom;
+      const posAttr = geom.getAttribute('position') as THREE.BufferAttribute;
+      const normAttr = geom.getAttribute('normal') as THREE.BufferAttribute | undefined;
+      const uvAttr = geom.getAttribute('uv') as THREE.BufferAttribute | undefined;
+      const colAttr = geom.getAttribute('color') as THREE.BufferAttribute | undefined;
+      const vertCount = posAttr.count;
+      const vertOffset = totalVerts;
+      const basePositions = new Float32Array(vertCount * 3);
+      const baseNormals = new Float32Array(vertCount * 3);
+
+      geom.computeBoundingBox();
+      const bb = geom.boundingBox;
+      const minX = bb?.min.x ?? -0.05;
+      const spanX = Math.max(1e-4, (bb?.max.x ?? 0.05) - minX);
+      const minY = bb?.min.y ?? 0;
+      const spanY = Math.max(1e-4, (bb?.max.y ?? 0.05) - minY);
+      const minZ = bb?.min.z ?? -0.05;
+      const spanZ = Math.max(1e-4, (bb?.max.z ?? 0.05) - minZ);
+
+      for (let i = 0; i < vertCount; i += 1) {
+        const px = posAttr.getX(i);
+        const py = posAttr.getY(i);
+        const pz = posAttr.getZ(i);
+        const nx = normAttr ? normAttr.getX(i) : 0;
+        const ny = normAttr ? normAttr.getY(i) : 1;
+        const nz = normAttr ? normAttr.getZ(i) : 0;
+        basePositions[i * 3] = px;
+        basePositions[i * 3 + 1] = py;
+        basePositions[i * 3 + 2] = pz;
+        baseNormals[i * 3] = nx;
+        baseNormals[i * 3 + 1] = ny;
+        baseNormals[i * 3 + 2] = nz;
+        mergedPos.push(px, py, pz);
+        mergedNorm.push(nx, ny, nz);
+
+        if (paintCardBackUvs) {
+          const isCardFace = Math.abs(ny) > 0.55 || (Boolean(entry.isCardWedge) && Math.abs(nz) > 0.45);
+          if (isCardFace) {
+            const u = THREE.MathUtils.clamp((px - minX) / spanX, 0.02, 0.98);
+            const v =
+              Math.abs(ny) > 0.55
+                ? THREE.MathUtils.clamp((pz - minZ) / spanZ, 0.02, 0.98)
+                : THREE.MathUtils.clamp((py - minY) / spanY, 0.02, 0.98);
+            mergedUv.push(u, 1.0 - v);
+            mergedCol.push(1.0, 1.0, 1.0);
+          } else {
+            // Warm ivory cardstock cut-edges along stack sides
+            mergedUv.push(0.004, 0.004);
+            mergedCol.push(0.94, 0.90, 0.82);
+          }
+        } else {
+          mergedUv.push(uvAttr ? uvAttr.getX(i) : 0, uvAttr ? uvAttr.getY(i) : 0);
+          if (colAttr) {
+            mergedCol.push(colAttr.getX(i), colAttr.getY(i), colAttr.getZ(i));
+          } else {
+            mergedCol.push(1.0, 1.0, 1.0);
           }
         }
-        mesh.material = this.deckBackMat!;
-      });
+      }
+
+      const idxAttr = geom.getIndex();
+      if (idxAttr) {
+        for (let k = 0; k < idxAttr.count; k += 1) {
+          allIndices.push(vertOffset + idxAttr.getX(k));
+        }
+      } else {
+        for (let k = 0; k < vertCount; k += 1) {
+          allIndices.push(vertOffset + k);
+        }
+      }
+
+      parts.push({ proxy: entry.proxy, basePositions, baseNormals, vertOffset, vertCount });
+      totalVerts += vertCount;
+    }
+
+    const outGeom = new THREE.BufferGeometry();
+    outGeom.setAttribute('position', new THREE.Float32BufferAttribute(mergedPos, 3));
+    outGeom.setAttribute('normal', new THREE.Float32BufferAttribute(mergedNorm, 3));
+    outGeom.setAttribute('uv', new THREE.Float32BufferAttribute(mergedUv, 2));
+    outGeom.setAttribute('color', new THREE.Float32BufferAttribute(mergedCol, 3));
+    outGeom.setIndex(allIndices);
+
+    const mesh = new THREE.Mesh(outGeom, material);
+    mesh.name = batchName;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    return { mesh, parts };
+  }
+
+  private syncBatchedShoeMeshes(): void {
+    if (!this.shoeGroup) return;
+    this.shoeGroup.updateMatrixWorld(true);
+    this.shoeScratchRootInv.copy(this.shoeGroup.matrixWorld).invert();
+
+    const updateBatch = (
+      mesh: THREE.Mesh | null,
+      parts: Array<{
+        proxy: THREE.Object3D;
+        basePositions: Float32Array;
+        baseNormals: Float32Array;
+        vertOffset: number;
+        vertCount: number;
+      }>,
+    ) => {
+      if (!mesh || parts.length === 0) return;
+      const posAttr = mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const normAttr = mesh.geometry.getAttribute('normal') as THREE.BufferAttribute;
+      const v = this.shoeScratchVec;
+      let anyVisible = false;
+      for (const part of parts) {
+        const visible = part.proxy.visible;
+        if (!visible) {
+          for (let i = 0; i < part.vertCount; i += 1) {
+            posAttr.setXYZ(part.vertOffset + i, 0, -99, 0);
+          }
+          continue;
+        }
+        anyVisible = true;
+        this.shoeScratchMat.multiplyMatrices(this.shoeScratchRootInv, part.proxy.matrixWorld);
+        this.shoeScratchNormMat.getNormalMatrix(this.shoeScratchMat);
+        for (let i = 0; i < part.vertCount; i += 1) {
+          const b = i * 3;
+          v.set(part.basePositions[b], part.basePositions[b + 1], part.basePositions[b + 2]).applyMatrix4(
+            this.shoeScratchMat,
+          );
+          posAttr.setXYZ(part.vertOffset + i, v.x, v.y, v.z);
+          v.set(part.baseNormals[b], part.baseNormals[b + 1], part.baseNormals[b + 2])
+            .applyMatrix3(this.shoeScratchNormMat)
+            .normalize();
+          normAttr.setXYZ(part.vertOffset + i, v.x, v.y, v.z);
+        }
+      }
+      mesh.visible = anyVisible;
+      posAttr.needsUpdate = true;
+      normAttr.needsUpdate = true;
     };
-    retextureStack(this.shoeCardWedge);
-    retextureStack(this.discardStack);
+
+    updateBatch(this.shoeOpaqueBatchMesh, this.shoeOpaqueBatchParts);
+    updateBatch(this.shoeDeckBatchMesh, this.shoeDeckBatchParts);
   }
 
   public isActive(): boolean {
@@ -1186,44 +1477,376 @@ export class PokerBlackjackPropsRig {
     return this.activeChipTosses.length;
   }
 
-  /**
-   * Launches a crisp 380ms ballistic clay-chip toss arc from any 6-Max seat into the center pot
-   * inside the SAME 1-draw-call InstancedClayChips mesh (+0 draw calls!).
-   */
-  public triggerChipToss(fromSeat: PokerSeatKey, amount: number): void {
-    if (this.disposed || this.activeMode === 'inactive' || amount <= 0) return;
-    const seatMap = this.resolveSeatPoseMap();
-    const canon = normalizePokerSeatKey(fromSeat);
-    const pose = seatMap[canon];
-    const origin = pose.betZonePos ?? pose.stackPos ?? pose.handAnchorPos;
-    const spec = TABLE_WORLD_SPECS[this.activeWorldId] ?? TABLE_WORLD_SPECS.park_bench;
-    const [potX, potY, potZRaw] = spec.pokerAnchors.mainPotPos;
-    const potZ = this.puckScale > 1.05 && this.activeMode === 'poker' ? Math.max(potZRaw, 0.145) : potZRaw;
+  public getBlackjackShoeMouthWorldPos(): [number, number, number] {
+    return [
+      BLACKJACK_SHOE_MOUTH_WORLD[0],
+      BLACKJACK_SHOE_MOUTH_WORLD[1],
+      BLACKJACK_SHOE_MOUTH_WORLD[2],
+    ];
+  }
 
-    const cols = decomposeChipsToStacks(amount, 6, 4);
+  public getBlackjackDiscardMouthWorldPos(): [number, number, number] {
+    return [
+      BLACKJACK_DISCARD_MOUTH_WORLD[0],
+      BLACKJACK_DISCARD_MOUTH_WORLD[1],
+      BLACKJACK_DISCARD_MOUTH_WORLD[2],
+    ];
+  }
+
+  public getSouthChipStackWorldPos(): [number, number, number] {
+    return this.resolveSeatStackOrBetPos('south', 'stack');
+  }
+
+  public getActiveChipDragPreview(): ChipDragPreviewState | null {
+    return this.chipDragPreview ? { ...this.chipDragPreview } : null;
+  }
+
+  /**
+   * Direct 3D South chip-stack forward-drag preview: physically slides/grows a live clay chip column
+   * across the felt toward the betting line and ignites a brushed-gold ALL-IN line at >= 88%!
+   */
+  public setChipDragPreview(preview: ChipDragPreviewState | null): void {
+    if (this.disposed) return;
+    if (!preview || !(preview.amountChips > 0) || preview.dragProgress01 <= 0.01) {
+      if (this.chipDragPreview === null) return;
+      this.chipDragPreview = null;
+      this.lastPokerAllInLineSig = '';
+      if (this.activeMode === 'poker') {
+        this.insuranceArcMesh.visible = false;
+      }
+      this.flushActiveChipTosses();
+      return;
+    }
+    this.chipDragPreview = {
+      amountChips: Math.max(1, Math.round(preview.amountChips)),
+      dragProgress01: THREE.MathUtils.clamp(preview.dragProgress01, 0, 1),
+      isAllIn: Boolean(preview.isAllIn || preview.dragProgress01 >= 0.88),
+      handIndex: preview.handIndex,
+    };
+    if (this.activeMode === 'poker') {
+      const qBucket = Math.round(this.chipDragPreview.dragProgress01 * 12);
+      const sig = `allin:${qBucket}:${this.chipDragPreview.isAllIn ? 1 : 0}`;
+      if (sig !== this.lastPokerAllInLineSig) {
+        this.lastPokerAllInLineSig = sig;
+        this.lastBlackjackInlaySignature = '';
+        drawPokerAllInFeltLineCanvas(
+          this.insuranceArcCanvas,
+          this.chipDragPreview.dragProgress01,
+          Boolean(this.chipDragPreview.isAllIn),
+        );
+        this.insuranceArcTex.needsUpdate = true;
+      }
+      const isRusticTable =
+        this.activeWorldId === 'park_bench' || this.activeWorldId === 'kitchen_morning';
+      this.insuranceArcMesh.visible = !isRusticTable;
+    }
+    this.flushActiveChipTosses();
+  }
+
+  private resolveSeatStackOrBetPos(
+    seatKey: PokerSeatKey,
+    preferZone: 'stack' | 'bet',
+  ): [number, number, number] {
+    const seatMap = this.resolveSeatPoseMap();
+    const canon = normalizePokerSeatKey(seatKey);
+    const pose = seatMap[canon];
+    const isPortraitPoker = this.puckScale > 1.05 && this.activeMode === 'poker';
+    if (preferZone === 'stack') {
+      const p: readonly [number, number, number] =
+        this.activeMode === 'blackjack' && canon === 'south'
+          ? this.lastBjSplitCount >= 3
+            ? [-0.315, 0.0026, 0.175]
+            : [-0.275, 0.0026, 0.218]
+          : this.activeMode === 'poker' && canon === 'south'
+            ? [-0.265, 0.0026, 0.178]
+            : (pose.stackPos ?? pose.forearmsPos);
+      const cz =
+        isPortraitPoker && canon === 'north'
+          ? Math.min(p[2], -0.228)
+          : isPortraitPoker && p[2] > 0.04
+            ? Math.max(p[2], 0.155)
+            : p[2];
+      return [p[0], 0.0026, cz];
+    }
+    const p: readonly [number, number, number] =
+      this.activeMode === 'poker' && canon === 'south'
+        ? [0.248, 0.0026, 0.148]
+        : (pose.betZonePos ?? pose.handAnchorPos);
+    const cz =
+      isPortraitPoker && canon === 'north'
+        ? Math.min(p[2], -0.228)
+        : isPortraitPoker && p[2] > 0.04
+          ? Math.max(p[2], 0.148)
+          : p[2];
+    return [p[0], 0.0026, cz];
+  }
+
+  private resolveChipEndpointWorldPos(
+    endpoint: ChipTransferSpec['from'] | ChipTransferSpec['to'],
+    role: 'from' | 'to',
+    style: NonNullable<ChipTransferSpec['style']>,
+  ): [number, number, number] {
+    const spec = TABLE_WORLD_SPECS[this.activeWorldId] ?? TABLE_WORLD_SPECS.park_bench;
+    const isPortrait = this.puckScale > 1.05;
+    if (endpoint === 'main_pot' || endpoint === 'pot') {
+      const [px, py, pzRaw] = spec.pokerAnchors.mainPotPos;
+      // BUG-071d FIX: Center Portrait Main Pot at z = +0.068m (clean felt river between Community Board +0.033m and Hole Cards +0.113m!)
+      const pz = isPortrait && this.activeMode === 'poker' ? Math.max(pzRaw, 0.068) : pzRaw;
+      return [px, py, pz];
+    }
+    if (endpoint === 'dealer_tray' || endpoint === 'house') {
+      return [
+        BLACKJACK_DEALER_TRAY_WORLD[0],
+        BLACKJACK_DEALER_TRAY_WORLD[1],
+        BLACKJACK_DEALER_TRAY_WORLD[2],
+      ];
+    }
+    if (
+      endpoint === 'bj_hand_0' ||
+      endpoint === 'bj_hand_1' ||
+      endpoint === 'bj_hand_2' ||
+      endpoint === 'bj_hand_3'
+    ) {
+      const handIdx = Number(endpoint.slice(-1)) || 0;
+      const count = Math.max(handIdx + 1, Math.min(4, this.lastBjSplitCount || 1));
+      const isPortrait2x2 = isPortrait && count >= 3;
+      const lanes = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(count, isPortrait);
+      const lanePos = lanes[Math.min(handIdx, lanes.length - 1)] ?? [0, 0.0026, 0.14];
+      const [bx, bz] = computeBlackjackBetSpotPos(lanePos, isPortrait2x2);
+      if (style === 'bj_insurance') {
+        return [-0.232, 0.0026, 0.030];
+      }
+      return [bx, 0.0026, bz];
+    }
+    const seatKey = endpoint as PokerSeatKey;
+    if (role === 'from') {
+      const preferZone: 'stack' | 'bet' = style === 'pot_collect' ? 'bet' : 'stack';
+      return this.resolveSeatStackOrBetPos(seatKey, preferZone);
+    }
+    const preferZone: 'stack' | 'bet' = style === 'pot_sweep' ? 'stack' : 'bet';
+    return this.resolveSeatStackOrBetPos(seatKey, preferZone);
+  }
+
+  /**
+   * Launches physical 3D clay-chip trajectories inside the SAME 1-draw-call InstancedClayChips mesh (+0 draw calls!).
+   * Supports all 9 casino styles: bet_slide, all_in_splash, pot_collect, pot_sweep, double_down,
+   * blackjack_payout (1:1 / 3:2), bj_wager, bj_insurance, and bj_loss.
+   */
+  public triggerChipTransfer(spec: ChipTransferSpec, opts?: { isBlackjack3To2?: boolean }): void {
+    if (this.disposed || this.activeMode === 'inactive' || !spec || !(spec.amount > 0)) return;
+    const style: NonNullable<ChipTransferSpec['style']> =
+      spec.style ??
+      (spec.from === 'main_pot' || spec.from === 'pot'
+        ? 'pot_sweep'
+        : spec.from === 'dealer_tray' || spec.from === 'house'
+          ? 'blackjack_payout'
+          : spec.to === 'main_pot' || spec.to === 'pot'
+            ? 'pot_collect'
+            : spec.to === 'dealer_tray' || spec.to === 'house'
+              ? 'bj_loss'
+              : 'bet_slide');
+
+    const fromPos = this.resolveChipEndpointWorldPos(spec.from, 'from', style);
+    const toPos = this.resolveChipEndpointWorldPos(spec.to, 'to', style);
+
+    const sloppiness = THREE.MathUtils.clamp(spec.tellSloppiness01 ?? 0.32, 0, 1);
+    // Snappy Critic-approved 165-290ms casino rhythms (addictive on Hand #1 AND Hand #50, ZERO DMV slow-mo!)
+    const styleCfg: Record<
+      NonNullable<ChipTransferSpec['style']>,
+      {
+        maxChips: number;
+        durationSec: number;
+        staggerSec: number;
+        arcBase: number;
+        arcJitter: number;
+        maxTilt: number;
+        scatterX: number;
+        scatterZ: number;
+        curveBow: number;
+        spinScale: number;
+      }
+    > = {
+      bet_slide: {
+        maxChips: 6,
+        durationSec: 0.165,
+        staggerSec: 0.018,
+        arcBase: 0.008 + sloppiness * 0.012,
+        arcJitter: 0.003 + sloppiness * 0.008,
+        maxTilt: 0.04 + sloppiness * 0.14,
+        scatterX: 0.003 + sloppiness * 0.022,
+        scatterZ: 0.003 + sloppiness * 0.016,
+        curveBow: 0.008,
+        spinScale: 2.4 + sloppiness * 4.2,
+      },
+      bj_wager: {
+        maxChips: 6,
+        durationSec: 0.165,
+        staggerSec: 0.018,
+        arcBase: 0.010,
+        arcJitter: 0.004,
+        maxTilt: 0.06,
+        scatterX: 0.006,
+        scatterZ: 0.006,
+        curveBow: 0.012,
+        spinScale: 3.0,
+      },
+      bj_insurance: {
+        maxChips: 3,
+        durationSec: 0.17,
+        staggerSec: 0.020,
+        arcBase: 0.014,
+        arcJitter: 0.004,
+        maxTilt: 0.08,
+        scatterX: 0.004,
+        scatterZ: 0.004,
+        curveBow: 0.014,
+        spinScale: 3.4,
+      },
+      all_in_splash: {
+        maxChips: 10,
+        durationSec: 0.22,
+        staggerSec: 0.016,
+        arcBase: 0.018 + sloppiness * 0.014,
+        arcJitter: 0.010 + sloppiness * 0.010,
+        maxTilt: 0.18 + sloppiness * 0.10,
+        scatterX: 0.016 + sloppiness * 0.022,
+        scatterZ: 0.014 + sloppiness * 0.016,
+        curveBow: 0.020,
+        spinScale: 6.4 + sloppiness * 2.8,
+      },
+      pot_collect: {
+        maxChips: 8,
+        durationSec: 0.19,
+        staggerSec: 0.016,
+        arcBase: 0.024,
+        arcJitter: 0.009,
+        maxTilt: 0.16,
+        scatterX: 0.014,
+        scatterZ: 0.012,
+        curveBow: 0.016,
+        spinScale: 5.2,
+      },
+      pot_sweep: {
+        maxChips: 14,
+        durationSec: 0.29,
+        staggerSec: 0.016,
+        arcBase: 0.014,
+        arcJitter: 0.007,
+        maxTilt: 0.08,
+        scatterX: 0.016,
+        scatterZ: 0.014,
+        curveBow: 0.052,
+        spinScale: 4.0,
+      },
+      double_down: {
+        maxChips: 8,
+        durationSec: 0.18,
+        staggerSec: 0.018,
+        arcBase: 0.013,
+        arcJitter: 0.005,
+        maxTilt: 0.08,
+        scatterX: 0.008,
+        scatterZ: 0.006,
+        curveBow: 0.016,
+        spinScale: 3.8,
+      },
+      blackjack_payout: {
+        maxChips: opts?.isBlackjack3To2 ? 12 : 10,
+        durationSec: 0.22,
+        staggerSec: 0.018,
+        arcBase: 0.022,
+        arcJitter: 0.009,
+        maxTilt: 0.12,
+        scatterX: 0.012,
+        scatterZ: 0.010,
+        curveBow: 0.028,
+        spinScale: 4.8,
+      },
+      bj_loss: {
+        maxChips: 8,
+        durationSec: 0.185,
+        staggerSec: 0.016,
+        arcBase: 0.011,
+        arcJitter: 0.004,
+        maxTilt: 0.06,
+        scatterX: 0.008,
+        scatterZ: 0.006,
+        curveBow: 0.020,
+        spinScale: 3.2,
+      },
+    };
+
+    const cfg = styleCfg[style];
+    const cols = decomposeChipsToStacks(spec.amount, cfg.maxChips, 6);
+    if (cols.length === 0) return;
+
+    // Perpendicular lateral curve vector so pot sweeps & payouts glide in graceful curved casino ribbons!
+    const dx = toPos[0] - fromPos[0];
+    const dz = toPos[2] - fromPos[2];
+    const dist = Math.max(0.05, Math.hypot(dx, dz));
+    const perpX = -dz / dist;
+    const perpZ = dx / dist;
+    const curveSign = toPos[0] >= fromPos[0] ? 1 : -1;
+
+    // Trim oldest queued tosses if near instanced chip budget so staticChipCount + flying <= 256
+    const maxQueued = Math.max(12, Math.min(54, MAX_CLAY_CHIP_INSTANCES - this.staticChipCount));
+    if (this.activeChipTosses.length + cfg.maxChips > maxQueued) {
+      const overflow = this.activeChipTosses.length + cfg.maxChips - maxQueued;
+      if (overflow > 0) {
+        this.activeChipTosses.splice(0, Math.min(overflow, this.activeChipTosses.length));
+      }
+    }
+
     let seq = 0;
     for (const col of cols) {
-      for (let i = 0; i < col.count && seq < 6; i += 1) {
-        const jx = deterministicJitter(seq * 19 + amount, 3.1) * 0.018;
-        const jz = deterministicJitter(seq * 23 + amount, 5.7) * 0.014;
+      for (let i = 0; i < col.count && seq < cfg.maxChips; i += 1) {
+        const jx = deterministicJitter(seq * 19 + spec.amount, 3.1) * cfg.scatterX;
+        const jz = deterministicJitter(seq * 23 + spec.amount, 5.7) * cfg.scatterZ;
+        const fromJx = deterministicJitter(seq * 13 + spec.amount, 1.9) * 0.008;
+        const fromJz = deterministicJitter(seq * 17 + spec.amount, 4.1) * 0.008;
+        const ribbonLane =
+          style === 'pot_sweep' || style === 'all_in_splash'
+            ? ((seq % 3) - 1) * 0.018
+            : 0;
+        const midX = (fromPos[0] + toPos[0]) * 0.5 + perpX * (cfg.curveBow * curveSign + ribbonLane);
+        const midZ = (fromPos[2] + toPos[2]) * 0.5 + perpZ * (cfg.curveBow * curveSign + ribbonLane);
+        const [clampedToX, clampedToZ] = clampToInnerFeltEllipse(toPos[0] + jx, toPos[2] + jz);
         this.activeChipTosses.push({
-          fromX: origin[0],
-          fromZ: origin[2],
-          toX: potX + jx,
-          toZ: potZ + jz,
-          toY: potY + CHIP_HEIGHT_M * (0.6 + seq * 0.75),
+          fromX: fromPos[0] + fromJx,
+          fromY: fromPos[1] + CHIP_HEIGHT_M * (0.5 + (seq % 4) * 0.65),
+          fromZ: fromPos[2] + fromJz,
+          ctrlX: midX,
+          ctrlZ: midZ,
+          toX: clampedToX,
+          toZ: clampedToZ,
+          toY: toPos[1] + CHIP_HEIGHT_M * (0.6 + (seq % 6) * 0.72),
           denomIndex: col.denomIndex,
           elapsedSec: 0,
-          durationSec: 0.38,
-          delaySec: seq * 0.038,
-          spinSpeed: (seq % 2 === 0 ? 1 : -1) * (5.8 + seq * 0.6),
-          arcHeight: 0.048 + (seq % 3) * 0.012,
+          durationSec: cfg.durationSec,
+          delaySec: seq * cfg.staggerSec,
+          spinSpeed: (seq % 2 === 0 ? 1 : -1) * (cfg.spinScale + (seq % 4) * 0.55),
+          arcHeight: cfg.arcBase + (seq % 3) * (cfg.arcJitter * 0.5),
+          maxTilt: cfg.maxTilt,
           yawEnd: deterministicJitter(seq * 11, 7.3) * Math.PI,
+          style,
         });
         seq += 1;
       }
     }
     this.flushActiveChipTosses();
+  }
+
+  /**
+   * Launches a crisp ballistic clay-chip toss arc from any 6-Max seat into the center pot
+   * inside the SAME 1-draw-call InstancedClayChips mesh (+0 draw calls!).
+   */
+  public triggerChipToss(fromSeat: PokerSeatKey, amount: number): void {
+    this.triggerChipTransfer({
+      from: fromSeat,
+      to: 'main_pot',
+      amount,
+      style: 'pot_collect',
+    });
   }
 
   private flushActiveChipTosses(): void {
@@ -1234,22 +1857,64 @@ export class PokerBlackjackPropsRig {
       const localT = (toss.elapsedSec - toss.delaySec) / Math.max(0.05, toss.durationSec);
       if (localT < 0) continue;
       const t = Math.min(1, localT);
-      // Ease-out cubic horizontal slide + crisp parabolic gravity arc + gentle land settle
-      const ease = 1 - (1 - t) * (1 - t) * (1 - t);
-      const x = toss.fromX + (toss.toX - toss.fromX) * ease;
-      const z = toss.fromZ + (toss.toZ - toss.fromZ) * ease;
+      // Smooth ease-out quadratic Bezier ribbon across the felt + crisp gravity arc + micro settle bounce!
+      const ease =
+        toss.style === 'pot_sweep'
+          ? t < 0.5
+            ? 2 * t * t
+            : 1 - Math.pow(-2 * t + 2, 2) / 2
+          : 1 - (1 - t) * (1 - t) * (1 - t);
+      const inv = 1 - ease;
+      const x = inv * inv * toss.fromX + 2 * inv * ease * toss.ctrlX + ease * ease * toss.toX;
+      const z = inv * inv * toss.fromZ + 2 * inv * ease * toss.ctrlZ + ease * ease * toss.toZ;
+      const baseY = toss.fromY + (toss.toY - toss.fromY) * ease;
       const arc = Math.sin(t * Math.PI) * toss.arcHeight;
-      const y = toss.toY + arc;
-      const tilt = Math.sin(t * Math.PI) * 0.24;
+      const settleBounce =
+        t > 0.84 ? Math.sin(((t - 0.84) / 0.16) * Math.PI) * 0.0028 : 0;
+      const y = baseY + arc + settleBounce;
+      const tilt = Math.sin(t * Math.PI) * toss.maxTilt;
 
       dummy.position.set(x, y, z);
-      dummy.rotation.set(tilt, toss.yawEnd + (1 - ease) * toss.spinSpeed, tilt * 0.6);
+      dummy.rotation.set(tilt, toss.yawEnd + (1 - ease) * toss.spinSpeed, tilt * 0.55);
       dummy.scale.setScalar(1.0);
       dummy.updateMatrix();
       this.chipMesh.setMatrixAt(idx, dummy.matrix);
       this.chipDenomAttr.setX(idx, toss.denomIndex);
       idx += 1;
     }
+
+    // Live Direct 3D South Chip-Stack Drag Preview column sliding forward across the felt toward the betting line!
+    if (this.chipDragPreview && this.activeMode !== 'inactive' && idx < MAX_CLAY_CHIP_INSTANCES) {
+      const dp = this.chipDragPreview;
+      const fromP = this.resolveSeatStackOrBetPos('south', 'stack');
+      const toEndpoint: ChipTransferSpec['to'] =
+        this.activeMode === 'blackjack'
+          ? (`bj_hand_${Math.max(0, Math.min(3, dp.handIndex ?? 0))}` as 'bj_hand_0')
+          : 'south';
+      const toP =
+        this.activeMode === 'blackjack'
+          ? this.resolveChipEndpointWorldPos(toEndpoint, 'to', 'bj_wager')
+          : this.resolveSeatStackOrBetPos('south', 'bet');
+      const easeP = 1 - Math.pow(1 - dp.dragProgress01, 2.2);
+      const curX = THREE.MathUtils.lerp(fromP[0], toP[0], easeP);
+      const curZ = THREE.MathUtils.lerp(fromP[2], toP[2], easeP);
+      const previewCols = decomposeChipsToStacks(dp.amountChips, dp.isAllIn ? 12 : 8, 8).slice(0, 2);
+      previewCols.forEach((col, ci) => {
+        const colOx = previewCols.length > 1 ? (ci - 0.5) * CHIP_RADIUS_M * 2.1 : 0;
+        for (let hi = 0; hi < col.count && idx < MAX_CLAY_CHIP_INSTANCES; hi += 1) {
+          const [cx, cz] = clampToInnerFeltEllipse(curX + colOx, curZ);
+          const lift = dp.isAllIn ? 0.0055 : 0.0032 * dp.dragProgress01;
+          dummy.position.set(cx, 0.0026 + lift + CHIP_HEIGHT_M * (0.5 + hi), cz);
+          dummy.rotation.set(dp.dragProgress01 * 0.05, ci * 0.7 + hi * 0.25, 0);
+          dummy.scale.setScalar(dp.isAllIn ? 1.06 : 1.02);
+          dummy.updateMatrix();
+          this.chipMesh.setMatrixAt(idx, dummy.matrix);
+          this.chipDenomAttr.setX(idx, col.denomIndex);
+          idx += 1;
+        }
+      });
+    }
+
     this.chipMesh.count = idx;
     this.chipMesh.instanceMatrix.needsUpdate = true;
     this.chipDenomAttr.needsUpdate = true;
@@ -1311,13 +1976,18 @@ export class PokerBlackjackPropsRig {
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.castShadow = true;
+          // Grounded via 0-extra-draw V3GroundingContactBatch tabletop contact shadows -> saves 5 shadow draw calls!
+          mesh.castShadow = false;
           mesh.receiveShadow = true;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const m of mats) {
-            const std = m as THREE.MeshStandardMaterial;
+            const std = m as THREE.MeshStandardMaterial & { forceSinglePass?: boolean };
             if (std && mesh.geometry.attributes.color) {
               std.vertexColors = true;
+            }
+            if (std && std.transparent && std.side === THREE.DoubleSide) {
+              // Single-pass smoked acrylic discard tray -> saves 1 double-pass draw call!
+              std.forceSinglePass = true;
             }
           }
         }
@@ -1335,7 +2005,39 @@ export class PokerBlackjackPropsRig {
       discardPivot.position.copy(DISCARD_TABLE_ORIGIN);
       discardPivot.rotation.y = DISCARD_INWARD_YAW_RAD;
 
-      const reparentWithOffset = (name: string, pivot: THREE.Group, pivotOrigin: THREE.Vector3) => {
+      const extractFirstMesh = (rootNode: THREE.Object3D): THREE.Mesh | null => {
+        let found: THREE.Mesh | null = null;
+        rootNode.traverse((o) => {
+          if (!found && (o as THREE.Mesh).isMesh) {
+            found = o as THREE.Mesh;
+          }
+        });
+        return found;
+      };
+
+      const replaceWithProxy = (
+        name: string,
+        pivot: THREE.Group,
+        pivotOrigin: THREE.Vector3,
+      ): { proxy: THREE.Object3D; geom: THREE.BufferGeometry; mat: THREE.Material } | null => {
+        const node = scene.getObjectByName(name);
+        if (!node) return null;
+        const srcMesh = extractFirstMesh(node);
+        const proxy = new THREE.Object3D();
+        proxy.name = name;
+        proxy.position.copy(node.position).sub(pivotOrigin);
+        proxy.rotation.copy(node.rotation);
+        proxy.scale.copy(node.scale);
+        pivot.add(proxy);
+        node.removeFromParent();
+        if (!srcMesh) return null;
+        const geom = srcMesh.geometry.clone();
+        const mat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material;
+        srcMesh.geometry.dispose();
+        return { proxy, geom, mat };
+      };
+
+      const reparentKeepMesh = (name: string, pivot: THREE.Group, pivotOrigin: THREE.Vector3) => {
         const node = scene.getObjectByName(name);
         if (!node) return null;
         node.position.sub(pivotOrigin);
@@ -1343,14 +2045,68 @@ export class PokerBlackjackPropsRig {
         return node;
       };
 
-      reparentWithOffset('shoe_body', shoePivot, SHOE_TABLE_ORIGIN);
-      this.shoeCardWedge = reparentWithOffset('shoe_card_wedge', shoePivot, SHOE_TABLE_ORIGIN);
-      this.cutCardMarker = reparentWithOffset('cut_card_marker', shoePivot, SHOE_TABLE_ORIGIN);
-      reparentWithOffset('discard_tray', discardPivot, DISCARD_TABLE_ORIGIN);
-      this.discardStack = reparentWithOffset('discard_stack', discardPivot, DISCARD_TABLE_ORIGIN);
+      const bodyData = replaceWithProxy('shoe_body', shoePivot, SHOE_TABLE_ORIGIN);
+      const wedgeData = replaceWithProxy('shoe_card_wedge', shoePivot, SHOE_TABLE_ORIGIN);
+      const cutData = replaceWithProxy('cut_card_marker', shoePivot, SHOE_TABLE_ORIGIN);
+      reparentKeepMesh('discard_tray', discardPivot, DISCARD_TABLE_ORIGIN);
+      const discardStackData = replaceWithProxy('discard_stack', discardPivot, DISCARD_TABLE_ORIGIN);
+
+      this.shoeCardWedge = wedgeData?.proxy ?? null;
+      this.cutCardMarker = cutData?.proxy ?? null;
+      this.discardStack = discardStackData?.proxy ?? null;
 
       scene.add(shoePivot);
       scene.add(discardPivot);
+
+      // Draw 1: Merged opaque shoe housing + canary/red cut card (MasterSmoothPBR w/ vertex colors!)
+      const opaqueEntries: Array<{ proxy: THREE.Object3D; geom: THREE.BufferGeometry }> = [];
+      if (bodyData) opaqueEntries.push({ proxy: bodyData.proxy, geom: bodyData.geom });
+      if (cutData) opaqueEntries.push({ proxy: cutData.proxy, geom: cutData.geom });
+      const opaqueMat =
+        bodyData?.mat ??
+        new THREE.MeshStandardMaterial({
+          color: '#FFFFFF',
+          vertexColors: true,
+          roughness: 0.36,
+          metalness: 0.14,
+        });
+      const opaqueBuilt = this.buildDynamicMergedShoeBatch(
+        'BlackjackShoeOpaqueBatch',
+        opaqueEntries,
+        opaqueMat,
+        false,
+      );
+      if (opaqueBuilt) {
+        this.shoeOpaqueBatchMesh = opaqueBuilt.mesh;
+        this.shoeOpaqueBatchParts = opaqueBuilt.parts;
+        scene.add(opaqueBuilt.mesh);
+      }
+      opaqueEntries.forEach((e) => e.geom.dispose());
+
+      // Draw 2: Merged active-deck shoe wedge + growing discard stack (shares live active deckBackMat!)
+      const deckEntries: Array<{ proxy: THREE.Object3D; geom: THREE.BufferGeometry; isCardWedge?: boolean }> = [];
+      if (wedgeData) deckEntries.push({ proxy: wedgeData.proxy, geom: wedgeData.geom, isCardWedge: true });
+      if (discardStackData) deckEntries.push({ proxy: discardStackData.proxy, geom: discardStackData.geom });
+      const deckMat =
+        this.deckBackMat ??
+        new THREE.MeshStandardMaterial({
+          color: '#FFFFFF',
+          vertexColors: true,
+          roughness: 0.48,
+          metalness: 0.04,
+        });
+      const deckBuilt = this.buildDynamicMergedShoeBatch(
+        'BlackjackDeckStacksBatch',
+        deckEntries,
+        deckMat,
+        true,
+      );
+      if (deckBuilt) {
+        this.shoeDeckBatchMesh = deckBuilt.mesh;
+        this.shoeDeckBatchParts = deckBuilt.parts;
+        scene.add(deckBuilt.mesh);
+      }
+      deckEntries.forEach((e) => e.geom.dispose());
 
       this.shoePivot = shoePivot;
       this.shoeGroup = scene;
@@ -1368,6 +2124,7 @@ export class PokerBlackjackPropsRig {
         this.applyBlackjackShoeVisuals(this.lastBlackjackShoeState);
       }
       this.applyDeckBackToShoeStacks();
+      this.syncBatchedShoeMeshes();
     };
 
     if (isNavigatorOffline()) {
@@ -1417,6 +2174,7 @@ export class PokerBlackjackPropsRig {
       this.cutCardMarker.visible = remaining > 0;
       this.cutCardMarker.position.z = this.cutCardFrontZ - cardsBeforeCut * this.shoeWedgeLenM;
     }
+    this.syncBatchedShoeMeshes();
   }
 
   /**
@@ -1443,7 +2201,8 @@ export class PokerBlackjackPropsRig {
     for (let i = 0; i < n; i += 1) {
       const centered = i - (n - 1) * 0.5;
       const x = centered * spacing;
-      const z = 0.140 - Math.abs(centered) * 0.008;
+      // BUG-072 FIX: Shift 1-2 hand Blackjack player cards north to z = 0.098m (>= 2.4cm below Insurance arc AND >= 5.6cm clear above $100 bet circle!)
+      const z = (n <= 2 ? 0.098 : 0.120) - Math.abs(centered) * 0.008;
       out.push([x, 0.0026, z]);
     }
     return out;
@@ -1454,9 +2213,20 @@ export class PokerBlackjackPropsRig {
 
     if (!state || state.mode === 'inactive') {
       this.activeMode = 'inactive';
+      this.lastSyncedMode = 'inactive';
       this.root.visible = false;
       this.staticChipCount = 0;
       this.lastPotAmount = 0;
+      this.lastSeatBetChips = {};
+      this.lastSeatStackChips = {};
+      this.lastAllInSeats.clear();
+      this.lastPotWinnerSeat = null;
+      this.lastBjSplitHands = [];
+      this.lastBjPayoutSeq = null;
+      this.lastBjInsuranceActive = false;
+      this.lastBjSplitCount = 1;
+      this.chipDragPreview = null;
+      this.lastPokerAllInLineSig = '';
       this.activeChipTosses.length = 0;
       this.chipMesh.count = 0;
       this.chipMesh.instanceMatrix.needsUpdate = true;
@@ -1470,8 +2240,12 @@ export class PokerBlackjackPropsRig {
       return;
     }
 
+    const prevMode = this.lastSyncedMode;
     this.activeMode = state.mode;
     this.root.visible = true;
+    if (state.mode === 'blackjack') {
+      this.lastBjSplitCount = Math.max(1, Math.min(4, state.blackjackSplitHands?.length || 1));
+    }
 
     if (state.mode === 'blackjack') {
       this.ensureBlackjackShoeLoaded();
@@ -1479,14 +2253,26 @@ export class PokerBlackjackPropsRig {
       if (state.blackjackShoe) {
         this.applyBlackjackShoeVisuals(state.blackjackShoe);
       }
-      // Permanent Monte Carlo Blackjack felt inlay (INSURANCE PAYS 2 TO 1 + twin gold betting circles + active-hand highlight!)
+      // Permanent Monte Carlo Blackjack felt inlay (INSURANCE PAYS 2 TO 1 + dynamic 1..4 gold betting circles + brushed-brass 21+3 diamond on single hand!)
+      const splitCount = Math.max(1, Math.min(4, state.blackjackSplitHands?.length || 1));
+      const isPortraitInlay = this.puckScale > 1.05;
+      const insGlow = Boolean(state.blackjackInsuranceActive);
       const activeIdx =
         state.blackjackSplitHands?.find((h) => h.isActive)?.handIndex ??
         (state.blackjackSplitHands ? state.blackjackSplitHands.findIndex((h) => h.isActive) : -1);
       const resolvedActive = activeIdx >= 0 ? activeIdx : null;
-      if (resolvedActive !== this.lastActiveBlackjackHandIdx) {
+      const inlaySig = `${resolvedActive ?? 'none'}:${splitCount}:${isPortraitInlay ? 'P' : 'L'}:${insGlow ? 'I1' : 'I0'}`;
+      if (resolvedActive !== this.lastActiveBlackjackHandIdx || inlaySig !== this.lastBlackjackInlaySignature) {
         this.lastActiveBlackjackHandIdx = resolvedActive;
-        drawBlackjackFeltInlayCanvas(this.insuranceArcCanvas, resolvedActive);
+        this.lastBlackjackInlaySignature = inlaySig;
+        this.lastPokerAllInLineSig = '';
+        drawBlackjackFeltInlayCanvas(
+          this.insuranceArcCanvas,
+          resolvedActive,
+          splitCount,
+          isPortraitInlay,
+          insGlow,
+        );
         this.insuranceArcTex.needsUpdate = true;
       }
       const isRusticTable =
@@ -1494,7 +2280,34 @@ export class PokerBlackjackPropsRig {
       this.insuranceArcMesh.visible = !isRusticTable;
     } else {
       this.dealerPeekingActive = false;
-      this.insuranceArcMesh.visible = false;
+      if (state.chipDragPreview !== undefined) {
+        this.chipDragPreview =
+          state.chipDragPreview && state.chipDragPreview.dragProgress01 > 0.01
+            ? { ...state.chipDragPreview }
+            : null;
+      }
+      const isRusticTable =
+        this.activeWorldId === 'park_bench' || this.activeWorldId === 'kitchen_morning';
+      if (this.chipDragPreview && !isRusticTable) {
+        const qBucket = Math.round(this.chipDragPreview.dragProgress01 * 12);
+        const allInFlag = Boolean(
+          this.chipDragPreview.isAllIn || this.chipDragPreview.dragProgress01 >= 0.88,
+        );
+        const sig = `allin:${qBucket}:${allInFlag ? 1 : 0}`;
+        if (sig !== this.lastPokerAllInLineSig) {
+          this.lastPokerAllInLineSig = sig;
+          this.lastBlackjackInlaySignature = '';
+          drawPokerAllInFeltLineCanvas(
+            this.insuranceArcCanvas,
+            this.chipDragPreview.dragProgress01,
+            allInFlag,
+          );
+          this.insuranceArcTex.needsUpdate = true;
+        }
+        this.insuranceArcMesh.visible = true;
+      } else {
+        this.insuranceArcMesh.visible = false;
+      }
       if (this.shoeGroup) this.shoeGroup.visible = false;
     }
 
@@ -1516,13 +2329,19 @@ export class PokerBlackjackPropsRig {
       const canonicalSeat = normalizePokerSeatKey(seatKey);
       const pose = seatMap[canonicalSeat];
       const basePos = pose.dealerPuckPos ?? pose.betZonePos ?? pose.handAnchorPos;
-      // On narrow mobile portrait, nudge North SB/D puck cleanly north of enlarged 1.44x Flop cards (0px card overlap!)
-      const portraitNorthShiftX = this.puckScale > 1.05 && canonicalSeat === 'north' ? -0.055 : 0;
-      const portraitNorthShiftZ = this.puckScale > 1.05 && canonicalSeat === 'north' ? -0.098 : 0;
-      const [clampedPx, clampedPz] = clampToInnerFeltEllipse(
-        basePos[0] + offsetX + portraitNorthShiftX,
-        basePos[2] + offsetZ + portraitNorthShiftZ,
-      );
+      // On narrow mobile portrait, nudge North & Side pucks cleanly outside the enlarged 5-card Community Board (0px card overlap!)
+      const isPortraitPuck = this.puckScale > 1.05;
+      const portraitNorthShiftX = isPortraitPuck && canonicalSeat === 'north' ? -0.055 : 0;
+      const portraitNorthShiftZ = isPortraitPuck && canonicalSeat === 'north' ? -0.128 : 0;
+      let rawPx = basePos[0] + offsetX + portraitNorthShiftX;
+      let rawPz = basePos[2] + offsetZ + portraitNorthShiftZ;
+      if (isPortraitPuck && canonicalSeat === 'south') {
+        rawPx = Math.min(rawPx, 0.195);
+        rawPz = Math.max(rawPz, 0.165);
+      } else if (isPortraitPuck && Math.abs(rawPx) <= 0.42 && rawPz > -0.165 && rawPz < 0.135) {
+        rawPz = rawPz < -0.04 ? -0.185 : 0.148;
+      }
+      const [clampedPx, clampedPz] = clampToInnerFeltEllipse(rawPx, rawPz);
       puck.targetPos.set(clampedPx, 0.003 + 0.0028, clampedPz);
       if (!puck.initialized) {
         puck.curPos.copy(puck.targetPos);
@@ -1553,9 +2372,11 @@ export class PokerBlackjackPropsRig {
       maxChips: number,
       seedSalt: number,
       colSpacing = CHIP_RADIUS_M * 2.18,
+      maxColumns = 5,
     ) => {
-      const cols = decomposeChipsToStacks(amount, maxChips, 12);
-      if (cols.length === 0) return;
+      const rawCols = decomposeChipsToStacks(amount, maxChips, 12);
+      if (rawCols.length === 0) return;
+      const cols = rawCols.slice(0, Math.max(1, maxColumns));
       const nCols = cols.length;
       for (let ci = 0; ci < nCols && chipIdx < MAX_CLAY_CHIP_INSTANCES; ci += 1) {
         const col = cols[ci];
@@ -1589,11 +2410,11 @@ export class PokerBlackjackPropsRig {
       }
     };
 
-    // 2a. Main Pot & Side Pots at center felt (pushed safely SOUTH on mobile portrait so chips NEVER touch Flop borders!)
+    // 2a. Main Pot & Side Pots at center felt (z = +0.068m on Portrait -> clean felt river between Flop +0.033m and Hole Cards +0.113m!)
     const isPortraitPoker = this.puckScale > 1.05 && state.mode === 'poker';
     if (state.pokerPotChips && state.pokerPotChips > 0) {
       const [px, py, pz] = anchors.mainPotPos;
-      emitChipCluster(px, py, isPortraitPoker ? Math.max(pz, 0.145) : pz, state.pokerPotChips, 24, 101);
+      emitChipCluster(px, py, isPortraitPoker ? Math.max(pz, 0.068) : pz, state.pokerPotChips, 24, 101);
     }
     if (state.pokerSidePots && state.pokerSidePots.length > 0) {
       state.pokerSidePots.forEach((potAmt, idx) => {
@@ -1601,13 +2422,17 @@ export class PokerBlackjackPropsRig {
         const pos = anchors.sidePotPositions[idx % anchors.sidePotPositions.length] ?? [
           (idx % 2 === 0 ? -1 : 1) * 0.14,
           0.0026,
-          0.082,
+          0.068,
         ];
-        emitChipCluster(pos[0], pos[1], isPortraitPoker ? Math.max(pos[2], 0.145) : pos[2], potAmt, 14, 210 + idx * 37);
+        emitChipCluster(pos[0], pos[1], isPortraitPoker ? Math.max(pos[2], 0.068) : pos[2], potAmt, 14, 210 + idx * 37);
       });
     }
 
     // 2b. Per-seat Chip Stacks & Active Street Bet Splashes across all 6 seats
+    //     Growing High-Roller South Chip Fortress: upgrades denomination & tower height at $1k / $2.5k / $5k+
+    //     while STRICTLY capping Mobile Portrait to <= 2 tidy iconic columns (0px Community Card or puck occlusion!)
+    const isPortraitViewport = this.puckScale > 1.05;
+    const bjSplitCount = state.mode === 'blackjack' ? (state.blackjackSplitHands?.length ?? 1) : 0;
     const seatEntries = Object.entries(state.seatStackChips ?? {}) as Array<[PokerSeatKey, number | undefined]>;
     seatEntries.forEach(([seatKey, stackAmt], idx) => {
       if (!stackAmt || stackAmt <= 0) return;
@@ -1615,19 +2440,61 @@ export class PokerBlackjackPropsRig {
       const pose = seatMap[canon];
       const p =
         state.mode === 'blackjack' && canon === 'south'
-          ? ([-0.258, 0.0026, 0.228] as const)
-          : (pose.stackPos ?? pose.forearmsPos);
+          ? (bjSplitCount >= 3 ? ([-0.315, 0.0026, 0.175] as const) : ([-0.275, 0.0026, 0.218] as const))
+          : state.mode === 'poker' && canon === 'south'
+            ? ([-0.265, 0.0026, 0.178] as const)
+            : (pose.stackPos ?? pose.forearmsPos);
       const cz = isPortraitPoker && canon === 'north' ? Math.min(p[2], -0.228) : isPortraitPoker && p[2] > 0.04 ? Math.max(p[2], 0.155) : p[2];
-      emitChipCluster(p[0], 0.0026, cz, stackAmt, 16, 400 + idx * 53);
+      if (canon === 'south') {
+        const isWhale = stackAmt >= 5000;
+        const isVip = stackAmt >= 2500;
+        const isHighRoller = stackAmt >= 1000;
+        const maxSouthCols = isPortraitViewport ? 2 : isWhale ? 4 : isVip ? 3 : isHighRoller ? 3 : 2;
+        const maxSouthChips = isPortraitViewport
+          ? isWhale
+            ? 20
+            : isHighRoller
+              ? 18
+              : 14
+          : isWhale
+            ? 32
+            : isVip
+              ? 26
+              : isHighRoller
+                ? 22
+                : 16;
+        emitChipCluster(p[0], 0.0026, cz, stackAmt, maxSouthChips, 400 + idx * 53, CHIP_RADIUS_M * 2.12, maxSouthCols);
+      } else {
+        const maxRivalCols = isPortraitViewport ? 2 : 3;
+        emitChipCluster(p[0], 0.0026, cz, stackAmt, 14, 400 + idx * 53, CHIP_RADIUS_M * 2.14, maxRivalCols);
+      }
     });
 
+    const hasActiveBjSplitWagers = Boolean(
+      state.mode === 'blackjack' &&
+        state.blackjackSplitHands &&
+        state.blackjackSplitHands.some((h) => (h.betChips ?? 0) > 0),
+    );
     const betEntries = Object.entries(state.seatBetChips ?? {}) as Array<[PokerSeatKey, number | undefined]>;
     betEntries.forEach(([seatKey, betAmt], idx) => {
       if (!betAmt || betAmt <= 0) return;
       const canon = normalizePokerSeatKey(seatKey);
+      // BUG-079 FIX: In Solo/Multi Blackjack, NEVER drop a stray right-side chip from seatBetChips.south!
+      // When splitHands already render the wager, skip; during pre-deal betting, lock South's wager DEAD-CENTER inside the gold betting circle!
+      if (state.mode === 'blackjack' && canon === 'south') {
+        if (hasActiveBjSplitWagers) return;
+        const lane0 = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(1, isPortraitViewport)[0] ?? [0, 0.0026, 0.098];
+        const [bx, bz] = computeBlackjackBetSpotPos(lane0, false);
+        emitChipCluster(bx, 0.0026, bz, betAmt, 10, 700 + idx * 41);
+        return;
+      }
       const pose = seatMap[canon];
-      const p = pose.betZonePos ?? pose.handAnchorPos;
-      const cz = isPortraitPoker && canon === 'north' ? Math.min(p[2], -0.228) : isPortraitPoker && p[2] > 0.04 ? Math.max(p[2], 0.155) : p[2];
+      // Keep South active bet stack strictly outboard of South's 2 Hole Cards (x in [-0.16..+0.16]) — ZERO chips clipping Hole Cards!
+      const p =
+        state.mode === 'poker' && canon === 'south'
+          ? ([0.248, 0.0026, 0.148] as const)
+          : (pose.betZonePos ?? pose.handAnchorPos);
+      const cz = isPortraitPoker && canon === 'north' ? Math.min(p[2], -0.228) : isPortraitPoker && p[2] > 0.04 ? Math.max(p[2], 0.148) : p[2];
       emitChipCluster(p[0], 0.0026, cz, betAmt, 10, 700 + idx * 41);
     });
 
@@ -1642,10 +2509,8 @@ export class PokerBlackjackPropsRig {
       state.blackjackSplitHands.forEach((hand, idx) => {
         if (!hand.betChips || hand.betChips <= 0) return;
         const lanePos = lanePositions[Math.min(idx, lanePositions.length - 1)];
-        const betX = isPortrait2x2
-          ? lanePos[0] + (lanePos[0] < 0 ? -0.118 : 0.118)
-          : lanePos[0];
-        const betZ = isPortrait2x2 ? lanePos[2] + 0.024 : lanePos[2] + 0.152;
+        // Share exact clamped coordinates with drawBlackjackFeltInlayCanvas() -> 0.0mm dead-center chip-to-circle lock!
+        const [betX, betZ] = computeBlackjackBetSpotPos(lanePos, isPortrait2x2);
         const isDoubled = Boolean(hand.doubleDownCardId);
         if (isDoubled && hand.betChips >= 2 && hand.betChips % 2 === 0) {
           // Twin matched-denomination chip stacks for authentic casino Double-Down presentation!
@@ -1664,27 +2529,216 @@ export class PokerBlackjackPropsRig {
           emitChipCluster(betX, 0.0026, betZ, hand.betChips, 10, 950 + idx * 29);
         }
       });
-      // When Insurance is open, place a crisp 2-chip Insurance side-bet on the left horn of the gold INSURANCE PAYS 2 TO 1 arc (0px letter overlap!)
+      // When Insurance is open, place a crisp 2-chip Insurance side-bet on the left horn of the gold INSURANCE PAYS 2 TO 1 arc (0px letter/card overlap!)
       if (state.blackjackInsuranceActive) {
-        emitChipCluster(-0.214, 0.0026, 0.042, 50, 2, 1210);
+        emitChipCluster(-0.232, 0.0026, 0.030, 50, 2, 1210);
       }
     }
 
     this.staticChipCount = chipIdx;
     const nextPot = state.pokerPotChips ?? 0;
-    if (state.mode === 'poker' && nextPot > this.lastPotAmount && this.lastPotAmount > 0) {
-      const activeBetSeat =
-        betEntries.find(([, amt]) => (amt ?? 0) > 0)?.[0] ?? state.dealerSeat ?? 'south';
-      this.triggerChipToss(activeBetSeat, nextPot - this.lastPotAmount);
-    } else {
+
+    // Normalize seat maps for clean same-mode state diffing (NEVER fires spurious animations on initial cold mount!)
+    const nextBetMap: Partial<Record<SeatCompass6Max, number>> = {};
+    for (const [seatKey, amt] of betEntries) {
+      if (amt && amt > 0) {
+        nextBetMap[normalizePokerSeatKey(seatKey)] = amt;
+      }
+    }
+    const nextStackMap: Partial<Record<SeatCompass6Max, number>> = {};
+    for (const [seatKey, amt] of seatEntries) {
+      if (amt && amt > 0) {
+        nextStackMap[normalizePokerSeatKey(seatKey)] = amt;
+      }
+    }
+    const nextAllInSet = new Set<SeatCompass6Max>(
+      (state.pokerAllInSeats ?? []).map((s) => normalizePokerSeatKey(s)),
+    );
+    const nextPotWinner: SeatCompass6Max | null = state.potWinnerSeat
+      ? normalizePokerSeatKey(state.potWinnerSeat)
+      : null;
+
+    let launchedTransfer = false;
+    if (prevMode === state.mode) {
+      if (state.mode === 'poker') {
+        // 1. All-In cascading 12-chip shove!
+        const justWentAllIn = new Set<SeatCompass6Max>();
+        for (const seat of nextAllInSet) {
+          if (!this.lastAllInSeats.has(seat)) {
+            justWentAllIn.add(seat);
+            const betDelta = Math.max(0, (nextBetMap[seat] ?? 0) - (this.lastSeatBetChips[seat] ?? 0));
+            const stackDrop = Math.max(0, (this.lastSeatStackChips[seat] ?? 0) - (nextStackMap[seat] ?? 0));
+            const shoveAmt = Math.max(betDelta, stackDrop, nextBetMap[seat] ?? 0, 250);
+            this.triggerChipTransfer({ from: seat, to: seat, amount: shoveAmt, style: 'all_in_splash' });
+            launchedTransfer = true;
+          }
+        }
+        // 2. Per-seat bet slides from stack -> bet zone!
+        for (const [seat, nextAmt] of Object.entries(nextBetMap) as Array<[SeatCompass6Max, number]>) {
+          if (justWentAllIn.has(seat)) continue;
+          const prevAmt = this.lastSeatBetChips[seat] ?? 0;
+          if (nextAmt > prevAmt) {
+            this.triggerChipTransfer({
+              from: seat,
+              to: seat,
+              amount: nextAmt - prevAmt,
+              style: 'bet_slide',
+            });
+            launchedTransfer = true;
+          }
+        }
+        // 3. Street-end pot collection from bets -> main pot!
+        if (nextPot > this.lastPotAmount && this.lastPotAmount > 0) {
+          const sweptSeats: Array<[SeatCompass6Max, number]> = [];
+          for (const [seat, prevAmt] of Object.entries(this.lastSeatBetChips) as Array<[SeatCompass6Max, number]>) {
+            const nextAmt = nextBetMap[seat] ?? 0;
+            if (prevAmt > 0 && nextAmt < prevAmt) {
+              sweptSeats.push([seat, prevAmt - nextAmt]);
+            }
+          }
+          if (sweptSeats.length > 0) {
+            for (const [seat, amt] of sweptSeats) {
+              this.triggerChipTransfer({ from: seat, to: 'main_pot', amount: amt, style: 'pot_collect' });
+            }
+          } else {
+            const activeBetSeat =
+              betEntries.find(([, amt]) => (amt ?? 0) > 0)?.[0] ?? state.dealerSeat ?? 'south';
+            this.triggerChipTransfer({
+              from: activeBetSeat,
+              to: 'main_pot',
+              amount: nextPot - this.lastPotAmount,
+              style: 'pot_collect',
+            });
+          }
+          launchedTransfer = true;
+        }
+        // 4. Showdown curved 3D clay pot sweep from main pot -> winner stack!
+        if (nextPotWinner && nextPotWinner !== this.lastPotWinnerSeat && (this.lastPotAmount > 0 || nextPot > 0)) {
+          this.triggerChipTransfer({
+            from: 'main_pot',
+            to: nextPotWinner,
+            amount: Math.max(this.lastPotAmount, nextPot, 100),
+            style: 'pot_sweep',
+          });
+          launchedTransfer = true;
+        } else if (!nextPotWinner && this.lastPotAmount > 0 && nextPot === 0) {
+          // Automatic fallback: detect single winning seat whose stack jumped by >= 50% of previous pot!
+          let bestWinner: SeatCompass6Max | null = null;
+          let bestGain = 0;
+          for (const [seat, nextStack] of Object.entries(nextStackMap) as Array<[SeatCompass6Max, number]>) {
+            const gain = nextStack - (this.lastSeatStackChips[seat] ?? 0);
+            if (gain >= this.lastPotAmount * 0.45 && gain > bestGain) {
+              bestGain = gain;
+              bestWinner = seat;
+            }
+          }
+          if (bestWinner) {
+            this.triggerChipTransfer({
+              from: 'main_pot',
+              to: bestWinner,
+              amount: this.lastPotAmount,
+              style: 'pot_sweep',
+            });
+            launchedTransfer = true;
+          }
+        }
+      } else if (state.mode === 'blackjack') {
+        const hands = state.blackjackSplitHands ?? [];
+        // 1. Explicit monotonic Blackjack Dealer-to-Player payout or House loss rake (supports both Graphics & Gameplay schemas 1:1!)
+        if (
+          state.blackjackPayoutEvent &&
+          state.blackjackPayoutEvent.seq !== this.lastBjPayoutSeq
+        ) {
+          const ev = state.blackjackPayoutEvent;
+          const resolvedAmt = Math.abs(ev.amount ?? ev.netChips ?? 0);
+          const handKey = `bj_hand_${Math.max(0, Math.min(3, Math.round(ev.handIndex ?? 0)))}` as
+            | 'bj_hand_0'
+            | 'bj_hand_1'
+            | 'bj_hand_2'
+            | 'bj_hand_3';
+          if (ev.ratio === 'loss' || (ev.netChips !== undefined && ev.netChips < 0)) {
+            this.triggerChipTransfer({
+              from: handKey,
+              to: 'dealer_tray',
+              amount: Math.max(10, resolvedAmt || 25),
+              style: 'bj_loss',
+            });
+            launchedTransfer = true;
+          } else if (ev.ratio !== 'push' && resolvedAmt > 0) {
+            this.triggerChipTransfer(
+              {
+                from: 'dealer_tray',
+                to: handKey,
+                amount: resolvedAmt,
+                style: 'blackjack_payout',
+              },
+              { isBlackjack3To2: Boolean(ev.isBlackjack3To2 || ev.ratio === '3:2') },
+            );
+            launchedTransfer = true;
+          }
+        }
+        // 2. Per-hand Double-Down matched twin-chip slide & fresh wager slide!
+        hands.forEach((hand, idx) => {
+          const prev = this.lastBjSplitHands[idx];
+          const handKey = `bj_hand_${Math.max(0, Math.min(3, hand.handIndex ?? idx))}` as
+            | 'bj_hand_0'
+            | 'bj_hand_1'
+            | 'bj_hand_2'
+            | 'bj_hand_3';
+          const newlyDoubled = Boolean(hand.doubleDownCardId) && !prev?.doubleDownCardId;
+          const prevBet = prev?.betChips ?? 0;
+          if (newlyDoubled || (prevBet > 0 && hand.betChips >= prevBet * 1.85)) {
+            this.triggerChipTransfer({
+              from: 'south',
+              to: handKey,
+              amount: Math.max(10, hand.betChips - prevBet || Math.floor(hand.betChips * 0.5)),
+              style: 'double_down',
+            });
+            launchedTransfer = true;
+          } else if (hand.betChips > prevBet && hand.betChips > 0) {
+            this.triggerChipTransfer({
+              from: 'south',
+              to: handKey,
+              amount: hand.betChips - prevBet,
+              style: 'bj_wager',
+            });
+            launchedTransfer = true;
+          }
+        });
+        // 3. Insurance side-bet slide onto left horn of the gold INSURANCE PAYS 2 TO 1 arc!
+        if (state.blackjackInsuranceActive && !this.lastBjInsuranceActive) {
+          this.triggerChipTransfer({
+            from: 'south',
+            to: 'bj_hand_0',
+            amount: 50,
+            style: 'bj_insurance',
+          });
+          launchedTransfer = true;
+        }
+      }
+    }
+
+    if (!launchedTransfer) {
       this.chipMesh.count = chipIdx;
       this.chipMesh.instanceMatrix.needsUpdate = true;
       this.chipDenomAttr.needsUpdate = true;
-      if (this.activeChipTosses.length > 0) {
+      if (this.activeChipTosses.length > 0 || this.chipDragPreview !== null) {
         this.flushActiveChipTosses();
       }
     }
+
+    this.lastSyncedMode = state.mode;
     this.lastPotAmount = nextPot;
+    this.lastSeatBetChips = nextBetMap;
+    this.lastSeatStackChips = nextStackMap;
+    this.lastAllInSeats = nextAllInSet;
+    this.lastPotWinnerSeat = nextPotWinner;
+    this.lastBjSplitHands = (state.blackjackSplitHands ?? []).map((h) => ({
+      betChips: h.betChips,
+      doubleDownCardId: h.doubleDownCardId,
+    }));
+    this.lastBjPayoutSeq = state.blackjackPayoutEvent?.seq ?? this.lastBjPayoutSeq;
+    this.lastBjInsuranceActive = Boolean(state.blackjackInsuranceActive);
   }
 
   public update(elapsedSec: number, deltaSec: number): void {
@@ -1717,8 +2771,12 @@ export class PokerBlackjackPropsRig {
 
     if (this.shoeGroup && this.shoeGroup.visible && this.shoePivot) {
       // Subtle tactile dealer-peek angle tremor on dealing shoe when checking hole card
-      this.shoePivot.rotation.y =
+      const nextYaw =
         SHOE_INWARD_YAW_RAD + (this.dealerPeekingActive ? Math.sin(elapsedSec * 5.2) * 0.014 : 0);
+      if (Math.abs(nextYaw - this.shoePivot.rotation.y) > 1e-5) {
+        this.shoePivot.rotation.y = nextYaw;
+        this.syncBatchedShoeMeshes();
+      }
     }
   }
 
@@ -1755,6 +2813,10 @@ export class PokerBlackjackPropsRig {
       this.shoeGroup.removeFromParent();
       this.shoeGroup = null;
       this.shoePivot = null;
+      this.shoeOpaqueBatchMesh = null;
+      this.shoeOpaqueBatchParts = [];
+      this.shoeDeckBatchMesh = null;
+      this.shoeDeckBatchParts = [];
     }
     this.root.removeFromParent();
   }

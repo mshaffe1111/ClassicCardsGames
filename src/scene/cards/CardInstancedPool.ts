@@ -12,15 +12,40 @@ import type {
   WarChoreographyState,
 } from '../../games/adapter';
 import { CardAtlasComposer, getCardBackUvRect, getCardUvRect } from './CardAtlasComposer';
-import type {
-  FeltGhostSlipSpec,
-  PokerBlackjackVisualState,
-  RivalThinkingPhase,
-  XRayTableSnapshot,
+import {
+  normalizePokerSeatKey,
+  type FeltGhostSlipSpec,
+  type PokerBlackjackVisualState,
+  type PokerSeatKey,
+  type RivalThinkingPhase,
+  type XRayTableSnapshot,
 } from '../DirectorVisualContract';
 import { withAssetVersion } from '../assetVersion';
-import { PokerBlackjackPropsRig } from '../props/PokerBlackjackPropsRig';
+import {
+  BLACKJACK_DISCARD_MOUTH_WORLD,
+  BLACKJACK_SHOE_MOUTH_WORLD,
+  BLACKJACK_SHOE_YAW_RAD,
+  PokerBlackjackPropsRig,
+} from '../props/PokerBlackjackPropsRig';
 import { DEFAULT_POKER_ANCHORS, TABLE_COMPARTMENT_BOUNDS } from '../tables/TableRegistry';
+
+const HOLDEM_DEALER_ORIGIN = new THREE.Vector3(0.0, 0.036, -0.26);
+const HOLDEM_MUCK_ORIGIN = new THREE.Vector3(-0.28, 0.004, -0.17);
+const RIVAL_SHOWDOWN_FELT_SLOTS: Record<
+  'west_near' | 'west_far' | 'north' | 'east_far' | 'east_near',
+  { x: number; z: number; yaw: number }
+> = {
+  west_near: { x: -0.34, z: 0.095, yaw: 0.24 },
+  west_far: { x: -0.275, z: -0.212, yaw: 0.16 },
+  north: { x: 0.0, z: -0.234, yaw: 0.0 },
+  east_far: { x: 0.275, z: -0.212, yaw: -0.16 },
+  east_near: { x: 0.34, z: 0.095, yaw: -0.24 },
+};
+const NON_WINNER_DIM_TINT: [number, number, number] = [0.54, 0.54, 0.58];
+const LIVE_BEST_UNUSED_DIM_TINT: [number, number, number] = [0.88, 0.88, 0.90];
+const INACTIVE_SPLIT_DIM_TINT: [number, number, number] = [0.76, 0.76, 0.80];
+const RABBIT_HUNT_TINT: [number, number, number] = [0.84, 0.91, 1.08];
+const RABBIT_HUNT_GLOW: [number, number, number] = [0.08, 0.16, 0.28];
 
 export const CARD_WIDTH_M = 0.116;
 export const CARD_HEIGHT_M = 0.162;
@@ -255,14 +280,14 @@ function attachCardInstancedShader(
            float cornerSignZN = sqSignedN < 0.0 ? -1.0 : 1.0;
            float liftSignYN = isFaceDownN > 0.5 ? -1.0 : 1.0;
            vec2 hDirN = normalize(vec2(cornerSignXN * 0.76, cornerSignZN * 0.65));
-           float hingeOffsetN = isPlayerFaceDownPeekN > 0.5 ? 0.044 : 0.024;
+           float hingeOffsetN = isPlayerFaceDownPeekN > 0.5 ? 0.031 : 0.024;
            float sRawN = max(0.0, dot(position.xz, hDirN) - hingeOffsetN);
            if (sRawN > 0.0001) {
              float thetaN = 0.0;
              if (isPlayerFaceDownPeekN > 0.5) {
-               // Exact derivative match to begin_vertex linear arc curl over [0, bendLenN]
-               float targetAngN = sqAmtN * 2.12;
-               float bendLenN = 0.026;
+               // Exact derivative match to begin_vertex linear arc curl over [0, bendLenN] (2.38 rad = 136 deg reveals 100% of Jumbo rank+suit on ALL 10 decks!)
+               float targetAngN = sqAmtN * 2.38;
+               float bendLenN = 0.028;
                thetaN = min(sRawN, bendLenN) * (targetAngN / bendLenN);
              } else {
                float maxAngleN = sqAmtN * (isFaceDownN > 0.5 ? 0.96 : 1.18);
@@ -312,17 +337,17 @@ function attachCardInstancedShader(
            float cornerSignZ = sqSigned < 0.0 ? -1.0 : 1.0;
            float liftSignY = isFaceDown > 0.5 ? -1.0 : 1.0;
            vec2 hDir = normalize(vec2(cornerSignX * 0.76, cornerSignZ * 0.65));
-           float hingeOffset = isPlayerFaceDownPeek > 0.5 ? 0.044 : 0.024;
+           float hingeOffset = isPlayerFaceDownPeek > 0.5 ? 0.031 : 0.024;
            float sRaw = max(0.0, dot(transformed.xz, hDir) - hingeOffset);
            if (sRaw > 0.0001) {
              float theta = 0.0;
              float curledS = 0.0;
              float liftY = 0.0;
              if (isPlayerFaceDownPeek > 0.5) {
-               // True ~24% corner peel on subdivided 0.116m x 0.162m card: keeps ~84% rectangular card flat on felt
-               // while curling ONLY the corner smoothly up to ~120 deg so full Jumbo K + suit pip read effortlessly!
-               float targetAng = sqAmt * 2.12;
-               float bendLen = 0.026;
+               // Deep ~30% corner peel on subdivided 0.116m x 0.162m card: keeps ~76% card flat on felt while curling
+               // smoothly up to 136 deg so 100% of Jumbo rank + suit pip read effortlessly on ALL 10 2-corner & 4-corner decks!
+               float targetAng = sqAmt * 2.38;
+               float bendLen = 0.028;
                float sBend = min(sRaw, bendLen);
                float sPast = max(0.0, sRaw - bendLen);
                float curvature = max(0.001, targetAng / bendLen);
@@ -473,12 +498,12 @@ function attachCardInstancedShader(
              // Keep flat face-up discard/meld cards crisp & luminous off dark wood and emerald baize
              float flatFace = smoothstep(0.76, 0.96, vCardWorldNormal.y);
              diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.97, 0.95), flatFace);
-             // Crisp sunlit lift on a peeled-up face-down Poker corner underside facing South camera so the revealed rank/suit pops clearly!
+             // Crisp warm overhead pool-light lift on a peeled-up face-down Poker/River/Double-Down corner underside facing South camera so the revealed rank/suit pops clearly!
              float peeledPeek = max(
                vCardPeekBoost,
                smoothstep(0.010, 0.036, vCardWorldPos.y) * smoothstep(0.28, 0.72, vCardWorldNormal.z) * (1.0 - flatFace)
              );
-             diffuseColor.rgb = mix(diffuseColor.rgb, min(vec3(1.0), diffuseColor.rgb * 1.20 + vec3(0.05, 0.045, 0.038)), peeledPeek * 0.78);
+             diffuseColor.rgb = mix(diffuseColor.rgb, min(vec3(1.0), diffuseColor.rgb * 1.24 + vec3(0.065, 0.052, 0.036)), peeledPeek * 0.84);
              gCardLinenMicro = sin(localFaceUv.x * 255.0) * sin(localFaceUv.y * 360.0);
              gCardAirCushion = sin((localFaceUv.x + localFaceUv.y) * 290.0) * sin((localFaceUv.x - localFaceUv.y) * 290.0);
              gCardFaceUvShared = localFaceUv;
@@ -576,7 +601,7 @@ function attachCardInstancedShader(
         `#include <emissivemap_fragment>
          totalEmissiveRadiance += vCardGlow * mix(0.04, 1.0, smoothstep(0.16, 0.52, gCardRawPaperLuma));
          if (vRawCardUv.x >= -1.0 && vCardPeekBoost > 0.01) {
-           totalEmissiveRadiance += diffuseColor.rgb * (0.28 * vCardPeekBoost);
+           totalEmissiveRadiance += diffuseColor.rgb * (0.34 * vCardPeekBoost) + vec3(0.05, 0.038, 0.018) * vCardPeekBoost;
          }`,
       );
   };
@@ -829,6 +854,19 @@ interface ActiveFlight {
   isHeroPickupPeel?: boolean;
   peekPoise?: boolean;
   holdDestinationUntilLand?: boolean;
+  // Stage 2 Grand-Slam Poker & Blackjack physical flight hooks (+0 draw calls!)
+  settleBounce?: number;
+  endTiltX?: number;
+  endGlow?: [number, number, number];
+  endTint?: [number, number, number];
+  isBurnCard?: boolean;
+  isBlackjackShoeDeal?: boolean;
+  isDoubleDownSnap?: boolean;
+  isDiscardSweep?: boolean;
+  isRabbitHunt?: boolean;
+  holdPbCardId?: string;
+  dramaticImpact?: boolean;
+  pbImpactFired?: boolean;
 }
 
 interface ComputedHandPlacement {
@@ -936,9 +974,34 @@ export class CardInstancedPool {
   private poolDisposed = false;
   private atlasComposerRef: CardAtlasComposer | null = null;
   private readonly holeCardSqueezes = new Map<string, number>();
+  private readonly holeCardSqueezeSprings = new Map<
+    string,
+    { cur: number; vel: number; target: number }
+  >();
+  private lastSqueezeSpringTickMs = 0;
+  private squeezeSpringsSettling = false;
+  private activeMaxSqueeze01 = 0;
   private riffleShuffleAnim: { startMs: number; durationMs: number; origin: THREE.Vector3 } | null =
     null;
   private pokerBlackjackState: PokerBlackjackVisualState | null = null;
+  private lastPbMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
+  private lastPbCommunityIds: string[] = [];
+  private lastPbHoleIds: string[] = [];
+  private lastPbRevealedRivalKeys = new Set<string>();
+  private lastPbMuckedRivalKeys = new Set<string>();
+  private lastPbRiverSweatFaceUp: boolean | null = null;
+  private lastPbRabbitIds: string[] = [];
+  private lastPbWinningKey = '';
+  private pbShowdownLiftStartMs = 0;
+  private rabbitHuntOverride: { cards: Card[]; startMs: number; durationMs: number } | null = null;
+  private lastBjTableCardSnapshots = new Map<
+    string,
+    { card: Card; pos: THREE.Vector3; rotY: number; faceUp: boolean; scale: number }
+  >();
+  private sweptBjCardIds = new Set<string>();
+  private suppressPortraitPokerFgHoleCards = false;
+  private onPokerBlackjackCardLanded: ((x: number, z: number, dramatic: boolean) => void) | null =
+    null;
 
   // 2b. Inter-Card Soft Drop-Shadow Underlay & Rounded Active-Card Gilt/Ivory Highlight Frames (1 instanced draw call each, 0 leaks!)
   private readonly handShadowTex: THREE.CanvasTexture;
@@ -2867,7 +2930,297 @@ export class CardInstancedPool {
     return this.holeCardSqueezes.get(cardId) ?? 0;
   }
 
+  public getActiveMaxSqueeze01(): number {
+    return this.activeMaxSqueeze01;
+  }
+
+  public setOnPokerBlackjackCardLanded(
+    cb: ((x: number, z: number, dramatic: boolean) => void) | null,
+  ): void {
+    this.onPokerBlackjackCardLanded = cb;
+  }
+
+  public setSuppressPortraitPokerForegroundHoleCards(suppress: boolean): void {
+    this.suppressPortraitPokerFgHoleCards = suppress;
+  }
+
+  private sampleCornerSqueezeSpring(
+    cardId: string,
+    target01: number,
+    dtSec: number,
+  ): number {
+    const clampedTarget = THREE.MathUtils.clamp(Number.isFinite(target01) ? target01 : 0, 0, 1);
+    const existing = this.holeCardSqueezeSprings.get(cardId);
+    if (!existing) {
+      if (clampedTarget <= 0.001) return 0;
+      // Snap immediately on first sight so deterministic unit tests & frame-0 reveals match exact target!
+      this.holeCardSqueezeSprings.set(cardId, { cur: clampedTarget, vel: 0, target: clampedTarget });
+      return clampedTarget;
+    }
+    existing.target = clampedTarget;
+    if (dtSec <= 0.0001) {
+      return THREE.MathUtils.clamp(existing.cur, 0, 1);
+    }
+    const isReleasing = clampedTarget < existing.cur - 0.002;
+    // Critically-damped pull-up vs. crisp tactile ~160ms underdamped cardstock snap-back on release!
+    const stiffness = isReleasing ? 310 : 230;
+    const damping = isReleasing ? 21 : 28;
+    const stepDt = Math.min(0.032, dtSec);
+    const acc = (clampedTarget - existing.cur) * stiffness - existing.vel * damping;
+    existing.vel += acc * stepDt;
+    existing.cur += existing.vel * stepDt;
+    if (existing.cur < 0) {
+      existing.cur = 0;
+      if (existing.vel < 0) existing.vel *= -0.18;
+    } else if (existing.cur > 1) {
+      existing.cur = 1;
+      existing.vel = 0;
+    }
+    if (Math.abs(existing.cur - clampedTarget) < 0.003 && Math.abs(existing.vel) < 0.02) {
+      existing.cur = clampedTarget;
+      existing.vel = 0;
+      if (clampedTarget <= 0.001) {
+        this.holeCardSqueezeSprings.delete(cardId);
+        return 0;
+      }
+    } else {
+      this.squeezeSpringsSettling = true;
+    }
+    return THREE.MathUtils.clamp(existing.cur, 0, 1);
+  }
+
+  private computeCommunitySlotPos(
+    ci: number,
+    totalCount: number,
+    isPortrait: boolean,
+  ): { pos: THREE.Vector3; scale: number; tiltX: number } {
+    const isShowdownSpread = Boolean(
+      this.pokerBlackjackState?.mode === 'poker' &&
+        ((this.pokerBlackjackState.winningFiveCardIds?.length ?? 0) > 0 ||
+          (this.pokerBlackjackState.revealedRivalHoleCards &&
+            Object.keys(this.pokerBlackjackState.revealedRivalHoleCards).length > 0)),
+    );
+    const commScale = isPortrait
+      ? isShowdownSpread
+        ? 1.14
+        : 1.20
+      : DEFAULT_POKER_ANCHORS.communityCardScale * 1.07;
+    const commTiltX = THREE.MathUtils.lerp(THREE.MathUtils.degToRad(12), 0.02, this.tableCamFlatten01);
+    const commTiltLift = Math.sin(commTiltX) * CARD_HEIGHT_M * commScale * 0.50;
+    // BUG-071a & BUG-071d FIX: Sit cleanly at z = -0.064m normally (leaving a wide green felt river above Main Pot +0.068m),
+    // and nudge to z = -0.018m during Showdown so North/NW/NE revealed rival hole cards sit 100% unoccluded behind the board!
+    const baseZ = isPortrait
+      ? isShowdownSpread
+        ? -0.018
+        : -0.064
+      : (DEFAULT_POKER_ANCHORS.communitySlots[0]?.[2] ?? -0.068);
+    const baseY = DEFAULT_POKER_ANCHORS.communitySlots[0]?.[1] ?? BASE_CARD_Y;
+    const stepX = isPortrait ? (isShowdownSpread ? 0.144 : 0.149) : 0.149;
+    const slotPos = DEFAULT_POKER_ANCHORS.communitySlots[Math.min(ci, 4)];
+    const cx =
+      totalCount < 5 || isPortrait
+        ? (ci - (Math.max(1, totalCount) - 1) * 0.5) * stepX
+        : (slotPos?.[0] ?? (ci - 2) * stepX);
+    return {
+      pos: new THREE.Vector3(cx, baseY + 0.0016 + commTiltLift, baseZ),
+      scale: commScale,
+      tiltX: commTiltX,
+    };
+  }
+
+  private computeBlackjackDealerCardPos(
+    di: number,
+    totalCount: number,
+    faceUp: boolean,
+  ): { pos: THREE.Vector3; scale: number; tiltX: number } {
+    const dealerScale = totalCount >= 4 ? 0.86 : 1.04;
+    const dealerTiltX = 0.06;
+    const dealerTiltLift = Math.sin(dealerTiltX) * CARD_HEIGHT_M * dealerScale * 0.50;
+    const stepX = totalCount >= 4 ? 0.076 : 0.118;
+    const centered = di - (Math.max(1, totalCount) - 1) * 0.5;
+    const dx = centered * stepX;
+    const dz = -0.188;
+    const dy = BASE_CARD_Y + 0.0016 + (faceUp ? dealerTiltLift : 0) + di * 0.0016;
+    return {
+      pos: new THREE.Vector3(dx, dy, dz),
+      scale: dealerScale,
+      tiltX: faceUp ? dealerTiltX : 0,
+    };
+  }
+
+  private computeBlackjackSplitCardPos(
+    handIndex: number,
+    handCount: number,
+    cardIndex: number,
+    cardsInHand: number,
+    isDoubleDown: boolean,
+    isPortrait: boolean,
+  ): { pos: THREE.Vector3; scale: number; yaw: number } {
+    const isPortrait2x2 = isPortrait && handCount >= 3;
+    const lanes = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(handCount, isPortrait);
+    const laneIdx = Math.max(0, Math.min(lanes.length - 1, handIndex));
+    const laneCenter = lanes[laneIdx] ?? [0, BASE_CARD_Y, 0.098];
+    const bjScale = isPortrait2x2 ? 0.72 : handCount >= 3 ? 0.76 : 0.96;
+    const cardStepX = isPortrait2x2 ? 0.026 : 0.044;
+    const cx =
+      laneCenter[0] +
+      cardIndex * cardStepX -
+      (Math.max(1, cardsInHand) - 1) * (cardStepX * 0.38) +
+      (isDoubleDown ? -0.012 : 0);
+    const cy = BASE_CARD_Y + 0.0014 + cardIndex * 0.0020 + (isDoubleDown ? 0.0028 : 0);
+    const cz =
+      laneCenter[2] +
+      (isPortrait2x2 ? (laneIdx < 2 ? 0.044 : 0.026) : 0.004) -
+      cardIndex * (isPortrait2x2 ? 0.008 : 0.011) +
+      (isDoubleDown ? (isPortrait2x2 ? 0.030 : 0.036) : 0);
+    // Rotate sideways Double-Down by +90 deg so R_y(+PI/2) * R_z(PI) maps the universal Bottom-Right index (+X,+Z)
+    // straight to World (+Z,+X) = South-Right facing directly toward the player on ALL 10 collector decks!
+    const yaw = isDoubleDown ? Math.PI * 0.5 : (cardIndex - (Math.max(1, cardsInHand) - 1) * 0.5) * -0.04;
+    return { pos: new THREE.Vector3(cx, cy, cz), scale: bjScale, yaw };
+  }
+
+  /**
+   * Non-blocking 24ms-staggered physical sweep of all live Blackjack felt cards directly into the smoked acrylic discard tray!
+   */
+  public triggerBlackjackDiscardSweep(): void {
+    const now = performance.now();
+    const discardMouth = new THREE.Vector3(
+      BLACKJACK_DISCARD_MOUTH_WORLD[0],
+      BLACKJACK_DISCARD_MOUTH_WORLD[1],
+      BLACKJACK_DISCARD_MOUTH_WORLD[2],
+    );
+    let idx = 0;
+    for (const snap of this.lastBjTableCardSnapshots.values()) {
+      this.sweptBjCardIds.add(snap.card.id);
+      this.activeFlights.push({
+        card: snap.card,
+        faceUp: false,
+        startFaceUp: snap.faceUp,
+        fromPos: snap.pos.clone(),
+        toPos: discardMouth.clone(),
+        startScale: snap.scale,
+        toScale: 0.72,
+        startTimeMs: now,
+        delayMs: idx * 24,
+        durationMs: 155,
+        arcHeight: 0.024,
+        startRotY: snap.rotY,
+        spinYaw: 0.24 - snap.rotY,
+        kind: 'deal_or_play',
+        isDiscardSweep: true,
+        holdPbCardId: snap.card.id,
+        holdDestinationUntilLand: true,
+      });
+      idx += 1;
+    }
+    this.lastBjTableCardSnapshots.clear();
+    if (idx > 0 && this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  /**
+   * 1-Tap Rabbit Hunt: launches rapid 140ms-staggered ethereal silver-blue flips of un-dealt Turn/River board cards!
+   */
+  public triggerRabbitHunt(cards: Card[]): void {
+    if (!cards || cards.length === 0) return;
+    const now = performance.now();
+    const isPortrait =
+      (this.cameraRef ? this.cameraRef.aspect : this.viewportWidth / Math.max(1, this.viewportHeight)) <
+      0.85;
+    const existingCount = this.pokerBlackjackState?.communityCards?.length ?? 3;
+    const slice = cards.slice(0, Math.max(1, 5 - existingCount));
+    this.rabbitHuntOverride = { cards: slice, startMs: now, durationMs: 2200 };
+    const totalShown = Math.min(5, existingCount + slice.length);
+    slice.forEach((card, ri) => {
+      const slot = this.computeCommunitySlotPos(existingCount + ri, totalShown, isPortrait);
+      this.activeFlights.push({
+        card,
+        faceUp: true,
+        startFaceUp: false,
+        fromPos: HOLDEM_DEALER_ORIGIN.clone(),
+        toPos: slot.pos.clone(),
+        startScale: 0.85,
+        toScale: slot.scale,
+        startTimeMs: now,
+        delayMs: ri * 140,
+        durationMs: 220,
+        arcHeight: 0.054,
+        startRotY: 0,
+        spinYaw: 0,
+        endTiltX: slot.tiltX,
+        endTint: RABBIT_HUNT_TINT,
+        endGlow: RABBIT_HUNT_GLOW,
+        kind: 'deal_or_play',
+        isRabbitHunt: true,
+        holdPbCardId: card.id,
+        holdDestinationUntilLand: true,
+      });
+    });
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
+  /**
+   * Physical South Hole-Card Fold Flick (165ms spin into muck) OR tactile 160ms rubbery bounce-back
+   * when the freeCheckGuard catches an accidental fold flick!
+   */
+  public triggerHoleCardFoldFlick(bounceBackFreeCheck = false): void {
+    const holeCards = this.pokerBlackjackState?.pokerHoleCards?.slice(0, 2) ?? [];
+    if (holeCards.length === 0) return;
+    const now = performance.now();
+    if (bounceBackFreeCheck) {
+      for (const c of holeCards) {
+        this.activeRejectShakes.set(c.id, { startMs: now, durationMs: 160 });
+      }
+      if (this.lastVisualState) {
+        this.syncVisualState(this.lastVisualState, this.cameraRef);
+      }
+      return;
+    }
+    const isPortrait =
+      (this.cameraRef ? this.cameraRef.aspect : this.viewportWidth / Math.max(1, this.viewportHeight)) <
+      0.85;
+    const spacing = isPortrait ? 0.172 : DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.38;
+    const holeScale = isPortrait ? 1.30 : 1.24;
+    holeCards.forEach((c, hi) => {
+      const centered = holeCards.length > 1 ? hi - (holeCards.length - 1) * 0.5 : 0;
+      const hx = centered * spacing;
+      const hz = (isPortrait ? 0.228 : 0.190) + Math.abs(centered) * 0.004;
+      this.activeFlights.push({
+        card: c,
+        faceUp: false,
+        startFaceUp: c.faceUp !== false,
+        fromPos: new THREE.Vector3(hx, BASE_CARD_Y + 0.008, hz),
+        toPos: HOLDEM_MUCK_ORIGIN.clone(),
+        startScale: holeScale,
+        toScale: 0.74,
+        startTimeMs: now,
+        delayMs: hi * 35,
+        durationMs: 165,
+        arcHeight: 0.036,
+        startRotY: -centered * 0.11,
+        spinYaw: -0.52 + hi * 0.22,
+        kind: 'deal_or_play',
+        isDiscardSweep: true,
+        holdPbCardId: c.id,
+        holdDestinationUntilLand: true,
+      });
+    });
+    if (this.lastVisualState) {
+      this.syncVisualState(this.lastVisualState, this.cameraRef);
+    }
+  }
+
   public triggerRiffleShuffleCut(durationMs = 550): void {
+    // BUG-079 FIX: Casino Blackjack deals from its 3D Acrylic Shoe — NEVER spawn a giant center-felt riffle tower over INSURANCE PAYS 2 TO 1!
+    if (
+      this.pokerBlackjackState?.mode === 'blackjack' ||
+      this.lastVisualState?.gameId === 'blackjack'
+    ) {
+      return;
+    }
     const safeDur = Math.max(240, Math.min(2000, Math.round(Number.isFinite(durationMs) ? durationMs : 550)));
     const origin = this.lastVisualState?.pond.visible
       ? new THREE.Vector3(this.lastPondTopWorldPos.x, BASE_CARD_Y, this.lastPondTopWorldPos.z)
@@ -2895,15 +3248,482 @@ export class CardInstancedPool {
   }
 
   public syncPokerBlackjackVisuals(state: PokerBlackjackVisualState | null): void {
-    this.pokerBlackjackState = state && state.mode !== 'inactive' ? { ...state } : null;
-    if (state?.holeCardSqueeze) {
+    const prevMode = this.lastPbMode;
+    const nextMode = state?.mode ?? 'inactive';
+    const now = performance.now();
+    const isPortrait =
+      (this.cameraRef ? this.cameraRef.aspect : this.viewportWidth / Math.max(1, this.viewportHeight)) <
+      0.85;
+
+    if (!state || nextMode === 'inactive') {
+      this.pokerBlackjackState = null;
+      this.lastPbMode = 'inactive';
+      this.lastPbCommunityIds = [];
+      this.lastPbHoleIds = [];
+      this.lastPbRevealedRivalKeys.clear();
+      this.lastPbMuckedRivalKeys.clear();
+      this.lastPbRiverSweatFaceUp = null;
+      this.lastPbRabbitIds = [];
+      this.lastPbWinningKey = '';
+      this.rabbitHuntOverride = null;
+      this.lastBjTableCardSnapshots.clear();
+      this.sweptBjCardIds.clear();
+      this.holeCardSqueezes.clear();
+      this.holeCardSqueezeSprings.clear();
+      this.activeMaxSqueeze01 = 0;
+      if (this.lastVisualState) {
+        this.syncVisualState(this.lastVisualState, this.cameraRef);
+      }
+      return;
+    }
+
+    // Track Showdown winning-5 smooth +16mm elevation start timestamp
+    const winKey = (state.winningFiveCardIds ?? []).join('|');
+    if (winKey && winKey !== this.lastPbWinningKey) {
+      this.pbShowdownLiftStartMs = now;
+    }
+    this.lastPbWinningKey = winKey;
+
+    // Launch ZERO-TELEPORT physical 3D flights ONLY on same-mode live transitions (keeps cold mounts synchronous for unit tests!)
+    if (prevMode === nextMode) {
+      if (nextMode === 'poker') {
+        const nextComm = (state.communityCards ?? []).slice(0, 5);
+        const prevCommSet = new Set(this.lastPbCommunityIds);
+        const newCommEntries = nextComm
+          .map((card, ci) => ({ card, ci }))
+          .filter(({ card }) => !prevCommSet.has(card.id));
+
+        if (newCommEntries.length > 0) {
+          const isFlopDeal = this.lastPbCommunityIds.length === 0 && nextComm.length >= 3;
+          const isTurnDeal = this.lastPbCommunityIds.length === 3 && nextComm.length === 4;
+          const isRiverDeal = this.lastPbCommunityIds.length === 4 && nextComm.length === 5;
+          // 120ms authentic WSOP face-down Dealer Burn-Card tuck left into muck right before Flop / Turn / River!
+          if (isFlopDeal || isTurnDeal || isRiverDeal) {
+            this.activeFlights.push({
+              card: { id: `__burn_${now}`, suit: 'spades', rank: 2 },
+              faceUp: false,
+              startFaceUp: false,
+              fromPos: HOLDEM_DEALER_ORIGIN.clone(),
+              toPos: HOLDEM_MUCK_ORIGIN.clone(),
+              startScale: 0.92,
+              toScale: 0.88,
+              startTimeMs: now,
+              delayMs: 0,
+              durationMs: 120,
+              arcHeight: 0.022,
+              startRotY: 0,
+              spinYaw: -0.34,
+              kind: 'deal_or_play',
+              isBurnCard: true,
+              holdDestinationUntilLand: false,
+            });
+          }
+          newCommEntries.forEach(({ card, ci }, orderIdx) => {
+            const slot = this.computeCommunitySlotPos(ci, nextComm.length, isPortrait);
+            const delayMs = isFlopDeal
+              ? 110 + orderIdx * 95
+              : isRiverDeal
+                ? 125
+                : isTurnDeal
+                  ? 115
+                  : orderIdx * 85;
+            const durationMs = isRiverDeal ? 235 : isTurnDeal ? 195 : 185;
+            this.activeFlights.push({
+              card,
+              faceUp: true,
+              startFaceUp: false,
+              fromPos: HOLDEM_DEALER_ORIGIN.clone(),
+              toPos: slot.pos.clone(),
+              startScale: 0.88,
+              toScale: slot.scale,
+              startTimeMs: now,
+              delayMs,
+              durationMs,
+              arcHeight: isRiverDeal ? 0.072 : isTurnDeal ? 0.056 : 0.048,
+              startRotY: 0,
+              spinYaw: 0,
+              endTiltX: slot.tiltX,
+              settleBounce: isRiverDeal ? 0.0055 : 0.0042,
+              kind: 'deal_or_play',
+              holdPbCardId: card.id,
+              holdDestinationUntilLand: true,
+              dramaticImpact: isRiverDeal || isTurnDeal || (isFlopDeal && orderIdx === newCommEntries.length - 1),
+            });
+          });
+        }
+
+        // South Hole Card sequential deal (0 -> 2)
+        const nextHoles = (state.pokerHoleCards ?? []).slice(0, 2);
+        const prevHoleSet = new Set(this.lastPbHoleIds);
+        const newHoles = nextHoles
+          .map((card, hi) => ({ card, hi }))
+          .filter(({ card }) => !prevHoleSet.has(card.id));
+        if (newHoles.length > 0 && this.lastPbHoleIds.length === 0) {
+          const holeScale = isPortrait ? 1.30 : 1.24;
+          const spacing = isPortrait ? 0.172 : DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.38;
+          newHoles.forEach(({ card, hi }) => {
+            const centered = nextHoles.length > 1 ? hi - (nextHoles.length - 1) * 0.5 : 0;
+            const hx = centered * spacing;
+            const hz = (isPortrait ? 0.228 : 0.190) + Math.abs(centered) * 0.004;
+            this.activeFlights.push({
+              card,
+              faceUp: card.faceUp !== false,
+              startFaceUp: false,
+              fromPos: HOLDEM_DEALER_ORIGIN.clone(),
+              toPos: new THREE.Vector3(hx, BASE_CARD_Y + 0.008, hz),
+              startScale: 0.85,
+              toScale: holeScale,
+              startTimeMs: now,
+              delayMs: hi * 85,
+              durationMs: 185,
+              arcHeight: 0.044,
+              startRotY: 0,
+              spinYaw: -centered * 0.11,
+              settleBounce: 0.0032,
+              kind: 'deal_or_play',
+              holdPbCardId: card.id,
+              holdDestinationUntilLand: true,
+            });
+          });
+        }
+
+        // Surviving Rival Showdown Hole-Card 180-deg 3D flips!
+        let rivalFlipSeq = 0;
+        const nextRevKeys = new Set<string>();
+        if (state.revealedRivalHoleCards) {
+          for (const [seatKey, cards] of Object.entries(state.revealedRivalHoleCards) as Array<
+            [PokerSeatKey, Array<Card & { faceUp?: boolean }> | undefined]
+          >) {
+            if (!cards || cards.length === 0) continue;
+            const canon = normalizePokerSeatKey(seatKey);
+            if (canon === 'south') continue;
+            nextRevKeys.add(canon);
+            if (!this.lastPbRevealedRivalKeys.has(canon)) {
+              const slotDef = RIVAL_SHOWDOWN_FELT_SLOTS[canon];
+              const rScale = isPortrait ? 0.78 : 0.86;
+              cards.slice(0, 2).forEach((card, ci) => {
+                const ox = (ci - 0.5) * (isPortrait ? 0.068 : 0.074);
+                const toP = new THREE.Vector3(slotDef.x + ox, BASE_CARD_Y + 0.008, slotDef.z);
+                this.activeFlights.push({
+                  card,
+                  faceUp: card.faceUp !== false,
+                  startFaceUp: false,
+                  fromPos: toP.clone(),
+                  toPos: toP,
+                  startScale: rScale,
+                  toScale: rScale,
+                  startTimeMs: now,
+                  delayMs: rivalFlipSeq * 95 + ci * 45,
+                  durationMs: 190,
+                  arcHeight: 0.042,
+                  startRotY: slotDef.yaw,
+                  spinYaw: 0,
+                  settleBounce: 0.0035,
+                  kind: 'deal_or_play',
+                  holdPbCardId: card.id,
+                  holdDestinationUntilLand: true,
+                });
+              });
+              rivalFlipSeq += 1;
+            }
+          }
+        }
+        this.lastPbRevealedRivalKeys = nextRevKeys;
+
+        // Folded/Mucked Rival 2-card flicks into center muck bay!
+        const nextMuckKeys = new Set<string>();
+        for (const seatKey of state.muckedRivalSeats ?? []) {
+          const canon = normalizePokerSeatKey(seatKey);
+          if (canon === 'south') continue;
+          nextMuckKeys.add(canon);
+          if (!this.lastPbMuckedRivalKeys.has(canon)) {
+            const slotDef = RIVAL_SHOWDOWN_FELT_SLOTS[canon];
+            for (let ci = 0; ci < 2; ci += 1) {
+              this.activeFlights.push({
+                card: { id: `__muck_${canon}_${ci}_${now}`, suit: 'clubs', rank: 2 },
+                faceUp: false,
+                startFaceUp: false,
+                fromPos: new THREE.Vector3(slotDef.x + (ci - 0.5) * 0.04, BASE_CARD_Y + 0.006, slotDef.z),
+                toPos: HOLDEM_MUCK_ORIGIN.clone(),
+                startScale: 0.78,
+                toScale: 0.72,
+                startTimeMs: now,
+                delayMs: ci * 35,
+                durationMs: 175,
+                arcHeight: 0.028,
+                startRotY: slotDef.yaw,
+                spinYaw: -0.45 + ci * 0.18,
+                kind: 'deal_or_play',
+                isDiscardSweep: true,
+                holdDestinationUntilLand: false,
+              });
+            }
+          }
+        }
+        this.lastPbMuckedRivalKeys = nextMuckKeys;
+
+        // Interactive River Sweat flip trigger (false -> true)!
+        if (state.riverSweatCard) {
+          if (this.lastPbRiverSweatFaceUp === false && state.riverSweatCard.faceUp) {
+            const slot = this.computeCommunitySlotPos(4, 5, isPortrait);
+            this.activeFlights.push({
+              card: state.riverSweatCard.card,
+              faceUp: true,
+              startFaceUp: false,
+              fromPos: slot.pos.clone(),
+              toPos: slot.pos.clone(),
+              startScale: slot.scale * 1.06,
+              toScale: slot.scale,
+              startTimeMs: now,
+              delayMs: 0,
+              durationMs: 175,
+              arcHeight: 0.052,
+              startRotY: 0,
+              spinYaw: 0,
+              endTiltX: slot.tiltX,
+              settleBounce: 0.0052,
+              kind: 'deal_or_play',
+              holdPbCardId: state.riverSweatCard.card.id,
+              holdDestinationUntilLand: true,
+              dramaticImpact: true,
+            });
+          }
+          this.lastPbRiverSweatFaceUp = state.riverSweatCard.faceUp;
+        } else {
+          this.lastPbRiverSweatFaceUp = null;
+        }
+
+        // 1-Tap Rabbit Hunt board cards state diff!
+        const nextRabbit = state.rabbitHuntCards ?? [];
+        const prevRabbitSet = new Set(this.lastPbRabbitIds);
+        const newRabbits = nextRabbit.filter((c) => !prevRabbitSet.has(c.id));
+        if (newRabbits.length > 0) {
+          const baseIdx = nextComm.length;
+          const totalShown = Math.min(5, baseIdx + nextRabbit.length);
+          newRabbits.forEach((card, ri) => {
+            const slot = this.computeCommunitySlotPos(baseIdx + ri, totalShown, isPortrait);
+            this.activeFlights.push({
+              card,
+              faceUp: true,
+              startFaceUp: false,
+              fromPos: HOLDEM_DEALER_ORIGIN.clone(),
+              toPos: slot.pos.clone(),
+              startScale: 0.85,
+              toScale: slot.scale,
+              startTimeMs: now,
+              delayMs: ri * 140,
+              durationMs: 220,
+              arcHeight: 0.054,
+              startRotY: 0,
+              spinYaw: 0,
+              endTiltX: slot.tiltX,
+              endTint: RABBIT_HUNT_TINT,
+              endGlow: RABBIT_HUNT_GLOW,
+              kind: 'deal_or_play',
+              isRabbitHunt: true,
+              holdPbCardId: card.id,
+              holdDestinationUntilLand: true,
+            });
+          });
+        }
+        this.lastPbRabbitIds = nextRabbit.map((c) => c.id);
+        this.lastPbCommunityIds = nextComm.map((c) => c.id);
+        this.lastPbHoleIds = nextHoles.map((c) => c.id);
+      } else if (nextMode === 'blackjack') {
+        const nextDealer = (state.blackjackDealerCards ?? []).slice(0, 8);
+        const nextSplits = (state.blackjackSplitHands ?? []).slice(0, 4);
+        const nextIds = new Set<string>();
+        for (const d of nextDealer) nextIds.add(d.card.id);
+        for (const h of nextSplits) {
+          for (const c of h.cards) nextIds.add(c.id);
+        }
+        // Any brand-new hand clears stale swept suppression IDs cleanly!
+        for (const sweptId of Array.from(this.sweptBjCardIds)) {
+          if (!nextIds.has(sweptId)) this.sweptBjCardIds.delete(sweptId);
+        }
+
+        // 1. Departing cards -> snappy 24ms-staggered sweep directly INTO the smoked acrylic discard tray mouth!
+        const discardMouth = new THREE.Vector3(
+          BLACKJACK_DISCARD_MOUTH_WORLD[0],
+          BLACKJACK_DISCARD_MOUTH_WORLD[1],
+          BLACKJACK_DISCARD_MOUTH_WORLD[2],
+        );
+        let sweepIdx = 0;
+        for (const [prevId, snap] of this.lastBjTableCardSnapshots.entries()) {
+          if (!nextIds.has(prevId)) {
+            this.activeFlights.push({
+              card: snap.card,
+              faceUp: false,
+              startFaceUp: snap.faceUp,
+              fromPos: snap.pos.clone(),
+              toPos: discardMouth.clone(),
+              startScale: snap.scale,
+              toScale: 0.72,
+              startTimeMs: now,
+              delayMs: sweepIdx * 24,
+              durationMs: 155,
+              arcHeight: 0.024,
+              startRotY: snap.rotY,
+              spinYaw: 0.24 - snap.rotY,
+              kind: 'deal_or_play',
+              isDiscardSweep: true,
+              holdDestinationUntilLand: false,
+            });
+            sweepIdx += 1;
+          }
+        }
+
+        // 2. Every newly dealt Dealer or Split-Hand card glides straight OUT of the 3D acrylic dealing shoe mouth!
+        const shoeMouth = new THREE.Vector3(
+          BLACKJACK_SHOE_MOUTH_WORLD[0],
+          BLACKJACK_SHOE_MOUTH_WORLD[1],
+          BLACKJACK_SHOE_MOUTH_WORLD[2],
+        );
+        let dealIdx = 0;
+        nextDealer.forEach((entry, di) => {
+          if (!this.lastBjTableCardSnapshots.has(entry.card.id)) {
+            const target = this.computeBlackjackDealerCardPos(di, nextDealer.length, entry.faceUp);
+            this.activeFlights.push({
+              card: entry.card,
+              faceUp: entry.faceUp,
+              startFaceUp: false,
+              fromPos: shoeMouth.clone(),
+              toPos: target.pos.clone(),
+              startScale: 0.88,
+              toScale: target.scale,
+              startTimeMs: now,
+              delayMs: dealIdx * 80,
+              durationMs: 170,
+              arcHeight: 0.022,
+              startRotY: BLACKJACK_SHOE_YAW_RAD,
+              spinYaw: -BLACKJACK_SHOE_YAW_RAD,
+              endTiltX: target.tiltX,
+              settleBounce: 0.0028,
+              kind: 'deal_or_play',
+              isBlackjackShoeDeal: true,
+              holdPbCardId: entry.card.id,
+              holdDestinationUntilLand: true,
+            });
+            dealIdx += 1;
+          }
+        });
+        nextSplits.forEach((hand, hIdx) => {
+          hand.cards.forEach((card, ci) => {
+            if (!this.lastBjTableCardSnapshots.has(card.id)) {
+              const isDoubleDown =
+                Boolean(hand.doubleDownCardId && hand.doubleDownCardId === card.id) ||
+                Boolean((card as Card & { isDoubleDownCard?: boolean }).isDoubleDownCard);
+              const isDoubleSqueezeDown = Boolean(
+                isDoubleDown &&
+                  state.blackjackDoubleSqueeze &&
+                  state.blackjackDoubleSqueeze.cardId === card.id &&
+                  state.blackjackDoubleSqueeze.progress01 < 0.99,
+              );
+              const target = this.computeBlackjackSplitCardPos(
+                hand.handIndex ?? hIdx,
+                nextSplits.length,
+                ci,
+                hand.cards.length,
+                isDoubleDown,
+                isPortrait,
+              );
+              this.activeFlights.push({
+                card,
+                faceUp: !isDoubleSqueezeDown,
+                startFaceUp: false,
+                fromPos: shoeMouth.clone(),
+                toPos: target.pos.clone(),
+                startScale: 0.88,
+                toScale: target.scale,
+                startTimeMs: now,
+                delayMs: dealIdx * 80,
+                durationMs: isDoubleDown ? 195 : 170,
+                arcHeight: isDoubleDown ? 0.032 : 0.024,
+                startRotY: BLACKJACK_SHOE_YAW_RAD,
+                spinYaw: target.yaw - BLACKJACK_SHOE_YAW_RAD,
+                endTiltX: isDoubleSqueezeDown ? 0 : 0.055,
+                settleBounce: isDoubleDown ? 0.0042 : 0.0028,
+                kind: 'deal_or_play',
+                isBlackjackShoeDeal: true,
+                isDoubleDownSnap: isDoubleDown,
+                holdPbCardId: card.id,
+                holdDestinationUntilLand: true,
+                dramaticImpact: isDoubleDown,
+              });
+              dealIdx += 1;
+            }
+          });
+        });
+      }
+    } else {
+      // Cold mode entry: record baseline snapshots without launching spurious mount flights!
+      this.lastPbCommunityIds = (state.communityCards ?? []).slice(0, 5).map((c) => c.id);
+      this.lastPbHoleIds = (state.pokerHoleCards ?? []).slice(0, 2).map((c) => c.id);
+      this.lastPbRevealedRivalKeys = new Set(
+        Object.keys(state.revealedRivalHoleCards ?? {}).map((k) =>
+          normalizePokerSeatKey(k as PokerSeatKey),
+        ),
+      );
+      this.lastPbMuckedRivalKeys = new Set(
+        (state.muckedRivalSeats ?? []).map((k) => normalizePokerSeatKey(k)),
+      );
+      this.lastPbRiverSweatFaceUp = state.riverSweatCard ? state.riverSweatCard.faceUp : null;
+      this.lastPbRabbitIds = (state.rabbitHuntCards ?? []).map((c) => c.id);
+    }
+
+    // Update live Blackjack felt card snapshot map for next transition diff / discard sweep
+    if (nextMode === 'blackjack') {
+      const nextSnap = new Map<
+        string,
+        { card: Card; pos: THREE.Vector3; rotY: number; faceUp: boolean; scale: number }
+      >();
+      const nextDealer = (state.blackjackDealerCards ?? []).slice(0, 8);
+      nextDealer.forEach((entry, di) => {
+        const target = this.computeBlackjackDealerCardPos(di, nextDealer.length, entry.faceUp);
+        nextSnap.set(entry.card.id, {
+          card: entry.card,
+          pos: target.pos,
+          rotY: 0,
+          faceUp: entry.faceUp,
+          scale: target.scale,
+        });
+      });
+      const nextSplits = (state.blackjackSplitHands ?? []).slice(0, 4);
+      nextSplits.forEach((hand, hIdx) => {
+        hand.cards.forEach((card, ci) => {
+          const isDoubleDown =
+            Boolean(hand.doubleDownCardId && hand.doubleDownCardId === card.id) ||
+            Boolean((card as Card & { isDoubleDownCard?: boolean }).isDoubleDownCard);
+          const target = this.computeBlackjackSplitCardPos(
+            hand.handIndex ?? hIdx,
+            nextSplits.length,
+            ci,
+            hand.cards.length,
+            isDoubleDown,
+            isPortrait,
+          );
+          nextSnap.set(card.id, {
+            card,
+            pos: target.pos,
+            rotY: target.yaw,
+            faceUp: true,
+            scale: target.scale,
+          });
+        });
+      });
+      this.lastBjTableCardSnapshots = nextSnap;
+    } else {
+      this.lastBjTableCardSnapshots.clear();
+    }
+
+    this.lastPbMode = nextMode;
+    this.pokerBlackjackState = { ...state };
+    if (state.holeCardSqueeze) {
       for (const [cardId, amt] of Object.entries(state.holeCardSqueeze)) {
         const clamped = THREE.MathUtils.clamp(Number.isFinite(amt) ? amt : 0, 0, 1);
         if (clamped <= 0.001) this.holeCardSqueezes.delete(cardId);
         else this.holeCardSqueezes.set(cardId, clamped);
       }
-    } else if (!state || state.mode === 'inactive') {
-      this.holeCardSqueezes.clear();
     }
     if (this.lastVisualState) {
       this.syncVisualState(this.lastVisualState, this.cameraRef);
@@ -3580,15 +4400,29 @@ export class CardInstancedPool {
     };
 
     // Prune completed flights upfront & compute active destination holds so cards NEVER pop in at t=0ms before landing!
-    this.activeFlights = this.activeFlights.filter(
-      (f) => now - f.startTimeMs < f.delayMs + f.durationMs,
-    );
+    const keptFlights: ActiveFlight[] = [];
+    for (const f of this.activeFlights) {
+      const done = now - f.startTimeMs >= f.delayMs + f.durationMs;
+      if (done) {
+        if (f.holdPbCardId && !f.pbImpactFired && this.onPokerBlackjackCardLanded) {
+          f.pbImpactFired = true;
+          this.onPokerBlackjackCardLanded(f.toPos.x, f.toPos.z, Boolean(f.dramaticImpact));
+        }
+      } else {
+        keptFlights.push(f);
+      }
+    }
+    this.activeFlights = keptFlights;
     const suppressedCenterIds = new Set<string>();
+    const suppressedPbCardIds = new Set<string>();
     this.suppressedStackCardIds.clear();
     this.activeSuppressedHandIds.clear();
     const incomingRivalCounts = new Map<string, number>();
 
     for (const f of this.activeFlights) {
+      if (f.holdPbCardId && f.holdDestinationUntilLand !== false) {
+        suppressedPbCardIds.add(f.holdPbCardId);
+      }
       if (f.kind !== 'deal_or_play' || f.holdDestinationUntilLand === false) continue;
       const ep = f.toEndpoint;
       if (ep === 'human' || (!ep && f.toPos.z > 0.35)) {
@@ -4253,50 +5087,180 @@ export class CardInstancedPool {
       }
     }
 
-    // 2B. Poker Community Cards (1.72x desktop / 1.95x mobile portrait broadcast scale) + South 2 Hole Cards (with live aCornerSqueeze!)
-    //     & Blackjack North Dealer Cards (with upward dealer-corner hole-card peek!) + Multi-Hand South Split Lanes (90-deg Double-Down!)
+    // 2B. Poker Community Cards (1.28x Portrait / 1.07x Desktop) + 3D Felt Showdown Theater (winningFiveCardIds +16mm gold lift,
+    //     revealedRivalHoleCards, Live Best-5 subtle gold rim, interactive River Sweat peel, 1-Tap Rabbit Hunt!)
+    //     & Blackjack North Dealer Cards (upward corner peek!) + Multi-Hand South Split Lanes (-90 deg Double-Down squeeze & active contrast!)
+    const squeezeSpringDtSec =
+      this.lastSqueezeSpringTickMs > 0
+        ? Math.min(0.05, Math.max(0, (now - this.lastSqueezeSpringTickMs) / 1000))
+        : 0;
+    this.lastSqueezeSpringTickMs = now;
+    this.squeezeSpringsSettling = false;
+    this.activeMaxSqueeze01 = 0;
+
+    if (
+      this.rabbitHuntOverride &&
+      now - this.rabbitHuntOverride.startMs >= this.rabbitHuntOverride.durationMs
+    ) {
+      this.rabbitHuntOverride = null;
+    }
+
     if (this.pokerBlackjackState && this.pokerBlackjackState.mode !== 'inactive') {
       const pb = this.pokerBlackjackState;
       if (pb.mode === 'poker') {
-        if (pb.communityCards && pb.communityCards.length > 0) {
-          const commCards = pb.communityCards.slice(0, 5);
-          const commScale = isPortraitPokerView ? 1.44 : DEFAULT_POKER_ANCHORS.communityCardScale * 1.07;
-          const commTiltX = THREE.MathUtils.lerp(
-            THREE.MathUtils.degToRad(12),
-            0.02,
-            this.tableCamFlatten01,
-          );
-          const commTiltLift = Math.sin(commTiltX) * CARD_HEIGHT_M * commScale * 0.50;
-          const baseZ = isPortraitPokerView ? -0.022 : (DEFAULT_POKER_ANCHORS.communitySlots[0]?.[2] ?? -0.068);
-          const baseY = DEFAULT_POKER_ANCHORS.communitySlots[0]?.[1] ?? BASE_CARD_Y;
-          const stepX = isPortraitPokerView ? 0.152 : 0.149;
+        const winningFiveSet = new Set(pb.winningFiveCardIds ?? []);
+        const hasShowdownWinners = winningFiveSet.size > 0;
+        const showdownLiftT = hasShowdownWinners
+          ? this.pbShowdownLiftStartMs > 0
+            ? THREE.MathUtils.clamp((now - this.pbShowdownLiftStartMs) / 180, 0, 1)
+            : 1.0
+          : 0.0;
+        const showdownLiftEase = 1 - Math.pow(1 - showdownLiftT, 3);
+        const liveBestSet = !hasShowdownWinners ? new Set(pb.liveBestFiveCardIds ?? []) : new Set<string>();
+        const hasLiveBestFive = !hasShowdownWinners && liveBestSet.size >= 5;
+
+        const commCards = (pb.communityCards ?? []).slice(0, 5);
+        const activeRabbitCards =
+          pb.rabbitHuntCards && pb.rabbitHuntCards.length > 0
+            ? pb.rabbitHuntCards
+            : (this.rabbitHuntOverride?.cards ?? []);
+        const totalBoardCards = Math.min(
+          5,
+          commCards.length + activeRabbitCards.length + (pb.riverSweatCard && commCards.length < 5 ? 1 : 0),
+        );
+
+        if (commCards.length > 0) {
           commCards.forEach((commCard, ci) => {
-            const slotPos = DEFAULT_POKER_ANCHORS.communitySlots[ci];
-            if (!slotPos) return;
-            const cx =
-              commCards.length < 5 || isPortraitPokerView
-                ? (ci - (commCards.length - 1) * 0.5) * stepX
-                : slotPos[0];
-            const sq = this.holeCardSqueezes.get(commCard.id) ?? pb.holeCardSqueeze?.[commCard.id] ?? 0;
-            const pos = new THREE.Vector3(cx, baseY + 0.0016 + commTiltLift, baseZ);
-            const euler = new THREE.Euler(commTiltX, 0, 0, 'YXZ');
-            pushTableCardShadow(pos.x, pos.z, 0, commScale, 0.0045 + commTiltLift * 0.45);
-            pushTableCard(pos, euler, getCardUvRect(commCard), [0.065, 0.048, 0.014], commScale, BRIGHT_LEGAL_TINT, sq);
+            if (suppressedPbCardIds.has(commCard.id)) return;
+            const slot = this.computeCommunitySlotPos(ci, totalBoardCards, isPortraitPokerView);
+            const isWinnerCard = hasShowdownWinners && winningFiveSet.has(commCard.id);
+            const isDimmedLoser = hasShowdownWinners && !isWinnerCard;
+            const isLiveBest = !hasShowdownWinners && liveBestSet.has(commCard.id);
+            const isLiveBestUnused = hasLiveBestFive && !isLiveBest;
+            const sqTarget = this.holeCardSqueezes.get(commCard.id) ?? pb.holeCardSqueeze?.[commCard.id] ?? 0;
+            const sq = this.sampleCornerSqueezeSpring(commCard.id, sqTarget, squeezeSpringDtSec);
+            this.activeMaxSqueeze01 = Math.max(this.activeMaxSqueeze01, sq);
+            const liftY = isWinnerCard ? 0.024 * showdownLiftEase : isLiveBest ? 0.0035 : 0;
+            const cardScale = isWinnerCard ? slot.scale * (1 + 0.045 * showdownLiftEase) : slot.scale;
+            const pos = new THREE.Vector3(slot.pos.x, slot.pos.y + liftY, slot.pos.z);
+            const euler = new THREE.Euler(slot.tiltX, 0, 0, 'YXZ');
+            const glow: [number, number, number] = isWinnerCard
+              ? [0.38, 0.28, 0.07]
+              : isLiveBest
+                ? [0.15, 0.11, 0.028]
+                : [0.065, 0.048, 0.014];
+            const tint = isDimmedLoser
+              ? NON_WINNER_DIM_TINT
+              : isLiveBestUnused
+                ? LIVE_BEST_UNUSED_DIM_TINT
+                : BRIGHT_LEGAL_TINT;
+            pushTableCardShadow(pos.x, pos.z, 0, cardScale, 0.0045 + liftY * 0.95 + sq * 0.020);
+            pushTableCard(pos, euler, getCardUvRect(commCard), glow, cardScale, tint, sq);
+            if (isWinnerCard) {
+              const framePos = pos.clone().add(new THREE.Vector3(0, 0.0022, 0));
+              pushActiveCardFrame(framePos, new THREE.Quaternion().setFromEuler(euler), cardScale * 1.015, '#FFE066');
+            }
           });
+        }
+
+        // Interactive Macro 3D "Sweat the River" Card (curls universal Bottom-Right index upward on ALL 10 collector decks!)
+        if (pb.riverSweatCard && !suppressedPbCardIds.has(pb.riverSweatCard.card.id)) {
+          const rs = pb.riverSweatCard;
+          const sweatIdx = Math.min(4, commCards.length);
+          const slot = this.computeCommunitySlotPos(sweatIdx, Math.max(5, totalBoardCards), isPortraitPokerView);
+          const sweatScale = rs.faceUp ? slot.scale : slot.scale * 1.06;
+          const sqTarget = rs.faceUp ? 0 : THREE.MathUtils.clamp(rs.squeezeProgress, 0, 1);
+          const sq = this.sampleCornerSqueezeSpring(rs.card.id, sqTarget, squeezeSpringDtSec);
+          this.activeMaxSqueeze01 = Math.max(this.activeMaxSqueeze01, sq);
+          const isPeeling = !rs.faceUp && sq > 0.01;
+          const pos = new THREE.Vector3(
+            slot.pos.x,
+            BASE_CARD_Y + 0.0022 + (rs.faceUp ? Math.sin(slot.tiltX) * CARD_HEIGHT_M * sweatScale * 0.50 : isPeeling ? 0.0045 : 0),
+            slot.pos.z,
+          );
+          const euler = new THREE.Euler(rs.faceUp ? slot.tiltX : (isPeeling ? 0.07 : 0), 0, rs.faceUp ? 0 : Math.PI, 'YXZ');
+          pushTableCardShadow(pos.x, pos.z, 0, sweatScale, 0.006 + sq * 0.022);
+          pushTableCard(
+            pos,
+            euler,
+            getCardUvRect(rs.card),
+            isPeeling ? [0.22, 0.17, 0.06] : [0.09, 0.068, 0.02],
+            sweatScale,
+            BRIGHT_LEGAL_TINT,
+            sq,
+          );
+        }
+
+        // 1-Tap Rabbit Hunt un-dealt Turn/River ethereal silver-blue board cards!
+        if (activeRabbitCards.length > 0 && commCards.length < 5) {
+          activeRabbitCards.slice(0, 5 - commCards.length).forEach((rCard, ri) => {
+            if (suppressedPbCardIds.has(rCard.id)) return;
+            const slot = this.computeCommunitySlotPos(commCards.length + ri, totalBoardCards, isPortraitPokerView);
+            const euler = new THREE.Euler(slot.tiltX, 0, 0, 'YXZ');
+            pushTableCardShadow(slot.pos.x, slot.pos.z, 0, slot.scale, 0.0045);
+            pushTableCard(slot.pos, euler, getCardUvRect(rCard), RABBIT_HUNT_GLOW, slot.scale, RABBIT_HUNT_TINT, 0);
+          });
+        }
+
+        // 3D Felt Showdown Theater: Surviving 6-Max Rival Hole Cards flipped neatly in front of their seats!
+        if (pb.revealedRivalHoleCards) {
+          const rScale = isPortraitPokerView ? 0.78 : 0.86;
+          for (const [seatKey, cards] of Object.entries(pb.revealedRivalHoleCards) as Array<
+            [PokerSeatKey, Array<Card & { faceUp?: boolean }> | undefined]
+          >) {
+            if (!cards || cards.length === 0) continue;
+            const canon = normalizePokerSeatKey(seatKey);
+            if (canon === 'south') continue;
+            const slotDef = RIVAL_SHOWDOWN_FELT_SLOTS[canon];
+            cards.slice(0, 2).forEach((rCard, ci) => {
+              if (suppressedPbCardIds.has(rCard.id)) return;
+              const isFaceUp = rCard.faceUp !== false;
+              const isWinnerCard = hasShowdownWinners && winningFiveSet.has(rCard.id);
+              const isDimmedLoser = hasShowdownWinners && !isWinnerCard;
+              const liftY = isWinnerCard ? 0.024 * showdownLiftEase : 0;
+              const effRScale = isWinnerCard ? rScale * (1 + 0.045 * showdownLiftEase) : rScale;
+              const ox = (ci - 0.5) * (isPortraitPokerView ? 0.068 : 0.074);
+              const rx = slotDef.x + ox;
+              const rz = slotDef.z;
+              const tiltX = isFaceUp ? 0.22 : 0;
+              const tiltLift = isFaceUp ? Math.sin(tiltX) * CARD_HEIGHT_M * effRScale * 0.50 : 0;
+              const pos = new THREE.Vector3(rx, BASE_CARD_Y + 0.008 + tiltLift + liftY + ci * 0.0014, rz);
+              const euler = new THREE.Euler(tiltX, slotDef.yaw + (ci - 0.5) * -0.07, isFaceUp ? 0 : Math.PI, 'YXZ');
+              const glow: [number, number, number] = isWinnerCard ? [0.38, 0.28, 0.07] : [0.06, 0.045, 0.014];
+              const tint = isDimmedLoser ? NON_WINNER_DIM_TINT : BRIGHT_LEGAL_TINT;
+              pushTableCardShadow(rx, rz, euler.y, effRScale, 0.004 + liftY * 0.95);
+              pushTableCard(pos, euler, isFaceUp ? getCardUvRect(rCard) : backUv, glow, effRScale, tint, 0);
+              if (isWinnerCard) {
+                const framePos = pos.clone().add(new THREE.Vector3(0, 0.0022, 0));
+                pushActiveCardFrame(framePos, new THREE.Quaternion().setFromEuler(euler), effRScale * 1.015, '#FFE066');
+              }
+            });
+          }
         }
 
         if (pb.pokerHoleCards && pb.pokerHoleCards.length > 0) {
           const holeCards = pb.pokerHoleCards.slice(0, 2);
-          if (isPortraitPokerView && camera) {
-            // Mobile Portrait (390x844): project BOTH player Hole Cards LARGE, crisp Hi-DPI & cleanly ABOVE You/$540 + bottom console!
+          const hasFaceDownHole = holeCards.some((c) => c.faceUp === false);
+          if (isPortraitPokerView && camera && !hasFaceDownHole && !this.suppressPortraitPokerFgHoleCards) {
+            // BUG-070 FIX: Mobile Portrait (390x844) revealed face-up Hole Cards framed cleanly ABOVE whisper & action bar (0px button/index overlap!)
             const dist = 0.88;
-            const holeFgScale = 1.32;
+            const holeFgScale = 0.98;
             holeCards.forEach((holeCard, hi) => {
+              if (suppressedPbCardIds.has(holeCard.id)) return;
               const centered = holeCards.length > 1 ? hi - (holeCards.length - 1) * 0.5 : 0;
-              const lx = centered * 0.150;
-              const ly = -0.255 - Math.abs(centered) * 0.005;
-              const lz = -dist + hi * 0.014;
-              const roll = -centered * 0.19;
+              const isWinnerCard = hasShowdownWinners && winningFiveSet.has(holeCard.id);
+              const isDimmedLoser = hasShowdownWinners && !isWinnerCard;
+              const isLiveBest = !hasShowdownWinners && liveBestSet.has(holeCard.id);
+              const isLiveBestUnused = hasLiveBestFive && !isLiveBest;
+              const shake = this.sampleRejectShake(now, holeCard.id);
+              const lx = centered * 0.136 + (shake ? shake.normWave * 0.014 : 0);
+              const ly =
+                -0.148 -
+                Math.abs(centered) * 0.004 +
+                (isWinnerCard ? 0.020 * showdownLiftEase : isLiveBest ? 0.006 : 0) +
+                (shake ? Math.abs(shake.normWave) * 0.010 : 0);
+              const lz = -dist + hi * 0.016;
+              const roll = -centered * 0.11;
               const pitch = Math.PI * 0.485;
               const camSpacePos = new THREE.Vector3(lx, ly, lz);
               const worldPos = camSpacePos.applyMatrix4(camera.matrixWorld);
@@ -4305,54 +5269,99 @@ export class CardInstancedPool {
               );
               const worldQuat = camera.quaternion.clone().multiply(localQuat);
               const worldEuler = new THREE.Euler().setFromQuaternion(worldQuat);
-              const sq = this.holeCardSqueezes.get(holeCard.id) ?? pb.holeCardSqueeze?.[holeCard.id] ?? 0;
+              const sqTarget = this.holeCardSqueezes.get(holeCard.id) ?? pb.holeCardSqueeze?.[holeCard.id] ?? 0;
+              const sq = this.sampleCornerSqueezeSpring(holeCard.id, sqTarget, squeezeSpringDtSec);
+              this.activeMaxSqueeze01 = Math.max(this.activeMaxSqueeze01, sq);
+              const glow: [number, number, number] = isWinnerCard
+                ? [0.34, 0.25, 0.06]
+                : sq > 0.01
+                  ? [0.16, 0.12, 0.03]
+                  : isLiveBest
+                    ? [0.15, 0.11, 0.028]
+                    : [0.06, 0.044, 0.012];
+              const tint = isDimmedLoser
+                ? NON_WINNER_DIM_TINT
+                : isLiveBestUnused
+                  ? LIVE_BEST_UNUSED_DIM_TINT
+                  : BRIGHT_LEGAL_TINT;
               pushHandCard(
                 worldPos,
                 worldEuler,
                 holeCard,
-                sq > 0.01 ? [0.14, 0.10, 0.025] : [0.06, 0.044, 0.012],
+                glow,
                 holeFgScale,
-                BRIGHT_LEGAL_TINT,
+                tint,
                 false,
                 sq,
               );
+              if (isWinnerCard) {
+                pushActiveCardFrame(worldPos, worldQuat, holeFgScale, '#FFE27A');
+              }
             });
           } else {
-            // Desktop / Landscape: 1.24x broadcast Hole Cards seated strictly INSIDE the green felt (zero wooden rail overlap!)
-            // with ~88% flat rectangular card body + crisp ~22% peeled lower-left corner revealing the jumbo rank & suit index!
-            const holeScale = 1.24;
+            // BUG-071d & BUG-077 FIX: Felt Hole Cards seated strictly inside felt (z=+0.205, scale=1.14 -> top +0.113m clear of Main Pot +0.068m,
+            // bottom +0.297m strictly inside Pullman's +0.305m brass rail rod — ZERO brass rod slicing & ZERO pot chip touch!)
+            const holeScale = isPortraitPokerView ? 1.14 : 1.16;
             const holeTiltX = 0.115;
             const holeTiltLift = Math.sin(holeTiltX) * CARD_HEIGHT_M * holeScale * 0.50;
-            const spacing = DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.38;
+            const spacing = isPortraitPokerView
+              ? 0.148
+              : DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.32;
             holeCards.forEach((holeCard, hi) => {
+              if (suppressedPbCardIds.has(holeCard.id)) return;
               const centered = holeCards.length > 1 ? hi - (holeCards.length - 1) * 0.5 : 0;
               const isFaceUp = holeCard.faceUp !== false;
-              const hx = centered * spacing;
-              const hz = 0.190 + Math.abs(centered) * 0.004;
-              const sqRaw = this.holeCardSqueezes.get(holeCard.id) ?? pb.holeCardSqueeze?.[holeCard.id] ?? 0;
-              const isPeelingDown = !isFaceUp && sqRaw > 0.01;
+              const isWinnerCard = hasShowdownWinners && winningFiveSet.has(holeCard.id);
+              const isDimmedLoser = hasShowdownWinners && !isWinnerCard;
+              const isLiveBest = !hasShowdownWinners && liveBestSet.has(holeCard.id);
+              const isLiveBestUnused = hasLiveBestFive && !isLiveBest;
+              const shake = this.sampleRejectShake(now, holeCard.id);
+              const hx = centered * spacing + (shake ? shake.normWave * 0.012 : 0);
+              const hz =
+                (isPortraitPokerView ? 0.205 : 0.195) +
+                Math.abs(centered) * 0.004 -
+                (shake ? Math.abs(shake.normWave) * 0.018 : 0);
+              const sqTarget = this.holeCardSqueezes.get(holeCard.id) ?? pb.holeCardSqueeze?.[holeCard.id] ?? 0;
+              const sqSmooth = this.sampleCornerSqueezeSpring(holeCard.id, sqTarget, squeezeSpringDtSec);
+              this.activeMaxSqueeze01 = Math.max(this.activeMaxSqueeze01, sqSmooth);
+              const isPeelingDown = !isFaceUp && sqSmooth > 0.01;
+              const liftY = isWinnerCard ? 0.016 * showdownLiftEase : isLiveBest ? 0.0035 : 0;
               const hy =
                 BASE_CARD_Y +
                 0.0020 +
                 (isFaceUp ? holeTiltLift : 0) +
-                (isPeelingDown ? 0.0038 : 0) +
-                hi * 0.0014;
+                (isPeelingDown ? 0.0042 : 0) +
+                liftY +
+                hi * 0.0016;
               const yaw = isPeelingDown ? 0.04 : -centered * 0.11;
-              // Positive aCornerSqueeze on a player's face-down hole card peels ONLY the outer ~22% South-Left corner
-              // past 90 deg UPWARD (+worldY) toward the camera, clearly revealing the real rank & suit index underneath!
-              const sq = Math.abs(sqRaw);
+              const sq = Math.abs(sqSmooth);
               const pos = new THREE.Vector3(hx, hy, hz);
-              const euler = new THREE.Euler(isFaceUp ? holeTiltX : (isPeelingDown ? 0.06 : 0), yaw, isFaceUp ? 0 : Math.PI, 'YXZ');
-              pushTableCardShadow(hx, hz, yaw, holeScale, 0.006 + holeTiltLift * 0.45);
+              const euler = new THREE.Euler(isFaceUp ? holeTiltX : (isPeelingDown ? 0.08 : 0), yaw, isFaceUp ? 0 : Math.PI, 'YXZ');
+              const glow: [number, number, number] = isWinnerCard
+                ? [0.34, 0.25, 0.06]
+                : sq > 0.01
+                  ? [0.22, 0.17, 0.06]
+                  : isLiveBest
+                    ? [0.15, 0.11, 0.028]
+                    : [0.075, 0.056, 0.016];
+              const tint = isDimmedLoser
+                ? NON_WINNER_DIM_TINT
+                : isLiveBestUnused
+                  ? LIVE_BEST_UNUSED_DIM_TINT
+                  : BRIGHT_LEGAL_TINT;
+              pushTableCardShadow(hx, hz, yaw, holeScale, 0.006 + holeTiltLift * 0.45 + liftY * 0.85 + sq * 0.022);
               pushTableCard(
                 pos,
                 euler,
                 getCardUvRect(holeCard),
-                sqRaw > 0.01 ? [0.20, 0.16, 0.06] : [0.075, 0.056, 0.016],
+                glow,
                 holeScale,
-                BRIGHT_LEGAL_TINT,
+                tint,
                 sq,
               );
+              if (isWinnerCard) {
+                pushActiveCardFrame(pos, new THREE.Quaternion().setFromEuler(euler), holeScale, '#FFE27A');
+              }
             });
           }
         }
@@ -4361,38 +5370,27 @@ export class CardInstancedPool {
       if (pb.mode === 'blackjack') {
         if (pb.blackjackDealerCards && pb.blackjackDealerCards.length > 0) {
           const dealerCards = pb.blackjackDealerCards.slice(0, 8);
-          const dealerScale = dealerCards.length >= 4 ? 0.86 : 1.04;
-          const dealerTiltX = 0.06;
-          const dealerTiltLift = Math.sin(dealerTiltX) * CARD_HEIGHT_M * dealerScale * 0.50;
-          const stepX = dealerCards.length >= 4 ? 0.076 : 0.118;
           dealerCards.forEach((entry, di) => {
-            const centered = di - (dealerCards.length - 1) * 0.5;
-            const dx = centered * stepX;
-            const dz = -0.188;
+            if (suppressedPbCardIds.has(entry.card.id) || this.sweptBjCardIds.has(entry.card.id)) return;
+            const slot = this.computeBlackjackDealerCardPos(di, dealerCards.length, entry.faceUp);
             const isHolePeek =
               !entry.faceUp && Boolean(pb.blackjackShoe?.dealerPeekingHoleCard);
-            const rawSq = isHolePeek
+            const rawSqTarget = isHolePeek
               ? 0.48 + 0.08 * Math.sin(now * 0.007)
               : (this.holeCardSqueezes.get(entry.card.id) ?? pb.holeCardSqueeze?.[entry.card.id] ?? 0);
+            const rawSq = this.sampleCornerSqueezeSpring(entry.card.id, rawSqTarget, squeezeSpringDtSec);
             const isPeeking = isHolePeek || rawSq > 0.01;
-            // Lift base Y +0.0045m when peeking & pass signed negative squeeze for face-down dealer card
-            // so the North-facing corner curls strictly UPWARD (+worldY) into air with ZERO underground clipping!
-            const dy =
-              BASE_CARD_Y +
-              0.0016 +
-              (entry.faceUp ? dealerTiltLift : 0) +
-              (isPeeking ? 0.0045 : 0) +
-              di * 0.0016;
+            const dy = slot.pos.y + (isPeeking ? 0.0045 : 0);
             const sq = !entry.faceUp && rawSq > 0.001 ? -Math.abs(rawSq) : rawSq;
-            const pos = new THREE.Vector3(dx, dy, dz);
-            const euler = new THREE.Euler(entry.faceUp ? dealerTiltX : 0, 0, entry.faceUp ? 0 : Math.PI, 'YXZ');
-            pushTableCardShadow(dx, dz, 0, dealerScale, 0.004 + di * 0.001);
+            const pos = new THREE.Vector3(slot.pos.x, dy, slot.pos.z);
+            const euler = new THREE.Euler(slot.tiltX, 0, entry.faceUp ? 0 : Math.PI, 'YXZ');
+            pushTableCardShadow(pos.x, pos.z, 0, slot.scale, 0.004 + di * 0.001 + Math.abs(sq) * 0.016);
             pushTableCard(
               pos,
               euler,
               entry.faceUp ? getCardUvRect(entry.card) : backUv,
               isHolePeek ? [0.14, 0.10, 0.024] : [0.04, 0.03, 0.008],
-              dealerScale,
+              slot.scale,
               BRIGHT_LEGAL_TINT,
               sq,
             );
@@ -4403,42 +5401,63 @@ export class CardInstancedPool {
           const splitHands = pb.blackjackSplitHands.slice(0, 4);
           const isPortraitBj =
             (camera ? camera.aspect : this.viewportWidth / Math.max(1, this.viewportHeight)) < 0.85;
-          const isPortrait2x2 = isPortraitBj && splitHands.length >= 3;
-          const lanes = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(
-            splitHands.length,
-            isPortraitBj,
-          );
-          const bjScale = isPortrait2x2 ? 0.72 : splitHands.length >= 3 ? 0.76 : 1.00;
-          const cardStepX = isPortrait2x2 ? 0.026 : 0.044;
+          const hasMultiSplit = splitHands.length >= 2;
           splitHands.forEach((hand, hIdx) => {
-            const laneIdx = Math.max(0, Math.min(lanes.length - 1, hand.handIndex ?? hIdx));
-            const laneCenter = lanes[laneIdx] ?? lanes[hIdx];
-            if (!laneCenter) return;
-            const handGlow: [number, number, number] = hand.isActive
-              ? [0.16, 0.12, 0.03]
+            const isActiveHand = Boolean(hand.isActive);
+            const activeLiftY = hasMultiSplit && isActiveHand ? 0.0035 : 0;
+            const handGlow: [number, number, number] = isActiveHand
+              ? hasMultiSplit
+                ? [0.24, 0.18, 0.05]
+                : [0.16, 0.12, 0.03]
               : [0, 0, 0];
+            const handTint = hasMultiSplit && !isActiveHand ? INACTIVE_SPLIT_DIM_TINT : BRIGHT_LEGAL_TINT;
             hand.cards.forEach((card, ci) => {
+              if (suppressedPbCardIds.has(card.id) || this.sweptBjCardIds.has(card.id)) return;
               const isDoubleDown =
                 Boolean(hand.doubleDownCardId && hand.doubleDownCardId === card.id) ||
                 Boolean((card as Card & { isDoubleDownCard?: boolean }).isDoubleDownCard);
-              // Keep Card 1 & Card 2 top-left indices 100% exposed even when a 90-deg sideways Double-Down card lands!
-              const cx =
-                laneCenter[0] +
-                ci * cardStepX -
-                (hand.cards.length - 1) * (cardStepX * 0.38) +
-                (isDoubleDown ? -0.012 : 0);
-              const cy = BASE_CARD_Y + 0.0014 + ci * 0.0020 + (isDoubleDown ? 0.0028 : 0);
-              const cz =
-                laneCenter[2] +
-                (isPortrait2x2 ? (laneIdx < 2 ? 0.044 : 0.026) : 0.004) -
-                ci * (isPortrait2x2 ? 0.008 : 0.011) +
-                (isDoubleDown ? (isPortrait2x2 ? 0.042 : 0.066) : 0);
-              const yaw = isDoubleDown ? Math.PI * 0.5 : (ci - (hand.cards.length - 1) * 0.5) * -0.04;
-              const sq = this.holeCardSqueezes.get(card.id) ?? pb.holeCardSqueeze?.[card.id] ?? 0;
-              const pos = new THREE.Vector3(cx, cy, cz);
-              const euler = new THREE.Euler(0.055, yaw, 0, 'YXZ');
-              pushTableCardShadow(cx, cz, yaw, bjScale, 0.004 + ci * 0.001);
-              pushTableCard(pos, euler, getCardUvRect(card), handGlow, bjScale, BRIGHT_LEGAL_TINT, sq);
+              const doubleSqueezeSpec =
+                isDoubleDown &&
+                pb.blackjackDoubleSqueeze &&
+                pb.blackjackDoubleSqueeze.cardId === card.id &&
+                pb.blackjackDoubleSqueeze.progress01 < 0.99
+                  ? pb.blackjackDoubleSqueeze
+                  : null;
+              const isFaceDownDouble = Boolean(doubleSqueezeSpec);
+              const slot = this.computeBlackjackSplitCardPos(
+                hand.handIndex ?? hIdx,
+                splitHands.length,
+                ci,
+                hand.cards.length,
+                isDoubleDown,
+                isPortraitBj,
+              );
+              const sqTarget = doubleSqueezeSpec
+                ? THREE.MathUtils.clamp(doubleSqueezeSpec.progress01, 0, 1)
+                : (this.holeCardSqueezes.get(card.id) ?? pb.holeCardSqueeze?.[card.id] ?? 0);
+              const sq = this.sampleCornerSqueezeSpring(card.id, sqTarget, squeezeSpringDtSec);
+              this.activeMaxSqueeze01 = Math.max(this.activeMaxSqueeze01, sq);
+              const pos = new THREE.Vector3(
+                slot.pos.x,
+                slot.pos.y + activeLiftY + (isFaceDownDouble && sq > 0.01 ? 0.0042 : 0),
+                slot.pos.z,
+              );
+              const euler = new THREE.Euler(
+                isFaceDownDouble ? (sq > 0.01 ? 0.06 : 0) : 0.055,
+                slot.yaw,
+                isFaceDownDouble ? Math.PI : 0,
+                'YXZ',
+              );
+              pushTableCardShadow(pos.x, pos.z, slot.yaw, slot.scale, 0.004 + ci * 0.001 + activeLiftY + sq * 0.020);
+              pushTableCard(
+                pos,
+                euler,
+                getCardUvRect(card),
+                isFaceDownDouble && sq > 0.01 ? [0.22, 0.17, 0.06] : handGlow,
+                slot.scale,
+                handTint,
+                sq,
+              );
             });
           });
         }
@@ -5252,6 +6271,25 @@ export class CardInstancedPool {
         rival.seatCompass ??
         rival.compass ??
         (Math.abs(anchor.rotY) < 0.25 ? 'north' : anchor.pos.x < 0 ? 'west' : 'east');
+      // BUG-075 FIX: In Hold'em Poker, immediately hide held Layer-2 card fans for FOLDED (`muckedRivalSeats`)
+      // OR SHOWDOWN-REVEALED (`revealedRivalHoleCards`) rivals so ZERO ghost cards ever float on folded throats/chests!
+      if (isPokerMode && this.pokerBlackjackState) {
+        const seat6 = normalizePokerSeatKey((rival.seatCompass6Max ?? comp) as PokerSeatKey);
+        const isMuckedSeat = (this.pokerBlackjackState.muckedRivalSeats ?? []).some(
+          (s) => normalizePokerSeatKey(s) === seat6,
+        );
+        const isRevealedOnFelt = Boolean(
+          this.pokerBlackjackState.revealedRivalHoleCards &&
+            Object.entries(this.pokerBlackjackState.revealedRivalHoleCards).some(
+              ([k, cards]) =>
+                normalizePokerSeatKey(k as PokerSeatKey) === seat6 &&
+                Boolean(cards && cards.length > 0),
+            ),
+        );
+        if (isMuckedSeat || isRevealedOnFelt) {
+          continue;
+        }
+      }
       // Step 3 / BUG-058: On narrow/tablet viewports (aspect < 0.98, e.g. 768x860), never render disembodied
       // outer side-seat card-fan slivers when the side rival's body & grip anchor sit outside the horizontal viewport!
       // (Bypassed during `split_screen_duel` where splitCamPrimary/Secondary directly frame West/East rivals!)
@@ -5261,12 +6299,12 @@ export class CardInstancedPool {
           continue;
         }
       }
-      // Broadcast receipt fix: hide lone 1-card North hand during hands-wide action toss/reach bursts
-      // so a single remaining card NEVER hovers across Gus's shirt/chin while his hooves are thrown wide!
+      // Broadcast receipt / BUG-075 fix: hide North 1-card (or Poker 2-card) hand during hands-wide action toss/reach bursts
+      // so cards NEVER hover across Glimmer's beak/throat or Gus's shirt while limbs are thrown wide!
       const preMod = this.rivalFanModifiers.get(rival.playerId);
       if (
         comp === 'north' &&
-        visibleHandCount <= 1 &&
+        (visibleHandCount <= 1 || (isPokerMode && visibleHandCount <= 2)) &&
         !rival.allowBlindSlotPick &&
         preMod &&
         preMod.spreadMult <= 0.6
@@ -5841,11 +6879,43 @@ export class CardInstancedPool {
           }
           bankEnv = Math.sin(ap * Math.PI);
         }
+      } else if (f.isBlackjackShoeDeal) {
+        // Authentic 2-stage Blackjack shoe exit: slides straight forward-left out of the angled chute lip (0..26%),
+        // then glides swiftly across the baize into Dealer or Split-Hand slot with damped cardstock settle!
+        const chuteExitPos = f.fromPos
+          .clone()
+          .add(new THREE.Vector3(Math.sin(BLACKJACK_SHOE_YAW_RAD) * 0.072, -0.006, Math.cos(BLACKJACK_SHOE_YAW_RAD) * 0.072));
+        if (p < 0.26) {
+          const cp = p / 0.26;
+          pos.lerpVectors(f.fromPos, chuteExitPos, cp);
+          bankEnv = cp * 0.35;
+        } else {
+          const gp = (p - 0.26) / 0.74;
+          const gEase = 1 - Math.pow(1 - gp, 2.8);
+          pos.lerpVectors(chuteExitPos, f.toPos, gEase);
+          pos.y += Math.sin(gp * Math.PI) * f.arcHeight;
+          flightScale = THREE.MathUtils.lerp(startSc, endSc, gEase);
+          bankEnv = Math.sin(gp * Math.PI);
+        }
+      } else if (f.isDiscardSweep) {
+        const sEase = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        pos.lerpVectors(f.fromPos, f.toPos, sEase);
+        pos.y += Math.sin(p * Math.PI) * f.arcHeight;
+        flightScale = THREE.MathUtils.lerp(startSc, endSc, sEase);
+        if (p > 0.76) {
+          // Tuck smoothly down inside the acrylic discard tray slot at the very end!
+          flightScale *= THREE.MathUtils.lerp(1.0, 0.16, (p - 0.76) / 0.24);
+        }
+        bankEnv = Math.sin(p * Math.PI) * 0.45;
       } else {
         const ease = 1 - Math.pow(1 - p, 3);
         pos.lerpVectors(f.fromPos, f.toPos, ease);
         pos.y += Math.sin(Math.pow(p, 0.84) * Math.PI) * f.arcHeight;
         flightScale = THREE.MathUtils.lerp(startSc, endSc, ease);
+      }
+      if (f.settleBounce && p > 0.80) {
+        const bp = (p - 0.80) / 0.20;
+        pos.y += Math.sin(bp * Math.PI) * f.settleBounce;
       }
 
       const isTrickSweep = f.kind === 'trick_sweep';
@@ -5868,7 +6938,11 @@ export class CardInstancedPool {
           : f.isDeckOrFanPeel
             ? Math.max(0, (p - 0.16) / 0.72)
             : p;
-      const easeRot = 1 - Math.pow(1 - Math.min(1, flipProgress), 2.4);
+      const easeRot = f.isDoubleDownSnap
+        ? p < 0.55
+          ? 0.22 * (p / 0.55)
+          : 0.22 + 0.78 * (1 - Math.pow(1 - (p - 0.55) / 0.45, 2.6))
+        : 1 - Math.pow(1 - Math.min(1, flipProgress), 2.4);
       const yaw = f.startRotY + easeRot * f.spinYaw;
 
       let flipZ: number;
@@ -5880,7 +6954,11 @@ export class CardInstancedPool {
         flipZ = (1 - easeRot) * Math.PI + aeroBankRoll;
       }
 
-      let flightEuler = new THREE.Euler(aeroGlidePitch, yaw, flipZ, 'YXZ');
+      const finalPitch =
+        f.endTiltX !== undefined
+          ? THREE.MathUtils.lerp(aeroGlidePitch, f.endTiltX, THREE.MathUtils.smoothstep(p, 0.55, 1.0))
+          : aeroGlidePitch;
+      let flightEuler = new THREE.Euler(finalPitch, yaw, flipZ, 'YXZ');
       if (f.isHeroPickupPeel && camera) {
         // 340ms hero peel gliding smoothly toward your hand (capped perspective scale so it NEVER balloons giant into the lens!)
         const heroEnv = Math.sin(p * Math.PI);
@@ -5909,11 +6987,14 @@ export class CardInstancedPool {
         }
       }
 
-      const flightGlow: [number, number, number] = f.isPondDraw
-        ? [0.24, 0.18, 0.06]
-        : f.kind === 'trick_sweep'
-          ? [0.16, 0.12, 0.04]
-          : [0.15, 0.11, 0.035];
+      const flightGlow: [number, number, number] = f.endGlow
+        ? f.endGlow
+        : f.isPondDraw
+          ? [0.24, 0.18, 0.06]
+          : f.kind === 'trick_sweep'
+            ? [0.16, 0.12, 0.04]
+            : [0.15, 0.11, 0.035];
+      const flightTint = f.endTint ?? BRIGHT_LEGAL_TINT;
       // Altitude-reactive directional tabletop shadow beneath every airborne card + subtle aerodynamic paper-flex curl!
       if (pos.z < 0.42 && flightScale > 0.12) {
         pushTableCardShadow(pos.x, pos.z, yaw, flightScale, Math.max(0.004, pos.y));
@@ -5933,7 +7014,7 @@ export class CardInstancedPool {
             : backUv,
         flightGlow,
         flightScale,
-        BRIGHT_LEGAL_TINT,
+        flightTint,
         aeroCardFlex,
         aeroTwist,
         aeroArch,
@@ -8325,10 +9406,13 @@ export class CardInstancedPool {
       this.activeFlights.length > 0 ||
       this.activeRejectShakes.size > 0 ||
       this.handSpringsSettling ||
+      this.squeezeSpringsSettling ||
       Math.abs(this.currentHandDipPx - this.targetHandDipPx) > 0.35 ||
       this.dragInputState !== null ||
       this.pulledTableCard !== null ||
       this.riffleShuffleAnim !== null ||
+      this.rabbitHuntOverride !== null ||
+      (this.pbShowdownLiftStartMs > 0 && performance.now() - this.pbShowdownLiftStartMs < 240) ||
       this.warDominoAnim !== null ||
       this.warRefillGlideAnims.length > 0 ||
       Array.from(this.warCenterCardSpawnMs.values()).some((t) => performance.now() - t < 260) ||

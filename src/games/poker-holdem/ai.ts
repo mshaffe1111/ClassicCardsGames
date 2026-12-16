@@ -648,9 +648,15 @@ function buildBystanders(view: PokerCpuPublicView): HumanTimingBystanderInput[] 
  * Accepts ONLY `PokerCpuPublicView` (compile-time guarantee against hidden-card peeking!)
  * and integrates `computeHumanTimingDecision` with 6-Max <= 3500ms routine wave pacing.
  */
+export interface PokerCpuDecisionOptions {
+  /** True when this rival is on real 5-hand AI Tilt (e.g. after Hero flashed a bluff or stacked them). */
+  isTilted?: boolean;
+}
+
 export function choosePokerCpuDecision(
   view: PokerCpuPublicView,
   rng?: SeededRng,
+  options?: PokerCpuDecisionOptions,
 ): PokerCpuDecision {
   const legal = view.legalActions;
   const me = view.seats[view.mySeatIndex];
@@ -664,7 +670,17 @@ export function choosePokerCpuDecision(
         0,
     );
 
-  const params = getPokerArchetypeParams(view.myMascotId);
+  const baseParams = getPokerArchetypeParams(view.myMascotId);
+  const params: PokerArchetypeStrategyParams = options?.isTilted
+    ? {
+        ...baseParams,
+        preflopOpenChen: Math.max(0.2, baseParams.preflopOpenChen - 1.6),
+        preflopCallRaiseShift: baseParams.preflopCallRaiseShift - 0.8,
+        aggression: Math.min(0.96, baseParams.aggression + 0.16),
+        bluffFreq: Math.min(0.55, baseParams.bluffFreq + 0.12),
+        callLooseness: Math.min(0.35, baseParams.callLooseness + 0.14),
+      }
+    : baseParams;
   const posScore = computePositionScore01(view);
   const activeSeats = view.seats.filter((s) => !s.eliminated && !s.folded);
   const avgStack =
@@ -878,9 +894,27 @@ export function choosePokerCpuDecision(
         (isRelaxed ? 0.05 : 0);
       const effectiveCallThreshold = Math.max(0.08, reqEquity01 - callMargin);
 
-      // Monster hand: raise for value or slowplay call on flop/turn
+      // Monster hand: Cleo's signature Turn/River Check-Raise Trap, value raise, or Flop slowplay call
       if (evalCtx.isMonster) {
-        if (!isRiver && localRng.next() < effectiveSlowplayProb * 0.75) {
+        const checkedEarlierThisStreet = view.publicHistory.some(
+          (h) => h.street === view.street && h.actorId === me.id && h.kind === 'check',
+        );
+        const shouldSpringCheckRaiseTrap =
+          checkedEarlierThisStreet &&
+          legal.canRaise &&
+          view.streetRaiseCount < 3 &&
+          (params.archetype === 'trapping_shark' || view.street === 'turn' || isRiver);
+
+        if (shouldSpringCheckRaiseTrap) {
+          const trapRaiseTo = Math.round(
+            view.currentBet * 2.6 + view.potChips * params.betSizePotFrac * 0.5,
+          );
+          const shove = spr <= 1.6 || trapRaiseTo >= legal.maxRaiseToChips * 0.8;
+          chosenAction = buildLegalAggressiveAction(view, trapRaiseTo, shove);
+          wasSlowplayIntent = true;
+          decisionEntropy = 0.78;
+          reasonTag = 'postflop_check_raise_trap';
+        } else if (!isRiver && localRng.next() < effectiveSlowplayProb * 0.75) {
           chosenAction = { type: 'CALL', actorId: me.id };
           wasSlowplayIntent = true;
           decisionEntropy = 0.58;

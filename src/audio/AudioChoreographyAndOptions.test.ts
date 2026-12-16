@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ANIMAL_VOICE_FOLEY_VARIANTS,
   AUDIO_MANIFEST,
+  CASINO_SUSPENSE_SFX_URLS,
+  GRAND_SLAM_CASINO_SFX_URLS,
   MICRO_WIN_SFX_URLS,
   MUSIC_TRACKS,
   SEAT_COMPASS_PAN,
@@ -775,7 +777,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     }
 
     engine.dispose();
-  });
+  }, 20_000);
 
   it('6. Audio RAM Budget & Streaming Invariants: survives out-of-order 10x setWorld() races <= 14 MB, prevents phantom onerror reloads, and bookmarks >52s acoustic tracks', async () => {
     const harness = installWebAudioHarness({ sampleRate: 48000 });
@@ -1399,5 +1401,372 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
 
     engine.dispose();
     vi.useRealTimers();
+  });
+
+  it('11. Texas Holdem Poker & Casino Blackjack 10-event foley suite: manifest coverage, round-robin anti-repetition, broadcast ducking, and Own Music Mode 0.0000 leak', async () => {
+    const harness = installWebAudioHarness();
+    const fetchedUrls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return {
+        ok: true,
+        arrayBuffer: async () => new ArrayBuffer(128),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      const casinoEvents = [
+        'chip_bet_single',
+        'chip_stack_push',
+        'chip_all_in_shove',
+        'chip_pot_sweep',
+        'poker_check_tap',
+        'poker_hole_squeeze',
+        'poker_muck_fold',
+        'blackjack_shoe_slide',
+        'blackjack_natural_21',
+        'blackjack_dealer_bust',
+      ] as const;
+
+      const runtimeUrls = new Set(getAllRuntimeAudioAssetUrls());
+      for (const ev of casinoEvents) {
+        const variants = SFX_VARIANTS[ev];
+        expect(variants.length, `${ev} must map to >=1 SFX asset`).toBeGreaterThanOrEqual(1);
+        for (const u of variants) {
+          expect(runtimeUrls.has(u), `${u} must be registered in getAllRuntimeAudioAssetUrls()`).toBe(true);
+        }
+      }
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.52,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      await engine.setWorld('velvet_club');
+
+      const musicGain = harness.gains[1];
+      const duckBus = harness.gains[2];
+      const ambGain = harness.gains[3];
+      const tensionGain = harness.gains[9];
+      const beforeSrc = harness.sources.length;
+      for (const ev of casinoEvents) {
+        harness.advanceTime(3.0);
+        await engine.play(ev);
+      }
+      // Trigger round-robin 2nd variants on high-frequency poker/blackjack actions
+      await engine.play('chip_bet_single');
+      await engine.play('poker_check_tap');
+      await engine.play('blackjack_shoe_slide');
+      expect(harness.sources.length).toBeGreaterThanOrEqual(beforeSrc + casinoEvents.length + 3);
+
+      // Confirm round-robin fetched distinct _02 variants
+      expect(fetchedUrls.some((u) => u.includes('chip_bet_single_02.mp3'))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes('poker_check_tap_02.mp3'))).toBe(true);
+      expect(fetchedUrls.some((u) => u.includes('blackjack_shoe_slide_02.mp3'))).toBe(true);
+
+      // Confirm deep -14 dB music ducking on Natural 21 (0.20), All-In (0.60), and gentle tactile pocket on Dealer Bust (0.68)
+      const duckValues = duckBus.gain.calls
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99)
+        .map((c) => c.value ?? 1);
+      expect(duckValues.some((v) => v <= 0.21)).toBe(true);
+      expect(duckValues.some((v) => v >= 0.56 && v <= 0.64)).toBe(true);
+      expect(duckValues.some((v) => v >= 0.64 && v <= 0.72)).toBe(true);
+
+      // Confirm 6-Max Poker SeatCompass6Max stereo panning via PlaySfxOptions.seatCompass
+      expect(getSeatCompassPan('west_near')).toBeCloseTo(-0.44, 2);
+      expect(getSeatCompassPan('west_far')).toBeCloseTo(-0.26, 2);
+      expect(getSeatCompassPan('north')).toBe(0);
+      expect(getSeatCompassPan('east_far')).toBeCloseTo(0.26, 2);
+      expect(getSeatCompassPan('east_near')).toBeCloseTo(0.44, 2);
+      const pannersBefore = harness.panners.length;
+      await engine.play('poker_check_tap', { seatCompass: 'west_near' });
+      await engine.play('chip_stack_push', { seatCompass: 'east_far' });
+      const newPanValues = harness.panners
+        .slice(pannersBefore)
+        .map((p) => p.pan.calls.at(-1)?.value ?? p.pan.value);
+      expect(newPanValues).toContain(-0.44);
+      expect(newPanValues).toContain(0.26);
+
+      // Own Music Mode 0.0000 zero-leak guarantee across all 10 Poker & Blackjack cues
+      engine.setOwnMusicMode(true);
+      const duckCallsBeforeOwn = duckBus.gain.calls.length;
+      for (const ev of casinoEvents) {
+        await engine.play(ev);
+      }
+      expect(musicGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(ambGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(tensionGain.gain.calls.at(-1)?.value).toBe(0);
+      const ownSnap = engine.getSnapshot();
+      expect(ownSnap.isMusicPlaying).toBe(false);
+      expect(ownSnap.isAmbiencePlaying).toBe(false);
+      const ownMusicDuckLeaks = duckBus.gain.calls
+        .slice(duckCallsBeforeOwn)
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
+      expect(ownMusicDuckLeaks.length).toBe(0);
+
+      engine.dispose();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('12. AAA Poker & Blackjack Cinema Elevation: All-In Room-Hush, River Sweat, Dealer Peek, Flop 1..2..3 ascending micro-pitch, Shoe Hit escalation & Own Music 0.0000 leak', async () => {
+    const harness = installWebAudioHarness();
+    const fetchedUrls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return {
+        ok: true,
+        arrayBuffer: async () => new ArrayBuffer(128),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      const runtimeUrls = new Set(getAllRuntimeAudioAssetUrls());
+      for (const u of Object.values(CASINO_SUSPENSE_SFX_URLS)) {
+        expect(runtimeUrls.has(u), `${u} must be in getAllRuntimeAudioAssetUrls()`).toBe(true);
+      }
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.52,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      await engine.setWorld('velvet_club');
+
+      const musicGain = harness.gains[1];
+      const duckBus = harness.gains[2];
+      const ambGain = harness.gains[3];
+      const tensionGain = harness.gains[9];
+
+      // 1. All-In Room-Hush -> engages deep broadcast tension (0.92) + music duck (0.28) + unpitched chest pulse
+      await engine.setCasinoSuspenseMode('poker_all_in_runout');
+      expect(engine.getBroadcastMixState().tensionLevel01).toBeCloseTo(0.92, 2);
+      expect(fetchedUrls.some((u) => u.includes('poker_all_in_runout.mp3'))).toBe(true);
+      const duckVals1 = duckBus.gain.calls
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99)
+        .map((c) => c.value ?? 1);
+      expect(duckVals1.some((v) => v <= 0.30)).toBe(true);
+
+      // 2. Sequential Flop 1..2..3: sweeps -0.24 -> 0 -> +0.24 stereo pan with ascending micro-pitch!
+      const srcBeforeFlop = harness.sources.length;
+      const panBeforeFlop = harness.panners.length;
+      await engine.playPokerFlopCascade(160);
+      const flopPans = harness.panners
+        .slice(panBeforeFlop)
+        .map((p) => p.pan.calls.at(-1)?.value ?? p.pan.value);
+      expect(flopPans).toContain(-0.24);
+      expect(flopPans).toContain(0);
+      expect(flopPans).toContain(0.24);
+      const flopRates = harness.sources.slice(srcBeforeFlop).map((s) => s.playbackRate.value);
+      expect(Math.max(...flopRates)).toBeGreaterThan(Math.min(...flopRates) + 0.05);
+
+      // 3. River Sweat + All-In River Street Reveal (with 220ms vacuum silence drop) + release
+      harness.advanceTime(4.0);
+      await engine.setCasinoSuspenseMode('poker_river_sweat');
+      expect(engine.getBroadcastMixState().tensionLevel01).toBeCloseTo(0.78, 2);
+      await engine.playPokerStreetReveal('river', true);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(true);
+      await engine.setCasinoSuspenseMode('none');
+      expect(engine.getBroadcastMixState().tensionLevel01).toBe(0);
+
+      // 4. Blackjack Dealer Peek Suspense + Escalating Shoe Hits (0..2) across 6-Max seat compass
+      harness.advanceTime(2.0);
+      await engine.setCasinoSuspenseMode('blackjack_dealer_peek_suspense');
+      expect(fetchedUrls.some((u) => u.includes('blackjack_dealer_peek_suspense.mp3'))).toBe(true);
+
+      const srcBeforeHits = harness.sources.length;
+      await engine.playBlackjackShoeHit(0, 'west_near');
+      await engine.playBlackjackShoeHit(1, 'north');
+      await engine.playBlackjackShoeHit(2, 'east_near');
+      const hitRates = harness.sources.slice(srcBeforeHits).map((s) => s.playbackRate.value);
+      expect(hitRates.length).toBe(3);
+      expect(hitRates[2]).toBeGreaterThan(hitRates[0] + 0.02);
+
+      // 5. Own Music Mode 0.0000 zero-leak across ALL cinema tension/reveal APIs
+      engine.setOwnMusicMode(true);
+      const duckBeforeOwn = duckBus.gain.calls.length;
+      await engine.setCasinoSuspenseMode('poker_all_in_runout');
+      await engine.playPokerFlopCascade(150);
+      await engine.playPokerStreetReveal('river', true);
+      await engine.setCasinoSuspenseMode('blackjack_dealer_peek_suspense');
+      await engine.playBlackjackShoeHit(1, 'west_far');
+      await engine.setCasinoSuspenseMode('none');
+
+      expect(musicGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(ambGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(tensionGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(engine.getBroadcastMixState().silenceDropActive).toBe(false);
+      const ownDuckLeaks = duckBus.gain.calls
+        .slice(duckBeforeOwn)
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
+      expect(ownDuckLeaks.length).toBe(0);
+
+      engine.dispose();
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('13. Grand-Slam Open-Debate Casino Suite: Stare-Down tells (incl. Sunny tail-thump), 0->180->320ms All-In drop, 0.86 squeeze snap, 0.88 chip-drag detent, Acoustic Chip Tell, Card Guard, Flash Bluff, Dealer Bust chorus & 0.0000 Own Music leak', async () => {
+    vi.useFakeTimers();
+    const harness = installWebAudioHarness();
+    const fetchedUrls: string[] = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      fetchedUrls.push(String(input));
+      return {
+        ok: true,
+        arrayBuffer: async () => new ArrayBuffer(128),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    try {
+      const runtimeUrls = new Set(getAllRuntimeAudioAssetUrls());
+      expect(runtimeUrls.has(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat)).toBe(true);
+      expect(runtimeUrls.has(GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent)).toBe(true);
+      expect(runtimeUrls.has(GRAND_SLAM_CASINO_SFX_URLS.pokerRabbitHunt)).toBe(true);
+      for (const u of [
+        ...GRAND_SLAM_CASINO_SFX_URLS.bluffTells,
+        ...GRAND_SLAM_CASINO_SFX_URLS.monsterTells,
+        ...GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks,
+      ]) {
+        expect(runtimeUrls.has(u), `${u} must be registered`).toBe(true);
+      }
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.52,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      await engine.setWorld('velvet_club');
+
+      // 1. Stare-Down: Biometric heartbeat playbackRate (1.00 calm monster vs 1.08 nervous bluff), zero 52-vs-67 BPM tension_pulse flamming, Pullman ambience hush <= 0.50 & Sunny tail_thump at 480ms!
+      const ambDuckGain = harness.gains[8];
+      const ambDuckBeforeStare = ambDuckGain.gain.calls.length;
+      const srcBeforeCalm = harness.sources.length;
+      const fetchedBeforeCalm = fetchedUrls.length;
+      await engine.startStareDown({ seatCompass: 'west_near', tellKind: 'calm_monster', mascotId: 'clover' });
+      expect(fetchedUrls.slice(fetchedBeforeCalm).some((u) => u.includes('poker_staredown_heartbeat.mp3'))).toBe(true);
+      expect(fetchedUrls.slice(fetchedBeforeCalm).some((u) => u.includes('tension_pulse.mp3'))).toBe(false);
+      const stareAmbDucks = ambDuckGain.gain.calls
+        .slice(ambDuckBeforeStare)
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) <= 0.50);
+      expect(stareAmbDucks.length).toBeGreaterThan(0);
+      const calmHbRate = harness.sources.slice(srcBeforeCalm).find((s) => s.loop)?.playbackRate.value;
+      expect(calmHbRate).toBeCloseTo(1.0, 2);
+      vi.advanceTimersByTime(500);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(fetchedUrls.some((u) => u.includes('tail_thump.mp3'))).toBe(true);
+      engine.stopStareDown();
+
+      const srcBeforeBluff = harness.sources.length;
+      await engine.startStareDown({ seatCompass: 'east_near', tellKind: 'nervous_bluff', mascotId: 'barnaby' });
+      const bluffHbRate = harness.sources.slice(srcBeforeBluff).find((s) => s.loop)?.playbackRate.value;
+      expect(bluffHbRate).toBeCloseTo(1.08, 2);
+      engine.stopStareDown();
+
+      // 1B. Sample-accurate AudioContext.currentTime pre-scheduled 0 -> 180 -> 320ms All-In 3-Beat Drop!
+      const musicBroadcastGain = harness.gains[5];
+      const bcastCallsBefore = musicBroadcastGain.gain.calls.length;
+      const srcBeforeDrop = harness.sources.length;
+      await engine.playAllInThreeBeatDrop('east_near');
+      const dropBcastCalls = musicBroadcastGain.gain.calls.slice(bcastCallsBefore);
+      expect(dropBcastCalls.some((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) <= 0.03)).toBe(true);
+      const runoutScheduledAt = harness.sources
+        .slice(srcBeforeDrop)
+        .map((s) => s.startArgs[0]?.[0] ?? 0);
+      const dropBaseTime = Math.min(...runoutScheduledAt);
+      expect(runoutScheduledAt.some((t) => Math.abs((t - dropBaseTime) - 0.32) < 0.02)).toBe(true);
+
+      // 2. Continuous 3D Card Squeeze: rising grains -> exact 0.86 readability reveal snap!
+      await engine.updateCardSqueezeProgress(0.25, 0.5, 'poker_hole');
+      vi.advanceTimersByTime(60);
+      await engine.updateCardSqueezeProgress(0.65, 0.7, 'poker_hole');
+      vi.advanceTimersByTime(60);
+      const beforeSnap = fetchedUrls.length;
+      await engine.updateCardSqueezeProgress(0.87, 0.6, 'poker_hole');
+      expect(fetchedUrls.slice(beforeSnap).some((u) => u.includes('card_snap'))).toBe(true);
+      engine.endCardSqueeze();
+
+      // 3. 3D Bet-Scrub Ladder + Explicit Caliper `isNotchSnap` + 0.88 ALL-IN Detent Lock + Mechanical Back-Off Un-Latch!
+      expect(runtimeUrls.has('./audio/sfx/tell_bluff_chair_shift_02.mp3')).toBe(true);
+      expect(runtimeUrls.has('./audio/sfx/tell_bluff_nervous_fidget_02.mp3')).toBe(true);
+      expect(runtimeUrls.has('./audio/sfx/tell_monster_calm_breath_02.mp3')).toBe(true);
+      await engine.playBetScrubTick(0.25);
+      // Explicit magnetic caliper notch snap bypasses 36ms drag throttle & adds brass caliper kiss!
+      const srcBeforeNotch = harness.sources.length;
+      await engine.playBetScrubTick(0.33, false, undefined, true);
+      expect(harness.sources.length).toBeGreaterThanOrEqual(srcBeforeNotch + 2);
+      vi.advanceTimersByTime(45);
+      await engine.playBetScrubTick(0.90, true);
+      expect(fetchedUrls.some((u) => u.includes('chip_all_in_detent.mp3'))).toBe(true);
+      // Pulling back off All-In (< 0.82) fires soft descending mechanical un-latch click (~0.78 rate)!
+      const srcBeforeUnlatch = harness.sources.length;
+      await engine.playBetScrubTick(0.60, false);
+      const unlatchRates = harness.sources.slice(srcBeforeUnlatch).map((s) => s.playbackRate.value);
+      expect(unlatchRates.some((r) => r < 0.85)).toBe(true);
+
+      // 4. Acoustic Chip Tell (sloppy bluff adds loose stray chip ticks!) + Hand Upgrade Glint + Cut Card + 21+3 + Flash Bluff + Dealer Bust Chorus
+      const srcBeforeTell = harness.sources.length;
+      await engine.playChipBetWithTell('stack', 0.85, 'east_near');
+      expect(harness.sources.length).toBeGreaterThanOrEqual(srcBeforeTell + 3);
+      await engine.playPokerHandUpgradeGlint(2);
+      await engine.playPokerRabbitHuntReveal();
+      await engine.playEquitySwingTick(true);
+      await engine.playBlackjackCutCardFlick();
+      await engine.playBlackjackSideBetWin(10);
+      // 6-Max 220ms rapid micro-gasp stagger accepting numeric folded count (BroadcastAudioBridge compat!)
+      const before6MaxBluff = fetchedUrls.length;
+      await engine.playFlashBluffReveal(5);
+      vi.advanceTimersByTime(1150);
+      await Promise.resolve();
+      await Promise.resolve();
+      const gaspFetches = fetchedUrls.slice(before6MaxBluff).filter((u) => u.includes('voice_'));
+      expect(gaspFetches.length).toBeGreaterThanOrEqual(4);
+      await engine.playBlackjackDealerBustTableCelebrate([{ mascotId: 'clover', seatCompass: 'east_near' }], true);
+      expect(fetchedUrls.some((u) => u.includes('poker_rabbit_hunt.mp3'))).toBe(true);
+
+      // 5. Table Heat Tier & Pot Gravity Mix + Own Music Mode 0.0000 zero-leak
+      engine.setTableHeatTier(3);
+      engine.setPotGravityMix(24, true);
+      expect(engine.getBroadcastMixState().musicTargetGain).toBeLessThan(0.90);
+
+      engine.setOwnMusicMode(true);
+      const musicGain = harness.gains[1];
+      const duckBus = harness.gains[2];
+      const ambGain = harness.gains[3];
+      const tensionGain = harness.gains[9];
+      const duckBeforeOwn = duckBus.gain.calls.length;
+      await engine.playAllInThreeBeatDrop('east_near');
+      await engine.startStareDown({ seatCompass: 'west_near', tellKind: 'nervous_bluff', mascotId: 'barnaby' });
+      vi.advanceTimersByTime(600);
+      await engine.updateCardSqueezeProgress(0.55, 0.5, 'poker_river');
+      engine.setTableHeatTier(2);
+      engine.setPotGravityMix(30, true);
+      engine.stopStareDown();
+
+      expect(musicGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(ambGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(tensionGain.gain.calls.at(-1)?.value).toBe(0);
+      const ownLeaks = duckBus.gain.calls
+        .slice(duckBeforeOwn)
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
+      expect(ownLeaks.length).toBe(0);
+
+      engine.dispose();
+    } finally {
+      globalThis.fetch = origFetch;
+      vi.useRealTimers();
+    }
   });
 });

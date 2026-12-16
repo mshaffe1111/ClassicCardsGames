@@ -17,6 +17,7 @@ import {
   type DirectorSeatWorldAnchor,
   type PokerSeatKey,
   type RivalThinkingPhase,
+  type StareDownTellType,
 } from '../DirectorVisualContract';
 import { withAssetVersion } from '../assetVersion';
 import { FLOOR_Y, SIDE_CHAIR_SEAT_PAN_Y, type SeatPoseSpec } from '../tables/TableRegistry';
@@ -384,7 +385,7 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     northFanWidthScale: 0.78,
   },
   pip: {
-    northGripUv: [0.495, 0.874],
+    northGripUv: [0.495, 0.908],
     // Compensated 4.7% U offset into Glimmer's talons
     westGripUv: [0.722, 0.438],
     westFeetUv: [0.610, 0.966, 0.833, 0.930],
@@ -943,6 +944,13 @@ export class LivingPartnerRigManager {
   private readonly v3SideGeom = new THREE.PlaneGeometry(0.58, 0.78, 1, 1);
   private hoveredRivalTarget: { rivalId: string; slotNormX?: number } | null = null;
   private latestElapsedSec = 0;
+  private activeStareDown: {
+    slotPlayerId: string;
+    seatOrId: string;
+    tellType: StareDownTellType;
+    startSec: number;
+    endSec: number;
+  } | null = null;
   private readonly turnCoasterGeom = buildGroundedTurnCoasterGeometry();
   private readonly turnCoasterTex = makeEngravedTurnCoasterTexture();
   private readonly mergedBookStack = buildMergedBookStackGeometries();
@@ -999,6 +1007,7 @@ export class LivingPartnerRigManager {
   private lastCamaraderieSig = '';
   private disposed = false;
   private blackjackDealerActive = false;
+  private blackjackShoeShadowsActive = false;
   private pokerNorthCupActive = false;
   private portraitPokerSemicircle = false;
   private isLobbyMode = false;
@@ -1067,15 +1076,41 @@ export class LivingPartnerRigManager {
     yaw: number;
   } {
     // Dedicated 6-Max wing seating (west_far / east_far / west_near / east_near / north)
+    // Shared species sit-drop & maxGroundedY grounding applied identically across North, NW & NE (ZERO hovering NW/NE busts!)
+    const computeRearSpeciesSitDrop = (): number => {
+      const trunkLift = slot.mascotId === 'bramwell' ? -0.014 : 0;
+      const muleSitDrop = slot.mascotId === 'mochi' ? -0.030 : 0;
+      const cloverSitDrop = slot.mascotId === 'clover' ? -0.018 : 0;
+      const tortoiseSitDrop = slot.mascotId === 'aldous' ? -0.046 : 0;
+      const roccoSitLift = slot.mascotId === 'rocco' ? 0.014 : 0;
+      const pigSitDrop = slot.mascotId === 'barnaby' ? -0.014 : 0;
+      const catSitDrop = slot.mascotId === 'vesper' ? -0.012 : 0;
+      const magpieWarRestDrop = slot.mascotId === 'pip' && slot.handCount <= 0 ? -0.016 : 0;
+      return trunkLift + muleSitDrop + cloverSitDrop + tortoiseSitDrop + roccoSitLift + pigSitDrop + catSitDrop + magpieWarRestDrop;
+    };
+
     if (slot.seat6Max === 'west_far' || slot.seat6Max === 'east_far') {
       const sign = slot.seat6Max === 'west_far' ? -1 : 1;
-      const trunkLift = slot.mascotId === 'bramwell' ? 0.014 : 0;
+      if (slot.v3FullSeatedSide) {
+        // BUG-069 & BUG-071b KILLER: Full-body seated west_3q / west_expr_2x2 plates planted squarely on NW & NE wing chair cushions
+        // (z = -0.555 keeps trousers/knees strictly behind Velvet Club's curved navy bolster -> ZERO dark rail triangles!)
+        return {
+          x: sign * 0.57,
+          y: -(1.0 - slot.portraitBustScale) * 0.74,
+          z: -0.555,
+          yaw: sign * -0.26,
+        };
+      }
+      const velvetBolsterLift = slot.worldId === 'velvet_club' ? 0.010 : 0.0;
       const gripLocalY = (0.5 - slot.v3GripUv[1]) * slot.v3QuadH * slot.portraitBustScale;
-      const minY = 0.042 - gripLocalY;
-      const baseY = 0.270 + trunkLift + slot.landscapeYOffset;
+      const halfH = slot.v3QuadH * slot.portraitBustScale * 0.5;
+      const maxGroundedY = halfH - 0.082 + velvetBolsterLift;
+      const minY = (slot.isPortraitViewport ? 0.012 : 0.002) - gripLocalY;
+      const baseY = 0.238 + velvetBolsterLift + slot.landscapeYOffset;
+      const solvedY = Math.min(maxGroundedY, Math.max(baseY, minY));
       return {
         x: sign * 0.56,
-        y: Math.max(baseY, minY),
+        y: solvedY + slot.curActionHemDropY + computeRearSpeciesSitDrop(),
         z: -0.495,
         yaw: sign * -0.24,
       };
@@ -1083,15 +1118,8 @@ export class LivingPartnerRigManager {
     if (slot.seat6Max === 'west_near' || slot.seat6Max === 'east_near') {
       const sign = slot.seat6Max === 'west_near' ? -1 : 1;
       if (slot.v3FullSeatedSide) {
-        if (portraitPokerSemicircle) {
-          // Mobile Portrait (390x844) Poker: seat West/East rivals squarely on wooden side chairs with ZERO +6.8cm wing levitation!
-          return {
-            x: sign * 0.56,
-            y: -(1.0 - slot.portraitBustScale) * 0.74,
-            z: -0.15,
-            yaw: sign * -0.34,
-          };
-        }
+        // Always plant West-Near & East-Near squarely in their real outer 6-Max chairs (x = +-0.78, z = +0.04) across ALL viewports!
+        // Prevents Gus/Hank from collapsing onto x = +-0.56 and photobombing NW (Glimmer) & NE (Cleo) in Portrait & Split-Screen!
         return {
           x: sign * 0.78,
           y: -(1.0 - slot.portraitBustScale) * 0.74,
@@ -1266,7 +1294,10 @@ export class LivingPartnerRigManager {
     const lapEnd = Math.min(0.82, hipV + 0.042);
     const lapOverSeat = THREE.MathUtils.smoothstep(vImg, lapStart, lapEnd);
     const torsoBackZ = slot.mascotId === 'peacock' || slot.mascotId === 'aldous' ? -0.042 : -0.062;
-    const lzWorld = torsoBackZ + lapOverSeat * (0.218 - torsoBackZ);
+    // Keep 6-Max NW/NE wing knees tucked cleanly beneath the curved oval bolster (0.115m vs 0.218m side-chair reach -> ZERO bolster clip!)
+    const isFarWing6Max = slot.seat6Max === 'west_far' || slot.seat6Max === 'east_far';
+    const kneeForwardZ = isFarWing6Max ? 0.115 : 0.218;
+    const lzWorld = torsoBackZ + lapOverSeat * (kneeForwardZ - torsoBackZ);
     const lz = lzWorld / scale;
     return { ly, lz };
   }
@@ -2094,9 +2125,10 @@ export class LivingPartnerRigManager {
     drawEllip(192, 68, 44, 48, 0.62, 8, 6, 5);
     drawEllip(192, 76, 34, 34, 0.44, 6, 4, 4);
 
-    // Q(0,1) Canvas Bot-Left (x=0..128, y=128..256 -> UV u=0..0.5, v=0..0.5): North Under-Table Shaded Seated Lap Volume
-    drawEllip(64, 174, 46, 36, 0.86, 12, 10, 9);   // Shadowed upper waist/torso tucked directly behind table rail
-    drawEllip(64, 212, 42, 34, 0.72, 10, 8, 8);    // Seated thighs/lap resting onto chair cushion
+    // Q(0,1) Canvas Bot-Left (x=0..128, y=128..256 -> UV u=0..0.5, v=0..0.5): Grounded Dark Under-Table Seated Lap & Slacks Volume
+    drawEllip(64, 170, 50, 38, 0.96, 12, 10, 9);   // Dense shadowed lower torso/waist overlapping shirt/sweater hem
+    drawEllip(64, 206, 48, 40, 0.94, 10, 8, 8);    // Solid seated thighs/slacks anchored straight into chair cushion
+    drawEllip(64, 224, 46, 28, 0.88, 8, 6, 6);     // Cushion contact base shadow
 
     // Q(1,1) Canvas Bot-Right (x=128..256, y=128..256 -> UV u=0.5..1, v=0..0.5): Soft Radial Forearm & Hip Cushion Shadow
     drawEllip(192, 192, 48, 44, 0.58, 10, 8, 7);
@@ -2988,12 +3020,21 @@ export class LivingPartnerRigManager {
     }
   }
 
+  public setBlackjackShoeShadowsVisible(active: boolean): void {
+    const next = Boolean(active);
+    if (this.blackjackShoeShadowsActive === next) return;
+    this.blackjackShoeShadowsActive = next;
+    if (this.slots.some((s) => s.isV3StopMotion)) {
+      this.updateV3GroundingBatchGeometry(this.slots.filter((s) => s.isV3StopMotion));
+    }
+  }
+
   public setPokerNorthCupActive(active: boolean): void {
     const next = Boolean(active);
     if (this.pokerNorthCupActive === next) return;
     this.pokerNorthCupActive = next;
     for (const slot of this.slots) {
-      if (!slot.isV3StopMotion || !slot.v3UsesExprAtlas || slot.compass !== 'north') continue;
+      if (!slot.isV3StopMotion || !slot.v3UsesExprAtlas || slot.v3FullSeatedSide) continue;
       if (next && slot.v3ActionsUrl && !isNavigatorOffline()) {
         this.loadV3Image(slot.v3ActionsUrl, () => {
           if (this.pokerNorthCupActive) {
@@ -3140,15 +3181,21 @@ export class LivingPartnerRigManager {
 
       const burstKey = slot.v3ActionBurstKey;
       const inActiveBurst = this.latestElapsedSec < slot.v3ActionBurstUntilSec;
+      const isRearBust = !slot.v3FullSeatedSide;
       // Wide-armed / hands-off-cards actions_drama poses (`poker_bet`, `poker_fold`, `win_cheer`):
-      // cleanly fold/hide the rival's held 3D card fan ONLY on explicit hands-off poses (NEVER hide Cleo's fan during Wild-8 tense_clutch!).
+      // cleanly fold/hide the rival's held 3D card fan across North, NW, NE, and side seats!
+      const isSidePokerHandsOff =
+        slot.v3FullSeatedSide &&
+        inActiveBurst &&
+        (burstKey === 'poker_bet' || burstKey === 'poker_fold' || burstKey === 'win_cheer');
       const isDramaHandsOff =
-        slot.compass === 'north' &&
-        ((slot.v3ActiveQuadKey.startsWith('D:') && burstKey !== 'tense_clutch') ||
-          (inActiveBurst &&
-            (burstKey === 'poker_bet' ||
-              burstKey === 'poker_fold' ||
-              burstKey === 'win_cheer')));
+        isSidePokerHandsOff ||
+        (isRearBust &&
+          ((slot.v3ActiveQuadKey.startsWith('D:') && burstKey !== 'tense_clutch') ||
+            (inActiveBurst &&
+              (burstKey === 'poker_bet' ||
+                burstKey === 'poker_fold' ||
+                burstKey === 'win_cheer'))));
       if (isDramaHandsOff) {
         const isBeauShowboat =
           slot.mascotId === 'peacock' &&
@@ -3164,14 +3211,14 @@ export class LivingPartnerRigManager {
         continue;
       }
       const inNorthTuckBurst =
-        slot.compass === 'north' &&
+        isRearBust &&
         inActiveBurst &&
         (burstKey === 'toss_play' ||
           burstKey === 'reach_draw' ||
           burstKey === 'poker_check' ||
           burstKey === null);
       const isActionQuadActive =
-        slot.compass === 'north' &&
+        isRearBust &&
         slot.v3ActiveQuadKey.startsWith('A:') &&
         !this.blackjackDealerActive &&
         !(this.pokerNorthCupActive && slot.v3ActiveQuadKey === 'A:0,1') &&
@@ -3266,6 +3313,154 @@ export class LivingPartnerRigManager {
     return true;
   }
 
+  /**
+   * Casino Royale Stare-Down physical tell choreography (100% solid BUG-065 frame-swapped stop-motion, ZERO paper warping!).
+   * Supports all 6 poker tells: nervous_avert, double_blink, card_fidget, calm_lock, smug_slip, hollywood_reverse_tell.
+   */
+  public triggerStareDownTell(
+    seatOrId: string,
+    tellType: StareDownTellType,
+    durationMs = 2400,
+  ): boolean {
+    const slot = this.findSlotBySeatOrId(seatOrId);
+    if (!slot) return false;
+    // Cleanly release any previous target slot first
+    if (this.activeStareDown && this.activeStareDown.slotPlayerId !== slot.playerId) {
+      this.releaseStareDownTell();
+    }
+    const durSec = THREE.MathUtils.clamp((Number.isFinite(durationMs) ? durationMs : 2400) / 1000, 0.45, 8.0);
+    this.activeStareDown = {
+      slotPlayerId: slot.playerId,
+      seatOrId,
+      tellType,
+      startSec: this.latestElapsedSec,
+      endSec: this.latestElapsedSec + durSec,
+    };
+    this.applyStareDownTellFrame(slot, this.latestElapsedSec);
+    if (slot.isV3StopMotion) {
+      this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
+    }
+    return true;
+  }
+
+  public releaseStareDownTell(): void {
+    if (!this.activeStareDown) return;
+    const prevId = this.activeStareDown.slotPlayerId;
+    this.activeStareDown = null;
+    const slot = this.slots.find((s) => s.playerId === prevId);
+    if (slot) {
+      slot.forcedBlinkOverride = null;
+      slot.directorGazeTarget = null;
+      slot.fidgetIntensity = 0;
+      slot.fidgetFalsePull = false;
+      if (slot.isV3StopMotion) {
+        this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
+      }
+    }
+  }
+
+  public getActiveStareDownTell(): {
+    slotPlayerId: string;
+    seatOrId: string;
+    tellType: StareDownTellType;
+    remainingSec: number;
+  } | null {
+    if (!this.activeStareDown) return null;
+    const rem = this.activeStareDown.endSec - this.latestElapsedSec;
+    if (rem <= 0) return null;
+    return {
+      slotPlayerId: this.activeStareDown.slotPlayerId,
+      seatOrId: this.activeStareDown.seatOrId,
+      tellType: this.activeStareDown.tellType,
+      remainingSec: rem,
+    };
+  }
+
+  private applyStareDownTellFrame(slot: MountedPartnerSlot, elapsedSec: number): void {
+    const sd = this.activeStareDown;
+    if (!sd || sd.slotPlayerId !== slot.playerId) return;
+    const age = Math.max(0, elapsedSec - sd.startSec);
+    switch (sd.tellType) {
+      case 'nervous_avert': {
+        // Quick darting eye-avert: player -> table/chips -> player -> down at hand + nervous micro-expression
+        if (age < 0.28) {
+          slot.directorGazeTarget = 'player';
+        } else if (age < 0.78) {
+          slot.directorGazeTarget = 'pot';
+        } else if (age < 1.06) {
+          slot.directorGazeTarget = 'player';
+        } else {
+          slot.directorGazeTarget = 'hand';
+        }
+        slot.forcedBlinkOverride = null;
+        slot.directorExprKey = age >= 0.24 && age < 1.35 ? 'tell_signature' : 'idle';
+        slot.directorExprUntilSec = sd.endSec;
+        slot.fidgetIntensity = 0.72;
+        slot.fidgetFalsePull = false;
+        break;
+      }
+      case 'double_blink': {
+        // Two unmistakable crisp closed-lid blinks at 0.16..0.28s and 0.38..0.50s while facing player
+        slot.directorGazeTarget = 'player';
+        const isBlinkClosed = (age >= 0.16 && age <= 0.28) || (age >= 0.38 && age <= 0.50);
+        slot.forcedBlinkOverride = isBlinkClosed ? 1.0 : 0.0;
+        slot.directorExprKey = age >= 0.52 ? 'tell_signature' : 'idle';
+        slot.directorExprUntilSec = sd.endSec;
+        slot.fidgetIntensity = 0.25;
+        slot.fidgetFalsePull = false;
+        break;
+      }
+      case 'card_fidget': {
+        // Nervous card-fan tremor + subtle false-pull jitter while glancing down & up
+        slot.directorGazeTarget = age < 0.42 || (age >= 0.95 && age < 1.38) ? 'hand' : 'player';
+        slot.forcedBlinkOverride = null;
+        slot.directorExprKey = 'tell_signature';
+        slot.directorExprUntilSec = sd.endSec;
+        slot.fidgetIntensity = 1.0;
+        slot.fidgetFalsePull = true;
+        break;
+      }
+      case 'calm_lock': {
+        // Icy Casino Royale unblinking stone stare locked dead on player
+        slot.directorGazeTarget = 'player';
+        slot.forcedBlinkOverride = 0.0;
+        slot.directorExprKey = 'idle';
+        slot.directorExprUntilSec = sd.endSec;
+        slot.fidgetIntensity = 0;
+        slot.fidgetFalsePull = false;
+        break;
+      }
+      case 'smug_slip': {
+        // Involuntary half-second corner smirk at 0.32..0.88s before snapping back to stoic poker face!
+        slot.directorGazeTarget = 'player';
+        slot.forcedBlinkOverride = null;
+        slot.directorExprKey = age >= 0.32 && age <= 0.88 ? 'smug_win' : 'idle';
+        slot.directorExprUntilSec = sd.endSec;
+        slot.fidgetIntensity = 0.12;
+        slot.fidgetFalsePull = false;
+        break;
+      }
+      case 'hollywood_reverse_tell': {
+        // Theatrical fake nervous avert + blink (0..0.68s) that breaks into a cold predatory 'smug_win' lock on the player!
+        if (age < 0.68) {
+          slot.directorGazeTarget = 'pot';
+          slot.forcedBlinkOverride = age >= 0.24 && age <= 0.36 ? 1.0 : 0.0;
+          slot.directorExprKey = 'tell_signature';
+          slot.fidgetIntensity = 0.55;
+          slot.fidgetFalsePull = false;
+        } else {
+          slot.directorGazeTarget = 'player';
+          slot.forcedBlinkOverride = 0.0;
+          slot.directorExprKey = 'smug_win';
+          slot.fidgetIntensity = 0;
+          slot.fidgetFalsePull = false;
+        }
+        slot.directorExprUntilSec = sd.endSec;
+        break;
+      }
+    }
+  }
+
   public getDirectorSeatWorldAnchors(): DirectorSeatWorldAnchor[] {
     if (!this.root.visible || this.slots.length === 0) return [];
     const bounds = this.getPartnerHeadWorldBounds();
@@ -3300,6 +3495,9 @@ export class LivingPartnerRigManager {
     idx: number,
     totalRivals: number,
   ): 'north' | 'west' | 'east' {
+    if (rival.playerId.toLowerCase() === 'dealer' || rival.seatCompass6Max === 'north') {
+      return 'north';
+    }
     const raw = rival.seatCompass ?? rival.compass;
     if (raw === 'north' || raw === 'west' || raw === 'east') return raw;
     if (totalRivals <= 1) return 'north';
@@ -3690,7 +3888,7 @@ export class LivingPartnerRigManager {
       } else if (
         !forcedBlinkClosed &&
         !hasDirectorAction &&
-        slot.compass === 'north' &&
+        !slot.v3FullSeatedSide &&
         this.pokerNorthCupActive &&
         Boolean(slot.v3ActionsUrl) &&
         !isNavigatorOffline()
@@ -4006,6 +4204,20 @@ export class LivingPartnerRigManager {
 
     const { rimCol, bounceCol } = this.applyWorldLighting(worldId);
 
+    const hasDealerOrExplicitNorth = rivals.some(
+      (r) =>
+        r.playerId.toLowerCase() === 'dealer' ||
+        (r.seatCompass ?? r.compass) === 'north' ||
+        r.seatCompass6Max === 'north',
+    );
+    const resolveSeatPoseAt = (_r: VisualRivalSeat, idx: number, fallbackCompass: 'north' | 'west' | 'east'): SeatPoseSpec => {
+      if ((is6Max && rivals.length >= 4) || (hasDealerOrExplicitNorth && seatPoses.length === rivals.length)) {
+        const direct = seatPoses[idx];
+        if (direct) return direct;
+      }
+      return this.resolvePoseForCompass(fallbackCompass, seatPoses, idx);
+    };
+
     const resolveSeat6Max = (idx: number, pose: SeatPoseSpec): SeatCompass6Max | undefined => {
       if (!is6Max || rivals.length < 4) return undefined;
       return pose.compass6Max ?? (['west_near', 'west_far', 'north', 'east_far', 'east_near'][idx] as SeatCompass6Max);
@@ -4015,9 +4227,9 @@ export class LivingPartnerRigManager {
       this.slots.length !== rivals.length ||
       rivals.some((r, idx) => {
         const s = this.slots[idx];
-        const pose = seatPoses[Math.min(idx, Math.max(0, seatPoses.length - 1))];
-        const next6 = resolveSeat6Max(idx, pose);
         const nextCompass = this.resolveCompassDirection(r, idx, rivals.length);
+        const pose = resolveSeatPoseAt(r, idx, nextCompass);
+        const next6 = resolveSeat6Max(idx, pose);
         return (
           !s ||
           s.mascotId !== r.mascotId ||
@@ -4034,12 +4246,11 @@ export class LivingPartnerRigManager {
         const m = getMascotDef(r.mascotId);
         if (m.v3CharDir) {
           const rc = this.resolveCompassDirection(r, rIdx, rivals.length);
-          const pose = is6Max && rivals.length >= 4
-            ? (seatPoses[rIdx] ?? this.resolvePoseForCompass(rc, seatPoses, rIdx))
-            : this.resolvePoseForCompass(rc, seatPoses, rIdx);
+          const pose = resolveSeatPoseAt(r, rIdx, rc);
           const s6 = resolveSeat6Max(rIdx, pose);
-          const isRear6Max = s6 === 'west_far' || s6 === 'east_far' || s6 === 'north';
-          const useWest = !isRear6Max && rc !== 'north' && Boolean(m.v3HasWestSeat);
+          // BUG-069: Use full-body seated west_3q / west_expr_2x2 plates on ALL side & 6-Max wing seats (west_near, west_far, east_far, east_near)!
+          const isCenterNorth = s6 === 'north' || (!s6 && rc === 'north');
+          const useWest = !isCenterNorth && Boolean(m.v3HasWestSeat);
           const useExpr = !useWest && Boolean(m.v3HasExprSheets);
           const diffUrl = useWest
             ? `${m.v3CharDir}/west_3q.webp`
@@ -4069,9 +4280,7 @@ export class LivingPartnerRigManager {
 
       rivals.forEach((r, idx) => {
         const rawCompass = this.resolveCompassDirection(r, idx, rivals.length);
-        const pose = is6Max && rivals.length >= 4
-          ? (seatPoses[idx] ?? this.resolvePoseForCompass(rawCompass, seatPoses, idx))
-          : this.resolvePoseForCompass(rawCompass, seatPoses, idx);
+        const pose = resolveSeatPoseAt(r, idx, rawCompass);
         const s6 = resolveSeat6Max(idx, pose);
         const compass: 'north' | 'west' | 'east' =
           s6 === 'west_near' || s6 === 'west_far'
@@ -4282,11 +4491,17 @@ export class LivingPartnerRigManager {
               ? 0.90
               : 0.96
           : slot.v3FullSeatedSide
-            ? isPortrait && this.slots.length >= 2
-              ? 0.96
-              : isShortLandscape
+            ? slot.seat6Max === 'west_far' || slot.seat6Max === 'east_far'
+              ? isPortrait
+                ? 0.90
+                : isShortLandscape
+                  ? 0.90
+                  : 0.93
+              : isPortrait && this.slots.length >= 2
                 ? 0.96
-                : 1.00
+                : isShortLandscape
+                  ? 0.96
+                  : 1.00
             : isPortrait && this.slots.length >= 2
               ? 0.88
               : isShortLandscape
@@ -4455,8 +4670,8 @@ export class LivingPartnerRigManager {
     const mascot = getMascotDef(rival.mascotId);
     const isV3StopMotion = Boolean(mascot.v3CharDir);
     const isFullSeated = !isV3StopMotion && Boolean(mascot.seatedBodyPath);
-    const isRear6Max = seat6Max === 'west_far' || seat6Max === 'east_far' || seat6Max === 'north';
-    const useWestPlate = isV3StopMotion && !isRear6Max && compass !== 'north' && Boolean(mascot.v3HasWestSeat);
+    const isCenterNorth = seat6Max === 'north' || (!seat6Max && compass === 'north');
+    const useWestPlate = isV3StopMotion && !isCenterNorth && Boolean(mascot.v3HasWestSeat);
     const v3UsesExprAtlas = isV3StopMotion && !useWestPlate && Boolean(mascot.v3HasExprSheets);
     const v3MirrorX = isV3StopMotion && compass === 'east' && useWestPlate;
     const eyeSpec = MASCOT_EYE_RIGS[mascot.id] ?? MASCOT_EYE_RIGS.barnaby;
@@ -5300,6 +5515,15 @@ export class LivingPartnerRigManager {
         }
       }
 
+      // Apply live Casino Royale Stare-Down tell choreography (or auto-release cleanly on expiry!)
+      if (this.activeStareDown) {
+        if (elapsedSec >= this.activeStareDown.endSec) {
+          this.releaseStareDownTell();
+        } else if (this.activeStareDown.slotPlayerId === slot.playerId) {
+          this.applyStareDownTellFrame(slot, elapsedSec);
+        }
+      }
+
       // PRODUCER LIVING CARD-PLAYER GAZE ECONOMY (Kills Creepy Eye-Contact Stare!):
       // ~58% studying own cards (gaze_hand + +15 deg chin-dip + saccade-hold card scan),
       // ~22% watching center felt / active neighbors (gaze_table + head turn),
@@ -5770,7 +5994,7 @@ export class LivingPartnerRigManager {
       if (slot.isV3StopMotion) {
         // Smoothly damp North action/react hem grounding drop (eliminates abrupt vertical snaps on A:/D:/R: switches!)
         const targetHemDrop =
-          slot.compass === 'north' &&
+          !slot.v3FullSeatedSide &&
           (slot.v3ActiveQuadKey.startsWith('A:') ||
             slot.v3ActiveQuadKey.startsWith('D:') ||
             slot.v3ActiveQuadKey.startsWith('R:'))
@@ -5778,17 +6002,18 @@ export class LivingPartnerRigManager {
             : 0.0;
         slot.curActionHemDropY += (targetHemDrop - slot.curActionHemDropY) * (1 - Math.exp(-10.0 * deltaSec));
         const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
-        // BUG-065 Anti-Paper-Card Rocking: Keep elbows/waist anchored firmly to table rim & chair!
-        // For North, gently stabilize yaw ~36% toward camera azimuth (clamped <= +-8 deg) so oblique TV cameras
+        // BUG-065 Anti-Paper-Card Rocking: Keep elbows/waist anchored firmly to table rim & chair across North, NW & NE!
+        // Gently stabilize yaw toward camera azimuth (clamped <= +-8 deg North, <= +-4.6 deg NW/NE) so oblique TV cameras
         // NEVER stare edge-on at a flat wafer, while killing wobbly torso pitch/roll card rocking!
         const liftGain = slot.v3FullSeatedSide ? 0.0 : 0.42;
         const leanGain = slot.v3FullSeatedSide ? 0.0 : 0.22;
         const leanFwdX = slot.v3FullSeatedSide ? 0 : Math.sin(rest.yaw) * slot.curSpeciesLeanZ;
         const leanFwdZ = slot.v3FullSeatedSide ? 0 : Math.cos(rest.yaw) * slot.curSpeciesLeanZ;
-        const northCamYawComp =
-          !slot.v3FullSeatedSide && slot.compass === 'north'
+        const rearCamYawComp = !slot.v3FullSeatedSide
+          ? slot.compass === 'north'
             ? THREE.MathUtils.clamp(camSightAzimuth * 0.36, -0.14, 0.14)
-            : 0;
+            : THREE.MathUtils.clamp((camSightAzimuth - rest.yaw) * 0.26, -0.08, 0.08)
+          : 0;
         slot.bustPivot.position.set(
           rest.x + leanFwdX,
           rest.y + slot.curLiftY * liftGain + (slot.v3FullSeatedSide ? 0 : slot.curSpeciesSinkY),
@@ -5796,7 +6021,7 @@ export class LivingPartnerRigManager {
         );
         slot.bustPivot.rotation.set(
           slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoPitchX * 0.12, -0.012, 0.012),
-          slot.v3FullSeatedSide ? rest.yaw : rest.yaw + northCamYawComp,
+          slot.v3FullSeatedSide ? rest.yaw : rest.yaw + rearCamYawComp,
           slot.v3FullSeatedSide ? 0 : THREE.MathUtils.clamp(slot.curTorsoRollZ * 0.14, -0.012, 0.012),
         );
       } else if (slot.isFullSeated) {
@@ -6151,39 +6376,25 @@ export class LivingPartnerRigManager {
           bGripMeta.setXY(vi, gripMeshU, gripV);
 
           // 3-Layer Paw Sandwich Strict Z-Clearance (ZERO Z-slicing on BOTH Side & North 13-card fans!):
-          // During toss_play arm bursts ('A:1,0'), hide ONLY the raised viewer-left throwing hand (colFrac < 0.46)
-          // while keeping the resting viewer-right gripping claw/thumb cleanly wrapped IN FRONT of the tucked fan (+0.076m Z)!
-          // During Blackjack Dealer mode or two-handed bursts ('A:0,0'/'A:0,1'/'A:1,1'), hide the static grip cap cleanly.
+          // BUG-076 FIX: NEVER collapse partial columns of a connected vertex grid to (0, -99, 0) (which stretched
+          // a razor-sharp vertical triangle strip straight down Gus's right wrist & black shirt!). Hide strictly whole-slot!
           const isPokerCupHold =
             slot.compass === 'north' &&
             slot.mascotId === 'peacock' &&
             this.pokerNorthCupActive &&
             !this.blackjackDealerActive &&
             slot.v3ActiveQuadKey === 'A:0,1';
-          const isTossPlayOneHandHold =
-            slot.compass === 'north' &&
-            !this.blackjackDealerActive &&
-            (slot.v3ActiveQuadKey === 'A:1,0' ||
-              (slot.v3ActionBurstKey === 'toss_play' &&
-                this.latestElapsedSec < slot.v3ActionBurstUntilSec));
-          const isNarrowSmallHandClip =
-            slot.handCount > 0 &&
-            slot.handCount <= 2 &&
-            Math.abs(colFrac - gripMeshU) > 0.24;
           const hideStaticGripCap =
             slot.handCount <= 0 ||
-            isNarrowSmallHandClip ||
             (slot.compass === 'north' && this.blackjackDealerActive) ||
             (isPokerCupHold
               ? false
-              : isTossPlayOneHandHold
-                ? colFrac < 0.46
-                : slot.v3ActiveQuadKey.startsWith('A:') ||
-                  slot.v3ActiveQuadKey.startsWith('D:') ||
-                  slot.v3ActiveQuadKey.startsWith('R:') ||
-                  (slot.compass === 'north' &&
-                    slot.v3ActionBurstKey !== null &&
-                    this.latestElapsedSec < slot.v3ActionBurstUntilSec));
+              : slot.v3ActiveQuadKey.startsWith('A:') ||
+                slot.v3ActiveQuadKey.startsWith('D:') ||
+                slot.v3ActiveQuadKey.startsWith('R:') ||
+                (slot.compass === 'north' &&
+                  slot.v3ActionBurstKey !== null &&
+                  this.latestElapsedSec < slot.v3ActionBurstUntilSec));
           if (hideStaticGripCap) {
             gPos.setXYZ(vi, 0, -99, 0);
             gNorm.setXYZ(vi, tmpN.x, tmpN.y, tmpN.z);
@@ -6332,29 +6543,65 @@ export class LivingPartnerRigManager {
       const rest = LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle);
       const isNorth = slot.compass === 'north';
 
-      if (isNorth) {
-        // 1. North Tabletop Forearm & Held-Card Contact Shadow (Q00: u 0.02..0.48, v 0.52..0.98)
-        // On oval Velvet Club, keep contact shadow tucked strictly inside the inner baize perimeter so it NEVER slices the curved bolster!
+      if (isNorth || !slot.v3FullSeatedSide) {
+        // 1. Rear Bust (North, 6-Max NW & 6-Max NE) Tabletop Forearm & Held-Card Contact Shadow (Q00)
+        // On oval Velvet Club, NW/NE sit behind the curved navy bolster -> plant their 1st grounding shadow under their wing chair on FLOOR_Y so ZERO dark triangle slices the curved rail!
         const isVelvet = slot.worldId === 'velvet_club';
-        const tableShadZ = isVelvet
-          ? -0.286
-          : slot.worldId === 'aquarium_slate'
-            ? -0.400
-            : slot.worldId === 'conservatory_hearth'
-              ? -0.370
-              : slot.worldId === 'kitchen_morning'
-                ? -0.345
-                : -0.335;
-        const tableShadY = isVelvet ? 0.0020 : 0.0016;
-        const northHalfW = isVelvet ? 0.212 : 0.255;
-        const northHalfD = isVelvet ? 0.066 : 0.088;
-        writeHorizQuad(rest.x, tableShadY, tableShadZ, northHalfW, northHalfD, 0, 0.02, 0.52, 0.48, 0.98);
+        const isWing6Max = slot.seat6Max === 'west_far' || slot.seat6Max === 'east_far';
+        const wingSign = slot.seat6Max === 'west_far' ? -1 : slot.seat6Max === 'east_far' ? 1 : 0;
+        if (isWing6Max && isVelvet) {
+          writeHorizQuad(rest.x, FLOOR_Y + 0.004, rest.z - 0.02, 0.22, 0.22, rest.yaw, 0.52, 0.02, 0.98, 0.48);
+        } else {
+          const tableShadX = isWing6Max ? wingSign * 0.37 : rest.x;
+          const tableShadZ = isWing6Max
+            ? -0.295
+            : isVelvet
+              ? -0.286
+              : slot.worldId === 'aquarium_slate'
+                ? -0.400
+                : slot.worldId === 'conservatory_hearth'
+                  ? -0.370
+                  : slot.worldId === 'kitchen_morning'
+                    ? -0.345
+                    : -0.335;
+          const tableShadY = isVelvet ? 0.0020 : 0.0016;
+          const northHalfW = isWing6Max ? 0.175 : isVelvet ? 0.212 : 0.255;
+          const northHalfD = isWing6Max ? 0.062 : isVelvet ? 0.066 : 0.088;
+          writeHorizQuad(tableShadX, tableShadY, tableShadZ, northHalfW, northHalfD, rest.yaw, 0.02, 0.52, 0.48, 0.98);
+        }
 
-        // 2. North Chair Backrest Contact AO Shadow directly behind shoulders/back (Q10: u 0.52..0.98, v 0.52..0.98)
-        writeVertQuad(rest.x, rest.y - 0.03, rest.z - 0.034, 0.25, 0.24, 0, 0.52, 0.52, 0.98, 0.98);
+        // 2. Chair Backrest Contact AO Shadow directly behind shoulders/back (Q10), rotated along rest.yaw for 6-Max NW/NE!
+        const backOffsetX = -Math.sin(rest.yaw) * 0.034;
+        const backOffsetZ = -Math.cos(rest.yaw) * 0.034;
+        writeVertQuad(
+          rest.x + backOffsetX,
+          rest.y - 0.03,
+          rest.z + backOffsetZ,
+          isWing6Max ? 0.22 : 0.25,
+          isWing6Max ? 0.22 : 0.24,
+          rest.yaw,
+          0.52,
+          0.52,
+          0.98,
+          0.98,
+        );
 
-        // 3. North Grounded Shaded Under-Table Seated Lap Volume descending into chair cushion (Q01: u 0.02..0.48, v 0.02..0.48)
-        writeVertQuad(rest.x, -0.155, rest.z - 0.016, 0.245, 0.175, 0, 0.02, 0.02, 0.48, 0.48);
+        // 3. Grounded Shaded Under-Table Seated Lap Volume descending into chair cushion (Q01)
+        // For 6-Max NW/NE wings, bridge flush under hem (+0.09m top -> -0.38m cushion) so shirt/sweater hems anchor seamlessly into the chair pan!
+        const lapOffsetX = -Math.sin(rest.yaw) * (isWing6Max ? 0.004 : 0.016);
+        const lapOffsetZ = -Math.cos(rest.yaw) * (isWing6Max ? 0.004 : 0.016);
+        writeVertQuad(
+          rest.x + lapOffsetX,
+          isWing6Max ? -0.145 : -0.155,
+          rest.z + lapOffsetZ,
+          isWing6Max ? 0.245 : 0.245,
+          isWing6Max ? 0.235 : 0.175,
+          rest.yaw,
+          0.02,
+          0.02,
+          0.48,
+          0.48,
+        );
       } else if (slot.v3FullSeatedSide) {
         const scale = Math.max(0.5, slot.portraitBustScale || 1.0);
         const sideY = -(1.0 - scale) * Math.abs(FLOOR_Y);
@@ -6400,6 +6647,12 @@ export class LivingPartnerRigManager {
     // Lobby Collector Tuck Box soft contact shadow batched inside V3GroundingContactBatch (+0 extra draw calls -> <= 16 Lobby draws!)
     if (this.isLobbyMode) {
       writeHorizQuad(-0.275, 0.0014, 0.145, 0.085, 0.115, 0.18, 0.52, 0.02, 0.98, 0.48);
+    }
+
+    // Blackjack 3D Dealing Shoe & Acrylic Discard Tray soft tabletop contact shadows batched inside V3GroundingContactBatch (+0 extra draws!)
+    if (this.blackjackShoeShadowsActive) {
+      writeHorizQuad(0.26, 0.0014, -0.192, 0.072, 0.128, -0.24, 0.52, 0.02, 0.98, 0.48);
+      writeHorizQuad(-0.26, 0.0014, -0.196, 0.068, 0.086, 0.24, 0.52, 0.02, 0.98, 0.48);
     }
 
     // Park unused quads safely below floor

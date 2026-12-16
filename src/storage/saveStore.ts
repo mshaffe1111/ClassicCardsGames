@@ -8,7 +8,10 @@ import type {
   GameId,
   GameState,
   HandednessMode,
+  MascotId,
+  PokerStareDownTellType,
   PostHandAnalysis,
+  RivalReadDossierEntry,
   SaveState,
   WorldId,
 } from '../core/types';
@@ -33,6 +36,11 @@ export interface HouseRulesOptions {
   heartsQueenBreaks: boolean;
   crazyEightsDrawLimit: 'unlimited' | 'draw_1';
   ginStraightOnly: boolean;
+  blackjackDealerHitsSoft17?: boolean;
+  blackjackPayout?: '3:2' | '6:5';
+  blackjackLateSurrender?: boolean;
+  blackjackDealerMascotId?: MascotId;
+  pokerAntes?: boolean;
 }
 
 export interface BroadcastPreferences {
@@ -233,6 +241,20 @@ export function normalizeHouseRules(raw?: unknown): HouseRulesOptions {
       typeof rec.ginStraightOnly === 'boolean'
         ? rec.ginStraightOnly
         : DEFAULT_HOUSE_RULES.ginStraightOnly,
+    ...(typeof rec.blackjackDealerHitsSoft17 === 'boolean'
+      ? { blackjackDealerHitsSoft17: rec.blackjackDealerHitsSoft17 }
+      : {}),
+    ...(rec.blackjackPayout === '3:2' || rec.blackjackPayout === '6:5'
+      ? { blackjackPayout: rec.blackjackPayout }
+      : {}),
+    ...(typeof rec.blackjackLateSurrender === 'boolean'
+      ? { blackjackLateSurrender: rec.blackjackLateSurrender }
+      : {}),
+    ...(typeof rec.blackjackDealerMascotId === 'string' &&
+    VALID_MASCOT_IDS_FOR_SAVE.has(rec.blackjackDealerMascotId as MascotId)
+      ? { blackjackDealerMascotId: rec.blackjackDealerMascotId as MascotId }
+      : {}),
+    ...(typeof rec.pokerAntes === 'boolean' ? { pokerAntes: rec.pokerAntes } : {}),
   };
 }
 
@@ -416,6 +438,62 @@ let writeErrorFallbackSave: ExtendedSaveState | null = null;
 let writeErrorStorageRef: Storage | null = null;
 let writeErrorRawSnapshot: string | null = null;
 
+const VALID_MASCOT_IDS_FOR_SAVE = new Set<MascotId>([
+  'mochi',
+  'barnaby',
+  'vesper',
+  'pip',
+  'aldous',
+  'bramwell',
+  'rocco',
+  'clover',
+  'peacock',
+  'chameleon',
+]);
+
+const VALID_STARE_DOWN_TELLS = new Set<PokerStareDownTellType>([
+  'nervous_avert',
+  'double_blink',
+  'card_fidget',
+  'calm_lock',
+  'smug_slip',
+  'hollywood_reverse_tell',
+]);
+
+function normalizeRivalReadDossier(
+  raw: unknown,
+): Partial<Record<MascotId, RivalReadDossierEntry[]>> {
+  const out: Partial<Record<MascotId, RivalReadDossierEntry[]>> = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (!VALID_MASCOT_IDS_FOR_SAVE.has(k as MascotId) || !Array.isArray(v)) continue;
+    const entries: RivalReadDossierEntry[] = [];
+    for (const item of v) {
+      if (!item || typeof item !== 'object') continue;
+      const rec = item as Record<string, unknown>;
+      if (
+        typeof rec.id === 'string' &&
+        typeof rec.summary === 'string' &&
+        typeof rec.tellType === 'string' &&
+        VALID_STARE_DOWN_TELLS.has(rec.tellType as PokerStareDownTellType)
+      ) {
+        entries.push({
+          id: rec.id.slice(0, 64),
+          tellType: rec.tellType as PokerStareDownTellType,
+          summary: rec.summary.trim().slice(0, 120),
+          verifiedCount: Math.max(1, nonNegInt(rec.verifiedCount, 1)),
+          lastSeenAt: nonNegInt(rec.lastSeenAt, Date.now()),
+        });
+      }
+      if (entries.length >= 6) break;
+    }
+    if (entries.length > 0) {
+      out[k as MascotId] = entries;
+    }
+  }
+  return out;
+}
+
 export function createDefaultSaveState(): ExtendedSaveState {
   return {
     schemaVersion: 1,
@@ -474,11 +552,21 @@ export function createDefaultSaveState(): ExtendedSaveState {
       heartsZeroHands: 0,
       heartsJackDiamonds: 0,
       heartsMoonsShot: 0,
+      pokerHandsWon: 0,
+      pokerMonsterHands: 0,
+      pokerBluffsWon: 0,
+      pokerHeroCalls: 0,
+      blackjackNaturals: 0,
+      blackjackSplitSweeps: 0,
+      blackjackDoubleWins: 0,
+      pokerBankroll: 1000,
+      blackjackBankroll: 1000,
     },
     unlockedAchievementIds: [],
     unlockedCollectorIds: [],
     dailyHistory: {},
     dailyStreak: 0,
+    rivalReadDossier: {},
   };
 }
 
@@ -579,7 +667,16 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
 
   const gamesWonByGame: Partial<Record<GameId, number>> = {};
   if (rawStats.gamesWonByGame && typeof rawStats.gamesWonByGame === 'object') {
-    for (const gid of ['go_fish', 'classic_war', 'crazy_eights', 'old_maid', 'gin_rummy', 'hearts'] as GameId[]) {
+    for (const gid of [
+      'go_fish',
+      'classic_war',
+      'crazy_eights',
+      'old_maid',
+      'gin_rummy',
+      'hearts',
+      'poker_holdem',
+      'blackjack',
+    ] as GameId[]) {
       const val = (rawStats.gamesWonByGame as Record<string, unknown>)[gid];
       const count = nonNegInt(val);
       if (count > 0) gamesWonByGame[gid] = count;
@@ -674,6 +771,21 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       heartsZeroHands: nonNegInt(rawStats.heartsZeroHands),
       heartsJackDiamonds: nonNegInt(rawStats.heartsJackDiamonds),
       heartsMoonsShot: nonNegInt(rawStats.heartsMoonsShot),
+      pokerHandsWon: nonNegInt(rawStats.pokerHandsWon),
+      pokerMonsterHands: nonNegInt(rawStats.pokerMonsterHands),
+      pokerBluffsWon: nonNegInt(rawStats.pokerBluffsWon),
+      pokerHeroCalls: nonNegInt(rawStats.pokerHeroCalls),
+      blackjackNaturals: nonNegInt(rawStats.blackjackNaturals),
+      blackjackSplitSweeps: nonNegInt(rawStats.blackjackSplitSweeps),
+      blackjackDoubleWins: nonNegInt(rawStats.blackjackDoubleWins),
+      pokerBankroll:
+        typeof rawStats.pokerBankroll === 'number' && Number.isFinite(rawStats.pokerBankroll)
+          ? Math.max(0, Math.floor(rawStats.pokerBankroll))
+          : 1000,
+      blackjackBankroll:
+        typeof rawStats.blackjackBankroll === 'number' && Number.isFinite(rawStats.blackjackBankroll)
+          ? Math.max(0, Math.floor(rawStats.blackjackBankroll))
+          : 1000,
     },
     unlockedAchievementIds: Array.isArray(obj.unlockedAchievementIds)
       ? Array.from(
@@ -688,6 +800,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     unlockedCollectorIds,
     dailyHistory,
     dailyStreak: computeDailyStreak(dailyHistory, todayKey),
+    rivalReadDossier: normalizeRivalReadDossier(obj.rivalReadDossier),
   };
 
   return migrated;
@@ -784,7 +897,15 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
     (k) => rawProfile[k] === undefined && legacyOpts[k] === undefined,
   );
   const missingPartnerChimes = rawAudio.partnerChimes === undefined;
-  if (missingKeys.length === 0 && !missingPartnerChimes && !hasConflictingPacePair) return save;
+  const missingDossier = obj.rivalReadDossier === undefined;
+  if (
+    missingKeys.length === 0 &&
+    !missingPartnerChimes &&
+    !hasConflictingPacePair &&
+    !missingDossier
+  ) {
+    return save;
+  }
 
   const existing = readExistingPersistedStateIfAny();
   if (!existing) return save;
@@ -811,6 +932,9 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
   }
   return {
     ...obj,
+    ...(missingDossier && existing.rivalReadDossier
+      ? { rivalReadDossier: existing.rivalReadDossier }
+      : {}),
     profile: patchedProfile,
     audio: patchedAudio,
   };
@@ -954,6 +1078,21 @@ export interface UniversalHandMilestones {
   heartsJackDiamonds?: boolean;
   /** Hearts: human successfully Shot the Moon (+26 to all rivals). */
   heartsShotMoon?: boolean;
+  /** Texas Hold'em: human won showdown with Full House / Quads / Straight Flush / Royal Flush. */
+  pokerMonsterHand?: boolean;
+  /** Texas Hold'em: human took down a pot uncontested with a bluff bet/raise. */
+  pokerBluffWon?: boolean;
+  /** Texas Hold'em: human called down a rival's bluff at Showdown. */
+  pokerHeroCall?: boolean;
+  /** Casino Blackjack: human hit a two-card Natural 21 Blackjack. */
+  blackjackNatural21?: boolean;
+  /** Casino Blackjack: human won a Double Down wager against the House. */
+  blackjackDoubleWin?: boolean;
+  /** Casino Blackjack: human split a pair and won every split hand on the same deal. */
+  blackjackSplitSweep?: boolean;
+  /** Optional updated persistent chip bankroll after a Hold'em or Blackjack hand. */
+  pokerBankrollAfter?: number;
+  blackjackBankrollAfter?: number;
 }
 
 export interface UniversalMatchProgressOptions {
@@ -1075,6 +1214,28 @@ export function evaluateSaveUnlocks(
   }
   if ((next.stats.heartsMoonsShot ?? 0) >= 1 || m?.heartsShotMoon) {
     grantAchievement(next, 'hearts_moon_shooter', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- TEXAS HOLD'EM POKER (3) ---
+  if ((next.stats.pokerMonsterHands ?? 0) >= 1 || m?.pokerMonsterHand) {
+    grantAchievement(next, 'poker_monster_hand', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.pokerBluffsWon ?? 0) >= 1 || m?.pokerBluffWon || (byGame.poker_holdem ?? 0) >= 1) {
+    grantAchievement(next, 'poker_stone_bluff', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.pokerHeroCalls ?? 0) >= 1 || m?.pokerHeroCall) {
+    grantAchievement(next, 'poker_hero_call', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- CASINO BLACKJACK (3) ---
+  if ((next.stats.blackjackNaturals ?? 0) >= 1 || m?.blackjackNatural21) {
+    grantAchievement(next, 'blackjack_natural_21', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.blackjackDoubleWins ?? 0) >= 1 || m?.blackjackDoubleWin) {
+    grantAchievement(next, 'blackjack_double_win', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.blackjackSplitSweeps ?? 0) >= 1 || m?.blackjackSplitSweep) {
+    grantAchievement(next, 'blackjack_split_sweep', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
 
   // --- CLUB & CROSS-GAME MASTERY (6) ---
@@ -1286,6 +1447,83 @@ function applyMilestonesToStats(
   if (milestones.heartsZeroHand) stats.heartsZeroHands = (stats.heartsZeroHands ?? 0) + 1;
   if (milestones.heartsJackDiamonds) stats.heartsJackDiamonds = (stats.heartsJackDiamonds ?? 0) + 1;
   if (milestones.heartsShotMoon) stats.heartsMoonsShot = (stats.heartsMoonsShot ?? 0) + 1;
+  if (milestones.pokerMonsterHand) stats.pokerMonsterHands = (stats.pokerMonsterHands ?? 0) + 1;
+  if (milestones.pokerBluffWon) stats.pokerBluffsWon = (stats.pokerBluffsWon ?? 0) + 1;
+  if (milestones.pokerHeroCall) stats.pokerHeroCalls = (stats.pokerHeroCalls ?? 0) + 1;
+  if (milestones.blackjackNatural21) stats.blackjackNaturals = (stats.blackjackNaturals ?? 0) + 1;
+  if (milestones.blackjackDoubleWin) stats.blackjackDoubleWins = (stats.blackjackDoubleWins ?? 0) + 1;
+  if (milestones.blackjackSplitSweep) {
+    stats.blackjackSplitSweeps = (stats.blackjackSplitSweeps ?? 0) + 1;
+  }
+  if (
+    typeof milestones.pokerBankrollAfter === 'number' &&
+    Number.isFinite(milestones.pokerBankrollAfter)
+  ) {
+    stats.pokerBankroll = Math.max(0, Math.floor(milestones.pokerBankrollAfter));
+  }
+  if (
+    typeof milestones.blackjackBankrollAfter === 'number' &&
+    Number.isFinite(milestones.blackjackBankrollAfter)
+  ) {
+    stats.blackjackBankroll = Math.max(0, Math.floor(milestones.blackjackBankrollAfter));
+  }
+}
+
+export function updateSavedCasinoBankroll(
+  gameId: 'poker_holdem' | 'blackjack',
+  chips: number,
+): ExtendedSaveState {
+  const save = loadSaveState();
+  const clamped = Math.max(0, Math.floor(Number.isFinite(chips) ? chips : 1000));
+  if (gameId === 'poker_holdem') {
+    save.stats.pokerBankroll = clamped;
+  } else {
+    save.stats.blackjackBankroll = clamped;
+  }
+  return writeSaveState(save);
+}
+
+/**
+ * Records a verified post-hand Stare-Down / bluff read into `SaveState.rivalReadDossier`.
+ * Merges matching `tellType` entries (incrementing `verifiedCount`) and caps each mascot at 6 notes.
+ */
+export function recordRivalReadDossierEntry(
+  mascotId: MascotId,
+  input: { tellType: PokerStareDownTellType; summary: string },
+): { save: ExtendedSaveState; entry: RivalReadDossierEntry } {
+  const save = loadSaveState();
+  const dossier: Partial<Record<MascotId, RivalReadDossierEntry[]>> = {
+    ...(save.rivalReadDossier ?? {}),
+  };
+  const existingList = [...(dossier[mascotId] ?? [])];
+  const now = Date.now();
+  const cleanSummary = input.summary.trim().slice(0, 120);
+  const matchIdx = existingList.findIndex((e) => e.tellType === input.tellType);
+  let entry: RivalReadDossierEntry;
+  if (matchIdx >= 0) {
+    const prev = existingList[matchIdx];
+    entry = {
+      ...prev,
+      summary: cleanSummary || prev.summary,
+      verifiedCount: prev.verifiedCount + 1,
+      lastSeenAt: now,
+    };
+    existingList.splice(matchIdx, 1);
+    existingList.unshift(entry);
+  } else {
+    entry = {
+      id: `${mascotId}:${input.tellType}`,
+      tellType: input.tellType,
+      summary: cleanSummary,
+      verifiedCount: 1,
+      lastSeenAt: now,
+    };
+    existingList.unshift(entry);
+  }
+  dossier[mascotId] = existingList.slice(0, 6);
+  save.rivalReadDossier = dossier;
+  const saved = writeSaveState(save);
+  return { save: saved, entry };
 }
 
 /**

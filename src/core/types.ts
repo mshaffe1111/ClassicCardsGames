@@ -4,7 +4,9 @@ export type GameId =
   | 'crazy_eights'
   | 'old_maid'
   | 'gin_rummy'
-  | 'hearts';
+  | 'hearts'
+  | 'poker_holdem'
+  | 'blackjack';
 
 export type WorldId =
   | 'park_bench'
@@ -380,6 +382,22 @@ export interface AudioSettings {
   partnerChimes?: boolean; // default true => mascot signature chimes enabled
 }
 
+export type PokerStareDownTellType =
+  | 'nervous_avert'
+  | 'double_blink'
+  | 'card_fidget'
+  | 'calm_lock'
+  | 'smug_slip'
+  | 'hollywood_reverse_tell';
+
+export interface RivalReadDossierEntry {
+  id: string;
+  tellType: PokerStareDownTellType;
+  summary: string;
+  verifiedCount: number;
+  lastSeenAt: number;
+}
+
 export interface SaveState {
   schemaVersion: 1;
   profile: {
@@ -421,11 +439,22 @@ export interface SaveState {
     heartsZeroHands?: number;
     heartsJackDiamonds?: number;
     heartsMoonsShot?: number;
+    pokerHandsWon?: number;
+    pokerMonsterHands?: number;
+    pokerBluffsWon?: number;
+    pokerHeroCalls?: number;
+    blackjackNaturals?: number;
+    blackjackSplitSweeps?: number;
+    blackjackDoubleWins?: number;
+    pokerBankroll?: number;
+    blackjackBankroll?: number;
   };
   unlockedAchievementIds: string[];
   unlockedCollectorIds: string[];
   dailyHistory: Record<string, DailyChallengeRecord>;
   dailyStreak: number;
+  /** Persistent verified Stare-Down / bluff-read notes learned per animal rival across sessions. */
+  rivalReadDossier?: Partial<Record<MascotId, RivalReadDossierEntry[]>>;
 }
 
 export type AudioEventId =
@@ -457,7 +486,17 @@ export type AudioEventId =
   | 'eraser_undo'
   | 'loupe_chime'
   | 'ui_click'
-  | 'win_ceremony';
+  | 'win_ceremony'
+  | 'chip_bet_single'
+  | 'chip_stack_push'
+  | 'chip_all_in_shove'
+  | 'chip_pot_sweep'
+  | 'poker_check_tap'
+  | 'poker_hole_squeeze'
+  | 'poker_muck_fold'
+  | 'blackjack_shoe_slide'
+  | 'blackjack_natural_21'
+  | 'blackjack_dealer_bust';
 
 /**
  * Honest CPU AI Public View — strictly forbids exposing opponent Card[] hands.
@@ -515,6 +554,12 @@ export interface CpuMemory {
   recentTellTurns: Record<string, number>;
 }
 
+export interface GameVariantMeta {
+  id: string;
+  label: string;
+  summary: string;
+}
+
 export interface GameCatalogEntry {
   id: GameId;
   numberBadge: string;
@@ -522,12 +567,14 @@ export interface GameCatalogEntry {
   tagline: string;
   status: 'playable' | 'upcoming_gate4';
   playerCounts: string;
-  supportedPlayerCounts: readonly (2 | 3 | 4)[];
+  supportedPlayerCounts: readonly (1 | 2 | 3 | 4 | 5 | 6)[];
   hookSummary: string;
   plannedModes: string[];
   targetMilestone: string;
   accentColor: string;
   charmLabel: string;
+  coverArt?: string;
+  variants?: readonly GameVariantMeta[];
 }
 
 export interface WorldDef {

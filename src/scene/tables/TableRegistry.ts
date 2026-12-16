@@ -292,6 +292,9 @@ interface TabletopPropDisc {
   cz: number;
   r: number;
   matFilter?: string;
+  minY?: number;
+  maxY?: number;
+  wholeComponent?: boolean;
 }
 
 /**
@@ -321,8 +324,11 @@ const VENUE_DECORATIVE_PROP_DISCS: Readonly<
     { cx: -0.264, cz: -0.296, r: 0.050, matFilter: 'MasterMetallicPBR' },
   ],
   velvet_club: [
-    { cx: 0.218, cz: -0.202, r: 0.054 },
-    { cx: -0.216, cz: -0.200, r: 0.058 },
+    // Exact post-BUG-041 positions of coaster (-0.220,-0.204) & candle (+0.218,-0.202) using whole-component filtering (0.0% bolster clip!)
+    { cx: 0.218, cz: -0.202, r: 0.056, matFilter: 'MasterMetallicPBR', wholeComponent: true },
+    { cx: -0.216, cz: -0.200, r: 0.060, matFilter: 'MasterMetallicPBR', wholeComponent: true },
+    { cx: -0.220, cz: -0.204, r: 0.068, minY: -0.001, maxY: 0.006, matFilter: 'MasterWoodPBR', wholeComponent: true },
+    { cx: 0.218, cz: -0.202, r: 0.036, minY: 0.008, maxY: 0.060, matFilter: 'MasterWoodPBR', wholeComponent: true },
   ],
 };
 
@@ -3375,8 +3381,44 @@ export class WorldTableStageController {
           (matName === 'MasterGlassPBR' || matName === 'MasterWoodPBR' || matName === 'MasterMetallicPBR')
         ) {
           const posAttr = mesh.geometry.attributes.position as THREE.BufferAttribute;
+          const idxAttr = mesh.geometry.getIndex();
+          // Restrict vertex relocation strictly to small isolated prop connected-components (<= 180 verts)
+          // so NO vertex of the 722-vert curved navy bolster or outer brass rim can EVER be dragged inward into dark rail spikes!
+          let allowVert: Uint8Array | null = null;
+          if (idxAttr && (matName === 'MasterWoodPBR' || matName === 'MasterMetallicPBR')) {
+            const vCount = posAttr.count;
+            const uf = new Int32Array(vCount);
+            for (let i = 0; i < vCount; i += 1) uf[i] = i;
+            const find = (x: number): number => {
+              let cur = x;
+              while (uf[cur] !== cur) {
+                uf[cur] = uf[uf[cur]];
+                cur = uf[cur];
+              }
+              return cur;
+            };
+            for (let i = 0; i + 2 < idxAttr.count; i += 3) {
+              const ra = find(idxAttr.getX(i));
+              const rb = find(idxAttr.getX(i + 1));
+              const rc = find(idxAttr.getX(i + 2));
+              if (ra !== rb) uf[rb] = ra;
+              if (ra !== rc) uf[rc] = ra;
+            }
+            const compCounts = new Map<number, number>();
+            for (let i = 0; i < vCount; i += 1) {
+              const r = find(i);
+              compCounts.set(r, (compCounts.get(r) ?? 0) + 1);
+            }
+            allowVert = new Uint8Array(vCount);
+            for (let i = 0; i < vCount; i += 1) {
+              if ((compCounts.get(find(i)) ?? 0) <= 180) {
+                allowVert[i] = 1;
+              }
+            }
+          }
           let movedAny = false;
           for (let vi = 0; vi < posAttr.count; vi += 1) {
+            if (allowVert && !allowVert[vi]) continue;
             const vx = posAttr.getX(vi);
             const vy = posAttr.getY(vi);
             const vz = posAttr.getZ(vi);
@@ -3721,6 +3763,86 @@ export class WorldTableStageController {
     return spec.seats[rivalCount];
   }
 
+  /**
+   * Resolves per-rival SeatPoseSpec[] while pinning any explicit North rival or Blackjack House Dealer
+   * (`playerId === 'dealer'` or `seatCompass === 'north'` / `seatCompass6Max === 'north'`) dead-center NORTH
+   * in BOTH 2-rival (2P Blackjack: [West, North]) and 4-rival (4P Blackjack: [WestNear, WestFar, North, EastNear]) tables!
+   */
+  public getSeatsForRivals(
+    spec: TableWorldSpec,
+    rivals: ReadonlyArray<{
+      playerId: string;
+      compass?: 'south' | 'north' | 'west' | 'east';
+      seatCompass?: 'south' | 'north' | 'west' | 'east';
+      seatCompass6Max?: SeatCompass6Max;
+    }>,
+    isPortrait: boolean,
+  ): SeatPoseSpec[] {
+    const count = Math.max(1, Math.min(5, rivals.length)) as 1 | 2 | 3 | 4 | 5;
+    const isDealerOrNorth = (r: (typeof rivals)[number]): boolean =>
+      r.playerId.toLowerCase() === 'dealer' ||
+      r.seatCompass === 'north' ||
+      r.compass === 'north' ||
+      r.seatCompass6Max === 'north';
+    const hasNorthOrDealer = rivals.some(isDealerOrNorth);
+
+    if (count === 2 && hasNorthOrDealer) {
+      const [westPose, northPose, eastPose] = spec.seats[3];
+      return rivals.map((r) => {
+        if (isDealerOrNorth(r)) return northPose;
+        if ((r.seatCompass ?? r.compass) === 'east' || r.seatCompass6Max === 'east_near' || r.seatCompass6Max === 'east_far') {
+          return eastPose;
+        }
+        return westPose;
+      });
+    }
+
+    if (count === 4 && hasNorthOrDealer) {
+      const seats5 = spec.seats[5]; // [west_near, west_far, north, east_far, east_near]
+      const byKey: Record<Exclude<SeatCompass6Max, 'south'>, SeatPoseSpec> = {
+        west_near: seats5[0],
+        west_far: seats5[1],
+        north: seats5[2],
+        east_far: seats5[3],
+        east_near: seats5[4],
+      };
+      const remainingOrder: Array<Exclude<SeatCompass6Max, 'south'>> = [
+        'west_near',
+        'west_far',
+        'east_near',
+        'east_far',
+      ];
+      const used = new Set<string>();
+      return rivals.map((r) => {
+        if (isDealerOrNorth(r)) {
+          used.add('north');
+          return byKey.north;
+        }
+        const explicit6 = r.seatCompass6Max;
+        if (explicit6 && explicit6 !== 'south' && explicit6 !== 'north' && !used.has(explicit6)) {
+          used.add(explicit6);
+          return byKey[explicit6];
+        }
+        const comp = r.seatCompass ?? r.compass;
+        if (comp === 'east') {
+          const pick = !used.has('east_near') ? 'east_near' : 'east_far';
+          used.add(pick);
+          return byKey[pick];
+        }
+        if (comp === 'west') {
+          const pick = !used.has('west_near') ? 'west_near' : 'west_far';
+          used.add(pick);
+          return byKey[pick];
+        }
+        const nextFree = remainingOrder.find((k) => !used.has(k)) ?? 'west_near';
+        used.add(nextFree);
+        return byKey[nextFree];
+      });
+    }
+
+    return this.getSeatsForViewport(spec, count, isPortrait);
+  }
+
   public setParkFloorFootShadows(
     westFeet: [number, number, number, number] | null,
     eastFeet: [number, number, number, number] | null,
@@ -3880,19 +4002,69 @@ export class WorldTableStageController {
 
         const me = mesh.matrixWorld.elements;
 
-        const isVertInPropDisc = (vi: number): boolean => {
+        const isVertInDisc = (vi: number, d: TabletopPropDisc): boolean => {
           const lx = posAttr.getX(vi);
           const ly = posAttr.getY(vi);
           const lz = posAttr.getZ(vi);
           const wy = me[1] * lx + me[5] * ly + me[9] * lz + me[13];
-          if (wy < -0.006) return false;
+          if (wy < (d.minY ?? -0.006)) return false;
+          if (d.maxY !== undefined && wy > d.maxY) return false;
           const wx = me[0] * lx + me[4] * ly + me[8] * lz + me[12];
           const wz = me[2] * lx + me[6] * ly + me[10] * lz + me[14];
-          for (let di = 0; di < applicableDiscs.length; di += 1) {
-            const d = applicableDiscs[di];
-            const dx = wx - d.cx;
-            const dz = wz - d.cz;
-            if (dx * dx + dz * dz <= d.r * d.r) return true;
+          const dx = wx - d.cx;
+          const dz = wz - d.cz;
+          return dx * dx + dz * dz <= d.r * d.r;
+        };
+
+        const wholeDiscs = applicableDiscs.filter((d) => d.wholeComponent);
+        const triDiscs = applicableDiscs.filter((d) => !d.wholeComponent);
+        let droppedWholeComps: Set<number> | null = null;
+        let findRoot: ((x: number) => number) | null = null;
+
+        if (wholeDiscs.length > 0) {
+          const vCount = posAttr.count;
+          const uf = new Int32Array(vCount);
+          for (let vi = 0; vi < vCount; vi += 1) uf[vi] = vi;
+          const find = (x: number): number => {
+            let cur = x;
+            while (uf[cur] !== cur) {
+              uf[cur] = uf[uf[cur]];
+              cur = uf[cur];
+            }
+            return cur;
+          };
+          const count = idxAttr.count;
+          for (let i = 0; i + 2 < count; i += 3) {
+            const ra = find(idxAttr.getX(i));
+            const rb = find(idxAttr.getX(i + 1));
+            const rc = find(idxAttr.getX(i + 2));
+            if (ra !== rb) uf[rb] = ra;
+            if (ra !== rc) uf[rc] = ra;
+          }
+          // Track which connected components have 100% of their vertices inside a wholeComponent prop disc
+          const compVerts = new Map<number, number[]>();
+          for (let vi = 0; vi < vCount; vi += 1) {
+            const r = find(vi);
+            let list = compVerts.get(r);
+            if (!list) {
+              list = [];
+              compVerts.set(r, list);
+            }
+            list.push(vi);
+          }
+          droppedWholeComps = new Set<number>();
+          for (const [root, verts] of compVerts.entries()) {
+            if (verts.length < 3) continue;
+            if (wholeDiscs.some((d) => verts.every((vi) => isVertInDisc(vi, d)))) {
+              droppedWholeComps.add(root);
+            }
+          }
+          findRoot = find;
+        }
+
+        const isVertInTriDisc = (vi: number): boolean => {
+          for (let di = 0; di < triDiscs.length; di += 1) {
+            if (isVertInDisc(vi, triDiscs[di])) return true;
           }
           return false;
         };
@@ -3903,7 +4075,10 @@ export class WorldTableStageController {
           const a = idxAttr.getX(i);
           const b = idxAttr.getX(i + 1);
           const c = idxAttr.getX(i + 2);
-          if (isVertInPropDisc(a) && isVertInPropDisc(b) && isVertInPropDisc(c)) {
+          if (droppedWholeComps && findRoot && droppedWholeComps.has(findRoot(a))) {
+            continue;
+          }
+          if (triDiscs.length > 0 && isVertInTriDisc(a) && isVertInTriDisc(b) && isVertInTriDisc(c)) {
             continue;
           }
           kept.push(a, b, c);

@@ -548,6 +548,26 @@ export type PublicBroadcastChyronInput =
       hoverTellDonorName?: string;
       hoverTellSlotIndex?: number;
       hoverTellCaption?: string;
+    }
+  | {
+      gameId: 'poker_holdem';
+      oddsMode?: BroadcastOddsMode;
+      street: 'preflop' | 'flop' | 'turn' | 'river' | 'showdown';
+      potChips: number;
+      sidePotCount: number;
+      isAllInRunout: boolean;
+      activePlayersInPot: number;
+    }
+  | {
+      gameId: 'blackjack';
+      oddsMode?: BroadcastOddsMode;
+      isDealerPeeking: boolean;
+      dealerBlackjack: boolean;
+      dealerBusted: boolean;
+      humanNatural21: boolean;
+      splitHandCount: number;
+      insuranceActive: boolean;
+      doubleDownActive: boolean;
     };
 
 function makeChyron(
@@ -1033,6 +1053,107 @@ export function computePublicBroadcastChyron(
 
       return null;
     }
+
+    case 'poker_holdem': {
+      if (input.isAllInRunout) {
+        return makeChyron(
+          `poker-allin-${input.street}-${input.potChips}`,
+          'P0',
+          ['ALL-IN RUNOUT', 'ALL-IN!'],
+          [`$${input.potChips} pot • Cards tabled`, `$${input.potChips} at stake`],
+          'crimson',
+          2800,
+        );
+      }
+      if (input.sidePotCount >= 2) {
+        return makeChyron(
+          `poker-sidepot-${input.sidePotCount}-${input.potChips}`,
+          'P1',
+          ['SIDE POT LIVE', 'MULTI POT'],
+          [`${input.sidePotCount} pots • $${input.potChips} total`, `$${input.potChips} in play`],
+          'gold',
+          2300,
+        );
+      }
+      if (input.street === 'river' && input.potChips >= 80) {
+        return makeChyron(
+          `poker-river-${input.potChips}`,
+          'P1',
+          ['RIVER SWEAT', 'FINAL STREET'],
+          [`$${input.potChips} pot on the river`, 'Final card on the felt'],
+          'gold',
+          2300,
+        );
+      }
+      return null;
+    }
+
+    case 'blackjack': {
+      if (input.humanNatural21) {
+        return makeChyron(
+          'bj-natural-21',
+          'P0',
+          ['BLACKJACK 21!', 'NATURAL 21'],
+          ['Two-card 21 on the deal', 'Natural Blackjack!'],
+          'gold',
+          2600,
+        );
+      }
+      if (input.dealerBlackjack) {
+        return makeChyron(
+          'bj-dealer-21',
+          'P0',
+          ['DEALER 21', 'HOUSE 21'],
+          ['House reveals Natural 21', 'Dealer Blackjack'],
+          'crimson',
+          2600,
+        );
+      }
+      if (input.dealerBusted) {
+        return makeChyron(
+          'bj-dealer-bust',
+          'P0',
+          ['DEALER BUST!', 'HOUSE BUST'],
+          ['House busted past 21!', 'Live hands collect'],
+          'emerald',
+          2500,
+        );
+      }
+      if (input.isDealerPeeking || input.insuranceActive) {
+        return makeChyron(
+          'bj-dealer-peek',
+          'P1',
+          input.insuranceActive ? ['INSURANCE?', 'DEALER ACE'] : ['DEALER PEEK', 'HOLE CHECK'],
+          [
+            input.insuranceActive ? 'Dealer shows Ace • 2:1 side bet' : 'Checking hole card for 21',
+            'Checking for Blackjack',
+          ],
+          'crimson',
+          2400,
+        );
+      }
+      if (input.splitHandCount >= 2) {
+        return makeChyron(
+          `bj-split-${input.splitHandCount}`,
+          'P1',
+          [`${input.splitHandCount} SPLIT HANDS`, 'SPLIT LIVE'],
+          [`Playing ${input.splitHandCount} hands vs House`, 'Split hands active'],
+          'gold',
+          2200,
+        );
+      }
+      if (input.doubleDownActive) {
+        return makeChyron(
+          'bj-double-down',
+          'P1',
+          ['DOUBLE DOWN', '2× WAGER'],
+          ['Double stake • One card draw', 'One card for 2× stake'],
+          'gold',
+          2200,
+        );
+      }
+      return null;
+    }
   }
 }
 
@@ -1454,7 +1575,16 @@ export type CamaraderieBeatKind =
   | 'wild_eight_slam'
   | 'crazy_draw_attack'
   | 'crazy_special_card'
-  | 'crazy_one_card';
+  | 'crazy_one_card'
+  | 'poker_all_in'
+  | 'poker_big_raise'
+  | 'poker_bluff_caught'
+  | 'poker_cooler_showdown'
+  | 'blackjack_dealer_bust'
+  | 'blackjack_natural_21'
+  | 'blackjack_bold_double'
+  | 'blackjack_split_action'
+  | 'blackjack_dealer_21';
 
 export interface CamaraderieSeatInput {
   seatId: string;
@@ -1519,7 +1649,11 @@ export function buildCamaraderieReactions(
     input.kind === 'old_maid_tell_read' ||
     input.kind === 'go_fish_hook_busted' ||
     input.kind === 'go_fish_wish' ||
-    input.kind === 'crazy_one_card';
+    input.kind === 'crazy_one_card' ||
+    input.kind === 'poker_all_in' ||
+    input.kind === 'poker_bluff_caught' ||
+    input.kind === 'poker_cooler_showdown' ||
+    input.kind === 'blackjack_dealer_21';
 
   const reactions: CamaraderieReaction[] = [];
   for (const rival of input.seatedRivals) {
@@ -1586,6 +1720,59 @@ export function buildCamaraderieReactions(
           durationMs,
         });
       }
+      continue;
+    }
+
+    if (input.kind === 'poker_all_in') {
+      if (focusWinner && seatId === focusWinner) {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'clover' ? 'cheer' : 'smug',
+          lookAtFelt: true,
+          durationMs,
+        });
+      } else {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'aldous' || mascotId === 'bramwell' ? 'wince' : 'shock',
+          ...(focusWinner ? { lookAtSeatId: focusWinner } : {}),
+          lookAtFelt: true,
+          durationMs,
+        });
+      }
+      continue;
+    }
+
+    if (
+      input.kind === 'blackjack_dealer_bust' ||
+      input.kind === 'blackjack_natural_21' ||
+      input.kind === 'blackjack_bold_double' ||
+      input.kind === 'blackjack_split_action'
+    ) {
+      // Cooperative casino rail camaraderie — animal teammates celebrate WITH you against the House!
+      reactions.push({
+        seatId,
+        emotion:
+          input.kind === 'blackjack_dealer_bust' || input.kind === 'blackjack_natural_21'
+            ? 'cheer'
+            : mascotId === 'clover' || mascotId === 'barnaby' || mascotId === 'rocco'
+              ? 'cheer'
+              : 'amused',
+        lookAtSeatId: focusWinner && focusWinner !== seatId ? focusWinner : 'human',
+        lookAtFelt: true,
+        durationMs,
+      });
+      continue;
+    }
+
+    if (input.kind === 'blackjack_dealer_21') {
+      // Shared rail groan when the House flips Natural 21!
+      reactions.push({
+        seatId,
+        emotion: mascotId === 'aldous' || mascotId === 'bramwell' ? 'wince' : 'shock',
+        lookAtFelt: true,
+        durationMs,
+      });
       continue;
     }
 
@@ -2407,6 +2594,45 @@ function computeBeatWinPctDelta(
       }
       return { delta: 0, dramaPriority: 1 };
     }
+
+    case 'poker_holdem': {
+      if (beat.kind === 'pot_award' || beat.kind === 'showdown') {
+        return { delta: sign * 36, dramaPriority: 12 };
+      }
+      if (beat.kind === 'all_in') {
+        return { delta: sign * 24, dramaPriority: 10 };
+      }
+      if (beat.kind === 'raise' || beat.kind === 'bet') {
+        return { delta: sign * 12, dramaPriority: 7 };
+      }
+      if (beat.kind === 'fold') {
+        return { delta: actorIsHuman ? -34 : 14, dramaPriority: 6 };
+      }
+      if (beat.kind === 'call') {
+        return { delta: sign * 5, dramaPriority: 3 };
+      }
+      return { delta: 0, dramaPriority: 1 };
+    }
+
+    case 'blackjack': {
+      if (beat.kind === 'dealer_bust') {
+        return { delta: 36, dramaPriority: 12 };
+      }
+      if (beat.kind === 'settle') {
+        const net = beat.pointsDelta ?? 0;
+        return { delta: net >= 0 ? 30 : -30, dramaPriority: 10 };
+      }
+      if (beat.kind === 'double') {
+        return { delta: actorIsHuman ? 18 : 6, dramaPriority: 8 };
+      }
+      if (beat.kind === 'split') {
+        return { delta: actorIsHuman ? 14 : 4, dramaPriority: 7 };
+      }
+      if (beat.kind === 'surrender') {
+        return { delta: actorIsHuman ? -24 : 0, dramaPriority: 6 };
+      }
+      return { delta: 0, dramaPriority: 1 };
+    }
   }
 }
 
@@ -2982,6 +3208,52 @@ function buildTurningPointCopy(
             ? `Draw-2 trap swung ${roundedSwing}% win odds`
             : `Tempo flip shifted ${roundedSwing}% win odds`,
           `${roundedSwing}% sprint swing`,
+        ],
+        TURNING_POINT_SUBLINE_MAX_CHARS,
+      );
+      return { headline, subline, spotlightCards: beatCards };
+    }
+
+    case 'poker_holdem': {
+      const headline = composeConciseBroadcastPhrase(
+        [
+          beat?.kind === 'all_in'
+            ? `${who} shoved all-in!`
+            : beat?.kind === 'pot_award' || beat?.kind === 'showdown'
+              ? `${who} took down the pot`
+              : `${who} seized the Hold’em pot`,
+          'Decisive Pot Swing',
+        ],
+        TURNING_POINT_HEADLINE_MAX_CHARS,
+      );
+      const subline = composeConciseBroadcastPhrase(
+        [
+          beat?.pointsDelta && beat.pointsDelta > 0
+            ? `$${beat.pointsDelta} pot pressure (${roundedSwing}% swing)`
+            : `${roundedSwing}% Hold’em equity swing`,
+          `${roundedSwing}% pot swing`,
+        ],
+        TURNING_POINT_SUBLINE_MAX_CHARS,
+      );
+      return { headline, subline, spotlightCards: beatCards };
+    }
+
+    case 'blackjack': {
+      const headline = composeConciseBroadcastPhrase(
+        [
+          beat?.kind === 'dealer_bust'
+            ? 'Dealer busted across the rail!'
+            : beat?.kind === 'double'
+              ? `${who} doubled down bold`
+              : `${who} swung the Blackjack hand`,
+          'Blackjack Turning Point',
+        ],
+        TURNING_POINT_HEADLINE_MAX_CHARS,
+      );
+      const subline = composeConciseBroadcastPhrase(
+        [
+          `${roundedSwing}% swing against the House`,
+          `${roundedSwing}% table swing`,
         ],
         TURNING_POINT_SUBLINE_MAX_CHARS,
       );
@@ -3978,6 +4250,132 @@ export function evaluatePokerHand(cards: readonly Card[]): EvaluatedPokerHand {
     category,
     categoryLabel: POKER_CATEGORY_LABELS[category],
   };
+}
+
+/**
+ * Computes the EXACT best 5-card subset IDs out of any 5..7 Texas Hold'em cards
+ * (used at Showdown to gold-lift the exact winning 5-card hand across board + hole cards!).
+ */
+export function getBestPokerFiveCardIds(cards: readonly Card[]): string[] {
+  const unique = deduplicatePokerCards(cards);
+  if (unique.length <= 5) {
+    return unique.map((c) => c.id);
+  }
+  const encoded = unique.map(encodeCardInt);
+  const n = unique.length;
+  let bestScore = -1;
+  let bestIndices: [number, number, number, number, number] = [0, 1, 2, 3, 4];
+  const combo = [0, 0, 0, 0, 0];
+
+  for (let a = 0; a < n - 4; a += 1) {
+    combo[0] = encoded[a];
+    for (let b = a + 1; b < n - 3; b += 1) {
+      combo[1] = encoded[b];
+      for (let c = b + 1; c < n - 2; c += 1) {
+        combo[2] = encoded[c];
+        for (let d = c + 1; d < n - 1; d += 1) {
+          combo[3] = encoded[d];
+          for (let e = d + 1; e < n; e += 1) {
+            combo[4] = encoded[e];
+            const score = evaluateEncodedPokerCards(combo, 5);
+            if (score > bestScore) {
+              bestScore = score;
+              bestIndices = [a, b, c, d, e];
+            }
+          }
+        }
+      }
+    }
+  }
+
+  return bestIndices.map((idx) => unique[idx].id);
+}
+
+const OUTS_SUIT_GLYPH: Readonly<Record<Suit, string>> = {
+  spades: '♠',
+  hearts: '♥',
+  diamonds: '♦',
+  clubs: '♣',
+};
+
+const OUTS_RANK_SHORT: Readonly<Record<Rank, string>> = {
+  2: '2',
+  3: '3',
+  4: '4',
+  5: '5',
+  6: '6',
+  7: '7',
+  8: '8',
+  9: '9',
+  10: '10',
+  11: 'J',
+  12: 'Q',
+  13: 'K',
+  14: 'A',
+};
+
+/**
+ * Formats ESPN / PokerGO-style human-readable live outs copy during legally tabled All-In Runouts
+ * (e.g. `"11 outs · Any ♥ or 9"`, `"9 outs · Any ♠"`, `"2 outs · A♣ A♦"`, `"Drawing dead"`).
+ */
+export function formatPokerOutsSummary(
+  outCards: readonly Card[],
+  isFavorite: boolean,
+  equityPct: number,
+): string {
+  const n = outCards.length;
+  if (n === 0) {
+    if (equityPct <= 0.1) return 'Drawing dead';
+    if (isFavorite) return equityPct >= 99.9 ? 'Locked winner' : 'Ahead';
+    return equityPct > 0 ? 'Runner-runner' : 'Drawing dead';
+  }
+
+  const remaining = [...outCards];
+  const tokens: string[] = [];
+
+  // 1. Detect flush-suit clusters (>= 7 cards of one suit -> "Any ♥")
+  const suitBuckets: Record<Suit, Card[]> = { spades: [], hearts: [], diamonds: [], clubs: [] };
+  for (const c of remaining) suitBuckets[c.suit].push(c);
+  const consumedIds = new Set<string>();
+  for (const suit of ['spades', 'hearts', 'diamonds', 'clubs'] as const) {
+    if (suitBuckets[suit].length >= 7) {
+      tokens.push(`Any ${OUTS_SUIT_GLYPH[suit]}`);
+      for (const c of suitBuckets[suit]) consumedIds.add(c.id);
+    }
+  }
+
+  // 2. Group remaining cards by rank (>= 2 of same rank -> rank label e.g. "9", "A")
+  const leftover = remaining.filter((c) => !consumedIds.has(c.id));
+  const rankBuckets = new Map<Rank, Card[]>();
+  for (const c of leftover) {
+    const arr = rankBuckets.get(c.rank) ?? [];
+    arr.push(c);
+    rankBuckets.set(c.rank, arr);
+  }
+  const sortedRanks = Array.from(rankBuckets.keys()).sort((a, b) => b - a);
+  const singleCards: Card[] = [];
+  for (const rk of sortedRanks) {
+    const grp = rankBuckets.get(rk)!;
+    if (grp.length >= 2) {
+      tokens.push(OUTS_RANK_SHORT[rk]);
+    } else {
+      singleCards.push(grp[0]);
+    }
+  }
+  for (const sc of singleCards.slice(0, 3)) {
+    tokens.push(`${OUTS_RANK_SHORT[sc.rank]}${OUTS_SUIT_GLYPH[sc.suit]}`);
+  }
+
+  const outWord = n === 1 ? '1 out' : `${n} outs`;
+  if (tokens.length === 0) return outWord;
+  const shown = tokens.slice(0, 3);
+  const desc =
+    shown.length === 1
+      ? shown[0]
+      : shown.length === 2
+        ? `${shown[0]} or ${shown[1]}`
+        : `${shown[0]}, ${shown[1]} or ${shown[2]}`;
+  return `${outWord} · ${desc}`;
 }
 
 function getStreetFromBoardCount(count: number): 'preflop' | 'flop' | 'turn' | 'river' {
