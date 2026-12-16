@@ -312,7 +312,11 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
       const coldOfflineLib = new SurfacePbrLibrary(4);
       expect(coldOfflineLib.getPair('wool_baize').map).toBeTruthy();
       await Promise.resolve();
-      expect(cacheLookups).toContain('./textures/felt_baize_neutral.jpg');
+      expect(
+        cacheLookups.some(
+          (u) => u.includes('velvet_baize_albedo.webp') || u.includes('felt_baize_neutral.jpg'),
+        ),
+      ).toBe(true);
       expect(createdSrcs.filter((s) => !s.startsWith('blob:'))).toEqual([]);
       coldOfflineLib.dispose();
 

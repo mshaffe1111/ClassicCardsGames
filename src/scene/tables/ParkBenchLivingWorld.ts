@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { withAssetVersion } from '../assetVersion';
 import type { ResolvedAtmosphereMood } from '../DirectorVisualContract';
 
 export interface ParkBenchWorldStats {
@@ -88,7 +89,7 @@ function loadWebpTextureIntoUniform(
   img.onerror = () => {
     // Keep neutral fallback texture cleanly in offline/jsdom unit test environments
   };
-  img.src = url;
+  img.src = withAssetVersion(url);
 }
 
 /**
@@ -98,13 +99,13 @@ function loadWebpTextureIntoUniform(
  * (ZERO U-shaped fishbowl crater, ZERO stretched vertical pond smear!).
  */
 function createHorizonTrueOverlookGeometry(): THREE.BufferGeometry {
-  const segsX = 36;
-  const segsY = 14;
+  const segsX = 40;
+  const segsY = 18;
   const radius = 18.0;
   const centerZ = 12.8; // apex z = 12.8 - 18.0 = -5.2m
-  const maxAng = 0.64; // +-37 deg around centerZ -> spans x in [-10.8m, +10.8m] cleanly even on steep orbits!
+  const maxAng = 0.78; // +-45 deg around centerZ -> spans x in [-12.7m, +12.7m] cleanly even on extreme West/East shots!
   const yBot = -6.80; // Extends well below balustrade sightlines even in high Portrait 6-Max & steep orbital tilt (ZERO blue sky void!)
-  const yTop = 3.15;
+  const yTop = 6.20; // Extends well above extreme upward Portrait West/East pitch so sky dome never clips!
 
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -359,105 +360,8 @@ function createMergedLivingPropsGeometry(): THREE.BufferGeometry {
     );
   }
 
-  // --- 4. Drifting Sunlit Golden Pollen Motes (propKind 4) & Golden-Amber Monarch Butterflies (propKind 5) ---
-  let seed = 48271;
-  const rand = (): number => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let i = 0; i < 16; i += 1) {
-    const mx = (rand() - 0.5) * 5.8;
-    const my = 0.52 + rand() * 0.95; // Strictly inside sunlit tree canopy (ZERO white circles over sky clouds or dark table!)
-    const mz = -2.40 - rand() * 2.1;
-    const r = 0.007 + rand() * 0.007;
-    const phase = rand() * Math.PI * 2;
-    const speed = 0.45 + rand() * 0.65;
-    appendQuad(
-      b,
-      [
-        [mx - r, my - r, mz],
-        [mx + r, my - r, mz],
-        [mx + r, my + r, mz],
-        [mx - r, my + r, mz],
-      ],
-      ATLAS_UV.mote,
-      4,
-      [mx, my, phase, speed],
-    );
-  }
-
-  // Keep fluttering monarch butterflies strictly BELOW the rival nameplate band & over the outer sunlit pond wings across Desktop & Mobile!
-  const butterflies: Array<[number, number, number, number]> = [
-    [-2.35, -0.86, -3.40, 0.4],
-    [2.42, -0.82, -3.45, 2.6],
-    [-2.68, -0.94, -3.55, 4.9],
-  ];
-  for (const [bx, by, bz, bPhase] of butterflies) {
-    const r = 0.036;
-    appendQuad(
-      b,
-      [
-        [bx - r, by - r, bz],
-        [bx + r, by - r, bz],
-        [bx + r, by + r, bz],
-        [bx - r, by + r, bz],
-      ],
-      ATLAS_UV.butterfly,
-      5,
-      [bx, by, bz, bPhase],
-    );
-  }
-
-  // --- 5. Overhanging Sunlit Backlit Weeping Willow & Oak Canopy Arch (propKind 0) ---
-  // Gently frames the top-left & top-right sky corners on both Desktop & Mobile Portrait
-  // without ever blocking the centered 3-arch stone bridge or rivals!
-  const canopySegs = 12;
-  const canopyArchRadius = 4.4;
-  const canopyAngSpan = Math.PI * 0.50;
-  const canopyTopY = 2.08;
-  const canopyBotY = 0.88;
-  const [cu0, cv0, cu1, cv1] = ATLAS_UV.canopy;
-  for (let i = 0; i < canopySegs; i += 1) {
-    const t0 = i / canopySegs;
-    const t1 = (i + 1) / canopySegs;
-    const a0 = -canopyAngSpan + t0 * canopyAngSpan * 2;
-    const a1 = -canopyAngSpan + t1 * canopyAngSpan * 2;
-    const x0 = Math.sin(a0) * canopyArchRadius;
-    const z0 = -Math.cos(a0) * canopyArchRadius + 0.55;
-    const x1 = Math.sin(a1) * canopyArchRadius;
-    const z1 = -Math.cos(a1) * canopyArchRadius + 0.55;
-    const drop0 = Math.pow(Math.abs(t0 - 0.5) * 2, 1.45) * 0.44;
-    const drop1 = Math.pow(Math.abs(t1 - 0.5) * 2, 1.45) * 0.44;
-    const base = b.positions.length / 3;
-    const segU0 = cu0 + (cu1 - cu0) * t0;
-    const segU1 = cu0 + (cu1 - cu0) * t1;
-    const pts: [number, number, number][] = [
-      [x0, canopyBotY - drop0, z0],
-      [x1, canopyBotY - drop1, z1],
-      [x1, canopyTopY - drop1 * 0.30, z1 - 0.20],
-      [x0, canopyTopY - drop0 * 0.30, z0 - 0.20],
-    ];
-    const uvsPt: [number, number][] = [
-      [segU0, cv0],
-      [segU1, cv0],
-      [segU1, cv1],
-      [segU0, cv1],
-    ];
-    const locPt: [number, number][] = [
-      [t0, 0],
-      [t1, 0],
-      [t1, 1],
-      [t0, 1],
-    ];
-    for (let k = 0; k < 4; k += 1) {
-      b.positions.push(pts[k][0], pts[k][1], pts[k][2]);
-      b.uvs.push(uvsPt[k][0], uvsPt[k][1]);
-      b.localCoords.push(locPt[k][0], locPt[k][1]);
-      b.propKinds.push(0);
-      b.propParams.push(pts[k][0], pts[k][2], 0, 1);
-    }
-    b.indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
-  }
+  // --- 4. Park air stays crisp & natural (purged blocky 4-tri butterflies & low-res jagged propKind 0 oak-leaf cutout arch —
+  //        real Ultra-HD 2048px overlook_full.webp weeping willows sway organically inside the panorama shader!) ---
 
   const geom = new THREE.BufferGeometry();
   geom.setAttribute('position', new THREE.Float32BufferAttribute(b.positions, 3));
@@ -486,6 +390,7 @@ export class ParkBenchLivingWorld {
     value: new THREE.Vector3(0.68, -1.24, -4.45),
   };
   private readonly duckFacingUniform = { value: 1.0 };
+  private readonly lensBlurUniform = { value: 0.0 };
 
   private readonly overlookTexUniform: { value: THREE.Texture };
   private readonly atlasTexUniform: { value: THREE.Texture };
@@ -521,7 +426,7 @@ export class ParkBenchLivingWorld {
       THREE.ClampToEdgeWrapping,
       this.disposedRef,
       this.ownedTextures,
-      1024,
+      2048,
     );
     loadWebpTextureIntoUniform(
       './art/worlds_v2/park_bench/park_living_atlas.webp',
@@ -530,7 +435,7 @@ export class ParkBenchLivingWorld {
       THREE.ClampToEdgeWrapping,
       this.disposedRef,
       this.ownedTextures,
-      1024,
+      2048,
     );
 
     // 1. Horizon-True European Park Lagoon Overlook + Live Water Ripple Refraction, Willow Breeze & Golden Sunbeams
@@ -547,6 +452,7 @@ export class ParkBenchLivingWorld {
       shader.uniforms.uOverlookMap = this.overlookTexUniform;
       shader.uniforms.uSunbeamWarmth = this.sunbeamWarmthUniform;
       shader.uniforms.uTensionVignette = this.tensionVignetteUniform;
+      shader.uniforms.uLensBlur = this.lensBlurUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec2 vOverlookUv;\nvarying vec3 vOverlookWorld;`)
         .replace(
@@ -561,30 +467,31 @@ export class ParkBenchLivingWorld {
            uniform sampler2D uOverlookMap;
            uniform float uSunbeamWarmth;
            uniform float uTensionVignette;
+           uniform float uLensBlur;
            varying vec2 vOverlookUv;
            varying vec3 vOverlookWorld;`,
         )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           // Map x in [-4.75m, +4.75m] linearly across lush overlook panorama, then transition smoothly via monotonic
-           // soft-knee compression on extreme +-0.52 rad orbital flanks (ZERO double-boathouse mirror fold, ZERO barcode clamping smear!)
+           // Monotonic wide panoramic UV mapping across full West/East arc (ZERO procedural sin*cos green-mud soup,
+           // ZERO double-boathouse mirror fold, ZERO horizontal edge barcode smear!)
            float absWx = abs(vOverlookWorld.x);
            float signWx = vOverlookWorld.x >= 0.0 ? 1.0 : -1.0;
-           float excessX = max(0.0, absWx - 4.75);
-           float exK = exp(-2.0 * excessX / 2.85);
+           float excessX = max(0.0, absWx - 5.20);
+           float exK = exp(-2.0 * excessX / 3.40);
            float softKnee = (1.0 - exK) / (1.0 + exK);
-           float compressedX = signWx * (min(absWx, 4.75) + 1.24 * softKnee);
-           float clampedU = clamp(0.5 + compressedX / 12.20, 0.006, 0.994);
-           float flankBlend = smoothstep(5.65, 8.20, absWx);
+           float compressedX = signWx * (min(absWx, 5.20) + 1.45 * softKnee);
+           float clampedU = clamp(0.5 + compressedX / 13.60, 0.014, 0.986);
 
-           // Map y in [-2.50m, +1.80m] cleanly onto overlook_full.webp V in [0, 1] so the full 3-arch stone bridge & willow canopy stay framed on Desktop & Mobile!
-           // Below rawV < 0 (visible behind balustrade in high 6-Max Portrait / orbital views), mirror-fold smoothly into calm rippled near-bank pond water (ZERO sky-blue void!)
-           float rawV = (vOverlookWorld.y - (-2.50)) / 4.30;
+           // Elevated horizon mapping (yBase = -2.18m, span = 3.82m) keeps the 3-arch stone bridge & lush sunlit
+           // weeping-willow crown framing the upper screen cleanly on Portrait & Landscape (trimming empty pale sky waste!).
+           // Below rawV < 0, mirror-fold smoothly into calm rippled near-bank pond water (ZERO sky-blue void!)
+           float rawV = (vOverlookWorld.y - (-2.18)) / 3.82;
            float belowPond = clamp(-rawV, 0.0, 1.0);
            float imgV = rawV < 0.0
-             ? clamp(0.012 + abs(rawV) * 0.24, 0.008, 0.22)
-             : clamp(rawV, 0.004, 0.996);
+             ? clamp(0.016 + abs(rawV) * 0.22, 0.012, 0.22)
+             : clamp(rawV, 0.012, 0.965);
 
            // LIVE PHOTOREALISTIC MICRO-RIPPLE REFRACTION strictly across the calm lower pond water band (imgV < 0.365)!
            // High-frequency, low-amplitude multi-octave ripples keep the bridge arch reflections glass-calm (ZERO cartoon zig-zags!)
@@ -601,30 +508,30 @@ export class ParkBenchLivingWorld {
            float windOff = sin(uVistaTime * 1.55 + clampedU * 32.0 + imgV * 10.0) * 0.0011 * willowBand;
 
            vec2 sampleUv = vec2(clamp(clampedU + waterOff.x + windOff, 0.003, 0.997), clamp(imgV + waterOff.y, 0.003, 0.997));
-           vec3 col = texture2D(uOverlookMap, sampleUv).rgb;
-           // Soft atmospheric shoreline foliage/water continuation strictly on far orbital flanks (|x| > 5.05m -> ZERO stretched boathouse/edge bands!)
-           if (flankBlend > 0.001) {
-             float fCanopyA = 0.5 + 0.5 * sin(vOverlookWorld.x * 2.4 + sin(vOverlookWorld.y * 3.1) * 0.9) * cos(vOverlookWorld.x * 1.4 - vOverlookWorld.y * 2.5);
-             float fCanopyB = 0.5 + 0.5 * sin(vOverlookWorld.x * 6.2 + vOverlookWorld.y * 5.8);
-             float fLeaf = clamp(fCanopyA * 0.68 + fCanopyB * 0.32, 0.0, 1.0);
-             // True linear HDR foliage/water/sky continuation strictly on extreme orbital flanks (|x| > 5.65m — zero chalky sRGB fog over boathouse roof!)
-             vec3 flankFoliage = mix(vec3(0.032, 0.052, 0.018), vec3(0.16, 0.20, 0.075), fLeaf);
-             vec3 flankPond = mix(vec3(0.035, 0.058, 0.032), vec3(0.12, 0.16, 0.10), 0.5 + 0.5 * sin(imgV * 95.0 + vOverlookWorld.x * 2.6 - uVistaTime * 1.4));
-             vec3 flankSky = mix(vec3(0.54, 0.60, 0.48), vec3(0.68, 0.66, 0.51), smoothstep(0.72, 0.98, imgV));
-             vec3 flankTarget = mix(flankFoliage, flankPond, waterMask);
-             flankTarget = mix(flankTarget, flankSky, smoothstep(0.70, 0.95, imgV));
-             col = mix(col, flankTarget, flankBlend * 0.88);
+           // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups (ZERO 9-tap ring ghosting!)
+           float dofLodBias = (uLensBlur > 0.02 && rawV > -0.15) ? clamp(uLensBlur, 0.0, 1.0) * 1.65 : 0.0;
+           vec3 col = texture2D(uOverlookMap, sampleUv, dofLodBias).rgb;
+           // Gentle golden-hour atmospheric side-depth mist on extreme far orbital flanks (|x| > 6.8m — ZERO procedural green-mud blobs!)
+           float farEdgeMist = smoothstep(6.80, 10.50, absWx);
+           if (farEdgeMist > 0.001) {
+             vec3 parkHaze = mix(vec3(0.09, 0.13, 0.08), vec3(0.58, 0.62, 0.50), smoothstep(0.45, 0.92, imgV));
+             col = mix(col, parkHaze, farEdgeMist * 0.42);
            }
            // Gently deepen near-shore shadowed water directly beneath the stone terrace retaining wall
            col *= mix(vec3(1.0), vec3(0.68, 0.74, 0.66), smoothstep(0.0, 0.42, belowPond));
 
-           // Live slow diagonal golden-hour afternoon sunbeams streaming from upper-right sky/willows toward terrace!
+           // Live volumetric golden-hour weeping-willow god-ray shafts fanning diagonally from upper-right sky across bridge & pond!
            float beamCoord = clampedU * 4.8 + imgV * 4.2;
            float rayA = pow(0.5 + 0.5 * sin(beamCoord - uVistaTime * 0.24), 2.5);
            float rayB = pow(0.5 + 0.5 * sin(beamCoord * 1.72 + uVistaTime * 0.18 + 1.1), 3.2);
-           float rayFade = smoothstep(0.20, 0.62, imgV) * smoothstep(0.10, 0.88, clampedU) * step(0.0, rawV);
-           float rightSunBias = mix(0.62, 1.32, smoothstep(0.25, 0.88, clampedU));
-           col += vec3(1.0, 0.85, 0.50) * (rayA * 0.60 + rayB * 0.40) * rayFade * rightSunBias * (0.135 * uSunbeamWarmth);
+           vec2 parkSunOrigin = vec2(0.84, 1.06);
+           vec2 toSunP = vec2(clampedU, imgV) - parkSunOrigin;
+           float sunAngle = atan(toSunP.y, toSunP.x);
+           float volumetricFan = pow(0.5 + 0.5 * sin(sunAngle * 14.0 + uVistaTime * 0.18), 4.2)
+                               * (1.0 - smoothstep(0.08, 0.92, length(toSunP)));
+           float rayFade = smoothstep(0.18, 0.62, imgV) * smoothstep(0.10, 0.88, clampedU) * step(0.0, rawV);
+           float rightSunBias = mix(0.62, 1.38, smoothstep(0.25, 0.88, clampedU));
+           col += vec3(1.12, 0.92, 0.54) * ((rayA * 0.52 + rayB * 0.34) * rayFade + volumetricFan * 0.48 * step(0.0, rawV)) * rightSunBias * (0.165 * uSunbeamWarmth);
 
            // Warm golden-hour horizontal pond water sun-glint streaks (organic domain-warped 1D wave ridges — ZERO dot grids!)
            float waterLuma = dot(col, vec3(0.299, 0.587, 0.114));
@@ -643,9 +550,18 @@ export class ParkBenchLivingWorld {
            float terraceEdgeMist = (1.0 - smoothstep(0.05, 0.18, imgV)) * 0.075 * (1.0 - smoothstep(0.0, 0.20, belowPond));
            col = mix(col, vec3(0.95, 0.86, 0.67), horizonMist + terraceEdgeMist);
 
-           // Smooth atmospheric sky zenith continuation above rawV > 0.94 (zero seam on steep upward tilt!)
-           vec3 upperSkyCol = mix(vec3(0.68, 0.78, 0.82), vec3(0.36, 0.56, 0.74), clamp((rawV - 0.94) * 2.2, 0.0, 1.0));
-           col = mix(col, upperSkyCol, smoothstep(0.95, 1.18, rawV));
+           // Seamless horizon-independent golden-hour atmospheric sky dome starting at rawV = 0.84 -> 0.95
+           // (strictly BEFORE imgV ever clamps at 0.965 -> MATHEMATICALLY ZERO vertical edge-clamp barcode streaks on ANY angle!)
+           if (rawV > 0.83) {
+             float skyDomeT = smoothstep(0.84, 0.955, rawV);
+             float zenithT = clamp((rawV - 0.84) * 1.35, 0.0, 1.0);
+             // Gentle sunlit warm-gold & meadow-blue sky gradient + delicate drifting cumulus wisp (world-space, never UV-clamped!)
+             float cloudWisp = 0.5 + 0.5 * sin(vOverlookWorld.x * 0.42 + uVistaTime * 0.04) * cos(vOverlookWorld.y * 0.65 - vOverlookWorld.x * 0.22);
+             vec3 warmHorizonSky = vec3(0.62, 0.69, 0.58);
+             vec3 softZenithSky = vec3(0.32, 0.50, 0.66);
+             vec3 upperSkyCol = mix(warmHorizonSky, softZenithSky, zenithT) + vec3(0.06, 0.055, 0.038) * pow(cloudWisp, 2.2) * (1.0 - zenithT * 0.55);
+             col = mix(col, upperSkyCol, skyDomeT);
+           }
 
            // Broadcast Director subtle drama edge vignette (0 extra draw calls!)
            if (uTensionVignette > 0.001) {
@@ -656,7 +572,7 @@ export class ParkBenchLivingWorld {
            diffuseColor.rgb = col;`,
         );
     };
-    this.skyMat.customProgramCacheKey = () => 'park-overlook-v7';
+    this.skyMat.customProgramCacheKey = () => 'park-overlook-v8';
     this.skyMesh = new THREE.Mesh(this.skyGeom, this.skyMat);
     this.skyMesh.name = 'ParkBenchSkyDome';
     this.skyMesh.frustumCulled = false;
@@ -902,6 +818,10 @@ export class ParkBenchLivingWorld {
   public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {
     this.sunbeamWarmthUniform.value = mood.sunbeamWarmth;
     this.tensionVignetteUniform.value = mood.tensionVignette;
+  }
+
+  public setLensBlur(amount01: number): void {
+    this.lensBlurUniform.value = THREE.MathUtils.clamp(amount01, 0, 1);
   }
 
   public update(elapsedSec: number): void {

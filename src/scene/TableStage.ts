@@ -21,6 +21,7 @@ import type {
   WorldId,
 } from '../core/types';
 import type {
+  BystanderWatchTarget,
   CardFlightEndpoint,
   CardFlightSpec,
   PartnerDecisionPosture,
@@ -65,9 +66,11 @@ import {
   type PokerBlackjackVisualState,
   type PokerSeatKey,
   type ResolvedAtmosphereMood,
+  type RivalThinkingPhase,
   type XRayTableSnapshot,
 } from './DirectorVisualContract';
 import { LivingPartnerRigManager } from './partners/LivingPartnerRig';
+import { CinemaPostPipeline } from './post/CinemaPostPipeline';
 import { PokerBlackjackPropsRig } from './props/PokerBlackjackPropsRig';
 import { QualityGovernor } from './QualityGovernor';
 import { SurfacePbrLibrary } from './tables/SurfacePbrFactory';
@@ -142,10 +145,30 @@ export interface CameraFocusState {
   cameraMode: CameraMode;
 }
 
+export interface SafeHeadRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+export interface SafeNameplateAnchor {
+  x: number;
+  y: number;
+  side: 'top' | 'left' | 'right' | 'bottom';
+  prefer?: 'above' | 'below' | 'left' | 'right';
+}
+
 export interface SeatScreenProjection {
   playerId: string;
   compass: SeatCompass;
   headBounds: { minX: number; maxX: number; minY: number; maxY: number };
+  safeHeadRect?: SafeHeadRect;
+  safeNameplateAnchor?: SafeNameplateAnchor;
   anchorX: number;
   anchorY: number;
   isOffscreenLeft: boolean;
@@ -200,6 +223,7 @@ export interface TableStage {
   resetCameraView(): void;
   hasCustomCameraOrbit(): boolean;
   focusSeatCompass(compass: SeatCompass | null): void;
+  setTargetLockSeat(seatOrIndex: SeatCompass | number | null): void;
   getCameraFocusState(): CameraFocusState;
   setOnCameraProjectionChange(cb: (() => void) | null): void;
   setPartnerDebugExpression(
@@ -310,30 +334,30 @@ const VENUE_LIGHT_RIGS: Readonly<Record<CanonicalWorldId, VenueLightRig>> = {
   aquarium_slate: {
     keyPos: [1.15, 2.55, 0.75],
     rimPos: [0.20, 2.10, -2.35],
-    rimIntensity: 0.92,
-    hemiIntensity: 0.46,
-    poolIntensity: 1.22,
+    rimIntensity: 1.08,
+    hemiIntensity: 0.28,
+    poolIntensity: 1.62,
   },
   conservatory_hearth: {
     keyPos: [1.55, 2.42, 0.62],
     rimPos: [-1.95, 1.52, -1.65],
-    rimIntensity: 0.82,
-    hemiIntensity: 0.50,
-    poolIntensity: 1.16,
+    rimIntensity: 0.96,
+    hemiIntensity: 0.34,
+    poolIntensity: 1.54,
   },
   pullman_express: {
-    keyPos: [1.18, 2.26, 0.68],
-    rimPos: [0.22, 1.65, -2.25],
-    rimIntensity: 0.86,
-    hemiIntensity: 0.44,
-    poolIntensity: 1.24,
+    keyPos: [0.92, 1.50, -0.26],
+    rimPos: [-1.45, 1.15, -1.55],
+    rimIntensity: 1.32,
+    hemiIntensity: 0.16,
+    poolIntensity: 1.98,
   },
   velvet_club: {
     keyPos: [0.68, 2.68, 0.68],
     rimPos: [-0.25, 1.80, -2.28],
-    rimIntensity: 0.72,
-    hemiIntensity: 0.46,
-    poolIntensity: 1.28,
+    rimIntensity: 0.92,
+    hemiIntensity: 0.24,
+    poolIntensity: 1.72,
   },
 };
 
@@ -341,7 +365,7 @@ const PLAY_ZONE_DRAG_UP_THRESHOLD_PX = -52;
 const HORIZONTAL_DRAG_THRESHOLD_PX = 10;
 const TOUCH_HOLD_REORDER_MS = 175;
 
-function solveCameraPose(
+export function solveCameraPose(
   layoutMode: LayoutMode,
   cameraMode: CameraMode,
   _handFocused: boolean,
@@ -499,115 +523,114 @@ function solveCameraPose(
 
   if (isLobby) {
     if (isPortrait) {
+      // Subtle angled off-axis Hero Start Screen (kills flat 0 deg tripod symmetry while framing Gus, lamp, 4 Aces & Tuck Box!)
       return {
-        fov: 48,
-        position: new THREE.Vector3(0, 1.12, 1.48),
-        target: new THREE.Vector3(0, 0.06, -0.18),
+        fov: 46,
+        position: new THREE.Vector3(-0.115, 0.94, 1.24),
+        target: new THREE.Vector3(0.025, 0.095, -0.18),
         viewOffsetPx: 0,
       };
     }
     if (isMobileLandscape) {
+      // Intimate angled CinemaScope Start Screen: Gus, brass lamp, tea glass, shifted 4 Aces & Tuck Box sit cleanly above the bottom 6-card fan!
       return {
-        fov: 43,
-        position: new THREE.Vector3(0, 0.90, 1.56),
-        target: new THREE.Vector3(0, 0.12, -0.18),
+        fov: 39,
+        position: new THREE.Vector3(-0.11, 0.74, 1.20),
+        target: new THREE.Vector3(0.025, 0.065, -0.20),
         viewOffsetPx: 0,
       };
     }
-    // Wide Desktop (1280x800+): dead-center hero symmetry (x = 50%!) framing Gus, the wooden table, tuck box & collector spread
-    // squarely beneath THE CLASSICS crest and cleanly above the centered bottom 6-card sculpted Game Card fan!
+    // Wide Desktop (1280x800+): intimate ~12% closer angled Hero Start Screen framing Gus, table, brass lamp, tuck box & 4 Aces cleanly
+    // above the bottom 6-card fan without swimming inside an ocean of side carpet!
     return {
-      fov: 44,
-      position: new THREE.Vector3(0, 0.90, 1.54),
-      target: new THREE.Vector3(0, 0.12, -0.18),
+      fov: 40,
+      position: new THREE.Vector3(-0.14, 0.84, 1.36),
+      target: new THREE.Vector3(0.03, 0.11, -0.18),
       viewOffsetPx: 0,
     };
   }
 
   if (cameraMode === 'topdown' || layoutMode === 'L2') {
     if (isPortrait) {
+      // BUG-016: Tight seated lean-over tabletop overview (pitch = 63.1 deg in 62..65 deg band, >58 deg rival fade):
+      // fills ~92%+ of vertical Portrait screen with tabletop felt & razor-sharp cards (ZERO 25% wasted carpet + table pedestal legs!)
       return {
-        fov: 59,
-        position: new THREE.Vector3(0, 1.94, 1.20),
+        fov: 44,
+        position: new THREE.Vector3(0, 1.30, 0.64),
         target: new THREE.Vector3(0, 0.00, -0.02),
-        viewOffsetPx: 40,
+        viewOffsetPx: 14,
       };
     }
     if (isMobileLandscape) {
+      // Natural seated lean-over tabletop overview: pitch = 64.1 deg (62..65 deg)
       return {
-        fov: 45,
-        position: new THREE.Vector3(0, 1.34, 0.86),
+        fov: 44,
+        position: new THREE.Vector3(0, 1.32, 0.62),
         target: new THREE.Vector3(0, 0.00, -0.02),
-        viewOffsetPx: 32,
+        viewOffsetPx: 22,
       };
     }
+    // Desktop Overhead: natural seated lean-over pitch = 63.8 deg (62..65 deg)
     return {
-      fov: 45,
-      position: new THREE.Vector3(0, 1.38, 0.88),
+      fov: 44,
+      position: new THREE.Vector3(0, 1.38, 0.66),
       target: new THREE.Vector3(0, 0.00, -0.02),
-      viewOffsetPx: 36,
+      viewOffsetPx: 24,
     };
   }
 
   if (cameraMode === 'seated') {
     if (isPortrait) {
       return {
-        fov: 62,
-        position: new THREE.Vector3(0, 1.00, 1.76),
-        target: new THREE.Vector3(0, 0.06, -0.04),
-        viewOffsetPx: 48,
+        fov: 60,
+        position: new THREE.Vector3(0, 1.02, 1.68),
+        target: new THREE.Vector3(0, 0.06, -0.06),
+        viewOffsetPx: 32,
       };
     }
     if (isMobileLandscape) {
+      // Wide CinemaScope seated span so all 3 rivals sit 100% unclipped side-by-side!
       return {
-        fov: 43,
-        position: new THREE.Vector3(0, 0.68, 1.14),
-        target: new THREE.Vector3(0, 0.05, -0.04),
-        viewOffsetPx: 34,
+        fov: 46,
+        position: new THREE.Vector3(0, 0.74, 1.38),
+        target: new THREE.Vector3(0, 0.09, -0.06),
+        viewOffsetPx: 20,
       };
     }
     return {
-      fov: 43,
-      position: new THREE.Vector3(0, 0.72, 1.14),
-      target: new THREE.Vector3(0, 0.05, -0.04),
-      viewOffsetPx: 38,
+      fov: 46,
+      position: new THREE.Vector3(0, 0.76, 1.38),
+      target: new THREE.Vector3(0, 0.09, -0.06),
+      viewOffsetPx: 24,
     };
   }
 
-  // Default 'eye_level':
-  // - Portrait (aspect < 0.85): Tight, elevated "Hero Table & Cards" view (~40 deg pitch, ZERO dead top sky!)
-  //   so tabletop cards/piles/tricks/melds & foreground hand are HUGE and crystal clear, with North framed across top rim!
-  //   (Full 3-rival room shot is reserved for establishing / cold_open and wide CinemaScope Landscape!)
-  // - Landscape (844x390): Wide CinemaScope framing with zero wasted vertical sky, showcasing all seated rivals & prominent cards!
+  // Default 'eye_level' (Cinematic Angled Over-The-Shoulder Hero Broadcast):
+  // - Portrait (390x844 & 360x660): Low-slung asymmetric 3/4 seated Hero angle (kills flat straight-on 0 deg security webcam!),
+  //   sweeping diagonally across the warm-lit playfield with curved 3D hand foreground & living rival companionship!
+  // - Landscape (844x390) & Desktop (1280x800): Subtle asymmetric CinemaScope Hero with dramatic table depth & all 3 rivals unclipped!
+  void hasSideRivals;
   if (isPortrait) {
-    if (hasSideRivals) {
-      return {
-        fov: 49,
-        position: new THREE.Vector3(0, 1.16, 1.54),
-        target: new THREE.Vector3(0, -0.03, -0.12),
-        viewOffsetPx: 8,
-      };
-    }
     return {
       fov: 48,
-      position: new THREE.Vector3(0, 1.12, 1.44),
-      target: new THREE.Vector3(0, 0.00, -0.14),
-      viewOffsetPx: 16,
+      position: new THREE.Vector3(-0.125, 0.855, 1.255),
+      target: new THREE.Vector3(0.035, 0.088, -0.145),
+      viewOffsetPx: 0,
     };
   }
   if (isMobileLandscape) {
     return {
-      fov: 42,
-      position: new THREE.Vector3(0, 0.90, 1.38),
-      target: new THREE.Vector3(0, 0.04, -0.10),
-      viewOffsetPx: 26,
+      fov: 45,
+      position: new THREE.Vector3(-0.10, 0.78, 1.32),
+      target: new THREE.Vector3(0.03, 0.145, -0.14),
+      viewOffsetPx: 4,
     };
   }
   return {
     fov: 42,
-    position: new THREE.Vector3(0, 0.96, 1.38),
-    target: new THREE.Vector3(0, 0.06, -0.11),
-    viewOffsetPx: 42,
+    position: new THREE.Vector3(-0.11, 0.84, 1.38),
+    target: new THREE.Vector3(0.03, 0.10, -0.12),
+    viewOffsetPx: 24,
   };
 }
 
@@ -615,11 +638,11 @@ function getDynamicFocusOffset(seat: SeatCompass, isPortrait: boolean): DynamicF
   if (isPortrait) {
     switch (seat) {
       case 'north':
-        return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.02, -0.10) };
+        return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.03, -0.08) };
       case 'west':
-        return { yawRad: 0.24, targetOffset: new THREE.Vector3(-0.43, 0.03, -0.02) };
+        return { yawRad: 0.18, targetOffset: new THREE.Vector3(-0.54, 0.06, -0.02) };
       case 'east':
-        return { yawRad: -0.24, targetOffset: new THREE.Vector3(0.43, 0.03, -0.02) };
+        return { yawRad: -0.18, targetOffset: new THREE.Vector3(0.54, 0.06, -0.02) };
       case 'south':
       default:
         return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0, 0) };
@@ -627,15 +650,34 @@ function getDynamicFocusOffset(seat: SeatCompass, isPortrait: boolean): DynamicF
   }
   switch (seat) {
     case 'north':
-      return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.015, -0.05) };
+      return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0.015, -0.04) };
     case 'west':
-      return { yawRad: 0.10, targetOffset: new THREE.Vector3(-0.08, 0.01, -0.03) };
+      return { yawRad: 0.07, targetOffset: new THREE.Vector3(-0.08, 0.01, -0.02) };
     case 'east':
-      return { yawRad: -0.10, targetOffset: new THREE.Vector3(0.08, 0.01, -0.03) };
+      return { yawRad: -0.07, targetOffset: new THREE.Vector3(0.08, 0.01, -0.02) };
     case 'south':
     default:
       return { yawRad: 0, targetOffset: new THREE.Vector3(0, 0, 0) };
   }
+}
+
+/**
+ * Analytical 2nd-order critically-damped Steadicam spring step (zero overshoot, C1 continuous velocity).
+ * Drives position, target, FOV, and viewOffsetPx with one identical natural frequency omega!
+ */
+function stepCriticallyDamped(
+  current: number,
+  target: number,
+  velocity: number,
+  omega: number,
+  dt: number,
+): [number, number] {
+  const delta = current - target;
+  const temp = (velocity + omega * delta) * dt;
+  const exp = Math.exp(-omega * dt);
+  const nextVel = (velocity - omega * temp) * exp;
+  const nextVal = target + (delta + temp) * exp;
+  return [nextVal, nextVel];
 }
 
 export type DirectorViewportClass = 'portrait' | 'mobile_landscape' | 'desktop';
@@ -781,7 +823,18 @@ function resolveWhipSeatCompass(
 }
 
 export function solveDirectorPresetOptics(params: {
-  preset: 'eyes_over_cards' | 'table_cam' | 'macro_felt' | 'whip_pan_chain' | 'cold_open';
+  preset:
+    | 'eyes_over_cards'
+    | 'close_up_rival'
+    | 'table_cam'
+    | 'macro_felt'
+    | 'whip_pan_chain'
+    | 'cold_open'
+    | 'rail_left'
+    | 'rail_right'
+    | 'table_showcase_overhead'
+    | 'cross_table_cam'
+    | 'classic_seated';
   width: number;
   height: number;
   worldId?: WorldId;
@@ -789,6 +842,7 @@ export function solveDirectorPresetOptics(params: {
   matchedAnchor?: DirectorSeatWorldAnchor | null;
   requestedYawRad?: number;
   basePose?: CameraPose;
+  preserveFeltContext?: boolean;
 }): DirectorPresetOpticsResult {
   const viewportClass = classifyDirectorViewport(params.width, params.height);
   const computePitchDeg = (pos: THREE.Vector3, tgt: THREE.Vector3): number => {
@@ -796,16 +850,40 @@ export function solveDirectorPresetOptics(params: {
     return THREE.MathUtils.radToDeg(Math.atan2(pos.y - tgt.y, horiz));
   };
 
-  if (params.preset === 'table_cam') {
+  if (params.preset === 'rail_left' || params.preset === 'rail_right') {
+    // 3/4 Diagonal Side-Rail Broadcast Cam: low cinematic diagonal sweep past the glowing lamp/teacup across felt!
+    // Orients smoothly toward focusSeatOrId / matchedAnchor (West, North, East) so motivated WSOP rail cuts frame the active rival cleanly!
+    const sideSign = params.preset === 'rail_left' ? -1 : 1;
+    const focusCompass = params.focusSeatOrId || params.matchedAnchor
+      ? resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor)
+      : null;
+    const anchorBiasX =
+      params.matchedAnchor
+        ? params.matchedAnchor.eyeWorldPos[0]
+        : focusCompass === 'west'
+          ? -0.58
+          : focusCompass === 'east'
+            ? 0.58
+            : 0.0;
+    const anchorBiasZ =
+      params.matchedAnchor
+        ? params.matchedAnchor.eyeWorldPos[2]
+        : focusCompass === 'north'
+          ? -0.42
+          : -0.14;
     if (viewportClass === 'portrait') {
-      // Tight 4-edge overhead tabletop framing (~78.5 deg pitch): crops empty North wooden chair 100% OFF
-      // the top edge behind the toolbar while keeping 100% of North, West & East resting rim stacks unclipped inside 390px!
-      const position = new THREE.Vector3(0, 1.28, 0.56);
-      const target = new THREE.Vector3(0, 0.0, 0.30);
+      const targetX = focusCompass
+        ? THREE.MathUtils.clamp(anchorBiasX * 0.48, -0.28, 0.28)
+        : -sideSign * 0.04;
+      const targetZ = focusCompass
+        ? THREE.MathUtils.clamp(anchorBiasZ * 0.45 - 0.08, -0.24, -0.06)
+        : -0.14;
+      const position = new THREE.Vector3(sideSign * 0.32, 0.78, 1.24);
+      const target = new THREE.Vector3(targetX, 0.135, targetZ);
       return {
-        preset: 'table_cam',
+        preset: params.preset,
         viewportClass,
-        fov: 56,
+        fov: 47,
         position,
         target,
         viewOffsetPx: 0,
@@ -816,12 +894,114 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     if (viewportClass === 'mobile_landscape') {
-      const position = new THREE.Vector3(0, 1.12, 0.44);
-      const target = new THREE.Vector3(0, 0.0, 0.0);
+      const targetX = focusCompass
+        ? THREE.MathUtils.clamp(anchorBiasX * 0.38, -0.24, 0.24)
+        : -sideSign * 0.05;
+      const targetZ = focusCompass
+        ? THREE.MathUtils.clamp(anchorBiasZ * 0.35 - 0.08, -0.22, -0.08)
+        : -0.14;
+      const position = new THREE.Vector3(sideSign * 0.40, 0.76, 1.34);
+      const target = new THREE.Vector3(targetX, 0.18, targetZ);
       return {
-        preset: 'table_cam',
+        preset: params.preset,
         viewportClass,
-        fov: 40,
+        fov: 46,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const targetX = focusCompass
+      ? THREE.MathUtils.clamp(anchorBiasX * 0.40, -0.26, 0.26)
+      : -sideSign * 0.06;
+    const position = new THREE.Vector3(sideSign * 0.46, 0.76, 1.32);
+    const target = new THREE.Vector3(targetX, 0.14, -0.14);
+    return {
+      preset: params.preset,
+      viewportClass,
+      fov: 43,
+      position,
+      target,
+      viewOffsetPx: 12,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'table_showcase_overhead') {
+    // Elevated Above-Table Broadcast Crane (~48-52 deg Portrait, ~38 deg Landscape, strictly < 58 deg rival fade!):
+    // Showcases Old Maid pairs, Go Fish Books, War Spoils, Gin Melds, Hearts tricks & Wild-8 bursts while keeping tall rival ears/crests 100% unclipped!
+    if (viewportClass === 'portrait') {
+      const position = new THREE.Vector3(-0.06, 1.18, 0.96);
+      const target = new THREE.Vector3(0.0, 0.01, -0.06);
+      return {
+        preset: 'table_showcase_overhead',
+        viewportClass,
+        fov: 49,
+        position,
+        target,
+        viewOffsetPx: 14,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(-0.06, 1.06, 1.08);
+      const target = new THREE.Vector3(0.0, 0.14, -0.14);
+      return {
+        preset: 'table_showcase_overhead',
+        viewportClass,
+        fov: 49,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(-0.08, 1.14, 0.96);
+    const target = new THREE.Vector3(0.0, 0.04, -0.08);
+    return {
+      preset: 'table_showcase_overhead',
+      viewportClass,
+      fov: 44,
+      position,
+      target,
+      viewOffsetPx: 12,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'cross_table_cam') {
+    // 3P/4P Social Two-Shot: frames two interacting rivals cleanly across a table corner during cross-table banter, Go Fish asks, or Hearts Q♠ dumps!
+    const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
+    const sideSign = compass === 'west' ? -1 : compass === 'east' ? 1 : 0;
+    if (viewportClass === 'portrait') {
+      const position =
+        sideSign === 0
+          ? new THREE.Vector3(0.0, 0.84, 1.44)
+          : new THREE.Vector3(-sideSign * 0.36, 0.80, 1.42);
+      const target =
+        sideSign === 0
+          ? new THREE.Vector3(0.0, 0.16, -0.22)
+          : new THREE.Vector3(sideSign * 0.38, 0.17, -0.18);
+      return {
+        preset: 'cross_table_cam',
+        viewportClass,
+        fov: 50,
         position,
         target,
         viewOffsetPx: 0,
@@ -831,12 +1011,131 @@ export function solveDirectorPresetOptics(params: {
         pitchDeg: computePitchDeg(position, target),
       };
     }
-    const position = new THREE.Vector3(0, 1.48, 0.56);
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(-sideSign * 0.34, 0.76, 1.38);
+      const target = new THREE.Vector3(sideSign * 0.16, 0.19, -0.18);
+      return {
+        preset: 'cross_table_cam',
+        viewportClass,
+        fov: 46,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(-sideSign * 0.40, 0.78, 1.38);
+    const target = new THREE.Vector3(sideSign * 0.22, 0.16, -0.18);
+    return {
+      preset: 'cross_table_cam',
+      viewportClass,
+      fov: 44,
+      position,
+      target,
+      viewOffsetPx: 14,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'classic_seated') {
+    // Rock-steady purist seated view (ZERO Steadicam float, zero aggressive cuts!)
+    if (viewportClass === 'portrait') {
+      const position = new THREE.Vector3(0.0, 0.88, 1.32);
+      const target = new THREE.Vector3(0.0, 0.09, -0.14);
+      return {
+        preset: 'classic_seated',
+        viewportClass,
+        fov: 48,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      const position = new THREE.Vector3(0.0, 0.80, 1.38);
+      const target = new THREE.Vector3(0.0, 0.175, -0.14);
+      return {
+        preset: 'classic_seated',
+        viewportClass,
+        fov: 46,
+        position,
+        target,
+        viewOffsetPx: 4,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    const position = new THREE.Vector3(0.0, 0.84, 1.40);
+    const target = new THREE.Vector3(0.0, 0.10, -0.12);
+    return {
+      preset: 'classic_seated',
+      viewportClass,
+      fov: 43,
+      position,
+      target,
+      viewOffsetPx: 20,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'table_cam') {
+    if (viewportClass === 'portrait') {
+      // BUG-016: Tight seated lean-over tabletop overview (pitch = 63.4 deg in 62..65.5 deg band, >58 deg rival fade!):
+      // Kills 42% bottom carpet void by shifting target North (-0.04) & pulling camera tighter so tabletop fills ~86%+ of 390x844!
+      const position = new THREE.Vector3(0, 1.32, 0.62);
+      const target = new THREE.Vector3(0, 0.0, -0.04);
+      return {
+        preset: 'table_cam',
+        viewportClass,
+        fov: 45,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    if (viewportClass === 'mobile_landscape') {
+      // Natural seated lean-over tabletop overview (pitch = 63.8 deg in 62..65 deg band)
+      const position = new THREE.Vector3(0, 1.22, 0.60);
+      const target = new THREE.Vector3(0, 0.0, 0.0);
+      return {
+        preset: 'table_cam',
+        viewportClass,
+        fov: 42,
+        position,
+        target,
+        viewOffsetPx: 0,
+        zoomFactor: 1.0,
+        clampedYawRad: 0,
+        lateralTruckX: 0,
+        pitchDeg: computePitchDeg(position, target),
+      };
+    }
+    // Desktop seated lean-over tabletop overview (pitch = 63.7 deg in 62..65 deg band)
+    const position = new THREE.Vector3(0, 1.46, 0.72);
     const target = new THREE.Vector3(0, 0.0, 0.0);
     return {
       preset: 'table_cam',
       viewportClass,
-      fov: 42,
+      fov: 43,
       position,
       target,
       viewOffsetPx: 0,
@@ -848,13 +1147,18 @@ export function solveDirectorPresetOptics(params: {
   }
 
   if (params.preset === 'macro_felt') {
+    // DRAMATIC MACRO CARD SHOWCASE (1.55x tight center felt close-up):
+    // On Portrait, clean 45.0 deg pitch + south target (+0.015m Z) stops neatly at the mahogany rail (ZERO severed chin/toothpick sliver above the felt!),
+    // while War clashes, Q♠ drops, Old Maid pairs & Go Fish books command the screen with warm 3000K lamp sheen!
     if (viewportClass === 'portrait') {
-      const position = new THREE.Vector3(0, 0.16, 0.62);
-      const target = new THREE.Vector3(0, 0.04, -0.02);
+      // Steeper ~54 deg overhead macro angle with +-0.212m horizontal felt span (fov 44):
+      // War burn stakes/spoils, Go Fish 4-card Books & Hearts tricks fit 100% unclipped left/right AND North rival's chin stays cleanly ABOVE top bezel (ndcY > 1.15)!
+      const position = new THREE.Vector3(-0.10, 0.92, 0.72);
+      const target = new THREE.Vector3(0.0, 0.005, 0.068);
       return {
         preset: 'macro_felt',
         viewportClass,
-        fov: 52,
+        fov: 44,
         position,
         target,
         viewOffsetPx: 0,
@@ -864,12 +1168,12 @@ export function solveDirectorPresetOptics(params: {
         pitchDeg: computePitchDeg(position, target),
       };
     }
-    const position = new THREE.Vector3(0, 0.14, 0.66);
-    const target = new THREE.Vector3(0, 0.03, -0.02);
+    const position = new THREE.Vector3(-0.16, 0.60, 0.78);
+    const target = new THREE.Vector3(0.0, 0.015, -0.025);
     return {
       preset: 'macro_felt',
       viewportClass,
-      fov: 32,
+      fov: 35,
       position,
       target,
       viewOffsetPx: 0,
@@ -880,47 +1184,73 @@ export function solveDirectorPresetOptics(params: {
     };
   }
 
-  if (params.preset === 'eyes_over_cards') {
+  if (params.preset === 'eyes_over_cards' || params.preset === 'close_up_rival') {
+    const isReactionCloseUp = params.preset === 'close_up_rival';
     const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
-    const fallbackAnchorX = compass === 'west' ? -0.69 : compass === 'east' ? 0.69 : 0;
-    const fallbackAnchorZ = compass === 'west' || compass === 'east' ? -0.04 : -0.52;
-    const fallbackFanX = compass === 'west' ? -0.44 : compass === 'east' ? 0.44 : 0;
-    const fallbackFanZ = compass === 'west' || compass === 'east' ? 0.01 : -0.34;
-    const anchorX = params.matchedAnchor ? params.matchedAnchor.eyeWorldPos[0] : fallbackAnchorX;
-    const anchorZ = params.matchedAnchor ? params.matchedAnchor.eyeWorldPos[2] : fallbackAnchorZ;
-    const fanX = params.matchedAnchor ? params.matchedAnchor.cardFanWorldPos[0] : fallbackFanX;
-    const fanZ = params.matchedAnchor ? params.matchedAnchor.cardFanWorldPos[2] : fallbackFanZ;
-    const safeAzim = compass === 'west' ? 0.18 : compass === 'east' ? -0.18 : 0.0;
+    const isSideSeat = compass === 'west' || compass === 'east';
+    const sideSign = compass === 'west' ? -1 : 1;
+    const anchorX = params.matchedAnchor?.eyeWorldPos[0] ?? (isSideSeat ? sideSign * 0.66 : 0.0);
+    const anchorY = params.matchedAnchor?.eyeWorldPos[1] ?? (isSideSeat ? 0.36 : 0.42);
+    const anchorZ = params.matchedAnchor?.eyeWorldPos[2] ?? (isSideSeat ? -0.112 : -0.422);
 
     if (viewportClass === 'portrait') {
-      const isSideSeat = compass === 'west' || compass === 'east';
-      const dist = isSideSeat ? 1.48 : 1.84;
-      const targetY = isSideSeat ? 0.15 : 0.18;
-      const elev = isSideSeat ? 0.21 : 0.25;
-      const sideAzim = compass === 'west' ? 0.14 : compass === 'east' ? -0.14 : 0.0;
-      // Frame BOTH full rival head/ears (anchorX ~ +-0.69) AND full held card fan (fanX ~ +-0.44)
-      // symmetrically inside 390px Portrait width (~0.58m visible span) with zero edge clipping & zero empty North chair!
+      // MATHEMATICALLY CERTIFIED ZERO-DECAPITATION / ZERO-EAR-CROP PORTRAIT WSOP TELEPHOTO FRAMING (390x844 & 360x660):
+      // Anchor-locked to the rival's live head/ear world position so 100% of BOTH ears (even Hector's +-0.265m elephant ears!),
+      // crown top (y_screen >= 52px / ndcY <= 0.84), eyes, AND top rim of their held card fan stay cleanly inside |ndcX| <= 0.90!
+      // When preserveFeltContext is true (active-turn / target-lock play in 3P/4P Go Fish, Hearts, Old Maid, Crazy Eights!),
+      // frame ACROSS the table corner so tabletop + Go Fish Pond / Hearts Trick ALWAYS stay anchored cleanly in lower-center
+      // frame while the seated West/East rival's face, upper torso & cards shine above the rail (ZERO losing the table or exposing chair legs!).
+      if (params.preserveFeltContext && !isReactionCloseUp) {
+        // BUG-021: Center targeted side rival cleanly inside 390px (|ndcX| <= 0.78, ZERO eye slicing at bezel!)
+        // while keeping Pond / Trick & tabletop felt solidly anchored across the lower-center frame!
+        const target = isSideSeat
+          ? new THREE.Vector3(
+              anchorX * 0.74,
+              Math.max(0.15, anchorY - 0.17),
+              -0.08,
+            )
+          : new THREE.Vector3(
+              anchorX,
+              Math.max(0.16, anchorY - 0.18),
+              anchorZ * 0.45,
+            );
+        const position = isSideSeat
+          ? new THREE.Vector3(-sideSign * 0.24, 0.78, 1.44)
+          : new THREE.Vector3(0.10, 0.74, 1.42);
+        return {
+          preset: params.preset,
+          viewportClass,
+          fov: isSideSeat ? 46 : 42,
+          position,
+          target,
+          viewOffsetPx: 0,
+          zoomFactor: 1.0,
+          clampedYawRad: 0,
+          lateralTruckX: 0,
+          pitchDeg: computePitchDeg(position, target),
+        };
+      }
       const target = isSideSeat
-        ? new THREE.Vector3(anchorX * 0.58 + fanX * 0.42, targetY, anchorZ * 0.50 + fanZ * 0.50)
-        : new THREE.Vector3(fanX * 0.76, targetY, fanZ * 0.76);
-      const position = isSideSeat
         ? new THREE.Vector3(
-            target.x + dist * Math.cos(elev) * Math.sin(sideAzim),
-            targetY + dist * Math.sin(elev),
-            target.z + dist * Math.cos(elev) * Math.cos(sideAzim),
+            anchorX - sideSign * (isReactionCloseUp ? 0.035 : 0.055),
+            Math.max(isReactionCloseUp ? 0.30 : 0.27, anchorY - (isReactionCloseUp ? 0.03 : 0.06)),
+            anchorZ,
           )
         : new THREE.Vector3(
-            anchorX + dist * Math.cos(elev) * Math.sin(safeAzim),
-            targetY + dist * Math.sin(elev),
-            anchorZ + dist * Math.cos(elev) * Math.cos(safeAzim),
+            anchorX,
+            Math.max(isReactionCloseUp ? 0.36 : 0.33, anchorY - (isReactionCloseUp ? 0.05 : 0.08)),
+            anchorZ,
           );
+      const position = isSideSeat
+        ? new THREE.Vector3(-sideSign * 0.28, 0.54, 1.38)
+        : new THREE.Vector3(0.12, 0.54, 1.46);
       return {
-        preset: 'eyes_over_cards',
+        preset: params.preset,
         viewportClass,
-        fov: 46,
+        fov: isSideSeat ? 45 : 38,
         position,
         target,
-        viewOffsetPx: isSideSeat ? 22 : 26,
+        viewOffsetPx: 0,
         zoomFactor: 1.0,
         clampedYawRad: 0,
         lateralTruckX: 0,
@@ -928,46 +1258,63 @@ export function solveDirectorPresetOptics(params: {
       };
     }
     if (viewportClass === 'mobile_landscape') {
-      const dist = 1.38;
-      const targetY = 0.16;
-      const elev = 0.23;
-      const target = new THREE.Vector3(fanX * 0.76, targetY, fanZ * 0.76);
-      const position = new THREE.Vector3(
-        anchorX + dist * Math.cos(elev) * Math.sin(safeAzim),
-        targetY + dist * Math.sin(elev),
-        anchorZ + dist * Math.cos(elev) * Math.cos(safeAzim),
-      );
+      // When preserveFeltContext is true (active-turn play in 3P/4P Go Fish, Hearts, Old Maid, Crazy Eights!),
+      // frame ACROSS the table so the Pond/Trick & felt stay prominently anchored alongside the active West/East rival (ZERO vanished table or exposed chair legs!).
+      if (params.preserveFeltContext && !isReactionCloseUp && isSideSeat) {
+        const target = new THREE.Vector3(
+          anchorX * 0.42,
+          Math.max(0.14, anchorY - 0.16),
+          -0.06,
+        );
+        const position = new THREE.Vector3(-sideSign * 0.16, 0.72, 1.24);
+        return {
+          preset: params.preset,
+          viewportClass,
+          fov: 40,
+          position,
+          target,
+          viewOffsetPx: 4,
+          zoomFactor: 1.0,
+          clampedYawRad: 0,
+          lateralTruckX: 0,
+          pitchDeg: computePitchDeg(position, target),
+        };
+      }
+      // Tight WSOP CinemaScope over-the-shoulder cutaway anchored squarely to rival head & held fan!
+      const target = isSideSeat
+        ? new THREE.Vector3(anchorX - sideSign * 0.14, Math.max(0.24, anchorY - 0.07), anchorZ)
+        : new THREE.Vector3(anchorX, Math.max(0.28, anchorY - 0.08), anchorZ);
+      const position = isSideSeat
+        ? new THREE.Vector3(-sideSign * 0.24, 0.58, 1.12)
+        : new THREE.Vector3(0.14, 0.58, 1.06);
       return {
-        preset: 'eyes_over_cards',
+        preset: params.preset,
         viewportClass,
-        fov: 30,
+        fov: isReactionCloseUp ? 33 : isSideSeat ? 35 : 34,
         position,
         target,
-        viewOffsetPx: 6,
+        viewOffsetPx: isReactionCloseUp ? 0 : 8,
         zoomFactor: 1.0,
         clampedYawRad: 0,
         lateralTruckX: 0,
         pitchDeg: computePitchDeg(position, target),
       };
     }
-    const zoomFactor = 0.72;
-    const dist = 1.85 * zoomFactor;
-    const targetY = 0.21;
-    const elev = 0.25;
-    const target = new THREE.Vector3(fanX * 0.78, targetY, fanZ * 0.78);
-    const position = new THREE.Vector3(
-      target.x + dist * Math.cos(elev) * Math.sin(safeAzim),
-      targetY + dist * Math.sin(elev),
-      target.z + dist * Math.cos(elev) * Math.cos(safeAzim),
-    );
+    // Tight WSOP Desktop over-the-shoulder rival cutaway (unmistakable 1.5x telephoto push-in with 100% headroom!)
+    const target = isSideSeat
+      ? new THREE.Vector3(anchorX - sideSign * 0.14, Math.max(0.25, anchorY - 0.06), anchorZ)
+      : new THREE.Vector3(anchorX, Math.max(0.29, anchorY - 0.07), anchorZ);
+    const position = isSideSeat
+      ? new THREE.Vector3(-sideSign * 0.24, 0.62, 1.18)
+      : new THREE.Vector3(0.16, 0.62, 1.12);
     return {
-      preset: 'eyes_over_cards',
+      preset: params.preset,
       viewportClass,
-      fov: 29,
+      fov: isReactionCloseUp ? 33 : isSideSeat ? 35 : 34,
       position,
       target,
-      viewOffsetPx: 0,
-      zoomFactor,
+      viewOffsetPx: isReactionCloseUp ? 0 : 14,
+      zoomFactor: 1.0,
       clampedYawRad: 0,
       lateralTruckX: 0,
       pitchDeg: computePitchDeg(position, target),
@@ -978,20 +1325,22 @@ export function solveDirectorPresetOptics(params: {
     const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
     const base =
       params.basePose ?? solveCameraPose('L3', 'eye_level', false, params.width, params.height, false);
+    const isWide = viewportClass !== 'portrait';
+    const truckMag = isWide ? WHIP_PAN_MAX_LATERAL_TRUCK_M * 0.45 : WHIP_PAN_MAX_LATERAL_TRUCK_M;
     const lateralTruckX =
       compass === 'west'
-        ? -WHIP_PAN_MAX_LATERAL_TRUCK_M
+        ? -truckMag
         : compass === 'east'
-          ? WHIP_PAN_MAX_LATERAL_TRUCK_M
+          ? truckMag
           : 0.0;
     const maxYaw = compass === 'north' ? WHIP_PAN_MAX_YAW_NORTH_RAD : WHIP_PAN_MAX_YAW_SIDE_RAD;
     const rawYaw =
       typeof params.requestedYawRad === 'number' && Number.isFinite(params.requestedYawRad)
         ? params.requestedYawRad
         : compass === 'west'
-          ? 0.19
+          ? isWide ? 0.08 : 0.16
           : compass === 'east'
-            ? -0.19
+            ? isWide ? -0.08 : -0.16
             : 0.0;
     const clampedYawRad = THREE.MathUtils.clamp(rawYaw, -maxYaw, maxYaw);
     const position = base.position.clone();
@@ -1005,7 +1354,7 @@ export function solveDirectorPresetOptics(params: {
       position,
       target,
       viewOffsetPx: base.viewOffsetPx,
-      zoomFactor: 0.86,
+      zoomFactor: isWide ? 0.97 : 0.94,
       clampedYawRad,
       lateralTruckX,
       pitchDeg: computePitchDeg(position, target),
@@ -1038,16 +1387,35 @@ function buildLobbyVenuePreviewState(
   deckId: CanonicalDeckId,
   showCenterpieceCards = true,
   lobbyRival?: VisualRivalSeat,
+  isPortraitLayout = false,
+  isMobileLandscape = false,
 ): TableSceneVisualState {
-  // Tasteful collector centerpiece on the open wide-desktop 3D venue table: 4 fanned Aces
-  // cleanly clear of both the North rival's Paw Sandwich fan & the Collector Tuck Box at (0.21, 0.013, 0.05)!
+  // Tasteful collector centerpiece on BOTH Desktop/Landscape AND Mobile Portrait (390x844 / 360x660):
+  // 4 fanned collector Aces cleanly clear of the North rival's Paw Sandwich fan, Collector Tuck Box & bottom 6-card Game Card fan!
   const aces: Array<{ card: Card; ox: number; oz: number; oy: number; ry: number }> = showCenterpieceCards
-    ? [
-        { card: { id: 'clubs-14', suit: 'clubs', rank: 14 }, ox: -0.13, oz: 0.065, oy: 0.0014, ry: 0.24 },
-        { card: { id: 'diamonds-14', suit: 'diamonds', rank: 14 }, ox: -0.075, oz: 0.048, oy: 0.0030, ry: 0.09 },
-        { card: { id: 'hearts-14', suit: 'hearts', rank: 14 }, ox: -0.02, oz: 0.048, oy: 0.0046, ry: -0.07 },
-        { card: { id: 'spades-14', suit: 'spades', rank: 14 }, ox: 0.035, oz: 0.065, oy: 0.0062, ry: -0.22 },
-      ]
+    ? isPortraitLayout
+      ? [
+          // Flat (tiltX=0) 78mm wide museum spread with strictly ascending oy (+2.6mm/card) so right cards cleanly clear left cards
+          // and ALL FOUR top-left Ace indices (A♣, A♦, A♥, A♠) shine 100% unobstructed (never slicing A♦ into "7♦"!)
+          { card: { id: 'clubs-14', suit: 'clubs', rank: 14 }, ox: -0.132, oz: 0.048, oy: 0.0012, ry: 0.25 },
+          { card: { id: 'diamonds-14', suit: 'diamonds', rank: 14 }, ox: -0.054, oz: 0.038, oy: 0.0038, ry: 0.08 },
+          { card: { id: 'hearts-14', suit: 'hearts', rank: 14 }, ox: 0.024, oz: 0.038, oy: 0.0064, ry: -0.08 },
+          { card: { id: 'spades-14', suit: 'spades', rank: 14 }, ox: 0.102, oz: 0.048, oy: 0.0090, ry: -0.25 },
+        ]
+      : isMobileLandscape
+        ? [
+            // Shifted -0.130m up-table on short 844x390 landscape so ALL 4 Aces sit 100% unobstructed above the elevated Go Fish card!
+            { card: { id: 'clubs-14', suit: 'clubs', rank: 14 }, ox: -0.156, oz: -0.076, oy: 0.0012, ry: 0.25 },
+            { card: { id: 'diamonds-14', suit: 'diamonds', rank: 14 }, ox: -0.078, oz: -0.086, oy: 0.0038, ry: 0.08 },
+            { card: { id: 'hearts-14', suit: 'hearts', rank: 14 }, ox: 0.000, oz: -0.086, oy: 0.0064, ry: -0.08 },
+            { card: { id: 'spades-14', suit: 'spades', rank: 14 }, ox: 0.078, oz: -0.076, oy: 0.0090, ry: -0.25 },
+          ]
+        : [
+            { card: { id: 'clubs-14', suit: 'clubs', rank: 14 }, ox: -0.156, oz: 0.026, oy: 0.0012, ry: 0.25 },
+            { card: { id: 'diamonds-14', suit: 'diamonds', rank: 14 }, ox: -0.078, oz: 0.016, oy: 0.0038, ry: 0.08 },
+            { card: { id: 'hearts-14', suit: 'hearts', rank: 14 }, ox: 0.000, oz: 0.016, oy: 0.0064, ry: -0.08 },
+            { card: { id: 'spades-14', suit: 'spades', rank: 14 }, ox: 0.078, oz: 0.026, oy: 0.0090, ry: -0.25 },
+          ]
     : [];
   return {
     gameId: 'go_fish',
@@ -1072,6 +1440,7 @@ function buildLobbyVenuePreviewState(
       offsetZ: a.oz,
       offsetY: a.oy,
       rotY: a.ry,
+      tiltX: 0,
       highlight: 'none',
     })),
     tableStacks: [],
@@ -1113,7 +1482,10 @@ interface ActivePointerGesture {
     | 'dragging_card';
   orbitStartYaw?: number;
   orbitStartPitch?: number;
+  orbitLastX?: number;
+  orbitLastY?: number;
   lastMoveAtMs?: number;
+  vxPxPerSec?: number;
   vyPxPerSec?: number;
   tablePullSource?: {
     kind: 'pond' | 'discard' | 'rival_blind_slot';
@@ -1145,6 +1517,7 @@ export class ParlorTableStage implements TableStage {
   private camera!: THREE.PerspectiveCamera;
   private pmremGenerator!: THREE.PMREMGenerator;
   private envRenderTarget!: THREE.WebGLRenderTarget;
+  private readonly venueEnvTargets = new Map<CanonicalWorldId, THREE.WebGLRenderTarget>();
 
   private hemiLight!: THREE.HemisphereLight;
   private keyDirLight!: THREE.DirectionalLight;
@@ -1163,6 +1536,7 @@ export class ParlorTableStage implements TableStage {
   private partnerManager!: LivingPartnerRigManager;
   private lobbyStage!: DiegeticLobbyStage;
   private governor!: QualityGovernor;
+  private cinemaPost!: CinemaPostPipeline;
 
   // Broadcast TV Director Camera & Damped Atmosphere State (0 extra draw calls!)
   private directorApiCache: DirectorVisualApi | null = null;
@@ -1184,6 +1558,7 @@ export class ParlorTableStage implements TableStage {
   private tableCamActive = false;
   private tableCamLocked = false;
   private rivalTurnHandDipActive = false;
+  private steadicamEnabled = true;
   private cameraMicroJolt: {
     startedAtMs: number;
     durationMs: number;
@@ -1199,6 +1574,7 @@ export class ParlorTableStage implements TableStage {
   private currentAtmosphereMood: ResolvedAtmosphereMood = { ...DEFAULT_ATMOSPHERE_MOOD };
   private targetAtmosphereMood: ResolvedAtmosphereMood = { ...DEFAULT_ATMOSPHERE_MOOD };
   private atmosphereMoodResetAtMs = 0;
+  private crimsonSpotlightStingUntilMs = 0;
   private baseVenueLightIntensities = {
     hemi: 0.64,
     key: 2.25,
@@ -1206,6 +1582,9 @@ export class ParlorTableStage implements TableStage {
     pool: 1.06,
     poolAngle: 0.62,
   };
+  private baseVenuePoolColor = new THREE.Color('#FFF3DC');
+  private baseVenuePoolTarget = new THREE.Vector3(0, 0, -0.04);
+  private readonly stingScratchColor = new THREE.Color('#FF4B5C');
 
   private activeWorldId: WorldId = 'park_bench';
   private activeDeckId: DeckId = 'hoyle_heritage';
@@ -1222,9 +1601,16 @@ export class ParlorTableStage implements TableStage {
   private orbitPitchRad = 0;
   private cameraZoomFactor = 1.0;
   private manualOrbitHoldUntilMs = 0;
+  private thumbDragActive = false;
+  private thumbLeanOverhead01 = 0;
+  private playerLaydownFollow: { startedAtMs: number; durationMs: number } | null = null;
+  private lastBystanderWatchKey = '';
   private manualFocusSeat: SeatCompass | null = null;
+  private targetLockSeat: SeatCompass | null = null;
   private activeFocusSeat: SeatCompass = 'south';
   private effectiveFocusYawRad = 0;
+  private currentAskSpotBlend = 0;
+  private currentAskSpotPos = new THREE.Vector3(0, 0.42, -0.45);
   private lastTurnIdentityKey = '';
   private onCameraProjectionChangeCb: (() => void) | null = null;
   private lastProjectedRefScreen: Array<{ x: number; y: number }> = [];
@@ -1252,7 +1638,13 @@ export class ParlorTableStage implements TableStage {
   private lastVisualState: TableSceneVisualState | null = null;
   private rivalAnchors = new Map<
     string,
-    { pos: THREE.Vector3; rotY: number; isV3GripLocked?: boolean; fanWidthScale?: number }
+    {
+      pos: THREE.Vector3;
+      rotY: number;
+      isV3GripLocked?: boolean;
+      fanWidthScale?: number;
+      isTextureReady?: boolean;
+    }
   >();
 
   private stagedHandCard: StagedHandCardSelection | null = null;
@@ -1264,6 +1656,14 @@ export class ParlorTableStage implements TableStage {
   private currentCamPos = new THREE.Vector3(0, 1.46, 1.24);
   private currentCamTarget = new THREE.Vector3(0, 0.02, -0.07);
   private currentCamFov = 40;
+  private currentViewOffsetPx = 0;
+  private appliedViewOffsetPx = 0;
+  private velCamPos = new THREE.Vector3();
+  private velCamTarget = new THREE.Vector3();
+  private velCamFov = 0;
+  private velViewOffsetPx = 0;
+  private lastAppliedViewportW = 1280;
+  private lastAppliedViewportH = 800;
   private currentBaseCamPos = new THREE.Vector3(0, 1.46, 1.24);
   private currentBaseCamTarget = new THREE.Vector3(0, 0.02, -0.07);
   private desiredBaseCamPos = new THREE.Vector3(0, 1.46, 1.24);
@@ -1272,9 +1672,7 @@ export class ParlorTableStage implements TableStage {
   private desiredFocusTargetOffset = new THREE.Vector3(0, 0, 0);
   private currentTotalYawRad = 0;
   private desiredTotalYawRad = 0;
-  private currentOrbitPitchRad = 0;
   private desiredOrbitPitchRad = 0;
-  private currentZoomFactor = 1.0;
   private desiredZoomFactor = 1.0;
   private desiredCamPose: CameraPose = {
     fov: 40,
@@ -1299,6 +1697,8 @@ export class ParlorTableStage implements TableStage {
   private lastRenderTriangles = 0;
   private readonly budgetHiddenObjs = new Set<THREE.Object3D>();
   private readonly budgetShadowDisabledObjs = new Set<THREE.Object3D>();
+  private liveTableHeat = 0.15;
+  private liveDoubleWar = false;
   private disposed = false;
 
   private lastTelemetry: ClassicsPerfTelemetry = {
@@ -1313,6 +1713,21 @@ export class ParlorTableStage implements TableStage {
     worldId: 'park_bench',
     deckId: 'hoyle_heritage',
   };
+
+  constructor() {
+    // Bind optional stage-extension & director-callable methods so detached calls (e.g. `const fn = stage.triggerPlayerLaydownFollow; fn(420);`)
+    // NEVER drop `this` and crash live gameplay loops!
+    this.triggerPlayerLaydownFollow = this.triggerPlayerLaydownFollow.bind(this);
+    this.setSteadicamEnabled = this.setSteadicamEnabled.bind(this);
+    this.applyThumbCameraDrag = this.applyThumbCameraDrag.bind(this);
+    this.releaseThumbCameraDrag = this.releaseThumbCameraDrag.bind(this);
+    this.setRivalThinkingState = this.setRivalThinkingState.bind(this);
+    this.setRivalThinkingPhase = this.setRivalThinkingPhase.bind(this);
+    this.setBystanderWatchTarget = this.setBystanderWatchTarget.bind(this);
+    this.setFourColorSuits = this.setFourColorSuits.bind(this);
+    this.setHandVisible = this.setHandVisible.bind(this);
+    this.setXRayTableSnapshot = this.setXRayTableSnapshot.bind(this);
+  }
 
   public async init(
     container: HTMLElement,
@@ -1347,6 +1762,7 @@ export class ParlorTableStage implements TableStage {
 
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
+    this.cinemaPost = new CinemaPostPipeline(this.renderer);
 
     this.scene = new THREE.Scene();
 
@@ -1367,9 +1783,7 @@ export class ParlorTableStage implements TableStage {
     this.desiredFocusTargetOffset.set(0, 0, 0);
     this.currentTotalYawRad = 0;
     this.desiredTotalYawRad = 0;
-    this.currentOrbitPitchRad = 0;
     this.desiredOrbitPitchRad = 0;
-    this.currentZoomFactor = 1.0;
     this.desiredZoomFactor = 1.0;
     this.currentCamPos.copy(this.desiredCamPose.position);
     this.currentCamTarget.copy(this.desiredCamPose.target);
@@ -1389,6 +1803,7 @@ export class ParlorTableStage implements TableStage {
 
     const world = getWorldDef(initialWorldId);
     const canonicalWorld = resolveWorldId(initialWorldId);
+    this.syncSceneEnvironmentForWorld(canonicalWorld);
     const rig = VENUE_LIGHT_RIGS[canonicalWorld];
     const isInitPark = canonicalWorld === 'park_bench';
     this.scene.background = new THREE.Color(isInitPark ? '#B5D6E6' : world.ambientGroundHex);
@@ -1452,8 +1867,24 @@ export class ParlorTableStage implements TableStage {
     );
     this.partnerManager = new LivingPartnerRigManager(this.scene);
     this.partnerManager.setVisible(false);
+    this.partnerManager.setOnTextureReady(() => {
+      if (this.disposed) return;
+      if (this.isLobbyView) {
+        this.syncLobbyPreviewCards();
+      } else if (this.lastVisualState && this.cardPool && this.camera) {
+        const unready = this.partnerManager.getUnreadyV3RivalIds();
+        for (const [rid, anc] of this.rivalAnchors.entries()) {
+          anc.isTextureReady = !unready.has(rid);
+        }
+        this.cardPool.setRivalHandAnchors(this.rivalAnchors);
+      }
+    });
+    // Preload the North Start-Screen hero rival IMMEDIATELY at t=0ms alongside GLB/deck downloads (zero empty chair on cold boot!)
+    this.partnerManager.preloadMascotNorthHero(this.lobbyPreviewMascotId);
     this.ensurePartnerSyncRivalsHook();
     this.cardPool = new CardInstancedPool(this.scene, maxAniso);
+    this.cardPool.setWorldLightRig(canonicalWorld);
+    this.cardPool.setDeckMaterialProfile(resolveDeckId(this.activeDeckId));
     this.pokerBlackjackRig = new PokerBlackjackPropsRig(this.scene, this.loader, maxAniso);
     this.pokerBlackjackRig.setWorldId(canonicalWorld);
     this.lobbyStage = new DiegeticLobbyStage(
@@ -1467,10 +1898,12 @@ export class ParlorTableStage implements TableStage {
       if (this.disposed) return;
       this.governor.applyToRenderer(this.renderer, this.keyDirLight, this.scene);
       this.worldController.setParticleScale(settings.particleScale);
+      this.cinemaPost?.setQualityTier(this.governor.getEffectiveTier());
     });
     const initGov = this.governor.getSettings();
     this.governor.applyToRenderer(this.renderer, this.keyDirLight, this.scene);
     this.worldController.setParticleScale(initGov.particleScale);
+    this.cinemaPost?.setQualityTier(this.governor.getEffectiveTier());
 
     await Promise.all([
       this.lobbyStage.loadModels(),
@@ -1492,14 +1925,197 @@ export class ParlorTableStage implements TableStage {
     this.startRenderLoop();
   }
 
+  /**
+   * Builds a bespoke venue-matched HDR light-probe scene passed to PMREMGenerator for EVERY canonical venue
+   * (zero flat gray studio reflection across brass compasses, crystal candles, hurricane lanterns, thermos steel, clay chips & 24k gilt/holo cards!).
+   */
+  private buildVenuePmremTarget(canonical: CanonicalWorldId): THREE.WebGLRenderTarget {
+    const probeScene = new THREE.Scene();
+    const tempGeoms: THREE.BufferGeometry[] = [];
+    const tempMats: THREE.Material[] = [];
+
+    const addHdrPanel = (
+      geom: THREE.BufferGeometry,
+      r: number,
+      g: number,
+      b: number,
+      pos: [number, number, number],
+      lookAtOrigin = true,
+      side: THREE.Side = THREE.FrontSide,
+    ): void => {
+      const mat = new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(r, g, b),
+        side,
+        toneMapped: false,
+      });
+      const mesh = new THREE.Mesh(geom, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      if (lookAtOrigin) {
+        mesh.lookAt(0, 0, 0);
+      }
+      probeScene.add(mesh);
+      tempGeoms.push(geom);
+      tempMats.push(mat);
+    };
+
+    if (canonical === 'pullman_express') {
+      // Nocturnal Orient Express Pullman: warm right brass lamp hotspot + cool rainy alpine window + deep mahogany bounce
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.10, 0.06, 0.045, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.SphereGeometry(0.95, 16, 12), 14.0, 8.2, 2.8, [3.8, 3.2, -1.6], false);
+      addHdrPanel(new THREE.PlaneGeometry(3.2, 2.2), 4.6, 2.4, 0.72, [3.6, 2.1, -1.4], true);
+      addHdrPanel(new THREE.PlaneGeometry(4.8, 5.2), 1.4, 3.4, 6.2, [-4.8, 1.8, -2.2], true);
+      addHdrPanel(new THREE.PlaneGeometry(3.6, 3.8), 0.95, 2.2, 4.4, [-2.4, 2.1, -5.2], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.9, 0.45, 0.22, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(10, 6), 0.75, 0.34, 0.16, [5.4, 1.2, 1.0], true);
+      addHdrPanel(new THREE.PlaneGeometry(10, 5), 0.55, 0.24, 0.14, [0.8, 1.0, 5.2], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.22, 0.14, 0.09, [0, -4.5, 0], true);
+    } else if (canonical === 'velvet_club') {
+      // Midnight Jazz & Velvet Parlor: blazing right crystal votive candle + cool Manhattan indigo bay windows + emerald baize bounce!
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.08, 0.07, 0.09, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.SphereGeometry(0.9, 14, 10), 12.0, 6.8, 2.2, [3.6, 2.6, -1.8], false);
+      addHdrPanel(new THREE.PlaneGeometry(3.4, 2.4), 3.8, 2.1, 0.65, [-3.8, 2.4, -2.6], true);
+      addHdrPanel(new THREE.PlaneGeometry(5.2, 4.8), 1.1, 2.2, 5.4, [0.4, 2.0, -5.4], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.65, 0.44, 0.24, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.12, 0.28, 0.18, [0, -4.5, 0], true);
+    } else if (canonical === 'conservatory_hearth') {
+      // Sunlit Glass Conservatory: blazing left limestone fireplace + bright right sunlit garden glass arch + oxblood mahogany bounce!
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.14, 0.10, 0.08, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.SphereGeometry(1.0, 14, 10), 13.5, 5.4, 1.4, [-4.2, 1.8, -2.4], false);
+      addHdrPanel(new THREE.PlaneGeometry(4.8, 5.0), 4.8, 4.4, 3.2, [4.6, 2.6, -1.6], true);
+      addHdrPanel(new THREE.SphereGeometry(0.85, 14, 10), 9.2, 5.8, 2.0, [3.0, 2.2, -1.8], false);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 1.2, 1.0, 0.78, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.28, 0.16, 0.11, [0, -4.5, 0], true);
+    } else if (canonical === 'aquarium_slate') {
+      // Abyssal Aquarium Gallery: luminous cyan-turquoise pelagic glass tank backlight + warm right brass porthole cabin lamp + slate bounce!
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.05, 0.11, 0.14, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.PlaneGeometry(6.8, 4.6), 1.0, 5.8, 7.6, [0.0, 2.0, -5.2], true);
+      addHdrPanel(new THREE.SphereGeometry(0.9, 14, 10), 10.5, 6.4, 2.4, [3.6, 2.5, -1.8], false);
+      addHdrPanel(new THREE.PlaneGeometry(4.0, 3.6), 0.7, 3.8, 5.2, [-4.8, 2.0, -2.0], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.35, 0.75, 0.92, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.12, 0.18, 0.22, [0, -4.5, 0], true);
+    } else if (canonical === 'kitchen_morning') {
+      // Grandma's Morning Kitchen: crisp airy 8:30 AM sunlit left garden window + cream beadboard fill + sage linen table bounce!
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.42, 0.44, 0.44, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.PlaneGeometry(5.6, 4.8), 6.4, 6.6, 6.2, [-4.6, 2.4, -1.8], true);
+      addHdrPanel(new THREE.PlaneGeometry(4.2, 3.4), 2.4, 2.4, 2.2, [4.6, 2.2, -1.2], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 1.8, 1.85, 1.80, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.32, 0.42, 0.34, [0, -4.5, 0], true);
+    } else {
+      // Park Bench: crisp golden-hour blue sky dome + warm sun disc + lush emerald pond & cedar bounce!
+      addHdrPanel(new THREE.BoxGeometry(20, 12, 20), 0.36, 0.44, 0.52, [0, 0.5, 0], false, THREE.BackSide);
+      addHdrPanel(new THREE.SphereGeometry(1.1, 14, 10), 11.0, 8.6, 4.8, [4.4, 4.2, -2.8], false);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 2.8, 3.8, 5.6, [0, 5.2, 0], true);
+      addHdrPanel(new THREE.PlaneGeometry(6.0, 3.2), 1.4, 2.0, 1.5, [0, 0.8, -5.4], true);
+      addHdrPanel(new THREE.PlaneGeometry(14, 14), 0.28, 0.30, 0.22, [0, -4.5, 0], true);
+    }
+
+    const rt = this.pmremGenerator.fromScene(probeScene, 0.03);
+    for (const g of tempGeoms) g.dispose();
+    for (const m of tempMats) m.dispose();
+    return rt;
+  }
+
+  private syncSceneEnvironmentForWorld(canonical: CanonicalWorldId): void {
+    if (!this.scene) return;
+    if (this.pmremGenerator) {
+      let target = this.venueEnvTargets.get(canonical);
+      if (!target) {
+        target = this.buildVenuePmremTarget(canonical);
+        this.venueEnvTargets.set(canonical, target);
+      }
+      this.scene.environment = target.texture;
+    } else if (this.envRenderTarget) {
+      this.scene.environment = this.envRenderTarget.texture;
+    }
+    const baseIntensity =
+      canonical === 'pullman_express'
+        ? 0.68
+        : canonical === 'aquarium_slate'
+          ? 0.58
+          : canonical === 'velvet_club'
+            ? 0.56
+            : canonical === 'conservatory_hearth'
+              ? 0.54
+              : 0.48;
+    this.scene.userData.envIntensityOverride = baseIntensity;
+    const tierMult = this.governor?.getEffectiveTier() === 'battery' ? 0.85 : 1.0;
+    this.scene.environmentIntensity = baseIntensity * tierMult;
+  }
+
   private applyVenueLighting(worldId: WorldId): void {
     const world = getWorldDef(worldId);
     const canonical = resolveWorldId(worldId);
     const rig = VENUE_LIGHT_RIGS[canonical];
     const isPark = canonical === 'park_bench';
+    const isPullman = canonical === 'pullman_express';
+
+    this.syncSceneEnvironmentForWorld(canonical);
+    this.cardPool?.setWorldLightRig(canonical);
+    this.cinemaPost?.setWorld(canonical);
 
     this.scene.background = new THREE.Color(isPark ? '#B5D6E6' : world.ambientGroundHex);
     this.scene.fog = isPark ? new THREE.Fog(0xd8cfb6, 7.5, 24.0) : null;
+
+    if (isPullman) {
+      // Sculptural 3-Point Motivated Pullman Express Rig:
+      // 1) Warm brass table-lamp key (right-front/upper-right) with razor-crisp 1.50m x 1.50m shadow frustum (~1.46mm/texel @ 1024px)
+      // 2) Cool blue-teal rainy alpine window directional fill (left/rear) for lush warm-vs-cool chiaroscuro
+      // 3) Very low hemisphere floor + tightly focused brass lamp shade pool (venueAccentLight muted to 0!)
+      this.hemiLight.color.set('#5F82AD');
+      this.hemiLight.groundColor.set('#2A1911');
+      this.hemiLight.intensity = rig.hemiIntensity;
+
+      this.keyDirLight.color.set('#FFD08A');
+      this.keyDirLight.intensity = 2.65;
+      this.keyDirLight.position.set(...rig.keyPos);
+      this.keyDirLight.userData.customShadowFrustum = true;
+      if (this.keyDirLight.shadow?.camera) {
+        const sc = this.keyDirLight.shadow.camera;
+        sc.left = -0.75;
+        sc.right = 0.75;
+        sc.top = 0.75;
+        sc.bottom = -0.75;
+        sc.near = 0.3;
+        sc.far = 4.5;
+        sc.updateProjectionMatrix();
+        this.keyDirLight.shadow.bias = -0.00018;
+        this.keyDirLight.shadow.normalBias = 0.0025;
+      }
+
+      this.rimLight.color.set('#6FA8E8');
+      this.rimLight.intensity = rig.rimIntensity;
+      this.rimLight.position.set(...rig.rimPos);
+
+      this.tablePoolSpotLight.color.set('#FFBB5C');
+      this.tablePoolSpotLight.intensity = rig.poolIntensity;
+      this.tablePoolSpotLight.position.set(0.264, 0.28, -0.296);
+      this.tablePoolSpotLight.target.position.set(0.04, 0.0, 0.01);
+      this.tablePoolSpotLight.angle = 0.88;
+      this.tablePoolSpotLight.penumbra = 0.90;
+      this.tablePoolSpotLight.distance = 1.85;
+      this.tablePoolSpotLight.decay = 1.35;
+
+      if (this.venueAccentLight) {
+        this.venueAccentLight.intensity = 0;
+      }
+      if (this.renderer) {
+        this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        this.renderer.toneMappingExposure = 1.08;
+      }
+
+      this.baseVenueLightIntensities = {
+        hemi: rig.hemiIntensity,
+        key: 2.65,
+        rim: rig.rimIntensity,
+        pool: rig.poolIntensity,
+        poolAngle: this.tablePoolSpotLight.angle,
+      };
+      this.baseVenuePoolColor.copy(this.tablePoolSpotLight.color);
+      this.baseVenuePoolTarget.copy(this.tablePoolSpotLight.target.position);
+      this.partnerManager?.applyWorldLighting(canonical);
+      return;
+    }
+
     this.hemiLight.color.set(world.ambientSkyHex);
     this.hemiLight.groundColor.set(world.ambientGroundHex);
     this.hemiLight.intensity = rig.hemiIntensity;
@@ -1507,23 +2123,60 @@ export class ParlorTableStage implements TableStage {
     this.keyDirLight.color.set(world.keyLightHex);
     this.keyDirLight.intensity = world.keyLightIntensity * 0.92;
     this.keyDirLight.position.set(...rig.keyPos);
+    this.keyDirLight.userData.customShadowFrustum = true;
+    if (this.keyDirLight.shadow?.camera) {
+      // Tightened 2.16m x 2.08m shadow frustum (2.35x sharper card, chip & tabletop prop shadows across all 5 non-Pullman venues!)
+      const sc = this.keyDirLight.shadow.camera;
+      sc.left = -1.08;
+      sc.right = 1.08;
+      sc.top = 1.00;
+      sc.bottom = -1.08;
+      sc.near = 0.35;
+      sc.far = 5.0;
+      sc.updateProjectionMatrix();
+      this.keyDirLight.shadow.bias = -0.00020;
+      this.keyDirLight.shadow.normalBias = 0.0028;
+    }
 
     this.rimLight.color.set(world.accentLightHex);
     this.rimLight.intensity = rig.rimIntensity;
     this.rimLight.position.set(...rig.rimPos);
 
-    const poolTint = new THREE.Color(isPark ? '#FFF1D4' : '#FFE5BC').lerp(
-      new THREE.Color(world.keyLightHex),
-      0.35,
-    );
-    this.tablePoolSpotLight.color.copy(poolTint);
-    this.tablePoolSpotLight.intensity = rig.poolIntensity;
-    if (isPark) {
-      this.tablePoolSpotLight.position.set(0.0, 2.18, 0.44);
-      this.tablePoolSpotLight.angle = 0.62;
+    // Venue-motivated practical pool spotlight direction & color temperature (replaces generic ceiling downlight!)
+    if (canonical === 'velvet_club') {
+      this.tablePoolSpotLight.color.set('#FFBA62');
+      this.tablePoolSpotLight.position.set(0.32, 1.48, -0.22);
+      this.tablePoolSpotLight.target.position.set(0.0, 0.0, 0.0);
+      this.tablePoolSpotLight.angle = 0.56;
+    } else if (canonical === 'conservatory_hearth') {
+      this.tablePoolSpotLight.color.set('#FFC574');
+      this.tablePoolSpotLight.position.set(0.28, 1.56, -0.20);
+      this.tablePoolSpotLight.target.position.set(-0.02, 0.0, 0.0);
+      this.tablePoolSpotLight.angle = 0.54;
+    } else if (canonical === 'aquarium_slate') {
+      this.tablePoolSpotLight.color.set('#FFD494');
+      this.tablePoolSpotLight.position.set(0.30, 1.52, -0.22);
+      this.tablePoolSpotLight.target.position.set(0.0, 0.0, 0.0);
+      this.tablePoolSpotLight.angle = 0.56;
+    } else if (canonical === 'kitchen_morning') {
+      this.tablePoolSpotLight.color.set('#FFFBF2');
+      this.tablePoolSpotLight.position.set(-0.42, 1.95, -0.18);
+      this.tablePoolSpotLight.target.position.set(0.04, 0.0, 0.0);
+      this.tablePoolSpotLight.angle = 0.58;
     } else {
-      this.tablePoolSpotLight.position.set(0.0, 2.30, -0.04);
-      this.tablePoolSpotLight.angle = 0.48;
+      this.tablePoolSpotLight.color.set('#FFF3DC');
+      this.tablePoolSpotLight.position.set(0.22, 2.10, 0.34);
+      this.tablePoolSpotLight.target.position.set(0, 0, -0.04);
+      this.tablePoolSpotLight.angle = 0.60;
+    }
+    this.tablePoolSpotLight.intensity = rig.poolIntensity;
+    this.tablePoolSpotLight.penumbra = 0.86;
+    this.tablePoolSpotLight.distance = 4.8;
+    this.tablePoolSpotLight.decay = 1.15;
+    if (this.renderer) {
+      this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      this.renderer.toneMappingExposure =
+        canonical === 'aquarium_slate' ? 1.05 : canonical === 'velvet_club' || canonical === 'conservatory_hearth' ? 1.04 : 1.02;
     }
     this.baseVenueLightIntensities = {
       hemi: rig.hemiIntensity,
@@ -1532,6 +2185,8 @@ export class ParlorTableStage implements TableStage {
       pool: rig.poolIntensity,
       poolAngle: this.tablePoolSpotLight.angle,
     };
+    this.baseVenuePoolColor.copy(this.tablePoolSpotLight.color);
+    this.baseVenuePoolTarget.copy(this.tablePoolSpotLight.target.position);
     this.partnerManager?.applyWorldLighting(canonical);
   }
 
@@ -1590,6 +2245,15 @@ export class ParlorTableStage implements TableStage {
       decisionPosture: 'idle',
     };
 
+    this.worldController.setOccupiedSeats({
+      north: true,
+      west: false,
+      east: false,
+      westNear: false,
+      westFar: false,
+      eastNear: false,
+      eastFar: false,
+    });
     this.worldController.syncSeatBackVisibility(1, isPortrait, false);
     this.worldController.setActiveSeatCount(1);
     this.worldController.setParkFloorFootShadows(null, null);
@@ -1610,15 +2274,19 @@ export class ParlorTableStage implements TableStage {
         isPortrait,
         'classic_4',
       );
+      // Gentle living Lobby fan sway (CardInstancedPool gates single-card step pops off on lobby-preview-* so top arc stays razor-even!)
       this.partnerManager.setRivalThinkingFidget(lobbyRival.playerId, 0.35, false);
       this.clearPartnerCoasterBudgetSuppression();
     }
 
+    const isMobileLandscapeLobby = !isPortrait && h <= 460;
     const lobbyState = buildLobbyVenuePreviewState(
       canonicalWorld,
       canonicalDeck,
-      isWideDesktop,
+      isWideDesktop || isPortrait || w >= 600,
       lobbyRival,
+      isPortrait,
+      isMobileLandscapeLobby,
     );
     this.lastLobbyVisualState = lobbyState;
 
@@ -1630,7 +2298,7 @@ export class ParlorTableStage implements TableStage {
     }
     this.cardPool.syncVisualState(lobbyState, this.camera);
 
-    this.lobbyStage?.applyViewportMode?.(isPortrait);
+    this.lobbyStage?.applyViewportMode?.(isPortrait, isMobileLandscapeLobby);
     this.lobbyStage?.setDeckPreview?.(this.activeDeckId);
     this.lobbyStage?.setContextPreview?.(this.lobbyPreviewMascotId, this.activeWorldId);
     this.lobbyStage?.setVisible(true);
@@ -1660,9 +2328,11 @@ export class ParlorTableStage implements TableStage {
     this.jumboIndex = options.jumboIndex;
     if (options.fourColorSuits !== undefined) {
       this.fourColorSuits = Boolean(options.fourColorSuits);
+      this.cardPool?.setFourColorSuits(this.fourColorSuits);
     }
     if (options.partnerPreviewId !== undefined) {
       this.lobbyPreviewMascotId = options.partnerPreviewId;
+      this.partnerManager?.preloadMascotNorthHero(this.lobbyPreviewMascotId);
     }
     if (options.customBackDataUrl !== undefined) this.customBackUrl = options.customBackDataUrl;
     if (options.equippedTrimId !== undefined) this.equippedTrimId = options.equippedTrimId;
@@ -1674,6 +2344,7 @@ export class ParlorTableStage implements TableStage {
         customBackDataUrl: this.customBackUrl,
         equippedTrimId: this.equippedTrimId,
         fourColorSuits: this.fourColorSuits,
+        squeezeFourCorner: this.activePokerBlackjackMode !== 'inactive',
       }),
       this.worldController.setWorld(options.worldId),
     ]);
@@ -1689,6 +2360,7 @@ export class ParlorTableStage implements TableStage {
       new THREE.Vector4(backRect[0], backRect[1], backRect[2], backRect[3]),
     );
     this.cardPool.setAtlasTexture(atlasTex, this.atlasComposer);
+    this.cardPool.setDeckMaterialProfile(resolveDeckId(options.deckId));
     this.lobbyStage?.setDeckPreview?.(options.deckId);
     this.lobbyStage?.setContextPreview?.(this.lobbyPreviewMascotId, options.worldId);
     this.hideRetiredDiegeticTableProps(this.shouldHidePondPebble());
@@ -1818,13 +2490,27 @@ export class ParlorTableStage implements TableStage {
     const canonicalWorld = resolveWorldId(this.activeWorldId);
     const rivalCount = Math.max(1, Math.min(5, state.rivals.length)) as 1 | 2 | 3 | 4 | 5;
     const hasExplicitCompass = state.rivals.some((r) => Boolean(r.seatCompass ?? r.compass));
-    const northSeatOccupied = hasExplicitCompass
-      ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north')
-      : state.rivals.length === 1 || state.rivals.length >= 3;
+    const occupiedSeats = {
+      north: hasExplicitCompass
+        ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north')
+        : state.rivals.length === 1 || state.rivals.length >= 3,
+      west: hasExplicitCompass
+        ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west')
+        : state.rivals.length >= 2,
+      east: hasExplicitCompass
+        ? state.rivals.some((r) => (r.seatCompass ?? r.compass) === 'east')
+        : state.rivals.length >= 2,
+      westNear: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
+      westFar: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
+      eastNear: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 5,
+      eastFar: this.tableLayoutMode === 'poker_6max' && state.rivals.length >= 4,
+    };
+    const northSeatOccupied = occupiedSeats.north;
     const seatBackRivalCount = northSeatOccupied ? (state.rivals.length >= 3 ? Math.min(5, state.rivals.length) : 1) : 2;
     const w0 = Math.max(320, this.container.clientWidth || window.innerWidth);
     const h0 = Math.max(240, this.container.clientHeight || window.innerHeight);
     const isPortrait0 = w0 / h0 < 0.85;
+    this.worldController.setOccupiedSeats(occupiedSeats);
     this.worldController.setActiveSeatCount(seatBackRivalCount);
     this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait0, false);
 
@@ -1834,6 +2520,7 @@ export class ParlorTableStage implements TableStage {
       const w = Math.max(320, this.container.clientWidth || window.innerWidth);
       const h = Math.max(240, this.container.clientHeight || window.innerHeight);
       const isPortrait = w / h < 0.85;
+      this.worldController.setOccupiedSeats(occupiedSeats);
       this.worldController.setActiveSeatCount(seatBackRivalCount);
       this.worldController.syncSeatBackVisibility(seatBackRivalCount, isPortrait, false);
       const seatPoses = this.worldController.getSeatsForViewport(spec, rivalCount, isPortrait);
@@ -1871,7 +2558,11 @@ export class ParlorTableStage implements TableStage {
       const is6MaxActive = this.tableLayoutMode === 'poker_6max' || state.rivals.length >= 4;
       const hasWestFar = is6MaxActive && seatPoses.some((sp) => sp.compass6Max === 'west_far');
       const hasEastFar = is6MaxActive && seatPoses.some((sp) => sp.compass6Max === 'east_far');
-      this.worldController.setHideParkCornerProps(hasWestFar, hasEastFar);
+      // On narrow Portrait Park Bench, hide the far-left (-0.31m) compass/notepad prop cleanly so it never slices in half at x=0!
+      this.worldController.setHideParkCornerProps(
+        hasWestFar || (canonicalWorld === 'park_bench' && isPortrait),
+        hasEastFar,
+      );
       this.clearPartnerCoasterBudgetSuppression();
       this.cardPool.setRivalHandAnchors(this.rivalAnchors);
       const hidePebble = this.shouldHidePondPebble();
@@ -1886,6 +2577,32 @@ export class ParlorTableStage implements TableStage {
         this.layoutMode === 'L3' && (this.handFocusLatched || state.isHandFocusReady);
       this.cardPool.setViewportAndFocus(w, h, shouldFocus);
       this.syncDirectorSeatIsolation();
+      // Auto-sync Gameplay's live Wave-1 tableHeat, Double War escalation, thinkingGestureKind & bystander telemetry!
+      this.liveTableHeat = THREE.MathUtils.clamp(state.tableHeat ?? 0.15, 0, 1);
+      this.liveDoubleWar = Boolean(
+        state.warChoreography?.isDoubleWar || (state.warChoreography?.warDepth ?? 0) >= 2,
+      );
+      if (state.thinkingRivalId && state.rivalThinkingPhase) {
+        const thinkingRival = state.rivals.find((r) => r.playerId === state.thinkingRivalId);
+        this.partnerManager.setRivalThinkingState(state.thinkingRivalId, state.rivalThinkingPhase, {
+          falsePull: Boolean(
+            (state.rivalThinkingPhase === 'considering_card' && thinkingRival?.isDeliberatingHeavy) ||
+              thinkingRival?.thinkingGestureKind === 'decoy_slide',
+          ),
+          gestureKind: thinkingRival?.thinkingGestureKind ?? null,
+        });
+      }
+      if (state.bystanderWatchTarget) {
+        const bw = state.bystanderWatchTarget;
+        const bwKey = `${bw.seatId}:${bw.eventKind}`;
+        if (bwKey !== this.lastBystanderWatchKey) {
+          this.lastBystanderWatchKey = bwKey;
+          this.partnerManager.setBystanderWatchTarget(bw);
+        }
+      }
+      if (state.camaraderieReactions && state.camaraderieReactions.length > 0) {
+        this.partnerManager.applyCamaraderieReactions(state.camaraderieReactions);
+      }
       this.cardPool.setRivalFanModifiers(this.partnerManager.getLiveRivalFanModifiers());
       this.cardPool.setRivalFidgetStates(this.partnerManager.getLiveRivalFidgetStates());
       this.updateDesiredCameraPose();
@@ -1989,6 +2706,19 @@ export class ParlorTableStage implements TableStage {
 
   public triggerCardFlightSpec(spec: CardFlightSpec, durationScale = 1.0): void {
     this.cardPool?.triggerFlightSpec(spec, durationScale);
+    const landsOnFelt =
+      spec.to === 'discard' ||
+      spec.to === 'meld_left' ||
+      spec.to === 'meld_right' ||
+      (typeof spec.to === 'object' && 'centerCardId' in spec.to);
+    if (landsOnFelt) {
+      const isQueenSpades = spec.card.suit === 'spades' && spec.card.rank === 12;
+      if (isQueenSpades) {
+        this.worldController?.triggerFeltImpactRipple(0, 0, 1.95, 0.24, 0.30, 0.95);
+      } else {
+        this.worldController?.triggerFeltImpactRipple(0.03, 0.0, 1.38, 1.08, 0.56, 0.42);
+      }
+    }
   }
 
   public triggerCardFlight(
@@ -2079,6 +2809,22 @@ export class ParlorTableStage implements TableStage {
       this.partnerManager?.triggerDirectorAction('north', 'poker_peek', 1100);
     }
     if (modeChanged) {
+      if (this.atlasComposer && this.cardPool) {
+        void this.atlasComposer
+          .ensureDeckAtlas(this.activeDeckId, {
+            jumboIndex: this.jumboIndex,
+            qualityTier: this.governor.getEffectiveTier(),
+            customBackDataUrl: this.customBackUrl,
+            equippedTrimId: this.equippedTrimId,
+            fourColorSuits: this.fourColorSuits,
+            squeezeFourCorner: nextMode !== 'inactive',
+          })
+          .then((tex) => {
+            if (!this.disposed && this.cardPool && this.atlasComposer) {
+              this.cardPool.setAtlasTexture(tex, this.atlasComposer);
+            }
+          });
+      }
       this.updateDesiredCameraPose();
       if (this.lastVisualState && !this.isLobbyView && this.cardPool && this.camera) {
         this.cardPool.setRivalFanModifiers(
@@ -2131,17 +2877,30 @@ export class ParlorTableStage implements TableStage {
         (this.directorShot.isDirectorOwned &&
           (this.directorShot.activePreset === 'eyes_over_cards' ||
             this.directorShot.activePreset === 'whip_pan_chain')));
+    const isOldMaidBlindPluck = Boolean(
+      this.lastVisualState?.gameId === 'old_maid' &&
+        this.lastVisualState.isHumanTurn &&
+        this.lastVisualState.rivals.some((r) => Boolean(r.allowBlindSlotPick)),
+    );
     const dipPx = this.tableCamActive
-      ? -180
-      : isEyesOverCardsPortrait
-        ? -16
-        : isDesktopDollyWithCenter
-          ? -54
-          : this.rivalTurnHandDipActive
-            ? isPortrait
-              ? -28
-              : -22
-            : 0;
+      ? isPortrait
+        ? -42
+        : -34
+      : isOldMaidBlindPluck
+        ? isPortrait
+          ? -92
+          : h <= 500
+            ? -72
+            : -42
+        : isEyesOverCardsPortrait
+          ? -16
+          : isDesktopDollyWithCenter
+            ? -54
+            : this.rivalTurnHandDipActive
+              ? isPortrait
+                ? -28
+                : -22
+              : 0;
     this.cardPool?.setForegroundHandDipPx(dipPx);
   }
 
@@ -2158,6 +2917,13 @@ export class ParlorTableStage implements TableStage {
       return;
     }
     this.partnerManager.setLobbyMode(false);
+
+    // Whenever user is thumb-panning across the table, NEVER hide any seated rival so West <-> North <-> East stay 100% present!
+    if (this.thumbDragActive || Math.abs(this.orbitYawRad) > 0.04) {
+      this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
+      this.cardPool?.setDirectorHiddenRivalIds(new Set());
+      return;
+    }
 
     if (this.directorShot.isDirectorOwned) {
       const preset = this.directorShot.activePreset;
@@ -2183,11 +2949,16 @@ export class ParlorTableStage implements TableStage {
               ? 'north'
               : null;
       if (preset === 'eyes_over_cards') {
-        // NEVER vanish North or side rivals on wide Landscape (844x390) or Desktop (1280x800) where their chairs remain in frame!
-        // Only isolate single rival on narrow Portrait where non-focused chairs sit off-axis.
+        // NEVER vanish seated side rivals (Cleo/Hector) on North/South center shots — ONLY hide the far off-screen flank
+        // when explicitly focused on the opposite flank (`hide: 'west'` when focused East; `hide: 'east'` when focused West)!
         if (isPortrait) {
-          const iso: 'north' | 'west' | 'east' = resolvedCompass ?? 'north';
-          this.partnerManager.setDirectorSeatFilter({ isolate: iso, hide: null });
+          if (resolvedCompass === 'east') {
+            this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
+          } else if (resolvedCompass === 'west') {
+            this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
+          } else {
+            this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
+          }
         } else {
           this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
         }
@@ -2202,7 +2973,13 @@ export class ParlorTableStage implements TableStage {
       } else if (preset === 'establishing' || preset === 'cold_open' || preset === 'table_cam' || preset === 'showdown_overhead') {
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
       } else if (isPortrait && (preset === 'close_up_rival' || preset === 'dramatic_low')) {
-        this.partnerManager.setDirectorSeatFilter({ isolate: resolvedCompass, hide: null });
+        if (resolvedCompass === 'east') {
+          this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
+        } else if (resolvedCompass === 'west') {
+          this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
+        } else {
+          this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
+        }
       } else {
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
       }
@@ -2211,13 +2988,16 @@ export class ParlorTableStage implements TableStage {
     }
 
     // Active TV Portrait Choreography (non-Director-owned gameplay turns):
-    // - On tight Portrait Hero Table (human/north focus), cleanly hide off-axis West/East side busts so ZERO edge-sliced elbows/boots appear!
-    // - On Portrait West/East active turn or Old Maid blind-donor pluck, isolate THAT side rival cleanly (ZERO stray opposite boot!)
-    if (isPortrait && (this.lastVisualState?.rivals.length ?? 0) >= 2 && this.cameraMode === 'eye_level') {
-      if (this.activeFocusSeat === 'west' || this.activeFocusSeat === 'east') {
-        this.partnerManager.setDirectorSeatFilter({ isolate: this.activeFocusSeat, hide: null });
+    // NEVER pop Cleo (East) or Hector (West) off a visible chair when focus returns to North/South!
+    // Only hide the opposite off-screen side seat when actively panned onto West or East AND the camera has already cleared that flank!
+    const rivalsList = this.lastVisualState?.rivals ?? [];
+    if (isPortrait && rivalsList.length >= 2 && this.cameraMode !== 'topdown') {
+      if (this.activeFocusSeat === 'west' && this.currentCamTarget.x <= 0.04) {
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'east' });
+      } else if (this.activeFocusSeat === 'east' && this.currentCamTarget.x >= -0.04) {
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: 'west' });
       } else {
-        this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null });
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
       }
     } else {
       this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
@@ -2226,8 +3006,8 @@ export class ParlorTableStage implements TableStage {
   }
 
   private syncOverheadPitchFeatherFromCamera(): void {
-    // ONLY fade/flatten rivals on true steep overhead shots (> 58 deg: table_cam / showdown_overhead)!
-    // NEVER vanish North during low/medium-angle macro_felt punch-ins where the empty North chair dominates the upper viewport!
+    // Fade/flatten rival plates strictly above 58 deg -> 1.0 (0% alpha) by 62 deg so topdown (>= 62 deg) & Table-Cam
+    // render pure tabletop overview with ZERO decapitated edge torsos!
     const horiz = Math.max(
       0.001,
       Math.hypot(
@@ -2238,12 +3018,34 @@ export class ParlorTableStage implements TableStage {
     const pitchDeg = THREE.MathUtils.radToDeg(
       Math.atan2(this.currentCamPos.y - this.currentCamTarget.y, horiz),
     );
+    const isCompletedShowdownKeepRival = Boolean(
+      ((this.lastVisualState?.phase === 'hand_over' || this.lastVisualState?.phase === 'match_over') &&
+        !this.tableCamActive) ||
+        this.lastVisualState?.gameId === 'classic_war',
+    );
     const feather =
       pitchDeg > OVERHEAD_PITCH_FEATHER_START_DEG
-        ? THREE.MathUtils.clamp((pitchDeg - OVERHEAD_PITCH_FEATHER_START_DEG) / 10.0, 0, 1)
+        ? THREE.MathUtils.clamp((pitchDeg - OVERHEAD_PITCH_FEATHER_START_DEG) / 4.0, 0, 1)
         : 0;
-    this.partnerManager?.setOverheadPitchFeather(feather);
-    this.cardPool?.setTableCamOverheadFlatten(feather);
+    // Keep rivals visibly seated & reacting at the upper table rim during ALL completed-hand Showdowns & Classic War (zero ghost empty chair!)
+    const effectiveFeather = isCompletedShowdownKeepRival ? 0 : feather;
+    this.partnerManager?.setOverheadPitchFeather(effectiveFeather);
+    // When rivals feather out cleanly on pure user Table-Cam overhead (>= 62 deg), hide 3D chairs AND ghost rival fans cleanly!
+    this.worldController.setOverheadChairHide(effectiveFeather >= 0.65);
+    this.cardPool?.setTableCamOverheadFlatten(effectiveFeather);
+  }
+
+  private applyCameraViewOffsetPx(offsetPx: number, w: number, h: number): void {
+    if (!this.camera) return;
+    if (Math.abs(offsetPx) < 0.05) {
+      this.camera.clearViewOffset();
+      this.appliedViewOffsetPx = 0;
+    } else {
+      this.camera.setViewOffset(w, h, 0, offsetPx, w, h);
+      this.appliedViewOffsetPx = offsetPx;
+    }
+    this.lastAppliedViewportW = w;
+    this.lastAppliedViewportH = h;
   }
 
   private snapCurrentCameraToDesired(): void {
@@ -2251,19 +3053,30 @@ export class ParlorTableStage implements TableStage {
     this.currentBaseCamTarget.copy(this.desiredBaseCamTarget);
     this.currentFocusTargetOffset.copy(this.desiredFocusTargetOffset);
     this.currentTotalYawRad = this.desiredTotalYawRad;
-    this.currentOrbitPitchRad = this.desiredOrbitPitchRad;
-    this.currentZoomFactor = this.desiredZoomFactor;
     this.currentCamPos.copy(this.desiredCamPose.position);
     this.currentCamTarget.copy(this.desiredCamPose.target);
     this.currentCamFov = this.desiredCamPose.fov;
+    this.currentViewOffsetPx = this.desiredCamPose.viewOffsetPx;
+    this.velCamPos.set(0, 0, 0);
+    this.velCamTarget.set(0, 0, 0);
+    this.velCamFov = 0;
+    this.velViewOffsetPx = 0;
     if (this.camera) {
+      const w = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
+      const h = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
+      this.camera.aspect = w / h;
       this.camera.fov = this.currentCamFov;
+      this.applyCameraViewOffsetPx(this.currentViewOffsetPx, w, h);
       this.camera.position.copy(this.currentCamPos);
       this.camera.lookAt(this.currentCamTarget);
       this.camera.updateProjectionMatrix();
       this.camera.updateMatrixWorld(true);
     }
     this.syncOverheadPitchFeatherFromCamera();
+  }
+
+  public setSteadicamEnabled(enabled: boolean): void {
+    this.steadicamEnabled = Boolean(enabled);
   }
 
   public setTableCamActive(active: boolean, locked = false, blendMs = 240): void {
@@ -2410,6 +3223,143 @@ export class ParlorTableStage implements TableStage {
     return ok;
   }
 
+  public setRivalThinkingState(
+    seatOrId: string,
+    phase: RivalThinkingPhase,
+    opts?: { falsePull?: boolean; candidateSlot?: number },
+  ): boolean {
+    const ok = this.partnerManager?.setRivalThinkingState(seatOrId, phase, opts) ?? false;
+    if (this.partnerManager && this.cardPool) {
+      this.cardPool.setRivalFidgetStates(this.partnerManager.getLiveRivalFidgetStates());
+      if (this.lastVisualState && !this.isLobbyView && this.camera) {
+        this.cardPool.syncVisualState(this.lastVisualState, this.camera);
+      }
+    }
+    return ok;
+  }
+
+  public setRivalThinkingPhase(seatOrId: string, phase: RivalThinkingPhase): boolean {
+    const rival = this.lastVisualState?.rivals.find(
+      (r) =>
+        r.playerId === seatOrId ||
+        r.mascotId === seatOrId ||
+        (r.seatCompass ?? r.compass) === seatOrId,
+    );
+    return this.setRivalThinkingState(seatOrId, phase, {
+      falsePull: Boolean(phase === 'considering_card' && rival?.isDeliberatingHeavy),
+    });
+  }
+
+  public setBystanderWatchTarget(target: BystanderWatchTarget | null): void {
+    this.partnerManager?.setBystanderWatchTarget(target);
+  }
+
+  /**
+   * Subtle seated glance-down breath (+5.8 deg pitch / +6.5cm subtle lean over ~420ms) following YOUR card
+   * as it lands cleanly on the felt, then easing organically back to eye-level with zero foreground hand jump!
+   */
+  public triggerPlayerLaydownFollow(durationMs = 420): void {
+    if (this.isLobbyView || this.tableCamActive) return;
+    const cleanMs = THREE.MathUtils.clamp(Number.isFinite(durationMs) ? durationMs : 420, 220, 750);
+    this.playerLaydownFollow = {
+      startedAtMs: performance.now(),
+      durationMs: cleanMs,
+    };
+  }
+
+  /**
+   * Mobile-first Direct Thumb-Drag Camera Look & Lean-Over Overhead:
+   * - Horizontal `dxPx`: smoothly turns seated head across West <-> North <-> East (clamped naturally to +-26 deg = +-0.4538 rad).
+   * - Vertical `dyPx`: smoothly leans forward & up from seated Broadcast (~38 deg) toward 64 deg Overhead Table-Cam!
+   */
+  public applyThumbCameraDrag(dxPx: number, dyPx: number): void {
+    if (this.isLobbyView || !this.container) return;
+    const vw = Math.max(320, this.container.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
+    const vh = Math.max(240, this.container.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
+    this.thumbDragActive = true;
+    this.manualOrbitHoldUntilMs = performance.now() + 2400;
+
+    // Release active Director shot smoothly when player grabs camera directly (unless un-latching Table-Cam)
+    if (this.directorShot.isDirectorOwned && !this.tableCamActive) {
+      this.directorShot.isDirectorOwned = false;
+      this.directorShot.activePreset = null;
+      this.directorShot.holdUntilMs = 0;
+      this.directorFovOverride = null;
+      this.syncDirectorHumanHandVisibility();
+    }
+
+    const SEATED_MAX_YAW_RAD = THREE.MathUtils.degToRad(26); // +-26 deg seated human head-turn range!
+    const deltaYaw = -(dxPx / vw) * 1.18;
+    const nextYaw = THREE.MathUtils.clamp(this.orbitYawRad + deltaYaw, -SEATED_MAX_YAW_RAD, SEATED_MAX_YAW_RAD);
+    this.orbitYawRad = nextYaw;
+
+    // Vertical pull: dragging down (dyPx > 0) leans forward & up into 64 deg Overhead; dragging up (dyPx < 0) eases back down!
+    const baseLean = this.tableCamActive ? 1.0 : this.thumbLeanOverhead01;
+    const deltaLean = dyPx / Math.max(180, vh * 0.34);
+    const nextLean = THREE.MathUtils.clamp(baseLean + deltaLean, 0, 1);
+    this.thumbLeanOverhead01 = nextLean;
+    if (this.tableCamActive && nextLean < 0.72) {
+      this.tableCamActive = false;
+      this.tableCamLocked = false;
+      this.directorShot.isDirectorOwned = false;
+      this.directorShot.activePreset = null;
+      this.setFeltTacticalBloom(false);
+    }
+    this.cardPool?.setTableCamOverheadFlatten(nextLean);
+    this.syncDirectorSeatIsolation();
+    this.updateDesiredCameraPose();
+  }
+
+  /**
+   * Releases thumb-drag camera with silky spring-damped inertia:
+   * - Vertical lean >= 65% (or downward flick >= 420 px/s while >= 35%) latches cleanly into Overhead Table-Cam.
+   * - Upward flick while latched in Overhead smoothly releases back to seated Broadcast.
+   * - Horizontal glance holds briefly (~1.8s) with gentle coast inertia, then eases smoothly back to center!
+   */
+  public releaseThumbCameraDrag(velXPxPerSec = 0, velYPxPerSec = 0): void {
+    this.thumbDragActive = false;
+    const vw = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
+    const SEATED_MAX_YAW_RAD = THREE.MathUtils.degToRad(26);
+
+    // Subtle horizontal coast inertia clamped within +-26 deg
+    if (Number.isFinite(velXPxPerSec) && Math.abs(velXPxPerSec) > 40) {
+      const coastYaw = -(velXPxPerSec * 0.085 / vw) * 1.15;
+      this.orbitYawRad = THREE.MathUtils.clamp(this.orbitYawRad + coastYaw, -SEATED_MAX_YAW_RAD, SEATED_MAX_YAW_RAD);
+    }
+
+    const wantLatchOverhead =
+      this.thumbLeanOverhead01 >= 0.65 ||
+      (this.thumbLeanOverhead01 >= 0.35 && velYPxPerSec >= 420);
+    const wantUnlatchOverhead =
+      this.tableCamActive && (this.thumbLeanOverhead01 < 0.65 || velYPxPerSec <= -380);
+
+    if (wantLatchOverhead && !wantUnlatchOverhead) {
+      this.thumbLeanOverhead01 = 0;
+      this.orbitYawRad = 0;
+      this.orbitPitchRad = 0;
+      this.manualOrbitHoldUntilMs = 0;
+      this.setTableCamActive(true, true, 340);
+      return;
+    }
+
+    if (wantUnlatchOverhead) {
+      this.thumbLeanOverhead01 = 0;
+      this.orbitYawRad = 0;
+      this.orbitPitchRad = 0;
+      this.manualOrbitHoldUntilMs = 0;
+      this.setTableCamActive(false, false, 480);
+      return;
+    }
+
+    // Spring lean smoothly back to seated Broadcast; hold horizontal glance for ~1.8s then ease smoothly back!
+    this.thumbLeanOverhead01 = 0;
+    this.orbitPitchRad = 0;
+    this.cardPool?.setTableCamOverheadFlatten(0);
+    this.manualOrbitHoldUntilMs = Math.abs(this.orbitYawRad) > 0.03 ? performance.now() + 1800 : 0;
+    this.syncDirectorSeatIsolation();
+    this.updateDesiredCameraPose();
+  }
+
   public triggerBystanderReaction(
     seatOrId: string,
     expr: DirectorExpressionKey,
@@ -2420,7 +3370,12 @@ export class ParlorTableStage implements TableStage {
   }
 
   public triggerTabletopSlamImpulse(intensity01: number): void {
-    this.worldController?.triggerTabletopSlamImpulse(intensity01);
+    const isCrimson = this.crimsonSpotlightStingUntilMs > performance.now();
+    this.worldController?.triggerTabletopSlamImpulse(
+      intensity01,
+      [0, 0],
+      isCrimson ? [1.95, 0.24, 0.30] : [1.55, 1.18, 0.56],
+    );
   }
 
   public setPileSplayInspect(stackId: string | null): void {
@@ -2448,6 +3403,7 @@ export class ParlorTableStage implements TableStage {
 
   public setCrazyEightsBaizeWatermark(suit: Suit | null): void {
     this.worldController?.setCrazyEightsBaizeWatermark(suit);
+    this.cardPool?.setCrazyEightsWildSuit(suit, this.fourColorSuits);
   }
 
   public triggerFeltGhostSlip(spec: FeltGhostSlipSpec): void {
@@ -2690,6 +3646,7 @@ export class ParlorTableStage implements TableStage {
     const next = Boolean(enabled);
     if (this.fourColorSuits === next) return;
     this.fourColorSuits = next;
+    this.cardPool?.setFourColorSuits(this.fourColorSuits);
     void this.applyTheme({
       worldId: this.activeWorldId,
       deckId: this.activeDeckId,
@@ -2856,6 +3813,9 @@ export class ParlorTableStage implements TableStage {
     if (plan.mood) {
       this.setAtmosphereMood(plan.mood);
     }
+    if (beatType === 'hearts_queen_drop' || beatType === 'caught_old_maid') {
+      this.crimsonSpotlightStingUntilMs = performance.now() + 780;
+    }
     if (plan.cameraCue) {
       // Never allow a short timed beat (e.g. hand_showdown_start / match_win with holdMs > 0) to clobber & release
       // an active indefinite (holdUntilMs === 0) Table-Cam or Showdown-Overhead lock!
@@ -2966,7 +3926,25 @@ export class ParlorTableStage implements TableStage {
       setHandVisible: (visible: boolean) => this.setHandVisible(visible),
       setXRayTableSnapshot: (snapshot: XRayTableSnapshot | null) =>
         this.setXRayTableSnapshot(snapshot),
+      setRivalThinkingState: (
+        seatOrId: string,
+        phase: RivalThinkingPhase,
+        opts?: { falsePull?: boolean; candidateSlot?: number },
+      ) => this.setRivalThinkingState(seatOrId, phase, opts),
+      setRivalThinkingPhase: (seatOrId: string, phase: RivalThinkingPhase) =>
+        this.setRivalThinkingPhase(seatOrId, phase),
+      setBystanderWatchTarget: (target: BystanderWatchTarget | null) =>
+        this.setBystanderWatchTarget(target),
+      triggerPlayerLaydownFollow: (durationMs?: number) => this.triggerPlayerLaydownFollow(durationMs),
+      applyThumbCameraDrag: (dxPx: number, dyPx: number) => this.applyThumbCameraDrag(dxPx, dyPx),
+      releaseThumbCameraDrag: (velXPxPerSec?: number, velYPxPerSec?: number) =>
+        this.releaseThumbCameraDrag(velXPxPerSec, velYPxPerSec),
+      setSteadicamEnabled: (enabled: boolean) => this.setSteadicamEnabled(enabled),
     };
+    (this.directorApiCache as DirectorVisualApi & {
+      setTargetLockSeat?: (seatOrIndex: SeatCompass | number | null) => void;
+    }).setTargetLockSeat = (seatOrIndex: SeatCompass | number | null) =>
+      this.setTargetLockSeat(seatOrIndex);
     return this.directorApiCache;
   }
 
@@ -3037,6 +4015,58 @@ export class ParlorTableStage implements TableStage {
     this.updateDesiredCameraPose();
   }
 
+  /**
+   * Go Fish Portrait Opponent Target-Lock ("Ask Cam"):
+   * Smoothly swings the Broadcast Steadicam onto the locked opponent (by SeatCompass or rival index 0..N-1)
+   * and aims a subtle warm-brass accent focus glow onto their 3D seat. Pass null or 'south' to release.
+   */
+  public setTargetLockSeat(seatOrIndex: SeatCompass | number | null): void {
+    let resolved: SeatCompass | null = null;
+    if (seatOrIndex === null || seatOrIndex === 'south') {
+      resolved = null;
+    } else if (typeof seatOrIndex === 'number') {
+      const rivals = this.lastVisualState?.rivals ?? [];
+      if (seatOrIndex >= 0 && seatOrIndex < rivals.length) {
+        resolved = this.resolveRivalCompass(rivals[seatOrIndex], seatOrIndex, rivals.length);
+      } else if (seatOrIndex === 0) {
+        resolved = rivals.length <= 1 ? 'north' : 'west';
+      } else if (seatOrIndex === 1) {
+        resolved = rivals.length === 2 ? 'east' : 'north';
+      } else if (seatOrIndex === 2) {
+        resolved = 'east';
+      }
+    } else {
+      const rivals = this.lastVisualState?.rivals ?? [];
+      if (rivals.length > 0) {
+        const hasRequestedSeat = rivals.some(
+          (r, i) => this.resolveRivalCompass(r, i, rivals.length) === seatOrIndex,
+        );
+        resolved = hasRequestedSeat
+          ? seatOrIndex
+          : this.resolveRivalCompass(rivals[0], 0, rivals.length);
+      } else {
+        resolved = seatOrIndex;
+      }
+    }
+    if (this.targetLockSeat === resolved) return;
+    this.targetLockSeat = resolved;
+    this.orbitYawRad = 0;
+    this.orbitPitchRad = 0;
+    this.cameraZoomFactor = 1.0;
+    this.manualOrbitHoldUntilMs = 0;
+    // Release any lingering cold-open / establishing Director shot so Go Fish Ask-Cam locks immediately!
+    if (resolved && this.directorShot.isDirectorOwned && !this.tableCamActive) {
+      this.directorShot.isDirectorOwned = false;
+      this.directorShot.activePreset = null;
+      this.directorShot.focusSeatOrId = null;
+    }
+    if (resolved && this.partnerManager) {
+      this.partnerManager.setDirectorGazeTarget(resolved, 'player');
+    }
+    this.updateDesiredCameraPose();
+    this.syncDirectorSeatIsolation();
+  }
+
   public getCameraFocusState(): CameraFocusState {
     return {
       activeFocusSeat: this.activeFocusSeat,
@@ -3056,8 +4086,8 @@ export class ParlorTableStage implements TableStage {
       this.resetCameraOrbitAndZoom();
       return this.cameraMode;
     }
-    const order: CameraMode[] = ['eye_level', 'seated', 'topdown'];
-    const next = order[(order.indexOf(this.cameraMode) + 1) % order.length];
+    // Unmistakable 2-Mode Camera Separation: Broadcast Home Rail ('eye_level') <-> Overhead >= 62 deg ('topdown')!
+    const next: CameraMode = this.cameraMode === 'topdown' ? 'eye_level' : 'topdown';
     this.setCameraMode(next);
     return next;
   }
@@ -3093,6 +4123,8 @@ export class ParlorTableStage implements TableStage {
       this.worldController?.setTableLayoutMode('classic_4');
       this.lastVisualState = null;
       this.manualFocusSeat = null;
+      this.targetLockSeat = null;
+      this.currentAskSpotBlend = 0;
       this.activeFocusSeat = 'south';
       this.effectiveFocusYawRad = 0;
       this.lastTurnIdentityKey = '';
@@ -3113,6 +4145,7 @@ export class ParlorTableStage implements TableStage {
       this.cardPool?.setForegroundHandDipPx(0);
       this.cardPool?.setPileSplayInspect(null);
       this.cardPool?.setXRayTableSnapshot(null);
+      this.cardPool?.resetTransientAnimations();
       this.userHandVisible = true;
       this.releaseDirectorCamera(0);
       this.resetAtmosphereMood();
@@ -3134,6 +4167,7 @@ export class ParlorTableStage implements TableStage {
     if (this.renderer) {
       this.governor.applyToRenderer(this.renderer, this.keyDirLight, this.scene);
       this.worldController.setParticleScale(s.particleScale);
+      this.cinemaPost?.setQualityTier(this.governor.getEffectiveTier());
     }
   }
 
@@ -3184,20 +4218,7 @@ export class ParlorTableStage implements TableStage {
     this.hideRetiredDiegeticTableProps(this.shouldHidePondPebble());
     this.updateDesiredCameraPose();
     if (this.camera && this.container) {
-      this.currentBaseCamPos.copy(this.desiredBaseCamPos);
-      this.currentBaseCamTarget.copy(this.desiredBaseCamTarget);
-      this.currentFocusTargetOffset.copy(this.desiredFocusTargetOffset);
-      this.currentTotalYawRad = this.desiredTotalYawRad;
-      this.currentOrbitPitchRad = this.desiredOrbitPitchRad;
-      this.currentZoomFactor = this.desiredZoomFactor;
-      this.currentCamPos.copy(this.desiredCamPose.position);
-      this.currentCamTarget.copy(this.desiredCamPose.target);
-      this.currentCamFov = this.desiredCamPose.fov;
-      this.camera.fov = this.currentCamFov;
-      this.camera.position.copy(this.currentCamPos);
-      this.camera.lookAt(this.currentCamTarget);
-      this.camera.updateProjectionMatrix();
-      this.camera.updateMatrixWorld(true);
+      this.snapCurrentCameraToDesired();
     }
     if (this.isLobbyView) {
       this.syncLobbyPreviewCards();
@@ -3386,9 +4407,12 @@ export class ParlorTableStage implements TableStage {
       out.push({ kind, id, x: Math.round(x), y: Math.round(y) });
     };
 
+    for (const target of this.cardPool.getProjectedRivalBlindSlotTargets(this.camera, rect)) {
+      out.push(target);
+    }
     for (const obj of this.cardPool.getRaycastProxies()) {
       const cp = obj.userData.cardHitProxy as CardHitProxy | undefined;
-      if (cp) projectObj(obj, cp.kind, cp.key);
+      if (cp && cp.kind !== 'rival_blind_slot') projectObj(obj, cp.kind, cp.key);
     }
     for (const obj of this.worldController.getControlRaycastProxies()) {
       const dc = obj.userData.diegeticControlHit as DiegeticControlHit | undefined;
@@ -3422,123 +4446,238 @@ export class ParlorTableStage implements TableStage {
         (this.directorShot.activePreset === 'table_cam' ||
           this.directorShot.activePreset === 'showdown_overhead'));
     const boundsList = this.partnerManager.getPartnerHeadWorldBounds(isOverheadView);
-    const out: SeatScreenProjection[] = [];
     const proj = new THREE.Vector3();
     const viewPos = new THREE.Vector3();
 
-    for (const hb of boundsList) {
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
+    const isNarrowPortrait = rect.width < 520 && rect.height > rect.width;
+    const isShortLandscapeViewport = rect.height < 500 && rect.width > rect.height;
+    const isDesktopViewport = rect.width >= 900 && rect.height >= 540;
+    const isDollyShot =
+      this.directorShot.isDirectorOwned &&
+      (this.directorShot.activePreset === 'eyes_over_cards' ||
+        this.directorShot.activePreset === 'whip_pan_chain' ||
+        this.directorShot.activePreset === 'close_up_rival');
+    const isWideEstablishing =
+      this.directorShot.isDirectorOwned &&
+      (this.directorShot.activePreset === 'establishing' ||
+        this.directorShot.activePreset === 'cold_open');
+
+    // Pass 1: Project true un-eroded 3D head corners -> safeHeadRect (0px erosion — NEVER shrunk or faked!)
+    const rawEntries = boundsList.map((hb) => {
+      let rawMinX = Infinity;
+      let rawMaxX = -Infinity;
+      let rawMinY = Infinity;
+      let rawMaxY = -Infinity;
       for (const corner of hb.corners) {
         proj.copy(corner).project(this.camera);
         if (proj.z > 1) continue;
         const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
         const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
-        if (sx < minX) minX = sx;
-        if (sx > maxX) maxX = sx;
-        if (sy < minY) minY = sy;
-        if (sy > maxY) maxY = sy;
+        if (sx < rawMinX) rawMinX = sx;
+        if (sx > rawMaxX) rawMaxX = sx;
+        if (sy < rawMinY) rawMinY = sy;
+        if (sy > rawMaxY) rawMaxY = sy;
       }
-      if (!Number.isFinite(minX)) {
+      if (!Number.isFinite(rawMinX)) {
         proj.copy(hb.center).project(this.camera);
         const cx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
         const cy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
-        minX = cx - 24;
-        maxX = cx + 24;
-        minY = cy - 24;
-        maxY = cy + 24;
+        rawMinX = cx - 24;
+        rawMaxX = cx + 24;
+        rawMinY = cy - 24;
+        rawMaxY = cy + 24;
       }
       viewPos.copy(hb.center).applyMatrix4(this.camera.matrixWorldInverse);
       proj.copy(hb.center).project(this.camera);
       const isBehindCam = viewPos.z >= -0.05 || proj.z > 1;
       const rawNdcX = isBehindCam ? (viewPos.x >= 0 ? 2.0 : -2.0) : proj.x;
       const rawAnchorX = rect.left + (rawNdcX * 0.5 + 0.5) * rect.width;
-      let anchorX = rawAnchorX;
-      const anchorY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+      const rawAnchorY = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+      const safeHeadRect: SafeHeadRect = {
+        left: rawMinX,
+        top: rawMinY,
+        right: rawMaxX,
+        bottom: rawMaxY,
+        minX: rawMinX,
+        maxX: rawMaxX,
+        minY: rawMinY,
+        maxY: rawMaxY,
+      };
+      return {
+        hb,
+        rawMinX,
+        rawMaxX,
+        rawMinY,
+        rawMaxY,
+        isBehindCam,
+        rawNdcX,
+        rawAnchorX,
+        rawAnchorY,
+        safeHeadRect,
+      };
+    });
 
-      const isNarrowPortrait = rect.width < 520 && rect.height > rect.width;
-      const isShortLandscapeViewport = rect.height < 500 && rect.width > rect.height;
-      const isDesktopViewport = rect.width >= 900 && rect.height >= 540;
-      const isDollyShot =
-        this.directorShot.isDirectorOwned &&
-        (this.directorShot.activePreset === 'eyes_over_cards' ||
-          this.directorShot.activePreset === 'whip_pan_chain' ||
-          this.directorShot.activePreset === 'close_up_rival');
-      const isWideEstablishing =
-        this.directorShot.isDirectorOwned &&
-        (this.directorShot.activePreset === 'establishing' ||
-          this.directorShot.activePreset === 'cold_open');
-      if (isNarrowPortrait) {
-        const northFloorY = isWideEstablishing
-          ? rect.top + Math.round(Math.min(162, rect.height * 0.195))
-          : rect.top + 114;
-        const sideBandY = rect.top + Math.round(Math.min(126, rect.height * 0.155));
-        if (hb.compass === 'north') {
-          // Sit North nameplate cleanly right ABOVE ears/crown (`minY >= 114px` so `idealY = minY - 48 >= 66px`, clearing top bar & never kicking below chin!)
-          const headSpanY = Math.max(0, maxY - minY);
-          minY = isWideEstablishing
-            ? Math.max(northFloorY, Math.min(anchorY - 10, minY + headSpanY * 0.16))
-            : Math.max(northFloorY, Math.min(minY, rect.top + 122));
-          minX = rect.left + rect.width * 0.31;
-          maxX = rect.left + rect.width * 0.69;
-        } else {
-          // Anchor West/East nameplates symmetrically right below top chrome & strictly above North's nameplate band
-          // so ParlorTableChrome NEVER kicks Glimmer (A02) or Hank (A08) down onto the tabletop/lap!
-          minY = Math.max(sideBandY - 8, Math.min(minY - 10, sideBandY));
-          if (hb.compass === 'west') {
-            anchorX = Math.max(rect.left + 14, Math.min(anchorX, rect.left + rect.width * 0.14));
-            minX = Math.max(rect.left + 8, Math.min(minX, rect.left + rect.width * 0.06));
-            maxX = Math.min(rect.left + rect.width * 0.30, Math.max(maxX, anchorX + 24));
-          } else if (hb.compass === 'east') {
-            // Keep East nameplate far clear of North's ears/tail feather while staying cleanly inside right margin!
-            anchorX = Math.min(
-              rect.right - 14,
-              Math.max(anchorX, rect.left + rect.width * 0.865) + 3,
-            );
-            minX = Math.max(rect.left + rect.width * 0.70, minX + 3);
-            maxX = Math.min(rect.right - 8, Math.max(maxX, anchorX));
-          }
+    const solveSafeNameplateAnchor = (
+      entryIdx: number,
+      compass: SeatCompass,
+      ownHead: SafeHeadRect,
+    ): SafeNameplateAnchor => {
+      const margin = 10; // >= 8px strict clearance outside safeHeadRect
+      const plateHalfW = isShortLandscapeViewport ? 48 : 54;
+      const plateHalfH = 13;
+      const topSafeY =
+        rect.top +
+        (isDesktopViewport
+          ? 14
+          : isShortLandscapeViewport
+            ? 14
+            : 52);
+      const botSafeY = rect.bottom - (isShortLandscapeViewport ? 36 : 72);
+      const cx = (ownHead.left + ownHead.right) * 0.5;
+      const cy = (ownHead.top + ownHead.bottom) * 0.5;
+
+      const buildCandidate = (side: SafeNameplateAnchor['side']): SafeNameplateAnchor => {
+        const prefer: SafeNameplateAnchor['prefer'] =
+          side === 'top' ? 'above' : side === 'bottom' ? 'below' : side;
+        if (side === 'top') {
+          return {
+            x: THREE.MathUtils.clamp(cx, rect.left + plateHalfW + 8, rect.right - plateHalfW - 8),
+            y: ownHead.top - margin - plateHalfH,
+            side,
+            prefer,
+          };
         }
-      } else if (isShortLandscapeViewport) {
-        // Short Mobile Landscape (844x390):
-        // - North centers cleanly in the top sky row above Gus.
-        // - West & East park cleanly in the open outer sky flanks (y = 52..88px, strictly below You/Parlor y<=46px,
-        //   clear of Cleo/Glimmer faces & beaks, and 75px above the mid-right Table-Cam button!)
-        if (hb.compass === 'west') {
-          anchorX = isDollyShot ? Math.max(rect.left + 16, Math.min(rawAnchorX, rect.left + 180)) : rect.left + 96;
-          minX = rect.left + 12;
-          maxX = rect.left + 180;
-          minY = rect.top + 100;
-          maxY = rect.top + 140;
-        } else if (hb.compass === 'east') {
-          anchorX = isDollyShot ? Math.min(rect.right - 16, Math.max(rawAnchorX, rect.right - 180)) : rect.right - 92;
-          minX = rect.right - 176;
-          maxX = rect.right - 12;
-          minY = rect.top + 100;
-          maxY = rect.top + 140;
+        if (side === 'bottom') {
+          return {
+            x: THREE.MathUtils.clamp(cx, rect.left + plateHalfW + 8, rect.right - plateHalfW - 8),
+            y: ownHead.bottom + margin + plateHalfH,
+            side,
+            prefer,
+          };
         }
-      } else if (isDesktopViewport) {
-        // Desktop 1280x800 centered nameplate anchoring:
-        // - Keep West (Hector/Hank), North (Hank/Hector) & East (Beau) squarely centered over the TRUE visual center
-        //   of their own heads (zero stale +-54px sconce shove over the pond water!).
-        // - Floor West minY at rect.top + 92 so West seats cleanly below the top-left `You` pill directly over Hector's head!
-        if (hb.compass === 'north') {
-          anchorX = rawAnchorX;
-          minY = Math.max(rect.top + 54, minY - 10);
-        } else if (hb.compass === 'west') {
-          anchorX = rawAnchorX;
-          minY = Math.max(rect.top + 92, minY - 4);
-        } else {
-          anchorX = rawAnchorX;
-          minY = Math.max(rect.top + 56, minY - 10);
+        if (side === 'left') {
+          return {
+            x: ownHead.left - margin - plateHalfW,
+            y: THREE.MathUtils.clamp(cy, topSafeY + plateHalfH, botSafeY - plateHalfH),
+            side,
+            prefer,
+          };
+        }
+        return {
+          x: ownHead.right + margin + plateHalfW,
+          y: THREE.MathUtils.clamp(cy, topSafeY + plateHalfH, botSafeY - plateHalfH),
+          side,
+          prefer,
+        };
+      };
+
+      const preferredOrder: Array<SafeNameplateAnchor['side']> = isDesktopViewport
+        ? compass === 'west'
+          ? ['top', 'left', 'right']
+          : compass === 'east'
+            ? ['top', 'right', 'left']
+            : ['top', 'left', 'right']
+        : isShortLandscapeViewport
+          ? compass === 'west'
+            ? ['top', 'left', 'right']
+            : compass === 'east'
+              ? ['top', 'right', 'left']
+              : ['top', 'left', 'right']
+          : compass === 'west'
+            ? ['top', 'left', 'bottom', 'right']
+            : compass === 'east'
+              ? ['top', 'right', 'bottom', 'left']
+              : ['top', 'right', 'left', 'bottom'];
+
+      const overlapAreaAgainstHeads = (cand: SafeNameplateAnchor): number => {
+        const l = cand.x - plateHalfW;
+        const r = cand.x + plateHalfW;
+        const t = cand.y - plateHalfH;
+        const b = cand.y + plateHalfH;
+        let area = 0;
+        for (let j = 0; j < rawEntries.length; j += 1) {
+          const h = rawEntries[j].safeHeadRect;
+          const pad = j === entryIdx ? 8 : 8;
+          const ox = Math.max(0, Math.min(r, h.right + pad) - Math.max(l, h.left - pad));
+          const oy = Math.max(0, Math.min(b, h.bottom + pad) - Math.max(t, h.top - pad));
+          area += ox * oy;
+        }
+        return area;
+      };
+
+      const midScreenX = rect.left + rect.width * 0.5;
+      let bestCand = buildCandidate(preferredOrder[0]);
+      let bestScore = Infinity;
+      for (const side of preferredOrder) {
+        const cand = buildCandidate(side);
+        const headOverlap = overlapAreaAgainstHeads(cand);
+        const outLeft = Math.max(0, rect.left + 8 - (cand.x - plateHalfW));
+        const outRight = Math.max(0, cand.x + plateHalfW - (rect.right - 8));
+        const outTop = Math.max(0, topSafeY - (cand.y - plateHalfH));
+        const outBot = Math.max(0, cand.y + plateHalfH - botSafeY);
+        const clipPenalty = (outLeft + outRight + outTop + outBot) * 40;
+        // Strict side-hemisphere invariant: West nameplate NEVER crosses into East half & East NEVER crosses into West half!
+        const crossHalfPenalty =
+          (compass === 'west' && cand.x > midScreenX - 24) ||
+          (compass === 'east' && cand.x < midScreenX + 24)
+            ? 50000
+            : 0;
+        const score = headOverlap * 10 + clipPenalty + crossHalfPenalty;
+        if (score === 0) {
+          return cand;
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          bestCand = cand;
         }
       }
+      return bestCand;
+    };
 
-      // Clean overhead Table-Cam & Showdown-Overhead label anchoring:
-      // Park North's non-colliding head anchor right along the top table rim line (~0.145*H on Portrait) so ParlorTableChrome
-      // places Hank cleanly ABOVE melds, stock, discard & rim stacks (y <= 0.14*H) and NEVER kicks it down onto the center felt!
+    const out: SeatScreenProjection[] = [];
+    for (let idx = 0; idx < rawEntries.length; idx += 1) {
+      const entry = rawEntries[idx];
+      const { hb, isBehindCam, rawNdcX, rawAnchorX, rawAnchorY, safeHeadRect } = entry;
+      let minX = entry.rawMinX;
+      let maxX = entry.rawMaxX;
+      let minY = entry.rawMinY;
+      let maxY = entry.rawMaxY;
+      let anchorX = rawAnchorX;
+      const anchorY = rawAnchorY;
+      const safeNameplateAnchor = solveSafeNameplateAnchor(idx, hb.compass, safeHeadRect);
+
+      if (isNarrowPortrait) {
+        if (isWideEstablishing) {
+          // Preserve wide-establishing Portrait 3-seat separation while keeping safeHeadRect 100% un-eroded!
+          const northFloorY = rect.top + Math.round(Math.min(162, rect.height * 0.195));
+          const sideBandY = rect.top + Math.round(Math.min(126, rect.height * 0.155));
+          if (hb.compass === 'north') {
+            const headSpanY = Math.max(0, maxY - minY);
+            minY = Math.max(northFloorY, Math.min(anchorY - 10, minY + headSpanY * 0.16));
+            minX = rect.left + rect.width * 0.31;
+            maxX = rect.left + rect.width * 0.69;
+          } else {
+            minY = Math.max(sideBandY - 8, Math.min(minY - 10, sideBandY));
+            if (hb.compass === 'west') {
+              anchorX = Math.max(rect.left + 14, Math.min(anchorX, rect.left + rect.width * 0.14));
+              minX = Math.max(rect.left + 8, Math.min(minX, rect.left + rect.width * 0.06));
+              maxX = Math.min(rect.left + rect.width * 0.30, Math.max(maxX, anchorX + 24));
+            } else if (hb.compass === 'east') {
+              anchorX = Math.min(
+                rect.right - 14,
+                Math.max(anchorX, rect.left + rect.width * 0.865) + 3,
+              );
+              minX = Math.max(rect.left + rect.width * 0.70, minX + 3);
+              maxX = Math.min(rect.right - 8, Math.max(maxX, anchorX));
+            }
+          }
+        }
+      } else if (isDesktopViewport) {
+        // Desktop 1280x800+: keep honest projected bounds & true head center without shifting onto faces
+        anchorX = rawAnchorX;
+      }
+      // NOTE: Short Mobile Landscape (<500px) uses 100% honest projected 3D bounds & safeHeadRect (deleted fake hardcoded boxes!)
+
       if (isOverheadView) {
         if (hb.compass === 'north') {
           anchorX = rect.left + rect.width * 0.50;
@@ -3551,6 +4690,13 @@ export class ParlorTableStage implements TableStage {
             playerId: hb.playerId,
             compass: hb.compass,
             headBounds: { minX, maxX, minY, maxY },
+            safeHeadRect,
+            safeNameplateAnchor: {
+              x: anchorX,
+              y: Math.max(rect.top + 20, rimLineY - 22),
+              side: 'top',
+              prefer: 'above',
+            },
             anchorX,
             anchorY: Math.max(rect.top + 14, rimLineY - 24),
             isOffscreenLeft: false,
@@ -3563,6 +4709,8 @@ export class ParlorTableStage implements TableStage {
             playerId: hb.playerId,
             compass: hb.compass,
             headBounds: { minX, maxX, minY, maxY },
+            safeHeadRect,
+            safeNameplateAnchor,
             anchorX: hb.compass === 'west' ? rect.left - 80 : rect.right + 80,
             anchorY,
             isOffscreenLeft: hb.compass === 'west',
@@ -3570,8 +4718,7 @@ export class ParlorTableStage implements TableStage {
           });
           continue;
         }
-        const sideAnchorX =
-          hb.compass === 'west' ? rect.left + 86 : rect.right - 86;
+        const sideAnchorX = hb.compass === 'west' ? rect.left + 86 : rect.right - 86;
         const sideTopY = rect.top + Math.round(rect.height * 0.44);
         out.push({
           playerId: hb.playerId,
@@ -3582,6 +4729,12 @@ export class ParlorTableStage implements TableStage {
             minY: sideTopY,
             maxY: sideTopY + 28,
           },
+          safeHeadRect,
+          safeNameplateAnchor: {
+            x: sideAnchorX,
+            y: sideTopY + 14,
+            side: hb.compass === 'west' ? 'left' : 'right',
+          },
           anchorX: sideAnchorX,
           anchorY: sideTopY + 14,
           isOffscreenLeft: false,
@@ -3590,9 +4743,6 @@ export class ParlorTableStage implements TableStage {
         continue;
       }
 
-      // Distinguish side rivals legitimately parked near the frame edge from rivals genuinely panned off-screen
-      // by lateral dollies (eyes_over_cards / whip_pan_chain / close_up_rival) — pinning off-screen side rivals to the
-      // outer screen edge so they NEVER drift inward over North's face or ear!
       const isWhipPan =
         this.directorShot.isDirectorOwned && this.directorShot.activePreset === 'whip_pan_chain';
       const portraitOffPad = isWhipPan ? -12 : 36;
@@ -3620,6 +4770,8 @@ export class ParlorTableStage implements TableStage {
         playerId: hb.playerId,
         compass: hb.compass,
         headBounds: { minX, maxX, minY, maxY },
+        safeHeadRect,
+        safeNameplateAnchor,
         anchorX,
         anchorY,
         isOffscreenLeft,
@@ -3652,10 +4804,10 @@ export class ParlorTableStage implements TableStage {
       return this.resolveRivalCompass(state.rivals[blindDonorIdx], blindDonorIdx, total);
     }
 
-    // 2. Active Go Fish selected target (on Portrait when targetable)
-    if (isPortrait && state.gameId === 'go_fish') {
+    // 2. Active Go Fish selected target (on Portrait when targetable OR during human turn Ask Cam!)
+    if (isPortrait && state.gameId === 'go_fish' && !this.tableCamActive) {
       const targetIdx = state.rivals.findIndex(
-        (r) => Boolean(r.isSelectedTarget && r.isTargetable),
+        (r) => Boolean(r.isSelectedTarget && (r.isTargetable || state.isHumanTurn)),
       );
       if (targetIdx >= 0) {
         return this.resolveRivalCompass(state.rivals[targetIdx], targetIdx, total);
@@ -3720,7 +4872,7 @@ export class ParlorTableStage implements TableStage {
       : this.directorShot.isDirectorOwned &&
           (this.directorShot.activePreset === 'seated' ||
             this.directorShot.activePreset === 'close_up_rival' ||
-            this.directorShot.activePreset === 'dramatic_low')
+            (!isPortrait && this.directorShot.activePreset === 'dramatic_low'))
         ? 'seated'
         : this.cameraMode;
     const basePose = solveCameraPose(
@@ -3735,6 +4887,36 @@ export class ParlorTableStage implements TableStage {
       this.activePokerBlackjackMode,
       this.lastVisualState?.rivals.length ?? 0,
     );
+
+    // BUG-015 & PM #2: Classic War is a 1v1 tabletop battle with ZERO 13-card player hand fan & ZERO West/East rivals!
+    // Tighten BOTH Portrait (390x844) & Mobile Landscape (844x390) Classic War framing ~28-32% closer so the table,
+    // all 4 War piles, South-vs-North clash & rival fill ~90%+ of screen height/width with ZERO 25% legs/55% carpet waste!
+    if (
+      !this.isLobbyView &&
+      this.lastVisualState?.gameId === 'classic_war' &&
+      effectiveCamMode === 'eye_level' &&
+      !this.tableCamActive &&
+      !this.directorShot.isDirectorOwned
+    ) {
+      const isMobLandWar = !isPortrait && w > h && h <= 500;
+      if (isPortrait) {
+        // Trig-certified Portrait Classic War Hero: Gus + HUD clear at top (8.5%), front wood rail at y=95% (ZERO pedestal legs!)
+        basePose.fov = 46;
+        basePose.position.set(-0.045, 0.78, 1.06);
+        basePose.target.set(0.01, 0.155, -0.16);
+        basePose.viewOffsetPx = 0;
+      } else if (isMobLandWar) {
+        basePose.fov = 38;
+        basePose.position.set(-0.05, 0.68, 0.94);
+        basePose.target.set(0.01, 0.105, -0.14);
+        basePose.viewOffsetPx = 0;
+      } else {
+        basePose.fov = 38;
+        basePose.position.set(-0.07, 0.76, 1.08);
+        basePose.target.set(0.015, 0.095, -0.12);
+        basePose.viewOffsetPx = 6;
+      }
+    }
 
     if (
       this.isLobbyView &&
@@ -3762,8 +4944,14 @@ export class ParlorTableStage implements TableStage {
     const focusSeat: SeatCompass =
       this.isLobbyView || this.tableLayoutMode === 'poker_6max'
         ? 'south'
-        : this.manualFocusSeat ?? this.resolveAutoFocusSeat(this.lastVisualState, isPortrait);
+        : this.targetLockSeat ??
+          this.manualFocusSeat ??
+          this.resolveAutoFocusSeat(this.lastVisualState, isPortrait);
+    const prevFocusSeat = this.activeFocusSeat;
     this.activeFocusSeat = focusSeat;
+    if (prevFocusSeat !== focusSeat) {
+      this.syncDirectorSeatIsolation();
+    }
     const focusOffset = getDynamicFocusOffset(focusSeat, isPortrait);
     let totalYawRad = focusOffset.yawRad + this.orbitYawRad;
     let totalPitchRad = this.orbitPitchRad;
@@ -3778,10 +4966,16 @@ export class ParlorTableStage implements TableStage {
     const activePreset = this.directorShot.isDirectorOwned ? this.directorShot.activePreset : null;
     const isV2DirectPreset =
       activePreset === 'eyes_over_cards' ||
+      activePreset === 'close_up_rival' ||
       activePreset === 'table_cam' ||
       activePreset === 'macro_felt' ||
       activePreset === 'whip_pan_chain' ||
-      activePreset === 'cold_open';
+      activePreset === 'cold_open' ||
+      activePreset === 'rail_left' ||
+      activePreset === 'rail_right' ||
+      activePreset === 'table_showcase_overhead' ||
+      activePreset === 'cross_table_cam' ||
+      activePreset === 'classic_seated';
     const isCompletedHandShowdown = Boolean(
       this.lastVisualState &&
         (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
@@ -3789,31 +4983,53 @@ export class ParlorTableStage implements TableStage {
     let effectiveViewOffsetPx =
       isCloseUpRival || isShowdownOverhead ? 0 : basePose.viewOffsetPx;
 
-    // Portrait Active Side-Rival TV Close-Up (auto-focus Old Maid blind-donor pluck, Go Fish target, or West/East CPU turn!)
+    // Portrait Active Rival Broadcast Swing & Go Fish Ask-Cam Target Lock:
+    // Confident, unmistakable TV camera framing on West/East (and North Ask-Cam push-in) while keeping FOV locked at 46 deg
+    // so the player's foreground hand NEVER swims or rescales during broadcast Steadicam swings!
+    const isPortraitGoFishAskLock = Boolean(
+      isPortrait &&
+        this.cameraMode === 'eye_level' &&
+        !this.tableCamActive &&
+        !this.directorShot.isDirectorOwned &&
+        (this.targetLockSeat !== null ||
+          (this.lastVisualState?.gameId === 'go_fish' &&
+            this.lastVisualState.isHumanTurn &&
+            this.lastVisualState.rivals.some((r) => Boolean(r.isSelectedTarget)))),
+    );
     if (
       !this.directorShot.isDirectorOwned &&
       !this.manualFocusSeat &&
       isPortrait &&
       this.cameraMode === 'eye_level' &&
-      (focusSeat === 'west' || focusSeat === 'east')
+      (focusSeat === 'west' || focusSeat === 'east' || (focusSeat === 'north' && isPortraitGoFishAskLock))
     ) {
-      const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
-      const sideAnchor = anchors.find((a) => a.compass === focusSeat) ?? null;
-      const sideOptics = solveDirectorPresetOptics({
-        preset: 'eyes_over_cards',
-        width: w,
-        height: h,
-        worldId: this.activeWorldId,
-        focusSeatOrId: focusSeat,
-        matchedAnchor: sideAnchor,
-        basePose,
-      });
-      basePose.position.copy(sideOptics.position);
-      basePose.target.copy(sideOptics.target);
-      targetOffsetVec.set(0, 0, 0);
-      totalYawRad = this.orbitYawRad;
-      effFov = sideOptics.fov;
-      effectiveViewOffsetPx = sideOptics.viewOffsetPx;
+      if (focusSeat === 'north') {
+        basePose.position.set(0.09, 0.78, 1.16);
+        basePose.target.set(0, 0.22, -0.26);
+        targetOffsetVec.set(0, 0, 0);
+        totalYawRad = this.orbitYawRad;
+        effFov = 45;
+        effectiveViewOffsetPx = 0;
+      } else {
+        const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
+        const sideAnchor = anchors.find((a) => a.compass === focusSeat) ?? null;
+        const sideOptics = solveDirectorPresetOptics({
+          preset: 'eyes_over_cards',
+          width: w,
+          height: h,
+          worldId: this.activeWorldId,
+          focusSeatOrId: focusSeat,
+          matchedAnchor: sideAnchor,
+          basePose,
+          preserveFeltContext: true,
+        });
+        basePose.position.copy(sideOptics.position);
+        basePose.target.copy(sideOptics.target);
+        targetOffsetVec.set(0, 0, 0);
+        totalYawRad = this.orbitYawRad;
+        effFov = sideOptics.fov;
+        effectiveViewOffsetPx = sideOptics.viewOffsetPx;
+      }
     }
 
     if (this.directorShot.isDirectorOwned && isV2DirectPreset && activePreset) {
@@ -3830,7 +5046,7 @@ export class ParlorTableStage implements TableStage {
               a.seat6Max === key ||
               a.seat6Max === normalizePokerSeatKey(key as PokerSeatKey),
           ) ?? null;
-      } else if (activePreset === 'eyes_over_cards' && anchors.length > 0) {
+      } else if ((activePreset === 'eyes_over_cards' || activePreset === 'close_up_rival') && anchors.length > 0) {
         matched = anchors.find((a) => a.compass === 'north') ?? anchors[0];
       }
 
@@ -3843,17 +5059,58 @@ export class ParlorTableStage implements TableStage {
         matchedAnchor: matched,
         requestedYawRad: this.directorHasCustomYaw ? this.directorShot.yawOffsetRad : undefined,
         basePose,
+        preserveFeltContext:
+          activePreset === 'eyes_over_cards' &&
+          (this.lastVisualState?.gameId === 'hearts' ||
+            this.lastVisualState?.gameId === 'go_fish' ||
+            this.lastVisualState?.gameId === 'old_maid' ||
+            this.lastVisualState?.gameId === 'crazy_eights' ||
+            this.lastVisualState?.gameId === 'gin_rummy' ||
+            this.lastVisualState?.gameId === 'classic_war'),
       });
 
-      if (activePreset === 'table_cam' && isPortrait && isCompletedHandShowdown) {
-        // Decoupled Portrait Completed-Hand Showdown / X-Ray overhead pose (never inherits active-play chair-crop target.z=0.30!):
-        // Frames ALL 10 North stacks + Stock/Discard + ALL 10 South stacks cleanly inside y = 135..410px strictly above
-        // the bottom Hand Showdown / X-Ray dock with ZERO top cropping!
-        basePose.position.set(0, 1.50, 0.50);
-        basePose.target.set(0, 0.0, 0.02);
+      if (activePreset === 'macro_felt' && this.lastVisualState?.gameId === 'classic_war') {
+        // Producer Zero-Whiplash Classic War Push-In: tight, commanding framing with ZERO carpet/table-leg waste!
+        if (isPortrait) {
+          basePose.position.set(-0.05, 0.78, 0.90);
+          basePose.target.set(0.01, 0.065, -0.08);
+          targetOffsetVec.set(0, 0, 0);
+          effectiveViewOffsetPx = 0;
+          effFov = this.directorFovOverride ?? 42;
+        } else {
+          basePose.position.set(-0.06, 0.64, 0.88);
+          basePose.target.set(0.01, 0.085, -0.10);
+          targetOffsetVec.set(0, 0, 0);
+          effectiveViewOffsetPx = 0;
+          effFov = this.directorFovOverride ?? 36;
+        }
+      } else if (activePreset === 'table_cam' && isPortrait && this.lastVisualState?.gameId === 'classic_war') {
+        // BUG-016: Tight High-3/4 Classic War Top-Cam (~56.8 deg pitch < 58 deg fade): front wood rail sits at y=93.5%
+        // (KILLS 42% bottom carpet void!) while BOTH 3D paper-edged stacks, South-vs-North clash & North rival stay crisp & unclipped!
+        basePose.position.set(0, 1.06, 0.62);
+        basePose.target.set(0, 0.02, -0.06);
         targetOffsetVec.set(0, 0, 0);
-        effectiveViewOffsetPx = Math.round(h * 0.165);
-        effFov = this.directorFovOverride ?? 54;
+        effectiveViewOffsetPx = 0;
+        effFov = this.directorFovOverride ?? 44;
+      } else if (activePreset === 'table_cam' && isPortrait && isCompletedHandShowdown) {
+        if (this.lastVisualState?.gameId === 'gin_rummy') {
+          // Gin Rummy Knock Showdown Portrait: High-3/4 Broadcast Showdown angle (~44 deg pitch < 58 deg!)
+          // Keeps North rival (Hector) 100% visibly seated & reacting above BOTH players' fanned showdown melds!
+          basePose.position.set(0, 1.18, 1.08);
+          basePose.target.set(0, 0.02, -0.14);
+          targetOffsetVec.set(0, 0, 0);
+          effectiveViewOffsetPx = Math.round(h * 0.075);
+          effFov = this.directorFovOverride ?? 52;
+        } else {
+          // High-3/4 Completed-Hand Showdown Broadcast angle (~46.5 deg pitch < 58 deg!):
+          // Frames 100% of tabletop showdown cards/pairs/tricks cleanly above the bottom Showdown dock
+          // WHILE keeping seated rivals' win/bust reactions visible at the upper table rim (ZERO empty ghost chair!)
+          basePose.position.set(0, 1.24, 1.04);
+          basePose.target.set(0, 0.02, -0.12);
+          targetOffsetVec.set(0, 0, 0);
+          effectiveViewOffsetPx = Math.round(h * 0.085);
+          effFov = this.directorFovOverride ?? 53;
+        }
       } else {
         basePose.position.copy(optics.position);
         basePose.target.copy(optics.target);
@@ -3885,23 +5142,30 @@ export class ParlorTableStage implements TableStage {
         targetOffsetVec.set(0, 0, 0);
         effFov = this.directorFovOverride ?? 62;
         effectiveViewOffsetPx = 42;
-      } else if (isCloseUpRival) {
-        // Generous broadcast portrait framing so tall crests & ears (Beau, Camille, Hank, Shelldon, Bramwell)
-        // sit cleanly inside the 8%..88% vertical band with zero top-edge clipping!
-        totalZoom = Math.max(totalZoom, 0.78);
-        effFov = this.directorFovOverride ?? (isPortrait ? 56 : 45);
       } else if (isShowdownOverhead) {
         if (isPortrait) {
-          // Dedicated Portrait Showdown / X-Ray overhead boom (matched 1:1 with completed-hand table_cam):
-          // Frames ALL 10 North stacks + Stock/Discard + ALL 10 South stacks cleanly inside y = 135..410px
-          // strictly above the bottom Hand Showdown / X-Ray dock with ZERO top cropping!
-          basePose.position.set(0, 1.50, 0.50);
-          basePose.target.set(0, 0.0, 0.02);
-          targetOffsetVec.set(0, 0, 0);
-          totalPitchRad = 0;
-          totalZoom = 1.0;
-          effFov = this.directorFovOverride ?? 54;
-          effectiveViewOffsetPx = Math.round(h * 0.165);
+          if (this.lastVisualState?.gameId === 'gin_rummy') {
+            // Gin Rummy Knock Showdown Portrait: High-3/4 Broadcast Showdown angle (~44 deg pitch < 58 deg!)
+            // Keeps North rival (Hector) 100% visibly seated & reacting above BOTH players' fanned melds & deadwood!
+            basePose.position.set(0, 1.18, 1.08);
+            basePose.target.set(0, 0.02, -0.14);
+            targetOffsetVec.set(0, 0, 0);
+            totalPitchRad = 0;
+            totalZoom = 1.0;
+            effFov = this.directorFovOverride ?? 52;
+            effectiveViewOffsetPx = Math.round(h * 0.075);
+          } else {
+            // High-3/4 Completed-Hand Showdown Broadcast angle (~46.5 deg pitch < 58 deg!):
+            // Keeps seated rivals' win/bust reactions visible at the upper table rim (ZERO empty ghost chair!)
+            // while framing 100% of tabletop showdown cards cleanly above the bottom Showdown dock!
+            basePose.position.set(0, 1.24, 1.04);
+            basePose.target.set(0, 0.02, -0.12);
+            targetOffsetVec.set(0, 0, 0);
+            totalPitchRad = 0;
+            totalZoom = 1.0;
+            effFov = this.directorFovOverride ?? 53;
+            effectiveViewOffsetPx = Math.round(h * 0.085);
+          }
         } else {
           // Desktop/Landscape high-3/4 table angle (~42-46 deg pitch, centered at (0, 0.05, -0.12)):
           // keeps North rival's ENTIRE head, ears, crest & nameplate inside viewport with >= 28px headroom while showing full tabletop + riffle shuffle!
@@ -3932,30 +5196,13 @@ export class ParlorTableStage implements TableStage {
               a.seat6Max === key ||
               a.seat6Max === normalizePokerSeatKey(key as PokerSeatKey),
           ) ?? null;
-      } else if (isCloseUpRival && anchors.length > 0) {
-        matched = anchors.find((a) => a.compass === 'north') ?? anchors[0];
       }
       if (matched) {
-        if (isCloseUpRival) {
-          // Aim directly at rival face/head center (+0.17m raised target Y -> 0.28..0.36m across North/West/East seats!)
-          const faceTargetY = THREE.MathUtils.clamp(
-            (matched.eyeWorldPos[1] - 0.10) * 0.65 + 0.17,
-            0.28,
-            0.36,
-          );
-          targetOffsetVec.set(
-            matched.eyeWorldPos[0] * (isPortrait && matched.compass !== 'north' ? 0.92 : 0.85) -
-              basePose.target.x,
-            faceTargetY - basePose.target.y,
-            matched.eyeWorldPos[2] * 0.80 - basePose.target.z,
-          );
-        } else {
-          targetOffsetVec.set(
-            matched.eyeWorldPos[0] * 0.72 - basePose.target.x,
-            (matched.eyeWorldPos[1] - 0.10) * 0.65 - basePose.target.y,
-            matched.eyeWorldPos[2] * 0.62 - basePose.target.z,
-          );
-        }
+        targetOffsetVec.set(
+          matched.eyeWorldPos[0] * 0.72 - basePose.target.x,
+          (matched.eyeWorldPos[1] - 0.10) * 0.65 - basePose.target.y,
+          matched.eyeWorldPos[2] * 0.62 - basePose.target.z,
+        );
         if (Math.abs(this.directorShot.yawOffsetRad) < 0.01) {
           totalYawRad =
             matched.compass === 'west' ? 0.24 : matched.compass === 'east' ? -0.24 : 0.0;
@@ -3980,6 +5227,30 @@ export class ParlorTableStage implements TableStage {
       this.desiredOrbitPitchRad,
       this.desiredZoomFactor,
     );
+    if (this.thumbLeanOverhead01 > 0.005 && !this.tableCamActive) {
+      // Smoothly lean seated Broadcast camera up toward our certified 64 deg Overhead Table-Cam as the player's thumb pulls!
+      const overheadTargetPose = solveCameraPose(
+        this.layoutMode,
+        'topdown',
+        shouldFocus,
+        w,
+        h,
+        false,
+        this.tableLayoutMode,
+        hasSideRivals,
+        this.activePokerBlackjackMode,
+        this.lastVisualState?.rivals.length ?? 0,
+      );
+      const leanEase = THREE.MathUtils.smoothstep(this.thumbLeanOverhead01, 0, 1);
+      composed.position.lerp(overheadTargetPose.position, leanEase);
+      composed.target.lerp(overheadTargetPose.target, leanEase);
+      effFov = THREE.MathUtils.lerp(effFov, overheadTargetPose.fov, leanEase);
+      effectiveViewOffsetPx = THREE.MathUtils.lerp(
+        effectiveViewOffsetPx,
+        overheadTargetPose.viewOffsetPx,
+        leanEase,
+      );
+    }
     this.desiredCamPose = {
       fov: effFov,
       position: composed.position,
@@ -3988,10 +5259,8 @@ export class ParlorTableStage implements TableStage {
     };
 
     this.camera.aspect = w / h;
-    if (effectiveViewOffsetPx === 0) {
-      this.camera.clearViewOffset();
-    } else {
-      this.camera.setViewOffset(w, h, 0, effectiveViewOffsetPx, w, h);
+    if (w !== this.lastAppliedViewportW || h !== this.lastAppliedViewportH) {
+      this.applyCameraViewOffsetPx(this.currentViewOffsetPx, w, h);
     }
     this.camera.updateProjectionMatrix();
     this.camera.updateMatrixWorld();
@@ -4024,6 +5293,17 @@ export class ParlorTableStage implements TableStage {
       this.directorShot.activePreset = 'showdown_overhead';
     }
 
+    // 3. Refresh DPR & shadow/env settings BEFORE resize & snapCurrentCameraToDesired() so mobile NEVER locks at 1.25 DPR!
+    if (this.renderer) {
+      if (this.governor) {
+        this.governor.refreshViewportTier();
+        this.governor.applyToRenderer(this.renderer, this.keyDirLight, this.scene);
+      } else if (typeof this.renderer.setPixelRatio === 'function') {
+        const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+        this.renderer.setPixelRatio(Math.max(1.0, Math.min(rawDpr, 2.0)));
+      }
+    }
+
     const w = Math.max(320, this.container.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
     const h = Math.max(240, this.container.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
     const isPortrait = w / h < 0.85;
@@ -4036,7 +5316,7 @@ export class ParlorTableStage implements TableStage {
     this.lastProjectedRefScreen = [];
     this.syncStageVisibility();
 
-    // 3. Snap-recompute CameraPose + overhead pitch feather immediately within 1 frame (0ms stale offset) while preserving CardAtlasComposer slots!
+    // 4. Snap-recompute CameraPose + overhead pitch feather immediately within 1 frame (0ms stale offset) while preserving CardAtlasComposer slots!
     this.tableCamActive = preservedTableCamActive;
     this.tableCamLocked = preservedTableCamLocked;
     this.snapCurrentCameraToDesired();
@@ -4220,6 +5500,20 @@ export class ParlorTableStage implements TableStage {
     }
 
     const handHit = this.findHandCardFromScreenPoint(e.clientX, e.clientY);
+
+    // Instant 1-frame smooth yield back to Broadcast Home Rail when player touches their hand during a passive
+    // rival pan/whip-pan (never interrupting Go Fish Ask-Cam target lock or locked Table-Cam!).
+    if (
+      handHit &&
+      this.directorShot.isDirectorOwned &&
+      !this.tableCamLocked &&
+      this.targetLockSeat === null &&
+      (this.directorShot.activePreset === 'eyes_over_cards' ||
+        this.directorShot.activePreset === 'whip_pan_chain' ||
+        this.directorShot.activePreset === 'close_up_rival')
+    ) {
+      this.releaseDirectorCamera(260);
+    }
 
     if (handHit) {
       const wasAlreadyStaged =
@@ -4432,6 +5726,8 @@ export class ParlorTableStage implements TableStage {
           g.mode = 'camera_orbit';
           g.orbitStartYaw = this.orbitYawRad;
           g.orbitStartPitch = this.orbitPitchRad;
+          g.orbitLastX = e.clientX;
+          g.orbitLastY = e.clientY;
           this.renderer.domElement.style.cursor = 'grabbing';
         } else {
           return;
@@ -4442,28 +5738,13 @@ export class ParlorTableStage implements TableStage {
     }
 
     if (g.mode === 'camera_orbit') {
-      if (this.tableCamActive && this.tableCamLocked) {
-        return;
-      }
-      if (this.directorShot.isDirectorOwned) {
-        if (this.tableCamActive) {
-          this.tableCamActive = false;
-          this.tableCamLocked = false;
-          this.setFeltTacticalBloom(false);
-          this.syncForegroundHandDip();
-        }
-        this.directorShot.isDirectorOwned = false;
-        this.directorShot.activePreset = null;
-        this.directorShot.holdUntilMs = 0;
-        this.directorFovOverride = null;
-        this.syncDirectorHumanHandVisibility();
-      }
-      const vw = Math.max(360, this.container.clientWidth || window.innerWidth);
-      const vh = Math.max(260, this.container.clientHeight || window.innerHeight);
-      const nextYaw = (g.orbitStartYaw ?? 0) - (dx / vw) * 1.35;
-      const nextPitch = (g.orbitStartPitch ?? 0) + (dy / vh) * 0.85;
-      this.manualOrbitHoldUntilMs = performance.now() + 3000;
-      this.setCameraOrbitAndZoom(nextYaw, nextPitch);
+      const stepDx = e.clientX - (g.orbitLastX ?? g.startX);
+      const stepDy = e.clientY - (g.orbitLastY ?? g.startY);
+      g.orbitLastX = e.clientX;
+      g.orbitLastY = e.clientY;
+      const instVx = stepDx / dtMoveSec;
+      g.vxPxPerSec = g.vxPxPerSec !== undefined ? g.vxPxPerSec * 0.45 + instVx * 0.55 : instVx;
+      this.applyThumbCameraDrag(stepDx, stepDy);
       return;
     }
 
@@ -4615,7 +5896,7 @@ export class ParlorTableStage implements TableStage {
     this.activeGesture = null;
 
     if (g.mode === 'camera_orbit') {
-      this.manualOrbitHoldUntilMs = performance.now() + 3000;
+      this.releaseThumbCameraDrag(g.vxPxPerSec ?? 0, g.vyPxPerSec ?? 0);
       this.renderer.domElement.style.cursor = 'default';
       return;
     }
@@ -4829,6 +6110,7 @@ export class ParlorTableStage implements TableStage {
           ) {
             this.callbacks.onTableStackClick?.(dropHit.cardProxy.key);
           } else {
+            this.triggerPlayerLaydownFollow(420);
             (this.callbacks.onHandCardPlayCommit ?? this.callbacks.onHandCardClick)?.(g.initialCardId);
           }
         }
@@ -5033,7 +6315,29 @@ export class ParlorTableStage implements TableStage {
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    const cardHits = this.raycaster.intersectObjects(this.cardPool.getRaycastProxies(), false);
+    // 1. Exact WYSIWYG 2D projected-quad foreground hand picking first:
+    //    Guarantees elevated legal cards (e.g. A♦) strictly win over adjacent tucked illegal cards on tap!
+    const handPick = this.cardPool.pickHandCardAtScreenPoint(this.camera, rect, clientX, clientY);
+    if (handPick) {
+      return { cardProxy: handPick };
+    }
+
+    // 2. Exact WYSIWYG 2D projected-quad + 3D ray-plane depth picking for rival Old Maid / Go Fish card fans:
+    //    Ensures every card 0..N-1 in angled 3/4 West & East fans picks reliably without bloated box occlusion!
+    const blindSlotPick = this.cardPool.pickRivalBlindSlotAtScreenPoint(
+      this.camera,
+      rect,
+      clientX,
+      clientY,
+    );
+    if (blindSlotPick) {
+      return { cardProxy: blindSlotPick };
+    }
+
+    const nonHandProxies = this.cardPool
+      .getRaycastProxies()
+      .filter((obj) => (obj.userData?.cardHitProxy as CardHitProxy | undefined)?.kind !== 'hand_card');
+    const cardHits = this.raycaster.intersectObjects(nonHandProxies, false);
     if (cardHits.length > 0) {
       return { cardProxy: cardHits[0].object.userData.cardHitProxy as CardHitProxy };
     }
@@ -5144,14 +6448,12 @@ export class ParlorTableStage implements TableStage {
     }
 
     const coasters: THREE.Object3D[] = [];
-    const cardFrames: THREE.Object3D[] = [];
-    const handShadows: THREE.Object3D[] = [];
+    const focusRings: THREE.Object3D[] = [];
     const cookbooks: THREE.Object3D[] = [];
     const particles: THREE.Object3D[] = [];
     const waxSeals: THREE.Object3D[] = [];
     const brassClips: THREE.Object3D[] = [];
     const envelopeWaxes: THREE.Object3D[] = [];
-    const cardShadowCasters: THREE.Object3D[] = [];
     const shadowsActive = Boolean(this.renderer?.shadowMap?.enabled);
     let drawCount = 0;
 
@@ -5190,9 +6492,6 @@ export class ParlorTableStage implements TableStage {
           drawCount += Math.max(1, passCost);
           if (shadowsActive && mesh.isMesh && mesh.castShadow) {
             drawCount += 1;
-            if (nextInCardPool) {
-              cardShadowCasters.push(obj);
-            }
           }
           if (nextInPartner) {
             if (obj.parent?.name.startsWith('LivingPartner_')) {
@@ -5203,10 +6502,8 @@ export class ParlorTableStage implements TableStage {
           } else if (nextInCardPool) {
             if (obj.name === 'PassEnvelopeWax') {
               envelopeWaxes.push(obj);
-            } else if (inst.isInstancedMesh && obj.renderOrder === 8) {
-              cardFrames.push(obj);
-            } else if (inst.isInstancedMesh && obj.renderOrder === 7) {
-              handShadows.push(obj);
+            } else if (!inst.isInstancedMesh && mesh.geometry?.type === 'RingGeometry') {
+              focusRings.push(obj);
             } else if (inst.isInstancedMesh && inst.instanceMatrix.count === 24) {
               waxSeals.push(obj);
             } else if (inst.isInstancedMesh && inst.instanceMatrix.count === 36) {
@@ -5225,7 +6522,8 @@ export class ParlorTableStage implements TableStage {
 
     visit(this.scene, false, false, false);
 
-    const MAX_PARK_BENCH_DRAWS = 19;
+    const MAX_PARK_BENCH_DRAWS =
+      resolveWorldId(this.activeWorldId) === 'pullman_express' ? 25 : 19;
     if (drawCount <= MAX_PARK_BENCH_DRAWS) return;
 
     const shed = (list: THREE.Object3D[], keepCount = 0): void => {
@@ -5240,25 +6538,17 @@ export class ParlorTableStage implements TableStage {
       }
     };
 
-    // Priority order: cosmetic pollen particles -> extra turn coasters -> active frame -> hand shadow -> last coaster -> cookbook props -> seals/clips -> envelope decorative wax -> temporary card shadow pass (never hides PassEnvelope body/label!)
+    // Priority order: cosmetic pollen particles -> extra turn coasters -> cookbook props -> seals/clips -> envelope decorative wax
+    // NEVER shed activeCardFrameMesh (cardFrames), handShadowMesh (handShadows), or cardMesh.castShadow —
+    // cards, highlight frames, inter-card contact shadows & tabletop shadows are core visual craft!
     shed(particles, 0);
     shed(coasters, 1);
-    shed(cardFrames, 0);
-    shed(handShadows, 0);
     shed(coasters, 0);
     shed(cookbooks, 0);
     shed(waxSeals, 0);
     shed(brassClips, 0);
     shed(envelopeWaxes, 0);
-    for (let i = 0; i < cardShadowCasters.length && drawCount > MAX_PARK_BENCH_DRAWS; i += 1) {
-      const target = cardShadowCasters[i];
-      if (target.castShadow) {
-        target.castShadow = false;
-        target.userData.__budgetShadowSuppressed = true;
-        this.budgetShadowDisabledObjs.add(target);
-        drawCount -= 1;
-      }
-    }
+    shed(focusRings, 0);
   }
 
   private startRenderLoop(): void {
@@ -5317,7 +6607,7 @@ export class ParlorTableStage implements TableStage {
         (this.targetAtmosphereMood.tensionVignette - this.currentAtmosphereMood.tensionVignette) * moodLerp;
       this.worldController.setAtmosphereMood(this.currentAtmosphereMood);
 
-      // Critically damp camera position, look-at target, and yaw (or step skippable 2.2s venue cold-open / 580ms Lobby->Match deal glide!)
+      // Synchronized 2nd-order critically-damped Steadicam motion (identical omega across pos, target, fov & viewOffsetPx!)
       if (this.coldOpenState) {
         const { track, startedAtMs } = this.coldOpenState;
         const u = THREE.MathUtils.clamp((nowMs - startedAtMs) / Math.max(1, track.durationMs), 0, 1);
@@ -5325,6 +6615,11 @@ export class ParlorTableStage implements TableStage {
         this.currentCamPos.lerpVectors(track.startPosition, track.endPosition, ease);
         this.currentCamTarget.lerpVectors(track.startTarget, track.endTarget, ease);
         this.currentCamFov = THREE.MathUtils.lerp(track.startFov, track.endFov, ease);
+        this.currentViewOffsetPx = THREE.MathUtils.lerp(0, this.desiredCamPose.viewOffsetPx, ease);
+        this.velCamPos.set(0, 0, 0);
+        this.velCamTarget.set(0, 0, 0);
+        this.velCamFov = 0;
+        this.velViewOffsetPx = 0;
         this.currentBaseCamPos.copy(this.currentCamPos);
         this.currentBaseCamTarget.copy(this.currentCamTarget);
         this.desiredCamPose.position.copy(track.endPosition);
@@ -5343,6 +6638,11 @@ export class ParlorTableStage implements TableStage {
         this.currentCamPos.lerpVectors(tx.startPos, tx.endPos, ease);
         this.currentCamTarget.lerpVectors(tx.startTarget, tx.endTarget, ease);
         this.currentCamFov = THREE.MathUtils.lerp(tx.startFov, tx.endFov, ease);
+        this.currentViewOffsetPx = 0;
+        this.velCamPos.set(0, 0, 0);
+        this.velCamTarget.set(0, 0, 0);
+        this.velCamFov = 0;
+        this.velViewOffsetPx = 0;
         this.currentBaseCamPos.copy(this.currentCamPos);
         this.currentBaseCamTarget.copy(this.currentCamTarget);
         this.desiredCamPose.position.copy(tx.endPos);
@@ -5352,43 +6652,109 @@ export class ParlorTableStage implements TableStage {
           this.finishLobbyDealTransition(tx);
         }
       } else {
-        const camRate = this.directorShot.isDirectorOwned
-          ? this.directorBlendMs <= 0
-            ? 60
-            : 2.3 / Math.max(0.08, this.directorBlendMs / 1000)
-          : 5.5;
-        const camLerp =
-          this.directorShot.isDirectorOwned && this.directorBlendMs <= 0
-            ? 1.0
-            : 1 - Math.exp(-camRate * deltaSec);
-        this.currentBaseCamPos.lerp(this.desiredBaseCamPos, camLerp);
-        this.currentBaseCamTarget.lerp(this.desiredBaseCamTarget, camLerp);
-        this.currentFocusTargetOffset.lerp(this.desiredFocusTargetOffset, camLerp);
         const orbitDynamicYaw =
           this.directorShot.isDirectorOwned && this.directorShot.activePreset === 'orbit'
             ? Math.sin(elapsedSec * 0.45) * 0.22
             : 0;
-        this.currentTotalYawRad +=
-          (this.desiredTotalYawRad + orbitDynamicYaw - this.currentTotalYawRad) * camLerp;
-        this.currentOrbitPitchRad += (this.desiredOrbitPitchRad - this.currentOrbitPitchRad) * camLerp;
-        this.currentZoomFactor += (this.desiredZoomFactor - this.currentZoomFactor) * camLerp;
-        this.currentCamFov += (this.desiredCamPose.fov - this.currentCamFov) * camLerp;
+        const goalComposed =
+          Math.abs(orbitDynamicYaw) > 1e-4
+            ? this.composeCameraPose(
+                this.desiredBaseCamPos,
+                this.desiredBaseCamTarget,
+                this.desiredFocusTargetOffset,
+                this.desiredTotalYawRad + orbitDynamicYaw,
+                this.desiredOrbitPitchRad,
+                this.desiredZoomFactor,
+              )
+            : {
+                position: this.desiredCamPose.position,
+                target: this.desiredCamPose.target,
+              };
 
-        if (this.isLobbyView && this.tableLayoutMode === 'classic_4' && !this.hasCustomCameraOrbit()) {
-          this.currentCamPos.lerp(this.desiredCamPose.position, camLerp);
-          this.currentCamTarget.lerp(this.desiredCamPose.target, camLerp);
+        if (this.directorShot.isDirectorOwned && this.directorBlendMs <= 0) {
+          this.currentCamPos.copy(goalComposed.position);
+          this.currentCamTarget.copy(goalComposed.target);
+          this.currentCamFov = this.desiredCamPose.fov;
+          this.currentViewOffsetPx = this.desiredCamPose.viewOffsetPx;
+          this.velCamPos.set(0, 0, 0);
+          this.velCamTarget.set(0, 0, 0);
+          this.velCamFov = 0;
+          this.velViewOffsetPx = 0;
+          this.currentTotalYawRad = this.desiredTotalYawRad + orbitDynamicYaw;
         } else {
-          const composed = this.composeCameraPose(
-            this.currentBaseCamPos,
-            this.currentBaseCamTarget,
-            this.currentFocusTargetOffset,
-            this.currentTotalYawRad,
-            this.currentOrbitPitchRad,
-            this.currentZoomFactor,
+          // Heavy WSOP Poker-TV Steadicam critically-damped frequency omega:
+          // - Active thumb-drag: responsive omega=16.5 attached smoothly to your finger
+          // - Normal Broadcast rival glides & resolution settles: velvet heavy Steadicam omega=5.4 (~0.72-0.85s S-curve, ZERO jerky whips!)
+          // - Director-owned shots: smooth heavy broadcast ease clamped in [4.2..11.0]
+          const isThumbFollowing = this.thumbDragActive || this.activeGesture?.mode === 'camera_orbit';
+          const omega = isThumbFollowing
+            ? 16.5
+            : this.directorShot.isDirectorOwned
+              ? THREE.MathUtils.clamp(3.9 / Math.max(0.24, this.directorBlendMs / 1000), 4.2, 11.0)
+              : 5.4;
+          [this.currentCamPos.x, this.velCamPos.x] = stepCriticallyDamped(
+            this.currentCamPos.x,
+            goalComposed.position.x,
+            this.velCamPos.x,
+            omega,
+            deltaSec,
           );
-          this.currentCamPos.copy(composed.position);
-          this.currentCamTarget.copy(composed.target);
+          [this.currentCamPos.y, this.velCamPos.y] = stepCriticallyDamped(
+            this.currentCamPos.y,
+            goalComposed.position.y,
+            this.velCamPos.y,
+            omega,
+            deltaSec,
+          );
+          [this.currentCamPos.z, this.velCamPos.z] = stepCriticallyDamped(
+            this.currentCamPos.z,
+            goalComposed.position.z,
+            this.velCamPos.z,
+            omega,
+            deltaSec,
+          );
+          [this.currentCamTarget.x, this.velCamTarget.x] = stepCriticallyDamped(
+            this.currentCamTarget.x,
+            goalComposed.target.x,
+            this.velCamTarget.x,
+            omega,
+            deltaSec,
+          );
+          [this.currentCamTarget.y, this.velCamTarget.y] = stepCriticallyDamped(
+            this.currentCamTarget.y,
+            goalComposed.target.y,
+            this.velCamTarget.y,
+            omega,
+            deltaSec,
+          );
+          [this.currentCamTarget.z, this.velCamTarget.z] = stepCriticallyDamped(
+            this.currentCamTarget.z,
+            goalComposed.target.z,
+            this.velCamTarget.z,
+            omega,
+            deltaSec,
+          );
+          [this.currentCamFov, this.velCamFov] = stepCriticallyDamped(
+            this.currentCamFov,
+            this.desiredCamPose.fov,
+            this.velCamFov,
+            omega,
+            deltaSec,
+          );
+          [this.currentViewOffsetPx, this.velViewOffsetPx] = stepCriticallyDamped(
+            this.currentViewOffsetPx,
+            this.desiredCamPose.viewOffsetPx,
+            this.velViewOffsetPx,
+            omega,
+            deltaSec,
+          );
+          const yawAlpha = 1 - Math.exp(-omega * deltaSec);
+          this.currentTotalYawRad +=
+            (this.desiredTotalYawRad + orbitDynamicYaw - this.currentTotalYawRad) * yawAlpha;
         }
+        this.currentBaseCamPos.copy(this.desiredBaseCamPos);
+        this.currentBaseCamTarget.copy(this.desiredBaseCamTarget);
+        this.currentFocusTargetOffset.copy(this.desiredFocusTargetOffset);
       }
       this.syncOverheadPitchFeatherFromCamera();
       const posDist = this.currentCamPos.distanceTo(this.desiredCamPose.position);
@@ -5409,8 +6775,26 @@ export class ParlorTableStage implements TableStage {
           this.currentCamPos.y + swayY,
           this.currentCamPos.z,
         );
+      } else if (
+        this.steadicamEnabled &&
+        this.cameraMode !== 'seated' &&
+        this.directorShot.activePreset !== 'classic_seated' &&
+        !this.isLobbyView &&
+        !this.tableCamActive &&
+        !this.thumbDragActive &&
+        !this.activeGesture &&
+        !this.coldOpenState
+      ) {
+        // Silky handheld TV Steadicam micro-breathing (~0.35 deg slow figure-8 organic drift in Broadcast; rock-steady 0.0 in classic_seated!)
+        const steadyX = Math.sin(elapsedSec * 0.44) * 0.0095 + Math.sin(elapsedSec * 0.21) * 0.0045;
+        const steadyY = Math.sin(elapsedSec * 0.88) * 0.0042;
+        const steadyZ = Math.cos(elapsedSec * 0.31) * 0.0038;
+        this.camera.position.set(
+          this.currentCamPos.x + steadyX,
+          this.currentCamPos.y + steadyY,
+          this.currentCamPos.z + steadyZ,
+        );
       } else {
-        // Keep camera & cards rock-steady on all worlds (zero motion nausea; Pullman rail rhythm breathes through lamp light pool + window parallax!)
         this.camera.position.copy(this.currentCamPos);
       }
 
@@ -5430,9 +6814,50 @@ export class ParlorTableStage implements TableStage {
           this.camera.position.x += joltM * 0.25 * this.cameraMicroJolt.sign;
         }
       }
-      this.camera.lookAt(this.currentCamTarget);
-      if (Math.abs(this.camera.fov - this.currentCamFov) > 0.015) {
-        this.camera.fov = this.currentCamFov;
+      // Subtle seated glance-down breath (~3.6 deg pitch / -1.8 deg focus tighten / 5cm lean) following YOUR played card onto the felt
+      // while keeping bottom corners cleanly above under-table side-seat shoes!
+      let laydownTargetYOffset = 0;
+      let laydownPosZOffset = 0;
+      let laydownFovOffset = 0;
+      if (this.playerLaydownFollow) {
+        const uLay = (nowMs - this.playerLaydownFollow.startedAtMs) / Math.max(1, this.playerLaydownFollow.durationMs);
+        if (uLay >= 1) {
+          this.playerLaydownFollow = null;
+        } else {
+          const layEnv =
+            uLay < 0.34
+              ? 1 - Math.pow(1 - uLay / 0.34, 3)
+              : uLay < 0.58
+                ? 1.0
+                : Math.pow(1 - (uLay - 0.58) / 0.42, 2.2);
+          laydownTargetYOffset = -0.042 * layEnv; // ~+2.4 deg restrained glance down onto landing zone (zero top-bezel ear crop OR under-table shoe peek!)
+          laydownPosZOffset = -0.045 * layEnv;    // ~4.5cm subtle seated lean forward with the toss
+          laydownFovOffset = -1.8 * layEnv;       // ~-1.8 deg subtle optical focus tighten keeping bottom-corner shoes cropped cleanly
+          this.camera.position.z += laydownPosZOffset;
+        }
+      }
+      if (Math.abs(laydownTargetYOffset) > 1e-4) {
+        this.camera.lookAt(
+          this.currentCamTarget.x,
+          this.currentCamTarget.y + laydownTargetYOffset,
+          this.currentCamTarget.z,
+        );
+      } else {
+        this.camera.lookAt(this.currentCamTarget);
+      }
+      let needsProjUpdate = false;
+      const effectiveCamFov = this.currentCamFov + laydownFovOffset;
+      if (Math.abs(this.camera.fov - effectiveCamFov) > 0.015) {
+        this.camera.fov = effectiveCamFov;
+        needsProjUpdate = true;
+      }
+      if (Math.abs(this.appliedViewOffsetPx - this.currentViewOffsetPx) > 0.05) {
+        const vw = Math.max(320, this.container.clientWidth || window.innerWidth);
+        const vh = Math.max(240, this.container.clientHeight || window.innerHeight);
+        this.applyCameraViewOffsetPx(this.currentViewOffsetPx, vw, vh);
+        needsProjUpdate = true;
+      }
+      if (needsProjUpdate) {
         this.camera.updateProjectionMatrix();
       }
       this.camera.updateMatrixWorld();
@@ -5471,19 +6896,53 @@ export class ParlorTableStage implements TableStage {
         }
       }
 
-      // Live venue atmospheric PointLight & Director Mood choreography (hearth fire flicker, candle breath, passing train lanterns, water caustics!)
+      // Live venue atmospheric PointLight, Shallow DOF Lens Blur & Shot-Reactive Broadcast Spotlight Choreography!
       const activeCanonical = resolveWorldId(this.activeWorldId);
       const mood = this.currentAtmosphereMood;
+      const activeDirPreset = this.directorShot.isDirectorOwned ? this.directorShot.activePreset : null;
+      const isTightCinematicShot =
+        activeDirPreset === 'close_up_rival' ||
+        activeDirPreset === 'macro_felt';
+      // Zero resting/Lobby backdrop blur (kills permanent 9-tap box-blur haze across all 6 Ultra-HD venues!);
+      // apply tasteful optical bokeh ONLY on tight reaction close-ups & macro felt!
+      const targetLensBlur =
+        this.tableCamActive || activeDirPreset === 'table_cam' || this.isLobbyView
+          ? 0.0
+          : isTightCinematicShot
+            ? 0.45
+            : 0.0;
+      this.worldController.setBackgroundLensBlur(targetLensBlur);
+
+      const heatDrama = this.isLobbyView ? 0 : THREE.MathUtils.smoothstep(this.liveTableHeat, 0.45, 0.96);
+      const doubleWarBoost = !this.isLobbyView && this.liveDoubleWar ? 1.0 : 0.0;
+      const macroSpotSwell =
+        (activeDirPreset === 'macro_felt' ? 1.42 : isTightCinematicShot ? 1.18 : 1.0) *
+        (1.0 + heatDrama * 0.24 + doubleWarBoost * 0.18);
+      const crimsonRemMs = this.crimsonSpotlightStingUntilMs - nowMs;
+      const crimsonEnv = crimsonRemMs > 0 ? Math.sin(THREE.MathUtils.clamp(crimsonRemMs / 780, 0, 1) * Math.PI) : 0;
+      const macroHemiCut =
+        (activeDirPreset === 'macro_felt' ? 0.72 : 1.0) *
+        (1.0 - 0.30 * crimsonEnv) *
+        (1.0 - heatDrama * 0.20 - doubleWarBoost * 0.12);
       this.hemiLight.intensity =
-        this.baseVenueLightIntensities.hemi * (1.0 - 0.32 * mood.tensionVignette);
+        this.baseVenueLightIntensities.hemi * (1.0 - 0.32 * mood.tensionVignette) * macroHemiCut;
       this.keyDirLight.intensity =
         this.baseVenueLightIntensities.key *
         THREE.MathUtils.lerp(1.0, mood.sunbeamWarmth, activeCanonical === 'park_bench' || activeCanonical === 'kitchen_morning' ? 0.55 : 0.22);
       this.tablePoolSpotLight.intensity =
-        this.baseVenueLightIntensities.pool * mood.spotlightFocus;
+        this.baseVenueLightIntensities.pool * mood.spotlightFocus * macroSpotSwell * (1.0 + 0.35 * crimsonEnv);
+      if (crimsonEnv > 0.01 || doubleWarBoost > 0.5) {
+        const stingBlend = Math.max(crimsonEnv * 0.52, doubleWarBoost * 0.22);
+        this.tablePoolSpotLight.color.copy(this.baseVenuePoolColor).lerp(this.stingScratchColor, stingBlend);
+      } else {
+        // Unconditionally restore canonical base spotlight color across ALL 6 venues (kills permanent red/amber stain!)
+        this.tablePoolSpotLight.color.copy(this.baseVenuePoolColor);
+      }
       this.tablePoolSpotLight.angle =
         this.baseVenueLightIntensities.poolAngle *
-        (1.0 - 0.16 * THREE.MathUtils.clamp(mood.spotlightFocus - 1.0, 0, 1));
+        (1.0 -
+          0.18 * THREE.MathUtils.clamp(mood.spotlightFocus * macroSpotSwell - 1.0, 0, 1) -
+          heatDrama * 0.08);
 
       if (activeCanonical === 'conservatory_hearth') {
         const flicker =
@@ -5492,19 +6951,31 @@ export class ParlorTableStage implements TableStage {
         this.venueAccentLight.position.set(-1.22, 0.54 + Math.sin(elapsedSec * 6.0) * 0.03, -0.48);
         this.venueAccentLight.intensity = (0.48 + flicker * 0.46) * mood.hearthFlare;
       } else if (activeCanonical === 'velvet_club') {
+        // Aligned directly above the 3D crystal tabletop candle on the RIGHT corner (+0.266, 0.056, -0.260)!
         const candle = 0.5 + 0.3 * Math.sin(elapsedSec * 6.6) + 0.2 * Math.cos(elapsedSec * 11.2);
         this.venueAccentLight.color.set('#FFB858');
-        this.venueAccentLight.position.set(-0.38, 0.24, -0.22);
-        this.venueAccentLight.intensity = (0.32 + candle * 0.24) * mood.hearthFlare;
+        this.venueAccentLight.position.set(0.266, 0.14, -0.260);
+        this.venueAccentLight.intensity = (0.34 + candle * 0.26) * mood.hearthFlare;
       } else if (activeCanonical === 'pullman_express') {
-        // Gentle rail-car micro-sway in the overhead table-lamp pool & brass corner lamp (camera & cards stay rock-steady!)
-        const swayX = Math.sin(elapsedSec * 1.65) * 0.055;
-        const swayZ = Math.cos(elapsedSec * 3.3) * 0.026;
-        this.tablePoolSpotLight.position.set(swayX, 2.30, -0.04 + swayZ);
-        const passSweep = Math.pow(Math.max(0, Math.sin(elapsedSec * 0.55)), 6.0);
-        this.venueAccentLight.color.set(passSweep > 0.15 ? '#FFD48C' : '#FFAD56');
-        this.venueAccentLight.position.set(0.42 + swayX * 0.35, 0.34, -0.26 - passSweep * 0.32);
-        this.venueAccentLight.intensity = (0.34 + passSweep * 0.52) * mood.spotlightFocus;
+        // Signature Pullman Train-Cabin Motion (Motion IN THE LIGHT & PHYSICAL OBJECTS — zero pasted bokeh!):
+        // 1. Ultra-subtle ~0.5mm rhythmic railway-joint clack-clack sway on brass lamp pool & shadow!
+        const railBeat = Math.sin(elapsedSec * 2.15) * 0.0045 + Math.sin(elapsedSec * 8.6) * 0.00055;
+        const railPitch = Math.cos(elapsedSec * 4.3) * 0.0028 + Math.cos(elapsedSec * 8.6 + 0.7) * 0.00045;
+        this.tablePoolSpotLight.position.set(0.264 + railBeat * 0.5, 0.28, -0.296 + railPitch * 0.5);
+        this.tablePoolSpotLight.target.position.set(0.04 + railBeat, 0.0, 0.01 + railPitch);
+        // 2. Real Moving Train-Cabin Passing Station / Railway Signal Light Sweep every 7.4s (~2.35s smooth right->left wash
+        //    synchronized 1:1 with IndoorLivingWorld window/walls & LivingPartnerRig rival cheek/fur sweep!)
+        const sigCycle = (elapsedSec % 7.4) / 7.4;
+        const sigT = THREE.MathUtils.clamp((sigCycle - 0.06) / 0.32, 0.0, 1.0);
+        const sigSin = Math.sin(sigT * Math.PI);
+        const sigEnv = sigSin * sigSin;
+        if (sigEnv > 0.005) {
+          this.venueAccentLight.color.set('#FFAD4C');
+          this.venueAccentLight.position.set(THREE.MathUtils.lerp(2.2, -2.2, sigT), 0.92, -1.08);
+          this.venueAccentLight.intensity = 0.88 * sigEnv;
+        } else {
+          this.venueAccentLight.intensity = 0;
+        }
       } else if (activeCanonical === 'aquarium_slate') {
         const wave = 0.5 + 0.5 * Math.sin(elapsedSec * 1.45) * 0.65 + 0.35 * Math.cos(elapsedSec * 2.15 + 0.7);
         this.venueAccentLight.color.set('#45DDF5');
@@ -5525,6 +6996,57 @@ export class ParlorTableStage implements TableStage {
         this.venueAccentLight.color.set('#FFE6B0');
         this.venueAccentLight.position.set(0.95, 0.95, -0.38);
         this.venueAccentLight.intensity = (0.20 + sunBreath * 0.16) * mood.sunbeamWarmth;
+      }
+
+      // Go Fish Ask-Cam Physical Spotlight Bump: softly focus warm brass highlight onto locked rival's 3D seat!
+      let askCompass: SeatCompass | null = this.targetLockSeat;
+      if (
+        !askCompass &&
+        !this.isLobbyView &&
+        !this.tableCamActive &&
+        this.lastVisualState?.gameId === 'go_fish' &&
+        this.lastVisualState.isHumanTurn
+      ) {
+        const selIdx = this.lastVisualState.rivals.findIndex((r) => Boolean(r.isSelectedTarget));
+        if (selIdx >= 0) {
+          askCompass = this.resolveRivalCompass(
+            this.lastVisualState.rivals[selIdx],
+            selIdx,
+            this.lastVisualState.rivals.length,
+          );
+        }
+      }
+      const askTargetBlend = !this.isLobbyView && askCompass && askCompass !== 'south' ? 1.0 : 0.0;
+      const askLerp = 1 - Math.exp(-7.5 * deltaSec);
+      this.currentAskSpotBlend += (askTargetBlend - this.currentAskSpotBlend) * askLerp;
+      if (askTargetBlend > 0.5 && askCompass) {
+        const seatAnchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
+        const seatA = seatAnchors.find((a) => a.compass === askCompass);
+        const tx = seatA ? seatA.eyeWorldPos[0] : askCompass === 'west' ? -0.64 : askCompass === 'east' ? 0.64 : 0.0;
+        const ty = seatA ? seatA.eyeWorldPos[1] + 0.08 : 0.42;
+        const tz = seatA ? seatA.eyeWorldPos[2] : askCompass === 'north' ? -0.48 : -0.02;
+        this.currentAskSpotPos.lerp(new THREE.Vector3(tx, ty, tz), askLerp);
+      }
+      if (this.currentAskSpotBlend > 0.01) {
+        const b = this.currentAskSpotBlend;
+        this.tablePoolSpotLight.target.position
+          .copy(this.baseVenuePoolTarget)
+          .lerp(
+            new THREE.Vector3(this.currentAskSpotPos.x * 0.55, 0.04, this.currentAskSpotPos.z * 0.55),
+            0.38 * b,
+          );
+        this.tablePoolSpotLight.target.updateMatrixWorld();
+        this.venueAccentLight.color.set('#FFD480');
+        this.venueAccentLight.position.set(
+          this.currentAskSpotPos.x * 0.72,
+          Math.max(0.36, this.currentAskSpotPos.y),
+          this.currentAskSpotPos.z * 0.72 + 0.22,
+        );
+        this.venueAccentLight.intensity = Math.max(this.venueAccentLight.intensity, 0.58 * b);
+      } else if (activeCanonical !== 'pullman_express') {
+        // Unconditionally restore spotlight target on all non-Pullman venues after Go Fish Ask-Cam ends!
+        this.tablePoolSpotLight.target.position.copy(this.baseVenuePoolTarget);
+        this.tablePoolSpotLight.target.updateMatrixWorld();
       }
 
       const hasLivingRivalCards = Boolean(
@@ -5567,12 +7089,44 @@ export class ParlorTableStage implements TableStage {
       }
 
       this.enforceParkBenchDrawBudget();
-      this.renderer.render(this.scene, this.camera);
 
-      // Publish live GPU telemetry right after render (before next render resets renderer.info.render)
+      // Sync V3 stop-motion character felt-bounce flash (Q♠ crimson sting / Double War gold / tabletop slam pulse!)
+      const feltImp = this.worldController?.getFeltImpactStrength?.() ?? 0;
+      if (crimsonEnv > 0.01) {
+        this.partnerManager.setEventLightBounce(1.45, 0.18, 0.24, Math.min(1.0, crimsonEnv * 0.85));
+      } else if (doubleWarBoost > 0.5) {
+        this.partnerManager.setEventLightBounce(1.25, 0.86, 0.32, 0.38 + feltImp * 0.42);
+      } else if (feltImp > 0.02) {
+        this.partnerManager.setEventLightBounce(1.22, 0.92, 0.48, feltImp * 0.44);
+      } else {
+        this.partnerManager.setEventLightBounce(0, 0, 0, 0);
+      }
+
+      // Render through 35mm HDR CinemaPostPipeline (Karis Dual-Kawase Selective Bloom + Kodak 5219 Halation + Per-Venue Filmic LUT!)
+      this.cinemaPost?.updateFrameMood({
+        elapsedSec,
+        exposure: this.renderer.toneMappingExposure,
+        tableHeat01: heatDrama,
+        tensionVignette01: mood.tensionVignette,
+        isTightShot: isTightCinematicShot,
+        isMacroFelt: activeDirPreset === 'macro_felt',
+        crimsonEnv01: crimsonEnv,
+      });
+      const renderStats = this.cinemaPost
+        ? this.cinemaPost.render(this.scene, this.camera)
+        : (() => {
+            this.renderer.render(this.scene, this.camera);
+            return {
+              drawCalls: this.renderer.info.render.calls,
+              triangles: this.renderer.info.render.triangles,
+              usedPostPipeline: false,
+            };
+          })();
+
+      // Publish live GPU telemetry right after render (preserving exact 3D scene draw calls & triangles!)
       const info = this.renderer.info;
-      this.lastRenderDrawCalls = info.render.calls;
-      this.lastRenderTriangles = info.render.triangles;
+      this.lastRenderDrawCalls = renderStats.drawCalls;
+      this.lastRenderTriangles = renderStats.triangles;
       const seenTex = new Set<THREE.Texture>();
       let sceneTexBytes = 0;
       const accumTex = (t: THREE.Texture | null | undefined) => {
@@ -5605,8 +7159,8 @@ export class ParlorTableStage implements TableStage {
       const exactVramMB = sceneTexBytes / (1024 * 1024) + pmremMB;
 
       this.lastTelemetry = {
-        drawCalls: info.render.calls,
-        triangles: info.render.triangles,
+        drawCalls: renderStats.drawCalls,
+        triangles: renderStats.triangles,
         textures: info.memory.textures,
         geometries: info.memory.geometries,
         estimatedVramMB: Number(exactVramMB.toFixed(1)),
@@ -5669,8 +7223,13 @@ export class ParlorTableStage implements TableStage {
     this.partnerManager?.dispose();
     this.cardPool?.dispose();
     this.atlasComposer?.dispose();
+    for (const rt of this.venueEnvTargets.values()) {
+      rt.dispose();
+    }
+    this.venueEnvTargets.clear();
     this.envRenderTarget?.dispose();
     this.pmremGenerator?.dispose();
+    this.cinemaPost?.dispose();
     this.renderer?.dispose();
     if (typeof window !== 'undefined' && window.__CLASSICS_DIRECTOR__ === this.directorApiCache) {
       delete window.__CLASSICS_DIRECTOR__;

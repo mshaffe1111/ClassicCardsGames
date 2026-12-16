@@ -125,12 +125,20 @@ export interface BanterContext {
   priorityOverride?: BanterPriorityTier;
   /** Buried royal spoils label for Classic War (e.g. "Ace of Spades" / "two Kings") */
   stolenRoyalsLabel?: string;
-  /** True when Old Maid is in Classic mode (any of 3 Queens may be odd, not specifically Q♠) */
+  /** True when Old Maid is in Classic mode (any of 3 Queens may be odd, not specifically Q♠), or Go Fish Classic (4-card Books vs Club 3-card Trios). */
   isClassicMode?: boolean;
+  /** Active Classic War tie-burn house rule (1 = 1-down/1-up; 3 = standard 3-down/1-up). */
+  warTieBurnCount?: 1 | 3;
+  /** Active Gin Rummy knock limit (0 = Straight Gin / Oklahoma Ace upcard). */
+  ginKnockLimit?: number;
   /** True ONLY when Gin Rummy showdown outcome is true Gin or Big Gin (zero deadwood) */
   isGin?: boolean;
   /** True when the Human called Go Fish Hook ×2 and the CPU speaker is reacting as the target/defender */
   hookCallerIsHuman?: boolean;
+  /** Normalized 0..1 progress through the current round/match (e.g. War Blitz-26 `roundNumber / 26`). */
+  matchProgress?: number;
+  /** Explicit temporal stage override ('early' | 'mid' | 'late') derived from matchProgress when omitted. */
+  matchStage?: 'early' | 'mid' | 'late';
 }
 
 export type BanterRequest = BanterContext;
@@ -897,7 +905,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Think I’m faking? Step up and test it.',
       ],
       human_react_good_game: [
-        'Good game, friend. Pull up a chair anytime.',
+        'Good game, friend. Grab a chair anytime.',
         'Fair match and honest cards. Can’t ask for better.',
       ],
       war_stolen_royal: [
@@ -1010,7 +1018,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'You’re thinking so hard I can smell smoke from over here!',
       'Just go with your gut! Look how great it works for me—mostly!',
       'Pick one already! Toss it blind, live a little!',
-      'Whoa, you’re staring at that card like it owes you rent!',
+      'Hey, you’re staring at that card like it owes you rent!',
       'Any second now, pal—I’m gonna forget whose turn it is!',
     ],
     swaggerOpeners: [
@@ -1031,14 +1039,14 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Bah, my gut lied to me!',
       'Well that blew up in my face:',
       'Robbed while I was grabbing a snack—',
-      'Whoa, rude! Totally rude—',
+      'Hey, rude! Totally rude—',
     ],
     tacticalOpeners: [
       'Alright, going with my gut:',
       'Watch this splash—',
       'No overthinking, just vibes:',
       'Let’s shake this table up—',
-      'Feeling wild on this one:',
+      'Feeling bold on this one:',
       'Tossing it out there hot—',
       'Let’s roll the dice here:',
       'Here goes nothing—',
@@ -1104,14 +1112,14 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_human_wish: [
         'NO WAY! You fished your wish?! That’s MY move!',
-        'Whoa, straight off the pond?! Okay, even my gut respects that!',
+        'Right off the pond?! Okay, even my gut respects that!',
       ],
       gofish_refill_announce: [
         'Out of cards! Scoop me a fresh handful from the pond!',
         'Empty hooves—time for seconds from the middle!',
       ],
       gofish_human_meld: [
-        'Whoa, nice book! Leave some points for the rest of us!',
+        'Sweet book! Leave some points for the rest of us!',
         'Big slam! Okay, now I gotta splash back twice as hard!',
       ],
       oldmaid_pluck_suspense: [
@@ -1143,7 +1151,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Last card! Sound the dinner bell, Gus is almost out!',
       ],
       crazy_human_wild_eight: [
-        'Whoa, sneaky Eight! Wait—what suit are we playing again?',
+        'Sneaky Eight! Wait—what suit are we playing again?',
         'Hey! I was just getting cozy in the old suit!',
       ],
       crazy_human_draw_two: [
@@ -1163,7 +1171,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Handing me {card}?! You’re spoiling me over here!',
       ],
       gin_knock_or_gin: [
-        'KNOCK-KNOCK!! Lay ’em down—nine points is practically perfection!',
+        'KNOCK-KNOCK!! Lay ’em down—low deadwood is practically perfection!',
         'Bam! Knocking right now before I forget what I’m holding!',
         'BOOM!! Melds locked solid—lay ’em flat and count the damage!',
       ],
@@ -1176,7 +1184,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Hey, give that back—I didn’t think you’d actually use it!',
       ],
       gin_human_knock_or_gin: [
-        'Whoa, knocking already?! Hold on, let me count—uh, yeah, that’s a lot of deadwood.',
+        'Knocking already?! Hold on, let me count—uh, yeah, that’s a lot of deadwood.',
         'Caught me mid-snack! Let’s see the damage!',
       ],
       gin_undercut: [
@@ -1248,7 +1256,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'You got me clean! Next hand my gut’s turning it up to eleven!',
       ],
       human_react_nice_play: [
-        'Haha, thanks!! Wait till you see what I pull out of nowhere next!',
+        'Haha, thanks!! Wait till you see what I play next!',
         'Appreciate it, pal! Pure instinct, zero rehearsal!',
       ],
       human_react_no_way: [
@@ -1277,7 +1285,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       hearts_moon_watch: [
         'HOLD EVERYTHING!! Somebody’s sweeping every Heart halfway through—stop the Moon express!!',
-        'Whoa, they’re grabbing EVERY Heart!! Somebody drop a cheap card before we eat +26!',
+        'Hold everything—they’re grabbing EVERY Heart!! Somebody drop a cheap card before we eat +26!',
       ],
       hearts_moon_shot: [
         'BOOM!! SHOT THE MOON!! Twenty-six points raining down like powdered sugar!!',
@@ -1885,7 +1893,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       crazy_human_one_card: [
         'One card left?! Quick, somebody clip their wings!',
-        'Whoa—one card! Don’t let ’em fly out the window!',
+        'Caw—one card left! Don’t let ’em fly out the window!',
       ],
       gin_discard_taunt: [
         'Tossing dull little {card}—not nearly shiny enough for my nest.',
@@ -1928,7 +1936,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Ugh, stuck with the Queen of Spades—she’s not even the fun shiny kind!',
       ],
       hearts_moon_threat: [
-        'Whoa—someone’s collecting ALL the shiny red cards! Break it up!',
+        'Glint alert—someone’s collecting ALL the shiny red cards! Break it up!',
         'Hey! Are they hoarding the whole Moon over there?!',
       ],
       hearts_broken: [
@@ -2123,7 +2131,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Rock solid right there:',
     ],
     saltyOpeners: [
-      'Whoa—brisk move there:',
+      'My word—brisk move there:',
       'Well, even a thick shell gets tapped—',
       'Caught me waiting one turn too long:',
       'Ooh, ducking inside for a moment—',
@@ -2262,7 +2270,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Quiet pickup on {card}. Couldn’t leave a safe meld sitting there.',
       ],
       gin_knock_or_gin: [
-        'Four points or better, zero loose ends—knocking gently now.',
+        'Low deadwood, zero loose ends—knocking gently now.',
         'Now it’s airtight. Tapping the wood nice and clean.',
         'Shell sealed tight, melds laid square—showdown time, friend.',
       ],
@@ -2307,7 +2315,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Minus ten without a splash—just how I like it.',
       ],
       hearts_human_dumped_queen: [
-        'Whoa—tucking into my shell! You dropped the Queen right on me!',
+        'Tucking right into my shell! You dropped the Queen on me!',
         'Thirteen points right on the carapace. Ouch, nicely aimed.',
       ],
       war_tie_clash: [
@@ -2360,11 +2368,11 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       human_react_bluff_check: [
         'Bluffing takes too much energy. Just honest shell work here.',
-        'No tricks—if I look calm, I really am calm.',
+        'No games—if I look calm, I really am calm.',
       ],
       human_react_good_game: [
         'A genuinely peaceful, well-played game. Thank you, friend.',
-        'Good game! Pull up a chair whenever you want another.',
+        'Good game! Grab a seat whenever you want another.',
       ],
       war_stolen_royal: [
         'Oh my—{stolenRoyals} tucked right inside those War spoils! Heavy haul on the felt!',
@@ -2857,7 +2865,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     ],
     saltyOpeners: [
       'HEY! Oh, it is SO on now—',
-      'Whoa, who let you get sneaky?!',
+      'Aha, who let you get sneaky?!',
       'Ack! Prank backfired—',
       'Alright, top of my payback list:',
       'Hey—watch the tail, shark!',
@@ -2911,7 +2919,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_robbed_by_human: [
         'HEY! You swiped my {rankPlural}?! Oh, payback is coming hot!',
-        'Whoa—robbed a trickster on {rankPlural}?! Bold move, pal!',
+        'Hey—robbed a trickster on {rankPlural}?! Bold move, pal!',
       ],
       gofish_miss_pond: [
         'Whoops—to the pond! More surprises for me!',
@@ -2943,7 +2951,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Out of cards—reloading straight from the middle, watch out!',
       ],
       gofish_human_meld: [
-        'Whoa, showing off with a quick book?! Challenge accepted!',
+        'Showing off with a quick book?! Challenge accepted!',
         'Nice slam—now watch me steal the momentum right back!',
       ],
       oldmaid_pluck_suspense: [
@@ -2984,7 +2992,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       crazy_human_one_card: [
         'One card?! Emergency! Throw every Two and Eight at ’em!',
-        'Whoa—one card left! Not if I wreck the suit right now!',
+        'One card left?! Not if I wreck the suit right now!',
       ],
       gin_discard_taunt: [
         'Tossing {card}! Go ahead, grab it—maybe it’s a prank!',
@@ -3000,7 +3008,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gin_undercut_shock: [
         'UNDERCUT?! Haha, okay—you actually out-pranked the prankster!',
-        'Whoa—walked straight into a rake on my own knock!',
+        'Yikes—walked straight into a rake on my own knock!',
       ],
       gin_human_pickup: [
         'Hey! Stop grabbing my discards—I was trying to confuse you!',
@@ -3055,7 +3063,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Clash time—no boring lows allowed!',
       ],
       war_upset: [
-        'Whoa, you topped me?! Unfair—demand an instant rematch flip!',
+        'Wait a second, you topped me?! Unfair—demand an instant rematch flip!',
         'Ack, robbed of a sweet stack! Next clash is mine!',
       ],
       grudge_payback: [
@@ -3139,7 +3147,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Lost the whole match?! No way—double or nothing right now!!',
       ],
       poker_slow_roll: [
-        'WHOA—A SLOW ROLL?! Haha, evil genius move!! Now I’m pranking you back next hand!!',
+        'OH—A SLOW ROLL?! Haha, evil genius move!! Now I’m pranking you back next hand!!',
         'You sat on the winner for FIVE seconds?! Pure chaos—I’m taking notes!!',
       ],
       poker_bluff_reveal: [
@@ -3223,7 +3231,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     ],
     saltyOpeners: [
       'Aw shucks—',
-      'Whoa, nice move!! Wait, ow—',
+      'Oh, nice move!! Wait, ow—',
       'Oops, my tail gave it away again!',
       'Oh man, walked right into that:',
       'Haha, okay—that hurt a little:',
@@ -3341,7 +3349,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Last card! Tail’s going like a helicopter under the table!',
       ],
       crazy_human_wild_eight: [
-        'Whoa, cool Eight! Switching suits keeps everything fresh!',
+        'Ooh, cool Eight! Switching suits keeps everything fresh!',
         'Ooh, nice move! Let’s see if I’ve got that suit—wait, probably shouldn’t say!',
       ],
       crazy_human_draw_two: [
@@ -3350,7 +3358,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       crazy_human_one_card: [
         'One card left?! Oh boy, oh boy, you’re so close—gotta find a stopper!',
-        'Whoa—nice sprint! Hold on, let me check if I can slow you down!',
+        'Nice sprint! Hold on, let me check if I can slow you down!',
       ],
       gin_discard_taunt: [
         'Setting {card} on the tray—hope it doesn’t help you TOO much!',
@@ -3365,7 +3373,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Tapping the table! Let’s flip ’em over and see how we did!',
       ],
       gin_undercut_shock: [
-        'Whoa—you undercut me?! Haha, awesome trap!! My face was way too loud!',
+        'Wait—you undercut me?! Haha, awesome trap!! My face was way too loud!',
         'Aw shucks, undercut! Still super impressed you pulled that off!',
       ],
       gin_human_pickup: [
@@ -3374,7 +3382,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gin_human_knock_or_gin: [
         'You knocked?! Awesome hand—let me count mine up quick!',
-        'Whoa, beat me to it! Let’s see those melds!',
+        'Ooh, beat me to it! Let’s see those melds!',
       ],
       gin_undercut: [
         'WAIT—I UNDERCUT YOU?! Woohoo!! Didn’t even plan that, what a surprise!',
@@ -3393,7 +3401,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Aw shucks, thirteen points! Tail’s still wagging though!',
       ],
       hearts_moon_threat: [
-        'Whoa—are they about to take ALL the Hearts?! That’s kinda amazing—and scary!',
+        'Hold on—are they about to take ALL the Hearts?! That’s kinda amazing—and scary!',
         'Uh-oh, Moon alert! Somebody grab a little Heart quick!',
       ],
       hearts_broken: [
@@ -3405,7 +3413,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Yes! Ten bonus points! Good boy, Jack!',
       ],
       hearts_human_dumped_queen: [
-        'Whoa, you slipped the Queen onto me?! Haha, nicely played—ow!',
+        'Aha, you slipped the Queen onto me?! Haha, nicely played—ow!',
         'Aw shucks, thirteen points! Gotta admit, that was slick!',
       ],
       war_tie_clash: [
@@ -3421,7 +3429,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Ooh, let’s see who wins this skirmish!',
       ],
       war_upset: [
-        'Whoa, you beat my big card?! Awesome flip—let’s go again!',
+        'No way, you beat my big card?! Awesome flip—let’s go again!',
         'Aw shucks, huge win for you! Next pile’s mine!',
       ],
       grudge_payback: [
@@ -3465,12 +3473,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Good game, friend!! Same table anytime, I’ll be right here wagging!',
       ],
       war_stolen_royal: [
-        'WHOA!! You grabbed {stolenRoyals} right out of my War burn?! What a wild twist!!',
+        'OH MAN!! You grabbed {stolenRoyals} right out of my War burn?! What a wild twist!!',
         'No way—buried {stolenRoyals} came out in the spoils!! My ears popped straight up!!',
       ],
       war_stolen_royal_won: [
         'YES!! Swept {stolenRoyals} right out of the War spoils!! My tail is going fifty miles an hour!!',
-        'WHOA—{stolenRoyals} under the burn and I won ’em?! Best War flip ever!!',
+        'YES—{stolenRoyals} under the burn and I won ’em?! Best War flip ever!!',
       ],
       hearts_moon_watch: [
         'Uh-oh—they’re sweeping every Heart mid-hand! Quick, somebody snag one!',
@@ -3505,7 +3513,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Busted at the finish line—and still grinning ear to ear! Rematch?!',
       ],
       poker_slow_roll: [
-        'Whoa—you had the winner the whole time?! Haha, my heart did a full flip-flop!!',
+        'Haha—you had the winner the whole time?! My heart just did a full flip-flop!!',
         'A slow roll?! Oh boy, you really had me sweating there—well played!!',
       ],
       poker_bluff_reveal: [
@@ -4277,335 +4285,335 @@ const CROSS_TABLE_EXCHANGES: readonly CrossTablePairScript[] = [
     attacker: 'bramwell',
     defender: 'barnaby',
     triggers: ['gofish_ask_hit_human', 'gofish_book_slammed', 'gofish_miss_pond'],
-    primaryLine: (t) => `You asked for that exact rank two turns ago, ${t}—still filed cleanly in my memory.`,
-    replyLine: (a) => `Hey, powdered sugar messes with short-term recall, ${a}!`,
+    primaryLine: (t) => `You asked that rank two turns ago, ${t}!`,
+    replyLine: (a) => `Powdered sugar wrecks my memory, ${a}!`,
   },
   {
     attacker: 'bramwell',
     defender: 'barnaby',
     triggers: ['hearts_queen_dumped_on_human', 'hearts_queen_dumped', 'winning_gloating', 'hearts_moon_threat'],
-    primaryLine: (t) => `Still tracking every card you dropped since Turn One, ${t}.`,
-    replyLine: (a) => `Man, how do you remember all that without a snack break, ${a}?!`,
+    primaryLine: (t) => `Still tracking every card you play, ${t}.`,
+    replyLine: (a) => `How do you count without snacks, ${a}?!`,
   },
   {
     attacker: 'barnaby',
     defender: 'bramwell',
     triggers: ['gofish_hook_called', 'hearts_moon_threat', 'c8_wild_suit_shift', 'winning_gloating'],
-    primaryLine: (t) => `Boom! Beat THAT with your giant memory bank, ${t}!`,
-    replyLine: (a) => `Nicely splashed, ${a}—though you did leave your high card sticking out two inches.`,
+    primaryLine: (t) => `Beat THAT with your giant memory, ${t}!`,
+    replyLine: (a) => `Bold splash, ${a}—your Ace is sticking up.`,
   },
   // Cleo needles Sunny's wagging tail; Sunny insists his tail has a mind of its own!
   {
     attacker: 'vesper',
     defender: 'clover',
     triggers: ['gofish_ask_hit_human', 'gofish_book_slammed', 'oldmaid_pluck_suspense', 'winning_gloating'],
-    primaryLine: (t) => `Your tail thumped three times under the table, ${t}. You basically read your hand aloud.`,
-    replyLine: (a) => `Hey, my tail has a mind of its own, ${a}! I was TRYING to look mysterious!`,
+    primaryLine: (t) => `Your tail thumped three times, ${t}. Busted.`,
+    replyLine: (a) => `My tail has its own mind, ${a}! Honest!`,
   },
   {
     attacker: 'vesper',
     defender: 'clover',
     triggers: ['hearts_queen_dumped_on_human', 'hearts_queen_dumped'],
-    primaryLine: (t) => `Enjoy the Queen of Spades, ${t}—your ears drooped the instant Spades led.`,
-    replyLine: (a) => `Aw man, thirteen points, ${a}?! You’re still the sneakiest cat at the table!`,
+    primaryLine: (t) => `Enjoy the Queen of Spades, ${t}—droopy ears!`,
+    replyLine: (a) => `Thirteen points, ${a}?! Sneakiest cat alive!`,
   },
   {
     attacker: 'clover',
     defender: 'vesper',
     triggers: ['gofish_book_slammed', 'oldmaid_pair_relief'],
-    primaryLine: (t) => `Look at that match, ${t}! Bet even your sharp cat eyes didn’t expect that!`,
-    replyLine: (a) => `Hmph. Pure sunshine luck, ${a}—enjoy it while my claws are sheathed.`,
+    primaryLine: (t) => `Bet even your cat eyes missed that, ${t}!`,
+    replyLine: (a) => `Pure sunshine luck, ${a}. Claws stay sharp.`,
   },
   // Beau and Glimmer spar over shiny Kings & who owns the spotlight!
   {
     attacker: 'peacock',
     defender: 'pip',
     triggers: ['gofish_book_slammed', 'c8_wild_suit_shift', 'winning_gloating', 'hearts_jack_diamonds'],
-    primaryLine: (t) => `Eyes off the royal paint, ${t}—Kings belong on center stage, not in a twig nest!`,
-    replyLine: (a) => `Ooh, shiny is MINE, ${a}! Your feathers aren’t even made of brass!`,
+    primaryLine: (t) => `Hands off royal paint, ${t}—my spotlight!`,
+    replyLine: (a) => `Shiny is MINE, ${a}! Keep your feathers!`,
   },
   {
     attacker: 'pip',
     defender: 'peacock',
     triggers: ['gofish_ask_hit_human', 'gofish_book_slammed', 'c8_draw_two_attack', 'oldmaid_pair_relief'],
-    primaryLine: (t) => `Swooped the shiny set right out from under your spotlight, ${t}!`,
-    replyLine: (a) => `How terribly gauche, ${a}! You’re upstaging my second act!`,
+    primaryLine: (t) => `Swooped the shiny set off stage, ${t}!`,
+    replyLine: (a) => `How gauche, ${a}! Stop stealing my act!`,
   },
   // Camille deadpans through Beau's showboating and calls his bluffs!
   {
     attacker: 'chameleon',
     defender: 'peacock',
     triggers: ['hearts_queen_dumped_on_human', 'hearts_queen_dumped', 'c8_wild_suit_shift', 'winning_gloating', 'grudge_payback'],
-    primaryLine: (t) => `Hard to run a subtle bluff when your feathers puff out three feet wide, ${t}.`,
-    replyLine: (a) => `It’s called presence, ${a}—something you wouldn’t understand hiding in the wallpaper!`,
+    primaryLine: (t) => `Hard to bluff when feathers puff out, ${t}.`,
+    replyLine: (a) => `It’s called presence, ${a}—try showing up!`,
   },
   {
     attacker: 'peacock',
     defender: 'chameleon',
     triggers: ['gofish_hook_called', 'c8_one_card_warning', 'hearts_moon_threat'],
-    primaryLine: (t) => `Step out of the shadows and applaud true artistry, ${t}!`,
-    replyLine: (a) => `Left eye says you’re bluffing, ${a}. Right eye says it’s almost cute.`,
+    primaryLine: (t) => `Step out of the shadows and clap, ${t}!`,
+    replyLine: (a) => `Left eye spots a bluff, ${a}. Cute try.`,
   },
   // Jinx bounces off the rail telling Shelldon to hurry up; Shelldon calmly outwaits him!
   {
     attacker: 'rocco',
     defender: 'aldous',
     triggers: ['c8_draw_two_attack', 'c8_wild_suit_shift', 'c8_one_card_warning'],
-    primaryLine: (t) => `Wake up, ${t}! Fast lane coming straight through your shell!`,
-    replyLine: (a) => `Burn all your Wilds early, ${a}, and I’ll stroll right past you at the finish.`,
+    primaryLine: (t) => `Wake up, ${t}! Fast lane through your shell!`,
+    replyLine: (a) => `Burn your Wilds early, ${a}. I’ll stroll by.`,
   },
   {
     attacker: 'rocco',
     defender: 'aldous',
     triggers: ['gofish_hook_called', 'hearts_moon_threat', 'winning_gloating'],
-    primaryLine: (t) => `Pick up the pace, ${t}! You’re moving slower than pond mud!`,
-    replyLine: (a) => `Unhurried beats reckless every evening, ${a}.`,
+    primaryLine: (t) => `Pick up the pace, ${t}! Slower than mud!`,
+    replyLine: (a) => `Unhurried beats reckless every night, ${a}.`,
   },
   {
     attacker: 'aldous',
     defender: 'rocco',
     triggers: ['hearts_queen_dumped_on_human', 'hearts_queen_dumped', 'winning_gloating', 'gofish_book_slammed', 'oldmaid_pair_relief'],
-    primaryLine: (t) => `Still bouncing off the chair rail, ${t}? Calm beats chaos every evening.`,
-    replyLine: (a) => `Calm is snooze-ville, ${a}! Watch me flip this whole table next turn!`,
+    primaryLine: (t) => `Off the rail, ${t}—calm beats chaos.`,
+    replyLine: (a) => `Calm is snooze-ville, ${a}! Watch this flip!`,
   },
   // Hank refuses to budge against Jinx's pranks & Gus's crumbs!
   {
     attacker: 'mochi',
     defender: 'rocco',
     triggers: ['gofish_book_slammed', 'c8_draw_two_attack', 'grudge_payback', 'winning_gloating'],
-    primaryLine: (t) => `Jump around all day, ${t}—you still ain’t budging me off this lead.`,
-    replyLine: (a) => `Ooh-ooh, challenge accepted, ${a}! Bet ten bananas I rattle you by Turn Five!`,
+    primaryLine: (t) => `Jump all day, ${t}—I ain’t budging an inch.`,
+    replyLine: (a) => `Ooh-ooh! Ten bananas I rattle you, ${a}!`,
   },
   {
     attacker: 'mochi',
     defender: 'barnaby',
     triggers: ['gofish_book_slammed', 'hearts_queen_dumped_on_human', 'hearts_queen_dumped', 'c8_wild_suit_shift'],
-    primaryLine: (t) => `Keep your donut crumbs on your own half of the felt, ${t}.`,
-    replyLine: (a) => `Hey, those crumbs are lucky, ${a}! Look how big my stack—okay, bad example!`,
+    primaryLine: (t) => `Keep donut crumbs on your side, ${t}.`,
+    replyLine: (a) => `Hey, lucky crumbs, ${a}—bad example!`,
   },
   // Cleo and Camille — two elite sharks trading icy mind games!
   {
     attacker: 'vesper',
     defender: 'chameleon',
     triggers: ['hearts_queen_dumped_on_human', 'hearts_queen_dumped', 'hearts_moon_threat', 'c8_wild_suit_shift', 'winning_gloating'],
-    primaryLine: (t) => `Your cheek scales warmed a fraction there, ${t}. Careful who you try to bluff.`,
-    replyLine: (a) => `Maybe I warmed ’em on purpose, ${a}. Keep guessing.`,
+    primaryLine: (t) => `Your scales warmed up, ${t}. Nice try.`,
+    replyLine: (a) => `Warmed ’em on purpose, ${a}. Keep guessing.`,
   },
   {
     attacker: 'chameleon',
     defender: 'vesper',
     triggers: ['gofish_ask_hit_human', 'c8_draw_two_attack', 'oldmaid_pluck_suspense', 'grudge_payback'],
-    primaryLine: (t) => `Clocked your trap two turns early, ${t}. Turns out two eyes beat narrowed slits.`,
-    replyLine: (a) => `Tch—clever lizard. Enjoy the round while I sharpen my claws, ${a}.`,
+    primaryLine: (t) => `Clocked your trap early, ${t}. Two eyes win.`,
+    replyLine: (a) => `Clever lizard, ${a}. Claws come out next.`,
   },
   // Hector vs Jinx — iron memory vs pure prank chaos!
   {
     attacker: 'bramwell',
     defender: 'rocco',
     triggers: ['hearts_moon_threat', 'c8_draw_two_attack', 'gofish_book_slammed'],
-    primaryLine: (t) => `I remember every single card you’ve played since Turn One, ${t}.`,
-    replyLine: (a) => `Yeah, well even I don’t know what I’m playing next, ${a}—beat THAT!`,
+    primaryLine: (t) => `I remember every card you dropped, ${t}.`,
+    replyLine: (a) => `Even I don’t know my next chaos play, ${a}!`,
   },
   // Glimmer vs Hank — shiny-card covetousness vs immovable hooves!
   {
     attacker: 'pip',
     defender: 'mochi',
     triggers: ['gofish_ask_hit_human', 'gofish_hook_called', 'oldmaid_pluck_suspense'],
-    primaryLine: (t) => `You’ve got a shiny King hidden under those big hooves, ${t}—I can feel it!`,
-    replyLine: (a) => `Keep your beak off my pairs, ${a}, and nobody gets ruffled.`,
+    primaryLine: (t) => `Shiny King under those hooves, ${t}!`,
+    replyLine: (a) => `Keep your beak off my pairs, ${a}.`,
   },
   // Sunny and Shelldon — wholesome odd couple!
   {
     attacker: 'clover',
     defender: 'aldous',
     triggers: ['opening_deal', 'gofish_book_slammed', 'oldmaid_pair_relief', 'hand_win_celebration'],
-    primaryLine: (t) => `Isn’t this the best card table ever, ${t}?!`,
-    replyLine: (a) => `You certainly bring the sunshine, ${a}—just breathe once between turns!`,
+    primaryLine: (t) => `Best card table ever, right ${t}?!`,
+    replyLine: (a) => `Great sunshine, ${a}—breathe between turns!`,
   },
   // Gus blundering into Cleo's trap!
   {
     attacker: 'barnaby',
     defender: 'vesper',
     triggers: ['c8_draw_two_attack', 'gofish_hook_called', 'hearts_moon_threat'],
-    primaryLine: (t) => `Haha, watch a real gut-instinct play, ${t}!`,
-    replyLine: (a) => `Adorable, ${a}. You just walked straight into my trap—again.`,
+    primaryLine: (t) => `Haha, watch pure gut instinct, ${t}!`,
+    replyLine: (a) => `Adorable, ${a}. Straight into my trap again.`,
   },
   // Wildcard table cross-talk for any remaining 3P / 4P seat pairings
   {
     attacker: '*',
     defender: '*',
     triggers: ['c8_draw_two_attack'],
-    primaryLine: (t) => `Hold these extra two for me, ${t}—your hand looked a touch too light!`,
-    replyLine: (a) => `Oh, real neighborly of you, ${a}. Don’t get comfortable!`,
+    primaryLine: (t) => `Hold two extra cards, ${t}—too light!`,
+    replyLine: (a) => `Real neighborly, ${a}. Don’t get comfy!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['c8_one_card_warning'],
-    primaryLine: (t) => `Down to my final card, ${t}—somebody better find a stopper quick!`,
-    replyLine: (a) => `Table alert—don’t let ${a} coast out on a free suit!`,
+    primaryLine: (t) => `Final card in hand, ${t}—find a stopper!`,
+    replyLine: (a) => `Table alert—don’t let ${a} coast out!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hearts_moon_threat'],
-    primaryLine: (t) => `Nobody’s stopped my Hearts yet, ${t}—care to donate the rest?`,
-    replyLine: (a) => `Wake up, table—somebody grab a cheap Heart before ${a} runs all twenty-six!`,
+    primaryLine: (t) => `Still running Hearts, ${t}—donate more?`,
+    replyLine: (a) => `Grab a cheap Heart before ${a} runs 26!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hearts_queen_dumped_on_human', 'hearts_queen_dumped'],
-    primaryLine: (t) => `Thought that Queen of Spades looked much cozier on your side, ${t}!`,
-    replyLine: (a) => `Thirteen points with a grin, ${a}? Oh, I’m remembering that next deal!`,
+    primaryLine: (t) => `Queen of Spades looks cozy on you, ${t}!`,
+    replyLine: (a) => `Thirteen with a grin, ${a}? Payback time!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hearts_broken'],
-    primaryLine: (t) => `Hearts are wide open now, ${t}—watch your voids!`,
-    replyLine: (a) => `Way ahead of you, ${a}. Let’s see who eats the Queen first!`,
+    primaryLine: (t) => `Hearts are wide open now, ${t}—watch out!`,
+    replyLine: (a) => `Way ahead of you, ${a}. Who eats Q♠?`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['oldmaid_pluck_suspense'],
-    primaryLine: (t) => `Hold that fan steady, ${t}—let’s see what you’re hiding on the end!`,
-    replyLine: (a) => `Pick whichever you please, ${a}. Every one of ’em’s harmless—probably!`,
+    primaryLine: (t) => `Hold that fan steady, ${t}—let’s peek!`,
+    replyLine: (a) => `Pick away, ${a}. Totally harmless—maybe!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['gofish_book_slammed'],
-    primaryLine: (t) => `Full set locked down, ${t}—try catching up to that tally!`,
-    replyLine: (a) => `Enjoy the applause, ${a}—my next pull is closing the gap!`,
+    primaryLine: (t) => `Full set locked down, ${t}—catch up!`,
+    replyLine: (a) => `Enjoy it, ${a}—my next pull closes fast!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['gofish_hook_called', 'go_fish_hook_hit', 'go_fish_hook_miss'],
-    primaryLine: (t) => `Double stakes on the table, ${t}—let’s see if your nerve holds!`,
-    replyLine: (a) => `Bold call, ${a}! Hope your memory’s as sharp as your brag!`,
+    primaryLine: (t) => `Double stakes down, ${t}—don’t blink!`,
+    replyLine: (a) => `Bold call, ${a}! Hope your memory holds!`,
   },
   // Rich Air-Pocket 2-Beat Cross-Seat Roasts (opening deal, idle, War spoils, Gin/Hearts/Old Maid showdowns, Poker & Blackjack)
   {
     attacker: 'vesper',
     defender: 'barnaby',
     triggers: ['opening_deal', 'human_slow_play', 'slow_play_needle'],
-    primaryLine: (t) => `Try keeping your cards straight this deal, ${t}—I can read your Ace from across the wood.`,
-    replyLine: (a) => `Hey—that’s a strategic slant, ${a}! Totally throws off your cat math!`,
+    primaryLine: (t) => `Straighten your fan, ${t}—I see your Ace!`,
+    replyLine: (a) => `Strategic slant, ${a}! Beats cat math!`,
   },
   {
     attacker: 'rocco',
     defender: 'aldous',
     triggers: ['opening_deal', 'human_slow_play', 'slow_play_needle'],
-    primaryLine: (t) => `Clock’s ticking, ${t}—even a glacier would’ve dropped a card by now!`,
-    replyLine: (a) => `Haste feeds bad discards, ${a}. Let ’em think while you hang off the rail.`,
+    primaryLine: (t) => `Clock’s ticking, ${t}—glaciers move faster!`,
+    replyLine: (a) => `Haste feeds bad discards, ${a}. Slow down.`,
   },
   {
     attacker: 'peacock',
     defender: 'chameleon',
     triggers: ['opening_deal', 'hand_win_celebration', 'match_win'],
-    primaryLine: (t) => `Step into the light for once, ${t}—opening night deserves proper posture!`,
-    replyLine: (a) => `Keep fanning those tail feathers, ${a}. Makes reading your hand effortless.`,
+    primaryLine: (t) => `Step into the light, ${t}—proper posture!`,
+    replyLine: (a) => `Keep fanning tail feathers, ${a}. Easy read.`,
   },
   {
     attacker: 'mochi',
     defender: 'pip',
     triggers: ['war_tie_clash'],
-    primaryLine: (t) => `Three cards face-down on the wood, ${t}—hope you didn’t bury a shiny crown in there!`,
-    replyLine: (a) => `Squawk!! Don’t even jinx my royals before we flip, ${a}!`,
+    primaryLine: (t) => `Three down, ${t}—hope no royal’s buried!`,
+    replyLine: (a) => `Squawk! Don’t jinx my crowns yet, ${a}!`,
   },
   {
     attacker: 'mochi',
     defender: 'pip',
     triggers: ['war_stolen_royal', 'war_pot_swept'],
-    primaryLine: (t, ctx) => `Buried ${formatStolenRoyals(ctx.stolenRoyalsLabel)} under that War pile, ${t}—now that’s heavy haul!`,
-    replyLine: (a) => `Squawk!! My gleaming crowns! Give ’em back right this second, ${a}!`,
+    primaryLine: (t, ctx) => `Buried ${formatStolenRoyals(ctx.stolenRoyalsLabel)} in that War, ${t}!`,
+    replyLine: (a) => `Squawk! My gleaming crowns—give ’em back, ${a}!`,
   },
   {
     attacker: 'mochi',
     defender: 'pip',
     triggers: ['war_stolen_royal_won'],
-    primaryLine: (t, ctx) => `Swept buried ${formatStolenRoyals(ctx.stolenRoyalsLabel)} straight into my stack, ${t}—now that’s a heavy War haul!`,
-    replyLine: (a) => `Squawk!! Look at all those gleaming crowns heading your way, ${a}!`,
+    primaryLine: (t, ctx) => `Swept ${formatStolenRoyals(ctx.stolenRoyalsLabel)} to my stack, ${t}!`,
+    replyLine: (a) => `Squawk! My gleaming crowns, ${a}!`,
   },
   {
     attacker: 'bramwell',
     defender: 'rocco',
     triggers: ['hearts_moon_watch', 'hearts_moon_shot'],
-    primaryLine: (t) => `Count the Hearts, ${t}—if nobody drops a stopper, we all eat twenty-six.`,
-    replyLine: (a) => `Hey, don’t look at me, ${a}! I’m rooting for total chaos!`,
+    primaryLine: (t) => `Count Hearts, ${t}—or we all eat 26.`,
+    replyLine: (a) => `Don’t look at me, ${a}! I love chaos!`,
   },
   {
     attacker: 'clover',
     defender: 'vesper',
     triggers: ['gin_undercut_shock', 'gin_undercut', 'gin_knock_or_gin', 'gin_knock'],
-    primaryLine: (t) => `Whoa—did you see that undercut, ${t}?! Best twist all evening!`,
-    replyLine: (a) => `Quiet, ${a}—you’re wagging the whole card tray off balance.`,
+    primaryLine: (t) => `What an undercut, ${t}! Best twist!`,
+    replyLine: (a) => `Easy, ${a}—your tail’s shaking the tray.`,
   },
   {
     attacker: 'barnaby',
     defender: 'mochi',
     triggers: ['poker_all_in_sweat', 'poker_bluff_reveal', 'poker_slow_roll'],
-    primaryLine: (t) => `All the clay in the middle, ${t}—bet my gut beats your iron nerve!`,
-    replyLine: (a) => `Keep splashing donuts and chips, ${a}. My hooves ain’t moving an inch.`,
+    primaryLine: (t) => `All-in, ${t}—my gut beats your iron nerve!`,
+    replyLine: (a) => `Splash donuts, ${a}. My hooves stay planted.`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['opening_deal'],
-    primaryLine: (t) => `Fresh shuffle on the wood, ${t}—try keeping your tells tucked in early!`,
-    replyLine: (a) => `Worry about your own cards, ${a}—let’s see who blinks first!`,
+    primaryLine: (t) => `Fresh deal, ${t}—keep your tells tucked!`,
+    replyLine: (a) => `Watch your own cards, ${a}—let’s deal!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['human_slow_play', 'slow_play_needle'],
-    primaryLine: (t) => `Must be a real knot down there, ${t}—we’re practically growing moss waiting!`,
-    replyLine: (a) => `Easy now, ${a}—long pauses usually mean a big trap is cooking!`,
+    primaryLine: (t) => `Real knot down there, ${t}—growing moss!`,
+    replyLine: (a) => `Easy, ${a}—long pauses hide big traps!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['war_tie_clash'],
-    primaryLine: (t) => `Deadlock on the felt, ${t}—three blind cards riding on one big flip!`,
-    replyLine: (a) => `Turn that top card over, ${a}—let’s see who owns the pot!`,
+    primaryLine: (t) => `Deadlock, ${t}—three blind cards riding!`,
+    replyLine: (a) => `Flip that champion, ${a}—who owns it?!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['war_stolen_royal', 'war_pot_swept'],
-    primaryLine: (t, ctx) => `Did you see ${formatStolenRoyals(ctx.stolenRoyalsLabel)} buried in those spoils, ${t}?!`,
-    replyLine: (a) => `Pure highway robbery, ${a}—that flip changed the whole match!`,
+    primaryLine: (t, ctx) => `Spotted ${formatStolenRoyals(ctx.stolenRoyalsLabel)} in spoils, ${t}!`,
+    replyLine: (a) => `Pure robbery, ${a}—what a match swing!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['war_stolen_royal_won'],
-    primaryLine: (t, ctx) => `Swept buried ${formatStolenRoyals(ctx.stolenRoyalsLabel)} straight off the War pile into my deck, ${t}!`,
-    replyLine: (a) => `What a royal heist, ${a}—that flip swung the whole table!`,
+    primaryLine: (t, ctx) => `Swept ${formatStolenRoyals(ctx.stolenRoyalsLabel)} off the War pile, ${t}!`,
+    replyLine: (a) => `What a royal heist, ${a}! Huge swing!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hearts_moon_watch'],
-    primaryLine: (t) => `Eyes on the Hearts stack, ${t}—a Moon sweep is roaring down the track!`,
-    replyLine: (a) => `Everybody hold a stopper, ${a}—nobody wants twenty-six on their slate!`,
+    primaryLine: (t) => `Watch those Hearts, ${t}—Moon run building!`,
+    replyLine: (a) => `Hold a stopper, ${a}—nobody eats 26!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hearts_moon_shot'],
-    primaryLine: (t) => `All twenty-six Hearts swept clean, ${t}—we just got hit by a full Moon!`,
-    replyLine: (a) => `Unbelievable Moon Shot, ${a}—nobody’s living that twenty-six down soon!`,
+    primaryLine: (t) => `All 26 Hearts swept—full Moon hit, ${t}!`,
+    replyLine: (a) => `What a Moon Shot, ${a}—brutal twenty-six!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['gin_undercut_shock', 'gin_undercut', 'gin_knock_or_gin', 'gin_knock'],
-    primaryLine: (t) => `Walked straight into that showdown, ${t}—what a razor-sharp finish!`,
-    replyLine: (a) => `Count every deadwood pip twice next time, ${a}!`,
+    primaryLine: (t) => `Razor-sharp showdown finish, ${t}!`,
+    replyLine: (a) => `Count every deadwood pip twice, ${a}!`,
   },
   {
     attacker: '*',
@@ -4613,44 +4621,490 @@ const CROSS_TABLE_EXCHANGES: readonly CrossTablePairScript[] = [
     triggers: ['old_maid_caught', 'oldmaid_safe_escape'],
     primaryLine: (t, ctx) =>
       ctx.isClassicMode
-        ? `That odd Queen sure knows how to crash a party, ${t}!`
-        : `That lone Queen of Spades sure knows how to crash a party, ${t}!`,
-    replyLine: (a) => `Just glad she landed far away from my end of the table, ${a}!`,
+        ? `Odd Queen loves crashing parties, ${t}!`
+        : `Lone Q♠ loves crashing parties, ${t}!`,
+    replyLine: (a) => `Glad she dodged my end of felt, ${a}!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['gofish_caught_on_line'],
-    primaryLine: (t) => `Pulled the exact wish straight off the pond, ${t}—who stacked this deck?!`,
-    replyLine: (a) => `Save some of that pond magic for the rest of us, ${a}!`,
+    primaryLine: (t) => `Pulled my exact wish off top, ${t}!`,
+    replyLine: (a) => `Save some pond luck for us, ${a}!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hand_win_celebration', 'match_win'],
-    primaryLine: (t) => `What a finish on the felt, ${t}—ready to shuffle fresh for payback?`,
-    replyLine: (a) => `Deal ’em straight out, ${a}—nobody’s leaving this chair yet!`,
+    primaryLine: (t) => `Sharp finish, ${t}—ready for payback?`,
+    replyLine: (a) => `Deal ’em out, ${a}—nobody’s leaving yet!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['hand_loss_groan', 'match_bust'],
-    primaryLine: (t) => `You took that finish clean, ${t}—shuffle ’em straight back for a rematch!`,
-    replyLine: (a) => `Anytime you’re ready, ${a}—let’s see if the next deal treats you kinder!`,
+    primaryLine: (t) => `Clean finish, ${t}—shuffle for a rematch!`,
+    replyLine: (a) => `Anytime, ${a}—let’s run the next deal!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['poker_all_in_sweat', 'poker_bluff_reveal', 'poker_slow_roll'],
-    primaryLine: (t) => `Whole pot hanging by a thread, ${t}—that’s real felt theater right there!`,
-    replyLine: (a) => `Keep your stack steady, ${a}—next orbit belongs to me!`,
+    primaryLine: (t) => `Whole pot on the river, ${t}—pure theater!`,
+    replyLine: (a) => `Hold steady, ${a}—next orbit is mine!`,
+  },
+  {
+    attacker: 'bramwell',
+    defender: 'barnaby',
+    triggers: ['war_stolen_royal', 'war_pot_swept'],
+    primaryLine: (t, ctx) => `Buried ${formatStolenRoyals(ctx.stolenRoyalsLabel)} vanished into your stack, ${t}—my ledger hurts!`,
+    replyLine: (a) => `Hehe, finders keepers on the duel mat, ${a}—want a donut?!`,
+  },
+  {
+    attacker: 'barnaby',
+    defender: 'mochi',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t, ctx) =>
+      (ctx.grudgeCount ?? 0) >= 2
+        ? `Queen of Spades AGAIN, ${t}! Twice this match!`
+        : `Thirteen straight in your lap, ${t}!`,
+    replyLine: (a) => `Quit snickering, ${a}—my hooves remember!`,
+  },
+  {
+    attacker: 'vesper',
+    defender: 'bramwell',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t, ctx) =>
+      (ctx.grudgeCount ?? 0) >= 2
+        ? `Another Queen for your ledger, ${t}!`
+        : `Even your memory missed that Queen, ${t}!`,
+    replyLine: (a) => `Logged in ink, ${a}—wait for next pass.`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t, ctx) =>
+      (ctx.grudgeCount ?? 0) >= 2
+        ? `Second Queen of Spades on your slate, ${t}!`
+        : `Thirteen straight onto your lap, ${t}!`,
+    replyLine: (a) => `Keep grinning, ${a}—payback’s coming next!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Special delivery: Queen of Spades, ${t}!`,
+    replyLine: (a) => `You waited all hand to drop that, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Enjoy those thirteen points, ${t}!`,
+    replyLine: (a) => `Next Heart trick goes straight to you, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Slid the Black Lady right onto you, ${t}!`,
+    replyLine: (a) => `Cold blooded void play over there, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_ate_queen'],
+    primaryLine: (t) => `Oof—I just swallowed the Queen whole, ${t}!`,
+    replyLine: (a) => `Better your chair than mine, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_ate_queen'],
+    primaryLine: (t) => `Stuck eating thirteen points on my lead, ${t}!`,
+    replyLine: (a) => `Rough Spade trap right there, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_ate_queen'],
+    primaryLine: (t) => `Walked straight into the Black Lady, ${t}!`,
+    replyLine: (a) => `Count those Spades twice next hand, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['gofish_book_slammed'],
+    primaryLine: (t) => `Four of a kind down—thanks for those, ${t}!`,
+    replyLine: (a) => `Quit raiding my hand over there, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['gofish_book_slammed'],
+    primaryLine: (t) => `Slammed that full Book straight off you, ${t}!`,
+    replyLine: (a) => `How did you track that exact rank, ${a}?!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['gofish_book_slammed'],
+    primaryLine: (t) => `Clean four-card set on the wood, ${t}!`,
+    replyLine: (a) => `Save some Books for the rest of us, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['gofish_book_slammed'],
+    primaryLine: (t) => `Locked that Book right off your rack, ${t}!`,
+    replyLine: (a) => `I’m guarding my next pair tighter, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['go_fish_hook_hit'],
+    primaryLine: (t) => `Hook ×2 landed clean—double points, ${t}!`,
+    replyLine: (a) => `You tracked my hand way too close, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['go_fish_hook_hit'],
+    primaryLine: (t) => `Called the Hook and nailed the draw, ${t}!`,
+    replyLine: (a) => `Double points off me? Ouch, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['c8_wild_suit_shift'],
+    primaryLine: (t) => `Wild Eight down—good luck in this suit, ${t}!`,
+    replyLine: (a) => `You picked my dead suit on purpose, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['c8_wild_suit_shift'],
+    primaryLine: (t) => `Flipping the whole table’s suit on you, ${t}!`,
+    replyLine: (a) => `Bold Eight—hope you stocked that suit, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['c8_wild_suit_shift'],
+    primaryLine: (t) => `New suit called—got a match over there, ${t}?`,
+    replyLine: (a) => `Always right when my hand ran dry, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['c8_draw_two_attack'],
+    primaryLine: (t) => `Slide two fresh cards off the stock, ${t}!`,
+    replyLine: (a) => `Wait till my next Two hits back, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['c8_draw_two_attack'],
+    primaryLine: (t) => `Stacking a Draw Two right in your lap, ${t}!`,
+    replyLine: (a) => `No mercy on this felt today, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['c8_draw_two_attack'],
+    primaryLine: (t) => `Extra cargo heading your way, ${t}!`,
+    replyLine: (a) => `Logging that payback right now, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['oldmaid_pair_relief'],
+    primaryLine: (t) => `Snapped a clean pair off your fan, ${t}!`,
+    replyLine: (a, ctx) =>
+      ctx.isClassicMode
+        ? `Lucky dodge past the odd Queen, ${a}!`
+        : `Lucky dodge past the Queen of Spades, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['oldmaid_pair_relief'],
+    primaryLine: (t) => `Matched clean right out of your hand, ${t}!`,
+    replyLine: (a) => `How did you pick the exact mate, ${a}?!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['oldmaid_pair_relief'],
+    primaryLine: (t) => `Two fewer cards—phew, safe pull, ${t}!`,
+    replyLine: (a) => `Next draw won’t go that smoothly, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['oldmaid_safe_escape'],
+    primaryLine: (t) => `Hands empty—I’m safe out of the fire, ${t}!`,
+    replyLine: (a) => `Must be nice watching from safety, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['old_maid_caught'],
+    primaryLine: (t, ctx) =>
+      ctx.isClassicMode
+        ? `Stuck holding the odd Queen at the wire, ${t}!`
+        : `Stuck with the lone Queen of Spades, ${t}!`,
+    replyLine: (a) => `Glad she stayed off my side of felt, ${a}!`,
+  },
+  {
+    attacker: 'vesper',
+    defender: 'barnaby',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Drop those crumbs, ${t}—Q♠ just landed!`,
+    replyLine: (a) => `Aw man, ${a}! Right on top of my Ace?!`,
+  },
+  {
+    attacker: 'barnaby',
+    defender: 'vesper',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Haha, caught you napping with Q♠, ${t}!`,
+    replyLine: (a) => `Claws out next trick, ${a}. Enjoy it now.`,
+  },
+  {
+    attacker: 'clover',
+    defender: 'vesper',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Whoops—sorry ${t}, nowhere else for Q♠!`,
+    replyLine: (a) => `Sure looked accidental, ${a}. Noted.`,
+  },
+  {
+    attacker: 'peacock',
+    defender: 'aldous',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `A grand Queen of Spades entrance, ${t}!`,
+    replyLine: (a) => `Pulling back into my shell, ${a}. Brutal.`,
+  },
+  {
+    attacker: 'chameleon',
+    defender: 'bramwell',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Hid that Spade void clean past you, ${t}!`,
+    replyLine: (a) => `I won’t forget that void twice, ${a}.`,
+  },
+  {
+    attacker: 'rocco',
+    defender: 'mochi',
+    triggers: ['hearts_queen_dumped'],
+    primaryLine: (t) => `Surprise Queen right off the top, ${t}!`,
+    replyLine: (a) => `Keep laughing, ${a}—my turn comes soon.`,
+  },
+  {
+    attacker: 'barnaby',
+    defender: 'clover',
+    triggers: ['hearts_ate_queen'],
+    primaryLine: (t) => `Ugh, bit right into Q♠ myself, ${t}!`,
+    replyLine: (a) => `Tough break, ${a}—plenty of tricks left!`,
+  },
+  {
+    attacker: 'vesper',
+    defender: 'barnaby',
+    triggers: ['oldmaid_pair_relief'],
+    primaryLine: (t) => `Clean match off your sloppy fan, ${t}!`,
+    replyLine: (a) => `Hey! My fan’s got character, ${a}!`,
+  },
+  {
+    attacker: 'clover',
+    defender: 'bramwell',
+    triggers: ['oldmaid_pair_relief'],
+    primaryLine: (t) => `Yes! Paired right off your trunk, ${t}!`,
+    replyLine: (a) => `Steady ears, ${a}—mind the Queen next.`,
+  },
+  {
+    attacker: 'rocco',
+    defender: 'aldous',
+    triggers: ['oldmaid_safe_escape'],
+    primaryLine: (t) => `Empty paws—good luck down there, ${t}!`,
+    replyLine: (a) => `Slow and steady still dodges her, ${a}.`,
+  },
+  {
+    attacker: 'chameleon',
+    defender: 'peacock',
+    triggers: ['old_maid_caught'],
+    primaryLine: (t, ctx) =>
+      ctx.isClassicMode
+        ? `Even camo couldn’t dodge that Queen, ${t}!`
+        : `Even camo couldn’t dodge Q♠, ${t}!`,
+    replyLine: (a) => `A dramatic finale suits you, ${a}!`,
+  },
+  {
+    attacker: 'bramwell',
+    defender: 'barnaby',
+    triggers: ['gofish_book_slammed', 'go_fish_hook_hit'],
+    primaryLine: (t) => `Tracked every single one of those, ${t}!`,
+    replyLine: (a) => `Elephant memory ain’t fair, ${a}!`,
+  },
+  {
+    attacker: 'vesper',
+    defender: 'pip',
+    triggers: ['gofish_book_slammed', 'go_fish_hook_hit'],
+    primaryLine: (t) => `Four down—out-hoarded the magpie, ${t}!`,
+    replyLine: (a) => `Hey, those shiny royals were mine, ${a}!`,
+  },
+  {
+    attacker: 'clover',
+    defender: 'mochi',
+    triggers: ['gofish_book_slammed', 'go_fish_hook_hit'],
+    primaryLine: (t) => `Woohoo, full Book straight down, ${t}!`,
+    replyLine: (a) => `Keep wagging—I’m taking the next one, ${a}.`,
+  },
+  {
+    attacker: 'rocco',
+    defender: 'vesper',
+    triggers: ['c8_wild_suit_shift', 'c8_draw_two_attack'],
+    primaryLine: (t) => `Chaos Eight! New suit coming up, ${t}!`,
+    replyLine: (a) => `Cute trick, ${a}—watch me flip it back.`,
+  },
+  {
+    attacker: 'peacock',
+    defender: 'barnaby',
+    triggers: ['c8_wild_suit_shift', 'c8_draw_two_attack'],
+    primaryLine: (t) => `Dazzling pivot straight into you, ${t}!`,
+    replyLine: (a) => `Hey—quit flexing on my cards, ${a}!`,
+  },
+  // Wave 3 Bespoke Portrait-Native Cross-Table Exchanges (all <= 52 chars even with 8-char mascot names!)
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_moon_watch'],
+    primaryLine: (t) => `Stop that Moon sweep right now, ${t}!`,
+    replyLine: (a) => `Hanging onto my high Heart, ${a}!`,
+  },
+  {
+    attacker: 'vesper',
+    defender: 'barnaby',
+    triggers: ['hearts_moon_watch'],
+    primaryLine: (t) => `Wake up, ${t}—they’re running the Moon!`,
+    replyLine: (a) => `Hold on! Blocking every Heart now, ${a}!`,
+  },
+  {
+    attacker: 'bramwell',
+    defender: 'aldous',
+    triggers: ['hearts_moon_watch'],
+    primaryLine: (t) => `Hold a high Heart stopper, ${t}!`,
+    replyLine: (a) => `Shell’s up—nobody’s sweeping us, ${a}.`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_moon_shot'],
+    primaryLine: (t) => `Swept all twenty-six right past you, ${t}!`,
+    replyLine: (a) => `A full Moon sweep?! Hats off, ${a}!`,
+  },
+  {
+    attacker: 'barnaby',
+    defender: 'vesper',
+    triggers: ['hearts_moon_shot'],
+    primaryLine: (t) => `BOOM! Shot the whole Moon, ${t}!`,
+    replyLine: (a) => `Sloppy pig swept twenty-six?! Wow, ${a}.`,
+  },
+  {
+    attacker: 'peacock',
+    defender: 'mochi',
+    triggers: ['hearts_moon_shot'],
+    primaryLine: (t) => `Behold a flawless Moon sweep, ${t}!`,
+    replyLine: (a) => `Hmph. Showboat actually pulled it, ${a}.`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['hearts_jack_diamonds'],
+    primaryLine: (t) => `Minus ten on the Jack of Diamonds, ${t}!`,
+    replyLine: (a) => `Walked straight off with my bonus, ${a}!`,
+  },
+  {
+    attacker: 'pip',
+    defender: 'vesper',
+    triggers: ['hearts_jack_diamonds'],
+    primaryLine: (t) => `Shiny Jack of Diamonds is mine, ${t}!`,
+    replyLine: (a) => `Magpie beat me to ten free points, ${a}.`,
+  },
+  {
+    attacker: 'clover',
+    defender: 'aldous',
+    triggers: ['hearts_jack_diamonds'],
+    primaryLine: (t) => `Snagged that lucky Diamond Jack, ${t}!`,
+    replyLine: (a) => `Nice timing—kept it clean too, ${a}.`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['gofish_caught_on_line'],
+    primaryLine: (t) => `Fished my own wish right off top, ${t}!`,
+    replyLine: (a) => `Lucky pond pull—keep your turn, ${a}!`,
+  },
+  {
+    attacker: 'barnaby',
+    defender: 'bramwell',
+    triggers: ['gofish_caught_on_line'],
+    primaryLine: (t) => `Haha! Pulled my exact card, ${t}!`,
+    replyLine: (a) => `Pure gut luck over odds today, ${a}.`,
+  },
+  {
+    attacker: 'clover',
+    defender: 'mochi',
+    triggers: ['gofish_caught_on_line'],
+    primaryLine: (t) => `Woohoo! Fished my wish clean, ${t}!`,
+    replyLine: (a) => `Tail’s thumping the whole table, ${a}.`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['gofish_cap_fourth'],
+    primaryLine: (t) => `Capped the fourth right on your Trio, ${t}!`,
+    replyLine: (a) => `Hey! That Trio was sitting safe, ${a}!`,
+  },
+  {
+    attacker: 'mochi',
+    defender: 'barnaby',
+    triggers: ['gofish_cap_fourth'],
+    primaryLine: (t) => `Hoof down—capped your Trio clean, ${t}!`,
+    replyLine: (a) => `Aw man, right off my favorite pile, ${a}!`,
+  },
+  {
+    attacker: 'vesper',
+    defender: 'pip',
+    triggers: ['gofish_cap_fourth'],
+    primaryLine: (t) => `Capped your shiny Trio, ${t}. Mine now.`,
+    replyLine: (a) => `Keep your claws off my crown, ${a}!`,
+  },
+  {
+    attacker: '*',
+    defender: '*',
+    triggers: ['crazy_eights_one_card', 'c8_one_card_warning'],
+    primaryLine: (t) => `Down to my final card over here, ${t}!`,
+    replyLine: (a) => `Not so fast—checking my stoppers, ${a}!`,
+  },
+  {
+    attacker: 'rocco',
+    defender: 'aldous',
+    triggers: ['crazy_eights_one_card', 'c8_one_card_warning'],
+    primaryLine: (t) => `One card left! Try catching me, ${t}!`,
+    replyLine: (a) => `Steady now—I’ve got a stopper, ${a}.`,
+  },
+  {
+    attacker: 'chameleon',
+    defender: 'peacock',
+    triggers: ['crazy_eights_one_card', 'c8_one_card_warning'],
+    primaryLine: (t) => `Down to one before you noticed, ${t}!`,
+    replyLine: (a) => `Stealing my spotlight? Never, ${a}!`,
   },
   {
     attacker: '*',
     defender: '*',
     triggers: ['blackjack_dealer_bust', 'blackjack_natural_21'],
-    primaryLine: (t) => `Now THAT is how you beat the house, ${t}—stack that clay high!`,
-    replyLine: (a) => `Hot shoe tonight, ${a}—keep ’em coming right off the top!`,
+    primaryLine: (t) => `Beat the house clean, ${t}—stack that clay!`,
+    replyLine: (a) => `Hot shoe tonight, ${a}—keep ’em dealing!`,
   },
 ];
 
@@ -4737,6 +5191,11 @@ function interpolateTemplate(template: string, ctx: BanterContext): string {
     .replace(/\ba ((?:Ace|Eight|ace|eight)\b|A[♠♥♦♣])/g, 'an $1')
     .replace(/\bA ((?:Ace|Eight|ace|eight)\b|A[♠♥♦♣])/g, 'An $1');
 
+  return applyBanterVariantSanitizers(out, ctx);
+}
+
+function applyBanterVariantSanitizers(raw: string, ctx: BanterContext): string {
+  let out = raw;
   if (
     ctx.isClassicMode &&
     (ctx.gameId === 'old_maid' ||
@@ -4748,6 +5207,49 @@ function interpolateTemplate(template: string, ctx: BanterContext): string {
       .replace(/\bthe lone Queen of Spades\b/gi, 'that odd Queen')
       .replace(/\bthe Queen of Spades\b/gi, 'that odd Queen')
       .replace(/\bQueen of Spades\b/gi, 'odd Queen');
+  }
+
+  if (
+    ctx.warTieBurnCount === 1 &&
+    (ctx.gameId === 'classic_war' || ctx.trigger === 'war_tie_clash')
+  ) {
+    out = out
+      .replace(/\bThree cards down\b/g, 'One burn down')
+      .replace(/\bthree cards down\b/g, 'one burn down')
+      .replace(/\bThree cards staked\b/g, 'One burn staked')
+      .replace(/\bthree cards staked\b/g, 'one burn staked')
+      .replace(/\bThree blind cards\b/g, 'One burn card')
+      .replace(/\bthree blind cards\b/g, 'one burn card')
+      .replace(/\bThree blind down\b/g, 'One blind down')
+      .replace(/\bthree blind down\b/g, 'one blind down')
+      .replace(/\bThree face-down\b/g, 'One face-down')
+      .replace(/\bthree face-down\b/g, 'one face-down')
+      .replace(/\bThree down\b/g, 'One down')
+      .replace(/\bthree down\b/g, 'one down')
+      .replace(/\blaying three down\b/g, 'laying one down')
+      .replace(/\bPut three down\b/g, 'Put one down')
+      .replace(/\bStack three blind\b/g, 'Stack one blind')
+      .replace(/\bstack three blind\b/g, 'stack one blind')
+      .replace(/\bStack three\b/g, 'Stack one')
+      .replace(/\bstack three\b/g, 'stack one')
+      .replace(/\bTen cards\b/g, 'Six cards')
+      .replace(/\bten cards\b/g, 'six cards')
+      .replace(/\bten-card pots\b/g, 'six-card pots')
+      .replace(/\band ten riding\b/g, 'and six riding');
+  }
+
+  if (
+    ctx.gameId === 'go_fish' &&
+    ctx.isClassicMode === false &&
+    ctx.trigger !== 'gofish_cap_fourth'
+  ) {
+    out = out
+      .replace(/\bFour of a kind\b/g, 'Clean Trio')
+      .replace(/\bfour of a kind\b/g, 'clean Trio')
+      .replace(/\bfour-card set\b/gi, 'fresh Trio')
+      .replace(/\bfull Book\b/g, 'sharp Trio')
+      .replace(/\bBooks\b/g, 'Trios')
+      .replace(/\bBook\b/g, 'Trio');
   }
 
   return out;
@@ -5047,7 +5549,10 @@ function buildSituationObservation(ctx: BanterContext): {
     case 'war_tie_clash':
       return {
         mode,
-        core: `deadlock on ${rkTarget}—three cards down and ten riding on the flip`,
+        core:
+          ctx.warTieBurnCount === 1
+            ? `deadlock on ${rkTarget}—one burn down and six riding on the flip`
+            : `deadlock on ${rkTarget}—three cards down and ten riding on the flip`,
       };
     case 'war_pot_swept': {
       const potSize = ctx.pointsDelta ?? 10;
@@ -5246,11 +5751,22 @@ const AIR_POCKET_PREFERRED_TRIGGERS: ReadonlySet<BanterTrigger> = new Set<Banter
   'gin_knock',
   'gin_undercut_shock',
   'gin_undercut',
+  'hearts_queen_dumped',
+  'hearts_ate_queen',
   'hearts_moon_watch',
   'hearts_moon_shot',
   'hearts_moon_threat',
+  'hearts_jack_diamonds',
+  'gofish_book_slammed',
+  'gofish_cap_fourth',
+  'go_fish_hook_hit',
+  'c8_wild_suit_shift',
+  'c8_draw_two_attack',
+  'c8_one_card_warning',
+  'crazy_eights_one_card',
   'old_maid_caught',
   'oldmaid_safe_escape',
+  'oldmaid_pair_relief',
   'hand_win_celebration',
   'hand_loss_groan',
   'match_win',
@@ -6103,7 +6619,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Step up and call—hooves stay still.',
       ],
       human_react_good_game: [
-        'Good game, friend. Pull up anytime.',
+        'Good game, friend. Come play anytime.',
         'Honest cards—can’t ask for better.',
         'Square table tonight—tip of the hoof.',
         'Fine match! Chair’s always open here.',
@@ -6119,7 +6635,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       'Hold on—donut glaze on this Seven!',
       'Wait—was that this hand or last hand?',
       'Smart play or full gut? Definitely gut!',
-      'Whoa—my snout’s tingling on this one!',
+      'Hold on—my snout’s tingling on this one!',
       'One sec—unsticking two glazed cards!',
       'Big choice! Asking my belly right now!',
     ],
@@ -6277,7 +6793,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gofish_human_wish: [
         'Fished your wish?! That’s MY move!',
         'Straight off the pond?! Wild pull!',
-        'Pulled {rankPlural} on a wish?! Whoa!',
+        'Pulled {rankPlural} on a wish?! Wild!',
         'Save some pond magic for Gus too!',
         'Off the top?! My jaw hit the felt!',
         'Instant wish hit—that’s pure spice!',
@@ -6301,7 +6817,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gofish_human_meld: [
         'Big book! Save some points for Gus!',
         'Nice slam—gotta splash back louder!',
-        'Whoa, sweet {rankPlural} stack there!',
+        'Sweet {rankPlural} stack right there!',
         'Spicy meld! Raising my snack energy!',
         'Good set—race just got tastier!',
         'Points on the board—my turn to feast!',
@@ -6326,7 +6842,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'KNOCK-KNOCK!! Lay ’em down fast!',
         'Bam! Knocking before I forget ’em!',
         'Slamming the knock—gut says NOW!',
-        'Nine-ish points? Good enough—KNOCK!',
+        'Low enough deadwood? Good—KNOCK!',
         'Tapping felt loud! Show the deadwood!',
         'No waiting around—Gus is knocking!',
         'BOOM—melds locked! Flip ’em over fast!',
@@ -6335,7 +6851,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'UNDERCUT?! My gut is officially fired!',
         'Face-planted right into an undercut!',
         'Knocked loud and got undercut?! Ouch!',
-        'Whoa—deadwood trap bit my snout!',
+        'Ouch—deadwood trap bit my snout!',
         'Undercut!! Dropped my donut on that!',
         'Walked straight into a sneaky undercut!',
       ],
@@ -6353,7 +6869,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Wait—let me sort my fan first!!',
         'Quick knock! Praying for an undercut!',
         'Caught me chewing—flipping ’em over!',
-        'Whoa, showdown time! Fingers crossed!',
+        'Showdown time! Crossing my trotters!',
       ],
       gin_undercut: [
         'UNDERCUT BABY!! Pig gets last laugh!',
@@ -6396,7 +6912,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Stacking every Heart on my plate!',
       ],
       hearts_moon_watch: [
-        'Whoa—stop ’em! Halfway to the Moon!',
+        'Stop ’em! Halfway to the Moon!',
         'Moon express roaring—drop a stopper!',
         'Somebody grab a Heart—Moon alert!!',
         'Twenty-six incoming—hit the brakes!!',
@@ -6406,7 +6922,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       hearts_moon_shot: [
         'BOOM!! SHOT THE MOON!! +26 rain!',
         'Every Heart swept—splashy finish!!',
-        'Whoa—full 26 Moon!! Wild buffet!!',
+        'Full 26 Moon!! Wild buffet!!',
         'Moon shot landed—my snout dropped!!',
         'All twenty-six?! Legendary splash!!',
         'Full Moon blast—best show all night!',
@@ -6511,7 +7027,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Stop shrinking the fan—I’m sweating!',
         'Nice pair—Queen’s closer to ME!',
         'Paired {rankPlural}?! Heart’s racing!',
-        'Whoa, shrinking fast—keep Queen away!',
+        'Shrinking fast—keep that Queen away!',
         'Good drop! My snout’s getting warm!',
         'Another pair gone—tension’s spicy!',
       ],
@@ -6556,7 +7072,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Lost that clash! Still riding loud!',
       ],
       war_stolen_royal: [
-        'WHOA!! Buried {stolenRoyals}?! Wild!',
+        'NO WAY!! Buried {stolenRoyals}?! Wild!',
         '{StolenRoyals} swept in one clash!!',
         'My buried {stolenRoyals} gone in War!!',
         'Robbed of {stolenRoyals} on the burn!!',
@@ -6670,7 +7186,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       human_react_nice_play: [
         'Haha, thanks!! Pure instinct, pal!',
-        'Wait till the next wild pull!',
+        'Wait till you see my next play!',
         'Thanks pal—donut luck’s glowing!',
         'Aw shucks! Kindest pal at the felt!',
         'Thanks! Next splash’ll be bigger!',
@@ -6680,7 +7196,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'YES WAY!! Look right at the felt!',
         'Can’t believe it worked either!',
         'Believe the belly—it really landed!',
-        'Wild, right?! Even I dropped a crumb!',
+        'No way?! Even I dropped a crumb!',
         'Way!! Pure splash magic right there!',
         'No way—even I can’t believe that!',
       ],
@@ -7459,7 +7975,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Capped {rankPlural}—extra brass clinks!',
         'Fourth {rank} makes that stack sparkle!',
         'Gilded cap on {rankPlural}—pure loot!',
-        'Last {rank} crowns the Trio for Pip!',
+        'Last {rank} crowns the Trio for Glimmer!',
       ],
       gofish_human_miss_go_fish: [
         'Go Fish! My treasure stays tucked!',
@@ -7834,7 +8350,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Victory gleams nicely on my side!',
         'Swooped the hand—pure magpie shine!',
         'Another bright round tucked in nest!',
-        'Glittering finish—hand goes to Pip!',
+        'Glittering finish—hand goes to Glimmer!',
         'Shiniest winner at the table—woohoo!',
       ],
       hand_loss_groan: [
@@ -7899,7 +8415,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Good game—feathers on edge all night!',
         'Brightest match all week—good game!',
         'Clink to a golden game, sharp friend!',
-        'What a gleaming match—pull up again!',
+        'What a gleaming match—play again soon!',
         'Loved every hand—sparkling good game!',
       ],
     },
@@ -8485,7 +9001,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       human_react_bluff_check: [
         'Bluffing’s tiring. Honest shell work.',
-        'No tricks—calm really means calm.',
+        'No stunts—calm really means calm.',
         'Feel free to call—this shell stays dry.',
         'Rarely bluff; saves a lot of energy.',
         'Honest face, honest hand—mostly.',
@@ -8493,7 +9009,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       human_react_good_game: [
         'Peaceful, well-played game. Thanks!',
-        'Good game! Pull up a chair anytime.',
+        'Good game! Grab a chair anytime.',
         'Truly pleasant match—steady company.',
         'Fine cards and warmer manners—GG!',
         'Loved the unhurried game—respect.',
@@ -9067,7 +9583,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       human_react_no_way: [
         'All memory, zero magic—Turn Two!',
         'Every card leaves a clear trail.',
-        'No trick at all—just clean counting.',
+        'No luck at all—just clean counting.',
         'Yes indeed! Filed that clue early.',
         'Surprise? The odds whispered it first.',
         'Pure deduction—right off the ledger!',
@@ -9253,12 +9769,12 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'BAM! Fourth {rank} crowns the prank!!',
       ],
       gofish_human_miss_go_fish: [
-        'HAHA! Go Fish! Splash in the pond!',
-        'Empty tree! Go Fish, pal!',
-        'Zero {rankPlural} up here—hit water!',
-        'Pranked! No {rankPlural}—Go Fish now!',
-        'Swing and a miss—dive in the pond!',
-        'Nada! Go Fish and wish for bananas!',
+        'Nope—zero {rankPlural} here. Hit the pond!',
+        'Dry branch on {rankPlural}. Go Fish!',
+        'No {rankPlural} on this rail—draw one!',
+        'Fresh out of {rankPlural}—back to the pond!',
+        'Swing and a miss on {rankPlural}—Go Fish!',
+        'Not a single {rank} over here. Draw!',
       ],
       gofish_human_wish: [
         'Fished your wish?! Who rigged pond?!',
@@ -9368,7 +9884,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'ACK! Ate Queen—shooting Moon now!',
         'Thirteen?! Payback’s coming HUGE!',
         'Chomped Q♠—now I’m going full chaos!',
-        'Whoa—thirteen! Time to break every rule!',
+        'Thirteen! Time to break every rule!',
         'Black Queen bit me—grinning anyway!',
         'Bananas! Ate thirteen—watch next trick!',
       ],
@@ -9688,7 +10204,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       human_react_good_game: [
         'WHAT A GAME!! Best chaos all week!',
         'Kept up with monkey speed—respect!',
-        'Good game!! Same wild seats soon?!',
+        'Good game!! Same table again soon?!',
         'Total blast—high-five off the rail!',
         'Best table energy all night—GG!!',
         'Loved every prank—play again soon!',
@@ -9863,7 +10379,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Pulled {rankPlural} right off top?! Yay!',
         'Awesome wish draw—even my tail claps!',
         'Straight off the pond?! Pure magic!',
-        'Whoa, exact match! Amazing pull, pal!',
+        'Exact match! Amazing pull, pal!',
       ],
       gofish_caught_on_line: [
         'YES!! Pulled {aRank} right off pond!',
@@ -9916,7 +10432,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_undercut_shock: [
         'Undercut me?! Awesome trap—haha!',
         'Aw shucks, undercut! Face too loud!',
-        'Whoa—lower deadwood?! Nice catch!',
+        'Lower deadwood?! Nice catch!',
         'Undercut!! Honestly, super impressive!',
         'Walked into that undercut—tail droops!',
         'Great defense on my knock—well done!',
@@ -9959,7 +10475,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Had to drop Q♠ on {targetPoss}—sorry!',
         'Pardon the black Queen, {target}!',
         'Slid Q♠ to {targetPoss}—still friends?',
-        'Whoa—thirteen lands on {targetPoss}!',
+        'Yikes—thirteen lands on {targetPoss}!',
       ],
       hearts_ate_queen: [
         'Gulp—ate Queen! Tail still wagging!',
@@ -9972,7 +10488,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       hearts_moon_threat: [
         'Taking ALL Hearts?! Amazing—scary!',
         'Moon alert! Snag a little Heart!',
-        'Whoa—every Heart going one spot!!',
+        'Every Heart going one spot!!',
         'Hold on, pals—let’s share the Hearts!',
         'Big Moon run brewing—stay alert!!',
         'Don’t let twenty-six sweep past us!',
@@ -9986,7 +10502,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'One Heart saves us all twenty-six!',
       ],
       hearts_moon_shot: [
-        'WHOA—SHOT THE MOON!! High-five!!',
+        'NO WAY—SHOT THE MOON!! High-five!!',
         'All 26 swept—tail still wagging!!',
         'Full Moon!! Honestly, SO awesome!!',
         'Every single Heart?! Best play EVER!',
@@ -10013,7 +10529,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Slipped the Queen on me?! Slick—ow!',
         'Aw shucks, +13! Nicely played!',
         'Good void trap—haha, caught me clean!',
-        'Whoa, Q♠ right in my paws—well done!',
+        'Q♠ right in my paws—well done!',
         'Thirteen points! Still cheering you!',
         'Ate your black Queen—great timing!',
       ],
@@ -10061,7 +10577,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'One card?! Gotta find a stopper!',
         'Nice sprint—checking my hand quick!',
         'Down to one! Ears on full alert!',
-        'Whoa—one card left over there!!',
+        'Hold on—one card left over there!!',
         'Hold on, pal—looking for a block!',
         'Single card warning—exciting finish!',
       ],
@@ -10132,13 +10648,13 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       war_upset: [
         'Beat my big card?! Awesome flip!',
         'Huge win there—next pile’s mine!',
-        'Whoa—topped me clean! Nice draw!',
+        'Topped me clean! Awesome draw!',
         'Aw shucks, lost that clash—fun flip!',
         'Great card, pal—bouncing right back!',
         'Tough upset! Still grinning huge!',
       ],
       war_stolen_royal: [
-        'WHOA!! {StolenRoyals} under War?!',
+        'OH MAN!! {StolenRoyals} under War?!',
         'Buried {stolenRoyals}—ears popped up!',
         'Gulp—lost {stolenRoyals} in spoils!',
         'My {stolenRoyals} gone on the burn!!',
@@ -10158,7 +10674,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Slow roll—had me sweating, haha!',
         'Sat on the nuts?! Tricky pal!!',
         'Dramatic pause on the winner—wild!',
-        'Whoa—slow-rolled me! Still laughing!',
+        'Slow-rolled me! Still laughing!',
         'Made my ears shake on that slow roll!',
       ],
       poker_bluff_reveal: [
@@ -10205,7 +10721,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'In the lead?! Pinch my floppy ears!',
         'Out front and having the best day!',
         'Tail’s wagging—leading the board!',
-        'Whoa, in first?! Lucky paws today!',
+        'In first?! Lucky paws today!',
         'Ahead right now—having SO much fun!',
         'Leading with a grin—great table!',
       ],
@@ -10279,7 +10795,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Couldn’t bluff a squirrel—look here!',
         'Zero bluff—100% golden retriever!',
         'My tail tells the truth every time!',
-        'Bluff? Nope, totally an open book!',
+        'Bluff? Nope, totally transparent here!',
         'Read my ears—zero secrets here!',
         'Honest paws, big grin—no bluffing!',
       ],
@@ -11492,6 +12008,74 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
 const NON_GIN_DEADWOOD_RE =
   /\b(nine[- ]ish|nine points|four points|ain['’]t waiting around for perfection)\b/i;
 
+const QUICK_REACT_GAME_LOCKED_RE: ReadonlyArray<{
+  allowedGame: GameId;
+  pattern: RegExp;
+}> = [
+  { allowedGame: 'crazy_eights', pattern: /\b(wild|eights?)\b/i },
+  { allowedGame: 'old_maid', pattern: /\b(pull|pulls|pluck|old\s+maid)\b/i },
+  { allowedGame: 'go_fish', pattern: /\b(books?|go\s+fish|pond|fishing)\b/i },
+  { allowedGame: 'gin_rummy', pattern: /\b(knock|knocks|gin|deadwood|melds?)\b/i },
+  { allowedGame: 'classic_war', pattern: /\b(war|skirmish|spoils)\b/i },
+  { allowedGame: 'hearts', pattern: /\b(tricks?|hearts?\s+broken|shoot\s+the\s+moon)\b/i },
+];
+
+function filterQuickReactionPoolForGame(
+  pool: readonly string[] | undefined,
+  canonicalTrigger: BanterTrigger,
+  gameId: GameId,
+): readonly string[] | undefined {
+  if (!pool || pool.length === 0) return pool;
+  if (
+    canonicalTrigger !== 'human_react_nice_play' &&
+    canonicalTrigger !== 'human_react_no_way' &&
+    canonicalTrigger !== 'human_react_bluff_check' &&
+    canonicalTrigger !== 'human_react_good_game'
+  ) {
+    return pool;
+  }
+  const filtered = pool.filter(
+    (tpl) =>
+      !QUICK_REACT_GAME_LOCKED_RE.some(
+        (rule) => rule.allowedGame !== gameId && rule.pattern.test(tpl),
+      ),
+  );
+  return filtered.length > 0 ? filtered : pool;
+}
+
+const LATE_STAGE_FORBIDDEN_EARLY_RE =
+  /\b(early|head\s+start|slow\s+start|first\s+act|act\s+two|plenty\s+of\s+(?:road|trail)|long\s+road\s+left|many\s+miles)\b/i;
+
+const MID_STAGE_FORBIDDEN_EARLY_RE = /\b(early|slow\s+start|first\s+act)\b/i;
+
+function resolveBanterMatchStage(ctx: BanterContext): 'early' | 'mid' | 'late' | undefined {
+  if (ctx.matchStage) return ctx.matchStage;
+  if (typeof ctx.matchProgress === 'number' && Number.isFinite(ctx.matchProgress)) {
+    const p = Math.max(0, Math.min(1, ctx.matchProgress));
+    if (p >= 0.65) return 'late';
+    if (p <= 0.35) return 'early';
+    return 'mid';
+  }
+  if (ctx.gameId === 'classic_war' && typeof ctx.turnNumber === 'number' && Number.isFinite(ctx.turnNumber)) {
+    if (ctx.turnNumber >= 17) return 'late';
+    if (ctx.turnNumber <= 8) return 'early';
+    return 'mid';
+  }
+  return undefined;
+}
+
+function filterPoolForMatchStage(
+  pool: readonly string[] | undefined,
+  ctx: BanterContext,
+): readonly string[] | undefined {
+  if (!pool || pool.length === 0) return pool;
+  const stage = resolveBanterMatchStage(ctx);
+  if (!stage || stage === 'early') return pool;
+  const re = stage === 'late' ? LATE_STAGE_FORBIDDEN_EARLY_RE : MID_STAGE_FORBIDDEN_EARLY_RE;
+  const filtered = pool.filter((tpl) => !re.test(tpl));
+  return filtered.length > 0 ? filtered : pool;
+}
+
 /**
  * Defender/victim-POV lines when the Human calls Go Fish Hook ×2 and the CPU speaker reacts:
  * - `go_fish_hook_hit` (`hookCallerIsHuman: true`) -> CPU got raided for double points (salty/warning).
@@ -11522,7 +12106,7 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
     hit: [
       'GULP! Your Hook smashed my {rankPlural}!',
       'Double points off Gus—pass a donut!',
-      'Whoa—your Hook cleaned my {rankPlural}!',
+      'Ouch—your Hook cleaned my {rankPlural}!',
       'You nailed the Hook! Belly’s stunned!',
       'Double-stakes raid on {rankPlural}?! Ow!',
       'Your Hook hit clean—what a spicy read!',
@@ -11569,7 +12153,7 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
       'Your Hook whiffed! Glittering counter!',
       'Blocked that Hook—Go Fish for sparkle!',
       'Zero {rankPlural}—Hook bonus clinks loud!',
-      'Dry Hook! Twenty bright points to Pip!',
+      'Dry Hook! Twenty bright points to Glimmer!',
     ],
   },
   aldous: {
@@ -11628,7 +12212,7 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
   },
   clover: {
     hit: [
-      'WHOA—your Hook got my {rankPlural}!!',
+      'YIKES—your Hook got my {rankPlural}!!',
       'Double points for you! Ears gave it up!',
       'Aw shucks—your Hook nailed {rankPlural}!',
       'Double-stakes hit! Best Hook read ever!',
@@ -11700,7 +12284,7 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
   barnaby: {
     hit: [
       'GULP!! Your Hook smashed straight into my {rankPlural}—double points off Gus’s tab!',
-      'Whoa, you called the Hook and nailed my {rankPlural}?! Somebody pass me a consolation donut!',
+      'Wait, you called the Hook and nailed my {rankPlural}?! Somebody pass me a consolation donut!',
       'Double-stakes Hook hit clean! Gotta hand it to your gut—that read was piping hot!',
     ],
     miss: [
@@ -11730,7 +12314,7 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
     miss: [
       'SQUAWK!! Your Hook whiffed on {rankPlural}—twenty gleaming counter-bonus points clink straight into my nest!',
       'No {rankPlural} tucked under these feathers! Go Fish, and oh how that twenty-point Hook bonus sparkles!',
-      'Blocked your Hook clean off the perch—twenty shiny bonus points for Pip!',
+      'Blocked your Hook clean off the perch—twenty shiny bonus points for Glimmer!',
     ],
   },
   aldous: {
@@ -11771,7 +12355,7 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
   },
   clover: {
     hit: [
-      'WHOA—your Hook got my {rankPlural} for double points!! Haha, my floppy ears totally gave it away!',
+      'OH MAN—your Hook got my {rankPlural} for double points!! Haha, my floppy ears totally gave it away!',
       'Aw shucks, you nailed the Hook clean on my {rankPlural}! High-five across the felt—even if it stings!',
       'Double-stakes Hook right on the nose! Gotta admit, that was a super-duper card read!',
     ],
@@ -11809,6 +12393,7 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
 
 export class ParlorBanterEngine {
   private recentHashes: string[] = [];
+  private recentOpeners: string[] = [];
   private readonly maxRecentMemory = 96;
   private emitCounter = 0;
   private readonly lastUsedEmitSeqByText = new Map<string, number>();
@@ -11822,6 +12407,7 @@ export class ParlorBanterEngine {
   public resetSessionMemory(): void {
     this.turnStepCounter = 0;
     this.lastSpokenStep = -99;
+    this.recentOpeners = [];
     this.stealsAgainstSeat.clear();
     this.queenDumpsAgainstSeat.clear();
   }
@@ -11848,6 +12434,11 @@ export class ParlorBanterEngine {
     return this.lastUsedEmitSeqByText.get(line) ?? -Infinity;
   }
 
+  private extractOpenerWord(line: string): string {
+    const m = line.trim().match(/^['"“”]?([A-Za-z]+)/);
+    return m ? m[1].toLowerCase() : '';
+  }
+
   private recordEmittedLine(line: string): void {
     this.emitCounter += 1;
     this.lastUsedEmitSeqByText.set(line, this.emitCounter);
@@ -11858,6 +12449,13 @@ export class ParlorBanterEngine {
     this.recentHashes.push(line);
     if (this.recentHashes.length > this.maxRecentMemory) {
       this.recentHashes.shift();
+    }
+    const opener = this.extractOpenerWord(line);
+    if (opener) {
+      this.recentOpeners.push(opener);
+      if (this.recentOpeners.length > 3) {
+        this.recentOpeners.shift();
+      }
     }
   }
 
@@ -11886,20 +12484,26 @@ export class ParlorBanterEngine {
     const start = safeIndex(seedNum, list.length);
     let bestCand = list[start];
     let bestSeq = Infinity;
+    let bestOpenerFresh = false;
     for (let offset = 0; offset < list.length; offset += 1) {
       const cand = list[(start + offset) % list.length];
       const seq = this.getLastEmitSeq(cand);
-      if (seq < bestSeq) {
+      const opener = this.extractOpenerWord(cand);
+      const openerFresh = !opener || !this.recentOpeners.includes(opener);
+      const isBetter =
+        seq < bestSeq || (seq === bestSeq && openerFresh && !bestOpenerFresh);
+      if (isBetter) {
         bestSeq = seq;
         bestCand = cand;
-        if (seq === -Infinity) break;
+        bestOpenerFresh = openerFresh;
+        if (seq === -Infinity && openerFresh) break;
       }
     }
     this.recordEmittedLine(bestCand);
     return bestCand;
   }
 
-  /** Picks an unseen bespoke template line if available; returns undefined once all templates were recently spoken. */
+  /** Picks an unseen bespoke template line if available; prefers fresh leading openers to kill repetitive chatter! */
   private pickUnseenBespoke(
     list: readonly string[],
     ctx: BanterContext,
@@ -11907,12 +12511,23 @@ export class ParlorBanterEngine {
   ): string | undefined {
     if (list.length === 0) return undefined;
     const start = safeIndex(seedNum, list.length);
+    let fallbackUnseen: string | undefined;
     for (let offset = 0; offset < list.length; offset += 1) {
       const rendered = interpolateTemplate(list[(start + offset) % list.length], ctx);
       if (!this.recentHashes.includes(rendered)) {
-        this.recordEmittedLine(rendered);
-        return rendered;
+        const opener = this.extractOpenerWord(rendered);
+        if (!opener || !this.recentOpeners.includes(opener)) {
+          this.recordEmittedLine(rendered);
+          return rendered;
+        }
+        if (fallbackUnseen === undefined) {
+          fallbackUnseen = rendered;
+        }
       }
+    }
+    if (fallbackUnseen !== undefined) {
+      this.recordEmittedLine(fallbackUnseen);
+      return fallbackUnseen;
     }
     return undefined;
   }
@@ -12071,13 +12686,19 @@ export class ParlorBanterEngine {
             return filtered.length > 0 ? filtered : basePool;
           })()
         : basePool;
+    const gameScopedPool = filterQuickReactionPoolForGame(
+      ginFilteredPool,
+      canonicalTrigger,
+      ctx.gameId,
+    );
+    const stageScopedPool = filterPoolForMatchStage(gameScopedPool, ctx);
     const pool =
-      ginFilteredPool && isRivalTarget
+      stageScopedPool && isRivalTarget
         ? (() => {
-            const filtered = ginFilteredPool.filter((tpl) => !SECOND_PERSON_CLAUSE_RE.test(tpl));
-            return filtered.length > 0 ? filtered : ginFilteredPool;
+            const filtered = stageScopedPool.filter((tpl) => !SECOND_PERSON_CLAUSE_RE.test(tpl));
+            return filtered.length > 0 ? filtered : stageScopedPool;
           })()
-        : ginFilteredPool;
+        : stageScopedPool;
 
     const tryPickFittingFromPool = (
       templates: readonly string[],
@@ -12174,16 +12795,20 @@ export class ParlorBanterEngine {
       ctx.priorityOverride ?? classifyBanterPriority(ctx.trigger);
     const protectedDwellMs = getProtectedDwellMs(priority);
 
+    const sanitizedPrimaryHeadline = applyBanterVariantSanitizers(primary.headline, ctx);
     const primaryLine: BanterExchangeLine = {
       ...primary,
-      text: primary.headline,
+      headline: sanitizedPrimaryHeadline,
+      text: sanitizedPrimaryHeadline,
       staggerMs: 0,
     };
 
     if (reply && maxLengthMode !== 'mobile_active') {
+      const sanitizedReplyHeadline = applyBanterVariantSanitizers(reply.headline, ctx);
       const replyLine: BanterExchangeLine = {
         ...reply,
-        text: reply.headline,
+        headline: sanitizedReplyHeadline,
+        text: sanitizedReplyHeadline,
         staggerMs: AIR_POCKET_REPLY_STAGGER_MS,
       };
       return {
@@ -12499,23 +13124,46 @@ export class ParlorBanterEngine {
             return filtered.length > 0 ? filtered : baseBespokePool;
           })()
         : baseBespokePool;
+    const gameScopedBespokePool = filterQuickReactionPoolForGame(
+      ginFilteredBespokePool,
+      canonicalTrigger,
+      ctx.gameId,
+    );
+    const stageScopedBespokePool = filterPoolForMatchStage(gameScopedBespokePool, ctx);
     const bespokePool =
-      ginFilteredBespokePool && isRivalTarget
+      stageScopedBespokePool && isRivalTarget
         ? (() => {
-            const filtered = ginFilteredBespokePool.filter(
+            const filtered = stageScopedBespokePool.filter(
               (tpl) => !SECOND_PERSON_CLAUSE_RE.test(tpl),
             );
-            return filtered.length > 0 ? filtered : ginFilteredBespokePool;
+            return filtered.length > 0 ? filtered : stageScopedBespokePool;
           })()
-        : ginFilteredBespokePool;
+        : stageScopedBespokePool;
     const isHumanQuickReact =
       ctx.trigger.startsWith('human_react_') || ctx.trigger.startsWith('human_quick_react_');
+    const mobileQuickFallback = isHumanQuickReact
+      ? filterQuickReactionPoolForGame(
+          (MOBILE_ACTIVE_VOICES[ctx.speakerMascot] ?? MOBILE_ACTIVE_VOICES.mochi).situations[
+            canonicalTrigger
+          ],
+          canonicalTrigger,
+          ctx.gameId,
+        )
+      : undefined;
+    const effectiveBespokePool =
+      isHumanQuickReact && mobileQuickFallback && mobileQuickFallback.length > 0
+        ? Array.from(new Set([...(bespokePool ?? []), ...mobileQuickFallback]))
+        : bespokePool;
     if (
-      bespokePool &&
-      bespokePool.length > 0 &&
+      effectiveBespokePool &&
+      effectiveBespokePool.length > 0 &&
       (isHumanQuickReact || (mixSeed(uSeed, SALT_BESPOKE_GATE) % 100) < 84)
     ) {
-      const bespoke = this.pickUnseenBespoke(bespokePool, ctx, mixSeed(uSeed, SALT_BESPOKE_PICK));
+      const bespoke =
+        this.pickUnseenBespoke(effectiveBespokePool, ctx, mixSeed(uSeed, SALT_BESPOKE_PICK)) ??
+        (isHumanQuickReact
+          ? this.pickFreshFromList(effectiveBespokePool, mixSeed(uSeed, SALT_BESPOKE_PICK))
+          : null);
       if (bespoke) {
         const mode: ObservationMode = isHumanHookHit
           ? 'salty'
@@ -12550,18 +13198,20 @@ export class ParlorBanterEngine {
         : obs.mode === 'salty'
           ? voice.saltyClosers
           : voice.tacticalClosers;
+    const stageOpeners = filterPoolForMatchStage(rawOpeners, ctx) ?? rawOpeners;
+    const stageClosers = filterPoolForMatchStage(rawClosers, ctx) ?? rawClosers;
     const openers = isRivalTarget
       ? (() => {
-          const filtered = rawOpeners.filter((o) => !SECOND_PERSON_CLAUSE_RE.test(o));
-          return filtered.length > 0 ? filtered : rawOpeners;
+          const filtered = stageOpeners.filter((o) => !SECOND_PERSON_CLAUSE_RE.test(o));
+          return filtered.length > 0 ? filtered : stageOpeners;
         })()
-      : rawOpeners;
+      : stageOpeners;
     const closers = isRivalTarget
       ? (() => {
-          const filtered = rawClosers.filter((c) => !SECOND_PERSON_CLAUSE_RE.test(c));
-          return filtered.length > 0 ? filtered : rawClosers;
+          const filtered = stageClosers.filter((c) => !SECOND_PERSON_CLAUSE_RE.test(c));
+          return filtered.length > 0 ? filtered : stageClosers;
         })()
-      : rawClosers;
+      : stageClosers;
 
     let composed = '';
     let bestSeq = Infinity;
@@ -12612,4 +13262,1172 @@ export class ParlorBanterEngine {
       ctx,
     );
   }
+}
+
+// ============================================================================
+// 2-TIER SITUATIONAL PLAYER CHAT CATALOG & RIVAL REPLIES (WAVE 14D)
+// ============================================================================
+
+export type PlayerChatCategoryId =
+  | 'brag'
+  | 'congratulate'
+  | 'tease'
+  | 'groan'
+  | 'table_talk';
+
+export type PlayerChatVocalMood =
+  | 'smug'
+  | 'shock'
+  | 'sly'
+  | 'salty'
+  | 'curious'
+  | 'cheer';
+
+export type PlayerChatReplyPosture =
+  | 'celebrate_nod'
+  | 'surprised_jolt'
+  | 'confident_lean'
+  | 'caught_groan'
+  | 'head_shake_deny'
+  | 'speaking';
+
+export interface PlayerChatPhraseOption {
+  id: string;
+  category: PlayerChatCategoryId;
+  label: string;
+  bubbleText: string;
+  /** When set, promoted to the front of the tier-2 phrase fan for matching games. */
+  gameIds?: readonly GameId[];
+  /** Optional 2-player text so we never say "everyone" in a 1v1 duel. */
+  twoPlayerText?: string;
+  /** Hidden when seated rivals lack prominent mammal ears (Tortoise/Magpie/Peacock/Chameleon). */
+  requiresMammalEars?: boolean;
+  /** Hidden on opening Turn 1-2 before a rematch makes sense. */
+  lateOrPostRoundOnly?: boolean;
+}
+
+export interface PlayerChatCategoryFilterOptions {
+  playerCount?: number;
+  seatedMascots?: readonly MascotId[];
+  turnNumber?: number;
+  isRoundOrMatchOver?: boolean;
+  isFaceDownWar?: boolean;
+}
+
+export interface PlayerChatReplyContext {
+  phraseId?: string;
+  turnNumber?: number;
+  playerCount?: number;
+  humanLeading?: boolean;
+  isRoundOrMatchOver?: boolean;
+  isFaceDownWar?: boolean;
+  /** Force rolling anti-repeat memory even when caller supplies a deterministic seed. */
+  useRollingMemory?: boolean;
+}
+
+export interface PlayerChatCategorySpec {
+  id: PlayerChatCategoryId;
+  label: string;
+  shortLabel: string;
+  phrases: readonly PlayerChatPhraseOption[];
+}
+
+export type PlayerChatOutcomeKind =
+  | 'human_win_flip'
+  | 'human_win_war'
+  | 'human_book_or_meld'
+  | 'human_pair'
+  | 'human_knock_or_gin'
+  | 'human_win_hand'
+  | 'rival_big_play'
+  | 'rival_win_flip'
+  | 'rival_win_hand'
+  | 'human_lost_war'
+  | 'human_ate_queen'
+  | 'human_go_fish'
+  | 'human_undercut'
+  | 'old_maid_tension'
+  | 'one_card_tension'
+  | 'war_tie_active'
+  | 'neutral';
+
+export interface PlayerChatContext {
+  gameId: GameId;
+  lastOutcome?: PlayerChatOutcomeKind;
+  humanLeading?: boolean;
+  isMatchOver?: boolean;
+  isRoundOver?: boolean;
+  isHighTension?: boolean;
+}
+
+export interface RivalChatReply {
+  mascotId: MascotId;
+  category: PlayerChatCategoryId;
+  text: string;
+  vocalMood: PlayerChatVocalMood;
+  posture: PlayerChatReplyPosture;
+  tone: 'neutral' | 'hook' | 'book' | 'warning';
+}
+
+const MAMMAL_EAR_MASCOTS: ReadonlySet<MascotId> = new Set<MascotId>([
+  'mochi',
+  'barnaby',
+  'vesper',
+  'bramwell',
+  'rocco',
+  'clover',
+]);
+
+export const PLAYER_CHAT_CATEGORIES: readonly PlayerChatCategorySpec[] = [
+  {
+    id: 'brag',
+    label: 'Brag',
+    shortLabel: 'Brag',
+    phrases: [
+      { id: 'brag_pot', category: 'brag', label: 'Hand over that pot!', bubbleText: 'Hand over that pot!', gameIds: ['classic_war'] },
+      { id: 'brag_hook', category: 'brag', label: 'Read you like a book!', bubbleText: 'Read you like a book!', gameIds: ['go_fish', 'old_maid', 'gin_rummy'] },
+      { id: 'brag_clean', category: 'brag', label: 'Clean sweep!', bubbleText: 'Clean sweep!', gameIds: ['hearts', 'crazy_eights', 'gin_rummy'] },
+      { id: 'brag_receipt', category: 'brag', label: 'Frame that hand.', bubbleText: 'Frame that hand.' },
+      { id: 'brag_how', category: 'brag', label: 'How do you like that?', bubbleText: 'How do you like that?' },
+      { id: 'brag_champ', category: 'brag', label: 'Crown stays right here!', bubbleText: 'Crown stays right here!' },
+      { id: 'brag_called', category: 'brag', label: 'Called it three turns ago.', bubbleText: 'Called it three turns ago.' },
+    ],
+  },
+  {
+    id: 'congratulate',
+    label: 'Congratulate',
+    shortLabel: 'Props',
+    phrases: [
+      { id: 'props_flip', category: 'congratulate', label: 'What a flip!', bubbleText: 'What a flip!', gameIds: ['classic_war'] },
+      { id: 'props_sharp', category: 'congratulate', label: 'Sharp read!', bubbleText: 'Sharp read!', gameIds: ['go_fish', 'gin_rummy', 'hearts'] },
+      { id: 'props_respect', category: 'congratulate', label: 'Okay, I respect that.', bubbleText: 'Okay, I respect that.' },
+      { id: 'props_slick', category: 'congratulate', label: 'Slick move.', bubbleText: 'Slick move.' },
+      { id: 'props_gg', category: 'congratulate', label: 'Good game!', bubbleText: 'Good game!' },
+      { id: 'props_well', category: 'congratulate', label: 'Alright, well played.', bubbleText: 'Alright, well played.' },
+    ],
+  },
+  {
+    id: 'tease',
+    label: 'Tease / Bluff',
+    shortLabel: 'Tease',
+    phrases: [
+      { id: 'tease_bluff', category: 'tease', label: 'Nice poker face!', bubbleText: 'Nice poker face!', gameIds: ['old_maid', 'go_fish'] },
+      { id: 'tease_dare', category: 'tease', label: 'Pick this one, I dare you.', bubbleText: 'Pick this one, I dare you.', gameIds: ['old_maid'] },
+      { id: 'tease_watch', category: 'tease', label: 'Watch the suit!', bubbleText: 'Watch the suit!', gameIds: ['crazy_eights', 'hearts'] },
+      { id: 'tease_bring', category: 'tease', label: 'Bring on the War!', bubbleText: 'Bring on the War!', gameIds: ['classic_war'] },
+      { id: 'tease_deadwood', category: 'tease', label: 'Holding onto deadwood?', bubbleText: 'Holding onto deadwood?', gameIds: ['gin_rummy'] },
+      { id: 'tease_sure', category: 'tease', label: 'You sure about that?', bubbleText: 'You sure about that?' },
+      { id: 'tease_blink', category: 'tease', label: 'You blinked on that card.', bubbleText: 'You blinked on that card.' },
+      { id: 'tease_tell', category: 'tease', label: 'Your ears gave it away!', bubbleText: 'Your ears gave it away!', requiresMammalEars: true },
+      { id: 'tease_wait', category: 'tease', label: 'Wait till you see this.', bubbleText: 'Wait till you see this.' },
+      { id: 'tease_chill', category: 'tease', label: 'Not even sweating.', bubbleText: 'Not even sweating.' },
+    ],
+  },
+  {
+    id: 'groan',
+    label: 'Groan / Sweat',
+    shortLabel: 'Groan',
+    phrases: [
+      { id: 'groan_queen', category: 'groan', label: 'Not the Queen!', bubbleText: 'Not the Queen!', gameIds: ['hearts', 'old_maid'] },
+      { id: 'groan_pond', category: 'groan', label: 'Back to the pond!', bubbleText: 'Back to the pond!', gameIds: ['go_fish'] },
+      { id: 'groan_war', category: 'groan', label: 'My Aces were in there!', bubbleText: 'My Aces were in there!', gameIds: ['classic_war'] },
+      { id: 'groan_ouch', category: 'groan', label: 'Ouch, brutal!', bubbleText: 'Ouch, brutal!' },
+      { id: 'groan_noway', category: 'groan', label: 'Are you kidding me?!', bubbleText: 'Are you kidding me?!' },
+      { id: 'groan_deck', category: 'groan', label: 'Who shuffled this deck?!', bubbleText: 'Who shuffled this deck?!' },
+      { id: 'groan_sweat', category: 'groan', label: 'Okay, now I’m sweating.', bubbleText: 'Okay, now I’m sweating.' },
+    ],
+  },
+  {
+    id: 'table_talk',
+    label: 'Table Talk',
+    shortLabel: 'Talk',
+    phrases: [
+      { id: 'talk_fish', category: 'table_talk', label: 'Go Fish!', bubbleText: 'Go Fish!', gameIds: ['go_fish'] },
+      { id: 'talk_knock', category: 'table_talk', label: 'Getting close to Gin!', bubbleText: 'Getting close to Gin!', gameIds: ['gin_rummy'] },
+      {
+        id: 'talk_gl',
+        category: 'table_talk',
+        label: 'Good luck, everyone!',
+        bubbleText: 'Good luck, everyone!',
+        twoPlayerText: 'Good luck — don’t blink.',
+      },
+      { id: 'talk_deal', category: 'table_talk', label: 'Let’s deal!', bubbleText: 'Let’s deal!' },
+      { id: 'talk_close', category: 'table_talk', label: 'Tight table tonight.', bubbleText: 'Tight table tonight.' },
+      { id: 'talk_rematch', category: 'table_talk', label: 'One more hand!', bubbleText: 'One more hand!', lateOrPostRoundOnly: true },
+      { id: 'talk_warm', category: 'table_talk', label: 'Just warming up.', bubbleText: 'Just warming up.' },
+    ],
+  },
+];
+
+/**
+ * Returns all 5 Tier-1 chat categories with Tier-2 phrases prioritized & filtered for the active game,
+ * seat count (no "everyone" in 2P!), seated animal anatomy (no "Your ears!" vs Tortoise/Birds/Chameleon!),
+ * and match stage (no "One more hand!" before Turn 1!).
+ */
+export function getPlayerChatCategories(
+  gameId?: GameId,
+  options?: PlayerChatCategoryFilterOptions,
+): PlayerChatCategorySpec[] {
+  const isTwoPlayer = options?.playerCount === 2;
+  const hasMammalEars =
+    !options?.seatedMascots ||
+    options.seatedMascots.length === 0 ||
+    options.seatedMascots.some((m) => MAMMAL_EAR_MASCOTS.has(m));
+  const isOpeningBeat =
+    options?.turnNumber !== undefined &&
+    options.turnNumber <= 2 &&
+    options.isRoundOrMatchOver !== true;
+
+  const adaptPhrase = (p: PlayerChatPhraseOption): PlayerChatPhraseOption => {
+    if (isTwoPlayer && p.twoPlayerText) {
+      return {
+        ...p,
+        label: p.twoPlayerText,
+        bubbleText: p.twoPlayerText,
+      };
+    }
+    return p;
+  };
+
+  const allowPhrase = (p: PlayerChatPhraseOption): boolean => {
+    if (p.requiresMammalEars && !hasMammalEars) return false;
+    if (p.lateOrPostRoundOnly && isOpeningBeat) return false;
+    return true;
+  };
+
+  return PLAYER_CHAT_CATEGORIES.map((cat) => {
+    const valid = cat.phrases.filter(allowPhrase).map(adaptPhrase);
+    if (!gameId) {
+      const universal = valid.filter((p) => !p.gameIds || p.gameIds.length === 0);
+      return {
+        ...cat,
+        phrases: universal.slice(0, Math.max(4, Math.min(5, universal.length))),
+      };
+    }
+    const matching = valid.filter((p) => p.gameIds?.includes(gameId));
+    const universal = valid.filter((p) => !p.gameIds || p.gameIds.length === 0);
+    const ordered = [...matching, ...universal];
+    return {
+      ...cat,
+      phrases: ordered.slice(0, Math.max(4, Math.min(6, ordered.length))),
+    };
+  });
+}
+
+/**
+ * Looks up a specific Tier-2 phrase by ID (falling back to the category's first phrase for `gameId`).
+ */
+export function resolvePlayerChatPhrase(
+  category: PlayerChatCategoryId,
+  phraseId?: string,
+  gameId?: GameId,
+  options?: PlayerChatCategoryFilterOptions,
+): PlayerChatPhraseOption {
+  const categories = getPlayerChatCategories(gameId, options);
+  const spec = categories.find((c) => c.id === category) ?? categories[0];
+  if (phraseId) {
+    const exactInFiltered = spec.phrases.find((p) => p.id === phraseId);
+    if (exactInFiltered) return exactInFiltered;
+    const raw = PLAYER_CHAT_CATEGORIES.find((c) => c.id === category)?.phrases.find(
+      (p) => p.id === phraseId,
+    );
+    if (raw) {
+      if (options?.playerCount === 2 && raw.twoPlayerText) {
+        return { ...raw, label: raw.twoPlayerText, bubbleText: raw.twoPlayerText };
+      }
+      return raw;
+    }
+  }
+  return spec.phrases[0];
+}
+
+/**
+ * Auto-highlights the most natural Tier-1 chat category for the live table moment.
+ */
+export function getRecommendedChatCategory(context: PlayerChatContext): PlayerChatCategoryId {
+  switch (context.lastOutcome) {
+    case 'human_win_flip':
+    case 'human_win_war':
+    case 'human_book_or_meld':
+    case 'human_pair':
+    case 'human_knock_or_gin':
+    case 'human_win_hand':
+      return 'brag';
+    case 'rival_big_play':
+    case 'rival_win_flip':
+    case 'rival_win_hand':
+      return 'congratulate';
+    case 'human_lost_war':
+    case 'human_ate_queen':
+    case 'human_go_fish':
+    case 'human_undercut':
+      return 'groan';
+    case 'old_maid_tension':
+    case 'one_card_tension':
+    case 'war_tie_active':
+      return 'tease';
+    default:
+      break;
+  }
+  if (context.isMatchOver) {
+    return context.humanLeading ? 'brag' : 'congratulate';
+  }
+  if (context.isRoundOver) {
+    return context.humanLeading ? 'brag' : 'congratulate';
+  }
+  if (context.isHighTension) {
+    return 'tease';
+  }
+  return 'table_talk';
+}
+
+interface MascotChatReplyBank {
+  lines: Record<PlayerChatCategoryId, readonly string[]>;
+  /** Direct comebacks keyed by exact player `phraseId` so rivals actually answer what you said! */
+  phraseReplies?: Partial<Record<string, readonly string[]>>;
+  gameFlavor?: Partial<Record<GameId, Partial<Record<PlayerChatCategoryId, string>>>>;
+}
+
+const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
+  // Hank (mochi) — Stubborn Missouri Mule (dry deadpan Midwestern grit — ZERO repetitive anatomy spam)
+  mochi: {
+    lines: {
+      brag: [
+        'Celebrate early if you want. I’m not leaving.',
+        'One lucky stretch doesn’t buy the ranch.',
+        'Big speech for a match still in progress.',
+        'Write it in pencil, pal. You’ll need an eraser.',
+        'I’ve seen louder leads evaporate by noon.',
+        'Keep bragging. Makes the comeback sweeter.',
+        'Enjoy the view. It never lasts long here.',
+        'That’s cute. Deal the next card.',
+      ],
+      congratulate: [
+        'Credit where it’s due. Clean hand.',
+        'Fair play. You actually earned that one.',
+        'Solid card sense. Worth my evening.',
+        'Alright, I’ll tip my hat on that line.',
+        'No fluke there. Respectable work.',
+        'Cleanly played. Now don’t get soft.',
+        'Sharp pull. Kept me honest.',
+        'Hard to argue with math like that.',
+      ],
+      tease: [
+        'Save the mind games for somebody who blinks.',
+        'Talk is cheap. Let’s see the cards.',
+        'You’re knocking on the wrong barn door.',
+        'Try harder. I didn’t even twitch.',
+        'Big bluff energy from a nervous seat.',
+        'I’ve waited out worse storms than you.',
+        'Keep chirping. I’m still not budging.',
+        'Sounded confident. Looked shaky.',
+      ],
+      groan: [
+        'Dust yourself off. Deck owes nobody favors.',
+        'Tough pull. Take it on the chin and deal.',
+        'Cards bite back. Always have, always will.',
+        'Quit sighing—plenty of deck left.',
+        'Seen worse hands turn into wins.',
+        'Bad bounce. Don’t start sulking now.',
+        'That’s cards for ya. Grind through it.',
+        'Could be worse. Could be my turn to groan.',
+      ],
+      table_talk: [
+        'Less jawing, more dealing. I’m ready.',
+        'Square table, fresh deck—let’s work.',
+        'I’ve got all evening. Don’t rush.',
+        'Deal ’em straight and keep it honest.',
+        'Good night for stubborn card play.',
+        'No shortcuts at this table. Lay ’em out.',
+        'Shuffle clean and let’s settle it.',
+        'Right where I want to be. Deal on.',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Luck’s for tourists. I’ll stick to grit.', 'Save the luck. Just deal ’em square.'],
+      talk_rematch: ['Still got plenty of gas. Deal it again.', 'Run it back. I ain’t moving.'],
+      tease_tell: ['These ears don’t tip freebies, pal.', 'My ears stay flat on purpose.'],
+      groan_deck: ['Blaming the shuffler already? Classic.', 'Same 52 cards for both of us, pal.'],
+      groan_queen: ['Never invite royalty you can’t feed.', 'Thirteen points builds character.'],
+      groan_war: ['Should’ve buried ’em deeper in the stack.', 'War taxes everybody’s Aces sooner or later.'],
+    },
+    gameFlavor: {
+      gin_rummy: { brag: 'Save the victory lap—let’s count deadwood.' },
+      classic_war: { groan: 'Stiff flip. Next War tie I’m digging in.' },
+      hearts: { tease: 'Dump spades all day—I don’t flinch.' },
+      go_fish: { groan: 'Pond’s deep. Keep digging.' },
+      crazy_eights: { brag: 'Enjoy the sprint—one Wild stops it cold.' },
+      old_maid: { tease: 'Hover all you like. Dead center never lies.' },
+    },
+  },
+  // Gus (barnaby) — Sloppy Berkshire Pig (shameless gut gambler, funny & impulsive — ZERO greeting-card slop)
+  barnaby: {
+    lines: {
+      brag: [
+        'Whoa—almost launched my glazed cruller!',
+        'Double or nothing! My gut demands revenge!',
+        'Enjoy it—I’m about to get dangerously lucky.',
+        'Okay hotshot, let’s see you do it twice!',
+        'Big flex! Nearly knocked my cocoa mug over.',
+        'Keep talking—that just fuels reckless Gus!',
+        'Fine, take that one. I’m taking the next three.',
+        'Bold brag from somebody not sharing snacks.',
+      ],
+      congratulate: [
+        'Hey, even a blind pig finds an Ace!',
+        'Clean grab! Almost forgot to eat my donut.',
+        'Okay, that was legitimately slick. Respect.',
+        'Not bad! Almost spilled my drink clapping.',
+        'Alright, alright—you’ve got card instincts.',
+        'Credit where it’s due! Still coming for ya.',
+        'Now THAT’S how you splash a table!',
+        'Smooth move—I didn’t even see it coming.',
+      ],
+      tease: [
+        'Careful—poking me makes me bet stupid!',
+        'Oh, we’re trash-talking now? Buckle up!',
+        'Don’t bluff a guy who doesn’t even count!',
+        'You’re tempting pure gut-instinct chaos.',
+        'Bold dare near a guy with sugar rush.',
+        'Wait till my next sloppy miracle lands.',
+        'Keep chirping—I’m about to splash huge!',
+        'Joke’s on you—I don’t even know my plan!',
+      ],
+      groan: [
+        'Yikes—here, have a sympathy donut hole.',
+        'Oof! Even I winced from across the table.',
+        'Brutal bounce! Shake off the crumbs!',
+        'Rough draw—don’t worry, my luck’s wild too.',
+        'Ouch! That card had personal beef with you.',
+        'Been there, lost my lunch there. Deal on!',
+        'Don’t sweat it—next flip’s pure gravy!',
+        'Deck woke up grumpy today, huh?',
+      ],
+      table_talk: [
+        'Deal fast—I play better before snacks cool.',
+        'Watch the felt—powdered sugar means luck.',
+        'Shuffle thick! My gut feels dangerous.',
+        'No boring hands allowed on my shift.',
+        'Ready when you are—let’s make a mess!',
+        'Cards out, elbows up, zero caution!',
+        'Best seat in the house. Lay ’em down!',
+        'Let’s get chaotic—deal ’em straight!',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Luck’s literally my entire strategy!', 'Back at ya—try not to blink!'],
+      talk_rematch: ['Always yes! Never quit while hungry!', 'Deal it! Rematch tastes like victory!'],
+      tease_tell: ['Hey, my ears only wiggle for donuts!', 'That wasn’t a tell—that was a sneeze!'],
+      groan_deck: ['Hey, I washed the frosting off first!', 'Blame the deck—it’s way more fun!'],
+      groan_queen: ['Ouch—she hits like a bowling ball!', 'Better on your side than my snack tray!'],
+      groan_war: ['Finders keepers on the battle mat!', 'Your Aces look real cozy in my pile!'],
+    },
+    gameFlavor: {
+      classic_war: { brag: 'Half that pot had my crumbs on it!' },
+      go_fish: { groan: 'Splash! Plenty more fish down there!' },
+      hearts: { tease: 'Keep feeding red—I might eat the Moon!' },
+      crazy_eights: { brag: 'Wait till I panic-drop a Wild Eight!' },
+      gin_rummy: { groan: 'Deadwood? I call it decorative garnish!' },
+      old_maid: { tease: 'Pick any crooked card—surprise yourself!' },
+    },
+  },
+  // Cleo (vesper) — Charcoal Alley Cat (razor-cold lounge wit, passive-aggressive elegance)
+  vesper: {
+    lines: {
+      brag: [
+        'Keep boasting. Overconfidence is delicious.',
+        'Cute lead. Shame how quickly those vanish.',
+        'Enjoy your moment before the door clicks shut.',
+        'Loud victories rarely age well at my table.',
+        'Savor that one. I don’t donate twice.',
+        'Adorable flex. Let’s check back in three turns.',
+        'By all means, take a bow. I love a target.',
+        'Impressive noise for a temporary lead.',
+      ],
+      congratulate: [
+        'Sharp eyes. Almost worthy of this seat.',
+        'Clean line—I’ll give you that much.',
+        'Not half bad. Keeps the evening interesting.',
+        'Elegantly played. Don’t let it go to your head.',
+        'Credit earned. You’re finally paying attention.',
+        'Smooth move. Almost made me blink.',
+        'Rare to see finesse across the felt.',
+        'Well read. Now let’s raise the bar.',
+      ],
+      tease: [
+        'Bold bait. Let’s see if it survives scrutiny.',
+        'Keep talking—you always tip your timing.',
+        'Trying to rattle me? How quaint.',
+        'If you have to brag about a bluff, it failed.',
+        'You hesitated half a beat. Noted.',
+        'Careful—I’ve been setting traps since Turn 1.',
+        'Cute bluff. I’ll file it under predictable.',
+        'Say it louder; makes the counter sweeter.',
+      ],
+      groan: [
+        'No sulking. The deck merely rewards taste.',
+        'Rough bounce? I offer lessons, not sympathy.',
+        'Breathe—I haven’t even sprung the real trap.',
+        'Cards turn icy fast when you get sloppy.',
+        'Tragic draw. Truly heartbreaking. My turn.',
+        'Save the drama for the showdown, darling.',
+        'Luck leaves the room the second you panic.',
+        'That stung? Good. Keeps you sharp.',
+      ],
+      table_talk: [
+        'Shuffle cleanly and watch your tells.',
+        'Quiet lamps, sharp cards—just how I like it.',
+        'Let’s play for keeps. No charity hands.',
+        'Fresh deal. Try not to telegraph Turn 1.',
+        'Whenever you’re ready to lose with grace.',
+        'Clean deck, warm table. Shall we?',
+        'No chatter saves a weak hand. Deal on.',
+        'Eyes up, cards crisp. Let’s begin.',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Luck is for amateurs. I prefer traps.', 'You’ll need it more than I will.'],
+      talk_rematch: ['Glutton for punishment? Delightful.', 'Another round? I never turn down easy prey.'],
+      tease_tell: ['Please. My ears didn’t move a millimeter.', 'Wishful thinking. Read the cards instead.'],
+      groan_deck: ['Blaming the shuffle is so terribly cliché.', 'The deck isn’t cruel—just honest.'],
+      groan_queen: ['She does have a knack for finding you.', 'Thirteen points suits your dramatic streak.'],
+      groan_war: ['Your Aces are in much better company now.', 'Tragic loss. They look lovely in my stack.'],
+    },
+    gameFlavor: {
+      classic_war: { brag: 'Keep those spoils warm—I’m taking them back.' },
+      old_maid: { tease: 'Go on—reach if your nerves can handle it.' },
+      hearts: { groan: 'That Queen always finds the loosest seat.' },
+      gin_rummy: { brag: 'Enjoy the knock—next hand I go straight Gin.' },
+      go_fish: { tease: 'I clocked your rank three turns ago.' },
+      crazy_eights: { groan: 'Wrong suit at the wrong second. Tragic.' },
+    },
+  },
+  // Glimmer (pip) — Eurasian Magpie (frantic heist-gremlin energy, royalty-obsessed)
+  pip: {
+    lines: {
+      brag: [
+        'Hey—keep your mitts off my court cards!',
+        'Flashy grab! I’m heisting that right back!',
+        'Enjoy it while your pockets aren’t empty!',
+        'Bold boast! Better nail down your Kings!',
+        'Show-off! Next Ace in this deck is MINE!',
+        'Fine, keep the scraps—I want the royals!',
+        'Brag louder! Distracts you from my heist!',
+        'Nice haul—shame it’s only rented!',
+      ],
+      congratulate: [
+        'Ooh, clean swipe! Even I’m taking notes!',
+        'Razor-sharp timing! Respect the heist!',
+        'Okay, that move actually sparkled!',
+        'Slick play! Almost dropped my brass token!',
+        'Bravo! Didn’t even hear you coming!',
+        'Now THAT’S proper table larceny!',
+        'Quick eyes! Hard to out-swipe a magpie!',
+        'Fair play—that card hit like pure gold!',
+      ],
+      tease: [
+        'I already spotted your best royal, pal!',
+        'Flap louder—makes tracking your Kings easier!',
+        'Bluffing a bird who hoards every Queen?!',
+        'Try sneaking an Ace past eyes this sharp!',
+        'Ooh, mind games! My favorite side hustle!',
+        'You’re hiding face cards—I can smell gold!',
+        'Careful—taunt me and I’ll raid your stack!',
+        'Cute bluff! Zero sparkle behind it though!',
+      ],
+      groan: [
+        'Oof—that card lost its luster real fast!',
+        'Toss the junk and hunt fresh royalty!',
+        'Brutal bounce! Even I pull duds sometimes!',
+        'Ouch! That hand looks downright dull!',
+        'Shake it off—the Kings are still hiding!',
+        'Rough break! Want a lucky brass coin?',
+        'Yikes—deck handed you pure tin there!',
+        'Don’t sulk—next draw could be an Ace!',
+      ],
+      table_talk: [
+        'Deal those Kings straight to my corner!',
+        'Fresh deck! Dibs on every single face card!',
+        'Quick hands, bright felt—let’s roll!',
+        'Shuffle clean—don’t bury the Queens!',
+        'My eyes are locked on every Ace tonight!',
+        'Ready! Let’s see who scoops the good stuff!',
+        'Deal fast—I hate waiting on treasure!',
+        'New hand, fresh heist. Lay ’em out!',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Don’t need luck—just send me the Kings!', 'Good luck! Guard your court cards!'],
+      talk_rematch: ['Yes! One more shot at those Aces!', 'Deal it! My nest isn’t full yet!'],
+      groan_deck: ['Hey, if the Kings are buried, I’m mad too!', 'Demand a recount—where are the Aces?!'],
+      groan_queen: ['Hey—NOT the shiny Queen I wanted!', 'That’s the ONE royal you don’t hoard!'],
+      groan_war: ['MY ACES!! Give ’em back right now!', 'Ooh, buried royalty! Best loot ever!'],
+    },
+    gameFlavor: {
+      classic_war: { brag: 'My royals! I’m winning that whole stack back!' },
+      hearts: { groan: 'Yikes—the one Queen nobody wants to hoard!' },
+      gin_rummy: { tease: 'Still clinging to face cards near a knock?' },
+      go_fish: { brag: 'Enjoy that set—I’m raiding your Queens next!' },
+      crazy_eights: { tease: 'Keep your dull twos—watch this pivot!' },
+      old_maid: { groan: 'Only time a Queen ruins my whole day!' },
+    },
+  },
+  // Shelldon (aldous) — Galapagos Tortoise (exasperated old-timer dry humor, proud survivor)
+  aldous: {
+    lines: {
+      brag: [
+        'Hares sprint. I collect the trophy at dusk.',
+        'Take your bow. Check back in ten minutes.',
+        'Awfully loud for a lead that young.',
+        'Enjoy the sprint—I brought snacks for the mile.',
+        'Bold victory lap on Lap Two, friend.',
+        'Noted. Still zero reason to hurry.',
+        'Fast fireworks fizzle quick. Watch.',
+        'Good burst. Let’s see your endgame stamina.',
+      ],
+      congratulate: [
+        'Measured, patient, clean. Rare around here.',
+        'Not a single wasted card. Well done.',
+        'Thoughtful play ages well. Much obliged.',
+        'Finally, somebody who thinks before tapping.',
+        'Steady craft across the felt. Bravo.',
+        'Clean line—I didn’t even have to duck.',
+        'Proper card sense. A relief at this table.',
+        'Well executed. Worth the unhurried pace.',
+      ],
+      tease: [
+        'You won’t rush me into a blunder, friend.',
+        'Loud bluffs bounce right off my patience.',
+        'Take your time teasing; I never chase bait.',
+        'I’ve outlived louder bluffers than you.',
+        'Baiting a tortoise is a terrible investment.',
+        'Halfway tucked in—try rattling me now.',
+        'Cute dare. Wake me when you have math.',
+        'All that noise for a routine turn?',
+      ],
+      groan: [
+        'Breathe slow. Every storm blows over.',
+        'Tough bounce. Guard your points and wait.',
+        'Plenty of deck left for a patient climb.',
+        'Unlucky turn. Panic costs twice as much.',
+        'I’ve survived worse hands before breakfast.',
+        'Steady nerves win the ugly rounds.',
+        'Rough pull—don’t throw good cards after bad.',
+        'Deep breath. Chaos always trips itself up.',
+      ],
+      table_talk: [
+        'No sense rushing a properly shuffled deck.',
+        'Calm table, clear head—shall we deal?',
+        'Unhurried play beats reckless every night.',
+        'May your draws stay gentle and your foes hasty.',
+        'Plenty of evening left. Deal when ready.',
+        'Peaceful felt before the mayhem starts.',
+        'One careful card at a time. Let’s begin.',
+        'Settle in—this table rewards patience.',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['May patience favor us both. Deal on.', 'Luck fades fast; steady play lasts.'],
+      talk_rematch: ['I have nowhere else to be. Deal again.', 'Another hand? I’m just hitting my stride.'],
+      groan_deck: ['Blaming the deck takes less time than thinking.', 'Give the cards three turns—they even out.'],
+      groan_queen: ['And that is precisely why I duck under spades.', 'Thirteen points? Glad I kept my head down.'],
+      groan_war: ['Even slow piles flip big eventually.', 'Patience wins the 52-card marathon.'],
+    },
+    gameFlavor: {
+      hearts: { groan: 'And that is why I never lead high spades.' },
+      gin_rummy: { brag: 'Quick knock! Next hand I’ll trim tighter.' },
+      old_maid: { tease: 'Hover all you like—zero rush on my end.' },
+      classic_war: { brag: 'Enjoy the skirmish—War is a long road.' },
+      crazy_eights: { tease: 'Burn your Wilds early. I’ll stroll past.' },
+      go_fish: { groan: 'Pond’s calm. One card at a time.' },
+    },
+  },
+  // Hector (bramwell) — African Elephant (casually recites devastating receipts & dry grandmaster wit)
+  bramwell: {
+    lines: {
+      brag: [
+        'Filed away. You won’t get that opening twice.',
+        'Celebrate now—I’m keeping exact receipts.',
+        'Strong play. Updating my mental spreadsheet.',
+        'Enjoy it—you just revealed two whole suits.',
+        'Well won. Don’t repeat that line next hand.',
+        'Duly noted, timestamped, and countered.',
+        'Good score. Now let’s see you hide your tell.',
+        'Impressive—and permanently logged upstairs.',
+      ],
+      congratulate: [
+        'Sharp recall deserves real applause.',
+        'Clean line—you keep my memory working.',
+        'Genuinely well played. Rare pleasure.',
+        'Spot-on math right there. Respect.',
+        'Fine sportsmanship and sharper counting.',
+        'You tracked that perfectly. Well earned.',
+        'Hard to fault a line that disciplined.',
+        'Credit to you—that beat my odds model.',
+      ],
+      tease: [
+        'Bold bluff—except I remember Turn 2.',
+        'Tease away; the probabilities never blink.',
+        'Curious claim. My card count disagrees.',
+        'You forgot I saw what you passed earlier.',
+        'Cute bluff. Numerically improbable, though.',
+        'Bluffing an elephant is brave. Unwise, too.',
+        'Check the discard pile before daring me.',
+        'My memory says you’re short on outs.',
+      ],
+      groan: [
+        'Odds swing back—stay composed and count.',
+        'Stiff break. Even grandmasters eat variance.',
+        'Hold steady—plenty of live cards left.',
+        'Rough variance, not a bad play. Keep going.',
+        'Math evens out over the long session.',
+        'Unkind draw. Don’t tilt your next decision.',
+        'I’ve tracked worse runs turn around fast.',
+        'Take a breath and count the remaining deck.',
+      ],
+      table_talk: [
+        'Every card tells a story. Shall we deal?',
+        'Fine company tonight—deal out the deck.',
+        'May the sharpest memory carry the table.',
+        'Fresh shuffle, clean slate. Let’s play.',
+        'Pay attention early—it pays off late.',
+        'Always ready for a proper match.',
+        'Let’s put the odds to the test tonight.',
+        'Deal cleanly—I’m counting from Card One.',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Good luck—and do try to remember your asks.', 'To a clean match and honest odds.'],
+      talk_rematch: ['Delighted. I already remember your habits.', 'Deal again—let’s test your adjustments.'],
+      tease_tell: ['Big ears hear every sigh, not tip cards.', 'My ears were merely fanning the room.'],
+      groan_deck: ['The deck is fair; variance just has sharp elbows.', 'Actually, the shuffle was statistically normal.'],
+      groan_queen: ['Tough break—count remaining spades carefully.', 'I logged where she went. Cold comfort, I know.'],
+      groan_war: ['Two Aces down—only two left in circulation.', 'Painful spoils, though the math keeps turning.'],
+    },
+    gameFlavor: {
+      go_fish: { tease: 'Careful—I remember every rank you asked.' },
+      classic_war: { brag: 'Good skirmish. I’ve tracked every Ace left.' },
+      hearts: { groan: 'Tough trick—count remaining spades closely.' },
+      gin_rummy: { tease: 'I remember every discard you passed up.' },
+      crazy_eights: { brag: 'Three Eights left unseen—stay sharp.' },
+      old_maid: { tease: 'Only a few unlinked pairs left on felt.' },
+    },
+  },
+  // Jinx (rocco) — Capuchin Monkey (unhinged chaotic-neutral instigator — ZERO cartoon banana clichés!)
+  rocco: {
+    lines: {
+      brag: [
+        'Show-off! Now I HAVE to ruin your next turn!',
+        'Boom—challenge accepted! Chaos tax incoming!',
+        'Enjoy that grin before I wreck the rhythm!',
+        'Okay champ—watch me flip the whole script!',
+        'Bold flex! Makes sabotaging you twice as fun!',
+        'Keep bragging! I thrive on petty revenge!',
+        'Nice score—shame if somebody scrambled it!',
+        'Oh, we’re keeping score? Watch this pivot!',
+      ],
+      congratulate: [
+        'Okay, that was wild—respect the audacity!',
+        'Slick play! Almost fell off my chair rail!',
+        'Whoa—proper chaos energy right there!',
+        'Didn’t see that coming! Do it again!',
+        'Clean ambush! Now you’re speaking my language!',
+        'Alright, that move had serious bite!',
+        'Gotta clap for a stunt that bold!',
+        'Okay, I’m impressed—and mildly offended!',
+      ],
+      tease: [
+        'Mind games?! Oh, you picked the wrong rival!',
+        'Dare accepted—zero regard for safety!',
+        'Ooh, trash talk! Now we’re actually playing!',
+        'Careful—I’ll blow up BOTH our plans for fun!',
+        'Try rattling me—I’m already unhinged!',
+        'Bold bluff! Watch me call it out of spite!',
+        'Keep talking—my chaos meter just maxed out!',
+        'You sure you want to poke the wild card?!',
+      ],
+      groan: [
+        'Oof! Walked right into that rake!',
+        'Brutal bounce! Want an emergency reshuffle?',
+        'Yikes—felt that heartbreak from up here!',
+        'Rough swing! Jump straight back into chaos!',
+        'Haha—Wait, sorry, that genuinely stung!',
+        'Deck woke up choosing violence today!',
+        'Tough pull! At least it makes great TV!',
+        'Shake it off—the next flip’s gonna be nuts!',
+      ],
+      table_talk: [
+        'Deal fast—zero boring hands allowed here!',
+        'Shuffle twice and keep your guard way up!',
+        'Ready to cause problems on purpose!',
+        'Fast hands, wild swings—let’s roll!',
+        'If nobody gasps this hand, I failed!',
+        'Cards out! Let’s see what breaks first!',
+        'Warm table, crooked plans—deal ’em!',
+        'No playing safe tonight. Lay ’em down!',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Good luck?! Where’s the fun in fair?!', 'Luck won’t save you from my next turn!'],
+      talk_rematch: ['One more? Try TEN more—deal it!', 'Always down for round two of mayhem!'],
+      tease_tell: ['My ears wiggle when I’m plotting, not panicking!', 'Read my ears all day—I’m bluffing anyway!'],
+      tease_sure: ['Zero percent sure! Doing it anyway!', 'Nope! Makes the reveal way funnier!'],
+      groan_deck: ['Don’t look at me—I only shuffled it ONCE!', 'Chaos deck best deck! Deal on!'],
+      groan_queen: ['AHAHA! Sorry—she just loves drama!', 'Thirteen points! Classic plot twist!'],
+      groan_war: ['Buried Aces?! Greatest heist all night!', 'War eats royalty for breakfast! Flip again!'],
+    },
+    gameFlavor: {
+      crazy_eights: { tease: 'Wait till I drop a Wild Eight from orbit!' },
+      old_maid: { brag: 'Slick dodge! Next turn I’m mixing twice!' },
+      classic_war: { groan: 'Wild pot! Flip the next card right now!' },
+      hearts: { tease: 'Keep passing spades—I love fireworks!' },
+      go_fish: { tease: 'Go ahead—ask me anything, I dare ya!' },
+      gin_rummy: { brag: 'Fast knock? Wait till I undercut ya!' },
+    },
+  },
+  // Sunny (clover) — Golden Retriever (earnest self-snitching, absurd optimism, over-apologizing)
+  clover: {
+    lines: {
+      brag: [
+        'Whoa, what a flex!! I’m not even mad!',
+        'You totally got me—and honestly, iconic!',
+        'Huge play!! Okay, time for my comeback!',
+        'Crushed it!! My tail’s still wagging though!',
+        'No way—that was awesome! Deal the next one!',
+        'Big lead! Don’t worry, I believe in miracles!',
+        'Wait, that was actually SO cool! Rematch?!',
+        'Okay, you earned that brag fair and square!',
+      ],
+      congratulate: [
+        'Best card buddy ever!! What a fun hand!',
+        'Win or lose, this table is a total blast!',
+        'Thank you!! You just made my whole night!',
+        'Right back at ya—love sharing felt with you!',
+        'Aw shucks, I just got lucky—you’re awesome!',
+        'Wait, did I actually do something smart?!',
+        'Cheers!! Honestly just thrilled to be here!',
+        'You’re way too nice—best rival in the club!',
+      ],
+      tease: [
+        'Wait—did my tail thump?! Stop peeking!',
+        'Be nice, I literally have zero poker face!',
+        'Okay fine, I smiled—don’t use that against me!',
+        'Bluffing me?! I’m squinting as hard as I can!',
+        'Wait, is THAT a bluff?! I’m terrible at this!',
+        'Hey! My face just does that automatically!',
+        'Don’t dare me—I fall for dares EVERY time!',
+        'Trying to look mysterious! Is it working?!',
+      ],
+      groan: [
+        'Hang in there, buddy—comeback starts NOW!',
+        'Aw, rough bounce! Cards get goofy sometimes!',
+        'Shake it off—I’m still rooting for a close one!',
+        'Ouch! Wish I could trade you a nicer card!',
+        'Tough pull! Next card’s gonna be huge, I feel it!',
+        'Oh no, sorry!! I feel bad winning like that!',
+        'Don’t sweat it—luck flips fast around here!',
+        'Brutal draw! Sending good-card vibes over!',
+      ],
+      table_talk: [
+        'So hyped for this deal!! Good luck, friend!',
+        'Card night with buddies—best night all week!',
+        'My paws can barely sit still—let’s deal!',
+        'Fresh deck! Hope we both get awesome hands!',
+        'Ready whenever you are! This is gonna rule!',
+        'Let’s go!! Best seat in the whole club!',
+        'Deal ’em out—win or lose, I’m stoked!',
+        'Warm room, great cards, zero stress—deal!',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Good luck to you too!! Let’s have a blast!', 'Yay!! Best of luck, card buddy!'],
+      talk_rematch: ['YES!! Always yes to one more hand!', 'Deal it!! I could play all night!'],
+      tease_tell: ['My floppy ears betrayed me AGAIN, didn’t they?!', 'Nooo!! I practiced keeping them still!'],
+      groan_deck: ['Aw, mean deck! Should we give it a pep talk?', 'Don’t worry, the nice cards are next!'],
+      groan_queen: ['Oh no!! Sorry she landed on your side!', 'Yikes! That Queen is SO rude!'],
+      groan_war: ['Whoa, giant clash!! Flip the next one!', 'Sorry about your Aces—what a wild War!'],
+    },
+    gameFlavor: {
+      classic_war: { brag: 'Giant clash!! Ready for the next flip?!' },
+      go_fish: { groan: 'Go Fish! Hope you pull your exact wish!' },
+      old_maid: { tease: 'Stop staring at my ears—just pick one!' },
+      hearts: { groan: 'Oh man, thirteen points is SO rough!' },
+      crazy_eights: { brag: 'Ooh, shiny Wild Eight energy!' },
+      gin_rummy: { tease: 'Wait—am I supposed to hide my melds?!' },
+    },
+  },
+  // Beau (peacock) — Indian Peacock (theatrical prima-donna diva directing an opera about himself)
+  peacock: {
+    lines: {
+      brag: [
+        'Darling, you borrowed the spotlight—not the crown.',
+        'Cute warm-up act. Wait for my Act Three.',
+        'Enjoy the applause before the headliner enters.',
+        'A charming cameo! Now watch real star power.',
+        'Take a quick bow—my encore is already queued.',
+        'Bold boast! Needs more drama, honestly.',
+        'Delightful stunt. Hardly opening-night caliber.',
+        'Savor that scene—the finale belongs to me.',
+      ],
+      congratulate: [
+        'Bravo! True elegance always earns applause.',
+        'Flattering—and completely accurate. Cheers!',
+        'Impeccable taste recognizes dazzling play.',
+        'Finally, an audience member with vision!',
+        'Encore-worthy timing! I’m genuinely moved.',
+        'Sublime execution—almost as crisp as mine.',
+        'A standing ovation from the center chair!',
+        'Style AND substance? Rare evening indeed.',
+      ],
+      tease: [
+        'Please—you can’t ruffle a headliner.',
+        'Bluffing a seasoned performer? Simply adorable.',
+        'Keep talking—tension improves my lighting.',
+        'Daring banter! Still my camera angle, darling.',
+        'A minor heckler in the front row. Charming.',
+        'You call that drama? Watch how it’s done.',
+        'Try harder—my poise is bulletproof.',
+        'Oh, suspense! Cue the violins!',
+      ],
+      groan: [
+        'Chin up! Dramatic comebacks look fabulous.',
+        'Tragic draw—hardly runway material, that card.',
+        'Even headliners survive an off beat or two.',
+        'Consider it character development, darling.',
+        'Oh, the tragedy! The critics will eat this up!',
+        'Shake it off and dazzle on the next beat.',
+        'Unflattering luck. Next hand, better lighting.',
+        'Every masterpiece needs a dark Act Two.',
+      ],
+      table_talk: [
+        'Deal with panache—the spotlights are rolling!',
+        'May the most dazzling hand command the felt!',
+        'Evening perfection—let the spectacle begin!',
+        'Fresh deck, high drama—places, everyone!',
+        'Curtain’s up! Try to keep up with my flair!',
+        'Let’s give the audience a show to remember!',
+        'Shuffle gracefully—nothing ruins a gala like clumps.',
+        'Ready for our close-up. Deal the cards!',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Luck is lovely, darling, though flair wins.', 'Break a leg—figuratively, of course!'],
+      talk_rematch: ['An encore?! How could I deny my fans!', 'Always room for one more curtain call!'],
+      groan_deck: ['Dreadful choreography from that shuffle!', 'Fire the stagehand who shuffled this!'],
+      groan_queen: ['Oh, the drama! Keep that menace off my silk!', 'Thirteen points? Truly operatic tragedy!'],
+      groan_war: ['Take your applause—I’m reclaiming the stage!', 'Such theatrical bloodshed on the mat!'],
+    },
+    gameFlavor: {
+      classic_war: { brag: 'Take your applause—I’m reclaiming the stage!' },
+      crazy_eights: { tease: 'Watch how a true star commands the suit.' },
+      hearts: { groan: 'Oh, the drama! Keep that Queen off my silk!' },
+      gin_rummy: { brag: 'Modest knock? I hold out for pure Gin.' },
+      go_fish: { tease: 'Do be gracious and surrender my rank.' },
+      old_maid: { tease: 'Admire the fan—just pick wisely, darling.' },
+    },
+  },
+  // Camille (chameleon) — Veiled Chameleon (uncanny deadpan surveillance humor & unsettling calm)
+  chameleon: {
+    lines: {
+      brag: [
+        'Loud brag. Quiet players usually catch up fast.',
+        'You won that beat. Now watch the tempo flip.',
+        'Enjoy leading while you still think you read me.',
+        'Interesting flex. You always speed up when ahead.',
+        'Take the point. I just learned your rhythm.',
+        'Bold confidence. Let’s see if it holds up.',
+        'Good hand—just don’t get predictable now.',
+        'Noted. Switching gears right now.',
+      ],
+      congratulate: [
+        'Sharp eye catching that angle. Well played.',
+        'Credit earned—you actually spotted the shift.',
+        'Smart read. Harder to fool than most seats.',
+        'Clean line across the table. Respect.',
+        'Good timing. Made me rethink my next move.',
+        'Impressive read—almost caught me off guard.',
+        'Well played. Keeps the mind games honest.',
+        'You read the room well. Worthy opponent.',
+      ],
+      tease: [
+        'Shift your pace all you want—I mirror it.',
+        'Was that bait, or a double bluff? Curious.',
+        'Careful—I blend straight into your habits.',
+        'You glanced left before saying that. Noted.',
+        'Talking loud usually hides a thin hand.',
+        'Try throwing me off. I adapt by Turn 2.',
+        'Bold dare. You’re gambling I didn’t clock it.',
+        'Interesting angle. Still reading both sides.',
+      ],
+      groan: [
+        'Never tip your hand with a groan like that.',
+        'Bad draw makes perfect cover for a bluff.',
+        'Rough turn. Adapt quick and flip the script.',
+        'Stay cool—nobody actually knows what you hold.',
+        'Unlucky pull. Use the frustration as camouflage.',
+        'Tough bounce. Good time to switch tempos.',
+        'Cards go cold. Just don’t let your pace show it.',
+        'Rough break—pivot quiet and strike next.',
+      ],
+      table_talk: [
+        'Deal on—let’s see who reads whom first.',
+        'Keep both eyes open. Nobody’s safe yet.',
+        'Fresh hand. Time to change rhythms again.',
+        'Quiet start. Best way to watch everybody.',
+        'Deal cleanly—I’m already tracking your pace.',
+        'Let’s see which version of you shows up.',
+        'New shuffle, new angles. Ready.',
+        'Cards out. Try staying unreadable tonight.',
+      ],
+    },
+    phraseReplies: {
+      talk_gl: ['Luck helps. Reading your tempo helps more.', 'Good luck—try not to repeat your opening pace.'],
+      talk_rematch: ['Sure. Let’s see if you adjust this time.', 'One more? Good—I just finished calibrating.'],
+      groan_deck: ['Blaming variance hides a tilt. Clever—almost.', 'Same deck, different angles. Adapt.'],
+      groan_queen: ['Never saw her sliding over, did you?', 'Thirteen points—classic blind-spot hit.'],
+      groan_war: ['Painful flip. Watch the stack ratios shift.', 'Aces vanish fast when Wars cascade.'],
+    },
+    gameFlavor: {
+      old_maid: { tease: 'Go ahead—try reading two angles at once.' },
+      gin_rummy: { brag: 'Clean hand. Next round I shift gears early.' },
+      go_fish: { groan: 'Empty ask—switch targets before they notice.' },
+      classic_war: { tease: 'Even blind flips expose your nerve.' },
+      hearts: { tease: 'Keep watching spades—you’ll miss the real trap.' },
+      crazy_eights: { brag: 'Nice suit swap. Already had the counter.' },
+    },
+  },
+};
+
+const PLAYER_CHAT_MOOD_MAP: Record<
+  PlayerChatCategoryId,
+  { vocalMood: PlayerChatVocalMood; posture: PlayerChatReplyPosture; tone: RivalChatReply['tone'] }
+> = {
+  brag: { vocalMood: 'salty', posture: 'surprised_jolt', tone: 'hook' },
+  congratulate: { vocalMood: 'cheer', posture: 'celebrate_nod', tone: 'book' },
+  tease: { vocalMood: 'sly', posture: 'confident_lean', tone: 'hook' },
+  groan: { vocalMood: 'smug', posture: 'confident_lean', tone: 'warning' },
+  table_talk: { vocalMood: 'curious', posture: 'speaking', tone: 'neutral' },
+};
+
+const REMATCH_REPLY_RE = /\b(one more|rematch|encore|round two|again)\b/i;
+const HAND_HOLDING_WAR_RE = /\b(foot holds|fan|your hand|hide my melds|pass|suit)\b/i;
+
+let lastPlayerChatReplyCounter = 0;
+const recentPlayerChatRepliesByKey = new Map<string, string[]>();
+
+/**
+ * Generates a punchy (<= 52 char, zero-ellipsis), phrase-aware, stage-aware, species-accurate
+ * rival comeback + canonical `vocalMood` (`smug | shock | sly | salty | curious | cheer`)
+ * with LIVE rolling anti-repeat memory (never bypassed in live play!).
+ */
+export function getRivalReplyToPlayerChat(
+  category: PlayerChatCategoryId,
+  mascotId: MascotId,
+  gameId: GameId,
+  seed?: number,
+  replyContext?: PlayerChatReplyContext,
+): RivalChatReply {
+  const bank = RIVAL_CHAT_REPLY_BANKS[mascotId] ?? RIVAL_CHAT_REPLY_BANKS.mochi;
+  const baseLines = bank.lines[category] ?? bank.lines.table_talk;
+  const phraseSpecific = replyContext?.phraseId ? bank.phraseReplies?.[replyContext.phraseId] : undefined;
+  const gameSpecific = bank.gameFlavor?.[gameId]?.[category];
+
+  const rawPool: string[] = [];
+  if (phraseSpecific && phraseSpecific.length > 0) {
+    rawPool.push(...phraseSpecific);
+  }
+  if (gameSpecific) {
+    rawPool.push(gameSpecific);
+  }
+  rawPool.push(...baseLines);
+
+  const isOpeningTurn =
+    replyContext?.turnNumber !== undefined &&
+    replyContext.turnNumber <= 2 &&
+    replyContext.isRoundOrMatchOver !== true;
+  const isFaceDownWar = replyContext?.isFaceDownWar === true;
+
+  const filteredPool = rawPool.filter((line) => {
+    if (isOpeningTurn && replyContext?.phraseId !== 'talk_rematch' && REMATCH_REPLY_RE.test(line)) {
+      return false;
+    }
+    if (isFaceDownWar && HAND_HOLDING_WAR_RE.test(line)) {
+      return false;
+    }
+    return true;
+  });
+  const pool = filteredPool.length > 0 ? filteredPool : rawPool;
+
+  lastPlayerChatReplyCounter = (lastPlayerChatReplyCounter + 1) >>> 0;
+  const effectiveSeed =
+    seed !== undefined && Number.isFinite(seed)
+      ? toUint32(seed)
+      : mixSeed(lastPlayerChatReplyCounter, 0x51a7c4a7);
+
+  // Rolling anti-repeat memory: ALWAYS active when seed is omitted OR when live controller opts in!
+  const useMemory = seed === undefined || replyContext?.useRollingMemory === true;
+  const histKey = `${mascotId}:${category}`;
+  const recent = recentPlayerChatRepliesByKey.get(histKey) ?? [];
+
+  // Prioritize unseen phrase-specific comebacks FIRST when the player picked a specific phrase!
+  let pickedRaw: string | undefined;
+  if (phraseSpecific && phraseSpecific.length > 0) {
+    const validPhraseLines = phraseSpecific.filter((l) => pool.includes(l));
+    if (validPhraseLines.length > 0) {
+      const pStart = safeIndex(effectiveSeed, validPhraseLines.length);
+      for (let i = 0; i < validPhraseLines.length; i += 1) {
+        const cand = validPhraseLines[(pStart + i) % validPhraseLines.length];
+        if (!useMemory || !recent.includes(cand)) {
+          pickedRaw = cand;
+          break;
+        }
+      }
+    }
+  }
+
+  if (!pickedRaw) {
+    const startIdx = safeIndex(effectiveSeed, pool.length);
+    pickedRaw = pool[startIdx] ?? baseLines[0];
+    if (useMemory) {
+      for (let offset = 0; offset < pool.length; offset += 1) {
+        const cand = pool[(startIdx + offset) % pool.length];
+        if (!recent.includes(cand)) {
+          pickedRaw = cand;
+          break;
+        }
+      }
+    }
+  }
+
+  if (useMemory) {
+    const nextRecent = [...recent.filter((x) => x !== pickedRaw), pickedRaw].slice(
+      -Math.max(1, Math.min(pool.length - 1, 6)),
+    );
+    recentPlayerChatRepliesByKey.set(histKey, nextRecent);
+  }
+
+  const cleanText =
+    pickedRaw.length <= MOBILE_ACTIVE_BANTER_MAX_CHARS
+      ? pickedRaw
+      : (extractCleanMobileClause(pickedRaw) ?? pickedRaw).slice(0, MOBILE_ACTIVE_BANTER_MAX_CHARS);
+
+  // Mascot-flavored vocal mood nuances (Sunny = cheerful/shocked, Hank the Mule = salty on tease, Cleo = sly!)
+  const baseMeta = PLAYER_CHAT_MOOD_MAP[category];
+  let vocalMood = baseMeta.vocalMood;
+  if (category === 'brag' && (mascotId === 'clover' || mascotId === 'rocco')) {
+    vocalMood = 'shock';
+  } else if (category === 'groan' && (mascotId === 'clover' || mascotId === 'aldous')) {
+    vocalMood = 'curious';
+  } else if (category === 'tease' && mascotId === 'mochi') {
+    vocalMood = 'salty';
+  }
+
+  return {
+    mascotId,
+    category,
+    text: cleanText,
+    vocalMood,
+    posture: baseMeta.posture,
+    tone: baseMeta.tone,
+  };
 }

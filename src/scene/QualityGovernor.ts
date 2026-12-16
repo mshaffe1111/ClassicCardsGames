@@ -31,11 +31,11 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   battery: {
     effectiveTier: 'battery',
-    maxDpr: 1.35,
+    maxDpr: 1.75,
     shadowMapSize: 512,
-    shadowsEnabled: false,
+    shadowsEnabled: true,
     particleScale: 0.35,
-    envMapIntensity: 0.20,
+    envMapIntensity: 0.24,
   },
 };
 
@@ -66,9 +66,7 @@ export class QualityGovernor {
 
   private resolveInitialTier(tier: QualityTier): EffectiveQualityTier {
     if (tier !== 'auto') {
-      if (tier === 'high' && this.isCompactMobileViewport()) {
-        return 'balanced';
-      }
+      // Respect explicit manual user tier selection ('high' | 'balanced' | 'battery') without silently downgrading!
       return tier;
     }
     if (typeof window !== 'undefined') {
@@ -98,6 +96,16 @@ export class QualityGovernor {
     }
   }
 
+  public refreshViewportTier(): void {
+    if (this.requestedTier !== 'auto') return;
+    if (this.isCompactMobileViewport() && this.effectiveTier === 'high') {
+      this.effectiveTier = 'balanced';
+      this.frameTimesMs.length = 0;
+      this.stableFastFrames = 0;
+      this.onChange?.(this.getSettings());
+    }
+  }
+
   public getRequestedTier(): QualityTier {
     return this.requestedTier;
   }
@@ -114,6 +122,8 @@ export class QualityGovernor {
     if (this.requestedTier !== 'auto') return;
     // Ignore tab-switch or background pauses so we don't falsely drop tier.
     if (deltaMs <= 0 || deltaMs > 220) return;
+    // Skip initial < 2.2s boot shader/GLB upload jitter while preserving deterministic timestamp testing (>= 2.6s)
+    if (nowMs < 2200) return;
 
     this.frameTimesMs.push(deltaMs);
     if (this.frameTimesMs.length > this.maxSamples) {
@@ -137,7 +147,7 @@ export class QualityGovernor {
       return;
     }
 
-    if (avg > 32.0 && this.effectiveTier === 'balanced') {
+    if (avg > 34.0 && this.effectiveTier === 'balanced') {
       this.effectiveTier = 'battery';
       this.lastSwitchTimeMs = nowMs;
       this.stableFastFrames = 0;
@@ -168,21 +178,28 @@ export class QualityGovernor {
     renderer: THREE.WebGLRenderer,
     shadowLight?: THREE.DirectionalLight | THREE.SpotLight,
     scene?: THREE.Scene,
+    options?: { envIntensityOverride?: number; preserveShadowFrustum?: boolean },
   ): void {
     const settings = this.getSettings();
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const targetDpr = Math.max(1.0, Math.min(rawDpr, settings.maxDpr));
-    if (Math.abs(renderer.getPixelRatio() - targetDpr) > 0.05) {
-      renderer.setPixelRatio(targetDpr);
+    if (typeof renderer.setPixelRatio === 'function') {
+      const currentDpr = typeof renderer.getPixelRatio === 'function' ? renderer.getPixelRatio() : 0;
+      if (Math.abs(currentDpr - targetDpr) > 0.01) {
+        renderer.setPixelRatio(targetDpr);
+      }
     }
 
-    if (renderer.shadowMap.enabled !== settings.shadowsEnabled) {
+    if (renderer.shadowMap && renderer.shadowMap.enabled !== settings.shadowsEnabled) {
       renderer.shadowMap.enabled = settings.shadowsEnabled;
     }
 
     if (shadowLight) {
       shadowLight.castShadow = settings.shadowsEnabled;
-      if ((shadowLight as THREE.DirectionalLight).isDirectionalLight) {
+      const preserveFrustum = Boolean(
+        options?.preserveShadowFrustum || shadowLight.userData?.customShadowFrustum === true,
+      );
+      if (!preserveFrustum && (shadowLight as THREE.DirectionalLight).isDirectionalLight) {
         const dir = shadowLight as THREE.DirectionalLight;
         const cam = dir.shadow.camera;
         if (cam.left > -1.60 || cam.bottom > -1.60 || cam.far < 6.0) {
@@ -196,6 +213,7 @@ export class QualityGovernor {
       }
       if (
         settings.shadowsEnabled &&
+        shadowLight.shadow &&
         shadowLight.shadow.mapSize.width !== settings.shadowMapSize
       ) {
         shadowLight.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
@@ -207,7 +225,17 @@ export class QualityGovernor {
     }
 
     if (scene) {
-      scene.environmentIntensity = settings.envMapIntensity;
+      const overrideEnv =
+        typeof options?.envIntensityOverride === 'number' && Number.isFinite(options.envIntensityOverride)
+          ? options.envIntensityOverride
+          : typeof scene.userData?.envIntensityOverride === 'number' &&
+              Number.isFinite(scene.userData.envIntensityOverride)
+            ? (scene.userData.envIntensityOverride as number)
+            : undefined;
+      scene.environmentIntensity =
+        overrideEnv !== undefined
+          ? overrideEnv * (settings.effectiveTier === 'battery' ? 0.85 : 1.0)
+          : settings.envMapIntensity;
     }
   }
 }

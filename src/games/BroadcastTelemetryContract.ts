@@ -52,9 +52,18 @@ export const TURNING_POINT_SUBLINE_MAX_CHARS = 52;
 /** Hard ceiling (ms) for 5 consecutive routine AI actions in 6-Max under Broadcast pace. */
 export const SIX_MAX_ROUTINE_WAVE_CEILING_MS = 3500;
 
-/** Pace multipliers for Snappy, Broadcast, and Cinema broadcast presentation speeds. */
+/** Canonical physical settle beat (ms) after Human lays a card before the next AI begins thinking (Normal ~620ms). */
+export const POST_HUMAN_LAYDOWN_SETTLE_MS = 620;
+
+/** Minimum card flight floor (ms) even when the player taps to hasten an AI turn. */
+export const TAP_TO_HASTEN_FLIGHT_FLOOR_MS = 260;
+
+/** Canonical face-up spoils reveal fan duration (ms) on Classic War resolution before sweeping. */
+export const WAR_SPOILS_REVEAL_DURATION_MS = 1550;
+
+/** Pace multipliers for Fast/Snappy (0.55×), Normal/Broadcast (1.00×), and Relaxed/Cinema (1.35×). */
 export const BROADCAST_PACE_MULTIPLIERS = {
-  snappy: 0.60,
+  snappy: 0.55,
   broadcast: 1.00,
   cinema: 1.35,
 } as const;
@@ -64,6 +73,161 @@ export const BROADCAST_PACE_MULTIPLIERS = {
 // ---------------------------------------------------------------------------
 
 export type BroadcastPacePreset = 'snappy' | 'broadcast' | 'cinema';
+
+/** Human-friendly 3-step pace profile aliases ('fast' = snappy, 'normal' = broadcast, 'relaxed' = cinema). */
+export type BroadcastPaceProfile = 'fast' | 'normal' | 'relaxed';
+
+export type BroadcastPaceInput = BroadcastPacePreset | BroadcastPaceProfile;
+
+export function normalizeBroadcastPacePreset(
+  pace: BroadcastPaceInput | undefined,
+): BroadcastPacePreset {
+  if (pace === 'fast' || pace === 'snappy') return 'snappy';
+  if (pace === 'relaxed' || pace === 'cinema') return 'cinema';
+  return 'broadcast';
+}
+
+export function toBroadcastPaceProfile(
+  pace: BroadcastPaceInput | undefined,
+): BroadcastPaceProfile {
+  const norm = normalizeBroadcastPacePreset(pace);
+  if (norm === 'snappy') return 'fast';
+  if (norm === 'cinema') return 'relaxed';
+  return 'normal';
+}
+
+export type RivalThinkingPhase = 'idle' | 'scanning_hand' | 'considering_card' | 'committing';
+
+/** Signature per-animal physical thinking gesture (100% public-only — never leaks hidden cards/bluffs!). */
+export type RivalThinkingGestureKind =
+  | 'quick_tap'
+  | 'slow_scan'
+  | 'decoy_slide'
+  | 'nervous_shuffle'
+  | 'confident_poise';
+
+export interface BystanderWatchTarget {
+  seatId: string;
+  eventKind: 'card_landed' | 'speaking' | 'human_turn';
+}
+
+/** Session-persistent rivalry story arc emitted when table drama escalates across turns/hands. */
+export type TableRivalryArcKind =
+  | 'war_hot_streak'
+  | 'war_double_war'
+  | 'war_lead_flip'
+  | 'hearts_repeat_queen'
+  | 'hearts_queen_stalking'
+  | 'hearts_moon_broken'
+  | 'hearts_jack_snag'
+  | 'old_maid_tell_read'
+  | 'old_maid_final_standoff'
+  | 'go_fish_grudge_steal'
+  | 'go_fish_cap_steal'
+  | 'go_fish_caught_on_line'
+  | 'go_fish_hook_busted'
+  | 'crazy_draw_stack'
+  | 'gin_undercut'
+  | 'gin_clean_sweep'
+  | 'gin_discard_snatch';
+
+export interface TableRivalryArc {
+  kind: TableRivalryArcKind;
+  actorId: string;
+  targetId?: string;
+  count: number;
+  /** Concise <= 40 char zero-ellipsis label for TV ticker/commentary. */
+  label: string;
+}
+
+/** Maximum characters for session rivalry arc labels (zero ellipsis). */
+export const RIVALRY_ARC_LABEL_MAX_CHARS = 40;
+
+// ---------------------------------------------------------------------------
+// Cards-Are-The-Star Micro-Victories, War Choreography & Table Camaraderie
+// ---------------------------------------------------------------------------
+
+export type WarChoreographyStage = 'laying_stakes' | 'champion_flip' | 'spoils_reveal';
+
+export interface WarChoreographyState {
+  stage: WarChoreographyStage;
+  burnTotal: number;
+  humanBurnCards: Card[];
+  cpuBurnCards: Card[];
+  winnerId?: string;
+  capturedCards?: Card[];
+  highlightRoyals?: Card[];
+  revealDurationMs?: number;
+  /** Nesting depth of the active/resolved War (1 = War, 2+ = Double/Triple War!). */
+  warDepth?: number;
+  /** Total cards contested in this War pot. */
+  potTotal?: number;
+  /** True when nested War depth >= 2 (Double War escalation!). */
+  isDoubleWar?: boolean;
+}
+
+export type MicroVictoryBeat =
+  | {
+      id: string;
+      kind: 'go_fish_book';
+      winnerId: string;
+      rank: Rank;
+      cards: Card[];
+      durationMs: number;
+    }
+  | {
+      id: string;
+      kind: 'old_maid_pair';
+      winnerId: string;
+      pairRank?: Rank;
+      cards: Card[];
+      durationMs: number;
+    }
+  | {
+      id: string;
+      kind: 'hearts_qspade' | 'hearts_broken';
+      actorId: string;
+      victimId?: string;
+      cards: Card[];
+      durationMs: number;
+    }
+  | {
+      id: string;
+      kind: 'gin_meld_formed';
+      actorId: string;
+      cards: Card[];
+      meldKind: 'set' | 'run';
+      durationMs: number;
+    }
+  | {
+      id: string;
+      kind: 'wild_eight_slam';
+      actorId: string;
+      targetSeatId?: string;
+      declaredSuit: Suit;
+      card: Card;
+      durationMs: number;
+    }
+  | {
+      id: string;
+      kind: 'war_royal_clash' | 'war_near_miss';
+      winnerId: string;
+      actorId: string;
+      humanCard: Card;
+      cpuCard: Card;
+      streakCount?: number;
+      durationMs: number;
+    };
+
+export type CamaraderieEmotion = 'smug' | 'shock' | 'amused' | 'wince' | 'cheer';
+
+export interface CamaraderieReaction {
+  seatId: string;
+  emotion: CamaraderieEmotion;
+  lookAtSeatId?: string;
+  lookAtFelt?: boolean;
+  durationMs: number;
+}
 
 export type BroadcastOddsMode = 'broadcast' | 'analyst' | 'pure_felt';
 
@@ -102,11 +266,42 @@ export interface PostHandTurningPoint {
   swingPct: number;
 }
 
+export interface PostHandWarClashSnapshot {
+  /** Player's opposing face-up clash card for this turn. */
+  humanCard: Card;
+  /** Rival's opposing face-up clash card for this turn. */
+  cpuCard: Card;
+  /** Winner ID of this duel/war ('human' | rivalId), or undefined during an active War tie. */
+  winnerId?: string;
+  /** True when this step entered or resolved a War tie-breaker. */
+  wasWar: boolean;
+  /** Nesting depth of War tie (0 = standard duel, 1 = single War, 2+ = multi-War). */
+  warDepth: number;
+  /** Burned / staked War cards contested in the pot on this step. */
+  burnedCards: Array<{ ownerId: string; card: Card; faceUp: boolean }>;
+  /** Total cards contested in this duel/war pot. */
+  potSize: number;
+  /** Exact round number (e.g. 1..26 in Blitz-26). */
+  roundNumber: number;
+}
+
 export interface PostHandTurnTableSnapshot {
   humanHand: Card[];
   rivalHands: Record<string, Card[]>;
   discardTop?: Card | null;
   meldsBySeat?: Record<string, Card[][]>;
+  /** Exact per-seat deadwood cards at showdown (strictly excluding laid-off cards). */
+  deadwoodBySeat?: Record<string, Card[]>;
+  /** Card IDs laid off by the defender onto the knocker's melds (Gin Rummy showdown). */
+  layoffCardIds?: string[];
+  /** Exact per-turn player total stack/deck count (e.g. Classic War / Blitz-26 left deck count). */
+  humanCount?: number;
+  /** Exact per-turn primary rival total stack/deck count (e.g. Classic War / Blitz-26 rival deck count). */
+  rivalCount?: number;
+  /** Per-seat total stack/deck counts at this turn (`human`, `cpu-1`, ...). */
+  stackCountsBySeat?: Record<string, number>;
+  /** Full War duel/tie state on this turn: BOTH opposing clash cards + any War burn spoils. */
+  warClash?: PostHandWarClashSnapshot;
 }
 
 export interface PostHandMeldGroups {
@@ -264,7 +459,21 @@ export interface HumanTimingDecisionSpec {
   bystanderReactions: BystanderReactionSpec[];
   leaseMs: number;
   pacePreset: BroadcastPacePreset;
+  /** Human-friendly pace alias ('fast' | 'normal' | 'relaxed'). */
+  paceProfile?: BroadcastPaceProfile;
+  /** Phase boundaries inside `thinkMs` (0–45% scanning_hand, 45–85% considering_card, 85–100% committing). */
+  thinkingPhaseSchedule?: {
+    scanningHandEndMs: number;
+    consideringCardEndMs: number;
+    committingStartMs: number;
+  };
+  /** Recommended physical settle beat (350–480ms) after Human lays a card before next AI starts thinking. */
+  postHumanSettleMs?: number;
+  /** Signature per-animal physical thinking gesture derived strictly from public state & personality. */
+  thinkingGestureKind?: RivalThinkingGestureKind;
 }
+
+export type OldMaidHoverTellKind = 'honest_nervous' | 'bluff_decoy' | 'calm';
 
 export interface OldMaidHoverTensionSpec {
   donorId: string;
@@ -273,6 +482,12 @@ export interface OldMaidHoverTensionSpec {
   intensity: number;
   isScrubbing: boolean;
   commitPullPx: number;
+  /** True iff the hovered slot currently holds the lone unpairable Queen (internal telemetry — never branch visible UI directly on this!). */
+  isActualQueenSlot?: boolean;
+  /** Fair per-turn tell trigger honoring personality tellEmitProb & bluffChance across all hand sizes 2..13+. */
+  shouldTriggerTell?: boolean;
+  /** Categorization of this hover beat ('honest_nervous' | 'bluff_decoy' | 'calm'); both triggered kinds share identical intensity! */
+  tellKind?: OldMaidHoverTellKind;
 }
 
 export interface CrazyEightsStockRecycleBeat {

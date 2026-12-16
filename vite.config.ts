@@ -51,21 +51,21 @@ export default defineConfig(({ command }) => {
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           // Complete Hero First-Match Offline Precache (<= 7.5 MB total!):
-          // App shell + Both Lobbies + Hero Park World + Barnaby & Vesper Busts/Normals/Forearms + Hoyle Heritage Deck + Hero Music/Ambience + Core 2-Layer Foley SFX
+          // App shell + Hero Pullman Express & Park Bench Tables + Vegas Strip Jumbo '74 Deck + Core Cast + Music/Ambience + Foley SFX
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}',
-            'models/{lobby_oak_table,lobby_hearth_tray,park_bench_table}.glb',
-            'art/backdrops/hearth_lobby.webp',
+            'models/{pullman_express_table,park_bench_table}.glb',
+            'art/backdrops/pullman_express.webp',
             'art/worlds_v2/park_bench/*.webp',
             'art/decks_v3/vegas_jumbo_1974/atlas_52.webp',
             'art/characters/{sloppy_pig,sly_cat}/{north_grip_cap,west_3q,west_3q_blink_eyes,west_grip_cap,expr_core_2x2,avatar}.webp',
-            'audio/ambience/park_bench.mp3',
+            'audio/ambience/{pullman_express,park_bench}.mp3',
             'audio/music/track_01.mp3',
             'audio/sfx/{ui_click,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01}.wav',
             'audio/sfx/{voice_barnaby_cheer,table_cam_whoosh,peel_tick,xray_sting,stolen_royal_chime}.mp3',
           ],
           globIgnores: ['**/version.json'],
-          navigateFallbackDenylist: [/version\.json/, /\/audio\//],
+          navigateFallbackDenylist: [/version\.json/, /\/audio\//, /\/(art|models|textures)\//],
           cleanupOutdatedCaches: true,
           runtimeCaching: [
             {
@@ -74,12 +74,13 @@ export default defineConfig(({ command }) => {
             },
             {
               urlPattern: /\/(models|art|textures|audio)\//,
-              handler: 'CacheFirst',
+              handler: 'NetworkFirst',
               options: {
-                cacheName: 'classics-parlor-assets-v1',
+                cacheName: `classics-parlor-assets-${buildId}`,
+                networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 240,
-                  maxAgeSeconds: 60 * 60 * 24 * 60,
+                  maxAgeSeconds: 60 * 60 * 24 * 14,
                 },
               },
             },

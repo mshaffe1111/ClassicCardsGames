@@ -6,6 +6,7 @@ import {
   loadOfflineSafeHtmlImage,
   lookupCachedAssetUrl,
 } from '../../pwa/offlineImages';
+import { withAssetVersion } from '../assetVersion';
 
 export type IndoorLivingWorldId =
   | 'kitchen_morning'
@@ -39,6 +40,7 @@ interface IndoorWorldConfig {
   modeIndex: number; // 1=kitchen_morning, 2=aquarium_slate, 3=conservatory_hearth, 4=pullman_express, 5=velvet_club
   vistaUrl: string;
   atlasUrl: string;
+  alpineParallaxUrl?: string;
   fallbackRgb: [number, number, number];
 }
 
@@ -69,6 +71,7 @@ const INDOOR_WORLD_CONFIGS: Readonly<Record<IndoorLivingWorldId, IndoorWorldConf
     modeIndex: 4,
     vistaUrl: './art/worlds_v2/pullman_express/vista_full.webp',
     atlasUrl: './art/worlds_v2/pullman_express/living_atlas.webp',
+    alpineParallaxUrl: './art/worlds_v2/pullman_express/alpine_parallax.webp',
     fallbackRgb: [38, 42, 56],
   },
   velvet_club: {
@@ -97,22 +100,17 @@ const AQUARIUM_UV = {
 const CONSERVATORY_UV = {
   flame_a: [0.125977, 0.558594, 0.387695, 0.949219] as const,
   flame_b: [0.612305, 0.554688, 0.90625, 0.957031] as const,
-  fern_canopy: [0.0, 0.071289, 0.401367, 0.439453] as const,
+  fern_canopy: [0.014, 0.071289, 0.398, 0.439453] as const,
   petals: [0.611328, 0.091797, 0.876953, 0.415039] as const,
 };
 
 const PULLMAN_UV = {
-  village_bokeh: [0.036133, 0.631836, 0.470703, 0.84668] as const,
   steam_plume: [0.521484, 0.645508, 0.942383, 0.84375] as const,
-  pine_ridge: [0.038086, 0.134766, 0.467773, 0.366211] as const,
-  lanterns: [0.610352, 0.149414, 0.882812, 0.356445] as const,
 };
 
 const VELVET_UV = {
   flame_a: [0.123047, 0.607422, 0.375, 0.876953] as const,
   flame_b: [0.62207, 0.604492, 0.875977, 0.900391] as const,
-  bokeh_motes: [0.053711, 0.114258, 0.451172, 0.393555] as const,
-  harbor_glints: [0.53418, 0.201172, 0.963867, 0.288086] as const,
 };
 
 // Shared cyclorama coordinates: radius 15.0m centered at z = 12.45m -> front apex z = -2.55m
@@ -125,11 +123,9 @@ const KITCHEN_Y_BOT = -1.25;
 const AQUARIUM_Y_BOT = -1.20;
 const CONSERVATORY_Y_BOT = -1.32;
 const PULLMAN_Y_BOT = -1.24;
-const VELVET_Y_BOT = -1.24;
 const VISTA_Y_SPAN = 1.88;
 const CONSERVATORY_Y_SPAN = 2.30;
 const PULLMAN_Y_SPAN = 2.20;
-const VELVET_Y_SPAN = 2.20;
 
 function vistaUvToWorld(
   u: number,
@@ -172,6 +168,7 @@ function buildTextureFromImage(
   img: HTMLImageElement,
   maxAnisotropy: number,
   mobileMaxDim?: number,
+  repeatS = false,
 ): THREE.Texture {
   let tex: THREE.Texture;
   if (
@@ -198,7 +195,7 @@ function buildTextureFromImage(
     tex = new THREE.Texture(img);
   }
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapS = repeatS ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -215,11 +212,11 @@ function buildTextureFromImage(
  */
 function createIndoorPanoramaGeometry(
   radius = CYCLO_RADIUS,
-  segsX = 36,
-  segsY = 14,
+  segsX = 40,
+  segsY = 18,
   yBot = -5.50,
-  yTop = 3.40,
-  maxAng = 0.64,
+  yTop = 6.20,
+  maxAng = 0.78,
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -421,31 +418,52 @@ function createKitchenLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // 3. Soft drifting sunlit dandelion seeds & morning sparkles in diagonal golden window air
-  const motes: Array<[number, number, number, number]> = [
-    [0.16, 0.68, 0.14, 0.4],
-    [0.26, 0.56, 0.12, 1.9],
-    [0.37, 0.74, 0.15, 3.2],
-    [0.44, 0.52, 0.12, 4.7],
-    [0.52, 0.64, 0.13, 5.8],
-    [0.22, 0.80, 0.13, 2.5],
-    [0.48, 0.79, 0.11, 0.9],
-  ];
-  for (const [mu, mv, sz, ph] of motes) {
-    const [mx, my, mz] = vistaUvToWorld(mu, mv, 0.30, KITCHEN_Y_BOT);
-    const hr = sz * 0.5;
+  // 3. Portrait-safe curling backlit morning coffee steam rising out of the right ceramic mug (+0.258, 0.068, -0.286) (+0 draw calls!)
+  const mugX = 0.258;
+  const mugY = 0.068;
+  const mugZ = -0.286;
+  for (let i = 0; i < 2; i += 1) {
+    const sw = 0.052 + i * 0.010;
+    const sh = 0.135 + i * 0.020;
     appendSubdividedPatch(b, {
-      x0: mx - hr,
-      x1: mx + hr,
-      y0: my - hr,
-      y1: my + hr,
+      x0: mugX - sw * 0.5,
+      x1: mugX + sw * 0.5,
+      y0: mugY,
+      y1: mugY + sh,
+      zOffset: mugZ,
+      followCyclo: false,
+      cols: 3,
+      rows: 5,
+      uvRect: KITCHEN_UV.steam,
+      propKind: 34,
+      params: [mugX, mugY, mugZ, i * 0.5],
+      flipU: i === 1,
+      rotY: i === 0 ? 0.18 : 1.75,
+    });
+  }
+
+  // 4. Crisp 8:30 AM sunlit dust motes sparkling delicately inside the left diagonal kitchen window beam (+0 draw calls!)
+  const kitchenMotes: Array<[number, number, number, number]> = [
+    [-0.28, 0.18, -0.24, 0.35],
+    [-0.19, 0.26, -0.21, 1.72],
+    [-0.33, 0.29, -0.27, 2.94],
+    [-0.14, 0.15, -0.18, 4.18],
+    [-0.24, 0.34, -0.26, 5.41],
+  ];
+  for (const [mx, my, mz, mph] of kitchenMotes) {
+    const r = 0.0075;
+    appendSubdividedPatch(b, {
+      x0: mx - r,
+      x1: mx + r,
+      y0: my - r,
+      y1: my + r,
       zOffset: mz,
       followCyclo: false,
       cols: 1,
       rows: 1,
-      uvRect: KITCHEN_UV.motes,
-      propKind: 2,
-      params: [mx, my, mz, ph],
+      uvRect: KITCHEN_UV.steam,
+      propKind: 35,
+      params: [mx, my, mz, mph],
     });
   }
 
@@ -572,6 +590,32 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
+  // 6. Rising luminous pelagic micro-bubbles / abyssal plankton motes drifting gently upward inside the sunlit glass tank (+0 draw calls!)
+  const aqBubbles: Array<[number, number, number, number]> = [
+    [-0.46, 0.08, -2.05, 0.14],
+    [-0.12, 0.16, -2.12, 0.42],
+    [0.24, 0.06, -2.08, 0.68],
+    [0.52, 0.18, -2.04, 0.89],
+    [-0.28, 0.24, -2.14, 0.27],
+    [0.36, 0.28, -2.10, 0.56],
+  ];
+  for (const [bx, by, bz, bph] of aqBubbles) {
+    const r = 0.011;
+    appendSubdividedPatch(b, {
+      x0: bx - r,
+      x1: bx + r,
+      y0: by - r,
+      y1: by + r,
+      zOffset: bz,
+      followCyclo: false,
+      cols: 1,
+      rows: 1,
+      uvRect: AQUARIUM_UV.jellyfish,
+      propKind: 14,
+      params: [bx, by, bz, bph],
+    });
+  }
+
   return finalizeLivingGeometry(b);
 }
 
@@ -616,10 +660,11 @@ function createConservatoryLivingGeometry(): THREE.BufferGeometry {
     params: [1.0, 1.57, 1.0, 0.96],
   });
 
-  // 2. Wind-swaying sunlit Boston fern & parlor palm fronds overhanging upper glasshouse conservatory arch corners
+  // 2. Wind-swaying sunlit Boston fern & parlor palm fronds anchored FLUSH off the right glasshouse arch border (u1 > 1.0 so clipped sprite left edge NEVER floats mid-air!)
   const ferns: Array<{ u0: number; u1: number; v0: number; v1: number; phase: number; dir: number; flip?: boolean }> = [
-    { u0: 0.625, u1: 0.795, v0: 0.72, v1: 0.992, phase: 0.4, dir: 1.0, flip: false },
-    { u0: 0.815, u1: 0.992, v0: 0.74, v1: 0.996, phase: 2.3, dir: -0.9, flip: true },
+    // Tucked strictly into the far upper-right glasshouse corner so ZERO fern fronds ever sprout out of North/East rivals' heads!
+    { u0: 0.895, u1: 1.015, v0: 0.78, v1: 0.985, phase: 0.4, dir: -0.95, flip: true },
+    { u0: 0.925, u1: 1.018, v0: 0.68, v1: 0.895, phase: 2.3, dir: -0.82, flip: true },
   ];
   for (const f of ferns) {
     const [x0, y0] = vistaUvToWorld(f.u0, f.v0, 0.14, CONSERVATORY_Y_BOT, CONSERVATORY_Y_SPAN);
@@ -640,43 +685,19 @@ function createConservatoryLivingGeometry(): THREE.BufferGeometry {
     });
   }
 
-  // 3. Softly drifting pale-pink garden rose petals & sunlit pollen floating in through open French doors
-  const petals: Array<[number, number, number, number]> = [
-    [0.68, 0.72, 0.16, 0.2],
-    [0.76, 0.56, 0.15, 1.6],
-    [0.84, 0.76, 0.17, 3.1],
-    [0.91, 0.46, 0.14, 4.4],
-    [0.72, 0.38, 0.15, 5.5],
-    [0.86, 0.62, 0.14, 2.4],
-  ];
-  for (const [pu, pv, sz, ph] of petals) {
-    const [px, py, pz] = vistaUvToWorld(pu, pv, 0.20, CONSERVATORY_Y_BOT, CONSERVATORY_Y_SPAN);
-    const hr = sz * 0.5;
-    appendSubdividedPatch(b, {
-      x0: px - hr,
-      x1: px + hr,
-      y0: py - hr,
-      y1: py + hr,
-      zOffset: pz,
-      followCyclo: false,
-      cols: 1,
-      rows: 1,
-      uvRect: CONSERVATORY_UV.petals,
-      propKind: 22,
-      params: [px, py, pz, ph],
-    });
-  }
+  // 3. Conservatory glasshouse stays clean & sunlit (removed snowing pink rose petal stickers; warm hearth + garden shafts carry atmosphere!)
 
-  // 4. Living tabletop brass hurricane lantern wick flame at (-0.295, 0.049, -0.215) (vivid glowing teardrop core inside crystal chimney!)
-  const lx = -0.295;
-  const ly = 0.049;
-  const lz = -0.215;
+  // 4. Living tabletop brass hurricane lantern wick flame at Portrait-safe RIGHT corner (+0.278, 0.052, -0.264)
+  // Positioned flush atop the WarmBeeswax pillar top (y = 0.052m) cleanly inside the crystal chimney (y = 0.016..0.090m)!
+  const lx = 0.278;
+  const ly = 0.0515;
+  const lz = -0.264;
   for (let qi = 0; qi < 2; qi += 1) {
     appendSubdividedPatch(b, {
-      x0: lx - 0.015,
-      x1: lx + 0.015,
+      x0: lx - 0.028,
+      x1: lx + 0.028,
       y0: ly,
-      y1: ly + 0.040,
+      y1: ly + 0.052,
       zOffset: lz,
       followCyclo: false,
       cols: 2,
@@ -684,7 +705,33 @@ function createConservatoryLivingGeometry(): THREE.BufferGeometry {
       uvRect: qi === 0 ? CONSERVATORY_UV.flame_a : CONSERVATORY_UV.flame_b,
       propKind: 23,
       params: [lx, ly, lz, qi * 1.57],
-      rotY: qi === 0 ? 0.20 : 1.38,
+      rotY: qi === 0 ? 0.22 : 1.79,
+    });
+  }
+
+  // 5. Warm golden conservatory lantern & garden-beam air motes drifting gently around (+0.278, 0.12..0.32, -0.264) (+0 draw calls!)
+  const conservMotes: Array<[number, number, number, number]> = [
+    [0.25, 0.15, -0.24, 0.24],
+    [0.32, 0.22, -0.21, 1.56],
+    [0.19, 0.18, -0.20, 2.88],
+    [0.34, 0.28, -0.27, 4.10],
+    [0.22, 0.26, -0.28, 5.22],
+    [0.14, 0.20, -0.25, 0.94],
+  ];
+  for (const [mx, my, mz, mph] of conservMotes) {
+    const r = 0.0082;
+    appendSubdividedPatch(b, {
+      x0: mx - r,
+      x1: mx + r,
+      y0: my - r,
+      y1: my + r,
+      zOffset: mz,
+      followCyclo: false,
+      cols: 1,
+      rows: 1,
+      uvRect: CONSERVATORY_UV.flame_a,
+      propKind: 35,
+      params: [mx, my, mz, mph],
     });
   }
 
@@ -693,79 +740,17 @@ function createConservatoryLivingGeometry(): THREE.BufferGeometry {
 
 /**
  * Single-draw-call merged living elements geometry for Rainy Orient Express Pullman:
- *  - propKind 30: Gliding dark-indigo misty alpine pine ridges moving right-to-left outside panoramic windows
- *  - propKind 31: Sweeping warm golden alpine village/station bokeh streaks along far lake shoreline
- *  - propKind 32: Fast close-track passing amber railway signal light streaks along shoreline embankment
- *  - propKind 33: Billowing moonlit silver-white locomotive steam plumes sweeping rapidly across upper glass panes
- * ALL 4 layers sit tight behind the window glass (zOffset = 0.05..0.09m) and use camera-ray-projected
- * architectural occlusion masking so ZERO pixels bleed onto mahogany mullions or emerald velvet curtains!
+ *  - propKind 33: Subtle feathered moonlit silver locomotive steam/mist wisps drifting across upper glass panes
+ * ZERO AI lantern, pine-sticker, house-bokeh, or floating polka-dot sprites — live Pullman motion lives
+ * physically in the passing railway-signal light sweep across the cabin, rain rivulets & tabletop!
  */
 function createPullmanLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
-  // 1. Gliding dark-indigo misty alpine pine ridges along mid-lower window bays (2 staggered Parallax-A passes)
+  // Subtle moonlit silver-blue locomotive steam/mist wisps drifting cleanly across upper window glass!
   for (let i = 0; i < 2; i += 1) {
-    const w = 1.48;
-    const h = 0.44;
-    appendSubdividedPatch(b, {
-      x0: -w * 0.5,
-      x1: w * 0.5,
-      y0: -h * 0.5,
-      y1: h * 0.5,
-      zOffset: 0.0,
-      followCyclo: false,
-      cols: 4,
-      rows: 2,
-      uvRect: PULLMAN_UV.pine_ridge,
-      propKind: 30,
-      // params: [yBase, speed, phase, zFrontOffset]
-      params: [PULLMAN_Y_BOT + 0.355 * PULLMAN_Y_SPAN, 0.095, i * 0.50, 0.05],
-      flipU: i === 1,
-    });
-  }
-
-  // 2. Sweeping blurred warm golden alpine village/station bokeh streaks along far lake shore
-  for (let i = 0; i < 2; i += 1) {
-    const w = 0.92;
-    const h = 0.28;
-    appendSubdividedPatch(b, {
-      x0: -w * 0.5,
-      x1: w * 0.5,
-      y0: -h * 0.5,
-      y1: h * 0.5,
-      zOffset: 0.0,
-      followCyclo: false,
-      cols: 2,
-      rows: 2,
-      uvRect: PULLMAN_UV.village_bokeh,
-      propKind: 31,
-      params: [PULLMAN_Y_BOT + 0.315 * PULLMAN_Y_SPAN, 0.135, 0.15 + i * 0.52, 0.06],
-    });
-  }
-
-  // 3. Fast close-track passing amber railway signal light streaks rushing past low shoreline embankment
-  for (let i = 0; i < 2; i += 1) {
-    const w = 0.22;
-    const h = 0.13;
-    appendSubdividedPatch(b, {
-      x0: -w * 0.5,
-      x1: w * 0.5,
-      y0: -h * 0.5,
-      y1: h * 0.5,
-      zOffset: 0.0,
-      followCyclo: false,
-      cols: 2,
-      rows: 2,
-      uvRect: PULLMAN_UV.lanterns,
-      propKind: 32,
-      params: [PULLMAN_Y_BOT + 0.210 * PULLMAN_Y_SPAN, 0.31, 0.28 + i * 0.50, 0.07],
-    });
-  }
-
-  // 4. Billowing moonlit silver-white locomotive steam plumes drifting rapidly right-to-left across upper window glass!
-  for (let i = 0; i < 3; i += 1) {
-    const w = 1.12 + i * 0.12;
-    const h = 0.36 + i * 0.04;
+    const w = 1.12 + i * 0.14;
+    const h = 0.30 + i * 0.04;
     appendSubdividedPatch(b, {
       x0: -w * 0.5,
       x1: w * 0.5,
@@ -777,8 +762,58 @@ function createPullmanLivingGeometry(): THREE.BufferGeometry {
       rows: 3,
       uvRect: PULLMAN_UV.steam_plume,
       propKind: 33,
-      params: [PULLMAN_Y_BOT + (0.565 + i * 0.045) * PULLMAN_Y_SPAN, 0.24 + i * 0.03, i * 0.34, 0.09],
+      params: [PULLMAN_Y_BOT + (0.62 + i * 0.055) * PULLMAN_Y_SPAN, 0.18 + i * 0.03, i * 0.48, 0.08],
       flipU: i === 1,
+    });
+  }
+
+  // Portrait-safe curling translucent Russian tea steam wisps rising directly off the crystal tea glass at (-0.264, 0.075, -0.296) (+0 draw calls!)
+  const teaX = -0.264;
+  const teaY = 0.078;
+  const teaZ = -0.296;
+  for (let i = 0; i < 2; i += 1) {
+    const sw = 0.058 + i * 0.012;
+    const sh = 0.145 + i * 0.022;
+    appendSubdividedPatch(b, {
+      x0: teaX - sw * 0.5,
+      x1: teaX + sw * 0.5,
+      y0: teaY,
+      y1: teaY + sh,
+      zOffset: teaZ,
+      followCyclo: false,
+      cols: 3,
+      rows: 5,
+      uvRect: PULLMAN_UV.steam_plume,
+      propKind: 34,
+      params: [teaX, teaY, teaZ, i * 0.5],
+      flipU: i === 1,
+      rotY: i === 0 ? 0.18 : 1.75,
+    });
+  }
+
+  // Warm 3000K micro-dust motes drifting slowly through the right brass silk lamp cone (+0.16..+0.40, 0.10..0.34, -0.32..-0.14) (+0 draw calls!)
+  const lampMotes: Array<[number, number, number, number]> = [
+    [0.24, 0.17, -0.25, 0.12],
+    [0.31, 0.23, -0.22, 1.48],
+    [0.19, 0.13, -0.19, 2.75],
+    [0.35, 0.19, -0.28, 3.92],
+    [0.27, 0.28, -0.26, 4.84],
+    [0.22, 0.21, -0.29, 5.65],
+  ];
+  for (const [mx, my, mz, mph] of lampMotes) {
+    const r = 0.0085;
+    appendSubdividedPatch(b, {
+      x0: mx - r,
+      x1: mx + r,
+      y0: my - r,
+      y1: my + r,
+      zOffset: mz,
+      followCyclo: false,
+      cols: 1,
+      rows: 1,
+      uvRect: PULLMAN_UV.steam_plume,
+      propKind: 35,
+      params: [mx, my, mz, mph],
     });
   }
 
@@ -787,69 +822,16 @@ function createPullmanLivingGeometry(): THREE.BufferGeometry {
 
 /**
  * Single-draw-call merged living elements geometry for Midnight Jazz & Velvet Parlor:
- *  - propKind 40: Twinkling warm amber & pearl-gold harbor water & suspension-bridge reflection glints inside arched windows
- *  - propKind 41: Softly floating champagne-gold chandelier bokeh & backlit jazz-salon dust motes (central luminous air!)
- *  - propKind 42: Living cross-fading flickering tabletop crystal votive candle flame at (-0.310, 0.043, -0.200)
+ *  - propKind 42: Living cross-fading flickering tabletop crystal votive candle flame at Portrait-safe right corner (+0.258, 0.056, -0.254)
+ *  (Deleted stamped harbor_glints patches & floating bokeh_motes blobs for clean cinema realism!)
  */
 function createVelvetClubLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
-  // 1. Twinkling golden & pearl harbor water reflection bands across center & right arched windows (masked strictly inside arches!)
-  const glints: Array<{ u0: number; u1: number; v0: number; v1: number; phase: number; zOff: number }> = [
-    { u0: 0.420, u1: 0.580, v0: 0.140, v1: 0.265, phase: 0.4, zOff: 0.05 },
-    { u0: 0.608, u1: 0.758, v0: 0.135, v1: 0.275, phase: 2.1, zOff: 0.06 },
-    { u0: 0.560, u1: 0.754, v0: 0.275, v1: 0.365, phase: 4.3, zOff: 0.06 },
-  ];
-  for (const g of glints) {
-    const [x0, y0] = vistaUvToWorld(g.u0, g.v0, g.zOff, VELVET_Y_BOT, VELVET_Y_SPAN);
-    const [x1, y1] = vistaUvToWorld(g.u1, g.v1, g.zOff, VELVET_Y_BOT, VELVET_Y_SPAN);
-    appendSubdividedPatch(b, {
-      x0,
-      x1,
-      y0,
-      y1,
-      zOffset: g.zOff,
-      followCyclo: true,
-      cols: 4,
-      rows: 2,
-      uvRect: VELVET_UV.harbor_glints,
-      propKind: 40,
-      params: [g.phase, (x0 + x1) * 0.5, (y0 + y1) * 0.5, 0.92],
-    });
-  }
-
-  // 2. Soft champagne-gold chandelier bokeh & floating backlit dust motes strictly in central luminous salon air (clear of dark curtains!)
-  const motes: Array<[number, number, number, number]> = [
-    [0.34, 0.70, 0.24, 0.3],
-    [0.44, 0.62, 0.22, 1.8],
-    [0.51, 0.76, 0.26, 3.0],
-    [0.61, 0.65, 0.23, 4.5],
-    [0.67, 0.73, 0.22, 5.7],
-    [0.48, 0.50, 0.20, 2.2],
-  ];
-  for (const [mu, mv, sz, ph] of motes) {
-    const [mx, my, mz] = vistaUvToWorld(mu, mv, 0.18, VELVET_Y_BOT, VELVET_Y_SPAN);
-    const hw = sz * 0.58;
-    const hh = sz * 0.42;
-    appendSubdividedPatch(b, {
-      x0: mx - hw,
-      x1: mx + hw,
-      y0: my - hh,
-      y1: my + hh,
-      zOffset: mz,
-      followCyclo: false,
-      cols: 1,
-      rows: 1,
-      uvRect: VELVET_UV.bokeh_motes,
-      propKind: 41,
-      params: [mx, my, mz, ph],
-    });
-  }
-
-  // 3. Living cross-fading flickering tabletop crystal votive candle flame at (-0.310, 0.043, -0.200) (cleanly above wax top 0.041m!)
-  const vx = -0.310;
-  const vy = 0.043;
-  const vz = -0.200;
+  // Living cross-fading flickering tabletop crystal votive candle-lamp flame at Portrait-safe RIGHT corner (+0.266, 0.056, -0.260)
+  const vx = 0.266;
+  const vy = 0.056;
+  const vz = -0.260;
   for (let qi = 0; qi < 2; qi += 1) {
     appendSubdividedPatch(b, {
       x0: vx - 0.022,
@@ -864,6 +846,32 @@ function createVelvetClubLivingGeometry(): THREE.BufferGeometry {
       propKind: 42,
       params: [vx, vy, vz, qi * 1.57],
       rotY: qi === 0 ? 0.20 : 1.38,
+    });
+  }
+
+  // Warm smoky-amber jazz-lounge candle air motes drifting gently above the Portrait-safe crystal votive (+0.266, 0.12..0.30, -0.260) (+0 draw calls!)
+  const velvetMotes: Array<[number, number, number, number]> = [
+    [0.24, 0.15, -0.24, 0.18],
+    [0.31, 0.21, -0.22, 1.42],
+    [0.19, 0.14, -0.20, 2.66],
+    [0.33, 0.25, -0.27, 3.88],
+    [0.26, 0.29, -0.25, 4.95],
+    [0.21, 0.20, -0.28, 5.82],
+  ];
+  for (const [mx, my, mz, mph] of velvetMotes) {
+    const r = 0.0082;
+    appendSubdividedPatch(b, {
+      x0: mx - r,
+      x1: mx + r,
+      y0: my - r,
+      y1: my + r,
+      zOffset: mz,
+      followCyclo: false,
+      cols: 1,
+      rows: 1,
+      uvRect: VELVET_UV.flame_a,
+      propKind: 35,
+      params: [mx, my, mz, mph],
     });
   }
 
@@ -888,13 +896,17 @@ export class IndoorLivingWorld {
   // (hearthFlare, rainIntensity, causticPulse, sunbeamWarmth) & (spotlightFocus, tensionVignette)
   private readonly moodAUniform = { value: new THREE.Vector4(1.0, 1.0, 1.0, 1.0) };
   private readonly moodBUniform = { value: new THREE.Vector2(1.0, 0.0) };
+  private readonly lensBlurUniform = { value: 0.0 };
 
   private readonly vistaFallbackTex: THREE.DataTexture;
   private readonly atlasFallbackTex: THREE.DataTexture;
   private activeVistaTex: THREE.Texture | null = null;
   private activeAtlasTex: THREE.Texture | null = null;
+  private activePullmanAlpineTex: THREE.Texture | null = null;
   private readonly vistaTexUniform: { value: THREE.Texture };
   private readonly atlasTexUniform: { value: THREE.Texture };
+  private readonly pullmanAlpineTexUniform: { value: THREE.Texture };
+  private readonly pullmanAlpineReadyUniform = { value: 0.0 };
 
   private readonly panoramaGeom: THREE.BufferGeometry;
   private readonly panoramaMat: THREE.MeshBasicMaterial;
@@ -921,9 +933,10 @@ export class IndoorLivingWorld {
     this.atlasFallbackTex = createSolidFallbackTexture(0, 0, 0, 0, true);
     this.vistaTexUniform = { value: this.vistaFallbackTex };
     this.atlasTexUniform = { value: this.atlasFallbackTex };
+    this.pullmanAlpineTexUniform = { value: this.vistaFallbackTex };
 
     // 1. Horizon-True Curved Architectural Panorama (renderOrder = 0, 1 draw call)
-    this.panoramaGeom = createIndoorPanoramaGeometry(CYCLO_RADIUS, 36, 14, -5.50, 3.40, 0.64);
+    this.panoramaGeom = createIndoorPanoramaGeometry(CYCLO_RADIUS, 40, 18, -5.50, 6.20, 0.78);
     this.panoramaMat = new THREE.MeshBasicMaterial({
       color: '#FFFFFF',
       side: THREE.DoubleSide,
@@ -934,8 +947,11 @@ export class IndoorLivingWorld {
       shader.uniforms.uIndoorTime = this.timeUniform;
       shader.uniforms.uIndoorMode = this.modeUniform;
       shader.uniforms.uVistaMap = this.vistaTexUniform;
+      shader.uniforms.uPullmanAlpineMap = this.pullmanAlpineTexUniform;
+      shader.uniforms.uPullmanAlpineReady = this.pullmanAlpineReadyUniform;
       shader.uniforms.uMoodA = this.moodAUniform;
       shader.uniforms.uMoodB = this.moodBUniform;
+      shader.uniforms.uLensBlur = this.lensBlurUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vIndoorWorld;`)
         .replace(
@@ -949,8 +965,11 @@ export class IndoorLivingWorld {
            uniform float uIndoorTime;
            uniform float uIndoorMode;
            uniform sampler2D uVistaMap;
+           uniform sampler2D uPullmanAlpineMap;
+           uniform float uPullmanAlpineReady;
            uniform vec4 uMoodA;
            uniform vec2 uMoodB;
+           uniform float uLensBlur;
            varying vec3 vIndoorWorld;
 
            float indPullmanRoundBox(vec2 p, vec2 b, float r) {
@@ -958,34 +977,34 @@ export class IndoorLivingWorld {
              return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
            }
            float indPullmanWindowMask(float u, float v) {
-             // Pixel-measured Pullman rounded panoramic window glass panes strictly clipped inside mahogany mullions & emerald curtains!
-             float dML = indPullmanRoundBox((vec2(u, v) - vec2(0.483, 0.426)) * vec2(1.0, 0.5625), vec2(0.107, 0.148), 0.024);
-             float curtainL = smoothstep(mix(0.372, 0.398, smoothstep(0.32, 0.68, v)), mix(0.378, 0.404, smoothstep(0.32, 0.68, v)), u);
-             float paneML = (1.0 - smoothstep(-0.004, 0.005, dML)) * curtainL;
+             // Pixel-exact Pullman alpine glass apertures inset cleanly inside mahogany mullions, brass frames & emerald curtains!
+             float dML = indPullmanRoundBox((vec2(u, v) - vec2(0.486, 0.426)) * vec2(1.0, 0.5625), vec2(0.100, 0.141), 0.022);
+             float curtainL = smoothstep(mix(0.380, 0.404, smoothstep(0.28, 0.68, v)), mix(0.386, 0.410, smoothstep(0.28, 0.68, v)), u);
+             float paneML = (1.0 - smoothstep(-0.004, 0.004, dML)) * curtainL;
 
-             float dMR = indPullmanRoundBox((vec2(u, v) - vec2(0.750, 0.426)) * vec2(1.0, 0.5625), vec2(0.107, 0.148), 0.024);
-             float curtainR = 1.0 - smoothstep(mix(0.860, 0.850, smoothstep(0.50, 0.68, v)), mix(0.866, 0.856, smoothstep(0.50, 0.68, v)), u);
-             float paneMR = (1.0 - smoothstep(-0.004, 0.005, dMR)) * curtainR;
+             float dMR = indPullmanRoundBox((vec2(u, v) - vec2(0.748, 0.426)) * vec2(1.0, 0.5625), vec2(0.098, 0.141), 0.022);
+             float curtainR = 1.0 - smoothstep(mix(0.844, 0.834, smoothstep(0.46, 0.68, v)), mix(0.850, 0.840, smoothstep(0.46, 0.68, v)), u);
+             float paneMR = (1.0 - smoothstep(-0.004, 0.004, dMR)) * curtainR;
 
-             float farEdge = mix(0.056, 0.027, smoothstep(0.18, 0.68, v));
-             float paneFL = smoothstep(0.002, 0.008, u) * (1.0 - smoothstep(farEdge - 0.006, farEdge + 0.002, u))
-                          * smoothstep(0.155, 0.168, v) * (1.0 - smoothstep(0.684, 0.698, v));
+             float farEdge = mix(0.048, 0.022, smoothstep(0.18, 0.68, v));
+             float paneFL = smoothstep(0.004, 0.010, u) * (1.0 - smoothstep(farEdge - 0.006, farEdge + 0.002, u))
+                          * smoothstep(0.165, 0.178, v) * (1.0 - smoothstep(0.674, 0.688, v));
              return clamp(max(max(paneML, paneMR), paneFL), 0.0, 1.0);
            }
            float indVelvetArchBay(float u, float v, float cx, float hw) {
              float rectMask = (1.0 - smoothstep(hw - 0.005, hw + 0.004, abs(u - cx)))
-                            * smoothstep(0.114, 0.126, v) * (1.0 - smoothstep(0.612, 0.625, v));
-             vec2 ad = vec2((u - cx) / hw, (v - 0.614) / 0.156);
-             float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.600, 0.618, v);
+                            * smoothstep(0.220, 0.232, v) * (1.0 - smoothstep(0.675, 0.688, v));
+             vec2 ad = vec2((u - cx) / hw, (v - 0.675) / 0.118);
+             float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.665, 0.682, v);
              return clamp(max(rectMask, archMask), 0.0, 1.0);
            }
            float indVelvetWindowMask(float u, float v) {
-             float curL = smoothstep(mix(0.240, 0.272, smoothstep(0.24, 0.68, v)), mix(0.248, 0.280, smoothstep(0.24, 0.68, v)), u);
-             float curR = 1.0 - smoothstep(mix(0.752, 0.722, smoothstep(0.24, 0.68, v)), mix(0.760, 0.730, smoothstep(0.24, 0.68, v)), u);
-             float bL = indVelvetArchBay(u, v, 0.314, 0.076) * curL;
-             float bM = indVelvetArchBay(u, v, 0.500, 0.080);
-             float bR = indVelvetArchBay(u, v, 0.686, 0.076) * curR;
-             return clamp(max(max(bL, bM), bR), 0.0, 1.0);
+             // Matches the asymmetric 2-bay Manhattan Art-Deco parlor vista (left library, 2 offset arched bays, right Deco bar)
+             float curL = smoothstep(0.342, 0.352, u);
+             float curR = 1.0 - smoothstep(0.748, 0.758, u);
+             float bL = indVelvetArchBay(u, v, 0.432, 0.082) * curL;
+             float bR = indVelvetArchBay(u, v, 0.668, 0.082) * curR;
+             return clamp(max(bL, bR), 0.0, 1.0);
            }`,
         )
         .replace(
@@ -1001,7 +1020,8 @@ export class IndoorLivingWorld {
            // On Pullman, stop main vista right edge cleanly at u=0.952 before the cut-off bright sconce at u=0.968..1.0!
            float maxU = abs(uIndoorMode - 4.0) < 0.4 ? 0.952 : 0.995;
            float uVista = clamp(0.5 + compressedX / 4.84, 0.005, maxU);
-           float flankBlend = smoothstep(2.42, 3.85, absWx);
+           // Transition flanks 100% into solid venue architecture STRICTLY BEFORE uVista reaches 0.005 or 0.995 (zero horizontal barcode smears on EITHER left or right side!)
+           float flankBlend = smoothstep(2.04, 2.36, absWx);
 
            float vBaseY = abs(uIndoorMode - 1.0) < 0.4 ? -1.25
                         : (abs(uIndoorMode - 2.0) < 0.4 ? -1.20
@@ -1032,7 +1052,9 @@ export class IndoorLivingWorld {
              sampleUv.x = clamp(sampleUv.x + sin(uIndoorTime * 1.35 + imgV * 8.5 + uVista * 6.0) * 0.00085 * gardenZone, 0.005, 0.995);
            }
 
-           vec3 col = texture2D(uVistaMap, sampleUv).rgb;
+           // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups (ZERO 9-tap ring ghosting or double curtain rods!)
+           float dofLodBias = (uLensBlur > 0.02 && rawV > 0.0) ? clamp(uLensBlur, 0.0, 1.0) * 1.65 : 0.0;
+           vec3 col = texture2D(uVistaMap, sampleUv, dofLodBias).rgb;
 
            if (abs(uIndoorMode - 1.0) < 0.4) {
              // GRANDMA'S MORNING KITCHEN:
@@ -1056,25 +1078,29 @@ export class IndoorLivingWorld {
                vec3 beadCol = vec3(0.41, 0.34, 0.24) * (0.91 + 0.09 * beadGroove) * leftSun;
                vec3 flankCol = mix(plasterCol, beadCol, isBead);
                flankCol = mix(flankCol, vec3(0.46, 0.39, 0.28) * leftSun, capRail * 0.72);
-               col = mix(col, flankCol, flankBlend * 0.90);
+               col = mix(col, flankCol, flankBlend);
              }
 
-             // 3. Seamless upper sunlit country-kitchen lime-plaster continuation above rawV > 0.94 (horizontally smoothed -> ZERO corner-stripe extrusion on Portrait!)
-             if (rawV > 0.94) {
-               float ceilT = smoothstep(0.95, 1.08, rawV);
-               vec3 avgTop = (
-                 texture2D(uVistaMap, vec2(clamp(uVista - 0.14, 0.02, 0.98), 0.985)).rgb +
-                 texture2D(uVistaMap, vec2(clamp(uVista - 0.06, 0.02, 0.98), 0.985)).rgb +
-                 texture2D(uVistaMap, vec2(uVista, 0.985)).rgb +
-                 texture2D(uVistaMap, vec2(clamp(uVista + 0.06, 0.02, 0.98), 0.985)).rgb +
-                 texture2D(uVistaMap, vec2(clamp(uVista + 0.14, 0.02, 0.98), 0.985)).rgb
-               ) * 0.20;
-               float plasterGrain = 0.97 + 0.03 * sin(vIndoorWorld.x * 13.0 + vIndoorWorld.y * 19.0) * cos(vIndoorWorld.x * 7.0 - vIndoorWorld.y * 11.0);
-               float vaultRise = smoothstep(0.98, 1.48, rawV);
-               float leftWarmth = mix(0.86, 1.08, 1.0 - smoothstep(0.15, 0.85, uVista));
-               vec3 ceilingTone = vec3(0.27, 0.21, 0.15) * leftWarmth;
-               vec3 warmVault = mix(avgTop, ceilingTone, clamp(0.35 + vaultRise * 0.65, 0.0, 1.0)) * plasterGrain * mix(1.0, 0.66, vaultRise);
-               col = mix(col, warmVault, ceilT);
+             // 3. Seamless Architectural Honey-Oak Crown Molding & Sunlit Whitewashed Farmhouse Plaster Ceiling
+             //    Starts at rawV = 0.89 -> 0.96 (strictly BEFORE imgV ever clamps at 0.995!) and uses constant plaster
+             //    albedo + perspective timber ceiling joists (ZERO uVista-varying top-row vertical barcode smears on Portrait!)
+             if (rawV > 0.89) {
+               float ceilT = smoothstep(0.895, 0.962, rawV);
+               float vaultRise = smoothstep(0.93, 1.75, rawV);
+               float depthScale = 1.0 + max(0.0, rawV - 0.94) * 1.15;
+               float perspU = 0.50 + (uVista - 0.50) / depthScale;
+               // Sculpted honey-oak farmhouse crown cornice sealing the vista wall -> ceiling seam cleanly
+               float corniceBand = smoothstep(0.905, 0.925, rawV) * (1.0 - smoothstep(0.955, 0.975, rawV));
+               float corniceShadow = 1.0 - smoothstep(0.002, 0.012, abs(rawV - 0.958));
+               // Subtle receding exposed farmhouse oak ceiling rafters converging cleanly overhead
+               float joistDist = abs(fract((perspU - 0.08) * 3.5) - 0.5);
+               float oakJoist = (1.0 - smoothstep(0.014, 0.032, joistDist)) * smoothstep(0.965, 1.04, rawV);
+               float plasterGrain = 0.985 + 0.015 * sin(vIndoorWorld.x * 11.0 + vIndoorWorld.y * 14.0) * cos(vIndoorWorld.x * 7.0 - vIndoorWorld.y * 9.0);
+               vec3 plasterBase = mix(vec3(0.56, 0.49, 0.39), vec3(0.36, 0.30, 0.23), vaultRise) * plasterGrain;
+               vec3 honeyOak = vec3(0.24, 0.16, 0.095) * (1.0 - vaultRise * 0.30);
+               vec3 kitchenCeil = mix(plasterBase, honeyOak, clamp(oakJoist * 0.72 + corniceBand * 0.65, 0.0, 0.85));
+               kitchenCeil *= 1.0 - corniceShadow * 0.22;
+               col = mix(col, kitchenCeil, ceilT);
              }
 
              // 4. Below rawV < 0.015 (behind cabinet toe-kick): smooth architectural oak-shadow plinth (ZERO vertical CLAMP_TO_EDGE barcode smear!)
@@ -1108,24 +1134,24 @@ export class IndoorLivingWorld {
              if (flankBlend > 0.001) {
                float flute = 0.5 + 0.5 * sin(vIndoorWorld.x * 24.0);
                vec3 bronzeCol = mix(vec3(0.024, 0.038, 0.036), vec3(0.058, 0.084, 0.074), flute);
-               col = mix(col, bronzeCol, flankBlend * 0.92);
+               col = mix(col, bronzeCol, flankBlend);
              }
 
-             // 4. Crisp Sculpted Art-Deco Verdigris-Bronze Rotunda Cornice & Coffered Museum Dome above rawV > 0.93 (razor-sharp on Portrait!)
-             if (rawV > 0.93) {
-               float domeT = smoothstep(0.932, 0.988, rawV);
-               float corniceBand = smoothstep(0.935, 0.950, rawV) * (1.0 - smoothstep(0.992, 1.012, rawV));
-               float brassFilletA = 1.0 - smoothstep(0.002, 0.007, abs(rawV - 0.952));
-               float brassFilletB = 1.0 - smoothstep(0.002, 0.007, abs(rawV - 0.994));
+             // 4. Crisp Sculpted Art-Deco Verdigris-Bronze Rotunda Cornice & Coffered Museum Dome above rawV > 0.89 (strictly BEFORE 0.995 clamp!)
+             if (rawV > 0.89) {
+               float domeT = smoothstep(0.895, 0.962, rawV);
+               float corniceBand = smoothstep(0.905, 0.925, rawV) * (1.0 - smoothstep(0.962, 0.982, rawV));
+               float brassFilletA = 1.0 - smoothstep(0.002, 0.007, abs(rawV - 0.922));
+               float brassFilletB = 1.0 - smoothstep(0.002, 0.007, abs(rawV - 0.965));
                float dColA = min(abs(uVista - 0.062), abs(uVista - 0.356));
                float dColB = min(abs(uVista - 0.644), abs(uVista - 0.938));
                float minColD = min(dColA, dColB);
                float colRib = 1.0 - smoothstep(0.006, 0.014, minColD);
                float colBevel = 1.0 - smoothstep(0.002, 0.006, abs(minColD - 0.011));
-               float ringDist = abs(fract((rawV - 1.01) * 2.8) - 0.5);
+               float ringDist = abs(fract((rawV - 0.97) * 2.8) - 0.5);
                float crossBeam = 1.0 - smoothstep(0.018, 0.042, ringDist);
                float crossBevel = 1.0 - smoothstep(0.008, 0.020, abs(ringDist - 0.034));
-               float vaultDepth = smoothstep(0.98, 1.48, rawV);
+               float vaultDepth = smoothstep(0.95, 1.55, rawV);
                vec3 deepCoffer = mix(vec3(0.018, 0.044, 0.052), vec3(0.007, 0.017, 0.023), vaultDepth);
                vec3 bronzeRib = vec3(0.042, 0.072, 0.062) * (1.0 - vaultDepth * 0.42);
                vec3 domeCol = mix(deepCoffer, bronzeRib, clamp(colRib * 0.86 + crossBeam * 0.52, 0.0, 0.90));
@@ -1163,52 +1189,57 @@ export class IndoorLivingWorld {
              float floorSeamAo = smoothstep(-0.745, -0.54, vIndoorWorld.y);
              col *= mix(0.46, 1.0, floorSeamAo);
 
-             // 3. Photorealistic architectural orbital flank continuation (mirrored real carved limestone left, mirrored real sunlit glasshouse panes right!)
-             float consFlank = smoothstep(2.34, 3.05, absWx);
+             // 3. Clean Architectural Side-Wall Paneling & Conservatory Iron-Mullion Continuation on 844x390 & Orbits
+             //    (KILLED ping-pong mirror wallpaper fold that mirrored potted ferns & warped the right floor-to-glass seam!)
+             float consFlank = smoothstep(2.32, 3.05, absWx);
              if (consFlank > 0.001) {
-               float exSpan = max(0.0, absWx - 2.34);
+               float depthFade = mix(0.90, 0.46, smoothstep(2.32, 4.60, absWx));
                if (vIndoorWorld.x < 0.0) {
-                 float ping = abs(fract(exSpan * 0.42) * 2.0 - 1.0);
-                 float mirrorU = mix(0.008, 0.092, ping);
-                 vec3 stoneSample = texture2D(uVistaMap, vec2(mirrorU, imgV)).rgb;
-                 float depthFade = mix(0.92, 0.52, smoothstep(2.34, 4.40, absWx));
-                 vec3 stoneFlank = stoneSample * depthFade * (1.0 + vec3(0.10, 0.045, 0.010) * flk * (1.0 - smoothstep(0.15, 0.70, imgV)));
-                 col = mix(col, stoneFlank, consFlank);
+                 // Recessed carved French limestone ashlar pilasters & warm hearth shadow falloff (zero mirrored ferns/ledges!)
+                 float ashlarCourse = 1.0 - smoothstep(0.006, 0.016, abs(fract(vIndoorWorld.y * 2.8) - 0.5));
+                 float pilasterFlute = 0.94 + 0.06 * sin(vIndoorWorld.x * 8.5);
+                 float dadoCap = 1.0 - smoothstep(0.005, 0.018, abs(imgV - 0.24));
+                 vec3 stoneBase = mix(vec3(0.145, 0.115, 0.088), vec3(0.205, 0.168, 0.128), smoothstep(0.18, 0.78, imgV));
+                 stoneBase *= pilasterFlute * (1.0 - ashlarCourse * 0.12);
+                 stoneBase += vec3(0.035, 0.026, 0.016) * dadoCap;
+                 stoneBase *= (1.0 + vec3(0.14, 0.06, 0.015) * flk * (1.0 - smoothstep(0.15, 0.72, imgV)));
+                 col = mix(col, stoneBase * depthFade, consFlank);
                } else {
-                 float ping = abs(fract(exSpan * 0.36) * 2.0 - 1.0);
-                 float mirrorU = mix(0.986, 0.768, ping);
-                 vec3 glassSample = texture2D(uVistaMap, vec2(mirrorU, imgV)).rgb;
-                 float depthFade = mix(0.88, 0.44, smoothstep(2.34, 4.40, absWx));
-                 col = mix(col, glassSample * depthFade, consFlank);
+                 // Clean dark wrought-iron conservatory wainscot plinth (imgV < 0.18) + deep dusk garden greenery behind regular iron mullions (zero floor-to-glass warp!)
+                 float isPlinth = 1.0 - smoothstep(0.15, 0.19, imgV);
+                 float mullionX = 1.0 - smoothstep(0.014, 0.034, abs(fract(vIndoorWorld.x * 1.45) - 0.5));
+                 float transomY = 1.0 - smoothstep(0.012, 0.028, abs(fract(imgV * 4.0) - 0.5));
+                 float foliageDapple = 0.5 + 0.5 * sin(vIndoorWorld.x * 3.8 + imgV * 6.5) * cos(vIndoorWorld.x * 2.1 - imgV * 4.8);
+                 vec3 gardenPane = mix(vec3(0.042, 0.072, 0.044), vec3(0.135, 0.175, 0.098), foliageDapple * smoothstep(0.15, 0.85, imgV));
+                 vec3 ironFrame = vec3(0.024, 0.028, 0.026);
+                 vec3 glassWall = mix(gardenPane, ironFrame, clamp(mullionX * 0.88 + transomY * 0.62, 0.0, 0.92));
+                 vec3 wainscotBase = vec3(0.058, 0.042, 0.030) * (0.94 + 0.06 * sin(vIndoorWorld.x * 14.0));
+                 vec3 rightFlank = mix(glassWall, wainscotBase, isPlinth);
+                 col = mix(col, rightFlank * depthFade, consFlank);
                }
              }
 
-             // 4. Seamless Portrait-only Conservatory Ceiling Continuation strictly above rawV > 0.985 (0% visible on Desktop Lobby!)
-             if (rawV > 0.985) {
-               float roofT = smoothstep(0.985, 1.055, rawV);
-               float vaultRise = smoothstep(0.99, 1.56, rawV);
+             // 4. Seamless Architectural Conservatory Cornice & Iron Glasshouse Ceiling starting at rawV = 0.90 -> 0.965
+             //    (strictly BEFORE imgV ever hits 0.995 -> ZERO top-edge vertical barcode smear!)
+             if (rawV > 0.90) {
+               float roofT = smoothstep(0.905, 0.965, rawV);
+               float vaultRise = smoothstep(0.94, 1.68, rawV);
                float isGlassRoof = smoothstep(0.36, 0.44, uVista);
-               // Smooth horizontal-averaged base color (eliminates vertical mullion-smear stripes on Portrait!)
-               vec3 limBase = texture2D(uVistaMap, vec2(0.24, 0.985)).rgb * 0.85;
-               vec3 glassBase = (
-                 texture2D(uVistaMap, vec2(0.56, 0.985)).rgb +
-                 texture2D(uVistaMap, vec2(0.72, 0.985)).rgb +
-                 texture2D(uVistaMap, vec2(0.90, 0.985)).rgb
-               ) / 3.0;
-               // Perspective-converging dark wrought-iron skylight rafters receding overhead!
-               float depthScale = 1.0 + max(0.0, rawV - 0.985) * 1.10;
+               float corniceBand = smoothstep(0.91, 0.93, rawV) * (1.0 - smoothstep(0.955, 0.975, rawV));
+               float depthScale = 1.0 + max(0.0, rawV - 0.93) * 1.10;
                float perspU = 0.58 + (uVista - 0.58) / depthScale;
                float rafterX = 1.0 - smoothstep(0.005, 0.013, abs(fract((perspU - 0.04) * 5.2) - 0.5));
                float purlinV = log(depthScale) * 2.8;
                float purlinY = 1.0 - smoothstep(0.014, 0.032, abs(fract(purlinV) - 0.5));
                float ironGrid = clamp(rafterX * 0.88 + purlinY * 0.58, 0.0, 0.92);
                float canopyDapple = 0.86 + 0.14 * sin(perspU * 22.0 + purlinV * 5.0) * cos(perspU * 12.0 - purlinV * 8.0);
-               vec3 glassPane = mix(glassBase * vec3(0.68, 0.74, 0.62), vec3(0.032, 0.044, 0.036), clamp(0.20 + vaultRise * 0.80, 0.0, 1.0)) * canopyDapple;
+               vec3 glassPane = mix(vec3(0.11, 0.15, 0.11), vec3(0.030, 0.042, 0.036), clamp(0.18 + vaultRise * 0.82, 0.0, 1.0)) * canopyDapple;
                vec3 ironBar = vec3(0.020, 0.023, 0.022);
-               vec3 glasshouseRoof = mix(glassPane, ironBar, ironGrid * smoothstep(0.99, 1.04, rawV));
+               vec3 glasshouseRoof = mix(glassPane, ironBar, ironGrid * smoothstep(0.93, 0.99, rawV));
                float stoneGrain = 0.96 + 0.04 * sin(vIndoorWorld.x * 16.0 + vIndoorWorld.y * 18.0);
-               vec3 limestoneVault = mix(limBase * 0.78, vec3(0.048, 0.038, 0.030), clamp(0.24 + vaultRise * 0.76, 0.0, 1.0)) * stoneGrain;
+               vec3 limestoneVault = mix(vec3(0.14, 0.11, 0.082), vec3(0.046, 0.036, 0.028), clamp(0.22 + vaultRise * 0.78, 0.0, 1.0)) * stoneGrain;
                vec3 roofCol = mix(limestoneVault, glasshouseRoof, isGlassRoof);
+               roofCol = mix(roofCol, vec3(0.095, 0.072, 0.052), corniceBand * 0.55);
                col = mix(col, roofCol, roofT);
              }
 
@@ -1220,55 +1251,107 @@ export class IndoorLivingWorld {
                col = mix(col, consPlinth, botT);
              }
            } else if (abs(uIndoorMode - 4.0) < 0.4) {
-             // RAINY ORIENT EXPRESS PULLMAN:
+             // RAINY ORIENT EXPRESS PULLMAN — *INSCRYPTION*-MEETS-1930s-ORIENT-EXPRESS CINEMA LIGHTING & SHALLOW DOF:
              // 1. Warm frosted-glass Art-Deco brass wall sconce glow breath on left (0.213, 0.577) — right cut-off sconce clamped cleanly out!
              float dScL = length((vec2(uVista, imgV) - vec2(0.213, 0.577)) * vec2(1.6, 1.0));
              float scMask = 1.0 - smoothstep(0.018, 0.15, dScL);
              float scBreath = 0.78 + 0.22 * sin(uIndoorTime * 2.4 + 0.5);
              col += vec3(0.22, 0.135, 0.042) * scMask * scBreath;
 
-             // 2. Subtle alpine moonlight shimmer strictly inside panoramic glass windows (and NEVER on orbital flanks!)
-             float pullmanFlank = smoothstep(2.26, 2.86, absWx);
-             float winM = indPullmanWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - pullmanFlank);
-             float lakeZone = winM * smoothstep(0.16, 0.24, imgV) * (1.0 - smoothstep(0.36, 0.43, imgV));
-             float rippleGlint = pow(0.5 + 0.5 * sin(uVista * 68.0 + uIndoorTime * 5.2 + imgV * 24.0), 4.0);
-             col += vec3(0.055, 0.095, 0.165) * rippleGlint * lakeZone * 0.72;
+             // 1b. Rich volumetric 3000K warm amber glow halo blooming softly behind the right brass silk table lamp!
+             float dLampHalo = length((vec2(uVista, imgV) - vec2(0.755, 0.34)) * vec2(1.15, 0.95));
+             float lampHalo = pow(max(0.0, 1.0 - smoothstep(0.0, 0.34, dLampHalo)), 1.9);
+             col += vec3(0.30, 0.175, 0.052) * lampHalo * (0.90 + 0.10 * sin(uIndoorTime * 2.15));
 
-             // 3. Photorealistic 1920s Art-Deco burl-mahogany & brass marquetry flank continuation (ZERO bright sconce smear on 844x390 & orbits!)
+             // 2. Unmistakable Moving Orient Express (TRUE 2-LAYER ALPINE PARALLAX — ZERO frozen mountains!):
+             // Start pullmanFlank cleanly at absWx = 1.92 -> 2.16 (STRICTLY BEFORE right maxU=0.952 clamp at +2.187m AND left softKnee at -2.32m!)
+             // Eliminates BOTH left-flank luggage-rack smear AND right-flank horizontal barcode smear behind East Camille!
+             float pullmanFlank = smoothstep(1.92, 2.16, absWx);
+             float winM = indPullmanWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - pullmanFlank);
+             if (winM > 0.005) {
+               // Normalized vertical coordinate strictly spanning the Pullman window panes (aligns 42% lake shoreline with imgV=0.383!)
+               float winV = clamp((imgV - 0.160) / 0.530, 0.015, 0.985);
+               vec3 extCol = col;
+               if (uPullmanAlpineReady > 0.5) {
+                 // Layer 1 (Far Majestic Snow-Dusted Alps, Twilight Clouds, Lakeside Chalet Lights & Moonlit Lake):
+                 // Pass continuous un-fracted U to RepeatWrapping texture so dFdx(alpineU) never spikes at 0/1 wrap (ZERO 1px mip-LOD seam!)
+                 float alpineU = uVista * 1.18 + uIndoorTime * 0.032;
+                 extCol = texture2D(uPullmanAlpineMap, vec2(alpineU, winV), dofLodBias * 0.85).rgb;
+                 extCol = pow(max(extCol, vec3(0.001)), vec3(1.16)) * vec3(0.76, 0.85, 1.08);
+                 // Subtle glassy lake shimmer across lower water band (winV < 0.42)
+                 float lakeMask = 1.0 - smoothstep(0.36, 0.43, winV);
+                 float shimmer = sin(uVista * 36.0 + uIndoorTime * 2.1 + winV * 68.0) * 0.018 * lakeMask;
+                 extCol += vec3(0.18, 0.28, 0.44) * max(0.0, shimmer);
+               }
+               // Layer 2 (Faster Midground Silhouetted Nocturnal Pine-Treeline gliding smoothly in front of distant Alpine peaks!)
+               float pineU = uVista * 7.6 + uIndoorTime * 0.24;
+               float spruceSpire = abs(fract(pineU * 2.4) - 0.5) * 2.0;
+               float spruceCluster = 0.5 + 0.5 * sin(pineU * 1.7 + 0.8) + 0.32 * sin(pineU * 4.3 + 2.1);
+               float pineH = 0.378 + 0.036 * spruceCluster + 0.014 * (1.0 - spruceSpire) * (0.4 + 0.6 * spruceCluster);
+               float pineMask = (1.0 - smoothstep(pineH - 0.009, pineH + 0.009, winV)) * smoothstep(0.28, 0.385, winV);
+               // Soft layered distant valley mist drifting between peaks and treeline
+               float mistU = uVista * 3.2 + uIndoorTime * 0.11;
+               float mistBand = exp(-pow((winV - 0.46 - 0.025 * sin(mistU * 1.8)) / 0.068, 2.0))
+                              * (0.45 + 0.55 * sin(mistU * 2.1 + winV * 8.0));
+               // Periodic dark carriage-side telegraph pole shadow flicking swiftly right->left outside glass (~3.1s beat)
+               float polePhase = fract(uIndoorTime / 3.10);
+               float poleU = mix(0.96, 0.20, clamp(polePhase / 0.19, 0.0, 1.0));
+               float poleShadow = exp(-pow((uVista - poleU) / 0.016, 2.0)) * step(polePhase, 0.19) * 0.34;
+               extCol = mix(extCol, vec3(0.028, 0.044, 0.066), pineMask * 0.72);
+               extCol += vec3(0.055, 0.088, 0.135) * clamp(mistBand, 0.0, 1.0) * 0.30;
+               extCol *= (1.0 - poleShadow);
+               // Subtle warm glass-edge cabin tint reflection so moving Alps feel seated cleanly behind beveled Pullman glass
+               float glassEdgeShadow = smoothstep(0.02, 0.20, winM);
+               extCol *= mix(0.76, 1.0, glassEdgeShadow);
+               col = mix(col, extCol, winM);
+             }
+             // (b) Synchronized 7.4s diagonal warm amber passing-station / railway-signal light shaft across wet glass AND mahogany walls!
+             float sigCycle = fract(uIndoorTime / 7.4);
+             float sigT = clamp((sigCycle - 0.06) / 0.32, 0.0, 1.0);
+             float sigEnv = sin(sigT * 3.14159265);
+             sigEnv *= sigEnv;
+             float sigU = mix(0.94, 0.16, sigT) - (imgV - 0.45) * 0.14;
+             float sigBeam = exp(-pow((uVista - sigU) / 0.135, 2.0)) * sigEnv * (1.0 - pullmanFlank) * step(0.0, rawV);
+             float wallGraze = exp(-pow((uVista - (sigU - 0.06)) / 0.20, 2.0)) * sigEnv * (1.0 - winM) * (1.0 - pullmanFlank) * step(0.0, rawV);
+             // Keep warm amber station graze strictly on interior mahogany walls (ZERO dirty yellow wash over the blue Alpine sky!)
+             col += vec3(0.18, 0.24, 0.34) * sigBeam * winM * 0.16;
+             col += vec3(0.24, 0.138, 0.042) * wallGraze * 0.68;
+
+             // 3. Seamless 1920s Art-Deco Burl-Mahogany & Brass Wainscot Side Paneling (KILLED ping-pong mirror wallpaper fold!)
              if (pullmanFlank > 0.001) {
-               float exSpan = max(0.0, absWx - 2.26);
-               float ping = abs(fract(exSpan * 0.45) * 2.0 - 1.0);
-               // Sample clean inlaid burl-mahogany & brass Art-Deco marquetry strip (u=0.248..0.296, strictly clear of left sconce bulb & curtains!)
-               float marqU = mix(0.248, 0.296, ping);
-               vec3 woodSample = texture2D(uVistaMap, vec2(marqU, imgV)).rgb;
-               float depthFade = mix(0.94, 0.48, smoothstep(2.26, 4.30, absWx));
-               col = mix(col, woodSample * depthFade, pullmanFlank);
+               float depthFade = mix(0.92, 0.44, smoothstep(2.26, 4.50, absWx));
+               float panelRib = 1.0 - smoothstep(0.015, 0.038, abs(fract(vIndoorWorld.x * 1.6) - 0.5));
+               float brassPin = 1.0 - smoothstep(0.004, 0.012, abs(imgV - 0.76));
+               float woodGrain = 0.92 + 0.08 * sin(vIndoorWorld.x * 18.0 + sin(vIndoorWorld.y * 9.0) * 1.4);
+               vec3 mahogPanel = vec3(0.115, 0.056, 0.028) * woodGrain * (1.0 - panelRib * 0.24);
+               mahogPanel += vec3(0.22, 0.155, 0.055) * brassPin * 0.65;
+               col = mix(col, mahogPanel * depthFade, pullmanFlank);
              }
 
-             // 4. Seamless Portrait-only Curved Cream-Ivory & Brushed-Brass 1920s Wagons-Lits Carriage Vault strictly above rawV > 0.985!
-             if (rawV > 0.985) {
-               float vaultT = smoothstep(0.985, 1.050, rawV);
-               float vaultRise = smoothstep(0.99, 1.56, rawV);
-               // Sample clean central cream-ivory ceiling paint (clear of painted brass ribs so zero ghost stripes!)
-               vec3 topCream = (
-                 texture2D(uVistaMap, vec2(0.45, 0.992)).rgb +
-                 texture2D(uVistaMap, vec2(0.58, 0.992)).rgb +
-                 texture2D(uVistaMap, vec2(0.72, 0.992)).rgb
-               ) / 3.0;
-               // Symmetrical perspective-receding brushed-brass & mahogany transverse railway arch ribs aligned to vista ribs!
-               float depthScale = 1.0 + max(0.0, rawV - 0.985) * 0.95;
+             // 4. Seamless Curved Cream-Ivory & Brushed-Brass 1920s Wagons-Lits Carriage Vault starting at rawV = 0.90 -> 0.965 (ZERO top barcode smear!)
+             if (rawV > 0.90) {
+               float vaultT = smoothstep(0.905, 0.965, rawV);
+               float vaultRise = smoothstep(0.94, 1.66, rawV);
+               float friezeLine = 1.0 - smoothstep(0.003, 0.012, abs(rawV - 0.935));
+               float depthScale = 1.0 + max(0.0, rawV - 0.93) * 0.95;
                float pU = 0.50 + (uVista - 0.50) / depthScale;
                float dRib = min(min(abs(pU - 0.12), abs(pU - 0.305)), min(abs(pU - 0.695), abs(pU - 0.88)));
                float brassRib = 1.0 - smoothstep(0.004, 0.011, dRib);
                float brassEdge = 1.0 - smoothstep(0.0015, 0.0045, abs(dRib - 0.010));
                float cofferZ = log(depthScale) * 2.4;
                float cofferBand = 1.0 - smoothstep(0.016, 0.036, abs(fract(cofferZ) - 0.5));
-               vec3 creamVault = mix(topCream, vec3(0.095, 0.072, 0.052), clamp(0.18 + vaultRise * 0.82, 0.0, 1.0));
+               vec3 creamVault = mix(vec3(0.24, 0.19, 0.145), vec3(0.085, 0.064, 0.046), clamp(0.16 + vaultRise * 0.84, 0.0, 1.0));
                vec3 darkMahog = vec3(0.075, 0.038, 0.020) * (1.0 - vaultRise * 0.38);
                vec3 carriageRoof = mix(creamVault, darkMahog, clamp(brassRib * 0.72 + cofferBand * 0.24, 0.0, 0.86));
-               carriageRoof += vec3(0.16, 0.115, 0.045) * clamp(brassEdge * 0.78 + brassRib * 0.35, 0.0, 0.90) * (1.0 - vaultRise * 0.45);
+               carriageRoof += vec3(0.18, 0.125, 0.048) * clamp(brassEdge * 0.78 + brassRib * 0.35 + friezeLine * 0.65, 0.0, 0.92) * (1.0 - vaultRise * 0.45);
                col = mix(col, carriageRoof, vaultT);
              }
+
+             // 5. Moody chiaroscuro carriage vignette: deepens outer mahogany walls & upper shadows so warm lamp pool, rim-lit rivals & ivory cards POP!
+             float chiDist = length(vec2((uVista - 0.54) * 1.48, (clamp(rawV, 0.0, 1.2) - 0.36) * 1.15));
+             float chiVig = mix(1.0, 0.46, smoothstep(0.32, 0.96, chiDist));
+             float closeUpDim = mix(1.0, 0.76, clamp(uLensBlur, 0.0, 1.0));
+             col *= chiVig * closeUpDim;
 
              // 5. Below rawV < 0.015 (behind carriage dado/floor): smooth dark mahogany plinth (ZERO vertical CLAMP_TO_EDGE barcode smear!)
              if (rawV < 0.015) {
@@ -1278,36 +1361,44 @@ export class IndoorLivingWorld {
                col = mix(col, mahogPlinth, botT);
              }
            } else if (abs(uIndoorMode - 5.0) < 0.4) {
-             // MIDNIGHT JAZZ & VELVET PARLOR:
-             // 1. Warm Art-Deco alabaster wall sconces on fluted walnut columns (0.148, 0.425) & (0.852, 0.424) + cut-crystal bar alcove sparkle!
-             float dScL = length((vec2(uVista, imgV) - vec2(0.148, 0.425)) * vec2(1.7, 1.0));
-             float dScR = length((vec2(uVista, imgV) - vec2(0.852, 0.424)) * vec2(1.7, 1.0));
-             float scM = max(1.0 - smoothstep(0.018, 0.13, dScL), 1.0 - smoothstep(0.018, 0.13, dScR));
-             float scPulse = 0.78 + 0.22 * sin(uIndoorTime * 1.9);
-             col += vec3(0.22, 0.14, 0.045) * scM * scPulse * uMoodB.x;
+             // MIDNIGHT JAZZ & VELVET PARLOR (Asymmetric 1920s Manhattan Library & Penthouse Lounge):
+             // 1. Warm Art-Deco tulip alabaster sconce (0.236, 0.562) + fluted amber pillar sconce (0.828, 0.562) + stepped crystal bar alcove warmth (0.93, 0.50)!
+             float dScL = length((vec2(uVista, imgV) - vec2(0.236, 0.562)) * vec2(1.7, 1.0));
+             float dScR = length((vec2(uVista, imgV) - vec2(0.828, 0.562)) * vec2(1.8, 0.95));
+             float dBar = length((vec2(uVista, imgV) - vec2(0.930, 0.500)) * vec2(1.6, 0.80));
+             float scM = max(1.0 - smoothstep(0.018, 0.125, dScL), 1.0 - smoothstep(0.016, 0.115, dScR));
+             float barGlow = (1.0 - smoothstep(0.025, 0.16, dBar)) * 0.35;
+             float scPulse = 0.82 + 0.18 * sin(uIndoorTime * 1.7);
+             col += vec3(0.20, 0.128, 0.042) * (scM + barGlow) * scPulse * uMoodB.x;
 
-             // Subtle twinkle on distant twilight skyscrapers & suspension bridge inside the 3 arched cathedral windows
-             float velvetFlank = smoothstep(2.36, 3.05, absWx);
+             // Subtle organic East River moonlight water ripple strictly on lower harbor band inside the 2 asymmetric bays (ZERO polka-dot cityTwinkle grid!)
+             // Start velvetFlank cleanly at absWx = 2.08 -> 2.38 (STRICTLY BEFORE softKnee at 2.32m so right bar alcove NEVER smears horizontally!)
+             float velvetFlank = smoothstep(2.08, 2.38, absWx);
              float vcWin = indVelvetWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - velvetFlank);
-             float skyBand = vcWin * smoothstep(0.13, 0.20, imgV) * (1.0 - smoothstep(0.42, 0.52, imgV));
-             float cityTwinkle = pow(0.5 + 0.5 * sin(uVista * 120.0 + uIndoorTime * 2.1) * cos(imgV * 95.0 - uIndoorTime * 1.7), 6.0);
-             col += vec3(0.28, 0.20, 0.085) * cityTwinkle * skyBand * 0.75;
+             float riverBand = vcWin * smoothstep(0.220, 0.255, imgV) * (1.0 - smoothstep(0.330, 0.368, imgV));
+             float riverRipple = 0.5 + 0.5 * sin(uVista * 26.0 + uIndoorTime * 0.95 + sin(imgV * 44.0 - uIndoorTime * 0.65) * 1.4);
+             col += vec3(0.085, 0.068, 0.040) * pow(riverRipple, 2.6) * riverBand * 0.42;
 
-             // 2. Photorealistic fluted Art-Deco walnut pilaster orbital flank continuation (strictly clear of the glowing sconce bulbs at u=0.148 & 0.852!)
+             // Deepen the bright tan/blonde horizontal wainscot window-sill band (~28% toward rich espresso-walnut)
+             // so the left crystal bourbon tumbler, right amber candle flame & Cleo's shoulders silhouette crisply!
+             float wainscotSillBand = smoothstep(0.08, 0.15, imgV) * (1.0 - smoothstep(0.215, 0.268, imgV)) * (1.0 - vcWin);
+             col *= mix(vec3(1.0), vec3(0.68, 0.65, 0.62), wainscotSillBand);
+
+             // 2. Clean Dark Carved Walnut Pilaster & Emerald Velvet Side Paneling (KILLED ping-pong mirror wallpaper fold!)
              if (velvetFlank > 0.001) {
-               float exSpan = max(0.0, absWx - 2.36);
-               float ping = abs(fract(exSpan * 0.85) * 2.0 - 1.0);
-               float pilU = vIndoorWorld.x < 0.0 ? mix(0.164, 0.186, ping) : mix(0.814, 0.836, ping);
-               vec3 pilSample = texture2D(uVistaMap, vec2(pilU, imgV)).rgb;
-               float depthFade = mix(0.84, 0.40, smoothstep(2.36, 4.40, absWx));
-               col = mix(col, pilSample * depthFade, velvetFlank);
+               float depthFade = mix(0.86, 0.38, smoothstep(2.36, 4.60, absWx));
+               float flute = 0.90 + 0.10 * sin(vIndoorWorld.x * 16.0);
+               float giltRule = 1.0 - smoothstep(0.004, 0.011, abs(imgV - 0.78));
+               vec3 walnutPil = mix(vec3(0.042, 0.028, 0.018), vec3(0.022, 0.046, 0.036), smoothstep(0.26, 0.76, imgV)) * flute;
+               walnutPil += vec3(0.16, 0.115, 0.042) * giltRule * 0.60;
+               col = mix(col, walnutPil * depthFade, velvetFlank);
              }
 
-             // 3. Seamless Portrait-only 1920s Art-Deco Recessed Gilded-Coffer & Dark-Emerald Penthouse Ceiling strictly above rawV > 0.985 (0% double-seam on Desktop Lobby!)
-             if (rawV > 0.985) {
-               float ceilT = smoothstep(0.985, 1.040, rawV);
-               float vaultRise = smoothstep(0.99, 1.56, rawV);
-               float depthScale = 1.0 + max(0.0, rawV - 0.985) * 1.08;
+             // 3. Seamless 1920s Art-Deco Recessed Gilded-Coffer & Dark-Emerald Penthouse Ceiling starting at rawV = 0.90 -> 0.965 (ZERO top barcode smear!)
+             if (rawV > 0.90) {
+               float ceilT = smoothstep(0.905, 0.965, rawV);
+               float vaultRise = smoothstep(0.94, 1.66, rawV);
+               float depthScale = 1.0 + max(0.0, rawV - 0.93) * 1.08;
                float pU = 0.50 + (uVista - 0.50) / depthScale;
                float dPil = min(min(abs(pU - 0.150), abs(pU - 0.404)), min(abs(pU - 0.596), abs(pU - 0.850)));
                float cofferRib = 1.0 - smoothstep(0.004, 0.0095, dPil);
@@ -1339,15 +1430,16 @@ export class IndoorLivingWorld {
            diffuseColor.rgb = col;`,
         );
     };
-    this.panoramaMat.customProgramCacheKey = () => 'indoor-living-panorama-v5';
+    this.panoramaMat.customProgramCacheKey = () => 'indoor-living-panorama-v6';
     this.panoramaMesh = new THREE.Mesh(this.panoramaGeom, this.panoramaMat);
     this.panoramaMesh.name = 'IndoorLivingPanorama';
     this.panoramaMesh.frustumCulled = false;
     this.panoramaMesh.renderOrder = 0;
     this.root.add(this.panoramaMesh);
 
-    // 2. Real-Time Atmospheric Sunbeams / Underwater Caustics & Champagne Micro-Bubbles Overlay (renderOrder = 1, 1 draw call)
-    this.atmosphereGeom = createIndoorPanoramaGeometry(CYCLO_RADIUS - 0.16, 28, 8, -1.35, 1.45, 0.54);
+    // 2. Real-Time Atmospheric Sunbeams / Underwater Caustics & Pullman Glass Rain Overlay (renderOrder = 1, 1 draw call)
+    // Placed tightly at CYCLO_RADIUS - 0.025 (2.5cm inside panorama glass, STRICTLY BEHIND wainscot dado walls, carpet & chair posts!)
+    this.atmosphereGeom = createIndoorPanoramaGeometry(CYCLO_RADIUS - 0.025, 28, 8, -1.35, 1.45, 0.54);
     this.atmosphereMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -1356,6 +1448,7 @@ export class IndoorLivingWorld {
       uniforms: {
         uTime: this.timeUniform,
         uMode: this.modeUniform,
+        uVistaMap: this.vistaTexUniform,
         uMoodA: this.moodAUniform,
         uMoodB: this.moodBUniform,
       },
@@ -1370,6 +1463,7 @@ export class IndoorLivingWorld {
       fragmentShader: `
         uniform float uTime;
         uniform float uMode;
+        uniform sampler2D uVistaMap;
         uniform vec4 uMoodA;
         uniform vec2 uMoodB;
         varying vec3 vAtmWorld;
@@ -1405,104 +1499,131 @@ export class IndoorLivingWorld {
           return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
         }
         float atmPullmanWindowMask(float u, float v) {
-          float dML = atmPullmanRoundBox((vec2(u, v) - vec2(0.483, 0.426)) * vec2(1.0, 0.5625), vec2(0.107, 0.148), 0.024);
-          float curtainL = smoothstep(mix(0.372, 0.398, smoothstep(0.32, 0.68, v)), mix(0.378, 0.404, smoothstep(0.32, 0.68, v)), u);
-          float paneML = (1.0 - smoothstep(-0.004, 0.005, dML)) * curtainL;
+          float sillClip = smoothstep(0.188, 0.210, v);
+          float dML = atmPullmanRoundBox((vec2(u, v) - vec2(0.486, 0.432)) * vec2(1.0, 0.5625), vec2(0.097, 0.136), 0.022);
+          float curtainL = smoothstep(mix(0.386, 0.408, smoothstep(0.28, 0.68, v)), mix(0.394, 0.416, smoothstep(0.28, 0.68, v)), u);
+          float paneML = (1.0 - smoothstep(-0.004, 0.004, dML)) * curtainL * sillClip;
 
-          float dMR = atmPullmanRoundBox((vec2(u, v) - vec2(0.750, 0.426)) * vec2(1.0, 0.5625), vec2(0.107, 0.148), 0.024);
-          float curtainR = 1.0 - smoothstep(mix(0.860, 0.850, smoothstep(0.50, 0.68, v)), mix(0.866, 0.856, smoothstep(0.50, 0.68, v)), u);
-          float paneMR = (1.0 - smoothstep(-0.004, 0.005, dMR)) * curtainR;
+          float dMR = atmPullmanRoundBox((vec2(u, v) - vec2(0.746, 0.432)) * vec2(1.0, 0.5625), vec2(0.096, 0.136), 0.022);
+          float curtainR = 1.0 - smoothstep(mix(0.844, 0.834, smoothstep(0.46, 0.68, v)), mix(0.850, 0.840, smoothstep(0.46, 0.68, v)), u);
+          float paneMR = (1.0 - smoothstep(-0.004, 0.004, dMR)) * curtainR * sillClip;
 
-          float farEdge = mix(0.056, 0.027, smoothstep(0.18, 0.68, v));
-          float paneFL = smoothstep(0.002, 0.008, u) * (1.0 - smoothstep(farEdge - 0.006, farEdge + 0.002, u))
-                       * smoothstep(0.155, 0.168, v) * (1.0 - smoothstep(0.684, 0.698, v));
-          return clamp(max(max(paneML, paneMR), paneFL), 0.0, 1.0);
+          // Strictly restrict rain to the two main alpine glass bays (zero far-left curtain/chair-post overlap!)
+          return clamp(max(paneML, paneMR), 0.0, 1.0);
         }
         float atmVelvetArchBay(float u, float v, float cx, float hw) {
           float rectMask = (1.0 - smoothstep(hw - 0.005, hw + 0.004, abs(u - cx)))
-                         * smoothstep(0.114, 0.126, v) * (1.0 - smoothstep(0.612, 0.625, v));
-          vec2 ad = vec2((u - cx) / hw, (v - 0.614) / 0.156);
-          float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.600, 0.618, v);
+                         * smoothstep(0.220, 0.232, v) * (1.0 - smoothstep(0.675, 0.688, v));
+          vec2 ad = vec2((u - cx) / hw, (v - 0.675) / 0.118);
+          float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.665, 0.682, v);
           return clamp(max(rectMask, archMask), 0.0, 1.0);
         }
         float atmVelvetWindowMask(float u, float v) {
-          float curL = smoothstep(mix(0.240, 0.272, smoothstep(0.24, 0.68, v)), mix(0.248, 0.280, smoothstep(0.24, 0.68, v)), u);
-          float curR = 1.0 - smoothstep(mix(0.752, 0.722, smoothstep(0.24, 0.68, v)), mix(0.760, 0.730, smoothstep(0.24, 0.68, v)), u);
-          float bL = atmVelvetArchBay(u, v, 0.314, 0.076) * curL;
-          float bM = atmVelvetArchBay(u, v, 0.500, 0.080);
-          float bR = atmVelvetArchBay(u, v, 0.686, 0.076) * curR;
-          return clamp(max(max(bL, bM), bR), 0.0, 1.0);
+          float curL = smoothstep(0.342, 0.352, u);
+          float curR = 1.0 - smoothstep(0.748, 0.758, u);
+          float bL = atmVelvetArchBay(u, v, 0.432, 0.082) * curL;
+          float bR = atmVelvetArchBay(u, v, 0.668, 0.082) * curR;
+          return clamp(max(bL, bR), 0.0, 1.0);
+        }
+        float atmValueNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          return mix(
+            mix(atmHash(i), atmHash(i + vec2(1.0, 0.0)), u.x),
+            mix(atmHash(i + vec2(0.0, 1.0)), atmHash(i + vec2(1.0, 1.0)), u.x),
+            u.y
+          );
+        }
+        float aqOrganicCaustic(vec2 uv, float t) {
+          vec2 w = vec2(
+            atmValueNoise(uv * 0.65 + vec2(t * 0.24, -t * 0.16) + vec2(2.3, 4.1)),
+            atmValueNoise(uv * 0.65 + vec2(-t * 0.19, t * 0.22) + vec2(8.7, 1.9))
+          ) - 0.5;
+          vec2 q1 = uv + w * 1.45 + vec2(t * 0.16, -t * 0.10);
+          vec2 uvRot = vec2(uv.x * 0.80 - uv.y * 0.60, uv.x * 0.60 + uv.y * 0.80);
+          vec2 q2 = uvRot * 1.38 - w * 1.15 + vec2(-t * 0.12, t * 0.18) + vec2(5.1, 7.3);
+          float r1 = 1.0 - abs(atmValueNoise(q1) * 2.0 - 1.0);
+          float r2 = 1.0 - abs(atmValueNoise(q2) * 2.0 - 1.0);
+          return clamp(pow(r1, 3.8) * 0.58 + pow(r2, 4.2) * 0.42, 0.0, 1.0);
         }
 
         void main() {
-          // For Wave B (modes 3..5), project fragment ray exactly onto panorama cylinder R=15 so window/curtain/firebox masks have ZERO parallax drift across all orbits & camera angles!
-          bool isWaveB = uMode > 2.5;
-          vec3 pRef = isWaveB ? atmProjectToPanorama(vAtmWorld) : vAtmWorld;
+          // Project fragment ray onto panorama cylinder R=15 for Aquarium (2) + Conservatory (3) + Pullman (4) + Velvet (5)
+          // so arched windows, bronze columns, curtains & firebox masks have ZERO parallax drift across all camera angles!
+          bool useRayProj = uMode > 1.5;
+          vec3 pRef = useRayProj ? atmProjectToPanorama(vAtmWorld) : vAtmWorld;
           float maxU = abs(uMode - 4.0) < 0.4 ? 0.952 : 0.995;
-          float u = isWaveB ? atmSoftKneeU(pRef.x, maxU) : (0.5 + vAtmWorld.x / 4.84);
+          float u = useRayProj ? atmSoftKneeU(pRef.x, maxU) : (0.5 + vAtmWorld.x / 4.84);
           float atmBaseY = abs(uMode - 1.0) < 0.4 ? -1.25
                          : (abs(uMode - 2.0) < 0.4 ? -1.20
                          : (abs(uMode - 3.0) < 0.4 ? -1.32 : -1.24));
           float atmSpanY = abs(uMode - 1.0) < 0.4 || abs(uMode - 2.0) < 0.4 ? 1.88
                          : (abs(uMode - 3.0) < 0.4 ? 2.30 : 2.20);
           float v = (pRef.y - atmBaseY) / atmSpanY;
-          if (!isWaveB && (u < 0.005 || u > 0.995 || v < 0.01 || v > 1.15)) discard;
-          if (isWaveB && (abs(pRef.x) > 2.46 || v < 0.005 || v > 1.05)) discard;
+          if (!useRayProj && (u < 0.005 || u > 0.995 || v < 0.01 || v > 1.15)) discard;
+          if (useRayProj && (abs(pRef.x) > 2.46 || v < 0.005 || v > 1.05)) discard;
 
           if (abs(uMode - 1.0) < 0.4) {
             // GRANDMA'S MORNING KITCHEN:
-            // Soft diagonal 8:30 AM golden sunbeams streaming from upper-left garden windows across the room air!
+            // Crisp multi-layered diagonal 8:30 AM sunlit window mullion god-ray shafts streaming across kitchen air!
             float diag = u * 1.48 + v * 0.72;
-            float beamA = pow(0.5 + 0.5 * sin(diag * 7.2 - uTime * 0.24), 2.6);
-            float beamB = pow(0.5 + 0.5 * sin(diag * 12.4 + uTime * 0.19 + 1.4), 3.4);
+            float beamA = pow(0.5 + 0.5 * sin(diag * 7.2 - uTime * 0.24), 2.8);
+            float beamB = pow(0.5 + 0.5 * sin(diag * 13.0 + uTime * 0.19 + 1.4), 3.6);
+            float godShaft = pow(max(0.0, sin((u * 2.15 + v * 0.92) * 5.2 - uTime * 0.14)), 4.0);
             // Soft window-originated envelope: strongest upper-left, sweeping diagonally down-right
-            float srcLeft = 1.0 - smoothstep(0.18, 0.86, u - (1.0 - v) * 0.34);
-            float vertEnv = smoothstep(0.12, 0.42, v) * (1.0 - smoothstep(0.86, 1.12, v));
+            float srcLeft = 1.0 - smoothstep(0.16, 0.88, u - (1.0 - v) * 0.36);
+            float vertEnv = smoothstep(0.10, 0.40, v) * (1.0 - smoothstep(0.86, 1.12, v));
             float dustShimmer = 0.84 + 0.16 * sin(uTime * 0.9 + u * 6.0);
-            float intensity = (beamA * 0.58 + beamB * 0.42) * srcLeft * vertEnv * dustShimmer * 0.24;
+            float intensity = (beamA * 0.48 + beamB * 0.32 + godShaft * 0.38) * srcLeft * vertEnv * dustShimmer * 0.28;
             // Warm backlit window air haze right near left garden panes
-            float windowBloom = (1.0 - smoothstep(0.05, 0.50, u)) * smoothstep(0.24, 0.85, v) * (1.0 - smoothstep(0.88, 1.05, v)) * 0.075;
-            float totalA = clamp((intensity + windowBloom) * uMoodA.w, 0.0, 0.44);
+            float windowBloom = (1.0 - smoothstep(0.05, 0.50, u)) * smoothstep(0.24, 0.85, v) * (1.0 - smoothstep(0.88, 1.05, v)) * 0.085;
+            float totalA = clamp((intensity + windowBloom) * uMoodA.w, 0.0, 0.48);
             if (totalA < 0.006) discard;
-            vec3 sunCol = vec3(1.0, 0.91, 0.68);
+            vec3 sunCol = mix(vec3(1.0, 0.93, 0.74), vec3(1.18, 1.10, 0.88), godShaft * 0.55);
             gl_FragColor = vec4(sunCol, totalA);
           } else if (abs(uMode - 2.0) < 0.4) {
             // ABYSSAL AQUARIUM GALLERY:
-            // Strict 3-glass-bay mask (respects Art-Deco verdigris-bronze columns at 0.339..0.374 & 0.626..0.661!)
-            float bayL = smoothstep(0.072, 0.084, u) * (1.0 - smoothstep(0.330, 0.342, u));
-            float bayM = smoothstep(0.368, 0.380, u) * (1.0 - smoothstep(0.620, 0.632, u));
-            float bayR = smoothstep(0.656, 0.668, u) * (1.0 - smoothstep(0.916, 0.928, u));
-            float bayMask = clamp(bayL + bayM + bayR, 0.0, 1.0)
-                          * smoothstep(0.080, 0.115, v)
-                          * (1.0 - smoothstep(0.755, 0.825, v));
+            // Strict camera-ray-projected 3-curved-arch glass bay mask (respects verdigris-bronze columns & curved arch spandrels!)
+            float noAqFlank = 1.0 - smoothstep(2.26, 2.38, abs(pRef.x));
+            float baySpanL = clamp((u - 0.078) / 0.256, 0.0, 1.0);
+            float vTopL = mix(0.830, 0.770, baySpanL);
+            float cutL = clamp((v - (vTopL - 0.068)) / 0.068, 0.0, 1.0);
+            float inL = 0.036 * (1.0 - sqrt(max(0.0, 1.0 - cutL * cutL)));
+            float bayL = smoothstep(0.076 + inL, 0.088 + inL, u) * (1.0 - smoothstep(0.326 - inL, 0.338 - inL, u))
+                       * (1.0 - smoothstep(vTopL - 0.014, vTopL + 0.004, v));
+
+            float vTopM = 0.768;
+            float cutM = clamp((v - (vTopM - 0.068)) / 0.068, 0.0, 1.0);
+            float inM = 0.034 * (1.0 - sqrt(max(0.0, 1.0 - cutM * cutM)));
+            float bayM = smoothstep(0.372 + inM, 0.384 + inM, u) * (1.0 - smoothstep(0.614 - inM, 0.626 - inM, u))
+                       * (1.0 - smoothstep(vTopM - 0.014, vTopM + 0.004, v));
+
+            float baySpanR = clamp((u - 0.664) / 0.254, 0.0, 1.0);
+            float vTopR = mix(0.770, 0.830, baySpanR);
+            float cutR = clamp((v - (vTopR - 0.068)) / 0.068, 0.0, 1.0);
+            float inR = 0.036 * (1.0 - sqrt(max(0.0, 1.0 - cutR * cutR)));
+            float bayR = smoothstep(0.660 + inR, 0.672 + inR, u) * (1.0 - smoothstep(0.910 - inR, 0.922 - inR, u))
+                       * (1.0 - smoothstep(vTopR - 0.014, vTopR + 0.004, v));
+
+            float bayMask = clamp(bayL + bayM + bayR, 0.0, 1.0) * smoothstep(0.072, 0.105, v) * noAqFlank;
             if (bayMask < 0.01) discard;
 
-            // 1. Domain-warped organic underwater sun shafts & shimmering turquoise caustics (ZERO sin*sin dot grids!)
-            float xWarp = u + sin(v * 9.5 + uTime * 0.72) * 0.022 + cos(v * 15.0 - uTime * 0.55) * 0.012;
-            float ray1 = pow(0.5 + 0.5 * sin(xWarp * 22.0 - v * 5.2 + uTime * 0.85), 3.4);
-            float ray2 = pow(0.5 + 0.5 * sin(xWarp * 34.0 + v * 6.8 - uTime * 0.68 + 1.9), 4.0);
-            float causticWeb = (ray1 * 0.60 + ray2 * 0.40) * smoothstep(0.12, 0.68, v) * 0.24;
+            // Organic domain-warped multi-scale underwater caustic ribbons + volumetric pelagic surface god-ray shafts!
+            vec2 caustUv = vec2(u * 9.5 + sin(v * 4.5 + uTime * 0.42) * 0.22, v * 5.8 - uTime * 0.14);
+            float ribWeb = aqOrganicCaustic(caustUv, uTime);
+            float xWarp = u + sin(v * 8.5 + uTime * 0.62) * 0.018;
+            float sunShaft = pow(0.5 + 0.5 * sin(xWarp * 20.0 - v * 4.8 + uTime * 0.58), 3.6);
+            // Dramatic volumetric pelagic crepuscular shafts fanning downward from the sunlit ocean surface behind the Manta Ray!
+            vec2 surfFan = vec2((u - 0.52) / max(0.25, 1.08 - v), v);
+            float godRayA = pow(0.5 + 0.5 * sin(surfFan.x * 11.5 + uTime * 0.32), 4.2);
+            float godRayB = pow(0.5 + 0.5 * sin(surfFan.x * 18.0 - uTime * 0.24 + 1.7), 5.0);
+            float pelagicRays = (godRayA * 0.62 + godRayB * 0.38) * smoothstep(0.16, 0.78, v) * 0.22;
+            float causticWeb = (ribWeb * 0.18 + sunShaft * 0.11 + pelagicRays) * smoothstep(0.10, 0.74, v);
 
-            // 2. Fine rising champagne micro-bubble streams in 5 natural underwater vents (left/center/right bays!)
-            float bubbles = 0.0;
-            for (int bi = 0; bi < 5; bi++) {
-              float fb = float(bi);
-              float streamU = bi == 0 ? 0.165 : bi == 1 ? 0.285 : bi == 2 ? 0.495 : bi == 3 ? 0.715 : 0.845;
-              float speed = 0.11 + atmHash(vec2(fb, 3.1)) * 0.055;
-              float cellRow = floor((v - uTime * speed) * 20.0 + fb * 3.7);
-              float localY = fract((v - uTime * speed) * 20.0 + fb * 3.7);
-              float rndX = (atmHash(vec2(cellRow, fb + 1.3)) - 0.5) * 0.024;
-              float wobble = sin(uTime * 2.2 + cellRow * 1.7 + fb) * 0.006;
-              vec2 bd = vec2((u - (streamU + rndX + wobble)) * 3.1, (localY - 0.5) * 0.055);
-              float br = mix(0.0038, 0.0072, atmHash(vec2(cellRow, fb + 7.9)));
-              float dotB = 1.0 - smoothstep(br * 0.45, br, length(bd));
-              float specMask = smoothstep(0.28, 0.88, atmHash(vec2(cellRow, fb + 11.4)));
-              bubbles += dotB * specMask * 0.52;
-            }
-
-            float totalA = clamp((causticWeb * uMoodA.z + bubbles * mix(0.7, 1.35, clamp(uMoodA.z * 0.5, 0.0, 1.0))) * bayMask, 0.0, 0.62);
+            float totalA = clamp(causticWeb * uMoodA.z * bayMask, 0.0, 0.44);
             if (totalA < 0.008) discard;
-            vec3 aqCol = mix(vec3(0.32, 0.88, 0.98), vec3(0.84, 0.98, 1.0), clamp(bubbles * 1.5, 0.0, 1.0));
+            vec3 aqCol = mix(vec3(0.28, 0.86, 0.98), vec3(0.84, 1.16, 1.24), clamp(ribWeb * 0.55 + pelagicRays * 2.2, 0.0, 1.0));
             gl_FragColor = vec4(aqCol, totalA);
           } else if (abs(uMode - 3.0) < 0.4) {
             // SUNLIT GLASS CONSERVATORY:
@@ -1529,80 +1650,92 @@ export class IndoorLivingWorld {
             gl_FragColor = vec4(outCol, totalA);
           } else if (abs(uMode - 4.0) < 0.4) {
             // RAINY ORIENT EXPRESS PULLMAN:
-            // 1. Real-time sliding & beading midnight raindrops strictly ray-locked inside the curved panoramic window glass (ZERO rain on curtains, woodwork, or orbital flanks!)
-            float noFlank = 1.0 - smoothstep(2.24, 2.34, abs(pRef.x));
-            float winM = atmPullmanWindowMask(u, v) * noFlank;
+            // 1. Razor-slim, sparse, asymmetric glass rain rivulets strictly locked to exterior alpine glass panes
+            //    (dual aperture + real vista cool-blue glass chroma gate -> 0.0% indoor rain on curtains or mahogany wood!)
+            float noFlank = 1.0 - smoothstep(2.22, 2.32, abs(pRef.x));
+            vec3 vistaPx = texture2D(uVistaMap, vec2(clamp(u, 0.005, 0.952), clamp(v, 0.005, 0.995))).rgb;
+            float glassChroma = smoothstep(0.006, 0.036, vistaPx.b - max(vistaPx.r, vistaPx.g * 0.95));
+            float winM = atmPullmanWindowMask(u, v) * noFlank * glassChroma;
+            float sigCycleR = fract(uTime / 7.4);
+            float sigTR = clamp((sigCycleR - 0.06) / 0.32, 0.0, 1.0);
+            float sigEnvR = sin(sigTR * 3.14159265);
+            sigEnvR *= sigEnvR;
+            float sigUR = mix(0.94, 0.16, sigTR) - (v - 0.45) * 0.14;
+            float sigGlassHit = exp(-pow((u - sigUR) / 0.13, 2.0)) * sigEnvR;
+
             float rainLayer = 0.0;
             float beadSpec = 0.0;
             if (winM > 0.01) {
-              // Layer A: Slimmer crisp gravity-sliding glass rain streaks with fine beaded tips (~0.35x width, zero thick blurry comets!)
-              float slantU = u + v * 0.044;
-              float colsA = 132.0;
-              float colIdA = floor(slantU * colsA);
-              float locXA = fract(slantU * colsA) - 0.5;
-              float spdA = 0.18 + atmHash(vec2(colIdA, 1.7)) * 0.22;
-              float rowY = (v + uTime * spdA) * 6.2 + atmHash(vec2(colIdA, 4.3)) * 8.0;
-              float cellRowA = floor(rowY);
-              float locYA = fract(rowY);
-              float wiggle = sin(locYA * 6.283 + cellRowA * 2.1 + colIdA) * 0.08;
-              float dxA = abs(locXA - wiggle);
-              float hasDrop = smoothstep(0.36, 0.58, atmHash(vec2(colIdA, cellRowA + 9.2)));
-              // Fine sharp glass droplet tip + razor-slim wet specular streak above it
-              float headDist = length(vec2(dxA * 4.1, (locYA - 0.18) * 4.6));
-              float bead = (1.0 - smoothstep(0.045, 0.135, headDist)) * hasDrop;
-              float trail = (1.0 - smoothstep(0.012, 0.050, dxA)) * smoothstep(0.16, 0.24, locYA) * (1.0 - smoothstep(0.32, 0.84, locYA)) * hasDrop;
-
-              // Layer B: Hairline fast outer-glass rain streaks with sharp edge falloff
-              float slantUB = u + v * 0.072;
-              float colsB = 240.0;
-              float colIdB = floor(slantUB * colsB);
-              float locXB = fract(slantUB * colsB) - 0.5;
-              float spdB = 0.34 + atmHash(vec2(colIdB, 7.1)) * 0.30;
-              float locYB = fract((v + uTime * spdB) * 9.0 + atmHash(vec2(colIdB, 2.9)) * 12.0);
-              float streakB = (1.0 - smoothstep(0.018, 0.085, abs(locXB)))
-                            * smoothstep(0.02, 0.10, locYB) * (1.0 - smoothstep(0.16, 0.50, locYB))
-                            * smoothstep(0.32, 0.68, atmHash(vec2(colIdB, floor((v + uTime * spdB) * 9.0) + 5.0)));
-
-              // Subtle cool moonlit condensation sheen along outer glass border
-              float glassSheen = (0.5 + 0.5 * sin(u * 9.0 - uTime * 1.2 + v * 4.0)) * 0.032;
-              beadSpec = bead * 0.78;
-              rainLayer = (bead * 0.44 + trail * 0.18 + streakB * 0.20 + glassSheen) * winM;
+              // Staggered diagonal wind-swept glass droplets across two non-commensurate tilted grids
+              // (per-row horizontal phase scramble -> ZERO vertical dashed columns anywhere on the glass!)
+              float rainAcc = 0.0;
+              for (int rl = 0; rl < 2; rl++) {
+                float fl = float(rl);
+                float tilt = mix(0.22, 0.28, fl);
+                float scaleX = mix(34.0, 52.0, fl);
+                float scaleY = mix(6.5, 9.5, fl);
+                float fallSpd = mix(0.14, 0.21, fl);
+                float sv = v * scaleY + uTime * fallSpd * scaleY + fl * 3.7;
+                float rowId = floor(sv);
+                float locY = fract(sv);
+                float rowScramble = atmHash(vec2(rowId, 7.1 + fl * 13.3)) * 11.7;
+                float su = (u + v * tilt) * scaleX + rowScramble;
+                float colId = floor(su);
+                float locX = fract(su) - 0.5;
+                float cellRand = atmHash(vec2(colId + fl * 41.0, rowId + fl * 19.0));
+                float activeDrop = smoothstep(0.74, 0.92, cellRand);
+                float xOff = (atmHash(vec2(colId * 1.7, rowId * 2.3 + fl)) - 0.5) * 0.55;
+                float dx = abs(locX - xOff);
+                float streakLen = smoothstep(0.12, 0.34, locY) * (1.0 - smoothstep(0.46, 0.86, locY));
+                float streakW = 1.0 - smoothstep(0.014, 0.055, dx);
+                rainAcc += streakW * streakLen * activeDrop * mix(0.11, 0.075, fl);
+              }
+              float diagonalWindowGlint = sigGlassHit * 0.095 * smoothstep(0.24, 0.72, v);
+              beadSpec = rainAcc * (2.6 + sigGlassHit * 3.0);
+              rainLayer = clamp((rainAcc + diagonalWindowGlint) * (1.0 + sigGlassHit * 0.55) * winM, 0.0, 0.14);
             }
 
-            // 2. Warm Art-Deco frosted wall-sconce volumetric bloom (strictly outside glass on left panel!)
+            // 2. Warm Art-Deco frosted wall-sconce volumetric bloom + soft downward brass-lamp air cone (strictly outside glass!)
             float dSc = length((vec2(u, v) - vec2(0.213, 0.577)) * vec2(1.5, 1.0));
-            float sconceHalo = pow(max(0.0, 1.0 - smoothstep(0.02, 0.19, dSc)), 1.9) * (0.82 + 0.18 * sin(uTime * 2.4)) * 0.16;
+            float sconceHalo = pow(max(0.0, 1.0 - smoothstep(0.02, 0.22, dSc)), 1.8) * (0.86 + 0.14 * sin(uTime * 2.1)) * 0.22;
+            // Subtle warm volumetric air cone fanning downward from the glowing Art-Deco sconce & right cabin rail
+            float coneX = (u - 0.213) / max(0.18, 0.66 - v);
+            float sconceBeam = exp(-coneX * coneX * 2.4) * smoothstep(0.14, 0.56, v) * (1.0 - smoothstep(0.56, 0.68, v)) * (1.0 - winM) * 0.11;
+            float totalSconce = sconceHalo + sconceBeam;
 
-            float totalA = clamp(rainLayer * uMoodA.y + sconceHalo * uMoodB.x, 0.0, 0.72);
+            float totalA = clamp(rainLayer * uMoodA.y + totalSconce * uMoodB.x, 0.0, 0.68);
             if (totalA < 0.008) discard;
-            vec3 rainCol = mix(vec3(0.56, 0.76, 0.96), vec3(0.95, 0.98, 1.0), clamp(beadSpec, 0.0, 1.0));
-            // Pick up subtle warm amber glint from compartment sconce near left window edge
-            rainCol = mix(rainCol, vec3(1.0, 0.84, 0.56), (1.0 - smoothstep(0.36, 0.54, u)) * 0.26);
-            float scWeight = clamp(sconceHalo / max(0.001, rainLayer + sconceHalo), 0.0, 1.0);
-            vec3 finalCol = mix(rainCol, vec3(1.0, 0.78, 0.38), scWeight);
+            vec3 rainCol = mix(vec3(0.54, 0.74, 0.94), vec3(0.94, 0.97, 1.0), clamp(beadSpec, 0.0, 1.0));
+            // Rivulets catch warm amber refraction from left compartment sconce AND passing railway signal sweep!
+            float amberRefract = clamp((1.0 - smoothstep(0.36, 0.54, u)) * 0.24 + sigGlassHit * 0.78, 0.0, 0.92);
+            rainCol = mix(rainCol, vec3(1.0, 0.82, 0.48), amberRefract);
+            float scWeight = clamp(totalSconce / max(0.001, rainLayer + totalSconce), 0.0, 1.0);
+            vec3 finalCol = mix(rainCol, vec3(1.32, 0.92, 0.44), scWeight);
             gl_FragColor = vec4(finalCol, totalA);
           } else if (abs(uMode - 5.0) < 0.4) {
-            // MIDNIGHT JAZZ & VELVET PARLOR:
-            // 1. Soft warm amber Art-Deco alabaster sconce halation on left & right fluted walnut columns
-            float dScL = length((vec2(u, v) - vec2(0.148, 0.425)) * vec2(1.6, 1.0));
-            float dScR = length((vec2(u, v) - vec2(0.852, 0.424)) * vec2(1.6, 1.0));
+            // MIDNIGHT JAZZ & VELVET PARLOR (Asymmetric 1920s Manhattan Lounge):
+            // 1. Soft HDR warm amber Art-Deco alabaster sconce halation + diagonal jazz-haze light shafts on left library wall & right pillar!
+            float dScL = length((vec2(u, v) - vec2(0.236, 0.562)) * vec2(1.6, 1.0));
+            float dScR = length((vec2(u, v) - vec2(0.828, 0.562)) * vec2(1.7, 0.95));
             float sconceBloom = max(
-              pow(max(0.0, 1.0 - smoothstep(0.02, 0.17, dScL)), 1.85),
-              pow(max(0.0, 1.0 - smoothstep(0.02, 0.17, dScR)), 1.85)
-            ) * (0.84 + 0.16 * sin(uTime * 1.9)) * 0.18;
+              pow(max(0.0, 1.0 - smoothstep(0.02, 0.19, dScL)), 1.8),
+              pow(max(0.0, 1.0 - smoothstep(0.02, 0.18, dScR)), 1.8)
+            ) * (0.86 + 0.14 * sin(uTime * 1.7)) * 0.22;
+            float jazzConeL = exp(-pow((u - 0.236 - (0.562 - v) * 0.18) / 0.085, 2.0)) * smoothstep(0.16, 0.54, v) * (1.0 - smoothstep(0.56, 0.68, v)) * 0.09;
+            float jazzConeR = exp(-pow((u - 0.828 + (0.562 - v) * 0.18) / 0.085, 2.0)) * smoothstep(0.16, 0.54, v) * (1.0 - smoothstep(0.56, 0.68, v)) * 0.09;
 
-            // 2. Cool twilight-indigo skyscraper atmospheric mist & shimmering golden harbor water glow strictly inside the 3 cathedral arches!
+            // 2. Calm cool indigo twilight mist strictly inside the 2 asymmetric Manhattan bay windows (ZERO polka-dots / ZERO loud wave slabs!)
             float vcWin = atmVelvetWindowMask(u, v);
-            float harborWave = 0.5 + 0.5 * sin(u * 28.0 + uTime * 1.35 + sin(v * 22.0 - uTime * 0.8));
-            float harborGlow = vcWin * smoothstep(0.115, 0.18, v) * (1.0 - smoothstep(0.32, 0.44, v))
-                             * smoothstep(0.38, 0.62, u) * (0.06 + 0.10 * pow(harborWave, 2.4));
-            float twilightMist = vcWin * smoothstep(0.28, 0.56, v) * (1.0 - smoothstep(0.68, 0.78, v))
-                               * (0.032 + 0.022 * sin(u * 9.0 - uTime * 0.42));
+            float harborWave = 0.5 + 0.5 * sin(u * 22.0 + uTime * 1.05 + sin(v * 18.0 - uTime * 0.6));
+            float harborGlow = vcWin * smoothstep(0.220, 0.255, v) * (1.0 - smoothstep(0.330, 0.375, v))
+                             * (0.045 + 0.065 * pow(harborWave, 2.6));
+            float twilightMist = vcWin * smoothstep(0.38, 0.62, v) * (1.0 - smoothstep(0.72, 0.80, v))
+                               * (0.028 + 0.016 * sin(u * 8.0 - uTime * 0.36));
 
-            float totalA = clamp((sconceBloom + harborGlow) * uMoodB.x + twilightMist, 0.0, 0.48);
+            float totalA = clamp((sconceBloom + jazzConeL + jazzConeR + harborGlow) * uMoodB.x + twilightMist, 0.0, 0.46);
             if (totalA < 0.006) discard;
-            vec3 warmCol = vec3(1.0, 0.82, 0.48);
-            vec3 coolCol = vec3(0.42, 0.56, 0.86);
+            vec3 warmCol = vec3(1.26, 0.90, 0.46);
+            vec3 coolCol = vec3(0.38, 0.54, 0.88);
             float coolShare = clamp(twilightMist / max(0.001, totalA), 0.0, 1.0);
             vec3 outCol = mix(warmCol, coolCol, coolShare);
             gl_FragColor = vec4(outCol, totalA);
@@ -1770,6 +1903,15 @@ export class IndoorLivingWorld {
             vAlphaMul = 0.92;
             float rootAo = mix(0.54, 1.0, smoothstep(0.0, 0.28, aLocal.y));
             vTint = vec3(0.54, 0.82, 0.68) * rootAo;
+          } else if (aPropKind < 14.5) {
+            // 14 (Aquarium): Gently rising luminescent pelagic micro-bubbles / plankton motes inside sunlit glass tank!
+            float ph = aPropParam.w;
+            float riseCycle = fract(uTime * 0.085 + ph);
+            pos.x += sin(uTime * 1.1 + ph * 6.283 + riseCycle * 5.0) * 0.045;
+            pos.y += (riseCycle - 0.35) * 0.72;
+            float envB = smoothstep(0.0, 0.16, riseCycle) * (1.0 - smoothstep(0.80, 1.0, riseCycle));
+            vAlphaMul = 0.62 * envB;
+            vTint = vec3(0.58, 1.18, 1.32);
           } else if (aPropKind < 20.5) {
             // 20 (Conservatory): Cross-fading, organically leaping hearth flames pinned above charred oak logs!
             float layerIdx = aPropParam.x;
@@ -1815,15 +1957,15 @@ export class IndoorLivingWorld {
             vAlphaMul = 0.86 * edgeFade;
             vTint = vec3(1.06, 1.00, 0.96);
           } else if (aPropKind < 23.5) {
-            // 23 (Conservatory): Tabletop brass hurricane lantern live flickering wick flame at (-0.295, 0.050, -0.215)
+            // 23 (Conservatory): Tabletop brass hurricane lantern live luminous flickering wick flame at (+0.278, 0.0515, -0.264)
             vec3 base = aPropParam.xyz;
             float ph = aPropParam.w;
             float tip = clamp(aLocal.y, 0.0, 1.0);
-            pos.x += sin(uTime * 9.8 + ph + tip * 3.5) * 0.0024 * tip;
-            pos.y += (sin(uTime * 12.6 + ph) * 0.0028) * tip;
-            float flicker = 0.65 + 0.35 * sin(uTime * 7.4 + ph * 2.0);
-            vAlphaMul = clamp(flicker, 0.45, 1.0);
-            vTint = vec3(1.38, 1.12, 0.72);
+            pos.x += sin(uTime * 9.8 + ph + tip * 3.5) * 0.0022 * tip;
+            pos.y += (sin(uTime * 12.6 + ph) * 0.0024) * tip;
+            float flicker = mix(0.88, 1.0, 0.5 + 0.5 * sin(uTime * 7.4 + ph * 2.0));
+            vAlphaMul = flicker;
+            vTint = vec3(1.68, 1.24, 0.68);
           } else if (aPropKind < 30.5) {
             // 30 (Pullman): Gliding misty dark-indigo alpine pine ridges moving right-to-left outside windows
             float yBase = aPropParam.x;
@@ -1887,6 +2029,28 @@ export class IndoorLivingWorld {
             float edgeFade = smoothstep(0.0, 0.12, prog) * (1.0 - smoothstep(0.84, 1.0, prog));
             vAlphaMul = 0.62 * edgeFade;
             vTint = vec3(0.74, 0.86, 1.02);
+          } else if (aPropKind < 34.5) {
+            // 34 (Pullman): Gently curling warm backlit Russian tea steam rising right out of the Portrait-safe left rail crystal glass!
+            float ph = aPropParam.w;
+            float rise = clamp(aLocal.y, 0.0, 1.0);
+            float cycle = fract(uTime * 0.36 + ph);
+            float curl = sin(uTime * 2.2 + rise * 5.2 + ph * 6.283) * 0.015 * rise;
+            float drift = cos(uTime * 1.4 + rise * 3.8 + ph * 3.14) * 0.008 * rise;
+            pos.x += curl + drift + rise * 0.010;
+            pos.y += cycle * 0.028;
+            pos.z += sin(uTime * 1.6 + rise * 4.0) * 0.006 * rise;
+            float env = sin(cycle * 3.14159265) * (1.0 - smoothstep(0.68, 1.0, rise)) * smoothstep(0.0, 0.18, rise);
+            vAlphaMul = 0.52 * env;
+            vTint = vec3(1.06, 0.94, 0.78);
+          } else if (aPropKind < 35.5) {
+            // 35 (Pullman): Delicate warm 3000K golden air dust motes drifting lazily through the brass silk lamp cone!
+            float ph = aPropParam.w;
+            pos.x += sin(uTime * 0.42 + ph * 1.9) * 0.024;
+            pos.y += cos(uTime * 0.31 + ph * 1.3) * 0.018;
+            pos.z += sin(uTime * 0.27 + ph * 2.4) * 0.014;
+            float glintM = 0.45 + 0.55 * sin(uTime * 1.75 + ph * 3.1);
+            vAlphaMul = 0.62 * glintM;
+            vTint = vec3(1.55, 1.15, 0.58);
           } else if (aPropKind < 40.5) {
             // 40 (Velvet Club): Twinkling golden & pearl harbor water & bridge reflection glints inside arched windows
             float ph = aPropParam.x;
@@ -1964,70 +2128,120 @@ export class IndoorLivingWorld {
           return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
         }
         float livPullmanWindowMask(float u, float v) {
-          float dML = livPullmanRoundBox((vec2(u, v) - vec2(0.483, 0.426)) * vec2(1.0, 0.5625), vec2(0.107, 0.148), 0.024);
-          float curtainL = smoothstep(mix(0.372, 0.398, smoothstep(0.32, 0.68, v)), mix(0.378, 0.404, smoothstep(0.32, 0.68, v)), u);
-          float paneML = (1.0 - smoothstep(-0.004, 0.005, dML)) * curtainL;
+          float dML = livPullmanRoundBox((vec2(u, v) - vec2(0.486, 0.426)) * vec2(1.0, 0.5625), vec2(0.100, 0.141), 0.022);
+          float curtainL = smoothstep(mix(0.380, 0.404, smoothstep(0.28, 0.68, v)), mix(0.386, 0.410, smoothstep(0.28, 0.68, v)), u);
+          float paneML = (1.0 - smoothstep(-0.004, 0.004, dML)) * curtainL;
 
-          float dMR = livPullmanRoundBox((vec2(u, v) - vec2(0.750, 0.426)) * vec2(1.0, 0.5625), vec2(0.107, 0.148), 0.024);
-          float curtainR = 1.0 - smoothstep(mix(0.860, 0.850, smoothstep(0.50, 0.68, v)), mix(0.866, 0.856, smoothstep(0.50, 0.68, v)), u);
-          float paneMR = (1.0 - smoothstep(-0.004, 0.005, dMR)) * curtainR;
+          float dMR = livPullmanRoundBox((vec2(u, v) - vec2(0.748, 0.426)) * vec2(1.0, 0.5625), vec2(0.100, 0.141), 0.022);
+          float curtainR = 1.0 - smoothstep(mix(0.854, 0.844, smoothstep(0.46, 0.68, v)), mix(0.860, 0.850, smoothstep(0.46, 0.68, v)), u);
+          float paneMR = (1.0 - smoothstep(-0.004, 0.004, dMR)) * curtainR;
 
-          float farEdge = mix(0.056, 0.027, smoothstep(0.18, 0.68, v));
-          float paneFL = smoothstep(0.002, 0.008, u) * (1.0 - smoothstep(farEdge - 0.006, farEdge + 0.002, u))
-                       * smoothstep(0.155, 0.168, v) * (1.0 - smoothstep(0.684, 0.698, v));
+          float farEdge = mix(0.048, 0.022, smoothstep(0.18, 0.68, v));
+          float paneFL = smoothstep(0.004, 0.010, u) * (1.0 - smoothstep(farEdge - 0.006, farEdge + 0.002, u))
+                       * smoothstep(0.165, 0.178, v) * (1.0 - smoothstep(0.674, 0.688, v));
           return clamp(max(max(paneML, paneMR), paneFL), 0.0, 1.0);
         }
         float livVelvetArchBay(float u, float v, float cx, float hw) {
           float rectMask = (1.0 - smoothstep(hw - 0.005, hw + 0.004, abs(u - cx)))
-                         * smoothstep(0.114, 0.126, v) * (1.0 - smoothstep(0.612, 0.625, v));
-          vec2 ad = vec2((u - cx) / hw, (v - 0.614) / 0.156);
-          float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.600, 0.618, v);
+                         * smoothstep(0.220, 0.232, v) * (1.0 - smoothstep(0.675, 0.688, v));
+          vec2 ad = vec2((u - cx) / hw, (v - 0.675) / 0.118);
+          float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.665, 0.682, v);
           return clamp(max(rectMask, archMask), 0.0, 1.0);
         }
         float livVelvetWindowMask(float u, float v) {
-          float curL = smoothstep(mix(0.240, 0.272, smoothstep(0.24, 0.68, v)), mix(0.248, 0.280, smoothstep(0.24, 0.68, v)), u);
-          float curR = 1.0 - smoothstep(mix(0.752, 0.722, smoothstep(0.24, 0.68, v)), mix(0.760, 0.730, smoothstep(0.24, 0.68, v)), u);
-          float bL = livVelvetArchBay(u, v, 0.314, 0.076) * curL;
-          float bM = livVelvetArchBay(u, v, 0.500, 0.080);
-          float bR = livVelvetArchBay(u, v, 0.686, 0.076) * curR;
-          return clamp(max(max(bL, bM), bR), 0.0, 1.0);
+          float curL = smoothstep(0.342, 0.352, u);
+          float curR = 1.0 - smoothstep(0.748, 0.758, u);
+          float bL = livVelvetArchBay(u, v, 0.432, 0.082) * curL;
+          float bR = livVelvetArchBay(u, v, 0.668, 0.082) * curR;
+          return clamp(max(bL, bR), 0.0, 1.0);
         }
 
         void main() {
           vec4 tex = texture2D(uAtlas, vUv);
           float alpha = tex.a * vAlphaMul;
           bool isConservLanternWick = abs(uMode - 3.0) < 0.4 && vKind > 22.5 && vKind < 23.5;
-          if (!isConservLanternWick && alpha < 0.015) discard;
+          bool isVelvetCandleWick = abs(uMode - 5.0) < 0.4 && vKind > 41.5;
+          bool isProceduralSteamOrMote = (vKind > 13.5 && vKind < 14.5) || (vKind > 33.5 && vKind < 35.5);
+          if (!isConservLanternWick && !isVelvetCandleWick && !isProceduralSteamOrMote && alpha < 0.015) discard;
           vec3 col = tex.rgb * vTint;
 
-          if (abs(uMode - 1.0) < 0.4) {
+          if (vKind > 33.5 && vKind < 34.5) {
+            // Universal curling backlit mug/tea steam ribbon (Pullman tea glass & Kitchen coffee mug!)
+            float ribbonX = 1.0 - smoothstep(0.08, 0.48, abs(vLocal.x - 0.5 - sin(vLocal.y * 5.6 - uTime * 2.1) * 0.12));
+            float ribbonY = smoothstep(0.0, 0.22, vLocal.y) * (1.0 - smoothstep(0.66, 1.0, vLocal.y));
+            float wispNoise = 0.55 + 0.45 * sin(vLocal.y * 11.0 - uTime * 3.1 + vLocal.x * 6.0);
+            alpha = clamp(ribbonX * ribbonY * wispNoise * vAlphaMul * 0.66, 0.0, 0.52);
+            if (alpha < 0.012) discard;
+            vec3 steamBase = abs(uMode - 1.0) < 0.4 ? vec3(0.95, 0.97, 0.99) : vec3(0.86, 0.78, 0.66);
+            vec3 steamTip = abs(uMode - 1.0) < 0.4 ? vec3(1.04, 1.04, 1.02) : vec3(1.05, 0.95, 0.80);
+            col = mix(steamBase, steamTip, ribbonX) * vTint;
+          } else if (vKind > 34.5 && vKind < 35.5) {
+            // Pure procedural floating atmospheric dust motes tuned per venue (Pullman/Velvet/Conservatory warm 3000K lamp vs Kitchen crisp sunlit beam!)
+            float rd = length(vLocal - vec2(0.5));
+            float moteDot = 1.0 - smoothstep(0.06, 0.48, rd);
+            float moteCore = 1.0 - smoothstep(0.0, 0.22, rd);
+            alpha = clamp((moteDot * moteDot * 0.70 + moteCore * 0.34) * vAlphaMul, 0.0, 0.82);
+            if (alpha < 0.015) discard;
+            vec3 moteOuter = abs(uMode - 1.0) < 0.4 ? vec3(0.96, 0.98, 1.02) : vec3(1.35, 0.86, 0.34);
+            vec3 moteInner = abs(uMode - 1.0) < 0.4 ? vec3(1.45, 1.44, 1.38) : vec3(2.15, 1.85, 1.25);
+            col = mix(moteOuter, moteInner, moteCore) * vTint;
+          } else if (abs(uMode - 1.0) < 0.4) {
             if (vKind > 0.5 && vKind < 1.5) {
-              // Remap copper-kettle steam sprite toward bright sunlit backlit ivory-cream steam (never dark gray smoke!)
-              float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-              col = mix(vec3(0.95, 0.91, 0.83), vec3(1.0, 0.98, 0.92), clamp(luma, 0.0, 1.0));
+              // Strictly luminous backlit white morning vapor (never grey-brown chimney soot against cream beadboard!)
+              col = vec3(0.98, 0.96, 0.92);
+              alpha = clamp(alpha * 0.72, 0.0, 0.56);
             } else if (vKind > 1.5 && vKind < 2.5) {
               // Lift backlit sunlit dandelion seed filaments warmly
               col = mix(col, vec3(1.0, 0.96, 0.84), 0.38);
             }
           } else if (abs(uMode - 2.0) < 0.4) {
-            // Strict Aquarium 3-glass-bay architectural occlusion mask:
-            // Fish, Manta, Jellyfish & Kelp swim seamlessly BEHIND the solid Art-Deco verdigris-bronze columns!
-            float paneU = 0.5 + vWorldPos.x / 4.84;
-            float paneV = (vWorldPos.y - (-1.20)) / 1.88;
-            float bayL = smoothstep(0.072, 0.084, paneU) * (1.0 - smoothstep(0.330, 0.342, paneU));
-            float bayM = smoothstep(0.368, 0.380, paneU) * (1.0 - smoothstep(0.620, 0.632, paneU));
-            float bayR = smoothstep(0.656, 0.668, paneU) * (1.0 - smoothstep(0.916, 0.928, paneU));
-            float vertBay = smoothstep(0.075, 0.095, paneV) * (1.0 - smoothstep(0.755, 0.805, paneV));
-            float glassMask = clamp(bayL + bayM + bayR, 0.0, 1.0) * vertBay;
-            alpha *= glassMask;
-            if (alpha < 0.015) discard;
+            // Strict camera-ray-projected Aquarium 3-curved-arch glass bay occlusion mask:
+            // Fish, Manta, Jellyfish & Kelp swim seamlessly BEHIND solid Art-Deco verdigris-bronze columns & curved upper arches from EVERY camera angle!
+            vec3 pPanoAq = livProjectToPanorama(vWorldPos);
+            float paneU = livSoftKneeU(pPanoAq.x, 0.995);
+            float paneV = (pPanoAq.y - (-1.20)) / 1.88;
+            float noAqFlank = 1.0 - smoothstep(2.26, 2.38, abs(pPanoAq.x));
 
-            // Gentle underwater deep-teal depth integration + subtle dancing caustic highlights across swimming creatures!
-            float causticHit = pow(0.5 + 0.5 * sin(paneU * 26.0 - paneV * 8.0 + uTime * 1.45), 3.0);
-            vec3 waterFog = vec3(0.04, 0.22, 0.31);
-            float fogAmt = vKind > 12.5 ? 0.16 : (vKind > 11.5 ? 0.12 : 0.18);
-            col = mix(col, waterFog, fogAmt);
-            col += vec3(0.14, 0.42, 0.48) * causticHit * 0.24;
+            float baySpanL = clamp((paneU - 0.078) / 0.256, 0.0, 1.0);
+            float vTopL = mix(0.830, 0.770, baySpanL);
+            float cutL = clamp((paneV - (vTopL - 0.068)) / 0.068, 0.0, 1.0);
+            float inL = 0.036 * (1.0 - sqrt(max(0.0, 1.0 - cutL * cutL)));
+            float bayL = smoothstep(0.076 + inL, 0.088 + inL, paneU) * (1.0 - smoothstep(0.326 - inL, 0.338 - inL, paneU))
+                       * (1.0 - smoothstep(vTopL - 0.014, vTopL + 0.004, paneV));
+
+            float vTopM = 0.768;
+            float cutM = clamp((paneV - (vTopM - 0.068)) / 0.068, 0.0, 1.0);
+            float inM = 0.034 * (1.0 - sqrt(max(0.0, 1.0 - cutM * cutM)));
+            float bayM = smoothstep(0.372 + inM, 0.384 + inM, paneU) * (1.0 - smoothstep(0.614 - inM, 0.626 - inM, paneU))
+                       * (1.0 - smoothstep(vTopM - 0.014, vTopM + 0.004, paneV));
+
+            float baySpanR = clamp((paneU - 0.664) / 0.254, 0.0, 1.0);
+            float vTopR = mix(0.770, 0.830, baySpanR);
+            float cutR = clamp((paneV - (vTopR - 0.068)) / 0.068, 0.0, 1.0);
+            float inR = 0.036 * (1.0 - sqrt(max(0.0, 1.0 - cutR * cutR)));
+            float bayR = smoothstep(0.660 + inR, 0.672 + inR, paneU) * (1.0 - smoothstep(0.910 - inR, 0.922 - inR, paneU))
+                       * (1.0 - smoothstep(vTopR - 0.014, vTopR + 0.004, paneV));
+
+            float glassMask = clamp(bayL + bayM + bayR, 0.0, 1.0) * smoothstep(0.072, 0.095, paneV) * noAqFlank;
+            if (vKind > 13.5 && vKind < 14.5) {
+              // Pure procedural translucent pelagic micro-bubble / sunlit plankton speck strictly behind verdigris tank mullions!
+              float rd = length(vLocal - vec2(0.5));
+              float rimB = smoothstep(0.18, 0.36, rd) * (1.0 - smoothstep(0.36, 0.49, rd));
+              float coreB = 1.0 - smoothstep(0.0, 0.24, rd);
+              alpha = clamp((rimB * 0.72 + coreB * 0.42) * vAlphaMul * glassMask, 0.0, 0.78);
+              if (alpha < 0.015) discard;
+              col = mix(vec3(0.42, 0.92, 1.05), vec3(1.25, 1.42, 1.48), coreB) * vTint;
+            } else {
+              alpha *= glassMask;
+              if (alpha < 0.015) discard;
+
+              // Gentle underwater deep-teal depth integration + subtle dancing caustic highlights across swimming creatures!
+              float causticHit = pow(0.5 + 0.5 * sin(paneU * 26.0 - paneV * 8.0 + uTime * 1.45), 3.0);
+              vec3 waterFog = vec3(0.04, 0.22, 0.31);
+              float fogAmt = vKind > 12.5 ? 0.16 : (vKind > 11.5 ? 0.12 : 0.18);
+              col = mix(col, waterFog, fogAmt);
+              col += vec3(0.14, 0.42, 0.48) * causticHit * 0.24;
+            }
           } else if (abs(uMode - 3.0) < 0.4) {
             // SUNLIT GLASS CONSERVATORY:
             if (vKind > 19.5 && vKind < 20.5) {
@@ -2043,48 +2257,61 @@ export class IndoorLivingWorld {
               // Vivid glowing fire core popping crisply against the deep charcoal brick fireback!
               float flkL = (0.92 + 0.26 * sin(uTime * 11.5 + paneV * 10.0)) * uMoodA.x;
               col = mix(col * vec3(1.42, 1.06, 0.62), vec3(1.0, 0.80, 0.28), 0.28) * flkL;
+            } else if (vKind > 20.5 && vKind < 21.5) {
+              // Softly feather the right-anchored stem boundary (vLocal.x -> 1.0) so clipped fern edge never reads as a hard line
+              alpha *= 1.0 - smoothstep(0.86, 1.0, vLocal.x);
+              if (alpha < 0.015) discard;
             } else if (vKind > 22.5 && vKind < 23.5) {
-              // Tabletop hurricane lantern wick flame: vivid luminous candle teardrop core + glowing warm amber aura cleanly readable through crystal glass!
-              float tipSw = sin(uTime * 10.2 + vLocal.y * 5.0) * 0.07 * vLocal.y;
-              vec2 fc = vec2(0.5 + tipSw, 0.34);
-              float taper = mix(0.24, 0.06, clamp((vLocal.y - 0.18) / 0.72, 0.0, 1.0));
-              vec2 fd = vec2((vLocal.x - fc.x) / max(0.04, taper), (vLocal.y - fc.y) / 0.38);
-              float teardrop = 1.0 - smoothstep(0.22, 1.05, length(fd));
-              float hotCore = 1.0 - smoothstep(0.0, 0.56, length((vLocal - vec2(fc.x, 0.28)) * vec2(3.8, 2.2)));
-              float warmAura = pow(max(0.0, 1.0 - length((vLocal - vec2(0.5, 0.42)) * vec2(1.9, 1.5))), 2.1);
-              float texFire = tex.a * 0.42;
-              alpha = clamp((teardrop * 0.96 + warmAura * 0.44 + texFire * 0.35) * vAlphaMul, 0.0, 1.0);
+              // Tabletop hurricane lantern wick flame (Pass I fix!): unmistakable HDR luminous golden-amber teardrop flame + warm chimney aura!
+              float tipSw = sin(uTime * 10.2 + vLocal.y * 5.0) * 0.065 * vLocal.y;
+              vec2 fc = vec2(0.5 + tipSw, 0.42);
+              float taper = mix(0.32, 0.082, clamp((vLocal.y - 0.14) / 0.70, 0.0, 1.0));
+              vec2 fd = vec2((vLocal.x - fc.x) / max(0.04, taper), (vLocal.y - fc.y) / 0.40);
+              float teardrop = 1.0 - smoothstep(0.18, 1.02, length(fd));
+              float hotCore = 1.0 - smoothstep(0.0, 0.58, length((vLocal - vec2(fc.x, 0.34)) * vec2(3.1, 2.0)));
+              float warmAura = pow(max(0.0, 1.0 - length((vLocal - vec2(0.5, 0.44)) * vec2(1.55, 1.38))), 1.75);
+              float wickStem = (1.0 - smoothstep(0.025, 0.055, abs(vLocal.x - 0.5)))
+                             * smoothstep(0.01, 0.04, vLocal.y)
+                             * (1.0 - smoothstep(0.12, 0.17, vLocal.y));
+              alpha = clamp((teardrop * 0.99 + warmAura * 0.64 + wickStem * 0.92) * vAlphaMul, 0.0, 1.0);
               if (alpha < 0.02) discard;
-              col = mix(vec3(1.35, 0.64, 0.14), vec3(1.95, 1.48, 0.72), clamp(teardrop * 0.85, 0.0, 1.0));
-              col = mix(col, vec3(2.30, 2.15, 1.65), hotCore * 0.88);
+              col = mix(vec3(1.95, 0.78, 0.14), vec3(2.85, 1.82, 0.52), clamp(teardrop * 0.90, 0.0, 1.0));
+              col = mix(col, vec3(3.45, 3.05, 2.25), hotCore * 0.94);
+              col = mix(col, vec3(0.09, 0.06, 0.04), wickStem * (1.0 - hotCore * 0.85));
             }
           } else if (abs(uMode - 4.0) < 0.4) {
             // RAINY ORIENT EXPRESS PULLMAN:
-            // Camera-ray-projected panoramic window occlusion mask — pine ridges, village bokeh, signal lights & steam stay 100% BEHIND mahogany mullions & emerald curtains from every angle!
+            // ONLY subtle moonlit silver locomotive steam/mist wisps strictly behind window mullions (ZERO polka dots, lanterns, or pine stickers!)
             vec3 pPano = livProjectToPanorama(vWorldPos);
             float paneU = livSoftKneeU(pPano.x, 0.952);
             float paneV = (pPano.y - (-1.24)) / 2.20;
             float noFlank = 1.0 - smoothstep(2.24, 2.34, abs(pPano.x));
             float glassMask = livPullmanWindowMask(paneU, paneV) * noFlank;
-            alpha *= glassMask;
-            if (alpha < 0.015) discard;
 
-            if (vKind > 29.5 && vKind < 30.5) {
-              // Deep midnight-alpine indigo atmospheric blend on scrolling misty pine ridges
-              float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-              col = mix(vec3(0.035, 0.075, 0.145), vec3(0.14, 0.23, 0.36), clamp(luma, 0.0, 1.0));
-              alpha *= 0.82;
-            } else if (vKind > 31.5 && vKind < 32.5) {
-              // Fast motion-streaked amber trackside railway signal glow (softens literal lantern cages into authentic passing rainy-night track lights!)
-              float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-              float radialSoft = 1.0 - smoothstep(0.15, 0.50, length((vLocal - 0.5) * vec2(1.0, 1.35)));
-              col = mix(vec3(1.10, 0.58, 0.16), vec3(1.55, 1.18, 0.62), smoothstep(0.30, 0.88, luma));
-              alpha *= radialSoft * 0.72;
+            if (vKind > 32.5 && vKind < 33.5) {
+              float edgeSoft = 1.0 - smoothstep(0.24, 0.48, length((vLocal - 0.5) * vec2(1.0, 1.15)));
+              alpha *= glassMask * edgeSoft * 0.42;
               if (alpha < 0.015) discard;
-            } else if (vKind > 32.5 && vKind < 33.5) {
-              // Moonlit silver-blue locomotive steam plume
               float luma = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
-              col = mix(vec3(0.26, 0.38, 0.54), vec3(0.76, 0.86, 0.98), clamp(luma, 0.0, 1.0));
+              col = mix(vec3(0.26, 0.38, 0.54), vec3(0.72, 0.82, 0.96), clamp(luma, 0.0, 1.0));
+            } else if (vKind > 33.5 && vKind < 34.5) {
+              // Soft feathered curling Russian tea steam ribbon rising off the left corner glass (warm lamp-kissed wisps!)
+              float ribbonX = 1.0 - smoothstep(0.08, 0.48, abs(vLocal.x - 0.5 - sin(vLocal.y * 5.6 - uTime * 2.1) * 0.12));
+              float ribbonY = smoothstep(0.0, 0.22, vLocal.y) * (1.0 - smoothstep(0.66, 1.0, vLocal.y));
+              float wispNoise = 0.55 + 0.45 * sin(vLocal.y * 11.0 - uTime * 3.1 + vLocal.x * 6.0);
+              alpha = clamp(ribbonX * ribbonY * wispNoise * vAlphaMul * 0.66, 0.0, 0.52);
+              if (alpha < 0.012) discard;
+              col = mix(vec3(0.86, 0.78, 0.66), vec3(1.05, 0.95, 0.80), ribbonX) * vTint;
+            } else if (vKind > 34.5 && vKind < 35.5) {
+              // Pure procedural warm 3000K golden floating air mote inside the Pullman brass silk lamp light cone!
+              float rd = length(vLocal - vec2(0.5));
+              float moteDot = 1.0 - smoothstep(0.06, 0.48, rd);
+              float moteCore = 1.0 - smoothstep(0.0, 0.22, rd);
+              alpha = clamp((moteDot * moteDot * 0.72 + moteCore * 0.35) * vAlphaMul, 0.0, 0.85);
+              if (alpha < 0.015) discard;
+              col = mix(vec3(1.35, 0.86, 0.34), vec3(2.15, 1.85, 1.25), moteCore) * vTint;
+            } else {
+              discard;
             }
           } else if (abs(uMode - 5.0) < 0.4) {
             // MIDNIGHT JAZZ & VELVET PARLOR:
@@ -2105,8 +2332,18 @@ export class IndoorLivingWorld {
               alpha *= smoothstep(0.18, 0.65, luma) * 0.72;
               if (alpha < 0.015) discard;
             } else if (vKind > 41.5) {
-              // Tabletop crystal votive candle flame: luminous golden-amber teardrop core
-              col = mix(col * vec3(1.55, 1.12, 0.58), vec3(1.0, 0.88, 0.46), 0.38);
+              // Tabletop crystal votive candle flame: pure procedural luminous golden-amber teardrop core (zero muddy grey-brown sprite halo!)
+              float tipSw = sin(uTime * 9.8 + vLocal.y * 5.2) * 0.07 * vLocal.y;
+              vec2 fc = vec2(0.5 + tipSw, 0.34);
+              float taper = mix(0.24, 0.055, clamp((vLocal.y - 0.16) / 0.72, 0.0, 1.0));
+              vec2 fd = vec2((vLocal.x - fc.x) / max(0.04, taper), (vLocal.y - fc.y) / 0.38);
+              float teardrop = 1.0 - smoothstep(0.20, 1.04, length(fd));
+              float hotCore = 1.0 - smoothstep(0.0, 0.54, length((vLocal - vec2(fc.x, 0.28)) * vec2(3.8, 2.2)));
+              float warmAura = pow(max(0.0, 1.0 - length((vLocal - vec2(0.5, 0.40)) * vec2(1.95, 1.55))), 2.2);
+              alpha = clamp((teardrop * 0.96 + warmAura * 0.42) * vAlphaMul, 0.0, 1.0);
+              if (alpha < 0.02) discard;
+              col = mix(vec3(1.38, 0.68, 0.16), vec3(1.98, 1.52, 0.76), clamp(teardrop * 0.86, 0.0, 1.0));
+              col = mix(col, vec3(2.35, 2.18, 1.70), hotCore * 0.88);
             }
           }
 
@@ -2129,6 +2366,8 @@ export class IndoorLivingWorld {
   private disposeActiveTextures(): void {
     this.vistaTexUniform.value = this.vistaFallbackTex;
     this.atlasTexUniform.value = this.atlasFallbackTex;
+    this.pullmanAlpineTexUniform.value = this.vistaFallbackTex;
+    this.pullmanAlpineReadyUniform.value = 0.0;
     if (this.activeVistaTex) {
       this.activeVistaTex.dispose();
       this.activeVistaTex = null;
@@ -2137,6 +2376,10 @@ export class IndoorLivingWorld {
       this.activeAtlasTex.dispose();
       this.activeAtlasTex = null;
     }
+    if (this.activePullmanAlpineTex) {
+      this.activePullmanAlpineTex.dispose();
+      this.activePullmanAlpineTex = null;
+    }
   }
 
   private hydrateImageOfflineSafe(url: string): Promise<HTMLImageElement | null> {
@@ -2144,7 +2387,7 @@ export class IndoorLivingWorld {
     if (cached && cached.complete && cached.naturalWidth > 0) {
       return Promise.resolve(cached);
     }
-    return loadOfflineSafeHtmlImage(url).then((img) => {
+    return loadOfflineSafeHtmlImage(withAssetVersion(url)).then((img) => {
       if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
         this.imageCache.set(url, img);
         return img;
@@ -2201,13 +2444,13 @@ export class IndoorLivingWorld {
     const cachedVistaImg = this.imageCache.get(cfg.vistaUrl);
     const cachedAtlasImg = this.imageCache.get(cfg.atlasUrl);
     if (cachedVistaImg && cachedVistaImg.complete && cachedVistaImg.naturalWidth > 0) {
-      const tex = buildTextureFromImage(cachedVistaImg, this.maxAnisotropy, 1024);
+      const tex = buildTextureFromImage(cachedVistaImg, this.maxAnisotropy);
       this.activeVistaTex = tex;
       this.vistaTexUniform.value = tex;
     } else {
       void this.hydrateImageOfflineSafe(cfg.vistaUrl).then((img) => {
         if (!img || this.disposed || this.loadSeq !== seq || this.activeWorldId !== worldId) return;
-        const tex = buildTextureFromImage(img, this.maxAnisotropy, 1024);
+        const tex = buildTextureFromImage(img, this.maxAnisotropy);
         if (this.activeVistaTex) this.activeVistaTex.dispose();
         this.activeVistaTex = tex;
         this.vistaTexUniform.value = tex;
@@ -2215,17 +2458,37 @@ export class IndoorLivingWorld {
     }
 
     if (cachedAtlasImg && cachedAtlasImg.complete && cachedAtlasImg.naturalWidth > 0) {
-      const tex = buildTextureFromImage(cachedAtlasImg, this.maxAnisotropy, 1024);
+      const tex = buildTextureFromImage(cachedAtlasImg, this.maxAnisotropy);
       this.activeAtlasTex = tex;
       this.atlasTexUniform.value = tex;
     } else {
       void this.hydrateImageOfflineSafe(cfg.atlasUrl).then((img) => {
         if (!img || this.disposed || this.loadSeq !== seq || this.activeWorldId !== worldId) return;
-        const tex = buildTextureFromImage(img, this.maxAnisotropy, 1024);
+        const tex = buildTextureFromImage(img, this.maxAnisotropy);
         if (this.activeAtlasTex) this.activeAtlasTex.dispose();
         this.activeAtlasTex = tex;
         this.atlasTexUniform.value = tex;
       });
+    }
+
+    if (cfg.alpineParallaxUrl) {
+      const alpineUrl = cfg.alpineParallaxUrl;
+      const cachedAlpineImg = this.imageCache.get(alpineUrl);
+      if (cachedAlpineImg && cachedAlpineImg.complete && cachedAlpineImg.naturalWidth > 0) {
+        const tex = buildTextureFromImage(cachedAlpineImg, this.maxAnisotropy, undefined, true);
+        this.activePullmanAlpineTex = tex;
+        this.pullmanAlpineTexUniform.value = tex;
+        this.pullmanAlpineReadyUniform.value = 1.0;
+      } else {
+        void this.hydrateImageOfflineSafe(alpineUrl).then((img) => {
+          if (!img || this.disposed || this.loadSeq !== seq || this.activeWorldId !== worldId) return;
+          const tex = buildTextureFromImage(img, this.maxAnisotropy, undefined, true);
+          if (this.activePullmanAlpineTex) this.activePullmanAlpineTex.dispose();
+          this.activePullmanAlpineTex = tex;
+          this.pullmanAlpineTexUniform.value = tex;
+          this.pullmanAlpineReadyUniform.value = 1.0;
+        });
+      }
     }
 
     return true;
@@ -2320,6 +2583,10 @@ export class IndoorLivingWorld {
       this.mantaPosUniform.value.set(mantaX, mantaY, mantaZ);
       this.mantaFacingUniform.value = mantaVx >= 0 ? 1.0 : -1.0;
     }
+  }
+
+  public setLensBlur(amount01: number): void {
+    this.lensBlurUniform.value = THREE.MathUtils.clamp(amount01, 0, 1);
   }
 
   public getAnimatedUniformTime(): number {

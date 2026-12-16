@@ -1,5 +1,5 @@
 import type { Card, GameId, MascotId, SeatCompass6Max, Suit, WorldId } from '../core/types';
-import type { CardFlightEndpoint } from '../games/adapter';
+import type { BystanderWatchTarget, CardFlightEndpoint } from '../games/adapter';
 
 /** Locked Mobile-First Touch & Broadcast Ergonomics Constants (Canonical across Graphics, Gameplay & Presentation Pods). */
 export const TABLE_CAM_HOLD_THRESHOLD_MS = 220;
@@ -39,6 +39,11 @@ export const DIRECTOR_SHOT_PRESETS = [
   'macro_felt',
   'cold_open',
   'whip_pan_chain',
+  'rail_left',
+  'rail_right',
+  'table_showcase_overhead',
+  'cross_table_cam',
+  'classic_seated',
 ] as const;
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
@@ -64,6 +69,8 @@ export type DirectorActionKey =
   | 'win_cheer';
 
 export type DirectorGazeTarget = 'player' | 'hand' | 'table' | 'pot';
+
+export type RivalThinkingPhase = 'idle' | 'scanning_hand' | 'considering_card' | 'committing';
 
 export type PokerSeatKey =
   | SeatCompass6Max
@@ -213,6 +220,19 @@ export interface XRayTableSnapshot {
   meldsBySeat?: Record<string, Card[][]>;
   deadwoodBySeat?: Record<string, Card[]>;
   layoffCardIds?: string[];
+  humanCount?: number;
+  rivalCount?: number;
+  stackCountsBySeat?: Record<string, number>;
+  warClash?: {
+    humanCard?: Card | null;
+    cpuCard?: Card | null;
+    winnerId?: string | null;
+    wasWar?: boolean;
+    warDepth?: number;
+    burnedCards?: Card[];
+    potSize?: number;
+    roundNumber?: number;
+  } | null;
 }
 
 export interface LobbySpatialAnchor {
@@ -295,6 +315,19 @@ export interface DirectorVisualApi {
   setFourColorSuits?(enabled: boolean): void;
   setHandVisible?(visible: boolean): void;
   setXRayTableSnapshot?(snapshot: XRayTableSnapshot | null): void;
+  // --- Living AI Presence, WSOP Poker-TV Steadicam & Direct Thumb-Drag Camera APIs ---
+  setRivalThinkingState?(
+    seatOrId: string,
+    phase: RivalThinkingPhase,
+    opts?: { falsePull?: boolean; candidateSlot?: number },
+  ): boolean;
+  /** Convenience alias consumed by ClassicsApp (`src/main.ts`) */
+  setRivalThinkingPhase?(seatOrId: string, phase: RivalThinkingPhase): boolean;
+  setBystanderWatchTarget?(target: BystanderWatchTarget | null): void;
+  triggerPlayerLaydownFollow?(durationMs?: number): void;
+  applyThumbCameraDrag?(dxPx: number, dyPx: number): void;
+  releaseThumbCameraDrag?(velXPxPerSec?: number, velYPxPerSec?: number): void;
+  setSteadicamEnabled?(enabled: boolean): void;
 }
 
 declare global {
@@ -340,7 +373,7 @@ export function clampAtmosphereMood(
 const PRESET_DEFAULTS: Readonly<
   Record<
     DirectorShotPreset,
-    { yaw: number; pitch: number; zoom: number; blendMs: number }
+    { yaw: number; pitch: number; zoom: number; blendMs: number; fov?: number }
   >
 > = {
   establishing: { yaw: 0.0, pitch: 0.04, zoom: 1.14, blendMs: 650 },
@@ -348,13 +381,18 @@ const PRESET_DEFAULTS: Readonly<
   close_up_rival: { yaw: 0.0, pitch: -0.09, zoom: 0.72, blendMs: 380 },
   showdown_overhead: { yaw: 0.0, pitch: 0.16, zoom: 1.06, blendMs: 420 },
   table_focus: { yaw: 0.0, pitch: 0.14, zoom: 0.84, blendMs: 380 },
-  dramatic_low: { yaw: 0.08, pitch: -0.15, zoom: 0.82, blendMs: 460 },
+  dramatic_low: { yaw: 0.08, pitch: -0.15, zoom: 0.82, blendMs: 460, fov: 39 },
   orbit: { yaw: 0.26, pitch: 0.02, zoom: 1.04, blendMs: 620 },
   eyes_over_cards: { yaw: 0.0, pitch: -0.04, zoom: 0.72, blendMs: 320 },
   table_cam: { yaw: 0.0, pitch: 0.34, zoom: 1.0, blendMs: 240 },
   macro_felt: { yaw: 0.0, pitch: -0.18, zoom: 0.70, blendMs: 300 },
   cold_open: { yaw: 0.0, pitch: 0.06, zoom: 1.12, blendMs: 420 },
   whip_pan_chain: { yaw: 0.19, pitch: -0.04, zoom: 0.82, blendMs: 180 },
+  rail_left: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
+  rail_right: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
+  table_showcase_overhead: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
+  cross_table_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
+  classic_seated: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 360 },
 };
 
 export function normalizeDirectorShotRequest(req: DirectorShotRequest): NormalizedDirectorShot {
@@ -373,7 +411,7 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
     fov:
       typeof req.fov === 'number' && Number.isFinite(req.fov)
         ? Math.max(26, Math.min(72, req.fov))
-        : null,
+        : def.fov ?? null,
     blendMs: Math.round(clampFinite(req.blendMs, def.blendMs, 0, 3000)),
     holdMs: Math.round(clampFinite(req.holdMs, 0, 0, 15000)),
   };

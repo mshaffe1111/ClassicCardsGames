@@ -243,20 +243,24 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
 
     expect(gin.cycleHandSort()).toBe('melds');
 
-    // Hearts starts in 'suit', supports 'rank' and 'melds'
+    // Hearts starts in 'suit', restricts available sort modes strictly to 'suit' and 'rank' (no 'melds'!),
+    // and safely clamps any saved 'melds' preference back to 'suit'
     const hrt = new MultiGameController(
       baseConfig({ gameId: 'hearts', playerCount: 4, seed: 8888 }),
       'You',
     );
     expect(hrt.getHandSortMode()).toBe('suit');
-    hrt.setHandSortMode('rank');
+    expect(hrt.getAvailableHandSortModes()).toEqual(['suit', 'rank']);
+    expect(hrt.getVisualState().availableHandSortModes).toEqual(['suit', 'rank']);
+    expect(hrt.cycleHandSort()).toBe('rank');
     const hrtRank = hrt.getVisualState().humanHand;
     for (let i = 1; i < hrtRank.length; i += 1) {
       expect(hrtRank[i].card.rank).toBeGreaterThanOrEqual(hrtRank[i - 1].card.rank);
     }
-    hrt.setHandSortMode('melds');
-    const hrtMelds = hrt.getVisualState().humanHand;
-    expect(hrtMelds).toHaveLength(13);
+    expect(hrt.cycleHandSort()).toBe('suit');
+    expect(hrt.setHandSortMode('melds')).toBe('suit');
+    const hrtClamped = hrt.getVisualState().humanHand;
+    expect(hrtClamped).toHaveLength(13);
 
     // Go Fish 'melds' puts multi-card pairs/trios ahead of singletons
     const gf = new MultiGameController(
@@ -478,27 +482,36 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     expect(warTieCtrl).not.toBeNull();
     const stage0 = warTieCtrl!.getWarTieStage()!;
     expect(stage0.stage).toBe('tie_clash');
-    expect(stage0.beats.length).toBeGreaterThanOrEqual(4);
-    expect(stage0.beats.some((b) => b.revealDelayMs > 0)).toBe(true);
+    expect(stage0.interactiveStepByStep).toBe(true);
+    expect(stage0.beats.length).toBe(2);
+    expect(stage0.warStakesLaidCount).toBe(0);
+    expect(stage0.warRequiredBurnCount).toBeGreaterThanOrEqual(1);
 
-    // Step through 1... -> 2... -> 3 — FLIP! -> awaiting_champion
-    const s1 = warTieCtrl!.advanceWarTieStage()!;
-    expect(s1.stage).toBe('burn_1');
-    expect(s1.chantLabel).toContain('1');
-    if (stage0.totalBurnPairs >= 2) {
-      const s2 = warTieCtrl!.advanceWarTieStage()!;
-      expect(s2.stage).toBe('burn_2');
+    // Step interactively through burn 1 -> burn 2 -> burn 3 (which lands directly in awaiting_champion!)
+    const reqBurns = stage0.warRequiredBurnCount ?? stage0.totalBurnPairs;
+    for (let step = 1; step <= reqBurns; step += 1) {
+      const sNext = warTieCtrl!.advanceWarTieStage()!;
+      if (step < reqBurns) {
+        expect(sNext.stage).toBe(step === 1 ? 'burn_1' : 'burn_2');
+        expect(sNext.chantLabel).toContain(String(step));
+      } else {
+        expect(sNext.stage).toBe('awaiting_champion');
+      }
+      expect(sNext.beats.length).toBeGreaterThanOrEqual(2 + step * 2);
     }
-    if (stage0.totalBurnPairs >= 3) {
-      const s3 = warTieCtrl!.advanceWarTieStage()!;
-      expect(s3.stage).toBe('burn_3');
-    }
-    const sReady = warTieCtrl!.advanceWarTieStage()!;
+    const sReady = warTieCtrl!.getWarTieStage()!;
     expect(sReady.stage).toBe('awaiting_champion');
 
-    // Flip decisive War Champion (if it doesn't double-tie, it enters 'war_resolved' with conquered pot!)
+    // Flip decisive War Champion (if it double-ties, complete interactive burns until resolved!)
     let resolveStep = warTieCtrl!.handlePrimaryCoinClick();
-    while (resolveStep?.warTieStage?.stage === 'tie_clash' && !warTieCtrl!.isRoundOrMatchOver()) {
+    let dblGuard = 0;
+    while (
+      (resolveStep?.warTieStage?.stage === 'tie_clash' ||
+        warTieCtrl!.getVisualState().warVisualState?.awaitingBurnLay) &&
+      !warTieCtrl!.isRoundOrMatchOver() &&
+      dblGuard < 20
+    ) {
+      dblGuard += 1;
       resolveStep = warTieCtrl!.handlePrimaryCoinClick();
     }
     if (resolveStep?.warTieStage) {
@@ -638,7 +651,8 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     expect(vis0.centerCards).toHaveLength(2);
     expect(vis0.centerCards.every((c) => c.faceUp)).toBe(true);
     expect(vis0.centerCards.some((c) => c.isClickable && c.clickActionId === 'war_flip')).toBe(true);
-    expect(vis0.warTieStage?.cardIds.length).toBe(8);
+    expect(vis0.warTieStage?.cardIds.length).toBe(2);
+    expect(vis0.warTieStage?.interactiveStepByStep).toBe(true);
 
     // Beat 1 ('burn_1') -> 4 cards (2 tied + 2 face-down burn pair #1)
     warTieCtrl!.advanceWarTieStage();
@@ -648,9 +662,10 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     warTieCtrl!.advanceWarTieStage();
     expect(warTieCtrl!.getVisualState().centerCards).toHaveLength(6);
 
-    // Beat 3 ('burn_3') -> all 8 cards staked on the duel mat!
+    // Beat 3 ('awaiting_champion') -> all 8 cards staked on the duel mat!
     warTieCtrl!.advanceWarTieStage();
     expect(warTieCtrl!.getVisualState().centerCards).toHaveLength(8);
+    expect(warTieCtrl!.getVisualState().warTieStage?.cardIds.length).toBe(8);
 
     // 2) Double-War (warDepth=2, 16 cards in pot) + Champion Flip + Undo restores awaiting_champion with totalBurnPairs === 3 (never 6!)
     const dblCtrl = new MultiGameController(

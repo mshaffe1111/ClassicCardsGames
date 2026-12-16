@@ -14,7 +14,7 @@ import {
   physicalShuffleDeck,
 } from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
-import { getPersonalityProfile } from '../personalities';
+import { getMascotPronouns, getPersonalityProfile } from '../personalities';
 
 export type GinRummyMode = 'standard' | 'oklahoma';
 
@@ -831,7 +831,7 @@ function dealGinHand(
   const okNote = config.straightGinOnly
     ? ` • Straight Gin Only (0 DW)${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
     : config.mode === 'oklahoma'
-      ? ` • Oklahoma Knock ≤ ${knockLimit}${knockLimit === 0 ? ' (GIN ONLY!)' : ''}${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
+      ? `${knockLimit === 0 ? ' • Oklahoma GIN ONLY (0 DW)' : ` • Oklahoma Knock ≤ ${knockLimit}`}${scoreMultiplier === 2 ? ' • 2× SPADES!' : ''}`
       : ' • Knock ≤ 10';
 
   return {
@@ -1342,7 +1342,10 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
         return { type: 'DRAW_DISCARD', actorId: view.myPlayerId };
       }
 
-      // Royalty hoarder blindspot (Glimmer / Beau on Club): occasionally snatches a face-card (J/Q/K) upcard that pairs hand early
+      // Royalty hoarder blindspot (Glimmer / Beau on Club): occasionally snatches a LIVE face-card (J/Q/K) upcard that pairs hand early
+      const buriedUpcardRankCount = rememberedDiscards.filter(
+        (d) => d.id !== view.topDiscard!.id && d.rank === view.topDiscard!.rank,
+      ).length;
       if (
         !isMaster &&
         profile &&
@@ -1350,6 +1353,7 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
         view.stockCount >= 16 &&
         view.topDiscard.rank >= 11 &&
         view.topDiscard.rank <= 13 &&
+        buriedUpcardRankCount < 2 &&
         view.myHand.some((c) => c.rank === view.topDiscard!.rank) &&
         rng.next() < 0.32
       ) {
@@ -1482,6 +1486,11 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
       // then tightens strictly toward raw deadwood minimization as the stock narrows!
       const connScale = view.stockCount >= 14 ? 1.65 : view.stockCount >= 8 ? 0.9 : 0.35;
       risk -= Math.round(countLiveDeadwoodConnections(sol.deadwood, masterBlockedIds) * connScale);
+    }
+
+    // Late-stock (<= 8 cards) heavy deadwood trim: shed unmelded 8-K deadwood cleanly before a Knock arrives!
+    if (view.stockCount <= 8 && unmeldedIds.has(c.id) && ginDeadwoodValue(c.rank) >= 8 && !oppHoldsRank) {
+      risk -= isMaster ? 10 : 7;
     }
 
     if (profile && !isMaster && unmeldedIds.has(c.id)) {
@@ -1761,11 +1770,17 @@ export function applyGinRummyAction(
           : actor.name === 'You'
             ? 'Your Discard'
             : `${actor.name} to Discard`;
-      next.detail = `Tap any card to discard${eval11.canKnock ? ', or tap the Brass KNOCK/GIN Token!' : '.'}`;
+      next.detail = eval11.canBigGin
+        ? '0 Deadwood — Tap Big Gin!'
+        : eval11.canGin
+          ? '0 Deadwood — Tap Gin!'
+          : eval11.canKnock
+            ? `${eval11.bestAfterDiscard.deadwoodPoints} Deadwood — Tap Knock, or discard a card.`
+            : 'Tap any card to discard.';
     } else {
       // Never leak hidden CPU deadwood or Knock/Gin eligibility in public headline/detail!
       next.headline = `${actor.name} to Discard`;
-      next.detail = `${actor.name} considers their hand...`;
+      next.detail = `${actor.name} evaluates ${getMascotPronouns(actor.mascotId).possessive} hand.`;
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9104) >>> 0);
     return next;
@@ -1793,12 +1808,16 @@ export function applyGinRummyAction(
     next.headline = `${conjugateSubject(actor.name, 'Pick Up', 'Picks Up')} ${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}`;
     if (actor.isHuman) {
       const eval11 = evaluateElevenCardKnockOptions(actor.hand, next.knockLimit, picked.id);
-      next.detail = eval11.canKnock
-        ? `Knock ready (${eval11.bestAfterDiscard.deadwoodPoints} deadwood)! Tap Brass Token or discard another card.`
-        : `Choose a different card to discard.`;
+      next.detail = eval11.canBigGin
+        ? '0 Deadwood — Tap Big Gin!'
+        : eval11.canGin
+          ? '0 Deadwood — Tap Gin!'
+          : eval11.canKnock
+            ? `${eval11.bestAfterDiscard.deadwoodPoints} Deadwood — Tap Knock, or discard another card.`
+            : 'Choose a different card to discard.';
     } else {
       // Never leak hidden CPU deadwood or Knock readiness in public detail!
-      next.detail = `${actor.name} considers their hand...`;
+      next.detail = `${actor.name} evaluates ${getMascotPronouns(actor.mascotId).possessive} hand.`;
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9105) >>> 0);
     return next;
@@ -1845,7 +1864,7 @@ export function applyGinRummyAction(
         defenderNetDeadwoodPts: 0,
       };
       next.headline = 'Two-Card Wall Reached — Hand Drawn';
-      next.detail = 'Only 2 stock cards remain; hand ends in a scoreless parlor draw.';
+      next.detail = 'Only 2 stock cards remain; hand ends in a scoreless wall draw.';
       next.history.push({
         seq: next.history.length + 1,
         actorId: actor.id,

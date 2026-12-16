@@ -32,6 +32,33 @@ export function getCurrentAppVersion(): string {
     : '2.0.0';
 }
 
+/**
+ * Proactively deletes any stale runtime asset caches (including legacy 60-day
+ * `classics-parlor-assets-v1` or older build-stamped `classics-parlor-assets-*` caches)
+ * on app boot while preserving 100% of `localStorage` saves and IndexedDB photos.
+ */
+export async function purgeStaleAssetCaches(
+  currentBuildId: string = getCurrentBuildId(),
+): Promise<string[]> {
+  if (typeof window === 'undefined' || !('caches' in window)) return [];
+  const activeCacheName = `classics-parlor-assets-${currentBuildId}`;
+  const purged: string[] = [];
+  try {
+    const keys = await caches.keys();
+    await Promise.all(
+      keys
+        .filter((key) => key.startsWith('classics-parlor-assets-') && key !== activeCacheName)
+        .map(async (key) => {
+          const deleted = await caches.delete(key);
+          if (deleted) purged.push(key);
+        }),
+    );
+  } catch {
+    // Ignore restricted CacheStorage contexts; never touch localStorage
+  }
+  return purged;
+}
+
 export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
   try {

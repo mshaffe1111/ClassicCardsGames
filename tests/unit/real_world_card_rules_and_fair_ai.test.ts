@@ -1319,7 +1319,7 @@ describe('3B. Classic War — 52-Card Capture, FIFO Bottom Returns, Non-Peeking 
     const beforeDeck = classic.players[0].drawDeck.map((c) => c.id);
     expect(shuffleHumanWarDeck(classic).players[0].drawDeck.map((c) => c.id)).toEqual(beforeDeck);
 
-    // FIFO bottom returns: winning cards enter drawDeck[0..1] (bottom), NOT top (drawDeck[length - 1])!
+    // Won/Capture pile (spoils) separation + shuffle/recycle when drawDeck empties (across ALL War modes!):
     const fifo = createInitialWarState({
       mode: 'classic',
       opponent: 'vesper',
@@ -1332,14 +1332,30 @@ describe('3B. Classic War — 52-Card Capture, FIFO Bottom Returns, Non-Peeking 
     const rest = deck.filter((c) => c.id !== ace.id && c.id !== two.id);
     fifo.players[0].reserve = [ace];
     fifo.players[0].drawDeck = rest.slice(0, 25);
+    fifo.players[0].spoils = [];
     fifo.players[1].reserve = [two];
     fifo.players[1].drawDeck = rest.slice(25);
+    fifo.players[1].spoils = [];
     const prevTop = fifo.players[0].drawDeck[fifo.players[0].drawDeck.length - 1].id;
     const afterWin = playWarDuelStep(fifo);
-    // Won pot (ace + two) went to bottom [0..1] of drawDeck, while prevTop popped into reserve[0]!
+    // Won pot (ace + two) goes into separate visible Won/Capture Pile (`spoils`), while prevTop pops into reserve[0]!
     expect(afterWin.players[0].reserve[0].id).toBe(prevTop);
-    const bottomTwoIds = new Set(afterWin.players[0].drawDeck.slice(0, 2).map((c) => c.id));
-    expect(bottomTwoIds.has(ace.id) && bottomTwoIds.has(two.id)).toBe(true);
+    const wonPileIds = new Set(afterWin.players[0].spoils.map((c) => c.id));
+    expect(wonPileIds.has(ace.id) && wonPileIds.has(two.id)).toBe(true);
+    expect(afterWin.players[0].drawDeck.length).toBe(24);
+    expect(afterWin.lastRoundWinnerId).toBe('human');
+    expect(afterWin.lastRoundPotCards?.length).toBe(2);
+
+    // Emptying drawDeck automatically shuffles & recycles Won/Capture pile back into drawDeck!
+    const recycleSetup = structuredClone(afterWin);
+    recycleSetup.players[0].spoils = [...recycleSetup.players[0].spoils, ...recycleSetup.players[0].drawDeck];
+    recycleSetup.players[0].drawDeck = [];
+    recycleSetup.players[0].reserve = [card('hearts', 14)];
+    recycleSetup.players[1].reserve = [card('diamonds', 3)];
+    const afterRecycle = playWarDuelStep(recycleSetup);
+    expect(afterRecycle.recycledWonPilePlayerIds).toContain('human');
+    expect(afterRecycle.players[0].drawDeck.length).toBeGreaterThan(0);
+    expect(afterRecycle.players[0].reserve.length).toBe(1);
 
     // 2. Tactical Hint saves Ace & scouts low + mid-War Shuffle rejected
     const tac = createInitialWarState({

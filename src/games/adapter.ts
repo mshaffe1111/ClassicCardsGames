@@ -15,16 +15,24 @@ import type {
 import type {
   BroadcastOddsMode,
   BroadcastPacePreset,
+  BroadcastPaceProfile,
   BystanderReactionSpec,
+  BystanderWatchTarget,
+  CamaraderieReaction,
   CrazyEightsStockRecycleBeat,
   DirectorBeatPhase,
   FeltGhostSlipSpec,
   GinShowdownSequence,
   GoFishHandoverBeat,
   LastCompletedTrick,
+  MicroVictoryBeat,
   MobileBroadcastChyron,
   OldMaidHoverTensionSpec,
   PostHandBroadcastSummary,
+  RivalThinkingGestureKind,
+  RivalThinkingPhase,
+  TableRivalryArc,
+  WarChoreographyState,
   WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
 
@@ -103,7 +111,9 @@ export type DirectorBeatKind =
   | 'match_bust'
   // Launch-game broadcast beats (Phase 0)
   | 'war_tie_buildup'
+  | 'war_burn_step'
   | 'war_spoils_reveal'
+  | 'war_recycle_won_pile'
   | 'gofish_hook_armed'
   | 'gofish_caught_on_line'
   | 'hearts_moon_watch'
@@ -136,6 +146,8 @@ export interface DirectorGameplayBeat {
   targetCompass?: SeatCompass;
   cards?: Card[];
   pointsDelta?: number;
+  /** Optional 1-based step index (e.g. Classic War interactive burn lay `1 | 2 | 3`). */
+  stepIndex?: number;
   intensity?: 'subtle' | 'normal' | 'dramatic';
   label?: string;
   timestamp?: number;
@@ -267,6 +279,31 @@ export interface WarTieStageState {
   recommendedStepMs: number;
   spoilsReveal?: WarSpoilsRevealState;
   peelSqueezeProgress?: number;
+  /** True when the player lays War burn cards step-by-step via taps (`1 -> 2 -> 3 -> FLIP!`) instead of auto-timer advance. */
+  interactiveStepByStep?: boolean;
+  /** Interactive burn cards laid so far (`0..warRequiredBurnCount`). */
+  warStakesLaidCount?: number;
+  /** Total burn cards required per player before the Champion Flip (`3` default, `1` quick-war, capped by deck). */
+  warRequiredBurnCount?: number;
+}
+
+export interface WarVisualState {
+  warStakesLaidCount: number;
+  warRequiredBurnCount: number;
+  awaitingBurnLay: boolean;
+  awaitingChampionFlip: boolean;
+  humanDrawPileCount: number;
+  humanWonPileCount: number;
+  cpuDrawPileCount: number;
+  cpuWonPileCount: number;
+  lastRoundWinnerId?: string;
+  lastRoundWinnerCompass?: 'south' | 'north';
+  lastRoundPotCards: Card[];
+  lastRoundWasWar: boolean;
+  collectPending: boolean;
+  potCleared: boolean;
+  recommendedCollectHoldMs: number;
+  recycledWonPilePlayerIds: string[];
 }
 
 export interface VisualHandCard {
@@ -402,6 +439,10 @@ export interface VisualRivalSeat {
     caption?: string;
   };
   decisionPosture?: PartnerDecisionPosture;
+  /** Live thinking beat for physical hand tilt + hesitation card slide ('idle' | 'scanning_hand' | 'considering_card' | 'committing'). */
+  thinkingPhase?: RivalThinkingPhase;
+  /** Signature per-animal physical thinking gesture when actively deliberating (100% public-only). */
+  thinkingGestureKind?: RivalThinkingGestureKind;
   /** Monotonic impulse token so consecutive physical reactions re-trigger crisp spring motion */
   reactionSeq?: number;
   isDeliberatingHeavy?: boolean;
@@ -612,6 +653,7 @@ export interface TableSceneVisualState {
   lastRejection?: RuleRejectionEvent;
   completedTrickHold?: CompletedTrickHold;
   warTieStage?: WarTieStageState;
+  warVisualState?: WarVisualState;
   activeSpotlightReveal?: TableSpotlightReveal;
   tableTracker?: TableCardsTrackerModel;
   humanProbedSlot?: number;
@@ -645,6 +687,24 @@ export interface TableSceneVisualState {
   humanHandPenaltyPts?: number;
   /** Live score delta for Human during the active hand (matches humanHandPenaltyPts in Hearts). */
   humanScoreDelta?: number;
+  /** Hearts: player who actually led the first card of the active trick (never confused with current high card!). */
+  trickLeaderName?: string;
+  /** Hearts: exact card that led the active trick (e.g. '2♣'). */
+  trickLeadCard?: string;
+  /** Hearts: currently winning/highest card of the led suit in the active trick (e.g. '7♣'). */
+  trickHighCard?: string;
+  /** Hearts: player currently holding the highest card of the led suit in the active trick. */
+  trickHighHolderName?: string;
+  /** Hearts: true ONLY on the exact play/beat when Hearts broke (clears on next play/hand/undo). */
+  heartsJustBroken?: boolean;
+  /** Old Maid: revealed lone unpairable Queen at hand_over/match_over showdown for face-up camera spotlight. */
+  loserRevealedQueenCard?: Card;
+  /** Old Maid: seat id of the player caught with the lone Queen at showdown. */
+  loserRevealedQueenOwnerId?: string;
+  /** Gin Rummy: live formed melds in Human's hand from the exact DFS optimal meld solver for tactile fan clustering. */
+  humanFormedMelds?: Array<{ kind: 'set' | 'run'; cardIds: string[] }>;
+  /** Gin Rummy: live unmelded deadwood card IDs in Human's hand (exact complement of humanFormedMelds). */
+  humanDeadwoodCardIds?: string[];
   /** True ONLY when Crazy Eights' current suit change was declared by an actual Wild 8 (false after normal plays). */
   crazyEightsWildDeclared?: boolean;
   lastCompletedTrick?: LastCompletedTrick | null;
@@ -653,7 +713,26 @@ export interface TableSceneVisualState {
   oneCardDangerSeats?: string[];
   publicVoidSuits?: Record<string, Suit[]>;
   broadcastPacePreset?: BroadcastPacePreset;
+  broadcastPaceProfile?: BroadcastPaceProfile;
   broadcastOddsMode?: BroadcastOddsMode;
+  /** Live thinking phase of the active AI rival ('idle' | 'scanning_hand' | 'considering_card' | 'committing'). */
+  rivalThinkingPhase?: RivalThinkingPhase;
+  /** Player ID of the currently thinking AI rival (when rivalThinkingPhase !== 'idle'). */
+  thinkingRivalId?: string;
+  /** Where non-active seated animals should glance (active speaker, freshly landed card, or Human's turn). */
+  bystanderWatchTarget?: BystanderWatchTarget;
+  /** Recommended physical settle beat (350–480ms) after Human lays a card before the next AI begins thinking. */
+  postHumanSettleMs?: number;
+  /** Classic War: staged 1-2-3-FLIP stakes + captured spoils face-up reveal fan with highlighted royals. */
+  warChoreography?: WarChoreographyState | null;
+  /** Mid-hand physical micro-victory card beat across Go Fish, Old Maid, Hearts, Gin Rummy & Crazy Eights. */
+  microVictoryBeat?: MicroVictoryBeat | null;
+  /** Synchronized cross-table camaraderie reactions so all seated friends react to each other & the felt. */
+  camaraderieReactions?: CamaraderieReaction[];
+  /** Live 0..1 public table tension dial for dynamic lighting, ambient audio stems & camera breathing. */
+  tableHeat?: number;
+  /** Active session-persistent rivalry story beat (hot streak, double war, repeat Q♠, tell read, final standoff). */
+  rivalryArc?: TableRivalryArc | null;
 }
 
 export type TableSceneState = TableSceneVisualState;

@@ -89,5 +89,6 @@
   "fileBytes": {
     "actions_drama_2x2.webp": 327038
   },
-  "bundleSizeKb": 1990.8
+  "bundleSizeKb": 1990.8,
+  "actionsDramaAtlas": "./art/characters/monkey/actions_drama_2x2.webp"
 }

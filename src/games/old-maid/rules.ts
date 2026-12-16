@@ -3,6 +3,7 @@ import {
   formatPossessive,
   getMascotDef,
   getRankLabel,
+  getRankPluralLabel,
   getRankShortLabel,
   getSuitSymbol,
   isSecondPersonSubject,
@@ -16,7 +17,7 @@ import {
   physicalShuffleDeck,
 } from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
-import { getPersonalityProfile } from '../personalities';
+import { getMascotPronouns, getPersonalityProfile } from '../personalities';
 
 export type OldMaidMode = 'tell_hunter' | 'classic';
 
@@ -800,16 +801,17 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
     }
     p.hand = rng.shuffle(p.hand);
     const prevEvent = next.history[next.history.length - 1];
+    const pPoss = getMascotPronouns(p.mascotId).possessive;
     if (!(prevEvent && prevEvent.kind === 'shuffle_fan' && prevEvent.actorId === p.id)) {
       next.history.push({
         seq: next.history.length + 1,
         actorId: p.id,
         actorName: p.name,
         kind: 'shuffle_fan',
-        message: `${conjugateSubject(p.name, 'shuffle your', 'shuffles their')} held card fan.`,
+        message: `${conjugateSubject(p.name, 'shuffle your', `shuffles ${pPoss}`)} held card fan.`,
       });
     }
-    next.detail = `${conjugateSubject(p.name, 'shuffled your', 'shuffled their')} card fan positions.`;
+    next.detail = `${conjugateSubject(p.name, 'shuffled your', `shuffled ${pPoss}`)} card fan positions.`;
     const donorIdx = getDonorIndex(next.players, next.activePlayerIndex);
     const donor = donorIdx >= 0 ? next.players[donorIdx] : undefined;
     if (next.phase === 'playing' && donor && action.actorId === donor.id) {
@@ -896,7 +898,7 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
     next.headline =
       createdPairs.length > 1
         ? `${conjugateSubject(p.name, 'Lay Down', 'Lays Down')} ${createdPairs.length} Pairs!`
-        : `${conjugateSubject(p.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
+        : `${conjugateSubject(p.name, 'Pair', 'Pairs')} ${getRankPluralLabel(pr.rank)}!`;
     next.detail = `${conjugateSubject(p.name, 'set', 'sets')} ${createdPairs.length} matching pair${createdPairs.length === 1 ? '' : 's'} onto the felt${ptsSuffix}.`;
     next.history.push({
       seq: next.history.length + 1,
@@ -978,7 +980,7 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
           );
           const pr = createdPairs[0];
           const ptsSuffix = awardLivePoints ? ' (+5 pts)' : '';
-          const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankLabel(pr.rank)}s${ptsSuffix}!`;
+          const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankPluralLabel(pr.rank)}${ptsSuffix}!`;
           next.history.push({
             seq: next.history.length + 1,
             actorId: actor.id,
@@ -988,7 +990,7 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
             card: picked,
             message: msg,
           });
-          next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
+          next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankPluralLabel(pr.rank)}!`;
           next.detail = msg;
         } else {
           // Mid-hand live pair draw: keep turn on Human until PAIR_HUMAN_CARDS completes!
@@ -1003,7 +1005,7 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
             card: picked,
             message: msg,
           });
-          next.headline = `Matched ${getRankLabel(matchedRank)}s!`;
+          next.headline = `Matched ${getRankPluralLabel(matchedRank)}!`;
           next.detail = 'You drew a matching card — tap Lay Pairs!';
           next.donorTell = undefined;
           next.awaitingManualPairAfterPick = true;
@@ -1046,7 +1048,7 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       if (createdPairs.length > 0) {
         const pr = createdPairs[0];
         const ptsSuffix = awardLivePoints ? ' (+5 pts)' : '';
-        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankLabel(pr.rank)}s${ptsSuffix}!`;
+        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} from ${donor.name} and ${isSecondPersonSubject(actor.name) ? 'pair' : 'pairs'} ${getRankPluralLabel(pr.rank)}${ptsSuffix}!`;
         next.history.push({
           seq: next.history.length + 1,
           actorId: actor.id,
@@ -1056,7 +1058,7 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
           card: picked,
           message: msg,
         });
-        next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankLabel(pr.rank)}s!`;
+        next.headline = `${conjugateSubject(actor.name, 'Pair', 'Pairs')} ${getRankPluralLabel(pr.rank)}!`;
         next.detail = msg;
       } else {
         const isMarkedMaid = actor.isHuman && isCardUnpairableOldMaid(picked, mode);

@@ -830,6 +830,17 @@ export function chooseHeartsCpuCard(
       }
       if (c.suit === 'hearts') score -= isMaster ? 8 : 3;
 
+      // Master Moon-Defense Lead Awareness: when a rival is threatening a 26-pt Moon sweep,
+      // avoid leading into their known void (free loser discard!) and preserve A♥/K♥/Q♥ stoppers!
+      if (isMaster && moonThreatRival) {
+        if (recalledVoids[moonThreatRival.id]?.[c.suit]) {
+          score -= 26;
+        }
+        if (c.suit === 'hearts' && c.rank >= 12) {
+          score -= 18;
+        }
+      }
+
       // Count how many rivals are recalled VOID in this suit (slough hazard if we hold high cards!)
       const voidRivalsInSuit = otherScores.filter((p) => Boolean(recalledVoids[p.id]?.[c.suit]));
       if (voidRivalsInSuit.length > 0) {
@@ -939,10 +950,17 @@ export function chooseHeartsCpuCard(
       return qSpade;
     }
 
-    // If J♦ (-10) is in the trick, Master surgically snipes it; Club spots clean J♦ opportunities (~22%)
+    // If J♦ (-10) is in the trick, Master surgically snipes it; Club preserves calibrated 0.22 fairness
+    // while giving shiny-card hoarders (Glimmer/Beau) a genuine personality boost and Shelldon extra caution!
     const jackPenaltyCap = isMaster ? 8 : 1;
+    const clubJackSnipeProb =
+      profile && profile.faceCardAttachment >= 0.75
+        ? 0.28
+        : profile && profile.id === 'aldous'
+          ? 0.16
+          : 0.22;
     if (
-      (isMaster || rng.next() < 0.22) &&
+      (isMaster || rng.next() < clubJackSnipeProb) &&
       hasJackBonus &&
       trickPenalty < jackPenaltyCap &&
       !passedQueenHolderVoidBehind &&
@@ -958,9 +976,15 @@ export function chooseHeartsCpuCard(
     }
 
     // In jack_diamonds, if we're last-to-act on a clean/low trick and hold J♦ (which beats highestLeadRank),
-    // Master ALWAYS banks J♦ (-10); Club spots clean banks ~28% of the time.
+    // Master ALWAYS banks J♦ (-10); Club preserves calibrated 0.28 fairness with shiny/cautious personality nuance.
+    const clubJackBankProb =
+      profile && profile.faceCardAttachment >= 0.75
+        ? 0.34
+        : profile && profile.id === 'aldous'
+          ? 0.22
+          : 0.28;
     if (
-      (isMaster || (trickPenalty === 0 && rng.next() < 0.28)) &&
+      (isMaster || (trickPenalty === 0 && rng.next() < clubJackBankProb)) &&
       view.mode === 'jack_diamonds' &&
       isLastToAct &&
       trickPenalty < 8
@@ -1101,12 +1125,21 @@ export function chooseHeartsCpuCard(
   const highDangerSpade = legal
     .filter((c) => c.suit === 'spades' && c.rank >= 13 && !queenGone)
     .sort((a, b) => b.rank - a.rank);
-  if (highDangerSpade.length > 0 && (isMaster || rng.next() < 0.45)) return highDangerSpade[0];
+  const clubDangerSpadeProb =
+    profile && profile.faceCardAttachment >= 0.75
+      ? 0.36
+      : profile && profile.id === 'bramwell'
+        ? 0.52
+        : 0.45;
+  if (highDangerSpade.length > 0 && (isMaster || rng.next() < clubDangerSpadeProb)) {
+    return highDangerSpade[0];
+  }
 
   const highHearts = legal
     .filter((c) => c.suit === 'hearts')
     .sort((a, b) => b.rank - a.rank);
-  if (highHearts.length > 0 && (isMaster || rng.next() < 0.40)) {
+  const clubHighHeartProb = profile && profile.id === 'bramwell' ? 0.48 : 0.40;
+  if (highHearts.length > 0 && (isMaster || rng.next() < clubHighHeartProb)) {
     return !isMaster && highHearts.length >= 2 && rng.next() < 0.55
       ? highHearts[rng.nextInt(highHearts.length)]
       : highHearts[0];
@@ -1141,13 +1174,22 @@ export function computeHeartsHint(state: HeartsState): {
   const human = state.players[0];
   if (state.phase === 'passing') {
     const picks = chooseCpuPassThree(human.hand, state.config.mode, 'master', mulberry32(31));
+    const pickedCards = picks
+      .map((id) => human.hand.find((x) => x.id === id))
+      .filter((c): c is Card => Boolean(c));
+    const pickedList = pickedCards
+      .map((c) => `${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}`)
+      .join(', ');
+    const hasQueen = pickedCards.some((c) => c.id === QUEEN_OF_SPADES_ID);
+    const hasSpadeOrHeart = pickedCards.some((c) => c.suit === 'spades' || c.suit === 'hearts');
     return {
       cardIds: [...picks],
       tactic: 'pass',
-      reason: `Recommended Pass-3: ship high Spades/Hearts (${picks.map((id) => {
-        const c = human.hand.find((x) => x.id === id)!;
-        return `${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}`;
-      }).join(', ')}) to protect your low ducking cards.`,
+      reason: hasQueen
+        ? `Recommended Pass-3: ship Q♠ and high danger cards (${pickedList}) to stay safe.`
+        : hasSpadeOrHeart
+          ? `Recommended Pass-3: ship high danger cards (${pickedList}) to protect your low ducking cards.`
+          : `Recommended Pass-3: ship high minor cards (${pickedList}) to build an early void for dumping danger cards.`,
     };
   }
   if (canClaimRemainingHeartsTricks(state, 0)) {
@@ -1202,10 +1244,31 @@ export function computeHeartsHint(state: HeartsState): {
     };
   }
   if (pick.id === QUEEN_OF_SPADES_ID && state.currentTrick.length > 0) {
+    const leadSuit = state.currentTrick[0].card.suit;
+    const highestSpadeInTrick = state.currentTrick
+      .filter((t) => t.card.suit === 'spades')
+      .reduce((maxR, t) => Math.max(maxR, t.card.rank), 0);
+    if (leadSuit !== 'spades') {
+      return {
+        cardIds: [pick.id],
+        tactic: 'slough_queen',
+        reason: 'Prime opportunity — dump the dreaded Q♠ (+13 pts) off-suit onto this trick right now!',
+      };
+    }
+    if (highestSpadeInTrick > 12) {
+      return {
+        cardIds: [pick.id],
+        tactic: 'slough_queen',
+        reason: 'Safe dump — K♠/A♠ already outranks Q♠, so slip the Queen (+13 pts) underneath right now!',
+      };
+    }
     return {
       cardIds: [pick.id],
-      tactic: 'slough_queen',
-      reason: 'Prime opportunity — dump the dreaded Q♠ (+13 pts) onto this trick right now!',
+      tactic: 'duck',
+      reason:
+        state.currentTrick.length === 3
+          ? 'Only Spade left in hand (mandatory follow-suit) — forced to play Q♠ and absorb +13 pts.'
+          : 'Forced to follow Spades with Q♠ — hope a seat behind you holds K♠ or A♠!',
     };
   }
   if (state.currentTrick.length > 0) {
@@ -1255,13 +1318,35 @@ export function computeHeartsHint(state: HeartsState): {
       };
     }
   }
+  if (state.currentTrick.length === 0) {
+    const moonThreatActive = state.players.some(
+      (p, idx) =>
+        idx !== 0 &&
+        p.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0) >= 10 &&
+        state.players.every(
+          (q, qIdx) =>
+            qIdx === idx ||
+            q.capturedCards.reduce((s, c) => s + getRawHeartPenaltyPoints(c), 0) === 0,
+        ),
+    );
+    const leadReason =
+      pick.rank <= 6
+        ? `Lead low ${lbl} to probe safely while keeping ducking control.`
+        : pick.rank >= 11
+          ? moonThreatActive
+            ? `Lead ${lbl} aggressively to seize tempo and help break the Moon run.`
+            : `Lead ${lbl} to draw out higher cards while protecting your remaining hand.`
+          : `Lead ${lbl} to probe safely while keeping control.`;
+    return {
+      cardIds: [pick.id],
+      tactic: 'lead',
+      reason: leadReason,
+    };
+  }
   return {
     cardIds: [pick.id],
-    tactic: state.currentTrick.length === 0 ? 'lead' : 'duck',
-    reason:
-      state.currentTrick.length === 0
-        ? `Lead low ${lbl} to probe safely while keeping ducking control.`
-        : `Play ${lbl} to keep your penalty tally safely low.`,
+    tactic: 'duck',
+    reason: `Play ${lbl} to keep your penalty tally safely low.`,
   };
 }
 
@@ -1430,7 +1515,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
     }
     next.detail =
       next.selectedPassCardIds.length === 3
-        ? '3 cards tucked into Leather Envelope — tap Envelope or Brass Seal to pass!'
+        ? '3 cards selected — tap Pass 3 ▸ to pass!'
         : `Select ${3 - next.selectedPassCardIds.length} more card${3 - next.selectedPassCardIds.length === 1 ? '' : 's'} to pass.`;
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e01) >>> 0);
     return next;

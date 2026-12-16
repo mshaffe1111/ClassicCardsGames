@@ -12,7 +12,10 @@ export {
 } from './ParlorFolios';
 export {
   START_SCREEN_BLADES,
+  START_SCREEN_CARD_ATLAS_URL,
+  renderStartCardAtlasMarkup,
   renderStartScreenHub,
+  type StartScreenAtlasSlice,
   type StartScreenGameBladeSpec,
   type StartScreenHubContext,
 } from './StartScreenHub';

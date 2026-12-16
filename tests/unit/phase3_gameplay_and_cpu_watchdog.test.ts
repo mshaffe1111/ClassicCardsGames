@@ -298,7 +298,10 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     const trickVis = hrt.getVisualState();
     if (trickVis.centerCards.length > 0) {
       expect(trickVis.centerCards.filter((c) => c.highlight === 'winner')).toHaveLength(1);
-      expect(trickVis.diegeticPrompt).toContain('leads');
+      expect(trickVis.diegeticPrompt).toContain('led ');
+      expect(trickVis.trickLeaderName).toBeDefined();
+      expect(trickVis.trickLeadCard).toBeDefined();
+      expect(trickVis.trickHighCard).toBeDefined();
     }
 
     // C. Crazy Eights auto-lifts newly drawn playable card

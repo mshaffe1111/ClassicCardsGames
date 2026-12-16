@@ -303,7 +303,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
 
     const modalText = modalRoot.textContent ?? '';
     expect(modalText).toContain('LIVE HAND LEDGER & TURN LOG');
-    expect(modalText).toContain('0 / 0 (Play a turn to record EV reads)');
+    expect(modalText).toContain('0 / 0 (Play a turn to log table reads)');
     expect(modalText).toContain('Awaiting first decision');
     expect(modalText).toContain('No decisions recorded yet');
     expect(modalText).not.toContain('Hand 1 Complete');
@@ -485,19 +485,22 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     const restingPairs = gfVis.humanHand.filter((h) => h.card.rank === 2);
     expect(restingPairs.every((h) => h.hasPairMate && !h.isSelected)).toBe(true);
     sync(gfVis);
-    const whisperText = root.querySelector('[data-testid="turn-whisper-pill"]')?.textContent ?? '';
-    expect(whisperText).toContain('5♥ selected — ask');
-    expect(whisperText).toContain('(tap another rival badge to switch)');
+    const whisperText = (
+      root.querySelector('[data-testid="turn-whisper-pill"]')?.textContent ?? ''
+    ).trim();
+    expect(whisperText).toMatch(/^Ask .+ for 5s · tap .+ [◄►▲] to switch$/);
+    expect(whisperText).not.toContain('(tap another rival badge to switch)');
   });
 
-  it('[A4] Updates track_01 & track_07 manifest metadata, renders explicit Now Playing readout, and gates mascot chimes via persisted partnerChimes toggle', () => {
-    expect(MUSIC_TRACKS[0].title).toBe('Sunlit Violin & Lute Pastorale');
+  it('[A4] Updates 14-track multi-genre MUSIC_TRACKS manifest metadata, renders explicit Now Playing readout, and gates mascot chimes via persisted partnerChimes toggle', () => {
+    expect(MUSIC_TRACKS.length).toBeGreaterThanOrEqual(14);
+    expect(MUSIC_TRACKS[0].title).toBe('Sunlit Porch Fingerstyle');
     expect(MUSIC_TRACKS[0].subtitle).not.toMatch(/flute/i);
-    expect(MUSIC_TRACKS[6].title).toBe('Twilight Harp & Strings Pastorale');
-    expect(MUSIC_TRACKS[6].subtitle).toMatch(/Debussy/i);
-    expect(MUSIC_TRACKS[6].subtitle).not.toMatch(/Chopin/i);
-    expect(MUSIC_TRACKS[6].subtitle).not.toMatch(/Dvořák/i);
-    expect(MUSIC_TRACKS[6].subtitle).not.toMatch(/Vivaldi/i);
+    expect(MUSIC_TRACKS[6].title).toBe('Sentimental Fingerstyle');
+    expect(MUSIC_TRACKS[9].id).toBe('track_10');
+    expect(MUSIC_TRACKS[9].subtitle).toMatch(/Debussy/i);
+    expect(MUSIC_TRACKS[13].id).toBe('track_14');
+    expect(MUSIC_TRACKS[13].subtitle).toMatch(/Debussy/i);
 
     // Persistence of partnerChimes across saveStore migration & bare SaveState writes
     const def = createDefaultSaveState();
@@ -531,7 +534,9 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
       onClose: () => undefined,
     });
     const nowPlaying = modalRoot.querySelector('[data-testid="jukebox-now-playing"]')?.textContent ?? '';
-    expect(nowPlaying).toContain('Now Playing: Record 1 of 7 — Sunlit Violin & Lute Pastorale');
+    expect(nowPlaying).toContain(
+      `Now Playing: Record 1 of ${MUSIC_TRACKS.length} — Sunlit Porch Fingerstyle`,
+    );
     const partnerToggle = modalRoot.querySelector<HTMLButtonElement>(
       '[data-testid="toggle-partner-chimes"]',
     );

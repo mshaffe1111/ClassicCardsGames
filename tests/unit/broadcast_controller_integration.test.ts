@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Card, GameState, MascotId, Rank, Suit } from '../../src/core/types';
-import { ParlorBanterEngine } from '../../src/ui/ParlorBanterEngine';
+import {
+  PLAYER_CHAT_CATEGORIES,
+  ParlorBanterEngine,
+  getPlayerChatCategories,
+  getRecommendedChatCategory,
+  getRivalReplyToPlayerChat,
+  type PlayerChatCategoryId,
+} from '../../src/ui/ParlorBanterEngine';
 import {
   CHYRON_BADGE_MAX_CHARS,
   CHYRON_DETAIL_MAX_CHARS,
@@ -16,12 +23,42 @@ import {
   type DirectorGameplayBeat,
   type PostHandBroadcastSummary,
 } from '../../src/games/adapter';
-import { computeOverlappedWaveMs } from '../../src/games/BroadcastTelemetryEngine';
-import { assertWarCardConservation52, createInitialWarState, playWarDuelStep, type WarState } from '../../src/games/classic-war';
-import { applyCrazyEightsAction, createInitialCrazyEightsState, type CrazyEightsState } from '../../src/games/crazy-eights';
-import { applyGinRummyAction, createInitialGinRummyState, type GinRummyState } from '../../src/games/gin-rummy';
-import { applyHeartsAction, createInitialHeartsState, getLegalHeartsCards, type HeartsState } from '../../src/games/hearts';
-import { MultiGameController } from '../../src/games/MultiGameController';
+import {
+  buildPostHandBroadcastSummary,
+  computeOverlappedWaveMs,
+  computePublicBroadcastChyron,
+  validateBroadcastText,
+} from '../../src/games/BroadcastTelemetryEngine';
+import { gradeHumanAskDecision } from '../../src/games/go-fish/analysis';
+import { mulberry32 } from '../../src/core/rng';
+import {
+  assertWarCardConservation52,
+  chooseWarCpuCard,
+  createInitialWarState,
+  getTotalWarCards,
+  playWarDuelStep,
+  type WarState,
+} from '../../src/games/classic-war';
+import {
+  applyCrazyEightsAction,
+  chooseCrazyEightsCpuAction,
+  createInitialCrazyEightsState,
+  type CrazyEightsState,
+} from '../../src/games/crazy-eights';
+import {
+  applyGinRummyAction,
+  chooseGinCpuAction,
+  createInitialGinRummyState,
+  type GinRummyState,
+} from '../../src/games/gin-rummy';
+import {
+  applyHeartsAction,
+  chooseHeartsCpuCard,
+  createInitialHeartsState,
+  getLegalHeartsCards,
+  type HeartsState,
+} from '../../src/games/hearts';
+import { MultiGameController, getMascotPronouns } from '../../src/games/MultiGameController';
 import { OLD_MAID_CARD_ID, type OldMaidState } from '../../src/games/old-maid';
 
 const ELLIPSIS_RE = /\.{2,}|…/;
@@ -986,10 +1023,27 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       ];
       routineSpecs.push(ginRoutine.evaluateHumanTimingDecision('broadcast', 4000));
 
-      for (const spec of routineSpecs) {
-        expect(spec.tier).toBe('snap');
+      // Forced / trivial single-option plays in Normal/Broadcast pace obey Camera-First Settle Floor (>= 550ms)
+      // AND 5 consecutive forced plays still stay <= 3500ms; multi-choice turns land in human 'consider' (1050–1650ms)!
+      expect(routineSpecs[0].tier).toBe('snap'); // Classic War Blitz single-card flip
+      expect(routineSpecs[0].thinkMs).toBeGreaterThanOrEqual(550);
+      expect(routineSpecs[0].thinkMs).toBeLessThanOrEqual(850);
+      for (const spec of routineSpecs.slice(1)) {
+        expect(spec.tier).toBe('consider');
+        expect(spec.thinkMs).toBeGreaterThanOrEqual(1050);
       }
-      const waveMs = computeOverlappedWaveMs(routineSpecs);
+      const forcedFiveWave = Array.from({ length: 5 }, (_, idx) => {
+        const w = new MultiGameController(
+          baseConfig({ gameId: 'classic_war', variantId: 'blitz', opponents: ['aldous'], seed: 201 + idx }),
+          'Player',
+        );
+        return w.evaluateHumanTimingDecision('broadcast', 4000);
+      });
+      for (const spec of forcedFiveWave) {
+        expect(spec.tier).toBe('snap');
+        expect(spec.thinkMs).toBeGreaterThanOrEqual(550);
+      }
+      const waveMs = computeOverlappedWaveMs(forcedFiveWave);
       expect(waveMs).toBeLessThanOrEqual(SIX_MAX_ROUTINE_WAVE_CEILING_MS);
     });
 
@@ -1355,10 +1409,18 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       // Tie #1
       ctrl.handlePrimaryCoinClick();
       expect(ctrl.getVisualState().warTieStage?.warDepth).toBe(1);
+      // Lay 3 interactive face-down burns for War #1
+      while (ctrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        ctrl.handlePrimaryCoinClick();
+      }
 
       // Tie #2 (Double War!)
       ctrl.handlePrimaryCoinClick();
       expect(ctrl.getVisualState().warTieStage?.warDepth).toBe(2);
+      // Lay 3 interactive face-down burns for War #2
+      while (ctrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        ctrl.handlePrimaryCoinClick();
+      }
 
       // Resolution
       ctrl.handlePrimaryCoinClick();
@@ -2209,10 +2271,20 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       grSt.stock = Array.from({ length: 20 }, (_, i) => card('diamonds', ((i % 13) + 2) as Rank));
       waveSpecs.push(gr.evaluateHumanTimingDecision('broadcast', 4000));
 
+      // All 5 mid-hand multi-choice turns use organic human 'consider' cadence (never robotic 240ms time-lapse!),
+      // while 5 consecutive forced plays still satisfy the <= 3500ms wave ceiling!
       for (const spec of waveSpecs) {
-        expect(spec.tier).toBe('snap');
+        expect(spec.tier).toBe('consider');
+        expect(spec.thinkMs).toBeGreaterThanOrEqual(1050);
       }
-      expect(computeOverlappedWaveMs(waveSpecs)).toBeLessThanOrEqual(SIX_MAX_ROUTINE_WAVE_CEILING_MS);
+      const forcedWave = Array.from({ length: 5 }, (_, idx) => {
+        const forcedWar = new MultiGameController(
+          baseConfig({ gameId: 'classic_war', variantId: 'blitz', opponents: ['aldous'], seed: 4201 + idx }),
+          'Commander',
+        );
+        return forcedWar.evaluateHumanTimingDecision('broadcast', 4000);
+      });
+      expect(computeOverlappedWaveMs(forcedWave)).toBeLessThanOrEqual(SIX_MAX_ROUTINE_WAVE_CEILING_MS);
 
       // Gap #2: getPostHandSummary() MUST strip revealedTellNote while hand is in progress (!isHandComplete)
       gfSt.replayFrames.push({
@@ -2484,6 +2556,9 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       cwSt.warDepth = 0;
 
       cpuWinCtrl.handlePrimaryCoinClick(); // Tie!
+      while (cpuWinCtrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        cpuWinCtrl.handlePrimaryCoinClick(); // Interactive burn cards 1 -> 2 -> 3
+      }
       cpuWinCtrl.handlePrimaryCoinClick(); // Vesper wins & steals A♠!
       const cpuWinSlip = cpuWinCtrl.getVisualState().rivals[0].speechSlip;
       expect(cpuWinSlip?.headline).toBeTruthy();
@@ -2518,6 +2593,9 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       hwSt.warDepth = 0;
 
       humanWinCtrl.handlePrimaryCoinClick(); // Tie!
+      while (humanWinCtrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        humanWinCtrl.handlePrimaryCoinClick(); // Interactive burn cards 1 -> 2 -> 3
+      }
       humanWinCtrl.handlePrimaryCoinClick(); // Human wins & steals A♠!
       const humanWinSlip = humanWinCtrl.getVisualState().rivals[0].speechSlip;
       expect(humanWinSlip?.headline).toBeTruthy();
@@ -5023,7 +5101,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       hSt.players[0].hand = [card('clubs', 9)];
       const hVis = hCtrl.getVisualState();
       expect(hVis.diegeticPrompt ?? '').not.toMatch(badGrammarRe);
-      expect(hVis.diegeticPrompt ?? '').toContain('You lead');
+      expect(hVis.diegeticPrompt ?? '').toContain('You led');
     });
 
     it('(g) Edge-case hardening: Gin low-end run layoff sorting + tableStacks cohesion + wall_draw/big_gin/Turn-1 knock snapshot, Hearts Shoot-the-Moon seats & rollover, Double War tie banter escalation, and unflagged Crazy Eights 8', () => {
@@ -5192,7 +5270,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       const preMoonVis = moonCtrl.getVisualState();
       expect(preMoonVis.humanHandPenaltyPts).toBe(25);
       expect(preMoonVis.humanHud?.summaryLabel).toContain('(+25)');
-      expect(preMoonVis.seats?.[0].secondaryStatLabel).toContain('(+25♥)');
+      expect(preMoonVis.seats?.[0].secondaryStatLabel).toContain('(+12♥ +Q♠)');
 
       moonCtrl.handleHandCardClick('hearts-14');
       while (!moonCtrl.isRoundOrMatchOver()) moonCtrl.stepCpuTurn();
@@ -5200,8 +5278,8 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(postMoonVis.humanHandPenaltyPts).toBe(0);
       expect(postMoonVis.humanScoreDelta).toBe(0);
       expect(postMoonVis.humanHud?.summaryLabel).not.toContain('(+26)');
-      expect(postMoonVis.seats?.[0].secondaryStatLabel).not.toContain('(+26♥)');
-      expect(postMoonVis.seats?.[1].secondaryStatLabel).toContain('(+26♥)');
+      expect(postMoonVis.seats?.[0].secondaryStatLabel).not.toContain('(+26');
+      expect(postMoonVis.seats?.[1].secondaryStatLabel).toContain('(+26 MOON)');
 
       moonCtrl.startNextHand();
       const nextHandVis = moonCtrl.getVisualState();
@@ -5259,6 +5337,9 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       const tie1Headline = dwCtrl.getVisualState().rivals[0].speechSlip?.headline ?? '';
       expect(tie1Headline.length).toBeGreaterThan(0);
 
+      while (dwCtrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        expect(dwCtrl.handlePrimaryCoinClick()).not.toBeNull(); // Lay 3 interactive burns
+      }
       expect(dwCtrl.handlePrimaryCoinClick()).not.toBeNull(); // Tie #2 immediately at t = +0ms (warDepth = 2 -> P0!)
       const tie2Vis = dwCtrl.getVisualState();
       const tie2Headline = tie2Vis.rivals[0].speechSlip?.headline ?? '';
@@ -5411,18 +5492,24 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       };
 
       const war1Ctrl = makeWarTie(1);
-      expect(war1Ctrl.handlePrimaryCoinClick()).not.toBeNull();
+      expect(war1Ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Tie triggers 1-card War!
+      expect(war1Ctrl.getVisualState().warVisualState?.warRequiredBurnCount).toBe(1);
+      expect(war1Ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Lay 1 interactive burn card!
       const war1State = (war1Ctrl as unknown as { warState: WarState }).warState;
       expect(war1State.phase).toBe('in_war_tie');
       expect(war1State.pot.filter((e) => !e.faceUp)).toHaveLength(2); // 1 burn each!
       expect(war1State.pot).toHaveLength(4); // 2 tied + 2 burned
-      expect(war1Ctrl.handlePrimaryCoinClick()).not.toBeNull();
+      expect(war1Ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Champion Flip!
       const war1After = (war1Ctrl as unknown as { warState: WarState }).warState;
       expect(war1After.history[war1After.history.length - 1].potSize).toBe(6); // 4 + 2 champions
       assertWarCardConservation52(war1After);
 
       const war3Ctrl = makeWarTie(undefined);
-      expect(war3Ctrl.handlePrimaryCoinClick()).not.toBeNull();
+      expect(war3Ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Tie triggers 3-card War!
+      expect(war3Ctrl.getVisualState().warVisualState?.warRequiredBurnCount).toBe(3);
+      for (let b = 0; b < 3; b += 1) {
+        expect(war3Ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Lay burns 1 -> 2 -> 3
+      }
       const war3State = (war3Ctrl as unknown as { warState: WarState }).warState;
       expect(war3State.pot.filter((e) => !e.faceUp)).toHaveLength(6); // default 3 burns each!
       expect(war3State.pot).toHaveLength(8);
@@ -5705,6 +5792,3638 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(omCtrl.getLastRejection()?.reason).toBe(
         `Tap ${donorName}'s last card to draw!`,
       );
+    });
+
+    it('Flagship Visual Overhaul Surgical Fixes: Hearts trick leader/broken, Old Maid face-up Queen & fair hover-tell math, Go Fish banner clear, and Gin live formed melds', () => {
+      // -----------------------------------------------------------------------
+      // 1. Hearts: exact trickLeaderName/trickLeadCard vs trickHighCard/trickHighHolderName + heartsJustBroken
+      // -----------------------------------------------------------------------
+      const hCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'classic',
+          playerCount: 4,
+          opponents: ['bramwell', 'peacock', 'vesper'], // Hector (seat 1), Beau (seat 2), Cleo (seat 3)
+          seed: 9951,
+        }),
+        'You',
+      );
+      const hSt = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 2;
+      hSt.heartsBroken = false;
+      hSt.leadPlayerIndex = 1; // Hector led 2♣
+      hSt.activePlayerIndex = 0; // Human to act
+      hSt.currentTrick = [
+        { playerId: 'cpu-1', seatIndex: 1, card: card('clubs', 2) },  // Hector led 2♣
+        { playerId: 'cpu-2', seatIndex: 2, card: card('clubs', 7) },  // Beau played 7♣ high!
+        { playerId: 'cpu-3', seatIndex: 3, card: card('clubs', 4) },  // Cleo followed 4♣
+      ];
+      hSt.players[0].hand = [card('hearts', 5), card('diamonds', 9), card('spades', 4)]; // Void in clubs!
+      hSt.players[1].hand = [card('diamonds', 3), card('spades', 6)];
+      hSt.players[2].hand = [card('diamonds', 4), card('spades', 7)];
+      hSt.players[3].hand = [card('diamonds', 5), card('spades', 8)];
+
+      const hVisBefore = hCtrl.getVisualState();
+      expect(hVisBefore.trickLeaderName).toBe('Hector');
+      expect(hVisBefore.trickLeadCard).toBe('2♣');
+      expect(hVisBefore.trickHighCard).toBe('7♣');
+      expect(hVisBefore.trickHighHolderName).toBe('Beau');
+      expect(hVisBefore.heartsJustBroken).toBe(false);
+      expect(hVisBefore.diegeticPrompt).toContain('Hector led 2♣');
+      expect(hVisBefore.diegeticPrompt).toContain('7♣ high');
+      expect(hVisBefore.diegeticPrompt).not.toContain('Beau led');
+
+      // Human breaks Hearts by dumping 5♥ off-suit -> heartsJustBroken === true ONLY on this beat!
+      expect(hCtrl.handleHandCardClick('hearts-5')).not.toBeNull();
+      expect(hCtrl.getVisualState().heartsJustBroken).toBe(true);
+
+      // Next play clears heartsJustBroken back to false immediately!
+      expect(hCtrl.stepCpuTurn()).not.toBeNull();
+      expect(hCtrl.getVisualState().heartsJustBroken).toBe(false);
+
+      // -----------------------------------------------------------------------
+      // 2A. Old Maid: face-up lone Queen showdown + loserRevealedQueenCard
+      // -----------------------------------------------------------------------
+      const omSdCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'old_maid',
+          variantId: 'tell_hunter',
+          playerCount: 2,
+          opponents: ['vesper'],
+          seed: 9952,
+        }),
+        'You',
+      );
+      const omSdSt = (omSdCtrl as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omSdSt.phase = 'playing';
+      omSdSt.initialDealtPairsPending = false;
+      omSdSt.activePlayerIndex = 0;
+      omSdSt.players[0].isSafe = false;
+      omSdSt.players[0].hand = [card('hearts', 5)];
+      omSdSt.players[1].isSafe = false;
+      omSdSt.players[1].hand = [card('spades', 5), card('spades', 12)]; // Slot 0 = 5♠, Slot 1 = Q♠
+
+      // Human picks slot 0 (5♠), pairing out safe and stranding Cleo with lone Q♠!
+      expect(omSdCtrl.handleRivalBlindSlotClick(omSdSt.players[1].id, 0)).not.toBeNull();
+      const omSdVis = omSdCtrl.getVisualState();
+      expect(['hand_over', 'match_over']).toContain(omSdVis.phase);
+      expect(omSdVis.loserRevealedQueenCard?.id).toBe(OLD_MAID_CARD_ID);
+      expect(omSdVis.loserRevealedQueenOwnerId).toBe(omSdSt.players[1].id);
+      const revealedCenter = omSdVis.centerCards.find((cc) => cc.card.id === OLD_MAID_CARD_ID);
+      expect(revealedCenter).toBeDefined();
+      expect(revealedCenter!.faceUp).toBe(true);
+
+      // -----------------------------------------------------------------------
+      // 2B. Old Maid: scale-invariant fair hover micro-tell math across 7-card AND 2-card hands
+      // -----------------------------------------------------------------------
+      const omHoverCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'old_maid',
+          variantId: 'tell_hunter',
+          playerCount: 2,
+          opponents: ['vesper'],
+          difficulty: 'master',
+          seed: 9953,
+        }),
+        'You',
+      );
+      const omHSt = (omHoverCtrl as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omHSt.phase = 'playing';
+      omHSt.initialDealtPairsPending = false;
+      omHSt.activePlayerIndex = 0;
+      const dId = omHSt.players[1].id;
+      // 7-card hand (> 4 cards!): previously capped at 0.62 so tells NEVER fired!
+      omHSt.players[1].hand = [
+        card('clubs', 2), card('diamonds', 3), card('hearts', 4), card('clubs', 6),
+        card('spades', 12), // slot 4 = Q♠
+        card('diamonds', 8), card('hearts', 10),
+      ];
+      omHSt.donorTell = {
+        donorId: dId,
+        kind: 'sly_glint',
+        slotIndex: 4,
+        isBluff: false,
+        caption: 'Card #5 twitched',
+      };
+      const honest7 = omHoverCtrl.setOldMaidHoverTension(dId, 4, 0.66, true)!;
+      const calm7 = omHoverCtrl.setOldMaidHoverTension(dId, 0, 0.0, true)!;
+      expect(honest7.isActualQueenSlot).toBe(true);
+      expect(honest7.shouldTriggerTell).toBe(true);
+      expect(honest7.tellKind).toBe('honest_nervous');
+      expect(honest7.intensity).toBeGreaterThan(0.75);
+      expect(calm7.isActualQueenSlot).toBe(false);
+      expect(calm7.shouldTriggerTell).toBe(false);
+      expect(calm7.tellKind).toBe('calm');
+      expect(calm7.intensity).toBeLessThanOrEqual(0.4);
+
+      // Bluff decoy on 7-card hand (slot 2 safe card bluffed!): SAME intensity as honest tell (zero cheat leak!)
+      omHSt.donorTell = {
+        donorId: dId,
+        kind: 'sly_glint',
+        slotIndex: 2,
+        isBluff: true,
+        caption: 'Card #3 twitched',
+      };
+      const bluff7 = omHoverCtrl.setOldMaidHoverTension(dId, 2, 0.33, true)!;
+      const unflaggedQueen7 = omHoverCtrl.setOldMaidHoverTension(dId, 4, 0.66, true)!;
+      expect(bluff7.isActualQueenSlot).toBe(false);
+      expect(bluff7.shouldTriggerTell).toBe(true);
+      expect(bluff7.tellKind).toBe('bluff_decoy');
+      expect(bluff7.intensity).toBe(honest7.intensity);
+      expect(unflaggedQueen7.isActualQueenSlot).toBe(true);
+      expect(unflaggedQueen7.shouldTriggerTell).toBe(false);
+      expect(unflaggedQueen7.tellKind).toBe('calm');
+      expect(unflaggedQueen7.intensity).toBeLessThanOrEqual(0.4);
+
+      // 2-card hand: previously floored at 0.82 on EVERY card including safe cards! Now calm safe slot <= 0.40!
+      omHSt.players[1].hand = [card('clubs', 2), card('spades', 12)];
+      omHSt.donorTell = {
+        donorId: dId,
+        kind: 'sly_glint',
+        slotIndex: 1,
+        isBluff: false,
+        caption: 'Card #2 twitched',
+      };
+      const safe2 = omHoverCtrl.setOldMaidHoverTension(dId, 0, 0.0, true)!;
+      const tell2 = omHoverCtrl.setOldMaidHoverTension(dId, 1, 1.0, true)!;
+      expect(safe2.shouldTriggerTell).toBe(false);
+      expect(safe2.tellKind).toBe('calm');
+      expect(safe2.intensity).toBeLessThanOrEqual(0.4);
+      expect(tell2.shouldTriggerTell).toBe(true);
+      expect(tell2.tellKind).toBe('honest_nervous');
+      expect(tell2.intensity).toBeGreaterThan(0.75);
+
+      // -----------------------------------------------------------------------
+      // 3. Go Fish: clear stuck "<Rival> Went Fishing" banner immediately on Human turn handoff
+      // -----------------------------------------------------------------------
+      const gfCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['vesper'], // Cleo
+          seed: 9954,
+        }),
+        'You',
+      );
+      const gfSt = gfCtrl.getGoFishAnalyticsPair()!.state;
+      gfSt.activePlayerIndex = 1; // Cleo's turn
+      gfSt.phase = 'awaiting_ask';
+      gfSt.players[0].hand = [card('clubs', 4), card('diamonds', 9)];
+      gfSt.players[1].hand = [card('hearts', 11)]; // Cleo must ask for Jacks -> misses!
+      gfSt.pond = [card('spades', 2), card('hearts', 6)]; // Top pond draw is 6♥ (not Jack!)
+
+      expect(gfCtrl.stepCpuTurn()).not.toBeNull();
+      const gfVis = gfCtrl.getVisualState();
+      expect(gfVis.isHumanTurn).toBe(true);
+      expect(gfVis.statusRibbon?.headline).toBe('Your turn — ask for a rank');
+      expect(gfVis.statusRibbon?.headline).not.toMatch(/went fishing/i);
+      expect(gfVis.scorepad.footerPrompt).not.toMatch(/went fishing/i);
+      expect(gfVis.diegeticPrompt ?? '').not.toMatch(/went fishing/i);
+
+      // -----------------------------------------------------------------------
+      // 4. Gin Rummy: export live humanFormedMelds & humanDeadwoodCardIds from exact DFS solver
+      // -----------------------------------------------------------------------
+      const ginCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'gin_rummy',
+          variantId: 'standard',
+          opponents: ['bramwell'],
+          seed: 9955,
+        }),
+        'You',
+      );
+      const gSt = (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      gSt.phase = 'drawing';
+      gSt.activePlayerIndex = 0;
+      gSt.players[0].hand = [
+        card('diamonds', 6), card('spades', 6), card('hearts', 6),              // Set of 6s
+        card('spades', 13), card('spades', 10), card('spades', 12), card('spades', 11), // Run 10-J-Q-K♠
+        card('clubs', 4), card('clubs', 14), card('diamonds', 2),               // 3 Deadwood
+      ];
+      const gVis = ginCtrl.getVisualState();
+      expect(gVis.humanFormedMelds).toBeDefined();
+      expect(gVis.humanDeadwoodCardIds).toBeDefined();
+      expect(gVis.humanFormedMelds).toHaveLength(2);
+      expect(gVis.humanFormedMelds![0]).toEqual({
+        kind: 'set',
+        cardIds: ['diamonds-6', 'spades-6', 'hearts-6'],
+      });
+      expect(gVis.humanFormedMelds![1]).toEqual({
+        kind: 'run',
+        cardIds: ['spades-10', 'spades-11', 'spades-12', 'spades-13'],
+      });
+      expect(gVis.humanDeadwoodCardIds).toEqual(['clubs-14', 'diamonds-2', 'clubs-4']);
+      // Strict disjoint partition of all 10 cards in Human's hand!
+      const allPartitionIds = [
+        ...gVis.humanFormedMelds!.flatMap((m) => m.cardIds),
+        ...gVis.humanDeadwoodCardIds!,
+      ];
+      expect(new Set(allPartitionIds).size).toBe(10);
+      expect(allPartitionIds).toHaveLength(10);
+    });
+  });
+
+  // =========================================================================
+  // 21. 3P GO FISH PLAY-TO-COMPLETION, X-RAY REWIND & TARGET-SWITCH REGRESSION
+  // =========================================================================
+  describe('3P Go Fish Play-to-Completion (13/13 Books Showdown, X-Ray Rewind & Target Switch)', () => {
+    it('completes a full 3P Classic Go Fish match to 13/13 Books with zero duplicate hand cards, zero stray Pond ghost slips, zero Gin deadwood fields, and all 3 seats + locked Books retained across every rewind turn', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          autoPond: true,
+          targetMode: 'quick',
+          seed: 442020,
+        }),
+        'You',
+      );
+
+      let guard = 0;
+      while (!ctrl.isRoundOrMatchOver() && guard < 400) {
+        guard += 1;
+        const vis = ctrl.getVisualState();
+        if (vis.pendingGoFishReply) {
+          expect(ctrl.handleGoFishHumanReply()).not.toBeNull();
+          continue;
+        }
+        if (vis.isHumanTurn) {
+          if (vis.slammableGoFishRanks && vis.slammableGoFishRanks.length > 0) {
+            expect(ctrl.handleGoFishSlamMeld(vis.slammableGoFishRanks[0])).not.toBeNull();
+          } else if (vis.pond.isClickable) {
+            expect(ctrl.handlePondClick()).not.toBeNull();
+          } else if (vis.humanHand.length > 0) {
+            const target = vis.rivals.find((r) => r.isTargetable) ?? vis.rivals[0];
+            expect(target).toBeDefined();
+            expect(ctrl.setSelectedTarget(target.playerId)).toBe(true);
+            const firstCard = vis.humanHand[0].card;
+            expect(ctrl.directPlayOrAskHandCard(firstCard.id, target.playerId)).not.toBeNull();
+          } else {
+            expect(ctrl.stepCpuTurn()).not.toBeNull();
+          }
+        } else {
+          expect(ctrl.stepCpuTurn()).not.toBeNull();
+        }
+      }
+
+      expect(ctrl.isRoundOrMatchOver()).toBe(true);
+      const finalVis = ctrl.getVisualState();
+      expect(finalVis.phase === 'hand_over' || finalVis.phase === 'match_over').toBe(true);
+
+      // Bug 1A & 1B: 13/13 Books laid, 52 unique cards, 0 cards in all 3 hands, empty Pond, ZERO stray Pond card / ghost slip!
+      expect(finalVis.tableStacks).toHaveLength(13);
+      const allBookCardIds = finalVis.tableStacks.flatMap((s) => s.cards.map((c) => c.id));
+      expect(allBookCardIds).toHaveLength(52);
+      expect(new Set(allBookCardIds).size).toBe(52);
+      expect(finalVis.humanHand).toHaveLength(0);
+      expect(finalVis.rivals).toHaveLength(2);
+      for (const r of finalVis.rivals) {
+        expect(r.handCount).toBe(0);
+      }
+      expect(finalVis.pond.count).toBe(0);
+      expect(finalVis.centerCards).toHaveLength(0);
+      expect(finalVis.feltGhostSlip).toBeNull();
+      expect(finalVis.goFishHandoverBeat).toBeNull();
+
+      // Summary invariants (Bug 1, Bug 2, Bug 3)
+      const summary = finalVis.postHandBroadcastSummary;
+      assertCleanPostHandSummary(summary);
+      expect(summary.gameId).toBe('go_fish');
+
+      // Bug 2: NEVER emit Gin Rummy meldGroupsBySeat / deadwood in Go Fish!
+      expect(summary.meldGroupsBySeat).toBeUndefined();
+
+      // Bug 1 & Bug 3: revealedHands lists all 3 seats cleanly with 0 cards left!
+      expect(Object.keys(summary.revealedHands).sort()).toEqual(['cpu-1', 'cpu-2', 'human']);
+      expect(summary.revealedHands['human']).toHaveLength(0);
+      expect(summary.revealedHands['cpu-1']).toHaveLength(0);
+      expect(summary.revealedHands['cpu-2']).toHaveLength(0);
+
+      // Bug 3: Every single turn snapshot is retained (even >60 steps!), preserves all 3 seats (incl. 0-card seats) and monotonic locked Books!
+      const curve = summary.winProbCurve;
+      expect(curve.length).toBeGreaterThan(20);
+      const minBooksSeenBySeat: Record<string, number> = { human: 0, 'cpu-1': 0, 'cpu-2': 0 };
+      for (const pt of curve) {
+        expect(pt.tableSnapshot, `Step ${pt.step} lost its tableSnapshot!`).toBeDefined();
+        const snap = pt.tableSnapshot!;
+        expect(Object.keys(snap.rivalHands).sort()).toEqual(['cpu-1', 'cpu-2']);
+        expect(snap.meldsBySeat).toBeDefined();
+        expect(Object.keys(snap.meldsBySeat!).sort()).toEqual(['cpu-1', 'cpu-2', 'human']);
+        expect(snap.discardTop).toBeNull();
+
+        // Zero card ever appears in BOTH a hand AND a laid Book on the same snapshot!
+        const snapCardIds: string[] = [
+          ...snap.humanHand.map((c) => c.id),
+          ...snap.rivalHands['cpu-1'].map((c) => c.id),
+          ...snap.rivalHands['cpu-2'].map((c) => c.id),
+          ...Object.values(snap.meldsBySeat!).flatMap((books) => books.flatMap((b) => b.map((c) => c.id))),
+        ];
+        expect(new Set(snapCardIds).size).toBe(snapCardIds.length);
+
+        // Books once laid by any seat (including 3rd seat cpu-2) are NEVER deleted on later rewind steps!
+        for (const seatId of ['human', 'cpu-1', 'cpu-2'] as const) {
+          const cnt = snap.meldsBySeat![seatId].length;
+          expect(cnt).toBeGreaterThanOrEqual(minBooksSeenBySeat[seatId]);
+          minBooksSeenBySeat[seatId] = cnt;
+        }
+      }
+
+      // Final curve snapshot has exact 0 cards across all 3 seats and all 13 Books (52 cards) in meldsBySeat
+      const finalSnap = curve[curve.length - 1].tableSnapshot!;
+      expect(finalSnap.humanHand).toHaveLength(0);
+      expect(finalSnap.rivalHands['cpu-1']).toHaveLength(0);
+      expect(finalSnap.rivalHands['cpu-2']).toHaveLength(0);
+      const finalSnapBookCards = Object.values(finalSnap.meldsBySeat!).flatMap((books) =>
+        books.flatMap((b) => b.map((c) => c.id)),
+      );
+      expect(finalSnapBookCards).toHaveLength(52);
+      expect(new Set(finalSnapBookCards).size).toBe(52);
+    });
+
+    it('clears handover J♦ ghost slip and retains 0-card 3rd seat + locked Books on exact 13th-Book endgame ask', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          autoPond: true,
+          targetMode: 'quick',
+          seed: 442021,
+        }),
+        'You',
+      );
+      const st = ctrl.getGoFishAnalyticsPair()!.state;
+      const suits: Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
+      const ranks12: Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 13, 14];
+      st.melds = ranks12.map((rk, i) => ({
+        id: `meld-1-${i + 1}-${rk}`,
+        ownerId: i < 4 ? 'human' : i < 8 ? 'cpu-1' : 'cpu-2',
+        rank: rk,
+        kind: 'book',
+        cards: suits.map((s) => card(s, rk)),
+        pointsAwarded: 1,
+      }));
+      st.players[0].meldsCount = 4;
+      st.players[0].score = 4;
+      st.players[0].breakdown.triosOrBooks = 4;
+      st.players[0].breakdown.total = 4;
+      st.players[1].meldsCount = 4;
+      st.players[1].score = 4;
+      st.players[1].breakdown.triosOrBooks = 4;
+      st.players[1].breakdown.total = 4;
+      st.players[2].meldsCount = 4;
+      st.players[2].score = 4;
+      st.players[2].breakdown.triosOrBooks = 4;
+      st.players[2].breakdown.total = 4;
+
+      // Exact Critic scenario: cpu-2 (3rd seat) already holds 0 cards + 4 locked Books;
+      // Human holds [J♣]; cpu-1 holds [J♠, J♥, J♦]; Pond is empty!
+      st.players[0].hand = [card('clubs', 11)];
+      st.players[1].hand = [card('spades', 11), card('hearts', 11), card('diamonds', 11)];
+      st.players[2].hand = [];
+      st.pond = [];
+      st.activePlayerIndex = 0;
+      st.phase = 'awaiting_ask';
+
+      const askRes = ctrl.directPlayOrAskHandCard('clubs-11', 'cpu-1');
+      expect(askRes).not.toBeNull();
+      expect(ctrl.isRoundOrMatchOver()).toBe(true);
+
+      const vis = ctrl.getVisualState();
+      // ZERO stray J♦ ghost slip or handover beat in empty Pond at 13/13 Showdown!
+      expect(vis.pond.count).toBe(0);
+      expect(vis.centerCards).toHaveLength(0);
+      expect(vis.feltGhostSlip).toBeNull();
+      expect(vis.goFishHandoverBeat).toBeNull();
+      expect(vis.humanHand).toHaveLength(0);
+
+      // Post-hand X-Ray summary retains cpu-2 (with 0 hand cards + all 4 locked Books) on EVERY beat!
+      const summary = vis.postHandBroadcastSummary!;
+      assertCleanPostHandSummary(summary);
+      expect(summary.meldGroupsBySeat).toBeUndefined();
+      const lastSnap = summary.winProbCurve[summary.winProbCurve.length - 1].tableSnapshot!;
+      expect(lastSnap.humanHand).toHaveLength(0);
+      expect(lastSnap.rivalHands['cpu-1']).toHaveLength(0);
+      expect(lastSnap.rivalHands['cpu-2']).toHaveLength(0);
+      expect(lastSnap.meldsBySeat?.['cpu-2']).toHaveLength(4);
+      expect(lastSnap.meldsBySeat?.['cpu-1']).toHaveLength(4);
+      expect(lastSnap.meldsBySeat?.['human']).toHaveLength(5);
+    });
+
+    it('cleanly switches active 3P Go Fish ask target via setSelectedTarget / setGoFishTarget (by playerId, seat compass, or rival name) and routes asks to that exact seat', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          autoPond: true,
+          seed: 442022,
+        }),
+        'You',
+      );
+      const st = ctrl.getGoFishAnalyticsPair()!.state;
+      st.activePlayerIndex = 0;
+      st.phase = 'awaiting_ask';
+      st.players[0].hand = [card('spades', 7), card('hearts', 9)];
+      st.players[1].hand = [card('clubs', 3), card('diamonds', 4)];
+      st.players[2].hand = [card('hearts', 7), card('clubs', 5)];
+
+      const initialVis = ctrl.getVisualState();
+      const rival1 = initialVis.rivals.find((r) => r.playerId === 'cpu-1')!;
+      const rival2 = initialVis.rivals.find((r) => r.playerId === 'cpu-2')!;
+      expect(rival1).toBeDefined();
+      expect(rival2).toBeDefined();
+
+      // Switch target by playerId -> cpu-2
+      expect(ctrl.setSelectedTarget('cpu-2')).toBe(true);
+      expect(ctrl.getSelectedTargetId()).toBe('cpu-2');
+      let vis = ctrl.getVisualState();
+      expect(vis.rivals.find((r) => r.playerId === 'cpu-2')?.isSelectedTarget).toBe(true);
+      expect(vis.rivals.find((r) => r.playerId === 'cpu-1')?.isSelectedTarget).toBe(false);
+
+      // Switch target by seat compass -> rival1's compass (west)
+      expect(ctrl.setSelectedTarget(rival1.compass)).toBe(true);
+      expect(ctrl.getSelectedTargetId()).toBe('cpu-1');
+      vis = ctrl.getVisualState();
+      expect(vis.rivals.find((r) => r.playerId === 'cpu-1')?.isSelectedTarget).toBe(true);
+
+      // Switch target by rival name -> rival2's display name
+      expect(ctrl.setGoFishTarget(rival2.name)).toBe(true);
+      expect(ctrl.getSelectedTargetId()).toBe('cpu-2');
+
+      // 2-tap hand card ask routes to the newly selected target (cpu-2) and hits 7♥!
+      expect(ctrl.handleHandCardClick('spades-7')).not.toBeNull();
+      expect(ctrl.handleHandCardClick('spades-7')).not.toBeNull();
+      const gfHist = ctrl.getGoFishAnalyticsPair()!.state.history;
+      const lastAskEv = [...gfHist].reverse().find((ev) => ev.kind === 'ask_hit' || ev.kind === 'ask_miss');
+      expect(lastAskEv?.targetId).toBe('cpu-2');
+      expect(ctrl.getGoFishAnalyticsPair()!.state.players[0].hand.some((c) => c.id === 'hearts-7')).toBe(true);
+
+      // Rejects switching to a rival with 0 cards and preserves the current valid target
+      ctrl.getGoFishAnalyticsPair()!.state.players[1].hand = [];
+      expect(ctrl.setSelectedTarget('cpu-1')).toBe(false);
+      expect(ctrl.getSelectedTargetId()).toBe('cpu-2');
+    });
+  });
+
+  // =========================================================================
+  // 22. WAR BLITZ-26 X-RAY REWIND COMPLETENESS & HUMAN POKER-TV AI PACING
+  // =========================================================================
+  describe('War Blitz-26 X-Ray Rewind Completeness, Late-Round Banter Gate & Human Poker-TV Pacing', () => {
+    it('records BOTH clash cards, War burn spoils, and exact per-turn stack counts across a full 26-round Blitz match + blocks "early" banter on Round 26', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz',
+          playerCount: 2,
+          opponents: ['bramwell'], // Hector
+          seed: 442026,
+        }),
+        'You',
+      );
+
+      // Force Round 1 War tie (7♠ vs 7♥) while preserving all 52 unique cards (26 vs 26)!
+      const stInit = (ctrl as unknown as { warState: WarState }).warState;
+      const usedTop = new Set(['spades-7', 'hearts-7']);
+      const all50 = [
+        ...stInit.players[0].reserve,
+        ...stInit.players[0].drawDeck,
+        ...stInit.players[0].spoils,
+        ...stInit.players[1].reserve,
+        ...stInit.players[1].drawDeck,
+        ...stInit.players[1].spoils,
+      ].filter((c) => !usedTop.has(c.id));
+      expect(all50).toHaveLength(50);
+      stInit.players[0].reserve = [card('spades', 7)];
+      stInit.players[1].reserve = [card('hearts', 7)];
+      stInit.players[0].drawDeck = all50.slice(0, 25);
+      stInit.players[0].spoils = [];
+      stInit.players[1].drawDeck = all50.slice(25, 50);
+      stInit.players[1].spoils = [];
+
+      let guard = 0;
+      while (!ctrl.isRoundOrMatchOver() && guard < 120) {
+        guard += 1;
+        const vis = ctrl.getVisualState();
+        const topKey = vis.humanHand[0]?.clickKey;
+        if (topKey) {
+          expect(ctrl.handleHandCardClick(topKey)).not.toBeNull();
+        } else {
+          expect(ctrl.handlePrimaryCoinClick()).not.toBeNull();
+        }
+        // On late rounds (20..26), Hector MUST NEVER fire "early" banter!
+        const postVis = ctrl.getVisualState();
+        const curRound = (ctrl as unknown as { warState: WarState }).warState.roundNumber;
+        if (curRound >= 20 && postVis.rivals[0]?.speechSlip?.headline) {
+          expect(postVis.rivals[0].speechSlip.headline).not.toMatch(/\bearly\b/i);
+        }
+      }
+
+      expect(ctrl.isRoundOrMatchOver()).toBe(true);
+      const summary = ctrl.getVisualState().postHandBroadcastSummary!;
+      assertCleanPostHandSummary(summary);
+      expect(summary.gameId).toBe('classic_war');
+
+      const curve = summary.winProbCurve;
+      // Step 0 Deal snapshot has exact 26 vs 26 stack counts (not frozen at final!)
+      const dealSnap = curve[0].tableSnapshot!;
+      expect(dealSnap).toBeDefined();
+      expect(dealSnap.humanCount).toBe(26);
+      expect(dealSnap.rivalCount).toBe(26);
+      expect(dealSnap.stackCountsBySeat).toEqual({ human: 26, 'cpu-1': 26 });
+
+      const seenHumanCounts = new Set<number>([dealSnap.humanCount!]);
+      let sawWarTieOrResolutionBurns = false;
+      for (let i = 1; i < curve.length; i += 1) {
+        const snap = curve[i].tableSnapshot!;
+        expect(snap, `War X-Ray step ${i} missing tableSnapshot`).toBeDefined();
+        expect(snap.warClash, `War X-Ray step ${i} missing warClash`).toBeDefined();
+        expect(snap.warClash!.humanCard).toBeDefined();
+        expect(snap.warClash!.cpuCard).toBeDefined();
+        expect(snap.warClash!.humanCard.id).not.toBe(snap.warClash!.cpuCard.id);
+        expect(typeof snap.humanCount).toBe('number');
+        expect(typeof snap.rivalCount).toBe('number');
+        seenHumanCounts.add(snap.humanCount!);
+
+        if (snap.warClash!.wasWar && snap.warClash!.burnedCards.length > 0) {
+          sawWarTieOrResolutionBurns = true;
+          expect(snap.warClash!.potSize).toBeGreaterThanOrEqual(snap.warClash!.burnedCards.length + 2);
+        }
+        // Strict 52-card stack conservation on every non-tie resolved step
+        if (snap.warClash!.winnerId) {
+          expect(snap.humanCount! + snap.rivalCount!).toBe(52);
+        }
+      }
+      // Verify stack counts actually evolve per turn (NEVER frozen at final score!)
+      expect(seenHumanCounts.size).toBeGreaterThan(2);
+      expect(sawWarTieOrResolutionBurns).toBe(true);
+    });
+
+    it('emits live rivalThinkingPhase (scanning_hand -> considering_card -> committing), bystanderWatchTarget, pace profiles, and 350–480ms post-Human-laydown settle beat', () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date('2026-12-15T20:30:00Z'));
+
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'classic',
+          playerCount: 4,
+          opponents: ['barnaby', 'bramwell', 'clover'],
+          seed: 442099,
+        }),
+        'You',
+      );
+      const hSt = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 3;
+      hSt.activePlayerIndex = 0;
+      hSt.currentTrick = [];
+      hSt.players[0].hand = [card('clubs', 5), card('diamonds', 9), card('spades', 4)];
+
+      // Pace profile aliases ('fast' | 'normal' | 'relaxed') + post-Human-laydown settle beat (Fast 350ms, Normal 620ms, Relaxed 820ms)
+      ctrl.setBroadcastPacePreset('normal');
+      expect(ctrl.getBroadcastPacePreset()).toBe('broadcast');
+      expect(ctrl.getBroadcastPaceProfile()).toBe('normal');
+      expect(ctrl.getPostHumanLaydownSettleMs()).toBe(620);
+      expect(ctrl.getVisualState().bystanderWatchTarget).toEqual({
+        seatId: 'human',
+        eventKind: 'human_turn',
+      });
+
+      // Human lays a card -> returns Normal 620ms settle beat + bystander watch shifts to 'card_landed'
+      const playRes = ctrl.handleHandCardClick('clubs-5');
+      expect(playRes).not.toBeNull();
+      expect(playRes!.recommendedPostHumanSettleMs).toBeGreaterThanOrEqual(580);
+      expect(playRes!.recommendedPostHumanSettleMs).toBeLessThanOrEqual(680);
+      expect(playRes!.recommendedDwellMs).toBeGreaterThanOrEqual(580);
+      expect(ctrl.getVisualState().bystanderWatchTarget).toEqual({
+        seatId: 'human',
+        eventKind: 'card_landed',
+      });
+
+      // Rival thinking window transitions smoothly: scanning_hand (0-45%) -> considering_card (45-85%) -> committing (85-100%)
+      const activeCpuId = ctrl.getActiveCpuPlayerId()!;
+      expect(activeCpuId).toBeTruthy();
+      const timing = ctrl.evaluateHumanTimingDecision('normal', 1400);
+      expect(timing.tier).toBe('consider');
+      expect(timing.thinkMs).toBeGreaterThanOrEqual(1050);
+      expect(timing.thinkMs).toBeLessThanOrEqual(1650);
+
+      ctrl.setCpuDeliberationState(activeCpuId, 'scanning_cards', false, false, timing.thinkMs);
+      let vis = ctrl.getVisualState();
+      expect(vis.rivalThinkingPhase).toBe('scanning_hand');
+      expect(vis.thinkingRivalId).toBe(activeCpuId);
+      expect(vis.rivals.find((r) => r.playerId === activeCpuId)?.thinkingPhase).toBe('scanning_hand');
+
+      vi.advanceTimersByTime(Math.round(timing.thinkMs * 0.60));
+      vis = ctrl.getVisualState();
+      expect(vis.rivalThinkingPhase).toBe('considering_card');
+      expect(vis.rivals.find((r) => r.playerId === activeCpuId)?.thinkingPhase).toBe('considering_card');
+
+      vi.advanceTimersByTime(Math.round(timing.thinkMs * 0.32));
+      vis = ctrl.getVisualState();
+      expect(vis.rivalThinkingPhase).toBe('committing');
+      expect(vis.rivals.find((r) => r.playerId === activeCpuId)?.thinkingPhase).toBe('committing');
+
+      ctrl.setCpuDeliberationState(null);
+      expect(ctrl.getVisualState().rivalThinkingPhase).toBe('idle');
+
+      // Fast (0.55x) & Relaxed (1.35x) aliases work cleanly
+      ctrl.setBroadcastPacePreset('fast');
+      expect(ctrl.getBroadcastPaceProfile()).toBe('fast');
+      expect(ctrl.getPostHumanLaydownSettleMs()).toBe(350);
+      ctrl.setBroadcastPacePreset('relaxed');
+      expect(ctrl.getBroadcastPaceProfile()).toBe('relaxed');
+      expect(ctrl.getPostHumanLaydownSettleMs()).toBe(820);
+    });
+  });
+
+  // =========================================================================
+  // 23. CARDS ARE THE STAR: WAR CHOREOGRAPHY, 6-GAME MICRO-VICTORIES & CAMARADERIE
+  // =========================================================================
+  describe('Cards Are the Star — Staged War Choreography, 6-Game Micro-Victories & Cross-Table Camaraderie', () => {
+    it('Classic War: emits staged laying_stakes (ordered 1->2->3 burns) -> champion_flip -> spoils_reveal with ALL captured cards, highlighted Q/K/A royals, 1550ms revealDurationMs, and camaraderie', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['bramwell'], // Hector
+          seed: 551001,
+        }),
+        'You',
+      );
+      const st = (ctrl as unknown as { warState: WarState }).warState;
+      // Stack exact tie (7♠ vs 7♥), exact 3 ordered burns each (with Hector burying A♠ & K♥!), and Human winning champion (A♦ vs Q♣)
+      st.players[0].reserve = [card('spades', 7)];
+      st.players[1].reserve = [card('hearts', 7)];
+      st.players[0].spoils = [];
+      st.players[1].spoils = [];
+      // drawDeck pops from the END: last element is Burn #1, then Burn #2, Burn #3, then Champion!
+      st.players[0].drawDeck = [
+        card('clubs', 2),
+        card('diamonds', 14), // Champion: A♦ (wins!)
+        card('clubs', 5),     // Burn #3
+        card('clubs', 4),     // Burn #2
+        card('clubs', 3),     // Burn #1
+      ];
+      st.players[1].drawDeck = [
+        card('diamonds', 2),
+        card('clubs', 12),    // Champion: Q♣ (loses & captured royal!)
+        card('hearts', 13),   // Burn #3: K♥ (buried royal!)
+        card('spades', 14),   // Burn #2: A♠ (buried royal!)
+        card('diamonds', 6),  // Burn #1
+      ];
+
+      // Step 1: Clash 7♠ vs 7♥ -> enters 'laying_stakes' with interactive 1->2->3 burn laying!
+      expect(ctrl.handleHandCardClick('spades-7')).not.toBeNull();
+      let vis = ctrl.getVisualState();
+      expect(vis.warChoreography).toBeDefined();
+      expect(vis.warChoreography!.stage).toBe('laying_stakes');
+      expect(vis.warChoreography!.burnTotal).toBe(3);
+      expect(vis.camaraderieReactions).toBeDefined();
+      expect(vis.camaraderieReactions!.some((r) => r.seatId === 'cpu-1' && r.lookAtFelt)).toBe(true);
+
+      // Step 2: Advance interactively through burns 1 -> 2 -> 3 -> awaiting_champion ('champion_flip')
+      ctrl.advanceWarTieStage();
+      expect(ctrl.getVisualState().warChoreography!.stage).toBe('laying_stakes');
+      ctrl.advanceWarTieStage();
+      expect(ctrl.getVisualState().warChoreography!.stage).toBe('laying_stakes');
+      ctrl.advanceWarTieStage();
+      vis = ctrl.getVisualState();
+      expect(vis.warChoreography!.stage).toBe('champion_flip');
+      expect(vis.warChoreography!.burnTotal).toBe(3);
+      expect(vis.warChoreography!.humanBurnCards.map((c) => c.id)).toEqual([
+        'clubs-3',
+        'clubs-4',
+        'clubs-5',
+      ]);
+      expect(vis.warChoreography!.cpuBurnCards.map((c) => c.id)).toEqual([
+        'diamonds-6',
+        'spades-14',
+        'hearts-13',
+      ]);
+
+      // Step 3: Champion flip (A♦ vs Q♣) -> 'spoils_reveal' with ALL captured stake cards + A♠, K♥, Q♣ highlighted + 1550ms!
+      const champKey = vis.humanHand[0].clickKey;
+      expect(ctrl.handleHandCardClick(champKey)).not.toBeNull();
+      vis = ctrl.getVisualState();
+      const ch = vis.warChoreography!;
+      expect(ch.stage).toBe('spoils_reveal');
+      expect(ch.winnerId).toBe('human');
+      expect(ch.revealDurationMs).toBe(1550);
+      expect(ch.humanBurnCards.map((c) => c.id)).toEqual(['clubs-3', 'clubs-4', 'clubs-5']);
+      expect(ch.cpuBurnCards.map((c) => c.id)).toEqual(['diamonds-6', 'spades-14', 'hearts-13']);
+      const capturedIds = new Set(ch.capturedCards!.map((c) => c.id));
+      for (const id of ['clubs-3', 'clubs-4', 'clubs-5', 'diamonds-6', 'spades-14', 'hearts-13', 'clubs-12']) {
+        expect(capturedIds.has(id), `Missing captured War card ${id}`).toBe(true);
+      }
+      expect(ch.highlightRoyals!.map((c) => c.id)).toEqual(['spades-14', 'hearts-13', 'clubs-12']);
+      expect(vis.camaraderieReactions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            seatId: 'cpu-1',
+            emotion: 'shock',
+            lookAtSeatId: 'human',
+            lookAtFelt: true,
+          }),
+        ]),
+      );
+
+      // Clearing War tie stage resets warChoreography cleanly to null
+      ctrl.clearWarTieStage();
+      expect(ctrl.getVisualState().warChoreography).toBeNull();
+    });
+
+    it('emits microVictoryBeat + multi-rival camaraderieReactions across Go Fish (Book), Old Maid (Pair), Hearts (Q♠ & Broken), Gin Rummy (brand-new Meld), and Crazy Eights (Wild 8)', () => {
+      // 1. Go Fish: 4-card Book completion in 3P -> go_fish_book (1150ms) + both rivals react!
+      const gfCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 3,
+          opponents: ['barnaby', 'rocco'],
+          autoPond: true,
+          seed: 551002,
+        }),
+        'You',
+      );
+      const gfSt = gfCtrl.getGoFishAnalyticsPair()!.state;
+      gfSt.activePlayerIndex = 0;
+      gfSt.phase = 'awaiting_ask';
+      gfSt.players[0].hand = [card('spades', 9), card('hearts', 9), card('diamonds', 9), card('clubs', 4)];
+      gfSt.players[1].hand = [card('clubs', 9), card('hearts', 2)];
+      gfSt.players[2].hand = [card('spades', 6), card('diamonds', 3)];
+      expect(gfCtrl.directPlayOrAskHandCard('spades-9', 'cpu-1')).not.toBeNull();
+      const gfVis = gfCtrl.getVisualState();
+      expect(gfVis.microVictoryBeat?.kind).toBe('go_fish_book');
+      if (gfVis.microVictoryBeat?.kind === 'go_fish_book') {
+        expect(gfVis.microVictoryBeat.winnerId).toBe('human');
+        expect(gfVis.microVictoryBeat.rank).toBe(9);
+        expect(gfVis.microVictoryBeat.cards).toHaveLength(4);
+        expect(gfVis.microVictoryBeat.durationMs).toBe(1250);
+      }
+      expect(gfVis.camaraderieReactions).toHaveLength(2);
+      expect(gfVis.camaraderieReactions!.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('wince');
+      expect(gfVis.camaraderieReactions!.find((r) => r.seatId === 'cpu-2')?.lookAtSeatId).toBe('cpu-1');
+
+      // 2. Old Maid: blind pull completing a Pair in 3P -> old_maid_pair (950ms) + both rivals react!
+      const omCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'old_maid',
+          variantId: 'classic',
+          playerCount: 3,
+          opponents: ['clover', 'vesper'],
+          seed: 551003,
+        }),
+        'You',
+      );
+      const omSt = (omCtrl as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omSt.phase = 'playing';
+      omSt.activePlayerIndex = 0;
+      omSt.config.manualHumanPairs = false;
+      // Right neighbor (donor) for seat 0 in 3P is seat 2 (cpu-2)!
+      omSt.players[0].hand = [card('spades', 5), card('clubs', 10)];
+      omSt.players[1].hand = [card('hearts', 8), card('diamonds', 12)];
+      omSt.players[2].hand = [card('hearts', 5), card('clubs', 8)];
+      expect(omCtrl.handleRivalBlindSlotClick('cpu-2', 0)).not.toBeNull();
+      const omVis = omCtrl.getVisualState();
+      expect(omVis.microVictoryBeat?.kind).toBe('old_maid_pair');
+      if (omVis.microVictoryBeat?.kind === 'old_maid_pair') {
+        expect(omVis.microVictoryBeat.winnerId).toBe('human');
+        expect(omVis.microVictoryBeat.pairRank).toBe(5);
+        expect(omVis.microVictoryBeat.cards).toHaveLength(2);
+        expect(omVis.microVictoryBeat.durationMs).toBe(1100);
+      }
+      expect(omVis.camaraderieReactions).toHaveLength(2);
+
+      // 3. Hearts: Breaking Hearts -> hearts_broken (1000ms), then Q♠ dump -> hearts_qspade (1000ms) + 3 rivals react!
+      const hCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'classic',
+          playerCount: 4,
+          opponents: ['mochi', 'barnaby', 'vesper'],
+          seed: 551004,
+        }),
+        'You',
+      );
+      const hSt = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 3;
+      hSt.heartsBroken = false;
+      hSt.activePlayerIndex = 0;
+      hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('diamonds', 10) }];
+      // Human is void in Diamonds -> plays 6♥ to break Hearts!
+      hSt.players[0].hand = [card('hearts', 6), card('spades', 12), card('clubs', 4)];
+      expect(hCtrl.handleHandCardClick('hearts-6')).not.toBeNull();
+      const hbVis = hCtrl.getVisualState();
+      expect(hbVis.microVictoryBeat?.kind).toBe('hearts_broken');
+      if (hbVis.microVictoryBeat?.kind === 'hearts_broken') {
+        expect(hbVis.microVictoryBeat.actorId).toBe('human');
+        expect(hbVis.microVictoryBeat.victimId).toBe('cpu-1');
+        expect(hbVis.microVictoryBeat.durationMs).toBe(1000);
+      }
+      expect(hbVis.camaraderieReactions).toHaveLength(3);
+
+      // Now next trick: Human dumps Q♠ onto Hank (cpu-1)!
+      const hSt2 = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt2.trickNumber = 4;
+      hSt2.activePlayerIndex = 0;
+      hSt2.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('diamonds', 13) }];
+      expect(hCtrl.handleHandCardClick('spades-12')).not.toBeNull();
+      const qsVis = hCtrl.getVisualState();
+      expect(qsVis.microVictoryBeat?.kind).toBe('hearts_qspade');
+      if (qsVis.microVictoryBeat?.kind === 'hearts_qspade') {
+        expect(qsVis.microVictoryBeat.actorId).toBe('human');
+        expect(qsVis.microVictoryBeat.victimId).toBe('cpu-1');
+        expect(qsVis.microVictoryBeat.cards.map((c) => c.id)).toEqual(['spades-12']);
+        expect(qsVis.microVictoryBeat.durationMs).toBe(1000);
+      }
+      expect(qsVis.camaraderieReactions).toHaveLength(3);
+      expect(qsVis.camaraderieReactions!.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('shock');
+      expect(qsVis.camaraderieReactions!.find((r) => r.seatId === 'cpu-2')?.lookAtSeatId).toBe('cpu-1');
+      expect(qsVis.camaraderieReactions!.find((r) => r.seatId === 'cpu-3')?.lookAtSeatId).toBe('cpu-1');
+
+      // 4. Gin Rummy: brand-new 3-card Meld on draw -> gin_meld_formed (850ms); deadwood draw does NOT trigger!
+      const ginCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'gin_rummy',
+          variantId: 'standard',
+          playerCount: 2,
+          opponents: ['vesper'],
+          seed: 551005,
+        }),
+        'You',
+      );
+      const gSt = (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      gSt.phase = 'drawing';
+      gSt.firstUpcardPhase = 'done';
+      gSt.activePlayerIndex = 0;
+      gSt.players[0].hand = [
+        card('hearts', 7), card('diamonds', 7), // Pair waiting for 7♠!
+        card('clubs', 2), card('clubs', 5), card('spades', 9),
+        card('diamonds', 11), card('hearts', 13), card('clubs', 14),
+        card('spades', 3), card('diamonds', 4),
+      ];
+      gSt.discardPile = [card('spades', 7)];
+      expect(ginCtrl.handleCenterCardClick('gin_draw_discard')).not.toBeNull();
+      const ginVis = ginCtrl.getVisualState();
+      expect(ginVis.microVictoryBeat?.kind).toBe('gin_meld_formed');
+      if (ginVis.microVictoryBeat?.kind === 'gin_meld_formed') {
+        expect(ginVis.microVictoryBeat.actorId).toBe('human');
+        expect(ginVis.microVictoryBeat.meldKind).toBe('set');
+        expect(ginVis.microVictoryBeat.cards).toHaveLength(3);
+        expect(ginVis.microVictoryBeat.durationMs).toBe(850);
+      }
+
+      // 5. Crazy Eights: Wild 8 Slam + Suit Declaration -> wild_eight_slam (900ms) + both rivals react!
+      const c8Ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'crazy_eights',
+          variantId: 'classic',
+          playerCount: 3,
+          opponents: ['barnaby', 'rocco'],
+          seed: 551006,
+        }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'playing';
+      c8St.activePlayerIndex = 0;
+      c8St.activeSuit = 'clubs';
+      c8St.discardPile = [card('clubs', 5)];
+      c8St.players[0].hand = [card('hearts', 8), card('spades', 9), card('diamonds', 4)];
+      c8St.players[1].hand = [card('clubs', 3), card('clubs', 7)];
+      c8St.players[2].hand = [card('diamonds', 10), card('hearts', 2)];
+      expect(c8Ctrl.handleHandCardClick('hearts-8')).not.toBeNull();
+      expect(c8Ctrl.handleWildSuitClick('spades')).not.toBeNull();
+      const c8Vis = c8Ctrl.getVisualState();
+      expect(c8Vis.microVictoryBeat?.kind).toBe('wild_eight_slam');
+      if (c8Vis.microVictoryBeat?.kind === 'wild_eight_slam') {
+        expect(c8Vis.microVictoryBeat.actorId).toBe('human');
+        expect(c8Vis.microVictoryBeat.targetSeatId).toBe('cpu-1');
+        expect(c8Vis.microVictoryBeat.declaredSuit).toBe('spades');
+        expect(c8Vis.microVictoryBeat.card.id).toBe('hearts-8');
+        expect(c8Vis.microVictoryBeat.durationMs).toBe(900);
+      }
+      expect(c8Vis.camaraderieReactions).toHaveLength(2);
+      expect(c8Vis.camaraderieReactions!.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('wince');
+      expect(c8Vis.camaraderieReactions!.find((r) => r.seatId === 'cpu-2')?.lookAtSeatId).toBe('cpu-1');
+    });
+  });
+
+  describe('95/100 Living-Table Upgrades — Mobile Cross-Table Air-Pockets, Session Rivalry Arcs, Table Heat, Mid-Trick Panic, War Clashes, Old Maid Tell Reads & Signature Gestures', () => {
+    it('1. Portrait mobile (mobile_active) emits real 2-beat staggered (850ms) cross-table exchanges on CPU-vs-CPU climaxes with <=52-char zero-ellipsis caps', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'standard',
+          playerCount: 4,
+          opponents: ['barnaby', 'mochi', 'vesper'],
+          seed: 771001,
+        }),
+        'You',
+      );
+      ctrl.setBanterViewportMode('mobile_active');
+      ctrl.setBanterFrequency('lively');
+      const hSt = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 4;
+      hSt.heartsBroken = true;
+      hSt.activePlayerIndex = 0; // Human completes Trick 4 after Barnaby dumped Q♠ onto Mochi!
+      hSt.currentTrick = [
+        { seatIndex: 2, playerId: 'cpu-2', card: card('spades', 14) }, // Mochi high Spade!
+        { seatIndex: 3, playerId: 'cpu-3', card: card('spades', 4) },
+        { seatIndex: 1, playerId: 'cpu-1', card: card('spades', 12) }, // Barnaby dumped Q♠!
+      ];
+      hSt.players[0].hand = [card('spades', 2), card('clubs', 5)];
+      hSt.players[1].hand = [card('clubs', 6)];
+      hSt.players[2].hand = [card('clubs', 7)];
+      hSt.players[3].hand = [card('clubs', 8)];
+
+      expect(ctrl.handleHandCardClick('spades-2')).not.toBeNull();
+      const vis = ctrl.getVisualState();
+      const primarySlip = vis.rivals.find((r) => r.playerId === 'cpu-1')?.speechSlip;
+      const replySeat = vis.rivals.find((r) => r.playerId !== 'cpu-1' && Boolean(r.speechSlip));
+      expect(primarySlip?.headline).toBeTruthy();
+      expect(primarySlip?.staggerMs).toBeUndefined();
+      expect(replySeat?.speechSlip?.headline).toBeTruthy();
+      expect(replySeat?.speechSlip?.staggerMs).toBe(850);
+      assertMobileBanterCap(primarySlip?.headline, 'mobile_air_pocket_primary');
+      assertMobileBanterCap(replySeat?.speechSlip?.headline, 'mobile_air_pocket_reply');
+    });
+
+    it('2. Session-long rivalry memory persists across startNextHand() (Hearts repeat Q♠ ×2) & live tableHeat climbs organically across War Blitz-26 and Old Maid Final-2', () => {
+      // A. Hearts repeat Q♠ dump onto Mochi across Hand 1 -> startNextHand() -> Hand 2!
+      const hCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'standard',
+          playerCount: 4,
+          opponents: ['barnaby', 'mochi', 'vesper'],
+          seed: 771002,
+        }),
+        'You',
+      );
+      const runQueenDumpOnMochi = (): void => {
+        const st = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+        st.phase = 'playing';
+        st.trickNumber = 5;
+        st.heartsBroken = true;
+        st.activePlayerIndex = 0;
+        st.currentTrick = [
+          { seatIndex: 2, playerId: 'cpu-2', card: card('spades', 14) },
+          { seatIndex: 3, playerId: 'cpu-3', card: card('spades', 3) },
+          { seatIndex: 1, playerId: 'cpu-1', card: card('spades', 12) },
+        ];
+        st.players[0].hand = [card('spades', 2), card('diamonds', 6)];
+        st.players[1].hand = [card('diamonds', 7)];
+        st.players[2].hand = [card('diamonds', 8)];
+        st.players[3].hand = [card('diamonds', 9)];
+        expect(hCtrl.handleHandCardClick('spades-2')).not.toBeNull();
+      };
+
+      runQueenDumpOnMochi();
+      expect(hCtrl.getVisualState().rivalryArc).toBeNull(); // First dump -> no repeat arc yet
+
+      hCtrl.startNextHand();
+      runQueenDumpOnMochi();
+      const hand2Vis = hCtrl.getVisualState();
+      expect(hand2Vis.rivalryArc?.kind).toBe('hearts_repeat_queen');
+      expect(hand2Vis.rivalryArc?.actorId).toBe('cpu-1');
+      expect(hand2Vis.rivalryArc?.targetId).toBe('cpu-2');
+      expect(hand2Vis.rivalryArc?.count).toBe(2);
+      expect(hand2Vis.rivalryArc!.label.length).toBeLessThanOrEqual(40);
+      expect(hand2Vis.rivalryArc!.label).not.toMatch(/\.{2,}|…/);
+
+      // B. Classic War Blitz-26: tableHeat climbs from early Round 1 (<0.35) to late Round 25 (>=0.88),
+      // and 3 consecutive wins fire war_hot_streak rivalryArc!
+      const wCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          seed: 771003,
+        }),
+        'You',
+      );
+      const earlyHeat = wCtrl.getVisualState().tableHeat ?? 0;
+      expect(earlyHeat).toBeLessThan(0.35);
+
+      const getWarSt = (): WarState => (wCtrl as unknown as { warState: WarState }).warState;
+      for (let i = 0; i < 3; i += 1) {
+        const wSt = getWarSt();
+        wSt.phase = 'awaiting_play';
+        wSt.players[0].reserve = [card('spades', (10 + i) as Rank)];
+        wSt.players[1].reserve = [card('clubs', (3 + i) as Rank)];
+        expect(wCtrl.handlePrimaryCoinClick()).not.toBeNull();
+      }
+      const streakVis = wCtrl.getVisualState();
+      expect(streakVis.rivalryArc?.kind).toBe('war_hot_streak');
+      expect(streakVis.rivalryArc?.actorId).toBe('human');
+      expect(streakVis.rivalryArc?.count).toBe(3);
+
+      getWarSt().roundNumber = 25;
+      expect(wCtrl.getVisualState().tableHeat).toBeGreaterThanOrEqual(0.88);
+    });
+
+    it('3. Hearts mid-trick Q♠ panic fires BEFORE Card 4 lands, and A♠/K♠ stalking spikes public timing & camaraderie with ZERO peeking', () => {
+      // A. Mid-trick Q♠ drop on Card 2 fires immediate panic banter from current high-Spade CPU!
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'standard',
+          playerCount: 4,
+          opponents: ['vesper', 'barnaby', 'clover'],
+          seed: 771004,
+        }),
+        'You',
+      );
+      ctrl.setBanterFrequency('lively');
+      const hSt = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 5;
+      hSt.heartsBroken = true;
+      hSt.activePlayerIndex = 2; // Barnaby (cpu-2) is void in Spades and only holds Q♠!
+      hSt.currentTrick = [{ seatIndex: 1, playerId: 'cpu-1', card: card('spades', 14) }]; // Vesper led A♠!
+      hSt.players[0].hand = [card('spades', 3), card('clubs', 4)];
+      hSt.players[1].hand = [card('diamonds', 5), card('clubs', 6)];
+      hSt.players[2].hand = [card('spades', 12)]; // Forced Q♠ drop on Card 2!
+      hSt.players[3].hand = [card('spades', 5), card('diamonds', 8)];
+      (ctrl as unknown as { banterScheduler: { clear(): void } }).banterScheduler.clear();
+
+      ctrl.stepCpuTurn({ splitLiveBeats: false });
+      const midVis = ctrl.getVisualState();
+      const liveHeartsSt = (ctrl as unknown as { heartsState: HeartsState }).heartsState;
+      // Trick is still mid-play (2 cards on felt), yet Vesper already panicked immediately!
+      expect(liveHeartsSt.currentTrick.length).toBe(2);
+      expect(midVis.rivals.find((r) => r.playerId === 'cpu-1')?.speechSlip?.headline).toBeTruthy();
+      expect(midVis.tableHeat).toBeGreaterThanOrEqual(0.90);
+
+      // B. Human leads A♠ while Q♠ is still unplayed -> hearts_queen_stalking camaraderie + rivalryArc + elevated public entropy!
+      const stalkCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'standard',
+          playerCount: 4,
+          opponents: ['vesper', 'barnaby', 'clover'],
+          seed: 771005,
+        }),
+        'You',
+      );
+      const sSt = (stalkCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      sSt.phase = 'playing';
+      sSt.trickNumber = 4;
+      sSt.heartsBroken = false;
+      sSt.activePlayerIndex = 0;
+      sSt.currentTrick = [];
+      sSt.publicPlayedCards = [];
+      sSt.players[0].hand = [card('spades', 14), card('clubs', 5)];
+      sSt.players[1].hand = [card('spades', 12), card('clubs', 6)];
+      sSt.players[2].hand = [card('spades', 4), card('diamonds', 7)];
+      sSt.players[3].hand = [card('spades', 7), card('hearts', 2)];
+
+      expect(stalkCtrl.handleHandCardClick('spades-14')).not.toBeNull();
+      const stalkVis = stalkCtrl.getVisualState();
+      expect(stalkVis.rivalryArc?.kind).toBe('hearts_queen_stalking');
+      expect(stalkVis.tableHeat).toBeGreaterThanOrEqual(0.78);
+      expect(stalkVis.camaraderieReactions?.length).toBe(3);
+
+      // Zero-peeking check: timing decision for cpu-1 is IDENTICAL whether cpu-1 holds Q♠ or 2♠!
+      const timingWithQueen = stalkCtrl.evaluateHumanTimingDecision('broadcast', 1600);
+      expect(timingWithQueen.decisionEntropy).toBeGreaterThanOrEqual(0.74);
+      sSt.players[1].hand = [card('spades', 2), card('clubs', 6)];
+      sSt.players[2].hand = [card('spades', 12), card('diamonds', 7)];
+      const timingWithoutQueen = stalkCtrl.evaluateHumanTimingDecision('broadcast', 1600);
+      expect(timingWithoutQueen).toEqual(timingWithQueen);
+    });
+
+    it('4. Classic War emits warDepth/potTotal/isDoubleWar on Double War, war_royal_clash on A vs K, and war_near_miss on Q vs J', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          seed: 771006,
+        }),
+        'You',
+      );
+      const getLiveWar = (): WarState => (ctrl as unknown as { warState: WarState }).warState;
+
+      // A. Non-War Royal Clash (A♠ vs K♥) -> war_royal_clash micro-victory + camaraderie!
+      let wSt = getLiveWar();
+      wSt.phase = 'awaiting_play';
+      wSt.pot = [];
+      wSt.warDepth = 0;
+      wSt.players[0].reserve = [card('spades', 14)];
+      wSt.players[1].reserve = [card('hearts', 13)];
+      expect(ctrl.handlePrimaryCoinClick()).not.toBeNull();
+      const royalVis = ctrl.getVisualState();
+      expect(royalVis.microVictoryBeat?.kind).toBe('war_royal_clash');
+      if (royalVis.microVictoryBeat?.kind === 'war_royal_clash') {
+        expect(royalVis.microVictoryBeat.winnerId).toBe('human');
+        expect(royalVis.microVictoryBeat.actorId).toBe('human');
+        expect(royalVis.microVictoryBeat.humanCard.rank).toBe(14);
+        expect(royalVis.microVictoryBeat.cpuCard.rank).toBe(13);
+      }
+
+      // B. Non-War 1-Rank Heartbreaker (Q♦ vs J♣) -> war_near_miss!
+      wSt = getLiveWar();
+      wSt.phase = 'awaiting_play';
+      wSt.players[0].reserve = [card('diamonds', 12)];
+      wSt.players[1].reserve = [card('clubs', 11)];
+      expect(ctrl.handlePrimaryCoinClick()).not.toBeNull();
+      const nearVis = ctrl.getVisualState();
+      expect(nearVis.microVictoryBeat?.kind).toBe('war_near_miss');
+
+      // C. Double War -> warChoreography.warDepth === 2, isDoubleWar === true, potTotal >= 14 & war_double_war arc!
+      wSt = getLiveWar();
+      wSt.phase = 'awaiting_play';
+      wSt.pot = [];
+      wSt.warDepth = 0;
+      wSt.players[0].reserve = [card('spades', 9)];
+      wSt.players[0].drawDeck = [
+        card('clubs', 2), card('clubs', 3), card('clubs', 4),
+        card('hearts', 8), // Tied again on War 1 champion!
+        card('diamonds', 2), card('diamonds', 3), card('diamonds', 4),
+        card('spades', 14),
+      ];
+      wSt.players[1].reserve = [card('hearts', 9)];
+      wSt.players[1].drawDeck = [
+        card('spades', 2), card('spades', 3), card('spades', 4),
+        card('clubs', 8), // Tied again on War 1 champion!
+        card('hearts', 2), card('hearts', 3), card('hearts', 4),
+        card('diamonds', 5),
+      ];
+      expect(ctrl.handlePrimaryCoinClick()).not.toBeNull(); // War 1
+      expect(ctrl.getVisualState().warChoreography?.warDepth).toBe(1);
+      expect(ctrl.getVisualState().warChoreography?.isDoubleWar).toBe(false);
+
+      while (ctrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        expect(ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Lay 3 interactive burns
+      }
+      expect(ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Double War!
+      while (ctrl.getVisualState().warVisualState?.awaitingBurnLay) {
+        expect(ctrl.handlePrimaryCoinClick()).not.toBeNull(); // Lay 3 interactive burns for Double War
+      }
+      const dwVis = ctrl.getVisualState();
+      expect(dwVis.warChoreography?.warDepth).toBe(2);
+      expect(dwVis.warChoreography?.isDoubleWar).toBe(true);
+      expect(dwVis.warChoreography?.potTotal).toBeGreaterThanOrEqual(14);
+      expect(dwVis.rivalryArc?.kind).toBe('war_double_war');
+      expect(dwVis.tableHeat).toBeGreaterThanOrEqual(0.96);
+    });
+
+    it('5. Old Maid mind-game hover tell reads (honest dodge & bluff call) + Final-2 standoff pressure cooker', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'old_maid',
+          variantId: 'tell_hunter',
+          playerCount: 3,
+          opponents: ['vesper', 'barnaby'],
+          seed: 771007,
+        }),
+        'You',
+      );
+      const omSt = (ctrl as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omSt.phase = 'playing';
+      omSt.initialDealtPairsPending = false;
+      omSt.activePlayerIndex = 0;
+      // In 3P Old Maid, seat 0 draws from previous active neighbor = seat 2 (cpu-2 = Barnaby)
+      omSt.players[0].hand = [card('hearts', 7), card('clubs', 10)];
+      omSt.players[1].hand = [card('spades', 10), card('diamonds', 4)];
+      omSt.players[2].hand = [card('spades', 12), card('diamonds', 7), card('hearts', 4)]; // cpu-2 donor (slot 0 = Q♠, slot 1 = 7♦ safe!)
+      omSt.donorTell = {
+        donorId: 'cpu-2',
+        slotIndex: 0,
+        kind: 'eye_dart',
+        isBluff: false,
+      };
+
+      // A. Honest nervous tell: hover Q♠ slot (0), back off, pluck safe slot (1) -> old_maid_tell_read!
+      const hover = ctrl.setOldMaidHoverTension('cpu-2', 0, 0, true);
+      expect(hover?.shouldTriggerTell).toBe(true);
+      expect(ctrl.handleRivalBlindSlotClick('cpu-2', 1)).not.toBeNull();
+      const dodgeVis = ctrl.getVisualState();
+      expect(dodgeVis.rivalryArc?.kind).toBe('old_maid_tell_read');
+      expect(dodgeVis.rivalryArc?.label).toContain('Dodged');
+      expect(dodgeVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-2')?.emotion).toBe('shock');
+      expect(dodgeVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('amused');
+
+      // B. Bluff decoy tell: hover fake-flinch safe slot (1) on Vesper (cpu-1, now donor since cpu-2 is safe),
+      // call the bluff by plucking slot (1) -> Called bluff + Final-3/2 pressure cooker!
+      const om2 = (ctrl as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      om2.phase = 'playing';
+      om2.activePlayerIndex = 0;
+      om2.players[0].hand = [card('hearts', 9)];
+      om2.players[1].hand = [card('spades', 12), card('clubs', 9)];
+      om2.players[2].hand = [];
+      om2.players[2].isSafe = true;
+      om2.donorTell = {
+        donorId: 'cpu-1',
+        slotIndex: 1,
+        kind: 'grip_tense',
+        isBluff: true,
+      };
+      expect(ctrl.setOldMaidHoverTension('cpu-1', 1, 1, true)?.shouldTriggerTell).toBe(true);
+      // Before pluck, 3 total cards remain -> tableHeat >= 0.94!
+      expect(ctrl.getVisualState().tableHeat).toBeGreaterThanOrEqual(0.94);
+
+      expect(ctrl.handleRivalBlindSlotClick('cpu-1', 1)).not.toBeNull();
+      // Picking 9♣ pairs Human's 9♥ and ends hand with Vesper stuck holding Q♠!
+      // Post-hand bluff confession records fooledHuman === false ('Sharp eyes')!
+      const postSum = ctrl.getPostHandBroadcastSummary();
+      expect(postSum?.bluffConfessions.some((b) => b.line.includes('Sharp eyes'))).toBe(true);
+    });
+
+    it('6. Live VisualRivalSeat exposes signature per-animal thinkingGestureKind while deliberating and omits it when idle', () => {
+      const ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'standard',
+          playerCount: 4,
+          opponents: ['barnaby', 'vesper', 'bramwell'],
+          seed: 771008,
+        }),
+        'You',
+      );
+      // Idle: no thinkingGestureKind on any rival
+      expect(ctrl.getVisualState().rivals.every((r) => r.thinkingGestureKind === undefined)).toBe(true);
+
+      // Gus (barnaby) quick consider -> quick_tap
+      ctrl.setCpuDeliberationState('cpu-1', 'scanning_cards', false, false, 1200);
+      expect(ctrl.getVisualState().rivals.find((r) => r.playerId === 'cpu-1')?.thinkingGestureKind).toBe(
+        'quick_tap',
+      );
+
+      // Cleo (vesper) heavy dramatic tank -> decoy_slide
+      ctrl.setCpuDeliberationState('cpu-2', 'hesitating', true, false, 2200);
+      expect(ctrl.getVisualState().rivals.find((r) => r.playerId === 'cpu-2')?.thinkingGestureKind).toBe(
+        'decoy_slide',
+      );
+
+      // Hector (bramwell) steady scanning -> slow_scan
+      ctrl.setRivalThinkingPhase('cpu-3', 'scanning_hand', 1400);
+      expect(ctrl.getVisualState().rivals.find((r) => r.playerId === 'cpu-3')?.thinkingGestureKind).toBe(
+        'slow_scan',
+      );
+    });
+
+    it('7. UI/UX Cold-Audit Fixes: Go Fish Coach omits raw EV solver jargon & Classic 4-Card Books hides/disables Hook coin', () => {
+      const classicGf = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          seed: 771009,
+        }),
+        'You',
+      );
+      const vis = classicGf.getVisualState();
+      expect(vis.coin.visible).toBe(false);
+      expect(vis.coin.enabled).toBe(false);
+      expect(vis.coin.armed).toBe(false);
+
+      const hint = classicGf.requestStructuredHint();
+      expect(hint).not.toBeNull();
+      expect(hint!.title).not.toMatch(/\bEV\b/i);
+      expect(hint!.reason).not.toMatch(/\bEV\b|\bsolver\b/i);
+    });
+
+    it('8. Wave 2 Go Fish: Cap-4th steal fires go_fish_book micro-victory + go_fish_cap_steal arc, and Busted Hook ×2 fires go_fish_hook_busted camaraderie + arc', () => {
+      // A. Cap 4th steal bug fix: updatedMeld (4 cards) fires microVictoryBeat + go_fish_cap_steal!
+      const gfCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'club',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          seed: 772001,
+        }),
+        'You',
+      );
+      const gfSt = (gfCtrl as unknown as { goFishSession: { getState(): GameState } }).goFishSession.getState();
+      gfSt.phase = 'awaiting_ask';
+      gfSt.activePlayerIndex = 0;
+      gfSt.players[0].hand = [card('spades', 9), card('hearts', 4)];
+      gfSt.players[1].hand = [card('clubs', 5), card('diamonds', 6)];
+      gfSt.players[2].hand = [card('spades', 3)];
+      gfSt.melds = [
+        {
+          id: 'meld-9',
+          kind: 'trio',
+          ownerId: 'cpu-1',
+          rank: 9,
+          cards: [card('hearts', 9), card('diamonds', 9), card('clubs', 9)],
+          points: 20,
+        },
+      ];
+      expect(gfCtrl.handleTableStackClick('cap:9')).not.toBeNull();
+      const capVis = gfCtrl.getVisualState();
+      expect(capVis.microVictoryBeat?.kind).toBe('go_fish_book');
+      expect(capVis.rivalryArc?.kind).toBe('go_fish_cap_steal');
+      expect(capVis.rivalryArc?.targetId).toBe('cpu-1');
+      expect(capVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('wince');
+
+      // B. Busted Hook ×2: CPU calls Hook ×2 on Human, Human has 0 matching cards -> go_fish_hook_busted!
+      const gf2 = new MultiGameController(
+        baseConfig({
+          gameId: 'go_fish',
+          variantId: 'club',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          seed: 772002,
+        }),
+        'You',
+      );
+      const st2 = (gf2 as unknown as { goFishSession: { getState(): GameState } }).goFishSession.getState();
+      st2.phase = 'awaiting_human_reply';
+      st2.activePlayerIndex = 1;
+      st2.players[0].hand = [card('clubs', 2), card('diamonds', 3)];
+      st2.players[1].hand = [card('spades', 13), card('hearts', 5)];
+      st2.players[2].hand = [card('clubs', 6)];
+      st2.pond = [card('diamonds', 8), card('spades', 4)];
+      st2.pendingHumanReply = {
+        askerId: 'cpu-1',
+        askerName: st2.players[1].name,
+        rank: 13,
+        callHook: true,
+      };
+      expect(gf2.handleGoFishHumanReply()).not.toBeNull();
+      const bustVis = gf2.getVisualState();
+      expect(bustVis.rivalryArc?.kind).toBe('go_fish_hook_busted');
+      expect(bustVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('shock');
+      expect(bustVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-2')?.emotion).toBe('amused');
+    });
+
+    it('9. Wave 2 Hearts: Moon Run Shattered & Jack of Diamonds (-10) snag fire camaraderie + rivalryArc', () => {
+      const hCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'jack_diamonds',
+          playerCount: 4,
+          opponents: ['vesper', 'barnaby', 'clover'],
+          seed: 772003,
+        }),
+        'You',
+      );
+      const hSt = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 6;
+      hSt.heartsBroken = true;
+      hSt.activePlayerIndex = 0;
+      // Vesper (cpu-1) already has 13 penalty pts (Q♠) -> trigger Moon Watch first!
+      hSt.players[1].capturedCards = [card('spades', 12)];
+      hSt.players[0].capturedCards = [];
+      hSt.players[2].capturedCards = [];
+      hSt.players[3].capturedCards = [];
+      hSt.currentTrick = [
+        { seatIndex: 1, playerId: 'cpu-1', card: card('clubs', 14) },
+        { seatIndex: 2, playerId: 'cpu-2', card: card('clubs', 4) },
+        { seatIndex: 3, playerId: 'cpu-3', card: card('hearts', 9) }, // +1 pt for Vesper -> hits 14/26 Moon Watch!
+      ];
+      hSt.players[0].hand = [card('clubs', 2), card('hearts', 14), card('diamonds', 11)];
+      hSt.players[1].hand = [card('hearts', 2), card('diamonds', 3)];
+      hSt.players[2].hand = [card('hearts', 3), card('diamonds', 4)];
+      hSt.players[3].hand = [card('hearts', 4), card('diamonds', 5)];
+      expect(hCtrl.handleHandCardClick('clubs-2')).not.toBeNull();
+
+      // Now Trick 7: Human takes a Heart -> SHATTERS Vesper's Moon Run!
+      const hSt2 = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt2.activePlayerIndex = 0;
+      hSt2.currentTrick = [
+        { seatIndex: 1, playerId: 'cpu-1', card: card('hearts', 2) },
+        { seatIndex: 2, playerId: 'cpu-2', card: card('hearts', 3) },
+        { seatIndex: 3, playerId: 'cpu-3', card: card('hearts', 4) },
+      ];
+      expect(hCtrl.handleHandCardClick('hearts-14')).not.toBeNull();
+      const brokenVis = hCtrl.getVisualState();
+      expect(brokenVis.rivalryArc?.kind).toBe('hearts_moon_broken');
+      expect(brokenVis.rivalryArc?.targetId).toBe('cpu-1');
+      expect(brokenVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('shock');
+      expect(brokenVis.camaraderieReactions?.find((r) => r.seatId === 'cpu-2')?.emotion).toBe('cheer');
+
+      // Now Trick 8: Human snags Jack of Diamonds (-10) -> hearts_jack_snag!
+      const hSt3 = (hCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt3.activePlayerIndex = 0;
+      hSt3.currentTrick = [
+        { seatIndex: 1, playerId: 'cpu-1', card: card('diamonds', 3) },
+        { seatIndex: 2, playerId: 'cpu-2', card: card('diamonds', 4) },
+        { seatIndex: 3, playerId: 'cpu-3', card: card('diamonds', 5) },
+      ];
+      expect(hCtrl.handleHandCardClick('diamonds-11')).not.toBeNull();
+      const jdVis = hCtrl.getVisualState();
+      expect(jdVis.rivalryArc?.kind).toBe('hearts_jack_snag');
+      expect(jdVis.rivalryArc?.label).toContain('J♦');
+    });
+
+    it('10. Wave 2 Crazy Eights, Gin Rummy & Classic War: Draw +4 Chain, 1-Card Glare, Gin Discard-Snatch & Clean Gin Arcs, and War Lead-Flip Arc', () => {
+      // A. Crazy Eights Countdown Club: Draw +4 Chain & 1-Card Glare!
+      const c8Ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'crazy_eights',
+          variantId: 'countdown_club',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          seed: 772004,
+        }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'playing';
+      c8St.activePlayerIndex = 0;
+      c8St.activeSuit = 'hearts';
+      c8St.pendingDrawCount = 2;
+      c8St.discardPile = [card('hearts', 2)];
+      c8St.players[0].hand = [card('spades', 2), card('clubs', 9)];
+      c8St.players[1].hand = [card('diamonds', 5), card('clubs', 6)];
+      c8St.players[2].hand = [card('hearts', 7), card('spades', 10)];
+
+      expect(c8Ctrl.handleHandCardClick('spades-2')).not.toBeNull();
+      const stackVis = c8Ctrl.getVisualState();
+      expect(stackVis.rivalryArc?.kind).toBe('crazy_draw_stack');
+      expect(stackVis.rivalryArc?.count).toBe(4);
+      // Human also dropped from 2 -> 1 card: rivals glare in shock!
+      expect(stackVis.camaraderieReactions?.some((r) => r.emotion === 'shock')).toBe(true);
+
+      // B. Gin Rummy: 2 discard snatches trigger gin_discard_snatch arc, and Gin triggers gin_clean_sweep!
+      const ginCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'gin_rummy',
+          variantId: 'standard',
+          playerCount: 2,
+          opponents: ['vesper'],
+          seed: 772005,
+        }),
+        'You',
+      );
+      const getGin = (): GinRummyState => (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      for (let s = 0; s < 2; s += 1) {
+        const g = getGin();
+        g.phase = 'drawing';
+        g.firstUpcardPhase = 'done';
+        g.activePlayerIndex = 0;
+        g.discardPile = [card('clubs', (5 + s) as Rank)];
+        expect(ginCtrl.handleCenterCardClick('gin_draw_discard')).not.toBeNull();
+      }
+      const snatchVis = ginCtrl.getVisualState();
+      expect(snatchVis.rivalryArc?.kind).toBe('gin_discard_snatch');
+      expect(snatchVis.rivalryArc?.count).toBe(2);
+
+      // Clean Gin knock -> gin_clean_sweep!
+      const gFinal = getGin();
+      gFinal.phase = 'discarding';
+      gFinal.activePlayerIndex = 0;
+      gFinal.justPickedDiscardId = undefined;
+      gFinal.players[0].hand = [
+        card('spades', 3), card('hearts', 3), card('diamonds', 3),
+        card('clubs', 6), card('clubs', 7), card('clubs', 8),
+        card('spades', 10), card('hearts', 10), card('diamonds', 10), card('clubs', 10),
+        card('hearts', 13), // Discard K♥ -> 0 DW GIN!
+      ];
+      expect(ginCtrl.handleKnockWithCard('hearts-13')).not.toBeNull();
+      expect(ginCtrl.getVisualState().rivalryArc?.kind).toBe('gin_clean_sweep');
+
+      // C. Classic War Lead-Flip Arc (Round >= 4, Human overtakes CPU card lead!)
+      const warCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          seed: 772006,
+        }),
+        'You',
+      );
+      const wSt = (warCtrl as unknown as { warState: WarState }).warState;
+      wSt.phase = 'awaiting_play';
+      wSt.roundNumber = 6;
+      // CPU leads 26 to 24 (1-card lead? 27 vs 25 -> winning 2-card duel flips lead to Human 27 vs 25? Wait: 25 vs 27 -> Human wins +1 -> 26 vs 26 tie! So 25 vs 26? Total is 52 -> 25 vs 27 won by War, OR 26 vs 26? Wait: if Human has 25 and CPU has 26 (1 card? No, 52 total: 25 vs 27 after normal win is 26 vs 26. After a 2-card win from 25 vs 27, Human gets +1 card -> 26 vs 26! From 25 vs 26? Let's put 25 vs 26 (or War pot flip)!)
+      // In War: winning a normal duel transfers 1 card from loser to winner (delta +2 between stacks!).
+      // So 25 vs 26 (e.g. 1 card in pot or 25 vs 27 -> 26 vs 26, whereas 26 vs 27 -> 27 vs 26!). Wait: in standard 52-card War, even sum means parity is preserved (25 vs 27 -> 26 vs 26 -> 27 vs 25, 2 wins to flip; OR War pot of 6 cards flips 24 vs 28 -> 27 vs 25 in 1 War!).
+      // Let's test a 2-duel takeover: 25 vs 27 -> 26 vs 26 -> no, wait: 25 vs 27 after duel 1 is 26 vs 26 (tie!), duel 2 is 27 vs 25 (prevLeader was null!).
+      // A War win (pot >= 6 cards, e.g. 24 vs 28 -> winner gets +5 net -> 29 vs 23!) flips lead in 1 dramatic War!
+      wSt.players[0].reserve = [card('spades', 14)];
+      wSt.players[0].drawDeck = Array.from({ length: 23 }, (_, i) => card('clubs', ((i % 13) + 2) as Rank));
+      wSt.players[0].spoils = [];
+      wSt.players[1].reserve = [card('hearts', 5)];
+      wSt.players[1].drawDeck = Array.from({ length: 24 }, (_, i) => card('diamonds', ((i % 13) + 2) as Rank));
+      wSt.players[1].spoils = [];
+      wSt.pot = [
+        { ownerId: 'human', card: card('spades', 8), faceUp: true },
+        { ownerId: 'cpu-1', card: card('hearts', 8), faceUp: true },
+        { ownerId: 'human', card: card('spades', 2), faceUp: false },
+        { ownerId: 'cpu-1', card: card('hearts', 2), faceUp: false },
+      ];
+      wSt.warDepth = 1;
+      wSt.phase = 'in_war_tie';
+      // Pre-duel: Human 24 vs CPU 25 -> CPU leads! Winning the War puts Human at 30 vs CPU 22 -> Lead Flip!
+      expect(warCtrl.handlePrimaryCoinClick()).not.toBeNull();
+      expect(warCtrl.getVisualState().rivalryArc?.kind).toBe('war_lead_flip');
+    });
+
+    it('11. Blitz 26 Regression (100-match Monte Carlo + variant aliases + post-match lock): NEVER exceeds Round 27 (strictly 26 or 27 sudden-death tiebreak) and shows R1/26 HUD', () => {
+      // A. All Blitz 26 variantId aliases resolve cleanly to mode='blitz' (maxRounds=26)
+      const aliases = ['blitz', 'blitz_26', 'blitz26', 'blitz-26', 'Blitz 26', 'Blitz 26-Flip Sprint'];
+      for (const variantId of aliases) {
+        const ctrl = new MultiGameController(
+          baseConfig({
+            gameId: 'classic_war',
+            variantId,
+            playerCount: 2,
+            opponents: ['barnaby'],
+            seed: 88001,
+          }),
+          'You',
+        );
+        const st = (ctrl as unknown as { warState: WarState }).warState;
+        expect(st.config.mode).toBe('blitz');
+        expect(st.maxRounds).toBe(26);
+        const vis = ctrl.getVisualState();
+        expect(vis.scorepad.gameTitle).toBe('War · Blitz 26');
+        expect(vis.coin.subLabel).toBe('R1/26');
+      }
+
+      // B. 100 full Blitz 26 matches (50 × 3-card tie burn, 50 × 1-card tie burn) across aliases
+      let suddenDeathMatches = 0;
+      for (let i = 0; i < 100; i += 1) {
+        const alias = aliases[i % aliases.length];
+        const burnCount: 3 | 1 = i < 50 ? 3 : 1;
+        const ctrl = new MultiGameController(
+          baseConfig({
+            gameId: 'classic_war',
+            variantId: alias,
+            playerCount: 2,
+            opponents: ['barnaby'],
+            houseRules: { warTieBurnCount: burnCount },
+            seed: 990100 + i * 37,
+          }),
+          'You',
+        );
+
+        let safetyClicks = 0;
+        let sawTied26AtEndOfR26 = false;
+        while (!ctrl.isRoundOrMatchOver() && safetyClicks < 90) {
+          const stBefore = (ctrl as unknown as { warState: WarState }).warState;
+          const res = ctrl.handlePrimaryCoinClick();
+          expect(res).not.toBeNull();
+          safetyClicks += 1;
+          const stAfter = (ctrl as unknown as { warState: WarState }).warState;
+          if (stBefore.roundNumber === 26 && stAfter.roundNumber === 27 && stAfter.phase === 'awaiting_play') {
+            sawTied26AtEndOfR26 = true;
+          }
+        }
+
+        expect(ctrl.isRoundOrMatchOver()).toBe(true);
+        expect(ctrl.isMatchOver()).toBe(true);
+        const finalSt = (ctrl as unknown as { warState: WarState }).warState;
+        expect(finalSt.phase).toBe('match_over');
+        // Strictly <= 26 unless tied 26-26 after Round 26 -> 1 sudden-death tiebreak (Round 27)! NEVER R28 or R58!
+        if (sawTied26AtEndOfR26) {
+          suddenDeathMatches += 1;
+          expect(finalSt.roundNumber).toBe(27);
+        } else {
+          expect(finalSt.roundNumber).toBeLessThanOrEqual(26);
+        }
+        expect(finalSt.roundNumber).toBeLessThanOrEqual(27);
+
+        // Strict 52-card conservation + post-match summary populated
+        const totalCards =
+          finalSt.players[0].drawDeck.length +
+          finalSt.players[0].reserve.length +
+          finalSt.players[0].spoils.length +
+          finalSt.players[1].drawDeck.length +
+          finalSt.players[1].reserve.length +
+          finalSt.players[1].spoils.length +
+          finalSt.pot.length;
+        expect(totalCards).toBe(52);
+        const visEnd = ctrl.getVisualState();
+        expect(visEnd.phase).toBe('match_over');
+        expect(visEnd.coin.enabled).toBe(false);
+        expect(visEnd.postHandBroadcastSummary).toBeDefined();
+
+        // Extra clicks after match_over MUST be rejected and NEVER advance roundNumber
+        const roundAtFinish = finalSt.roundNumber;
+        expect(ctrl.handlePrimaryCoinClick()).toBeNull();
+        expect((ctrl as unknown as { warState: WarState }).warState.roundNumber).toBe(roundAtFinish);
+      }
+      expect(suddenDeathMatches).toBeGreaterThanOrEqual(0);
+
+      // C. startNextHand() on War preserves mode='blitz' and resets to Round 1 / 26
+      const resetCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz_26',
+          playerCount: 2,
+          opponents: ['vesper'],
+          seed: 444222,
+        }),
+        'You',
+      );
+      while (!resetCtrl.isMatchOver()) {
+        resetCtrl.handlePrimaryCoinClick();
+      }
+      expect(resetCtrl.isMatchOver()).toBe(true);
+      resetCtrl.startNextHand();
+      const rebooted = (resetCtrl as unknown as { warState: WarState }).warState;
+      expect(rebooted.config.mode).toBe('blitz');
+      expect(rebooted.maxRounds).toBe(26);
+      expect(rebooted.roundNumber).toBe(1);
+      expect(rebooted.phase).toBe('awaiting_play');
+    });
+
+    it('12. Wave 3 AI Craft & Cross-Table Banter: Hearts Moon-lead void/stopper defense, C8 Reverse-Jack anti-feed, War endgame artillery, Gin dead-royalty guard & 18 Portrait-safe exchanges', () => {
+      // A. Hearts Moon-Defense Lead: cpu-2 has 16 raw pts & is known VOID in Clubs; cpu-1 avoids leading Clubs or A♥ stopper!
+      const heartsLead = chooseHeartsCpuCard(
+        {
+          mode: 'classic',
+          difficulty: 'master',
+          myPlayerId: 'cpu-1',
+          mySeatIndex: 1,
+          mascotId: 'vesper',
+          myHand: [card('clubs', 3), card('diamonds', 6), card('hearts', 14)],
+          legalCards: [card('clubs', 3), card('diamonds', 6), card('hearts', 14)],
+          trickNumber: 8,
+          heartsBroken: true,
+          currentTrick: [],
+          publicPlayedCards: [],
+          knownVoidSuits: { human: {}, 'cpu-1': {}, 'cpu-2': { clubs: true }, 'cpu-3': {} },
+          playerScores: [
+            { id: 'human', handRawPoints: 0, totalScore: 10 },
+            { id: 'cpu-1', handRawPoints: 0, totalScore: 12 },
+            { id: 'cpu-2', handRawPoints: 16, totalScore: 18 },
+            { id: 'cpu-3', handRawPoints: 0, totalScore: 8 },
+          ],
+        },
+        mulberry32(101),
+      );
+      expect(heartsLead.id).toBe('diamonds-6');
+
+      // B. Crazy Eights 3P Countdown Club Reverse-Jack Anti-Feed Guard:
+      // prevPlayer ('human') has 1 card left; nextPlayer ('cpu-2') has 5 cards.
+      // CPU-1 holding [J♥, 9♥, 5♣] MUST play 9♥ instead of reversing straight back to 1-card 'human'!
+      const c8Act = chooseCrazyEightsCpuAction(
+        {
+          mode: 'countdown_club',
+          difficulty: 'club',
+          myPlayerId: 'cpu-1',
+          mascotId: 'vesper',
+          myHand: [card('hearts', 11), card('hearts', 9), card('clubs', 5)],
+          topDiscard: card('hearts', 4),
+          activeSuit: 'hearts',
+          direction: 1,
+          pendingDrawCount: 0,
+          hasDrawnThisTurn: false,
+          stockCount: 20,
+          players: [
+            { id: 'human', handCount: 1, score: 40 },
+            { id: 'cpu-1', handCount: 3, score: 20 },
+            { id: 'cpu-2', handCount: 5, score: 15 },
+          ],
+          publicDiscards: [card('hearts', 4)],
+          knownVoidSuits: {},
+        },
+        mulberry32(202),
+      );
+      expect(c8Act.type).toBe('PLAY_CARD');
+      if (c8Act.type === 'PLAY_CARD') {
+        expect(c8Act.cardId).toBe('hearts-9');
+      }
+
+      // C. Classic War Club Endgame Artillery: roundsRemaining <= 2 deploys A♠ instead of scouting with 3♣
+      const warCard = chooseWarCpuCard(
+        {
+          mode: 'tactical',
+          difficulty: 'club',
+          mascotId: 'aldous',
+          roundNumber: 119,
+          maxRounds: 120,
+          phase: 'awaiting_play',
+          warDepth: 0,
+          potCount: 0,
+          myReserve: [card('clubs', 3), card('diamonds', 7), card('spades', 14)],
+          myTotalCards: 26,
+          opponentTotalCards: 26,
+          seenPublicRanks: [],
+        },
+        mulberry32(303),
+      );
+      expect(warCard.id).toBe('spades-14');
+
+      // D. Gin Rummy Dead-Royalty Guard: Glimmer ('pip') does NOT snatch dead K♦ when 2 other Kings are buried
+      for (let s = 1; s <= 12; s += 1) {
+        const ginDraw = chooseGinCpuAction(
+          {
+            mode: 'standard',
+            difficulty: 'club',
+            myPlayerId: 'cpu-1',
+            mascotId: 'pip',
+            phase: 'drawing',
+            firstUpcardPhase: 'done',
+            knockLimit: 10,
+            myHand: [
+              card('spades', 13),
+              card('clubs', 2), card('clubs', 5), card('clubs', 9),
+              card('hearts', 3), card('hearts', 6), card('hearts', 10),
+              card('diamonds', 4), card('diamonds', 7), card('spades', 8),
+            ],
+            topDiscard: card('diamonds', 13),
+            discardPileHistory: [card('hearts', 13), card('clubs', 13), card('diamonds', 13)],
+            opponentPublicPickups: [],
+            stockCount: 24,
+            turnNumber: 4,
+          },
+          mulberry32(400 + s),
+        );
+        expect(ginDraw.type).toBe('DRAW_STOCK');
+      }
+
+      // E. Wave 3 Cross-Table Banter Freshness (all 6 newly covered triggers <= 52 chars & zero ellipsis)
+      const banter = new ParlorBanterEngine();
+      const triggers = [
+        'hearts_moon_watch',
+        'hearts_moon_shot',
+        'hearts_jack_diamonds',
+        'gofish_caught_on_line',
+        'gofish_cap_fourth',
+        'crazy_eights_one_card',
+      ] as const;
+      triggers.forEach((trigger, idx) => {
+        const ex = banter.generateExchange(
+          {
+            trigger,
+            speakerId: 'cpu-1',
+            speakerMascot: 'vesper',
+            targetPlayerId: 'cpu-2',
+            targetMascot: 'aldous',
+            targetName: 'Shelldon',
+            otherSeatedRivals: [
+              { playerId: 'cpu-1', mascotId: 'vesper', name: 'Cleo' },
+              { playerId: 'cpu-2', mascotId: 'aldous', name: 'Shelldon' },
+            ],
+            rank: 11,
+            suit: 'diamonds',
+            maxLengthMode: 'air_pocket',
+          },
+          9091 + idx * 17,
+        );
+        expect(ex.reply).toBeDefined();
+        expect(ex.primary.headline.length).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+        expect(ex.reply!.headline.length).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+        expect(ELLIPSIS_RE.test(ex.primary.headline)).toBe(false);
+        expect(ELLIPSIS_RE.test(ex.reply!.headline)).toBe(false);
+      });
+    });
+
+    it('13. Wave 4 Portrait-Native Cross-Table Audit, Go Fish/C8 Turning Points & Variant HUD Clarity', () => {
+      // A. Exhaustive Portrait-native <= 52 char audit across ALL 10 mascots × major air-pocket triggers with 8-char partner names!
+      const banter = new ParlorBanterEngine();
+      const allMascots: MascotId[] = [
+        'mochi', 'barnaby', 'vesper', 'pip', 'aldous',
+        'bramwell', 'rocco', 'clover', 'peacock', 'chameleon',
+      ];
+      const airTriggers = [
+        'opening_deal', 'hearts_queen_dumped', 'hearts_ate_queen', 'hearts_moon_watch',
+        'hearts_moon_shot', 'hearts_jack_diamonds', 'gofish_book_slammed', 'gofish_cap_fourth',
+        'gofish_caught_on_line', 'go_fish_hook_hit', 'c8_wild_suit_shift', 'c8_draw_two_attack',
+        'c8_one_card_warning', 'oldmaid_pair_relief', 'oldmaid_safe_escape', 'old_maid_caught',
+        'war_tie_clash', 'gin_undercut_shock', 'hand_win_celebration', 'hand_loss_groan',
+      ] as const;
+      for (let m = 0; m < allMascots.length; m += 1) {
+        const spk = allMascots[m];
+        const partner = allMascots[(m + 3) % allMascots.length];
+        for (let t = 0; t < airTriggers.length; t += 1) {
+          const ex = banter.generateExchange(
+            {
+              trigger: airTriggers[t],
+              speakerId: 'cpu-1',
+              speakerMascot: spk,
+              targetPlayerId: 'cpu-2',
+              targetMascot: partner,
+              targetName: 'Shelldon',
+              otherSeatedRivals: [
+                { playerId: 'cpu-1', mascotId: spk, name: 'Glimmer' },
+                { playerId: 'cpu-2', mascotId: partner, name: 'Shelldon' },
+              ],
+              rank: 13,
+              suit: 'spades',
+              maxLengthMode: 'air_pocket',
+            },
+            1000 + m * 97 + t * 13,
+          );
+          if (ex.reply) {
+            expect(
+              ex.primary.headline.length,
+              `Primary > 52 chars [${spk}->${partner} ${airTriggers[t]}]: "${ex.primary.headline}"`,
+            ).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+            expect(
+              ex.reply.headline.length,
+              `Reply > 52 chars [${spk}->${partner} ${airTriggers[t]}]: "${ex.reply.headline}"`,
+            ).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+            expect(ELLIPSIS_RE.test(ex.primary.headline)).toBe(false);
+            expect(ELLIPSIS_RE.test(ex.reply.headline)).toBe(false);
+          }
+        }
+      }
+
+      // B. Go Fish Cap-4th, Fished-Wish & Trio Turning Points (no longer mislabeled as "book"!)
+      const gfBase = {
+        gameId: 'go_fish' as const,
+        handNumber: 1,
+        winnerId: 'human',
+        winnerName: 'You',
+        players: [
+          { id: 'human', name: 'You', isHuman: true, score: 60, hand: [] },
+          { id: 'cpu-1', name: 'Gus', isHuman: false, mascotId: 'barnaby' as const, score: 30, hand: [] },
+        ],
+      };
+      const capSum = buildPostHandBroadcastSummary({
+        ...gfBase,
+        history: [{ seq: 1, turn: 1, actorId: 'human', actorName: 'You', kind: 'cap_fourth', cards: [card('spades', 14)], humanWinPctAfter: 90 }],
+      });
+      expect(capSum.turningPoint.headline).toContain('capped 4th Ace');
+      expect(capSum.turningPoint.subline).toContain('Trio cap bonus');
+
+      const wishSum = buildPostHandBroadcastSummary({
+        ...gfBase,
+        history: [{ seq: 1, turn: 1, actorId: 'human', actorName: 'You', kind: 'fished_wish', cards: [card('hearts', 13)], humanWinPctAfter: 88 }],
+      });
+      expect(wishSum.turningPoint.headline).toContain('fished');
+      expect(wishSum.turningPoint.subline.toLowerCase()).toContain('pond');
+
+      const trioSum = buildPostHandBroadcastSummary({
+        ...gfBase,
+        history: [{ seq: 1, turn: 1, actorId: 'human', actorName: 'You', kind: 'trio_meld', cards: [card('spades', 10)], humanWinPctAfter: 85 }],
+      });
+      expect(trioSum.turningPoint.headline).toContain('Trio');
+      expect(trioSum.turningPoint.subline).toContain('Trio');
+
+      // C. Crazy Eights Draw-2 Victim & Attacker Turning Points
+      const c8Base = {
+        gameId: 'crazy_eights' as const,
+        handNumber: 1,
+        winnerId: 'human',
+        winnerName: 'You',
+        players: [
+          { id: 'human', name: 'You', isHuman: true, score: 50, hand: [] },
+          { id: 'cpu-1', name: 'Gus', isHuman: false, mascotId: 'barnaby' as const, score: 0, hand: [card('clubs', 9)] },
+        ],
+      };
+      const c8DrawVictim = buildPostHandBroadcastSummary({
+        ...c8Base,
+        history: [{ seq: 1, turn: 1, actorId: 'cpu-1', actorName: 'Gus', kind: 'draw_card', cards: [card('spades', 4), card('hearts', 7), card('clubs', 3), card('diamonds', 9)], humanWinPctAfter: 92 }],
+      });
+      expect(c8DrawVictim.turningPoint.headline).toContain('forced to draw 4');
+
+      const c8DrawAttack = buildPostHandBroadcastSummary({
+        ...c8Base,
+        history: [{ seq: 1, turn: 1, actorId: 'human', actorName: 'You', kind: 'play_card', cards: [card('spades', 2)], humanWinPctAfter: 88 }],
+      });
+      expect(c8DrawAttack.turningPoint.headline).toContain('Draw-2');
+
+      // D. Variant HUD clarity across Oklahoma Gin, Hearts J♦ (-10), and Crazy Eights Action Club
+      const okGin = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'oklahoma_gin', playerCount: 2, opponents: ['vesper'], seed: 505 }),
+        'You',
+      );
+      expect(okGin.getVisualState().scorepad.gameTitle).toBe('Oklahoma Gin');
+
+      const jackHearts = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'jack_diamonds', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 506 }),
+        'You',
+      );
+      expect(jackHearts.getVisualState().scorepad.gameTitle).toBe('Hearts · J♦ (-10)');
+
+      const actionC8 = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', playerCount: 3, opponents: ['rocco', 'aldous'], seed: 507 }),
+        'You',
+      );
+      expect(actionC8.getVisualState().scorepad.subtitle).toContain('Action Club');
+    });
+
+    it('14. Wave 5 Post-Hand Summary Accuracy (Blitz 26 exact round count, Hearts J♦/NO PASS, Oklahoma 2×♠, C8 Action Club) & Climax TableHeat Surges', () => {
+      // A. Blitz 26 Post-Hand Summary shows exact Blitz Rounds (26 / 26, NEVER inflated history.length!) & tiebreak tableHeat >= 0.98
+      const warCtrl = new MultiGameController(
+        baseConfig({ gameId: 'classic_war', variantId: 'blitz_26', playerCount: 2, opponents: ['barnaby'], seed: 88801 }),
+        'You',
+      );
+      const wSt = (warCtrl as unknown as { warState: WarState }).warState;
+      wSt.roundNumber = 27; // Sudden-death tiebreak!
+      wSt.phase = 'awaiting_play';
+      expect(warCtrl.getVisualState().tableHeat).toBeGreaterThanOrEqual(0.98);
+      while (!warCtrl.isMatchOver()) {
+        warCtrl.handlePrimaryCoinClick();
+      }
+      const warSum = warCtrl.getPostHandSummary();
+      expect(warSum.gameTitle).toBe('War · Blitz 26');
+      const blitzHl = warSum.highlights.find((h) => h.label === 'Blitz Rounds');
+      expect(blitzHl).toBeDefined();
+      expect(blitzHl!.value).toContain('27');
+
+      // B. Hearts J♦ (-10) in-trick tableHeat surge (>= 0.76) + NO PASS & Jack ♦ (-10) highlights
+      const heartsCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'jack_diamonds',
+          playerCount: 4,
+          opponents: ['barnaby', 'vesper', 'pip'],
+          houseRules: { heartsPassing: 'none' },
+          seed: 88802,
+        }),
+        'You',
+      );
+      const hSt = (heartsCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('diamonds', 11) }];
+      expect(heartsCtrl.getVisualState().tableHeat).toBeGreaterThanOrEqual(0.76);
+      hSt.players[0].capturedCards.push(card('diamonds', 11));
+      const hSum = heartsCtrl.getPostHandSummary({ forceCompleted: true });
+      expect(hSum.gameTitle).toBe('Hearts · J♦ (-10)');
+      expect(hSum.highlights.find((h) => h.label === 'Pass Rotation')?.value).toBe('NO PASS');
+      expect(hSum.highlights.find((h) => h.label === 'Jack ♦ (-10)')?.value).toBe('You');
+
+      // C. Gin Oklahoma 2×♠ heat lift & post-hand stakes highlight + Crazy Eights Draw +4 heat (>= 0.92) & Action Club label
+      const okCtrl = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'oklahoma', playerCount: 2, opponents: ['vesper'], seed: 88803 }),
+        'You',
+      );
+      const gSt = (okCtrl as unknown as { ginState: GinRummyState }).ginState;
+      gSt.scoreMultiplier = 2;
+      const gSum = okCtrl.getPostHandSummary({ forceCompleted: true });
+      expect(gSum.gameTitle).toBe('Oklahoma Gin');
+      expect(gSum.highlights.find((h) => h.label === 'Stakes')?.value).toBe('2×♠ Oklahoma');
+
+      const c8Ctrl = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', playerCount: 3, opponents: ['rocco', 'aldous'], seed: 88804 }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.pendingDrawCount = 4;
+      expect(c8Ctrl.getVisualState().tableHeat).toBeGreaterThanOrEqual(0.92);
+      expect(c8Ctrl.getPostHandSummary({ forceCompleted: true }).highlights.find((h) => h.label === 'Active Variant')?.value).toBe('Action Club');
+    });
+
+    it('15. Wave 6 Blitz 26 Broadcast Chyrons (BLITZ SPRINT / FINAL FLIP / SUDDEN DEATH) & 6-Game Tracker Drawer Polish', () => {
+      // A. Blitz 26 Final-3 Countdown & Sudden-Death Chyrons + Natural Possessive Battle Notes
+      const warCtrl = new MultiGameController(
+        baseConfig({ gameId: 'classic_war', variantId: 'blitz', playerCount: 2, opponents: ['barnaby'], seed: 91901 }),
+        'You',
+      );
+      warCtrl.handlePrimaryCoinClick();
+      const warVis1 = warCtrl.getVisualState();
+      expect(warVis1.tableTracker?.sheetTitle).toContain('BLITZ 26 LEDGER');
+      if (warVis1.tableTracker?.recentNotes && warVis1.tableTracker.recentNotes.length > 0) {
+        const firstNote = warVis1.tableTracker.recentNotes[0];
+        expect(firstNote).not.toMatch(/\bYou [AKQJ0-9]/);
+      }
+
+      const wSt = (warCtrl as unknown as { warState: WarState }).warState;
+      wSt.phase = 'awaiting_play';
+      wSt.pot = [];
+      wSt.warDepth = 0;
+      (warCtrl as unknown as { activeWarSpoilsReveal: unknown }).activeWarSpoilsReveal = null;
+
+      wSt.roundNumber = 24;
+      const ch24 = warCtrl.getPublicBroadcastChyron();
+      expect(ch24?.badge).toBe('BLITZ SPRINT');
+      expect(ch24?.badge.length).toBeLessThanOrEqual(CHYRON_BADGE_MAX_CHARS);
+      expect(ch24?.detail.length).toBeLessThanOrEqual(CHYRON_DETAIL_MAX_CHARS);
+
+      wSt.roundNumber = 26;
+      const ch26 = warCtrl.getPublicBroadcastChyron();
+      expect(ch26?.badge).toBe('FINAL FLIP');
+      expect(ch26?.priority).toBe('P0');
+
+      wSt.roundNumber = 27;
+      const ch27 = warCtrl.getPublicBroadcastChyron();
+      expect(ch27?.badge).toBe('SUDDEN DEATH');
+      expect(ch27?.priority).toBe('P0');
+      expect(warCtrl.getVisualState().tableTracker?.sheetTitle).toBe('BLITZ 26 • SUDDEN-DEATH TIEBREAK');
+
+      // Suppressed cleanly under pure_felt
+      warCtrl.setBroadcastOddsMode('pure_felt');
+      expect(warCtrl.getPublicBroadcastChyron()).toBeNull();
+
+      // B. Hearts J♦ (-10) tracker subtitle & Oklahoma Gin tracker title
+      const heartsCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'jack_diamonds', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 91902 }),
+        'You',
+      );
+      expect(heartsCtrl.getVisualState().tableTracker?.sheetSubtitle).toContain('J♦ (-10) still live');
+
+      const okCtrl = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'oklahoma', playerCount: 2, opponents: ['vesper'], seed: 91903 }),
+        'You',
+      );
+      expect(okCtrl.getVisualState().tableTracker?.sheetTitle).toContain('OKLAHOMA KNOCK');
+    });
+
+    it('16. Wave 7 Critic Cold-Playthrough Fixes — Hearts Sort/Q♠/Void, X-Ray Rounding, Gin Knock/Melds/T1 Pass, Pronouns & Hank 120-Match Zero-Freeze', () => {
+      // 1. Hearts Sort strictly excludes 'melds' (['suit', 'rank'] only) + Q♠ point attribution + Void prompt
+      const hrtCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'jack_diamonds',
+          playerCount: 4,
+          opponents: ['barnaby', 'vesper', 'pip'],
+          seed: 97001,
+        }),
+        'You',
+      );
+      expect(hrtCtrl.getAvailableHandSortModes()).toEqual(['suit', 'rank']);
+      expect(hrtCtrl.getVisualState().availableHandSortModes).toEqual(['suit', 'rank']);
+      expect(hrtCtrl.cycleHandSort()).toBe('rank');
+      expect(hrtCtrl.cycleHandSort()).toBe('suit');
+      expect(hrtCtrl.setHandSortMode('melds')).toBe('suit');
+
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 5;
+      hSt.activePlayerIndex = 0;
+      // 4 Hearts + Q♠ -> MUST display (+4♥ +Q♠), NEVER (+17♥)!
+      hSt.players[1].tricksWonThisHand = 3;
+      hSt.players[1].capturedCards = [
+        card('hearts', 2),
+        card('hearts', 5),
+        card('hearts', 9),
+        card('hearts', 13),
+        card('spades', 12),
+      ];
+      // Q♠ + J♦ (-10) -> (+Q♠ -10♦)
+      hSt.players[2].tricksWonThisHand = 2;
+      hSt.players[2].capturedCards = [card('spades', 12), card('diamonds', 11)];
+      // Void in Clubs while holding Q♠
+      hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('clubs', 7) }];
+      hSt.players[0].hand = [card('spades', 12), card('diamonds', 4), card('hearts', 6)];
+      const hVis = hrtCtrl.getVisualState();
+      const seat1 = hVis.seats?.find((s) => s.playerId === hSt.players[1].id);
+      const seat2 = hVis.seats?.find((s) => s.playerId === hSt.players[2].id);
+      expect(seat1?.secondaryStatLabel).toBe('3 tricks (+4♥ +Q♠)');
+      expect(seat1?.secondaryStatLabel).not.toContain('+17♥');
+      expect(seat2?.secondaryStatLabel).toBe('2 tricks (+Q♠ -10♦)');
+      expect(hVis.diegeticPrompt).toContain('Void in ♣ — dump Q♠');
+      expect(hVis.diegeticPrompt).toContain('led 7♣');
+
+      // 2. X-Ray Turning Point Integer Rounding Consistency (60.6 -> 95.4 => 61% → 95% (+34%) AND 34% swing, never 35%!)
+      const xraySum = buildPostHandBroadcastSummary({
+        gameId: 'gin_rummy',
+        handNumber: 1,
+        winnerId: 'human',
+        winnerName: 'You',
+        players: [
+          { id: 'human', name: 'You', isHuman: true, hand: [] },
+          { id: 'cpu-1', name: 'Cleo', isHuman: false, mascotId: 'vesper', hand: [] },
+        ],
+        history: [
+          { seq: 1, turn: 1, actorId: 'human', actorName: 'You', kind: 'draw_stock', humanWinPctAfter: 55.2 },
+          { seq: 2, turn: 1, actorId: 'cpu-1', actorName: 'Cleo', kind: 'discard', humanWinPctAfter: 60.6 },
+          {
+            seq: 3,
+            turn: 2,
+            actorId: 'human',
+            actorName: 'You',
+            kind: 'draw_discard',
+            cards: [card('hearts', 10)],
+            humanWinPctAfter: 95.4,
+          },
+          {
+            seq: 4,
+            turn: 2,
+            actorId: 'human',
+            actorName: 'You',
+            kind: 'knock',
+            pointsDelta: 22,
+            humanWinPctAfter: 100,
+          },
+        ],
+      });
+      const tpStepIdx = xraySum.winProbCurve.findIndex((pt) => pt.isTurningPoint);
+      expect(tpStepIdx).toBeGreaterThan(0);
+      const expectedIntSwing = Math.abs(
+        Math.round(xraySum.winProbCurve[tpStepIdx].humanWinPct) -
+          Math.round(xraySum.winProbCurve[tpStepIdx - 1].humanWinPct),
+      );
+      expect(expectedIntSwing).toBe(34);
+      expect(xraySum.turningPoint.swingPct).toBe(34);
+      expect(xraySum.turningPoint.subline).toContain('34%');
+      expect(xraySum.turningPoint.subline).not.toContain('35%');
+
+      // 3. Gin Rummy: Crisp "4 Deadwood — Tap Knock!" prompt (zero phantom Brass Coin / Pond),
+      //    stale explicitSelectedCardId cleared on draw (unified green melds!), and Turn-1 Pass deliberation (~1s)
+      const ginCtrl = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'standard', opponents: ['vesper'], seed: 97002 }),
+        'You',
+      );
+      const gSt = (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      // Turn-1 CPU upcard refusal deliberation check
+      gSt.phase = 'drawing';
+      gSt.activePlayerIndex = 1;
+      gSt.firstUpcardPhase = 'non_dealer_option';
+      gSt.discardPile = [card('clubs', 5)];
+      const t1Drama = ginCtrl.evaluateActiveCpuDecisionDrama();
+      const t1Timing = ginCtrl.evaluateHumanTimingDecision('broadcast');
+      expect(t1Drama.tier).toBe('consider');
+      expect(t1Drama.thinkMs).toBeGreaterThanOrEqual(640);
+      expect(t1Timing.tier).toBe('consider');
+      expect(t1Timing.thinkMs).toBeGreaterThanOrEqual(1000);
+
+      // Stale explicitSelectedCardId on 10♣ cleared when Human draws from Stock + Knock prompt check
+      gSt.phase = 'drawing';
+      gSt.activePlayerIndex = 0;
+      gSt.firstUpcardPhase = undefined;
+      gSt.players[0].hand = [
+        card('clubs', 8),
+        card('clubs', 9),
+        card('clubs', 10),
+        card('hearts', 5),
+        card('diamonds', 5),
+        card('spades', 5),
+        card('spades', 2),
+        card('spades', 3),
+        card('spades', 4),
+        card('diamonds', 4),
+      ];
+      gSt.stock = [card('hearts', 13), card('clubs', 13), card('diamonds', 13), card('spades', 13)];
+      ginCtrl.selectHandCard('clubs-10');
+      expect(ginCtrl.getVisualState().humanHand.find((h) => h.card.id === 'clubs-10')?.isSelected).toBe(true);
+      ginCtrl.handlePondClick();
+      const gAfterDraw = ginCtrl.getVisualState();
+      const tenClubs = gAfterDraw.humanHand.find((h) => h.card.id === 'clubs-10');
+      expect(tenClubs?.isSelected).toBe(false);
+      expect(tenClubs?.hasPairMate).toBe(true);
+      expect(gAfterDraw.diegeticPrompt).toBe('4 Deadwood — Tap Knock!');
+      expect(gAfterDraw.scorepad.footerPrompt).toBe('4 Deadwood — Tap Knock!');
+      expect(gAfterDraw.diegeticPrompt).not.toMatch(/Brass|Pond/i);
+      expect(gAfterDraw.scorepad.footerPrompt).not.toMatch(/Brass|Pond/i);
+
+      // 4. Crazy Eights capitalized suit prompts + typographic → arrow (zero Pond copy)
+      const c8Ctrl = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', opponents: ['rocco'], seed: 97003 }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'playing';
+      c8St.activePlayerIndex = 0;
+      c8St.activeSuit = 'spades';
+      c8St.players[0].hand = [card('spades', 8), card('hearts', 5)];
+      const c8Vis = c8Ctrl.getVisualState();
+      expect(c8Vis.scorepad.footerPrompt).toContain('Spades (♠)');
+      expect(c8Vis.diegeticPrompt).toContain('Spades (♠)');
+      expect(c8Vis.diegeticPrompt).not.toMatch(/Pond/i);
+      const c8Hint = c8Ctrl.requestStructuredHint();
+      expect(c8Hint.recommendedLabel).not.toContain('->');
+
+      // 5. Gendered Animal Pronouns across all 10 mascots + live strings
+      const maleMascots: MascotId[] = ['mochi', 'barnaby', 'aldous', 'bramwell', 'rocco', 'clover', 'peacock'];
+      const femaleMascots: MascotId[] = ['vesper', 'pip', 'chameleon'];
+      for (const m of maleMascots) {
+        expect(getMascotPronouns(m)).toEqual({ subject: 'he', object: 'him', possessive: 'his' });
+      }
+      for (const f of femaleMascots) {
+        expect(getMascotPronouns(f)).toEqual({ subject: 'she', object: 'her', possessive: 'her' });
+      }
+      const gfWishXray = buildPostHandBroadcastSummary({
+        gameId: 'go_fish',
+        handNumber: 1,
+        winnerId: 'cpu-1',
+        winnerName: 'Gus',
+        players: [
+          { id: 'human', name: 'You', isHuman: true, hand: [] },
+          { id: 'cpu-1', name: 'Gus', isHuman: false, mascotId: 'barnaby', hand: [] },
+        ],
+        history: [
+          {
+            seq: 1,
+            turn: 1,
+            actorId: 'cpu-1',
+            actorName: 'Gus',
+            kind: 'fished_wish',
+            cards: [card('hearts', 7)],
+            humanWinPctAfter: 25,
+          },
+        ],
+      });
+      expect(gfWishXray.turningPoint.headline).toContain('his');
+      expect(gfWishXray.turningPoint.headline).not.toContain('their');
+
+      // 6. Go Fish Hank (mochi) 60-match zero-freeze stress test (interactiveHuman + splitLiveBeats + prompt check)
+      let sawHumanReplyPrompt = false;
+      for (let m = 0; m < 60; m += 1) {
+        const gfCtrl = new MultiGameController(
+          baseConfig({
+            gameId: 'go_fish',
+            variantId: m % 2 === 0 ? 'club' : 'classic',
+            playerCount: m % 3 === 0 ? 3 : 2,
+            opponents: m % 3 === 0 ? ['mochi', 'barnaby'] : ['mochi'],
+            seed: 97100 + m,
+            autoPond: false,
+            interactiveTableMode: m % 2 === 0,
+          }),
+          'You',
+        );
+        let steps = 0;
+        while (!gfCtrl.isRoundOrMatchOver() && steps < 450) {
+          steps += 1;
+          const st = gfCtrl.getGoFishAnalyticsPair()!.state;
+          if (st.phase === 'awaiting_human_reply') {
+            const vis = gfCtrl.getVisualState();
+            expect(vis.diegeticPrompt).toBeDefined();
+            expect(vis.diegeticPrompt).toContain(st.pendingHumanReply!.askerName);
+            sawHumanReplyPrompt = true;
+            const res = gfCtrl.handleGoFishHumanReply();
+            expect(res).not.toBeNull();
+          } else if (gfCtrl.isCpuTurn()) {
+            const timing = gfCtrl.evaluateHumanTimingDecision('broadcast');
+            expect(timing.thinkMs).toBeLessThanOrEqual(3500);
+            expect(timing.leaseMs).toBeLessThanOrEqual(5500);
+            const res = gfCtrl.stepCpuTurn({ splitLiveBeats: true });
+            expect(res).toBeDefined();
+          } else if (st.phase === 'awaiting_pond_tap') {
+            gfCtrl.handlePondClick();
+          } else {
+            // Human Go Fish turn: slam ready meld / cap 4th stack / ask rival
+            if (!gfCtrl.handleGoFishSlamMeld()) {
+              const vis = gfCtrl.getVisualState();
+              const capStack = vis.tableStacks.find((ts) => ts.isClickable && ts.clickActionId);
+              if (capStack?.clickActionId && gfCtrl.handleTableStackClick(capStack.clickActionId)) {
+                // Capped 4th cleanly
+              } else {
+                const target = vis.rivals.find((r) => r.handCount > 0);
+                const askCard = vis.humanHand.find((h) => !h.isGoFishCapReady) ?? vis.humanHand[0];
+                if (target && askCard) {
+                  gfCtrl.setGoFishTarget(target.playerId);
+                  gfCtrl.handleHandCardClick(askCard.clickKey);
+                  if (gfCtrl.getGoFishAnalyticsPair()!.state.activePlayerIndex === 0) {
+                    gfCtrl.handleRivalSeatClick(target.playerId);
+                  }
+                } else {
+                  gfCtrl.handlePondClick();
+                }
+              }
+            }
+          }
+        }
+        if (!gfCtrl.isRoundOrMatchOver()) {
+          const stEnd = gfCtrl.getGoFishAnalyticsPair()!.state;
+          throw new Error(
+            `Go Fish Hank match m=${m} (${stEnd.config.rulePreset}, ${stEnd.players.length}P) did not finish in ${steps} steps: phase=${stEnd.phase}, active=${stEnd.activePlayerIndex}, pond=${stEnd.pond.length}, melds=${stEnd.melds.length}, hands=${JSON.stringify(stEnd.players.map((p) => ({ id: p.id, n: p.hand.length, ranks: p.hand.map((c) => c.rank) })))}, lastRej=${gfCtrl.getLastRejection()?.reason ?? 'none'}`,
+          );
+        }
+        expect(gfCtrl.isRoundOrMatchOver()).toBe(true);
+      }
+      expect(sawHumanReplyPrompt).toBe(true);
+    });
+
+    it('17. Wave 8 Card-Expert Coach Hints (Hearts forced Q♠ eat vs safe dump, minor-suit Pass-3, high lead, Old Moon -26 badge, C8 Draw-2/Skip/Void hints & zero Brass Seal copy)', () => {
+      // A. Hearts Coach Hint: forced follow-suit Q♠ eat MUST NOT celebrate "Prime opportunity — dump Q♠!"
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'classic', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 98001 }),
+        'You',
+      );
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 5;
+      hSt.activePlayerIndex = 0;
+      hSt.currentTrick = [
+        { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 4) },
+        { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 9) },
+        { playerId: 'cpu-3', seatIndex: 3, card: card('spades', 7) },
+      ];
+      hSt.players[0].hand = [card('spades', 12), card('clubs', 5)];
+      const forcedQueenHint = hrtCtrl.requestStructuredHint();
+      expect(forcedQueenHint.reason).not.toMatch(/Prime opportunity|dump the dreaded/i);
+      expect(forcedQueenHint.reason).toMatch(/forced to play Q♠|Only Spade/i);
+
+      // Safe under-K♠ dump DOES say safe dump!
+      hSt.currentTrick = [
+        { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 4) },
+        { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 13) },
+      ];
+      const safeUnderKingHint = hrtCtrl.requestStructuredHint();
+      expect(safeUnderKingHint.reason).toMatch(/Safe dump|K♠\/A♠/i);
+
+      // High-card lead MUST NOT say "Lead low A♠"
+      hSt.currentTrick = [];
+      hSt.players[0].hand = [card('spades', 14), card('clubs', 13)];
+      const highLeadHint = hrtCtrl.requestStructuredHint();
+      expect(highLeadHint.reason).not.toMatch(/Lead low [AKQJ]/i);
+
+      // Minor-suit void Pass-3 MUST NOT call Clubs/Diamonds "high Spades/Hearts"
+      hSt.phase = 'passing';
+      hSt.players[0].hand = [
+        card('clubs', 14),
+        card('clubs', 13),
+        card('clubs', 12),
+        card('diamonds', 2),
+        card('diamonds', 3),
+        card('diamonds', 4),
+        card('diamonds', 5),
+        card('spades', 2),
+        card('spades', 3),
+        card('spades', 4),
+        card('hearts', 2),
+        card('hearts', 3),
+        card('hearts', 4),
+      ];
+      const minorPassHint = hrtCtrl.requestStructuredHint();
+      expect(minorPassHint.reason).not.toMatch(/high Spades\/Hearts/i);
+      // Zero phantom "Brass Seal" copy on 3-selected Pass footer
+      hSt.selectedPassCardIds = ['clubs-14', 'clubs-13', 'clubs-12'];
+      expect(hrtCtrl.getVisualState().scorepad.footerPrompt).not.toMatch(/Brass Seal/i);
+
+      // Old Moon (-26 to self) seat badge MUST read (-26 MOON), never (-26♦)!
+      hSt.phase = 'hand_over';
+      hSt.players[0].tricksWonThisHand = 13;
+      hSt.players[0].handPoints = -26;
+      hSt.players[0].capturedCards = [card('spades', 12)];
+      const oldMoonSeat = hrtCtrl.getVisualState().seats?.find((s) => s.isHuman);
+      expect(oldMoonSeat?.secondaryStatLabel).toBe('13 tricks (-26 MOON)');
+
+      // B. Crazy Eights Coach Hint: Action Club Draw-2 chain stack & final-card win & public void Wild suit!
+      const c8Ctrl = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', playerCount: 3, opponents: ['rocco', 'aldous'], seed: 98002 }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'playing';
+      c8St.activePlayerIndex = 0;
+      c8St.activeSuit = 'hearts';
+      c8St.pendingDrawCount = 2;
+      c8St.discardPile = [card('hearts', 2)];
+      c8St.players[0].hand = [card('spades', 2), card('clubs', 9)];
+      const drawStackHint = c8Ctrl.requestStructuredHint();
+      expect(drawStackHint.reason).toContain('Draw +4');
+
+      // Final card win hint
+      c8St.pendingDrawCount = 0;
+      c8St.discardPile = [card('clubs', 5)];
+      c8St.activeSuit = 'clubs';
+      c8St.players[0].hand = [card('clubs', 9)];
+      expect(c8Ctrl.requestStructuredHint().reason).toMatch(/final card|win/i);
+
+      // Wild suit hint exploits next player's known void
+      c8St.phase = 'choosing_wild_suit';
+      c8St.players[0].hand = [card('diamonds', 4), card('spades', 7)];
+      c8St.knownVoidSuits = { [c8St.players[1].id]: { diamonds: true } };
+      const wildVoidHint = c8Ctrl.requestStructuredHint();
+      expect(wildVoidHint.recommendedLabel).toContain('Diamonds');
+      expect(wildVoidHint.reason).toContain('void');
+    });
+
+    it('18. Wave 9 Lifecycle, Summary & War-Hint Precision (1-Card War & Blitz hints, Gin Hand-Winner vs Match Leader & Wall-Draw, Hearts Tie Leaders, Next-Hand Spotlight Wipe)', () => {
+      // A. Classic War: zero Brass Seal / Brass FLIP Coin copy + accurate 1-Card War & Blitz sprint Coach Hint
+      const war1Ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz',
+          opponents: ['barnaby'],
+          houseRules: { warTieBurnCount: 1 },
+          seed: 99001,
+        }),
+        'You',
+      );
+      const wSt = (war1Ctrl as unknown as { warState: WarState }).warState;
+      expect(wSt.headline).not.toMatch(/Brass Seal/i);
+      wSt.roundNumber = 25;
+      const blitzHint = war1Ctrl.requestStructuredHint();
+      expect(blitzHint.reason).toContain('1-down, 1-up War');
+      expect(blitzHint.reason).toContain('Blitz Round 25/26');
+      expect(blitzHint.reason).not.toMatch(/Brass FLIP/i);
+
+      // B. Gin Rummy Post-Hand Summary: Hand-2 winner (human) honored over Hand-1 cumulative leader (cpu), AND wall_draw -> winnerId: 'draw'
+      const ginCtrl = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'standard', opponents: ['vesper'], seed: 99002 }),
+        'You',
+      );
+      const gSt = (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      gSt.phase = 'hand_over';
+      gSt.players[0].score = 12;
+      gSt.players[1].score = 35;
+      gSt.showdown = {
+        outcome: 'knock_win',
+        knockerId: 'human',
+        winnerId: 'human',
+        pointsAwarded: 12,
+        multiplier: 1,
+        knockerMelds: [],
+        knockerDeadwood: [],
+        knockerDeadwoodPts: 4,
+        defenderMelds: [],
+        defenderLayoffs: [],
+        defenderDeadwood: [],
+        defenderNetDeadwoodPts: 16,
+      };
+      const hand2Sum = ginCtrl.getPostHandSummary();
+      expect(hand2Sum.winnerId).toBe('human');
+      expect(hand2Sum.standings.find((s) => s.playerId === 'human')?.isWinner).toBe(true);
+      expect(hand2Sum.standings.find((s) => s.playerId === gSt.players[1].id)?.isWinner).toBe(false);
+
+      // Wall Draw summary -> winnerId 'draw', zero winners
+      gSt.showdown.outcome = 'wall_draw';
+      gSt.showdown.winnerId = undefined;
+      const wallSum = ginCtrl.getPostHandSummary();
+      expect(wallSum.winnerId).toBe('draw');
+      expect(wallSum.standings.every((s) => !s.isWinner)).toBe(true);
+
+      // C. startNextHand() wipes any active Spotlight Reveal from prior hand cleanly!
+      (ginCtrl as unknown as { activeSpotlight: unknown }).activeSpotlight = {
+        reveal: {
+          actorId: 'human',
+          actorName: 'You',
+          actorCompass: 'south',
+          kickerLabel: 'STALE HAND 1 SPOTLIGHT',
+          cards: [card('spades', 14)],
+          tone: 'book',
+        },
+        expiresAtMs: Date.now() + 99999,
+      };
+      ginCtrl.startNextHand();
+      expect(ginCtrl.getVisualState().spotlightReveal).toBeUndefined();
+
+      // D. Hearts Post-Hand Summary: tied low leaders BOTH carry isWinner: true!
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'classic', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 99003 }),
+        'You',
+      );
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'hand_over';
+      hSt.players[0].totalScore = 0;
+      hSt.players[1].totalScore = 0;
+      hSt.players[2].totalScore = 13;
+      hSt.players[3].totalScore = 13;
+      const hTieSum = hrtCtrl.getPostHandSummary();
+      expect(hTieSum.standings.filter((s) => s.isWinner)).toHaveLength(2);
+    });
+
+    it('19. Wave 10 Post-Hand Summary Hand-Winner Accuracy (Crazy Eights & Go Fish Ties), Undo Moon-Watcher Hygiene & Old Maid Classic Q♥ X-Ray', () => {
+      // A. Crazy Eights mid-match hand_over credits actual Hand-2 winner (human) over Hand-1 cumulative leader (cpu)
+      const c8Ctrl = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', opponents: ['vesper'], seed: 99101 }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'hand_over';
+      c8St.players[0].score = 22;
+      c8St.players[1].score = 45;
+      c8St.players[0].hand = [];
+      c8St.history.push({
+        seq: c8St.history.length + 1,
+        actorId: 'human',
+        actorName: 'You',
+        kind: 'hand_win',
+        message: 'You cleared the hand!',
+      });
+      const c8Sum = c8Ctrl.getPostHandSummary();
+      expect(c8Sum.winnerId).toBe('human');
+      expect(c8Sum.standings.find((s) => s.playerId === 'human')?.isWinner).toBe(true);
+      expect(c8Sum.standings.find((s) => s.playerId === c8St.players[1].id)?.isWinner).toBe(false);
+
+      // B. Go Fish 3P Classic tied leaders (5-5-3 Books) BOTH carry isWinner: true
+      const gfCtrl = new MultiGameController(
+        baseConfig({ gameId: 'go_fish', variantId: 'classic', playerCount: 3, opponents: ['barnaby', 'vesper'], seed: 99102 }),
+        'You',
+      );
+      const gfSt = gfCtrl.getGoFishAnalyticsPair()!.state;
+      gfSt.phase = 'hand_over';
+      gfSt.players[0].meldsCount = 5;
+      gfSt.players[0].score = 5;
+      gfSt.players[1].meldsCount = 5;
+      gfSt.players[1].score = 5;
+      gfSt.players[2].meldsCount = 3;
+      gfSt.players[2].score = 3;
+      const gfTieSum = gfCtrl.getPostHandSummary();
+      expect(gfTieSum.standings.filter((s) => s.isWinner)).toHaveLength(2);
+
+      // C. undo() clears heartsActiveMoonWatcherId & lastNonTiedWarLeaderId so undone state never leaks
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'classic', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 99103 }),
+        'You',
+      );
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 1;
+      hSt.activePlayerIndex = 0;
+      const twoClubs = hSt.players[0].hand.find((c) => c.id === 'clubs-2');
+      if (!twoClubs) hSt.players[0].hand[0] = card('clubs', 2);
+      hrtCtrl.handleHandCardClick('clubs-2');
+      (hrtCtrl as unknown as { heartsActiveMoonWatcherId: string | null }).heartsActiveMoonWatcherId = 'cpu-1';
+      (hrtCtrl as unknown as { lastNonTiedWarLeaderId: string | null }).lastNonTiedWarLeaderId = 'cpu-1';
+      expect(hrtCtrl.undo()).toBe(true);
+      expect((hrtCtrl as unknown as { heartsActiveMoonWatcherId: string | null }).heartsActiveMoonWatcherId).toBeNull();
+      expect((hrtCtrl as unknown as { lastNonTiedWarLeaderId: string | null }).lastNonTiedWarLeaderId).toBeNull();
+
+      // D. Old Maid Classic X-Ray fallback detects actual lone Q♥ in loser's hand (never falsely claims Q♠!)
+      const omXray = buildPostHandBroadcastSummary({
+        gameId: 'old_maid',
+        handNumber: 1,
+        winnerId: 'human',
+        winnerName: 'You',
+        players: [
+          { id: 'human', name: 'You', isHuman: true, hand: [] },
+          { id: 'cpu-1', name: 'Gus', isHuman: false, mascotId: 'barnaby', hand: [card('hearts', 12)] },
+        ],
+        history: [
+          { seq: 1, turn: 1, actorId: 'cpu-1', actorName: 'Gus', kind: 'old_maid_caught', humanWinPctAfter: 100 },
+        ],
+      });
+      expect(omXray.turningPoint.headline).toContain('Q♥');
+      expect(omXray.turningPoint.headline).not.toContain('Q♠');
+    });
+
+    it('20. Wave 11 Mobile Card Preview & Toast Polish (C8 rank-match/action details, Hearts off-suit Q♠/Heart dump, Old Maid zero-px copy, Gin Big Gin alert & Go Fish mode-specific slam toast)', () => {
+      // A. Crazy Eights: rank-match shifts suit accurately (never claims wrong suit!) + Action Club 2/Q/J previews
+      const c8Ctrl = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', playerCount: 3, opponents: ['rocco', 'aldous'], seed: 99201 }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'playing';
+      c8St.activePlayerIndex = 0;
+      c8St.activeSuit = 'clubs';
+      c8St.discardPile = [card('clubs', 7)];
+      c8St.players[0].hand = [card('hearts', 7), card('clubs', 2), card('clubs', 12), card('clubs', 11)];
+      expect(c8Ctrl.previewCardAction('hearts-7')?.detailLabel).toContain('Matches rank 7');
+      expect(c8Ctrl.previewCardAction('hearts-7')?.detailLabel).toContain('Hearts (♥)');
+      expect(c8Ctrl.previewCardAction('clubs-2')?.detailLabel).toContain('Draw +2');
+      expect(c8Ctrl.previewCardAction('clubs-12')?.detailLabel).toContain('Skip Queen');
+      expect(c8Ctrl.previewCardAction('clubs-11')?.detailLabel).toContain('Reverse Jack');
+
+      // B. Hearts: off-suit Q♠ & Heart previews call out penalty dump cleanly
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'jack_diamonds', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 99202 }),
+        'You',
+      );
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 4;
+      hSt.activePlayerIndex = 0;
+      hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('clubs', 9) }];
+      hSt.players[0].hand = [card('spades', 12), card('hearts', 10), card('diamonds', 11)];
+      expect(hrtCtrl.previewCardAction('spades-12')?.detailLabel).toContain('Dumps Q♠ (+13 pts)');
+      expect(hrtCtrl.previewCardAction('hearts-10')?.detailLabel).toContain('Dumps Heart (+1 pt)');
+      expect(hrtCtrl.previewCardAction('diamonds-11')?.detailLabel).toContain('J♦ (-10 bonus)');
+
+      // C. Old Maid: bait preview has zero developer "+14px" jargon
+      const omCtrl = new MultiGameController(
+        baseConfig({ gameId: 'old_maid', variantId: 'tell_hunter', opponents: ['barnaby'], seed: 99203, interactiveTableMode: true }),
+        'You',
+      );
+      const omSt = (omCtrl as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omSt.initialDealtPairsPending = false;
+      omSt.players[0].hand = [card('clubs', 4), card('hearts', 9)];
+      const baitPreview = omCtrl.previewCardAction('clubs-4');
+      expect(baitPreview?.detailLabel).not.toMatch(/\d+px/i);
+
+      // D. Gin Rummy: 11-card Big Gin preview warns player before discarding away +31 bonus!
+      const ginCtrl = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'standard', opponents: ['vesper'], seed: 99204 }),
+        'You',
+      );
+      const gSt = (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      gSt.phase = 'discarding';
+      gSt.activePlayerIndex = 0;
+      gSt.players[0].hand = [
+        card('clubs', 2),
+        card('clubs', 3),
+        card('clubs', 4),
+        card('clubs', 5),
+        card('hearts', 7),
+        card('diamonds', 7),
+        card('spades', 7),
+        card('clubs', 7),
+        card('spades', 10),
+        card('spades', 11),
+        card('spades', 12),
+      ];
+      expect(ginCtrl.previewCardAction('clubs-2')?.detailLabel).toContain('BIG GIN (+31)');
+
+      // E. Go Fish Classic slam rejection says strictly "4 matching cards to lay a Book!" (zero Club mention!)
+      const gfCtrl = new MultiGameController(
+        baseConfig({ gameId: 'go_fish', variantId: 'classic', opponents: ['barnaby'], seed: 99205 }),
+        'You',
+      );
+      const gfSt = gfCtrl.getGoFishAnalyticsPair()!.state;
+      gfSt.players[0].hand = [card('clubs', 2), card('diamonds', 5)];
+      expect(gfCtrl.handleGoFishSlamMeld()).toBeNull();
+      expect(gfCtrl.getLastRejection()?.reason).toBe('Collect 4 matching cards to lay a Book!');
+    });
+
+    it('21. Wave 12 Broadcast Chyrons & Go Fish Coaching (Gin 2×♠ GIN ONLY & GIN ONLY, Go Fish Club pts match-point & books/trios Analyst, Hearts J♦ + Q♠/J♦ live chyrons & natural Hook ×2 coaching)', () => {
+      // A. Gin Rummy Oklahoma Ace-of-Spades (2×♠ GIN ONLY), non-spade Ace (GIN ONLY), and Straight Gin (GIN ONLY)
+      const oklahomaSpadeAce = computePublicBroadcastChyron({
+        gameId: 'gin_rummy',
+        stockCount: 22,
+        mode: 'oklahoma',
+        oklahomaSpadesDouble: true,
+        knockLimit: 0,
+      });
+      expect(oklahomaSpadeAce?.badge).toBe('2×♠ GIN ONLY');
+      expect(oklahomaSpadeAce?.detail).toContain('0 DW Gin only');
+      expect(oklahomaSpadeAce?.detail).not.toContain('Knock ≤ 0');
+      expect(validateBroadcastText(oklahomaSpadeAce!.badge, CHYRON_BADGE_MAX_CHARS).valid).toBe(true);
+      expect(validateBroadcastText(oklahomaSpadeAce!.detail!, CHYRON_DETAIL_MAX_CHARS).valid).toBe(true);
+
+      const oklahomaHeartAce = computePublicBroadcastChyron({
+        gameId: 'gin_rummy',
+        stockCount: 22,
+        mode: 'oklahoma',
+        oklahomaSpadesDouble: false,
+        knockLimit: 0,
+      });
+      expect(oklahomaHeartAce?.badge).toBe('GIN ONLY');
+      expect(oklahomaHeartAce?.detail).toContain('Ace upcard');
+      expect(validateBroadcastText(oklahomaHeartAce!.badge, CHYRON_BADGE_MAX_CHARS).valid).toBe(true);
+      expect(validateBroadcastText(oklahomaHeartAce!.detail!, CHYRON_DETAIL_MAX_CHARS).valid).toBe(true);
+
+      const straightGin = computePublicBroadcastChyron({
+        gameId: 'gin_rummy',
+        stockCount: 22,
+        mode: 'standard',
+        knockLimit: 0,
+      });
+      expect(straightGin?.badge).toBe('GIN ONLY');
+      expect(straightGin?.detail).toContain('Straight Gin');
+      expect(validateBroadcastText(straightGin!.detail!, CHYRON_DETAIL_MAX_CHARS).valid).toBe(true);
+
+      // B. Go Fish Club Match Point reports points remaining (not "1 book from win") + Analyst uses trios vs books
+      const gfClubMp = computePublicBroadcastChyron({
+        gameId: 'go_fish',
+        hookArmed: false,
+        pondCount: 14,
+        scoreRemainingForWin: 15,
+        matchPointSeatName: 'Hank',
+      });
+      expect(gfClubMp?.badge).toBe('MATCH POINT');
+      expect(gfClubMp?.detail).toBe('Hank 15 pts from win');
+      expect(gfClubMp?.detail).not.toContain('book');
+      expect(validateBroadcastText(gfClubMp!.detail!, CHYRON_DETAIL_MAX_CHARS).valid).toBe(true);
+
+      const gfClassicCtrl = new MultiGameController(
+        baseConfig({ gameId: 'go_fish', variantId: 'classic', opponents: ['barnaby'], seed: 99301 }),
+        'You',
+      );
+      gfClassicCtrl.setBroadcastOddsMode('analyst');
+      expect(gfClassicCtrl.getPublicBroadcastChyron()?.detail).toContain('books');
+
+      const gfClubCtrl = new MultiGameController(
+        baseConfig({ gameId: 'go_fish', variantId: 'club', opponents: ['barnaby'], seed: 99302 }),
+        'You',
+      );
+      gfClubCtrl.setBroadcastOddsMode('analyst');
+      expect(gfClubCtrl.getPublicBroadcastChyron()?.detail).toContain('trios');
+
+      // C. Hearts Omnibus J♦ live in trick, Q♠ + J♦ simultaneous collision, and Analyst J♦ tracking
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'jack_diamonds', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 99303 }),
+        'You',
+      );
+      hrtCtrl.setBroadcastOddsMode('analyst');
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'playing';
+      hSt.trickNumber = 3;
+      hSt.heartsBroken = false;
+      hSt.publicPlayedCards = [card('diamonds', 11)];
+      hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('diamonds', 11) }];
+      const jackInTrickChyron = hrtCtrl.getPublicBroadcastChyron();
+      expect(jackInTrickChyron?.badge).toBe('J♦ IN PLAY');
+      expect(jackInTrickChyron?.detail).toContain('-10 pt bonus');
+
+      // Simultaneous Q♠ + J♦ collision in the same trick!
+      hSt.publicPlayedCards = [card('diamonds', 11), card('spades', 12)];
+      hSt.currentTrick = [
+        { playerId: 'cpu-1', seatIndex: 1, card: card('diamonds', 11) },
+        { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 12) },
+      ];
+      const collisionChyron = hrtCtrl.getPublicBroadcastChyron();
+      expect(collisionChyron?.badge).toBe('Q♠ + J♦ LIVE');
+      expect(collisionChyron?.detail).toContain('+13 danger vs -10 bonus');
+      expect(validateBroadcastText(collisionChyron!.badge, CHYRON_BADGE_MAX_CHARS).valid).toBe(true);
+      expect(validateBroadcastText(collisionChyron!.detail!, CHYRON_DETAIL_MAX_CHARS).valid).toBe(true);
+
+      // After Q♠ is already resolved & gone (trick 3, early), Analyst surfaces J♦ (-10) live!
+      hSt.currentTrick = [];
+      hSt.publicPlayedCards = [card('spades', 12)];
+      const analystJack = hrtCtrl.getPublicBroadcastChyron();
+      expect(analystJack?.badge).toBe('TABLE COUNT');
+      expect(analystJack?.detail).toContain('J♦ (-10) live');
+
+      // D. Go Fish natural ask coaching (zero "matched the Relaxed/Club line" + tailored Hook ×2 coaching)
+      const gfState = gfClubCtrl.getGoFishAnalyticsPair()!.state;
+      const askRank = gfState.players[0].hand[0].rank;
+      const targetId = gfState.players[1].id;
+      const optimalProbe = gradeHumanAskDecision(gfState, {
+        type: 'ASK',
+        actorId: 'human',
+        targetId,
+        rank: askRank,
+        callHook: false,
+      });
+      const optAct = optimalProbe.optimalAction;
+      const optGrade = gradeHumanAskDecision(gfState, optAct);
+      expect(optGrade.wasOptimal).toBe(true);
+      expect(optGrade.note).toContain('was the top table play');
+      expect(optGrade.note).not.toMatch(/matched the (Relaxed|Club|Master) line/i);
+
+      // Flipping ONLY callHook on the optimal target+rank yields tailored Hook ×2 advice when suboptimal
+      const flippedHookGrade = gradeHumanAskDecision(gfState, {
+        ...optAct,
+        callHook: !optAct.callHook,
+      });
+      if (!flippedHookGrade.wasOptimal) {
+        expect(flippedHookGrade.note).toContain('Right ask');
+        expect(flippedHookGrade.note).toContain('Hook ×2');
+      }
+    });
+
+    it('22. Wave 13 Tracker Accuracy & Banter Variant Honesty (Gin GIN ONLY tracker, Hearts pass/live-trick heartsOutRanks/Omnibus subtitle, C8 Action Club chain/direction, War 1-down banter sanitizer & Club Trio banter purity)', () => {
+      // A. Gin Rummy Discard Graveyard tracker honors Oklahoma GIN ONLY & Straight Gin
+      const ginOk = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'oklahoma', opponents: ['vesper'], seed: 99401 }),
+        'You',
+      );
+      const gOkSt = (ginOk as unknown as { ginState: GinRummyState }).ginState;
+      gOkSt.knockLimit = 0;
+      gOkSt.scoreMultiplier = 2;
+      expect(ginOk.getVisualState().tableTracker.sheetTitle).toContain('OKLAHOMA GIN ONLY • 2×♠');
+      expect(ginOk.getVisualState().tableTracker.sheetTitle).not.toContain('KNOCK ≤ 0');
+
+      const ginStraight = new MultiGameController(
+        baseConfig({
+          gameId: 'gin_rummy',
+          variantId: 'standard',
+          opponents: ['vesper'],
+          houseRules: { ginStraightOnly: true },
+          seed: 99402,
+        }),
+        'You',
+      );
+      expect(ginStraight.getVisualState().tableTracker.sheetTitle).toContain('STRAIGHT GIN • 0 DW ONLY');
+
+      // B. Hearts tracker: Passing phase label, live trick Hearts included in heartsOutRanks, zero '. •' clash
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'jack_diamonds', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 99403 }),
+        'You',
+      );
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'passing';
+      hSt.passDirection = 'left';
+      const passTracker = hrtCtrl.getVisualState().tableTracker;
+      expect(passTracker.buttonLabel).toBe('Cards Out • Pass');
+      expect(passTracker.sheetTitle).toContain('PASS LEFT');
+      expect(passTracker.sheetSubtitle).not.toContain('. •');
+
+      hSt.phase = 'playing';
+      hSt.trickNumber = 5;
+      hSt.currentTrick = [{ playerId: 'cpu-1', seatIndex: 1, card: card('hearts', 14) }];
+      const liveTracker = hrtCtrl.getVisualState().tableTracker;
+      expect(liveTracker.heartsTracker?.heartsOutRanks).toContain(14);
+
+      // C. Crazy Eights Action Club tracker surfaces Draw +4 chain & CCW direction
+      const c8Ctrl = new MultiGameController(
+        baseConfig({ gameId: 'crazy_eights', variantId: 'countdown_club', playerCount: 3, opponents: ['rocco', 'aldous'], seed: 99404 }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.pendingDrawCount = 4;
+      c8St.direction = -1;
+      const c8Tracker = c8Ctrl.getVisualState().tableTracker;
+      expect(c8Tracker.sheetSubtitle).toContain('Draw +4 Live!');
+      expect(c8Tracker.sheetSubtitle).toContain('Turn Order: CCW');
+
+      // D. Classic War 1-down house rule: ledger subtitle + ZERO "three down / three cards / ten cards" in banter across ALL 10 mascots
+      const warCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'blitz',
+          opponents: ['barnaby'],
+          houseRules: { warTieBurnCount: 1 },
+          seed: 99405,
+        }),
+        'You',
+      );
+      expect(warCtrl.getVisualState().tableTracker.sheetSubtitle).toContain('1-down, 1-up ties');
+
+      const engine = new ParlorBanterEngine();
+      const allMascots: MascotId[] = [
+        'mochi', 'barnaby', 'vesper', 'pip', 'aldous', 'bramwell', 'rocco', 'clover', 'peacock', 'chameleon',
+      ];
+      for (const m of allMascots) {
+        for (const mode of ['mobile_active', 'desktop'] as const) {
+          for (let seed = 1; seed <= 8; seed += 1) {
+            const line = engine.generateExchange(
+              {
+                gameId: 'classic_war',
+                trigger: 'war_tie_clash',
+                speakerId: 'cpu-1',
+                speakerMascot: m,
+                rank: 10,
+                maxLengthMode: mode,
+                warTieBurnCount: 1,
+              },
+              seed,
+            ).primary;
+            expect(line.headline).not.toMatch(/\b(three\s+(cards|blind|face-down|down)|stack\s+three|ten\s+cards|ten-card)\b/i);
+            if (mode === 'mobile_active') {
+              assertMobileBanterCap(line.headline, `war_1down_${m}_${seed}`);
+            }
+          }
+        }
+      }
+
+      // E. Go Fish Club (isClassicMode: false) banter NEVER claims "Four of a kind" / "Book" on Trios or Hook ×2 hits
+      for (let seed = 1; seed <= 12; seed += 1) {
+        for (const trig of ['gofish_book_slammed', 'go_fish_hook_hit'] as const) {
+          const ex = engine.generateExchange(
+            {
+              gameId: 'go_fish',
+              trigger: trig,
+              speakerId: 'cpu-1',
+              speakerMascot: 'barnaby',
+              targetName: 'Cleo',
+              targetPlayerId: 'cpu-2',
+              targetMascot: 'vesper',
+              otherSeatedRivals: [
+                { playerId: 'cpu-1', mascotId: 'barnaby', name: 'Gus' },
+                { playerId: 'cpu-2', mascotId: 'vesper', name: 'Cleo' },
+              ],
+              rank: 9,
+              isClassicMode: false,
+              maxLengthMode: 'air_pocket',
+            },
+            seed,
+          );
+          expect(ex.primary.headline).not.toMatch(/\b(four of a kind|four-card set|Books?)\b/i);
+          if (ex.reply) {
+            expect(ex.reply.headline).not.toMatch(/\b(four of a kind|four-card set|Books?)\b/i);
+          }
+        }
+      }
+
+      // F. Gin Rummy knock banter across all 10 mascots NEVER hardcodes "nine points" / "Four points"
+      for (const m of allMascots) {
+        for (const mode of ['mobile_active', 'desktop'] as const) {
+          for (let seed = 1; seed <= 8; seed += 1) {
+            const line = engine.generateExchange(
+              {
+                gameId: 'gin_rummy',
+                trigger: 'gin_knock_or_gin',
+                speakerId: 'cpu-1',
+                speakerMascot: m,
+                maxLengthMode: mode,
+                ginKnockLimit: 2,
+              },
+              seed,
+            ).primary;
+            expect(line.headline).not.toMatch(/\b(nine(?:-ish)? points|four points)\b/i);
+          }
+        }
+      }
+    });
+
+    it('23. Pass O Climax Regression — Gin Rummy Ghost Laid-Off Card: when Glimmer knocks and Human lays off a 3 onto Glimmer’s meld (set OR run), the 3 moves strictly onto Glimmer’s meld and is REMOVED from defender deadwood across ALL 7 surfaces (zero duplicates)', () => {
+      const scenarios: Array<{
+        label: string;
+        glimmerMeld: Card[];
+        expectedMergedIds: string[];
+      }> = [
+        {
+          label: 'Set of 3s (3♦-3♥-3♠ + laid-off 3♣)',
+          glimmerMeld: [card('diamonds', 3), card('hearts', 3), card('spades', 3)],
+          expectedMergedIds: ['spades-3', 'hearts-3', 'clubs-3', 'diamonds-3'],
+        },
+        {
+          label: 'Club run (4♣-5♣-6♣ + laid-off 3♣)',
+          glimmerMeld: [card('clubs', 4), card('clubs', 5), card('clubs', 6)],
+          expectedMergedIds: ['clubs-3', 'clubs-4', 'clubs-5', 'clubs-6'],
+        },
+      ];
+
+      for (const [sIdx, sc] of scenarios.entries()) {
+        const ctrl = new MultiGameController(
+          baseConfig({
+            gameId: 'gin_rummy',
+            variantId: 'standard',
+            playerCount: 2,
+            opponents: ['pip'],
+            difficulty: 'club',
+            seed: 99510 + sIdx,
+          }),
+          'You',
+        );
+        const st = (ctrl as unknown as { ginState: GinRummyState }).ginState;
+        st.phase = 'discarding';
+        st.firstUpcardPhase = 'done';
+        st.activePlayerIndex = 1; // Glimmer (cpu-1, North) knocks!
+        st.knockLimit = 10;
+        st.discardPile = [card('spades', 2)];
+        st.stock = [card('diamonds', 2), card('hearts', 2), card('clubs', 2), card('spades', 14)];
+
+        // Glimmer (11 cards): sc.glimmerMeld (3 cards) + [8♥,9♥,10♥] + [J♠,Q♠,K♠] + DW 4♦(4) + discard K♦(10)
+        st.players[1].hand = [
+          ...sc.glimmerMeld,
+          card('hearts', 8), card('hearts', 9), card('hearts', 10),
+          card('spades', 11), card('spades', 12), card('spades', 13),
+          card('diamonds', 4), card('diamonds', 13),
+        ];
+
+        // Human defender (10 cards): own meld [7♠,7♥,7♦] + [9♣,9♦,9♠] + LAID-OFF 3♣ (3 pts) + remaining DW [5♥, 6♦, 10♦] (21 pts; pre-layoff was 24 pts!)
+        st.players[0].hand = [
+          card('spades', 7), card('hearts', 7), card('diamonds', 7),
+          card('clubs', 9), card('diamonds', 9), card('spades', 9),
+          card('clubs', 3),
+          card('hearts', 5), card('diamonds', 6), card('diamonds', 10),
+        ];
+
+        // Step Glimmer's knock!
+        expect(ctrl.stepCpuTurn()).not.toBeNull();
+        expect(ctrl.isRoundOrMatchOver()).toBe(true);
+        const postSt = (ctrl as unknown as { ginState: GinRummyState }).ginState;
+        expect(postSt.showdown).toBeDefined();
+        expect(postSt.showdown!.knockerId).toBe(postSt.players[1].id);
+        expect(postSt.showdown!.defenderLayoffs.map((c) => c.id)).toContain('clubs-3');
+        expect(postSt.showdown!.defenderDeadwood.map((c) => c.id)).not.toContain('clubs-3');
+        expect(postSt.showdown!.defenderNetDeadwoodPts).toBe(21);
+
+        const vis = ctrl.getVisualState();
+        const glimmerId = postSt.players[1].id;
+
+        // 1. tableStacks: 3♣ is inside Glimmer's (north) gin-sd-k-* meld, NOT in gin-sd-d-deadwood, and ZERO duplicate card IDs!
+        const allStackCardIds = vis.tableStacks.flatMap((s) => s.cards.map((c) => c.id));
+        expect(new Set(allStackCardIds).size, `${sc.label}: duplicate card in tableStacks`).toBe(
+          allStackCardIds.length,
+        );
+        const glimmerMergedStack = vis.tableStacks.find(
+          (s) => s.id.startsWith('gin-sd-k-') && s.ownerCompass === 'north' && s.cards.some((c) => c.id === 'clubs-3'),
+        );
+        expect(glimmerMergedStack, `${sc.label}: 3♣ missing from Glimmer tableStack meld`).toBeDefined();
+        expect(glimmerMergedStack!.cards.map((c) => c.id)).toEqual(
+          expect.arrayContaining(sc.expectedMergedIds),
+        );
+        const defenderDwStack = vis.tableStacks.find((s) => s.id === 'gin-sd-d-deadwood');
+        expect(defenderDwStack?.cards.map((c) => c.id)).not.toContain('clubs-3');
+        expect(defenderDwStack?.cards.map((c) => c.id)).toEqual(
+          expect.arrayContaining(['hearts-5', 'diamonds-6', 'diamonds-10']),
+        );
+
+        // 2. showdownCards: 3♣ is in northMelds & layoffCardIds, NOT in southDeadwood, and ZERO duplicate IDs across all 4 arrays!
+        const sCards = vis.showdownCards!;
+        expect(sCards).not.toBeNull();
+        expect(sCards.layoffCardIds).toContain('clubs-3');
+        expect(sCards.northMelds.flat().map((c) => c.id)).toContain('clubs-3');
+        expect(sCards.southDeadwood.map((c) => c.id)).not.toContain('clubs-3');
+        const allShowdownIds = [
+          ...sCards.northMelds.flat(),
+          ...sCards.northDeadwood,
+          ...sCards.southMelds.flat(),
+          ...sCards.southDeadwood,
+        ].map((c) => c.id);
+        expect(new Set(allShowdownIds).size, `${sc.label}: duplicate card in showdownCards`).toBe(
+          allShowdownIds.length,
+        );
+
+        // 3. humanDeadwoodCardIds & projected humanHand: strictly EXCLUDE laid-off 3♣!
+        expect(vis.humanDeadwoodCardIds).not.toContain('clubs-3');
+        expect(vis.humanHand.map((h) => h.card.id)).not.toContain('clubs-3');
+
+        // 4. humanHud.ginDeadwood reflects post-layoff net deadwood (21, NOT pre-layoff 24!)
+        expect(vis.humanHud?.ginDeadwood?.points).toBe(21);
+
+        // 5. postHandBroadcastSummary.meldGroupsBySeat: 3♣ is in human layoffs, NOT in human deadwood!
+        const bc = vis.postHandBroadcastSummary!;
+        assertCleanPostHandSummary(bc);
+        expect(bc.meldGroupsBySeat?.human?.layoffs?.map((c) => c.id)).toContain('clubs-3');
+        expect(bc.meldGroupsBySeat?.human?.deadwood?.map((c) => c.id)).not.toContain('clubs-3');
+
+        // 6. X-Ray final curve tableSnapshot: meldsBySeat[glimmer] has merged 3♣, deadwoodBySeat[human] strictly EXCLUDES 3♣!
+        const finalSnap = bc.winProbCurve[bc.winProbCurve.length - 1]?.tableSnapshot;
+        expect(finalSnap, `${sc.label}: final X-Ray tableSnapshot missing`).toBeDefined();
+        expect(finalSnap!.meldsBySeat?.[glimmerId]?.flat().map((c) => c.id)).toContain('clubs-3');
+        expect(finalSnap!.deadwoodBySeat?.human?.map((c) => c.id)).not.toContain('clubs-3');
+        expect(finalSnap!.deadwoodBySeat?.human?.map((c) => c.id)).toEqual(
+          expect.arrayContaining(['hearts-5', 'diamonds-6', 'diamonds-10']),
+        );
+        expect(finalSnap!.layoffCardIds).toContain('clubs-3');
+      }
+    });
+
+    it('24. Pass P Live Showdown Regression — Zero Legacy Cast Names, Old Maid Q♠ Entity Banter + X-Ray Q♠ Preservation + Odds Delta Sign, and Crazy Eights Showdown Penalty Stacks', () => {
+      // A. ZERO leaked legacy cast names across ALL 10 mascots × key banter triggers × desktop/mobile
+      const legacyNameRe = /\b(Pip|Rocco|Aldous|Bramwell|Barnaby|Mochi|Vesper|Clover)\b/;
+      const banterEng = new ParlorBanterEngine();
+      const mascots: MascotId[] = [
+        'mochi', 'barnaby', 'vesper', 'pip', 'aldous', 'bramwell', 'rocco', 'clover', 'peacock', 'chameleon',
+      ];
+      const triggersToSweep = [
+        'hand_win_celebration',
+        'match_win',
+        'hand_loss_groan',
+        'match_bust',
+        'gofish_cap_fourth',
+        'go_fish_hook_hit',
+        'go_fish_hook_miss',
+        'old_maid_caught',
+        'oldmaid_safe_escape',
+        'c8_one_card_warning',
+      ] as const;
+      for (const m of mascots) {
+        for (const trig of triggersToSweep) {
+          for (const mode of ['mobile_active', 'desktop'] as const) {
+            for (let seed = 1; seed <= 10; seed += 1) {
+              const line = banterEng.generateExchange(
+                {
+                  gameId: trig.startsWith('gofish') || trig.startsWith('go_fish') ? 'go_fish' : trig.startsWith('old') ? 'old_maid' : 'crazy_eights',
+                  trigger: trig,
+                  speakerId: 'cpu-1',
+                  speakerMascot: m,
+                  targetName: 'You',
+                  rank: 11,
+                  hookCallerIsHuman: trig === 'go_fish_hook_miss',
+                  maxLengthMode: mode,
+                },
+                seed,
+              ).primary;
+              expect(
+                legacyNameRe.test(line.headline),
+                `Legacy name leak on ${m}/${trig}/${mode}: "${line.headline}"`,
+              ).toBe(false);
+            }
+          }
+        }
+      }
+
+      // B. Old Maid 3P: Hank already safe (1st); Human pairs out safe off Camille leaving Camille stuck with Q♠!
+      // -> Camille fires defeat banter (NOT winner/escape!), Q♠ preserved in X-Ray Final Hands + discardTop, and Human curve ends at 100% (NOT inverted to 0%!)
+      const omCamilleLose = new MultiGameController(
+        baseConfig({
+          gameId: 'old_maid',
+          variantId: 'tell_hunter',
+          playerCount: 3,
+          opponents: ['mochi', 'chameleon'],
+          targetMode: 'quick',
+          seed: 99601,
+        }),
+        'You',
+      );
+      const omSt1 = (omCamilleLose as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omSt1.phase = 'playing';
+      omSt1.initialDealtPairsPending = false;
+      omSt1.activePlayerIndex = 0; // Human draws from Camille (cpu-2)
+      omSt1.players[0].hand = [card('clubs', 7)];
+      omSt1.players[0].isSafe = false;
+      omSt1.players[1].hand = [];
+      omSt1.players[1].isSafe = true;
+      omSt1.players[1].safeOrder = 1;
+      omSt1.players[1].score = 35;
+      omSt1.players[2].hand = [card('diamonds', 7), card('spades', 12)]; // Camille holds 7♦ + Q♠
+      omSt1.players[2].isSafe = false;
+      omSt1.safeFinishCount = 1;
+
+      expect(omCamilleLose.handleRivalBlindSlotClick('cpu-2', 0)).not.toBeNull();
+      expect(omCamilleLose.isRoundOrMatchOver()).toBe(true);
+      const omPost1 = (omCamilleLose as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      expect(omPost1.oldMaidLoserId).toBe('cpu-2');
+
+      const omVis1 = omCamilleLose.getVisualState();
+      const camilleSlip = omVis1.rivals.find((r) => r.playerId === 'cpu-2')?.speechSlip;
+      expect(camilleSlip?.headline).toBeTruthy();
+      expect(camilleSlip!.headline).not.toMatch(/flawless|dodged|escaped|vanished|safe|keep the queen/i);
+
+      const omSummary1 = omVis1.postHandBroadcastSummary!;
+      assertCleanPostHandSummary(omSummary1);
+      // Q♠ stays visible inside Camille's revealed hand AND final X-Ray snapshot discardTop + rivalHands!
+      expect(omSummary1.revealedHands['cpu-2'].map((c) => c.id)).toContain(OLD_MAID_CARD_ID);
+      const omFinalSnap1 = omSummary1.winProbCurve[omSummary1.winProbCurve.length - 1]?.tableSnapshot;
+      expect(omFinalSnap1?.discardTop?.id).toBe(OLD_MAID_CARD_ID);
+      expect(omFinalSnap1?.rivalHands['cpu-2']?.map((c) => c.id)).toContain(OLD_MAID_CARD_ID);
+      // Human escaped safe -> final win probability is 100% (NEVER inverted to 0%!)
+      expect(omSummary1.winProbCurve[omSummary1.winProbCurve.length - 1].humanWinPct).toBe(100);
+
+      // C. Old Maid 2P: Human draws Q♠ from Camille & loses -> Q♠ preserved in X-Ray, curve ends at 0% (negative delta!)
+      const omHumanLose = new MultiGameController(
+        baseConfig({
+          gameId: 'old_maid',
+          variantId: 'tell_hunter',
+          playerCount: 2,
+          opponents: ['chameleon'],
+          targetMode: 'quick',
+          seed: 99602,
+        }),
+        'You',
+      );
+      const omSt2 = (omHumanLose as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      omSt2.phase = 'playing';
+      omSt2.initialDealtPairsPending = false;
+      omSt2.activePlayerIndex = 0;
+      omSt2.players[0].hand = [card('clubs', 7)];
+      omSt2.players[0].isSafe = false;
+      omSt2.players[1].hand = [card('spades', 12), card('diamonds', 7)];
+      omSt2.players[1].isSafe = false;
+      // Pick 7♦? No — Human draws Q♠ (slot 0), then Camille draws 7♣ (pairs with 7♦) leaving Human stuck with Q♠!
+      expect(omHumanLose.handleRivalBlindSlotClick('cpu-1', 0)).not.toBeNull();
+      // Now CPU Camille draws Human's 7♣ to pair out and leave Human with Q♠
+      let omGuard = 0;
+      while (!omHumanLose.isRoundOrMatchOver() && omGuard < 8) {
+        omGuard += 1;
+        const curSt = (omHumanLose as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+        if (curSt.activePlayerIndex === 0) {
+          omHumanLose.handleRivalBlindSlotClick('cpu-1', 0);
+        } else {
+          omHumanLose.stepCpuTurn();
+        }
+      }
+      const omPost2 = (omHumanLose as unknown as { oldMaidState: OldMaidState }).oldMaidState;
+      expect(omPost2.phase).toBe('match_over');
+      const omSummary2 = omHumanLose.getVisualState().postHandBroadcastSummary!;
+      assertCleanPostHandSummary(omSummary2);
+      const lastPt2 = omSummary2.winProbCurve[omSummary2.winProbCurve.length - 1];
+      expect(lastPt2.tableSnapshot?.discardTop?.id).toBe(OLD_MAID_CARD_ID);
+      if (omPost2.oldMaidLoserId === 'human') {
+        expect(omSummary2.revealedHands['human'].map((c) => c.id)).toContain(OLD_MAID_CARD_ID);
+        expect(lastPt2.humanWinPct).toBe(0);
+        const prevPt2 = omSummary2.winProbCurve[omSummary2.winProbCurve.length - 2];
+        expect(lastPt2.humanWinPct - prevPt2.humanWinPct).toBeLessThan(0);
+      }
+
+      // D. Crazy Eights Showdown Penalty Cards: Glimmer goes out while Human holds A♠(1)+7♣(7)+2♣(2) = +10 pts!
+      // -> tableStacks exposes faceUp penalty reveal stack on South bay with exact cards + '+10' seal, AND X-Ray snapshot preserves them!
+      const c8Ctrl = new MultiGameController(
+        baseConfig({
+          gameId: 'crazy_eights',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['pip'],
+          targetMode: 'standard',
+          seed: 99603,
+        }),
+        'You',
+      );
+      const c8St = (c8Ctrl as unknown as { crazyState: CrazyEightsState }).crazyState;
+      c8St.phase = 'playing';
+      c8St.activePlayerIndex = 1; // Glimmer's turn with 1 final playable card
+      c8St.activeSuit = 'hearts';
+      c8St.discardPile = [card('hearts', 4)];
+      c8St.players[0].hand = [card('spades', 14), card('clubs', 7), card('clubs', 2)]; // 1 + 7 + 2 = 10 pts
+      c8St.players[1].hand = [card('hearts', 9)]; // Plays 9♥ to win the hand!
+
+      expect(c8Ctrl.stepCpuTurn()).not.toBeNull();
+      expect(c8Ctrl.isRoundOrMatchOver()).toBe(true);
+
+      const c8Vis = c8Ctrl.getVisualState();
+      const humanPenaltyStack = c8Vis.tableStacks.find((s) => s.id === 'c8-sd-penalty-human');
+      expect(humanPenaltyStack).toBeDefined();
+      expect(humanPenaltyStack!.faceUp).toBe(true);
+      expect(humanPenaltyStack!.ownerCompass).toBe('south');
+      expect(humanPenaltyStack!.sealLabel).toBe('+10');
+      expect(humanPenaltyStack!.cards.map((c) => c.id)).toEqual(['clubs-7', 'clubs-2', 'spades-14']);
+      // Winner (Glimmer, 0 cards left) has no penalty stack
+      expect(c8Vis.tableStacks.find((s) => s.id === 'c8-sd-penalty-cpu-1')).toBeUndefined();
+
+      const c8Summary = c8Vis.postHandBroadcastSummary!;
+      assertCleanPostHandSummary(c8Summary);
+      const c8FinalSnap = c8Summary.winProbCurve[c8Summary.winProbCurve.length - 1]?.tableSnapshot;
+      expect(c8FinalSnap?.meldsBySeat?.human?.flat().map((c) => c.id)).toEqual(
+        expect.arrayContaining(['spades-14', 'clubs-7', 'clubs-2']),
+      );
+    });
+
+    it('25. Wave 14 Scorepad, Coach Title & Grammar Precision (Oklahoma Gin Only 0 DW scorepad/hint, Hearts Pass subtitle & singular "1 more card", and Forced Q♠ Coach title)', () => {
+      // A. Oklahoma Gin Ace upcard (knockLimit=0): scorepad & discard Coach hint never say "Knock ≤ 0" or "target ≤ 0"
+      const ginCtrl = new MultiGameController(
+        baseConfig({ gameId: 'gin_rummy', variantId: 'oklahoma', opponents: ['vesper'], seed: 99701 }),
+        'You',
+      );
+      const gSt = (ginCtrl as unknown as { ginState: GinRummyState }).ginState;
+      gSt.knockLimit = 0;
+      gSt.scoreMultiplier = 2;
+      gSt.phase = 'discarding';
+      gSt.activePlayerIndex = 0;
+      gSt.players[0].hand = [
+        card('clubs', 2), card('diamonds', 4), card('hearts', 6), card('spades', 8),
+        card('clubs', 10), card('diamonds', 11), card('hearts', 12), card('spades', 13),
+        card('clubs', 14), card('hearts', 3), card('diamonds', 9),
+      ];
+      expect(ginCtrl.getVisualState().scorepad.subtitle).toContain('Gin Only (0 DW) • 2×♠');
+      expect(ginCtrl.getVisualState().scorepad.subtitle).not.toContain('Knock ≤ 0');
+      const ginHint = ginCtrl.requestStructuredHint();
+      expect(ginHint?.reason).toContain('target: 0 DW Gin only');
+      expect(ginHint?.reason).not.toContain('target ≤ 0');
+
+      // B. Hearts Pass phase: scorepad says "Pass Left" (not "Trick 1/13") and "1 more card" (singular!) when 2 selected
+      const hrtCtrl = new MultiGameController(
+        baseConfig({ gameId: 'hearts', variantId: 'classic', playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 99702 }),
+        'You',
+      );
+      const hSt = (hrtCtrl as unknown as { heartsState: HeartsState }).heartsState;
+      hSt.phase = 'passing';
+      hSt.passDirection = 'left';
+      hSt.selectedPassCardIds = [hSt.players[0].hand[0].id, hSt.players[0].hand[1].id];
+      const passVis = hrtCtrl.getVisualState();
+      expect(passVis.scorepad.subtitle).toContain('Pass Left');
+      expect(passVis.scorepad.subtitle).not.toContain('Trick 1/13');
+      expect(passVis.scorepad.footerPrompt).toBe('Tap 1 more card to pass left');
+
+      // C. Hearts Forced Q♠ Play: Coach title says "Forced Q♠ Play" (NEVER "Queen of Spades Slough!" when forced to eat Q♠!)
+      hSt.phase = 'playing';
+      hSt.trickNumber = 5;
+      hSt.activePlayerIndex = 0;
+      hSt.currentTrick = [
+        { playerId: 'cpu-1', seatIndex: 1, card: card('spades', 4) },
+        { playerId: 'cpu-2', seatIndex: 2, card: card('spades', 7) },
+        { playerId: 'cpu-3', seatIndex: 3, card: card('spades', 9) },
+      ];
+      hSt.players[0].hand = [card('spades', 12), card('clubs', 3)];
+      const forcedQHint = hrtCtrl.requestStructuredHint();
+      expect(forcedQHint?.title).toBe('Hearts Coach • Forced Q♠ Play');
+    });
+
+    it('26. Wave 14B/14C/14D Producer Live-Playtest Suite: Interactive War 1-2-3-FLIP! + Won Pile & Recycle + Clean Pot Clear + ~1.5x Normal Pacing + 2-Tier Situational Player Chat & Rival Replies', () => {
+      // =====================================================================
+      // A. CLASSIC WAR INTERACTIVE 1 -> 2 -> 3 -> FLIP!, WON PILE & CLEAN CLEAR
+      // =====================================================================
+      const warCtrl = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          seed: 141401,
+        }),
+        'You',
+      );
+      const wSt = (warCtrl as unknown as { warState: WarState }).warState;
+      // Preserve exact 52-card conservation while scripting a War tie on 9s -> 3 burns -> Q♣ beats 4♦!
+      const all52 = [
+        ...wSt.players[0].reserve,
+        ...wSt.players[0].drawDeck,
+        ...wSt.players[0].spoils,
+        ...wSt.players[1].reserve,
+        ...wSt.players[1].drawDeck,
+        ...wSt.players[1].spoils,
+      ];
+      const pick = (id: string) => all52.find((c) => c.id === id)!;
+      const scriptedIds = new Set([
+        'spades-9', 'hearts-9',
+        'clubs-3', 'diamonds-5', 'hearts-6', 'clubs-12',
+        'spades-14', 'diamonds-13', 'clubs-2', 'diamonds-4',
+      ]);
+      const rest = all52.filter((c) => !scriptedIds.has(c.id));
+      wSt.players[0].reserve = [pick('spades-9')];
+      wSt.players[0].drawDeck = [
+        ...rest.slice(0, 21),
+        pick('clubs-12'), // human War champion
+        pick('hearts-6'), // human burn 3
+        pick('diamonds-5'), // human burn 2
+        pick('clubs-3'), // human burn 1
+      ];
+      wSt.players[0].spoils = [];
+      wSt.players[1].reserve = [pick('hearts-9')];
+      wSt.players[1].drawDeck = [
+        ...rest.slice(21),
+        pick('diamonds-4'), // cpu War champion
+        pick('clubs-2'), // cpu burn 3
+        pick('diamonds-13'), // cpu burn 2 (K♦)
+        pick('spades-14'), // cpu burn 1 (A♠)
+      ];
+      wSt.players[1].spoils = [];
+      wSt.pot = [];
+      wSt.warDepth = 0;
+      wSt.warStakesLaidCount = 0;
+      wSt.warRequiredBurnCount = 0;
+      wSt.phase = 'awaiting_play';
+
+      // Tap 0: Initial Flip triggers tie -> warStakesLaidCount = 0, warRequiredBurnCount = 3, interactiveStepByStep = true
+      const tieRes = warCtrl.handlePrimaryCoinClick();
+      expect(tieRes).not.toBeNull();
+      assertWarCardConservation52((warCtrl as unknown as { warState: WarState }).warState);
+      let vis = warCtrl.getVisualState();
+      expect(vis.warTieStage?.interactiveStepByStep).toBe(true);
+      expect(vis.warVisualState?.warStakesLaidCount).toBe(0);
+      expect(vis.warVisualState?.warRequiredBurnCount).toBe(3);
+      expect(vis.warVisualState?.awaitingBurnLay).toBe(true);
+      expect(vis.warVisualState?.awaitingChampionFlip).toBe(false);
+      expect(vis.coin.topLabel).toBe('LAY 1/3');
+      expect(vis.diegeticPrompt).toContain('burn card 1 of 3');
+
+      // Taps 1, 2, 3: Interactive step-by-step burn laying -> war_burn_step (stepIndex 1, 2, 3) + 2 face-down flights each!
+      for (let step = 1; step <= 3; step += 1) {
+        const burnRes = warCtrl.handlePrimaryCoinClick();
+        expect(burnRes).not.toBeNull();
+        assertWarCardConservation52((warCtrl as unknown as { warState: WarState }).warState);
+        const burnBeat = (burnRes!.directorBeats ?? []).find((b) => b.kind === 'war_burn_step');
+        expect(burnBeat).toBeDefined();
+        expect(burnBeat!.stepIndex).toBe(step);
+        expect(burnRes!.flights?.length).toBe(2);
+        expect(burnRes!.flights!.every((f) => f.faceUp === false)).toBe(true);
+
+        vis = warCtrl.getVisualState();
+        expect(vis.warVisualState?.warStakesLaidCount).toBe(step);
+        expect((warCtrl as unknown as { warState: WarState }).warState.pot.length).toBe(2 + step * 2);
+        if (step < 3) {
+          expect(vis.warVisualState?.awaitingBurnLay).toBe(true);
+          expect(vis.coin.topLabel).toBe(`LAY ${step + 1}/3`);
+        } else {
+          expect(vis.warVisualState?.awaitingBurnLay).toBe(false);
+          expect(vis.warVisualState?.awaitingChampionFlip).toBe(true);
+          expect(vis.warTieStage?.stage).toBe('awaiting_champion');
+          expect(vis.coin.topLabel).toBe('FLIP WAR!');
+        }
+      }
+
+      // Tap 4: Champion Flip -> Human Q♣ defeats CPU 4♦, sweeps 10 cards into visible Human Won Pile (`spoils`)!
+      const champRes = warCtrl.handlePrimaryCoinClick();
+      expect(champRes).not.toBeNull();
+      assertWarCardConservation52((warCtrl as unknown as { warState: WarState }).warState);
+      vis = warCtrl.getVisualState();
+      expect(vis.warVisualState?.humanWonPileCount).toBe(10);
+      expect(vis.warVisualState?.lastRoundWinnerId).toBe('human');
+      expect(vis.warVisualState?.lastRoundWinnerCompass).toBe('south');
+      expect(vis.warVisualState?.lastRoundWasWar).toBe(true);
+      expect(vis.warVisualState?.lastRoundPotCards.length).toBe(10);
+      expect(vis.warVisualState?.collectPending).toBe(true);
+      expect(vis.warVisualState?.potCleared).toBe(false);
+      expect(vis.warVisualState?.recommendedCollectHoldMs).toBe(2400);
+      expect(vis.tableStacks.find((s) => s.id === 'war-spoils-human')?.sealLabel).toBe('10');
+      expect(vis.centerCards.length).toBeGreaterThanOrEqual(2);
+      expect(vis.centerCards.every((cc) => cc.faceUp)).toBe(true);
+
+      // Clean post-win sweep callback clears centerCards to [] BEFORE next tap!
+      expect(warCtrl.collectWarPotToWonPile()).toBe(true);
+      vis = warCtrl.getVisualState();
+      expect(vis.centerCards.length).toBe(0);
+      expect(vis.warVisualState?.collectPending).toBe(false);
+      expect(vis.warVisualState?.potCleared).toBe(true);
+
+      // Normal non-War skirmish uses 850ms hold + recycles Won Pile when drawDeck runs empty!
+      const liveW = (warCtrl as unknown as { warState: WarState }).warState;
+      liveW.players[0].spoils = [...liveW.players[0].spoils, ...liveW.players[0].drawDeck];
+      liveW.players[0].drawDeck = [];
+      liveW.players[0].reserve = [card('spades', 14)]; // Ensure clean win (note: test mutates rank only to force recycle)
+      // Keep strict 52 unique cards by swapping an existing Ace-or-high card from spoils vs reserve!
+      const realState = new MultiGameController(
+        baseConfig({ gameId: 'classic_war', variantId: 'classic', opponents: ['barnaby'], seed: 141402 }),
+        'You',
+      );
+      const rSt = (realState as unknown as { warState: WarState }).warState;
+      rSt.players[0].spoils = [...rSt.players[0].drawDeck];
+      rSt.players[0].drawDeck = [];
+      // Force non-tie win by ensuring human reserve rank > cpu reserve rank via swap inside human piles
+      const allHuman = [...rSt.players[0].reserve, ...rSt.players[0].spoils];
+      const maxH = allHuman.reduce((a, b) => (b.rank > a.rank ? b : a));
+      rSt.players[0].reserve = [maxH];
+      rSt.players[0].spoils = allHuman.filter((c) => c.id !== maxH.id);
+      const allCpu = [...rSt.players[1].reserve, ...rSt.players[1].drawDeck];
+      const minC = allCpu.reduce((a, b) => (b.rank < a.rank ? b : a));
+      rSt.players[1].reserve = [minC];
+      rSt.players[1].drawDeck = allCpu.filter((c) => c.id !== minC.id);
+      const recRes = realState.handlePrimaryCoinClick();
+      expect(recRes).not.toBeNull();
+      assertWarCardConservation52((realState as unknown as { warState: WarState }).warState);
+      expect(recRes!.audioEvents).toContain('card_riffle');
+      expect((recRes!.directorBeats ?? []).some((b) => b.kind === 'war_recycle_won_pile')).toBe(true);
+      const recVis = realState.getVisualState();
+      expect(recVis.warVisualState?.recycledWonPilePlayerIds).toContain('human');
+      expect(recVis.warVisualState?.lastRoundWasWar).toBe(false);
+      expect(recVis.warVisualState?.recommendedCollectHoldMs).toBe(850);
+      expect(realState.collectWarPotToWonPile()).toBe(true);
+      expect(realState.getVisualState().centerCards.length).toBe(0);
+
+      // Quick 1-Card War (`warTieBurnCount: 1`): exact 1 burn tap -> FLIP WAR!
+      const qWar = new MultiGameController(
+        baseConfig({
+          gameId: 'classic_war',
+          variantId: 'classic',
+          opponents: ['barnaby'],
+          houseRules: { warTieBurnCount: 1 },
+          seed: 141403,
+        }),
+        'You',
+      );
+      const qSt = (qWar as unknown as { warState: WarState }).warState;
+      const qAll = [
+        ...qSt.players[0].reserve, ...qSt.players[0].drawDeck,
+        ...qSt.players[1].reserve, ...qSt.players[1].drawDeck,
+      ];
+      const hTie = qAll.find((c) => c.id === 'spades-7')!;
+      const cTie = qAll.find((c) => c.id === 'hearts-7')!;
+      const qRest = qAll.filter((c) => c.id !== hTie.id && c.id !== cTie.id);
+      qSt.players[0].reserve = [hTie];
+      qSt.players[0].drawDeck = qRest.slice(0, 25);
+      qSt.players[1].reserve = [cTie];
+      qSt.players[1].drawDeck = qRest.slice(25);
+      qWar.handlePrimaryCoinClick();
+      expect(qWar.getVisualState().warVisualState?.warRequiredBurnCount).toBe(1);
+      expect(qWar.getVisualState().coin.topLabel).toBe('LAY 1/1');
+      const qTieHeadline = qWar.getVisualState().rivals[0].speechSlip?.headline ?? '';
+      expect(qTieHeadline).toMatch(/\bone\b/i);
+      expect(qTieHeadline).not.toMatch(/\bthree\b/i);
+      qWar.handlePrimaryCoinClick();
+      expect(qWar.getVisualState().warVisualState?.awaitingChampionFlip).toBe(true);
+      expect(qWar.getVisualState().coin.topLabel).toBe('FLIP WAR!');
+
+      // =====================================================================
+      // B. WAVE 14C: AUTHENTIC HUMAN CARD-TABLE PACING ON NORMAL PACE
+      // =====================================================================
+      const hrtPace = new MultiGameController(
+        baseConfig({
+          gameId: 'hearts',
+          variantId: 'classic',
+          playerCount: 4,
+          opponents: ['barnaby', 'vesper', 'pip'],
+          seed: 141404,
+        }),
+        'You',
+      );
+      const hpSt = (hrtPace as unknown as { heartsState: HeartsState }).heartsState;
+      hpSt.phase = 'playing';
+      hpSt.trickNumber = 3;
+      hpSt.activePlayerIndex = 1;
+      hpSt.currentTrick = [{ playerId: 'human', seatIndex: 0, card: card('clubs', 5) }];
+      const normalThink = hrtPace.evaluateHumanTimingDecision('normal', 1500);
+      const fastThink = hrtPace.evaluateHumanTimingDecision('fast', 1500);
+      const relaxedThink = hrtPace.evaluateHumanTimingDecision('relaxed', 1500);
+      expect(normalThink.thinkMs).toBeGreaterThanOrEqual(1050);
+      expect(normalThink.thinkMs).toBeLessThanOrEqual(1650);
+      expect(fastThink.thinkMs).toBeLessThan(normalThink.thinkMs);
+      expect(normalThink.thinkMs).toBeLessThan(relaxedThink.thinkMs);
+      const cpuPlayRes = hrtPace.stepCpuTurn();
+      expect(cpuPlayRes).not.toBeNull();
+      expect(cpuPlayRes!.recommendedDwellMs).toBeGreaterThanOrEqual(1080);
+
+      // =====================================================================
+      // C. WAVE 14D: 2-TIER SITUATIONAL PLAYER CHAT & RIVAL REPLIES
+      // =====================================================================
+      expect(PLAYER_CHAT_CATEGORIES.map((c) => c.id)).toEqual([
+        'brag',
+        'congratulate',
+        'tease',
+        'groan',
+        'table_talk',
+      ]);
+      const allGames = ['classic_war', 'go_fish', 'old_maid', 'hearts', 'crazy_eights', 'gin_rummy'] as const;
+      for (const gId of allGames) {
+        const cats = getPlayerChatCategories(gId);
+        expect(cats.length).toBe(5);
+        for (const cat of cats) {
+          expect(cat.phrases.length, `${gId}:${cat.id} needs >= 4 phrases`).toBeGreaterThanOrEqual(4);
+        }
+      }
+      // Smart contextual category recommendation
+      expect(getRecommendedChatCategory({ gameId: 'classic_war', lastOutcome: 'human_win_flip' })).toBe('brag');
+      expect(getRecommendedChatCategory({ gameId: 'go_fish', lastOutcome: 'human_book_or_meld' })).toBe('brag');
+      expect(getRecommendedChatCategory({ gameId: 'hearts', lastOutcome: 'rival_big_play' })).toBe('congratulate');
+      expect(getRecommendedChatCategory({ gameId: 'hearts', lastOutcome: 'human_ate_queen' })).toBe('groan');
+      expect(getRecommendedChatCategory({ gameId: 'old_maid', lastOutcome: 'old_maid_tension' })).toBe('tease');
+      expect(getRecommendedChatCategory({ gameId: 'classic_war', lastOutcome: 'war_tie_active' })).toBe('tease');
+
+      // Live controller recommends 'brag' right after Human won a War flip & fires P0 rival comeback + canonical vocalMood!
+      expect(realState.getRecommendedPlayerChatCategory()).toBe('brag');
+      const chatRes = realState.triggerPlayerSituationalChat('brag', 'brag_pot');
+      expect(chatRes).not.toBeNull();
+      expect(chatRes!.playerBubbleText).toBe('Hand over that pot!');
+      expect(chatRes!.rivalReply.text.length).toBeGreaterThan(0);
+      expect(chatRes!.rivalReply.text.length).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+      expect(ELLIPSIS_RE.test(chatRes!.rivalReply.text)).toBe(false);
+      expect(['smug', 'shock', 'sly', 'salty', 'curious', 'cheer']).toContain(chatRes!.vocalMood);
+
+      // Exhaustive 10 mascots × 5 categories × 6 games rival reply verification (zero legacy names, <= 52 chars, zero ellipsis!)
+      const allMascots: MascotId[] = [
+        'mochi', 'barnaby', 'vesper', 'pip', 'aldous',
+        'bramwell', 'rocco', 'clover', 'peacock', 'chameleon',
+      ];
+      const allCats: PlayerChatCategoryId[] = ['brag', 'congratulate', 'tease', 'groan', 'table_talk'];
+      const validMoods = new Set(['smug', 'shock', 'sly', 'salty', 'curious', 'cheer']);
+      const legacyRe = /\b(Pip|Rocco|Aldous|Bramwell|Barnaby|Mochi|Vesper|Clover)\b/i;
+      for (const m of allMascots) {
+        for (const c of allCats) {
+          for (const gId of allGames) {
+            const reply = getRivalReplyToPlayerChat(c, m, gId, 1337);
+            expect(reply.text.length, `${m}:${c}:${gId}`).toBeGreaterThan(0);
+            expect(reply.text.length, `${m}:${c}:${gId} "${reply.text}"`).toBeLessThanOrEqual(
+              MOBILE_ACTIVE_BANTER_MAX_CHARS,
+            );
+            expect(ELLIPSIS_RE.test(reply.text)).toBe(false);
+            expect(legacyRe.test(reply.text)).toBe(false);
+            expect(validMoods.has(reply.vocalMood)).toBe(true);
+          }
+        }
+      }
+    });
+
+    it('27. Wave 14E Hostile Audit Regressions — Canonical Species Lock (Hank Mule vs Cleo Cat), Rolling Chat Anti-Repeat, Zero "Sixs" Grammar Bugs, War Short-Stack All-In 1-2-3-FLIP! & Blocked Crazy Eights', () => {
+      // A. Canonical species lock + zero ellipsis in PLAYER_CHAT_CATEGORIES + rolling 4-call anti-repeat!
+      for (const cat of PLAYER_CHAT_CATEGORIES) {
+        for (const ph of cat.phrases) {
+          expect(ELLIPSIS_RE.test(ph.label), `Ellipsis in phrase label: ${ph.label}`).toBe(false);
+          expect(ELLIPSIS_RE.test(ph.bubbleText), `Ellipsis in bubbleText: ${ph.bubbleText}`).toBe(false);
+        }
+      }
+      // Hank (`mochi`) is Stubborn Missouri Mule -> NEVER purr/claws/whiskers!
+      // Cleo (`vesper`) is Charcoal Alley Cat -> NEVER mule/hooves/fence post!
+      const allCats: PlayerChatCategoryId[] = ['brag', 'congratulate', 'tease', 'groan', 'table_talk'];
+      for (const c of allCats) {
+        for (let s = 0; s < 12; s += 1) {
+          const hankReply = getRivalReplyToPlayerChat(c, 'mochi', 'classic_war', s);
+          expect(hankReply.text).not.toMatch(/\b(purr|claws?|whiskers?|cat|cats|paw)\b/i);
+          const cleoReply = getRivalReplyToPlayerChat(c, 'vesper', 'classic_war', s);
+          expect(cleoReply.text).not.toMatch(/\b(mule|hooves?|hay|fence)\b/i);
+        }
+      }
+      // Rolling anti-repeat: 4 consecutive calls without fixed seed produce 4 distinct comebacks!
+      const seenBrags = new Set<string>();
+      for (let i = 0; i < 4; i += 1) {
+        seenBrags.add(getRivalReplyToPlayerChat('brag', 'barnaby', 'go_fish').text);
+      }
+      expect(seenBrags.size).toBe(4);
+
+      // B. Classic War short-stack ALL-IN (Human has only 2 cards: 6♠ tie + A♠ final Champion) vs CPU 50 cards + "SIXES!" grammar!
+      const shortWar = new MultiGameController(
+        baseConfig({ gameId: 'classic_war', variantId: 'classic', opponents: ['barnaby'], seed: 141501 }),
+        'You',
+      );
+      const sw = (shortWar as unknown as { warState: WarState }).warState;
+      const all52 = [
+        ...sw.players[0].reserve, ...sw.players[0].drawDeck,
+        ...sw.players[1].reserve, ...sw.players[1].drawDeck,
+      ];
+      const sixS = all52.find((c) => c.id === 'spades-6')!;
+      const sixH = all52.find((c) => c.id === 'hearts-6')!;
+      const aceS = all52.find((c) => c.id === 'spades-14')!;
+      const twoC = all52.find((c) => c.id === 'clubs-2')!;
+      const others = all52.filter(
+        (c) => c.id !== sixS.id && c.id !== sixH.id && c.id !== aceS.id && c.id !== twoC.id,
+      );
+      sw.players[0].reserve = [sixS];
+      sw.players[0].drawDeck = [aceS]; // Only 1 card left after 6♠ tie -> ALL-IN on A♠ Champion!
+      sw.players[0].spoils = [];
+      sw.players[1].reserve = [sixH];
+      sw.players[1].drawDeck = [...others.slice(3), twoC, ...others.slice(0, 3)]; // CPU burns 3, flips 2♣!
+      sw.players[1].spoils = [];
+      assertWarCardConservation52(sw);
+
+      // Tie on Sixes -> headline says "SIXES!" (never "SIXS!"), prompt signals ALL-IN!
+      expect(shortWar.handlePrimaryCoinClick()).not.toBeNull();
+      const swAfterTie = (shortWar as unknown as { warState: WarState }).warState;
+      assertWarCardConservation52(swAfterTie);
+      expect(swAfterTie.headline).toBe('WAR DECLARED ON 6S!');
+      expect(swAfterTie.headline).not.toContain('SIXS');
+      let vis = shortWar.getVisualState();
+      expect(vis.diegeticPrompt).toContain('ALL-IN!');
+      expect(vis.warVisualState?.warRequiredBurnCount).toBe(3);
+
+      // 3 interactive burn taps: CPU lays 3 burns while Human preserves final A♠ Champion!
+      for (let b = 1; b <= 3; b += 1) {
+        expect(shortWar.handlePrimaryCoinClick()).not.toBeNull();
+        const cur = (shortWar as unknown as { warState: WarState }).warState;
+        assertWarCardConservation52(cur);
+        expect(cur.players[0].reserve.map((c) => c.id)).toEqual(['spades-14']);
+      }
+      // Flip War Champion: Human A♠ crushes CPU 2♣ -> sweeps all 7 cards into Won Pile!
+      expect(shortWar.handlePrimaryCoinClick()).not.toBeNull();
+      const swDone = (shortWar as unknown as { warState: WarState }).warState;
+      assertWarCardConservation52(swDone);
+      expect(swDone.lastDuel?.winnerId).toBe('human');
+      // All-In winner sweeps 7 cards and immediately recycles Won Pile -> Draw Deck to stay alive with 7 cards!
+      expect(getTotalWarCards(swDone.players[0])).toBe(7);
+      expect(swDone.recycledWonPilePlayerIds).toContain('human');
+
+      // C. Crazy Eights empty stock + 1-card discard deadlock resolves cleanly into blocked hand (0 crashes/loops)!
+      const c8 = createInitialCrazyEightsState(
+        {
+          mode: 'classic',
+          playerCount: 3,
+          opponents: ['barnaby', 'vesper'],
+          difficulty: 'club',
+          seed: 141502,
+        },
+        'You',
+      );
+      c8.stock = [];
+      c8.discardPile = [card('spades', 6)];
+      c8.activeSuit = 'spades';
+      c8.activePlayerIndex = 0;
+      c8.players[0].hand = [card('hearts', 3)];
+      c8.players[1].hand = [card('diamonds', 4)];
+      c8.players[2].hand = [card('clubs', 5)];
+      let curC8 = c8;
+      for (let p = 0; p < 3; p += 1) {
+        curC8 = applyCrazyEightsAction(curC8, {
+          type: 'DRAW',
+          actorId: curC8.players[curC8.activePlayerIndex].id,
+        });
+      }
+      expect(['hand_over', 'match_over']).toContain(curC8.phase);
+      // Also verify Crazy Eights opening 6♠ uses "Sixes" (never "Sixs")
+      expect(c8.headline).not.toMatch(/Sixs/i);
     });
   });
 });

@@ -341,18 +341,25 @@ export interface GameState {
 export interface DailyChallengeRecord {
   dateKey: string; // YYYY-MM-DD (local date)
   seed: number;
-  config: GoFishConfig;
+  gameId?: GameId;
+  variantId?: string;
+  config?: GoFishConfig;
   completed: boolean;
   score: number;
   accuracyPct: number;
   undosUsed: number;
 }
 
+export type AchievementGameScope = GameId | 'club';
+export type AchievementTier = 'bronze' | 'silver' | 'gold';
+
 export interface AchievementDef {
   id: string;
   title: string;
   description: string;
   icon: string;
+  gameId: AchievementGameScope;
+  tier: AchievementTier;
   rewardUnlockId?: string;
 }
 
@@ -402,6 +409,18 @@ export interface SaveState {
     winStreak: number;
     bestWinStreak: number;
     gamesWonByGame?: Partial<Record<GameId, number>>;
+    multiplayerWins?: number; // 3P or 4P match wins across all classics
+    doubleWarsWon?: number;
+    warRoyalHeists?: number;
+    crazyDrawDeflections?: number;
+    crazyWildClosers?: number;
+    oldMaidTellReads?: number;
+    oldMaidFinalStandOffWins?: number;
+    ginPureGins?: number;
+    ginUndercuts?: number;
+    heartsZeroHands?: number;
+    heartsJackDiamonds?: number;
+    heartsMoonsShot?: number;
   };
   unlockedAchievementIds: string[];
   unlockedCollectorIds: string[];
@@ -429,6 +448,8 @@ export type AudioEventId =
   | 'mascot_bramwell'
   | 'mascot_rocco'
   | 'mascot_clover'
+  | 'mascot_peacock'
+  | 'mascot_chameleon'
   | 'leather_box_open'
   | 'book_thump'
   | 'brass_coin'

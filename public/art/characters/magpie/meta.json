@@ -89,5 +89,6 @@
   "fileBytes": {
     "actions_drama_2x2.webp": 282732
   },
-  "bundleSizeKb": 1647.3
+  "bundleSizeKb": 1647.3,
+  "actionsDramaAtlas": "./art/characters/magpie/actions_drama_2x2.webp"
 }

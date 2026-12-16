@@ -70,14 +70,13 @@ export function buildWorldPip(deck, suit, cx, cy, r, inverted = false, mini = fa
   }
 
   if (id === 'shibuya_arcade_1989') {
-    // Glowing 4-Color Electric Neon Glass Tube pip with white-hot plasma core!
-    const swOuter = mini ? 4.5 : 10.5;
-    const swCore = mini ? 1.8 : 3.2;
+    // Glowing 4-Color Electric Neon Glass Tube pip: solid vibrant neon core + glowing aura + crisp white plasma rim!
+    const swOuter = mini ? 4.2 : 10.0;
+    const swCore = mini ? 1.5 : 2.8;
     return `<g transform="${tx}">
-      <path d="${path}" fill="${ink}" opacity="0.22"/>
-      <path d="${path}" fill="none" stroke="${ink}" stroke-width="${swOuter}" opacity="0.38" stroke-linejoin="round"/>
-      <path d="${path}" fill="none" stroke="${ink}" stroke-width="${mini ? 2.6 : 5.4}" stroke-linejoin="round"/>
-      <path d="${path}" fill="none" stroke="#FFFFFF" stroke-width="${swCore}" opacity="0.92" stroke-linejoin="round"/>
+      <path d="${path}" fill="${ink}" opacity="${mini ? '0.94' : '0.86'}"/>
+      <path d="${path}" fill="none" stroke="${ink}" stroke-width="${swOuter}" opacity="0.46" stroke-linejoin="round"/>
+      <path d="${path}" fill="none" stroke="#FFFFFF" stroke-width="${swCore}" opacity="0.86" stroke-linejoin="round"/>
     </g>`;
   }
 
@@ -175,33 +174,66 @@ function buildWorldBackgroundAndIndices(deck, suit, rank, isCourt) {
   const mirrorCorner = (svgCorner) =>
     `<g>${svgCorner}</g><g transform="rotate(180 ${CARD_W/2} ${CARD_H/2})">${svgCorner}</g>`;
 
-  // 1. VEGAS STRIP JUMBO '74 — MASSIVE 144px TRUE CASINO JUMBO INDEX + WIDE OPEN CASINO FACE!
+  // 1. VEGAS STRIP JUMBO '74 — MASSIVE ~15% CAP-HEIGHT CASINO JUMBO INDEX + ~9% 4-CORNER POKER SQUEEZE!
   if (id === 'vegas_jumbo_1974') {
-    const scale10 = isTen ? ' transform="translate(86, 152) scale(0.70, 1) translate(-86, -152)"' : '';
+    const isWideGlyph = label === 'Q' || label === 'K' || label === 'A';
+    const isNarrowGlyph = label === 'J';
+    const isQ = label === 'Q';
+    const primaryScaleX = isTen ? 0.60 : isWideGlyph ? 0.74 : isNarrowGlyph ? 0.96 : 0.86;
+    const squeezeScaleX = isTen ? 0.60 : isWideGlyph ? 0.76 : isNarrowGlyph ? 0.96 : 0.86;
+    // Compensate Chromium SVG trailing letter-spacing offset on '10' so numeral centers dead-on above suit pip
+    const priTextX = isTen ? 85 : 90;
+    const sqTextX = isTen ? 608 : 612;
+    const primaryFontSize = isTen ? 204 : isQ ? 194 : isWideGlyph ? 208 : 204;
+    const squeezeFontSize = isTen ? 125 : isQ ? 120 : isWideGlyph ? 128 : 125;
+    const primaryTransform = ` transform="translate(90, 184) scale(${primaryScaleX}, 1) translate(-90, -184)"`;
+    const squeezeTransform = ` transform="translate(612, 124) scale(${squeezeScaleX}, 1) translate(-612, -124)"`;
     const corner = `
-      <g${scale10}>
-        <text x="86" y="152" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="900" font-size="${isTen ? 136 : 144}" fill="${ink}">${label}</text>
+      <!-- Primary Casino JUMBO Index (14.4-16.0% card height cap-height, >= 16:1 contrast) -->
+      <g${primaryTransform}>
+        <text x="${priTextX}" y="184" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="900" font-size="${primaryFontSize}"${isTen ? ' letter-spacing="-14"' : ''} fill="${ink}">${label}</text>
       </g>
-      ${buildWorldPip(deck, suit, 86, 224, 44, false, true)}
-      <!-- Crisp 4-corner poker squeeze mini-index -->
-      <text x="634" y="88" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="900" font-size="44" fill="${ink}" opacity="0.9">${label}</text>
-      ${buildWorldPip(deck, suit, 634, 118, 16, false, true)}`;
+      ${buildWorldPip(deck, suit, 90, 274, 50, false, true)}
+      <!-- Flagship 4-Corner Poker Hole-Card Squeeze Mini-Index (~9% card height, reads in 0.15s!) -->
+      <g${squeezeTransform}>
+        <text x="${sqTextX}" y="124" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="900" font-size="${squeezeFontSize}"${isTen ? ' letter-spacing="-8"' : ''} fill="${ink}">${label}</text>
+      </g>
+      ${buildWorldPip(deck, suit, 612, 188, 32, false, true)}`;
+    const courtCornerDot = (dx, dy) =>
+      `<polygon points="${dx},${dy - 5.5} ${dx + 5.5},${dy} ${dx},${dy + 5.5} ${dx - 5.5},${dy}" fill="${deck.accentColor}" stroke="#362814" stroke-width="1.3"/>`;
     const courtFrame = isCourt
-      ? `<rect x="172" y="128" width="356" height="724" rx="8" fill="none" stroke="${deck.accentColor}" stroke-width="5"/><rect x="180" y="136" width="340" height="708" rx="4" fill="none" stroke="${ink}" stroke-width="2"/>`
+      ? `
+        <rect x="172" y="122" width="356" height="736" rx="6" fill="none" stroke="${deck.accentColor}" stroke-width="4.4"/>
+        <rect x="179" y="129" width="342" height="722" rx="3" fill="none" stroke="#362814" stroke-width="1.8"/>
+        ${courtCornerDot(172, 122)}${courtCornerDot(528, 122)}${courtCornerDot(172, 858)}${courtCornerDot(528, 858)}`
       : ''; // ZERO boxy rectangle on Vegas Jumbo number cards — pure wide-open casino face!
-    return { bg: courtFrame, indices: mirrorCorner(corner), pipBox: { x: 184, y: 122, w: 332, h: 736 } };
+    return { bg: courtFrame, indices: mirrorCorner(corner), pipBox: { x: 184, y: 118, w: 332, h: 744 } };
   }
 
-  // 2. 1962 GOLDEN-AGE PULP COMIC — HEAVY HAND-INKED COMIC PANEL + YELLOW CAPTION CORNER BOXES!
+  // 2. 1962 GOLDEN-AGE PULP COMIC — HEAVY HAND-INKED COMIC PANEL + BEN-DAY HALFTONE BURSTS + YELLOW CAPTION CORNER BOXES!
   if (id === 'pulp_comic_1962') {
     const scale10 = isTen ? ' transform="translate(84, 126) scale(0.70, 1) translate(-84, -126)"' : '';
+    const dotCol = (suit === 'hearts' || suit === 'diamonds') ? '#E31E24' : '#009FE3';
+    const benDayCorner = !isCourt
+      ? Array.from({ length: 4 }, (_, r) =>
+          Array.from({ length: 4 - r }, (_, c) => {
+            const rad = (5.2 - r * 0.9).toFixed(1);
+            const x1 = 516 - c * 18;
+            const y1 = 158 + r * 18;
+            const x2 = 184 + c * 18;
+            const y2 = 822 - r * 18;
+            return `<circle cx="${x1}" cy="${y1}" r="${rad}" fill="${dotCol}" opacity="0.26"/><circle cx="${x2}" cy="${y2}" r="${rad}" fill="${dotCol}" opacity="0.26"/>`;
+          }).join('')
+        ).join('')
+      : '';
     const bg = `
       <!-- Bold cyan/red vintage comic page accent margins -->
       <rect x="22" y="22" width="${CARD_W - 44}" height="${CARD_H - 44}" rx="18" fill="none" stroke="#111111" stroke-width="7"/>
-      <rect x="34" y="34" width="${CARD_W - 68}" height="${CARD_H - 68}" rx="12" fill="none" stroke="${deck.secondaryColor}" stroke-width="4" opacity="0.55"/>
+      <rect x="34" y="34" width="${CARD_W - 68}" height="${CARD_H - 68}" rx="12" fill="none" stroke="${deck.secondaryColor}" stroke-width="4" opacity="0.62"/>
       <!-- Heavy ink central comic panel (transparent interior on Courts/Aces so real comic art shines through!) -->
       <rect x="164" y="136" width="372" height="708" fill="${isCourt ? 'none' : '#FAF0CD'}" stroke="#111111" stroke-width="6.5"/>
-      <rect x="172" y="144" width="372" height="708" fill="none" stroke="#111111" stroke-width="3" opacity="0.22"/>`;
+      <rect x="172" y="144" width="372" height="708" fill="none" stroke="#111111" stroke-width="3" opacity="0.22"/>
+      ${benDayCorner}`;
     const corner = `
       <!-- Bright comic-yellow corner caption box with heavy black offset shadow! -->
       <rect x="36" y="36" width="108" height="202" fill="#111111"/>
@@ -334,8 +366,10 @@ function buildWorldBackgroundAndIndices(deck, suit, rank, isCourt) {
     }
     const bg = `
       ${grid.join('')}
+      <!-- Crisp bright outer blueprint drafting perimeter so dark Prussian cards separate sharply on dark wood/slate! -->
+      <rect x="7" y="7" width="${CARD_W - 14}" height="${CARD_H - 14}" rx="34" fill="none" stroke="#B8E4FF" stroke-width="3.6" opacity="0.92"/>
       <!-- Technical CAD Sheet Border + Dimension Arrows -->
-      <rect x="20" y="20" width="${CARD_W - 40}" height="${CARD_H - 40}" rx="18" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="0.82"/>
+      <rect x="20" y="20" width="${CARD_W - 40}" height="${CARD_H - 40}" rx="18" fill="none" stroke="#FFFFFF" stroke-width="3" opacity="0.86"/>
       <rect x="28" y="28" width="${CARD_W - 56}" height="${CARD_H - 56}" rx="12" fill="none" stroke="#8ED0FF" stroke-width="1.2" opacity="0.65"/>
       <!-- Precision dimension callout across top & bottom -->
       <line x1="185" y1="54" x2="515" y2="54" stroke="#8ED0FF" stroke-width="1.4" opacity="0.75"/>
@@ -385,21 +419,21 @@ function buildWorldBackgroundAndIndices(deck, suit, rank, isCourt) {
       <path d="M 152,490 C 152,220 200,98 350,98 C 500,98 548,220 548,490" fill="none" stroke="#8BA188" stroke-width="6"/>
       <path d="M 164,490 C 164,232 212,114 350,114 C 488,114 536,232 536,490" fill="none" stroke="${deck.accentColor}" stroke-width="2.5"/>
       <!-- Organic Art Nouveau blush-peach circular corner medallion halo -->
-      <circle cx="88" cy="100" r="52" fill="#F0D8D0" stroke="${deck.accentColor}" stroke-width="2.8" opacity="0.86"/>
-      <circle cx="88" cy="100" r="44" fill="none" stroke="#8BA188" stroke-width="1.4"/>`;
+      <circle cx="90" cy="108" r="56" fill="#F2DAD2" stroke="${deck.accentColor}" stroke-width="3.0" opacity="0.90"/>
+      <circle cx="90" cy="108" r="48" fill="none" stroke="#8BA188" stroke-width="1.4"/>`;
     const bg = `
       <!-- Soft pastel sage frame ribbon curving organically around card edge -->
       <rect x="24" y="24" width="${CARD_W - 48}" height="${CARD_H - 48}" rx="34" fill="none" stroke="#94AA92" stroke-width="4.5"/>
       <g>${archTop}</g>
       <g transform="rotate(180 ${CARD_W/2} ${CARD_H/2})">${archTop}</g>`;
-    const scale10 = isTen ? ' transform="translate(88, 124) scale(0.70, 1) translate(-88, -124)"' : '';
+    const scale10 = isTen ? ' transform="translate(90, 140) scale(0.68, 1) translate(-90, -140)"' : '';
     const corner = `
       <g${scale10}>
-        <text x="88" y="124" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="700" font-size="${isTen ? 84 : 92}" fill="${ink}">${label}</text>
+        <text x="90" y="140" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="700" font-size="${isTen ? 104 : 114}" fill="${ink}">${label}</text>
       </g>
-      ${buildWorldPip(deck, suit, 88, 194, 34, false, true)}
-      <text x="626" y="94" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="700" font-size="44" fill="${ink}">${label}</text>
-      ${buildWorldPip(deck, suit, 626, 126, 16, false, true)}`;
+      ${buildWorldPip(deck, suit, 90, 212, 40, false, true)}
+      <text x="622" y="102" text-anchor="middle" font-family='${deck.fontFamily}' font-weight="700" font-size="${isTen ? 50 : 56}" fill="${ink}">${label}</text>
+      ${buildWorldPip(deck, suit, 622, 138, 20, false, true)}`;
     return { bg, indices: mirrorCorner(corner), pipBox: { x: 176, y: 152, w: 348, h: 676 } };
   }
 
@@ -454,26 +488,25 @@ export function buildV3NumberCardSvg(deck, suit, rank) {
  */
 export function buildV3CourtShellSvg(deck, suit, rank) {
   const { bg, indices } = buildWorldBackgroundAndIndices(deck, suit, rank, true);
-  const fx = 158, fy = 128, fw = 384, fh = 724, cx = 350, cy = 490;
-  const ink = deck.suitInks[suit];
-  const sashMain = deck.id === 'cyanotype_blueprint_1958' ? '#13467A' : deck.id === 'shibuya_arcade_1989' ? '#120D24' : deck.id === 'pulp_comic_1962' ? '#FFD600' : deck.suitInks.hearts;
-  const sashEdge = deck.id === 'cyanotype_blueprint_1958' ? '#FFFFFF' : deck.id === 'pulp_comic_1962' ? '#111111' : deck.accentColor;
+  const isVegas = deck.id === 'vegas_jumbo_1974';
+  const fx = isVegas ? 180 : 158;
+  const fy = isVegas ? 130 : 128;
+  const fw = isVegas ? 340 : 384;
+  const fh = isVegas ? 720 : 724;
+  // ALL 10 decks use a refined mirrored waist transition + delicate deck-harmonized filigree hairline
+  // composed cleanly inside the court welder (ZERO heavy crimson diagonal slash chopping portraits!).
+  const centerSash = '';
 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}">
   <defs>
     <clipPath id="cardClip"><rect x="0" y="0" width="${CARD_W}" height="${CARD_H}" rx="${CORNER_R}" ry="${CORNER_R}"/></clipPath>
-    <clipPath id="courtClip"><rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" rx="10"/></clipPath>
+    <clipPath id="courtClip"><rect x="${fx}" y="${fy}" width="${fw}" height="${fh}" rx="${isVegas ? 3 : 10}"/></clipPath>
   </defs>
   <g clip-path="url(#cardClip)">
     <!-- Outer margin filled with cardstock color, leaving central court window 100% TRANSPARENT for real illustrated art! -->
     <path d="M 0,0 H ${CARD_W} V ${CARD_H} H 0 Z M ${fx},${fy} V ${fy+fh} H ${fx+fw} V ${fy} Z" fill="${deck.stockBg}" fill-rule="evenodd"/>
     ${bg}
-    <!-- Beveled diagonal sash across center welding top & 180° bottom illustrated halves -->
-    <g clip-path="url(#courtClip)">
-      <line x1="${fx - 10}" y1="${cy + 42}" x2="${fx + fw + 10}" y2="${cy - 42}" stroke="${sashEdge}" stroke-width="20"/>
-      <line x1="${fx - 10}" y1="${cy + 42}" x2="${fx + fw + 10}" y2="${cy - 42}" stroke="${sashMain}" stroke-width="11"/>
-      <polygon points="${cx},${cy-19} ${cx+19},${cy} ${cx},${cy+19} ${cx-19},${cy}" fill="${sashMain}" stroke="${sashEdge}" stroke-width="3.5"/>
-    </g>
+    ${centerSash}
     ${indices}
   </g>
 </svg>`;

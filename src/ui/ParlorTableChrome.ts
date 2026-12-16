@@ -33,18 +33,294 @@ import type {
   TableStackScreenBound,
 } from '../scene/cards/CardInstancedPool';
 import { hydrateOfflineSafeImages } from '../pwa/offlineImages';
+import { getMascotPronouns } from '../games/personalities';
+import {
+  classifyViewportProfile,
+  resolveBroadcastCameraViewMode,
+  type CameraIntensityMode,
+} from '../presentation/BroadcastDirector';
+import {
+  getPlayerChatCategories,
+  getRecommendedChatCategory,
+  resolvePlayerChatPhrase,
+  type PlayerChatCategoryId,
+  type PlayerChatCategorySpec,
+  type PlayerChatOutcomeKind,
+} from './ParlorBanterEngine';
 import type { FolioTabId } from './ParlorFolios';
 
 export type TableConsolePopoverId = 'hint' | 'log' | 'pairs' | null;
 
-let quickReactionDrawerOpen = false;
+export interface SeatScreenRect {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
 
-const QUICK_REACTION_ITEMS: ReadonlyArray<{ id: HumanQuickReactionId; label: string }> = [
-  { id: 'nice_play', label: 'Nice play' },
-  { id: 'no_way', label: 'No way!' },
-  { id: 'bluff_check', label: 'Bluff?' },
-  { id: 'good_game', label: 'Good game' },
-];
+export interface SeatScreenProjectionExt extends SeatScreenProjection {
+  heldFanRect?: SeatScreenRect;
+}
+
+let quickReactionDrawerOpen = false;
+let quickReactionActiveCategory: PlayerChatCategoryId | null = null;
+const latestChromeStateByRoot = new WeakMap<HTMLElement, ParlorTableChromeState>();
+
+export function resetQuickReactionDrawerState(): void {
+  quickReactionDrawerOpen = false;
+  quickReactionActiveCategory = null;
+}
+
+export function isQuickReactionDrawerOpen(): boolean {
+  return quickReactionDrawerOpen;
+}
+
+const CHAT_TIER1_DISPLAY_LABEL: Record<PlayerChatCategoryId, string> = {
+  brag: 'Brag',
+  congratulate: 'Congratulate',
+  tease: 'Tease',
+  groan: 'Groan',
+  table_talk: 'Table Talk',
+};
+
+function mapChatCategoryToLegacyReaction(category: PlayerChatCategoryId): HumanQuickReactionId {
+  switch (category) {
+    case 'brag':
+      return 'nice_play';
+    case 'congratulate':
+      return 'good_game';
+    case 'tease':
+      return 'bluff_check';
+    case 'groan':
+      return 'no_way';
+    default:
+      return 'good_game';
+  }
+}
+
+function inferPlayerChatOutcomeFromVisual(visual: TableSceneVisualState): PlayerChatOutcomeKind {
+  if (visual.warTieStage?.active) {
+    if (visual.warTieStage.stage === 'war_resolved') {
+      return visual.warTieStage.winnerId === 'human' || visual.warTieStage.winnerCompass === 'south'
+        ? 'human_win_war'
+        : 'human_lost_war';
+    }
+    return 'war_tie_active';
+  }
+  if (visual.gameId === 'classic_war' && visual.warVisualState?.lastRoundWinnerId) {
+    const humanWon =
+      visual.warVisualState.lastRoundWinnerId === 'human' ||
+      visual.warVisualState.lastRoundWinnerCompass === 'south';
+    if (visual.warVisualState.lastRoundWasWar) {
+      return humanWon ? 'human_win_war' : 'human_lost_war';
+    }
+    return humanWon ? 'human_win_flip' : 'rival_win_flip';
+  }
+  if (visual.gameId === 'old_maid') {
+    return 'old_maid_tension';
+  }
+  if (
+    visual.gameId === 'crazy_eights' &&
+    (visual.humanHand.length === 1 || visual.rivals.some((r) => r.handCount === 1))
+  ) {
+    return 'one_card_tension';
+  }
+  if (visual.activeSpotlightReveal?.tone === 'book') {
+    return 'human_book_or_meld';
+  }
+  return 'neutral';
+}
+
+function renderQuickReactDrawerInnerHtml(
+  gameId: TableSceneVisualState['gameId'],
+  activeCategory: PlayerChatCategoryId | null,
+  recommendedCategory: PlayerChatCategoryId,
+  customCategories?: PlayerChatCategorySpec[],
+): string {
+  const categories =
+    customCategories && customCategories.length > 0
+      ? customCategories
+      : getPlayerChatCategories(gameId);
+  if (activeCategory) {
+    const activeSpec = categories.find((c) => c.id === activeCategory) ?? categories[0];
+    const phrases = activeSpec.phrases.slice(0, 4);
+    return `
+      <div class="quick-react-bar__head">
+        <button
+          type="button"
+          class="quick-react-back"
+          data-quick-react-back="1"
+          data-testid="quick-react-back"
+          aria-label="Back to chat categories"
+        >← Back</button>
+        <span class="quick-react-bar__title">${esc(activeSpec.label)}</span>
+      </div>
+      <div class="quick-react-bar__lines" role="group" aria-label="${esc(activeSpec.label)} phrases">
+        ${phrases
+          .map(
+            (p) => `
+              <button
+                type="button"
+                class="quick-react-line"
+                data-quick-react-line="${esc(p.id)}"
+                data-quick-react-cat="${activeSpec.id}"
+                data-testid="quick-react-line-${esc(p.id)}"
+              >${esc(p.label)}</button>
+            `,
+          )
+          .join('')}
+      </div>
+    `;
+  }
+  return `
+    <div class="quick-react-bar__cats quick-react-bar__grid" role="group" aria-label="Situational Chat Categories">
+      ${categories
+        .map((cat) => {
+          const isRec = cat.id === recommendedCategory;
+          const displayLabel = CHAT_TIER1_DISPLAY_LABEL[cat.id] ?? cat.shortLabel;
+          return `
+            <button
+              type="button"
+              class="quick-react-cat ${isRec ? 'is-recommended' : ''}"
+              data-quick-react-cat="${cat.id}"
+              data-testid="quick-react-cat-${cat.id}"
+              ${isRec ? 'data-recommended="1"' : ''}
+            >${esc(displayLabel)}</button>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
+export interface WarStepPromptInfo {
+  mode: 'lay_burn' | 'champion_flip' | 'spoils_reveal';
+  nextStep?: number;
+  requiredBurnCount?: number;
+  ctaLabel: string;
+  compactCtaLabel: string;
+  whisperText: string;
+  srPondLabel: string;
+  spoilsCallout?: string;
+}
+
+/**
+ * Formats a celebratory stolen-royals callout for a resolved Classic War spoils pile,
+ * e.g. `"YOU WON: A♠ K♥ (+8 cards)"` or `"GUS WON: A♦ Q♣ (+10 cards)"`.
+ */
+export function formatWarSpoilsCallout(visual: TableSceneVisualState): string | null {
+  if (visual.gameId !== 'classic_war') return null;
+  const wts = visual.warTieStage;
+  const ws = wts?.spoilsReveal ?? visual.warSpoilsReveal;
+  const wc = visual.warChoreography;
+  const wvs = visual.warVisualState;
+  const spoilsCards: Card[] =
+    ws && ws.capturedRoyals.length > 0
+      ? [...ws.capturedRoyals, ...ws.burnedCardsRevealed]
+      : ws && ws.burnedCardsRevealed.length > 0
+        ? ws.burnedCardsRevealed
+        : wc?.capturedCards && wc.capturedCards.length > 0
+          ? wc.capturedCards
+          : wvs?.lastRoundWasWar && wvs.lastRoundPotCards.length > 0
+            ? wvs.lastRoundPotCards
+            : [];
+  const totalCount = Math.max(
+    spoilsCards.length,
+    ws?.spoilsCount ?? wts?.spoilsWon ?? wc?.potTotal ?? wvs?.lastRoundPotCards.length ?? 0,
+  );
+  if (totalCount <= 0 && !ws && wts?.stage !== 'war_resolved') return null;
+
+  const winnerId = ws?.winnerId ?? wts?.winnerId ?? wc?.winnerId ?? wvs?.lastRoundWinnerId;
+  const winnerCompass = ws?.winnerCompass ?? wts?.winnerCompass ?? wvs?.lastRoundWinnerCompass;
+  const humanWon = winnerId === 'human' || winnerCompass === 'south';
+  const rivalName =
+    ws?.winnerName ??
+    wts?.winnerName ??
+    visual.rivals[0]?.name ??
+    'Rival';
+  const prefix = humanWon ? 'YOU WON' : `${firstWordName(rivalName).toUpperCase()} WON`;
+
+  const seen = new Set<string>();
+  const sortedUnique = [...spoilsCards]
+    .filter((c) => {
+      if (!c || seen.has(c.id)) return false;
+      seen.add(c.id);
+      return true;
+    })
+    .sort((a, b) => b.rank - a.rank);
+  const royals = sortedUnique.filter((c) => c.rank >= 11);
+  const featured = (royals.length > 0 ? royals : sortedUnique).slice(0, 3);
+  const cardList = featured.map((c) => formatCardBadge(c)).join(' ');
+  const countTag = totalCount > 0 ? ` (+${totalCount} cards)` : '';
+
+  if (cardList) {
+    return `${prefix}: ${cardList}${countTag}`;
+  }
+  return `${prefix} WAR!${countTag}`;
+}
+
+/**
+ * Resolves interactive step-by-step War laying (`Lay Burn 1/3 -> 2/3 -> 3/3 -> FLIP FOR WAR!`)
+ * and face-up spoils reveal callouts when Gameplay's interactive War telemetry is active.
+ * Returns `null` for non-interactive/legacy mocks so standard Classic War tests stay 100% intact.
+ */
+export function resolveWarStepPromptInfo(visual: TableSceneVisualState): WarStepPromptInfo | null {
+  if (visual.gameId !== 'classic_war') return null;
+  const wvs = visual.warVisualState;
+  const wts = visual.warTieStage;
+
+  const isInteractiveBurn =
+    Boolean(wvs?.awaitingBurnLay) ||
+    Boolean(
+      wts?.active &&
+        wts.interactiveStepByStep &&
+        (wts.warStakesLaidCount ?? 0) < (wts.warRequiredBurnCount ?? 0),
+    );
+  if (isInteractiveBurn) {
+    const laid = Math.max(0, wvs?.warStakesLaidCount ?? wts?.warStakesLaidCount ?? 0);
+    const req = Math.max(1, wvs?.warRequiredBurnCount ?? wts?.warRequiredBurnCount ?? 3);
+    const nextStep = Math.min(req, laid + 1);
+    return {
+      mode: 'lay_burn',
+      nextStep,
+      requiredBurnCount: req,
+      ctaLabel: `Lay Burn ${nextStep}/${req} ▸`,
+      compactCtaLabel: `Burn ${nextStep}/${req} ▸`,
+      whisperText: `WAR! Tap deck — Lay Burn ${nextStep}/${req}`,
+      srPondLabel: `Lay Burn ${nextStep}/${req}`,
+    };
+  }
+
+  const isInteractiveChampion =
+    Boolean(wvs?.awaitingChampionFlip) ||
+    Boolean(wts?.active && wts.interactiveStepByStep && wts.stage === 'awaiting_champion');
+  if (isInteractiveChampion) {
+    return {
+      mode: 'champion_flip',
+      ctaLabel: 'FLIP FOR WAR! ▸',
+      compactCtaLabel: 'FLIP WAR! ▸',
+      whisperText: 'STAKES LAID — FLIP FOR WAR!',
+      srPondLabel: 'FLIP FOR WAR!',
+    };
+  }
+
+  const isSpoilsReveal =
+    (Boolean(wts?.active) && wts?.stage === 'war_resolved') ||
+    visual.warChoreography?.stage === 'spoils_reveal';
+  if (isSpoilsReveal) {
+    const callout = formatWarSpoilsCallout(visual) ?? 'WAR SPOILS WON!';
+    return {
+      mode: 'spoils_reveal',
+      ctaLabel: 'Collect Spoils ▸',
+      compactCtaLabel: 'Collect ▸',
+      whisperText: `${callout} · Tap to collect`,
+      srPondLabel: 'Collect War Spoils',
+      spoilsCallout: callout,
+    };
+  }
+
+  return null;
+}
 
 export interface ParlorTableChromeState {
   visual: TableSceneVisualState;
@@ -56,14 +332,21 @@ export interface ParlorTableChromeState {
   handedness: HandednessMode;
   fourColorSuits: boolean;
   cameraMode?: CameraMode;
+  cameraIntensity?: CameraIntensityMode;
+  recommendedChatCategory?: PlayerChatCategoryId;
+  playerChatCategories?: PlayerChatCategorySpec[];
   hasCustomCameraOrbit?: boolean;
-  seatProjections?: SeatScreenProjection[];
+  seatProjections?: SeatScreenProjectionExt[];
   handCardBounds?: HandCardScreenBound[];
   tableStackBounds?: TableStackScreenBound[];
+  projectedTargets?: Array<{ kind: string; id: string; x: number; y: number }>;
+  ephemeralFeedback?: { reason: string; timestamp: number; cardId?: string; target?: string } | null;
   cameraFocusState?: CameraFocusState | null;
   useBroadcastHud?: boolean;
   showdownActive?: boolean;
   tableCamActive?: boolean;
+  activeCameraPreset?: string | null;
+  isMatchOver?: boolean;
 }
 
 export interface ParlorTableChromeCallbacks {
@@ -75,6 +358,7 @@ export interface ParlorTableChromeCallbacks {
   onUndo: () => void;
   onToggleLogPopover: () => void;
   onClosePopover: () => void;
+  onRematch?: () => void;
   onClaimTram: () => void;
   onHandCard: (key: string) => void;
   onCommitHandCard?: (key: string) => void;
@@ -94,10 +378,55 @@ export interface ParlorTableChromeCallbacks {
   onWarShuffleDeck?: () => void;
   onGinPassUpcard?: () => void;
   onQuickReaction?: (reaction: HumanQuickReactionId) => void;
+  onSituationalChat?: (
+    category: PlayerChatCategoryId,
+    phraseId: string,
+    bubbleText: string,
+  ) => void;
   onCycleCameraView?: () => void;
   onResetCameraView?: () => void;
   onFocusSeatCue?: (compass: SeatCompass | null) => void;
   onKeyboardFocus?: (cue: KeyboardFocusCue | null) => void;
+}
+
+function isBrightDaytimeVenue(worldId: string | undefined): boolean {
+  if (!worldId) return false;
+  return (
+    worldId === 'park_bench' ||
+    worldId === 'kitchen_morning' ||
+    worldId === 'conservatory_hearth' ||
+    worldId === 'park' ||
+    worldId === 'kitchen' ||
+    worldId === 'conservatory'
+  );
+}
+
+function resolveWarBlitzRoundBadge(visual: TableSceneVisualState): string | null {
+  if (visual.gameId !== 'classic_war') return null;
+  const title = visual.scorepad?.gameTitle ?? '';
+  const subtitle = visual.scorepad?.subtitle ?? '';
+  const shortBtn = visual.tableTracker?.buttonShortLabel?.trim() ?? '';
+  const coinSub = visual.coin?.subLabel?.trim() ?? '';
+  const isBlitz =
+    /blitz/i.test(title) ||
+    /blitz|tiebreak/i.test(subtitle) ||
+    /^R\d+\/\d+$/i.test(shortBtn) ||
+    /^Tiebreak$/i.test(shortBtn) ||
+    /^R\d+\/\d+$/i.test(coinSub) ||
+    /^TIEBREAK$/i.test(coinSub);
+  if (!isBlitz) return null;
+  if (/tiebreak/i.test(shortBtn) || /tiebreak/i.test(coinSub) || /tiebreak/i.test(subtitle)) {
+    return 'TIEBREAK';
+  }
+  const shortMatch = shortBtn.match(/R(\d+\/\d+)/i) ?? coinSub.match(/R(\d+\/\d+)/i);
+  if (shortMatch) {
+    return `R${shortMatch[1]}`;
+  }
+  const subMatch = subtitle.match(/Round\s+(\d+)\s*\/\s*(\d+)/i);
+  if (subMatch) {
+    return `R${subMatch[1]}/${subMatch[2]}`;
+  }
+  return null;
 }
 
 function esc(text: string): string {
@@ -132,13 +461,6 @@ function formatCardBadge(card: Card): string {
   return `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
 }
 
-function resolveSuitHex(suit: Suit, fourColor: boolean): string {
-  if (suit === 'hearts') return '#B01E23';
-  if (suit === 'diamonds') return fourColor ? '#1255B8' : '#B01E23';
-  if (suit === 'clubs') return fourColor ? '#0D6E3B' : '#1B1918';
-  return '#1B1918';
-}
-
 function resolveWildMedallionSuitHex(suit: Suit, fourColor: boolean): string {
   if (suit === 'hearts') return '#FF5E6B';
   if (suit === 'diamonds') return fourColor ? '#66B9FF' : '#FF5E6B';
@@ -147,7 +469,7 @@ function resolveWildMedallionSuitHex(suit: Suit, fourColor: boolean): string {
 }
 
 function renderCardChipHtml(card: Card, fourColor: boolean): string {
-  const color = resolveSuitHex(card.suit, fourColor);
+  const color = resolveWildMedallionSuitHex(card.suit, fourColor);
   return `<span class="parlor-card-chip" style="color:${color};">${esc(formatCardBadge(card))}</span>`;
 }
 
@@ -197,37 +519,87 @@ const HIDDEN_INFO_NO_UNDO_GAMES = new Set<TableSceneVisualState['gameId']>([
   'hearts',
 ]);
 
-function resolveHeartsHumanHandPenaltyPts(visual: TableSceneVisualState): number {
-  if (visual.gameId !== 'hearts') return 0;
+const HEARTS_PENALTY_TAG_REGEX = /\((?:[+-](?:\d+(?:[♥♦♠♣]?|\s+MOON)|Q♠|J♦)\s*)+\)/;
+
+/**
+ * Formats a Hearts penalty tag cleanly while preserving Gameplay's structured
+ * `(+26 MOON)` / `(+16 MOON)` / `(+4♥ +Q♠)` tokens and NEVER rewriting a
+ * 0-heart Shoot-the-Moon victim (`+26`) into `(+13♥ +Q♠)`.
+ */
+function normalizeLegacyHeartsPenaltyTag(rawTag: string): string {
+  if (!rawTag || /MOON|Q♠|J♦/i.test(rawTag)) return rawTag;
+  if (/^\(\+(?:1[3-9]|2[0-6])♥\)$/.test(rawTag)) {
+    const numeric = Number(rawTag.match(/\d+/)?.[0] ?? 0);
+    if (numeric >= 26) return `(+${numeric} MOON)`;
+    const heartCount = Math.max(0, numeric - 13);
+    return heartCount > 0 ? `(+${heartCount}♥ +Q♠)` : '(+Q♠)';
+  }
+  return rawTag;
+}
+
+function resolveHeartsHumanHandPenaltyBreakdown(visual: TableSceneVisualState): {
+  pts: number;
+  heartsPts: number;
+  hasQSpade: boolean;
+  hasJDiamondBonus: boolean;
+} {
+  if (visual.gameId !== 'hearts') {
+    return { pts: 0, heartsPts: 0, hasQSpade: false, hasJDiamondBonus: false };
+  }
+  const humanGroup = visual.tableTracker?.seatGroups?.find((g) => g.isHuman);
+  if (humanGroup && humanGroup.sets.length > 0) {
+    const isJackBonus = /jack of diamonds|j♦/i.test(visual.scorepad?.subtitle ?? '');
+    let heartsPts = 0;
+    let hasQSpade = false;
+    let hasJDiamondBonus = false;
+    let total = 0;
+    for (const s of humanGroup.sets) {
+      for (const c of s.cards) {
+        if (c.suit === 'hearts') {
+          heartsPts += 1;
+          total += 1;
+        } else if (c.suit === 'spades' && c.rank === 12) {
+          hasQSpade = true;
+          total += 13;
+        } else if (isJackBonus && c.suit === 'diamonds' && c.rank === 11) {
+          hasJDiamondBonus = true;
+          total -= 10;
+        }
+      }
+    }
+    return { pts: total, heartsPts, hasQSpade, hasJDiamondBonus };
+  }
   const direct = (visual as TableSceneVisualState & { humanHandPenaltyPts?: number })
     .humanHandPenaltyPts;
   if (typeof direct === 'number' && Number.isFinite(direct)) {
-    return direct;
+    return { pts: direct, heartsPts: 0, hasQSpade: false, hasJDiamondBonus: false };
   }
   const humanSeat = (visual.seats ?? []).find((s) => s.isHuman);
   const seatDeltaMatch = humanSeat?.secondaryStatLabel.match(/\(([+-]\d+)[♥♦♠♣]?\)/);
   if (seatDeltaMatch) {
     const parsed = Number(seatDeltaMatch[1]);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  const humanGroup = visual.tableTracker?.seatGroups?.find((g) => g.isHuman);
-  if (humanGroup && humanGroup.sets.length > 0) {
-    const isJackBonus = /jack of diamonds|j♦/i.test(visual.scorepad?.subtitle ?? '');
-    let total = 0;
-    for (const s of humanGroup.sets) {
-      for (const c of s.cards) {
-        if (c.suit === 'hearts') total += 1;
-        else if (c.suit === 'spades' && c.rank === 12) total += 13;
-        else if (isJackBonus && c.suit === 'diamonds' && c.rank === 11) total -= 10;
-      }
+    if (Number.isFinite(parsed)) {
+      return { pts: parsed, heartsPts: 0, hasQSpade: false, hasJDiamondBonus: false };
     }
-    return total;
   }
-  return 0;
+  return { pts: 0, heartsPts: 0, hasQSpade: false, hasJDiamondBonus: false };
 }
 
-function formatHeartsPenaltyTag(pts: number): string {
+function formatHeartsPenaltyTag(
+  pts: number,
+  breakdown?: { heartsPts: number; hasQSpade: boolean; hasJDiamondBonus: boolean },
+): string {
+  if (breakdown && breakdown.hasQSpade) {
+    const parts: string[] = [];
+    if (breakdown.heartsPts > 0) parts.push(`+${breakdown.heartsPts}♥`);
+    parts.push('+Q♠');
+    if (breakdown.hasJDiamondBonus) parts.push('-10♦');
+    return `(${parts.join(' ')})`;
+  }
   if (!Number.isFinite(pts) || pts === 0) return '';
+  if (breakdown && breakdown.heartsPts > 0 && !breakdown.hasJDiamondBonus) {
+    return `(+${breakdown.heartsPts}♥)`;
+  }
   return pts > 0 ? `(+${pts})` : `(${pts})`;
 }
 
@@ -239,8 +611,8 @@ function formatSeatStatLine(
   const isOneCardAlert = visual.gameId === 'crazy_eights' && rival.handCount === 1;
 
   if (visual.gameId === 'hearts') {
-    const heartDeltaMatch = seatMeta?.secondaryStatLabel.match(/\([+-]\d+[♥♦♠♣]?\)/);
-    const deltaTag = heartDeltaMatch ? heartDeltaMatch[0] : '';
+    const rawDeltaMatch = seatMeta?.secondaryStatLabel.match(HEARTS_PENALTY_TAG_REGEX);
+    const deltaTag = normalizeLegacyHeartsPenaltyTag(rawDeltaMatch ? rawDeltaMatch[0] : '');
     return {
       text: `${rival.score} pts${deltaTag ? ` ${deltaTag}` : ''} • ${rival.handCount}c`,
       penaltyTag: deltaTag || undefined,
@@ -387,21 +759,13 @@ function resolvePrimaryActionBlade(
       };
     }
     if (visual.pond.isClickable) {
-      if (visual.structuredHint?.highlightTarget === 'pond') {
-        return {
-          label: 'Draw Pond ▸',
-          compactLabel: 'Draw Pond ▸',
-          enabled: true,
-          armed: true,
-          onTrigger: (cb) => cb.onPond(),
-        };
-      }
+      // Always enable `Draw Pond ▸` whenever the center Pond is clickable — even when Coach Hints are OFF!
       return {
-        label: isDesktopPointerViewport() ? 'Click Center Pond' : 'Tap Center Pond',
-        compactLabel: 'Draw Pond',
-        enabled: false,
-        armed: false,
-        onTrigger: () => {},
+        label: 'Draw Pond ▸',
+        compactLabel: 'Draw Pond ▸',
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onPond(),
       };
     }
     if (visual.slammableGoFishRanks && visual.slammableGoFishRanks.length > 0) {
@@ -636,6 +1000,16 @@ function resolvePrimaryActionBlade(
   // 6. Classic War
   if (visual.gameId === 'classic_war') {
     const isFaceDownWar = Boolean(visual.humanHand[0]?.faceDown);
+    const warStep = resolveWarStepPromptInfo(visual);
+    if (warStep && (warStep.mode === 'lay_burn' || warStep.mode === 'champion_flip')) {
+      return {
+        label: warStep.ctaLabel,
+        compactLabel: warStep.compactCtaLabel,
+        enabled: true,
+        armed: true,
+        onTrigger: (cb) => cb.onPrimaryCoin(),
+      };
+    }
     if (isFaceDownWar) {
       if (visual.coin.armed) {
         return {
@@ -886,19 +1260,60 @@ function resolvePrimaryActionBlade(
   };
 }
 
+function compactGoFishAskDetail(visual: TableSceneVisualState, rawDetail: string): string {
+  const trimmed = rawDetail.trim();
+  if (!trimmed) return '';
+  const askMatch = trimmed.match(
+    /^.+?\s+selected\s+[—–-]\s+ask\s+(.+?)\s+for\s+([^\s(]+(?:\s*\(Hook ×2\))?)(?:\s*\(tap another rival badge to switch\))?$/i,
+  );
+  if (!askMatch) return trimmed;
+  const targetShort = firstWordName(askMatch[1].trim());
+  const rankAndHook = askMatch[2].trim();
+  const isCompactLandscapePrompt =
+    typeof window !== 'undefined' &&
+    window.innerHeight > 0 &&
+    window.innerHeight < 540 &&
+    window.innerWidth > window.innerHeight;
+  if (isCompactLandscapePrompt) {
+    // 844x390 Landscape Go Fish: rivals sit side-by-side (no edge chevron `►`) — keep crisp 1-line prompt
+    // strictly clear of Glimmer's crest (zero orphan "switch" wrap!)
+    return `Ask ${targetShort} for ${rankAndHook}`;
+  }
+  if (visual.rivals.length > 1) {
+    const otherRival =
+      visual.rivals.find((r) => r.isTargetable && !r.isSelectedTarget) ??
+      visual.rivals.find(
+        (r) =>
+          r.isTargetable &&
+          firstWordName(r.name).toLowerCase() !== targetShort.toLowerCase(),
+      ) ??
+      visual.rivals.find(
+        (r) =>
+          !r.isSelectedTarget &&
+          firstWordName(r.name).toLowerCase() !== targetShort.toLowerCase(),
+      );
+    if (otherRival) {
+      const otherCompass = otherRival.seatCompass ?? otherRival.compass;
+      const arrow = otherCompass === 'west' ? '◄' : otherCompass === 'north' ? '▲' : '►';
+      return `Ask ${targetShort} for ${rankAndHook} · tap ${firstWordName(otherRival.name)} ${arrow} to switch`;
+    }
+  }
+  return `Ask ${targetShort} for ${rankAndHook}`;
+}
+
 function compactDiegeticPrompt(visual: TableSceneVisualState, rawPrompt: string): string {
   const trimmed = rawPrompt.trim();
   if (!trimmed) return '';
 
   if (visual.gameId === 'classic_war') {
     if (/^Tap Flip Card or your (?:Left Deck to battle|face-down top card!?)$/i.test(trimmed)) {
-      return 'Tap Flip Card or Left Deck';
+      return 'Tap your deck to flip';
     }
     if (/^Choose 1 of your 3 Reserve Cards to duel$/i.test(trimmed)) {
       return 'Pick a reserve card to duel';
     }
     if (/^WAR!\s*Tap Flip War! or your face-down card$/i.test(trimmed)) {
-      return 'WAR! Tap Flip War or Left Deck';
+      return 'WAR! Tap deck or Flip War';
     }
     if (/^WAR!\s*Tap a Reserve Soldier or Flip War!$/i.test(trimmed)) {
       return 'WAR! Pick a reserve card';
@@ -906,21 +1321,68 @@ function compactDiegeticPrompt(visual: TableSceneVisualState, rawPrompt: string)
     return trimmed;
   }
 
+  if (visual.gameId === 'crazy_eights') {
+    const capSuit = (s: string) => (s ? s[0].toUpperCase() + s.slice(1).toLowerCase() : s);
+    const topDiscard = visual.centerCards[visual.centerCards.length - 1]?.card;
+    const c8MatchRank = trimmed.match(
+      /^Play\s+([♠♥♦♣])\s+(spades|hearts|diamonds|clubs),\s*match\s+rank,\s*or\s+Wild\s+8!?$/i,
+    );
+    if (c8MatchRank) {
+      const rankLabel = topDiscard
+        ? `Match ${getRankShortLabel(topDiscard.rank)}`
+        : 'Match Rank';
+      return `${c8MatchRank[1]} ${capSuit(c8MatchRank[2])} · ${rankLabel} · Wild 8`;
+    }
+    const c8WildOnly = trimmed.match(
+      /^Play\s+([♠♥♦♣])\s+(spades|hearts|diamonds|clubs)\s+or\s+Wild\s+8!?$/i,
+    );
+    if (c8WildOnly) {
+      return `${c8WildOnly[1]} ${capSuit(c8WildOnly[2])} · Wild 8`;
+    }
+    return trimmed;
+  }
+
+  if (visual.gameId === 'gin_rummy') {
+    if (/^Deadwood\s+\d+\s+pts\s+[—–-]\s+tap\s+a\s+card\s+in\s+hand\s+to\s+discard$/i.test(trimmed)) {
+      return 'Tap a card to discard';
+    }
+    if (/^Deadwood\s+\d+\s+pts\s+[—–-]\s+tap\s+Knock\s+or\s+a\s+card\s+to\s+discard$/i.test(trimmed)) {
+      return 'Tap Knock or discard a card';
+    }
+    return trimmed
+      .replace(/\btap the Brass KNOCK(?:\/GIN)? (?:Coin|Token)!?/gi, 'tap Knock!')
+      .replace(/\bBrass KNOCK(?:\/GIN)? (?:Coin|Token)!?/gi, 'Knock!');
+  }
+
+  if (visual.gameId === 'go_fish') {
+    return compactGoFishAskDetail(visual, trimmed);
+  }
+
   if (visual.gameId === 'hearts') {
     const leadMatch = trimmed.match(
-      /^Follow\s+([♠♥♦♣])(?:\s+(?:spades|hearts|diamonds|clubs)\s+if held)?\s*•\s*(.+)$/i,
+      /^Follow\s+([♠♥♦♣])(?:\s+(?:spades|hearts|diamonds|clubs)\s+if held)?(?:\s*•\s*(.+))?$/i,
     );
     if (leadMatch) {
-      const leadTail = leadMatch[2]
-        .trim()
-        .replace(/\b(?:leads|lead)\s*\(([^)]+)\)/i, 'led $1');
-      return `Follow ${leadMatch[1]} • ${leadTail}`;
-    }
-    const bareSuitMatch = trimmed.match(
-      /^Follow\s+([♠♥♦♣])\s+(?:spades|hearts|diamonds|clubs)\s+if held$/i,
-    );
-    if (bareSuitMatch) {
-      return `Follow ${bareSuitMatch[1]} if held`;
+      const suitSym = leadMatch[1];
+      if (visual.trickLeaderName && visual.trickLeadCard) {
+        const leaderShort = compactName(visual.trickLeaderName);
+        const highCard = visual.trickHighCard;
+        if (highCard && highCard !== visual.trickLeadCard) {
+          return `Follow ${suitSym} • ${leaderShort} led ${visual.trickLeadCard} · ${highCard} high`;
+        }
+        return `Follow ${suitSym} • ${leaderShort} led ${visual.trickLeadCard}`;
+      }
+      const tail = leadMatch[2]?.trim();
+      if (tail) {
+        // Truthful fallback when structured telemetry is absent:
+        // NEVER rewrite "<HighHolder> leads (<highCard>)" into "<HighHolder> led <highCard>"!
+        const legacyHighMatch = tail.match(/^(.+?)\s+(?:leads|lead)\s*\(([^)]+)\)$/i);
+        if (legacyHighMatch) {
+          return `Follow ${suitSym} • ${legacyHighMatch[2]} high`;
+        }
+        return `Follow ${suitSym} • ${tail}`;
+      }
+      return `Follow ${suitSym} if held`;
     }
     return trimmed;
   }
@@ -947,7 +1409,15 @@ function resolveWhisperPillContent(
   visual: TableSceneVisualState,
   stagedEntry: VisualHandCard | undefined,
   hoverPreview?: SelectedCardPreview | null,
+  ephemeralFeedback?: { reason: string; timestamp: number; cardId?: string; target?: string } | null,
 ): { text: string; isRejection: boolean; cardId?: string; actionLabel?: string; hookBadgeText?: string } {
+  if (ephemeralFeedback && Date.now() - ephemeralFeedback.timestamp < 3600) {
+    return {
+      text: ephemeralFeedback.reason,
+      isRejection: true,
+      cardId: ephemeralFeedback.cardId,
+    };
+  }
   if (visual.lastRejection && Date.now() - visual.lastRejection.timestamp < 4800) {
     return {
       text: visual.lastRejection.reason,
@@ -975,7 +1445,10 @@ function resolveWhisperPillContent(
         (visual.gameId === 'hearts' && visual.phase === 'passing_cards')
       ) {
         return {
-          text: activePreview.detailLabel,
+          text:
+            visual.gameId === 'go_fish'
+              ? compactGoFishAskDetail(visual, activePreview.detailLabel)
+              : activePreview.detailLabel,
           isRejection: false,
           cardId: activePreview.cardId,
           actionLabel: activePreview.actionLabel,
@@ -1013,7 +1486,22 @@ function resolveWhisperPillContent(
     };
   }
 
+  const warStepWhisper = resolveWarStepPromptInfo(visual);
+  if (warStepWhisper) {
+    return {
+      text: warStepWhisper.whisperText,
+      isRejection: false,
+    };
+  }
+
   if (visual.warTieStage?.active) {
+    const isFaceDownWar = Boolean(visual.humanHand[0]?.faceDown);
+    if (visual.warTieStage.stage === 'awaiting_champion' && isFaceDownWar) {
+      return {
+        text: 'WAR! Tap your deck to flip',
+        isRejection: false,
+      };
+    }
     return {
       text: visual.warTieStage.chantLabel,
       isRejection: false,
@@ -1031,9 +1519,10 @@ function resolveWhisperPillContent(
 
   const activeRival = visual.rivals.find((r) => r.isActiveTurn);
   if (activeRival) {
+    const rivalPossessive = getMascotPronouns(activeRival.mascotId ?? activeRival.playerId).possessive;
     return {
       text: activeRival.isDeliberatingHeavy
-        ? `${compactName(activeRival.name)} is studying their cards closely`
+        ? `${compactName(activeRival.name)} is studying ${rivalPossessive} cards closely`
         : `${compactName(activeRival.name)} is considering the table`,
       isRejection: false,
     };
@@ -1069,6 +1558,12 @@ export function renderParlorTableChrome(
     : undefined;
 
   const seatByPlayerId = new Map((visual.seats ?? []).map((s) => [s.playerId, s]));
+  const isBrightVenue = isBrightDaytimeVenue(visual.worldId);
+  const brightVenueScrimVar =
+    '--bright-venue-scrim:radial-gradient(closest-side at 50% 50%,rgba(6,7,12,0.90) 0%,rgba(6,7,12,0.68) 58%,rgba(6,7,12,0) 98%);';
+  const brightPlateScrimCss = isBrightVenue
+    ? `${brightVenueScrimVar}text-shadow:0 1px 2px rgba(0,0,0,0.99),0 0 8px rgba(0,0,0,0.92),0 2px 12px rgba(0,0,0,0.72);`
+    : '';
   const hasNorthRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north');
   const hasWestRival = visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'west');
   const hasSideRivals =
@@ -1111,6 +1606,16 @@ export function renderParlorTableChrome(
           (viewportW > 0 && (proj.anchorX < 14 || proj.anchorX > viewportW - 14))),
     );
 
+    const isGoFishMultiTarget =
+      visual.gameId === 'go_fish' &&
+      visual.rivals.length > 1 &&
+      visual.phase === 'playing' &&
+      visual.isHumanTurn &&
+      !visual.pond.isClickable &&
+      visual.rivals.some((r) => r.isTargetable);
+    const isGoFishLocked = isGoFishMultiTarget && Boolean(rival.isSelectedTarget);
+    const isGoFishDimmed = isGoFishMultiTarget && !rival.isSelectedTarget;
+
     const cls = [
       'seat-medallion',
       `seat-medallion--${compass}`,
@@ -1118,6 +1623,8 @@ export function renderParlorTableChrome(
       rival.isActiveTurn ? 'is-active-turn' : '',
       rival.isTargetable ? 'is-targetable' : '',
       rival.isSelectedTarget ? 'is-selected-target' : '',
+      isGoFishLocked ? 'is-gofish-locked' : '',
+      isGoFishDimmed ? 'is-gofish-dimmed' : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -1134,10 +1641,19 @@ export function renderParlorTableChrome(
           data-testid="seat-medallion-${compass}"
           data-rival-seat="${esc(rival.playerId)}"
           ${isDropTarget ? `data-drop-rival="${esc(rival.playerId)}"` : ''}
-          aria-label="${esc(rival.name)} (${compass} seat): ${esc(stat.text)}"
+          aria-label="${esc(rival.name)} (${compass} seat${isGoFishLocked ? ', target locked to ask' : ''}): ${esc(stat.text)}"
         >
-          <span class="seat-medallion__plate">
+          <span class="seat-medallion__plate"${
+            isBrightVenue || isGoFishLocked
+              ? ` style="${brightPlateScrimCss}${isGoFishLocked ? 'text-shadow:0 1px 4px rgba(8,10,14,0.96),0 0 10px rgba(8,10,14,0.78);' : ''}"`
+              : ''
+          }>
             <span class="seat-medallion__turn-dot" aria-hidden="true"></span>
+            ${
+              isGoFishLocked
+                ? `<span class="seat-medallion__ask-tag" data-testid="gofish-ask-lock-tag">ASK ▸</span>`
+                : ''
+            }
             <span class="seat-medallion__meta">
               <span class="seat-medallion__name seat-name">${esc(firstWordName(rival.name))}</span>
               <span class="seat-sep" aria-hidden="true">•</span>
@@ -1176,33 +1692,63 @@ export function renderParlorTableChrome(
     if (!rival) return '';
     const isManualFocused = state.cameraFocusState?.manualFocusSeat === compass;
     const isTargetable = Boolean(rival.isTargetable || rival.allowBlindSlotPick);
+    const isGoFishSwitch =
+      visual.gameId === 'go_fish' &&
+      visual.rivals.length > 1 &&
+      visual.phase === 'playing' &&
+      visual.isHumanTurn &&
+      Boolean(rival.isTargetable);
+    const isSelectedEdge = Boolean(rival.isSelectedTarget);
     const shortName = esc(firstWordName(rival.name));
     const seatMeta = seatByPlayerId.get(rival.playerId);
-    const countTag =
+    let countTag =
       visual.gameId === 'old_maid' && rival.handCount === 0 ? 'SAFE' : `${rival.handCount}c`;
-    const heartDeltaMatch =
+    if (visual.gameId === 'go_fish') {
+      const bookSrc = `${seatMeta?.secondaryStatLabel ?? ''} ${rival.secondaryLabel ?? ''}`;
+      const bookMatch = bookSrc.match(/(\d+)\s*(book|books|set|sets)\b/i);
+      const trackerGroup = visual.tableTracker?.seatGroups?.find(
+        (g) => g.seatId === rival.playerId,
+      );
+      const isClubSets =
+        (bookMatch ? /^set/i.test(bookMatch[2]) : false) ||
+        (visual.tableTracker?.buttonLabel ?? '').startsWith('Sets');
+      const bookCount = bookMatch
+        ? Number(bookMatch[1])
+        : trackerGroup
+          ? trackerGroup.sets.length
+          : isClubSets
+            ? 0
+            : Math.max(0, rival.score);
+      countTag = `${bookCount}${isClubSets ? 'S' : 'B'} · ${rival.handCount}c`;
+    }
+    const rawHeartDeltaMatch =
       visual.gameId === 'hearts'
-        ? seatMeta?.secondaryStatLabel.match(/\([+-]\d+[♥♦♠♣]?\)/)
+        ? seatMeta?.secondaryStatLabel.match(HEARTS_PENALTY_TAG_REGEX)
         : null;
-    const penaltyHtml = heartDeltaMatch
-      ? ` <span class="seat-edge-cue__penalty">${esc(heartDeltaMatch[0])}</span>`
+    const formattedHeartDelta = normalizeLegacyHeartsPenaltyTag(
+      rawHeartDeltaMatch ? rawHeartDeltaMatch[0] : '',
+    );
+    const penaltyHtml = formattedHeartDelta
+      ? ` <span class="seat-edge-cue__penalty">${esc(formattedHeartDelta)}</span>`
       : '';
     const countMetaHtml = `<span class="seat-edge-cue__meta">· ${esc(countTag)}${penaltyHtml}</span>`;
     const labelHtml =
       compass === 'west'
         ? `◄ ${shortName} ${countMetaHtml}`
         : `${shortName} ${countMetaHtml} ►`;
-    const ariaCount = heartDeltaMatch ? `${countTag} ${heartDeltaMatch[0]}` : countTag;
+    const ariaCount = formattedHeartDelta ? `${countTag} ${formattedHeartDelta}` : countTag;
     return `
       <button
         type="button"
-        class="seat-edge-cue seat-edge-cue--${compass} ${isManualFocused ? 'is-focused' : ''} ${isTargetable ? 'is-targetable' : ''} is-hidden"
+        class="seat-edge-cue seat-edge-cue--${compass} ${isManualFocused ? 'is-focused' : ''} ${isTargetable ? 'is-targetable' : ''} ${isGoFishSwitch ? 'is-gofish-switch' : ''} ${isSelectedEdge ? 'is-selected-target' : ''} is-hidden"
         data-testid="seat-cue-${compass}"
         data-seat-cue="${compass}"
-        aria-pressed="${isManualFocused ? 'true' : 'false'}"
-        aria-label="Focus ${compass} seat (${esc(compactName(rival.name))}, ${esc(ariaCount)})"
-        title="Pan camera to ${esc(compactName(rival.name))} (${compass})"
-      ><span class="seat-edge-cue__plate">${labelHtml}</span></button>
+        aria-pressed="${isManualFocused || isSelectedEdge ? 'true' : 'false'}"
+        aria-label="${isGoFishSwitch ? `Ask ${esc(compactName(rival.name))} (${compass} seat, ${esc(ariaCount)})` : `Focus ${compass} seat (${esc(compactName(rival.name))}, ${esc(ariaCount)})`}"
+        title="${isGoFishSwitch ? `Switch Ask target to ${esc(compactName(rival.name))}` : `Pan camera to ${esc(compactName(rival.name))} (${compass})`}"
+      ><span class="seat-edge-cue__plate"${
+        isBrightVenue ? ` style="${brightPlateScrimCss}"` : ''
+      }>${labelHtml}</span></button>
     `;
   };
   const edgeSeatCuesHtml = `${renderEdgeSeatCue('west', westRival)}${renderEdgeSeatCue('east', eastRival)}`;
@@ -1296,7 +1842,13 @@ export function renderParlorTableChrome(
     `
     : '';
 
-  const showGinKnockTarget = visual.gameId === 'gin_rummy' && visual.coin.enabled;
+  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
+  const primaryIsGinKnock =
+    visual.gameId === 'gin_rummy' &&
+    primaryCta.enabled &&
+    /\b(?:knock|gin)\b/i.test(primaryCta.label);
+  const showGinKnockTarget =
+    visual.gameId === 'gin_rummy' && visual.coin.enabled && !primaryIsGinKnock;
   const isPureGin = visual.coin.topLabel === 'GIN!';
   const ginKnockHtml = showGinKnockTarget
     ? `
@@ -1329,20 +1881,30 @@ export function renderParlorTableChrome(
     `
     : '';
 
-  const showMixHandChip = visual.gameId === 'old_maid';
+  const hasHoldableOldMaidPairs = Boolean(
+    visual.gameId === 'old_maid' && (visual.holdableOldMaidPairCount ?? 0) > 0,
+  );
+  // Hide Mix Hand whenever an Old Maid primary CTA (`Lay N Pairs ▸`, `Lay Pair ▸`, `Pluck #5 ▸`) is active
+  // so primary CTAs NEVER clip at 360px / 390px Portrait!
+  const showMixHandChip =
+    visual.gameId === 'old_maid' && !hasHoldableOldMaidPairs && !primaryCta.enabled;
   const canMixHandLive =
-    visual.gameId === 'old_maid' && visual.phase === 'playing' && visual.humanHand.length > 1;
+    showMixHandChip && visual.phase === 'playing' && visual.humanHand.length > 1;
   const mixHandHtml = showMixHandChip
     ? `
       <button
         type="button"
-        class="console-tactical-chip console-tactical-chip--mix"
+        class="console-tool-btn console-tool-btn--bottom console-tool-btn--mix"
         data-console-mix="1"
+        data-mix-hand="1"
         data-testid="console-mix-hand"
         ${canMixHandLive ? '' : 'disabled'}
         aria-label="Mix Your Hand Defensively"
       >
-        <span>Mix Hand</span>
+        <span class="console-tool-btn__plate">
+          <span class="console-tool-btn__full">Mix Hand</span>
+          <span class="console-tool-btn__short">Mix</span>
+        </span>
       </button>
     `
     : '';
@@ -1398,7 +1960,6 @@ export function renderParlorTableChrome(
     showGinPassUpcardChip ||
     showGinKnockTarget ||
     showHookToggle ||
-    showMixHandChip ||
     showWarShuffleChip ||
     showHoldAndPassChip;
 
@@ -1435,14 +1996,39 @@ export function renderParlorTableChrome(
     `
     : '';
 
-  const whisper = resolveWhisperPillContent(visual, stagedEntry, hoverPreview);
+  const isOldMaidPairRevealActive = Boolean(
+    visual.gameId === 'old_maid' &&
+      (visual.microVictoryBeat?.kind === 'old_maid_pair' ||
+        visual.activeSpotlightReveal?.tone === 'pair'),
+  );
+  const whisper = resolveWhisperPillContent(
+    visual,
+    stagedEntry,
+    hoverPreview,
+    state.ephemeralFeedback,
+  );
+  const isWarWhisperWrap = visual.gameId === 'classic_war' || whisper.text.length > 32;
   const isCompactPrompt =
-    !whisper.isRejection && !whisper.hookBadgeText && whisper.text.length <= 35;
+    !whisper.isRejection &&
+    !whisper.hookBadgeText &&
+    visual.gameId !== 'classic_war' &&
+    whisper.text.length <= 35;
   const whisperHookBadgeHtml = whisper.hookBadgeText
-    ? `<span class="nowrap-phrase" data-testid="gofish-reply-hook-badge" style="display:inline-block;margin-left:7px;padding:1px 7px;border-radius:3px;background:rgba(164,112,26,0.34);border:1px solid rgba(242,199,98,0.78);color:#FFE299;font-weight:700;font-size:14px;letter-spacing:0.02em;">${esc(whisper.hookBadgeText)}</span>`
+    ? `<span class="turn-whisper-pill__hook nowrap-phrase" data-testid="gofish-reply-hook-badge"> · ${esc(whisper.hookBadgeText)}</span>`
     : '';
+  const whisperInlineStyle = isWarWhisperWrap
+    ? ' style="white-space:normal;overflow-wrap:anywhere;max-width:min(366px,calc(100vw - 24px));box-sizing:border-box;"'
+    : ' style="max-width:min(366px,calc(100vw - 24px));box-sizing:border-box;"';
+  const whisperInkStyle = isBrightVenue
+    ? ' style="display:inline-block;padding:3px 12px;border-radius:999px;background:rgba(12,10,8,0.74);box-shadow:0 2px 10px rgba(0,0,0,0.48),inset 0 0 0 1px rgba(255,244,214,0.2);text-shadow:0 1px 2px rgba(0,0,0,0.98);"'
+    : '';
+  const whisperBodyHtml = `${esc(whisper.text).replace(/(\(Hook ×2\)|Hook ×2)/g, '<span class="nowrap-phrase">$1</span>')}${whisperHookBadgeHtml}`;
   const whisperHtml =
-    !showdownActive && !showWildPetals && activePopover === null && whisper.text
+    !showdownActive &&
+    !showWildPetals &&
+    !isOldMaidPairRevealActive &&
+    activePopover === null &&
+    whisper.text
       ? `
       <div
         class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''} ${isCompactPrompt ? 'is-compact-prompt' : ''}"
@@ -1450,10 +2036,8 @@ export function renderParlorTableChrome(
         ${isCompactPrompt ? 'data-compact-candidate="1"' : ''}
         ${whisper.cardId ? `data-selected-card-id="${esc(whisper.cardId)}"` : ''}
         ${whisper.actionLabel ? `data-preview-action="${esc(whisper.actionLabel)}"` : ''}
-        role="${whisper.isRejection ? 'alert' : 'status'}"
-      >
-        ${esc(whisper.text).replace(/(\(Hook ×2\)|Hook ×2)/g, '<span class="nowrap-phrase">$1</span>')}${whisperHookBadgeHtml}
-      </div>
+        role="${whisper.isRejection ? 'alert' : 'status'}"${whisperInlineStyle}
+      >${isBrightVenue ? `<span class="turn-whisper-pill__ink"${whisperInkStyle}>${whisperBodyHtml}</span>` : whisperBodyHtml}</div>
     `
       : '';
 
@@ -1464,19 +2048,37 @@ export function renderParlorTableChrome(
   ]
     .filter(Boolean)
     .join(' ');
+  const isMatchOver = Boolean(state.isMatchOver || visual.phase === 'match_over');
   let popoverHtml = '';
   if (activePopover === 'hint') {
     const hint = activeHint ?? visual.structuredHint;
     if (hint) {
+      const cleanHintTitle = hint.title
+        .replace(/\s*[•·]\s*\d+%\s*(?:Hit Odds|est\.?\s*hit)(?:\s*\(EV\s*[\d.-]+\))?/gi, '')
+        .replace(/\s*\(\d+%\s*(?:Hit Odds|est\.?\s*hit)\)/gi, '')
+        .replace(/\s*\(EV\s*[\d.-]+\)/gi, '')
+        .trim() || 'Parlor Coach';
+      const escapedRec = hint.recommendedLabel.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const strippedReason = hint.reason
+        .replace(/\s*\(EV\s*[\d.-]+\)/gi, '')
+        .replace(/\s*\(\d+%\s*(?:est\.?\s*hit|Hit Odds)\)/gi, '')
+        .replace(/\b\d+%\s*est\.?\s*hit\b/gi, 'strong read')
+        .replace(/\b(\d+%)\s*Hit Odds\b/gi, '$1 chance to connect')
+        .replace(escapedRec ? new RegExp(`^${escapedRec}\\s*[—–\\-:]\\s*`, 'i') : /^$/, '')
+        .trim();
+      const cleanHintReason =
+        strippedReason.length > 0
+          ? strippedReason.charAt(0).toUpperCase() + strippedReason.slice(1)
+          : hint.reason.trim();
       popoverHtml = `
         <aside class="parlor-popover parlor-popover--hint ${popoverSeatModifiers}" role="dialog" aria-label="Parlor Coach Reasoning" data-testid="coach-hint-popover">
           <div class="parlor-popover__head">
-            <span class="parlor-popover__kicker">${esc(hint.title)}</span>
+            <span class="parlor-popover__kicker">${esc(cleanHintTitle)}</span>
             <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Coach Hint">Close</button>
           </div>
           <div class="parlor-popover__scroll">
             <div class="parlor-popover__rec">${esc(hint.recommendedLabel)}</div>
-            <p class="parlor-popover__body-text">${esc(hint.reason)}</p>
+            <p class="parlor-popover__body-text">${esc(cleanHintReason)}</p>
           </div>
         </aside>
       `;
@@ -1584,13 +2186,22 @@ export function renderParlorTableChrome(
           </div>
         </div>
 
-        <div class="parlor-popover__foot parlor-popover__foot--split">
+        <div class="parlor-popover__foot parlor-popover__foot--split"${isMatchOver ? ' style="display:flex;gap:8px;align-items:center;"' : ''}>
           <button type="button" class="parlor-popover__secondary-btn" data-open-rules-folio="1">
-            Rules &amp; Trophies ▸
+            ${isMatchOver ? 'Rules ▸' : 'Rules &amp; Trophies ▸'}
           </button>
-          <button type="button" class="parlor-popover__return-btn" data-return-table="1" data-testid="popover-return-table">
-            RETURN TO TABLE
-          </button>
+          ${
+            isMatchOver
+              ? `<button type="button" class="parlor-popover__secondary-btn" data-return-table="1" data-testid="popover-return-table">
+                   Table
+                 </button>
+                 <button type="button" class="parlor-popover__return-btn" data-popover-rematch="1" data-testid="popover-rematch-btn">
+                   Rematch
+                 </button>`
+              : `<button type="button" class="parlor-popover__return-btn" data-return-table="1" data-testid="popover-return-table">
+                   RETURN TO TABLE
+                 </button>`
+          }
         </div>
       </aside>
     `;
@@ -1730,10 +2341,10 @@ export function renderParlorTableChrome(
         : '';
 
     popoverHtml = `
-      <aside class="parlor-popover parlor-popover--pairs ${popoverSeatModifiers}" role="dialog" aria-label="Pairs and Table Cards Tracker" data-testid="table-pairs-popover">
+      <aside class="parlor-popover parlor-popover--pairs ${popoverSeatModifiers}" role="dialog" aria-label="${esc(tr.sheetTitle)}" data-testid="table-pairs-popover">
         <div class="parlor-popover__head">
           <span class="parlor-popover__kicker" data-testid="table-pairs-title">${esc(tr.sheetTitle)}</span>
-          <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close Pairs Tracker">Close</button>
+          <button type="button" class="parlor-popover__close" data-close-popover="1" aria-label="Close ${esc(tr.sheetTitle)}">Close</button>
         </div>
 
         <div class="parlor-popover__scroll" data-testid="table-pairs-scroll">
@@ -1832,7 +2443,13 @@ export function renderParlorTableChrome(
             tr.recentNotes && tr.recentNotes.length > 0
               ? `
                 <div class="parlor-popover__section">
-                  <div class="parlor-popover__section-title">Recent Asks &amp; Clues</div>
+                  <div class="parlor-popover__section-title">${
+                    visual.gameId === 'classic_war'
+                      ? 'Recent Battles &amp; Wars'
+                      : visual.gameId === 'go_fish'
+                        ? 'Recent Asks &amp; Clues'
+                        : 'Recent Notes &amp; Clues'
+                  }</div>
                   <ul class="popover-plays-list">
                     ${tr.recentNotes
                       .map((n) => `<li class="popover-plays-list__item">${esc(n)}</li>`)
@@ -1844,41 +2461,87 @@ export function renderParlorTableChrome(
           }
         </div>
 
-        <div class="parlor-popover__foot">
-          <button type="button" class="parlor-popover__return-btn" data-return-table="1" data-testid="popover-return-table">
-            RETURN TO TABLE
-          </button>
+        <div class="parlor-popover__foot${isMatchOver ? ' parlor-popover__foot--split' : ''}"${isMatchOver ? ' style="display:flex;gap:8px;align-items:center;"' : ''}>
+          ${
+            isMatchOver
+              ? `<button type="button" class="parlor-popover__secondary-btn" data-return-table="1" data-testid="popover-return-table">
+                   Return to Table
+                 </button>
+                 <button type="button" class="parlor-popover__return-btn" data-popover-rematch="1" data-testid="popover-rematch-btn">
+                   Rematch
+                 </button>`
+              : `<button type="button" class="parlor-popover__return-btn" data-return-table="1" data-testid="popover-return-table">
+                   RETURN TO TABLE
+                 </button>`
+          }
         </div>
       </aside>
     `;
   }
 
-  const primaryCta = resolvePrimaryActionBlade(visual, stagedEntry, hoverPreview);
   const isFaceDownWarHand =
     visual.gameId === 'classic_war' && Boolean(visual.humanHand[0]?.faceDown);
+  // Keep `Sort • Suit` / `Sort • Rank` visible cleanly in BOTH playable `Overhead` (`topdown`) AND interactive `table_cam` (`[◎]`);
+  // only suppress the hand & Sort button during full-felt macro/showdown cutaways (`macro_felt` / `showdown_overhead`)!
   const hideHandForTableCam = Boolean(
-    state.tableCamActive ||
-      (!showdownActive &&
-        (state.cameraFocusState?.cameraMode as string | undefined) === 'table_cam'),
+    state.activeCameraPreset === 'macro_felt' ||
+      state.activeCameraPreset === 'showdown_overhead',
   );
+  // Playable Top (`topdown`) camera MUST NEVER set `is-table-cam-active` (which hides `.parlor-thumb-console` & Sort in app.css!)
+  const isPlayableTopdown = state.cameraMode === 'topdown';
   const tableCamActive = Boolean(
-    hideHandForTableCam ||
-      (!showdownActive &&
-        (state.cameraMode === 'topdown' || state.cameraFocusState?.cameraMode === 'topdown')),
+    !isPlayableTopdown &&
+      (state.tableCamActive ||
+        (!showdownActive &&
+          (state.cameraFocusState?.cameraMode as string | undefined) === 'table_cam')),
   );
   const showSortBtn =
     !hideHandForTableCam &&
     !isFaceDownWarHand &&
+    !(visual.gameId === 'old_maid' && primaryCta.enabled) &&
     (visual.humanHand.length > 3 || Boolean(visual.hasCustomHandOrder));
   const showUndoBtn =
     !HIDDEN_INFO_NO_UNDO_GAMES.has(visual.gameId) && Boolean(visual.canUndo);
+  const showHintBtn = visual.gameId !== 'classic_war';
+  // Kill giant yellow HTML Flip Card footer bar for standard face-down Classic War flips
+  // once direct 3D player-deck tap works reliably, while surfacing crisp interactive
+  // step-by-step `"Lay Burn 1/3"` -> `"Lay Burn 2/3"` -> `"Lay Burn 3/3"` -> `"FLIP FOR WAR!"` cues!
+  const activeWarStepInfo = resolveWarStepPromptInfo(visual);
+  const isInteractiveWarStepAction = Boolean(
+    activeWarStepInfo &&
+      (activeWarStepInfo.mode === 'lay_burn' || activeWarStepInfo.mode === 'champion_flip'),
+  );
+  const hideStandardWarFlipBar =
+    isFaceDownWarHand && visual.phase === 'playing' && !isInteractiveWarStepAction;
   const showPrimaryCta =
-    primaryCta.enabled ||
+    (!hideStandardWarFlipBar && primaryCta.enabled) ||
     (visual.gameId === 'hearts' && visual.phase === 'passing_cards');
   const hasVisibleBottomControls =
-    showSortBtn || showUndoBtn || hasTacticalChip || showPrimaryCta;
+    showSortBtn || showUndoBtn || hasTacticalChip || showPrimaryCta || true;
   const sortLabel = formatSortModeLabel(visual.handSortMode, visual.hasCustomHandOrder);
-  const trackerFullLabel = visual.tableTracker?.buttonLabel ?? 'Pairs';
+  const sortCycleTitle = (() => {
+    const modes =
+      visual.availableHandSortModes && visual.availableHandSortModes.length > 0
+        ? visual.availableHandSortModes
+        : (['melds', 'rank', 'suit'] as HandSortMode[]);
+    const labels = modes.map((m) => formatSortModeLabel(m, false));
+    return `Cycle Sort: ${labels.join(' / ')}`;
+  })();
+  const heartsCardsOutCount =
+    visual.gameId === 'hearts'
+      ? Math.max(
+          0,
+          52 -
+            visual.humanHand.length -
+            visual.rivals.reduce((acc, r) => acc + Math.max(0, r.handCount), 0),
+        )
+      : 0;
+  const trackerFullLabel =
+    visual.gameId === 'hearts'
+      ? heartsCardsOutCount > 0
+        ? `Cards Out • ${heartsCardsOutCount}`
+        : 'Cards Out'
+      : visual.tableTracker?.buttonLabel ?? 'Pairs';
   const trackerShortLabel =
     visual.gameId === 'old_maid'
       ? 'Pairs'
@@ -1890,20 +2553,37 @@ export function renderParlorTableChrome(
           ? 'Duels'
           : 'Cards';
   const rawHumanSummary = visual.humanHud?.summaryLabel ?? 'You';
-  const heartsHandPenaltyPts = resolveHeartsHumanHandPenaltyPts(visual);
+  const compactHumanSummary = (() => {
+    const isNarrowPhone =
+      typeof window !== 'undefined' && window.innerWidth > 0 && window.innerWidth <= 375;
+    const isCompactLandscape =
+      typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
+    if (!isNarrowPhone && !isCompactLandscape) return rawHumanSummary;
+    return rawHumanSummary
+      .replace(/\s*[•·]\s*(\d+)\s*tricks?\b/gi, ' · $1t')
+      .replace(/\s*[•·]\s*(\d+)\s*cards?\b/gi, ' · $1c')
+      .replace(/\s*•\s*/g, ' · ');
+  })();
+  const heartsHandPenalty = resolveHeartsHumanHandPenaltyBreakdown(visual);
+  const heartsHandPenaltyPts = heartsHandPenalty.pts;
   const humanSummaryHtml = (() => {
-    const escaped = esc(rawHumanSummary);
-    const existingPenaltyRegex = /\(([+-]\d+[♥♦♠♣]?)\)/;
-    if (visual.gameId === 'hearts' && existingPenaltyRegex.test(rawHumanSummary)) {
+    const normalizedSummary =
+      visual.gameId === 'hearts'
+        ? compactHumanSummary.replace(/\(\+(?:1[3-9]|2[0-6])♥\)/g, (m) =>
+            normalizeLegacyHeartsPenaltyTag(m),
+          )
+        : compactHumanSummary;
+    const escaped = esc(normalizedSummary);
+    if (visual.gameId === 'hearts' && HEARTS_PENALTY_TAG_REGEX.test(normalizedSummary)) {
       return escaped.replace(
-        existingPenaltyRegex,
-        (match, inner) =>
-          `<span class="human-ledger-pill__penalty ${String(inner).startsWith('+') ? 'is-ruby' : 'is-bonus'}" data-testid="human-hearts-penalty">${match}</span>`,
+        HEARTS_PENALTY_TAG_REGEX,
+        (match) =>
+          `<span class="human-ledger-pill__penalty ${match.includes('+') ? 'is-ruby' : 'is-bonus'}" data-testid="human-hearts-penalty">${match}</span>`,
       );
     }
-    if (visual.gameId === 'hearts' && heartsHandPenaltyPts !== 0) {
-      const tag = formatHeartsPenaltyTag(heartsHandPenaltyPts);
-      const cls = heartsHandPenaltyPts > 0 ? 'is-ruby' : 'is-bonus';
+    if (visual.gameId === 'hearts' && (heartsHandPenaltyPts !== 0 || heartsHandPenalty.hasQSpade)) {
+      const tag = formatHeartsPenaltyTag(heartsHandPenaltyPts, heartsHandPenalty);
+      const cls = heartsHandPenaltyPts > 0 || heartsHandPenalty.hasQSpade ? 'is-ruby' : 'is-bonus';
       const badge = `<span class="human-ledger-pill__penalty ${cls}" data-testid="human-hearts-penalty">${esc(tag)}</span>`;
       if (/\bpts\b/.test(escaped)) {
         return escaped.replace(/\bpts\b/, `pts ${badge}`);
@@ -1913,12 +2593,48 @@ export function renderParlorTableChrome(
     return escaped;
   })();
   const ginDeadwood = visual.humanHud?.ginDeadwood;
+  const isPortraitPhoneLedger =
+    typeof window !== 'undefined' &&
+    window.innerWidth > 0 &&
+    window.innerWidth < 760 &&
+    window.innerHeight >= 540;
+  const isGinCompactPortraitLedger = Boolean(
+    isPortraitPhoneLedger && visual.gameId === 'gin_rummy' && ginDeadwood,
+  );
+  const portraitGinSummaryHtml = (() => {
+    if (!isGinCompactPortraitLedger) return humanSummaryHtml;
+    const humanSeatScore = visual.seats?.find((s) => s.isHuman)?.score;
+    const parsedScoreMatch = rawHumanSummary.match(/(-?\d+)/);
+    const scoreVal =
+      typeof humanSeatScore === 'number' && Number.isFinite(humanSeatScore)
+        ? humanSeatScore
+        : parsedScoreMatch
+          ? Number(parsedScoreMatch[1])
+          : 0;
+    const rawName = rawHumanSummary.split(/[•·]/)[0]?.trim() || 'You';
+    const shortPlayer = firstWordName(compactName(rawName));
+    return esc(`${shortPlayer} ${scoreVal}`);
+  })();
+  const ginDeadwoodDisplayLabel = (() => {
+    if (!ginDeadwood) return '';
+    if (!isGinCompactPortraitLedger) return ginDeadwood.badgeLabel;
+    if (ginDeadwood.status === 'gin') return '· GIN 0 ★';
+    if (ginDeadwood.status === 'knock_ready') return `· DW ${ginDeadwood.points} ★`;
+    return `· DW ${ginDeadwood.points}`;
+  })();
+  const warBlitzRoundBadge = resolveWarBlitzRoundBadge(visual);
+  const humanLedgerScoreStyle =
+    'display:inline-flex;align-items:center;gap:4px;padding:2px 9px 2px 7px;border-radius:999px;background:rgba(10,8,6,0.76);box-shadow:0 2px 8px rgba(0,0,0,0.5),inset 0 0 0 1px rgba(255,244,214,0.16);text-shadow:0 1px 2px rgba(0,0,0,0.98);';
   const humanLedgerHtml = `
-    <div class="human-ledger-pill ${hasTacticalChip ? 'has-tactical-chip' : ''} ${!hasVisibleBottomControls ? 'has-minimal-console' : ''}" data-testid="human-ledger-pill" role="status" aria-label="Your Live Score">
-      <span class="human-ledger-pill__score">${humanSummaryHtml}</span>
+    <div class="human-ledger-pill ${hasTacticalChip ? 'has-tactical-chip' : ''} ${!hasVisibleBottomControls ? 'has-minimal-console' : ''} ${isGinCompactPortraitLedger ? 'is-compact-gin-portrait' : ''}" data-testid="human-ledger-pill" role="status" aria-label="Your Live Score"${isGinCompactPortraitLedger ? ' style="white-space:nowrap;flex-wrap:nowrap;"' : ''}>
+      <span class="human-ledger-pill__score" style="${humanLedgerScoreStyle}">${portraitGinSummaryHtml}${
+        warBlitzRoundBadge
+          ? `<span class="human-ledger-pill__blitz-round" data-testid="war-blitz-round-badge" style="color:#f6d57a;font-weight:800;margin-left:3px;padding-left:6px;border-left:1px solid rgba(242,207,125,0.44);white-space:nowrap;">${esc(warBlitzRoundBadge)}</span>`
+          : ''
+      }</span>
       ${
         ginDeadwood
-          ? `<span class="human-ledger-pill__deadwood human-ledger-pill__deadwood--${ginDeadwood.status}" data-testid="gin-deadwood-badge">${esc(ginDeadwood.badgeLabel)}</span>`
+          ? `<span class="human-ledger-pill__deadwood human-ledger-pill__deadwood--${ginDeadwood.status}" data-testid="gin-deadwood-badge">${esc(ginDeadwoodDisplayLabel)}</span>`
           : ''
       }
     </div>
@@ -1928,30 +2644,41 @@ export function renderParlorTableChrome(
     state.hasCustomCameraOrbit || state.cameraFocusState?.manualFocusSeat,
   );
   const camMode = state.cameraMode ?? 'eye_level';
+  const camViewMode = resolveBroadcastCameraViewMode(
+    camMode,
+    state.cameraIntensity ?? 'balanced',
+    tableCamActive,
+  );
+  // 3 Camera Modes: TV Broadcast ('Broadcast'/'TV') | Classic Seated ('Classic'/'Classic') | Overhead ('Overhead'/'Top')
   const camShortLabel = hasResettableView
     ? 'Reset View'
-    : camMode === 'eye_level'
-      ? '⌖ Table'
-      : camMode === 'seated'
-        ? '⌖ Close'
-        : '⌖ Overhead';
+    : camViewMode === 'overhead'
+      ? 'Overhead'
+      : camViewMode === 'classic_seated'
+        ? 'Classic'
+        : 'Broadcast';
   const camTinyLabel = hasResettableView
     ? 'Reset'
-    : camMode === 'eye_level'
-      ? 'View'
-      : camMode === 'seated'
-        ? 'Close'
-        : 'Top';
+    : camViewMode === 'overhead'
+      ? 'Top'
+      : camViewMode === 'classic_seated'
+        ? 'Classic'
+        : 'TV';
   const cameraSwitchHtml = `
     <button
       type="button"
       class="camera-view-btn"
       data-testid="camera-view-btn"
       data-custom-orbit="${hasResettableView ? '1' : '0'}"
-      aria-label="Switch Camera View (${camShortLabel.replace(/^⌖\s*/, '')})"
-      title="Cycle Camera View (Table / Close / Overhead) or drag room to look around &amp; scroll to zoom"
+      data-camera-view-mode="${camViewMode}"
+      aria-label="Camera View (${camShortLabel})"
+      title="Switch Camera (TV Broadcast / Classic Seated / Overhead) or drag room to orbit"
     >
       <span class="camera-view-btn__plate">
+        <svg class="camera-view-btn__icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14.5 6H5.5A2.5 2.5 0 0 0 3 8.5v7A2.5 2.5 0 0 0 5.5 18h9a2.5 2.5 0 0 0 2.5-2.5v-7A2.5 2.5 0 0 0 14.5 6Z" />
+          <path d="M17 10.5 21 8v8l-4-2.5" />
+        </svg>
         <span class="camera-view-btn__label camera-view-btn__label--full">${esc(camShortLabel)}</span>
         <span class="camera-view-btn__label camera-view-btn__label--compact">${esc(camTinyLabel)}</span>
       </span>
@@ -1964,10 +2691,25 @@ export function renderParlorTableChrome(
     prevPopoverEl?.querySelector<HTMLElement>('.parlor-popover__scroll')?.scrollTop ?? 0;
 
   const showQuickReactControl =
-    Boolean(callbacks.onQuickReaction) && visual.phase === 'playing' && !showdownActive;
+    Boolean(callbacks.onSituationalChat || callbacks.onQuickReaction) &&
+    visual.phase === 'playing' &&
+    !showdownActive;
   if (!showQuickReactControl || activePopover !== null) {
     quickReactionDrawerOpen = false;
+    quickReactionActiveCategory = null;
   }
+  const recommendedChatCat: PlayerChatCategoryId =
+    state.recommendedChatCategory ??
+    getRecommendedChatCategory({
+      gameId: visual.gameId,
+      lastOutcome: inferPlayerChatOutcomeFromVisual(visual),
+      isMatchOver: visual.phase === 'match_over',
+      isRoundOver: visual.phase === 'hand_over',
+      isHighTension: Boolean(
+        visual.warTieStage?.active || visual.rivals.some((r) => r.handCount === 1),
+      ),
+    });
+  const activeChatTier: '1' | '2' = quickReactionActiveCategory ? '2' : '1';
   const isPortraitQuickReactPos =
     typeof window !== 'undefined' &&
     window.innerWidth > 0 &&
@@ -1978,18 +2720,18 @@ export function renderParlorTableChrome(
   const isLeftHandedPortraitQuick = isPortraitQuickReactPos && handedness === 'left';
   const quickReactTogglePosCss = isPortraitQuickReactPos
     ? isLeftHandedPortraitQuick
-      ? 'top:calc(96px + var(--safe-top, 0px));left:auto;right:max(10px,var(--safe-right,0px));bottom:auto;'
-      : 'top:calc(96px + var(--safe-top, 0px));left:max(10px,var(--safe-left,0px));right:auto;bottom:auto;'
+      ? 'top:calc(54px + var(--safe-top, 0px));left:auto;right:max(10px,var(--safe-right,0px));bottom:auto;'
+      : 'top:calc(54px + var(--safe-top, 0px));left:max(10px,var(--safe-left,0px));right:auto;bottom:auto;'
     : isCompactLandscapeQuickPos
-      ? 'top:calc(max(6px,var(--safe-top,0px)) + 50px);left:max(8px,var(--safe-left,0px));right:auto;bottom:auto;'
-      : 'top:auto;left:max(8px,var(--safe-left,0px));right:auto;bottom:calc(max(12px,var(--safe-bottom,0px)) + 60px);';
+      ? 'top:calc(max(6px,var(--safe-top,0px)) + 48px);left:max(8px,var(--safe-left,0px));right:auto;bottom:auto;'
+      : 'top:calc(max(8px,var(--safe-top,0px)) + 52px);left:max(10px,var(--safe-left,0px));right:auto;bottom:auto;';
   const quickReactDrawerPosCss = isPortraitQuickReactPos
     ? isLeftHandedPortraitQuick
-      ? 'top:calc(144px + var(--safe-top, 0px));bottom:auto;left:auto;right:max(10px,var(--safe-right,0px));'
-      : 'top:calc(144px + var(--safe-top, 0px));bottom:auto;left:max(10px,var(--safe-left,0px));right:auto;'
+      ? 'top:calc(102px + var(--safe-top, 0px));bottom:auto;left:auto;right:max(10px,var(--safe-right,0px));'
+      : 'top:calc(102px + var(--safe-top, 0px));bottom:auto;left:max(10px,var(--safe-left,0px));right:auto;'
     : isCompactLandscapeQuickPos
-      ? 'top:calc(max(6px,var(--safe-top,0px)) + 98px);bottom:auto;left:max(8px,var(--safe-left,0px));right:auto;'
-      : 'top:auto;bottom:calc(max(12px,var(--safe-bottom,0px)) + 112px);left:max(8px,var(--safe-left,0px));right:auto;';
+      ? 'top:calc(max(6px,var(--safe-top,0px)) + 96px);bottom:auto;left:max(8px,var(--safe-left,0px));right:auto;'
+      : 'top:calc(max(8px,var(--safe-top,0px)) + 100px);bottom:auto;left:max(10px,var(--safe-left,0px));right:auto;';
   const quickReactToggleHtml = showQuickReactControl
     ? `
       <button
@@ -2002,7 +2744,11 @@ export function renderParlorTableChrome(
         title="Send a quick table reaction"
         style="position:fixed;${quickReactTogglePosCss}z-index:12;"
       >
-        <span class="quick-react-toggle__coin" aria-hidden="true">
+        <span class="quick-react-toggle__coin" aria-hidden="true"${
+          isBrightVenue
+            ? ' style="background:rgba(10,11,16,0.84) !important;border:1px solid rgba(255,244,214,0.44) !important;border-radius:999px !important;width:36px;height:36px;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 10px rgba(0,0,0,0.52) !important;"'
+            : ''
+        }>
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z" />
           </svg>
@@ -2013,23 +2759,16 @@ export function renderParlorTableChrome(
   const quickReactDrawerHtml = showQuickReactControl
     ? `
       <div
-        class="quick-react-bar"
+        class="quick-react-bar quick-react-bar--tier${activeChatTier}"
         data-testid="quick-react-bar"
+        data-chat-tier="${activeChatTier}"
+        data-recommended-cat="${recommendedChatCat}"
         role="group"
-        aria-label="Quick Table Reactions"
+        aria-label="Situational Table Chat"
         ${quickReactionDrawerOpen ? '' : 'hidden'}
         style="position:fixed;${quickReactDrawerPosCss}z-index:13;display:${quickReactionDrawerOpen ? 'flex' : 'none'};"
       >
-        ${QUICK_REACTION_ITEMS.map(
-          (item) => `
-            <button
-              type="button"
-              class="quick-react-chip"
-              data-quick-react="${item.id}"
-              data-testid="quick-react-${item.id}"
-            >${esc(item.label)}</button>
-          `,
-        ).join('')}
+        ${renderQuickReactDrawerInnerHtml(visual.gameId, quickReactionActiveCategory, recommendedChatCat, state.playerChatCategories)}
       </div>
     `
     : '';
@@ -2037,6 +2776,12 @@ export function renderParlorTableChrome(
   const trackerBadgeCount = (() => {
     const tr = visual.tableTracker;
     if (!tr) return 0;
+    if (visual.gameId === 'hearts') {
+      return heartsCardsOutCount;
+    }
+    if (visual.gameId === 'classic_war') {
+      return 0;
+    }
     if (tr.seatGroups && tr.seatGroups.length > 0) {
       return tr.seatGroups.reduce((acc, g) => acc + g.sets.length, 0);
     }
@@ -2046,7 +2791,7 @@ export function renderParlorTableChrome(
   // Matches CardInstancedPool Portrait 2-tier threshold (>= 8 cards) so 7-card 1-tier hands never push whisper into table stacks!
   const handTiers = visual.humanHand.length >= 8 ? '2' : '1';
   uiRoot.innerHTML = `
-    <div class="parlor-table-chrome ${showdownActive ? 'is-showdown-active' : ''} ${tableCamActive ? 'is-table-cam-active' : ''} ${hideHandForTableCam ? 'is-hand-hidden-table-cam' : ''}" data-handed="${handedness}" data-game="${visual.gameId}" data-hand-tiers="${handTiers}" data-face-down-war="${isFaceDownWarHand ? '1' : '0'}" data-has-north="${hasNorthRival ? '1' : '0'}">
+    <div class="parlor-table-chrome ${showdownActive ? 'is-showdown-active' : ''} ${tableCamActive ? 'is-table-cam-active' : ''} ${hideHandForTableCam ? 'is-hand-hidden-table-cam' : ''}" data-handed="${handedness}" data-game="${visual.gameId}" data-hand-tiers="${handTiers}" data-face-down-war="${isFaceDownWarHand ? '1' : '0'}" data-war-interactive="${isInteractiveWarStepAction ? '1' : '0'}" data-has-north="${hasNorthRival ? '1' : '0'}"${isBrightVenue ? ` style="${brightVenueScrimVar}"` : ''}>
       <button
         type="button"
         class="brass-pin brass-pin--top-left"
@@ -2112,13 +2857,17 @@ export function renderParlorTableChrome(
                   data-console-sort="1"
                   data-testid="console-sort"
                   aria-label="Sort Hand (Current: ${sortLabel})"
-                  title="Cycle Sort: Melds / Rank / Suit"
+                  title="${esc(sortCycleTitle)}"
                 >
-                  <span class="console-tool-btn__short">Sort</span>
-                  <span class="console-tool-btn__full">Sort • ${sortLabel}</span>
+                  <span class="console-tool-btn__plate">
+                    <span class="console-tool-btn__short">Sort • ${sortLabel}</span>
+                    <span class="console-tool-btn__full">Sort • ${sortLabel}</span>
+                  </span>
                 </button>`
               : ''
           }
+
+          ${mixHandHtml}
 
           ${
             showUndoBtn
@@ -2159,7 +2908,9 @@ export function renderParlorTableChrome(
               <span class="console-tool-btn__full">${esc(trackerFullLabel)}</span>
             </button>
 
-            <button
+            ${
+              showHintBtn
+                ? `<button
               type="button"
               class="console-tool-btn console-tool-btn--top-rail ${activePopover === 'hint' ? 'is-active' : ''}"
               data-console-hint="1"
@@ -2176,7 +2927,9 @@ export function renderParlorTableChrome(
               </span>
               <span class="console-tool-btn__short console-tool-btn__rail-sr">Hint</span>
               <span class="console-tool-btn__full">Hint</span>
-            </button>
+            </button>`
+                : ''
+            }
 
             <button
               type="button"
@@ -2206,7 +2959,6 @@ export function renderParlorTableChrome(
                  ${ginPassUpcardHtml}
                  ${ginKnockHtml}
                  ${hookToggleHtml}
-                 ${mixHandHtml}
                  ${warShuffleHtml}
                  ${holdPassHtml}
                </div>`
@@ -2219,8 +2971,14 @@ export function renderParlorTableChrome(
           data-console-primary="1"
           data-testid="console-primary-cta"
           data-cta-variant="${primaryCta.variant ?? 'primary'}"
+          ${primaryIsGinKnock ? 'data-drop-knock="1"' : ''}
           ${primaryCta.enabled ? '' : 'disabled'}
           ${showPrimaryCta ? '' : 'hidden aria-hidden="true"'}
+          ${
+            showPrimaryCta && !primaryCta.enabled
+              ? 'style="font-family:var(--font-sans,system-ui,sans-serif);background:linear-gradient(180deg,rgba(42,30,20,0.92) 0%,rgba(22,15,10,0.96) 100%);border:1.5px solid rgba(232,196,118,0.7);border-radius:10px;color:#f6e7c6;box-shadow:inset 0 1px 0 rgba(255,240,200,0.22),0 4px 12px rgba(0,0,0,0.56);padding:0 12px;height:44px;min-height:44px;display:inline-flex;align-items:center;justify-content:center;letter-spacing:0.02em;font-weight:800;"'
+              : ''
+          }
         >
           <span class="console-primary-blade__short">${esc(primaryCta.compactLabel).replace(/(\(Hook ×2\)|Hook ×2)/g, '<span class="nowrap-phrase">$1</span>')}</span>
           <span class="console-primary-blade__full">${esc(primaryCta.label).replace(/(\(Hook ×2\)|Hook ×2)/g, '<span class="nowrap-phrase">$1</span>')}</span>
@@ -2230,7 +2988,7 @@ export function renderParlorTableChrome(
       ${quickReactToggleHtml}
       ${quickReactDrawerHtml}
 
-      <div class="sr-only" aria-label="Active 3D Card Table Controls">
+      <div class="sr-only" aria-label="Active 3D Card Table Controls" style="pointer-events:none;left:-9999px;top:-9999px;">
         ${visual.humanHand
           .map(
             (hc, ix) =>
@@ -2239,7 +2997,13 @@ export function renderParlorTableChrome(
           .join('')}
         ${
           visual.pond.isClickable
-            ? `<button type="button" data-testid="sr-pond">Draw from Pond / Stock (${visual.pond.count})</button>`
+            ? `<button type="button" data-testid="sr-pond">${
+              visual.gameId === 'classic_war'
+                ? activeWarStepInfo
+                  ? esc(activeWarStepInfo.srPondLabel)
+                  : `Flip War Card (${visual.pond.count})`
+                : `Draw from ${visual.gameId === 'go_fish' ? 'Pond' : 'Stock'} (${visual.pond.count})`
+              }</button>`
             : ''
         }
         ${
@@ -2272,7 +3036,11 @@ export function renderParlorTableChrome(
           .filter((cc) => cc.isClickable && cc.clickActionId)
           .map(
             (cc) =>
-              `<button type="button" data-testid="sr-center-${esc(cc.clickActionId!)}" data-center-action="${esc(cc.clickActionId!)}">Take Center Card ${esc(cc.card.id)}</button>`,
+              `<button type="button" data-testid="sr-center-${esc(cc.clickActionId!)}" data-center-action="${esc(cc.clickActionId!)}">${
+                visual.gameId === 'classic_war'
+                  ? `Flip War Card ${esc(cc.card.id)}`
+                  : `Take Center Card ${esc(cc.card.id)}`
+              }</button>`,
           )
           .join('')}
         ${visual.tableStacks
@@ -2293,7 +3061,7 @@ export function renderParlorTableChrome(
             : ''
         }
         ${showUndoBtn ? `<button type="button" data-testid="sr-undo">Undo</button>` : ''}
-        ${visual.canHint ? `<button type="button" data-testid="sr-hint">Hint</button>` : ''}
+        ${showHintBtn && visual.canHint ? `<button type="button" data-testid="sr-hint">Hint</button>` : ''}
       </div>
     </div>
   `;
@@ -2360,7 +3128,7 @@ export function renderParlorTableChrome(
   });
   uiRoot
     .querySelector('[data-testid="pin-folio"]')
-    ?.addEventListener('click', () => callbacks.onOpenFolio('games_setup'));
+    ?.addEventListener('click', () => callbacks.onOpenFolio('settings'));
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-rival-seat]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2387,31 +3155,91 @@ export function renderParlorTableChrome(
 
   const quickReactToggleBtn = uiRoot.querySelector<HTMLButtonElement>('[data-quick-react-toggle]');
   const quickReactBarEl = uiRoot.querySelector<HTMLElement>('[data-testid="quick-react-bar"]');
-  quickReactToggleBtn?.addEventListener('click', () => {
-    quickReactionDrawerOpen = !quickReactionDrawerOpen;
-    quickReactToggleBtn.setAttribute('aria-expanded', quickReactionDrawerOpen ? 'true' : 'false');
-    quickReactToggleBtn.classList.toggle('is-active', quickReactionDrawerOpen);
+  const closeQuickReactDrawer = () => {
+    quickReactionDrawerOpen = false;
+    quickReactionActiveCategory = null;
+    if (quickReactToggleBtn) {
+      quickReactToggleBtn.setAttribute('aria-expanded', 'false');
+      quickReactToggleBtn.classList.remove('is-active');
+    }
     if (quickReactBarEl) {
-      quickReactBarEl.hidden = !quickReactionDrawerOpen;
-      quickReactBarEl.style.display = quickReactionDrawerOpen ? 'flex' : 'none';
+      quickReactBarEl.hidden = true;
+      quickReactBarEl.style.display = 'none';
+      quickReactBarEl.dataset.chatTier = '1';
+      quickReactBarEl.classList.remove('quick-react-bar--tier2');
+      quickReactBarEl.classList.add('quick-react-bar--tier1');
+      quickReactBarEl.innerHTML = renderQuickReactDrawerInnerHtml(
+        visual.gameId,
+        null,
+        recommendedChatCat,
+        state.playerChatCategories,
+      );
+    }
+  };
+  const syncQuickReactDrawerTier = () => {
+    if (!quickReactBarEl) return;
+    const tier: '1' | '2' = quickReactionActiveCategory ? '2' : '1';
+    quickReactBarEl.dataset.chatTier = tier;
+    quickReactBarEl.classList.toggle('quick-react-bar--tier1', tier === '1');
+    quickReactBarEl.classList.toggle('quick-react-bar--tier2', tier === '2');
+    quickReactBarEl.innerHTML = renderQuickReactDrawerInnerHtml(
+      visual.gameId,
+      quickReactionActiveCategory,
+      recommendedChatCat,
+      state.playerChatCategories,
+    );
+    if (!quickReactBarEl.hidden) {
+      syncLiveCameraProjectionChrome(uiRoot, latestChromeStateByRoot.get(uiRoot) ?? state);
+    }
+  };
+  quickReactToggleBtn?.addEventListener('click', () => {
+    if (quickReactionDrawerOpen) {
+      closeQuickReactDrawer();
+      return;
+    }
+    quickReactionDrawerOpen = true;
+    quickReactionActiveCategory = null;
+    quickReactToggleBtn.setAttribute('aria-expanded', 'true');
+    quickReactToggleBtn.classList.add('is-active');
+    if (quickReactBarEl) {
+      quickReactBarEl.hidden = false;
+      quickReactBarEl.style.display = 'flex';
+      syncQuickReactDrawerTier();
     }
   });
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-quick-react]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const reactionId = btn.dataset.quickReact as HumanQuickReactionId | undefined;
-      quickReactionDrawerOpen = false;
-      if (quickReactToggleBtn) {
-        quickReactToggleBtn.setAttribute('aria-expanded', 'false');
-        quickReactToggleBtn.classList.remove('is-active');
+  quickReactBarEl?.addEventListener('click', (evt) => {
+    const target = evt.target as HTMLElement | null;
+    const backBtn = target?.closest<HTMLButtonElement>('[data-quick-react-back]');
+    if (backBtn) {
+      quickReactionActiveCategory = null;
+      syncQuickReactDrawerTier();
+      return;
+    }
+    const lineBtn = target?.closest<HTMLButtonElement>('[data-quick-react-line]');
+    if (lineBtn) {
+      const catId = (lineBtn.dataset.quickReactCat as PlayerChatCategoryId | undefined) ?? 'table_talk';
+      const phraseId = lineBtn.dataset.quickReactLine ?? '';
+      const activeCats = latestChromeStateByRoot.get(uiRoot)?.playerChatCategories ?? state.playerChatCategories;
+      const customMatch = activeCats
+        ?.find((c) => c.id === catId)
+        ?.phrases.find((p) => p.id === phraseId);
+      const resolved = customMatch ?? resolvePlayerChatPhrase(catId, phraseId, visual.gameId);
+      closeQuickReactDrawer();
+      if (callbacks.onSituationalChat) {
+        callbacks.onSituationalChat(catId, resolved.id, resolved.bubbleText);
+      } else {
+        callbacks.onQuickReaction?.(mapChatCategoryToLegacyReaction(catId));
       }
-      if (quickReactBarEl) {
-        quickReactBarEl.hidden = true;
-        quickReactBarEl.style.display = 'none';
+      return;
+    }
+    const catBtn = target?.closest<HTMLButtonElement>('[data-quick-react-cat]');
+    if (catBtn) {
+      const catId = catBtn.dataset.quickReactCat as PlayerChatCategoryId | undefined;
+      if (catId) {
+        quickReactionActiveCategory = catId;
+        syncQuickReactDrawerTier();
       }
-      if (reactionId) {
-        callbacks.onQuickReaction?.(reactionId);
-      }
-    });
+    }
   });
 
   uiRoot.querySelector('[data-console-sort]')?.addEventListener('click', callbacks.onCycleSort);
@@ -2456,9 +3284,15 @@ export function renderParlorTableChrome(
   uiRoot
     .querySelectorAll('[data-close-popover], [data-return-table]')
     .forEach((b) => b.addEventListener('click', callbacks.onClosePopover));
+  uiRoot.querySelectorAll('[data-popover-rematch]').forEach((b) =>
+    b.addEventListener('click', () => {
+      callbacks.onClosePopover();
+      callbacks.onRematch?.();
+    }),
+  );
   uiRoot.querySelector('[data-open-rules-folio]')?.addEventListener('click', () => {
     callbacks.onClosePopover();
-    callbacks.onOpenFolio('rules_daily');
+    callbacks.onOpenFolio('rules');
   });
 
   // Wire WCAG sr-only keyboard mirror
@@ -2562,52 +3396,69 @@ export function syncLiveCameraProjectionChrome(
   uiRoot: HTMLElement,
   state: ParlorTableChromeState,
 ): void {
+  latestChromeStateByRoot.set(uiRoot, state);
   const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
 
-  // 1. Keep Reset View / Camera Mode label live without full DOM teardown
+  // 1. Keep Reset View / Camera Mode label live without full DOM teardown (100% unified with Table-Cam!)
   const camBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="camera-view-btn"]');
   if (camBtn) {
     const hasResettableView = Boolean(
       state.hasCustomCameraOrbit || state.cameraFocusState?.manualFocusSeat,
     );
     const camMode = state.cameraMode ?? 'eye_level';
+    const camViewMode = resolveBroadcastCameraViewMode(
+      camMode,
+      state.cameraIntensity ?? 'balanced',
+      Boolean(state.tableCamActive),
+    );
     const camShortLabel = hasResettableView
       ? 'Reset View'
-      : camMode === 'eye_level'
-        ? '⌖ Table'
-        : camMode === 'seated'
-          ? '⌖ Close'
-          : '⌖ Overhead';
+      : camViewMode === 'overhead'
+        ? 'Overhead'
+        : camViewMode === 'classic_seated'
+          ? 'Classic'
+          : 'Broadcast';
     const camTinyLabel = hasResettableView
       ? 'Reset'
-      : camMode === 'eye_level'
-        ? 'View'
-        : camMode === 'seated'
-          ? 'Close'
-          : 'Top';
+      : camViewMode === 'overhead'
+        ? 'Top'
+        : camViewMode === 'classic_seated'
+          ? 'Classic'
+          : 'TV';
     camBtn.dataset.customOrbit = hasResettableView ? '1' : '0';
-    camBtn.setAttribute('aria-label', `Switch Camera View (${camShortLabel.replace(/^⌖\s*/, '')})`);
+    camBtn.dataset.cameraViewMode = camViewMode;
+    camBtn.setAttribute('aria-label', `Camera View (${camShortLabel})`);
     const fullLbl = camBtn.querySelector('.camera-view-btn__label--full');
     const tinyLbl = camBtn.querySelector('.camera-view-btn__label--compact');
     if (fullLbl) fullLbl.textContent = camShortLabel;
     if (tinyLbl) tinyLbl.textContent = camTinyLabel;
   }
 
-  // 1.5. Keep Quick-Reaction button & drawer clear of human-ledger-pill on Portrait phones vs Landscape/Desktop
-  const isPortraitQuickPos = vw > 0 && vw < 760 && vh >= 540;
-  const isCompactLandscapeQuickPos = vh > 0 && vh < 540;
-  const isDesktopScreen = vw >= 960 && vh >= 540;
+  // 1.5. Unified canonical viewport profile classification reflected on `body[data-viewport-profile]`
+  const vpProfile = classifyViewportProfile(vw, vh);
+  if (typeof document !== 'undefined' && vw > 0 && vh > 0) {
+    document.body.dataset.viewportProfile = vpProfile;
+  }
+  const isPortraitQuickPos = vpProfile === 'portrait' || vpProfile === 'portrait_narrow';
+  const isCompactLandscapeQuickPos = vpProfile === 'landscape_compact';
+  const isDesktopScreen = vpProfile === 'desktop' && vw >= 960 && vh >= 540;
+  const gameBugEl =
+    typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>('[data-testid="bc-game-bug"]')
+      : null;
   const isShowdown = Boolean(state.showdownActive);
   const hideHandForTableCam = Boolean(
-    state.tableCamActive ||
-      (!isShowdown &&
-        (state.cameraFocusState?.cameraMode as string | undefined) === 'table_cam'),
+    state.activeCameraPreset === 'macro_felt' ||
+      state.activeCameraPreset === 'showdown_overhead',
   );
+  // Playable Top (`topdown`) view MUST NOT set `is-table-cam-active` so Hearts suit, Sort & broken indicators stay visible!
+  const isPlayableTopdown = state.cameraMode === 'topdown';
   const isTableCam = Boolean(
-    hideHandForTableCam ||
-      (!isShowdown &&
-        (state.cameraMode === 'topdown' || state.cameraFocusState?.cameraMode === 'topdown')),
+    !isPlayableTopdown &&
+      (state.tableCamActive ||
+        (!isShowdown &&
+          (state.cameraFocusState?.cameraMode as string | undefined) === 'table_cam')),
   );
   const chromeRootEl = uiRoot.querySelector<HTMLElement>('.parlor-table-chrome');
   chromeRootEl?.classList.toggle('is-table-cam-active', isTableCam);
@@ -2623,161 +3474,302 @@ export function syncLiveCameraProjectionChrome(
   const minHandY =
     validHandRects.length > 0 ? Math.min(...validHandRects.map((r) => r.top)) : vh;
 
+  // 1.6. Hard Bottom-Edge Rail Lock for `.human-ledger-pill` (`You` pill):
+  // On Portrait, keep `You` permanently anchored on the bottom ledger strip
+  // — NEVER teleporting up below [Home] (`.is-top-docked`) when `Play A♦ ▸` or `Pass 0/3` appears!
+  // When primary CTA (`Pass 0/3` / `Play`) occupies the console row and pushes `Cards|Hint|Log` into x=90..222px,
+  // align cleanly with `@MobileUiDirector`'s `bottom: +30px` tuck (`app.css:1434-1437`) without crushing maxWidth!
+  const humanLedgerEl = uiRoot.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+  if (humanLedgerEl && vw > 0 && vh > 0) {
+    humanLedgerEl.classList.remove('is-top-docked');
+    humanLedgerEl.style.top = '';
+    humanLedgerEl.style.bottom = '';
+    humanLedgerEl.style.left = '';
+    humanLedgerEl.style.right = '';
+    humanLedgerEl.style.maxWidth = '';
+    if (isPortraitQuickPos && !hideHandForTableCam) {
+      // Pass O #2: Keep `.human-ledger-pill` permanently on its own slim row ABOVE the bottom action bar
+      // on Portrait phones (`<= 480px`) so `You • 3 pairs • 5c` & `You • 0 pts (+13) • 3 tricks` NEVER
+      // collide with `Sort`, `Mix`, `[Pairs]`, `[Cards Out]`, or primary CTAs!
+      humanLedgerEl.style.top = 'auto';
+      const ctaBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
+      const ctaVisible = Boolean(
+        ctaBtnEl && !ctaBtnEl.hidden && !ctaBtnEl.classList.contains('is-idle-hidden'),
+      );
+      const maxHandBottom =
+        validHandRects.length > 0
+          ? Math.max(...validHandRects.map((r) => r.bottom))
+          : 0;
+      const defaultLedgerBottomPx =
+        state.visual.gameId === 'old_maid' ? 38 : ctaVisible ? 30 : 36;
+      // When foreground cream hand cards reach low toward the 48px ledger strip (e.g. Old Maid / Hearts),
+      // tuck `You • N pairs • Mc` cleanly BELOW the cream card edges while staying strictly clear of bottom icons!
+      const handBottomClearPx =
+        maxHandBottom > 0 && vh - maxHandBottom < defaultLedgerBottomPx + 24
+          ? Math.max(28, Math.min(defaultLedgerBottomPx, Math.floor(vh - maxHandBottom - 26)))
+          : defaultLedgerBottomPx;
+      humanLedgerEl.style.setProperty(
+        'bottom',
+        `calc(max(4px, var(--safe-bottom, 0px)) + ${handBottomClearPx}px)`,
+        'important',
+      );
+      humanLedgerEl.style.left = 'max(8px, var(--safe-left, 0px))';
+      const tacticalEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical');
+      const tacRect = tacticalEl?.getBoundingClientRect();
+      let rightEdgeLimit = vw - 8;
+      if (tacRect && tacRect.width > 1 && tacRect.left > 120) {
+        rightEdgeLimit = Math.min(rightEdgeLimit, tacRect.left - 8);
+      }
+      const availRight = Math.floor(rightEdgeLimit - 8);
+      if (availRight >= 112) {
+        humanLedgerEl.style.maxWidth = `${availRight}px`;
+      }
+    } else if (isCompactLandscapeQuickPos && !hideHandForTableCam && !isShowdown) {
+      // Mobile Landscape 844x390 Left Wing: dock `You • 0 pts • 0t` cleanly right beside left-docked tools
+      // (`Sort • Suit` / `Mix Hand`, and any left-wing utility tray when present; right-wing tray has right > 48% vw so skipped!)
+      humanLedgerEl.style.top = 'auto';
+      humanLedgerEl.style.bottom = 'max(6px, var(--safe-bottom, 0px))';
+      const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
+      const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+      let leftToolRight = 0;
+      for (const toolEl of [sortBtnEl, mixBtnEl, utilTrayEl]) {
+        if (!toolEl || toolEl.hidden) continue;
+        const target =
+          toolEl.querySelector<HTMLElement>('.console-tool-btn__plate') ?? toolEl;
+        const tr = target.getBoundingClientRect();
+        if (tr.width > 1 && tr.bottom > vh - 64 && tr.right < vw * 0.45) {
+          leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
+        }
+      }
+      humanLedgerEl.style.left =
+        leftToolRight > 0 ? `${leftToolRight + 10}px` : 'max(10px, var(--safe-left, 0px))';
+      humanLedgerEl.style.maxWidth =
+        state.visual.gameId === 'classic_war' && leftToolRight === 0
+          ? `${Math.min(264, Math.round(vw * 0.32))}px`
+          : `${Math.min(200, Math.round(vw * 0.25))}px`;
+    } else if (isDesktopScreen && !hideHandForTableCam && !isShowdown) {
+      // Desktop (1280x800): position `You` strictly right of bottom-left `Sort`/`Mix Hand`/`[Cards|Hint|Log]` (0px overlap!)
+      const sortBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
+      const mixBtnEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-mix-hand"]');
+      const utilTrayEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+      let leftToolRight = 0;
+      for (const toolEl of [sortBtnEl, mixBtnEl, utilTrayEl]) {
+        if (!toolEl || toolEl.hidden) continue;
+        const tr = toolEl.getBoundingClientRect();
+        if (tr.width > 1 && tr.bottom > vh - 84 && tr.right < vw * 0.52) {
+          leftToolRight = Math.max(leftToolRight, Math.ceil(tr.right));
+        }
+      }
+      if (leftToolRight > 0) {
+        const curRect = humanLedgerEl.getBoundingClientRect();
+        if (curRect.bottom > vh - 96 && curRect.left < leftToolRight + 8) {
+          humanLedgerEl.style.left = `${leftToolRight + 12}px`;
+        }
+      }
+    }
+  }
+
   const isLeftHandedPortrait = isPortraitQuickPos && state.handedness === 'left';
   const qrToggle = uiRoot.querySelector<HTMLElement>('[data-testid="quick-react-toggle"]');
   if (qrToggle) {
     if (isPortraitQuickPos) {
-      qrToggle.style.top = 'calc(96px + var(--safe-top, 0px))';
+      qrToggle.style.top = 'calc(54px + var(--safe-top, 0px))';
       qrToggle.style.bottom = 'auto';
       qrToggle.style.left = isLeftHandedPortrait ? 'auto' : 'max(10px, var(--safe-left, 0px))';
       qrToggle.style.right = isLeftHandedPortrait ? 'max(10px, var(--safe-right, 0px))' : 'auto';
     } else if (isCompactLandscapeQuickPos) {
-      qrToggle.style.top = 'calc(max(6px, var(--safe-top, 0px)) + 50px)';
+      qrToggle.style.top = 'calc(max(6px, var(--safe-top, 0px)) + 48px)';
       qrToggle.style.bottom = 'auto';
       qrToggle.style.left = 'max(8px, var(--safe-left, 0px))';
       qrToggle.style.right = 'auto';
     } else {
-      qrToggle.style.top = 'auto';
-      qrToggle.style.bottom = 'calc(max(12px, var(--safe-bottom, 0px)) + 60px)';
-      qrToggle.style.left = 'max(8px, var(--safe-left, 0px))';
+      qrToggle.style.top = 'calc(max(8px, var(--safe-top, 0px)) + 52px)';
+      qrToggle.style.bottom = 'auto';
+      qrToggle.style.left = 'max(10px, var(--safe-left, 0px))';
       qrToggle.style.right = 'auto';
     }
   }
   const qrDrawer = uiRoot.querySelector<HTMLElement>('[data-testid="quick-react-bar"]');
   if (qrDrawer) {
     if (isPortraitQuickPos) {
-      qrDrawer.style.top = 'calc(144px + var(--safe-top, 0px))';
+      qrDrawer.style.top = 'calc(102px + var(--safe-top, 0px))';
       qrDrawer.style.bottom = 'auto';
       qrDrawer.style.left = isLeftHandedPortrait ? 'auto' : 'max(10px, var(--safe-left, 0px))';
       qrDrawer.style.right = isLeftHandedPortrait ? 'max(10px, var(--safe-right, 0px))' : 'auto';
     } else if (isCompactLandscapeQuickPos) {
-      qrDrawer.style.top = 'calc(max(6px, var(--safe-top, 0px)) + 98px)';
+      qrDrawer.style.top = 'calc(max(6px, var(--safe-top, 0px)) + 96px)';
       qrDrawer.style.bottom = 'auto';
       qrDrawer.style.left = 'max(8px, var(--safe-left, 0px))';
       qrDrawer.style.right = 'auto';
     } else {
-      qrDrawer.style.top = 'auto';
-      qrDrawer.style.bottom = 'calc(max(12px, var(--safe-bottom, 0px)) + 112px)';
-      qrDrawer.style.left = 'max(8px, var(--safe-left, 0px))';
+      qrDrawer.style.top = 'calc(max(8px, var(--safe-top, 0px)) + 100px)';
+      qrDrawer.style.bottom = 'auto';
+      qrDrawer.style.left = 'max(10px, var(--safe-left, 0px))';
       qrDrawer.style.right = 'auto';
     }
-  }
-
-  // 1.75. Position `.bc-game-bug` BEFORE seat medallions & edge cues so Step 2/3 ALWAYS see its final bounding rect
-  //       (eliminates Portrait `ACTIVE SUIT` kissing Cleo, Landscape `♥ SAFE` smashing prompt/A♥, and Desktop `♥ SAFE` covering A♥!)
-  const gameBugEl =
-    typeof document !== 'undefined'
-      ? document.querySelector<HTMLElement>('[data-testid="bc-game-bug"]')
-      : null;
-  if (gameBugEl && vw > 0 && vh > 0) {
-    gameBugEl.style.top = '';
-    gameBugEl.style.bottom = '';
-    gameBugEl.style.left = '';
-    gameBugEl.style.right = '';
-    gameBugEl.style.transform = '';
-    if (!isTableCam && !isShowdown) {
-      const gbRect = gameBugEl.getBoundingClientRect();
-      const hasValidGb = gbRect.width > 1 && gbRect.height > 1;
-      const hitsHand =
-        hasValidGb &&
-        validHandRects.length > 0 &&
-        validHandRects.some((hr) => rectsOverlap(gbRect, hr, 3));
-      const whisperElPre = uiRoot.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]');
-      const whisperRectPre = whisperElPre?.getBoundingClientRect();
-      const hitsPrompt =
-        hasValidGb &&
-        Boolean(
-          whisperRectPre &&
-            whisperRectPre.width > 1 &&
-            whisperRectPre.height > 1 &&
-            rectsOverlap(gbRect, whisperRectPre, 4),
-        );
-      if ((hitsHand || hitsPrompt) && isCompactLandscapeQuickPos) {
-        // Relocate cleanly below top-right [Table | Studio] buttons so Row 1 sky stays 100% open for West / North / East medallions AND 0px hits A♥ or prompt!
-        gameBugEl.style.top = '56px';
-        gameBugEl.style.right = '8px';
-        gameBugEl.style.left = 'auto';
-        gameBugEl.style.bottom = 'auto';
-        gameBugEl.style.transform = 'none';
-      } else if ((hitsHand || hitsPrompt) && isDesktopScreen) {
-        // Desktop 1280x800: tuck cleanly in bottom-right floor corridor when no CTA/tactical/left-handed tools occupy it, else upper-left sky beside You ledger!
-        const ctaEl = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
-        const tactEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical');
-        const toolsEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tools');
-        const isBottomRightOccupied = (el: HTMLElement | null): boolean => {
-          if (!el || el.hidden) return false;
-          const r = el.getBoundingClientRect();
-          return r.width > 1 && r.height > 1 && r.right >= vw * 0.55 && r.bottom >= vh - 96;
-        };
-        const hasBottomRightCtrl =
-          isBottomRightOccupied(ctaEl) ||
-          isBottomRightOccupied(tactEl) ||
-          isBottomRightOccupied(toolsEl);
-        if (!hasBottomRightCtrl) {
-          gameBugEl.style.bottom = '16px';
-          gameBugEl.style.right = '18px';
-          gameBugEl.style.left = 'auto';
-          gameBugEl.style.top = 'auto';
-          gameBugEl.style.transform = 'none';
-        } else {
-          const ledgerRect = uiRoot
-            .querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')
-            ?.getBoundingClientRect();
-          const skyLeft = Math.max(252, Math.ceil(ledgerRect ? ledgerRect.right + 12 : 252));
-          gameBugEl.style.top = '18px';
-          gameBugEl.style.left = `${skyLeft}px`;
-          gameBugEl.style.right = 'auto';
-          gameBugEl.style.bottom = 'auto';
-          gameBugEl.style.transform = 'none';
-        }
-      } else if (hitsHand && isPortraitQuickPos && !gameBugEl.classList.contains('has-tactical-chip')) {
-        const handOvArea = validHandRects.reduce((sum, hr) => {
-          const ox = Math.max(0, Math.min(gbRect.right, hr.right) - Math.max(gbRect.left, hr.left));
-          const oy = Math.max(0, Math.min(gbRect.bottom, hr.bottom) - Math.max(gbRect.top, hr.top));
-          return sum + ox * oy;
-        }, 0);
-        if (handOvArea > 120) {
-          // Relocate cleanly beneath top utility rail with >= 6px breathing gap below yellow count badge!
-          gameBugEl.style.top = 'calc(54px + var(--bc-safe-top, 0px))';
-          gameBugEl.style.left = '50%';
-          gameBugEl.style.right = 'auto';
-          gameBugEl.style.bottom = 'auto';
-          gameBugEl.style.transform = 'translateX(-50%)';
+    // Keep opened Quick Reactions drawer strictly clear of visible rival ears/faces AND Portrait [◎] Table-Cam!
+    if (!qrDrawer.hidden && vw > 0 && vh > 0) {
+      const qrRect = qrDrawer.getBoundingClientRect();
+      if (qrRect.width > 1 && qrRect.height > 1) {
+        const heads = (state.seatProjections ?? [])
+          .filter((p) => !p.isOffscreenLeft && !p.isOffscreenRight)
+          .map((p) => {
+            const s = p.safeHeadRect ?? p.headBounds;
+            return {
+              left: s.minX - 6,
+              top: s.minY - 26,
+              right: s.maxX + 6,
+              bottom: s.maxY + 6,
+            };
+          });
+        const tcBtnEl =
+          isPortraitQuickPos && typeof document !== 'undefined'
+            ? document.querySelector<HTMLElement>('[data-testid="bc-table-cam-btn"]')
+            : null;
+        const tcRawRect = tcBtnEl?.getBoundingClientRect();
+        const tcObs =
+          tcRawRect && tcRawRect.width > 1 && tcRawRect.height > 1
+            ? {
+                left: tcRawRect.left - 4,
+                top: tcRawRect.top - 4,
+                right: tcRawRect.right + 4,
+                bottom: tcRawRect.bottom + 4,
+              }
+            : null;
+        const hitsHead = heads.some((h) => rectsOverlap(qrRect, h, 0));
+        const hitsTableCam = Boolean(tcObs && rectsOverlap(qrRect, tcObs, 0));
+        if (hitsHead || hitsTableCam) {
+          let clearTop = 0;
+          if (hitsTableCam && tcObs) {
+            clearTop = Math.max(clearTop, Math.ceil(tcObs.bottom) + 8);
+          }
+          if (hitsHead && heads.length > 0) {
+            clearTop = Math.max(clearTop, Math.ceil(Math.max(...heads.map((h) => h.bottom))) + 8);
+          } else if (heads.length > 0 && clearTop > 0) {
+            // If dropping below [◎] would land on a rival's head/ears, clear the head too!
+            const droppedCand = {
+              left: qrRect.left,
+              top: clearTop,
+              right: qrRect.right,
+              bottom: clearTop + qrRect.height,
+            };
+            const hitHeadsAfterDrop = heads.filter((h) => rectsOverlap(droppedCand, h, 0));
+            if (hitHeadsAfterDrop.length > 0) {
+              clearTop = Math.max(
+                clearTop,
+                Math.ceil(Math.max(...hitHeadsAfterDrop.map((h) => h.bottom))) + 8,
+              );
+            }
+          }
+          const handCeilingQr =
+            validHandRects.length > 0 && minHandY < vh ? Math.floor(minHandY - 12) : vh - 72;
+          const safeTop = Math.max(
+            54,
+            Math.min(handCeilingQr - Math.ceil(qrRect.height), clearTop),
+          );
+          if (isPortraitQuickPos || safeTop > qrRect.top) {
+            qrDrawer.style.top = `${safeTop}px`;
+            qrDrawer.style.bottom = 'auto';
+          }
         }
       }
     }
   }
 
-  // 2. Sync .seat-medallion positions using live headBounds (0px overlap with heads, top pins, or other medallions; clamped to [12px, vw-12px])
-  const projections = state.seatProjections ?? [];
+  const liveCameraPreset = state.activeCameraPreset ?? null;
+  const liveCameraFocusSeat =
+    typeof document !== 'undefined' ? document.body?.dataset.cameraFocusSeat ?? null : null;
+  const isMacroFeltCam =
+    (liveCameraPreset === 'macro_felt' || liveCameraPreset === 'table_showcase_overhead') &&
+    !isTableCam &&
+    !isShowdown;
+  const isCloseUpReactionCam = liveCameraPreset === 'close_up_rival' && !isTableCam && !isShowdown;
+
+  // 2. Hard Face-Protection HUD Solver for .seat-medallion anchors:
+  //    Consumes Graphics' un-eroded `safeHeadRect` (or full `headBounds`) + optional `safeNameplateAnchor` + `heldFanRect`,
+  //    and HARD-REJECTS any placement overlapping ANY rival head/face, held card fan, foreground hand, top chrome, or other medallion!
+  //    During `macro_felt`, fade medallions cleanly away so low-angle card clashes & 3D War chips are 100% unobstructed;
+  //    during `close_up_rival` reaction cuts, dock the focused rival cleanly as a broadcast lower-third (NEVER on nose/face)!
+  const projections = (state.seatProjections ?? []) as SeatScreenProjectionExt[];
   const projByPlayerId = new Map(projections.map((p) => [p.playerId, p]));
   const projByCompass = new Map(projections.map((p) => [p.compass, p]));
 
-  if (vw > 0 && vh > 0 && projections.length > 0) {
-    const edgeMarginX = vw < 440 ? 4 : 10;
+  uiRoot.querySelectorAll<HTMLElement>('.seat-medallion-anchor').forEach((anchor) => {
+    anchor.classList.toggle('is-macro-hidden', isMacroFeltCam);
+    if (isMacroFeltCam) {
+      anchor.style.opacity = '0';
+      anchor.style.pointerEvents = 'none';
+    } else if (isCloseUpReactionCam) {
+      const comp = anchor.dataset.seatCompass ?? '';
+      const isFocusedSeat = Boolean(liveCameraFocusSeat && comp === liveCameraFocusSeat);
+      anchor.classList.toggle('is-reaction-lower-third', isFocusedSeat);
+      if (isFocusedSeat) {
+        anchor.style.opacity = '';
+        anchor.style.pointerEvents = '';
+        anchor.style.top = 'auto';
+        anchor.style.bottom = 'calc(28px + env(safe-area-inset-bottom, 0px))';
+        anchor.style.left = '50%';
+        anchor.style.right = 'auto';
+        anchor.style.transform = 'translateX(-50%)';
+      } else {
+        anchor.style.opacity = '0';
+        anchor.style.pointerEvents = 'none';
+      }
+    } else {
+      anchor.classList.remove('is-reaction-lower-third');
+      anchor.style.opacity = '';
+      anchor.style.pointerEvents = '';
+    }
+  });
+
+  if (vw > 0 && vh > 0 && projections.length > 0 && !isMacroFeltCam && !isCloseUpReactionCam) {
+    // Enforce strict >= 8px horizontal viewport clamping on ALL West/North/East active rival nameplates
+    // (`x ∈ [8px, vw - w - 8px]` — NEVER clipping `K ▸ Glimmer` off the left edge or right edge!).
+    const edgeMarginX = 8;
     const isShortLandscape = vh < 540 && vw > vh;
     const isPortraitView = vw < 760 && vh >= 540;
-    const minTop = isShortLandscape ? 4 : 4;
-    const maxMedallionBottom = isPortraitView
-      ? Math.floor(vh * 0.44)
-      : isShortLandscape
-        ? Math.min(92, Math.floor(vh * 0.24))
-        : Math.floor(vh * 0.54);
+    // Reserve Row 0 (y < 50) on Portrait phones strictly for the top bar ([Home] | [Pairs/Hint/Log] | [Angle | Gear])!
+    // On Compact Landscape (844x390), allow minTop=2 so centered top-rail nameplates clear tall mule/cat ears!
+    // On Desktop (>= 960x540), enforce >= 12px top margin so North nameplates (e.g. Gin 1280x800) never hug the top edge!
+    const minTop = isPortraitView ? 50 : isShortLandscape ? 2 : 12;
+    const handCeiling =
+      validHandRects.length > 0 && !hideHandForTableCam ? Math.floor(minHandY - 8) : vh - 48;
+    const maxMedallionBottom = Math.max(
+      minTop + 44,
+      Math.min(
+        handCeiling,
+        isPortraitView
+          ? Math.floor(vh * 0.62)
+          : isShortLandscape
+            ? Math.floor(vh * 0.68)
+            : Math.floor(vh * 0.62),
+      ),
+    );
     const topBarMaxY = isShortLandscape ? 46 : isPortraitView ? 88 : 56;
 
     type ScreenRect = { left: number; top: number; right: number; bottom: number };
     const topBarObstacles: ScreenRect[] = [];
     const uiObstacles: ScreenRect[] = [];
-    const pushDomObstacle = (sel: string, includeInTopBar = true, searchGlobal = false) => {
+    const pushDomObstacle = (
+      sel: string,
+      includeInTopBar = true,
+      searchGlobal = false,
+      extraPad = 0,
+    ) => {
       const el = searchGlobal
         ? document.querySelector<HTMLElement>(sel)
         : uiRoot.querySelector<HTMLElement>(sel);
       if (!el) return;
       const r = el.getBoundingClientRect();
       if (r.width > 1 && r.height > 1) {
-        const rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+        const rect = {
+          left: r.left - extraPad,
+          top: r.top - extraPad,
+          right: r.right + extraPad,
+          bottom: r.bottom + extraPad,
+        };
         uiObstacles.push(rect);
-        // Only treat genuine top-row controls as topBarObstacles (prevents mid-screen Table-Cam at y=171 or lower-row Show Bug at y=56 on 844x390 from poisoning topClearY/safeTopFloor!)
         if (includeInTopBar && r.top < topBarMaxY) {
           topBarObstacles.push(rect);
         }
@@ -2785,28 +3777,18 @@ export function syncLiveCameraProjectionChrome(
     };
     pushDomObstacle('[data-testid="pin-home"]', true);
     pushDomObstacle('[data-testid="quick-react-toggle"]', !isShortLandscape);
+    pushDomObstacle('[data-testid="parlor-utility-tray"]', true);
     pushDomObstacle('[data-testid="console-pairs-tracker"]', true);
     pushDomObstacle('[data-testid="console-hint"]', true);
     pushDomObstacle('[data-testid="console-log"]', true);
-    pushDomObstacle('[data-testid="camera-view-btn"]', true);
-    pushDomObstacle('[data-testid="pin-folio"]', true);
-    pushDomObstacle('[data-testid="human-ledger-pill"]', true);
+    pushDomObstacle('[data-testid="camera-view-btn"]', true, false, isShortLandscape ? 2 : 0);
+    pushDomObstacle('[data-testid="pin-folio"]', true, false, isShortLandscape ? 2 : 0);
+    pushDomObstacle('[data-testid="human-ledger-pill"]', !isShortLandscape);
     pushDomObstacle('[data-testid="parlor-thumb-console"]', false);
-    pushDomObstacle('[data-testid="bc-table-cam-tally"]', false, true);
-    pushDomObstacle('[data-testid="bc-table-cam-btn"]', false, true);
-    pushDomObstacle('[data-testid="bc-climax-chyron"]', !isShortLandscape, true);
-    pushDomObstacle('[data-testid="bc-game-bug"]', !isShortLandscape, true);
-    const activeChyronRect =
-      typeof document !== 'undefined'
-        ? document.querySelector<HTMLElement>('[data-testid="bc-climax-chyron"]')?.getBoundingClientRect()
-        : null;
-    const hasTopChyron = Boolean(
-      activeChyronRect && activeChyronRect.width > 1 && activeChyronRect.height > 1,
-    );
-    const portraitTableCamNorthMaxTop =
-      isTableCam && hasTopChyron
-        ? Math.min(116, Math.max(88, Math.ceil(activeChyronRect!.bottom) + 6))
-        : 76;
+    pushDomObstacle('[data-testid="bc-table-cam-tally"]', false, true, 6);
+    pushDomObstacle('[data-testid="bc-table-cam-btn"]', false, true, isShortLandscape ? 4 : 12);
+    pushDomObstacle('[data-testid="bc-climax-chyron"]', !isShortLandscape, true, 4);
+    pushDomObstacle('[data-testid="bc-game-bug"]', !isShortLandscape, true, 4);
     const chromeRootForObs = uiRoot.querySelector<HTMLElement>('.parlor-table-chrome');
     if (isShortLandscape && chromeRootForObs?.dataset.hasNorth !== '1') {
       pushDomObstacle('[data-testid="turn-whisper-pill"]', true);
@@ -2820,22 +3802,180 @@ export function syncLiveCameraProjectionChrome(
       uiObstacles.push(...topBarObstacles);
     }
 
-    const allHeadRects: Array<{ compass: SeatCompass; rect: ScreenRect }> = projections
-      .filter((p) => !p.isOffscreenLeft && !p.isOffscreenRight)
-      .map((p) => ({
-        compass: p.compass,
-        rect: {
-          left: p.headBounds.minX,
-          top: p.headBounds.minY,
-          right: p.headBounds.maxX,
-          bottom: p.headBounds.maxY,
-        },
-      }));
+    // Strict, un-eroded head protection rects (+4px breathing halo around full safeHeadRect / headBounds).
+    // In Overhead Table-Cam (`isTableCam`), rival characters are hidden above the felt so vanished-chair head boxes
+    // must NOT push rim medallions down into the middle of the playing felt!
+    const headProtectionPad = isShortLandscape ? 1 : 4;
+    const protectedHeadRects: Array<{ compass: SeatCompass; raw: ScreenRect; rect: ScreenRect }> =
+      isTableCam
+        ? []
+        : projections
+            .filter((p) => !p.isOffscreenLeft && !p.isOffscreenRight)
+            .map((p) => {
+              const src = p.safeHeadRect ?? p.headBounds;
+              const raw: ScreenRect = {
+                left: src.minX,
+                top: src.minY,
+                right: src.maxX,
+                bottom: src.maxY,
+              };
+              return {
+                compass: p.compass,
+                raw,
+                rect: {
+                  left: raw.left - headProtectionPad,
+                  top: raw.top - headProtectionPad,
+                  right: raw.right + headProtectionPad,
+                  bottom: raw.bottom + headProtectionPad,
+                },
+              };
+            });
+
+    // Protect Old Maid North face-up cleared table pairs so Gus's nameplate NEVER lands over cleared pairs!
+    const oldMaidNorthPairStacks: ScreenRect[] =
+      isPortraitView && !isTableCam && state.visual.gameId === 'old_maid'
+        ? (state.tableStackBounds ?? [])
+            .filter(
+              (tb) =>
+                Number.isFinite(tb.minX) &&
+                tb.maxX > tb.minX + 6 &&
+                tb.minY < vh * 0.56 &&
+                tb.maxY > vh * 0.28,
+            )
+            .map((tb) => ({
+              left: tb.minX - 6,
+              top: tb.minY - 6,
+              right: tb.maxX + 6,
+              bottom: tb.maxY + 6,
+            }))
+        : [];
+    const oldMaidNorthPairTop =
+      oldMaidNorthPairStacks.length > 0
+        ? Math.min(...oldMaidNorthPairStacks.map((r) => r.top))
+        : null;
+
+    // Measure Gin center Stock/Discard top edge on Portrait so Cleo's nameplate sits cleanly on the top table rail BELOW her paws/held fan
+    // while leaving an unobstructed open felt corridor directly below it for `"Tap a card to discard"`!
+    const ginPortraitCenterPileTop = (() => {
+      if (!isPortraitView || isTableCam || state.visual.gameId !== 'gin_rummy') return null;
+      let topY = Infinity;
+      for (const tb of state.tableStackBounds ?? []) {
+        if (Number.isFinite(tb.minY) && tb.maxY > tb.minY + 6 && tb.minY > vh * 0.34 && tb.minY < minHandY) {
+          topY = Math.min(topY, tb.minY);
+        }
+      }
+      const approxHalfH = Math.round(vh * 0.068);
+      for (const pt of state.projectedTargets ?? []) {
+        if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') continue;
+        if (!Number.isFinite(pt.y) || pt.y < vh * 0.34 || pt.y > minHandY) continue;
+        topY = Math.min(topY, pt.y - approxHalfH);
+      }
+      return Number.isFinite(topY) ? Math.round(topY) : null;
+    })();
+
+    // Protect rival held card fans (explicit Graphics projection OR synthesized chest/fan guard!) and foreground human hand cards
+    const rivalById = new Map(state.visual.rivals.map((r) => [r.playerId, r]));
+    const protectedFanRects: ScreenRect[] = [...oldMaidNorthPairStacks];
+    if (!isTableCam) {
+      for (const p of projections) {
+        if (p.isOffscreenLeft || p.isOffscreenRight) continue;
+        if (p.heldFanRect) {
+          protectedFanRects.push({
+            left: p.heldFanRect.minX - 2,
+            top: p.heldFanRect.minY - 2,
+            right: p.heldFanRect.maxX + 2,
+            bottom: p.heldFanRect.maxY + 2,
+          });
+          if (isDesktopScreen || isShortLandscape) {
+            // Also protect collar/upper-chest gap between head bottom & held card fan so Desktop Gin/Hearts
+            // nameplates NEVER drop onto a rival's collar!
+            const sh = p.safeHeadRect ?? p.headBounds;
+            if (p.heldFanRect.minY > sh.maxY + 4) {
+              protectedFanRects.push({
+                left: Math.min(sh.minX - 12, p.heldFanRect.minX - 2),
+                top: sh.maxY + 2,
+                right: Math.max(sh.maxX + 12, p.heldFanRect.maxX + 2),
+                bottom: p.heldFanRect.minY + 2,
+              });
+            }
+          }
+        } else if (state.visual.gameId !== 'classic_war') {
+          const rv = rivalById.get(p.playerId);
+          if (!rv || rv.handCount > 0) {
+            const sh = p.safeHeadRect ?? p.headBounds;
+            if (isShortLandscape || isDesktopScreen) {
+              // Landscape & Desktop: guard rival chest & held red card fan directly below head (0px card-fan overlap on Sunny/Hector!)
+              protectedFanRects.push({
+                left: sh.minX - 18,
+                top: sh.maxY + 4,
+                right: sh.maxX + 18,
+                bottom: sh.maxY + Math.round(vh * 0.28),
+              });
+            } else if (state.visual.gameId === 'old_maid' && p.compass === 'north') {
+              // Old Maid Portrait North: guard upper collar/fan while leaving clean corridor ABOVE face-up cleared table pairs!
+              const pairFloor =
+                oldMaidNorthPairTop !== null
+                  ? Math.max(sh.maxY + 10, oldMaidNorthPairTop - 32)
+                  : Math.round(vh * 0.375);
+              protectedFanRects.push({
+                left: sh.minX - 20,
+                top: sh.maxY + 4,
+                right: sh.maxX + 20,
+                bottom: Math.min(sh.maxY + Math.round(vh * 0.115), pairFloor),
+              });
+            } else if (state.visual.gameId === 'gin_rummy' && p.compass === 'north') {
+              // Gin Rummy Portrait North: guard Cleo's chest, paws & held 10-card red fan so nameplate anchors cleanly on the top table rail BELOW her paws!
+              const hasGenerousCenterGap =
+                ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54);
+              const ginFanGuardBottom = hasGenerousCenterGap
+                ? Math.min(sh.maxY + Math.round(vh * 0.175), Math.round(vh * 0.452))
+                : Math.min(
+                    sh.maxY + Math.round(vh * 0.145),
+                    Math.max(sh.maxY + 12, ginPortraitCenterPileTop - 78),
+                  );
+              protectedFanRects.push({
+                left: sh.minX - 24,
+                top: sh.maxY + 4,
+                right: sh.maxX + 24,
+                bottom: ginFanGuardBottom,
+              });
+            } else if (p.compass === 'west' || p.compass === 'east') {
+              // Portrait West/East: guard upper torso & held red card fan while keeping rail corridor below fan open!
+              protectedFanRects.push({
+                left: sh.minX - 20,
+                top: sh.maxY + 4,
+                right: sh.maxX + 20,
+                bottom: Math.min(sh.maxY + Math.round(vh * 0.14), Math.round(vh * 0.42)),
+              });
+            } else {
+              // Portrait: guard rival torso/collar & held fan while keeping stable table-rail corridor (~43% vh) open across camera pitch shifts!
+              protectedFanRects.push({
+                left: sh.minX - 22,
+                top: sh.maxY + 4,
+                right: sh.maxX + 22,
+                bottom: Math.min(sh.maxY + Math.round(vh * 0.155), Math.round(vh * 0.43)),
+              });
+            }
+          }
+        }
+      }
+    }
+    if (!hideHandForTableCam) {
+      for (const hr of validHandRects) {
+        protectedFanRects.push({
+          left: hr.left - 2,
+          top: hr.top - 2,
+          right: hr.right + 2,
+          bottom: hr.bottom + 2,
+        });
+      }
+    }
 
     interface MedallionItem {
       anchor: HTMLElement;
       compass: SeatCompass;
-      proj: SeatScreenProjection;
+      proj: SeatScreenProjectionExt;
+      headRect: ScreenRect;
       w: number;
       h: number;
       visualH: number;
@@ -2848,40 +3988,66 @@ export function syncLiveCameraProjectionChrome(
       const proj = (pid ? projByPlayerId.get(pid) : undefined) ?? projByCompass.get(compass);
       if (!proj) return;
 
+      const srcHead = proj.safeHeadRect ?? proj.headBounds;
       const isEdgeClippedPortraitTableCam =
         isPortraitView &&
-        isTableCam &&
+        (isTableCam || isPlayableTopdown) &&
         compass !== 'north' &&
         (proj.anchorX < 54 ||
           proj.anchorX > vw - 54 ||
-          proj.headBounds.minX < -12 ||
-          proj.headBounds.maxX > vw + 12);
+          srcHead.minX < -12 ||
+          srcHead.maxX > vw + 12);
       const isOffscreen =
         proj.isOffscreenLeft || proj.isOffscreenRight || isEdgeClippedPortraitTableCam;
       anchor.classList.toggle('is-offscreen', isOffscreen);
       if (isOffscreen) return;
 
-      anchor.style.maxWidth = 'none';
+      anchor.style.maxWidth = `${Math.max(120, vw - 16)}px`;
       anchor.style.alignItems = 'flex-start';
       const btn = anchor.querySelector<HTMLElement>('.seat-medallion');
-      const btnRect = btn?.getBoundingClientRect();
-      const w = Math.max(
-        60,
-        Math.ceil(btnRect && btnRect.width > 1 ? btnRect.width : btn?.offsetWidth || anchor.offsetWidth || 150),
-      );
-      const h = Math.max(
-        44,
-        Math.ceil(btnRect && btnRect.height > 1 ? btnRect.height : btn?.offsetHeight || anchor.offsetHeight || 44),
-      );
       const plateEl = btn?.querySelector<HTMLElement>('.seat-medallion__plate');
       const metaEl = btn?.querySelector<HTMLElement>('.seat-medallion__meta');
-      const measuredPlateH = plateEl
-        ? Math.ceil(plateEl.getBoundingClientRect().height)
+      const btnRect = btn?.getBoundingClientRect();
+      const plateRect = plateEl?.getBoundingClientRect();
+      const rawMeasuredW = Math.max(
+        btnRect && btnRect.width > 1 ? btnRect.width : 0,
+        plateRect && plateRect.width > 1 ? plateRect.width : 0,
+        btn?.offsetWidth || 0,
+        plateEl?.offsetWidth || 0,
+        anchor.offsetWidth || 0,
+      );
+      const w = Math.min(
+        Math.max(120, vw - 16),
+        Math.max(56, Math.ceil(rawMeasuredW > 1 ? rawMeasuredW : 132)),
+      );
+      const h = Math.max(
+        24,
+        Math.ceil(
+          btnRect && btnRect.height > 1
+            ? btnRect.height
+            : btn?.offsetHeight || anchor.offsetHeight || 40,
+        ),
+      );
+      const measuredPlateH = plateRect && plateRect.height > 1
+        ? Math.ceil(plateRect.height)
         : metaEl
-          ? Math.ceil(metaEl.getBoundingClientRect().height) + 6
-          : 28;
-      const visualH = Math.max(24, Math.min(h, measuredPlateH > 1 ? measuredPlateH : 28));
-      items.push({ anchor, compass, proj, w, h, visualH });
+          ? Math.ceil(metaEl.getBoundingClientRect().height) + 4
+          : 24;
+      const visualH = Math.max(20, Math.min(h, measuredPlateH > 1 ? measuredPlateH : 24));
+      items.push({
+        anchor,
+        compass,
+        proj,
+        headRect: {
+          left: srcHead.minX,
+          top: srcHead.minY,
+          right: srcHead.maxX,
+          bottom: srcHead.maxY,
+        },
+        w,
+        h,
+        visualH,
+      });
     });
 
     // Deterministic compass order: north first, then west, then east
@@ -2890,8 +4056,8 @@ export function syncLiveCameraProjectionChrome(
 
     const clampX = (x: number, w: number): number =>
       Math.max(edgeMarginX, Math.min(vw - edgeMarginX - w, Math.round(x)));
-    const clampY = (y: number, h: number): number =>
-      Math.max(minTop, Math.min(Math.max(minTop, maxMedallionBottom - h), Math.round(y)));
+    const clampY = (y: number, visualH: number): number =>
+      Math.max(minTop, Math.min(Math.max(minTop, maxMedallionBottom - visualH), Math.round(y)));
 
     const rectOverlapArea = (a: ScreenRect, b: ScreenRect, pad = 0): number => {
       const ox = Math.max(0, Math.min(a.right, b.right + pad) - Math.max(a.left, b.left - pad));
@@ -2899,687 +4065,760 @@ export function syncLiveCameraProjectionChrome(
       return ox * oy;
     };
 
-    const isCandidateValid = (
-      left: number,
-      top: number,
-      w: number,
-      h: number,
-      visualH: number,
+    const makeVisualRect = (left: number, top: number, w: number, visualH: number): ScreenRect => ({
+      left,
+      top,
+      right: left + w,
+      bottom: top + visualH,
+    });
+
+    const hasMultiVisibleRivalsWide =
+      (isShortLandscape || isDesktopScreen) && items.length >= 2 && !isTableCam;
+    const isWithinCompassLane = (
       compass: SeatCompass,
-      placedRects: ScreenRect[],
+      left: number,
+      w: number,
+      headRect?: ScreenRect,
     ): boolean => {
-      if (left < edgeMarginX || left + w > vw - edgeMarginX) return false;
-      if (top < minTop || top + h > maxMedallionBottom) return false;
-      // On Compact Landscape (844x390), lock ALL THREE seat medallions (North, West, East) strictly inside Row 1 upper sky (visual bottom <= 56px)
-      // AND strictly within their own compass horizontal lane (generous enough for 14-char human names + Hearts penalties without pushing West onto Home/You!)
-      if (isShortLandscape) {
-        if (top + visualH > 56) return false;
-        if (compass === 'west' && left + w > vw * 0.56) return false;
-        if (compass === 'north' && (left < vw * 0.26 || left + w > vw * 0.78)) return false;
-        if (compass === 'east' && left < vw * 0.46) return false;
-      }
-      // On Portrait (390x844), lock North medallion strictly in the upper crown band above forehead/ears:
-      // <= 76px during overhead Table-Cam/Showdown (or directly below active top chyron like Q♠ DANGER!), and <= 116px during seated play
-      if (isPortraitView && compass === 'north') {
-        const northMaxTop = isTableCam || isShowdown ? portraitTableCamNorthMaxTop : 116;
-        if (top > northMaxTop) return false;
-      }
-      const placedPad = vw < 520 ? 2 : 4;
-      const obstaclePad = vw < 520 ? 2 : 4;
-      const topAlignedMed = isShortLandscape || isPortraitView;
-      const vPadTop = topAlignedMed ? 0 : Math.max(0, Math.floor((h - visualH) * 0.5));
-      const cand: ScreenRect = { left, top, right: left + w, bottom: top + h };
-      const visualCand: ScreenRect = {
-        left,
-        top: top + vPadTop,
-        right: left + w,
-        bottom: top + vPadTop + visualH,
-      };
-      for (const pr of placedRects) {
-        if (rectsOverlap(cand, pr, placedPad)) return false;
-      }
-      // Check against top/UI obstacles using visual plate height on Portrait/Landscape where `.seat-medallion` hugs top edge (`align-items: flex-start`)
-      // while enforcing >= 6px vertical breathing gap below Show Bug / Climax Chyron so `ACTIVE SUIT` NEVER kisses `Cleo`!
-      for (const ob of uiObstacles) {
-        const obPad = isPortraitView ? (isTableCam && hasTopChyron ? 3 : 6) : obstaclePad;
-        if (rectsOverlap(topAlignedMed ? visualCand : cand, ob, obPad)) return false;
-      }
-      for (const hr of allHeadRects) {
-        // On short Mobile Landscape (844x390), allow a gentle top ear/crest-tip margin (strictly above eyes & beak!)
-        // so tall rivals like Hector (elephant crown y=6..42, eyes y>=54) stay proudly centered over their OWN crown in Row 1 sky!
-        if (isShortLandscape && hr.compass === compass) {
-          const earMargin = compass === 'north' ? 46 : 26;
-          const faceSafeRect: ScreenRect = {
-            left: hr.rect.left,
-            top: hr.rect.top + earMargin,
-            right: hr.rect.right,
-            bottom: hr.rect.bottom,
-          };
-          if (rectsOverlap(visualCand, faceSafeRect, 0)) return false;
-          continue;
+      if (isShortLandscape && !isTableCam && headRect) {
+        const trueHeadCenterX = (headRect.left + headRect.right) * 0.5;
+        const clampedHeadLeft = clampX(trueHeadCenterX - w * 0.5, w);
+        const clampedHeadCenterX = clampedHeadLeft + w * 0.5;
+        const plateCenterX = left + w * 0.5;
+        if (Math.abs(plateCenterX - clampedHeadCenterX) > 24) {
+          return false;
         }
-        // On Portrait (390x844), allow North medallion to sit cleanly in the upper crown/ear-tip band (above forehead/eyes)
-        // so tall-eared Hank & Cleo stay in the upper crown band (y <= 116px) and NEVER plunge onto their chin/mouth!
-        if (isPortraitView && compass === 'north' && hr.compass === 'north') {
-          if (isTableCam || isShowdown) continue;
-          const faceSafeRect: ScreenRect = {
-            left: hr.rect.left,
-            top: hr.rect.top + 68,
-            right: hr.rect.right,
-            bottom: hr.rect.bottom,
-          };
-          if (rectsOverlap(visualCand, faceSafeRect, 0)) return false;
-          continue;
-        }
-        const pad = hr.compass === compass ? 1 : 0;
-        if (rectsOverlap(visualCand, hr.rect, pad)) return false;
+      }
+      if (!hasMultiVisibleRivalsWide) return true;
+      const centerX = left + w * 0.5;
+      if (compass === 'west') {
+        return centerX <= vw * 0.44;
+      }
+      if (compass === 'east') {
+        return centerX >= vw * 0.56;
+      }
+      if (compass === 'north') {
+        return centerX >= vw * 0.34 && centerX <= vw * 0.66;
       }
       return true;
     };
 
-    const buildCandidates = (
-      item: MedallionItem,
+    const isTopdownNorth = (compass?: SeatCompass): boolean =>
+      !isTableCam && state.cameraMode === 'topdown' && compass === 'north';
+
+    const isCandidateValid = (
+      left: number,
+      top: number,
+      w: number,
+      visualH: number,
       placedRects: ScreenRect[],
-      preferHighNorth = false,
-    ): Array<{ left: number; top: number }> => {
-      const { compass, proj, w, h, visualH } = item;
-      const topAlignedMed = isShortLandscape || isPortraitView;
-      const vPad = topAlignedMed ? 0 : Math.max(0, Math.floor((h - visualH) * 0.5));
-      const hb = proj.headBounds;
+      compass?: SeatCompass,
+      allowLandscapeEarTipGrace = false,
+      headRect?: ScreenRect,
+    ): boolean => {
+      if (left < edgeMarginX || left + w > vw - edgeMarginX) return false;
+      if (isTopdownNorth(compass)) {
+        if (top < 48 || top > 76) return false;
+      } else if (top < minTop || top + visualH > maxMedallionBottom) {
+        return false;
+      }
+      if (compass && !isWithinCompassLane(compass, left, w, headRect)) return false;
+      const visualCand = makeVisualRect(left, top, w, visualH);
+      const placedPad = vw < 520 ? 4 : 6;
+      const obstaclePad = vw < 520 ? 3 : 4;
+
+      // HARD REJECT: ZERO overlap with ANY un-eroded rival head / crest / ears / beak!
+      // (On ultra-short 390px Landscape, allow <= 8px outer ear-tip grace ONLY for own top-edge plate at top<=4
+      // so tall ears NEVER teleport North onto the curtain or swap West & East across the room!)
+      for (const hr of protectedHeadRects) {
+        if (allowLandscapeEarTipGrace && isShortLandscape && compass === hr.compass && top <= 4) {
+          const graceHeadRect = { ...hr.rect, top: hr.rect.top + 8 };
+          if (rectsOverlap(visualCand, graceHeadRect, 0)) return false;
+        } else if (rectsOverlap(visualCand, hr.rect, 0)) {
+          return false;
+        }
+      }
+      // HARD REJECT: ZERO overlap with ANY rival held card fan or player foreground hand!
+      for (const fr of protectedFanRects) {
+        if (rectsOverlap(visualCand, fr, 0)) return false;
+      }
+      // HARD REJECT: ZERO overlap with already-placed medallions!
+      for (const pr of placedRects) {
+        if (rectsOverlap(visualCand, pr, placedPad)) return false;
+      }
+      // HARD REJECT: ZERO overlap with top chrome, buttons, or broadcast pills!
+      for (const ob of uiObstacles) {
+        if (rectsOverlap(visualCand, ob, obstaclePad)) return false;
+      }
+      return true;
+    };
+
+    const leftObsRight = topBarObstacles
+      .filter((o) => o.right < vw * 0.44)
+      .reduce((mx, o) => Math.max(mx, Math.ceil(o.right) + 6), edgeMarginX);
+    const rightObsLeft = topBarObstacles
+      .filter((o) => o.left > vw * 0.62)
+      .reduce(
+        (mn, o) => Math.min(mn, Math.floor(o.left) - (isShortLandscape ? 4 : 6)),
+        vw - edgeMarginX,
+      );
+    const topClearY = topBarObstacles.reduce(
+      (mx, o) => Math.max(mx, Math.ceil(o.bottom) + 6),
+      isShortLandscape ? 46 : 52,
+    );
+
+    const buildCandidates = (item: MedallionItem): Array<{ left: number; top: number }> => {
+      const { compass, proj, headRect, w, visualH } = item;
       const out: Array<{ left: number; top: number }> = [];
       const seen = new Set<string>();
       const push = (lx: number, ty: number) => {
         const l = clampX(lx, w);
-        const clampedT =
-          isPortraitView && compass === 'north'
-            ? Math.max(minTop, Math.min(isTableCam || isShowdown ? portraitTableCamNorthMaxTop : 116, Math.round(ty)))
-            : isShortLandscape
-              ? Math.max(minTop, Math.min(Math.max(minTop, 56 - visualH), Math.round(ty)))
-              : clampY(ty, h);
-        const key = `${l},${clampedT}`;
+        const t = clampY(ty, visualH);
+        const key = `${l},${t}`;
         if (!seen.has(key)) {
           seen.add(key);
-          out.push({ left: l, top: clampedT });
+          out.push({ left: l, top: t });
         }
       };
 
-      const topClearY = topBarObstacles.reduce(
-        (mx, o) => Math.max(mx, Math.ceil(o.bottom) + 6),
-        isShortLandscape ? 38 : 50,
-      );
-      const getLocalTopClearY = (lx: number): number => {
-        const clampedL = clampX(lx, w);
-        return topBarObstacles.reduce((mx, o) => {
-          // Ignore lower-band buttons like Quick-React (top >= 90) when computing upper-crown clearance for centered North!
-          if (isPortraitView && compass === 'north' && o.top >= 90) return mx;
-          const horizOverlap = clampedL < o.right + 4 && clampedL + w > o.left - 4;
-          // Give 6px extra breathing room below the top utility cluster & yellow count badge (`o.top < 50`) on Portrait!
-          const topGap = isPortraitView
-            ? o.top < 50
-              ? 12
-              : isTableCam && hasTopChyron
-                ? 4
-                : 6
-            : vw < 520
-              ? 4
-              : 5;
-          return horizOverlap ? Math.max(mx, Math.ceil(o.bottom) + topGap) : mx;
-        }, isShortLandscape ? 4 : 8);
-      };
-      const leftObsRight = topBarObstacles
-        .filter((o) => o.right < vw * 0.44)
-        .reduce((mx, o) => Math.max(mx, Math.ceil(o.right) + 6), edgeMarginX);
-      const rightObsLeft = topBarObstacles
-        .filter((o) => o.left > vw * 0.62)
-        .reduce((mn, o) => Math.min(mn, Math.floor(o.left) - 6), vw - edgeMarginX);
-      const canUseTopPocket = (lx: number): boolean =>
-        lx >= leftObsRight && lx + w <= rightObsLeft;
+      const cx = proj.anchorX - w * 0.5;
+      const headCenterX = (headRect.left + headRect.right) * 0.5 - w * 0.5;
+      const aboveHeadY = headRect.top - headProtectionPad - 2 - visualH;
+      const belowHeadY = headRect.bottom + headProtectionPad + 4;
+      const outerLeftX = headRect.left - headProtectionPad - 4 - w;
+      const outerRightX = headRect.right + headProtectionPad + 4;
 
-      if (compass === 'north') {
-        const cx = proj.anchorX - w * 0.5;
-        const centerVw = (vw - w) * 0.5;
-        const topPocketY = isShortLandscape ? 4 : 8;
-        const isNarrowPortraitNorth = isPortraitView;
-
-        if (isNarrowPortraitNorth) {
-          // Overhead Table-Cam / Showdown on Portrait: tuck strictly at the very top rim (<= 76px, or cleanly beneath active top chyron!)
-          if (isTableCam || isShowdown) {
-            const rimY = Math.min(
-              portraitTableCamNorthMaxTop,
-              Math.max(54, getLocalTopClearY(centerVw)),
-            );
-            push(centerVw, rimY);
-            push(cx, rimY);
-            push(centerVw, 54);
-            push(centerVw, 58);
-            push(centerVw, 68);
-            return out;
+      // Overhead Table-Cam (`[◎]`): rivals' chairs vanish in top-down view — anchor North cleanly
+      // centered in the top editorial strip (NEVER hovering over an empty chair!) and West/East along the table rim.
+      if (isTableCam) {
+        if (compass === 'north') {
+          const centeredX = (vw - w) * 0.5;
+          const rimTopY = isPortraitView
+            ? Math.max(minTop, Math.round(vh * 0.062))
+            : Math.max(minTop + 2, Math.round(vh * 0.085));
+          push(centeredX, minTop);
+          push(centeredX, rimTopY);
+          push(centeredX, Math.max(minTop + 34, Math.round(vh * 0.22)));
+          push(centeredX, Math.max(minTop + 2, Math.round(vh * 0.165)));
+        } else if (compass === 'west') {
+          const rimY = isDesktopScreen
+            ? Math.max(minTop + 4, Math.round(vh * 0.14))
+            : Math.round(vh * 0.44 - visualH * 0.5);
+          push(edgeMarginX, rimY);
+          push(edgeMarginX, rimY - 26);
+          push(edgeMarginX, rimY + 26);
+        } else if (compass === 'east') {
+          const rimY = isDesktopScreen
+            ? Math.max(minTop + 4, Math.round(vh * 0.14))
+            : Math.round(vh * 0.44 - visualH * 0.5);
+          const rightEdge = vw - edgeMarginX - w;
+          if (isDesktopScreen) {
+            // Keep East overhead nameplate strictly clear of [◎] Table-Cam (right: 20px, y: 86..138) & ● LOCKED tally
+            // so Glimmer stays cleanly above head/wall instead of falling onto Glimmer's chest!
+            const clearOfCamX = Math.min(rightEdge - 88, rightObsLeft - w - 8);
+            push(clearOfCamX, rimY);
+            push(clearOfCamX, Math.max(minTop + 4, rimY - 20));
+            push(clearOfCamX, rimY + 24);
+            push(rightEdge, Math.max(minTop + 4, Math.round(vh * 0.22)));
+            push(rightEdge, rimY);
+          } else {
+            push(rightEdge, rimY);
+            push(rightEdge, rimY - 26);
+            push(rightEdge, rimY + 26);
           }
-          // Seated Portrait play: lock strictly in the upper crown band (y <= 116px) with >= 12px gap below top utility badge & >= 6px below Show Bug / Chyron!
-          const localCenterClear = Math.min(116, Math.max(60, getLocalTopClearY(centerVw)));
-          const localAnchorClear = Math.min(116, Math.max(60, getLocalTopClearY(cx)));
-          const crownAboveHead = Math.max(localAnchorClear, Math.min(116, hb.minY - 6 - visualH - vPad));
-          push(centerVw, localCenterClear);
-          push(cx, localAnchorClear);
-          push(cx, crownAboveHead);
-          push(centerVw, Math.min(116, localCenterClear + 4));
-          for (let ty = localCenterClear; ty <= 116; ty += 8) {
-            push(centerVw, ty);
-            push(cx, ty);
-          }
-          return out;
-        }
-
-        if (isShortLandscape) {
-          // Compact Landscape (844x390): lock North strictly in the center sky lane (NEVER stealing West's left flank or East's right flank!)
-          const minCenterX = Math.max(leftObsRight, Math.floor(vw * 0.30));
-          const maxCenterX = Math.min(rightObsLeft - w, Math.ceil(vw * 0.72 - w));
-          for (const ty of [6, 10, 4, 14, 18, 24]) {
-            for (const lx of [cx, centerVw, cx - 18, cx + 18, cx - 36, cx + 36, cx - 54, cx + 54]) {
-              if (lx >= minCenterX && lx <= maxCenterX && canUseTopPocket(lx)) push(lx, ty);
-            }
-            for (let lx = minCenterX; lx <= maxCenterX; lx += 14) {
-              push(lx, ty);
-            }
-          }
-          return out;
-        }
-
-        if (preferHighNorth) {
-          if (canUseTopPocket(cx)) push(cx, topPocketY);
-          if (canUseTopPocket(centerVw)) push(centerVw, topPocketY);
-          push(cx, topClearY);
-          push(centerVw, topClearY);
-        }
-        // 1b. Centered over North head (8-14px above crown; strictly preferred BEFORE any flank shove!)
-        push(cx, Math.max(canUseTopPocket(cx) ? topPocketY : topClearY, hb.minY - 14 - h));
-        push(cx, Math.max(canUseTopPocket(cx) ? topPocketY : topClearY, hb.minY - 8 - h));
-        // 2. Centered in open top lane on short viewports (844x390)
-        if (canUseTopPocket(cx)) push(cx, topPocketY);
-        if (canUseTopPocket(centerVw)) push(centerVw, topPocketY);
-        push(cx, topClearY);
-        push(centerVw, topClearY);
-        // 3. Flank North head only as fallback if top-center is genuinely blocked
-        if (canUseTopPocket(hb.maxX + 10)) push(hb.maxX + 10, topPocketY);
-        push(hb.maxX + 10, topClearY);
-        if (canUseTopPocket(hb.minX - 10 - w)) push(hb.minX - 10 - w, topPocketY);
-        push(hb.minX - 10 - w, topClearY);
-        // 4. Open top pocket scan between left & right top-bar obstacles
-        if (leftObsRight + w <= rightObsLeft) {
-          push(leftObsRight, 8);
-          push(rightObsLeft - w, 8);
-        }
-        push(leftObsRight, topClearY);
-        push(rightObsLeft - w, topClearY);
-        for (const ty of [8, 24, topClearY, topClearY + 26, topClearY + 52]) {
-          for (let lx = leftObsRight; lx <= rightObsLeft - w; lx += 32) {
-            if (ty >= topClearY || canUseTopPocket(lx)) push(lx, ty);
-          }
-        }
-        for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 24) {
-          push(cx, ty);
-          push(centerVw, ty);
-          push(edgeMarginX, ty);
-          push(vw - edgeMarginX - w, ty);
-        }
-      } else if (compass === 'west') {
-        // Strictly outer-left or above West head (NEVER inward hb.maxX + 10 or over card fans!)
-        const isNarrowPortrait = vw < 640;
-        const cx = proj.anchorX - w * 0.5;
-        const westXs = isNarrowPortrait ? [edgeMarginX, cx, hb.minX] : [cx, edgeMarginX, hb.minX];
-        if (leftObsRight + w <= vw * 0.48) westXs.push(leftObsRight);
-        const outerLeftX = hb.minX - 10 - w;
-
-        const pushAboveWest = () => {
-          if (isShortLandscape) {
-            // Lock West medallion into upper-left sky flank (top 4..24px, visual bottom <= 56px, strictly clear of pin-home & rival head!)
-            for (const ty of [4, 8, 12, 18, 26]) {
-              for (const lx of [leftObsRight, cx, hb.minX, leftObsRight + 14, leftObsRight + 28]) {
-                push(lx, ty);
-              }
-              const maxSkyX = Math.max(leftObsRight, Math.floor(vw * 0.44 - w));
-              for (let lx = leftObsRight; lx <= maxSkyX; lx += 16) {
-                push(lx, ty);
-              }
-            }
-          }
-          // Prioritize tight proximity directly above West rival's OWN head FIRST (using local top clearance + visual text height so West never drops onto hands/table!)
-          for (const gapY of [10, 6, 16, 24]) {
-            for (const lx of westXs) {
-              const minAllowedY = getLocalTopClearY(lx);
-              push(lx, Math.max(minAllowedY, hb.minY - gapY - visualH - vPad));
-            }
-          }
-          for (const lx of westXs) {
-            const minAllowedY = getLocalTopClearY(lx);
-            push(lx, minAllowedY);
-            if (canUseTopPocket(lx)) push(lx, 8);
-            for (const pr of placedRects) {
-              if (pr.top - 3 - h >= minAllowedY) push(lx, pr.top - 3 - h);
-              push(lx, Math.max(minAllowedY, pr.bottom + 4));
-            }
-          }
-        };
-        const pushOuterLeftCheek = () => {
-          if (outerLeftX >= edgeMarginX) {
-            push(outerLeftX, Math.max(topClearY, proj.anchorY - h * 0.5));
-            push(outerLeftX, Math.max(topClearY, hb.minY - 12 - h));
-            push(outerLeftX, topClearY);
-            for (const pr of placedRects) {
-              push(outerLeftX, Math.max(topClearY, pr.bottom + 5));
-              if (pr.top - 5 - h >= topClearY) push(outerLeftX, pr.top - 5 - h);
-            }
-          }
-        };
-
-        if (isNarrowPortrait) {
-          pushAboveWest();
-          pushOuterLeftCheek();
-          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 24) {
-            push(edgeMarginX, ty);
-            push(cx, ty);
-          }
-        } else {
-          // Prioritize clean symmetric placement directly ABOVE West rival's head FIRST (matches Sunny & Cleo on 844x390 Landscape!)
-          pushAboveWest();
-          pushOuterLeftCheek();
-          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 36) {
-            push(edgeMarginX, ty);
-            if (leftObsRight + w <= vw * 0.48) push(leftObsRight, ty);
-          }
-          push(edgeMarginX, Math.max(topClearY, hb.maxY + 8));
-        }
-      } else {
-        // east: strictly outer-right or above East head (NEVER inward hb.minX - 10 - w or over card fans!)
-        const isNarrowPortrait = vw < 640;
-        const cx = proj.anchorX - w * 0.5;
-        const rightFlushX = vw - edgeMarginX - w;
-        const eastXs = isNarrowPortrait
-          ? [rightFlushX, cx, hb.maxX - w]
-          : [cx, rightFlushX, hb.maxX - w];
-        if (rightObsLeft - w >= vw * 0.52) eastXs.push(rightObsLeft - w);
-        const outerRightX = hb.maxX + 10;
-
-        const pushAboveEast = () => {
-          if (isShortLandscape) {
-            // Lock East medallion into upper-right sky flank (top 4..24px, visual bottom <= 56px, strictly clear of View/Studio & rival head!)
-            for (const ty of [4, 8, 12, 18, 26]) {
-              for (const lx of [rightObsLeft - w, cx, hb.maxX - w, rightObsLeft - w - 14, rightObsLeft - w - 28]) {
-                push(lx, ty);
-              }
-              const minSkyX = Math.min(rightObsLeft - w, Math.ceil(vw * 0.56));
-              for (let lx = rightObsLeft - w; lx >= minSkyX; lx -= 16) {
-                push(lx, ty);
-              }
-            }
-          }
-          // Prioritize tight proximity directly above East rival's OWN head FIRST (using local top clearance + visual text height so East never drops onto hands/table!)
-          for (const gapY of [10, 6, 16, 24]) {
-            for (const lx of eastXs) {
-              const minAllowedY = getLocalTopClearY(lx);
-              push(lx, Math.max(minAllowedY, hb.minY - gapY - visualH - vPad));
-            }
-          }
-          for (const lx of eastXs) {
-            const minAllowedY = getLocalTopClearY(lx);
-            push(lx, minAllowedY);
-            if (canUseTopPocket(lx)) push(lx, 8);
-            for (const pr of placedRects) {
-              if (pr.top - 3 - h >= minAllowedY) push(lx, pr.top - 3 - h);
-              push(lx, Math.max(minAllowedY, pr.bottom + 4));
-            }
-          }
-        };
-        const pushOuterRightCheek = () => {
-          if (outerRightX + w <= vw - edgeMarginX) {
-            push(outerRightX, Math.max(topClearY, proj.anchorY - h * 0.5));
-            push(outerRightX, Math.max(topClearY, hb.minY - 12 - h));
-            push(outerRightX, topClearY);
-            for (const pr of placedRects) {
-              push(outerRightX, Math.max(topClearY, pr.bottom + 5));
-              if (pr.top - 5 - h >= topClearY) push(outerRightX, pr.top - 5 - h);
-            }
-          }
-        };
-
-        if (isNarrowPortrait) {
-          pushAboveEast();
-          pushOuterRightCheek();
-          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 24) {
-            push(rightFlushX, ty);
-            push(cx, ty);
-          }
-        } else {
-          // Prioritize clean symmetric placement directly ABOVE East rival's head FIRST
-          pushAboveEast();
-          pushOuterRightCheek();
-          for (let ty = topClearY; ty <= maxMedallionBottom - h; ty += 36) {
-            push(rightFlushX, ty);
-            if (rightObsLeft - w >= vw * 0.52) push(rightObsLeft - w, ty);
-          }
-          push(rightFlushX, Math.max(topClearY, hb.maxY + 8));
         }
       }
+
+      // Playable Overhead (`cameraMode === 'topdown'`): clamp North strictly into the upper rim (`y = 48..76px`)
+      // so `◆ Gus • 26 cards` / `◆ Cleo` NEVER drops onto the playing felt over War stacks or Go Fish Pond!
+      if (isTopdownNorth(compass)) {
+        const pushRim = (lx: number, ty: number) => {
+          const l = clampX(lx, w);
+          const t = Math.max(48, Math.min(76, Math.round(ty)));
+          const key = `${l},${t}`;
+          if (!seen.has(key)) {
+            seen.add(key);
+            out.push({ left: l, top: t });
+          }
+        };
+        const centeredX = (vw - w) * 0.5;
+        const rimYs = [50, 52, 56, 60, 64, 68, 72, 76, 48];
+        const rimXs = [
+          centeredX,
+          headCenterX,
+          Math.max(leftObsRight, centeredX - 24),
+          Math.min(rightObsLeft - w, centeredX + 24),
+          leftObsRight,
+          rightObsLeft - w,
+        ];
+        for (const ty of rimYs) {
+          for (const lx of rimXs) {
+            pushRim(lx, ty);
+          }
+        }
+        return out;
+      }
+
+      // Priority 1: North rival — on Portrait across ALL games & ALL 10 rivals (Hearts Cleo, Gin Gus, Old Maid, Go Fish, Classic War, Crazy Eights),
+      // pin cleanly 6-10px strictly ABOVE the rival's head/ears (`y = Math.max(minTop + 2, headRect.top - visualH - 6)`)
+      // whenever headroom exists above `minTop` (`headRect.top >= minTop + visualH + 4`) —
+      // curing BOTH Gin/Hearts held-fan overlaps AND mid-turn cliff teleports between sky and rail!
+      const rivalForCompass = rivalById.get(proj.playerId);
+      const isOldMaidPickDonor = Boolean(
+        state.visual.gameId === 'old_maid' &&
+          rivalForCompass?.allowBlindSlotPick &&
+          rivalForCompass.handCount > 0,
+      );
+      const portraitSkyFloorY = minTop + 2;
+      // Require generous sky headroom (`>= minTop + visualH + 22`, ~98px) before pinning above head
+      // so tight zoomed Pullman/Hearts frames (`headRect.top` breathing 52px <-> 84px) stay rock-steady
+      // below the fan with <=16px delta instead of cliff-teleporting 300px mid-turn, while Hero framing
+      // (`headRect.top >= 98px`) pins snugly 6-14px above Cleo / Gus / Jinx's head!
+      const preferPortraitNorthSky =
+        compass === 'north' &&
+        isPortraitView &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        headRect.top >= minTop + visualH + 22;
+      const lockPortraitNorthRail =
+        compass === 'north' &&
+        isPortraitView &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        !preferPortraitNorthSky;
+      // Portrait West/East in 3P Go Fish: ALWAYS float `◆ ASK ▸ Glimmer/Hank` cleanly ABOVE the rival's
+      // head/feathers/ears (`y <= headRect.top - visualH - 6`, >= minTop) — NEVER across their shoulder/chest/fan!
+      const isGoFishZoomedSideTarget =
+        (compass === 'west' || compass === 'east') &&
+        isPortraitView &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        state.visual.gameId === 'go_fish' &&
+        headRect.top >= minTop + visualH + 6;
+      const lockPortraitSideRail =
+        (compass === 'west' || compass === 'east') &&
+        isPortraitView &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        !isGoFishZoomedSideTarget;
+      const sideFanFloorY = proj.heldFanRect
+        ? Math.ceil(proj.heldFanRect.maxY) + 6
+        : Math.round(vh * (state.visual.gameId === 'go_fish' ? 0.42 : 0.40));
+      const lockedSideRailY = Math.max(
+        belowHeadY,
+        Math.min(
+          maxMedallionBottom - visualH,
+          Math.max(Math.round(vh * (state.visual.gameId === 'go_fish' ? 0.418 : 0.40)), sideFanFloorY),
+        ),
+      );
+      const lockedNorthRailY = (() => {
+        if (state.visual.gameId === 'old_maid') {
+          const oldMaidTarget =
+            oldMaidNorthPairTop !== null
+              ? Math.min(Math.round(vh * 0.385), oldMaidNorthPairTop - visualH - 6)
+              : Math.round(vh * 0.38);
+          return Math.max(belowHeadY, Math.min(maxMedallionBottom - visualH, oldMaidTarget));
+        }
+        if (state.visual.gameId === 'gin_rummy') {
+          const hasGenerousCenterGap =
+            ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54);
+          const ginRailTarget = proj.heldFanRect
+            ? Math.ceil(proj.heldFanRect.maxY) + 4
+            : hasGenerousCenterGap
+              ? Math.round(vh * 0.456)
+              : Math.min(Math.round(vh * 0.425), ginPortraitCenterPileTop - visualH - 52);
+          return Math.max(
+            belowHeadY,
+            Math.min(maxMedallionBottom - visualH, Math.min(Math.round(vh * 0.47), ginRailTarget)),
+          );
+        }
+        const baseRailY = vh >= 720 ? Math.round(vh * 0.425) : Math.round(vh * 0.40);
+        const ownFanBottom = proj.heldFanRect
+          ? Math.ceil(proj.heldFanRect.maxY) + 4
+          : Math.max(belowHeadY, baseRailY);
+        return Math.max(
+          belowHeadY,
+          Math.min(maxMedallionBottom - visualH, Math.min(Math.round(vh * 0.455), ownFanBottom)),
+        );
+      })();
+      if (compass === 'north') {
+        const isOldMaidDiagonalNorth =
+          state.visual.gameId === 'old_maid' &&
+          isPortraitView &&
+          Math.abs(proj.anchorX - vw * 0.5) > vw * 0.08;
+        const trueHeadX = clampX(headCenterX, w);
+        const centeredX = isOldMaidDiagonalNorth ? trueHeadX : (vw - w) * 0.5;
+        if (preferPortraitNorthSky) {
+          // [BUG-034] Pin SNUGLY 6-14px strictly ABOVE rival's head/ears (never floating 80px up onto
+          // the kitchen shelf when plenty of headroom exists right over Jinx's / Gus's / Cleo's head!).
+          const pinnedAboveEarsY = Math.max(portraitSkyFloorY, headRect.top - visualH - 6);
+          const snugUpperFloorY = Math.max(portraitSkyFloorY, headRect.top - visualH - 22);
+          push(trueHeadX, pinnedAboveEarsY);
+          push(trueHeadX, Math.max(snugUpperFloorY, aboveHeadY));
+          push(centeredX, pinnedAboveEarsY);
+          push(trueHeadX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
+          push(centeredX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 6));
+          push(trueHeadX, Math.max(snugUpperFloorY, pinnedAboveEarsY - 12));
+          push(centeredX, snugUpperFloorY);
+          push(trueHeadX, snugUpperFloorY);
+          push(trueHeadX, lockedNorthRailY);
+          push(centeredX, lockedNorthRailY);
+          push(trueHeadX, belowHeadY);
+        } else if (lockPortraitNorthRail) {
+          push(trueHeadX, lockedNorthRailY);
+          push(centeredX, lockedNorthRailY);
+          push(trueHeadX, Math.max(belowHeadY, lockedNorthRailY - 8));
+          push(trueHeadX, Math.min(maxMedallionBottom - visualH, lockedNorthRailY + 8));
+          push(trueHeadX, Math.max(belowHeadY, lockedNorthRailY - 16));
+          push(trueHeadX, Math.min(maxMedallionBottom - visualH, lockedNorthRailY + 16));
+          push(centeredX, Math.max(belowHeadY, Math.round(vh * 0.41)));
+          push(trueHeadX, belowHeadY);
+          if (isOldMaidDiagonalNorth) {
+            push(cx, lockedNorthRailY);
+            push(cx, belowHeadY);
+          }
+        } else if (isShortLandscape && !isTableCam) {
+          // Compact Landscape 844x390: lock strictly centered directly above rival's true projected head (`|dx| <= 24px`)!
+          const tightAboveY = headRect.top - visualH - 2;
+          const northTopYs = [
+            ...(aboveHeadY >= minTop ? [aboveHeadY] : []),
+            ...(tightAboveY >= minTop ? [tightAboveY] : []),
+            minTop + 2,
+            minTop,
+          ];
+          for (const ty of northTopYs) {
+            push(headCenterX, ty);
+            push(headCenterX - 10, ty);
+            push(headCenterX + 10, ty);
+            push(headCenterX - 20, ty);
+            push(headCenterX + 20, ty);
+          }
+        } else {
+          // Desktop (1280x800): pin cleanly 6-10px directly above rival's ears/head — NEVER floating way up on wall sconce!
+          const primaryNorthX = isPortraitView ? trueHeadX : headCenterX;
+          const tightAboveY = headRect.top - visualH - 4;
+          const desktopCloseAboveY = Math.max(minTop + 2, headRect.top - visualH - 6);
+          if (aboveHeadY >= minTop) {
+            push(primaryNorthX, desktopCloseAboveY);
+            push(primaryNorthX, aboveHeadY);
+            push(primaryNorthX, Math.max(minTop, aboveHeadY - 8));
+            push(primaryNorthX - 16, desktopCloseAboveY);
+            push(primaryNorthX + 16, desktopCloseAboveY);
+            push(primaryNorthX, minTop + 2);
+            push(primaryNorthX, minTop);
+          } else if (tightAboveY >= minTop) {
+            push(primaryNorthX, tightAboveY);
+            push(primaryNorthX, minTop);
+          } else if (isPortraitView) {
+            push(trueHeadX, lockedNorthRailY);
+            push(trueHeadX, belowHeadY);
+          }
+        }
+      } else if (isShortLandscape && !isTableCam) {
+        // Compact Landscape 844x390 West/East: lock strictly centered directly above each rival's true head (`|dx| <= 24px`),
+        // NEVER shifting `87-160px` sideways into the window!
+        const tightAboveY = headRect.top - visualH - 2;
+        const sideTopYs = [
+          ...(aboveHeadY >= minTop ? [aboveHeadY] : []),
+          ...(tightAboveY >= minTop ? [tightAboveY] : []),
+          minTop + 2,
+          minTop,
+        ];
+        if (compass === 'west') {
+          const baseWestX = Math.max(leftObsRight, headCenterX);
+          for (const ty of sideTopYs) {
+            push(headCenterX, ty);
+            push(baseWestX, ty);
+            push(headCenterX + 12, ty);
+            push(headCenterX - 12, ty);
+            push(headCenterX + 22, ty);
+            push(headCenterX - 22, ty);
+          }
+        } else if (compass === 'east') {
+          const maxEastLeft = Math.max(edgeMarginX, rightObsLeft - w);
+          const eastHeadX = Math.min(maxEastLeft, headCenterX);
+          for (const ty of sideTopYs) {
+            push(eastHeadX, ty);
+            push(headCenterX, ty);
+            push(Math.min(maxEastLeft, headCenterX - 12), ty);
+            push(Math.min(maxEastLeft, headCenterX + 12), ty);
+            push(Math.min(maxEastLeft, headCenterX - 22), ty);
+          }
+        }
+      } else if (isDesktopScreen && !isTableCam) {
+        // Desktop (1280x800) West/East: anchor directly 6-10px above each seated rival's head/crest
+        // BEFORE consulting `safeNameplateAnchor`, so 4P Hearts plates never float up on wall sconces at y=55-85!
+        const desktopCloseAboveY = Math.max(minTop + 2, headRect.top - visualH - 6);
+        const deskXs =
+          compass === 'east'
+            ? [
+                Math.min(rightObsLeft - w, headCenterX),
+                headCenterX,
+                headCenterX - 18,
+                headCenterX + 18,
+              ]
+            : [Math.max(leftObsRight, headCenterX), headCenterX, headCenterX + 18, headCenterX - 18];
+        if (aboveHeadY >= minTop) {
+          for (const ty of [desktopCloseAboveY, aboveHeadY, Math.max(minTop, aboveHeadY - 8)]) {
+            for (const lx of deskXs) push(lx, ty);
+          }
+        }
+      } else if (isGoFishZoomedSideTarget) {
+        // 3P Go Fish Ask Target-Lock (West Glimmer / East Shelldon):
+        // ALWAYS park strictly ABOVE the rival's head/feathers (`y <= headRect.top - visualH - 6`),
+        // clamped inside `[8px, vw - w - 8px]` AND trying `leftObsRight` / `rightObsLeft - w` so `[💬]` / `[◎]`
+        // NEVER bounce `ASK ▸ Glimmer` down onto her denim shoulder!
+        const tightAboveHeadY = Math.max(minTop + 2, headRect.top - visualH - 6);
+        const highAboveEarsY = Math.max(minTop + 4, Math.min(aboveHeadY, headRect.top - visualH - 30));
+        const centeredSideX = clampX(headCenterX, w);
+        const clearLeftX = clampX(Math.max(edgeMarginX, leftObsRight), w);
+        const clearRightX = clampX(Math.min(vw - edgeMarginX - w, rightObsLeft - w), w);
+        const midX = clampX((vw - w) * 0.5, w);
+        const sideAboveYs = [tightAboveHeadY, aboveHeadY, highAboveEarsY, Math.max(minTop + 2, aboveHeadY - 12)];
+        const sideAboveXs =
+          compass === 'west'
+            ? [centeredSideX, clearLeftX, midX, clearRightX]
+            : [centeredSideX, clearRightX, midX, clearLeftX];
+        for (const ty of sideAboveYs) {
+          for (const lx of sideAboveXs) push(lx, ty);
+        }
+      } else if (lockPortraitSideRail) {
+        // Portrait West/East (Hearts, Old Maid, Crazy Eights, tight Go Fish):
+        // When clean headroom exists above ears/crest (`headRect.top >= minTop + visualH + 4`), pin cleanly
+        // ABOVE the rival's head FIRST (clearing `[💬]`/`[◎]` & strictly within `[8px, vw - w - 8px]`) —
+        // guaranteeing Old Maid `◆ Camille • 8c | ◄ Pick 1` NEVER covers her pickable card fan!
+        const minSideAboveHeadTop = isOldMaidPickDonor ? minTop + visualH + 4 : minTop + visualH + 6;
+        if (headRect.top >= minSideAboveHeadTop) {
+          const sideSkyFloor = isOldMaidPickDonor ? minTop + 2 : Math.min(74, Math.max(minTop + 2, headRect.top - visualH - 6));
+          const tightAboveHeadY = Math.max(sideSkyFloor, headRect.top - visualH - 6);
+          const clearLeftX = clampX(Math.max(edgeMarginX, leftObsRight), w);
+          const clearRightX = clampX(Math.min(vw - edgeMarginX - w, rightObsLeft - w), w);
+          const sideAboveXs =
+            compass === 'west'
+              ? [clampX(headCenterX, w), clearLeftX, clampX((vw - w) * 0.5, w), clearRightX]
+              : [clampX(headCenterX, w), clearRightX, clampX((vw - w) * 0.5, w), clearLeftX];
+          for (const lx of sideAboveXs) {
+            push(lx, tightAboveHeadY);
+            if (aboveHeadY >= minTop) push(lx, aboveHeadY);
+            if (isOldMaidPickDonor) push(lx, Math.max(minTop + 2, headRect.top - visualH - 4));
+          }
+        }
+        const sideX =
+          compass === 'west'
+            ? Math.max(edgeMarginX, Math.min(cx, vw * 0.36 - w * 0.5))
+            : Math.min(vw - edgeMarginX - w, Math.max(cx, vw * 0.64 - w * 0.5));
+        const edgeX = compass === 'west' ? edgeMarginX : vw - edgeMarginX - w;
+        const railYs = [
+          lockedSideRailY,
+          Math.max(belowHeadY, sideFanFloorY),
+          Math.max(belowHeadY, Math.round(vh * 0.385)),
+          Math.min(maxMedallionBottom - visualH, Math.round(vh * 0.425)),
+          Math.min(maxMedallionBottom - visualH, Math.round(vh * 0.46)),
+          Math.max(belowHeadY, lockedSideRailY - 14),
+          Math.min(maxMedallionBottom - visualH, lockedSideRailY + 14),
+          belowHeadY,
+        ];
+        for (const ry of railYs) {
+          push(sideX, ry);
+          push(cx, ry);
+          push(headCenterX, ry);
+          push(edgeX, ry);
+        }
+      }
+
+      if (
+        proj.safeNameplateAnchor &&
+        !lockPortraitNorthRail &&
+        !lockPortraitSideRail &&
+        !preferPortraitNorthSky &&
+        !isShortLandscape &&
+        !isDesktopScreen
+      ) {
+        const a = proj.safeNameplateAnchor;
+        const ax = a.x - w * 0.5;
+        const ay = a.y - visualH * 0.5;
+        push(ax, ay);
+        push(ax, ay - 6);
+        push(ax, ay + 6);
+        push(ax - 10, ay);
+        push(ax + 10, ay);
+      }
+
+      // Priority 2: Directly above head (strictly clear of top of ears/crest; disabled for locked Portrait rail anchors!)
+      if (aboveHeadY >= minTop && !lockPortraitNorthRail && !lockPortraitSideRail) {
+        const aboveYs = [aboveHeadY, Math.max(minTop, aboveHeadY - 8), minTop + 2];
+        const aboveXs =
+          compass === 'west'
+            ? [cx, headCenterX, headCenterX + 24, leftObsRight, edgeMarginX, outerLeftX]
+            : compass === 'east'
+              ? [
+                  cx,
+                  headCenterX,
+                  headCenterX - 28,
+                  headCenterX - 56,
+                  rightObsLeft - w,
+                  vw - edgeMarginX - w,
+                  outerRightX,
+                ]
+              : [headCenterX, cx, (vw - w) * 0.5, headCenterX - 24, headCenterX + 24];
+        for (const ty of aboveYs) {
+          for (const lx of aboveXs) push(lx, ty);
+        }
+      }
+
+      // Priority 3: Compass-true outer flank / open window corridor (0px face & card-fan contact!)
+      const flankYs = [
+        Math.max(minTop + 2, headRect.top),
+        Math.max(topClearY, headRect.top),
+        headRect.top + Math.round((headRect.bottom - headRect.top) * 0.35),
+        Math.max(topClearY, headRect.bottom - visualH),
+        belowHeadY,
+      ];
+      if (compass === 'west') {
+        if (!isShortLandscape) {
+          for (const ty of flankYs) {
+            if (outerLeftX >= edgeMarginX) push(outerLeftX, ty);
+            push(edgeMarginX, ty);
+          }
+          if (isDesktopScreen) {
+            for (const ty of [minTop + 2, topClearY, headRect.top]) {
+              if (outerRightX + w <= vw * 0.48) push(outerRightX, ty);
+            }
+          }
+        }
+        // Shoulder / table-rim tuck below West head
+        for (const dy of [0, 10, 22, 34]) {
+          push(headCenterX, belowHeadY + dy);
+          push(cx, belowHeadY + dy);
+          if (!isShortLandscape) push(edgeMarginX, belowHeadY + dy);
+        }
+      } else if (compass === 'east') {
+        const rightEdgeX = vw - edgeMarginX - w;
+        if (!isShortLandscape) {
+          for (const ty of flankYs) {
+            if (outerRightX + w <= vw - edgeMarginX) push(outerRightX, ty);
+            push(rightEdgeX, ty);
+          }
+        }
+        // Shoulder / table-rim tuck below East head (NEVER pushing East 160px left into outerLeftX window!)
+        for (const dy of [0, 10, 22, 34]) {
+          push(headCenterX, belowHeadY + dy);
+          push(cx, belowHeadY + dy);
+          if (!isShortLandscape) push(rightEdgeX, belowHeadY + dy);
+        }
+      } else {
+        // North: on Portrait keep strictly centered above the table rail; on wide views allow open sky pockets
+        const centeredX = (vw - w) * 0.5;
+        for (const dy of [0, 10, 22, 34, 48]) {
+          push(centeredX, belowHeadY + dy);
+          if (!isPortraitView) {
+            push(cx, belowHeadY + dy);
+            push(headCenterX, belowHeadY + dy);
+          }
+        }
+        if (!isPortraitView) {
+          for (const ty of [minTop + 2, topClearY, headRect.top, headRect.bottom - visualH]) {
+            if (outerLeftX >= edgeMarginX) push(outerLeftX, ty);
+            if (outerRightX + w <= vw - edgeMarginX) push(outerRightX, ty);
+          }
+          for (const dy of [0, 10, 22, 34]) {
+            push(outerLeftX, belowHeadY + dy);
+            push(outerRightX, belowHeadY + dy);
+          }
+        }
+      }
+
+      // Priority 4: Exhaustive open-margin grid scan sorted by proximity to this rival's anchor
+      // Guarantees finding a 0px face-overlap pocket anywhere in the safe upper/mid frame!
+      const isOldMaidDiagonalNorthIdeal =
+        compass === 'north' &&
+        state.visual.gameId === 'old_maid' &&
+        isPortraitView &&
+        Math.abs(proj.anchorX - vw * 0.5) > vw * 0.08;
+      const idealX =
+        compass === 'west'
+          ? Math.max(edgeMarginX, Math.min(cx, vw * 0.38 - w * 0.5))
+          : compass === 'east'
+            ? Math.min(vw - edgeMarginX - w, Math.max(cx, vw * 0.62 - w * 0.5))
+            : isPortraitView
+              ? isOldMaidDiagonalNorthIdeal
+                ? clampX(headCenterX, w)
+                : (vw - w) * 0.5
+              : cx;
+      const idealY = lockPortraitNorthRail
+        ? lockedNorthRailY
+        : lockPortraitSideRail
+          ? lockedSideRailY
+          : aboveHeadY >= minTop
+            ? aboveHeadY
+            : belowHeadY;
+      const gridCandidates: Array<{ left: number; top: number; dist: number }> = [];
+      const stepX = vw < 440 ? 10 : 16;
+      const stepY = 10;
+      const gridStartY =
+        lockPortraitNorthRail || lockPortraitSideRail ? Math.max(minTop, belowHeadY) : minTop;
+      for (let ty = gridStartY; ty <= maxMedallionBottom - visualH; ty += stepY) {
+        for (let lx = edgeMarginX; lx <= vw - edgeMarginX - w; lx += stepX) {
+          const laneBias =
+            compass === 'west' && lx > vw * 0.52
+              ? 400
+              : compass === 'east' && lx + w < vw * 0.48
+                ? 400
+                : compass === 'north' && isPortraitView
+                  ? Math.abs(lx - idealX) * 3.5
+                  : 0;
+          const dist = Math.hypot(lx - idealX, ty - idealY) + laneBias;
+          gridCandidates.push({ left: lx, top: ty, dist });
+        }
+      }
+      gridCandidates.sort((a, b) => a.dist - b.dist);
+      for (const gc of gridCandidates) {
+        push(gc.left, gc.top);
+      }
+
       return out;
     };
 
-    const solvePlacements = (preferHighNorth: boolean) => {
-      const placedRects: ScreenRect[] = [];
-      const chosen = new Map<MedallionItem, { left: number; top: number; valid: boolean }>();
-      for (const item of items) {
-        const candidates = buildCandidates(item, placedRects, preferHighNorth);
-        let picked: { left: number; top: number } | null = null;
+    const placedVisualRects: ScreenRect[] = [];
+    const resolvedEntries: Array<{ item: MedallionItem; left: number; top: number }> = [];
+
+    for (const item of items) {
+      const candidates = buildCandidates(item);
+      let picked: { left: number; top: number } | null = null;
+      for (const c of candidates) {
+        if (
+          isCandidateValid(
+            c.left,
+            c.top,
+            item.w,
+            item.visualH,
+            placedVisualRects,
+            item.compass,
+            false,
+            item.headRect,
+          )
+        ) {
+          picked = c;
+          break;
+        }
+      }
+
+      if (!picked && isShortLandscape && !isTableCam) {
+        // Tall-eared Landscape rivals (Mule / Cat): allow top-rail centered plate with <= 8px outer ear-tip grace
+        // so the plate stays centered directly above its seated animal instead of jumping sideways or swapping!
         for (const c of candidates) {
-          if (isCandidateValid(c.left, c.top, item.w, item.h, item.visualH, item.compass, placedRects)) {
+          if (
+            isCandidateValid(
+              c.left,
+              c.top,
+              item.w,
+              item.visualH,
+              placedVisualRects,
+              item.compass,
+              true,
+              item.headRect,
+            )
+          ) {
             picked = c;
             break;
           }
         }
-        if (picked) {
-          chosen.set(item, { left: picked.left, top: picked.top, valid: true });
-          placedRects.push({
-            left: picked.left,
-            top: picked.top,
-            right: picked.left + item.w,
-            bottom: picked.top + item.h,
-          });
-        } else {
-          // Scored minimum-overlap fallback (zero placed/obstacle/head overlap preferred; else strictly lowest penalty)
-          const idealX =
-            item.compass === 'west'
-              ? edgeMarginX
-              : item.compass === 'east'
-                ? vw - edgeMarginX - item.w
-                : item.proj.anchorX - item.w * 0.5;
-          const idealY = item.proj.headBounds.minY - 12 - item.h;
-          let bestFb = candidates[0] ?? {
-            left: clampX(idealX, item.w),
-            top: clampY(62, item.h),
-          };
-          let bestScore = Infinity;
-          for (const c of candidates) {
-            const cand: ScreenRect = {
-              left: c.left,
-              top: c.top,
-              right: c.left + item.w,
-              bottom: c.top + item.h,
-            };
-            const topAlignedFb = isShortLandscape || isPortraitView;
-            const fbVisualCand: ScreenRect = topAlignedFb
-              ? { left: c.left, top: c.top, right: c.left + item.w, bottom: c.top + item.visualH }
-              : cand;
-            let ovPlaced = 0;
-            for (const pr of placedRects) ovPlaced += rectOverlapArea(cand, pr, 4);
-            let ovTopBar = 0;
-            for (const ob of uiObstacles) {
-              ovTopBar += rectOverlapArea(fbVisualCand, ob, isPortraitView ? 6 : 4);
-            }
-            let ovHeads = 0;
-            for (const hr of allHeadRects) {
-              if (isPortraitView && item.compass === 'north' && hr.compass === 'north') {
-                if (isTableCam || isShowdown) continue;
-                const faceOnly: ScreenRect = {
-                  left: hr.rect.left,
-                  top: hr.rect.top + 68,
-                  right: hr.rect.right,
-                  bottom: hr.rect.bottom,
-                };
-                ovHeads += rectOverlapArea(fbVisualCand, faceOnly, 0);
-              } else if (isShortLandscape && hr.compass === item.compass) {
-                const earMargin = item.compass === 'north' ? 46 : 26;
-                const faceOnly: ScreenRect = {
-                  left: hr.rect.left,
-                  top: hr.rect.top + earMargin,
-                  right: hr.rect.right,
-                  bottom: hr.rect.bottom,
-                };
-                ovHeads += rectOverlapArea(fbVisualCand, faceOnly, 0);
-              } else {
-                ovHeads += rectOverlapArea(fbVisualCand, hr.rect, hr.compass === item.compass ? 1 : 0);
-              }
-            }
-            const distFromIdeal = Math.hypot(c.left - idealX, c.top - idealY);
-            const skyFlankPenalty =
-              isShortLandscape && c.top + item.visualH > 56
-                ? 500_000 * (c.top + item.visualH - 56)
-                : 0;
-            const lanePenalty = isShortLandscape
-              ? item.compass === 'west' && c.left + item.w > vw * 0.56
-                ? 800_000 * (c.left + item.w - vw * 0.56)
-                : item.compass === 'north' && (c.left < vw * 0.26 || c.left + item.w > vw * 0.78)
-                  ? 800_000 * Math.max(vw * 0.26 - c.left, c.left + item.w - vw * 0.78)
-                  : item.compass === 'east' && c.left < vw * 0.46
-                    ? 800_000 * (vw * 0.46 - c.left)
-                    : 0
-              : 0;
-            const portraitNorthCap = isTableCam || isShowdown ? portraitTableCamNorthMaxTop : 116;
-            const portraitNorthPenalty =
-              isPortraitView && item.compass === 'north' && c.top > portraitNorthCap
-                ? 1_000_000 * (c.top - portraitNorthCap)
-                : 0;
-            const score =
-              ovPlaced * 2_000_000 +
-              ovTopBar * 2_500_000 +
-              ovHeads * 2_000_000 +
-              skyFlankPenalty +
-              lanePenalty +
-              portraitNorthPenalty +
-              distFromIdeal * 0.01;
-            if (score < bestScore) {
-              bestScore = score;
-              bestFb = c;
-            }
-          }
-          chosen.set(item, { left: bestFb.left, top: bestFb.top, valid: false });
-          placedRects.push({
-            left: bestFb.left,
-            top: bestFb.top,
-            right: bestFb.left + item.w,
-            bottom: bestFb.top + item.h,
-          });
-        }
       }
-      return chosen;
-    };
 
-    let solution = solvePlacements(false);
-    const hasInvalid = Array.from(solution.values()).some((v) => !v.valid);
-    if (hasInvalid && items.some((i) => i.compass === 'north')) {
-      const highNorthSol = solvePlacements(true);
-      const invalidCountDefault = Array.from(solution.values()).filter((v) => !v.valid).length;
-      const invalidCountHigh = Array.from(highNorthSol.values()).filter((v) => !v.valid).length;
-      if (invalidCountHigh < invalidCountDefault) {
-        solution = highNorthSol;
-      }
-    }
-
-    // Pairwise collision resolution pass across ALL visible medallions (north, west, east)
-    // Guarantees 0px overlap even when wide badges like `Glimmer • 0 pts • 10c ◄ Pick 1` appear on 390px Portrait!
-    const topAlignedPair = isShortLandscape || isPortraitView;
-    const clampEntryTop = (item: MedallionItem, ty: number): number => {
-      if (isShortLandscape) {
-        return Math.max(minTop, Math.min(Math.max(minTop, 56 - item.visualH), Math.round(ty)));
-      }
-      if (isPortraitView && item.compass === 'north') {
-        return Math.max(
-          minTop,
-          Math.min(isTableCam || isShowdown ? portraitTableCamNorthMaxTop : 116, Math.round(ty)),
-        );
-      }
-      return clampY(ty, item.h);
-    };
-    const safeTopFloor = isShortLandscape
-      ? minTop
-      : topBarObstacles.reduce((mx, o) => Math.max(mx, Math.ceil(o.bottom) + 6), 54);
-    const resolvedEntries = Array.from(solution.entries()).map(([item, pos]) => ({
-      item,
-      left: pos.left,
-      top: clampEntryTop(item, pos.top),
-    }));
-    const entryVisualH = (item: MedallionItem) => (topAlignedPair ? item.visualH : item.h);
-    const collidesAnyObstacle = (rect: ScreenRect, visualRect: ScreenRect, ignoreIdx: number): boolean => {
-      for (const ob of uiObstacles) {
-        if (rectsOverlap(visualRect, ob, 3)) return true;
-      }
-      for (let k = 0; k < resolvedEntries.length; k += 1) {
-        if (k === ignoreIdx) continue;
-        const other = resolvedEntries[k];
-        const oRect: ScreenRect = {
-          left: other.left,
-          top: other.top,
-          right: other.left + other.item.w,
-          bottom: other.top + other.item.h,
+      if (!picked) {
+        // Scored fallback: head overlap carries 100,000,000 weight so face protection ALWAYS wins!
+        // In playable Top (`cameraMode === 'topdown'`) North rim mode, stay strictly in `y = 48..76px`
+        // clearing top chrome / game bug and staying centered rather than dropping onto the felt or colliding with top buttons!
+        const isTopdownNorthFallback = isTopdownNorth(item.compass);
+        const topdownNorthHeadReachesRim =
+          isTopdownNorthFallback && item.headRect.top < 76 + item.visualH;
+        const isLockedPortraitNorthFallback =
+          item.compass === 'north' &&
+          isPortraitView &&
+          !isTableCam &&
+          state.cameraMode !== 'topdown';
+        const isLockedPortraitSideFallback =
+          (item.compass === 'west' || item.compass === 'east') &&
+          isPortraitView &&
+          !isTableCam &&
+          state.cameraMode !== 'topdown';
+        const isOldMaidDiagonalNorthFallback =
+          isLockedPortraitNorthFallback &&
+          state.visual.gameId === 'old_maid' &&
+          Math.abs(item.proj.anchorX - vw * 0.5) > vw * 0.08;
+        const idealX = isTopdownNorthFallback
+          ? clampX((vw - item.w) * 0.5, item.w)
+          : isLockedPortraitNorthFallback
+            ? isOldMaidDiagonalNorthFallback
+              ? clampX((item.headRect.left + item.headRect.right) * 0.5 - item.w * 0.5, item.w)
+              : (vw - item.w) * 0.5
+            : item.proj.anchorX - item.w * 0.5;
+        const fallbackNorthY =
+          state.visual.gameId === 'old_maid'
+            ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.38))
+            : state.visual.gameId === 'gin_rummy' &&
+                (ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54))
+              ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.456))
+              : Math.max(item.headRect.bottom + 8, Math.round(vh * 0.425));
+        const idealY = isTopdownNorthFallback
+          ? 50
+          : isLockedPortraitNorthFallback
+            ? fallbackNorthY
+            : isLockedPortraitSideFallback
+              ? Math.max(item.headRect.bottom + 8, Math.round(vh * 0.40))
+              : Math.max(minTop, item.headRect.top - item.visualH - 8);
+        let best = candidates[0] ?? {
+          left: clampX(idealX, item.w),
+          top: isTopdownNorthFallback ? 50 : clampY(idealY, item.visualH),
         };
-        if (rectsOverlap(rect, oRect, 5)) return true;
-      }
-      return false;
-    };
-    const leftSkyEdge = topBarObstacles
-      .filter((o) => o.right < vw * 0.44)
-      .reduce((mx, o) => Math.max(mx, Math.ceil(o.right) + 6), edgeMarginX);
-    const rightSkyEdge = topBarObstacles
-      .filter((o) => o.left > vw * 0.62)
-      .reduce((mn, o) => Math.min(mn, Math.floor(o.left) - 6), vw - edgeMarginX);
-
-    // Compact Landscape Row-1 hard guarantee: if ANY medallion still overlaps a top-bar obstacle (e.g. 14-char human ledger pill!),
-    // distribute [west, north, east] evenly across [leftSkyEdge, rightSkyEdge] at y=6 with ZERO overlap!
-    if (isShortLandscape && resolvedEntries.length > 0) {
-      const anyTopBarHit = resolvedEntries.some((ent) => {
-        const vr: ScreenRect = {
-          left: ent.left,
-          top: ent.top,
-          right: ent.left + ent.item.w,
-          bottom: ent.top + ent.item.visualH,
-        };
-        return topBarObstacles.some((ob) => rectsOverlap(vr, ob, 2));
-      });
-      if (anyTopBarHit) {
-        const ordered = [...resolvedEntries].sort((e1, e2) => {
-          const r: Record<SeatCompass, number> = { west: 0, north: 1, east: 2, south: 3 };
-          return r[e1.item.compass] - r[e2.item.compass];
-        });
-        const totalW = ordered.reduce((s, e) => s + e.item.w, 0);
-        const availW = Math.max(0, rightSkyEdge - leftSkyEdge);
-        const gap =
-          ordered.length > 1
-            ? Math.max(4, Math.min(18, Math.floor((availW - totalW) / (ordered.length - 1))))
-            : 0;
-        let cursorX = leftSkyEdge;
-        for (const ent of ordered) {
-          ent.left = Math.max(leftSkyEdge, Math.min(Math.max(leftSkyEdge, rightSkyEdge - ent.item.w), Math.round(cursorX)));
-          ent.top = clampEntryTop(ent.item, 6);
-          cursorX = ent.left + ent.item.w + gap;
-        }
-      }
-    }
-    for (let pass = 0; pass < 4; pass += 1) {
-      let moved = false;
-      for (let i = 0; i < resolvedEntries.length; i += 1) {
-        for (let j = i + 1; j < resolvedEntries.length; j += 1) {
-          const a = resolvedEntries[i];
-          const b = resolvedEntries[j];
-          const aH = a.item.h;
-          const bH = b.item.h;
-          const rectA: ScreenRect = {
-            left: a.left,
-            top: a.top,
-            right: a.left + a.item.w,
-            bottom: a.top + aH,
-          };
-          const rectB: ScreenRect = {
-            left: b.left,
-            top: b.top,
-            right: b.left + b.item.w,
-            bottom: b.top + bH,
-          };
-          if (!rectsOverlap(rectA, rectB, 5)) continue;
-
-          // Try separating B cleanly while staying strictly inside safe sky/crown bounds
-          const sepGap = 6;
-          const trySlots: Array<{ left: number; top: number }> = isShortLandscape
-            ? [
-                { left: clampX(rectA.right + sepGap, b.item.w), top: clampEntryTop(b.item, b.top) },
-                { left: clampX(rectA.left - b.item.w - sepGap, b.item.w), top: clampEntryTop(b.item, b.top) },
-                { left: clampX(rightSkyEdge - b.item.w, b.item.w), top: clampEntryTop(b.item, 6) },
-                { left: clampX(leftSkyEdge, b.item.w), top: clampEntryTop(b.item, 6) },
-                { left: clampX(rectA.right + sepGap, b.item.w), top: clampEntryTop(b.item, 10) },
-                { left: clampX(rectA.left - b.item.w - sepGap, b.item.w), top: clampEntryTop(b.item, 10) },
-              ]
-            : [
-                { left: clampX(b.left, b.item.w), top: clampEntryTop(b.item, rectA.top - bH - sepGap) },
-                { left: clampX(b.left, b.item.w), top: clampEntryTop(b.item, rectA.bottom + sepGap) },
-                { left: clampX(vw - edgeMarginX - b.item.w, b.item.w), top: clampEntryTop(b.item, safeTopFloor) },
-                { left: clampX(edgeMarginX, b.item.w), top: clampEntryTop(b.item, safeTopFloor) },
-                { left: clampX(rectA.right + sepGap, b.item.w), top: clampEntryTop(b.item, b.top) },
-                { left: clampX(rectA.left - b.item.w - sepGap, b.item.w), top: clampEntryTop(b.item, b.top) },
-              ];
-          let placedClean = false;
-          for (const cand of trySlots) {
-            const candRect: ScreenRect = {
-              left: cand.left,
-              top: cand.top,
-              right: cand.left + b.item.w,
-              bottom: cand.top + bH,
-            };
-            const candVisualRect: ScreenRect = {
-              left: cand.left,
-              top: cand.top,
-              right: cand.left + b.item.w,
-              bottom: cand.top + entryVisualH(b.item),
-            };
-            if (!collidesAnyObstacle(candRect, candVisualRect, j)) {
-              b.left = cand.left;
-              b.top = cand.top;
-              moved = true;
-              placedClean = true;
-              break;
-            }
-          }
-          if (!placedClean) {
-            if (isShortLandscape) {
-              // Compact Landscape Row-1 sky: distribute horizontally across [leftSkyEdge, rightSkyEdge] so NO medallion EVER drops below y=56!
-              const ordered = [...resolvedEntries].sort((e1, e2) => {
-                const r: Record<SeatCompass, number> = { west: 0, north: 1, east: 2, south: 3 };
-                return r[e1.item.compass] - r[e2.item.compass];
-              });
-              const totalW = ordered.reduce((s, e) => s + e.item.w, 0);
-              const availW = Math.max(totalW, rightSkyEdge - leftSkyEdge);
-              const gap = ordered.length > 1 ? Math.max(4, Math.floor((availW - totalW) / (ordered.length - 1))) : 0;
-              let cursorX = leftSkyEdge;
-              for (const ent of ordered) {
-                ent.left = clampX(cursorX, ent.item.w);
-                ent.top = clampEntryTop(ent.item, 8);
-                cursorX = ent.left + ent.item.w + gap;
-              }
-              moved = true;
-              break;
-            }
-            // Stack cleanly below/above A while respecting ceiling/floor caps — never overlap two medallions!
-            const belowTop = rectA.bottom + sepGap;
-            const aboveTop = rectA.top - bH - sepGap;
-            if (aboveTop >= safeTopFloor) {
-              b.top = clampEntryTop(b.item, aboveTop);
-              moved = true;
-            } else if (belowTop + bH <= maxMedallionBottom) {
-              b.top = clampEntryTop(b.item, belowTop);
-              moved = true;
-            } else {
-              a.top = clampEntryTop(a.item, Math.max(safeTopFloor, a.top - (bH + sepGap)));
-              b.top = clampEntryTop(b.item, a.top + aH + sepGap);
-              moved = true;
-            }
+        let bestScore = Infinity;
+        for (const c of candidates) {
+          const vr = makeVisualRect(c.left, c.top, item.w, item.visualH);
+          let ovHeads = 0;
+          for (const hr of protectedHeadRects) ovHeads += rectOverlapArea(vr, hr.rect, 0);
+          let ovFans = 0;
+          for (const fr of protectedFanRects) ovFans += rectOverlapArea(vr, fr, 0);
+          let ovPlaced = 0;
+          for (const pr of placedVisualRects) ovPlaced += rectOverlapArea(vr, pr, 4);
+          let ovObs = 0;
+          for (const ob of uiObstacles) ovObs += rectOverlapArea(vr, ob, 3);
+          const dist = Math.hypot(c.left - idealX, c.top - idealY);
+          const outOfLanePenalty = isWithinCompassLane(item.compass, c.left, item.w, item.headRect)
+            ? 0
+            : 500_000_000;
+          const headWeight = topdownNorthHeadReachesRim ? 1_000 : 100_000_000;
+          const obsWeight = topdownNorthHeadReachesRim ? 100_000_000 : 5_000_000;
+          const centerBias = topdownNorthHeadReachesRim ? Math.abs(c.left - idealX) * 8_000 : 0;
+          const score =
+            outOfLanePenalty +
+            ovHeads * headWeight +
+            ovFans * 20_000_000 +
+            ovPlaced * 10_000_000 +
+            ovObs * obsWeight +
+            centerBias +
+            dist;
+          if (score < bestScore) {
+            bestScore = score;
+            best = c;
           }
         }
+        picked = best;
       }
-      if (!moved) break;
+
+      resolvedEntries.push({ item, left: picked.left, top: picked.top });
+      placedVisualRects.push(makeVisualRect(picked.left, picked.top, item.w, item.visualH));
     }
 
     for (const entry of resolvedEntries) {
-      entry.item.anchor.style.left = `${entry.left}px`;
-      entry.item.anchor.style.top = `${entry.top}px`;
+      const clampedLeft = Math.max(8, Math.min(vw - 8 - entry.item.w, Math.round(entry.left)));
+      const finalTop = isTopdownNorth(entry.item.compass)
+        ? Math.max(48, Math.min(76, Math.round(entry.top)))
+        : entry.top;
+      entry.item.anchor.style.left = `${clampedLeft}px`;
+      entry.item.anchor.style.top = `${finalTop}px`;
       entry.item.anchor.style.right = 'auto';
       entry.item.anchor.style.bottom = 'auto';
-      entry.item.anchor.style.maxWidth = 'none';
+      entry.item.anchor.style.maxWidth = `${Math.max(120, vw - 16)}px`;
       entry.item.anchor.style.alignItems = 'flex-start';
       entry.item.anchor.style.margin = '0';
       entry.item.anchor.style.transform = 'none';
@@ -3689,11 +4928,133 @@ export function syncLiveCameraProjectionChrome(
     }
   }
 
+  // 2.6. Hard Face-Protection Solver for Coach Hint Popover (`.parlor-popover--hint`):
+  //      NEVER slap Coach Hint across the North rival's face (`safeHeadRect`) on Portrait, Landscape, or Desktop!
+  const hintPopoverEl = uiRoot.querySelector<HTMLElement>('[data-testid="coach-hint-popover"]');
+  if (hintPopoverEl && vw > 0 && vh > 0) {
+    hintPopoverEl.style.left = '';
+    hintPopoverEl.style.right = '';
+    hintPopoverEl.style.top = '';
+    hintPopoverEl.style.bottom = '';
+    hintPopoverEl.style.transform = '';
+
+    const visibleHeadRects = (state.seatProjections ?? [])
+      .filter((p) => !p.isOffscreenLeft && !p.isOffscreenRight)
+      .map((p) => {
+        const src = p.safeHeadRect ?? p.headBounds;
+        return {
+          compass: p.compass,
+          left: src.minX - 6,
+          top: src.minY - 6,
+          right: src.maxX + 6,
+          bottom: src.maxY + 6,
+        };
+      });
+
+    if (visibleHeadRects.length > 0) {
+      const pRect = hintPopoverEl.getBoundingClientRect();
+      const popW = Math.min(vw - 16, Math.max(200, Math.ceil(pRect.width || hintPopoverEl.offsetWidth || 320)));
+      const popH = Math.max(88, Math.ceil(pRect.height || hintPopoverEl.offsetHeight || 136));
+      const padX = 8;
+      const topFloor = isPortraitQuickPos ? 52 : isCompactLandscapeQuickPos ? 46 : 58;
+      const bottomCeil =
+        validHandRects.length > 0 && minHandY < vh
+          ? Math.max(topFloor + popH + 4, Math.floor(minHandY - 8))
+          : vh - 60;
+      const maxTop = Math.max(topFloor, bottomCeil - popH);
+      const clampHL = (x: number) => Math.max(padX, Math.min(vw - padX - popW, Math.round(x)));
+      const clampHT = (y: number) => Math.max(topFloor, Math.min(maxTop, Math.round(y)));
+
+      const hintTopObs: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+      for (const tid of ['pin-home', 'camera-view-btn', 'pin-folio', 'bc-game-bug']) {
+        const el =
+          uiRoot.querySelector<HTMLElement>(`[data-testid="${tid}"]`) ??
+          (typeof document !== 'undefined'
+            ? document.querySelector<HTMLElement>(`[data-testid="${tid}"]`)
+            : null);
+        if (!el) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.height > 1 && r.top < vh * 0.35) {
+          hintTopObs.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+        }
+      }
+
+      const northHead = visibleHeadRects.find((h) => h.compass === 'north');
+      const hintCands: Array<{ left: number; top: number; bias: number }> = [];
+      const pushHintCand = (lx: number, ty: number, bias: number) => {
+        hintCands.push({ left: clampHL(lx), top: clampHT(ty), bias });
+      };
+
+      const centerLeft = (vw - popW) * 0.5;
+      if (northHead) {
+        // Prefer directly below North's head over the open table felt (clear of face AND clear of hand!)
+        pushHintCand(centerLeft, northHead.bottom + 8, 0);
+        pushHintCand(centerLeft, northHead.bottom + 18, 4);
+        // Also try hugging cleanly above foreground hand over the open wooden table felt (great for 844x390 Landscape!)
+        pushHintCand(centerLeft, bottomCeil - popH, 2);
+        // Or flanking left / right of North's head on wider screens
+        if (northHead.left - popW - 8 >= padX) {
+          pushHintCand(northHead.left - popW - 8, topFloor, 2);
+        }
+        if (northHead.right + 8 + popW <= vw - padX) {
+          pushHintCand(northHead.right + 8, topFloor, 3);
+        }
+        // Or above North's head if sky pocket fits
+        if (northHead.top - popH - 8 >= topFloor) {
+          pushHintCand(centerLeft, northHead.top - popH - 8, 6);
+        }
+      } else {
+        pushHintCand(centerLeft, topFloor, 0);
+        pushHintCand(centerLeft, bottomCeil - popH, 2);
+      }
+
+      // Exhaustive grid fallback across safe felt corridor
+      for (let ty = topFloor; ty <= maxTop; ty += 16) {
+        pushHintCand(centerLeft, ty, 12 + Math.abs(ty - (northHead ? northHead.bottom + 8 : topFloor)) * 0.05);
+        pushHintCand(padX, ty, 16 + Math.abs(ty - topFloor) * 0.05);
+        pushHintCand(vw - padX - popW, ty, 18 + Math.abs(ty - topFloor) * 0.05);
+      }
+
+      const areaOv = (
+        a: { left: number; top: number; right: number; bottom: number },
+        b: { left: number; top: number; right: number; bottom: number },
+      ) => {
+        const ox = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const oy = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return ox * oy;
+      };
+
+      let bestHint = hintCands[0] ?? { left: clampHL(centerLeft), top: clampHT(topFloor), bias: 0 };
+      let bestHintCost = Infinity;
+      for (const c of hintCands) {
+        const box = { left: c.left, top: c.top, right: c.left + popW, bottom: c.top + popH };
+        let ovHead = 0;
+        for (const h of visibleHeadRects) ovHead += areaOv(box, h);
+        let ovHand = 0;
+        for (const hr of validHandRects) ovHand += areaOv(box, hr);
+        let ovTop = 0;
+        for (const ob of hintTopObs) ovTop += areaOv(box, ob);
+        const cost = ovHead * 100_000_000 + ovHand * 25_000_000 + ovTop * 10_000_000 + c.bias;
+        if (cost < bestHintCost) {
+          bestHintCost = cost;
+          bestHint = c;
+        }
+      }
+
+      hintPopoverEl.style.left = `${bestHint.left}px`;
+      hintPopoverEl.style.top = `${bestHint.top}px`;
+      hintPopoverEl.style.right = 'auto';
+      hintPopoverEl.style.bottom = 'auto';
+      hintPopoverEl.style.transform = 'none';
+    }
+  }
+
   // 3. Sync Edge Seat Cues (◄ West / East ►) & yield cleanly on popovers, speech, spotlight, or lower hand zone
   const showWildPetals =
     state.visual.gameId === 'crazy_eights' && state.visual.phase === 'choosing_wild_suit';
   const manualSeat = state.cameraFocusState?.manualFocusSeat ?? null;
   const speechRects: DOMRect[] = [];
+  const whisperRects: DOMRect[] = [];
   if (vw > 0 && vh > 0) {
     uiRoot.querySelectorAll<HTMLElement>('[data-testid^="seat-speech-"]').forEach((el) => {
       const r = el.getBoundingClientRect();
@@ -3703,6 +5064,18 @@ export function syncLiveCameraProjectionChrome(
     if (spotEl) {
       const sr = spotEl.getBoundingClientRect();
       if (sr.width > 1 && sr.height > 1) speechRects.push(sr);
+    }
+    const whisperEl = uiRoot.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]');
+    if (whisperEl && whisperEl.textContent?.trim()) {
+      const wr = whisperEl.getBoundingClientRect();
+      if (wr.width > 1 && wr.height > 1) whisperRects.push(wr);
+    }
+    if (typeof document !== 'undefined') {
+      const banterEl = document.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
+      if (banterEl && !banterEl.hidden && banterEl.textContent?.trim()) {
+        const br = banterEl.getBoundingClientRect();
+        if (br.width > 1 && br.height > 1) whisperRects.push(br);
+      }
     }
   }
   const medallionRects: DOMRect[] = [];
@@ -3715,16 +5088,87 @@ export function syncLiveCameraProjectionChrome(
     });
   }
 
-  // Compute per-side safe vertical floor so edge seat cues NEVER collide with MOON WATCH / FINAL SHOWDOWN / Show Bug / [◎] Table-Cam on Portrait, Landscape, OR Desktop!
+  // Compute per-side safe vertical floor so edge seat cues NEVER collide with North rival's face/eyes,
+  // MOON WATCH / FINAL SHOWDOWN / Show Bug / [◎] Table-Cam on Portrait, Landscape, OR Desktop!
+  // On Portrait, anchor ◄ West / East ► down at table-rail height (~50-54% vh) strictly clear of Hank/North's face!
+  const visibleHeadBoxesForCues = (state.seatProjections ?? [])
+    .filter((p) => !p.isOffscreenLeft && !p.isOffscreenRight)
+    .map((p) => {
+      const s = p.safeHeadRect ?? p.headBounds;
+      // On Portrait, North's rectangular ear-span bounding box extends far into the open left/right mountain windows
+      // below the ear tips; inset North's horizontal ear fringe for outer-edge cues so `◄ West` & `East ►` stay
+      // cleanly visible in the open 24.5% vh window margin instead of dropping onto the brass lampshade or yielding!
+      const isPortraitNorthEarSpan =
+        vw > 0 && vw < 760 && vh >= 540 && p.compass === 'north' && s.maxX - s.minX > vw * 0.44;
+      const earInsetX = isPortraitNorthEarSpan ? Math.round((s.maxX - s.minX) * 0.16) : -6;
+      return {
+        left: s.minX + earInsetX,
+        top: s.minY - 6,
+        right: s.maxX - earInsetX,
+        bottom: s.maxY + 6,
+      };
+    });
+
+  // Detect active Old Maid side donor (West or East) in 3/4 `eyes_over_cards` focus:
+  // HIDE the active donor's own edge cue completely (never stamp `Hank · 4c ►` over his pluckable red card fan!)
+  // and lift the opposite offscreen cue cleanly into open upper sky/pond (~24% vh, clear of North's wrist/fan)!
+  const oldMaidActiveSideDonorCompass: 'west' | 'east' | null = (() => {
+    if (state.visual.gameId !== 'old_maid' || state.visual.phase !== 'playing') return null;
+    const donor = state.visual.rivals.find(
+      (r) => Boolean(r.allowBlindSlotPick) && r.handCount > 0,
+    );
+    const comp = donor ? (donor.seatCompass ?? donor.compass) : null;
+    return comp === 'west' || comp === 'east' ? comp : null;
+  })();
+
   const computeEdgeCueTop = (side: 'west' | 'east'): number => {
     const isPortraitCue = vw < 760 && vh >= 540;
     const isLandscapeCue = vh < 540 && vw > vh;
-    let minTop = isPortraitCue ? 156 : 54;
+    if (isPortraitCue && vh > 0) {
+      if (
+        state.visual.gameId === 'old_maid' &&
+        oldMaidActiveSideDonorCompass !== null &&
+        side !== oldMaidActiveSideDonorCompass
+      ) {
+        return Math.max(58, Math.round(vh * 0.24));
+      }
+      // Pass O #3: Portrait Upper Window Margin (`~23.5-26% vh`): parked cleanly in the quiet upper window
+      // strictly ABOVE the glowing white brass lampshade, Shelldon's shell, Hank's elbows, AND 280px ABOVE
+      // mid-table prompts (`"Go Fish! Tap center Pond to draw"`) — zero overlap with lamp or whisper!
+      const railTarget = Math.round(vh * 0.245);
+      const minRailFloor = Math.round(vh * 0.215);
+      const maxRailCeil = Math.round(vh * 0.285);
+      const sideLaneHeads = visibleHeadBoxesForCues.filter((h) =>
+        side === 'west' ? h.left < vw * 0.34 : h.right > vw * 0.66,
+      );
+      const maxBelowHeads = sideLaneHeads.reduce(
+        (mx, h) => Math.max(mx, Math.ceil(h.bottom) + 10),
+        railTarget,
+      );
+      let topY = Math.max(railTarget, Math.min(maxRailCeil, maxBelowHeads));
+      if (typeof document !== 'undefined') {
+        const camEl = document.querySelector<HTMLElement>('[data-testid="bc-table-cam-btn"]');
+        if (camEl && !camEl.hidden) {
+          const cr = camEl.getBoundingClientRect();
+          if (cr.width > 1 && cr.height > 1) {
+            const sameSideCam = side === 'east' ? cr.right >= vw * 0.55 : cr.left <= vw * 0.45;
+            if (sameSideCam && topY < cr.bottom + 8 && topY + 44 > cr.top - 8) {
+              topY = Math.max(topY, Math.ceil(cr.bottom) + 10);
+            }
+          }
+        }
+      }
+      const handCap =
+        validHandRects.length > 0 && minHandY < vh
+          ? Math.floor(minHandY - 46)
+          : maxRailCeil;
+      return Math.max(minRailFloor, Math.min(maxRailCeil, handCap, topY));
+    }
+    let minTop = 54;
     if (vw <= 0 || vh <= 0 || typeof document === 'undefined') return minTop;
 
     const upperCeiling = isLandscapeCue ? Math.round(vh * 0.36) : Math.round(vh * 0.34);
     const sameSideCheck = (r: DOMRect): boolean => {
-      if (isPortraitCue) return true;
       return side === 'east' ? r.right >= vw * 0.62 : r.left <= vw * 0.38;
     };
     const sels = [
@@ -3747,31 +5191,74 @@ export function syncLiveCameraProjectionChrome(
         minTop = Math.max(minTop, Math.ceil(r.bottom) + 8);
       }
     }
-    if (isPortraitCue) {
-      // Also clear North medallion cleanly on Portrait
-      const northAnc = uiRoot.querySelector<HTMLElement>('.seat-medallion-anchor[data-seat-compass="north"]');
-      if (northAnc && !northAnc.classList.contains('is-offscreen')) {
-        const nr = northAnc.querySelector<HTMLElement>('.seat-medallion__plate')?.getBoundingClientRect();
-        if (nr && nr.width > 1 && nr.height > 1 && nr.top < vh * 0.3) {
-          minTop = Math.max(minTop, Math.ceil(nr.bottom) + 8);
-        }
-      }
-    }
-    return Math.min(Math.round(vh * 0.36), minTop);
+    return Math.min(Math.round(vh * 0.42), minTop);
   };
+
+  const goFishSelectedSideCompass: 'west' | 'east' | null = (() => {
+    if (state.visual.gameId !== 'go_fish' || state.visual.rivals.length < 2) return null;
+    if (manualSeat === 'west' || manualSeat === 'east') return manualSeat;
+    if (liveCameraFocusSeat === 'west' || liveCameraFocusSeat === 'east') return liveCameraFocusSeat;
+    const sel = state.visual.rivals.find((r) => r.isSelectedTarget);
+    const comp = sel ? (sel.seatCompass ?? sel.compass) : null;
+    return comp === 'west' || comp === 'east' ? comp : null;
+  })();
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-seat-cue]').forEach((cue) => {
     const compass = cue.dataset.seatCue as 'west' | 'east';
     const proj = projByCompass.get(compass);
-    const trulyOffscreen = Boolean(
-      proj &&
-        (proj.isOffscreenLeft ||
+    const medAnchorEl = uiRoot.querySelector<HTMLElement>(
+      `.seat-medallion-anchor[data-seat-compass="${compass}"]`,
+    );
+    const isPortraitCueNow = vw > 0 && vw < 760 && vh >= 540;
+    // Pass N #1 (P0 GAME-BREAKING FIX): When focused on West in 3P/4P Portrait Go Fish, TableStage's
+    // seat filter may omit East from `seatProjections` (leaving stale `.seat-medallion-anchor` without `.is-offscreen`).
+    // ALWAYS keep the opposite rival's tappable switch pill pinned cleanly inside the viewport edge!
+    const isGoFishOppositeSide = Boolean(
+      isPortraitCueNow &&
+        state.visual.gameId === 'go_fish' &&
+        goFishSelectedSideCompass !== null &&
+        goFishSelectedSideCompass !== compass,
+    );
+    const seatMissingFromProjections = projections.length > 0 && !proj;
+    const isEdgeClippedOppositeGoFish = Boolean(
+      isGoFishOppositeSide &&
+        (seatMissingFromProjections ||
+          !proj ||
+          proj.isOffscreenLeft ||
           proj.isOffscreenRight ||
-          (vw > 0 && (proj.anchorX < 14 || proj.anchorX > vw - 14))),
+          (vw > 0 && (proj.anchorX < 36 || proj.anchorX > vw - 36))),
     );
+    if (isEdgeClippedOppositeGoFish && medAnchorEl) {
+      // [BUG-021] Strict mutual exclusion: NEVER show BOTH an edge cue (`Glimmer • 0B • 4c ►`)
+      // AND a live seat medallion (`◆ Glimmer • 0 Books • 4c`) stacked for the same rival!
+      medAnchorEl.classList.add('is-offscreen');
+    }
+    const medAnchorOffscreen = isEdgeClippedOppositeGoFish
+      ? true
+      : medAnchorEl
+        ? medAnchorEl.classList.contains('is-offscreen')
+        : Boolean(
+            proj &&
+              (proj.isOffscreenLeft ||
+                proj.isOffscreenRight ||
+                (vw > 0 && (proj.anchorX < 14 || proj.anchorX > vw - 14))),
+          );
+    // NEVER render two simultaneous nameplates for the same rival, and NEVER stamp an edge cue
+    // over the actively framed Old Maid 3/4 donor (or manually focused Old Maid side seat)!
+    const hideForOldMaidActiveSide =
+      state.visual.gameId === 'old_maid' &&
+      (compass === oldMaidActiveSideDonorCompass || manualSeat === compass);
     const shouldShowForViewport = Boolean(
-      !isTableCam && !isShowdown && (trulyOffscreen || manualSeat === compass),
+      !isTableCam &&
+        !isShowdown &&
+        !isMacroFeltCam &&
+        !isCloseUpReactionCam &&
+        medAnchorOffscreen &&
+        !hideForOldMaidActiveSide,
     );
+    if (shouldShowForViewport && medAnchorEl) {
+      medAnchorEl.classList.add('is-offscreen');
+    }
     const isFocused = manualSeat === compass;
     cue.classList.toggle('is-focused', isFocused);
     cue.setAttribute('aria-pressed', isFocused ? 'true' : 'false');
@@ -3782,6 +5269,8 @@ export function syncLiveCameraProjectionChrome(
       return;
     }
     cue.classList.remove('is-hidden');
+    const isPortraitCueAlign = vw > 0 && vw < 760 && vh >= 540;
+    cue.style.alignItems = isPortraitCueAlign ? 'flex-start' : '';
     cue.style.top = `${computeEdgeCueTop(compass)}px`;
 
     if (state.activePopover !== null || showWildPetals) {
@@ -3791,12 +5280,165 @@ export function syncLiveCameraProjectionChrome(
 
     cue.classList.remove('is-yielded');
     if (vw > 0 && vh > 0) {
-      const cueRect = cue.getBoundingClientRect();
+      const isPortraitCue = vw < 760 && vh >= 540;
+      // [BUG-034] Clamp West/East side-seat pills strictly to outer screen margins (`4px`) and
+      // constrain plate width cleanly away from North rival's face/brow X-band (`0px` face overlap!).
+      const cuePlateEl = cue.querySelector<HTMLElement>('.seat-edge-cue__plate');
+      if (compass === 'west') {
+        cue.style.left = '4px';
+        cue.style.right = 'auto';
+      } else if (compass === 'east') {
+        cue.style.right = '4px';
+        cue.style.left = 'auto';
+      }
+      if (cuePlateEl) {
+        if (isPortraitCue) {
+          type CueRectLike = { left: number; top: number; right: number; bottom: number };
+          const northHead = visibleHeadBoxesForCues.reduce<CueRectLike | null>(
+            (best, h) => {
+              const cx = (h.left + h.right) * 0.5;
+              const bestCx = best ? (best.left + best.right) * 0.5 : -9999;
+              return !best || Math.abs(cx - vw * 0.5) < Math.abs(bestCx - vw * 0.5) ? h : best;
+            },
+            null,
+          );
+          const marginRoom = northHead
+            ? compass === 'west'
+              ? Math.floor(northHead.left - 8)
+              : Math.floor(vw - northHead.right - 8)
+            : Math.floor(vw * 0.34);
+          if (marginRoom >= 72) {
+            cuePlateEl.style.maxWidth = `${Math.min(138, marginRoom)}px`;
+          } else {
+            cuePlateEl.style.maxWidth = `${Math.min(126, Math.round(vw * 0.34))}px`;
+          }
+        } else {
+          cuePlateEl.style.maxWidth = '';
+        }
+      }
+      let cueRect = cue.getBoundingClientRect();
       if (cueRect.width > 1 && cueRect.height > 1) {
-        const exceedsMidBand = cueRect.bottom > vh * 0.56;
+        const cueHNow = Math.max(24, Math.ceil(cueRect.height));
+        const minHeadTop = visibleHeadBoxesForCues.reduce((mn, h) => Math.min(mn, h.top), vh);
+        const maxHeadBottom = visibleHeadBoxesForCues.reduce((mx, h) => Math.max(mx, h.bottom), 0);
+        // Hard face protection for edge cues: if it ever touches ANY rival's head on Portrait,
+        // move strictly ABOVE or BELOW the head — NEVER staying across North rival's face/brow!
+        const hitHead = visibleHeadBoxesForCues.find((h) => rectsOverlap(cueRect, h, 2));
+        if (hitHead) {
+          const aboveHeadTop = Math.floor(hitHead.top - cueHNow - 4);
+          if (isPortraitCue && aboveHeadTop >= 54) {
+            cue.style.top = `${aboveHeadTop}px`;
+            cueRect = cue.getBoundingClientRect();
+          } else {
+            const safeBelowHead = Math.min(
+              Math.round(vh * (isPortraitCue ? 0.44 : 0.58)),
+              Math.ceil(hitHead.bottom) + 6,
+            );
+            cue.style.top = `${safeBelowHead}px`;
+            cueRect = cue.getBoundingClientRect();
+          }
+        }
+        // If an edge cue grazes a visible medallion (e.g. Go Fish Ask-Cam wide `ASK ▸` nameplate),
+        // re-park cleanly clear while staying above Portrait Pullman tea saucer & brass lamp!
+        const hitMed = medallionRects.find((r) => rectsOverlap(cueRect, r, 2));
+        if (hitMed) {
+          const steppedTop = Math.min(
+            Math.round(vh * (isPortraitCue ? 0.46 : 0.44)),
+            Math.ceil(hitMed.bottom) + 8,
+          );
+          cue.style.top = `${steppedTop}px`;
+          cueRect = cue.getBoundingClientRect();
+        }
+        // Keep ◄ West / East ► strictly clear of turn-whisper ("Hank is considering...") & banter rail (0px collision!)
+        const hitWhisper = whisperRects.find((wr) => rectsOverlap(cueRect, wr, 4));
+        if (hitWhisper) {
+          const cueH = Math.max(24, Math.ceil(cueRect.height));
+          const maxHeadBottomForW = visibleHeadBoxesForCues.reduce(
+            (mx, h) => Math.max(mx, Math.ceil(h.bottom) + 8),
+            Math.round(vh * 0.34),
+          );
+          const aboveWhisperY = Math.floor(hitWhisper.top - cueH - 6);
+          const belowWhisperY = Math.ceil(hitWhisper.bottom + 6);
+          const propCeiling = isPortraitCue ? Math.round(vh * 0.46) : Math.round(vh * 0.62);
+          const handCeiling =
+            validHandRects.length > 0 && minHandY < vh
+              ? Math.min(propCeiling, Math.floor(minHandY - cueH - 4))
+              : propCeiling;
+          if (aboveWhisperY >= maxHeadBottomForW) {
+            cue.style.top = `${aboveWhisperY}px`;
+            cueRect = cue.getBoundingClientRect();
+          } else if (belowWhisperY <= handCeiling) {
+            cue.style.top = `${belowWhisperY}px`;
+            cueRect = cue.getBoundingClientRect();
+          }
+        }
+        const isGoFishSwitchCue =
+          cue.classList.contains('is-gofish-switch') || isGoFishOppositeSide;
+        const exceedsMidBand = cueRect.bottom > vh * (isPortraitCue ? 0.65 : 0.56);
         const hitsSpeech = speechRects.some((r) => rectsOverlap(cueRect, r, 3));
+        const stillHitsWhisper = whisperRects.some((r) => rectsOverlap(cueRect, r, 3));
         const hitsMedallion = medallionRects.some((r) => rectsOverlap(cueRect, r, 2));
-        if (exceedsMidBand || hitsSpeech || hitsMedallion) {
+        const stillHitsHead = visibleHeadBoxesForCues.some((h) => rectsOverlap(cueRect, h, 2));
+        if (isGoFishSwitchCue || (isPortraitCue && (hitsMedallion || stillHitsHead))) {
+          // [BUG-034] NEVER vanish outer-edge cues AND NEVER leave them stamped over North rival's face/brow!
+          // Search above-head, below-head, and outer-margin bands and pick the ZERO-head-overlap slot!
+          if (exceedsMidBand || hitsSpeech || stillHitsWhisper || hitsMedallion || stillHitsHead) {
+            const altTops = [
+              ...(minHeadTop < vh && minHeadTop - cueHNow - 6 >= 52
+                ? [Math.floor(minHeadTop - cueHNow - 6)]
+                : []),
+              ...(maxHeadBottom > 0
+                ? [Math.min(Math.round(vh * 0.45), Math.ceil(maxHeadBottom + 6))]
+                : []),
+              Math.round(vh * 0.36),
+              Math.round(vh * 0.42),
+              Math.round(vh * 0.115),
+              Math.round(vh * 0.245),
+              Math.round(vh * 0.16),
+              Math.round(vh * 0.295),
+            ];
+            const cueOverlapArea = (
+              a: { left: number; top: number; right: number; bottom: number },
+              b: { left: number; top: number; right: number; bottom: number },
+              pad = 0,
+            ): number => {
+              const ox = Math.min(a.right + pad, b.right + pad) - Math.max(a.left - pad, b.left - pad);
+              const oy = Math.min(a.bottom + pad, b.bottom + pad) - Math.max(a.top - pad, b.top - pad);
+              return ox > 0 && oy > 0 ? ox * oy : 0;
+            };
+            let bestTop = Math.round(vh * 0.38);
+            let bestPenalty = Number.POSITIVE_INFINITY;
+            for (const altY of altTops) {
+              cue.style.top = `${altY}px`;
+              cueRect = cue.getBoundingClientRect();
+              const headArea = visibleHeadBoxesForCues.reduce(
+                (acc, h) => acc + cueOverlapArea(cueRect, h, 2),
+                0,
+              );
+              const medArea = medallionRects.reduce(
+                (acc, r) => acc + cueOverlapArea(cueRect, r, 2),
+                0,
+              );
+              const whArea = whisperRects.reduce(
+                (acc, r) => acc + cueOverlapArea(cueRect, r, 2),
+                0,
+              );
+              const score = headArea * 1_000_000 + medArea * 50_000 + whArea * 10_000;
+              if (score < bestPenalty) {
+                bestPenalty = score;
+                bestTop = altY;
+              }
+              if (score === 0) break;
+            }
+            cue.style.top = `${bestTop}px`;
+          }
+        } else if (
+          exceedsMidBand ||
+          hitsSpeech ||
+          stillHitsWhisper ||
+          stillHitsHead ||
+          hitsMedallion
+        ) {
           cue.classList.add('is-yielded');
         }
       }
@@ -3836,52 +5478,428 @@ export function syncLiveCameraProjectionChrome(
           }
         };
         considerBottomObstacle(uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tools'));
+        considerBottomObstacle(uiRoot.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]'));
         considerBottomObstacle(uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]'));
         considerBottomObstacle(uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical'));
         considerBottomObstacle(gameBugEl);
         const clampedLeft = Math.min(Math.round(vw * 0.44), leftUsedPx);
         const clampedRight = Math.min(Math.round(vw * 0.44), rightUsedPx);
         const availW = Math.max(160, vw - clampedLeft - clampedRight);
+        aboveStack.style.top = 'auto';
+        aboveStack.style.bottom = '14px';
         aboveStack.style.left = `${clampedLeft}px`;
         aboveStack.style.right = `${clampedRight}px`;
         aboveStack.style.width = 'auto';
         aboveStack.style.maxWidth = `${availW}px`;
         aboveStack.style.transform = 'none';
         aboveStack.style.alignItems = 'center';
+      } else if (isLandscapeScreen && !isTableCam && !isShowdown) {
+        // Mobile Landscape 844x390: keep bottom-center whisper strictly clear of bottom-left `You` ledger
+        // AND bottom-right `Pass 0/3` / CTA button, and compact Crazy Eights suit text so it NEVER clips at y=365px!
+        const whisperPillLand = aboveStack.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]');
+        if (whisperPillLand && state.visual.gameId === 'crazy_eights' && whisperPillLand.textContent) {
+          const compactC8 = whisperPillLand.textContent.replace(
+            /\s*[—–-]\s*Matches active\s+[A-Za-z]+\s*\(([♠♥♦♣])\)/i,
+            ' • Matches $1',
+          );
+          if (compactC8 !== whisperPillLand.textContent) {
+            whisperPillLand.textContent = compactC8;
+          }
+        }
+        const youElLand = uiRoot.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+        const ctaElLand = uiRoot.querySelector<HTMLElement>('[data-testid="console-primary-cta"]');
+        const utilElLand = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+        let leftClear = 18;
+        let rightClear = 18;
+        if (youElLand && !youElLand.hidden) {
+          const yr = youElLand.getBoundingClientRect();
+          if (yr.width > 1 && yr.bottom > vh - 64 && yr.right < vw * 0.56) {
+            leftClear = Math.max(leftClear, Math.ceil(yr.right) + 12);
+          }
+        }
+        for (const rightEl of [ctaElLand, utilElLand]) {
+          if (!rightEl || rightEl.hidden || rightEl.classList.contains('is-idle-hidden')) continue;
+          const cr = rightEl.getBoundingClientRect();
+          if (cr.width > 1 && cr.bottom > vh - 64 && cr.left > vw * 0.52) {
+            rightClear = Math.max(rightClear, Math.ceil(vw - cr.left) + 12);
+          }
+        }
+        const availLandW = vw - leftClear - rightClear;
+        if (availLandW >= 160) {
+          aboveStack.style.left = `${leftClear}px`;
+          aboveStack.style.right = `${rightClear}px`;
+          aboveStack.style.width = 'auto';
+          aboveStack.style.maxWidth = `${availLandW}px`;
+          aboveStack.style.transform = 'none';
+          aboveStack.style.alignItems = 'center';
+        }
+        // Pass Q1 #2: Keep Crazy Eights active-play prompt cleanly ABOVE the foreground hand on 844x390
+        // (zero y=365px bottom-edge clip below the hand!)
+        if (
+          state.visual.gameId === 'crazy_eights' &&
+          validHandRects.length > 0 &&
+          minHandY < vh &&
+          minHandY >= 120
+        ) {
+          aboveStack.style.top = 'auto';
+          aboveStack.style.bottom = `${Math.max(54, Math.min(Math.round(vh * 0.44), Math.ceil(vh - minHandY + 8)))}px`;
+        }
       } else if (!isLandscapeScreen && !isDesktopScreen && !isTableCam && !isShowdown) {
-        // Center Portrait prompt strictly within viewport bounds [12px, vw - 12px] without CSS left:50%+width:auto 50vw shrink-to-fit clamp!
+        // Center Portrait prompt strictly within viewport bounds [12px, vw - 12px] (`<= 366px` on 390px!) without CSS 50vw shrink-to-fit clamp!
+        const portraitPromptMaxW = Math.min(366, Math.max(240, vw - 24));
+        const portraitPromptW =
+          state.visual.gameId === 'classic_war'
+            ? portraitPromptMaxW
+            : Math.min(340, Math.max(240, vw - 24));
         aboveStack.style.left = '50%';
         aboveStack.style.right = 'auto';
-        aboveStack.style.width = `${Math.min(340, Math.max(240, vw - 24))}px`;
+        aboveStack.style.width = `${portraitPromptW}px`;
         aboveStack.style.maxWidth = 'calc(100vw - 24px)';
         aboveStack.style.transform = 'translateX(-50%)';
         aboveStack.style.alignItems = 'center';
-        // Guard against wide-glyph <=35-char strings (e.g. wide uppercase custom names) bleeding past the pill border under white-space: nowrap
+        // [BUG-016] Guarantee Classic War spoils/final-round whispers & any wide-glyph strings wrap cleanly inside `<= 366px` (0px right-edge clip!)
         const whisperPill = aboveStack.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]');
-        if (whisperPill?.dataset.compactCandidate === '1') {
-          whisperPill.classList.add('is-compact-prompt');
-          if (whisperPill.clientWidth > 1 && whisperPill.scrollWidth > whisperPill.clientWidth + 1) {
+        if (whisperPill) {
+          whisperPill.style.maxWidth = `${portraitPromptMaxW}px`;
+          whisperPill.style.boxSizing = 'border-box';
+          if (state.visual.gameId === 'classic_war') {
             whisperPill.classList.remove('is-compact-prompt');
+            whisperPill.style.whiteSpace = 'normal';
+            whisperPill.style.overflowWrap = 'anywhere';
+          } else if (whisperPill.dataset.compactCandidate === '1') {
+            whisperPill.classList.add('is-compact-prompt');
+            if (whisperPill.clientWidth > 1 && whisperPill.scrollWidth > whisperPill.clientWidth + 1) {
+              whisperPill.classList.remove('is-compact-prompt');
+              whisperPill.style.whiteSpace = 'normal';
+            }
           }
         }
         if (validHandRects.length > 0 && minHandY < vh) {
-          // Portrait ALWAYS anchors `.table-above-hand-stack` cleanly just above foreground hand top (`minHandY - handGapPx`)
-          // so it NEVER floats up over center trick cards (`Q♠` during `macro_felt` or `2♣ 3♣ 7♣` mid-trick)!
-          // In Old Maid with 1-tier hand & laid human pairs, reserve extra band above the pair piles sitting just above the hand.
-          // In Tactical 3-Card War, tuck tightly right above the 3 reserve cards (clear of BOTH lower felt medallions!).
+          // Portrait prompt clearance:
+          // Clear BOTH foreground hand cards (including 11-card Gin 2-tier hands & Hearts 1-row Trick 4),
+          // felt Stock/Discard/trick cards, AND North's locked editorial nameplate (>= 8px gap)!
           const stRect = aboveStack.getBoundingClientRect();
-          const stackHeight = stRect.height > 1 ? stRect.height : 34;
+          const whisperLen = whisperPill?.textContent?.trim().length ?? 0;
+          const stackHeight = stRect.height > 1 ? Math.ceil(stRect.height) : whisperLen > 38 ? 42 : 28;
           const isOldMaidSingleTierWithPairs =
             state.visual.gameId === 'old_maid' &&
             state.visual.humanHand.length < 8 &&
             (state.visual.tableTracker?.seatGroups?.some((g) => g.isHuman && g.sets.length > 0) ?? false);
           const isTacticalWarHand =
             state.visual.gameId === 'classic_war' && !Boolean(state.visual.humanHand[0]?.faceDown);
-          const handGapPx = isOldMaidSingleTierWithPairs ? 36 : isTacticalWarHand ? 10 : 12;
-          const minTopAllowed = Math.max(84, Math.round(vh * 0.24));
+          const isShortHeartsHand =
+            state.visual.gameId === 'hearts' &&
+            state.visual.humanHand.length > 0 &&
+            state.visual.humanHand.length <= 5;
+          const handRowsPresent = new Set(
+            (state.handCardBounds ?? [])
+              .filter(
+                (b) => Number.isFinite(b.minY) && Number.isFinite(b.maxY) && b.maxY > b.minY + 10,
+              )
+              .map((b) => b.row ?? 0),
+          );
+          const hasTwoHandRows =
+            handRowsPresent.size >= 2 ||
+            handRowsPresent.has(1) ||
+            (state.visual.gameId === 'hearts' &&
+              !state.visual.completedTrickHold &&
+              state.visual.humanHand.length >= 11);
+          const isDenseTwoTierHand =
+            state.visual.humanHand.length >= 8 && state.visual.gameId !== 'classic_war';
+          const stagedPopExtraPx =
+            state.stagedCard && state.visual.gameId === 'go_fish' ? 30 : 0;
+          const handGapPx =
+            (isOldMaidSingleTierWithPairs
+              ? 36
+              : isTacticalWarHand
+                ? 10
+                : isShortHeartsHand
+                  ? 20
+                  : hasTwoHandRows
+                    ? 16
+                    : state.visual.gameId === 'crazy_eights'
+                      ? 14
+                      : 12) + stagedPopExtraPx;
+
+          // Resolve placed visible rival medallions (North AND active West/East in 3P Go Fish!) + their held card fans
+          // so prompts (`Ask Gus for 7s`, `Follow ♦`, `Tap a card to discard`) NEVER collide with `◆ ASK ▸ Gus`,
+          // `◆ Hank • 0 pts`, `◆ Cleo`, OR any visible rival's held card fan!
+          let northMedBottom = 84;
+          uiRoot.querySelectorAll<HTMLElement>('.seat-medallion-anchor').forEach((anc) => {
+            if (anc.classList.contains('is-offscreen') || anc.classList.contains('is-macro-hidden')) {
+              return;
+            }
+            const plate = anc.querySelector<HTMLElement>('.seat-medallion__plate') ?? anc;
+            const nr = plate.getBoundingClientRect();
+            const parsedTop = Number.parseFloat(anc.style.top || '');
+            const measuredBottom =
+              nr.height > 1 && nr.bottom > 1
+                ? Math.ceil(nr.bottom)
+                : Number.isFinite(parsedTop)
+                  ? Math.ceil(parsedTop + 26)
+                  : 0;
+            if (measuredBottom > 0 && measuredBottom < vh * 0.62) {
+              northMedBottom = Math.max(northMedBottom, measuredBottom);
+            }
+          });
+          for (const sp of state.seatProjections ?? []) {
+            if (sp.isOffscreenLeft || sp.isOffscreenRight) continue;
+            if (sp.heldFanRect && sp.heldFanRect.maxY > 0 && sp.heldFanRect.maxY < vh * 0.56) {
+              northMedBottom = Math.max(northMedBottom, Math.ceil(sp.heldFanRect.maxY) + 4);
+            }
+          }
+
+          // Collect center felt card boxes (Stock / Discard / Trick cards) so prompt NEVER stamps over cards!
+          type PromptBox = { left: number; top: number; right: number; bottom: number };
+          const feltCardBoxes: PromptBox[] = [];
+          const pLeft = Math.round((vw - Math.min(340, Math.max(240, vw - 24))) * 0.5);
+          const pRight = vw - pLeft;
+          let hasRealTableStackBounds = false;
+          for (const tb of state.tableStackBounds ?? []) {
+            if (!Number.isFinite(tb.minX) || tb.maxX <= tb.minX + 6) continue;
+            // In Old Maid, ignore far-left / far-right pair piles outside the center prompt lane
+            // so `"Pair twins..."` & `"Pluck 1 card..."` stay cleanly on the open lower felt band (NEVER pushed up onto paws/fans!)
+            if (
+              state.visual.gameId === 'old_maid' &&
+              (tb.maxX < pLeft + 44 || tb.minX > pRight - 44)
+            ) {
+              continue;
+            }
+            if (tb.minY < minHandY - 6 && tb.maxY > vh * 0.30) {
+              hasRealTableStackBounds = true;
+              feltCardBoxes.push({
+                left: tb.minX - 6,
+                top: tb.minY - 6,
+                right: tb.maxX + 6,
+                bottom: tb.maxY + 6,
+              });
+            }
+          }
+          // Only synthesize approximate `cardHalfH` boxes from `projectedTargets` when real `tableStackBounds`
+          // are absent (or for center cards not tracked in `tableStackBounds`), preventing bloated Pond/Discard
+          // proxy boxes from shoving Gin Rummy's `"Tap a card to discard"` up into Cleo's red card fan!
+          const cardHalfW = Math.round(vw * 0.122);
+          const cardHalfH = Math.round(vh * 0.068);
+          for (const pt of state.projectedTargets ?? []) {
+            if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') {
+              continue;
+            }
+            if (hasRealTableStackBounds && (pt.kind === 'pond' || pt.kind === 'table_stack')) {
+              continue;
+            }
+            if (hasRealTableStackBounds && state.visual.gameId === 'gin_rummy') {
+              continue;
+            }
+            if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+            if (pt.y < vh * 0.30 || pt.y > minHandY + 12) continue;
+            feltCardBoxes.push({
+              left: pt.x - cardHalfW,
+              top: pt.y - cardHalfH,
+              right: pt.x + cardHalfW,
+              bottom: pt.y + cardHalfH,
+            });
+          }
+          if (state.cameraMode !== 'topdown') {
+            if (
+              feltCardBoxes.length === 0 &&
+              state.visual.gameId === 'hearts' &&
+              state.visual.centerCards.length > 0
+            ) {
+              // True Portrait Pullman Hero-camera Hearts trick diamond envelope (~56%-72% vh):
+              // Keeps `Follow ♣ • Gus led 2♣ · J♣ high` cleanly in the open upper-felt Corridor B
+              // (~50-54% vh) strictly ABOVE `2♣`/`J♣` and strictly BELOW `◆ Gus`!
+              feltCardBoxes.push({
+                left: Math.round(vw * 0.14),
+                top: Math.round(vh * 0.56),
+                right: Math.round(vw * 0.86),
+                bottom: Math.round(vh * 0.72),
+              });
+            } else if (
+              state.visual.gameId === 'go_fish' &&
+              state.visual.pond.visible &&
+              state.visual.pond.count > 0
+            ) {
+              // Guard the true lower-felt splayed red Go Fish Pond (~63%-76% vh on Portrait Hero optics!)
+              // so `"Your turn — ask for a rank"` parks cleanly ABOVE the red Pond cards on open green felt!
+              feltCardBoxes.push({
+                left: Math.round(vw * 0.14),
+                top: Math.round(vh * 0.632),
+                right: Math.round(vw * 0.86),
+                bottom: Math.round(vh * 0.76),
+              });
+            } else if (
+              feltCardBoxes.length === 0 &&
+              (state.visual.gameId === 'crazy_eights' || state.visual.gameId === 'gin_rummy') &&
+              (state.visual.pond.visible || state.visual.centerCards.length > 0)
+            ) {
+              feltCardBoxes.push({
+                left: Math.round(vw * 0.16),
+                top: Math.round(vh * 0.50),
+                right: Math.round(vw * 0.84),
+                bottom: Math.round(vh * 0.65),
+              });
+            }
+          }
+
+          const minTopAllowed = Math.max(84, Math.round(vh * 0.24), northMedBottom + 6);
           const maxBottomPx = Math.max(72, Math.round(vh - minTopAllowed - stackHeight));
-          const neededBottomPx = Math.max(72, Math.ceil(vh - minHandY + handGapPx));
-          aboveStack.style.bottom = `${Math.min(maxBottomPx, neededBottomPx)}px`;
+          const twoTierMinBottomPx = isDenseTwoTierHand ? Math.round(vh * 0.305) : 72;
+          const handLimitTop = Math.min(
+            minHandY - handGapPx,
+            vh - twoTierMinBottomPx,
+          );
+
+          let finalBottomPx: number;
+          if (feltCardBoxes.length > 0) {
+            const minFeltTop = Math.min(...feltCardBoxes.map((b) => b.top));
+            const maxFeltBottom = Math.max(...feltCardBoxes.map((b) => b.bottom));
+            const preferredFeltGap = 14;
+            const tightFeltGap = 6;
+            // In Gin Rummy & Go Fish Portrait Corridor B, sit snugly directly above Stock/Discard/Pond (~6px gap)
+            // so Gin clears Cleo's fan AND Go Fish clears Gus's hooves!
+            const corrBGap =
+              state.visual.gameId === 'gin_rummy' || state.visual.gameId === 'go_fish'
+                ? 6
+                : preferredFeltGap;
+            // Corridor A (preferred >= +14px clear below Stock/Discard/trick cards AND >= +14..16px above foreground hand)
+            const corrA14Top = Math.max(minTopAllowed, maxFeltBottom + preferredFeltGap);
+            const corrABottom = handLimitTop;
+            // Corridor B (clear above Stock/Discard/trick cards AND below North nameplate / Cleo's fan)
+            const corrBTop = minTopAllowed;
+            const corrB14Bottom = Math.min(minFeltTop - corrBGap, handLimitTop);
+            // Secondary tight corridors (6px felt clearance) when viewport cannot fit full 14px on both sides
+            const corrA6Top = Math.max(minTopAllowed, maxFeltBottom + tightFeltGap);
+            const corrB6Bottom = Math.min(minFeltTop - tightFeltGap, handLimitTop);
+            let chosenTop: number;
+            if (corrABottom - corrA14Top >= stackHeight) {
+              chosenTop = Math.min(
+                corrABottom - stackHeight,
+                Math.round((corrA14Top + corrABottom - stackHeight) * 0.5),
+              );
+            } else if (corrABottom - corrA6Top >= stackHeight) {
+              // Keep turn prompts (`Play Clubs (♣)...`) pinned cleanly in the lower prompt lane above the player hand
+              // BEFORE ever considering jumping up into Corridor B near rival hands!
+              chosenTop = Math.min(corrABottom - stackHeight, corrA6Top + 2);
+            } else if (corrB14Bottom - corrBTop >= stackHeight) {
+              chosenTop = corrB14Bottom - stackHeight;
+            } else if (corrB6Bottom - corrBTop >= stackHeight) {
+              chosenTop = corrB6Bottom - stackHeight;
+            } else {
+              // Tight viewport fallback: scan vertical slot strictly above Row 1 (`minHandY - stackHeight - handGapPx`),
+              // minimizing overlap with hand, felt cards & North nameplate
+              const scanMinY = Math.max(84, northMedBottom + 6);
+              const scanMaxY = Math.max(scanMinY, Math.floor(minHandY - stackHeight - handGapPx));
+              let bestY = scanMinY;
+              let bestPenalty = Infinity;
+              const promptOvArea = (
+                a: PromptBox,
+                b: PromptBox,
+                pad = 0,
+              ): number => {
+                const ox = Math.max(0, Math.min(a.right, b.right + pad) - Math.max(a.left, b.left - pad));
+                const oy = Math.max(0, Math.min(a.bottom, b.bottom + pad) - Math.max(a.top, b.top - pad));
+                return ox * oy;
+              };
+              for (let y = scanMinY; y <= scanMaxY; y += 4) {
+                const box = { left: pLeft, top: y, right: pRight, bottom: y + stackHeight };
+                let handOv = 0;
+                for (const hr of validHandRects) handOv += promptOvArea(box, hr, handGapPx);
+                let feltOv = 0;
+                for (const fb of feltCardBoxes) feltOv += promptOvArea(box, fb, 4);
+                const northPen = y < northMedBottom + 6 ? (northMedBottom + 6 - y) * 180 : 0;
+                const penalty =
+                  handOv * 10_000 +
+                  feltOv * 500 +
+                  northPen +
+                  Math.abs(y - (minFeltTop - stackHeight - preferredFeltGap)) * 0.1;
+                if (penalty < bestPenalty) {
+                  bestPenalty = penalty;
+                  bestY = y;
+                }
+              }
+              chosenTop = bestY;
+            }
+            const neededBottomPx = Math.max(72, Math.round(vh - (chosenTop + stackHeight)));
+            finalBottomPx = Math.min(maxBottomPx, neededBottomPx);
+          } else {
+            const neededBottomPx = Math.max(
+              72,
+              twoTierMinBottomPx,
+              Math.ceil(vh - minHandY + handGapPx),
+            );
+            finalBottomPx = Math.min(maxBottomPx, neededBottomPx);
+          }
+
+          // Pass N #2 + Pass O #3 + Pass P #2 Universal Portrait Rival-Head, Thinking-Text & Old Maid Fan Guard:
+          // NEVER stamp `"Glimmer is studying her cards closely"`, `"Your turn — ask for a rank"`,
+          // or `"Pluck 1 card from Camille's fan"` across ANY rival's eyes/head/fan!
+          // Lock CPU thinking/status prompts AND any head-overlapping prompt strictly into the open lower felt band above the hand!
+          {
+            const whisperTextNow = whisperPill?.textContent?.trim() ?? '';
+            const isRivalThinkingPrompt =
+              !state.visual.isHumanTurn ||
+              /\b(?:studying|considering|thinking|pondering|mulling|eyeballing)\b/i.test(whisperTextNow);
+            const curTop = vh - finalBottomPx - stackHeight;
+            const curBot = curTop + stackHeight;
+            const overlappingBoxes: Array<{ minY: number; maxY: number }> = [];
+            let allVisibleHeadMaxY = 0;
+            for (const sp of state.seatProjections ?? []) {
+              if (sp.isOffscreenLeft || sp.isOffscreenRight) continue;
+              const sh = sp.safeHeadRect ?? sp.headBounds;
+              allVisibleHeadMaxY = Math.max(allVisibleHeadMaxY, sh.maxY);
+              if (
+                sh.maxX > pLeft - 8 &&
+                sh.minX < pRight + 8 &&
+                curBot > sh.minY - 6 &&
+                curTop < sh.maxY + 8
+              ) {
+                overlappingBoxes.push({ minY: sh.minY, maxY: sh.maxY });
+              }
+              if (state.visual.gameId === 'old_maid') {
+                const fanRect = sp.heldFanRect ?? {
+                  minX: sh.minX - 24,
+                  maxX: sh.maxX + 24,
+                  minY: sh.maxY,
+                  maxY: Math.min(Math.round(vh * 0.50), sh.maxY + Math.round(vh * 0.22)),
+                };
+                if (
+                  fanRect.maxX > pLeft - 8 &&
+                  fanRect.minX < pRight + 8 &&
+                  curBot > fanRect.minY - 4 &&
+                  curTop < fanRect.maxY + 8
+                ) {
+                  overlappingBoxes.push({ minY: fanRect.minY, maxY: fanRect.maxY });
+                }
+              }
+            }
+            if (isRivalThinkingPrompt && allVisibleHeadMaxY > 0 && curTop < Math.max(allVisibleHeadMaxY + 12, Math.round(vh * 0.50))) {
+              const handClearTop = Math.max(84, Math.floor(minHandY - stackHeight - 8));
+              const thinkingFeltTop = Math.min(
+                handClearTop,
+                Math.max(Math.ceil(allVisibleHeadMaxY) + 14, Math.round(vh * 0.55)),
+              );
+              if (thinkingFeltTop >= allVisibleHeadMaxY + 8) {
+                finalBottomPx = Math.max(72, Math.round(vh - (thinkingFeltTop + stackHeight)));
+              }
+            } else if (overlappingBoxes.length > 0) {
+              const maxObBottom = Math.max(...overlappingBoxes.map((b) => b.maxY));
+              const minObTop = Math.min(...overlappingBoxes.map((b) => b.minY));
+              const handClearTop = Math.max(84, Math.floor(minHandY - stackHeight - 8));
+              const lowerFeltTop = Math.min(
+                handClearTop,
+                Math.max(Math.ceil(maxObBottom) + 10, Math.round(vh * 0.56)),
+              );
+              const aboveHeadTop = Math.max(84, northMedBottom + 4);
+              if (lowerFeltTop >= maxObBottom + 6 && lowerFeltTop + stackHeight <= minHandY - 4) {
+                finalBottomPx = Math.max(72, Math.round(vh - (lowerFeltTop + stackHeight)));
+              } else if (handClearTop >= maxObBottom + 6) {
+                finalBottomPx = Math.max(72, Math.round(vh - (handClearTop + stackHeight)));
+              } else if (aboveHeadTop + stackHeight <= minObTop - 6) {
+                finalBottomPx = Math.max(72, Math.round(vh - (aboveHeadTop + stackHeight)));
+              }
+            }
+          }
+          aboveStack.style.bottom = `${finalBottomPx}px`;
         } else {
           // During Classic Face-Down War or `macro_felt` (empty validHandRects),
           // park centered in the lower floor apron (bottom: 84px) completely BELOW center cards & strictly within [12px, vw-12px]!
@@ -3906,11 +5924,17 @@ export function syncLiveCameraProjectionChrome(
         ? document.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]')
         : null;
     if (banterEl) {
+      const prevLockedSig = banterEl.dataset.lockedPlacementSig ?? '';
+      const prevLockedLeft = Number.parseFloat(banterEl.style.left || '');
+      const prevLockedTop = Number.parseFloat(banterEl.style.top || '');
+      const prevLockedMaxW = banterEl.style.maxWidth || '';
+
       banterEl.style.top = '';
       banterEl.style.bottom = '';
       banterEl.style.left = '';
       banterEl.style.right = '';
       banterEl.style.maxWidth = '';
+      banterEl.style.transform = '';
 
       let bRect = banterEl.getBoundingClientRect();
       let bw = Math.max(180, Math.ceil(bRect.width || banterEl.offsetWidth || 280));
@@ -3975,19 +5999,42 @@ export function syncLiveCameraProjectionChrome(
       const visibleProjs = (state.seatProjections ?? []).filter(
         (p) => !p.isOffscreenLeft && !p.isOffscreenRight,
       );
-      const headObs: BoxRect[] = visibleProjs.map((p) => ({
-        left: p.headBounds.minX,
-        top: p.headBounds.minY,
-        right: p.headBounds.maxX,
-        bottom: p.headBounds.maxY,
-      }));
-      // Protect rival torso & held card fan directly below each visible rival's head!
-      const rivalHandObs: BoxRect[] = visibleProjs.map((p) => ({
-        left: p.headBounds.minX - 24,
-        top: p.headBounds.maxY,
-        right: p.headBounds.maxX + 24,
-        bottom: p.headBounds.maxY + Math.round(vh * 0.17),
-      }));
+      // Use full un-eroded `safeHeadRect` + generous halo so upper-left banter NEVER grazes Hank's forehead or tall mule ears!
+      const headObs: BoxRect[] = visibleProjs.map((p) => {
+        const s = p.safeHeadRect ?? p.headBounds;
+        return {
+          left: s.minX - 10,
+          top: Math.max(0, s.minY - 10),
+          right: s.maxX + 10,
+          bottom: s.maxY + 8,
+        };
+      });
+      // Protect rival torso & held card fan directly below each visible rival's head (using Graphics' real `heldFanRect` when present!).
+      // Classic War rivals play from a tabletop deck stack rather than a wide hand fan, so omit the synthetic fallback box in War!
+      const rivalHandObs: BoxRect[] = visibleProjs.flatMap((p) => {
+        if (p.heldFanRect) {
+          return [
+            {
+              left: p.heldFanRect.minX - 6,
+              top: Math.max(0, p.heldFanRect.minY - 6),
+              right: p.heldFanRect.maxX + 6,
+              bottom: p.heldFanRect.maxY + 6,
+            },
+          ];
+        }
+        if (state.visual.gameId === 'classic_war') {
+          return [];
+        }
+        const s = p.safeHeadRect ?? p.headBounds;
+        return [
+          {
+            left: s.minX - 24,
+            top: s.maxY,
+            right: s.maxX + 24,
+            bottom: Math.min(s.maxY + Math.round(vh * 0.14), Math.round(vh * 0.42)),
+          },
+        ];
+      });
 
       const centerStackObs: BoxRect[] = (state.tableStackBounds ?? [])
         .filter((s) => Number.isFinite(s.minX) && s.maxX > s.minX + 6)
@@ -4000,24 +6047,78 @@ export function syncLiveCameraProjectionChrome(
             bottom: s.maxY + (isWarStack ? 42 : 12),
           };
         });
-      // On Portrait Classic War, guard BOTH War draw decks & their circular counter medallions
-      // (left human `pond` stack + green badge, and right CPU `war-draw-cpu` stack + crimson badge hovering north)
-      // so banter NEVER touches either deck or counter medallion even during opening riffle settle!
+      // Include projected center felt targets (Stock / Discard / starter 2♣ / War clash) so banter NEVER lands on cards!
+      const banterCardHalfW = Math.round(vw * (isPortraitScreen ? 0.12 : 0.055));
+      const banterCardHalfH = Math.round(vh * (isPortraitScreen ? 0.072 : 0.085));
+      for (const pt of state.projectedTargets ?? []) {
+        if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') continue;
+        if (!Number.isFinite(pt.x) || !Number.isFinite(pt.y)) continue;
+        centerStackObs.push({
+          left: pt.x - banterCardHalfW,
+          top: Math.max(0, pt.y - banterCardHalfH),
+          right: pt.x + banterCardHalfW,
+          bottom: pt.y + banterCardHalfH,
+        });
+      }
+      // On Portrait Classic War, guard ALL War draw decks, circular counter medallions (bottom-left player green chip 22/27 & 32 deck + right CPU deck),
+      // and the center clash zone so Hank's banter chyron NEVER stamps over player chips, deck stacks, or clash cards!
       if (isPortraitScreen && state.visual.gameId === 'classic_war') {
         centerStackObs.push(
           {
-            left: 6,
-            top: Math.round(vh * 0.515),
-            right: Math.round(vw * 0.36),
-            bottom: Math.round(vh * 0.63),
+            left: 4,
+            top: Math.round(vh * 0.62),
+            right: Math.round(vw * 0.56),
+            bottom: Math.round(vh * 0.90),
           },
           {
-            left: Math.round(vw * 0.72),
+            left: Math.round(vw * 0.14),
+            top: Math.round(vh * 0.50),
+            right: Math.round(vw * 0.86),
+            bottom: Math.round(vh * 0.72),
+          },
+          {
+            left: Math.round(vw * 0.56),
             top: Math.round(vh * 0.43),
-            right: vw - 6,
-            bottom: Math.round(vh * 0.56),
+            right: vw - 4,
+            bottom: Math.round(vh * 0.62),
           },
         );
+      } else if (
+        isPortraitScreen &&
+        state.visual.gameId === 'go_fish' &&
+        state.visual.pond.visible &&
+        state.visual.pond.count > 0
+      ) {
+        // Guard the true splayed Go Fish Pond (~63%-76% vh) so banter NEVER lands on red Pond cards!
+        centerStackObs.push({
+          left: Math.round(vw * 0.12),
+          top: Math.round(vh * 0.628),
+          right: Math.round(vw * 0.88),
+          bottom: Math.round(vh * 0.765),
+        });
+      } else if (
+        isPortraitScreen &&
+        state.visual.gameId === 'hearts' &&
+        state.visual.centerCards.length > 0
+      ) {
+        // Guard played Hearts trick cards (`3♦`, `5♦`, etc.) so banter stays strictly clear of center felt cards!
+        centerStackObs.push({
+          left: Math.round(vw * 0.14),
+          top: Math.round(vh * 0.425),
+          right: Math.round(vw * 0.86),
+          bottom: Math.round(vh * 0.625),
+        });
+      } else if (
+        isPortraitScreen &&
+        (state.visual.gameId === 'crazy_eights' || state.visual.gameId === 'gin_rummy')
+      ) {
+        // Guard Crazy Eights starter 2♣ / Stock and Gin Rummy Stock/Discard so opening banter & Hector chyrons stay 100% clear!
+        centerStackObs.push({
+          left: Math.round(vw * 0.14),
+          top: Math.round(vh * 0.50),
+          right: Math.round(vw * 0.86),
+          bottom: Math.round(vh * 0.665),
+        });
       }
 
       const whisperObs: BoxRect[] = [];
@@ -4042,6 +6143,18 @@ export function syncLiveCameraProjectionChrome(
       const padX = isPortraitScreen ? 10 : 16;
 
       const speakerCompass = (banterEl.dataset.seatCompass ?? 'north') as SeatCompass;
+      const speakerProj = (state.seatProjections ?? []).find((p) => p.compass === speakerCompass);
+      const isOffscreenSideSpeaker = Boolean(
+        isPortraitScreen &&
+          (speakerCompass === 'west' || speakerCompass === 'east') &&
+          speakerProj &&
+          (speakerProj.isOffscreenLeft || speakerProj.isOffscreenRight),
+      );
+      if (isOffscreenSideSpeaker) {
+        banterEl.dataset.offscreenSide = speakerCompass;
+      } else {
+        delete banterEl.dataset.offscreenSide;
+      }
       const speakerMed = medByCompass.get(speakerCompass);
       const westMed = medByCompass.get('west');
       const eastMed = medByCompass.get('east');
@@ -4058,10 +6171,64 @@ export function syncLiveCameraProjectionChrome(
         return sum;
       };
 
+      // Anti-teleport stability guard: if the SAME banter line already sits in a 0px-collision optical lane
+      // on the same viewport/camera mode, preserve its exact locked anchor instead of hijacking top/left every RAF frame!
+      const currentBanterSig = `${banterEl.dataset.banterId ?? ''}|${speakerCompass}|${(banterEl.textContent ?? '').trim().slice(0, 64)}|${vw}x${vh}|${state.cameraMode ?? 'eye_level'}|${isTableCam ? 1 : 0}|${Math.round(minHandY / 16)}|${medObs.length}`;
+      if (
+        prevLockedSig &&
+        prevLockedSig === currentBanterSig &&
+        Number.isFinite(prevLockedLeft) &&
+        Number.isFinite(prevLockedTop)
+      ) {
+        const prevW = prevLockedMaxW ? Math.min(bw, Number.parseInt(prevLockedMaxW, 10) || bw) : bw;
+        const parsedLockedH = Number.parseFloat(banterEl.dataset.lockedHeight || '');
+        const prevH = Number.isFinite(parsedLockedH) && parsedLockedH > 0 ? Math.max(bh, parsedLockedH) : bh;
+        const lockedBox: BoxRect = {
+          left: prevLockedLeft,
+          top: prevLockedTop,
+          right: prevLockedLeft + prevW,
+          bottom: prevLockedTop + prevH,
+        };
+        const lockedStillClean =
+          prevLockedLeft >= padX &&
+          prevLockedLeft + prevW <= vw - padX &&
+          prevLockedTop >= (isLandscapeScreen ? 6 : 44) &&
+          prevLockedTop + prevH <= vh - 10 &&
+          ovArea(lockedBox, headObs, 4) === 0 &&
+          ovArea(lockedBox, rivalHandObs, 2) === 0 &&
+          ovArea(lockedBox, centerStackObs, 4) === 0 &&
+          ovArea(lockedBox, validHandRects, 6) === 0 &&
+          ovArea(lockedBox, whisperObs, 6) === 0 &&
+          ovArea(lockedBox, chyronObs, 6) === 0 &&
+          ovArea(lockedBox, topObs, 2) === 0 &&
+          ovArea(lockedBox, medObs, 2) === 0;
+        if (lockedStillClean) {
+          banterEl.style.left = `${Math.round(prevLockedLeft)}px`;
+          banterEl.style.top = `${Math.round(prevLockedTop)}px`;
+          banterEl.style.right = 'auto';
+          banterEl.style.bottom = 'auto';
+          banterEl.style.maxWidth = prevLockedMaxW;
+          banterEl.style.transform = 'none';
+          return;
+        }
+      }
+
+      const maxRivalHeadAndFanBottom = Math.max(
+        headObs.reduce((mx, h) => Math.max(mx, Math.ceil(h.bottom)), 0),
+        rivalHandObs.reduce((mx, h) => Math.max(mx, Math.ceil(h.bottom)), 0),
+      );
+      const minRivalHeadTop =
+        headObs.length > 0 ? Math.min(...headObs.map((h) => Math.floor(h.top))) : vh;
+
       const solveBanterSlot = (boxW: number, boxH: number) => {
         const viewportBottomCap = Math.max(safeTopFloor, vh - boxH - 12);
+        const portraitWarSkyCeiling =
+          isPortraitScreen && state.visual.gameId === 'classic_war'
+            ? Math.max(safeTopFloor, Math.floor(vh * 0.50 - boxH - 6))
+            : viewportBottomCap;
         const maxAllowedTop = Math.min(
           viewportBottomCap,
+          portraitWarSkyCeiling,
           validHandRects.length > 0 && minHandY < vh
             ? Math.max(safeTopFloor, Math.floor(minHandY - boxH - 10))
             : Math.max(safeTopFloor, vh - boxH - 76),
@@ -4095,24 +6262,115 @@ export function syncLiveCameraProjectionChrome(
           addCand(leftCorridorX, Math.min(Math.round(vh * 0.36), maxAllowedTop), 14);
           addCand(rightCorridorX, Math.min(Math.round(vh * 0.36), maxAllowedTop), 18);
         } else if (isLandscapeScreen) {
-          // Mobile Landscape (844x390): open upper-center or upper-left/right sky corridor below top bar
-          addCand((vw - boxW) * 0.5, safeTopFloor, 0);
-          addCand(14, safeTopFloor, 2);
-          addCand(vw - boxW - 14, safeTopFloor, 4);
-          if (westMed) addCand(14, westMed.bottom + 6, 8);
-          if (eastMed) addCand(vw - boxW - 14, eastMed.bottom + 6, 10);
+          // Mobile Landscape (844x390 — e.g. `act06_hearts_844`):
+          // NEVER stamp banter onto rival eyes/faces/held fans! Prioritize open top sky strip (y=6..14),
+          // open inter-rival window gaps (between West/North & North/East), clean lower-felt ribbon below fans,
+          // and open left/right bottom wings clear of the centered foreground human hand!
+          const speakerHead = speakerProj ? (speakerProj.safeHeadRect ?? speakerProj.headBounds) : null;
+          const sortedHeadsX = [...headObs].sort((a, b) => a.left - b.left);
+          const interGapXs: number[] = [];
+          for (let gi = 0; gi < sortedHeadsX.length - 1; gi += 1) {
+            const gapLeft = sortedHeadsX[gi].right + 4;
+            const gapRight = sortedHeadsX[gi + 1].left - 4;
+            if (gapRight - gapLeft >= Math.min(boxW * 0.65, 116)) {
+              interGapXs.push(Math.round((gapLeft + gapRight - boxW) * 0.5));
+            }
+          }
+          const addLandFeltOrWingCand = (lx: number, ty: number, bias: number) => {
+            const maxWingY = Math.max(safeTopFloor, vh - boxH - 50);
+            const clampedY = Math.max(6, Math.min(maxWingY, Math.round(ty)));
+            candidates.push({ left: clampBX(lx), top: clampedY, bias });
+          };
+          // Priority A: open upper sky strip (`y = 6..12`) clear of `[🏠]` left & `[📹 TV ⚙]` right
+          addCand((vw - boxW) * 0.5, 6, 0, 6);
+          for (const gx of interGapXs) {
+            addCand(gx, 6, 1, 6);
+            addCand(gx, 16, 2, 6);
+            addCand(gx, safeTopFloor, 3);
+          }
+          addCand(vw * 0.24, 6, 2, 6);
+          addCand(vw * 0.76 - boxW, 6, 2, 6);
+          // Priority B: open window flanks beside speaking rival
+          if (speakerCompass === 'west') {
+            if (speakerHead) {
+              addCand(speakerHead.maxX + 10, 6, 1, 6);
+              addCand(speakerHead.maxX + 10, safeTopFloor, 4);
+            }
+            addCand(vw * 0.28, safeTopFloor, 6);
+            if (westMed) addCand(14, westMed.bottom + 6, 7);
+            addCand((vw - boxW) * 0.5, safeTopFloor, 8);
+            addCand(vw - boxW - 14, safeTopFloor, 10);
+          } else if (speakerCompass === 'east') {
+            if (speakerHead) {
+              addCand(speakerHead.minX - boxW - 10, 6, 1, 6);
+              addCand(speakerHead.minX - boxW - 10, safeTopFloor, 4);
+            }
+            addCand(vw * 0.72 - boxW, safeTopFloor, 6);
+            if (eastMed) addCand(vw - boxW - 14, eastMed.bottom + 6, 7);
+            addCand((vw - boxW) * 0.5, safeTopFloor, 8);
+            addCand(14, safeTopFloor, 10);
+          } else {
+            if (speakerHead) {
+              addCand(speakerHead.maxX + 10, 6, 1, 6);
+              addCand(speakerHead.minX - boxW - 10, 6, 2, 6);
+              addCand(speakerHead.maxX + 10, safeTopFloor, 4);
+              addCand(speakerHead.minX - boxW - 10, safeTopFloor, 5);
+            }
+            addCand((vw - boxW) * 0.5, safeTopFloor, 6);
+            addCand(vw * 0.28, safeTopFloor, 7);
+            addCand(vw * 0.72 - boxW, safeTopFloor, 8);
+            addCand(14, safeTopFloor, 9);
+            addCand(vw - boxW - 14, safeTopFloor, 10);
+          }
+          // Priority C: clean lower-felt ribbon strictly BELOW rival heads/fans and open left/right bottom wings
+          // clear of the centered foreground human hand (scoring penalizes any hand overlap cleanly!)
+          if (maxRivalHeadAndFanBottom > 0) {
+            const lowerFeltY = maxRivalHeadAndFanBottom + 4;
+            const tightAboveHandY =
+              validHandRects.length > 0 && minHandY < vh
+                ? Math.max(lowerFeltY, Math.floor(minHandY - boxH - 4))
+                : lowerFeltY;
+            addLandFeltOrWingCand((vw - boxW) * 0.5, lowerFeltY, 12);
+            addLandFeltOrWingCand(padX, lowerFeltY, 13);
+            addLandFeltOrWingCand(vw - padX - boxW, lowerFeltY, 14);
+            addLandFeltOrWingCand(padX, tightAboveHandY, 15);
+            addLandFeltOrWingCand(vw - padX - boxW, tightAboveHandY, 16);
+            addLandFeltOrWingCand(padX, vh - boxH - 54, 18);
+            addLandFeltOrWingCand(vw - padX - boxW, vh - boxH - 54, 19);
+          }
+        } else if (isOffscreenSideSpeaker) {
+          // Off-screen West/East speaker on Portrait: pin strictly to their actual Left (`west`) or Right (`east`)
+          // screen edge with directional pointer `◄`/`►` — NEVER stamping across North rival Gus's chest!
+          const edgeDockX = speakerCompass === 'east' ? vw - padX - boxW : padX;
+          addCand(edgeDockX, safeTopFloor, 0);
+          for (let ty = safeTopFloor; ty <= Math.min(maxAllowedTop, Math.round(vh * 0.34)); ty += 18) {
+            addCand(edgeDockX, ty, 2 + Math.round((ty - safeTopFloor) * 0.03));
+          }
+          if (northMed) {
+            addCand(edgeDockX, northMed.bottom + 8, 12);
+          }
+          const midStart = Math.max(safeTopFloor, Math.round(vh * 0.38));
+          for (let ty = midStart; ty <= maxAllowedTop; ty += 14) {
+            addCand(edgeDockX, ty, 20 + Math.round((ty - midStart) * 0.04));
+          }
         } else {
-          // Mobile Portrait (390x844): STRICTLY prefer the safe upper-mid broadcast corridor FIRST
-          // (beneath top rail / opposite open sky / under speaker nameplate), NEVER dropping onto lower cards unless upper band is blocked!
+          // Mobile Portrait (390x844 — e.g. `07_oldmaid_390`):
+          // STRICTLY prefer the open upper-sky optical lane ABOVE rival head/ears FIRST; if close-up head fills
+          // upper sky, anchor cleanly in the lower-felt optical lane strictly BELOW rival head & held fan!
           const oppositeSideX =
             speakerCompass === 'west'
               ? vw - padX - boxW
               : speakerCompass === 'east'
                 ? padX
                 : padX;
-          addCand(oppositeSideX, safeTopFloor, 0);
-          addCand(padX, safeTopFloor, 1);
-          addCand(vw - padX - boxW, safeTopFloor, 2);
+          if (minRivalHeadTop - boxH - 6 >= safeTopFloor) {
+            const aboveAllHeadsY = Math.min(safeTopFloor + 20, minRivalHeadTop - boxH - 6);
+            addCand((vw - boxW) * 0.5, aboveAllHeadsY, 0);
+            addCand(oppositeSideX, aboveAllHeadsY, 1);
+          }
+          addCand(oppositeSideX, safeTopFloor, 1);
+          addCand(padX, safeTopFloor, 2);
+          addCand(vw - padX - boxW, safeTopFloor, 3);
           addCand((vw - boxW) * 0.5, safeTopFloor, 3);
           if (speakerMed) {
             const sx =
@@ -4121,7 +6379,7 @@ export function syncLiveCameraProjectionChrome(
                 : speakerCompass === 'west'
                   ? padX
                   : (vw - boxW) * 0.5;
-            addCand(sx, speakerMed.bottom + 6, 2);
+            addCand(sx, speakerMed.bottom + 6, 4);
           }
           // Scan upper-sky corridor cleanly below edge cues & medallions (y = 48..220px)
           for (let ty = safeTopFloor; ty <= Math.min(maxAllowedTop, Math.round(vh * 0.34)); ty += 24) {
@@ -4131,7 +6389,14 @@ export function syncLiveCameraProjectionChrome(
             addCand((vw - boxW) * 0.5, ty, 8 + Math.round((ty - safeTopFloor) * 0.03));
           }
           if (northMed) {
-            addCand((vw - boxW) * 0.5, northMed.bottom + 6, 6);
+            addCand((vw - boxW) * 0.5, northMed.bottom + 6, 8);
+          }
+          // Clean lower-felt optical lane strictly BELOW rival head + held fan (0px face/fan overlap in Old Maid!)
+          if (maxRivalHeadAndFanBottom > 0 && maxRivalHeadAndFanBottom + 8 <= maxAllowedTop) {
+            const belowFanY = maxRivalHeadAndFanBottom + 8;
+            addCand((vw - boxW) * 0.5, belowFanY, 14);
+            addCand(padX, belowFanY, 15);
+            addCand(vw - padX - boxW, belowFanY, 16);
           }
           // Mid-table fallback strictly above center felt discard/pair piles, whisper pill & foreground hand cards
           if (centerStackObs.length > 0) {
@@ -4142,7 +6407,12 @@ export function syncLiveCameraProjectionChrome(
               addCand((vw - boxW) * 0.5, aboveStackY, 20);
             }
           }
-          const midBandStart = Math.max(safeTopFloor, Math.round(vh * 0.36));
+          const midBandStart = Math.max(
+            safeTopFloor,
+            maxRivalHeadAndFanBottom > 0
+              ? Math.min(maxAllowedTop, maxRivalHeadAndFanBottom + 8)
+              : Math.round(vh * 0.36),
+          );
           for (let ty = midBandStart; ty <= maxAllowedTop; ty += 14) {
             addCand(padX, ty, 24 + Math.round((ty - midBandStart) * 0.04));
             addCand((vw - boxW) * 0.5, ty, 26 + Math.round((ty - midBandStart) * 0.04));
@@ -4161,15 +6431,15 @@ export function syncLiveCameraProjectionChrome(
           const box: BoxRect = { left: c.left, top: c.top, right: c.left + boxW, bottom: c.top + boxH };
           const stackOv = ovArea(box, centerStackObs, 4);
           const cost =
-            ovArea(box, validHandRects, 6) * 10_000_000 +
+            ovArea(box, headObs, 4) * 25_000_000 +
+            ovArea(box, rivalHandObs, 2) * 18_000_000 +
+            stackOv * 16_000_000 +
+            ovArea(box, validHandRects, 6) * 12_000_000 +
+            ovArea(box, whisperObs, 8) * 9_500_000 +
             ovArea(box, chyronObs, 8) * 8_000_000 +
             ovArea(box, topObs, 4) * 2_000_000 +
             ovArea(box, medObs, 4) * 1_500_000 +
-            ovArea(box, whisperObs, 4) * 1_200_000 +
             ovArea(box, camBtnObs, 4) * 1_000_000 +
-            stackOv * 950_000 +
-            ovArea(box, headObs, 2) * 800_000 +
-            ovArea(box, rivalHandObs, 2) * 450_000 +
             c.bias;
           if (cost < bestCost) {
             bestCost = cost;
@@ -4181,6 +6451,64 @@ export function syncLiveCameraProjectionChrome(
       };
 
       let solved = solveBanterSlot(bw, bh);
+      // Landscape Inter-Rival Corridor Fit (`act06_hearts_844`): if full-width banter collided with rival eyes/faces/fans,
+      // compact cleanly (`<= 248px`) to slip into the open top sky / window corridor with 0px face/fan overlap!
+      if (isLandscapeScreen && solved.bestCost >= 1_500_000) {
+        const landCompactW = Math.min(244, Math.floor(vw * 0.29));
+        if (landCompactW >= 180 && landCompactW < bw) {
+          banterEl.style.maxWidth = `${landCompactW}px`;
+          bRect = banterEl.getBoundingClientRect();
+          const lW = Math.min(landCompactW, Math.max(176, Math.ceil(bRect.width || landCompactW)));
+          const lH = Math.max(42, Math.ceil(bRect.height || banterEl.offsetHeight || bh));
+          const landSolved = solveBanterSlot(lW, lH);
+          if (landSolved.bestCost < solved.bestCost) {
+            solved = landSolved;
+            bw = lW;
+            bh = lH;
+          } else {
+            banterEl.style.maxWidth = '';
+          }
+        }
+      }
+      // Off-screen side-seat speaker on Portrait: constrain width cleanly so edge-docked banter never reaches North's chest!
+      if (isOffscreenSideSpeaker && solved.bestCost >= 450_000) {
+        const edgeMaxW = Math.min(248, Math.floor(vw - 110));
+        if (edgeMaxW >= 184 && edgeMaxW < bw) {
+          banterEl.style.maxWidth = `${edgeMaxW}px`;
+          bRect = banterEl.getBoundingClientRect();
+          const edgeW = Math.min(edgeMaxW, Math.max(176, Math.ceil(bRect.width || edgeMaxW)));
+          const edgeH = Math.max(42, Math.ceil(bRect.height || banterEl.offsetHeight || bh));
+          const edgeSolved = solveBanterSlot(edgeW, edgeH);
+          if (edgeSolved.bestCost < solved.bestCost) {
+            solved = edgeSolved;
+            bw = edgeW;
+            bh = edgeH;
+          } else {
+            banterEl.style.maxWidth = '';
+          }
+        }
+      }
+      // Portrait Upper-Sky Corridor Fit: if full-width banter collided with `💬` / `[◎]` / whisper / Pond
+      // (e.g. Go Fish Morning Kitchen `390x844` where `💬` is x=10..54 and `[◎]` is x=324..376),
+      // narrow maxWidth cleanly to fit inside the open upper sky corridor (`x = 58..318`, width ~252px)
+      // directly below North's nameplate and strictly ABOVE ears, Pond & whisper!
+      if (isPortraitScreen && solved.bestCost >= 450_000) {
+        const skyBetweenIconsW = Math.floor(vw - 134);
+        if (skyBetweenIconsW >= 210 && skyBetweenIconsW < bw) {
+          banterEl.style.maxWidth = `${skyBetweenIconsW}px`;
+          bRect = banterEl.getBoundingClientRect();
+          const skyW = Math.min(skyBetweenIconsW, Math.max(180, Math.ceil(bRect.width || skyBetweenIconsW)));
+          const skyH = Math.max(42, Math.ceil(bRect.height || banterEl.offsetHeight || bh));
+          const skySolved = solveBanterSlot(skyW, skyH);
+          if (skySolved.bestCost < solved.bestCost) {
+            solved = skySolved;
+            bw = skyW;
+            bh = skyH;
+          } else {
+            banterEl.style.maxWidth = '';
+          }
+        }
+      }
       // Portrait Classic War Tactical: if full-width banter still collides with Gus's right-side War deck + circular medallion,
       // wrap cleanly inside the open left-of-stack wood corridor so 0px EVER touches the stack or counter badge!
       if (isPortraitScreen && state.visual.gameId === 'classic_war' && solved.bestStackOv > 0) {
@@ -4209,6 +6537,9 @@ export function syncLiveCameraProjectionChrome(
       banterEl.style.top = `${solved.best.top}px`;
       banterEl.style.right = 'auto';
       banterEl.style.bottom = 'auto';
+      banterEl.style.transform = 'none';
+      banterEl.dataset.lockedPlacementSig = currentBanterSig;
+      banterEl.dataset.lockedHeight = String(bh);
     }
   }
 }

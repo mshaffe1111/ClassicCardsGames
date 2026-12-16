@@ -2,7 +2,7 @@ import {
   conjugateSubject,
   formatPossessive,
   getMascotDef,
-  getRankLabel,
+  getRankPluralLabel,
   getRankShortLabel,
   getSuitSymbol,
   isSecondPersonSubject,
@@ -276,7 +276,7 @@ function dealHandIntoState(
     ],
     undosUsed: 0,
     seedState: advanceSeedState(rng.getState(), config.seed, (handNumber ^ 0xc80008) >>> 0),
-    headline: `Match ${getSuitSymbol(upcard.suit)} ${upcard.suit.toUpperCase()} or ${getRankLabel(upcard.rank)}s`,
+    headline: `Match ${getSuitSymbol(upcard.suit)} ${upcard.suit.toUpperCase()} or ${getRankPluralLabel(upcard.rank)}`,
     detail: `${conjugateSubject(players[starterIdx].name, 'lead', 'leads')} Hand ${handNumber}. Wild 8s shift the active suit!`,
   };
 }
@@ -324,6 +324,7 @@ function pickBestWildSuit(
     useVoidMemory?: boolean;
     publicDiscards?: readonly Card[];
     difficulty?: DifficultyTier;
+    avoidSuitIfPossible?: Suit;
   },
 ): Suit {
   const suits: Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
@@ -336,6 +337,14 @@ function pickBestWildSuit(
     if (c.id === excludeCardId || c.rank === 8) continue;
     heldPerSuit[c.suit] += 1;
     counts[c.suit] += 10 + getCrazyEightsCardPenalty(c) * 0.25;
+  }
+  if (options?.avoidSuitIfPossible) {
+    const otherSuitHeld = suits.some(
+      (s) => s !== options.avoidSuitIfPossible && heldPerSuit[s] > 0,
+    );
+    if (otherSuitHeld) {
+      counts[options.avoidSuitIfPossible] -= 8;
+    }
   }
   if (options?.useVoidMemory && options.nextPlayerVoids) {
     for (const s of suits) {
@@ -424,6 +433,8 @@ export function chooseCrazyEightsCpuAction(
           useVoidMemory,
           publicDiscards: view.publicDiscards,
           difficulty: view.difficulty,
+          avoidSuitIfPossible:
+            nextPlayerLow && !nextPlayerVoids?.[view.activeSuit] ? view.activeSuit : undefined,
         }),
       );
     }
@@ -571,6 +582,9 @@ export function chooseCrazyEightsCpuAction(
           } else if (nextPlayerLow) {
             // In 3P/4P, Jack Reverse denies the immediate low-card next seat their turn!
             sc += prevPlayer && prevPlayer.handCount > nextPlayer.handCount ? 26 : 16;
+          } else if (prevPlayer && prevPlayer.handCount <= 2) {
+            // Anti-feed guard: NEVER casually reverse the turn straight back to a 1-2 card leader when another play exists!
+            sc -= isMaster ? 32 : 22;
           } else if (profile && profile.gambleAppetite >= 0.75) {
             sc += 6;
           }
@@ -604,17 +618,22 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
 } {
   const human = state.players[0];
   const nextIdx = advanceIndex(0, state.direction, state.players.length);
-  const nextPlayerVoids = state.knownVoidSuits?.[state.players[nextIdx]?.id ?? ''];
+  const nextPlayer = state.players[nextIdx];
+  const nextPlayerVoids = state.knownVoidSuits?.[nextPlayer?.id ?? ''];
   if (state.phase === 'choosing_wild_suit') {
     const s = pickBestWildSuit(human.hand, undefined, undefined, {
       nextPlayerVoids,
       useVoidMemory: true,
       publicDiscards: state.discardPile,
       difficulty: 'master',
+      avoidSuitIfPossible: (nextPlayer?.hand.length ?? 9) <= 2 ? state.activeSuit : undefined,
     });
+    const exploitsVoid = Boolean(nextPlayer && nextPlayerVoids?.[s]);
     return {
       recommendedSuit: s,
-      reason: `Spin the Brass Compass to ${getSuitSymbol(s)} ${s.toUpperCase()} — your deepest remaining suit!`,
+      reason: exploitsVoid
+        ? `Spin the Brass Suit-Compass to ${getSuitSymbol(s)} ${s.toUpperCase()} — ${nextPlayer.name} is publicly void there!`
+        : `Spin the Brass Suit-Compass to ${getSuitSymbol(s)} ${s.toUpperCase()} — your strongest remaining suit!`,
     };
   }
   const view: CrazyEightsCpuPublicView = {
@@ -639,16 +658,51 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
   }
   if (act.type === 'PLAY_CARD') {
     const card = human.hand.find((c) => c.id === act.cardId)!;
+    const badge = `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
+    if (human.hand.length === 1) {
+      return {
+        cardId: card.id,
+        recommendedSuit: card.rank === 8 ? act.chosenSuit : undefined,
+        reason: `Play your final card ${badge} to clear your hand and win!`,
+      };
+    }
     if (card.rank === 8) {
       return {
         cardId: card.id,
         recommendedSuit: act.chosenSuit,
-        reason: `Play Wild 8${getSuitSymbol(card.suit)} and pivot the suit to ${getSuitSymbol(act.chosenSuit!)}.`,
+        reason: `Play Wild ${badge} and pivot the suit to ${getSuitSymbol(act.chosenSuit!)}.`,
       };
+    }
+    if (state.config.mode === 'countdown_club') {
+      if (card.rank === 2) {
+        const nextTotal = state.pendingDrawCount + 2;
+        return {
+          cardId: card.id,
+          reason:
+            state.pendingDrawCount > 0
+              ? `Play ${badge} to deflect and stack a Draw +${nextTotal} chain onto ${nextPlayer?.name ?? 'your rival'}!`
+              : `Play ${badge} to hit ${nextPlayer?.name ?? 'your rival'} with a Draw +2 strike!`,
+        };
+      }
+      if (card.rank === 12) {
+        return {
+          cardId: card.id,
+          reason: `Play Skip Queen ${badge} to skip ${nextPlayer?.name ?? 'your rival'} and keep tempo!`,
+        };
+      }
+      if (card.rank === 11) {
+        return {
+          cardId: card.id,
+          reason:
+            state.players.length === 2
+              ? `Play Reverse Jack ${badge} to bounce the turn right back to you!`
+              : `Play Reverse Jack ${badge} to flip table direction and shed ${getCrazyEightsCardPenalty(card)} pts!`,
+        };
+      }
     }
     return {
       cardId: card.id,
-      reason: `Play ${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)} to shed ${getCrazyEightsCardPenalty(card)} penalty pts while keeping your strongest suit line.`,
+      reason: `Play ${badge} to shed ${getCrazyEightsCardPenalty(card)} penalty pts while keeping your strongest suit line.`,
     };
   }
   return { reason: 'Tap a highlighted card in your hand.' };

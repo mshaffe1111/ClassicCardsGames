@@ -1256,7 +1256,7 @@ def build_park_bench():
     mug_green = b.mat("EnamelCampGreen", (0.065, 0.255, 0.145), roughness=0.18, force_channel=0)
     mug_rim = b.mat("EnamelRimSteel", (0.72, 0.74, 0.76), roughness=0.22, force_channel=0)
     coffee = b.mat("WarmCoffee", (0.06, 0.028, 0.014), roughness=0.10, force_channel=0)
-    cork = b.mat("CorkCoaster", (0.48, 0.32, 0.18), roughness=0.92, force_channel=0)
+    cork = b.mat("CorkCoaster", (0.38, 0.24, 0.13), roughness=0.92, force_channel=0)
     tartan_static = b.mat("TartanForestClothStatic", (0.095, 0.215, 0.135), roughness=0.92, force_channel=0)
     leather_static = b.mat("SaddleLeatherWrapStatic", (0.36, 0.185, 0.095), roughness=0.64, force_channel=0)
     brass_static = b.mat("AntiqueBrassStatic", (0.80, 0.62, 0.24), roughness=0.24, force_channel=0)
@@ -1375,29 +1375,37 @@ def build_park_bench():
     for sx, sz, ry in wing_specs:
         _add_park_cedar_chair(b, "SeatBack_6MaxWings", sx, sz, ry, chair_slat, timber, bronze_shoe=bronze_bolt, timber_shade=timber_shade, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # Relocated & Refined Outer Corner Rim Props (merged cleanly into MasterWoodPBR with shader material separation)
-    # 1. Far-right back corner (+0.294, -0.332) & (+0.370, -0.305): cleanly clear of BOTH Hector/Sunny hands AND east_far!
-    tx_t, tz_t = 0.294, -0.332
+    # Portrait-Safe Sculpted Park Picnic Diorama Corner Props (100% visible inside 390x844 Portrait, clear of rival paws!)
+    # 1. Right corner (+0.258, -0.304) heritage vintage ribbed-cap thermos + (+0.326, -0.286) camp enamel mug on snug cork coaster
+    tx_t, tz_t = 0.258, -0.304
     thermos_prof = [
         (0.0, 0.0),
-        (0.023, 0.0),
-        (0.025, 0.006),
-        (0.025, 0.092),
-        (0.024, 0.098),
-        (0.019, 0.112),
-        (0.022, 0.115),
-        (0.022, 0.136),
-        (0.019, 0.141),
-        (0.0, 0.141),
+        (0.0235, 0.0),
+        (0.0258, 0.005),
+        (0.0258, 0.019),
+        (0.0246, 0.022),
+        (0.0248, 0.086),
+        (0.0256, 0.090),
+        (0.0245, 0.098),
+        (0.0188, 0.111),
+        (0.0228, 0.115),
+        (0.0236, 0.120),
+        (0.0228, 0.138),
+        (0.0195, 0.143),
+        (0.0, 0.143),
     ]
-    b.add_part("ParkBenchStaticTable", steel, make_lathe_geom(thermos_prof, segs=22, pos=(tx_t, 0.0, tz_t)))
-    b.add_part("ParkBenchStaticTable", leather_static, make_cylinder_geom(0.0262, 0.056, segs=22, bevel=0.002, pos=(tx_t, 0.054, tz_t)))
-    b.add_part("ParkBenchStaticTable", brass_static, make_cylinder_geom(0.0228, 0.007, segs=22, bevel=0.001, pos=(tx_t, 0.115, tz_t)))
+    b.add_part("ParkBenchStaticTable", steel, make_lathe_geom(thermos_prof, segs=26, pos=(tx_t, 0.0, tz_t)))
+    # Sculpted heritage forest-green hammertone/tartan barrel sleeve + twin machined antique-brass collar rings + ribbed cup rim!
+    b.add_part("ParkBenchStaticTable", mug_green, make_cylinder_geom(0.0262, 0.062, segs=26, bevel=0.0022, pos=(tx_t, 0.054, tz_t)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0256, 0.0024, maj_segs=26, min_segs=8, pos=(tx_t, 0.0215, tz_t)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0256, 0.0024, maj_segs=26, min_segs=8, pos=(tx_t, 0.0865, tz_t)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0224, 0.0022, maj_segs=26, min_segs=8, pos=(tx_t, 0.1145, tz_t)))
+    b.add_part("ParkBenchStaticTable", steel, make_torus_geom(0.0226, 0.0018, maj_segs=26, min_segs=6, pos=(tx_t, 0.1305, tz_t)))
 
-    # Realistic 1.18x scaled camp enamel mug on cork coaster (+0.370, -0.305)
-    mx_m, mz_m = 0.370, -0.305
-    ms = 1.18
-    b.add_part("ParkBenchStaticTable", cork, make_cylinder_geom(0.032 * ms, 0.0036, segs=18, pos=(mx_m, 0.0018, mz_m)))
+    # Realistic 1.15x scaled camp enamel mug on snug toasted cork coaster (+0.326, -0.286 — zero protruding flat yellow puck!)
+    mx_m, mz_m = 0.326, -0.286
+    ms = 1.15
+    b.add_part("ParkBenchStaticTable", cork, make_cylinder_geom(0.029 * ms, 0.0034, segs=22, bevel=0.0008, pos=(mx_m, 0.0017, mz_m)))
     mug_prof = [
         (0.0, 0.0),
         (0.024 * ms, 0.0),
@@ -1412,17 +1420,22 @@ def build_park_bench():
     # Brushed steel enamel rolled lip highlight ring + glossy black coffee meniscus + inward-tucked handle (clears East hand!)
     b.add_part("ParkBenchStaticTable", mug_rim, make_torus_geom(0.0268 * ms, 0.0024, maj_segs=20, min_segs=6, pos=(mx_m, 0.0036 + 0.0518 * ms, mz_m)))
     b.add_part("ParkBenchStaticTable", coffee, make_cylinder_geom(0.0232 * ms, 0.0026, segs=16, pos=(mx_m, 0.0036 + 0.0438 * ms, mz_m)))
-    # Handle rotated inward toward front-left (-X, +Z) so nothing ever sticks out toward East seat!
     b.add_part("ParkBenchStaticTable", mug_green, make_torus_geom(0.0145 * ms, 0.0038, maj_segs=12, min_segs=6, pos=(mx_m - 0.020 * ms, 0.0036 + 0.026 * ms, mz_m + 0.018 * ms), rot=(math.pi * 0.5, 0.0, 0.72)))
 
-    # 2. Far-left corner (-0.365, -0.275): antique-brass pocket compass on folded forest tartan wool cloth
-    cx_c, cz_c = -0.365, -0.275
-    b.add_part("ParkBenchStaticTable", tartan_static, make_rounded_box_geom(0.112, 0.0075, 0.112, corner_r=0.016, bevel=0.003, corner_segs=2, pos=(cx_c, 0.0038, cz_c), rot=(0, 0.14, 0)))
-    compass_prof = [(0.0, 0.0), (0.028, 0.0), (0.0305, 0.004), (0.0305, 0.0125), (0.0265, 0.0155), (0.0, 0.0155)]
-    b.add_part("ParkBenchStaticTable", brass_static, make_lathe_geom(compass_prof, segs=22, pos=(cx_c, 0.0075, cz_c)))
-    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0268, 0.0026, maj_segs=20, min_segs=6, pos=(cx_c, 0.0235, cz_c)))
-    b.add_part("ParkBenchStaticTable", compass_face, make_cylinder_geom(0.0238, 0.0024, segs=18, pos=(cx_c, 0.0230, cz_c)))
-    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.009, 0.0019, maj_segs=12, min_segs=5, pos=(cx_c, 0.014, cz_c + 0.035)))
+    # 2. Left corner (-0.284, -0.298): Brass-Clipped Park Scorecard + Sculpted Antique-Brass Pocket Compass (w/ crown & bow ring) on Folded Forest Tartan Wool Cloth!
+    cx_c, cz_c = -0.284, -0.298
+    b.add_part("ParkBenchStaticTable", tartan_static, make_rounded_box_geom(0.092, 0.0068, 0.078, corner_r=0.012, bevel=0.0024, corner_segs=2, pos=(cx_c, 0.0034, cz_c), rot=(0, 0.14, 0)))
+    # Cream ivory scorecard sheet held by a sculpted antique-brass spring clip
+    b.add_part("ParkBenchStaticTable", compass_face, make_rounded_box_geom(0.056, 0.0028, 0.066, corner_r=0.004, bevel=0.0006, corner_segs=1, pos=(cx_c + 0.012, 0.0082, cz_c + 0.004), rot=(0, 0.18, 0)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_rounded_box_geom(0.028, 0.0042, 0.010, corner_r=0.003, bevel=0.001, corner_segs=1, pos=(cx_c + 0.008, 0.0112, cz_c - 0.026), rot=(0, 0.18, 0)))
+    comp_x, comp_z = cx_c - 0.026, cz_c - 0.010
+    compass_prof = [(0.0, 0.0), (0.021, 0.0), (0.0245, 0.0045), (0.0245, 0.0125), (0.0218, 0.0155), (0.0, 0.0155)]
+    b.add_part("ParkBenchStaticTable", brass_static, make_lathe_geom(compass_prof, segs=24, pos=(comp_x, 0.0068, comp_z)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0215, 0.0026, maj_segs=24, min_segs=8, pos=(comp_x, 0.0222, comp_z)))
+    b.add_part("ParkBenchStaticTable", compass_face, make_cylinder_geom(0.0190, 0.0024, segs=22, pos=(comp_x, 0.0212, comp_z)))
+    # Stepped brass compass winding stem & hinged bow ring pointing neatly up-left
+    b.add_part("ParkBenchStaticTable", brass_static, make_cylinder_geom(0.0038, 0.0080, segs=12, pos=(comp_x - 0.0255, 0.0145, comp_z - 0.0095), rot=(0.0, -0.35, math.pi * 0.5)))
+    b.add_part("ParkBenchStaticTable", brass_static, make_torus_geom(0.0072, 0.0016, maj_segs=16, min_segs=6, pos=(comp_x - 0.0315, 0.0145, comp_z - 0.0118), rot=(math.pi * 0.5, 0.0, 0.0)))
 
     add_heirloom_diegetic_controls(
         b, leather_strap, paper, brass, tartan_g, pencil_y, chamois, glass,

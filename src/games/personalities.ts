@@ -96,7 +96,7 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     strengthSummary: 'Fearless Hook wagers, reckless big-pot pushes, and brisk gut-feel momentum.',
     blindspotSummary:
       'Short memory and zero poker face—forgets spoken ranks quickly, splashes loose discards, and telegraphs excitement.',
-    paceScale: 0.86,
+    paceScale: 0.82,
     clubMemoryWindow: 3,
     clubForgetProb: 0.22,
     ginEarlyMaxKnockDeadwood: 9,
@@ -180,7 +180,7 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     strengthSummary: 'Immovable Hearts penalty dodging, stingy Gin discard safety, and unhurried endurance.',
     blindspotSummary:
       'Knock-shy caution—refuses to knock on 5–9 deadwood early out of undercut fear and holds Wild 8s too long against fast sprinters.',
-    paceScale: 1.26,
+    paceScale: 1.25,
     clubMemoryWindow: 5,
     clubForgetProb: 0.08,
     ginEarlyMaxKnockDeadwood: 4,
@@ -208,7 +208,7 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     strengthSummary: 'Deepest recall in the cast—remembers nearly every ask, pass, and discard to close sets cleanly.',
     blindspotSummary:
       'Disciplined by-the-odds play—rarely bluffs wildly and can be pushed off balance early by chaotic tempo swings.',
-    paceScale: 1.12,
+    paceScale: 1.22,
     clubMemoryWindow: 7,
     clubForgetProb: 0.03,
     ginEarlyMaxKnockDeadwood: 6,
@@ -292,7 +292,7 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     strengthSummary: 'Grandstanding Gin sweeps, dramatic high-risk bluffs, and glamorous royalty finishes.',
     blindspotSummary:
       'Vanity and greed—snubs modest early knocks to chase theatrical sweeps and clings to flashy face cards too long.',
-    paceScale: 1.06,
+    paceScale: 1.12,
     clubMemoryWindow: 5,
     clubForgetProb: 0.10,
     ginEarlyMaxKnockDeadwood: 4,
@@ -345,6 +345,34 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
 
 export function getPersonalityProfile(mascotId?: MascotId): HumanAiPersonalityProfile | undefined {
   return mascotId ? MASCOT_AI_PERSONALITIES[mascotId] : undefined;
+}
+
+export interface MascotPronouns {
+  subject: 'he' | 'she' | 'they';
+  object: 'him' | 'her' | 'them';
+  possessive: 'his' | 'her' | 'their';
+}
+
+const SHE_HER_MASCOTS: ReadonlySet<MascotId> = new Set<MascotId>([
+  'vesper',
+  'pip',
+  'chameleon',
+]);
+
+/**
+ * Canonical character pronouns across all 10 cast members:
+ * - Cleo (vesper), Glimmer (pip), Camille (chameleon): she / her / her
+ * - Hank (mochi), Gus (barnaby), Shelldon (aldous), Hector (bramwell),
+ *   Jinx (rocco), Sunny (clover), Beau (peacock): he / him / his
+ */
+export function getMascotPronouns(mascotId?: MascotId): MascotPronouns {
+  if (!mascotId) {
+    return { subject: 'they', object: 'them', possessive: 'their' };
+  }
+  if (SHE_HER_MASCOTS.has(mascotId)) {
+    return { subject: 'she', object: 'her', possessive: 'her' };
+  }
+  return { subject: 'he', object: 'him', possessive: 'his' };
 }
 
 export type CpuDecisionDramaTier = 'snap' | 'consider' | 'big_decision';

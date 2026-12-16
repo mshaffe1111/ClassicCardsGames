@@ -89,5 +89,6 @@
   "fileBytes": {
     "actions_drama_2x2.webp": 299510
   },
-  "bundleSizeKb": 2005.4
+  "bundleSizeKb": 2005.4,
+  "actionsDramaAtlas": "./art/characters/peacock/actions_drama_2x2.webp"
 }

@@ -1,4 +1,4 @@
-import { getRankPluralLabel, getRankShortLabel, getSuitSymbol } from '../core/catalog';
+import { getRankLabel, getRankPluralLabel, getRankShortLabel, getSuitSymbol } from '../core/catalog';
 import { mulberry32 } from '../core/rng';
 import type {
   Card,
@@ -17,15 +17,20 @@ import {
   GHOST_SLIP_LABEL_MAX_CHARS,
   GHOST_SLIP_TTL_MS,
   MOBILE_ACTIVE_BANTER_MAX_CHARS,
+  POST_HUMAN_LAYDOWN_SETTLE_MS,
   SECRET_GHOST_SLIP_KINDS,
   TURNING_POINT_HEADLINE_MAX_CHARS,
   TURNING_POINT_SUBLINE_MAX_CHARS,
+  normalizeBroadcastPacePreset,
+  toBroadcastPaceProfile,
   type BlackjackDealerBustResult,
   type BlackjackRuleSet,
   type BroadcastOddsMode,
-  type BroadcastPacePreset,
+  type BroadcastPaceInput,
   type BystanderReactionExpr,
   type BystanderReactionSpec,
+  type CamaraderieEmotion,
+  type CamaraderieReaction,
   type CrazyEightsStockRecycleBeat,
   type FeltGhostSlipKind,
   type FeltGhostSlipSpec,
@@ -44,10 +49,12 @@ import {
   type PostHandTurnTableSnapshot,
   type PostHandTurningPoint,
   type PostHandWinProbPoint,
+  type RivalThinkingGestureKind,
+  type RivalThinkingPhase,
   type WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
 import { ginDeadwoodValue, ginRunOrder, solveOptimalGinMelds } from './gin-rummy/rules';
-import { getPersonalityProfile } from './personalities';
+import { getMascotPronouns, getPersonalityProfile } from './personalities';
 
 // ============================================================================
 // 1. Strict Broadcast Copy Validation & Concise Composition (ZERO Ellipsis!)
@@ -482,6 +489,9 @@ export type PublicBroadcastChyronInput =
       warSpoilsReveal?: WarSpoilsRevealState | null;
       humanCardCount?: number;
       cpuCardCount?: number;
+      mode?: 'classic' | 'blitz' | 'tactical';
+      roundNumber?: number;
+      maxRounds?: number;
     }
   | {
       gameId: 'hearts';
@@ -618,6 +628,43 @@ export function computePublicBroadcastChyron(
           2200,
         );
       }
+      if (
+        input.mode === 'blitz' &&
+        input.maxRounds !== undefined &&
+        input.maxRounds > 0 &&
+        input.roundNumber !== undefined
+      ) {
+        if (input.roundNumber > input.maxRounds) {
+          return makeChyron(
+            `war-blitz-tiebreak-${input.roundNumber}`,
+            'P0',
+            ['SUDDEN DEATH', 'TIEBREAK'],
+            ['Tied 26–26 • Next flip wins', 'Next flip settles Blitz 26'],
+            'crimson',
+            2600,
+          );
+        }
+        if (input.roundNumber === input.maxRounds) {
+          return makeChyron(
+            `war-blitz-final-${input.roundNumber}`,
+            'P0',
+            ['FINAL FLIP', 'ROUND 26'],
+            [`Blitz ${input.roundNumber}/${input.maxRounds} • Last clash`, 'Final Blitz flip'],
+            'gold',
+            2400,
+          );
+        }
+        if (input.roundNumber >= input.maxRounds - 2) {
+          return makeChyron(
+            `war-blitz-sprint-${input.roundNumber}`,
+            'P1',
+            ['BLITZ SPRINT', 'FINAL ROUNDS'],
+            [`Round ${input.roundNumber}/${input.maxRounds} • Final stretch`, `Round ${input.roundNumber}/${input.maxRounds}`],
+            'gold',
+            2100,
+          );
+        }
+      }
       return null;
     }
 
@@ -659,6 +706,20 @@ export function computePublicBroadcastChyron(
       }
 
       if (input.queenOfSpadesInCurrentTrick) {
+        if (
+          input.jackOfDiamondsMode &&
+          !input.jackOfDiamondsPlayed &&
+          input.jackOfDiamondsInCurrentTrick === true
+        ) {
+          return makeChyron(
+            'hearts-queen-jack-in-trick',
+            'P0',
+            ['Q♠ + J♦ LIVE', 'Q♠ + J♦'],
+            ['+13 danger vs -10 bonus', '+3 net swing on felt'],
+            'crimson',
+            2600,
+          );
+        }
         return makeChyron(
           'hearts-queen-in-trick',
           'P0',
@@ -739,22 +800,39 @@ export function computePublicBroadcastChyron(
         );
       }
 
+      const isClubScoreMatchPoint =
+        input.booksNeededForWin !== 1 &&
+        input.scoreRemainingForWin !== undefined &&
+        input.scoreRemainingForWin > 0 &&
+        input.scoreRemainingForWin <= 20;
       const isMatchPoint =
         input.isMatchPointBook === true ||
         input.booksNeededForWin === 1 ||
-        (input.scoreRemainingForWin !== undefined &&
-          input.scoreRemainingForWin > 0 &&
-          input.scoreRemainingForWin <= 20);
+        isClubScoreMatchPoint;
 
       if (isMatchPoint) {
         const who = input.matchPointSeatName ? shortenSeatName(input.matchPointSeatName, 9) : '';
+        if (isClubScoreMatchPoint) {
+          const pts = Math.max(1, Math.round(input.scoreRemainingForWin!));
+          return makeChyron(
+            `gofish-match-point-pts-${who || 'score'}-${pts}`,
+            'P0',
+            ['MATCH POINT', 'WINNING PLAY'],
+            [
+              who ? `${who} ${pts} pts from win` : `${pts} pts from match win`,
+              `${pts} pts to win`,
+            ],
+            'crimson',
+            2500,
+          );
+        }
         return makeChyron(
           `gofish-match-point-${who || 'book'}`,
           'P0',
           ['MATCH POINT', 'WINNING BOOK'],
           [
             who ? `${who} 1 book from win` : 'Next book seals the match',
-            'One meld from victory',
+            'One book from victory',
           ],
           'crimson',
           2500,
@@ -800,6 +878,16 @@ export function computePublicBroadcastChyron(
       }
 
       if (input.mode === 'oklahoma' && input.oklahomaSpadesDouble) {
+        if (input.knockLimit === 0) {
+          return makeChyron(
+            'gin-oklahoma-spades-0',
+            'P1',
+            ['2×♠ GIN ONLY', '2× SPADES'],
+            ['Double pts • 0 DW Gin only', 'Double pts • Gin only'],
+            'gold',
+            2400,
+          );
+        }
         return makeChyron(
           `gin-oklahoma-spades-${input.knockLimit ?? 10}`,
           'P1',
@@ -809,6 +897,22 @@ export function computePublicBroadcastChyron(
               ? `Double pts • Knock ≤ ${input.knockLimit}`
               : 'Oklahoma double stakes',
             'Double points hand',
+          ],
+          'gold',
+          2400,
+        );
+      }
+
+      if (input.knockLimit === 0) {
+        return makeChyron(
+          `gin-only-${input.mode ?? 'straight'}`,
+          'P1',
+          ['GIN ONLY', '0 DW GIN'],
+          [
+            input.mode === 'oklahoma'
+              ? 'Ace upcard • 0 DW Gin only'
+              : 'Straight Gin • 0 DW only',
+            'Zero deadwood to win',
           ],
           'gold',
           2400,
@@ -925,7 +1029,7 @@ export interface ComputeHumanTimingInput {
   mascotId?: MascotId;
   difficulty: DifficultyTier;
   decisionEntropy: number;
-  pacePreset: BroadcastPacePreset;
+  pacePreset: BroadcastPaceInput;
   humanTempoEmaMs?: number;
   isForcedOrTrivial?: boolean;
   isMonsterHand?: boolean;
@@ -941,6 +1045,36 @@ export interface ComputeHumanTimingInput {
     | 'gin_knock'
     | 'bluff_tank'
     | 'routine';
+}
+
+/**
+ * Pure helper mapping elapsed thinking time inside `totalThinkMs` to physical thinking phases:
+ * `0–45%` = `'scanning_hand'`, `45–85%` = `'considering_card'`, `85–100%` = `'committing'`.
+ */
+export function resolveRivalThinkingPhase(
+  elapsedMs: number,
+  totalThinkMs: number,
+): RivalThinkingPhase {
+  if (!Number.isFinite(elapsedMs) || !Number.isFinite(totalThinkMs) || totalThinkMs <= 0) {
+    return 'idle';
+  }
+  if (elapsedMs < 0) return 'idle';
+  const frac = elapsedMs / totalThinkMs;
+  if (frac < 0.45) return 'scanning_hand';
+  if (frac < 0.85) return 'considering_card';
+  if (frac <= 1.05) return 'committing';
+  return 'idle';
+}
+
+/**
+ * Computes the physical post-Human-laydown settle beat before the next AI begins thinking:
+ * Fast/Snappy 350ms, Normal/Broadcast 620ms, Relaxed/Cinema 820ms.
+ */
+export function computePostHumanLaydownSettleMs(pace?: BroadcastPaceInput): number {
+  const norm = normalizeBroadcastPacePreset(pace);
+  if (norm === 'snappy') return 350;
+  if (norm === 'cinema') return 820;
+  return POST_HUMAN_LAYDOWN_SETTLE_MS;
 }
 
 const HOLLYWOOD_TRIGGER_PROB = 0.18;
@@ -1058,6 +1192,43 @@ function buildBystanderReactions(
 }
 
 /**
+ * Pure public-only mapping from mascot personality + public decision tier/entropy
+ * to the rival's signature physical thinking gesture (`quick_tap`, `slow_scan`,
+ * `decoy_slide`, `nervous_shuffle`, `confident_poise`).
+ *
+ * HARD INVARIANT: Strictly NEVER depends on hidden card strength or `isBluff`!
+ */
+export function resolveThinkingGestureKind(
+  mascotId: MascotId | undefined,
+  tier: HumanTimingDecisionSpec['tier'],
+  decisionEntropy: number,
+  isHollywooding: boolean,
+): RivalThinkingGestureKind {
+  switch (mascotId) {
+    case 'barnaby':
+    case 'rocco':
+      return tier === 'dramatic' ? 'nervous_shuffle' : 'quick_tap';
+    case 'clover':
+      return tier === 'snap' ? 'quick_tap' : 'nervous_shuffle';
+    case 'vesper':
+    case 'chameleon':
+    case 'peacock':
+      if (tier === 'dramatic' || isHollywooding) return 'decoy_slide';
+      return tier === 'consider' || decisionEntropy >= 0.45 ? 'confident_poise' : 'slow_scan';
+    case 'bramwell':
+    case 'mochi':
+      return tier === 'dramatic' ? 'confident_poise' : 'slow_scan';
+    case 'aldous':
+    case 'pip':
+      return tier === 'dramatic' ? 'nervous_shuffle' : 'slow_scan';
+    default:
+      if (tier === 'snap') return 'quick_tap';
+      if (tier === 'dramatic' || isHollywooding) return 'decoy_slide';
+      return 'slow_scan';
+  }
+}
+
+/**
  * Computes human-calibrated decision timing, anti-tell dual-tail Hollywooding,
  * adaptive human-tempo mirroring, fidget cues, staggered bystander reactions,
  * and watchdog lease budgets.
@@ -1068,16 +1239,18 @@ function buildBystanderReactions(
 export function computeHumanTimingDecision(
   input: ComputeHumanTimingInput,
 ): HumanTimingDecisionSpec {
+  const normalizedPace = normalizeBroadcastPacePreset(input.pacePreset);
+  const paceProfile = toBroadcastPaceProfile(normalizedPace);
   const profile = getPersonalityProfile(input.mascotId);
   const paceScale = profile?.paceScale ?? 1.0;
   const routineSnapBias = profile?.routineSnapBias ?? 0.65;
   const tempoMirrorStrength = profile?.tempoMirrorStrength ?? 0.15;
-  const paceMult = BROADCAST_PACE_MULTIPLIERS[input.pacePreset];
+  const paceMult = BROADCAST_PACE_MULTIPLIERS[normalizedPace];
 
   const seed =
     input.rngSeed !== undefined && Number.isFinite(input.rngSeed)
       ? input.rngSeed >>> 0
-      : hashTimingFallbackSeed(input);
+      : hashTimingFallbackSeed({ ...input, pacePreset: normalizedPace });
   const rng = mulberry32(seed);
 
   const rawEntropy = Number.isFinite(input.decisionEntropy)
@@ -1120,35 +1293,57 @@ export function computeHumanTimingDecision(
   const primaryJitter = rng.next();
   const secondaryJitter = rng.next();
 
+  // Human Poker-TV Pacing Locks (Normal 1.00× — authentic human card-table tempo):
+  // - snap (forced play / impulsive Sunny): 720–840ms (5-seat forced wave strictly <= 3500ms)
+  // - consider (normal multi-choice): 1,150–1,650ms (scanning_hand -> considering_card -> committing)
+  // - dramatic (Q♠, Gin Knock, tough Go Fish ask, War climax, Hollywooding): 2,100–2,950ms (+ falsePull decoy hesitation!)
   let thinkMs: number;
   if (tier === 'snap') {
-    const snapPace = Math.max(0.80, Math.min(1.15, paceScale));
-    const biasCompress = 1 - routineSnapBias * 0.12;
-    const waveCompress = input.isSixMaxRoutineWave ? 0.88 : 1.0;
-    const baseMs = (240 + primaryJitter * 190) * snapPace * biasCompress * tempoFactor * waveCompress;
-    // Cap Broadcast routine snaps so 5 consecutive seats ALWAYS stay <= 3500ms (even worst-case Aldous + slow EMA)
-    const maxBroadcastSnap = input.isSixMaxRoutineWave ? 620 : 680;
-    const clampedBase = Math.max(170, Math.min(maxBroadcastSnap, baseMs));
-    thinkMs = Math.max(110, Math.round(clampedBase * paceMult));
+    const snapPace = Math.max(0.86, Math.min(1.16, paceScale));
+    const biasCompress = 1 - routineSnapBias * 0.08;
+    const waveCompress = input.isSixMaxRoutineWave ? 0.94 : 1.0;
+    // Cap 6-Max/forced wave base at 795ms so 5 consecutive seats (5 * 795 - 4 * 120 = 3495ms) stay <= 3500ms!
+    const maxNormalSnap = input.isSixMaxRoutineWave || input.isForcedOrTrivial ? 795 : 840;
+    const rawBase = (710 + primaryJitter * 145) * snapPace * biasCompress * waveCompress;
+    const preTempoBase = Math.max(700, Math.min(maxNormalSnap, rawBase));
+    const minScaledSnap = normalizedPace === 'snappy' ? 340 : 700;
+    const maxScaledSnap = Math.round(maxNormalSnap * paceMult);
+    thinkMs = Math.max(
+      minScaledSnap,
+      Math.min(maxScaledSnap, Math.round(preTempoBase * tempoFactor * paceMult)),
+    );
   } else if (tier === 'consider') {
-    const baseMs = (620 + effectiveEntropy * 380 + primaryJitter * 220) * paceScale * tempoFactor;
-    thinkMs = Math.max(300, Math.min(2400, Math.round(baseMs * paceMult)));
+    const rawBase =
+      (1240 + Math.max(0, effectiveEntropy - 0.30) * 560 + primaryJitter * 260) * paceScale;
+    const preTempoBase = Math.max(1150, Math.min(1650, rawBase));
+    thinkMs = Math.max(
+      Math.round(880 * paceMult),
+      Math.min(Math.round(2350 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
+    );
   } else if (isHollywooding) {
     // Strictly identical formula for 'monster' and 'bluff' so timing NEVER leaks hand strength!
-    const baseMs = (1380 + primaryJitter * 520) * paceScale * tempoFactor;
-    thinkMs = Math.max(700, Math.min(3400, Math.round(baseMs * paceMult)));
+    const rawBase = (2240 + primaryJitter * 520) * paceScale;
+    const preTempoBase = Math.max(2100, Math.min(2950, rawBase));
+    thinkMs = Math.max(
+      Math.round(1200 * paceMult),
+      Math.min(Math.round(3500 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
+    );
   } else {
-    const baseMs = (1180 + effectiveEntropy * 520 + primaryJitter * 360) * paceScale * tempoFactor;
-    thinkMs = Math.max(650, Math.min(3400, Math.round(baseMs * paceMult)));
+    const rawBase = (2100 + effectiveEntropy * 500 + primaryJitter * 360) * paceScale;
+    const preTempoBase = Math.max(2100, Math.min(2950, rawBase));
+    thinkMs = Math.max(
+      Math.round(1200 * paceMult),
+      Math.min(Math.round(3500 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
+    );
   }
 
   let overlapTailMs: number;
   if (tier === 'snap') {
     overlapTailMs =
-      input.pacePreset === 'snappy' ? 90 : input.pacePreset === 'cinema' ? 60 : 120;
+      normalizedPace === 'snappy' ? 90 : normalizedPace === 'cinema' ? 60 : 120;
   } else if (tier === 'consider') {
     overlapTailMs =
-      input.pacePreset === 'snappy' ? 60 : input.pacePreset === 'cinema' ? 0 : 40;
+      normalizedPace === 'snappy' ? 60 : normalizedPace === 'cinema' ? 0 : 40;
   } else {
     overlapTailMs = 0;
   }
@@ -1163,7 +1358,8 @@ export function computeHumanTimingDecision(
     falsePull = effectiveEntropy >= 0.45 && secondaryJitter > 0.72;
   } else {
     fidgetCardCount = secondaryJitter > 0.50 ? 3 : 2;
-    falsePull = isHollywooding || secondaryJitter > 0.40;
+    // Dramatic plays (Q♠, Gin Knock, tough Go Fish ask, War climax, Hollywood) ALWAYS emit decoy hesitation!
+    falsePull = true;
   }
 
   const effectiveContext = isHollywooding ? 'bluff_tank' : input.dramaticContext;
@@ -1177,6 +1373,14 @@ export function computeHumanTimingDecision(
   );
 
   const leaseMs = Math.max(1200, thinkMs + 2200);
+  const scanningHandEndMs = Math.round(thinkMs * 0.45);
+  const consideringCardEndMs = Math.round(thinkMs * 0.85);
+  const thinkingGestureKind = resolveThinkingGestureKind(
+    input.mascotId,
+    tier,
+    effectiveEntropy,
+    isHollywooding,
+  );
 
   return {
     tier,
@@ -1188,8 +1392,314 @@ export function computeHumanTimingDecision(
     falsePull,
     bystanderReactions,
     leaseMs,
-    pacePreset: input.pacePreset,
+    pacePreset: normalizedPace,
+    paceProfile,
+    thinkingPhaseSchedule: {
+      scanningHandEndMs,
+      consideringCardEndMs,
+      committingStartMs: consideringCardEndMs,
+    },
+    postHumanSettleMs: computePostHumanLaydownSettleMs(normalizedPace),
+    thinkingGestureKind,
   };
+}
+
+// ============================================================================
+// 5B. Cross-Table Camaraderie Reactions & Brand-New Gin Meld Detector
+// ============================================================================
+
+export type CamaraderieBeatKind =
+  | 'war_spoils'
+  | 'war_tie'
+  | 'war_royal_clash'
+  | 'war_near_miss'
+  | 'go_fish_book'
+  | 'go_fish_catch'
+  | 'go_fish_wish'
+  | 'go_fish_hook_busted'
+  | 'hearts_qspade'
+  | 'hearts_queen_stalking'
+  | 'hearts_broken'
+  | 'hearts_moon'
+  | 'hearts_moon_broken'
+  | 'hearts_jack_snag'
+  | 'hearts_pass_poison'
+  | 'old_maid_pair'
+  | 'old_maid_close_call'
+  | 'old_maid_tell_read'
+  | 'gin_knock'
+  | 'gin_meld'
+  | 'gin_snatch'
+  | 'wild_eight_slam'
+  | 'crazy_draw_attack'
+  | 'crazy_special_card'
+  | 'crazy_one_card';
+
+export interface CamaraderieSeatInput {
+  seatId: string;
+  mascotId: MascotId;
+}
+
+export interface BuildCamaraderieInput {
+  kind: CamaraderieBeatKind;
+  seatedRivals: ReadonlyArray<CamaraderieSeatInput>;
+  winnerId?: string;
+  actorId?: string;
+  victimId?: string;
+  durationMs?: number;
+}
+
+const SMUG_WINNER_MASCOTS = new Set<MascotId>([
+  'vesper',
+  'peacock',
+  'rocco',
+  'chameleon',
+  'mochi',
+]);
+
+const AMUSED_BYSTANDER_MASCOTS = new Set<MascotId>([
+  'rocco',
+  'barnaby',
+  'peacock',
+  'vesper',
+  'chameleon',
+  'pip',
+]);
+
+/**
+ * Generates synchronized multi-rival camaraderie reactions for every seated AI friend on big card beats
+ * (winner celebrates/smugs, victim winces/shocks, bystanders glance at the victim/felt and chuckle or gasp).
+ */
+export function buildCamaraderieReactions(
+  input: BuildCamaraderieInput,
+): CamaraderieReaction[] {
+  if (!input.seatedRivals || input.seatedRivals.length === 0) return [];
+  const defaultDuration =
+    input.kind === 'war_spoils'
+      ? 1550
+      : input.kind === 'hearts_qspade' || input.kind === 'hearts_moon' || input.kind === 'gin_knock'
+        ? 1500
+        : 1300;
+  const durationMs =
+    input.durationMs !== undefined && Number.isFinite(input.durationMs)
+      ? Math.max(600, Math.round(input.durationMs))
+      : defaultDuration;
+
+  const focusWinner = input.winnerId ?? input.actorId;
+  const focusVictim = input.victimId;
+  const isHighShockHit =
+    input.kind === 'hearts_qspade' ||
+    input.kind === 'hearts_moon' ||
+    input.kind === 'hearts_moon_broken' ||
+    input.kind === 'war_spoils' ||
+    input.kind === 'war_royal_clash' ||
+    input.kind === 'gin_knock' ||
+    input.kind === 'old_maid_close_call' ||
+    input.kind === 'old_maid_tell_read' ||
+    input.kind === 'go_fish_hook_busted' ||
+    input.kind === 'go_fish_wish' ||
+    input.kind === 'crazy_one_card';
+
+  const reactions: CamaraderieReaction[] = [];
+  for (const rival of input.seatedRivals) {
+    const { seatId, mascotId } = rival;
+
+    if (input.kind === 'war_tie') {
+      reactions.push({
+        seatId,
+        emotion: mascotId === 'aldous' ? 'wince' : 'shock',
+        lookAtSeatId: 'human',
+        lookAtFelt: true,
+        durationMs,
+      });
+      continue;
+    }
+
+    if (input.kind === 'hearts_pass_poison') {
+      if (focusWinner && seatId === focusWinner) {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'clover' ? 'amused' : 'smug',
+          lookAtSeatId: 'human',
+          lookAtFelt: false,
+          durationMs,
+        });
+      }
+      continue;
+    }
+
+    if (input.kind === 'crazy_one_card') {
+      if (focusWinner && seatId === focusWinner) {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'clover' ? 'cheer' : 'smug',
+          lookAtFelt: true,
+          durationMs,
+        });
+      } else {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'aldous' ? 'wince' : 'shock',
+          ...(focusWinner ? { lookAtSeatId: focusWinner } : {}),
+          lookAtFelt: true,
+          durationMs,
+        });
+      }
+      continue;
+    }
+
+    if (input.kind === 'hearts_queen_stalking') {
+      if (focusWinner && seatId === focusWinner) {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'clover' ? 'cheer' : 'smug',
+          lookAtFelt: true,
+          durationMs,
+        });
+      } else {
+        reactions.push({
+          seatId,
+          emotion: mascotId === 'aldous' || mascotId === 'bramwell' ? 'wince' : 'shock',
+          ...(focusWinner ? { lookAtSeatId: focusWinner } : {}),
+          lookAtFelt: true,
+          durationMs,
+        });
+      }
+      continue;
+    }
+
+    if (focusVictim && seatId === focusVictim) {
+      const victimLookAt =
+        focusWinner && focusWinner !== seatId ? focusWinner : undefined;
+      reactions.push({
+        seatId,
+        emotion: isHighShockHit ? 'shock' : 'wince',
+        ...(victimLookAt ? { lookAtSeatId: victimLookAt } : {}),
+        lookAtFelt: true,
+        durationMs,
+      });
+      continue;
+    }
+
+    if (focusWinner && seatId === focusWinner) {
+      const isAggressiveWin =
+        input.kind === 'hearts_qspade' ||
+        input.kind === 'wild_eight_slam' ||
+        input.kind === 'crazy_draw_attack' ||
+        input.kind === 'crazy_special_card' ||
+        input.kind === 'gin_knock' ||
+        input.kind === 'gin_snatch' ||
+        input.kind === 'go_fish_catch' ||
+        input.kind === 'go_fish_hook_busted' ||
+        input.kind === 'war_spoils' ||
+        input.kind === 'war_royal_clash';
+      const emotion: CamaraderieEmotion =
+        SMUG_WINNER_MASCOTS.has(mascotId) || (isAggressiveWin && mascotId !== 'clover')
+          ? 'smug'
+          : 'cheer';
+      const winnerLookAt =
+        focusVictim && focusVictim !== seatId ? focusVictim : undefined;
+      reactions.push({
+        seatId,
+        emotion,
+        ...(winnerLookAt ? { lookAtSeatId: winnerLookAt } : {}),
+        lookAtFelt: true,
+        durationMs,
+      });
+      continue;
+    }
+
+    // Seated bystander reacting to their table friends (never staring off into space!)
+    const targetLookAt =
+      focusVictim && focusVictim !== seatId
+        ? focusVictim
+        : focusWinner && focusWinner !== seatId
+          ? focusWinner
+          : undefined;
+    let bystanderEmotion: CamaraderieEmotion;
+    if (
+      input.kind === 'old_maid_tell_read' ||
+      input.kind === 'go_fish_hook_busted' ||
+      input.kind === 'hearts_moon_broken'
+    ) {
+      bystanderEmotion =
+        input.kind === 'hearts_moon_broken' || mascotId === 'clover' ? 'cheer' : 'amused';
+    } else if (
+      input.kind === 'go_fish_book' ||
+      input.kind === 'old_maid_pair' ||
+      input.kind === 'gin_meld' ||
+      input.kind === 'hearts_jack_snag'
+    ) {
+      bystanderEmotion =
+        mascotId === 'clover'
+          ? 'cheer'
+          : AMUSED_BYSTANDER_MASCOTS.has(mascotId)
+            ? 'amused'
+            : 'wince';
+    } else if (isHighShockHit) {
+      bystanderEmotion = AMUSED_BYSTANDER_MASCOTS.has(mascotId)
+        ? 'amused'
+        : mascotId === 'aldous' || mascotId === 'bramwell'
+          ? 'wince'
+          : 'shock';
+    } else {
+      bystanderEmotion = AMUSED_BYSTANDER_MASCOTS.has(mascotId) ? 'amused' : 'shock';
+    }
+
+    reactions.push({
+      seatId,
+      emotion: bystanderEmotion,
+      ...(targetLookAt ? { lookAtSeatId: targetLookAt } : {}),
+      lookAtFelt: true,
+      durationMs,
+    });
+  }
+
+  return reactions;
+}
+
+/**
+ * Pure detector for Gin Rummy `gin_meld_formed`: returns a brand-new 3+ card Meld (`set` | `run`)
+ * strictly when `drawnCard` completes a newly formed meld in the player's own hand.
+ */
+export function detectNewlyFormedGinMeld(
+  beforeHand: readonly Card[],
+  afterHand: readonly Card[],
+  drawnCard: Card | undefined | null,
+): { cards: Card[]; meldKind: 'set' | 'run' } | null {
+  if (!drawnCard || afterHand.length < 3) return null;
+  if (!afterHand.some((c) => c.id === drawnCard.id)) return null;
+
+  const beforeSol = solveOptimalGinMelds(beforeHand);
+  const afterSol = solveOptimalGinMelds(afterHand);
+  if (afterSol.melds.length <= beforeSol.melds.length) {
+    return null;
+  }
+
+  const priorMeldSignatures = new Set(
+    beforeSol.melds.map((m) =>
+      m.cards
+        .map((c) => c.id)
+        .sort()
+        .join('|'),
+    ),
+  );
+
+  for (const meld of afterSol.melds) {
+    if (meld.cards.length < 3) continue;
+    if (!meld.cards.some((c) => c.id === drawnCard.id)) continue;
+    const withoutDrawnSig = meld.cards
+      .filter((c) => c.id !== drawnCard.id)
+      .map((c) => c.id)
+      .sort()
+      .join('|');
+    if (priorMeldSignatures.has(withoutDrawnSig)) continue;
+    return {
+      cards: meld.cards.map((c) => ({ ...c })),
+      meldKind: meld.kind,
+    };
+  }
+  return null;
 }
 
 /**
@@ -1512,6 +2022,23 @@ function sortGinMeldList(melds: readonly (readonly Card[])[]): Card[][] {
     });
 }
 
+function sortBookMeldList(melds: readonly (readonly Card[])[]): Card[][] {
+  return melds
+    .map((m) =>
+      m
+        .map((c) => ({ ...c }))
+        .sort((a, b) => {
+          if (a.rank !== b.rank) return a.rank - b.rank;
+          return SUIT_SORT_ORDER[a.suit] - SUIT_SORT_ORDER[b.suit];
+        }),
+    )
+    .filter((m) => m.length > 0)
+    .sort((a, b) => {
+      if (a[0].rank !== b[0].rank) return a[0].rank - b[0].rank;
+      return SUIT_SORT_ORDER[a[0].suit] - SUIT_SORT_ORDER[b[0].suit];
+    });
+}
+
 function partitionGinHandSorted(cards: readonly Card[]): {
   melds: Card[][];
   deadwood: Card[];
@@ -1593,7 +2120,10 @@ function sortTableSnapshot(
   if (snap.meldsBySeat) {
     meldsBySeat = {};
     for (const [seatId, seatMelds] of Object.entries(snap.meldsBySeat)) {
-      meldsBySeat[seatId] = sortGinMeldList(seatMelds);
+      meldsBySeat[seatId] =
+        gameId === 'gin_rummy'
+          ? sortGinMeldList(seatMelds)
+          : sortBookMeldList(seatMelds);
     }
   }
 
@@ -1628,6 +2158,19 @@ function sortTableSnapshot(
     }
   }
 
+  let deadwoodBySeat: Record<string, Card[]> | undefined;
+  if (snap.deadwoodBySeat) {
+    deadwoodBySeat = {};
+    for (const [seatId, dwCards] of Object.entries(snap.deadwoodBySeat)) {
+      deadwoodBySeat[seatId] =
+        gameId === 'gin_rummy'
+          ? sortGinDeadwoodCards(dwCards)
+          : sortCardsForGame(gameId, dwCards);
+    }
+  }
+  const layoffCardIds =
+    snap.layoffCardIds && snap.layoffCardIds.length > 0 ? [...snap.layoffCardIds] : undefined;
+
   return {
     humanHand: sortedHumanHand,
     rivalHands: sortedRivalHands,
@@ -1635,6 +2178,25 @@ function sortTableSnapshot(
       ? { discardTop: snap.discardTop ? { ...snap.discardTop } : snap.discardTop }
       : {}),
     ...(meldsBySeat ? { meldsBySeat } : {}),
+    ...(deadwoodBySeat ? { deadwoodBySeat } : {}),
+    ...(layoffCardIds ? { layoffCardIds } : {}),
+    ...(snap.humanCount !== undefined ? { humanCount: snap.humanCount } : {}),
+    ...(snap.rivalCount !== undefined ? { rivalCount: snap.rivalCount } : {}),
+    ...(snap.stackCountsBySeat ? { stackCountsBySeat: { ...snap.stackCountsBySeat } } : {}),
+    ...(snap.warClash
+      ? {
+          warClash: {
+            ...snap.warClash,
+            humanCard: { ...snap.warClash.humanCard },
+            cpuCard: { ...snap.warClash.cpuCard },
+            burnedCards: snap.warClash.burnedCards.map((b) => ({
+              ownerId: b.ownerId,
+              card: { ...b.card },
+              faceUp: b.faceUp,
+            })),
+          },
+        }
+      : {}),
   };
 }
 
@@ -1958,6 +2520,7 @@ function buildTurningPointCopy(
 
     case 'go_fish': {
       const rankPlural = beatCards[0] ? getRankPluralLabel(beatCards[0].rank) : '';
+      const rankSingle = beatCards[0] ? getRankLabel(beatCards[0].rank) : '';
       if (beat?.kind === 'hook_win') {
         return {
           headline: composeConciseBroadcastPhrase(
@@ -1987,6 +2550,64 @@ function buildTurningPointCopy(
           spotlightCards: beatCards,
         };
       }
+      if (beat?.kind === 'cap_fourth') {
+        return {
+          headline: composeConciseBroadcastPhrase(
+            [
+              rankSingle ? `${who} capped 4th ${rankSingle}` : `${who} capped a 4th card`,
+              'Cap 4th Steal!',
+            ],
+            TURNING_POINT_HEADLINE_MAX_CHARS,
+          ),
+          subline: composeConciseBroadcastPhrase(
+            [`Trio cap bonus swung ${roundedSwing}% odds`, `Cap 4th steal (${roundedSwing}% swing)`],
+            TURNING_POINT_SUBLINE_MAX_CHARS,
+          ),
+          spotlightCards: beatCards,
+        };
+      }
+      if (beat?.kind === 'fished_wish') {
+        const actorSnap = input.players.find((p) => p.id === beat.actorId);
+        const wishPoss = actorSnap?.isHuman
+          ? 'your'
+          : actorSnap?.mascotId
+            ? getMascotPronouns(actorSnap.mascotId).possessive
+            : undefined;
+        return {
+          headline: composeConciseBroadcastPhrase(
+            [
+              rankSingle
+                ? wishPoss
+                  ? `${who} fished ${wishPoss} ${rankSingle} wish`
+                  : `${who} caught ${rankSingle} on the line`
+                : `${who} caught on the line`,
+              'Caught on the Line!',
+            ],
+            TURNING_POINT_HEADLINE_MAX_CHARS,
+          ),
+          subline: composeConciseBroadcastPhrase(
+            [`Exact pond draw swung ${roundedSwing}% odds`, `Pond wish (${roundedSwing}% swing)`],
+            TURNING_POINT_SUBLINE_MAX_CHARS,
+          ),
+          spotlightCards: beatCards,
+        };
+      }
+      if (beat?.kind === 'trio_meld') {
+        return {
+          headline: composeConciseBroadcastPhrase(
+            [
+              rankPlural ? `${who} laid ${rankPlural} Trio` : `${who} slammed a key Trio`,
+              `${who} locked a Trio`,
+            ],
+            TURNING_POINT_HEADLINE_MAX_CHARS,
+          ),
+          subline: composeConciseBroadcastPhrase(
+            [`Key Trio shifted the lead (${roundedSwing}%)`, `${roundedSwing}% win-prob swing`],
+            TURNING_POINT_SUBLINE_MAX_CHARS,
+          ),
+          spotlightCards: beatCards,
+        };
+      }
       return {
         headline: composeConciseBroadcastPhrase(
           [
@@ -2010,8 +2631,9 @@ function buildTurningPointCopy(
         beat?.kind === 'old_maid_pass' ||
         beat?.kind === 'blind_pick'
           ? beatCards.find((c) => c.rank === 12)
-          : undefined);
-      const queenCode = queenCard ? formatCardCode(queenCard) : 'Q♠';
+          : undefined) ??
+        input.players.flatMap((p) => p.hand).find((c) => c.rank === 12);
+      const queenCode = queenCard ? formatCardCode(queenCard) : 'the Old Maid';
       const isMidHandQueenHandoff =
         beat?.kind !== 'old_maid_caught' &&
         beat?.kind !== 'player_safe' &&
@@ -2305,26 +2927,39 @@ function buildTurningPointCopy(
 
     case 'crazy_eights': {
       const isWild = beat?.kind === 'wild_suit' || beatCards.some((c) => c.rank === 8);
-      const isDrawTrap = beat?.kind === 'draw_card' && (beat.cards?.length ?? 1) >= 2;
+      const isDrawTrapVictim = beat?.kind === 'draw_card' && (beat.cards?.length ?? 1) >= 2;
+      const isDrawTwoAttack =
+        beat?.kind === 'play_card' && beatCards.some((c) => c.rank === 2);
+      const drawCount = beat?.cards?.length ?? 2;
       const headline = isWild
         ? composeConciseBroadcastPhrase(
             [cardCodes ? `${who} swung with ${cardCodes}` : `${who} dropped a Wild 8`, 'Wild 8 Pivot'],
             TURNING_POINT_HEADLINE_MAX_CHARS,
           )
-        : isDrawTrap
+        : isDrawTrapVictim
           ? composeConciseBroadcastPhrase(
-              [`${who} hit with Draw-2 stack`, 'Draw-2 Trap'],
+              [`${who} forced to draw ${drawCount}`, 'Draw-2 Trap'],
               TURNING_POINT_HEADLINE_MAX_CHARS,
             )
-          : composeConciseBroadcastPhrase(
-              [
-                beat?.actorId === humanId ? 'You broke away to win' : `${who} surged ahead`,
-                'Sprint Breakaway',
-              ],
-              TURNING_POINT_HEADLINE_MAX_CHARS,
-            );
+          : isDrawTwoAttack
+            ? composeConciseBroadcastPhrase(
+                [cardCodes ? `${who} dropped Draw-2 (${cardCodes})` : `${who} hit with Draw-2`, 'Draw-2 Strike'],
+                TURNING_POINT_HEADLINE_MAX_CHARS,
+              )
+            : composeConciseBroadcastPhrase(
+                [
+                  beat?.actorId === humanId ? 'You broke away to win' : `${who} surged ahead`,
+                  'Sprint Breakaway',
+                ],
+                TURNING_POINT_HEADLINE_MAX_CHARS,
+              );
       const subline = composeConciseBroadcastPhrase(
-        [`Tempo flip shifted ${roundedSwing}% win odds`, `${roundedSwing}% sprint swing`],
+        [
+          isDrawTrapVictim || isDrawTwoAttack
+            ? `Draw-2 trap swung ${roundedSwing}% win odds`
+            : `Tempo flip shifted ${roundedSwing}% win odds`,
+          `${roundedSwing}% sprint swing`,
+        ],
         TURNING_POINT_SUBLINE_MAX_CHARS,
       );
       return { headline, subline, spotlightCards: beatCards };
@@ -2430,7 +3065,10 @@ export function buildPostHandBroadcastSummary(
     for (const p of input.players) {
       if (sd && p.id === sd.knockerId) {
         const sdMelds = sortGinMeldList(sd.knockerMelds);
-        const sdDw = sortGinDeadwoodCards(sd.knockerDeadwood);
+        const sdMeldIds = new Set(sdMelds.flat().map((c) => c.id));
+        const sdDw = sortGinDeadwoodCards(
+          sd.knockerDeadwood.filter((c) => !sdMeldIds.has(c.id)),
+        );
         const sdCount = sdMelds.reduce((acc, m) => acc + m.length, 0) + sdDw.length;
         if (sdCount > 0 || p.hand.length === 0) {
           meldGroupsBySeat[p.id] = { melds: sdMelds, deadwood: sdDw };
@@ -2443,7 +3081,13 @@ export function buildPostHandBroadcastSummary(
       if (sd && p.id === sd.defenderId) {
         const sdMelds = sortGinMeldList(sd.defenderMelds);
         const sdLayoffs = sortGinDeadwoodCards(sd.defenderLayoffs.map((l) => l.card));
-        const sdDw = sortGinDeadwoodCards(sd.defenderRemainingDeadwood);
+        const sdExcludeIds = new Set<string>([
+          ...sdMelds.flat().map((c) => c.id),
+          ...sdLayoffs.map((c) => c.id),
+        ]);
+        const sdDw = sortGinDeadwoodCards(
+          sd.defenderRemainingDeadwood.filter((c) => !sdExcludeIds.has(c.id)),
+        );
         const sdCount =
           sdMelds.reduce((acc, m) => acc + m.length, 0) + sdLayoffs.length + sdDw.length;
         if (sdCount > 0 || p.hand.length === 0) {
@@ -2870,10 +3514,11 @@ export function buildPostHandBroadcastSummary(
     }
   }
 
-  // Memory & CPU guard for long hands (> 60 snapshots, e.g., Classic War):
-  // Select <= 60 retained indices FIRST (Step 0, turning point, final step, evenly sampled checkpoints),
-  // then sort ONLY the retained snapshots!
-  const MAX_RETAINED_SNAPSHOTS = 60;
+  // Memory & CPU guard for long hands:
+  // Keep <= 60 retained snapshots for marathon Classic War hands (1,000+ flips),
+  // and up to 240 retained snapshots for Go Fish / Gin / Hearts / Old Maid / Crazy Eights
+  // so full 114+ turn 3P Go Fish matches retain every turn, every seat, and every locked Book!
+  const MAX_RETAINED_SNAPSHOTS = input.gameId === 'classic_war' ? 60 : 240;
   const snapshotIndices: number[] = [];
   for (let idx = 0; idx < rawSnapshotsByStep.length; idx += 1) {
     if (rawSnapshotsByStep[idx] !== undefined) {
@@ -2886,6 +3531,21 @@ export function buildPostHandBroadcastSummary(
     if (rawSnapshotsByStep[0] !== undefined) kept.add(0);
     if (rawSnapshotsByStep[peakStepIndex] !== undefined) kept.add(peakStepIndex);
     if (rawSnapshotsByStep[curve.length - 1] !== undefined) kept.add(curve.length - 1);
+
+    if (input.gameId !== 'classic_war') {
+      // Preserve endgame tail & every Book/Meld/Cap milestone before downsampling routine turns
+      const tailStart = Math.max(1, curve.length - 16);
+      for (let idx = curve.length - 1; idx >= tailStart && kept.size < MAX_RETAINED_SNAPSHOTS; idx -= 1) {
+        if (rawSnapshotsByStep[idx] !== undefined) kept.add(idx);
+      }
+      for (let i = 0; i < beats.length && kept.size < MAX_RETAINED_SNAPSHOTS; i += 1) {
+        const k = beats[i].kind;
+        if (k === 'book_meld' || k === 'trio_meld' || k === 'cap_fourth' || k === 'meld') {
+          const stepIdx = i + 1;
+          if (rawSnapshotsByStep[stepIdx] !== undefined) kept.add(stepIdx);
+        }
+      }
+    }
 
     const available = snapshotIndices.filter((idx) => !kept.has(idx));
     const remainingSlots = Math.max(0, MAX_RETAINED_SNAPSHOTS - kept.size);
@@ -2902,9 +3562,67 @@ export function buildPostHandBroadcastSummary(
     }
   }
 
-  const swingPct = clampPct(Math.max(0, peakAbsSwing));
+  // Enforce strict post-layoff Gin Showdown disjointness on the final curve snapshot:
+  // every laid-off card is merged onto the knocker's matching meld and strictly removed from defender deadwood!
+  if (input.gameId === 'gin_rummy' && input.ginShowdown && curve.length > 0) {
+    const finalSnap = curve[curve.length - 1].tableSnapshot;
+    if (finalSnap) {
+      const sd = input.ginShowdown;
+      const mergedKnockerMelds = sd.knockerMelds.map((m) => m.map((c) => ({ ...c })));
+      const layoffIds = new Set<string>();
+      for (const layoff of sd.defenderLayoffs) {
+        layoffIds.add(layoff.card.id);
+        const target = mergedKnockerMelds[layoff.targetMeldIndex];
+        if (target) {
+          if (!target.some((c) => c.id === layoff.card.id)) {
+            target.push({ ...layoff.card });
+          }
+        } else {
+          mergedKnockerMelds.push([{ ...layoff.card }]);
+        }
+      }
+      const sortedKnockerMelds = sortGinMeldList(mergedKnockerMelds);
+      const sortedDefenderMelds = sortGinMeldList(sd.defenderMelds);
+      const knockerMeldIdSet = new Set(sortedKnockerMelds.flat().map((c) => c.id));
+      const defenderMeldIdSet = new Set(sortedDefenderMelds.flat().map((c) => c.id));
+      finalSnap.meldsBySeat = {
+        [sd.knockerId]: sortedKnockerMelds,
+        [sd.defenderId]: sortedDefenderMelds,
+      };
+      finalSnap.deadwoodBySeat = {
+        [sd.knockerId]: sortGinDeadwoodCards(
+          sd.knockerDeadwood.filter((c) => !knockerMeldIdSet.has(c.id)),
+        ),
+        [sd.defenderId]: sortGinDeadwoodCards(
+          sd.defenderRemainingDeadwood.filter(
+            (c) =>
+              !layoffIds.has(c.id) &&
+              !defenderMeldIdSet.has(c.id) &&
+              !knockerMeldIdSet.has(c.id),
+          ),
+        ),
+      };
+      if (layoffIds.size > 0) {
+        finalSnap.layoffCardIds = sd.defenderLayoffs.map((l) => l.card.id);
+      }
+    }
+  }
+
+  // Compute swing strictly from the SAME rounded integers rendered in the X-Ray headline
+  // (e.g. Math.round(95.4) - Math.round(60.6) = 34%, never 35%!) so headline & subtitle ALWAYS agree.
+  const beforeRoundedPct =
+    peakStepIndex > 0 && curve[peakStepIndex - 1]
+      ? Math.round(curve[peakStepIndex - 1].humanWinPct)
+      : Math.round(startPct);
+  const afterRoundedPct = curve[peakStepIndex]
+    ? Math.round(curve[peakStepIndex].humanWinPct)
+    : Math.round(finalTargetPct);
+  const roundedIntDelta = afterRoundedPct - beforeRoundedPct;
+  const swingPct = clampPct(
+    peakAbsSwing >= 0 ? Math.abs(roundedIntDelta) : 0,
+  );
   const copy = buildTurningPointCopy(input, peakBeat, swingPct, humanId, {
-    signedDelta: peakSignedDelta,
+    signedDelta: roundedIntDelta !== 0 ? roundedIntDelta : peakSignedDelta,
     actorDwBefore,
     actorDwAfter,
     actorMeldsBefore,

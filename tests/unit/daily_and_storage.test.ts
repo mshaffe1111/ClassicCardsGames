@@ -9,10 +9,18 @@ import {
 import { getCurrentBuildId } from '../../src/pwa/updater';
 import {
   START_SCREEN_BLADES,
-  renderStartBladeEmblemSvg,
+  START_SCREEN_CARD_ATLAS_URL,
+  renderStartCardAtlasMarkup,
   renderStartScreenHub,
 } from '../../src/ui/StartScreenHub';
+import { renderParlorFolioModal } from '../../src/ui/ParlorFolios';
 import {
+  ACHIEVEMENTS_CATALOG,
+  COLLECTOR_UNLOCKS_CATALOG,
+  getMascotDef,
+} from '../../src/core/catalog';
+import {
+  DAILY_GAME_ROTATION,
   buildStreakCalendar,
   computeDailyStreak,
   getDailyChallengeForDate,
@@ -21,6 +29,9 @@ import {
 } from '../../src/core/daily';
 import type { GameState, PostHandAnalysis } from '../../src/core/types';
 import { createInitialGameState } from '../../src/games/go-fish';
+import { computeMoveHint } from '../../src/games/go-fish/ai';
+import { MultiGameController } from '../../src/games/MultiGameController';
+import { getPlayerChatCategories, getRivalReplyToPlayerChat } from '../../src/ui/ParlorBanterEngine';
 import {
   deleteCustomPhoto,
   loadCustomPhoto,
@@ -35,6 +46,8 @@ import {
   migrateSaveState,
   recordDailyChallengeCompletion,
   recordHandCompletion,
+  recordUniversalHandMilestones,
+  recordUniversalMatchCompletion,
   writeSaveState,
 } from '../../src/storage/saveStore';
 
@@ -74,31 +87,47 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     vi.unstubAllGlobals();
   });
 
-  it('derives deterministic Daily Challenge seed and config from local YYYY-MM-DD', () => {
+  it('derives deterministic 6-game rotating Daily Challenge specs from local YYYY-MM-DD with explicit game names', () => {
     const a1 = getDailyChallengeForDate('2026-12-06');
     const a2 = getDailyChallengeForDate('2026-12-06');
     const b = getDailyChallengeForDate('2026-12-07');
 
     expect(a1).toEqual(a2);
     expect(a1.config.isDailyChallenge).toBe(true);
-    expect(a1.config.rulePreset).toBe('club');
+    expect(a1.tableConfig.isDailyChallenge).toBe(true);
     expect(a1.config.seed).toBe(a1.seed);
+    expect(a1.tableConfig.seed).toBe(a1.seed);
     expect(a1.seed).not.toBe(b.seed);
+    expect(a1.gameId).not.toBe(b.gameId);
+
+    // 6 consecutive calendar days cover all 6 classic games with zero repeats & explicit game names in subtitle
+    const sixDays = Array.from({ length: 6 }, (_, i) =>
+      getDailyChallengeForDate(shiftDateKey('2026-12-15', i)),
+    );
+    expect(new Set(sixDays.map((s) => s.gameId)).size).toBe(6);
+    for (const spec of sixDays) {
+      expect(DAILY_GAME_ROTATION).toContain(spec.gameId);
+      expect(spec.subtitle).toContain(spec.gameTitle);
+      expect(spec.tableConfig.gameId).toBe(spec.gameId);
+      expect(spec.tableConfig.opponents.length).toBe(spec.playerCount - 1);
+    }
 
     expect(getLocalDateKey(new Date(2026, 0, 5, 14, 0, 0))).toBe('2026-01-05');
     expect(shiftDateKey('2026-01-01', -1)).toBe('2025-12-31');
     expect(shiftDateKey('2026-02-28', 1)).toBe('2026-03-01');
   });
 
-  it('records same-day Daily Challenge completion idempotently without double-counting streak', () => {
+  it('records same-day Daily Challenge completion idempotently across ALL 6 games without double-counting streak', () => {
     const spec = getDailyChallengeForDate('2026-12-06');
-    let save = createDefaultSaveState();
+    const save = createDefaultSaveState();
 
     const first = recordDailyChallengeCompletion(
       save,
       {
         dateKey: '2026-12-06',
         seed: spec.seed,
+        gameId: spec.gameId,
+        variantId: spec.variantId,
         config: spec.config,
         completed: true,
         score: 180,
@@ -116,6 +145,8 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       {
         dateKey: '2026-12-06',
         seed: spec.seed,
+        gameId: spec.gameId,
+        variantId: spec.variantId,
         config: spec.config,
         completed: true,
         score: 245,
@@ -129,7 +160,22 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     expect(second.save.dailyHistory['2026-12-06'].accuracyPct).toBe(91);
     expect(second.save.dailyHistory['2026-12-06'].undosUsed).toBe(0);
     expect(second.save.unlockedAchievementIds).toContain('daily_regular');
-    expect(second.save.unlockedAchievementIds).toContain('master_mind');
+
+    // Non-Go-Fish Daily completion via recordUniversalMatchCompletion works cleanly too!
+    const heartsDaily = recordUniversalMatchCompletion('hearts', true, 4, {
+      isMatchOver: true,
+      isDailyChallenge: true,
+      dailyDateKey: '2026-12-07',
+      dailySeed: 9988,
+      variantId: 'jack_diamonds',
+      score: 12,
+      milestones: { heartsShotMoon: true, heartsJackDiamonds: true },
+    });
+    expect(heartsDaily.save.dailyHistory['2026-12-07']?.completed).toBe(true);
+    expect(heartsDaily.save.dailyHistory['2026-12-07']?.gameId).toBe('hearts');
+    expect(heartsDaily.newlyUnlockedAchievements).toEqual(
+      expect.arrayContaining(['hearts_strategist', 'hearts_jack_hunter', 'hearts_moon_shooter', 'three_player_champ']),
+    );
   });
 
   it('computes consecutive daily streaks ending today or yesterday and builds 7-day calendar', () => {
@@ -245,23 +291,56 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     const twoDaysAgoKey = shiftDateKey(todayKey, -2);
     const dailySpec = getDailyChallengeForDate(todayKey);
 
+    // Verify 24 balanced trophies (3 per game + 6 Club) & non-Victorian Collector Unlocks
+    expect(ACHIEVEMENTS_CATALOG).toHaveLength(24);
+    for (const gid of DAILY_GAME_ROTATION) {
+      expect(ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === gid)).toHaveLength(3);
+    }
+    expect(ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === 'club')).toHaveLength(6);
+    for (const u of COLLECTOR_UNLOCKS_CATALOG) {
+      expect(`${u.id} ${u.name} ${u.description}`).not.toMatch(/monocle|wax-seal/i);
+    }
+    // Verify legacy Victorian/Go-Fish achievement & collector IDs migrate cleanly
+    const legacyMigrated = migrateSaveState({
+      unlockedAchievementIds: ['fourth_card_thief', 'clean_sweep', 'removed_legacy_id'],
+      unlockedCollectorIds: ['badge_vesper_monocle', 'trim_parlor_gold'],
+    });
+    expect(legacyMigrated.unlockedAchievementIds).toEqual(
+      expect.arrayContaining(['hook_shark', 'fished_your_wish']),
+    );
+    expect(legacyMigrated.unlockedAchievementIds).not.toContain('removed_legacy_id');
+    expect(legacyMigrated.unlockedCollectorIds).toEqual(
+      expect.arrayContaining(['badge_clever_cat', 'trim_parlor_gilt']),
+    );
+
     const unlocked = evaluateSaveUnlocks(
       {
         ...createDefaultSaveState(),
         stats: {
           ...createDefaultSaveState().stats,
-          gamesPlayed: 1,
+          gamesPlayed: 6,
+          gamesWon: 6,
+          bestWinStreak: 3,
           triosLaid: 10,
           capsScored: 1,
           hooksWon: 3,
           cleanOuts: 1,
           bestHandScore: 220,
           bestAccuracyPct: 90,
+          gamesWonByGame: {
+            go_fish: 1,
+            classic_war: 1,
+            crazy_eights: 1,
+            old_maid: 1,
+            gin_rummy: 1,
+            hearts: 1,
+          },
         },
         dailyHistory: {
           [twoDaysAgoKey]: {
             dateKey: twoDaysAgoKey,
             seed: dailySpec.seed,
+            gameId: dailySpec.gameId,
             config: dailySpec.config,
             completed: true,
             score: 150,
@@ -271,6 +350,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
           [ydayKey]: {
             dateKey: ydayKey,
             seed: dailySpec.seed,
+            gameId: dailySpec.gameId,
             config: dailySpec.config,
             completed: true,
             score: 165,
@@ -280,6 +360,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
           [todayKey]: {
             dateKey: todayKey,
             seed: dailySpec.seed,
+            gameId: dailySpec.gameId,
             config: dailySpec.config,
             completed: true,
             score: 220,
@@ -290,41 +371,53 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         dailyStreak: 3,
       },
       {
+        completedGoFishHand: true,
         fishedWishThisHand: true,
         wonClassicMatch: true,
         wonThreePlayerMatch: true,
         handScore: 220,
         accuracyPct: 90,
+        milestones: {
+          warDoubleWarWon: true,
+          warRoyalHeist: true,
+          crazyDrawDeflected: true,
+          crazyWildCloser: true,
+          oldMaidTellRead: true,
+          oldMaidFinalStandOffWon: true,
+          ginPureGin: true,
+          ginUndercut: true,
+          heartsZeroHand: true,
+          heartsJackDiamonds: true,
+          heartsShotMoon: true,
+        },
       },
     );
 
-    expect(unlocked.newlyUnlockedAchievements).toEqual(
-      expect.arrayContaining([
-        'first_catch',
-        'trio_maestro',
-        'fourth_card_thief',
-        'hook_shark',
-        'clean_sweep',
-        'fished_your_wish',
-        'master_mind',
-        'classic_purist',
-        'three_player_champ',
-        'daily_regular',
-        'streak_keeper',
-        'high_roller',
-      ]),
-    );
+    expect(unlocked.newlyUnlockedAchievements).toHaveLength(24);
     expect(unlocked.newlyUnlockedCollectors).toEqual(
       expect.arrayContaining([
         'trim_parlor_gilt',
-        'badge_coral_crown',
         'trim_reef_pearl',
         'cloth_velvet_emerald',
-        'badge_vesper_monocle',
+        'badge_war_shield',
+        'trim_arcade_neon',
+        'badge_clever_cat',
+        'trim_emerald_club',
+        'badge_gin_clip',
+        'cloth_ocean_slate',
+        'emote_moon_encore',
         'emote_parlor_toast',
         'cloth_sunlit_brass',
+        'trim_grand_slam_gold',
       ]),
     );
+
+    // Mid-match single-hand dramatic milestone helper works without waiting for match_over
+    localStorage.clear();
+    const midHand = recordUniversalHandMilestones('gin_rummy', { ginUndercut: true });
+    expect(midHand.newlyUnlockedAchievements).toContain('gin_undercut_bandit');
+    expect(midHand.newlyUnlockedCollectors).toContain('badge_gin_clip');
+    expect(midHand.save.stats.gamesPlayed).toBe(0);
 
     // recordHandCompletion integrates with GameState + PostHandAnalysis
     localStorage.clear();
@@ -422,17 +515,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     expect(await loadCustomPhoto('table_cloth')).toBeUndefined();
   });
 
-  it('StartScreenHub renders 6 unique >= 7:1 high-contrast inline SVG emblems, frameless Check for Updates flow, and cold-offline CacheStorage hydration', async () => {
-    const relLuminance = (hex: string): number => {
-      const c = hex.replace('#', '');
-      const r = parseInt(c.slice(0, 2), 16) / 255;
-      const g = parseInt(c.slice(2, 4), 16) / 255;
-      const b = parseInt(c.slice(4, 6), 16) / 255;
-      const lin = (v: number) => (v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
-      return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
-    };
-    const walnutBladeLum = relLuminance('#2D1C13');
-
+  it('StartScreenHub renders 6 unique real atlas playing-card artworks (zero inline SVG clipart), frameless Check for Updates flow, and cold-offline CacheStorage hydration', async () => {
     const root = document.createElement('div');
     document.body.appendChild(root);
     const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');
@@ -453,20 +536,30 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         },
       );
 
-      // 1. Verify 6 unique inline SVG bookbinder emblems with >= 7:1 contrast against #2d1c13 walnut blade
-      const svgs = Array.from(root.querySelectorAll<SVGElement>('svg.bookcloth-blade__emblem'));
-      expect(svgs).toHaveLength(6);
+      // 1. Verify 6 unique real vegas_jumbo_1974 atlas playing-card compositions + BUG-001 real <img> covers (zero CSS relative path 404s!)
+      const hubSection = root.querySelector<HTMLElement>('[data-testid="start-screen-hub"]')!;
+      expect(hubSection.style.getPropertyValue('--atlas-url')).toContain(START_SCREEN_CARD_ATLAS_URL);
+      expect(root.querySelectorAll('svg.bookcloth-blade__emblem')).toHaveLength(0);
       expect(root.querySelectorAll('img.bookcloth-blade__emblem')).toHaveLength(0);
+      const coverImgs = Array.from(root.querySelectorAll<HTMLImageElement>('img.collector-game-card__artwork'));
+      expect(coverImgs).toHaveLength(6);
+      expect(coverImgs.every((im) => im.getAttribute('src')?.includes('/art/game_covers/'))).toBe(true);
 
-      const serializedSvgs = new Set(svgs.map((s) => s.innerHTML.trim()));
-      expect(serializedSvgs.size).toBe(6);
+      const artWrappers = Array.from(root.querySelectorAll<HTMLElement>('.collector-card-art'));
+      expect(artWrappers).toHaveLength(6);
+      const uniqueCompositions = new Set(
+        artWrappers.map((el) =>
+          Array.from(el.querySelectorAll<HTMLElement>('.collector-card-art__slice'))
+            .map((s) => s.dataset.atlasCard)
+            .join('+'),
+        ),
+      );
+      expect(uniqueCompositions.size).toBe(6);
 
       for (const blade of START_SCREEN_BLADES) {
-        const markup = renderStartBladeEmblemSvg(blade.id);
-        const hexMatches = markup.match(/#[0-9A-Fa-f]{6}/g) ?? [];
-        const brightestLum = Math.max(...hexMatches.map(relLuminance));
-        const contrast = (brightestLum + 0.05) / (walnutBladeLum + 0.05);
-        expect(contrast, `${blade.id} emblem contrast >= 7:1`).toBeGreaterThanOrEqual(7.0);
+        const markup = renderStartCardAtlasMarkup(blade);
+        expect(markup).toContain('collector-card-art__slice');
+        expect(blade.atlasSlices.length).toBeGreaterThanOrEqual(2);
       }
 
       // 2. Frameless Check for Updates flow: up_to_date reports inline without blind reload; offline & update_available work cleanly
@@ -537,8 +630,9 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
           onOpenFolio: () => {},
         },
       );
-      const offlineCrest = root.querySelector<HTMLImageElement>('.start-hub__crest-img')!;
-      expect(offlineCrest.getAttribute('src')?.startsWith('data:image/svg+xml')).toBe(true);
+      const clubMark = root.querySelector<HTMLElement>('[data-testid="start-club-mark"]');
+      expect(clubMark?.textContent).toContain('THE CLASSICS');
+      expect(root.querySelector('.start-hub__crest-img')).toBeNull();
 
       // Cold-offline Check for Updates short-circuits before calling fetch() -> 0 failed network requests!
       const offlineFetchSpy = vi.fn();
@@ -560,6 +654,480 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         Object.defineProperty(Navigator.prototype, 'onLine', origOnLine);
       }
       root.remove();
+    }
+  });
+
+  it('curved 6-card Start Screen fan tracks active index, left/right outer spines, thumb-scrubbing & upward flick-to-deal', () => {
+    const root = document.createElement('div');
+    document.body.appendChild(root);
+    const selected: string[] = [];
+    const quickDealt: string[] = [];
+
+    try {
+      renderStartScreenHub(
+        root,
+        {
+          worldId: 'pullman_express',
+          deckId: 'hoyle_heritage',
+          leadPartnerId: 'barnaby',
+          dailyStreak: 4,
+          featuredGameId: 'go_fish',
+        },
+        {
+          onSelectGame: (gid) => selected.push(gid),
+          onQuickDeal: (gid) => quickDealt.push(gid),
+          onOpenFolio: () => {},
+        },
+      );
+
+      const fan = root.querySelector<HTMLElement>('[data-testid="start-game-fan"]')!;
+      expect(fan.dataset.activeIndex).toBe('2');
+
+      const slots = Array.from(root.querySelectorAll<HTMLElement>('[data-card-slot]'));
+      expect(slots).toHaveLength(6);
+      expect(slots.map((s) => s.dataset.fanSide)).toEqual([
+        'left',
+        'left',
+        'center',
+        'right',
+        'right',
+        'right',
+      ]);
+
+      // Every card exposes both left and right vertical outer-spine indices for overlapped flanking reads
+      expect(root.querySelectorAll('.collector-game-card__spine--left')).toHaveLength(6);
+      expect(root.querySelectorAll('.collector-game-card__spine--right')).toHaveLength(6);
+
+      // Horizontal thumb scrub across the 6-card fan switches the active card without triggering click
+      Object.defineProperty(fan, 'getBoundingClientRect', {
+        value: () => ({ left: 0, right: 360, width: 360, top: 500, bottom: 650, height: 150 }),
+        configurable: true,
+      });
+
+      const crazyBtn = root.querySelector<HTMLButtonElement>('[data-testid="lobby-game-crazy_eights"]')!;
+      const heartsBtn = root.querySelector<HTMLButtonElement>('[data-testid="lobby-game-hearts"]')!;
+
+      crazyBtn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 600 }));
+      fan.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 330, clientY: 598 }));
+      expect(fan.dataset.activeIndex).toBe('5');
+      expect(slots[5].dataset.fanSide).toBe('center');
+      expect(slots[2].dataset.fanSide).toBe('left');
+
+      crazyBtn.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 330, clientY: 598 }));
+      // Upward flick on Hearts deals immediately via onQuickDeal — even when pointerup lands on window/canvas!
+      heartsBtn.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 320, clientY: 610 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 322, clientY: 575 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 322, clientY: 550 }));
+      expect(quickDealt).toEqual(['hearts']);
+      expect(selected).toEqual([]);
+    } finally {
+      root.remove();
+    }
+  });
+
+  it('spatial trays render sculpted brass grabber, highlight today in Daily, and dismiss smoothly on downward swipe', async () => {
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(modalRoot);
+    let closedCount = 0;
+
+    const fakeAudio = {
+      play: vi.fn(async () => {}),
+      getActiveTrack: () => MUSIC_TRACKS[0],
+      getTrackIndex: () => 0,
+      getTrackCount: () => MUSIC_TRACKS.length,
+      isMusicPaused: () => false,
+      isShuffleEnabled: () => false,
+      toggleMusicPause: vi.fn(),
+      toggleShuffle: vi.fn(),
+      nextTrack: vi.fn(),
+      prevTrack: vi.fn(),
+    } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
+
+    try {
+      const save = createDefaultSaveState();
+      renderParlorFolioModal(modalRoot, 'daily', {
+        getConfig: () => ({
+          gameId: 'hearts',
+          variantId: 'classic',
+          playerCount: 4,
+          opponents: ['barnaby', 'vesper', 'clover'],
+          difficulty: 'club',
+          targetMode: 'classic',
+          worldId: 'pullman_express',
+          deckId: 'hoyle_heritage',
+        }),
+        getSave: () => save,
+        audioEngine: fakeAudio,
+        inActiveMatch: false,
+        onUpdateConfig: () => {},
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {
+          closedCount += 1;
+        },
+      });
+
+      const grabber = modalRoot.querySelector<HTMLElement>('.spatial-tray__grabber');
+      expect(grabber).not.toBeNull();
+      const todayMarks = modalRoot.querySelectorAll('.daily-day-mark.is-today');
+      expect(todayMarks).toHaveLength(1);
+
+      // Gentle 14px nudge springs back without closing
+      grabber!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 500 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 180, clientY: 514 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 180, clientY: 514 }));
+      await new Promise((r) => setTimeout(r, 180));
+      expect(closedCount).toBe(0);
+
+      // Downward drag >= 58px dismisses tray smoothly
+      grabber!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 180, clientY: 500 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 182, clientY: 580 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, clientX: 182, clientY: 580 }));
+      await new Promise((r) => setTimeout(r, 180));
+      expect(closedCount).toBe(1);
+    } finally {
+      modalRoot.remove();
+    }
+  });
+
+  it('Rulebook shows all 6 games simultaneously, flags Playing Now without mutating config, and renders suit chips cleanly', () => {
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(modalRoot);
+    let configMutated = false;
+
+    const fakeAudio = {
+      play: vi.fn(async () => {}),
+      getActiveTrack: () => MUSIC_TRACKS[0],
+      getTrackIndex: () => 0,
+      getTrackCount: () => MUSIC_TRACKS.length,
+      isMusicPaused: () => false,
+      isShuffleEnabled: () => false,
+      toggleMusicPause: vi.fn(),
+      toggleShuffle: vi.fn(),
+      nextTrack: vi.fn(),
+      prevTrack: vi.fn(),
+    } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
+
+    try {
+      const save = createDefaultSaveState();
+      renderParlorFolioModal(modalRoot, 'rules', {
+        getConfig: () => ({
+          gameId: 'go_fish',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          difficulty: 'club',
+          targetMode: 'classic',
+          worldId: 'pullman_express',
+          deckId: 'hoyle_heritage',
+        }),
+        getSave: () => save,
+        audioEngine: fakeAudio,
+        inActiveMatch: true,
+        onUpdateConfig: () => {
+          configMutated = true;
+        },
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      });
+
+      const tabs = modalRoot.querySelectorAll<HTMLButtonElement>('[data-rules-game]');
+      expect(tabs).toHaveLength(6);
+      expect(modalRoot.textContent).toContain('Playing Now: Go Fish');
+      expect(modalRoot.querySelectorAll('.rulebook-section')).toHaveLength(6);
+
+      // Switching to Hearts renders all 6 Hearts chapters AND formats [♥] & [Q♠] as card chips without mutating active match
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="rules-game-hearts"]')!.click();
+      expect(configMutated).toBe(false);
+      expect(modalRoot.textContent).toContain('Playing Now: Go Fish');
+      expect(modalRoot.querySelector('.rulebook-hero__title')?.textContent).toBe('Hearts');
+      expect(modalRoot.querySelectorAll('.rulebook-section')).toHaveLength(6);
+      expect(modalRoot.querySelector('[data-testid="rulebook-body"]')?.textContent).not.toContain('[♥]');
+      expect(modalRoot.querySelectorAll('.rule-card-chip').length).toBeGreaterThanOrEqual(4);
+    } finally {
+      modalRoot.remove();
+    }
+  });
+
+  it('fixes live-play bugs: Go Fish Coach pair/book accuracy, 2-Tier Chat rolling anti-repeat & species/stage guards, War double-name log, and Peacock/Chameleon audioEvent IDs', () => {
+    // 1. Audio catalog fix: peacock & chameleon map to their own chimes
+    expect(getMascotDef('peacock').audioEvent).toBe('mascot_peacock');
+    expect(getMascotDef('chameleon').audioEvent).toBe('mascot_chameleon');
+
+    // 2. Go Fish Coach NEVER says "Completes a pair" when human ALREADY holds 2 or 3 cards of that rank in Classic 4-Card Books!
+    const gfClassic = createInitialGameState({
+      rulePreset: 'classic',
+      playerCount: 2,
+      opponents: ['rocco'],
+      difficulty: 'club',
+      targetMode: 'quick',
+      autoPond: true,
+      worldId: 'conservatory_hearth',
+      deckId: 'hoyle_heritage',
+      jumboIndex: true,
+      seed: 42,
+    });
+    gfClassic.players[0].hand = [
+      { id: 'clubs-10', suit: 'clubs', rank: 10 },
+      { id: 'diamonds-10', suit: 'diamonds', rank: 10 },
+    ];
+    const hintPair = computeMoveHint(gfClassic, 'human');
+    expect(hintPair.reason).not.toMatch(/completes a pair/i);
+    expect(hintPair.reason).toMatch(/4-card book/i);
+
+    gfClassic.players[0].hand.push({ id: 'hearts-10', suit: 'hearts', rank: 10 });
+    const hintTrio = computeMoveHint(gfClassic, 'human');
+    expect(hintTrio.reason).toMatch(/completes a 4-card book/i);
+
+    // 3. 2-Tier Chat filters out "everyone" in 2P, hides "Your ears gave it away!" vs earless rivals, and NEVER repeats across 5 live calls!
+    const tortoiseCats = getPlayerChatCategories('classic_war', {
+      playerCount: 2,
+      seatedMascots: ['aldous'],
+      turnNumber: 1,
+      isRoundOrMatchOver: false,
+      isFaceDownWar: true,
+    });
+    const teasePhrases = tortoiseCats.find((c) => c.id === 'tease')!.phrases.map((p) => p.bubbleText);
+    const talkPhrases = tortoiseCats.find((c) => c.id === 'table_talk')!.phrases.map((p) => p.bubbleText);
+    expect(teasePhrases.join(' ')).not.toMatch(/ears/i);
+    expect(talkPhrases.join(' ')).not.toMatch(/everyone/i);
+    expect(talkPhrases.join(' ')).not.toMatch(/one more hand/i);
+
+    // Opening-turn "Good luck" in Classic War NEVER triggers "One more round?" or hand-holding foot lines!
+    for (let s = 0; s < 16; s += 1) {
+      const r1 = getRivalReplyToPlayerChat('table_talk', 'rocco', 'classic_war', s, {
+        phraseId: 'talk_gl',
+        turnNumber: 1,
+        isRoundOrMatchOver: false,
+        isFaceDownWar: true,
+      });
+      expect(r1.text).not.toMatch(/one more|rematch|round two/i);
+      const r2 = getRivalReplyToPlayerChat('tease', 'rocco', 'classic_war', s, {
+        phraseId: 'tease_sure',
+        turnNumber: 1,
+        isRoundOrMatchOver: false,
+        isFaceDownWar: true,
+      });
+      expect(r2.text).not.toMatch(/foot holds/i);
+    }
+
+    // Live MultiGameController rolling anti-repeat across 5 consecutive calls in the same category!
+    const warCtrl = new MultiGameController(
+      {
+        gameId: 'classic_war',
+        variantId: 'classic',
+        playerCount: 2,
+        opponents: ['rocco'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        worldId: 'conservatory_hearth',
+        deckId: 'hoyle_heritage',
+        jumboIndex: true,
+        autoPond: true,
+        seed: 777,
+      },
+      'You',
+    );
+    const liveReplies = new Set<string>();
+    for (let i = 0; i < 5; i += 1) {
+      const res = warCtrl.triggerPlayerSituationalChat('brag', 'brag_pot');
+      expect(res).not.toBeNull();
+      liveReplies.add(res!.rivalReply.text);
+    }
+    expect(liveReplies.size).toBe(5);
+
+    // 4. Classic War Turn Log strips redundant "Jinx: Jinx's..." / "You: Your..." double-name prefix
+    warCtrl.handlePrimaryCoinClick();
+    const recent = warCtrl.getRecentPlays();
+    for (const entry of recent) {
+      if (entry.actorName !== 'WAR!') {
+        expect(entry.summary).not.toMatch(new RegExp(`^(${entry.actorName}['’]s|Your)\\s+`, 'i'));
+      }
+    }
+  });
+
+  it('wires Start Screen front-page Fullscreen + Refresh controls and single-fires game tune taps without click-through', () => {
+    const uiRoot = document.createElement('div');
+    document.body.appendChild(uiRoot);
+    let selectedCount = 0;
+    let openedDeckCount = 0;
+    try {
+      const save = createDefaultSaveState();
+      renderStartScreenHub(
+        uiRoot,
+        {
+          selectedGameId: 'go_fish',
+          worldId: 'pullman_express',
+          deckId: 'vegas_jumbo_1974',
+          opponents: ['barnaby'],
+          playerCount: 2,
+          isMuted: false,
+          save,
+        },
+        {
+          onSelectGame: () => {
+            selectedCount += 1;
+          },
+          onOpenFolio: (tab) => {
+            if (tab === 'decks') openedDeckCount += 1;
+          },
+        },
+      );
+
+      // Front page MUST expose both Refresh/Updates and Maximize/Fullscreen controls directly
+      const refreshBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="start-check-updates-btn"]');
+      const fullBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="start-fullscreen-btn"]');
+      expect(refreshBtn).not.toBeNull();
+      expect(fullBtn).not.toBeNull();
+
+      // Clicking Fullscreen when jsdom has no requestFullscreen displays graceful inline fallback toast
+      fullBtn!.click();
+      const toast = uiRoot.querySelector<HTMLElement>('[data-testid="start-fullscreen-toast"]');
+      expect(toast).not.toBeNull();
+      expect(toast!.hidden).toBe(false);
+      expect(toast!.textContent).toMatch(/Add to Home Screen/i);
+
+      // Clicking gear tune corner on a game card fires onSelectGame ONCE (not twice!)
+      const tuneBtn = uiRoot.querySelector<HTMLButtonElement>('[data-tune-game="go_fish"]');
+      expect(tuneBtn).not.toBeNull();
+      tuneBtn!.click();
+      expect(selectedCount).toBe(1);
+
+      // Clicking DECK spatial pin opens decks folio cleanly without firing onSelectGame
+      const deckPin = uiRoot.querySelector<HTMLButtonElement>('[data-testid="lobby-util-decks"]');
+      expect(deckPin).not.toBeNull();
+      deckPin!.click();
+      expect(openedDeckCount).toBe(1);
+      expect(selectedCount).toBe(1);
+    } finally {
+      uiRoot.remove();
+    }
+  });
+
+  it('implements [BUG-018] War Launch Plaque honesty, direct Rules shortcut, real <img> Deck #5..#10 face peeks, and 24-trophy Collector Cabinet', async () => {
+    const { renderPregameSetupModal } = await import('../../src/ui/ParlorFolios');
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(modalRoot);
+    try {
+      const save = createDefaultSaveState();
+      let cfg: Parameters<typeof renderPregameSetupModal>[1]['getConfig'] extends () => infer R ? R : never = {
+        gameId: 'classic_war',
+        variantId: 'classic',
+        playerCount: 2,
+        opponents: ['barnaby'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        worldId: 'pullman_express',
+        deckId: 'vegas_jumbo_1974',
+        jumboIndex: true,
+        autoPond: true,
+        houseRules: {
+          warTieBurnCount: 3,
+          heartsPassing: 'standard',
+          heartsQueenBreaks: true,
+          crazyEightsDrawLimit: 'unlimited',
+          ginStraightOnly: false,
+        },
+      };
+      const stubAudio = {
+        play: vi.fn(),
+        isJukeboxPlaying: () => false,
+        getCurrentTrackTitle: () => 'Sunlit Porch Fingerstyle',
+        getVolumeSnapshot: () => ({ music: 0.55, ambience: 0.45, sfx: 0.85, muted: false }),
+      } as never;
+
+      renderPregameSetupModal(modalRoot, {
+        getConfig: () => cfg,
+        getSave: () => save,
+        audioEngine: stubAudio,
+        onUpdateConfig: (patch) => {
+          cfg = { ...cfg, ...patch };
+        },
+        onUpdateHouseRules: (patch) => {
+          cfg = { ...cfg, houseRules: { ...cfg.houseRules!, ...patch } };
+        },
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      });
+
+      // Pure-RNG Classic War hides placebo AI selector and shows honest RNG badge + 3-down hint
+      expect(modalRoot.querySelector('[data-pregame-diff]')).toBeNull();
+      expect(modalRoot.textContent).toContain('Pure Face-Down Shuffle');
+      expect(modalRoot.textContent).toContain('3-down Wars');
+
+      // Toggling Tie Burn to 1 Card updates the hint dynamically to "1-down Wars"
+      modalRoot.querySelector<HTMLButtonElement>('[data-house-rule-key="warTieBurnCount"][data-house-rule-val="1"]')!.click();
+      expect(modalRoot.textContent).toContain('1-down Wars');
+
+      // Switching to Tactical 3-Card Hand restores AI Difficulty choices!
+      modalRoot.querySelector<HTMLButtonElement>('[data-pregame-variant="tactical"]')!.click();
+      expect(modalRoot.querySelectorAll('[data-pregame-diff]').length).toBe(3);
+
+      // Direct Rules shortcut opens Illustrated Rulebook to Classic War with visual card diagram & ← Setup return
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="pregame-rules-btn"]')!.click();
+      expect(modalRoot.querySelector('.rulebook-hero__title')?.textContent).toBe('Classic War');
+      expect(modalRoot.querySelector('[data-testid="rulebook-diagram-classic_war"]')).not.toBeNull();
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="rules-back-to-setup"]')!.click();
+      expect(modalRoot.querySelector('[data-testid="pregame-deal-btn"]')).not.toBeNull();
+
+      // Decks tray renders eager real <img> face peeks for ALL decks (including Deck #5 pulp_comic_1962)
+      renderParlorFolioModal(modalRoot, 'decks', {
+        getConfig: () => cfg,
+        getSave: () => save,
+        audioEngine: stubAudio,
+        onUpdateConfig: () => {},
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      });
+      const deckFaceImgs = modalRoot.querySelectorAll<HTMLImageElement>('.deck-choice__face-img');
+      expect(deckFaceImgs.length).toBeGreaterThanOrEqual(10);
+      expect(modalRoot.querySelector('[data-deck-face="pulp_comic_1962"] img')?.getAttribute('src')).toContain(
+        'pulp_comic_1962/atlas_52_hd.webp',
+      );
+
+      // Daily & Trophies tray renders rotating 6-game Daily Challenge + all 24 Collector Trophies
+      let dealtDaily: Record<string, unknown> | undefined;
+      renderParlorFolioModal(modalRoot, 'daily', {
+        getConfig: () => cfg,
+        getSave: () => save,
+        audioEngine: stubAudio,
+        onUpdateConfig: () => {},
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: (override) => {
+          dealtDaily = override as Record<string, unknown>;
+        },
+        onReturnLobby: () => {},
+        onClose: () => {},
+      });
+      const todaySpec = getDailyChallengeForDate();
+      expect(modalRoot.textContent).toContain(todaySpec.title);
+      expect(modalRoot.textContent).toContain(todaySpec.gameTitle);
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="daily-subtab-trophies"]')!.click();
+      expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(ACHIEVEMENTS_CATALOG.length);
+      expect(ACHIEVEMENTS_CATALOG.length).toBe(24);
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="daily-subtab-daily"]')!.click();
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="start-daily-btn"]')!.click();
+      expect(dealtDaily?.gameId).toBe(todaySpec.gameId);
+      expect(dealtDaily?.isDailyChallenge).toBe(true);
+    } finally {
+      modalRoot.remove();
     }
   });
 });

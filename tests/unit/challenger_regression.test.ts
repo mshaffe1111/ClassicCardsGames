@@ -103,7 +103,8 @@ function assertValidStateInvariants(state: GameState): void {
 }
 
 /**
- * Minimal self-contained PNG RGBA decoder for 8-bit PNGs (used to verify 4px alpha border === 0).
+ * Minimal self-contained PNG RGBA decoder for 8-bit PNGs (supports both colorType 6 direct RGBA
+ * and colorType 3 indexed palette with PLTE + tRNS alpha; used to verify 4px alpha border === 0).
  */
 function decodePngRgba(filePath: string): { width: number; height: number; rgba: Uint8Array } {
   const buf = fs.readFileSync(filePath);
@@ -115,6 +116,8 @@ function decodePngRgba(filePath: string): { width: number; height: number; rgba:
   let height = 0;
   let bitDepth = 0;
   let colorType = 0;
+  let plte: Buffer | null = null;
+  let trns: Buffer | null = null;
   const idatChunks: Buffer[] = [];
 
   while (offset < buf.length) {
@@ -126,6 +129,10 @@ function decodePngRgba(filePath: string): { width: number; height: number; rgba:
       height = data.readUInt32BE(4);
       bitDepth = data[8];
       colorType = data[9];
+    } else if (type === 'PLTE') {
+      plte = data;
+    } else if (type === 'tRNS') {
+      trns = data;
     } else if (type === 'IDAT') {
       idatChunks.push(data);
     } else if (type === 'IEND') {
@@ -135,12 +142,15 @@ function decodePngRgba(filePath: string): { width: number; height: number; rgba:
   }
 
   expect(bitDepth).toBe(8);
-  expect(colorType, `${filePath} must be RGBA (colorType 6), got ${colorType}`).toBe(6);
+  expect(
+    colorType === 6 || colorType === 3,
+    `${filePath} must be RGBA (colorType 6) or indexed-alpha (colorType 3), got ${colorType}`,
+  ).toBe(true);
 
   const raw = zlib.inflateSync(Buffer.concat(idatChunks));
-  const bpp = 4;
+  const bpp = colorType === 6 ? 4 : 1;
   const stride = width * bpp;
-  const rgba = new Uint8Array(width * height * bpp);
+  const recon = new Uint8Array(width * height * bpp);
 
   function paeth(a: number, b: number, c: number): number {
     const p = a + b - c;
@@ -158,16 +168,31 @@ function decodePngRgba(filePath: string): { width: number; height: number; rgba:
     const rowStart = y * stride;
     for (let x = 0; x < stride; x += 1) {
       const val = raw[inPos++];
-      const a = x >= bpp ? rgba[rowStart + x - bpp] : 0;
-      const b = y > 0 ? rgba[rowStart - stride + x] : 0;
-      const c = x >= bpp && y > 0 ? rgba[rowStart - stride + x - bpp] : 0;
+      const a = x >= bpp ? recon[rowStart + x - bpp] : 0;
+      const b = y > 0 ? recon[rowStart - stride + x] : 0;
+      const c = x >= bpp && y > 0 ? recon[rowStart - stride + x - bpp] : 0;
       let decoded = val;
       if (filter === 1) decoded = (val + a) & 0xff;
       else if (filter === 2) decoded = (val + b) & 0xff;
       else if (filter === 3) decoded = (val + ((a + b) >> 1)) & 0xff;
       else if (filter === 4) decoded = (val + paeth(a, b, c)) & 0xff;
-      rgba[rowStart + x] = decoded;
+      recon[rowStart + x] = decoded;
     }
+  }
+
+  if (colorType === 6) {
+    return { width, height, rgba: recon };
+  }
+
+  expect(plte, `${filePath} indexed PNG missing PLTE chunk`).not.toBeNull();
+  const rgba = new Uint8Array(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    const idx = recon[i];
+    const pOff = idx * 3;
+    rgba[i * 4] = plte && pOff + 2 < plte.length ? plte[pOff] : 0;
+    rgba[i * 4 + 1] = plte && pOff + 2 < plte.length ? plte[pOff + 1] : 0;
+    rgba[i * 4 + 2] = plte && pOff + 2 < plte.length ? plte[pOff + 2] : 0;
+    rgba[i * 4 + 3] = trns && idx < trns.length ? trns[idx] : 255;
   }
 
   return { width, height, rgba };
@@ -516,17 +541,17 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
     }
   });
 
-  it('3a. Asset Invariants: all 9 .glb models are valid GLB v2 binaries and rack_metrics.json matches SPEC.md schema', () => {
+  it('3a. Asset Invariants: all 9 live active .glb models are valid GLB v2 binaries and live V3 roster/deck manifests match schema', () => {
     const expectedModels = [
-      'parlor_table.glb',
-      'card_rack.glb',
-      'clay_chips.glb',
-      'pond_tray.glb',
-      'card_deck.glb',
-      'world_reef.glb',
-      'world_catcafe.glb',
-      'world_conservatory.glb',
-      'world_diner.glb',
+      'pullman_express_table.glb',
+      'velvet_club_table.glb',
+      'kitchen_morning_table.glb',
+      'conservatory_hearth_table.glb',
+      'aquarium_slate_table.glb',
+      'park_bench_table.glb',
+      'blackjack_shoe.glb',
+      'lobby_oak_table.glb',
+      'lobby_hearth_tray.glb',
     ];
 
     for (const file of expectedModels) {
@@ -540,25 +565,31 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
       expect(chunk0Type).toBe('JSON');
     }
 
-    const metricsPath = path.join(ROOT, 'public/models/rack_metrics.json');
-    expect(fs.existsSync(metricsPath)).toBe(true);
-    const metrics = JSON.parse(fs.readFileSync(metricsPath, 'utf8')) as Record<string, unknown>;
-    expect(typeof metrics.channelY).toBe('number');
-    expect(typeof metrics.channelZ).toBe('number');
-    expect(typeof metrics.tiltRad).toBe('number');
-    expect(typeof metrics.usableWidth).toBe('number');
-    expect(metrics.usableWidth as number).toBeGreaterThanOrEqual(0.72);
-    expect(typeof metrics.cardWidth).toBe('number');
-    expect(metrics.cardWidth as number).toBeGreaterThan(0);
-    expect(typeof metrics.cardHeight).toBe('number');
-    expect(metrics.cardHeight as number).toBeGreaterThan(0);
-    expect(typeof metrics.maxNominalSlots).toBe('number');
-    expect(metrics.maxNominalSlots as number).toBeGreaterThanOrEqual(9);
-    expect(typeof metrics.defaultPitch).toBe('number');
-    expect(metrics.defaultPitch as number).toBeGreaterThan(0);
+    const rosterPath = path.join(ROOT, 'public/art/characters/roster_manifest.json');
+    expect(fs.existsSync(rosterPath)).toBe(true);
+    const roster = JSON.parse(fs.readFileSync(rosterPath, 'utf8')) as {
+      schemaVersion: number;
+      characters: Array<{ id: string; status: string }>;
+    };
+    expect(roster.schemaVersion).toBe(3);
+    expect(roster.characters.length).toBe(10);
+
+    const deckMetaPath = path.join(ROOT, 'public/art/decks_v3/vegas_jumbo_1974/meta.json');
+    expect(fs.existsSync(deckMetaPath)).toBe(true);
+    const deckMeta = JSON.parse(fs.readFileSync(deckMetaPath, 'utf8')) as {
+      id: string;
+      atlas: { cols: number; rows: number; hdWidth: number; hdHeight: number };
+      qa: { backRot180Pct: number; outerCornerMaxAlpha: number; bottomPipsInverted180: boolean };
+    };
+    expect(deckMeta.id).toBe('vegas_jumbo_1974');
+    expect(deckMeta.atlas.cols).toBe(8);
+    expect(deckMeta.atlas.rows).toBe(7);
+    expect(deckMeta.qa.backRot180Pct).toBe(0);
+    expect(deckMeta.qa.outerCornerMaxAlpha).toBe(0);
+    expect(deckMeta.qa.bottomPipsInverted180).toBe(true);
   });
 
-  it('3b. Art & Audio Asset Invariants: crest-the-classics.png 4px outer border has all pixels alpha === 0, all 17 art assets & all audio WAVs exist', () => {
+  it('3b. Art & Audio Asset Invariants: crest-the-classics.png 4px outer border has all pixels alpha === 0, all live v2/v3 art assets & all audio WAVs exist', () => {
     const crestPath = path.join(ROOT, 'public/art/crest-the-classics.png');
     expect(fs.existsSync(crestPath)).toBe(true);
     const { width, height, rgba } = decodePngRgba(crestPath);
@@ -581,26 +612,37 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
       `crest-the-classics.png has ${nonZeroBorderPixels} non-transparent pixels in 4px outer border`,
     ).toBe(0);
 
+    const liveCharacters = [
+      'sly_cat',
+      'sloppy_pig',
+      'elephant',
+      'golden_retriever',
+      'mule',
+      'peacock',
+      'chameleon',
+      'magpie',
+      'monkey',
+      'tortoise',
+    ] as const;
+
     const requiredArt = [
       'public/art/crest-the-classics.png',
-      'public/art/mascots/mochi.png',
-      'public/art/mascots/barnaby.png',
-      'public/art/mascots/vesper.png',
-      'public/art/mascots/pip.png',
-      'public/art/worlds/reef.png',
-      'public/art/worlds/catcafe.png',
-      'public/art/worlds/conservatory.png',
-      'public/art/worlds/diner.png',
-      'public/art/decks/classic_crisp.png',
-      'public/art/decks/four_color_pro.png',
-      'public/art/decks/reef_nautical.png',
-      'public/art/decks/cozy_botanical.png',
-      'public/art/backdrops/reef.jpg',
-      'public/art/backdrops/catcafe.jpg',
-      'public/art/backdrops/conservatory.jpg',
-      'public/art/backdrops/diner.jpg',
+      'public/art/worlds_v2/pullman_express/vista_full.webp',
+      'public/art/worlds_v2/velvet_club/vista_full.webp',
+      'public/art/worlds_v2/kitchen_morning/vista_full.webp',
+      'public/art/worlds_v2/conservatory_hearth/vista_full.webp',
+      'public/art/worlds_v2/aquarium_slate/vista_full.webp',
+      'public/art/worlds_v2/park_bench/overlook_full.webp',
+      'public/art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp',
+      'public/art/decks_v3/vegas_jumbo_1974/back.webp',
+      'public/art/decks_v3/vegas_jumbo_1974/tuck_box.webp',
+      ...liveCharacters.flatMap((c) => [
+        `public/art/characters/${c}/north_base.webp`,
+        `public/art/characters/${c}/west_3q.webp`,
+        `public/art/characters/${c}/west_expr_2x2.webp`,
+      ]),
     ];
-    expect(requiredArt.length).toBeGreaterThanOrEqual(13);
+    expect(requiredArt.length).toBe(40);
     for (const rel of requiredArt) {
       const full = path.join(ROOT, rel);
       expect(fs.existsSync(full), `Missing art asset ${rel}`).toBe(true);
@@ -671,7 +713,7 @@ describe('Gate 2 Empirical Challenger — Regression & Stress Suite', () => {
       expect(swContent).not.toContain('url:"version.json"');
       expect(swContent).not.toContain('"version.json"');
       expect(swContent).toContain('NetworkOnly');
-      expect(swContent).toContain('denylist:[/version\\.json/,/\\/audio\\//]');
+      expect(swContent).toContain('denylist:[/version\\.json/,/\\/audio\\//,/\\/(art|models|textures)\\//]');
     });
 
     it('updater.ts handles UP TO DATE, UPDATE READY, and OFFLINE while preserving all of localStorage', async () => {

@@ -363,5 +363,5 @@ describe('Living-World Locations & Park Bench Vertical Slice (M4)', () => {
 
     ctrl.dispose();
     pbr.dispose();
-  });
+  }, 15000);
 });

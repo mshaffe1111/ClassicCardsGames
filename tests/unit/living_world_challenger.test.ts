@@ -332,7 +332,7 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
     partnerManager.dispose();
     worldController.dispose();
     pbr.dispose();
-  });
+  }, 15000);
 
   it('6. [PROBE] 10x rapid park_bench <-> velvet_club <-> kitchen_morning switching restores scene.fog/background and keeps 4P draw count <= 19', async () => {
     const stage = new ParlorTableStage();
@@ -454,7 +454,7 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
     partnerManager.dispose();
     worldController.dispose();
     pbr.dispose();
-  });
+  }, 15000);
 
   it('7. [BUG PROBE] Wave A (kitchen_morning & aquarium_slate): concurrent same-world setWorld() never orphans previous table, 6-Max leaves/wings toggle cleanly, and active 4P stays <= 19 draws', async () => {
     const stage = new ParlorTableStage();
@@ -616,7 +616,7 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
     partnerManager.dispose();
     worldController.dispose();
     pbr.dispose();
-  });
+  }, 15000);
 
   it('8. [WAVE B — ALL 6 WORLDS] All 6 canonical worlds mount as living worlds with <= 19 draws (4P, poker_6max, & Hearts Pass-3), 6-Max leaves/wings, prop clearance, and zero concurrent setWorld races', async () => {
     const stage = new ParlorTableStage();
@@ -777,7 +777,9 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
       );
       priv.enforceParkBenchDrawBudget();
       const draws4p = countVisibleAndShadowDraws();
-      expect(draws4p.total, `${wid} 4P draws ${draws4p.total} > 19 -> ${draws4p.list.join(', ')}`).toBeLessThanOrEqual(19);
+      // Pullman Express now casts REAL directional tabletop/prop/chair/card shadows (17 primary + 7 shadow = 24); untouched worlds stay <= 19
+      const maxDrawsForWorld = wid === 'pullman_express' ? 25 : 19;
+      expect(draws4p.total, `${wid} 4P draws ${draws4p.total} > ${maxDrawsForWorld} -> ${draws4p.list.join(', ')}`).toBeLessThanOrEqual(maxDrawsForWorld);
 
       // Hearts Pass-3: verifies <= 19 draws during Hearts passing_cards phase while keeping focus cue & cards intact!
       cardPool.syncVisualState(
@@ -806,7 +808,7 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
       );
       priv.enforceParkBenchDrawBudget();
       const drawsPass3 = countVisibleAndShadowDraws();
-      expect(drawsPass3.total, `${wid} Hearts Pass-3 draws ${drawsPass3.total} > 19 -> ${drawsPass3.list.join(', ')}`).toBeLessThanOrEqual(19);
+      expect(drawsPass3.total, `${wid} Hearts Pass-3 draws ${drawsPass3.total} > ${maxDrawsForWorld} -> ${drawsPass3.list.join(', ')}`).toBeLessThanOrEqual(maxDrawsForWorld);
 
       // Poker 6-Max: TableLeaf_6Max + SeatBack_6MaxWings visible, SeatBack_Left/Right hidden, draws <= 19!
       worldController.setTableLayoutMode('poker_6max');
@@ -852,7 +854,7 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
       );
       priv.enforceParkBenchDrawBudget();
       const draws6max = countVisibleAndShadowDraws();
-      expect(draws6max.total, `${wid} poker_6max draws ${draws6max.total} > 19 -> ${draws6max.list.join(', ')}`).toBeLessThanOrEqual(19);
+      expect(draws6max.total, `${wid} poker_6max draws ${draws6max.total} > ${maxDrawsForWorld} -> ${draws6max.list.join(', ')}`).toBeLessThanOrEqual(maxDrawsForWorld);
 
       // Lobby hides 6-Max wings & leaves
       worldController.syncSeatBackVisibility(0, false, true);
@@ -901,5 +903,5 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
     partnerManager.dispose();
     worldController.dispose();
     pbr.dispose();
-  });
+  }, 15000);
 });

@@ -26,19 +26,357 @@ export type { BroadcastOddsMode, BroadcastPacePreset };
 export type BroadcastOrientation = 'portrait' | 'landscape';
 
 export type CameraTier = 0 | 1 | 2;
+export type BroadcastCameraViewMode = 'tv_broadcast' | 'classic_seated' | 'overhead';
+
+export function resolveBroadcastCameraViewMode(
+  cameraMode: string | undefined,
+  cameraIntensity: CameraIntensityMode,
+  tableCamActive = false,
+): BroadcastCameraViewMode {
+  if (tableCamActive || cameraMode === 'topdown') return 'overhead';
+  if (cameraIntensity === 'steady') return 'classic_seated';
+  return 'tv_broadcast';
+}
+
 export type BroadcastCutawayKind =
   | 'eyes_over_cards'
+  | 'close_up_rival'
   | 'macro_felt'
   | 'whip_pan_chain'
-  | 'table_cam';
+  | 'table_cam'
+  | 'rail_left'
+  | 'rail_right'
+  | 'table_showcase_overhead'
+  | 'cross_table_cam'
+  | 'classic_seated';
+
+export type MacroShowcaseReason =
+  | 'war_duel_flip'
+  | 'war_royal_clash'
+  | 'war_near_miss'
+  | 'war_tie_stakes'
+  | 'war_champion_flip'
+  | 'war_spoils_reveal'
+  | 'hearts_qspade'
+  | 'hearts_broken'
+  | 'hearts_moon_threat'
+  | 'hearts_trick_read'
+  | 'hearts_penalty_trick'
+  | 'old_maid_pair'
+  | 'go_fish_book'
+  | 'go_fish_pond'
+  | 'gin_meld_or_knock'
+  | 'wild_eight_slam'
+  | 'crazy_draw_four'
+  | 'rival_card_track';
+
+export type ReactionCutawayEmotion = 'shock' | 'smug' | 'salty';
+
+export type BroadcastShowMotionSignature =
+  | 'ringside_duel'
+  | 'wsop_dread'
+  | 'noir_tension'
+  | 'parlor_heist'
+  | 'chess_caliper'
+  | 'arcade_swagger';
+
+export type BroadcastOpticalPulseKind =
+  | 'hearts_dread'
+  | 'war_gold_clash'
+  | 'gofish_book_glint'
+  | 'old_maid_snap'
+  | 'gin_caliper_lock'
+  | 'crazy_suit_burst';
+
+export type BroadcastSuitAccent = 'spades' | 'hearts' | 'diamonds' | 'clubs';
+
+export type EscalationTier = 0 | 1 | 2 | 3 | 4;
+
+export interface BroadcastOpticalPulseState {
+  kind: BroadcastOpticalPulseKind;
+  seq: number;
+  intensity01: number;
+  escalationTier: EscalationTier;
+  suitAccent?: BroadcastSuitAccent;
+  startedAtMs: number;
+  expiresAtMs: number;
+}
+
+export interface BroadcastMomentumState {
+  streakCount: number;
+  lastScorerId: string | null;
+  escalationTier: EscalationTier;
+  warDepth: number;
+  oneCardDanger: boolean;
+  moonStalking: boolean;
+  ginLowDeadwood: boolean;
+  heatLabel: string | null;
+  tension01: number;
+}
+
+export interface HandMomentumSignals {
+  warDepth?: number;
+  oneCardDanger?: boolean;
+  moonStalking?: boolean;
+  ginLowDeadwood?: boolean;
+  isFinalStretch?: boolean;
+}
+
+export interface BroadcastTurnContext {
+  gameId?: GameId;
+  seatCompass?: SeatCompass;
+  focusSeatOrId?: string;
+  isDramatic?: boolean;
+  hasCrossTableSocial?: boolean;
+  isFreshTrickLead?: boolean;
+  isSuitReversal?: boolean;
+  rivalCount?: number;
+  turnIndex?: number;
+}
+
+export interface MicroWinChoreographyRequest {
+  reason: MacroShowcaseReason;
+  gameId: GameId;
+  actorId?: string;
+  victimId?: string;
+  seatCompass?: SeatCompass;
+  focusSeatOrId?: string;
+  durationMs?: number;
+  warDepth?: number;
+  royalCount?: number;
+  streakCount?: number;
+  suitAccent?: BroadcastSuitAccent;
+  strikeStep?: 1 | 2 | 3 | 4;
+  chyronBadge?: string;
+  chyronDetail?: string;
+}
+
+export interface MicroWinChoreographyResult {
+  decision: BroadcastCameraDecision;
+  timing: {
+    anticipationMs: number;
+    hitstopMs: number;
+    followThroughMs: number;
+    totalHoldMs: number;
+  };
+  escalationTier: EscalationTier;
+  streakCount: number;
+  microJoltPx: number;
+  slamImpulse01: number;
+  silenceDropMs: number;
+  opticalPulse: BroadcastOpticalPulseState | null;
+  chyron: BroadcastChyronState | null;
+  reactionFollowUpDelayMs: number | null;
+}
+
+export interface BroadcastContinuityReport {
+  totalCuts: number;
+  blockedPrematureAborts: number;
+  opposingRailPrevented: number;
+  whiplashClampedCount: number;
+  averageCutIntervalMs: number;
+  maxAngularJumpDeg: number;
+  lastCutKind: BroadcastCutawayKind | null;
+  lastCutAtMs: number;
+}
+
+export interface GameBroadcastShowProfile {
+  readonly gameId: GameId;
+  readonly showVibe: string;
+  readonly showCode: string;
+  readonly motionSignature: BroadcastShowMotionSignature;
+  readonly preferredRoutineShot: 'eyes_over_cards' | 'rail_diagonal' | 'cross_table_two_shot' | 'steady_hero';
+  readonly microWinPreset: 'table_showcase_overhead' | 'macro_felt' | 'dramatic_low' | 'table_focus';
+  readonly hitstopMs: number;
+  readonly followThroughMinMs: number;
+  readonly supportsCrossTableSocial: boolean;
+  readonly tensionBaseline01: number;
+  readonly rivalCloseUpBlendMs: number;
+  readonly rivalCloseUpHoldMs: number;
+  readonly chainedGlideBlendMs: number;
+  readonly feltTrackBlendMs: number;
+  readonly feltTrackHoldMs: number;
+  readonly trackEveryPlayToFelt: boolean;
+  readonly macroShowcaseBlendMs: number;
+  readonly macroShowcaseHoldMs: number;
+  readonly reactionCutawayBlendMs: number;
+  readonly reactionCutawayHoldMs: number;
+  readonly tensionClimaxLevel: number;
+}
+
+export const GAME_BROADCAST_PROFILES: Readonly<Record<string, GameBroadcastShowProfile>> = {
+  classic_war: {
+    gameId: 'classic_war',
+    showVibe: 'High-Stakes Boxing / Poker Duel',
+    showCode: 'WAR_RING',
+    motionSignature: 'ringside_duel',
+    preferredRoutineShot: 'steady_hero',
+    microWinPreset: 'table_showcase_overhead',
+    hitstopMs: 115,
+    followThroughMinMs: 1280,
+    supportsCrossTableSocial: false,
+    tensionBaseline01: 0.22,
+    rivalCloseUpBlendMs: 320,
+    rivalCloseUpHoldMs: 1180,
+    chainedGlideBlendMs: 520,
+    feltTrackBlendMs: 420,
+    feltTrackHoldMs: 850,
+    trackEveryPlayToFelt: false,
+    macroShowcaseBlendMs: 420,
+    macroShowcaseHoldMs: 2400,
+    reactionCutawayBlendMs: 210,
+    reactionCutawayHoldMs: 780,
+    tensionClimaxLevel: 0.92,
+  },
+  hearts: {
+    gameId: 'hearts',
+    showVibe: 'Televised 4-Player WSOP Championship',
+    showCode: 'HEARTS_WSOP',
+    motionSignature: 'wsop_dread',
+    preferredRoutineShot: 'rail_diagonal',
+    microWinPreset: 'macro_felt',
+    hitstopMs: 145,
+    followThroughMinMs: 1320,
+    supportsCrossTableSocial: true,
+    tensionBaseline01: 0.28,
+    rivalCloseUpBlendMs: 270,
+    rivalCloseUpHoldMs: 1240,
+    chainedGlideBlendMs: 330,
+    feltTrackBlendMs: 240,
+    feltTrackHoldMs: 520,
+    trackEveryPlayToFelt: false,
+    macroShowcaseBlendMs: 220,
+    macroShowcaseHoldMs: 1380,
+    reactionCutawayBlendMs: 210,
+    reactionCutawayHoldMs: 760,
+    tensionClimaxLevel: 0.94,
+  },
+  old_maid: {
+    gameId: 'old_maid',
+    showVibe: 'Intimate Psychological Face-Off',
+    showCode: 'OLDMAID_NOIR',
+    motionSignature: 'noir_tension',
+    preferredRoutineShot: 'eyes_over_cards',
+    microWinPreset: 'table_showcase_overhead',
+    hitstopMs: 90,
+    followThroughMinMs: 1450,
+    supportsCrossTableSocial: true,
+    tensionBaseline01: 0.34,
+    rivalCloseUpBlendMs: 340,
+    rivalCloseUpHoldMs: 1480,
+    chainedGlideBlendMs: 400,
+    feltTrackBlendMs: 260,
+    feltTrackHoldMs: 580,
+    trackEveryPlayToFelt: false,
+    macroShowcaseBlendMs: 420,
+    macroShowcaseHoldMs: 1480,
+    reactionCutawayBlendMs: 240,
+    reactionCutawayHoldMs: 800,
+    tensionClimaxLevel: 0.85,
+  },
+  go_fish: {
+    gameId: 'go_fish',
+    showVibe: 'Expressive Social Parlor Show',
+    showCode: 'GOFISH_HEIST',
+    motionSignature: 'parlor_heist',
+    preferredRoutineShot: 'cross_table_two_shot',
+    microWinPreset: 'table_showcase_overhead',
+    hitstopMs: 100,
+    followThroughMinMs: 1580,
+    supportsCrossTableSocial: true,
+    tensionBaseline01: 0.16,
+    rivalCloseUpBlendMs: 280,
+    rivalCloseUpHoldMs: 1200,
+    chainedGlideBlendMs: 340,
+    feltTrackBlendMs: 240,
+    feltTrackHoldMs: 640,
+    trackEveryPlayToFelt: false,
+    macroShowcaseBlendMs: 450,
+    macroShowcaseHoldMs: 1620,
+    reactionCutawayBlendMs: 220,
+    reactionCutawayHoldMs: 740,
+    tensionClimaxLevel: 0.78,
+  },
+  gin_rummy: {
+    gameId: 'gin_rummy',
+    showVibe: 'High-Stakes 1v1 Chess Match',
+    showCode: 'GIN_CHESS',
+    motionSignature: 'chess_caliper',
+    preferredRoutineShot: 'eyes_over_cards',
+    microWinPreset: 'macro_felt',
+    hitstopMs: 130,
+    followThroughMinMs: 1520,
+    supportsCrossTableSocial: false,
+    tensionBaseline01: 0.30,
+    rivalCloseUpBlendMs: 380,
+    rivalCloseUpHoldMs: 1420,
+    chainedGlideBlendMs: 660,
+    feltTrackBlendMs: 270,
+    feltTrackHoldMs: 680,
+    trackEveryPlayToFelt: false,
+    macroShowcaseBlendMs: 280,
+    macroShowcaseHoldMs: 1520,
+    reactionCutawayBlendMs: 240,
+    reactionCutawayHoldMs: 780,
+    tensionClimaxLevel: 0.88,
+  },
+  crazy_eights: {
+    gameId: 'crazy_eights',
+    showVibe: 'Punchy Arcade-Parlor Swagger',
+    showCode: 'CRAZY_SWAG',
+    motionSignature: 'arcade_swagger',
+    preferredRoutineShot: 'eyes_over_cards',
+    microWinPreset: 'dramatic_low',
+    hitstopMs: 105,
+    followThroughMinMs: 1260,
+    supportsCrossTableSocial: true,
+    tensionBaseline01: 0.20,
+    rivalCloseUpBlendMs: 230,
+    rivalCloseUpHoldMs: 980,
+    chainedGlideBlendMs: 420,
+    feltTrackBlendMs: 200,
+    feltTrackHoldMs: 480,
+    trackEveryPlayToFelt: false,
+    macroShowcaseBlendMs: 240,
+    macroShowcaseHoldMs: 1320,
+    reactionCutawayBlendMs: 190,
+    reactionCutawayHoldMs: 680,
+    tensionClimaxLevel: 0.82,
+  },
+};
+
+export type ViewportProfile = 'portrait_narrow' | 'portrait' | 'landscape_compact' | 'desktop';
+
+/**
+ * Single canonical viewport profile classifier shared across BroadcastDirector,
+ * ParlorTableChrome, and ClassicsApp (`body[data-viewport-profile]`).
+ */
+export function classifyViewportProfile(width: number, height: number): ViewportProfile {
+  const w = Number.isFinite(width) && width > 0 ? width : 0;
+  const h = Number.isFinite(height) && height > 0 ? height : 0;
+  if (h > 0 && h < 540 && w > h) return 'landscape_compact';
+  if (w > 0 && w <= 375 && h >= 540) return 'portrait_narrow';
+  if (w > 0 && w < 760 && h >= 540) return 'portrait';
+  return 'desktop';
+}
+
+export function getGameBroadcastProfile(gameId?: GameId): GameBroadcastShowProfile {
+  if (gameId && GAME_BROADCAST_PROFILES[gameId]) {
+    return GAME_BROADCAST_PROFILES[gameId];
+  }
+  return GAME_BROADCAST_PROFILES.hearts;
+}
 
 export type BanterPriority = 'P0' | 'P1' | 'P2';
 export type TableCamMode = 'off' | 'momentary_peek' | 'locked';
 
 export const TABLE_CAM_HOLD_THRESHOLD_MS = CANONICAL_TABLE_CAM_HOLD_THRESHOLD_MS;
-export const TIER2_CUTAWAY_COOLDOWN_MS = 15_000;
-export const PORTRAIT_RIVAL_MIN_HOLD_MS = 520;
-export const PORTRAIT_RIVAL_MIN_HOLD_CINEMA_MS = 420;
+export const TIER2_CUTAWAY_COOLDOWN_MS = 4_500;
+export const PORTRAIT_RIVAL_MIN_HOLD_MS = 640;
+export const PORTRAIT_RIVAL_MIN_HOLD_CINEMA_MS = 560;
+export const REACTION_CUTAWAY_MIN_HOLD_MS = 650;
+export const REACTION_CUTAWAY_MAX_HOLD_MS = 850;
+export const REACTION_ROUTINE_COOLDOWN_MS = 1_100;
 export const BANTER_SEAT_COOLDOWN_MS = 6_000;
 export const BANTER_AMBIENT_TURN_STRIDE = 3;
 export const BANTER_EXCHANGE_AIR_POCKET_MS = 850;
@@ -51,16 +389,51 @@ export const TEMPO_LATENCY_MIN_MS = 400;
 export const TEMPO_LATENCY_MAX_MS = 4_000;
 export const TEMPO_LATENCY_NEUTRAL_MS = 1_600;
 
+export const BANTER_MIN_HOLD_BEFORE_REPLACE_MS = 2_600;
+export const NORMAL_PACE_HUMAN_CADENCE_SCALE = 1.55;
+export const CPU_CARD_LAND_READ_MIN_MS = 900;
+export const CPU_CARD_LAND_READ_MAX_MS = 1_200;
+
 export const BANTER_DWELL_BOUNDS_MS: Readonly<
   Record<BanterPriority, { readonly min: number; readonly defaultMs: number; readonly max: number }>
 > = {
-  P0: { min: 2200, defaultMs: 2500, max: 2800 },
-  P1: { min: 1600, defaultMs: 1850, max: 2100 },
-  P2: { min: 1200, defaultMs: 1400, max: 1600 },
+  P0: { min: 4600, defaultMs: 5000, max: 5600 },
+  P1: { min: 4000, defaultMs: 4400, max: 5000 },
+  P2: { min: 3600, defaultMs: 3900, max: 4400 },
 };
 
 export const PACE_PRESET_MULTIPLIERS: Readonly<Record<BroadcastPacePreset, number>> =
   BROADCAST_PACE_MULTIPLIERS;
+
+/**
+ * Computes human-readable post-card-land dwell on Normal (`broadcast` ~1.55x -> 900-1200ms)
+ * and Relaxed (`cinema` ~1.85x -> 1150-1550ms) while keeping Fast (`snappy`) crisp!
+ */
+export function resolveHumanReadingCpuDwellMs(
+  rawDwellMs: number,
+  pacePreset: BroadcastPacePreset,
+  opts?: { hasMicroVictory?: boolean; microVictoryDurationMs?: number },
+): number {
+  const safeRaw = Number.isFinite(rawDwellMs) && rawDwellMs > 0 ? rawDwellMs : 720;
+  if (pacePreset === 'snappy') {
+    const fastBase = Math.max(260, Math.round(safeRaw * PACE_PRESET_MULTIPLIERS.snappy));
+    if (opts?.hasMicroVictory) {
+      return Math.max(
+        fastBase,
+        Math.max(760, Math.min(1250, Math.round((opts.microVictoryDurationMs ?? 1100) * 0.78))),
+      );
+    }
+    return fastBase;
+  }
+  const cadenceMul = pacePreset === 'cinema' ? 1.85 : NORMAL_PACE_HUMAN_CADENCE_SCALE;
+  const minReadMs = pacePreset === 'cinema' ? 1150 : CPU_CARD_LAND_READ_MIN_MS;
+  const maxReadMs = pacePreset === 'cinema' ? 1550 : CPU_CARD_LAND_READ_MAX_MS;
+  const baseRead = clamp(Math.round(safeRaw * cadenceMul), minReadMs, maxReadMs);
+  if (opts?.hasMicroVictory) {
+    return Math.max(baseRead, Math.max(1200, Math.min(1950, opts.microVictoryDurationMs ?? 1450)));
+  }
+  return baseRead;
+}
 
 export interface BroadcastUserPreferences {
   cameraIntensity: CameraIntensityMode;
@@ -104,7 +477,10 @@ export interface BroadcastCameraDecision {
     | 'steady_mode_suppressed'
     | 'tier2_cooldown_active'
     | 'table_cam_locked'
-    | 'yielded_to_player';
+    | 'yielded_to_player'
+    | 'chained_rival_active'
+    | 'routine_war_flip_suppressed'
+    | 'protected_showcase_active';
   tier: CameraTier;
   cutawayKind: BroadcastCutawayKind | null;
   directorOwned: boolean;
@@ -190,6 +566,16 @@ export interface BroadcastChyronState {
   analystOnly?: boolean;
   /** True for live probability/odds readouts suppressed in `'pure_felt'` oddsMode. */
   isOdds?: boolean;
+  /** Active game show identity for 6-Show editorial typography & motion signatures. */
+  gameId?: GameId;
+  /** Balatro escalation tier (0 = standard, 1..4 = escalating sheen, spring punch & streak flourish). */
+  escalationTier?: EscalationTier;
+  /** Compact zero-ellipsis streak/heat flourish tag (e.g. `2× STREAK`, `DOUBLE WAR`). */
+  streakLabel?: string;
+  /** Optional suit accent for Wild-8 reversals or Q♠ dread drops. */
+  suitAccent?: BroadcastSuitAccent;
+  /** Ringside Classic War 1-2-3-FLIP! progress pip indicator. */
+  strikeStep?: 1 | 2 | 3 | 4;
 }
 
 export interface XRayTurningPoint {
@@ -243,6 +629,7 @@ export interface BroadcastShowdownGinBreakdown {
 
 export interface BroadcastShowdownState {
   active: boolean;
+  gameId?: GameId;
   winnerLabel: string;
   scoreSummary: string;
   canDealNextHand: boolean;
@@ -254,6 +641,8 @@ export interface BroadcastShowdownState {
   isMatchOver?: boolean;
   showMatchActions?: boolean;
   fourColorSuits?: boolean;
+  /** Suppress redundant HTML card-chip rows in X-Ray when the 3D table already splays all cards face-up. */
+  suppressRedundantCardPills?: boolean;
   standings?: readonly BroadcastShowdownStanding[];
   revealedHands?: readonly BroadcastShowdownRevealedHand[];
   ginBreakdown?: BroadcastShowdownGinBreakdown | null;
@@ -281,6 +670,13 @@ export interface BroadcastChromeState {
   banter: ActiveBanterItem | null;
   showdown: BroadcastShowdownState | null;
   gameBug?: BroadcastGameBugState | null;
+  /** True during the brief diegetic crimson edge-pulse when Hearts break. */
+  heartsBrokenPulseActive?: boolean;
+  heartsBrokenPulseSeq?: number;
+  /** Active per-game diegetic optical lens pulse (War gold clash, Go Fish glint, Gin caliper, Crazy 8 suit burst, etc.). */
+  opticalPulse?: BroadcastOpticalPulseState | null;
+  /** Live Balatro-style hand momentum / escalation state. */
+  momentum?: BroadcastMomentumState;
 }
 
 export interface VisibilityDocumentLike {
@@ -356,12 +752,14 @@ export function clampChyronDetail(
 }
 
 const HIGH_IMPACT_WORDS =
-  /^(Q♠|A♠|J♦|Queen|Queens|King|Kings|Ace|Aces|Gin|Undercut|Moon|Hearts|Hook|War|Bluff|Wild|Book|Trio|Sweep|Safe|Mine|Boom|Snap|Clocked|Trap|Fold|Raise|Check|Flush|Royal|Stolen)$/i;
+  /^(?:(?:10|[2-9JQKA])[♠♥♦♣]|(?:10|[2-9JQKA])s|Queen|Queens|King|Kings|Jack|Jacks|Ace|Aces|Spades|Hearts|Diamonds|Clubs|Gin|Knock|Knocked|Undercut|Moon|Hook|War|Bluff|Wild|Book|Books|Trio|Trios|Meld|Melds|Deadwood|Sweep|Flush|Royal|Fold|Raise|Check|All-In|Snap|Stolen)$/i;
 
 /**
- * Picks 1 kinetic gold emphasis word from a short mobile banter line.
+ * Picks at most 1 kinetic gold emphasis token from a short mobile banter line.
+ * Only highlights genuine card notations (`Q♠`, `10♥`), plural ranks (`4s`, `8s`),
+ * or authentic card-game terms — NEVER random mid-sentence filler words like `"table's"`.
  * Splits cleanly across em-dashes (`—`) and en-dashes (`–`) so compound phrases
- * like `"4s—steady"` or `"up—bring"` highlight ONLY a single crisp token.
+ * like `"4s—steady"` highlight ONLY a single crisp token.
  */
 export function pickEmphasisWord(text: string, explicitWord?: string): string | null {
   if (explicitWord && explicitWord.trim().length > 0) {
@@ -373,29 +771,23 @@ export function pickEmphasisWord(text: string, explicitWord?: string): string | 
   const tokens = text.split(/[\s—–]+/).filter(Boolean);
   if (tokens.length === 0) return null;
 
+  // Pass 1: Exact card symbols (`Q♠`, `2♣`, `10♥`) or plural ranks (`4s`, `8s`, `10s`)
+  for (const tok of tokens) {
+    const stripped = tok.replace(/^["'“”‘’(\[—–-]+|["'“”‘’)\],.!?;:—–-]+$/g, '');
+    if (/^(?:10|[2-9JQKA])[♠♥♦♣]$/i.test(stripped) || /^(?:10|[2-9JQKA])s$/i.test(stripped)) {
+      return stripped;
+    }
+  }
+
+  // Pass 2: Authentic card ranks, suits, and card-game terms ONLY (zero arbitrary longest-word fallback!)
   for (const tok of tokens) {
     const stripped = tok.replace(/^["'“”‘’(\[—–-]+|["'“”‘’)\],.!?;:—–-]+$/g, '');
     if (stripped.length >= 2 && HIGH_IMPACT_WORDS.test(stripped)) {
       return stripped;
     }
   }
-  // Prefer an exclamatory or rank-like strong word (e.g. "4s", "Kings!"), else longest content token
-  let best = '';
-  for (let i = 0; i < tokens.length; i += 1) {
-    const stripped = tokens[i].replace(/^["'“”‘’(\[—–-]+|["'“”‘’)\],.!?;:—–-]+$/g, '');
-    if (stripped.length < 2) continue;
-    if (/^(?:10|[2-9JQKA])s$/i.test(stripped)) {
-      return stripped;
-    }
-    if (stripped.length < 3) continue;
-    if (/[!?]$/.test(tokens[i]) && stripped.length >= 3) {
-      return stripped;
-    }
-    if (stripped.length > best.length) {
-      best = stripped;
-    }
-  }
-  return best || null;
+
+  return null;
 }
 
 /**
@@ -632,6 +1024,69 @@ export class BroadcastBanterQueue {
     this.pendingReply = null;
   }
 
+  /** Allows players to tap-to-dismiss the active banter line cleanly without locking out follow-ups. */
+  public dismissActive(): boolean {
+    if (!this.active) return false;
+    this.active = null;
+    if (this.pendingReply) {
+      this.pendingReply = { ...this.pendingReply, readyAtMs: 0 };
+    }
+    return true;
+  }
+
+  /**
+   * Displays the human player's own 2-tier table quip cleanly (`4.2s` default) and optionally
+   * queues an in-character rival comeback after a short conversational beat.
+   */
+  public enqueuePlayerQuip(
+    quip: {
+      speakerName: string;
+      text: string;
+      tone?: 'neutral' | 'positive' | 'warning';
+      dwellMs?: number;
+      mascotId?: MascotId;
+    },
+    rivalReply: BanterCandidate | undefined,
+    nowMs: number,
+    replyPaceScale: number = 1.0,
+  ): BanterEnqueueResult {
+    this.tick(nowMs);
+    const cleanText = enforceMobileBanterLength(quip.text, BANTER_MAX_MOBILE_CHARS);
+    if (!cleanText) {
+      return { accepted: false, preempted: false, reason: 'empty_text', item: null };
+    }
+    const wasActive = this.active !== null;
+    const dwellMs = Math.round(clamp(quip.dwellMs ?? 4200, 2600, 5600));
+    const item: ActiveBanterItem = {
+      id: this.nextId++,
+      seatId: 'human',
+      mascotId: quip.mascotId ?? 'barnaby',
+      speakerName: quip.speakerName.trim() || 'You',
+      speakerBadge: null,
+      text: cleanText,
+      emphasisWord: pickEmphasisWord(cleanText),
+      priority: 'P0',
+      tone: quip.tone ?? 'positive',
+      startedAtMs: nowMs,
+      expiresAtMs: nowMs + dwellMs,
+      vocalMood: undefined,
+      seatCompass: 'south',
+    };
+    this.active = item;
+    if (rivalReply) {
+      // Hold player's quip cleanly for its full dwell (default 4.2s, or immediate if tapped to dismiss),
+      // then fire the rival's voiced comeback right after a short 250ms conversational beat!
+      this.pendingReply = {
+        candidate: rivalReply,
+        readyAtMs: nowMs + dwellMs + 250,
+        paceScale: replyPaceScale,
+      };
+    } else {
+      this.pendingReply = null;
+    }
+    return { accepted: true, preempted: wasActive, reason: 'displayed', item: { ...item } };
+  }
+
   public resetMatchState(): void {
     this.active = null;
     this.pendingReply = null;
@@ -650,8 +1105,11 @@ export class BroadcastBanterQueue {
       return { accepted: false, preempted: false, reason: 'empty_text', item: null };
     }
 
-    // Hard per-seat cooldown (>= 6000ms)
-    const cooldownLeft = this.getSeatCooldownRemainingMs(candidate.seatId, nowMs);
+    // Hard per-seat cooldown (>= 6000ms) for rival seats (player quip replies bypass when queued explicitly)
+    const cooldownLeft =
+      opts?.isPendingExchangeReply || candidate.seatId === 'human'
+        ? 0
+        : this.getSeatCooldownRemainingMs(candidate.seatId, nowMs);
     if (cooldownLeft > 0) {
       return { accepted: false, preempted: false, reason: 'seat_cooldown', item: null };
     }
@@ -666,13 +1124,19 @@ export class BroadcastBanterQueue {
       return { accepted: false, preempted: false, reason: 'ambient_silence_budget', item: null };
     }
 
-    // Zero mid-sentence overwrite by routine plays (including during the 850ms air-pocket
-    // between Beat 1 and Beat 2 of an active cross-seat exchange!):
-    // ONLY a strictly higher-priority P0 climax can preempt an active P1/P2 line or armed air pocket!
+    // Zero premature mid-sentence overwrite:
+    // - Urgent P0 climax can preempt a lower-priority P1/P2 line immediately (and preempt an armed non-P0 air pocket).
+    // - Every displayed line is otherwise protected for at least `BANTER_MIN_HOLD_BEFORE_REPLACE_MS` (2,600ms)
+    //   so humans always have time to read before a newer P0 or P1 (over P2) can replace it!
     let preempted = false;
     if (this.active && nowMs < this.active.expiresAtMs) {
-      const canPreempt = candidate.priority === 'P0' && this.active.priority !== 'P0';
-      if (!canPreempt) {
+      const elapsedMs = Math.max(0, nowMs - this.active.startedAtMs);
+      const canPreemptImmediate = candidate.priority === 'P0' && this.active.priority !== 'P0';
+      const canReplaceAfterMinHold =
+        elapsedMs >= BANTER_MIN_HOLD_BEFORE_REPLACE_MS &&
+        (candidate.priority === 'P0' ||
+          (candidate.priority === 'P1' && this.active.priority === 'P2'));
+      if (!canPreemptImmediate && !canReplaceAfterMinHold) {
         return { accepted: false, preempted: false, reason: 'active_line_protected', item: null };
       }
       preempted = true;
@@ -694,6 +1158,15 @@ export class BroadcastBanterQueue {
     const dwellMs = Math.round(clamp(scaled, bounds.min, bounds.max));
 
     const cleanBadge = candidate.speakerBadge ? candidate.speakerBadge.trim().slice(0, 18) : null;
+    const resolvedVocalMood: AnimalVocalMood | undefined =
+      candidate.seatId === 'human'
+        ? undefined
+        : candidate.vocalMood ??
+          (candidate.tone === 'warning'
+            ? 'salty'
+            : candidate.tone === 'positive'
+              ? 'cheer'
+              : 'curious');
     const item: ActiveBanterItem = {
       id: this.nextId++,
       seatId: candidate.seatId,
@@ -706,12 +1179,14 @@ export class BroadcastBanterQueue {
       tone: candidate.tone ?? 'neutral',
       startedAtMs: nowMs,
       expiresAtMs: nowMs + dwellMs,
-      vocalMood: candidate.vocalMood,
+      vocalMood: resolvedVocalMood,
       seatCompass: candidate.seatCompass,
     };
 
     this.active = item;
-    this.lastSeatSpokeAtMs.set(candidate.seatId, nowMs);
+    if (candidate.seatId !== 'human') {
+      this.lastSeatSpokeAtMs.set(candidate.seatId, nowMs);
+    }
     if (candidate.priority === 'P2') {
       this.lastAmbientTurn = this.currentTurn;
     }
@@ -937,12 +1412,24 @@ function cutawayToShotPreset(kind: BroadcastCutawayKind): DirectorShotPreset {
   switch (kind) {
     case 'eyes_over_cards':
       return 'eyes_over_cards';
+    case 'close_up_rival':
+      return 'close_up_rival';
     case 'macro_felt':
       return 'macro_felt';
     case 'whip_pan_chain':
       return 'whip_pan_chain';
     case 'table_cam':
       return 'table_cam';
+    case 'rail_left':
+      return 'rail_left';
+    case 'rail_right':
+      return 'rail_right';
+    case 'table_showcase_overhead':
+      return 'table_showcase_overhead';
+    case 'cross_table_cam':
+      return 'cross_table_cam';
+    case 'classic_seated':
+      return 'classic_seated';
   }
 }
 
@@ -951,6 +1438,62 @@ function compassToYawSign(compass?: SeatCompass, fallbackDir?: -1 | 0 | 1): numb
   if (compass === 'west') return -1;
   if (compass === 'east') return 1;
   return 0;
+}
+
+const SHOT_ANGULAR_PROFILE: Readonly<Record<string, { readonly pitch: number; readonly yaw: number }>> = {
+  none: { pitch: 30, yaw: 0 },
+  classic_seated: { pitch: 30, yaw: 0 },
+  eyes_over_cards: { pitch: 20, yaw: 0 },
+  close_up_rival: { pitch: 14, yaw: 0 },
+  macro_felt: { pitch: 52, yaw: -6 },
+  table_showcase_overhead: { pitch: 50, yaw: 0 },
+  table_cam: { pitch: 64, yaw: 0 },
+  rail_left: { pitch: 28, yaw: -14 },
+  rail_right: { pitch: 28, yaw: 14 },
+  cross_table_cam: { pitch: 26, yaw: 10 },
+  whip_pan_chain: { pitch: 22, yaw: 12 },
+};
+
+export function estimateCutAngularJumpDeg(
+  prevKind: BroadcastCutawayKind | null,
+  nextKind: BroadcastCutawayKind | null,
+): number {
+  const a = SHOT_ANGULAR_PROFILE[prevKind ?? 'none'] ?? SHOT_ANGULAR_PROFILE.none;
+  const b = SHOT_ANGULAR_PROFILE[nextKind ?? 'none'] ?? SHOT_ANGULAR_PROFILE.none;
+  return Math.round(Math.hypot(b.pitch - a.pitch, b.yaw - a.yaw));
+}
+
+export function computeAntiWhiplashBlendMs(
+  prevKind: BroadcastCutawayKind | null,
+  nextKind: BroadcastCutawayKind | null,
+  requestedBlendMs: number,
+): { blendMs: number; angularJumpDeg: number; clamped: boolean } {
+  const angularJumpDeg = estimateCutAngularJumpDeg(prevKind, nextKind);
+  let minSafeBlendMs = 180;
+  if (angularJumpDeg >= 30) {
+    minSafeBlendMs = 340;
+  } else if (angularJumpDeg >= 20) {
+    minSafeBlendMs = 280;
+  } else if (angularJumpDeg >= 12) {
+    minSafeBlendMs = 230;
+  }
+  const safeReq = Number.isFinite(requestedBlendMs) ? Math.round(requestedBlendMs) : minSafeBlendMs;
+  const blendMs = Math.max(minSafeBlendMs, safeReq);
+  return { blendMs, angularJumpDeg, clamped: blendMs > safeReq };
+}
+
+function createInitialMomentumState(): BroadcastMomentumState {
+  return {
+    streakCount: 0,
+    lastScorerId: null,
+    escalationTier: 0,
+    warDepth: 0,
+    oneCardDanger: false,
+    moonStalking: false,
+    ginLowDeadwood: false,
+    heatLabel: null,
+    tension01: 0,
+  };
 }
 
 export class BroadcastDirector {
@@ -977,11 +1520,34 @@ export class BroadcastDirector {
   private chyron: BroadcastChyronState | null = null;
   private showdown: BroadcastShowdownState | null = null;
   private gameBug: BroadcastGameBugState | null = null;
+  private heartsBrokenPulseUntilMs = 0;
+  private heartsBrokenPulseSeq = 0;
+  private opticalPulse: BroadcastOpticalPulseState | null = null;
+  private opticalPulseSeq = 0;
+  private momentum: BroadcastMomentumState = createInitialMomentumState();
   private lastTension01 = 0;
   private lastVoicedBanterId = 0;
   private voiceFoleyEnabled = true;
   private lastPortraitCutAtMs = -Infinity;
   private lastPortraitFocusSeatId: string | null = null;
+  private lastReactionCutAtMs = -Infinity;
+  private protectedShotUntilMs = 0;
+  private protectedMicroWinUntilMs = 0;
+  private lastMicroWinReason: MacroShowcaseReason | null = null;
+  private lastMicroWinAtMs = -Infinity;
+  private northBoomSideSign: -1 | 1 = 1;
+  private railSideToggle: 'left' | 'right' = 'left';
+  private tvRivalTurnCounter = 0;
+  private turnsSinceLastRail = 0;
+  private lastShotKind: BroadcastCutawayKind | null = null;
+  private lastShotAtMs = -Infinity;
+  private continuityTotalCuts = 0;
+  private continuityBlockedAborts = 0;
+  private continuityOpposingRailPrevented = 0;
+  private continuityWhiplashClamped = 0;
+  private continuityIntervalSumMs = 0;
+  private continuityIntervalSamples = 0;
+  private continuityMaxAngularJumpDeg = 0;
 
   constructor(opts?: {
     preferences?: Partial<BroadcastUserPreferences>;
@@ -1076,16 +1642,23 @@ export class BroadcastDirector {
       };
     }
 
-    // Tier 0: rock-steady Master Table reset
+    // Tier 0: rock-steady Master Table reset (preserves classic_seated in steady mode!)
     if (req.tier === 0) {
-      const shotRequest: DirectorShotRequest = {
-        preset: 'seated',
-        yawOffsetRad: 0,
-        pitchOffsetRad: -0.06,
-        zoomFactor: 0.94,
-        blendMs: req.blendMs ?? 280,
-        holdMs: 0,
-      };
+      const isClassicSteady = this.prefs.cameraIntensity === 'steady';
+      const shotRequest: DirectorShotRequest = isClassicSteady
+        ? {
+            preset: 'classic_seated',
+            blendMs: req.blendMs ?? 280,
+            holdMs: 0,
+          }
+        : {
+            preset: 'seated',
+            yawOffsetRad: 0,
+            pitchOffsetRad: -0.06,
+            zoomFactor: 0.94,
+            blendMs: req.blendMs ?? 280,
+            holdMs: 0,
+          };
       this.camera = {
         ...this.camera,
         tier: 0,
@@ -1145,8 +1718,9 @@ export class BroadcastDirector {
         focusSeatOrId: req.focusSeatOrId,
         yawOffsetRad: yawRad,
         pitchOffsetRad: isNorthFocus ? -0.075 : -0.065,
-        zoomFactor: isNorthFocus ? 0.90 : 0.92,
-        blendMs: req.blendMs ?? 320,
+        zoomFactor: isNorthFocus ? 0.86 : 0.88,
+        fov: this.prefs.cameraIntensity === 'cinema' ? 37 : 38.5,
+        blendMs: req.blendMs ?? 300,
         holdMs,
       };
       this.camera = {
@@ -1238,6 +1812,12 @@ export class BroadcastDirector {
       : PORTRAIT_RIVAL_MIN_HOLD_MS;
   }
 
+  public getPortraitCutRemainingMs(nowMs: number): number {
+    if (!Number.isFinite(this.lastPortraitCutAtMs)) return 0;
+    const elapsed = Math.max(0, nowMs - this.lastPortraitCutAtMs);
+    return Math.max(0, Math.ceil(this.getPortraitCutMinHoldMs() - elapsed));
+  }
+
   /**
    * Active Portrait TV Broadcast Rival Glide vs. Landscape CinemaScope Framing:
    * - Portrait (`390x844`): actively glides onto the thinking/playing rival (`eyes_over_cards`,
@@ -1251,8 +1831,11 @@ export class BroadcastDirector {
       focusSeatOrId: string;
       seatCompass: SeatCompass;
       isDramatic?: boolean;
+      isChainedTransition?: boolean;
+      forcePreemptProtected?: boolean;
       holdMs?: number;
       blendMs?: number;
+      fov?: number;
     },
     nowMs: number,
   ): BroadcastCameraDecision {
@@ -1282,6 +1865,21 @@ export class BroadcastDirector {
         shotRequest: null,
         leanDeg: 0,
         cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
+    if (!req.forcePreemptProtected && microRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: microRemMs,
       };
     }
 
@@ -1320,10 +1918,17 @@ export class BroadcastDirector {
       );
     }
 
-    // Portrait TV Storytelling: smooth active rival close-in with anti-nausea minShotHoldMs
-    // Track `lastPortraitFocusSeatId` independently of transient landing resets so fast multi-CPU waves never whiplash!
+    // Portrait TV Storytelling: smooth active rival close-in with anti-nausea minShotHoldMs.
+    // Keep the anti-nausea guard strictly for direct rival-to-rival switches; when currently on
+    // a low felt showcase (`macro_felt`) or face reaction (`close_up_rival`), ALWAYS allow cutting
+    // cleanly UP to the next deliberating rival once its showcase lock finishes!
     const minHoldMs = this.getPortraitCutMinHoldMs();
+    const currentlyOnFeltOrReaction =
+      this.camera.cutawayKind === 'macro_felt' ||
+      this.camera.cutawayKind === 'close_up_rival' ||
+      this.camera.cutawayKind === 'table_showcase_overhead';
     const isSwitchingSeat =
+      !currentlyOnFeltOrReaction &&
       this.lastPortraitFocusSeatId !== null &&
       this.lastPortraitFocusSeatId !== req.focusSeatOrId;
     const elapsedSinceCut = Number.isFinite(this.lastPortraitCutAtMs)
@@ -1342,20 +1947,26 @@ export class BroadcastDirector {
       };
     }
 
-    const blendMs = Math.round(
-      clamp(
-        req.blendMs ?? (this.prefs.cameraIntensity === 'cinema' ? 340 : 380),
-        320,
-        420,
-      ),
-    );
+    const maxBlendMs = req.isChainedTransition ? 820 : 460;
+    const defaultBlendMs = req.isChainedTransition
+      ? 320
+      : this.prefs.cameraIntensity === 'cinema'
+        ? 300
+        : 340;
+    const rawBlendMs = Math.round(clamp(req.blendMs ?? defaultBlendMs, 220, maxBlendMs));
+    const blendMs = this.applyAntiWhiplashBlend('eyes_over_cards', rawBlendMs, nowMs);
     const holdMs = Math.round(
-      clamp(req.holdMs ?? (req.isDramatic ? 1650 : 1250), 550, 2600) *
+      clamp(req.holdMs ?? (req.isDramatic ? 1750 : 1350), 580, 2600) *
         PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
+    const resolvedFov =
+      typeof req.fov === 'number' && Number.isFinite(req.fov)
+        ? clamp(req.fov, 33, 46)
+        : undefined;
     const shotRequest: DirectorShotRequest = {
       preset: 'eyes_over_cards',
       focusSeatOrId: req.focusSeatOrId,
+      ...(resolvedFov !== undefined ? { fov: resolvedFov } : {}),
       blendMs,
       holdMs,
     };
@@ -1386,13 +1997,1527 @@ export class BroadcastDirector {
   }
 
   /**
-   * Post-Release Card Landing Focus:
-   * - High-impact clashes, steals, books, Queen drops & completed tricks punch onto `macro_felt`.
-   * - Routine landings glide smoothly straight back to tight Hero Table (`tier: 0`, `directorOwned: false`)
-   *   so the player sees the card land cleanly on the felt!
+   * Televised WSOP Rival Turn Direction (`requestRivalBroadcastFocus`):
+   * - Portrait (`390x844`): drives Graphics' tight `1.45-1.6x` `eyes_over_cards` close-up
+   *   (`fov 35 deg North / 39 deg Side`) on EVERY meaningful rival turn, tuned by the active
+   *   game's `GameBroadcastShowProfile`.
+   * - Landscape (`844x390`) & Desktop (`1280x800`): cuts cleanly into Graphics' tight CinemaScope
+   *   `eyes_over_cards` (`fov 34-35 deg`) whenever a rival thinks/bluffs/fiddles meaningfully
+   *   (or on every turn in `'cinema'` mode), and uses the upgraded telephoto Tier 1 boom lean
+   *   (`fov 38.5 deg`, `zoom 0.87`) on fast routine snaps!
+   */
+  public requestRivalBroadcastFocus(
+    req: {
+      gameId?: GameId;
+      focusSeatOrId: string;
+      seatCompass: SeatCompass;
+      isDramatic?: boolean;
+      isThinkingFocus?: boolean;
+      isChainedTransition?: boolean;
+      forcePreemptProtected?: boolean;
+      thinkMs?: number;
+      holdMs?: number;
+      blendMs?: number;
+      fov?: number;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
+    if (!req.forcePreemptProtected && microRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: microRemMs,
+      };
+    }
+
+    const profile = getGameBroadcastProfile(req.gameId);
+    const isWideCinemaViewport =
+      tc.orientation === 'landscape' ||
+      (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
+    const desiredBlend =
+      req.blendMs ??
+      (req.isChainedTransition ? profile.chainedGlideBlendMs : profile.rivalCloseUpBlendMs);
+    const desiredHold =
+      req.holdMs ??
+      Math.max(profile.rivalCloseUpHoldMs, Math.min(1850, (req.thinkMs ?? 780) + 520));
+
+    if (!isWideCinemaViewport) {
+      return this.requestPortraitRivalFocus(
+        {
+          focusSeatOrId: req.focusSeatOrId,
+          seatCompass: req.seatCompass,
+          isDramatic: req.isDramatic,
+          isChainedTransition: req.isChainedTransition,
+          blendMs: Math.max(240, desiredBlend),
+          holdMs: desiredHold,
+          ...(req.fov !== undefined ? { fov: req.fov } : {}),
+        },
+        nowMs,
+      );
+    }
+
+    const wantsWideCloseUp = Boolean(
+      req.isDramatic ||
+        this.prefs.cameraIntensity === 'cinema' ||
+        (req.isThinkingFocus && (req.thinkMs ?? 0) >= 420),
+    );
+    if (!wantsWideCloseUp) {
+      // NEVER snap fast wide turns to dead-center 0 deg static webcam ('seated' yaw=0):
+      // always apply a crisp directional lateral boom lean (-1 West / +1 East / alternating +-6 deg North)!
+      const leanDir: -1 | 1 =
+        req.seatCompass === 'west'
+          ? -1
+          : req.seatCompass === 'east'
+            ? 1
+            : this.northBoomSideSign;
+      if (req.seatCompass === 'north') {
+        this.northBoomSideSign = this.northBoomSideSign === 1 ? -1 : 1;
+      }
+      return this.requestCameraShot(
+        {
+          tier: 1,
+          focusSeatOrId: req.focusSeatOrId,
+          seatCompass: req.seatCompass,
+          leanDirection: leanDir,
+          leanDeg: req.seatCompass === 'north' ? 6 : 8,
+          blendMs: clamp(desiredBlend, 260, 420),
+          holdMs: desiredHold,
+        },
+        nowMs,
+      );
+    }
+
+    const blendMs = Math.round(clamp(desiredBlend, 240, req.isChainedTransition ? 720 : 420));
+    const holdMs = Math.round(
+      clamp(desiredHold, 760, 2400) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+    );
+    const shotRequest: DirectorShotRequest = {
+      preset: 'eyes_over_cards',
+      focusSeatOrId: req.focusSeatOrId,
+      blendMs,
+      holdMs,
+    };
+    this.lastPortraitCutAtMs = nowMs;
+    this.lastPortraitFocusSeatId = req.focusSeatOrId;
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'eyes_over_cards',
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'eyes_over_cards',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: 0,
+    };
+  }
+
+  /**
+   * Low-Angle Macro Card-Showdown Camera (`requestMacroCardShowcase`):
+   * Always drives Graphics' calibrated low-angle `macro_felt` optics (~26.7-29.3 deg pitch,
+   * `fov 34-36 deg`) so War clashes/ties/spoils, Old Maid Pairs, Go Fish Books/Pond swoops,
+   * Hearts Q♠/Breaks/Trick reads, Gin Melds/Knocks, Wild-8 slams, and Rival-to-Felt landing
+   * tracks make the cards the unmistakable star of the screen!
+   */
+  public requestMacroCardShowcase(
+    req: {
+      reason: MacroShowcaseReason;
+      gameId?: GameId;
+      durationMs?: number;
+      blendMs?: number;
+      fov?: number;
+      focusSeatOrId?: string;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    // Producer Live-Playtest Classic War Zero-Whiplash Fix:
+    // Routine 1-card War flips (`war_duel_flip`) perform ZERO camera dive!
+    // Royal Clashes (`war_royal_clash`) and Near-Miss duels (`war_near_miss`) ARE explicitly honored!
+    if (req.reason === 'war_duel_flip') {
+      return {
+        accepted: false,
+        reason: 'routine_war_flip_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    // Deduplicate fighting Q♠ / Hearts Broken back-to-back camera calls inside 600ms
+    if (
+      (req.reason === 'hearts_qspade' || req.reason === 'hearts_broken') &&
+      this.lastMicroWinReason === req.reason &&
+      nowMs - this.lastMicroWinAtMs < 600 &&
+      this.camera.directorOwned &&
+      this.camera.shotRequest
+    ) {
+      return {
+        accepted: true,
+        reason: 'applied',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: true,
+        shotRequest: { ...this.camera.shotRequest },
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    const profile = getGameBroadcastProfile(req.gameId);
+    const isRoutineTrack = req.reason === 'rival_card_track';
+    const isLightTrack = isRoutineTrack || req.reason === 'go_fish_pond';
+    const isWarRoyalOrNearMiss =
+      req.reason === 'war_royal_clash' || req.reason === 'war_near_miss';
+    const isWarClimax =
+      req.reason === 'war_tie_stakes' ||
+      req.reason === 'war_champion_flip' ||
+      req.reason === 'war_spoils_reveal';
+    const isWarSpoils = req.reason === 'war_spoils_reveal';
+    const isUltraTightClimax =
+      req.reason === 'hearts_qspade' ||
+      req.reason === 'gin_meld_or_knock' ||
+      req.reason === 'hearts_moon_threat';
+    const defaultHold = isWarSpoils
+      ? 2400
+      : isWarRoyalOrNearMiss
+        ? req.reason === 'war_royal_clash'
+          ? 1280
+          : 1020
+        : isLightTrack
+          ? profile.feltTrackHoldMs
+          : req.reason === 'hearts_trick_read'
+            ? 860
+            : profile.macroShowcaseHoldMs;
+    const minHold = isLightTrack
+      ? 420
+      : isWarSpoils
+        ? 1200
+        : req.reason === 'hearts_trick_read'
+          ? 680
+          : isWarRoyalOrNearMiss
+            ? 880
+            : 1000;
+    const maxHold = isLightTrack
+      ? 960
+      : isWarSpoils
+        ? 3200
+        : isWarClimax
+          ? 2400
+          : isWarRoyalOrNearMiss
+            ? 1650
+            : 1950;
+    const holdMs = Math.round(
+      clamp((req.durationMs ?? defaultHold) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset], minHold, maxHold),
+    );
+    // Genuine War climaxes use a silky 400-450ms mild broadcast push-in (NEVER violent 190ms/220ms slams!)
+    const rawBlendMs = isWarClimax
+      ? Math.round(clamp(req.blendMs ?? (isWarSpoils ? 430 : 420), 400, 450))
+      : isWarRoyalOrNearMiss
+        ? Math.round(clamp(req.blendMs ?? 280, 240, 360))
+        : Math.round(
+            clamp(
+              req.blendMs ?? (isLightTrack ? profile.feltTrackBlendMs : profile.macroShowcaseBlendMs),
+              180,
+              450,
+            ),
+          );
+    const isPortraitViewport =
+      tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
+    // Genuine War climaxes enforce Portrait-safe FOV floor (>= 44 deg, default 46 deg matching TableStage soft push-in!)
+    const resolvedFov = isWarClimax
+      ? Math.round(
+          clamp(
+            typeof req.fov === 'number' && Number.isFinite(req.fov)
+              ? Math.max(isPortraitViewport ? 44 : 40, req.fov)
+              : isPortraitViewport
+                ? 46
+                : 42,
+            isPortraitViewport ? 44 : 40,
+            isPortraitViewport ? 48 : 46,
+          ),
+        )
+      : isWarRoyalOrNearMiss
+        ? Math.round(
+            clamp(
+              typeof req.fov === 'number' && Number.isFinite(req.fov)
+                ? req.fov
+                : isPortraitViewport
+                  ? 44
+                  : 39,
+              isPortraitViewport ? 43 : 36,
+              48,
+            ),
+          )
+        : typeof req.fov === 'number' && Number.isFinite(req.fov)
+          ? clamp(req.fov, 32, 48)
+          : isUltraTightClimax
+            ? 34
+            : isRoutineTrack
+              ? 42
+              : isLightTrack
+                ? 38
+                : undefined;
+    // Reserve extreme pitch `macro_felt` strictly for real climaxes;
+    // routine `rival_card_track` & punchy `war_royal_clash`/`war_near_miss` use `table_focus`!
+    const resolvedPreset: DirectorShotRequest['preset'] =
+      isRoutineTrack || isWarRoyalOrNearMiss ? 'table_focus' : 'macro_felt';
+    const blendMs = this.applyAntiWhiplashBlend('macro_felt', rawBlendMs, nowMs);
+
+    const shotRequest: DirectorShotRequest = {
+      preset: resolvedPreset,
+      ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
+      ...(resolvedFov !== undefined ? { fov: resolvedFov } : {}),
+      blendMs,
+      holdMs,
+    };
+
+    // Leaving rival framing for the tabletop felt: clear `lastPortraitFocusSeatId` and do NOT stamp
+    // `lastPortraitCutAtMs`, so the next rival's deliberation turn ALWAYS cuts cleanly UP into `eyes_over_cards`
+    // once any active showcase lock finishes!
+    this.lastPortraitFocusSeatId = null;
+    if (!isLightTrack) {
+      this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
+      this.lastMicroWinReason = req.reason;
+      this.lastMicroWinAtMs = nowMs;
+    }
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'macro_felt',
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId ?? null,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'macro_felt',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+    };
+  }
+
+  // -------------------------------------------------------------------------
+  // Multi-Angle TV Broadcast Choreography Across All 6 Games:
+  //   1. `requestTableShowcaseOverhead` — Automatic above-table crane on big card events!
+  //   2. `requestRailAngleShot`         — Rotating diagonal 3/4 `rail_left` / `rail_right` angles!
+  //   3. `requestCrossTableTwoShot`     — 3P/4P cross-table social two-shot during banter/asks!
+  //   4. `requestClassicSeatedView`     — Calm rock-steady Classic Seated player view!
+  // -------------------------------------------------------------------------
+
+  public requestTableShowcaseOverhead(
+    req: {
+      reason: MacroShowcaseReason;
+      gameId?: GameId;
+      durationMs?: number;
+      blendMs?: number;
+      focusSeatOrId?: string;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    const isWarSpoils = req.reason === 'war_spoils_reveal';
+    const rawHold = clamp(
+      req.durationMs ?? (isWarSpoils ? 2400 : 1750),
+      1350,
+      isWarSpoils ? 2600 : 2400,
+    );
+    const holdMs = Math.round(
+      clamp(
+        rawHold * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+        isWarSpoils ? 1500 : 1150,
+        3200,
+      ),
+    );
+    const blendMs = Math.round(clamp(req.blendMs ?? 520, 450, 680));
+    const shotRequest: DirectorShotRequest = {
+      preset: 'table_showcase_overhead',
+      ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
+      blendMs,
+      holdMs,
+    };
+
+    this.lastPortraitFocusSeatId = null;
+    this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
+    this.protectedMicroWinUntilMs = Math.max(this.protectedMicroWinUntilMs, nowMs + holdMs);
+    this.lastMicroWinReason = req.reason;
+    this.lastMicroWinAtMs = nowMs;
+    this.recordContinuityCut('table_showcase_overhead', blendMs, nowMs);
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'table_showcase_overhead',
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId ?? null,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'table_showcase_overhead',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+    };
+  }
+
+  public requestRailAngleShot(
+    req: {
+      side?: 'left' | 'right' | 'auto';
+      focusSeatOrId?: string;
+      seatCompass?: SeatCompass;
+      gameId?: GameId;
+      holdMs?: number;
+      blendMs?: number;
+      forcePreemptProtected?: boolean;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
+    if (!req.forcePreemptProtected && microRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: microRemMs,
+      };
+    }
+
+    let resolvedSide: 'left' | 'right';
+    if (req.side === 'left' || req.side === 'right') {
+      resolvedSide = req.side;
+    } else if (req.seatCompass === 'west') {
+      // Looking from right rail frames West rival diagonally across the table cleanly!
+      resolvedSide = 'right';
+    } else if (req.seatCompass === 'east') {
+      resolvedSide = 'left';
+    } else {
+      resolvedSide = this.railSideToggle;
+      this.railSideToggle = this.railSideToggle === 'left' ? 'right' : 'left';
+    }
+    const preset: 'rail_left' | 'rail_right' = resolvedSide === 'left' ? 'rail_left' : 'rail_right';
+    const rawBlendMs = Math.round(clamp(req.blendMs ?? 560, 450, 680));
+    const blendMs = this.applyAntiWhiplashBlend(preset, rawBlendMs, nowMs);
+    const holdMs = Math.round(
+      clamp(req.holdMs ?? 1750, 950, 2800) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+    );
+    const shotRequest: DirectorShotRequest = {
+      preset,
+      ...(req.focusSeatOrId ? { focusSeatOrId: req.focusSeatOrId } : {}),
+      blendMs,
+      holdMs,
+    };
+
+    this.turnsSinceLastRail = 0;
+    this.lastPortraitCutAtMs = nowMs;
+    this.lastPortraitFocusSeatId = req.focusSeatOrId ?? null;
+    this.camera = {
+      ...this.camera,
+      tier: 1,
+      cutawayKind: preset,
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId ?? null,
+      leanDeg: resolvedSide === 'left' ? -10 : 10,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 1,
+      cutawayKind: preset,
+      directorOwned: true,
+      shotRequest,
+      leanDeg: resolvedSide === 'left' ? -10 : 10,
+      cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+    };
+  }
+
+  public requestCrossTableTwoShot(
+    req: {
+      focusSeatOrId?: string;
+      seatCompass?: SeatCompass;
+      gameId?: GameId;
+      holdMs?: number;
+      blendMs?: number;
+      forcePreemptProtected?: boolean;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
+    if (!req.forcePreemptProtected && microRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: microRemMs,
+      };
+    }
+
+    const rawBlendMs = Math.round(clamp(req.blendMs ?? 560, 450, 680));
+    const blendMs = this.applyAntiWhiplashBlend('cross_table_cam', rawBlendMs, nowMs);
+    const holdMs = Math.round(
+      clamp(req.holdMs ?? 1950, 1100, 3000) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+    );
+    const focus = req.focusSeatOrId ?? req.seatCompass ?? 'north';
+    const shotRequest: DirectorShotRequest = {
+      preset: 'cross_table_cam',
+      focusSeatOrId: focus,
+      blendMs,
+      holdMs,
+    };
+
+    this.lastPortraitCutAtMs = nowMs;
+    this.lastPortraitFocusSeatId = focus;
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'cross_table_cam',
+      directorOwned: true,
+      focusSeatOrId: focus,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'cross_table_cam',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+    };
+  }
+
+  /**
+   * Event-Motivated 6-Show Broadcast Angle Planner (Kills Blind `turn % 2` Modulo Pendulum!):
+   * - Respects each game's unique television show grammar (`GAME_BROADCAST_PROFILES`).
+   * - Prevents back-to-back opposing `rail_left -> rail_right` whiplash across consecutive turns.
+   * - Keeps `old_maid` intimate (`eyes_over_cards`), `go_fish` social (`cross_table_cam`),
+   *   `gin_rummy` calm & unhurried, `hearts` trick-motivated, and `crazy_eights` punchy on suit flips.
+   */
+  public selectMotivatedTurnAngle(
+    ctx?: BroadcastTurnContext,
+  ): 'eyes_over_cards' | 'rail_left' | 'rail_right' | 'cross_table_cam' {
+    this.tvRivalTurnCounter += 1;
+    this.turnsSinceLastRail += 1;
+
+    const gameId = ctx?.gameId;
+    const prevWasRail = this.lastShotKind === 'rail_left' || this.lastShotKind === 'rail_right';
+
+    if (ctx?.hasCrossTableSocial) {
+      return 'cross_table_cam';
+    }
+    if (ctx?.isDramatic || this.momentum.oneCardDanger || this.momentum.moonStalking) {
+      return 'eyes_over_cards';
+    }
+
+    // Per-game motivated TV director grammar (zero generic modulo toggling!)
+    if (gameId === 'old_maid') {
+      // Noir psychological thriller: stay intimate on the active rival, never pendulum-swing rails!
+      return 'eyes_over_cards';
+    }
+    if (gameId === 'go_fish') {
+      if ((ctx?.rivalCount ?? 0) >= 2 && this.tvRivalTurnCounter % 2 === 1) {
+        return 'cross_table_cam';
+      }
+      return 'eyes_over_cards';
+    }
+    if (gameId === 'classic_war') {
+      // Ringside boxing duel stays rock-steady centered on the active rival
+      return 'eyes_over_cards';
+    }
+    if (gameId === 'gin_rummy') {
+      // Calm chess thriller: only vary to a diagonal rail every 4+ turns, never opposing back-to-back!
+      if (!prevWasRail && this.turnsSinceLastRail >= 4) {
+        return this.pickSafeRailAngle(ctx?.seatCompass);
+      }
+      return 'eyes_over_cards';
+    }
+    if (gameId === 'crazy_eights') {
+      // Arcade swagger: punch onto a diagonal rail on suit reversals or every 3rd turn
+      if (!prevWasRail && (ctx?.isSuitReversal || this.turnsSinceLastRail >= 3)) {
+        return this.pickSafeRailAngle(ctx?.seatCompass);
+      }
+      return 'eyes_over_cards';
+    }
+    if (gameId === 'hearts') {
+      // WSOP Championship: diagonal rail on fresh trick leads or adjacent side-seat sweeps, never opposing rail whiplash
+      if (!prevWasRail && (ctx?.isFreshTrickLead || this.turnsSinceLastRail >= 3)) {
+        return this.pickSafeRailAngle(ctx?.seatCompass);
+      }
+      return 'eyes_over_cards';
+    }
+
+    // Legacy fallback when caller omits gameId: still prevents opposing rail whiplash!
+    if (prevWasRail) {
+      this.continuityOpposingRailPrevented += 1;
+      return 'eyes_over_cards';
+    }
+    if (this.turnsSinceLastRail >= 3) {
+      return this.pickSafeRailAngle(ctx?.seatCompass);
+    }
+    return 'eyes_over_cards';
+  }
+
+  private pickSafeRailAngle(seatCompass?: SeatCompass): 'rail_left' | 'rail_right' | 'eyes_over_cards' {
+    let desired: 'rail_left' | 'rail_right';
+    if (seatCompass === 'west') {
+      desired = 'rail_right';
+    } else if (seatCompass === 'east') {
+      desired = 'rail_left';
+    } else {
+      desired = this.railSideToggle === 'left' ? 'rail_left' : 'rail_right';
+      this.railSideToggle = this.railSideToggle === 'left' ? 'right' : 'left';
+    }
+    if (
+      (this.lastShotKind === 'rail_left' && desired === 'rail_right') ||
+      (this.lastShotKind === 'rail_right' && desired === 'rail_left')
+    ) {
+      this.continuityOpposingRailPrevented += 1;
+      return 'eyes_over_cards';
+    }
+    this.turnsSinceLastRail = 0;
+    return desired;
+  }
+
+  /**
+   * Backward-compatible alias routing directly through the Event-Motivated 6-Show Planner.
+   */
+  public nextTvBroadcastTurnAngleKind(
+    opts?: BroadcastTurnContext,
+  ): 'eyes_over_cards' | 'rail_left' | 'rail_right' | 'cross_table_cam' {
+    return this.selectMotivatedTurnAngle(opts);
+  }
+
+  /**
+   * 3P/4P Portrait Target-Lock Camera (`BUG-021` Fix — Go Fish `Sunny <-> Jinx` & Old Maid Donor Lock):
+   * - Portrait (`390x844` / `360x660`): rapidly swings onto the player's selected side rival with
+   *   Portrait-safe `fov: 45` so 100% of their face, ears & held fan sit cleanly inside the 390px frame!
+   * - Wide (`844x390` / Desktop): preserves full ensemble framing with a subtle directional Tier-1 lean.
+   * - Strictly respects active protected micro-win showcases (`old_maid_pair` / `go_fish_book`) so a
+   *   target-lock NEVER kills a celebration in `<250ms`!
+   */
+  public requestTargetLockFocus(
+    req: {
+      focusSeatOrId: string;
+      seatCompass: SeatCompass;
+      gameId?: GameId;
+      holdMs?: number;
+      blendMs?: number;
+      forcePreemptProtected?: boolean;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    const microRemMs = this.getRemainingMicroWinLockMs(nowMs);
+    if (!req.forcePreemptProtected && microRemMs > 0) {
+      this.continuityBlockedAborts += 1;
+      return {
+        accepted: false,
+        reason: 'protected_showcase_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: microRemMs,
+      };
+    }
+
+    const isWide =
+      tc.orientation === 'landscape' ||
+      (tc.viewportWidth >= 900 && tc.viewportWidth > tc.viewportHeight);
+    if (isWide) {
+      const leanDir: -1 | 0 | 1 =
+        req.seatCompass === 'west' ? -1 : req.seatCompass === 'east' ? 1 : 0;
+      return this.requestCameraShot(
+        {
+          tier: 1,
+          focusSeatOrId: req.focusSeatOrId,
+          seatCompass: req.seatCompass,
+          leanDirection: leanDir,
+          leanDeg: req.seatCompass === 'north' ? 6 : 8,
+          blendMs: clamp(req.blendMs ?? 280, 220, 380),
+          holdMs: req.holdMs ?? 1800,
+        },
+        nowMs,
+      );
+    }
+
+    const isSideSeat = req.seatCompass === 'west' || req.seatCompass === 'east';
+    const isOldMaidNorthDonor = req.gameId === 'old_maid' && req.seatCompass === 'north';
+    const rawBlendMs = Math.round(clamp(req.blendMs ?? 280, 220, 380));
+    const blendMs = this.applyAntiWhiplashBlend('eyes_over_cards', rawBlendMs, nowMs);
+    const persistentHold = req.holdMs === 0;
+    const holdMs = persistentHold
+      ? 0
+      : Math.round(
+          clamp(req.holdMs ?? 2200, 900, 4200) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+        );
+    // Pixel-locked to Graphics (`TableStage.ts` preserveFeltContext Portrait side-seat optics: anchorX * 0.74, fov 46)!
+    // Old Maid North donor gets a gentle upward gaze tilt so player's own hand never occludes the donor's pluckable fan!
+    const shotRequest: DirectorShotRequest = {
+      preset: 'eyes_over_cards',
+      focusSeatOrId: req.focusSeatOrId,
+      ...(isSideSeat
+        ? {}
+        : isOldMaidNorthDonor
+          ? { fov: 40, pitchOffsetRad: 0.055 }
+          : { fov: 42 }),
+      blendMs,
+      holdMs,
+    };
+
+    this.lastPortraitCutAtMs = nowMs;
+    this.lastPortraitFocusSeatId = req.focusSeatOrId;
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'eyes_over_cards',
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId,
+      leanDeg: 0,
+      activeUntilMs: persistentHold ? 0 : nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'eyes_over_cards',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: 0,
+    };
+  }
+
+  /**
+   * Canonical Camera View Mode Synchronizer (`BUG-015/016` Fix — Top-Bar `TV -> Classic -> Overhead`):
+   * Keeps `cameraIntensity`, `tableCam`, and the authoritative 3D `DirectorShotRequest` 100% locked
+   * in sync so cycling top-bar view modes ALWAYS moves the live 3D camera!
+   */
+  public syncCameraViewMode(
+    viewMode: BroadcastCameraViewMode,
+    nowMs: number,
+  ): {
+    viewMode: BroadcastCameraViewMode;
+    tableCam: TableCamSnapshot;
+    shotRequest: DirectorShotRequest;
+    steadicamEnabled: boolean;
+  } {
+    if (viewMode === 'overhead') {
+      const prev = this.tableCam.getSnapshot();
+      const next = prev.isLocked ? prev : this.tableCam.toggleLock();
+      this.syncCameraWithTableCam(prev, next);
+      const shotRequest: DirectorShotRequest = {
+        preset: 'table_cam',
+        blendMs: 260,
+        holdMs: 0,
+      };
+      this.recordContinuityCut('table_cam', 260, nowMs);
+      return {
+        viewMode: 'overhead',
+        tableCam: next,
+        shotRequest,
+        steadicamEnabled: false,
+      };
+    }
+
+    const prevTc = this.tableCam.getSnapshot();
+    const releasedTc = prevTc.active ? this.tableCam.release() : prevTc;
+    if (viewMode === 'classic_seated') {
+      this.prefs.cameraIntensity = 'steady';
+      this.protectedShotUntilMs = 0;
+      this.protectedMicroWinUntilMs = 0;
+      this.syncCameraWithTableCam(prevTc, releasedTc);
+      const shotRequest: DirectorShotRequest = {
+        preset: 'classic_seated',
+        blendMs: 300,
+        holdMs: 0,
+      };
+      this.camera = {
+        ...this.camera,
+        tier: 0,
+        cutawayKind: 'classic_seated',
+        directorOwned: false,
+        focusSeatOrId: null,
+        leanDeg: 0,
+        activeUntilMs: 0,
+        shotRequest,
+      };
+      this.recordContinuityCut('classic_seated', 300, nowMs);
+      return {
+        viewMode: 'classic_seated',
+        tableCam: releasedTc,
+        shotRequest,
+        steadicamEnabled: false,
+      };
+    }
+
+    if (this.prefs.cameraIntensity === 'steady') {
+      this.prefs.cameraIntensity = 'balanced';
+    }
+    this.syncCameraWithTableCam(prevTc, releasedTc);
+    const shotRequest: DirectorShotRequest = {
+      preset: 'seated',
+      yawOffsetRad: 0,
+      pitchOffsetRad: -0.06,
+      zoomFactor: 0.94,
+      blendMs: 300,
+      holdMs: 0,
+    };
+    this.camera = {
+      ...this.camera,
+      tier: 0,
+      cutawayKind: null,
+      directorOwned: false,
+      focusSeatOrId: null,
+      leanDeg: 0,
+      activeUntilMs: 0,
+      shotRequest,
+    };
+    this.recordContinuityCut(null, 300, nowMs);
+    return {
+      viewMode: 'tv_broadcast',
+      tableCam: releasedTc,
+      shotRequest,
+      steadicamEnabled: true,
+    };
+  }
+
+  /**
+   * Unified 6-Show Micro-Win Choreography Conductor (Sakurai Anticipation -> Hitstop -> Follow-Through
+   * + Balatro Streak Escalation + Per-Game Bespoke Camera Preset + Diegetic Optical Lens Pulse):
+   * Replaces generic one-size-fits-all `table_showcase_overhead` with bespoke TV-highlight direction
+   * across War, Hearts, Old Maid, Go Fish, Gin Rummy & Crazy Eights — with hard protected lockouts!
+   */
+  public requestMicroWinChoreography(
+    req: MicroWinChoreographyRequest,
+    nowMs: number,
+  ): MicroWinChoreographyResult {
+    const profile = getGameBroadcastProfile(req.gameId);
+    const tc = this.tableCam.getSnapshot();
+    const isPortrait = tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
+
+    // 1. Update Balatro momentum & compute Escalation Tier (1..4)
+    const mom = this.recordMicroWinMomentum(
+      req.actorId ?? 'human',
+      req.reason,
+      {
+        warDepth: req.warDepth,
+        royalCount: req.royalCount,
+        explicitStreak: req.streakCount,
+      },
+      nowMs,
+    );
+    const tier = mom.escalationTier;
+    const paceMul = PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset];
+
+    // 2. Sakurai Timing Curve (Anticipation -> Hitstop -> Follow-Through scaled by game & streak)
+    const tierFollowBonusMs = tier >= 3 ? 340 : tier === 2 ? 180 : 0;
+    const isWarSpoils = req.reason === 'war_spoils_reveal';
+    const isQSpade = req.reason === 'hearts_qspade';
+    const isGinClimax = req.reason === 'gin_meld_or_knock';
+    const isWildEight = req.reason === 'wild_eight_slam' || req.reason === 'crazy_draw_four';
+    const isOldMaidPair = req.reason === 'old_maid_pair';
+    const isGoFishBook = req.reason === 'go_fish_book';
+    const isWarRoyal = req.reason === 'war_royal_clash' || req.reason === 'war_near_miss';
+
+    const anticipationMs = isQSpade || req.reason === 'war_champion_flip' ? 140 : isGinClimax ? 120 : 80;
+    const hitstopMs = Math.round(profile.hitstopMs + (tier >= 3 ? 35 : tier === 2 ? 15 : 0));
+    const baseFollowMs = req.durationMs ?? (isWarSpoils ? 2450 : profile.followThroughMinMs);
+    const followThroughMs = Math.round(
+      clamp((baseFollowMs + tierFollowBonusMs) * paceMul, isWarSpoils ? 1600 : 1080, isWarSpoils ? 3400 : 2500),
+    );
+    const totalHoldMs = Math.max(followThroughMs, hitstopMs + followThroughMs);
+
+    // 3. Bespoke Per-Game Camera Cutaway Selection (Pixel-Locked to Graphics' TableStage Optics!)
+    let decision: BroadcastCameraDecision;
+    if (isOldMaidPair || isGoFishBook || isWarSpoils) {
+      decision = this.requestTableShowcaseOverhead(
+        {
+          reason: req.reason,
+          gameId: req.gameId,
+          durationMs: totalHoldMs,
+          blendMs: isOldMaidPair ? 520 : 560,
+          focusSeatOrId: req.focusSeatOrId,
+        },
+        nowMs,
+      );
+    } else if (isWildEight) {
+      decision = this.requestFeltShowcaseFocus(
+        {
+          kind: 'dramatic_clash',
+          durationMs: totalHoldMs,
+          blendMs: 560,
+          focusSeatOrId: req.focusSeatOrId,
+        },
+        nowMs,
+      );
+      if (decision.accepted && decision.shotRequest) {
+        decision.shotRequest.pitchOffsetRad = 0;
+        decision.shotRequest.yawOffsetRad = 0.08;
+        decision.shotRequest.zoomFactor = 1.06;
+        this.protectedMicroWinUntilMs = Math.max(this.protectedMicroWinUntilMs, nowMs + totalHoldMs);
+      }
+    } else {
+      const fovBoost = tier >= 3 ? -1 : 0;
+      const requestedFov = isQSpade || isGinClimax
+        ? Math.max(33, 34 + fovBoost)
+        : req.reason === 'hearts_broken'
+          ? 36
+          : isWarRoyal
+            ? isPortrait
+              ? 44
+              : 38
+            : undefined;
+      decision = this.requestMacroCardShowcase(
+        {
+          reason: req.reason,
+          gameId: req.gameId,
+          durationMs: totalHoldMs,
+          blendMs: isQSpade ? 360 : isGinClimax ? 380 : undefined,
+          fov: requestedFov,
+          focusSeatOrId: req.focusSeatOrId,
+        },
+        nowMs,
+      );
+      if (decision.accepted && req.reason !== 'rival_card_track' && req.reason !== 'go_fish_pond') {
+        this.protectedMicroWinUntilMs = Math.max(this.protectedMicroWinUntilMs, nowMs + totalHoldMs);
+      }
+    }
+
+    // 4. Diegetic Per-Game Optical Lens Pulse (Zero-Box Full-Bleed Broadcast Drama)
+    const opticalKind: BroadcastOpticalPulseKind =
+      req.reason === 'hearts_qspade' || req.reason === 'hearts_broken' || req.reason === 'hearts_moon_threat'
+        ? 'hearts_dread'
+        : req.reason === 'go_fish_book' || req.reason === 'go_fish_pond'
+          ? 'gofish_book_glint'
+          : req.reason === 'old_maid_pair'
+            ? 'old_maid_snap'
+            : req.reason === 'gin_meld_or_knock'
+              ? 'gin_caliper_lock'
+              : isWildEight
+                ? 'crazy_suit_burst'
+                : 'war_gold_clash';
+    const opticalPulse = this.triggerOpticalPulse(
+      {
+        kind: opticalKind,
+        intensity01: clamp(0.62 + tier * 0.1, 0.5, 1.0),
+        escalationTier: tier,
+        suitAccent: req.suitAccent,
+        durationMs: Math.min(1400, Math.max(820, Math.round(totalHoldMs * 0.72))),
+      },
+      nowMs,
+    );
+    if (opticalKind === 'hearts_dread') {
+      this.triggerHeartsBrokenPulse(nowMs, 1200);
+    }
+
+    // 5. Audio Tension Mix & Pre-Reveal Silence Drop on High-Stakes Climaxes
+    const silenceDropMs =
+      isQSpade ||
+      (req.reason === 'war_champion_flip' && (req.warDepth ?? 1) >= 2) ||
+      (isGinClimax && tier >= 2)
+        ? 260
+        : 0;
+    if (silenceDropMs > 0) {
+      this.triggerClimaxSilenceDrop(silenceDropMs);
+    }
+
+    // 6. Optional 6-Show Escalated Broadcast Chyron
+    let chyron: BroadcastChyronState | null = null;
+    if (req.chyronBadge) {
+      const tone: BroadcastChyronState['tone'] =
+        opticalKind === 'hearts_dread'
+          ? 'crimson'
+          : opticalKind === 'gofish_book_glint'
+            ? 'emerald'
+            : 'gold';
+      chyron = this.showChyron(
+        {
+          badge: req.chyronBadge,
+          detail: req.chyronDetail ?? '',
+          tone,
+          priority: 'P0',
+          durationMs: Math.max(1950, Math.min(2800, totalHoldMs + 600)),
+          gameId: req.gameId,
+          escalationTier: tier,
+          streakLabel: mom.heatLabel ?? undefined,
+          suitAccent: req.suitAccent,
+          strikeStep: req.strikeStep,
+        },
+        nowMs,
+      );
+    }
+
+    const microJoltPx = Number(
+      clamp(
+        (isQSpade ? 5.2 : isWarRoyal || isWildEight ? 4.0 : isGinClimax ? 3.8 : 3.2) + tier * 0.45,
+        2.5,
+        6.5,
+      ).toFixed(1),
+    );
+    const slamImpulse01 = Number(
+      clamp((isQSpade || req.reason === 'war_champion_flip' ? 0.88 : 0.65) + tier * 0.06, 0.45, 1.0).toFixed(2),
+    );
+    const reactionFollowUpDelayMs =
+      req.victimId && req.victimId !== 'human' ? Math.round(Math.min(780, Math.max(460, followThroughMs * 0.48))) : null;
+
+    return {
+      decision,
+      timing: {
+        anticipationMs,
+        hitstopMs,
+        followThroughMs,
+        totalHoldMs,
+      },
+      escalationTier: tier,
+      streakCount: mom.streakCount,
+      microJoltPx,
+      slamImpulse01,
+      silenceDropMs,
+      opticalPulse,
+      chyron,
+      reactionFollowUpDelayMs,
+    };
+  }
+
+  /**
+   * Direct Face Reaction Cutaway (`requestReactionCutaway`):
+   * Fires a crisp `650-850ms` `close_up_rival` (`fov 34 deg Portrait / 33 deg Wide`) straight
+   * onto a hurt or thrilled rival's face (`shock` / `smug` / `salty`) when a big play lands
+   * (stealing an Ace in War, dumping Q♠, catching 2+ cards in Go Fish, catching the Old Maid,
+   * Undercutting in Gin) before moving to the next turn!
+   */
+  public requestReactionCutaway(
+    req: {
+      focusSeatOrId: string;
+      seatCompass?: SeatCompass;
+      emotion: ReactionCutawayEmotion;
+      priority?: BanterPriority;
+      gameId?: GameId;
+      holdMs?: number;
+      blendMs?: number;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    const isP0 = req.priority === 'P0';
+    const sinceLastReaction = Number.isFinite(this.lastReactionCutAtMs)
+      ? Math.max(0, nowMs - this.lastReactionCutAtMs)
+      : Infinity;
+    if (!isP0 && sinceLastReaction < REACTION_ROUTINE_COOLDOWN_MS) {
+      return {
+        accepted: false,
+        reason: 'tier2_cooldown_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: Math.ceil(REACTION_ROUTINE_COOLDOWN_MS - sinceLastReaction),
+      };
+    }
+
+    const profile = getGameBroadcastProfile(req.gameId);
+    const baseHold = clamp(
+      req.holdMs ?? profile.reactionCutawayHoldMs,
+      REACTION_CUTAWAY_MIN_HOLD_MS,
+      REACTION_CUTAWAY_MAX_HOLD_MS,
+    );
+    const holdMs = Math.round(
+      clamp(
+        baseHold * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
+        REACTION_CUTAWAY_MIN_HOLD_MS,
+        REACTION_CUTAWAY_MAX_HOLD_MS + 100,
+      ),
+    );
+    const blendMs = Math.round(clamp(req.blendMs ?? profile.reactionCutawayBlendMs, 180, 280));
+    const shotRequest: DirectorShotRequest = {
+      preset: 'close_up_rival',
+      focusSeatOrId: req.focusSeatOrId,
+      blendMs,
+      holdMs,
+    };
+
+    this.lastReactionCutAtMs = nowMs;
+    this.lastPortraitFocusSeatId = null;
+    this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'close_up_rival',
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'close_up_rival',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: 0,
+    };
+  }
+
+  private getRemainingMicroWinLockMs(nowMs: number): number {
+    if (!this.camera.directorOwned) return 0;
+    const lockUntil = Math.min(this.protectedMicroWinUntilMs, this.camera.activeUntilMs);
+    return Math.max(0, Math.ceil(lockUntil - nowMs));
+  }
+
+  private applyAntiWhiplashBlend(
+    nextKind: BroadcastCutawayKind | null,
+    requestedBlendMs: number,
+    nowMs: number,
+  ): number {
+    const res = computeAntiWhiplashBlendMs(this.lastShotKind, nextKind, requestedBlendMs);
+    if (res.clamped) {
+      this.continuityWhiplashClamped += 1;
+    }
+    if (res.angularJumpDeg > this.continuityMaxAngularJumpDeg) {
+      this.continuityMaxAngularJumpDeg = res.angularJumpDeg;
+    }
+    this.recordContinuityCut(nextKind, res.blendMs, nowMs);
+    return res.blendMs;
+  }
+
+  private recordContinuityCut(
+    nextKind: BroadcastCutawayKind | null,
+    _blendMs: number,
+    nowMs: number,
+  ): void {
+    if (Number.isFinite(this.lastShotAtMs) && nowMs >= this.lastShotAtMs) {
+      this.continuityIntervalSumMs += nowMs - this.lastShotAtMs;
+      this.continuityIntervalSamples += 1;
+    }
+    this.continuityTotalCuts += 1;
+    this.lastShotKind = nextKind;
+    this.lastShotAtMs = nowMs;
+  }
+
+  public getBroadcastContinuityReport(): BroadcastContinuityReport {
+    return {
+      totalCuts: this.continuityTotalCuts,
+      blockedPrematureAborts: this.continuityBlockedAborts,
+      opposingRailPrevented: this.continuityOpposingRailPrevented,
+      whiplashClampedCount: this.continuityWhiplashClamped,
+      averageCutIntervalMs:
+        this.continuityIntervalSamples > 0
+          ? Math.round(this.continuityIntervalSumMs / this.continuityIntervalSamples)
+          : 0,
+      maxAngularJumpDeg: this.continuityMaxAngularJumpDeg,
+      lastCutKind: this.lastShotKind,
+      lastCutAtMs: this.lastShotAtMs,
+    };
+  }
+
+  // --- Balatro Momentum & Escalation Conductor + Diegetic Optical Pulse ---
+
+  public getMomentumState(): BroadcastMomentumState {
+    return { ...this.momentum };
+  }
+
+  public syncHandMomentum(
+    signals: HandMomentumSignals,
+    gameId?: GameId,
+  ): BroadcastMomentumState {
+    if (typeof signals.warDepth === 'number' && Number.isFinite(signals.warDepth)) {
+      this.momentum.warDepth = Math.max(0, Math.trunc(signals.warDepth));
+    }
+    if (signals.oneCardDanger !== undefined) {
+      this.momentum.oneCardDanger = Boolean(signals.oneCardDanger);
+    }
+    if (signals.moonStalking !== undefined) {
+      this.momentum.moonStalking = Boolean(signals.moonStalking);
+    }
+    if (signals.ginLowDeadwood !== undefined) {
+      this.momentum.ginLowDeadwood = Boolean(signals.ginLowDeadwood);
+    }
+    const profile = getGameBroadcastProfile(gameId);
+    let score = this.momentum.streakCount >= 4 ? 4 : this.momentum.streakCount >= 3 ? 3 : this.momentum.streakCount >= 2 ? 2 : this.momentum.streakCount === 1 ? 1 : 0;
+    if (this.momentum.warDepth >= 2) score = Math.max(score, 4);
+    else if (this.momentum.warDepth === 1) score = Math.max(score, 2);
+    if (this.momentum.moonStalking) score = Math.max(score, 3);
+    if (this.momentum.oneCardDanger || this.momentum.ginLowDeadwood) score = Math.max(score, 2);
+    if (signals.isFinalStretch) score = Math.max(score, 2);
+    this.momentum.escalationTier = clamp(score, 0, 4) as EscalationTier;
+    this.momentum.heatLabel = this.computeMomentumHeatLabel();
+    const targetTension = clamp(
+      profile.tensionBaseline01 +
+        this.momentum.escalationTier * 0.16 +
+        (this.momentum.moonStalking ? 0.14 : 0) +
+        (this.momentum.warDepth >= 2 ? 0.22 : 0),
+      0,
+      profile.tensionClimaxLevel,
+    );
+    this.momentum.tension01 = Number(targetTension.toFixed(2));
+    this.setTension(this.momentum.tension01, 420);
+    return this.getMomentumState();
+  }
+
+  public recordMicroWinMomentum(
+    actorId: string,
+    reason: MacroShowcaseReason,
+    opts?: { warDepth?: number; royalCount?: number; explicitStreak?: number },
+    _nowMs?: number,
+  ): BroadcastMomentumState {
+    if (typeof opts?.explicitStreak === 'number' && Number.isFinite(opts.explicitStreak) && opts.explicitStreak > 0) {
+      this.momentum.streakCount = Math.min(6, Math.trunc(opts.explicitStreak));
+      this.momentum.lastScorerId = actorId;
+    } else if (this.momentum.lastScorerId === actorId) {
+      this.momentum.streakCount = Math.min(6, this.momentum.streakCount + 1);
+    } else {
+      this.momentum.lastScorerId = actorId;
+      this.momentum.streakCount = 1;
+    }
+    if (typeof opts?.warDepth === 'number' && Number.isFinite(opts.warDepth)) {
+      this.momentum.warDepth = Math.max(this.momentum.warDepth, Math.trunc(opts.warDepth));
+    }
+    let tierScore =
+      this.momentum.streakCount >= 4
+        ? 4
+        : this.momentum.streakCount === 3
+          ? 3
+          : this.momentum.streakCount === 2
+            ? 2
+            : 1;
+    if (
+      reason === 'hearts_qspade' ||
+      reason === 'hearts_moon_threat' ||
+      (opts?.warDepth ?? 0) >= 2 ||
+      (opts?.royalCount ?? 0) >= 2
+    ) {
+      tierScore = Math.max(tierScore, 3);
+    }
+    if ((opts?.warDepth ?? 0) >= 2 && (opts?.royalCount ?? 0) >= 2) {
+      tierScore = 4;
+    }
+    this.momentum.escalationTier = clamp(tierScore, 1, 4) as EscalationTier;
+    this.momentum.heatLabel = this.computeMomentumHeatLabel();
+    const targetTension = clamp(0.24 + this.momentum.escalationTier * 0.17, 0.2, 0.94);
+    this.momentum.tension01 = Number(targetTension.toFixed(2));
+    this.setTension(this.momentum.tension01, 380);
+    return this.getMomentumState();
+  }
+
+  private computeMomentumHeatLabel(): string | null {
+    if (this.momentum.warDepth >= 2) return 'DOUBLE WAR!';
+    if (this.momentum.moonStalking) return 'MOON WATCH';
+    if (this.momentum.streakCount >= 4) return `${this.momentum.streakCount}× UNSTOPPABLE`;
+    if (this.momentum.streakCount === 3) return '3× ON FIRE';
+    if (this.momentum.streakCount === 2) return '2× STREAK';
+    if (this.momentum.oneCardDanger) return 'FINAL CARD';
+    if (this.momentum.ginLowDeadwood) return 'KNOCK ZONE';
+    return null;
+  }
+
+  public triggerOpticalPulse(
+    opts: {
+      kind: BroadcastOpticalPulseKind;
+      intensity01?: number;
+      escalationTier?: EscalationTier;
+      suitAccent?: BroadcastSuitAccent;
+      durationMs?: number;
+    },
+    nowMs: number,
+  ): BroadcastOpticalPulseState {
+    this.opticalPulseSeq += 1;
+    const dur = Math.round(clamp(opts.durationMs ?? 1050, 480, 2000));
+    this.opticalPulse = {
+      kind: opts.kind,
+      seq: this.opticalPulseSeq,
+      intensity01: clamp(opts.intensity01 ?? 0.85, 0.2, 1.0),
+      escalationTier: opts.escalationTier ?? this.momentum.escalationTier,
+      suitAccent: opts.suitAccent,
+      startedAtMs: nowMs,
+      expiresAtMs: nowMs + dur,
+    };
+    return { ...this.opticalPulse };
+  }
+
+  public getRemainingProtectedShotMs(nowMs: number): number {
+    this.getCameraState(nowMs);
+    if (!this.camera.directorOwned) return 0;
+    const activeUntil = Math.min(
+      Math.max(this.protectedShotUntilMs, this.protectedMicroWinUntilMs),
+      this.camera.activeUntilMs,
+    );
+    return Math.max(0, Math.ceil(activeUntil - nowMs));
+  }
+
+  public hasActiveProtectedShot(nowMs: number): boolean {
+    return this.getRemainingProtectedShotMs(nowMs) > 0;
+  }
+
+  public clearProtectedShot(): void {
+    this.protectedShotUntilMs = 0;
+    this.protectedMicroWinUntilMs = 0;
+    if (
+      this.camera.cutawayKind === 'macro_felt' ||
+      this.camera.cutawayKind === 'close_up_rival' ||
+      this.camera.cutawayKind === 'table_showcase_overhead'
+    ) {
+      this.camera = {
+        ...this.camera,
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        focusSeatOrId: null,
+        leanDeg: 0,
+        activeUntilMs: 0,
+        shotRequest: null,
+      };
+      this.lastPortraitFocusSeatId = null;
+    }
+  }
+
+  /**
+   * Post-Release Card Landing Focus (4-Beat Poker-TV Steadicam):
+   * - True P0 climaxes (War Tie 4th-card flip, Broken Hearts / Q♠ drop, Gin Knock, Showdown)
+   *   lean gently onto `macro_felt`, strictly gated by hard `TIER2_CUTAWAY_COOLDOWN_MS` (15s)!
+   * - Consecutive AI turns (`chainToNextRival: true`) NEVER yank back to Home between seats;
+   *   they hold composed framing until the next rival glide smoothly chains West -> North -> East!
+   * - Returning control to Human or finishing a trick glides calmly back to Hero Table (`tier: 0`).
    */
   public requestCardLandingFocus(
-    req: { isHighImpact: boolean; holdMs?: number; blendMs?: number },
+    req: { isHighImpact: boolean; holdMs?: number; blendMs?: number; chainToNextRival?: boolean },
     nowMs: number,
   ): BroadcastCameraDecision {
     this.getCameraState(nowMs);
@@ -1425,16 +3550,31 @@ export class BroadcastDirector {
     }
 
     if (req.isHighImpact) {
+      const cooldownLeft = this.getTier2CooldownRemainingMs(nowMs);
+      if (cooldownLeft > 0) {
+        return {
+          accepted: false,
+          reason: 'tier2_cooldown_active',
+          tier: this.camera.tier,
+          cutawayKind: this.camera.cutawayKind,
+          directorOwned: this.camera.directorOwned,
+          shotRequest: null,
+          leanDeg: this.camera.leanDeg,
+          cooldownRemainingMs: cooldownLeft,
+        };
+      }
       const holdMs = Math.round(
         clamp(req.holdMs ?? 860, 420, 1800) * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
       );
-      const blendMs = Math.round(clamp(req.blendMs ?? 280, 200, 380));
+      const blendMs = Math.round(clamp(req.blendMs ?? 320, 220, 480));
       const shotRequest: DirectorShotRequest = {
         preset: 'macro_felt',
         blendMs,
         holdMs,
       };
-      this.lastPortraitCutAtMs = nowMs;
+      // Leaving rival framing for the tabletop felt: clear `lastPortraitFocusSeatId` without
+      // stamping `lastPortraitCutAtMs`, so the next rival's deliberation cuts cleanly UP to `eyes_over_cards`.
+      this.lastPortraitFocusSeatId = null;
       this.camera = {
         ...this.camera,
         tier: 2,
@@ -1443,6 +3583,7 @@ export class BroadcastDirector {
         focusSeatOrId: null,
         leanDeg: 0,
         activeUntilMs: nowMs + holdMs,
+        lastTier2AtMs: nowMs,
         shotRequest,
       };
       return {
@@ -1453,11 +3594,127 @@ export class BroadcastDirector {
         directorOwned: true,
         shotRequest,
         leanDeg: 0,
-        cooldownRemainingMs: 0,
+        cooldownRemainingMs: TIER2_CUTAWAY_COOLDOWN_MS,
       };
     }
 
-    return this.requestCameraShot({ tier: 0, blendMs: req.blendMs ?? 320 }, nowMs);
+    if (req.chainToNextRival) {
+      return {
+        accepted: false,
+        reason: 'chained_rival_active',
+        tier: this.camera.tier,
+        cutawayKind: this.camera.cutawayKind,
+        directorOwned: this.camera.directorOwned,
+        shotRequest: null,
+        leanDeg: this.camera.leanDeg,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    return this.requestCameraShot({ tier: 0, blendMs: req.blendMs ?? 360 }, nowMs);
+  }
+
+  /**
+   * Micro-Win & War Choreography Felt Showcase Camera:
+   * Smoothly centers the camera on the felt (`table_focus` / `macro_felt` / low felt-skimming
+   * `dramatic_low`) for `0.95–1.65s` so Pairs, Books, Gin Melds, Wild-8 slams, Q♠ drops, and
+   * War 1-2-3 / Spoils Reveal fans stay dead-center and legible before any rival turn sweeps off.
+   */
+  public requestFeltShowcaseFocus(
+    req: {
+      kind: 'micro_victory' | 'war_choreography' | 'dramatic_clash';
+      durationMs?: number;
+      blendMs?: number;
+      focusSeatOrId?: string;
+    },
+    nowMs: number,
+  ): BroadcastCameraDecision {
+    this.getCameraState(nowMs);
+    const tc = this.tableCam.getSnapshot();
+
+    if (tc.active) {
+      return {
+        accepted: false,
+        reason: 'table_cam_locked',
+        tier: 2,
+        cutawayKind: 'table_cam',
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    if (this.prefs.cameraIntensity === 'steady') {
+      return {
+        accepted: false,
+        reason: 'steady_mode_suppressed',
+        tier: 0,
+        cutawayKind: null,
+        directorOwned: false,
+        shotRequest: null,
+        leanDeg: 0,
+        cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+      };
+    }
+
+    const isWarChoreo = req.kind === 'war_choreography';
+    const isPortraitViewport =
+      tc.orientation === 'portrait' || (tc.viewportWidth > 0 && tc.viewportWidth < 760);
+    const preset: DirectorShotRequest['preset'] =
+      req.kind === 'dramatic_clash'
+        ? 'dramatic_low'
+        : isWarChoreo
+          ? 'macro_felt'
+          : 'table_focus';
+    const rawHold = clamp(
+      req.durationMs ?? (isWarChoreo ? 2400 : 1120),
+      950,
+      isWarChoreo ? 2600 : 1650,
+    );
+    const holdMs = Math.round(
+      clamp(rawHold * PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset], 880, isWarChoreo ? 3200 : 1850),
+    );
+    const blendMs = isWarChoreo
+      ? Math.round(clamp(req.blendMs ?? 420, 400, 450))
+      : Math.round(clamp(req.blendMs ?? 300, 200, 440));
+    const shotRequest: DirectorShotRequest = {
+      preset,
+      focusSeatOrId: req.focusSeatOrId,
+      ...(preset === 'dramatic_low'
+        ? { fov: 39 }
+        : isWarChoreo
+          ? { fov: isPortraitViewport ? 46 : 42 }
+          : {}),
+      blendMs,
+      holdMs,
+    };
+
+    // Leaving rival framing for felt showcase: clear `lastPortraitFocusSeatId` without stamping
+    // `lastPortraitCutAtMs`, so the next rival turn cuts cleanly UP without decapitation!
+    this.lastPortraitFocusSeatId = null;
+    this.protectedShotUntilMs = Math.max(this.protectedShotUntilMs, nowMs + holdMs);
+    this.camera = {
+      ...this.camera,
+      tier: 2,
+      cutawayKind: 'macro_felt',
+      directorOwned: true,
+      focusSeatOrId: req.focusSeatOrId ?? null,
+      leanDeg: 0,
+      activeUntilMs: nowMs + holdMs,
+      shotRequest,
+    };
+
+    return {
+      accepted: true,
+      reason: 'applied',
+      tier: 2,
+      cutawayKind: 'macro_felt',
+      directorOwned: true,
+      shotRequest,
+      leanDeg: 0,
+      cooldownRemainingMs: this.getTier2CooldownRemainingMs(nowMs),
+    };
   }
 
   /**
@@ -1482,6 +3739,8 @@ export class BroadcastDirector {
 
     const wasDirectorOwned = this.camera.directorOwned;
     this.lastPortraitFocusSeatId = null;
+    this.protectedShotUntilMs = 0;
+    this.protectedMicroWinUntilMs = 0;
     this.camera = {
       ...this.camera,
       tier: 0,
@@ -1510,6 +3769,8 @@ export class BroadcastDirector {
   private syncCameraWithTableCam(prev: TableCamSnapshot, next: TableCamSnapshot): void {
     if (!prev.active && next.active) {
       // Player-owned Table-Cam immediately supersedes any active director cutaway
+      this.protectedShotUntilMs = 0;
+      this.protectedMicroWinUntilMs = 0;
       this.camera = {
         ...this.camera,
         tier: 2,
@@ -1523,6 +3784,8 @@ export class BroadcastDirector {
       this.audioBridge?.setTableCamAudioMorph?.(true);
     } else if (prev.active && !next.active) {
       if (this.camera.cutawayKind === 'table_cam' && !this.camera.directorOwned) {
+        const returnPreset: DirectorShotPreset =
+          this.prefs.cameraIntensity === 'steady' ? 'classic_seated' : 'seated';
         this.camera = {
           ...this.camera,
           tier: 0,
@@ -1531,7 +3794,7 @@ export class BroadcastDirector {
           focusSeatOrId: null,
           leanDeg: 0,
           activeUntilMs: 0,
-          shotRequest: { preset: 'seated', blendMs: 240, holdMs: 0 },
+          shotRequest: { preset: returnPreset, blendMs: 240, holdMs: 0 },
         };
       }
       this.audioBridge?.setTableCamAudioMorph?.(false);
@@ -1595,6 +3858,9 @@ export class BroadcastDirector {
     this.chyron = null;
     this.showdown = null;
     this.gameBug = null;
+    this.heartsBrokenPulseUntilMs = 0;
+    this.opticalPulse = null;
+    this.momentum = createInitialMomentumState();
     this.banterQueue.resetMatchState();
     this.watchdog.completeBeat();
     const prevTc = this.tableCam.getSnapshot();
@@ -1602,6 +3868,23 @@ export class BroadcastDirector {
     this.syncCameraWithTableCam(prevTc, nextTc);
     this.lastPortraitCutAtMs = -Infinity;
     this.lastPortraitFocusSeatId = null;
+    this.lastReactionCutAtMs = -Infinity;
+    this.protectedShotUntilMs = 0;
+    this.protectedMicroWinUntilMs = 0;
+    this.lastMicroWinReason = null;
+    this.lastMicroWinAtMs = -Infinity;
+    this.tvRivalTurnCounter = 0;
+    this.turnsSinceLastRail = 0;
+    this.railSideToggle = 'left';
+    this.lastShotKind = null;
+    this.lastShotAtMs = -Infinity;
+    this.continuityTotalCuts = 0;
+    this.continuityBlockedAborts = 0;
+    this.continuityOpposingRailPrevented = 0;
+    this.continuityWhiplashClamped = 0;
+    this.continuityIntervalSumMs = 0;
+    this.continuityIntervalSamples = 0;
+    this.continuityMaxAngularJumpDeg = 0;
     this.camera = {
       tier: 0,
       cutawayKind: null,
@@ -1626,11 +3909,40 @@ export class BroadcastDirector {
   // --- Banter & Chyron Orchestration ---
 
   private emitBanterVocalOnce(item: ActiveBanterItem | null): void {
-    if (!this.voiceFoleyEnabled || !item || !item.vocalMood || item.id === this.lastVoicedBanterId) {
+    if (
+      !this.voiceFoleyEnabled ||
+      !item ||
+      item.seatId === 'human' ||
+      item.id === this.lastVoicedBanterId
+    ) {
       return;
     }
+    const mood: AnimalVocalMood =
+      item.vocalMood ??
+      (item.tone === 'warning' ? 'salty' : item.tone === 'positive' ? 'cheer' : 'curious');
     this.lastVoicedBanterId = item.id;
-    void this.audioBridge?.playAnimalVocal?.(item.mascotId, item.vocalMood, item.seatCompass);
+    void this.audioBridge?.playAnimalVocal?.(item.mascotId, mood, item.seatCompass ?? 'north');
+  }
+
+  public dismissBanter(): boolean {
+    return this.banterQueue.dismissActive();
+  }
+
+  public enqueuePlayerQuip(
+    quip: {
+      speakerName: string;
+      text: string;
+      tone?: 'neutral' | 'positive' | 'warning';
+      dwellMs?: number;
+      mascotId?: MascotId;
+    },
+    rivalReply: BanterCandidate | undefined,
+    nowMs: number,
+  ): BanterEnqueueResult {
+    const replyPaceScale = rivalReply
+      ? this.tempoTracker.getEffectiveCadenceScale(rivalReply.mascotId, this.prefs.pacePreset)
+      : 1.0;
+    return this.banterQueue.enqueuePlayerQuip(quip, rivalReply, nowMs, replyPaceScale);
   }
 
   public enqueueBanter(candidate: BanterCandidate, nowMs: number): BanterEnqueueResult {
@@ -1673,6 +3985,11 @@ export class BroadcastDirector {
       durationMs?: number;
       analystOnly?: boolean;
       isOdds?: boolean;
+      gameId?: GameId;
+      escalationTier?: EscalationTier;
+      streakLabel?: string;
+      suitAccent?: BroadcastSuitAccent;
+      strikeStep?: 1 | 2 | 3 | 4;
     },
     nowMs: number,
   ): BroadcastChyronState | null {
@@ -1686,6 +4003,8 @@ export class BroadcastDirector {
       clamp(opts.durationMs ?? (priority === 'P0' ? 2600 : 1900), 900, 4200) *
         PACE_PRESET_MULTIPLIERS[this.prefs.pacePreset],
     );
+    const resolvedGameId = opts.gameId ?? this.gameBug?.gameId;
+    const resolvedTier = opts.escalationTier ?? this.momentum.escalationTier;
     this.chyron = {
       badge,
       detail,
@@ -1695,6 +4014,11 @@ export class BroadcastDirector {
       expiresAtMs: nowMs + dur,
       analystOnly: Boolean(opts.analystOnly),
       isOdds: Boolean(opts.isOdds),
+      ...(resolvedGameId ? { gameId: resolvedGameId } : {}),
+      escalationTier: resolvedTier,
+      ...(opts.streakLabel ? { streakLabel: clampChyronBadge(opts.streakLabel, 14) } : {}),
+      ...(opts.suitAccent ? { suitAccent: opts.suitAccent } : {}),
+      ...(opts.strikeStep ? { strikeStep: opts.strikeStep } : {}),
     };
     return { ...this.chyron };
   }
@@ -1734,6 +4058,13 @@ export class BroadcastDirector {
 
   public getGameBug(): BroadcastGameBugState | null {
     return this.gameBug ? { ...this.gameBug } : null;
+  }
+
+  /** Fires a diegetic crimson edge-pulse + table glass flash when Hearts break. */
+  public triggerHeartsBrokenPulse(nowMs: number, durationMs = 1150): number {
+    this.heartsBrokenPulseSeq += 1;
+    this.heartsBrokenPulseUntilMs = nowMs + Math.max(500, durationMs);
+    return this.heartsBrokenPulseSeq;
   }
 
   // --- On-Table Showdown & 1-Tap X-Ray Turning Point State ---
@@ -1781,6 +4112,9 @@ export class BroadcastDirector {
     if (this.chyron && nowMs >= this.chyron.expiresAtMs) {
       this.chyron = null;
     }
+    if (this.opticalPulse && nowMs >= this.opticalPulse.expiresAtMs) {
+      this.opticalPulse = null;
+    }
     const visibleChyron =
       this.chyron && isChyronAllowedForOddsMode(this.chyron, this.prefs.oddsMode)
         ? { ...this.chyron }
@@ -1819,6 +4153,10 @@ export class BroadcastDirector {
           }
         : null,
       gameBug: this.gameBug ? { ...this.gameBug } : null,
+      heartsBrokenPulseActive: nowMs < this.heartsBrokenPulseUntilMs,
+      heartsBrokenPulseSeq: this.heartsBrokenPulseSeq,
+      opticalPulse: this.opticalPulse ? { ...this.opticalPulse } : null,
+      momentum: this.getMomentumState(),
     };
   }
 

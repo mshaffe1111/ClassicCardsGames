@@ -154,10 +154,10 @@ function deterministicJitter(seedA: number, seedB: number): number {
 }
 
 /**
- * Builds a lean 14-segment beveled casino clay chip BufferGeometry (r = 0.0195m, h = 0.0034m, 70 tris/chip)
- * with clean dual-zone UVs:
- *  - Top cap: u in [0.02..0.48], v in [0.02..0.98] -> maps to left half of denomination atlas row
- *  - Milled outer rim: u in [0.52..0.98], v in [0.05..0.95] -> maps to right half edge-spot stripes!
+ * Builds a lean 14-segment beveled Monte Carlo casino clay chip BufferGeometry (r = 0.0195m, h = 0.0034m, 98 tris/chip <= 100!)
+ * with baked inter-chip & felt-contact vertex AO (`color`), Paulson clay bump-map UV alignment, and clean dual-zone UVs:
+ *  - Top cap: u in [0.02..0.48], v in [0.02..0.98] -> left half of denomination atlas + recessed inlay bump ring
+ *  - Milled outer rim + dark grounded bottom foot: u in [0.52..0.98], v in [0.05..0.95] -> right half 6-spot edge stripes & 24 reed flutes!
  */
 function buildBeveledClayChipGeometry(
   radius = CHIP_RADIUS_M,
@@ -165,19 +165,22 @@ function buildBeveledClayChipGeometry(
   radialSegs = 14,
 ): THREE.BufferGeometry {
   const hy = height * 0.5;
-  const bev = Math.min(0.0006, height * 0.20);
+  const bev = Math.min(0.00062, height * 0.20);
   const rInner = radius - bev;
 
   const positions: number[] = [];
   const normals: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
-  // 1. Top cap (+Y) — 14 tris
+  // 1. Top Cap (+Y, 14 tris — procedural Paulson bumpMap delivers recessed inlay dish & crown bevel at 0 extra tris!)
   const topCenter = 0;
   positions.push(0, hy, 0);
   normals.push(0, 1, 0);
   uvs.push(0.25, 0.5);
+  colors.push(0.99, 0.99, 0.98);
+
   for (let i = 0; i <= radialSegs; i += 1) {
     const a = (i / radialSegs) * Math.PI * 2;
     const ca = Math.cos(a);
@@ -185,21 +188,23 @@ function buildBeveledClayChipGeometry(
     positions.push(ca * rInner, hy, sa * rInner);
     normals.push(0, 1, 0);
     uvs.push(0.25 + ca * 0.225, 0.5 - sa * 0.45);
+    colors.push(1.0, 1.0, 1.0);
   }
   for (let i = 0; i < radialSegs; i += 1) {
     indices.push(topCenter, topCenter + 1 + i + 1, topCenter + 1 + i);
   }
 
-  // 2. Beveled outer rim (3 profile rings = 2 quad strips = 56 tris -> 70 tris total/chip!)
-  const rimProfile: Array<[number, number, number, number, number]> = [
-    [rInner, hy, 0.35, 0.937, 0.94],
-    [radius, hy - bev, 0.96, 0.280, 0.76],
-    [radius, -hy, 0.97, -0.240, 0.08],
+  // 2. Beveled Milled Outer Rim + Baked Felt-Contact / Inter-Chip AO Skirt (4 rings = 84 tris -> 98 tris total/chip!)
+  const rimProfile: Array<[number, number, number, number, number, number]> = [
+    [rInner, hy, 0.35, 0.937, 0.94, 0.98],
+    [radius, hy - bev, 0.96, 0.280, 0.78, 0.95],
+    [radius, -hy + bev * 0.85, 0.98, -0.140, 0.24, 0.78],
+    [rInner * 0.985, -hy, 0.72, -0.690, 0.06, 0.44],
   ];
   const rimBase = positions.length / 3;
   const stride = radialSegs + 1;
   for (let r = 0; r < rimProfile.length; r += 1) {
-    const [rad, yVal, nr, ny, vCoord] = rimProfile[r];
+    const [rad, yVal, nr, ny, vCoord, shade] = rimProfile[r];
     for (let i = 0; i <= radialSegs; i += 1) {
       const frac = i / radialSegs;
       const a = frac * Math.PI * 2;
@@ -208,6 +213,7 @@ function buildBeveledClayChipGeometry(
       positions.push(ca * rad, yVal, sa * rad);
       normals.push(ca * nr, ny, sa * nr);
       uvs.push(0.51 + frac * 0.48, vCoord);
+      colors.push(shade, shade * 0.99, shade * 0.97);
     }
   }
   for (let r = 0; r < rimProfile.length - 1; r += 1) {
@@ -224,9 +230,80 @@ function buildBeveledClayChipGeometry(
   geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geom.setIndex(indices);
   geom.computeBoundingSphere();
   return geom;
+}
+
+/**
+ * Paints a paired 512x640 procedural clay micro-grain & 24-flute milled edge-reed bump map
+ * matching buildClayChipAtlasTexture() UVs so overhead warm lamps pick up tactile Paulson clay relief!
+ */
+function buildClayChipBumpTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const rowH = 128;
+  const width = 512;
+  const height = rowH * CHIP_DENOMINATIONS.length;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#808080';
+    ctx.fillRect(0, 0, width, height);
+
+    CHIP_DENOMINATIONS.forEach((_denom, idx) => {
+      const y0 = idx * rowH;
+      const cx = 128;
+      const cy = y0 + 64;
+
+      // Subtle Paulson clay composite micro-grain speckles on top face
+      for (let g = 0; g < 160; g += 1) {
+        const ang = deterministicJitter(idx * 31 + g, 4.7) * Math.PI;
+        const dist = (0.5 + 0.5 * deterministicJitter(idx * 17 + g, 9.3)) * 58;
+        const gx = cx + Math.cos(ang) * dist;
+        const gy = cy + Math.sin(ang) * dist;
+        ctx.fillStyle = g % 2 === 0 ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.16)';
+        ctx.fillRect(gx, gy, 1.8, 1.8);
+      }
+
+      // Recessed center inlay mold-step ring + outer crown bevel ridge
+      ctx.beginPath();
+      ctx.arc(cx, cy, 43, 0, Math.PI * 2);
+      ctx.strokeStyle = '#3A3A3A';
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 40, 0, Math.PI * 2);
+      ctx.strokeStyle = '#C8C8C8';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      // 24 crisp vertical milled clay edge-reed flutes along right-half rim band!
+      const flutes = 24;
+      const step = 256 / flutes;
+      for (let f = 0; f < flutes; f += 1) {
+        const fx = 256 + f * step;
+        ctx.fillStyle = '#505050';
+        ctx.fillRect(fx, y0 + 8, step * 0.38, rowH - 16);
+        ctx.fillStyle = '#B8B8B8';
+        ctx.fillRect(fx + step * 0.42, y0 + 8, step * 0.36, rowH - 16);
+      }
+      // Top & bottom chamfer bevel dark seams on rim
+      ctx.fillStyle = '#383838';
+      ctx.fillRect(256, y0, 256, 8);
+      ctx.fillRect(256, y0 + rowH - 8, 256, 8);
+    });
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.NoColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = Math.max(1, maxAnisotropy);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -299,10 +376,25 @@ function buildClayChipAtlasTexture(maxAnisotropy: number): THREE.CanvasTexture {
         ctx.fillRect(sx, y0 + 4, spotStep * 0.44, rowH - 8);
       }
 
-      // Subtle dark milled clay grooves near top/bottom chamfers
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+      // Subtle dark milled clay grooves near top/bottom chamfers + 24 vertical milled edge-reed ticks
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
       ctx.fillRect(256, y0, 256, 10);
       ctx.fillRect(256, y0 + rowH - 10, 256, 10);
+      const reedStep = 256 / 24;
+      for (let r = 0; r < 24; r += 1) {
+        const rx = 256 + r * reedStep;
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        ctx.fillRect(rx, y0 + 10, reedStep * 0.32, rowH - 20);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.10)';
+        ctx.fillRect(rx + reedStep * 0.36, y0 + 10, reedStep * 0.24, rowH - 20);
+      }
+      // Subtle Monte Carlo clay speckles across top medallion outer ring
+      for (let g = 0; g < 64; g += 1) {
+        const ang = deterministicJitter(idx * 41 + g, 2.3) * Math.PI;
+        const rad = 43 + (0.5 + 0.5 * deterministicJitter(idx * 19 + g, 7.1)) * 18;
+        ctx.fillStyle = g % 2 === 0 ? 'rgba(255, 255, 255, 0.10)' : 'rgba(0, 0, 0, 0.12)';
+        ctx.fillRect(cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 1.5, 1.5);
+      }
     });
   }
 
@@ -677,11 +769,28 @@ export class PokerBlackjackPropsRig {
   private activeMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
   private disposed = false;
 
-  // 1-Draw Instanced 3D Clay Chips (capacity 256, 14-seg beveled cylinder = 70 tris/chip!)
+  // 1-Draw Instanced 3D Clay Chips (capacity 256, 18-seg beveled Paulson clay w/ bump + felt-contact AO!)
   private readonly chipAtlasTex: THREE.CanvasTexture;
+  private readonly chipBumpTex: THREE.CanvasTexture;
   private readonly chipDenomAttr: THREE.InstancedBufferAttribute;
   private readonly chipMat: THREE.MeshStandardMaterial;
   private readonly chipMesh: THREE.InstancedMesh;
+  private staticChipCount = 0;
+  private lastPotAmount = 0;
+  private readonly activeChipTosses: Array<{
+    fromX: number;
+    fromZ: number;
+    toX: number;
+    toZ: number;
+    toY: number;
+    denomIndex: number;
+    elapsedSec: number;
+    durationSec: number;
+    delaySec: number;
+    spinSpeed: number;
+    arcHeight: number;
+    yawEnd: number;
+  }> = [];
 
   // 1-Draw Instanced Dealer (D), Small Blind (SB), and Big Blind (BB) Pucks (single 3x1 atlas!)
   private readonly puckAtlasTex: THREE.CanvasTexture;
@@ -697,7 +806,7 @@ export class PokerBlackjackPropsRig {
   private readonly insuranceArcCanvas: HTMLCanvasElement;
   private readonly insuranceArcTex: THREE.CanvasTexture;
   private readonly insuranceArcMesh: THREE.Mesh;
-  private readonly insuranceArcMat: THREE.MeshBasicMaterial;
+  private readonly insuranceArcMat: THREE.MeshStandardMaterial;
   private lastActiveBlackjackHandIdx: number | null = null;
   private puckScale = 1.0;
 
@@ -728,8 +837,9 @@ export class PokerBlackjackPropsRig {
     this.root.visible = false;
     parentScene.add(this.root);
 
-    // 1. 1-Draw Instanced 3D Clay Chips
+    // 1. 1-Draw Instanced 3D Clay Chips (Paulson clay micro-grain bump, baked contact AO & castShadow!)
     this.chipAtlasTex = buildClayChipAtlasTexture(this.maxAnisotropy);
+    this.chipBumpTex = buildClayChipBumpTexture(this.maxAnisotropy);
     this.chipDenomAttr = new THREE.InstancedBufferAttribute(
       new Float32Array(MAX_CLAY_CHIP_INSTANCES),
       1,
@@ -740,10 +850,13 @@ export class PokerBlackjackPropsRig {
     this.chipMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       map: this.chipAtlasTex,
-      roughness: 0.52,
-      metalness: 0.08,
+      bumpMap: this.chipBumpTex,
+      bumpScale: 0.0012,
+      vertexColors: true,
+      roughness: 0.62,
+      metalness: 0.06,
     });
-    this.chipMat.customProgramCacheKey = () => 'clay_chip_instanced_5denom_v1';
+    this.chipMat.customProgramCacheKey = () => 'clay_chip_instanced_5denom_v2_pbr';
     this.chipMat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -764,17 +877,45 @@ export class PokerBlackjackPropsRig {
           '#include <common>',
           `#include <common>
            varying float vChipDenom;
-           varying vec2 vChipRawUv;`,
+           varying vec2 vChipRawUv;
+           vec2 computeChipAtlasUv(vec2 rawUv, float denomVal) {
+             float denomRow = clamp(floor(denomVal + 0.5), 0.0, 4.0);
+             float vBandMin = (4.0 - denomRow) * 0.20 + 0.004;
+             float vBandSpan = 0.192;
+             return vec2(clamp(rawUv.x, 0.002, 0.998), vBandMin + clamp(rawUv.y, 0.0, 1.0) * vBandSpan);
+           }`,
         )
         .replace(
           '#include <map_fragment>',
           `#ifdef USE_MAP
-             // CanvasTexture has flipY = true -> row 0 ($1) sits at top of texture (v in [0.8..1.0]), row 4 ($500) at [0.0..0.2]
-             float denomRow = clamp(floor(vChipDenom + 0.5), 0.0, 4.0);
-             float vBandMin = (4.0 - denomRow) * 0.20 + 0.004;
-             float vBandSpan = 0.192;
-             vec2 chipAtlasUv = vec2(clamp(vChipRawUv.x, 0.002, 0.998), vBandMin + clamp(vChipRawUv.y, 0.0, 1.0) * vBandSpan);
+             vec2 chipAtlasUv = computeChipAtlasUv(vChipRawUv, vChipDenom);
              diffuseColor *= texture2D(map, chipAtlasUv);
+           #endif`,
+        )
+        .replace(
+          '#include <bumpmap_pars_fragment>',
+          `#ifdef USE_BUMPMAP
+             uniform sampler2D bumpMap;
+             uniform float bumpScale;
+             vec2 dHdxy_fwd() {
+               vec2 chipBumpUv = computeChipAtlasUv(vChipRawUv, vChipDenom);
+               vec2 dSTdx = dFdx( chipBumpUv );
+               vec2 dSTdy = dFdy( chipBumpUv );
+               float Hll = bumpScale * texture2D( bumpMap, chipBumpUv ).x;
+               float dBx = bumpScale * texture2D( bumpMap, chipBumpUv + dSTdx ).x - Hll;
+               float dBy = bumpScale * texture2D( bumpMap, chipBumpUv + dSTdy ).x - Hll;
+               return vec2( dBx, dBy );
+             }
+             vec3 perturbNormalArb( vec3 surf_pos, vec3 surf_norm, vec2 dHdxy, float faceDirection ) {
+               vec3 vSigmaX = dFdx( surf_pos.xyz );
+               vec3 vSigmaY = dFdy( surf_pos.xyz );
+               vec3 vN = surf_norm;
+               vec3 R1 = cross( vSigmaY, vN );
+               vec3 R2 = cross( vN, vSigmaX );
+               float fDet = dot( vSigmaX, R1 ) * faceDirection;
+               vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 );
+               return normalize( abs( fDet ) * surf_norm - vGrad );
+             }
            #endif`,
         );
     };
@@ -782,7 +923,7 @@ export class PokerBlackjackPropsRig {
     this.chipMesh = new THREE.InstancedMesh(chipGeom, this.chipMat, MAX_CLAY_CHIP_INSTANCES);
     this.chipMesh.name = 'InstancedClayChips';
     this.chipMesh.count = 0;
-    this.chipMesh.castShadow = false;
+    this.chipMesh.castShadow = true;
     this.chipMesh.receiveShadow = true;
     this.chipMesh.frustumCulled = false;
     this.root.add(this.chipMesh);
@@ -838,7 +979,7 @@ export class PokerBlackjackPropsRig {
     this.puckMesh.name = 'PokerPucksInstanced';
     this.puckMesh.count = 0;
     this.puckMesh.visible = false;
-    this.puckMesh.castShadow = false;
+    this.puckMesh.castShadow = true;
     this.puckMesh.receiveShadow = true;
     this.puckMesh.frustumCulled = false;
     this.root.add(this.puckMesh);
@@ -866,10 +1007,12 @@ export class PokerBlackjackPropsRig {
     const arcBundle = buildInsuranceArcTexture(this.maxAnisotropy);
     this.insuranceArcCanvas = arcBundle.canvas;
     this.insuranceArcTex = arcBundle.tex;
-    this.insuranceArcMat = new THREE.MeshBasicMaterial({
+    this.insuranceArcMat = new THREE.MeshStandardMaterial({
       map: this.insuranceArcTex,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.80,
+      roughness: 0.72,
+      metalness: 0.24,
       depthWrite: false,
       depthTest: true,
       polygonOffset: true,
@@ -996,18 +1139,24 @@ export class PokerBlackjackPropsRig {
                 cols[i * 3 + 1] = 1.0;
                 cols[i * 3 + 2] = 1.0;
               } else {
-                // Warm cream cardstock cut-edges along stack sides (samples outer ivory card margin!)
-                uvs[i * 2] = 0.02;
-                uvs[i * 2 + 1] = 0.02;
-                cols[i * 3] = 0.92;
-                cols[i * 3 + 1] = 0.88;
-                cols[i * 3 + 2] = 0.80;
+                // Warm ivory cardstock cut-edges along stack sides (avoid sampling dark navy/black deck-back corner pixels!)
+                uvs[i * 2] = 0.004;
+                uvs[i * 2 + 1] = 0.004;
+                cols[i * 3] = 0.94;
+                cols[i * 3 + 1] = 0.90;
+                cols[i * 3 + 2] = 0.82;
               }
             }
             geom.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
             geom.setAttribute('color', new THREE.BufferAttribute(cols, 3));
             this.deckBackMat!.vertexColors = true;
             this.deckBackMat!.needsUpdate = true;
+            // Assign dedicated pure cotton-ivory edge material to edge-only meshes when no card face vertices exist!
+            const hasFaceVerts = cols.some((v, idx) => idx % 3 === 0 && v > 0.99);
+            if (!hasFaceVerts && this.deckEdgeMat) {
+              mesh.material = this.deckEdgeMat;
+              return;
+            }
           }
         }
         mesh.material = this.deckBackMat!;
@@ -1031,6 +1180,79 @@ export class PokerBlackjackPropsRig {
 
   public getRenderedPuckCount(): number {
     return this.root.visible && this.puckMesh.visible ? this.puckMesh.count : 0;
+  }
+
+  public getActiveChipTossCount(): number {
+    return this.activeChipTosses.length;
+  }
+
+  /**
+   * Launches a crisp 380ms ballistic clay-chip toss arc from any 6-Max seat into the center pot
+   * inside the SAME 1-draw-call InstancedClayChips mesh (+0 draw calls!).
+   */
+  public triggerChipToss(fromSeat: PokerSeatKey, amount: number): void {
+    if (this.disposed || this.activeMode === 'inactive' || amount <= 0) return;
+    const seatMap = this.resolveSeatPoseMap();
+    const canon = normalizePokerSeatKey(fromSeat);
+    const pose = seatMap[canon];
+    const origin = pose.betZonePos ?? pose.stackPos ?? pose.handAnchorPos;
+    const spec = TABLE_WORLD_SPECS[this.activeWorldId] ?? TABLE_WORLD_SPECS.park_bench;
+    const [potX, potY, potZRaw] = spec.pokerAnchors.mainPotPos;
+    const potZ = this.puckScale > 1.05 && this.activeMode === 'poker' ? Math.max(potZRaw, 0.145) : potZRaw;
+
+    const cols = decomposeChipsToStacks(amount, 6, 4);
+    let seq = 0;
+    for (const col of cols) {
+      for (let i = 0; i < col.count && seq < 6; i += 1) {
+        const jx = deterministicJitter(seq * 19 + amount, 3.1) * 0.018;
+        const jz = deterministicJitter(seq * 23 + amount, 5.7) * 0.014;
+        this.activeChipTosses.push({
+          fromX: origin[0],
+          fromZ: origin[2],
+          toX: potX + jx,
+          toZ: potZ + jz,
+          toY: potY + CHIP_HEIGHT_M * (0.6 + seq * 0.75),
+          denomIndex: col.denomIndex,
+          elapsedSec: 0,
+          durationSec: 0.38,
+          delaySec: seq * 0.038,
+          spinSpeed: (seq % 2 === 0 ? 1 : -1) * (5.8 + seq * 0.6),
+          arcHeight: 0.048 + (seq % 3) * 0.012,
+          yawEnd: deterministicJitter(seq * 11, 7.3) * Math.PI,
+        });
+        seq += 1;
+      }
+    }
+    this.flushActiveChipTosses();
+  }
+
+  private flushActiveChipTosses(): void {
+    const dummy = new THREE.Object3D();
+    let idx = this.staticChipCount;
+    for (const toss of this.activeChipTosses) {
+      if (idx >= MAX_CLAY_CHIP_INSTANCES) break;
+      const localT = (toss.elapsedSec - toss.delaySec) / Math.max(0.05, toss.durationSec);
+      if (localT < 0) continue;
+      const t = Math.min(1, localT);
+      // Ease-out cubic horizontal slide + crisp parabolic gravity arc + gentle land settle
+      const ease = 1 - (1 - t) * (1 - t) * (1 - t);
+      const x = toss.fromX + (toss.toX - toss.fromX) * ease;
+      const z = toss.fromZ + (toss.toZ - toss.fromZ) * ease;
+      const arc = Math.sin(t * Math.PI) * toss.arcHeight;
+      const y = toss.toY + arc;
+      const tilt = Math.sin(t * Math.PI) * 0.24;
+
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(tilt, toss.yawEnd + (1 - ease) * toss.spinSpeed, tilt * 0.6);
+      dummy.scale.setScalar(1.0);
+      dummy.updateMatrix();
+      this.chipMesh.setMatrixAt(idx, dummy.matrix);
+      this.chipDenomAttr.setX(idx, toss.denomIndex);
+      idx += 1;
+    }
+    this.chipMesh.count = idx;
+    this.chipMesh.instanceMatrix.needsUpdate = true;
+    this.chipDenomAttr.needsUpdate = true;
   }
 
   private flushPuckInstances(): void {
@@ -1089,7 +1311,7 @@ export class PokerBlackjackPropsRig {
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.isMesh) {
-          mesh.castShadow = false;
+          mesh.castShadow = true;
           mesh.receiveShadow = true;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const m of mats) {
@@ -1233,6 +1455,9 @@ export class PokerBlackjackPropsRig {
     if (!state || state.mode === 'inactive') {
       this.activeMode = 'inactive';
       this.root.visible = false;
+      this.staticChipCount = 0;
+      this.lastPotAmount = 0;
+      this.activeChipTosses.length = 0;
       this.chipMesh.count = 0;
       this.chipMesh.instanceMatrix.needsUpdate = true;
       this.dealerPuck.anchor.visible = false;
@@ -1264,7 +1489,9 @@ export class PokerBlackjackPropsRig {
         drawBlackjackFeltInlayCanvas(this.insuranceArcCanvas, resolvedActive);
         this.insuranceArcTex.needsUpdate = true;
       }
-      this.insuranceArcMesh.visible = true;
+      const isRusticTable =
+        this.activeWorldId === 'park_bench' || this.activeWorldId === 'kitchen_morning';
+      this.insuranceArcMesh.visible = !isRusticTable;
     } else {
       this.dealerPeekingActive = false;
       this.insuranceArcMesh.visible = false;
@@ -1443,9 +1670,21 @@ export class PokerBlackjackPropsRig {
       }
     }
 
-    this.chipMesh.count = chipIdx;
-    this.chipMesh.instanceMatrix.needsUpdate = true;
-    this.chipDenomAttr.needsUpdate = true;
+    this.staticChipCount = chipIdx;
+    const nextPot = state.pokerPotChips ?? 0;
+    if (state.mode === 'poker' && nextPot > this.lastPotAmount && this.lastPotAmount > 0) {
+      const activeBetSeat =
+        betEntries.find(([, amt]) => (amt ?? 0) > 0)?.[0] ?? state.dealerSeat ?? 'south';
+      this.triggerChipToss(activeBetSeat, nextPot - this.lastPotAmount);
+    } else {
+      this.chipMesh.count = chipIdx;
+      this.chipMesh.instanceMatrix.needsUpdate = true;
+      this.chipDenomAttr.needsUpdate = true;
+      if (this.activeChipTosses.length > 0) {
+        this.flushActiveChipTosses();
+      }
+    }
+    this.lastPotAmount = nextPot;
   }
 
   public update(elapsedSec: number, deltaSec: number): void {
@@ -1463,6 +1702,17 @@ export class PokerBlackjackPropsRig {
     }
     if (pucksMoved) {
       this.flushPuckInstances();
+    }
+
+    if (this.activeChipTosses.length > 0) {
+      for (let i = this.activeChipTosses.length - 1; i >= 0; i -= 1) {
+        const toss = this.activeChipTosses[i];
+        toss.elapsedSec += clampedDt;
+        if (toss.elapsedSec >= toss.delaySec + toss.durationSec) {
+          this.activeChipTosses.splice(i, 1);
+        }
+      }
+      this.flushActiveChipTosses();
     }
 
     if (this.shoeGroup && this.shoeGroup.visible && this.shoePivot) {
@@ -1490,6 +1740,7 @@ export class PokerBlackjackPropsRig {
     this.chipMesh.geometry.dispose();
     this.chipMat.dispose();
     this.chipAtlasTex.dispose();
+    this.chipBumpTex.dispose();
     this.puckMesh.geometry.dispose();
     this.puckMat.dispose();
     this.puckAtlasTex.dispose();

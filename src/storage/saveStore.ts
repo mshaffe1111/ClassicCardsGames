@@ -4,15 +4,21 @@ import { computeDailyStreak, getLocalDateKey } from '../core/daily';
 import type {
   AudioSettings,
   DailyChallengeRecord,
+  DeckId,
   GameId,
   GameState,
   HandednessMode,
   PostHandAnalysis,
   SaveState,
+  WorldId,
 } from '../core/types';
 import type { BroadcastOddsMode, BroadcastPacePreset } from '../games/BroadcastTelemetryContract';
 
 export const SAVE_STORAGE_KEY = 'the_classics_save_v1';
+
+/** Canonical Vertical Slice Hero Defaults (clean fresh boot: Pullman Express + Vegas Strip Jumbo '74). */
+export const DEFAULT_HERO_WORLD_ID: WorldId = 'pullman_express';
+export const DEFAULT_HERO_DECK_ID: DeckId = 'vegas_jumbo_1974';
 
 export type GamePace = 'relaxed' | 'normal' | 'fast';
 export type GamePaceMode = GamePace;
@@ -456,6 +462,18 @@ export function createDefaultSaveState(): ExtendedSaveState {
       winStreak: 0,
       bestWinStreak: 0,
       gamesWonByGame: {},
+      multiplayerWins: 0,
+      doubleWarsWon: 0,
+      warRoyalHeists: 0,
+      crazyDrawDeflections: 0,
+      crazyWildClosers: 0,
+      oldMaidTellReads: 0,
+      oldMaidFinalStandOffWins: 0,
+      ginPureGins: 0,
+      ginUndercuts: 0,
+      heartsZeroHands: 0,
+      heartsJackDiamonds: 0,
+      heartsMoonsShot: 0,
     },
     unlockedAchievementIds: [],
     unlockedCollectorIds: [],
@@ -507,11 +525,13 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     for (const [key, val] of Object.entries(obj.dailyHistory as Record<string, unknown>)) {
       if (val && typeof val === 'object') {
         const rec = val as DailyChallengeRecord;
-        if (typeof rec.dateKey === 'string' && rec.config) {
+        if (typeof rec.dateKey === 'string' && (rec.config || rec.gameId)) {
           dailyHistory[key] = {
             dateKey: rec.dateKey,
             seed: Number(rec.seed) || 1,
-            config: rec.config,
+            gameId: rec.gameId ?? (rec.config ? 'go_fish' : undefined),
+            variantId: typeof rec.variantId === 'string' ? rec.variantId : rec.config?.rulePreset,
+            ...(rec.config ? { config: rec.config } : {}),
             completed: Boolean(rec.completed),
             score: nonNegInt(rec.score),
             accuracyPct: Math.max(0, Math.min(100, nonNegInt(rec.accuracyPct))),
@@ -522,14 +542,26 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     }
   }
 
-  const normalizeTrimAlias = (id: string): string =>
-    id.startsWith('trim_parlor_') && id !== 'trim_parlor_gilt' ? 'trim_parlor_gilt' : id;
+  const LEGACY_ACHIEVEMENT_MAP: Record<string, string> = {
+    fourth_card_thief: 'hook_shark',
+    clean_sweep: 'fished_your_wish',
+  };
+  const VALID_ACHIEVEMENT_IDS = new Set(ACHIEVEMENTS_CATALOG.map((a) => a.id));
+  const LEGACY_COLLECTOR_MAP: Record<string, string> = {
+    badge_vesper_monocle: 'badge_clever_cat',
+  };
+  const VALID_COLLECTOR_IDS = new Set(COLLECTOR_UNLOCKS_CATALOG.map((u) => u.id));
+  const normalizeTrimAlias = (id: string): string => {
+    if (id.startsWith('trim_parlor_') && id !== 'trim_parlor_gilt') return 'trim_parlor_gilt';
+    return LEGACY_COLLECTOR_MAP[id] ?? id;
+  };
   const unlockedCollectorIds = Array.isArray(obj.unlockedCollectorIds)
     ? Array.from(
         new Set(
           obj.unlockedCollectorIds
             .filter((x): x is string => typeof x === 'string')
-            .map(normalizeTrimAlias),
+            .map(normalizeTrimAlias)
+            .filter((id) => VALID_COLLECTOR_IDS.has(id)),
         ),
       )
     : [];
@@ -630,9 +662,28 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       winStreak: nonNegInt(rawStats.winStreak),
       bestWinStreak: nonNegInt(rawStats.bestWinStreak),
       gamesWonByGame,
+      multiplayerWins: nonNegInt(rawStats.multiplayerWins),
+      doubleWarsWon: nonNegInt(rawStats.doubleWarsWon),
+      warRoyalHeists: nonNegInt(rawStats.warRoyalHeists),
+      crazyDrawDeflections: nonNegInt(rawStats.crazyDrawDeflections),
+      crazyWildClosers: nonNegInt(rawStats.crazyWildClosers),
+      oldMaidTellReads: nonNegInt(rawStats.oldMaidTellReads),
+      oldMaidFinalStandOffWins: nonNegInt(rawStats.oldMaidFinalStandOffWins),
+      ginPureGins: nonNegInt(rawStats.ginPureGins),
+      ginUndercuts: nonNegInt(rawStats.ginUndercuts),
+      heartsZeroHands: nonNegInt(rawStats.heartsZeroHands),
+      heartsJackDiamonds: nonNegInt(rawStats.heartsJackDiamonds),
+      heartsMoonsShot: nonNegInt(rawStats.heartsMoonsShot),
     },
     unlockedAchievementIds: Array.isArray(obj.unlockedAchievementIds)
-      ? Array.from(new Set(obj.unlockedAchievementIds.filter((x): x is string => typeof x === 'string')))
+      ? Array.from(
+          new Set(
+            obj.unlockedAchievementIds
+              .filter((x): x is string => typeof x === 'string')
+              .map((id) => LEGACY_ACHIEVEMENT_MAP[id] ?? id)
+              .filter((id) => VALID_ACHIEVEMENT_IDS.has(id)),
+          ),
+        )
       : [],
     unlockedCollectorIds,
     dailyHistory,
@@ -880,8 +931,55 @@ export interface SaveProgressionOutcome {
   newlyUnlockedCollectors: string[];
 }
 
+export interface UniversalHandMilestones {
+  /** Classic War: human won a nested Double War (warDepth >= 2). */
+  warDoubleWarWon?: boolean;
+  /** Classic War: human captured >= 2 buried Aces or Kings inside one War spoils pile. */
+  warRoyalHeist?: boolean;
+  /** Crazy Eights: human deflected a rival Draw-2 attack with another 2. */
+  crazyDrawDeflected?: boolean;
+  /** Crazy Eights: human won the hand by playing a Wild 8 as their final card. */
+  crazyWildCloser?: boolean;
+  /** Old Maid: human read a live rival tell and drew a clean matching pair. */
+  oldMaidTellRead?: boolean;
+  /** Old Maid: human escaped the final 2-card standoff and left the rival holding the Queen. */
+  oldMaidFinalStandOffWon?: boolean;
+  /** Gin Rummy: human went out with 0 deadwood (Gin or Big Gin). */
+  ginPureGin?: boolean;
+  /** Gin Rummy: human undercut a rival Knock for the +25 bonus. */
+  ginUndercut?: boolean;
+  /** Hearts: human finished a full 13-trick hand with 0 penalty points. */
+  heartsZeroHand?: boolean;
+  /** Hearts: human captured the Jack of Diamonds (-10) bonus card. */
+  heartsJackDiamonds?: boolean;
+  /** Hearts: human successfully Shot the Moon (+26 to all rivals). */
+  heartsShotMoon?: boolean;
+}
+
+export interface UniversalMatchProgressOptions {
+  /** True when the full match ended; false when recording mid-match single-hand dramatic feats. */
+  isMatchOver?: boolean;
+  isDailyChallenge?: boolean;
+  dailyDateKey?: string;
+  dailySeed?: number;
+  variantId?: string;
+  score?: number;
+  accuracyPct?: number;
+  undosUsed?: number;
+  milestones?: UniversalHandMilestones;
+}
+
+const ALL_SIX_CLASSIC_GAMES: readonly GameId[] = [
+  'go_fish',
+  'classic_war',
+  'crazy_eights',
+  'old_maid',
+  'gin_rummy',
+  'hearts',
+];
+
 /**
- * Evaluates and awards achievements + collector unlocks on `save` based on cumulative stats and latest context.
+ * Evaluates and awards all 24 balanced 6-game Collector Trophies + unlocks on `save`.
  */
 export function evaluateSaveUnlocks(
   save: SaveState,
@@ -889,42 +987,103 @@ export function evaluateSaveUnlocks(
     fishedWishThisHand?: boolean;
     wonClassicMatch?: boolean;
     wonThreePlayerMatch?: boolean;
+    wonMultiplayerMatch?: boolean;
     wonHand?: boolean;
     handScore?: number;
     accuracyPct?: number;
+    completedGoFishHand?: boolean;
+    milestones?: UniversalHandMilestones;
   },
 ): SaveProgressionOutcome {
   const next = migrateSaveState(backfillOmittedExtendedOptions(save));
   const newlyUnlockedAchievements: string[] = [];
   const newlyUnlockedCollectors: string[] = [];
+  const byGame = next.stats.gamesWonByGame ?? {};
+  const m = context?.milestones;
 
-  if (next.stats.gamesPlayed >= 1 || next.stats.triosLaid >= 1 || next.stats.booksLaid >= 1) {
+  // --- GO FISH (3) ---
+  if (
+    context?.completedGoFishHand ||
+    (byGame.go_fish ?? 0) >= 1 ||
+    next.stats.triosLaid >= 1 ||
+    next.stats.booksLaid >= 1
+  ) {
     grantAchievement(next, 'first_catch', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if (next.stats.triosLaid >= 10) {
-    grantAchievement(next, 'trio_maestro', newlyUnlockedAchievements, newlyUnlockedCollectors);
-  }
-  if (next.stats.capsScored >= 1) {
-    grantAchievement(next, 'fourth_card_thief', newlyUnlockedAchievements, newlyUnlockedCollectors);
-  }
-  if (next.stats.hooksWon >= 3) {
+  if (next.stats.hooksWon >= 3 || next.stats.capsScored >= 1) {
     grantAchievement(next, 'hook_shark', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if (next.stats.cleanOuts >= 1) {
-    grantAchievement(next, 'clean_sweep', newlyUnlockedAchievements, newlyUnlockedCollectors);
-  }
-  if (context?.fishedWishThisHand) {
+  if (context?.fishedWishThisHand || next.stats.cleanOuts >= 1) {
     grantAchievement(next, 'fished_your_wish', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if ((context?.accuracyPct ?? next.stats.bestAccuracyPct) >= 85 && (context?.handScore ?? 1) >= 0) {
-    if (next.stats.gamesPlayed >= 1 || context?.accuracyPct !== undefined) {
-      grantAchievement(next, 'master_mind', newlyUnlockedAchievements, newlyUnlockedCollectors);
-    }
+
+  // --- CLASSIC WAR (3) ---
+  if ((byGame.classic_war ?? 0) >= 1) {
+    grantAchievement(next, 'war_commander', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if (context?.wonClassicMatch) {
-    grantAchievement(next, 'classic_purist', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  if ((next.stats.doubleWarsWon ?? 0) >= 1 || m?.warDoubleWarWon) {
+    grantAchievement(next, 'war_double_survivor', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if (context?.wonThreePlayerMatch) {
+  if ((next.stats.warRoyalHeists ?? 0) >= 1 || m?.warRoyalHeist) {
+    grantAchievement(next, 'war_royal_heist', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- CRAZY EIGHTS (3) ---
+  if ((byGame.crazy_eights ?? 0) >= 1) {
+    grantAchievement(next, 'crazy_eight_spinner', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.crazyDrawDeflections ?? 0) >= 1 || m?.crazyDrawDeflected) {
+    grantAchievement(next, 'crazy_draw_deflector', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.crazyWildClosers ?? 0) >= 1 || m?.crazyWildCloser) {
+    grantAchievement(next, 'crazy_wild_closer', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- OLD MAID (3) ---
+  if ((byGame.old_maid ?? 0) >= 1) {
+    grantAchievement(next, 'old_maid_escape', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.oldMaidTellReads ?? 0) >= 1 || m?.oldMaidTellRead) {
+    grantAchievement(next, 'old_maid_tell_reader', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.oldMaidFinalStandOffWins ?? 0) >= 1 || m?.oldMaidFinalStandOffWon) {
+    grantAchievement(next, 'old_maid_final_nerve', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- GIN RUMMY (3) ---
+  if ((byGame.gin_rummy ?? 0) >= 1) {
+    grantAchievement(next, 'gin_architect', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.ginPureGins ?? 0) >= 1 || m?.ginPureGin) {
+    grantAchievement(next, 'gin_clean_sweep', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.ginUndercuts ?? 0) >= 1 || m?.ginUndercut) {
+    grantAchievement(next, 'gin_undercut_bandit', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- HEARTS (3) ---
+  if ((byGame.hearts ?? 0) >= 1) {
+    grantAchievement(next, 'hearts_strategist', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if (
+    (next.stats.heartsJackDiamonds ?? 0) >= 1 ||
+    (next.stats.heartsZeroHands ?? 0) >= 1 ||
+    m?.heartsJackDiamonds ||
+    m?.heartsZeroHand
+  ) {
+    grantAchievement(next, 'hearts_jack_hunter', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+  if ((next.stats.heartsMoonsShot ?? 0) >= 1 || m?.heartsShotMoon) {
+    grantAchievement(next, 'hearts_moon_shooter', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  }
+
+  // --- CLUB & CROSS-GAME MASTERY (6) ---
+  if (
+    context?.wonThreePlayerMatch ||
+    context?.wonMultiplayerMatch ||
+    (next.stats.multiplayerWins ?? 0) >= 1 ||
+    (byGame.hearts ?? 0) >= 1
+  ) {
     grantAchievement(next, 'three_player_champ', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
   if (Object.values(next.dailyHistory).some((d) => d.completed)) {
@@ -933,27 +1092,15 @@ export function evaluateSaveUnlocks(
   if (next.dailyStreak >= 3) {
     grantAchievement(next, 'streak_keeper', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if (
-    context?.wonHand !== false &&
-    (context?.handScore ?? next.stats.bestHandScore) >= 200
-  ) {
-    grantAchievement(next, 'high_roller', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  if (next.stats.bestWinStreak >= 3 || next.stats.winStreak >= 3) {
+    grantAchievement(next, 'hot_hand_streak', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  const byGame = next.stats.gamesWonByGame ?? {};
-  if ((byGame.classic_war ?? 0) >= 1) {
-    grantAchievement(next, 'war_commander', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  const distinctGamesWon = ALL_SIX_CLASSIC_GAMES.filter((gid) => (byGame[gid] ?? 0) >= 1).length;
+  if (distinctGamesWon >= 3) {
+    grantAchievement(next, 'six_game_tour', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if ((byGame.crazy_eights ?? 0) >= 1) {
-    grantAchievement(next, 'crazy_eight_spinner', newlyUnlockedAchievements, newlyUnlockedCollectors);
-  }
-  if ((byGame.old_maid ?? 0) >= 1) {
-    grantAchievement(next, 'old_maid_escape', newlyUnlockedAchievements, newlyUnlockedCollectors);
-  }
-  if ((byGame.gin_rummy ?? 0) >= 1) {
-    grantAchievement(next, 'gin_architect', newlyUnlockedAchievements, newlyUnlockedCollectors);
-  }
-  if ((byGame.hearts ?? 0) >= 1) {
-    grantAchievement(next, 'hearts_strategist', newlyUnlockedAchievements, newlyUnlockedCollectors);
+  if (distinctGamesWon >= ALL_SIX_CLASSIC_GAMES.length) {
+    grantAchievement(next, 'grand_slam_six', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
 
   return {
@@ -1063,15 +1210,20 @@ export function recordHandCompletion(
         ...save.stats.gamesWonByGame,
         go_fish: (save.stats.gamesWonByGame?.go_fish ?? 0) + 1,
       };
+      if (state.config.playerCount >= 3) {
+        save.stats.multiplayerWins = (save.stats.multiplayerWins ?? 0) + 1;
+      }
     } else {
       save.stats.winStreak = 0;
     }
   }
 
   const outcome = evaluateSaveUnlocks(save, {
+    completedGoFishHand: true,
     fishedWishThisHand,
     wonClassicMatch: humanWonMatch && state.config.rulePreset === 'classic',
     wonThreePlayerMatch: humanWonMatch && state.config.playerCount === 3,
+    wonMultiplayerMatch: humanWonMatch && state.config.playerCount >= 3,
     wonHand: analysis.winnerId === humanId,
     handScore: humanScore,
     accuracyPct: analysis.totalDecisions > 0 ? analysis.decisionAccuracyPct : undefined,
@@ -1088,6 +1240,8 @@ export function recordHandCompletion(
       {
         dateKey: todayKey,
         seed: state.config.seed ?? 1,
+        gameId: 'go_fish',
+        variantId: state.config.rulePreset,
         config: state.config,
         completed: true,
         score: humanScore,
@@ -1112,37 +1266,116 @@ export function recordHandCompletion(
   };
 }
 
+function applyMilestonesToStats(
+  stats: ExtendedSaveState['stats'],
+  milestones?: UniversalHandMilestones,
+): void {
+  if (!milestones) return;
+  if (milestones.warDoubleWarWon) stats.doubleWarsWon = (stats.doubleWarsWon ?? 0) + 1;
+  if (milestones.warRoyalHeist) stats.warRoyalHeists = (stats.warRoyalHeists ?? 0) + 1;
+  if (milestones.crazyDrawDeflected) {
+    stats.crazyDrawDeflections = (stats.crazyDrawDeflections ?? 0) + 1;
+  }
+  if (milestones.crazyWildCloser) stats.crazyWildClosers = (stats.crazyWildClosers ?? 0) + 1;
+  if (milestones.oldMaidTellRead) stats.oldMaidTellReads = (stats.oldMaidTellReads ?? 0) + 1;
+  if (milestones.oldMaidFinalStandOffWon) {
+    stats.oldMaidFinalStandOffWins = (stats.oldMaidFinalStandOffWins ?? 0) + 1;
+  }
+  if (milestones.ginPureGin) stats.ginPureGins = (stats.ginPureGins ?? 0) + 1;
+  if (milestones.ginUndercut) stats.ginUndercuts = (stats.ginUndercuts ?? 0) + 1;
+  if (milestones.heartsZeroHand) stats.heartsZeroHands = (stats.heartsZeroHands ?? 0) + 1;
+  if (milestones.heartsJackDiamonds) stats.heartsJackDiamonds = (stats.heartsJackDiamonds ?? 0) + 1;
+  if (milestones.heartsShotMoon) stats.heartsMoonsShot = (stats.heartsMoonsShot ?? 0) + 1;
+}
+
 /**
- * Records match completion for non-Go-Fish parlor games (Classic War, Crazy Eights, Old Maid, Gin Rummy, Hearts).
+ * Records single-hand dramatic milestones OR full match completion (including rotating 6-game Daily Challenges!)
+ * for Classic War, Crazy Eights, Old Maid, Gin Rummy, Hearts (and Go Fish).
  */
 export function recordUniversalMatchCompletion(
   gameId: GameId,
   humanWonMatch: boolean,
   playerCount: number = 2,
+  options?: UniversalMatchProgressOptions,
 ): SaveProgressionOutcome {
-  const save = loadSaveState();
-  save.stats.gamesPlayed += 1;
-  if (humanWonMatch) {
-    save.stats.gamesWon += 1;
-    save.stats.winStreak += 1;
-    save.stats.bestWinStreak = Math.max(save.stats.bestWinStreak, save.stats.winStreak);
-    save.stats.gamesWonByGame = {
-      ...save.stats.gamesWonByGame,
-      [gameId]: (save.stats.gamesWonByGame?.[gameId] ?? 0) + 1,
-    };
-  } else {
-    save.stats.winStreak = 0;
+  let save = loadSaveState();
+  const isMatchOver = options?.isMatchOver ?? true;
+
+  applyMilestonesToStats(save.stats, options?.milestones);
+
+  if (isMatchOver) {
+    save.stats.gamesPlayed += 1;
+    if (humanWonMatch) {
+      save.stats.gamesWon += 1;
+      save.stats.winStreak += 1;
+      save.stats.bestWinStreak = Math.max(save.stats.bestWinStreak, save.stats.winStreak);
+      save.stats.gamesWonByGame = {
+        ...save.stats.gamesWonByGame,
+        [gameId]: (save.stats.gamesWonByGame?.[gameId] ?? 0) + 1,
+      };
+      if (playerCount >= 3) {
+        save.stats.multiplayerWins = (save.stats.multiplayerWins ?? 0) + 1;
+      }
+    } else {
+      save.stats.winStreak = 0;
+    }
   }
 
   const outcome = evaluateSaveUnlocks(save, {
-    wonThreePlayerMatch: humanWonMatch && playerCount === 3,
+    completedGoFishHand: gameId === 'go_fish',
+    wonThreePlayerMatch: isMatchOver && humanWonMatch && playerCount === 3,
+    wonMultiplayerMatch: isMatchOver && humanWonMatch && playerCount >= 3,
+    milestones: options?.milestones,
   });
-  const saved = writeSaveState(outcome.save);
+  save = writeSaveState(outcome.save);
+  const newlyAchievements = [...outcome.newlyUnlockedAchievements];
+  const newlyCollectors = [...outcome.newlyUnlockedCollectors];
+
+  if (isMatchOver && options?.isDailyChallenge) {
+    const todayKey = options.dailyDateKey ?? getLocalDateKey();
+    const dailyOutcome = recordDailyChallengeCompletion(
+      save,
+      {
+        dateKey: todayKey,
+        seed: options.dailySeed ?? 1,
+        gameId,
+        variantId: options.variantId,
+        completed: true,
+        score: Math.max(0, Math.round(options.score ?? 0)),
+        accuracyPct: Math.max(0, Math.min(100, Math.round(options.accuracyPct ?? 0))),
+        undosUsed: Math.max(0, Math.round(options.undosUsed ?? 0)),
+      },
+      todayKey,
+    );
+    save = dailyOutcome.save;
+    for (const a of dailyOutcome.newlyUnlockedAchievements) {
+      if (!newlyAchievements.includes(a)) newlyAchievements.push(a);
+    }
+    for (const c of dailyOutcome.newlyUnlockedCollectors) {
+      if (!newlyCollectors.includes(c)) newlyCollectors.push(c);
+    }
+  }
+
   return {
-    save: saved,
-    newlyUnlockedAchievements: outcome.newlyUnlockedAchievements,
-    newlyUnlockedCollectors: outcome.newlyUnlockedCollectors,
+    save,
+    newlyUnlockedAchievements: newlyAchievements,
+    newlyUnlockedCollectors: newlyCollectors,
   };
+}
+
+/**
+ * Convenience alias for recording mid-match single-hand dramatic feats (e.g. Shoot the Moon,
+ * Gin Undercut, Pure Gin, Double War, Wild-8 Closer, Old Maid 50/50 escape) without waiting
+ * for the full match to end.
+ */
+export function recordUniversalHandMilestones(
+  gameId: GameId,
+  milestones: UniversalHandMilestones,
+): SaveProgressionOutcome {
+  return recordUniversalMatchCompletion(gameId, false, 2, {
+    isMatchOver: false,
+    milestones,
+  });
 }
 
 export const RESUMABLE_MATCH_STORAGE_KEY = 'the_classics_resumable_v1';

@@ -324,7 +324,7 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
       const cand = new MultiGameController(
         baseConfig({ gameId: 'gin_rummy', variantId: 'oklahoma', opponents: ['pip'], seed: s }),
       );
-      if (!cand.getVisualState().scorepad.subtitle.includes('Knock ≤ 0')) continue;
+      if (!cand.getVisualState().scorepad.subtitle.includes('Gin Only (0 DW)')) continue;
       if (cand.getVisualState().ginFirstUpcardOption?.canPass) {
         cand.handleGinPassUpcard();
         while (cand.isCpuTurn() && !cand.isRoundOrMatchOver()) {

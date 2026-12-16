@@ -19,9 +19,9 @@ export function buildUniqueTuckBoxSvg(deck) {
   const id = deck.id;
   const cx = CARD_W / 2;
 
-  // Physical top-flap lid crease & thumb notch positioned cleanly near top flap edge so it NEVER cuts titles!
-  const lid = (col = '#000000', op = 0.30, y = 78) =>
-    `<path d="M 0,${y} L ${cx-46},${y} A 46,46 0 0 0 ${cx+46},${y} L ${CARD_W},${y}" fill="none" stroke="${col}" stroke-width="4" opacity="${op}"/>`;
+  // Physical top-flap lid crease & compact thumb notch strictly near top edge (y=44..70) so it NEVER slices titles!
+  const lid = (col = '#000000', op = 0.30, y = 44) =>
+    `<path d="M 0,${y} L ${cx-26},${y} A 26,26 0 0 0 ${cx+26},${y} L ${CARD_W},${y}" fill="none" stroke="${col}" stroke-width="3.2" opacity="${op}"/>`;
 
   // 1. VEGAS STRIP JUMBO '74 — Full-bleed Crimson Bee Casino box + angled Retro Vegas Marquee Blade!
   if (id === 'vegas_jumbo_1974') {
@@ -55,17 +55,17 @@ export function buildUniqueTuckBoxSvg(deck) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}">
       <rect width="${CARD_W}" height="${CARD_H}" rx="18" fill="#F6E7BC"/>
       <!-- Top Comic Masthead Bar -->
-      <rect x="0" y="0" width="${CARD_W}" height="240" fill="#009FE3"/>
-      <rect x="0" y="232" width="${CARD_W}" height="12" fill="#111111"/>
-      <!-- Classic 12-cent Corner Price Box! -->
-      <rect x="24" y="24" width="118" height="190" fill="#FFFDF4" stroke="#111111" stroke-width="6"/>
-      <text x="83" y="88" text-anchor="middle" font-family='"Impact", sans-serif' font-size="52" fill="#111111">12¢</text>
-      <line x1="24" y1="106" x2="142" y2="106" stroke="#111111" stroke-width="4"/>
-      <text x="83" y="148" text-anchor="middle" font-family='"Impact", sans-serif' font-size="26" fill="#E31E24">NO. 62</text>
-      <text x="83" y="186" text-anchor="middle" font-family='"Arial Black", sans-serif' font-size="16" fill="#111111">DECK #2</text>
-      <!-- Explosive Slanted Comic Masthead Title -->
-      <text x="415" y="128" text-anchor="middle" transform="rotate(-3 415 128)" font-family='"Impact", sans-serif' font-size="88" fill="#FFD600" stroke="#111111" stroke-width="5">PULP</text>
-      <text x="415" y="206" text-anchor="middle" transform="rotate(-3 415 206)" font-family='"Impact", sans-serif' font-size="78" fill="#E31E24" stroke="#111111" stroke-width="5">COMICS!</text>
+      <rect x="0" y="0" width="${CARD_W}" height="252" fill="#009FE3"/>
+      <rect x="0" y="244" width="${CARD_W}" height="12" fill="#111111"/>
+      <!-- Classic 12-cent Corner Price Box positioned cleanly below top thumb-notch! -->
+      <rect x="24" y="72" width="118" height="158" fill="#FFFDF4" stroke="#111111" stroke-width="6"/>
+      <text x="83" y="128" text-anchor="middle" font-family='"Impact", sans-serif' font-size="48" fill="#111111">12¢</text>
+      <line x1="24" y1="142" x2="142" y2="142" stroke="#111111" stroke-width="4"/>
+      <text x="83" y="178" text-anchor="middle" font-family='"Impact", sans-serif' font-size="25" fill="#E31E24">NO. 62</text>
+      <text x="83" y="212" text-anchor="middle" font-family='"Arial Black", sans-serif' font-size="16" fill="#111111">DECK #2</text>
+      <!-- Explosive Slanted Comic Masthead Title cleanly clear of top lid notch -->
+      <text x="415" y="150" text-anchor="middle" transform="rotate(-3 415 150)" font-family='"Impact", sans-serif' font-size="82" fill="#FFD600" stroke="#111111" stroke-width="5">PULP</text>
+      <text x="415" y="220" text-anchor="middle" transform="rotate(-3 415 220)" font-family='"Impact", sans-serif' font-size="72" fill="#E31E24" stroke="#111111" stroke-width="5">COMICS!</text>
       <!-- Central Art Panel Window (filled with real comic art or bold burst!) -->
       <rect x="34" y="274" width="${CARD_W-68}" height="520" fill="#FFD600" stroke="#111111" stroke-width="8"/>
       <!-- Bottom Comic Caption Banner -->
@@ -98,11 +98,11 @@ export function buildUniqueTuckBoxSvg(deck) {
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD_W}" height="${CARD_H}" viewBox="0 0 ${CARD_W} ${CARD_H}">
       <rect width="${CARD_W}" height="${CARD_H}" rx="18" fill="#120D24"/>
       <!-- Electric Neon Dual-Color Diagonal Stripe Across Top -->
-      <polygon points="0,0 ${CARD_W},0 ${CARD_W},180 0,245" fill="#FF3D9A" opacity="0.22"/>
-      <line x1="0" y1="245" x2="${CARD_W}" y2="180" stroke="#3DF5FF" stroke-width="6"/>
-      <line x1="0" y1="258" x2="${CARD_W}" y2="193" stroke="#FF3D9A" stroke-width="4"/>
-      <text x="52" y="138" font-family='"Agency FB", sans-serif' font-weight="900" font-size="80" fill="#3DF5FF" letter-spacing="6">SHIBUYA '89</text>
-      <text x="54" y="186" font-family='"Bahnschrift", sans-serif' font-weight="700" font-size="28" fill="#FF3D9A" letter-spacing="6">4-COLOR NEON ARCADE</text>
+      <polygon points="0,0 ${CARD_W},0 ${CARD_W},198 0,258" fill="#FF3D9A" opacity="0.22"/>
+      <line x1="0" y1="258" x2="${CARD_W}" y2="198" stroke="#3DF5FF" stroke-width="6"/>
+      <line x1="0" y1="270" x2="${CARD_W}" y2="210" stroke="#FF3D9A" stroke-width="4"/>
+      <text x="52" y="160" font-family='"Agency FB", sans-serif' font-weight="900" font-size="78" fill="#3DF5FF" letter-spacing="6">SHIBUYA '89</text>
+      <text x="54" y="206" font-family='"Bahnschrift", sans-serif' font-weight="700" font-size="28" fill="#FF3D9A" letter-spacing="6">4-COLOR NEON ARCADE</text>
       <!-- CRT Screen Art Window -->
       <rect x="46" y="286" width="${CARD_W-92}" height="494" rx="22" fill="#0B0718" stroke="#3DF5FF" stroke-width="5"/>
       <!-- Bottom Insert Coin Marquee -->
@@ -119,11 +119,11 @@ export function buildUniqueTuckBoxSvg(deck) {
       <rect width="${CARD_W}" height="${CARD_H}" rx="18" fill="#1A2456"/>
       <rect x="24" y="24" width="${CARD_W-48}" height="${CARD_H-48}" rx="12" fill="#F8EAD0" stroke="#F08A1A" stroke-width="10"/>
       <rect x="44" y="44" width="${CARD_W-88}" height="${CARD_H-88}" rx="6" fill="none" stroke="#008791" stroke-width="6"/>
-      <!-- Top Loteria Number Badge -->
-      <rect x="520" y="64" width="108" height="92" rx="10" fill="#D4264E" stroke="#1A2456" stroke-width="5"/>
-      <text x="574" y="128" text-anchor="middle" font-family='"Cooper Black", serif' font-size="56" fill="#FFF8EA">05</text>
-      <text x="72" y="138" font-family='"Cooper Black", serif' font-size="58" fill="#1A2456">OAXACA</text>
-      <text x="74" y="192" font-family='"Cooper Black", serif' font-size="42" fill="#D4264E">LOTERIA FOLK</text>
+      <!-- Top Loteria Number Badge cleanly clear of top lid thumb-notch -->
+      <rect x="520" y="84" width="108" height="90" rx="10" fill="#D4264E" stroke="#1A2456" stroke-width="5"/>
+      <text x="574" y="146" text-anchor="middle" font-family='"Cooper Black", serif' font-size="54" fill="#FFF8EA">05</text>
+      <text x="72" y="148" font-family='"Cooper Black", serif' font-size="56" fill="#1A2456">OAXACA</text>
+      <text x="74" y="198" font-family='"Cooper Black", serif' font-size="40" fill="#D4264E">LOTERIA FOLK</text>
       <rect x="68" y="222" width="${CARD_W-136}" height="560" fill="#008791" stroke="#1A2456" stroke-width="6"/>
       <rect x="68" y="808" width="${CARD_W-136}" height="96" fill="#F08A1A" stroke="#1A2456" stroke-width="5"/>
       <text x="${cx}" y="870" text-anchor="middle" font-family='"Cooper Black", serif' font-size="36" fill="#FFF8EA" letter-spacing="3">LA BARAJA DEL SOL</text>
@@ -161,8 +161,8 @@ export function buildUniqueTuckBoxSvg(deck) {
       ${grid.join('')}
       <rect x="28" y="28" width="${CARD_W-56}" height="${CARD_H-56}" fill="none" stroke="#FFFFFF" stroke-width="4"/>
       <rect x="40" y="40" width="${CARD_W-80}" height="${CARD_H-80}" fill="none" stroke="#8ED0FF" stroke-width="1.5"/>
-      <text x="72" y="160" font-family='"Stencil", monospace' font-size="66" fill="#FFFFFF" letter-spacing="4">CYANOTYPE</text>
-      <text x="74" y="210" font-family='"Stencil", monospace' font-size="44" fill="#FF7C7C" letter-spacing="4">BLUEPRINT 1958</text>
+      <text x="72" y="156" font-family='"Stencil", monospace' font-size="64" fill="#FFFFFF" letter-spacing="4">CYANOTYPE</text>
+      <text x="74" y="206" font-family='"Stencil", monospace' font-size="42" fill="#FF7C7C" letter-spacing="4">BLUEPRINT 1958</text>
       <!-- Technical schematic art viewport -->
       <rect x="64" y="228" width="${CARD_W-128}" height="462" fill="#0F3A66" stroke="#FFFFFF" stroke-width="3" stroke-dasharray="14 6"/>
       <!-- Authentic Engineering Corner Title Block Table -->

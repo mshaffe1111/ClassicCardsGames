@@ -89,5 +89,6 @@
   "fileBytes": {
     "actions_drama_2x2.webp": 262478
   },
-  "bundleSizeKb": 1632.0
+  "bundleSizeKb": 1632.0,
+  "actionsDramaAtlas": "./art/characters/chameleon/actions_drama_2x2.webp"
 }

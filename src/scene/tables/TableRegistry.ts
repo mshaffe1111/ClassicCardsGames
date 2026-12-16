@@ -19,6 +19,7 @@ import { IndoorLivingWorld, isSupportedIndoorLivingWorld } from './IndoorLivingW
 import { ParkBenchLivingWorld } from './ParkBenchLivingWorld';
 import { SurfacePbrLibrary, makeSoftCircularMoteTexture } from './SurfacePbrFactory';
 import type { ResolvedAtmosphereMood } from '../DirectorVisualContract';
+import { withAssetVersion } from '../assetVersion';
 
 export interface CompartmentRect {
   minX: number;
@@ -300,26 +301,25 @@ const VENUE_DECORATIVE_PROP_DISCS: Readonly<
 > = {
   park_bench: [], // Handled via pbrLibrary.setHideParkCornerProps (also clears baked tabletop cast shadows)
   kitchen_morning: [
-    { cx: -0.362, cz: -0.285, r: 0.045 },
-    { cx: 0.365, cz: -0.285, r: 0.052 },
-    { cx: 0.285, cz: -0.322, r: 0.056 },
+    { cx: -0.258, cz: -0.286, r: 0.068 },
+    { cx: 0.258, cz: -0.286, r: 0.056 },
   ],
   aquarium_slate: [
-    { cx: -0.285, cz: -0.275, r: 0.056 },
-    { cx: 0.285, cz: -0.275, r: 0.056 },
+    { cx: -0.254, cz: -0.258, r: 0.056 },
+    { cx: 0.254, cz: -0.258, r: 0.056 },
   ],
   conservatory_hearth: [
-    { cx: -0.295, cz: -0.215, r: 0.052 },
-    { cx: 0.295, cz: -0.215, r: 0.058 },
+    { cx: 0.278, cz: -0.264, r: 0.056 },
+    { cx: -0.278, cz: -0.264, r: 0.064 },
+    { cx: -0.214, cz: -0.324, r: 0.052 },
   ],
   pullman_express: [
-    { cx: 0.360, cz: -0.255, r: 0.062, matFilter: 'MasterWoodPBR' },
-    { cx: 0.360, cz: -0.255, r: 0.046, matFilter: 'MasterMetallicPBR' },
-    { cx: -0.360, cz: -0.255, r: 0.048, matFilter: 'MasterMetallicPBR' },
+    { cx: 0.264, cz: -0.296, r: 0.052, matFilter: 'MasterMetallicPBR' },
+    { cx: -0.264, cz: -0.296, r: 0.050, matFilter: 'MasterMetallicPBR' },
   ],
   velvet_club: [
-    { cx: -0.310, cz: -0.200, r: 0.040 },
-    { cx: 0.310, cz: -0.200, r: 0.043 },
+    { cx: 0.266, cz: -0.260, r: 0.056 },
+    { cx: -0.266, cz: -0.260, r: 0.064 },
   ],
 };
 
@@ -433,6 +433,7 @@ function createRoomFloorGeometry(
   rows = 22,
   halfSpanX = WALL_HALF_SPAN_X,
   straightBackWall = false,
+  backZOverride?: number,
 ): THREE.BufferGeometry {
   const frontZ = 3.40;
   const vertCount = (cols + 1) * (rows + 1);
@@ -446,7 +447,12 @@ function createRoomFloorGeometry(
     const u = ix / cols;
     const x = -halfSpanX + u * (halfSpanX * 2);
     const clampedX = Math.max(-WALL_HALF_SPAN_X, Math.min(WALL_HALF_SPAN_X, x));
-    const zBack = straightBackWall ? WALL_BACK_Z - 0.012 : sampleProsceniumWall(clampedX).z - 0.012;
+    const zBack =
+      typeof backZOverride === 'number'
+        ? backZOverride
+        : straightBackWall
+          ? WALL_BACK_Z - 0.012
+          : sampleProsceniumWall(clampedX).z - 0.012;
     for (let iz = 0; iz <= rows; iz += 1) {
       const v = iz / rows;
       const z = zBack + v * (frontZ - zBack);
@@ -615,6 +621,80 @@ function createProsceniumMoldingGeometry(
 }
 
 /**
+ * Sweeps a beveled architectural wainscoting / brass skirting molding smoothly along
+ * IndoorLivingWorld's curved cyclorama arc (R = 15.0m, centerZ = 12.45m, front apex z = -2.55m),
+ * completely eliminating floor-to-horizon Z-gaps across all camera pitches & +-0.52 rad orbits.
+ */
+function sampleCycloramaArc(x: number): { x: number; z: number; nx: number; nz: number } {
+  const r = 15.0;
+  const cz = 12.45;
+  const cx = Math.max(-12.3, Math.min(12.3, x));
+  const dz = Math.sqrt(Math.max(1.0, r * r - cx * cx));
+  const z = cz - dz;
+  // Inward radial normal pointing toward room center (0, 12.45) -> (-cx/r, +dz/r)
+  return { x, z, nx: -cx / r, nz: dz / r };
+}
+
+function createCycloramaCurvedMoldingGeometry(
+  frontOffset: number,
+  backOffset: number,
+  yBot: number,
+  yTop: number,
+  xMin = -6.8,
+  xMax = 6.8,
+  segs = 48,
+): THREE.BufferGeometry {
+  const ringCount = segs + 1;
+  const pos = new Float32Array(ringCount * 8 * 3);
+  const norm = new Float32Array(ringCount * 8 * 3);
+  const indices: number[] = [];
+
+  for (let i = 0; i <= segs; i += 1) {
+    const t = i / segs;
+    const x = xMin + (xMax - xMin) * t;
+    const wpt = sampleCycloramaArc(x);
+    const fx = wpt.x + wpt.nx * frontOffset;
+    const fz = wpt.z + wpt.nz * frontOffset;
+    const bx = wpt.x + wpt.nx * backOffset;
+    const bz = wpt.z + wpt.nz * backOffset;
+
+    const base = i * 8;
+    const setV = (slot: number, px: number, py: number, pz: number, nx: number, ny: number, nz: number) => {
+      const vi = (base + slot) * 3;
+      pos[vi] = px;
+      pos[vi + 1] = py;
+      pos[vi + 2] = pz;
+      norm[vi] = nx;
+      norm[vi + 1] = ny;
+      norm[vi + 2] = nz;
+    };
+    setV(0, fx, yBot, fz, wpt.nx, 0, wpt.nz);
+    setV(1, fx, yTop, fz, wpt.nx, 0, wpt.nz);
+    setV(2, fx, yTop, fz, 0, 1, 0);
+    setV(3, bx, yTop, bz, 0, 1, 0);
+    setV(4, bx, yTop, bz, -wpt.nx, 0, -wpt.nz);
+    setV(5, bx, yBot, bz, -wpt.nx, 0, -wpt.nz);
+    setV(6, fx, yTop - Math.min(0.008, (yTop - yBot) * 0.24), fz, wpt.nx * 0.707, 0.707, wpt.nz * 0.707);
+    setV(7, fx - wpt.nx * 0.007, yTop, fz - wpt.nz * 0.007, wpt.nx * 0.707, 0.707, wpt.nz * 0.707);
+  }
+
+  for (let i = 0; i < segs; i += 1) {
+    const a = i * 8;
+    const b = (i + 1) * 8;
+    indices.push(a + 0, b + 0, b + 6, a + 0, b + 6, a + 6);
+    indices.push(a + 6, b + 6, b + 7, a + 6, b + 7, a + 7);
+    indices.push(a + 7, b + 7, b + 3, a + 7, b + 3, a + 3);
+    indices.push(a + 4, b + 4, b + 5, a + 4, b + 5, a + 5);
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geom.setAttribute('normal', new THREE.BufferAttribute(norm, 3));
+  geom.setIndex(indices);
+  return geom;
+}
+
+/**
  * Merges static non-interactive meshes sharing the same material inside a group into 1 BufferGeometry per material
  * (keeps 3D room wainscoting / stone terrace curbs / brass gallery balustrades at <= 2 draw calls total!).
  */
@@ -730,6 +810,16 @@ export class WorldTableStageController {
   private tableModelRoot: THREE.Group | null = null;
   private lastRivalCount = 1;
   private activeSeatCountOverride: number | null = null;
+  private overheadChairHide = false;
+  private occupiedSeats: {
+    north: boolean;
+    west: boolean;
+    east: boolean;
+    westNear: boolean;
+    westFar: boolean;
+    eastNear: boolean;
+    eastFar: boolean;
+  } | null = null;
   private lastIsPortrait = false;
   private lastIsLobby = false;
   private tableDecorativePropsVisible = true;
@@ -745,6 +835,7 @@ export class WorldTableStageController {
   >();
   private readonly seatBackBaseX = new Map<string, number>();
   private readonly seatBackBaseY = new Map<string, number>();
+  private readonly seatBackBaseZ = new Map<string, number>();
 
   private readonly parkLivingWorld: ParkBenchLivingWorld;
   private readonly indoorLivingWorld: IndoorLivingWorld;
@@ -764,6 +855,7 @@ export class WorldTableStageController {
   private readonly indoorFloorGeom: THREE.BufferGeometry;
   private readonly parkFloorGeom: THREE.BufferGeometry;
   private readonly livingIndoorFloorGeom: THREE.BufferGeometry;
+  private readonly pullmanFloorGeom: THREE.BufferGeometry;
 
   private backdropMesh: THREE.Mesh;
   private backdropTexture: THREE.Texture | null = null;
@@ -948,10 +1040,12 @@ export class WorldTableStageController {
                float hearthBounce = (1.0 - smoothstep(0.08, 0.52, vVistaUv.x)) * (1.0 - smoothstep(0.10, 0.68, vVistaUv.y));
                sampledDiffuseColor.rgb += vec3(1.0, 0.52, 0.18) * hearthBounce * (fireFlicker - 0.45) * 0.11;
              } else if (abs(wk - 4.0) < 0.4) {
-               // Rainy Orient Express Pullman: trickling rain streaks on compartment glass + passing distant lantern bokeh + warm sconce
-               float inPane = smoothstep(0.49, 0.52, vVistaUv.x) * (1.0 - smoothstep(0.86, 0.89, vVistaUv.x))
-                            * smoothstep(0.11, 0.15, vVistaUv.y) * (1.0 - smoothstep(0.86, 0.90, vVistaUv.y));
-               float isCoolGlass = clamp((sampledDiffuseColor.b - sampledDiffuseColor.r * 0.82) * 3.2, 0.0, 1.0) * inPane;
+               // Rainy Orient Express Pullman: trickling rain streaks strictly masked to alpine glass panes (0% indoor curtain/wood rain!)
+               float paneL = smoothstep(0.392, 0.408, vVistaUv.x) * (1.0 - smoothstep(0.584, 0.596, vVistaUv.x));
+               float paneR = smoothstep(0.638, 0.650, vVistaUv.x) * (1.0 - smoothstep(0.842, 0.856, vVistaUv.x));
+               float inPane = clamp(paneL + paneR, 0.0, 1.0)
+                            * smoothstep(0.168, 0.186, vVistaUv.y) * (1.0 - smoothstep(0.672, 0.690, vVistaUv.y));
+               float isCoolGlass = smoothstep(0.012, 0.052, sampledDiffuseColor.b - max(sampledDiffuseColor.r, sampledDiffuseColor.g * 0.95)) * inPane;
                // Multi-column trickling rain streaks
                float colA = floor(vVistaUv.x * 115.0);
                float speedA = 0.22 + vistaHash(vec2(colA, 1.0)) * 0.28;
@@ -1099,7 +1193,7 @@ export class WorldTableStageController {
             float env = sin(h * 3.14159) * (1.0 - h * 0.35);
             float wisp = (exp(-dxA * dxA * 2.4) * 0.65 + exp(-dxB * dxB * 2.6) * 0.55)
                        * env * (0.68 + 0.32 * sin(h * 18.0 - uTime * 3.6));
-            gl_FragColor = vec4(1.0, 0.96, 0.88, clamp(wisp * 0.28, 0.0, 0.32));
+            gl_FragColor = vec4(1.0, 0.96, 0.88, clamp(wisp * 0.36, 0.0, 0.38));
           } else {
             // Live flickering warm parlor candle flame + amber halo
             vec2 fc = vec2(0.5 + sin(uTime * 9.5) * 0.025, 0.24);
@@ -1122,7 +1216,9 @@ export class WorldTableStageController {
     // Park bench swaps in an extended +-6.8m flagstone terrace geometry so steep orbital views show continuous flagstones (ZERO flat olive ramp!)
     this.indoorFloorGeom = createRoomFloorGeometry(56, 18, WALL_HALF_SPAN_X, false);
     this.parkFloorGeom = createRoomFloorGeometry(72, 18, 6.80, false);
-    this.livingIndoorFloorGeom = createRoomFloorGeometry(72, 18, 6.80, true);
+    // Extend ALL 5 living indoor venue floors seamlessly back to z = -2.62m so the lit 3D floor completely closes the 0.99m chasm to the cyclorama (-2.55m)!
+    this.livingIndoorFloorGeom = createRoomFloorGeometry(72, 24, 6.80, true, -2.62);
+    this.pullmanFloorGeom = createRoomFloorGeometry(72, 24, 6.80, true, -2.62);
     const floorMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       vertexColors: true,
@@ -1184,6 +1280,11 @@ export class WorldTableStageController {
              float ax = min(abs(x), 2.85);
              float dx = max(0.0, ax - 2.48);
              return -1.56 + (0.52 * dx * dx) / (0.36 + dx);
+           }
+           // Exact match to Pullman curved mahogany wainscoting dado rail hugging cyclorama arc (R=15m, apex z=-2.55m)
+           float flPullmanWallZ(float x) {
+             float cx = clamp(x, -12.3, 12.3);
+             return 12.45 - sqrt(max(1.0, 225.0 - cx * cx)) + 0.045;
            }
            float flWillowDapple(vec2 xz, float t) {
              vec2 drift = vec2(t * 0.09, -t * 0.05);
@@ -1336,7 +1437,7 @@ export class WorldTableStageController {
              float castS = 0.0;
              float contactAo = 0.0;
              float is6Max = uParkSeatFlags.w;
-             float distFromWall = isParkF ? (p.y - flWallZ(p.x)) : (p.y - (-1.56));
+             float distFromWall = isParkF ? (p.y - flWallZ(p.x)) : isPullmanF ? (p.y - flPullmanWallZ(p.x)) : (p.y - (-1.56));
              float canopyLight = 1.0;
              float sunBeam = 0.0;
 
@@ -1424,6 +1525,14 @@ export class WorldTableStageController {
                  castS = max(castS, (1.0 - smoothstep(0.06, 0.14, flSegDist(p, pp, pp + shadDir * 0.65))) * 0.78);
                }
                contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.20, distFromWall)) * 0.90);
+               // Soft elbow-backdrop carpet AO behind the North rival (z in [-1.28..-0.42], |x| < 0.72) + outer cabin chiaroscuro falloff
+               // so wide 1280x800 Desktop frames Gus & the warm lamp-lit table cleanly without bright repeating side carpet!
+               float northElbowBand = (1.0 - smoothstep(0.28, 0.74, abs(p.x)))
+                                    * smoothstep(-1.32, -0.96, p.y)
+                                    * (1.0 - smoothstep(-0.56, -0.34, p.y));
+               float carpetChiaroscuro = mix(0.94, 0.44, smoothstep(0.55, 2.35, length(p)));
+               contactAo = max(contactAo, northElbowBand * 0.44);
+               diffuseColor.rgb *= mix(1.0, 0.66, northElbowBand * 0.72) * carpetChiaroscuro;
              } else if (isVelvetF) {
                vec2 tableHalfV = is6Max > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
                castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, flBoxSdf(p - shadDir * 0.74, tableHalfV))) * 0.86);
@@ -1446,11 +1555,11 @@ export class WorldTableStageController {
              }
              if (uParkSeatFlags.y > 0.5) {
                if (uParkSeatFlags.z > 0.5) {
-                 evalChairShadow(p, vec2(-0.720, -0.148), 0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
-                 evalChairShadow(p, vec2(0.720, -0.148), -0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(-0.768, -0.168), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(0.768, -0.168), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
                } else {
-                 evalChairShadow(p, vec2(-0.765, -0.160), 0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
-                 evalChairShadow(p, vec2(0.765, -0.160), -0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(-0.780, -0.168), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalChairShadow(p, vec2(0.780, -0.168), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
                }
              }
              // Soft global wall-floor horizon AO skirt softening the seam where backdrop walls meet the 3D floor (+0 draw calls!)
@@ -1507,9 +1616,9 @@ export class WorldTableStageController {
                diffuseColor.rgb += vec3(0.095, 0.086, 0.052) * doorGlow * plankGrainMod * (0.68 + 0.32 * doorMullion) * gParkFloorShadowVis;
              } else if (isPullmanF) {
                float sway = sin(uFloorTime * 1.9) * 0.04;
-               float lampPool = 1.0 - smoothstep(0.20, 1.55, length(p - vec2(0.32 + sway, -0.18)));
+               float lampPool = 1.0 - smoothstep(0.18, 1.48, length(p - vec2(0.264 + sway, -0.296)));
                float moonGraze = (1.0 - smoothstep(0.05, 1.15, max(0.0, distFromWall))) * (0.65 + 0.35 * smoothstep(-0.2, 0.9, p.x));
-               diffuseColor.rgb += vec3(0.052, 0.032, 0.011) * lampPool * gParkFloorShadowVis;
+               diffuseColor.rgb += vec3(0.058, 0.036, 0.012) * lampPool * gParkFloorShadowVis;
                diffuseColor.rgb += vec3(0.012, 0.024, 0.048) * moonGraze * gParkFloorShadowVis;
              } else if (isVelvetF) {
                float salonPool = 1.0 - smoothstep(0.25, 1.85, length(p));
@@ -1537,22 +1646,22 @@ export class WorldTableStageController {
              // Satin hand-rubbed smoked antique English walnut-oak conservatory floorboards (zero loud orange glare!)
              roughnessFactor = mix(0.84, 0.58, gParkFloorShadowVis);
            } else if (abs(uFloorWorldMode - 5.0) < 0.4) {
-             // Woven Wagons-Lits Axminster railway runner carpet: rich dead-matte wool pile!
-             roughnessFactor = 0.92;
+             // Woven Wagons-Lits Axminster railway carpet: preserve real pullman_carpet_roughness.webp wool-pile variation (0.84-0.95)!
+             roughnessFactor = clamp(roughnessFactor, 0.84, 0.95);
            } else if (abs(uFloorWorldMode - 6.0) < 0.4) {
              // Gleaming 1920s polished dark-walnut herringbone parquet catching soft penthouse sconce reflections
              roughnessFactor = mix(0.72, 0.32, gParkFloorShadowVis);
            }`,
         );
     };
-    floorMat.customProgramCacheKey = () => 'park-floor-shadows-dapple-v5';
+    floorMat.customProgramCacheKey = () => 'park-floor-shadows-dapple-v6';
     this.floorMesh = new THREE.Mesh(this.indoorFloorGeom, floorMat);
     this.floorMesh.position.set(0, FLOOR_Y, 0);
     this.floorMesh.receiveShadow = true;
     this.root.add(this.floorMesh);
 
-    // 1C. Rectangular Woven Heirloom Parlor / Farmhouse Rug (only visible in indoor wood-plank venues!)
-    const rugGeom = new THREE.PlaneGeometry(2.38, 1.74);
+    // 1C. Rectangular Woven Heirloom Parlor / Farmhouse Rug (extended 3.20x2.60m coverage so zero floor corner pokes in Overhead Showdown!)
+    const rugGeom = new THREE.PlaneGeometry(3.20, 2.60);
     rugGeom.rotateX(-Math.PI * 0.5);
     const rugMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
@@ -1681,11 +1790,11 @@ export class WorldTableStageController {
              }
              if (uRugSeatFlags.y > 0.5) {
                if (uRugSeatFlags.z > 0.5) {
-                 evalRugChairShadow(p, vec2(-0.720, -0.148), 0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
-                 evalRugChairShadow(p, vec2(0.720, -0.148), -0.94, vec2(0.84, 0.84), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(-0.768, -0.168), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(0.768, -0.168), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
                } else {
-                 evalRugChairShadow(p, vec2(-0.765, -0.160), 0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
-                 evalRugChairShadow(p, vec2(0.765, -0.160), -0.90, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(-0.780, -0.168), 0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
+                 evalRugChairShadow(p, vec2(0.780, -0.168), -0.44, vec2(1.0, 1.0), shadDir, castS, contactAo);
                }
              }
              if (is6MaxR > 0.5) {
@@ -1730,9 +1839,9 @@ export class WorldTableStageController {
            }`,
         );
     };
-    rugMat.customProgramCacheKey = () => 'indoor-rug-living-shadows-v3';
+    rugMat.customProgramCacheKey = () => 'indoor-rug-living-shadows-v4';
     this.rugMesh = new THREE.Mesh(rugGeom, rugMat);
-    this.rugMesh.position.set(0, FLOOR_Y + 0.0022, -0.08);
+    this.rugMesh.position.set(0, FLOOR_Y + 0.0022, 0.0);
     this.rugMesh.receiveShadow = true;
     this.rugMesh.visible = false;
     this.root.add(this.rugMesh);
@@ -1964,21 +2073,26 @@ export class WorldTableStageController {
                diffuseColor.rgb += vec3(0.42, 0.40, 0.30) * doorKiss;
              }
            } else if (abs(uArchWorldMode - 5.0) < 0.4) {
-             // RAINY ORIENT EXPRESS PULLMAN: Oiled Art-Deco burl-mahogany carriage dado sill + brushed-brass runner bead
+             // RAINY ORIENT EXPRESS PULLMAN: Hand-rubbed Art-Deco burl-mahogany carriage wainscoting dado + subtle vertical panel recess + dual lamp/moonlight grazing!
              vec3 wp = vArchWorldPos;
-             float isBrassBead = smoothstep(-0.686, -0.680, wp.y);
-             float floorAo = mix(0.52, 1.0, smoothstep(-0.742, -0.702, wp.y));
-             float moonKiss = (1.0 - smoothstep(0.1, 1.2, abs(wp.x - 0.35))) * 0.016;
-             diffuseColor.rgb *= floorAo;
-             diffuseColor.rgb += vec3(0.008, 0.018, 0.036) * moonKiss * (1.0 + isBrassBead);
+             vec3 wn = normalize(vArchWorldNormal);
+             float floorAo = mix(0.70, 1.0, smoothstep(-0.742, -0.680, wp.y));
+             float underSillAo = 1.0 - 0.18 * smoothstep(-0.650, -0.624, wp.y) * (1.0 - smoothstep(0.35, 0.85, wn.y));
+             float panelGroove = 1.0 - 0.16 * (1.0 - smoothstep(0.015, 0.042, abs(fract(wp.x * 1.08 + 0.5) - 0.5)));
+             float sillCatch = smoothstep(0.45, 0.92, wn.y) * smoothstep(-0.630, -0.598, wp.y);
+             float moonKiss = (1.0 - smoothstep(0.2, 2.2, abs(wp.x - 0.35))) * (0.35 + 0.65 * sillCatch);
+             float lampKiss = (1.0 - smoothstep(0.2, 2.4, abs(wp.x - 0.55))) * (0.40 + 0.60 * sillCatch);
+             diffuseColor.rgb *= floorAo * underSillAo * panelGroove;
+             diffuseColor.rgb += vec3(0.014, 0.028, 0.052) * moonKiss * 0.45;
+             diffuseColor.rgb += vec3(0.036, 0.022, 0.008) * lampKiss * 0.50;
            } else if (abs(uArchWorldMode - 6.0) < 0.4) {
-             // MIDNIGHT JAZZ & VELVET PARLOR: Deep dark walnut penthouse baseboard + gilded-brass trim bead
+             // MIDNIGHT JAZZ & VELVET PARLOR: Deep espresso-walnut penthouse baseboard (~28% richer/darker so crystal tumbler & amber candle silhouette cleanly!)
              vec3 wp = vArchWorldPos;
              float isGiltBead = smoothstep(-0.678, -0.672, wp.y);
-             float floorAo = mix(0.52, 1.0, smoothstep(-0.742, -0.698, wp.y));
+             float floorAo = mix(0.46, 0.72, smoothstep(-0.742, -0.692, wp.y));
              float sconceWarm = max(1.0 - smoothstep(0.15, 0.95, abs(wp.x + 1.65)), 1.0 - smoothstep(0.15, 0.95, abs(wp.x - 1.65)));
              diffuseColor.rgb *= floorAo;
-             diffuseColor.rgb += vec3(0.042, 0.028, 0.010) * sconceWarm * (0.65 + 0.35 * isGiltBead);
+             diffuseColor.rgb += vec3(0.024, 0.016, 0.006) * sconceWarm * (0.55 + 0.45 * isGiltBead);
            }`,
         )
         .replace(
@@ -2000,8 +2114,8 @@ export class WorldTableStageController {
            } else if (abs(uArchWorldMode - 4.0) < 0.4) {
              roughnessFactor = 0.72;
            } else if (abs(uArchWorldMode - 5.0) < 0.4) {
-             float isBrassR = smoothstep(-0.686, -0.680, vArchWorldPos.y);
-             roughnessFactor = mix(0.56, 0.32, isBrassR);
+             // Hand-rubbed French-polished mahogany carriage wainscoting dado (brass skirting & bead use dedicated archMetalMat!)
+             roughnessFactor = clamp(roughnessFactor, 0.40, 0.58);
            } else if (abs(uArchWorldMode - 6.0) < 0.4) {
              float isGiltR = smoothstep(-0.678, -0.672, vArchWorldPos.y);
              roughnessFactor = mix(0.54, 0.30, isGiltR);
@@ -2020,8 +2134,7 @@ export class WorldTableStageController {
              float isBronzeSaddleM = isDoorM * smoothstep(-0.718, -0.715, vArchWorldPos.y);
              metalnessFactor = mix(0.02, 0.68, isBronzeSaddleM);
            } else if (abs(uArchWorldMode - 5.0) < 0.4) {
-             float isBrassM = smoothstep(-0.686, -0.680, vArchWorldPos.y);
-             metalnessFactor = mix(0.03, 0.74, isBrassM);
+             metalnessFactor = 0.03;
            } else if (abs(uArchWorldMode - 6.0) < 0.4) {
              float isGiltM = smoothstep(-0.678, -0.672, vArchWorldPos.y);
              metalnessFactor = mix(0.03, 0.78, isGiltM);
@@ -2078,12 +2191,14 @@ export class WorldTableStageController {
            }`,
         );
     };
-    this.archPrimaryMat.customProgramCacheKey = () => 'arch-park-living-v7';
+    this.archPrimaryMat.customProgramCacheKey = () => 'arch-park-living-v8';
     this.archMetalMat = new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
       vertexColors: true,
       roughness: 0.26,
       metalness: 0.88,
+      envMapIntensity: 0.85,
+      fog: false,
     });
     this.archMetalMat.onBeforeCompile = (shader) => {
       shader.uniforms.uArchMetalTime = this.archTimeUniform;
@@ -2335,22 +2450,23 @@ export class WorldTableStageController {
 
     if (worldId === 'park_bench') {
       // Strictly 1 compacted mesh (archPrimaryMat only -> 1 draw call, <= 4,800 tris) for lakeside terrace, wings, bridge, pier, far bank, trunks & moored rowboat!
-      // 1. Proscenium sandstone terrace coping curb + lakeside retaining wall plunging cleanly below lake level (y = -0.94m < -0.88m)
+      // 1. Solid sculpted European limestone terrace parapet wall + beveled coping sealing patio -> pond horizon cleanly
+      //    (raises parapet to FLOOR_Y + 0.34..0.395m so ZERO flat 2D grassy bank/dock slices through open iron bars behind West/East rivals!)
       const retainingWall = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.052, -0.052, FLOOR_Y - 0.22, FLOOR_Y), '#534C3E', 0.58),
+        tintGeometry(createProsceniumMoldingGeometry(0.056, -0.056, FLOOR_Y - 0.22, FLOOR_Y), '#534C3E', 0.58),
         this.archPrimaryMat,
       );
       const plinth = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.055, -0.05, FLOOR_Y, FLOOR_Y + 0.105), '#685F4F', 0.68),
+        tintGeometry(createProsceniumMoldingGeometry(0.062, -0.055, FLOOR_Y, FLOOR_Y + 0.340), '#6A6150', 0.68),
         this.archPrimaryMat,
       );
       const coping = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.070, -0.055, FLOOR_Y + 0.105, FLOOR_Y + 0.148), '#857964', 0.84),
+        tintGeometry(createProsceniumMoldingGeometry(0.082, -0.065, FLOOR_Y + 0.340, FLOOR_Y + 0.396), '#887B66', 0.85),
         this.archPrimaryMat,
       );
       this.roomArchGroup.add(retainingWall, plinth, coping);
 
-      // Extended flanking sandstone terrace retaining curb & sub-apron (flush BELOW parkFloorGeom so continuous flagstones cover 100% of orbital views!)
+      // Extended flanking solid limestone parapet & sub-apron matching center parapet height (0% 2D grass/dock slice on 844x390 & orbits!)
       const edgePt = sampleProsceniumWall(WALL_HALF_SPAN_X);
       for (const side of [-1, 1] as const) {
         const flankW = 6.4;
@@ -2362,20 +2478,20 @@ export class WorldTableStageController {
         apron.position.set(flankCx, FLOOR_Y - 0.132, edgePt.z + 2.48);
 
         const flankWall = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(flankW, 0.34, 0.14), '#6A6151', 0.66),
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.56, 0.15), '#6A6150', 0.66),
           this.archPrimaryMat,
         );
-        flankWall.position.set(flankCx, FLOOR_Y - 0.06, edgePt.z - 0.01);
+        flankWall.position.set(flankCx, FLOOR_Y + 0.06, edgePt.z - 0.01);
 
         const flankCoping = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(flankW, 0.044, 0.17), '#857964', 0.84),
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.056, 0.185), '#887B66', 0.85),
           this.archPrimaryMat,
         );
-        flankCoping.position.set(flankCx, FLOOR_Y + 0.126, edgePt.z - 0.01);
+        flankCoping.position.set(flankCx, FLOOR_Y + 0.368, edgePt.z - 0.01);
         this.roomArchGroup.add(apron, flankWall, flankCoping);
       }
 
-      // Sandstone piers & outer wrought-iron wing guard rails extended cleanly out to +-5.60m (0 extra draws, zero orbital rail cutoff!)
+      // Sandstone piers & decorative wrought-iron crest rails perched cleanly ON TOP of the solid stone parapet!
       for (const px of [-5.60, -4.52, -3.45, -2.48, -1.78, 1.78, 2.48, 3.45, 4.52, 5.60]) {
         const clampedX = Math.max(-WALL_HALF_SPAN_X, Math.min(WALL_HALF_SPAN_X, px));
         const wpt = sampleProsceniumWall(clampedX);
@@ -2384,16 +2500,16 @@ export class WorldTableStageController {
         const pierYaw = Math.abs(px) > WALL_HALF_SPAN_X ? 0 : Math.atan2(wpt.nx, wpt.nz);
 
         const pier = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(0.16, 0.26, 0.15), '#756A58', 0.72),
+          tintGeometry(new THREE.BoxGeometry(0.18, 0.46, 0.17), '#756A58', 0.72),
           this.archPrimaryMat,
         );
-        pier.position.set(pierX, FLOOR_Y + 0.13, pierZ);
+        pier.position.set(pierX, FLOOR_Y + 0.23, pierZ);
         pier.rotation.y = pierYaw;
         const cap = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(0.19, 0.034, 0.18), '#8D806B', 0.86),
+          tintGeometry(new THREE.BoxGeometry(0.215, 0.038, 0.205), '#8D806B', 0.86),
           this.archPrimaryMat,
         );
-        cap.position.set(pierX, FLOOR_Y + 0.275, pierZ);
+        cap.position.set(pierX, FLOOR_Y + 0.478, pierZ);
         cap.rotation.y = pierYaw;
         this.roomArchGroup.add(pier, cap);
       }
@@ -2402,10 +2518,10 @@ export class WorldTableStageController {
         [-2.48, -1.78],
         [1.78, 2.48],
       ] as const) {
-        for (const ry of [FLOOR_Y + 0.19, FLOOR_Y + 0.25]) {
+        for (const ry of [FLOOR_Y + 0.415, FLOOR_Y + 0.465]) {
           this.roomArchGroup.add(
             new THREE.Mesh(
-              tintGeometry(createProsceniumMoldingGeometry(0.024, 0.004, ry, ry + 0.018, x0, x1, 6), '#222726', 0.82),
+              tintGeometry(createProsceniumMoldingGeometry(0.022, 0.004, ry, ry + 0.016, x0, x1, 6), '#222726', 0.82),
               this.archPrimaryMat,
             ),
           );
@@ -2413,10 +2529,10 @@ export class WorldTableStageController {
         for (let bx = x0 + 0.175; bx < x1 - 0.08; bx += 0.175) {
           const wpt = sampleProsceniumWall(bx);
           const bal = new THREE.Mesh(
-            tintGeometry(new THREE.BoxGeometry(0.018, 0.11, 0.018), '#222726', 0.80),
+            tintGeometry(new THREE.BoxGeometry(0.016, 0.085, 0.016), '#222726', 0.80),
             this.archPrimaryMat,
           );
-          bal.position.set(wpt.x + wpt.nx * 0.014, FLOOR_Y + 0.195, wpt.z + wpt.nz * 0.014);
+          bal.position.set(wpt.x + wpt.nx * 0.014, FLOOR_Y + 0.432, wpt.z + wpt.nz * 0.014);
           this.roomArchGroup.add(bal);
         }
       }
@@ -2430,9 +2546,9 @@ export class WorldTableStageController {
       ] as const) {
         const spanW = rx1 - rx0;
         const rcx = (rx0 + rx1) * 0.5;
-        for (const ry of [FLOOR_Y + 0.198, FLOOR_Y + 0.258]) {
+        for (const ry of [FLOOR_Y + 0.418, FLOOR_Y + 0.468]) {
           const rail = new THREE.Mesh(
-            tintGeometry(new THREE.BoxGeometry(spanW, 0.018, 0.022), '#222726', 0.82),
+            tintGeometry(new THREE.BoxGeometry(spanW, 0.016, 0.020), '#222726', 0.82),
             this.archPrimaryMat,
           );
           rail.position.set(rcx, ry, edgePt.z);
@@ -2440,111 +2556,164 @@ export class WorldTableStageController {
         }
         for (let bx = rx0 + 0.26; bx < rx1 - 0.14; bx += 0.26) {
           const bal = new THREE.Mesh(
-            tintGeometry(new THREE.BoxGeometry(0.018, 0.11, 0.018), '#222726', 0.80),
+            tintGeometry(new THREE.BoxGeometry(0.016, 0.085, 0.016), '#222726', 0.80),
             this.archPrimaryMat,
           );
-          bal.position.set(bx, FLOOR_Y + 0.198, edgePt.z);
+          bal.position.set(bx, FLOOR_Y + 0.434, edgePt.z);
           this.roomArchGroup.add(bal);
         }
       }
       // Background stone arch bridge, willow grove, antique boathouse, bobbing cedar rowboat,
       // floating water lilies & swimming mallard duck now render in Ultra-HD inside ParkBenchLivingWorld!
     } else if (worldId === 'aquarium_slate') {
-      // Straight continuous low honed Atlantic basalt & patinated verdigris-bronze gallery tank curb across +-6.8m (1 compacted draw call, ZERO forward S-bend collision on 844x390 & orbits!)
-      const spanW = 13.6;
+      // Curved low honed Atlantic basalt & patinated verdigris-bronze gallery tank curb hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
       const basaltCurb = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.094, 0.112), '#15242D', 0.66),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.092, 0.014, FLOOR_Y, FLOOR_Y + 0.094, -6.8, 6.8, 48),
+          '#15242D',
+          0.66,
+        ),
         this.archPrimaryMat,
       );
-      basaltCurb.position.set(0, FLOOR_Y + 0.047, WALL_BACK_Z);
       const verdigrisCoping = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.032, 0.124), '#335A53', 0.82),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.104, 0.012, FLOOR_Y + 0.094, FLOOR_Y + 0.126, -6.8, 6.8, 48),
+          '#335A53',
+          0.82,
+        ),
         this.archPrimaryMat,
       );
-      verdigrisCoping.position.set(0, FLOOR_Y + 0.110, WALL_BACK_Z + 0.002);
       const bronzeFillet = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.011, 0.026), '#6F5B38', 0.88),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.108, 0.084, FLOOR_Y + 0.124, FLOOR_Y + 0.135, -6.8, 6.8, 48),
+          '#6F5B38',
+          0.88,
+        ),
         this.archPrimaryMat,
       );
-      bronzeFillet.position.set(0, FLOOR_Y + 0.127, WALL_BACK_Z + 0.052);
       this.roomArchGroup.add(basaltCurb, verdigrisCoping, bronzeFillet);
     } else if (worldId === 'kitchen_morning') {
-      // Straight continuous recessed shadowed farmhouse cabinet toe-kick & oiled-walnut floor shoe across +-6.8m (1 draw call, 5.4cm flush profile, ZERO forward S-bend or white pipe collision!)
-      const spanW = 13.6;
+      // Curved recessed shadowed farmhouse cabinet toe-kick & oiled-walnut floor shoe hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
       const shoeMolding = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.016, 0.056), '#4B3320', 0.68),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.072, 0.012, FLOOR_Y, FLOOR_Y + 0.018, -6.8, 6.8, 48),
+          '#4B3320',
+          0.68,
+        ),
         this.archPrimaryMat,
       );
-      shoeMolding.position.set(0, FLOOR_Y + 0.008, WALL_BACK_Z - 0.004);
       const toeKickPlinth = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.030, 0.048), '#72604B', 0.80),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.064, 0.010, FLOOR_Y + 0.018, FLOOR_Y + 0.052, -6.8, 6.8, 48),
+          '#72604B',
+          0.80,
+        ),
         this.archPrimaryMat,
       );
-      toeKickPlinth.position.set(0, FLOOR_Y + 0.031, WALL_BACK_Z - 0.008);
       const shadowBead = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.008, 0.054), '#806E58', 0.84),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.070, 0.010, FLOOR_Y + 0.050, FLOOR_Y + 0.060, -6.8, 6.8, 48),
+          '#806E58',
+          0.84,
+        ),
         this.archPrimaryMat,
       );
-      shadowBead.position.set(0, FLOOR_Y + 0.050, WALL_BACK_Z - 0.006);
       this.roomArchGroup.add(shoeMolding, toeKickPlinth, shadowBead);
     } else if (worldId === 'conservatory_hearth') {
-      // Conservatory Hearth: Flush architectural wall-to-floor grounding with ZERO horizontal gap:
-      //  1) Left Fireplace (x = -6.8..-0.48): Weathered carved French limestone hearthstone extending FLUSH into limestone column!
+      // Conservatory Hearth: Curved wall-to-floor grounding hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
       const hearthPlinth = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(6.32, 0.030, 0.22), '#6B6256', 0.52),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.18, 0.010, FLOOR_Y, FLOOR_Y + 0.032, -6.8, -0.48, 28),
+          '#6B6256',
+          0.54,
+        ),
         this.archPrimaryMat,
       );
-      hearthPlinth.position.set(-3.64, FLOOR_Y + 0.015, WALL_BACK_Z + 0.07);
-      const fireboxApron = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(1.52, 0.020, 0.26), '#61584D', 0.50),
-        this.archPrimaryMat,
-      );
-      fireboxApron.position.set(-1.26, FLOOR_Y + 0.010, WALL_BACK_Z + 0.11);
-      //  2) Center Bookcase (x = -0.48..+0.48): Ultra-slim recessed dark shadow shoe strictly flush against back wall (ZERO protruding bar!)
       const bookcaseShadowShoe = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(0.98, 0.018, 0.028), '#1A100A', 0.48),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.054, 0.010, FLOOR_Y, FLOOR_Y + 0.022, -0.50, 0.50, 12),
+          '#1A100A',
+          0.48,
+        ),
         this.archPrimaryMat,
       );
-      bookcaseShadowShoe.position.set(0, FLOOR_Y + 0.009, WALL_BACK_Z - 0.014);
-      //  3) Right French Garden Doors (x = +0.48..+6.8): Low-profile dark weathered-bronze & oak threshold extending FLUSH into black French-door jamb!
       const doorSill = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(6.32, 0.026, 0.105), '#251D17', 0.54),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.11, 0.010, FLOOR_Y, FLOOR_Y + 0.028, 0.48, 6.8, 28),
+          '#251D17',
+          0.54,
+        ),
         this.archPrimaryMat,
       );
-      doorSill.position.set(3.64, FLOOR_Y + 0.013, WALL_BACK_Z + 0.020);
       const doorBrassTrack = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(6.32, 0.006, 0.050), '#6F5834', 0.82),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.095, 0.065, FLOOR_Y + 0.026, FLOOR_Y + 0.034, 0.48, 6.8, 28),
+          '#6F5834',
+          0.82,
+        ),
         this.archPrimaryMat,
       );
-      doorBrassTrack.position.set(3.64, FLOOR_Y + 0.028, WALL_BACK_Z + 0.015);
-      this.roomArchGroup.add(hearthPlinth, fireboxApron, bookcaseShadowShoe, doorSill, doorBrassTrack);
+      this.roomArchGroup.add(hearthPlinth, bookcaseShadowShoe, doorSill, doorBrassTrack);
     } else if (worldId === 'pullman_express') {
-      // Straight continuous 1920s Art-Deco burl-mahogany carriage dado sill & brushed-brass runner strip across +-6.8m (1 compacted draw call!)
-      const spanW = 13.6;
-      const dadoBase = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.054, 0.066), '#381E12', 0.68),
+      // Curved 1920s Art-Deco burl-mahogany carriage wainscoting dado wall + beveled window-sill cap + raised panel stiles (archPrimaryMat)
+      // paired with genuine metallic brushed-brass skirting kickplate & dado inlay bead (archMetalMat) following IndoorLivingWorld's cyclorama arc!
+      // Compacts cleanly to 2 draw calls total, sealing 100% of the floor-to-horizon junction across all camera pitches & +-0.52 rad orbits.
+      this.archPrimaryMat.envMapIntensity = 0.56;
+      this.archMetalMat.envMapIntensity = 0.85;
+      const wainscotWall = new THREE.Mesh(
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.088, 0.020, FLOOR_Y, FLOOR_Y + 0.122, -6.8, 6.8, 48),
+          '#7D4425',
+          0.88,
+        ),
         this.archPrimaryMat,
       );
-      dadoBase.position.set(0, FLOOR_Y + 0.027, WALL_BACK_Z - 0.004);
-      const brassBead = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.010, 0.072), '#AE843A', 0.88),
+      const sillCap = new THREE.Mesh(
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.118, 0.018, FLOOR_Y + 0.120, FLOOR_Y + 0.146, -6.8, 6.8, 48),
+          '#8E522E',
+          0.92,
+        ),
         this.archPrimaryMat,
       );
-      brassBead.position.set(0, FLOOR_Y + 0.059, WALL_BACK_Z - 0.002);
-      this.roomArchGroup.add(dadoBase, brassBead);
+      this.roomArchGroup.add(wainscotWall, sillCap);
+      // (Omitted flat BoxGeometry stiles — their flat face normals rendered as pitch-black rectangular cutouts along the curved mahogany dado!)
+      // Genuine metallic brushed-brass floor skirting kickplate molding + upper dado inlay fillet bead
+      const brassSkirting = new THREE.Mesh(
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.104, 0.080, FLOOR_Y, FLOOR_Y + 0.024, -6.8, 6.8, 48),
+          '#C29642',
+          0.74,
+        ),
+        this.archMetalMat,
+      );
+      const brassDadoBead = new THREE.Mesh(
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.106, 0.082, FLOOR_Y + 0.108, FLOOR_Y + 0.120, -6.8, 6.8, 48),
+          '#CCA04A',
+          0.84,
+        ),
+        this.archMetalMat,
+      );
+      this.roomArchGroup.add(brassSkirting, brassDadoBead);
     } else {
-      // Straight continuous 1920s Art-Deco dark-walnut penthouse baseboard & gilded-brass trim strip across +-6.8m (1 compacted draw call!)
-      const spanW = 13.6;
+      // Curved 1920s Art-Deco dark-walnut penthouse baseboard & gilded-brass trim strip hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
       const baseboard = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.062, 0.068), '#2B1710', 0.68),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.084, 0.012, FLOOR_Y, FLOOR_Y + 0.068, -6.8, 6.8, 48),
+          '#2B1710',
+          0.68,
+        ),
         this.archPrimaryMat,
       );
-      baseboard.position.set(0, FLOOR_Y + 0.031, WALL_BACK_Z - 0.004);
       const giltStrip = new THREE.Mesh(
-        tintGeometry(new THREE.BoxGeometry(spanW, 0.011, 0.074), '#B88D3E', 0.88),
+        tintGeometry(
+          createCycloramaCurvedMoldingGeometry(0.090, 0.064, FLOOR_Y + 0.066, FLOOR_Y + 0.078, -6.8, 6.8, 48),
+          '#B88D3E',
+          0.88,
+        ),
         this.archPrimaryMat,
       );
-      giltStrip.position.set(0, FLOOR_Y + 0.0675, WALL_BACK_Z - 0.002);
       this.roomArchGroup.add(baseboard, giltStrip);
     }
 
@@ -2578,9 +2747,11 @@ export class WorldTableStageController {
 
     const targetFloorGeom = isPark
       ? this.parkFloorGeom
-      : isLivingFloor
-        ? this.livingIndoorFloorGeom
-        : this.indoorFloorGeom;
+      : worldId === 'pullman_express'
+        ? this.pullmanFloorGeom
+        : isLivingFloor
+          ? this.livingIndoorFloorGeom
+          : this.indoorFloorGeom;
     if (this.floorMesh.geometry !== targetFloorGeom) {
       this.floorMesh.geometry = targetFloorGeom;
     }
@@ -2724,6 +2895,27 @@ export class WorldTableStageController {
     const cleanCount = Math.max(0, Math.min(5, Math.round(rivalCount)));
     this.activeSeatCountOverride = cleanCount;
     this.syncSeatBackVisibility(cleanCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  public setOverheadChairHide(hide: boolean): void {
+    const next = Boolean(hide);
+    if (this.overheadChairHide === next) return;
+    this.overheadChairHide = next;
+    this.syncSeatBackVisibility(this.lastRivalCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  public setOccupiedSeats(
+    flags: {
+      north: boolean;
+      west: boolean;
+      east: boolean;
+      westNear: boolean;
+      westFar: boolean;
+      eastNear: boolean;
+      eastFar: boolean;
+    } | null,
+  ): void {
+    this.occupiedSeats = flags ? { ...flags } : null;
   }
 
   public getTableLayoutMode(): TableLayoutMode {
@@ -2904,7 +3096,7 @@ export class WorldTableStageController {
       return;
     }
 
-    this.texLoader.load(backdropUrl, applyLoadedBackdrop, undefined, handleBackdropMissing);
+    this.texLoader.load(withAssetVersion(backdropUrl), applyLoadedBackdrop, undefined, handleBackdropMissing);
   }
 
   public setTableVisible(visible: boolean): void {
@@ -2925,6 +3117,11 @@ export class WorldTableStageController {
   public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {
     this.parkLivingWorld.setAtmosphereMood(mood);
     this.indoorLivingWorld.setAtmosphereMood(mood);
+  }
+
+  public setBackgroundLensBlur(amount01: number): void {
+    this.parkLivingWorld.setLensBlur(amount01);
+    this.indoorLivingWorld.setLensBlur(amount01);
   }
 
   public getControlRaycastProxies(): THREE.Object3D[] {
@@ -2953,7 +3150,7 @@ export class WorldTableStageController {
     }
 
     try {
-      const gltf = await this.loader.loadAsync(glbUrl);
+      const gltf = await this.loader.loadAsync(withAssetVersion(glbUrl));
       return gltf.scene;
     } catch {
       return null;
@@ -3058,20 +3255,20 @@ export class WorldTableStageController {
       this.tableSteamModeUniform.value = 1;
       this.desiredTableSteamVisible = true;
       this.tableSteamMesh.visible = this.tableDecorativePropsVisible;
-      // Aligned directly over the relocated corner porcelain teacup / mug on each shrunk venue table!
+      // Aligned directly over Portrait-safe corner porcelain teacup / coffee mug on each venue table!
       if (canonical === 'conservatory_hearth') {
-        this.tableSteamMesh.position.set(0.30, 0.14, -0.26);
+        this.tableSteamMesh.position.set(-0.278, 0.115, -0.264);
       } else if (canonical === 'kitchen_morning') {
-        this.tableSteamMesh.position.set(0.365, 0.145, -0.285);
+        this.tableSteamMesh.position.set(0.258, 0.125, -0.286);
       } else {
-        this.tableSteamMesh.position.set(-0.37, 0.14, -0.26);
+        this.tableSteamMesh.position.set(-0.264, 0.132, -0.296);
       }
       this.setBackdropOverride(spec.backdropUrl);
     } else if (canonical === 'velvet_club') {
       this.tableSteamModeUniform.value = 2;
       this.desiredTableSteamVisible = true;
       this.tableSteamMesh.visible = this.tableDecorativePropsVisible;
-      this.tableSteamMesh.position.set(-0.35, 0.11, -0.25);
+      this.tableSteamMesh.position.set(0.266, 0.118, -0.260);
       this.setBackdropOverride(spec.backdropUrl);
     } else {
       this.tableSteamModeUniform.value = 0;
@@ -3121,6 +3318,7 @@ export class WorldTableStageController {
     this.pebbleProxy = null;
     this.seatBackBaseX.clear();
     this.seatBackBaseY.clear();
+    this.seatBackBaseZ.clear();
     this.controlProxies.clear();
 
     this.pbrLibrary.decorateGltfMaterials(model, this.pbrLibrary.getPlayfieldKindForWorld(canonical));
@@ -3136,31 +3334,100 @@ export class WorldTableStageController {
         const combinedName = `${parentName}_${obj.name}`;
         const mat = mesh.material as THREE.MeshStandardMaterial;
         const matName = mat?.name ?? '';
-        // Cast directional shadows selectively from opaque structural table & chair timber/playfield/leather primitives
-        // On all 6 living worlds, per-pixel analytic directional floor, rug & tabletop shaders cast razor-sharp shadows
-        // for table/legs/chairs/props, so skip redundant shadow-map passes to keep draws strictly <= 19!
-        const isLivingWorldShadowTrim =
-          canonical === 'kitchen_morning' ||
-          canonical === 'aquarium_slate' ||
-          canonical === 'conservatory_hearth' ||
-          canonical === 'pullman_express' ||
-          canonical === 'velvet_club' ||
-          (canonical === 'park_bench' &&
-            (/(SeatBack|Chair|Thermos|Mug|Cup|Bell|Watch|Prop|Wing|Leaf)/i.test(combinedName) ||
-              matName !== 'MasterWoodPBR'));
+        // Velvet Club mid-hand polish: tuck/hide the lower brass pedestal foot-ring (y < -0.44m) so no bright gold leg ring peeks between player cards at y=775px!
+        if (
+          canonical === 'velvet_club' &&
+          matName === 'MasterMetallicPBR' &&
+          /VelvetClubStaticTable/i.test(combinedName) &&
+          mesh.geometry.index &&
+          mesh.geometry.attributes.position
+        ) {
+          const posAttr = mesh.geometry.attributes.position as THREE.BufferAttribute;
+          const idxAttr = mesh.geometry.index;
+          const keepIdx: number[] = [];
+          for (let ti = 0; ti + 2 < idxAttr.count; ti += 3) {
+            const a = idxAttr.getX(ti);
+            const b = idxAttr.getX(ti + 1);
+            const c = idxAttr.getX(ti + 2);
+            const avgY = (posAttr.getY(a) + posAttr.getY(b) + posAttr.getY(c)) / 3;
+            if (avgY < -0.44) continue;
+            keepIdx.push(a, b, c);
+          }
+          if (keepIdx.length > 0 && keepIdx.length < idxAttr.count) {
+            mesh.geometry.setIndex(keepIdx);
+          }
+        }
+        // Cast real directional shadows from primary tabletop structural timber/rim & metallic props across ALL 6 venues
+        // (keeping chair/off-table shadow trim strictly within the <= 19 mobile draw-call budget!)
+        const isChairMesh = /(SeatBack|Chair)/i.test(combinedName);
+        const isPrimaryTableCaster =
+          canonical === 'park_bench' &&
+          /StaticTable/i.test(combinedName) &&
+          (matName === 'MasterWoodPBR' || matName === 'MasterMetallicPBR') &&
+          maxY > 0.045;
         const isOpaqueStructuralMat =
           matName === 'MasterWoodPBR' ||
           matName === 'MasterPlayfieldPBR' ||
           matName === 'MasterStonePBR' ||
-          matName === 'MasterFabricLeatherPBR';
+          matName === 'MasterFabricLeatherPBR' ||
+          matName === 'MasterMetallicPBR' ||
+          (canonical === 'pullman_express' && matName === 'PullmanLampSilk');
+        const isPullmanShadowCaster =
+          canonical === 'pullman_express' &&
+          !isChairMesh &&
+          (/PullmanStaticTable|TableLeaf/i.test(combinedName)) &&
+          (minY < -0.10 || maxY > 0.012);
         mesh.castShadow =
           isOpaqueStructuralMat &&
-          !isLivingWorldShadowTrim &&
-          (minY < -0.20 || maxY > 0.032) &&
+          (isPullmanShadowCaster || (!isChairMesh && isPrimaryTableCaster)) &&
           !/(Page|Face|Label|Plate|Diegetic|Top)/i.test(combinedName);
         mesh.receiveShadow = matName !== 'MasterGlassPBR';
         if (mat) {
           if (mesh.geometry.attributes.color) {
+            // BUG-005: Unify Pullman Express lounge chairs into cohesive dark burled mahogany (eliminates cyan/turquoise
+            // backrest gap & pale tan headrest blocks cleanly regardless of Uint16/Uint8/Float32 normalized vertex color encoding!)
+            if (canonical === 'pullman_express' && isChairMesh) {
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const tmpC = new THREE.Color();
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              // Three.js BufferAttribute.setXYZ() auto-normalizes [0..1] when cAttr.normalized === true!
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                tmpC.fromBufferAttribute(cAttr, vi);
+                // Smooth warm-mahogany height shading (darker lower cushion/legs, rich satin walnut upper backrest)
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                const hShade = THREE.MathUtils.clamp(0.62 + (vy + 0.74) * 0.32, 0.52, 0.94);
+                const isCyanGap = tmpC.b > tmpC.r + 0.05 && tmpC.g > 0.15;
+                if (isCyanGap) {
+                  // Deep espresso-oxblood leather backrest cushion inset (linear RGB; replaces flat turquoise panel!)
+                  cAttr.setXYZ(vi, 0.078 * hShade * writeScale, 0.022 * hShade * writeScale, 0.015 * hShade * writeScale);
+                } else {
+                  // Cohesive hand-rubbed dark Pullman walnut mahogany (linear RGB; zero pale tan headrest blocks!)
+                  cAttr.setXYZ(vi, 0.148 * hShade * writeScale, 0.056 * hShade * writeScale, 0.024 * hShade * writeScale);
+                }
+              }
+              cAttr.needsUpdate = true;
+            } else if (canonical === 'kitchen_morning' && isChairMesh) {
+              // Unify Kitchen Morning farmhouse chair: replace stark pale-cream vertical side-stile stripes flanking North rival's cheeks
+              // with warm cohesive oiled honey-oak wood matching the kitchen shelves & floor!
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const tmpC = new THREE.Color();
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                tmpC.fromBufferAttribute(cAttr, vi);
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                const hShade = THREE.MathUtils.clamp(0.68 + (vy + 0.74) * 0.28, 0.58, 0.96);
+                if (tmpC.r > 0.42 && tmpC.g > 0.36 && tmpC.b > 0.26) {
+                  cAttr.setXYZ(vi, 0.235 * hShade * writeScale, 0.128 * hShade * writeScale, 0.062 * hShade * writeScale);
+                }
+              }
+              cAttr.needsUpdate = true;
+            }
             mat.vertexColors = true;
           }
           if (
@@ -3192,6 +3459,7 @@ export class WorldTableStageController {
       if (obj.name === 'SeatBack_Left' || obj.name === 'SeatBack_Right' || obj.name === 'SeatBack_Center') {
         this.seatBackBaseX.set(obj.name, obj.position.x);
         this.seatBackBaseY.set(obj.name, obj.position.y);
+        this.seatBackBaseZ.set(obj.name, obj.position.z);
       }
     });
 
@@ -3397,11 +3665,12 @@ export class WorldTableStageController {
     const visible = this.tableDecorativePropsVisible;
     const forceHide = !visible;
 
-    // 1. Park Bench shader-driven corner props + cast shadows
+    // 1. Park Bench shader-driven corner props + universal tabletop prop AO/glow suppression for Poker/Blackjack!
     this.pbrLibrary.setHideParkCornerProps(
       this.hideParkWestCorner || forceHide,
       this.hideParkEastCorner || forceHide,
     );
+    this.pbrLibrary.setSuppressTabletopPropAo(forceHide);
 
     // 2. Fallback mug steam / candle glow mesh
     this.tableSteamMesh.visible =
@@ -3423,7 +3692,7 @@ export class WorldTableStageController {
           for (let i = 0; i + 2 < count; i += 3) {
             const a = idxAttr.getX(i);
             const kind = Math.round(propKindAttr.getX(a));
-            if (kind === 23 || kind === 42) continue;
+            if (kind === 23 || kind === 34 || kind === 42) continue;
             kept.push(a, idxAttr.getX(i + 1), idxAttr.getX(i + 2));
           }
           const filtered =
@@ -3460,9 +3729,9 @@ export class WorldTableStageController {
       const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
       const matName = mat?.name ?? '';
 
-      // Pure decorative tabletop sub-meshes (glass chimneys/votive/tumbler, porcelain cups/candles/dials)
+      // Pure decorative tabletop sub-meshes (glass chimneys/votive/tumbler, pleated silk lamp shade, porcelain cups/candles/dials)
       // toggling .visible saves 1-2 draw calls during Blackjack!
-      if (matName === 'MasterGlassPBR' || matName === 'MasterSmoothPBR') {
+      if (matName === 'MasterGlassPBR' || matName === 'MasterSmoothPBR' || matName === 'PullmanLampSilk') {
         if (!mesh.geometry.boundingBox) {
           mesh.geometry.computeBoundingBox();
         }
@@ -3559,7 +3828,7 @@ export class WorldTableStageController {
     const right = this.tableModelRoot.getObjectByName('SeatBack_Right');
     const leaf6Max = this.tableModelRoot.getObjectByName('TableLeaf_6Max');
     const wings6Max = this.tableModelRoot.getObjectByName('SeatBack_6MaxWings');
-    const hideAllChairs = isLobby;
+    const hideAllChairs = isLobby || this.overheadChairHide;
     const isLivingV3World =
       this.activeWorldId === 'park_bench' ||
       this.activeWorldId === 'kitchen_morning' ||
@@ -3576,9 +3845,24 @@ export class WorldTableStageController {
     const show6MaxWings =
       isLiving6Max &&
       !hideAllChairs &&
-      (this.activeSeatCountOverride === null || this.activeSeatCountOverride >= 4);
-    const hasNorthOccupant = !hideAllChairs && (rivalCount === 1 || rivalCount >= 3);
-    const hasSideOccupants = !hideAllChairs && !show6MaxWings && rivalCount >= 2;
+      (this.occupiedSeats
+        ? this.occupiedSeats.westNear ||
+          this.occupiedSeats.westFar ||
+          this.occupiedSeats.eastNear ||
+          this.occupiedSeats.eastFar
+        : this.activeSeatCountOverride === null || this.activeSeatCountOverride >= 4);
+    const hasNorthOccupant =
+      !hideAllChairs &&
+      (this.occupiedSeats ? this.occupiedSeats.north : rivalCount === 1 || rivalCount >= 3);
+    const hasWestOccupant =
+      !hideAllChairs &&
+      !show6MaxWings &&
+      (this.occupiedSeats ? this.occupiedSeats.west : rivalCount >= 2);
+    const hasEastOccupant =
+      !hideAllChairs &&
+      !show6MaxWings &&
+      (this.occupiedSeats ? this.occupiedSeats.east : rivalCount >= 2);
+    const hasSideOccupants = hasWestOccupant || hasEastOccupant;
     const isPortraitSideTuck = isLivingV3World && !show6MaxWings && isPortrait;
     this.floorSeatFlagsUniform.value.set(
       hasNorthOccupant ? 1.0 : 0.0,
@@ -3587,15 +3871,15 @@ export class WorldTableStageController {
       show6MaxWings ? 1.0 : 0.0,
     );
     this.floorBootFlagsUniform.value.set(
-      hasSideOccupants && rivalCount >= 2 ? 1.0 : 0.0,
+      hasSideOccupants ? 1.0 : 0.0,
       isPortraitSideTuck ? 1.0 : 0.0,
       0.0,
       0.0,
     );
     this.pbrLibrary.setSeatOccupancyFlags(
       hasNorthOccupant && !show6MaxWings,
-      hasSideOccupants,
-      hasSideOccupants,
+      hasWestOccupant,
+      hasEastOccupant,
       isPortraitSideTuck,
     );
     const yScale = 1.0;
@@ -3607,71 +3891,77 @@ export class WorldTableStageController {
       wings6Max.visible = show6MaxWings;
     }
     // Also support per-seat split 6-Max chair meshes if authored by GLB pipeline
-    for (const wingName of [
-      'SeatBack_NW',
-      'SeatBack_NE',
-      'SeatBack_SW',
-      'SeatBack_SE',
-      'SeatBack_WestFar',
-      'SeatBack_EastFar',
-      'SeatBack_WestNear',
-      'SeatBack_EastNear',
-    ]) {
+    const wingVisibility: Record<string, boolean> = {
+      SeatBack_NW: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.westFar : true),
+      SeatBack_WestFar: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.westFar : true),
+      SeatBack_NE: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.eastFar : true),
+      SeatBack_EastFar: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.eastFar : true),
+      SeatBack_SW: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.westNear : true),
+      SeatBack_WestNear: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.westNear : true),
+      SeatBack_SE: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.eastNear : true),
+      SeatBack_EastNear: show6MaxWings && (this.occupiedSeats ? this.occupiedSeats.eastNear : true),
+    };
+    for (const [wingName, vis] of Object.entries(wingVisibility)) {
       const wingObj = this.tableModelRoot.getObjectByName(wingName);
       if (wingObj) {
-        wingObj.visible = show6MaxWings;
+        wingObj.visible = vis;
       }
     }
 
     if (center) {
       center.visible = hasNorthOccupant;
       const baseY = this.seatBackBaseY.get('SeatBack_Center') ?? 0;
-      center.scale.y = yScale;
-      center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
+      const baseZ = this.seatBackBaseZ.get('SeatBack_Center') ?? -0.58;
+      const parkChairScale = this.activeWorldId === 'park_bench' ? 1.08 : 1.0;
+      center.scale.set(parkChairScale, yScale * parkChairScale, 1.0);
+      center.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale * parkChairScale;
+      // Pull SeatBack_Center cleanly flush behind the North rival per venue table depth (closes 33.5cm chair void!)
+      if (isLivingV3World) {
+        const venueCenterChairZ =
+          this.activeWorldId === 'aquarium_slate'
+            ? -0.625
+            : this.activeWorldId === 'conservatory_hearth'
+              ? -0.590
+              : this.activeWorldId === 'kitchen_morning' || this.activeWorldId === 'velvet_club'
+                ? -0.565
+                : -0.530;
+        center.position.z = Math.max(baseZ, venueCenterChairZ);
+      }
     }
     if (left) {
-      left.visible = hasSideOccupants;
-      const baseX = this.seatBackBaseX.get('SeatBack_Left') ?? -0.77;
+      left.visible = hasWestOccupant;
+      const baseX = this.seatBackBaseX.get('SeatBack_Left') ?? -0.745;
       const baseY = this.seatBackBaseY.get('SeatBack_Left') ?? 0;
       left.scale.set(1, yScale, 1);
+      // All world table GLBs ALREADY bake exact +25.2 deg (+0.44 rad) inward yaw into SeatBack_Left vertices -> keep runtime rotation.y = 0 (ZERO double-rotation!)
       left.rotation.y = 0;
       left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
-      // Unified 1:1 chair/body anchoring across ALL living V3 worlds:
-      // Align West/East 3D chairs cleanly with side rivals' hips/backrests so ZERO empty seat sticks out in front
-      // and seated legs/feet drop cleanly in front of the front chair apron!
       if (isLivingV3World && !show6MaxWings && isPortrait) {
-        const pScale = 0.84;
-        left.position.x = -0.715;
-        left.position.z = -0.145;
-        left.scale.set(pScale, yScale * pScale, pScale);
-        left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * (yScale * pScale);
-        left.rotation.y = 0.32;
+        // Unified side-seat origin (+-0.700, -0.125) matched 1:1 with LivingPartnerRig so hips sit squarely on cushions!
+        left.position.x = -0.700;
+        left.position.z = -0.125;
       } else if (isLivingV3World) {
-        left.position.x = -0.748;
-        left.position.z = -0.142;
-        left.rotation.y = 0.26;
+        left.position.x = -0.745;
+        left.position.z = -0.140;
       } else {
         left.position.x = baseX;
       }
     }
     if (right) {
-      right.visible = hasSideOccupants;
-      const baseX = this.seatBackBaseX.get('SeatBack_Right') ?? 0.725;
+      right.visible = hasEastOccupant;
+      const baseX = this.seatBackBaseX.get('SeatBack_Right') ?? 0.745;
       const baseY = this.seatBackBaseY.get('SeatBack_Right') ?? 0;
       right.scale.set(1, yScale, 1);
+      // All world table GLBs ALREADY bake exact -25.2 deg (-0.44 rad) inward yaw into SeatBack_Right vertices -> keep runtime rotation.y = 0 (ZERO double-rotation!)
       right.rotation.y = 0;
       right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * yScale;
       if (isLivingV3World && !show6MaxWings && isPortrait) {
-        const pScale = 0.84;
-        right.position.x = 0.715;
-        right.position.z = -0.145;
-        right.scale.set(pScale, yScale * pScale, pScale);
-        right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * (yScale * pScale);
-        right.rotation.y = -0.32;
+        // Unified side-seat origin (+-0.700, -0.125) matched 1:1 with LivingPartnerRig so hips sit squarely on cushions!
+        right.position.x = 0.700;
+        right.position.z = -0.125;
       } else if (isLivingV3World) {
-        right.position.x = 0.748;
-        right.position.z = -0.142;
-        right.rotation.y = -0.26;
+        right.position.x = 0.745;
+        right.position.z = -0.140;
       } else {
         right.position.x = baseX;
       }
@@ -3853,13 +4143,38 @@ export class WorldTableStageController {
 
   /**
    * Triggers a crisp <= 1.5mm damped vertical shiver on the tabletop & decorative props
-   * when heavy cards slam (Q♠ drop, War slam, Gin Knock).
+   * + an expanding radial 3D felt slam impact shockwave when heavy cards slam (Q♠ drop, War slam, Gin Knock).
    */
-  public triggerTabletopSlamImpulse(intensity01: number): void {
+  public triggerTabletopSlamImpulse(
+    intensity01: number,
+    impactPos?: [number, number],
+    impactRgb?: [number, number, number],
+  ): void {
     const clamped = THREE.MathUtils.clamp(Number.isFinite(intensity01) ? intensity01 : 0.7, 0, 1);
     if (clamped <= 0.005) return;
     this.slamImpulseIntensity = clamped;
     this.slamImpulseAgeSec = 0;
+    const wx = impactPos ? impactPos[0] : 0;
+    const wz = impactPos ? impactPos[1] : 0;
+    const r = impactRgb ? impactRgb[0] : 1.45;
+    const g = impactRgb ? impactRgb[1] : 1.12;
+    const b = impactRgb ? impactRgb[2] : 0.54;
+    this.pbrLibrary.triggerFeltImpactRipple(wx, wz, r, g, b, clamped);
+  }
+
+  public triggerFeltImpactRipple(
+    wx: number,
+    wz: number,
+    r = 1.45,
+    g = 1.12,
+    b = 0.54,
+    strength01 = 0.85,
+  ): void {
+    this.pbrLibrary.triggerFeltImpactRipple(wx, wz, r, g, b, strength01);
+  }
+
+  public getFeltImpactStrength(): number {
+    return this.pbrLibrary.getFeltImpactStrength();
   }
 
   public getTabletopSlamOffsetY(): number {
@@ -3965,6 +4280,7 @@ export class WorldTableStageController {
     this.indoorFloorGeom.dispose();
     this.parkFloorGeom.dispose();
     this.livingIndoorFloorGeom.dispose();
+    this.pullmanFloorGeom.dispose();
     (this.floorMesh.material as THREE.Material).dispose();
     this.rugMesh.geometry.dispose();
     (this.rugMesh.material as THREE.Material).dispose();

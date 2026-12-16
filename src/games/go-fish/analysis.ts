@@ -55,15 +55,30 @@ export function gradeHumanAskDecision(
       }
     : { ...action };
 
-  const tierLabel =
-    difficulty === 'master' ? 'Master' : difficulty === 'club' ? 'Club' : 'Relaxed';
   const chosenLabel = action.rank ? getRankPluralLabel(action.rank) : '?';
   const optimalLabel = optimal ? getRankPluralLabel(optimal.rank) : chosenLabel;
-  const note = wasOptimal
-    ? `Sharp read! Asking ${chosen?.targetName ?? 'rival'} for ${chosenLabel} matched the ${tierLabel} line.`
-    : `${tierLabel} solver preferred asking ${optimal?.targetName ?? 'rival'} for ${optimalLabel}${
-        isClub && optimal?.shouldCallHook ? ' with Hook' : ''
-      } (EV ${optimalEv.toFixed(1)} vs ${chosenEv.toFixed(1)}).`;
+  const sameAskTargetAndRank =
+    Boolean(chosen && optimal) &&
+    chosen!.targetId === optimal!.targetId &&
+    chosen!.rank === optimal!.rank;
+  let note: string;
+  if (wasOptimal) {
+    note = `Sharp read! Asking ${chosen?.targetName ?? 'rival'} for ${chosenLabel}${
+      isClub && action.callHook ? ' with Hook ×2' : ''
+    } was the top table play.`;
+  } else if (sameAskTargetAndRank) {
+    if (isClub && action.callHook && !optimal?.shouldCallHook) {
+      note = `Right ask (${chosenLabel}) — skipping Hook ×2 here avoids the -20 miss risk.`;
+    } else if (isClub && !action.callHook && optimal?.shouldCallHook) {
+      note = `Right ask (${chosenLabel}) — arming Hook ×2 had strong +20 upside here!`;
+    } else {
+      note = `Right ask (${chosenLabel}) — table odds were close on this read.`;
+    }
+  } else {
+    note = `Stronger odds asking ${optimal?.targetName ?? 'rival'} for ${optimalLabel}${
+      isClub && optimal?.shouldCallHook ? ' with Hook ×2' : ''
+    }.`;
+  }
 
   return {
     turnNumber: stateBeforeAsk.turnNumber,

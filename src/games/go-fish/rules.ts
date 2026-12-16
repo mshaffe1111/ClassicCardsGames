@@ -31,6 +31,7 @@ import type {
   ScoreBreakdown,
   Suit,
 } from '../../core/types';
+import { getMascotPronouns } from '../personalities';
 
 export const SUITS: readonly Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
 export const RANKS: readonly Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
@@ -502,7 +503,7 @@ function resolveAutoMeldsForPlayer(
       actorName: player.name,
       kind: 'clean_out',
       pointsDelta: 15,
-      message: `${player.name} cleared ${isSecondPersonSubject(player.name) ? 'your' : 'their'} hand for a +15 Clean Out bonus!`,
+      message: `${player.name} cleared ${isSecondPersonSubject(player.name) ? 'your' : getMascotPronouns(player.mascotId).possessive} hand for a +15 Clean Out bonus!`,
     });
   }
 
@@ -790,7 +791,7 @@ export function createInitialGameState(
     bannerTone: 'neutral',
     bannerActor: 'Dealer',
     bannerHeadline: 'Table Ready',
-    bannerDetail: 'Dealing cards...',
+    bannerDetail: 'Dealing opening hands.',
     history: [],
     replayFrames: [],
     decisionGrades: [],
@@ -1025,7 +1026,7 @@ function finishPondDraw(
     state.bannerHeadline = `Wish Fished! (${drawnLabel})`;
     const wishSuffix = actor.isHuman
       ? `Drew your ${drawnLabel} — take another turn!`
-      : `${actor.name} drew ${isSecondPersonSubject(actor.name) ? 'your' : 'their'} ${drawnLabel} and ${isSecondPersonSubject(actor.name) ? 'go' : 'goes'} again!`;
+      : `${actor.name} drew ${isSecondPersonSubject(actor.name) ? 'your' : getMascotPronouns(actor.mascotId).possessive} ${drawnLabel} and ${isSecondPersonSubject(actor.name) ? 'go' : 'goes'} again!`;
     state.bannerDetail = hookMissedBannerPrefix
       ? `${hookMissedBannerPrefix} ${wishSuffix}`
       : wishSuffix;
@@ -1034,19 +1035,27 @@ function finishPondDraw(
       return;
     }
     const nextPlayer = state.players[state.activePlayerIndex];
+    const handedBackToHumanFromCpuMiss =
+      !actor.isHuman && nextPlayer.isHuman && !hookMissedBannerPrefix && meldsFormed === 0;
     state.bannerTone = hookMissedBannerPrefix ? 'hook' : meldsFormed > 0 ? 'positive' : 'neutral';
-    state.bannerActor = actor.name;
-    state.bannerHeadline = hookMissedBannerPrefix
-      ? 'Hook Missed — Go Fish'
-      : meldsFormed > 0
-        ? `${actor.name} Melded!`
-        : `${actor.name} Went Fishing`;
-    const nextTurnLabel = `${formatPossessive(nextPlayer.name)} turn.`;
-    state.bannerDetail = hookMissedBannerPrefix
-      ? `${hookMissedBannerPrefix} ${nextTurnLabel}`
-      : actor.isHuman
-        ? `Drew ${drawnLabel}. ${nextTurnLabel}`
-        : `Drew 1 card. ${nextTurnLabel}`;
+    if (handedBackToHumanFromCpuMiss) {
+      state.bannerActor = nextPlayer.name;
+      state.bannerHeadline = 'Your turn — ask for a rank';
+      state.bannerDetail = `${actor.name} drew 1 card from the pond. Your turn.`;
+    } else {
+      state.bannerActor = actor.name;
+      state.bannerHeadline = hookMissedBannerPrefix
+        ? 'Hook Missed — Go Fish'
+        : meldsFormed > 0
+          ? `${actor.name} Melded!`
+          : `${actor.name} Went Fishing`;
+      const nextTurnLabel = `${formatPossessive(nextPlayer.name)} turn.`;
+      state.bannerDetail = hookMissedBannerPrefix
+        ? `${hookMissedBannerPrefix} ${nextTurnLabel}`
+        : actor.isHuman
+          ? `Drew ${drawnLabel}. ${nextTurnLabel}`
+          : `Drew 1 card. ${nextTurnLabel}`;
+    }
   }
 }
 
@@ -1239,8 +1248,8 @@ export function applyGoFishAction(
     state.bannerActor = human.name;
     state.bannerHeadline = `"Go Fish, ${asker.name}!"`;
     state.bannerDetail = hookMissNote
-      ? `${hookMissNote} ${conjugateSubject(asker.name, 'draw', 'draws')} from the Pond…`
-      : `${conjugateSubject(asker.name, 'reach', 'reaches')} into the Pond…`;
+      ? `${hookMissNote} ${conjugateSubject(asker.name, 'draw', 'draws')} from the Pond.`
+      : `${conjugateSubject(asker.name, 'reach', 'reaches')} into the Pond.`;
     bumpSeed(0x72657038);
     assertScoreReconciliation(state.players);
     return state;
@@ -1334,6 +1343,7 @@ export function applyGoFishAction(
     const isEmergencyAskFallback =
       state.phase === 'awaiting_ask' &&
       (activePlayer.hand.length === 0 ||
+        getAskableRanks(state, activePlayer.id).length === 0 ||
         !state.players.some((p) => p.id !== activePlayer.id && p.hand.length > 0));
     if (state.phase !== 'awaiting_pond_tap' && !isEmergencyAskFallback) {
       throw new Error(`Cannot DRAW_POND while phase is ${state.phase}`);
@@ -1405,7 +1415,7 @@ export function applyGoFishAction(
           actorName: activePlayer.name,
           kind: 'clean_out',
           pointsDelta: 15,
-          message: `${conjugateSubject(activePlayer.name, 'emptied your', 'emptied their')} hand on a Cap 4th (+15 Clean Out)!`,
+          message: `${conjugateSubject(activePlayer.name, 'emptied your', `emptied ${getMascotPronouns(activePlayer.mascotId).possessive}`)} hand on a Cap 4th (+15 Clean Out)!`,
         });
       }
 
@@ -1698,8 +1708,8 @@ export function applyGoFishAction(
     const targetShort = target.isHuman ? 'You' : target.name;
     state.bannerHeadline = `Asked ${targetShort} for ${rankPlural} — Go Fish!`;
     state.bannerDetail = hookMissNote
-      ? `${hookMissNote} Reaching into the Pond…`
-      : `${target.isHuman ? 'You hold' : conjugateSubject(target.name, 'hold', 'holds')} no ${rankPlural} — reaching for the Pond…`;
+      ? `${hookMissNote} Reaching into the Pond.`
+      : `${target.isHuman ? 'You hold' : conjugateSubject(target.name, 'hold', 'holds')} no ${rankPlural} — reaching for the Pond.`;
     bumpSeed(0x61736b39);
     assertScoreReconciliation(state.players);
     return state;

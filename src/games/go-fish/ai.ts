@@ -586,10 +586,19 @@ export function evaluatePublicAskCandidates(
           }
           hitProb = Math.max(0.02, Math.min(0.95, hitProb));
         }
-        reason =
-          myCount >= 2
-            ? `Completes a ${isClub ? 'Trio' : 'pair'} of ${getRankPluralLabel(rank)} (${Math.round(hitProb * 100)}% est. hit).`
-            : `${Math.round(hitProb * 100)}% public odds ${target.name} holds ${getRankWithArticle(rank)}.`;
+        const estPct = Math.round(hitProb * 100);
+        if (isClub) {
+          reason =
+            myCount >= 2
+              ? `Completes a Trio of ${getRankPluralLabel(rank)} (${estPct}% est. hit).`
+              : `${estPct}% public odds ${target.name} holds ${getRankWithArticle(rank)}.`;
+        } else if (myCount >= 3) {
+          reason = `Completes a 4-card Book of ${getRankPluralLabel(rank)} (${estPct}% est. hit).`;
+        } else if (myCount === 2) {
+          reason = `Builds toward a 4-card Book of ${getRankPluralLabel(rank)} — you already hold two (${estPct}% est. hit).`;
+        } else {
+          reason = `${estPct}% public odds ${target.name} holds ${getRankWithArticle(rank)}.`;
+        }
       }
 
       const cardPt = getCardPointValue(rank);
@@ -777,6 +786,21 @@ export function chooseCpuAction(
   }
 
   if (candidates.length === 0) {
+    // Check for held 4-of-a-kind BEFORE Pond fallback so awaiting_ask never throws on an illegal DRAW_POND!
+    if (view.myHand.length >= 4) {
+      const rankCounts = new Map<Rank, number>();
+      for (const c of view.myHand) {
+        rankCounts.set(c.rank, (rankCounts.get(c.rank) ?? 0) + 1);
+      }
+      const quadEntry = Array.from(rankCounts.entries()).find(([, cnt]) => cnt >= 4);
+      if (quadEntry) {
+        return {
+          type: 'SLAM_MELD',
+          actorId: view.myPlayerId,
+          rank: quadEntry[0],
+        };
+      }
+    }
     if (view.pondCount > 0) {
       return { type: 'DRAW_POND', actorId: view.myPlayerId };
     }
@@ -828,8 +852,19 @@ export function chooseCpuAction(
       isZeroDrawEliminated(candidates[0]) || !isZeroDrawEliminated(candidates[1]);
     if (canConsiderSecond) {
       const spread = Math.abs(candidates[0].expectedPoints - candidates[1].expectedPoints);
-      const varyChance = profile?.id === 'mochi' ? 0.12 : profile?.id === 'rocco' ? 0.09 : 0.04;
-      const maxSpread = profile?.id === 'mochi' ? 2.4 : 1.5;
+      const varyChance =
+        profile?.id === 'mochi'
+          ? 0.12
+          : profile?.id === 'barnaby'
+            ? 0.11
+            : profile?.id === 'rocco'
+              ? 0.09
+              : profile?.id === 'clover'
+                ? 0.08
+                : profile?.id === 'bramwell' || profile?.id === 'vesper'
+                  ? 0.02
+                  : 0.04;
+      const maxSpread = profile?.id === 'mochi' || profile?.id === 'barnaby' ? 2.4 : 1.5;
       if (spread < maxSpread && rng.next() < varyChance) {
         chosen = candidates[1];
       } else if (

@@ -3,6 +3,7 @@ import type { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { getDeckDef, resolveDeckId } from '../../core/catalog';
 import type { CanonicalDeckId, DeckDef, DeckId, GameId, MascotId, WorldId } from '../../core/types';
 import { loadOfflineSafeHtmlImage } from '../../pwa/offlineImages';
+import { withAssetVersion } from '../assetVersion';
 import type { SurfacePbrLibrary } from '../tables/SurfacePbrFactory';
 
 export type LobbyUtilityId = 'worlds' | 'partners' | 'rules_daily' | 'audio';
@@ -315,13 +316,8 @@ export class DiegeticLobbyStage {
     this.root.add(this.dealCardsMesh);
 
     // 2. Crisp 1-draw-call beveled 3D Collector Tuck Box + soft grounded contact shadow
-    const shortEdge =
-      typeof window !== 'undefined'
-        ? Math.min(window.innerWidth || 1280, window.innerHeight || 800)
-        : 800;
-    const isMobileTex = shortEdge < 500;
-    // Adaptive VRAM budget: 512x512 mipmapped on Desktop (1.33 MB), 128x128 crisp linear on Mobile (0.06 MB, >1.4x physical px density at 390x844 dpr=2!)
-    this.tuckBoxTexSize = isMobileTex ? 128 : 512;
+    // Ultra-crisp 1024x1024 mipmapped collector tuck box (696x960 cover plate -> razor typography at close-up Lobby framing!)
+    this.tuckBoxTexSize = 1024;
     this.tuckBoxCanvas = document.createElement('canvas');
     this.tuckBoxCanvas.width = this.tuckBoxTexSize;
     this.tuckBoxCanvas.height = this.tuckBoxTexSize;
@@ -330,10 +326,10 @@ export class DiegeticLobbyStage {
     this.tuckBoxTex = new THREE.CanvasTexture(this.tuckBoxCanvas);
     this.tuckBoxTex.colorSpace = THREE.SRGBColorSpace;
     this.tuckBoxTex.flipY = true;
-    this.tuckBoxTex.generateMipmaps = !isMobileTex;
-    this.tuckBoxTex.minFilter = isMobileTex ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
+    this.tuckBoxTex.generateMipmaps = true;
+    this.tuckBoxTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.tuckBoxTex.magFilter = THREE.LinearFilter;
-    this.tuckBoxTex.anisotropy = isMobileTex ? 1 : this.maxAnisotropy;
+    this.tuckBoxTex.anisotropy = this.maxAnisotropy;
 
     const tuckGeom = buildBeveledTuckBoxGeometry();
     const tuckMat = new THREE.MeshStandardMaterial({
@@ -345,7 +341,7 @@ export class DiegeticLobbyStage {
     this.tuckBoxMesh = new THREE.Mesh(tuckGeom, tuckMat);
     this.tuckBoxMesh.name = 'LobbyCollectorTuckBox';
     this.tuckBoxMesh.position.set(0, TUCK_BOX_REST_LOCAL_Y, 0);
-    this.tuckBoxMesh.castShadow = false;
+    this.tuckBoxMesh.castShadow = true;
     this.tuckBoxMesh.receiveShadow = true;
     this.tuckBoxMesh.userData.lobbySpatialTarget = 'deck_tuck_box';
 
@@ -363,6 +359,8 @@ export class DiegeticLobbyStage {
       new THREE.PlaneGeometry(TUCK_BOX_WIDTH_M + 0.032, TUCK_BOX_DEPTH_M + 0.032),
       shadowMat,
     );
+    // Real 3D directional castShadow on tuckBoxMesh now grounds the Collector Tuck Box cleanly (saves 1 Lobby draw call -> <= 16 draws!)
+    this.tuckBoxShadowMesh.visible = false;
     this.tuckBoxShadowMesh.name = 'LobbyCollectorTuckBoxShadow';
     this.tuckBoxShadowMesh.rotation.x = -Math.PI * 0.5;
     this.tuckBoxShadowMesh.position.set(0.002, 0.0002, 0.003);
@@ -513,7 +511,7 @@ export class DiegeticLobbyStage {
 
     const plateDir = deck.plateDir;
     if (!plateDir) return;
-    const tuckUrl = `${plateDir}/tuck_box.webp`;
+    const tuckUrl = withAssetVersion(`${plateDir}/tuck_box.webp`);
     void loadOfflineSafeHtmlImage(tuckUrl).then((img) => {
       if (this.disposed || seq !== this.deckPreviewSeq || !img) return;
       const ctx = this.tuckBoxCanvas.getContext('2d');
@@ -532,7 +530,7 @@ export class DiegeticLobbyStage {
       this.tuckBoxTex.needsUpdate = true;
     });
     // Sync flying deal-burst card backs 100% with the active equipped deck's real back.webp!
-    const backUrl = `${plateDir}/back.webp`;
+    const backUrl = withAssetVersion(`${plateDir}/back.webp`);
     void loadOfflineSafeHtmlImage(backUrl).then((backImg) => {
       if (this.disposed || seq !== this.deckPreviewSeq || !backImg) return;
       const canvas = this.dealCardTex.image as HTMLCanvasElement | undefined;
@@ -569,8 +567,10 @@ export class DiegeticLobbyStage {
     // Live active venue & seated North rival are rendered by WorldTableStageController + LivingPartnerRigManager
   }
 
-  public applyViewportMode(isPortrait: boolean): void {
+  public applyViewportMode(isPortrait: boolean, isMobileLandscape = false): void {
     this.isPortraitLayout = isPortrait;
+    const zPos = !isPortrait && isMobileLandscape ? TUCK_BOX_WORLD_POS[2] - 0.118 : TUCK_BOX_WORLD_POS[2];
+    this.tuckBoxGroup.position.set(TUCK_BOX_WORLD_POS[0], TUCK_BOX_GROUP_Y, zPos);
   }
 
   public setVisible(visible: boolean): void {

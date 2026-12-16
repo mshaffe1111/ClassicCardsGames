@@ -1,0 +1,676 @@
+import * as THREE from 'three';
+import type { CanonicalWorldId } from '../../core/types';
+
+export interface CinemaVenueGradeProfile {
+  /** 3-way split-tone shadow tint (applied gently to deep lows luma < 0.30) */
+  shadowTint: [number, number, number];
+  /** 3-way split-tone highlight tint (applied gently to upper mids/highs) */
+  highlightTint: [number, number, number];
+  /** Warm Kodak 5219 halation tint added to HDR selective bloom */
+  halationTint: [number, number, number];
+  /** Optical bloom additive intensity */
+  bloomStrength: number;
+  /** Linear HDR luminance threshold (crisp white cards sit ~0.70..0.88 -> strictly unblown!) */
+  bloomThreshold: number;
+  /** Subtle contrast S-curve lift (1.0 = neutral, 1.08 = punchy cinema) */
+  contrast: number;
+  /** Saturation multiplier (1.0 = neutral) */
+  saturation: number;
+  /** Base optical vignette darkness at outer corners */
+  vignetteBase: number;
+  /** Subtle animated 35mm fine film grain strength */
+  grainStrength: number;
+}
+
+export const CINEMA_VENUE_GRADES: Readonly<Record<CanonicalWorldId, CinemaVenueGradeProfile>> = {
+  pullman_express: {
+    // Kodak Vision3 500T Nocturnal: rich cobalt-teal railway shadows, glowing 3000K brass lamp halation!
+    shadowTint: [0.90, 0.96, 1.08],
+    highlightTint: [1.05, 1.00, 0.92],
+    halationTint: [1.18, 0.78, 0.42],
+    bloomStrength: 0.46,
+    bloomThreshold: 0.94,
+    contrast: 1.08,
+    saturation: 1.05,
+    vignetteBase: 0.30,
+    grainStrength: 0.011,
+  },
+  velvet_club: {
+    // 1920s Midnight Speakeasy: deep indigo-emerald shadows, champagne-amber candlelight bloom!
+    shadowTint: [0.91, 0.97, 1.05],
+    highlightTint: [1.04, 1.00, 0.93],
+    halationTint: [1.16, 0.80, 0.44],
+    bloomStrength: 0.42,
+    bloomThreshold: 0.96,
+    contrast: 1.07,
+    saturation: 1.05,
+    vignetteBase: 0.28,
+    grainStrength: 0.010,
+  },
+  conservatory_hearth: {
+    // Merchant-Ivory Golden Hearth: warm umber shadows, crackling copper-gold firelight & sunlit garden air!
+    shadowTint: [1.02, 0.95, 0.92],
+    highlightTint: [1.04, 1.01, 0.95],
+    halationTint: [1.20, 0.76, 0.38],
+    bloomStrength: 0.40,
+    bloomThreshold: 0.96,
+    contrast: 1.06,
+    saturation: 1.04,
+    vignetteBase: 0.23,
+    grainStrength: 0.009,
+  },
+  aquarium_slate: {
+    // Abyssal Oceanic Cinema: deep Atlantic slate shadows, luminous cyan pelagic glow + warm porthole lamp!
+    shadowTint: [0.89, 0.98, 1.07],
+    highlightTint: [0.98, 1.02, 1.04],
+    halationTint: [0.76, 1.04, 1.16],
+    bloomStrength: 0.42,
+    bloomThreshold: 0.95,
+    contrast: 1.07,
+    saturation: 1.06,
+    vignetteBase: 0.25,
+    grainStrength: 0.009,
+  },
+  kitchen_morning: {
+    // Kodak Portra 400 Sunlit Morning: clean airy neutral whites, subtle sky-cool shadows (zero muddy orange!)
+    shadowTint: [0.96, 0.99, 1.03],
+    highlightTint: [1.01, 1.01, 0.99],
+    halationTint: [1.08, 0.98, 0.84],
+    bloomStrength: 0.24,
+    bloomThreshold: 1.04,
+    contrast: 1.04,
+    saturation: 1.02,
+    vignetteBase: 0.14,
+    grainStrength: 0.007,
+  },
+  park_bench: {
+    // Kodak Gold 200 Golden Hour: crisp sky shadows, lush willow greens, warm late-afternoon pond glint bloom!
+    shadowTint: [0.94, 0.98, 1.05],
+    highlightTint: [1.03, 1.01, 0.96],
+    halationTint: [1.14, 0.94, 0.66],
+    bloomStrength: 0.28,
+    bloomThreshold: 1.02,
+    contrast: 1.05,
+    saturation: 1.04,
+    vignetteBase: 0.16,
+    grainStrength: 0.007,
+  },
+};
+
+export interface CinemaRenderStats {
+  drawCalls: number;
+  triangles: number;
+  usedPostPipeline: boolean;
+}
+
+const FULLSCREEN_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+/**
+ * Pass 1: Half-resolution Karis-averaged Selective HDR Bright Extract.
+ * Extracts strictly HDR light sources (lamps, flames, gold foil, sun glints, felt impact pulses > threshold)
+ * while leaving crisp white playing cards (~0.70..0.88 linear) 100% sharp and untouched.
+ */
+const BLOOM_EXTRACT_FRAG = /* glsl */ `
+  uniform sampler2D tScene;
+  uniform vec2 uTexelSize;
+  uniform float uThreshold;
+  varying vec2 vUv;
+
+  float lumaHdr(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+  }
+
+  vec3 softThreshold(vec3 c, float thresh) {
+    float br = max(max(c.r, c.g), c.b);
+    float knee = 0.28;
+    float soft = clamp(br - thresh + knee, 0.0, 2.0 * knee);
+    soft = (soft * soft) / max(1e-5, 4.0 * knee);
+    float contrib = max(soft, br - thresh) / max(br, 1e-4);
+    return max(vec3(0.0), c * contrib);
+  }
+
+  void main() {
+    vec2 o = uTexelSize * 0.75;
+    vec3 c0 = texture2D(tScene, vUv + vec2(-o.x, -o.y)).rgb;
+    vec3 c1 = texture2D(tScene, vUv + vec2( o.x, -o.y)).rgb;
+    vec3 c2 = texture2D(tScene, vUv + vec2(-o.x,  o.y)).rgb;
+    vec3 c3 = texture2D(tScene, vUv + vec2( o.x,  o.y)).rgb;
+    // Karis weighting suppresses single-pixel metallic fireflies!
+    float w0 = 1.0 / (1.0 + lumaHdr(c0));
+    float w1 = 1.0 / (1.0 + lumaHdr(c1));
+    float w2 = 1.0 / (1.0 + lumaHdr(c2));
+    float w3 = 1.0 / (1.0 + lumaHdr(c3));
+    vec3 avg = (c0 * w0 + c1 * w1 + c2 * w2 + c3 * w3) / max(1e-4, w0 + w1 + w2 + w3);
+    vec3 hi = softThreshold(min(avg, vec3(6.0)), uThreshold);
+    gl_FragColor = vec4(hi, 1.0);
+  }
+`;
+
+/**
+ * Pass 2: Quarter-resolution 5-tap Dual-Kawase Downsample Blur.
+ */
+const KAWASE_DOWN_FRAG = /* glsl */ `
+  uniform sampler2D tInput;
+  uniform vec2 uTexelSize;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 h = uTexelSize * 1.35;
+    vec3 acc = texture2D(tInput, vUv).rgb * 0.40;
+    acc += texture2D(tInput, vUv + vec2(-h.x, -h.y)).rgb * 0.15;
+    acc += texture2D(tInput, vUv + vec2( h.x, -h.y)).rgb * 0.15;
+    acc += texture2D(tInput, vUv + vec2(-h.x,  h.y)).rgb * 0.15;
+    acc += texture2D(tInput, vUv + vec2( h.x,  h.y)).rgb * 0.15;
+    gl_FragColor = vec4(acc, 1.0);
+  }
+`;
+
+/**
+ * Pass 3: Half-resolution 8-tap Dual-Kawase Tent Upsample Blur (silky wide optical bloom!).
+ */
+const KAWASE_UP_FRAG = /* glsl */ `
+  uniform sampler2D tInput;
+  uniform sampler2D tDetail;
+  uniform vec2 uTexelSize;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 d = uTexelSize * 1.65;
+    vec3 acc = vec3(0.0);
+    acc += texture2D(tInput, vUv + vec2(-d.x * 2.0, 0.0)).rgb;
+    acc += texture2D(tInput, vUv + vec2( d.x * 2.0, 0.0)).rgb;
+    acc += texture2D(tInput, vUv + vec2(0.0, -d.y * 2.0)).rgb;
+    acc += texture2D(tInput, vUv + vec2(0.0,  d.y * 2.0)).rgb;
+    acc += texture2D(tInput, vUv + vec2(-d.x, -d.y)).rgb * 2.0;
+    acc += texture2D(tInput, vUv + vec2( d.x, -d.y)).rgb * 2.0;
+    acc += texture2D(tInput, vUv + vec2(-d.x,  d.y)).rgb * 2.0;
+    acc += texture2D(tInput, vUv + vec2( d.x,  d.y)).rgb * 2.0;
+    vec3 wide = acc / 12.0;
+    vec3 tight = texture2D(tDetail, vUv).rgb;
+    gl_FragColor = vec4(wide * 0.72 + tight * 0.36, 1.0);
+  }
+`;
+
+/**
+ * Pass 4: 35mm Cinema Master Composite
+ *  - Linear HDR Optical Bloom + Kodak 5219 Emulsion Halation
+ *  - Subtle outer-corner edge-only lens chromatic dispersion on tight telephoto shots (0px on cards!)
+ *  - Exact Three.js ACESFilmic tone mapping (single pass — zero double tonemapping!)
+ *  - Per-venue 3-way split-tone 35mm filmic color grade + subtle S-curve micro-contrast
+ *  - Heat- & shot-reactive optical lens vignette + luminance-masked fine 35mm film grain
+ *  - Exact IEC 61966-2-1 Linear -> sRGB encoding
+ */
+const CINEMA_COMPOSITE_FRAG = /* glsl */ `
+  uniform sampler2D tScene;
+  uniform sampler2D tBloom;
+  uniform float uExposure;
+  uniform float uBloomStrength;
+  uniform vec3 uHalationTint;
+  uniform vec3 uShadowTint;
+  uniform vec3 uHighlightTint;
+  uniform float uContrast;
+  uniform float uSaturation;
+  uniform float uVignette;
+  uniform float uCrimsonEdge;
+  uniform float uChromaEdge;
+  uniform float uGrainStrength;
+  uniform float uTime;
+  varying vec2 vUv;
+
+  // Exact Three.js r174 ACESFilmicToneMapping (AP1 RRT + ODT fit)
+  vec3 RRTAndODTFit(vec3 v) {
+    vec3 a = v * (v + 0.0245786) - 0.000090537;
+    vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081;
+    return a / b;
+  }
+
+  vec3 acesFilmic(vec3 color) {
+    const mat3 ACESInputMat = mat3(
+      0.59719, 0.07600, 0.02840,
+      0.35458, 0.90834, 0.13383,
+      0.04823, 0.01566, 0.83777
+    );
+    const mat3 ACESOutputMat = mat3(
+       1.60475, -0.10208, -0.00327,
+      -0.53108,  1.10813, -0.07276,
+      -0.07367, -0.00605,  1.07602
+    );
+    color *= uExposure / 0.6;
+    color = ACESInputMat * color;
+    color = RRTAndODTFit(color);
+    color = ACESOutputMat * color;
+    return clamp(color, 0.0, 1.0);
+  }
+
+  vec3 linearToSrgbExact(vec3 c) {
+    vec3 lo = c * 12.92;
+    vec3 hi = 1.055 * pow(max(c, vec3(0.0)), vec3(1.0 / 2.4)) - 0.055;
+    return mix(lo, hi, step(vec3(0.0031308), c));
+  }
+
+  float filmHash(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  void main() {
+    vec2 centered = vUv - 0.5;
+    float rSq = dot(centered, centered);
+    float rDist = sqrt(rSq);
+
+    // Subtle outer-edge-only anamorphic lens dispersion strictly at far frame corners during tight shots
+    vec3 hdr = texture2D(tScene, vUv).rgb;
+    if (uChromaEdge > 0.0001) {
+      float edgeCA = smoothstep(0.32, 0.68, rDist) * uChromaEdge;
+      if (edgeCA > 0.0001) {
+        vec2 caOff = centered * edgeCA;
+        hdr.r = texture2D(tScene, clamp(vUv + caOff, vec2(0.001), vec2(0.999))).r;
+        hdr.b = texture2D(tScene, clamp(vUv - caOff, vec2(0.001), vec2(0.999))).b;
+      }
+    }
+
+    // Additive Selective HDR Optical Bloom + warm Kodak 5219 Emulsion Halation
+    vec3 bloom = texture2D(tBloom, vUv).rgb;
+    float bloomEnergy = dot(bloom, vec3(0.299, 0.587, 0.114));
+    vec3 halation = bloom * mix(vec3(1.0), uHalationTint, smoothstep(0.04, 0.45, bloomEnergy));
+    hdr += halation * uBloomStrength;
+
+    // Single-pass ACES Filmic tone mapping (matching Three.js r174 exactly!)
+    vec3 col = acesFilmic(max(vec3(0.0), hdr));
+
+    // Per-venue 35mm 3-way split-tone color grading (unifies characters, cards, table & background!)
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float shadowW = 1.0 - smoothstep(0.04, 0.42, luma);
+    float highW = smoothstep(0.45, 0.90, luma);
+    vec3 gradeTint = mix(vec3(1.0), uShadowTint, shadowW * 0.62);
+    gradeTint *= mix(vec3(1.0), uHighlightTint, highW * 0.42);
+    col *= gradeTint;
+
+    // Gentle filmic S-curve micro-contrast & calibrated saturation
+    col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
+    float lumaPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = clamp(mix(vec3(lumaPost), col, uSaturation), 0.0, 1.0);
+
+    // Optical cinema lens vignette (tightens smoothly with tableHeat, close-ups & Q-spades crimson sting!)
+    float vigMask = smoothstep(0.30, 0.84, rDist);
+    vec3 vigColor = mix(vec3(0.02, 0.025, 0.035), vec3(0.28, 0.02, 0.04), uCrimsonEdge);
+    col = mix(col, col * vigColor, vigMask * clamp(uVignette, 0.0, 0.58));
+
+    // Luminance-masked fine 35mm film grain (adds photographic cohesion in dark shadows/mids, nearly 0 on bright card faces!)
+    float grainMask = (1.0 - smoothstep(0.45, 0.88, lumaPost)) * 0.78 + 0.22;
+    float g1 = filmHash(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5;
+    col = clamp(col + vec3(g1 * uGrainStrength * grainMask), 0.0, 1.0);
+
+    gl_FragColor = vec4(linearToSrgbExact(col), 1.0);
+  }
+`;
+
+function createFullscreenTriangleGeometry(): THREE.BufferGeometry {
+  const geom = new THREE.BufferGeometry();
+  // Single full-screen overscan triangle (faster than 2-tri quad, zero diagonal seam!)
+  geom.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3),
+  );
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+  return geom;
+}
+
+export class CinemaPostPipeline {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly supported: boolean;
+  private enabled = true;
+  private disposed = false;
+  private activeWorld: CanonicalWorldId = 'park_bench';
+
+  private rtWidth = 0;
+  private rtHeight = 0;
+  private msaaSamples = 4;
+
+  private sceneRT: THREE.WebGLRenderTarget | null = null;
+  private bloomExtractRT: THREE.WebGLRenderTarget | null = null;
+  private bloomDownRT: THREE.WebGLRenderTarget | null = null;
+  private bloomUpRT: THREE.WebGLRenderTarget | null = null;
+
+  private readonly quadCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly quadGeom: THREE.BufferGeometry;
+  private readonly quadScene = new THREE.Scene();
+  private readonly quadMesh: THREE.Mesh;
+
+  private readonly extractMat: THREE.ShaderMaterial;
+  private readonly downMat: THREE.ShaderMaterial;
+  private readonly upMat: THREE.ShaderMaterial;
+  private readonly compositeMat: THREE.ShaderMaterial;
+
+  private readonly uExtractTexel = { value: new THREE.Vector2(1 / 640, 1 / 400) };
+  private readonly uBloomThreshold = { value: 0.96 };
+  private readonly uDownTexel = { value: new THREE.Vector2(1 / 320, 1 / 200) };
+  private readonly uUpTexel = { value: new THREE.Vector2(1 / 320, 1 / 200) };
+
+  private readonly uExposure = { value: 1.02 };
+  private readonly uBloomStrength = { value: 0.34 };
+  private readonly uHalationTint = { value: new THREE.Color(1.14, 0.88, 0.56) };
+  private readonly uShadowTint = { value: new THREE.Color(0.94, 0.98, 1.05) };
+  private readonly uHighlightTint = { value: new THREE.Color(1.03, 1.01, 0.96) };
+  private readonly uContrast = { value: 1.05 };
+  private readonly uSaturation = { value: 1.04 };
+  private readonly uVignette = { value: 0.18 };
+  private readonly uCrimsonEdge = { value: 0.0 };
+  private readonly uChromaEdge = { value: 0.0 };
+  private readonly uGrainStrength = { value: 0.008 };
+  private readonly uTime = { value: 0.0 };
+
+  constructor(renderer: THREE.WebGLRenderer) {
+    this.renderer = renderer;
+    const caps = renderer.capabilities as { isWebGL2?: boolean; maxSamples?: number } | undefined;
+    const gl = typeof renderer.getContext === 'function' ? renderer.getContext() : null;
+    const isWebGL2 = Boolean(caps?.isWebGL2 && gl && typeof WebGL2RenderingContext !== 'undefined' && gl instanceof WebGL2RenderingContext);
+    const hasHalfFloatRender =
+      isWebGL2 &&
+      Boolean(
+        renderer.extensions?.has?.('EXT_color_buffer_half_float') ||
+          renderer.extensions?.has?.('EXT_color_buffer_float'),
+      );
+    this.supported =
+      isWebGL2 &&
+      hasHalfFloatRender &&
+      typeof renderer.setRenderTarget === 'function';
+    this.msaaSamples = this.supported ? Math.min(4, Math.max(0, caps?.maxSamples ?? 4)) : 0;
+
+    this.quadGeom = createFullscreenTriangleGeometry();
+    this.extractMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: BLOOM_EXTRACT_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        tScene: { value: null },
+        uTexelSize: this.uExtractTexel,
+        uThreshold: this.uBloomThreshold,
+      },
+    });
+    this.downMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: KAWASE_DOWN_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        tInput: { value: null },
+        uTexelSize: this.uDownTexel,
+      },
+    });
+    this.upMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: KAWASE_UP_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        tInput: { value: null },
+        tDetail: { value: null },
+        uTexelSize: this.uUpTexel,
+      },
+    });
+    this.compositeMat = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERT,
+      fragmentShader: CINEMA_COMPOSITE_FRAG,
+      depthTest: false,
+      depthWrite: false,
+      toneMapped: false,
+      uniforms: {
+        tScene: { value: null },
+        tBloom: { value: null },
+        uExposure: this.uExposure,
+        uBloomStrength: this.uBloomStrength,
+        uHalationTint: this.uHalationTint,
+        uShadowTint: this.uShadowTint,
+        uHighlightTint: this.uHighlightTint,
+        uContrast: this.uContrast,
+        uSaturation: this.uSaturation,
+        uVignette: this.uVignette,
+        uCrimsonEdge: this.uCrimsonEdge,
+        uChromaEdge: this.uChromaEdge,
+        uGrainStrength: this.uGrainStrength,
+        uTime: this.uTime,
+      },
+    });
+    this.quadMesh = new THREE.Mesh(this.quadGeom, this.compositeMat);
+    this.quadMesh.frustumCulled = false;
+    this.quadScene.add(this.quadMesh);
+
+    this.setWorld('park_bench');
+  }
+
+  public isSupported(): boolean {
+    return this.supported;
+  }
+
+  public isEnabled(): boolean {
+    return this.supported && this.enabled && !this.disposed;
+  }
+
+  public setEnabled(enabled: boolean): void {
+    this.enabled = enabled;
+  }
+
+  public setQualityTier(effectiveTier: 'high' | 'balanced' | 'medium' | 'battery'): void {
+    if (effectiveTier === 'battery') {
+      this.enabled = false;
+      return;
+    }
+    this.enabled = true;
+    const caps = this.renderer.capabilities as { maxSamples?: number } | undefined;
+    const maxS = Math.max(0, caps?.maxSamples ?? 4);
+    const nextSamples = effectiveTier === 'high' ? Math.min(4, maxS) : Math.min(2, maxS);
+    if (nextSamples !== this.msaaSamples && this.sceneRT) {
+      this.msaaSamples = nextSamples;
+      const w = this.rtWidth;
+      const h = this.rtHeight;
+      this.disposeRenderTargets();
+      if (w > 0 && h > 0) {
+        this.ensureTargets(w, h);
+      }
+    } else {
+      this.msaaSamples = nextSamples;
+    }
+  }
+
+  public setWorld(worldId: CanonicalWorldId): void {
+    this.activeWorld = worldId;
+    const g = CINEMA_VENUE_GRADES[worldId];
+    this.uShadowTint.value.setRGB(g.shadowTint[0], g.shadowTint[1], g.shadowTint[2]);
+    this.uHighlightTint.value.setRGB(g.highlightTint[0], g.highlightTint[1], g.highlightTint[2]);
+    this.uHalationTint.value.setRGB(g.halationTint[0], g.halationTint[1], g.halationTint[2]);
+    this.uBloomStrength.value = g.bloomStrength;
+    this.uBloomThreshold.value = g.bloomThreshold;
+    this.uContrast.value = g.contrast;
+    this.uSaturation.value = g.saturation;
+    this.uGrainStrength.value = g.grainStrength;
+  }
+
+  public getActiveWorldGrade(): CinemaVenueGradeProfile {
+    return CINEMA_VENUE_GRADES[this.activeWorld];
+  }
+
+  public updateFrameMood(params: {
+    elapsedSec: number;
+    exposure: number;
+    tableHeat01: number;
+    tensionVignette01: number;
+    isTightShot: boolean;
+    isMacroFelt: boolean;
+    crimsonEnv01: number;
+  }): void {
+    const g = CINEMA_VENUE_GRADES[this.activeWorld];
+    this.uTime.value = params.elapsedSec;
+    this.uExposure.value = params.exposure;
+    const heatVig = THREE.MathUtils.clamp(params.tableHeat01, 0, 1) * 0.14;
+    const shotVig = params.isMacroFelt ? 0.11 : params.isTightShot ? 0.08 : 0.0;
+    const moodVig = THREE.MathUtils.clamp(params.tensionVignette01, 0, 1) * 0.18;
+    this.uVignette.value = THREE.MathUtils.clamp(
+      g.vignetteBase + heatVig + shotVig + moodVig + params.crimsonEnv01 * 0.12,
+      0.08,
+      0.56,
+    );
+    this.uCrimsonEdge.value = THREE.MathUtils.clamp(params.crimsonEnv01, 0, 1);
+    this.uChromaEdge.value = params.isMacroFelt ? 0.0028 : params.isTightShot ? 0.0018 : 0.0;
+    this.uBloomStrength.value = g.bloomStrength * (1.0 + params.crimsonEnv01 * 0.18 + (params.isMacroFelt ? 0.10 : 0.0));
+  }
+
+  private ensureTargets(pixelW: number, pixelH: number): boolean {
+    const safeW = Math.max(64, Math.floor(pixelW));
+    const safeH = Math.max(64, Math.floor(pixelH));
+    if (this.sceneRT && this.rtWidth === safeW && this.rtHeight === safeH) {
+      return true;
+    }
+    this.disposeRenderTargets();
+
+    const halfW = Math.max(32, Math.floor(safeW * 0.5));
+    const halfH = Math.max(32, Math.floor(safeH * 0.5));
+    const qtrW = Math.max(16, Math.floor(safeW * 0.25));
+    const qtrH = Math.max(16, Math.floor(safeH * 0.25));
+
+    try {
+      this.sceneRT = new THREE.WebGLRenderTarget(safeW, safeH, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.NoColorSpace,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: true,
+        stencilBuffer: false,
+        samples: this.msaaSamples,
+      });
+      this.bloomExtractRT = new THREE.WebGLRenderTarget(halfW, halfH, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.NoColorSpace,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
+      this.bloomDownRT = new THREE.WebGLRenderTarget(qtrW, qtrH, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.NoColorSpace,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
+      this.bloomUpRT = new THREE.WebGLRenderTarget(halfW, halfH, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.NoColorSpace,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: false,
+        stencilBuffer: false,
+      });
+      this.rtWidth = safeW;
+      this.rtHeight = safeH;
+      this.uExtractTexel.value.set(1 / safeW, 1 / safeH);
+      this.uDownTexel.value.set(1 / halfW, 1 / halfH);
+      this.uUpTexel.value.set(1 / qtrW, 1 / qtrH);
+      return true;
+    } catch {
+      this.disposeRenderTargets();
+      this.enabled = false;
+      return false;
+    }
+  }
+
+  public render(scene: THREE.Scene, camera: THREE.Camera): CinemaRenderStats {
+    if (!this.isEnabled()) {
+      this.renderer.render(scene, camera);
+      return {
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        usedPostPipeline: false,
+      };
+    }
+
+    const drawSize = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(drawSize);
+    if (drawSize.x < 64 || drawSize.y < 64 || !this.ensureTargets(drawSize.x, drawSize.y)) {
+      this.renderer.render(scene, camera);
+      return {
+        drawCalls: this.renderer.info.render.calls,
+        triangles: this.renderer.info.render.triangles,
+        usedPostPipeline: false,
+      };
+    }
+
+    // 1. Render full 3D scene into Linear HDR MSAA RenderTarget (Three.js automatically skips final ACES/sRGB!)
+    this.renderer.setRenderTarget(this.sceneRT);
+    this.renderer.render(scene, camera);
+    const sceneCalls = this.renderer.info.render.calls;
+    const sceneTris = this.renderer.info.render.triangles;
+
+    // 2. Selective HDR Bright Extract (1/2 res, Karis firefly suppression)
+    this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.quadMesh.material = this.extractMat;
+    this.renderer.setRenderTarget(this.bloomExtractRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    // 3. Dual-Kawase Downsample (1/4 res)
+    this.downMat.uniforms.tInput.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.downMat;
+    this.renderer.setRenderTarget(this.bloomDownRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    // 4. Dual-Kawase Tent Upsample (1/2 res wide optical bloom + detail)
+    this.upMat.uniforms.tInput.value = this.bloomDownRT!.texture;
+    this.upMat.uniforms.tDetail.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.upMat;
+    this.renderer.setRenderTarget(this.bloomUpRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    // 5. 35mm Master Filmic Composite -> Screen (single ACES pass + Halation + Venue LUT + Vignette + Fine Grain!)
+    this.compositeMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
+    this.quadMesh.material = this.compositeMat;
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    return {
+      drawCalls: sceneCalls,
+      triangles: sceneTris,
+      usedPostPipeline: true,
+    };
+  }
+
+  private disposeRenderTargets(): void {
+    this.sceneRT?.dispose();
+    this.bloomExtractRT?.dispose();
+    this.bloomDownRT?.dispose();
+    this.bloomUpRT?.dispose();
+    this.sceneRT = null;
+    this.bloomExtractRT = null;
+    this.bloomDownRT = null;
+    this.bloomUpRT = null;
+    this.rtWidth = 0;
+    this.rtHeight = 0;
+  }
+
+  public dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.disposeRenderTargets();
+    this.quadGeom.dispose();
+    this.extractMat.dispose();
+    this.downMat.dispose();
+    this.upMat.dispose();
+    this.compositeMat.dispose();
+  }
+}

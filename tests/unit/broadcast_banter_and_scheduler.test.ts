@@ -3033,5 +3033,157 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
       }
       expect(sawGinSweep).toBe(true);
     });
+
+    it('Quick Reaction game-scope filter: zero mismatched game jargon (wild/pull/book/fish/knock/war/trick) across all 10 mascots × 4 cross-game Quick Reactions × 6 games', () => {
+      const quickReactTriggers: readonly BanterTrigger[] = [
+        'human_react_nice_play',
+        'human_react_no_way',
+        'human_react_bluff_check',
+        'human_react_good_game',
+      ];
+      const allGames: readonly GameId[] = [
+        'go_fish',
+        'classic_war',
+        'crazy_eights',
+        'old_maid',
+        'gin_rummy',
+        'hearts',
+      ];
+      const gameLockedChecks: ReadonlyArray<{ allowedGame: GameId; re: RegExp }> = [
+        { allowedGame: 'crazy_eights', re: /\b(wild|eights?)\b/i },
+        { allowedGame: 'old_maid', re: /\b(pull|pulls|pluck|old\s+maid)\b/i },
+        { allowedGame: 'go_fish', re: /\b(books?|go\s+fish|pond|fishing)\b/i },
+        { allowedGame: 'gin_rummy', re: /\b(knock|knocks|gin|deadwood|melds?)\b/i },
+        { allowedGame: 'classic_war', re: /\b(war|skirmish|spoils)\b/i },
+        { allowedGame: 'hearts', re: /\b(tricks?|hearts?\s+broken|shoot\s+the\s+moon)\b/i },
+      ];
+
+      for (const gameId of allGames) {
+        for (const mascot of ALL_MASCOTS) {
+          for (const mode of ['mobile_active', 'desktop'] as const) {
+            const engine = new ParlorBanterEngine();
+            for (const trigger of quickReactTriggers) {
+              for (let s = 0; s < 12; s += 1) {
+                const ex = engine.generateExchange(
+                  {
+                    gameId,
+                    trigger,
+                    speakerId: 'cpu-1',
+                    speakerMascot: mascot,
+                    maxLengthMode: mode,
+                  },
+                  1700 + s * 19,
+                );
+                if (mode === 'mobile_active') {
+                  assertMobileActiveLineInvariants(
+                    ex.headline,
+                    `quick_react[${gameId}|${mascot}|${trigger}|${s}]`,
+                  );
+                }
+                for (const check of gameLockedChecks) {
+                  if (check.allowedGame !== gameId) {
+                    expect(
+                      ex.headline,
+                      `Cross-game leak in ${gameId} [${mascot}|${trigger}|${mode}|${s}]: "${ex.headline}"`,
+                    ).not.toMatch(check.re);
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    });
+
+    it('blocks "early" / "head start" / "slow start" losing_grumble lines in late War Blitz-26 rounds (Rounds 20–26) across all 10 mascots', () => {
+      const engine = new ParlorBanterEngine();
+      const forbiddenLateRe =
+        /\b(early|head\s+start|slow\s+start|first\s+act|act\s+two|plenty\s+of\s+(?:road|trail)|long\s+road\s+left|many\s+miles)\b/i;
+      const modes: Array<'mobile_active' | 'desktop'> = ['mobile_active', 'desktop'];
+
+      for (const mascot of ALL_MASCOTS) {
+        for (const mode of modes) {
+          for (let round = 20; round <= 26; round += 1) {
+            for (let s = 0; s < 15; s += 1) {
+              const ex = engine.generateExchange(
+                {
+                  gameId: 'classic_war',
+                  trigger: 'losing_grumble',
+                  speakerId: 'cpu-1',
+                  speakerMascot: mascot,
+                  maxLengthMode: mode,
+                  turnNumber: round,
+                  matchProgress: round / 26,
+                },
+                3100 + round * 37 + s * 13,
+              );
+              expect(
+                ex.headline,
+                `Late-round Blitz-26 leak on Round ${round}/26 [${mascot}|${mode}|${s}]: "${ex.headline}"`,
+              ).not.toMatch(forbiddenLateRe);
+            }
+          }
+        }
+      }
+    });
+
+    it('emits cross-table rival-to-rival camaraderie exchanges when a rival eats Q♠ or loses a War royal', () => {
+      const engine = new ParlorBanterEngine();
+      // Gus teasing Hank when Hank eats the Queen of Spades in 4P Hearts
+      let sawCrossTableQueen = false;
+      for (let s = 1; s <= 40; s += 1) {
+        const ex = engine.generateExchange(
+          {
+            gameId: 'hearts',
+            trigger: 'hearts_queen_dumped',
+            speakerId: 'cpu-2',
+            speakerMascot: 'barnaby',
+            targetPlayerId: 'cpu-1',
+            targetMascot: 'mochi',
+            targetName: 'Hank',
+            otherSeatedRivals: [
+              { playerId: 'cpu-1', name: 'Hank', mascotId: 'mochi' },
+              { playerId: 'cpu-2', name: 'Gus', mascotId: 'barnaby' },
+              { playerId: 'cpu-3', name: 'Cleo', mascotId: 'vesper' },
+            ],
+            maxLengthMode: 'desktop',
+          },
+          5100 + s * 29,
+        );
+        if (ex.reply && ex.reply.mascotId === 'mochi' && /Hank/i.test(ex.headline)) {
+          sawCrossTableQueen = true;
+          break;
+        }
+      }
+      expect(sawCrossTableQueen).toBe(true);
+
+      // Hector reacting when losing a buried Ace in War with Gus seated
+      let sawWarAceCrossTable = false;
+      for (let s = 1; s <= 40; s += 1) {
+        const ex = engine.generateExchange(
+          {
+            gameId: 'classic_war',
+            trigger: 'war_stolen_royal',
+            speakerId: 'cpu-1',
+            speakerMascot: 'bramwell',
+            targetPlayerId: 'cpu-2',
+            targetMascot: 'barnaby',
+            targetName: 'Gus',
+            stolenRoyalsLabel: 'Ace of Spades',
+            otherSeatedRivals: [
+              { playerId: 'cpu-1', name: 'Hector', mascotId: 'bramwell' },
+              { playerId: 'cpu-2', name: 'Gus', mascotId: 'barnaby' },
+            ],
+            maxLengthMode: 'desktop',
+          },
+          6200 + s * 31,
+        );
+        if (ex.reply && ex.reply.mascotId === 'barnaby' && /Ace of Spades/i.test(ex.headline)) {
+          sawWarAceCrossTable = true;
+          break;
+        }
+      }
+      expect(sawWarAceCrossTable).toBe(true);
+    });
   });
 });

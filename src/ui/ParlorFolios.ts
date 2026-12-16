@@ -1,4 +1,5 @@
 import type { AudioEngine } from '../audio';
+import { MUSIC_TRACKS } from '../audio/manifest';
 import {
   ACHIEVEMENTS_CATALOG,
   COLLECTOR_UNLOCKS_CATALOG,
@@ -7,25 +8,23 @@ import {
   MASCOTS_CATALOG,
   WORLDS_CATALOG,
   getGameDef,
+  getMascotDef,
   getRankShortLabel,
   getSuitSymbol,
+  getWorldDef,
   resolveDeckId,
   resolveWorldId,
 } from '../core/catalog';
 import { buildStreakCalendar, getDailyChallengeForDate } from '../core/daily';
 import type {
-  CameraMode,
   Card,
   DeckId,
   DifficultyTier,
   GameId,
-  LayoutMode,
   MascotId,
-  QualityTier,
   SaveState,
   WorldId,
 } from '../core/types';
-import { MASCOT_AI_PERSONALITIES } from '../games/personalities';
 import type {
   ClubTableConfig,
   TableSceneVisualState,
@@ -39,24 +38,46 @@ import {
 } from '../pwa/offlineImages';
 import { applyAppUpdate, checkForAppUpdate, getCurrentBuildId } from '../pwa/updater';
 import type { KeyboardFocusCue } from '../scene/TableStage';
+import { withAssetVersion } from '../scene/assetVersion';
+import {
+  START_SCREEN_BLADES,
+  getGameCoverArtUrl,
+  resolvePublicAssetUrl,
+} from './StartScreenHub';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
   getGameplayOptions,
   getHouseRules,
   normalizeHouseRules,
   type BanterFrequencyMode,
-  type BroadcastOddsMode,
-  type BroadcastPacePreset,
-  type CameraIntensityMode,
-  type GamePace,
   type GameplayOptions,
   type HouseRulesOptions,
-  type PreferredSortMode,
 } from '../storage/saveStore';
 
-export type FolioTabId = 'games_setup' | 'worlds_decks' | 'decks' | 'partners' | 'rules_daily' | 'audio';
+export type FolioTabId =
+  | 'games_setup'
+  | 'worlds_decks'
+  | 'decks'
+  | 'partners'
+  | 'daily'
+  | 'rules'
+  | 'trophies'
+  | 'audio'
+  | 'settings'
+  | 'rules_daily';
 
-export function normalizeFolioTabId(rawTab: string | FolioTabId | undefined | null): FolioTabId {
+export type SpatialTrayKind =
+  | 'worlds_decks'
+  | 'partners'
+  | 'decks'
+  | 'daily'
+  | 'rules'
+  | 'settings'
+  | 'games_setup';
+
+export function normalizeFolioTabId(
+  rawTab: string | FolioTabId | undefined | null,
+): Exclude<FolioTabId, 'rules_daily'> {
   switch (rawTab) {
     case 'games_setup':
     case 'games':
@@ -74,15 +95,586 @@ export function normalizeFolioTabId(rawTab: string | FolioTabId | undefined | nu
       return 'worlds_decks';
     case 'rules_daily':
     case 'daily':
+      return 'daily';
+    case 'rules':
+    case 'guide':
+      return 'rules';
     case 'trophies':
-      return 'rules_daily';
+    case 'achievements':
+      return 'trophies';
     case 'audio':
     case 'audio_build':
-    case 'studio':
       return 'audio';
+    case 'settings':
+    case 'studio':
+    case 'preferences':
+    case 'broadcast':
+      return 'settings';
     default:
-      return 'games_setup';
+      return 'settings';
   }
+}
+
+function resolveSpatialTrayKind(tab: Exclude<FolioTabId, 'rules_daily'>): SpatialTrayKind {
+  switch (tab) {
+    case 'audio':
+    case 'settings':
+      return 'settings';
+    case 'daily':
+    case 'trophies':
+      return 'daily';
+    case 'worlds_decks':
+    case 'partners':
+    case 'decks':
+    case 'rules':
+    case 'games_setup':
+      return tab;
+  }
+}
+
+const GAME_CREST_PALETTE: Readonly<
+  Record<GameId, { suit: string; tone: 'gold' | 'ruby'; top: string; mid: string; deep: string }>
+> = {
+  go_fish: { suit: '♣', tone: 'gold', top: '#1a5363', mid: '#103744', deep: '#081f29' },
+  classic_war: { suit: '♠', tone: 'gold', top: '#811f28', mid: '#59121a', deep: '#33080d' },
+  crazy_eights: { suit: '♦', tone: 'ruby', top: '#805018', mid: '#58340c', deep: '#311b05' },
+  old_maid: { suit: '♠', tone: 'gold', top: '#582654', mid: '#3b163a', deep: '#200a21' },
+  gin_rummy: { suit: '♥', tone: 'ruby', top: '#185339', mid: '#0e3826', deep: '#071f15' },
+  hearts: { suit: '♥', tone: 'ruby', top: '#74182e', mid: '#4e0e1e', deep: '#2b0610' },
+};
+
+function getPlaybillStyleAttr(gameId: GameId): string {
+  const p = GAME_CREST_PALETTE[gameId] ?? GAME_CREST_PALETTE.hearts;
+  return `--playbill-top:${p.top};--playbill-mid:${p.mid};--playbill-deep:${p.deep};`;
+}
+
+function renderGameCoverThumb(gameId: GameId, size: 'sm' | 'md' = 'sm'): string {
+  const blade = START_SCREEN_BLADES.find((b) => b.id === gameId) ?? START_SCREEN_BLADES[0];
+  const coverUrl = getGameCoverArtUrl(gameId);
+  return `
+    <span class="playbill-cover-thumb playbill-cover-thumb--${size}" style="--token-top:${blade.enamelTop};--token-deep:${blade.enamelDeep};" aria-hidden="true">
+      <img class="playbill-cover-thumb__img" src="${esc(coverUrl)}" loading="eager" decoding="async" alt="" />
+    </span>
+  `;
+}
+
+interface RulebookSection {
+  num: string;
+  heading: string;
+  body: string;
+  items?: string[];
+}
+
+interface CompleteRulebookChapter {
+  specs: string;
+  tagline: string;
+  sections: RulebookSection[];
+}
+
+function formatRuleInlineHtml(text: string): string {
+  return esc(text).replace(
+    /\[((?:[A-Z0-9]{1,2})?[♠♥♦♣])\]/g,
+    (_m, cardTok: string) => {
+      const isRed = cardTok.includes('♥') || cardTok.includes('♦');
+      return `<span class="rule-card-chip ${isRed ? 'rule-card-chip--ruby' : 'rule-card-chip--ink'}">${cardTok}</span>`;
+    },
+  );
+}
+
+interface RuleDiagramCard {
+  label: string;
+  tone?: 'ink' | 'ruby' | 'back' | 'gold';
+}
+
+interface RuleDiagramStep {
+  caption: string;
+  cards: RuleDiagramCard[];
+  outcome?: string;
+}
+
+function renderRulebookDiagramHtml(gameId: GameId): string {
+  const miniCard = (c: RuleDiagramCard): string => {
+    if (c.tone === 'back') {
+      return `<span class="rule-mini-card rule-mini-card--back" aria-hidden="true">❖</span>`;
+    }
+    const cls =
+      c.tone === 'ruby'
+        ? 'rule-mini-card--ruby'
+        : c.tone === 'gold'
+          ? 'rule-mini-card--gold'
+          : 'rule-mini-card--ink';
+    return `<span class="rule-mini-card ${cls}">${esc(c.label)}</span>`;
+  };
+
+  let steps: RuleDiagramStep[];
+  switch (gameId) {
+    case 'classic_war':
+      steps = [
+        { caption: 'Tie Clash', cards: [{ label: 'K♠' }, { label: 'K♥', tone: 'ruby' }] },
+        { caption: 'Burn Face-Down', cards: [{ label: '', tone: 'back' }, { label: '', tone: 'back' }, { label: '', tone: 'back' }] },
+        { caption: 'Champion Flip', cards: [{ label: 'A♠', tone: 'gold' }], outcome: 'Sweeps All!' },
+      ];
+      break;
+    case 'hearts':
+      steps = [
+        { caption: 'Trick 1 Lead', cards: [{ label: '2♣' }] },
+        { caption: 'Dodge Penalties', cards: [{ label: '♥', tone: 'ruby' }, { label: 'Q♠', tone: 'gold' }], outcome: '+1 / +13' },
+        { caption: 'All 26 Pts', cards: [{ label: 'A♥', tone: 'ruby' }, { label: 'Q♠' }], outcome: 'Shoot Moon!' },
+      ];
+      break;
+    case 'gin_rummy':
+      steps = [
+        { caption: '3–4 Rank Set', cards: [{ label: '7♠' }, { label: '7♥', tone: 'ruby' }, { label: '7♦', tone: 'ruby' }] },
+        { caption: 'Suited Run', cards: [{ label: '10♥', tone: 'ruby' }, { label: 'J♥', tone: 'ruby' }, { label: 'Q♥', tone: 'ruby' }] },
+        { caption: 'Deadwood ≤ 10', cards: [{ label: '4♣', tone: 'gold' }], outcome: 'Knock / Gin!' },
+      ];
+      break;
+    case 'crazy_eights':
+      steps = [
+        { caption: 'Match Suit/Rank', cards: [{ label: '5♥', tone: 'ruby' }, { label: '9♥', tone: 'ruby' }] },
+        { caption: 'Drop Any 8', cards: [{ label: '8♦', tone: 'gold' }], outcome: 'Wild Suit!' },
+        { caption: 'Action Club', cards: [{ label: '2♠' }, { label: 'Q♥', tone: 'ruby' }], outcome: '+2 / Skip' },
+      ];
+      break;
+    case 'old_maid':
+      steps = [
+        { caption: 'Pluck Blind', cards: [{ label: '', tone: 'back' }, { label: '', tone: 'back' }] },
+        { caption: 'Auto-Pair', cards: [{ label: '9♣' }, { label: '9♦', tone: 'ruby' }], outcome: 'Clears Fast!' },
+        { caption: 'Lone Queen', cards: [{ label: 'Q♠', tone: 'gold' }], outcome: 'Avoid Last!' },
+      ];
+      break;
+    default:
+      steps = [
+        { caption: 'Ask Held Rank', cards: [{ label: '7♠' }] },
+        { caption: 'Complete Book', cards: [{ label: '7♠' }, { label: '7♥', tone: 'ruby' }, { label: '7♦', tone: 'ruby' }, { label: '7♣' }], outcome: '1 Pt Book' },
+        { caption: 'Club Rules', cards: [{ label: 'K♠', tone: 'gold' }, { label: 'K♥', tone: 'ruby' }, { label: 'K♣' }], outcome: 'Trio + Cap' },
+      ];
+      break;
+  }
+
+  return `
+    <div class="rulebook-diagram" data-testid="rulebook-diagram-${gameId}" aria-label="Visual play summary">
+      ${steps
+        .map(
+          (st, ix) => `
+            <div class="rulebook-diagram__step">
+              <span class="rulebook-diagram__caption">${esc(st.caption)}</span>
+              <div class="rulebook-diagram__cards">${st.cards.map(miniCard).join('')}</div>
+              ${st.outcome ? `<span class="rulebook-diagram__outcome">${esc(st.outcome)}</span>` : ''}
+            </div>
+            ${ix < steps.length - 1 ? '<span class="rulebook-diagram__arrow" aria-hidden="true">▸</span>' : ''}
+          `,
+        )
+        .join('')}
+    </div>
+  `;
+}
+
+function renderTrophyMedalSvg(icon: string): string {
+  switch (icon) {
+    case 'fish':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 12c2.5-4 7.5-5 12.5-1.5C14 14 9 16 6.5 12Z"/><path d="M6.5 12 2.5 8.5v7L6.5 12Z"/><circle cx="15" cy="11.2" r="1" fill="currentColor" stroke="none"/></svg>`;
+    case 'anchor':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="5.2" r="2.2"/><path d="M12 7.4V20M8 10.5h8M5 14a7 7 0 0 0 14 0"/></svg>`;
+    case 'swords':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 17.5 3 6V3h3l11.5 11.5"/><path d="m13 19 6-6"/><path d="m16 16 4 4"/><path d="M9.5 17.5 21 6V3h-3L6.5 14.5"/><path d="m11 19-6-6"/><path d="m8 16-4 4"/></svg>`;
+    case 'shield':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 5 6v5.5c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6l-7-3Z"/><path d="M9.5 12.2 11.3 14l3.7-3.8"/></svg>`;
+    case 'crown':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17.5 5 8l4.5 3.5L12 6l2.5 5.5L19 8l1.5 9.5h-17Z"/><path d="M4.5 20h15"/></svg>`;
+    case 'compass':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="16.2 7.8 14.1 14.1 7.8 16.2 9.9 9.9 16.2 7.8" fill="currentColor" stroke="none"/></svg>`;
+    case 'zap':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13.2 2.5 4.5 13.5 11.5 13.5 10.5 21.5 19.5 10.5 12.5 10.5 13.2 2.5"/></svg>`;
+    case 'sparkles':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="M18.5 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2Z"/></svg>`;
+    case 'locket':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6l-1.2 3h-3.6L9 3Z"/><ellipse cx="12" cy="14" rx="6.5" ry="7.2"/><path d="M12 10.6c1.1-1.3 3.2-.6 3.2 1.1 0 1.8-3.2 3.8-3.2 3.8s-3.2-2-3.2-3.8c0-1.7 2.1-2.4 3.2-1.1Z" fill="currentColor" stroke="none"/></svg>`;
+    case 'eye':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 12s3.6-6.2 9.8-6.2 9.8 6.2 9.8 6.2-3.6 6.2-9.8 6.2S2.2 12 2.2 12Z"/><circle cx="12" cy="12" r="2.8"/></svg>`;
+    case 'gem':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 18 4 21.5 9.5 12 20.5 2.5 9.5"/><path d="M2.5 9.5h19M9 4l-1.5 5.5L12 20.5 16.5 9.5 15 4"/></svg>`;
+    case 'clip':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-8.49 8.49a5.5 5.5 0 0 1-7.78-7.78l8.49-8.49a3.5 3.5 0 0 1 4.95 4.95l-8.49 8.48a1.5 1.5 0 0 1-2.12-2.12l7.78-7.78"/></svg>`;
+    case 'cards':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="10.5" height="14.5" rx="1.8"/><path d="M14.5 7.5 19 8.8a1.8 1.8 0 0 1 1.2 2.2l-2.6 9.2a1.8 1.8 0 0 1-2.2 1.2l-3.8-1.1"/></svg>`;
+    case 'trophy':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 20h8M12 15v5M6 4h12v5a6 6 0 0 1-12 0V4Z"/><path d="M6 6H3.5v2a3 3 0 0 0 3 3M18 6h2.5v2a3 3 0 0 1-3 3"/></svg>`;
+    case 'heart':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M12 20.4s-7.5-4.8-9.3-9.3C1.4 7.8 3.6 4.5 7 4.5c2 0 3.7 1.1 5 2.7 1.3-1.6 3-2.7 5-2.7 3.4 0 5.6 3.3 4.3 6.6-1.8 4.5-9.3 9.3-9.3 9.3Z"/></svg>`;
+    case 'diamond':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><polygon points="12 2.6 19.6 12 12 21.4 4.4 12"/></svg>`;
+    case 'moon':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.2 14.8A8.4 8.4 0 1 1 9.2 3.8a6.8 6.8 0 0 0 11 11Z"/></svg>`;
+    case 'users':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8.5" r="3"/><path d="M3.5 19.5a5.5 5.5 0 0 1 11 0"/><circle cx="16.5" cy="9.5" r="2.4"/><path d="M16.5 14.5a4.2 4.2 0 0 1 4 4.5"/></svg>`;
+    case 'calendar':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.2"/><path d="M8 3v4M16 3v4M3.5 10h17"/><path d="m12 13 1 2 2.2.3-1.6 1.5.4 2.2-2-1-2 1 .4-2.2-1.6-1.5 2.2-.3 1-2Z" fill="currentColor" stroke="none"/></svg>`;
+    case 'flame':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5c1.5 3 5.5 5.4 5.5 10.2A5.5 5.5 0 1 1 6.5 12.7c0-2.4 1.3-4.6 3-6.2-.1 1.6.7 2.8 2 3.3-.6-2.3-.4-5 .5-7.3Z"/></svg>`;
+    case 'brain':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5a3.5 3.5 0 0 0-3.5 3.5c-1.7.4-3 1.9-3 3.8 0 1.6.9 3 2.3 3.6-.1 2.2 1.6 4.1 3.9 4.1 1.1 0 2.1-.5 2.8-1.3V4.5h-2.5Z"/><path d="M14.5 4.5a3.5 3.5 0 0 1 3.5 3.5c1.7.4 3 1.9 3 3.8 0 1.6-.9 3-2.3 3.6.1 2.2-1.6 4.1-3.9 4.1-1.1 0-2.1-.5-2.8-1.3V4.5h2.5Z"/></svg>`;
+    case 'book':
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h12.5v16.5H7a2.5 2.5 0 0 0-2.5 2.5V5.5Z"/><path d="M4.5 19.5A2.5 2.5 0 0 1 7 17h12.5"/></svg>`;
+    default:
+      return `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1L12 16.9 6.6 19.8l1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>`;
+  }
+}
+
+function getTrophyGameTag(gameId: GameId | 'club'): string {
+  switch (gameId) {
+    case 'hearts':
+      return 'Hearts';
+    case 'gin_rummy':
+      return 'Gin Rummy';
+    case 'classic_war':
+      return 'Classic War';
+    case 'crazy_eights':
+      return 'Crazy Eights';
+    case 'old_maid':
+      return 'Old Maid';
+    case 'go_fish':
+      return 'Go Fish';
+    case 'club':
+    default:
+      return 'Club';
+  }
+}
+
+function shortDeckRailTitle(name: string): string {
+  return name
+    .replace(/^Vegas Strip Jumbo '74$/i, "Vegas Strip '74")
+    .replace(/^House of Ten\s*[—-]\s*Cast Edition$/i, 'House of Ten Cast')
+    .replace(/^Shibuya 1989 Synth-Arcade$/i, "Shibuya '89 Arcade")
+    .replace(/^Edo Ukiyo-e Woodblock$/i, 'Edo Woodblock')
+    .replace(/^1962 Golden-Age Pulp Comic$/i, "Pulp Comic '62")
+    .replace(/^1950s Sailor Tattoo Flash$/i, 'Sailor Flash 1950s')
+    .replace(/^Oaxaca Loteria Woodcut$/i, 'Oaxaca Loteria')
+    .replace(/^1958 Cyanotype Blueprint$/i, "Cyanotype '58")
+    .replace(/^1972 Risograph Folk Garden$/i, "Risograph '72")
+    .replace(/^1898 Mucha Art Nouveau$/i, 'Mucha 1898')
+    .replace(/^Custom Heirloom Photo$/i, 'Custom Photo');
+}
+
+const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
+  go_fish: {
+    specs: '2–3 Players · 52 Cards · Classic Books & Club Trios',
+    tagline: 'Read your rivals, remember every ask, and haul complete Books off the felt.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Collect complete 4-card Books of the same rank (Traditional Classic) or score the highest points via 3-card Trios, 4th-card Caps, and Hook wagers (Club Variation).',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Deal',
+        body: 'Each player is dealt 7 cards in a 2-player match (or 5 cards in 3-player). Remaining cards fan face-down in the center Pond.',
+      },
+      {
+        num: '03',
+        heading: 'On Your Turn',
+        body: 'You must hold at least one card of any rank you ask for:',
+        items: [
+          'Tap a card in your hand (or tap a rival first in 3-player) to ask that rival for all cards of that rank.',
+          'HIT: The rival hands over every matching card and you keep your turn to ask again!',
+          'GO FISH: If they hold none, tap the center Pond to draw 1 card. Drawing the exact rank you asked for ("Fished Your Wish") earns another turn!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Special Rules & Variations',
+        body: 'Choose your ruleset right on the pre-game card plaque:',
+        items: [
+          'Traditional Classic: Complete 4-of-a-kind Books lay down automatically for 1 pt each. Play continues until all 13 Books are claimed.',
+          'Club Trios & Cap 4th: Lay 3-of-a-kind Trios immediately (15 + 3× rank value), steal/Cap any 4th card onto an existing Trio (+15 + rank), and tap the Brass Hook Coin to wager ±20 pts on a bold ask.',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'In Classic mode, the player with the most of the 13 Books wins. In Club mode, Trios, 4th-card Caps, Clean Outs (+15), and Hooks add up to the match target.',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Tap any card in your hand to select its rank, then tap Ask (or flick up on the card). Tap a rival seat to switch targets in 3-player, or tap TV / Overhead to inspect laid Books.',
+      },
+    ],
+  },
+  classic_war: {
+    specs: '2 Players · 52 Cards · Classic, Blitz 26 & Tactical 3-Card',
+    tagline: 'Head-to-head face-down flips where matching ranks ignite a winner-take-all War.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Capture all 52 cards in Traditional Classic War — or finish ahead in captured cards after 26 head-to-head clashes in Blitz 26.',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Deal',
+        body: 'A full 52-card deck is split evenly (26 face-down cards each). Aces are always high ([A♠] beats [K♥] down to [2♣]); suits never break ties.',
+      },
+      {
+        num: '03',
+        heading: 'On Your Turn',
+        body: 'Every clash resolves cleanly in one tap:',
+        items: [
+          'Tap your face-down stack (or the Flip button) so both players reveal their top battle card simultaneously.',
+          'The higher rank sweeps both cards neatly to the bottom of the winner’s deck (strict first-in, first-out order).',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'When Ranks Tie — WAR!',
+        body: 'Matching ranks (e.g. [K♠] vs [K♥]) trigger an instant War for the entire table pot:',
+        items: [
+          'Both players place 3 face-down burn cards (or 1 card if set in House Rules) onto the felt, then flip 1 decisive War Champion face-up.',
+          'The higher Champion sweeps every single card in the pot — consecutive ties chain into Double & Triple Wars!',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Variations & Winning',
+        body: 'Traditional Classic runs until one player holds all 52 cards. Blitz 26 decides the winner after 26 brisk skirmishes. Tactical 3-Card Hand lets you hold 3 visible cards and choose which rank marches into each clash.',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Tap your deck or the Flip blade to battle; during Tactical mode, tap any of your 3 cards and flick up to send it forward. Tap the Cards button anytime to review recent War spoils.',
+      },
+    ],
+  },
+  crazy_eights: {
+    specs: '2–4 Players · 52 Cards · Wild Eights & Action Club',
+    tagline: 'Match the suit or rank, drop an 8 to hijack the table, and empty your hand first.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Be the first player to play every card from your hand. When you go out, you score points for all cards still trapped in your rivals’ hands.',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Deal',
+        body: 'In 2-player games each seat gets 7 cards (5 cards in 3–4 player games). One starter card flips face-up to launch the discard pile (a starter [8♠] is buried back into stock).',
+      },
+      {
+        num: '03',
+        heading: 'On Your Turn',
+        body: 'Play any legal card onto the center pile:',
+        items: [
+          'Match either the active Suit or the Rank of the top discard card — or drop ANY 8 at any time.',
+          'Play an 8 ([8♥], [8♠], [8♦], [8♣]) to summon the 4-Suit Brass Medallions and declare the new active suit!',
+          'No playable card? Tap the Stock pile to draw (Draw-Until-Playable in Classic, or 1-Draw & Pass in Action Club).',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Special Rules & Variations',
+        body: 'Classic Wild Eights keeps only 8s special. Countdown Action Club spices up the table with stackable Draw-2 Twos ([2♥]), Queen Skips ([Q♠]), and Jack Reverses ([J♦]).',
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'Cards left in rivals’ hands score: any 8 = 50 pts, [K♠]/[Q♥]/[J♣] = 10 pts, [A♦] = 1 pt, and 2–10 = face value. First player to reach the match target (50 / 100 / 200 pts) wins!',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Unplayable cards tuck slightly lower so legal plays stand out immediately. Tap a card to lift it and tap again (or flick up) to play it onto the felt.',
+      },
+    ],
+  },
+  old_maid: {
+    specs: '2–4 Players · 51 Cards · Pure Blind & Tell-Hunter',
+    tagline: 'Pair off every rank fast, read your neighbor’s poker face, and dodge the lone Queen.',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Clear every card from your hand by forming matching rank pairs — and avoid being the last player stranded holding the lone unpaired Queen (the Old Maid).',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Deal',
+        body: 'One Queen is removed from a 52-card deck leaving 51 cards, which are dealt out completely. Any pairs already in your opening hand clear onto the table before turn 1.',
+      },
+      {
+        num: '03',
+        heading: 'On Your Turn',
+        body: 'Every turn is a nerve-wracking blind draw from your neighbor:',
+        items: [
+          'Inspect your neighbor’s fanned cards and tap any face-down slot to pluck it into your hand.',
+          'If the drawn card matches a rank you already hold, the pair automatically flashes and lays down onto the table!',
+          'Watch your neighbor’s eyes and fingers — once you empty your hand, you escape safe!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Pure Blind vs. Tell-Hunter',
+        body: 'Choose pure suspense or parlor mind-games:',
+        items: [
+          'Traditional Pure Blind: Any two Queens pair off normally; zero tells and zero points — sole loser is the final Old Maid.',
+          'Tell-Hunter Parlor: [Q♣] is removed so marked [Q♠] can NEVER pair! Hover over a rival’s fan to spot twitch tells, tap Mix Hand to scramble your own fan, and earn parlor stakes.',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'In Classic mode, escaping without the lone Queen wins outright. In Tell-Hunter, live pairs earn +5 pts, safe finishes award +15 / +10 / +5 pts, and getting stuck with [Q♠] costs -10 pts.',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Tap directly on any face-down card in your neighbor’s fanned hand to pluck it. Tap Mix Hand anytime to shuffle your held cards and throw off rivals!',
+      },
+    ],
+  },
+  gin_rummy: {
+    specs: '2 Players · 52 Cards · Standard Gin & Oklahoma',
+    tagline: 'Sculpt 10 cards into Sets and Suited Runs, cut deadwood to ≤ 10, and Knock or cry Gin!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Organize your 10 cards into valid Melds — Sets (3–4 of a rank like [7♠][7♥][7♦]) and Suited Runs (3+ consecutive same suit like [10♥][J♥][Q♥]; Ace is low [A♣][2♣][3♣]) — to minimize unmatched Deadwood.',
+      },
+      {
+        num: '02',
+        heading: 'Setup & Turn-1 Upcard Pass',
+        body: 'Each player receives 10 cards and one upcard starts the Discard pile. On Turn 1 only, the non-dealer may Take or Pass the opening upcard; if both pass, the non-dealer draws from Stock.',
+      },
+      {
+        num: '03',
+        heading: 'On Your Turn',
+        body: 'Every turn has two crisp steps:',
+        items: [
+          'DRAW 1 card — either the face-up top Discard card or a blind card from the Stock deck.',
+          'DISCARD 1 card back onto the Discard pile (you may never immediately discard the exact upcard you just picked up).',
+          'KNOCK OR GIN: Whenever your remaining 10 cards have ≤ 10 deadwood pts (0 pts for Gin!), tap the crimson Knock / Gin blade before discarding!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Layoffs, Undercuts & Oklahoma',
+        body: 'Know the sharpest tactical swings:',
+        items: [
+          'Defender Layoffs & Undercut: On a regular Knock (not Gin), the defender may lay off deadwood onto the Knocker’s melds. If defender’s deadwood ties or beats the Knocker, defender scores +25 Undercut + the difference!',
+          'Oklahoma Gin: The opening upcard sets the Knock cap (Ace = Gin-only!), and a Spade upcard doubles the entire hand score.',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Winning',
+        body: 'Deadwood values: Ace = 1, 2–9 = face value, 10/[J♠]/[Q♥]/[K♦] = 10. Regular Knock scores the deadwood difference; pure Gin adds +25 bonus (zero layoffs); 11-card Big Gin adds +31!',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'Tap Stock or Discard to draw, tap any card (or flick up) to discard, and watch your live Deadwood counter automatically highlight your optimal meld groups!',
+      },
+    ],
+  },
+  hearts: {
+    specs: '4 Players · 52 Cards · Classic Pass-3 & Jack of Diamonds',
+    tagline: 'Dodge every Heart and the dreaded Queen of Spades — or take all 26 to Shoot the Moon!',
+    sections: [
+      {
+        num: '01',
+        heading: 'Goal',
+        body: 'Finish with the LOWEST total score when any player hits the match limit (50 / 100 / 150 pts). Every Heart ([♥]) costs +1 penalty point, and the Queen of Spades ([Q♠]) costs a devastating +13 points!',
+      },
+      {
+        num: '02',
+        heading: 'Setup & 4-Way Pass',
+        body: 'All 52 cards are dealt (13 each). Before Trick 1, select 3 cards to pass: Hand 1 passes Left, Hand 2 Right, Hand 3 Across, and Hand 4 is a Hold (no pass).',
+      },
+      {
+        num: '03',
+        heading: 'On Your Turn',
+        body: 'Play 13 tricks per hand following classic trick-taking discipline:',
+        items: [
+          'The holder of the Two of Clubs ([2♣]) ALWAYS leads Trick 1.',
+          'You MUST follow the led suit if you hold any card of that suit; highest card of the led suit wins the trick and leads next.',
+          'Void in the led suit? You may discard any card — the classic moment to dump [Q♠] or high Hearts onto a rival!',
+        ],
+      },
+      {
+        num: '04',
+        heading: 'Breaking Hearts & Shooting the Moon',
+        body: 'Master the three signature rules of Hearts:',
+        items: [
+          'Trick-1 Safety: No Heart or [Q♠] may be played on Trick 1 (unless your hand contains only penalty cards).',
+          'Breaking Hearts: You cannot lead a Heart until Hearts have been "broken" by someone discarding a Heart on an earlier trick (or if you hold only Hearts).',
+          'Shoot the Moon: Capture ALL 13 Hearts + [Q♠] (26 pts) in one hand to blast every rival with +26 pts (or subtract -26 from yourself to survive!).',
+        ],
+      },
+      {
+        num: '05',
+        heading: 'Scoring & Jack of Diamonds',
+        body: 'Each Heart = +1 pt, [Q♠] = +13 pts. Enable the optional Jack of Diamonds ([J♦]) ruleset so capturing [J♦] awards a thrilling -10 pt bonus!',
+      },
+      {
+        num: '06',
+        heading: 'Touch & Table Controls',
+        body: 'During Passing, tap 3 cards and hit Pass 3. During play, illegal cards tuck down subtly; tap a legal card to stage it and tap/flick up to play onto the trick.',
+      },
+    ],
+  },
+};
+
+function renderSuitCrownEyebrow(label: string): string {
+  return `
+    <div class="parlor-suit-crown" aria-hidden="true">
+      <span class="parlor-suit-crown__pip parlor-suit-crown__pip--gold">♠</span>
+      <span class="parlor-suit-crown__pip parlor-suit-crown__pip--ruby">♥</span>
+      <span class="parlor-suit-crown__text">${esc(label)}</span>
+      <span class="parlor-suit-crown__pip parlor-suit-crown__pip--ruby">♦</span>
+      <span class="parlor-suit-crown__pip parlor-suit-crown__pip--gold">♣</span>
+    </div>
+  `;
+}
+
+const RIVAL_PLAYSTYLE_SHORT: Readonly<Record<MascotId, string>> = {
+  mochi: 'Stubborn Grinder',
+  barnaby: 'Reckless Gambler',
+  vesper: 'Sly Trap-Setter',
+  pip: 'Royal Hoarder',
+  aldous: 'Defensive Rock',
+  bramwell: 'Memory Shark',
+  rocco: 'Chaos Trickster',
+  clover: 'Eager Friendly',
+  peacock: 'Showboat Bluffer',
+  chameleon: 'Shifty Opportunist',
+};
+
+function shortVenueLabel(name: string): string {
+  return name
+    .replace(/^Rainy Orient Express Pullman$/i, 'Pullman Express')
+    .replace(/^Sunlit\s+/i, '')
+    .replace(/^Grandma's\s+/i, '')
+    .replace(/^Abyssal\s+/i, '')
+    .replace(/^Velvet Parlor\s*\/\s*Classic Club$/i, 'Velvet Club');
+}
+
+function shortVariantLabel(label: string): string {
+  return label
+    .replace(/\s*\(Traditional\)$/i, '')
+    .replace(/^Classic 4-Card Books$/i, '4-Card Books')
+    .replace(/^Club Trios & Cap 4th$/i, 'Club Trios')
+    .replace(/^Classic Face-Down War$/i, 'Classic War')
+    .replace(/^Blitz 26-Flip Sprint$/i, 'Blitz 26')
+    .replace(/^Tactical 3-Card Hand$/i, '3-Card Hand')
+    .replace(/^Classic Wild Eights$/i, 'Classic')
+    .replace(/^Countdown Action Club$/i, 'Action Club')
+    .replace(/^Classic Pure Blind$/i, 'Classic')
+    .replace(/^Tell-Hunter Parlor$/i, 'Tell-Hunter')
+    .replace(/^Standard Gin \(Knock ≤ 10\)$/i, 'Standard')
+    .replace(/^Oklahoma Gin$/i, 'Oklahoma')
+    .replace(/^Classic Pass-3 Hearts$/i, 'Classic')
+    .replace(/^Jack of Diamonds \(-10\)$/i, 'Jack ♦ (-10)');
 }
 
 function esc(text: string): string {
@@ -126,68 +718,73 @@ function resolveActiveHouseRules(
   });
 }
 
-function renderHouseRulesRowsHtml(
+function renderInlineHouseRulesHtml(
   gameId: GameId,
   hr: HouseRulesOptions,
   prefix: 'folio' | 'pregame',
 ): string {
-  const pill = (
+  const opt = (
     key: keyof HouseRulesOptions,
     val: string,
     label: string,
     selected: boolean,
   ): string =>
-    `<button type="button" class="stamp-toggle folio-seg-btn ${selected ? 'is-selected' : ''}" data-house-rule-key="${key}" data-house-rule-val="${val}" data-testid="${prefix}-hr-${key}-${val}">${esc(label)}</button>`;
+    `<button type="button" class="hairline-choice ${selected ? 'is-selected' : ''}" data-house-rule-key="${key}" data-house-rule-val="${val}" data-testid="${prefix}-hr-${key}-${val}">${esc(label)}</button>`;
+
+  const sep = `<span class="hairline-switch__sep" aria-hidden="true">/</span>`;
 
   switch (gameId) {
     case 'classic_war':
       return `
-        <div class="house-rules-group" data-testid="${prefix}-house-rules">
-          <div class="folio-control-label">House Rules — War Stakes</div>
-          <div class="folio-segmented-2">
-            ${pill('warTieBurnCount', '3', '3 Cards (Classic)', hr.warTieBurnCount === 3)}
-            ${pill('warTieBurnCount', '1', '1 Card (Quick)', hr.warTieBurnCount === 1)}
+        <div class="hairline-subrow" data-testid="${prefix}-house-rules">
+          <span class="hairline-subrow__label">Tie Burn</span>
+          <div class="hairline-choices">
+            ${opt('warTieBurnCount', '3', '3 Cards', hr.warTieBurnCount === 3)}
+            ${sep}
+            ${opt('warTieBurnCount', '1', '1 Card', hr.warTieBurnCount === 1)}
           </div>
         </div>
       `;
     case 'hearts':
       return `
-        <div class="house-rules-group" data-testid="${prefix}-house-rules">
-          <div class="house-rules-pair">
-            <div class="folio-control-group">
-              <div class="folio-control-label">Passing</div>
-              <div class="folio-segmented-2">
-                ${pill('heartsPassing', 'standard', '4-Way', hr.heartsPassing === 'standard')}
-                ${pill('heartsPassing', 'none', 'No Pass', hr.heartsPassing === 'none')}
-              </div>
+        <div class="hairline-subrow" data-testid="${prefix}-house-rules">
+          <div class="hairline-pair-group">
+            <span class="hairline-subrow__label">Pass</span>
+            <div class="hairline-choices">
+              ${opt('heartsPassing', 'standard', '4-Way', hr.heartsPassing === 'standard')}
+              ${sep}
+              ${opt('heartsPassing', 'none', 'None', hr.heartsPassing === 'none')}
             </div>
-            <div class="folio-control-group">
-              <div class="folio-control-label">Q♠ Breaks Hearts</div>
-              <div class="folio-segmented-2">
-                ${pill('heartsQueenBreaks', 'false', 'Off', !hr.heartsQueenBreaks)}
-                ${pill('heartsQueenBreaks', 'true', 'On', hr.heartsQueenBreaks)}
-              </div>
+          </div>
+          <div class="hairline-pair-group">
+            <span class="hairline-subrow__label">Q♠ Breaks</span>
+            <div class="hairline-choices">
+              ${opt('heartsQueenBreaks', 'false', 'Off', !hr.heartsQueenBreaks)}
+              ${sep}
+              ${opt('heartsQueenBreaks', 'true', 'On', hr.heartsQueenBreaks)}
             </div>
           </div>
         </div>
       `;
     case 'crazy_eights':
       return `
-        <div class="house-rules-group" data-testid="${prefix}-house-rules">
-          <div class="folio-control-label">House Rules — Draw Rule</div>
-          <div class="folio-segmented-2">
-            ${pill('crazyEightsDrawLimit', 'unlimited', 'Until Playable', hr.crazyEightsDrawLimit === 'unlimited')}
-            ${pill('crazyEightsDrawLimit', 'draw_1', 'Draw 1 & Pass', hr.crazyEightsDrawLimit === 'draw_1')}
+        <div class="hairline-subrow" data-testid="${prefix}-house-rules">
+          <span class="hairline-subrow__label">Draw</span>
+          <div class="hairline-choices">
+            ${opt('crazyEightsDrawLimit', 'unlimited', 'Until Playable', hr.crazyEightsDrawLimit === 'unlimited')}
+            ${sep}
+            ${opt('crazyEightsDrawLimit', 'draw_1', 'Draw 1', hr.crazyEightsDrawLimit === 'draw_1')}
           </div>
         </div>
       `;
     case 'gin_rummy':
       return `
-        <div class="house-rules-group" data-testid="${prefix}-house-rules">
-          <div class="folio-control-label">House Rules — Ending</div>
-          <div class="folio-segmented-2">
-            ${pill('ginStraightOnly', 'false', 'Knock ≤ 10', !hr.ginStraightOnly)}
-            ${pill('ginStraightOnly', 'true', 'Straight Gin', hr.ginStraightOnly)}
+        <div class="hairline-subrow" data-testid="${prefix}-house-rules">
+          <span class="hairline-subrow__label">End</span>
+          <div class="hairline-choices">
+            ${opt('ginStraightOnly', 'false', 'Knock ≤ 10', !hr.ginStraightOnly)}
+            ${sep}
+            ${opt('ginStraightOnly', 'true', 'Straight Gin', hr.ginStraightOnly)}
           </div>
         </div>
       `;
@@ -222,6 +819,54 @@ export interface GameVariantSpec {
   summary: string;
 }
 
+function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesOptions): string {
+  const warBurn = hr?.warTieBurnCount === 1 ? '1-down' : '3-down';
+  switch (`${gameId}:${variantId}`) {
+    case 'go_fish:classic':
+      return 'Classic: Collect complete 4-card Books across all 13 ranks (1 pt each).';
+    case 'go_fish:club':
+      return 'Club: Lay 3-card Trios right away, Cap 4ths & Call the Hook (±20).';
+    case 'classic_war:classic':
+      return `Traditional: Simultaneous flips & ${warBurn} Wars until one captures all 52.`;
+    case 'classic_war:blitz':
+      return `Blitz 26: Fast 26-clash sprint with ${warBurn} Wars — biggest pile wins.`;
+    case 'classic_war:tactical':
+      return `Tactical 3-Card: Hold 3 cards, pick your battle rank & fight ${warBurn} Wars.`;
+    case 'crazy_eights:classic':
+      return hr?.crazyEightsDrawLimit === 'draw_1'
+        ? 'Classic: Only 8s are Wild to change suit; Draw 1 then pass if stuck.'
+        : 'Classic: Only 8s are Wild to change suit; draw until playable.';
+    case 'crazy_eights:countdown_club':
+      return hr?.crazyEightsDrawLimit === 'unlimited'
+        ? 'Action Club: Stackable Draw-2s, Queen Skips, Jack Reverses & draw until playable.'
+        : 'Action Club: Stackable Draw-2s, Queen Skips, Jack Reverses & 1-draw pass.';
+    case 'old_maid:classic':
+      return 'Pure Blind: Pair off ranks from 51 cards & dodge the lone Queen.';
+    case 'old_maid:tell_hunter':
+      return 'Tell-Hunter: Spot rival micro-tells, Mix Hand & score parlor stakes.';
+    case 'gin_rummy:standard':
+      return hr?.ginStraightOnly
+        ? 'Straight Gin: Meld Sets/Runs to 0 deadwood for pure +25 Gin (no knocking).'
+        : 'Standard Gin: Meld Sets/Runs, Knock at ≤ 10 deadwood or score +25 Gin.';
+    case 'gin_rummy:oklahoma':
+      return hr?.ginStraightOnly
+        ? 'Oklahoma Straight Gin: Pure 0-deadwood Gin only; Spade upcards double score.'
+        : 'Oklahoma: First upcard sets the max Knock value; Spades double score.';
+    case 'hearts:classic':
+      return hr?.heartsPassing === 'none'
+        ? 'Classic (No Pass): Dodge Hearts (+1) & Q♠ (+13) — or Shoot the Moon.'
+        : 'Classic: Pass 3, dodge Hearts (+1) & Q♠ (+13) — or Shoot the Moon.';
+    case 'hearts:jack_diamonds':
+      return hr?.heartsPassing === 'none'
+        ? 'Jack ♦ (-10, No Pass): Hearts + capturing J♦ awards a -10 pt bonus.'
+        : 'Jack ♦ (-10): Classic Hearts plus capturing J♦ awards a -10 pt bonus.';
+    default: {
+      const variants = getVariantsForGame(gameId);
+      return variants.find((v) => v.id === variantId)?.summary ?? '';
+    }
+  }
+}
+
 export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
   switch (gameId) {
     case 'go_fish':
@@ -229,12 +874,14 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'classic',
           label: 'Classic 4-Card Books (Traditional)',
-          summary: 'Traditional rules: collect all 4 cards of a rank for a Book (1 pt each), draw 1 card if empty on your turn, and play out all 13 Books.',
+          summary:
+            'Traditional rules: collect all 4 cards of a rank for a Book (1 pt each), draw 1 card if empty on your turn, and play out all 13 Books.',
         },
         {
           id: 'club',
           label: 'Club Trios & Cap 4th',
-          summary: 'Lay 3-of-a-kind Trios right away, cap the 4th card for +15 + rank bonus, Call the Hook (±20), or score Clean Out (+15) with 3-card Pond refills.',
+          summary:
+            'Lay 3-of-a-kind Trios right away, cap the 4th card for +15 + rank bonus, Call the Hook (±20), or score Clean Out (+15) with 3-card Pond refills.',
         },
       ];
     case 'classic_war':
@@ -242,7 +889,8 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'classic',
           label: 'Classic Face-Down War (Traditional)',
-          summary: 'True face-down decks: simultaneous flips, 3-down-1-up Wars, FIFO bottom-of-deck returns, and full 52-card capture.',
+          summary:
+            'True face-down decks: simultaneous flips, 3-down-1-up Wars, FIFO bottom-of-deck returns, and full 52-card capture.',
         },
         {
           id: 'blitz',
@@ -252,7 +900,8 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'tactical',
           label: 'Tactical 3-Card Hand',
-          summary: 'Optional strategic variant: hold 3 cards, pick which rank marches into battle, and optionally shuffle before War.',
+          summary:
+            'Optional strategic variant: hold 3 cards, pick which rank marches into battle, and optionally shuffle before War.',
         },
       ];
     case 'crazy_eights':
@@ -260,12 +909,14 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'classic',
           label: 'Classic Wild Eights (Traditional)',
-          summary: 'Pure traditional shedding: only 8s are Wild, Draw-Until-Playable, starter 8s bury back into stock, and blocked hands score net difference.',
+          summary:
+            'Pure traditional shedding: only 8s are Wild, Draw-Until-Playable, starter 8s bury back into stock, and blocked hands score net difference.',
         },
         {
           id: 'countdown_club',
           label: 'Countdown Action Club',
-          summary: 'Wild 8s plus stackable Draw-2 Twos, Queen Skips, Jack Reverses, and 1-draw with Hold & Pass.',
+          summary:
+            'Wild 8s plus stackable Draw-2 Twos, Queen Skips, Jack Reverses, and 1-draw with Hold & Pass.',
         },
       ];
     case 'old_maid':
@@ -273,12 +924,14 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'classic',
           label: 'Classic Pure Blind (Traditional)',
-          summary: '51 cards (1 Queen removed): any two Queens pair off, draw blind from your Right neighbor & offer Left — zero points, zero tells.',
+          summary:
+            '51 cards (1 Queen removed): any two Queens pair off, draw blind from your Right neighbor & offer Left — zero points, zero tells.',
         },
         {
           id: 'tell_hunter',
           label: 'Tell-Hunter Parlor',
-          summary: 'Marked Q♠ parlor stakes with subtle card-twitch tells, Mix Hand fan scrambling, and safe-finish scoring.',
+          summary:
+            'Marked Q♠ parlor stakes with subtle card-twitch tells, Mix Hand fan scrambling, and safe-finish scoring.',
         },
       ];
     case 'gin_rummy':
@@ -286,12 +939,14 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'standard',
           label: 'Standard Gin (Knock ≤ 10)',
-          summary: 'Traditional Gin: Turn-1 Upcard Pass, 3+ card Runs & Sets, Knock ≤ 10, defender layoffs & +25 Undercut, Gin +25, Big Gin +31.',
+          summary:
+            'Traditional Gin: Turn-1 Upcard Pass, 3+ card Runs & Sets, Knock ≤ 10, defender layoffs & +25 Undercut, Gin +25, Big Gin +31.',
         },
         {
           id: 'oklahoma',
           label: 'Oklahoma Gin',
-          summary: 'Opening upcard sets the Knock limit (Ace = Gin-only); Spades double the hand score.',
+          summary:
+            'Opening upcard sets the Knock limit (Ace = Gin-only); Spades double the hand score.',
         },
       ];
     case 'hearts':
@@ -299,7 +954,8 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'classic',
           label: 'Classic Pass-3 Hearts',
-          summary: 'Pass 3 (Left/Right/Across/Hold), mandatory 2♣ lead, no points on Trick 1, and 26-pt Shoot the Moon (+26 to rivals or -26 survival).',
+          summary:
+            'Pass 3 (Left/Right/Across/Hold), mandatory 2♣ lead, no points on Trick 1, and 26-pt Shoot the Moon (+26 to rivals or -26 survival).',
         },
         {
           id: 'jack_diamonds',
@@ -312,7 +968,8 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
 
 export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: string[] }> = {
   go_fish: {
-    objective: 'Collect complete 4-card Books (Traditional Classic, 1 pt each across all 13 Books) or 3-card Trios & Cap 4th steals (Club Variation) by asking rivals for ranks you hold.',
+    objective:
+      'Collect complete 4-card Books (Traditional Classic, 1 pt each across all 13 Books) or 3-card Trios & Cap 4th steals (Club Variation) by asking rivals for ranks you hold.',
     bullets: [
       'Traditional Classic: Ask any rival for a rank in your hand to lay complete 4-card Books (1 pt each); if your hand empties on your own turn, draw 1 card from the Pond and play out all 13 Books.',
       'Club Variation: Lay 3-card Trios right away (15 + 3× rank value; 2–10 face, J/Q/K = 10, A = 15), Cap the 4th card (+15 + rank value), and earn Clean Out (+15) with a visible 3-card Pond refill that ends your streak turn cleanly.',
@@ -320,7 +977,8 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     ],
   },
   classic_war: {
-    objective: 'Capture all 52 cards in Traditional Classic War (or lead after 26 flips in Blitz 26) via simultaneous head-to-head face-down flips.',
+    objective:
+      'Capture all 52 cards in Traditional Classic War (or lead after 26 flips in Blitz 26) via simultaneous head-to-head face-down flips.',
     bullets: [
       'Traditional Classic War: Both decks stay strictly face-down with simultaneous flips, FIFO bottom-of-deck returns, and no mid-game shuffling — play until one seat captures all 52 cards.',
       'Matching ranks trigger WAR: 3 face-down burn cards each + 1 decisive face-up War Champion for the entire pot.',
@@ -328,7 +986,8 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     ],
   },
   crazy_eights: {
-    objective: 'Be first to empty your hand by matching the active suit or top discard rank (50 / 100 / 200-pt targets; penalties: 8 = 50, J/Q/K = 10, Ace = 1, 2–10 = face value).',
+    objective:
+      'Be first to empty your hand by matching the active suit or top discard rank (50 / 100 / 200-pt targets; penalties: 8 = 50, J/Q/K = 10, Ace = 1, 2–10 = face value).',
     bullets: [
       'Traditional Classic Wild Eights: Only 8s are Wild (declare any suit on the 4-Point Compass), a starter 8 is buried back into stock, Draw-Until-Playable when stuck, and blocked hands score the net difference.',
       'Countdown Action Club Variation: Adds stackable Draw-2 Twos, Queen Skips, Jack Reverses, and 1-draw with Hold & Pass.',
@@ -336,7 +995,8 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     ],
   },
   old_maid: {
-    objective: 'Pair off matching ranks onto the table and avoid being the sole loser left holding the final unpaired Queen.',
+    objective:
+      'Pair off matching ranks onto the table and avoid being the sole loser left holding the final unpaired Queen.',
     bullets: [
       'Traditional Classic Pure Blind: 51 cards (1 Queen removed); any two Queens pair off, draw blind from your Right neighbor and offer Left, with zero points and zero tells — sole loser holds the final unpaired Queen.',
       'Tell-Hunter Variation: Queen of Clubs is removed so marked Q♠ is unpairable — read subtle card-twitch tells before plucking, tap Mix Hand to scramble your fan, and score parlor stakes (+5 live pairs, +15/+10/+5 safe finishes, -10 Old Maid).',
@@ -344,7 +1004,8 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     ],
   },
   gin_rummy: {
-    objective: 'Arrange your 10-card hand into Sets (3–4 of a rank) and Suited Runs (3+ in sequence; Ace low A-2-3; deadwood: A = 1, 2–9 face, 10/J/Q/K = 10) to Knock or go Gin.',
+    objective:
+      'Arrange your 10-card hand into Sets (3–4 of a rank) and Suited Runs (3+ in sequence; Ace low A-2-3; deadwood: A = 1, 2–9 face, 10/J/Q/K = 10) to Knock or go Gin.',
     bullets: [
       'Opening & Deal: Every hand starts with the Turn-1 Upcard Pass (non-dealer option → dealer option → Stock draw), and the Winner Deals the next hand.',
       'Standard Gin (Traditional): Knock at ≤ 10 deadwood; non-Gin knocks allow optimal defender layoffs and award +25 Undercut if defender ties or beats your deadwood, while Gin scores +25 and 11-card Big Gin scores +31.',
@@ -352,7 +1013,8 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     ],
   },
   hearts: {
-    objective: 'Finish with the LOWEST cumulative score when any seat reaches 50 / 100 / 150 pts (Hearts = +1 pt, Q♠ = +13 pts; optional Jack of Diamonds = -10 pts).',
+    objective:
+      'Finish with the LOWEST cumulative score when any seat reaches 50 / 100 / 150 pts (Hearts = +1 pt, Q♠ = +13 pts; optional Jack of Diamonds = -10 pts).',
     bullets: [
       'Classic Pass-3 Hearts (Traditional): Pass 3 cards (rotating Left / Right / Across / Hold), open Trick 1 with the mandatory 2♣ lead, and play no point cards (no Hearts or Q♠) on Trick 1.',
       'Always follow lead suit if able; Hearts cannot be led until broken.',
@@ -361,8 +1023,73 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
   },
 };
 
+function renderCloseSvg(): string {
+  return `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+}
+
 /**
- * 1. Lobby Screen: ZERO visible DOM boxes! Pure `sr-only` semantic WCAG mirror for all 6 3D game stations & 4 3D utilities.
+ * Native Apple-Arcade swipe-down-to-dismiss touch physics on any spatial tray header / brass crown grabber.
+ */
+function wireTraySwipeDismiss(modalRoot: HTMLElement, onDismiss: () => void): void {
+  const trayEl = modalRoot.querySelector<HTMLElement>('.spatial-tray');
+  const handleEl = modalRoot.querySelector<HTMLElement>('.spatial-tray__header');
+  const grabberEl = modalRoot.querySelector<HTMLElement>('.spatial-tray__grabber');
+  if (!trayEl || !handleEl) return;
+
+  let activePid: number | null = null;
+  let startY = 0;
+  let startTime = 0;
+  let lastDy = 0;
+
+  const move = (e: PointerEvent) => {
+    const pid = e.pointerId ?? 1;
+    if (activePid === null || pid !== activePid) return;
+    const rawDy = e.clientY - startY;
+    // Rubber-band resistance when pulling upward; 1:1 tactile follow downward
+    lastDy = rawDy < 0 ? rawDy * 0.16 : rawDy;
+    trayEl.style.transform = `translateY(${lastDy.toFixed(1)}px)`;
+  };
+
+  const finish = () => {
+    if (activePid === null) return;
+    activePid = null;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', finish);
+    window.removeEventListener('pointercancel', finish);
+    const dt = Math.max(16, Date.now() - startTime);
+    const vy = lastDy / dt;
+    if (lastDy > 54 || (lastDy > 24 && vy > 0.42)) {
+      trayEl.style.transition = 'transform 160ms ease-in, opacity 160ms ease-in';
+      trayEl.style.transform = 'translateY(105%)';
+      trayEl.style.opacity = '0';
+      window.setTimeout(onDismiss, 140);
+    } else {
+      trayEl.style.transition = 'transform 220ms var(--ease-sheet)';
+      trayEl.style.transform = '';
+    }
+  };
+
+  const begin = (e: PointerEvent) => {
+    if ((e.target as HTMLElement | null)?.closest('button, a, input, [role="slider"]')) return;
+    activePid = e.pointerId ?? 1;
+    startY = e.clientY;
+    startTime = Date.now();
+    lastDy = 0;
+    trayEl.style.transition = 'none';
+    (e.currentTarget as HTMLElement | null)?.setPointerCapture?.(activePid);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+  };
+
+  for (const el of [handleEl, grabberEl]) {
+    if (!el) continue;
+    el.addEventListener('pointerdown', begin);
+  }
+}
+
+/**
+ * 1. Lobby Screen: ZERO visible DOM boxes! Pure `sr-only` semantic WCAG mirror for all 6 3D game stations & utilities.
  */
 export function renderLobbyDomMirror(
   uiRoot: HTMLElement,
@@ -380,17 +1107,16 @@ export function renderLobbyDomMirror(
           `<button type="button" data-testid="lobby-game-${g.id}" data-game-id="${g.id}">Deal ${esc(g.title)} (${esc(g.playerCounts)})</button>`,
       ).join('')}
       <button type="button" data-testid="lobby-util-partners" data-lobby-util="partners" data-folio-tab="partners">Choose Your Partner (${MASCOTS_CATALOG.length} Rivals)</button>
-      <button type="button" data-testid="lobby-util-worlds" data-lobby-util="worlds" data-folio-tab="worlds_decks">Tables, Collector Decks &amp; Layout</button>
-      <button type="button" data-testid="lobby-util-rules_daily" data-lobby-util="rules_daily" data-folio-tab="rules_daily">Rules, Daily Club &amp; Trophies</button>
-      <button type="button" data-testid="lobby-util-audio" data-lobby-util="audio" data-folio-tab="audio">Audio Pocket Watch &amp; Updates</button>
+      <button type="button" data-testid="lobby-util-worlds" data-lobby-util="worlds" data-folio-tab="worlds_decks">Venues</button>
+      <button type="button" data-testid="lobby-util-decks" data-lobby-util="decks" data-folio-tab="decks">Decks</button>
+      <button type="button" data-testid="lobby-util-rules_daily" data-lobby-util="rules_daily" data-folio-tab="daily">Daily Club &amp; Trophies</button>
+      <button type="button" data-testid="lobby-util-audio" data-lobby-util="audio" data-folio-tab="settings">Settings &amp; Audio</button>
     </nav>
   `;
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-game-id]').forEach((btn) => {
     const gameId = btn.dataset.gameId as GameId;
-    btn.addEventListener('click', () => {
-      callbacks.onSelectGame(gameId);
-    });
+    btn.addEventListener('click', () => callbacks.onSelectGame(gameId));
     btn.addEventListener('focus', () => {
       callbacks.onKeyboardFocus?.({
         scope: 'lobby',
@@ -402,7 +1128,11 @@ export function renderLobbyDomMirror(
   });
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-folio-tab]').forEach((btn) => {
-    const utilityId = (btn.dataset.lobbyUtil ?? 'rules_daily') as 'worlds' | 'partners' | 'rules_daily' | 'audio';
+    const utilityId = (btn.dataset.lobbyUtil ?? 'rules_daily') as
+      | 'worlds'
+      | 'partners'
+      | 'rules_daily'
+      | 'audio';
     btn.addEventListener('click', () => {
       callbacks.onOpenFolio(btn.dataset.folioTab as FolioTabId);
     });
@@ -418,7 +1148,7 @@ export function renderLobbyDomMirror(
 }
 
 /**
- * 2. Active Table Screen: At most 3 tiny (36px) chamfered antique-brass corner medallions + optional parchment hint slip + sr-only ARIA mirror.
+ * 2. Active Table Screen fallback corner controls + sr-only ARIA mirror.
  */
 export function renderTableCornerMedallions(
   uiRoot: HTMLElement,
@@ -444,10 +1174,10 @@ export function renderTableCornerMedallions(
     <button type="button" class="brass-pin brass-pin--top-left" data-testid="pin-home" aria-label="Return to Parlor Table" title="Parlor Lobby">
       <span class="brass-pin__coin">⌂</span>
     </button>
-    <button type="button" class="brass-pin brass-pin--top-right-second" data-testid="pin-ledger" aria-label="Open Score Ledger and Rules" title="Ledger &amp; Rules">
+    <button type="button" class="brass-pin brass-pin--top-right-second" data-testid="pin-ledger" aria-label="Open Rules" title="Rules">
       <span class="brass-pin__coin">▤</span>
     </button>
-    <button type="button" class="brass-pin brass-pin--top-right" data-testid="pin-folio" aria-label="Open Parlor Folio and Settings" title="Parlor Folio">
+    <button type="button" class="brass-pin brass-pin--top-right" data-testid="pin-folio" aria-label="Settings and Audio" title="Settings">
       <span class="brass-pin__coin">⚙</span>
     </button>
     <div class="sr-only" aria-label="Active 3D Card Table Controls">
@@ -459,7 +1189,7 @@ export function renderTableCornerMedallions(
         .join('')}
       ${
         visual.pond.isClickable
-          ? `<button type="button" data-testid="sr-pond">Draw from Pond / Stock (${visual.pond.count})</button>`
+          ? `<button type="button" data-testid="sr-pond">Draw from ${visual.gameId === 'go_fish' ? 'Pond' : 'Stock'} (${visual.pond.count})</button>`
           : ''
       }
       ${
@@ -470,14 +1200,21 @@ export function renderTableCornerMedallions(
       ${visual.rivals
         .map((r) =>
           r.allowBlindSlotPick
-            ? Array.from({ length: r.handCount }, (_, s) => `<button type="button" data-testid="sr-blind-${r.playerId}-${s}" data-blind-rival="${r.playerId}" data-blind-slot="${s}">Pluck slot ${s + 1} from ${esc(r.name)}</button>`).join('')
+            ? Array.from(
+                { length: r.handCount },
+                (_, s) =>
+                  `<button type="button" data-testid="sr-blind-${r.playerId}-${s}" data-blind-rival="${r.playerId}" data-blind-slot="${s}">Pluck slot ${s + 1} from ${esc(r.name)}</button>`,
+              ).join('')
             : `<button type="button" data-testid="sr-rival-${r.playerId}" data-rival-id="${r.playerId}">${esc(r.name)}</button>`,
         )
         .join('')}
       ${
         visual.phase === 'choosing_wild_suit'
           ? (['spades', 'hearts', 'diamonds', 'clubs'] as const)
-              .map((s) => `<button type="button" data-testid="sr-suit-${s}" data-wild-suit="${s}">Declare ${s}</button>`)
+              .map(
+                (s) =>
+                  `<button type="button" data-testid="sr-suit-${s}" data-wild-suit="${s}">Declare ${s}</button>`,
+              )
               .join('')
           : ''
       }
@@ -512,8 +1249,8 @@ export function renderTableCornerMedallions(
   };
 
   uiRoot.querySelector('[data-testid="pin-home"]')?.addEventListener('click', callbacks.onReturnLobby);
-  uiRoot.querySelector('[data-testid="pin-ledger"]')?.addEventListener('click', () => callbacks.onOpenFolio('rules_daily'));
-  uiRoot.querySelector('[data-testid="pin-folio"]')?.addEventListener('click', () => callbacks.onOpenFolio('games_setup'));
+  uiRoot.querySelector('[data-testid="pin-ledger"]')?.addEventListener('click', () => callbacks.onOpenFolio('rules'));
+  uiRoot.querySelector('[data-testid="pin-folio"]')?.addEventListener('click', () => callbacks.onOpenFolio('settings'));
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-hand-key]').forEach((b) => {
     const key = b.dataset.handKey!;
@@ -611,8 +1348,49 @@ export function renderTableCornerMedallions(
 }
 
 /**
- * 3. Unified Tactile Parlor Folio (Carved Stitched-Leather Partner Gallery + Parchment Tables/Decks/Rules/Daily/Audio)
+ * 3. Single-Purpose Frameless Spatial Trays (ZERO 9-tab dashboard, ZERO boxes-inside-boxes!)
+ *    - Venues (`worlds_decks`): Edge-to-edge single-row visual filmstrip
+ *    - Rivals (`partners`): Single-row frameless puppet bust carousel
+ *    - Decks (`decks`): Horizontal fanned tuck-box + card-back row + crisp 2-Color/4-Color switch
+ *    - Settings & Audio (`settings` / `audio`): Minimal, scrollbar-free 6-row hairline list
+ *    - Daily & Trophies (`daily` / `trophies`): Clean frameless single-sheet hairline list
+ *    - Rules (`rules`): Frameless hairline rules reference
  */
+let parlorTextureVarsInstalled = false;
+function ensureParlorTextureVars(): void {
+  if (parlorTextureVarsInstalled || typeof document === 'undefined') return;
+  parlorTextureVarsInstalled = true;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--tex-leather', `url('${resolvePublicAssetUrl('./textures/pebbled_leather_albedo.webp')}')`);
+  rootStyle.setProperty('--tex-walnut', `url('${resolvePublicAssetUrl('./textures/walnut_wood.jpg')}')`);
+  rootStyle.setProperty('--tex-linen', `url('${resolvePublicAssetUrl('./textures/card_linen.jpg')}')`);
+}
+
+let preloadedDeckThumbsDone = false;
+function ensureDeckThumbsPreloaded(): void {
+  if (preloadedDeckThumbsDone || typeof window === 'undefined' || typeof Image === 'undefined') return;
+  preloadedDeckThumbsDone = true;
+  DECKS_CATALOG.forEach((d) => {
+    if (d.isCustomPhoto) return;
+    // Eagerly warm ALL 10 decks (tuck + back + atlas_52_hd) so Deck #5 (Pulp Comic)..#10 NEVER flash blank!
+    const urls = [
+      resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
+      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
+      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp'),
+    ];
+    for (const u of urls) {
+      try {
+        const im = new Image();
+        im.decoding = 'sync';
+        im.src = u;
+        void im.decode?.().catch(() => undefined);
+      } catch {
+        // non-fatal
+      }
+    }
+  });
+}
+
 export function renderParlorFolioModal(
   modalRoot: HTMLElement,
   initialTab: FolioTabId,
@@ -633,13 +1411,15 @@ export function renderParlorFolioModal(
     onClose: () => void;
   },
 ): void {
-  let activeTab: FolioTabId = normalizeFolioTabId(initialTab);
-  let lastRenderedTab: FolioTabId | null = null;
+  ensureParlorTextureVars();
+  let trayKind: SpatialTrayKind = resolveSpatialTrayKind(normalizeFolioTabId(initialTab));
+  let dailySubTab: 'daily' | 'trophies' = initialTab === 'trophies' ? 'trophies' : 'daily';
+  let rulesGameId: GameId = ctx.getConfig().gameId;
   let updateStatusText = `BUILD ${getCurrentBuildId()}`;
   let updateReady = false;
 
   const close = () => {
-    modalRoot.classList.remove('is-open');
+    modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
     modalRoot.innerHTML = '';
     if (typeof document !== 'undefined') {
       document.body.classList.remove('has-modal-open');
@@ -648,11 +1428,11 @@ export function renderParlorFolioModal(
   };
 
   const render = () => {
-    const prevScroll =
-      lastRenderedTab === activeTab
-        ? (modalRoot.querySelector<HTMLElement>('[data-folio-body]')?.scrollTop ?? 0)
-        : 0;
-    lastRenderedTab = activeTab;
+    const prevScrollX =
+      modalRoot.querySelector<HTMLElement>('[data-tray-scroll-x]')?.scrollLeft ?? 0;
+    const prevScrollY =
+      modalRoot.querySelector<HTMLElement>('[data-folio-body]')?.scrollTop ?? 0;
+
     const cfg = ctx.getConfig() as ClubTableConfigWithHouseRules;
     const save = ctx.getSave();
     const gpOpts = getGameplayOptions(save);
@@ -660,433 +1440,557 @@ export function renderParlorFolioModal(
     const gameDef = getGameDef(cfg.gameId);
     const canonicalWorld = resolveWorldId(cfg.worldId);
     const canonicalDeck = resolveDeckId(cfg.deckId);
-    const isMahogany = false;
 
+    let title = '';
+    let subtitle = '';
+    let titlePrefixHtml = '';
+    let headerRightExtra = '';
     let bodyHtml = '';
+    let trayVariantCls = '';
+    let trayInlineStyle = '';
 
-    if (activeTab === 'games_setup') {
-      const variants = getVariantsForGame(cfg.gameId);
-      const activeVariant = variants.find((v) => v.id === cfg.variantId) ?? variants[0];
-      const activeVariantId = activeVariant.id;
+    const renderHeaderRailArrows = (label: string) => `
+      <div class="spatial-rail-nav" role="group" aria-label="Scroll ${label}">
+        <button type="button" class="spatial-rail-arrow spatial-rail-arrow--prev" data-rail-scroll="-1" aria-label="Scroll ${label} left">‹</button>
+        <button type="button" class="spatial-rail-arrow spatial-rail-arrow--next" data-rail-scroll="1" aria-label="Scroll ${label} right">›</button>
+      </div>
+    `;
+
+    if (trayKind === 'worlds_decks') {
+      trayVariantCls = 'spatial-tray--open-stage spatial-tray--filmstrip';
+      title = 'Venues';
+      subtitle = `${shortVenueLabel(getWorldDef(canonicalWorld).name)} · ${WORLDS_CATALOG.length} Rooms`;
+      headerRightExtra = renderHeaderRailArrows('venues');
       bodyHtml = `
-        <div class="ledger-section">
-          <h3>1. Choose Classic Card Game</h3>
-          <div class="option-row">
-            ${GAMES_CATALOG.map(
-              (g) =>
-                `<button type="button" class="stamp-toggle ${g.id === cfg.gameId ? 'is-selected' : ''}" data-pick-game="${g.id}" data-testid="folio-game-${g.id}">
-                   ${esc(g.numberBadge)} • ${esc(g.title)} (${esc(g.playerCounts)})
-                 </button>`,
-            ).join('')}
-          </div>
-          <p class="ledger-section__hook">${esc(activeVariant.summary)}</p>
-        </div>
-
-        <div class="ledger-section">
-          <h3>2. Rule Variant, Seats &amp; AI Craft</h3>
-          <div class="option-row option-row--spaced">
-            ${variants
-              .map(
-                (v) =>
-                  `<button type="button" class="stamp-toggle ${activeVariantId === v.id ? 'is-selected' : ''}" data-pick-variant="${v.id}">
-                     ${esc(v.label)}
-                   </button>`,
-              )
-              .join('')}
-            ${gameDef.supportedPlayerCounts
-              .map(
-                (pc) =>
-                  `<button type="button" class="stamp-toggle ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pick-seats="${pc}">
-                     ${pc} Players
-                   </button>`,
-              )
-              .join('')}
-          </div>
-          <div class="option-row">
-            ${(
-              [
-                ['relaxed', 'Relaxed AI'],
-                ['club', 'Club AI'],
-                ['master', 'Master AI'],
-              ] as Array<[DifficultyTier, string]>
-            )
-              .map(
-                ([d, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${cfg.difficulty === d ? 'is-selected' : ''}" data-pick-diff="${d}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-            ${(
-              [
-                ['quick', 'Quick Stakes'],
-                ['standard', 'Standard Stakes'],
-                ['grand', 'Grand Stakes'],
-              ] as const
-            )
-              .map(
-                ([tm, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${cfg.targetMode === tm ? 'is-selected' : ''}" data-pick-target="${tm}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-          </div>
-          ${renderHouseRulesRowsHtml(cfg.gameId, activeHouseRules, 'folio')}
-        </div>
-
-        <div class="ledger-section">
-          <h3>3. Table Tempo, Hand Ergonomics &amp; Suit Clarity</h3>
-          <div class="option-row option-row--spaced">
-            ${(
-              [
-                ['relaxed', 'Tempo: Relaxed'],
-                ['normal', 'Tempo: Normal'],
-                ['fast', 'Tempo: Fast'],
-              ] as Array<[GamePace, string]>
-            )
-              .map(
-                ([pace, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${gpOpts.gamePace === pace ? 'is-selected' : ''}" data-pick-pace="${pace}" data-testid="folio-pace-${pace}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-            <button type="button" class="stamp-toggle ${gpOpts.highlightLegalMoves ? 'is-selected' : ''}" data-toggle-highlight-legal="1" data-testid="folio-toggle-highlight-legal">
-              Highlight Legal Cards: ${gpOpts.highlightLegalMoves ? 'ON' : 'OFF'}
-            </button>
-            <button type="button" class="stamp-toggle ${gpOpts.manualTableReplies ? 'is-selected' : ''}" data-toggle-manual-replies="1" data-testid="folio-toggle-manual-replies">
-              Hands-On Replies &amp; Manual Pairing: ${gpOpts.manualTableReplies ? 'ON' : 'OFF'}
-            </button>
-            <button type="button" class="stamp-toggle ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-toggle-four-color="1" data-testid="folio-toggle-four-color">
-              Suit Palette: ${gpOpts.fourColorSuitMode ? '4-Color Pro' : '2-Color Classic'}
-            </button>
-          </div>
-          <div class="option-row option-row--spaced">
-            ${(
-              [
-                ['eye_level', 'View: Table'],
-                ['seated', 'View: Close Rail'],
-                ['topdown', 'View: Overhead'],
-              ] as Array<[CameraMode, string]>
-            )
-              .map(
-                ([cm, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${(save.profile.cameraMode ?? 'eye_level') === cm ? 'is-selected' : ''}" data-pick-camera="${cm}" data-testid="folio-camera-${cm}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-            ${(
-              [
-                ['lively', 'Banter: Lively'],
-                ['balanced', 'Banter: Balanced'],
-                ['quiet', 'Banter: Quiet'],
-              ] as Array<[BanterFrequencyMode, string]>
-            )
-              .map(
-                ([bf, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${gpOpts.banterFrequency === bf ? 'is-selected' : ''}" data-pick-banter="${bf}" data-testid="folio-banter-${bf}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-          </div>
-          <div class="option-row option-row--spaced">
-            ${(
-              [
-                ['melds', 'Default Sort: Melds'],
-                ['suit', 'Default Sort: Suit'],
-                ['rank', 'Default Sort: Rank'],
-              ] as Array<[PreferredSortMode, string]>
-            )
-              .map(
-                ([sm, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${gpOpts.preferredSortMode === sm ? 'is-selected' : ''}" data-pick-default-sort="${sm}" data-testid="folio-sort-${sm}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-            <button type="button" class="stamp-toggle ${gpOpts.handedness === 'right' ? 'is-selected' : ''}" data-pick-handedness="right" data-testid="folio-handed-right">
-              Right-Handed
-            </button>
-            <button type="button" class="stamp-toggle ${gpOpts.handedness === 'left' ? 'is-selected' : ''}" data-pick-handedness="left" data-testid="folio-handed-left">
-              Left-Handed
-            </button>
-          </div>
-          <div class="option-row option-row--spaced">
-            ${(
-              [
-                ['L3', '★ Smart Parlor Gaze'],
-                ['L2', 'Elevated Tabletop'],
-                ['L1', 'Classic Seated Gaze'],
-              ] as Array<[LayoutMode, string]>
-            )
-              .map(
-                ([lm, lbl]) =>
-                  `<button type="button" class="stamp-toggle ${(save.profile.layoutMode ?? 'L3') === lm ? 'is-selected' : ''}" data-pick-layout="${lm}">
-                     ${esc(lbl)}
-                   </button>`,
-              )
-              .join('')}
-            <button type="button" class="stamp-toggle ${cfg.jumboIndex ? 'is-selected' : ''}" data-toggle-jumbo="1">
-              Jumbo Corner Indices: ${cfg.jumboIndex ? 'ON' : 'OFF'}
-            </button>
-          </div>
-          <div class="option-row">
-            ${(
-              [
-                ['auto', 'Detail: Auto'],
-                ['high', 'Detail: High'],
-                ['balanced', 'Detail: Balanced'],
-                ['battery', 'Detail: Battery Saver'],
-              ] as Array<[QualityTier, string]>
-            )
-              .map(
-                ([qt, qLabel]) =>
-                  `<button type="button" class="stamp-toggle ${save.profile.qualityTier === qt ? 'is-selected' : ''}" data-pick-quality="${qt}">
-                     ${esc(qLabel)}
-                   </button>`,
-              )
-              .join('')}
-          </div>
-        </div>
-      `;
-    } else if (activeTab === 'partners') {
-      const neededCount = Math.max(1, cfg.playerCount - 1);
-      const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
-      bodyHtml = `
-        <div class="ledger-section" style="margin-bottom:14px;">
-          <h3>Seated Rivals (${neededCount} Seated for ${esc(gameDef.title)} ${cfg.playerCount}P • ${MASCOTS_CATALOG.length} Rivals)</h3>
-          <p class="ledger-section__hook" style="margin:0;">Tap any rival portrait to seat or rotate from all ${MASCOTS_CATALOG.length} table animals. Standby rivals stay queued when toggling 2P / 3P / 4P.</p>
-        </div>
-        <div class="partner-breakout-grid">
-          ${MASCOTS_CATALOG.map((m) => {
-            const seatIdx = activeSeatedOpps.indexOf(m.id);
-            const isSeated = seatIdx >= 0;
-            const standbyIdx = !isSeated ? cfg.opponents.indexOf(m.id) : -1;
-            const homeWorld = WORLDS_CATALOG.find((w) => w.id === m.homeWorldId)?.name ?? '';
-            const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
-            const cameoImg = resolveOfflineSafeImgSrc(
-              typeof navigator !== 'undefined' && navigator.onLine === false ? m.artPath : m.bustPath,
-              cameoFallback,
+        <div class="spatial-filmstrip spatial-filmstrip--venues" data-tray-scroll-x="1" data-testid="venues-filmstrip">
+          ${WORLDS_CATALOG.map((w, idx) => {
+            const thumbFallback = getVenueThumbFallbackDataUri(w.name, w.feltHex);
+            const thumbImg = resolveOfflineSafeImgSrc(
+              withAssetVersion(resolvePublicAssetUrl(w.backdropPath)),
+              thumbFallback,
             );
+            const selected = canonicalWorld === w.id;
+            const tiltDeg = idx % 2 === 0 ? -1.4 : 1.3;
             return `
-              <button type="button" class="leather-frame-card ${isSeated ? 'is-selected' : ''}" data-toggle-partner="${m.id}" data-testid="partner-card-${m.id}">
-                <div class="leather-frame-card__portrait-well">
-                  <img
-                    class="leather-frame-card__img"
-                    src="${esc(cameoImg.src)}"
-                    data-fallback-src="${esc(cameoFallback)}"
-                    ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
-                    alt="${esc(m.name)}"
-                  />
-                </div>
-                <div class="leather-frame-card__nameplate">${esc(m.name)}</div>
-                <div class="leather-frame-card__badge">${esc(MASCOT_AI_PERSONALITIES[m.id]?.archetypeLabel ?? m.badge)} • ${esc(m.species)}</div>
-                <div class="leather-frame-card__meta">${
-                  isSeated
-                    ? `★ SEAT ${seatIdx + 1} ACTIVE`
-                    : standbyIdx >= 0
-                      ? `STANDBY SEAT ${standbyIdx + 1}`
-                      : esc(homeWorld)
-                }</div>
+              <button
+                type="button"
+                class="venue-strip-item ${selected ? 'is-selected' : ''}"
+                data-pick-world="${w.id}"
+                data-testid="world-card-${w.id}"
+                aria-pressed="${selected ? 'true' : 'false'}"
+                aria-label="${esc(w.name)}"
+                style="--postcard-tilt:${tiltDeg}deg;"
+              >
+                <span class="venue-postcard">
+                  <span class="venue-strip-item__frame">
+                    <img
+                      class="venue-strip-item__img"
+                      src="${esc(thumbImg.src)}"
+                      data-fallback-src="${esc(thumbFallback)}"
+                      ${thumbImg.deferredOfflineUrl ? `data-offline-src="${esc(thumbImg.deferredOfflineUrl)}"` : ''}
+                      loading="eager"
+                      decoding="async"
+                      alt="${esc(w.name)}"
+                    />
+                  </span>
+                  <span class="venue-strip-item__title">${esc(shortVenueLabel(w.name))}</span>
+                </span>
               </button>
             `;
           }).join('')}
         </div>
       `;
-    } else if (activeTab === 'worlds_decks') {
+    } else if (trayKind === 'partners') {
+      trayVariantCls = 'spatial-tray--open-stage spatial-tray--carousel';
+      const neededCount = Math.max(1, cfg.playerCount - 1);
+      const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
+      title = 'Rivals';
+      subtitle =
+        neededCount === 1
+          ? `${getMascotDef(activeSeatedOpps[0] ?? 'barnaby').name} · ${MASCOTS_CATALOG.length} Cast`
+          : `${neededCount} Seated · ${MASCOTS_CATALOG.length} Cast`;
+      headerRightExtra = renderHeaderRailArrows('rivals');
       bodyHtml = `
-        <div class="ledger-section">
-          <h3>Venues &amp; Table Surfaces</h3>
-          <div class="parchment-grid parchment-grid--venues">
-            ${WORLDS_CATALOG.map(
-              (w) => {
-                const thumbFallback = getVenueThumbFallbackDataUri(w.name, w.feltHex);
-                const thumbImg = resolveOfflineSafeImgSrc(w.backdropPath, thumbFallback);
-                return `
-                <button type="button" class="parchment-choice parchment-choice--compact ${canonicalWorld === w.id ? 'is-selected' : ''}" data-pick-world="${w.id}" data-testid="world-card-${w.id}">
-                  <img
-                    class="parchment-choice__thumb"
-                    src="${esc(thumbImg.src)}"
-                    data-fallback-src="${esc(thumbFallback)}"
-                    ${thumbImg.deferredOfflineUrl ? `data-offline-src="${esc(thumbImg.deferredOfflineUrl)}"` : ''}
-                    alt="${esc(w.name)}"
-                  />
-                  <div class="parchment-choice__title">${esc(w.name)}</div>
-                  <div>
-                    <span class="parchment-choice__tag">${esc(w.tableShapeLabel)}</span>
-                  </div>
-                  <div class="parchment-choice__desc">${esc(w.surfaceMaterialLabel)}</div>
-                </button>
-              `;
-              },
-            ).join('')}
-          </div>
-        </div>
-      `;
-    } else if (activeTab === 'decks') {
-      bodyHtml = `
-        <div class="ledger-section">
-          <div class="folio-decks-head">
-            <div>
-              <h3 style="margin:0;">Global Suit Ink Palette</h3>
-              <p class="folio-decks-sub">Applies cleanly across every deck &amp; X-Ray hand view</p>
-            </div>
-            <div class="folio-segmented-2 folio-suit-seg" role="group" aria-label="Global Suit Color Mode">
+        <div class="spatial-filmstrip spatial-filmstrip--rivals" data-tray-scroll-x="1" data-testid="rivals-carousel">
+          ${MASCOTS_CATALOG.map((m) => {
+            const seatIdx = activeSeatedOpps.indexOf(m.id);
+            const isSeated = seatIdx >= 0;
+            const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+            const rawBustUrl =
+              typeof navigator !== 'undefined' && navigator.onLine === false ? m.artPath : m.bustPath;
+            const cameoImg = resolveOfflineSafeImgSrc(
+              withAssetVersion(resolvePublicAssetUrl(rawBustUrl)),
+              cameoFallback,
+            );
+            const playstyle = RIVAL_PLAYSTYLE_SHORT[m.id] ?? m.badge;
+            return `
               <button
                 type="button"
-                class="stamp-toggle folio-seg-btn ${!gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
+                class="rival-carousel-item ${isSeated ? 'is-selected' : ''}"
+                data-toggle-partner="${m.id}"
+                data-testid="partner-card-${m.id}"
+                aria-pressed="${isSeated ? 'true' : 'false'}"
+                aria-label="${esc(m.name)} — ${esc(playstyle)}${isSeated ? ` (Seated #${seatIdx + 1})` : ''}"
+              >
+                <span class="rival-carousel-item__bust-well">
+                  <img
+                    class="rival-carousel-item__bust"
+                    src="${esc(cameoImg.src)}"
+                    data-fallback-src="${esc(cameoFallback)}"
+                    ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
+                    loading="eager"
+                    decoding="sync"
+                    alt="${esc(m.name)}"
+                  />
+                </span>
+                <span class="rival-carousel-item__plaque">
+                  <span class="rival-carousel-item__name">${isSeated ? '★ ' : ''}${esc(m.name)}</span>
+                  <span class="rival-carousel-item__style">${esc(playstyle)}</span>
+                  ${isSeated ? `<span class="rival-carousel-item__seat-badge">Seat ${seatIdx + 1}</span>` : ''}
+                </span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else if (trayKind === 'decks') {
+      ensureDeckThumbsPreloaded();
+      trayVariantCls = 'spatial-tray--open-stage spatial-tray--decks';
+      title = 'Decks';
+      subtitle = `${DECKS_CATALOG.length} Editions`;
+      headerRightExtra = renderHeaderRailArrows('decks');
+      const unlockedTrims = COLLECTOR_UNLOCKS_CATALOG.filter(
+        (u) => u.kind === 'deck_trim' && save.unlockedCollectorIds.includes(u.id),
+      );
+      const trimGroupHtml =
+        unlockedTrims.length > 0
+          ? `
+            <div class="hairline-pair-group">
+              <span class="hairline-row__label">Trim</span>
+              <div class="hairline-choices">
+                <button type="button" class="hairline-choice ${!save.profile.equippedTrimId ? 'is-selected' : ''}" data-equip-trim="" aria-pressed="${!save.profile.equippedTrimId ? 'true' : 'false'}">Standard</button>
+                ${unlockedTrims
+                  .map(
+                    (u) =>
+                      `<button type="button" class="hairline-choice ${save.profile.equippedTrimId === u.id ? 'is-selected' : ''}" data-equip-trim="${u.id}" aria-pressed="${save.profile.equippedTrimId === u.id ? 'true' : 'false'}">★ ${esc(u.name)}</button>`,
+                  )
+                  .join('')}
+              </div>
+            </div>
+          `
+          : '';
+      const subbarHtml = `
+        <div class="spatial-tray__subbar spatial-tray__subbar--decks">
+          <div class="hairline-pair-group">
+            <span class="hairline-row__label">Suit Ink</span>
+            <div class="hairline-switch" role="group" aria-label="Suit Ink Palette">
+              <button
+                type="button"
+                class="hairline-choice ${!gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
                 data-set-four-color="0"
                 data-testid="decks-suit-2color"
-              >2-Color Classic</button>
+                aria-pressed="${!gpOpts.fourColorSuitMode ? 'true' : 'false'}"
+              >2-Color</button>
+              <span class="hairline-switch__sep" aria-hidden="true">/</span>
               <button
                 type="button"
-                class="stamp-toggle folio-seg-btn ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
+                class="hairline-choice ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
                 data-set-four-color="1"
                 data-testid="decks-suit-4color"
-              >4-Color Pro</button>
+                aria-pressed="${gpOpts.fourColorSuitMode ? 'true' : 'false'}"
+              >4-Color</button>
             </div>
           </div>
-        </div>
-
-        <div class="ledger-section">
-          <h3 style="margin:0 0 8px;">Collector Playing Card Decks (${DECKS_CATALOG.length})</h3>
-          <div class="parchment-grid parchment-grid--decks">
-            ${DECKS_CATALOG.map((d) => {
-              const customUrl = d.isCustomPhoto ? ctx.getCustomCardBackUrl?.() : undefined;
-              const backRawUrl =
-                customUrl ??
-                d.artPath ??
-                (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp');
-              const tuckRawUrl = d.plateDir
-                ? `${d.plateDir}/tuck_box.webp`
-                : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp';
-              const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
-              const tuckFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'tuck');
-              const backImg = customUrl
-                ? { src: customUrl, deferredOfflineUrl: null }
-                : resolveOfflineSafeImgSrc(backRawUrl, backFallback);
-              const tuckImg = resolveOfflineSafeImgSrc(tuckRawUrl, tuckFallback);
-              const thumbMarkup = `
-                <div class="deck-choice__visual" style="--deck-primary:${esc(d.primaryColor)};--deck-trim:${esc(d.trimColor)};" aria-hidden="true">
-                  <img
-                    class="deck-choice__tuck"
-                    src="${esc(tuckImg.src)}"
-                    data-fallback-src="${esc(tuckFallback)}"
-                    ${tuckImg.deferredOfflineUrl ? `data-offline-src="${esc(tuckImg.deferredOfflineUrl)}"` : ''}
-                    loading="lazy"
-                    decoding="async"
-                    alt=""
-                  />
-                  <img
-                    class="deck-choice__back"
-                    src="${esc(backImg.src)}"
-                    data-fallback-src="${esc(backFallback)}"
-                    ${backImg.deferredOfflineUrl ? `data-offline-src="${esc(backImg.deferredOfflineUrl)}"` : ''}
-                    loading="lazy"
-                    decoding="async"
-                    alt=""
-                  />
-                </div>
-              `;
-              if (d.isCustomPhoto) {
-                return `
-                  <div class="parchment-choice parchment-choice--compact parchment-choice--deck parchment-choice--custom-deck ${canonicalDeck === d.id ? 'is-selected' : ''}" data-testid="deck-card-wrap-${d.id}">
-                    <button type="button" class="deck-card-select-btn" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
-                      ${thumbMarkup}
-                      <div class="deck-choice__copy">
-                        <div class="parchment-choice__title">${esc(d.name)}</div>
-                        <div>
-                          <span class="parchment-choice__tag">${customUrl ? 'Custom Photo Active' : 'Personal Photo Back'}</span>
-                        </div>
-                        <div class="parchment-choice__desc">${esc(d.subtitle)}</div>
-                      </div>
-                    </button>
-                    <div class="deck-custom-actions">
-                      <label class="brass-plaque-btn deck-custom-upload-btn">
-                        Upload Custom Card-Back Photo
-                        <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />
-                      </label>
-                      <button type="button" class="stamp-toggle deck-custom-clear-btn" data-clear-card-back="1">Clear Custom Photo</button>
-                    </div>
-                  </div>
-                `;
-              }
-              return `
-                <button type="button" class="parchment-choice parchment-choice--compact parchment-choice--deck ${canonicalDeck === d.id ? 'is-selected' : ''}" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}">
-                  ${thumbMarkup}
-                  <div class="parchment-choice__title">${esc(d.name)}</div>
-                  <div>
-                    <span class="parchment-choice__tag">${d.fourColor ? '4-Color Edition' : 'Fine Press Stock'}</span>
-                  </div>
-                  <div class="parchment-choice__desc">${esc(d.subtitle)}</div>
-                </button>
-              `;
-            }).join('')}
-          </div>
+          ${trimGroupHtml}
         </div>
       `;
-    } else if (activeTab === 'rules_daily') {
-      const daily = getDailyChallengeForDate();
-      const streakDays = buildStreakCalendar(save.dailyHistory, 7);
-      const rules = GAME_RULES_DIGEST[cfg.gameId];
       bodyHtml = `
-        <div class="ledger-section">
-          <h3>Daily Club Challenge — ${esc(daily.dateKey)}</h3>
-          <p style="margin:0 0 6px;font-size:14px;"><strong>${esc(daily.title)}</strong> • ${esc(daily.subtitle)} • Current Streak: <strong>${save.dailyStreak} day${save.dailyStreak === 1 ? '' : 's'}</strong></p>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <div class="option-row" style="gap:5px;">
+        <div class="spatial-filmstrip spatial-filmstrip--decks" data-tray-scroll-x="1" data-testid="decks-filmstrip">
+          ${DECKS_CATALOG.map((d) => {
+            const customUrl = d.isCustomPhoto ? ctx.getCustomCardBackUrl?.() : undefined;
+            const backRawUrl =
+              customUrl ??
+              resolvePublicAssetUrl(
+                d.artPath ??
+                  (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp'),
+              );
+            const tuckRawUrl = resolvePublicAssetUrl(
+              d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp',
+            );
+            const faceAtlasUrl = resolvePublicAssetUrl(
+              d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp',
+            );
+            const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
+            const tuckFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'tuck');
+            const backImg = customUrl
+              ? { src: customUrl, deferredOfflineUrl: null }
+              : resolveOfflineSafeImgSrc(backRawUrl, backFallback);
+            const tuckImg = resolveOfflineSafeImgSrc(tuckRawUrl, tuckFallback);
+            const selected = canonicalDeck === d.id;
+            const railLabel = shortDeckRailTitle(d.name);
+            const fanMarkup = `
+              <span class="deck-strip-item__fan deck-strip-item__fan--trio" aria-hidden="true">
+                <img
+                  class="deck-choice__tuck"
+                  src="${esc(tuckImg.src)}"
+                  data-fallback-src="${esc(tuckFallback)}"
+                  ${tuckImg.deferredOfflineUrl ? `data-offline-src="${esc(tuckImg.deferredOfflineUrl)}"` : ''}
+                  loading="eager"
+                  decoding="sync"
+                  alt=""
+                />
+                <img
+                  class="deck-choice__back"
+                  src="${esc(backImg.src)}"
+                  data-fallback-src="${esc(backFallback)}"
+                  ${backImg.deferredOfflineUrl ? `data-offline-src="${esc(backImg.deferredOfflineUrl)}"` : ''}
+                  loading="eager"
+                  decoding="sync"
+                  alt=""
+                />
+                <span class="deck-choice__face" data-deck-face="${d.id}">
+                  <img
+                    class="deck-choice__face-img"
+                    src="${esc(faceAtlasUrl)}"
+                    loading="eager"
+                    decoding="sync"
+                    alt=""
+                  />
+                </span>
+              </span>
+            `;
+            if (d.isCustomPhoto) {
+              return `
+                <div class="deck-strip-item deck-strip-item--custom ${selected ? 'is-selected' : ''}" data-testid="deck-card-wrap-${d.id}">
+                  <button type="button" class="deck-strip-item__select" data-pick-deck="${d.id}" data-testid="deck-card-${d.id}" aria-label="${esc(d.name)}">
+                    ${fanMarkup}
+                    <span class="deck-strip-item__title">${esc(railLabel)}</span>
+                  </button>
+                  <div class="deck-strip-item__custom-actions">
+                    <label class="hairline-choice deck-strip-upload-label">
+                      Upload
+                      <input type="file" accept="image/*" data-upload-card-back="1" style="display:none;" />
+                    </label>
+                    <button type="button" class="hairline-choice" data-clear-card-back="1">Clear</button>
+                  </div>
+                </div>
+              `;
+            }
+            return `
+              <button
+                type="button"
+                class="deck-strip-item ${selected ? 'is-selected' : ''}"
+                data-pick-deck="${d.id}"
+                data-testid="deck-card-${d.id}"
+                aria-pressed="${selected ? 'true' : 'false'}"
+                aria-label="${esc(d.name)}"
+                title="${esc(d.name)}"
+              >
+                ${fanMarkup}
+                <span class="deck-strip-item__title">${esc(railLabel)}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+        ${subbarHtml}
+      `;
+    } else if (trayKind === 'daily') {
+      trayVariantCls = `spatial-tray--daily ${dailySubTab === 'trophies' ? 'spatial-tray--daily-trophies' : ''}`;
+      title = 'The Club';
+      const daily = getDailyChallengeForDate();
+      const dailyGameId: GameId = daily.gameId;
+      const streakDays = buildStreakCalendar(save.dailyHistory, 7);
+      const unlockedCount = save.unlockedAchievementIds.length;
+      const totalTrophies = ACHIEVEMENTS_CATALOG.length;
+      const unifiedDailySubtitle = daily.subtitle
+        .replace(/\s*[·•]\s*/g, ' • ')
+        .replace(/(\d+)\s+pts\b/gi, '$1\u00A0pts');
+
+      // Interleave all 6 Classic Games + Club evenly on Page 1 (unlocked first, then Bronze->Silver->Gold across all 6 games!)
+      const GAME_BUCKET_ORDER: Record<GameId | 'club', number> = {
+        hearts: 0,
+        gin_rummy: 1,
+        classic_war: 2,
+        crazy_eights: 3,
+        old_maid: 4,
+        go_fish: 5,
+        club: 6,
+      };
+      const TIER_ORDER: Record<'bronze' | 'silver' | 'gold', number> = {
+        bronze: 0,
+        silver: 1,
+        gold: 2,
+      };
+      const sortedAchievements = [...ACHIEVEMENTS_CATALOG].sort((a, b) => {
+        const aUnl = save.unlockedAchievementIds.includes(a.id) ? 0 : 1;
+        const bUnl = save.unlockedAchievementIds.includes(b.id) ? 0 : 1;
+        if (aUnl !== bUnl) return aUnl - bUnl;
+        const aTier = TIER_ORDER[a.tier] ?? 0;
+        const bTier = TIER_ORDER[b.tier] ?? 0;
+        if (aTier !== bTier) return aTier - bTier;
+        return (GAME_BUCKET_ORDER[a.gameId] ?? 9) - (GAME_BUCKET_ORDER[b.gameId] ?? 9);
+      });
+
+      subtitle = '';
+      headerRightExtra = `
+        <div class="hairline-choices daily-subtab-switch" role="tablist" aria-label="Daily Challenge and Collector Trophies">
+          <button
+            type="button"
+            role="tab"
+            class="hairline-choice ${dailySubTab === 'daily' ? 'is-selected' : ''}"
+            data-daily-subtab="daily"
+            data-testid="daily-subtab-daily"
+            aria-selected="${dailySubTab === 'daily' ? 'true' : 'false'}"
+          >Daily</button>
+          <button
+            type="button"
+            role="tab"
+            class="hairline-choice ${dailySubTab === 'trophies' ? 'is-selected' : ''}"
+            data-daily-subtab="trophies"
+            data-testid="daily-subtab-trophies"
+            aria-selected="${dailySubTab === 'trophies' ? 'true' : 'false'}"
+          >Trophies ${unlockedCount}/${totalTrophies}</button>
+        </div>
+      `;
+      bodyHtml = `
+        <div class="spatial-hairline-sheet spatial-hairline-sheet--daily spatial-hairline-sheet--daily-${dailySubTab}" data-folio-body="1">
+          <div class="hairline-block hairline-block--daily" ${dailySubTab !== 'daily' ? 'hidden' : ''}>
+            <div class="daily-hero-row">
+              <div class="daily-hero-lead">
+                ${renderGameCoverThumb(dailyGameId, 'sm')}
+                <div class="daily-hero-copy">
+                  <div class="daily-hero-kicker-row">
+                    <span class="daily-hero-kicker">Daily Club • ${esc(daily.dateKey)}</span>
+                    <span class="daily-streak-nowrap">${save.dailyStreak}-day streak</span>
+                  </div>
+                  <div class="daily-hero-title-row">
+                    <div class="daily-hero-title">${esc(daily.title)}</div>
+                    ${daily.twistBadge ? `<span class="daily-hero-twist">${esc(daily.twistBadge)}</span>` : ''}
+                  </div>
+                  <div class="daily-hero-sub">${esc(unifiedDailySubtitle)}</div>
+                </div>
+              </div>
+              <button type="button" class="spatial-primary-btn daily-deal-btn" data-start-daily="1" data-testid="start-daily-btn">
+                Deal Daily Hand
+              </button>
+            </div>
+            <div class="daily-streak-strip">
               ${streakDays
                 .map(
-                  (d) =>
-                    `<span class="parchment-choice__tag ${d.completed ? 'is-done' : ''}" data-testid="daily-pill-${d.dayNumber}">${esc(d.dayShort)} ${d.dayNumber}${d.completed ? ' ★' : ''}</span>`,
+                  (d, idx) =>
+                    `<span class="daily-day-mark ${d.completed ? 'is-done' : ''} ${idx === streakDays.length - 1 ? 'is-today' : ''}" data-testid="daily-pill-${d.dayNumber}" title="${esc(`${d.dayShort} ${d.dayNumber} · ${d.gameTitle}`)}" aria-label="${esc(`${d.dayShort} ${d.dayNumber}: ${d.gameTitle}${d.completed ? ' (Completed)' : ''}`)}"><span class="daily-day-mark__wk">${esc(d.dayShort)}</span><span class="daily-day-mark__num">${d.dayNumber}${d.completed ? ' ★' : ''}</span></span>`,
                 )
                 .join('')}
             </div>
-            <button type="button" class="wax-seal-btn" style="padding:6px 12px;" data-start-daily="1" data-testid="start-daily-btn">Deal Daily Hand</button>
+          </div>
+          <div class="hairline-block hairline-block--trophies" ${dailySubTab !== 'trophies' ? 'hidden' : ''}>
+            <div class="trophy-cabinet-bar">
+              <span class="hairline-block__heading">Collector Trophies • ${unlockedCount} of ${totalTrophies}</span>
+              <span class="trophy-cabinet-progress" aria-hidden="true">
+                <span class="trophy-cabinet-progress__fill" style="width:${Math.round((unlockedCount / Math.max(1, totalTrophies)) * 100)}%;"></span>
+              </span>
+            </div>
+            <div class="trophy-hairline-scroll">
+              <div class="trophy-hairline-grid">
+                ${sortedAchievements
+                  .map((a) => {
+                    const unlocked = save.unlockedAchievementIds.includes(a.id);
+                    const gameTag = getTrophyGameTag(a.gameId);
+                    const rewardDef = a.rewardUnlockId
+                      ? COLLECTOR_UNLOCKS_CATALOG.find((u) => u.id === a.rewardUnlockId)
+                      : undefined;
+                    return `
+                      <div class="trophy-hairline-item trophy-hairline-item--${a.tier} ${unlocked ? 'is-unlocked' : ''}">
+                        <span class="trophy-hairline-item__medal" aria-hidden="true">
+                          ${renderTrophyMedalSvg(a.icon)}
+                        </span>
+                        <div class="trophy-hairline-item__copy">
+                          <div class="trophy-hairline-item__top">
+                            <span class="trophy-hairline-item__title">${esc(a.title)}</span>
+                            <span class="trophy-hairline-item__tag">${unlocked ? '★ ' : ''}${esc(gameTag)}</span>
+                          </div>
+                          <span class="trophy-hairline-item__desc">${esc(a.description)}</span>
+                          ${
+                            rewardDef
+                              ? `<span class="trophy-hairline-item__reward">Reward: ${esc(rewardDef.name)}</span>`
+                              : ''
+                          }
+                        </div>
+                      </div>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
           </div>
         </div>
-
-        <div class="ledger-section">
-          <h3>Rules — ${esc(gameDef.title)}</h3>
-          <p style="margin:0 0 8px;font-size:14px;"><strong>Objective:</strong> ${esc(rules.objective)}</p>
-          <ul style="margin:0;padding-left:20px;font-size:14px;line-height:1.45;">
-            ${rules.bullets.map((b) => `<li>${esc(b)}</li>`).join('')}
-          </ul>
-        </div>
-
-        <div class="ledger-section">
-          <h3>Collector Trophies &amp; Card Trims (${save.unlockedAchievementIds.length} / ${ACHIEVEMENTS_CATALOG.length} Unlocked)</h3>
-          <div class="option-row" style="margin-bottom:10px;">
-            <button type="button" class="stamp-toggle ${!save.profile.equippedTrimId ? 'is-selected' : ''}" data-equip-trim="">Standard Stock Edge</button>
-            ${COLLECTOR_UNLOCKS_CATALOG.filter((u) => u.kind === 'deck_trim')
-              .map((u) => {
-                const trimUnlocked = save.unlockedCollectorIds.includes(u.id);
-                return `<button type="button" class="stamp-toggle ${save.profile.equippedTrimId === u.id && trimUnlocked ? 'is-selected' : ''}" data-equip-trim="${u.id}" ${trimUnlocked ? '' : 'disabled'} title="${esc(u.requirementText)}">
-                     ${trimUnlocked ? '★ ' : 'Locked: '}${esc(u.name)}
-                   </button>`;
-              })
-              .join('')}
-          </div>
-          <div class="parchment-grid">
-            ${ACHIEVEMENTS_CATALOG.map((a) => {
-              const unlocked = save.unlockedAchievementIds.includes(a.id);
+      `;
+    } else if (trayKind === 'rules') {
+      trayVariantCls = 'spatial-tray--rulebook spatial-tray--playbill';
+      trayInlineStyle = getPlaybillStyleAttr(rulesGameId);
+      const activeTableGame = getGameDef(cfg.gameId);
+      const shownGame = getGameDef(rulesGameId);
+      const chapter = COMPLETE_RULEBOOK[rulesGameId];
+      title = 'Rulebook';
+      subtitle = ctx.inActiveMatch
+        ? `★ Playing Now: ${activeTableGame.title}`
+        : `Table Ready: ${activeTableGame.title}`;
+      bodyHtml = `
+        <div class="rulebook-shell">
+          <div class="rulebook-game-grid" role="tablist" aria-label="Select a Game Rulebook" data-testid="rules-game-grid">
+            ${GAMES_CATALOG.map((g) => {
+              const p = GAME_CREST_PALETTE[g.id];
+              const isShown = g.id === rulesGameId;
+              const isPlayingNow = ctx.inActiveMatch && g.id === cfg.gameId;
               return `
-                <div class="parchment-choice ${unlocked ? 'is-selected' : ''}">
-                  <div class="parchment-choice__title">${unlocked ? '★ ' : ''}${esc(a.title)}</div>
-                  <div class="parchment-choice__desc">${esc(a.description)}</div>
-                </div>
+                <button
+                  type="button"
+                  role="tab"
+                  class="rulebook-game-tab ${isShown ? 'is-selected' : ''} ${isPlayingNow ? 'is-live-game' : ''}"
+                  data-rules-game="${g.id}"
+                  data-testid="rules-game-${g.id}"
+                  aria-selected="${isShown ? 'true' : 'false'}"
+                  style="--tab-enamel:${p.top};"
+                >
+                  <span class="rulebook-game-tab__pip rulebook-game-tab__pip--${p.tone}" aria-hidden="true">${p.suit}</span>
+                  <span class="rulebook-game-tab__label">${esc(g.title)}</span>
+                  ${isPlayingNow ? '<span class="rulebook-game-tab__live" aria-label="Currently playing">★</span>' : ''}
+                </button>
               `;
             }).join('')}
+          </div>
+          <div class="spatial-hairline-sheet spatial-hairline-sheet--rulebook" data-folio-body="1" data-testid="rulebook-body">
+            <div class="rulebook-hero">
+              ${renderGameCoverThumb(rulesGameId, 'sm')}
+              <div class="rulebook-hero__copy">
+                <div class="rulebook-hero__head-line">
+                  <h3 class="rulebook-hero__title">${esc(shownGame.title)}</h3>
+                  <span class="rulebook-hero__kicker">${esc(chapter.specs)}</span>
+                </div>
+                <p class="rulebook-hero__tagline">${esc(chapter.tagline)}</p>
+              </div>
+            </div>
+            ${renderRulebookDiagramHtml(rulesGameId)}
+            <div class="rulebook-sections">
+              ${chapter.sections
+                .map(
+                  (sec) => `
+                    <article class="rulebook-section">
+                      <div class="rulebook-section__head">
+                        <span class="rulebook-section__num" aria-hidden="true">${esc(sec.num)}</span>
+                        <h4 class="rulebook-section__title">${esc(sec.heading)}</h4>
+                      </div>
+                      <p class="rulebook-section__body">${formatRuleInlineHtml(sec.body)}</p>
+                      ${
+                        sec.items && sec.items.length > 0
+                          ? `<ul class="rulebook-section__list folio-rules-list">${sec.items
+                              .map((it) => `<li>${formatRuleInlineHtml(it)}</li>`)
+                              .join('')}</ul>`
+                          : ''
+                      }
+                    </article>
+                  `,
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    } else if (trayKind === 'games_setup') {
+      trayVariantCls = 'spatial-tray--launch spatial-tray--playbill';
+      trayInlineStyle = getPlaybillStyleAttr(cfg.gameId);
+      titlePrefixHtml = renderGameCoverThumb(cfg.gameId, 'sm');
+      const variants = getVariantsForGame(cfg.gameId);
+      const activeVariant = variants.find((v) => v.id === cfg.variantId) ?? variants[0];
+      const showAiDifficulty = cfg.gameId !== 'classic_war' || activeVariant.id === 'tactical';
+      title = gameDef.title;
+      subtitle = `${shortVenueLabel(getWorldDef(canonicalWorld).name)} · ${getMascotDef(cfg.opponents[0] ?? 'barnaby').name}`;
+      headerRightExtra = `<button type="button" class="hairline-choice hairline-choice--action" data-switch-rules="1" data-testid="folio-open-rules-btn">Rules ▸</button>`;
+      bodyHtml = `
+        <div class="spatial-hairline-sheet spatial-hairline-sheet--compact spatial-hairline-sheet--launch" data-folio-body="1">
+          <div class="launch-rows-col">
+            <div class="hairline-row hairline-row--games" data-launch-row="0">
+              <span class="hairline-row__label">Game</span>
+              <div class="hairline-choices hairline-choices--games" data-launch-games-rail="1">
+                ${GAMES_CATALOG.map(
+                  (g) =>
+                    `<button type="button" class="hairline-choice ${g.id === cfg.gameId ? 'is-selected' : ''}" data-pick-game="${g.id}" data-testid="folio-game-${g.id}">${esc(g.title)}</button>`,
+                ).join('')}
+              </div>
+            </div>
+            ${
+              gameDef.supportedPlayerCounts.length > 1
+                ? `
+                  <div class="hairline-row" data-launch-row="1">
+                    <span class="hairline-row__label">Players</span>
+                    <div class="hairline-choices">
+                      ${gameDef.supportedPlayerCounts
+                        .map(
+                          (pc) =>
+                            `<button type="button" class="hairline-choice ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pick-seats="${pc}">${pc}P</button>`,
+                        )
+                        .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+                    </div>
+                  </div>
+                `
+                : ''
+            }
+            <div class="hairline-row hairline-row--wrap" data-launch-row="2">
+              <span class="hairline-row__label">Ruleset</span>
+              <div class="hairline-choices">
+                ${variants
+                  .map(
+                    (v) =>
+                      `<button type="button" class="hairline-choice ${activeVariant.id === v.id ? 'is-selected' : ''}" data-pick-variant="${v.id}">${esc(shortVariantLabel(v.label))}</button>`,
+                  )
+                  .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+              </div>
+              <p class="launch-variant-hint" data-testid="folio-variant-hint">${esc(getShortVariantHint(cfg.gameId, activeVariant.id, activeHouseRules))}</p>
+              ${renderInlineHouseRulesHtml(cfg.gameId, activeHouseRules, 'folio')}
+            </div>
+            ${
+              showAiDifficulty
+                ? `
+                  <div class="hairline-row" data-launch-row="3">
+                    <span class="hairline-row__label">AI</span>
+                    <div class="hairline-choices">
+                      ${(
+                        [
+                          ['relaxed', 'Relaxed'],
+                          ['club', 'Club'],
+                          ['master', 'Master'],
+                        ] as Array<[DifficultyTier, string]>
+                      )
+                        .map(
+                          ([d, lbl]) =>
+                            `<button type="button" class="hairline-choice ${cfg.difficulty === d ? 'is-selected' : ''}" data-pick-diff="${d}">${esc(lbl)}</button>`,
+                        )
+                        .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+                    </div>
+                  </div>
+                `
+                : `
+                  <div class="hairline-row hairline-row--meta-note" data-launch-row="3">
+                    <span class="hairline-row__label">Deal</span>
+                    <span class="launch-pure-rng-badge" data-testid="folio-war-rng-note">Pure Face-Down Shuffle · Equal Odds</span>
+                  </div>
+                `
+            }
+          </div>
+          <div class="spatial-tray__deal-row">
+            <button type="button" class="spatial-primary-btn spatial-primary-btn--wide" data-deal-now="1" data-testid="folio-deal-btn">
+              Deal ${esc(gameDef.title)}
+            </button>
           </div>
         </div>
       `;
     } else {
+      // Unified Tactile 2-Zone Mastering & Table Console (ZERO 97px stubs, ZERO slider/button collisions!)
+      trayVariantCls = 'spatial-tray--settings';
+      title = 'Settings & Audio';
       const snap = ctx.audioEngine.getSnapshot();
       const recordNum = (snap.settings.currentTrackIndex ?? 0) + 1;
-      const totalRecords = 7;
+      const totalRecords = MUSIC_TRACKS.length;
       const partnerChimesOn = save.audio.partnerChimes !== false;
       const fmtVol = (v: number): string => {
         const p = Math.round(v * 100);
@@ -1095,294 +1999,550 @@ export function renderParlorFolioModal(
       const musicPct = Math.round(save.audio.musicVolume * 100);
       const ambPct = Math.round(save.audio.ambienceVolume * 100);
       const sfxPct = Math.round(save.audio.sfxVolume * 100);
+      const isOverhead = (save.profile.cameraMode ?? 'eye_level') === 'topdown';
+      const isClassicCamera = !isOverhead && gpOpts.cameraIntensity === 'steady';
+      const isTvBroadcast = !isOverhead && !isClassicCamera;
+      const activePace: 'relaxed' | 'normal' | 'fast' =
+        gpOpts.gamePace === 'fast' || gpOpts.pacePreset === 'snappy'
+          ? 'fast'
+          : gpOpts.gamePace === 'relaxed' || gpOpts.pacePreset === 'cinema'
+            ? 'relaxed'
+            : 'normal';
+
+      const renderMiniScrub = (
+        id: string,
+        label: string,
+        key: 'musicVolume' | 'ambienceVolume' | 'sfxVolume',
+        pct: number,
+        rawVal: number,
+      ) => {
+        const ownMuted = Boolean(save.audio.ownMusicMode) && (key === 'musicVolume' || key === 'ambienceVolume');
+        return `
+        <div class="hairline-scrub-item ${ownMuted ? 'is-own-music-muted' : ''}">
+          <span class="hairline-scrub-item__label" id="${id}">${label}</span>
+          <div
+            class="folio-scrub"
+            role="slider"
+            tabindex="0"
+            aria-labelledby="${id}"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="${pct}"
+            style="--slider-pct:${pct}%;"
+            data-slider-track="1"
+            data-vol="${key}"
+            data-testid="slider-${key}"
+          >
+            <span class="folio-scrub__rail" aria-hidden="true">
+              <span class="folio-scrub__fill"></span>
+            </span>
+            <span class="folio-scrub__thumb" aria-hidden="true"></span>
+          </div>
+          <span class="hairline-scrub-item__val" data-vol-readout="${key}">${ownMuted ? 'Own' : fmtVol(rawVal)}</span>
+        </div>
+      `;
+      };
+
+      if (ctx.inActiveMatch) {
+        headerRightExtra = `
+          <div class="hairline-choices">
+            <button type="button" class="hairline-choice" data-switch-rules="1">Rules</button>
+            <span class="hairline-switch__sep" aria-hidden="true">·</span>
+            <button type="button" class="hairline-choice" data-return-lobby="1">Lobby</button>
+          </div>
+        `;
+      }
+
       bodyHtml = `
-        <div class="ledger-section">
-          <h3>Acoustic Mixer &amp; Jukebox</h3>
-          <div class="slider-row">
-            <label for="sl-music">Chamber Score</label>
-            <input id="sl-music" class="folio-brass-slider" type="range" min="0" max="100" value="${musicPct}" style="--slider-pct:${musicPct}%;" data-vol="musicVolume" />
-            <span class="slider-row__val">${fmtVol(save.audio.musicVolume)}</span>
+        <div class="spatial-hairline-sheet spatial-hairline-sheet--settings" data-folio-body="1" data-testid="settings-6row-list">
+          <div class="settings-console-audio">
+            <!-- Row 1: Stacked Full-Width Brass Faders + Jukebox Deck -->
+            <div class="hairline-row hairline-row--audio" data-settings-row="1">
+              <div class="hairline-scrub-grid">
+                ${renderMiniScrub('sl-music-lbl', 'Music', 'musicVolume', musicPct, save.audio.musicVolume)}
+                ${renderMiniScrub('sl-amb-lbl', 'Ambience', 'ambienceVolume', ambPct, save.audio.ambienceVolume)}
+                ${renderMiniScrub('sl-sfx-lbl', 'Foley', 'sfxVolume', sfxPct, save.audio.sfxVolume)}
+              </div>
+              <div class="hairline-jukebox-bar">
+                <span class="hairline-jukebox-bar__track" data-testid="jukebox-now-playing">
+                  <span class="sr-only">Now Playing: Record ${recordNum} of ${totalRecords} — </span>${esc(snap.currentTrack.title)}
+                </span>
+                <div class="hairline-jukebox-bar__controls">
+                  <div class="hairline-jukebox-transport" role="group" aria-label="Record Transport">
+                    <button type="button" class="hairline-icon-btn" data-prev-track="1" data-testid="prev-record-btn" aria-label="Previous Record">◂</button>
+                    <button
+                      type="button"
+                      class="hairline-choice hairline-choice--transport"
+                      data-toggle-music-pause="1"
+                      data-testid="audio-music-toggle"
+                      aria-pressed="${snap.isMusicPaused ? 'true' : 'false'}"
+                    >${snap.isMusicPaused ? '▶ Play' : '⏸ Pause'}</button>
+                    <button type="button" class="hairline-icon-btn" data-next-track="1" data-testid="next-record-btn" aria-label="Next Record">▸</button>
+                  </div>
+                  <div class="hairline-jukebox-toggles" role="group" aria-label="Audio Toggles">
+                    <button
+                      type="button"
+                      class="hairline-choice ${snap.isMasterMuted ? 'is-selected' : ''}"
+                      data-toggle-master-mute="1"
+                      data-testid="audio-quick-mute"
+                      aria-pressed="${snap.isMasterMuted ? 'true' : 'false'}"
+                    >${snap.isMasterMuted ? 'Unmute' : 'Mute'}</button>
+                    <button
+                      type="button"
+                      class="hairline-choice ${partnerChimesOn ? 'is-selected' : ''}"
+                      data-toggle-partner-chimes="1"
+                      data-testid="toggle-partner-chimes"
+                      aria-label="Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}"
+                      aria-pressed="${partnerChimesOn ? 'true' : 'false'}"
+                    ><span class="sr-only">Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}</span><span aria-hidden="true">Chimes</span></button>
+                    <button
+                      type="button"
+                      class="hairline-choice ${save.audio.ownMusicMode ? 'is-selected' : ''}"
+                      data-toggle-own-music="1"
+                      data-testid="toggle-own-music"
+                      aria-label="Own Music Mode: ${save.audio.ownMusicMode ? 'ON' : 'OFF'}"
+                      aria-pressed="${save.audio.ownMusicMode ? 'true' : 'false'}"
+                    >Own Music</button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <div class="slider-row">
-            <label for="sl-amb">Room Bed</label>
-            <input id="sl-amb" class="folio-brass-slider" type="range" min="0" max="100" value="${ambPct}" style="--slider-pct:${ambPct}%;" data-vol="ambienceVolume" />
-            <span class="slider-row__val">${fmtVol(save.audio.ambienceVolume)}</span>
-          </div>
-          <div class="slider-row">
-            <label for="sl-sfx">Table Foley</label>
-            <input id="sl-sfx" class="folio-brass-slider" type="range" min="0" max="100" value="${sfxPct}" style="--slider-pct:${sfxPct}%;" data-vol="sfxVolume" />
-            <span class="slider-row__val">${fmtVol(save.audio.sfxVolume)}</span>
-          </div>
-          <div class="jukebox-readout" data-testid="jukebox-now-playing">
-            <div class="jukebox-readout__title">Now Playing: Record ${recordNum} of ${totalRecords} — ${esc(snap.currentTrack.title)}</div>
-            <div class="jukebox-readout__sub">${esc(snap.currentTrack.subtitle)}</div>
-          </div>
-          <div class="folio-segmented-2" style="margin-top:10px;">
-            <button type="button" class="brass-plaque-btn" data-prev-track="1" data-testid="prev-record-btn">◀ Prev Record</button>
-            <button type="button" class="brass-plaque-btn" data-next-track="1" data-testid="next-record-btn">Next Record ▶</button>
-          </div>
-          <div class="folio-segmented-2" style="margin-top:8px;">
-            <button
-              type="button"
-              class="stamp-toggle ${snap.isMusicPaused ? '' : 'is-selected'}"
-              data-toggle-music-pause="1"
-              data-testid="audio-music-toggle"
-              aria-pressed="${snap.isMusicPaused ? 'true' : 'false'}"
-            >${snap.isMusicPaused ? '▶ Play Music' : '❚❚ Pause Music'}</button>
-            <button
-              type="button"
-              class="stamp-toggle ${snap.isMasterMuted ? 'is-selected' : ''}"
-              data-toggle-master-mute="1"
-              data-testid="audio-quick-mute"
-              aria-pressed="${snap.isMasterMuted ? 'true' : 'false'}"
-            >${snap.isMasterMuted ? '🔇 Unmute All' : '🔊 Quick Mute'}</button>
-          </div>
-          <div class="folio-switch-stack" style="margin-top:8px;">
-            <button type="button" class="folio-switch-row ${partnerChimesOn ? 'is-selected' : ''}" data-toggle-partner-chimes="1" data-testid="toggle-partner-chimes" aria-label="Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}" aria-pressed="${partnerChimesOn ? 'true' : 'false'}">
-              <span class="sr-only">Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}</span>
-              <span class="folio-switch-row__copy" aria-hidden="true">
-                <span class="folio-switch-row__title">Partner Chimes</span>
-                <span class="folio-switch-row__hint">Acoustic cues when rivals react</span>
-              </span>
-              <span class="folio-switch-pill ${partnerChimesOn ? 'is-on' : ''}" aria-hidden="true">${partnerChimesOn ? 'ON' : 'OFF'}</span>
-            </button>
-            <button type="button" class="folio-switch-row ${save.audio.ownMusicMode ? 'is-selected' : ''}" data-toggle-own-music="1" data-testid="toggle-own-music" aria-label="Own Music Mode: ${save.audio.ownMusicMode ? 'ON' : 'OFF'}" aria-pressed="${save.audio.ownMusicMode ? 'true' : 'false'}">
-              <span class="folio-switch-row__copy" aria-hidden="true">
-                <span class="folio-switch-row__title">Own Music Mode</span>
-                <span class="folio-switch-row__hint">Mutes music &amp; bookmarks track</span>
-              </span>
-              <span class="folio-switch-pill ${save.audio.ownMusicMode ? 'is-on' : ''}" aria-hidden="true">${save.audio.ownMusicMode ? 'ON' : 'OFF'}</span>
-            </button>
-          </div>
-        </div>
 
-        <div class="ledger-section">
-          <h3>Broadcast Direction, Odds &amp; Cues</h3>
-          <div class="folio-control-group">
-            <div class="folio-control-label">Camera Intensity</div>
-            <div class="folio-segmented-3">
-              ${(
-                [
-                  ['cinema', 'Cinema'],
-                  ['balanced', 'Balanced'],
-                  ['steady', 'Steady'],
-                ] as Array<[CameraIntensityMode, string]>
-              )
-                .map(
-                  ([mode, lbl]) =>
-                    `<button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.cameraIntensity === mode ? 'is-selected' : ''}" data-pick-camera-intensity="${mode}" data-testid="folio-broadcast-cam-${mode}">
-                       ${esc(lbl)}
-                     </button>`,
-                )
-                .join('')}
+          <div class="settings-console-prefs">
+            <!-- Row 2: Camera Mode (TV / Classic / Overhead) -->
+            <div class="hairline-row hairline-row--camera" data-settings-row="2">
+              <span class="hairline-row__label">Camera</span>
+              <div class="hairline-choices">
+                <button
+                  type="button"
+                  class="hairline-choice ${isTvBroadcast ? 'is-selected' : ''}"
+                  data-pick-camera="tv"
+                  data-testid="folio-camera-eye_level"
+                  aria-pressed="${isTvBroadcast ? 'true' : 'false'}"
+                >TV Cam</button>
+                <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  class="hairline-choice ${isClassicCamera ? 'is-selected' : ''}"
+                  data-pick-camera="classic"
+                  data-testid="folio-camera-classic"
+                  aria-pressed="${isClassicCamera ? 'true' : 'false'}"
+                >Classic</button>
+                <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  class="hairline-choice ${isOverhead ? 'is-selected' : ''}"
+                  data-pick-camera="topdown"
+                  data-testid="folio-camera-topdown"
+                  aria-pressed="${isOverhead ? 'true' : 'false'}"
+                >Overhead</button>
+              </div>
             </div>
-          </div>
-          <div class="folio-control-group">
-            <div class="folio-control-label">Broadcast Pace</div>
-            <div class="folio-segmented-3">
-              ${(
-                [
-                  ['snappy', 'Snappy'],
-                  ['broadcast', 'Broadcast'],
-                  ['cinema', 'Cinema'],
-                ] as Array<[BroadcastPacePreset, string]>
-              )
-                .map(
-                  ([preset, lbl]) =>
-                    `<button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.pacePreset === preset ? 'is-selected' : ''}" data-pick-pace-preset="${preset}" data-testid="folio-broadcast-tempo-${preset}">
-                       ${esc(lbl)}
-                     </button>`,
-                )
-                .join('')}
-            </div>
-          </div>
-          <div class="folio-control-group">
-            <div class="folio-control-label">Live Odds &amp; Chyrons</div>
-            <div class="folio-segmented-3">
-              ${(
-                [
-                  ['pure_felt', 'Off'],
-                  ['broadcast', 'Broadcast'],
-                  ['analyst', 'Analyst'],
-                ] as Array<[BroadcastOddsMode, string]>
-              )
-                .map(
-                  ([mode, lbl]) =>
-                    `<button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.oddsMode === mode ? 'is-selected' : ''}" data-pick-odds-mode="${mode}" data-testid="folio-broadcast-odds-${mode}">
-                       ${esc(lbl)}
-                     </button>`,
-                )
-                .join('')}
-            </div>
-          </div>
-          <div class="folio-segmented-2" style="margin-top:8px;">
-            <button type="button" class="stamp-toggle ${gpOpts.voiceFoleyEnabled ? 'is-selected' : ''}" data-toggle-voice-foley="1" data-testid="folio-broadcast-animal-cues">
-              Animal Cues: ${gpOpts.voiceFoleyEnabled ? 'ON' : 'OFF'}
-            </button>
-            <button type="button" class="stamp-toggle ${gpOpts.venueColdOpensEnabled ? 'is-selected' : ''}" data-toggle-cold-opens="1" data-testid="folio-broadcast-cold-opens">
-              Cold Opens: ${gpOpts.venueColdOpensEnabled ? 'ON' : 'OFF'}
-            </button>
-          </div>
-          <div class="folio-control-group" style="margin-top:8px;">
-            <div class="folio-control-label">Global Card Suit Palette</div>
-            <div class="folio-segmented-2">
-              <button type="button" class="stamp-toggle folio-seg-btn ${!gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-set-four-color="0" data-testid="audio-suit-2color">
-                2-Color Classic
-              </button>
-              <button type="button" class="stamp-toggle folio-seg-btn ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}" data-set-four-color="1" data-testid="audio-suit-4color">
-                4-Color Pro
-              </button>
-            </div>
-          </div>
-        </div>
 
-        <div class="ledger-section">
-          <h3>Player Signature &amp; Club Edition Updates</h3>
-          <div class="option-row">
-            <label class="folio-name-label">
-              Player Signature:
-              <input type="text" maxlength="14" value="${esc(save.profile.playerName)}" data-player-name="1" class="folio-text-input" />
-            </label>
-            <button type="button" class="brass-plaque-btn" data-check-updates="1" data-testid="check-updates-btn">
-              ${updateReady ? 'Apply Update Now' : 'Check for Updates'}
-            </button>
-            <span class="parchment-choice__tag" data-testid="update-status-badge">${esc(updateStatusText)}</span>
+            <!-- Row 3: Pace (Relaxed / Normal / Fast) -->
+            <div class="hairline-row" data-settings-row="3">
+              <span class="hairline-row__label">Pace</span>
+              <div class="hairline-choices" role="group" aria-label="Game Pace">
+                <button
+                  type="button"
+                  class="hairline-choice ${activePace === 'relaxed' ? 'is-selected' : ''}"
+                  data-pick-pace="relaxed"
+                  data-testid="folio-pace-relaxed"
+                  aria-pressed="${activePace === 'relaxed' ? 'true' : 'false'}"
+                >Relaxed</button>
+                <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  class="hairline-choice ${activePace === 'normal' ? 'is-selected' : ''}"
+                  data-pick-pace="normal"
+                  data-testid="folio-pace-normal"
+                  aria-pressed="${activePace === 'normal' ? 'true' : 'false'}"
+                >Normal</button>
+                <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  class="hairline-choice ${activePace === 'fast' ? 'is-selected' : ''}"
+                  data-pick-pace="fast"
+                  data-testid="folio-pace-fast"
+                  aria-pressed="${activePace === 'fast' ? 'true' : 'false'}"
+                >Fast</button>
+              </div>
+            </div>
+
+            <!-- Row 4: Suit Ink (2-Color <-> 4-Color) + Handedness (Right <-> Left) -->
+            <div class="hairline-row hairline-row--dual" data-settings-row="4">
+              <div class="hairline-pair-group">
+                <span class="hairline-row__label">Suit<span class="hairline-label-ext"> Ink</span></span>
+                <div class="hairline-choices" role="group" aria-label="Suit Ink Palette">
+                  <button
+                    type="button"
+                    class="hairline-choice ${!gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
+                    data-set-four-color="0"
+                    data-testid="folio-suit-2color"
+                    aria-pressed="${!gpOpts.fourColorSuitMode ? 'true' : 'false'}"
+                  >2-Color</button>
+                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.fourColorSuitMode ? 'is-selected' : ''}"
+                    data-set-four-color="1"
+                    data-testid="folio-suit-4color"
+                    aria-pressed="${gpOpts.fourColorSuitMode ? 'true' : 'false'}"
+                  >4-Color</button>
+                </div>
+              </div>
+              <div class="hairline-pair-group">
+                <span class="hairline-row__label">Hand</span>
+                <div class="hairline-choices" role="group" aria-label="Handedness">
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.handedness === 'right' ? 'is-selected' : ''}"
+                    data-pick-handedness="right"
+                    data-testid="folio-handed-right"
+                    aria-pressed="${gpOpts.handedness === 'right' ? 'true' : 'false'}"
+                  >Right</button>
+                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.handedness === 'left' ? 'is-selected' : ''}"
+                    data-pick-handedness="left"
+                    data-testid="folio-handed-left"
+                    aria-pressed="${gpOpts.handedness === 'left' ? 'true' : 'false'}"
+                  >Left</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 5: Rival Banter (Lively / Subtle / Off) + Hints (On / Off) -->
+            <div class="hairline-row hairline-row--dual" data-settings-row="5">
+              <div class="hairline-pair-group">
+                <span class="hairline-row__label">Banter</span>
+                <div class="hairline-choices" role="group" aria-label="Rival Banter">
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.banterFrequency === 'lively' ? 'is-selected' : ''}"
+                    data-pick-banter="lively"
+                    data-testid="folio-banter-lively"
+                    aria-pressed="${gpOpts.banterFrequency === 'lively' ? 'true' : 'false'}"
+                  >Lively</button>
+                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.banterFrequency === 'balanced' ? 'is-selected' : ''}"
+                    data-pick-banter="balanced"
+                    data-testid="folio-banter-balanced"
+                    aria-pressed="${gpOpts.banterFrequency === 'balanced' ? 'true' : 'false'}"
+                  >Subtle</button>
+                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.banterFrequency === 'quiet' ? 'is-selected' : ''}"
+                    data-pick-banter="quiet"
+                    data-testid="folio-banter-quiet"
+                    aria-pressed="${gpOpts.banterFrequency === 'quiet' ? 'true' : 'false'}"
+                  >Off</button>
+                </div>
+              </div>
+              <div class="hairline-pair-group">
+                <span class="hairline-row__label">Hints</span>
+                <div class="hairline-choices" role="group" aria-label="Legal Move Hints">
+                  <button
+                    type="button"
+                    class="hairline-choice ${gpOpts.highlightLegalMoves ? 'is-selected' : ''}"
+                    data-set-hints="1"
+                    data-testid="folio-hints-on"
+                    aria-pressed="${gpOpts.highlightLegalMoves ? 'true' : 'false'}"
+                  >On</button>
+                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                  <button
+                    type="button"
+                    class="hairline-choice ${!gpOpts.highlightLegalMoves ? 'is-selected' : ''}"
+                    data-set-hints="0"
+                    data-testid="folio-hints-off"
+                    aria-pressed="${!gpOpts.highlightLegalMoves ? 'true' : 'false'}"
+                  >Off</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Row 6: Player Signature + Version/Update hairline row -->
+            <div class="hairline-row hairline-row--footer" data-settings-row="6">
+              <label class="hairline-signature">
+                <span class="hairline-row__label">Signature</span>
+                <span class="hairline-signature__field">
+                  <input
+                    type="text"
+                    maxlength="14"
+                    value="${esc(save.profile.playerName)}"
+                    data-player-name="1"
+                    aria-label="Player Signature Name"
+                    class="hairline-signature__input"
+                  />
+                  <svg class="hairline-signature__edit-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4 11.5-11.5z"/></svg>
+                </span>
+              </label>
+              <div class="hairline-update-group">
+                <button
+                  type="button"
+                  class="hairline-choice hairline-choice--action"
+                  data-check-updates="1"
+                  data-testid="check-updates-btn"
+                >${updateReady ? 'Apply Update' : 'Check Updates'}</button>
+                <span class="hairline-build-tag" data-testid="update-status-badge">${esc(updateStatusText)}</span>
+              </div>
+            </div>
           </div>
         </div>
       `;
     }
 
-    modalRoot.classList.add('is-open');
+    modalRoot.classList.add('is-open', 'is-spatial-tray');
+    modalRoot.classList.remove('is-drawer-mode');
     if (typeof document !== 'undefined') {
       document.body.classList.add('has-modal-open');
     }
+
     modalRoot.innerHTML = `
-      <div class="parlor-folio ${isMahogany ? 'parlor-folio--mahogany' : ''}" role="dialog" aria-modal="true" data-testid="parlor-folio">
-        <div class="parlor-folio__header">
-          <div>
-            <h2 class="parlor-folio__title">${isMahogany ? 'Choose Your Rivals' : 'The Classics • Club Studio'}</h2>
-            <p class="parlor-folio__subtitle">${esc(gameDef.title)} (${esc(gameDef.playerCounts)}) • ${esc(WORLDS_CATALOG.find((w) => w.id === canonicalWorld)?.name ?? '')}</p>
-          </div>
-          <button type="button" class="brass-plaque-btn" data-close-folio="1" data-testid="close-folio-btn">Close</button>
-        </div>
-        <div class="folio-tabs" role="tablist">
-          <button type="button" class="folio-tab ${activeTab === 'games_setup' ? 'is-active' : ''}" data-tab="games_setup" role="tab" aria-selected="${activeTab === 'games_setup' ? 'true' : 'false'}">Games</button>
-          <button type="button" class="folio-tab ${activeTab === 'worlds_decks' ? 'is-active' : ''}" data-tab="worlds_decks" role="tab" aria-selected="${activeTab === 'worlds_decks' ? 'true' : 'false'}">Venues</button>
-          <button type="button" class="folio-tab ${activeTab === 'decks' ? 'is-active' : ''}" data-tab="decks" role="tab" aria-selected="${activeTab === 'decks' ? 'true' : 'false'}">Decks</button>
-          <button type="button" class="folio-tab ${activeTab === 'partners' ? 'is-active' : ''}" data-tab="partners" role="tab" aria-selected="${activeTab === 'partners' ? 'true' : 'false'}">Rivals</button>
-          <button type="button" class="folio-tab ${activeTab === 'rules_daily' ? 'is-active' : ''}" data-tab="rules_daily" role="tab" aria-selected="${activeTab === 'rules_daily' ? 'true' : 'false'}">Daily</button>
-          <button type="button" class="folio-tab ${activeTab === 'audio' ? 'is-active' : ''}" data-tab="audio" role="tab" aria-selected="${activeTab === 'audio' ? 'true' : 'false'}">Audio</button>
-        </div>
-        <div class="parlor-folio__body-wrap">
-          <div class="parlor-folio__body folio-body" data-folio-body="1">
-            ${bodyHtml}
-          </div>
-          <div class="parlor-folio__scroll-fade" data-folio-scroll-fade="1" aria-hidden="true"></div>
-        </div>
-        <div class="parlor-folio__footer">
-          <div class="option-row">
+      <div class="parlor-drawer-backdrop" data-drawer-backdrop="1" aria-hidden="true"></div>
+      <section
+        class="spatial-tray ${trayVariantCls}"
+        role="dialog"
+        aria-modal="true"
+        aria-label="${esc(title)}"
+        data-testid="parlor-folio"
+        data-tray-kind="${trayKind}"
+        data-world-id="${esc(canonicalWorld)}"
+        ${trayInlineStyle ? `style="${trayInlineStyle}"` : ''}
+      >
+        <div class="spatial-tray__grabber" aria-hidden="true"></div>
+        <header class="spatial-tray__header">
+          <div class="spatial-tray__title-wrap ${titlePrefixHtml && subtitle ? 'spatial-tray__title-wrap--playbill' : ''}">
+            ${titlePrefixHtml}
             ${
-              ctx.inActiveMatch
-                ? `<button type="button" class="brass-plaque-btn" data-return-lobby="1">Return to Lobby Table</button>`
-                : ''
+              titlePrefixHtml && subtitle
+                ? `<div class="spatial-tray__title-col"><h2 class="spatial-tray__title">${esc(title)}</h2><span class="spatial-tray__sub">${esc(subtitle)}</span></div>`
+                : `<h2 class="spatial-tray__title">${esc(title)}</h2>${subtitle ? `<span class="spatial-tray__sub">${esc(subtitle)}</span>` : ''}`
             }
           </div>
+          <div class="spatial-tray__header-actions">
+            ${headerRightExtra}
+            <button
+              type="button"
+              class="spatial-tray__close"
+              data-close-folio="1"
+              data-testid="close-folio-btn"
+              aria-label="Close ${esc(title)}"
+            >${renderCloseSvg()}</button>
+          </div>
+        </header>
+        <div class="spatial-tray__content">
+          ${bodyHtml}
           ${
-            activeTab === 'audio'
-              ? `<button type="button" class="wax-seal-btn" data-close-folio="1" data-testid="folio-done-btn">Done</button>`
-              : `<button type="button" class="wax-seal-btn" data-deal-now="1" data-testid="folio-deal-btn">Deal ${esc(gameDef.title)}</button>`
+            trayKind === 'daily' || trayKind === 'rules' || trayKind === 'settings'
+              ? '<div class="spatial-tray__scroll-fade" aria-hidden="true"><span class="spatial-tray__scroll-fade-chev">▾</span></div>'
+              : ''
           }
         </div>
-      </div>
+      </section>
     `;
 
     hydrateOfflineSafeImages(modalRoot);
-    modalRoot
-      .querySelector<HTMLElement>('.folio-tab.is-active')
-      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
 
-    const folioBody = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
-    const scrollFade = modalRoot.querySelector<HTMLElement>('[data-folio-scroll-fade]');
-    if (folioBody) {
-      if (prevScroll > 0) {
-        folioBody.scrollTop = prevScroll;
+    const scrollXEl = modalRoot.querySelector<HTMLElement>('[data-tray-scroll-x]');
+    if (scrollXEl) {
+      const railCards = Array.from(
+        scrollXEl.querySelectorAll<HTMLElement>(
+          ':scope > .venue-strip-item, :scope > .rival-carousel-item, :scope > .deck-strip-item',
+        ),
+      );
+      const alignActiveCardCleanly = () => {
+        const activeChip = scrollXEl.querySelector<HTMLElement>('.is-selected');
+        if (!activeChip) return;
+        const maxScroll = Math.max(0, scrollXEl.scrollWidth - scrollXEl.clientWidth);
+        if (maxScroll <= 6) {
+          scrollXEl.scrollLeft = 0;
+          return;
+        }
+        const leftInset = railCards[0] ? Math.max(0, railCards[0].offsetLeft) : 20;
+        const viewW = scrollXEl.clientWidth;
+        const chipStart = activeChip.offsetLeft;
+        const chipEnd = chipStart + activeChip.offsetWidth;
+        // If active card already reads cleanly from scrollLeft = 0, keep card #1 flush on the left edge!
+        if (chipEnd <= viewW - 24) {
+          scrollXEl.scrollLeft = 0;
+          return;
+        }
+        // Otherwise snap to a whole-card left boundary so the leftmost visible card is NEVER hard-sliced!
+        const minScrollForChip = Math.max(0, chipEnd - (viewW - 44));
+        const targetStartCard =
+          railCards.find((card) => Math.max(0, card.offsetLeft - leftInset) >= minScrollForChip && card.offsetLeft <= chipStart) ??
+          activeChip;
+        scrollXEl.scrollLeft = Math.min(maxScroll, Math.max(0, targetStartCard.offsetLeft - leftInset));
+      };
+
+      if (prevScrollX > 0) {
+        scrollXEl.scrollLeft = prevScrollX;
+      } else {
+        alignActiveCardCleanly();
       }
-      requestAnimationFrame(() => {
-        if (prevScroll > 0) {
-          folioBody.scrollTop = prevScroll;
-        }
-        // Prevent resting scrollTop=0 mid-line text/card slicing on lower rows without ever shoving Row 1 off-screen on short Landscape!
-        const bodyRect = folioBody.getBoundingClientRect();
-        if (bodyRect.height > 260 && folioBody.scrollTop === 0) {
-          const cards = Array.from(folioBody.querySelectorAll<HTMLElement>('.parchment-grid .parchment-choice'));
-          const firstRowTop =
-            cards.length > 0 ? cards[0].getBoundingClientRect().top - bodyRect.top : Infinity;
-          let pushPx = 0;
-          let pushTop = Infinity;
-          for (const card of cards) {
-            const r = card.getBoundingClientRect();
-            const relTop = r.top - bodyRect.top;
-            const relBot = r.bottom - bodyRect.top;
-            // Never push the very first row of a grid below the fold!
-            if (Math.abs(relTop - firstRowTop) <= 8) continue;
-            if (relTop > bodyRect.height * 0.72 && relTop < bodyRect.height - 2 && relBot > bodyRect.height - 2) {
-              pushTop = Math.min(pushTop, relTop);
-              pushPx = Math.max(pushPx, Math.ceil(bodyRect.height - relTop + 4));
-            }
+      const prevBtn = modalRoot.querySelector<HTMLButtonElement>('[data-rail-scroll="-1"]');
+      const nextBtn = modalRoot.querySelector<HTMLButtonElement>('[data-rail-scroll="1"]');
+      const syncRailArrows = () => {
+        const maxScroll = Math.max(0, scrollXEl.scrollWidth - scrollXEl.clientWidth);
+        const canLeft = scrollXEl.scrollLeft > 6;
+        const canRight = maxScroll > 6 && scrollXEl.scrollLeft < maxScroll - 6;
+        scrollXEl.dataset.canScrollLeft = canLeft ? '1' : '0';
+        scrollXEl.dataset.canScrollRight = canRight ? '1' : '0';
+        if (prevBtn) prevBtn.disabled = !canLeft;
+        if (nextBtn) nextBtn.disabled = !canRight;
+      };
+      const stepRailByCards = (dir: -1 | 1) => {
+        const maxScroll = Math.max(0, scrollXEl.scrollWidth - scrollXEl.clientWidth);
+        if (railCards.length < 2) {
+          const fallback = 240 * dir;
+          scrollXEl.scrollBy?.({ left: fallback, behavior: 'smooth' });
+          if (typeof scrollXEl.scrollBy !== 'function') {
+            scrollXEl.scrollLeft = Math.max(0, Math.min(maxScroll, scrollXEl.scrollLeft + fallback));
           }
-          if (pushPx > 0 && pushPx <= 56) {
-            for (const card of cards) {
-              const relTop = card.getBoundingClientRect().top - bodyRect.top;
-              if (Math.abs(relTop - pushTop) <= 6) {
-                card.style.marginTop = `${pushPx}px`;
-              }
-            }
+          return;
+        }
+        const leftInset = Math.max(0, railCards[0].offsetLeft);
+        const stride = Math.max(110, railCards[1].offsetLeft - railCards[0].offsetLeft);
+        // Step strictly <= 2 cards per tap so Card #9 (Risograph '72) is NEVER skipped on 390px mobile!
+        const stepCards = Math.max(1, Math.min(2, Math.floor((scrollXEl.clientWidth - 28) / stride)));
+        const curLeft = scrollXEl.scrollLeft + leftInset;
+        let curIdx = 0;
+        for (let i = 0; i < railCards.length; i++) {
+          if (railCards[i].offsetLeft <= curLeft + stride * 0.35) {
+            curIdx = i;
           }
         }
-        if (scrollFade) {
-          const hasMoreBelow =
-            folioBody.scrollHeight - folioBody.scrollTop - folioBody.clientHeight > 18;
-          scrollFade.classList.toggle('is-visible', hasMoreBelow);
+        const targetIdx = Math.max(0, Math.min(railCards.length - 1, curIdx + dir * stepCards));
+        let targetX = Math.max(0, Math.min(maxScroll, railCards[targetIdx].offsetLeft - leftInset));
+        if (dir > 0 && targetX <= scrollXEl.scrollLeft + 4) {
+          targetX = maxScroll;
+        } else if (dir < 0 && targetX >= scrollXEl.scrollLeft - 4) {
+          targetX = 0;
         }
-      });
-      if (scrollFade) {
-        folioBody.addEventListener(
-          'scroll',
-          () => {
-            const hasMoreBelow =
-              folioBody.scrollHeight - folioBody.scrollTop - folioBody.clientHeight > 18;
-            scrollFade.classList.toggle('is-visible', hasMoreBelow);
-          },
-          { passive: true },
+        if (typeof scrollXEl.scrollTo === 'function') {
+          scrollXEl.scrollTo({ left: targetX, behavior: 'smooth' });
+        } else {
+          scrollXEl.scrollLeft = targetX;
+        }
+      };
+      syncRailArrows();
+      scrollXEl.addEventListener('scroll', syncRailArrows, { passive: true });
+      prevBtn?.addEventListener('click', () => stepRailByCards(-1));
+      nextBtn?.addEventListener('click', () => stepRailByCards(1));
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          if (prevScrollX <= 0) alignActiveCardCleanly();
+          syncRailArrows();
+        });
+      }
+    }
+    const launchGamesRail = modalRoot.querySelector<HTMLElement>('[data-launch-games-rail]');
+    if (launchGamesRail) {
+      const syncLaunchGamesRail = () => {
+        const maxX = Math.max(0, launchGamesRail.scrollWidth - launchGamesRail.clientWidth);
+        launchGamesRail.dataset.canScrollLeft = launchGamesRail.scrollLeft > 4 ? '1' : '0';
+        launchGamesRail.dataset.canScrollRight = maxX > 4 && launchGamesRail.scrollLeft < maxX - 4 ? '1' : '0';
+      };
+      const centerActiveGamePill = () => {
+        const activeBtn = launchGamesRail.querySelector<HTMLElement>('.is-selected');
+        if (!activeBtn) return;
+        const maxX = Math.max(0, launchGamesRail.scrollWidth - launchGamesRail.clientWidth);
+        if (maxX <= 4) {
+          launchGamesRail.scrollLeft = 0;
+          syncLaunchGamesRail();
+          return;
+        }
+        const target = Math.max(
+          0,
+          Math.min(maxX, activeBtn.offsetLeft - (launchGamesRail.clientWidth - activeBtn.offsetWidth) / 2),
         );
+        launchGamesRail.scrollLeft = target;
+        syncLaunchGamesRail();
+      };
+      centerActiveGamePill();
+      launchGamesRail.addEventListener('scroll', syncLaunchGamesRail, { passive: true });
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(centerActiveGamePill);
       }
     }
 
-    // Wire folio interactions (supports both header Close and Studio Done button)
-    modalRoot.querySelectorAll('[data-close-folio]').forEach((b) => {
+    const scrollYEl = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
+    if (scrollYEl && prevScrollY > 0) {
+      scrollYEl.scrollTop = prevScrollY;
+    }
+    // Dynamic bottom inner-fade scroll cue on scrollable Daily, Rulebook & compact Settings trays (vanishes smoothly at bottom!)
+    const trayContentEl = modalRoot.querySelector<HTMLElement>('.spatial-tray__content');
+    if (trayContentEl && (trayKind === 'daily' || trayKind === 'rules' || trayKind === 'settings')) {
+      const trophyScrollEl = modalRoot.querySelector<HTMLElement>('.trophy-hairline-scroll');
+      const syncVerticalScrollCue = () => {
+        const mainHasMore = Boolean(
+          scrollYEl && scrollYEl.scrollHeight - scrollYEl.clientHeight - scrollYEl.scrollTop > 10,
+        );
+        const trophyHasMore = Boolean(
+          trophyScrollEl && trophyScrollEl.scrollHeight - trophyScrollEl.clientHeight - trophyScrollEl.scrollTop > 10,
+        );
+        trayContentEl.dataset.moreBelow = mainHasMore || trophyHasMore ? '1' : '0';
+      };
+      syncVerticalScrollCue();
+      scrollYEl?.addEventListener('scroll', syncVerticalScrollCue, { passive: true });
+      trophyScrollEl?.addEventListener('scroll', syncVerticalScrollCue, { passive: true });
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(syncVerticalScrollCue);
+      }
+    }
+
+    // Dismiss via close icon, tapping open 3D room backdrop, or native swipe-down on header
+    modalRoot.querySelectorAll('[data-close-folio], [data-drawer-backdrop]').forEach((b) => {
       b.addEventListener('click', close);
     });
+    wireTraySwipeDismiss(modalRoot, close);
+
+    modalRoot.querySelector('[data-switch-rules]')?.addEventListener('click', () => {
+      trayKind = 'rules';
+      rulesGameId = ctx.getConfig().gameId;
+      render();
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-daily-subtab]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const nextTab = b.dataset.dailySubtab === 'trophies' ? 'trophies' : 'daily';
+        if (nextTab === dailySubTab) return;
+        dailySubTab = nextTab;
+        void ctx.audioEngine.play('ui_click');
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-rules-game]').forEach((b) => {
+      b.addEventListener('click', () => {
+        rulesGameId = b.dataset.rulesGame as GameId;
+        render();
+        const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
+        if (body) body.scrollTop = 0;
+      });
+    });
+
     modalRoot.querySelector('[data-return-lobby]')?.addEventListener('click', () => {
-      modalRoot.classList.remove('is-open');
+      modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
       modalRoot.innerHTML = '';
       if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
       ctx.onReturnLobby();
     });
+
     modalRoot.querySelector('[data-deal-now]')?.addEventListener('click', () => {
       const latestCfg = ctx.getConfig();
       const latestVariants = getVariantsForGame(latestCfg.gameId);
       const needsVariantSync = !latestVariants.some((v) => v.id === latestCfg.variantId);
-      modalRoot.classList.remove('is-open');
+      ctx.onDealGame(needsVariantSync ? { variantId: latestVariants[0].id } : undefined);
+      modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
       modalRoot.innerHTML = '';
       if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
-      ctx.onDealGame(needsVariantSync ? { variantId: latestVariants[0].id } : undefined);
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => {
-      b.addEventListener('click', () => {
-        activeTab = normalizeFolioTabId(b.dataset.tab);
-        render();
-      });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-game]').forEach((b) => {
@@ -1420,13 +2580,6 @@ export function renderParlorFolioModal(
       });
     });
 
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-target]').forEach((b) => {
-      b.addEventListener('click', () => {
-        ctx.onUpdateConfig({ targetMode: b.dataset.pickTarget as ClubTableConfig['targetMode'] });
-        render();
-      });
-    });
-
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-house-rule-key]').forEach((b) => {
       b.addEventListener('click', () => {
         const hrPatch = parseHouseRulePatch(b.dataset.houseRuleKey, b.dataset.houseRuleVal);
@@ -1437,27 +2590,6 @@ export function renderParlorFolioModal(
         } else {
           ctx.onUpdateConfig({ houseRules: merged });
         }
-        render();
-      });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-layout]').forEach((b) => {
-      b.addEventListener('click', () => {
-        ctx.onUpdateProfile({ layoutMode: b.dataset.pickLayout as LayoutMode });
-        render();
-      });
-    });
-
-    modalRoot.querySelector('[data-toggle-jumbo]')?.addEventListener('click', () => {
-      const next = !cfg.jumboIndex;
-      ctx.onUpdateConfig({ jumboIndex: next });
-      ctx.onUpdateProfile({ jumboIndex: next });
-      render();
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-quality]').forEach((b) => {
-      b.addEventListener('click', () => {
-        ctx.onUpdateProfile({ qualityTier: b.dataset.pickQuality as QualityTier });
         render();
       });
     });
@@ -1473,18 +2605,21 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-pace]').forEach((b) => {
       b.addEventListener('click', () => {
-        applyGameplayOpt({ gamePace: b.dataset.pickPace as GamePace });
+        const picked = b.dataset.pickPace;
+        if (picked === 'fast') {
+          applyGameplayOpt({ gamePace: 'fast', pacePreset: 'snappy' });
+        } else if (picked === 'relaxed') {
+          applyGameplayOpt({ gamePace: 'relaxed', pacePreset: 'cinema' });
+        } else {
+          applyGameplayOpt({ gamePace: 'normal', pacePreset: 'broadcast' });
+        }
       });
     });
 
-    modalRoot.querySelector('[data-toggle-highlight-legal]')?.addEventListener('click', () => {
-      applyGameplayOpt({ highlightLegalMoves: !gpOpts.highlightLegalMoves });
-    });
-
-    modalRoot.querySelector('[data-toggle-manual-replies]')?.addEventListener('click', () => {
-      const nextManual = !gpOpts.manualTableReplies;
-      ctx.onUpdateConfig({ interactiveTableMode: nextManual });
-      applyGameplayOpt({ manualTableReplies: nextManual });
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-set-hints]').forEach((b) => {
+      b.addEventListener('click', () => {
+        applyGameplayOpt({ highlightLegalMoves: b.dataset.setHints === '1' });
+      });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-banter]').forEach((b) => {
@@ -1495,18 +2630,26 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-camera]').forEach((b) => {
       b.addEventListener('click', () => {
-        ctx.onUpdateProfile({ cameraMode: b.dataset.pickCamera as CameraMode });
+        const picked = b.dataset.pickCamera;
+        if (picked === 'topdown') {
+          ctx.onUpdateProfile({ cameraMode: 'topdown' });
+        } else if (picked === 'classic') {
+          ctx.onUpdateProfile({ cameraMode: 'eye_level' });
+          if (ctx.onUpdateGameplayOptions) {
+            ctx.onUpdateGameplayOptions({ cameraIntensity: 'steady' });
+          } else {
+            ctx.onUpdateProfile({ cameraIntensity: 'steady' } as Partial<SaveState['profile']>);
+          }
+        } else {
+          const nextIntensity = gpOpts.cameraIntensity === 'cinema' ? 'cinema' : 'balanced';
+          ctx.onUpdateProfile({ cameraMode: 'eye_level' });
+          if (ctx.onUpdateGameplayOptions) {
+            ctx.onUpdateGameplayOptions({ cameraIntensity: nextIntensity });
+          } else {
+            ctx.onUpdateProfile({ cameraIntensity: nextIntensity } as Partial<SaveState['profile']>);
+          }
+        }
         render();
-      });
-    });
-
-    modalRoot.querySelector('[data-toggle-four-color]')?.addEventListener('click', () => {
-      applyGameplayOpt({ fourColorSuitMode: !gpOpts.fourColorSuitMode });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-default-sort]').forEach((b) => {
-      b.addEventListener('click', () => {
-        applyGameplayOpt({ preferredSortMode: b.dataset.pickDefaultSort as PreferredSortMode });
       });
     });
 
@@ -1514,32 +2657,6 @@ export function renderParlorFolioModal(
       b.addEventListener('click', () => {
         applyGameplayOpt({ handedness: b.dataset.pickHandedness as 'left' | 'right' });
       });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-camera-intensity]').forEach((b) => {
-      b.addEventListener('click', () => {
-        applyGameplayOpt({ cameraIntensity: b.dataset.pickCameraIntensity as CameraIntensityMode });
-      });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-odds-mode]').forEach((b) => {
-      b.addEventListener('click', () => {
-        applyGameplayOpt({ oddsMode: b.dataset.pickOddsMode as BroadcastOddsMode });
-      });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-pace-preset]').forEach((b) => {
-      b.addEventListener('click', () => {
-        applyGameplayOpt({ pacePreset: b.dataset.pickPacePreset as BroadcastPacePreset });
-      });
-    });
-
-    modalRoot.querySelector('[data-toggle-voice-foley]')?.addEventListener('click', () => {
-      applyGameplayOpt({ voiceFoleyEnabled: !gpOpts.voiceFoleyEnabled });
-    });
-
-    modalRoot.querySelector('[data-toggle-cold-opens]')?.addEventListener('click', () => {
-      applyGameplayOpt({ venueColdOpensEnabled: !gpOpts.venueColdOpensEnabled });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-toggle-partner]').forEach((b) => {
@@ -1556,7 +2673,6 @@ export function renderParlorFolioModal(
         const standbyTail = fullLineup.slice(needed);
 
         if (needed === 1) {
-          // Replace seat 1 while preserving previous seat 1 in standby slots 2..3!
           const nextLineup: MascotId[] = [pid];
           for (const m of fullLineup) {
             if (!nextLineup.includes(m)) nextLineup.push(m);
@@ -1567,7 +2683,6 @@ export function renderParlorFolioModal(
           if (activePrefix.includes(pid)) {
             if (activePrefix.length > 1) {
               activePrefix = activePrefix.filter((x) => x !== pid);
-              // Pull first non-duplicate standby companion forward to keep activePrefix === needed
               for (const m of [...standbyTail, ...fallbackOrder]) {
                 if (m !== pid && !activePrefix.includes(m)) {
                   activePrefix.push(m);
@@ -1628,21 +2743,13 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelector('[data-start-daily]')?.addEventListener('click', () => {
       const spec = getDailyChallengeForDate();
-      modalRoot.classList.remove('is-open');
+      ctx.onDealGame({
+        ...spec.tableConfig,
+        opponents: [...spec.tableConfig.opponents],
+      });
+      modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
       modalRoot.innerHTML = '';
       if (typeof document !== 'undefined') document.body.classList.remove('has-modal-open');
-      ctx.onDealGame({
-        gameId: 'go_fish',
-        variantId: spec.config.rulePreset,
-        playerCount: spec.config.playerCount,
-        opponents: [...spec.config.opponents],
-        difficulty: spec.config.difficulty,
-        targetMode: spec.config.targetMode,
-        worldId: spec.config.worldId,
-        deckId: spec.config.deckId,
-        seed: spec.seed,
-        isDailyChallenge: true,
-      });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-equip-trim]').forEach((b) => {
@@ -1654,26 +2761,72 @@ export function renderParlorFolioModal(
       });
     });
 
-    modalRoot.querySelectorAll<HTMLInputElement>('[data-vol]').forEach((inp) => {
-      inp.addEventListener('input', () => {
-        const key = inp.dataset.vol as 'musicVolume' | 'ambienceVolume' | 'sfxVolume';
-        const pct = Math.max(0, Math.min(100, Math.round(Number(inp.value))));
-        inp.style.setProperty('--slider-pct', `${pct}%`);
+    modalRoot.querySelectorAll<HTMLElement>('[data-slider-track="1"]').forEach((track) => {
+      const key = track.dataset.vol as 'musicVolume' | 'ambienceVolume' | 'sfxVolume';
+      const applyPct = (rawPct: number) => {
+        const pct = Math.max(0, Math.min(100, Math.round(rawPct)));
+        track.style.setProperty('--slider-pct', `${pct}%`);
+        track.setAttribute('aria-valuenow', String(pct));
         ctx.onUpdateAudio({ [key]: pct / 100 });
-        const readout = inp.nextElementSibling;
+        const readout = modalRoot.querySelector<HTMLElement>(`[data-vol-readout="${key}"]`);
         if (readout) readout.textContent = pct >= 100 ? 'Full' : `${pct}%`;
+      };
+      const pctFromClientX = (clientX: number): number => {
+        const rail = track.querySelector<HTMLElement>('.folio-scrub__rail');
+        const railRect = rail?.getBoundingClientRect();
+        const rect = railRect && railRect.width > 1 ? railRect : track.getBoundingClientRect();
+        if (rect.width <= 0) return Number(track.getAttribute('aria-valuenow') ?? 50);
+        return ((clientX - rect.left) / rect.width) * 100;
+      };
+      let dragging = false;
+      track.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        track.classList.add('is-dragging');
+        track.setPointerCapture?.(e.pointerId);
+        applyPct(pctFromClientX(e.clientX));
+      });
+      track.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        applyPct(pctFromClientX(e.clientX));
+      });
+      const stopDrag = () => {
+        if (!dragging) return;
+        dragging = false;
+        track.classList.remove('is-dragging');
+      };
+      track.addEventListener('pointerup', stopDrag);
+      track.addEventListener('pointercancel', stopDrag);
+      track.addEventListener('click', (e) => {
+        applyPct(pctFromClientX(e.clientX));
+      });
+      track.addEventListener('keydown', (e) => {
+        const cur = Number(track.getAttribute('aria-valuenow') ?? 0);
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          applyPct(cur + 5);
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          applyPct(cur - 5);
+        } else if (e.key === 'PageUp') {
+          e.preventDefault();
+          applyPct(cur + 15);
+        } else if (e.key === 'PageDown') {
+          e.preventDefault();
+          applyPct(cur - 15);
+        } else if (e.key === 'Home') {
+          e.preventDefault();
+          applyPct(0);
+        } else if (e.key === 'End') {
+          e.preventDefault();
+          applyPct(100);
+        }
       });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-set-four-color]').forEach((b) => {
       b.addEventListener('click', () => {
         const wantFour = b.dataset.setFourColor === '1';
-        if (ctx.onUpdateGameplayOptions) {
-          ctx.onUpdateGameplayOptions({ fourColorSuitMode: wantFour });
-        } else {
-          ctx.onUpdateProfile({ fourColorSuitMode: wantFour } as Partial<SaveState['profile']>);
-        }
-        render();
+        applyGameplayOpt({ fourColorSuitMode: wantFour });
       });
     });
 
@@ -1734,16 +2887,16 @@ export function renderParlorFolioModal(
   render();
 }
 
-function renderCardMiniChip(cardLabel: string, fourColor = false): string {
-  let colorCls = '';
+function renderEspressoCardNotation(cardLabel: string, fourColor = false): string {
+  let colorCls = 'card-notation--ink';
   if (cardLabel.includes('♥')) {
-    colorCls = 'card-mini-chip--red';
+    colorCls = 'card-notation--ruby';
   } else if (cardLabel.includes('♦')) {
-    colorCls = fourColor ? 'card-mini-chip--blue' : 'card-mini-chip--red';
+    colorCls = fourColor ? 'card-notation--blue' : 'card-notation--ruby';
   } else if (fourColor && cardLabel.includes('♣')) {
-    colorCls = 'card-mini-chip--green';
+    colorCls = 'card-notation--emerald';
   }
-  return `<span class="card-mini-chip ${colorCls}">${esc(cardLabel)}</span>`;
+  return `<span class="card-notation ${colorCls}">${esc(cardLabel)}</span>`;
 }
 
 export interface PostHandLedgerHandle {
@@ -1752,9 +2905,10 @@ export interface PostHandLedgerHandle {
 }
 
 /**
- * 4. Ruled Cream Parchment Post-Hand / Post-Match Ledger Ceremony (Works Across All 6 Games!)
- *    Includes Inspect-Table toggle (Esc-safe, zero soft-lock), Go Fish EV Coaching & Replay Scrubber,
- *    and Gin Rummy Knocker/Defender Showdown Spread.
+ * 4. Frameless Matte-Espresso Post-Hand Showdown & Replay Sheet
+ *    - Unobstructed 3D table spread above, hairline standings & typographic card notations below
+ *    - Custom hairline brass scrubber (ZERO native <input type="range">!)
+ *    - Zero `.ledger-section` boxes, zero `[9♣]` white HTML sticker pills!
  */
 export function renderPostHandParchmentLedger(
   modalRoot: HTMLElement,
@@ -1773,7 +2927,7 @@ export function renderPostHandParchmentLedger(
   let replayIdx = Math.max(0, replayFrames.length - 1);
 
   const cleanupModal = () => {
-    modalRoot.classList.remove('is-open', 'is-inspecting');
+    modalRoot.classList.remove('is-open', 'is-inspecting', 'is-drawer-mode', 'is-spatial-tray');
     modalRoot.innerHTML = '';
     if (typeof document !== 'undefined') {
       document.body.classList.remove('has-modal-open');
@@ -1783,6 +2937,8 @@ export function renderPostHandParchmentLedger(
   const render = () => {
     modalRoot.classList.add('is-open');
     modalRoot.classList.toggle('is-inspecting', inspectingTable);
+    modalRoot.classList.toggle('is-spatial-tray', !inspectingTable);
+    modalRoot.classList.remove('is-drawer-mode');
     if (typeof document !== 'undefined') {
       document.body.classList.toggle('has-modal-open', !inspectingTable);
     }
@@ -1790,15 +2946,15 @@ export function renderPostHandParchmentLedger(
     if (inspectingTable) {
       modalRoot.innerHTML = `
         <div class="ledger-inspect-dock" data-testid="post-hand-inspect-dock">
-          <button type="button" class="brass-plaque-btn" data-return-ledger="1" data-testid="return-to-ledger-btn">
-            Return to Score Ledger (Esc)
+          <button type="button" class="hairline-choice is-selected" data-return-ledger="1" data-testid="return-to-ledger-btn">
+            Return to Showdown (Esc)
           </button>
           ${
             !isHandComplete
-              ? `<button type="button" class="wax-seal-btn" data-dock-return="1" data-testid="dock-return-table-btn">Return to Table</button>`
+              ? `<button type="button" class="spatial-primary-btn" data-dock-return="1" data-testid="dock-return-table-btn">Return to Table</button>`
               : !summary.isMatchOver
-                ? `<button type="button" class="wax-seal-btn" data-dock-next="1" data-testid="dock-next-hand-btn">Deal Next Hand</button>`
-                : `<button type="button" class="wax-seal-btn" data-dock-rematch="1" data-testid="dock-rematch-btn">New Match</button>`
+                ? `<button type="button" class="spatial-primary-btn" data-dock-next="1" data-testid="dock-next-hand-btn">Deal Next Hand</button>`
+                : `<button type="button" class="spatial-primary-btn" data-dock-rematch="1" data-testid="dock-rematch-btn">New Match</button>`
           }
         </div>
       `;
@@ -1823,15 +2979,17 @@ export function renderPostHandParchmentLedger(
 
     const gf = summary.goFishCoaching;
     const activeFrame = replayFrames[replayIdx];
+    const replayPct =
+      replayFrames.length > 1 ? Math.round((replayIdx / (replayFrames.length - 1)) * 100) : 100;
     const gin = summary.ginShowdown;
     const useFourColor = getGameplayOptions().fourColorSuitMode;
-    const chipHtml = (lbl: string) => renderCardMiniChip(lbl, useFourColor);
+    const cardHtml = (lbl: string) => renderEspressoCardNotation(lbl, useFourColor);
     const ledgerHeading = isHandComplete ? summary.headline : 'LIVE HAND LEDGER & TURN LOG';
     const optimalReadsText = gf
       ? gf.totalDecisions === 0
-        ? '0 / 0 (Play a turn to record EV reads)'
+        ? '0 / 0 (Play a turn to log table reads)'
         : gf.optimalCount === gf.totalDecisions
-          ? `Perfect (All ${gf.totalDecisions} / ${gf.totalDecisions} Optimal)`
+          ? `Sharpest Line (All ${gf.totalDecisions} / ${gf.totalDecisions} Reads)`
           : `${gf.optimalCount} / ${gf.totalDecisions} (${gf.decisionAccuracyPct}%)`
       : '';
     const bestMoveText = gf
@@ -1842,216 +3000,315 @@ export function renderPostHandParchmentLedger(
     const biggestMissText = gf
       ? gf.totalDecisions === 0
         ? 'No decisions recorded yet'
-        : gf.biggestMissNote ?? 'Zero suboptimal asks — every ask matched top EV!'
+        : gf.biggestMissNote ?? 'Zero missteps — every ask hit the sharpest line!'
       : '';
     const recentTurnLog = [...(summary.recentPlays ?? [])].reverse();
+    const humanWon = summary.standings.some((row) => row.isWinner && row.playerId === 'human');
+    const crownTag = !isHandComplete ? 'TABLE LEDGER' : humanWon ? 'VICTORY' : 'SHOWDOWN';
 
     modalRoot.innerHTML = `
-      <div class="parlor-folio" role="dialog" aria-modal="true" data-testid="post-hand-ledger" data-hand-complete="${isHandComplete ? 'true' : 'false'}">
-        <div class="parlor-folio__header">
-          <div>
-            <h2 class="parlor-folio__title">${esc(ledgerHeading)}</h2>
-            <p class="parlor-folio__subtitle">${esc(summary.gameTitle)} • ${esc(summary.subheadline)}</p>
+      <div class="parlor-drawer-backdrop" data-ledger-inspect="1" aria-hidden="true"></div>
+      <section
+        class="spatial-tray spatial-tray--showdown"
+        role="dialog"
+        aria-modal="true"
+        data-testid="post-hand-ledger"
+        data-hand-complete="${isHandComplete ? 'true' : 'false'}"
+      >
+        <div class="spatial-tray__grabber" aria-hidden="true"></div>
+        <header class="spatial-tray__header spatial-tray__header--ceremony">
+          <div class="spatial-tray__title-wrap spatial-tray__title-wrap--stack">
+            ${renderSuitCrownEyebrow(crownTag)}
+            <h2 class="spatial-tray__title spatial-tray__title--monumental">${esc(ledgerHeading)}</h2>
+            <span class="spatial-tray__sub">${esc(summary.gameTitle)} · ${esc(summary.subheadline)}</span>
           </div>
-          <button type="button" class="brass-plaque-btn" data-ledger-inspect="1" data-testid="post-hand-inspect">
-            Inspect Table
-          </button>
-        </div>
-        <div class="parlor-folio__body folio-body">
-          <div class="ledger-section">
-            <h3>Official Parlor Standings</h3>
-            <table class="ledger-table">
-              <thead>
-                <tr>
-                  <th>Seat</th>
-                  <th>Tally</th>
-                  <th>Round Notes</th>
-                  <th>Breakdown</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${summary.standings
-                  .map(
-                    (row) => `
-                      <tr class="${row.isWinner ? 'is-winner' : ''}">
-                        <td>${row.isWinner ? '★ ' : ''}${esc(row.name)}</td>
-                        <td>${row.score}</td>
-                        <td>${esc(row.deltaText)}</td>
-                        <td>${esc(row.detail)}</td>
-                      </tr>
-                    `,
-                  )
-                  .join('')}
-              </tbody>
-            </table>
+          <div class="spatial-tray__header-actions">
+            <button type="button" class="hairline-choice" data-ledger-inspect="1" data-testid="post-hand-inspect">
+              Inspect Table
+            </button>
           </div>
+        </header>
 
-          <div class="option-row">
-            ${summary.highlights
-              .map(
-                (h) =>
-                  `<span class="parchment-choice__tag">${esc(h.label)}: <strong>${esc(h.value)}</strong></span>`,
-              )
-              .join('')}
-            <span class="parchment-choice__tag">Eraser Undos: <strong>${summary.undosUsed}</strong></span>
+        <div class="spatial-hairline-sheet" data-folio-body="1">
+          <div class="hairline-block">
+            <div class="showdown-standings-list">
+              ${summary.standings
+                .map((row) => {
+                  const deltaLower = (row.deltaText ?? '').toLowerCase();
+                  const isPenaltyDelta =
+                    /caught|old maid|busted|lost/i.test(deltaLower) ||
+                    (/hearts|old maid/i.test(summary.gameTitle) && /\+[1-9]/.test(deltaLower));
+                  const isCleanDelta = !isPenaltyDelta && /safe|clean|^\+?0\b|-\d+/.test(deltaLower);
+                  const deltaCls = isPenaltyDelta ? 'is-penalty' : isCleanDelta ? 'is-clean' : '';
+                  return `
+                    <div class="showdown-standing-row ${row.isWinner ? 'is-winner' : ''} ${isPenaltyDelta ? 'is-loser' : ''}">
+                      <span class="showdown-standing-row__name">${row.isWinner ? '★ ' : ''}${esc(row.name)}</span>
+                      <span class="showdown-standing-row__detail">${esc(row.detail)}</span>
+                      <span class="showdown-standing-row__delta ${deltaCls}">${esc(row.deltaText)}</span>
+                      <span class="showdown-standing-row__score">${row.score}</span>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+            <div class="showdown-highlights-line">
+              ${summary.highlights
+                .map(
+                  (h) =>
+                    `<span class="showdown-highlight-item">${esc(h.label)}: <strong>${esc(h.value)}</strong></span>`,
+                )
+                .join('<span class="hairline-switch__sep" aria-hidden="true">·</span>')}
+              <span class="hairline-switch__sep" aria-hidden="true">·</span>
+              <span class="showdown-highlight-item">Undos: <strong>${summary.undosUsed}</strong></span>
+            </div>
           </div>
 
           ${
             gin
-              ? `<div class="ledger-section" style="margin-top:14px;" data-testid="gin-showdown-section">
-                   <h3>Gin Rummy Showdown Spread — ${esc(gin.outcome)} (+${gin.pointsAwarded} pts)</h3>
-                   <div class="showdown-columns">
-                     <div class="showdown-seat-box">
-                       <div style="font-weight:800;margin-bottom:6px;font-size:14px;">Knocker: ${esc(gin.knockerName)} (${gin.knockerDeadwoodPts} DW)</div>
-                       <div style="font-size:14px;margin-bottom:4px;"><strong>Melds:</strong> ${
-                         gin.knockerMelds.length > 0
-                           ? gin.knockerMelds
-                               .map((m) => `<span class="card-chip-group">${m.map(chipHtml).join('')}</span>`)
-                               .join('')
-                           : '<em>None</em>'
-                       }</div>
-                       <div style="font-size:14px;"><strong>Deadwood:</strong> ${
-                         gin.knockerDeadwood.length > 0
-                           ? gin.knockerDeadwood.map(chipHtml).join(' ')
-                           : '<em>0 — Pure Gin!</em>'
-                       }</div>
-                     </div>
-                     <div class="showdown-seat-box">
-                       <div style="font-weight:800;margin-bottom:6px;font-size:14px;">Defender: ${esc(gin.defenderName)} (${gin.defenderNetDeadwoodPts} Net DW)</div>
-                       <div style="font-size:14px;margin-bottom:4px;"><strong>Melds:</strong> ${
-                         gin.defenderMelds.length > 0
-                           ? gin.defenderMelds
-                               .map((m) => `<span class="card-chip-group">${m.map(chipHtml).join('')}</span>`)
-                               .join('')
-                           : '<em>None</em>'
-                       }</div>
-                       ${
-                         gin.defenderLayoffs.length > 0
-                           ? `<div style="font-size:14px;margin-bottom:4px;"><strong>Layoffs:</strong> ${gin.defenderLayoffs.map(chipHtml).join(' ')}</div>`
-                           : ''
-                       }
-                       <div style="font-size:14px;"><strong>Remaining Deadwood:</strong> ${
-                         gin.defenderDeadwood.length > 0
-                           ? gin.defenderDeadwood.map(chipHtml).join(' ')
-                           : '<em>0 pts</em>'
-                       }</div>
-                     </div>
-                   </div>
-                 </div>`
+              ? `
+                <div class="hairline-block" data-testid="gin-showdown-section">
+                  <div class="hairline-block__heading">${esc(gin.outcome)} (+${gin.pointsAwarded} pts)</div>
+                  <div class="showdown-gin-rows">
+                    <div class="showdown-gin-seat">
+                      <span class="showdown-gin-seat__name">Knocker: ${esc(gin.knockerName)} (${gin.knockerDeadwoodPts} DW)</span>
+                      <span class="showdown-gin-seat__cards">
+                        ${
+                          gin.knockerMelds.length > 0
+                            ? gin.knockerMelds
+                                .map((m) => `<span class="showdown-meld-run">${m.map(cardHtml).join(' ')}</span>`)
+                                .join('')
+                            : '<em>No melds</em>'
+                        }
+                        <span class="showdown-deadwood-run">DW: ${
+                          gin.knockerDeadwood.length > 0
+                            ? gin.knockerDeadwood.map(cardHtml).join(' ')
+                            : '<em>0 — Pure Gin</em>'
+                        }</span>
+                      </span>
+                    </div>
+                    <div class="showdown-gin-seat">
+                      <span class="showdown-gin-seat__name">Defender: ${esc(gin.defenderName)} (${gin.defenderNetDeadwoodPts} Net DW)</span>
+                      <span class="showdown-gin-seat__cards">
+                        ${
+                          gin.defenderMelds.length > 0
+                            ? gin.defenderMelds
+                                .map((m) => `<span class="showdown-meld-run">${m.map(cardHtml).join(' ')}</span>`)
+                                .join('')
+                            : '<em>No melds</em>'
+                        }
+                        ${
+                          gin.defenderLayoffs.length > 0
+                            ? `<span class="showdown-layoff-run">Layoffs: ${gin.defenderLayoffs.map(cardHtml).join(' ')}</span>`
+                            : ''
+                        }
+                        <span class="showdown-deadwood-run">DW: ${
+                          gin.defenderDeadwood.length > 0
+                            ? gin.defenderDeadwood.map(cardHtml).join(' ')
+                            : '<em>0 pts</em>'
+                        }</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              `
               : ''
           }
 
           ${
             gf
-              ? `<div class="ledger-section" style="margin-top:14px;" data-testid="gofish-coaching-section">
-                   <h3>Loupe EV Coaching &amp; Turn-by-Turn Replay</h3>
-                   <div style="font-size:14px;line-height:1.45;margin-bottom:8px;">
-                     <div><strong>Optimal Reads:</strong> ${esc(optimalReadsText)}</div>
-                     <div><strong>Best Move:</strong> ${esc(bestMoveText)}</div>
-                     <div><strong>Biggest EV Miss:</strong> ${esc(biggestMissText)}</div>
-                   </div>
-                   ${
-                     replayFrames.length > 0 && activeFrame
-                       ? `<div class="slider-row" style="grid-template-columns:110px 1fr 78px;margin-bottom:4px;">
-                            <label for="gf-replay-range">Replay Beat</label>
-                            <input id="gf-replay-range" type="range" min="0" max="${replayFrames.length - 1}" value="${replayIdx}" data-replay-scrubber="1" data-testid="replay-scrubber" />
-                            <span>${replayIdx + 1} / ${replayFrames.length}</span>
+              ? `
+                <div class="hairline-block" data-testid="gofish-coaching-section">
+                  <div class="hairline-block__heading">EV Coaching &amp; Replay</div>
+                  <div class="showdown-coaching-copy">
+                    <div><strong>Optimal Reads:</strong> ${esc(optimalReadsText)}</div>
+                    <div><strong>Best Move:</strong> ${esc(bestMoveText)}</div>
+                    <div><strong>Biggest EV Miss:</strong> ${esc(biggestMissText)}</div>
+                  </div>
+                  ${
+                    replayFrames.length > 0 && activeFrame
+                      ? `
+                        <div class="showdown-replay-bar">
+                          <button
+                            type="button"
+                            class="hairline-icon-btn"
+                            data-replay-prev="1"
+                            aria-label="Previous replay turn"
+                            ${replayIdx <= 0 ? 'disabled' : ''}
+                          >◂</button>
+                          <div
+                            class="folio-scrub showdown-replay-scrub"
+                            role="slider"
+                            tabindex="0"
+                            aria-label="Replay Beat"
+                            aria-valuemin="0"
+                            aria-valuemax="${Math.max(0, replayFrames.length - 1)}"
+                            aria-valuenow="${replayIdx}"
+                            style="--slider-pct:${replayPct}%;"
+                            data-replay-scrubber="1"
+                            data-testid="replay-scrubber"
+                          >
+                            <span class="folio-scrub__rail" aria-hidden="true">
+                              <span class="folio-scrub__fill"></span>
+                            </span>
+                            <span class="folio-scrub__thumb" aria-hidden="true"></span>
                           </div>
-                          <div class="replay-frame-card" data-testid="replay-frame-detail">
-                            <div><strong>Turn ${activeFrame.turnNumber}:</strong> ${esc(activeFrame.message)}</div>
-                            <div style="margin-top:4px;font-size:14px;color:#4e3b27;">${esc(activeFrame.scoresText)} • Pond: ${activeFrame.pondCount} • Sets on Wood: ${activeFrame.meldsTotal}</div>
-                            <div style="margin-top:5px;"><strong>Your Hand:</strong> ${
-                              activeFrame.humanHandLabels.length > 0
-                                ? activeFrame.humanHandLabels.map(chipHtml).join(' ')
-                                : '<em>Empty</em>'
-                            }</div>
+                          <button
+                            type="button"
+                            class="hairline-icon-btn"
+                            data-replay-next="1"
+                            aria-label="Next replay turn"
+                            ${replayIdx >= replayFrames.length - 1 ? 'disabled' : ''}
+                          >▸</button>
+                          <span class="showdown-replay-count">${replayIdx + 1} / ${replayFrames.length}</span>
+                        </div>
+                        <div class="showdown-replay-detail" data-testid="replay-frame-detail">
+                          <div><strong>Turn ${activeFrame.turnNumber}:</strong> ${esc(activeFrame.message)}</div>
+                          <div class="showdown-replay-meta">${esc(activeFrame.scoresText)} · Pond: ${activeFrame.pondCount} · Sets: ${activeFrame.meldsTotal}</div>
+                          <div class="showdown-replay-hand">
+                            <strong>Your Hand:</strong>
                             ${
-                              activeFrame.revealedTellNote
-                                ? `<div style="margin-top:5px;color:#8b1c1c;font-weight:700;">★ ${esc(activeFrame.revealedTellNote)}</div>`
-                                : ''
+                              activeFrame.humanHandLabels.length > 0
+                                ? activeFrame.humanHandLabels.map(cardHtml).join(' ')
+                                : '<em>Empty</em>'
                             }
-                          </div>`
-                       : ''
-                   }
-                 </div>`
-              : `<div class="ledger-section" style="margin-top:14px;" data-testid="ledger-turn-log-section">
-                   <h3>Turn-by-Turn Table Log</h3>
-                   ${
-                     recentTurnLog.length > 0
-                       ? `<ul class="popover-plays-list">
-                            ${recentTurnLog
-                              .slice(0, 5)
-                              .map(
-                                (rp) => {
-                                  const stripped = rp.summary.startsWith(`${rp.actorName} `)
-                                    ? rp.summary.slice(rp.actorName.length + 1)
-                                    : rp.summary;
-                                  const cleanSum = stripped
-                                    ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
-                                    : stripped;
-                                  return `
-                                  <li class="popover-plays-list__item ${rp.isHighlight ? 'is-highlight' : ''}">
-                                    <strong>${esc(rp.actorName)}:</strong> ${esc(cleanSum)}
-                                  </li>
-                                `;
-                                },
-                              )
-                              .join('')}
-                          </ul>`
-                       : `<div class="parlor-popover__empty">Opening deal — play a turn to record table history.</div>`
-                   }
-                 </div>`
+                          </div>
+                          ${
+                            activeFrame.revealedTellNote
+                              ? `<div class="showdown-replay-tell">★ ${esc(activeFrame.revealedTellNote)}</div>`
+                              : ''
+                          }
+                        </div>
+                      `
+                      : ''
+                  }
+                </div>
+              `
+              : `
+                <div class="hairline-block" data-testid="ledger-turn-log-section">
+                  <div class="hairline-block__heading">Recent Table Plays</div>
+                  ${
+                    recentTurnLog.length > 0
+                      ? `<ul class="popover-plays-list">
+                           ${recentTurnLog
+                             .slice(0, 5)
+                             .map((rp) => {
+                               const stripped = rp.summary.startsWith(`${rp.actorName} `)
+                                 ? rp.summary.slice(rp.actorName.length + 1)
+                                 : rp.summary;
+                               const cleanSum = stripped
+                                 ? stripped.charAt(0).toUpperCase() + stripped.slice(1)
+                                 : stripped;
+                               return `<li class="popover-plays-list__item ${rp.isHighlight ? 'is-highlight' : ''}"><strong>${esc(rp.actorName)}:</strong> ${esc(cleanSum)}</li>`;
+                             })
+                             .join('')}
+                         </ul>`
+                      : `<div class="parlor-popover__empty">Opening deal — play a turn to record table history.</div>`
+                  }
+                </div>
+              `
           }
 
           ${
             newlyUnlockedAchievementIds.length > 0
-              ? `<div class="ledger-section" style="margin-top:14px;">
-                   <h3>Newly Stamped Collector Trophies!</h3>
-                   <div class="option-row">
-                     ${newlyUnlockedAchievementIds
-                       .map((id) => {
-                         const a = ACHIEVEMENTS_CATALOG.find((x) => x.id === id);
-                         return `<span class="parchment-choice__tag">★ ${esc(a?.title ?? id)}</span>`;
-                       })
-                       .join('')}
-                   </div>
-                 </div>`
+              ? `
+                <div class="hairline-block">
+                  <div class="hairline-block__heading">Newly Unlocked Trophies</div>
+                  <div class="showdown-highlights-line">
+                    ${newlyUnlockedAchievementIds
+                      .map((id) => {
+                        const a = ACHIEVEMENTS_CATALOG.find((x) => x.id === id);
+                        const fallbackTitle = /^[a-z0-9]+(?:_[a-z0-9]+)+$/i.test(id)
+                          ? id
+                              .split('_')
+                              .map((w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : ''))
+                              .join(' ')
+                          : id;
+                        return `<span class="showdown-trophy-line">★ ${esc(a?.title ?? fallbackTitle)}</span>`;
+                      })
+                      .join('')}
+                  </div>
+                </div>
+              `
               : ''
           }
         </div>
-        <div class="parlor-folio__footer">
-          <button type="button" class="brass-plaque-btn" data-ledger-lobby="1" data-testid="post-hand-lobby">
-            Parlor Lobby Table
-          </button>
-          <div class="option-row">
-            <button type="button" class="brass-plaque-btn" data-ledger-rematch="1" data-testid="post-hand-rematch">
-              New Match
-            </button>
-            ${
-              !isHandComplete
-                ? `<button type="button" class="wax-seal-btn" data-ledger-return="1" data-testid="post-hand-return-table">
-                     Return to Table
-                   </button>`
-                : !summary.isMatchOver
-                  ? `<button type="button" class="wax-seal-btn" data-ledger-next="1" data-testid="post-hand-next">
-                       Deal Next Hand
-                     </button>`
-                  : ''
-            }
+
+        <footer class="spatial-tray__footer">
+          <div class="hairline-choices">
+            <button type="button" class="hairline-choice" data-ledger-lobby="1" data-testid="post-hand-lobby">Lobby</button>
+            <span class="hairline-switch__sep" aria-hidden="true">·</span>
+            <button type="button" class="hairline-choice" data-ledger-rematch="1" data-testid="post-hand-rematch">New Match</button>
           </div>
-        </div>
-      </div>
+          ${
+            !isHandComplete
+              ? `<button type="button" class="spatial-primary-btn" data-ledger-return="1" data-testid="post-hand-return-table">Return to Table</button>`
+              : !summary.isMatchOver
+                ? `<button type="button" class="spatial-primary-btn" data-ledger-next="1" data-testid="post-hand-next">Deal Next Hand</button>`
+                : ''
+          }
+        </footer>
+      </section>
     `;
 
-    modalRoot.querySelector('[data-ledger-inspect]')?.addEventListener('click', () => {
-      inspectingTable = true;
+    modalRoot.querySelectorAll('[data-ledger-inspect]').forEach((el) => {
+      el.addEventListener('click', () => {
+        inspectingTable = true;
+        render();
+      });
+    });
+
+    modalRoot.querySelector('[data-replay-prev]')?.addEventListener('click', () => {
+      replayIdx = Math.max(0, replayIdx - 1);
       render();
     });
-    const scrubber = modalRoot.querySelector<HTMLInputElement>('[data-replay-scrubber]');
-    scrubber?.addEventListener('input', () => {
-      replayIdx = Math.max(0, Math.min(replayFrames.length - 1, Number(scrubber.value)));
+    modalRoot.querySelector('[data-replay-next]')?.addEventListener('click', () => {
+      replayIdx = Math.min(Math.max(0, replayFrames.length - 1), replayIdx + 1);
       render();
     });
+
+    const scrubEl = modalRoot.querySelector<HTMLElement>('[data-replay-scrubber]');
+    if (scrubEl && replayFrames.length > 1) {
+      const applyFromClientX = (clientX: number) => {
+        const rail = scrubEl.querySelector<HTMLElement>('.folio-scrub__rail');
+        const railRect = rail?.getBoundingClientRect();
+        const rect = railRect && railRect.width > 1 ? railRect : scrubEl.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const frac = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+        const nextIdx = Math.round(frac * (replayFrames.length - 1));
+        if (nextIdx !== replayIdx) {
+          replayIdx = nextIdx;
+          render();
+        }
+      };
+      let dragging = false;
+      scrubEl.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        scrubEl.setPointerCapture?.(e.pointerId);
+        applyFromClientX(e.clientX);
+      });
+      scrubEl.addEventListener('pointermove', (e) => {
+        if (dragging) applyFromClientX(e.clientX);
+      });
+      scrubEl.addEventListener('pointerup', () => {
+        dragging = false;
+      });
+      scrubEl.addEventListener('pointercancel', () => {
+        dragging = false;
+      });
+      scrubEl.addEventListener('click', (e) => applyFromClientX(e.clientX));
+      scrubEl.addEventListener('keydown', (e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault();
+          replayIdx = Math.max(0, replayIdx - 1);
+          render();
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault();
+          replayIdx = Math.min(replayFrames.length - 1, replayIdx + 1);
+          render();
+        }
+      });
+    }
+
     modalRoot.querySelector('[data-ledger-lobby]')?.addEventListener('click', () => {
       cleanupModal();
       callbacks.onReturnLobby();
@@ -2082,8 +3339,9 @@ export function renderPostHandParchmentLedger(
 }
 
 /**
- * 5. Upfront Pre-Game Match Setup Sheet (Mode / Ruleset + Opponent Character Picker + Seats / Skill / Room)
- *    Opens whenever selecting a game from the Start Screen so the player chooses how & who to play upfront.
+ * 5. Compact 3-Row Frameless Lower-Table Launch Tray (KILLS the bloated 3-section numbered HTML form!)
+ *    Reveals ONLY 3 ultra-clean hairline choices directly over the lower table:
+ *    Players (or Stakes) · Ruleset · AI + Deal — NEVER repeating all 10 rivals or 6 venues!
  */
 export function renderPregameSetupModal(
   modalRoot: HTMLElement,
@@ -2097,8 +3355,11 @@ export function renderPregameSetupModal(
     onCancel: () => void;
   },
 ): void {
+  let showingInlineRules = false;
+  let inlineRulesGameId: GameId = ctx.getConfig().gameId;
+
   const close = () => {
-    modalRoot.classList.remove('is-open');
+    modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
     modalRoot.innerHTML = '';
     if (typeof document !== 'undefined') {
       document.body.classList.remove('has-modal-open');
@@ -2107,203 +3368,321 @@ export function renderPregameSetupModal(
   };
 
   const render = () => {
-    const prevScroll =
-      modalRoot.querySelector<HTMLElement>('[data-folio-body]')?.scrollTop ?? 0;
+    ensureParlorTextureVars();
     const cfg = ctx.getConfig() as ClubTableConfigWithHouseRules;
     const pregameHouseRules = resolveActiveHouseRules(cfg, ctx.getSave?.());
     const gameDef = getGameDef(cfg.gameId);
     const variants = getVariantsForGame(cfg.gameId);
-    const activeVariant =
-      variants.find((v) => v.id === cfg.variantId) ?? variants[0];
-    const neededCount = Math.max(1, cfg.playerCount - 1);
-    const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
+    const activeVariant = variants.find((v) => v.id === cfg.variantId) ?? variants[0];
+    const showAiDifficulty = cfg.gameId !== 'classic_war' || activeVariant.id === 'tactical';
     const canonicalWorld = resolveWorldId(cfg.worldId);
-    const seatHeading =
-      neededCount === 1
-        ? `Choose Your Opponent (1 Seated Across • ${MASCOTS_CATALOG.length} Rivals)`
-        : `Choose Your Opponents (${neededCount} Seated • ${MASCOTS_CATALOG.length} Rivals)`;
+    const worldShort = shortVenueLabel(getWorldDef(canonicalWorld).name);
+    const leadRival = getMascotDef(cfg.opponents[0] ?? 'barnaby').name;
 
-    modalRoot.classList.add('is-open');
+    modalRoot.classList.add('is-open', 'is-spatial-tray');
+    modalRoot.classList.remove('is-drawer-mode');
     if (typeof document !== 'undefined') {
       document.body.classList.add('has-modal-open');
     }
-    modalRoot.innerHTML = `
-      <div class="parlor-folio parlor-folio--pregame" role="dialog" aria-modal="true" aria-label="${esc(gameDef.title)} Match Setup" data-testid="pregame-setup-modal">
-        <div class="parlor-folio__header">
-          <div>
-            <h2 class="parlor-folio__title">${esc(gameDef.title)} — Table Setup</h2>
-            <p class="parlor-folio__subtitle">${esc(activeVariant.label)} • ${esc(gameDef.playerCounts)}</p>
-          </div>
-          <button type="button" class="brass-plaque-btn" data-pregame-back="1" data-testid="pregame-back-btn">← Back</button>
-        </div>
 
-        <div class="parlor-folio__body-wrap">
-          <div class="parlor-folio__body folio-body" data-folio-body="1">
-            <div class="ledger-section">
-              <h3>1. Game Type &amp; Rules</h3>
-              <div class="pregame-variant-grid">
-                ${variants
-                  .map(
-                    (v) => `
-                      <button
-                        type="button"
-                        class="pregame-variant-card ${activeVariant.id === v.id ? 'is-selected' : ''}"
-                        data-pregame-variant="${esc(v.id)}"
-                        data-testid="pregame-variant-${esc(v.id)}"
-                      >
-                        <span class="pregame-variant-card__head">
-                          <span class="pregame-variant-card__title">${esc(v.label)}</span>
-                          <span class="pregame-variant-card__state">${activeVariant.id === v.id ? '✓ Selected' : 'Select'}</span>
-                        </span>
-                        <span class="pregame-variant-card__desc">${esc(v.summary)}</span>
-                      </button>
-                    `,
-                  )
-                  .join('')}
-              </div>
-              ${renderHouseRulesRowsHtml(cfg.gameId, pregameHouseRules, 'pregame')}
+    if (showingInlineRules) {
+      const shownGame = getGameDef(inlineRulesGameId);
+      const chapter = COMPLETE_RULEBOOK[inlineRulesGameId];
+      modalRoot.innerHTML = `
+        <div class="parlor-drawer-backdrop" data-pregame-backdrop="1" aria-hidden="true"></div>
+        <section
+          class="spatial-tray spatial-tray--rulebook spatial-tray--playbill"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Rulebook"
+          data-testid="parlor-folio"
+          data-tray-kind="rules"
+          data-world-id="${esc(canonicalWorld)}"
+          style="${getPlaybillStyleAttr(inlineRulesGameId)}"
+        >
+          <div class="spatial-tray__grabber" aria-hidden="true"></div>
+          <header class="spatial-tray__header">
+            <div class="spatial-tray__title-wrap">
+              <h2 class="spatial-tray__title">Rulebook</h2>
+              <span class="spatial-tray__sub">Table Ready: ${esc(gameDef.title)}</span>
             </div>
-
-            <div class="ledger-section">
-              <div class="pregame-section-head">
-                <h3>2. ${esc(seatHeading)}</h3>
-                ${
-                  gameDef.supportedPlayerCounts.length > 1
-                    ? `<div class="option-row">
-                        ${gameDef.supportedPlayerCounts
-                          .map(
-                            (pc) =>
-                              `<button type="button" class="stamp-toggle ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pregame-seats="${pc}" data-testid="pregame-seats-${pc}">
-                                 ${pc} Players
-                               </button>`,
-                          )
-                          .join('')}
-                      </div>`
-                    : ''
-                }
-              </div>
-              <div class="partner-breakout-grid pregame-partner-grid">
-                ${MASCOTS_CATALOG.map((m) => {
-                  const seatIdx = activeSeatedOpps.indexOf(m.id);
-                  const isSeated = seatIdx >= 0;
-                  const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
-                  const cameoImg = resolveOfflineSafeImgSrc(
-                    typeof navigator !== 'undefined' && navigator.onLine === false ? m.artPath : m.bustPath,
-                    cameoFallback,
-                  );
-                  const seatTag = isSeated
-                    ? neededCount === 1
-                      ? '★ YOUR OPPONENT'
-                      : `★ SEAT ${seatIdx + 1}`
-                    : `Tap to Select`;
+            <div class="spatial-tray__header-actions">
+              <button
+                type="button"
+                class="hairline-choice hairline-choice--action"
+                data-pregame-return-setup="1"
+                data-testid="rules-back-to-setup"
+              >← Setup</button>
+              <button
+                type="button"
+                class="spatial-tray__close"
+                data-pregame-back="1"
+                data-testid="close-folio-btn"
+                aria-label="Close Rulebook"
+              >${renderCloseSvg()}</button>
+            </div>
+          </header>
+          <div class="spatial-tray__content">
+            <div class="rulebook-shell">
+              <div class="rulebook-game-grid" role="tablist" aria-label="Select a Game Rulebook" data-testid="rules-game-grid">
+                ${GAMES_CATALOG.map((g) => {
+                  const p = GAME_CREST_PALETTE[g.id];
+                  const isShown = g.id === inlineRulesGameId;
                   return `
                     <button
                       type="button"
-                      class="leather-frame-card ${isSeated ? 'is-selected' : ''}"
-                      data-pregame-partner="${m.id}"
-                      data-testid="pregame-partner-${m.id}"
+                      role="tab"
+                      class="rulebook-game-tab ${isShown ? 'is-selected' : ''}"
+                      data-inline-rules-game="${g.id}"
+                      data-testid="rules-game-${g.id}"
+                      aria-selected="${isShown ? 'true' : 'false'}"
+                      style="--tab-enamel:${p.top};"
                     >
-                      <div class="leather-frame-card__portrait-well">
-                        <img
-                          class="leather-frame-card__img"
-                          src="${esc(cameoImg.src)}"
-                          data-fallback-src="${esc(cameoFallback)}"
-                          ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
-                          alt="${esc(m.name)}"
-                        />
-                      </div>
-                      <div class="leather-frame-card__nameplate">${esc(m.name)}</div>
-                      <div class="leather-frame-card__badge">${esc(m.badge)} • ${esc(m.species)}</div>
-                      <div class="leather-frame-card__meta">${esc(seatTag)}</div>
+                      <span class="rulebook-game-tab__pip rulebook-game-tab__pip--${p.tone}" aria-hidden="true">${p.suit}</span>
+                      <span class="rulebook-game-tab__label">${esc(g.title)}</span>
                     </button>
                   `;
                 }).join('')}
               </div>
-            </div>
-
-            <div class="ledger-section">
-              <h3>3. Opponent Skill &amp; Venue</h3>
-              <div class="option-row option-row--spaced">
-                ${(
-                  [
-                    ['relaxed', 'Relaxed AI'],
-                    ['club', 'Club AI'],
-                    ['master', 'Master AI'],
-                  ] as Array<[DifficultyTier, string]>
-                )
-                  .map(
-                    ([d, lbl]) =>
-                      `<button type="button" class="stamp-toggle ${cfg.difficulty === d ? 'is-selected' : ''}" data-pregame-diff="${d}" data-testid="pregame-diff-${d}">
-                         ${esc(lbl)}
-                       </button>`,
-                  )
-                  .join('')}
-                ${
-                  cfg.gameId !== 'classic_war'
-                    ? (
-                        [
-                          ['quick', 'Quick Match'],
-                          ['standard', 'Standard Match'],
-                          ['grand', 'Grand Match'],
-                        ] as const
-                      )
-                        .map(
-                          ([tm, lbl]) =>
-                            `<button type="button" class="stamp-toggle ${cfg.targetMode === tm ? 'is-selected' : ''}" data-pregame-target="${tm}" data-testid="pregame-target-${tm}">
-                               ${esc(lbl)}
-                             </button>`,
-                        )
-                        .join('')
-                    : ''
-                }
-              </div>
-              <div class="option-row">
-                ${WORLDS_CATALOG.map(
-                  (w) =>
-                    `<button type="button" class="stamp-toggle ${canonicalWorld === w.id ? 'is-selected' : ''}" data-pregame-world="${w.id}" data-testid="pregame-world-${w.id}">
-                       ${esc(w.name)}
-                     </button>`,
-                ).join('')}
+              <div class="spatial-hairline-sheet spatial-hairline-sheet--rulebook" data-folio-body="1" data-testid="rulebook-body">
+                <div class="rulebook-hero">
+                  ${renderGameCoverThumb(inlineRulesGameId, 'sm')}
+                  <div class="rulebook-hero__copy">
+                    <div class="rulebook-hero__head-line">
+                      <h3 class="rulebook-hero__title">${esc(shownGame.title)}</h3>
+                      <span class="rulebook-hero__kicker">${esc(chapter.specs)}</span>
+                    </div>
+                    <p class="rulebook-hero__tagline">${esc(chapter.tagline)}</p>
+                  </div>
+                </div>
+                ${renderRulebookDiagramHtml(inlineRulesGameId)}
+                <div class="rulebook-sections">
+                  ${chapter.sections
+                    .map(
+                      (sec) => `
+                        <article class="rulebook-section">
+                          <div class="rulebook-section__head">
+                            <span class="rulebook-section__num" aria-hidden="true">${esc(sec.num)}</span>
+                            <h4 class="rulebook-section__title">${esc(sec.heading)}</h4>
+                          </div>
+                          <p class="rulebook-section__body">${formatRuleInlineHtml(sec.body)}</p>
+                          ${
+                            sec.items && sec.items.length > 0
+                              ? `<ul class="rulebook-section__list folio-rules-list">${sec.items
+                                  .map((it) => `<li>${formatRuleInlineHtml(it)}</li>`)
+                                  .join('')}</ul>`
+                              : ''
+                          }
+                        </article>
+                      `,
+                    )
+                    .join('')}
+                </div>
               </div>
             </div>
+            <div class="spatial-tray__scroll-fade" aria-hidden="true"><span class="spatial-tray__scroll-fade-chev">▾</span></div>
           </div>
-          <div class="parlor-folio__scroll-fade" data-folio-scroll-fade="1" aria-hidden="true"></div>
-        </div>
+        </section>
+      `;
 
-        <div class="parlor-folio__footer parlor-folio__footer--pregame">
-          <button type="button" class="brass-plaque-btn pregame-back-cta" data-pregame-back="1">← Games</button>
-          <button type="button" class="wax-seal-btn pregame-deal-cta" data-pregame-deal="1" data-testid="pregame-deal-btn">
-            Deal ${esc(gameDef.title)} ▸
-          </button>
-        </div>
-      </div>
-    `;
-
-    hydrateOfflineSafeImages(modalRoot);
-    modalRoot
-      .querySelector<HTMLElement>('.folio-tab.is-active')
-      ?.scrollIntoView?.({ inline: 'nearest', block: 'nearest' });
-
-    const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
-    const scrollFade = modalRoot.querySelector<HTMLElement>('[data-folio-scroll-fade]');
-    if (body) {
-      if (prevScroll > 0) {
-        body.scrollTop = prevScroll;
+      modalRoot.querySelector('[data-pregame-return-setup]')?.addEventListener('click', () => {
+        void ctx.audioEngine.play('ui_click');
+        showingInlineRules = false;
+        render();
+      });
+      modalRoot.querySelectorAll<HTMLButtonElement>('[data-inline-rules-game]').forEach((b) => {
+        b.addEventListener('click', () => {
+          void ctx.audioEngine.play('ui_click');
+          inlineRulesGameId = b.dataset.inlineRulesGame as GameId;
+          render();
+          const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
+          if (body) body.scrollTop = 0;
+        });
+      });
+      modalRoot.querySelectorAll('[data-pregame-back], [data-pregame-backdrop]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          void ctx.audioEngine.play('ui_click');
+          close();
+        });
+      });
+      wireTraySwipeDismiss(modalRoot, () => {
+        void ctx.audioEngine.play('ui_click');
+        close();
+      });
+      const trayContentEl = modalRoot.querySelector<HTMLElement>('.spatial-tray__content');
+      const scrollYEl = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
+      if (trayContentEl && scrollYEl) {
+        const syncCue = () => {
+          trayContentEl.dataset.moreBelow =
+            scrollYEl.scrollHeight - scrollYEl.clientHeight - scrollYEl.scrollTop > 10 ? '1' : '0';
+        };
+        syncCue();
+        scrollYEl.addEventListener('scroll', syncCue, { passive: true });
       }
-      const syncFade = () => {
-        if (!scrollFade) return;
-        const hasMore = body.scrollHeight - body.scrollTop - body.clientHeight > 16;
-        scrollFade.classList.toggle('is-visible', hasMore);
-      };
-      requestAnimationFrame(syncFade);
-      body.addEventListener('scroll', syncFade, { passive: true });
+      return;
     }
 
-    modalRoot.querySelectorAll('[data-pregame-back]').forEach((btn) => {
+    const row1Html =
+      gameDef.supportedPlayerCounts.length > 1
+        ? `
+          <div class="hairline-row" data-launch-row="1">
+            <span class="hairline-row__label">Players</span>
+            <div class="hairline-choices">
+              ${gameDef.supportedPlayerCounts
+                .map(
+                  (pc) =>
+                    `<button type="button" class="hairline-choice ${cfg.playerCount === pc ? 'is-selected' : ''}" data-pregame-seats="${pc}" data-testid="pregame-seats-${pc}">${pc}P</button>`,
+                )
+                .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+            </div>
+          </div>
+        `
+        : cfg.gameId !== 'classic_war'
+          ? `
+            <div class="hairline-row" data-launch-row="1">
+              <span class="hairline-row__label">Match</span>
+              <div class="hairline-choices">
+                ${(
+                  [
+                    ['quick', 'Quick'],
+                    ['standard', 'Standard'],
+                    ['grand', 'Grand'],
+                  ] as const
+                )
+                  .map(
+                    ([tm, lbl]) =>
+                      `<button type="button" class="hairline-choice ${cfg.targetMode === tm ? 'is-selected' : ''}" data-pregame-target="${tm}" data-testid="pregame-target-${tm}">${lbl}</button>`,
+                  )
+                  .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+              </div>
+            </div>
+          `
+          : '';
+
+    const aiRowHtml = showAiDifficulty
+      ? `
+          <div class="hairline-row" data-launch-row="3">
+            <span class="hairline-row__label">AI</span>
+            <div class="hairline-choices">
+              ${(
+                [
+                  ['relaxed', 'Relaxed'],
+                  ['club', 'Club'],
+                  ['master', 'Master'],
+                ] as Array<[DifficultyTier, string]>
+              )
+                .map(
+                  ([d, lbl]) =>
+                    `<button
+                      type="button"
+                      class="hairline-choice ${cfg.difficulty === d ? 'is-selected' : ''}"
+                      data-pregame-diff="${d}"
+                      data-testid="pregame-diff-${d}"
+                    >${esc(lbl)}</button>`,
+                )
+                .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+            </div>
+          </div>
+        `
+      : `
+          <div class="hairline-row hairline-row--meta-note" data-launch-row="3">
+            <span class="hairline-row__label">Deal</span>
+            <span class="launch-pure-rng-badge" data-testid="pregame-war-rng-note">Pure Face-Down Shuffle · Equal Odds</span>
+          </div>
+        `;
+
+    modalRoot.innerHTML = `
+      <div class="parlor-drawer-backdrop" data-pregame-backdrop="1" aria-hidden="true"></div>
+      <section
+        class="spatial-tray spatial-tray--launch spatial-tray--playbill"
+        role="dialog"
+        aria-modal="true"
+        aria-label="${esc(gameDef.title)} Deal Options"
+        data-testid="pregame-setup-modal"
+        data-world-id="${esc(canonicalWorld)}"
+        style="${getPlaybillStyleAttr(cfg.gameId)}"
+      >
+        <div class="spatial-tray__grabber" aria-hidden="true"></div>
+        <header class="spatial-tray__header">
+          <div class="spatial-tray__title-wrap spatial-tray__title-wrap--playbill">
+            ${renderGameCoverThumb(cfg.gameId, 'sm')}
+            <div class="spatial-tray__title-col">
+              <h2 class="spatial-tray__title">${esc(gameDef.title)}</h2>
+              <span class="spatial-tray__sub">${esc(worldShort)} · ${esc(leadRival)}</span>
+            </div>
+          </div>
+          <div class="spatial-tray__header-actions">
+            <button
+              type="button"
+              class="hairline-choice hairline-choice--action"
+              data-pregame-open-rules="1"
+              data-testid="pregame-rules-btn"
+              aria-label="${esc(gameDef.title)} Rules"
+            >Rules ▸</button>
+            <button
+              type="button"
+              class="spatial-tray__close"
+              data-pregame-back="1"
+              data-testid="pregame-back-btn"
+              aria-label="Back to Start Screen"
+            >${renderCloseSvg()}</button>
+          </div>
+        </header>
+
+        <div class="spatial-hairline-sheet spatial-hairline-sheet--compact spatial-hairline-sheet--launch" data-folio-body="1">
+          <div class="launch-rows-col">
+            ${row1Html}
+
+            <div class="hairline-row hairline-row--wrap" data-launch-row="2">
+              <span class="hairline-row__label">Ruleset</span>
+              <div class="hairline-choices">
+                ${variants
+                  .map(
+                    (v) =>
+                      `<button
+                        type="button"
+                        class="hairline-choice ${activeVariant.id === v.id ? 'is-selected' : ''}"
+                        data-pregame-variant="${esc(v.id)}"
+                        data-testid="pregame-variant-${esc(v.id)}"
+                      >${esc(shortVariantLabel(v.label))}</button>`,
+                  )
+                  .join('<span class="hairline-switch__sep" aria-hidden="true">/</span>')}
+              </div>
+              <p class="launch-variant-hint" data-testid="launch-variant-hint">${esc(getShortVariantHint(cfg.gameId, activeVariant.id, pregameHouseRules))}</p>
+              ${renderInlineHouseRulesHtml(cfg.gameId, pregameHouseRules, 'pregame')}
+            </div>
+
+            ${aiRowHtml}
+          </div>
+
+          <div class="spatial-tray__deal-row">
+            <button
+              type="button"
+              class="spatial-primary-btn spatial-primary-btn--wide"
+              data-pregame-deal="1"
+              data-testid="pregame-deal-btn"
+            >Deal ${esc(gameDef.title)}</button>
+          </div>
+        </div>
+      </section>
+    `;
+
+    modalRoot.querySelector('[data-pregame-open-rules]')?.addEventListener('click', () => {
+      void ctx.audioEngine.play('ui_click');
+      inlineRulesGameId = cfg.gameId;
+      showingInlineRules = true;
+      render();
+    });
+
+    modalRoot.querySelectorAll('[data-pregame-back], [data-pregame-backdrop]').forEach((btn) => {
       btn.addEventListener('click', () => {
         void ctx.audioEngine.play('ui_click');
         close();
       });
+    });
+    wireTraySwipeDismiss(modalRoot, () => {
+      void ctx.audioEngine.play('ui_click');
+      close();
     });
 
     modalRoot.querySelector('[data-pregame-deal]')?.addEventListener('click', () => {
@@ -2313,12 +3692,12 @@ export function renderPregameSetupModal(
         ctx.onUpdateConfig({ variantId: latestVariants[0].id });
       }
       void ctx.audioEngine.play('card_riffle');
-      modalRoot.classList.remove('is-open');
+      ctx.onDeal();
+      modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
       modalRoot.innerHTML = '';
       if (typeof document !== 'undefined') {
         document.body.classList.remove('has-modal-open');
       }
-      ctx.onDeal();
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-variant]').forEach((b) => {
@@ -2368,72 +3747,13 @@ export function renderPregameSetupModal(
         render();
       });
     });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-world]').forEach((b) => {
-      b.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
-        ctx.onUpdateConfig({ worldId: b.dataset.pregameWorld as WorldId });
-        render();
-      });
-    });
-
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-partner]').forEach((b) => {
-      b.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
-        const pid = b.dataset.pregamePartner as MascotId;
-        const needed = Math.max(1, cfg.playerCount - 1);
-        const fallbackOrder = MASCOTS_CATALOG.map((m) => m.id);
-        const fullLineup: MascotId[] = [];
-        for (const m of [...cfg.opponents, ...fallbackOrder]) {
-          if (!fullLineup.includes(m)) fullLineup.push(m);
-          if (fullLineup.length >= 3) break;
-        }
-        let activePrefix = fullLineup.slice(0, needed);
-        const standbyTail = fullLineup.slice(needed);
-
-        if (needed === 1) {
-          const nextLineup: MascotId[] = [pid];
-          for (const m of fullLineup) {
-            if (!nextLineup.includes(m)) nextLineup.push(m);
-            if (nextLineup.length === 3) break;
-          }
-          ctx.onUpdateConfig({ opponents: nextLineup });
-        } else {
-          if (activePrefix.includes(pid)) {
-            if (activePrefix.length > 1) {
-              activePrefix = activePrefix.filter((x) => x !== pid);
-              for (const m of [...standbyTail, ...fallbackOrder]) {
-                if (m !== pid && !activePrefix.includes(m)) {
-                  activePrefix.push(m);
-                  if (activePrefix.length === needed) break;
-                }
-              }
-            }
-          } else {
-            activePrefix.push(pid);
-            while (activePrefix.length > needed) {
-              const rotatedOut = activePrefix.shift()!;
-              standbyTail.unshift(rotatedOut);
-            }
-          }
-          const nextLineup: MascotId[] = [...activePrefix];
-          for (const m of [...standbyTail, ...fallbackOrder]) {
-            if (!nextLineup.includes(m)) nextLineup.push(m);
-            if (nextLineup.length === 3) break;
-          }
-          ctx.onUpdateConfig({ opponents: nextLineup });
-        }
-        render();
-      });
-    });
   };
 
   render();
 }
 
 /**
- * 6. Zero-Confirm Home Wipe Protection Prompt — crisp 1-tap obsidian confirmation dialog
- *    shown when tapping Home mid-hand so players never accidentally wipe Trick 9!
+ * 6. Home Mid-Hand Wipe Protection Prompt — clean frameless matte-espresso hairline sheet.
  */
 export function renderHomeConfirmModal(
   modalRoot: HTMLElement,
@@ -2444,13 +3764,14 @@ export function renderHomeConfirmModal(
   },
 ): void {
   const closeModal = () => {
-    modalRoot.classList.remove('is-open');
+    modalRoot.classList.remove('is-open', 'is-spatial-tray', 'is-drawer-mode');
     modalRoot.innerHTML = '';
     if (typeof document !== 'undefined') {
       document.body.classList.remove('has-modal-open');
     }
   };
 
+  modalRoot.classList.remove('is-drawer-mode', 'is-spatial-tray');
   modalRoot.classList.add('is-open');
   if (typeof document !== 'undefined') {
     document.body.classList.add('has-modal-open');
@@ -2463,17 +3784,18 @@ export function renderHomeConfirmModal(
       aria-labelledby="home-confirm-title"
       data-testid="home-confirm-modal"
     >
+      ${renderSuitCrownEyebrow('THE CLASSICS')}
       <h2 id="home-confirm-title" class="parlor-confirm-card__title">Leave ${esc(ctx.gameTitle)}?</h2>
-      <p class="parlor-confirm-card__copy">Your current hand stays paused so you can resume right from the Lobby.</p>
+      <p class="parlor-confirm-card__copy">Your hand stays paused so you can resume right from the Lobby.</p>
       <div class="parlor-confirm-card__actions">
         <button
           type="button"
-          class="wax-seal-btn parlor-confirm-card__keep"
+          class="spatial-primary-btn"
           data-testid="home-confirm-keep"
         >Keep Playing</button>
         <button
           type="button"
-          class="brass-plaque-btn parlor-confirm-card__leave"
+          class="hairline-choice parlor-confirm-card__leave"
           data-testid="home-confirm-leave"
         >Leave to Lobby</button>
       </div>

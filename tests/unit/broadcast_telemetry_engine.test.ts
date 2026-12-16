@@ -17,6 +17,7 @@ import {
   WAR_PEEL_COMMIT_THRESHOLD,
 } from '../../src/games/BroadcastTelemetryContract';
 import {
+  buildCamaraderieReactions,
   buildFeltGhostSlip,
   buildPostHandBroadcastSummary,
   buildWarSpoilsRevealState,
@@ -36,6 +37,7 @@ import {
   evaluatePokerHand,
   fitBroadcastText,
   getBlackjackDealerBustPct,
+  resolveThinkingGestureKind,
   validateBroadcastText,
 } from '../../src/games/BroadcastTelemetryEngine';
 import { solveOptimalGinMelds } from '../../src/games/gin-rummy/rules';
@@ -75,7 +77,7 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
     expect(TURNING_POINT_SUBLINE_MAX_CHARS).toBe(52);
     expect(SIX_MAX_ROUTINE_WAVE_CEILING_MS).toBe(3500);
     expect(BROADCAST_PACE_MULTIPLIERS).toEqual({
-      snappy: 0.60,
+      snappy: 0.55,
       broadcast: 1.00,
       cinema: 1.35,
     });
@@ -567,6 +569,77 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
     );
     if (aldousReaction) {
       expect(aldousReaction.expr).toBe('shell_retract');
+    }
+
+    // F. Human Poker-TV Pacing Locks in Normal (1.00x) + 'fast'|'normal'|'relaxed' aliases
+    for (let s = 1; s <= 40; s += 1) {
+      const snapN = computeHumanTimingDecision({
+        mascotId: ALL_MASCOTS[s % ALL_MASCOTS.length],
+        difficulty: 'club',
+        decisionEntropy: 0.12,
+        pacePreset: 'normal',
+        humanTempoEmaMs: 1400,
+        isForcedOrTrivial: true,
+        rngSeed: 5000 + s,
+      });
+      expect(snapN.tier).toBe('snap');
+      expect(snapN.pacePreset).toBe('broadcast');
+      expect(snapN.paceProfile).toBe('normal');
+      expect(snapN.thinkMs).toBeGreaterThanOrEqual(550);
+      expect(snapN.thinkMs).toBeLessThanOrEqual(850);
+      expect(snapN.postHumanSettleMs).toBeGreaterThanOrEqual(580);
+      expect(snapN.postHumanSettleMs).toBeLessThanOrEqual(680);
+
+      const considerN = computeHumanTimingDecision({
+        mascotId: ALL_MASCOTS[s % ALL_MASCOTS.length],
+        difficulty: 'club',
+        decisionEntropy: 0.48,
+        pacePreset: 'normal',
+        humanTempoEmaMs: 1400,
+        rngSeed: 6000 + s,
+      });
+      expect(considerN.tier).toBe('consider');
+      expect(considerN.thinkMs).toBeGreaterThanOrEqual(1050);
+      expect(considerN.thinkMs).toBeLessThanOrEqual(1650);
+      expect(considerN.thinkingPhaseSchedule).toBeDefined();
+      expect(considerN.thinkingPhaseSchedule!.scanningHandEndMs).toBeLessThan(
+        considerN.thinkingPhaseSchedule!.consideringCardEndMs,
+      );
+
+      const dramaticN = computeHumanTimingDecision({
+        mascotId: ALL_MASCOTS[s % ALL_MASCOTS.length],
+        difficulty: 'club',
+        decisionEntropy: 0.84,
+        pacePreset: 'normal',
+        humanTempoEmaMs: 1400,
+        dramaticContext: 'queen_drop',
+        rngSeed: 7000 + s,
+      });
+      expect(dramaticN.tier).toBe('dramatic');
+      expect(dramaticN.thinkMs).toBeGreaterThanOrEqual(1950);
+      expect(dramaticN.thinkMs).toBeLessThanOrEqual(3050);
+      expect(dramaticN.falsePull).toBe(true);
+
+      const fastN = computeHumanTimingDecision({
+        mascotId: ALL_MASCOTS[s % ALL_MASCOTS.length],
+        difficulty: 'club',
+        decisionEntropy: 0.48,
+        pacePreset: 'fast',
+        humanTempoEmaMs: 1400,
+        rngSeed: 6000 + s,
+      });
+      const relaxedN = computeHumanTimingDecision({
+        mascotId: ALL_MASCOTS[s % ALL_MASCOTS.length],
+        difficulty: 'club',
+        decisionEntropy: 0.48,
+        pacePreset: 'relaxed',
+        humanTempoEmaMs: 1400,
+        rngSeed: 6000 + s,
+      });
+      expect(fastN.paceProfile).toBe('fast');
+      expect(relaxedN.paceProfile).toBe('relaxed');
+      expect(fastN.thinkMs).toBeLessThan(considerN.thinkMs);
+      expect(considerN.thinkMs).toBeLessThan(relaxedN.thinkMs);
     }
   });
 
@@ -2971,5 +3044,82 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
     });
     expect(lateStockPct).toBeGreaterThan(92);
     expect(lateStockPct).toBeLessThanOrEqual(97);
+  });
+
+  it('15. Signature per-animal thinkingGestureKind (100% zero-peeking) & expanded camaraderie beats', () => {
+    expect(resolveThinkingGestureKind('barnaby', 'snap', 0.15, false)).toBe('quick_tap');
+    expect(resolveThinkingGestureKind('barnaby', 'dramatic', 0.85, false)).toBe('nervous_shuffle');
+    expect(resolveThinkingGestureKind('clover', 'snap', 0.15, false)).toBe('quick_tap');
+    expect(resolveThinkingGestureKind('clover', 'consider', 0.45, false)).toBe('nervous_shuffle');
+    expect(resolveThinkingGestureKind('vesper', 'consider', 0.50, false)).toBe('confident_poise');
+    expect(resolveThinkingGestureKind('vesper', 'dramatic', 0.85, false)).toBe('decoy_slide');
+    expect(resolveThinkingGestureKind('chameleon', 'dramatic', 0.80, true)).toBe('decoy_slide');
+    expect(resolveThinkingGestureKind('bramwell', 'consider', 0.48, false)).toBe('slow_scan');
+    expect(resolveThinkingGestureKind('bramwell', 'dramatic', 0.85, false)).toBe('confident_poise');
+    expect(resolveThinkingGestureKind('aldous', 'consider', 0.45, false)).toBe('slow_scan');
+    expect(resolveThinkingGestureKind('aldous', 'dramatic', 0.85, false)).toBe('nervous_shuffle');
+
+    // Dual-tail Hollywooding zero-leak proof: identical thinkingGestureKind on monster vs bluff!
+    const monster = computeHumanTimingDecision({
+      mascotId: 'vesper',
+      difficulty: 'master',
+      decisionEntropy: 0.55,
+      pacePreset: 'broadcast',
+      isMonsterHand: true,
+      isBluff: false,
+      rngSeed: 123456,
+    });
+    const bluff = computeHumanTimingDecision({
+      mascotId: 'vesper',
+      difficulty: 'master',
+      decisionEntropy: 0.55,
+      pacePreset: 'broadcast',
+      isMonsterHand: false,
+      isBluff: true,
+      rngSeed: 123456,
+    });
+    expect(monster.thinkingGestureKind).toBeDefined();
+    expect(monster.thinkingGestureKind).toBe(bluff.thinkingGestureKind);
+
+    const seats = [
+      { seatId: 'cpu-1', mascotId: 'vesper' as MascotId },
+      { seatId: 'cpu-2', mascotId: 'barnaby' as MascotId },
+      { seatId: 'cpu-3', mascotId: 'aldous' as MascotId },
+    ];
+    const stalk = buildCamaraderieReactions({
+      kind: 'hearts_queen_stalking',
+      seatedRivals: seats,
+      actorId: 'cpu-1',
+    });
+    expect(stalk.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('smug');
+    expect(stalk.find((r) => r.seatId === 'cpu-2')?.emotion).toBe('shock');
+    expect(stalk.find((r) => r.seatId === 'cpu-3')?.emotion).toBe('wince');
+    expect(stalk.every((r) => r.lookAtFelt === true)).toBe(true);
+
+    const tellRead = buildCamaraderieReactions({
+      kind: 'old_maid_tell_read',
+      seatedRivals: seats,
+      winnerId: 'human',
+      victimId: 'cpu-1',
+    });
+    expect(tellRead.find((r) => r.seatId === 'cpu-1')?.emotion).toBe('shock');
+    expect(tellRead.find((r) => r.seatId === 'cpu-2')?.emotion).toBe('amused');
+    expect(tellRead.find((r) => r.seatId === 'cpu-3')?.emotion).toBe('amused');
+
+    const royal = buildCamaraderieReactions({
+      kind: 'war_royal_clash',
+      seatedRivals: [{ seatId: 'cpu-1', mascotId: 'barnaby' }],
+      winnerId: 'human',
+      victimId: 'cpu-1',
+    });
+    expect(royal[0].emotion).toBe('shock');
+
+    const nearMiss = buildCamaraderieReactions({
+      kind: 'war_near_miss',
+      seatedRivals: [{ seatId: 'cpu-1', mascotId: 'barnaby' }],
+      winnerId: 'human',
+      victimId: 'cpu-1',
+    });
+    expect(nearMiss[0].emotion).toBe('wince');
   });
 });

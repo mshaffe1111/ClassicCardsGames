@@ -1,22 +1,77 @@
 :root {
-  /* Prestige Obsidian-Glass, Brushed-Brass & Editorial Ivory Broadcast Palette */
+  /* ==========================================================================
+     THE CLASSICS — $29.99 Cinema-Glass, Warm Cotton-Ivory & Brushed-Brass Tokens
+     ========================================================================== */
+
+  /* Editorial Ink & Warm Ivory Print Palette */
   --parlor-ivory: #faf0da;
   --parlor-ivory-bright: #fff9ec;
   --parlor-vellum: #f3e6cb;
   --parlor-brass: #d9ac4f;
   --parlor-brass-bright: #f5d484;
   --parlor-brass-deep: #855e1c;
-  --parlor-obsidian: #141210;
-  --parlor-obsidian-deep: #0b0a09;
-  --parlor-obsidian-glass: rgba(18, 15, 13, 0.86);
-  --parlor-buckram: #1f1a17;
-  --parlor-buckram-deep: #120f0d;
-  --parlor-walnut: #2c221b;
+  --parlor-obsidian: #11131a;
+  --parlor-obsidian-deep: #090a0e;
+  --parlor-obsidian-glass: rgba(12, 13, 18, 0.80);
+  --parlor-buckram: #181a22;
+  --parlor-buckram-deep: #0e1016;
+  --parlor-walnut: #201c1a;
   --parlor-claret: #942330;
   --parlor-oxblood: #a6262f;
   --parlor-emerald: #38b87a;
-  --parlor-ink: #1a1512;
-  --parlor-ink-soft: #c9baa0;
+  --parlor-ink: #171310;
+  --parlor-ink-soft: #d5c7ad;
+
+  /* Cinema-Glass Spatial Tray Surfaces (Neutral Obsidian Vibrancy — ZERO muddy brown!) */
+  --cinema-glass-bg: rgba(12, 13, 18, 0.80);
+  --cinema-glass-elevated: rgba(12, 14, 21, 0.90);
+  --cinema-glass-blur: blur(24px) saturate(155%);
+  --cinema-hairline: rgba(255, 244, 222, 0.11);
+  --cinema-hairline-strong: rgba(255, 244, 222, 0.22);
+  --cinema-accent: #f2cf7d;
+  --cinema-accent-glow: rgba(242, 207, 125, 0.34);
+
+  /* Machined Recessed Velvet-Channel & Brass Detent Hardware (KILLS screaming solid-yellow form bricks!) */
+  --track-well-bg: rgba(5, 6, 10, 0.78);
+  --track-well-border: rgba(244, 211, 130, 0.18);
+  --track-well-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.78), 0 1px 0 rgba(255, 244, 214, 0.08);
+  --detent-active-bg: linear-gradient(180deg, rgba(64, 52, 31, 0.96) 0%, rgba(34, 27, 18, 0.98) 54%, rgba(22, 18, 13, 0.99) 100%);
+  --detent-active-border: rgba(244, 211, 130, 0.76);
+  --detent-active-ink: #fff6dc;
+  --detent-indicator-brass: linear-gradient(90deg, #c68c28 0%, #ffe6a2 50%, #c68c28 100%);
+  --detent-active-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.38),
+    inset 0 -2px 0 rgba(244, 211, 130, 0.82),
+    0 2px 8px rgba(0, 0, 0, 0.56);
+
+  /* Localized Bright-Venue Optical Halo Scrim (closest-side reaches 0% alpha BEFORE box edge — ZERO ghost rectangle!) */
+  --bright-venue-scrim: radial-gradient(
+    closest-side at 50% 50%,
+    rgba(6, 7, 12, 0.56) 0%,
+    rgba(6, 7, 12, 0.24) 52%,
+    rgba(6, 7, 12, 0) 98%
+  );
+
+  /* Frameless WCAG AAA (>= 7:1) Optical Halo Shadows over Dark & Sunlit 3D Venues */
+  --optical-halo:
+    0 0 2px rgba(4, 5, 8, 0.99),
+    0 1px 3px rgba(4, 5, 8, 0.96),
+    0 2px 9px rgba(4, 5, 8, 0.84),
+    0 0 18px rgba(4, 5, 8, 0.56);
+  --optical-halo-strong:
+    0 0 2px rgba(3, 4, 6, 1),
+    0 1px 4px rgba(3, 4, 6, 0.98),
+    0 3px 12px rgba(3, 4, 6, 0.90),
+    0 0 22px rgba(3, 4, 6, 0.68);
+  --optical-halo-glyph:
+    drop-shadow(0 0 1.5px rgba(3, 4, 6, 0.98))
+    drop-shadow(0 2px 6px rgba(3, 4, 6, 0.88))
+    drop-shadow(0 0 12px rgba(3, 4, 6, 0.52));
+
+  /* Physical Collector Cardstock Stock */
+  --cardstock-bg: linear-gradient(166deg, #fdfaf3 0%, #f6efe0 58%, #eadfc6 100%);
+  --cardstock-border: rgba(176, 152, 108, 0.58);
+  --cardstock-inner-line: rgba(140, 110, 62, 0.22);
 
   /* Collector Game Trim Accents */
   --spine-teal: #1f7a8c;
@@ -37,10 +92,11 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
 
-  /* Elevation & Motion */
-  --shadow-bookcloth: 0 12px 30px rgba(4, 3, 2, 0.62);
+  /* Elevation & Physical Spring Motion */
+  --shadow-bookcloth: 0 14px 32px rgba(4, 3, 2, 0.62);
   --shadow-obsidian: 0 10px 28px rgba(0, 0, 0, 0.56);
   --shadow-medallion: 0 6px 18px rgba(0, 0, 0, 0.52);
   --ease-parlor: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.2, 1.15, 0.35, 1);
+  --ease-sheet: cubic-bezier(0.16, 1, 0.3, 1);
 }

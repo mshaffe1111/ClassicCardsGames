@@ -1,15 +1,21 @@
 // @vitest-environment jsdom
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ANIMAL_VOICE_FOLEY_VARIANTS,
   AUDIO_MANIFEST,
+  MICRO_WIN_SFX_URLS,
   MUSIC_TRACKS,
   SEAT_COMPASS_PAN,
+  SEAT_COMPASS_PAN_6MAX,
   SFX_VARIANTS,
+  SHOWDOWN_SFX_URLS,
   SURFACE_FOLEY_URLS,
   createAudioEngine,
   getAllAudioAssetUrls,
+  getAllRuntimeAudioAssetUrls,
   getSeatCompassPan,
   resolveSurfaceAudioTag,
   type SeatCompass,
@@ -125,6 +131,7 @@ interface MockPannerRecord {
 interface MockFilterRecord {
   type: BiquadFilterType;
   frequency: MockAudioParam;
+  gain: MockAudioParam;
   Q: { value: number };
   connect: (dest: unknown) => unknown;
   disconnect: () => void;
@@ -147,6 +154,7 @@ function installWebAudioHarness(opts?: {
     playCalls: number;
     onerror: (() => void) | null;
     triggerLoadedMetadata: (dur: number) => void;
+    triggerEnded: () => void;
   }> = [];
 
   let currentTime = 1.0;
@@ -163,6 +171,7 @@ function installWebAudioHarness(opts?: {
     public playCalls = 0;
     public onerror: (() => void) | null = null;
     private metadataListeners: Array<() => void> = [];
+    private endedListeners: Array<() => void> = [];
 
     constructor() {
       mediaElements.push(this);
@@ -204,6 +213,8 @@ function installWebAudioHarness(opts?: {
     addEventListener(event: string, cb: () => void): void {
       if (event === 'loadedmetadata') {
         this.metadataListeners.push(cb);
+      } else if (event === 'ended') {
+        this.endedListeners.push(cb);
       }
     }
 
@@ -212,6 +223,10 @@ function installWebAudioHarness(opts?: {
       const list = [...this.metadataListeners];
       this.metadataListeners.length = 0;
       for (const fn of list) fn();
+    }
+
+    triggerEnded(): void {
+      for (const fn of [...this.endedListeners]) fn();
     }
   }
 
@@ -283,6 +298,7 @@ function installWebAudioHarness(opts?: {
       const node: MockFilterRecord = {
         type: 'lowpass',
         frequency: createMockAudioParam(350),
+        gain: createMockAudioParam(0),
         Q: { value: 1 },
         connect: (dest) => dest,
         disconnect: () => undefined,
@@ -387,6 +403,22 @@ function installLocalStorageMock(opts?: { throwOnSetItem?: boolean }): Storage {
 }
 
 function parseStereoWavPcm(fullPath: string): { sr: number; left: Float64Array; right: Float64Array } {
+  if (!fullPath.toLowerCase().endsWith('.wav')) {
+    const raw = execFileSync(
+      'ffmpeg',
+      ['-v', 'error', '-i', fullPath, '-ar', '44100', '-ac', '2', '-f', 's16le', 'pipe:1'],
+      { maxBuffer: 16 * 1024 * 1024 },
+    );
+    const frames = Math.floor(raw.length / 4);
+    const left = new Float64Array(frames);
+    const right = new Float64Array(frames);
+    for (let i = 0; i < frames; i += 1) {
+      const p = i * 4;
+      left[i] = raw.readInt16LE(p) / 32768;
+      right[i] = raw.readInt16LE(p + 2) / 32768;
+    }
+    return { sr: 44100, left, right };
+  }
   const buf = fs.readFileSync(fullPath);
   let offset = 12;
   let sr = 44100;
@@ -424,20 +456,22 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     vi.restoreAllMocks();
   });
 
-  it('1. Manifest & Originality Invariants: zero jazz/bossa/swing/vibraphone-lounge/organ/brass framing in MUSIC_TRACKS and all surface aliases resolve cleanly', () => {
-    const bannedMusicTerms =
-      /\b(jazz|bossa|swing|lounge|vibra|vibraphone|rhodes|wurlitzer|hammond|organ|leslie|brass|trumpet|trombone|sax|macleod|showband|game-show|funk|casino)\b/i;
+  it('1. Manifest & Multi-Genre Jukebox Invariants: 14 subtle real-instrument multi-genre tracks, zero casino-cheese slop, all runtime & WAV assets exist on disk', () => {
+    const bannedCheeseTerms = /\b(macleod|showband|game-show|casino|airhorn|edm|dubstep)\b/i;
 
-    expect(MUSIC_TRACKS.length).toBeGreaterThanOrEqual(4);
+    expect(MUSIC_TRACKS.length).toBeGreaterThanOrEqual(12);
+    const genres = new Set<string>();
     for (const track of MUSIC_TRACKS) {
-      expect(track.title).not.toMatch(bannedMusicTerms);
-      expect(track.subtitle).not.toMatch(bannedMusicTerms);
+      expect(track.title).not.toMatch(bannedCheeseTerms);
+      expect(track.subtitle).not.toMatch(bannedCheeseTerms);
+      expect(track.genre.length).toBeGreaterThan(2);
+      genres.add(track.genre);
       expect(track.bpm).toBeGreaterThanOrEqual(56);
-      expect(track.bpm).toBeLessThanOrEqual(96);
+      expect(track.bpm).toBeLessThanOrEqual(110);
       expect(track.ensemble).toBeDefined();
     }
+    expect(genres.size).toBeGreaterThanOrEqual(7);
 
-    // All 5 task surface names + canonical SurfaceAudioTag names map cleanly
     expect(resolveSurfaceAudioTag('wood_plank')).toBe('wood_plank');
     expect(resolveSurfaceAudioTag('linen_tablecloth')).toBe('linen_tablecloth');
     expect(resolveSurfaceAudioTag('stone_slate')).toBe('polished_slate');
@@ -445,14 +479,16 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(resolveSurfaceAudioTag('leather_inlay')).toBe('leather_inlay');
     expect(resolveSurfaceAudioTag('wool_baize')).toBe('wool_felt');
     expect(resolveSurfaceAudioTag('wool_felt')).toBe('wool_felt');
-    // Object.prototype pollution guard
     expect(resolveSurfaceAudioTag('toString', 'linen_tablecloth')).toBe('linen_tablecloth');
     expect(resolveSurfaceAudioTag(null, 'leather_inlay')).toBe('leather_inlay');
 
-    // Every manifest asset URL points to an existing verified RIFF/WAVE file
     for (const url of getAllAudioAssetUrls()) {
       const full = path.join(ROOT, url.replace(/^\.\//, 'public/'));
       expect(fs.existsSync(full), `Missing audio asset ${url}`).toBe(true);
+    }
+    for (const url of getAllRuntimeAudioAssetUrls()) {
+      const full = path.join(ROOT, url.replace(/^\.\//, 'public/'));
+      expect(fs.existsSync(full), `Missing runtime audio asset ${url}`).toBe(true);
     }
     expect(AUDIO_MANIFEST.surfaceFoley).toBe(SURFACE_FOLEY_URLS);
   });
@@ -544,9 +580,9 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     }
     expect(stoppedCount).toBe(firstBatchSources.length);
 
-    // Skip the 8 static engine bus GainNodes (master, music, musicDuck, ambience, sfx,
-    // musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain)
-    const voiceGains = firstBatchGains.slice(8);
+    // Skip the 11 static engine bus GainNodes (master, music, musicDuck, ambience, sfx,
+    // musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain, ambienceDuck, tensionBus, foleyRoomSendBus)
+    const voiceGains = firstBatchGains.slice(11);
     expect(voiceGains.length).toBeGreaterThan(10);
     for (const vg of voiceGains) {
       const cancelIdx = vg.gain.calls.findIndex((c) => c.method === 'cancelScheduledValues');
@@ -600,15 +636,16 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     const firstCount = harness.sources.length;
     expect(firstCount).toBe(3);
 
-    // First 2 filters are the static transparent 20 kHz broadcast mix lowpasses wired in ensureContext();
+    // First 5 filters are static broadcast/mobile mix filters wired in ensureContext()
+    // ([0..1] = 20 kHz broadcast lowpasses, [2] = 135 Hz music HPF, [3] = 2.2 kHz vocal pocket EQ, [4] = 120 Hz ambience HPF);
     // the 3 voice filters on invalid-tap reject are warm, non-harsh lowpass filters <= 1350 Hz
-    expect(harness.filters.length).toBe(5);
+    expect(harness.filters.length).toBe(8);
     for (const busFilter of harness.filters.slice(0, 2)) {
       expect(busFilter.type).toBe('lowpass');
       const busHz = busFilter.frequency.calls[0]?.value ?? busFilter.frequency.value;
       expect(busHz).toBe(20000);
     }
-    const rejectFilters = harness.filters.slice(2);
+    const rejectFilters = harness.filters.slice(5);
     expect(rejectFilters.length).toBe(3);
     for (const f of rejectFilters) {
       expect(f.type).toBe('lowpass');
@@ -644,6 +681,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       'queen_spades',
       'hook_win',
       'hand_win',
+      'hand_loss',
     ];
 
     for (const moment of moments) {
@@ -666,52 +704,51 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(ambBus.gain.calls.at(-1)?.value).toBe(0);
     expect(duckBus.gain.calls.filter((c) => c.method === 'linearRampToValueAtTime')).toHaveLength(0);
 
-    // Real on-disk stereo WAV PCM summation audit across all 7 stingers at full sfxVolume
+    // Real on-disk stereo PCM summation audit across all 8 stingers at full sfxVolume
     const stingerRecipes: Record<
       ShowdownStingerMoment,
       Array<{ url: string; delaySec: number; gain: number; rate: number }>
     > = {
       war_tie: [
-        { url: SURFACE_FOLEY_URLS.wood_plank.slap[0], delaySec: 0, gain: 0.62, rate: 0.96 },
+        { url: SURFACE_FOLEY_URLS.wood_plank.slap[0], delaySec: 0, gain: 0.62, rate: 0.97 },
         { url: SURFACE_FOLEY_URLS.leather_inlay.slap[0], delaySec: 0.026, gain: 0.60, rate: 1.02 },
-        { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.058, gain: 0.46, rate: 0.8287 },
-        { url: SFX_VARIANTS.mascot_bramwell[0], delaySec: 0.112, gain: 0.68, rate: 0.8909 },
+        { url: SFX_VARIANTS.brass_coin[0], delaySec: 0.058, gain: 0.44, rate: 1.0 },
+        { url: SHOWDOWN_SFX_URLS.war_tie, delaySec: 0.095, gain: 0.72, rate: 1.0 },
       ],
       gin: [
-        { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.60, rate: 1.04 },
-        { url: SFX_VARIANTS.chip_clink[0], delaySec: 0.022, gain: 0.44, rate: 1.08 },
-        { url: SFX_VARIANTS.mascot_vesper[0], delaySec: 0.072, gain: 0.66, rate: 0.997 },
-        { url: SFX_VARIANTS.loupe_chime[0], delaySec: 0.190, gain: 0.48, rate: 1.0 },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.58, rate: 1.03 },
+        { url: SFX_VARIANTS.chip_clink[0], delaySec: 0.024, gain: 0.44, rate: 1.06 },
+        { url: SHOWDOWN_SFX_URLS.gin, delaySec: 0.062, gain: 0.76, rate: 1.0 },
       ],
       undercut: [
-        { url: SFX_VARIANTS.card_snap[0], delaySec: 0, gain: 0.58, rate: 1.10 },
-        { url: SFX_VARIANTS.chip_clink[0], delaySec: 0.056, gain: 0.48, rate: 1.04 },
-        { url: SFX_VARIANTS.mascot_bramwell[0], delaySec: 0.085, gain: 0.60, rate: 1.015 },
-        { url: SFX_VARIANTS.mascot_rocco[0], delaySec: 0.195, gain: 0.58, rate: 1.0 },
+        { url: SFX_VARIANTS.card_snap[0], delaySec: 0, gain: 0.58, rate: 1.08 },
+        { url: SFX_VARIANTS.chip_clink[0], delaySec: 0.048, gain: 0.48, rate: 1.04 },
+        { url: SHOWDOWN_SFX_URLS.undercut, delaySec: 0.082, gain: 0.74, rate: 1.0 },
       ],
       shoot_moon: [
-        { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.58, rate: 0.90 },
-        { url: SFX_VARIANTS.card_riffle[0], delaySec: 0.018, gain: 0.36, rate: 1.05 },
-        { url: SFX_VARIANTS.mascot_bramwell[0], delaySec: 0.095, gain: 0.52, rate: 1.024 },
-        { url: SFX_VARIANTS.mascot_rocco[0], delaySec: 0.215, gain: 0.54, rate: 1.025 },
-        { url: SFX_VARIANTS.win_ceremony[0], delaySec: 0.335, gain: 0.50, rate: 1.0 },
+        { url: SFX_VARIANTS.book_thump[0], delaySec: 0, gain: 0.56, rate: 0.94 },
+        { url: SFX_VARIANTS.card_riffle[0], delaySec: 0.022, gain: 0.36, rate: 1.05 },
+        { url: SFX_VARIANTS.cap_fanfare[0], delaySec: 0.135, gain: 0.74, rate: 1.0 },
       ],
       queen_spades: [
-        { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: 0, gain: 0.70, rate: 0.92 },
-        { url: SFX_VARIANTS.mascot_pip[0], delaySec: 0.045, gain: 0.52, rate: 0.891 },
-        { url: SFX_VARIANTS.mascot_bramwell[0], delaySec: 0.125, gain: 0.68, rate: 0.734 },
+        { url: SURFACE_FOLEY_URLS.polished_slate.slap[0], delaySec: 0, gain: 0.66, rate: 0.94 },
+        { url: SFX_VARIANTS.card_snap[0], delaySec: 0.018, gain: 0.42, rate: 0.92 },
+        { url: MICRO_WIN_SFX_URLS.qspade, delaySec: 0.042, gain: 0.78, rate: 1.0 },
       ],
       hook_win: [
-        { url: SFX_VARIANTS.brass_coin[0], delaySec: 0, gain: 0.56, rate: 1.0 },
-        { url: SFX_VARIANTS.chip_clink[0], delaySec: 0.036, gain: 0.48, rate: 1.02 },
-        { url: SFX_VARIANTS.mascot_rocco[0], delaySec: 0.078, gain: 0.44, rate: 1.0137 },
-        { url: SFX_VARIANTS.hook_win[0], delaySec: 0.115, gain: 0.52, rate: 1.0 },
+        { url: SFX_VARIANTS.brass_coin[0], delaySec: 0, gain: 0.54, rate: 1.0 },
+        { url: SFX_VARIANTS.chip_clink[0], delaySec: 0.036, gain: 0.46, rate: 1.02 },
+        { url: SFX_VARIANTS.hook_win[0], delaySec: 0.082, gain: 0.72, rate: 1.0 },
       ],
       hand_win: [
         { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.44, rate: 1.02 },
-        { url: SFX_VARIANTS.scorepad_pencil[0], delaySec: 0.032, gain: 0.48, rate: 1.0 },
-        { url: SFX_VARIANTS.mascot_rocco[0], delaySec: 0.090, gain: 0.44, rate: 1.025 },
-        { url: SFX_VARIANTS.win_ceremony[0], delaySec: 0.145, gain: 0.52, rate: 1.0 },
+        { url: SFX_VARIANTS.scorepad_pencil[0], delaySec: 0.032, gain: 0.46, rate: 1.0 },
+        { url: SFX_VARIANTS.win_ceremony[0], delaySec: 0.090, gain: 0.76, rate: 1.0 },
+      ],
+      hand_loss: [
+        { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.40, rate: 0.90 },
+        { url: SFX_VARIANTS.card_slide[0], delaySec: 0.036, gain: 0.34, rate: 0.94 },
+        { url: SHOWDOWN_SFX_URLS.hand_loss, delaySec: 0.080, gain: 0.72, rate: 1.0 },
       ],
     };
 
@@ -976,10 +1013,11 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     await engine.unlock();
 
     // Exact static bus topology created inside ensureContext() (before streaming fadeGains):
-    // gains[0..7] = master, music, musicDuck, ambience, sfx, musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain
-    expect(harness.gains.length).toBeGreaterThanOrEqual(8);
-    expect(harness.filters.length).toBe(2);
-    const busGainsBefore = harness.gains.slice(0, 8);
+    // gains[0..10] = master, music, musicDuck, ambience, sfx, musicBroadcastGain, ambienceBroadcastGain, sfxBroadcastGain, ambienceDuck, tensionBus, foleyRoomSendBus
+    // filters[0..4] = musicBroadcastFilter, ambienceBroadcastFilter, musicMobileHpf, musicVocalPocketEq, ambienceMobileHpf
+    expect(harness.gains.length).toBeGreaterThanOrEqual(11);
+    expect(harness.filters.length).toBe(5);
+    const busGainsBefore = harness.gains.slice(0, 11);
     const filterCountAtUnlock = harness.filters.length;
 
     engine.setBroadcastTensionMix(0.85, 350);
@@ -994,6 +1032,15 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     for (const g of busGainsBefore) {
       expect(g.disconnected).toBe(false);
     }
+
+    // Regression: setting musicVolume = 0 must silence tensionBusGain (0.0000 leak even under high tension!)
+    const tensionBusGain = harness.gains[9];
+    engine.applySettings({ musicVolume: 0 });
+    engine.setBroadcastTensionMix(0.92, 120);
+    await Promise.resolve();
+    expect(tensionBusGain.gain.calls.at(-1)?.value).toBe(0);
+    engine.applySettings({ musicVolume: 0.7 });
+    engine.setBroadcastTensionMix(0.0, 100);
 
     // Regression: tension cleared back to 0 during Own Music Mode must re-sync musicBroadcastGain back to 1.0 when Own Music turns off
     engine.setBroadcastTensionMix(0.9, 100);
@@ -1149,5 +1196,206 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       },
     });
     expect(getBroadcastPreferences(malformed)).toEqual(DEFAULT_BROADCAST_PREFERENCES);
+  });
+
+  it('9. $29.99 Prestige Audio Hooks: War 1-2-3-FLIP & Royal spoils, Micro-Wins, Decoy Fiddles, Hand/Lobby Fan Scrub, Menu UI Foley, Camaraderie Chain, 6-Max Panning & Pullman Rail Pass', async () => {
+    vi.useFakeTimers();
+    const harness = installWebAudioHarness();
+    const engine = createAudioEngine({
+      musicVolume: 0.65,
+      ambienceVolume: 0.55,
+      sfxVolume: 0.9,
+      ownMusicMode: false,
+    });
+    await engine.unlock();
+
+    expect(SEAT_COMPASS_PAN_6MAX.sw).toBe(-0.44);
+    expect(SEAT_COMPASS_PAN_6MAX.nw).toBe(-0.26);
+    expect(SEAT_COMPASS_PAN_6MAX.ne).toBe(0.26);
+    expect(SEAT_COMPASS_PAN_6MAX.se).toBe(0.44);
+    expect(getSeatCompassPan('sw')).toBe(-0.44);
+    expect(getSeatCompassPan('se')).toBe(0.44);
+
+    // Anti-stale playlist auto-advance smoothly transitions to Track 2 when Track 1 ends
+    expect(engine.isTrackAutoAdvanceEnabled()).toBe(true);
+    expect(engine.getCurrentTrack().id).toBe('track_01');
+    const firstMusicEl = harness.mediaElements[0];
+    firstMusicEl.triggerEnded();
+    expect(engine.getCurrentTrack().id).toBe('track_02');
+
+    // War 1-2-3-FLIP + Royal spoils ascending reveal
+    const s0 = harness.sources.length;
+    await engine.playWarEscalationStep(1, 1);
+    await engine.playWarEscalationStep(2, 1);
+    await engine.playWarEscalationStep(3, 2);
+    await engine.playWarEscalationStep('flip', 2);
+    await engine.playWarSpoilsRoyalReveal(0, 2, false);
+    await engine.playWarSpoilsRoyalReveal(1, 2, true);
+    expect(harness.sources.length).toBeGreaterThanOrEqual(s0 + 7);
+
+    // All 6 game micro-win celebrations
+    const s1 = harness.sources.length;
+    for (const kind of [
+      'old_maid_pair',
+      'go_fish_book',
+      'gin_meld_lock',
+      'hearts_broken',
+      'qspade',
+      'crazy_eight_wild',
+    ] as const) {
+      await engine.playMicroWinCelebration(kind, { seatCompass: 'north', streak: 2 });
+    }
+    expect(harness.sources.length).toBeGreaterThanOrEqual(s1 + 6);
+
+    // Rival decoy card-fiddle whisper (seat-panned + debounced)
+    const s2 = harness.sources.length;
+    await engine.playRivalDecoyFiddle('west', 'mochi');
+    expect(harness.sources.length).toBe(s2 + 1);
+    expect(harness.panners.at(-1)?.pan.calls.find((c) => c.method === 'setValueAtTime')?.value).toBeCloseTo(-0.32, 4);
+
+    // Portrait thumb hand-fan scrub + Start Screen lobby fan tick + Menu UI foley
+    const s3 = harness.sources.length;
+    await engine.playHandFanScrub(2, 13, 0.8);
+    vi.advanceTimersByTime(30);
+    await engine.playLobbyFanTick(4, 6);
+    await engine.playMenuUiFoley('tray_open');
+    await engine.playMenuUiFoley('tray_close');
+    await engine.playMenuUiFoley('toggle_snap');
+    await engine.playMenuUiFoley('chip_splash');
+    expect(harness.sources.length).toBeGreaterThanOrEqual(s3 + 6);
+
+    // Cross-table camaraderie reaction chain staggers >= 360ms across seats
+    const s4 = harness.sources.length;
+    engine.playCamaraderieReactionChain([
+      { mascotId: 'barnaby', mood: 'cheer', seatCompass: 'north', delayMs: 0 },
+      { mascotId: 'mochi', mood: 'sly', seatCompass: 'west', delayMs: 100 },
+      { mascotId: 'pip', mood: 'shock', seatCompass: 'east', delayMs: 750 },
+    ]);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(harness.sources.length).toBeGreaterThanOrEqual(s4 + 3);
+
+    // Pullman Express Doppler rail pass fires when ambience active, and strictly zero-leaks in Own Music Mode
+    const s5 = harness.sources.length;
+    await engine.triggerPullmanRailPass({ direction: 1, intensity01: 0.7 });
+    expect(harness.sources.length).toBe(s5 + 1);
+
+    engine.setOwnMusicMode(true);
+    const s6 = harness.sources.length;
+    engine.setBroadcastTensionMix(0.95, 200);
+    await engine.triggerPullmanRailPass({ direction: -1, intensity01: 0.9 });
+    expect(harness.sources.length).toBe(s6);
+
+    // Classic War pot-sweep (scales 2..10 cards), Won->Draw pile recycle riffle, & 2-tier player chat send
+    const s7 = harness.sources.length;
+    await engine.playWarPotSweep(8, 'south');
+    await engine.playWarPileRecycle('north');
+    await engine.playPlayerChatSend('bold');
+    await engine.playPlayerChatSend('friendly');
+    expect(harness.sources.length).toBeGreaterThanOrEqual(s7 + 12);
+
+    engine.dispose();
+    vi.useRealTimers();
+  });
+
+  it('10. Mobile Hardening: Sync Hot-Path SFX (<15ms), Anti-Stack Cooldowns, Non-Pumping Duck Hold & Animal Voice-Steal', async () => {
+    vi.useFakeTimers();
+    const harness = installWebAudioHarness();
+    const engine = createAudioEngine({
+      musicVolume: 0.7,
+      ambienceVolume: 0.5,
+      sfxVolume: 0.9,
+      ownMusicMode: false,
+    });
+    await engine.unlock();
+
+    // Hot-path <15ms sync trigger once cached in LRU
+    await engine.play('ui_click');
+    const beforeHot = harness.sources.length;
+    const p = engine.play('ui_click');
+    expect(harness.sources.length).toBe(beforeHot + 1);
+    await p;
+
+    // Anti-stack dedupe on rapid duplicate micro-win of same kind (<180ms)
+    const beforeDup = harness.sources.length;
+    await engine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
+    await engine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
+    expect(harness.sources.length).toBe(beforeDup + 1);
+
+    // Non-pumping duck hold: deep hand_win duck (0.36) must NOT be yanked up to 0.42 by a follow-up animal vocal!
+    const duckBus = harness.gains[2];
+    const ambDuckBus = harness.gains[8];
+    const vocalPocketEq = harness.filters[3];
+    const duckCallsBefore = duckBus.gain.calls.length;
+    await engine.playShowdownStinger('hand_win');
+    harness.advanceTime(0.15);
+    await engine.playAnimalVocal('barnaby', 'cheer', 'north');
+    const recentDuckRamps = duckBus.gain.calls
+      .slice(duckCallsBefore)
+      .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
+    expect(recentDuckRamps.length).toBeGreaterThanOrEqual(2);
+    expect(recentDuckRamps.at(-1)?.value).toBeLessThanOrEqual(0.38);
+
+    // Standalone animal vocal applies mobile-speaker -7.5 dB (0.42) music pocket, -4.7 dB (0.58) ambience duck,
+    // -4.5 dB 2.2 kHz vocal-pocket EQ carve, and strong >= 0.90 dry presence voice gain!
+    harness.advanceTime(3.0);
+    const standaloneDuckBefore = duckBus.gain.calls.length;
+    const standaloneAmbDuckBefore = ambDuckBus.gain.calls.length;
+    const standaloneEqBefore = vocalPocketEq.gain.calls.length;
+    const standaloneGainsBefore = harness.gains.length;
+    vi.advanceTimersByTime(220);
+    await engine.playAnimalVocal('vesper', 'sly', 'west');
+    const standaloneDuckRamp = duckBus.gain.calls
+      .slice(standaloneDuckBefore)
+      .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
+    expect(standaloneDuckRamp?.value).toBeCloseTo(0.42, 2);
+    const standaloneAmbDuckRamp = ambDuckBus.gain.calls
+      .slice(standaloneAmbDuckBefore)
+      .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
+    expect(standaloneAmbDuckRamp?.value).toBeCloseTo(0.58, 2);
+    const standaloneEqRamp = vocalPocketEq.gain.calls
+      .slice(standaloneEqBefore)
+      .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) < -0.5);
+    expect(standaloneEqRamp?.value).toBeCloseTo(-4.5, 1);
+    const vocalVoiceGain = harness.gains.slice(standaloneGainsBefore).at(-1);
+    expect(vocalVoiceGain?.gain.value).toBeGreaterThanOrEqual(0.90);
+
+    // Animal vocal polyphony cap: 3rd concurrent seat crossfades out oldest voice cleanly (45ms fade + 30ms stop guard)
+    await engine.playAnimalVocal('pip', 'smug', 'east');
+    vi.advanceTimersByTime(100);
+    // At least one older animal voice was faded out & stopped to cap simultaneous voices <= 2
+    const stoppedVocals = harness.sources.filter((s) => s.stopArgs.length > 0);
+    expect(stoppedVocals.length).toBeGreaterThanOrEqual(1);
+
+    // Anti-repetition 180-clip shuffled bag: 3 distinct takes per (mascot, mood), zero back-to-back repeat
+    expect(ANIMAL_VOICE_FOLEY_VARIANTS.pip.shock).toHaveLength(3);
+    const fetchedUrls: string[] = [];
+    const origFetch = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        fetchedUrls.push(String(url));
+        return (origFetch as (u: string) => Promise<Response>)(url);
+      }),
+    );
+    const bagEngine = createAudioEngine({ sfxVolume: 0.9, ownMusicMode: true });
+    await bagEngine.unlock();
+    for (let i = 0; i < 3; i += 1) {
+      vi.advanceTimersByTime(220);
+      await bagEngine.playAnimalVocal('pip', 'shock', 'east');
+    }
+    const pipShockFetches = fetchedUrls.filter((u) => u.includes('voice_pip_shock'));
+    expect(new Set(pipShockFetches).size).toBe(3);
+    bagEngine.dispose();
+
+    // Classic War pot-sweep (scales 2..10 cards), Won->Draw pile recycle riffle, & 2-tier player chat send
+    const s7 = harness.sources.length;
+    await engine.playWarPotSweep(8, 'south');
+    await engine.playWarPileRecycle('north');
+    await engine.playPlayerChatSend('bold');
+    await engine.playPlayerChatSend('friendly');
+    expect(harness.sources.length).toBeGreaterThanOrEqual(s7 + 12);
+
+    engine.dispose();
+    vi.useRealTimers();
   });
 });

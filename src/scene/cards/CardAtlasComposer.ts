@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { getDeckDef, getRankShortLabel, resolveDeckId } from '../../core/catalog';
 import type { CanonicalDeckId, Card, DeckDef, DeckId, QualityTier, Rank, Suit } from '../../core/types';
 import { isNavigatorOffline, loadOfflineSafeHtmlImage } from '../../pwa/offlineImages';
+import { withAssetVersion } from '../assetVersion';
 
 export const ATLAS_COLS = 8;
 export const ATLAS_ROWS = 7; // 56 cells: 0..51 = 52 cards, 52 = card back, 53 = wax seal, 54 = leather envelope, 55 = brass compass
@@ -30,11 +31,12 @@ export function getAtlasUvRect(cellIndex: number): [number, number, number, numb
 }
 
 function loadHtmlImage(url: string, offlineFallbackUrl?: string): Promise<HTMLImageElement | null> {
-  return loadOfflineSafeHtmlImage(url).then((img) => {
+  const versionedUrl = withAssetVersion(url);
+  return loadOfflineSafeHtmlImage(versionedUrl).then((img) => {
     if (img || !offlineFallbackUrl || !isNavigatorOffline() || offlineFallbackUrl === url) {
       return img;
     }
-    return loadOfflineSafeHtmlImage(offlineFallbackUrl);
+    return loadOfflineSafeHtmlImage(withAssetVersion(offlineFallbackUrl));
   });
 }
 
@@ -209,6 +211,8 @@ export interface DeckAtlasOptions {
   customBackDataUrl?: string;
   equippedTrimId?: string;
   fourColorSuits?: boolean;
+  /** Keep 4-corner hole-card squeeze mini-indices ONLY for Poker/Blackjack; classic games use crisp 2-corner diagonal indices! */
+  squeezeFourCorner?: boolean;
 }
 
 export class CardAtlasComposer {
@@ -239,6 +243,7 @@ export class CardAtlasComposer {
   private activeJumboForHand = true;
   private activeTrimForHand?: string;
   private activeFourColorForHand = false;
+  private activeSqueezeFourCornerForHand = false;
 
   constructor(maxAnisotropy: number) {
     this.maxAnisotropy = Math.max(1, Math.min(16, maxAnisotropy));
@@ -263,13 +268,14 @@ export class CardAtlasComposer {
     const canonicalId: CanonicalDeckId = resolveDeckId(deckId);
     const deck = getDeckDef(canonicalId);
     const fourColorSuits = Boolean(options.fourColorSuits);
-    // 2-Tier Ultra-Crisp Atlas Architecture (strict <= 40 MB Mobile / <= 68 MB Desktop VRAM budget):
-    // - Table Atlas: 204x286 on desktop 'high' (~16.6 MB), 168x235 on mobile 'balanced' (~11.2 MB) paired with -0.85 LOD bias + 4-tap unsharp mask!
-    // - Foreground Hand Atlas: lazy-allocated un-mipped 4x4 @ 384x540 desktop (~12.7 MB) / 336x470 mobile (~9.6 MB) — zero mip-blur softening!
-    const cellW = options.qualityTier === 'high' ? 204 : 168;
-    const cellH = Math.round(cellW * 1.4);
+    const squeezeFourCorner = Boolean(options.squeezeFourCorner);
+    // Flagship Print-Grade Hi-DPI 2-Tier Atlas Architecture:
+    // - Table Atlas: 352x492/card (2816x3444) on desktop 'high'; 320x448/card on mobile — mipped + max-16x anisotropy!
+    // - Foreground Hand Atlas: lazy-allocated mipped 4x4 @ 384x540 desktop / 336x470 mobile with LinearMipmapLinearFilter + max-16x anisotropy!
+    const cellW = options.qualityTier === 'high' ? 352 : 320;
+    const cellH = options.qualityTier === 'high' ? 492 : 448;
 
-    const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${fourColorSuits ? '4c' : '2c'}|${options.equippedTrimId ?? ''}|${
+    const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${fourColorSuits ? '4c' : '2c'}|${squeezeFourCorner ? '4i' : '2i'}|${options.equippedTrimId ?? ''}|${
       canonicalId === 'custom_photo' ? (options.customBackDataUrl?.slice(0, 48) ?? 'none') : ''
     }`;
     if (this.activeTexture && this.activeKey === cacheKey) {
@@ -298,15 +304,13 @@ export class CardAtlasComposer {
           : `${plateDir}/back.webp`;
 
       if (isV3Deck) {
-        const heroAtlasFallback = './art/decks_v3/vegas_jumbo_1974/atlas_52.webp';
+        const heroAtlasFallback = './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp';
         const heroBackFallback = './art/decks_v3/vegas_jumbo_1974/back.webp';
-        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-        // Load print-grade 3584x4396 (448x628/card) HD atlas when online; fall back cleanly to precached atlas_52.webp offline!
-        const atlasPromise = !isOffline
-          ? loadHtmlImage(`${plateDir}/atlas_52_hd.webp`).then((hd) =>
-              hd && hd.width > 0 ? hd : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback),
-            )
-          : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback);
+        // Always load the deck's own canonical print-grade atlas_52_hd.webp (online AND offline!)
+        // so offline mode NEVER falls back to Vegas faces on a non-Vegas deck's back!
+        const atlasPromise = loadHtmlImage(`${plateDir}/atlas_52_hd.webp`).then((hd) =>
+          hd && hd.width > 0 ? hd : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback),
+        );
         const [loadedAtlas, loadedBack] = await Promise.all([
           atlasPromise,
           loadHtmlImage(backUrl, heroBackFallback),
@@ -316,17 +320,17 @@ export class CardAtlasComposer {
         // Mobile-First 2-Fetch Cellular Optimization: atlas_52_hd.webp already delivers print-grade 448x628/card
         // (exceeding 336x470 DPR-2 mobile & 384x540 desktop foreground hand cells), eliminating 16 redundant per-card fetches!
       } else {
+        const vegasBackFallback = './art/decks_v3/vegas_jumbo_1974/back.webp';
         for (const [rk, rName] of rankNames) {
           for (const suit of SUIT_ORDER) {
             const key = `${suit}-${rk}`;
-            const heroPlateUrl = `./art/decks/hoyle_heritage/${rName}_${suit}.webp`;
             plateJobs.push(
-              loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`, heroPlateUrl).then((img) => [key, img]),
+              loadHtmlImage(`${plateDir}/${rName}_${suit}.webp`, vegasBackFallback).then((img) => [key, img]),
             );
           }
         }
         plateJobs.push(
-          loadHtmlImage(backUrl, './art/decks/hoyle_heritage/back.webp').then((img) => ['back', img]),
+          loadHtmlImage(backUrl, vegasBackFallback).then((img) => ['back', img]),
         );
       }
 
@@ -359,6 +363,7 @@ export class CardAtlasComposer {
               suit,
               rank,
               fourColorSuits,
+              squeezeFourCorner,
             );
           }
         }
@@ -416,7 +421,7 @@ export class CardAtlasComposer {
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = this.maxAnisotropy;
+      tex.anisotropy = Math.min(16, this.maxAnisotropy);
       tex.minFilter = THREE.LinearMipmapLinearFilter;
       tex.magFilter = THREE.LinearFilter;
       tex.generateMipmaps = true;
@@ -430,6 +435,7 @@ export class CardAtlasComposer {
       this.activeJumboForHand = options.jumboIndex;
       this.activeTrimForHand = options.equippedTrimId;
       this.activeFourColorForHand = fourColorSuits;
+      this.activeSqueezeFourCornerForHand = squeezeFourCorner;
       // Refresh foreground hand atlas in-place ONLY if already allocated (lazy-allocated on first dealt hand so Lobby Start Screen saves ~10-13 MB VRAM!)
       if (this.handTexture) {
         this.ensureHandHiDpiCanvasAndBack();
@@ -485,7 +491,9 @@ export class CardAtlasComposer {
     traceRoundedRect(ctx, innerX, innerY, innerW, innerH, innerR);
     ctx.clip();
 
-    const brightCenterStock = mixHexColor(deck.stockHex, '#FFFFFF', 0.26);
+    // Warm ivory rag-paper stock (#F5EFE2 — never stark blown-out #FFFFFF!)
+    const baseStockHex = deck.plateDir?.includes('vegas_jumbo_1974') ? '#F5EFE2' : deck.stockHex;
+    const brightCenterStock = mixHexColor(baseStockHex, '#F5EFE2', 0.32);
     const grad = ctx.createRadialGradient(
       x + w * 0.5,
       y + h * 0.48,
@@ -495,7 +503,7 @@ export class CardAtlasComposer {
       h * 0.72,
     );
     grad.addColorStop(0, brightCenterStock);
-    grad.addColorStop(0.68, deck.stockHex);
+    grad.addColorStop(0.68, baseStockHex);
     grad.addColorStop(1, deck.stockEdgeHex);
     ctx.fillStyle = grad;
     ctx.fillRect(innerX, innerY, innerW, innerH);
@@ -511,7 +519,7 @@ export class CardAtlasComposer {
     }
     ctx.restore();
 
-    // 3. Tactile die-cut ivory specular catchlight right inside the dark walnut keyline
+    // 3. Tactile die-cut warm ivory specular catchlight right inside the dark walnut keyline
     const specLw = Math.max(1.2, w * 0.0065);
     traceRoundedRect(
       ctx,
@@ -521,7 +529,7 @@ export class CardAtlasComposer {
       innerH - specLw,
       Math.max(2, innerR - specLw * 0.5),
     );
-    ctx.strokeStyle = 'rgba(255, 253, 247, 0.90)';
+    ctx.strokeStyle = 'rgba(245, 239, 226, 0.90)';
     ctx.lineWidth = specLw;
     ctx.stroke();
 
@@ -552,9 +560,14 @@ export class CardAtlasComposer {
   }
 
   /**
-   * Overdraws crisp, high-legibility corner indices & solid suit pips on ornate V3 decks
-   * (Vegas squeeze corners, Mucha 1898 bold corners + distinct spades/clubs, Edo Ukiyo-e crimson ink,
-   * Shibuya 1989 solid neon pips) AND applies global 4-Color Suit tournament palettes to ANY deck when enabled!
+   * Post-processes each V3 card cell cleanly in-place:
+   * 1) Classic 2-Corner Diagonal Index Mode (`!squeezeFourCorner`): seamlessly erases baked top-right & bottom-left
+   *    Poker squeeze mini-indices using adjacent local cardstock texture so fanned classic hands have ZERO sliced `K|KA|A8` hash!
+   * 2) 4-Color Tournament Suit recoloring when enabled.
+   * 3) Deck-specific Broadcast polish:
+   *    - `Shibuya 1989`: crisp 3x3 luminance unsharp pass on J/Q/K court portraits
+   *    - `Vegas Strip`: beveled Art-Deco diagonal gold-trimmed court waist sash (replaces flat horizontal waist chop)
+   *    - `Sailor Tattoo Flash` & `Oaxaca`: bold darkened corner index ink for >= 12:1 broadcast contrast!
    */
   private enhanceV3CardLegibilityAndSuits(
     ctx: CanvasRenderingContext2D,
@@ -566,215 +579,501 @@ export class CardAtlasComposer {
     suit: Suit,
     rank: Rank,
     fourColorSuits: boolean,
+    squeezeFourCorner = false,
   ): void {
     const dir = deck.plateDir ?? '';
-    const isVegas = dir.includes('vegas_jumbo_1974');
-    const isMucha = dir.includes('mucha_nouveau_1898');
-    const isEdo = dir.includes('edo_ukiyoe_woodblock');
-    const isShibuya = dir.includes('shibuya_arcade_1989');
-    const isDarkDeck = isShibuya || dir.includes('cyanotype_blueprint_1958');
+    if (!squeezeFourCorner) {
+      this.maskOffDiagonalSqueezeIndices(ctx, x, y, w, h, deck);
+    }
 
-    if (isVegas) {
-      this.enhanceVegasSqueezeCornerIndices(ctx, x, y, w, h, deck, suit, rank, fourColorSuits);
+    if (dir.includes('shibuya_arcade_1989') && rank >= 11 && rank <= 13) {
+      this.sharpenCourtPortraitInPlace(ctx, x, y, w, h, 0.44);
+    }
+
+    if (
+      dir.includes('sailor_tattoo_flash') ||
+      dir.includes('oaxaca_loteria_folk') ||
+      dir.includes('mucha_nouveau_1898') ||
+      dir.includes('risograph_garden_1972') ||
+      dir.includes('house_of_ten_cast') ||
+      dir.includes('edo_ukiyoe_woodblock')
+    ) {
+      this.boostCornerIndexContrastInPlace(
+        ctx,
+        x,
+        y,
+        w,
+        h,
+        suit,
+        dir.includes('mucha_nouveau_1898') || dir.includes('risograph_garden_1972'),
+        dir.includes('sailor_tattoo_flash'),
+      );
     }
 
     const needsFourColorPass = fourColorSuits && (suit === 'diamonds' || suit === 'clubs');
-    if (!isMucha && !isEdo && !isShibuya && !needsFourColorPass) {
+    if (!needsFourColorPass) {
       return;
     }
-
-    const rankLabel = getRankShortLabel(rank);
-    const ink = fourColorSuits
-      ? getSuitInkColor(deck, suit, true)
-      : isMucha
-        ? suit === 'hearts' || suit === 'diamonds'
-          ? '#A41724'
-          : suit === 'clubs'
-            ? '#133A26'
-            : '#14171A'
-        : isEdo
-          ? suit === 'hearts' || suit === 'diamonds'
-            ? '#B5121B'
-            : '#162438'
-          : isShibuya
-            ? getSuitInkColor(deck, suit, true)
-            : getSuitInkColor(deck, suit, false);
-
-    const backingHex = isShibuya
-      ? '#151226'
-      : isMucha
-        ? '#F1ECE0'
-        : isEdo
-          ? '#E5DEC9'
-          : isVegas
-            ? '#F9F5E6'
-            : isDarkDeck
-              ? '#142642'
-              : deck.stockHex;
-
-    // 1. High-Contrast Bold Corner Indices (Top-Left & Inverted Bottom-Right)
-    if (isMucha || isEdo || isShibuya || needsFourColorPass) {
-      const drawBoldCorner = () => {
-        const cx = isMucha ? w * 0.108 : isEdo ? w * 0.104 : isShibuya ? w * 0.110 : w * 0.118;
-        const topY = h * 0.036;
-        const fontPx = Math.max(12, Math.round(h * (isVegas ? 0.145 : 0.118)));
-        const pipSize = h * (isVegas ? 0.095 : 0.082);
-        const padW = w * (isMucha ? 0.202 : isVegas ? 0.188 : 0.160);
-        const padH = fontPx * (isMucha ? 1.04 : 0.96) + pipSize * (isMucha ? 1.24 : 1.15);
-
-        ctx.save();
-        ctx.fillStyle = backingHex;
-        traceRoundedRect(ctx, cx - padW * 0.5, topY - h * 0.008, padW, padH, padW * 0.28);
-        ctx.fill();
-        ctx.restore();
-
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'alphabetic';
-        ctx.font = isMucha
-          ? `900 ${fontPx}px Georgia, "Times New Roman", serif`
-          : `900 ${fontPx}px "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
-        ctx.lineJoin = 'round';
-        ctx.strokeStyle = isDarkDeck ? 'rgba(10, 8, 22, 0.90)' : 'rgba(255, 253, 247, 0.92)';
-        ctx.lineWidth = Math.max(1.8, w * 0.011);
-        ctx.fillStyle = ink;
-
-        const baseY = topY + fontPx * 0.84;
-        if (rankLabel === '10' || rankLabel === 'Q') {
-          ctx.save();
-          ctx.translate(cx, baseY);
-          ctx.scale(rankLabel === '10' ? 0.74 : 0.90, 1.0);
-          ctx.strokeText(rankLabel, 0, 0);
-          ctx.fillText(rankLabel, 0, 0);
-          ctx.restore();
-        } else {
-          ctx.strokeText(rankLabel, cx, baseY);
-          ctx.fillText(rankLabel, cx, baseY);
-        }
-
-        const pipCy = topY + fontPx * 0.96 + pipSize * 0.46;
-        const pipHalo = isShibuya ? 'rgba(255, 255, 255, 0.42)' : isDarkDeck ? 'rgba(10, 8, 22, 0.85)' : 'rgba(255, 253, 247, 0.86)';
-        drawSuitVectorPath(ctx, suit, cx, pipCy, pipSize, ink, pipHalo);
-      };
-
-      ctx.save();
-      ctx.translate(x, y);
-      drawBoldCorner();
-      ctx.restore();
-
-      ctx.save();
-      ctx.translate(x + w, y + h);
-      ctx.rotate(Math.PI);
-      drawBoldCorner();
-      ctx.restore();
+    if (dir.includes('shibuya_arcade_1989')) {
+      // Shibuya 1989 Synth-Arcade is natively 4-Color Electric Neon (Cyan ♠, Magenta ♥, Tangerine ♦, Neon Mint ♣)!
+      return;
     }
-
-    // 2. Solid High-Contrast Center Pips (Shibuya solid neon pips, Edo rich crimson red pips, or Global 4-Color Diamonds/Clubs)
-    const shouldRefreshCenterPips =
-      (rank >= 2 && rank <= 10 && (isShibuya || (isEdo && (suit === 'hearts' || suit === 'diamonds')) || needsFourColorPass)) ||
-      (rank === 14 && (isShibuya || (isEdo && (suit === 'hearts' || suit === 'diamonds')) || (needsFourColorPass && (suit === 'diamonds' || suit === 'clubs'))));
-
-    if (shouldRefreshCenterPips) {
-      const frameX = x + w * 0.22;
-      const frameY = y + h * 0.15;
-      const frameW = w * 0.56;
-      const frameH = h * 0.70;
-      const pipHalo = isShibuya
-        ? 'rgba(255, 255, 255, 0.48)'
-        : isDarkDeck
-          ? 'rgba(8, 12, 24, 0.75)'
-          : 'rgba(255, 253, 247, 0.72)';
-
-      if (rank === 14) {
-        if (needsFourColorPass || isShibuya || isEdo) {
-          ctx.save();
-          ctx.fillStyle = backingHex;
-          ctx.beginPath();
-          ctx.ellipse(x + w * 0.5, y + h * 0.5, w * 0.21, h * 0.16, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          drawSuitVectorPath(ctx, suit, x + w * 0.5, y + h * 0.5, w * 0.34, ink, pipHalo);
-        }
-      } else {
-        const layout = PIP_LAYOUTS[rank] ?? [];
-        const pipSize = w * (isShibuya ? 0.162 : 0.154);
-        // Clean interior pip field mask when re-coloring 4-color / Edo / Shibuya so old faded/hollow ink never ghosts behind!
-        ctx.save();
-        ctx.fillStyle = backingHex;
-        traceRoundedRect(ctx, frameX + w * 0.015, frameY + h * 0.015, frameW - w * 0.03, frameH - h * 0.03, w * 0.06);
-        ctx.fill();
-        ctx.restore();
-
-        for (const [px, py, inverted] of layout) {
-          const cx = x + w * 0.5 + px * (frameW * 0.50);
-          const cy = y + h * 0.5 + py * (frameH * 0.43);
-          ctx.save();
-          if (inverted) {
-            ctx.translate(cx, cy);
-            ctx.rotate(Math.PI);
-            drawSuitVectorPath(ctx, suit, 0, 0, pipSize, ink, pipHalo);
-          } else {
-            drawSuitVectorPath(ctx, suit, cx, cy, pipSize, ink, pipHalo);
-          }
-          ctx.restore();
-        }
-      }
-    }
+    this.recolorDeckFourColorInPlace(ctx, x, y, w, h, deck, suit, rank);
   }
 
   /**
-   * Overdraws crisp, slightly enlarged (+45%) vector corner squeeze mini-indices on Vegas Strip Jumbo '74
-   * (top-right & inverted bottom-left) so rotated tabletop discards (e.g. 3♠) read effortlessly!
+   * Seamlessly erases baked top-right and bottom-left Poker squeeze mini-indices in Classic Games via
+   * zero-stretch per-corner local cardstock median synthesis (matching each card's exact paper stock & subtle grain
+   * without stretching a 14px border strip 6.5x across the corner!).
    */
-  private enhanceVegasSqueezeCornerIndices(
+  private maskOffDiagonalSqueezeIndices(
     ctx: CanvasRenderingContext2D,
     x: number,
     y: number,
     w: number,
     h: number,
     deck: DeckDef,
-    suit: Suit,
-    rank: Rank,
-    fourColorSuits = false,
   ): void {
-    const ink = getSuitInkColor(deck, suit, fourColorSuits);
-    const rankLabel = getRankShortLabel(rank);
-    const drawMiniCorner = () => {
-      const cx = w * 0.896;
-      const topY = h * 0.042;
-      const fontPx = Math.max(10, Math.round(h * 0.075));
-      const pipSize = h * 0.053;
+    const dir = deck.plateDir ?? '';
+    let rx0 = 0.805;
+    let rx1 = 0.946;
+    let ry0 = 0.044;
+    let ry1 = 0.228;
+    if (dir.includes('vegas_jumbo_1974')) {
+      rx0 = 0.790;
+      rx1 = 0.964;
+      ry0 = 0.028;
+      ry1 = 0.246;
+    } else if (dir.includes('shibuya_arcade_1989')) {
+      rx0 = 0.822;
+      rx1 = 0.936;
+      ry0 = 0.052;
+      ry1 = 0.218;
+    } else if (dir.includes('cyanotype_blueprint_1958')) {
+      rx0 = 0.815;
+      rx1 = 0.940;
+      ry0 = 0.052;
+      ry1 = 0.214;
+    } else if (dir.includes('pulp_comic_1962')) {
+      rx0 = 0.840;
+      rx1 = 0.950;
+      ry0 = 0.040;
+      ry1 = 0.204;
+    } else if (dir.includes('oaxaca_loteria_folk')) {
+      rx0 = 0.828;
+      rx1 = 0.948;
+      ry0 = 0.040;
+      ry1 = 0.200;
+    } else if (dir.includes('sailor_tattoo_flash')) {
+      rx0 = 0.840;
+      rx1 = 0.944;
+      ry0 = 0.050;
+      ry1 = 0.196;
+    }
 
-      // Cleanly cover the smaller baked squeeze glyph with matched warm cream Vegas cardstock (#F9F5E6)
-      ctx.fillStyle = '#F9F5E6';
-      ctx.fillRect(w * 0.818, h * 0.028, w * 0.152, h * 0.162);
-
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'alphabetic';
-      ctx.font = `900 ${fontPx}px "Segoe UI", "Helvetica Neue", Arial, sans-serif`;
-      ctx.fillStyle = ink;
-      const baseY = topY + fontPx * 0.82;
-      if (rankLabel === '10') {
-        ctx.save();
-        ctx.translate(cx, baseY);
-        ctx.scale(0.76, 1.0);
-        ctx.fillText(rankLabel, 0, 0);
-        ctx.restore();
-      } else {
-        ctx.fillText(rankLabel, cx, baseY);
+    const eraseCornerBox = (bx: number, by: number, bw: number, bh: number): void => {
+      if (bw < 2 || bh < 2) return;
+      let img: ImageData;
+      try {
+        img = ctx.getImageData(bx, by, bw, bh);
+      } catch {
+        ctx.fillStyle = deck.stockHex || '#F5EFE2';
+        ctx.fillRect(bx, by, bw, bh);
+        return;
       }
-      drawSuitVectorPath(ctx, suit, cx, topY + fontPx * 0.96 + pipSize * 0.44, pipSize, ink);
+      const d = img.data;
+      const rs: number[] = [];
+      const gs: number[] = [];
+      const bs: number[] = [];
+      // Sample perimeter pixels of the corner box to obtain exact local cardstock RGB (unaffected by central glyph ink!)
+      for (let py = 0; py < bh; py += 1) {
+        for (let px = 0; px < bw; px += 1) {
+          const isEdge = py <= 1 || py >= bh - 2 || px <= 1 || px >= bw - 2;
+          if (!isEdge) continue;
+          const o = (py * bw + px) * 4;
+          if (d[o + 3] < 200) continue;
+          rs.push(d[o]);
+          gs.push(d[o + 1]);
+          bs.push(d[o + 2]);
+        }
+      }
+      if (rs.length === 0) return;
+      rs.sort((a, b) => a - b);
+      gs.sort((a, b) => a - b);
+      bs.sort((a, b) => a - b);
+      const mid = rs.length >> 1;
+      const medR = rs[mid];
+      const medG = gs[mid];
+      const medB = bs[mid];
+      // Replace mini-index ink pixels inside the corner box with local paper median + subtle natural fiber micro-grain
+      for (let py = 0; py < bh; py += 1) {
+        const edgeDistY = Math.min(py, bh - 1 - py);
+        for (let px = 0; px < bw; px += 1) {
+          const edgeDistX = Math.min(px, bw - 1 - px);
+          const feather = Math.min(1, Math.min(edgeDistX, edgeDistY) / 2.0);
+          const o = (py * bw + px) * 4;
+          if (d[o + 3] < 200) continue;
+          const dr = Math.abs(d[o] - medR);
+          const dg = Math.abs(d[o + 1] - medG);
+          const db = Math.abs(d[o + 2] - medB);
+          const dev = dr + dg + db;
+          if (dev > 18) {
+            const grain = ((((px * 73856093) ^ (py * 19349663)) & 7) - 3) * 0.65;
+            const tr = Math.max(0, Math.min(255, Math.round(medR + grain)));
+            const tg = Math.max(0, Math.min(255, Math.round(medG + grain)));
+            const tb = Math.max(0, Math.min(255, Math.round(medB + grain)));
+            d[o] = Math.round(d[o] * (1 - feather) + tr * feather);
+            d[o + 1] = Math.round(d[o + 1] * (1 - feather) + tg * feather);
+            d[o + 2] = Math.round(d[o + 2] * (1 - feather) + tb * feather);
+          }
+        }
+      }
+      ctx.putImageData(img, bx, by);
     };
 
-    ctx.save();
-    ctx.translate(x, y);
-    drawMiniCorner();
-    ctx.restore();
+    const trX = Math.floor(x + w * rx0);
+    const trY = Math.floor(y + h * ry0);
+    const trW = Math.max(2, Math.ceil(w * (rx1 - rx0)));
+    const trH = Math.max(2, Math.ceil(h * (ry1 - ry0)));
+    eraseCornerBox(trX, trY, trW, trH);
 
-    ctx.save();
-    ctx.translate(x + w, y + h);
-    ctx.rotate(Math.PI);
-    drawMiniCorner();
-    ctx.restore();
+    // Bottom-left 180-deg symmetric mini-index corner
+    const lx0 = 1.0 - rx1;
+    const lx1 = 1.0 - rx0;
+    const ly0 = 1.0 - ry1;
+    const ly1 = 1.0 - ry0;
+    const blX = Math.floor(x + w * lx0);
+    const blY = Math.floor(y + h * ly0);
+    const blW = Math.max(2, Math.ceil(w * (lx1 - lx0)));
+    const blH = Math.max(2, Math.ceil(h * (ly1 - ly0)));
+    eraseCornerBox(blX, blY, blW, blH);
+  }
+
+  /**
+   * Luminance-preserving 3x3 unsharp mask inside a court card's inner portrait frame (crispens Shibuya 1989 J♦/J♥ cel ink!).
+   */
+  private sharpenCourtPortraitInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    amount = 0.42,
+  ): void {
+    const ix = Math.floor(x + w * 0.23);
+    const iy = Math.floor(y + h * 0.14);
+    const iw = Math.max(4, Math.round(w * 0.54));
+    const ih = Math.max(4, Math.round(h * 0.72));
+    let img: ImageData;
+    try {
+      img = ctx.getImageData(ix, iy, iw, ih);
+    } catch {
+      return;
+    }
+    const src = new Uint8ClampedArray(img.data);
+    const dst = img.data;
+    for (let py = 1; py < ih - 1; py += 1) {
+      for (let px = 1; px < iw - 1; px += 1) {
+        const o = (py * iw + px) * 4;
+        for (let c = 0; c < 3; c += 1) {
+          const center = src[o + c];
+          const blur =
+            (src[o - 4 + c] +
+              src[o + 4 + c] +
+              src[o - iw * 4 + c] +
+              src[o + iw * 4 + c]) *
+            0.25;
+          const v = center + (center - blur) * amount;
+          dst[o + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
+        }
+      }
+    }
+    ctx.putImageData(img, ix, iy);
+  }
+
+  /**
+   * Darkens and crisp-boldens thin rank numerals inside Sailor Tattoo Flash, Mucha, Edo & Oaxaca corner index blocks (>= 12:1 contrast!)
+   * while strictly protecting warm golden-ochre tattoo ribbons so Sailor Tattoo Flash retains bright gold ribbons behind razor-black/crimson numerals!
+   */
+  private boostCornerIndexContrastInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    suit: Suit,
+    isMuchaPaleInk = false,
+    isSailorGoldRibbon = false,
+  ): void {
+    const boxes: Array<[number, number, number, number]> = [
+      [Math.floor(x + w * 0.032), Math.floor(y + h * 0.032), Math.ceil(w * 0.195), Math.ceil(h * 0.25)],
+      [Math.floor(x + w * 0.773), Math.floor(y + h * 0.718), Math.ceil(w * 0.195), Math.ceil(h * 0.25)],
+    ];
+    const isRed = suit === 'hearts' || suit === 'diamonds';
+    const inkLumaCutoff = isSailorGoldRibbon ? 96 : isMuchaPaleInk ? 196 : 148;
+    for (const [bx, by, bw, bh] of boxes) {
+      let img: ImageData;
+      try {
+        img = ctx.getImageData(bx, by, bw, bh);
+      } catch {
+        continue;
+      }
+      const src = new Uint8ClampedArray(img.data);
+      const dst = img.data;
+      let changed = false;
+      for (let py = 1; py < bh - 1; py += 1) {
+        for (let px = 1; px < bw - 1; px += 1) {
+          const o = (py * bw + px) * 4;
+          const r = src[o];
+          const g = src[o + 1];
+          const b = src[o + 2];
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+          const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+          const chroma = maxC - minC;
+
+          // Sailor Tattoo Flash protection: keep warm golden-ochre corner ribbons BRIGHT & luminous (NEVER crush gold into dark brown!)
+          const isWarmGoldRibbon =
+            isSailorGoldRibbon && r > 120 && g > 84 && b < 110 && r - b > 42 && r - g < 85;
+          if (isWarmGoldRibbon) {
+            dst[o] = Math.min(255, Math.round(r * 1.12 + 8));
+            dst[o + 1] = Math.min(255, Math.round(g * 1.10 + 6));
+            dst[o + 2] = Math.min(255, Math.round(b * 1.04 + 4));
+            changed = true;
+            continue;
+          }
+
+          // 1px dark-ink boldening strictly on thin rank stroke edges over bright gold/cream index panels
+          let minLuma = luma;
+          let minOff = o;
+          const neigh = [o - 4, o + 4, o - bw * 4, o + bw * 4];
+          for (const no of neigh) {
+            const nr = src[no];
+            const ng = src[no + 1];
+            const nb = src[no + 2];
+            if (isSailorGoldRibbon && nr > 120 && ng > 84 && nb < 110 && nr - nb > 42 && nr - ng < 85) {
+              continue;
+            }
+            const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+            if (nl < minLuma) {
+              minLuma = nl;
+              minOff = no;
+            }
+          }
+          const isSailorCrimson = isSailorGoldRibbon && isRed && r - g > 48 && luma < 142;
+          const isInkStroke =
+            isSailorCrimson ||
+            (luma < inkLumaCutoff && (!isMuchaPaleInk || luma < 178 || chroma > 18));
+          if (isInkStroke) {
+            // Deepen existing ink strokes aggressively for crisp >= 12:1 broadcast readability
+            if (isRed && r - g > 16) {
+              dst[o] = Math.max(0, Math.round(r * (isMuchaPaleInk ? 0.74 : 0.78)));
+              dst[o + 1] = Math.max(0, Math.round(g * (isMuchaPaleInk ? 0.24 : 0.30)));
+              dst[o + 2] = Math.max(0, Math.round(b * (isMuchaPaleInk ? 0.26 : 0.30)));
+            } else {
+              const darkMul = isMuchaPaleInk ? 0.28 : 0.36;
+              dst[o] = Math.max(0, Math.round(r * darkMul));
+              dst[o + 1] = Math.max(0, Math.round(g * darkMul));
+              dst[o + 2] = Math.max(0, Math.round(b * (darkMul - 0.02)));
+            }
+            changed = true;
+          } else if (
+            !isSailorGoldRibbon &&
+            minLuma < (isMuchaPaleInk ? 158 : 108) &&
+            luma > (isMuchaPaleInk ? 185 : 165)
+          ) {
+            // Subtle optical ink thickening along thin numeral borders
+            const blend = isMuchaPaleInk ? 0.66 : 0.55;
+            dst[o] = Math.round(r * (1 - blend) + src[minOff] * blend * (isMuchaPaleInk ? 0.50 : 1.0));
+            dst[o + 1] = Math.round(g * (1 - blend) + src[minOff + 1] * blend * (isMuchaPaleInk ? 0.50 : 1.0));
+            dst[o + 2] = Math.round(b * (1 - blend) + src[minOff + 2] * blend * (isMuchaPaleInk ? 0.50 : 1.0));
+            changed = true;
+          }
+        }
+      }
+      if (changed) {
+        ctx.putImageData(img, bx, by);
+      }
+    }
+  }
+
+  /**
+   * Backwards-compatible public entrypoint for Vegas Strip Jumbo '74 4-Color in-place recoloring
+   * (delegates to universal recolorDeckFourColorInPlace so all 10 decks share one verified print path!).
+   */
+  public recolorVegasFourColorInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    suit: 'diamonds' | 'clubs',
+    rank: Rank,
+  ): void {
+    this.recolorDeckFourColorInPlace(ctx, x, y, w, h, { plateDir: 'vegas_jumbo_1974', stockHex: '#F5EFE2' }, suit, rank);
+  }
+
+  /**
+   * Universal in-place 4-Color pixel hue-shift across ALL 10 V3 decks (light-stock & dark Prussian Blueprint):
+   * preserves 100% of baked deck-native typography, anti-aliasing, cardstock print grain, decorative corner
+   * medallions/ribbons, outer border keylines, and J/Q/K central court illustrations!
+   */
+  public recolorDeckFourColorInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    deck: Pick<DeckDef, 'plateDir' | 'stockHex'>,
+    suit: 'diamonds' | 'clubs',
+    rank: Rank,
+  ): void {
+    const ix = Math.max(0, Math.floor(x));
+    const iy = Math.max(0, Math.floor(y));
+    const iw = Math.max(1, Math.round(w));
+    const ih = Math.max(1, Math.round(h));
+    let img: ImageData;
+    try {
+      img = ctx.getImageData(ix, iy, iw, ih);
+    } catch {
+      return;
+    }
+    const d = img.data;
+    const dir = deck.plateDir ?? '';
+    const isVegas = dir.includes('vegas_jumbo_1974');
+    const isBlueprint = dir.includes('cyanotype_blueprint_1958');
+    const isEdo = dir.includes('edo_ukiyoe');
+    const isFramedDeck =
+      dir.includes('pulp_comic') ||
+      dir.includes('sailor_tattoo') ||
+      dir.includes('oaxaca_loteria') ||
+      isEdo ||
+      dir.includes('mucha_nouveau') ||
+      dir.includes('house_of_ten');
+    const isCourt = rank >= 11 && rank <= 13;
+    const isDiamonds = suit === 'diamonds';
+
+    // Parse deck cardstock paper RGB cleanly for anti-aliased light-stock edge blending
+    const hex = (deck.stockHex || '#F5EFE2').replace('#', '');
+    const paperR = hex.length === 6 ? parseInt(hex.slice(0, 2), 16) || 245 : 245;
+    const paperG = hex.length === 6 ? parseInt(hex.slice(2, 4), 16) || 239 : 239;
+    const paperB = hex.length === 6 ? parseInt(hex.slice(4, 6), 16) || 226 : 226;
+
+    // Tournament 4-Color ink targets:
+    //   Light stocks: Royal Blue (#1D5CC6) for ♦, Forest Emerald (#147A42) for ♣
+    //   Dark Blueprint: Luminous Blueprint Gold (#FFE066) for ♦, Blueprint Mint Emerald (#6AF5A8) for ♣
+    const tgtR = isBlueprint ? (isDiamonds ? 255 : 106) : isDiamonds ? 29 : 20;
+    const tgtG = isBlueprint ? (isDiamonds ? 224 : 245) : isDiamonds ? 92 : 122;
+    const tgtB = isBlueprint ? (isDiamonds ? 102 : 168) : isDiamonds ? 198 : 66;
+
+    // Protect outer card perimeter frame/keyline & J/Q/K central court illustration box
+    const marginX = Math.max(2, Math.floor(iw * (isVegas ? 0.032 : isBlueprint ? 0.044 : isFramedDeck ? 0.056 : 0.036)));
+    const marginY = Math.max(2, Math.floor(ih * (isVegas ? 0.028 : isBlueprint ? 0.040 : isFramedDeck ? 0.046 : 0.032)));
+    const courtMinX = Math.floor(iw * (isVegas ? 0.235 : 0.222));
+    const courtMaxX = Math.ceil(iw * (isVegas ? 0.765 : 0.778));
+    const courtMinY = Math.floor(ih * (isVegas ? 0.145 : 0.132));
+    const courtMaxY = Math.ceil(ih * (isVegas ? 0.855 : 0.868));
+
+    let modified = false;
+    for (let py = marginY; py < ih - marginY; py += 1) {
+      const inCourtY = isCourt && py >= courtMinY && py <= courtMaxY;
+      // On Blueprint, keep top/bottom drafting dimension labels (y < 7% or y > 93%) clean chalk-cyan
+      const inBlueprintHeader = isBlueprint && (py < ih * 0.072 || py > ih * 0.928);
+      const rowOff = py * iw * 4;
+      for (let px = marginX; px < iw - marginX; px += 1) {
+        if (inCourtY && px >= courtMinX && px <= courtMaxX) continue;
+        if (inBlueprintHeader && px > iw * 0.22 && px < iw * 0.78) continue;
+        // BUG-020: On Edo Ukiyo-e, protect the thin navy woodblock corner index-box frame lines on ALL 4 suits
+        // so Clubs (♣) never tint the box frame emerald while Diamonds (♦) leave it navy!
+        if (isEdo) {
+          const uN = px / iw;
+          const vN = py / ih;
+          const onTopLeftBoxBorder =
+            (uN >= 0.174 && uN <= 0.200 && vN <= 0.266) ||
+            (vN >= 0.240 && vN <= 0.266 && uN <= 0.200);
+          const onBotRightBoxBorder =
+            (uN >= 0.800 && uN <= 0.826 && vN >= 0.734) ||
+            (vN >= 0.734 && vN <= 0.760 && uN >= 0.800);
+          if (onTopLeftBoxBorder || onBotRightBoxBorder) continue;
+        }
+        const o = rowOff + px * 4;
+        if (d[o + 3] < 24) continue;
+        const r = d[o];
+        const g = d[o + 1];
+        const b = d[o + 2];
+
+        if (isBlueprint) {
+          if (isDiamonds) {
+            // Coral-red revision ink (#FF9E8C / #FF806E) on Prussian blue (#0E3A69) -> Blueprint Gold (#FFE066)
+            const rbDiff = r - b;
+            if (rbDiff > 16 && r > 110) {
+              const t = Math.min(1, Math.max(0, (rbDiff - 12) / 110));
+              d[o] = Math.round(r + t * (tgtR - r));
+              d[o + 1] = Math.round(g + t * (tgtG - g));
+              d[o + 2] = Math.round(b + t * (tgtB - b));
+              modified = true;
+            }
+          } else {
+            // Chalk-white drafting ink (#F4FAFF) on Prussian blue -> Blueprint Emerald (#6AF5A8)
+            const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+            if (luma > 132 && b - r < 54) {
+              const t = Math.min(1, Math.max(0, (luma - 124) / 118));
+              d[o] = Math.round(r + t * (tgtR - r));
+              d[o + 1] = Math.round(g + t * (tgtG - g));
+              d[o + 2] = Math.round(b + t * (tgtB - b));
+              modified = true;
+            }
+          }
+        } else if (isDiamonds) {
+          // Red / crimson / vermilion / coral / rose ink across ALL 8 light stocks!
+          // (g - b < 50 strictly protects yellow comic boxes, gold sailor ribbons & Oaxaca marigold accents!)
+          const rgDiff = r - g;
+          const rbDiff = r - b;
+          const gbDiff = g - b;
+          if (rgDiff > 14 && rbDiff > 8 && g < 232 && gbDiff < 50) {
+            const t = Math.min(1, Math.max(0, (rgDiff - 8) / 158));
+            if (isVegas) {
+              d[o] = Math.round(paperR + t * (tgtR - paperR));
+              d[o + 1] = Math.round(paperG + t * (tgtG - paperG));
+              d[o + 2] = Math.round(paperB + t * (tgtB - paperB));
+            } else {
+              // Hue-preserving luminance blend keeps colored corner ribbons (Pulp yellow / Mucha blush) intact!
+              const bgEstR = Math.min(255, paperR);
+              const bgEstG = Math.min(255, paperG);
+              const bgEstB = Math.min(255, paperB);
+              const wInk = Math.min(1, t * 1.12);
+              const baseR = r * (1 - wInk) + bgEstR * wInk;
+              const baseG = g * (1 - wInk) + bgEstG * wInk;
+              const baseB = b * (1 - wInk) + bgEstB * wInk;
+              d[o] = Math.round(baseR + wInk * (tgtR - baseR));
+              d[o + 1] = Math.round(baseG + wInk * (tgtG - baseG));
+              d[o + 2] = Math.round(baseB + wInk * (tgtB - baseB));
+            }
+            modified = true;
+          }
+        } else {
+          // Dark charcoal / espresso / indigo / forest-teal Clubs ink -> Tournament Forest Emerald (#147A42)
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          const maxC = r > g ? (r > b ? r : b) : g > b ? g : b;
+          const minC = r < g ? (r < b ? r : b) : g < b ? g : b;
+          const chroma = maxC - minC;
+          // Exclude warm gold/amber/red accents (r - b > 26) & bright paper; include indigo/teal dark suit inks!
+          const isDarkCoolOrNeutralInk =
+            (isVegas && luma < 214 && chroma < 38) ||
+            (!isVegas && luma < 178 && r - b < 28 && r - g < 26);
+          if (isDarkCoolOrNeutralInk) {
+            const t = Math.min(1, Math.max(0, ((isVegas ? 236 : 196) - luma) / (isVegas ? 215 : 172)));
+            d[o] = Math.round(paperR + t * (tgtR - paperR));
+            d[o + 1] = Math.round(paperG + t * (tgtG - paperG));
+            d[o + 2] = Math.round(paperB + t * (tgtB - paperB));
+            modified = true;
+          }
+        }
+      }
+    }
+    if (modified) {
+      ctx.putImageData(img, ix, iy);
+    }
   }
 
   private drawCardFaceCell(
@@ -891,7 +1190,7 @@ export class CardAtlasComposer {
         y + h * 0.5,
         w * 0.35,
         ink,
-        'rgba(255, 253, 247, 0.85)',
+        'rgba(245, 239, 226, 0.85)',
       );
     } else {
       // Uncluttered high-legibility 2..10 vector pip field
@@ -916,9 +1215,9 @@ export class CardAtlasComposer {
       }
     }
 
-    // Protected High-Luminance Top-Left & Inverted Bottom-Right Jumbo Corner Indices!
-    const indexBackingWash = mixHexColor(deck.stockHex, '#FFFFFF', 0.36);
-    const haloCss = 'rgba(255, 253, 247, 0.94)';
+    // Protected High-Luminance Top-Left & Inverted Bottom-Right Jumbo Corner Indices (warm ivory #F5EFE2 — never stark #FFFFFF!)
+    const indexBackingWash = mixHexColor(deck.stockHex, '#F5EFE2', 0.42);
+    const haloCss = 'rgba(245, 239, 226, 0.94)';
     const drawCornerIndex = () => {
       const gutterCx = w * 0.130;
       const topY = h * 0.044;
@@ -1052,12 +1351,12 @@ export class CardAtlasComposer {
       this.handCanvas.height = targetH;
       this.handTexture = new THREE.CanvasTexture(this.handCanvas);
       this.handTexture.colorSpace = THREE.SRGBColorSpace;
-      // Un-mipped LinearFilter eliminates mip-level softening on foreground hand cards AND cuts 25% GPU VRAM!
-      this.handTexture.generateMipmaps = false;
-      this.handTexture.minFilter = THREE.LinearFilter;
+      // Full trilinear mipmaps + max-16x anisotropy eliminate bilinear minification mush on mobile 60-90px hand cards!
+      this.handTexture.generateMipmaps = true;
+      this.handTexture.minFilter = THREE.LinearMipmapLinearFilter;
       this.handTexture.magFilter = THREE.LinearFilter;
-      this.handTexture.anisotropy = 1;
-      this.activeVramBytes = this.tableAtlasBytes + targetW * targetH * 4;
+      this.handTexture.anisotropy = Math.min(16, this.maxAnisotropy);
+      this.activeVramBytes = this.tableAtlasBytes + Math.round(targetW * targetH * 4 * 1.333);
     }
     this.handSlotKeys = new Array(16).fill('');
     if (this.activeDeckForHand && this.handCanvas && this.handTexture) {
@@ -1191,6 +1490,7 @@ export class CardAtlasComposer {
             c.suit,
             c.rank,
             this.activeFourColorForHand,
+            this.activeSqueezeFourCornerForHand,
           );
         } else if (isV3Deck && this.activeV3AtlasForHand && this.activeV3AtlasForHand.width > 0) {
           // Direct high-res crop from V3 8x7 atlas_52.webp!
@@ -1221,6 +1521,7 @@ export class CardAtlasComposer {
             c.suit,
             c.rank,
             this.activeFourColorForHand,
+            this.activeSqueezeFourCornerForHand,
           );
         } else {
           this.drawCardFaceCell(

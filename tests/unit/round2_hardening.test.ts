@@ -449,7 +449,7 @@ describe('Round 2 Hardening — Grammar, EV, Zero-Peeking, Tiebreaks, Governor &
     audio.dispose();
   });
 
-  it('8. Round 2 Studio Assets & Catalog Metadata: Glimmer (pip) is Eurasian Magpie, Pullman is leather_inlay, clean forearms & aquarium vista exist', () => {
+  it('8. Round 2 Studio Assets & Catalog Metadata: Glimmer (pip) is Eurasian Magpie, Pullman is leather_inlay, V3 non-stitched grip-caps & aquarium vista exist', () => {
     expect(getMascotDef('pip').species).toBe('Eurasian Magpie');
     expect(getWorldDef('pullman_express').audioSurfaceTag).toBe('leather_inlay');
     expect(getWorldDef('conservatory_hearth').rimHex).toBe('#302621');
@@ -457,9 +457,19 @@ describe('Round 2 Hardening — Grammar, EV, Zero-Peeking, Tiebreaks, Governor &
     const cleanBackdrop = path.join(ROOT, 'public/art/backdrops_clean/aquarium_gallery.webp');
     expect(fs.existsSync(cleanBackdrop)).toBe(true);
 
-    for (const m of ['mochi', 'pip', 'aldous', 'bramwell', 'rocco', 'clover'] as const) {
-      const fp = path.join(ROOT, `public/art/mascots/forearms_clean/${m}_forearms.webp`);
-      expect(fs.existsSync(fp), `Missing clean forearm overlay for ${m}`).toBe(true);
+    // Live V3 non-stitched 3-Layer Paw Sandwich character plates & grip caps
+    for (const rel of [
+      'public/art/characters/sly_cat/north_grip_cap.webp',
+      'public/art/characters/sly_cat/north_base.webp',
+      'public/art/characters/sloppy_pig/north_grip_cap.webp',
+      'public/art/characters/sloppy_pig/north_base.webp',
+      'public/art/characters/elephant/north_grip_cap.webp',
+      'public/art/characters/elephant/north_base.webp',
+      'public/art/characters/golden_retriever/north_grip_cap.webp',
+      'public/art/characters/golden_retriever/north_base.webp',
+    ]) {
+      const fp = path.join(ROOT, rel);
+      expect(fs.existsSync(fp), `Missing V3 character plate/grip-cap ${rel}`).toBe(true);
     }
 
     for (const sfx of [

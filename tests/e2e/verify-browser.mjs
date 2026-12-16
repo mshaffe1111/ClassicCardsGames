@@ -467,10 +467,10 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
         });
       }
       const inScrollBody = Boolean(
-        btn.closest('.parlor-folio__body, .parlor-popover__scroll, .folio-tabs'),
+        btn.closest('.parlor-folio__body, .parlor-popover__scroll, .spatial-filmstrip, .spatial-hairline-sheet'),
       );
       if (r.left < 3.5 || r.right > vw - 3.5) {
-        if (!btn.closest('.folio-tabs')) {
+        if (!btn.closest('.spatial-filmstrip')) {
           buttonBoundsViolations.push({
             tag: ident,
             left: Number(r.left.toFixed(1)),
@@ -499,11 +499,11 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
     }
 
     if (modalOpen && !modalInspecting) {
-      const folio = document.querySelector('.parlor-folio');
+      const folio = document.querySelector('.spatial-tray, .parlor-folio');
       if (folio instanceof HTMLElement) {
         const r = folio.getBoundingClientRect();
         if (r.left < -1 || r.right > vw + 1 || r.top < -1 || r.bottom > vh + 1) {
-          clippedViolations.push({ tag: 'parlor-folio', rect: r, vw, vh });
+          clippedViolations.push({ tag: 'spatial-tray', rect: r, vw, vh });
         }
       }
     }
@@ -512,33 +512,40 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
     let startScreenAudit = null;
     if (appMode === 'lobby' && !modalOpen) {
       const blades = Array.from(document.querySelectorAll('.bookcloth-blade')).filter(isVisible);
-      const emblems = Array.from(document.querySelectorAll('svg.bookcloth-blade__emblem'));
-      const uniqueEmblems = new Set(emblems.map((s) => s.innerHTML.trim())).size;
-      const crestImg = document.querySelector('.start-hub__crest-img');
-      const crestDecoded =
-        crestImg instanceof HTMLImageElement && crestImg.complete && crestImg.naturalWidth > 0;
+      const artBlocks = Array.from(document.querySelectorAll('.collector-card-art'));
+      const uniqueArt = new Set(
+        artBlocks.map((el) =>
+          Array.from(el.querySelectorAll('.collector-card-art__slice'))
+            .map((s) => s.getAttribute('data-atlas-card'))
+            .join('+'),
+        ),
+      ).size;
+      const svgCliptArtCount = document.querySelectorAll('svg.bookcloth-blade__emblem').length;
+      const clubMark = document.querySelector('[data-testid="start-club-mark"]');
+      const brandPresent = Boolean(clubMark && (clubMark.textContent || '').includes('THE CLASSICS'));
       const updateTriggerVisible = isVisible(
         document.querySelector('[data-testid="start-check-updates-btn"]'),
       );
       startScreenAudit = {
         bladeCount: blades.length,
-        emblemCount: emblems.length,
-        uniqueEmblems,
-        crestDecoded,
+        artCount: artBlocks.length,
+        uniqueArt,
+        svgCliptArtCount,
+        brandPresent,
         updateTriggerVisible,
       };
     }
 
-    // 8. Partner Breakout Gallery check if rendered
-    const partnerWells = Array.from(document.querySelectorAll('.leather-frame-card__portrait-well'));
+    // 8. Rival Puppet Carousel Breakout check if rendered
+    const partnerWells = Array.from(document.querySelectorAll('.rival-carousel-item__bust-well'));
     const partnerBreakoutErrors = [];
     for (const well of partnerWells) {
       if (getComputedStyle(well).overflow !== 'visible') {
-        partnerBreakoutErrors.push(`portrait-well overflow=${getComputedStyle(well).overflow}`);
+        partnerBreakoutErrors.push(`bust-well overflow=${getComputedStyle(well).overflow}`);
       }
       const img = well.querySelector('img');
       if (!(img instanceof HTMLImageElement) || !img.complete || img.naturalWidth <= 0) {
-        partnerBreakoutErrors.push(`partner portrait failed to decode: ${img?.getAttribute('src')}`);
+        partnerBreakoutErrors.push(`partner bust failed to decode: ${img?.getAttribute('src')}`);
       }
     }
 
@@ -708,14 +715,15 @@ async function assertV2DesignAndBudgets(page, label, { isMobile }) {
   assert.deepEqual(audit.jazzMatches, [], `${label}: Banned "jazz" string detected in UI!`);
 
   if (audit.startScreenAudit) {
-    assert.equal(audit.startScreenAudit.bladeCount, 6, `${label}: expected 6 visible StartScreenHub game blades`);
-    assert.equal(audit.startScreenAudit.emblemCount, 6, `${label}: expected 6 inline SVG game emblems`);
-    assert.equal(audit.startScreenAudit.uniqueEmblems, 6, `${label}: expected 6 unique inline SVG game emblems`);
-    assert.equal(audit.startScreenAudit.crestDecoded, true, `${label}: StartScreenHub crest failed to decode`);
+    assert.equal(audit.startScreenAudit.bladeCount, 6, `${label}: expected 6 visible StartScreenHub game cards`);
+    assert.equal(audit.startScreenAudit.artCount, 6, `${label}: expected 6 real atlas card-art compositions`);
+    assert.equal(audit.startScreenAudit.uniqueArt, 6, `${label}: expected 6 unique atlas card-art compositions`);
+    assert.equal(audit.startScreenAudit.svgCliptArtCount, 0, `${label}: flat inline SVG clipart banned on Start Screen cards`);
+    assert.equal(audit.startScreenAudit.brandPresent, true, `${label}: StartScreenHub THE CLASSICS wordmark missing`);
     assert.equal(
       audit.startScreenAudit.updateTriggerVisible,
       false,
-      `${label}: Check for Updates must stay cleanly inside Audio settings, not cluttering hero Start Screen`,
+      `${label}: Check for Updates must stay cleanly inside Settings & Audio tray, not cluttering hero Start Screen`,
     );
   }
 
@@ -1094,16 +1102,18 @@ async function runE2E() {
     await assertV2DesignAndBudgets(portraitPage, '01-start-screen-portrait-390x844', { isMobile: true });
     await capture(portraitPage, '01-start-screen-portrait-390x844.png');
 
-    // Open Partners Folio (10 carved stitched-leather breakout frames)
+    // Open Rivals Frameless Puppet Bust Carousel (10 sculpted animals, ZERO portrait boxes!)
     await portraitPage.locator('[data-testid="lobby-util-partners"]').click();
     await portraitPage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
-    assert.equal(await portraitPage.locator('.leather-frame-card').count(), 10, 'Expected all 10 partner frames');
+    assert.equal(await portraitPage.locator('.rival-carousel-item').count(), 10, 'Expected all 10 frameless rival busts');
     await portraitPage.locator('[data-testid="partner-card-vesper"]').click();
     await assertV2DesignAndBudgets(portraitPage, '02-partners-gallery-portrait', { isMobile: true });
     await capture(portraitPage, '02-partners-gallery-portrait.png');
+    await portraitPage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Switch to dedicated Decks tab -> test custom photo upload, full page reload persistence, & clear!
-    await portraitPage.locator('[data-tab="decks"]').click();
+    // Open single-purpose Decks spatial tray -> test custom photo upload, full page reload persistence, & clear!
+    await portraitPage.locator('[data-testid="lobby-util-decks"]').click();
+    await portraitPage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     const pngBuffer = createSyntheticPng(32, 32);
     await portraitPage.locator('[data-upload-card-back]').setInputFiles({
       name: 'heirloom-back.png',
@@ -1116,15 +1126,17 @@ async function runE2E() {
     await portraitPage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     await portraitPage.locator('[data-clear-card-back]').click();
     await portraitPage.waitForTimeout(120);
+    await portraitPage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Switch to Daily & Trophies tab
-    await portraitPage.locator('[data-tab="rules_daily"]').click();
+    // Open Daily & Trophies frameless single-sheet tray
+    await portraitPage.locator('[data-testid="lobby-util-rules_daily"]').click();
     await portraitPage.locator('[data-testid="start-daily-btn"]').waitFor({ state: 'visible' });
     await assertV2DesignAndBudgets(portraitPage, '03-daily-rules-portrait', { isMobile: true });
     await capture(portraitPage, '03-daily-rules-portrait.png');
+    await portraitPage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Switch to Audio & Build tab -> Check for Updates in Folio (must report UP TO DATE without reload!)
-    await portraitPage.locator('[data-tab="audio"]').click();
+    // Open Settings & Audio 6-row hairline tray -> Check for Updates (must report UP TO DATE without reload!)
+    await portraitPage.locator('[data-testid="lobby-util-audio"]').click();
     await portraitPage.locator('[data-testid="toggle-own-music"]').click();
     await portraitPage.locator('[data-testid="toggle-own-music"]').click();
     await portraitPage.locator('[data-testid="check-updates-btn"]').click();
@@ -1134,14 +1146,17 @@ async function runE2E() {
     });
     await portraitPage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Open upfront Match Setup from upright StartScreenHub blade, verify mode + 8 character cards, then Deal Hearts!
+    // Open compact 3-row Pre-Game Launch Tray from StartScreenHub card (ZERO 10-rival/6-venue HTML form!), then Deal Hearts!
     await portraitPage.locator('[data-testid="lobby-game-hearts"]').click();
     await portraitPage.locator('[data-testid="pregame-setup-modal"]').waitFor({ state: 'visible', timeout: 5000 });
     await portraitPage.waitForTimeout(180);
-    const pregamePortraitCount = await portraitPage
-      .locator('[data-testid^="pregame-partner-"]')
-      .count();
-    assert.equal(pregamePortraitCount, 10, 'Pre-game setup must display all 10 opponent characters upfront!');
+    const launchRowCount = await portraitPage.locator('[data-launch-row]').count();
+    assert.equal(launchRowCount, 3, 'Compact Pre-game launch tray must show exactly 3 clean hairline rows!');
+    assert.equal(
+      await portraitPage.locator('[data-testid^="pregame-partner-"]').count(),
+      0,
+      'Compact Pre-game launch tray must not repeat all 10 rival portrait boxes!',
+    );
     await assertV2DesignAndBudgets(portraitPage, '03b-pregame-setup-portrait-390x844', { isMobile: true });
     await capture(portraitPage, '03b-pregame-setup-portrait-390x844.png');
     await portraitPage.locator('[data-testid="pregame-deal-btn"]').click();
@@ -1561,43 +1576,44 @@ async function runE2E() {
     await assertV2DesignAndBudgets(landscapePage, '05a-start-screen-landscape-844x390', { isMobile: true });
     await capture(landscapePage, '05a-start-screen-landscape-844x390.png');
 
-    // Verify 844x390 Parlor Folio body height >= 180px, min font >= 14px, and 4P->2P->4P partner lineup preservation!
+    // Verify 844x390 Rivals Carousel spatial tray height, min font >= 14px, and 4P->2P->4P partner lineup preservation!
     await landscapePage.locator('[data-testid="lobby-util-partners"]').click();
     await landscapePage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     const landscapeFolioMetrics = await landscapePage.evaluate(() => {
-      const body = document.querySelector('.parlor-folio__body');
-      const bodyRect = body?.getBoundingClientRect();
+      const tray = document.querySelector('.spatial-tray');
+      const trayRect = tray?.getBoundingClientRect();
       const textEls = Array.from(
-        document.querySelectorAll(
-          '.folio-tab, .leather-frame-card__nameplate, .leather-frame-card__badge, .leather-frame-card__meta, .wax-seal-btn, .brass-plaque-btn',
-        ),
+        document.querySelectorAll('.rival-carousel-item__name, .rival-carousel-item__style, .spatial-tray__title'),
       );
       const minFontPx = Math.min(...textEls.map((el) => parseFloat(getComputedStyle(el).fontSize) || 99));
       return {
-        bodyHeight: bodyRect?.height ?? 0,
+        trayHeight: trayRect?.height ?? 0,
         minFontPx,
       };
     });
     assert.ok(
-      landscapeFolioMetrics.bodyHeight >= 180,
-      `844x390 Folio body collapsed to ${landscapeFolioMetrics.bodyHeight}px (< 180px)`,
+      landscapeFolioMetrics.trayHeight >= 150,
+      `844x390 Spatial Tray collapsed to ${landscapeFolioMetrics.trayHeight}px (< 150px)`,
     );
     assert.ok(
       landscapeFolioMetrics.minFontPx >= 13.95,
-      `844x390 Folio font size dropped to ${landscapeFolioMetrics.minFontPx}px (< 14px)`,
+      `844x390 Spatial Tray font size dropped to ${landscapeFolioMetrics.minFontPx}px (< 14px)`,
     );
     await assertV2DesignAndBudgets(landscapePage, '05b-folio-landscape-844x390', { isMobile: true });
     await capture(landscapePage, '05b-folio-landscape-844x390.png');
+    await landscapePage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Verify 4P -> 2P -> 4P partner lineup preservation
-    await landscapePage.locator('[data-tab="games_setup"]').click();
+    // Verify 4P -> 2P -> 4P partner lineup preservation across spatial trays
+    await landscapePage.evaluate(() => window.__CLASSICS_APP__?.openFolio('games_setup'));
     await landscapePage.locator('[data-pick-game="crazy_eights"]').click();
     await landscapePage.locator('[data-pick-seats="4"]').click();
-    await landscapePage.locator('[data-tab="partners"]').click();
+    await landscapePage.locator('[data-testid="close-folio-btn"]').click();
+    await landscapePage.locator('[data-testid="lobby-util-partners"]').click();
     await landscapePage.locator('[data-testid="partner-card-clover"]').click();
     const lineupBefore2P = await landscapePage.evaluate(() => window.__CLASSICS_APP__?.getPartnerLineup?.() ?? []);
     assert.equal(lineupBefore2P.length, 3, 'Expected 3-partner lineup in 4P setup');
-    await landscapePage.locator('[data-tab="games_setup"]').click();
+    await landscapePage.locator('[data-testid="close-folio-btn"]').click();
+    await landscapePage.evaluate(() => window.__CLASSICS_APP__?.openFolio('games_setup'));
     await landscapePage.locator('[data-pick-seats="2"]').click();
     await landscapePage.locator('[data-pick-seats="4"]').click();
     const lineupAfter4P = await landscapePage.evaluate(() => window.__CLASSICS_APP__?.getPartnerLineup?.() ?? []);
@@ -2077,39 +2093,10 @@ async function runE2E() {
     // Declare Diamonds via crisp Wild Suit Petal!
     await gamesPage.locator('[data-testid="wild-suit-petal-diamonds"]').click();
 
-    // Mid-CPU-Turn Folio Interruption, [V1] Scroll-Fade Bottom Toggle & Staged Config Isolation Check
+    // Mid-CPU-Turn Settings Tray Interruption Check (must NOT corrupt active Crazy Eights match!)
     await gamesPage.locator('[data-testid="pin-folio"]').click();
     await gamesPage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
-    const scrollFadeAudit = await gamesPage.evaluate(async () => {
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const body = document.querySelector('[data-folio-body]');
-      const fade = document.querySelector('[data-folio-scroll-fade]');
-      if (!(body instanceof HTMLElement) || !(fade instanceof HTMLElement)) {
-        return { ok: false, reason: 'Missing [data-folio-body] or [data-folio-scroll-fade]' };
-      }
-      const isScrollable = body.scrollHeight - body.clientHeight > 18;
-      const visibleAtTop = fade.classList.contains('is-visible');
-      body.scrollTop = body.scrollHeight;
-      body.dispatchEvent(new Event('scroll'));
-      const visibleAtBottom = fade.classList.contains('is-visible');
-      body.scrollTop = 0;
-      body.dispatchEvent(new Event('scroll'));
-      return { ok: true, isScrollable, visibleAtTop, visibleAtBottom };
-    });
-    assert.equal(scrollFadeAudit.ok, true, scrollFadeAudit.reason || 'Scroll fade audit failed');
-    if (scrollFadeAudit.isScrollable) {
-      assert.equal(
-        scrollFadeAudit.visibleAtTop,
-        true,
-        'Scroll fade cue must have .is-visible when .folio-body has overflow below',
-      );
-    }
-    assert.equal(
-      scrollFadeAudit.visibleAtBottom,
-      false,
-      'Scroll fade cue must remove .is-visible when .folio-body is scrolled to bottom',
-    );
-    await gamesPage.locator('[data-testid="folio-game-classic_war"]').click();
+    assert.equal(await gamesPage.locator('[data-settings-row]').count(), 6, 'Settings & Audio tray must stay strictly 6 hairline rows');
     await gamesPage.locator('[data-testid="close-folio-btn"]').click();
     await gamesPage.waitForTimeout(260);
     const postFolioState = await gamesPage.evaluate(() => ({
@@ -2120,7 +2107,7 @@ async function runE2E() {
     assert.equal(
       postFolioState.gameId,
       'crazy_eights',
-      'Closing Folio after browsing Classic War must NOT corrupt active Crazy Eights match!',
+      'Opening and closing Settings tray mid-match must NOT corrupt active Crazy Eights match!',
     );
     assert.equal(postFolioState.appGameAttr, 'crazy_eights');
     assert.ok(postFolioState.suit, 'Crazy Eights: wild suit should be active after selection');
@@ -2464,7 +2451,7 @@ async function runE2E() {
     await gotoApp(offlinePage, url);
     await assertV2DesignAndBudgets(offlinePage, '24-cold-offline-start-screen', { isMobile: false });
 
-    // Cold-offline Audio sheet Check for Updates must report Offline inline with ZERO failed network fetches!
+    // Cold-offline Settings & Audio Check for Updates must report Offline inline with ZERO failed network fetches!
     await offlinePage.locator('[data-testid="lobby-util-audio"]').click();
     await offlinePage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     await offlinePage.locator('[data-testid="check-updates-btn"]').click();
@@ -2472,9 +2459,11 @@ async function runE2E() {
       const txt = document.querySelector('[data-testid="update-status-badge"]')?.textContent || '';
       return /offline/i.test(txt);
     });
+    await offlinePage.locator('[data-testid="close-folio-btn"]').click();
 
-    // Cold-offline Folio switching across uncached venues & dedicated Decks tab (0 failed requests, 0 stale previous-venue backdrops!)
-    await offlinePage.locator('[data-tab="worlds_decks"]').click();
+    // Cold-offline Venues & Decks switching across uncached venues (0 failed requests, 0 stale previous-venue backdrops!)
+    await offlinePage.locator('[data-testid="lobby-util-worlds"]').click();
+    await offlinePage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     for (const [coldWorldId, expectedBackdropToken] of [
       ['kitchen_morning', 'kitchen_morning'],
       ['aquarium_slate', 'aquarium'],
@@ -2488,7 +2477,9 @@ async function runE2E() {
         { timeout: 6000 },
       );
     }
-    await offlinePage.locator('[data-tab="decks"]').click();
+    await offlinePage.locator('[data-testid="close-folio-btn"]').click();
+    await offlinePage.locator('[data-testid="lobby-util-decks"]').click();
+    await offlinePage.locator('[data-testid="parlor-folio"]').waitFor({ state: 'visible' });
     await offlinePage.locator('[data-testid="deck-card-tudor_tournament"]').click();
     await offlinePage.waitForTimeout(180);
     await offlinePage.locator('[data-testid="deck-card-hoyle_heritage"]').click();

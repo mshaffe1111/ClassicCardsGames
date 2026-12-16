@@ -235,20 +235,21 @@ def build_kitchen_morning():
     cream_shade = b.mat("FarmhouseCreamShade", (0.64, 0.58, 0.48), roughness=0.72, force_channel=0)
     bronze_glide = b.mat("FarmhouseBronzeGlide", (0.24, 0.18, 0.12), roughness=0.42, force_channel=0)
 
-    # Playfield channel (MasterPlayfieldPBR): deep heritage hunter-sage woven linen runner (>= 9.2:1 WCAG contrast vs cream cards!)
-    linen = b.mat("DeepHerbSageLinen", (0.128, 0.212, 0.170), roughness=0.92, force_channel=2)
-    linen_hem = b.mat("LinenDoubleHem", (0.178, 0.258, 0.208), roughness=0.90, force_channel=2)
+    # Playfield channel (MasterPlayfieldPBR): rich sunlit French herb-sage woven linen runner (>= 8.2:1 WCAG contrast vs cream cards!)
+    linen = b.mat("DeepHerbSageLinen", (0.155, 0.242, 0.192), roughness=0.90, force_channel=2)
+    linen_hem = b.mat("LinenDoubleHem", (0.212, 0.296, 0.238), roughness=0.88, force_channel=2)
 
-    # Breakfast tabletop props compacted cleanly into MasterSmoothPBR (glazed stoneware, tea, amber marmalade jar, butter)
-    # and MasterWoodPBR (braided jute coaster, woven cloth cap) so KitchenStaticTable stays strictly 3 draw calls!
-    ceramic = b.mat("CreamStoneware", (0.88, 0.84, 0.76), roughness=0.22, force_channel=4)
-    ceramic_rim = b.mat("StonewareGoldRim", (0.76, 0.60, 0.32), roughness=0.30, force_channel=4)
-    tea_dark = b.mat("MorningTea", (0.11, 0.044, 0.016), roughness=0.08, force_channel=4)
-    marmalade = b.mat("AmberMarmalade", (0.74, 0.35, 0.06), roughness=0.12, force_channel=4)
-    jar_rim = b.mat("GlazedJarNeck", (0.82, 0.85, 0.82), roughness=0.14, force_channel=4)
-    butter_pat = b.mat("CreameryButter", (0.94, 0.85, 0.50), roughness=0.38, force_channel=4)
-    gingham_lid = b.mat("SageClothCap", (0.24, 0.37, 0.28), roughness=0.90, force_channel=0)
-    jute = b.mat("BraidedJuteCoaster", (0.48, 0.35, 0.20), roughness=0.92, force_channel=0)
+    # Hand-thrown speckled glazed stoneware props (artisan bisque foot, glossy speckled oat glaze, rich golden espresso crema, soft woven striped napkin — ZERO flat grey/black circles or toothpicks!)
+    ceramic = b.mat("SpeckledOatStoneware", (0.86, 0.81, 0.72), roughness=0.18, force_channel=4)
+    stoneware_foot = b.mat("TerracottaBisqueFoot", (0.58, 0.42, 0.30), roughness=0.76, force_channel=4)
+    sage_glaze = b.mat("SageDippedGlaze", (0.34, 0.48, 0.40), roughness=0.16, force_channel=4)
+    ceramic_rim = b.mat("StonewareBronzeRim", (0.64, 0.46, 0.26), roughness=0.26, force_channel=4)
+    coffee_crema = b.mat("EspressoAmberCrema", (0.36, 0.20, 0.085), roughness=0.10, force_channel=4)
+    coffee_core = b.mat("RichRoastCoffee", (0.18, 0.085, 0.035), roughness=0.06, force_channel=4)
+    napkin_oat = b.mat("WovenOatNapkin", (0.85, 0.80, 0.70), roughness=0.92, force_channel=0)
+    napkin_stripe = b.mat("WovenSageStripe", (0.30, 0.43, 0.34), roughness=0.90, force_channel=0)
+    napkin_rust = b.mat("WovenRustThread", (0.62, 0.30, 0.20), roughness=0.90, force_channel=0)
+    jute = b.mat("ToastedCorkCoaster", (0.52, 0.37, 0.22), roughness=0.88, force_channel=0)
 
     # Diegetic control materials (preserved for TableStageGrounding.test.ts compatibility)
     brass = b.mat("KitchenBrass", (0.76, 0.58, 0.24), roughness=0.28, metallic=0.88)
@@ -328,41 +329,41 @@ def build_kitchen_morning():
     for sx, sz, ry in LIVING_6MAX_WINGS:
         _add_kitchen_farmhouse_chair(b, "SeatBack_6MaxWings", sx, sz, ry, walnut_a, cream_paint, cream_shade, bronze_glide, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # 4. Cozy Morning Breakfast Props cleanly placed in far back corners clear of rival paws!
-    # 4a. Far-right back corner (+0.365, -0.285): Ceramic stoneware teacup & scalloped saucer on braided jute coaster w/ warm dark tea
-    tx_c, tz_c = 0.365, -0.285
-    b.add_part("KitchenStaticTable", jute, make_cylinder_geom(0.048, 0.0036, segs=22, pos=(tx_c, 0.0018, tz_c)))
-    saucer_prof = [(0.0, 0.0), (0.028, 0.0), (0.045, 0.0065), (0.043, 0.0092), (0.025, 0.0032), (0.0, 0.0032)]
-    b.add_part("KitchenStaticTable", ceramic, make_lathe_geom(saucer_prof, segs=22, pos=(tx_c, 0.0036, tz_c)))
-    b.add_part("KitchenStaticTable", ceramic_rim, make_torus_geom(0.0435, 0.0014, maj_segs=20, min_segs=6, pos=(tx_c, 0.0124, tz_c)))
-    cup_prof = [(0.0, 0.0), (0.020, 0.0), (0.027, 0.014), (0.032, 0.044), (0.034, 0.052), (0.030, 0.052), (0.027, 0.042), (0.0, 0.042)]
-    b.add_part("KitchenStaticTable", ceramic, make_lathe_geom(cup_prof, segs=22, pos=(tx_c, 0.0068, tz_c)))
-    b.add_part("KitchenStaticTable", ceramic_rim, make_torus_geom(0.0322, 0.0015, maj_segs=20, min_segs=6, pos=(tx_c, 0.0588, tz_c)))
-    b.add_part("KitchenStaticTable", tea_dark, make_cylinder_geom(0.0278, 0.0026, segs=18, pos=(tx_c, 0.0498, tz_c)))
-    # Handle rotated safely inward toward front-left (-X, +Z) clear of East rival paws!
-    b.add_part("KitchenStaticTable", ceramic, make_torus_geom(0.014, 0.0036, maj_segs=14, min_segs=6, pos=(tx_c - 0.024, 0.034, tz_c + 0.021), rot=(math.pi * 0.5, 0.0, 0.72)))
+    # 4. Portrait-Safe Artisan Morning Stoneware Props (±0.258, -0.286 — 100% visible inside 390x844 Portrait, >= 40mm clear of 6-Max!)
+    # 4a. Right corner (+0.258, -0.286): Hand-Thrown Two-Tone Speckled Glazed Stoneware Mug w/ Golden Espresso Crema Ring on Beveled Cork Coaster!
+    tx_c, tz_c = 0.258, -0.286
+    b.add_part("KitchenStaticTable", jute, make_cylinder_geom(0.042, 0.0040, segs=24, bevel=0.0012, pos=(tx_c, 0.0020, tz_c)))
+    # Flared unglazed terracotta bisque foot + sage-dipped stoneware lower belly + warm glossy oat-glazed ribbed upper mug!
+    foot_prof = [(0.0, 0.0), (0.022, 0.0), (0.024, 0.006), (0.029, 0.016), (0.024, 0.016), (0.0, 0.016)]
+    b.add_part("KitchenStaticTable", stoneware_foot, make_lathe_geom(foot_prof, segs=24, pos=(tx_c, 0.0040, tz_c)))
+    cup_prof = [(0.0, 0.014), (0.0285, 0.014), (0.0315, 0.026), (0.0308, 0.040), (0.0322, 0.052), (0.0305, 0.058), (0.0272, 0.058), (0.0255, 0.046), (0.0, 0.046)]
+    b.add_part("KitchenStaticTable", ceramic, make_lathe_geom(cup_prof, segs=24, pos=(tx_c, 0.0040, tz_c)))
+    # Dipped artisan sage-glaze waist band + warm kiln-toasted bronze rim lip
+    b.add_part("KitchenStaticTable", sage_glaze, make_torus_geom(0.0304, 0.0036, maj_segs=24, min_segs=8, pos=(tx_c, 0.022, tz_c)))
+    b.add_part("KitchenStaticTable", ceramic_rim, make_torus_geom(0.0292, 0.0018, maj_segs=24, min_segs=8, pos=(tx_c, 0.0622, tz_c)))
+    # Rich espresso coffee surface + glowing golden-amber crema ring (ZERO flat black circle!)
+    b.add_part("KitchenStaticTable", coffee_core, make_cylinder_geom(0.0260, 0.0022, segs=20, pos=(tx_c, 0.0522, tz_c)))
+    b.add_part("KitchenStaticTable", coffee_crema, make_torus_geom(0.0218, 0.0032, maj_segs=20, min_segs=6, pos=(tx_c, 0.0532, tz_c)))
+    # Sculpted arched stoneware ear handle rotated safely inward toward front-left (-X, +Z)
+    b.add_part("KitchenStaticTable", ceramic, make_torus_geom(0.015, 0.0040, maj_segs=16, min_segs=8, pos=(tx_c - 0.025, 0.035, tz_c + 0.019), rot=(math.pi * 0.5, 0.0, 0.72)))
 
-    # 4b. Beside teacup (+0.285, -0.322): Vintage glazed cream stoneware sugar pot with lid & tiny wooden spoon
-    sx_p, sz_p = 0.285, -0.322
-    sugar_prof = [(0.0, 0.0), (0.022, 0.0), (0.030, 0.016), (0.028, 0.038), (0.023, 0.044), (0.026, 0.047), (0.012, 0.054), (0.005, 0.060), (0.0, 0.061)]
-    b.add_part("KitchenStaticTable", ceramic, make_lathe_geom(sugar_prof, segs=20, pos=(sx_p, 0.0, sz_p)))
-    b.add_part("KitchenStaticTable", ceramic_rim, make_torus_geom(0.024, 0.0014, maj_segs=18, min_segs=6, pos=(sx_p, 0.045, sz_p)))
-    # Tiny turned honey-wood sugar spoon resting diagonally beside sugar pot
-    b.add_part("KitchenStaticTable", walnut_a, make_cylinder_geom(0.0024, 0.058, segs=8, pos=(sx_p - 0.028, 0.0032, sz_p + 0.024), rot=(math.pi * 0.5, 0.45, 0.0)))
-    b.add_part("KitchenStaticTable", walnut_a, make_cylinder_geom(0.0075, 0.0032, segs=10, pos=(sx_p - 0.012, 0.0024, sz_p + 0.045)))
-
-    # 4c. Far-left back corner (-0.362, -0.285): Glazed preserve jar of amber marmalade w/ sage cloth cap + mini butter dish (-0.292, -0.320)
-    jx_m, jz_m = -0.362, -0.285
-    jar_body_prof = [(0.0, 0.0), (0.024, 0.0), (0.0275, 0.008), (0.0275, 0.043), (0.023, 0.048), (0.0, 0.048)]
-    b.add_part("KitchenStaticTable", marmalade, make_lathe_geom(jar_body_prof, segs=20, pos=(jx_m, 0.0, jz_m)))
-    b.add_part("KitchenStaticTable", jar_rim, make_torus_geom(0.0255, 0.0022, maj_segs=20, min_segs=6, pos=(jx_m, 0.004, jz_m)))
-    b.add_part("KitchenStaticTable", jar_rim, make_torus_geom(0.0250, 0.0020, maj_segs=20, min_segs=6, pos=(jx_m, 0.046, jz_m)))
-    cap_prof = [(0.027, 0.048), (0.031, 0.051), (0.027, 0.058), (0.025, 0.062), (0.0, 0.063)]
-    b.add_part("KitchenStaticTable", gingham_lid, make_lathe_geom(cap_prof, segs=18, pos=(jx_m, 0.0, jz_m)))
-    # Cozy ceramic butter dish with pat of creamery butter
-    bx_d, bz_d = -0.292, -0.320
-    b.add_part("KitchenStaticTable", ceramic, make_rounded_box_geom(0.062, 0.007, 0.044, corner_r=0.010, bevel=0.0025, corner_segs=2, pos=(bx_d, 0.0035, bz_d), rot=(0.0, 0.22, 0.0)))
-    b.add_part("KitchenStaticTable", butter_pat, make_rounded_box_geom(0.038, 0.016, 0.024, corner_r=0.004, bevel=0.002, corner_segs=1, pos=(bx_d, 0.014, bz_d), rot=(0.0, 0.22, 0.0)))
+    # 4b. Left corner (-0.258, -0.286): Softly Layered Folded Linen Kitchen Napkin w/ Woven Stripes + Hand-Thrown Speckled Stoneware Pouring Creamer (ZERO toothpick!)
+    lx_t, lz_t = -0.258, -0.286
+    # Two softly staggered draped linen napkin folds + fine heritage sage & rust woven selvedge stripes
+    b.add_part("KitchenStaticTable", napkin_oat, make_rounded_box_geom(0.096, 0.0042, 0.072, corner_r=0.012, bevel=0.0018, corner_segs=2, pos=(lx_t, 0.0021, lz_t), rot=(0.0, 0.24, 0.0)))
+    b.add_part("KitchenStaticTable", napkin_oat, make_rounded_box_geom(0.088, 0.0038, 0.062, corner_r=0.011, bevel=0.0016, corner_segs=2, pos=(lx_t - 0.003, 0.0056, lz_t - 0.002), rot=(0.0, 0.19, 0.0)))
+    b.add_part("KitchenStaticTable", napkin_stripe, make_rounded_box_geom(0.086, 0.0012, 0.009, corner_r=0.002, bevel=0.0004, corner_segs=1, pos=(lx_t + 0.002, 0.0078, lz_t + 0.014), rot=(0.0, 0.19, 0.0)))
+    b.add_part("KitchenStaticTable", napkin_rust, make_rounded_box_geom(0.086, 0.0011, 0.0035, corner_r=0.001, bevel=0.0003, corner_segs=1, pos=(lx_t + 0.004, 0.0078, lz_t + 0.022), rot=(0.0, 0.19, 0.0)))
+    # Hand-thrown two-tone speckled stoneware creamer pitcher (bisque foot + sage-dipped belly + oat upper glaze + bronze lip + looped handle!)
+    cx_p, cz_p = -0.262, -0.290
+    cfoot_prof = [(0.0, 0.0), (0.018, 0.0), (0.022, 0.009), (0.024, 0.016), (0.0, 0.016)]
+    b.add_part("KitchenStaticTable", stoneware_foot, make_lathe_geom(cfoot_prof, segs=22, pos=(cx_p, 0.0074, cz_p)))
+    cbelly_prof = [(0.0, 0.015), (0.024, 0.015), (0.0265, 0.024), (0.0235, 0.036), (0.0, 0.036)]
+    b.add_part("KitchenStaticTable", sage_glaze, make_lathe_geom(cbelly_prof, segs=22, pos=(cx_p, 0.0074, cz_p)))
+    cneck_prof = [(0.0, 0.035), (0.0235, 0.035), (0.0185, 0.048), (0.0215, 0.054), (0.0180, 0.054), (0.0160, 0.044), (0.0, 0.044)]
+    b.add_part("KitchenStaticTable", ceramic, make_lathe_geom(cneck_prof, segs=22, pos=(cx_p, 0.0074, cz_p)))
+    b.add_part("KitchenStaticTable", ceramic_rim, make_torus_geom(0.0198, 0.0015, maj_segs=20, min_segs=6, pos=(cx_p, 0.0616, cz_p)))
+    b.add_part("KitchenStaticTable", ceramic, make_torus_geom(0.0115, 0.0032, maj_segs=14, min_segs=6, pos=(cx_p + 0.019, 0.037, cz_p + 0.008), rot=(math.pi * 0.5, 0.0, -0.35)))
 
     add_heirloom_diegetic_controls(
         b, walnut_dark, paper, brass, linen_hem, pencil_y, chamois, glass,
@@ -501,12 +502,13 @@ def build_aquarium_slate():
     teal_leather = b.mat("DeepTealGalleryLeather", (0.072, 0.225, 0.248), roughness=0.60, force_channel=0)
     walnut_frame = b.mat("ArtDecoGalleryWalnut", (0.18, 0.115, 0.075), roughness=0.50, force_channel=0)
     walnut_shade = b.mat("ArtDecoWalnutShade", (0.125, 0.078, 0.052), roughness=0.60, force_channel=0)
-    # Chronometer box folded onto MasterSmoothPBR (force_channel=4) so AquariumStaticTable needs zero separate MasterWoodPBR prim!
+    # Chronometer box & porthole lamp warm filament folded onto MasterSmoothPBR (force_channel=4) -> 0 extra draw calls!
     chrono_walnut = b.mat("ChronometerWalnutBox", (0.16, 0.095, 0.058), roughness=0.44, force_channel=4)
     compass_dial = b.mat("NauticalIvoryDial", (0.86, 0.81, 0.69), roughness=0.14, force_channel=4)
-    # Crystal-clear dark-aqua water (never milky sky-blue!) + translucent crystal glass tumbler
+    porthole_glow = b.mat("PortholeWarmBulb", (1.00, 0.82, 0.46), roughness=0.22, force_channel=4)
+    # Crystal-clear marine lens glass for brass porthole bulkhead lamp & compass crystal
     water_cool = b.mat("CoolSparklingWater", (0.12, 0.42, 0.50), roughness=0.04, force_channel=6)
-    glass = b.mat("CrystalGlass", (0.64, 0.84, 0.90), roughness=0.04, force_channel=6)
+    glass = b.mat("CrystalGlass", (0.86, 0.90, 0.88), roughness=0.05, force_channel=6)
 
     # Diegetic control materials (preserved for TableStageGrounding.test.ts compatibility)
     diegetic_leather = b.mat("GalleryJournalLeather", (0.075, 0.225, 0.245), roughness=0.58, force_channel=3)
@@ -584,24 +586,36 @@ def build_aquarium_slate():
     for sx, sz, ry in LIVING_6MAX_WINGS:
         _add_aquarium_gallery_chair(b, "SeatBack_6MaxWings", sx, sz, ry, walnut_frame, walnut_shade, teal_leather, chair_verdigris, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # 4. Nautical & Gallery Props cleanly placed in far back bezel alcoves clear of rival paws (±0.285, -0.275)
-    # 4a. Far-left (-0.285, -0.275): Antique rubbed-brass nautical compass / tide-chronometer in walnut gimbal housing
-    cx_n, cz_n = -0.285, -0.275
-    b.add_part("AquariumStaticTable", chrono_walnut, make_rounded_box_geom(0.082, 0.018, 0.082, corner_r=0.012, bevel=0.0035, corner_segs=2, pos=(cx_n, 0.009, cz_n), rot=(0.0, 0.32, 0.0)))
-    chrono_bezel = [(0.0, 0.0), (0.032, 0.0), (0.034, 0.005), (0.031, 0.013), (0.026, 0.016), (0.0, 0.016)]
-    b.add_part("AquariumStaticTable", bronze, make_lathe_geom(chrono_bezel, segs=24, pos=(cx_n, 0.018, cz_n)))
-    b.add_part("AquariumStaticTable", compass_dial, make_cylinder_geom(0.0255, 0.0024, segs=22, pos=(cx_n, 0.0332, cz_n)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.028, 0.0032, maj_segs=24, min_segs=8, pos=(cx_n, 0.035, cz_n)))
-    b.add_part("AquariumStaticTable", glass, make_cylinder_geom(0.026, 0.0028, segs=20, pos=(cx_n, 0.0362, cz_n)))
+    # 4. Portrait-Safe Nautical Gallery Diorama Props (±0.254, -0.258 — 100% visible inside 390x844 Portrait, clear of rival paws!)
+    # 4a. Left corner (-0.254, -0.258): Antique rubbed-brass nautical compass / tide-chronometer in walnut gimbal housing
+    cx_n, cz_n = -0.254, -0.258
+    b.add_part("AquariumStaticTable", chrono_walnut, make_rounded_box_geom(0.078, 0.017, 0.078, corner_r=0.011, bevel=0.0032, corner_segs=2, pos=(cx_n, 0.0085, cz_n), rot=(0.0, 0.32, 0.0)))
+    chrono_bezel = [(0.0, 0.0), (0.030, 0.0), (0.032, 0.005), (0.029, 0.012), (0.024, 0.015), (0.0, 0.015)]
+    b.add_part("AquariumStaticTable", bronze, make_lathe_geom(chrono_bezel, segs=24, pos=(cx_n, 0.017, cz_n)))
+    b.add_part("AquariumStaticTable", compass_dial, make_cylinder_geom(0.024, 0.0024, segs=22, pos=(cx_n, 0.0312, cz_n)))
+    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.0265, 0.0030, maj_segs=24, min_segs=8, pos=(cx_n, 0.033, cz_n)))
+    b.add_part("AquariumStaticTable", glass, make_cylinder_geom(0.0245, 0.0028, segs=20, pos=(cx_n, 0.0342, cz_n)))
 
-    # 4b. Far-right (+0.285, -0.275): Crystal water tumbler on hammered verdigris-bronze coaster w/ clear dark-aqua water meniscus
-    wx_t, wz_t = 0.285, -0.275
-    b.add_part("AquariumStaticTable", verdigris, make_cylinder_geom(0.041, 0.0046, segs=24, bevel=0.0014, pos=(wx_t, 0.0023, wz_t)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.0385, 0.0018, maj_segs=24, min_segs=6, pos=(wx_t, 0.0048, wz_t)))
-    tumbler_prof = [(0.0, 0.0), (0.024, 0.0), (0.0285, 0.056), (0.0295, 0.062), (0.0265, 0.062), (0.023, 0.010), (0.0, 0.010)]
-    b.add_part("AquariumStaticTable", glass, make_lathe_geom(tumbler_prof, segs=24, pos=(wx_t, 0.0046, wz_t)))
-    b.add_part("AquariumStaticTable", water_cool, make_cylinder_geom(0.0238, 0.034, segs=22, pos=(wx_t, 0.030, wz_t)))
-    b.add_part("AquariumStaticTable", glass, make_torus_geom(0.0242, 0.0014, maj_segs=22, min_segs=6, pos=(wx_t, 0.0468, wz_t)))
+    # 4b. Right corner (+0.254, -0.258): Sculpted Antique-Brass & Frosted-Glass Nautical Porthole Cabin Lamp w/ Warm Tungsten Core!
+    px_l, pz_l = 0.254, -0.258
+    lamp_base_prof = [
+        (0.0, 0.0), (0.040, 0.0), (0.041, 0.007), (0.034, 0.016),
+        (0.028, 0.022), (0.032, 0.027), (0.0, 0.027),
+    ]
+    b.add_part("AquariumStaticTable", verdigris, make_lathe_geom(lamp_base_prof, segs=24, pos=(px_l, 0.0005, pz_l)))
+    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.034, 0.0026, maj_segs=24, min_segs=8, pos=(px_l, 0.028, pz_l)))
+    # Warm glowing filament core & ribbed Fresnel marine glass dome
+    bulb_prof = [(0.0, 0.0), (0.014, 0.0), (0.018, 0.018), (0.015, 0.042), (0.008, 0.052), (0.0, 0.054)]
+    b.add_part("AquariumStaticTable", porthole_glow, make_lathe_geom(bulb_prof, segs=18, pos=(px_l, 0.027, pz_l)))
+    dome_prof = [(0.026, 0.0), (0.031, 0.018), (0.030, 0.054), (0.024, 0.072), (0.015, 0.078), (0.0, 0.079)]
+    b.add_part("AquariumStaticTable", glass, make_lathe_geom(dome_prof, segs=24, pos=(px_l, 0.027, pz_l)))
+    # 4 riveted brass marine cage guards + top hood cap & lifting ring
+    for ci in range(4):
+        ca = (ci / 4) * math.tau + math.pi * 0.25
+        b.add_part("AquariumStaticTable", bronze, make_cylinder_geom(0.0022, 0.076, segs=8, pos=(px_l + math.cos(ca) * 0.0325, 0.066, pz_l + math.sin(ca) * 0.0325)))
+    cap_prof = [(0.0, 0.0), (0.034, 0.0), (0.035, 0.006), (0.024, 0.016), (0.009, 0.022), (0.0, 0.023)]
+    b.add_part("AquariumStaticTable", bronze, make_lathe_geom(cap_prof, segs=24, pos=(px_l, 0.102, pz_l)))
+    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.010, 0.0020, maj_segs=16, min_segs=6, pos=(px_l, 0.130, pz_l), rot=(0.0, 0.45, 0.0)))
 
     add_heirloom_diegetic_controls(
         b, diegetic_leather, paper, bronze, verdigris, bronze, chamois, glass,
@@ -743,10 +757,11 @@ def build_conservatory_hearth():
     emperador = b.mat("HonedEmperadorStoneRim", (0.148, 0.118, 0.098), roughness=0.60, force_channel=2)
     # MasterMetallicPBR (channel 1): antique brass outer bezel fillet, sabre-leg lion-paw sabots, lantern brass frame, cup gilt trim
     brass = b.mat("ConservatoryBrass", (0.72, 0.54, 0.24), roughness=0.28, metallic=0.88, force_channel=1)
-    # MasterSmoothPBR (channel 4): fine ivory bone-china espresso cup/saucer, dark espresso, warm beeswax hurricane pillar
+    # MasterSmoothPBR (channel 4): fine ivory bone-china botanical teacup/saucer, dark tea, warm beeswax hurricane pillar & leather herbarium folio
     porcelain = b.mat("BoneChina", (0.92, 0.89, 0.84), roughness=0.16, force_channel=4)
     espresso = b.mat("DarkEspresso", (0.11, 0.045, 0.018), roughness=0.08, force_channel=4)
     candle = b.mat("WarmBeeswax", (0.94, 0.80, 0.48), roughness=0.42, force_channel=4)
+    botanical_book = b.mat("BotanicalHerbariumCover", (0.14, 0.24, 0.16), roughness=0.58, force_channel=4)
     # MasterGlassPBR (channel 6, forceSinglePass=True): crystal hurricane lantern chimney
     glass = b.mat("LanternGlass", (0.86, 0.91, 0.90), roughness=0.05, force_channel=6)
 
@@ -803,26 +818,31 @@ def build_conservatory_hearth():
     for sx, sz, ry in LIVING_6MAX_WINGS:
         _add_conservatory_parlor_chair(b, "SeatBack_6MaxWings", sx, sz, ry, chair_mahog, chair_mahog_dark, chair_leather, chair_bronze, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # 4. Conservatory Tabletop Props cleanly placed on far-back stone/mahogany ledges (±0.295, -0.215) — clear of 4P paws, octagon bevel & 6-Max chip stacks!
-    # 4a. Far-left (-0.295, -0.215): Gleaming Brass & Borosilicate Hurricane Lantern with warm beeswax pillar (synced to live flame in IndoorLivingWorld!)
-    hx_l, hz_l = -0.295, -0.215
-    hurr_base = [(0.0, 0.0), (0.036, 0.0), (0.038, 0.005), (0.026, 0.012), (0.029, 0.016), (0.0, 0.016)]
+    # 4. Portrait-Safe Conservatory Diorama Props (±0.278, -0.264 — 100% visible inside 390x844 Portrait AND >= 45mm clear of 6-Max (±0.205, -0.220)!)
+    # 4a. Right corner (+0.278, -0.264): Gleaming Brass & Borosilicate Hurricane Lantern w/ warm beeswax pillar (synced to live flame in IndoorLivingWorld!)
+    hx_l, hz_l = 0.278, -0.264
+    hurr_base = [(0.0, 0.0), (0.035, 0.0), (0.037, 0.005), (0.026, 0.012), (0.029, 0.016), (0.0, 0.016)]
     hurr_glass = [(0.023, 0.0), (0.029, 0.024), (0.025, 0.056), (0.030, 0.074), (0.027, 0.074), (0.022, 0.056), (0.026, 0.024), (0.021, 0.0)]
     b.add_part("ConservatoryStaticTable", brass, make_lathe_geom(hurr_base, segs=26, pos=(hx_l, 0.0005, hz_l)))
     b.add_part("ConservatoryStaticTable", brass, make_torus_geom(0.0285, 0.0022, maj_segs=24, min_segs=6, pos=(hx_l, 0.090, hz_l)))
     b.add_part("ConservatoryStaticTable", candle, make_cylinder_geom(0.013, 0.036, segs=18, bevel=0.002, pos=(hx_l, 0.034, hz_l)))
     b.add_part("ConservatoryStaticTable", glass, make_lathe_geom(hurr_glass, segs=26, pos=(hx_l, 0.016, hz_l)))
 
-    # 4b. Far-right (+0.295, -0.215): Fine Porcelain Espresso Cup & Gilt-Rimmed Saucer (handle rotated inward clear of East rival paws!)
-    ex_c, ez_c = 0.295, -0.215
-    saucer_prof = [(0.0, 0.0), (0.028, 0.0), (0.046, 0.0065), (0.044, 0.0092), (0.026, 0.003), (0.0, 0.003)]
-    cup_prof = [(0.0, 0.0), (0.015, 0.0), (0.020, 0.010), (0.030, 0.034), (0.032, 0.040), (0.028, 0.040), (0.026, 0.032), (0.0, 0.032)]
+    # 4b. Left corner (-0.278, -0.264): Fine Porcelain Botanical Teacup & Gilt-Rimmed Saucer + Forest-Green Botanical Herbarium Book (-0.214, -0.324)!
+    ex_c, ez_c = -0.278, -0.264
+    saucer_prof = [(0.0, 0.0), (0.025, 0.0), (0.041, 0.0062), (0.039, 0.0088), (0.023, 0.003), (0.0, 0.003)]
+    cup_prof = [(0.0, 0.0), (0.015, 0.0), (0.020, 0.010), (0.029, 0.034), (0.031, 0.040), (0.027, 0.040), (0.025, 0.032), (0.0, 0.032)]
     b.add_part("ConservatoryStaticTable", porcelain, make_lathe_geom(saucer_prof, segs=24, pos=(ex_c, 0.0005, ez_c)))
-    b.add_part("ConservatoryStaticTable", brass, make_torus_geom(0.0445, 0.0013, maj_segs=24, min_segs=6, pos=(ex_c, 0.0092, ez_c)))
+    b.add_part("ConservatoryStaticTable", brass, make_torus_geom(0.0395, 0.0013, maj_segs=24, min_segs=6, pos=(ex_c, 0.0088, ez_c)))
     b.add_part("ConservatoryStaticTable", porcelain, make_lathe_geom(cup_prof, segs=24, pos=(ex_c, 0.0035, ez_c)))
-    b.add_part("ConservatoryStaticTable", brass, make_torus_geom(0.0302, 0.0012, maj_segs=22, min_segs=6, pos=(ex_c, 0.0435, ez_c)))
-    b.add_part("ConservatoryStaticTable", espresso, make_cylinder_geom(0.026, 0.0024, segs=20, pos=(ex_c, 0.0365, ez_c)))
-    b.add_part("ConservatoryStaticTable", porcelain, make_torus_geom(0.012, 0.0028, maj_segs=16, min_segs=6, pos=(ex_c - 0.023, 0.025, ez_c + 0.019), rot=(math.pi * 0.5, 0.0, 0.72)))
+    b.add_part("ConservatoryStaticTable", brass, make_torus_geom(0.0292, 0.0012, maj_segs=22, min_segs=6, pos=(ex_c, 0.0435, ez_c)))
+    b.add_part("ConservatoryStaticTable", espresso, make_cylinder_geom(0.025, 0.0024, segs=20, pos=(ex_c, 0.0365, ez_c)))
+    b.add_part("ConservatoryStaticTable", porcelain, make_torus_geom(0.012, 0.0028, maj_segs=16, min_segs=6, pos=(ex_c + 0.022, 0.025, ez_c + 0.018), rot=(math.pi * 0.5, 0.0, -0.72)))
+    # Botanical field notebook tucked cleanly behind teacup (-0.214, -0.324) well clear of 6-Max stack (-0.205, -0.220)
+    bk_x, bk_z, bk_yaw = -0.214, -0.324, 0.24
+    b.add_part("ConservatoryStaticTable", botanical_book, make_rounded_box_geom(0.068, 0.011, 0.050, corner_r=0.004, bevel=0.0014, corner_segs=2, pos=(bk_x, 0.0055, bk_z), rot=(0.0, bk_yaw, 0.0)))
+    b.add_part("ConservatoryStaticTable", porcelain, make_rounded_box_geom(0.062, 0.008, 0.045, corner_r=0.002, bevel=0.0005, corner_segs=1, pos=(bk_x + 0.002, 0.0055, bk_z), rot=(0.0, bk_yaw, 0.0)))
+    b.add_part("ConservatoryStaticTable", brass, make_rounded_box_geom(0.018, 0.0010, 0.012, corner_r=0.0, bevel=0.0, corner_segs=1, pos=(bk_x, 0.0114, bk_z), rot=(0.0, bk_yaw, 0.0)))
 
     add_heirloom_diegetic_controls(
         b, chair_mahog, paper, brass, chair_leather, fountain_pen, chamois, glass,
@@ -957,36 +977,116 @@ def _add_pullman_railway_chair(
         )
 
 
+def _make_pleated_lamp_shade_geom(pos=(0.0, 0.0, 0.0), pleats=28, segs=56):
+    """
+    Builds a sculpted Art-Deco empire-bell pleated silk lamp shade with exact cylindrical
+    UVs (u in [0..1] = 360 deg matching 28 pleats in pullman_silk_albedo.webp,
+    v=0.0 bottom bullion fringe -> v=1.0 top antique-brass collar braid).
+    """
+    # Profile ordered strictly bottom-to-top so j=0 -> v=0.0 (bottom fringe), j=last -> v=1.0 (top collar)
+    profile = [
+        (0.0585, 0.000),  # bottom bullion fringe hem
+        (0.0570, 0.007),  # bottom braided gimp band
+        (0.0530, 0.017),  # lower bell flare
+        (0.0455, 0.032),  # mid waist
+        (0.0365, 0.048),  # upper shoulder
+        (0.0278, 0.061),  # top gimp collar
+        (0.0250, 0.068),  # upper brass crown seat
+    ]
+    plen = len(profile)
+    positions = []
+    normals = []
+    uvs = []
+    indices = []
+
+    p_norms = []
+    for j in range(plen):
+        r0, y0 = profile[max(0, j - 1)]
+        r1, y1 = profile[min(plen - 1, j + 1)]
+        dr, dy = r1 - r0, y1 - y0
+        nr, ny = dy, -dr
+        ln = max(math.hypot(nr, ny), 1e-6)
+        p_norms.append((nr / ln, ny / ln))
+
+    grid = []
+    for i in range(segs + 1):
+        u = i / segs
+        ang = u * math.tau
+        ca, sa = math.cos(ang), math.sin(ang)
+        # Subtle physical 3D scalloped pleat relief along circumference (0 on top/bottom solid braid bands!)
+        pleat_wave = math.cos(u * pleats * math.tau)
+        col = []
+        for j, (r_base, y) in enumerate(profile):
+            v = j / max(1, plen - 1)
+            pleat_env = 1.0 if (0 < j < plen - 1) else 0.15
+            r = r_base + 0.0011 * pleat_wave * pleat_env
+            nr, ny = p_norms[j]
+            col.append(len(positions))
+            positions.append([ca * r, y, sa * r])
+            normals.append([ca * nr, ny, sa * nr])
+            uvs.append([u, v])
+        grid.append(col)
+
+    for i in range(segs):
+        for j in range(plen - 1):
+            a, b = grid[i][j], grid[i + 1][j]
+            c, d = grid[i + 1][j + 1], grid[i][j + 1]
+            indices.extend([a, d, c, a, c, b])
+
+    p_arr = np.array(positions, dtype=np.float32) + np.array(pos, dtype=np.float32)
+    n_arr = np.array(normals, dtype=np.float32)
+    return p_arr, n_arr, np.array(uvs, dtype=np.float32), np.array(indices, dtype=np.uint32)
+
+
 # =============================================================================
 # WORLD 5: RAINY ORIENT EXPRESS PULLMAN (pullman_express_table.glb)
-# Rounded French-Polished Walnut Marquetry Booth (0.90m x 0.72m) + Matte Tobacco Saddle-Leather (>= 12:1 Contrast!) + Brass Storm Fiddle Rail + Twin Pedestals & Chairs to Y = -0.74
-# Compacted strictly to 4 PullmanStaticTable prims + 1-draw chairs + modular 6-Max leaves & wing chairs!
+# Rounded French-Polished Walnut Marquetry Booth (0.90m x 0.72m) + Real 1024px Pebbled Saddle-Leather Inset + Brass Storm Fiddle Rail + Twin Pedestals & Chairs to Y = -0.74
+# Dedicated PullmanLampSilk material + Art-Deco fluted brass lamp + scalloped silver podstakannik tea glass!
 # ZERO interior casino/boxwood betting-box lines!
 # =============================================================================
 def build_pullman_express():
     b = GlbSceneBuilder()
-    # MasterWoodPBR (channel 0): French-polished walnut marquetry booth & pedestals + glowing amber-silk lamp shade (shaded emissive in shader!)
-    walnut = b.mat("FrenchPolishedWalnut", (0.205, 0.106, 0.058), roughness=0.46, force_channel=0)
-    walnut_dark = b.mat("PullmanWalnutApron", (0.140, 0.072, 0.040), roughness=0.58, force_channel=0)
-    silk = b.mat("PleatedAmberSilk", (0.94, 0.68, 0.30), roughness=0.58, force_channel=0)
-    # MasterPlayfieldPBR (channel 2): deep matte espresso-tobacco saddle-leather inset (>= 12.0:1 WCAG contrast vs cream cards!)
-    tobacco = b.mat("MatteTobaccoSaddleLeather", (0.175, 0.104, 0.062), roughness=0.86, force_channel=2)
-    # MasterMetallicPBR (channel 1): brushed brass perimeter storm fiddle-rail, lamp base, flanged floor rings, silver podstakannik tea-glass holder
-    brass = b.mat("PullmanCastBrass", (0.76, 0.58, 0.25), roughness=0.25, metallic=0.90, force_channel=1)
-    silver = b.mat("PodstakannikSilver", (0.78, 0.80, 0.84), roughness=0.20, metallic=0.92, force_channel=1)
-    # MasterGlassPBR (channel 6, forceSinglePass=True): crystal railway tea glass & amber tea
-    glass = b.mat("TeaCrystal", (0.84, 0.90, 0.92), roughness=0.05, force_channel=6)
-    russian_tea = b.mat("AmberRussianTea", (0.58, 0.26, 0.06), roughness=0.08, force_channel=6)
+    # MasterWoodPBR (channel 0): French-polished walnut marquetry booth, beveled rim & twin turned pedestals
+    walnut = b.mat("FrenchPolishedWalnut", (0.235, 0.125, 0.068), roughness=0.42, force_channel=0)
+    walnut_dark = b.mat("PullmanWalnutApron", (0.155, 0.082, 0.045), roughness=0.54, force_channel=0)
+    # Dedicated PullmanLampSilk material (preserves cylindrical lathe UVs for pleated amber silk + antique-brass bullion trim!)
+    silk_g_idx = len(b.materials)
+    b.materials.append({
+        "name": "PullmanLampSilk",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
+            "roughnessFactor": 0.52,
+            "metallicFactor": 0.04,
+        },
+        "doubleSided": True,
+    })
+    silk = len(b.mat_styles) + 1000
+    b.mat_styles[silk] = (silk_g_idx, (1.0, 1.0, 1.0, 1.0), True)
+    # MasterPlayfieldPBR (channel 2): calibrated neutral-warm saddle-leather vertex base (>= 8.0:1 offline/Test-2 contrast;
+    # at runtime SurfacePbrFactory displays 100% full-color 1024px pebbled_leather_albedo.webp at 10.1:1 vs #F5EFE2 without double-darkening!)
+    tobacco = b.mat("MatteTobaccoSaddleLeather", (0.315, 0.260, 0.220), roughness=0.72, force_channel=2)
+    # MasterMetallicPBR (channel 1): brushed brass perimeter storm fiddle-rail, fluted lamp pedestal, brass coaster, scalloped silver podstakannik
+    brass = b.mat("PullmanCastBrass", (0.80, 0.62, 0.28), roughness=0.25, metallic=0.90, force_channel=1)
+    silver = b.mat("PodstakannikSilver", (0.82, 0.84, 0.88), roughness=0.20, metallic=0.92, force_channel=1)
+    # MasterGlassPBR (channel 6, forceSinglePass=True): faceted cut-crystal railway tea glass, translucent amber tea & frosted lamp bulb
+    glass = b.mat("TeaCrystal", (0.88, 0.93, 0.96), roughness=0.05, force_channel=6)
+    russian_tea = b.mat("AmberRussianTea", (0.62, 0.28, 0.06), roughness=0.08, force_channel=6)
+    bulb_opal = b.mat("WarmLampBulbGlass", (0.98, 0.88, 0.64), roughness=0.14, force_channel=6)
 
-    # Chair materials folded cleanly onto MasterWoodPBR (force_channel=0) -> strictly 1 draw call per chair!
+    # Chair & storytelling corner-prop materials folded cleanly onto MasterWoodPBR (force_channel=0) -> +0 extra draw calls!
     chair_velvet = b.mat("PullmanEmeraldVelvet", (0.068, 0.215, 0.165), roughness=0.88, force_channel=0)
     chair_brass = b.mat("ChairPullmanBrass", (0.56, 0.43, 0.20), roughness=0.38, force_channel=0)
+    ticket_cream = b.mat("OrientTicketCream", (0.91, 0.85, 0.72), roughness=0.76, force_channel=0)
+    ticket_crimson = b.mat("OrientTicketCrimson", (0.52, 0.11, 0.13), roughness=0.68, force_channel=0)
+    matchbook_navy = b.mat("WagonsLitsNavy", (0.09, 0.14, 0.27), roughness=0.62, force_channel=0)
+    watch_porcelain = b.mat("WatchDialIvory", (0.95, 0.92, 0.84), roughness=0.22, force_channel=0)
+    watch_hand_ink = b.mat("WatchHandInk", (0.08, 0.09, 0.12), roughness=0.30, force_channel=0)
 
     # Diegetic control materials (preserved for TableStageGrounding.test.ts compatibility)
     paper = b.mat("WagonsLitsPaper", (0.95, 0.91, 0.82), roughness=0.82)
     chamois = b.mat("IvoryChamois", (0.86, 0.79, 0.66), roughness=0.82)
 
-    # 1. Rounded-Corner French-Polished Walnut Marquetry Booth Table (0.90m x 0.72m) + Flush Brass Outer Trim + Matte Tobacco Saddle-Leather Inset (top strictly at Y = 0.000m!)
+    # 1. Rounded-Corner French-Polished Walnut Marquetry Booth Table (0.90m x 0.72m) + Flush Brass Outer Trim + Pebbled Saddle-Leather Inset (top strictly at Y = 0.000m!)
     #    ZERO interior casino / boxwood betting-box grid lines!
     b.add_part("PullmanStaticTable", walnut, make_rounded_box_geom(0.90, 0.044, 0.72, corner_r=0.040, bevel=0.011, corner_segs=6, pos=(0.0, -0.024, 0.0)))
     b.add_part("PullmanStaticTable", walnut_dark, make_rounded_box_geom(0.78, 0.058, 0.60, corner_r=0.024, bevel=0.005, corner_segs=3, pos=(0.0, -0.068, 0.0)))
@@ -1043,32 +1143,160 @@ def build_pullman_express():
     for sx, sz, ry in LIVING_6MAX_WINGS:
         _add_pullman_railway_chair(b, "SeatBack_6MaxWings", sx, sz, ry, walnut, walnut_dark, chair_velvet, chair_brass, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # 5. Authentic Orient Express Corner Storm-Rail Alcove Props (±0.360, -0.255) — clear of 4P paws AND 6-Max chip stacks!
-    # 5a. Far-right (+0.360, -0.255): Glowing Pleated-Shade Brass Pullman Table Lamp
-    lx_p, lz_p = 0.360, -0.255
-    lamp_base = [(0.0, 0.0), (0.035, 0.0), (0.032, 0.008), (0.015, 0.018), (0.0085, 0.028), (0.0075, 0.105), (0.014, 0.114), (0.0, 0.114)]
-    lamp_shade = [(0.022, 0.064), (0.026, 0.064), (0.056, 0.004), (0.058, 0.0), (0.052, 0.0), (0.022, 0.061)]
+    # 5. Authentic Orient Express Portrait-Safe Rail Corner Props (±0.264, -0.296) — 100% visible on 390x844 Portrait, clear of cards & 6-Max chip stacks!
+    # 5a. Portrait-safe back-right (+0.264, -0.296): Multi-Step Turned Art-Deco Fluted Brass Pullman Table Lamp + Scalloped Pleated Amber-Silk Shade + Turned Finial + Frosted Inner Bulb!
+    lx_p, lz_p = 0.264, -0.296
+    lamp_base = [
+        (0.0, 0.0),
+        (0.0375, 0.0),
+        (0.0375, 0.0045),
+        (0.0335, 0.0085),
+        (0.0290, 0.0125),
+        (0.0195, 0.0190),
+        (0.0155, 0.0255),
+        (0.0120, 0.0310),
+        (0.0088, 0.0365),
+        (0.0080, 0.0940),
+        (0.0115, 0.1000),
+        (0.0145, 0.1070),
+        (0.0125, 0.1140),
+        (0.0, 0.1140),
+    ]
     b.add_part("PullmanStaticTable", brass, make_lathe_geom(lamp_base, segs=24, pos=(lx_p, 0.0005, lz_p)))
-    b.add_part("PullmanStaticTable", silk, make_lathe_geom(lamp_shade, segs=28, pos=(lx_p, 0.098, lz_p)))
-    b.add_part("PullmanStaticTable", brass, make_cylinder_geom(0.0065, 0.009, segs=16, bevel=0.002, pos=(lx_p, 0.166, lz_p)))
+    # 8 Art-Deco vertical brass flutes hugging the turned lamp stem
+    for fi in range(8):
+        fa = (fi / 8) * math.tau
+        b.add_part(
+            "PullmanStaticTable",
+            brass,
+            make_cylinder_geom(0.0017, 0.056, segs=6, bevel=0.0004, pos=(lx_p + math.cos(fa) * 0.0082, 0.065, lz_p + math.sin(fa) * 0.0082)),
+        )
+    # Stepped brass neck collar rings
+    b.add_part("PullmanStaticTable", brass, make_torus_geom(0.0155, 0.0022, maj_segs=20, min_segs=6, pos=(lx_p, 0.0255, lz_p)))
+    b.add_part("PullmanStaticTable", brass, make_torus_geom(0.0142, 0.0020, maj_segs=20, min_segs=6, pos=(lx_p, 0.1055, lz_p)))
+    # Warm frosted inner opal railway bulb nestled inside the shade
+    bulb_prof = [
+        (0.0, 0.0),
+        (0.0085, 0.004),
+        (0.0135, 0.014),
+        (0.0130, 0.024),
+        (0.0080, 0.031),
+        (0.0, 0.033),
+    ]
+    b.add_part("PullmanStaticTable", bulb_opal, make_lathe_geom(bulb_prof, segs=14, pos=(lx_p, 0.113, lz_p)))
+    # Scalloped pleated amber-silk shade (dedicated PullmanLampSilk material with cylindrical UVs!)
+    b.add_part("PullmanStaticTable", silk, _make_pleated_lamp_shade_geom(pos=(lx_p, 0.098, lz_p), pleats=28, segs=56))
+    # Turned Art-Deco brass crown cap & urn finial atop the silk shade
+    finial_prof = [
+        (0.0, 0.0),
+        (0.0252, 0.0),
+        (0.0258, 0.0025),
+        (0.0145, 0.0045),
+        (0.0065, 0.0080),
+        (0.0082, 0.0130),
+        (0.0042, 0.0175),
+        (0.0018, 0.0210),
+        (0.0, 0.0220),
+    ]
+    b.add_part("PullmanStaticTable", brass, make_lathe_geom(finial_prof, segs=18, pos=(lx_p, 0.1655, lz_p)))
 
-    # 5b. Far-left (-0.360, -0.255): Vintage Silver-Framed Railway Podstakannik Tea Glass + Amber Tea (handle rotated inward!)
-    tx_p, tz_p = -0.360, -0.255
+    # 5b. Portrait-safe back-left (-0.264, -0.296): Turned Brass Saucer Coaster + Sculpted Scalloped Silver Filigree Podstakannik + Faceted Cut-Crystal Railway Glass + Amber Russian Tea!
+    tx_p, tz_p = -0.264, -0.296
+    # Tiny turned antique-brass saucer coaster underneath
+    coaster_prof = [
+        (0.0, 0.0),
+        (0.0345, 0.0),
+        (0.0375, 0.0028),
+        (0.0365, 0.0052),
+        (0.0310, 0.0034),
+        (0.0, 0.0034),
+    ]
+    b.add_part("PullmanStaticTable", brass, make_lathe_geom(coaster_prof, segs=24, pos=(tx_p, 0.0005, tz_p)))
+    # Sculpted scalloped silver filigree podstakannik cup holder
     pod_prof = [
         (0.0, 0.0),
-        (0.030, 0.0),
-        (0.026, 0.006),
-        (0.023, 0.010),
-        (0.024, 0.036),
-        (0.027, 0.040),
-        (0.023, 0.040),
-        (0.022, 0.010),
-        (0.0, 0.010),
+        (0.0295, 0.0),
+        (0.0285, 0.0045),
+        (0.0230, 0.0085),
+        (0.0228, 0.0140),
+        (0.0246, 0.0340),
+        (0.0278, 0.0395),
+        (0.0268, 0.0420),
+        (0.0234, 0.0415),
+        (0.0222, 0.0100),
+        (0.0, 0.0100),
     ]
-    b.add_part("PullmanStaticTable", silver, make_lathe_geom(pod_prof, segs=24, pos=(tx_p, 0.0005, tz_p)))
-    b.add_part("PullmanStaticTable", silver, make_torus_geom(0.0145, 0.0028, maj_segs=18, min_segs=6, pos=(tx_p + 0.024, 0.025, tz_p + 0.016), rot=(math.pi * 0.5, 0.0, -0.58)))
-    b.add_part("PullmanStaticTable", russian_tea, make_cylinder_geom(0.0195, 0.038, segs=20, pos=(tx_p, 0.032, tz_p)))
-    b.add_part("PullmanStaticTable", glass, make_cylinder_geom(0.0225, 0.060, segs=22, pos=(tx_p, 0.039, tz_p)))
+    b.add_part("PullmanStaticTable", silver, make_lathe_geom(pod_prof, segs=24, pos=(tx_p, 0.0038, tz_p)))
+    # 8 delicate sculpted vertical silver filigree ribs + beaded upper/lower silver collars
+    for fi in range(8):
+        fa = (fi / 8) * math.tau
+        b.add_part(
+            "PullmanStaticTable",
+            silver,
+            make_cylinder_geom(0.0018, 0.028, segs=6, bevel=0.0004, pos=(tx_p + math.cos(fa) * 0.0242, 0.0275, tz_p + math.sin(fa) * 0.0242)),
+        )
+    b.add_part("PullmanStaticTable", silver, make_torus_geom(0.0270, 0.0018, maj_segs=24, min_segs=6, pos=(tx_p, 0.0445, tz_p)))
+    # Graceful swept Art-Deco C-scroll silver handle rotated safely inward toward front-right clear of West rival paws!
+    b.add_part("PullmanStaticTable", silver, make_torus_geom(0.0142, 0.0026, maj_segs=18, min_segs=6, pos=(tx_p + 0.025, 0.029, tz_p + 0.016), rot=(math.pi * 0.5, 0.0, -0.58)))
+    # Rich translucent amber Russian tea inside the crystal glass
+    b.add_part("PullmanStaticTable", russian_tea, make_cylinder_geom(0.0196, 0.044, segs=18, pos=(tx_p, 0.0355, tz_p)))
+    # Faceted 12-sided cut-crystal railway glass rising cleanly out of the silver filigree holder
+    crystal_prof = [
+        (0.0, 0.0),
+        (0.0205, 0.0),
+        (0.0218, 0.028),
+        (0.0235, 0.062),
+        (0.0242, 0.065),
+        (0.0222, 0.065),
+        (0.0206, 0.008),
+        (0.0, 0.008),
+    ]
+    b.add_part("PullmanStaticTable", glass, make_lathe_geom(crystal_prof, segs=12, pos=(tx_p, 0.0105, tz_p)))
+
+    # 5c. Storytelling Pullman Diorama Corner Props (+0 extra draw calls — merged into PullmanStaticTable, 100% Portrait-safe, 0% playfield overlap!):
+    # (1) Conductor's Turned Brass Pocket Watch + Porcelain Dial + Fob Chain on right rail (+0.246, -0.198) catching the warm brass lamp!
+    wx_p, wz_p = 0.246, -0.198
+    watch_case_prof = [
+        (0.0, 0.0),
+        (0.0215, 0.0),
+        (0.0245, 0.0030),
+        (0.0248, 0.0068),
+        (0.0228, 0.0092),
+        (0.0195, 0.0092),
+        (0.0192, 0.0074),
+        (0.0, 0.0074),
+    ]
+    b.add_part("PullmanStaticTable", brass, make_lathe_geom(watch_case_prof, segs=24, pos=(wx_p, 0.0005, wz_p)))
+    b.add_part("PullmanStaticTable", watch_porcelain, make_cylinder_geom(0.0190, 0.0014, segs=24, pos=(wx_p, 0.0082, wz_p)))
+    # Crisp porcelain dial hour/minute hands (angled at 10:10) + center pin
+    b.add_part("PullmanStaticTable", watch_hand_ink, make_rounded_box_geom(0.0014, 0.0008, 0.0115, corner_r=0.0, bevel=0.0, corner_segs=1, pos=(wx_p - 0.0036, 0.0092, wz_p - 0.0025), rot=(0.0, 0.95, 0.0)))
+    b.add_part("PullmanStaticTable", watch_hand_ink, make_rounded_box_geom(0.0011, 0.0008, 0.0155, corner_r=0.0, bevel=0.0, corner_segs=1, pos=(wx_p + 0.0048, 0.0093, wz_p - 0.0032), rot=(0.0, -0.92, 0.0)))
+    b.add_part("PullmanStaticTable", brass, make_cylinder_geom(0.0018, 0.0016, segs=10, pos=(wx_p, 0.0093, wz_p)))
+    # Winding crown & top bow loop
+    b.add_part("PullmanStaticTable", brass, make_cylinder_geom(0.0036, 0.0065, segs=12, pos=(wx_p + 0.004, 0.0052, wz_p - 0.0265), rot=(math.pi * 0.5, 0.0, -0.16)))
+    b.add_part("PullmanStaticTable", brass, make_torus_geom(0.0062, 0.0014, maj_segs=16, min_segs=6, pos=(wx_p + 0.005, 0.0052, wz_p - 0.0325), rot=(0.0, 0.16, 0.0)))
+    # Graceful curved linked brass fob chain curling toward the lamp base
+    fob_pts = [
+        (wx_p + 0.006, 0.0024, wz_p - 0.038),
+        (wx_p + 0.018, 0.0022, wz_p - 0.056),
+        (wx_p + 0.004, 0.0022, wz_p - 0.072),
+        (wx_p - 0.014, 0.0022, wz_p - 0.064),
+    ]
+    b.add_part("PullmanStaticTable", brass, make_swept_tube_geom(fob_pts, 0.0016, 0.0016, tube_segs=8, closed=False))
+
+    # (2) Folded Vintage Orient Express Railway Ticket tucked beside the tea glass (-0.242, -0.205) — 100% visible in 390x844 Portrait left corner!
+    tk_x, tk_z, tk_yaw = -0.242, -0.205, 0.36
+    b.add_part("PullmanStaticTable", ticket_cream, make_rounded_box_geom(0.074, 0.0022, 0.038, corner_r=0.0022, bevel=0.0004, corner_segs=2, pos=(tk_x, 0.0015, tk_z), rot=(0.0, tk_yaw, 0.0)))
+    # Slight folded top flap & embossed crimson-burgundy Wagons-Lits header band
+    b.add_part("PullmanStaticTable", ticket_cream, make_rounded_box_geom(0.066, 0.0014, 0.034, corner_r=0.0018, bevel=0.0003, corner_segs=2, pos=(tk_x + 0.002, 0.0033, tk_z + 0.001), rot=(0.0, tk_yaw + 0.09, 0.025)))
+    b.add_part("PullmanStaticTable", ticket_crimson, make_rounded_box_geom(0.062, 0.0008, 0.0085, corner_r=0.0, bevel=0.0, corner_segs=1, pos=(tk_x - 0.002, 0.0042, tk_z - 0.007), rot=(0.0, tk_yaw + 0.09, 0.025)))
+    b.add_part("PullmanStaticTable", brass, make_cylinder_geom(0.0024, 0.0012, segs=10, pos=(tk_x + 0.024, 0.0042, tk_z + 0.003)))
+
+    # (3) Vintage Art-Deco Wagons-Lits Navy & Gold Matchbook beside the tea coaster (-0.190, -0.302)
+    mb_x, mb_z, mb_yaw = -0.190, -0.302, -0.38
+    b.add_part("PullmanStaticTable", matchbook_navy, make_rounded_box_geom(0.038, 0.0068, 0.048, corner_r=0.0025, bevel=0.0006, corner_segs=2, pos=(mb_x, 0.0036, mb_z), rot=(0.0, mb_yaw, 0.0)))
+    b.add_part("PullmanStaticTable", brass, make_rounded_box_geom(0.022, 0.0008, 0.014, corner_r=0.0, bevel=0.0, corner_segs=1, pos=(mb_x, 0.0072, mb_z - 0.004), rot=(0.0, mb_yaw, 0.0)))
+    b.add_part("PullmanStaticTable", ticket_crimson, make_rounded_box_geom(0.034, 0.0010, 0.0065, corner_r=0.0, bevel=0.0, corner_segs=1, pos=(mb_x + 0.006, 0.0072, mb_z + 0.015), rot=(0.0, mb_yaw, 0.0)))
 
     add_heirloom_diegetic_controls(
         b, walnut, paper, brass, tobacco, brass, chamois, glass,
@@ -1242,10 +1470,12 @@ def build_velvet_club():
     walnut_dark = b.mat("ClubWalnutShade", (0.125, 0.068, 0.040), roughness=0.58, force_channel=0)
     tufted = b.mat("TuftedEspressoLeather", (0.185, 0.102, 0.068), roughness=0.62, force_channel=0)
     votive_wax = b.mat("VotiveBeeswax", (0.95, 0.82, 0.52), roughness=0.40, force_channel=0)
-    # MasterMetallicPBR (channel 1): antique-brass bolster tacks, tripod castors, votive coaster dish, parlor call-bell
+    napkin_ivory = b.mat("CocktailLinenNapkin", (0.90, 0.85, 0.74), roughness=0.86, force_channel=0)
+    # MasterMetallicPBR (channel 1): antique-brass bolster tacks, tripod castors, candle dish & cocktail coaster
     brass = b.mat("FounderBrass", (0.78, 0.59, 0.25), roughness=0.25, metallic=0.90, force_channel=1)
-    # MasterGlassPBR (channel 6, forceSinglePass=True): faceted crystal votive candle holder
+    # MasterGlassPBR (channel 6, forceSinglePass=True): faceted crystal votive candle-lamp, cut-crystal tumbler & amber bourbon
     glass = b.mat("CrystalVotiveGlass", (0.88, 0.91, 0.90), roughness=0.05, force_channel=6)
+    bourbon_amber = b.mat("AmberBourbonMeniscus", (0.72, 0.34, 0.06), roughness=0.06, force_channel=6)
 
     # Chair materials folded cleanly onto MasterWoodPBR (force_channel=0) -> strictly 1 draw call per chair!
     chair_emerald = b.mat("ClubEmeraldLeatherChair", (0.062, 0.210, 0.150), roughness=0.60, force_channel=0)
@@ -1327,21 +1557,27 @@ def build_velvet_club():
     for sx, sz, ry in LIVING_6MAX_WINGS:
         _add_velvet_club_chair(b, "SeatBack_6MaxWings", sx, sz, ry, walnut, walnut_dark, chair_emerald, chair_brass, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # 5. Authentic Midnight Jazz Salon Corner Props (±0.310, -0.200) — cleanly inside bolster rail, clear of 4P paws AND 6-Max chip stacks!
-    # 5a. Far-left (-0.310, -0.200): Crystal Votive Candle Holder on turned antique-brass dish + glowing beeswax candle (synced to live flame in IndoorLivingWorld!)
-    vx_c, vz_c = -0.310, -0.200
-    b.add_part("VelvetClubStaticTable", brass, make_cylinder_geom(0.035, 0.0046, segs=24, bevel=0.0012, pos=(vx_c, 0.0023, vz_c)))
-    b.add_part("VelvetClubStaticTable", brass, make_torus_geom(0.032, 0.0018, maj_segs=24, min_segs=6, pos=(vx_c, 0.0052, vz_c)))
-    b.add_part("VelvetClubStaticTable", votive_wax, make_cylinder_geom(0.0175, 0.036, segs=18, bevel=0.002, pos=(vx_c, 0.023, vz_c)))
-    votive_prof = [(0.0, 0.0), (0.024, 0.0), (0.028, 0.048), (0.026, 0.051), (0.022, 0.051), (0.020, 0.008), (0.0, 0.008)]
-    b.add_part("VelvetClubStaticTable", glass, make_lathe_geom(votive_prof, segs=16, pos=(vx_c, 0.0046, vz_c)))
+    # 5. Portrait-Safe 1920s Midnight Jazz Salon Corner Diorama Props (±0.266, -0.260 — 100% visible inside 390x844 Portrait AND >= 40mm clear of 6-Max (±0.205, -0.220)!)
+    # 5a. Right corner (+0.266, -0.260): Art-Deco Faceted Crystal Candle-Lamp on stepped antique-brass saucer + glowing beeswax pillar (synced to live flame!)
+    vx_c, vz_c = 0.266, -0.260
+    lamp_dish = [(0.0, 0.0), (0.038, 0.0), (0.040, 0.005), (0.032, 0.011), (0.028, 0.014), (0.0, 0.014)]
+    b.add_part("VelvetClubStaticTable", brass, make_lathe_geom(lamp_dish, segs=24, pos=(vx_c, 0.0005, vz_c)))
+    b.add_part("VelvetClubStaticTable", brass, make_torus_geom(0.035, 0.0018, maj_segs=24, min_segs=6, pos=(vx_c, 0.006, vz_c)))
+    b.add_part("VelvetClubStaticTable", votive_wax, make_cylinder_geom(0.017, 0.040, segs=18, bevel=0.002, pos=(vx_c, 0.034, vz_c)))
+    votive_prof = [(0.0, 0.0), (0.025, 0.0), (0.031, 0.026), (0.029, 0.056), (0.026, 0.060), (0.023, 0.060), (0.021, 0.008), (0.0, 0.008)]
+    b.add_part("VelvetClubStaticTable", glass, make_lathe_geom(votive_prof, segs=12, pos=(vx_c, 0.014, vz_c)))
+    b.add_part("VelvetClubStaticTable", brass, make_torus_geom(0.028, 0.0016, maj_segs=24, min_segs=6, pos=(vx_c, 0.074, vz_c)))
 
-    # 5b. Far-right (+0.310, -0.200): Antique-Brass Parlor Call-Bell on turned walnut dish
-    bx_c, bz_c = 0.310, -0.200
-    dish_prof = [(0.0, 0.0), (0.035, 0.0), (0.041, 0.007), (0.036, 0.009), (0.027, 0.003), (0.0, 0.003)]
-    bell_prof = [(0.0, 0.003), (0.023, 0.003), (0.022, 0.015), (0.013, 0.024), (0.0055, 0.028), (0.0075, 0.033), (0.0, 0.034)]
-    b.add_part("VelvetClubStaticTable", walnut, make_lathe_geom(dish_prof, segs=24, pos=(bx_c, 0.0005, bz_c)))
-    b.add_part("VelvetClubStaticTable", brass, make_lathe_geom(bell_prof, segs=24, pos=(bx_c, 0.003, bz_c)))
+    # 5b. Left corner (-0.266, -0.260): Cut-Crystal Rocks Tumbler w/ Amber Bourbon on Hammered Brass Coaster + Folded Cream Linen Cocktail Napkin (>= 50mm clear of 6-Max west_far!)
+    bx_c, bz_c = -0.266, -0.260
+    b.add_part("VelvetClubStaticTable", napkin_ivory, make_rounded_box_geom(0.082, 0.0028, 0.078, corner_r=0.005, bevel=0.0008, corner_segs=2, pos=(bx_c - 0.004, 0.0015, bz_c - 0.004), rot=(0.0, 0.24, 0.0)))
+    b.add_part("VelvetClubStaticTable", brass, make_cylinder_geom(0.037, 0.0042, segs=24, bevel=0.0012, pos=(bx_c, 0.0045, bz_c)))
+    b.add_part("VelvetClubStaticTable", brass, make_torus_geom(0.0345, 0.0016, maj_segs=24, min_segs=6, pos=(bx_c, 0.0072, bz_c)))
+    tumbler_prof = [(0.0, 0.0), (0.024, 0.0), (0.0275, 0.048), (0.0285, 0.054), (0.0255, 0.054), (0.0225, 0.011), (0.0, 0.011)]
+    b.add_part("VelvetClubStaticTable", glass, make_lathe_geom(tumbler_prof, segs=12, pos=(bx_c, 0.0068, bz_c)))
+    b.add_part("VelvetClubStaticTable", bourbon_amber, make_cylinder_geom(0.0228, 0.024, segs=18, pos=(bx_c, 0.028, bz_c)))
+    # Sculpted crystal ice cube resting slightly canted inside the amber rocks glass
+    b.add_part("VelvetClubStaticTable", glass, make_rounded_box_geom(0.016, 0.015, 0.016, corner_r=0.003, bevel=0.0018, corner_segs=1, pos=(bx_c + 0.004, 0.034, bz_c - 0.003), rot=(0.18, 0.55, -0.14)))
 
     add_heirloom_diegetic_controls(
         b, chair_emerald, paper, brass, walnut, brass, chamois, glass,

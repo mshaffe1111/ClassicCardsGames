@@ -6,7 +6,19 @@ export type AcousticEnsembleKind =
   | 'harp_and_strings'
   | 'chamber_woodwinds_strings'
   | 'folk_harp_cello_strings'
-  | 'string_quartet_notturno';
+  | 'string_quartet_notturno'
+  | 'acoustic_folk_guitar'
+  | 'bossa_nova_ensemble'
+  | 'underwater_ambient'
+  | 'felt_upright_piano'
+  | 'midnight_lofi'
+  | 'jazz_piano_trio'
+  | 'solo_jazz_guitar'
+  | 'lounge_chillhop'
+  | 'velvet_jazz_hop'
+  | 'impressionist_piano'
+  | 'smooth_archtop_jazz'
+  | 'acoustic_folk_strings';
 
 export type AnimalVocalMood = 'smug' | 'shock' | 'sly' | 'salty' | 'curious' | 'cheer';
 
@@ -36,6 +48,16 @@ export type MicroTactileTickKind =
   | 'snap_commit'
   | 'table_cam_lock';
 
+export type MicroWinCelebrationKind =
+  | 'old_maid_pair'
+  | 'go_fish_book'
+  | 'gin_meld_lock'
+  | 'hearts_broken'
+  | 'qspade'
+  | 'crazy_eight_wild';
+
+export type MenuUiFoleyKind = 'tray_open' | 'tray_close' | 'toggle_snap' | 'chip_splash';
+
 export type ExtendedAudioEventId =
   | AudioEventId
   | 'mascot_peacock'
@@ -46,6 +68,7 @@ export interface MusicTrackDef {
   id: string;
   title: string;
   subtitle: string;
+  genre: string;
   url: string;
   wavUrl?: string;
   bpm: number;
@@ -53,76 +76,151 @@ export interface MusicTrackDef {
   ensemble?: AcousticEnsembleKind;
 }
 
+/**
+ * 14-Station Multi-Genre Real-Instrument Jukebox:
+ * Subtle, warm, zero-keyboard-slop tracks designed for hours of relaxed tabletop play
+ * with automatic smooth playlist advance so no loop ever wears thin.
+ */
 export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   {
     id: 'track_01',
-    title: 'Sunlit Violin & Lute Pastorale',
-    subtitle: 'Solo Baroque violin, plucked theorbo-lute & pizzicato strings to final tonic cadence — Vivaldi RV 558 Andante',
+    title: 'Sunlit Porch Fingerstyle',
+    subtitle: 'Acoustic Folk • Intimate fingerpicked steel-string guitar for golden-hour tables',
+    genre: 'Acoustic Folk',
     url: './audio/music/track_01.mp3',
-    wavUrl: './audio/music/track_01.wav',
-    bpm: 68,
-    durationHintSec: 63.2,
-    ensemble: 'classical_guitar_chamber',
+    bpm: 82,
+    durationHintSec: 31.1,
+    ensemble: 'acoustic_folk_guitar',
   },
   {
     id: 'track_02',
-    title: 'Hearthside Violin & Cello Lento',
-    subtitle: 'Intimate chamber violin, viola & cello cantabile dialogue resolving to quiet final chord — Dvořák Op. 96 Lento',
+    title: 'Morning Café Bossa',
+    subtitle: 'Bossa Nova • Warm nylon guitar, upright bass & soft brushed rhythm',
+    genre: 'Bossa Nova',
     url: './audio/music/track_02.mp3',
-    wavUrl: './audio/music/track_02.wav',
-    bpm: 62,
-    durationHintSec: 74.0,
-    ensemble: 'folk_harp_cello_strings',
+    bpm: 94,
+    durationHintSec: 60.4,
+    ensemble: 'bossa_nova_ensemble',
   },
   {
     id: 'track_03',
-    title: 'Pelagic String Quartet Meditation',
-    subtitle: 'Expressive four-part polyphonic string quartet fantasia & gossamer opening harmonics — Suk Meditation Op. 35a',
+    title: 'Velvet Vibraphone Salon',
+    subtitle: 'Vintage Lounge • Live acoustic vibraphone, upright bass & brushed congas',
+    genre: 'Vintage Lounge',
     url: './audio/music/track_03.mp3',
-    wavUrl: './audio/music/track_03.wav',
-    bpm: 60,
-    durationHintSec: 75.8,
-    ensemble: 'harp_and_strings',
+    bpm: 96,
+    durationHintSec: 66.4,
+    ensemble: 'lounge_chillhop',
   },
   {
     id: 'track_04',
-    title: 'Glasshouse Woodwind & Strings Pastorale',
-    subtitle: 'Singing 6/8 pastoral woodwinds & intimate botanical chamber strings — Chamber Pastorale Adagio',
+    title: 'Warm Felt Upright',
+    subtitle: 'Felt Piano • Close-miked wooden upright piano & hushed parlor air',
+    genre: 'Felt Piano',
     url: './audio/music/track_04.mp3',
-    wavUrl: './audio/music/track_04.wav',
-    bpm: 64,
-    durationHintSec: 71.6,
-    ensemble: 'chamber_woodwinds_strings',
+    bpm: 74,
+    durationHintSec: 44.0,
+    ensemble: 'felt_upright_piano',
   },
   {
     id: 'track_05',
-    title: 'Sleeper-Car Piano Nocturne',
-    subtitle: 'Intimate cantabile solo grand piano nocturne for rainy rails — Chopin Nocturne Op. 55 No. 2',
+    title: 'Midnight Blues Quartet',
+    subtitle: 'Smoky Jazz • Live muted trumpet, warm Rhodes, walking bass & blues sax',
+    genre: 'Midnight Jazz',
     url: './audio/music/track_05.mp3',
-    wavUrl: './audio/music/track_05.wav',
-    bpm: 66,
-    durationHintSec: 84.8,
-    ensemble: 'felt_piano_nocturne',
+    bpm: 84,
+    durationHintSec: 68.0,
+    ensemble: 'velvet_jazz_hop',
   },
   {
     id: 'track_06',
-    title: 'Velvet Parlor String Notturno',
-    subtitle: 'Warm cantabile chamber string quartet Andante & floating harmonic coda — Borodin Quartet No. 2 Notturno',
+    title: 'Velvet Quarter Swing',
+    subtitle: 'Acoustic Jazz • Live tenor sax ballad melting into hollow-body jazz guitar',
+    genre: 'Acoustic Jazz',
     url: './audio/music/track_06.mp3',
-    wavUrl: './audio/music/track_06.wav',
-    bpm: 70,
-    durationHintSec: 63.8,
-    ensemble: 'string_quartet_notturno',
+    bpm: 92,
+    durationHintSec: 74.2,
+    ensemble: 'jazz_piano_trio',
   },
   {
     id: 'track_07',
-    title: 'Twilight Harp & Strings Pastorale',
-    subtitle: 'Luminous French concert harp arpeggios, hushed chamber strings & closing bell harmonics — Debussy Danse Sacrée',
+    title: 'Sentimental Fingerstyle',
+    subtitle: 'Jazz Guitar • Solo acoustic chord-melody guitar in warm afternoon light',
+    genre: 'Solo Jazz Guitar',
     url: './audio/music/track_07.mp3',
-    wavUrl: './audio/music/track_07.wav',
-    bpm: 58,
-    durationHintSec: 69.2,
-    ensemble: 'harp_and_strings',
+    bpm: 76,
+    durationHintSec: 59.4,
+    ensemble: 'solo_jazz_guitar',
+  },
+  {
+    id: 'track_08',
+    title: 'Boutique Lounge Chill',
+    subtitle: 'Silky Lounge • Velvet electric piano & subtle effortless downtempo sway',
+    genre: 'Silky Lounge',
+    url: './audio/music/track_08.mp3',
+    bpm: 84,
+    durationHintSec: 61.9,
+    ensemble: 'lounge_chillhop',
+  },
+  {
+    id: 'track_09',
+    title: 'Velvet Skyline Jazz-Hop',
+    subtitle: 'Jazz-Hop • Warm late-night keys, brushed groove & smooth horn patina',
+    genre: 'Jazz-Hop',
+    url: './audio/music/track_09.mp3',
+    bpm: 86,
+    durationHintSec: 64.9,
+    ensemble: 'velvet_jazz_hop',
+  },
+  {
+    id: 'track_10',
+    title: 'Flaxen Hair Prelude',
+    subtitle: 'Impressionist Piano • Debussy live concert grand recorded in warm salon air',
+    genre: 'Classical Piano',
+    url: './audio/music/track_10.mp3',
+    bpm: 68,
+    durationHintSec: 63.1,
+    ensemble: 'impressionist_piano',
+  },
+  {
+    id: 'track_11',
+    title: 'Late-Night Archtop Blues',
+    subtitle: 'Smooth Jazz • Mellow hollow-body archtop guitar, bass & gentle brushes',
+    genre: 'Smooth Jazz',
+    url: './audio/music/track_11.mp3',
+    bpm: 88,
+    durationHintSec: 66.0,
+    ensemble: 'smooth_archtop_jazz',
+  },
+  {
+    id: 'track_12',
+    title: 'Fingersnap Club Piano',
+    subtitle: 'Stride Jazz • Playful late-night upright club piano & finger-snap walking bass',
+    genre: 'Club Piano',
+    url: './audio/music/track_12.mp3',
+    bpm: 96,
+    durationHintSec: 66.2,
+    ensemble: 'jazz_piano_trio',
+  },
+  {
+    id: 'track_13',
+    title: 'Sunlit Rio Parlor',
+    subtitle: 'Rio Bossa • Live nylon-string guitar, warm piano comping & brushed rhythm',
+    genre: 'Rio Bossa',
+    url: './audio/music/track_13.mp3',
+    bpm: 98,
+    durationHintSec: 65.4,
+    ensemble: 'bossa_nova_ensemble',
+  },
+  {
+    id: 'track_14',
+    title: 'Sunlit Parlor Arabesque',
+    subtitle: 'Classical Parlor • Debussy Première Arabesque live concert grand',
+    genre: 'Classical Piano',
+    url: './audio/music/track_14.mp3',
+    bpm: 76,
+    durationHintSec: 65.8,
+    ensemble: 'impressionist_piano',
   },
 ] as const;
 
@@ -133,12 +231,17 @@ export const WORLD_AMBIENCE_URLS: Record<WorldId, string> = {
   conservatory_hearth: './audio/ambience/conservatory.mp3',
   pullman_express: './audio/ambience/pullman_express.mp3',
   velvet_club: './audio/ambience/velvet_club.mp3',
-  // Legacy backward-compatible aliases:
+  // Legacy backward-compatible aliases pointing to canonical venues (zero duplicate dead files):
   reef: './audio/ambience/reef.mp3',
-  catcafe: './audio/ambience/catcafe.mp3',
+  catcafe: './audio/ambience/velvet_club.mp3',
   conservatory: './audio/ambience/conservatory.mp3',
-  diner: './audio/ambience/diner.mp3',
+  diner: './audio/ambience/pullman_express.mp3',
 };
+
+export const DYNAMIC_AMBIENCE_URLS = {
+  tension_pulse: './audio/ambience/tension_pulse.mp3',
+  pullman_rail_pass: './audio/ambience/pullman_rail_pass.mp3',
+} as const;
 
 export type SurfaceFoleyMaterial = SurfaceAudioTag | 'stone_slate' | 'wool_baize';
 
@@ -165,94 +268,120 @@ export function resolveSurfaceAudioTag(
   return fallback;
 }
 
+/**
+ * Exact 10 canonical RIFF/WAVE assets retained on disk (~0.60 MB total):
+ * 6 PWA Service Worker precached tactile WAVs (`vite.config.ts`) +
+ * 4 Pullman leather surface WAVs (`round2_hardening.test.ts`).
+ */
+export const RETAINED_WAV_ASSET_URLS: readonly string[] = [
+  './audio/sfx/ui_click.wav',
+  './audio/sfx/cedar_card_slap_01.wav',
+  './audio/sfx/cedar_card_slide_01.wav',
+  './audio/sfx/cedar_book_thump.wav',
+  './audio/sfx/card_snap_01.wav',
+  './audio/sfx/card_slide_01.wav',
+  './audio/sfx/leather_card_slap_01.wav',
+  './audio/sfx/leather_card_slap_02.wav',
+  './audio/sfx/leather_card_slide_01.wav',
+  './audio/sfx/leather_card_slide_02.wav',
+] as const;
+
 export const SURFACE_FOLEY_URLS: Record<
   SurfaceAudioTag,
   { readonly slap: readonly string[]; readonly slide: readonly string[] }
 > = {
   wood_plank: {
-    slap: ['./audio/sfx/cedar_card_slap_01.wav', './audio/sfx/cedar_card_slap_02.wav'],
-    slide: ['./audio/sfx/cedar_card_slide_01.wav', './audio/sfx/cedar_card_slide_02.wav'],
+    slap: ['./audio/sfx/cedar_card_slap_01.wav', './audio/sfx/cedar_card_slap_02.mp3'],
+    slide: ['./audio/sfx/cedar_card_slide_01.wav', './audio/sfx/cedar_card_slide_02.mp3'],
   },
   linen_tablecloth: {
-    slap: ['./audio/sfx/linen_card_slap_01.wav', './audio/sfx/linen_card_slap_02.wav'],
-    slide: ['./audio/sfx/linen_card_slide_01.wav', './audio/sfx/linen_card_slide_02.wav'],
+    slap: ['./audio/sfx/linen_card_slap_01.mp3', './audio/sfx/linen_card_slap_02.mp3'],
+    slide: ['./audio/sfx/linen_card_slide_01.mp3', './audio/sfx/linen_card_slide_02.mp3'],
   },
   polished_slate: {
-    slap: ['./audio/sfx/slate_card_slap_01.wav', './audio/sfx/slate_card_slap_02.wav'],
-    slide: ['./audio/sfx/slate_card_slide_01.wav', './audio/sfx/slate_card_slide_02.wav'],
+    slap: ['./audio/sfx/slate_card_slap_01.mp3', './audio/sfx/slate_card_slap_02.mp3'],
+    slide: ['./audio/sfx/slate_card_slide_01.mp3', './audio/sfx/slate_card_slide_02.mp3'],
   },
   leather_inlay: {
     slap: ['./audio/sfx/leather_card_slap_01.wav', './audio/sfx/leather_card_slap_02.wav'],
     slide: ['./audio/sfx/leather_card_slide_01.wav', './audio/sfx/leather_card_slide_02.wav'],
   },
   wool_felt: {
-    slap: ['./audio/sfx/felt_tap_01.wav', './audio/sfx/felt_tap_02.wav'],
-    slide: ['./audio/sfx/card_slide_01.wav', './audio/sfx/card_slide_02.wav'],
+    slap: ['./audio/sfx/felt_tap_01.mp3', './audio/sfx/felt_tap_02.mp3'],
+    slide: ['./audio/sfx/card_slide_01.wav', './audio/sfx/card_slide_02.mp3'],
   },
 };
 
 export const SFX_VARIANTS: Record<AudioEventId, readonly string[]> = {
   card_slide: [
     './audio/sfx/card_slide_01.wav',
-    './audio/sfx/card_slide_02.wav',
-    './audio/sfx/card_slide_03.wav',
+    './audio/sfx/card_slide_02.mp3',
+    './audio/sfx/card_slide_03.mp3',
+    './audio/sfx/card_slide_04.mp3',
+    './audio/sfx/card_slide_05.mp3',
   ],
   card_snap: [
     './audio/sfx/card_snap_01.wav',
-    './audio/sfx/card_snap_02.wav',
-    './audio/sfx/card_snap_03.wav',
+    './audio/sfx/card_snap_02.mp3',
+    './audio/sfx/card_snap_03.mp3',
+    './audio/sfx/card_snap_04.mp3',
+    './audio/sfx/card_snap_05.mp3',
   ],
   card_riffle: [
-    './audio/sfx/card_riffle_01.wav',
-    './audio/sfx/card_riffle_02.wav',
+    './audio/sfx/card_riffle_01.mp3',
+    './audio/sfx/card_riffle_02.mp3',
+    './audio/sfx/card_riffle_03.mp3',
   ],
   felt_tap: [
-    './audio/sfx/felt_tap_01.wav',
-    './audio/sfx/felt_tap_02.wav',
+    './audio/sfx/felt_tap_01.mp3',
+    './audio/sfx/felt_tap_02.mp3',
   ],
   chip_clink: [
-    './audio/sfx/chip_clink_01.wav',
-    './audio/sfx/chip_clink_02.wav',
-    './audio/sfx/chip_clink_03.wav',
+    './audio/sfx/chip_clink_01.mp3',
+    './audio/sfx/chip_clink_02.mp3',
+    './audio/sfx/chip_clink_03.mp3',
+    './audio/sfx/chip_clink_04.mp3',
   ],
   pond_splash: [
-    './audio/sfx/pond_splash_01.wav',
-    './audio/sfx/pond_splash_02.wav',
+    './audio/sfx/pond_splash_01.mp3',
+    './audio/sfx/pond_splash_02.mp3',
   ],
-  trio_chime: ['./audio/sfx/trio_chime.wav'],
-  cap_fanfare: ['./audio/sfx/cap_fanfare.wav'],
-  hook_call: ['./audio/sfx/hook_call.wav'],
-  hook_win: ['./audio/sfx/hook_win.wav'],
-  hook_miss: ['./audio/sfx/hook_miss.wav'],
-  mascot_mochi: ['./audio/sfx/mascot_mochi.wav'],
-  mascot_barnaby: ['./audio/sfx/mascot_barnaby.wav'],
-  mascot_vesper: ['./audio/sfx/mascot_vesper.wav'],
-  mascot_pip: ['./audio/sfx/mascot_pip.wav'],
-  mascot_aldous: ['./audio/sfx/mascot_aldous.wav'],
-  mascot_bramwell: ['./audio/sfx/mascot_bramwell.wav'],
-  mascot_rocco: ['./audio/sfx/mascot_rocco.wav'],
-  mascot_clover: ['./audio/sfx/mascot_clover.wav'],
-  leather_box_open: ['./audio/sfx/leather_box_open.wav'],
+  trio_chime: ['./audio/sfx/trio_chime.mp3'],
+  cap_fanfare: ['./audio/sfx/cap_fanfare.mp3'],
+  hook_call: ['./audio/sfx/hook_call.mp3'],
+  hook_win: ['./audio/sfx/hook_win.mp3'],
+  hook_miss: ['./audio/sfx/hook_miss.mp3'],
+  mascot_mochi: ['./audio/sfx/mascot_mochi.mp3'],
+  mascot_barnaby: ['./audio/sfx/mascot_barnaby.mp3'],
+  mascot_vesper: ['./audio/sfx/mascot_vesper.mp3'],
+  mascot_pip: ['./audio/sfx/mascot_pip.mp3'],
+  mascot_aldous: ['./audio/sfx/mascot_aldous.mp3'],
+  mascot_bramwell: ['./audio/sfx/mascot_bramwell.mp3'],
+  mascot_rocco: ['./audio/sfx/mascot_rocco.mp3'],
+  mascot_clover: ['./audio/sfx/mascot_clover.mp3'],
+  mascot_peacock: ['./audio/sfx/mascot_peacock.mp3'],
+  mascot_chameleon: ['./audio/sfx/mascot_chameleon.mp3'],
+  leather_box_open: ['./audio/sfx/leather_box_open.mp3'],
   book_thump: ['./audio/sfx/cedar_book_thump.wav'],
-  brass_coin: ['./audio/sfx/brass_coin.wav'],
-  scorepad_pencil: ['./audio/sfx/scorepad_pencil.wav'],
-  eraser_undo: ['./audio/sfx/eraser_undo.wav'],
-  loupe_chime: ['./audio/sfx/loupe_chime.wav'],
+  brass_coin: ['./audio/sfx/brass_coin.mp3'],
+  scorepad_pencil: ['./audio/sfx/scorepad_pencil.mp3'],
+  eraser_undo: ['./audio/sfx/eraser_undo.mp3'],
+  loupe_chime: ['./audio/sfx/loupe_chime.mp3'],
   ui_click: ['./audio/sfx/ui_click.wav'],
-  win_ceremony: ['./audio/sfx/win_ceremony.wav'],
+  win_ceremony: ['./audio/sfx/win_ceremony.mp3'],
 };
 
 export const MASCOT_CHIME_URLS: Readonly<Record<MascotId, string>> = {
-  mochi: './audio/sfx/mascot_mochi.wav',
-  barnaby: './audio/sfx/mascot_barnaby.wav',
-  vesper: './audio/sfx/mascot_vesper.wav',
-  pip: './audio/sfx/mascot_pip.wav',
-  aldous: './audio/sfx/mascot_aldous.wav',
-  bramwell: './audio/sfx/mascot_bramwell.wav',
-  rocco: './audio/sfx/mascot_rocco.wav',
-  clover: './audio/sfx/mascot_clover.wav',
-  peacock: './audio/sfx/mascot_peacock.wav',
-  chameleon: './audio/sfx/mascot_chameleon.wav',
+  mochi: './audio/sfx/mascot_mochi.mp3',
+  barnaby: './audio/sfx/mascot_barnaby.mp3',
+  vesper: './audio/sfx/mascot_vesper.mp3',
+  pip: './audio/sfx/mascot_pip.mp3',
+  aldous: './audio/sfx/mascot_aldous.mp3',
+  bramwell: './audio/sfx/mascot_bramwell.mp3',
+  rocco: './audio/sfx/mascot_rocco.mp3',
+  clover: './audio/sfx/mascot_clover.mp3',
+  peacock: './audio/sfx/mascot_peacock.mp3',
+  chameleon: './audio/sfx/mascot_chameleon.mp3',
 };
 
 function makeVoiceKit(mascotId: MascotId): Readonly<Record<AnimalVocalMood, string>> {
@@ -263,6 +392,24 @@ function makeVoiceKit(mascotId: MascotId): Readonly<Record<AnimalVocalMood, stri
     salty: `./audio/sfx/voice_${mascotId}_salty.mp3`,
     curious: `./audio/sfx/voice_${mascotId}_curious.mp3`,
     cheer: `./audio/sfx/voice_${mascotId}_cheer.mp3`,
+  };
+}
+
+function makeVoiceVariantKit(
+  mascotId: MascotId,
+): Readonly<Record<AnimalVocalMood, readonly string[]>> {
+  const mk = (mood: AnimalVocalMood): readonly string[] => [
+    `./audio/sfx/voice_${mascotId}_${mood}.mp3`,
+    `./audio/sfx/voice_${mascotId}_${mood}_v2.mp3`,
+    `./audio/sfx/voice_${mascotId}_${mood}_v3.mp3`,
+  ];
+  return {
+    smug: mk('smug'),
+    shock: mk('shock'),
+    sly: mk('sly'),
+    salty: mk('salty'),
+    curious: mk('curious'),
+    cheer: mk('cheer'),
   };
 }
 
@@ -281,6 +428,22 @@ export const ANIMAL_VOICE_FOLEY_URLS: Readonly<
   chameleon: makeVoiceKit('chameleon'),
 };
 
+/** 180 zero-word species vocal takes (10 animals × 6 moods × 3 distinct takes) for zero repetition. */
+export const ANIMAL_VOICE_FOLEY_VARIANTS: Readonly<
+  Record<MascotId, Readonly<Record<AnimalVocalMood, readonly string[]>>>
+> = {
+  mochi: makeVoiceVariantKit('mochi'),
+  barnaby: makeVoiceVariantKit('barnaby'),
+  vesper: makeVoiceVariantKit('vesper'),
+  pip: makeVoiceVariantKit('pip'),
+  aldous: makeVoiceVariantKit('aldous'),
+  bramwell: makeVoiceVariantKit('bramwell'),
+  rocco: makeVoiceVariantKit('rocco'),
+  clover: makeVoiceVariantKit('clover'),
+  peacock: makeVoiceVariantKit('peacock'),
+  chameleon: makeVoiceVariantKit('chameleon'),
+};
+
 export const BROADCAST_MICRO_FOLEY_URLS: Readonly<Record<BroadcastMicroFoleyId, string>> = {
   chair_creak: './audio/sfx/chair_creak.mp3',
   chip_riffle: './audio/sfx/chip_riffle.mp3',
@@ -292,45 +455,95 @@ export const BROADCAST_MICRO_FOLEY_URLS: Readonly<Record<BroadcastMicroFoleyId, 
   stolen_royal_chime: './audio/sfx/stolen_royal_chime.mp3',
 };
 
+export const MENU_UI_SFX_URLS: Readonly<Record<MenuUiFoleyKind, string>> = {
+  tray_open: './audio/sfx/ui_tray_open.mp3',
+  tray_close: './audio/sfx/ui_tray_close.mp3',
+  toggle_snap: './audio/sfx/ui_toggle_snap.mp3',
+  chip_splash: './audio/sfx/chip_splash.mp3',
+};
+
+export const HAND_SCRUB_TICK_URLS: readonly string[] = [
+  './audio/sfx/peel_tick.mp3',
+  './audio/sfx/peel_tick_02.mp3',
+  './audio/sfx/peel_tick_03.mp3',
+  './audio/sfx/peel_tick_04.mp3',
+] as const;
+
+export const DECOY_FIDDLE_URLS: readonly string[] = [
+  './audio/sfx/card_fiddle_whisper_01.mp3',
+  './audio/sfx/card_fiddle_whisper_02.mp3',
+  './audio/sfx/card_fiddle_whisper_03.mp3',
+] as const;
+
+export const WAR_ESCALATION_URLS = {
+  burn: [
+    './audio/sfx/war_burn_step_01.mp3',
+    './audio/sfx/war_burn_step_02.mp3',
+    './audio/sfx/war_burn_step_03.mp3',
+  ] as readonly string[],
+  flip: './audio/sfx/war_flip_impact.mp3',
+  royalShimmer: './audio/sfx/war_royal_shimmer.mp3',
+} as const;
+
+export const MICRO_WIN_SFX_URLS: Readonly<Record<MicroWinCelebrationKind, string>> = {
+  old_maid_pair: './audio/sfx/old_maid_pair_lift.mp3',
+  go_fish_book: './audio/sfx/go_fish_book_flourish.mp3',
+  gin_meld_lock: './audio/sfx/gin_meld_glint.mp3',
+  hearts_broken: './audio/sfx/hearts_broken_sting.mp3',
+  qspade: './audio/sfx/qspade_shock.mp3',
+  crazy_eight_wild: './audio/sfx/crazy_eight_wild_swagger.mp3',
+};
+
+export const SHOWDOWN_SFX_URLS = {
+  war_tie: './audio/sfx/war_tie_clash.mp3',
+  gin: './audio/sfx/gin_win_fanfare.mp3',
+  undercut: './audio/sfx/undercut_twist.mp3',
+  hand_loss: './audio/sfx/hand_loss_cadence.mp3',
+} as const;
+
+export const VENUE_DEFAULT_TRACK_INDEX: Readonly<Record<WorldId, number>> = {
+  park_bench: 0,
+  kitchen_morning: 1,
+  aquarium_slate: 9,
+  conservatory_hearth: 3,
+  pullman_express: 4,
+  velvet_club: 2,
+  reef: 9,
+  catcafe: 2,
+  conservatory: 3,
+  diner: 4,
+};
+
 export const AUDIO_MANIFEST = {
   music: MUSIC_TRACKS,
   ambience: WORLD_AMBIENCE_URLS,
+  dynamicAmbience: DYNAMIC_AMBIENCE_URLS,
   surfaceFoley: SURFACE_FOLEY_URLS,
   sfx: SFX_VARIANTS,
   mascotChimes: MASCOT_CHIME_URLS,
   animalVoices: ANIMAL_VOICE_FOLEY_URLS,
+  animalVoiceVariants: ANIMAL_VOICE_FOLEY_VARIANTS,
   broadcastMicroFoley: BROADCAST_MICRO_FOLEY_URLS,
+  menuUiSfx: MENU_UI_SFX_URLS,
+  handScrubTicks: HAND_SCRUB_TICK_URLS,
+  decoyFiddles: DECOY_FIDDLE_URLS,
+  warEscalation: WAR_ESCALATION_URLS,
+  microWinSfx: MICRO_WIN_SFX_URLS,
+  showdownSfx: SHOWDOWN_SFX_URLS,
 } as const;
 
 /**
- * Returns the canonical RIFF/WAVE verification set (preserving legacy WAV master
- * assertions across existing regression suites while `.wav` masters remain on disk).
+ * Returns the canonical RIFF/WAVE verification set retained on disk.
  */
 export function getAllAudioAssetUrls(): string[] {
-  const urls = new Set<string>();
-  for (const track of MUSIC_TRACKS) {
-    urls.add(track.wavUrl ?? track.url.replace(/\.mp3$/i, '.wav'));
-  }
-  for (const url of Object.values(WORLD_AMBIENCE_URLS)) {
-    urls.add(url.replace(/\.mp3$/i, '.wav'));
-  }
-  for (const bank of Object.values(SURFACE_FOLEY_URLS)) {
-    for (const u of bank.slap) urls.add(u);
-    for (const u of bank.slide) urls.add(u);
-  }
-  for (const variants of Object.values(SFX_VARIANTS)) {
-    for (const u of variants) urls.add(u);
-  }
-  for (const u of Object.values(MASCOT_CHIME_URLS)) {
-    urls.add(u);
-  }
-  return Array.from(urls);
+  return [...RETAINED_WAV_ASSET_URLS];
 }
 
 /**
- * Returns every live runtime audio asset URL including MP3 chamber music,
- * MP3 world ambience, all 10 mascot chimes, all 10x6 organic animal voice-foley
- * clips, and all 8 broadcast room micro-foley cues.
+ * Returns every live runtime audio asset URL across all 14 multi-genre music MP3s,
+ * 6 venue ambience MP3s, Strachan tension pulse, Pullman Doppler rail pass,
+ * decoupled card/surface foley, clay chips, menu UI foley, 10 mascot chimes,
+ * 60 expressive cast voices, broadcast micro-foley, decoy fiddles, and micro-wins.
  */
 export function getAllRuntimeAudioAssetUrls(): string[] {
   const urls = new Set<string>();
@@ -338,6 +551,9 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
     urls.add(track.url);
   }
   for (const url of Object.values(WORLD_AMBIENCE_URLS)) {
+    urls.add(url);
+  }
+  for (const url of Object.values(DYNAMIC_AMBIENCE_URLS)) {
     urls.add(url);
   }
   for (const bank of Object.values(SURFACE_FOLEY_URLS)) {
@@ -350,10 +566,32 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
   for (const u of Object.values(MASCOT_CHIME_URLS)) {
     urls.add(u);
   }
-  for (const kit of Object.values(ANIMAL_VOICE_FOLEY_URLS)) {
-    for (const u of Object.values(kit)) urls.add(u);
+  for (const kit of Object.values(ANIMAL_VOICE_FOLEY_VARIANTS)) {
+    for (const variants of Object.values(kit)) {
+      for (const u of variants) urls.add(u);
+    }
   }
   for (const u of Object.values(BROADCAST_MICRO_FOLEY_URLS)) {
+    urls.add(u);
+  }
+  for (const u of Object.values(MENU_UI_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of HAND_SCRUB_TICK_URLS) {
+    urls.add(u);
+  }
+  for (const u of DECOY_FIDDLE_URLS) {
+    urls.add(u);
+  }
+  for (const u of WAR_ESCALATION_URLS.burn) {
+    urls.add(u);
+  }
+  urls.add(WAR_ESCALATION_URLS.flip);
+  urls.add(WAR_ESCALATION_URLS.royalShimmer);
+  for (const u of Object.values(MICRO_WIN_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of Object.values(SHOWDOWN_SFX_URLS)) {
     urls.add(u);
   }
   return Array.from(urls);
