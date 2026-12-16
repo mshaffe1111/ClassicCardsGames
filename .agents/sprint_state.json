@@ -1,0 +1,10 @@
+{
+  "mode": "PARKED",
+  "wave": "Release #7b Deployed -> Awaiting Producer Reset & North Star Vertical Slice Kickoff",
+  "updatedAt": "2026-12-16T23:16:00Z",
+  "updatedBy": "ffcb9624-e3f2-432e-88c8-ad8f7e6c2fb6",
+  "maxAutoContinuesPerTurn": 2,
+  "driftStepInterval": 50,
+  "frozenPods": [],
+  "notes": "Lead flips mode to ACTIVE when the Producer opens a sprint wave, and back to PARKED on freeze / wind-down / token-save hold."
+}

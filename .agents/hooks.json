@@ -1,0 +1,26 @@
+{
+  "classic-cards-studio-os": {
+    "enabled": true,
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python scripts/studio_hooks.py",
+        "timeout": 5
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python scripts/studio_hooks.py",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python scripts/studio_hooks.py",
+        "timeout": 5
+      }
+    ]
+  }
+}
