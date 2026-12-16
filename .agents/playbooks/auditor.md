@@ -18,7 +18,7 @@
 |---|---|---|
 | **M1** | **"Send Ticket -> Wait -> Go Idle" Trap (4 idle stops):** Ended turns waiting on coding pods after sending bug pings. | Sending a bug report is NEVER a stopping point (enforced by `.agents/hooks.json`). Immediately pull the next `[ ]` hunt in `AUDIT_HUNT_QUEUE.md` (or inspect peers' live code diffs / untouched venues/games/raw audio). |
 | **M2** | **Single-Venue Sampling Miss (R6):** Certified off narrow samples while Aquarium had crushed `#000000` Cleo, floating kelp, impaled `SB` pucks, and broken tiebreaker copy. | Never extrapolate from 1 venue/deck/game. Sweep ALL 6 venues, ornate decks, live Showdowns, mid-motion transitions, and interactive post-click modal states (`Check Updates`, Tier-2 Chat, Raise, Left-Handed, 14-char `"Maximilian IX"`). |
-| **M3** | **Delta-Bias & Numeric Score Inflation (`96.5–98/100` on a `50/100` visual & `D`-level audio build):** Certified Audio `98/100` missing `track_05.mp3`'s MIDI sax and stamped inflated scores on visual polish. | **Ban ALL `/100` scores permanently.** Report strictly binary **PASS / FAIL** per North Star gate (`NS-1`..`NS-7`) + exact pixel/ms/file defects. Audition raw `.mp3` files cold with zero delta forgiveness. |
+| **M3** | **Delta-Bias & Numeric Score Inflation:** Inflated numeric scores over a build the Producer graded `50/100` visually and `D`-level on raw audio (even missing `track_05.mp3`'s MIDI sax). | **Ban ALL `/100` self-scores permanently.** Report strictly binary **PASS / FAIL** per North Star gate (`NS-1`..`NS-7`) + exact pixel/ms/file defects. Audition raw `.mp3` files cold with zero delta forgiveness. |
 
 ---
 
