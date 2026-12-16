@@ -2402,6 +2402,15 @@ export class MultiGameController {
         maxScore - minScore <= (isClub ? 20 : 1) &&
         st.pond.length <= 12;
 
+      const lastGfEv = st.history[st.history.length - 1];
+      const isPostPondOrFollowUpAsk = Boolean(
+        lastGfEv &&
+          (lastGfEv.kind === 'fish_draw' ||
+            lastGfEv.kind === 'refill' ||
+            (lastGfEv.actorId === actor?.id &&
+              (lastGfEv.kind === 'ask_hit' || lastGfEv.kind === 'fished_wish'))),
+      );
+
       if (st.phase === 'awaiting_pond_tap' || handCount <= 1 || validTargets === 0) {
         isForcedOrTrivial = true;
         decisionEntropy = 0.08;
@@ -2412,13 +2421,14 @@ export class MultiGameController {
         isMonsterHand = true;
       } else if (isClosePublicRace) {
         isPublicLeverageBeat = true;
-        decisionEntropy = 0.62;
+        decisionEntropy = isPostPondOrFollowUpAsk ? 0.50 : 0.62;
       } else {
-        // Real multi-rank / multi-target Go Fish ask -> authentic human 'consider' pause!
-        decisionEntropy =
-          st.turnNumber <= 2
-            ? 0.38
-            : Math.min(0.56, 0.40 + (validTargets > 1 ? 0.08 : 0) + (handCount >= 5 ? 0.06 : 0));
+        // Real multi-rank / multi-target Go Fish ask -> nimble human 'consider' pause (tighter right after Pond draws / streak follow-ups so CPUs never stall >2.6s!)
+        decisionEntropy = isPostPondOrFollowUpAsk
+          ? Math.min(0.36, 0.26 + (validTargets > 1 ? 0.05 : 0) + (handCount >= 5 ? 0.03 : 0))
+          : st.turnNumber <= 2
+            ? 0.36
+            : Math.min(0.50, 0.36 + (validTargets > 1 ? 0.06 : 0) + (handCount >= 5 ? 0.05 : 0));
       }
       isBluff = false;
     } else if (this.warState) {

@@ -555,8 +555,15 @@ describe('Wave C & D — Gameplay Precision, Hearts BUG-040, 90-Pair Cross-Talk 
   it('[Wave F] Hank dry-wit rewrite, zero superlative/rank-lie regressions, Old Maid live TELL READ chyron, Go Fish live rival ask slip, and 240 Showdown Turning-Point Callbacks', () => {
     const engine = new ParlorBanterEngine();
 
-    // 1. Hank (mochi) legacy 3rd-person mascot clichés purged across mobile + desktop end/chat banks
+    // 1. Hank (mochi) legacy 3rd-person mascot clichés purged across ALL mobile + desktop end/opening/chat banks
     const hankTriggers = [
+      'opening_deal',
+      'gofish_human_meld',
+      'gin_undercut',
+      'hearts_jack_diamonds',
+      'c8_wild_suit_shift',
+      'old_maid_caught',
+      'war_big_pot_win',
       'hand_win_celebration',
       'hand_loss_groan',
       'match_win',
@@ -586,6 +593,28 @@ describe('Wave C & D — Gameplay Precision, Hearts BUG-040, 90-Pair Cross-Talk 
           if (mode === 'mobile_active') {
             expect(ex.headline.length).toBeLessThanOrEqual(52);
           }
+        }
+      }
+    }
+
+    // 1b. Gus, Jinx, Sunny, and Beau legacy end-of-hand/match banks purged of 3rd-person self-naming & greeting-card slop
+    for (const mascot of ['barnaby', 'rocco', 'clover', 'peacock'] as const) {
+      for (const trigger of ['hand_win_celebration', 'hand_loss_groan', 'match_win', 'match_bust'] as const) {
+        for (let seed = 1; seed <= 12; seed += 1) {
+          const ex = engine.generateExchange(
+            {
+              gameId: 'go_fish',
+              trigger,
+              speakerId: 'cpu-1',
+              speakerMascot: mascot,
+              targetName: 'You',
+              maxLengthMode: 'mobile_active',
+            },
+            seed * 29,
+          );
+          expect(ex.headline.length).toBeLessThanOrEqual(52);
+          expect(ex.headline).not.toMatch(/Gus (takes|wears|—)|off Gus|Beau’s|to Beau|for Beau|Jinx|gut magic|Monkey magic/i);
+          expect(ex.headline).not.toMatch(ELLIPSIS_RE);
         }
       }
     }

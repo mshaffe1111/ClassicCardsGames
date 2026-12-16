@@ -1290,6 +1290,12 @@ export class ClassicsApp {
   private macroMedallionHoldTimer: ReturnType<typeof setTimeout> | null = null;
   private atmosphereResetTimer: ReturnType<typeof setTimeout> | null = null;
   private lastBroadcastChyronKey = '';
+  private lastOldMaidTellChyronExpiresAtMs = 0;
+  private lastOldMaidHoverHudSig = '';
+  private omDesktopHoverDonorId: string | null = null;
+  private omDesktopHoverSlot = -1;
+  private lastPendingGoFishReplyKey = '';
+  private goFishPreAskHumanBanterExpiresAtMs: number | null = null;
   private lastGhostSlipId = '';
   private lastWarSpoilsKey = '';
   private lastGoFishHandoverKey = '';
@@ -1570,7 +1576,17 @@ export class ClassicsApp {
         this.renderBroadcastHud();
       },
       onDismissBanter: () => {
-        this.broadcastDirector.dismissBanter();
+        const liveVis = this.controller?.getVisualState() ?? null;
+        if (
+          liveVis?.gameId === 'go_fish' &&
+          liveVis.pendingGoFishReply &&
+          typeof this.goFishPreAskHumanBanterExpiresAtMs === 'number'
+        ) {
+          this.broadcastDirector.banterQueue.clear();
+          this.goFishPreAskHumanBanterExpiresAtMs = null;
+        } else {
+          this.broadcastDirector.dismissBanter();
+        }
         this.renderBroadcastHud();
       },
       onRematch: () => {
@@ -1709,10 +1725,12 @@ export class ClassicsApp {
           this.syncCanvasHoverToLockedSelection();
           void this.handleUserResult(this.controller?.handleRivalSeatClick(playerId) ?? null);
         },
-        onRivalBlindSlotClick: (rivalId: string, slotIndex: number, insertSlot?: number) =>
+        onRivalBlindSlotClick: (rivalId: string, slotIndex: number, insertSlot?: number) => {
+          this.resetOldMaidHoverTelemetry(true);
           void this.handleUserResult(
             this.controller?.handleRivalBlindSlotClick(rivalId, slotIndex, insertSlot) ?? null,
-          ),
+          );
+        },
         onPondClick: (pondSlot?: number, insertSlot?: number) => {
           if (this.tryConsumeWarSpoilsTap()) return;
           this.flushPendingNormalWarSweepImmediate();
@@ -2466,7 +2484,14 @@ export class ClassicsApp {
         : category === 'groan'
           ? 'warning'
           : 'neutral';
-    if (speakerRival && reply) {
+    this.goFishPreAskHumanBanterExpiresAtMs = null;
+    const isAskerBlockedByPendingGoFishReply = Boolean(
+      visual.gameId === 'go_fish' &&
+        visual.pendingGoFishReply &&
+        speakerRival &&
+        speakerRival.playerId === visual.pendingGoFishReply.askerId,
+    );
+    if (speakerRival && reply && !isAskerBlockedByPendingGoFishReply) {
       const replyCompass = speakerRival.seatCompass ?? speakerRival.compass ?? 'north';
       const replyTone: 'neutral' | 'positive' | 'warning' =
         reply.tone === 'book' || reply.tone === 'hook'
@@ -3227,7 +3252,44 @@ export class ClassicsApp {
     }
   }
 
-  private renderBroadcastHud(): void {
+  private resetOldMaidHoverTelemetry(clearDirectorTension = false): void {
+    this.lastOldMaidTellChyronExpiresAtMs = 0;
+    this.lastOldMaidHoverHudSig = '';
+    this.omDesktopHoverDonorId = null;
+    this.omDesktopHoverSlot = -1;
+    if ((this.lastBroadcastChyronKey ?? '').startsWith('oldmaid-tell-')) {
+      this.lastBroadcastChyronKey = '';
+    }
+    if (clearDirectorTension) {
+      this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
+      this.syncDecisionBeatLensToStage?.();
+    }
+  }
+
+  /**
+   * Prevents a pre-ask human `[💬]` quick-chat's queued rival comeback from draining into
+   * `bc-banter-rail` (and firing vocal audio) once the human quip expires during Go Fish's
+   * active `pendingGoFishReply`, so the asking rival NEVER contradicts themselves in the same frame!
+   */
+  private guardPendingGoFishReplyBanter(
+    nowMs: number,
+    visual: TableSceneVisualState | null,
+  ): void {
+    if (!this.broadcastDirector) return;
+    if (visual?.gameId === 'go_fish' && visual.pendingGoFishReply) {
+      if (
+        typeof this.goFishPreAskHumanBanterExpiresAtMs === 'number' &&
+        nowMs >= this.goFishPreAskHumanBanterExpiresAtMs
+      ) {
+        this.broadcastDirector.banterQueue.clear();
+        this.goFishPreAskHumanBanterExpiresAtMs = null;
+      }
+    } else if (typeof this.goFishPreAskHumanBanterExpiresAtMs === 'number') {
+      this.goFishPreAskHumanBanterExpiresAtMs = null;
+    }
+  }
+
+  private renderBroadcastHud(nowMs?: number): void {
     if (!this.broadcastDirector || !this.broadcastChrome) return;
     if (this.mode !== 'table') {
       this.broadcastChrome.setVisible(false);
@@ -3236,9 +3298,12 @@ export class ClassicsApp {
       this.syncDecisionBeatLensToStage();
       return;
     }
+    const tickNowMs = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : performance.now();
+    const liveVis = this.controller?.getVisualState() ?? null;
+    this.guardPendingGoFishReplyBanter(tickNowMs, liveVis);
     this.broadcastChrome.setVisible(true);
-    this.syncBodyCameraPresetDataset(this.controller?.getVisualState() ?? null);
-    const rawState = this.broadcastDirector.tick(performance.now());
+    this.syncBodyCameraPresetDataset(liveVis);
+    const rawState = this.broadcastDirector.tick(tickNowMs);
     const state =
       !rawState.tableCam.active && this.tableStage.getCameraMode() === 'topdown'
         ? { ...rawState, tableCam: { ...rawState.tableCam, isLocked: true } }
@@ -3248,6 +3313,58 @@ export class ClassicsApp {
     syncBroadcastPostRenderChrome(this.broadcastRoot);
     this.syncBroadcastChromeLayoutIfChanged(state);
     this.syncDecisionBeatLensToStage();
+  }
+
+  /**
+   * Live-paints Gameplay's P0 Old Maid `TELL READ • <Name> flinched on #<slot>` chyron and
+   * peripheral decision-heat aura directly into `BroadcastChrome` while hovering/scrubbing
+   * a rival's blind fan — diffed by hover signature & chyron expiry so unchanged moves cause
+   * zero DOM thrash!
+   */
+  private syncOldMaidHoverBroadcastChrome(
+    hoverSpec: ReturnType<MultiGameController['setOldMaidHoverTension']>,
+    nowMs: number = performance.now(),
+  ): boolean {
+    if (!this.broadcastDirector || !this.broadcastChrome) return false;
+    const sig = hoverSpec
+      ? `${hoverSpec.donorId}:${hoverSpec.slotIndex}:${hoverSpec.shouldTriggerTell ? 1 : 0}:${Math.round(hoverSpec.intensity * 10)}`
+      : 'none';
+    let didPushTellChyron = false;
+    if (hoverSpec?.shouldTriggerTell) {
+      const ch = this.controller?.getPublicBroadcastChyron?.() ?? null;
+      if (ch && ch.id.startsWith('oldmaid-tell-')) {
+        const chKey = `${ch.id}:${ch.badge}:${ch.detail ?? ''}`;
+        const tellExpired = nowMs >= (this.lastOldMaidTellChyronExpiresAtMs ?? 0);
+        if (chKey !== this.lastBroadcastChyronKey || tellExpired) {
+          const shown = this.broadcastDirector.showChyron(
+            {
+              badge: ch.badge,
+              detail: ch.detail ?? '',
+              tone: ch.tone === 'slate' ? 'neutral' : ch.tone,
+              priority: ch.priority,
+              durationMs: ch.ttlMs,
+              analystOnly: ch.analystOnly,
+              isOdds: Boolean(ch.analystOnly),
+              gameId: 'old_maid',
+            },
+            nowMs,
+          );
+          if (shown) {
+            this.lastBroadcastChyronKey = chKey;
+            this.lastOldMaidTellChyronExpiresAtMs = shown.expiresAtMs;
+            didPushTellChyron = true;
+          } else {
+            this.lastOldMaidTellChyronExpiresAtMs = 0;
+          }
+        }
+      }
+    }
+    if (!didPushTellChyron && sig === (this.lastOldMaidHoverHudSig ?? '')) {
+      return false;
+    }
+    this.lastOldMaidHoverHudSig = sig;
+    this.renderBroadcastHud(nowMs);
+    return true;
   }
 
   /**
@@ -3277,13 +3394,15 @@ export class ClassicsApp {
     this.stopBroadcastTickLoop();
     this.broadcastTickTimer = setInterval(() => {
       if (this.mode !== 'table' || !this.broadcastDirector || !this.broadcastChrome) return;
-      const state = this.broadcastDirector.tick(performance.now());
+      const tickNowMs = performance.now();
+      const liveVis = this.controller?.getVisualState() ?? null;
+      this.guardPendingGoFishReplyBanter(tickNowMs, liveVis);
+      const state = this.broadcastDirector.tick(tickNowMs);
       this.broadcastChrome.render(state);
       this.syncOldMaidShowdownDangerDeltaChips();
       syncBroadcastPostRenderChrome(this.broadcastRoot);
       // Keep body[data-camera-preset] & [data-camera-focus-seat] synced on EVERY tick so
       // `macro_felt` hides nameplates & `close_up_rival` docks lower-third with zero lag!
-      const liveVis = this.controller?.getVisualState() ?? null;
       const prevBodyPreset =
         typeof document !== 'undefined' ? document.body?.dataset.cameraPreset ?? '' : '';
       this.syncBodyCameraPresetDataset(liveVis);
@@ -3472,8 +3591,6 @@ export class ClassicsApp {
     let omStartY = 0;
     let omLastSlot = -1;
     let omLeanRequested = false;
-    let omDesktopHoverDonorId: string | null = null;
-    let omDesktopHoverSlot = -1;
 
     let heartsHoldPointerId: number | null = null;
     let heartsHoldStartX = 0;
@@ -3523,9 +3640,12 @@ export class ClassicsApp {
       omDonorCount = 0;
       omLastSlot = -1;
       omLeanRequested = false;
+      this.omDesktopHoverDonorId = null;
+      this.omDesktopHoverSlot = -1;
       this.controller?.setOldMaidHoverTension(null, null);
       this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
       this.syncDecisionBeatLensToStage();
+      this.syncOldMaidHoverBroadcastChrome(null);
     };
 
     // 4. Direct Thumb-Drag Camera Look & Lean-Over Overhead Tilt (open felt/backdrop only!)
@@ -3732,7 +3852,11 @@ export class ClassicsApp {
             const fanMinX = fanRect ? Math.min(bounds.minX, fanRect.minX) : bounds.minX;
             const fanMaxX = fanRect ? Math.max(bounds.maxX, fanRect.maxX) : bounds.maxX;
             const fanMinY = fanRect ? Math.max(vh * 0.10, fanRect.minY - 18) : vh * 0.12;
-            const fanMaxY = fanRect ? Math.min(vh * 0.68, fanRect.maxY + 22) : vh * 0.62;
+            const safeFanMaxCap =
+              handBoundsNow.length > 0
+                ? Math.min(vh * 0.76, Math.min(...handBoundsNow.map((b) => b.minY)) - 14)
+                : vh * 0.72;
+            const fanMaxY = fanRect ? Math.min(safeFanMaxCap, fanRect.maxY + 22) : safeFanMaxCap;
             if (
               !donorIsOffscreen &&
               e.clientY >= fanMinY &&
@@ -3904,12 +4028,13 @@ export class ClassicsApp {
           if (slotIndex !== omLastSlot) {
             omLastSlot = slotIndex;
             const hoverSpec = this.controller.setOldMaidHoverTension(omDonorId, slotIndex, normX, true);
+            const nowScrubMs = performance.now();
             if (hoverSpec) {
               this.broadcastDirector?.setOldMaidHoverTension?.(
                 omDonorId,
                 hoverSpec.slotNormX,
                 hoverSpec.intensity,
-                performance.now(),
+                nowScrubMs,
               );
             }
             void this.audioEngine.playMicroTactileTick('scrub_detent');
@@ -3925,7 +4050,6 @@ export class ClassicsApp {
               );
               if (!omLeanRequested) {
                 omLeanRequested = true;
-                const nowMs = performance.now();
                 const dec = this.broadcastDirector?.requestCameraShot(
                   {
                     tier: 2,
@@ -3933,7 +4057,7 @@ export class ClassicsApp {
                     focusSeatOrId: omDonorId,
                     holdMs: 1200,
                   },
-                  nowMs,
+                  nowScrubMs,
                 );
                 if (dec?.accepted && dec.shotRequest) {
                   director.setShot(dec.shotRequest);
@@ -3942,12 +4066,14 @@ export class ClassicsApp {
             }
             if (hoverSpec) {
               this.syncDecisionBeatLensToStage();
+              this.syncOldMaidHoverBroadcastChrome(hoverSpec, nowScrubMs);
             }
           }
           if (dy >= OLD_MAID_PULL_PLUCK_PX && omLastSlot >= 0) {
             const donorId = omDonorId;
             const slot = omLastSlot;
             resetOmScrub();
+            this.resetOldMaidHoverTelemetry(false);
             void this.audioEngine.playMicroTactileTick('snap_commit');
             void this.handleUserResult(this.controller.handleRivalBlindSlotClick(donorId, slot));
           }
@@ -3997,15 +4123,22 @@ export class ClassicsApp {
             : undefined;
           const vwNow = window.innerWidth || 1280;
           const vhNow = window.innerHeight || 800;
-          if (donor && e.clientY >= vhNow * 0.12 && e.clientY <= vhNow * 0.58) {
+          if (donor && e.clientY >= vhNow * 0.12 && e.clientY <= vhNow * 0.76) {
             const bounds = resolveOldMaidDonorFanBounds(donor.playerId, vwNow);
             if (e.clientX >= bounds.minX - 18 && e.clientX <= bounds.maxX + 18) {
               const usableW = Math.max(48, bounds.maxX - bounds.minX);
               const normX = Math.max(0, Math.min(1, (e.clientX - bounds.minX) / usableW));
               const slotIndex = Math.min(donor.handCount - 1, Math.floor(normX * donor.handCount));
-              if (omDesktopHoverDonorId !== donor.playerId || omDesktopHoverSlot !== slotIndex) {
-                omDesktopHoverDonorId = donor.playerId;
-                omDesktopHoverSlot = slotIndex;
+              const activeHover = visNow.oldMaidHoverTension;
+              if (
+                (this.omDesktopHoverDonorId ?? null) !== donor.playerId ||
+                (this.omDesktopHoverSlot ?? -1) !== slotIndex ||
+                !activeHover ||
+                activeHover.donorId !== donor.playerId ||
+                activeHover.slotIndex !== slotIndex
+              ) {
+                this.omDesktopHoverDonorId = donor.playerId;
+                this.omDesktopHoverSlot = slotIndex;
                 const hoverSpec = this.controller.setOldMaidHoverTension(
                   donor.playerId,
                   slotIndex,
@@ -4013,13 +4146,15 @@ export class ClassicsApp {
                   false,
                 );
                 if (hoverSpec) {
+                  const nowHoverMs = performance.now();
                   this.broadcastDirector?.setOldMaidHoverTension?.(
                     donor.playerId,
                     hoverSpec.slotNormX,
                     hoverSpec.intensity,
-                    performance.now(),
+                    nowHoverMs,
                   );
                   this.syncDecisionBeatLensToStage();
+                  this.syncOldMaidHoverBroadcastChrome(hoverSpec, nowHoverMs);
                 }
                 const director = this.tableStage.getDirectorApi?.();
                 if (hoverSpec && director) {
@@ -4035,12 +4170,13 @@ export class ClassicsApp {
               return;
             }
           }
-          if (omDesktopHoverDonorId !== null) {
-            omDesktopHoverDonorId = null;
-            omDesktopHoverSlot = -1;
+          if ((this.omDesktopHoverDonorId ?? null) !== null) {
+            this.omDesktopHoverDonorId = null;
+            this.omDesktopHoverSlot = -1;
             this.controller.setOldMaidHoverTension(null, null);
             this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
             this.syncDecisionBeatLensToStage();
+            this.syncOldMaidHoverBroadcastChrome(null);
           }
         }
       },
@@ -4048,12 +4184,13 @@ export class ClassicsApp {
     );
 
     this.stageRoot.addEventListener('pointerleave', () => {
-      if (omDesktopHoverDonorId !== null) {
-        omDesktopHoverDonorId = null;
-        omDesktopHoverSlot = -1;
+      if ((this.omDesktopHoverDonorId ?? null) !== null) {
+        this.omDesktopHoverDonorId = null;
+        this.omDesktopHoverSlot = -1;
         this.controller?.setOldMaidHoverTension(null, null);
         this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
         this.syncDecisionBeatLensToStage();
+        this.syncOldMaidHoverBroadcastChrome(null);
       }
     });
 
@@ -4087,6 +4224,7 @@ export class ClassicsApp {
           const usableW = Math.max(48, tapMaxX - tapMinX);
           const normX = Math.max(0, Math.min(1, (e.clientX - tapMinX) / usableW));
           const slotIndex = Math.min(tapCount - 1, Math.floor(normX * tapCount));
+          this.resetOldMaidHoverTelemetry(false);
           void this.audioEngine.playMicroTactileTick('snap_commit');
           void this.handleUserResult(this.controller.handleRivalBlindSlotClick(tapDonorId, slotIndex));
         } else if (e.type === 'pointerup' && wasScrubbing && tapDonorId) {
@@ -4134,6 +4272,12 @@ export class ClassicsApp {
     this.lastCompletedTrickSnapshot = null;
     this.lastBroadcastBanterKey = '';
     this.lastBroadcastChyronKey = '';
+    this.lastOldMaidTellChyronExpiresAtMs = 0;
+    this.lastOldMaidHoverHudSig = '';
+    this.omDesktopHoverDonorId = null;
+    this.omDesktopHoverSlot = -1;
+    this.lastPendingGoFishReplyKey = '';
+    this.goFishPreAskHumanBanterExpiresAtMs = null;
     this.lastWarChoreographyKey = '';
     this.lastWarDuelCameraKey = '';
     this.lastMicroVictoryId = '';
@@ -4465,6 +4609,12 @@ export class ClassicsApp {
     this.lastCompletedTrickSnapshot = null;
     this.lastBroadcastBanterKey = '';
     this.lastBroadcastChyronKey = '';
+    this.lastOldMaidTellChyronExpiresAtMs = 0;
+    this.lastOldMaidHoverHudSig = '';
+    this.omDesktopHoverDonorId = null;
+    this.omDesktopHoverSlot = -1;
+    this.lastPendingGoFishReplyKey = '';
+    this.goFishPreAskHumanBanterExpiresAtMs = null;
     this.lastGhostSlipId = '';
     this.lastWarSpoilsKey = '';
     this.lastGoFishHandoverKey = '';
@@ -4907,6 +5057,14 @@ export class ClassicsApp {
     this.activePopover = null;
     this.activeStructuredHint = null;
     this.lastCompletedTrickSnapshot = null;
+    this.lastBroadcastBanterKey = '';
+    this.lastBroadcastChyronKey = '';
+    this.lastOldMaidTellChyronExpiresAtMs = 0;
+    this.lastOldMaidHoverHudSig = '';
+    this.omDesktopHoverDonorId = null;
+    this.omDesktopHoverSlot = -1;
+    this.lastPendingGoFishReplyKey = '';
+    this.goFishPreAskHumanBanterExpiresAtMs = null;
     this.lastWarChoreographyKey = '';
     this.lastWarDuelCameraKey = '';
     this.lastMicroVictoryId = '';
@@ -6623,6 +6781,12 @@ export class ClassicsApp {
           choreo.timing.totalHoldMs,
           choreo.decision.shotRequest?.holdMs ?? 0,
         );
+        if (choreo.chyron) {
+          this.lastOldMaidTellChyronExpiresAtMs = 0;
+          if ((this.lastBroadcastChyronKey ?? '').startsWith('oldmaid-tell-')) {
+            this.lastBroadcastChyronKey = '';
+          }
+        }
       }
       if (choreo?.decision.accepted && choreo.decision.shotRequest) {
         director?.setShot?.(choreo.decision.shotRequest);
@@ -6744,8 +6908,7 @@ export class ClassicsApp {
       const ch = visual.activeBroadcastChyron;
       const chKey = `${ch.id}:${ch.badge}:${ch.detail ?? ''}`;
       if (chKey !== this.lastBroadcastChyronKey) {
-        this.lastBroadcastChyronKey = chKey;
-        this.broadcastDirector?.showChyron(
+        const shown = this.broadcastDirector?.showChyron(
           {
             badge: ch.badge,
             detail: (ch.detail ?? '').replace(
@@ -6757,103 +6920,136 @@ export class ClassicsApp {
             durationMs: ch.ttlMs,
             analystOnly: ch.analystOnly,
             isOdds: Boolean(ch.analystOnly),
+            gameId: visual.gameId,
           },
           nowMs,
         );
+        if (shown) {
+          this.lastBroadcastChyronKey = chKey;
+          this.lastOldMaidTellChyronExpiresAtMs = ch.id.startsWith('oldmaid-tell-')
+            ? shown.expiresAtMs
+            : 0;
+        }
       }
     }
 
     // 7. Single-Slot Broadcast Banter Rail + Cross-Seat 850ms Air-Pocket Exchanges + Real Studio-Orchestra Animal Vocals
     //    NEVER concatenate archetype tags (`— Reckless`, `— Cunning`) onto spoken dialogue text!
-    const speakingRivals = visual.rivals.filter((r) => Boolean(r.speechSlip?.headline));
-    if (speakingRivals.length > 0) {
-      const primaryRival =
-        speakingRivals.find((r) => r.speechSlip?.staggerMs === undefined) ?? speakingRivals[0];
-      const replyRival = speakingRivals.find(
-        (r) => r !== primaryRival && r.speechSlip?.staggerMs !== undefined,
-      );
-      const extractArchetypeBadge = (
-        rv: typeof primaryRival,
-        detail: string | undefined,
-      ): string | null => {
-        if (!detail) return null;
-        const clean = detail.trim();
-        if (!clean || clean.length > 16 || /[.!?—]/.test(clean)) return null;
-        if (clean.toLowerCase() === rv.name.trim().toLowerCase()) return null;
-        return clean;
-      };
-      const isLivelyWarClash =
-        visual.gameId === 'classic_war' && getBanterFrequency(this.save) === 'lively';
-      const buildCandidate = (rv: typeof primaryRival) => {
-        const slip = rv.speechSlip!;
-        let priority: BanterPriority =
-          slip.tone === 'celebration' || slip.tone === 'warning'
-            ? 'P0'
-            : slip.tone === 'hook' || slip.tone === 'positive'
-              ? 'P1'
-              : 'P2';
-        // [BUG-018] On Banter: Lively during Classic War clashes (Ace/Royal captures, ties, lead swings,
-        // skirmishes already cadence-gated by MultiGameController), promote P2 -> P1 so BroadcastDirector's
-        // 3-turn P2 ambient silence stride never double-gates Lively War rivals into silence (per-seat 6s
-        // cooldown & 2.6s min-hold protection still prevent spam cleanly)!
-        if (isLivelyWarClash && priority === 'P2') {
-          priority = 'P1';
+    //    When Go Fish `pendingGoFishReply` is active, `[data-testid="turn-whisper-pill"]` already owns the asker's
+    //    live spoken ask (`Cleo: “Don’t play coy—slide your Kings.”`), so preempt/clear any stale prior-turn rival
+    //    banter (and pending air-pocket reply) from `bc-banter-rail` so an animal NEVER contradicts itself in the
+    //    same frame — while preserving explicit human-sent `[💬]` player quips!
+    if (visual.gameId === 'go_fish' && visual.pendingGoFishReply) {
+      const rep = visual.pendingGoFishReply;
+      const pendingKey = `${rep.askerId}:${rep.rank}:${rep.matchingCount}:${rep.callHook ? 1 : 0}:${rep.headline ?? ''}`;
+      if (pendingKey !== this.lastPendingGoFishReplyKey) {
+        this.lastPendingGoFishReplyKey = pendingKey;
+        const activeBanter = this.broadcastDirector?.banterQueue.getActive(nowMs) ?? null;
+        if (!activeBanter || activeBanter.seatId !== 'human') {
+          this.broadcastDirector?.banterQueue.clear();
+          this.goFishPreAskHumanBanterExpiresAtMs = null;
+        } else {
+          this.goFishPreAskHumanBanterExpiresAtMs = this.broadcastDirector?.banterQueue.hasPendingReply()
+            ? activeBanter.expiresAtMs
+            : null;
         }
-        return {
-          seatId: rv.playerId,
-          mascotId: rv.mascotId,
-          speakerName: rv.name,
-          speakerBadge: extractArchetypeBadge(rv, slip.detail),
-          text: ensureCompleteBanterSentence(slip.headline),
-          priority,
-          tone: mapSpeechToneToBanterTone(slip.tone),
-          vocalMood: mapSpeechToneToVocalMood(slip.tone),
-          seatCompass: rv.seatCompass ?? rv.compass ?? 'north',
+        this.lastBroadcastBanterKey = '';
+      } else {
+        this.guardPendingGoFishReplyBanter(nowMs, visual);
+      }
+    } else {
+      this.lastPendingGoFishReplyKey = '';
+      this.goFishPreAskHumanBanterExpiresAtMs = null;
+      const speakingRivals = visual.rivals.filter((r) => Boolean(r.speechSlip?.headline));
+      if (speakingRivals.length > 0) {
+        const primaryRival =
+          speakingRivals.find((r) => r.speechSlip?.staggerMs === undefined) ?? speakingRivals[0];
+        const replyRival = speakingRivals.find(
+          (r) => r !== primaryRival && r.speechSlip?.staggerMs !== undefined,
+        );
+        const extractArchetypeBadge = (
+          rv: typeof primaryRival,
+          detail: string | undefined,
+        ): string | null => {
+          if (!detail) return null;
+          const clean = detail.trim();
+          if (!clean || clean.length > 16 || /[.!?—]/.test(clean)) return null;
+          if (clean.toLowerCase() === rv.name.trim().toLowerCase()) return null;
+          return clean;
         };
-      };
-      const pCand = buildCandidate(primaryRival);
-      const rCand = replyRival ? buildCandidate(replyRival) : undefined;
-      const bKey = `${pCand.seatId}:${pCand.text}|${rCand ? `${rCand.seatId}:${rCand.text}` : ''}`;
-      if (bKey !== this.lastBroadcastBanterKey) {
-        if (rCand) {
-          const exRes = this.broadcastDirector?.enqueueBanterExchange(pCand, rCand, nowMs);
-          if (!exRes || exRes.accepted || exRes.reason === 'empty_text') {
-            this.lastBroadcastBanterKey = bKey;
+        const isLivelyWarClash =
+          visual.gameId === 'classic_war' && getBanterFrequency(this.save) === 'lively';
+        const buildCandidate = (rv: typeof primaryRival) => {
+          const slip = rv.speechSlip!;
+          let priority: BanterPriority =
+            slip.tone === 'celebration' || slip.tone === 'warning'
+              ? 'P0'
+              : slip.tone === 'hook' || slip.tone === 'positive'
+                ? 'P1'
+                : 'P2';
+          // [BUG-018] On Banter: Lively during Classic War clashes (Ace/Royal captures, ties, lead swings,
+          // skirmishes already cadence-gated by MultiGameController), promote P2 -> P1 so BroadcastDirector's
+          // 3-turn P2 ambient silence stride never double-gates Lively War rivals into silence (per-seat 6s
+          // cooldown & 2.6s min-hold protection still prevent spam cleanly)!
+          if (isLivelyWarClash && priority === 'P2') {
+            priority = 'P1';
           }
-          // 3P/4P rival-to-rival banter & asks: pass BOTH `focusSeatOrId` AND `secondaryFocusSeatOrId`
-          // so BroadcastDirector automatically elevates eligible 4P Go Fish asks / rival exchanges into
-          // true `rival_vs_rival` 3D Split-Screen (or calm cross-table master framing on cooldown)!
-          if (
-            visual.rivals.length >= 2 &&
-            this.broadcastDirector &&
-            !this.broadcastDirector.hasActiveProtectedShot(nowMs)
-          ) {
-            const crossDec = this.broadcastDirector.requestCrossTableTwoShot(
-              {
-                focusSeatOrId: pCand.seatId,
-                secondaryFocusSeatOrId: rCand.seatId,
-                seatCompass: pCand.seatCompass,
-                gameId: visual.gameId,
-                blendMs: 560,
-                holdMs: 2200,
-              },
-              nowMs,
-            );
-            if (crossDec.accepted && crossDec.shotRequest) {
-              director?.setShot?.(crossDec.shotRequest);
-              this.syncBodyCameraPresetDataset(visual);
-              if (crossDec.shotRequest.preset === 'split_screen_duel') {
-                this.lastMicroWinChoreoHoldMs = Math.max(
-                  this.lastMicroWinChoreoHoldMs,
-                  crossDec.shotRequest.holdMs ?? 2200,
-                );
+          return {
+            seatId: rv.playerId,
+            mascotId: rv.mascotId,
+            speakerName: rv.name,
+            speakerBadge: extractArchetypeBadge(rv, slip.detail),
+            text: ensureCompleteBanterSentence(slip.headline),
+            priority,
+            tone: mapSpeechToneToBanterTone(slip.tone),
+            vocalMood: mapSpeechToneToVocalMood(slip.tone),
+            seatCompass: rv.seatCompass ?? rv.compass ?? 'north',
+          };
+        };
+        const pCand = buildCandidate(primaryRival);
+        const rCand = replyRival ? buildCandidate(replyRival) : undefined;
+        const bKey = `${pCand.seatId}:${pCand.text}|${rCand ? `${rCand.seatId}:${rCand.text}` : ''}`;
+        if (bKey !== this.lastBroadcastBanterKey) {
+          if (rCand) {
+            const exRes = this.broadcastDirector?.enqueueBanterExchange(pCand, rCand, nowMs);
+            if (!exRes || exRes.accepted || exRes.reason === 'empty_text') {
+              this.lastBroadcastBanterKey = bKey;
+            }
+            // 3P/4P rival-to-rival banter & asks: pass BOTH `focusSeatOrId` AND `secondaryFocusSeatOrId`
+            // so BroadcastDirector automatically elevates eligible 4P Go Fish asks / rival exchanges into
+            // true `rival_vs_rival` 3D Split-Screen (or calm cross-table master framing on cooldown)!
+            if (
+              visual.rivals.length >= 2 &&
+              this.broadcastDirector &&
+              !this.broadcastDirector.hasActiveProtectedShot(nowMs)
+            ) {
+              const crossDec = this.broadcastDirector.requestCrossTableTwoShot(
+                {
+                  focusSeatOrId: pCand.seatId,
+                  secondaryFocusSeatOrId: rCand.seatId,
+                  seatCompass: pCand.seatCompass,
+                  gameId: visual.gameId,
+                  blendMs: 560,
+                  holdMs: 2200,
+                },
+                nowMs,
+              );
+              if (crossDec.accepted && crossDec.shotRequest) {
+                director?.setShot?.(crossDec.shotRequest);
+                this.syncBodyCameraPresetDataset(visual);
+                if (crossDec.shotRequest.preset === 'split_screen_duel') {
+                  this.lastMicroWinChoreoHoldMs = Math.max(
+                    this.lastMicroWinChoreoHoldMs,
+                    crossDec.shotRequest.holdMs ?? 2200,
+                  );
+                }
               }
             }
-          }
-        } else {
-          const enqRes = this.broadcastDirector?.enqueueBanter(pCand, nowMs);
-          if (!enqRes || enqRes.accepted || enqRes.reason === 'empty_text') {
-            this.lastBroadcastBanterKey = bKey;
+          } else {
+            const enqRes = this.broadcastDirector?.enqueueBanter(pCand, nowMs);
+            if (!enqRes || enqRes.accepted || enqRes.reason === 'empty_text') {
+              this.lastBroadcastBanterKey = bKey;
+            }
           }
         }
       }
@@ -8839,10 +9035,12 @@ export class ClassicsApp {
           }
           void this.handleUserResult(this.controller?.handleRivalSeatClick(id) ?? null);
         },
-        onRivalBlindSlot: (id, slot) =>
+        onRivalBlindSlot: (id, slot) => {
+          this.resetOldMaidHoverTelemetry(true);
           void this.handleUserResult(
             this.controller?.handleRivalBlindSlotClick(id, slot) ?? null,
-          ),
+          );
+        },
         onWildSuit: (suit) =>
           void this.handleUserResult(this.controller?.handleWildSuitClick(suit) ?? null),
         onCenterCard: (actionId) => {

@@ -2998,4 +2998,710 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     delete document.body.dataset.cameraFocusSeat;
     delete document.body.dataset.macroMedallionHold;
   });
+
+  it('24. Pre-Gold-Master R3 fixes: Old Maid TELL READ live chyron + 0.76vh hover band, Go Fish double-speak preemption & singular Hand Over grammar', () => {
+    setViewport(390, 844);
+
+    // -----------------------------------------------------------------------
+    // 24a. Fix #3: Go Fish singular vs plural Hand Over CTA grammar
+    // -----------------------------------------------------------------------
+    const gfGrammarCtrl = makeController('go_fish', { playerCount: 2, opponents: ['cat'] });
+    const gfGrammarVis = gfGrammarCtrl.getVisualState();
+    gfGrammarVis.pendingGoFishReply = {
+      askerId: gfGrammarVis.rivals[0].playerId,
+      askerName: 'Cleo',
+      rank: 13,
+      matchingCount: 1,
+      callHook: false,
+      headline: 'Don’t play coy—slide your Kings.',
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: gfGrammarVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    const singleKingFull = host.querySelector<HTMLElement>('.console-primary-blade__full');
+    expect(singleKingFull?.textContent?.trim()).toBe('Hand Over 1 King ▸');
+    expect(singleKingFull?.textContent).not.toContain('1 Kings');
+
+    // Singular Ace (`1 Ace`) & singular number rank (`1 7`)
+    gfGrammarVis.pendingGoFishReply = {
+      ...gfGrammarVis.pendingGoFishReply,
+      rank: 14,
+      matchingCount: 1,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: gfGrammarVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector<HTMLElement>('.console-primary-blade__full')?.textContent?.trim()).toBe(
+      'Hand Over 1 Ace ▸',
+    );
+
+    gfGrammarVis.pendingGoFishReply = {
+      ...gfGrammarVis.pendingGoFishReply,
+      rank: 7,
+      matchingCount: 1,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: gfGrammarVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector<HTMLElement>('.console-primary-blade__full')?.textContent?.trim()).toBe(
+      'Hand Over 1 7 ▸',
+    );
+
+    // Plural (`2 Kings`) & zero-match (`Tell ’Em: Go Fish! ▸`) remain grammatically exact
+    gfGrammarVis.pendingGoFishReply = {
+      ...gfGrammarVis.pendingGoFishReply,
+      rank: 13,
+      matchingCount: 2,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: gfGrammarVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector<HTMLElement>('.console-primary-blade__full')?.textContent?.trim()).toBe(
+      'Hand Over 2 Kings ▸',
+    );
+
+    gfGrammarVis.pendingGoFishReply = {
+      ...gfGrammarVis.pendingGoFishReply,
+      rank: 13,
+      matchingCount: 0,
+    };
+    renderParlorTableChrome(
+      host,
+      {
+        visual: gfGrammarVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      },
+      makeNoopCallbacks(),
+    );
+    expect(host.querySelector<HTMLElement>('.console-primary-blade__full')?.textContent?.trim()).toBe(
+      'Tell ’Em: Go Fish! ▸',
+    );
+
+    // -----------------------------------------------------------------------
+    // 24b. Fix #2: Go Fish `pendingGoFishReply` preempts stale prior-turn `bc-banter-rail`
+    //      so Cleo NEVER shows Pond-miss banter in the same frame as her Kings ask!
+    // -----------------------------------------------------------------------
+    const bcRoot = document.createElement('div');
+    document.body.appendChild(bcRoot);
+    const gfDir = createBroadcastDirector();
+    const gfChrome = createBroadcastChrome();
+    gfChrome.mount(bcRoot);
+
+    const gfStub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    gfStub.mode = 'table';
+    gfStub.isFolioOpen = false;
+    gfStub.activeShowdownSummary = null;
+    gfStub.oldMaidEyesOverCardsDonor = null;
+    gfStub.goFishTargetLockKey = null;
+    gfStub.config = { gameId: 'go_fish', playerCount: 2, variantId: 'classic', opponents: ['cat'] };
+    gfStub.save = loadSaveState();
+    gfStub.broadcastDirector = gfDir;
+    gfStub.broadcastChrome = gfChrome;
+    gfStub.broadcastRoot = bcRoot;
+    gfStub.lastBroadcastBanterKey = '';
+    gfStub.lastBroadcastChyronKey = '';
+    gfStub.lastBroadcastLayoutKey = '';
+    gfStub.lastPendingGoFishReplyKey = '';
+    gfStub.lastGhostSlipId = '';
+    gfStub.lastWarSpoilsKey = '';
+    gfStub.lastGoFishHandoverKey = '';
+    gfStub.lastCrazyRecycleKey = '';
+    gfStub.lastHeartsBrokenPulseKey = '';
+    gfStub.lastWarChoreographyKey = '';
+    gfStub.lastWarDuelCameraKey = '';
+    gfStub.lastMicroVictoryId = '';
+    gfStub.lastDweltMicroVictoryId = '';
+    gfStub.lastCamaraderieKey = '';
+    gfStub.lastSplitScreenTriggerKey = '';
+    gfStub.lastMicroWinChoreoHoldMs = 0;
+    gfStub.qSpadeShockFiredThisHand = false;
+    gfStub.qSpadeStingFiredThisHand = false;
+    gfStub.scheduleAtmosphereMoodReset = vi.fn();
+    gfStub.scheduleBroadcastCameraStep = vi.fn();
+    gfStub.syncLiveCameraChrome = vi.fn();
+    gfStub.syncDecisionBeatLensToStage = vi.fn();
+    gfStub.syncGoFishTargetLockCamera = vi.fn();
+    gfStub.audioEngine = {
+      play: vi.fn().mockResolvedValue(undefined),
+      playMicroWinCelebration: vi.fn().mockResolvedValue(undefined),
+    };
+    gfStub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      getDirectorApi: () => ({
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        getShotState: () => ({ activePreset: 'seated', isDirectorOwned: false }),
+        setCrazyEightsBaizeWatermark: vi.fn(),
+        triggerCameraMicroJolt: vi.fn(),
+        triggerTabletopSlamImpulse: vi.fn(),
+        setAtmosphereMood: vi.fn(),
+        triggerRivalExpression: vi.fn(),
+        triggerBystanderReaction: vi.fn(),
+      }),
+    };
+
+    // Prior turn: Cleo speaks a Pond-miss banter line into `bc-banter-rail` (plus a queued pending reply)
+    const nowBase = performance.now();
+    const gfPrevVis = makeController('go_fish', { playerCount: 2, opponents: ['cat'] }).getVisualState();
+    const cleoId = gfPrevVis.rivals[0].playerId;
+    gfDir.enqueueBanterExchange(
+      {
+        seatId: cleoId,
+        mascotId: 'cat',
+        speakerName: 'Cleo',
+        text: 'Empty snare—dip into the pond instead.',
+        priority: 'P1',
+        tone: 'neutral',
+        seatCompass: 'north',
+      },
+      {
+        seatId: 'cpu-2',
+        mascotId: 'pig',
+        speakerName: 'Gus',
+        text: 'Stale reply that must not pop up.',
+        priority: 'P1',
+        tone: 'neutral',
+        seatCompass: 'west',
+      },
+      nowBase,
+    );
+    gfStub.controller = { getVisualState: () => gfPrevVis, getSeats: () => [] };
+    (gfStub.renderBroadcastHud as (t?: number) => void).call(gfStub, nowBase + 20);
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')?.textContent).toContain(
+      'Empty snare',
+    );
+    expect(gfDir.banterQueue.hasPendingReply()).toBe(true);
+
+    // Next turn: Cleo asks human for Kings -> `pendingGoFishReply` is active!
+    const gfAskVis = makeController('go_fish', { playerCount: 2, opponents: ['cat'] }).getVisualState();
+    gfAskVis.pendingGoFishReply = {
+      askerId: cleoId,
+      askerName: 'Cleo',
+      rank: 13,
+      matchingCount: 1,
+      callHook: false,
+      headline: 'Don’t play coy—slide your Kings.',
+    };
+    gfAskVis.rivals[0].speechSlip = {
+      headline: 'Don’t play coy—slide your Kings.',
+      detail: 'Cleo',
+      tone: 'neutral',
+    };
+    gfStub.controller = { getVisualState: () => gfAskVis, getSeats: () => [] };
+    (gfStub.syncBroadcastVisualTelemetry as (v: typeof gfAskVis) => void).call(gfStub, gfAskVis);
+
+    // Stale Pond-miss banter AND stale pending reply MUST be completely cleared on the same frame!
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')).toBeNull();
+    expect(gfDir.banterQueue.getActive(performance.now() + 50)).toBeNull();
+    expect(gfDir.banterQueue.hasPendingReply()).toBe(false);
+
+    // Explicit human `[💬]` player quip during `pendingGoFishReply` MUST still be preserved!
+    gfDir.enqueuePlayerQuip(
+      { speakerName: 'You', text: 'Not so fast, Cleo!', tone: 'positive', dwellMs: 4200 },
+      undefined,
+      performance.now(),
+    );
+    (gfStub.syncBroadcastVisualTelemetry as (v: typeof gfAskVis) => void).call(gfStub, gfAskVis);
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')?.textContent).toContain(
+      'Not so fast, Cleo!',
+    );
+
+    // Pre-ask human `[💬]` quip with a queued Cleo comeback (`pendingReply`) stays visible while active,
+    // AND when the human quip expires during `pendingGoFishReply`, Cleo's stale pre-ask comeback MUST
+    // NOT drain into `bc-banter-rail` and contradict her live Kings ask!
+    const preAskT = performance.now() + 10_000;
+    gfDir.banterQueue.resetMatchState();
+    gfStub.lastPendingGoFishReplyKey = '';
+    gfStub.goFishPreAskHumanBanterExpiresAtMs = null;
+    gfDir.enqueuePlayerQuip(
+      { speakerName: 'You', text: 'Nice try earlier!', tone: 'positive', dwellMs: 3000 },
+      {
+        seatId: cleoId,
+        mascotId: 'cat',
+        speakerName: 'Cleo',
+        text: 'Save the flattery for the pond.',
+        priority: 'P1',
+        tone: 'neutral',
+        seatCompass: 'north',
+      },
+      preAskT,
+    );
+    expect(gfDir.banterQueue.hasPendingReply()).toBe(true);
+    // Enter `pendingGoFishReply` while human quip is active
+    const gfAsk2Vis = makeController('go_fish', { playerCount: 2, opponents: ['cat'] }).getVisualState();
+    gfAsk2Vis.pendingGoFishReply = {
+      askerId: cleoId,
+      askerName: 'Cleo',
+      rank: 13,
+      matchingCount: 1,
+      callHook: false,
+      headline: 'Don’t play coy—slide your Kings.',
+    };
+    gfStub.controller = { getVisualState: () => gfAsk2Vis, getSeats: () => [] };
+    (gfStub.syncBroadcastVisualTelemetry as (v: typeof gfAsk2Vis) => void).call(gfStub, gfAsk2Vis);
+    (gfStub.renderBroadcastHud as (t?: number) => void).call(gfStub, preAskT + 500);
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')?.textContent).toContain(
+      'Nice try earlier!',
+    );
+    // Advance past the 3000ms human quip expiry + 250ms comeback beat while `pendingGoFishReply` is STILL active
+    (gfStub.renderBroadcastHud as (t?: number) => void).call(gfStub, preAskT + 3500);
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')).toBeNull();
+    expect(gfDir.banterQueue.getActive(preAskT + 3600)).toBeNull();
+    expect(gfDir.banterQueue.hasPendingReply()).toBe(false);
+
+    // Also verify `handleSituationalPlayerChat` DURING `pendingGoFishReply` displays the player's own quip
+    // WITHOUT scheduling a contradictory comeback from the asking rival (`Cleo`)!
+    gfStub.lastSituationalChatRivalIdx = 0;
+    gfStub.unlockAudioFromUserGesture = vi.fn();
+    gfStub.renderScreen = vi.fn();
+    gfStub.dispatchDirectorBeats = vi.fn();
+    (gfStub.controller as Record<string, unknown>).triggerPlayerSituationalChat = () => ({
+      playerBubbleText: 'Hold your horses!',
+      rivalReply: {
+        mascotId: 'cat',
+        text: 'Patience is overrated.',
+        tone: 'neutral',
+        posture: 'speaking',
+      },
+    });
+    (
+      gfStub.handleSituationalPlayerChat as (
+        cat: 'tease',
+        phraseId: string,
+        bubbleText: string,
+      ) => void
+    ).call(gfStub, 'tease', 'test_hold', 'Hold your horses!');
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')?.textContent).toContain(
+      'Hold your horses!',
+    );
+    expect(gfDir.banterQueue.hasPendingReply()).toBe(false);
+
+    // Once `pendingGoFishReply` clears, fresh rival banter resumes normally on the next turn
+    const gfPostVis = makeController('go_fish', { playerCount: 2, opponents: ['cat'] }).getVisualState();
+    gfPostVis.pendingGoFishReply = undefined;
+    gfDir.banterQueue.resetMatchState();
+    gfPostVis.rivals[0].speechSlip = {
+      headline: 'Pleasure doing business.',
+      detail: 'Cleo',
+      tone: 'positive',
+    };
+    gfStub.controller = { getVisualState: () => gfPostVis, getSeats: () => [] };
+    (gfStub.syncBroadcastVisualTelemetry as (v: typeof gfPostVis) => void).call(gfStub, gfPostVis);
+    expect(bcRoot.querySelector('[data-testid="bc-banter-rail"]')?.textContent).toContain(
+      'Pleasure doing business.',
+    );
+
+    // -----------------------------------------------------------------------
+    // 24c. Fix #1: Old Maid `TELL READ` live chyron paint (desktop hover @ 64% vh + mobile scrub)
+    //      with diff/throttle zero-DOM-thrash and expiry re-paint
+    // -----------------------------------------------------------------------
+    const omRoot = document.createElement('div');
+    const stageRoot = document.createElement('div');
+    document.body.appendChild(omRoot);
+    document.body.appendChild(stageRoot);
+
+    const omDir = createBroadcastDirector();
+    const omChrome = createBroadcastChrome();
+    omChrome.mount(omRoot);
+
+    const omCtrl = makeController('old_maid', {
+      playerCount: 4,
+      opponents: ['peacock', 'cat', 'pig'],
+      seed: 7777,
+    });
+    // Advance CPU turns until it is the human's blind-pluck turn with an active donor
+    for (let i = 0; i < 40; i += 1) {
+      const v = omCtrl.getVisualState();
+      if (v.isHumanTurn && v.rivals.some((r) => r.allowBlindSlotPick && r.handCount >= 2)) break;
+      if (omCtrl.isCpuTurn()) {
+        omCtrl.stepCpuTurn();
+      } else {
+        const pairBtn = v.holdableOldMaidPairCount ?? 0;
+        if (pairBtn > 0 && v.humanHand[0]) {
+          omCtrl.handleHandCardClick(v.humanHand[0].clickKey);
+        } else {
+          break;
+        }
+      }
+    }
+    const omVis = omCtrl.getVisualState();
+    const donor = omVis.rivals.find((r) => r.allowBlindSlotPick && r.handCount >= 2)!;
+    expect(donor).toBeTruthy();
+
+    // Guarantee a deterministic active tell on slot 2 (or slot 1 if 2-card hand) for testing live hover paint
+    const tellSlotIdx = Math.min(2, donor.handCount - 1);
+    const omInternalState = (
+      omCtrl as unknown as {
+        oldMaidState: {
+          donorTell?: { donorId: string; slotIndex: number; isBluff: boolean; caption: string };
+        };
+      }
+    ).oldMaidState;
+    omInternalState.donorTell = {
+      donorId: donor.playerId,
+      slotIndex: tellSlotIdx,
+      isBluff: false,
+      caption: `${donor.name}’s head snapped toward card #${tellSlotIdx + 1}.`,
+    };
+
+    const omRenderSpy = vi.spyOn(omChrome, 'render');
+    const omStub = Object.create(ClassicsApp.prototype) as Record<string, unknown>;
+    omStub.mode = 'table';
+    omStub.isFolioOpen = false;
+    omStub.isResolving = false;
+    omStub.activeShowdownSummary = null;
+    omStub.warSpoilsHoldActive = false;
+    omStub.config = { gameId: 'old_maid', playerCount: 4, variantId: 'classic' };
+    omStub.save = loadSaveState();
+    omStub.controller = omCtrl;
+    omStub.broadcastDirector = omDir;
+    omStub.broadcastChrome = omChrome;
+    omStub.broadcastRoot = omRoot;
+    omStub.stageRoot = stageRoot;
+    omStub.lastBroadcastChyronKey = '';
+    omStub.lastOldMaidTellChyronExpiresAtMs = 0;
+    omStub.lastOldMaidHoverHudSig = '';
+    omStub.lastBroadcastLayoutKey = '';
+    omStub.stagedHandCard = null;
+    omStub.hoveredHandCard = null;
+    omStub.activePileSplayTimer = null;
+    omStub.isThumbCamDragging = false;
+    omStub.clearActivePileSplay = vi.fn();
+    omStub.notifyPlayerCameraYield = vi.fn();
+    omStub.syncDecisionBeatLensToStage = vi.fn();
+    omStub.syncLiveCameraChrome = vi.fn();
+    omStub.showEphemeralTableFeedback = vi.fn();
+    omStub.handleUserResult = vi.fn().mockResolvedValue(undefined);
+    omStub.getTableStageExt = () => ({});
+    omStub.audioEngine = {
+      play: vi.fn().mockResolvedValue(undefined),
+      playMicroTactileTick: vi.fn().mockResolvedValue(undefined),
+      playMicroWinCelebration: vi.fn().mockResolvedValue(undefined),
+      playCamaraderieReactionChain: vi.fn(),
+    };
+    const triggerTellSpy = vi.fn();
+    omStub.tableStage = {
+      getCameraMode: () => 'eye_level',
+      getCameraFocusState: () => ({ manualFocusSeat: null }),
+      setTargetLockSeat: vi.fn(),
+      getHandCardScreenBounds: () => [{ clickKey: 'h0', cardId: 'h0', minX: 40, maxX: 350, minY: 670, maxY: 820, row: 0 }],
+      getTableStackScreenBounds: () => [],
+      getProjectedTargets: () =>
+        Array.from({ length: donor.handCount }, (_, i) => ({
+          kind: 'rival_blind_slot',
+          id: `${donor.playerId}:${i}`,
+          x: 70 + (i / Math.max(1, donor.handCount - 1)) * 250,
+          y: 540, // 64% of 844px vh (strictly > 0.58vh, <= 0.76vh under player_ots!)
+        })),
+      getSeatScreenProjections: () => [
+        {
+          playerId: donor.playerId,
+          compass: donor.seatCompass ?? 'north',
+          anchorX: 195,
+          anchorY: 430,
+          headBounds: { minX: 120, maxX: 270, minY: 310, maxY: 460 },
+          heldFanRect: { minX: 60, maxX: 330, minY: 480, maxY: 585 },
+          isOffscreenLeft: false,
+          isOffscreenRight: false,
+        },
+      ],
+      getDirectorApi: () => ({
+        triggerOldMaidHoverTell: triggerTellSpy,
+        setShot: vi.fn(),
+        releaseCamera: vi.fn(),
+        setCrazyEightsBaizeWatermark: vi.fn(),
+        triggerCameraMicroJolt: vi.fn(),
+        triggerTabletopSlamImpulse: vi.fn(),
+        setAtmosphereMood: vi.fn(),
+        triggerRivalExpression: vi.fn(),
+        triggerBystanderReaction: vi.fn(),
+        getShotState: () => ({ activePreset: 'player_ots', isDirectorOwned: true }),
+      }),
+    };
+
+    (omStub.bindBroadcastTouchGestures as () => void).call(omStub);
+
+    const dispatchPointer = (
+      type: string,
+      opts: { clientX: number; clientY: number; pointerType: string; buttons?: number; pointerId?: number },
+    ) => {
+      const ev = new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: opts.clientX,
+        clientY: opts.clientY,
+        buttons: opts.buttons ?? 0,
+      });
+      Object.defineProperty(ev, 'pointerType', { value: opts.pointerType, configurable: true });
+      Object.defineProperty(ev, 'pointerId', { value: opts.pointerId ?? 1, configurable: true });
+      stageRoot.dispatchEvent(ev);
+    };
+
+    // Desktop mouse hover at y = 540px (~64% of 844px vh — previously dead above 0.58vh!) over tellSlotIdx
+    const fanMinX = 70 - 18;
+    const fanMaxX = 320 + 18;
+    const targetX = fanMinX + ((tellSlotIdx + 0.5) / donor.handCount) * (fanMaxX - fanMinX);
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 540, // 64% vh!
+      pointerType: 'mouse',
+      buttons: 0,
+    });
+
+    const liveChyron = omRoot.querySelector<HTMLElement>('[data-testid="bc-climax-chyron"]');
+    expect(liveChyron).toBeTruthy();
+    expect(liveChyron?.textContent).toContain('TELL READ');
+    expect(liveChyron?.textContent).toContain(`#${tellSlotIdx + 1}`);
+    expect(triggerTellSpy).toHaveBeenCalled();
+
+    // Unchanged hover target (jitter within same slot) MUST NOT thrash BroadcastChrome DOM!
+    const rendersAfterFirstTell = omRenderSpy.mock.calls.length;
+    dispatchPointer('pointermove', {
+      clientX: targetX + 1,
+      clientY: 542,
+      pointerType: 'mouse',
+      buttons: 0,
+    });
+    expect(omRenderSpy.mock.calls.length).toBe(rendersAfterFirstTell);
+
+    // Direct diff/throttle check on `syncOldMaidHoverBroadcastChrome`:
+    // Same tell within TTL returns false (zero DOM write), after TTL expiry re-paints cleanly!
+    const hoverSpecAgain = omCtrl.setOldMaidHoverTension(donor.playerId, tellSlotIdx, 0.5, false);
+    const sameCallT = performance.now() + 100;
+    const didReRenderWithinTtl = (
+      omStub.syncOldMaidHoverBroadcastChrome as (s: typeof hoverSpecAgain, nowMs: number) => boolean
+    ).call(omStub, hoverSpecAgain, sameCallT);
+    expect(didReRenderWithinTtl).toBe(false);
+    expect(omRenderSpy.mock.calls.length).toBe(rendersAfterFirstTell);
+
+    const expiredT = sameCallT + 3000;
+    const didReRenderAfterExpiry = (
+      omStub.syncOldMaidHoverBroadcastChrome as (s: typeof hoverSpecAgain, nowMs: number) => boolean
+    ).call(omStub, hoverSpecAgain, expiredT);
+    expect(didReRenderAfterExpiry).toBe(true);
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')?.textContent).toContain('TELL READ');
+
+    // Mobile touch scrub path (pointerdown -> pointermove >= 14px X across tell slot) also paints TELL READ live!
+    omDir.clearChyron();
+    omStub.lastBroadcastChyronKey = '';
+    omStub.lastOldMaidTellChyronExpiresAtMs = 0;
+    omStub.lastOldMaidHoverHudSig = '';
+    (omStub.renderBroadcastHud as () => void).call(omStub);
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')).toBeNull();
+
+    const startTouchX = Math.max(40, targetX - 30);
+    dispatchPointer('pointerdown', {
+      clientX: startTouchX,
+      clientY: 540,
+      pointerType: 'touch',
+      buttons: 1,
+      pointerId: 7,
+    });
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 542,
+      pointerType: 'touch',
+      buttons: 1,
+      pointerId: 7,
+    });
+    const mobileChyron = omRoot.querySelector<HTMLElement>('[data-testid="bc-climax-chyron"]');
+    expect(mobileChyron).toBeTruthy();
+    expect(mobileChyron?.textContent).toContain('TELL READ');
+    expect(mobileChyron?.textContent).toContain(`#${tellSlotIdx + 1}`);
+
+    // Hovering below 0.76vh (down in the human hand band) MUST NOT trigger donor tell hover & MUST clear active hover!
+    const hoverCallsBeforeExit = triggerTellSpy.mock.calls.length;
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 660, // > 0.76 * 844 (641.44px)
+      pointerType: 'mouse',
+      buttons: 0,
+    });
+    expect(triggerTellSpy.mock.calls.length).toBe(hoverCallsBeforeExit);
+    expect(omCtrl.getVisualState().oldMaidHoverTension).toBeNull();
+
+    // Regression: after a scrub release or pluck clears `activeOldMaidHoverTension` to null,
+    // re-hovering the EXACT SAME `(donor.playerId, tellSlotIdx)` MUST re-engage hover & re-paint TELL READ
+    // (never permanently locked out by stale closure-local `omDesktopHoverDonorId/Slot`)!
+    omDir.clearChyron();
+    omStub.lastBroadcastChyronKey = '';
+    omStub.lastOldMaidTellChyronExpiresAtMs = 0;
+    omStub.lastOldMaidHoverHudSig = '';
+    (omStub.renderBroadcastHud as () => void).call(omStub);
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 540,
+      pointerType: 'mouse',
+      buttons: 0,
+    });
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')?.textContent).toContain('TELL READ');
+    // Simulate a pluck / turn-reset clearing controller hover + micro-win `PAIR!` via `syncBroadcastVisualTelemetry`
+    // overwriting BroadcastDirector's chyron WITHOUT touching `omDesktopHoverDonorId/Slot` directly!
+    omCtrl.setOldMaidHoverTension(null, null);
+    omStub.lastMicroVictoryId = '';
+    omStub.lastDweltMicroVictoryId = '';
+    omStub.lastBroadcastBanterKey = '';
+    omStub.lastGhostSlipId = '';
+    omStub.lastWarSpoilsKey = '';
+    omStub.lastGoFishHandoverKey = '';
+    omStub.lastCrazyRecycleKey = '';
+    omStub.lastHeartsBrokenPulseKey = '';
+    omStub.lastWarChoreographyKey = '';
+    omStub.lastWarDuelCameraKey = '';
+    omStub.lastCamaraderieKey = '';
+    omStub.lastSplitScreenTriggerKey = '';
+    omStub.lastMicroWinChoreoHoldMs = 0;
+    omStub.qSpadeShockFiredThisHand = false;
+    omStub.qSpadeStingFiredThisHand = false;
+    omStub.scheduleAtmosphereMoodReset = vi.fn();
+    omStub.scheduleBroadcastCameraStep = vi.fn();
+    omStub.syncGoFishTargetLockCamera = vi.fn();
+    (omStub.audioEngine as Record<string, unknown>).playMicroWinCelebration = vi.fn().mockResolvedValue(undefined);
+    const pairVis = omCtrl.getVisualState();
+    pairVis.microVictoryBeat = {
+      id: 'om-pair-invalidate-tell',
+      kind: 'old_maid_pair',
+      actorId: 'human',
+      rank: 13,
+      cards: [
+        { id: 'hearts-13', suit: 'hearts', rank: 13 },
+        { id: 'diamonds-13', suit: 'diamonds', rank: 13 },
+      ],
+      durationMs: 1200,
+    };
+    (omStub.syncBroadcastVisualTelemetry as (v: typeof pairVis) => void).call(omStub, pairVis);
+    const tellCallsBeforeRehover = triggerTellSpy.mock.calls.length;
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 540,
+      pointerType: 'mouse',
+      buttons: 0,
+    });
+    expect(triggerTellSpy.mock.calls.length).toBeGreaterThan(tellCallsBeforeRehover);
+    expect(omCtrl.getVisualState().oldMaidHoverTension?.slotIndex).toBe(tellSlotIdx);
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')?.textContent).toContain('TELL READ');
+
+    // Regression: Mobile touch scrub when `getSeatScreenProjections()` omits `heldFanRect` (production TableStage.ts)
+    // MUST still reach y = 590px (~70% vh, strictly above `minHandY - 14 = 656px`) without being cut off at 0.68vh!
+    const origGetSeatProjs = (omStub.tableStage as { getSeatScreenProjections: () => unknown[] }).getSeatScreenProjections;
+    (omStub.tableStage as { getSeatScreenProjections: () => unknown[] }).getSeatScreenProjections = () => [
+      {
+        playerId: donor.playerId,
+        compass: donor.seatCompass ?? 'north',
+        anchorX: 195,
+        anchorY: 430,
+        headBounds: { minX: 120, maxX: 270, minY: 310, maxY: 460 },
+        isOffscreenLeft: false,
+        isOffscreenRight: false,
+      },
+    ];
+    omDir.clearChyron();
+    (omStub.resetOldMaidHoverTelemetry as (clear?: boolean) => void).call(omStub, true);
+    omCtrl.setOldMaidHoverTension(null, null);
+    (omStub.renderBroadcastHud as () => void).call(omStub);
+    dispatchPointer('pointerdown', {
+      clientX: startTouchX,
+      clientY: 590, // 70% of 844px vh (> 0.68vh, <= safeFanMaxCap 641.44px)
+      pointerType: 'touch',
+      buttons: 1,
+      pointerId: 9,
+    });
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 592,
+      pointerType: 'touch',
+      buttons: 1,
+      pointerId: 9,
+    });
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')?.textContent).toContain('TELL READ');
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')?.textContent).toContain(`#${tellSlotIdx + 1}`);
+    dispatchPointer('pointercancel', {
+      clientX: targetX,
+      clientY: 592,
+      pointerType: 'touch',
+      buttons: 0,
+      pointerId: 9,
+    });
+    (omStub.tableStage as { getSeatScreenProjections: () => unknown[] }).getSeatScreenProjections = origGetSeatProjs;
+
+    // Pure Felt odds mode MUST keep TELL READ chyron suppressed cleanly
+    omDir.updatePreferences({ oddsMode: 'pure_felt' });
+    omCtrl.setBroadcastOddsMode('pure_felt');
+    omDir.clearChyron();
+    omStub.lastBroadcastChyronKey = '';
+    omStub.lastOldMaidTellChyronExpiresAtMs = 0;
+    omStub.lastOldMaidHoverHudSig = '';
+    (omStub.renderBroadcastHud as () => void).call(omStub);
+    dispatchPointer('pointermove', {
+      clientX: targetX,
+      clientY: 540,
+      pointerType: 'mouse',
+      buttons: 0,
+    });
+    expect(omRoot.querySelector('[data-testid="bc-climax-chyron"]')).toBeNull();
+    omDir.updatePreferences({ oddsMode: 'broadcast' });
+    omCtrl.setBroadcastOddsMode('broadcast');
+
+    // Verify source guard for 0.76vh mouse hover Y cap
+    const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+    expect(mainSrc).toContain('e.clientY <= vhNow * 0.76');
+
+    gfChrome.dispose();
+    omChrome.dispose();
+    bcRoot.remove();
+    omRoot.remove();
+    stageRoot.remove();
+  });
 });

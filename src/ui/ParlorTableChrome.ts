@@ -1,6 +1,7 @@
 import {
   formatPossessive,
   getDeckDef,
+  getRankLabel,
   getRankPluralLabel,
   getRankShortLabel,
   getSuitSymbol,
@@ -741,10 +742,11 @@ function resolvePrimaryActionBlade(
   if (visual.gameId === 'go_fish') {
     if (visual.pendingGoFishReply) {
       const rep = visual.pendingGoFishReply;
-      const plural = getRankPluralLabel(rep.rank);
+      const rankWord =
+        rep.matchingCount === 1 ? getRankLabel(rep.rank) : getRankPluralLabel(rep.rank);
       if (rep.matchingCount > 0) {
         return {
-          label: `Hand Over ${rep.matchingCount} ${plural} ▸`,
+          label: `Hand Over ${rep.matchingCount} ${rankWord} ▸`,
           compactLabel: `Hand Over ▸`,
           enabled: true,
           armed: true,
