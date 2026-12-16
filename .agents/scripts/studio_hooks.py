@@ -111,17 +111,31 @@ def find_queue_status(artifact_dir: str):
     return qfile.name, len(unchecked), next_item
 
 
-def find_playbook_name(artifact_dir: str):
+CANONICAL_PLAYBOOKS = {
+    "ffcb9624": ".agents/playbooks/lead.md",
+    "990a9287": ".agents/playbooks/graphics.md",
+    "b01840e6": ".agents/playbooks/gameplay.md",
+    "e769921b": ".agents/playbooks/mobile_ui.md",
+    "7e20b448": ".agents/playbooks/broadcast.md",
+    "086ef4f8": ".agents/playbooks/audio.md",
+    "b80bf3d8": ".agents/playbooks/auditor.md",
+}
+
+
+def find_playbook_name(artifact_dir: str, conv_id: str = ""):
+    for prefix, relpath in CANONICAL_PLAYBOOKS.items():
+        if conv_id and conv_id.startswith(prefix):
+            return relpath
     if not artifact_dir:
-        return ""
+        return ".agents/playbooks/"
     adir = Path(artifact_dir)
     if not adir.exists():
-        return ""
+        return ".agents/playbooks/"
     for pat in ("*MANIFESTO*.md", "*PLAYBOOK*.md", "*ANCHOR*.md"):
         hits = list(adir.glob(pat))
         if hits:
             return hits[0].name
-    return ""
+    return ".agents/playbooks/"
 
 
 def inspect_transcript(transcript_path: str):
@@ -196,8 +210,9 @@ def build_compact_floor_pulse(stall_mins: float = 8.0, frozen_pods=None):
 def handle_session_start(payload: dict, state: dict):
     mode = str(state.get("mode", "PARKED")).upper()
     wave = state.get("wave", "Classic Card Games")
+    conv_id = str(payload.get("conversationId", ""))
     qname, qcount, qnext = find_queue_status(payload.get("artifactDirectoryPath", ""))
-    pb = find_playbook_name(payload.get("artifactDirectoryPath", ""))
+    pb = find_playbook_name(payload.get("artifactDirectoryPath", ""), conv_id)
     msg = (
         f"[STUDIO BOOT ANCHOR] Wave='{wave}' | Mode={mode}. "
         f"Mandatory anchors: AGENTS.md (§1-§6, zero truncation), docs/north_star_benchmarks/ (14 plates + Bible), & .agents/gold_exemplars.md (live Gold Wins). "
@@ -234,7 +249,7 @@ def handle_pre_invocation(payload: dict, state: dict):
     curr_bucket = steps // max(1, drift_interval)
 
     qname, qcount, qnext = find_queue_status(adir)
-    pb = find_playbook_name(adir)
+    pb = find_playbook_name(adir, conv_id)
 
     injections = []
 
