@@ -365,5 +365,6 @@
       "enclosedLargeHoleCount": 0,
       "pass": true
     }
-  }
+  },
+  "actionsDramaAtlas": "./art/characters/sloppy_pig/actions_drama_2x2.webp"
 }

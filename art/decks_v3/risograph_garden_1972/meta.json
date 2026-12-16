@@ -22,17 +22,19 @@
     "clubs": "#1C7C54"
   },
   "atlas": {
-    "path": "art/decks_v3/risograph_garden_1972/atlas_52.webp",
-    "width": 2048,
-    "height": 2520,
+    "path": "art/decks_v3/risograph_garden_1972/atlas_52_hd.webp",
+    "width": 3584,
+    "height": 4396,
     "cols": 8,
     "rows": 7,
     "backCell": 52
   },
   "qa": {
     "backRot180Pct": 0.0,
+    "courtRot180MaxPct": 0.0,
+    "crimsonSlashRemoved": true,
     "outerCornerMaxAlpha": 0,
     "bottomPipsInverted180": true,
-    "totalSizeKB": 3231.8
+    "totalSizeKB": 2661.9
   }
 }

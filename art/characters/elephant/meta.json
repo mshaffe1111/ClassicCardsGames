@@ -363,5 +363,6 @@
       "enclosedLargeHoleCount": 0,
       "pass": true
     }
-  }
+  },
+  "actionsDramaAtlas": "./art/characters/elephant/actions_drama_2x2.webp"
 }

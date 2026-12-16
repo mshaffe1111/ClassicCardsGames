@@ -1,7 +1,7 @@
 {
-  "schemaVersion": "3.0.0",
+  "schemaVersion": "3.1.0",
   "deckCount": 10,
-  "totalSizeMB": 31.47,
+  "totalSizeMB": 23.83,
   "decks": [
     {
       "id": "vegas_jumbo_1974",
@@ -10,35 +10,41 @@
       "tagline": "True Casino JUMBO Index + Full-Bleed Borderless Crimson Bee Diamond Back.",
       "indexStyle": "jumbo_casino",
       "borderlessBack": true,
-      "stockBg": "#F9F4E6",
+      "stockBg": "#F5EFE2",
       "darkMode": false,
       "fourColorNative": false,
       "printShader": "casino_air_cushion",
       "suitInks": {
-        "spades": "#121316",
-        "hearts": "#C91622",
-        "diamonds": "#C91622",
-        "clubs": "#121316"
+        "spades": "#101216",
+        "hearts": "#BE121E",
+        "diamonds": "#BE121E",
+        "clubs": "#101216"
       },
       "fourColorInks": {
-        "spades": "#121316",
-        "hearts": "#C91622",
-        "diamonds": "#1054BA",
-        "clubs": "#117D42"
+        "spades": "#101216",
+        "hearts": "#BE121E",
+        "diamonds": "#0E52B8",
+        "clubs": "#0F7A3E"
       },
       "atlas": {
         "path": "art/decks_v3/vegas_jumbo_1974/atlas_52.webp",
+        "hdPath": "art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp",
         "width": 2048,
         "height": 2520,
+        "hdWidth": 3584,
+        "hdHeight": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
+        "waistFiligreeHex": "#C9A24D",
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 1585.6
+        "totalSizeKB": 2814.9
       }
     },
     {
@@ -65,18 +71,20 @@
         "clubs": "#008F4C"
       },
       "atlas": {
-        "path": "art/decks_v3/pulp_comic_1962/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/pulp_comic_1962/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 4615.3
+        "totalSizeKB": 4532.3
       }
     },
     {
@@ -103,18 +111,20 @@
         "clubs": "#1A6B40"
       },
       "atlas": {
-        "path": "art/decks_v3/sailor_tattoo_flash/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/sailor_tattoo_flash/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 3120.0
+        "totalSizeKB": 2463.6
       }
     },
     {
@@ -141,18 +151,20 @@
         "clubs": "#4EFF8C"
       },
       "atlas": {
-        "path": "art/decks_v3/shibuya_arcade_1989/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/shibuya_arcade_1989/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 1689.6
+        "totalSizeKB": 1314.9
       }
     },
     {
@@ -179,18 +191,20 @@
         "clubs": "#1E7A44"
       },
       "atlas": {
-        "path": "art/decks_v3/oaxaca_loteria_folk/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/oaxaca_loteria_folk/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 2706.5
+        "totalSizeKB": 2416.6
       }
     },
     {
@@ -217,18 +231,20 @@
         "clubs": "#246949"
       },
       "atlas": {
-        "path": "art/decks_v3/edo_ukiyoe_woodblock/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/edo_ukiyoe_woodblock/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 1786.9
+        "totalSizeKB": 1481.5
       }
     },
     {
@@ -255,18 +271,20 @@
         "clubs": "#72F2A8"
       },
       "atlas": {
-        "path": "art/decks_v3/cyanotype_blueprint_1958/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/cyanotype_blueprint_1958/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 7183.7
+        "totalSizeKB": 2701.2
       }
     },
     {
@@ -293,18 +311,20 @@
         "clubs": "#1C7C54"
       },
       "atlas": {
-        "path": "art/decks_v3/risograph_garden_1972/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/risograph_garden_1972/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 3231.8
+        "totalSizeKB": 2661.9
       }
     },
     {
@@ -331,18 +351,20 @@
         "clubs": "#2E7052"
       },
       "atlas": {
-        "path": "art/decks_v3/mucha_nouveau_1898/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/mucha_nouveau_1898/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 3311.6
+        "totalSizeKB": 2716.1
       }
     },
     {
@@ -369,18 +391,20 @@
         "clubs": "#1D7044"
       },
       "atlas": {
-        "path": "art/decks_v3/house_of_ten_cast/atlas_52.webp",
-        "width": 2048,
-        "height": 2520,
+        "path": "art/decks_v3/house_of_ten_cast/atlas_52_hd.webp",
+        "width": 3584,
+        "height": 4396,
         "cols": 8,
         "rows": 7,
         "backCell": 52
       },
       "qa": {
         "backRot180Pct": 0.0,
+        "courtRot180MaxPct": 0.0,
+        "crimsonSlashRemoved": true,
         "outerCornerMaxAlpha": 0,
         "bottomPipsInverted180": true,
-        "totalSizeKB": 2996.4
+        "totalSizeKB": 1295.9
       }
     }
   ]
