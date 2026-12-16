@@ -190,6 +190,9 @@ interface ScheduledLayerSpec {
 const MASCOT_MOTIF_COOLDOWN_MS = 4500;
 const ANIMAL_VOCAL_DEBOUNCE_MS = 160;
 const MAX_CONCURRENT_ANIMAL_VOICES = 2;
+const MAX_CONCURRENT_MASCOT_CHIMES = 1;
+const MAX_CONCURRENT_SAME_EVENT_SFX = 3;
+const MAX_CONCURRENT_SFX_VOICES = 10;
 const MICRO_WIN_DEDUPE_MS = 180;
 const WAR_STEP_DEDUPE_MS = 110;
 const DECOY_FIDDLE_DEBOUNCE_MS = 180;
@@ -200,13 +203,24 @@ const MAX_DEAL_CASCADE_TICKS = 16;
 /** Strict LRU ceiling (13.5 MB) keeping decoded Float32 PCM safely under the 14.0 MB budget. */
 const MAX_BUFFER_CACHE_PCM_BYTES = Math.floor(13.5 * 1024 * 1024);
 /**
- * Real-Hardware Mobile Phone Speaker Calibration:
- * Pulls SFX/Foley/Voices ~9.4 dB below raw 1.0 so tactile cards, celebrations, and animal
- * vocals sit warmly & intimately alongside the cozy lounge band — NEVER startling, even on
- * pre-existing phone saves with `sfxVolume = 0.85`!
+ * Real-Hardware Mobile Phone Speaker Calibration paired with perceptual power taper (`v^1.5`):
+ * - At 0%: exact 0.0000 absolute silence
+ * - At 10%-30%: silky usable night-time whisper (-30 dB to -15.7 dB) instead of harsh linear loudness
+ * - At default settings (sfx=0.52 -> 0.375 * 0.46 = 0.1725; amb=0.36 -> 0.216 * 0.78 = 0.1685):
+ *   locks cleanly to our ear-verified real-phone calibration while capping 100% max SFX safely!
  */
-const SFX_BUS_CALIBRATION = 0.34;
-const AMBIENCE_BUS_CALIBRATION = 0.48;
+const SFX_BUS_CALIBRATION = 0.46;
+const AMBIENCE_BUS_CALIBRATION = 0.78;
+
+/**
+ * Perceptual power-curve volume fader taper (`v^1.5` with hard `<= 0.001 -> 0` silence floor).
+ * Ensures 0% is absolute silence and 10-30% glides smoothly on mobile speakers without sudden jumps.
+ */
+export function perceptualFaderGain(volume01: number): number {
+  const clamped = Number.isFinite(volume01) ? Math.min(1, Math.max(0, volume01)) : 0;
+  if (clamped <= 0.001) return 0;
+  return Math.pow(clamped, 1.5);
+}
 /** Acoustic camera-switch gains (-3 dB close-mic SFX, +3 dB overhead room bed). */
 const TABLE_CAM_SFX_GAIN = 0.7079;
 const TABLE_CAM_AMBIENCE_BOOST = 1.4125;
@@ -248,7 +262,7 @@ const DEFAULT_SETTINGS: AudioSettings = {
   partnerChimes: true,
 };
 
-const ORGANIC_PITCH_EVENTS = new Set<AudioEventId>([
+const ORGANIC_PITCH_EVENTS = new Set<ExtendedAudioEventId>([
   'card_slide',
   'card_snap',
   'card_riffle',
@@ -257,11 +271,31 @@ const ORGANIC_PITCH_EVENTS = new Set<AudioEventId>([
   'pond_splash',
   'chip_bet_single',
   'chip_stack_push',
+  'chip_all_in_shove',
+  'chip_pot_sweep',
   'poker_check_tap',
   'poker_hole_squeeze',
   'poker_muck_fold',
   'blackjack_shoe_slide',
   'blackjack_dealer_bust',
+  'brass_coin',
+  'chip_riffle',
+  'book_thump',
+  'hoof_tap',
+  'tail_thump',
+]);
+
+/** Pitched studio-chamber animal motifs receiving an extra -3.5 dB jukebox pocket to prevent passing-tone friction. */
+const TONAL_CHAMBER_MASCOTS = new Set<MascotId>([
+  'vesper',
+  'peacock',
+  'barnaby',
+  'bramwell',
+  'mochi',
+  'pip',
+  'rocco',
+  'chameleon',
+  'aldous',
 ]);
 
 const TABLETOP_ROOM_EVENTS = new Set<ExtendedAudioEventId>([
@@ -385,6 +419,9 @@ export class AudioEngine {
   private betScrubTickCounter = 0;
   private betScrubAllInLocked = false;
   private allInDropTimers = new Set<ReturnType<typeof setTimeout>>();
+  private lastBlackjackDealerBustAtMs = -Infinity;
+  private lastBlackjackCutCardFlickAtMs = -Infinity;
+  private lastAllInRunoutAtMs = -Infinity;
 
   private readonly bufferCache = new Map<string, AudioBuffer>();
   private readonly pendingLoads = new Map<string, Promise<AudioBuffer | null>>();
@@ -398,6 +435,7 @@ export class AudioEngine {
   private readonly lastAnimalVocalAtMs = new Map<string, number>();
   private readonly animalVoiceBags = new Map<string, string[]>();
   private readonly lastAnimalVoiceUrl = new Map<string, string>();
+  private readonly lastMicroPitchSign = new Map<string, 1 | -1>();
   private readonly activeAnimalVoices = new Map<
     string,
     { source: AudioBufferSourceNode; gainNode: GainNode; startedAtCtx: number }
@@ -407,6 +445,12 @@ export class AudioEngine {
   private readonly activeMascotChimeVoices = new Set<{
     source: AudioBufferSourceNode;
     voiceGain?: GainNode;
+  }>();
+  private readonly activeSfxVoices = new Set<{
+    key: string;
+    source: AudioBufferSourceNode;
+    gainNode: GainNode;
+    startedAtCtx: number;
   }>();
   private readonly listeners = new Set<(snapshot: AudioEngineSnapshot) => void>();
   private readonly cleanupTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -440,6 +484,8 @@ export class AudioEngine {
   private decoyFiddleVariantIdx = -1;
   private trackAutoAdvance = true;
   private wasPlayingMusicBeforeHidden = false;
+  private isBackgroundSuspended = false;
+  private foregroundResumeInFlight = false;
   private unlocked = false;
   private disposed = false;
   private gestureListenersBound = false;
@@ -599,6 +645,14 @@ export class AudioEngine {
     if (this.masterMuted === nextMuted) return;
     this.masterMuted = nextMuted;
     this.syncBusGains(true);
+    if (!nextMuted && this.unlocked && !this.settings.ownMusicMode) {
+      if (!this.musicPaused && this.activeMusic?.mediaEl?.paused && !this.isBackgroundSuspended) {
+        void this.activeMusic.mediaEl.play().catch(() => undefined);
+      }
+      if (!this.activeAmbience && !this.isBackgroundSuspended) {
+        void this.startWorldAmbience(this.worldId, 320);
+      }
+    }
     this.notify();
   }
 
@@ -812,6 +866,21 @@ export class AudioEngine {
     if (this.disposed) return;
     if (this.settings.sfxVolume <= 0.001) return;
 
+    // Cross-API anti-double-fire guards for live casino flows (main.ts + BroadcastDirector + MultiGameController!)
+    const eventNowMs = nowPerfMs();
+    if (eventId === 'blackjack_dealer_bust') {
+      if (eventNowMs - this.lastBlackjackDealerBustAtMs < 500) {
+        return;
+      }
+      this.lastBlackjackDealerBustAtMs = eventNowMs;
+    } else if (
+      eventId === 'poker_hole_squeeze' &&
+      (this.lastSqueezeProgress01 >= 0.06 || eventNowMs - this.lastSqueezeTickAtMs < 500)
+    ) {
+      // Suppress one-shot squeeze clip while live continuous 3D squeeze grains are actively playing
+      return;
+    }
+
     const isMascotMotif = eventId.startsWith('mascot_');
     let stampedMascotAtMs: number | null = null;
     const prevMascotMotifAtMs = this.lastMascotMotifAtMs;
@@ -915,14 +984,19 @@ export class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
 
-    const defaultJitter = ORGANIC_PITCH_EVENTS.has(eventId as AudioEventId) ? 0.025 : 0;
-    const jitter = options?.pitchJitter ?? defaultJitter;
-    if (jitter > 0) {
-      source.playbackRate.value = 1 + (Math.random() * 2 - 1) * jitter;
+    if (options?.pitchJitter !== undefined) {
+      if (options.pitchJitter > 0) {
+        source.playbackRate.value = 1 + (Math.random() * 2 - 1) * options.pitchJitter;
+      }
+    } else if (ORGANIC_PITCH_EVENTS.has(eventId)) {
+      // ±0.45 st alternating runtime micro-pitch variance kills long-session foley fatigue
+      source.playbackRate.value = this.nextAntiRepeatPitchRate(`sfx:${eventId}`, 0.45);
+    } else if (isMascotMotif) {
+      source.playbackRate.value = this.nextAntiRepeatPitchRate(`motif:${eventId}`, 0.38);
     }
 
     // Broadcast sidechain music/ambience ducking for dramatic Poker & Blackjack moments
-    // (strictly zero-leak in Own Music Mode inside duckMixPocket!)
+    // and tonal mascot motifs (strictly zero-leak in Own Music Mode inside duckMixPocket!)
     if (eventId === 'blackjack_natural_21') {
       // Rare Natural 21 (~4.8% of hands): full -14 dB (0.20) music duck for 1.95s matching win_ceremony/gin_win_fanfare
       this.duckMixPocket(0.20, 0.44, -5.0, 1.95, 0.50);
@@ -933,6 +1007,9 @@ export class AudioEngine {
       this.duckMixPocket(0.60, 0.74, -2.5, 0.85, 0.35);
     } else if (eventId === 'chip_pot_sweep') {
       this.duckMixPocket(0.72, 0.82, -2.0, 0.75, 0.32);
+    } else if (isMascotMotif) {
+      const holdSec = clampRange((buffer.duration || 0.65) * 0.9, 0.30, 1.15);
+      this.duckMixPocket(0.52, 0.76, -3.5, holdSec, 0.28);
     }
 
     const playGainVal = clamp01(options?.gain ?? 1.0);
@@ -947,15 +1024,19 @@ export class AudioEngine {
       (options?.seatCompass !== undefined || Math.abs(resolvedPan) > 0.001) &&
       typeof ctx.createStereoPanner === 'function';
 
-    let voiceGain: GainNode | undefined;
+    if (isMascotMotif && this.activeMascotChimeVoices.size >= MAX_CONCURRENT_MASCOT_CHIMES) {
+      this.stopActiveMascotChimes();
+    }
+
+    const voiceGain = ctx.createGain();
+    voiceGain.gain.value = playGainVal;
+    if (typeof voiceGain.gain.setValueAtTime === 'function') {
+      voiceGain.gain.setValueAtTime(playGainVal, ctx.currentTime);
+    }
     let panner: StereoPannerNode | undefined;
     let tailNode: AudioNode = source;
-    if (playGainVal < 0.999) {
-      voiceGain = ctx.createGain();
-      voiceGain.gain.setValueAtTime(playGainVal, ctx.currentTime);
-      tailNode.connect(voiceGain);
-      tailNode = voiceGain;
-    }
+    tailNode.connect(voiceGain);
+    tailNode = voiceGain;
     if (needsPanner) {
       panner = ctx.createStereoPanner();
       if (typeof panner.pan.setValueAtTime === 'function') {
@@ -971,12 +1052,14 @@ export class AudioEngine {
       tailNode.connect(this.foleyRoomSendBus);
     }
 
+    const sfxHandle = this.registerAndEnforceSfxPolyphony(ctx, `play:${eventId}`, source, voiceGain, ctx.currentTime);
     const mascotVoiceHandle = isMascotMotif ? { source, voiceGain } : null;
     if (mascotVoiceHandle) {
       this.activeMascotChimeVoices.add(mascotVoiceHandle);
     }
 
     source.onended = () => {
+      this.activeSfxVoices.delete(sfxHandle);
       if (mascotVoiceHandle) {
         this.activeMascotChimeVoices.delete(mascotVoiceHandle);
       }
@@ -986,7 +1069,7 @@ export class AudioEngine {
         // Ignore already-disconnected source
       }
       try {
-        voiceGain?.disconnect();
+        voiceGain.disconnect();
       } catch {
         // Ignore already-disconnected gain
       }
@@ -997,6 +1080,64 @@ export class AudioEngine {
       }
     };
     source.start(0);
+  }
+
+  /**
+   * Enforces smooth voice-stealing polyphony caps (`<= 3` concurrent per event, `<= 10` total SFX)
+   * so rapid mobile tap spam can never stack +20 dB distortion onto the master bus.
+   */
+  private registerAndEnforceSfxPolyphony(
+    ctx: AudioContext,
+    key: string,
+    source: AudioBufferSourceNode,
+    gainNode: GainNode,
+    startedAtCtx: number,
+  ): { key: string; source: AudioBufferSourceNode; gainNode: GainNode; startedAtCtx: number } {
+    const stealOldest = (predicate?: (entry: { key: string; startedAtCtx: number }) => boolean) => {
+      let oldest: { key: string; source: AudioBufferSourceNode; gainNode: GainNode; startedAtCtx: number } | null = null;
+      for (const entry of this.activeSfxVoices) {
+        if (predicate && !predicate(entry)) continue;
+        if (!oldest || entry.startedAtCtx < oldest.startedAtCtx) {
+          oldest = entry;
+        }
+      }
+      if (!oldest) return;
+      this.activeSfxVoices.delete(oldest);
+      const now = ctx.currentTime;
+      try {
+        if (
+          typeof oldest.gainNode.gain.cancelScheduledValues === 'function' &&
+          typeof oldest.gainNode.gain.linearRampToValueAtTime === 'function'
+        ) {
+          oldest.gainNode.gain.cancelScheduledValues(now);
+          oldest.gainNode.gain.setValueAtTime(Math.max(0.0001, oldest.gainNode.gain.value || 0.5), now);
+          oldest.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.018);
+        }
+        oldest.source.stop(now + 0.02);
+      } catch {
+        try {
+          oldest.source.stop();
+        } catch {
+          // Already ended
+        }
+      }
+    };
+
+    let sameCount = 0;
+    for (const entry of this.activeSfxVoices) {
+      if (entry.key === key) sameCount += 1;
+    }
+    while (sameCount >= MAX_CONCURRENT_SAME_EVENT_SFX) {
+      stealOldest((e) => e.key === key);
+      sameCount -= 1;
+    }
+    while (this.activeSfxVoices.size >= MAX_CONCURRENT_SFX_VOICES) {
+      stealOldest();
+    }
+
+    const handle = { key, source, gainNode, startedAtCtx };
+    this.activeSfxVoices.add(handle);
+    return handle;
   }
 
   /**
@@ -2030,21 +2171,35 @@ export class AudioEngine {
         this.fadeOutAnimalVoiceByKey(oldestKey, 45);
       }
     }
-    // Gentle cozy parlor ducking (-4.7 dB music, -2.8 dB ambience, -3.0 dB @ 2.2 kHz pocket)
-    // tightened cleanly for short 0.25-0.28s surprise vocals + subtle venue room send for seated rivals.
+    // Smooth harmonic sidechain dip (-3.5 dB extra on tonal chamber motifs -> 0.39 music pocket,
+    // 280ms smooth release, -4.0 dB @ 2.2 kHz carve) so pitched motifs never clash over track_08/track_14.
+    const isTonalMotif = TONAL_CHAMBER_MASCOTS.has(mascotId);
     const holdSec = clampRange((buffer.duration || 0.72) * 0.88, 0.32, 1.55);
-    this.duckMixPocket(0.58, 0.72, -3.0, holdSec, 0.36);
-    const jitter = (Math.random() * 2 - 1) * 0.022;
+    this.duckMixPocket(isTonalMotif ? 0.39 : 0.50, 0.72, isTonalMotif ? -4.0 : -3.0, holdSec, 0.28);
+    const playbackRate = this.nextAntiRepeatPitchRate(`voice:${mascotId}`, 0.45);
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
       gain: moodGain[mood] ?? 0.88,
-      playbackRate: 1.0 + jitter,
+      playbackRate,
       pan: seatPan,
       alwaysCreatePanner: true,
       lowpassHz: 5200,
       sendToRoomTail: Boolean(seatCompass && seatCompass !== 'south'),
       trackAnimalSeatKey: seatKey,
     });
+  }
+
+  /**
+   * Computes an alternating ±0.18..maxSemitones playbackRate jitter so back-to-back
+   * character emotes and repeated card/chip hits never sound mechanically identical.
+   */
+  private nextAntiRepeatPitchRate(key: string, maxSemitones = 0.45): number {
+    const prevSign = this.lastMicroPitchSign.get(key) ?? (Math.random() < 0.5 ? -1 : 1);
+    const sign: 1 | -1 = prevSign === 1 ? -1 : 1;
+    this.lastMicroPitchSign.set(key, sign);
+    const minSemi = Math.min(0.18, maxSemitones * 0.45);
+    const semi = sign * (minSemi + Math.random() * Math.max(0.01, maxSemitones - minSemi));
+    return Math.pow(2, semi / 12);
   }
 
   /**
@@ -2086,9 +2241,15 @@ export class AudioEngine {
       return;
     }
 
+    if (this.activeMascotChimeVoices.size >= MAX_CONCURRENT_MASCOT_CHIMES) {
+      this.stopActiveMascotChimes();
+    }
+    const holdSec = clampRange((buffer.duration || 0.65) * 0.9, 0.30, 1.15);
+    this.duckMixPocket(0.52, 0.76, -3.5, holdSec, 0.28);
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
       gain: 0.74,
+      playbackRate: this.nextAntiRepeatPitchRate(`chime:${mascotId}`, 0.38),
       pan: getSeatCompassPan(seatCompass),
       alwaysCreatePanner: Boolean(seatCompass),
       trackMascotChime: true,
@@ -2915,6 +3076,14 @@ export class AudioEngine {
     }
 
     if (this.settings.sfxVolume <= 0.001) return;
+    if (mode === 'poker_all_in_runout') {
+      const nowMs = nowPerfMs();
+      if (nowMs - this.lastAllInRunoutAtMs < 900) {
+        // Already triggered by playAllInThreeBeatDrop() or recent call — prevent 320ms out-of-phase double hit!
+        return;
+      }
+      this.lastAllInRunoutAtMs = nowMs;
+    }
     const url = CASINO_SUSPENSE_SFX_URLS[mode];
     if (!url) return;
 
@@ -3213,6 +3382,7 @@ export class AudioEngine {
 
     // Beat 2 (exact 320ms sample-clock!): 4ms-onset upright-bass/timpani heartbeat locks to Split-Screen cut!
     if (runoutBuf && this.settings.sfxVolume > 0.001) {
+      this.lastAllInRunoutAtMs = nowPerfMs();
       this.scheduleLayeredBuffer(ctx, now, {
         buffer: runoutBuf,
         delaySec: 0.32,
@@ -3749,9 +3919,12 @@ export class AudioEngine {
     }
   }
 
-  /** Crisp close-miked acrylic cut-card window flick right before the Blackjack 2-packet riffle shuffle. */
+  /** Crisp close-miked acrylic cut-card window flick right before the Blackjack 2-packet riffle shuffle (400ms cross-API dedupe!). */
   public async playBlackjackCutCardFlick(): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastBlackjackCutCardFlickAtMs < 400) return;
+    this.lastBlackjackCutCardFlickAtMs = nowMs;
     const ctx = await this.ensureRunningSfxContext();
     if (!ctx || !this.sfxGain || this.disposed) return;
     const buf = await this.loadBuffer(SFX_VARIANTS.blackjack_shoe_slide[0]);
@@ -3997,6 +4170,20 @@ export class AudioEngine {
     this.cancelDealCascade();
     this.stopActiveMascotChimes();
     this.stopActiveAnimalVoices();
+    for (const sfx of Array.from(this.activeSfxVoices)) {
+      try {
+        sfx.source.stop();
+      } catch {
+        // Ignore already-stopped source
+      }
+      try {
+        sfx.source.disconnect();
+        sfx.gainNode.disconnect();
+      } catch {
+        // Ignore
+      }
+    }
+    this.activeSfxVoices.clear();
     this.clearCamaraderieTimers();
     if (this.silenceDropTimer !== null) {
       clearTimeout(this.silenceDropTimer);
@@ -4661,7 +4848,15 @@ export class AudioEngine {
       this.activeAnimalVoices.set(animalVoiceKey, animalVoiceHandle);
     }
 
+    const sfxHandle =
+      !spec.trackCascade && !spec.trackAnimalSeatKey && !spec.trackMascotChime
+        ? this.registerAndEnforceSfxPolyphony(ctx, 'layered:sfx', source, voiceGain, startTime)
+        : null;
+
     source.onended = () => {
+      if (sfxHandle) {
+        this.activeSfxVoices.delete(sfxHandle);
+      }
       if (cascadeHandle) {
         this.activeDealCascadeVoices.delete(cascadeHandle);
       }
@@ -4708,10 +4903,13 @@ export class AudioEngine {
     if (!this.ctx || !this.musicGain || !this.ambienceGain || !this.sfxGain) return;
     const now = this.ctx.currentTime;
     const muteMul = this.masterMuted ? 0 : 1;
-    const targetMusic = (this.settings.ownMusicMode || this.musicPaused ? 0 : this.settings.musicVolume) * muteMul;
+    const musicPerceptual = perceptualFaderGain(this.settings.musicVolume);
+    const ambiencePerceptual = perceptualFaderGain(this.settings.ambienceVolume);
+    const sfxPerceptual = perceptualFaderGain(this.settings.sfxVolume);
+    const targetMusic = (this.settings.ownMusicMode || this.musicPaused ? 0 : musicPerceptual) * muteMul;
     const targetAmbience =
-      (this.settings.ownMusicMode ? 0 : this.settings.ambienceVolume * AMBIENCE_BUS_CALIBRATION) * muteMul;
-    const targetSfx = this.settings.sfxVolume * SFX_BUS_CALIBRATION * muteMul;
+      (this.settings.ownMusicMode ? 0 : ambiencePerceptual * AMBIENCE_BUS_CALIBRATION) * muteMul;
+    const targetSfx = sfxPerceptual * SFX_BUS_CALIBRATION * muteMul;
     const targetTensionBus = this.silenceDropActive ? targetMusic * 0.015 : targetMusic;
 
     if (immediate) {
@@ -5102,8 +5300,10 @@ export class AudioEngine {
       mediaEl.crossOrigin = 'anonymous';
       mediaEl.src = mp3Url;
 
-      mediaEl.addEventListener('ended', () => {
+      let crossfadeTriggered = false;
+      const triggerSeamlessAdvance = (fadeMsNext: number) => {
         if (
+          crossfadeTriggered ||
           this.disposed ||
           this.settings.ownMusicMode ||
           this.musicPaused ||
@@ -5113,11 +5313,32 @@ export class AudioEngine {
         ) {
           return;
         }
+        crossfadeTriggered = true;
         this.trackOffsetsSec.set(idx, 0);
         const nextIdx = normalizeTrackIndex(idx + 1);
         this.settings.currentTrackIndex = nextIdx;
-        // Gentle 1100ms entrance fade lets venue room tone breathe organically between pieces
-        void this.startMusicTrack(nextIdx, 1100);
+        void this.startMusicTrack(nextIdx, fadeMsNext);
+      };
+
+      // Pre-end 1400ms overlapping crossfade eliminates dead-air gaps across 30+ min playlists
+      mediaEl.addEventListener('timeupdate', () => {
+        if (
+          crossfadeTriggered ||
+          !this.trackAutoAdvance ||
+          !Number.isFinite(mediaEl.duration) ||
+          mediaEl.duration <= 10
+        ) {
+          return;
+        }
+        const remainingSec = mediaEl.duration - mediaEl.currentTime;
+        if (remainingSec > 0 && remainingSec <= 1.55) {
+          triggerSeamlessAdvance(1400);
+        }
+      });
+
+      mediaEl.addEventListener('ended', () => {
+        // Fallback if browser skipped timeupdate near end: smooth 1100ms entrance fade
+        triggerSeamlessAdvance(1100);
       });
 
       let switchedFallback = false;
@@ -5648,63 +5869,97 @@ export class AudioEngine {
     }
   };
 
-  private readonly handleVisibilityChange = (): void => {
-    if (this.disposed || typeof document === 'undefined') return;
-    if (document.hidden) {
+  private readonly suspendForBackground = (): void => {
+    if (this.disposed) return;
+    if (!this.isBackgroundSuspended) {
       this.wasPlayingMusicBeforeHidden = Boolean(
         this.activeMusic && !this.settings.ownMusicMode && !this.musicPaused && !this.masterMuted,
       );
-      this.saveCurrentMusicBookmark();
-      if (this.activeMusic?.mediaEl) {
-        try {
-          this.activeMusic.mediaEl.pause();
-        } catch {
-          // Ignore
-        }
-      }
-    } else {
-      if (this.ctx) {
-        const st = this.ctx.state as string;
-        if (st === 'suspended' || st === 'interrupted') {
-          void this.ctx
-            .resume()
-            .then(() => {
-              this.unlocked = this.ctx?.state === 'running';
-              if (this.unlocked && this.wasPlayingMusicBeforeHidden && !this.settings.ownMusicMode && !this.musicPaused) {
-                void this.activeMusic?.mediaEl?.play().catch(() => undefined);
-              }
-            })
-            .catch(() => undefined);
-          return;
-        }
-      }
-      if (this.wasPlayingMusicBeforeHidden && !this.settings.ownMusicMode && !this.musicPaused) {
-        void this.activeMusic?.mediaEl?.play().catch(() => undefined);
-      }
+      this.isBackgroundSuspended = true;
     }
-  };
-
-  private readonly handlePageHide = (): void => {
-    if (this.disposed) return;
     this.saveCurrentMusicBookmark();
-    if (this.activeMusic?.mediaEl) {
+    if (this.activeMusic?.mediaEl && !this.activeMusic.mediaEl.paused) {
       try {
         this.activeMusic.mediaEl.pause();
       } catch {
         // Ignore
       }
     }
+    // Immediately suspend AudioContext so WebAudio ambience, tension pulses & heartbeats NEVER play on lock screen!
+    if (this.ctx && typeof this.ctx.suspend === 'function' && (this.ctx.state as string) === 'running') {
+      void this.ctx.suspend().catch(() => undefined);
+    }
+  };
+
+  private readonly resumeFromForeground = (): void => {
+    if (this.disposed) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (this.foregroundResumeInFlight) return;
+    this.isBackgroundSuspended = false;
+
+    const resumeMediaOnce = () => {
+      if (this.disposed || (typeof document !== 'undefined' && document.hidden)) return;
+      if (
+        this.wasPlayingMusicBeforeHidden &&
+        !this.settings.ownMusicMode &&
+        !this.musicPaused &&
+        !this.masterMuted &&
+        this.activeMusic?.mediaEl &&
+        this.activeMusic.mediaEl.paused
+      ) {
+        void this.activeMusic.mediaEl.play().catch(() => undefined);
+      }
+      if (this.unlocked && !this.settings.ownMusicMode && !this.activeAmbience) {
+        void this.startWorldAmbience(this.worldId, 320);
+      }
+    };
+
+    if (this.ctx) {
+      const st = this.ctx.state as string;
+      if (st === 'suspended' || st === 'interrupted') {
+        this.foregroundResumeInFlight = true;
+        void this.ctx
+          .resume()
+          .then(() => {
+            this.unlocked = this.ctx?.state === 'running';
+            if (this.unlocked) {
+              this.syncBusGains(true);
+              resumeMediaOnce();
+            }
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            this.foregroundResumeInFlight = false;
+          });
+        return;
+      }
+    }
+    resumeMediaOnce();
+  };
+
+  private readonly handleVisibilityChange = (): void => {
+    if (this.disposed || typeof document === 'undefined') return;
+    if (document.hidden) {
+      this.suspendForBackground();
+    } else {
+      this.resumeFromForeground();
+    }
+  };
+
+  private readonly handlePageHide = (): void => {
+    this.suspendForBackground();
   };
 
   private readonly handlePageShow = (): void => {
-    if (this.disposed || !this.ctx) return;
-    const st = this.ctx.state as string;
-    if (st === 'suspended' || st === 'interrupted') {
-      void this.ctx.resume().catch(() => undefined);
-    }
-    if (!this.settings.ownMusicMode && !this.musicPaused && !this.masterMuted && this.activeMusic?.mediaEl) {
-      void this.activeMusic.mediaEl.play().catch(() => undefined);
-    }
+    this.resumeFromForeground();
+  };
+
+  private readonly handleWindowBlur = (): void => {
+    this.suspendForBackground();
+  };
+
+  private readonly handleWindowFocus = (): void => {
+    this.resumeFromForeground();
   };
 
   private bindLifecycleListeners(): void {
@@ -5716,6 +5971,8 @@ export class AudioEngine {
     if (typeof window !== 'undefined') {
       window.addEventListener('pagehide', this.handlePageHide);
       window.addEventListener('pageshow', this.handlePageShow);
+      window.addEventListener('blur', this.handleWindowBlur);
+      window.addEventListener('focus', this.handleWindowFocus);
     }
   }
 
@@ -5728,6 +5985,8 @@ export class AudioEngine {
     if (typeof window !== 'undefined') {
       window.removeEventListener('pagehide', this.handlePageHide);
       window.removeEventListener('pageshow', this.handlePageShow);
+      window.removeEventListener('blur', this.handleWindowBlur);
+      window.removeEventListener('focus', this.handleWindowFocus);
     }
   }
 

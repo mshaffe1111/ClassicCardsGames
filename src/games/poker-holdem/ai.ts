@@ -595,7 +595,8 @@ function buildLegalAggressiveAction(
   const legal = view.legalActions;
   const me = view.seats[view.mySeatIndex];
 
-  if (!legal.canRaise) {
+  if (!legal.canRaise && !legal.canBet) {
+    if (legal.canAllIn) return { type: 'ALL_IN', actorId: me.id };
     if (legal.canCheck) return { type: 'CHECK', actorId: me.id };
     if (legal.canCall) return { type: 'CALL', actorId: me.id };
     return { type: 'FOLD', actorId: me.id };
@@ -744,7 +745,7 @@ export function choosePokerCpuDecision(
     // BB Option (free check available)
     if (legal.canCheck) {
       if (
-        legal.canRaise &&
+        (legal.canRaise || legal.canAllIn) &&
         effectiveChen >= params.preflopRaiseChen - (tableIsPassive ? 0.6 : 0) &&
         localRng.next() < 0.35 + params.aggression * 0.55
       ) {
@@ -772,13 +773,16 @@ export function choosePokerCpuDecision(
       const cheapCallBonus = potOddsRatio <= 0.18 ? 1.6 : potOddsRatio <= 0.28 ? 0.8 : 0;
 
       if (
-        legal.canRaise &&
+        (legal.canRaise || (legal.canAllIn && effectiveChen >= raiseThreshold)) &&
         (effectiveChen >= raiseThreshold ||
           (!facingRaise &&
             effectiveChen >= playThreshold + 1.2 &&
             localRng.next() < params.aggression * 0.72) ||
           (facingRaise &&
             view.streetRaiseCount <= 1 &&
+            rawChen >= 3.5 &&
+            toCallBB <= 5.5 &&
+            !isShortStack &&
             localRng.next() < (params.bluffFreq + adaptBluffMod) * (isRelaxed ? 0.25 : 0.65)))
       ) {
         const isStealOrBluff = effectiveChen < raiseThreshold - 1.5;
@@ -851,7 +855,7 @@ export function choosePokerCpuDecision(
         decisionEntropy = 0.48;
         reasonTag = 'postflop_slowplay_check';
       } else if (
-        legal.canRaise &&
+        (legal.canRaise || (legal.canAllIn && (evalCtx.isMonster || strength >= 0.62))) &&
         (strength >= 0.54 - params.aggression * 0.12 ||
           (spr <= 1.8 && strength >= 0.44) ||
           (!isRiver && evalCtx.drawEquity01 >= 0.28 && localRng.next() < params.aggression * 0.7))
@@ -901,7 +905,7 @@ export function choosePokerCpuDecision(
         );
         const shouldSpringCheckRaiseTrap =
           checkedEarlierThisStreet &&
-          legal.canRaise &&
+          (legal.canRaise || legal.canAllIn) &&
           view.streetRaiseCount < 3 &&
           (params.archetype === 'trapping_shark' || view.street === 'turn' || isRiver);
 
@@ -919,7 +923,7 @@ export function choosePokerCpuDecision(
           wasSlowplayIntent = true;
           decisionEntropy = 0.58;
           reasonTag = 'postflop_slowplay_call';
-        } else if (legal.canRaise && view.streetRaiseCount < 3) {
+        } else if ((legal.canRaise || legal.canAllIn) && view.streetRaiseCount < 3) {
           const raiseTo = Math.round(
             view.currentBet * 2.4 + view.potChips * params.betSizePotFrac * 0.45,
           );
@@ -973,24 +977,31 @@ export function choosePokerCpuDecision(
     }
   }
 
-  // Final defensive legality guard: guarantee chosenAction obeys legalActions 100%!
+  // Final defensive legality guard: guarantee chosenAction obeys legalActions 100% & NEVER folds facing $0!
+  if (chosenAction.type === 'FOLD' && legal.canCheck) {
+    chosenAction = { type: 'CHECK', actorId: me.id };
+  }
   if (chosenAction.type === 'CHECK' && !legal.canCheck) {
     chosenAction = legal.canCall
       ? { type: 'CALL', actorId: me.id }
       : { type: 'FOLD', actorId: me.id };
   } else if (chosenAction.type === 'CALL' && !legal.canCall) {
-    chosenAction = legal.canCheck
-      ? { type: 'CHECK', actorId: me.id }
-      : { type: 'FOLD', actorId: me.id };
-  } else if (
-    (chosenAction.type === 'BET' || chosenAction.type === 'RAISE') &&
-    !legal.canRaise
-  ) {
-    chosenAction = legal.canCheck
-      ? { type: 'CHECK', actorId: me.id }
-      : legal.canCall
-        ? { type: 'CALL', actorId: me.id }
+    chosenAction = legal.canAllIn
+      ? { type: 'ALL_IN', actorId: me.id }
+      : legal.canCheck
+        ? { type: 'CHECK', actorId: me.id }
         : { type: 'FOLD', actorId: me.id };
+  } else if (
+    (chosenAction.type === 'BET' && !legal.canBet) ||
+    (chosenAction.type === 'RAISE' && !legal.canRaise)
+  ) {
+    chosenAction = legal.canAllIn
+      ? { type: 'ALL_IN', actorId: me.id }
+      : legal.canCheck
+        ? { type: 'CHECK', actorId: me.id }
+        : legal.canCall
+          ? { type: 'CALL', actorId: me.id }
+          : { type: 'FOLD', actorId: me.id };
   } else if (chosenAction.type === 'ALL_IN' && !legal.canAllIn) {
     chosenAction = legal.canCall
       ? { type: 'CALL', actorId: me.id }

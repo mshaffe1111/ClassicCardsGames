@@ -271,7 +271,17 @@ function renderRulebookDiagramHtml(gameId: GameId): string {
       steps = [
         { caption: '2 Hole Cards', cards: [{ label: 'A♠' }, { label: 'K♠' }], outcome: 'Corner Peek' },
         { caption: 'Flop → River', cards: [{ label: 'Q♠' }, { label: 'J♠' }, { label: '10♠' }], outcome: '5 Shared Board' },
-        { caption: 'Royal Flush', cards: [{ label: 'A♠', tone: 'gold' }, { label: 'K♠', tone: 'gold' }], outcome: 'Best 5 Wins!' },
+        {
+          caption: 'Royal Flush',
+          cards: [
+            { label: 'A♠', tone: 'gold' },
+            { label: 'K♠', tone: 'gold' },
+            { label: 'Q♠', tone: 'gold' },
+            { label: 'J♠', tone: 'gold' },
+            { label: '10♠', tone: 'gold' },
+          ],
+          outcome: 'Best 5 Wins!',
+        },
       ];
       break;
     case 'blackjack':
@@ -556,10 +566,10 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       {
         num: '04',
         heading: 'Pure Blind vs. Tell-Hunter',
-        body: 'Choose pure suspense or parlor mind-games:',
+        body: 'Choose pure suspense or table mind-games:',
         items: [
           'Traditional Pure Blind: Any two Queens pair off normally; zero tells and zero points — sole loser is the final Old Maid.',
-          'Tell-Hunter Parlor: [Q♣] is removed so marked [Q♠] can NEVER pair! Hover over a rival’s fan to spot twitch tells, tap Mix Hand to scramble your own fan, and earn parlor stakes.',
+          'Tell-Hunter Club: [Q♣] is removed so marked [Q♠] can NEVER pair! Hover over a rival’s fan to spot twitch tells, tap Mix Hand to scramble your own fan, and earn club stakes.',
         ],
       },
       {
@@ -718,7 +728,7 @@ const COMPLETE_RULEBOOK: Readonly<Record<GameId, CompleteRulebookChapter>> = {
       {
         num: '02',
         heading: 'Wager & The Deal',
-        body: 'Tap sculpted clay chips ($5, $25, $100, $500) to build your wager, then hit Deal. Every player gets 2 face-up cards; the Dealer gets 1 upcard and 1 face-down Hole Card.',
+        body: 'Tap sculpted clay chips ($5, $25, $100, $500) to build your wager (and optionally toggle the 21+3 side bet paying 5:1–100:1), then hit Deal. Every player gets 2 face-up cards; the Dealer gets 1 upcard and 1 face-down Hole Card.',
       },
       {
         num: '03',
@@ -1019,7 +1029,7 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
     case 'old_maid:classic':
       return 'Pure Blind: Pair off ranks from 51 cards & dodge the lone Queen.';
     case 'old_maid:tell_hunter':
-      return 'Tell-Hunter: Spot rival micro-tells, Mix Hand & score parlor stakes.';
+      return 'Tell-Hunter: Spot rival micro-tells, Mix Hand & score club stakes.';
     case 'gin_rummy:standard':
       return hr?.ginStraightOnly
         ? 'Straight Gin: Meld Sets/Runs to 0 deadwood for pure +25 Gin (no knocking).'
@@ -1048,14 +1058,14 @@ function getShortVariantHint(gameId: GameId, variantId: string, hr?: HouseRulesO
       return 'Heads-Up: Intense 1-on-1 duel where the Dealer Button posts Small Blind.';
     case 'blackjack:vegas_3_2':
       return hr?.blackjackDealerHitsSoft17
-        ? '3:2 Vegas: 6-deck shoe, Dealer hits Soft 17 (H17), DAS, Late Surrender & optional 21+3.'
-        : '3:2 Vegas: 6-deck shoe, Dealer stands all 17s (S17), DAS, Late Surrender & optional 21+3.';
+        ? '3:2 Vegas: 6-deck shoe ($5–$500), Dealer hits Soft 17 (H17), DAS, Late Surrender & optional 21+3.'
+        : '3:2 Vegas: 6-deck shoe ($5–$500), Dealer stands all 17s (S17), DAS, Late Surrender & optional 21+3.';
     case 'blackjack:single_deck':
       return hr?.blackjackDealerHitsSoft17
-        ? 'Single-Deck: Crisp 1-deck 3:2 ($5–$250), H17, optional 21+3 & House Rules.'
-        : 'Single-Deck: Crisp 1-deck 3:2 ($5–$250), S17, optional 21+3 & House Rules.';
+        ? 'Single-Deck: 1-deck 3:2 ($5–$250), H17, optional 21+3 & House Rules.'
+        : 'Single-Deck: 1-deck 3:2 ($5–$250), S17, optional 21+3 & House Rules.';
     case 'blackjack:high_roller_6deck':
-      return 'High-Roller: VIP 6-deck limits ($25–$500), 3:2 Naturals, optional 21+3 & $2,500 bankroll.';
+      return 'High-Roller: 6-deck VIP limits ($25–$500), S17, 3:2 Naturals, optional 21+3 & $2,500 bankroll.';
     default: {
       const variants = getVariantsForGame(gameId);
       return variants.find((v) => v.id === variantId)?.summary ?? '';
@@ -1125,9 +1135,9 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         },
         {
           id: 'tell_hunter',
-          label: 'Tell-Hunter Parlor',
+          label: 'Tell-Hunter Club',
           summary:
-            'Marked Q♠ parlor stakes with subtle card-twitch tells, Mix Hand fan scrambling, and safe-finish scoring.',
+            'Marked Q♠ club stakes with subtle card-twitch tells, Mix Hand fan scrambling, and safe-finish scoring.',
         },
       ];
     case 'gin_rummy':
@@ -1182,17 +1192,17 @@ export function getVariantsForGame(gameId: GameId): GameVariantSpec[] {
         {
           id: 'vegas_3_2',
           label: 'Classic 3:2 Vegas',
-          summary: '6-deck shoe, Dealer stands on all 17s (S17), 3:2 Naturals, DAS, Late Surrender & optional 21+3 side bet.',
+          summary: '6-deck shoe ($5–$500 limits), Dealer stands on all 17s (S17), 3:2 Naturals, DAS, Late Surrender & optional 21+3.',
         },
         {
           id: 'single_deck',
           label: 'Single-Deck Atlantic',
-          summary: 'Crisp single-deck 3:2 action ($5–$250), sharp shoe penetration, optional 21+3 side bet & House Rules.',
+          summary: 'Single-deck 3:2 action ($5–$250 limits), sharp cut-card penetration, optional 21+3 side bet & House Rules.',
         },
         {
           id: 'high_roller_6deck',
           label: 'High-Roller 6-Deck',
-          summary: '6-deck VIP limits ($25 min / $500 max), S17, 3:2 Naturals, and 2,500-chip bankroll.',
+          summary: '6-deck VIP limits ($25–$500), S17, 3:2 Naturals, optional 21+3 side bet, and $2,500 starting bankroll.',
         },
       ];
   }
@@ -1231,7 +1241,7 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
       'Pair off matching ranks onto the table and avoid being the sole loser left holding the final unpaired Queen.',
     bullets: [
       'Traditional Classic Pure Blind: 51 cards (1 Queen removed); any two Queens pair off, draw blind from your Right neighbor and offer Left, with zero points and zero tells — sole loser holds the final unpaired Queen.',
-      'Tell-Hunter Variation: Queen of Clubs is removed so marked Q♠ is unpairable — read subtle card-twitch tells before plucking, tap Mix Hand to scramble your fan, and score parlor stakes (+5 live pairs, +15/+10/+5 safe finishes, -10 Old Maid).',
+      'Tell-Hunter Variation: Queen of Clubs is removed so marked Q♠ is unpairable — read subtle card-twitch tells before plucking, tap Mix Hand to scramble your fan, and score club stakes (+5 live pairs, +15/+10/+5 safe finishes, -10 Old Maid).',
       'Initial dealt pairs clear onto the table before the first blind draw begins.',
     ],
   },
@@ -1268,7 +1278,7 @@ export const GAME_RULES_DIGEST: Record<GameId, { objective: string; bullets: str
     bullets: [
       'Natural 21: An opening Ace + 10-value card pays 3:2 instantly against non-Blackjack dealer hands.',
       'Full Casino Actions: Hit, Stand, Double Down, Split Pairs up to 4 hands, Insurance (2:1), and Late Surrender.',
-      'Table Rules: Classic 3:2 Vegas (6-deck S17), Single-Deck Atlantic ($5–$250), or High-Roller 6-Deck ($25–$500) + optional 21+3 side bet (5:1–100:1).',
+      'Table Rules: Classic 3:2 Vegas ($5–$500, 6-deck S17), Single-Deck Atlantic ($5–$250), or High-Roller 6-Deck ($25–$500, $2,500 bankroll) + optional 21+3 (5:1–100:1).',
     ],
   },
 };
@@ -1350,8 +1360,8 @@ export function renderLobbyDomMirror(
   },
 ): void {
   uiRoot.innerHTML = `
-    <nav class="sr-only" aria-label="The Classics Heirloom Parlor Table">
-      <h1>THE CLASSICS — Six Heirloom 3D Card Games</h1>
+    <nav class="sr-only" aria-label="The Classics Card Table">
+      <h1>THE CLASSICS — Eight Classic 3D Card Games</h1>
       ${GAMES_CATALOG.map(
         (g) =>
           `<button type="button" data-testid="lobby-game-${g.id}" data-game-id="${g.id}">Deal ${esc(g.title)} (${esc(g.playerCounts)})</button>`,
@@ -1421,7 +1431,7 @@ export function renderTableCornerMedallions(
   },
 ): void {
   uiRoot.innerHTML = `
-    <button type="button" class="brass-pin brass-pin--top-left" data-testid="pin-home" aria-label="Return to Parlor Table" title="Parlor Lobby">
+    <button type="button" class="brass-pin brass-pin--top-left" data-testid="pin-home" aria-label="Return to Lobby" title="Lobby">
       <span class="brass-pin__coin">⌂</span>
     </button>
     <button type="button" class="brass-pin brass-pin--top-right-second" data-testid="pin-ledger" aria-label="Open Rules" title="Rules">
@@ -2619,8 +2629,8 @@ export function renderParlorFolioModal(
                   data-check-updates="1"
                   data-testid="check-updates-btn"
                 >${updateReady ? 'Apply Update' : 'Check Updates'}</button>
-                <span class="hairline-build-tag" data-testid="update-status-badge">${esc(updateStatusText)}</span>
               </div>
+              <span class="hairline-build-tag" data-testid="update-status-badge">${esc(updateStatusText)}</span>
             </div>
           </div>
         </div>

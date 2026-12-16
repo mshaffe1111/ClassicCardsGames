@@ -116,7 +116,7 @@ const BLACKJACK_TABLEMATE_QUIPS: Readonly<
     double: ['Double down! Sweat one wild card!', 'Scared money never doubles—deal it!'],
     split: ['Split ’em! Twice the hands, twice the noise!', 'Two stacks firing at once—go!'],
     surrender: ['Tactical retreat—saving ammo for next!', 'Keeping half to cause trouble later!'],
-    bold_hit: ['Hitting hard 16 like a legend—hit me!', 'Zero brakes—slide a small one!'],
+    bold_hit: ['Bold draw—send a tiny card, dealer!', 'Zero brakes—slide a small one!'],
     cautious_stand: ['Whoa, look at me standing responsible!', 'Letting the dealer blow up instead!'],
     strong_stand: ['Boom! Standing pat—try beating THAT!', 'Locked and loaded—staying right here!'],
     routine_hit: ['Hit me quick! Keep it rolling!', 'Deal another—let’s crank it up!'],
@@ -127,7 +127,7 @@ const BLACKJACK_TABLEMATE_QUIPS: Readonly<
     surrender: ['Aw, taking half back—play it safe!', 'Saving half my stack for next hand!'],
     bold_hit: ['Deep breath—going for the hit!', 'Hope a tiny card’s sitting on top!'],
     cautious_stand: ['Staying right here—good luck, table!', 'Standing pat—rooting for a bust!'],
-    strong_stand: ['Ooh, love this hand! Standing!', 'Awesome total—not moving an inch!'],
+    strong_stand: ['Ooh, love this hand! Standing!', 'Oh boy, love this total—staying put!'],
     routine_hit: ['Hit me please! Let’s see what’s next!', 'One more card—this is fun!'],
   },
   peacock: {

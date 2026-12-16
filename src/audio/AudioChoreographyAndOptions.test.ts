@@ -19,6 +19,7 @@ import {
   getAllAudioAssetUrls,
   getAllRuntimeAudioAssetUrls,
   getSeatCompassPan,
+  perceptualFaderGain,
   resolveSurfaceAudioTag,
   type SeatCompass,
   type SeatedCardActionKind,
@@ -154,8 +155,10 @@ function installWebAudioHarness(opts?: {
     duration: number;
     paused: boolean;
     playCalls: number;
+    pauseCalls: number;
     onerror: (() => void) | null;
     triggerLoadedMetadata: (dur: number) => void;
+    triggerTimeUpdate: (atSec: number) => void;
     triggerEnded: () => void;
   }> = [];
 
@@ -174,6 +177,8 @@ function installWebAudioHarness(opts?: {
     public onerror: (() => void) | null = null;
     private metadataListeners: Array<() => void> = [];
     private endedListeners: Array<() => void> = [];
+    private timeUpdateListeners: Array<() => void> = [];
+    public pauseCalls = 0;
 
     constructor() {
       mediaElements.push(this);
@@ -210,6 +215,7 @@ function installWebAudioHarness(opts?: {
 
     pause(): void {
       this.paused = true;
+      this.pauseCalls += 1;
     }
 
     addEventListener(event: string, cb: () => void): void {
@@ -217,6 +223,8 @@ function installWebAudioHarness(opts?: {
         this.metadataListeners.push(cb);
       } else if (event === 'ended') {
         this.endedListeners.push(cb);
+      } else if (event === 'timeupdate') {
+        this.timeUpdateListeners.push(cb);
       }
     }
 
@@ -227,21 +235,40 @@ function installWebAudioHarness(opts?: {
       for (const fn of list) fn();
     }
 
+    triggerTimeUpdate(atSec: number): void {
+      this.currentTime = atSec;
+      for (const fn of [...this.timeUpdateListeners]) fn();
+    }
+
     triggerEnded(): void {
       for (const fn of [...this.endedListeners]) fn();
     }
   }
+
+  let suspendCalls = 0;
+  let resumeCalls = 0;
+  let lastCtx: MockAudioContext | null = null;
 
   class MockAudioContext {
     public state: AudioContextState = opts?.initialState ?? 'running';
     public readonly sampleRate = sr;
     public readonly destination = {};
 
+    constructor() {
+      lastCtx = this;
+    }
+
     get currentTime(): number {
       return currentTime;
     }
 
+    async suspend(): Promise<void> {
+      suspendCalls += 1;
+      this.state = 'suspended';
+    }
+
     async resume(): Promise<void> {
+      resumeCalls += 1;
       this.state = 'running';
     }
 
@@ -371,6 +398,13 @@ function installWebAudioHarness(opts?: {
     },
     getTime() {
       return currentTime;
+    },
+    getLifecycleStats() {
+      return {
+        suspendCalls,
+        resumeCalls,
+        ctxState: lastCtx?.state ?? null,
+      };
     },
   };
 }
@@ -1338,19 +1372,20 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(recentDuckRamps.length).toBeGreaterThanOrEqual(2);
     expect(recentDuckRamps.at(-1)?.value).toBeLessThanOrEqual(0.38);
 
-    // Standalone animal vocal applies gentle cozy phone-safe ducking (-4.7 dB / 0.58 music pocket,
-    // -2.8 dB / 0.72 ambience duck, -3.0 dB 2.2 kHz EQ carve, and warm non-startling voice gain)
+    // Standalone tonal chamber animal vocal applies smooth extra -3.5 dB harmonic sidechain dip
+    // (0.39 music pocket, 280ms release, 0.72 ambience, -4.0 dB 2.2 kHz EQ carve) + ±0.45 st micro-pitch variance!
     harness.advanceTime(3.0);
     const standaloneDuckBefore = duckBus.gain.calls.length;
     const standaloneAmbDuckBefore = ambDuckBus.gain.calls.length;
     const standaloneEqBefore = vocalPocketEq.gain.calls.length;
     const standaloneGainsBefore = harness.gains.length;
+    const standaloneSourcesBefore = harness.sources.length;
     vi.advanceTimersByTime(220);
     await engine.playAnimalVocal('vesper', 'sly', 'west');
     const standaloneDuckRamp = duckBus.gain.calls
       .slice(standaloneDuckBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneDuckRamp?.value).toBeCloseTo(0.58, 2);
+    expect(standaloneDuckRamp?.value).toBeCloseTo(0.39, 2);
     const standaloneAmbDuckRamp = ambDuckBus.gain.calls
       .slice(standaloneAmbDuckBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
@@ -1358,10 +1393,29 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     const standaloneEqRamp = vocalPocketEq.gain.calls
       .slice(standaloneEqBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) < -0.5);
-    expect(standaloneEqRamp?.value).toBeCloseTo(-3.0, 1);
+    expect(standaloneEqRamp?.value).toBeCloseTo(-4.0, 1);
     const vocalVoiceGain = harness.gains.slice(standaloneGainsBefore).at(-1);
     expect(vocalVoiceGain?.gain.value).toBeGreaterThanOrEqual(0.70);
     expect(vocalVoiceGain?.gain.value).toBeLessThanOrEqual(0.86);
+
+    // Consecutive tonal voice & card/chip foley hits alternate ±0.45 st playbackRate (zero identical back-to-back repeats)
+    const vesperRate1 = harness.sources.slice(standaloneSourcesBefore).at(-1)?.playbackRate.value ?? 1;
+    vi.advanceTimersByTime(220);
+    await engine.playAnimalVocal('vesper', 'smug', 'west');
+    const vesperRate2 = harness.sources.at(-1)?.playbackRate.value ?? 1;
+    expect(vesperRate1).not.toBeCloseTo(vesperRate2, 4);
+    expect(Math.abs(vesperRate1 - 1)).toBeGreaterThanOrEqual(0.009);
+    expect(Math.abs(vesperRate2 - 1)).toBeGreaterThanOrEqual(0.009);
+    expect(Math.abs(vesperRate1 - 1)).toBeLessThanOrEqual(0.032);
+    expect(Math.abs(vesperRate2 - 1)).toBeLessThanOrEqual(0.032);
+
+    const foleySrcBefore = harness.sources.length;
+    await engine.play('chip_bet_single');
+    await engine.play('chip_bet_single');
+    const chipRates = harness.sources.slice(foleySrcBefore).map((s) => s.playbackRate.value);
+    expect(chipRates.length).toBeGreaterThanOrEqual(2);
+    expect(chipRates[0]).not.toBeCloseTo(chipRates[1], 4);
+    expect((chipRates[0] - 1) * (chipRates[1] - 1)).toBeLessThan(0);
 
     // Animal vocal polyphony cap: 3rd concurrent seat crossfades out oldest voice cleanly (45ms fade + 30ms stop guard)
     await engine.playAnimalVocal('pip', 'smug', 'east');
@@ -1724,6 +1778,21 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       await engine.playPokerRabbitHuntReveal();
       await engine.playEquitySwingTick(true);
       await engine.playBlackjackCutCardFlick();
+      // Cross-API anti-double-fire guards: cut-card (400ms), dealer-bust (500ms), All-In runout (900ms), hole-squeeze during live squeeze!
+      const srcBeforeCutDup = harness.sources.length;
+      await engine.playBlackjackCutCardFlick();
+      expect(harness.sources.length).toBe(srcBeforeCutDup);
+
+      const srcBeforeAllInDup = harness.sources.length;
+      await engine.setCasinoSuspenseMode('poker_all_in_runout');
+      expect(harness.sources.length).toBe(srcBeforeAllInDup);
+
+      await engine.updateCardSqueezeProgress(0.35, 0.5, 'poker_hole');
+      const srcBeforeSqDup = harness.sources.length;
+      await engine.play('poker_hole_squeeze');
+      expect(harness.sources.length).toBe(srcBeforeSqDup);
+      engine.endCardSqueeze();
+
       await engine.playBlackjackSideBetWin(10);
       // 6-Max 220ms rapid micro-gasp stagger accepting numeric folded count (BroadcastAudioBridge compat!)
       const before6MaxBluff = fetchedUrls.length;
@@ -1734,6 +1803,9 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       const gaspFetches = fetchedUrls.slice(before6MaxBluff).filter((u) => u.includes('voice_'));
       expect(gaspFetches.length).toBeGreaterThanOrEqual(4);
       await engine.playBlackjackDealerBustTableCelebrate([{ mascotId: 'clover', seatCompass: 'east_near' }], true);
+      const srcBeforeBustDup = harness.sources.length;
+      await engine.play('blackjack_dealer_bust');
+      expect(harness.sources.length).toBe(srcBeforeBustDup);
       expect(fetchedUrls.some((u) => u.includes('poker_rabbit_hunt.mp3'))).toBe(true);
 
       // 5. Table Heat Tier & Pot Gravity Mix + Own Music Mode 0.0000 zero-leak
@@ -1766,6 +1838,148 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       engine.dispose();
     } finally {
       globalThis.fetch = origFetch;
+      vi.useRealTimers();
+    }
+  });
+
+  it('14. Sprint E Real-Phone Runtime Hardening: visibility/pagehide/blur suspend-resume, spam polyphony voice stealing, perceptual faders, Mute/OwnMusic/Chimes toggles & 1400ms pre-end crossfade', async () => {
+    vi.useFakeTimers();
+    const harness = installWebAudioHarness({ withMediaElementSource: true });
+    let hiddenFlag = false;
+    const origHiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    Object.defineProperty(document, 'hidden', {
+      configurable: true,
+      get: () => hiddenFlag,
+    });
+
+    try {
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.52,
+        ownMusicMode: false,
+        partnerChimes: true,
+      });
+      await engine.unlock();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      // 14A. Real-Phone backgrounding (`blur` + `visibilitychange(hidden)` + `pagehide`) immediately suspends
+      //      AudioContext (ZERO ghost ambience on lock screen!) and pauses <audio>, then triple foreground
+      //      (`focus` + `visibilitychange(visible)` + `pageshow`) resumes ONCE without spawning a 2nd music track!
+      expect(harness.mediaElements.length).toBe(1);
+      const trackEl = harness.mediaElements[0];
+      expect(trackEl.paused).toBe(false);
+      const playCountBeforeHide = trackEl.playCalls;
+
+      hiddenFlag = true;
+      window.dispatchEvent(new Event('blur'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pagehide'));
+      await Promise.resolve();
+      expect(trackEl.paused).toBe(true);
+      expect(harness.getLifecycleStats().suspendCalls).toBe(1);
+      expect(harness.getLifecycleStats().ctxState).toBe('suspended');
+
+      // Rapid triple foreground events must NOT double-start 2 music elements or double-call play()
+      hiddenFlag = false;
+      window.dispatchEvent(new Event('focus'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('pageshow'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(harness.mediaElements.length).toBe(1);
+      expect(harness.getLifecycleStats().ctxState).toBe('running');
+      expect(trackEl.paused).toBe(false);
+      expect(trackEl.playCalls).toBe(playCountBeforeHide + 1);
+
+      // 14B. Pre-end 1400ms seamless overlapping playlist crossfade fires cleanly ONCE (ended does NOT double-advance!)
+      trackEl.triggerLoadedMetadata(60.0);
+      trackEl.triggerTimeUpdate(58.8);
+      await Promise.resolve();
+      expect(harness.mediaElements.length).toBe(2);
+      expect(engine.getSnapshot().currentTrack.id).toBe(MUSIC_TRACKS[1].id);
+      trackEl.triggerEnded();
+      await Promise.resolve();
+      expect(harness.mediaElements.length).toBe(2);
+      expect(engine.getSnapshot().currentTrack.id).toBe(MUSIC_TRACKS[1].id);
+
+      // 14C. Rapid-tap mobile spam protection: spamming 12 rapid card/chip taps steals oldest voices
+      //      (same-event cap <= 3, global cap <= 10, mascot chimes <= 1, animal voices <= 2) with zero clipping!
+      const srcBeforeSpam = harness.sources.length;
+      for (let i = 0; i < 8; i += 1) {
+        harness.advanceTime(0.005);
+        await engine.play('card_snap');
+      }
+      for (let i = 0; i < 6; i += 1) {
+        harness.advanceTime(0.005);
+        await engine.play('chip_bet_single');
+      }
+      const spamSources = harness.sources.slice(srcBeforeSpam);
+      const stolenSpamSources = spamSources.filter((s) => s.stopArgs.length > 0);
+      // 8 card_snap (>3) + 6 chip_bet_single (>3) = at least 8 voice-steal stop() calls cleanly enforced!
+      expect(stolenSpamSources.length).toBeGreaterThanOrEqual(8);
+
+      // Rapid mascot chime calls enforce <= 1 simultaneous chime
+      const chimeSrcBefore = harness.sources.length;
+      await engine.playMascotChime('vesper', 'west');
+      vi.advanceTimersByTime(4600);
+      await engine.playMascotChime('peacock', 'east');
+      const stoppedChimes = harness.sources.slice(chimeSrcBefore).filter((s) => s.stopArgs.length > 0);
+      expect(stoppedChimes.length).toBeGreaterThanOrEqual(1);
+
+      // 14D. Perceptual power-curve volume faders (0% === exact silence, 10-30% smooth usable taper)
+      expect(perceptualFaderGain(0)).toBe(0);
+      expect(perceptualFaderGain(0.0005)).toBe(0);
+      expect(perceptualFaderGain(0.1)).toBeGreaterThan(0.02);
+      expect(perceptualFaderGain(0.1)).toBeLessThan(0.04);
+      expect(perceptualFaderGain(0.2)).toBeGreaterThan(perceptualFaderGain(0.1));
+      expect(perceptualFaderGain(0.2)).toBeLessThan(0.10);
+      expect(perceptualFaderGain(0.3)).toBeLessThan(0.18);
+      expect(perceptualFaderGain(1)).toBe(1);
+
+      const musicGain = harness.gains[1];
+      const ambGain = harness.gains[3];
+      const sfxGain = harness.gains[4];
+      engine.applySettings({ musicVolume: 0, ambienceVolume: 0, sfxVolume: 0 });
+      expect(musicGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(ambGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(sfxGain.gain.calls.at(-1)?.value).toBe(0);
+
+      engine.applySettings({ musicVolume: 0.2, ambienceVolume: 0.2, sfxVolume: 0.2 });
+      expect(musicGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2), 3);
+      expect(ambGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * 0.78, 3);
+      expect(sfxGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * 0.46, 3);
+
+      // 14E. Edge-case permutation: Own Music -> Chimes Off -> Mute -> Chimes On -> Unmute -> Own Music Off
+      //      never leaks music during Own Music Mode AND restores BOTH music & ambience cleanly afterward!
+      engine.applySettings({ musicVolume: 0.58, ambienceVolume: 0.36, sfxVolume: 0.52 });
+      engine.setOwnMusicMode(true);
+      expect(musicGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(ambGain.gain.calls.at(-1)?.value).toBe(0);
+      engine.applySettings({ partnerChimes: false });
+      engine.setMasterMuted(true);
+      engine.applySettings({ partnerChimes: true });
+      engine.setMasterMuted(false);
+      // Still in Own Music Mode: leak MUST remain strictly 0.0000!
+      expect(musicGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(ambGain.gain.calls.at(-1)?.value).toBe(0);
+      expect(engine.getSnapshot().isMusicPlaying).toBe(false);
+      expect(engine.getSnapshot().isAmbiencePlaying).toBe(false);
+
+      // Exiting Own Music Mode cleanly restores both music & venue ambience!
+      engine.setOwnMusicMode(false);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(musicGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.58), 3);
+      expect(ambGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.36) * 0.78, 3);
+      expect(engine.getSnapshot().isMusicPlaying).toBe(true);
+      expect(engine.getSnapshot().isAmbiencePlaying).toBe(true);
+
+      engine.dispose();
+    } finally {
+      if (origHiddenDesc) {
+        Object.defineProperty(document, 'hidden', origHiddenDesc);
+      }
       vi.useRealTimers();
     }
   });

@@ -498,11 +498,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const discardPivot = rig.root.getObjectByName('BlackjackDiscardPivot');
     expect(shoePivot).toBeDefined();
     expect(discardPivot).toBeDefined();
-    expect(shoePivot!.position.x).toBeCloseTo(0.26, 3);
-    expect(shoePivot!.position.z).toBeCloseTo(-0.20, 3);
+    expect(shoePivot!.position.x).toBeCloseTo(0.214, 3);
+    expect(shoePivot!.position.z).toBeCloseTo(-0.155, 3);
     expect(shoePivot!.rotation.y).toBeCloseTo(-0.24, 3);
-    expect(discardPivot!.position.x).toBeCloseTo(-0.26, 3);
-    expect(discardPivot!.position.z).toBeCloseTo(-0.20, 3);
+    expect(discardPivot!.position.x).toBeCloseTo(-0.214, 3);
+    expect(discardPivot!.position.z).toBeCloseTo(-0.155, 3);
     expect(discardPivot!.rotation.y).toBeCloseTo(0.24, 3);
     const shoeWedge = rig.root.getObjectByName('shoe_card_wedge');
     const discardStack = rig.root.getObjectByName('discard_stack');
@@ -887,8 +887,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     cam.updateMatrixWorld(true);
 
     // 12a. Poker matte enamel puck roughness/metalness & 1.72x community card scale
-    expect(POKER_PUCK_ROUGHNESS).toBeGreaterThanOrEqual(0.75);
-    expect(POKER_PUCK_METALNESS).toBeLessThanOrEqual(0.12);
+    // Satin beveled Monte Carlo casino enamel & knurled antique-gold button finish (kills flat plastic checker look while keeping D/SB/BB 100% crisp!)
+    expect(POKER_PUCK_ROUGHNESS).toBeGreaterThanOrEqual(0.24);
+    expect(POKER_PUCK_ROUGHNESS).toBeLessThanOrEqual(0.48);
+    expect(POKER_PUCK_METALNESS).toBeGreaterThanOrEqual(0.16);
+    expect(POKER_PUCK_METALNESS).toBeLessThanOrEqual(0.38);
     expect(DEFAULT_POKER_ANCHORS.communityCardScale).toBeGreaterThanOrEqual(1.15);
 
     const cards: Card[] = [
@@ -3847,9 +3850,14 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('conservMotes');
     expect(indoorSrc).toContain('velvetMotes');
     const pbrSrc = fs.readFileSync(path.join(ROOT, 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
-    expect(pbrSrc).toContain('strataA');
+    expect(pbrSrc).toContain('silkySlate');
+    expect(pbrSrc).not.toContain('float ribA');
     expect(pbrSrc).toContain('brassInlayLine');
     expect(pbrSrc).toContain('velvetGoldEdge');
+    const postSrc = fs.readFileSync(path.join(ROOT, 'src/scene/post/CinemaPostPipeline.ts'), 'utf8');
+    expect(postSrc).toContain('effContrast');
+    const propsSrc = fs.readFileSync(path.join(ROOT, 'src/scene/props/PokerBlackjackPropsRig.ts'), 'utf8');
+    expect(propsSrc).toContain('occupiedChipZones');
     const poolSrc = fs.readFileSync(path.join(ROOT, 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
     expect(poolSrc).toMatch(/card_instanced_pbr_v[89]/);
     expect(poolSrc).toContain('uDeckMaterialParams');
@@ -4792,11 +4800,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(gm.v3GroundingBatchMesh.visible).toBe(true);
     const posA = gm.v3GroundingBatchGeom.getAttribute('position') as THREE.BufferAttribute;
     let activeQuads = 0;
-    for (let q = 0; q < 18; q += 1) {
+    for (let q = 0; q < 28; q += 1) {
       if (posA.getY(q * 4) > -50) activeQuads += 1;
     }
-    // 3 rivals x 3 grounding quads each (North: tabletop forearm shadow + backrest AO + under-table lap; West/East: backrest AO + seat cushion AO + floor/boots shadow) = 9 active quads!
-    expect(activeQuads).toBe(9);
+    // North (3 quads: forearm shadow + backrest AO + under-table lap) + West & East (4 quads each: backrest AO + hip cushion AO + 2 exact per-boot floor shadows) = 11 active quads!
+    expect(activeQuads).toBe(11);
     // Overhead feather > 0.85 smoothly hides grounding shadows alongside characters (zero ghost shadows on empty chairs!)
     mgr39.setOverheadPitchFeather(0.92);
     expect(gm.v3GroundingBatchMesh.visible).toBe(false);
@@ -4825,10 +4833,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const gm40 = mgr40 as unknown as { v3GroundingBatchMesh: THREE.Mesh; v3GroundingBatchGeom: THREE.BufferGeometry };
     const pos40 = gm40.v3GroundingBatchGeom.getAttribute('position') as THREE.BufferAttribute;
     let active6MaxQuads = 0;
-    for (let q = 0; q < 18; q += 1) {
+    for (let q = 0; q < 28; q += 1) {
       if (pos40.getY(q * 4) > -50) active6MaxQuads += 1;
     }
-    expect(active6MaxQuads).toBe(15);
+    // North (3 quads) + 4 seated 6-Max wings (4 quads each: backrest AO + hip cushion AO + 2 per-boot floor shadows) = 19 active quads!
+    expect(active6MaxQuads).toBe(19);
 
     // Trigger all 4 Day-1 Poker action poses across North, NW/NE, and side seats
     expect(mgr40.triggerDirectorAction('north', 'poker_peek', 900)).toBe(true);
@@ -5357,7 +5366,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     cards.syncVisualState(dummyVisual, cam);
     expect(cards.hasActiveFlights()).toBe(true);
     expect(pbRig.getActiveChipTossCount()).toBeGreaterThanOrEqual(8); // Double-down twin slide + 3:2 payout!
-    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.242, 0.024, -0.118]);
+    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.196, 0.024, -0.073]);
 
     // Hand-end discard sweep into smoked acrylic tray!
     cards.triggerBlackjackDiscardSweep();

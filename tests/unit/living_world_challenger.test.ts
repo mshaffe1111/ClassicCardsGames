@@ -598,10 +598,10 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
       });
       expect(visibleDraws, `${wid}: active 4P visible+shadow draws ${visibleDraws} > 19 -> ${drawList.join(', ')}`).toBeLessThanOrEqual(19);
 
-      // Verify poker_6max activates TableLeaf_6Max + SeatBack_6MaxWings and hides classic side chairs!
+      // Verify poker_6max activates SeatBack_6MaxWings + seamless StaticTable X-expansion (zero detached bolted TableLeaf_6Max flaps!)
       worldController.setTableLayoutMode('poker_6max');
       const tableObj = scene.getObjectByName(`WorldTable_${wid}`)!;
-      expect(tableObj.getObjectByName('TableLeaf_6Max')?.visible, `${wid}: TableLeaf_6Max visible in poker_6max`).toBe(true);
+      expect(tableObj.getObjectByName('TableLeaf_6Max')?.visible, `${wid}: detached TableLeaf_6Max hidden in poker_6max`).toBe(false);
       expect(tableObj.getObjectByName('SeatBack_6MaxWings')?.visible, `${wid}: SeatBack_6MaxWings visible in poker_6max`).toBe(true);
       expect(tableObj.getObjectByName('SeatBack_Left')?.visible, `${wid}: SeatBack_Left hidden in poker_6max`).toBe(false);
       expect(tableObj.getObjectByName('SeatBack_Right')?.visible, `${wid}: SeatBack_Right hidden in poker_6max`).toBe(false);
@@ -810,10 +810,10 @@ describe('Gate 2 Empirical Challenger Probes (Park Bench Living World)', () => {
       const drawsPass3 = countVisibleAndShadowDraws();
       expect(drawsPass3.total, `${wid} Hearts Pass-3 draws ${drawsPass3.total} > ${maxDrawsForWorld} -> ${drawsPass3.list.join(', ')}`).toBeLessThanOrEqual(maxDrawsForWorld);
 
-      // Poker 6-Max: TableLeaf_6Max + SeatBack_6MaxWings visible, SeatBack_Left/Right hidden, draws <= 19!
+      // Poker 6-Max: ALL 6 living worlds use seamless StaticTable X-expansion (zero bolted TableLeaf_6Max flaps!) + SeatBack_6MaxWings visible, SeatBack_Left/Right hidden, draws <= 19!
       worldController.setTableLayoutMode('poker_6max');
       const tableObj = scene.getObjectByName(`WorldTable_${wid}`)!;
-      expect(tableObj.getObjectByName('TableLeaf_6Max')?.visible, `${wid}: TableLeaf_6Max visible in poker_6max`).toBe(true);
+      expect(tableObj.getObjectByName('TableLeaf_6Max')?.visible, `${wid}: detached TableLeaf_6Max hidden in poker_6max`).toBe(false);
       expect(tableObj.getObjectByName('SeatBack_6MaxWings')?.visible, `${wid}: SeatBack_6MaxWings visible in poker_6max`).toBe(true);
       expect(tableObj.getObjectByName('SeatBack_Left')?.visible, `${wid}: SeatBack_Left hidden in poker_6max`).toBe(false);
       expect(tableObj.getObjectByName('SeatBack_Right')?.visible, `${wid}: SeatBack_Right hidden in poker_6max`).toBe(false);

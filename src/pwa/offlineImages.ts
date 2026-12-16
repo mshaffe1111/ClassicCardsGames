@@ -41,9 +41,9 @@ export function getCrestFallbackDataUri(): string {
       </defs>
       <path d="M56 44 L260 16 L464 44 L484 114 L464 184 L260 212 L56 184 L36 114 Z" fill="url(#crestShield)" stroke="url(#crestGilt)" stroke-width="5"/>
       <path d="M68 54 L260 28 L452 54 L469 114 L452 174 L260 200 L68 174 L51 114 Z" fill="none" stroke="#F6DC9C" stroke-width="1.8" stroke-dasharray="6 4" opacity="0.82"/>
-      <text x="260" y="72" text-anchor="middle" font-family="Georgia, serif" font-size="16" font-weight="700" letter-spacing="4" fill="#F5D58A">HEIRLOOM PARLOR CLUB</text>
+      <text x="260" y="72" text-anchor="middle" font-family="Georgia, serif" font-size="16" font-weight="700" letter-spacing="4" fill="#F5D58A">CLASSIC CARD CLUB</text>
       <text x="260" y="128" text-anchor="middle" font-family="Georgia, serif" font-size="44" font-weight="700" letter-spacing="3" fill="#FFF6E2">THE CLASSICS</text>
-      <text x="260" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="18" font-style="italic" font-weight="700" fill="#F2CF7E">♠  ♥  Six Fine-Press Table Games  ♣  ♦</text>
+      <text x="260" y="168" text-anchor="middle" font-family="Georgia, serif" font-size="18" font-style="italic" font-weight="700" fill="#F2CF7E">♠  ♥  Eight Classic Table Games  ♣  ♦</text>
     </svg>
   `;
   return encodeSvgDataUri(svg);

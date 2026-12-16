@@ -4,6 +4,7 @@ export {
   SEAT_COMPASS_PAN_6MAX,
   createAudioEngine,
   getSeatCompassPan,
+  perceptualFaderGain,
   type AnySeatCompass,
   type AtmosphereAmbienceMood,
   type AudioEngineSnapshot,

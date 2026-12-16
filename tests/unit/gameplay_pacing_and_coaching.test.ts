@@ -145,7 +145,7 @@ describe('Wave 1 — Gameplay Pacing, Explicit Rule Feedback, Hand Sort, TRAM & 
     expect(c8!.handleHandCardClick(wild8.clickKey)).not.toBeNull();
     expect(c8!.getVisualState().phase).toBe('choosing_wild_suit');
     expect(c8!.handlePondClick()).toBeNull();
-    expect(c8!.getLastRejection()?.reason).toContain('Brass Suit-Compass');
+    expect(c8!.getLastRejection()?.reason).toContain('Choose a new suit');
 
     // --- D. GO FISH: pond tap during awaiting_ask & hand tap during awaiting_pond_tap ---
     const gf = new MultiGameController(

@@ -26,6 +26,7 @@ import {
   computePokerPotOddsAndOuts,
   evaluatePokerHand,
   fitBroadcastText,
+  getBestPokerFiveCardIds,
 } from '../BroadcastTelemetryEngine';
 import {
   advanceSeedState,
@@ -57,6 +58,11 @@ import {
 
 const STANDARD_SUITS: readonly Suit[] = ['spades', 'hearts', 'diamonds', 'clubs'];
 const STANDARD_RANKS: readonly Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+
+function fmtUsd(val: number): string {
+  const clean = Math.max(0, Math.round(Number.isFinite(val) ? val : 0));
+  return `$${clean.toLocaleString('en-US')}`;
+}
 
 export const DEFAULT_POKER_OPPONENTS: readonly MascotId[] = [
   'barnaby',
@@ -921,7 +927,7 @@ function refundUncalledExcessIfAny(state: PokerState): { seatId: string; amount:
     mascotId: seat.mascotId,
     kind: 'uncalled_refund',
     amountChips: safeRefund,
-    message: `Uncalled bet ($${safeRefund}) returned to ${seat.name}.`,
+    message: `Uncalled bet (${fmtUsd(safeRefund)}) returned to ${seat.name}.`,
   });
 
   return { seatId: seat.id, amount: safeRefund };
@@ -1192,7 +1198,7 @@ export function validatePokerAction(
 
     case 'CHECK':
       if (!legal.canCheck) {
-        return { valid: false, reason: `Cannot check — must call $${legal.toCallChips} or fold.` };
+        return { valid: false, reason: `Cannot check — must call ${fmtUsd(legal.toCallChips)} or fold.` };
       }
       return { valid: true };
 
@@ -1215,13 +1221,13 @@ export function validatePokerAction(
       if (action.amount > legal.maxRaiseToChips) {
         return {
           valid: false,
-          reason: `Bet $${action.amount} exceeds stack maximum $${legal.maxRaiseToChips}.`,
+          reason: `Bet ${fmtUsd(action.amount)} exceeds stack maximum ${fmtUsd(legal.maxRaiseToChips)}.`,
         };
       }
       if (action.amount < legal.minRaiseToChips && action.amount !== legal.maxRaiseToChips) {
         return {
           valid: false,
-          reason: `Minimum bet is $${legal.minRaiseToChips} (unless going all-in for $${legal.maxRaiseToChips}).`,
+          reason: `Minimum bet is ${fmtUsd(legal.minRaiseToChips)} (unless going all-in for ${fmtUsd(legal.maxRaiseToChips)}).`,
         };
       }
       return { valid: true };
@@ -1238,19 +1244,19 @@ export function validatePokerAction(
       if (!Number.isInteger(action.raiseTo) || action.raiseTo <= state.currentBet) {
         return {
           valid: false,
-          reason: `Raise total ($${action.raiseTo}) must be an integer strictly above current bet ($${state.currentBet}).`,
+          reason: `Raise total (${fmtUsd(action.raiseTo)}) must be an integer strictly above current bet (${fmtUsd(state.currentBet)}).`,
         };
       }
       if (action.raiseTo > legal.maxRaiseToChips) {
         return {
           valid: false,
-          reason: `Raise total $${action.raiseTo} exceeds maximum $${legal.maxRaiseToChips}.`,
+          reason: `Raise total ${fmtUsd(action.raiseTo)} exceeds maximum ${fmtUsd(legal.maxRaiseToChips)}.`,
         };
       }
       if (action.raiseTo < legal.minRaiseToChips && action.raiseTo !== legal.maxRaiseToChips) {
         return {
           valid: false,
-          reason: `Minimum raise is to $${legal.minRaiseToChips} (unless all-in for $${legal.maxRaiseToChips}).`,
+          reason: `Minimum raise is to ${fmtUsd(legal.minRaiseToChips)} (unless all-in for ${fmtUsd(legal.maxRaiseToChips)}).`,
         };
       }
       return { valid: true };
@@ -1692,7 +1698,7 @@ const POKER_CONFESSION_BANKS: Readonly<
     hero_call: {
       fooled: [
         'Called your bluff with pure reckless nerve!',
-        'Can’t fool a chaos merchant on the river!',
+        'Nice try—I know a hollow river shove!',
       ],
       caught: [
         'Whoa, you actually called?! Zero fear!',
@@ -1748,7 +1754,7 @@ const POKER_CONFESSION_BANKS: Readonly<
       ],
       caught: [
         'Aw man, thought mine was unbeatable! Nice hand!',
-        'Brutal cooler—still the coolest pot all night!',
+        'Oof, tough beat—still had a blast playing it!',
       ],
     },
     slowplay_trap: {
@@ -1789,7 +1795,7 @@ const POKER_CONFESSION_BANKS: Readonly<
         'Front-page drama—and I took the curtain call!',
       ],
       caught: [
-        'Tragic plot twist! My masterpiece upstaged!',
+        'Outstaged on my own river! Unforgivable!',
         'What a cruel cooler—critics will weep!',
       ],
     },
@@ -2227,10 +2233,10 @@ function buildPostHandXRay(
       ? `${peakLabel} swung the pot`.length <= 36
         ? `${peakLabel} swung the pot`
         : peakLabel
-      : `${winnerNames} took $${settledPotTotal}`;
-  const tpHeadline = clampTurningPointHeadline(tpRawHeadline, `${winnerNames} won $${settledPotTotal}`);
+      : `${winnerNames} took ${fmtUsd(settledPotTotal)}`;
+  const tpHeadline = clampTurningPointHeadline(tpRawHeadline, `${winnerNames} won ${fmtUsd(settledPotTotal)}`);
   const tpSubline = clampTurningPointSubline(
-    `${peakActorName} shifted odds ${roundedSwing}% ($${settledPotTotal} pot)`,
+    `${peakActorName} shifted odds ${roundedSwing}% (${fmtUsd(settledPotTotal)} pot)`,
     `${roundedSwing}% swing on ${peakStreet}`,
   );
 
@@ -2376,8 +2382,8 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
       kind: 'pot_award',
       amountChips: pot.amount,
       message: handLabel
-        ? `${winLeadPhrase} ${pot.label} ($${pot.amount}) with ${handLabel}.`
-        : `${namesLabel} collected ${pot.label} ($${pot.amount}) uncontested.`,
+        ? `${winLeadPhrase} ${pot.label} (${fmtUsd(pot.amount)}) with ${handLabel}.`
+        : `${namesLabel} collected ${pot.label} (${fmtUsd(pot.amount)}) uncontested.`,
     });
   }
 
@@ -2414,13 +2420,61 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
     settledPotTotal,
   );
 
+  const fmtRankShort = (rk: number): string => {
+    if (rk === 14) return 'A';
+    if (rk === 13) return 'K';
+    if (rk === 12) return 'Q';
+    if (rk === 11) return 'J';
+    return String(rk);
+  };
+  const formatSpecificHeadlineHand = (seat: PokerState['seats'][number]): string | undefined => {
+    const ev = evalScores.get(seat.id);
+    if (!ev) return undefined;
+    const all = [...seat.holeCards, ...state.communityCards];
+    if (all.length < 5) return ev.categoryLabel;
+    const best5Ids = new Set(getBestPokerFiveCardIds(all));
+    const best5 = all.filter((c) => best5Ids.has(c.id)).sort((a, b) => b.rank - a.rank);
+    const counts = new Map<number, number>();
+    for (const c of best5) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+    const groups = Array.from(counts.entries()).sort((a, b) =>
+      b[1] !== a[1] ? b[1] - a[1] : b[0] - a[0],
+    );
+    switch (ev.category) {
+      case 'straight_flush': {
+        const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
+        if (!isWheel && best5[0]?.rank === 14) return 'Royal Flush';
+        return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight Flush`;
+      }
+      case 'four_of_a_kind':
+        return `Four ${fmtRankShort(groups[0][0])}s`;
+      case 'full_house':
+        return `Full House (${fmtRankShort(groups[0][0])}s full of ${fmtRankShort(groups[1][0])}s)`;
+      case 'flush':
+        return `${fmtRankShort(best5[0].rank)}-High Flush`;
+      case 'straight': {
+        const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
+        return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight`;
+      }
+      case 'three_of_a_kind':
+        return `Three ${fmtRankShort(groups[0][0])}s`;
+      case 'two_pair':
+        return `Two Pair (${fmtRankShort(groups[0][0])}s & ${fmtRankShort(groups[1][0])}s)`;
+      case 'one_pair':
+        return `Pair of ${fmtRankShort(groups[0][0])}s`;
+      case 'high_card':
+      default:
+        return best5.length >= 2
+          ? `${fmtRankShort(best5[0].rank)}-${fmtRankShort(best5[1].rank)} High`
+          : ev.categoryLabel;
+    }
+  };
   const primaryWinner = state.seats.find((s) => s.id === winnerList[0]);
   const primaryLabel =
-    wasShowdown && primaryWinner ? evalScores.get(primaryWinner.id)?.categoryLabel : undefined;
+    wasShowdown && primaryWinner ? formatSpecificHeadlineHand(primaryWinner) : undefined;
 
   if (state.phase === 'match_over' && aliveSeats.length === 1) {
     const champ = aliveSeats[0];
-    state.headline = `${conjugateSubject(champ.name, 'Win', 'Wins')} the Table ($${champ.stack})!`;
+    state.headline = `${conjugateSubject(champ.name, 'Win', 'Wins')} the Table (${fmtUsd(champ.stack)})!`;
   } else if (winnerList.length > 1) {
     const firstPotWinners = settledPots[0]?.winnerSeatIds ?? [];
     const allPotsSameWinners =
@@ -2434,7 +2488,7 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
       .map((id) => state.seats.find((s) => s.id === id)?.name ?? id)
       .join(' & ');
     if (isPureSplitPot) {
-      state.headline = `Split Pot ($${settledPotTotal}) — ${names}${primaryLabel ? ` (${primaryLabel})` : ''}`;
+      state.headline = `Split Pot (${fmtUsd(settledPotTotal)}) — ${names}${primaryLabel ? ` (${primaryLabel})` : ''}`;
     } else {
       const potSummaries = settledPots.map((p) => {
         const pWinners = (p.winnerSeatIds ?? [])
@@ -2445,18 +2499,18 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
           ? `${tag} split (${pWinners})`
           : `${tag}: ${pWinners}`;
       });
-      state.headline = `Main & Side Pots ($${settledPotTotal}) — ${potSummaries.join('; ')}`;
+      state.headline = `Main & Side Pots (${fmtUsd(settledPotTotal)}) — ${potSummaries.join('; ')}`;
     }
   } else if (primaryWinner) {
     state.headline = primaryLabel
-      ? `${conjugateSubject(primaryWinner.name, 'Win', 'Wins')} $${settledPotTotal} with ${primaryLabel}`
-      : `${conjugateSubject(primaryWinner.name, 'Take', 'Takes')} $${settledPotTotal} uncontested`;
+      ? `${conjugateSubject(primaryWinner.name, 'Win', 'Wins')} ${fmtUsd(settledPotTotal)} with ${primaryLabel}`
+      : `${conjugateSubject(primaryWinner.name, 'Take', 'Takes')} ${fmtUsd(settledPotTotal)} uncontested`;
   } else {
     state.headline = `Hand ${state.handNumber} Complete`;
   }
 
   state.detail = state.seats
-    .map((s) => `${s.name}: $${s.stack}`)
+    .map((s) => `${s.name}: ${fmtUsd(s.stack)}`)
     .join(' • ');
 
   pushEvent(state, {
@@ -2522,7 +2576,7 @@ function advanceAfterBettingRound(state: PokerState): void {
       message: `All-in! Cards tabled (${nonFolded.map((s) => `${s.name} ${s.holeCards.map(formatCardCode).join('')}`).join(' vs ')}).`,
     });
     setLastBeat(state, nonFolded[0], 'showdown_table', 'All-in — hole cards tabled!');
-    state.headline = `All-In Runout — $${state.potChips} Pot`;
+    state.headline = `All-In Runout — ${fmtUsd(state.potChips)} Pot`;
     state.detail = 'Hole cards tabled! Dealing remaining community cards.';
 
     if (state.config.autoRunout) {
@@ -2548,7 +2602,7 @@ function advanceAfterBettingRound(state: PokerState): void {
   state.allInRunout = null;
 
   const nextActor = state.activeSeatIndex !== null ? state.seats[state.activeSeatIndex] : undefined;
-  state.headline = `${state.street.toUpperCase()} — $${state.potChips} Pot`;
+  state.headline = `${state.street.toUpperCase()} — ${fmtUsd(state.potChips)} Pot`;
   state.detail = nextActor
     ? `${conjugateSubject(nextActor.name, 'Act', 'Acts')} first on the ${state.street}.`
     : 'Action ready.';
@@ -2572,7 +2626,7 @@ function advanceOneRunoutStreet(state: PokerState): void {
       Math.min(100, round1(exactHumanEq)),
     );
   }
-  state.headline = `All-In ${state.street.toUpperCase()} — $${state.potChips} Pot`;
+  state.headline = `All-In ${state.street.toUpperCase()} — ${fmtUsd(state.potChips)} Pot`;
   state.detail = `Board: ${state.communityCards.map(formatCardCode).join(' ')}`;
 }
 
@@ -2744,7 +2798,7 @@ function dealNewPokerHand(
       (handNumber ^ 0x504f4b45) >>> 0,
     ),
     headline: `Hand ${handNumber} — No-Limit Hold'em`,
-    detail: `Blinds $${config.smallBlind}/$${config.bigBlind}.`,
+    detail: `Blinds ${fmtUsd(config.smallBlind)}/${fmtUsd(config.bigBlind)}.`,
   };
 
   pushEvent(state, {
@@ -2755,7 +2809,7 @@ function dealNewPokerHand(
     mascotId: seats[validDealer].mascotId,
     kind: 'deal',
     actionBeat: 'cup_peek',
-    message: `Hand ${handNumber} dealt (${inHandSeats.length}-handed, Blinds $${config.smallBlind}/$${config.bigBlind}).`,
+    message: `Hand ${handNumber} dealt (${inHandSeats.length}-handed, Blinds ${fmtUsd(config.smallBlind)}/${fmtUsd(config.bigBlind)}).`,
   });
 
   // Optional Antes (do not count toward streetBet / currentBet)
@@ -2773,7 +2827,7 @@ function dealNewPokerHand(
           kind: 'ante',
           actionBeat: s.allIn ? 'all_in_shove' : 'chip_push_bet',
           amountChips: posted,
-          message: `${conjugateSubject(s.name, 'post', 'posts')} $${posted} ante${s.allIn ? ' (all-in)' : ''}.`,
+          message: `${conjugateSubject(s.name, 'post', 'posts')} ${fmtUsd(posted)} ante${s.allIn ? ' (all-in)' : ''}.`,
         });
       }
     }
@@ -2792,7 +2846,7 @@ function dealNewPokerHand(
       kind: 'small_blind',
       actionBeat: sbSeat.allIn ? 'all_in_shove' : 'chip_push_bet',
       amountChips: sbPosted,
-      message: `${conjugateSubject(sbSeat.name, 'post', 'posts')} Small Blind $${sbPosted}${sbSeat.allIn ? ' (all-in)' : ''}.`,
+      message: `${conjugateSubject(sbSeat.name, 'post', 'posts')} Small Blind ${fmtUsd(sbPosted)}${sbSeat.allIn ? ' (all-in)' : ''}.`,
     });
   }
 
@@ -2809,7 +2863,7 @@ function dealNewPokerHand(
       kind: 'big_blind',
       actionBeat: bbSeat.allIn ? 'all_in_shove' : 'chip_push_bet',
       amountChips: bbPosted,
-      message: `${conjugateSubject(bbSeat.name, 'post', 'posts')} Big Blind $${bbPosted}${bbSeat.allIn ? ' (all-in)' : ''}.`,
+      message: `${conjugateSubject(bbSeat.name, 'post', 'posts')} Big Blind ${fmtUsd(bbPosted)}${bbSeat.allIn ? ' (all-in)' : ''}.`,
     });
   }
 
@@ -2832,7 +2886,7 @@ function dealNewPokerHand(
     state,
     seats[validDealer],
     'cup_peek',
-    `Hand ${handNumber} dealt — $${config.smallBlind}/$${config.bigBlind}`,
+    `Hand ${handNumber} dealt — ${fmtUsd(config.smallBlind)}/${fmtUsd(config.bigBlind)}`,
   );
 
   // Check if short blinds immediately closed preflop action (e.g., 2P SB all-in for 5 vs BB 20)
@@ -2855,7 +2909,7 @@ function dealNewPokerHand(
 
   const firstActor =
     state.activeSeatIndex !== null ? state.seats[state.activeSeatIndex] : undefined;
-  state.headline = `Hand ${handNumber} • Blinds $${config.smallBlind}/$${config.bigBlind}`;
+  state.headline = `Hand ${handNumber} • Blinds ${fmtUsd(config.smallBlind)}/${fmtUsd(config.bigBlind)}`;
   state.detail = firstActor
     ? `${conjugateSubject(firstActor.name, 'Act', 'Acts')} first preflop.`
     : 'Action ready.';
@@ -2978,8 +3032,8 @@ export function applyPokerAction(
       syncActedSinceLastFullRaise(next, actor.id);
       eventKind = actor.allIn ? 'all_in' : 'call';
       beatHeadline = actor.allIn
-        ? `${actor.name} All-In Call ($${amountAdded})`
-        : `${conjugateSubject(actor.name, 'Call', 'Calls')} $${amountAdded}`;
+        ? `${actor.name} All-In Call (${fmtUsd(amountAdded)})`
+        : `${conjugateSubject(actor.name, 'Call', 'Calls')} ${fmtUsd(amountAdded)}`;
       break;
     }
 
@@ -3007,8 +3061,8 @@ export function applyPokerAction(
       raiseToVal = newTotal;
       eventKind = actor.allIn ? 'all_in' : 'bet';
       beatHeadline = actor.allIn
-        ? `${conjugateSubject(actor.name, 'Shove', 'Shoves')} All-In ($${newTotal})`
-        : `${conjugateSubject(actor.name, 'Bet', 'Bets')} $${newTotal}`;
+        ? `${conjugateSubject(actor.name, 'Shove', 'Shoves')} All-In (${fmtUsd(newTotal)})`
+        : `${conjugateSubject(actor.name, 'Bet', 'Bets')} ${fmtUsd(newTotal)}`;
       break;
     }
 
@@ -3038,10 +3092,10 @@ export function applyPokerAction(
       raiseToVal = newTotal;
       eventKind = actor.allIn ? 'all_in' : prevCurrent === 0 ? 'bet' : 'raise';
       beatHeadline = actor.allIn
-        ? `${conjugateSubject(actor.name, 'Shove', 'Shoves')} All-In ($${newTotal})`
+        ? `${conjugateSubject(actor.name, 'Shove', 'Shoves')} All-In (${fmtUsd(newTotal)})`
         : prevCurrent === 0
-          ? `${conjugateSubject(actor.name, 'Bet', 'Bets')} $${newTotal}`
-          : `${conjugateSubject(actor.name, 'Raise', 'Raises')} to $${newTotal}`;
+          ? `${conjugateSubject(actor.name, 'Bet', 'Bets')} ${fmtUsd(newTotal)}`
+          : `${conjugateSubject(actor.name, 'Raise', 'Raises')} to ${fmtUsd(newTotal)}`;
       break;
     }
 
@@ -3068,7 +3122,7 @@ export function applyPokerAction(
       syncActedSinceLastFullRaise(next, actor.id);
 
       eventKind = 'all_in';
-      beatHeadline = `${actor.name} All-In ($${newTotal})`;
+      beatHeadline = `${actor.name} All-In (${fmtUsd(newTotal)})`;
       break;
     }
   }
@@ -3149,8 +3203,8 @@ export function applyPokerAction(
       next.activeSeatIndex !== null ? next.seats[next.activeSeatIndex] : undefined;
     next.headline = beatHeadline;
     next.detail = nextActor
-      ? `Pot $${next.potChips} • ${conjugateSubject(nextActor.name, 'Act', 'Acts')} next.`
-      : `Pot $${next.potChips}`;
+      ? `Pot ${fmtUsd(next.potChips)} • ${conjugateSubject(nextActor.name, 'Act', 'Acts')} next.`
+      : `Pot ${fmtUsd(next.potChips)}`;
   }
 
   return next;

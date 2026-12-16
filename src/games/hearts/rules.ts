@@ -357,6 +357,13 @@ export function chooseCpuPassThree(
     return [moonDitches[0].id, moonDitches[1].id, moonDitches[2].id];
   }
 
+  const holdsQueenSpades = hand.some((c) => c.id === QUEEN_OF_SPADES_ID);
+  const holdsHighSpade = hand.some((c) => c.suit === 'spades' && c.rank >= 13);
+  const keepingGuardedSpades =
+    spadeCount >= 5 &&
+    lowSpadeGuards >= 3 &&
+    (holdsQueenSpades || (isMaster && holdsHighSpade));
+
   const scored = hand.map((c) => {
     let danger: number = c.rank;
     if (c.id === QUEEN_OF_SPADES_ID) {
@@ -368,6 +375,9 @@ export function chooseCpuPassThree(
           : isMaster
             ? 36 + (c.rank - 13)
             : 20 + (c.rank - 13);
+    } else if (keepingGuardedSpades && c.suit === 'spades' && c.rank < 12) {
+      // Protect low Spade guards (J♠, 10♠, 9♠...) whenever keeping Q♠ / high Spades — NEVER strip your own guards!
+      danger -= 14;
     } else if (c.suit === 'hearts' && c.rank >= 11) {
       danger = isMaster ? 22 + c.rank : 14 + (c.rank - 10);
     } else if (mode === 'jack_diamonds' && c.id === JACK_OF_DIAMONDS_ID) {
@@ -1403,7 +1413,7 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
         jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx
           ? `; ${conjugateSubject(state.players[jackBonusSeat].name, 'take', 'takes')} -10 (J♦)`
           : '';
-      moonMsg = `${shooter.name} SHOT THE MOON (Old Moon Survival: ${shooter.handPoints} pts to ${shooter.name}${jackSuffix})!`;
+      moonMsg = `${shooter.name} SHOT THE MOON (Self-Subtract -26: ${shooter.handPoints} pts to ${shooter.name}${jackSuffix})!`;
     } else if (jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx) {
       moonMsg = `${shooter.name} SHOT THE MOON! Rivals take +26 pts (${conjugateSubject(state.players[jackBonusSeat].name, 'take', 'takes')} +16 with J♦ -10 bonus)!`;
     } else if (jackBonusSeat === shooterIdx) {
@@ -1445,7 +1455,7 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
     const shootsClause = conjugateSubject(shooter.name, 'Shoot', 'Shoots');
     const winsClause = conjugateSubject(leader.name, 'Win', 'Wins');
     const moonTag = usedOldMoonMinus26
-      ? `(${shooter.handPoints} pts Old Moon Survival)`
+      ? `(${shooter.handPoints} pts Self-Subtract)`
       : jackBonusSeat >= 0 && jackBonusSeat !== shooterIdx
         ? '(+26 to Rivals, +16 w/ J♦)'
         : '(+26 to Rivals)';
@@ -1467,7 +1477,7 @@ function scoreCompletedHeartsHand(state: HeartsState): void {
   }
 
   state.detail = state.players
-    .map((p) => `${p.name}: ${p.totalScore} (${p.handPoints >= 0 ? '+' : ''}${p.handPoints})`)
+    .map((p) => `${p.name}: ${p.totalScore} (${p.handPoints > 0 ? '+' : ''}${p.handPoints})`)
     .join(' • ');
 
   state.history.push({
@@ -1643,7 +1653,11 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.activePlayerIndex = (seatIdx + 1) % 4;
       const upcoming = next.players[next.activePlayerIndex];
       next.headline = `${conjugateSubject(actor.name, 'Play', 'Plays')} ${cardLabel}`;
-      next.detail = `${upcoming.name} to follow ${getSuitSymbol(next.currentTrick[0].card.suit)} ${next.currentTrick[0].card.suit}.`;
+      const leadSuitKey = next.currentTrick[0].card.suit;
+      const leadSuitName = leadSuitKey.charAt(0).toUpperCase() + leadSuitKey.slice(1);
+      next.detail = upcoming.isHuman
+        ? `Your turn to follow ${getSuitSymbol(leadSuitKey)} ${leadSuitName}.`
+        : `${upcoming.name} to follow ${getSuitSymbol(leadSuitKey)} ${leadSuitName}.`;
       next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x4e03) >>> 0);
       return next;
     }
@@ -1691,7 +1705,13 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       next.trickNumber += 1;
       next.leadPlayerIndex = winningPlay.seatIndex;
       next.activePlayerIndex = winningPlay.seatIndex;
-      next.headline = `${conjugateSubject(winner.name, 'Take', 'Takes')} Trick ${next.trickNumber - 1}${netTrickPts !== 0 ? ` (${netTrickPts > 0 ? '+' : ''}${netTrickPts} pts)` : ''}`;
+      const hasQueenSpades = trickCards.some((c) => c.id === QUEEN_OF_SPADES_ID);
+      const trickDramaPrefix = hasQueenSpades
+        ? 'Q♠ DROPPED! '
+        : hasJackBonus
+          ? 'J♦ BONUS (-10)! '
+          : '';
+      next.headline = `${trickDramaPrefix}${conjugateSubject(winner.name, 'Take', 'Takes')} Trick ${next.trickNumber - 1}${netTrickPts !== 0 ? ` (${netTrickPts > 0 ? '+' : ''}${netTrickPts} pts)` : ''}`;
       next.detail = `${conjugateSubject(winner.name, 'lead', 'leads')} Trick ${next.trickNumber}${next.heartsBroken ? ' • ♥ Hearts Broken' : ' • ♥ Hearts Locked'}.`;
     }
 
@@ -1758,7 +1778,7 @@ export function applyHeartsAction(state: HeartsState, action: HeartsAction): Hea
       kind: 'trick_claim',
       card: masterCard,
       points: sweptNetPts,
-      message: `${conjugateSubject(winner.name, 'claim', 'claims')} the remaining ${claimedTricks} trick${claimedTricks === 1 ? '' : 's'} (TRAM)!`,
+      message: `${conjugateSubject(winner.name, 'claim', 'claims')} the remaining ${claimedTricks} trick${claimedTricks === 1 ? '' : 's'} (unbeatable sweep)!`,
     });
 
     scoreCompletedHeartsHand(next);

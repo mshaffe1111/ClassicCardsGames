@@ -559,7 +559,8 @@ export function createDefaultSaveState(): ExtendedSaveState {
       blackjackNaturals: 0,
       blackjackSplitSweeps: 0,
       blackjackDoubleWins: 0,
-      pokerBankroll: 1000,
+      pokerBankroll: undefined,
+      pokerBankrollInitialized: false,
       blackjackBankroll: 1000,
     },
     unlockedAchievementIds: [],
@@ -779,9 +780,16 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       blackjackSplitSweeps: nonNegInt(rawStats.blackjackSplitSweeps),
       blackjackDoubleWins: nonNegInt(rawStats.blackjackDoubleWins),
       pokerBankroll:
-        typeof rawStats.pokerBankroll === 'number' && Number.isFinite(rawStats.pokerBankroll)
+        typeof rawStats.pokerBankroll === 'number' &&
+        Number.isFinite(rawStats.pokerBankroll) &&
+        (rawStats.pokerBankrollInitialized === true || rawStats.pokerBankroll !== 1000)
           ? Math.max(0, Math.floor(rawStats.pokerBankroll))
-          : 1000,
+          : undefined,
+      pokerBankrollInitialized:
+        rawStats.pokerBankrollInitialized === true ||
+        (typeof rawStats.pokerBankroll === 'number' &&
+          Number.isFinite(rawStats.pokerBankroll) &&
+          rawStats.pokerBankroll !== 1000),
       blackjackBankroll:
         typeof rawStats.blackjackBankroll === 'number' && Number.isFinite(rawStats.blackjackBankroll)
           ? Math.max(0, Math.floor(rawStats.blackjackBankroll))
@@ -1106,15 +1114,19 @@ export interface UniversalMatchProgressOptions {
   accuracyPct?: number;
   undosUsed?: number;
   milestones?: UniversalHandMilestones;
+  /** Internal flag set by `recordUniversalHandMilestones` so mid-hand feats never inflate round/streak stats. */
+  isMidHandMilestoneOnly?: boolean;
 }
 
-const ALL_SIX_CLASSIC_GAMES: readonly GameId[] = [
+const ALL_EIGHT_GAMES: readonly GameId[] = [
   'go_fish',
   'classic_war',
   'crazy_eights',
   'old_maid',
   'gin_rummy',
   'hearts',
+  'poker_holdem',
+  'blackjack',
 ];
 
 /**
@@ -1256,11 +1268,11 @@ export function evaluateSaveUnlocks(
   if (next.stats.bestWinStreak >= 3 || next.stats.winStreak >= 3) {
     grantAchievement(next, 'hot_hand_streak', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  const distinctGamesWon = ALL_SIX_CLASSIC_GAMES.filter((gid) => (byGame[gid] ?? 0) >= 1).length;
+  const distinctGamesWon = ALL_EIGHT_GAMES.filter((gid) => (byGame[gid] ?? 0) >= 1).length;
   if (distinctGamesWon >= 3) {
     grantAchievement(next, 'six_game_tour', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if (distinctGamesWon >= ALL_SIX_CLASSIC_GAMES.length) {
+  if (distinctGamesWon >= ALL_EIGHT_GAMES.length) {
     grantAchievement(next, 'grand_slam_six', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
 
@@ -1460,6 +1472,7 @@ function applyMilestonesToStats(
     Number.isFinite(milestones.pokerBankrollAfter)
   ) {
     stats.pokerBankroll = Math.max(0, Math.floor(milestones.pokerBankrollAfter));
+    stats.pokerBankrollInitialized = true;
   }
   if (
     typeof milestones.blackjackBankrollAfter === 'number' &&
@@ -1477,6 +1490,7 @@ export function updateSavedCasinoBankroll(
   const clamped = Math.max(0, Math.floor(Number.isFinite(chips) ? chips : 1000));
   if (gameId === 'poker_holdem') {
     save.stats.pokerBankroll = clamped;
+    save.stats.pokerBankrollInitialized = true;
   } else {
     save.stats.blackjackBankroll = clamped;
   }
@@ -1527,8 +1541,9 @@ export function recordRivalReadDossierEntry(
 }
 
 /**
- * Records single-hand dramatic milestones OR full match completion (including rotating 6-game Daily Challenges!)
- * for Classic War, Crazy Eights, Old Maid, Gin Rummy, Hearts (and Go Fish).
+ * Records single-hand dramatic milestones OR full match completion (including rotating 8-game Daily Challenges!)
+ * across all 8 card games. Continuous-shoe Blackjack hands (`isMatchOver: false` from controller) count as
+ * completed rounds against the House so Blackjack wins unlock Grand Slam and complete Blackjack Daily Challenges!
  */
 export function recordUniversalMatchCompletion(
   gameId: GameId,
@@ -1538,10 +1553,12 @@ export function recordUniversalMatchCompletion(
 ): SaveProgressionOutcome {
   let save = loadSaveState();
   const isMatchOver = options?.isMatchOver ?? true;
+  const isContinuousBlackjackRound = gameId === 'blackjack' && !options?.isMidHandMilestoneOnly;
+  const countsAsCompletedRound = isMatchOver || isContinuousBlackjackRound;
 
   applyMilestonesToStats(save.stats, options?.milestones);
 
-  if (isMatchOver) {
+  if (countsAsCompletedRound) {
     save.stats.gamesPlayed += 1;
     if (humanWonMatch) {
       save.stats.gamesWon += 1;
@@ -1561,15 +1578,20 @@ export function recordUniversalMatchCompletion(
 
   const outcome = evaluateSaveUnlocks(save, {
     completedGoFishHand: gameId === 'go_fish',
-    wonThreePlayerMatch: isMatchOver && humanWonMatch && playerCount === 3,
-    wonMultiplayerMatch: isMatchOver && humanWonMatch && playerCount >= 3,
+    wonThreePlayerMatch: countsAsCompletedRound && humanWonMatch && playerCount === 3,
+    wonMultiplayerMatch: countsAsCompletedRound && humanWonMatch && playerCount >= 3,
     milestones: options?.milestones,
   });
   save = writeSaveState(outcome.save);
   const newlyAchievements = [...outcome.newlyUnlockedAchievements];
   const newlyCollectors = [...outcome.newlyUnlockedCollectors];
 
-  if (isMatchOver && options?.isDailyChallenge) {
+  const completesDailyChallenge = Boolean(
+    options?.isDailyChallenge &&
+      (countsAsCompletedRound ||
+        (gameId === 'poker_holdem' && humanWonMatch && !options?.isMidHandMilestoneOnly)),
+  );
+  if (options && completesDailyChallenge) {
     const todayKey = options.dailyDateKey ?? getLocalDateKey();
     const dailyOutcome = recordDailyChallengeCompletion(
       save,
@@ -1612,6 +1634,7 @@ export function recordUniversalHandMilestones(
 ): SaveProgressionOutcome {
   return recordUniversalMatchCompletion(gameId, false, 2, {
     isMatchOver: false,
+    isMidHandMilestoneOnly: true,
     milestones,
   });
 }

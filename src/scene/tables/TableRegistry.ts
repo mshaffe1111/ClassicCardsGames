@@ -43,8 +43,8 @@ export const TABLE_COMPARTMENT_BOUNDS: TableCompartmentBounds = {
   bays: {
     north: { minX: -0.195, maxX: 0.195, minZ: -0.285, maxZ: -0.145, axis: 'horizontal', yawRad: 0 },
     south: { minX: -0.195, maxX: 0.195, minZ: 0.145, maxZ: 0.285, axis: 'horizontal', yawRad: 0 },
-    west: { minX: -0.365, maxX: -0.200, minZ: -0.195, maxZ: 0.195, axis: 'vertical', yawRad: Math.PI / 2 },
-    east: { minX: 0.200, maxX: 0.365, minZ: -0.195, maxZ: 0.195, axis: 'vertical', yawRad: -Math.PI / 2 },
+    west: { minX: -0.365, maxX: -0.178, minZ: -0.195, maxZ: 0.195, axis: 'vertical', yawRad: Math.PI / 2 },
+    east: { minX: 0.178, maxX: 0.365, minZ: -0.195, maxZ: 0.195, axis: 'vertical', yawRad: -Math.PI / 2 },
   },
 };
 
@@ -295,6 +295,7 @@ interface TabletopPropDisc {
   minY?: number;
   maxY?: number;
   wholeComponent?: boolean;
+  alwaysHide?: boolean;
 }
 
 /**
@@ -320,8 +321,13 @@ const VENUE_DECORATIVE_PROP_DISCS: Readonly<
     { cx: -0.214, cz: -0.324, r: 0.052 },
   ],
   pullman_express: [
-    { cx: 0.264, cz: -0.296, r: 0.052, matFilter: 'MasterMetallicPBR' },
-    { cx: -0.264, cz: -0.296, r: 0.050, matFilter: 'MasterMetallicPBR' },
+    { cx: 0.264, cz: -0.296, r: 0.060, matFilter: 'MasterMetallicPBR' },
+    { cx: -0.264, cz: -0.296, r: 0.060, matFilter: 'MasterMetallicPBR' },
+    // Permanently hide stray Pullman boarding ticket & dark matchbox across ALL layouts (Lobby, Classic-4, Poker, Blackjack),
+    // while keeping pocket watch hidden during Poker/Blackjack!
+    { cx: -0.242, cz: -0.205, r: 0.082, minY: -0.004, maxY: 0.036, wholeComponent: true, alwaysHide: true },
+    { cx: -0.210, cz: -0.290, r: 0.095, minY: -0.004, maxY: 0.042, wholeComponent: true, alwaysHide: true },
+    { cx: 0.238, cz: -0.220, r: 0.088, minY: -0.004, maxY: 0.042, wholeComponent: true },
   ],
   velvet_club: [
     // Exact post-BUG-041 positions of coaster (-0.220,-0.204) & candle (+0.218,-0.202) using whole-component filtering (0.0% bolster clip!)
@@ -1608,12 +1614,13 @@ export class WorldTableStageController {
                diffuseColor.rgb += vec3(0.065, 0.048, 0.018) * sunBeam * gParkFloorShadowVis;
              } else if (isAquariumF) {
                float tankProximity = 1.0 - smoothstep(0.05, 2.25, max(0.0, distFromWall));
-               float tankSideGlow = 0.34 + 0.66 * tankProximity;
+               float tankSideGlow = 0.26 + 0.74 * tankProximity;
                float caustics = flAquariumCaustics(p, uFloorTime);
-               float causticVis = clamp((1.0 - contactAo * 0.88) * (1.0 - castS * 0.54), 0.05, 1.0);
-               diffuseColor.rgb *= 0.82;
-               diffuseColor.rgb += vec3(0.044, 0.195, 0.240) * caustics * tankSideGlow * causticVis * 0.72;
-               diffuseColor.rgb += vec3(0.010, 0.044, 0.058) * tankProximity * causticVis * 0.42;
+               float causticVis = clamp((1.0 - contactAo * 0.88) * (1.0 - castS * 0.58), 0.05, 1.0);
+               // Preserve crisp honed Atlantic basalt flagstones & recessed antique-brass Art-Deco joints (ZERO blurry swimming-pool flood!)
+               diffuseColor.rgb *= 0.94;
+               diffuseColor.rgb += vec3(0.018, 0.088, 0.114) * caustics * tankSideGlow * causticVis * 0.34;
+               diffuseColor.rgb += vec3(0.006, 0.026, 0.036) * tankProximity * causticVis * 0.24;
              } else if (isConservF) {
                float flk = 0.58 + 0.24 * sin(uFloorTime * 7.8) + 0.18 * cos(uFloorTime * 13.1 + 0.9);
                // Physically attenuated, woodgrain-modulated warm firelight reflection on oak planks (ZERO blurry orange smear!)
@@ -3584,6 +3591,101 @@ export class WorldTableStageController {
                 }
               }
               cAttr.needsUpdate = true;
+            } else if (canonical === 'aquarium_slate' && matName === 'MasterMetallicPBR' && !isChairMesh) {
+              // Replace toy Kelly-green plastic table rim vertices (g > r * 1.32) with museum-patinated dark Art-Deco bronze while keeping brushed-brass studs gleaming gold!
+              const cAttr = mesh.geometry.attributes.color;
+              const tmpC = new THREE.Color();
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                tmpC.fromBufferAttribute(cAttr, vi);
+                if (tmpC.g > tmpC.r * 1.32 && tmpC.b > tmpC.r * 1.15) {
+                  // Warm museum-patinated dark antique bronze (neutralizes cyan tank reflection so rim reads rich Art-Deco cast bronze!)
+                  cAttr.setXYZ(vi, 0.082 * writeScale, 0.068 * writeScale, 0.052 * writeScale);
+                }
+              }
+              cAttr.needsUpdate = true;
+            } else if (canonical === 'park_bench' && isChairMesh) {
+              // Deepen & warm Park Bench chair backrests/slats from pale tan-grey into rich weathered dark cedar matching the tabletop!
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const tmpC = new THREE.Color();
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                tmpC.fromBufferAttribute(cAttr, vi);
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                const hShade = THREE.MathUtils.clamp(0.62 + (vy + 0.74) * 0.28, 0.50, 0.92);
+                const warmR = Math.min(0.115 * hShade, tmpC.r * 0.56 + 0.035 * hShade);
+                const warmG = Math.min(0.062 * hShade, tmpC.g * 0.44 + 0.016 * hShade);
+                const warmB = Math.min(0.032 * hShade, tmpC.b * 0.34 + 0.008 * hShade);
+                cAttr.setXYZ(vi, Math.max(0.02, warmR) * writeScale, Math.max(0.012, warmG) * writeScale, Math.max(0.006, warmB) * writeScale);
+              }
+              cAttr.needsUpdate = true;
+            } else if (canonical === 'aquarium_slate' && isChairMesh) {
+              // Replace flat bright cyan N64 Aquarium chair cushion slabs with deep obsidian-navy marine leather & dark antique walnut-bronze frames!
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const tmpC = new THREE.Color();
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                tmpC.fromBufferAttribute(cAttr, vi);
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                const hShade = THREE.MathUtils.clamp(0.58 + (vy + 0.65) * 0.30, 0.46, 0.92);
+                if (tmpC.b > tmpC.r * 1.20 || tmpC.g > tmpC.r * 1.20) {
+                  // Deep tufted obsidian-marine leather cushion (replaces bright cyan slab!)
+                  cAttr.setXYZ(vi, 0.012 * hShade * writeScale, 0.020 * hShade * writeScale, 0.028 * hShade * writeScale);
+                } else {
+                  // Rich patinated dark antique walnut-bronze chair frame
+                  cAttr.setXYZ(vi, 0.036 * hShade * writeScale, 0.024 * hShade * writeScale, 0.016 * hShade * writeScale);
+                }
+              }
+              cAttr.needsUpdate = true;
+            } else if (canonical === 'aquarium_slate' && matName === 'MasterPlayfieldPBR') {
+              // Eliminate 8-bit 2/255 vs 3/255 triangle-step quantization AND quantized int8 triangle normal jitter on Aquarium top slate playfield!
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const nAttr = mesh.geometry.attributes.normal;
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                if (vy > -0.025) {
+                  cAttr.setXYZ(vi, 0.036 * writeScale, 0.088 * writeScale, 0.110 * writeScale);
+                }
+              }
+              cAttr.needsUpdate = true;
+              if (nAttr && pAttr) {
+                const nScale = nAttr.normalized ? 1 : nAttr.array instanceof Int8Array ? 127 : 1;
+                for (let vi = 0; vi < nAttr.count; vi += 1) {
+                  const vy = pAttr.getY(vi);
+                  const ny = nAttr.getY(vi);
+                  if (vy > -0.015 && ny > 0.72) {
+                    nAttr.setXYZ(vi, 0, 1.0 * nScale, 0);
+                  }
+                }
+                nAttr.needsUpdate = true;
+              }
+            } else if (canonical === 'conservatory_hearth' && matName === 'MasterPlayfieldPBR') {
+              // Ensure smooth planar (0,1,0) up-normals on Conservatory mahogany top playfield (eliminates quantized triangle normal facets!)
+              const pAttr = mesh.geometry.attributes.position;
+              const nAttr = mesh.geometry.attributes.normal;
+              if (nAttr && pAttr) {
+                const nScale = nAttr.normalized ? 1 : nAttr.array instanceof Int8Array ? 127 : 1;
+                for (let vi = 0; vi < nAttr.count; vi += 1) {
+                  const vy = pAttr.getY(vi);
+                  const ny = nAttr.getY(vi);
+                  if (vy > -0.015 && ny > 0.72) {
+                    nAttr.setXYZ(vi, 0, 1.0 * nScale, 0);
+                  }
+                }
+                nAttr.needsUpdate = true;
+              }
             }
             mat.vertexColors = true;
           }
@@ -3985,7 +4087,7 @@ export class WorldTableStageController {
 
       if (
         discs.length === 0 ||
-        (matName !== 'MasterMetallicPBR' && matName !== 'MasterWoodPBR')
+        (matName !== 'MasterMetallicPBR' && matName !== 'MasterWoodPBR' && matName !== 'MasterMattePBR')
       ) {
         return;
       }
@@ -4001,6 +4103,8 @@ export class WorldTableStageController {
         if (applicableDiscs.length === 0) return;
 
         const me = mesh.matrixWorld.elements;
+        const scaleX = Math.hypot(me[0], me[1], me[2]) || 1;
+        const invScaleX = scaleX > 1.02 ? 1 / scaleX : 1;
 
         const isVertInDisc = (vi: number, d: TabletopPropDisc): boolean => {
           const lx = posAttr.getX(vi);
@@ -4009,7 +4113,7 @@ export class WorldTableStageController {
           const wy = me[1] * lx + me[5] * ly + me[9] * lz + me[13];
           if (wy < (d.minY ?? -0.006)) return false;
           if (d.maxY !== undefined && wy > d.maxY) return false;
-          const wx = me[0] * lx + me[4] * ly + me[8] * lz + me[12];
+          const wx = (me[0] * lx + me[4] * ly + me[8] * lz + me[12]) * invScaleX;
           const wz = me[2] * lx + me[6] * ly + me[10] * lz + me[14];
           const dx = wx - d.cx;
           const dz = wz - d.cz;
@@ -4019,6 +4123,7 @@ export class WorldTableStageController {
         const wholeDiscs = applicableDiscs.filter((d) => d.wholeComponent);
         const triDiscs = applicableDiscs.filter((d) => !d.wholeComponent);
         let droppedWholeComps: Set<number> | null = null;
+        let droppedAlwaysComps: Set<number> | null = null;
         let findRoot: ((x: number) => number) | null = null;
 
         if (wholeDiscs.length > 0) {
@@ -4053,10 +4158,14 @@ export class WorldTableStageController {
             list.push(vi);
           }
           droppedWholeComps = new Set<number>();
+          droppedAlwaysComps = new Set<number>();
           for (const [root, verts] of compVerts.entries()) {
             if (verts.length < 3) continue;
             if (wholeDiscs.some((d) => verts.every((vi) => isVertInDisc(vi, d)))) {
               droppedWholeComps.add(root);
+            }
+            if (wholeDiscs.some((d) => d.alwaysHide && verts.every((vi) => isVertInDisc(vi, d)))) {
+              droppedAlwaysComps.add(root);
             }
           }
           findRoot = find;
@@ -4069,31 +4178,34 @@ export class WorldTableStageController {
           return false;
         };
 
-        const kept: number[] = [];
+        const keptVisible: number[] = [];
+        const keptFiltered: number[] = [];
         const count = idxAttr.count;
         for (let i = 0; i + 2 < count; i += 3) {
           const a = idxAttr.getX(i);
           const b = idxAttr.getX(i + 1);
           const c = idxAttr.getX(i + 2);
-          if (droppedWholeComps && findRoot && droppedWholeComps.has(findRoot(a))) {
+          const compRoot = findRoot ? findRoot(a) : -1;
+          if (!droppedAlwaysComps || !droppedAlwaysComps.has(compRoot)) {
+            keptVisible.push(a, b, c);
+          }
+          if (droppedWholeComps && findRoot && droppedWholeComps.has(compRoot)) {
             continue;
           }
           if (triDiscs.length > 0 && isVertInTriDisc(a) && isVertInTriDisc(b) && isVertInTriDisc(c)) {
             continue;
           }
-          kept.push(a, b, c);
+          keptFiltered.push(a, b, c);
         }
 
-        const filtered =
-          kept.length < count
-            ? new THREE.BufferAttribute(
-                idxAttr.array instanceof Uint32Array
-                  ? new Uint32Array(kept)
-                  : new Uint16Array(kept),
-                1,
-              )
-            : idxAttr;
-        cached = { original: idxAttr, filtered };
+        const makeIdxAttr = (arr: number[]): THREE.BufferAttribute =>
+          new THREE.BufferAttribute(
+            idxAttr.array instanceof Uint32Array ? new Uint32Array(arr) : new Uint16Array(arr),
+            1,
+          );
+        const visibleAttr = keptVisible.length < count ? makeIdxAttr(keptVisible) : idxAttr;
+        const filtered = keptFiltered.length < count ? makeIdxAttr(keptFiltered) : idxAttr;
+        cached = { original: visibleAttr, filtered };
         this.propFilteredIndexCache.set(geom, cached);
       }
 
@@ -4176,7 +4288,24 @@ export class WorldTableStageController {
     const sideYScale = isLivingV3World && !show6MaxWings ? SIDE_CHAIR_Y_SCALE : 1.0;
 
     if (leaf6Max) {
-      leaf6Max.visible = isLiving6Max && !hideAllChairs;
+      // Across ALL 6 living worlds, hide detached bolted untrimmed TableLeaf_6Max flaps and seamlessly widen the framed hero StaticTable itself in 6-Max!
+      leaf6Max.visible = false;
+    }
+    const staticTableNode =
+      this.tableModelRoot.getObjectByName('AquariumStaticTable') ??
+      this.tableModelRoot.getObjectByName('ConservatoryStaticTable') ??
+      this.tableModelRoot.getObjectByName('PullmanStaticTable') ??
+      this.tableModelRoot.getObjectByName('ParkBenchStaticTable') ??
+      this.tableModelRoot.getObjectByName('KitchenStaticTable') ??
+      this.tableModelRoot.getObjectByName('VelvetClubStaticTable');
+    if (staticTableNode) {
+      const expand6Max = isLiving6Max && !hideAllChairs;
+      const isRectTable =
+        this.activeWorldId === 'pullman_express' ||
+        this.activeWorldId === 'park_bench' ||
+        this.activeWorldId === 'kitchen_morning';
+      const targetScaleX = isRectTable ? 1.16 : 1.14;
+      staticTableNode.scale.set(expand6Max ? targetScaleX : 1.0, 1.0, 1.0);
     }
     if (wings6Max) {
       wings6Max.visible = show6MaxWings;

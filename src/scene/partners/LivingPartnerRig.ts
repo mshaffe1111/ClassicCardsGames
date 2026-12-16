@@ -386,8 +386,8 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
   },
   pip: {
     northGripUv: [0.495, 0.908],
-    // Compensated 4.7% U offset into Glimmer's talons
-    westGripUv: [0.722, 0.438],
+    // Pixel-locked dead into Glimmer's front holding talon (west_grip_cap centroid u=0.538..0.650 — ZERO detached floating cards!)
+    westGripUv: [0.616, 0.448],
     westFeetUv: [0.610, 0.966, 0.833, 0.930],
     westFullSeated: true,
     northSize: 0.65,
@@ -991,7 +991,7 @@ export class LivingPartnerRigManager {
   private readonly v3GroundingBatchGeom: THREE.BufferGeometry;
   private readonly v3GroundingBatchMat: THREE.MeshBasicMaterial;
   private readonly v3GroundingBatchMesh: THREE.Mesh;
-  private static readonly V3_GROUNDING_MAX_QUADS = 18;
+  private static readonly V3_GROUNDING_MAX_QUADS = 28;
   private readonly v3IsParkUniform = { value: 0.0 };
   private readonly v3WorldModeUniform = { value: 0.0 }; // 0=legacy, 1=park_bench, 2=kitchen_morning, 3=aquarium_slate, 4=conservatory_hearth, 5=pullman_express, 6=velvet_club
   private readonly v3TimeUniform = { value: 0.0 };
@@ -1093,7 +1093,7 @@ export class LivingPartnerRigManager {
       const sign = slot.seat6Max === 'west_far' ? -1 : 1;
       if (slot.v3FullSeatedSide) {
         // BUG-069 & BUG-071b KILLER: Full-body seated west_3q / west_expr_2x2 plates planted squarely on NW & NE wing chair cushions
-        // (z = -0.555 keeps trousers/knees strictly behind Velvet Club's curved navy bolster -> ZERO dark rail triangles!)
+        // (when folded handCount <= 0, paintV3BustSlot renders calm resting-hands actions_core (1,1) cleanly behind the table edge!).
         return {
           x: sign * 0.57,
           y: -(1.0 - slot.portraitBustScale) * 0.74,
@@ -1293,7 +1293,10 @@ export class LivingPartnerRigManager {
     const lapStart = Math.max(handV + 0.03, hipV - 0.135);
     const lapEnd = Math.min(0.82, hipV + 0.042);
     const lapOverSeat = THREE.MathUtils.smoothstep(vImg, lapStart, lapEnd);
-    const torsoBackZ = slot.mascotId === 'peacock' || slot.mascotId === 'aldous' ? -0.042 : -0.062;
+    const torsoBackZ =
+      slot.mascotId === 'peacock' || slot.mascotId === 'aldous' || slot.mascotId === 'pip'
+        ? -0.036
+        : -0.062;
     // Keep 6-Max NW/NE wing knees tucked cleanly beneath the curved oval bolster (0.115m vs 0.218m side-chair reach -> ZERO bolster clip!)
     const isFarWing6Max = slot.seat6Max === 'west_far' || slot.seat6Max === 'east_far';
     const kneeForwardZ = isFarWing6Max ? 0.115 : 0.218;
@@ -1491,11 +1494,15 @@ export class LivingPartnerRigManager {
             vec3 straightSrgb = clamp(diffuseColor.rgb / max(diffuseColor.a, 0.004), 0.0, 1.0);
             vec3 srgbLow = straightSrgb / 12.92;
             vec3 srgbHigh = pow((straightSrgb + vec3(0.055)) / 1.055, vec3(2.4));
-            diffuseColor.rgb = mix(srgbLow, srgbHigh, step(vec3(0.04045), straightSrgb));
+            vec3 rawLin = mix(srgbLow, srgbHigh, step(vec3(0.04045), straightSrgb));
+            // Filmic stop-motion chromatic & velvet-shadow richness anchor (prevents ACESFilmic desaturation washout on dark fur, emerald eyes & knitwear!)
+            vec3 richLin = pow(max(rawLin, vec3(0.0001)), vec3(1.07));
+            float rawLinLuma = dot(richLin, vec3(0.2126, 0.7152, 0.0722));
+            diffuseColor.rgb = clamp(mix(vec3(rawLinLuma), richLin, 1.13), vec3(0.0), vec3(1.0));
 
             // 1. Physical Under-Table Overhang Shadow: darkens laps, thighs & knees tucked beneath the Y=0 tabletop slab!
             float dropBelowTable = max(0.0, -vV3WorldPos.y);
-            float underYMask = 1.0 - smoothstep(-0.145, 0.025, vV3WorldPos.y);
+            float underYMask = 1.0 - smoothstep(-0.125, 0.035, vV3WorldPos.y);
             float isKitchenM = step(1.5, uV3WorldMode) * (1.0 - step(2.5, uV3WorldMode));
             float isAquariumM = step(2.5, uV3WorldMode) * (1.0 - step(3.5, uV3WorldMode));
             float isConservM = step(3.5, uV3WorldMode) * (1.0 - step(4.5, uV3WorldMode));
@@ -1506,7 +1513,7 @@ export class LivingPartnerRigManager {
               : (isKitchenM > 0.5
                   ? vec2(0.647, 0.255)
                   : (isAquariumM > 0.5
-                      ? vec2(-0.451, -0.294)
+                      ? vec2(-0.320, -0.220)
                       : (isConservM > 0.5
                           ? vec2(-0.520, -0.240)
                           : (isPullmanM > 0.5
@@ -1518,49 +1525,51 @@ export class LivingPartnerRigManager {
             vec2 tableProj = vV3WorldPos.xz - rayProjDir * dropBelowTable * rayWeight;
             float tblDist = 0.0;
             if (isAquariumM > 0.5) {
-              tblDist = length(tableProj) - 0.48;
+              tblDist = length(tableProj) - 0.54;
             } else if (isConservM > 0.5) {
-              tblDist = length(tableProj) - 0.47;
+              tblDist = length(tableProj) - 0.50;
             } else if (isVelvetM > 0.5) {
-              tblDist = length(tableProj / vec2(0.50, 0.41)) * 0.45 - 0.45;
+              tblDist = length(tableProj / vec2(0.52, 0.43)) * 0.47 - 0.47;
             } else {
-              vec2 qTbl = abs(tableProj) - vec2(0.52, 0.42);
+              vec2 qTbl = abs(tableProj) - vec2(0.54, 0.44);
               tblDist = length(max(qTbl, 0.0)) + min(max(qTbl.x, qTbl.y), 0.0);
             }
-            float inTableCanopy = 1.0 - smoothstep(-0.08, 0.24, tblDist);
-            float depthFade = mix(1.0, 0.72, smoothstep(0.18, 0.62, dropBelowTable));
+            float inTableCanopy = 1.0 - smoothstep(-0.08, 0.34, tblDist);
+            float depthFade = mix(1.0, 0.82, smoothstep(0.18, 0.62, dropBelowTable));
             float shadStr = uV3IsPark > 0.5
-              ? 0.56
+              ? 0.62
               : (isKitchenM > 0.5
-                  ? 0.48
+                  ? 0.54
                   : (isAquariumM > 0.5
-                      ? 0.50
+                      ? 0.66
                       : (isConservM > 0.5
-                          ? 0.48
-                          : (isPullmanM > 0.5 ? 0.50 : (isVelvetM > 0.5 ? 0.46 : 0.32)))));
+                          ? 0.60
+                          : (isPullmanM > 0.5 ? 0.62 : (isVelvetM > 0.5 ? 0.60 : 0.42)))));
             float underTableShadow = 1.0 - underYMask * inTableCanopy * depthFade * shadStr;
+            // Lower-body room depth falloff: jeans, shins & boots below tabletop naturally recede into ambient floor shadow (kills bright paper-doll legs!)
+            float lowerBodyDepth = mix(0.68, 1.0, smoothstep(-0.52, 0.04, vV3WorldPos.y));
             vec3 shadowTint = isKitchenM > 0.5
               ? mix(vec3(0.84, 0.78, 0.72), vec3(1.0), underTableShadow)
               : (isAquariumM > 0.5
-                  ? mix(vec3(0.66, 0.84, 0.92), vec3(1.0), underTableShadow)
+                  ? mix(vec3(0.54, 0.76, 0.88), vec3(1.0), underTableShadow)
                   : (isConservM > 0.5
-                      ? mix(vec3(0.84, 0.74, 0.68), vec3(1.0), underTableShadow)
+                      ? mix(vec3(0.82, 0.70, 0.62), vec3(1.0), underTableShadow)
                       : (isPullmanM > 0.5
-                          ? mix(vec3(0.74, 0.78, 0.88), vec3(1.0), underTableShadow)
+                          ? mix(vec3(0.66, 0.74, 0.88), vec3(1.0), underTableShadow)
                           : (isVelvetM > 0.5
-                              ? mix(vec3(0.74, 0.80, 0.76), vec3(1.0), underTableShadow)
+                              ? mix(vec3(0.68, 0.78, 0.74), vec3(1.0), underTableShadow)
                               : mix(vec3(0.76, 0.82, 0.94), vec3(1.0), underTableShadow)))));
-            diffuseColor.rgb *= underTableShadow * mix(vec3(1.0), shadowTint, 0.48);
+            diffuseColor.rgb *= underTableShadow * lowerBodyDepth * mix(vec3(1.0), shadowTint, 0.52);
 
-            // 2. Boot / Floor-Contact Grounding AO (lowest 18cm melts cleanly into rug/floorboard contact shadow!)
-            float bootAo = mix(0.46, 1.0, smoothstep(-0.74, -0.56, vV3WorldPos.y));
+            // 2. Boot / Floor-Contact Grounding AO (lowest 24cm melts seamlessly into dark floor contact shadow!)
+            float bootAo = mix(0.26, 1.0, smoothstep(-0.74, -0.48, vV3WorldPos.y));
             diffuseColor.rgb *= bootAo;
 
-            // 3. Held-Card Chest Contact Shadow (bust layer only, strictly behind upper cards so wrist transition stays 100% seamless!)
+            // 3. Held-Card Chest Contact Shadow (bust layer only: deep grounded drop shadow cast by held card fan onto sweater/denim!)
             if (uV3IsGripLayer < 0.5) {
-              vec2 dGrip = (vV3SlotUv.xy - (vV3GripMeta + vec2(0.0, -0.055))) / vec2(0.145, 0.095);
-              float cardChestShad = exp(-dot(dGrip, dGrip) * 1.65) * (1.0 - smoothstep(-0.04, 0.02, vV3SlotUv.y - vV3GripMeta.y));
-              diffuseColor.rgb *= 1.0 - cardChestShad * 0.28;
+              vec2 dGrip = (vV3SlotUv.xy - (vV3GripMeta + vec2(0.0, -0.048))) / vec2(0.155, 0.110);
+              float cardChestShad = exp(-dot(dGrip, dGrip) * 1.45) * (1.0 - smoothstep(-0.045, 0.025, vV3SlotUv.y - vV3GripMeta.y));
+              diffuseColor.rgb *= 1.0 - cardChestShad * 0.52;
               // 4. Table-Cam Overhead Pitch Feather (>58 deg): smoothly fades upper torsos first, then cleanly fades
               //    the entire bust plate to 0.0 by uV3OverheadFeather >= 0.85 so ZERO half-chopped side faces/ears poke into edges!
               if (uV3OverheadFeather > 0.005) {
@@ -1643,20 +1652,21 @@ export class LivingPartnerRigManager {
               float sunWrap = smoothstep(-0.22, 0.85, dot(v3N, sunKeyWrap));
               float softEdgeWrap = 0.0;
               #ifdef USE_MAP
-              if (uV3IsGripLayer < 0.5 && furCrownZone > 0.01) {
+              if (uV3IsGripLayer < 0.5 && vV3SlotUv.y < 0.74) {
                 vec2 slotBounds = vV3SlotUv.zw;
                 float uSunDir = dFdx(vMapUv.x) >= 0.0 ? 1.0 : -1.0;
-                vec2 sunTapA = vec2(clamp(vMapUv.x + uSunDir * 0.0009, slotBounds.x, slotBounds.y), min(0.996, vMapUv.y + 0.0018));
-                vec2 sunTapB = vec2(clamp(vMapUv.x + uSunDir * 0.0020, slotBounds.x, slotBounds.y), min(0.996, vMapUv.y + 0.0038));
-                float aEdge = 1.0 - clamp(texture2D(map, sunTapA).a * 0.54 + texture2D(map, sunTapB).a * 0.46, 0.0, 1.0);
-                softEdgeWrap = smoothstep(0.28, 0.92, aEdge) * solidAlphaMask * furCrownZone;
+                vec2 sunTapA = vec2(clamp(vMapUv.x + uSunDir * uV3TexelStep.x * 3.5, slotBounds.x, slotBounds.y), min(0.996, vMapUv.y + uV3TexelStep.y * 3.5));
+                vec2 sunTapB = vec2(clamp(vMapUv.x + uSunDir * uV3TexelStep.x * 7.5, slotBounds.x, slotBounds.y), min(0.996, vMapUv.y + uV3TexelStep.y * 7.5));
+                float aEdge = 1.0 - clamp(texture2D(map, sunTapA).a * 0.56 + texture2D(map, sunTapB).a * 0.44, 0.0, 1.0);
+                float upperSil = 1.0 - smoothstep(0.44, 0.74, vV3SlotUv.y);
+                softEdgeWrap = smoothstep(0.18, 0.88, aEdge) * solidAlphaMask * upperSil;
               }
               #endif
-              float rimMask = clamp(fresnel3d * 0.48 * (0.28 + 0.72 * upperBodyZone) + softEdgeWrap * 0.24, 0.0, 1.0)
+              float rimMask = clamp(fresnel3d * 0.52 * (0.28 + 0.72 * upperBodyZone) + softEdgeWrap * 0.62, 0.0, 1.0)
                             * (0.44 + 0.56 * sunWrap)
                             * aboveTable * solidAlphaMask;
-              vec3 furScatterTint = diffuseColor.rgb * vec3(1.08, 1.06, 0.98) + vec3(0.04, 0.038, 0.032) * smoothstep(0.05, 0.24, baseLuma);
-              vec3 warmRim = mix(vec3(0.96, 0.98, 1.02), uV3RimColor, 0.45) * furScatterTint * rimMask * (0.24 + northSeatMask * 0.10);
+              vec3 furScatterTint = diffuseColor.rgb * vec3(1.12, 1.08, 0.96) + vec3(0.075, 0.068, 0.048) * softEdgeWrap;
+              vec3 warmRim = mix(vec3(0.98, 0.98, 0.92), uV3RimColor, 0.55) * furScatterTint * rimMask * (0.36 + northSeatMask * 0.12);
               vec3 bounceAdd = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.20;
               float topSunKiss = smoothstep(0.08, 0.50, vV3WorldPos.y) * (sunWrap + westSunBonus * 0.30 + northSeatMask * 0.18);
               vec3 sunKissAdd = vec3(1.0, 0.96, 0.86) * diffuseColor.rgb * topSunKiss * 0.15;
@@ -1696,32 +1706,53 @@ export class LivingPartnerRigManager {
               vec3 morningKiss = vec3(1.00, 1.01, 1.00) * diffuseColor.rgb * crownKiss * 0.14;
               gl_FragColor.rgb += (morningRim + sageLinenBounce + morningKiss) * solidAlphaMask;
             } else if (isAquariumM > 0.5) {
-              // ABYSSAL AQUARIUM GALLERY: Warm 3000K gallery overhead/front key + luminous cyan-teal underwater backlight rim & caustic kiss!
-              vec3 galleryKeyWrap = normalize(vec3(0.55, 0.68, 0.48));
-              vec3 tankBackDir = normalize(vec3(0.0, 0.45, -0.89));
-              float keySide = smoothstep(-0.38, 0.78, dot(v3N, galleryKeyWrap));
-              vec3 galleryGrade = mix(vec3(0.84, 0.92, 0.98), vec3(1.12, 1.06, 0.96), keySide);
-              gl_FragColor.rgb *= mix(vec3(1.0), galleryGrade, 0.42 + 0.58 * aboveTable);
+              // ABYSSAL AQUARIUM GALLERY: TRUE CINEMA CHIAROSCURO (ZERO MILKY GREY FOG FLOORS!)
+              // Warm 3200K tabletop overhead key sculpting snouts/eyes/chests vs rich cool deepwater flanks + genuine multi-ring optical cyan tank light-wrap!
+              vec3 galleryKeyWrap = normalize(vec3(0.24, 0.66, 0.71));
+              vec3 tankBackDir = normalize(vec3(0.0, 0.42, -0.90));
+              float keySide = smoothstep(-0.52, 0.82, dot(v3N, galleryKeyWrap));
+              // Sculptural warm-key vs deep oceanic-shadow contrast (preserves deep velvet blacks on Cleo's tabby fur & Glimmer's midnight plumage!)
+              vec3 galleryGrade = mix(vec3(0.58, 0.74, 0.86), vec3(1.18, 1.07, 0.94), keySide);
+              gl_FragColor.rgb *= mix(vec3(0.84, 0.90, 0.94), galleryGrade, 0.55 + 0.45 * aboveTable);
 
-              // Subtle animated cyan-turquoise underwater rim & caustic edge shimmer kissing outer shoulders/ears!
-              float causticPulse = 0.68 + 0.32 * sin(vV3WorldPos.x * 7.5 + vV3WorldPos.y * 9.0 + uV3Time * 1.45);
-              float softEdgeWrap = 0.0;
+              // Pure albedo-proportional upper-face clarity lift (ZERO constant grey fog offset — pure black stays pure velvet black!)
+              float faceClarityMask = (1.0 - smoothstep(0.28, 0.56, vV3SlotUv.y)) * aboveTable;
+              float portraitFront = clamp(dot(v3N, v3V), 0.0, 1.0);
+              vec3 aquaWarmFace = vec3(1.08, 0.98, 0.86) * diffuseColor.rgb * portraitFront * faceClarityMask * 0.22;
+
+              // Multi-ring Hollywood VFX optical backlight light-wrap (bleeds luminous turquoise tank light 4..10px softly across ears, fur, whiskers & shoulders!)
+              float causticPulse = 0.78 + 0.22 * sin(vV3WorldPos.x * 7.5 + vV3WorldPos.y * 9.0 + uV3Time * 1.45);
+              float opticalWrap = 0.0;
               #ifdef USE_MAP
-              if (uV3IsGripLayer < 0.5 && furCrownZone > 0.01) {
-                vec2 slotBounds = vV3SlotUv.zw;
-                vec2 tapL = vec2(clamp(vMapUv.x - 0.0012, slotBounds.x, slotBounds.y), min(0.996, vMapUv.y + 0.0020));
-                vec2 tapR = vec2(clamp(vMapUv.x + 0.0012, slotBounds.x, slotBounds.y), min(0.996, vMapUv.y + 0.0020));
-                float aEdge = 1.0 - clamp(min(texture2D(map, tapL).a, texture2D(map, tapR).a), 0.0, 1.0);
-                softEdgeWrap = smoothstep(0.28, 0.92, aEdge) * solidAlphaMask * furCrownZone;
+              if (uV3IsGripLayer < 0.5 && vV3SlotUv.y < 0.78) {
+                vec2 sb = vV3SlotUv.zw;
+                vec2 r1 = uV3TexelStep * 3.4;
+                vec2 r2 = uV3TexelStep * 7.8;
+                float aInner = min(
+                  min(texture2D(map, vec2(clamp(vMapUv.x - r1.x, sb.x, sb.y), vMapUv.y)).a,
+                      texture2D(map, vec2(clamp(vMapUv.x + r1.x, sb.x, sb.y), vMapUv.y)).a),
+                  texture2D(map, vec2(vMapUv.x, min(0.996, vMapUv.y + r1.y))).a
+                );
+                float aOuter = min(
+                  min(texture2D(map, vec2(clamp(vMapUv.x - r2.x, sb.x, sb.y), min(0.996, vMapUv.y + r1.y))).a,
+                      texture2D(map, vec2(clamp(vMapUv.x + r2.x, sb.x, sb.y), min(0.996, vMapUv.y + r1.y))).a),
+                  texture2D(map, vec2(vMapUv.x, min(0.996, vMapUv.y + r2.y))).a
+                );
+                float wrapTight = 1.0 - clamp(aInner, 0.0, 1.0);
+                float wrapWide = 1.0 - clamp(aOuter, 0.0, 1.0);
+                float upperSilhouette = 1.0 - smoothstep(0.46, 0.78, vV3SlotUv.y);
+                opticalWrap = clamp(wrapTight * 0.78 + wrapWide * 0.42, 0.0, 1.0) * upperSilhouette;
               }
               #endif
-              float backRimMask = clamp(fresnel3d * 0.56 * (0.30 + 0.70 * upperBodyZone) + softEdgeWrap * 0.30, 0.0, 1.0)
-                                * (0.55 + 0.45 * smoothstep(-0.30, 0.70, dot(v3N, tankBackDir) + 0.55))
+              float backRimMask = clamp(fresnel3d * 0.62 * (0.28 + 0.72 * upperBodyZone) + opticalWrap * 0.85, 0.0, 1.0)
+                                * (0.55 + 0.45 * smoothstep(-0.35, 0.75, dot(v3N, tankBackDir) + 0.55))
                                 * aboveTable * solidAlphaMask;
-              vec3 aquaRimTint = mix(vec3(0.26, 0.84, 0.96), uV3RimColor, 0.30);
-              vec3 aquaRim = aquaRimTint * (diffuseColor.rgb * 0.90 + vec3(0.08, 0.14, 0.16) * smoothstep(0.04, 0.24, baseLuma)) * backRimMask * 0.30 * causticPulse;
-              vec3 slateBounce = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.18;
-              gl_FragColor.rgb += (aquaRim + slateBounce) * solidAlphaMask;
+              vec3 aquaRimTint = mix(vec3(0.20, 0.88, 1.00), uV3RimColor, 0.18);
+              // Translucent fur/ear backlit scatter strictly above tabletop & never on grip caps (kills neon outline on arms/paws/jeans!)
+              float headBacklitZone = smoothstep(0.08, 0.34, vV3WorldPos.y);
+              vec3 aquaRim = aquaRimTint * (diffuseColor.rgb * 1.12 + vec3(0.042, 0.115, 0.150) * opticalWrap * headBacklitZone) * backRimMask * 0.52 * causticPulse;
+              vec3 slateBounce = vec3(0.28, 0.74, 0.84) * diffuseColor.rgb * nearTableZone * 0.14;
+              gl_FragColor.rgb += (aquaWarmFace + aquaRim + slateBounce) * solidAlphaMask;
             } else if (isConservM > 0.5) {
               // SUNLIT GLASS CONSERVATORY: Dual-temperature flickering orange-amber hearth firelight (left) vs crisp golden afternoon garden sun (right)!
               vec3 gardenSunDir = normalize(vec3(0.84, 0.60, 0.32));
@@ -1802,29 +1833,28 @@ export class LivingPartnerRigManager {
                                  * (0.40 + 0.60 * lampSide) * (0.72 + 0.28 * rightLampProximity) * aboveTable * solidAlphaMask;
               vec3 brassWarmTint = vec3(1.0, 0.737, 0.392);
               vec3 furWarmScatter = diffuseColor.rgb * vec3(1.24, 1.07, 0.82) + vec3(0.072, 0.048, 0.018) * smoothstep(0.025, 0.20, baseLuma);
-              // Physically grounded venue-matched cabin warm wrap & tabletop cognac-leather bounce uplight
-              // (strictly albedo-driven with a minimal satin feather/fur sheen floor so dark-plumage Glimmer/Beau read cleanly without flat grey lift!)
-              vec3 darkFurAlbedo = max(diffuseColor.rgb, vec3(0.088, 0.072, 0.056));
+              // Pure-albedo cabin warm wrap & tabletop cognac-leather bounce uplight (ZERO constant 0.088 milky tan fog lifting dark blacks!)
+              vec3 darkFurAlbedo = diffuseColor.rgb;
               float sideSeatFillMask = smoothstep(0.32, 0.62, abs(vV3WorldPos.x)) * aboveTable * solidAlphaMask;
-              vec3 sideCabinFill = vec3(1.0, 0.80, 0.54) * darkFurAlbedo * (0.34 + 0.38 * max(0.0, v3N.y + 0.45)) * sideSeatFillMask * 0.52;
-              vec3 eastLampWarmLift = brassWarmTint * darkFurAlbedo * (0.28 + 0.72 * rightLampProximity) * aboveTable * solidAlphaMask * 0.30;
-              vec3 warmRim = brassWarmTint * furWarmScatter * rightLampRim * 0.66 + eastLampWarmLift + sideCabinFill;
+              vec3 sideCabinFill = vec3(1.0, 0.80, 0.54) * darkFurAlbedo * (0.28 + 0.36 * max(0.0, v3N.y + 0.45)) * sideSeatFillMask * 0.36;
+              vec3 eastLampWarmLift = brassWarmTint * darkFurAlbedo * (0.24 + 0.76 * rightLampProximity) * aboveTable * solidAlphaMask * 0.24;
+              vec3 warmRim = brassWarmTint * furWarmScatter * rightLampRim * 0.64 + eastLampWarmLift + sideCabinFill;
               float lampGraze = smoothstep(0.10, 0.82, dot(v3N, lampKeyDir)) * aboveTable * solidAlphaMask;
-              vec3 lampGrazingWrap = brassWarmTint * darkFurAlbedo * lampGraze * (0.38 + 0.14 * rightLampProximity);
+              vec3 lampGrazingWrap = brassWarmTint * darkFurAlbedo * lampGraze * (0.32 + 0.14 * rightLampProximity);
 
               // 2. Unmistakable cool 6500K twilight alpine rainy-window rim (#68B0FF) along North's left ear/shoulder + diagonal passing-station amber wash!
               float leftWindowRim = clamp(
                 fresnel3d * 0.72 * (0.34 + 0.66 * upperBodyZone) +
-                softEdgeWrapLeft * (0.44 + 0.36 * isNorthCenterSeat * leftEarShoulderMask),
+                softEdgeWrapLeft * (0.56 + 0.38 * isNorthCenterSeat * leftEarShoulderMask),
                 0.0,
                 1.0
               ) * (0.44 + 0.56 * windowSide) * (0.72 + 0.28 * leftWindowProximity) * aboveTable * solidAlphaMask;
               vec3 alpineBlue = vec3(0.408, 0.690, 1.0);
               vec3 windowRimTint = mix(alpineBlue, vec3(1.0, 0.76, 0.38), passSignalSweep * 0.78);
-              vec3 northEarRimBoost = alpineBlue * softEdgeWrapLeft * leftEarShoulderMask * isNorthCenterSeat * aboveTable * solidAlphaMask * 0.56;
-              vec3 windowRim = windowRimTint * (diffuseColor.rgb * 0.96 + vec3(0.135, 0.195, 0.285) * smoothstep(0.012, 0.18, baseLuma)) * leftWindowRim * (0.58 + passSignalSweep * 0.34) + northEarRimBoost;
-              vec3 signalCheekWash = vec3(1.0, 0.74, 0.34) * (diffuseColor.rgb * 1.08 + vec3(0.06, 0.04, 0.01)) * passSignalSweep * (0.32 + 0.24 * upperBodyZone) * aboveTable * solidAlphaMask;
-              vec3 windowShadowFill = alpineBlue * (diffuseColor.rgb * 0.62 + vec3(0.036, 0.056, 0.092)) * windowSide * (1.0 - lampSide * 0.58) * aboveTable * solidAlphaMask * 0.24 + signalCheekWash;
+              vec3 northEarRimBoost = alpineBlue * softEdgeWrapLeft * leftEarShoulderMask * isNorthCenterSeat * aboveTable * solidAlphaMask * 0.62;
+              vec3 windowRim = windowRimTint * (diffuseColor.rgb * 1.04 + vec3(0.09, 0.15, 0.24) * softEdgeWrapLeft) * leftWindowRim * (0.58 + passSignalSweep * 0.34) + northEarRimBoost;
+              vec3 signalCheekWash = vec3(1.0, 0.74, 0.34) * (diffuseColor.rgb * 1.08) * passSignalSweep * (0.30 + 0.24 * upperBodyZone) * aboveTable * solidAlphaMask;
+              vec3 windowShadowFill = alpineBlue * (diffuseColor.rgb * 0.48) * windowSide * (1.0 - lampSide * 0.60) * aboveTable * solidAlphaMask * 0.22 + signalCheekWash;
 
               // 3. Subtle warm wood-table bounce from below
               vec3 woodBounceTint = mix(uV3BounceColor, vec3(0.96, 0.66, 0.34), 0.45);
@@ -1862,10 +1892,11 @@ export class LivingPartnerRigManager {
                                   * (0.46 + 0.54 * harborBack) * aboveTable * solidAlphaMask;
               vec3 amberKeyTint = vec3(1.0, 0.74, 0.38);
               vec3 indigoSkyTint = vec3(0.42, 0.62, 1.0);
-              vec3 darkVelvetAlbedo = max(diffuseColor.rgb, vec3(0.072, 0.064, 0.056));
-              vec3 amberKeyRim = amberKeyTint * (darkVelvetAlbedo * 1.15 + vec3(0.06, 0.04, 0.014) * smoothstep(0.025, 0.20, baseLuma)) * amberRimMask * 0.48 * candleFlicker;
-              vec3 harborRim = indigoSkyTint * (darkVelvetAlbedo * 0.96 + vec3(0.09, 0.13, 0.22) * smoothstep(0.015, 0.18, baseLuma)) * indigoRimMask * 0.44;
-              vec3 emeraldBounce = uV3BounceColor * darkVelvetAlbedo * nearTableZone * 0.24;
+              // Pure-albedo midnight jazz lighting (ZERO constant 0.072 grey lift washing out rich speakeasy shadows!)
+              vec3 darkVelvetAlbedo = diffuseColor.rgb;
+              vec3 amberKeyRim = amberKeyTint * (darkVelvetAlbedo * 1.18 + vec3(0.07, 0.045, 0.014) * softEdgeWrapR) * amberRimMask * 0.50 * candleFlicker;
+              vec3 harborRim = indigoSkyTint * (darkVelvetAlbedo * 1.02 + vec3(0.08, 0.13, 0.24) * softEdgeWrapL) * indigoRimMask * 0.48;
+              vec3 emeraldBounce = uV3BounceColor * darkVelvetAlbedo * nearTableZone * 0.20;
               gl_FragColor.rgb += (amberKeyRim + harborRim + emeraldBounce) * solidAlphaMask;
             } else {
               // Legacy venues (preserved behavior + strict interior alpha clamp)
@@ -1877,6 +1908,17 @@ export class LivingPartnerRigManager {
               vec3 bounceAdd = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.10;
               gl_FragColor.rgb += (warmRim + bounceAdd) * solidAlphaMask;
             }
+            // Pure-albedo upper-portrait clarity kiss (ZERO constant grey fog floor! Preserves deep velvet blacks across ALL 6 venues!)
+            {
+              float beautyFacing = clamp(dot(v3N, v3V), 0.0, 1.0);
+              float upperPortrait = (1.0 - smoothstep(0.42, 0.74, vV3SlotUv.y)) * aboveTable;
+              vec3 beautyTint = isAquariumM > 0.5
+                ? vec3(0.98, 1.00, 1.02)
+                : (isPullmanM > 0.5 || isVelvetM > 0.5 || isConservM > 0.5
+                    ? vec3(1.06, 0.95, 0.82)
+                    : vec3(1.00, 0.99, 0.96));
+              gl_FragColor.rgb += beautyTint * diffuseColor.rgb * beautyFacing * upperPortrait * solidAlphaMask * 0.14;
+            }
             // BUG-065 Grounded Venue Tabletop Felt-Bounce Uplight (emerald baize in Velvet, cognac leather in Pullman, warm cedar in Park!)
             // Physically kisses undersides of forearms, wrists & chins so characters sit INSIDE the lit 3D table bounce volume!
             vec3 venueFeltBounceCol = isVelvetM > 0.5
@@ -1885,16 +1927,27 @@ export class LivingPartnerRigManager {
                   ? vec3(0.94, 0.58, 0.30)
                   : (uV3IsPark > 0.5
                       ? vec3(0.96, 0.76, 0.48)
-                      : (isAquariumM > 0.5 ? vec3(0.32, 0.74, 0.82) : uV3BounceColor)));
+                      : (isAquariumM > 0.5 ? vec3(0.28, 0.72, 0.82) : uV3BounceColor)));
             float feltBounceReach = smoothstep(-0.02, 0.04, vV3WorldPos.y) * (1.0 - smoothstep(0.08, 0.34, vV3WorldPos.y));
             float downFacingMask = clamp(0.65 - v3N.y * 0.55, 0.25, 1.0);
-            gl_FragColor.rgb += venueFeltBounceCol * diffuseColor.rgb * feltBounceReach * downFacingMask * solidAlphaMask * 0.22;
-            // Deepened forearm/wrist/hem table-rim contact-AO grounding (weights resting elbows & sweaters heavily onto the table rim!)
-            float tableContactAo = mix(0.46, 1.0, smoothstep(-0.016, 0.058, vV3WorldPos.y));
-            gl_FragColor.rgb *= mix(1.0, tableContactAo, 0.92);
-            // Soft outer 1-2px silhouette atmospheric wrap (kills hard "Photoshop scissors cutout" ring against 3D chairs & backdrops!)
-            float edgeSoftMask = smoothstep(0.06, 0.72, diffuseColor.a) * (1.0 - smoothstep(0.72, 0.96, diffuseColor.a));
-            gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * uV3AmbientTint * 0.88 + uV3RimColor * 0.04, edgeSoftMask * 0.42);
+            gl_FragColor.rgb += venueFeltBounceCol * diffuseColor.rgb * feltBounceReach * downFacingMask * solidAlphaMask * 0.16;
+            // Grounded forearm/wrist/hem table-rim contact-AO (weights resting elbows cleanly onto the table rim!)
+            float tableContactAo = mix(0.62, 1.0, smoothstep(-0.018, 0.062, vV3WorldPos.y));
+            gl_FragColor.rgb *= mix(1.0, tableContactAo, 0.88);
+            // Restrained pure-albedo shadow floor (keeps eye detail readable WITHOUT washing out velvet blacks into milky grey!)
+            float safeShadowFloor = (0.11 + 0.05 * aboveTable) * mix(0.55, 1.0, smoothstep(-0.06, 0.10, vV3WorldPos.y));
+            gl_FragColor.rgb = max(gl_FragColor.rgb, diffuseColor.rgb * safeShadowFloor * solidAlphaMask);
+            // Strictly head/ear backlit atmospheric edge wrap (NEVER on grip caps or lower bodies/jeans/boots — kills cyan/purple halo rings!)
+            if (uV3IsGripLayer < 0.5) {
+              float backlitCrownOnly = smoothstep(0.16, 0.44, vV3WorldPos.y);
+              float edgeSoftMask = smoothstep(0.10, 0.76, diffuseColor.a) * (1.0 - smoothstep(0.76, 0.96, diffuseColor.a)) * backlitCrownOnly;
+              vec3 backAirCol = isAquariumM > 0.5
+                ? vec3(0.16, 0.62, 0.76)
+                : (isPullmanM > 0.5
+                    ? vec3(0.22, 0.40, 0.70)
+                    : (isVelvetM > 0.5 ? vec3(0.18, 0.28, 0.50) : uV3RimColor * 0.40));
+              gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.78 + backAirCol * 0.14, edgeSoftMask * 0.46);
+            }
             // Real-time Sobel 3D Tactile Fur/Knit Velvet Specular Kiss + Wet Eye/Snout Catchlight Micro-Sheen!
             if (uV3IsGripLayer < 0.5 && solidAlphaMask > 0.25) {
               vec3 keyLightDirS = isKitchenM > 0.5
@@ -1902,19 +1955,19 @@ export class LivingPartnerRigManager {
                 : (isPullmanM > 0.5
                     ? normalize(vec3(0.68, 0.52, 0.44))
                     : (isAquariumM > 0.5
-                        ? normalize(vec3(0.55, 0.68, 0.48))
+                        ? normalize(vec3(0.36, 0.68, 0.64))
                         : normalize(vec3(0.64, 0.64, 0.42))));
               vec3 halfS = normalize(keyLightDirS + v3V);
-              float specMicro = pow(max(dot(v3N, halfS), 0.0), 16.0);
-              float velvetK = specMicro * (0.14 + 0.86 * furMicroDetail) * aboveTable * solidAlphaMask;
+              float specMicro = pow(max(dot(v3N, halfS), 0.0), 18.0);
+              float velvetK = specMicro * (0.12 + 0.88 * furMicroDetail) * aboveTable * solidAlphaMask;
               vec3 specCol = isPullmanM > 0.5 || isVelvetM > 0.5
                 ? vec3(1.12, 0.84, 0.48)
-                : (isAquariumM > 0.5 ? vec3(0.76, 0.96, 1.04) : vec3(1.04, 0.98, 0.88));
-              gl_FragColor.rgb += specCol * (diffuseColor.rgb * 0.65 + vec3(0.04)) * velvetK * 0.26;
-              // Crisp pinpoint wet specular highlight in upper face/eye/snout band (reads alive in close_up_rival!)
+                : (isAquariumM > 0.5 ? vec3(0.92, 0.98, 1.02) : vec3(1.04, 0.98, 0.88));
+              gl_FragColor.rgb += specCol * (diffuseColor.rgb * 0.62 + vec3(0.02)) * velvetK * 0.24;
+              // Crisp pinpoint wet specular highlight in upper face/eye/snout band (reads genuinely alive in close-ups!)
               float faceBand = smoothstep(0.08, 0.16, vV3SlotUv.y) * (1.0 - smoothstep(0.32, 0.44, vV3SlotUv.y));
-              float wetSpec = pow(max(dot(v3N, halfS), 0.0), 42.0) * furMicroDetail * faceBand * solidAlphaMask;
-              gl_FragColor.rgb += specCol * wetSpec * 0.34;
+              float wetSpec = pow(max(dot(v3N, halfS), 0.0), 46.0) * furMicroDetail * faceBand * solidAlphaMask;
+              gl_FragColor.rgb += specCol * wetSpec * 0.44;
             }
             // Live Gameplay Event Bounce Flash from Tabletop (Q♠ crimson sting, War golden clash, Wild-8 glow!)
             if (uV3EventFlash.w > 0.005) {
@@ -1972,8 +2025,9 @@ export class LivingPartnerRigManager {
       map: this.v3BustBatchTex,
       transparent: true,
       alphaTest: 0.06,
-      roughness: 0.76,
-      metalness: 0.02,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
       side: THREE.DoubleSide,
       forceSinglePass: true,
     });
@@ -2006,8 +2060,9 @@ export class LivingPartnerRigManager {
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
-      roughness: 0.76,
-      metalness: 0.02,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
       side: THREE.DoubleSide,
       forceSinglePass: true,
     });
@@ -2031,6 +2086,9 @@ export class LivingPartnerRigManager {
       map: this.v3GroundingBatchTex,
       transparent: true,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
       side: THREE.DoubleSide,
       forceSinglePass: true,
       opacity: 1.0,
@@ -2121,17 +2179,18 @@ export class LivingPartnerRigManager {
     drawEllip(90, 66, 30, 24, 0.56);   // Viewer-right resting forearm/elbow core
     drawEllip(64, 72, 46, 26, 0.36);   // Soft central held-card fan & chest shadow bridge
 
-    // Q(1,0) Canvas Top-Right (x=128..256, y=0..128 -> UV u=0.5..1, v=0.5..1): Chair Backrest Contact AO Shadow
-    drawEllip(192, 68, 44, 48, 0.62, 8, 6, 5);
-    drawEllip(192, 76, 34, 34, 0.44, 6, 4, 4);
+    // Q(1,0) Canvas Top-Right (x=128..256, y=0..128 -> UV u=0.5..1, v=0.5..1): Deep Chair Backrest Contact AO Shadow
+    drawEllip(192, 68, 48, 52, 0.80, 4, 5, 7);
+    drawEllip(192, 74, 36, 38, 0.62, 2, 3, 5);
 
     // Q(0,1) Canvas Bot-Left (x=0..128, y=128..256 -> UV u=0..0.5, v=0..0.5): Grounded Dark Under-Table Seated Lap & Slacks Volume
-    drawEllip(64, 170, 50, 38, 0.96, 12, 10, 9);   // Dense shadowed lower torso/waist overlapping shirt/sweater hem
-    drawEllip(64, 206, 48, 40, 0.94, 10, 8, 8);    // Solid seated thighs/slacks anchored straight into chair cushion
-    drawEllip(64, 224, 46, 28, 0.88, 8, 6, 6);     // Cushion contact base shadow
+    drawEllip(64, 170, 50, 38, 0.96, 8, 8, 9);    // Dense shadowed lower torso/waist overlapping shirt/sweater hem
+    drawEllip(64, 206, 48, 40, 0.95, 6, 7, 8);    // Solid seated thighs/slacks anchored straight into chair cushion
+    drawEllip(64, 224, 46, 28, 0.90, 4, 5, 6);    // Cushion contact base shadow
 
-    // Q(1,1) Canvas Bot-Right (x=128..256, y=128..256 -> UV u=0.5..1, v=0..0.5): Soft Radial Forearm & Hip Cushion Shadow
-    drawEllip(192, 192, 48, 44, 0.58, 10, 8, 7);
+    // Q(1,1) Canvas Bot-Right (x=128..256, y=128..256 -> UV u=0.5..1, v=0..0.5): Deep Boot & Hip Cushion Contact Shadow
+    drawEllip(192, 192, 50, 46, 0.84, 3, 5, 7);
+    drawEllip(192, 192, 32, 28, 0.68, 2, 3, 4);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -3890,11 +3949,12 @@ export class LivingPartnerRigManager {
         !hasDirectorAction &&
         !slot.v3FullSeatedSide &&
         this.pokerNorthCupActive &&
+        slot.mascotId !== 'vesper' &&
         Boolean(slot.v3ActionsUrl) &&
         !isNavigatorOffline()
       ) {
-        // North Poker cohesive center-cupped hand pose (actions_core poker_peek quadrant: both hands brought together
-        // at center chest cupping the 2 tightly overlapped Poker hole cards with ZERO wide-arm chest gap!)
+        // Keep Cleo ('vesper') on her sharp, sly emerald-eyed north_base/expr_core portrait during Poker idle (her actions_core BL peek pose looks droopy/sad with a white hem hole!);
+        // other rivals keep their centered poker_peek cupped stance.
         const cachedAct = this.v3ImageCache.get(slot.v3ActionsUrl);
         if (cachedAct) {
           targetUrl = slot.v3ActionsUrl;
@@ -4058,7 +4118,11 @@ export class LivingPartnerRigManager {
       }
       const patchLoaded = Boolean(slot.v3WestBlinkUrl && this.v3ImageCache.get(slot.v3WestBlinkUrl));
       const blinkImg = blinkClosed && slot.v3WestBlinkUrl ? this.v3ImageCache.get(slot.v3WestBlinkUrl) : undefined;
+      const isFoldedSideSeat = Boolean(slot.seat6Max) && slot.handCount <= 0;
 
+      // BUG-R7-01 FIX: Keep ALL 6-Max side/wing seats (west_near, west_far, east_far, east_near) on their full-body
+      // seated west_expr_2x2 / west_3q plates even when folded (NEVER swap full-body chairs onto waist-cropped North
+      // actions_core busts, which left a floating severed torso above the chair cushion!).
       // Live 2x2 side-seat acting when magenta-certified west_expr_2x2.webp is available:
       // TL (0,0) = Player Eye Contact | TR (1,0) = Look Down at Cards | BL (0,1) = Sly-Smirk Tell | BR (1,1) = Sweat-Shock Tell
       const westExprImg = slot.v3WestExprUrl ? this.v3ImageCache.get(slot.v3WestExprUrl) : undefined;
@@ -4067,20 +4131,22 @@ export class LivingPartnerRigManager {
         const hasDirectorExpr = elapsedSec < slot.directorExprUntilSec && slot.directorExprKey !== null;
         const dk = hasDirectorExpr ? slot.directorExprKey : null;
         const hoverTellActive = elapsedSec < slot.oldMaidHoverTellUntilSec;
+        const isFoldedNearSide = isFoldedSideSeat;
 
         let wCol = 0;
         let wRow = 0;
         const isShockState =
-          (hoverTellActive && slot.oldMaidHoverIsQueen && !isBluffer && slot.oldMaidHoverIntensity > 0.22) ||
-          dk === 'shock_jolt' ||
-          dk === 'busted_groan' ||
-          (dk === 'tell_signature' && !isBluffer) ||
-          posture === 'surprised_jolt' ||
-          posture === 'caught_groan' ||
-          posture === 'head_shake_deny' ||
-          posture === 'protective_clutch' ||
-          posture === 'nervous_watch' ||
-          slot.activeTellKind === 'nervous_jitter';
+          !isFoldedNearSide &&
+          ((hoverTellActive && slot.oldMaidHoverIsQueen && !isBluffer && slot.oldMaidHoverIntensity > 0.22) ||
+            dk === 'shock_jolt' ||
+            dk === 'busted_groan' ||
+            (dk === 'tell_signature' && !isBluffer) ||
+            posture === 'surprised_jolt' ||
+            posture === 'caught_groan' ||
+            posture === 'head_shake_deny' ||
+            posture === 'protective_clutch' ||
+            posture === 'nervous_watch' ||
+            slot.activeTellKind === 'nervous_jitter');
         const isSmirkState =
           (hoverTellActive && slot.oldMaidHoverIsQueen && isBluffer) ||
           dk === 'smug_win' ||
@@ -4121,7 +4187,7 @@ export class LivingPartnerRigManager {
           wRow = 0;
         }
 
-        const key = `W:${wCol},${wRow}${blinkClosed ? (patchLoaded ? ':bp' : ':b') : ''}`;
+        const key = `W:${wCol},${wRow}${blinkClosed ? (patchLoaded ? ':bp' : ':b') : ''}${isFoldedNearSide ? ':F' : ''}`;
         if (key !== slot.v3ActiveQuadKey) {
           slot.v3ActiveQuadKey = key;
           this.paintV3BustSlot(
@@ -4132,6 +4198,7 @@ export class LivingPartnerRigManager {
             wRow,
             blinkClosed ? slot.mascotId : undefined,
             blinkImg,
+            isFoldedNearSide ? { foldedDim: true } : undefined,
           );
         }
         return;
@@ -4143,7 +4210,7 @@ export class LivingPartnerRigManager {
         });
       }
 
-      const key = blinkClosed ? (patchLoaded ? 'side_blink_patch' : 'side_blink') : '0,0';
+      const key = `${blinkClosed ? (patchLoaded ? 'side_blink_patch' : 'side_blink') : '0,0'}${isFoldedSideSeat ? ':F' : ''}`;
       if (key !== slot.v3ActiveQuadKey) {
         const cachedImg = this.v3ImageCache.get(slot.v3BaseUrl);
         if (cachedImg) {
@@ -4156,6 +4223,7 @@ export class LivingPartnerRigManager {
             0,
             blinkClosed ? slot.mascotId : undefined,
             blinkImg,
+            isFoldedSideSeat ? { foldedDim: true } : undefined,
           );
         }
       }
@@ -4773,6 +4841,9 @@ export class LivingPartnerRigManager {
         v3ReactUrl = `${mascot.v3CharDir}/expr_react_2x2.webp`;
         v3ActionsUrl = `${mascot.v3CharDir}/actions_core_2x2.webp`;
         v3DramaActionsUrl = `${mascot.v3CharDir}/actions_drama_2x2.webp`;
+      } else if (v3FullSeatedSide) {
+        // Also wire actions_core_2x2.webp on side seats so folded 6-Max rear wings (NW/NE) switch cleanly to calm resting hands!
+        v3ActionsUrl = `${mascot.v3CharDir}/actions_core_2x2.webp`;
       }
     } else {
       const diffusePath = mascot.seatedBodyPath ?? mascot.bustPath;
@@ -6180,6 +6251,7 @@ export class LivingPartnerRigManager {
     row: number,
     sideBlinkMascotId?: MascotId,
     sideBlinkPatchImg?: HTMLImageElement,
+    opts?: { upperBustFit?: boolean; foldedDim?: boolean },
   ): void {
     if (slotIdx < 0 || slotIdx >= this.v3BatchSlots) return;
     const ctx = this.v3BustBatchCanvas.getContext('2d');
@@ -6194,12 +6266,25 @@ export class LivingPartnerRigManager {
     const destY = pad;
     const destW = slotW - pad * 2;
     const destH = slotH - pad * 2;
+    const drawY = opts?.upperBustFit ? destY + destH * 0.03 : destY;
+    const drawH = opts?.upperBustFit ? destH * 0.58 : destH;
     if (isExprAtlas) {
       const hw = img.naturalWidth * 0.5;
       const hh = img.naturalHeight * 0.5;
-      ctx.drawImage(img, col * hw, row * hh, hw, hh, destX, destY, destW, destH);
+      ctx.drawImage(img, col * hw, row * hh, hw, hh, destX, drawY, destW, drawH);
     } else {
-      ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, destX, destY, destW, destH);
+      ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, destX, drawY, destW, drawH);
+    }
+    if (opts?.foldedDim) {
+      // Subtle ambient shadow recession on folded 6-Max rivals so active in-hand players pop in the spotlight!
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(slotIdx * slotW, 0, slotW, slotH);
+      ctx.clip();
+      ctx.globalCompositeOperation = 'source-atop';
+      ctx.fillStyle = 'rgba(6, 10, 15, 0.26)';
+      ctx.fillRect(slotIdx * slotW, 0, slotW, slotH);
+      ctx.restore();
     }
     if (sideBlinkMascotId) {
       const patchSpec = V3_WEST_BLINK_PATCHES[sideBlinkMascotId];
@@ -6570,15 +6655,15 @@ export class LivingPartnerRigManager {
           writeHorizQuad(tableShadX, tableShadY, tableShadZ, northHalfW, northHalfD, rest.yaw, 0.02, 0.52, 0.48, 0.98);
         }
 
-        // 2. Chair Backrest Contact AO Shadow directly behind shoulders/back (Q10), rotated along rest.yaw for 6-Max NW/NE!
-        const backOffsetX = -Math.sin(rest.yaw) * 0.034;
-        const backOffsetZ = -Math.cos(rest.yaw) * 0.034;
+        // 2. Chair Backrest Contact AO Shadow directly behind shoulders/back (Q10), pulled snug right against chair face!
+        const backOffsetX = -Math.sin(rest.yaw) * 0.022;
+        const backOffsetZ = -Math.cos(rest.yaw) * 0.022;
         writeVertQuad(
           rest.x + backOffsetX,
-          rest.y - 0.03,
+          rest.y - 0.02,
           rest.z + backOffsetZ,
-          isWing6Max ? 0.22 : 0.25,
-          isWing6Max ? 0.22 : 0.24,
+          isWing6Max ? 0.24 : 0.27,
+          isWing6Max ? 0.24 : 0.26,
           rest.yaw,
           0.52,
           0.52,
@@ -6608,51 +6693,76 @@ export class LivingPartnerRigManager {
         slot.bustPivot.updateMatrixWorld(true);
         const mw = slot.bustPivot.matrixWorld;
 
-        // 1. Side Chair Backrest Contact AO Shadow right in front of -0.115m wooden chair slats (Q10: u 0.52..0.98, v 0.52..0.98)
-        const aoBackLz = -0.098 / scale;
+        // 1. Side Chair Backrest Contact AO Shadow right against backrest cushion behind seated torso (Q10)
+        const aoBackLz = -0.078 / scale;
         const aoCenterY = (0.04 - sideY) / scale;
-        const aoHalfW = 0.215 / scale;
-        const aoHalfH = 0.245 / scale;
+        const aoHalfW = 0.245 / scale;
+        const aoHalfH = 0.275 / scale;
         p0.set(-aoHalfW, aoCenterY - aoHalfH, aoBackLz).applyMatrix4(mw);
         p1.set(aoHalfW, aoCenterY - aoHalfH, aoBackLz).applyMatrix4(mw);
         p2.set(aoHalfW, aoCenterY + aoHalfH, aoBackLz).applyMatrix4(mw);
         p3.set(-aoHalfW, aoCenterY + aoHalfH, aoBackLz).applyMatrix4(mw);
         writeWorldQuad(p0, p1, p2, p3, 0.52, 0.52, 0.98, 0.98);
 
-        // 2. Side Chair Seat-Pan Hip Contact Shadow flat on cushion under seated hips (Q11: u 0.52..0.98, v 0.02..0.48)
-        const hipPanY = (SIDE_CHAIR_SEAT_PAN_Y + 0.006 - sideY) / scale;
-        const panHalfW = 0.195 / scale;
-        const panZ0 = -0.075 / scale;
-        const panZ1 = 0.175 / scale;
+        // 2. Side Chair Seat-Pan Hip Contact Shadow strictly ABOVE cushion top under seated thighs/hips (Q11)
+        const hipPanY = (SIDE_CHAIR_SEAT_PAN_Y + 0.022 - sideY) / scale;
+        const panHalfW = 0.235 / scale;
+        const panZ0 = -0.095 / scale;
+        const panZ1 = 0.205 / scale;
         p0.set(-panHalfW, hipPanY, panZ1).applyMatrix4(mw);
         p1.set(panHalfW, hipPanY, panZ1).applyMatrix4(mw);
         p2.set(panHalfW, hipPanY, panZ0).applyMatrix4(mw);
         p3.set(-panHalfW, hipPanY, panZ0).applyMatrix4(mw);
         writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
 
-        // 3. Side Chair Floor & Boots Contact Shadow directly on room floor under seated legs/boots (Q11: u 0.52..0.98, v 0.02..0.48)
-        // Replaces floating tabletop edge smudge (which clipped curved oval bolsters like Velvet Club when West/East hold cards over their laps!)
-        const floorShadowY = (FLOOR_Y + 0.004 - sideY) / scale;
-        const footHalfW = 0.235 / scale;
-        const footZ0 = -0.10 / scale;
-        const footZ1 = 0.24 / scale;
-        p0.set(-footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
-        p1.set(footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
-        p2.set(footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
-        p3.set(-footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
-        writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
+        // 3. Exact Per-Boot Floor Contact Shadows planted directly beneath BOTH measured boots on FLOOR_Y (kills floating sticker boots in 6-Max & 4P!)
+        const rig = V3_GRIP_RIGS[slot.mascotId];
+        if (rig) {
+          const [u1, v1, u2, v2] = rig.westFeetUv;
+          const bootSpecs: Array<[number, number]> = [
+            [u1, v1],
+            [u2, v2],
+          ];
+          for (const [bu, bv] of bootSpecs) {
+            const bnx = (slot.v3MirrorX ? -(bu - 0.5) : bu - 0.5) * 2.0;
+            const bp = LivingPartnerRigManager.sampleV3SurfacePoint(slot, bnx, bv, 0.0);
+            p0.set(bp.lx, bp.ly, bp.lz).applyMatrix4(mw);
+            writeHorizQuad(
+              p0.x,
+              FLOOR_Y + 0.006,
+              p0.z,
+              0.135,
+              0.115,
+              rest.yaw,
+              0.52,
+              0.02,
+              0.98,
+              0.48,
+            );
+          }
+        } else {
+          const floorShadowY = (FLOOR_Y + 0.006 - sideY) / scale;
+          const footHalfW = 0.245 / scale;
+          const footZ0 = -0.10 / scale;
+          const footZ1 = 0.26 / scale;
+          p0.set(-footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
+          p1.set(footHalfW, floorShadowY, footZ1).applyMatrix4(mw);
+          p2.set(footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
+          p3.set(-footHalfW, floorShadowY, footZ0).applyMatrix4(mw);
+          writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
+        }
       }
     }
 
-    // Lobby Collector Tuck Box soft contact shadow batched inside V3GroundingContactBatch (+0 extra draw calls -> <= 16 Lobby draws!)
+    // DiegeticLobbyStage owns the live right-side Collector Tuck Box contact shadow; zero orphaned legacy left-table shadow smudge!
     if (this.isLobbyMode) {
-      writeHorizQuad(-0.275, 0.0014, 0.145, 0.085, 0.115, 0.18, 0.52, 0.02, 0.98, 0.48);
+      // Intentionally no legacy (-0.275, +0.145) left-table smudge quad.
     }
 
-    // Blackjack 3D Dealing Shoe & Acrylic Discard Tray soft tabletop contact shadows batched inside V3GroundingContactBatch (+0 extra draws!)
+    // Blackjack 3D Dealing Shoe solid contact shadow (+0.214) + whisper-soft transparent acrylic rim shadow (-0.214 — ZERO black dot inside clear empty discard tray!)
     if (this.blackjackShoeShadowsActive) {
-      writeHorizQuad(0.26, 0.0014, -0.192, 0.072, 0.128, -0.24, 0.52, 0.02, 0.98, 0.48);
-      writeHorizQuad(-0.26, 0.0014, -0.196, 0.068, 0.086, 0.24, 0.52, 0.02, 0.98, 0.48);
+      writeHorizQuad(0.214, 0.0014, -0.148, 0.072, 0.128, -0.24, 0.52, 0.02, 0.98, 0.48);
+      writeHorizQuad(-0.214, 0.0014, -0.152, 0.068, 0.086, 0.24, 0.52, 0.02, 0.62, 0.12);
     }
 
     // Park unused quads safely below floor

@@ -628,7 +628,7 @@ function dealOldMaidHand(
     seedState: 1,
     headline: initialDealtPairsPending
       ? 'Lay Down Your Opening Pairs'
-      : 'Pluck a Blind Card from Neighbor’s Paws',
+      : 'Pluck a Blind Card from Neighbor’s Fan',
     detail: initialDealtPairsPending
       ? 'Tap Lay Pairs to clear your dealt pairs first!'
       : config.mode === 'classic'
@@ -823,13 +823,22 @@ export function computeOldMaidHint(state: OldMaidState): { slotIndex: number; re
     const avoid = state.donorTell.slotIndex;
     const recommended = (avoid + 1) % donor.hand.length;
     const mascot = donor.mascotId ? getMascotDef(donor.mascotId) : undefined;
-    const bluffNote =
-      state.config.difficulty === 'master' && mascot?.canBluffAtMaster
-        ? ` (Note: ${donor.name} can occasionally bluff at Master stakes!)`
-        : '';
+    const profile = donor.mascotId ? getPersonalityProfile(donor.mascotId) : undefined;
+    const canBluffHere =
+      (state.config.difficulty === 'master' && Boolean(mascot?.canBluffAtMaster)) ||
+      (state.config.difficulty === 'club' && Boolean(mascot?.canBluffAtMaster || (profile?.bluffSavvy ?? 0) >= 0.5));
+    const bluffNote = canBluffHere
+      ? ` (Watch out: ${donor.name} can fake a tell at ${state.config.difficulty === 'master' ? 'Master' : 'Club'} stakes!)`
+      : '';
     return {
       slotIndex: recommended,
       reason: `${state.donorTell.caption} Pluck card #${recommended + 1} to dodge the suspected Old Maid!${bluffNote}`,
+    };
+  }
+  if (donor.hand.length === 2) {
+    return {
+      slotIndex: 0,
+      reason: `Final 50/50 standoff against ${donor.name} — no tell spotted; trust your gut and pluck a card!`,
     };
   }
   const mid = Math.floor(donor.hand.length / 2);
@@ -1088,10 +1097,10 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
       } else {
         const isMarkedMaid = isCardUnpairableOldMaid(picked, mode);
         const secretLabel = `${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}${isMarkedMaid ? ' (THE OLD MAID!)' : ''}`;
-        const donorPaws = isSecondPersonSubject(donor.name)
+        const donorFan = isSecondPersonSubject(donor.name)
           ? 'your hand'
-          : `${formatPossessive(donor.name)} paws`;
-        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorPaws} (no pair).`;
+          : `${formatPossessive(donor.name)} fan`;
+        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorFan} (no pair).`;
         next.history.push({
           seq: next.history.length + 1,
           actorId: actor.id,
@@ -1138,10 +1147,10 @@ export function applyOldMaidAction(state: OldMaidState, action: OldMaidAction): 
         const secretLabel = actor.isHuman
           ? `${getRankShortLabel(picked.rank)}${getSuitSymbol(picked.suit)}${isMarkedMaid ? ' (THE OLD MAID!)' : ''}`
           : 'a mystery card';
-        const donorPaws = isSecondPersonSubject(donor.name)
+        const donorFan = isSecondPersonSubject(donor.name)
           ? 'your hand'
-          : `${formatPossessive(donor.name)} paws`;
-        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorPaws} (no pair).`;
+          : `${formatPossessive(donor.name)} fan`;
+        const msg = `${conjugateSubject(actor.name, 'pluck', 'plucks')} ${secretLabel} from ${donorFan} (no pair).`;
         next.history.push({
           seq: next.history.length + 1,
           actorId: actor.id,

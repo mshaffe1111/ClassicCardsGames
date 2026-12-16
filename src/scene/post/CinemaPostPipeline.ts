@@ -25,75 +25,75 @@ export interface CinemaVenueGradeProfile {
 export const CINEMA_VENUE_GRADES: Readonly<Record<CanonicalWorldId, CinemaVenueGradeProfile>> = {
   pullman_express: {
     // Kodak Vision3 500T Nocturnal: rich cobalt-teal railway shadows, glowing 3000K brass lamp halation!
-    shadowTint: [0.90, 0.96, 1.08],
-    highlightTint: [1.05, 1.00, 0.92],
+    shadowTint: [0.92, 0.97, 1.06],
+    highlightTint: [1.04, 1.00, 0.93],
     halationTint: [1.18, 0.78, 0.42],
-    bloomStrength: 0.46,
-    bloomThreshold: 0.94,
-    contrast: 1.08,
+    bloomStrength: 0.42,
+    bloomThreshold: 0.95,
+    contrast: 1.05,
     saturation: 1.05,
-    vignetteBase: 0.30,
-    grainStrength: 0.011,
+    vignetteBase: 0.14,
+    grainStrength: 0.009,
   },
   velvet_club: {
     // 1920s Midnight Speakeasy: deep indigo-emerald shadows, champagne-amber candlelight bloom!
-    shadowTint: [0.91, 0.97, 1.05],
-    highlightTint: [1.04, 1.00, 0.93],
+    shadowTint: [0.93, 0.98, 1.04],
+    highlightTint: [1.03, 1.00, 0.94],
     halationTint: [1.16, 0.80, 0.44],
-    bloomStrength: 0.42,
+    bloomStrength: 0.38,
     bloomThreshold: 0.96,
-    contrast: 1.07,
+    contrast: 1.04,
     saturation: 1.05,
-    vignetteBase: 0.28,
-    grainStrength: 0.010,
+    vignetteBase: 0.13,
+    grainStrength: 0.008,
   },
   conservatory_hearth: {
     // Merchant-Ivory Golden Hearth: warm umber shadows, crackling copper-gold firelight & sunlit garden air!
-    shadowTint: [1.02, 0.95, 0.92],
-    highlightTint: [1.04, 1.01, 0.95],
-    halationTint: [1.20, 0.76, 0.38],
-    bloomStrength: 0.40,
+    shadowTint: [1.01, 0.97, 0.94],
+    highlightTint: [1.03, 1.01, 0.96],
+    halationTint: [1.18, 0.78, 0.40],
+    bloomStrength: 0.36,
     bloomThreshold: 0.96,
-    contrast: 1.06,
+    contrast: 1.04,
     saturation: 1.04,
-    vignetteBase: 0.23,
-    grainStrength: 0.009,
+    vignetteBase: 0.11,
+    grainStrength: 0.008,
   },
   aquarium_slate: {
-    // Abyssal Oceanic Cinema: deep Atlantic slate shadows, luminous cyan pelagic glow + warm porthole lamp!
-    shadowTint: [0.89, 0.98, 1.07],
-    highlightTint: [0.98, 1.02, 1.04],
-    halationTint: [0.76, 1.04, 1.16],
-    bloomStrength: 0.42,
-    bloomThreshold: 0.95,
-    contrast: 1.07,
-    saturation: 1.06,
-    vignetteBase: 0.25,
-    grainStrength: 0.009,
+    // Abyssal Oceanic Cinema: luminous Atlantic slate shadows, clean pelagic cyan glow + warm gallery portrait fill!
+    shadowTint: [0.93, 0.99, 1.05],
+    highlightTint: [1.00, 1.02, 1.03],
+    halationTint: [0.80, 1.04, 1.14],
+    bloomStrength: 0.36,
+    bloomThreshold: 0.96,
+    contrast: 1.04,
+    saturation: 1.05,
+    vignetteBase: 0.11,
+    grainStrength: 0.008,
   },
   kitchen_morning: {
     // Kodak Portra 400 Sunlit Morning: clean airy neutral whites, subtle sky-cool shadows (zero muddy orange!)
-    shadowTint: [0.96, 0.99, 1.03],
+    shadowTint: [0.97, 0.99, 1.02],
     highlightTint: [1.01, 1.01, 0.99],
     halationTint: [1.08, 0.98, 0.84],
     bloomStrength: 0.24,
     bloomThreshold: 1.04,
-    contrast: 1.04,
+    contrast: 1.03,
     saturation: 1.02,
-    vignetteBase: 0.14,
-    grainStrength: 0.007,
+    vignetteBase: 0.08,
+    grainStrength: 0.006,
   },
   park_bench: {
     // Kodak Gold 200 Golden Hour: crisp sky shadows, lush willow greens, warm late-afternoon pond glint bloom!
-    shadowTint: [0.94, 0.98, 1.05],
+    shadowTint: [0.95, 0.99, 1.04],
     highlightTint: [1.03, 1.01, 0.96],
     halationTint: [1.14, 0.94, 0.66],
-    bloomStrength: 0.28,
+    bloomStrength: 0.26,
     bloomThreshold: 1.02,
-    contrast: 1.05,
+    contrast: 1.04,
     saturation: 1.04,
-    vignetteBase: 0.16,
-    grainStrength: 0.007,
+    vignetteBase: 0.09,
+    grainStrength: 0.006,
   },
 };
 
@@ -289,26 +289,33 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float shadowW = 1.0 - smoothstep(0.04, 0.42, luma);
     float highW = smoothstep(0.45, 0.90, luma);
-    vec3 gradeTint = mix(vec3(1.0), uShadowTint, shadowW * 0.62);
-    gradeTint *= mix(vec3(1.0), uHighlightTint, highW * 0.42);
+    vec3 gradeTint = mix(vec3(1.0), uShadowTint, shadowW * 0.50);
+    gradeTint *= mix(vec3(1.0), uHighlightTint, highW * 0.40);
     col *= gradeTint;
 
-    // Gentle filmic S-curve micro-contrast & calibrated saturation
-    col = clamp((col - 0.5) * uContrast + 0.5, 0.0, 1.0);
-    float lumaPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = clamp(mix(vec3(lumaPost), col, uSaturation), 0.0, 1.0);
+    // Calibrated linear saturation (protects shadow detail from ever clipping to #000000!)
+    float lumaLin = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = clamp(mix(vec3(lumaLin), col, uSaturation), 0.0, 1.0);
 
-    // Optical cinema lens vignette (tightens smoothly with tableHeat, close-ups & Q-spades crimson sting!)
-    float vigMask = smoothstep(0.30, 0.84, rDist);
-    vec3 vigColor = mix(vec3(0.02, 0.025, 0.035), vec3(0.28, 0.02, 0.04), uCrimsonEdge);
-    col = mix(col, col * vigColor, vigMask * clamp(uVignette, 0.0, 0.58));
+    // Gentle optical cinema lens vignette (never crushes outer seats or close-up rival portraits into black void!)
+    float vigMask = smoothstep(0.36, 0.88, rDist);
+    vec3 vigColor = mix(vec3(0.24, 0.26, 0.30), vec3(0.38, 0.05, 0.07), uCrimsonEdge);
+    col = mix(col, col * vigColor, vigMask * clamp(uVignette, 0.0, 0.34));
 
-    // Luminance-masked fine 35mm film grain (adds photographic cohesion in dark shadows/mids, nearly 0 on bright card faces!)
-    float grainMask = (1.0 - smoothstep(0.45, 0.88, lumaPost)) * 0.78 + 0.22;
+    // Exact linear -> sRGB encoding BEFORE perceptual micro-contrast so dark fur/eyes (< 54/255 sRGB) NEVER crush to #000000!
+    vec3 srgb = linearToSrgbExact(max(vec3(0.0), col));
+    float lumaSrgb = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
+    // Toe-protected perceptual S-curve contrast (zero shadow clipping below sRGB 0.24!)
+    float contrastToe = smoothstep(0.08, 0.34, lumaSrgb);
+    float effContrast = 1.0 + (uContrast - 1.0) * contrastToe;
+    srgb = clamp((srgb - 0.5) * effContrast + 0.5, 0.0, 1.0);
+
+    // Luminance-masked fine 35mm film grain (adds photographic cohesion in mids/shadows, nearly 0 on bright card faces!)
+    float grainMask = (1.0 - smoothstep(0.55, 0.90, lumaSrgb)) * 0.72 + 0.18;
     float g1 = filmHash(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5;
-    col = clamp(col + vec3(g1 * uGrainStrength * grainMask), 0.0, 1.0);
+    srgb = clamp(srgb + vec3(g1 * uGrainStrength * grainMask), 0.0, 1.0);
 
-    gl_FragColor = vec4(linearToSrgbExact(col), 1.0);
+    gl_FragColor = vec4(srgb, 1.0);
   }
 `;
 
@@ -513,13 +520,13 @@ export class CinemaPostPipeline {
     const g = CINEMA_VENUE_GRADES[this.activeWorld];
     this.uTime.value = params.elapsedSec;
     this.uExposure.value = params.exposure;
-    const heatVig = THREE.MathUtils.clamp(params.tableHeat01, 0, 1) * 0.14;
-    const shotVig = params.isMacroFelt ? 0.11 : params.isTightShot ? 0.08 : 0.0;
-    const moodVig = THREE.MathUtils.clamp(params.tensionVignette01, 0, 1) * 0.18;
+    const heatVig = THREE.MathUtils.clamp(params.tableHeat01, 0, 1) * 0.07;
+    const shotVig = params.isMacroFelt ? 0.06 : params.isTightShot ? 0.025 : 0.0;
+    const moodVig = THREE.MathUtils.clamp(params.tensionVignette01, 0, 1) * 0.09;
     this.uVignette.value = THREE.MathUtils.clamp(
-      g.vignetteBase + heatVig + shotVig + moodVig + params.crimsonEnv01 * 0.12,
-      0.08,
-      0.56,
+      g.vignetteBase + heatVig + shotVig + moodVig + params.crimsonEnv01 * 0.10,
+      0.04,
+      0.30,
     );
     this.uCrimsonEdge.value = THREE.MathUtils.clamp(params.crimsonEnv01, 0, 1);
     this.uChromaEdge.value = params.isMacroFelt ? 0.0028 : params.isTightShot ? 0.0018 : 0.0;

@@ -143,6 +143,10 @@ export function getPlayableCards(state: CrazyEightsState, hand: Card[]): Card[] 
   return hand.filter((c) => isCrazyEightsCardPlayable(state, c));
 }
 
+function formatSuitTitle(suit: Suit): string {
+  return suit.charAt(0).toUpperCase() + suit.slice(1);
+}
+
 function advanceIndex(idx: number, step: number, count: number): number {
   return (((idx + step) % count) + count) % count;
 }
@@ -271,7 +275,7 @@ function dealHandIntoState(
         actorName: players[starterIdx].name,
         kind: 'deal',
         card: upcard,
-        message: `Hand ${handNumber}: Starter card ${getRankShortLabel(upcard.rank)}${getSuitSymbol(upcard.suit)} (${upcard.suit}).`,
+        message: `Hand ${handNumber}: Starter card ${getRankShortLabel(upcard.rank)}${getSuitSymbol(upcard.suit)} (${formatSuitTitle(upcard.suit)}).`,
       },
     ],
     undosUsed: 0,
@@ -632,8 +636,8 @@ export function computeCrazyEightsHint(state: CrazyEightsState): {
     return {
       recommendedSuit: s,
       reason: exploitsVoid
-        ? `Spin the Brass Suit-Compass to ${getSuitSymbol(s)} ${s.toUpperCase()} — ${nextPlayer.name} is publicly void there!`
-        : `Spin the Brass Suit-Compass to ${getSuitSymbol(s)} ${s.toUpperCase()} — your strongest remaining suit!`,
+        ? `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — ${nextPlayer.name} is publicly void there!`
+        : `Call ${getSuitSymbol(s)} ${formatSuitTitle(s)} — your strongest remaining suit!`,
     };
   }
   const view: CrazyEightsCpuPublicView = {
@@ -879,7 +883,7 @@ function finalizeCardPlay(
   state.detail =
     state.pendingDrawCount > 0
       ? `${nextActor.name} must stack a 2 or draw ${state.pendingDrawCount} cards!`
-      : `${formatPossessive(nextActor.name)} turn • Active suit ${getSuitSymbol(state.activeSuit)} ${state.activeSuit}.`;
+      : `${formatPossessive(nextActor.name)} turn • Active suit ${getSuitSymbol(state.activeSuit)} ${formatSuitTitle(state.activeSuit)}.`;
 }
 
 export function applyCrazyEightsAction(
@@ -919,7 +923,7 @@ export function applyCrazyEightsAction(
       kind: 'wild_suit',
       card: wildCard,
       chosenSuit: action.suit,
-      message: `${conjugateSubject(actor.name, 'spin', 'spins')} the Brass Compass to ${getSuitSymbol(action.suit)} ${action.suit}.`,
+      message: `${conjugateSubject(actor.name, 'declare', 'declares')} ${getSuitSymbol(action.suit)} ${formatSuitTitle(action.suit)} as the new suit.`,
     });
     finalizeCardPlay(next, actorIndex, wildCard, action.suit);
     next.isWildSuitDeclared = true;
@@ -955,8 +959,8 @@ export function applyCrazyEightsAction(
       next.pendingWildCard = card;
       // Suit is NOT declared yet until CHOOSE_WILD_SUIT picks the new suit (activeSuit still holds the prior suit).
       next.isWildSuitDeclared = false;
-      next.headline = 'Spin the Brass Suit-Compass';
-      next.detail = 'Tap ♠, ♥, ♦, or ♣ etched on the table medallion to declare the new suit.';
+      next.headline = 'Choose the New Suit';
+      next.detail = 'Tap ♠, ♥, ♦, or ♣ to declare the new active suit.';
       next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc802) >>> 0);
       return next;
     }

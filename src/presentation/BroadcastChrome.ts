@@ -97,10 +97,17 @@ export function solveNonCollidingBanterRect(params: {
     });
   }
 
+  const centeredRow0Obstacle = isCompactLandscape
+    ? effectiveObstacles.find((o) => o.top < 36 && o.left > 240 && o.right < vw - 200)
+    : undefined;
+  const landTopLeftMaxW = centeredRow0Obstacle
+    ? Math.max(188, Math.min(258, Math.floor(centeredRow0Obstacle.left - 74)))
+    : Math.min(286, Math.max(200, Math.floor(vw * 0.34)));
+
   const candidates: Array<BanterCorridorPlacement> = isCompactLandscape
     ? [
-        // 1. Open top-left Pullman wood shoulder (right of [🏠] x=8..52, above [💬] y=54..98, clear of Gus & ◇ Gus!)
-        { slotId: 'land-top-left', left: 60, top: 4, maxWidth: Math.min(286, Math.max(200, Math.floor(vw * 0.34))) },
+        // 1. Open top-left Pullman wood shoulder (right of [🏠] x=8..52, above [💬] y=54..98, clear of centered Row-0 Poker bug!)
+        { slotId: 'land-top-left', left: 60, top: 4, maxWidth: landTopLeftMaxW },
         // 2. Open top-right shoulder (left of [🎥 TV ⚙])
         { slotId: 'land-top-right', left: Math.max(60, vw - 152 - bw), top: 4, maxWidth: Math.min(286, Math.max(200, Math.floor(vw * 0.34))) },
         // 3. Top-center overhead trim (fallback when left & right shoulders are occupied)
@@ -290,8 +297,12 @@ function renderChyronMarkup(
   const tierClass = tier >= 2 ? ` bc-chyron--tier-${tier}` : '';
   const suitClass = suitAccent ? ` bc-chyron--suit-${esc(suitAccent)}` : '';
 
+  const normAlphaNum = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const streakDuplicatesBadge = Boolean(
+    chyron.streakLabel && badge && normAlphaNum(badge).includes(normAlphaNum(chyron.streakLabel)),
+  );
   const streakHtml =
-    chyron.streakLabel && tier >= 2
+    chyron.streakLabel && tier >= 2 && !streakDuplicatesBadge
       ? `<span class="bc-chyron__streak" data-testid="bc-chyron-streak">${esc(chyron.streakLabel)}</span>`
       : '';
 
@@ -358,9 +369,24 @@ function renderChyronMarkup(
   `;
 }
 
+const PREWARMED_AVATAR_URLS = new Set<string>();
+
+function prewarmMascotAvatar(rawUrl: string): void {
+  if (typeof Image === 'undefined' || !rawUrl || PREWARMED_AVATAR_URLS.has(rawUrl)) return;
+  PREWARMED_AVATAR_URLS.add(rawUrl);
+  try {
+    const img = new Image();
+    img.decoding = 'sync';
+    img.src = rawUrl;
+  } catch {
+    // Non-fatal in headless/JSDOM environments
+  }
+}
+
 function resolveMascotAvatarImgAttrs(mascotId: ActiveBanterItem['mascotId']): string {
   const mascot = getMascotDef(mascotId);
   const rawUrl = mascot.artPath;
+  prewarmMascotAvatar(rawUrl);
   const fallback = getMascotCameoFallbackDataUri(mascot.name, mascot.accentColor);
   const onErrorAttr =
     'onerror="if(this.dataset.fallbackSrc&&this.src!==this.dataset.fallbackSrc){this.src=this.dataset.fallbackSrc;}"';
@@ -409,6 +435,10 @@ function renderBanterRailMarkup(
   const statHtml = northStatCompact
     ? `<span class="bc-banter__stat" data-testid="bc-banter-stat"> · ${esc(northStatCompact)}</span>`
     : '';
+  const mascotDef = !isHumanQuip ? getMascotDef(banter.mascotId) : null;
+  const coinCameoBgStyle = mascotDef
+    ? ` style="background-image:url('${esc(getMascotCameoFallbackDataUri(mascotDef.name, mascotDef.accentColor))}');background-size:cover;background-position:center;"`
+    : '';
   const coinInnerHtml = isHumanQuip
     ? `<span class="bc-banter__human-monogram" aria-hidden="true">${esc(
         (banter.speakerName.trim().slice(0, 1) || 'Y').toUpperCase(),
@@ -419,7 +449,8 @@ function renderBanterRailMarkup(
           alt="${esc(banter.speakerName)}"
           width="34"
           height="34"
-          decoding="async"
+          decoding="sync"
+          fetchpriority="high"
         />`;
 
   return `
@@ -435,7 +466,7 @@ function renderBanterRailMarkup(
       title="Tap to dismiss"
     >
       <span class="bc-banter__edge-arrow" aria-hidden="true"></span>
-      <span class="bc-banter__coin${isHumanQuip ? ' bc-banter__coin--human' : ''}">
+      <span class="bc-banter__coin${isHumanQuip ? ' bc-banter__coin--human' : ''}"${coinCameoBgStyle}>
         ${coinInnerHtml}
       </span>
       <div class="bc-banter__copy">
@@ -604,6 +635,18 @@ function renderUsdResponsiveHtml(amount: number): string {
   return `<span class="bc-usd" data-usd-compact="${esc(compact)}"><span class="bc-usd__full">${esc(full)}</span></span>`;
 }
 
+function renderUsdDeltaResponsiveHtml(rawDelta: string): string {
+  const trimmed = rawDelta.trim();
+  const match = trimmed.match(/^([+-])\s*\$([\d,]+)$/);
+  if (!match) return esc(trimmed);
+  const sign = match[1];
+  const numeric = Number(match[2].replace(/,/g, ''));
+  if (!Number.isFinite(numeric) || numeric < 10_000) return esc(trimmed);
+  const compact = `${sign}${formatUsdResponsiveCompact(numeric)}`;
+  if (compact === trimmed) return esc(trimmed);
+  return `<span class="bc-usd" data-usd-compact="${esc(compact)}"><span class="bc-usd__full">${esc(trimmed)}</span></span>`;
+}
+
 function tintRedSuitGlyphsHtml(text: string): string {
   return esc(text).replace(/([♥♦])/g, '<span class="bc-game-bug__suit-red">$1</span>');
 }
@@ -693,6 +736,7 @@ function renderGameBugMarkup(
   state: BroadcastChromeState,
   suppressBugForChyron = false,
   playReverseFlash?: boolean,
+  pulsePotBump = false,
 ): string {
   const bug = state.gameBug;
   if (!bug || state.showdown?.active) return '';
@@ -722,7 +766,7 @@ function renderGameBugMarkup(
       : '';
     const potPart =
       typeof bug.pokerPotAmount === 'number'
-        ? `<span class="bc-game-bug__pot" data-testid="bc-game-bug-poker-pot">POT ${renderUsdResponsiveHtml(bug.pokerPotAmount)}</span>`
+        ? `<span class="bc-game-bug__pot${pulsePotBump ? ' is-pot-bump' : ''}" data-testid="bc-game-bug-poker-pot">POT ${renderUsdResponsiveHtml(bug.pokerPotAmount)}</span>`
         : '';
     const streetPart = bug.pokerStreet
       ? `<span class="bc-game-bug__street" data-testid="bc-game-bug-poker-street">${esc(bug.pokerStreet)}</span>`
@@ -924,8 +968,16 @@ function resolveWarStandingNames(showdown: BroadcastShowdownState): {
   };
 }
 
-function formatStandingScoreDisplay(value: number): string {
-  if (!Number.isFinite(value)) return '0';
+function formatStandingScoreDisplay(value: number, isCurrencyGame = false): string {
+  if (!Number.isFinite(value)) return isCurrencyGame ? '$0' : '0';
+  if (isCurrencyGame) {
+    const sign = value < 0 ? '-' : '';
+    const abs = Math.abs(value);
+    const formatted = Number.isInteger(abs)
+      ? Math.round(abs).toLocaleString('en-US')
+      : abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `${sign}$${formatted}`;
+  }
   if (Number.isInteger(value)) return String(value);
   return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -968,10 +1020,33 @@ function renderShowdownMarkup(
       ? extractWarSnapshotDeckCounts(activeStepForStandings?.tableSnapshot)
       : null;
 
+  const isCurrencyGame = showdown.gameId === 'poker_holdem' || showdown.gameId === 'blackjack';
+  const hasLongPortraitStanding = Boolean(
+    isCurrencyGame &&
+      showdown.standings &&
+      showdown.standings.length >= 2 &&
+      showdown.standings.some((st) => {
+        const nameLen = st.name.trim().length;
+        const compactScore =
+          Number.isInteger(st.score) && Math.abs(st.score) >= 10_000
+            ? formatUsdResponsiveCompact(st.score)
+            : formatStandingScoreDisplay(st.score, true);
+        const rawDeltaStr = (st.deltaText ?? '').trim();
+        const deltaMatch = rawDeltaStr.match(/^([+-])\s*\$([\d,]+)$/);
+        const deltaNum = deltaMatch ? Number(deltaMatch[2].replace(/,/g, '')) : 0;
+        const compactDelta =
+          deltaMatch && Number.isFinite(deltaNum) && deltaNum >= 10_000
+            ? `${deltaMatch[1]}${formatUsdResponsiveCompact(deltaNum)}`
+            : rawDeltaStr;
+        const totalCompactChars =
+          (st.isWinner ? 2 : 0) + nameLen + compactScore.length + compactDelta.length;
+        return nameLen >= 9 || totalCompactChars >= 22;
+      }),
+  );
   const standingsHtml =
     showdown.standings && showdown.standings.length > 0
       ? `
-        <div class="bc-showdown__standings" data-testid="bc-showdown-standings">
+        <div class="bc-showdown__standings" data-testid="bc-showdown-standings" data-standings-layout="${hasLongPortraitStanding ? 'stacked' : 'inline'}">
           ${showdown.standings
             .map((st, idx) => {
               const isHumanRow =
@@ -982,9 +1057,16 @@ function renderShowdownMarkup(
                   : liveWarStandingsCounts.rivalCount
                 : null;
               const displayScoreNum = liveCount !== null ? liveCount : st.score;
-              const displayScore = formatStandingScoreDisplay(displayScoreNum);
+              const isCurrencyScore = isCurrencyGame && liveCount === null;
+              const displayScore = formatStandingScoreDisplay(displayScoreNum, isCurrencyScore);
+              const displayScoreHtml =
+                isCurrencyScore && Number.isInteger(displayScoreNum) && Math.abs(displayScoreNum) >= 10_000
+                  ? renderUsdResponsiveHtml(displayScoreNum)
+                  : esc(displayScore);
               const rawDelta =
                 liveCount !== null ? `${liveCount} cards` : (st.deltaText ?? '').trim();
+              const displayDeltaHtml =
+                isCurrencyScore && rawDelta ? renderUsdDeltaResponsiveHtml(rawDelta) : esc(rawDelta);
               const escapedScorePrefix = displayScore.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
               const scorePrefixRe = new RegExp(`^${escapedScorePrefix}\\s+(?:books?|sets?|cards?|pairs?|pts?)\\b`, 'i');
               const deltaDuplicatesScore = Boolean(rawDelta && scorePrefixRe.test(rawDelta));
@@ -1006,14 +1088,19 @@ function renderShowdownMarkup(
                 } else if (/(?:^|\()(?:\+?0\b|-\d+|clean|safe)/i.test(rawDelta)) {
                   deltaToneCls = 'is-clean';
                 }
-              } else if (rawDelta && /\b(?:caught|old maid|busted|lost)\b/i.test(rawDelta)) {
+              } else if (
+                rawDelta &&
+                (/^\s*-\s*\$?\d/.test(rawDelta) || /\b(?:caught|old maid|busted|lost)\b/i.test(rawDelta))
+              ) {
                 deltaToneCls = 'is-penalty';
+              } else if (rawDelta && /^\s*\+\s*\$/.test(rawDelta)) {
+                deltaToneCls = 'is-clean';
               }
               return `
                 <span class="bc-standing-chip ${st.isWinner ? 'is-winner' : ''}" data-standing-index="${idx}" data-standing-human="${isHumanRow ? '1' : '0'}">
                   <span class="bc-standing-chip__name">${st.isWinner ? '★ ' : ''}${esc(st.name)}</span>
-                  <span class="bc-standing-chip__score">${displayScore}</span>
-                  ${rawDelta ? `<span class="bc-standing-chip__delta ${deltaToneCls}">${esc(rawDelta)}</span>` : ''}
+                  <span class="bc-standing-chip__score">${displayScoreHtml}</span>
+                  ${rawDelta ? `<span class="bc-standing-chip__delta ${deltaToneCls}">${displayDeltaHtml}</span>` : ''}
                 </span>
               `;
             })
@@ -1045,7 +1132,8 @@ function renderShowdownMarkup(
       .trim()
       .replace(/\bYou\s+leads\b/g, 'You lead')
       .replace(/\bYou\s+claims\b/g, 'You claim')
-      .replace(/\bYou\s+wins\b/g, 'You win');
+      .replace(/\bYou\s+wins\b/g, 'You win')
+      .replace(/^(.+?)\s+beats\s+\1$/i, '$1 wins on kicker');
     const hasHeartsStandingsGrid = Boolean(
       showdown.gameId === 'hearts' && showdown.standings && showdown.standings.length >= 2,
     );
@@ -1082,11 +1170,25 @@ function renderShowdownMarkup(
     return nbspUnits(raw);
   })();
 
+  const heroStanding = showdown.standings?.find((st) => /^you$/i.test(st.name.trim()));
+  const anyStandingWinner = Boolean(showdown.standings?.some((st) => st.isWinner));
+  const heroWonState: 'true' | 'false' | 'neutral' =
+    heroStanding?.isWinner ||
+    /^(?:you\s+(?:win|won|took|sweep|swept|claim)|blackjack\s+3:2|gin!\s*you)/i.test(
+      showdown.winnerLabel.trim(),
+    )
+      ? 'true'
+      : anyStandingWinner || /\b(?:wins?|dealer|busted|caught)\b/i.test(showdown.winnerLabel)
+        ? 'false'
+        : 'neutral';
+
   return `
     <section
       class="bc-showdown ${showdown.xrayOpen ? 'is-xray-open' : ''}"
       data-testid="bc-showdown-bar"
       data-game="${esc(showdown.gameId ?? '')}"
+      data-match-over="${showdown.isMatchOver ? 'true' : 'false'}"
+      data-hero-won="${heroWonState}"
       aria-label="Hand Showdown"
     >
       ${xrayPanelHtml}
@@ -1276,7 +1378,7 @@ function renderXRayDrawerMarkup(
               const tagCls = c.wasBluff ? 'is-bluff' : 'is-honest';
               return `
                 <div class="bc-confession">
-                  <img class="bc-confession__avatar" ${avatarAttrs} alt="${esc(c.speakerName)}" width="24" height="24" decoding="async"/>
+                  <img class="bc-confession__avatar" ${avatarAttrs} alt="${esc(c.speakerName)}" width="24" height="24" decoding="sync" fetchpriority="high"/>
                   <span class="bc-confession__tag ${tagCls}">${tag}</span>
                   <span class="bc-confession__text">${esc(c.caption)}</span>
                 </div>
@@ -1511,9 +1613,13 @@ function renderXRayDrawerMarkup(
     hasPrimaryPane && hasHandsPane ? activeTab : hasHandsPane ? 'hands' : 'play';
 
   // Persistent Sportscenter Verdict Banner + 1-Tap Portrait `KEY PLAY | HANDS` Switcher (zero hidden scroll!)
+  const isCurrencyShowdown = showdown.gameId === 'poker_holdem' || showdown.gameId === 'blackjack';
   const topStandingsCompact = (showdown.standings ?? [])
     .slice(0, 2)
-    .map((s) => `${s.isWinner ? '★ ' : ''}${s.name} ${formatStandingScoreDisplay(s.score)}${s.deltaText ? ` (${s.deltaText})` : ''}`)
+    .map(
+      (s) =>
+        `${s.isWinner ? '★ ' : ''}${s.name} ${formatStandingScoreDisplay(s.score, isCurrencyShowdown)}${s.deltaText ? ` (${s.deltaText})` : ''}`,
+    )
     .join(' · ');
 
   const tabsHtml =
@@ -1602,6 +1708,7 @@ function renderOpticalPulseMarkup(
   // Avoid double-stacking when heartsBrokenPulseActive is already rendering the crimson shockwave
   if (pulse.kind === 'hearts_dread') return '';
   const suitCls = pulse.suitAccent ? ` bc-optical-pulse--suit-${esc(pulse.suitAccent)}` : '';
+  const pulseInt = Math.max(0.24, Math.min(1, Number.isFinite(pulse.intensity01) ? pulse.intensity01 : 0.78)).toFixed(2);
   return `
     <div
       class="bc-optical-pulse bc-optical-pulse--${esc(pulse.kind)} bc-optical-pulse--tier-${pulse.escalationTier}${suitCls}"
@@ -1609,6 +1716,8 @@ function renderOpticalPulseMarkup(
       data-pulse-kind="${esc(pulse.kind)}"
       data-pulse-seq="${pulse.seq}"
       data-escalation-tier="${pulse.escalationTier}"
+      data-pulse-intensity="${pulseInt}"
+      style="--bc-pulse-intensity:${pulseInt};"
       ${pulse.suitAccent ? `data-suit-accent="${esc(pulse.suitAccent)}"` : ''}
       aria-hidden="true"
     >
@@ -1734,6 +1843,8 @@ function renderTableCueMarkup(
 ): string {
   if (suppress) return '';
   const activeKind = cue?.kind ?? (splitSweatCue ? 'river_sweat' : null);
+  // [R7 unseen_04] Never duplicate ParlorTableChrome's `↑ Peel or Tap to Reveal Double` prompt on Blackjack Double-Down.
+  if (activeKind === 'blackjack_double_peel') return '';
   const label = cue?.label ?? splitSweatCue ?? '';
   if (!activeKind || !label.trim()) return '';
   return `
@@ -1758,9 +1869,12 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
   if (!active) return '';
   const mode = split?.mode ?? 'rival_vs_felt';
   const equityOwnsSeam = hasVisibleAllInEquity(state);
+  // [08_l844_rival_vs_rival_3bet.png] When the top P0 Chyron ALREADY announces the clash headline & pot
+  // (`RE-RAISE WAR! | Pot $1,840`), suppress the redundant second `.bc-split-seam__emblem` banner directly beneath it!
+  const chyronOwnsHeadline = Boolean(state.chyron && isChyronAllowedForOddsMode(state.chyron, state.oddsMode));
   const emblemParts = [split?.headline?.trim(), split?.equityLabel?.trim()].filter(Boolean) as string[];
   const emblemHtml =
-    emblemParts.length > 0 && !equityOwnsSeam
+    emblemParts.length > 0 && !equityOwnsSeam && !chyronOwnsHeadline
       ? `<div class="bc-split-seam__emblem" data-testid="bc-split-seam-emblem">${emblemParts
           .map((p, idx) =>
             idx === 0
@@ -1913,6 +2027,7 @@ export class BroadcastChrome {
   private lastViewfinderKey = '';
   private lastGameBugKey = '';
   private lastReverseFlashSeq = 0;
+  private lastPokerPotAmount = 0;
   private lastChyronKey = '';
   private lastBanterKey = '';
   private lastShowdownKey = '';
@@ -2021,6 +2136,7 @@ export class BroadcastChrome {
     this.lastViewfinderKey = '';
     this.lastGameBugKey = '';
     this.lastReverseFlashSeq = 0;
+    this.lastPokerPotAmount = 0;
     this.lastChyronKey = '';
     this.lastBanterKey = '';
     this.lastShowdownKey = '';
@@ -2129,6 +2245,13 @@ export class BroadcastChrome {
     const splitMode = state.splitScreen?.mode ?? 'rival_vs_felt';
     const eqVisible = hasVisibleAllInEquity(state);
     this.rootEl.dataset.splitScreen = splitActive ? splitMode : 'off';
+    if (typeof document !== 'undefined' && document.body) {
+      if (splitActive) {
+        document.body.dataset.splitScreenMode = splitMode;
+      } else {
+        delete document.body.dataset.splitScreenMode;
+      }
+    }
     const splitKey = splitActive
       ? `on:${splitMode}|${eqVisible ? 1 : 0}|${state.splitScreen?.headline ?? ''}|${state.splitScreen?.equityLabel ?? ''}|${state.splitScreen?.primaryTag ?? ''}|${state.splitScreen?.secondaryTag ?? ''}`
       : 'off';
@@ -2209,7 +2332,18 @@ export class BroadcastChrome {
         bugVisibleNow && bug?.gameId === 'crazy_eights' ? (bug.reverseFlashSeq ?? 0) : 0;
       const shouldFlashReverse = curReverseSeq > this.lastReverseFlashSeq;
       this.lastReverseFlashSeq = curReverseSeq;
-      this.gameBugSlot.innerHTML = renderGameBugMarkup(state, hasVisibleChyron, shouldFlashReverse);
+      const curPokerPot =
+        bugVisibleNow && bug?.gameId === 'poker_holdem' && typeof bug.pokerPotAmount === 'number'
+          ? bug.pokerPotAmount
+          : 0;
+      const shouldBumpPot = curPokerPot > this.lastPokerPotAmount && this.lastPokerPotAmount > 0;
+      this.lastPokerPotAmount = curPokerPot;
+      this.gameBugSlot.innerHTML = renderGameBugMarkup(
+        state,
+        hasVisibleChyron,
+        shouldFlashReverse,
+        shouldBumpPot,
+      );
     }
 
     // 3. Chyron slot
@@ -2337,6 +2471,7 @@ export class BroadcastChrome {
       delete document.body.dataset.bcActiveBanter;
       delete document.body.dataset.bcActiveBanterCompass;
       delete document.body.dataset.tableHeat;
+      delete document.body.dataset.splitScreenMode;
     }
     if (this.rootEl) {
       this.rootEl.removeEventListener('pointerdown', this.handlePointerDown);
@@ -2372,6 +2507,7 @@ export class BroadcastChrome {
     this.lastViewfinderKey = '';
     this.lastGameBugKey = '';
     this.lastReverseFlashSeq = 0;
+    this.lastPokerPotAmount = 0;
     this.lastChyronKey = '';
     this.lastBanterKey = '';
     this.lastShowdownKey = '';

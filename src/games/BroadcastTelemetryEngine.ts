@@ -1055,12 +1055,13 @@ export function computePublicBroadcastChyron(
     }
 
     case 'poker_holdem': {
+      const potUsd = `$${Math.max(0, Math.round(input.potChips)).toLocaleString('en-US')}`;
       if (input.isAllInRunout) {
         return makeChyron(
           `poker-allin-${input.street}-${input.potChips}`,
           'P0',
           ['ALL-IN RUNOUT', 'ALL-IN!'],
-          [`$${input.potChips} pot • Cards tabled`, `$${input.potChips} at stake`],
+          [`${potUsd} pot • Cards tabled`, `${potUsd} at stake`],
           'crimson',
           2800,
         );
@@ -1070,7 +1071,7 @@ export function computePublicBroadcastChyron(
           `poker-sidepot-${input.sidePotCount}-${input.potChips}`,
           'P1',
           ['SIDE POT LIVE', 'MULTI POT'],
-          [`${input.sidePotCount} pots • $${input.potChips} total`, `$${input.potChips} in play`],
+          [`${input.sidePotCount} pots • ${potUsd} total`, `${potUsd} in play`],
           'gold',
           2300,
         );
@@ -1080,7 +1081,7 @@ export function computePublicBroadcastChyron(
           `poker-river-${input.potChips}`,
           'P1',
           ['RIVER SWEAT', 'FINAL STREET'],
-          [`$${input.potChips} pot on the river`, 'Final card on the felt'],
+          [`${potUsd} pot on the river`, 'Final card on the felt'],
           'gold',
           2300,
         );
@@ -3229,7 +3230,7 @@ function buildTurningPointCopy(
       const subline = composeConciseBroadcastPhrase(
         [
           beat?.pointsDelta && beat.pointsDelta > 0
-            ? `$${beat.pointsDelta} pot pressure (${roundedSwing}% swing)`
+            ? `$${Math.round(beat.pointsDelta).toLocaleString('en-US')} pot pressure (${roundedSwing}% swing)`
             : `${roundedSwing}% Hold’em equity swing`,
           `${roundedSwing}% pot swing`,
         ],
@@ -3309,11 +3310,27 @@ const MASCOT_BLUFF_CONFESSION_TEMPLATES: Readonly<
 
 function buildBluffConfessions(
   events: ReadonlyArray<PostHandBluffEventInput> | undefined,
+  seatedPlayers?: ReadonlyArray<{ id: string; name: string; isHuman?: boolean; mascotId?: MascotId }>,
 ): PostHandBluffConfession[] {
   if (!events || events.length === 0) return [];
+  const seatedMascots =
+    seatedPlayers && seatedPlayers.length > 0
+      ? new Set(seatedPlayers.filter((p) => !p.isHuman && p.mascotId).map((p) => p.mascotId!))
+      : null;
+  const seatedNames =
+    seatedPlayers && seatedPlayers.length > 0
+      ? new Set(seatedPlayers.filter((p) => !p.isHuman).map((p) => p.name.trim().toLowerCase()))
+      : null;
   const confessions: PostHandBluffConfession[] = [];
   for (const ev of events) {
     if (!ev.wasBluff) continue;
+    // Never leak an off-table mascot or rival name into post-hand bluff confessions!
+    if (seatedMascots && seatedMascots.size > 0) {
+      const nameKey = ev.actorName.trim().toLowerCase();
+      if (!seatedMascots.has(ev.mascotId) && !(seatedNames && seatedNames.has(nameKey))) {
+        continue;
+      }
+    }
     const templates = MASCOT_BLUFF_CONFESSION_TEMPLATES[ev.mascotId] ?? {
       fooled: 'Sold that decoy clean across the felt.',
       caught: 'Sharp read — you saw right through that tell.',
@@ -3948,7 +3965,7 @@ export function buildPostHandBroadcastSummary(
     winProbCurve: curve,
     revealedHands,
     ...(meldGroupsBySeat ? { meldGroupsBySeat } : {}),
-    bluffConfessions: buildBluffConfessions(input.bluffEvents),
+    bluffConfessions: buildBluffConfessions(input.bluffEvents, input.players),
     ...(input.showdownCallback ? { showdownCallback: { ...input.showdownCallback } } : {}),
   };
 }

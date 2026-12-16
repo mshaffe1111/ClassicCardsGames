@@ -14,7 +14,7 @@ import {
   physicalShuffleDeck,
 } from '../cardPhysicsRng';
 import { createStandardDeck } from '../go-fish/rules';
-import { getMascotPronouns, getPersonalityProfile } from '../personalities';
+import { getPersonalityProfile } from '../personalities';
 
 export type GinRummyMode = 'standard' | 'oklahoma';
 
@@ -1400,14 +1400,33 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
         shouldKnock = view.stockCount < 8 && rng.next() < 0.65;
       }
     } else if (isMaster) {
-      // Master ruthless EV knock timing: knock fast early before rival melds, even tighter against undercut late
-      shouldKnock =
-        dw <= 7 ||
-        (dw <= 9 && view.stockCount <= 22) ||
-        view.stockCount <= 14;
+      // Tournament Gin Rummy EV knock curve:
+      // Blitz EARLY before rival melds (high stock, <= 1 opponent pickup),
+      // tighten HARD LATE or when rival scooped 2+ public discard pickups (high Undercut danger!).
+      const oppPickups = view.opponentPublicPickups.length;
+      const earlyBlitz = view.stockCount >= 22 && oppPickups <= 1;
+      const maxSafeKnockDw = earlyBlitz
+        ? 10
+        : oppPickups >= 3
+          ? 4
+          : view.stockCount >= 14
+            ? oppPickups >= 2
+              ? 6
+              : 8
+            : oppPickups >= 2
+              ? 4
+              : 6;
+      shouldKnock = dw <= maxSafeKnockDw;
     } else {
-      // Pure textbook EV (Coach Hints when mascotId is undefined)
-      shouldKnock = dw <= 7 || view.stockCount < 16 || rng.next() < 0.8;
+      // Deterministic textbook EV (Coach Hints when mascotId is undefined)
+      const oppPickups = view.opponentPublicPickups.length;
+      const maxCoachKnockDw =
+        view.stockCount >= 22 && oppPickups <= 1
+          ? 10
+          : oppPickups >= 2 || view.stockCount < 12
+            ? 6
+            : 8;
+      shouldKnock = dw <= maxCoachKnockDw;
     }
     if (shouldKnock && eval11.bestDiscardCard) {
       return {
@@ -1780,7 +1799,7 @@ export function applyGinRummyAction(
     } else {
       // Never leak hidden CPU deadwood or Knock/Gin eligibility in public headline/detail!
       next.headline = `${actor.name} to Discard`;
-      next.detail = `${actor.name} evaluates ${getMascotPronouns(actor.mascotId).possessive} hand.`;
+      next.detail = `${actor.name} checks for a discard…`;
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9104) >>> 0);
     return next;
@@ -1817,7 +1836,7 @@ export function applyGinRummyAction(
             : 'Choose a different card to discard.';
     } else {
       // Never leak hidden CPU deadwood or Knock readiness in public detail!
-      next.detail = `${actor.name} evaluates ${getMascotPronouns(actor.mascotId).possessive} hand.`;
+      next.detail = `${actor.name} checks for a discard…`;
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9105) >>> 0);
     return next;

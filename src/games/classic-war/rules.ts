@@ -535,14 +535,14 @@ export function advanceWarStakeStep(state: WarState): WarState {
 
   if (next.warStakesLaidCount < next.warRequiredBurnCount) {
     const nextCardNum = next.warStakesLaidCount + 1;
-    next.headline = `WAR! Burn Card ${next.warStakesLaidCount} of ${next.warRequiredBurnCount} Laid`;
-    next.detail = `Tap to lay burn card ${nextCardNum} of ${next.warRequiredBurnCount} (${next.pot.length} in pot).`;
+    next.headline = `WAR! Burn ${next.warStakesLaidCount} of ${next.warRequiredBurnCount} Laid`;
+    next.detail = `Tap your deck to lay face-down card ${nextCardNum} of ${next.warRequiredBurnCount} (${next.pot.length} in pot).`;
   } else {
     next.headline = 'STAKES LAID — FLIP FOR WAR!';
     next.detail =
       next.config.mode === 'tactical'
         ? `Pick your War Champion from reserve to fight for all ${next.pot.length + 2} cards!`
-        : `Tap Flip War! to reveal the decisive Champion (${next.pot.length + 2} cards at stake)!`;
+        : `Flip your Champion card to fight for all ${next.pot.length + 2} cards!`;
   }
 
   next.seedState = advanceSeedState(
@@ -857,7 +857,10 @@ export function playWarDuelStep(
     next.lastRoundWinnerId = winner.id;
     next.lastRoundPotCards = wonEntries;
     next.lastRoundWasWar = wasWar;
-    const msg = `${formatPossessive(winner.name)} ${getRankShortLabel(humanWins ? humanCard.rank : cpuCard.rank)}${getSuitSymbol(humanWins ? humanCard.suit : cpuCard.suit)} beats ${getRankShortLabel(humanWins ? cpuCard.rank : humanCard.rank)}${getSuitSymbol(humanWins ? cpuCard.suit : humanCard.suit)} (+${potCards.length} cards)${wasWar ? ' — WAR VICTORY!' : ''}`;
+    const winnerPoss = isSecondPersonSubject(winner.name)
+      ? 'your'
+      : formatPossessive(winner.name);
+    const msg = `${formatPossessive(winner.name)} ${getRankShortLabel(humanWins ? humanCard.rank : cpuCard.rank)}${getSuitSymbol(humanWins ? humanCard.suit : cpuCard.suit)} beats ${getRankShortLabel(humanWins ? cpuCard.rank : humanCard.rank)}${getSuitSymbol(humanWins ? cpuCard.suit : humanCard.suit)} — +${potCards.length} cards under ${winnerPoss} stack${wasWar ? ' (WAR!)' : ''}`;
 
     next.history.push({
       seq,
@@ -903,8 +906,15 @@ export function playWarDuelStep(
       next.roundNumber += 1;
       next.phase = 'awaiting_play';
       const isYou = isSecondPersonSubject(winner.name);
+      const capturedRoyals = wasWar
+        ? potCards
+            .filter((c) => c.rank >= 13)
+            .slice(0, 3)
+            .map((c) => `${getRankShortLabel(c.rank)}${getSuitSymbol(c.suit)}`)
+        : [];
+      const royalTag = capturedRoyals.length > 0 ? ` (${capturedRoyals.join(', ')})` : '';
       next.headline = wasWar
-        ? `${winner.name} ${isYou ? 'Sweep' : 'Sweeps'} the ${potCards.length}-Card War!`
+        ? `${winner.name} ${isYou ? 'Sweep' : 'Sweeps'} the ${potCards.length}-Card War${royalTag}!`
         : `${winner.name} ${isYou ? 'Take' : 'Takes'} the Skirmish`;
       next.detail = msg;
     }

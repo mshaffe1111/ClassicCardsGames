@@ -40,7 +40,7 @@ export function shiftDateKey(dateKey: string, deltaDays: number): string {
   return getLocalDateKey(d);
 }
 
-/** Canonical 6-game deterministic daily rotation order (every 6 consecutive days covers all 6 classics). */
+/** Canonical 8-game deterministic daily rotation order (every 8 consecutive days covers all 8 card games). */
 export const DAILY_GAME_ROTATION: readonly GameId[] = [
   'go_fish',
   'classic_war',
@@ -48,6 +48,8 @@ export const DAILY_GAME_ROTATION: readonly GameId[] = [
   'old_maid',
   'gin_rummy',
   'hearts',
+  'poker_holdem',
+  'blackjack',
 ];
 
 export interface DailyTableLaunchConfig {
@@ -87,88 +89,166 @@ export interface DailyChallengeSpec {
   title: string;
   /** Always explicitly names the featured game, seat count, variant/difficulty & venue. */
   subtitle: string;
-  /** Canonical universal launch config for `onDealGame(spec.tableConfig)` across all 6 classic games. */
+  /** Canonical universal launch config for `onDealGame(spec.tableConfig)` across all 8 card games. */
   tableConfig: DailyTableLaunchConfig;
   /** Legacy compatibility projection (also stamped with `gameId` & `variantId` for smooth handoff). */
   config: GoFishConfig & { gameId: GameId; variantId: string };
 }
 
-interface DailyGameFlavor {
+interface DailyGameVariantFlavor {
+  id: string;
+  label: string;
+  twistBadge: string;
   titles: readonly string[];
-  variants: ReadonlyArray<{ id: string; label: string; twistBadge: string }>;
+}
+
+interface DailyGameFlavor {
+  variants: readonly DailyGameVariantFlavor[];
   playerCounts: readonly (2 | 3 | 4)[];
   targetModes: readonly TargetScoreMode[];
 }
 
 const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
   go_fish: {
-    titles: ['Hook & Line Stakes', 'Pond Side Showdown', 'Trio Hunter Table'],
     variants: [
-      { id: 'club', label: 'Club Trios', twistBadge: 'Club Trios • Hook ×2' },
-      { id: 'classic', label: '4-Card Books', twistBadge: 'Classic 4-Card Books' },
+      {
+        id: 'club',
+        label: 'Club Trios',
+        twistBadge: 'Club Trios • Hook ×2',
+        titles: ['Hook & Line Stakes', 'Trio Hunter Table', 'Cap-4th Pond Showdown'],
+      },
+      {
+        id: 'classic',
+        label: '4-Card Books',
+        twistBadge: 'Classic 4-Card Books',
+        titles: ['Four-Card Book Hunt', 'Pond Side Classics', 'Full-Book Fishing Duel'],
+      },
     ],
     playerCounts: [2, 3],
     targetModes: ['quick', 'standard'],
   },
   classic_war: {
-    titles: ['Blitz 26 Skirmish', 'Three-Card Frontline', 'Royal Spoils Duel'],
     variants: [
-      { id: 'blitz', label: 'Blitz 26', twistBadge: '26-Round Blitz' },
-      { id: 'tactical', label: '3-Card Hand', twistBadge: 'Tactical 3-Card Hand' },
+      {
+        id: 'blitz',
+        label: 'Blitz 26',
+        twistBadge: '26-Round Blitz',
+        titles: ['Blitz 26 Skirmish', '26-Flip Sprint Duel', 'Blitz Royal Spoils'],
+      },
+      {
+        id: 'tactical',
+        label: '3-Card Hand',
+        twistBadge: 'Tactical 3-Card Hand',
+        titles: ['Three-Card Frontline', 'Tactical Reserve Duel', 'Reserve Champion Clash'],
+      },
     ],
     playerCounts: [2],
     targetModes: ['quick', 'standard'],
   },
   crazy_eights: {
-    titles: ['Wild Eight Express', 'Draw-2 Chain Gauntlet', 'Four-Seat Suit Shift'],
     variants: [
-      { id: 'countdown_club', label: 'Countdown Club', twistBadge: 'Skip • Reverse • Draw-2' },
-      { id: 'classic', label: 'Classic Shedding', twistBadge: 'Classic Wild Eights' },
+      {
+        id: 'countdown_club',
+        label: 'Countdown Club',
+        twistBadge: 'Skip • Reverse • Draw-2',
+        titles: ['Draw-2 Chain Gauntlet', 'Countdown Action Sprint', 'Wild Eight Action Table'],
+      },
+      {
+        id: 'classic',
+        label: 'Classic Shedding',
+        twistBadge: 'Classic Wild Eights',
+        titles: ['Wild Eight Express', 'Classic Shedding Sprint', 'Suit-Shift Showdown'],
+      },
     ],
     playerCounts: [2, 3, 4],
     targetModes: ['quick', 'standard'],
   },
   old_maid: {
-    titles: ['Queen’s Gambit Fan', 'Poker-Face Pluck', 'Final Two-Card Sweat'],
     variants: [
-      { id: 'tell_hunter', label: 'Tell-Hunter', twistBadge: 'Live Rival Tells' },
-      { id: 'classic', label: 'Parlor Classic', twistBadge: 'Classic Odd Queen' },
+      {
+        id: 'tell_hunter',
+        label: 'Tell-Hunter',
+        twistBadge: 'Live Rival Tells',
+        titles: ['Poker-Face Pluck', 'Tell-Hunter Stakes', 'Queen’s Gambit Fan'],
+      },
+      {
+        id: 'classic',
+        label: 'Classic Odd Queen',
+        twistBadge: 'Classic Odd Queen',
+        titles: ['Classic Odd Queen', 'Final Two-Card Sweat', 'Blind-Fan Showdown'],
+      },
     ],
     playerCounts: [2, 3, 4],
     targetModes: ['quick', 'standard'],
   },
   gin_rummy: {
-    titles: ['Oklahoma Double-Spades', 'Deadwood Sprint', 'Undercut Ambush'],
     variants: [
-      { id: 'oklahoma', label: 'Oklahoma Gin', twistBadge: 'Dynamic Knock • ×2 Spades' },
-      { id: 'standard', label: 'Standard Gin', twistBadge: 'Classic 10-DW Knock' },
+      {
+        id: 'oklahoma',
+        label: 'Oklahoma Gin',
+        twistBadge: 'Dynamic Knock • ×2 Spades',
+        titles: ['Oklahoma Double-Spades', 'Oklahoma Knock Sprint', 'Upcard Stakes Duel'],
+      },
+      {
+        id: 'standard',
+        label: 'Standard Gin',
+        twistBadge: 'Classic 10-DW Knock',
+        titles: ['Deadwood Sprint', 'Undercut Ambush', 'Ten-Deadwood Showdown'],
+      },
     ],
     playerCounts: [2],
     targetModes: ['quick', 'standard'],
   },
   hearts: {
-    titles: ['Moonshot Special', 'Diamond Heist Table', 'Four-Seat Queen Hunt'],
     variants: [
-      { id: 'jack_diamonds', label: 'Jack of Diamonds (-10)', twistBadge: 'J♦ -10 Bonus' },
-      { id: 'classic', label: 'Classic Pass-3', twistBadge: 'Classic 4-Way Pass' },
+      {
+        id: 'jack_diamonds',
+        label: 'Jack of Diamonds (-10)',
+        twistBadge: 'J♦ -10 Bonus',
+        titles: ['Diamond Heist Table', 'Jack of Diamonds Hunt', 'Four-Seat Omnibus Clash'],
+      },
+      {
+        id: 'classic',
+        label: 'Classic Pass-3',
+        twistBadge: 'Classic 4-Way Pass',
+        titles: ['Moonshot Special', 'Four-Seat Queen Hunt', 'Classic Pass-3 Showdown'],
+      },
     ],
     playerCounts: [4],
     targetModes: ['quick', 'standard'],
   },
   poker_holdem: {
-    titles: ['6-Max Velvet Felt', 'Turbo Blinds Showdown', 'Heads-Up High Stakes'],
     variants: [
-      { id: 'no_limit_club', label: 'No-Limit Hold’em', twistBadge: 'No-Limit 10/20' },
-      { id: 'turbo_blinds', label: 'Turbo Blinds', twistBadge: 'Turbo 25/50 + Ante' },
+      {
+        id: 'no_limit_club',
+        label: 'No-Limit Hold’em',
+        twistBadge: 'Venue Stakes • 50BB',
+        titles: ['Velvet Felt Hold’em', 'No-Limit Showdown', 'Club Stakes Hold’em'],
+      },
+      {
+        id: 'turbo_blinds',
+        label: 'Turbo Blinds',
+        twistBadge: 'Turbo $15/$30 + $5 Ante',
+        titles: ['Turbo Blinds Showdown', 'Fast-Orbit Hold’em', 'Ante Pressure Table'],
+      },
     ],
     playerCounts: [2, 3, 4],
     targetModes: ['quick', 'standard'],
   },
   blackjack: {
-    titles: ['Vegas 3:2 Shoe', 'Single-Deck Challenge', 'High-Roller Twenty-One'],
     variants: [
-      { id: 'vegas_3_2', label: 'Classic 3:2 Vegas', twistBadge: '6-Deck S17 • 3:2' },
-      { id: 'single_deck', label: 'Single-Deck Atlantic', twistBadge: 'Single-Deck • 3:2' },
+      {
+        id: 'vegas_3_2',
+        label: 'Classic 3:2 Vegas',
+        twistBadge: '6-Deck S17 • 3:2',
+        titles: ['Vegas 3:2 Shoe', 'High-Roller Twenty-One', 'Six-Deck Strip Table'],
+      },
+      {
+        id: 'single_deck',
+        label: 'Single-Deck Atlantic',
+        twistBadge: 'Single-Deck • 3:2',
+        titles: ['Single-Deck Challenge', 'Single-Deck Twenty-One', 'Pitch-Deck Showdown'],
+      },
     ],
     playerCounts: [2, 3, 4],
     targetModes: ['quick', 'standard'],
@@ -185,7 +265,7 @@ function parseEpochDay(dateKey: string): number {
 
 /**
  * Generates a deterministic Daily Club Challenge from a local YYYY-MM-DD key,
- * cleanly rotating across ALL 6 classic card games with zero back-to-back repeats.
+ * cleanly rotating across ALL 8 card games with zero back-to-back repeats.
  */
 export function getDailyChallengeForDate(dateKey: string = getLocalDateKey()): DailyChallengeSpec {
   const seed = hashString(`the-classics-daily:${dateKey}`);
@@ -217,7 +297,7 @@ export function getDailyChallengeForDate(dateKey: string = getLocalDateKey()): D
   const difficulties: DifficultyTier[] = ['club', 'club', 'master'];
   const difficulty = difficulties[rng.nextInt(difficulties.length)];
   const targetMode = flavor.targetModes[rng.nextInt(flavor.targetModes.length)];
-  const title = flavor.titles[rng.nextInt(flavor.titles.length)];
+  const title = variant.titles[rng.nextInt(variant.titles.length)];
 
   const houseRules: DailyTableLaunchConfig['houseRules'] =
     gameId === 'classic_war'

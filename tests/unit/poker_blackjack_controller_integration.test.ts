@@ -17,11 +17,13 @@ import {
   type PokerState,
 } from '../../src/games/poker-holdem';
 import {
+  buildBlackjackRailCamaraderieQuip,
   buildPokerBotVsBotQuip,
   getPlayerChatCategories,
   getRivalReplyToPlayerChat,
 } from '../../src/ui/ParlorBanterEngine';
 import {
+  createDefaultSaveState,
   loadSaveState,
   recordUniversalHandMilestones,
   updateSavedCasinoBankroll,
@@ -1295,5 +1297,257 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
     expect(bjDefVis.rivals.map((r) => r.mascotId)).not.toContain(
       bjDefVis.blackjackHud?.dealerMascotId,
     );
+  });
+
+  it('16. Release #7 rescue: bans "X beats X" showdown tautologies across all kicker ties, fixes fresh-boot venue bankroll, strips 21+3 double prefix, emits "—" zero delta & brisk 6-Max pacing', () => {
+    const c = (rank: number, suit: 'spades' | 'hearts' | 'diamonds' | 'clubs') => ({
+      id: `${rank}-${suit}`,
+      rank: rank as 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14,
+      suit,
+    });
+
+    const assertNeverIdenticalBeats = (summary: string) => {
+      if (summary.includes(' beats ')) {
+        const [lhs, rhs] = summary.split(' beats ');
+        expect(lhs.trim().toLowerCase()).not.toBe(rhs.trim().toLowerCase());
+      }
+    };
+
+    // 1. Producer real-phone photo case: Board A♠ 5♠ J♦ 3♥ 9♣ — Glimmer (K♣ 4♦) vs Matt (Q♣ 2♦)
+    const phoneBoard = [c(14, 'spades'), c(5, 'spades'), c(11, 'diamonds'), c(3, 'hearts'), c(9, 'clubs')];
+    const phoneCmp = MultiGameController.formatPokerShowdownComparison(
+      'Glimmer',
+      [c(13, 'clubs'), c(4, 'diamonds'), ...phoneBoard],
+      'Matt',
+      [c(12, 'clubs'), c(2, 'diamonds'), ...phoneBoard],
+    );
+    expect(phoneCmp).toContain('A-K High');
+    expect(phoneCmp).toContain('Matt’s A-Q High');
+    expect(phoneCmp).not.toContain('High Card (A) beats High Card (A)');
+    assertNeverIdenticalBeats(phoneCmp);
+
+    // 2. Deep 3rd-card High Card kicker tiebreaker (both share A-J on board)
+    const deepHcBoard = [c(14, 'spades'), c(11, 'diamonds'), c(7, 'clubs'), c(4, 'hearts'), c(2, 'spades')];
+    const deepHcCmp = MultiGameController.formatPokerShowdownComparison(
+      'Glimmer',
+      [c(9, 'clubs'), c(3, 'diamonds'), ...deepHcBoard],
+      'Sunny',
+      [c(8, 'hearts'), c(6, 'diamonds'), ...deepHcBoard],
+    );
+    expect(deepHcCmp).toContain('9 kicker');
+    expect(deepHcCmp).toContain('8 kicker');
+    expect(deepHcCmp).toContain('Sunny’s');
+    assertNeverIdenticalBeats(deepHcCmp);
+
+    // 3. Same One-Pair rank kicker tiebreaker
+    const pairBoard = [c(13, 'spades'), c(8, 'diamonds'), c(5, 'clubs'), c(3, 'hearts'), c(2, 'spades')];
+    const samePairCmp = MultiGameController.formatPokerShowdownComparison(
+      'Cleo',
+      [c(13, 'hearts'), c(12, 'clubs'), ...pairBoard],
+      'Gus',
+      [c(13, 'diamonds'), c(10, 'clubs'), ...pairBoard],
+    );
+    expect(samePairCmp).toContain('Pair of Ks');
+    expect(samePairCmp).toContain('Q kicker');
+    expect(samePairCmp).toContain('10 kicker');
+    expect(samePairCmp).toContain('Gus’s');
+    assertNeverIdenticalBeats(samePairCmp);
+
+    // 4. Same Two-Pair 5th-card kicker tiebreaker
+    const twoPairBoard = [c(13, 'spades'), c(13, 'diamonds'), c(7, 'clubs'), c(7, 'hearts'), c(2, 'spades')];
+    const twoPairCmp = MultiGameController.formatPokerShowdownComparison(
+      'Hank',
+      [c(14, 'clubs'), c(4, 'diamonds'), ...twoPairBoard],
+      'Gus',
+      [c(12, 'hearts'), c(5, 'clubs'), ...twoPairBoard],
+    );
+    expect(twoPairCmp).toContain('A kicker');
+    expect(twoPairCmp).toContain('Q kicker');
+    assertNeverIdenticalBeats(twoPairCmp);
+
+    // 5. Same high-card Flush kicker tiebreaker
+    const flushBoard = [c(14, 'spades'), c(10, 'spades'), c(6, 'spades'), c(3, 'spades'), c(2, 'clubs')];
+    const flushCmp = MultiGameController.formatPokerShowdownComparison(
+      'You',
+      [c(13, 'spades'), c(4, 'diamonds'), ...flushBoard],
+      'Cleo',
+      [c(12, 'spades'), c(5, 'hearts'), ...flushBoard],
+    );
+    expect(flushCmp).toContain('A-K Flush');
+    expect(flushCmp).toContain('Cleo’s A-Q Flush');
+    assertNeverIdenticalBeats(flushCmp);
+
+    // 6. Exact Split Pot -> NEVER "X beats X"
+    const splitBoard = [c(11, 'clubs'), c(9, 'spades'), c(5, 'diamonds'), c(3, 'hearts'), c(2, 'clubs')];
+    const splitCmp = MultiGameController.formatPokerShowdownComparison(
+      'You',
+      [c(14, 'spades'), c(13, 'diamonds'), ...splitBoard],
+      'Hector',
+      [c(14, 'clubs'), c(13, 'hearts'), ...splitBoard],
+    );
+    expect(splitCmp).toContain('Split Pot');
+    expect(splitCmp).not.toContain(' beats ');
+
+    // 7. Different pair ranks -> crisp runner-up naming
+    const diffPairBoard = [c(9, 'spades'), c(2, 'diamonds'), c(13, 'clubs'), c(6, 'hearts'), c(4, 'spades')];
+    const diffPairCmp = MultiGameController.formatPokerShowdownComparison(
+      'Shelldon',
+      [c(9, 'hearts'), c(10, 'clubs'), ...diffPairBoard],
+      'Gus',
+      [c(2, 'clubs'), c(11, 'diamonds'), ...diffPairBoard],
+    );
+    expect(diffPairCmp).toBe('Pair of 9s beats Gus’s Pair of 2s');
+
+    // 8. Fresh-boot bankroll: uninitialized pokerBankroll lets Pullman ($2,500) & Velvet ($10,000) seat Hero at 50BB!
+    const freshSave = createDefaultSaveState();
+    expect(freshSave.stats.pokerBankroll).toBeUndefined();
+    expect(freshSave.stats.pokerBankrollInitialized).toBe(false);
+
+    const pullmanFresh = new MultiGameController(
+      makePokerConfig({ worldId: 'pullman_express', startingBankroll: freshSave.stats.pokerBankroll, seed: 6161 }),
+      'Matt',
+    );
+    const pullmanSt = readInternalPoker(pullmanFresh);
+    expect(pullmanSt.seats[0].stack + pullmanSt.seats[0].totalCommitted).toBe(2500);
+    expect(pullmanSt.seats[1].stack + pullmanSt.seats[1].totalCommitted).toBe(2500);
+
+    // Stepping up from low Park stack ($600 < 10BB = $2,000 at Velvet) tops Hero up cleanly to $10,000 50BB
+    const velvetStepUp = new MultiGameController(
+      makePokerConfig({ worldId: 'velvet_club', startingBankroll: 600, seed: 6162 }),
+      'Matt',
+    );
+    const velvetSt = readInternalPoker(velvetStepUp);
+    expect(velvetSt.seats[0].stack + velvetSt.seats[0].totalCommitted).toBe(10000);
+
+    // Persisted Pullman bankroll ($3,125 >= 10BB) carries over cleanly
+    updateSavedCasinoBankroll('poker_holdem', 3125);
+    const reloadedSave = loadSaveState();
+    expect(reloadedSave.stats.pokerBankroll).toBe(3125);
+    expect(reloadedSave.stats.pokerBankrollInitialized).toBe(true);
+    const pullmanCarried = new MultiGameController(
+      makePokerConfig({ worldId: 'pullman_express', startingBankroll: reloadedSave.stats.pokerBankroll, seed: 6163 }),
+      'Matt',
+    );
+    expect(
+      readInternalPoker(pullmanCarried).seats[0].stack +
+        readInternalPoker(pullmanCarried).seats[0].totalCommitted,
+    ).toBe(3125);
+
+    // 9. Play pullmanFresh cleanly to hand_over -> verify zero-delta folded seats emit "—" (never "+$0"),
+    //    comma scoreText ("$2,500"), and zero "X beats X" showdown tautology!
+    let handGuard = 0;
+    while (!pullmanFresh.isRoundOrMatchOver() && handGuard < 80) {
+      if (pullmanFresh.isCpuTurn()) {
+        pullmanFresh.stepCpuTurn();
+      } else {
+        pullmanFresh.pokerFold(true);
+        if (!pullmanFresh.isRoundOrMatchOver()) {
+          pullmanFresh.pokerSkipToNextHand();
+        }
+      }
+      handGuard += 1;
+    }
+    expect(pullmanFresh.isRoundOrMatchOver()).toBe(true);
+    const summaryDone = pullmanFresh.getPostHandSummary();
+    expect(summaryDone.standings.some((row) => row.deltaText === '+$0')).toBe(false);
+    expect(summaryDone.standings.some((row) => row.deltaText === '—')).toBe(true);
+    expect(summaryDone.standings.every((row) => /^\$[\d,]+/.test(row.scoreText ?? ''))).toBe(true);
+    const liveShowdownSum = pullmanFresh.getVisualState().pokerHud?.showdownReveal?.whatBeatWhatSummary;
+    if (liveShowdownSum) {
+      assertNeverIdenticalBeats(liveShowdownSum);
+    }
+
+    // 10. 4P Blackjack compass NEVER puts a tablemate on 'north' (Dealer seat) & 21+3 labels drop redundant "21+3 " prefix
+    const bj4 = new MultiGameController(
+      makeBlackjackConfig({ playerCount: 4, opponents: ['barnaby', 'vesper', 'pip'], seed: 6164 }),
+      'Matt',
+    );
+    const bj4Vis = bj4.getVisualState();
+    expect(bj4Vis.rivals).toHaveLength(3);
+    expect(bj4Vis.rivals.every((r) => r.compass !== 'north')).toBe(true);
+
+    // 11. All 10 animals have crisp <= 52 char 4P Blackjack side-bet, dealer-bust roast, and busted-hero commiseration lines
+    const allMascots = [
+      'mochi',
+      'barnaby',
+      'vesper',
+      'pip',
+      'aldous',
+      'bramwell',
+      'rocco',
+      'clover',
+      'peacock',
+      'chameleon',
+    ] as const;
+    for (const m of allMascots) {
+      for (const k of ['side_bet_hit', 'dealer_bust_roast', 'hero_bust_commiserate'] as const) {
+        const line = buildBlackjackRailCamaraderieQuip(m, k, 1);
+        expect(line.length).toBeGreaterThan(8);
+        expect(line.length).toBeLessThanOrEqual(52);
+      }
+    }
+
+    // 12. Zero raw 4+ digit unformatted `$1000+` leaks across Velvet High-Stakes ($10,000 stacks) Hold'em & High-Roller Blackjack!
+    const rawFourDigitUsdRe = /\$\d{4,}/;
+    const velvetCheck = new MultiGameController(
+      makePokerConfig({ worldId: 'velvet_club', seed: 7171 }),
+      'Matt',
+    );
+    const collectPokerStrings = (ctrl: MultiGameController): string[] => {
+      const vis = ctrl.getVisualState();
+      const summary = ctrl.getPostHandSummary({ forceCompleted: false });
+      const internal = readInternalPoker(ctrl);
+      return [
+        vis.diegeticPrompt ?? '',
+        vis.pokerHud?.blindsLabel ?? '',
+        vis.pokerHud?.stakeTierLabel ?? '',
+        ...vis.rivals.map((r) => `${r.secondaryLabel ?? ''} ${r.lastActionShort ?? ''}`),
+        ...(vis.tableScoreStrip?.rows.map((r) => `${r.scoreText} ${r.detailText}`) ?? []),
+        vis.tableScoreStrip?.pebbleLabel ?? '',
+        summary.headline,
+        summary.subheadline ?? '',
+        ...summary.standings.map((s) => `${s.scoreText ?? ''} ${s.deltaText}`),
+        ...summary.highlights.map((h) => h.value),
+        internal.headline,
+        internal.detail,
+        ...internal.history.map((e) => e.message),
+      ];
+    };
+    for (const s of collectPokerStrings(velvetCheck)) {
+      expect(s, `Raw 4+ digit dollar string leaked: "${s}"`).not.toMatch(rawFourDigitUsdRe);
+    }
+    let vGuard = 0;
+    while (!velvetCheck.isRoundOrMatchOver() && vGuard < 80) {
+      if (velvetCheck.isCpuTurn()) {
+        velvetCheck.stepCpuTurn();
+      } else {
+        const hud = velvetCheck.getVisualState().pokerHud;
+        if (hud?.canAllIn) velvetCheck.pokerAllIn();
+        else if (hud?.canCheck) velvetCheck.pokerCheckOrCall();
+        else velvetCheck.pokerFold(true);
+      }
+      vGuard += 1;
+    }
+    for (const s of collectPokerStrings(velvetCheck)) {
+      expect(s, `Raw 4+ digit dollar string leaked post-hand: "${s}"`).not.toMatch(rawFourDigitUsdRe);
+    }
+
+    // High-Roller Blackjack ($2,500 stack): verify zero raw 4+ digit `$2500` leaks
+    const bjHigh = new MultiGameController(
+      makeBlackjackConfig({ targetMode: 'grand', variantId: 'high_roller_6deck', startingBankroll: 2500, seed: 7172 }),
+      'Matt',
+    );
+    bjHigh.blackjackDeal(500);
+    const bjVis = bjHigh.getVisualState();
+    const bjSummary = bjHigh.getPostHandSummary({ forceCompleted: false });
+    for (const s of [
+      bjVis.diegeticPrompt ?? '',
+      ...bjVis.rivals.map((r) => r.secondaryLabel ?? ''),
+      bjSummary.headline,
+      bjSummary.subheadline ?? '',
+      ...bjSummary.standings.map((row) => `${row.scoreText ?? ''} ${row.deltaText}`),
+    ]) {
+      expect(s, `Raw 4+ digit BJ dollar string leaked: "${s}"`).not.toMatch(rawFourDigitUsdRe);
+    }
   });
 });

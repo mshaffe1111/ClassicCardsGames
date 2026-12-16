@@ -588,6 +588,27 @@ export class CardAtlasComposer {
 
     if (dir.includes('shibuya_arcade_1989') && rank >= 11 && rank <= 13) {
       this.sharpenCourtPortraitInPlace(ctx, x, y, w, h, 0.44);
+    } else if (
+      rank >= 11 &&
+      rank <= 13 &&
+      (dir.includes('mucha_nouveau_1898') ||
+        dir.includes('oaxaca_loteria_folk') ||
+        dir.includes('pulp_comic_1962') ||
+        dir.includes('risograph_garden_1972'))
+    ) {
+      this.sharpenCourtPortraitInPlace(ctx, x, y, w, h, 0.28);
+    }
+
+    // Collector-deck print-stock & ink vibrancy calibration (fixes murky dark yellow-tan Sailor stock & faint Risograph ink!)
+    if (dir.includes('risograph_garden_1972') || dir.includes('sailor_tattoo_flash')) {
+      this.enhanceCollectorPrintContrastInPlace(
+        ctx,
+        x,
+        y,
+        w,
+        h,
+        dir.includes('sailor_tattoo_flash') ? 'sailor' : 'risograph',
+      );
     }
 
     if (
@@ -595,6 +616,7 @@ export class CardAtlasComposer {
       dir.includes('oaxaca_loteria_folk') ||
       dir.includes('mucha_nouveau_1898') ||
       dir.includes('risograph_garden_1972') ||
+      dir.includes('pulp_comic_1962') ||
       dir.includes('house_of_ten_cast') ||
       dir.includes('edo_ukiyoe_woodblock')
     ) {
@@ -789,6 +811,64 @@ export class CardAtlasComposer {
       }
     }
     ctx.putImageData(img, ix, iy);
+  }
+
+  /**
+   * Calibrates collector-deck ink density & paper brightness across the full card face:
+   * - `risograph`: deepens ink contrast and color saturation so pastel risograph faces pop crisply across all 6 venues.
+   * - `sailor`: brightens murky aged yellow-tan parchment paper toward crisp warm vintage ivory while keeping ink lines bold!
+   */
+  private enhanceCollectorPrintContrastInPlace(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    mode: 'risograph' | 'sailor',
+  ): void {
+    let img: ImageData;
+    try {
+      img = ctx.getImageData(Math.floor(x), Math.floor(y), Math.ceil(w), Math.ceil(h));
+    } catch {
+      return;
+    }
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 24) continue;
+      let r = d[i];
+      let g = d[i + 1];
+      let b = d[i + 2];
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (mode === 'risograph') {
+        // Deepen mid/dark inks cleanly without clipping bright cream paper stock
+        if (luma < 205) {
+          const t = (205 - luma) / 205;
+          const darkFactor = 1.0 - t * 0.24;
+          r = r * darkFactor;
+          g = g * darkFactor;
+          b = b * darkFactor;
+        }
+        const m = 0.299 * r + 0.587 * g + 0.114 * b;
+        r = m + (r - m) * 1.18;
+        g = m + (g - m) * 1.18;
+        b = m + (b - m) * 1.18;
+      } else {
+        // Sailor Tattoo Flash: lift murky yellow-tan paper stock (+14% crisp neutral-warm ivory!) while darkening ink strokes
+        if (luma > 132 && r - b > 18) {
+          r = Math.min(250, r * 1.11 + 8);
+          g = Math.min(246, g * 1.13 + 10);
+          b = Math.min(236, b * 1.24 + 14);
+        } else if (luma < 110) {
+          r *= 0.84;
+          g *= 0.84;
+          b *= 0.84;
+        }
+      }
+      d[i] = r < 0 ? 0 : r > 255 ? 255 : Math.round(r);
+      d[i + 1] = g < 0 ? 0 : g > 255 ? 255 : Math.round(g);
+      d[i + 2] = b < 0 ? 0 : b > 255 ? 255 : Math.round(b);
+    }
+    ctx.putImageData(img, Math.floor(x), Math.floor(y));
   }
 
   /**

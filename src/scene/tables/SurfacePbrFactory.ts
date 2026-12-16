@@ -78,17 +78,16 @@ const CURATED_PBR_SETS: Partial<Record<PbrSurfaceKind, CuratedPbrAssetUrls>> = {
     albedo: './textures/conservatory_mahogany_albedo.webp',
     normal: './textures/conservatory_mahogany_normal.webp',
     roughness: './textures/walnut_wood_roughness.webp',
-    contrast: 0.80,
+    contrast: 0.92,
     warmth: [1.04, 0.99, 0.95],
     preserveColor: true,
-    liftToNeutralMean: 0.78,
-    repeat: [2.6, 2.6],
+    repeat: [2.2, 2.2],
   },
   brushed_metal: {
     albedo: './textures/antique_brass.jpg',
     normal: './textures/antique_brass_normal.webp',
     roughness: './textures/antique_brass_roughness.webp',
-    contrast: 0.78,
+    contrast: 0.84,
     warmth: [1.02, 1.0, 0.96],
     preserveColor: true,
     liftToNeutralMean: 0.84,
@@ -98,30 +97,27 @@ const CURATED_PBR_SETS: Partial<Record<PbrSurfaceKind, CuratedPbrAssetUrls>> = {
     albedo: './textures/kitchen_linen_albedo.webp',
     normal: './textures/kitchen_linen_normal.webp',
     roughness: './textures/card_linen_roughness.webp',
-    contrast: 0.78,
+    contrast: 0.90,
     warmth: [1.0, 1.01, 1.0],
     preserveColor: true,
-    liftToNeutralMean: 0.85,
-    repeat: [4.2, 4.2],
+    repeat: [4.6, 4.6],
   },
   wool_baize: {
     albedo: './textures/velvet_baize_albedo.webp',
     normal: './textures/velvet_baize_normal.webp',
     roughness: './textures/felt_baize_roughness.webp',
-    contrast: 0.78,
+    contrast: 0.92,
     warmth: [0.99, 1.02, 0.99],
     preserveColor: true,
-    liftToNeutralMean: 0.84,
-    repeat: [4.4, 4.4],
+    repeat: [5.2, 5.2],
   },
   veined_slate: {
     albedo: './textures/aquarium_slate_albedo.webp',
     normal: './textures/aquarium_slate_normal.webp',
-    contrast: 0.78,
-    warmth: [0.98, 1.01, 1.04],
+    contrast: 0.92,
+    warmth: [0.98, 1.02, 1.05],
     preserveColor: true,
-    liftToNeutralMean: 0.84,
-    repeat: [3.2, 3.2],
+    repeat: [2.4, 2.4],
   },
   honed_stone: {
     albedo: './textures/aquarium_slate_albedo.webp',
@@ -502,6 +498,8 @@ export class SurfacePbrLibrary {
   private readonly feltTacticalBloomUniform = { value: 0.0 };
   private targetFeltTacticalBloom = 0.0;
   private readonly pebbledLeatherLoadedUniform = { value: 0.0 };
+  // (linen_weave, veined_slate, burled_wood, wool_baize) -> 1.0 once full-color curated photographic PBR map finishes loading!
+  private readonly curatedPlayfieldLoadedUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
   // Zero-draw-call expanding radial felt slam impact shockwave (x=wx, y=wz, z=age01, w=strength)
   private readonly feltImpactStateUniform = { value: new THREE.Vector4(0, 0, 1.0, 0.0) };
   private readonly feltImpactColorUniform = { value: new THREE.Color(1.45, 1.12, 0.56) };
@@ -672,6 +670,7 @@ export class SurfacePbrLibrary {
       shader.uniforms.uBaizeWatermarkSuit = this.baizeWatermarkSuitUniform;
       shader.uniforms.uFeltTacticalBloom = this.feltTacticalBloomUniform;
       shader.uniforms.uPebbledLeatherLoaded = this.pebbledLeatherLoadedUniform;
+      shader.uniforms.uCuratedPlayfieldLoaded = this.curatedPlayfieldLoadedUniform;
       shader.uniforms.uFeltImpactState = this.feltImpactStateUniform;
       shader.uniforms.uFeltImpactColor = this.feltImpactColorUniform;
       shader.vertexShader = shader.vertexShader
@@ -700,6 +699,7 @@ export class SurfacePbrLibrary {
            uniform float uBaizeWatermarkSuit;
            uniform float uFeltTacticalBloom;
            uniform float uPebbledLeatherLoaded;
+           uniform vec4 uCuratedPlayfieldLoaded;
            uniform vec4 uFeltImpactState;
            uniform vec3 uFeltImpactColor;
            varying vec3 vPlayfieldDapplePos;
@@ -919,9 +919,19 @@ export class SurfacePbrLibrary {
              vec3 rivalCoolTint = mix(vec3(0.84, 0.88, 0.96), vec3(1.0), rivalShad);
              diffuseColor.rgb *= combinedShad * rivalCoolTint * (1.0 - centerWellAo);
            } else if (abs(uPlayfieldWorldMode - 2.0) < 0.4) {
-             // GRANDMA'S MORNING KITCHEN: Tactile hand-loomed French sage-linen tablecloth weave + sunlit 8:30 AM diagonal morning sunbeam + prop & rival shadows!
+             // GRANDMA'S MORNING KITCHEN: Direct full-color 1024px hand-loomed herringbone sage-linen tablecloth + sunlit 8:30 AM diagonal morning sunbeam + prop & rival shadows!
              vec2 p = vPlayfieldDapplePos.xz;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y);
+             if (uCuratedPlayfieldLoaded.x > 0.5) {
+               // Use authentic full-color herringbone kitchen_linen_albedo.webp directly (preserving crisp cream selvedge border stripes from GLB vertex color!)
+               #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
+                 float isBorderStripe = smoothstep(0.06, 0.16, vColor.r - vColor.g * 0.65) + smoothstep(0.28, 0.52, dot(vColor.rgb, vec3(0.33)));
+                 vec3 directLinen = mix(gRawPlayfieldMapRgb * vec3(0.72, 0.80, 0.70), diffuseColor.rgb * 1.45, clamp(isBorderStripe, 0.0, 1.0));
+               #else
+                 vec3 directLinen = gRawPlayfieldMapRgb * vec3(0.72, 0.80, 0.70);
+               #endif
+               diffuseColor.rgb = mix(diffuseColor.rgb, directLinen, upMask);
+             }
              // 1. Multi-scale woven linen yarn texture readable on 390x844 mobile (macro slub threads + crisp warp/weft crosshatch + woven cream selvedge hem!)
              float warpMacro = sin(p.x * 138.0 + pfNoise(p * 18.0) * 1.4) * 0.5 + 0.5;
              float weftMacro = sin(p.y * 138.0 + pfNoise(p * 18.0 + vec2(4.2, 1.7)) * 1.4) * 0.5 + 0.5;
@@ -988,94 +998,101 @@ export class SurfacePbrLibrary {
              }
              diffuseColor.rgb *= mix(1.0, propShadK * rivalShadK, upMask);
            } else if (abs(uPlayfieldWorldMode - 3.0) < 0.4) {
-             // ABYSSAL AQUARIUM GALLERY: Honed Atlantic charcoal slate cleavage micro-grain + subtle caustic rim sheen + prop & rival shadows!
+             // ABYSSAL AQUARIUM GALLERY: Luxury honed veined Atlantic charcoal-teal slate + handcrafted inlaid Art-Deco brushed-brass compass betting track!
+             // ZERO square-lattice diamond facets & ZERO flat solid MS-Paint teal disc!
              vec2 p = vPlayfieldDapplePos.xz;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y) * smoothstep(-0.08, -0.01, vPlayfieldDapplePos.y);
              float rSlate = length(p);
-             // 1. Silky hand-honed dark Atlantic slate cleavage strata (ZERO blocky white pixel static!)
-             float strataA = pfNoise(vec2(p.x * 9.5 + p.y * 3.8, p.y * 16.0));
-             float strataB = pfNoise(vec2(p.x * 24.0 - p.y * 6.0, p.y * 28.0));
-             float cleavage = 0.90 + (strataA * 0.66 + strataB * 0.34) * 0.16;
-             diffuseColor.rgb *= mix(1.0, cleavage, upMask);
+             // 1. Unleash full-color photographic aquarium_slate_albedo.webp with crisp mineral veining & deep oceanic charcoal-teal patina!
+             float mapLuma = dot(gRawPlayfieldMapRgb, vec3(0.299, 0.587, 0.114));
+             vec3 slateTex = uCuratedPlayfieldLoaded.y > 0.5
+               ? pow(max(gRawPlayfieldMapRgb, vec3(0.004)), vec3(0.92)) * vec3(0.62, 1.06, 1.24)
+               : mix(vec3(0.022, 0.062, 0.078), vec3(0.048, 0.118, 0.142), clamp(mapLuma, 0.0, 1.0));
+             // Contrast-boost real natural stone cleavage veins directly from the photo-real slate map
+             float veinLift = smoothstep(0.045, 0.115, mapLuma);
+             vec3 silkySlate = slateTex * mix(0.84, 1.26, veinLift);
+             // 1b. Handcrafted inlaid Art-Deco brushed antique-brass double perimeter track + 8 subtle compass ticks (turns plain disc into bespoke $50k Oceanarium table!)
+             float outerBrassRing = (1.0 - smoothstep(0.0008, 0.0026, abs(rSlate - 0.356))) * upMask;
+             float innerBrassRing = (1.0 - smoothstep(0.0006, 0.0019, abs(rSlate - 0.341))) * upMask;
+             float brassGrooveAo = (1.0 - smoothstep(0.0020, 0.0068, abs(rSlate - 0.3485))) * upMask;
+             float ang = atan(p.y, p.x);
+             float compassFold = abs(sin(ang * 4.0));
+             float compassTick = (1.0 - smoothstep(0.014, 0.036, compassFold)) * smoothstep(0.324, 0.330, rSlate) * (1.0 - smoothstep(0.356, 0.362, rSlate)) * upMask;
+             float brassInlayMask = clamp(outerBrassRing + innerBrassRing * 0.72 + compassTick * 0.85, 0.0, 1.0);
+             float outerBevelAo = smoothstep(0.358, 0.430, rSlate) * upMask;
+             silkySlate *= (1.0 - brassGrooveAo * 0.40 - outerBevelAo * 0.46);
+             vec3 brushedBrass = vec3(0.24, 0.175, 0.080) * (0.82 + 0.30 * smoothstep(-0.35, 0.38, p.x - p.y * 0.45));
+             silkySlate = mix(silkySlate, brushedBrass, brassInlayMask * 0.58);
+             diffuseColor.rgb = mix(diffuseColor.rgb, silkySlate, upMask);
 
-             // 2. Organic 2-layer domain-warped multi-scale underwater caustic shimmer (ZERO geometric Voronoi/hex grid cells!)
-             float rimBand = smoothstep(0.10, 0.39, rSlate) * (1.0 - smoothstep(0.410, 0.438, rSlate)) * upMask;
-             vec2 cWarp = vec2(
-               pfNoise(p * 4.4 + vec2(uDappleTime * 0.28, -uDappleTime * 0.19) + vec2(1.7, 3.3)),
-               pfNoise(p * 4.4 + vec2(-uDappleTime * 0.22, uDappleTime * 0.26) + vec2(7.4, 2.1))
-             ) - 0.5;
-             // Layer A & rotated non-commensurate Layer B domain-warped water-refraction ribbons
-             vec2 qA = p * 6.2 + cWarp * 1.55 + vec2(uDappleTime * 0.18, uDappleTime * 0.11);
-             vec2 pRot = vec2(p.x * 0.81 - p.y * 0.58, p.x * 0.58 + p.y * 0.81);
-             vec2 qB = pRot * 9.1 - cWarp * 1.25 + vec2(-uDappleTime * 0.14, uDappleTime * 0.20) + vec2(4.6, 8.9);
-             float ribA = 1.0 - abs(pfNoise(qA) * 2.0 - 1.0);
-             float ribB = 1.0 - abs(pfNoise(qB) * 2.0 - 1.0);
-             // Soft organic power-curve shimmer + gentle radial & tank-side falloff so cards pop crisply off dark slate!
-             float causticShimmer = pow(clamp(ribA, 0.0, 1.0), 3.8) * 0.58 + pow(clamp(ribB, 0.0, 1.0), 4.2) * 0.42;
-             float causticInterf = pow(clamp(ribA * ribB * 1.35, 0.0, 1.0), 3.2) * 0.55;
-             float causticSoft = clamp(causticShimmer * 0.65 + causticInterf * 0.65, 0.0, 1.0);
-             float tankBias = 0.28 + 0.72 * (1.0 - smoothstep(-0.38, 0.34, p.y));
-             float edgeFalloff = 1.0 - smoothstep(0.36, 0.44, rSlate);
-             diffuseColor.rgb += vec3(0.026, 0.135, 0.168) * causticSoft * (0.34 + 0.58 * rimBand) * tankBias * edgeFalloff * upMask;
+             // 2. Whisper-soft continuous trigonometric underwater glow strictly along outer tank-facing bevel (ZERO grid cells or geometric facets!)
+             float rimBand = smoothstep(0.22, 0.40, rSlate) * (1.0 - smoothstep(0.415, 0.445, rSlate)) * upMask;
+             float w1 = 0.5 + 0.5 * sin(p.x * 7.2 + p.y * 4.9 + uDappleTime * 0.72);
+             float w2 = 0.5 + 0.5 * cos(p.x * 5.1 - p.y * 8.3 - uDappleTime * 0.58);
+             float smoothShimmer = pow(clamp(w1 * w2, 0.0, 1.0), 1.8);
+             float tankBias = 0.30 + 0.70 * (1.0 - smoothstep(-0.38, 0.34, p.y));
+             diffuseColor.rgb += vec3(0.012, 0.048, 0.062) * smoothShimmer * rimBand * tankBias;
 
-             // 3. Per-pixel Portrait-safe nautical prop contact AO, warm porthole cabin-lamp glow pool & cast shadows!
-             vec2 keyDirA = vec2(-0.451, -0.294);
+             // 3. Dramatic warm overhead gallery pool contrasting against deep cool outer stone + prop AO!
+             vec2 keyDirA = vec2(-0.32, -0.42);
              float propShadA = 1.0;
              float portLampGlow = 0.0;
              if (uSuppressTabletopPropAo < 0.5) {
-               // Portrait-safe left brass compass/chronometer box (-0.254, -0.258)
                vec2 chBase = vec2(-0.254, -0.258);
                float chAo = 1.0 - smoothstep(0.034, 0.062, max(abs(p.x - chBase.x), abs(p.y - chBase.y)));
                float chCast = 1.0 - smoothstep(0.024, 0.052, pfSegDist(p, chBase, chBase + keyDirA * 0.042));
-               propShadA *= (1.0 - chAo * 0.62) * (1.0 - chCast * 0.34);
-               // Portrait-safe right antique-brass nautical porthole cabin lamp (+0.254, -0.258) + warm amber glow pool!
+               propShadA *= (1.0 - chAo * 0.56) * (1.0 - chCast * 0.30);
                vec2 glBase = vec2(0.254, -0.258);
                float dPortLamp = length(p - glBase);
                float glAo = 1.0 - smoothstep(0.034, 0.058, dPortLamp);
-               propShadA *= (1.0 - glAo * 0.62);
+               propShadA *= (1.0 - glAo * 0.56);
                portLampGlow = smoothstep(0.032, 0.058, dPortLamp) * (1.0 - smoothstep(0.058, 0.34, dPortLamp)) * upMask;
              }
-             float aqCenterPool = 1.0 - smoothstep(0.08, 0.44, rSlate);
-             diffuseColor.rgb *= mix(1.0, mix(0.68, 1.18, aqCenterPool), upMask);
-             diffuseColor.rgb += vec3(0.135, 0.084, 0.026) * portLampGlow;
+             float aqCenterPool = 1.0 - smoothstep(0.04, 0.44, rSlate);
+             vec3 aqPoolTint = mix(vec3(0.68, 0.80, 0.90), vec3(1.26, 1.18, 1.06), aqCenterPool);
+             diffuseColor.rgb *= mix(vec3(1.0), aqPoolTint, upMask);
+             diffuseColor.rgb += vec3(0.095, 0.064, 0.024) * portLampGlow;
 
              // 4. Soft Rival-to-Slate Rim Occlusion
              float rivalShadA = 1.0;
              if (uSeatOccFlags.x > 0.5) {
                float nRim = (1.0 - smoothstep(-0.42, -0.24, p.y)) * (1.0 - smoothstep(0.14, 0.32, abs(p.x)));
-               rivalShadA *= (1.0 - nRim * 0.32);
+               rivalShadA *= (1.0 - nRim * 0.28);
              }
              if (uSeatOccFlags.y > 0.5) {
                float wRim = (1.0 - smoothstep(-0.42, -0.24, p.x)) * (1.0 - smoothstep(0.14, 0.30, abs(p.y + 0.05)));
-               rivalShadA *= (1.0 - wRim * 0.30);
+               rivalShadA *= (1.0 - wRim * 0.26);
              }
              if (uSeatOccFlags.z > 0.5) {
                float eRim = smoothstep(0.24, 0.42, p.x) * (1.0 - smoothstep(0.14, 0.30, abs(p.y + 0.05)));
-               rivalShadA *= (1.0 - eRim * 0.34);
+               rivalShadA *= (1.0 - eRim * 0.28);
              }
-             diffuseColor.rgb *= mix(1.0, propShadA * rivalShadA, upMask);
+             diffuseColor.rgb *= mix(vec3(1.0), vec3(propShadA * rivalShadA), upMask);
            } else if (abs(uPlayfieldWorldMode - 4.0) < 0.4) {
-             // SUNLIT GLASS CONSERVATORY: Burled oxblood-mahogany playfield + honed Emperador stone outer bevel rim + dual hearth/garden lighting + prop & rival shadows!
+             // SUNLIT GLASS CONSERVATORY: Unleash full-color French-polished swirling burled oxblood-mahogany + honed Emperador stone outer bevel rim + gleaming antique-brass marquetry inlay!
              vec2 p = vPlayfieldDapplePos.xz;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y) * smoothstep(-0.045, -0.008, vPlayfieldDapplePos.y);
              float rOct = length(p);
              float isStoneRim = smoothstep(0.398, 0.415, rOct);
-             // 1. Rich multi-octave burled walnut-mahogany & burnished saddle-leather playfield patina + octagonal blind-tooled inset border vs honed Emperador stone veins!
-             float burlSwirl = pfNoise(vec2(p.x * 18.0 + sin(p.y * 12.0) * 0.9, p.y * 18.0 + cos(p.x * 11.0) * 0.9));
-             float fineMahog = pfNoise(vec2(p.x * 52.0 + p.y * 8.0, p.y * 16.0 + burlSwirl * 2.4));
-             float leatherPore = pfNoise(p * 145.0);
-             float centerLampPool = 1.0 - smoothstep(0.08, 0.42, rOct);
-             float woodPatina = 0.74 + burlSwirl * 0.28 + fineMahog * 0.18 + leatherPore * 0.10 + centerLampPool * 0.10;
-             // Subtle recessed octagonal perimeter tooling groove just inside brass inlay (eliminates flat brown tabletop look!)
+             if (uCuratedPlayfieldLoaded.z > 0.5) {
+               // Direct full-color swirling burl mahogany (ZERO flat peanut-butter cardboard wash!)
+               vec3 directBurl = pow(max(gRawPlayfieldMapRgb, vec3(0.004)), vec3(0.95)) * vec3(1.32, 1.14, 1.02);
+               vec3 emperadorStone = vec3(0.16, 0.13, 0.11) * (0.78 + 0.50 * dot(gRawPlayfieldMapRgb, vec3(0.3, 0.5, 0.2)));
+               diffuseColor.rgb = mix(diffuseColor.rgb, mix(directBurl, emperadorStone, isStoneRim), upMask);
+             }
+             float centerLampPool = 1.0 - smoothstep(0.06, 0.42, rOct);
              vec2 octP = abs(p);
              float octMetric = max(max(octP.x, octP.y), (octP.x + octP.y) * 0.7071);
-             float innerBevelGroove = (1.0 - smoothstep(0.002, 0.007, abs(octMetric - 0.352))) * (1.0 - isStoneRim) * upMask;
-             float brassInlayLine = (1.0 - smoothstep(0.0006, 0.0022, abs(octMetric - 0.365))) * (1.0 - isStoneRim) * upMask;
-             float edgeVignette = smoothstep(0.30, 0.40, octMetric) * (1.0 - isStoneRim) * upMask;
+             float innerBevelGroove = (1.0 - smoothstep(0.0018, 0.0072, abs(octMetric - 0.352))) * (1.0 - isStoneRim) * upMask;
+             float brassInlayLine = (1.0 - smoothstep(0.0007, 0.0026, abs(octMetric - 0.366))) * (1.0 - isStoneRim) * upMask;
+             float brassInnerFillet = (1.0 - smoothstep(0.0005, 0.0018, abs(octMetric - 0.340))) * (1.0 - isStoneRim) * upMask;
+             float edgeVignette = smoothstep(0.28, 0.40, octMetric) * (1.0 - isStoneRim) * upMask;
              float stoneVein = pfNoise(vec2(p.x * 24.0 + p.y * 9.0, p.y * 28.0));
-             diffuseColor.rgb *= mix(woodPatina * (1.0 - innerBevelGroove * 0.34 - edgeVignette * 0.34), 0.85 + stoneVein * 0.26, isStoneRim);
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.54, 0.40, 0.16), brassInlayLine * 0.48);
-             diffuseColor.rgb += vec3(0.056, 0.036, 0.013) * centerLampPool * (1.0 - isStoneRim) * upMask;
+             float woodMod = (0.82 + centerLampPool * 0.34) * (1.0 - innerBevelGroove * 0.40 - edgeVignette * 0.38);
+             diffuseColor.rgb *= mix(1.0, mix(woodMod, 0.85 + stoneVein * 0.26, isStoneRim), upMask);
+             vec3 marquetryBrass = vec3(0.76, 0.56, 0.22) * (0.85 + 0.30 * smoothstep(-0.35, 0.35, p.x - p.y * 0.4));
+             diffuseColor.rgb = mix(diffuseColor.rgb, marquetryBrass, clamp(brassInlayLine * 0.76 + brassInnerFillet * 0.45, 0.0, 1.0));
+             diffuseColor.rgb += vec3(0.064, 0.038, 0.013) * centerLampPool * (1.0 - isStoneRim) * upMask;
 
              // 2. Dual-temperature illumination: rich flickering hearth firelight from left + golden afternoon garden sunbeams from right!
              float flk = 0.58 + 0.24 * sin(uDappleTime * 7.8) + 0.18 * cos(uDappleTime * 13.1 + 0.9);
@@ -1182,20 +1199,31 @@ export class SurfacePbrLibrary {
              }
              diffuseColor.rgb *= mix(1.0, propAoP * rivalShadP, upMask);
            } else if (abs(uPlayfieldWorldMode - 6.0) < 0.4) {
-             // MIDNIGHT JAZZ & VELVET PARLOR: Authentic tactile British racing-emerald wool baize micro-nap sheen + candlelight glow + prop & bolster shadows!
+             // MIDNIGHT JAZZ & VELVET PARLOR: Direct full-color British racing-emerald worsted wool baize + candlelight glow + prop & bolster shadows!
              vec2 p = vPlayfieldDapplePos.xz;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y);
+             if (uCuratedPlayfieldLoaded.w > 0.5) {
+               // Direct full-color woven emerald wool baize (preserving woven gold piping from GLB vertex colors!)
+               #if defined( USE_COLOR_ALPHA ) || defined( USE_COLOR )
+                 float isGoldPipe = smoothstep(0.04, 0.12, vColor.r - vColor.b * 1.15);
+                 vec3 directBaize = mix(gRawPlayfieldMapRgb * vec3(0.68, 0.92, 0.72), diffuseColor.rgb * 1.6, clamp(isGoldPipe, 0.0, 1.0));
+               #else
+                 vec3 directBaize = gRawPlayfieldMapRgb * vec3(0.68, 0.92, 0.72);
+               #endif
+               diffuseColor.rgb = mix(diffuseColor.rgb, directBaize, upMask);
+             }
              // 1. Fine woven worsted wool baize anisotropic brushed-nap & dramatic Pullman-grade chiaroscuro center lamp pool!
              float nap = pfNoise(p * 148.0 + vec2(5.1, 2.3));
              float brushed = pfNoise(vec2(p.x * 20.0 + sin(p.y * 12.0) * 0.35, p.y * 44.0));
              float centerGlow = 1.0 - smoothstep(0.05, 0.44, length((p - vec2(0.04, -0.04)) * vec2(0.92, 1.12)));
-             diffuseColor.rgb *= mix(1.0, mix(0.46, 1.30, centerGlow) * (0.89 + nap * 0.09 + brushed * 0.09), upMask);
-             // Soft bolster overhang crevice AO + subtle antique-gold fillet kiss hugging the outer baize edge
+             diffuseColor.rgb *= mix(1.0, mix(0.48, 1.32, centerGlow) * (0.89 + nap * 0.09 + brushed * 0.09), upMask);
+             // Soft bolster overhang crevice AO + subtle antique-gold double fillet hugging the outer baize edge
              float edgeEllip = length(p / vec2(0.415, 0.335));
              float bolsterAo = smoothstep(0.80, 1.02, edgeEllip) * upMask;
-             float velvetGoldEdge = (1.0 - smoothstep(0.004, 0.016, abs(edgeEllip - 0.905))) * upMask;
-             diffuseColor.rgb *= (1.0 - bolsterAo * 0.48);
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.25, 0.11), velvetGoldEdge * 0.22);
+             float velvetGoldEdge = (1.0 - smoothstep(0.004, 0.015, abs(edgeEllip - 0.905))) * upMask;
+             float velvetGoldInner = (1.0 - smoothstep(0.003, 0.010, abs(edgeEllip - 0.865))) * upMask;
+             diffuseColor.rgb *= (1.0 - bolsterAo * 0.50);
+             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.52, 0.38, 0.16), clamp(velvetGoldEdge * 0.42 + velvetGoldInner * 0.24, 0.0, 1.0));
 
              // 2. Live flickering warm crystal candle-lamp pool hugging the Portrait-safe RIGHT corner (+0.218, -0.202) & spilling across center wool!
              float propShadV = 1.0;
@@ -1273,14 +1301,18 @@ export class SurfacePbrLibrary {
              // Preserve real hand-loomed linen weave roughnessMap variation without plastic glare!
              roughnessFactor = clamp(roughnessFactor, 0.78, 0.95);
            } else if (abs(uPlayfieldWorldMode - 3.0) < 0.4) {
-             // Authentic honed matte Atlantic charcoal slate (eliminates wet-marble specular glare hotspot on topdown & 6-Max!)
-             float slR = pfNoise(vPlayfieldDapplePos.xz * 22.0 + vec2(4.1, 2.7));
-             roughnessFactor = mix(0.68, 0.79, slR);
+             // Authentic honed veined Atlantic slate: smooth mineral veins & inlaid brass ring gleam satin (0.30..0.44) while matte slate pockets stay rich (0.72)!
+             float rSlR = length(vPlayfieldDapplePos.xz);
+             float isBrassR = clamp((1.0 - smoothstep(0.001, 0.003, abs(rSlR - 0.356))) + (1.0 - smoothstep(0.001, 0.0024, abs(rSlR - 0.341))), 0.0, 1.0);
+             float slLuma = dot(gRawPlayfieldMapRgb, vec3(0.299, 0.587, 0.114));
+             float veinSheen = smoothstep(0.045, 0.115, slLuma);
+             roughnessFactor = mix(mix(0.72, 0.40, veinSheen), 0.24, isBrassR);
            } else if (abs(uPlayfieldWorldMode - 4.0) < 0.4) {
-             // Satin oiled burled oxblood-mahogany playfield vs honed Emperador stone outer bezel rim (zero plastic hotspot!)
+             // French-polish satin-gloss burled oxblood-mahogany (0.24..0.44 modulated by real burl figure!) vs honed Emperador stone outer bezel!
              float isStoneR = smoothstep(0.398, 0.415, length(vPlayfieldDapplePos.xz));
-             float burlR = pfNoise(vPlayfieldDapplePos.xz * 20.0 + vec2(2.3, 5.1));
-             roughnessFactor = mix(mix(0.52, 0.62, burlR), 0.64, isStoneR);
+             float burlLuma = dot(gRawPlayfieldMapRgb, vec3(0.299, 0.587, 0.114));
+             float burlGloss = smoothstep(0.03, 0.16, burlLuma);
+             roughnessFactor = mix(mix(0.44, 0.24, burlGloss), 0.52, isStoneR);
            } else if (abs(uPlayfieldWorldMode - 5.0) < 0.4) {
              // Preserve full 1024px pebbled_leather_roughness.webp pebble-crown satin sheen (0.54-0.62) vs matte hide crevices (0.78-0.84)!
              roughnessFactor = clamp(roughnessFactor, 0.52, 0.84);
@@ -1363,7 +1395,7 @@ export class SurfacePbrLibrary {
              float cw2 = sin(vMetalWorldPos.z * 18.0 - sin(vMetalWorldPos.x * 13.0 - uMetalTime * 0.75) * 1.3 - uMetalTime * 0.95);
              float caust = pow(max(0.0, cw1 * 0.5 + cw2 * 0.5), 3.0);
              float tankSide = 0.45 + 0.55 * (1.0 - smoothstep(-0.42, 0.36, vMetalWorldPos.z));
-             totalEmissiveRadiance += vec3(0.06, 0.28, 0.32) * caust * isRim * upFacing * tankSide;
+             totalEmissiveRadiance += vec3(0.018, 0.078, 0.095) * caust * isRim * upFacing * tankSide;
            }`,
         );
     };
@@ -1467,6 +1499,14 @@ export class SurfacePbrLibrary {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
+           if (abs(uIndoorWoodMode - 3.0) < 0.4 && (abs(vIndoorWoodPos.x) > 0.34 || vIndoorWoodPos.z < -0.44)) {
+             // Tactile leather/walnut chair upholstery grain + soft seated-character backrest/seat contact AO (kills flat smooth plastic CG chairs!)
+             float grainA = sin(vIndoorWoodPos.x * 84.0 + vIndoorWoodPos.y * 22.0) * cos(vIndoorWoodPos.z * 78.0 - vIndoorWoodPos.y * 36.0);
+             float stitchPebble = sin(vIndoorWoodPos.x * 165.0) * sin(vIndoorWoodPos.y * 165.0 + vIndoorWoodPos.z * 140.0);
+             float seatBackZone = smoothstep(-0.34, -0.18, vIndoorWoodPos.y) * (1.0 - smoothstep(0.18, 0.34, vIndoorWoodPos.y));
+             float chairAo = 1.0 - seatBackZone * 0.42;
+             diffuseColor.rgb *= (0.76 + 0.08 * grainA + 0.04 * stitchPebble) * chairAo;
+           }
            if (abs(uIndoorWoodMode - 5.0) < 0.4 && vIndoorWoodPos.y > 0.0002 && vIndoorWoodPos.y < 0.008) {
              // Crisp 1928 Compagnie Internationale des Wagons-Lits Orient Express 1st-Class boarding ticket engraving
              // (replaces blurry blank white rectangle next to Pullman tea glass with 0 extra draw calls!)
@@ -1505,8 +1545,11 @@ export class SurfacePbrLibrary {
              // Calm hand-rubbed satin oiled honey-walnut planks & matte painted cream chairs (eliminates blown-out white plank glare on right orbit!)
              roughnessFactor = clamp(max(roughnessFactor, 0.64), 0.62, 0.88);
            } else if (abs(uIndoorWoodMode - 3.0) < 0.4) {
-             // Art-Deco walnut gallery chair frames & matte deep-teal leather upholstery
-             roughnessFactor = clamp(max(roughnessFactor, 0.56), 0.56, 0.78);
+             // Deep matte tufted marine leather & hand-rubbed satin dark walnut-bronze chairs (kills bright glossy blue-plastic reflection!)
+             float isChairPos = step(0.34, abs(vIndoorWoodPos.x)) + step(vIndoorWoodPos.z, -0.44);
+             roughnessFactor = isChairPos > 0.5
+               ? clamp(max(roughnessFactor, 0.88), 0.86, 0.96)
+               : clamp(max(roughnessFactor, 0.66), 0.64, 0.84);
            } else if (abs(uIndoorWoodMode - 4.0) < 0.4) {
              // Carved conservatory oxblood-mahogany chairs & warm matte Chesterfield leather
              roughnessFactor = clamp(max(roughnessFactor, 0.56), 0.56, 0.80);
@@ -1860,6 +1903,7 @@ export class SurfacePbrLibrary {
            uniform float uParkWoodActive;
            uniform vec2 uHideParkCornerProps;
            varying vec3 vParkWoodWorldPos;
+           varying vec3 vParkWoodUnscaledPos;
            varying vec3 vParkWoodLocalPos;
            varying vec3 vParkWoodNormal;`,
         )
@@ -1867,20 +1911,25 @@ export class SurfacePbrLibrary {
           '#include <begin_vertex>',
           `#include <begin_vertex>
            vec3 pwWpInit = (modelMatrix * vec4(transformed, 1.0)).xyz;
-           if (uParkWoodActive > 0.5 && pwWpInit.y > -0.001 && abs(pwWpInit.x) < 0.455 && abs(pwWpInit.z) < 0.365) {
-             bool isBoltV = abs(abs(pwWpInit.x) - 0.422) < 0.012 && pwWpInit.y < 0.0042;
-             // Synced 1:1 with exact Portrait-safe GLB prop coordinates (west compass -0.310/-0.308 + cloth -0.284/-0.298; east thermos +0.258/-0.304 + mug +0.326/-0.286)!
+           float pwScaleX = max(0.001, length(modelMatrix[0].xyz));
+           float pwScaleZ = max(0.001, length(modelMatrix[2].xyz));
+           vec3 pwUnscaledInit = vec3(pwWpInit.x / pwScaleX, pwWpInit.y, pwWpInit.z / pwScaleZ);
+           if (uParkWoodActive > 0.5 && pwUnscaledInit.y > -0.001 && abs(pwUnscaledInit.x) < 0.455 && abs(pwUnscaledInit.z) < 0.365) {
+             bool isBoltV = abs(abs(pwUnscaledInit.x) - 0.422) < 0.012 && pwUnscaledInit.y < 0.0042;
+             // Synced 1:1 with exact Portrait-safe GLB prop coordinates even when StaticTable.scale.x = 1.16 in 6-Max Poker!
              bool hideWestProp = uHideParkCornerProps.x > 0.5 && !isBoltV &&
-               (length(pwWpInit.xz - vec2(-0.310, -0.308)) < 0.044 || max(abs(pwWpInit.x + 0.284), abs(pwWpInit.z + 0.298)) < 0.068);
+               (length(pwUnscaledInit.xz - vec2(-0.310, -0.308)) < 0.052 || max(abs(pwUnscaledInit.x + 0.284), abs(pwUnscaledInit.z + 0.298)) < 0.076);
              bool hideEastProp = uHideParkCornerProps.y > 0.5 && !isBoltV &&
-               (length(pwWpInit.xz - vec2(0.258, -0.304)) < 0.046 || length(pwWpInit.xz - vec2(0.326, -0.286)) < 0.056);
+               (length(pwUnscaledInit.xz - vec2(0.258, -0.304)) < 0.054 || length(pwUnscaledInit.xz - vec2(0.326, -0.286)) < 0.064);
              if (hideWestProp || hideEastProp) {
                transformed.y = -0.024;
                pwWpInit = (modelMatrix * vec4(transformed, 1.0)).xyz;
+               pwUnscaledInit = vec3(pwWpInit.x / pwScaleX, pwWpInit.y, pwWpInit.z / pwScaleZ);
              }
            }
            vParkWoodLocalPos = transformed;
            vParkWoodWorldPos = pwWpInit;
+           vParkWoodUnscaledPos = pwUnscaledInit;
            vParkWoodNormal = normalize(mat3(modelMatrix) * objectNormal);`,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -1890,6 +1939,7 @@ export class SurfacePbrLibrary {
            uniform float uParkWoodTime;
            uniform float uParkWoodActive;
            varying vec3 vParkWoodWorldPos;
+           varying vec3 vParkWoodUnscaledPos;
            varying vec3 vParkWoodLocalPos;
            varying vec3 vParkWoodNormal;
            float gPropIsAboveTable = 0.0;
@@ -1907,8 +1957,8 @@ export class SurfacePbrLibrary {
         .replace(
           '#include <map_fragment>',
           `#ifdef USE_MAP
-             gPropIsAboveTable = (uParkWoodActive > 0.5 && vParkWoodWorldPos.y > 0.0008 && abs(vParkWoodWorldPos.x) < 0.455 && abs(vParkWoodWorldPos.z) < 0.365) ? 1.0 : 0.0;
-             gIsNonWoodPart = (gPropIsAboveTable > 0.5 || (uParkWoodActive > 0.5 && vParkWoodWorldPos.y < -0.714)) ? 1.0 : 0.0;
+             gPropIsAboveTable = (uParkWoodActive > 0.5 && vParkWoodUnscaledPos.y > 0.0008 && abs(vParkWoodUnscaledPos.x) < 0.455 && abs(vParkWoodUnscaledPos.z) < 0.365) ? 1.0 : 0.0;
+             gIsNonWoodPart = (gPropIsAboveTable > 0.5 || (uParkWoodActive > 0.5 && vParkWoodUnscaledPos.y < -0.714)) ? 1.0 : 0.0;
              if (gIsNonWoodPart < 0.5) {
                vec4 sampledDiffuseColor = texture2D(map, vMapUv);
                gWoodGrainLuma = dot(sampledDiffuseColor.rgb, vec3(0.299, 0.587, 0.114));
@@ -1921,7 +1971,7 @@ export class SurfacePbrLibrary {
           `#include <color_fragment>
            if (uParkWoodActive > 0.5) {
              if (gPropIsAboveTable > 0.5) {
-               vec3 wp = vParkWoodWorldPos;
+               vec3 wp = vParkWoodUnscaledPos;
                vec2 xz = wp.xz;
                // Synced 1:1 to Portrait-safe Park Bench GLB diorama prop centers (park_bench_table.glb)!
                float dThermos = length(xz - vec2(0.258, -0.304));
@@ -2326,6 +2376,14 @@ export class SurfacePbrLibrary {
       }
       if (kind === 'pebbled_leather') {
         this.pebbledLeatherLoadedUniform.value = 1.0;
+      } else if (kind === 'linen_weave') {
+        this.curatedPlayfieldLoadedUniform.value.x = 1.0;
+      } else if (kind === 'veined_slate') {
+        this.curatedPlayfieldLoadedUniform.value.y = 1.0;
+      } else if (kind === 'burled_wood') {
+        this.curatedPlayfieldLoadedUniform.value.z = 1.0;
+      } else if (kind === 'wool_baize') {
+        this.curatedPlayfieldLoadedUniform.value.w = 1.0;
       }
 
       const mats = this.boundMaterials.get(kind);
@@ -2428,7 +2486,12 @@ export class SurfacePbrLibrary {
 
         if (mat.name === 'MasterWoodPBR' || mat.name === 'MasterMattePBR') {
           this.bindMat(woodKind, mat, wood);
-          mat.envMapIntensity = playfieldKind === 'pebbled_leather' ? 0.68 : 0.48;
+          mat.envMapIntensity =
+            playfieldKind === 'veined_slate'
+              ? 0.14
+              : playfieldKind === 'pebbled_leather'
+                ? 0.52
+                : 0.34;
           if (playfieldKind === 'park_cedar') {
             this.ensureParkWoodAndPropsShader(mat);
           } else {
@@ -2436,7 +2499,7 @@ export class SurfacePbrLibrary {
           }
         } else if (mat.name === 'MasterMetallicPBR') {
           this.bindMat('brushed_metal', mat, metal);
-          mat.envMapIntensity = 0.85;
+          mat.envMapIntensity = 1.18;
           if (playfieldKind === 'veined_slate') {
             this.ensureMetalCausticSheenShader(mat);
           } else if (playfieldKind === 'pebbled_leather') {
@@ -2444,7 +2507,14 @@ export class SurfacePbrLibrary {
           }
         } else if (mat.name === 'MasterPlayfieldPBR') {
           this.bindMat(playfieldKind, mat, playfield);
-          mat.envMapIntensity = playfieldKind === 'pebbled_leather' ? 0.34 : 0.28;
+          mat.envMapIntensity =
+            playfieldKind === 'burled_wood'
+              ? 0.56
+              : playfieldKind === 'veined_slate'
+                ? 0.46
+                : playfieldKind === 'pebbled_leather'
+                  ? 0.42
+                  : 0.32;
           this.ensurePlayfieldSunDappleShader(mat);
         } else if (mat.name === 'MasterFabricLeatherPBR') {
           this.bindMat('pebbled_leather', mat, leather);
@@ -2588,31 +2658,40 @@ export class SurfacePbrLibrary {
           hVal = stoneMask * (0.55 + cleft * 0.25 + micro * 0.08);
           rough = lerp(0.94, 0.76, stoneMask);
         } else if (worldId === 'aquarium_slate') {
-          // Honed 1920s Art Deco deep petrol-slate terrazzo slabs with subtle dark bronze hairline joints (zero bright grid glare!)
-          baseRoughness = 0.34;
-          baseMetalness = 0.08;
-          normalStrength = 1.35;
-          normalScale = 0.20;
-          repeat = 3.2;
+          // Large-format honed dark Atlantic basalt gallery flagstones with recessed antique-brass Art-Deco divider strips & crisp mineral depth (ZERO blurry swimming-pool tiles!)
+          baseRoughness = 0.30;
+          baseMetalness = 0.12;
+          normalStrength = 1.85;
+          normalScale = 0.34;
+          repeat = 3.6;
 
           const su = u % 1;
           const sv = v % 1;
           const edge = Math.min(su, 1 - su, sv, 1 - sv);
-          const jointLine = 1.0 - smoothstep(0.005, 0.015, edge);
+          const groutGroove = 1.0 - smoothstep(0.012, 0.028, edge);
+          const brassInlay = 1.0 - smoothstep(0.003, 0.009, edge);
+          // Secondary diagonal Art-Deco corner diamond brass stud at flagstone intersections
+          const cornerDist = Math.hypot(Math.min(su, 1 - su), Math.min(sv, 1 - sv));
+          const cornerStud = 1.0 - smoothstep(0.026, 0.042, cornerDist);
 
-          const cloud = fbmTileable(u, v, 6, 4, 149);
-          const chipA = Math.pow(valueNoiseTileable(u * 48, v * 48, 48, 157), 3.2);
-          const chipB = Math.pow(valueNoiseTileable(u * 72, v * 72, 72, 163), 3.8);
+          const cloud = fbmTileable(u, v, 8, 4, 149);
+          const strata = fbmTileable(u * 1.5, v * 0.8, 12, 3, 173);
+          const chipA = Math.pow(valueNoiseTileable(u * 64, v * 64, 64, 157), 3.4);
 
-          const tr = lerp(14, 27, cloud) + chipA * 14 + chipB * 22;
-          const tg = lerp(27, 47, cloud) + chipA * 20 + chipB * 24;
-          const tb = lerp(34, 56, cloud) + chipA * 22 + chipB * 18;
+          const tr = lerp(12, 24, cloud * 0.65 + strata * 0.35) + chipA * 10;
+          const tg = lerp(20, 36, cloud * 0.65 + strata * 0.35) + chipA * 14;
+          const tb = lerp(26, 44, cloud * 0.65 + strata * 0.35) + chipA * 16;
 
-          r = lerp(tr, 62, jointLine * 0.36);
-          g = lerp(tg, 58, jointLine * 0.36);
-          b = lerp(tb, 44, jointLine * 0.36);
-          hVal = 0.52 + cloud * 0.08 + chipA * 0.03 - jointLine * 0.08;
-          rough = lerp(0.34, 0.24, jointLine);
+          const groutedR = lerp(tr, 7, groutGroove * 0.65);
+          const groutedG = lerp(tg, 11, groutGroove * 0.65);
+          const groutedB = lerp(tb, 14, groutGroove * 0.65);
+
+          const brassMix = Math.max(brassInlay * 0.72, cornerStud * 0.65);
+          r = lerp(groutedR, 126, brassMix);
+          g = lerp(groutedG, 102, brassMix);
+          b = lerp(groutedB, 56, brassMix);
+          hVal = 0.56 + cloud * 0.09 + strata * 0.05 - groutGroove * 0.22 + brassMix * 0.06;
+          rough = lerp(lerp(0.36, 0.24, cloud), 0.22, brassMix);
         } else if (worldId === 'pullman_express') {
           // Luxury Wagons-Lits woven claret-burgundy & muted antique-bronze Axminster compartment carpet (calm low-contrast weave!)
           baseRoughness = 0.91;

@@ -482,30 +482,9 @@ function createKitchenLivingGeometry(): THREE.BufferGeometry {
 function createAquariumLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
-  // 1. Swaying Giant Ocean Kelp clusters anchored along lower basalt seabed corners (back layer)
-  const kelpSpots: Array<{ u: number; vBot: number; w: number; h: number; phase: number; flip?: boolean }> = [
-    { u: 0.120, vBot: 0.082, w: 0.42, h: 0.60, phase: 0.3, flip: false },
-    { u: 0.292, vBot: 0.088, w: 0.34, h: 0.46, phase: 2.1, flip: true },
-    { u: 0.712, vBot: 0.088, w: 0.34, h: 0.46, phase: 4.0, flip: false },
-    { u: 0.878, vBot: 0.082, w: 0.42, h: 0.60, phase: 1.4, flip: true },
-  ];
-  for (const k of kelpSpots) {
-    const [kx, ky] = vistaUvToWorld(k.u, k.vBot, 0.18, AQUARIUM_Y_BOT);
-    appendSubdividedPatch(b, {
-      x0: kx - k.w * 0.5,
-      x1: kx + k.w * 0.5,
-      y0: ky,
-      y1: ky + k.h,
-      zOffset: 0.18,
-      followCyclo: true,
-      cols: 3,
-      rows: 6,
-      uvRect: AQUARIUM_UV.kelp,
-      propKind: 13,
-      params: [kx, ky, k.phase, 1.0],
-      flipU: k.flip,
-    });
-  }
+  // 1. (Kelp billboard cutouts removed: prevented green cutout blobs hovering across the front Aquarium balcony railing
+  //    and stretched vertical green streaks behind East-seat Cleo close-ups. Pelagic Manta Ray, Moon Jellyfish,
+  //    reef fish schools & rising micro-bubbles remain 100% active behind the Art-Deco tank glass!)
 
   // 2. Two translucent pulsing Moon Jellyfish framed cleanly in the open turquoise water gaps clear of Gus & Hector!
   const jellies: Array<{ u: number; v: number; w: number; phase: number; zOff: number }> = [
@@ -1082,23 +1061,20 @@ export class IndoorLivingWorld {
              }
 
              // 3. Seamless Architectural Honey-Oak Crown Molding & Sunlit Whitewashed Farmhouse Plaster Ceiling
-             //    Starts at rawV = 0.89 -> 0.96 (strictly BEFORE imgV ever clamps at 0.995!) and uses constant plaster
-             //    albedo + perspective timber ceiling joists (ZERO uVista-varying top-row vertical barcode smears on Portrait!)
-             if (rawV > 0.89) {
-               float ceilT = smoothstep(0.895, 0.962, rawV);
-               float vaultRise = smoothstep(0.93, 1.75, rawV);
-               float depthScale = 1.0 + max(0.0, rawV - 0.94) * 1.15;
+             //    Starts at rawV = 0.955 -> 1.025 so standard close-ups stay 100% framed in sunlit kitchen architecture (ZERO flat ceiling strip!)
+             if (rawV > 0.955) {
+               float ceilT = smoothstep(0.958, 1.025, rawV);
+               float vaultRise = smoothstep(0.98, 1.75, rawV);
+               float depthScale = 1.0 + max(0.0, rawV - 0.98) * 1.15;
                float perspU = 0.50 + (uVista - 0.50) / depthScale;
-               // Sculpted honey-oak farmhouse crown cornice sealing the vista wall -> ceiling seam cleanly
-               float corniceBand = smoothstep(0.905, 0.925, rawV) * (1.0 - smoothstep(0.955, 0.975, rawV));
-               float corniceShadow = 1.0 - smoothstep(0.002, 0.012, abs(rawV - 0.958));
-               // Subtle receding exposed farmhouse oak ceiling rafters converging cleanly overhead
+               float corniceBand = smoothstep(0.962, 0.982, rawV) * (1.0 - smoothstep(1.015, 1.035, rawV));
+               float corniceShadow = 1.0 - smoothstep(0.002, 0.012, abs(rawV - 1.015));
                float joistDist = abs(fract((perspU - 0.08) * 3.5) - 0.5);
-               float oakJoist = (1.0 - smoothstep(0.014, 0.032, joistDist)) * smoothstep(0.965, 1.04, rawV);
+               float oakJoist = (1.0 - smoothstep(0.014, 0.032, joistDist)) * smoothstep(1.02, 1.09, rawV);
                float plasterGrain = 0.985 + 0.015 * sin(vIndoorWorld.x * 11.0 + vIndoorWorld.y * 14.0) * cos(vIndoorWorld.x * 7.0 - vIndoorWorld.y * 9.0);
-               vec3 plasterBase = mix(vec3(0.56, 0.49, 0.39), vec3(0.36, 0.30, 0.23), vaultRise) * plasterGrain;
-               vec3 honeyOak = vec3(0.24, 0.16, 0.095) * (1.0 - vaultRise * 0.30);
-               vec3 kitchenCeil = mix(plasterBase, honeyOak, clamp(oakJoist * 0.72 + corniceBand * 0.65, 0.0, 0.85));
+               vec3 plasterBase = mix(vec3(0.46, 0.40, 0.32), vec3(0.30, 0.25, 0.19), vaultRise) * plasterGrain;
+               vec3 honeyOak = vec3(0.20, 0.13, 0.08) * (1.0 - vaultRise * 0.30);
+               vec3 kitchenCeil = mix(plasterBase, honeyOak, clamp(oakJoist * 0.55 + corniceBand * 0.58, 0.0, 0.78));
                kitchenCeil *= 1.0 - corniceShadow * 0.22;
                col = mix(col, kitchenCeil, ceilT);
              }
@@ -1130,35 +1106,29 @@ export class IndoorLivingWorld {
              float sconceBreath = 0.72 + 0.28 * sin(uIndoorTime * 2.1);
              col += vec3(0.18, 0.11, 0.032) * sconceMask * sconceBreath;
 
-             // 3. Clean architectural orbital flank continuation (dark fluted verdigris-bronze Art-Deco pilasters)
+             // 2b. Deepen & softly vignette the lower architectural wainscot band below the aquarium glass rail (imgV < 0.28)
+             //     so stark flat turquoise horizontal bands never cut straight behind Cleo's/Gus's shoulders — makes glowing tank & foreground rivals POP!
+             float lowerWallVignette = 1.0 - smoothstep(0.06, 0.30, imgV);
+             col *= mix(vec3(1.0), vec3(0.32, 0.40, 0.44), lowerWallVignette * 0.82);
+
+             // 3. Clean architectural orbital flank continuation (deep textured dark basalt & recessed Art-Deco bronze wall panels — ZERO vertical green sine stripes!)
              if (flankBlend > 0.001) {
-               float flute = 0.5 + 0.5 * sin(vIndoorWorld.x * 24.0);
-               vec3 bronzeCol = mix(vec3(0.024, 0.038, 0.036), vec3(0.058, 0.084, 0.074), flute);
-               col = mix(col, bronzeCol, flankBlend);
+               float wallVignette = mix(0.92, 0.42, smoothstep(2.15, 4.40, absWx));
+               float panelSeam = 1.0 - smoothstep(0.004, 0.016, abs(fract(vIndoorWorld.x * 0.95) - 0.5));
+               float dadoBand = smoothstep(0.22, 0.25, imgV) * (1.0 - smoothstep(0.27, 0.31, imgV));
+               float stoneMicro = 0.94 + 0.06 * sin(vIndoorWorld.x * 31.0 + vIndoorWorld.y * 19.0) * cos(vIndoorWorld.x * 17.0 - vIndoorWorld.y * 23.0);
+               vec3 basaltPanel = mix(vec3(0.012, 0.022, 0.028), vec3(0.024, 0.040, 0.046), smoothstep(0.18, 0.78, imgV)) * stoneMicro;
+               basaltPanel *= 1.0 - panelSeam * 0.36;
+               basaltPanel += vec3(0.032, 0.026, 0.014) * dadoBand * 0.55;
+               col = mix(col, basaltPanel * wallVignette, flankBlend);
              }
 
-             // 4. Crisp Sculpted Art-Deco Verdigris-Bronze Rotunda Cornice & Coffered Museum Dome above rawV > 0.89 (strictly BEFORE 0.995 clamp!)
-             if (rawV > 0.89) {
-               float domeT = smoothstep(0.895, 0.962, rawV);
-               float corniceBand = smoothstep(0.905, 0.925, rawV) * (1.0 - smoothstep(0.962, 0.982, rawV));
-               float brassFilletA = 1.0 - smoothstep(0.002, 0.007, abs(rawV - 0.922));
-               float brassFilletB = 1.0 - smoothstep(0.002, 0.007, abs(rawV - 0.965));
-               float dColA = min(abs(uVista - 0.062), abs(uVista - 0.356));
-               float dColB = min(abs(uVista - 0.644), abs(uVista - 0.938));
-               float minColD = min(dColA, dColB);
-               float colRib = 1.0 - smoothstep(0.006, 0.014, minColD);
-               float colBevel = 1.0 - smoothstep(0.002, 0.006, abs(minColD - 0.011));
-               float ringDist = abs(fract((rawV - 0.97) * 2.8) - 0.5);
-               float crossBeam = 1.0 - smoothstep(0.018, 0.042, ringDist);
-               float crossBevel = 1.0 - smoothstep(0.008, 0.020, abs(ringDist - 0.034));
-               float vaultDepth = smoothstep(0.95, 1.55, rawV);
-               vec3 deepCoffer = mix(vec3(0.018, 0.044, 0.052), vec3(0.007, 0.017, 0.023), vaultDepth);
-               vec3 bronzeRib = vec3(0.042, 0.072, 0.062) * (1.0 - vaultDepth * 0.42);
-               vec3 domeCol = mix(deepCoffer, bronzeRib, clamp(colRib * 0.86 + crossBeam * 0.52, 0.0, 0.90));
-               domeCol += vec3(0.038, 0.058, 0.044) * clamp(colBevel * 0.55 + crossBevel * 0.36, 0.0, 0.70) * (1.0 - vaultDepth * 0.5);
-               domeCol = mix(domeCol, vec3(0.046, 0.078, 0.066), corniceBand * 0.88);
-               domeCol += vec3(0.068, 0.082, 0.052) * clamp(brassFilletA + brassFilletB, 0.0, 1.0) * 0.72;
-               col = mix(col, domeCol, domeT);
+             // 4. Deep Shadowed Art-Deco Verdigris-Bronze Rotunda Soffit raised to rawV > 0.955 (ZERO low ceiling bars in close-up / Split-Screen!)
+             if (rawV > 0.955) {
+               float domeT = smoothstep(0.958, 1.030, rawV);
+               float vaultDepth = smoothstep(0.97, 1.55, rawV);
+               vec3 deepCoffer = mix(vec3(0.014, 0.030, 0.036), vec3(0.005, 0.012, 0.016), vaultDepth);
+               col = mix(col, deepCoffer, domeT);
              }
 
              // 5. Below rawV < 0.015 (behind dark basalt gallery curb): smooth abyssal basalt plinth (ZERO vertical CLAMP_TO_EDGE barcode smear!)
@@ -1394,11 +1364,11 @@ export class IndoorLivingWorld {
                col = mix(col, walnutPil * depthFade, velvetFlank);
              }
 
-             // 3. Seamless 1920s Art-Deco Recessed Gilded-Coffer & Dark-Emerald Penthouse Ceiling starting at rawV = 0.90 -> 0.965 (ZERO top barcode smear!)
-             if (rawV > 0.90) {
-               float ceilT = smoothstep(0.905, 0.965, rawV);
-               float vaultRise = smoothstep(0.94, 1.66, rawV);
-               float depthScale = 1.0 + max(0.0, rawV - 0.93) * 1.08;
+             // 3. Seamless 1920s Art-Deco Dark-Emerald Penthouse Ceiling raised to rawV > 0.958 (ZERO loud diagonal/gilded ceiling stripes in Split-Screen!)
+             if (rawV > 0.958) {
+               float ceilT = smoothstep(0.960, 1.030, rawV);
+               float vaultRise = smoothstep(0.98, 1.66, rawV);
+               float depthScale = 1.0 + max(0.0, rawV - 0.98) * 1.08;
                float pU = 0.50 + (uVista - 0.50) / depthScale;
                float dPil = min(min(abs(pU - 0.150), abs(pU - 0.404)), min(abs(pU - 0.596), abs(pU - 0.850)));
                float cofferRib = 1.0 - smoothstep(0.004, 0.0095, dPil);

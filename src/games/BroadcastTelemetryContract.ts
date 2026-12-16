@@ -346,6 +346,12 @@ export type ShowdownCallbackKind =
   | 'go_fish_cap_steal'
   | 'crazy_eights_wild_trap'
   | 'crazy_eights_draw2_stack'
+  | 'poker_bluff_catch'
+  | 'poker_all_in_sweat'
+  | 'poker_cooler_clash'
+  | 'blackjack_natural_21'
+  | 'blackjack_dealer_bust'
+  | 'blackjack_double_sweep'
   | 'session_streak_payback';
 
 export interface PostHandShowdownCallback {

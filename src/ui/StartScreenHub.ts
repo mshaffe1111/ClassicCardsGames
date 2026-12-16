@@ -1,4 +1,4 @@
-import { DECKS_CATALOG, getDeckDef, getMascotDef, getWorldDef } from '../core/catalog';
+import { DECKS_CATALOG, WORLDS_CATALOG, getDeckDef, getMascotDef, getWorldDef } from '../core/catalog';
 import type { DeckId, GameId, MascotId, WorldId } from '../core/types';
 import { applyAppUpdate, checkForAppUpdate } from '../pwa/updater';
 import { withAssetVersion } from '../scene/assetVersion';
@@ -27,8 +27,9 @@ export function getGameCoverArtUrl(gameId: GameId): string {
   return resolvePublicAssetUrl(`./art/game_covers/${gameId}.webp`);
 }
 
-// Persistent decoded Image cache so Chromium NEVER evicts deck atlas_52_hd.webp bitmaps before `Decks` opens ([BUG-051])
+// Persistent decoded Image caches so Chromium NEVER evicts deck or venue bitmaps before trays open ([BUG-051])
 const retainedDeckThumbCache = new Map<string, HTMLImageElement>();
+const retainedVenueThumbCache = new Map<string, HTMLImageElement>();
 let deckThumbWarmScheduled = false;
 
 export function warmDeckThumbsInBackground(immediate = false): void {
@@ -279,6 +280,19 @@ function ensureGameCoversPreloaded(): void {
         cov.decoding = 'async';
         cov.src = getGameCoverArtUrl(blade.id);
         void cov.decode?.().catch(() => undefined);
+      } catch {
+        // Non-fatal in jsdom
+      }
+    }
+    for (const world of WORLDS_CATALOG) {
+      try {
+        const url = resolvePublicAssetUrl(world.backdropPath);
+        if (retainedVenueThumbCache.has(url)) continue;
+        const thumb = new Image();
+        thumb.decoding = 'async';
+        thumb.src = url;
+        retainedVenueThumbCache.set(url, thumb);
+        void thumb.decode?.().catch(() => undefined);
       } catch {
         // Non-fatal in jsdom
       }
@@ -667,7 +681,7 @@ export function renderStartScreenHub(
         <div class="start-hub__status-toast" data-testid="start-fullscreen-toast" role="status" aria-live="polite" hidden></div>
       </header>
 
-      <nav class="start-world-hotspots" aria-label="Interactive 3D Parlor Room Controls" data-testid="start-world-hotspots">
+      <nav class="start-world-hotspots" aria-label="Interactive 3D Table Controls" data-testid="start-world-hotspots">
         ${renderWorldHotspot({
           utilId: 'worlds',
           folioTab: 'worlds_decks',

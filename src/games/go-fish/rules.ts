@@ -530,6 +530,7 @@ function resolveAutoMeldsForPlayer(
     meldsFormed += 1;
 
     const rankLabel = getRankLabel(rank);
+    const rankPlural = getRankPluralLabel(rank);
     pushEventAndFrame(state, {
       actorId: player.id,
       actorName: player.name,
@@ -539,8 +540,8 @@ function resolveAutoMeldsForPlayer(
       cardsMoved: meldCards,
       pointsDelta: points,
       message: isClub
-        ? `${player.name} laid down a Trio of ${rankLabel}s (+${points} pts)`
-        : `${player.name} completed a Book of ${rankLabel}s`,
+        ? `${player.name} laid down a Trio of ${rankPlural} (+${points} pts)`
+        : `${player.name} completed a Book of ${rankPlural}`,
     });
 
     if (fourthCapCard) {

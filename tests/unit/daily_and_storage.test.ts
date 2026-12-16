@@ -102,12 +102,15 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     expect(a1.seed).not.toBe(b.seed);
     expect(a1.gameId).not.toBe(b.gameId);
 
-    // 6 consecutive calendar days cover all 6 classic games with zero repeats & explicit game names in subtitle
-    const sixDays = Array.from({ length: 6 }, (_, i) =>
+    // 8 consecutive calendar days cover all 8 games with zero repeats & explicit game names in subtitle
+    const eightDays = Array.from({ length: 8 }, (_, i) =>
       getDailyChallengeForDate(shiftDateKey('2026-12-15', i)),
     );
-    expect(new Set(sixDays.map((s) => s.gameId)).size).toBe(6);
-    for (const spec of sixDays) {
+    expect(new Set(eightDays.map((s) => s.gameId)).size).toBe(8);
+    expect(eightDays.map((s) => s.gameId)).toEqual(
+      expect.arrayContaining(['poker_holdem', 'blackjack']),
+    );
+    for (const spec of eightDays) {
       expect(DAILY_GAME_ROTATION).toContain(spec.gameId);
       expect(spec.subtitle).toContain(spec.gameTitle);
       expect(spec.tableConfig.gameId).toBe(spec.gameId);
@@ -295,7 +298,7 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
 
     // Verify 30 balanced trophies (3 per game × 8 games + 6 Club) & non-Victorian Collector Unlocks
     expect(ACHIEVEMENTS_CATALOG).toHaveLength(30);
-    for (const gid of [...DAILY_GAME_ROTATION, 'poker_holdem', 'blackjack'] as const) {
+    for (const gid of DAILY_GAME_ROTATION) {
       expect(ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === gid)).toHaveLength(3);
     }
     expect(ACHIEVEMENTS_CATALOG.filter((a) => a.gameId === 'club')).toHaveLength(6);
@@ -336,6 +339,8 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
             old_maid: 1,
             gin_rummy: 1,
             hearts: 1,
+            poker_holdem: 1,
+            blackjack: 1,
           },
         },
         dailyHistory: {

@@ -349,43 +349,43 @@ const VENUE_LIGHT_RIGS: Readonly<Record<CanonicalWorldId, VenueLightRig>> = {
     keyPos: [1.35, 2.85, -1.05],
     rimPos: [1.45, 1.85, -2.20],
     rimIntensity: 0.96,
-    hemiIntensity: 0.64,
-    poolIntensity: 1.06,
+    hemiIntensity: 0.72,
+    poolIntensity: 1.08,
   },
   kitchen_morning: {
     keyPos: [-1.65, 2.55, -0.65],
     rimPos: [-1.85, 1.85, -1.95],
     rimIntensity: 0.78,
-    hemiIntensity: 0.56,
-    poolIntensity: 1.08,
+    hemiIntensity: 0.66,
+    poolIntensity: 1.10,
   },
   aquarium_slate: {
-    keyPos: [1.15, 2.55, 0.75],
+    keyPos: [0.36, 2.55, 1.38],
     rimPos: [0.20, 2.10, -2.35],
-    rimIntensity: 1.08,
-    hemiIntensity: 0.28,
+    rimIntensity: 1.24,
+    hemiIntensity: 0.44,
     poolIntensity: 1.62,
   },
   conservatory_hearth: {
-    keyPos: [1.55, 2.42, 0.62],
+    keyPos: [0.78, 2.48, 1.12],
     rimPos: [-1.95, 1.52, -1.65],
-    rimIntensity: 0.96,
-    hemiIntensity: 0.34,
-    poolIntensity: 1.54,
+    rimIntensity: 0.98,
+    hemiIntensity: 0.60,
+    poolIntensity: 1.68,
   },
   pullman_express: {
     keyPos: [0.92, 1.50, -0.26],
     rimPos: [-1.45, 1.15, -1.55],
     rimIntensity: 1.32,
-    hemiIntensity: 0.16,
-    poolIntensity: 1.98,
+    hemiIntensity: 0.44,
+    poolIntensity: 2.02,
   },
   velvet_club: {
-    keyPos: [0.68, 2.68, 0.68],
+    keyPos: [0.38, 2.68, 1.12],
     rimPos: [-0.25, 1.80, -2.28],
-    rimIntensity: 0.92,
-    hemiIntensity: 0.24,
-    poolIntensity: 1.72,
+    rimIntensity: 0.96,
+    hemiIntensity: 0.54,
+    poolIntensity: 1.82,
   },
 };
 
@@ -1659,21 +1659,21 @@ export function solveDirectorPresetOptics(params: {
       const target = isSideSeat
         ? new THREE.Vector3(
             anchorX - sideSign * (isReactionCloseUp ? 0.035 : 0.055),
-            Math.max(isReactionCloseUp ? 0.30 : 0.27, anchorY - (isReactionCloseUp ? 0.03 : 0.06)),
+            Math.max(isReactionCloseUp ? 0.18 : 0.17, anchorY - (isReactionCloseUp ? 0.16 : 0.17)),
             anchorZ,
           )
         : new THREE.Vector3(
             anchorX,
-            Math.max(isReactionCloseUp ? 0.36 : 0.33, anchorY - (isReactionCloseUp ? 0.05 : 0.08)),
+            Math.max(isReactionCloseUp ? 0.22 : 0.20, anchorY - (isReactionCloseUp ? 0.15 : 0.16)),
             anchorZ,
           );
       const position = isSideSeat
-        ? new THREE.Vector3(-sideSign * 0.28, 0.54, 1.38)
-        : new THREE.Vector3(0.12, 0.54, 1.46);
+        ? new THREE.Vector3(-sideSign * 0.28, 0.72, 1.44)
+        : new THREE.Vector3(0.12, 0.70, 1.50);
       return {
         preset: params.preset,
         viewportClass,
-        fov: isSideSeat ? 45 : 38,
+        fov: isSideSeat ? 38 : 35,
         position,
         target,
         viewOffsetPx: 0,
@@ -2483,14 +2483,14 @@ export class ParlorTableStage implements TableStage {
     }
     const baseIntensity =
       canonical === 'pullman_express'
-        ? 0.68
+        ? 0.84
         : canonical === 'aquarium_slate'
-          ? 0.58
-          : canonical === 'velvet_club'
-            ? 0.56
-            : canonical === 'conservatory_hearth'
-              ? 0.54
-              : 0.48;
+          ? 0.54
+          : canonical === 'conservatory_hearth'
+            ? 0.78
+            : canonical === 'velvet_club'
+              ? 0.74
+              : 0.62;
     this.scene.userData.envIntensityOverride = baseIntensity;
     const tierMult = this.governor?.getEffectiveTier() === 'battery' ? 0.85 : 1.0;
     this.scene.environmentIntensity = baseIntensity * tierMult;
@@ -2554,7 +2554,7 @@ export class ParlorTableStage implements TableStage {
       }
       if (this.renderer) {
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        this.renderer.toneMappingExposure = 1.08;
+        this.renderer.toneMappingExposure = 1.10;
       }
 
       this.baseVenueLightIntensities = {
@@ -2570,8 +2570,14 @@ export class ParlorTableStage implements TableStage {
       return;
     }
 
-    this.hemiLight.color.set(world.ambientSkyHex);
-    this.hemiLight.groundColor.set(world.ambientGroundHex);
+    if (canonical === 'aquarium_slate') {
+      // Deep oceanic Atlantic gallery ambient ceiling + dark basalt floor bounce (restores dramatic cinema contrast, ZERO milky washout!)
+      this.hemiLight.color.set('#78B4CC');
+      this.hemiLight.groundColor.set('#1E343E');
+    } else {
+      this.hemiLight.color.set(world.ambientSkyHex);
+      this.hemiLight.groundColor.set(world.ambientGroundHex);
+    }
     this.hemiLight.intensity = rig.hemiIntensity;
 
     this.keyDirLight.color.set(world.keyLightHex);
@@ -2630,7 +2636,11 @@ export class ParlorTableStage implements TableStage {
     if (this.renderer) {
       this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
       this.renderer.toneMappingExposure =
-        canonical === 'aquarium_slate' ? 1.05 : canonical === 'velvet_club' || canonical === 'conservatory_hearth' ? 1.04 : 1.02;
+        canonical === 'aquarium_slate'
+          ? 1.06
+          : canonical === 'velvet_club' || canonical === 'conservatory_hearth'
+            ? 1.08
+            : 1.04;
     }
     this.baseVenueLightIntensities = {
       hemi: rig.hemiIntensity,
@@ -4313,7 +4323,10 @@ export class ParlorTableStage implements TableStage {
       this.lobbyStage?.setVisible(true);
     }
     this.lobbyStage?.triggerDealOpenAnimation?.(gameId, 460);
-    this.triggerRiffleShuffleCut(480);
+    // Casino Blackjack deals strictly from its 3D Acrylic Shoe — NEVER trigger a floating center-felt riffle tower!
+    if (gameId !== 'blackjack') {
+      this.triggerRiffleShuffleCut(480);
+    }
     this.partnerManager?.triggerDirectorAction('north', 'reach_draw', 460);
 
     const durationMs = 580;
@@ -4434,6 +4447,7 @@ export class ParlorTableStage implements TableStage {
     seatOrId: string | null | undefined,
     anchors: DirectorSeatWorldAnchor[],
     paneAspect: number,
+    paneRole: 'primary' | 'secondary' = 'primary',
   ): void {
     let matched: DirectorSeatWorldAnchor | null = null;
     if (seatOrId) {
@@ -4471,15 +4485,16 @@ export class ParlorTableStage implements TableStage {
     const isTallPane = paneAspect < 0.95;
     const isPokerOrBjSplit =
       this.activePokerBlackjackMode === 'poker' || this.activePokerBlackjackMode === 'blackjack';
-    // BUG-071 FIX: In Poker/Blackjack Split-Screen Pane A (top 46%), frame strictly onto the rival's face, eyes & shoulders
-    // strictly ABOVE the center community board so ZERO duplicate Flop/Turn cards bleed into Pane A above Pane B!
-    const splitLookDropY = isPokerOrBjSplit ? 0.01 : 0.13;
-    const splitMinLookY = isPokerOrBjSplit ? 0.30 : 0.20;
-    const splitCamY = isPokerOrBjSplit ? 0.50 : 0.58;
+    const isSecondaryRivalPane = paneRole === 'secondary';
+    // BUG-071 & R7 FIX: Frame rival's face, eyes & shoulders cleanly inside the pane with a slight -9..-11 deg downward pitch
+    // so ZERO blank ceiling-wall strip appears above Aquarium's Art-Deco arch in Pane B AND ZERO Flop cards bleed into Pane A!
+    const splitLookDropY = isPokerOrBjSplit ? (isSecondaryRivalPane ? 0.08 : 0.035) : 0.13;
+    const splitMinLookY = isPokerOrBjSplit ? (isSecondaryRivalPane ? 0.22 : 0.27) : 0.20;
+    const splitCamY = isPokerOrBjSplit ? (isSecondaryRivalPane ? 0.60 : 0.56) : 0.58;
     const splitFov = isPokerOrBjSplit
       ? isTallPane
-        ? 26
-        : 25
+        ? 25
+        : 24
       : isTallPane
         ? 34
         : 29;
@@ -8203,6 +8218,7 @@ export class ParlorTableStage implements TableStage {
           this.directorShot.focusSeatOrId,
           anchors,
           paneAAspect,
+          'primary',
         );
         if (this.directorShot.splitMode === 'rival_vs_rival') {
           const fallbackSecond =
@@ -8213,6 +8229,7 @@ export class ParlorTableStage implements TableStage {
             this.directorShot.secondaryFocusSeatOrId ?? fallbackSecond,
             anchors,
             paneBAspect,
+            'secondary',
           );
         } else {
           this.solveSplitScreenFeltCam(this.splitCamSecondary, paneBAspect);

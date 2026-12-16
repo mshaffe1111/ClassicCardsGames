@@ -1200,7 +1200,9 @@ function voidUnsettledHandAsPush(
 
 function formatUsdChips(val: number): string {
   const abs = Math.abs(roundChips(val));
-  return Number.isInteger(abs) ? `$${abs}` : `$${abs.toFixed(2)}`;
+  return Number.isInteger(abs)
+    ? `$${abs.toLocaleString('en-US')}`
+    : `$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function formatSignedUsdChips(val: number): string {
@@ -1701,7 +1703,7 @@ export function applyBlackjackAction(
           actorName: next.humanName,
           kind: 'rebuy',
           amountChips: amount,
-          message: `${next.humanName} rebought $${amount} in chips.`,
+          message: `${next.humanName} rebought ${formatUsdChips(amount)} in chips.`,
         });
       } else {
         const tm = next.tablemates.find((t) => t.seatId === actorId);
@@ -1713,7 +1715,7 @@ export function applyBlackjackAction(
           actorName: tm.name,
           kind: 'rebuy',
           amountChips: amount,
-          message: `${tm.name} rebought $${amount} in chips.`,
+          message: `${tm.name} rebought ${formatUsdChips(amount)} in chips.`,
         });
       }
       return next;
@@ -1725,7 +1727,7 @@ export function applyBlackjackAction(
       }
       const actorId = action.actorId ?? 'human';
       if (!Number.isFinite(action.amountChips)) {
-        throw new Error(`Illegal PLACE_BET amount $${action.amountChips}`);
+        throw new Error(`Illegal PLACE_BET amount ${formatUsdChips(action.amountChips)}`);
       }
       const amount = Math.floor(action.amountChips);
 
@@ -1733,18 +1735,18 @@ export function applyBlackjackAction(
         const maxAllowed = Math.min(next.config.maxBet, Math.floor(next.humanBankrollChips));
         if (amount < next.config.minBet || amount > maxAllowed) {
           throw new Error(
-            `Illegal PLACE_BET amount $${action.amountChips}: must be within [$${next.config.minBet}, $${maxAllowed}]`,
+            `Illegal PLACE_BET amount ${formatUsdChips(action.amountChips)}: must be within [${formatUsdChips(next.config.minBet)}, ${formatUsdChips(maxAllowed)}]`,
           );
         }
         next.pendingBetChips = amount;
-        next.headline = `Wager Set: $${amount}`;
+        next.headline = `Wager Set: ${formatUsdChips(amount)}`;
         next.detail = 'Deal cards to begin the hand';
         pushHistory(next, {
           actorId: 'human',
           actorName: next.humanName,
           kind: 'place_bet',
           amountChips: amount,
-          message: `${next.humanName} placed a $${amount} wager.`,
+          message: `${next.humanName} placed a ${formatUsdChips(amount)} wager.`,
         });
         return next;
       }
@@ -1756,7 +1758,7 @@ export function applyBlackjackAction(
       const maxAllowed = Math.min(next.config.maxBet, Math.floor(tm.bankrollChips));
       if (amount < next.config.minBet || amount > maxAllowed) {
         throw new Error(
-          `Illegal PLACE_BET amount $${action.amountChips} for ${actorId}: must be within [$${next.config.minBet}, $${maxAllowed}]`,
+          `Illegal PLACE_BET amount ${formatUsdChips(action.amountChips)} for ${actorId}: must be within [${formatUsdChips(next.config.minBet)}, ${formatUsdChips(maxAllowed)}]`,
         );
       }
       tm.pendingBetChips = amount;
@@ -1765,7 +1767,7 @@ export function applyBlackjackAction(
         actorName: tm.name,
         kind: 'place_bet',
         amountChips: amount,
-        message: `${tm.name} placed a $${amount} wager.`,
+        message: `${tm.name} placed a ${formatUsdChips(amount)} wager.`,
       });
       return next;
     }
@@ -1776,13 +1778,13 @@ export function applyBlackjackAction(
       }
       const rawBet = action.betChips !== undefined ? action.betChips : next.pendingBetChips;
       if (!Number.isFinite(rawBet)) {
-        throw new Error(`Illegal DEAL_HAND wager $${rawBet}`);
+        throw new Error(`Illegal DEAL_HAND wager ${formatUsdChips(rawBet)}`);
       }
       const betAmount = Math.floor(rawBet);
       const maxAllowed = Math.min(next.config.maxBet, Math.floor(next.humanBankrollChips));
       if (betAmount < next.config.minBet || betAmount > maxAllowed) {
         throw new Error(
-          `Illegal DEAL_HAND wager $${rawBet}: must be within [$${next.config.minBet}, $${maxAllowed}]`,
+          `Illegal DEAL_HAND wager ${formatUsdChips(rawBet)}: must be within [${formatUsdChips(next.config.minBet)}, ${formatUsdChips(maxAllowed)}]`,
         );
       }
 
@@ -1824,7 +1826,7 @@ export function applyBlackjackAction(
         let tmBet: number;
         if (explicitOverride !== undefined) {
           if (!Number.isFinite(explicitOverride) || explicitOverride < 0) {
-            throw new Error(`Illegal bet $${explicitOverride} for ${tm.seatId}`);
+            throw new Error(`Illegal bet ${formatUsdChips(explicitOverride)} for ${tm.seatId}`);
           }
           if (explicitOverride === 0) {
             tmBet = 0;
@@ -1832,7 +1834,7 @@ export function applyBlackjackAction(
             const floored = Math.floor(explicitOverride);
             if (floored < next.config.minBet || floored > maxTmAllowed) {
               throw new Error(
-                `Illegal bet $${explicitOverride} for ${tm.seatId}: must be 0 or within [$${next.config.minBet}, $${maxTmAllowed}]`,
+                `Illegal bet ${formatUsdChips(explicitOverride)} for ${tm.seatId}: must be 0 or within [${formatUsdChips(next.config.minBet)}, ${formatUsdChips(maxTmAllowed)}]`,
               );
             }
             tmBet = floored;
@@ -1917,7 +1919,7 @@ export function applyBlackjackAction(
             next.detail = `Dealer shows ${formatCardShort(upcard)} — take 1:1 Even Money or risk push`;
           } else if (humanOpt.canTakeInsurance) {
             next.headline = 'Insurance Open';
-            next.detail = `Dealer shows ${formatCardShort(upcard)} — Insurance costs $${humanOpt.insuranceCostChips} (pays 2:1)`;
+            next.detail = `Dealer shows ${formatCardShort(upcard)} — Insurance costs ${formatUsdChips(humanOpt.insuranceCostChips)} (pays 2:1)`;
           } else {
             next.headline = 'Tablemate Insurance';
             next.detail = `Dealer shows ${formatCardShort(upcard)} — tablemates deciding Insurance`;
@@ -2006,7 +2008,7 @@ export function applyBlackjackAction(
           actorName: next.humanName,
           kind: 'insurance',
           amountChips: cost,
-          message: `${next.humanName} placed $${cost} Insurance.`,
+          message: `${next.humanName} placed ${formatUsdChips(cost)} Insurance.`,
         });
         completeDealerPeek(next);
         return next;
@@ -2023,7 +2025,7 @@ export function applyBlackjackAction(
         actorName: tm.name,
         kind: 'insurance',
         amountChips: cost,
-        message: `${tm.name} placed $${cost} Insurance.`,
+        message: `${tm.name} placed ${formatUsdChips(cost)} Insurance.`,
       });
       syncInsuranceOfferAfterTablemateAction(next);
       return next;
@@ -2102,7 +2104,7 @@ export function applyBlackjackAction(
           actorName: next.humanName,
           kind: 'even_money',
           amountChips: bet,
-          message: `${next.humanName} took Even Money (+$${bet}, 1:1).`,
+          message: `${next.humanName} took Even Money (+${formatUsdChips(bet)}, 1:1).`,
         });
         completeDealerPeek(next);
         return next;
@@ -2125,7 +2127,7 @@ export function applyBlackjackAction(
         actorName: tm.name,
         kind: 'even_money',
         amountChips: bet,
-        message: `${tm.name} took Even Money (+$${bet}, 1:1).`,
+        message: `${tm.name} took Even Money (+${formatUsdChips(bet)}, 1:1).`,
       });
       syncInsuranceOfferAfterTablemateAction(next);
       return next;
@@ -2221,8 +2223,8 @@ export function applyBlackjackAction(
         card: drawn,
         amountChips: extraBet,
         message: ev.isBust
-          ? `${seat.name} doubled (+$${extraBet}), drew ${formatCardShort(drawn)}, and busted (${ev.total}).`
-          : `${seat.name} doubled (+$${extraBet}) and drew ${formatCardShort(drawn)} for ${ev.total}.`,
+          ? `${seat.name} doubled (+${formatUsdChips(extraBet)}), drew ${formatCardShort(drawn)}, and busted (${ev.total}).`
+          : `${seat.name} doubled (+${formatUsdChips(extraBet)}) and drew ${formatCardShort(drawn)} for ${ev.total}.`,
       });
 
       advanceTurnPointer(next);
@@ -2316,7 +2318,7 @@ export function applyBlackjackAction(
         actorName: seat.name,
         kind: 'surrender',
         amountChips: refund,
-        message: `${seat.name} surrendered and recovered $${refund}.`,
+        message: `${seat.name} surrendered and recovered ${formatUsdChips(refund)}.`,
       });
 
       advanceTurnPointer(next);

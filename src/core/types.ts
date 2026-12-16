@@ -447,6 +447,7 @@ export interface SaveState {
     blackjackSplitSweeps?: number;
     blackjackDoubleWins?: number;
     pokerBankroll?: number;
+    pokerBankrollInitialized?: boolean;
     blackjackBankroll?: number;
   };
   unlockedAchievementIds: string[];

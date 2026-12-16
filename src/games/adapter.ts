@@ -1218,6 +1218,7 @@ export interface UniversalPostHandSummary {
     playerId: string;
     name: string;
     score: number;
+    scoreText?: string;
     deltaText: string;
     detail: string;
     isWinner: boolean;

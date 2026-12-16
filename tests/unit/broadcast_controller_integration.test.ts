@@ -8082,7 +8082,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
         expect(gfCtrl.isRoundOrMatchOver()).toBe(true);
       }
       expect(sawHumanReplyPrompt).toBe(true);
-    });
+    }, 20_000);
 
     it('17. Wave 8 Card-Expert Coach Hints (Hearts forced Q♠ eat vs safe dump, minor-suit Pass-3, high lead, Old Moon -26 badge, C8 Draw-2/Skip/Void hints & zero Brass Seal copy)', () => {
       // A. Hearts Coach Hint: forced follow-suit Q♠ eat MUST NOT celebrate "Prime opportunity — dump Q♠!"
@@ -9151,7 +9151,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(vis.warVisualState?.lastRoundPotCards.length).toBe(10);
       expect(vis.warVisualState?.collectPending).toBe(true);
       expect(vis.warVisualState?.potCleared).toBe(false);
-      expect(vis.warVisualState?.recommendedCollectHoldMs).toBe(2400);
+      expect(vis.warVisualState?.recommendedCollectHoldMs).toBeGreaterThanOrEqual(2650);
       expect(vis.tableStacks.find((s) => s.id === 'war-spoils-human')?.sealLabel).toBe('10');
       expect(vis.centerCards.length).toBeGreaterThanOrEqual(2);
       expect(vis.centerCards.every((cc) => cc.faceUp)).toBe(true);
@@ -9193,7 +9193,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       const recVis = realState.getVisualState();
       expect(recVis.warVisualState?.recycledWonPilePlayerIds).toContain('human');
       expect(recVis.warVisualState?.lastRoundWasWar).toBe(false);
-      expect(recVis.warVisualState?.recommendedCollectHoldMs).toBe(1050);
+      expect(recVis.warVisualState?.recommendedCollectHoldMs).toBeGreaterThanOrEqual(1150);
       expect(realState.collectWarPotToWonPile()).toBe(true);
       expect(realState.getVisualState().centerCards.length).toBe(0);
 

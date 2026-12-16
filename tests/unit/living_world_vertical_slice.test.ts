@@ -334,11 +334,12 @@ describe('Living-World Locations & Park Bench Vertical Slice (M4)', () => {
     expect(right.visible).toBe(false);
 
     // poker_6max contract (table/showcase mode: isLobby = false)
+    // Seamless 6-Max widening scales the main cedar table natively instead of bolting untextured side leaf flaps!
     ctrl.setTableLayoutMode('poker_6max');
     expect(ctrl.getTableLayoutMode()).toBe('poker_6max');
     expect(ctrl.getLivingWorldDiagnostics().activeLayoutMode).toBe('poker_6max');
     ctrl.syncSeatBackVisibility(5, false, false);
-    expect(leaf.visible).toBe(true);
+    expect(leaf.visible).toBe(false);
     expect(left.visible).toBe(false);
     expect(right.visible).toBe(false);
     expect(center.visible).toBe(true);
