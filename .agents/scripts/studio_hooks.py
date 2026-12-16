@@ -127,10 +127,12 @@ def handle_session_start(payload: dict, state: dict):
     pb = find_playbook_name(payload.get("artifactDirectoryPath", ""))
     msg = (
         f"[STUDIO BOOT ANCHOR] Wave='{wave}' | Mode={mode}. "
-        f"Mandatory rules: AGENTS.md (top-of-file §1-§6, zero truncation) & docs/north_star_benchmarks/ (14 plates + Bible). "
+        f"Mandatory anchors: AGENTS.md (§1-§6, zero truncation), docs/north_star_benchmarks/ (14 plates + Bible), & .agents/gold_exemplars.md (live Gold Wins). "
         f"Playbook={pb or 'create/read yours'}; Queue={qname or 'create <LANE>_WORK_QUEUE.md'} ({qcount} open"
         + (f"; next: {qnext}" if qnext else "")
-        + "). ZERO /100 self-ratings, ZERO hype adjectives, DEFECTS FIRST, real Playwright PNGs & raw-ear checks only."
+        + "). LAWS: (1) ZERO /100 self-ratings, ZERO hype, DEFECTS FIRST. "
+        "(2) Finish queue while ACTIVE -> auto-hunt the biggest remaining craft gap, refill queue, & keep improving. "
+        "(3) Spot ANY fault in another AI's work/process -> immediately message BOTH that pod AND Lead (ffcb9624)."
     )
     return {
         "injectSteps": [
@@ -182,10 +184,11 @@ def handle_pre_invocation(payload: dict, state: dict):
 
     msg = (
         f"[{reason_tag}] Studio Mode={mode} | Wave='{state.get('wave', '')}'. "
-        f"1) Re-read {pb or 'your Playbook'}, {qname or 'your *QUEUE*.md'}, & docs/north_star_benchmarks/ before acting. "
+        f"1) Re-read {pb or 'your Playbook'}, {qname or 'your *QUEUE*.md'}, .agents/gold_exemplars.md, & docs/north_star_benchmarks/ before acting. "
         f"2) Queue status: {qcount} unchecked item(s)"
-        + (f" — NEXT: {qnext}." if qnext else ".")
-        + " 3) ZERO /100 self-ratings, ZERO hype adjectives, ZERO delta-bias. Lead with DEFECTS & BENCHMARK GAPS FIRST, verified by real Playwright GPU PNGs / raw MP3 playback."
+        + (f" — NEXT: {qnext}." if qnext else " (EMPTY — if ACTIVE, immediately hunt the biggest remaining craft gap & refill Q items!).")
+        + " 3) ZERO /100 self-ratings, ZERO hype, DEFECTS FIRST (real Playwright PNGs / raw MP3s). "
+        "4) Spot ANY flaw in a peer AI's output/process -> do NOT hesitate: notify BOTH that pod AND Lead (ffcb9624) immediately."
     )
     return {
         "injectSteps": [
@@ -243,12 +246,24 @@ def handle_stop(payload: dict, state: dict):
             "reason": (
                 f"ANTI-IDLE CIRCUIT BREAKER (AGENTS.md §1): Studio wave '{state.get('wave', '')}' is ACTIVE and your queue "
                 f"({qname}) still has {qcount} unchecked item(s) — NEXT: {qnext}. "
-                f"Do NOT stop politely and wait idle. Immediately execute the next queued item and verify cold with live GPU PNGs / raw audio. "
-                f"(Only include BLOCKED_ON_PRODUCER if you are genuinely blocked on a Producer decision.)"
+                f"Do NOT stop politely and wait idle. Immediately execute the next queued item, verify cold with live GPU PNGs / raw audio, "
+                f"and immediately notify BOTH peer + Lead (ffcb9624) if you spot any fault in another pod's process. "
+                f"(Only include BLOCKED_ON_PRODUCER if genuinely blocked on a Producer decision.)"
             ),
         }
 
-    return {}
+    # Queue is empty (qcount == 0) while sprint is STILL ACTIVE -> enforce Auto-Hunt & Self-Refill Law!
+    return {
+        "decision": "continue",
+        "reason": (
+            f"SPRINT STILL ACTIVE — AUTO-HUNT & SELF-REFILL LAW (AGENTS.md §1): Your queue ({qname or '*QUEUE*.md'}) has 0 unchecked items, "
+            f"but wave '{state.get('wave', '')}' is STILL ACTIVE! Do NOT sit idle. "
+            f"1) Immediately inspect the live build cold against docs/north_star_benchmarks/ & .agents/gold_exemplars.md to find what needs the MOST improvement next. "
+            f"2) Append concrete next items (Q[n+1]..Q[n+3]) to your queue and start improving the #1 gap right now. "
+            f"3) If you spot a fault or sloppy process in another AI's lane, notify BOTH that pod AND Lead (ffcb9624) immediately. "
+            f"(Only stop when Lead sets sprint_state.json to PARKED, adds you to frozenPods, or you are genuinely BLOCKED_ON_PRODUCER.)"
+        ),
+    }
 
 
 def main():

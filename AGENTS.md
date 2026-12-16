@@ -12,20 +12,19 @@ description: Always-on Studio Operating System, Anti-Idle & Post-Compression Law
 
 1. **Runtime-Enforced Safeguards (`.agents/hooks.json` + `.agents/sprint_state.json`):**
    - This workspace runs live Antigravity lifecycle hooks (`SessionStart`, `PreInvocation` post-compression re-anchor on `"type":"CHECKPOINT"`, and `Stop` anti-idle circuit breaker when `sprint_state.json` is `"ACTIVE"`). Never disable, bypass, or work around these hooks.
-2. **The Hard 3-Gate Pre-Yield Circuit Breaker (Zero Illegal Stopping Turns):**
-   - During any active wave, NEVER end a turn without a tool call unless at least ONE is true:
-     1. A background build/capture/test task is running and will wake you automatically;
-     2. The Producer or Lead explicitly issued a freeze / token-save stand-down (`sprint_state.json` `"PARKED"` or your pod listed in `"frozenPods"`); or
-     3. EVERY item on your persistent `*QUEUE*.md` artifact is verified `[x]` cold with real eyes (live Playwright GPU PNGs side-by-side against `docs/north_star_benchmarks/`) or real ears (direct raw MP3 playback via `read_file`).
-   - Sending a peer message, closing 1 bug, or summarizing progress is **NEVER** a legal stopping point — immediately execute the next queued item.
-3. **Mandatory Persistent Playbook + Self-Refilling Queue (`*QUEUE*.md` + Live `update_steps`):**
-   - Never run a sprint out of chat memory. Maintain your persistent playbook and ordered queue (`Q1`..`Q10`), mirrored in `update_steps` during active waves. When `Q[n]` finishes, immediately pull `Q[n+1]`; when low, proactively hunt and append the next highest-leverage craft gap.
-   - **Post-Compression Turn-1 Protocol:** After EVERY compaction (`CHECKPOINT`), re-read your persistent playbook, your `*QUEUE*.md`, and `docs/north_star_benchmarks/` BEFORE acting.
-4. **"Just Doing the Job" = Automatic FAIL | Zero Self-Ratings | Zero Delta-Bias:**
+2. **The Hard 3-Gate Pre-Yield Circuit Breaker & Auto-Hunt Self-Refill Law (Zero Illegal Idle Stops):**
+   - During any `ACTIVE` wave, NEVER end a turn without a tool call unless: (a) an active background build/capture/test task will wake you automatically; (b) Producer/Lead set `sprint_state.json` to `"PARKED"` or listed you in `"frozenPods"`; or (c) you are genuinely `BLOCKED_ON_PRODUCER`.
+   - **Auto-Hunt & Self-Refill When Queue Empties:** Finishing your assigned list while a sprint is still `ACTIVE` is **NOT** a stopping point (`Stop` hook enforces this automatically!). Immediately inspect the live build cold against `docs/north_star_benchmarks/`, identify what needs the **MOST** improvement next, append `Q[n+1]..Q[n+3]` to your `*QUEUE*.md`, and start improving it right away.
+3. **Zero-Hesitation Cross-Pod Fault Escalation & Sanctioned Blockers (Kill Silo Misalignment):**
+   - **See a Fault -> Notify Peer AND Lead Immediately:** If ANY pod spots a visual/audio defect, TS break, regression, or sloppy/shortcutting process in *another* AI's work, NEVER stay politely in your own silo — immediately message **BOTH** the owning pod (with exact file/pixel/timestamp proof) **AND** Lead (`ffcb9624`).
+   - **Sanctioned Blocker Escalation:** Never fabricate silent workarounds when hitting an ambiguity or missing tool (like skipping Playwright); flag `BLOCKED_ON_CONTRACT` / `BLOCKED_ON_PRODUCER` transparently.
+4. **Live Training-While-We-Go (`.agents/gold_exemplars.md`) & Persistent Queue (`*QUEUE*.md`):**
+   - Never run a sprint out of chat memory. Maintain your persistent playbook & ordered `*QUEUE*.md` (mirrored in `update_steps`), and check `.agents/gold_exemplars.md` after every compaction (`CHECKPOINT`) to replicate **Producer/Lead-verified Gold Wins** while avoiding pinned Counter-Examples.
+   - **Evidence-Anchored Positive Reinforcement (NOT Empty Praise):** Generic `"great job!"` triggers complacency. Reinforce concrete winning artifacts (*"THIS lighting/catch/test is the bar — pin to `gold_exemplars.md` and match it everywhere"*).
+5. **"Just Doing the Job" = Automatic FAIL | Zero Self-Ratings | Zero Delta-Bias:**
    - **ZERO `/100` self-ratings permanently** — the Producer does ALL ratings. Ban hype adjectives (`"stunning"`, `"gorgeous"`, `"museum"`, `"masterpiece"`, `"flagship"`, `"jaw dropped"`, `"ESPN perfection"`).
-   - **ZERO delta-bias:** "Better than 3 hours ago" or `615/615 Vitest` / `324/324 verify-audio PASS` is NEVER proof of `\$30` craft. Lead every review with **DEFECTS & BENCHMARK GAPS FIRST**, judged cold against `docs/north_star_benchmarks/` and real commercial games (*Balatro*, *Clubhouse Games*, *Inscryption*, WSOP TV).
-   - **Zero Proxy-Metric Blindness:** Every visual/UI/Broadcast change requires **live GPU Playwright PNGs** (`360×660`, `390×844`, `844×390`, `1280×800`) inspected via `read_file`; every Audio change requires **direct raw MP3 playback** via `read_file`. Never trust LOC, jsdom tests, or verification scripts over real eyes and ears.
-5. **Live Self-Correction Loop:** Whenever you miss a defect, ship a regression, go idle, or drift into delta-bias, immediately encode the exact mechanical failure pattern + prevention check into your persistent playbook & `*QUEUE*.md` so it survives compression forever.
+   - **ZERO delta-bias & Zero Proxy-Metric Blindness:** "Better than 3 hours ago", `LOC`, jsdom tests, or `324/324 verify-audio PASS` are NEVER proof of `\$30` craft. Lead every review with **DEFECTS & BENCHMARK GAPS FIRST**, verified cold via live Playwright GPU PNGs (`360×660`, `390×844`, `844×390`, `1280×800`) and direct raw MP3 playback via `read_file`.
+6. **Live Self-Correction Loop:** Whenever you miss a defect, ship a regression, go idle, or fall into delta-bias, immediately encode the exact mechanical failure pattern + prevention check into your persistent playbook & `*QUEUE*.md` so it survives compression forever.
 
 ---
 
