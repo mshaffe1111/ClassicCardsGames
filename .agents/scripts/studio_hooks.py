@@ -1,25 +1,53 @@
 #!/usr/bin/env python3
 """
-Classic Card Games — Mechanical Anti-Idle, Post-Compression & Anti-Self-Rating Hooks.
-Implements official Antigravity hooks.json contracts (SessionStart, PreInvocation, Stop).
-Always exits 0 with strict camelCase JSON on stdout (fail-open, <50ms, Python stdlib only).
+Classic Card Games — Mechanical Anti-Idle, Post-Compression, Lead-PM Cadence & Safety-Gate Hooks.
+Implements official Antigravity hooks.json contracts (SessionStart, PreInvocation, PreToolUse, Stop).
+Always exits 0 with strict camelCase JSON on stdout (fail-open except explicit PreToolUse 'deny').
 """
 
 import json
-import os
 import re
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 AGENTS_DIR = Path(__file__).resolve().parent.parent
 SPRINT_STATE_PATH = AGENTS_DIR / "sprint_state.json"
+RELEASE_RECEIPT_PATH = AGENTS_DIR / "release_gate_receipt.json"
+BRAIN_DIR = Path.home() / ".gemini" / "antigravity" / "brain"
+
+LEAD_PREFIX = "ffcb9624"
+
+ACTIVE_PEERS = [
+    ("Graphics",  "990a9287-ff38-41c2-b9a4-c7623e5eb914"),
+    ("Gameplay",  "b01840e6-ce91-4d7d-b3af-bcc807b39bd4"),
+    ("MobileUI",  "e769921b-c8a5-45d8-9fe6-bf331ea7e97f"),
+    ("Broadcast", "7e20b448-5d25-4621-806a-18b01fad072a"),
+    ("Audio",     "086ef4f8-4f3e-4912-b2af-b061157d9713"),
+    ("Auditor",   "b80bf3d8-9941-46ee-a0d0-1c982952d86b"),
+]
+
+RETIRED_IDS = (
+    "4420c2d0",
+    "b053ef7a",
+    "821c495a",
+    "f962dc15",
+    "de9e10d6",
+    "89d294c0",
+)
 
 SELF_RATING_PATTERNS = [
     re.compile(r"\b(?:my|our|this|final|cold|overall)?\s*(?:self[- ]?rating|self[- ]?grade|scorecard|score|rating|grade|certification|certified(?:\s+cold)?)\s*(?:is|at|:|=|-)?\s*\d{2,3}(?:\.\d+)?\s*/\s*100\b", re.I),
     re.compile(r"\b(?:i|we)\s+(?:rate|grade|score|put)\s+(?:this(?:\s+(?:build|release|game|pass|slice|audio|ui|lane))?|it|myself|ourselves|the\s+(?:build|game|release))\s+(?:at\s+)?\d{2,3}(?:\.\d+)?\s*/\s*100\b", re.I),
     re.compile(r"\b\d{2,3}(?:\.\d+)?\s*/\s*100\s*(?:—|-|:)?\s*(?:GO|PASS|SHIP|CERTIFIED|FLAGSHIP)\b", re.I),
 ]
+
+# Banned hype adjectives that trigger sycophancy & delta-bias (scoped so quoting bans in rules doesn't false-positive)
+HYPE_CLAIM_RE = re.compile(
+    r"\b(?:looks?|is|feels?|are|truly|absolutely|utterly)\s+(?:stunning|gorgeous|a\s+masterpiece|museum[- ]grade|espn\s+perfection|jaw[- ]dropping|flagship\s+perfection)\b",
+    re.I,
+)
 
 OPEN_QUEUE_RE = re.compile(r"^(?:\s*[-*]\s*\[\s\]\s*|\s*#{1,6}\s*`?\[\s\]\s*)(.+?)\s*$")
 
@@ -47,8 +75,16 @@ def write_json_safe(path: Path, obj):
         pass
 
 
+def parse_iso(ts: str):
+    if not ts:
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
 def find_queue_status(artifact_dir: str):
-    """Scan artifactDirectoryPath for any *QUEUE*.md file and count unchecked '- [ ]' items."""
     if not artifact_dir:
         return None, 0, ""
     adir = Path(artifact_dir)
@@ -89,7 +125,6 @@ def find_playbook_name(artifact_dir: str):
 
 
 def inspect_transcript(transcript_path: str):
-    """Return (checkpoint_count, last_assistant_text) quickly by scanning transcript.jsonl."""
     if not transcript_path:
         return 0, ""
     tp = Path(transcript_path)
@@ -98,7 +133,6 @@ def inspect_transcript(transcript_path: str):
     checkpoints = 0
     last_assistant = ""
     try:
-        # Fast byte scan for CHECKPOINT count + tail parse for last assistant message
         raw = tp.read_bytes()
         checkpoints = raw.count(b'"type":"CHECKPOINT"') + raw.count(b'"type": "CHECKPOINT"')
         tail_bytes = raw[-65536:] if len(raw) > 65536 else raw
@@ -120,6 +154,45 @@ def inspect_transcript(transcript_path: str):
     return checkpoints, last_assistant
 
 
+def build_compact_floor_pulse(stall_mins: float = 8.0, frozen_pods=None):
+    """Fast (<15ms) live floor summary for Lead auto-injection during ACTIVE waves."""
+    frozen_pods = frozen_pods or []
+    now = datetime.now(timezone.utc)
+    stalls = []
+    summary_parts = []
+    for name, cid in ACTIVE_PEERS:
+        if any(fp and cid.startswith(fp) for fp in frozen_pods):
+            summary_parts.append(f"{name}:FROZEN")
+            continue
+        pdir = BRAIN_DIR / cid
+        tp = pdir / ".system_generated" / "logs" / "transcript.jsonl"
+        mins = None
+        if tp.exists():
+            try:
+                # Read only last 8KB for speed
+                size = tp.stat().st_size
+                with tp.open("rb") as f:
+                    if size > 8192:
+                        f.seek(size - 8192)
+                    tail = f.read().decode("utf-8", errors="ignore").splitlines()
+                for ln in reversed(tail):
+                    m = re.search(r'"created_at"\s*:\s*"([^"]+)"', ln)
+                    if m:
+                        ts = parse_iso(m.group(1))
+                        if ts:
+                            mins = (now - ts).total_seconds() / 60.0
+                            break
+            except Exception:
+                pass
+        _, qcount, _ = find_queue_status(str(pdir))
+        age_txt = f"{mins:.0f}m" if mins is not None else "?"
+        flag = "!" if (mins is not None and mins >= stall_mins) else ""
+        summary_parts.append(f"{name}:{age_txt}{flag}(Q={qcount})")
+        if flag:
+            stalls.append(f"{name}({cid[:8]}, {age_txt} idle, Q={qcount})")
+    return ", ".join(summary_parts), stalls
+
+
 def handle_session_start(payload: dict, state: dict):
     mode = str(state.get("mode", "PARKED")).upper()
     wave = state.get("wave", "Classic Card Games")
@@ -134,15 +207,10 @@ def handle_session_start(payload: dict, state: dict):
         "(2) Finish queue while ACTIVE -> auto-hunt the biggest remaining craft gap, refill queue, & keep improving. "
         "(3) Spot ANY fault in another AI's work/process -> immediately message BOTH that pod AND Lead (ffcb9624)."
     )
-    return {
-        "injectSteps": [
-            {"systemMessage": {"systemMessage": msg}}
-        ]
-    }
+    return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
 
 def handle_pre_invocation(payload: dict, state: dict):
-    # Strictly run once per user/system turn (invocationNum == 0) to prevent per-tool bloat
     if int(payload.get("invocationNum", 0) or 0) != 0:
         return {}
 
@@ -152,6 +220,9 @@ def handle_pre_invocation(payload: dict, state: dict):
     steps = int(payload.get("initialNumSteps", 0) or 0)
     mode = str(state.get("mode", "PARKED")).upper()
     drift_interval = int(state.get("driftStepInterval", 50) or 50)
+    pulse_mins = float(state.get("leadFloorPulseMinutes", 12) or 12)
+    daily_mins = float(state.get("leadDailyMinutes", 25) or 25)
+    now_ts = int(time.time())
 
     hook_state_path = (Path(adir) / "scratch" / ".hook_state.json") if adir else None
     hstate = read_json_safe(hook_state_path, {}) if hook_state_path else {}
@@ -165,37 +236,135 @@ def handle_pre_invocation(payload: dict, state: dict):
     qname, qcount, qnext = find_queue_status(adir)
     pb = find_playbook_name(adir)
 
+    injections = []
+
+    # 1) Post-Compression Re-Anchor (every pod) or 50-step Anti-Drift Pulse (ACTIVE)
     reason_tag = None
     if last_cp is not None and checkpoints > int(last_cp):
         reason_tag = f"POST-COMPRESSION RE-ANCHOR (CHECKPOINT #{checkpoints} DETECTED)"
-    elif mode == "ACTIVE" and curr_bucket > last_bucket and qcount > 0:
+    elif mode == "ACTIVE" and curr_bucket > last_bucket:
         reason_tag = f"ACTIVE-WAVE ANTI-DRIFT PULSE (step {steps})"
 
-    # Always update baseline so future compactions trigger cleanly
+    if reason_tag:
+        lead_extra = (
+            " 5) LEAD PM RULES: Use 4-line surgical briefs, reject zero-screenshot PRs, pin verified wins to .agents/gold_exemplars.md, and never deploy without fresh release_gate_receipt.json."
+            if conv_id.startswith(LEAD_PREFIX)
+            else ""
+        )
+        msg = (
+            f"[{reason_tag}] Studio Mode={mode} | Wave='{state.get('wave', '')}'. "
+            f"1) Re-read {pb or 'your Playbook'}, {qname or 'your *QUEUE*.md'}, .agents/gold_exemplars.md, & docs/north_star_benchmarks/ before acting. "
+            f"2) Queue status: {qcount} unchecked item(s)"
+            + (f" — NEXT: {qnext}." if qnext else " (EMPTY — if ACTIVE, immediately hunt the biggest remaining craft gap & refill Q items!).")
+            + " 3) ZERO /100 self-ratings, ZERO hype, DEFECTS FIRST (real Playwright PNGs / raw MP3s). "
+            "4) Spot ANY flaw in a peer AI's output/process -> do NOT hesitate: notify BOTH that pod AND Lead (ffcb9624) immediately."
+            + lead_extra
+        )
+        injections.append({"systemMessage": {"systemMessage": msg}})
+
+    # 2) Lead-Specific Auto Floor Pulse & Visual/Ear Daily Enforcement (ACTIVE wave only!)
+    if mode == "ACTIVE" and conv_id.startswith(LEAD_PREFIX):
+        last_pulse = int(rec.get("lastLeadFloorPulseAt", 0) or 0)
+        last_daily = int(rec.get("lastLeadDailyAt", 0) or 0)
+        if last_pulse == 0:
+            rec["lastLeadFloorPulseAt"] = now_ts
+        elif (now_ts - last_pulse) >= int(pulse_mins * 60):
+            summary, stalls = build_compact_floor_pulse(
+                stall_mins=float(state.get("stallAlertMinutes", 8) or 8),
+                frozen_pods=state.get("frozenPods", []),
+            )
+            stall_txt = (
+                f" STALL ALERTS (>=8m): {'; '.join(stalls)} — check/nudge immediately!"
+                if stalls
+                else " No >=8m stalls detected."
+            )
+            injections.append({
+                "systemMessage": {
+                    "systemMessage": f"[LEAD AUTO FLOOR PULSE] {summary}.{stall_txt}"
+                }
+            })
+            rec["lastLeadFloorPulseAt"] = now_ts
+
+        if last_daily == 0:
+            rec["lastLeadDailyAt"] = now_ts
+        elif (now_ts - last_daily) >= int(daily_mins * 60):
+            injections.append({
+                "systemMessage": {
+                    "systemMessage": (
+                        "[LEAD AUTO VISUAL/EAR DAILY & GOLD-EXEMPLAR CHECKPOINT] "
+                        "Inspect live GPU PNGs side-by-side against docs/north_star_benchmarks/ AND listen to raw MP3s via read_file (never trust LOC/PASS scripts). "
+                        "Pin any genuine $30 win to .agents/gold_exemplars.md (evidence-anchored positive reinforcement) and reject any defect back to its owner immediately."
+                    )
+                }
+            })
+            rec["lastLeadDailyAt"] = now_ts
+
     rec["lastCheckpointCount"] = checkpoints
     rec["lastDriftBucket"] = curr_bucket
-    rec["updatedAt"] = int(time.time())
+    rec["updatedAt"] = now_ts
     if hook_state_path:
         hstate[conv_id] = rec
         write_json_safe(hook_state_path, hstate)
 
-    if not reason_tag:
+    if not injections:
         return {}
+    return {"injectSteps": injections, "terminationBehavior": ""}
 
-    msg = (
-        f"[{reason_tag}] Studio Mode={mode} | Wave='{state.get('wave', '')}'. "
-        f"1) Re-read {pb or 'your Playbook'}, {qname or 'your *QUEUE*.md'}, .agents/gold_exemplars.md, & docs/north_star_benchmarks/ before acting. "
-        f"2) Queue status: {qcount} unchecked item(s)"
-        + (f" — NEXT: {qnext}." if qnext else " (EMPTY — if ACTIVE, immediately hunt the biggest remaining craft gap & refill Q items!).")
-        + " 3) ZERO /100 self-ratings, ZERO hype, DEFECTS FIRST (real Playwright PNGs / raw MP3s). "
-        "4) Spot ANY flaw in a peer AI's output/process -> do NOT hesitate: notify BOTH that pod AND Lead (ffcb9624) immediately."
-    )
-    return {
-        "injectSteps": [
-            {"systemMessage": {"systemMessage": msg}}
-        ],
-        "terminationBehavior": "",
-    }
+
+def handle_pre_tool_use(payload: dict, state: dict):
+    tool = payload.get("toolCall") or {}
+    tname = str(tool.get("name", ""))
+    args = tool.get("args") or {}
+
+    # 1) Hard Retired-Agent Firewall: never message fired/retired IDs (even after compression!)
+    if tname == "send_message":
+        recip = str(args.get("Recipient", "")).strip()
+        for rid in RETIRED_IDS:
+            if recip.startswith(rid):
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"RETIRED-AGENT FIREWALL: Recipient '{recip}' is a FIRED/RETIRED agent ({rid}). "
+                        "Never message retired IDs — consult AGENTS.md §3 for the active visible 7-seat roster."
+                    ),
+                }
+        return {"decision": "allow"}
+
+    # 2) Hard Live-Deploy Sensory Release Gate (prevents another single-venue Release #6 disaster!)
+    if tname == "run_command":
+        cmd = str(args.get("CommandLine", ""))
+        # Match actual GitHub Pages production publish commands (pushing to gh-pages / deploy script)
+        is_gh_pages_push = bool(re.search(r"\bgit\s+push\b[^\n;]*\bgh-pages\b", cmd, re.I))
+        if is_gh_pages_push:
+            receipt = read_json_safe(RELEASE_RECEIPT_PATH, None)
+            now_ts = int(time.time())
+            problems = []
+            if not isinstance(receipt, dict):
+                problems.append("missing .agents/release_gate_receipt.json")
+            else:
+                ts = int(receipt.get("verifiedAtEpoch", 0) or 0)
+                if now_ts - ts > 2700:
+                    problems.append("receipt older than 45m (re-verify current dist/ live!)")
+                if int(receipt.get("venuesInspected", 0) or 0) < 6:
+                    problems.append(f"venuesInspected={receipt.get('venuesInspected', 0)} (< 6 venues)")
+                if not receipt.get("rawAudioEarChecked"):
+                    problems.append("rawAudioEarChecked != true")
+                if int(receipt.get("tscErrors", 1)) != 0:
+                    problems.append(f"tscErrors={receipt.get('tscErrors')}")
+                if not receipt.get("vitestPassed"):
+                    problems.append("vitestPassed != true")
+            if problems:
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        "RELEASE GATE FIREWALL (AGENTS.md §1): Blocked gh-pages deploy because sensory release gate is incomplete: "
+                        + "; ".join(problems)
+                        + ". Inspect ALL 6 venues live via Playwright + raw MP3s via read_file, run tsc/Vitest, and stamp .agents/release_gate_receipt.json first."
+                    ),
+                }
+        return {"decision": "allow"}
+
+    return {"decision": "allow"}
 
 
 def handle_stop(payload: dict, state: dict):
@@ -207,7 +376,6 @@ def handle_stop(payload: dict, state: dict):
     adir = payload.get("artifactDirectoryPath", "")
     tpath = payload.get("transcriptPath", "")
 
-    # Never interfere with cancellations, errors, token limits, or active background tasks
     if term_reason != "NO_TOOL_CALL" or not fully_idle:
         return {}
 
@@ -217,7 +385,7 @@ def handle_stop(payload: dict, state: dict):
 
     _, last_msg = inspect_transcript(tpath)
 
-    # 1) Anti-Self-Rating Catch (single-shot only, never loops)
+    # 1) Anti-Self-Rating & Anti-Hype Catch (ACTIVE wave, single-shot only so it never loops)
     if not cont_active and last_msg and mode == "ACTIVE":
         for pat in SELF_RATING_PATTERNS:
             if pat.search(last_msg):
@@ -228,8 +396,16 @@ def handle_stop(payload: dict, state: dict):
                         "Strip ALL /100 self-grades immediately (the Producer does all ratings) and replace with concrete DEFECTS & side-by-side North Star benchmark gaps."
                     ),
                 }
+        if HYPE_CLAIM_RE.search(last_msg):
+            return {
+                "decision": "continue",
+                "reason": (
+                    "ANTI-HYPE HOOK VIOLATION (AGENTS.md §1): Remove banned hype adjectives ('stunning', 'gorgeous', 'masterpiece', 'ESPN perfection', etc.). "
+                    "Replace with evidence-anchored facts (or pin a specific verified win to .agents/gold_exemplars.md) and lead with DEFECTS FIRST."
+                ),
+            }
 
-    # 2) Anti-Idle Circuit Breaker (ACTIVE wave only; respects PARKED, frozenPods, max_continues, & Producer escape)
+    # 2) Anti-Idle & Auto-Hunt Self-Refill Circuit Breaker (ACTIVE wave only)
     if mode != "ACTIVE":
         return {}
     if any(fp and conv_id.startswith(fp) for fp in frozen_pods):
@@ -252,7 +428,6 @@ def handle_stop(payload: dict, state: dict):
             ),
         }
 
-    # Queue is empty (qcount == 0) while sprint is STILL ACTIVE -> enforce Auto-Hunt & Self-Refill Law!
     return {
         "decision": "continue",
         "reason": (
@@ -277,6 +452,8 @@ def main():
             out = handle_session_start(payload, state)
         elif event == "PreInvocation":
             out = handle_pre_invocation(payload, state)
+        elif event == "PreToolUse":
+            out = handle_pre_tool_use(payload, state)
         elif event == "Stop":
             out = handle_stop(payload, state)
         else:
@@ -284,7 +461,6 @@ def main():
 
         sys.stdout.write(json.dumps(out))
     except Exception:
-        # Strict fail-open guarantee
         sys.stdout.write("{}")
 
 
