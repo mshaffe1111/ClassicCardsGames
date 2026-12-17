@@ -29,7 +29,7 @@
 | # | Real Failure Pattern | Permanent Mechanical Prevention Gate |
 |---|---|---|
 | **M1** | **`103.5m` Idle Gap Under Freeze-Lock (`17:17–19:00Z`):** Audited only new Poker/BJ clips, saw `verify-audio.mjs PASS`, and stopped while 180 legacy voices & 4 tracks were broken. | Never treat `verify-audio.mjs PASS` or Vitest as completion. Audit ALL asset families (music, ambience, SFX, voices, stingers) end-to-end and chain continuously through `AUDIO_WORK_QUEUE.md`. |
-| **M2** | **AI Echo-Chamber vs. Real Human `D`-Level Ears:** Peers praised `324/324 PASS` on delta improvement, while the Producer heard raw samples cold at **`D`-level**. | Zero `/100` self-grades and zero delta praise permanently. Audition raw `.mp3` files cold via `read_file` against real `$30` commercial games and list every thin, synthetic, or flat cue first. |
+| **M2** | **Delta-Bias vs. Cold Human Ear Standard:** Peers praised `324/324 PASS` on delta improvement, while cold human listening still heard muffled, thin raw samples. | Zero `/100` self-grades and zero delta praise permanently. Audition raw `.mp3` files cold via `read_file` against real `$30` commercial games and list every thin, synthetic, or flat cue first. |
 | **M3** | **Telephone-Bandpass Choking (`290–3100 Hz`, heavy `tanh`, `-24.5 dB`):** Aggressive script mastering made raw samples sound boxed-in and lifeless. | Master full-spectrum open studio audio (`80 Hz – 12+ kHz`, gentle ceiling, zero `tanh` crush) and keep phone-speaker protection in `AudioEngine.ts` live buses. |
 | **M4** | **3-Note Chopped Sampler Chimes as Voices + Recycled CC0 Clips:** Stitched VSCO plucks sounded like 2005 Flash puzzle chimes; pitch-shifting 15 CC0 clips sounded amateur. | Replace chopped sampler scales and recycled DIY clips with cohesive, charismatic animated vocal acting / rich bespoke acoustic foley & real ensemble stingers (starting with `Q1` cold raw tear-down against the Producer's live notes). |
 
@@ -37,7 +37,7 @@
 
 ## 4. CHECKBOX FLOOR (`FAIL`) VS. ABOVE-AND-BEYOND `$30–$40` (`PASS`)
 
-- **Automatic `FAIL` (`D`-Level):** `324/324 verify-audio.mjs PASS` with muffled `290–3100 Hz` timbre, chopped 3-note sampler "voices", recycled CC0 clicks, MIDI sax slips (`track_05.mp3`), static looping tracks ignoring match drama, or lock-screen ghost audio.
+- **Automatic `FAIL`:** `324/324 verify-audio.mjs PASS` with muffled `290–3100 Hz` timbre, chopped 3-note sampler "voices", recycled CC0 clicks, MIDI sax slips (`track_05.mp3`), static looping tracks ignoring match drama, or lock-screen ghost audio.
 - **North Star `PASS`:** Full-bandwidth studio presence heard cold via `read_file`, genuinely charismatic animated vocalizations + live VO RMS lip-sync/waveform streams, material-matched venue foley (`< 5ms` onset), BPM-synced tension beds + `200ms` pre-reveal silence drops + real sports-brass stingers, bulletproof mobile suspend/resume (`visibilitychange`/`pagehide`), perceptual `v^1.5` faders, and `0.0000` Own Music leak.
 
 ---

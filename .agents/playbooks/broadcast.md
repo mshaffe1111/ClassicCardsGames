@@ -30,7 +30,7 @@
 
 | # | Real Failure Pattern | Permanent Mechanical Prevention Gate |
 |---|---|---|
-| **M1** | **Voluntary Early Stop (`19:21Z`):** Closed 3 tickets on 1 happy-path frame and sat idle until scolded. | Chain continuously through `BROADCAST_WORK_QUEUE.md` and auto-hunt/refill when empty during `ACTIVE` sprints (enforced by `.agents/hooks.json`). |
+| **M1** | **Early Pause After 3 Tickets (`19:21Z`):** Closed 3 tickets on 1 happy-path frame and paused before checking other games/viewports. | Chain continuously through `BROADCAST_WORK_QUEUE.md` and auto-hunt/refill when empty during `ACTIVE` sprints (enforced by `.agents/hooks.json`). |
 | **M2** | **Crooked Default Yaw Skew (`±0.11/0.16 rad`, `04a`):** Tilted tables diagonally and crammed near-side rivals into the lens. | Enforce `camera.position.x === 0` & `yawOffsetRad === 0` on Hero/6-Max/1v1 defaults; visually verify `0°` rim parallelism side-by-side against `04b`. |
 | **M3** | **Shallow Single-Frame Verification (`rs_14`, blank avatar, `crazy8` pullback):** Missed cold-load, teardown, and Left-Handed bugs caught later by Auditor/Mobile UI. | Require multi-frame D3D11 `dist/` torture proof (`t = 0 / +250 / +700 / +1800ms`) covering cold-load, climax, `player_turn` teardown, Table-Cam, and Left-Handed across `360×660`, `390×844`, `844×390`, `1280×800`. |
 | **M4** | **Delta-Bias & Hype Language (`"ESPN perfection"`):** Praised minor progress over broken frames. | Zero `/100` self-grades and zero hype adjectives permanently; open every review with concrete side-by-side gaps against `04b` & `05`–`09`. |

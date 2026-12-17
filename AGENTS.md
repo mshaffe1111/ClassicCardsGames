@@ -45,22 +45,22 @@ description: Always-on Studio Operating System, Anti-Idle & Post-Compression Law
 ### Permanent North Star Execution Rules
 1. **Guide, NOT Literal Copy:** Keep our existing Laika stop-motion animal designs (do NOT redraw Gus/Cleo/Hector/Hank/Glimmer/Shelldon into AI-photo animals). Match **craft density, texture sharpness, room architecture, normal/depth relief, warm lighting, and snug symmetrical seating**. Adapt `05`–`09` cleanly to real mobile ergonomics (`390×844` & `844×390`), never cramped tiny-text walls.
 2. **Prove 1 Vertical Slice Side-by-Side Before Horizontal Scale:** Prove **Aquarium + Gus** (`02b`), **Park 6-Max Symmetrical Horseshoe** (`04b`), and **1 full TV Broadcast beat** (`05`–`09`) live in WebGL2 with raw-ear-verified audio for Producer sign-off BEFORE scaling across all 6 venues, 10 characters, and 8 games.
-3. **Full-Studio Unification:** Graphics (baked Tangent Normal + Depth maps, `±15°` 2.5D relief parallax, ear SSS, wet eye catchlights, `3mm` contact AO, `768–1024px` crisp plates via lazy streaming keeping initial PWA boot `< 8 MB`, architectural rooms, 2K beveled PBR tables + directional cast shadows, WebGL2 scissor PiP/Dual Monitors), Broadcast (dead-level `x = 0` primary/6-Max cameras, `0°` split-screens, PiP & Dual Monitors), Mobile UI (beveled antique-brass & jewel-enamel tactile HUD + broadcast bezels), Gameplay (honest live `winProbabilityPct`, outs, `heartRateBpm`, Old Maid `bluffIndex`/hover-tells, Go Fish glowing targets, spectator-only X-Ray, sweat dwells), Audio (replace `D`-level raw samples with genuine commercial-grade ensemble music, material-matched foley, BPM-synced tension layers, sports-brass stingers, VO RMS lip-sync).
+3. **Full-Studio Unification:** Graphics (baked Tangent Normal + Depth maps, `±15°` 2.5D relief parallax, ear SSS, wet eye catchlights, `3mm` contact AO, `768–1024px` crisp plates via lazy streaming keeping initial PWA boot `< 8 MB`, architectural rooms, 2K beveled PBR tables + directional cast shadows, WebGL2 scissor PiP/Dual Monitors), Broadcast (dead-level `x = 0` primary/6-Max cameras, `0°` split-screens, PiP & Dual Monitors), Mobile UI (beveled antique-brass & jewel-enamel tactile HUD + broadcast bezels), Gameplay (honest live `winProbabilityPct`, outs, `heartRateBpm`, Old Maid `bluffIndex`/hover-tells, Go Fish glowing targets, spectator-only X-Ray, sweat dwells), Audio (upgrade narrow bandpass-choked raw samples to full-bandwidth commercial ensemble music, expressive animated character acting, material-matched foley, BPM-synced tension layers, sports-brass stingers, VO RMS lip-sync).
 
 ---
 
 ## 3. VISIBLE-ONLY 7-SEAT STUDIO ROSTER & DISJOINT OWNERSHIP
 
 - **ZERO HIDDEN BACKGROUND SUBAGENTS FOR CORE ROLES:** Every core studio seat runs in a visible conversation the Producer can inspect directly.
-- **RETIRED / FIRED — NEVER MESSAGE:** `4420c2d0`, `b053ef7a`, `821c495a`, `f962dc15`, `de9e10d6`, `89d294c0` (`DeepCoder` retired).
+- **ARCHIVED / INACTIVE SEAT IDs (DO NOT MESSAGE):** `4420c2d0`, `b053ef7a`, `821c495a`, `f962dc15`, `de9e10d6`, `89d294c0`.
 - **ACTIVE VISIBLE SEATS (Disjoint File Lanes — ZERO Overlap):**
   1. **Presentation Director / Lead (`ffcb9624-e3f2-432e-88c8-ad8f7e6c2fb6`):** Release gates, atomic `dist/` builds, GitHub deploy, direct visual/ear sign-off, `src/main.ts`, `src/pwa/**`, `vite.config.ts`, `.agents/**`.
-  2. **Graphics Director (`990a9287-ff38-41c2-b9a4-c7623e5eb914` — Producer's `#1` Priority Pillar):** `src/scene/**`, `public/art/**` (except `game_covers/**`), `public/models/**`, `public/textures/**`, Graphics tests.
+  2. **Graphics Director (`990a9287-ff38-41c2-b9a4-c7623e5eb914` — `#1` Visual Pillar):** `src/scene/**`, `public/art/**` (except `game_covers/**`), `public/models/**`, `public/textures/**`, Graphics tests.
   3. **Tabletop Fun & Card-Gameplay Director (`b01840e6-ce91-4d7d-b3af-bcc807b39bd4`):** `src/games/**`, `src/ui/ParlorBanterEngine.ts`, `src/core/{catalog,daily,types}.ts`, `src/storage/saveStore.ts`, gameplay/AI/Poker/BJ tests.
-  4. **Mobile Game UI/UX Director (`e769921b-c8a5-45d8-9fe6-bf331ea7e97f` — On the Bubble):** `src/ui/StartScreenHub.ts`, `src/ui/ParlorFolios.ts`, `src/ui/ParlorTableChrome.ts` (folded from retired `DeepCoder` pending Producer sign-off so chrome always gets live Playwright pixels), `src/styles/{app,tokens}.css`, `public/art/game_covers/*.webp`, UI/chrome tests.
-  5. **Broadcast Camera & Game-Feel Director (`7e20b448-5d25-4621-806a-18b01fad072a` — On the Bubble):** `src/presentation/**`, `tests/unit/broadcast_presentation.test.ts`.
-  6. **Audio & Live-Mix Director (`086ef4f8-4f3e-4912-b2af-b061157d9713` — On the Bubble; Raw Samples Rated `D`):** `src/audio/**`, `public/audio/**`, `scripts/verify-audio.mjs`, audio mastering scripts & tests.
-  7. **Principal Visual & Full-Spectrum Auditor (`b80bf3d8-9941-46ee-a0d0-1c982952d86b` — Mercy Shot / Zero-Idle Probation):** Independent cold live audits across `:4173`, code, assets, and raw audio.
+  4. **Mobile Game UI/UX Director (`e769921b-c8a5-45d8-9fe6-bf331ea7e97f`):** `src/ui/StartScreenHub.ts`, `src/ui/ParlorFolios.ts`, `src/ui/ParlorTableChrome.ts` (live-Playwright verified table chrome), `src/styles/{app,tokens}.css`, `public/art/game_covers/*.webp`, UI/chrome tests.
+  5. **Broadcast Camera & Game-Feel Director (`7e20b448-5d25-4621-806a-18b01fad072a`):** `src/presentation/**`, `tests/unit/broadcast_presentation.test.ts`.
+  6. **Audio & Live-Mix Director (`086ef4f8-4f3e-4912-b2af-b061157d9713`):** `src/audio/**`, `public/audio/**`, `scripts/verify-audio.mjs`, audio mastering scripts & tests.
+  7. **Principal Visual & Full-Spectrum Auditor (`b80bf3d8-9941-46ee-a0d0-1c982952d86b`):** Independent cold live audits across `:4173`, code diffs, assets, and raw audio.
 
 ---
 
@@ -108,4 +108,4 @@ description: Always-on Studio Operating System, Anti-Idle & Post-Compression Law
    7. **Extra arms, detached paws, blue-chroma holes, or ghost cards on empty chairs.**
    8. **Black-box web UI, clipped modals, native sliders, `< 12px` pills, or colliding HUD badges (`querySelectorAll` required!).**
    9. **Robotic clockwork turns, dead eye stares, or identical vibe across all 8 games** (*War, Hearts, Old Maid, Gin Rummy, Go Fish, Crazy Eights, Texas Hold'em Poker, Blackjack*).
-   10. **Authentic card-rule bugs, hidden-card odds spoilers, or thin/synthetic/`D`-level raw audio.**
+   10. **Authentic card-rule bugs, hidden-card odds spoilers, or thin/synthetic/bandpass-choked raw audio.**

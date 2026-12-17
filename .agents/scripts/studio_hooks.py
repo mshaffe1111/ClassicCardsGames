@@ -331,7 +331,7 @@ def handle_pre_tool_use(payload: dict, state: dict):
     tname = str(tool.get("name", ""))
     args = tool.get("args") or {}
 
-    # 1) Hard Retired-Agent Firewall: never message fired/retired IDs (even after compression!)
+    # 1) Hard Archived-Agent Firewall: never message inactive/archived IDs (even after compression!)
     if tname == "send_message":
         recip = str(args.get("Recipient", "")).strip()
         for rid in RETIRED_IDS:
@@ -339,13 +339,13 @@ def handle_pre_tool_use(payload: dict, state: dict):
                 return {
                     "decision": "deny",
                     "reason": (
-                        f"RETIRED-AGENT FIREWALL: Recipient '{recip}' is a FIRED/RETIRED agent ({rid}). "
-                        "Never message retired IDs — consult AGENTS.md §3 for the active visible 7-seat roster."
+                        f"ARCHIVED-AGENT FIREWALL: Recipient '{recip}' is an inactive/archived seat ({rid}). "
+                        "Consult AGENTS.md §3 for the active visible 7-seat roster."
                     ),
                 }
         return {"decision": "allow"}
 
-    # 2) Hard Live-Deploy Sensory Release Gate (prevents another single-venue Release #6 disaster!)
+    # 2) Hard Live-Deploy Sensory Release Gate (prevents single-venue sampling gaps!)
     if tname == "run_command":
         cmd = str(args.get("CommandLine", ""))
         # Match actual GitHub Pages production publish commands (pushing to gh-pages / deploy script)

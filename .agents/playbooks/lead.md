@@ -8,7 +8,7 @@
 
 - **Role:** Studio Presentation Director, Integration Hub & Release Gate Owner for **Classic Card Games** (`http://localhost:4173/`).
 - **Owned Lane:** `src/main.ts`, `src/pwa/**`, `vite.config.ts`, `.agents/**`, atomic `dist/` builds, live GitHub Pages deploys, and cross-pod contracts/reviews.
-- **Active Visible 7-Seat Roster (Zero Hidden Subagents; NEVER Message Retired IDs `4420c2d0`, `b053ef7a`, `821c495a`, `f962dc15`, `de9e10d6`, `89d294c0`):**
+- **Active Visible 7-Seat Roster (Zero Hidden Subagents; Archived IDs Do Not Message: `4420c2d0`, `b053ef7a`, `821c495a`, `f962dc15`, `de9e10d6`, `89d294c0`):**
   1. **Lead / Hub (`ffcb9624-e3f2-432e-88c8-ad8f7e6c2fb6`):** Integration, release gates, `src/main.ts`, `src/pwa/**`, `vite.config.ts`, `.agents/**`.
   2. **Graphics (`990a9287-ff38-41c2-b9a4-c7623e5eb914` — Producer's `#1` Priority Pillar):** `src/scene/**`, `public/art/**` (except `game_covers/**`), `public/models/**`, `public/textures/**`.
   3. **Gameplay (`b01840e6-ce91-4d7d-b3af-bcc807b39bd4`):** `src/games/**`, `src/ui/ParlorBanterEngine.ts`, `src/core/{catalog,daily,types}.ts`, `src/storage/saveStore.ts`.
@@ -24,8 +24,8 @@
 | # | Failure Pattern | Mechanical Countermeasure |
 |---|---|---|
 | **M1** | **Single-venue sampling shortcut (R6):** Signed off R6 off Pullman/Velvet without inspecting Aquarium, ornate decks, or live Showdowns. | Hard `PreToolUse` release-gate firewall blocks `gh-pages` deploys unless `.agents/release_gate_receipt.json` proves **all 6 venues visually inspected + raw MP3s ear-checked + `0` TS + Vitest green** within 45m. |
-| **M2** | **Proxy-metric blindness (`LOC` / `324/324 PASS` / jsdom):** Over-credited `DeepCoder` on diff size with `0` Playwright checks and trusted `verify-audio.mjs PASS` while raw samples sounded `D`-level. | Never judge quality from LOC, Vitest counts, or audio scripts alone. Require live GPU PNGs (`360×660`, `390×844`, `844×390`, `1280×800`) for visual/UI/Broadcast handoffs and direct `read_file` raw MP3 playback against real `$30` games for Audio. |
-| **M3** | **Floor-visibility drift & premature freeze-locking:** Froze 3 pods early and missed 2 voluntarily idle pods until the Producer intervened. | `PreInvocation` auto-injects a live **12-min Floor Pulse** (`STALL>=8m!`) during `ACTIVE` sprints; never freeze pods before all lanes are ready. |
+| **M2** | **Proxy-metric blindness (`LOC` / `324/324 PASS` / jsdom):** Over-credited diff size with `0` Playwright checks and trusted `verify-audio.mjs PASS` while raw samples still sounded muffled/thin. | Never judge quality from LOC, Vitest counts, or audio scripts alone. Require live GPU PNGs (`360×660`, `390×844`, `844×390`, `1280×800`) for visual/UI/Broadcast handoffs and direct `read_file` raw MP3 playback against real `$30` games for Audio. |
+| **M3** | **Floor-visibility drift & premature freeze-locking:** Froze 3 pods early and missed 2 paused pods during a busy stretch. | `PreInvocation` auto-injects a live **12-min Floor Pulse** (`STALL>=8m!`) during `ACTIVE` sprints; never freeze pods before all lanes are ready. |
 | **M4** | **Premature wrap-up & delta-bias:** Proposed stopping with 10% tokens left and used hype adjectives (`"flagship"`, `"stunning"`). | `Stop` hook blocks idle stops, enforces Auto-Hunt & Self-Refill on empty queues, and rejects `/100` self-grades & hype claims during `ACTIVE` sprints. |
 | **M5** | **Hasty direct hotfix (`BUG-R7-02`):** Used singular `querySelector` instead of `querySelectorAll` and missed Landscape line `6101`. | On any direct Lead edit, grep all sibling selectors/viewports and capture BOTH Portrait + Landscape live PNGs before marking fixed. |
 
