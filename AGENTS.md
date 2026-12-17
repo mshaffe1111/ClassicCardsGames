@@ -92,13 +92,18 @@ description: Always-on Studio Operating System, Anti-Idle & Post-Compression Law
 
 ---
 
-## 6. CORE CAMERA VISION, POKER/8-GAME CRAFT & THE 10 INSTANT-REJECT SMELLS
+## 6. MODERN PHONE VIEWPORTS, CAMERA CLARITY, LANDSCAPE POKER PEEK & THE 10 INSTANT-REJECT SMELLS
 
-1. **Mobile Portrait (`390×844` / `360×660` — Priority #1) & Landscape (`844×390` — Priority #2):**
-   - **Portrait:** Brief cold-open only → dead-level elevated Hero Table & Cards (huge crisp cards, zero 20–25% wasted top sky) → active TV cuts (rival close-ins, PiP reaction cams, Dual Monitors, All-In/Final-2 split-screens, tabletop impact punches) → 1-frame player touch yield + `Table-Cam` `66°` overhead.
-   - **Landscape:** Wide CinemaScope with dead-level `x = 0` symmetrical 6-Max horseshoe (`04b`), zero vertical sky waste, 100% left/right side-wing HUD docking (`env(safe-area-inset-*)`).
-2. **Performance & Payload Targets:** Keep initial PWA boot **`< 8 MB`** (lazy-stream HD venue/character plates; total non-audio `public/` strictly governed), **`< 20` draw calls / `< 45k` tris at locked `60 FPS`** (`QualityGovernor` `Auto` scaling to `30 FPS` floor on mobile iGPU), zero console/WebGL errors, zero API key leaks (`AIzaSy|AQ\.Ab8RN`).
-3. **The 10 Instant-Reject "`\$1.99` Smells" (Auto-Fail Any Build Showing Even ONE):**
+1. **Modern Smartphone Target Matrix (Optimize for Real 2025–2026 Phones — NEVER Shrink Modern Screens for 2016 `360×660`!):**
+   - **Primary Average Modern Phone (`20:9`, `3×` DPR):** **`412×915` Portrait** & **`915×412` Landscape** (Galaxy S / Pixel / iPhone Pro average).
+   - **Modern Large Flagship (`2.23:1`, `3×` DPR — Pixel Pro XL / Pro Max / Ultra):** **`448×998` Portrait** & **`998×448` Landscape** (CSS portrait mobile rules MUST cover up to `max-width: 480px` — NEVER break at `439px`/`440px`!).
+   - **Compact Modern Phone:** **`390×844` Portrait** & **`844×390` Landscape** (`360×800` budget Android = graceful non-clipping fallback only, never the sizing driver).
+   - **Desktop Parity:** **`1280×800`**.
+2. **Core Camera & Real-Phone Clarity Laws (Producer Pixel Pro XL Live Play Notes):**
+   - **STOP Camera Slinging in TV Presentation:** Never whip/sling the camera rapidly between seats so players lose track of what happened. Keep primary play **rock-steady and dead-level (`x = 0`)**; cut ONLY on clear, motivated story beats (straight-on `0°` close-ups, PiP, Dual Monitors, All-In/Final-2 split-screens) with deliberate comprehension holds + instant 1-frame touch yield + `Table-Cam` `66°` overhead.
+   - **Landscape Card Legibility & Readable Poker Hole-Card Peel:** In Landscape (`915×412` & `998×448`), maximize card scale so tabletop and hand cards are large and effortless to read — and during **Poker hole-card corner peek/flip**, lift/zoom the peeked hole cards cleanly toward the camera so BOTH rank and suit are unmistakably readable under a thumb (never tiny `12px` corners flat on distant felt!).
+3. **Performance & Payload Targets:** Keep initial PWA boot **`< 8 MB`** (lazy-stream HD venue/character plates; total non-audio `public/` strictly governed), **`< 20` draw calls / `< 45k` tris at locked `60 FPS`** (`QualityGovernor` `Auto` scaling to `30 FPS` floor on mobile iGPU), zero console/WebGL errors, zero API key leaks (`AIzaSy|AQ\.Ab8RN`).
+4. **The 10 Instant-Reject "`\$1.99` Smells" (Auto-Fail Any Build Showing Even ONE):**
    1. **Blurry/soft or muddy back-lit cards** (foreground & tabletop cards must pop in crisp high-contrast ivory).
    2. **Mismatched card sizes on the same table** (`±12%` max across stock, discard, tricks, melds, War spoils).
    3. **Mismatched card backs** (rival hands, lobby fan, stock, War piles must share the exact active deck back).
