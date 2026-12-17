@@ -39,7 +39,7 @@
 - **Go Fish:** Must hold asked rank; empty-hand pond refill; Club Trios/Cap-4th/Clean-Out/Hook ×2 vs Classic 4-card Books; Caught-on-the-Line extra turn.
 - **Classic War:** Short-stack exhaustion keeps final card as face-up Champion (`0` left = loss); won-pile shuffle prevents loops; multi-War flips ALL buried burn spoils face-up.
 - **Old Maid:** 51-card deck; initial pair sweep; Classic (any 2 of 3 Queens pair) vs Tell-Hunter (`Q♠` lone unpairable with fair honest/bluff tells).
-- **Texas Hold'em (WSOP/TDA):** Independent Main/Side Pots (`0` leaked chips), uncalled-bet refund, odd chip left of button, short all-in non-reopening, exact 7-card evaluator (`A-2-3-4-5` wheel + kickers), HU Button = SB, zero mid-hand hidden-card equity leaks.
+- **Texas Hold'em (WSOP/TDA):** Independent Main/Side Pots (`0` leaked chips), uncalled-bet refund, odd chip left of button, short all-in non-reopening, exact 7-card evaluator (`A-2-3-4-5` wheel + kickers), HU Button = SB, zero mid-hand hidden-card equity leaks, and **WSOP Final-Table Bust-Out Departure** (when a rival hits `$0` after settlement, trigger a brief bust quip and mark them `departed` so they physically vacate their chair and the table narrows cleanly down to Heads-Up).
 - **Casino Blackjack:** S17/H17, 3:2 vs 6:5, DAS/NDAS, Late Surrender, Split Aces 1-card (`21` pays 1:1 not 3:2), Dealer Peek on Ace/10, Soft/Hard Ace math, cut-card shoe penetration, **readable step-by-step Dealer hole-card reveal & hit cadence (`>= 900ms` per card)**, and explicit head-to-head settlement summary (`Your X vs Dealer Y` -> `WIN / BLACKJACK / PUSH / LOSS` + exact `$` delta) emitted for EVERY hand (never only Dealer busts).
 
 ---
