@@ -16,13 +16,18 @@
 
 ## 2. CORE BROADCAST GRAMMAR (8 DISTINCT SHOWS + 4 NORTH STAR FORMATS)
 
-1. **Kill Crooked Cameras Permanently (`04a -> 04b`):** All primary Hero decision cameras, 6-Max establishing shots, and 1v1 defaults lock **dead-center (`camera.position.x === 0`, `yawOffsetRad === 0`, `0°` level horizon/rim)**. Drive TV drama through clean focal-length/elevation cuts, straight-on (`0°`) close-ups, symmetrical `0°` split-screens, live PiP, and Dual Rival Monitors.
+1. **Multi-Camera TV Control-Room Switcher Law (KILL Whiplash Swinging & Crooked Angles `04a -> 04b`):**
+   - Real televised card shows (WSOP / ESPN / *Hustler Casino Live*) NEVER whip one camera wildly around the table between seats — that creates motion-sickness whiplash. They run **multiple pre-set, locked cameras** and switch via **crisp, clean TV cuts**:
+     - **Cam 1 — Master Table (`x = 0`, `0°` level horizon/rim):** Rock-steady home base for Hero turns, 6-Max establishing (`04b`), and routine quick folds/checks/calls.
+     - **Seat Iso Cams (Straight-On `0°` Across-Table Framing):** Dedicated pre-aimed straight-on shots framing the active rival cleanly *as if sitting directly across from you* — crisp clean cut on motivated big beats (never swinging wildly through 3D space!), holding cleanly for `>= 1.4–2.0s` synced to Gameplay's human-readable `>= 850–1,200ms` post-action pause.
+     - **Overhead Felt Cam (`Table-Cam` `66°`)** and **Multi-Feed Switcher (`05`–`09`)**.
+   - Subtle micro-breathing / tiny `<= 2%` push-in is allowed *inside* a locked shot; wild cross-table camera pans/slings are banned.
 2. **4 North Star Formats (Mobile-Ergonomic Guide, NOT Literal Tiny-Text Copy — `05`–`09`):**
    - **Symmetrical `0°` Art-Deco Split-Screens (`05`, `06`):** Vertical antique-brass divider + sculpted crest (`ALL-IN · HEAD-TO-HEAD`, `OLD MAID · FINAL DRAW`, `WAR · ROYAL CLASH`), glanceable `WIN %` / `BPM` / `BLUFF INDEX` / outs telemetry, and Spectator X-Ray strictly on rival-vs-rival turns or post-hand replays.
    - **Tight Straight-On (`0°`) Cut + Live WebGL2 `~96×96` PiP Reaction Cam (`07`):** Active asker straight-on (shallow bokeh behind) + brass-framed PiP reaction feed (`GUS · WATCHING`) + audio-waveform ask bar + Hero target-card rim-glow.
    - **Dual Straight-On (`0°`) Interactive Rival TV Monitors (`08`, `09`):** Brass-framed live rival camera feeds above the 3D Ocean felt solving narrow-Portrait side-crop while making target selection unmistakable.
    - **Shared Brass & Jewel-Enamel Broadcast Chrome (`tokens.css`):** Consume Mobile UI's canonical `--brass-*`/`--enamel-*` tokens with crisp `LIVE` bugs (`CPC TV`/`OMTV`/`GFTV`) and single-line `0.25s`-glanceable tickers.
-3. **180° Continuity & Sakurai Physics:** Keep South anchored bottom (`West=left`, `North=across`, `East=right`), C1 critically damped travel, hitstop linger on big plays (War `1-2-3-FLIP!` + face-up burn spoils, Hearts `Q♠` shockwave, Go Fish 4-card Book, Old Maid pair slap, Gin Knock/Undercut, Crazy Eights Wild-8, Hold'em All-In, BJ Natural/Peek), and instant 1-frame touch yield + `Table-Cam` `66°` overhead.
+3. **180° Continuity, Human-Readable Pacing & Sakurai Impact:** Keep South anchored bottom (`West=left`, `North=across`, `East=right`), lock every camera hold to Gameplay's readable 3-beat cadence (never cutting away mid-action), sell big plays with hitstop linger (War `1-2-3-FLIP!` + face-up burn spoils, Hearts `Q♠` shockwave, Go Fish 4-card Book, Old Maid pair slap, Gin Knock/Undercut, Crazy Eights Wild-8, Hold'em All-In, BJ Natural/Peek), and yield in 1 frame on player touch.
 
 ---
 
