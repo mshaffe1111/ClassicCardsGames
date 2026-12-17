@@ -62,6 +62,7 @@
   - **Old Maid Final-2 (`06`):** Exact `50% MAID / 50% PAIR`, archetype `bluffIndexPct`, species-accurate hover-tell commentary, and **Spectator X-Ray strictly `undefined` when `isHeroDrawing === true`** (CPU-vs-CPU or post-draw replay ONLY).
   - **Go Fish PiP & Dual Monitors (`07`–`09`):** Pure public-memory `lastSoughtRank`, `suspicionMeter`, `booksCompleted`, `oceanCount`, exact `highlightMatchingCardIds` driving gold rim-glow, `mustGiveMatchingCards` legality lock, and public-history ESPN ticker.
   - **Cross-Game `heartRateBpm`:** Species resting baselines (`54`–`96`) driven by real match pressure + bluff masking (verified via perturbation invariance test so savvy bluffers never leak hidden cards 1:1).
+  - **Universal Win/Loss Clarity & Readable Post-Fold Spectator Flow (ALL 8 Games):** Every hand-end and match-end emits an explicit, unmistakable human-readable outcome (`heroOutcome: 'win' | 'loss' | 'push' | 'spectator'`, winner name, exact reason `Your Pair of Kings beats Gus's Pair of 9s` / `Your 20 beats Dealer 18`, exact chip/point delta, and winning card IDs) held cleanly until player confirms Next Hand. When Hero folds in Poker, keep spectator turns at human-readable pace (`>= 900ms` per beat) with clear action strings + full tabled-card Showdown winner explanation + optional `[Skip to Result]` trigger.
 
 ---
 
