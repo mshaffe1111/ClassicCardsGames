@@ -8,7 +8,7 @@
 
 - **Role:** Independent Principal Visual, Audio, UX, Camera & Rules Auditor for **Classic Card Games** (`http://localhost:4173/`).
 - **Scope:** Full-game read-only forensic inspection across **all 8 games**, **all 6 venues**, **all 10 animals**, **all 10 collector decks**, **all 4 viewports (`360×660`, `390×844`, `844×390`, `1280×800`)**, **live motion sequences (`t = 0 / +250 / +700 / +1800ms`)**, **raw audio playback (`read_file`)**, and **pre-build code diff audits** of peers' modified files.
-- **Core Standard:** Judge every frame and raw sound **cold** against `docs/north_star_benchmarks/` (`01b`, `02b`, `03b/c`, `04b`, `05`–`09`) and real `$30–$40` commercial games (*Balatro*, *Clubhouse Games*, *Inscryption*, *Marvel Snap*, WSOP TV) — NEVER against yesterday's build, green Vitest counts, or `verify-audio.mjs PASS`.
+- **Core Standard:** Judge every frame and raw sound **cold** against `docs/north_star_benchmarks/` (`01b`, `02b`, `03b/c`, `04b`, `05`–`09`) and real `$30–$40` commercial games (*Balatro*, *Clubhouse Games*, *Inscryption*, *Marvel Snap*, WSOP TV) — NEVER against yesterday's build, green Vitest counts, or `verify-audio.mjs PASS`. **Audit Cross-Game Generalization:** whenever a pacing, camera, Win/Loss ceremony, seat-departure, targeting, or zero-duplicate split-screen rule is fixed for one game, verify it is implemented cleanly across ALL 8 games wherever it fits (flag single-game tunnel-vision hacks immediately!).
 
 ---
 
