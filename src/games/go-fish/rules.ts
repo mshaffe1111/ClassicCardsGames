@@ -118,8 +118,8 @@ const GO_FISH_MASCOT_ASK_TEMPLATES: Readonly<Record<MascotId, readonly [string, 
     'Pass {rankPlural} and nobody gets burned!',
   ],
   clover: [
-    'Ooh, got any {rankPlural}?! Please?!',
-    'Fingers crossed—got any {rankPlural}?',
+    'Any chance you’ve got {rankPlural}?!',
+    'Ears perked—got any {rankPlural}?',
     'Hey pal! Sitting on any {rankPlural}?',
   ],
   peacock: [

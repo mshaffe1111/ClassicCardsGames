@@ -444,12 +444,13 @@ function clampToInnerFeltEllipse(x: number, z: number): [number, number] {
   ];
 }
 
-function clampPuckInsidePlayfieldRing(x: number, z: number): [number, number] {
-  // Keeps East/West D/SB/BB pucks strictly inboard of Aquarium's r=0.341m inner brass compass ring (<= 0.305m) while preserving unclamped North [-0.145, -0.232]!
-  const maxRx = 0.305;
-  const maxRz = 0.270;
+function clampPuckInsidePlayfieldRing(x: number, z: number, isPortrait = false): [number, number] {
+  // Keeps East/West D/SB/BB pucks cleanly inside the felt ring while giving Portrait side-seat pucks
+  // genuine penalty-0 separation lanes strictly outboard of BOTH chips and cards!
+  const maxRx = isPortrait ? 0.332 : 0.312;
+  const maxRz = 0.288;
   const cx = THREE.MathUtils.clamp(x, -maxRx, maxRx);
-  const cz = THREE.MathUtils.clamp(z, -0.245, 0.245);
+  const cz = THREE.MathUtils.clamp(z, -0.264, 0.258);
   const nx = cx / maxRx;
   const nz = (cz - POKER_CHIP_ELLIPSE_BOUNDS.ellipseCenterZ) / maxRz;
   const r2 = nx * nx + nz * nz;
@@ -1037,6 +1038,7 @@ export class PokerBlackjackPropsRig {
   private shoeGroup: THREE.Group | null = null;
   private shoePivot: THREE.Group | null = null;
   private shoeLoadRequested = false;
+  private onBlackjackShoeMountedCb: (() => void) | null = null;
   private shoeCardWedge: THREE.Object3D | null = null;
   private shoeCardWedgeBaseScaleZ = 1.0;
   private discardStack: THREE.Object3D | null = null;
@@ -2038,6 +2040,14 @@ export class PokerBlackjackPropsRig {
     };
   }
 
+  public setOnBlackjackShoeMounted(cb: (() => void) | null): void {
+    this.onBlackjackShoeMountedCb = cb;
+  }
+
+  public isBlackjackShoeMounted(): boolean {
+    return Boolean(this.shoeGroup);
+  }
+
   private ensureBlackjackShoeLoaded(): void {
     if (this.shoeLoadRequested || this.disposed) return;
     this.shoeLoadRequested = true;
@@ -2202,6 +2212,7 @@ export class PokerBlackjackPropsRig {
       }
       this.applyDeckBackToShoeStacks();
       this.syncBatchedShoeMeshes();
+      this.onBlackjackShoeMountedCb?.();
     };
 
     if (isNavigatorOffline()) {
@@ -2429,6 +2440,10 @@ export class PokerBlackjackPropsRig {
           oz = Math.sin(ringAng) * ringR * 0.78;
         }
 
+        const [colX, colZ] = clampToInnerFeltEllipse(centerX + ox, centerZ + oz);
+        // BUG-NS-CIRCLED-04 FIX: Register EVERY individual chip column into occupiedChipZones
+        // so D/SB/BB pucks NEVER impale outer columns of a multi-column chip cluster!
+        occupiedChipZones.push({ x: colX, z: colZ, r: CHIP_RADIUS_M * 1.18 });
         for (let hi = 0; hi < col.count && chipIdx < MAX_CLAY_CHIP_INSTANCES; hi += 1) {
           const jx = deterministicJitter(seedSalt + ci * 13 + hi, 1.3) * CHIP_MAX_JITTER_M;
           const jz = deterministicJitter(seedSalt + ci * 17 + hi, 2.9) * CHIP_MAX_JITTER_M;
@@ -2491,11 +2506,20 @@ export class PokerBlackjackPropsRig {
               : isPortraitViewport
                 ? ([-0.195, 0.0026, 0.205] as const)
                 : ([-0.255, 0.0026, 0.210] as const))
-          : state.mode === 'poker' && canon === 'south'
-            ? ([-0.265, 0.0026, 0.178] as const)
-            : (pose.stackPos ?? pose.forearmsPos);
-      const cx = isPortraitPoker && canon === 'north' ? Math.max(p[0], 0.148) : p[0];
-      const cz = isPortraitPoker && canon === 'north' ? Math.min(p[2], -0.224) : isPortraitPoker && p[2] > 0.04 ? Math.max(p[2], 0.155) : p[2];
+          : state.mode === 'blackjack' && (canon === 'west_near' || canon === 'west_far')
+            ? ([-0.312, 0.0026, 0.052] as const)
+            : state.mode === 'blackjack' && (canon === 'east_near' || canon === 'east_far')
+              ? ([0.312, 0.0026, 0.052] as const)
+              : state.mode === 'poker' && canon === 'south'
+                ? ([-0.268, 0.0026, 0.178] as const)
+                : (pose.stackPos ?? pose.forearmsPos);
+      const cx = isPortraitPoker && canon === 'north' ? Math.max(p[0], 0.155) : p[0];
+      const cz =
+        isPortraitPoker && (canon === 'north' || canon === 'west_far' || canon === 'east_far')
+          ? Math.min(p[2], -0.244)
+          : isPortraitPoker && p[2] > 0.04
+            ? Math.max(p[2], 0.155)
+            : p[2];
       if (canon === 'south') {
         const isWhale = stackAmt >= 5000;
         const isVip = stackAmt >= 2500;
@@ -2540,17 +2564,22 @@ export class PokerBlackjackPropsRig {
         return;
       }
       const pose = seatMap[canon];
-      // Keep South active bet stack strictly outboard of South's 2 Hole Cards (x in [-0.16..+0.16]) — ZERO chips clipping Hole Cards!
+      // Keep South active bet stack strictly outboard of South's 2 Hole Cards AND clear of South pucks;
+      // in 4P Blackjack, keep West/East tablemate bet chips strictly south of the smoked-acrylic discard tray (-0.214, -0.155) & shoe!
       const p =
         state.mode === 'poker' && canon === 'south'
-          ? ([0.248, 0.0026, 0.148] as const)
-          : (pose.betZonePos ?? pose.handAnchorPos);
+          ? (isPortraitPoker ? ([0.262, 0.0026, 0.112] as const) : ([0.255, 0.0026, 0.140] as const))
+          : state.mode === 'blackjack' && (canon === 'west_near' || canon === 'west_far')
+            ? ([-0.228, 0.0026, 0.036] as const)
+            : state.mode === 'blackjack' && (canon === 'east_near' || canon === 'east_far')
+              ? ([0.228, 0.0026, 0.036] as const)
+              : (pose.betZonePos ?? pose.handAnchorPos);
       const cz =
         isPortraitPoker && (canon === 'north' || canon === 'west_far' || canon === 'east_far')
-          ? Math.min(p[2], -0.228)
+          ? Math.min(p[2], -0.244)
           : state.mode === 'poker' && (canon === 'west_far' || canon === 'east_far' || canon === 'north')
-            ? Math.min(p[2], -0.218)
-            : isPortraitPoker && p[2] > 0.04
+            ? Math.min(p[2], -0.236)
+            : isPortraitPoker && canon !== 'south' && p[2] > 0.04
               ? Math.max(p[2], 0.148)
               : p[2];
       emitChipCluster(p[0], 0.0026, cz, betAmt, 10, 700 + idx * 41);
@@ -2570,43 +2599,62 @@ export class PokerBlackjackPropsRig {
       occupiedChipZones.push({ x: prevX, z: prevZ, r: CHIP_RADIUS_M * 2.45 });
     }
 
-    // 2. Sync Dealer / Small Blind / Big Blind Pucks AFTER chip clusters with a deterministic >= 8.5cm
-    //    puck-vs-chip & puck-vs-puck separation solver (ZERO chips impaling SB / BB / D on ANY seat or venue!)
+    // 2. Sync Dealer / Small Blind / Big Blind Pucks AFTER chip clusters with a strict non-overlap solver:
+    //    BUG-NS-CIRCLED-04 FIX: Penalty hierarchy puck-on-puck (2600+) > chip-impale HARD BAN (1800+) > card-burial (700+)
+    //    so pucks NEVER deliberately sacrifice themselves into a chip stack to avoid the board box!
     const placedPucks: Array<{ x: number; z: number }> = [];
     const puckRadiusM = 0.025 * Math.max(1.0, this.puckScale);
-    const evaluatePuckCandidate = (cx: number, cz: number, isPortraitPuck: boolean): number => {
+    const evaluatePuckCandidate = (
+      cx: number,
+      cz: number,
+      isPortraitPuck: boolean,
+      ownerSeat?: SeatCompass6Max,
+    ): number => {
       let penalty = 0;
       for (const czZone of occupiedChipZones) {
         const minClear = puckRadiusM + czZone.r + 0.026;
         const d = Math.hypot(cx - czZone.x, cz - czZone.z);
         if (d < minClear) {
-          penalty += 100 + (minClear - d) * 400;
+          penalty += 1800 + (minClear - d) * 1400;
         }
       }
       for (const prev of placedPucks) {
-        const minPuckClear = Math.max(0.115, puckRadiusM * 2.0 + 0.048);
+        const minPuckClear = Math.max(0.105, puckRadiusM * 2.0 + 0.042);
         const d = Math.hypot(cx - prev.x, cz - prev.z);
         if (d < minPuckClear) {
-          // ABSOLUTE HARD BAN (2400+ > board 600 & chips 100): TWO PUCKS CAN NEVER STACK OR Z-FIGHT!
-          penalty += 2400 + (minPuckClear - d) * 1400;
+          // ABSOLUTE HARD BAN (2600+): TWO PUCKS CAN NEVER STACK OR Z-FIGHT!
+          penalty += 2600 + (minPuckClear - d) * 1600;
         }
       }
-      // HARD BAN (600+ penalty > chip proximity 100+) across ALL viewports (Desktop, Portrait, Landscape) on EVER burying D/SB/BB underneath Community Board, Hero Hole Cards, OR Showdown Revealed Rival Row!
-      const boardHalfW = isPortraitPuck ? 0.35 : 0.305;
-      const boardMinZ = isPortraitPuck ? -0.175 : -0.250;
-      const boardMaxZ = isPortraitPuck ? 0.088 : 0.085;
-      if (Math.abs(cx) < boardHalfW && cz > boardMinZ && cz < boardMaxZ) {
-        penalty += 600;
+      // DEFECT-LIVE-1802-B FIX: Prevent South pucks from teleporting to North (Gus) or North BB pucks from
+      // dropping south into the Community Board (Flop 3♥)!
+      if (isPortraitPuck && ownerSeat === 'south' && cz < 0.04) {
+        penalty += 2200;
       }
-      if (Math.abs(cx) < 0.215 && cz > 0.066 && cz < 0.250) {
-        penalty += 600;
+      if (isPortraitPuck && ownerSeat === 'north' && cz > -0.185) {
+        penalty += 2200;
+      }
+      // BUG-PLAY-02B + DEFECT-LIVE-01 + q5d_03 FIX: Card burial (2300) MUST strictly beat chip-proximity (1800)
+      // (Playbook M5: puck-on-puck 2600 > card-burial 2300 > chip-overlap 1800) so D/SB/BB pucks NEVER land on Hero's hole cards!
+      const boardHalfW = isPortraitPuck ? 0.324 : 0.312;
+      const boardMinZ = isPortraitPuck ? -0.184 : -0.195;
+      const boardMaxZ = isPortraitPuck ? 0.052 : 0.085;
+      if (Math.abs(cx) < boardHalfW && cz > boardMinZ && cz < boardMaxZ) {
+        penalty += 2300;
+      }
+      if (Math.abs(cx) < 0.242 && cz > 0.088 && cz < 0.308) {
+        penalty += 2300;
+      }
+      // Gameplay catch (ceremony_05): Exclude Hold'em folded muck bay (-0.28, -0.17) so BB/SB/D pucks NEVER sit under folded cards!
+      if (Math.hypot(cx - -0.28, cz - -0.17) < puckRadiusM + 0.068) {
+        penalty += 2300;
       }
       const hasRevealedRivals = Boolean(
         state.revealedRivalHoleCards &&
           Object.values(state.revealedRivalHoleCards).some((cards) => Boolean(cards && cards.length > 0)),
       );
-      if (hasRevealedRivals && Math.abs(cx) < 0.32 && cz < -0.150) {
-        penalty += 620;
+      if (hasRevealedRivals && Math.abs(cx) < 0.29 && cz < -0.195) {
+        penalty += 720;
       }
       return penalty;
     };
@@ -2630,23 +2678,30 @@ export class PokerBlackjackPropsRig {
       let rawPx = basePos[0] + offsetX + portraitNorthShiftX;
       let rawPz = basePos[2] + offsetZ + portraitNorthShiftZ;
       if (isPortraitPuck && canonicalSeat === 'south') {
-        // Keep South Dealer button cleanly outboard of right hole card (> 0.215m) on ALL 6 venues including Pullman & Velvet Club!
-        rawPx = Math.max(0.222, Math.min(rawPx, 0.245));
-        rawPz = Math.max(rawPz, 0.172);
+        // DEFECT-LIVE-1802-B FIX: In 2P Heads-Up when South holds BOTH D & SB (`offsetX < -0.02`),
+        // place SB cleanly on South's LEFT flank (-0.252, +0.205) while D sits on South's RIGHT flank (+0.252, +0.205)
+        // so SB NEVER teleports north to Gus's seat and NEVER touches Hero's hole cards!
+        rawPx = offsetX < -0.02 ? -0.252 : 0.252;
+        rawPz = 0.205;
+      } else if (isPortraitPuck && canonicalSeat === 'north') {
+        // Keep North BB/D/SB strictly north of the 5-card Board (`z <= -0.246`, >= 9cm above Flop 3♥!)
+        rawPx = offsetX < -0.02 ? -0.165 : -0.045;
+        rawPz = -0.252;
       } else if (isPortraitPuck && (canonicalSeat === 'west_near' || canonicalSeat === 'east_near')) {
-        // Park side-near blind pucks cleanly inboard/north of the South chip stacks (never colliding at z=+0.148!)
+        // Park side-near blind pucks cleanly south-outboard clear of BOTH the 5-card Board AND Hero's hole cards!
         const sideSign = canonicalSeat === 'west_near' ? -1 : 1;
-        rawPx = sideSign * 0.255;
-        rawPz = 0.068;
+        rawPx = sideSign * 0.268;
+        rawPz = 0.105;
       } else if (isPortraitPuck && (canonicalSeat === 'west_far' || canonicalSeat === 'east_far')) {
+        // Park far-wing blind pucks cleanly north of the 5-card Board (`z <= -0.215`)!
         const sideSign = canonicalSeat === 'west_far' ? -1 : 1;
-        rawPx = sideSign * 0.235;
-        rawPz = -0.185;
-      } else if (isPortraitPuck && Math.abs(rawPx) <= 0.42 && rawPz > -0.165 && rawPz < 0.135) {
-        rawPz = rawPz < -0.04 ? -0.185 : 0.148;
+        rawPx = sideSign * 0.248;
+        rawPz = -0.220;
+      } else if (isPortraitPuck && Math.abs(rawPx) <= 0.42 && rawPz > -0.190 && rawPz < 0.100) {
+        rawPz = rawPz < -0.04 ? -0.222 : 0.195;
       }
 
-      const [anchorPx, anchorPz] = clampPuckInsidePlayfieldRing(rawPx, rawPz);
+      const [anchorPx, anchorPz] = clampPuckInsidePlayfieldRing(rawPx, rawPz, isPortraitPuck);
       const candidateOffsets: ReadonlyArray<[number, number]> = [
         [0, 0],
         [0.078, 0],
@@ -2667,6 +2722,24 @@ export class PokerBlackjackPropsRig {
         [-0.165, -0.085],
         [0.185, 0.075],
         [-0.185, 0.075],
+        // Explicit fallback perimeter pockets clear of BOTH 5-card Board AND Hero Hole Cards:
+        [0.258 - anchorPx, 0.205 - anchorPz],
+        [-0.258 - anchorPx, 0.205 - anchorPz],
+        [0.268 - anchorPx, 0.145 - anchorPz],
+        [-0.268 - anchorPx, 0.145 - anchorPz],
+        [0.252 - anchorPx, 0.250 - anchorPz],
+        [-0.252 - anchorPx, 0.250 - anchorPz],
+        [0.320 - anchorPx, 0.185 - anchorPz],
+        [-0.320 - anchorPx, 0.185 - anchorPz],
+        [0.275 - anchorPx, 0.088 - anchorPz],
+        [-0.275 - anchorPx, 0.088 - anchorPz],
+        [0.248 - anchorPx, -0.242 - anchorPz],
+        [-0.248 - anchorPx, -0.242 - anchorPz],
+        [0.0 - anchorPx, -0.256 - anchorPz],
+        [-0.125 - anchorPx, -0.254 - anchorPz],
+        [0.125 - anchorPx, -0.254 - anchorPz],
+        [-0.195 - anchorPx, -0.244 - anchorPz],
+        [0.195 - anchorPx, -0.244 - anchorPz],
         [0.215, 0.020],
         [-0.215, 0.020],
         [0.190, 0.135],
@@ -2676,8 +2749,10 @@ export class PokerBlackjackPropsRig {
         [0.0, -0.235],
         [-0.145, -0.225],
         [0.145, -0.225],
-        [-0.265, 0.035],
-        [0.265, 0.035],
+        [-0.285, 0.045],
+        [0.285, 0.045],
+        [-0.285, -0.085],
+        [0.285, -0.085],
         [-0.225, 0.165],
         [0.225, 0.165],
       ];
@@ -2685,8 +2760,8 @@ export class PokerBlackjackPropsRig {
       let bestZ = anchorPz;
       let bestScore = Number.POSITIVE_INFINITY;
       for (const [dx, dz] of candidateOffsets) {
-        const [candX, candZ] = clampPuckInsidePlayfieldRing(anchorPx + dx, anchorPz + dz);
-        const pen = evaluatePuckCandidate(candX, candZ, isPortraitPuck);
+        const [candX, candZ] = clampPuckInsidePlayfieldRing(anchorPx + dx, anchorPz + dz, isPortraitPuck);
+        const pen = evaluatePuckCandidate(candX, candZ, isPortraitPuck, canonicalSeat);
         const distCost = Math.hypot(candX - anchorPx, candZ - anchorPz) * 2.5;
         const score = pen + distCost;
         if (score < bestScore) {

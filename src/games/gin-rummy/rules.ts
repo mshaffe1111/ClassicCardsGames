@@ -1799,7 +1799,7 @@ export function applyGinRummyAction(
     } else {
       // Never leak hidden CPU deadwood or Knock/Gin eligibility in public headline/detail!
       next.headline = `${actor.name} to Discard`;
-      next.detail = `${actor.name} checks for a discard…`;
+      next.detail = `${actor.name} weighs a discard.`;
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9104) >>> 0);
     return next;
@@ -1836,7 +1836,7 @@ export function applyGinRummyAction(
             : 'Choose a different card to discard.';
     } else {
       // Never leak hidden CPU deadwood or Knock readiness in public detail!
-      next.detail = `${actor.name} checks for a discard…`;
+      next.detail = `${actor.name} weighs a discard.`;
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9105) >>> 0);
     return next;

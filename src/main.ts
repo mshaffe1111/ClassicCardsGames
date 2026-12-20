@@ -38,23 +38,29 @@ import type {
   TableLayoutMode,
   WorldId,
 } from './core/types';
-import type {
-  ClubTableConfig,
-  CompletedTrickHold,
-  DirectorGameplayBeat,
-  HumanQuickReactionId,
-  PartnerDecisionPosture,
-  RivalActionBeat,
-  SelectedCardPreview,
-  StructuredCoachHint,
-  TableSceneVisualState,
-  VisualRivalSeat,
+import {
+  resolveSeatCompass,
+  type ClubTableConfig,
+  type CompletedTrickHold,
+  type DirectorGameplayBeat,
+  type HumanQuickReactionId,
+  type PartnerDecisionPosture,
+  type RivalActionBeat,
+  type SelectedCardPreview,
+  type StructuredCoachHint,
+  type TableSceneVisualState,
+  type VisualRivalSeat,
 } from './games/adapter';
 import {
+  BLACKJACK_DEALER_CARD_STEP_MS,
+  BROADCAST_TURN_COMPREHENSION_MAX_MS,
+  BROADCAST_TURN_COMPREHENSION_MIN_MS,
   EDGE_SWIPE_SAFE_INSET_PX,
+  GO_FISH_CPU_ASK_DWELL_MS,
   OLD_MAID_PULL_PLUCK_PX,
   PILE_SPLAY_HOLD_MS,
   POST_HUMAN_LAYDOWN_SETTLE_MS,
+  SPECTATOR_TURN_BEAT_MS,
   WAR_PEEL_COMMIT_THRESHOLD,
   type BroadcastPacePreset,
   type BystanderReactionExpr,
@@ -65,13 +71,28 @@ import {
   type MicroVictoryBeat,
   type PostHandShowdownCallback,
   type RivalThinkingPhase,
+  type TablePaceSetting,
   type WarChoreographyState,
 } from './games/BroadcastTelemetryContract';
-import {
+import type {
   MultiGameController,
-  resolveSeatCompass,
-  type StepExecutionResult,
+  StepExecutionResult,
 } from './games/MultiGameController';
+
+type MultiGameControllerCtor = (typeof import('./games/MultiGameController'))['MultiGameController'];
+let cachedMultiGameControllerCtor: MultiGameControllerCtor | null = null;
+let multiGameControllerPromise: Promise<MultiGameControllerCtor> | null = null;
+
+async function loadMultiGameControllerCtor(): Promise<MultiGameControllerCtor> {
+  if (cachedMultiGameControllerCtor) return cachedMultiGameControllerCtor;
+  if (!multiGameControllerPromise) {
+    multiGameControllerPromise = import('./games/MultiGameController').then((mod) => {
+      cachedMultiGameControllerCtor = mod.MultiGameController;
+      return mod.MultiGameController;
+    });
+  }
+  return multiGameControllerPromise;
+}
 import {
   buildAllInEquityStateFromHud,
   classifyViewportProfile,
@@ -144,6 +165,7 @@ import {
   getOddsMode,
   getPacePreset,
   getPreferredSortMode,
+  getTablePace,
   getVenueColdOpensEnabled,
   getVoiceFoleyEnabled,
   loadResumableMatchMeta,
@@ -335,12 +357,14 @@ const MASCOT_DISPLAY_ALIASES: Record<string, MascotId> = {
   gus: 'barnaby',
   cleo: 'vesper',
   pip: 'pip',
+  glimmer: 'pip',
   hank: 'mochi',
   shelldon: 'aldous',
   hector: 'bramwell',
   rocco: 'rocco',
+  jinx: 'rocco',
   sunny: 'clover',
-  glimmer: 'peacock',
+  beau: 'peacock',
   camille: 'chameleon',
 };
 
@@ -1906,6 +1930,9 @@ export class ClassicsApp {
     };
     this.audioEngine = createAudioEngine(this.save.audio);
     this.tableStage = createTableStage();
+    this.tableStage.getDirectorApi?.()?.setVocalEnvelopeProvider?.((mascotId) =>
+      this.audioEngine.getActiveVocalEnvelope?.(mascotId) ?? 0,
+    );
 
     // Mount dedicated sibling #broadcast-root inside #app so ParlorTableChrome re-renders NEVER destroy Table-Cam or riffle capture!
     let bcRoot = document.getElementById('broadcast-root');
@@ -1949,6 +1976,11 @@ export class ClassicsApp {
         this.audioEngine.playEquitySwingTick?.(favoredHuman),
       setTableHeatTier: (tier) => this.audioEngine.setTableHeatTier?.(tier),
       setPotGravityMix: (potBigBlinds) => this.audioEngine.setPotGravityMix?.(potBigBlinds),
+      setTensionHeartbeatBpm: (bpm) => this.audioEngine.setTensionHeartbeatBpm?.(bpm),
+      playBroadcastSplitScreenStinger: (kind) =>
+        this.audioEngine.playBroadcastSplitScreenStinger?.(kind),
+      playBroadcastCrowdReaction: (kind) =>
+        this.audioEngine.playBroadcastCrowdReaction?.(kind),
       playBlackjackCutCardFlick: () => {
         this.cutCardFlickFiredViaBridge = true;
         return this.audioEngine.playBlackjackCutCardFlick?.();
@@ -2096,6 +2128,58 @@ export class ClassicsApp {
       onReturnLobby: () => {
         void this.audioEngine.play('ui_click');
         this.returnToLobby();
+      },
+      onDualMonitorAsk: (seatId: string) => {
+        if (!this.controller || this.mode !== 'table') return;
+        const vis = this.controller.getVisualState();
+        if (this.config.gameId === 'go_fish') {
+          const switched = this.handleGoFishRivalTargetSwitch(seatId, {
+            allowCommitIfAlreadySelected: false,
+            fromEdgeCue: false,
+          });
+          if (!switched) {
+            // If already targeted and a card/rank is selected, commit the Go Fish ask cleanly!
+            const selectedCardId =
+              this.stagedHandCard?.cardId ??
+              vis.humanHand.find((h) => h.isSelected)?.card.id ??
+              vis.selectedCardId ??
+              null;
+            if (selectedCardId) {
+              this.handleGoFishDragAsk(selectedCardId, seatId);
+            }
+          }
+        }
+      },
+      onScissorRectsChanged: ({ pipRectNorm, dualMonitorRectsNorm }) => {
+        const dir = this.tableStage.getDirectorApi?.();
+        if (!dir) return;
+        const bcNow = this.broadcastDirector.getRenderState(performance.now());
+        if (pipRectNorm && bcNow.pipFeed?.active) {
+          dir.setPipFeed?.({
+            seatOrId: bcNow.pipFeed.seatId,
+            rectNorm: pipRectNorm,
+            label: bcNow.pipFeed.name,
+            shallowDofBokeh: true,
+          });
+        } else if (!pipRectNorm) {
+          dir.setPipFeed?.(null);
+        }
+        if (dualMonitorRectsNorm.length >= 2 && bcNow.dualMonitors?.active) {
+          dir.setDualMonitorFeeds?.(
+            dualMonitorRectsNorm.slice(0, 2).map((entry, idx) => {
+              const feed = bcNow.dualMonitors?.feeds[idx];
+              return {
+                seatOrId: entry.seatId,
+                rectNorm: entry.rectNorm,
+                label: feed?.name ?? entry.seatId,
+                isSelected: feed?.isSelected,
+                isTargetable: feed?.isTargetable,
+              };
+            }),
+          );
+        } else if (dualMonitorRectsNorm.length === 0) {
+          dir.setDualMonitorFeeds?.(null);
+        }
       },
     });
     this.broadcastChrome.mount(this.broadcastRoot);
@@ -2916,6 +3000,12 @@ export class ClassicsApp {
         director?.setSteadicamEnabled?.(synced.steadicamEnabled);
         director?.setShot?.(synced.shotRequest);
       }
+      // [BUG-Q12-02] On 3P Portrait Go Fish (West/East only, zero North seat), turning Dual Monitors off
+      // in Classic mode must turn seated gaze onto the selected target instead of staring at an empty window!
+      if (this.controller && this.config.gameId === 'go_fish') {
+        this.goFishTargetLockKey = null;
+        this.syncGoFishTargetLockCamera(this.controller.getVisualState(), true);
+      }
     } else if (nextViewMode === 'overhead') {
       // Classic Seated -> Overhead (canonical playable Top / Overhead view — moves 3D camera immediately!)
       this.tableStage.setCameraMode('topdown');
@@ -2925,6 +3015,12 @@ export class ClassicsApp {
         this.applyTableCamSnapshotToStage(synced.tableCam);
         director?.setSteadicamEnabled?.(synced.steadicamEnabled);
         director?.setShot?.(synced.shotRequest);
+      }
+      // [BUG-Q12-02] On 3P Portrait Go Fish (West/East only, zero North seat), turning Dual Monitors off
+      // in Classic mode must turn seated gaze onto the selected target instead of staring at an empty window!
+      if (this.controller && this.config.gameId === 'go_fish') {
+        this.goFishTargetLockKey = null;
+        this.syncGoFishTargetLockCamera(this.controller.getVisualState(), true);
       }
     } else {
       // Overhead -> TV Broadcast (full multi-angle Steadicam director)
@@ -3261,11 +3357,15 @@ export class ClassicsApp {
     }
     const director = this.tableStage.getDirectorApi?.();
     if (!director) return;
+    const isActiveSplitDuelNow = Boolean(
+      director.getShotState?.().activePreset === 'split_screen_duel' ||
+        this.broadcastDirector?.getRenderState(performance.now()).splitScreen?.active,
+    );
     if (!snap.active && this.activeShowdownSummary) {
       // Preserve locked overhead Showdown / X-Ray table framing across resizes & toggles!
       director.setShot({ preset: 'table_cam', blendMs: 240, holdMs: 0 });
       director.setFeltTacticalBloom(true);
-    } else if (!snap.active && this.oldMaidEyesOverCardsDonor) {
+    } else if (!snap.active && this.oldMaidEyesOverCardsDonor && !isActiveSplitDuelNow) {
       director.setTableCamActive(false, false, 240);
       const compass = this.oldMaidEyesOverCardsDonor.split(':')[1] || 'north';
       director.setShot({
@@ -3274,6 +3374,10 @@ export class ClassicsApp {
         blendMs: 320,
         holdMs: 0,
       });
+    } else if (!snap.active && isActiveSplitDuelNow) {
+      // [q36_04 P0] Never clobber an active Plate 05/06 `split_screen_duel` with `eyes_over_cards` or `releaseCamera` on resize!
+      director.setTableCamActive(false, false, 0);
+      director.setFeltTacticalBloom(false);
     } else {
       director.setTableCamActive(snap.active, snap.isLocked, 240);
       director.setFeltTacticalBloom(snap.active);
@@ -3528,6 +3632,50 @@ export class ClassicsApp {
     if (masked.rivalAction) {
       this.dispatchRivalActionBeat(masked.rivalAction);
     }
+    // Cross-Game Empty-Chair Seat Departure (Poker $0 bust-out, Old Maid early clear-out):
+    // Physically vacate departed seats instead of leaving frozen empty-handed mannequins on chairs,
+    // while NEVER vacating an active All-In Poker contender whose stack is temporarily $0 mid-pot!
+    if (director?.setSeatDeparted) {
+      for (const rv of masked.rivals) {
+        const pokerSeatSnap =
+          masked.gameId === 'poker_holdem'
+            ? masked.pokerHud?.seatStacks?.find((s) => s.seatId === rv.playerId)
+            : undefined;
+        const isLivePokerAllIn = Boolean(
+          masked.gameId === 'poker_holdem' &&
+            (rv.isAllIn || pokerSeatSnap?.allIn) &&
+            !rv.isEliminated &&
+            !rv.isFolded &&
+            !pokerSeatSnap?.folded,
+        );
+        const departed =
+          !isLivePokerAllIn &&
+          Boolean(
+            rv.seatDeparted ||
+              (pokerSeatSnap && pokerSeatSnap.stack <= 0 && pokerSeatSnap.folded && !pokerSeatSnap.allIn),
+          );
+        director.setSeatDeparted(rv.playerId, departed);
+      }
+      if (masked.seatDepartedEvents && masked.seatDepartedEvents.length > 0) {
+        for (const dep of masked.seatDepartedEvents) {
+          const matchingRival = masked.rivals.find((r) => r.playerId === dep.seatId);
+          if (matchingRival?.isAllIn && !matchingRival.isEliminated && !matchingRival.isFolded) continue;
+          director.setSeatDeparted(dep.seatId, true);
+        }
+      }
+    }
+    // Go Fish & cross-game matching/winning Hero card gold rim-glow (strictly cleared when empty!)
+    if (director?.setHighlightedHeroCardIds) {
+      const glowIds = masked.northStarTelemetry?.goFishMonitor?.highlightMatchingCardIds;
+      const winningGlow = masked.handOutcome?.winningCardIds;
+      const activeGlowIds =
+        glowIds && glowIds.length > 0
+          ? [...glowIds]
+          : winningGlow && winningGlow.length > 0
+            ? [...winningGlow]
+            : null;
+      director.setHighlightedHeroCardIds(activeGlowIds);
+    }
   }
 
   private handlePokerFoldWithFreeCheckGuard(): void {
@@ -3613,7 +3761,10 @@ export class ClassicsApp {
   }
 
   private handlePokerSkipToNextHandAction(): void {
-    if (!this.controller || this.config.gameId !== 'poker_holdem') return;
+    if (!this.controller) return;
+    const vis = this.controller.getVisualState();
+    const canGenericSpectatorSkip = Boolean(vis.spectatorFlow?.canSkipToHandEnd);
+    if (this.config.gameId !== 'poker_holdem' && !canGenericSpectatorSkip) return;
     this.clearCasinoBeatTimers();
     this.lastPokerStreetBeatKey = '';
     this.lastPokerStareDownSeq = -1;
@@ -3625,10 +3776,22 @@ export class ClassicsApp {
     const dir = this.tableStage.getDirectorApi?.();
     dir?.releaseStareDown?.();
     dir?.releaseCamera?.(0);
-    const res = this.controller.pokerSkipToNextHand?.() ?? null;
+    const ctrlExt = this.controller as unknown as {
+      skipSpectatorToHandEnd?: () => StepExecutionResult | boolean | null;
+    };
+    const res =
+      this.config.gameId === 'poker_holdem'
+        ? (this.controller.pokerSkipToNextHand?.() ?? null)
+        : ctrlExt.skipSpectatorToHandEnd?.() ?? null;
     if (!res) return;
-    this.broadcastDirector?.notifyNewPokerHand?.();
-    void this.handleUserResult(res);
+    if (this.config.gameId === 'poker_holdem') {
+      this.broadcastDirector?.notifyNewPokerHand?.();
+    }
+    if (typeof res === 'object') {
+      void this.handleUserResult(res);
+    } else {
+      this.renderScreen();
+    }
   }
 
   private clearCrazyEightsLegalCardGlint(): void {
@@ -3640,6 +3803,7 @@ export class ClassicsApp {
       clearTimeout(this.ephemeralFeedbackTimer);
       this.ephemeralFeedbackTimer = null;
     }
+    this.ephemeralTableFeedback = null;
     this.crazyEightsLegalGlintUntilMs = 0;
   }
 
@@ -3884,17 +4048,23 @@ export class ClassicsApp {
           },
           nowMs,
         );
+        const classic3pNoNorthPortrait =
+          vp.orientation === 'portrait' &&
+          visual.gameId === 'go_fish' &&
+          !visual.rivals.some((r) => (r.seatCompass ?? r.compass) === 'north') &&
+          !this.broadcastDirector?.getRenderState?.(nowMs)?.dualMonitors?.active;
         if (lockDec?.accepted && lockDec.shotRequest) {
           this.goFishTargetLockKey = lockKey;
           dir?.setShot?.(lockDec.shotRequest);
           this.syncBodyCameraPresetDataset(visual);
-        } else if (forceUserSwitch && dir?.setShot) {
-          // Explicit user target switch on Portrait MUST always pan camera cleanly onto the chosen rival!
+        } else if ((forceUserSwitch || classic3pNoNorthPortrait) && dir?.setShot) {
+          // Explicit user target switch OR Classic 3P Portrait (zero North seat) MUST always aim seated
+          // gaze cleanly onto the chosen rival instead of staring straight ahead at an empty wall!
           this.goFishTargetLockKey = lockKey;
           dir.setShot({
             preset: 'eyes_over_cards',
             focusSeatOrId: targetRival.playerId,
-            blendMs: 280,
+            blendMs: 260,
             holdMs: 0,
           });
           this.syncBodyCameraPresetDataset(visual);
@@ -5641,10 +5811,40 @@ export class ClassicsApp {
       this.clearActivePileSplay();
       if (warPeelPointerId === e.pointerId) resetWarPeel();
       if (riverSweatPointerId === e.pointerId) {
-        resetRiverSweatPeel(true);
+        const shouldTapCommitRiver =
+          e.type === 'pointerup' &&
+          riverSweatActive &&
+          !riverSweatEngaged &&
+          !thumbCamEngaged &&
+          Math.abs(e.clientY - riverSweatStartY) < 12 &&
+          Boolean(this.controller) &&
+          !this.isResolving;
+        if (shouldTapCommitRiver && this.controller) {
+          resetRiverSweatPeel(false);
+          e.stopPropagation();
+          void this.audioEngine.playMicroTactileTick('snap_commit');
+          void this.handleUserResult(this.controller.pokerCommitRiverSweat?.() ?? null);
+        } else {
+          resetRiverSweatPeel(true);
+        }
       }
       if (bjDoublePeelPointerId === e.pointerId) {
-        resetBjDoublePeel(true);
+        const shouldTapRevealDouble =
+          e.type === 'pointerup' &&
+          bjDoublePeelActive &&
+          !bjDoublePeelEngaged &&
+          !thumbCamEngaged &&
+          Math.abs(e.clientY - bjDoublePeelStartY) < 12 &&
+          Boolean(this.controller) &&
+          !this.isResolving;
+        if (shouldTapRevealDouble && this.controller) {
+          resetBjDoublePeel(false);
+          e.stopPropagation();
+          void this.audioEngine.playMicroTactileTick('snap_commit');
+          void this.handleUserResult(this.controller.blackjackRevealDoubleCard?.() ?? null);
+        } else {
+          resetBjDoublePeel(true);
+        }
       }
       if (chipDragPointerId === e.pointerId) {
         const shouldCommit =
@@ -5837,6 +6037,7 @@ export class ClassicsApp {
     this.lastCamaraderieKey = '';
     this.oldMaidEyesOverCardsDonor = null;
     this.goFishTargetLockKey = null;
+    this.clearCrazyEightsLegalCardGlint();
     this.actionClubDirectionReversedThisHand = false;
     this.lastActionClubTurnDir = null;
     this.actionClubReverseFlashSeq = 0;
@@ -6192,6 +6393,7 @@ export class ClassicsApp {
     this.qSpadeStingFiredThisHand = false;
     this.oldMaidEyesOverCardsDonor = null;
     this.goFishTargetLockKey = null;
+    this.clearCrazyEightsLegalCardGlint();
     this.actionClubDirectionReversedThisHand = false;
     this.lastActionClubTurnDir = null;
     this.actionClubReverseFlashSeq = 0;
@@ -6202,6 +6404,13 @@ export class ClassicsApp {
     this.oldMaidBaseEyesFov = null;
     this.isThumbCamDragging = false;
     this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
+    this.broadcastDirector?.clearPipReactionFeed?.();
+    this.broadcastDirector?.clearDualMonitorFeeds?.();
+    const lobbyResetDir = this.tableStage.getDirectorApi?.();
+    lobbyResetDir?.setPipFeed?.(null);
+    lobbyResetDir?.setDualMonitorFeeds?.(null);
+    lobbyResetDir?.setHighlightedHeroCardIds?.(null);
+    this.audioEngine.setTensionHeartbeatBpm?.(null);
     this.lastGoFishCaughtChimeMs = 0;
     this.lastCrazyRecycleAudioMs = 0;
     this.humanMicroWinStreak = 0;
@@ -6272,7 +6481,9 @@ export class ClassicsApp {
     if (this.config.gameId === 'poker_holdem') {
       this.broadcastDirector?.notifyNewPokerHand?.();
     }
-    this.controller = new MultiGameController(
+    const MultiGameControllerClass = await loadMultiGameControllerCtor();
+    if (token !== this.runToken) return;
+    this.controller = new MultiGameControllerClass(
       {
         ...this.config,
         ...(typeof resolvedStartingBankroll === 'number'
@@ -6681,6 +6892,7 @@ export class ClassicsApp {
     this.qSpadeStingFiredThisHand = false;
     this.oldMaidEyesOverCardsDonor = null;
     this.goFishTargetLockKey = null;
+    this.clearCrazyEightsLegalCardGlint();
     this.actionClubDirectionReversedThisHand = false;
     this.lastActionClubTurnDir = null;
     this.actionClubReverseFlashSeq = 0;
@@ -6691,6 +6903,13 @@ export class ClassicsApp {
     this.oldMaidBaseEyesFov = null;
     this.isThumbCamDragging = false;
     this.broadcastDirector?.setOldMaidHoverTension?.(null, 0.5, 0, performance.now());
+    this.broadcastDirector?.clearPipReactionFeed?.();
+    this.broadcastDirector?.clearDualMonitorFeeds?.();
+    const lobbyResetDir = this.tableStage.getDirectorApi?.();
+    lobbyResetDir?.setPipFeed?.(null);
+    lobbyResetDir?.setDualMonitorFeeds?.(null);
+    lobbyResetDir?.setHighlightedHeroCardIds?.(null);
+    this.audioEngine.setTensionHeartbeatBpm?.(null);
     this.lastGoFishCaughtChimeMs = 0;
     this.lastCrazyRecycleAudioMs = 0;
     this.humanMicroWinStreak = 0;
@@ -7522,7 +7741,30 @@ export class ClassicsApp {
       }
 
       // Per-game signature tactile & camera choreography
-      if (beat.kind === 'gin_knock') {
+      if (beat.kind === 'seat_departed' && beat.actorId) {
+        const depLabel =
+          beat.label && beat.label.trim().length > 0
+            ? beat.label.trim()
+            : this.config?.gameId === 'poker_holdem'
+              ? 'Busted out — vacated seat'
+              : 'Cleared out — vacated seat';
+        this.broadcastDirector?.showChyron(
+          {
+            badge: this.config?.gameId === 'poker_holdem' ? 'OUT!' : 'SAFE!',
+            detail: depLabel,
+            tone: this.config?.gameId === 'poker_holdem' ? 'crimson' : 'emerald',
+            priority: 'P1',
+            durationMs: 1850,
+          },
+          nowMs,
+        );
+        const departedSeatId = beat.actorId;
+        const departToken = this.runToken;
+        setTimeout(() => {
+          if (departToken !== this.runToken || this.mode !== 'table') return;
+          this.tableStage.getDirectorApi?.()?.setSeatDeparted?.(departedSeatId, true);
+        }, 420);
+      } else if (beat.kind === 'gin_knock') {
         this.lastPlayerChatOutcome =
           beat.actorId === 'human' ? 'human_knock_or_gin' : 'rival_big_play';
         this.broadcastDirector?.triggerClimaxSilenceDrop?.(240);
@@ -7789,12 +8031,26 @@ export class ClassicsApp {
         );
         const actorSeatSnap = pHud?.seatStacks?.find((s) => s.seatId === beat.actorId);
         const targetSeatSnap = pHud?.seatStacks?.find((s) => s.seatId === beat.targetId);
-        const primaryTag = actorSeatSnap
-          ? `${actorSeatSnap.name.toUpperCase()} • ${actorSeatSnap.allIn ? 'ALL-IN' : actorSeatSnap.lastActionTag ?? 'BET'}`
-          : undefined;
-        const secondaryTag = targetSeatSnap
-          ? `${targetSeatSnap.name.toUpperCase()} • ${targetSeatSnap.allIn ? 'ALL-IN' : targetSeatSnap.lastActionTag ?? 'CALL'}`
-          : undefined;
+        const formatSplitSeatTag = (
+          snap: typeof actorSeatSnap,
+          fallbackVerb: string,
+        ): string | undefined => {
+          if (!snap) return undefined;
+          const verb = snap.allIn ? 'ALL-IN' : snap.lastActionTag ?? fallbackVerb;
+          const rawAmt =
+            typeof snap.lastActionAmount === 'number' && snap.lastActionAmount > 0
+              ? snap.lastActionAmount
+              : typeof snap.streetBet === 'number' && snap.streetBet > 0
+                ? snap.streetBet
+                : 0;
+          const amtTxt =
+            rawAmt > 0 && !verb.includes('$')
+              ? ` $${Math.round(rawAmt).toLocaleString('en-US')}`
+              : '';
+          return `${snap.name.toUpperCase()} • ${verb}${amtTxt}`;
+        };
+        const primaryTag = formatSplitSeatTag(actorSeatSnap, 'BET');
+        const secondaryTag = formatSplitSeatTag(targetSeatSnap, 'CALL');
         // [BUG-076] `poker_all_in_runout` beats are ALWAYS called All-In board runouts -> pass `isCalledAllInRunout: true`
         // & `isAllInClimax: true` so BroadcastDirector locks `rival_vs_felt` (Pane A = rival face, Pane B = 5-card Board + ESPN Equity Strip)!
         const isCalledAllInRunout = beat.kind === 'poker_all_in_runout';
@@ -8781,7 +9037,7 @@ export class ClassicsApp {
                   secondaryFocusSeatOrId: rCand.seatId,
                   seatCompass: pCand.seatCompass,
                   gameId: visual.gameId,
-                  blendMs: 560,
+                  blendMs: 0,
                   holdMs: 2200,
                 },
                 nowMs,
@@ -8831,6 +9087,7 @@ export class ClassicsApp {
         if (
           visual.gameId === 'old_maid' &&
           !this.oldMaidEyesOverCardsDonor &&
+          !visual.northStarTelemetry?.oldMaidFinalDraw?.active &&
           (visual.rivals.length >= 2 || (visual.humanHand.length <= 2 && duelRival.handCount <= 2))
         ) {
           splitSpec = {
@@ -8840,13 +9097,14 @@ export class ClassicsApp {
           };
         } else if (
           visual.gameId === 'gin_rummy' &&
-          (visual.humanHud?.ginDeadwood?.status === 'knock_ready' ||
-            visual.humanHud?.ginDeadwood?.status === 'gin')
+          !visual.isHumanTurn &&
+          visual.humanHud?.ginDeadwood?.status === 'gin'
         ) {
+          // [BUG-VS1-01] NEVER hijack Hero's live 10-card Gin Rummy hand into stacked split-screen on Turn 1 / knock_ready!
           splitSpec = {
             key: `gin_knock:${visual.humanHud.ginDeadwood.status}:${visual.humanHud.ginDeadwood.points}`,
             reason: 'gin_knock_duel',
-            priority: visual.humanHud.ginDeadwood.status === 'gin' ? 'P0' : 'P1',
+            priority: 'P0',
           };
         } else if (
           visual.gameId === 'go_fish' &&
@@ -8889,6 +9147,94 @@ export class ClassicsApp {
             );
           }
         }
+      }
+    }
+
+    // 7.45. North Star Vertical Slice Telemetry Sync (Plate 05 Poker All-In Split-Screen, Plate 06 Old Maid Final-2,
+    //       Plate 07 Go Fish Live PiP Reaction Cam, Plates 08–09 Dual Straight-On Rival TV Monitors & Live BPM Heartbeat)
+    if (this.broadcastDirector && !this.activeShowdownSummary) {
+      const nsTelemetry = visual.northStarTelemetry ?? null;
+      const activeRivalCountNow = visual.rivals.filter(
+        (r) => !r.seatDeparted && !(r as VisualRivalSeat & { isOut?: boolean }).isOut && r.handCount > 0,
+      ).length;
+      const boardCardsNow = visual.pokerBlackjackState?.communityCards ?? [];
+      const selectedTargetSeatIdNow =
+        visual.rivals.find((r) => Boolean((r as VisualRivalSeat & { isSelectedTarget?: boolean }).isSelectedTarget))
+          ?.playerId ?? null;
+      const nsSyncRes = this.broadcastDirector.syncNorthStarTelemetry?.(
+        nsTelemetry,
+        {
+          gameId: visual.gameId,
+          activeRivalCount: activeRivalCountNow || visual.rivals.length,
+          boardCards: boardCardsNow,
+          selectedTargetSeatId: selectedTargetSeatIdNow,
+        },
+        nowMs,
+      ) as { accepted?: boolean; shotRequest?: unknown } | void;
+      if (nsSyncRes && nsSyncRes.accepted && nsSyncRes.shotRequest) {
+        director?.setShot?.(nsSyncRes.shotRequest as Parameters<NonNullable<typeof director>['setShot']>[0]);
+        this.syncBodyCameraPresetDataset(visual);
+        if (nsTelemetry?.pokerAllInSplit?.active) {
+          void this.audioEngine.playBroadcastSplitScreenStinger?.('poker_allin');
+        } else if (nsTelemetry?.oldMaidFinalDraw?.active) {
+          void this.audioEngine.playBroadcastSplitScreenStinger?.('old_maid_final');
+        }
+      }
+      // Mirror Broadcast's zero-duplicate PiP / Dual Monitor feeds straight to Graphics WebGL2 scissor pipeline!
+      const bcRenderNow = this.broadcastDirector.getRenderState(nowMs);
+      const isPortraitVpNow =
+        typeof window !== 'undefined' ? window.innerWidth < window.innerHeight : true;
+      if (bcRenderNow.pipFeed?.active) {
+        const pipFeedExt = bcRenderNow.pipFeed as typeof bcRenderNow.pipFeed & {
+          rectNorm?: { x: number; y: number; w: number; h: number };
+        };
+        director?.setPipFeed?.({
+          seatOrId: bcRenderNow.pipFeed.seatId,
+          rectNorm:
+            pipFeedExt.rectNorm ??
+            (isPortraitVpNow
+              ? { x: 0.72, y: 0.11, w: 0.25, h: 0.14 }
+              : { x: 0.79, y: 0.12, w: 0.19, h: 0.26 }),
+          label: bcRenderNow.pipFeed.name,
+          shallowDofBokeh: true,
+        });
+      } else {
+        director?.setPipFeed?.(null);
+      }
+      if (bcRenderNow.dualMonitors?.active && bcRenderNow.dualMonitors.feeds.length >= 2) {
+        const [feedL, feedR] = bcRenderNow.dualMonitors.feeds;
+        const feedLExt = feedL as typeof feedL & {
+          rectNorm?: { x: number; y: number; w: number; h: number };
+        };
+        const feedRExt = feedR as typeof feedR & {
+          rectNorm?: { x: number; y: number; w: number; h: number };
+        };
+        director?.setDualMonitorFeeds?.([
+          {
+            seatOrId: feedL.seatId,
+            rectNorm:
+              feedLExt.rectNorm ??
+              (isPortraitVpNow
+                ? { x: 0.04, y: 0.15, w: 0.44, h: 0.24 }
+                : { x: 0.08, y: 0.12, w: 0.40, h: 0.36 }),
+            label: feedL.name,
+            isSelected: feedL.isSelected,
+            isTargetable: feedL.isTargetable,
+          },
+          {
+            seatOrId: feedR.seatId,
+            rectNorm:
+              feedRExt.rectNorm ??
+              (isPortraitVpNow
+                ? { x: 0.52, y: 0.15, w: 0.44, h: 0.24 }
+                : { x: 0.52, y: 0.12, w: 0.40, h: 0.36 }),
+            label: feedR.name,
+            isSelected: feedR.isSelected,
+            isTargetable: feedR.isTargetable,
+          },
+        ]);
+      } else {
+        director?.setDualMonitorFeeds?.(null);
       }
     }
 
@@ -9029,8 +9375,19 @@ export class ClassicsApp {
                 ? ` $${Math.round(lb.amountChips).toLocaleString('en-US')}`
                 : '';
             const primaryTag = `${lb.actorName.toUpperCase()} • ${lb.actionBeat === 'all_in_shove' ? 'ALL-IN' : 'RAISE'}${amtLabel}`;
+            const victimAmt =
+              typeof victimSnap?.lastActionAmount === 'number' && victimSnap.lastActionAmount > 0
+                ? victimSnap.lastActionAmount
+                : typeof victimSnap?.streetBet === 'number' && victimSnap.streetBet > 0
+                  ? victimSnap.streetBet
+                  : 0;
+            const victimVerb = victimSnap?.allIn ? 'ALL-IN' : victimSnap?.lastActionTag ?? 'BET';
+            const victimAmtLabel =
+              victimAmt > 0 && !victimVerb.includes('$')
+                ? ` $${Math.round(victimAmt).toLocaleString('en-US')}`
+                : '';
             const secondaryTag = victimSnap
-              ? `${victimSnap.name.toUpperCase()} • ${victimSnap.allIn ? 'ALL-IN' : victimSnap.lastActionTag ?? 'BET'}`
+              ? `${victimSnap.name.toUpperCase()} • ${victimVerb}${victimAmtLabel}`
               : victimRival
                 ? `${victimRival.name.toUpperCase()} • BET`
                 : undefined;
@@ -9143,7 +9500,11 @@ export class ClassicsApp {
         }
       }
       const peekBeat = bjHudNow?.dealerPeekBeat ?? bjSnap?.dealerPeekBeat ?? 'none';
-      if (peekBeat === 'peeking_ace' || peekBeat === 'peeking_ten') {
+      const bjPhaseNow = bjHudNow?.phase ?? '';
+      if (
+        (peekBeat === 'peeking_ace' || peekBeat === 'peeking_ten') &&
+        (bjPhaseNow === 'dealer_peek' || bjPhaseNow === '')
+      ) {
         const peekKey = `${handNum}:${peekBeat}`;
         if (peekKey !== this.lastBlackjackPeekBeatKey) {
           this.lastBlackjackPeekBeatKey = peekKey;
@@ -9300,17 +9661,23 @@ export class ClassicsApp {
     //    (auto-respects `protectedMicroWinUntilMs` so `old_maid_pair` NEVER aborts in <250ms,
     //     and respects manual seat-cue focus `[BUG-032]` so tapping `◄ Cleo` stays smoothly on Cleo!)
     const tcActive = Boolean(this.broadcastDirector?.tableCam.getSnapshot().active);
-    const cameraIntensity = getCameraIntensity(this.save);
     const manualFocusActive = Boolean(this.tableStage.getCameraFocusState?.()?.manualFocusSeat);
+    const isActivePlate06Split = Boolean(
+      director?.getShotState?.().activePreset === 'split_screen_duel' ||
+        this.broadcastDirector?.getRenderState(nowMs).splitScreen?.active,
+    );
     const omPluckDonor =
       this.config.gameId === 'old_maid' &&
       visual.phase === 'playing' &&
       visual.isHumanTurn &&
       !this.activeShowdownSummary &&
+      !isActivePlate06Split &&
       !(visual.holdableOldMaidPairCount && visual.holdableOldMaidPairCount > 0)
         ? visual.rivals.find((r) => Boolean(r.allowBlindSlotPick) && r.handCount > 0) ?? null
         : null;
-    if (omPluckDonor && !tcActive && !manualFocusActive && cameraIntensity !== 'steady') {
+    // Delegate Classic-mode gating to BroadcastDirector.requestTargetLockFocus so Portrait 3P Old Maid
+    // Classic mode also uses grounded seated head-turn toward West/East donors instead of an empty wall!
+    if (omPluckDonor && !tcActive && !manualFocusActive) {
       const donorCompass = omPluckDonor.seatCompass ?? omPluckDonor.compass ?? 'north';
       const donorKey = `${omPluckDonor.playerId}:${donorCompass}`;
       const alreadyFramingDonor =
@@ -9401,6 +9768,14 @@ export class ClassicsApp {
 
   private resolveActiveCpuCompass(): SeatCompass {
     if (!this.controller) return 'north';
+    if (this.config.gameId === 'blackjack') {
+      const bjVis = this.controller.getVisualState?.();
+      if (bjVis) {
+        const normVis = normalizeCasinoVisualState(bjVis);
+        const activeBjRival = normVis.rivals.find((r) => r.isActiveTurn);
+        if (activeBjRival?.seatCompass) return activeBjRival.seatCompass;
+      }
+    }
     const seats = this.controller.getSeats();
     const activeCpu = seats.find((s) => !s.isHuman && s.isActiveTurn);
     return activeCpu?.seatCompass ?? resolveSeatCompass(1, this.config.playerCount);
@@ -9408,7 +9783,9 @@ export class ClassicsApp {
 
   private resolveActiveCpuSpatialCompass(): AnySeatCompass {
     if (!this.controller) return 'north';
-    const activeRival = this.controller.getVisualState?.().rivals.find((r) => r.isActiveTurn);
+    const rawVis = this.controller.getVisualState?.();
+    const normVis = rawVis && this.config.gameId === 'blackjack' ? normalizeCasinoVisualState(rawVis) : rawVis;
+    const activeRival = normVis?.rivals.find((r) => r.isActiveTurn);
     if (activeRival?.seatCompass6Max) return activeRival.seatCompass6Max;
     if (activeRival?.seatCompass) return activeRival.seatCompass;
     return this.resolveActiveCpuCompass();
@@ -9853,6 +10230,23 @@ export class ClassicsApp {
               rivalCount: curVisForTurn.rivals.length,
               turnIndex: safetyIterations,
             });
+            const isWideViewportNow =
+              typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
+            // [DEFECT-LIVE-1802-A] + [BUG-Q15-01] In Portrait Casino Blackjack, NEVER pan away from the North Dealer & Table
+            // onto a side co-player chair (`Cleo/Sunny acting` -> empty wall/bookcase!).
+            const isBjNonDealerSideSeat =
+              this.config.gameId === 'blackjack' &&
+              activeCpuId !== 'dealer' &&
+              (!isWideViewportNow || cpuCompass !== 'north');
+            // [DEFECT-LIVE-1802-D] On wide 6-Max Hold'em (Landscape / Desktop 1280x800), ALL 5 rivals
+            // are already visible in the dead-level `x = 0` 04b horseshoe — never zoom onto 3 rivals on routine turns!
+            const preserveWide6MaxHorseshoe =
+              isWideViewportNow &&
+              this.config.gameId === 'poker_holdem' &&
+              curVisForTurn.rivals.length >= 4 &&
+              !isDramaticRivalBeat;
+            const isRoutineTurn =
+              !isDramaticRivalBeat && !isFreshTrickLead && !isHeartsSeatTurn && chosenTvAngle !== 'cross_table_cam';
             const focusReq = {
               gameId: this.config.gameId,
               focusSeatOrId: activeCpuId,
@@ -9862,14 +10256,15 @@ export class ClassicsApp {
                 isHeartsSeatTurn ||
                 isDramaticRivalBeat,
               isThinkingFocus: true,
+              isRoutineAction: isRoutineTurn,
+              useSeatedHeadTurn: isRoutineTurn,
               isChainedTransition: isChainedSeatGlide,
               thinkMs: effectiveThinkMs,
-              blendMs: isChainedSeatGlide
-                ? showProfile.chainedGlideBlendMs
-                : showProfile.rivalCloseUpBlendMs,
+              // Zero-whiplash TV Switcher Cut (0ms) on motivated beats — NEVER sling a crane across 3D space!
+              blendMs: 0,
               holdMs: Math.min(
-                2200,
-                Math.max(showProfile.rivalCloseUpHoldMs, effectiveThinkMs + 560),
+                2600,
+                Math.max(1500, showProfile.rivalCloseUpHoldMs, effectiveThinkMs + 850),
               ),
               // When a Hearts trick card is already on the felt, keep North `eyes_over_cards` slightly wider (39 deg)
               // so Gus's eyes AND the led trick card stay simultaneously legible!
@@ -9878,38 +10273,20 @@ export class ClassicsApp {
                 : {}),
             };
             const protectedShotActive = this.broadcastDirector.hasActiveProtectedShot(nowMs);
-            if (!protectedShotActive) {
+            if (!protectedShotActive && !isBjNonDealerSideSeat && !preserveWide6MaxHorseshoe) {
               const dec =
-                chosenTvAngle === 'rail_left' || chosenTvAngle === 'rail_right'
-                  ? this.broadcastDirector.requestRailAngleShot(
+                chosenTvAngle === 'cross_table_cam' && hasCrossTableSocial
+                  ? this.broadcastDirector.requestCrossTableTwoShot(
                       {
-                        // For West/East side rivals, use 'auto' so West is framed from right rail & East from left rail!
-                        side:
-                          cpuCompass === 'west' || cpuCompass === 'east'
-                            ? 'auto'
-                            : chosenTvAngle === 'rail_left'
-                              ? 'left'
-                              : 'right',
                         focusSeatOrId: activeCpuId,
                         seatCompass: cpuCompass,
                         gameId: this.config.gameId,
-                        blendMs: 540,
-                        holdMs: Math.min(2200, Math.max(1500, effectiveThinkMs + 560)),
+                        blendMs: 0,
+                        holdMs: Math.min(2400, Math.max(1550, effectiveThinkMs + 850)),
                       },
                       nowMs,
                     )
-                  : chosenTvAngle === 'cross_table_cam'
-                    ? this.broadcastDirector.requestCrossTableTwoShot(
-                        {
-                          focusSeatOrId: activeCpuId,
-                          seatCompass: cpuCompass,
-                          gameId: this.config.gameId,
-                          blendMs: 560,
-                          holdMs: Math.min(2200, Math.max(1550, effectiveThinkMs + 560)),
-                        },
-                        nowMs,
-                      )
-                    : this.broadcastDirector.requestRivalBroadcastFocus(focusReq, nowMs);
+                  : this.broadcastDirector.requestRivalBroadcastFocus(focusReq, nowMs);
               if (dec.accepted && dec.shotRequest) {
                 director.setShot(dec.shotRequest);
                 this.syncBodyCameraPresetDataset(curVisForTurn);
@@ -10150,22 +10527,35 @@ export class ClassicsApp {
               return;
             }
             if (isTrueP0Climax) {
-              const climaxDec = this.broadcastDirector.requestMacroCardShowcase(
-                {
-                  reason:
-                    this.config.gameId === 'hearts'
-                      ? 'hearts_qspade'
-                      : this.config.gameId === 'gin_rummy'
-                        ? 'gin_meld_or_knock'
-                        : 'war_tie_stakes',
-                  gameId: this.config.gameId,
-                  durationMs: 1080,
-                  blendMs: 220,
-                },
-                performance.now(),
-              );
-              if (climaxDec.accepted && climaxDec.shotRequest) {
-                director.setShot(climaxDec.shotRequest);
+              // Strictly map each game to its own macro reason — NEVER fall back to 'war_tie_stakes'
+              // on Blackjack/Poker/Go Fish/Old Maid/Crazy Eights (which stamped "WAR CLASH" across Blackjack!).
+              const climaxReason =
+                this.config.gameId === 'hearts'
+                  ? 'hearts_qspade'
+                  : this.config.gameId === 'gin_rummy'
+                    ? 'gin_meld_or_knock'
+                    : this.config.gameId === 'classic_war'
+                      ? 'war_tie_stakes'
+                      : this.config.gameId === 'go_fish'
+                        ? 'go_fish_book'
+                        : this.config.gameId === 'old_maid'
+                          ? 'old_maid_pair'
+                          : this.config.gameId === 'crazy_eights'
+                            ? 'wild_eight_slam'
+                            : null;
+              if (climaxReason) {
+                const climaxDec = this.broadcastDirector.requestMacroCardShowcase(
+                  {
+                    reason: climaxReason,
+                    gameId: this.config.gameId,
+                    durationMs: 1080,
+                    blendMs: 220,
+                  },
+                  performance.now(),
+                );
+                if (climaxDec.accepted && climaxDec.shotRequest) {
+                  director.setShot(climaxDec.shotRequest);
+                }
               }
               return;
             }
@@ -10185,17 +10575,21 @@ export class ClassicsApp {
                 return;
               }
             }
+            const nowLandMs = performance.now();
+            if (!this.broadcastDirector.shouldReleaseCameraAfterCpuAction(nowLandMs)) {
+              return;
+            }
             const landDec = this.broadcastDirector.requestCardLandingFocus(
               {
                 isHighImpact: false,
                 chainToNextRival: nextIsCpuTurn,
-                blendMs: 380,
+                blendMs: 0,
                 holdMs: 0,
               },
-              performance.now(),
+              nowLandMs,
             );
             if (!landDec.accepted) return;
-            director.releaseCamera(380);
+            director.releaseCamera(0);
           }, landingDelayMs);
         }
 
@@ -10208,16 +10602,20 @@ export class ClassicsApp {
           this.markCpuLoopProgress(timing?.leaseMs);
           if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
         } else {
-          // Beat 3: Human-Readable Card-Land Dwell (~0.90–1.20s on Normal pace so every play & reaction registers cleanly;
-          // Fast 'snappy' trims trailing dead air, while Micro-Win showcase beats hold a full 1.1–1.65s crane beat!)
-          const rawDwell = stepRes.recommendedDwellMs ?? 820;
+          // Beat 3: Human-Readable Card-Land / Action Comprehension Pause (Producer Pixel Pro XL Law):
+          // Under default 'broadcast' or 'relaxed' pace, ALWAYS hold >= 850–1,200ms after a rival action
+          // (and >= 950ms on Blackjack Dealer card flips, >= 1,000ms on Go Fish rival asks, >= 950ms in Spectator mode)
+          // so players clearly see who acted and what happened before the next seat begins!
+          const rawDwell = stepRes.recommendedDwellMs ?? BROADCAST_TURN_COMPREHENSION_MIN_MS;
           const stepPacePreset = getPacePreset(this.save);
-          const overlapTrim =
-            stepPacePreset === 'snappy'
-              ? timing?.tier === 'snap'
-                ? timing.overlapTailMs
-                : Math.round((timing?.overlapTailMs ?? 0) * 0.45)
-              : 0;
+          const stepTablePace: TablePaceSetting = getTablePace(this.save);
+          const isFastPace = stepTablePace === 'fast' || stepPacePreset === 'snappy';
+          const isRelaxedPace = stepTablePace === 'relaxed' || stepPacePreset === 'cinema';
+          const overlapTrim = isFastPace
+            ? timing?.tier === 'snap'
+              ? timing.overlapTailMs
+              : Math.round((timing?.overlapTailMs ?? 0) * 0.45)
+            : 0;
           let dwellMs = resolveHumanReadingCpuDwellMs(
             Math.max(260, rawDwell - overlapTrim),
             stepPacePreset,
@@ -10226,7 +10624,27 @@ export class ClassicsApp {
               microVictoryDurationMs: freshStepMicroBeat?.durationMs,
             },
           );
-          let beatFloorMs = stepPacePreset === 'snappy' ? 260 : 540;
+          let beatFloorMs = isFastPace ? 260 : BROADCAST_TURN_COMPREHENSION_MIN_MS;
+          if (!isFastPace) {
+            const isBjDealerStep = this.config.gameId === 'blackjack';
+            const isGoFishAskBeat = Boolean(
+              this.config.gameId === 'go_fish' &&
+                stepVisualNow.northStarTelemetry?.goFishMonitor?.activeAskBeat,
+            );
+            const isSpectatingNow = Boolean(stepVisualNow.spectatorFlow?.active);
+            const gameSpecificMin = isGoFishAskBeat
+              ? GO_FISH_CPU_ASK_DWELL_MS
+              : isBjDealerStep
+                ? BLACKJACK_DEALER_CARD_STEP_MS
+                : isSpectatingNow
+                  ? Math.max(SPECTATOR_TURN_BEAT_MS, stepVisualNow.spectatorFlow?.stepDwellMs ?? 0)
+                  : BROADCAST_TURN_COMPREHENSION_MIN_MS;
+            const paceTargetMin = isRelaxedPace
+              ? Math.max(BROADCAST_TURN_COMPREHENSION_MAX_MS, Math.round(gameSpecificMin * 1.18))
+              : gameSpecificMin;
+            dwellMs = Math.max(dwellMs, paceTargetMin);
+            beatFloorMs = Math.max(beatFloorMs, Math.min(paceTargetMin, BROADCAST_TURN_COMPREHENSION_MAX_MS));
+          }
           if (freshStepMicroBeat || this.lastMicroWinChoreoHoldMs > 0) {
             if (freshStepMicroBeat) {
               this.lastDweltMicroVictoryId = freshStepMicroBeat.id;
@@ -10234,12 +10652,11 @@ export class ClassicsApp {
             const choreoHoldTarget =
               this.lastMicroWinChoreoHoldMs || freshStepMicroBeat?.durationMs || 1850;
             this.lastMicroWinChoreoHoldMs = 0;
-            const calmHoldMs =
-              stepPacePreset === 'snappy'
-                ? Math.min(1150, Math.max(920, choreoHoldTarget))
-                : Math.max(1850, Math.min(2600, choreoHoldTarget));
+            const calmHoldMs = isFastPace
+              ? Math.min(1150, Math.max(920, choreoHoldTarget))
+              : Math.max(1850, Math.min(2600, choreoHoldTarget));
             dwellMs = Math.max(dwellMs, calmHoldMs);
-            beatFloorMs = stepPacePreset === 'snappy' ? 620 : 960;
+            beatFloorMs = isFastPace ? 620 : 960;
           }
           await this.awaitCpuBeat(dwellMs, token, beatFloorMs);
           this.markCpuLoopProgress(timing?.leaseMs);
@@ -10257,15 +10674,13 @@ export class ClassicsApp {
               !fastBjVis.blackjackHud.canRebuy &&
               !this.controller.isMatchOver(),
           );
-          const isBjDealerBust = Boolean(
-            isFastBjRebet && /\bbust\b/i.test(fastBjVis?.blackjackHud?.dealerTotalLabel ?? ''),
-          );
+          const settlePaceFast = getTablePace(this.save) === 'fast';
           await this.delay(
             isFastBjRebet
-              ? isBjDealerBust
-                ? 360
-                : 420
-              : scaleMsByGamePace(640, this.save),
+              ? settlePaceFast
+                ? 420
+                : BLACKJACK_DEALER_CARD_STEP_MS
+              : scaleMsByGamePace(Math.max(760, BROADCAST_TURN_COMPREHENSION_MIN_MS), this.save),
           );
           if (token === this.runToken) {
             this.isResolving = false;
@@ -10399,11 +10814,37 @@ export class ClassicsApp {
       this.save = outcome.save;
     }
     this.persistCasinoBankrollIfApplicable(vis);
+    const bjOutcome = vis.handOutcome ?? summary.handOutcome ?? null;
+    const bjAudioCue = bjOutcome?.audioCue;
     const dealerBusted = /\bbust\b/i.test(bjHud.dealerTotalLabel ?? '');
-    if (!dealerBusted) {
-      void this.audioEngine.playShowdownStinger(
-        summary.winnerId === 'human' ? 'hand_win' : 'hand_loss',
+    const bustAlreadyCelebrated =
+      dealerBusted &&
+      this.lastBlackjackDealerBustCelebratedHand === (vis.blackjackBroadcastSnapshot?.handNumber ?? -1);
+    if (!bustAlreadyCelebrated) {
+      const outcomeCue =
+        bjAudioCue ??
+        (bjOutcome?.heroOutcome === 'push'
+          ? 'push_hand'
+          : summary.winnerId === 'human'
+            ? 'win_hand'
+            : 'loss_hand');
+      const isNat21 = Boolean(
+        vis.blackjackBroadcastSnapshot?.humanHands?.some((h) => h.isNaturalBlackjack),
       );
+      if (typeof this.audioEngine.playHandOutcomeSting === 'function') {
+        void this.audioEngine.playHandOutcomeSting(outcomeCue, {
+          isNatural21: isNat21 && outcomeCue === 'win_hand',
+          isMatchWin: outcomeCue === 'win_match',
+        });
+      } else {
+        void this.audioEngine.playShowdownStinger(
+          outcomeCue === 'push_hand'
+            ? 'hand_push'
+            : outcomeCue === 'win_hand' || outcomeCue === 'win_match'
+              ? 'hand_win'
+              : 'hand_loss',
+        );
+      }
     }
     this.activeShowdownSummary = null;
     this.broadcastDirector?.setShowdownState(null);
@@ -10427,7 +10868,11 @@ export class ClassicsApp {
 
     if (isComplete) {
       const ginOutcome = summary.ginShowdown?.outcome ?? '';
-      const humanWonHand = summary.winnerId === 'human';
+      const universalOutcome = summary.handOutcome ?? this.controller.getVisualState().handOutcome ?? null;
+      const humanWonHand =
+        universalOutcome ? universalOutcome.heroOutcome === 'win' : summary.winnerId === 'human';
+      const isPushOutcome =
+        universalOutcome?.heroOutcome === 'push' || universalOutcome?.audioCue === 'push_hand';
       if (/undercut/i.test(ginOutcome)) {
         void this.audioEngine.playShowdownStinger('undercut');
       } else if (/gin/i.test(ginOutcome)) {
@@ -10439,6 +10884,33 @@ export class ClassicsApp {
       ) {
         this.broadcastDirector?.triggerClimaxSilenceDrop?.(260);
         void this.audioEngine.playShowdownStinger('shoot_moon');
+      } else if (typeof this.audioEngine.playHandOutcomeSting === 'function') {
+        const outcomeCue =
+          universalOutcome?.audioCue ??
+          (isPushOutcome
+            ? 'push_hand'
+            : summary.isMatchOver
+              ? humanWonHand
+                ? 'win_match'
+                : 'loss_match'
+              : humanWonHand
+                ? 'win_hand'
+                : 'loss_hand');
+        void this.audioEngine.playHandOutcomeSting(outcomeCue, {
+          isMatchWin: Boolean(summary.isMatchOver && humanWonHand),
+        });
+      } else if (isPushOutcome) {
+        void this.audioEngine.playShowdownStinger('hand_push');
+      } else if (
+        universalOutcome?.audioCue === 'win_match' ||
+        (summary.isMatchOver && humanWonHand)
+      ) {
+        void this.audioEngine.playShowdownStinger('match_win');
+      } else if (
+        universalOutcome?.audioCue === 'loss_match' ||
+        (summary.isMatchOver && !humanWonHand)
+      ) {
+        void this.audioEngine.playShowdownStinger('match_loss');
       } else if (humanWonHand) {
         void this.audioEngine.playShowdownStinger('hand_win');
       } else {
@@ -10485,12 +10957,18 @@ export class ClassicsApp {
     this.clearGinShowdownTimers();
     this.clearReactionCutawayTimers();
     this.activeXRayWarCounts = null;
+    this.broadcastDirector?.clearPipReactionFeed?.();
+    this.broadcastDirector?.clearDualMonitorFeeds?.();
+    this.audioEngine.setTensionHeartbeatBpm?.(null);
     this.getTableStageExt().setHandVisible?.(false);
     const visual = this.controller.getVisualState();
     if (isComplete) {
       this.persistCasinoBankrollIfApplicable(visual);
     }
     const director = this.tableStage.getDirectorApi?.();
+    director?.setPipFeed?.(null);
+    director?.setDualMonitorFeeds?.(null);
+    director?.setHighlightedHeroCardIds?.(null);
     const ginSeq =
       summary.gameId === 'gin_rummy' && isComplete ? visual.ginShowdownSequence : null;
     director?.setRivalTurnHandDip?.(false);
@@ -10568,30 +11046,59 @@ export class ClassicsApp {
         }, scaleMsByGamePace(1120, this.save)),
       );
     } else {
-      // Pass P #2: Preserve live rival celebratory/busted reaction presence on Hearts/Old Maid/Crazy Eights Showdown
-      // (`showdown_overhead` keeps rivals visibly seated & reacting above the dock instead of hiding them behind empty chairs!)
+      // Universal Hand-Winner Ceremony Camera Cut (ALL 8 GAMES):
+      // Cut crisply (0ms) to the ACTUAL winning seat (never staring at Sunny while offscreen Glimmer wins!),
+      // or overhead felt showcase when Hero wins / pushes / splits!
+      const winnerRival = visual.rivals.find((r) => r.playerId === summary.winnerId) ?? null;
+      const isHeroWinnerNow = summary.winnerId === 'human';
+      const outcomeSpecNow = summary.handOutcome ?? visual.handOutcome ?? null;
+      const isPushOrSplitNow = Boolean(
+        outcomeSpecNow?.heroOutcome === 'push' ||
+          (summary.gameId === 'poker_holdem' &&
+            (visual.pokerHud?.showdownReveal?.winnerSeatIds?.length ?? 0) > 1),
+      );
+      const ceremonyDec = this.broadcastDirector?.requestHandWinnerCeremonyShot?.(
+        {
+          gameId: summary.gameId,
+          winnerSeatOrId: winnerRival?.playerId ?? summary.winnerId,
+          winnerMascotId: winnerRival?.mascotId ?? null,
+          winnerCompass: winnerRival
+            ? (winnerRival.seatCompass ?? winnerRival.compass ?? 'north')
+            : 'north',
+          isHeroWinner: isHeroWinnerNow,
+          isPushOrSplit: isPushOrSplitNow,
+          preferTableShowcase: summary.gameId === 'classic_war' || summary.gameId === 'blackjack',
+          durationMs: 2400,
+        },
+        performance.now(),
+      );
       const useReactionPresenceShowdown =
         summary.gameId === 'hearts' ||
         summary.gameId === 'old_maid' ||
         summary.gameId === 'crazy_eights' ||
         summary.gameId === 'poker_holdem' ||
         summary.gameId === 'blackjack';
-      director?.setShot?.(
-        useReactionPresenceShowdown
-          ? {
-              preset: 'showdown_overhead',
-              blendMs: 420,
-              holdMs: 0,
-            }
-          : {
-              preset: 'table_cam',
-              ...(summary.gameId === 'classic_war'
-                ? { pitchOffsetRad: -0.1, zoomFactor: 1.08 }
-                : {}),
-              blendMs: 420,
-              holdMs: 0,
-            },
-      );
+      if (ceremonyDec?.accepted && ceremonyDec.shotRequest) {
+        director?.setShot?.(ceremonyDec.shotRequest);
+        this.syncBodyCameraPresetDataset(visual);
+      } else {
+        director?.setShot?.(
+          useReactionPresenceShowdown
+            ? {
+                preset: 'showdown_overhead',
+                blendMs: 0,
+                holdMs: 0,
+              }
+            : {
+                preset: 'table_cam',
+                ...(summary.gameId === 'classic_war'
+                  ? { pitchOffsetRad: -0.1, zoomFactor: 1.08 }
+                  : {}),
+                blendMs: 0,
+                holdMs: 0,
+              },
+        );
+      }
       if (useReactionPresenceShowdown) {
         const winnerIds = new Set(
           summary.standings.filter((s) => s.isWinner).map((s) => s.playerId),
@@ -11257,14 +11764,17 @@ export class ClassicsApp {
       summary.gameId === 'poker_holdem'
         ? visual.pokerHud?.dossierUnlockNote ?? pokerReveal?.rivalReadNote ?? null
         : null;
+    const universalHandOutcome = summary.handOutcome ?? visual.handOutcome ?? null;
     const pokerWhatBeatWhat =
-      summary.gameId === 'poker_holdem' ? pokerReveal?.whatBeatWhatSummary : undefined;
+      summary.gameId === 'poker_holdem'
+        ? pokerReveal?.whatBeatWhatSummary || universalHandOutcome?.reasonLine
+        : universalHandOutcome?.reasonLine;
     const showdownState: BroadcastShowdownState & {
       showdownCallback?: PostHandShowdownCallback;
     } = {
       active: true,
       gameId: summary.gameId,
-      winnerLabel: normalizeCasinoCurrencyText(summary.headline),
+      winnerLabel: normalizeCasinoCurrencyText(universalHandOutcome?.headline || summary.headline),
       scoreSummary: normalizeCasinoCurrencyText(pokerWhatBeatWhat || cleanShowdownSubtitle),
       canDealNextHand: isComplete,
       xrayOpen: false,
@@ -12099,10 +12609,19 @@ export class ClassicsApp {
       this.broadcastDirector?.updatePreferences({ oddsMode: om });
       this.controller?.setBroadcastOddsMode(om);
     }
-    if (patch.pacePreset !== undefined || patch.gamePace !== undefined) {
+    if (
+      patch.tablePace !== undefined ||
+      patch.pacePreset !== undefined ||
+      patch.gamePace !== undefined
+    ) {
+      const tp = getTablePace(this.save);
       const pp = getPacePreset(this.save);
       this.broadcastDirector?.updatePreferences({ pacePreset: pp });
       this.controller?.setBroadcastPacePreset(pp);
+      const ctrlExt = this.controller as unknown as {
+        setTablePace?: (pace: TablePaceSetting) => void;
+      };
+      ctrlExt?.setTablePace?.(tp);
     }
     if (patch.handedness !== undefined) {
       this.broadcastDirector?.updatePreferences({ handedness: getHandedness(this.save) });

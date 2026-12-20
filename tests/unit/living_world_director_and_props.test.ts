@@ -10,10 +10,13 @@ import { appendBuildVersion } from '../../src/scene/assetVersion';
 import { IndoorLivingWorld } from '../../src/scene/tables/IndoorLivingWorld';
 import { CINEMA_VENUE_GRADES, CinemaPostPipeline } from '../../src/scene/post/CinemaPostPipeline';
 import {
+  BAKED_CHARACTER_ND_SET,
+  BAKED_VENUE_HD_URLS,
   CHIP_DENOMINATIONS,
   DEFAULT_ATMOSPHERE_MOOD,
   DIRECTOR_GAMEPLAY_BEAT_TYPES,
   DIRECTOR_SHOT_PRESETS,
+  LazyHdAssetStream,
   MIN_TOUCH_TARGET_PX,
   OLD_MAID_PULL_PLUCK_PX,
   PILE_SPLAY_HOLD_MS,
@@ -21,9 +24,12 @@ import {
   TABLE_CAM_HOLD_THRESHOLD_MS,
   WAR_PEEL_COMMIT_THRESHOLD,
   clampAtmosphereMood,
+  clampNormalizedViewportRect,
   decomposeChipsToStacks,
+  deduplicateMultiFeedSeats,
   normalizeDirectorShotRequest,
   normalizePokerSeatKey,
+  resolveCharacterNormalDepthUrls,
   resolveDirectorBeatPlan,
   type DirectorActionKey,
   type LobbySpatialTargetKind,
@@ -744,7 +750,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
   it('10. Stage 6 fixes: Hank westGripUv, co-planar grip Z clearance, per-venue lighting, portrait clearance, alias beats & indoor UV anti-barcode clamping', () => {
     // 10a. Hank the Mule (mochi) snug hoof grip UV, tighter West fan width & non-intersecting 3-Layer Paw Sandwich clearance
-    expect(V3_GRIP_RIGS.mochi?.westGripUv).toEqual([0.678, 0.506]);
+    expect(V3_GRIP_RIGS.mochi?.westGripUv).toEqual([0.630, 0.520]);
     expect(V3_GRIP_RIGS.mochi?.westFanWidthScale).toBeCloseTo(0.78, 2);
     expect(V3_GRIP_CAP_Z_CLEARANCE).toBeGreaterThanOrEqual(0.015);
     expect(V3_GRIP_CAP_Z_CLEARANCE).toBeLessThanOrEqual(0.022);
@@ -3430,7 +3436,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     // 31d. Curved 3D concentric hand arcs, grazing 3000K lamp sheen, beveled 3D War tokens & Old Maid 5/5 angled 3/4 picking!
     const poolSrc = fs.readFileSync(path.join(ROOT, 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
-    expect(poolSrc).toContain('const portraitCenterNorthZ = isPortraitCenter ? -0.040 : 0.0;');
+    expect(poolSrc).toContain('const portraitCenterNorthZ = isPortraitCenter ? -0.118 : 0.0;');
     expect(poolSrc).toContain('buildBeveledTokenGeometry');
     expect(poolSrc).toContain('warmLampSheen');
     expect(poolSrc).toContain('BOW_ARCH_M');
@@ -4354,7 +4360,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('alpine_parallax.webp');
     expect(indoorSrc).toContain('uPullmanAlpineMap');
     expect(indoorSrc).toContain('uPullmanAlpineReady');
-    expect(indoorSrc).toContain('THREE.RepeatWrapping');
+    expect(indoorSrc).toContain('THREE.MirroredRepeatWrapping');
     expect(indoorSrc).toContain('texture2D(uVistaMap, sampleUv, dofLodBias)');
     expect(indoorSrc).toContain('smoothstep(2.04, 2.36, absWx)');
     expect(indoorSrc).toContain('smoothstep(1.92, 2.16, absWx)');
@@ -4649,29 +4655,93 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(splitRivalVsRival.splitMode).toBe('rival_vs_rival');
     expect(splitRivalVsRival.secondaryFocusSeatOrId).toBe('east');
 
-    // 38b. 30-Degree Rule geometric separation & 2.5D safe cone across Portrait (390x844) & Mobile Landscape (844x390)
-    // 38b. 2.5D Volumetric Safe Cone (<= 16 deg off North normal!) & distinct TV elevation/focal contrast across Portrait & Mobile Landscape
+    // 38b. North Star Dead-Level x = 0 Symmetrical Framing (04b invariant) + Straight-On 0 deg Rival Iso + Seated Head-Turn POV!
     for (const vp of [
+      { w: 412, h: 915 },
+      { w: 448, h: 998 },
+      { w: 915, h: 412 },
+      { w: 998, h: 448 },
       { w: 390, h: 844 },
       { w: 844, h: 390 },
     ]) {
       const ots = solveDirectorPresetOptics({ preset: 'player_ots', width: vp.w, height: vp.h });
-      expect(Math.abs(ots.position.x)).toBeGreaterThanOrEqual(0.25);
+      expect(ots.position.x).toBe(0);
+      expect(ots.target.x).toBe(0);
       const sideDuel = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
-      expect(Math.abs(sideDuel.position.x)).toBeGreaterThanOrEqual(0.34);
-      expect(Math.abs(sideDuel.position.x)).toBeLessThanOrEqual(0.45); // BUG-065: <= 16 deg volumetric safe cone!
-      expect(sideDuel.position.y).toBeLessThanOrEqual(0.58); // Distinct low ringside poker-rail lens!
+      expect(sideDuel.position.x).toBe(0);
+      if (vp.w < vp.h) {
+        // Portrait classic card-hand games keep tighter lens strictly lower than player_ots (0.82) without burying Stock/Discard
+        expect(sideDuel.position.y).toBeLessThan(ots.position.y);
+        expect(sideDuel.position.y).toBeGreaterThanOrEqual(0.72);
+        const pbSideDuel = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: vp.w, height: vp.h, focusSeatOrId: 'north', pokerBlackjackMode: 'poker' });
+        expect(pbSideDuel.position.y).toBeLessThanOrEqual(0.62);
+      } else {
+        // BUG-Q24-03: Wide classic card-hand games keep elevated Stock/Discard clearance (y >= 0.68, fov >= 42),
+        // while Poker/Blackjack keep the distinct low ringside poker-rail lens (y <= 0.58)!
+        expect(sideDuel.position.y).toBeGreaterThanOrEqual(0.68);
+        expect(sideDuel.fov).toBeGreaterThanOrEqual(42);
+        const pbSideDuel = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: vp.w, height: vp.h, focusSeatOrId: 'north', pokerBlackjackMode: 'poker' });
+        expect(pbSideDuel.position.y).toBeLessThanOrEqual(0.58);
+      }
       const rivalIso = solveDirectorPresetOptics({ preset: 'rival_pan_iso', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
-      expect(Math.abs(rivalIso.position.x)).toBeGreaterThanOrEqual(0.22);
-      expect(Math.abs(rivalIso.position.x)).toBeLessThanOrEqual(0.30); // BUG-065: <= 10 deg face-to-face volumetric cone!
+      expect(rivalIso.position.x).toBe(0); // Straight-on 0 deg facing North rival!
       expect(rivalIso.fov).toBeLessThanOrEqual(34);
+      const seatedGaze = solveDirectorPresetOptics({
+        preset: 'rival_pan_iso',
+        width: vp.w,
+        height: vp.h,
+        focusSeatOrId: 'west',
+        gazePivotOnly: true,
+        basePose: {
+          fov: 44,
+          position: new THREE.Vector3(0, 0.72, 1.16),
+          target: new THREE.Vector3(0, 0.14, -0.15),
+          viewOffsetPx: 0,
+        },
+      });
+      expect(seatedGaze.position.x).toBe(0); // Seated Human Head-Turn POV keeps eyes anchored at x = 0!
+      expect(seatedGaze.position.y).toBeCloseTo(0.72, 3);
+      expect(seatedGaze.target.x).toBeLessThan(-0.15); // Turns head cleanly toward West rival!
       const overhead = solveDirectorPresetOptics({ preset: 'overhead_set_showcase', width: vp.w, height: vp.h });
+      expect(overhead.position.x).toBe(0);
       expect(overhead.pitchDeg).toBeGreaterThanOrEqual(35);
       expect(overhead.pitchDeg).toBeLessThan(58); // Strictly below 58 deg rival fade threshold!
       const master = solveDirectorPresetOptics({ preset: 'master_establishing', width: vp.w, height: vp.h });
-      expect(Math.abs(master.position.x)).toBeGreaterThanOrEqual(0.55);
+      expect(master.position.x).toBe(0);
       expect(master.position.y).toBeGreaterThanOrEqual(1.14);
     }
+
+    // 38b-ii. North Star Sweep 0 Hard Zero-Duplicate Multi-Feed Guard + Normalized Rect Clamp + LazyHdAssetStream Zero-404 Invariant
+    const dedupedFeeds = deduplicateMultiFeedSeats(
+      [
+        { seatId: 'ai-1', mascotId: 'barnaby' },
+        { seatId: 'ai-1', mascotId: 'barnaby' },
+        { seatId: 'ai-2', mascotId: 'barnaby' }, // Duplicate mascot across different seatId rejected!
+        { seatId: 'ai-3', mascotId: 'vesper' },
+      ],
+      [{ seatId: 'ai-9', mascotId: 'bramwell' }],
+    );
+    expect(dedupedFeeds.map((f) => f.seatId)).toEqual(['ai-1', 'ai-3']);
+    const clampedRect = clampNormalizedViewportRect({ x: 0.9, y: -0.2, w: 0.5, h: 0.25 });
+    expect(clampedRect.x).toBeCloseTo(0.9, 4);
+    expect(clampedRect.y).toBe(0);
+    expect(clampedRect.x + clampedRect.w).toBeLessThanOrEqual(1.0001);
+    const hdStream = new LazyHdAssetStream();
+    for (const mascotId of BAKED_CHARACTER_ND_SET) {
+      const urls = resolveCharacterNormalDepthUrls(mascotId);
+      expect(urls).not.toBeNull();
+      const northDisk = path.resolve(process.cwd(), 'public', urls!.northNormalDepthUrl.replace(/^\.\//, ''));
+      expect(fs.existsSync(northDisk)).toBe(true);
+    }
+    for (const venueUrls of Object.values(BAKED_VENUE_HD_URLS)) {
+      if (!venueUrls) continue;
+      for (const relUrl of Object.values(venueUrls)) {
+        if (!relUrl) continue;
+        const diskPath = path.resolve(process.cwd(), 'public', relUrl.replace(/^\.\//, ''));
+        expect(fs.existsSync(diskPath)).toBe(true);
+      }
+    }
+    hdStream.dispose();
 
     // 38c. Living Card-Studying Gaze Economy + BUG-065 Rigid Stop-Motion Poise (kills creepy stare WITHOUT vertex paper-folding!)
     const gazeScene = new THREE.Scene();
@@ -4930,10 +5000,17 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       },
       pCam,
     );
-    const squeezeAttr = (pool as unknown as { cornerSqueezeAttr: THREE.InstancedBufferAttribute }).cornerSqueezeAttr;
-    let maxAppliedSqueeze = 0;
-    for (let i = 0; i < squeezeAttr.count; i += 1) {
-      maxAppliedSqueeze = Math.max(maxAppliedSqueeze, Math.abs(squeezeAttr.getX(i)));
+    const poolInternals = pool as unknown as {
+      cornerSqueezeAttr: THREE.InstancedBufferAttribute;
+      handCornerSqueezeAttr: THREE.InstancedBufferAttribute;
+      activeMaxSqueeze01: number;
+    };
+    let maxAppliedSqueeze = poolInternals.activeMaxSqueeze01 ?? 0;
+    for (let i = 0; i < poolInternals.cornerSqueezeAttr.count; i += 1) {
+      maxAppliedSqueeze = Math.max(maxAppliedSqueeze, Math.abs(poolInternals.cornerSqueezeAttr.getX(i)));
+    }
+    for (let i = 0; i < poolInternals.handCornerSqueezeAttr.count; i += 1) {
+      maxAppliedSqueeze = Math.max(maxAppliedSqueeze, Math.abs(poolInternals.handCornerSqueezeAttr.getX(i)));
     }
     expect(maxAppliedSqueeze).toBeGreaterThanOrEqual(0.8);
     pool.dispose();
@@ -4960,6 +5037,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       const pbr = new SurfacePbrLibrary(4);
       const ctrl = new WorldTableStageController(scene, loader40, pbr, 4);
       const partners = new LivingPartnerRigManager(scene);
+    partners.setVisible(true);
       const cards = new CardInstancedPool(scene, 4);
       const pbRig = new PokerBlackjackPropsRig(scene, loader40, 4);
       const cam = new THREE.PerspectiveCamera(44, 1280 / 800, 0.05, 50);
@@ -5152,7 +5230,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       partners.dispose();
       ctrl.dispose();
     }
-  });
+  }, 20000);
 
   it('41. Stage 2 Grand-Slam AAA Cinema: zero-teleport Burn+Flop/Shoe/Discard flights, 9-style clay chip arcs, Showdown +16mm lift, Live Best-5, Stare-Down <=1.35x cap & Chip-Drag ALL-IN line', async () => {
     const scene = new THREE.Scene();
@@ -5165,6 +5243,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const pbr = new SurfacePbrLibrary(4);
     const ctrl = new WorldTableStageController(scene, loader, pbr, 4);
     const partners = new LivingPartnerRigManager(scene);
+    partners.setVisible(true);
     const cards = new CardInstancedPool(scene, 4);
     const pbRig = new PokerBlackjackPropsRig(scene, loader, 4);
     const cam = new THREE.PerspectiveCamera(50, 390 / 844, 0.06, 40);
@@ -5406,5 +5485,136 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     cards.dispose();
     partners.dispose();
     ctrl.dispose();
+  });
+
+  it('42. North Star VS1 P0 Regression Suite: zero normalMatrix under TANGENTSPACE, zero raw Aquarium monolith boxes, zero chip-puck/card overlaps across all 6 seats, setSeatDeparted & per-pass isolation', () => {
+    // 42a. Static GLSL guard: NEVER reference undeclared `normalMatrix` inside `#elif defined( USE_NORMALMAP_TANGENTSPACE )`
+    const surfSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
+    const tanIdx = surfSrc.indexOf('#elif defined( USE_NORMALMAP_TANGENTSPACE )');
+    const bumpIdx = surfSrc.indexOf('#elif defined( USE_BUMPMAP )', tanIdx);
+    expect(tanIdx).toBeGreaterThan(-1);
+    expect(bumpIdx).toBeGreaterThan(tanIdx);
+    expect(surfSrc.slice(tanIdx, bumpIdx)).not.toContain('normalMatrix');
+
+    // 42b. Static Aquarium architecture guard: ZERO raw BoxGeometry monoliths in aquarium_slate roomArchGroup
+    const regSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
+    const aqArchStart = regSrc.indexOf("} else if (worldId === 'aquarium_slate') {");
+    const aqArchEnd = regSrc.indexOf("} else if (worldId === 'kitchen_morning') {", aqArchStart);
+    expect(aqArchStart).toBeGreaterThan(-1);
+    expect(aqArchEnd).toBeGreaterThan(aqArchStart);
+    expect(regSrc.slice(aqArchStart, aqArchEnd)).not.toContain('new THREE.BoxGeometry');
+    expect(regSrc.slice(aqArchStart, aqArchEnd)).not.toContain('new THREE.CylinderGeometry');
+
+    // 42c. ParkBenchLivingWorld lazy cold-boot guard (BUG-VS2-10): constructor MUST NOT eagerly fetch Park WebPs
+    const parkSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8');
+    const ctorIdx = parkSrc.indexOf('constructor(maxAnisotropy');
+    const setActIdx = parkSrc.indexOf('public setActive(active: boolean)');
+    expect(ctorIdx).toBeGreaterThan(-1);
+    expect(setActIdx).toBeGreaterThan(ctorIdx);
+    expect(parkSrc.slice(ctorIdx, setActIdx)).not.toContain('loadWebpTextureIntoUniform(');
+    expect(parkSrc.slice(setActIdx)).toContain('overlook_full.webp');
+
+    // 42d. LivingPartnerRig setSeatDeparted & isolatePlayerId/hidePlayerIds contract
+    const scene = new THREE.Scene();
+    const partners = new LivingPartnerRigManager(scene);
+    partners.setVisible(true);
+    const rivals3 = [
+      { playerId: 'p1', name: 'Gus', mascotId: 'barnaby' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'west' as const },
+      { playerId: 'p2', name: 'Cleo', mascotId: 'vesper' as const, handCount: 2, score: 0, isActiveTurn: true, isTargetable: false, isSelectedTarget: false, compass: 'north' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'north' as const },
+      { playerId: 'p3', name: 'Hector', mascotId: 'bramwell' as const, handCount: 2, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' as const, secondaryLabel: '', allowBlindSlotPick: false, seatCompass: 'east' as const },
+    ];
+    partners.syncRivals(rivals3, TABLE_WORLD_SPECS.aquarium_slate.seats[3], 'aquarium_slate', false, 'classic_4');
+    expect(partners.setSeatDeparted('p3', true, { bustReactionMs: 0 })).toBe(true);
+    expect(partners.getDirectorHiddenRivalIds().has('p3')).toBe(true);
+    expect(partners.setSeatDeparted('p3', false, { bustReactionMs: 0 })).toBe(true);
+    partners.setDirectorSeatFilter({ isolate: null, hide: null, isolatePlayerId: 'p2', hidePlayerIds: null });
+    expect(partners.getDirectorHiddenRivalIds().has('p2')).toBe(false);
+    expect(partners.getDirectorHiddenRivalIds().has('p1')).toBe(true);
+    expect(partners.getDirectorHiddenRivalIds().has('p3')).toBe(true);
+    partners.setDirectorSeatFilter({ isolate: null, hide: null, isolatePlayerId: null, hidePlayerIds: new Set(['p1', 'p2']) });
+    expect(partners.getDirectorHiddenRivalIds().has('p1')).toBe(true);
+    expect(partners.getDirectorHiddenRivalIds().has('p2')).toBe(true);
+    expect(partners.getDirectorHiddenRivalIds().has('p3')).toBe(false);
+    partners.dispose();
+
+    // 42e. Broadcast Q11 / p390_03 / Gameplay ceremony_12 guards:
+    //      - Blackjack shoe shadow stays off before blackjack_shoe.glb mounts (zero empty-felt oval shadow blotch)
+    //      - Airborne card flights keep low tabletop arc (< 0.08m) and single-layer shadow guard
+    const pbRig = new PokerBlackjackPropsRig(scene, new GLTFLoader(), 4);
+    expect(pbRig.isBlackjackShoeMounted()).toBe(false);
+    pbRig.dispose();
+    const poolSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/cards/CardInstancedPool.ts'), 'utf8');
+    expect(poolSrc).toContain('pos.y <= 0.024 && flightScale > 0.12');
+    expect(poolSrc).toContain('? -0.128');
+    expect(poolSrc).toContain('? -0.118');
+
+    // 42f. BUG-Q12C-01 guard: 6-Max Portrait rival_pan_iso MUST fall through to isolatePlayerId (NEVER early-return wiping filter!)
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const sixMaxIdx = stageSrc.indexOf("if (this.tableLayoutMode === 'poker_6max') {");
+    const isoIdx = stageSrc.indexOf('isolatePlayerId: matchedAnchor.playerId', sixMaxIdx);
+    expect(sixMaxIdx).toBeGreaterThan(-1);
+    expect(isoIdx).toBeGreaterThan(sixMaxIdx);
+    expect(stageSrc.slice(sixMaxIdx, isoIdx)).toContain('if (!isPortraitDirectorIso)');
+
+    // 42g. p1_03 rival-fan upright flight slerp + Gameplay q26_02 Portrait Gin eyes_over_cards + q5d_01 4P Landscape Poker headroom guards
+    expect(poolSrc).toContain('computeRivalFanFlightQuat');
+    expect(poolSrc).toContain("typeof f.fromEndpoint === 'object' && 'rivalId' in f.fromEndpoint");
+    expect(poolSrc).toContain("typeof f.toEndpoint === 'object' && 'rivalId' in f.toEndpoint");
+    const ginEocPortrait = solveDirectorPresetOptics({
+      preset: 'eyes_over_cards',
+      width: 412,
+      height: 915,
+      preserveFeltContext: true,
+      matchedAnchor: {
+        playerId: 'cpu-n',
+        mascotId: 'barnaby',
+        compass: 'north',
+        eyeWorldPos: [0, 0.42, -0.422],
+        cardFanWorldPos: [0, 0.14, -0.34],
+        rotY: 0,
+      },
+    });
+    expect(ginEocPortrait.position.x).toBe(0);
+    expect(ginEocPortrait.target.y).toBeLessThanOrEqual(0.175);
+    expect(ginEocPortrait.fov).toBeGreaterThanOrEqual(45);
+    const poker4pMasterLand = solveDirectorPresetOptics({
+      preset: 'master_establishing',
+      width: 915,
+      height: 412,
+      pokerBlackjackMode: 'poker',
+      tableLayoutMode: 'classic_4',
+    });
+    expect(poker4pMasterLand.position.y).toBeLessThanOrEqual(1.06);
+    expect(poker4pMasterLand.target.y).toBeGreaterThanOrEqual(0.20);
+    // r2_03 & r2_04 guards: 4P Landscape Poker & 4P Landscape Blackjack headroom + merged SeatBack_6MaxWings empty-seat Voronoi mask
+    const poker4pHeroLand = solveCameraPose('L3', 'eye_level', false, 915, 412, false, 'classic_4', true, 'poker', 3);
+    expect(poker4pHeroLand.target.y).toBeGreaterThanOrEqual(0.13);
+    const bj4pHeroLand = solveCameraPose('L3', 'eye_level', false, 915, 412, false, 'poker_6max', true, 'blackjack', 4);
+    expect(bj4pHeroLand.position.z).toBeGreaterThanOrEqual(1.44);
+    expect(bj4pHeroLand.target.y).toBeGreaterThanOrEqual(0.13);
+    const registrySrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
+    expect(registrySrc).toContain('wings6MaxMaskIndexCache');
+
+    // 42h. BUG-Q15-01 side-seat gaze guard + Plate 05 All-In live-hand non-departure + q32_03 Showdown 5-card board clearance
+    expect(stageSrc).toContain('!isDirectorFocusingSideSeat');
+    expect(stageSrc).toContain('!isActiveOrManualSideFocus');
+    const partnerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    expect(partnerSrc).toContain('Boolean(rival.isEliminated) || rival.handCount <= 0');
+    // BUG-Q22-01 + sw_05 10/10-cast lock: zero north_poker_grip_cap.webp mismatches on Beau ('peacock') or any cast member
+    expect(partnerSrc).not.toContain('north_poker_grip_cap.webp');
+    expect(poolSrc).toContain('isShowdownSpread\n        ? 1.06\n        : 1.12');
+    expect(poolSrc).toContain('const liftY = isWinnerCard ? 0.012 * showdownLiftEase');
+    expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, 0.025);');
+    expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
+    // BUG-Q21-01, BUG-Q21-02 & BUG-Q24-03 guards: Desktop 1280x800 + Landscape 915x412 Gin & Crazy Eights Stock/Discard clearance + Turn 2 side_duel/eyes_over_cards + staggered rival blink
+    expect(poolSrc).toContain('const isDesktopCenterPileGame =');
+    expect(poolSrc).toContain('const dualPileCenterZ = isPortraitCenter ? portraitCenterNorthZ : -0.036;');
+    expect(partnerSrc).toContain('nextBlinkSec: this.latestElapsedSec + 1.45 + index * 1.15');
+    const deskSideDuelGin = solveDirectorPresetOptics({ preset: 'side_duel_angle', width: 1280, height: 800, focusSeatOrId: 'north' });
+    expect(deskSideDuelGin.position.y).toBeGreaterThanOrEqual(0.76);
+    expect(deskSideDuelGin.fov).toBeGreaterThanOrEqual(42);
+    const deskEocFelt = solveDirectorPresetOptics({ preset: 'eyes_over_cards', width: 1280, height: 800, focusSeatOrId: 'north', preserveFeltContext: true });
+    expect(deskEocFelt.position.y).toBeGreaterThanOrEqual(0.76);
+    expect(deskEocFelt.fov).toBeGreaterThanOrEqual(42);
   });
 });

@@ -594,7 +594,13 @@ function dealOldMaidHand(
       getHoldableOldMaidPairs(human.hand, config.mode).length > 0,
   );
 
-  let starter = dealStarter;
+  // [Q32 MATHEMATICAL PARITY FIX] In 2-player Old Maid (51 cards: 26 dealt to `dealStarter`, 25 to the other seat),
+  // parity invariant `I = ((S + D - 1) / 2 + (S > D ? 1 : 0)) mod 2` is conserved by every legal draw!
+  // If the 26-card (even) seat draws first, `I === 0` forever and 0% of 2P hands can ever reach the iconic
+  // 50/50 Final-2 showdown (`donor=2, drawer=1`, North Star Plate 06) — every hand ends on a forced 1-card draw.
+  // Having the 25-card (odd) seat draw first sets `I === 1`, guaranteeing 100% of 2P hands culminate in the
+  // real 50/50 Final-2 showdown while still alternating first player fairly every hand!
+  let starter = players.length === 2 ? (dealStarter + 1) % 2 : dealStarter;
   if (players[starter].hand.length === 0) {
     starter = findNextActiveIndex(players, starter);
   }
@@ -816,7 +822,7 @@ export function computeOldMaidHint(state: OldMaidState): { slotIndex: number; re
   if (!donor || donor.hand.length <= 1) {
     return {
       slotIndex: 0,
-      reason: `Only 1 card left in ${formatPossessive(donor?.name ?? 'rival')} paw — pluck it!`,
+      reason: `Only 1 card left in ${formatPossessive(donor?.name ?? 'rival')} hand — pluck it!`,
     };
   }
   if (state.config.mode === 'tell_hunter' && state.donorTell && state.donorTell.donorId === donor.id) {

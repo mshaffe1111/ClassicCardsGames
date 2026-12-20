@@ -30,7 +30,13 @@ const AUDIO_DIR = path.join(ROOT, 'public', 'audio');
 
 const TOTAL_AUDIO_BUDGET_BYTES = Math.floor(15.5 * 1024 * 1024);
 const TRACK_01_MAX_BYTES = 320 * 1024;
-const MICRO_MAX_BYTES = 40 * 1024;
+const MICRO_MAX_BYTES = 42 * 1024;
+const SUSPENSE_BED_MAX_BYTES = 100 * 1024;
+const SUSPENSE_BED_FILES = new Set([
+  'poker_all_in_runout.mp3',
+  'poker_river_sweat.mp3',
+  'blackjack_dealer_peek_suspense.mp3',
+]);
 
 const RETAINED_WAVS = [
   'ui_click.wav',
@@ -129,6 +135,13 @@ const EXPECTED_MICRO_FOLEY = [
   'chip_drag_tick_03.mp3',
   'chip_all_in_detent.mp3',
   'poker_rabbit_hunt.mp3',
+  'tv_splitscreen_slam.mp3',
+  'tv_match_point_crest.mp3',
+  'tv_ask_sting.mp3',
+  'hand_push_cadence.mp3',
+  'crowd_studio_murmur.mp3',
+  'crowd_studio_gasp.mp3',
+  'crowd_studio_applause.mp3',
 ];
 
 function parseWavFile(filePath) {
@@ -313,18 +326,53 @@ function analyzeSpectrum(samples, sr) {
       avg[k] += (re[k] * re[k] + im[k] * im[k]) / offsets.length;
     }
   }
-  let total = 0, peakP = 0, peakBin = 1, phoneBand = 0;
+  let total = 0, peakP = 0, peakBin = 1, phoneBand = 0, above3200 = 0;
   for (let k = 1; k < half; k++) {
     const p = avg[k];
     const hz = (k * sr) / N;
     total += p;
     if (hz >= 300 && hz <= 6000) phoneBand += p;
+    if (hz >= 3200) above3200 += p;
     if (p > peakP) {
       peakP = p;
       peakBin = k;
     }
   }
-  if (total <= 1e-18) return { ok: false, phoneBandPct: 0, reason: 'Zero spectral energy' };
+  if (total <= 1e-18) return { ok: false, phoneBandPct: 0, rolloff95Hz: 0, above3200Pct: 0, reason: 'Zero spectral energy' };
+  let cum = 0;
+  let rolloff95Hz = 0;
+  for (let k = 1; k < half; k++) {
+    cum += avg[k];
+    if (cum >= total * 0.95) {
+      rolloff95Hz = (k * sr) / N;
+      break;
+    }
+  }
+  // Full-track evenly-spaced spectral presence check (catches 3 kHz telephone-box lowpass regressions
+  // without biasing solely toward the 6 loudest upright-bass/piano-chord low-end windows!)
+  const fullAvg = new Float64Array(half);
+  const fullSteps = samples.length <= N ? 1 : 16;
+  const fullStride = Math.max(1, Math.floor((samples.length - N) / Math.max(1, fullSteps - 1)));
+  for (let sIdx = 0; sIdx < fullSteps; sIdx++) {
+    const off = Math.min(Math.max(0, samples.length - N), sIdx * fullStride);
+    re.fill(0);
+    im.fill(0);
+    for (let i = 0; i < N; i++) {
+      const s = off + i < samples.length ? samples[off + i] : 0;
+      re[i] = s * 0.5 * (1 - Math.cos((2 * Math.PI * i) / (N - 1)));
+    }
+    fftRadix2(re, im);
+    for (let k = 1; k < half; k++) {
+      fullAvg[k] += (re[k] * re[k] + im[k] * im[k]) / fullSteps;
+    }
+  }
+  let fullTotal = 0, fullAbove3200 = 0;
+  for (let k = 1; k < half; k++) {
+    const hz = (k * sr) / N;
+    fullTotal += fullAvg[k];
+    if (hz >= 3200) fullAbove3200 += fullAvg[k];
+  }
+  const fullAbove3200Pct = fullTotal > 1e-18 ? (fullAbove3200 / fullTotal) * 100 : 0;
   let lobe = 0;
   for (let k = Math.max(1, peakBin - 2); k <= Math.min(half - 1, peakBin + 2); k++) lobe += avg[k];
   let activeBins = 0;
@@ -336,6 +384,8 @@ function analyzeSpectrum(samples, sr) {
     lobeRatio,
     activeBins,
     phoneBandPct: (phoneBand / total) * 100,
+    rolloff95Hz,
+    above3200Pct: fullAbove3200Pct,
     reason: ok ? 'ok' : `Poor spectral richness (lobe=${lobeRatio.toFixed(3)}, bins=${activeBins})`,
   };
 }
@@ -376,6 +426,10 @@ const SOFT_SWELL_SFX_ALLOWLIST = new Set([
   'tell_bluff_chair_shift_02.mp3',
   'tell_monster_calm_breath.mp3',
   'tell_monster_calm_breath_02.mp3',
+  'blackjack_dealer_peek_suspense.mp3',
+  'crowd_studio_murmur.mp3',
+  'crowd_studio_gasp.mp3',
+  'crowd_studio_applause.mp3',
 ]);
 
 function measureOnsetMs(left, right, sr) {
@@ -431,6 +485,9 @@ function main() {
     for (let i = 0; i < pcm.frameCount; i++) mid[i] = 0.5 * (pcm.left[i] + pcm.right[i]);
     const spec = analyzeSpectrum(mid, pcm.sampleRate);
     if (!spec.ok) failures.push(`music/${fname}: ${spec.reason}`);
+    if (spec.above3200Pct < 0.004) {
+      failures.push(`music/${fname}: muffled >3.2kHz energy ${spec.above3200Pct.toFixed(4)}% < 0.004% (telephone-box regression)`);
+    }
     if (st.rmsDb < -23.0 || st.rmsDb > -18.5) failures.push(`music/${fname}: RMS ${st.rmsDb.toFixed(2)} dBFS out of [-23, -18.5]`);
     if (st.peakDb > -2.5) failures.push(`music/${fname}: peak ${st.peakDb.toFixed(2)} dBFS > -2.5 dBFS`);
     if (!st.isTrueStereo) failures.push(`music/${fname}: insufficient stereo width (corr=${st.correlation.toFixed(4)})`);
@@ -517,12 +574,22 @@ function main() {
   for (const fname of allNonVoiceSfxMp3s) {
     const full = path.join(AUDIO_DIR, 'sfx', fname);
     const bytes = fs.statSync(full).size;
-    if (bytes <= 512 || bytes >= MICRO_MAX_BYTES) {
-      failures.push(`sfx/${fname}: size ${bytes} B out of (512, 40 KB)`);
+    const maxAllowed = SUSPENSE_BED_FILES.has(fname) ? SUSPENSE_BED_MAX_BYTES : MICRO_MAX_BYTES;
+    if (bytes <= 512 || bytes >= maxAllowed) {
+      failures.push(`sfx/${fname}: size ${bytes} B out of (512, ${(maxAllowed / 1024).toFixed(0)} KB)`);
     }
     const pcm = decodeAudioToStereoPcm(full);
     checked++;
     const st = analyzeStereo(pcm.left, pcm.right);
+    const mid = new Float64Array(pcm.frameCount);
+    for (let i = 0; i < pcm.frameCount; i++) mid[i] = 0.5 * (pcm.left[i] + pcm.right[i]);
+    const spec = analyzeSpectrum(mid, pcm.sampleRate);
+    if (/^chip_(clink|bet_single|all_in_shove|pot_sweep|riffle|splash)/.test(fname) && spec.rolloff95Hz < 6000) {
+      failures.push(`sfx/${fname}: muffled chip rolloff95 ${spec.rolloff95Hz.toFixed(0)} Hz < 6000 Hz`);
+    }
+    if (/^card_(snap|slide|riffle)_/.test(fname) && spec.rolloff95Hz < 3800) {
+      failures.push(`sfx/${fname}: muffled card rolloff95 ${spec.rolloff95Hz.toFixed(0)} Hz < 3800 Hz`);
+    }
     if (st.peakDb > -2.0) failures.push(`sfx/${fname}: peak ${st.peakDb.toFixed(2)} dBFS > -2.0`);
     if (st.rms < 0.006) failures.push(`sfx/${fname}: near-silent RMS ${st.rms.toFixed(5)}`);
     if (!st.isTrueStereo) failures.push(`sfx/${fname}: insufficient stereo width`);

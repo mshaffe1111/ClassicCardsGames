@@ -51,10 +51,9 @@ HYPE_CLAIM_RE = re.compile(
 
 OPEN_QUEUE_RE = re.compile(r"^(?:\s*[-*]\s*\[\s\]\s*|\s*#{1,6}\s*`?\[\s\]\s*)(.+?)\s*$")
 
-ESCAPE_TOKENS = (
-    "AWAITING_PRODUCER",
-    "BLOCKED_ON_PRODUCER",
-    "YIELD_TO_PRODUCER",
+ESCAPE_TOKEN_RE = re.compile(
+    r"^\s*(?:\*\*|`)?(?:STATUS:\s*)?(?:AWAITING_PRODUCER|BLOCKED_ON_PRODUCER|YIELD_TO_PRODUCER)\b",
+    re.M,
 )
 
 
@@ -181,29 +180,44 @@ def build_compact_floor_pulse(stall_mins: float = 8.0, frozen_pods=None):
         pdir = BRAIN_DIR / cid
         tp = pdir / ".system_generated" / "logs" / "transcript.jsonl"
         mins = None
+        state_tag = ""
         if tp.exists():
             try:
-                # Read only last 8KB for speed
+                # Read only last 16KB for speed
                 size = tp.stat().st_size
                 with tp.open("rb") as f:
-                    if size > 8192:
-                        f.seek(size - 8192)
+                    if size > 16384:
+                        f.seek(size - 16384)
                     tail = f.read().decode("utf-8", errors="ignore").splitlines()
+                has_bg_running = False
+                last_parsed = None
                 for ln in reversed(tail):
-                    m = re.search(r'"created_at"\s*:\s*"([^"]+)"', ln)
-                    if m:
-                        ts = parse_iso(m.group(1))
-                        if ts:
-                            mins = (now - ts).total_seconds() / 60.0
-                            break
+                    if '"status":"RUNNING"' in ln or '"status": "RUNNING"' in ln:
+                        has_bg_running = True
+                    if last_parsed is None:
+                        m = re.search(r'"created_at"\s*:\s*"([^"]+)"', ln)
+                        if m:
+                            ts = parse_iso(m.group(1))
+                            if ts:
+                                mins = (now - ts).total_seconds() / 60.0
+                                try:
+                                    last_parsed = json.loads(ln)
+                                except Exception:
+                                    last_parsed = {}
+                if isinstance(last_parsed, dict):
+                    ltype = last_parsed.get("type", "")
+                    ltc = len(last_parsed.get("tool_calls") or [])
+                    if ltype == "PLANNER_RESPONSE" and ltc == 0:
+                        state_tag = ":WAIT-BG" if has_bg_running else ":IDLE-STOP"
             except Exception:
                 pass
         _, qcount, _ = find_queue_status(str(pdir))
         age_txt = f"{mins:.0f}m" if mins is not None else "?"
-        flag = "!" if (mins is not None and mins >= stall_mins) else ""
-        summary_parts.append(f"{name}:{age_txt}{flag}(Q={qcount})")
+        is_idle_stop = (state_tag == ":IDLE-STOP" and mins is not None and mins >= 2.0)
+        flag = "!" if ((mins is not None and mins >= stall_mins) or is_idle_stop) else ""
+        summary_parts.append(f"{name}:{age_txt}{state_tag}{flag}(Q={qcount})")
         if flag:
-            stalls.append(f"{name}({cid[:8]}, {age_txt} idle, Q={qcount})")
+            stalls.append(f"{name}({cid[:8]}, {age_txt}{state_tag}, Q={qcount})")
     return ", ".join(summary_parts), stalls
 
 
@@ -226,16 +240,16 @@ def handle_session_start(payload: dict, state: dict):
 
 
 def handle_pre_invocation(payload: dict, state: dict):
-    if int(payload.get("invocationNum", 0) or 0) != 0:
-        return {}
-
+    # Do NOT gate on invocationNum == 0: active pods stay inside 100+ step turns for 30-60m,
+    # so gating on 0 silently disables mid-turn Post-Compression Re-Anchor, 50-step Anti-Drift,
+    # and Lead's live Floor Pulse! All injections below are strictly idempotent via .hook_state.json.
     conv_id = str(payload.get("conversationId", "unknown"))
     adir = payload.get("artifactDirectoryPath", "")
     tpath = payload.get("transcriptPath", "")
     steps = int(payload.get("initialNumSteps", 0) or 0)
     mode = str(state.get("mode", "PARKED")).upper()
     drift_interval = int(state.get("driftStepInterval", 50) or 50)
-    pulse_mins = float(state.get("leadFloorPulseMinutes", 12) or 12)
+    pulse_mins = float(state.get("leadFloorPulseMinutes", 6) or 6)
     daily_mins = float(state.get("leadDailyMinutes", 25) or 25)
     now_ts = int(time.time())
 
@@ -243,10 +257,17 @@ def handle_pre_invocation(payload: dict, state: dict):
     hstate = read_json_safe(hook_state_path, {}) if hook_state_path else {}
     rec = hstate.get(conv_id, {})
 
-    checkpoints, _ = inspect_transcript(tpath)
-    last_cp = rec.get("lastCheckpointCount")
+    # Fast-path throttle on inner tool steps when neither compaction nor timers can fire,
+    # while ALWAYS checking every 20s (or on invocationNum == 0 / drift bucket boundary).
+    inv_num = int(payload.get("invocationNum", 0) or 0)
+    last_checked = int(rec.get("updatedAt", 0) or 0)
     last_bucket = int(rec.get("lastDriftBucket", steps // max(1, drift_interval)))
     curr_bucket = steps // max(1, drift_interval)
+    if inv_num != 0 and curr_bucket == last_bucket and (now_ts - last_checked) < 20:
+        return {}
+
+    checkpoints, _ = inspect_transcript(tpath)
+    last_cp = rec.get("lastCheckpointCount")
 
     qname, qcount, qnext = find_queue_status(adir)
     pb = find_playbook_name(adir, conv_id)
@@ -289,9 +310,9 @@ def handle_pre_invocation(payload: dict, state: dict):
                 frozen_pods=state.get("frozenPods", []),
             )
             stall_txt = (
-                f" STALL ALERTS (>=8m): {'; '.join(stalls)} — check/nudge immediately!"
+                f" STALL/IDLE-STOP ALERTS: {'; '.join(stalls)} — check/nudge immediately!"
                 if stalls
-                else " No >=8m stalls detected."
+                else f" No >={int(float(state.get('stallAlertMinutes', 5) or 5))}m stalls or IDLE-STOPs detected."
             )
             injections.append({
                 "systemMessage": {
@@ -396,7 +417,7 @@ def handle_stop(payload: dict, state: dict):
 
     mode = str(state.get("mode", "PARKED")).upper()
     frozen_pods = [str(x) for x in state.get("frozenPods", [])]
-    max_continues = int(state.get("maxAutoContinuesPerTurn", 2) or 2)
+    max_continues = int(state.get("maxAutoContinuesPerTurn", 8) or 8)
 
     _, last_msg = inspect_transcript(tpath)
 
@@ -427,7 +448,8 @@ def handle_stop(payload: dict, state: dict):
         return {}
     if exec_num >= max_continues:
         return {}
-    if any(tok in last_msg for tok in ESCAPE_TOKENS):
+    # Require explicit line-anchored status marker so quoting BLOCKED_ON_PRODUCER in prose never bypasses Stop!
+    if last_msg and ESCAPE_TOKEN_RE.search(last_msg):
         return {}
 
     qname, qcount, qnext = find_queue_status(adir)

@@ -1,0 +1,29 @@
+{
+  "buildId": "20261220-205130-g4",
+  "indexBundle": "index-S_0WKQxi.js",
+  "cssBundle": "index-DAO9GVo3.css",
+  "verifiedAtEpoch": 1797800825,
+  "verifiedAtIso": "2026-12-20T21:07:05Z",
+  "venuesInspected": 6,
+  "venues": [
+    "aquarium_slate",
+    "park_bench",
+    "pullman_express",
+    "conservatory_hearth",
+    "velvet_club",
+    "kitchen_morning"
+  ],
+  "rawAudioEarChecked": true,
+  "rawAudioFiles": [
+    "poker_all_in_runout.mp3",
+    "hand_loss_cadence.mp3",
+    "cap_fanfare.mp3",
+    "tv_splitscreen_slam.mp3"
+  ],
+  "verifyAudioPassed": "331/331 PASS (14.41 MB, 331/331 SHA-256 dist parity, Own Music leak 0.0000)",
+  "tscErrors": 0,
+  "vitestPassed": true,
+  "vitestSummary": "643/643 PASS across 37/37 test files",
+  "auditorInteractiveSignOff": true,
+  "auditorSummary": "Principal Auditor b80bf3d8 COLD GO 9/9 interactive playthrough (Holdem, Blackjack, Go Fish, Old Maid, Gin Rummy, Crazy Eights, Hearts, Classic War, Shared Chrome) with 0 P0/P1 blockers and 0 console/page/404 errors"
+}

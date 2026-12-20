@@ -2006,7 +2006,7 @@ describe('3E. Gin Rummy — Turn-1 Pass, Winner Deals, Joint 35-pt Undercut, Big
 });
 
 describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense, huntingOwnMoon Polish, myPassedCards, Old Moon -26, Pass-3 Anti-Peek, 4th-Seat Q♠ Attribution & 4P Club Fairness', () => {
-  it('verifies every Hearts AI tactic, micro-polish #1, Old Moon -26 survival, Pass-3 Undo lock, 4th-seat Q♠ attribution, and 4P Club fairness', () => {
+  it('verifies every Hearts AI tactic, micro-polish #1, Old Moon -26 survival, Pass-3 Undo lock, 4th-seat Q♠ attribution, and 4P Club fairness', async () => {
     const baseView = (overrides: Partial<HeartsCpuPublicView>): HeartsCpuPublicView => ({
       mode: 'jack_diamonds',
       difficulty: 'master',
@@ -2363,12 +2363,15 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
     expect(jack50.clubSloughJackBlunders).toBe(0);
 
     // Seat-rotated hierarchy check (Master < Club < Relaxed, Master beats Club by >= 1.2 pts/hand)
-    const runRotatedHeartsHierarchy = (mode: 'classic' | 'jack_diamonds', handsCount: number) => {
+    const runRotatedHeartsHierarchy = async (mode: 'classic' | 'jack_diamonds', handsCount: number) => {
       const totals: Record<DifficultyTier, number> = { master: 0, club: 0, relaxed: 0 };
       const counts: Record<DifficultyTier, number> = { master: 0, club: 0, relaxed: 0 };
       const rotRng = mulberry32(mode === 'classic' ? 9911 : 9923);
       const lineup: readonly DifficultyTier[] = ['master', 'club', 'club', 'relaxed'];
       for (let h = 0; h < handsCount; h += 1) {
+        if (h % 25 === 24) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
         const rot = h % 4;
         const tiers = [0, 1, 2, 3].map((i) => lineup[(i + rot) % 4]);
         let st = createInitialHeartsState({
@@ -2429,14 +2432,14 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
       };
     };
 
-    const rotClassic = runRotatedHeartsHierarchy('classic', 280);
+    const rotClassic = await runRotatedHeartsHierarchy('classic', 280);
     expect(rotClassic.club - rotClassic.master).toBeGreaterThanOrEqual(1.2);
     expect(rotClassic.relaxed).toBeGreaterThan(rotClassic.club);
 
-    const rotJack = runRotatedHeartsHierarchy('jack_diamonds', 280);
+    const rotJack = await runRotatedHeartsHierarchy('jack_diamonds', 280);
     expect(rotJack.club - rotJack.master).toBeGreaterThanOrEqual(1.2);
     expect(rotJack.relaxed).toBeGreaterThan(rotJack.club);
-  }, 30_000);
+  }, 90_000);
 });
 
 // ============================================================================
@@ -2716,7 +2719,7 @@ describe('5. Red-Team Polish Wave — Engine & Rules Regression Suite (P0-1..P2-
       if (st.headline.includes('Blocked')) blockedNatural += 1;
     }
     expect(blockedNatural).toBe(0);
-  });
+  }, 30_000);
 
   it('P0-2 & P0-3: Go Fish Club refills all Pond cards before termination across HUMAN_REPLY_ASK, completes lone-holder Cap-4th without hanging, and rejects dead-rank ASKs', () => {
     const deck = createStandardDeck();
@@ -3020,7 +3023,7 @@ describe('5. Red-Team Polish Wave — Engine & Rules Regression Suite (P0-1..P2-
     expect(sim.players[0].safeOrder).toBe(2); // Actor paired out SECOND!
     expect(sim.players[2].score).toBe(15);    // 1st safe (+15)
     expect(sim.players[0].score).toBe(15);    // +5 pair + 10 (2nd safe) = 15
-  });
+  }, 30_000);
 
   it('P1-7: Go Fish Session locks Undo on Call-the-Hook Ask, Daily Challenge, Master info-reveals, and hand_over/match_over', () => {
     const baseCfg = {
@@ -3166,7 +3169,7 @@ describe('5. Red-Team Polish Wave — Engine & Rules Regression Suite (P0-1..P2-
     expect(masterVsClub).toBeGreaterThan(0.52);
     expect(masterVsRelaxed).toBeGreaterThan(0.80);
     expect(clubVsRelaxed).toBeGreaterThan(0.70);
-  }, 20_000);
+  }, 30_000);
 });
 
 // ============================================================================

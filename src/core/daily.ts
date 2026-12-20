@@ -223,7 +223,7 @@ const DAILY_FLAVORS: Readonly<Record<GameId, DailyGameFlavor>> = {
         id: 'no_limit_club',
         label: 'No-Limit Hold’em',
         twistBadge: 'Venue Stakes • 50BB',
-        titles: ['Velvet Felt Hold’em', 'No-Limit Showdown', 'Club Stakes Hold’em'],
+        titles: ['Main Event Hold’em', 'No-Limit Showdown', 'Club Stakes Hold’em'],
       },
       {
         id: 'turbo_blinds',

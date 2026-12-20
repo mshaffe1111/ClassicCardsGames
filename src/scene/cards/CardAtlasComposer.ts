@@ -213,6 +213,8 @@ export interface DeckAtlasOptions {
   fourColorSuits?: boolean;
   /** Keep 4-corner hole-card squeeze mini-indices ONLY for Poker/Blackjack; classic games use crisp 2-corner diagonal indices! */
   squeezeFourCorner?: boolean;
+  /** VS1-FINAL-07: On Start Screen Lobby cold boot, use compact `atlas_52.webp` (for decks that ship it, e.g. vegas_jumbo_1974) and lazily upgrade to `atlas_52_hd.webp` on `startGame()`! */
+  preferCompactAtlas?: boolean;
 }
 
 export class CardAtlasComposer {
@@ -275,7 +277,9 @@ export class CardAtlasComposer {
     const cellW = options.qualityTier === 'high' ? 352 : 320;
     const cellH = options.qualityTier === 'high' ? 492 : 448;
 
-    const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${fourColorSuits ? '4c' : '2c'}|${squeezeFourCorner ? '4i' : '2i'}|${options.equippedTrimId ?? ''}|${
+    const plateDir = deck.plateDir ?? './art/decks_v3/vegas_jumbo_1974';
+    const useCompactAtlas = Boolean(options.preferCompactAtlas) && plateDir.includes('vegas_jumbo_1974');
+    const cacheKey = `${canonicalId}|${cellW}|${options.jumboIndex}|${fourColorSuits ? '4c' : '2c'}|${squeezeFourCorner ? '4i' : '2i'}|${useCompactAtlas ? 'cmp' : 'hd'}|${options.equippedTrimId ?? ''}|${
       canonicalId === 'custom_photo' ? (options.customBackDataUrl?.slice(0, 48) ?? 'none') : ''
     }`;
     if (this.activeTexture && this.activeKey === cacheKey) {
@@ -286,7 +290,6 @@ export class CardAtlasComposer {
     }
 
     const job = (async (): Promise<THREE.CanvasTexture> => {
-      const plateDir = deck.plateDir ?? './art/decks_v3/vegas_jumbo_1974';
       const isV3Deck = plateDir.includes('decks_v3/');
       const plateJobs: Array<Promise<[string, HTMLImageElement | null]>> = [];
       let v3AtlasImg: HTMLImageElement | null = null;
@@ -304,13 +307,15 @@ export class CardAtlasComposer {
           : `${plateDir}/back.webp`;
 
       if (isV3Deck) {
-        const heroAtlasFallback = './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp';
+        const heroAtlasFallback = './art/decks_v3/vegas_jumbo_1974/atlas_52.webp';
         const heroBackFallback = './art/decks_v3/vegas_jumbo_1974/back.webp';
-        // Always load the deck's own canonical print-grade atlas_52_hd.webp (online AND offline!)
-        // so offline mode NEVER falls back to Vegas faces on a non-Vegas deck's back!
-        const atlasPromise = loadHtmlImage(`${plateDir}/atlas_52_hd.webp`).then((hd) =>
-          hd && hd.width > 0 ? hd : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback),
-        );
+        // VS1-FINAL-07: Load compact atlas_52.webp on Start Screen Lobby cold boot (saves 256+ KB on initial boot!),
+        // and load full print-grade atlas_52_hd.webp immediately on active gameplay (`preferCompactAtlas = false`).
+        const atlasPromise = useCompactAtlas
+          ? loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback)
+          : loadHtmlImage(`${plateDir}/atlas_52_hd.webp`).then((hd) =>
+              hd && hd.width > 0 ? hd : loadHtmlImage(`${plateDir}/atlas_52.webp`, heroAtlasFallback),
+            );
         const [loadedAtlas, loadedBack] = await Promise.all([
           atlasPromise,
           loadHtmlImage(backUrl, heroBackFallback),

@@ -826,6 +826,10 @@ export class WorldTableStageController {
   private lastRivalCount = 1;
   private activeSeatCountOverride: number | null = null;
   private overheadChairHide = false;
+  private portraitNorthChairOnly = false;
+  private isolateChairCompass: 'north' | 'west' | 'east' | 'none' | null = null;
+  private monitorMinimalPass = false;
+  private monitorSavedVis: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private occupiedSeats: {
     north: boolean;
     west: boolean;
@@ -850,6 +854,10 @@ export class WorldTableStageController {
   private readonly propFilteredIndexCache = new WeakMap<
     THREE.BufferGeometry,
     { original: THREE.BufferAttribute; filtered: THREE.BufferAttribute }
+  >();
+  private readonly wings6MaxMaskIndexCache = new WeakMap<
+    THREE.BufferGeometry,
+    { original: THREE.BufferAttribute; byMask: Map<number, THREE.BufferAttribute> }
   >();
   private readonly seatBackBaseX = new Map<string, number>();
   private readonly seatBackBaseY = new Map<string, number>();
@@ -1586,10 +1594,11 @@ export class WorldTableStageController {
                contactAo = max(contactAo, horizonSkirt * 0.68);
              }
              if (is6Max > 0.5) {
-               evalChairShadow(p, vec2(-0.82, 0.08), 1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
-               evalChairShadow(p, vec2(-0.56, -0.59), 0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
-               evalChairShadow(p, vec2(0.56, -0.59), -0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
-               evalChairShadow(p, vec2(0.82, 0.08), -1.32, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               // North Star 04b Symmetrical Horseshoe: chair shadows match snug +-0.725, -0.11 near & +-0.545, -0.54 far seating!
+               evalChairShadow(p, vec2(-0.725, -0.11), 0.52, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalChairShadow(p, vec2(-0.545, -0.54), 0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalChairShadow(p, vec2(0.545, -0.54), -0.24, vec2(1.0, 1.0), shadDir, castS, contactAo);
+               evalChairShadow(p, vec2(0.725, -0.11), -0.52, vec2(1.0, 1.0), shadDir, castS, contactAo);
              }
              evalSeatedBootShadows(p, shadDir, uParkWestFeet, uParkEastFeet, castS, contactAo);
 
@@ -2237,6 +2246,7 @@ export class WorldTableStageController {
           '#include <emissivemap_fragment>',
           `#include <emissivemap_fragment>
            if (abs(uArchMetalMode - 3.0) < 0.4) {
+             // Subtle underwater gallery caustic sheen across bronze trim & floor curb
              float upMask = 0.30 + 0.70 * smoothstep(0.10, 0.85, vArchMetalNorm.y);
              float cA = pow(0.5 + 0.5 * sin(vArchMetalPos.x * 7.8 + uArchMetalTime * 1.15), 3.2);
              float cB = pow(0.5 + 0.5 * cos(vArchMetalPos.x * 12.6 - uArchMetalTime * 0.88 + 1.3), 3.6);
@@ -2244,7 +2254,7 @@ export class WorldTableStageController {
            }`,
         );
     };
-    this.archMetalMat.customProgramCacheKey = () => 'arch-metal-caustic-v1';
+    this.archMetalMat.customProgramCacheKey = () => 'arch-metal-caustic-v2';
     this.root.add(this.roomArchGroup);
 
     // 1F. Real-Time Procedural WebGL2 Living World for park_bench + Reusable Indoor Living World for kitchen_morning & aquarium_slate!
@@ -2585,7 +2595,8 @@ export class WorldTableStageController {
       // Background stone arch bridge, willow grove, antique boathouse, bobbing cedar rowboat,
       // floating water lilies & swimming mallard duck now render in Ultra-HD inside ParkBenchLivingWorld!
     } else if (worldId === 'aquarium_slate') {
-      // Curved low honed Atlantic basalt & patinated verdigris-bronze gallery tank curb hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
+      // North Star 02b Abyssal Nautilus Gallery: Curved basalt curb + verdigris coping + bronze floor fillet
+      // hugging the Ultra-HD painted Nautilus bulkhead/ship-lantern cyclorama seamlessly (ZERO raw BoxGeometry/CylinderGeometry monoliths!).
       const basaltCurb = new THREE.Mesh(
         tintGeometry(
           createCycloramaCurvedMoldingGeometry(0.092, 0.014, FLOOR_Y, FLOOR_Y + 0.094, -6.8, 6.8, 48),
@@ -2900,6 +2911,7 @@ export class WorldTableStageController {
   public setTableLayoutMode(mode: TableLayoutMode): void {
     if (this.tableLayoutMode === mode) return;
     this.tableLayoutMode = mode;
+    this.pbrLibrary.setParkPokerBaizeMode(mode === 'poker_6max');
     if (mode === 'classic_4') {
       this.activeSeatCountOverride = null;
     }
@@ -2921,6 +2933,51 @@ export class WorldTableStageController {
     if (this.overheadChairHide === next) return;
     this.overheadChairHide = next;
     this.syncSeatBackVisibility(this.lastRivalCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  public setPortraitNorthChairOnly(enabled: boolean): void {
+    const next = Boolean(enabled);
+    if (this.portraitNorthChairOnly === next) return;
+    this.portraitNorthChairOnly = next;
+    this.syncSeatBackVisibility(this.lastRivalCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  public setIsolateChairCompass(compass: 'north' | 'west' | 'east' | 'none' | null): void {
+    if (this.isolateChairCompass === compass) return;
+    this.isolateChairCompass = compass;
+    this.syncSeatBackVisibility(this.lastRivalCount, this.lastIsPortrait, this.lastIsLobby);
+  }
+
+  /**
+   * BUG-VS2-07 FIX: During tight Rival TV Monitor & Split-Screen head-and-shoulders passes,
+   * temporarily hide off-frame floor/rug/contact-AO/perimeter-curb/beam/particle meshes so
+   * each monitor renders ONLY cyclorama + chair + isolated rival + cards (slashing 12-16 draws!).
+   */
+  public setMonitorPassMinimal(minimal: boolean): void {
+    const next = Boolean(minimal);
+    if (this.monitorMinimalPass === next) return;
+    this.monitorMinimalPass = next;
+    if (next) {
+      this.monitorSavedVis = [];
+      const hideList: Array<THREE.Object3D | null | undefined> = [
+        this.floorMesh,
+        this.rugMesh,
+        this.contactAoMesh,
+        this.roomArchGroup,
+        this.beamMesh,
+        this.particles,
+      ];
+      for (const obj of hideList) {
+        if (!obj) continue;
+        this.monitorSavedVis.push({ obj, vis: obj.visible });
+        obj.visible = false;
+      }
+    } else {
+      for (const entry of this.monitorSavedVis) {
+        entry.obj.visible = entry.vis;
+      }
+      this.monitorSavedVis = [];
+    }
   }
 
   public setOccupiedSeats(
@@ -3549,11 +3606,11 @@ export class WorldTableStageController {
                 const hShade = THREE.MathUtils.clamp(0.62 + (vy + 0.74) * 0.32, 0.52, 0.94);
                 const isCyanGap = tmpC.b > tmpC.r + 0.05 && tmpC.g > 0.15;
                 if (isCyanGap) {
-                  // Deep espresso-oxblood leather backrest cushion inset (linear RGB; replaces flat turquoise panel!)
-                  cAttr.setXYZ(vi, 0.078 * hShade * writeScale, 0.022 * hShade * writeScale, 0.015 * hShade * writeScale);
+                  // North Star 03c: Warm cognac-chestnut saddle leather backrest cushion inset behind Cleo!
+                  cAttr.setXYZ(vi, 0.175 * hShade * writeScale, 0.072 * hShade * writeScale, 0.028 * hShade * writeScale);
                 } else {
-                  // Cohesive hand-rubbed dark Pullman walnut mahogany (linear RGB; zero pale tan headrest blocks!)
-                  cAttr.setXYZ(vi, 0.148 * hShade * writeScale, 0.056 * hShade * writeScale, 0.024 * hShade * writeScale);
+                  // Cohesive hand-rubbed dark Pullman burled walnut mahogany frame (contrasting cleanly with cognac cushion!)
+                  cAttr.setXYZ(vi, 0.128 * hShade * writeScale, 0.048 * hShade * writeScale, 0.020 * hShade * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -3592,7 +3649,7 @@ export class WorldTableStageController {
               }
               cAttr.needsUpdate = true;
             } else if (canonical === 'aquarium_slate' && matName === 'MasterMetallicPBR' && !isChairMesh) {
-              // Replace toy Kelly-green plastic table rim vertices (g > r * 1.32) with museum-patinated dark Art-Deco bronze while keeping brushed-brass studs gleaming gold!
+              // North Star 02b: Rich oiled dark walnut table rail (#2C1A10) framing the marine baize while brass studs gleam warm gold!
               const cAttr = mesh.geometry.attributes.color;
               const tmpC = new THREE.Color();
               const isUint16 = cAttr.array instanceof Uint16Array;
@@ -3600,9 +3657,8 @@ export class WorldTableStageController {
               const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 tmpC.fromBufferAttribute(cAttr, vi);
-                if (tmpC.g > tmpC.r * 1.32 && tmpC.b > tmpC.r * 1.15) {
-                  // Warm museum-patinated dark antique bronze (neutralizes cyan tank reflection so rim reads rich Art-Deco cast bronze!)
-                  cAttr.setXYZ(vi, 0.082 * writeScale, 0.068 * writeScale, 0.052 * writeScale);
+                if (tmpC.g > tmpC.r * 1.25 && tmpC.b > tmpC.r * 1.10) {
+                  cAttr.setXYZ(vi, 0.115 * writeScale, 0.062 * writeScale, 0.032 * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -3625,7 +3681,7 @@ export class WorldTableStageController {
               }
               cAttr.needsUpdate = true;
             } else if (canonical === 'aquarium_slate' && isChairMesh) {
-              // Replace flat bright cyan N64 Aquarium chair cushion slabs with deep obsidian-navy marine leather & dark antique walnut-bronze frames!
+              // North Star 02b: Sculpted weathered oak-and-iron marine armchair slats (warm honey-walnut wood + gunmetal iron frame!)
               const cAttr = mesh.geometry.attributes.color;
               const pAttr = mesh.geometry.attributes.position;
               const tmpC = new THREE.Color();
@@ -3635,41 +3691,61 @@ export class WorldTableStageController {
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 tmpC.fromBufferAttribute(cAttr, vi);
                 const vy = pAttr ? pAttr.getY(vi) : 0;
-                const hShade = THREE.MathUtils.clamp(0.58 + (vy + 0.65) * 0.30, 0.46, 0.92);
+                const hShade = THREE.MathUtils.clamp(0.64 + (vy + 0.65) * 0.34, 0.52, 0.98);
                 if (tmpC.b > tmpC.r * 1.20 || tmpC.g > tmpC.r * 1.20) {
-                  // Deep tufted obsidian-marine leather cushion (replaces bright cyan slab!)
-                  cAttr.setXYZ(vi, 0.012 * hShade * writeScale, 0.020 * hShade * writeScale, 0.028 * hShade * writeScale);
+                  cAttr.setXYZ(vi, 0.058 * hShade * writeScale, 0.066 * hShade * writeScale, 0.072 * hShade * writeScale);
                 } else {
-                  // Rich patinated dark antique walnut-bronze chair frame
-                  cAttr.setXYZ(vi, 0.036 * hShade * writeScale, 0.024 * hShade * writeScale, 0.016 * hShade * writeScale);
+                  cAttr.setXYZ(vi, 0.148 * hShade * writeScale, 0.084 * hShade * writeScale, 0.044 * hShade * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
             } else if (canonical === 'aquarium_slate' && matName === 'MasterPlayfieldPBR') {
-              // Eliminate 8-bit 2/255 vs 3/255 triangle-step quantization AND quantized int8 triangle normal jitter on Aquarium top slate playfield!
+              // BUG-NS-CIRCLED-05 KILLER: Replace quantized Int8 normals & Int16 UVs with exact Float32 planar top-cap normals (0,1,0)
+              // and uniform planar UVs so ZERO triangle/diamond checkerboard facets can ever appear on Pixel 11 Pro XL or Desktop GPUs!
               const cAttr = mesh.geometry.attributes.color;
               const pAttr = mesh.geometry.attributes.position;
               const nAttr = mesh.geometry.attributes.normal;
+              const uvAttr = mesh.geometry.attributes.uv;
               const isUint16 = cAttr.array instanceof Uint16Array;
               const isUint8 = cAttr.array instanceof Uint8Array;
               const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 const vy = pAttr ? pAttr.getY(vi) : 0;
                 if (vy > -0.025) {
-                  cAttr.setXYZ(vi, 0.036 * writeScale, 0.088 * writeScale, 0.110 * writeScale);
+                  cAttr.setXYZ(vi, 0.036 * writeScale, 0.112 * writeScale, 0.132 * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
               if (nAttr && pAttr) {
-                const nScale = nAttr.normalized ? 1 : nAttr.array instanceof Int8Array ? 127 : 1;
+                const floatNorms = new Float32Array(nAttr.count * 3);
+                const floatUvs = uvAttr ? new Float32Array(uvAttr.count * 2) : null;
                 for (let vi = 0; vi < nAttr.count; vi += 1) {
+                  const vx = pAttr.getX(vi);
                   const vy = pAttr.getY(vi);
+                  const vz = pAttr.getZ(vi);
                   const ny = nAttr.getY(vi);
-                  if (vy > -0.015 && ny > 0.72) {
-                    nAttr.setXYZ(vi, 0, 1.0 * nScale, 0);
+                  if (vy > -0.018 && ny > 0.55) {
+                    floatNorms[vi * 3] = 0;
+                    floatNorms[vi * 3 + 1] = 1;
+                    floatNorms[vi * 3 + 2] = 0;
+                    if (floatUvs) {
+                      floatUvs[vi * 2] = vx / 0.84 + 0.5;
+                      floatUvs[vi * 2 + 1] = vz / 0.84 + 0.5;
+                    }
+                  } else {
+                    floatNorms[vi * 3] = nAttr.getX(vi);
+                    floatNorms[vi * 3 + 1] = ny;
+                    floatNorms[vi * 3 + 2] = nAttr.getZ(vi);
+                    if (floatUvs && uvAttr) {
+                      floatUvs[vi * 2] = uvAttr.getX(vi);
+                      floatUvs[vi * 2 + 1] = uvAttr.getY(vi);
+                    }
                   }
                 }
-                nAttr.needsUpdate = true;
+                mesh.geometry.setAttribute('normal', new THREE.BufferAttribute(floatNorms, 3));
+                if (floatUvs) {
+                  mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(floatUvs, 2));
+                }
               }
             } else if (canonical === 'conservatory_hearth' && matName === 'MasterPlayfieldPBR') {
               // Ensure smooth planar (0,1,0) up-normals on Conservatory mahogany top playfield (eliminates quantized triangle normal facets!)
@@ -4230,7 +4306,7 @@ export class WorldTableStageController {
     const right = this.tableModelRoot.getObjectByName('SeatBack_Right');
     const leaf6Max = this.tableModelRoot.getObjectByName('TableLeaf_6Max');
     const wings6Max = this.tableModelRoot.getObjectByName('SeatBack_6MaxWings');
-    const hideAllChairs = isLobby || this.overheadChairHide;
+    const hideAllChairs = isLobby || this.overheadChairHide || this.isolateChairCompass === 'none';
     const isLivingV3World =
       this.activeWorldId === 'park_bench' ||
       this.activeWorldId === 'kitchen_morning' ||
@@ -4242,11 +4318,14 @@ export class WorldTableStageController {
     if (hideAllChairs) {
       this.activeSeatCountOverride = null;
     }
-    // Only show extra 6-Max wing chairs (NW/NE/SW/SE) when >= 4 rivals occupy them (or no explicit <4 seat constraint is active)!
-    // Prevents giant empty colliding NW/NE chairs behind 2-3 seated rivals in live Poker mode.
+    const isoCompass = this.isolateChairCompass;
+    // Only show extra 6-Max wing chairs (NW/NE/SW/SE) when >= 4 rivals occupy them (or no explicit <4 seat constraint is active)
+    // AND NOT isolated to North-only Portrait Master / Split-Screen single-seat pass!
     const show6MaxWings =
       isLiving6Max &&
       !hideAllChairs &&
+      !this.portraitNorthChairOnly &&
+      isoCompass === null &&
       (this.occupiedSeats
         ? this.occupiedSeats.westNear ||
           this.occupiedSeats.westFar ||
@@ -4255,13 +4334,18 @@ export class WorldTableStageController {
         : this.activeSeatCountOverride === null || this.activeSeatCountOverride >= 4);
     const hasNorthOccupant =
       !hideAllChairs &&
+      (isoCompass === null || isoCompass === 'north') &&
       (this.occupiedSeats ? this.occupiedSeats.north : rivalCount === 1 || rivalCount >= 3);
     const hasWestOccupant =
       !hideAllChairs &&
+      !this.portraitNorthChairOnly &&
+      (isoCompass === null || isoCompass === 'west') &&
       !show6MaxWings &&
       (this.occupiedSeats ? this.occupiedSeats.west : rivalCount >= 2);
     const hasEastOccupant =
       !hideAllChairs &&
+      !this.portraitNorthChairOnly &&
+      (isoCompass === null || isoCompass === 'east') &&
       !show6MaxWings &&
       (this.occupiedSeats ? this.occupiedSeats.east : rivalCount >= 2);
     const hasSideOccupants = hasWestOccupant || hasEastOccupant;
@@ -4309,6 +4393,76 @@ export class WorldTableStageController {
     }
     if (wings6Max) {
       wings6Max.visible = show6MaxWings;
+      // r2_04 fix: Per-quadrant Voronoi triangle mask on merged SeatBack_6MaxWings (+0 draw calls) so unoccupied
+      // wing seats (e.g. empty east_far chair in 4P Blackjack!) vanish cleanly while 5-rival 6-Max stays untouched!
+      if (show6MaxWings) {
+        const occ = this.occupiedSeats;
+        const wingMask = occ
+          ? (occ.westNear ? 1 : 0) |
+            (occ.westFar ? 2 : 0) |
+            (occ.eastFar ? 4 : 0) |
+            (occ.eastNear ? 8 : 0)
+          : 15;
+        const wingAnchors: ReadonlyArray<readonly [number, number, number]> = [
+          [-0.82, 0.08, 1], // west_near
+          [-0.56, -0.59, 2], // west_far
+          [0.56, -0.59, 4], // east_far
+          [0.82, 0.08, 8], // east_near
+        ];
+        wings6Max.traverse((child) => {
+          const mesh = child as THREE.Mesh;
+          if (!mesh.isMesh || !mesh.geometry) return;
+          const geom = mesh.geometry as THREE.BufferGeometry;
+          const posAttr = geom.getAttribute('position') as THREE.BufferAttribute | undefined;
+          const idxAttr = geom.getIndex();
+          if (!posAttr || !idxAttr) return;
+          let cached = this.wings6MaxMaskIndexCache.get(geom);
+          if (!cached) {
+            cached = { original: idxAttr, byMask: new Map() };
+            this.wings6MaxMaskIndexCache.set(geom, cached);
+          }
+          if (wingMask === 15) {
+            if (geom.getIndex() !== cached.original) {
+              geom.setIndex(cached.original);
+            }
+            return;
+          }
+          let filtered = cached.byMask.get(wingMask);
+          if (!filtered) {
+            const src = cached.original;
+            const kept: number[] = [];
+            for (let i = 0; i + 2 < src.count; i += 3) {
+              const a = src.getX(i);
+              const b = src.getX(i + 1);
+              const c = src.getX(i + 2);
+              const cx = (posAttr.getX(a) + posAttr.getX(b) + posAttr.getX(c)) / 3;
+              const cz = (posAttr.getZ(a) + posAttr.getZ(b) + posAttr.getZ(c)) / 3;
+              let bestBit = 1;
+              let bestD2 = Infinity;
+              for (let k = 0; k < wingAnchors.length; k += 1) {
+                const dx = cx - wingAnchors[k][0];
+                const dz = cz - wingAnchors[k][1];
+                const d2 = dx * dx + dz * dz;
+                if (d2 < bestD2) {
+                  bestD2 = d2;
+                  bestBit = wingAnchors[k][2];
+                }
+              }
+              if ((wingMask & bestBit) !== 0) {
+                kept.push(a, b, c);
+              }
+            }
+            filtered = new THREE.BufferAttribute(
+              src.array instanceof Uint32Array ? new Uint32Array(kept) : new Uint16Array(kept),
+              1,
+            );
+            cached.byMask.set(wingMask, filtered);
+          }
+          if (geom.getIndex() !== filtered) {
+            geom.setIndex(filtered);
+          }
+        });
+      }
     }
     // Also support per-seat split 6-Max chair meshes if authored by GLB pipeline
     const wingVisibility: Record<string, boolean> = {

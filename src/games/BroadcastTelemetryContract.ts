@@ -1,4 +1,4 @@
-import type { Card, GameId, MascotId, Rank, Suit } from '../core/types';
+import type { Card, GameId, MascotId, Rank, SeatCompass6Max, Suit } from '../core/types';
 import type { DirectorGameplayBeat, SeatCompass } from './adapter';
 
 /**
@@ -49,7 +49,11 @@ export const TURNING_POINT_HEADLINE_MAX_CHARS = 36;
 /** Maximum characters for post-hand turning-point subline (zero ellipsis). */
 export const TURNING_POINT_SUBLINE_MAX_CHARS = 52;
 
-/** Hard ceiling (ms) for 5 consecutive routine AI actions in 6-Max under Broadcast pace. */
+/**
+ * Pre-action thinking (`thinkMs`) overlapped-wave ceiling (ms) for 5 consecutive routine AI
+ * decisions in 6-Max under Broadcast pace (Beat 1 anticipation only — post-action comprehension
+ * dwell Beat 3 is governed separately by `BROADCAST_TURN_COMPREHENSION_MIN_MS = 850..1200ms`).
+ */
 export const SIX_MAX_ROUTINE_WAVE_CEILING_MS = 3500;
 
 /** Canonical physical settle beat (ms) after Human lays a card before the next AI begins thinking (Normal ~620ms). */
@@ -67,6 +71,44 @@ export const BROADCAST_PACE_MULTIPLIERS = {
   broadcast: 1.00,
   cinema: 1.35,
 } as const;
+
+/** Human-readable Table Pace setting exposed in UI (defaults to `'broadcast'`). */
+export type TablePaceSetting = 'relaxed' | 'broadcast' | 'fast';
+
+export const DEFAULT_TABLE_PACE: TablePaceSetting = 'broadcast';
+
+/** Calm comprehension dwell floor (ms) after each rival action under default Broadcast pace (`850–1,200ms`). */
+export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 850;
+export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 1200;
+
+/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Broadcast pace. */
+export const BLACKJACK_DEALER_CARD_STEP_MS = 950;
+
+/** Minimum CPU-to-CPU Go Fish ask dwell (ms) under Broadcast pace so asks and handovers are effortlessly readable. */
+export const GO_FISH_CPU_ASK_DWELL_MS = 1000;
+
+/** Minimum per-rival step dwell (ms) while player is spectating (folded Hold'em or cleared Old Maid). */
+export const SPECTATOR_TURN_BEAT_MS = 950;
+
+export function normalizeTablePace(
+  pace: TablePaceSetting | BroadcastPacePreset | BroadcastPaceProfile | undefined | null,
+): TablePaceSetting {
+  if (pace === 'fast' || pace === 'snappy') return 'fast';
+  if (pace === 'relaxed' || pace === 'cinema') return 'relaxed';
+  return 'broadcast';
+}
+
+export function tablePaceToBroadcastPreset(pace: TablePaceSetting): BroadcastPacePreset {
+  if (pace === 'fast') return 'snappy';
+  if (pace === 'relaxed') return 'cinema';
+  return 'broadcast';
+}
+
+export function broadcastPresetToTablePace(preset: BroadcastPacePreset): TablePaceSetting {
+  if (preset === 'snappy') return 'fast';
+  if (preset === 'cinema') return 'relaxed';
+  return 'broadcast';
+}
 
 // ---------------------------------------------------------------------------
 // Core Broadcast Modes, Phases & Priorities
@@ -587,6 +629,8 @@ export interface PokerPotOddsAndOutsResult {
 
 export interface PokerAllInEquitySeatResult {
   seatId: string;
+  /** Optional mascot ID so Broadcast enforces hard zero-duplicate character split-screen guards deterministically. */
+  mascotId?: MascotId;
   holeCards: [Card, Card];
   currentCategory: PokerHandCategory;
   currentCategoryLabel: string;
@@ -596,6 +640,9 @@ export interface PokerAllInEquitySeatResult {
   isFavorite: boolean;
   isDrawingDead: boolean;
   outsCards: Card[];
+  /** Optional <= 56 char zero-ellipsis outs summary (e.g. 'CLEO NEEDS A OR K · 1 CARD TO COME'). */
+  neededOutsSummary?: string;
+  heartRateBpm?: number;
 }
 
 export interface PokerAllInEquityResult {
@@ -640,3 +687,246 @@ export interface IPresentationSequencer {
 
 // Helper type alias for convenience when referencing Suit in contracts
 export type PublicVoidSuitsMap = Record<string, Suit[]>;
+
+// ---------------------------------------------------------------------------
+// North Star Vertical Slice #1 — Universal Ceremony, Departures & TV Telemetry (05–09)
+// ---------------------------------------------------------------------------
+
+export type HeroHandOutcomeKind = 'win' | 'loss' | 'push' | 'spectator';
+
+export type HandOutcomeAudioCue =
+  | 'win_hand'
+  | 'loss_hand'
+  | 'push_hand'
+  | 'win_match'
+  | 'loss_match';
+
+/**
+ * Universal unmistakable Win / Loss / Push / Match-Winner ceremony contract across ALL 8 games.
+ * Holds visibly until the player explicitly taps Next Hand / Rebet / Continue.
+ */
+export interface HandOutcomeCeremonySpec {
+  gameId: GameId;
+  handNumber: number;
+  isMatchOver: boolean;
+  heroOutcome: HeroHandOutcomeKind;
+  winnerId: string | null;
+  /** Direct alias synced 1:1 with `winnerId` so Broadcast/UI seat lookups never mismatch. */
+  winnerSeatId?: string | null;
+  winnerName: string;
+  winnerMascotId?: MascotId;
+  /** Bold top banner headline, e.g. 'YOU WIN +$100', 'CLEO WINS $375', 'PUSH — BET RETURNED', 'YOU WIN THE MATCH!' */
+  headline: string;
+  /** Exact 1-line human explanation, e.g. 'Your 20 beats Dealer 18', 'Pair of Kings beats Pair of 9s'. */
+  reasonLine: string;
+  /** Signed numeric delta for Hero (chips, points, or cards). */
+  heroDeltaValue: number;
+  /** Crisp formatted delta badge, e.g. '+$100', '-$50', '+24 pts', 'PUSH', '+10 cards'. */
+  heroDeltaLabel: string;
+  /** Exact winning card IDs to spotlight / enlarge cleanly on felt and ceremony card tray. */
+  winningCardIds: string[];
+  /** Winning Card objects mirrored for UI/3D rendering without re-lookup. */
+  winningCards: Card[];
+  /** Distinct win-vs-loss-vs-push audio stinger cue for Audio Pod. */
+  audioCue: HandOutcomeAudioCue;
+  /** Always true on hand_over/match_over so ceremony never blinks straight into Deal Next Hand. */
+  holdUntilPlayerTap: boolean;
+}
+
+export type SeatDepartureReason = 'poker_bust_out' | 'old_maid_safe_out';
+
+/**
+ * Emitted the moment a rival busts out ($0 in Hold'em) or clears out safely (Old Maid)
+ * so Graphics physically vacates their chair and UI/Audio deliver a crisp exit quip.
+ */
+export interface SeatDepartureEvent {
+  seq: number;
+  seatId: string;
+  mascotId: MascotId;
+  name: string;
+  seatCompass: SeatCompass;
+  seatCompass6Max?: SeatCompass6Max;
+  reason: SeatDepartureReason;
+  /** Crisp <= 52-char species-voiced exit quip, zero ellipsis. */
+  quip: string;
+  /** Beat hold (ms) before the chair finishes vacating (~1100ms under Broadcast pace). */
+  dwellMs: number;
+}
+
+/**
+ * Readable post-fold (Hold'em) or early-safe (Old Maid) spectator flow metadata.
+ * Keeps rival actions readable at Broadcast pace while offering an opt-in Skip button.
+ */
+export interface SpectatorFlowState {
+  active: boolean;
+  reason: 'poker_folded' | 'old_maid_safe_out';
+  canSkipToHandEnd: boolean;
+  skipCtaLabel: string;
+  stepDwellMs: number;
+}
+
+export type HeartRatePulseTone = 'calm' | 'elevated' | 'spiking';
+
+/**
+ * Species-authentic dynamic Heart Rate BPM telemetry per rival across ALL 8 games.
+ * Driven strictly by real pot/match/board pressure + bluff-savvy reverse-tell masking
+ * so savvy bluffers never leak hidden cards 1:1.
+ */
+export interface RivalBiometricTelemetry {
+  seatId: string;
+  mascotId: MascotId;
+  heartRateBpm: number;
+  baselineBpm: number;
+  /** Normalized 0..1 tension level driving Audio heartbeat intensity and UI pulse ring. */
+  pressure01: number;
+  pulseTone: HeartRatePulseTone;
+}
+
+/** North Star Plate 05 — Symmetrical Art-Deco Poker All-In Head-to-Head Split-Screen Telemetry. */
+export interface PokerAllInSplitSeatTelemetry {
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  isHuman: boolean;
+  stackChips: number;
+  committedChips: number;
+  holeCards: [Card, Card];
+  handLabel: string;
+  winProbabilityPct: number;
+  tieProbabilityPct: number;
+  isFavorite: boolean;
+  isDrawingDead: boolean;
+  neededOutsSummary: string;
+  heartRateBpm: number;
+}
+
+export interface PokerAllInSplitTelemetry {
+  active: boolean;
+  potChips: number;
+  blindsLabel: string;
+  streetLabel: string;
+  cardsToCome: number;
+  chipLeader: {
+    seatId: string;
+    name: string;
+    stackChips: number;
+    label: string;
+  };
+  seats: PokerAllInSplitSeatTelemetry[];
+  headlineCallout: string;
+  sweatDwellMs: number;
+}
+
+/** North Star Plate 06 — Old Maid World Invitational Final-2 Split-Screen & Zero-Spoiler Spectator X-Ray. */
+export interface OldMaidFinalDrawTelemetry {
+  active: boolean;
+  isHeroDrawing: boolean;
+  /** Strictly true ONLY on CPU-vs-CPU turns or post-draw instant replay; ALWAYS false when Hero is drawing! */
+  isSpectatorXRayLegal: boolean;
+  donorId: string;
+  donorName: string;
+  donorMascot?: MascotId;
+  drawerId: string;
+  drawerName: string;
+  drawerMascot?: MascotId;
+  donorPairsCount: number;
+  drawerPairsCount: number;
+  oddsLabel: string;
+  bluffIndexPct: number;
+  bluffTier: 'LOW' | 'MEDIUM' | 'HIGH';
+  hoverTellCommentary: string;
+  /** STRICT ZERO-SPOILER INVARIANT: ALWAYS undefined when `isHeroDrawing === true`! */
+  spectatorXRayCards?: Card[];
+  donorBpm: number;
+  drawerBpm: number;
+  sweatDwellMs: number;
+}
+
+export type GoFishSuspicionMeter = 'CALM' | 'CURIOUS' | 'SUSPICIOUS' | 'NERVOUS';
+
+export interface GoFishActiveAskBeat {
+  seq: number;
+  askerId: string;
+  askerName: string;
+  targetId: string;
+  targetName: string;
+  rank: Rank;
+  outcome: 'pending' | 'go_fish' | 'gave_cards';
+  count: number;
+  /** Calm readability dwell (ms) — >= 950ms under Broadcast pace so CPU-to-CPU asks never flash past! */
+  dwellMs: number;
+}
+
+export interface GoFishRivalMonitorTelemetry {
+  seatId: string;
+  name: string;
+  mascotId: MascotId;
+  title: string;
+  handCount: number;
+  booksCompleted: number;
+  /** Strictly public ask history (most recent first, max 3 distinct ranks; zero hidden-card peeking). */
+  lastSoughtRanks: Rank[];
+  lastSoughtRank?: Rank;
+  /** Direct aliases for UI micro-tags (`Asked: 8`), synced 1:1 with `lastSoughtRank` / `lastSoughtRanks`. */
+  lastAskedRank?: Rank;
+  askedRanks: Rank[];
+  suspicionMeter: GoFishSuspicionMeter;
+  isWatchingPip: boolean;
+  heartRateBpm: number;
+}
+
+/** North Star Plates 07–09 — Go Fish Tight+PiP Ask & Dual Straight-On Rival TV Monitors. */
+export interface GoFishBroadcastMonitorTelemetry {
+  active: boolean;
+  mode: 'tight_pip_ask' | 'dual_target_select' | 'idle';
+  askerId?: string;
+  askerName?: string;
+  targetId?: string;
+  targetName?: string;
+  soughtRank?: Rank;
+  askBannerText?: string;
+  /** Concise public summary of the latest ask/reply beat (e.g. 'Cleo asked Gus for 8s — Go Fish!'). */
+  lastAskSummary?: string;
+  /** Active non-blocking ask ribbon beat (~1.0–1.2s) for rival-to-rival or rival-to-human asks. */
+  activeAskBeat?: GoFishActiveAskBeat | null;
+  /** True when Hero MUST legally hand over matching cards to a rival ask (`GIVE 8♣` active, `GO FISH!` disabled). */
+  mustGiveMatchingCards: boolean;
+  /** Exact Hero hand card IDs to rim-glow in gold during rival asks or Hero rank selection! */
+  highlightMatchingCardIds: string[];
+  oceanCount: number;
+  totalBooksCompleted: number;
+  cpuAskDwellMs: number;
+  rivals: GoFishRivalMonitorTelemetry[];
+  espnCommentaryTicker: string;
+}
+
+export interface BroadcastDwellCue {
+  beatKind: string;
+  dwellMs: number;
+  allowPreRevealSilenceDrop: boolean;
+}
+
+/** Unified North Star Vertical Slice #1 TV Broadcast Telemetry bundle streamed on `TableSceneVisualState`. */
+export interface NorthStarBroadcastTelemetry {
+  tablePace: TablePaceSetting;
+  /** Per-rival dynamic Heart Rate BPM list (ordered by seat for Audio/UI). */
+  rivalBiometrics: RivalBiometricTelemetry[];
+  /** Direct seatId -> BPM map for O(1) Broadcast / UI / Audio consumption. */
+  heartRateBpmBySeat: Record<string, number>;
+  /** Optional seatId -> Bluff Index map (Old Maid / Poker tell telemetry). */
+  bluffIndexBySeat?: Record<string, { pct: number; label: string }>;
+  /** Optional seatId -> pure public-memory last sought rank (Go Fish). */
+  lastSoughtRankBySeat?: Record<string, Rank>;
+  /** Optional seatId -> suspicion label map (Go Fish). */
+  suspicionLabelBySeat?: Record<string, GoFishSuspicionMeter>;
+  /** Strictly populated ONLY on rival-vs-rival turns or post-hand replays — NEVER when Hero is drawing! */
+  spectatorXRayCardsBySeat?: Record<string, Card[]>;
+  /** Highest current rival BPM on the table (drives Audio synced heartbeat tension bed). */
+  peakHeartRateBpm: number;
+  /** Concise single-line deadpan ESPN commentary ticker across ALL 8 games (<= 96 chars, zero ellipsis). */
+  espnTickerLine: string;
+  pokerAllInSplit?: PokerAllInSplitTelemetry | null;
+  oldMaidFinalDraw?: OldMaidFinalDrawTelemetry | null;
+  goFishMonitor?: GoFishBroadcastMonitorTelemetry | null;
+  activeDwellCue?: BroadcastDwellCue | null;
+}

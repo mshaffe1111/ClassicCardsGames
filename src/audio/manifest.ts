@@ -94,7 +94,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Acoustic Fingerstyle',
     url: './audio/music/track_01.mp3',
     bpm: 96,
-    durationHintSec: 40.3,
+    durationHintSec: 30.8,
     ensemble: 'acoustic_folk_guitar',
   },
   {
@@ -129,13 +129,13 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_05',
-    title: 'Pullman Midnight Lounge',
-    subtitle: 'Nocturnal Lounge • Velvet Rhodes electric piano, warm deep bass & silky midnight groove',
-    genre: 'Midnight Lounge',
+    title: 'Midnight Blue Note Shuffle',
+    subtitle: 'Jazz Quartet • Live walking bass, brushed ride cymbal, piano & warm saxophone',
+    genre: 'Acoustic Jazz',
     url: './audio/music/track_05.mp3',
-    bpm: 84,
-    durationHintSec: 62.5,
-    ensemble: 'velvet_jazz_hop',
+    bpm: 94,
+    durationHintSec: 63.0,
+    ensemble: 'jazz_piano_trio',
   },
   {
     id: 'track_06',
@@ -169,13 +169,13 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   },
   {
     id: 'track_09',
-    title: 'Sunlit Garden Waltz',
-    subtitle: 'Classical Guitar • Francisco Tárrega Gran Vals live warm nylon-string guitar',
-    genre: 'Classical Guitar',
+    title: 'Sunlit Parlor Mandolin',
+    subtitle: 'Chamber Strings • Live Vivaldi mandolin & plucked parlor strings in warm sunlight',
+    genre: 'Chamber Strings',
     url: './audio/music/track_09.mp3',
     bpm: 88,
     durationHintSec: 61.5,
-    ensemble: 'acoustic_folk_guitar',
+    ensemble: 'acoustic_folk_strings',
   },
   {
     id: 'track_10',
@@ -553,6 +553,16 @@ export const GRAND_SLAM_CASINO_SFX_URLS = {
   pokerRabbitHunt: './audio/sfx/poker_rabbit_hunt.mp3',
 } as const;
 
+export const NORTH_STAR_BROADCAST_SFX_URLS = {
+  splitScreenSlam: './audio/sfx/tv_splitscreen_slam.mp3',
+  matchPointCrest: './audio/sfx/tv_match_point_crest.mp3',
+  askSting: './audio/sfx/tv_ask_sting.mp3',
+  handPushCadence: './audio/sfx/hand_push_cadence.mp3',
+  crowdMurmur: './audio/sfx/crowd_studio_murmur.mp3',
+  crowdGasp: './audio/sfx/crowd_studio_gasp.mp3',
+  crowdApplause: './audio/sfx/crowd_studio_applause.mp3',
+} as const;
+
 export const VENUE_DEFAULT_TRACK_INDEX: Readonly<Record<WorldId, number>> = {
   park_bench: 8,
   kitchen_morning: 1,
@@ -584,6 +594,7 @@ export const AUDIO_MANIFEST = {
   showdownSfx: SHOWDOWN_SFX_URLS,
   casinoSuspenseSfx: CASINO_SUSPENSE_SFX_URLS,
   grandSlamCasinoSfx: GRAND_SLAM_CASINO_SFX_URLS,
+  northStarBroadcastSfx: NORTH_STAR_BROADCAST_SFX_URLS,
 } as const;
 
 /**
@@ -657,5 +668,8 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
   for (const u of GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks) urls.add(u);
   urls.add(GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent);
   urls.add(GRAND_SLAM_CASINO_SFX_URLS.pokerRabbitHunt);
+  for (const u of Object.values(NORTH_STAR_BROADCAST_SFX_URLS)) {
+    urls.add(u);
+  }
   return Array.from(urls);
 }

@@ -1,4 +1,4 @@
-import { getMascotDef, getRankShortLabel, getSuitSymbol } from '../../core/catalog';
+import { getMascotDef, getRankPluralLabel, getRankShortLabel, getSuitSymbol } from '../../core/catalog';
 import type { Card, DifficultyTier, MascotId, Rank, SeatCompass6Max, Suit } from '../../core/types';
 import type {
   BlackjackDealerBustResult,
@@ -2279,7 +2279,11 @@ export function applyBlackjackAction(
         }
       }
 
-      seat.setLastActionLabel(`Split ${getRankShortLabel(cardA.rank)}s`);
+      const splitPairLabel =
+        cardA.rank === cardB.rank
+          ? getRankPluralLabel(cardA.rank)
+          : `${getRankShortLabel(cardA.rank)} & ${getRankShortLabel(cardB.rank)}`;
+      seat.setLastActionLabel(`Split ${splitPairLabel}`);
 
       pushHistory(next, {
         actorId,

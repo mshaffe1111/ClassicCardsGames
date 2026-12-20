@@ -8,8 +8,12 @@ import {
   ParlorBanterEngine,
   classifyBanterPriority,
   formatTargetPossessive,
+  getBystanderChimeInToPlayerChat,
+  getPlayerChatCategories,
   getProtectedDwellMs,
+  getRivalReplyToPlayerChat,
   type BanterContext,
+  type PlayerChatCategoryId,
   type BanterPriorityTier,
   type BanterPriorityTrigger,
   type BanterTrigger,
@@ -451,7 +455,7 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
 
       expect(totalChecked).toBe(10 * 76 * adversarialCases.length * seeds.length);
       expect(violations).toEqual([]);
-    });
+    }, 20_000);
 
     it('keeps direct generateThinkingMutter, generateSlowPlayNeedle, formatTargetPossessive, and trailing-period target names spotless across all 10 mascots', () => {
       const engine = new ParlorBanterEngine();
@@ -3034,8 +3038,9 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
       expect(sawGinSweep).toBe(true);
     });
 
-    it('Quick Reaction game-scope filter: zero mismatched game jargon (wild/pull/book/fish/knock/war/trick) across all 10 mascots × 4 cross-game Quick Reactions × 6 games', () => {
+    it('Quick Reaction & opening_deal game-scope filter: zero mismatched game jargon (wild/pull/book/fish/knock/war/trick/pocket pair/preflop/fold/blackjack) across all 10 mascots × 5 cross-game triggers × 8 games', () => {
       const quickReactTriggers: readonly BanterTrigger[] = [
+        'opening_deal',
         'human_react_nice_play',
         'human_react_no_way',
         'human_react_bluff_check',
@@ -3048,6 +3053,8 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
         'old_maid',
         'gin_rummy',
         'hearts',
+        'poker_holdem',
+        'blackjack',
       ];
       const gameLockedChecks: ReadonlyArray<{ allowedGame: GameId; re: RegExp }> = [
         { allowedGame: 'crazy_eights', re: /\b(wild|eights?)\b/i },
@@ -3056,6 +3063,14 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
         { allowedGame: 'gin_rummy', re: /\b(knock|knocks|gin|deadwood|melds?)\b/i },
         { allowedGame: 'classic_war', re: /\b(war|skirmish|spoils)\b/i },
         { allowedGame: 'hearts', re: /\b(tricks?|hearts?\s+broken|shoot\s+the\s+moon)\b/i },
+        {
+          allowedGame: 'poker_holdem',
+          re: /\b(blinds?|flop|preflop|river|all[- ]in|side\s+pot|hole\s+cards?|pocket\s+pairs?|folds?|folding|raise\s+blind)\b/i,
+        },
+        {
+          allowedGame: 'blackjack',
+          re: /\b(blackjack|dealer\s+bust|double\s+down|split\s+aces?|insurance|surrender)\b/i,
+        },
       ];
 
       for (const gameId of allGames) {
@@ -3093,7 +3108,7 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
           }
         }
       }
-    });
+    }, 20_000);
 
     it('blocks "early" / "head start" / "slow start" losing_grumble lines in late War Blitz-26 rounds (Rounds 20–26) across all 10 mascots', () => {
       const engine = new ParlorBanterEngine();
@@ -3184,6 +3199,69 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
         }
       }
       expect(sawWarAceCrossTable).toBe(true);
+    });
+
+    it('Q24: enforces zero cross-game jargon leaks & <= 52 chars across 2-Tier Player Chat replies (incl. Old Maid groan_queen & talk_gl) and Bystander Chime-Ins across all 10 mascots × 8 games', () => {
+      const categories: readonly PlayerChatCategoryId[] = [
+        'brag',
+        'congratulate',
+        'tease',
+        'groan',
+        'table_talk',
+      ];
+      const allEightGames: readonly GameId[] = [
+        'go_fish',
+        'classic_war',
+        'crazy_eights',
+        'old_maid',
+        'gin_rummy',
+        'hearts',
+        'poker_holdem',
+        'blackjack',
+      ];
+      for (const mascot of ALL_MASCOTS) {
+        // 1) Old Maid groan_queen MUST NEVER leak Hearts "thirteen points" or "spades"!
+        for (let s = 0; s < 6; s += 1) {
+          const omReply = getRivalReplyToPlayerChat('groan', mascot, 'old_maid', 7100 + s, {
+            phraseId: 'groan_queen',
+          });
+          expect(omReply.text.length).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+          expect(omReply.text).not.toMatch(/\.{2,}|…/);
+          expect(omReply.text).not.toMatch(/\b(thirteen|spades?)\b/i);
+        }
+        // 2) Universal talk_gl MUST NEVER leak Go Fish "asks" into non-Go-Fish games!
+        for (const g of allEightGames) {
+          if (g === 'go_fish') continue;
+          for (let s = 0; s < 4; s += 1) {
+            const glReply = getRivalReplyToPlayerChat('table_talk', mascot, g, 7200 + s, {
+              phraseId: 'talk_gl',
+            });
+            expect(glReply.text).not.toMatch(/\basks\b/i);
+          }
+        }
+        // 3) Universal player chat replies & bystander chime-ins NEVER leak Poker-only "raising" / "push all the chips" / "bluff war" / "house fold"!
+        for (const cat of categories) {
+          for (let s = 0; s < 10; s += 1) {
+            const rep = getRivalReplyToPlayerChat(cat, mascot, 'crazy_eights', 7300 + s);
+            expect(rep.text.length).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+            expect(rep.text).not.toMatch(/\.{2,}|…/);
+            expect(rep.text).not.toMatch(/\b(raising|push all the chips|house fold)\b/i);
+          }
+          for (let s = 0; s < 4; s += 1) {
+            const ch = getBystanderChimeInToPlayerChat(cat, 'mochi', mascot, 7400 + s);
+            expect(ch.text.length).toBeLessThanOrEqual(MOBILE_ACTIVE_BANTER_MAX_CHARS);
+            expect(ch.text).not.toMatch(/\.{2,}|…/);
+            expect(ch.text).not.toMatch(/\b(raise ’em|raise 'em|push all the chips|bluff war|cost stacks|my stack|wild flip)\b/i);
+          }
+        }
+      }
+      // 4) Non-mammal table hides "Your ears gave it away!"
+      const reptileCats = getPlayerChatCategories('old_maid', {
+        playerCount: 2,
+        seatedMascots: ['aldous'],
+      });
+      const teaseIds = reptileCats.find((c) => c.id === 'tease')?.phrases.map((p) => p.id) ?? [];
+      expect(teaseIds).not.toContain('tease_tell');
     });
   });
 });

@@ -102,3 +102,20 @@ All files live permanently in `c:/Users/mshaf/Downloads/AntiGravity/ClassicCardG
 1. **Release #7b stays cleanly shipped first.**
 2. **Vertical Slice Before Horizontal Scale:** Prove the unified standard on **1 hero vertical slice** first (e.g., **Aquarium + Gus** + **Park 6-Max Symmetrical Horseshoe** + **1 full TV Broadcast beat**) and put live WebGL2 captures **side-by-side** against `01b`, `02b`, `04b`, and `05`–`09` for Producer sign-off before rolling across all 6 venues, 10 characters, and 8 games.
 3. **Budget Honesty:** Keep initial PWA boot tiny (`< 8 MB`) via lazy on-demand per-venue/per-character streaming while relaxing the on-disk total non-audio ceiling cleanly so 2K PBR wood/baize/stone + `768–1024px` character plates + Normal/Depth maps never get crushed back into WebP blur.
+
+---
+
+## 4. PHASE 2 MASTER DIRECTIVE — "MAKE OUR 2.5D FLAWS OUR BROADCAST STRENGTHS" (PRODUCER MANDATE)
+
+After Release A stabilizes plumbing (`$1.49` baseline), **Phase 2 bridges the craft gap to `$30` by working WITH our medium instead of fighting it**:
+
+1. **Wide All-Players-at-the-Table Shots Are RARE Establishing Shots Only:**
+   - Showing 4–6 animals shrunk onto oblique side benches is our single weakest look — it exposes every limitation of 2.5D character plates, side-chair angles, and uneven lighting.
+   - Reserve the wide establishing shot for **rare ~2s establishing beats** (hand open / new blind level / match intro) — NEVER as 90% of default Broadcast gameplay!
+2. **Default TV Broadcast = Locked Multi-Camera Control-Room Cuts That Keep Characters Straight-On (`0°`) + Crisp Overheads:**
+   - **Dedicated Straight-On `0°` Rival Iso Cams:** Pre-locked studio cameras aimed dead straight at each rival across the rail with unified key/rim lighting and shallow-DOF backdrop bokeh — zero oblique 2.5D skew, zero side benches, zero camera-on-a-stick flinging! When Cleo acts, cut cleanly to Cleo's `0°` Iso Cam; when Gus acts, cut cleanly to Gus's `0°` Iso Cam.
+   - **Crisp Overhead Felt / Action Cams (Workhorse for Card Play):** Whenever cards hit the table (Flop/Turn/River, trick play, Go Fish handoffs, Gin melds, War clashes, BJ Dealer hits), cut cleanly to full-detail Overhead Tabletop Cam showcasing high-res 3D cards, clay chips, rich textured felt, and sculpted walnut/leather rails — optionally paired with a `0°` PiP reaction box (`07`).
+   - **True `0°` Split-Screens & Multi-Monitor Views (`05`, `06`, `08`, `09`):** Side-by-side straight-on `0°` Iso Cams (or `0°` Rival Iso + crisp Overhead Felt) for every head-to-head moment, showdown, Old Maid Final-2, and Go Fish target choice.
+   - **Optional Seated Human POV:** Keep eyes anchored at the seated player and pivot gaze smoothly (never flying cranes).
+3. **True Visual Craft Upgrade Before Horizontal Scale:**
+   - Replace shiny plastic rings & clunky picnic benches with sculpted thick-rail walnut/stitched-leather tables (`2K` PBR), curved individual chairs, recessed bronze Aquarium window frames + warm twin bulkhead lanterns casting directional rim light, unified golden-hour sunlight + real cast shadows, `1024px+` sharp character plates driven by scene lights, and sculpted beveled antique-brass & jewel-enamel HUD chrome (killing generic `1px`-outline black web-CSS pills).

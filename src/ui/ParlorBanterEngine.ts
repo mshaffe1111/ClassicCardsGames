@@ -713,7 +713,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'You gonna play a card, or are we waiting for hay season?',
       'Staring at ’em won’t make those cards any prettier.',
       'Any day now—my hooves are starting to take root under this table.',
-      'Pick one and drop it. Even a mule moves quicker than that.',
+      'Make a move already. Even a mule moves quicker than that.',
       'Long pause like that usually means you’re stuck with junk.',
     ],
     swaggerOpeners: [
@@ -1036,12 +1036,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
   // 2. Gus — Berkshire Pig (The Sloppy Gambler, he/him)
   barnaby: {
     thinkingHeavy: [
-      'Ooh, hang on—don’t bump my elbow, I got donut glaze on this Seven!',
+      'Hang on—don’t bump my elbow, I got donut glaze on this Seven!',
       'Wait, wait—did you just play that, or was that last hand?',
       'Hmm—play it smart, or go full gut-instinct? Definitely gut!',
       'Hold everything! My snout is tingling on this play!',
       'One sec—let me unstick these two cards real quick.',
-      'Ooh, big choice! Let me listen to my belly on this one.',
+      'Big choice right here! Let me listen to my belly on this one.',
     ],
     selfInsights: {
       go_fish: [
@@ -1055,7 +1055,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Wait, was I supposed to keep that card safe from you? Oops!',
       ],
       hearts: [
-        'Ooh, if I’ve got big Hearts, why duck when you can try shooting the whole Moon?!',
+        'If I’ve got big Hearts, why duck when you can try shooting the whole Moon?!',
         'Sure, I eat twenty points sometimes—but when the big splash hits, everybody screams!',
         'Safe play is boring! Pass the snacks and let’s make this trick spicy!',
       ],
@@ -1089,7 +1089,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Come on, come on! My coffee’s getting cold and my donut’s already gone!',
       'You’re thinking so hard I can smell smoke from over here!',
       'Just go with your gut! Look how great it works for me—mostly!',
-      'Pick one already! Toss it blind, live a little!',
+      'Your turn already! Toss it out, live a little!',
       'Hey, you’re staring at that card like it owes you rent!',
       'Any second now, pal—I’m gonna forget whose turn it is!',
     ],
@@ -1151,7 +1151,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       opening_deal: [
         'Donut crumbs brushed off—mostly! Deal ’em fast, I’m feeling lucky!',
         'Fresh cards, zero plan, 100% gut instinct. Let’s go!',
-        'Ooh, I already like this hand—wait, I haven’t even looked yet!',
+        'I already like this hand—wait, I haven’t even looked yet!',
       ],
       gofish_ask_hit_human: [
         'BOOM! Hand over those {rankPlural}—my gut nailed it!',
@@ -1175,7 +1175,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_cap_fourth: [
         'CHERRY ON TOP!! Slapped the fourth {rank} right onto that Trio—bonus feast!',
-        'Ooh-la-la! Capped that Trio with the last {rank}—extra frosting on the score!',
+        'Boom! Capped that Trio with the last {rank}—extra frosting on the score!',
         'BAM! Fourth {rank} landed straight on the stack—save me a victory donut!',
       ],
       gofish_human_miss_go_fish: [
@@ -1239,7 +1239,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Dropping {card}! Eh, looked cold to me—don’t grab it!',
       ],
       gin_snatch_upcard: [
-        'Ooh, {card} sitting right on top? Yoink! Don’t mind if I snack on that!',
+        '{card} sitting right on top? Yoink! Don’t mind if I snack on that!',
         'Handing me {card}?! You’re spoiling me over here!',
       ],
       gin_knock_or_gin: [
@@ -1348,7 +1348,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'What a blast! You play sharp, friend!',
       ],
       war_stolen_royal: [
-        'WHOA!! {StolenRoyals} buried right in the War spoils?! My donut just hit the floor!',
+        'NO WAY!! {StolenRoyals} buried right in the War spoils?! My donut just hit the floor!',
         'Buried {stolenRoyals} swept clean in one clash?! What a monster heist!!',
       ],
       war_stolen_royal_won: [
@@ -1471,7 +1471,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Whenever you’re ready, darling. My claws aren’t going anywhere.',
     ],
     swaggerOpeners: [
-      'Purrfect—',
+      'Spotless—',
       'Right into the trap:',
       'Caught you sleeping, mouse—',
       'Neat, quiet, lethal:',
@@ -1506,7 +1506,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'try looking a little less surprised.',
       'that’s alley-queen timing.',
       'never leave a loose thread near a cat.',
-      'smooth as velvet, twice as sharp.',
+      'silk on the outside, razor underneath.',
     ],
     saltyClosers: [
       'you’ve got my full attention now.',
@@ -1551,7 +1551,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Book of {rankPlural} down. Clean as a midnight heist.',
       ],
       gofish_cap_fourth: [
-        'One velvet tap—the fourth {rank} just crowned that Trio for my tally.',
+        'One crisp tap—the fourth {rank} just crowned that Trio for my tally.',
         'Been sitting on that fourth {rank} waiting for the sweetest moment to cap.',
         'Snapped the last {rank} straight onto the Trio—silent heist, bonus points.',
       ],
@@ -1596,8 +1596,8 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Take {delta} extra cards, darling. Your hand looked far too comfy.',
       ],
       c8_one_card_warning: [
-        'One card left. Purr—do you hear the curtain dropping?',
-        'Final card in my claws. Better pray you’re holding a Two.',
+        'One card left. Hear that curtain dropping?',
+        'Final card in my hand. Better pray you’re holding a Two.',
       ],
       crazy_human_wild_eight: [
         'Clever Eight. Let’s see if you can hold that suit for two turns.',
@@ -1728,19 +1728,19 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Buried {stolenRoyals} ripped out of the spoils? Now THAT leaves a real scratch.',
       ],
       war_stolen_royal_won: [
-        'Delicious—{stolenRoyals} hidden right beneath the burn pile. Straight into my claws.',
-        'Purr-fect spoils—swept {stolenRoyals} cleanly off the War felt into my stack.',
+        'Delicious—{stolenRoyals} hidden right beneath the burn pile. Straight into my stack.',
+        'Clean spoils—swept {stolenRoyals} right off the War felt without blinking.',
       ],
       hearts_moon_watch: [
         'Eyes wide, everyone—someone’s cruising clean through every point card toward a Moon.',
         'Tick-tock. Let one more Heart slip to that stack and we all pay twenty-six.',
       ],
       hearts_moon_shot: [
-        'A full Moon sweep right across our table? Tch—velvet claws off to that heist.',
+        'A full Moon sweep right across our table? Tch—hat off to that heist.',
         'Twenty-six points dropped on the whole room. Brutal, clean, and utterly theatrical.',
       ],
       gofish_caught_on_line: [
-        'Pulled {aRank} straight off the pond on the exact ask. Even the deck purrs for me.',
+        'Pulled {aRank} straight off the pond on the exact ask. Even the deck knows better.',
         'Fished {rankPlural} right off the top—call it nine lives and razor timing.',
       ],
       go_fish_hook_hit: [
@@ -1753,7 +1753,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       old_maid_caught: [
         'Stuck with the Queen of Spades?! Tch—someone actually out-bluffed an alley cat.',
-        'Caught holding the Old Maid. Fine—black velvet was always my color anyway.',
+        'Caught holding the Old Maid. Fine—black was always my color anyway.',
       ],
       match_win: [
         'Match closed. Quiet, lethal, and completely inevitable from Turn One.',
@@ -1768,7 +1768,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Peeling the winner one millimeter at a time? Deliciously wicked, darling.',
       ],
       poker_bluff_reveal: [
-        'Nothing but velvet air—and you still laid down the best hand. Purrfect.',
+        'Nothing but cold air—and you still laid down the best hand. Delicious.',
         'Showing the stone-cold bluff just so it echoes in your head next orbit.',
       ],
       poker_all_in_sweat: [
@@ -1789,28 +1789,28 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
   // 4. Glimmer — Eurasian Magpie (Royal-Card Hoarder, she/her)
   pip: {
     thinkingHeavy: [
-      'Ooh, wait—don’t make me throw away a shiny King!',
-      'Hold on, hold on—something glitters right in this hand!',
-      'Hmm—dull little Four, or keep polishing my Queens?',
-      'Wait a flutter! Let me check which high cards are still out there!',
-      'Ooh, tricky—two sparkly choices and only one turn!',
-      'Just a second—counting crowns before I drop a feather!',
+      'Wait—don’t make me throw away a perfectly good King!',
+      'Hold on, hold on—something priceless is sitting right in this hand!',
+      'Hmm—dump a boring Four, or keep hoarding my Queens?',
+      'Give me a second! Checking which court cards are still out there!',
+      'Tricky spot—two tempting court cards and only one turn!',
+      'Just a second—counting crowns before I part with anything!',
     ],
     selfInsights: {
       go_fish: [
-        'Kings, Queens, Jacks, Aces—if it’s gilded, I want it in my nest right now!',
+        'Kings, Queens, Jacks, Aces—if it wears a crown, I want it in my vault right now!',
         'Why waste a turn fishing for boring Threes when royalty is still floating around?',
-        'Keep your dull low cards; the second a Face Card flashes, my wings ruffle!',
+        'Keep your dull low cards; the second a Face Card flashes, I’m locked in!',
       ],
       gin_rummy: [
-        'I know, I know—holding unmelded Kings costs ten points! They’re just SO shiny!',
+        'I know, I know—holding unmelded Kings costs ten points! I just hate letting ’em go!',
         'Can’t bring myself to toss an Ace or Queen early. What if the match shows up next turn?!',
         'Seven points or under and I’ll knock—unless I’m one card away from a royal set!',
       ],
       hearts: [
-        'Pass away my gleaming King of Diamonds? Ugh, fine—only if I absolutely have to!',
-        'I hang onto high Diamonds and Clubs a bit too long because they sparkle so nicely.',
-        'The Queen of Spades is shiny, sure—just the cursed kind of shiny! Keep her away!',
+        'Pass away my prized King of Diamonds? Ugh, fine—only if I absolutely have to!',
+        'I hang onto high Diamonds and Clubs a bit too long because court cards feel lucky.',
+        'The Queen of Spades is royal, sure—just the cursed kind of royal! Keep her away!',
       ],
       poker_holdem: [
         'Pocket Queens, Ace-King, King-Queen—if it wears a crown, I’m raising preflop!',
@@ -1828,9 +1828,9 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Save one sparkly Eight for the finale, then swoop out gleaming!',
       ],
       old_maid: [
-        'Outer edges! The corner cards always catch the light brightest!',
+        'Outer edges! The corner cards always stand out first!',
         'I dart straight for the outside slots—never liked poking into the dark middle!',
-        'Ooh, hold that fan steady so I can see the gold trim!',
+        'Hold that fan steady—I’m eyeing the outer corners!',
       ],
       classic_war: [
         'Throw my prettiest Aces and Kings right out front so everyone can admire ’em!',
@@ -1839,19 +1839,19 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
     },
     slowPlayNeedles: [
-      'Ooh, you’re hovering! Definitely hiding something pricey over there!',
-      'Come on, drop a card! My feathers are itching to swipe next!',
+      'You’re hovering! Definitely hiding something pricey over there!',
+      'Come on, drop a card! I’m itching to swipe next!',
       'Taking forever—are you guarding the crown jewels under the table?',
-      'Pick one, pick one! Even dull cards deserve to see daylight!',
+      'Your play, your play! Those cards deserve to see daylight!',
       'Tick-tock! Stall any longer and I’m peeking over your shoulder!',
-      'Ooh, big frown! Stuck choosing which treasure to part with?',
+      'Big frown! Stuck choosing which royal to part with?',
     ],
     swaggerOpeners: [
-      'Ooh, shiny—',
-      'Mine, mine, all gleaming mine:',
-      'Straight to the nest—',
-      'Look at that sparkle:',
-      'Gilded perfection—',
+      'Jackpot—',
+      'Mine, mine, all vaulted mine:',
+      'Straight to the vault—',
+      'Clean heist:',
+      'Top-shelf pull—',
       'Swooped clean—',
       'A jewel of a play:',
       'Bright as brass—',
@@ -1859,12 +1859,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     saltyOpeners: [
       'Hey! Hands off my treasure—',
       'Hey! That was my favorite card in the whole hand!',
-      'Thief! Nest-raider—',
-      'Ooh, my feathers are ruffled:',
+      'Thief! Vault-raider—',
+      'Alright, now you’ve got my attention:',
       'Not the pretty one—',
       'Clung to royalty one turn too long:',
       'Dull luck, terribly dull:',
-      'Give that glint back right now—',
+      'Give that card back right now—',
     ],
     tacticalOpeners: [
       'Eyeing the bright spots:',
@@ -1877,12 +1877,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Sharp beak, sharp read—',
     ],
     swaggerClosers: [
-      'straight into my shiny hoard!',
-      'nothing dull leaves this nest!',
-      'oh, doesn’t that just gleam?!',
+      'straight into my private vault!',
+      'nothing cheap leaves this vault!',
+      'doesn’t that just hit different?!',
       'royalty always flies home to me!',
       'clink goes another brass token!',
-      'sparkliest move at the whole table!',
+      'cleanest heist at the whole table!',
     ],
     saltyClosers: [
       'I’m swooping right back for my sparkle!',
@@ -1898,16 +1898,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'let’s see what’s hiding in your fan!',
       'don’t bury the good ones!',
       'hop to it, friend!',
-      'keep the shiny ones coming!',
+      'keep the court cards coming!',
     ],
     situations: {
       opening_deal: [
-        'Ooh, fresh gold edges! Deal ’em out—let’s see who gets the crowns!',
-        'Shiny new shuffle! Dibs on every King, Queen, and Ace in the deck!',
-        'Eyes bright, tokens stacked—time to raid some treasure!',
+        'Fresh deck! Deal ’em out—let’s see who gets the crowns!',
+        'Brand-new shuffle! Dibs on every King, Queen, and Ace in the deck!',
+        'Eyes sharp, tokens stacked—time to raid some treasure!',
       ],
       gofish_ask_hit_human: [
-        'Ooh, shiny! Hand over those {rankPlural}—straight into my nest!',
+        'Jackpot! Hand over those {rankPlural}—straight into my vault!',
         'Knew you were hiding {rankPlural}! Gimme, gimme!',
       ],
       gofish_robbed_by_human: [
@@ -1927,41 +1927,41 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Look at that stack of {rankPlural}! Pure treasure!',
       ],
       gofish_cap_fourth: [
-        'OOH—THE FINAL SHINY {rank}!! Capped that Trio with pure gilded sparkle!',
+        'THE FINAL {rank}!! Capped that Trio for pure heist profit!',
         'Swooped straight onto that Trio with the fourth {rank}—clean heist!',
-        'Four gleaming {rankPlural} complete—my nest shines twice as bright now!',
+        'Four prized {rankPlural} complete—my vault looks twice as rich now!',
       ],
       gofish_human_miss_go_fish: [
-        'Nope—none here! Go Fish, maybe you’ll dredge up something shiny!',
-        'Go Fish! My treasure stays tucked under my wing!',
+        'Nope—none here! Go Fish, maybe you’ll dredge up a King!',
+        'Go Fish! My stash stays locked up tight!',
       ],
       gofish_human_wish: [
-        'Ooh! You fished your exact wish?! What a lucky sparkle!',
-        'No fair—you pulled the exact shiny one right off the pond!',
+        'You fished your exact wish?! Unbelievable pull!',
+        'No fair—you pulled the exact card you needed right off the pond!',
       ],
       gofish_refill_announce: [
-        'Empty wings! Back to the pond for fresh trinkets!',
-        'Refilling the nest—ooh, let’s see what’s shiny in here!',
+        'Empty hand! Back to the pond for fresh loot!',
+        'Restocking from the pond—let’s see what royals are hiding in here!',
       ],
       gofish_human_meld: [
-        'Ooh, pretty set! Shame it’s on YOUR side of the felt!',
+        'Pretty set! Shame it’s on YOUR side of the felt!',
         'Look at you stacking treasure—save some crowns for me!',
       ],
       oldmaid_pluck_suspense: [
         'Right off the outside edge of {targetPoss} fan—that corner caught the light!',
-        'Swooping for {targetPoss} outer card! Fingers crossed it sparkles!',
+        'Swooping for {targetPoss} outer card! Bet it’s a match!',
       ],
       oldmaid_pair_relief: [
-        'Matched {rankPlural}! Clink, clink—out of my feathers!',
-        'Pair of {rankPlural} tucked away! Oh, how neat and bright!',
+        'Matched {rankPlural}! Clink, clink—cleared right out!',
+        'Pair of {rankPlural} tucked away! Nice and tidy!',
       ],
       oldmaid_safe_escape: [
-        'Dodged the gloomy old Queen! Nothing dull sticks to me!',
-        'Clean swoop! All sparkle, zero curse!',
+        'Dodged the gloomy old Queen! Zero curse on my tab!',
+        'Clean getaway! All profit, zero curse!',
       ],
       oldmaid_human_paired: [
         'Another pair off your fan? Stop leaving me with the scary ones!',
-        'Quick match! Ooh, that fan’s getting awfully tiny!',
+        'Quick match! That fan’s getting awfully tiny!',
       ],
       c8_wild_suit_shift: [
         'Wild Eight! Changing it to {suit}—much more glamorous!',
@@ -1972,11 +1972,11 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Extra {delta} cards for you—try carrying that weight!',
       ],
       c8_one_card_warning: [
-        'One shiny card left! Ready to fly right off this table!',
+        'One last card left! Ready to bolt right off this table!',
         'Down to my final jewel—try catching a magpie now!',
       ],
       crazy_human_wild_eight: [
-        'Ooh, flashy Eight! Okay, I respect a dramatic suit flip!',
+        'Flashy Eight! Okay, I respect a dramatic suit flip!',
         'Hey! You stole my spotlight with that Eight!',
       ],
       crazy_human_draw_two: [
@@ -1988,59 +1988,59 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Caw—one card left! Don’t let ’em fly out the window!',
       ],
       gin_discard_taunt: [
-        'Tossing dull little {card}—not nearly shiny enough for my nest.',
-        'Dropping {card} onto the tray. Keeping all the real glitter!',
+        'Tossing boring little {card}—not worth vault space.',
+        'Dropping {card} onto the tray. Keeping all the real crowns!',
       ],
       gin_snatch_upcard: [
-        'You threw away {card}?! Ooh, swooping straight in for THAT gem!',
-        'Giving away {card}?! Don’t mind if I tuck it right into my nest!',
+        'You threw away {card}?! Swooping straight in for THAT gem!',
+        'Giving away {card}?! Don’t mind if I tuck it right into my vault!',
       ],
       gin_knock_or_gin: [
-        'Tap-tap! Gleaming melds all laid out—count ’em and envy!',
+        'Tap-tap! Royal melds all laid out—count ’em and envy!',
         'Knocking clean! Every crown right where it belongs!',
       ],
       gin_undercut_shock: [
-        'Undercut?! Ugh, I held onto a shiny stray King too long, didn’t I?!',
+        'Undercut?! Ugh, I held onto a stray King one turn too long, didn’t I?!',
         'Ugh—caught greedy on my own knock!',
       ],
       gin_human_pickup: [
-        'Ooh, you grabbed my discard! Was it shiny? Wait—should I have kept it?!',
-        'Snatched right out from under my beak! Clever!',
+        'Wait—you grabbed my discard?! Should I have kept that?!',
+        'Snatched right out from under my nose! Clever!',
       ],
       gin_human_knock_or_gin: [
         'Knocking already?! Hold on, my royalty wasn’t finished pairing up!',
         'Uh-oh—caught holding too many pretty face cards!',
       ],
       gin_undercut: [
-        'UNDERCUT!! Thought my shiny cards were deadwood, yes?!',
+        'UNDERCUT!! Thought my court cards were deadwood, huh?!',
         'Swooped right underneath your knock! Mine, mine, all mine!',
       ],
       hearts_pass_exchange: [
-        'Passing three drab cards across—sorry, keeping the shiny ones!',
-        'Three cards swooping over to you! Watch out for sharp edges!',
+        'Passing three junk cards across—sorry, keeping the good ones!',
+        'Three cards sliding over to you! Watch out for sharp edges!',
       ],
       hearts_queen_dumped_on_human: [
-        'The cursed Queen goes straight to {targetPoss} nest—too gloomy for me!',
-        'Keep that dark sparkle on {targetPoss} side—thirteen points!',
+        'The cursed Queen goes straight to {targetPoss} pile—too gloomy for me!',
+        'Keep that dark omen on {targetPoss} side—thirteen points!',
       ],
       hearts_ate_queen: [
         'Wrong kind of Queen!! Thirteen dreadful points straight to me!',
-        'Ugh, stuck with the Queen of Spades—she’s not even the fun shiny kind!',
+        'Ugh, stuck with the Queen of Spades—the one royal nobody wants!',
       ],
       hearts_moon_threat: [
-        'Glint alert—someone’s collecting ALL the shiny red cards! Break it up!',
+        'Red alert—someone’s collecting ALL the Hearts! Break it up!',
         'Hey! Are they hoarding the whole Moon over there?!',
       ],
       hearts_broken: [
-        'Ruby Hearts hit the felt! Ooh, now it’s getting bright!',
-        'Hearts are cracked—watch your pretty feathers!',
+        'Hearts hit the felt! Stakes just jumped!',
+        'Hearts are cracked—guard your high cards!',
       ],
       hearts_jack_diamonds: [
         'THE JACK OF DIAMONDS!! Minus-ten swiped straight into my vault!',
-        'Ooh, my favorite jewel—ten bonus points off the Jack!',
+        'My favorite royal—ten bonus points off the Jack!',
       ],
       hearts_human_dumped_queen: [
-        'Hey! Keep that gloomy Queen out of my shiny pile!',
+        'Hey! Keep that gloomy Queen out of my vault!',
         'Thirteen points dropped straight onto my tab—pure robbery!',
       ],
       war_tie_clash: [
@@ -2056,20 +2056,20 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Crown against crown—flip it!',
       ],
       war_upset: [
-        'My shiny card lost?! Unbelievable—rigged lighting!',
+        'My best royal lost?! Unbelievable—rigged shuffle!',
         'Hey! You swiped a gorgeous pile right out from under me!',
       ],
       grudge_payback: [
-        'Nobody raids my nest and flies away free—payback!',
+        'Nobody raids my vault and walks away free—payback!',
         'Steal my jewels, lose yours right back!',
       ],
       winning_gloating: [
-        'Sitting on a mountain of shiny points—life is grand!',
-        'Look at that glittering lead! Best nest at the table!',
+        'Sitting on a mountain of points—life is grand!',
+        'Look at that towering lead! Best vault at the table!',
       ],
       losing_grumble: [
         'Ugh, dull cards all round—bring me some Kings and Aces!',
-        'Slightly behind, feathers still glossy. Watch my comeback!',
+        'Slightly behind, still plotting a heist. Watch my comeback!',
       ],
       hand_win_celebration: [
         'Hand’s mine! Clink the brass and admire the sparkle!',
@@ -2080,24 +2080,24 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'You outshone me that round! Barely!',
       ],
       human_react_nice_play: [
-        'Ooh, thank you! I do have an eye for the gleaming play!',
+        'Thank you! I do have an eye for a clean heist!',
         'Flattery! Keep talking like that and I might almost share a King—almost!',
       ],
       human_react_no_way: [
-        'Yes way! Watch the feathers, blink and miss the glint!',
-        'Believe it—fastest beak at this table!',
+        'Yes way! Blink once and your crowns are already gone!',
+        'Believe it—fastest eyes at this table!',
       ],
       human_react_go_fish: [
         'Fine, fine—maybe the pond’s hiding an Ace anyway!',
-        'Go Fish? Ooh, I love a good treasure hunt!',
+        'Go Fish? Fine, I love a good treasure hunt!',
       ],
       human_react_bluff_check: [
-        'Me, bluffing? My feathers would ruffle too fast to hide it!',
-        'Check all you want—everything shining over here is real gold!',
+        'Me, bluffing? You’ll have to pay to find out!',
+        'Check all you want—everything stacked over here is real gold!',
       ],
       human_react_good_game: [
         'What a riot of a game! Same table soon, yes?',
-        'Good game! You kept my feathers on edge the whole time!',
+        'Good game! You kept me sweating the whole time!',
       ],
       war_stolen_royal: [
         'WAIT A SECOND!! {StolenRoyals} buried right inside the War spoils?! MY CROWNS!!',
@@ -2108,7 +2108,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Glittering jackpot!! Buried {stolenRoyals} swept straight off the burn into my talons!!',
       ],
       hearts_moon_watch: [
-        'Ooh—someone’s hoarding EVERY ruby Heart mid-hand! Clip their wings quick!',
+        'Alert—someone’s hoarding EVERY ruby Heart mid-hand! Stop ’em quick!',
         'Moon watch!! Stop them before they swoop away with all twenty-six points!',
       ],
       hearts_moon_shot: [
@@ -2116,39 +2116,39 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'All twenty-six points landed?! Total disaster for the rest of us!',
       ],
       gofish_caught_on_line: [
-        'Ooh, gleaming luck! Pulled {aRank} right off the pond on my exact wish!',
+        'Pure heist luck! Pulled {aRank} right off the pond on my exact wish!',
         'Fished {rankPlural} straight off the top—like finding a gold coin in the grass!',
       ],
       go_fish_hook_hit: [
         'HOOK HIT!! Double brass tokens on {rankPlural}—oh, how they clink!',
-        'Nailed the Hook clean! Straight into my shiny hoard!',
+        'Nailed the Hook clean! Straight into my private hoard!',
       ],
       go_fish_hook_miss: [
         'Whiffed my Hook on {rankPlural}! Terrible luck, truly terrible!',
-        'Empty Hook! My feathers are ruffled—swooping right back next turn!',
+        'Empty Hook! Painful miss—coming right back next turn!',
       ],
       old_maid_caught: [
         'NO WAY!! Stuck with the gloomy Old Maid!! Definitely NOT the Queen I wanted!',
-        'Caught with the cursed Queen! Ugh—ruins the whole sparkle of my nest!',
+        'Caught with the cursed Queen! Ugh—ruins my whole run!',
       ],
       match_win: [
-        'Match victory!! Every brass token, every gleaming crown—all mine, mine, MINE!',
+        'Match victory!! Every brass token, every court card—all mine, mine, MINE!',
         'Won the whole match!! Best treasure haul in the entire club!',
       ],
       match_bust: [
-        'Busted out on the final tally?! Aw, my shiny hoard—rematch right now!',
-        'Lost the match by a feather! Shuffle fast so I can reclaim my crowns!',
+        'Busted out on the final tally?! Aw, my hoard—rematch right now!',
+        'Lost the match by a hair! Shuffle fast so I can reclaim my crowns!',
       ],
       poker_slow_roll: [
         'You made me sweat over a slow roll?! Oh, that is top-shelf mischief!',
-        'Dragging out the winning flip?! My feathers nearly popped right off!',
+        'Dragging out the winning flip?! Cold-blooded table drama!',
       ],
       poker_bluff_reveal: [
-        'Fool’s gold!! Flashed pure glittering air and still stole the whole pot!',
-        'Caught the bluff gleaming from a mile away—nothing shiny escapes magpie eyes!',
+        'Fool’s gold!! Flashed pure air and still stole the whole pot!',
+        'Caught the bluff from a mile away—nothing sneaks past my eyes!',
       ],
       poker_all_in_sweat: [
-        'Every last brass chip pushed to the center!! Ooh, my wings are shaking!!',
+        'Every last brass chip pushed to the center!! My heart is hammering!!',
         'All-in!! The whole glittering mountain rides on one single flip!',
       ],
       blackjack_dealer_bust: [
@@ -2181,10 +2181,10 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       gin_rummy: [
         'I’ll admit my habit: I hate knocking above four points early. One undercut ruins a calm evening.',
         'I’d rather hold an extra turn than hand you a free pickup off the discard tray.',
-        'Slow shell, airtight melds—wait till four or under, then tap the wood gently.',
+        'Steady pace, airtight melds—wait till four or under, then tap the wood gently.',
       ],
       hearts: [
-        'Duck under the big tricks, tuck into your shell when Spades fly, and stay at zero.',
+        'Duck under the big tricks, stay low when Spades fly, and keep your score at zero.',
         'Let everybody else chase glory while your score stays quiet as still water.',
         'One careful pass at the start saves twenty points of trouble later.',
       ],
@@ -2199,18 +2199,18 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Half a bet back on late surrender beats donating the whole stack to an Ace.',
       ],
       crazy_eights: [
-        'My Wild Eights stay tucked inside the shell till there’s genuinely nothing else left.',
+        'My Wild Eights stay tucked away cleanly till there’s genuinely nothing else left.',
         'Sure, sprinters can catch me holding an Eight if they’re fast—that’s the price of calm.',
         'Spades and steady ground beat wild fireworks nine hands out of ten.',
       ],
       old_maid: [
         'Watch the tells, skip the twitchy cards, breathe slow—panic grabs the Queen.',
         'No need to get cute in Old Maid. Calm eyes spot trouble a mile off.',
-        'Slow hand, quiet pulse—that’s how you keep the Queen out of your shell.',
+        'Slow hand, quiet pulse—that’s how you keep the Queen out of your lap.',
       ],
       classic_war: [
         'Keep your Aces tucked safely in the back while mid-ranks test the water.',
-        'Save the heavy shell for a ten-card War pot, not a two-card nibble.',
+        'Save your heavy steel for a ten-card War pot, not a two-card nibble.',
         'Endurance wins long War matches—don’t burn out on Turn Three.',
       ],
     },
@@ -2224,7 +2224,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     ],
     swaggerOpeners: [
       'Slow and steady—',
-      'Safe inside the shell:',
+      'Safe and airtight:',
       'Patience pays clean—',
       'Unhurried and airtight:',
       'Not a scratch on me—',
@@ -2234,16 +2234,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     ],
     saltyOpeners: [
       'My word—brisk move there:',
-      'Well, even a thick shell gets tapped—',
+      'Well, even an old rock gets tapped—',
       'Caught me waiting one turn too long:',
-      'Ooh, ducking inside for a moment—',
+      'Steady on for a moment—',
       'My word, you moved quick on that:',
       'Paid the caution tax right there—',
       'Fair pinch, sharp tempo:',
-      'No rattle in the shell, though—',
+      'Still calm over here, though—',
     ],
     tacticalOpeners: [
-      'Keeping the shell closed:',
+      'Keeping the door bolted:',
       'Nothing loose from this side—',
       'One calm step forward:',
       'Starving the discard pile gently—',
@@ -2272,7 +2272,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'your turn whenever you’re ready.',
       'no free gifts from north of the table.',
       'take a breath and play clean.',
-      'let’s see if you can crack this shell.',
+      'let’s see if you can out-wait me.',
       'steady wins the evening.',
       'over to you, friend.',
     ],
@@ -2287,7 +2287,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'No hurry, just slide those {rankPlural} over when you’re ready.',
       ],
       gofish_robbed_by_human: [
-        'Oh my—right out from under my shell. Enjoy the {rankPlural}.',
+        'Oh my—right out of my pocket. Enjoy the {rankPlural}.',
         'Fair pull on my {rankPlural}. I’ll tuck tighter next turn.',
       ],
       gofish_miss_pond: [
@@ -2300,7 +2300,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_book_slammed: [
         'Safe, quiet, and tucked away cleanly—full set of {rankPlural}.',
-        '{rankPlural} locked beneath the shell. Airtight.',
+        '{rankPlural} locked safely in the bank. Airtight.',
       ],
       gofish_cap_fourth: [
         'Patiently held the fourth {rank}, and now that Trio is sealed tight.',
@@ -2317,7 +2317,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_refill_announce: [
         'Fresh handful from the pond. Slowly back in business.',
-        'Empty shell—drawing a calm new set from the middle.',
+        'Empty hand—drawing a calm new set from the middle.',
       ],
       gofish_human_meld: [
         'Very tidy set. Don’t mind me—I’ll catch up at my own pace.',
@@ -2329,7 +2329,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       oldmaid_pair_relief: [
         'Matched {rankPlural} and laid ’em down gently. Quiet relief.',
-        'Pair of {rankPlural} cleared. Still plenty of shell room.',
+        'Pair of {rankPlural} cleared. Still plenty of breathing room.',
       ],
       oldmaid_safe_escape: [
         'Slipped clear of the Queen without raising my pulse a beat.',
@@ -2356,7 +2356,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Brisk Eight. Let’s see how long that suit lasts.',
       ],
       crazy_human_draw_two: [
-        'Extra cards? Alright—more shelter inside the shell.',
+        'Extra cards? Alright—more options, zero rush.',
         'Oof, Draw-Two. Good thing I’m in zero hurry.',
       ],
       crazy_human_one_card: [
@@ -2365,16 +2365,16 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gin_discard_taunt: [
         'Setting {card} down gently—nice and cold for the tray.',
-        'A cautious discard of {card}. No free runs from this shell.',
+        'A cautious discard of {card}. No free runs from my corner.',
       ],
       gin_snatch_upcard: [
-        'Pulling {card} straight into my shell. Much obliged.',
+        'Pulling {card} straight into my hand. Much obliged.',
         'Quiet pickup on {card}. Couldn’t leave a safe meld sitting there.',
       ],
       gin_knock_or_gin: [
         'Low deadwood, zero loose ends—knocking gently now.',
         'Now it’s airtight. Tapping the wood nice and clean.',
-        'Shell sealed tight, melds laid square—showdown time, friend.',
+        'Melds sealed tight, deadwood tiny—showdown time, friend.',
       ],
       gin_undercut_shock: [
         'Undercut?! And I even waited till my hand felt bulletproof!',
@@ -2386,7 +2386,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gin_human_knock_or_gin: [
         'Beat my slow pace to the knock! Let’s see how low you got.',
-        'Quick knock—let’s hope my defensive shell kept deadwood tiny.',
+        'Quick knock—let’s hope my patience kept deadwood tiny.',
       ],
       gin_undercut: [
         'Undercut! See what happens when you rush an old rock?',
@@ -2397,7 +2397,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Sending my heaviest trouble down the table—three cards coming across.',
       ],
       hearts_queen_dumped_on_human: [
-        'Better on {targetPoss} side than inside my shell—Queen of Spades.',
+        'Better on {targetPoss} side than on my tab—Queen of Spades.',
         'Quietly sliding thirteen points onto {targetPoss} trick. Pardon me.',
       ],
       hearts_ate_queen: [
@@ -2417,8 +2417,8 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Minus ten without a splash—just how I like it.',
       ],
       hearts_human_dumped_queen: [
-        'Tucking right into my shell! You dropped the Queen on me!',
-        'Thirteen points right on the carapace. Ouch, nicely aimed.',
+        'Tipping my hat—you dropped the Queen right on me!',
+        'Thirteen points straight onto my tab. Ouch, nicely aimed.',
       ],
       war_tie_clash: [
         'Tie on {rankPlural}. Good thing I kept a heavy card tucked back.',
@@ -2446,7 +2446,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       losing_grumble: [
         'Down a step or two. Long road ahead—I’ll catch up.',
-        'Bit behind right now, no panic inside this shell.',
+        'Bit behind right now, zero panic over here.',
       ],
       hand_win_celebration: [
         'Clean, calm victory. Nothing beats steady card play.',
@@ -2681,7 +2681,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_cap_fourth: [
         'Tracked that missing fourth {rank} all hand—Trio capped cleanly for bonus points.',
-        'Every card accounted for: the fourth {rank} completes the set and seals the ledger.',
+        'Every card accounted for: the fourth {rank} completes the set and seals the count.',
         'Measured finish—capping that Trio with the final {rank} right on schedule.',
       ],
       gofish_human_miss_go_fish: [
@@ -2857,7 +2857,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Seeing {stolenRoyals} swing across the felt shifts the whole deck count!',
       ],
       war_stolen_royal_won: [
-        'Logged and pocketed—swept {stolenRoyals} straight out of the War burn pile into my ledger!',
+        'Logged and pocketed—swept {stolenRoyals} straight out of the War burn pile into my column!',
         'Calculated haul! Buried {stolenRoyals} now belong to my deck—the count tips decisively.',
       ],
       hearts_moon_watch: [
@@ -2922,7 +2922,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Wait a sec—smart play, or hilarious mayhem? Tough call!',
       'Hehe, hang on—plotting payback from two turns ago!',
       'Don’t rush a monkey perched on the chair rail—big swing coming!',
-      'Ooh, two sneaky angles—let me pick the nastier one!',
+      'Two sneaky angles—let me pick the nastier one!',
       'Wait, wait—watch how fast I flip this whole board upside down!',
     ],
     selfInsights: {
@@ -2971,7 +2971,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Come ON already—I’m growing cobwebs over here!',
       'Pick a card, ANY card! Worst that happens is I steal all your points!',
       'You’re moving slower than Shelldon—toss one and let’s go!',
-      'Ooh, long freeze! Somebody’s trapped and trying not to show it!',
+      'Long freeze! Somebody’s trapped and trying not to show it!',
       'Tap-tap-tap on the chair rail—throw pasteboard, let’s bounce!',
       'If you wait three more seconds I’m swapping two cards while you blink!',
     ],
@@ -2993,7 +2993,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Hey—watch the tail, shark!',
       'Okay, rude! Hilarious, yet rude:',
       'My wild gamble just exploded—',
-      'Ooh, you poked the wrong monkey:',
+      'Big mistake—you poked the wrong monkey:',
     ],
     tacticalOpeners: [
       'Time to stir the pot:',
@@ -3077,7 +3077,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Nice slam—now watch me steal the momentum right back!',
       ],
       oldmaid_pluck_suspense: [
-        'Ooh, you’re twitching on that card{targetVocative}? Yoink—I’m calling your bluff!',
+        'You’re twitching on that card{targetVocative}? Yoink—I’m calling your bluff!',
         'Hold {targetPoss} fan still—hehe, grabbing the sneaky one!',
       ],
       oldmaid_pair_relief: [
@@ -3105,7 +3105,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Last card! Sound the siren, Jinx is about to bolt!',
       ],
       crazy_human_wild_eight: [
-        'Ooh, wild suit flip! Hey, that’s MY move—I love it!',
+        'Wild suit flip! Hey, that’s MY move—I love it!',
         'Nice Eight! Let’s see how long before I spin it right back!',
       ],
       crazy_human_draw_two: [
@@ -3294,11 +3294,11 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
   // 8. Sunny — Golden Retriever (Zero Poker Face, he/him)
   clover: {
     thinkingHeavy: [
-      'Ooh! Wait—which one should I play? They’re ALL kinda exciting!',
+      'Wait—which one should I play? They’re ALL kinda exciting!',
       'Hold on, let me think—oops, my tail’s wagging again, ignore that!',
       'Hmm—wait, what hit the felt three turns ago? Oh boy, forgot!',
       'One sec! Trying really hard to look super mysterious right now!',
-      'Ooh, big choice! Don’t look at my ears, they always give it away!',
+      'Big choice! Don’t look at my ears, they always give it away!',
       'Wait—is this a good card or a great card?! Definitely great—oops!',
     ],
     selfInsights: {
@@ -3318,7 +3318,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Just happy to be dealt in! Wait—why is everyone throwing Hearts at me?!',
       ],
       poker_holdem: [
-        'Ooh, I try to keep a poker face, I really do—just don’t look under the table when I hit trips!',
+        'I try to keep a poker face, I really do—just don’t look under the table when I hit trips!',
         'If I’ve got a good pair, I bet! If I miss, I fold! Wait—was I not supposed to say that?!',
         'Win or bust, pushing real clay chips around with friends is the absolute best!',
       ],
@@ -3335,7 +3335,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       old_maid: [
         'I always grab right off the outside edge of your fan—nice and easy to reach!',
         'Please don’t look at my face when you reach for my cards—I literally cannot bluff!',
-        'Ooh, my ears just popped straight up—totally means nothing! Definitely nothing!',
+        'My ears just popped straight up—totally means nothing! Definitely nothing!',
       ],
       classic_war: [
         'Yay, War!! Wait, is flipping an Ace right away bad strategy? It just feels SO cool!',
@@ -3345,11 +3345,11 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
     },
     slowPlayNeedles: [
       'Take all the time you need! I’m just happy hanging out at the table!',
-      'Ooh, deep thinking face! You must be planning something super cool!',
+      'Deep thinking face! You must be planning something super cool!',
       'No rush, friend—my tail’s wagging slow and patient over here!',
       'Whenever you’re ready! I’m cheering for a fun play—just not TOO fun against me!',
       'Hey, take a breath—usually the first card that makes you smile is the winner!',
-      'Ooh, suspense!! I love suspense! Okay, maybe drop a card soon though!',
+      'Big suspense!! I love suspense! Okay, maybe drop a card soon though!',
     ],
     swaggerOpeners: [
       'YES!! Look at that—',
@@ -3358,7 +3358,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       'Best day at the table—',
       'Oh boy! Nailed it—',
       'Ears straight up—',
-      'Ooh, awesome!!',
+      'Awesome pull!!',
       'Happy paws right here—',
     ],
     saltyOpeners: [
@@ -3412,7 +3412,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Tail’s thumping, cards are crisp—this is gonna be the best game ever!',
       ],
       gofish_ask_hit_human: [
-        'Ooh! Ooh! Do you have {rankPlural}?! YES!! You DO have {rankPlural}!',
+        'Wait—do you have {rankPlural}?! YES!! You DO have {rankPlural}!',
         'Oh boy! Thank you for those {rankPlural}—sorry, got way too excited!',
       ],
       gofish_robbed_by_human: [
@@ -3424,8 +3424,8 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'No {rankPlural}? That’s okay—I love surprises from the middle!',
       ],
       gofish_hook_called: [
-        'Ooh, trying a Hook on {rankPlural}! Wait—I hope I remembered right!',
-        'Calling Hook on {rankPlural}—fingers crossed, ears up!',
+        'Trying a Hook on {rankPlural}! Wait—I hope I remembered right!',
+        'Calling Hook on {rankPlural}—ears perked, here we go!',
       ],
       gofish_book_slammed: [
         'YES!! Full set of {rankPlural}—best day at the table EVER!',
@@ -3445,7 +3445,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'OH BOY—right off the pond! What a pull!',
       ],
       gofish_refill_announce: [
-        'Out of cards! Yay, fresh shiny handful from the pond!',
+        'Out of cards! Yay, fresh handful straight from the pond!',
         'Refill time! Wonder what awesome cards I’m about to get!',
       ],
       gofish_human_meld: [
@@ -3453,7 +3453,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Nice match! You’re on a roll—better catch up quick!',
       ],
       oldmaid_pluck_suspense: [
-        'Ooh, reaching for the outside edge of {targetPoss} fan—hope it’s a match!',
+        'Reaching for the outside edge of {targetPoss} fan—hope it’s a match!',
         'Okay, deep breath! Grabbing this corner card right here!',
       ],
       oldmaid_pair_relief: [
@@ -3469,7 +3469,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Awesome match! Getting down to the exciting part now!',
       ],
       c8_wild_suit_shift: [
-        'Ooh, Wild Eight! Let’s play {suit}—sounds super fun!',
+        'Wild Eight! Let’s play {suit}—sounds super fun!',
         'Eight down! Switching us over to {suit}—yay!',
       ],
       c8_draw_two_attack: [
@@ -3481,8 +3481,8 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Last card! Tail’s going like a helicopter under the table!',
       ],
       crazy_human_wild_eight: [
-        'Ooh, cool Eight! Switching suits keeps everything fresh!',
-        'Ooh, slick card! Let’s see if I’ve got that suit—wait, probably shouldn’t say!',
+        'Cool Eight! Switching suits keeps everything fresh!',
+        'Slick card! Let’s see if I’ve got that suit—wait, probably shouldn’t say!',
       ],
       crazy_human_draw_two: [
         'Aw man, Draw-Two! Hey, more cards means more friends in my hand!',
@@ -3509,12 +3509,12 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Aw shucks, undercut! Still super impressed you pulled that off!',
       ],
       gin_human_pickup: [
-        'Ooh, did that card help you?! Yay—wait, I mean, uh-oh!',
+        'Did that card help you?! Yay—wait, I mean, uh-oh!',
         'Good grab! Next time I’ll try tossing something less helpful!',
       ],
       gin_human_knock_or_gin: [
         'You knocked?! Awesome hand—let me count mine up quick!',
-        'Ooh, beat me to it! Let’s see those melds!',
+        'Beat me to it! Let’s see those melds!',
       ],
       gin_undercut: [
         'WAIT—I UNDERCUT YOU?! Oh man, didn’t even plan that—sorry!!',
@@ -3537,7 +3537,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Uh-oh, Moon alert! Somebody grab a little Heart quick!',
       ],
       hearts_broken: [
-        'Ooh, Hearts are out! Now the exciting part begins!',
+        'Hearts are out! Now the exciting part begins!',
         'First Heart on the felt—stay sharp, everybody!',
       ],
       hearts_jack_diamonds: [
@@ -3558,7 +3558,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       war_clash: [
         'Ready, set, flip!! Hope it’s a big one!',
-        'Ooh, let’s see who wins this skirmish!',
+        'Let’s see who wins this skirmish!',
       ],
       war_upset: [
         'No way, you beat my big card?! Awesome flip—let’s go again!',
@@ -3593,7 +3593,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Right?! Cards are basically magic!',
       ],
       human_react_go_fish: [
-        'Ooh, off to the pond! Love a good surprise draw!',
+        'Off to the pond! Love a good surprise draw!',
         'Go Fish! Haha, you got me—let’s see what I catch!',
       ],
       human_react_bluff_check: [
@@ -3699,7 +3699,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'All-in under the spotlight—win or bust, the audience remembers the showstopper!',
       ],
       blackjack: [
-        'A crisp 3:2 Natural Blackjack deserves velvet curtains and an immediate encore!',
+        'A crisp 3:2 Natural Blackjack deserves spotlight curtains and an immediate encore!',
         'Doubling down with flair turns a quiet shoe into opening-night theater!',
         'Splitting into three active stacks? Darling, I was born for multi-act drama!',
       ],
@@ -3826,7 +3826,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       gofish_human_meld: [
         'Lovely set, darling—almost as striking as mine will be.',
-        'Ooh, stealing a bit of applause? Watch my next entrance.',
+        'Stealing a bit of applause? Watch my next entrance.',
       ],
       oldmaid_pluck_suspense: [
         'With a sweeping flourish—taking the outer edge of {targetPoss} fan!',
@@ -3857,7 +3857,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'One card left! Prepare your standing ovation!',
       ],
       crazy_human_wild_eight: [
-        'Ooh, theatrical Eight! Trying to borrow my flair, are we?',
+        'Theatrical Eight! Trying to borrow my flair, are we?',
         'Bold suit shift—let’s see if you can carry the scene!',
       ],
       crazy_human_draw_two: [
@@ -3901,7 +3901,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Passing three supporting players across the stage. You’re welcome!',
       ],
       hearts_queen_dumped_on_human: [
-        'Black velvet suits {targetPoss} side far better—enjoy the Queen of Spades!',
+        'Midnight spades suit {targetPoss} side far better—enjoy the Queen of Spades!',
         'Thirteen dramatic points sweeping straight onto {targetPoss} trick!',
       ],
       hearts_ate_queen: [
@@ -4193,7 +4193,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Nothing here—Go Fish, and stop trying to read my scales.',
       ],
       gofish_human_wish: [
-        'Pulled your own wish straight off the pond? Even my turret eyes didn’t see that.',
+        'Pulled your own wish straight off the pond? Even my radar didn’t see that.',
         'Impressive pond grab—can’t read luck off someone’s face.',
       ],
       gofish_refill_announce: [
@@ -4386,7 +4386,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       old_maid_caught: [
         'Left holding the Old Maid—okay, somebody actually out-bluffed a chameleon.',
-        'Stuck with the lone Queen. Even two turret eyes can’t dodge every endgame trap.',
+        'Stuck with the lone Queen. Even sharp surveillance can’t dodge every endgame trap.',
       ],
       match_win: [
         'Match closed—changed shade right at the wire and walked off with the crown.',
@@ -5314,7 +5314,7 @@ const CROSS_TABLE_EXCHANGES: readonly CrossTablePairScript[] = [
     triggers: ['hearts_heavy_dump', 'hearts_queen_dumped'],
     primaryLine: (t, ctx) =>
       `Dumped +${formatHeartsTrickPenaltyPts(ctx)} straight onto ${t}’s lap!`,
-    replyLine: (a) => `Whoa! Why do all the red cards love me, ${a}?!`,
+    replyLine: (a) => `Yikes! Why do all the red cards love me, ${a}?!`,
   },
   {
     attacker: 'pip',
@@ -5483,7 +5483,7 @@ const CROSS_TABLE_VOICED_OPENERS: Readonly<
     blackjack_dealer_bust: [(t) => `House busted, ${t}! Drinks on the table!`],
     blackjack_bold_double: [(t) => `Doubling up! Live a little, ${t}!`],
     blackjack_split_action: [(t) => `Two hands, twice the fun, ${t}!`],
-    blackjack_table_bust: [(t) => `Ooh, overshot 21—still worth a shot, ${t}!`],
+    blackjack_table_bust: [(t) => `Overshot 21—still worth a shot, ${t}!`],
   },
   vesper: {
     hearts_ate_queen: [(t, ctx) => `Ate ${formatHeartsTrickPenaltyPts(ctx)} pts ${formatHeartsAteLeadPhrase(ctx)}, ${t}. Unforgivable.`],
@@ -5735,7 +5735,7 @@ const CROSS_TABLE_VOICED_REPLIES: Readonly<
   pip: {
     hearts_ate_queen: [(a) => `Better your nest than mine, ${a}!`],
     hearts_queen_dumped: [(a) => `Hey!! Keep that black Queen off me, ${a}!`],
-    hearts_broken: [(a) => `Ooh, chaos! Nobody touch my high cards, ${a}!`],
+    hearts_broken: [(a) => `Chaos is live! Nobody touch my high cards, ${a}!`],
     hearts_heavy_dump: [(a) => `Rude!! Dumping red junk on me, ${a}!`],
     hearts_moon_threat: [(a) => `Block ${a} before we all eat 26!`],
     c8_wild_suit_shift: [(a) => `Hey, I was about to play that suit, ${a}!`],
@@ -5750,7 +5750,7 @@ const CROSS_TABLE_VOICED_REPLIES: Readonly<
     poker_hero_call: [(a) => `Okay, sharp eyes on that one, ${a}!`],
     poker_all_in_sweat: [(a) => `Look at that stack pile up, ${a}!`],
     blackjack_dealer_bust: [(a) => `Free chips for the whole table, ${a}!`],
-    blackjack_bold_double: [(a) => `Ooh, doubling up! Pull a face card, ${a}!`],
+    blackjack_bold_double: [(a) => `Doubling up! Pull a face card, ${a}!`],
     blackjack_split_action: [(a) => `Two stacks to guard now, ${a}!`],
     blackjack_table_bust: [(a) => `Rough bust! Shake it off, ${a}!`],
   },
@@ -5803,7 +5803,7 @@ const CROSS_TABLE_VOICED_REPLIES: Readonly<
     hearts_queen_dumped: [(a) => `Oh, it is SO on now, ${a}!`],
     hearts_broken: [(a) => `About time someone woke this table up, ${a}!`],
     hearts_heavy_dump: [(a) => `Watch where you toss those Hearts, ${a}!`],
-    hearts_moon_threat: [(a) => `Ooh, Moon chase! Let’s wreck it, ${a}!`],
+    hearts_moon_threat: [(a) => `Moon chase! Let’s wreck it, ${a}!`],
     c8_wild_suit_shift: [(a) => `Joke’s on you—I love chaos suits, ${a}!`],
     c8_draw_two_attack: [(a) => `More cards, more ammo—thanks, ${a}!`],
     c8_one_card_warning: [(a) => `Nobody let ${a} win this easy!`],
@@ -5822,16 +5822,16 @@ const CROSS_TABLE_VOICED_REPLIES: Readonly<
   },
   clover: {
     hearts_ate_queen: [(a) => `Aw, rough break, ${a}—plenty of hand left!`],
-    hearts_queen_dumped: [(a) => `Whoa! Got me good, ${a}!`],
+    hearts_queen_dumped: [(a) => `Oof! Got me good, ${a}!`],
     hearts_broken: [(a) => `Hearts are out now—watch your step, ${a}!`],
     hearts_heavy_dump: [(a) => `Yikes! Didn’t see those Hearts coming, ${a}!`],
     hearts_moon_threat: [(a) => `Whoa—is ${a} really going for all 26?!`],
-    c8_wild_suit_shift: [(a) => `Ooh, cool switch, ${a}!`],
+    c8_wild_suit_shift: [(a) => `Cool switch, ${a}!`],
     c8_draw_two_attack: [(a) => `Two more cards—hey, maybe an 8’s in there, ${a}!`],
     c8_one_card_warning: [(a) => `Whoa, ${a} is almost out—hang tight!`],
     gofish_book_slammed: [(a) => `Awesome set, ${a}! Right behind you!`],
     go_fish_hook_hit: [(a) => `Whoa, great Hook call, ${a}!`],
-    oldmaid_pluck_suspense: [(a) => `Go ahead, ${a}—fingers crossed!`],
+    oldmaid_pluck_suspense: [(a) => `Go ahead, ${a}—holding my breath!`],
     opening_deal: [(a) => `Let’s have a fun round, ${a}!`],
     poker_bluff_reveal: [(a) => `Haha, you totally fooled me, ${a}!`],
     poker_cooler_clash: [(a) => `What a crazy clash, ${a}!`],
@@ -5839,7 +5839,7 @@ const CROSS_TABLE_VOICED_REPLIES: Readonly<
     poker_all_in_sweat: [(a) => `Whoa, all the chips! Good luck, ${a}!`],
     blackjack_dealer_bust: [(a) => `Yes! High fives all around, ${a}!`],
     blackjack_bold_double: [(a) => `Go get ’em, ${a}! Rooting for a 10!`],
-    blackjack_split_action: [(a) => `Ooh, two hands! Good luck, ${a}!`],
+    blackjack_split_action: [(a) => `Two hands live! Good luck, ${a}!`],
     blackjack_table_bust: [(a) => `Aw, tough card, ${a}—next hand’s yours!`],
   },
   peacock: {
@@ -6457,7 +6457,7 @@ function buildSituationObservation(ctx: BanterContext): {
       return ctx.hookCallerIsHuman
         ? {
             mode: 'swagger',
-            core: `your Hook whiffed on ${rkTarget}—plus twenty counter-bonus straight to my ledger`,
+            core: `your Hook whiffed on ${rkTarget}—plus twenty counter-bonus straight to my column`,
           }
         : {
             mode,
@@ -6917,7 +6917,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       'Take your time. I’ve stood still hours.',
       'Waiting for hay season over there?',
       'Staring won’t make that hand prettier.',
-      'Pick one. Even a mule moves faster.',
+      'Your move. Even a mule moves faster.',
       'Fence posts move quicker than this.',
       'Daylight’s burning—slide a card out.',
     ],
@@ -6986,7 +6986,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     situations: {
       opening_deal: [
         'Deal ’em. I got nowhere else to be.',
-        'Still not folding. Just saving us time.',
+        'Still not budging. Just saving us time.',
         'Don’t get fancy. Just pass the cards.',
         'Somebody keep Gus’s crumbs off my chair.',
         'I’ve outlasted worse hands than this.',
@@ -7345,7 +7345,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Lost that battle, not the whole War.',
       ],
       war_stolen_royal: [
-        'Buried {stolenRoyals}?! Pure robbery!',
+        'Buried {stolenRoyals}?! Cold daylight theft!',
         '{StolenRoyals} swept off the burn!',
         'Lost buried {stolenRoyals} in that War!',
         'Robbed of {stolenRoyals} under the burn!',
@@ -7513,7 +7513,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       'Come on! My coffee’s getting cold!',
       'I can smell smoke from that thinking!',
       'Toss it blind and live a little!',
-      'Pick one before I forget whose turn!',
+      'Play already before I forget whose turn!',
       'My coffee’s going cold over here!',
       'Just sling a card—trust the tummy!',
     ],
@@ -7849,7 +7849,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Sneaky Eight! What suit is it now?',
         'Hey—I liked the old suit better!',
         'Flipped to {suitShort}? Wild move!',
-        'Ooh, spicy Eight—adjusting my gut!',
+        'Spicy Eight—adjusting my gut!',
         'Suit change! Whole table’s scrambling!',
         'Bold Eight—let’s see if I match it!',
       ],
@@ -8101,26 +8101,26 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     thinkingHeavy: [
       'Hold on, mouse. Tracing two turns back.',
       'Patience. Cats pounce when exits shut.',
-      'Give me a heartbeat—sharper line here.',
-      'Quiet now. Counting what’s in the dark.',
-      'Velvet pause—sizing up every angle.',
-      'Let those emerald eyes lock the trap.',
+      'Give me a second—there’s a colder line here.',
+      'Quiet now. Doing the math you skipped.',
+      'Hold that thought. I’m mapping your outs.',
+      'Let me finish counting your mistakes first.',
     ],
     slowPlayNeedles: [
-      'Take your time. Watching you squirm.',
+      'Take your time. Watching you sweat is free.',
       'Seeking an exit? Closed it last turn.',
       'Careful—hesitation confesses everything.',
-      'Whenever ready. My claws aren’t moving.',
-      'Tick-tock, mouse—velvet paws stay poised.',
-      'Every extra blink gives Cleo a map.',
+      'Whenever you’re ready. My drink’s still cold.',
+      'Tick-tock. Even the cards look bored.',
+      'Every extra blink gives me a better read.',
     ],
     selfInsights: {
       general: [
-        'Save the sharpest claw for big moments.',
+        'Save your sharpest move for when it hurts.',
         'Quiet patience beats loud swagger always.',
-        'Watch the eyes first, then seal exits.',
-        'Alley cats never pounce one beat early.',
-        'Velvet paws hide the coldest math here.',
+        'Watch the eyes first, then seal the exits.',
+        'Never pounce one turn earlier than needed.',
+        'Cold math hides behind a polite smile.',
         'Every stray tell gets filed for later.',
       ],
       byGame: {
@@ -8129,12 +8129,12 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
           'Wait for the Hook until exits vanish.',
         ],
         classic_war: [
-          'Let the War pot swell—then pounce.',
-          'Cold patience turns big clashes velvet.',
+          'Let the War pot swell—then collect.',
+          'Cold patience pays off on big ties.',
         ],
         crazy_eights: [
           'Hold the Wild Eight till rivals run dry.',
-          'Corner the suit before showing claws.',
+          'Corner the suit before you spend an Eight.',
         ],
         old_maid: [
           'Ignore the bait slot—take the guarded.',
@@ -8152,28 +8152,28 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     },
     fallbacks: {
       swagger: [
-        'Purrfect. Door clicks cleanly shut.',
-        'One clean swipe—straight into claws.',
-        'Velvet quiet, twice as sharp.',
-        'Alley-queen precision—zero wasted motion.',
-        'Silky execution from shadow to felt.',
-        'Another clean snare snapped right shut.',
+        'Clean finish. Door clicks shut.',
+        'One quiet move—and the round’s mine.',
+        'Half the noise, twice the damage.',
+        'Textbook precision. Zero wasted motion.',
+        'Didn’t even have to raise my voice.',
+        'Another trap snapped right on cue.',
       ],
       salty: [
-        'Tch—sharp claws. Collecting interest.',
-        'Nice scratch. Unfinished business now.',
+        'Tch—bold move. Collecting interest later.',
+        'Cute stunt. We’re not done yet.',
         'Enjoy that smirk while it stays warm.',
-        'Whiskers stiffened—note taken, mouse.',
+        'Noted. I don’t forget favors like that.',
         'Clever escape. Exits narrow next turn.',
-        'A rare scratch. Cats repay with compound.',
+        'Rare slip. I repay those with compound.',
       ],
       tactical: [
         'Tightening the corner—step lightly.',
-        'Quiet slide across the velvet felt.',
-        'Reading every blink in the dark.',
+        'Quiet slide straight across the felt.',
+        'Reading every blink across the rail.',
         'Closing one more exit without a sound.',
-        'Soft paws, cold angle on this round.',
-        'Watching the shadow line—stay sharp.',
+        'Cool head, cold angle on this round.',
+        'Watching the tempo closely—stay sharp.',
       ],
     },
     situations: {
@@ -8188,130 +8188,130 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gofish_ask_hit_human: [
         'Slide those {rankPlural} over, darling.',
         'Hand over {rankPlural}—clocked earlier.',
-        'Those {rankPlural} belong in velvet claws.',
+        'Those {rankPlural} belong over here now.',
         'Knew {rankPlural} sat waiting—pass ’em.',
-        'Purrfect read on {rankPlural}. Hand over.',
+        'Called {rankPlural} cold. Hand them over.',
         'Tucking those {rankPlural} away cleanly.',
       ],
       gofish_robbed_by_human: [
         'Tch—my {rankPlural}. Sharp eyes there.',
-        'Nice steal on {rankPlural}. Claws out.',
-        'Raided {rankPlural}? Nine lives remember.',
+        'Nice steal on {rankPlural}. Noted.',
+        'Raided {rankPlural}? I’ve got a long memory.',
         'Enjoy those {rankPlural}—debt is logged.',
-        'Bold swipe on {rankPlural}, little mouse.',
-        'Took my {rankPlural}—watch the payback.',
+        'Bold swipe on {rankPlural}. Watch next turn.',
+        'Took my {rankPlural}—payback starts now.',
       ],
       gofish_miss_pond: [
-        'No hurry. Cats excel at waiting.',
+        'No hurry. I can outwait anyone here.',
         'No {rankPlural}? Pond owes me a favor.',
-        'Cold water—emerald eyes still track.',
+        'Dry ask—still narrowed down your hand.',
         'Quiet dip into the pond for {rankPlural}.',
-        'Dry ask—velvet patience never rushes.',
-        'Back to the pond—hunt isn’t over yet.',
+        'Dry ask—patience never rushes a read.',
+        'Back to the pond—the read isn’t wasted.',
       ],
       gofish_hook_called: [
         'Hook on {rankPlural}. No escape now.',
         'Double stakes on {rankPlural}—locked.',
-        'Velvet Hook set on {rankPlural}—pay up.',
+        'Hook set on {rankPlural}—pay double.',
         'Calling Hook on {rankPlural}. Trap shut.',
-        'Claws out—double stakes on {rankPlural}.',
+        'Double stakes on {rankPlural}. Don’t flinch.',
         'Hook armed on {rankPlural}. Don’t blink.',
       ],
       go_fish_hook_hit: [
-        'Hook sunk deep on {rankPlural}. Purr.',
+        'Hook sunk deep on {rankPlural}. Easy.',
         'Double stakes carved clean. Effortless.',
         'Hook hit {rankPlural}—exits sealed shut.',
         'Nailed double points on {rankPlural}!',
-        'Velvet Hook pays twice—clean heist.',
+        'Double payout on {rankPlural}—clean heist.',
         'Called {rankPlural} cold and doubled up.',
       ],
       go_fish_hook_miss: [
         'Tch—missed Hook on {rankPlural}. Rare.',
-        'Dry Hook. Sharpening the next snare.',
+        'Dry Hook. Adjusting the read now.',
         'Hook slipped off {rankPlural}—noted.',
         'Rare misread on Hook. Won’t repeat.',
-        'Missed double stakes—claws stay poised.',
+        'Missed double stakes—still ahead here.',
         'Empty Hook. Enjoy the brief discount.',
       ],
       gofish_book_slammed: [
         '{RankPlural} locked—clean midnight heist.',
         'Neat and quiet—{rankPlural} are mine.',
-        'Velvet book of {rankPlural} laid flat.',
-        'Full {rankPlural} swept into my claws.',
-        'Silent slam on {rankPlural}—purrfect.',
-        'Closed the alley on {rankPlural} clean.',
+        'Full book of {rankPlural} laid flat.',
+        'All four {rankPlural} swept off the felt.',
+        'Silent slam on {rankPlural}—done deal.',
+        'Closed the book on {rankPlural} cleanly.',
       ],
       gofish_cap_fourth: [
-        'Velvet tap—fourth {rank} crowns it.',
+        'One quiet tap—fourth {rank} crowns it.',
         'Capped that Trio with the last {rank}.',
         'Fourth {rank} snaps shut—silent bonus.',
         'Held that final {rank} just to strike.',
-        'Capped {rankPlural} clean—purrfect heist.',
+        'Capped {rankPlural} clean—textbook heist.',
         'Last {rank} seals the Trio for Cleo.',
       ],
       gofish_human_miss_go_fish: [
-        'Go Fish, mouse. Luck in the dark.',
-        'Not in my claws. Go Fish, darling.',
+        'Go Fish. Better luck in the pond.',
+        'None over here. Go Fish, darling.',
         'Zero {rankPlural} here—try the pond.',
-        'Wrong alley, mouse. Go Fish now.',
-        'Empty snare—dip into the pond instead.',
+        'Wrong seat to ask. Go Fish now.',
+        'Empty guess—dip into the pond instead.',
         'Nothing for you here. Go Fish, sweetie.',
       ],
       gofish_human_wish: [
         'Fished your wish? Pond’s playing nice.',
-        'Nine lives wouldn’t give me that pull.',
+        'Even I don’t get draws that shameless.',
         'Pulled {rankPlural} off top? Cute luck.',
         'Pond handed a gift—won’t happen twice.',
-        'Fished the exact wish? Whiskers arched.',
+        'Fished the exact wish? How convenient.',
         'Lucky draw off the pond—still hunting.',
       ],
       gofish_caught_on_line: [
         'Pulled {aRank} right off the pond.',
         'Fished {rankPlural}—nine-lives timing.',
-        'Pond delivered {aRank} straight to paws.',
-        'Snagged my wish—velvet luck strikes.',
+        'Pond delivered {aRank} right on cue.',
+        'Snagged my wish—even the deck agrees.',
         'Drew {aRank} on the line—turn stays!',
-        'Fished the exact card—purrfect pull.',
+        'Fished the exact card—called it.',
       ],
       gofish_refill_announce: [
-        'Fresh claws from the pond. Watch out.',
-        'Empty fan—resetting the midnight hunt.',
+        'Fresh hand from the pond. Watch out.',
+        'Empty hand—resetting the trap cleanly.',
         'Reloading quietly straight from pond.',
-        'New hand off the water—eyes gleaming.',
-        'Scooping fresh cards into velvet paws.',
+        'New hand off the water—eyes back on you.',
+        'Scooping fresh cards. Don’t relax yet.',
         'Back from the pond—trap resets now.',
       ],
       gofish_human_meld: [
         'Tidy book. Now I know what’s missing.',
         'Nice set. Time to stop holding back.',
         'Clean {rankPlural} stack—well played.',
-        'Noted that meld. Claws sharpen now.',
+        'Noted that meld. Tightening the screws.',
         'Pretty set—don’t relax for a second.',
         'Points banked there. Hunt heats up.',
       ],
       gin_discard_taunt: [
-        'Sliding {card} cold—dead as midnight.',
+        'Sliding {card} cold—dead on arrival.',
         'Dropping {card}. Won’t save any runs.',
         '{card} onto the tray—pure dry bait.',
-        'Velvet toss: {card} goes nowhere fast.',
+        'Dead discard: {card} goes nowhere fast.',
         'Leaving {card}—try building off dust.',
         'Cold {card} dropped. Exits stay shut.',
       ],
       gin_snatch_upcard: [
-        'Tossed {card} to an alley cat? Mine.',
+        'Tossed {card} straight to me? Mine.',
         'Taking {card}—wrapped with a ribbon.',
         'Snatched {card} clean off the tray.',
-        'Silky pickup—{card} completes the snare.',
+        'Clean pickup—{card} completes the snare.',
         'Generous {card} discard. Straight in.',
-        'Velvet claws claim {card} effortlessly.',
+        'Appreciated—{card} fits right into place.',
       ],
       gin_knock_or_gin: [
-        'Trap sprung—lay ’em flat, mouse.',
+        'Trap sprung—lay ’em flat, darling.',
         'Pure precision. Count the damage now.',
-        'Velvet knock—exits officially sealed.',
-        'Claw on wood. Time to tally deadwood.',
+        'Cold knock—exits officially sealed.',
+        'Tap on wood. Time to tally deadwood.',
         'Clean finish—show what’s left over.',
-        'Pounced right on cue. Lay cards flat.',
+        'Right on cue. Lay your cards flat.',
       ],
       gin_undercut_shock: [
         'Undercut?! Cleaner trap than mine.',
@@ -8333,22 +8333,22 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Knocking on a cat? Brave—flip ’em.',
         'Think you’re ahead? Check deadwood.',
         'Early knock? Let’s check my layoffs.',
-        'Bold tap on wood—watch for claws.',
-        'Showdown time, mouse—lay ’em cleanly.',
+        'Bold knock—hope you counted layoffs.',
+        'Showdown time, darling—lay ’em cleanly.',
         'Flip ’em over. Hope it survives audit.',
       ],
       gin_undercut: [
-        'Undercut, darling. Straight into jaws.',
+        'Undercut, darling. Better math wins.',
         'Lower deadwood—never rush a shark.',
-        'Purrfect undercut! Trap snapped shut.',
+        'Cold undercut! Trap snapped shut.',
         'Walked straight into Cleo’s undercut.',
-        'Knocked into velvet claws—bonus mine.',
-        'Undercut clean—that’s alley-cat math.',
+        'Knocked right into trouble—bonus mine.',
+        'Undercut clean—always check the layoff.',
       ],
       hearts_pass_exchange: [
         'Three sharp gifts gliding over now.',
         'Passing three—try not to bleed Spades.',
-        'Three velvet curses sent across wood.',
+        'Three nasty surprises sent across wood.',
         'Wrapped three headaches—handle gently.',
         'Three dark surprises sliding right over.',
         'Passed three clean. Let the night open.',
@@ -8356,7 +8356,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       hearts_queen_dumped_on_human: [
         'Queen looks divine on {targetPoss} side.',
         'Thirteen slipped onto {targetPoss} trick.',
-        'Velvet Q♠ parked in {targetPoss} lap.',
+        'Parked Q♠ cleanly in {targetPoss} lap.',
         'Midnight delivery to {targetPoss} pile.',
         'Slid thirteen straight to {targetPoss} tab.',
         'Black Queen rests on {targetPoss} stack.',
@@ -8375,7 +8375,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Red cards piling one way—shut it down.',
         'Somebody’s eyeing all twenty-six now.',
         'Drop a stopper before the Moon bites.',
-        'Moon sweep brewing—claws out, table.',
+        'Moon sweep brewing—wake up, table.',
       ],
       hearts_moon_watch: [
         'Tricks flying one way—shut that Moon.',
@@ -8386,76 +8386,76 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Hold a stopper—cut the Moon thread.',
       ],
       hearts_moon_shot: [
-        'Full Moon sweep?! Velvet claws off.',
+        'Full Moon sweep?! Alright, tip of hat.',
         'Twenty-six dropped clean. Wicked heist.',
         'All twenty-six Hearts—cold mastery.',
         'Shot the Moon cleanly—respect earned.',
         'Midnight Moon sweep! Brutally stylish.',
-        'Every Heart vanished—pure velvet art.',
+        'Every Heart vanished—stone-cold heist.',
       ],
       hearts_broken: [
         'Hearts open. Now the night starts.',
         'First drop of red—stay razor sharp.',
-        'Velvet gloves off—Hearts are live.',
+        'Gloves are off—Hearts are live now.',
         'Hearts cracked wide. Watch every void.',
-        'First red card fell—claws come out.',
-        'Hearts are loose—midnight hunt begins.',
+        'First red card fell—game gets real.',
+        'Hearts are loose—watch every lead.',
       ],
       hearts_jack_diamonds: [
-        'Jack of Diamonds—minus ten, silky.',
+        'Jack of Diamonds—minus ten, effortless.',
         'Snatched the Jack under every nose.',
-        'Ten points erased—purrfect finesse.',
-        'Velvet sweep on J♦—slate stays clean.',
-        'Jack of Diamonds slips into my claws.',
+        'Ten points erased—surgical finesse.',
+        'Clean sweep on J♦—slate stays spotless.',
+        'Jack of Diamonds slips straight to me.',
         'Minus ten claimed with zero fuss.',
       ],
       hearts_human_dumped_queen: [
         'Queen on ME? Now we play for keeps.',
         'Thirteen with a bow—returning it soon.',
-        'Dropped Q♠ on Cleo? Bold little mouse.',
+        'Dropped Q♠ on Cleo? Bold little move.',
         'Tch—thirteen logged with steep interest.',
         'Sharp dump. Watch your Spades next.',
-        'Ate your black Queen—claws fully out.',
+        'Ate your black Queen—you’re on my list.',
       ],
       c8_wild_suit_shift: [
         'Wild Eight—playing {suitShort} now.',
         'Pivot to {suitShort}. Catch up quick.',
-        'Velvet Eight turns us to {suitShort}.',
-        'Silky shift straight into {suitShort}.',
+        'Wild Eight turns us straight to {suitShort}.',
+        'Smooth shift straight into {suitShort}.',
         'Calling {suitShort}—exits just moved.',
         'Eight down—{suitShort} owns the felt.',
       ],
       c8_draw_two_attack: [
-        'Draw {delta}. Polite warning scratch.',
+        'Draw {delta}. Consider it a polite tax.',
         'Take {delta} extra—hand looked comfy.',
-        'Sliding +{delta} cards across velvet.',
+        'Sliding +{delta} cards across the felt.',
         'Draw {delta}—slowing the pace cleanly.',
         'Two-card snare—pull {delta} off stock.',
-        'Extra {delta} cards—sharp little bite.',
+        'Extra {delta} cards—sharp little bill.',
       ],
       c8_one_card_warning: [
         'One card left. Hear the curtain drop?',
-        'Final card in claws—pray for a Two.',
-        'Down to one. Alley exit is wide open.',
+        'Final card ready—hope you hold a Two.',
+        'Down to one. Exit is wide open now.',
         'Single card poised—nothing left to hide.',
         'One card standing—try sealing this.',
-        'Last card ready. Purrfect timing.',
+        'Last card ready. Impeccable timing.',
       ],
       crazy_human_wild_eight: [
-        'Clever Eight. Cats adapt in the dark.',
+        'Clever Eight. I adapt faster than that.',
         'Nice pivot—see if that suit holds.',
         'Shifted to {suitShort}? Smooth move.',
-        'Wild Eight noted—claws re-aimed fast.',
+        'Wild Eight noted—re-aiming right now.',
         'Changed lanes cleanly—watch my answer.',
-        'Flashy Eight—still plenty of alley left.',
+        'Flashy Eight—still plenty of deck left.',
       ],
       crazy_human_draw_two: [
-        'More cards means more traps, mouse.',
+        'More cards means more traps, darling.',
         'Tch, Draw-Two. Top of my list now.',
         'Drawing +{delta}—collecting payback soon.',
         'Extra ammunition handed straight here.',
-        'Polite scratch back—debt recorded.',
-        'Heavier fan, sharper claws next turn.',
+        'Cute stunt—debt officially recorded.',
+        'Heavier hand, colder answer next turn.',
       ],
       crazy_human_one_card: [
         'One card? Not so fast, little mouse.',
@@ -8476,21 +8476,21 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       oldmaid_pair_relief: [
         'Pair of {rankPlural} off. Effortless.',
         'Matched {rankPlural}—not a hair moved.',
-        'Velvet match on {rankPlural}—cleaner fan.',
+        'Clean match on {rankPlural}—lighter hand.',
         'Two {rankPlural} gone without a sound.',
-        'Silky pair cleared—one step closer.',
+        'Easy pair cleared—one step closer.',
         'Dropped {rankPlural}—still cool as ice.',
       ],
       oldmaid_safe_escape: [
         'Slipped past the Queen without sound.',
-        'Cats always land cleanly on their feet.',
-        'Empty paws—vanished out of danger.',
+        'Always land cleanly on my feet.',
+        'Empty hands—vanished out of danger.',
         'Clean getaway from that odd Queen.',
-        'Safe in shadow—not a single scratch.',
-        'Out clear and purring. Naturally.',
+        'Safe at last—not a single scratch.',
+        'Out clear and unbothered. Naturally.',
       ],
       oldmaid_human_paired: [
-        'Shrinking the alley—I like the sweat.',
+        'Shrinking the deck—I like the sweat.',
         'Quick pair. Endgame gets razor sharp.',
         'Nice match—odds tighten every pluck.',
         'Clean pair dropped. Eyes stay narrow.',
@@ -8499,46 +8499,46 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       old_maid_caught: [
         'Stuck with the Queen?! Out-bluffed.',
-        'Old Maid in claws—black suits me.',
+        'Caught with the Queen—black suits me.',
         'Caught holding the odd Queen?! Tch.',
         'Left with the lone Queen—sharp play.',
-        'Someone actually trapped an alley cat.',
+        'Someone actually trapped me. Respect.',
         'Old Maid at the wire—well disguised.',
       ],
       war_tie_clash: [
         'Tie on {rankPlural}. Now I wake up.',
         'War! Three down—show real iron now.',
         'Deadlock {rankPlural}—three blind down.',
-        'War on velvet—big pot rides the flip.',
-        'Tied clean—three face-down, claws out.',
+        'War declared—big pot rides this flip.',
+        'Tied clean—three face-down, flip sharp.',
         'Standoff! Stack three and flip sharp.',
       ],
       war_pot_swept: [
-        'All {delta} cards back to the alley.',
-        '{delta} cards, one pounce. Effortless.',
+        'All {delta} cards sliding my way.',
+        '{delta} cards, one flip. Effortless.',
         'Swept {aDelta}-card War pot cleanly.',
-        'Velvet haul—{delta} cards into claws.',
+        'Clean haul—{delta} cards into my stack.',
         'Dragged all {delta} across in silence.',
         'Big {delta}-card pile belongs to Cleo.',
       ],
       war_clash: [
         'Whose edge cuts deeper on this flip?',
         'No hiding on a straight reveal—flip.',
-        'Velvet flip—let’s test raw rank now.',
-        'Card against card across the midnight.',
+        'Straight flip—let’s test raw rank now.',
+        'Card against card across the felt.',
         'Steel on steel—straight flip ahead.',
-        'Claws on deck—who tops this duel?',
+        'Cards on deck—who tops this duel?',
       ],
       war_upset: [
-        'Topped my ambush? Lucky flip, mouse.',
+        'Topped my flip? Lucky pull, darling.',
         'Keep that scrap—next War pot’s mine.',
-        'Out-flipped clean—claws stay sharp.',
-        'Tch—lost that duel. Nine lives left.',
+        'Out-flipped clean—won’t happen twice.',
+        'Tch—lost that duel. Plenty of deck left.',
         'Fair flip win. Watch the comeback.',
-        'Small scratch on the stack—flip on.',
+        'Small dent in the stack—flip on.',
       ],
       war_stolen_royal: [
-        'Buried {stolenRoyals}?! Pure scratch!',
+        'Buried {stolenRoyals}?! That hurts cleanly.',
         '{StolenRoyals} ripped from the spoils!',
         'Lost buried {stolenRoyals} on the burn!',
         'My {stolenRoyals} vanished in War spoils!',
@@ -8546,44 +8546,44 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Brutal War flip—{stolenRoyals} stolen!',
       ],
       war_stolen_royal_won: [
-        'Delicious—{stolenRoyals} into my claws.',
+        'Delicious—{stolenRoyals} right to me.',
         'Swept {stolenRoyals} clean off the burn.',
         'Buried {stolenRoyals}—all mine in War.',
-        'Velvet heist: {stolenRoyals} to my stack.',
+        'Clean heist: {stolenRoyals} to my stack.',
         'Claimed buried {stolenRoyals} cleanly.',
-        'Purrfect spoils—{stolenRoyals} bagged.',
+        'Top spoils—{stolenRoyals} bagged.',
       ],
       poker_slow_roll: [
         'A slow roll? Filed under payback.',
         'Peeling one millimeter at a time? Cute.',
-        'Milking the nuts? Velvet claws noted.',
+        'Milking the nuts? Logged for later.',
         'Bold slow roll—remembering that pause.',
         'Show the winner and save the drama.',
         'Five-beat stall on the nuts? Tch.',
       ],
       poker_bluff_reveal: [
-        'Velvet air took the pot. Purrfect.',
+        'Stone-cold air took the pot. Lovely.',
         'Flashed the bluff—let it echo next.',
         'Pure seven-high air dragged the pot.',
         'Cold bluff reveal—every eye blinked.',
-        'Zero pair, maximum shadow—pot’s mine.',
+        'Zero pair, maximum nerve—pot’s mine.',
         'Sold stone-cold air across the felt.',
       ],
       poker_all_in_sweat: [
         'All chips in. No blinking on river.',
         'All-in sweat—who lands on their feet?',
         'Whole stack across the line—flip it.',
-        'All-in showdown—velvet nerve holds.',
+        'All-in showdown—cold nerve holds.',
         'Every chip riding on one river card.',
-        'Full stack pushed—emerald eyes locked.',
+        'Full stack pushed—no flinching now.',
       ],
       blackjack_dealer_bust: [
         'House went bust. Sweetest chip bleed.',
         'Dealer broke—slide payouts smoothly.',
-        'Dealer busted past 21—purrfect pay.',
+        'Dealer busted past 21—lovely payout.',
         'House collapsed over 21—clean sweep.',
         'Busted dealer, stacked clay—lovely.',
-        'Past 21 for the house—velvet profit.',
+        'Past 21 for the house—easy profit.',
       ],
       blackjack_natural_21: [
         'Natural 21 off top. Alley-queen pace.',
@@ -8594,100 +8594,100 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Two-card 21—house can’t touch that.',
       ],
       grudge_payback: [
-        'Cats never forget. Collected interest.',
-        'Debt settled—with one clean scratch.',
-        'Velvet payback—right on schedule.',
+        'I never forget. Collected with interest.',
+        'Debt settled—cleanly and on time.',
+        'Cold payback—right on schedule.',
         'Remembered that raid. Even now.',
-        'Alley ledger balanced with interest.',
-        'Told ’em claws always return the favor.',
+        'Account balanced with steep interest.',
+        'Told you favors always get repaid.',
       ],
       winning_gloating: [
         'Out front without breaking stride.',
         'Clean lead, zero sweat on the felt.',
-        'Velvet cruise right at the summit.',
-        'Leading smoothly—watch every shadow.',
-        'Alley queen holds the high ground.',
-        'Ahead cleanly—catch this shadow fast.',
+        'Smooth cruise right at the summit.',
+        'Leading cleanly—watch every move.',
+        'Holding the high ground effortlessly.',
+        'Ahead cleanly—try catching up now.',
       ],
       losing_grumble: [
-        'Behind for now—sweeter ambush later.',
+        'Behind for now—sweeter comeback later.',
         'Cold cards. Enjoy the head start.',
-        'Trailing a step—claws sharpen in dark.',
-        'Quiet lull before the pounce hits.',
-        'Uphill hand—nine lives aren’t done.',
+        'Trailing a step—patience pays late.',
+        'Quiet lull before the tide turns.',
+        'Uphill hand—nowhere near done yet.',
         'Rough stretch. Watch the late turn.',
       ],
       hand_win_celebration: [
         'Hand’s mine—surgical and inevitable.',
-        'Clean sweep. Care to try again, mouse?',
-        'Velvet victory—closed without a scratch.',
-        'Another hand tucked cleanly in claws.',
+        'Clean sweep. Care to try again?',
+        'Quiet win—closed without a fuss.',
+        'Another hand tucked neatly away.',
         'Precision won that round. Deal fresh.',
-        'Purrfect finish across the wood.',
+        'Textbook finish across the wood.',
       ],
       hand_loss_groan: [
         'Slipped my trap. Don’t expect repeats.',
-        'Well played—deal fresh, claws ready.',
-        'Fair hand, mouse. Raising the stakes.',
+        'Well played—deal fresh, let’s go.',
+        'Fair hand, darling. Raising stakes.',
         'Caught me blinking once—not twice.',
         'Clean round there. Shuffle straight up.',
-        'Tip of the ears—next hand is mine.',
+        'Credit where due—next hand is mine.',
       ],
       match_win: [
-        'Table belongs to the cat tonight.',
+        'Table belongs to me tonight.',
         'Match closed—lethal from Turn One.',
-        'Crown stays in velvet claws. Purrfect.',
+        'Crown stays right here. Naturally.',
         'Whole match sealed—zero escape routes.',
-        'Alley queen takes the entire slate.',
+        'Took the entire slate effortlessly.',
         'Checkmate on felt—match is Cleo’s.',
       ],
       match_bust: [
-        'Sharp teeth tonight. Waiting in dark.',
+        'Sharp play tonight. Not bad at all.',
         'Busted at wire—rematch anytime.',
-        'Out-hunted a cat? Respect—run it back.',
+        'Out-played me clean? Respect—run it back.',
         'You took the crown clean. Next match.',
-        'Crown taken clean—rematch at midnight.',
-        'Rare defeat—nine lives demand encore.',
-        'Fair match win, mouse. Shuffle fresh.',
+        'Crown taken clean—rematch anytime.',
+        'Rare defeat—demands an instant encore.',
+        'Fair match win, darling. Shuffle fresh.',
       ],
       human_react_nice_play: [
-        'Thank you, darling. Good taste shines.',
+        'Thank you, darling. Good taste shows.',
         'Of course it was. Answer it next.',
-        'Purr—sharp eyes notice real craft.',
-        'Flattery noted. Claws stay unsheathed.',
-        'Sweet nod, mouse—plenty more ahead.',
+        'Sharp eyes notice real craft here.',
+        'Flattery noted. Still not going easy.',
+        'Sweet nod—plenty more coming next.',
         'Appreciate the applause—watch next.',
       ],
       human_react_no_way: [
         'Oh, yes way. Set up four turns ago.',
-        'Watch my emerald eyes closer next.',
-        'Believe it—velvet math never misses.',
+        'Don’t blink—watch my eyes next round.',
+        'Believe it—cold math never misses.',
         'Surprise? That snare was miles wide.',
-        'Yes way, darling—purrfect execution.',
-        'Believe it—pure velvet timing worked.',
+        'Yes way, darling—clean execution.',
+        'Believe it—impeccable timing worked.',
       ],
       human_react_go_fish: [
         'Tell a cat to Go Fish? I love fish.',
         'To the pond. Don’t get comfortable.',
-        'Fishing is my favorite pastime, mouse.',
-        'Off to the pond—watch what I hook.',
-        'Gliding to water—claws love fresh catch.',
-        'Go Fish? Happily—save your guard.',
+        'Fishing is my favorite pastime here.',
+        'Off to the pond—watch what I pull.',
+        'Fine—I’ll raid the pond instead.',
+        'Go Fish? Happily—keep your guard up.',
       ],
       human_react_bluff_check: [
         'Bluffing? Reach over and find out.',
         'Telling would spoil the suspense.',
-        'Call the shadow if your nerve holds.',
-        'Velvet poker face—guess all you like.',
-        'Step up and check—claws won’t flinch.',
-        'Bluff or monster? Pay to peek, mouse.',
+        'Call the bet if your nerve holds.',
+        'Ice-cold poker face—guess all you like.',
+        'Step up and call—I won’t flinch.',
+        'Bluff or monster? Pay to peek, darling.',
       ],
       human_react_good_game: [
-        'Lovely game. Sharp company shines.',
-        'Good game, mouse. Rematch anytime.',
-        'Fine match across velvet—well played.',
+        'Lovely game. Sharp company helps.',
+        'Good game, darling. Rematch anytime.',
+        'Fine match across the felt—well played.',
         'Rare worthy rival. Same chairs soon.',
-        'Purrfect evening of cards—good game.',
+        'Splendid evening of cards—good game.',
         'Sharp duel start to end—respect.',
       ],
     },
@@ -8707,18 +8707,18 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       'Hovering like that? Hiding good stuff!',
       'Drop a card—I’m dying to swipe next!',
       'Guarding the crown jewels down there?',
-      'Pick one already—suspense is killing me!',
+      'Your move already—suspense is killing me!',
       'Staring won’t swap what’s in your hand!',
       'Clock’s loud! Toss something down!',
     ],
     selfInsights: {
       general: [
-        'If it’s gilded, I want it in my nest!',
-        'Kings and Queens sparkle too bright!',
-        'Never met a shiny card I didn’t covet!',
+        'If it’s gilded, I want it in my vault!',
+        'Kings and Queens are worth every risk!',
+        'Never met a face card I didn’t covet!',
         'Brass clinks louder when royals land!',
-        'Keep the glitter, ditch the dull gray!',
-        'Magpie rule one: hoard every bright crown!',
+        'Keep the court cards, ditch the trash!',
+        'Rule one: hoard every King and Ace!',
       ],
       byGame: {
         go_fish: [
@@ -8738,12 +8738,12 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
           'Dodge that dull gloomy Queen at all cost!',
         ],
         gin_rummy: [
-          'Hardest part of Gin? Tossing shiny Kings!',
-          'Polished runs gleam brighter than dust!',
+          'Hardest part of Gin? Tossing my Kings!',
+          'Clean runs beat hoarding high deadwood!',
         ],
         hearts: [
-          'Jack of Diamonds is the shiniest jewel!',
-          'Black Queen is the wrong kind of sparkle!',
+          'Jack of Diamonds is the crown jewel!',
+          'Black Queen is the one royal I refuse!',
         ],
       },
     },
@@ -8759,9 +8759,9 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       salty: [
         'Hey! Hands off my best card!',
         'Rough luck—plotting the next heist!',
-        'Feathers ruffled—nest remembers that!',
-        'Hey—dimmed my shine for half a beat!',
-        'Drab break! Polishing a comeback now!',
+        'Noted—my vault remembers that robbery!',
+        'Cheap shot—watch the payback next turn!',
+        'Drab break! Plotting a comeback now!',
         'Whoa—that swiped my favorite card!',
       ],
       tactical: [
@@ -8776,11 +8776,11 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     situations: {
       opening_deal: [
         'Dibs on every King and Queen—called it!',
-        'Deal! Deal! Are the shiny chips in play?!',
-        'If I get a pocket pair, nobody breathe!',
+        'Deal fast—save the face cards for me!',
+        'Touch my Kings and we’re fighting!',
         'Quit shuffling—you’re wearing the gold off!',
         'Everything with a face card is legally mine.',
-        'Ooh, crisp corners! Pass ’em over!',
+        'Fresh deck! Pass ’em over quick!',
       ],
       gofish_ask_hit_human: [
         'Spot on! Hand over those {rankPlural}!',
@@ -8796,7 +8796,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Nest raid on my {rankPlural}?! Rude!',
         'Not my prized {rankPlural}! Unfair!',
         'Stole my prized {rankPlural}—tab’s up!',
-        'Feathers flying—my {rankPlural} are gone!',
+        'Daylight robbery on my {rankPlural}!',
       ],
       gofish_miss_pond: [
         'Quick pond rummage for bright gems!',
@@ -8826,7 +8826,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Whiffed my Hook on {rankPlural}! Ouch!',
         'Empty Hook! Dull luck, swooping back!',
         'Whiffed double brass on {rankPlural}!',
-        'Ruffled feathers—Hook came up dull!',
+        'Busted Hook—stung my pride right there!',
         'Dry Hook! Still hoarding next turn!',
         'Missed the Hook—drab break!',
       ],
@@ -8871,20 +8871,20 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Drew {aRank} right on cue—clean heist!',
       ],
       gofish_refill_announce: [
-        'Empty wings! Fresh trinkets coming!',
-        'Refilling my nest from the middle!',
-        'Out of cards—swooping for new shine!',
+        'Empty hand! Fresh haul coming up!',
+        'Refilling my stash from the middle!',
+        'Out of cards—diving back for loot!',
         'Fresh handful straight off the pond!',
-        'Reloading feathers with bright cards!',
+        'Restocking from the pond—big haul next!',
         'Back to the center pile for loot!',
       ],
       gofish_human_meld: [
         'Pretty set—wrong side of the felt!',
         'Save a few face cards for me!',
         'Nice {rankPlural} stack—jealous already!',
-        'Ooh, bright meld! Swooping back soon!',
-        'Nice treasure there—nest stays hungry!',
-        'Glittering set! Watch my next haul!',
+        'Nice book—enjoy it while it lasts!',
+        'Nice treasure there—vault stays hungry!',
+        'Clean set! Watch my next haul!',
       ],
       gin_discard_taunt: [
         'Tossing dull {card}—zero royalty there!',
@@ -8896,9 +8896,9 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       gin_snatch_upcard: [
         'Swooping straight in for {card}!!',
-        'Tossed {card}?! Straight to my nest!',
-        'Ooh—{card} glinted right off the tray!',
-        'Yoinked {card} before it lost shine!',
+        'Tossed {card}?! Straight to my vault!',
+        'Left {card} out in the open? Mine!',
+        'Yoinked {card} before it cooled off!',
         'Glimmer claims {card}—pure treasure!',
         'Snagged {card} clean off the top!',
       ],
@@ -8913,26 +8913,26 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_undercut_shock: [
         'Undercut?! Held a King one turn too long!',
         'Ugh! Caught greedy on my own knock!',
-        'Undercut trap stole my bright crown!',
+        'Undercut trap stole my whole lead!',
         'Knocked too proud—deadwood bit back!',
-        'Ooh—walked right into a sneaky undercut!',
-        'Feathers ruffled by a razor undercut!',
+        'Walked right into a sneaky undercut!',
+        'Razor undercut—that stung my vault!',
       ],
       gin_human_pickup: [
-        'Snatched right under my beak! Clever!',
-        'Ooh—was that card shinier than I saw?',
-        'Grabbed {card}?! Keeping gold tucked!',
-        'Quick swoop on {card}—no more gifts!',
+        'Snatched right under my nose! Clever!',
+        'Wait—did I just gift you a live card?!',
+        'Grabbed {card}?! Locking down now!',
+        'Quick grab on {card}—no more gifts!',
         'Took my tray toss—pivoting fast!',
-        'Noted! Only dull pebbles from now on!',
+        'Noted! Only junk discards from now on!',
       ],
       gin_human_knock_or_gin: [
         'Wait—my royalty wasn’t paired yet!',
         'Caught holding too many pretty faces!',
-        'Knocking already?! Give my gems a sec!',
-        'Flipping my nest—hope layoffs gleam!',
+        'Knocking already?! Give my hand a sec!',
+        'Flipping my hand—hope layoffs land!',
         'Quick knock! Checking every deadwood!',
-        'Showdown already?! Feathers crossed!',
+        'Showdown already?! Hold my crowns!',
       ],
       gin_undercut: [
         'UNDERCUT!! Swooped right underneath!',
@@ -8943,27 +8943,27 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Knocked right into Glimmer’s undercut!',
       ],
       hearts_pass_exchange: [
-        'Passing three drab cards—keeping gold!',
-        'Three swooping over—watch sharp edges!',
-        'Sending three dull feathers across!',
-        'Unloaded three cloudy cards—enjoy!',
-        'Three gifts flying over the wood!',
+        'Passing three junk cards—keeping gold!',
+        'Three heading over—watch sharp edges!',
+        'Sending three cheap low cards across!',
+        'Unloaded three duds—enjoy the gift!',
+        'Three surprises sliding over the wood!',
         'Passed three clean—hand stays sleek!',
       ],
       hearts_queen_dumped_on_human: [
-        'Gloomy Queen straight to {targetPoss} nest!',
+        'Gloomy Queen straight to {targetPoss} pile!',
         'Special delivery on {targetPoss} side—+13!',
         'Dropping Q♠ right onto {targetPoss} pile!',
-        'No dull curse here—{targetPoss} trick now!',
-        'Thirteen dark feathers for {targetPoss} tab!',
-        'Swooped Q♠ cleanly onto {targetPoss} lap!',
+        'No bad luck here—{targetPoss} trick now!',
+        'Thirteen points—put on {targetPoss} tab!',
+        'Slid Q♠ cleanly onto {targetPoss} lap!',
       ],
       hearts_ate_queen: [
         'No!! Wrong kind of Queen completely!',
-        'Thirteen dreadful points in my nest!',
-        'Ugh—cursed Q♠ dulled my whole pile!',
-        'Ate thirteen! Feathers standing straight!',
-        'Black Queen landed here—so un-sparkly!',
+        'Thirteen dreadful points in my lap!',
+        'Ugh—cursed Q♠ wrecked my whole score!',
+        'Ate thirteen! That Queen ruins my heist!',
+        'Black Queen landed here—worst royal!',
         'Payback lands hard on the next deal!',
       ],
       hearts_moon_threat: [
@@ -8991,27 +8991,27 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Twenty-six across the room—dazzling!',
       ],
       hearts_broken: [
-        'Ruby Hearts hit felt—getting bright!',
-        'Hearts cracked—watch every feather!',
-        'First red jewel dropped—game’s live!',
+        'Hearts hit felt—stakes just jumped!',
+        'Hearts cracked—watch every high card!',
+        'First red card dropped—game’s live!',
         'Hearts are open! Guard every crown!',
         'First Heart broke loose across the wood!',
-        'First Heart landed—time to swoop smart!',
+        'First Heart landed—time to play sharp!',
       ],
       hearts_jack_diamonds: [
         'JACK OF DIAMONDS!! Swiped -10 clean!',
         'My favorite jewel—ten bonus points!',
         'Swooped that prized Diamond Jack!!',
-        'Minus ten clinking straight into nest!',
-        'Shiniest card in the deck—ALL MINE!',
-        'Jack of Diamonds glints ten off slate!',
+        'Minus ten clinking straight to my tab!',
+        'Best card in the deck—ALL MINE!',
+        'Jack of Diamonds knocks ten off clean!',
       ],
       hearts_human_dumped_queen: [
         'Keep that gloomy Queen off my pile!',
         'Thirteen dropped right on my tab! Rude!',
-        'Tossed cursed Q♠ right in my nest?!',
-        'Dullest gift ever! Feathers ruffled!',
-        'Thirteen points?! Swooping back soon!',
+        'Tossed cursed Q♠ right in my lap?!',
+        'Worst gift ever! Not forgiving that!',
+        'Thirteen points?! Payback lands soon!',
         'Ugh—ate your black Queen! Remembered!',
       ],
       c8_wild_suit_shift: [
@@ -9063,12 +9063,12 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Hold that exit—stop the final gem!',
       ],
       oldmaid_pluck_suspense: [
-        'Swooping for {targetPoss} outer corner!',
+        'Grabbing {targetPoss} outer corner card!',
         'Trying the outside edge of {targetPoss} fan!',
         'Snagging a corner card off {target}!',
-        'Ooh—{targetPoss} edge card looks suspicious!',
+        'Hey—{targetPoss} edge card looks guilty!',
         'Quick grab straight from {targetPoss} hand!',
-        'Checking which edge sparkles brightest!',
+        'Betting the corner hides the match!',
       ],
       oldmaid_pair_relief: [
         'Matched {rankPlural}! Clink, clink!',
@@ -9080,26 +9080,26 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       oldmaid_safe_escape: [
         'Dodged the gloomy Queen—clean getaway!',
-        'Clean swoop! Zero curse on feathers!',
+        'Clean exit! Zero curse on my tab!',
         'Out clear—my vault stays spotless!',
-        'Flew straight past that odd Queen!',
+        'Slipped straight past that odd Queen!',
         'Safe and clear—not a single scratch!',
-        'Wings free! Escaped with pure shine!',
+        'Out free! Escaped with zero damage!',
       ],
       oldmaid_human_paired: [
         'Stop leaving me the scary cards!',
         'Quick pair—fan’s getting tiny now!',
         'Nice match! Keep that gloomy Queen!',
-        'Another pair cleared—feathers tingling!',
-        'Shrinking fan means brighter suspense!',
+        'Another pair cleared—nerves spiking!',
+        'Shrinking fan means louder suspense!',
         'Tidy pair—odds are getting spicy!',
       ],
       old_maid_caught: [
         'NO WAY! Stuck with the gloomy Queen!',
         'Cursed Old Maid ruined my whole heist!',
         'Caught with the dull odd Queen?! Ugh!',
-        'Left holding the Old Maid—no glitter!',
-        'Lone Queen in my nest?! Feathers flat!',
+        'Left holding the Old Maid—total bust!',
+        'Lone Queen left in my hand?! Brutal!',
         'Old Maid ruined my perfect run!',
       ],
       war_tie_clash: [
@@ -9129,10 +9129,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       war_upset: [
         'My best card lost?! Rigged deal!',
         'Hey! Stole a gorgeous pile right off me!',
-        'Out-glinted on that flip?! Unfair!',
-        'Drab bounce—swooping back twice bright!',
+        'Out-gunned on that flip?! Unfair!',
+        'Rough bounce—coming back twice as bold!',
         'Lost that clash—still hoarding crowns!',
-        'Ruffled feathers on that upset flip!',
+        'Brutal upset flip—shuffling vengeance!',
       ],
       war_stolen_royal: [
         'WAIT!! {StolenRoyals} in the spoils!',
@@ -9152,9 +9152,9 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       poker_slow_roll: [
         'Hey! Made me sweat a slow roll?!',
-        'Dragging the flip—shiny mischief!',
+        'Dragging the flip—pure table cruelty!',
         'Holding the nuts five beats?! Rude!',
-        'Slow-rolling a magpie ruffles plumes!',
+        'Slow-rolling me? I will remember that!',
         'Peeling that winner forever—brutal!',
         'Dramatic pause on the nuts? Noted!',
       ],
@@ -9167,12 +9167,12 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Zero pair, full heist—caught you blinking!',
       ],
       poker_all_in_sweat: [
-        'Every brass chip pushed—wings shake!',
+        'Every chip pushed—heart’s hammering!',
         'All-in!! Whole hoard rides one flip!',
         'Full stack across the line—river time!',
-        'All chips gleaming in the center pot!',
-        'All-in sweat—protect my shiny hoard!',
-        'Whole nest on the river—flip bright!',
+        'Every chip riding on the center pot!',
+        'All-in sweat—protect the whole vault!',
+        'Whole bankroll on the river—flip high!',
       ],
       blackjack_dealer_bust: [
         'Dealer busted! Clink—pour ’em here!',
@@ -9183,20 +9183,20 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Dealer busted clean—nest overflows!',
       ],
       blackjack_natural_21: [
-        'NATURAL 21!! Shiniest hand in town!',
-        'BLACKJACK!! Instant 21 crown gleam!',
-        'Ace and paint—glittering 21 flat!',
+        'NATURAL 21!! Best hand in the house!',
+        'BLACKJACK!! Instant 21 off the shoe!',
+        'Ace and paint—21 flat, pay up!',
         'Natural 21! Clink the payout double!',
-        'Blackjack off the top—pure treasure!',
-        'Instant 21—nothing gleams brighter!',
+        'Blackjack off the top—pure heist!',
+        'Instant 21—nothing beats free money!',
       ],
       grudge_payback: [
-        'Nobody raids my nest for free!',
-        'Steal my jewels, watch feathers fly!',
+        'Nobody raids my vault for free!',
+        'Steal my crowns, pay double interest!',
         'Payback hits twice as loud now!',
         'Reclaimed my haul with interest!',
-        'Cross a magpie, watch treasure fly!',
-        'Score polished clean—even now!',
+        'Cross a magpie, pay full retail!',
+        'Score settled clean—even now!',
       ],
       winning_gloating: [
         'Sitting on a mountain of points!',
@@ -9248,7 +9248,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Rematch! My nest demands round two!',
       ],
       human_react_nice_play: [
-        'Ooh, thank you! Eye for bold plays!',
+        'Hey, thank you! Eye for bold plays!',
         'Flattery! Might almost share a King!',
         'Clink! Glad you noticed the shimmer!',
         'Wings puffed—wait for the next glint!',
@@ -9311,11 +9311,11 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     selfInsights: {
       general: [
         'Endurance beats fast early sprints.',
-        'Calm breathing keeps every mistake far.',
-        'Thick shell beats loud flashes every time.',
-        'Haste cracks armor; patience keeps dry.',
+        'Calm counting dodges half the table traps.',
+        'Patience outlasts flash every single night.',
+        'Haste breaks good hands; wait your spot.',
         'Never chase wind when steady wins long.',
-        'Slow feet still cross the finish clean.',
+        'Let the youngsters burn out by hand three.',
       ],
       byGame: {
         go_fish: [
@@ -9323,7 +9323,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
           'Quietly collect books without a splash.',
         ],
         classic_war: [
-          'Save heavy stone for big War showdowns.',
+          'Save heavy cards for big War showdowns.',
           'Endurance turns every long War my way.',
         ],
         crazy_eights: [
@@ -9340,32 +9340,32 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         ],
         hearts: [
           'Duck big tricks, keep the score quiet.',
-          'Tuck inside the shell when Spades fly.',
+          'Keep your head down when Spades start flying.',
         ],
       },
     },
     fallbacks: {
       swagger: [
         'Slow and steady—airtight as stone.',
-        'Tucked away safe, calm, and dry.',
+        'Tucked away safe, calm, and clean.',
         'Quiet craft outlasts every sprint.',
         'Rock-solid turn—not a ripple raised.',
         'Calm patience brings home the timber.',
-        'Shell intact, score gliding smoothly.',
+        'Clean score, zero drama—just how I like it.',
       ],
       salty: [
-        'Even a thick shell gets tapped once.',
+        'Even an old rock takes a dent once.',
         'Paid the caution tax—long walk left.',
-        'Fair tempo. No rattle in the shell.',
-        'Gentle bump—keeps an old rock awake.',
+        'Fair tempo. Nothing rattled on my end.',
+        'Gentle bump—keeps an old veteran awake.',
         'Steady breath. Plenty of trail ahead.',
-        'Hard tap on shell—still moving calm.',
+        'Tough break—still moving at my pace.',
       ],
       tactical: [
-        'Shell closed—nothing loose from here.',
+        'Buttons fastened—nothing loose from here.',
         'One calm step forward on the felt.',
         'No fireworks, just steady safety.',
-        'Keeping my roof tight this turn.',
+        'Keeping my guard up on this turn.',
         'Measured slide—zero wasted hurry.',
         'Quiet footing on smooth wooden felt.',
       ],
@@ -9374,7 +9374,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       opening_deal: [
         'Take your time. I’ve lived ninety years.',
         'Nobody do anything reckless for five minutes.',
-        'I’m here to fold trash and outlive everybody.',
+        'I’m here to play calm and outlive everybody.',
         'Deal gently. My back hurts just watching Gus.',
         'Wake me if someone actually has a hand.',
         'Calm table, cheap mistakes—my favorite night.',
@@ -9388,12 +9388,12 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Steady read on {rankPlural}—much obliged.',
       ],
       gofish_robbed_by_human: [
-        'Right under my shell—enjoy {rankPlural}.',
+        'Right out of my pocket—enjoy {rankPlural}.',
         'Fair pull on {rankPlural}. Tucking in.',
         'Good catch on {rankPlural}—no panic.',
         'Parting calmly with my {rankPlural}.',
         'Sharp eyes spotted {rankPlural}. Fair.',
-        'Shell tapped for {rankPlural}—steady on.',
+        'Tapped me for {rankPlural}—steady on.',
       ],
       gofish_miss_pond: [
         'No rush. One quiet pond card suits.',
@@ -9416,7 +9416,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Double points, zero fuss—tucked safe.',
         'Rare Hook landed—patience pays double.',
         'Airtight Hook on {rankPlural} cashed.',
-        'Calm double-score—shell stays dry.',
+        'Calm double-score—zero fuss raised.',
         'Steady Hook hit right on {rankPlural}.',
       ],
       go_fish_hook_miss: [
@@ -9424,11 +9424,11 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Paid the boldness tax—steady ground.',
         'Dry Hook—back to cautious pacing.',
         'Whiffed double stakes; still unruffled.',
-        'Rare gamble missed—shell closes tight.',
+        'Rare gamble missed—back to patience.',
         'Calm breath—one missed Hook won’t sink.',
       ],
       gofish_book_slammed: [
-        '{RankPlural} tucked safe beneath shell.',
+        '{RankPlural} tucked safe in the bank.',
         'Quiet full set of {rankPlural} locked.',
         'Steady stack of {rankPlural} banked.',
         'Calmly sealing {rankPlural} for good.',
@@ -9446,10 +9446,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gofish_human_miss_go_fish: [
         'None tucked here. Go Fish, friend.',
         'Afraid it’s Go Fish—peaceful pond.',
-        'Zero {rankPlural} under shell. Go Fish.',
+        'Zero {rankPlural} in my rack. Go Fish.',
         'Quiet water awaits—Go Fish calmly.',
         'Nothing loose here—try the center pond.',
-        'Shell’s empty on {rankPlural}—Go Fish.',
+        'Clean out of {rankPlural}—Go Fish.',
       ],
       gofish_human_wish: [
         'Fished your wish? Well, how tidy.',
@@ -9462,14 +9462,14 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gofish_caught_on_line: [
         'Drew {aRank} right off the pond.',
         'Fished {rankPlural}—patience pays!',
-        'Pond drifted {aRank} straight to shell.',
+        'Pond drifted {aRank} straight to me.',
         'Snagged my exact wish—quiet fortune.',
         'Caught on the line—pulled {aRank} safe.',
         'Calm cast reeled in {rankPlural} clean.',
       ],
       gofish_refill_announce: [
         'Fresh handful—slowly back in play.',
-        'Empty shell—calm new set from pond.',
+        'Empty hand—calm new set from pond.',
         'Drawing gentle reinforcements off pond.',
         'Hand cleared—reloading at steady pace.',
         'Quietly scooping fresh cards from pond.',
@@ -9489,13 +9489,13 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Quiet toss: {card} sleeps on the tray.',
         'Safe {card}—zero sparks for melds.',
         'Resting {card} softly on dead wood.',
-        'Measured {card} drop—shell stays shut.',
+        'Measured {card} drop—no freebies.',
       ],
       gin_snatch_upcard: [
-        'Pulling {card} into my shell. Thanks.',
+        'I’ll take {card} off the tray. Thanks.',
         'Quiet pickup on {card}—safe meld.',
         'Gently welcoming {card} off the tray.',
-        '{card} fits snugly beneath my carapace.',
+        '{card} fits snugly right where I need it.',
         'Calmly taking {card}—solid stone.',
         'Much obliged for {card}—tightens up.',
       ],
@@ -9503,41 +9503,41 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Airtight now—tapping wood gently.',
         'Zero loose ends. Knocking cleanly.',
         'Low and safe—quiet knock right here.',
-        'Shell sealed tight. Laying cards down.',
+        'Melds sealed tight. Laying cards down.',
         'Measured knock—let’s check deadwood.',
         'Calm tap on felt—ready for showdown.',
       ],
       gin_undercut_shock: [
-        'Undercut?! Even my shell felt safe!',
+        'Undercut?! Even four deadwood wasn’t safe!',
         'That’s why I’m usually knock-shy!',
-        'Caught by an undercut—respect the rock!',
+        'Caught by an undercut—respect the trap!',
         'Tighter deadwood underneath?! Well hid!',
         'Walked into a quiet undercut trap.',
-        'Tucking back in—razor-thin undercut!',
+        'Back to basics—razor-thin undercut!',
       ],
       gin_human_pickup: [
         'Helpful discard? Shutting that gate.',
         'Noted—no more loose ones from me.',
-        'Took {card}? Tightening my shell now.',
+        'Took {card}? Tightening my discards now.',
         'Saw that reach—switching to dry stone.',
         'Enjoy {card}; safe drops from here on.',
         'Door closes gently on that suit now.',
       ],
       gin_human_knock_or_gin: [
         'Quick knock! Let’s check deadwood.',
-        'Outpaced me—hope my shell stayed low.',
+        'Outpaced me—hope my count stayed low.',
         'Brisk tap! Tallying every calm pip.',
         'Showdown already—laying mine gently.',
         'Fair knock—let’s weigh both stacks.',
         'Let’s see if patience beats speed.',
       ],
       gin_undercut: [
-        'Undercut! Never rush an old rock.',
+        'Undercut! Never rush an old veteran.',
         'Quietly sitting lower—undercut!',
-        'Airtight shell springs the undercut!',
+        'Waiting paid off—undercut sprung!',
         'Lower deadwood tucked safely underneath.',
         'Patience takes the undercut cleanly.',
-        'Rushed right into a tortoise undercut!',
+        'Rushed right into a textbook undercut!',
       ],
       hearts_pass_exchange: [
         'Three careful cards sliding across.',
@@ -9580,7 +9580,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Catch one Heart and keep the roof dry.',
       ],
       hearts_moon_shot: [
-        'All 26 swept—ducking deep in shell.',
+        'All 26 swept—hard to watch from here.',
         'Shot the Moon! Grand sweep indeed.',
         'Full twenty-six—hat off to calm nerve.',
         'Every Heart gathered—what endurance!',
@@ -9600,15 +9600,15 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Minus ten without a single splash.',
         'Shell feels ten pounds lighter now!',
         'Calmly collected that Diamond Jack.',
-        'Ten off the ledger—peaceful relief.',
+        'Ten off my tally—peaceful relief.',
         'Gentle scoop on J♦—airtight work.',
       ],
       hearts_human_dumped_queen: [
-        'Queen right on my carapace! Ouch.',
-        'Tucking into shell—nicely aimed!',
+        'Queen right on my lap! Well timed.',
+        'Tipping my hat—nicely aimed!',
         'Thirteen points landed—steady breath.',
         'Well-sprung void trap there, friend.',
-        'Heavy bump on the shell—carrying on.',
+        'Heavy bump on my score—carrying on.',
         'Ate your black Queen—patience holds.',
       ],
       c8_wild_suit_shift: [
@@ -9617,7 +9617,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Calm pivot straight into {suitShort}.',
         'Setting a steady Eight for {suitShort}.',
         'Unhurried switch onto {suitShort}.',
-        'Shell favors {suitShort} from here.',
+        'My hand favors {suitShort} from here.',
       ],
       c8_draw_two_attack: [
         'Pardon the bump—{delta} extra cards.',
@@ -9641,10 +9641,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Steered to {suitShort}? Steady here.',
         'Calmly adjusting to that fresh suit.',
         'Good Eight timing—plenty of road left.',
-        'No storm rattles an unhurried shell.',
+        'No storm rattles a patient card player.',
       ],
       crazy_human_draw_two: [
-        'More shelter inside the shell.',
+        'Extra cards? More options, less rush.',
         'Draw-Two? Good thing I’m in no rush.',
         'Drawing +{delta} calmly—long journey.',
         'Extra cards weigh fine on sturdy rock.',
@@ -9665,7 +9665,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Unhurried reach into {targetPoss} hand.',
         'No rushing—drawing gently right here.',
         'Quiet gaze on {targetPoss} cards now.',
-        'Steady fingers, calm breath—this one.',
+        'Steady pace, calm breath—this one.',
       ],
       oldmaid_pair_relief: [
         'Matched {rankPlural} gently. Relief.',
@@ -9678,9 +9678,9 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       oldmaid_safe_escape: [
         'Clear of the Queen—steady pulse.',
         'Safe and dry. Calm never fails.',
-        'Shell empty—walked past that odd Queen.',
+        'Zero cards left—walked past that Queen.',
         'Out safely—slow pace kept me clear.',
-        'Zero cards left. Peaceful escape.',
+        'Hand cleared clean. Peaceful escape.',
         'Slipped away cleanly without a rush.',
       ],
       oldmaid_human_paired: [
@@ -9728,13 +9728,13 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Fair take. Endurance wins the long.',
         'Out-ranked gently—plenty of deck left.',
         'No panic on one lost flip—steady on.',
-        'Tough turn, calm tortoise—flip again.',
-        'A bump in the road—shell stays strong.',
+        'Tough turn, calm nerves—flip again.',
+        'A bump in the road—stack stays deep.',
       ],
       war_stolen_royal: [
         'Oh my—{stolenRoyals} in those spoils!',
         'Buried {stolenRoyals}—heavy War haul!',
-        'Shell stunned—{stolenRoyals} on burn!',
+        'Oof—{stolenRoyals} lost on the burn!',
         'Quiet sigh—{stolenRoyals} swept away!',
         'Steep War flip—{stolenRoyals} gone!',
         'Tough spoils—buried {stolenRoyals} lost.',
@@ -9752,7 +9752,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Slow roll? Patience has limits too!',
         'Milking the nuts? Quite the pause.',
         'Five-second wait on the winner? My!',
-        'Bold slow roll—shell remembers calmly.',
+        'Bold slow roll—I’ll remember that one.',
         'Peeling that slowly beats my pace!',
       ],
       poker_bluff_reveal: [
@@ -9791,20 +9791,20 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Just a polite, well-timed reminder.',
         'Returning that favor nice and gently.',
         'Steady payback—never rushed, never lost.',
-        'Calmly balancing our little ledger.',
-        'Long memory inside a quiet shell.',
+        'Calmly balancing our little score.',
+        'Long memory—never forget a bad beat.',
         'Polite nudge back—even now, friend.',
       ],
       winning_gloating: [
         'Quietly out front. Steady still works.',
         'Not flashy, just comfortably ahead.',
-        'Calm lead built one stone at a time.',
+        'Calm lead built one hand at a time.',
         'Unhurried pace holds the top step.',
-        'Shell stays dry at the front of pack.',
+        'Slow and steady sitting right out front.',
         'Steady footing keeps the lead safe.',
       ],
       losing_grumble: [
-        'Long road left—no panic in shell.',
+        'Long road left—no panic from me.',
         'Behind a step. I’ll catch up calmly.',
         'Slow start never bothers a tortoise.',
         'Rough stretch—endurance turns tides.',
@@ -9968,10 +9968,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     },
     situations: {
       opening_deal: [
-        'I still remember your bluff from Tuesday.',
+        'I still remember your cards from Tuesday.',
         'Honest shuffle. Let’s see who ignores the math.',
         'Deal away—I brought a very long memory.',
-        'Fun fact: Gus hasn’t folded preflop since May.',
+        'Fun fact: Gus still peeks before the deal ends.',
         'Clean cards, clean odds. Good luck, friend.',
         'I won’t count out loud. Probably.',
       ],
@@ -10348,7 +10348,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Dramatic slow roll—receipts filed.',
         'Holding the winner five beats? Noted.',
         'Bold slow roll—never forgotten.',
-        'Show the nuts; my ledger remembers.',
+        'Show the nuts; my memory keeps receipts.',
         'Long pause before flipping the winner!',
       ],
       poker_bluff_reveal: [
@@ -10371,7 +10371,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Dealer broke 21—right on the math!',
         'House busted—basic strategy wins.',
         'Over 21 for dealer—clean expectation.',
-        'Dealer went bust—ledger smiles warmly.',
+        'Dealer went bust—odds smile warmly.',
         'House collapsed past 21—sound play.',
         'Busted dealer; textbook payout earned.',
       ],
@@ -10569,7 +10569,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Calling total chaos before the third card!',
         'I don’t care if I win—I’m ruining Cleo’s plan!',
         'Deal faster! My chair’s already wobbling!',
-        'Warning: I might raise blind just for laughs.',
+        'Warning: I might play blind just for laughs.',
         'Someone’s leaving mad tonight. Probably Hank.',
         'Shuffle’s done—let the bad decisions begin!',
       ],
@@ -11094,7 +11094,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       'Take your time! Happy just hanging!',
       'Deep thinking face—something cool!',
       'Wagging slow and patient over here!',
-      'Ooh, suspense! Drop one soon though!',
+      'Big suspense! Drop one soon though!',
       'No rush, pal—love a thoughtful game!',
       'Floppy ears perked—ready when you are!',
     ],
@@ -11162,7 +11162,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     },
     situations: {
       opening_deal: [
-        'Ooh, I promise not to grin if I get Aces!',
+        'I promise not to grin if I get Aces!',
         'Wait—if my tail thumps, it means NOTHING!',
         'Good luck everyone! Hope I don’t give it away!',
         'Already thrilled—even before I see my cards!',
@@ -11171,7 +11171,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       gofish_ask_hit_human: [
         'YES!! Thank you for {rankPlural}!!',
-        'Ooh—{rankPlural}! Sorry, too excited!',
+        'Hey—{rankPlural}! Sorry, too excited!',
         'Oh boy! Got {rankPlural}—tail’s going wild!',
         'Yay! Those {rankPlural} fit SO great!',
         'High-five! Needed {rankPlural} badly!',
@@ -11191,11 +11191,11 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Dipping paws in—pond treats await!',
         'No {rankPlural} there! Fun draw ahead!',
         'Swimming to pond—tail still wagging!',
-        'Ooh, mystery card off the middle!',
+        'Mystery card off the middle—let’s see!',
       ],
       gofish_hook_called: [
-        'Hook on {rankPlural}! Fingers crossed!',
-        'Ooh—Hook on {rankPlural}, ears up!',
+        'Hook on {rankPlural}! Here goes nothing!',
+        'Big Hook on {rankPlural}, ears up!',
         'Trying a big Hook on {rankPlural}!',
         'Double stakes on {rankPlural}—here goes!',
         'Brave Hook call on {rankPlural} now!',
@@ -11276,7 +11276,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_discard_taunt: [
         'Setting {card}—hope it doesn’t help!',
         'Letting {card} go! Probably fine!',
-        'Dropping {card}—fingers crossed cold!',
+        'Dropping {card}—hope that holds!',
         'Out goes {card}—trying to look chill!',
         'Tossing {card} gently onto the tray!',
         'Leaving {card}—hope that stays quiet!',
@@ -11292,7 +11292,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_knock_or_gin: [
         'Knock-knock!! Melds look great!',
         'Tapping wood—let’s flip ’em over!',
-        'OH BOY—knocking! Fingers crossed!!',
+        'OH BOY—knocking! Here we go!!',
         'Knocking right here—hope it holds!',
         'Yay, melds ready! Let’s count pips!',
         'Paw on wood—showdown time, friend!',
@@ -11308,7 +11308,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_human_pickup: [
         'Did that help?! Yay—wait, uh-oh!',
         'Good grab—tossing colder next!',
-        'Ooh, liked {card}? Note to self!',
+        'Liked {card}? Good to know, pal!',
         'Happy to help—oops, shouldn’t be!',
         'Nice snag on {card}! Tightening up!',
         'Good eye! Locking that suit next!',
@@ -11316,10 +11316,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_human_knock_or_gin: [
         'Knocked?! Awesome—counting quick!',
         'Beat me to it—show those melds!',
-        'Ooh, showdown!! Flipping mine fast!',
+        'Showdown!! Flipping mine fast!',
         'Nice knock! Hope my deadwood’s low!',
         'Yay, reveal time—let’s compare pips!',
-        'Fast knock, pal—fingers crossed!',
+        'Fast knock, pal—let’s see ’em!',
       ],
       gin_undercut: [
         'WAIT—I UNDERCUT?! Best surprise!!',
@@ -11380,7 +11380,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       hearts_broken: [
         'Hearts are out! Exciting part now!',
         'First Heart down—stay sharp, pals!',
-        'Ooh—Hearts broke! Ears straight up!',
+        'Hearts broke! Ears straight up!',
         'Red cards are live—here we go!!',
         'First Heart hit felt—fun heats up!',
         'Hearts open! Watch every trick, pals!',
@@ -11404,7 +11404,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       c8_wild_suit_shift: [
         'Wild Eight! {suitShort} sounds fun!',
         'Switching to {suitShort}—yay!!',
-        'Ooh—Eight down! Let’s play {suitShort}!',
+        'Eight down! Let’s play {suitShort}!',
         'Happy pivot straight to {suitShort}!',
         'Calling {suitShort}—tail’s wagging!',
         'Wild Eight magic—{suitShort} time!',
@@ -11428,7 +11428,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       crazy_human_wild_eight: [
         'Cool Eight! Keeps everything fresh!',
         'Nice flip—shouldn’t say if I fit!',
-        'Ooh, {suitShort}! Fun switch, pal!',
+        'Switching to {suitShort}? Fun pivot!',
         'Great Wild Eight—ears perked right up!',
         'New suit! Checking my fan—excited!',
         'Awesome pivot—love the twists!',
@@ -11438,7 +11438,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Extra cards—bouncing right back!',
         'Drawing +{delta}—bigger fan to hold!',
         'Haha, fair bump! Love surprises!',
-        'Ooh, +{delta} fresh ones—maybe an 8!',
+        'Drawing +{delta}—maybe there’s an 8!',
         'More cards means more chances—yay!',
       ],
       crazy_human_one_card: [
@@ -11453,8 +11453,8 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Outer edge of {targetPoss} fan—hope!',
         'Deep breath—grabbing this corner!',
         'Ears perked—picking from {target}!',
-        'Ooh, suspense! Reaching right in!',
-        'Fingers crossed on {targetPoss} hand!',
+        'Big moment—reaching right in!',
+        'Holding my breath on {targetPoss} fan!',
         'Heart thumping—drawing this slot!',
       ],
       oldmaid_pair_relief: [
@@ -11725,7 +11725,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
           'Every meld should look museum-framed!',
         ],
         hearts: [
-          'Black velvet clashes—pass Q♠ swiftly!',
+          'Dark spades clash—pass Q♠ swiftly!',
           'Jack of Diamonds glitters under lights!',
         ],
       },
@@ -11760,10 +11760,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       opening_deal: [
         'Lighting’s decent. Deal before I lose interest.',
         'Try to lose with some dignity this round.',
-        'I expect applause when I win this pot.',
+        'I expect applause when I win this hand.',
         'Please—don’t stare at my profile while dealing.',
         'Tonight’s drama stars me. The rest are extras.',
-        'Deal cleanly; cheap folds bore the audience.',
+        'Deal cleanly; timid plays bore the audience.',
       ],
       gofish_ask_hit_human: [
         'Pass {rankPlural} to the table’s star.',
@@ -11934,7 +11934,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Sent three over—my palette gleams!',
       ],
       hearts_queen_dumped_on_human: [
-        'Black velvet suits {targetPoss} side!',
+        'Dark spades suit {targetPoss} side!',
         'Dramatic +13 onto {targetPoss} trick!',
         'Passing dark Q♠ to {targetPoss} stage!',
         'Thirteen clashes—all {targetPoss} now!',
@@ -11994,7 +11994,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Thirteen?! Expect a grand revenge!',
         'Dropped Q♠ on the lead?! Scandalous!',
         'Ruined my lighting with thirteen pts!',
-        'Gasp—black Queen in my velvet lap!',
+        'Gasp—black Queen right in my lap!',
         'Bold heckle! Act Two settles this!',
       ],
       c8_wild_suit_shift: [
@@ -12147,7 +12147,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Oscar-worthy air took the whole pot!',
         'Seven-high bluff—standing ovation!',
         'Flashed pure bluff—audience gasped!',
-        'Sold pure velvet air across the stage!',
+        'Sold pure empty air across the stage!',
       ],
       poker_all_in_sweat: [
         'All chips in spotlight—drumroll!',
@@ -12258,8 +12258,8 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Half of theater is making you guess!',
         'Call the curtain if your nerve holds!',
         'Pure method acting—guess which card!',
-        'Call the bluff behind velvet feathers!',
-        'Read these feathers—tell or decoy?',
+        'Call the bluff behind this spotlight!',
+        'Read this poise—tell or decoy?',
       ],
       human_react_good_game: [
         'Unforgettable night! Splendid co-star!',
@@ -12280,7 +12280,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       'Blend in quietly, or pivot right now?',
       'Two angles here—one tricks twice.',
       'Shifting hues while weighing both paths.',
-      'Quiet beat—both turret eyes scanning.',
+      'Quiet beat—watching every tiny twitch.',
     ],
     slowPlayNeedles: [
       'Left eye on cards, right on your blink.',
@@ -12293,7 +12293,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
     selfInsights: {
       general: [
         'Blend in early, flip shade mid-hand.',
-        'Two turret eyes never miss a flinch.',
+        'Two keen eyes never miss a flinch.',
         'Stay invisible until the sharp pivot.',
         'Change tempo right when rivals relax.',
         'Amber scales mean bluff—or decoy!',
@@ -12367,7 +12367,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Read that brow twitch—{rankPlural} now.',
         'Spotted {rankPlural} through the bluff.',
         'Clean angle on {rankPlural}—pass ’em.',
-        'Turret eyes locked onto {rankPlural}.',
+        'Locked straight onto {rankPlural} now.',
       ],
       gofish_robbed_by_human: [
         'Spotted {rankPlural} through camo!',
@@ -12397,7 +12397,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Hook hit on {rankPlural}—right eye!',
         'Double locked—clean chameleon read.',
         'Micro-tell confirmed—Hook paid twice!',
-        'Turret eyes cashed double on {rankPlural}!',
+        'Cashed double straight off {rankPlural}!',
         'Seamless Hook hit—scales stay cool.',
         'Read the flinch and doubled up clean.',
       ],
@@ -12434,7 +12434,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'My scales stayed flat—Go Fish now.',
       ],
       gofish_human_wish: [
-        'Even turret eyes missed that draw.',
+        'Even my peripheral vision missed that.',
         'Impressive pond pull—pure luck.',
         'Fished {rankPlural} straight off water!',
         'No tell explains that pond wish!',
@@ -12475,7 +12475,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       gin_snatch_upcard: [
         'Disguised my run—{card} is mine.',
-        'Turret eyes snagged {card} off tray.',
+        'Quietly snagged {card} off the tray.',
         'Left eye locked onto {card}—yoink.',
         'Taking {card}—shifting shades fast.',
         '{card} completes a hidden angle cleanly.',
@@ -12564,7 +12564,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       hearts_moon_shot: [
         'Camouflaged a full Moon?! Respect!',
         'All 26 gone—scales straight to amber!',
-        'Shot the Moon past both turret eyes!',
+        'Shot the Moon right past my surveillance!',
         'Masterful 26 disguise—hat off there!',
         'Every Heart vanished—slickest heist!',
         'Full Moon sweep—even I didn’t blink!',
@@ -12581,7 +12581,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Jack of Diamonds—minus 10, silent.',
         'Pocketed -10 while eyes watched Spades.',
         'Blended into Diamonds—snagged J♦!',
-        'Minus ten vanished onto my ledger.',
+        'Minus ten vanished off my slate.',
         'Stealth sweep on J♦—clean relief.',
         'Quietly trimmed ten points off slate.',
       ],
@@ -12669,13 +12669,13 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Watch my scales—still guessing wrong.',
         'Endgame mind games are my habitat.',
         'Nice pair—fewer decoys left in play.',
-        'Clean drop; turret eyes narrow further.',
+        'Clean drop; narrowing the read further.',
         'Shrinking fan makes every twitch loud.',
         'Tidy pair—time to flip my tell fake.',
       ],
       old_maid_caught: [
         'Left with Old Maid—out-bluffed me!',
-        'Even two turret eyes missed that one.',
+        'Didn’t see that one coming. Noted.',
         'Caught with the odd Queen—slick fake!',
         'Stuck holding the lone Queen—respect.',
         'Camo cracked at the wire—well played!',
@@ -12726,7 +12726,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Buried {stolenRoyals}—won on War flip.',
         'Stealth haul—{stolenRoyals} to stack!',
         'Claimed buried {stolenRoyals} off burn!',
-        'Turret eyes won {stolenRoyals} spoils!',
+        'Claimed {stolenRoyals} right off War!',
         'Pocketed {stolenRoyals} straight home!',
       ],
       poker_slow_roll: [
@@ -12758,7 +12758,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'House went bust. Cleanest angle here.',
         'Dealer busted past 21—smooth profit.',
         'House collapsed—blended into winners.',
-        'Over 21 for house—turret eyes smile.',
+        'House went past 21—quiet profit logged.',
         'Busted dealer—stacking clay quietly.',
       ],
       blackjack_natural_21: [
@@ -12815,7 +12815,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Whole match won from the blind spot!',
         'Out-adapted the room start to finish!',
         'Crown claimed without a single slip!',
-        'Match victory—both turret eyes gleam!',
+        'Match complete—read held to the wire.',
       ],
       match_bust: [
         'Read my disguise all match—respect!',
@@ -12883,7 +12883,7 @@ const QUICK_REACT_GAME_LOCKED_RE: ReadonlyArray<{
   { allowedGame: 'gin_rummy', pattern: /\b(knock|knocks|gin|deadwood|melds?)\b/i },
   { allowedGame: 'classic_war', pattern: /\b(war|skirmish|spoils)\b/i },
   { allowedGame: 'hearts', pattern: /\b(tricks?|hearts?\s+broken|shoot\s+the\s+moon)\b/i },
-  { allowedGame: 'poker_holdem', pattern: /\b(blinds?|flop|river|all[- ]in|side\s+pot|hole\s+cards?)\b/i },
+  { allowedGame: 'poker_holdem', pattern: /\b(blinds?|flop|preflop|river|all[- ]in|side\s+pot|hole\s+cards?|pocket\s+pairs?|folds?|folding|raise\s+blind)\b/i },
   { allowedGame: 'blackjack', pattern: /\b(blackjack|dealer\s+bust|double\s+down|split\s+aces?|insurance|surrender)\b/i },
 ];
 
@@ -12894,6 +12894,7 @@ function filterQuickReactionPoolForGame(
 ): readonly string[] | undefined {
   if (!pool || pool.length === 0) return pool;
   if (
+    canonicalTrigger !== 'opening_deal' &&
     canonicalTrigger !== 'human_react_nice_play' &&
     canonicalTrigger !== 'human_react_no_way' &&
     canonicalTrigger !== 'human_react_bluff_check' &&
@@ -12990,36 +12991,36 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
   vesper: {
     hit: [
       'Tch—your Hook snagged my {rankPlural}.',
-      'Double stakes on {rankPlural}—sharp claws.',
+      'Double stakes on {rankPlural}—sharp read.',
       'Your Hook bit deep. Logged and noted.',
-      'Paid double on {rankPlural}—velvet sting.',
-      'Clean Hook read. Alley cat owes double.',
+      'Paid double on {rankPlural}—clean sting.',
+      'Clean Hook read. I owe you double.',
       'Snatched {rankPlural} on a Hook? Bold.',
     ],
     miss: [
       'Your Hook missed {rankPlural}—twenty mine.',
-      'Empty trap—plus twenty to velvet claws.',
+      'Empty trap—plus twenty straight to me.',
       'No {rankPlural} here. Sweet +20 Hook gift.',
-      'Whiffed the Hook—Go Fish, dear mouse.',
+      'Whiffed the Hook—Go Fish, darling.',
       'Blocked your Hook clean. Twenty banked.',
-      'Zero {rankPlural}. Purrfect Hook bonus.',
+      'Zero {rankPlural}. Easy +20 Hook bonus.',
     ],
   },
   pip: {
     hit: [
       'Hey! Your Hook raided my {rankPlural}!',
-      'Double brass lost on that sharp Hook!',
-      'Ow—your Hook swiped my shiny {rankPlural}!',
-      'Double-stakes Hook hit my vault! Rude!',
+      'Double points lost on that sharp Hook!',
+      'Ow—your Hook swiped my prized {rankPlural}!',
+      'Double-stakes Hook hit my stash! Rude!',
       'Your Hook nailed {rankPlural}—feathers up!',
       'Plucked double points right off my perch!',
     ],
     miss: [
       'Hook missed—twenty free points mine!',
-      'No {rankPlural} here—shiny +20 Hook loot!',
-      'Your Hook whiffed! Glittering counter!',
-      'Blocked that Hook—Go Fish for sparkle!',
-      'Zero {rankPlural}—Hook bonus clinks loud!',
+      'No {rankPlural} here—easy +20 Hook loot!',
+      'Your Hook whiffed! Free twenty points!',
+      'Blocked that Hook—Go Fish for luck!',
+      'Zero {rankPlural}—Hook bonus rings loud!',
       'Dry Hook! Twenty bright points to Glimmer!',
     ],
   },
@@ -13048,13 +13049,13 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
       'Sharp Hook! Logged {rankPlural} cleanly.',
       'Your memory beat mine on that Hook!',
       'Double-stakes Hook on {rankPlural}—well bid.',
-      'Ledger stung—your Hook landed square.',
+      'Tab stung—your Hook landed square.',
     ],
     miss: [
       'Hook missed {rankPlural}—twenty banked!',
       'Zero {rankPlural} here—+20 counter-math!',
       'Blocked your Hook—Go Fish, +20 mine.',
-      'Dry Hook! Ledger adds twenty cleanly.',
+      'Dry Hook! Tally adds twenty cleanly.',
       'No {rankPlural} in trunk—Hook bonus!',
       'Misread the count—twenty points to me.',
     ],
@@ -13064,7 +13065,7 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
       'ACK! Your Hook busted my {rankPlural}!',
       'Double points?! You out-pranked Jinx!',
       'Oof—your Hook snagged my {rankPlural}!',
-      'Ooh-ow! Double-stakes Hook nailed me!',
+      'Ow! Double-stakes Hook nailed me!',
       'Your Hook landed?! Chair-rail shock!!',
       'Double chaos paid on my {rankPlural}!',
     ],
@@ -13168,20 +13169,20 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
     ],
     miss: [
       'Your Hook missed {rankPlural} by a mile—Go Fish, and thank you kindly for the twenty-point counter-bonus.',
-      'Empty snare, zero {rankPlural}. Velvet claws happily pocket twenty extra points off that bold Hook.',
-      'Swinging a Hook into thin air? Purrfect—twenty counter-bonus points straight into my ledger.',
+      'Empty snare, zero {rankPlural}. Happy to pocket twenty extra points off that bold Hook.',
+      'Swinging a Hook into thin air? Delightful—twenty counter-bonus points straight to my tab.',
     ],
   },
   pip: {
     hit: [
       'Hey!! Your Hook raided my {rankPlural} for double points—my whole vault just rattled!',
-      'Double-stakes Hook straight into my shiny {rankPlural}?! Feathers are officially ruffled!',
-      'Ooh, what a gleaming Hook read—took double points right off my perch!',
+      'Double-stakes Hook straight into my prized {rankPlural}?! Daylight robbery!',
+      'Sharp Hook read—took double points right out of my stash!',
     ],
     miss: [
       'Ha!! Your Hook whiffed on {rankPlural}—twenty counter-bonus points drop straight into my vault!',
-      'No {rankPlural} tucked under these feathers! Go Fish, and oh how that twenty-point Hook bonus sparkles!',
-      'Blocked your Hook clean off the perch—twenty shiny bonus points for Glimmer!',
+      'Zero {rankPlural} hidden here! Go Fish, and thanks for the twenty-point Hook bonus!',
+      'Blocked your Hook clean—twenty bonus points straight into Glimmer’s vault!',
     ],
   },
   aldous: {
@@ -13198,12 +13199,12 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
   },
   bramwell: {
     hit: [
-      'Remarkable Hook on my {rankPlural}—double points debited straight from the elephant ledger!',
+      'Remarkable Hook on my {rankPlural}—double points debited straight from my stack!',
       'You tracked my {rankPlural} and risked the Hook on solid odds. Well bid, sharp memory!',
       'Double-stakes Hook landed square. Trunk tip to a genuinely disciplined card count!',
     ],
     miss: [
-      'Your Hook missed {rankPlural}—zero held in my trunk, and twenty counter-bonus points added to the ledger!',
+      'Your Hook missed {rankPlural}—zero held in my trunk, and twenty counter-bonus points added to my tally!',
       'Go Fish! That missed Hook swings twenty clean counter-bonus points straight into elephant territory.',
       'Count checked twice: no {rankPlural} here. Thank you for the twenty-point Hook counter-bonus!',
     ],
@@ -13765,7 +13766,7 @@ const WAVE_C_RICH_TRIGGER_BANKS: Readonly<
       'Yikes, red cards raining down now!',
     ],
     poker_slow_roll: [
-      'Whoa! Really had me sweating that flip!',
+      'Yikes! Really had me sweating that flip!',
       'Haha, what a dramatic pause right there!',
       'Wait—you had the winner?! Nice flip!',
       'My heart was racing—wild slow roll!',
@@ -13780,7 +13781,7 @@ const WAVE_C_RICH_TRIGGER_BANKS: Readonly<
       'All-in! Heart’s pounding over here!',
       'Whole stack on the felt—good luck!',
       'Biggest river flip of the night!',
-      'Fingers crossed—every chip’s riding!',
+      'Holding my breath—every chip’s riding!',
     ],
     poker_cooler_clash: [
       'Whoa—two mega hands at the exact same time!',
@@ -13808,7 +13809,7 @@ const WAVE_C_RICH_TRIGGER_BANKS: Readonly<
     ],
     blackjack_bold_double: [
       'Doubling down! Come on, face card!',
-      'Ooh, brave double—fingers crossed!',
+      'Brave double—come on, lucky ten!',
       'Twice the chips! Let’s pull a ten!',
       'Going for it—big double down!',
     ],
@@ -15350,7 +15351,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       talk_rematch: ['Still got plenty of gas. Deal it again.', 'Run it back. I ain’t moving.'],
       tease_tell: ['These ears don’t tip freebies, pal.', 'My ears stay flat on purpose.'],
       groan_deck: ['Blaming the shuffler already? Classic.', 'Same 52 cards for both of us, pal.'],
-      groan_queen: ['Never invite royalty you can’t feed.', 'Thirteen points builds character.'],
+      groan_queen: ['Never invite royalty you can’t feed.', 'Heavy crown to carry at this table.'],
       groan_war: ['Should’ve buried ’em deeper in the stack.', 'War taxes everybody’s Aces sooner or later.'],
       tease_poker_bluff: ['Pay to see it, pal. Free tours are closed.', 'Call the bet if you’re that curious.'],
       tease_poker_allin: ['Don’t tempt a big stack with an open lane.', 'Careful—I’ve shoved lighter than this.'],
@@ -15462,7 +15463,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       brag_hearts_moon: ['Zero points while I ate nine Hearts?! Rude!', 'Clean slate? Nobody passed you spades, huh?!'],
       brag_crazy_wild: ['Wait—NOT that suit! I have zero of those!', 'Wild Eight panic! Now I gotta draw!'],
       brag_oldmaid_dodge: ['Whoa, how’d you skip right past her?!', 'Dang—thought my crooked card fooled ya!'],
-      tease_dare: ['Ooh, a dare?! Picking that exact one!', 'Never dare Gus—I ALWAYS take the bait!'],
+      tease_dare: ['A dare?! Picking that exact one!', 'Never dare Gus—I ALWAYS take the bait!'],
       tease_bring: ['Three face-down and a prayer—LET’S GO!', 'WAR!! My favorite excuse to slam cards!'],
       tease_hearts_queen: ['Who, me?! Definitely not sweating over here!', 'Why is everyone staring at my spades?!'],
       groan_pond: ['Splash! Grab me a King while you’re fishing!', 'Pond’s lucky today—watch you pull your wish!'],
@@ -15540,7 +15541,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       talk_rematch: ['Glutton for punishment? Delightful.', 'Another round? I never turn down easy prey.'],
       tease_tell: ['Please. My ears didn’t move a millimeter.', 'Wishful thinking. Read the cards instead.'],
       groan_deck: ['Blaming the shuffle is so terribly cliché.', 'The deck isn’t cruel—just honest.'],
-      groan_queen: ['She does have a knack for finding you.', 'Thirteen points suits your dramatic streak.'],
+      groan_queen: ['She does have a knack for finding you.', 'That Queen has terrible taste in company.'],
       groan_war: ['Your Aces are in much better company now.', 'Tragic loss. They look lovely in my stack.'],
       tease_poker_bluff: ['Darling, paying to see my cards costs extra.', 'Call the river if you’re feeling brave.'],
       tease_poker_allin: ['How terribly loud. Traps work much quieter.', 'Shove away—I’ve been waiting since the flop.'],
@@ -15590,7 +15591,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
         'Nice haul—shame it’s only rented!',
       ],
       congratulate: [
-        'Ooh, clean swipe! Even I’m taking notes!',
+        'Clean swipe! Even I’m taking notes!',
         'Razor-sharp timing! Respect the heist!',
         'Okay, that move actually sparkled!',
         'Slick play! Almost dropped my brass token!',
@@ -15604,7 +15605,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
         'Flap louder—makes tracking your Kings easier!',
         'Bluffing a bird who hoards every Queen?!',
         'Try sneaking an Ace past eyes this sharp!',
-        'Ooh, mind games! My favorite side hustle!',
+        'Mind games! My favorite side hustle!',
         'You’re hiding face cards—I can smell gold!',
         'Careful—taunt me and I’ll raid your stack!',
         'Cute bluff! Zero sparkle behind it though!',
@@ -15634,28 +15635,28 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       talk_gl: ['Don’t need luck—just send me the Kings!', 'Good luck! Guard your court cards!'],
       talk_rematch: ['Yes! One more shot at those Aces!', 'Deal it! My nest isn’t full yet!'],
       groan_deck: ['Hey, if the Kings are buried, I’m mad too!', 'Demand a recount—where are the Aces?!'],
-      groan_queen: ['Hey—NOT the shiny Queen I wanted!', 'That’s the ONE royal you don’t hoard!'],
-      groan_war: ['MY ACES!! Give ’em back right now!', 'Ooh, buried royalty! Best loot ever!'],
-      tease_poker_bluff: ['I ONLY raise when I see shiny paint!', 'Call and see how many Kings I’m sitting on!'],
-      tease_poker_allin: ['All-in?! Wait—are there Aces on that board?!', 'Ooh, giant chip pile! Now I’m wide awake!'],
+      groan_queen: ['Hey—NOT the royal Queen I wanted!', 'That’s the ONE royal you don’t hoard!'],
+      groan_war: ['MY ACES!! Give ’em back right now!', 'Buried royalty! Best loot on earth!'],
+      tease_poker_bluff: ['I ONLY raise when I see court cards!', 'Call and see how many Kings I’m sitting on!'],
+      tease_poker_allin: ['All-in?! Wait—are there Aces on that board?!', 'Giant chip pile! Now I’m wide awake!'],
       brag_poker_ship: ['Hey—my best brass chip was in that stack!', 'Enjoy the loot—I’m raiding the next pot!'],
       props_poker_laydown: ['Throwing away a King hurt my actual heart!', 'Saved my chips for better Broadway cards!'],
       props_bj_bust: ['YES!! Send a giant ten to sink the house!', 'Bust ’em! Pay out every stack on the rail!'],
       brag_bj_double: ['Double the clay, drop a face card right now!', 'Big heist energy—bring on a King!'],
       brag_bj_split: ['Split a pair and robbed the house TWICE?!', 'Two piles of chips off one deal—YES!!'],
       brag_poker_bluff_caught: ['Hey! That river bluff was nearly foolproof!', 'Busted!! Okay, my beak twitched a little!'],
-      brag_pot: ['Wait—check for my shiny Kings first!!', 'Handing it over hurts my whole soul!'],
+      brag_pot: ['Wait—check for my prized Kings first!!', 'Handing it over hurts my whole soul!'],
       brag_war_royals: ['NO!! GIVE BACK MY ACES RIGHT NOW!!', 'Not my favorite court cards—DAYLIGHT ROBBERY!'],
       brag_gofish_hook: ['Double Hook?! You raided my whole nest!', 'Caught me red-handed—next rank is MINE!'],
       brag_gin_undercut: ['You stole twenty-five right off my knock?!', 'Hey—undercutting a heist bird is rude!'],
       brag_hearts_moon: ['Zero points while dodging every heart?! Slick!', 'Clean sheet—now hand over the Jack of Diamonds!'],
       brag_crazy_wild: ['Wait—you stole my best suit with an Eight?!', 'Wild Eight hijacker!! Watch my counter!'],
       brag_oldmaid_dodge: ['Whew—glad you didn’t grab that cursed Queen!', 'Clean dodge! Only Queen I hate hoarding!'],
-      tease_dare: ['Daring a magpie?! Watch me snatch the shiny one!', 'Ooh, a trap card? Tempting me won’t work—maybe!'],
+      tease_dare: ['Daring a magpie?! Watch me snatch the crown!', 'A trap card? Tempting me might work!'],
       tease_bring: ['WAR!! Bet there’s a King buried in those three!', 'Lay ’em down—winner scoops all the royals!'],
       tease_hearts_queen: ['Hey, I drop THAT Queen faster than tin!', 'Not keeping a 13-point bird-trap—nope!'],
       groan_pond: ['Go dig in the pond—maybe there’s an Ace!', 'Splash! Better luck pulling royalty down there!'],
-      groan_gin_deadwood: ['Drop the dull cards—keep only the shiny sets!', 'Ouch—too many loose Kings before a knock!'],
+      groan_gin_deadwood: ['Drop the junk—keep only the live melds!', 'Ouch—too many loose Kings before a knock!'],
       groan_crazy_stack: ['Haha! Four fresh cards straight to your nest!', 'Take the Draw-Two—keeps your mitts busy!'],
       tease_bj_ten: ['Don’t say that! Those tens belong in MY hand!', 'Hide the face cards from the house!'],
     },
@@ -15728,7 +15729,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       talk_gl: ['May patience favor us both. Deal on.', 'Luck fades fast; steady play lasts.'],
       talk_rematch: ['I have nowhere else to be. Deal again.', 'Another hand? I’m just hitting my stride.'],
       groan_deck: ['Blaming the deck takes less time than thinking.', 'Give the cards three turns—they even out.'],
-      groan_queen: ['And that is precisely why I duck under spades.', 'Thirteen points? Glad I kept my head down.'],
+      groan_queen: ['And that is precisely why I keep quiet.', 'That lone Queen ruins everybody’s evening.'],
       groan_war: ['Even slow piles flip big eventually.', 'Patience wins the 52-card marathon.'],
       tease_poker_bluff: ['Me, bluffing? Check the calendar—rare event.', 'I fold ninety percent of hands. Do the math.'],
       tease_poker_allin: ['Wake me when I actually hold pocket Aces.', 'Go ahead and shove—I’m comfortable folding.'],
@@ -15819,11 +15820,11 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       ],
     },
     phraseReplies: {
-      talk_gl: ['Good luck—and do try to remember your asks.', 'To a clean match and honest odds.'],
+      talk_gl: ['Good luck—and do keep track of the cards.', 'To a clean match and honest odds.'],
       talk_rematch: ['Delighted. I already remember your habits.', 'Deal again—let’s test your adjustments.'],
       tease_tell: ['Big ears hear every sigh, not tip cards.', 'My ears were merely fanning the room.'],
       groan_deck: ['The deck is fair; variance just has sharp elbows.', 'Actually, the shuffle was statistically normal.'],
-      groan_queen: ['Tough break—count remaining spades carefully.', 'I logged where she went. Cold comfort, I know.'],
+      groan_queen: ['Tough break—that Queen always finds a home.', 'I logged where she went. Cold comfort, I know.'],
       groan_war: ['Two Aces down—only two left in circulation.', 'Painful spoils, though the math keeps turning.'],
       tease_poker_bluff: ['My pot-odds ratio required that bet. Honest.', 'Three-to-one price—hardly a wild bluff.'],
       tease_poker_allin: ['All-in? Let me verify my exact equity first.', 'Bold shove—I remember your last two rivers.'],
@@ -15885,11 +15886,11 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       tease: [
         'Mind games?! Oh, you picked the wrong rival!',
         'Dare accepted—zero regard for safety!',
-        'Ooh, trash talk! Now we’re actually playing!',
+        'Trash talk?! Now we’re actually playing!',
         'Careful—I’ll blow up BOTH our plans for fun!',
         'Try rattling me—I’m already unhinged!',
         'Bold bluff! Watch me call it out of spite!',
-        'Keep talking—now I’m DEFINITELY raising!',
+        'Keep talking—now I’m DEFINITELY swinging!',
         'You sure you want to poke the wild card?!',
       ],
       groan: [
@@ -15919,13 +15920,13 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       tease_tell: ['My ears wiggle when I’m plotting, not panicking!', 'Read my ears all day—I’m bluffing anyway!'],
       tease_sure: ['Zero percent sure! Doing it anyway!', 'Nope! Makes the reveal way funnier!'],
       groan_deck: ['Don’t look at me—I only shuffled it ONCE!', 'Chaos deck best deck! Deal on!'],
-      groan_queen: ['AHAHA! Sorry—she just loves drama!', 'Thirteen points! Classic plot twist!'],
+      groan_queen: ['AHAHA! Sorry—she just loves drama!', 'The Queen strikes! Classic plot twist!'],
       groan_war: ['Buried Aces?! Greatest heist all night!', 'War eats royalty for breakfast! Flip again!'],
       tease_poker_bluff: ['Call it and find out—I barely looked myself!', 'Fifty percent bluff, fifty percent pure chaos!'],
       tease_poker_allin: ['OH NOW WE’RE TALKING! Push the whole pile!', 'All-in?! Don’t blink—I’m calling for the plot!'],
       brag_poker_ship: ['Enjoy those chips—I’m three-betting you next!', 'Nice pot! Shame I’m about to wreck your orbit!'],
       props_poker_laydown: ['Only folded so my NEXT bluff hits twice as hard!', 'Tactical fold—reloading for maximum noise!'],
-      props_bj_bust: ['KABOOM!! Dealer busts, whole rail gets paid!', 'Give ’em a face card and watch the house fold!'],
+      props_bj_bust: ['KABOOM!! Dealer busts, whole rail gets paid!', 'Give ’em a face card and watch the house bust!'],
       brag_bj_double: ['DOUBLE DOWN!! Zero brakes, maximum sweat!', 'That’s my kind of reckless—send a ten!'],
       brag_bj_split: ['Swept BOTH split hands?! Dealer’s fuming!', 'Double win off one pair—pure heist!'],
       brag_poker_bluff_caught: ['Busted!! Still worth it to see you sweat!', 'Caught me with total air—respect the nerve!'],
@@ -16026,10 +16027,10 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       brag_bj_split: ['YOU WON BOTH?! High-five across the rail!!', 'Split sweep!! We’re beating the house tonight!'],
       brag_pot: ['Whoa, giant pile!! Take good care of ’em!', 'Fair and square—still hoping for a War next!'],
       brag_war_royals: ['Aw man, my lucky Aces!! Good flip though!', 'Whoa, you grabbed BOTH Aces?! Wild War!'],
-      brag_gofish_hook: ['Ooh, nice Hook!! Did I look at my cards again?!', 'Got me for double!! Okay, focusing now!'],
+      brag_gofish_hook: ['Nice Hook!! Did I look at my cards again?!', 'Got me for double!! Okay, focusing now!'],
       brag_gin_undercut: ['Wait—I knocked and LOST?! Haha, good trap!', 'Whoa, undercut!! Still learning when to hold!'],
       brag_hearts_moon: ['Zero points?! Teach me how to dodge Hearts!', 'Spotless hand!! Meanwhile I collected five red!'],
-      brag_crazy_wild: ['Whoa, Wild Eight!! Hope I actually have one!', 'Ooh, suit change! Let me check my fan!'],
+      brag_crazy_wild: ['Whoa, Wild Eight!! Hope I actually have one!', 'Suit change! Let me check my fan!'],
       brag_oldmaid_dodge: ['Phew, nice dodge!! I was sweating for ya!', 'Skipped right past her!! Good instincts!'],
       tease_dare: ['Wait—is it a trap?! I’m picking it anyway!', 'Oh no, reverse psychology! My biggest weakness!'],
       tease_bring: ['WAR!! Three face-down—crossing my paws!!', 'Yay, a War!! Wait—is that good for me?!'],
@@ -16044,7 +16045,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       go_fish: { groan: 'Go Fish! Hope you pull your exact wish!' },
       old_maid: { tease: 'Stop staring at my ears—just pick one!' },
       hearts: { groan: 'Oh man, thirteen points is SO rough!' },
-      crazy_eights: { brag: 'Ooh, shiny Wild Eight energy!' },
+      crazy_eights: { brag: 'Bold Wild Eight—respect the nerve!' },
       gin_rummy: { tease: 'Wait—am I supposed to hide my melds?!' },
       poker_holdem: { brag: 'Whoa, huge pot!! Best Hold’em night ever!' },
       blackjack: { congratulate: 'Us against the house—best team in the club!' },
@@ -16108,7 +16109,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       talk_gl: ['Luck is lovely, darling, though flair wins.', 'Break a leg—figuratively, of course!'],
       talk_rematch: ['An encore?! How could I deny my fans!', 'Always room for one more curtain call!'],
       groan_deck: ['Dreadful choreography from that shuffle!', 'Fire the stagehand who shuffled this!'],
-      groan_queen: ['Oh, the drama! Keep that menace off my silk!', 'Thirteen points? Truly operatic tragedy!'],
+      groan_queen: ['Oh, the drama! Keep that menace off my silk!', 'That black Queen? Truly operatic tragedy!'],
       groan_war: ['Take your applause—I’m reclaiming the stage!', 'Such theatrical bloodshed on the mat!'],
       tease_poker_bluff: ['Darling, a true artist never reveals the trick.', 'Pay the river ticket if you want the encore!'],
       tease_poker_allin: ['All-in?! Finally, stakes worthy of my entrance!', 'Push every chip—let the spotlight burn bright!'],
@@ -16202,7 +16203,7 @@ const RIVAL_CHAT_REPLY_BANKS: Record<MascotId, MascotChatReplyBank> = {
       talk_gl: ['Luck helps. Reading your tempo helps more.', 'Good luck—try not to repeat your opening pace.'],
       talk_rematch: ['Sure. Let’s see if you adjust this time.', 'One more? Good—I just finished calibrating.'],
       groan_deck: ['Blaming variance hides a tilt. Clever—almost.', 'Same deck, different angles. Adapt.'],
-      groan_queen: ['Never saw her sliding over, did you?', 'Thirteen points—classic blind-spot hit.'],
+      groan_queen: ['Never saw her sliding over, did you?', 'That Queen—classic blind-spot hit.'],
       groan_war: ['Painful flip. Watch the stack ratios shift.', 'Aces vanish fast when Wars cascade.'],
       tease_poker_bluff: ['Careful—you call when I value bet, fold when I air.', 'Paid attention to your timing. Make the call.'],
       tease_poker_allin: ['Shoving changes the geometry. Interesting choice.', 'All-in tells me more than your cards ever do.'],
@@ -16392,11 +16393,11 @@ const BYSTANDER_CHIME_IN_BANKS: Readonly<
     table_talk: ['Count me in. Shuffle square.', 'Less gabbing, more card play.'],
   },
   barnaby: {
-    brag: ['Ooh, {primary}’s ears just steamed!', 'Haha! Need popcorn for this feud!'],
+    brag: ['Whoa, {primary}’s pulse just spiked!', 'Haha! Need popcorn for this feud!'],
     congratulate: ['Aww, polite table for once!', 'Donuts on me after this hand!'],
-    tease: ['Ooh!! Fight! Fight! Raise ’em, {primary}!', 'Don’t back down now, {primary}!!'],
+    tease: ['Fight! Fight! Show ’em, {primary}!', 'Don’t back down now, {primary}!!'],
     groan: ['Ouch!! Felt that one over here!', 'Hey {primary}, share a sympathy donut!'],
-    table_talk: ['Deal fast before my snacks go cold!', 'Best crew in the whole parlor!'],
+    table_talk: ['Deal fast before my snacks go cold!', 'Best crew at any table in town!'],
   },
   vesper: {
     brag: ['Let them gloat, {primary}. Makes the fall sweeter.', 'Adorable bravado from both chairs.'],
@@ -16406,16 +16407,16 @@ const BYSTANDER_CHIME_IN_BANKS: Readonly<
     table_talk: ['Shuffle cleanly—I’m watching both of you.', 'Quiet please, I’m setting a trap.'],
   },
   pip: {
-    brag: ['Hey, keep boasting—I’ll swipe the Kings!', 'Ooh, {primary} looks rattled!!'],
+    brag: ['Hey, keep boasting—I’ll swipe the Kings!', 'Whoa, {primary} looks rattled!!'],
     congratulate: ['Clean play! Still eyeing your court cards!', 'Bravo! Now send some paint my way!'],
-    tease: ['Ooh, bluff war!! Show us the cards!!', 'Call it, {primary}!! I want to peek!'],
-    groan: ['Yikes!! Glad that wasn’t my stack!', 'Ooh, brutal—can I have the shiny ones?!'],
+    tease: ['Spicy trash talk!! Let’s see the cards!!', 'Don’t blink, {primary}!! Back it up!'],
+    groan: ['Yikes!! Glad that wasn’t my hand!', 'Brutal—can I have the face cards?!'],
     table_talk: ['Deal faster!! Dibs on the first Ace!', 'Eyes peeled—fresh heist starting!'],
   },
   aldous: {
     brag: ['Easy now, {primary}. Long match ahead.', 'Loud leads rarely survive dusk.'],
     congratulate: ['Good sportsmanship warms the felt.', 'Pleasant company tonight, truly.'],
-    tease: ['Save your breath—let the cards argue.', 'Hasty dares cost stacks, {primary}.'],
+    tease: ['Save your breath—let the cards argue.', 'Hasty dares cost hands, {primary}.'],
     groan: ['Steady on. Fortune turns slow and sure.', 'Every seat eats a sour draw once.'],
     table_talk: ['Unhurried cards, good friends. Deal on.', 'Plenty of deck left for everyone.'],
   },
@@ -16429,20 +16430,20 @@ const BYSTANDER_CHIME_IN_BANKS: Readonly<
   rocco: {
     brag: ['OOOOH!! {primary}, you gonna take that?!', 'SHOTS FIRED!! Deal faster!!'],
     congratulate: ['Boring!! Where’s the petty rivalry?!', 'Okay fine, clean play—now cause trouble!'],
-    tease: ['DO IT, {primary}!! Push all the chips!!', 'YES!! Trash talk makes every card twice as fun!'],
+    tease: ['DO IT, {primary}!! No backing down!!', 'YES!! Trash talk makes every card twice as fun!'],
     groan: ['AHAHAHA!! Sorry—that bounce was WILD!', 'Oof!! Brutal—hope it’s {primary} next!'],
     table_talk: ['Nobody plays polite on my watch!', 'Fresh cards—who’s blowing up first?!'],
   },
   clover: {
     brag: ['Haha, don’t worry {primary}, comeback time!', 'Whoa, feisty table tonight!! Love it!'],
     congratulate: ['Yay!! Best sportsmanship in the club!', 'Group high-five across the felt!!'],
-    tease: ['Wait—are you two bluffing?! I can’t tell!', 'Ooh, suspense!! Rooting for a wild flip!'],
+    tease: ['Wait—are you two bluffing?! I can’t tell!', 'Big suspense!! Rooting for a wild turn!'],
     groan: ['Hang in there, buddy!! Next hand’s yours!', 'Aw, tough break—go easy on ’em, {primary}!'],
     table_talk: ['So glad we’re all playing tonight!!', 'Deal ’em out, card crew!!'],
   },
   peacock: {
     brag: ['Delightful banter, though I’m still the star!', 'Careful, {primary}—don’t let them steal Act Two!'],
-    congratulate: ['Standing ovation from the entire parlor!', 'Exquisite manners—pure gala class!'],
+    congratulate: ['Standing ovation from the entire table!', 'Exquisite manners—pure gala class!'],
     tease: ['Oh, delicious rivalry! Cue the violins!', 'Don’t blink now, {primary}—cameras are rolling!'],
     groan: ['What high tragedy! Front-row drama!', 'Chin up, darling—comebacks photograph best!'],
     table_talk: ['Places, everyone! Next act begins!', 'A dazzling cast around this table!'],
@@ -16584,7 +16585,7 @@ const HEARTS_MID_TRICK_QUEEN_GASPS: Readonly<
       'Gulp—the Queen of Spades! Please not me!',
     ],
     humanAteOwn: [
-      'Ooh, forced to keep your own Q♠?! Ouch!',
+      'Yikes, forced to keep your own Q♠?! Ouch!',
       'Aw man, stuck with your own Queen—tough!',
     ],
   },
@@ -16966,7 +16967,7 @@ const SHOWDOWN_TURNING_POINT_CALLBACKS: Readonly<
     },
     go_fish_hook_swing: {
       win: 'Measured Hook ×2 on {rankPlural} paid off.',
-      loss: 'That {rankPlural} Hook tipped the ledger.',
+      loss: 'That {rankPlural} Hook tipped the tally.',
     },
     go_fish_cap_steal: {
       win: 'Quietly capped your {rankPlural} on cue.',
@@ -17160,14 +17161,14 @@ const SHOWDOWN_TURNING_POINT_CALLBACKS: Readonly<
   clover: {
     hearts_queen_trap: {
       win: 'Phew, dodged that Trick {trick} Q♠! Woo!',
-      loss: 'Whoa, Trick {trick} Q♠ caught me flat!',
+      loss: 'Oof, Trick {trick} Q♠ caught me flat!',
     },
     hearts_moon_drama: {
       win: 'What a wild Moon scare—glad we hung on!',
       loss: 'You shot the Moon?! Honestly, awesome!',
     },
     war_royal_spoils: {
-      win: 'Whoa, your {card} landed in my pile!',
+      win: 'Wait—your {card} landed in my pile!',
       loss: 'Aw man, my {card} went straight to you!',
     },
     gin_undercut: {
@@ -17188,15 +17189,15 @@ const SHOWDOWN_TURNING_POINT_CALLBACKS: Readonly<
     },
     go_fish_hook_swing: {
       win: 'Hook ×2 on {rankPlural} came through!',
-      loss: 'Ooh, that {rankPlural} Hook really stung!',
+      loss: 'Ouch, that {rankPlural} Hook really stung!',
     },
     go_fish_cap_steal: {
       win: 'Capped your {rankPlural} right at the end!',
-      loss: 'Whoa, slick cap on my {rankPlural}!',
+      loss: 'Slick cap right off my {rankPlural}!',
     },
     crazy_eights_wild_trap: {
       win: 'That Wild 8 saved my whole hand! Phew!',
-      loss: 'Whoa, that Wild 8 totally flipped the game!',
+      loss: 'That Wild 8 flipped the whole table!',
     },
     crazy_eights_draw2_stack: {
       win: 'Bounced that Draw-2 back just in time!',
@@ -17207,7 +17208,7 @@ const SHOWDOWN_TURNING_POINT_CALLBACKS: Readonly<
       loss: 'Haha, you caught my bluff right away!',
     },
     poker_all_in_sweat: {
-      win: 'Whoa, my all-in held!! Good hand, friend!',
+      win: 'My all-in held!! Good hand, friend!',
       loss: 'Wild all-in river! Congrats on that pot!',
     },
     poker_cooler_clash: {
@@ -17454,7 +17455,7 @@ const POKER_TABLE_ACTION_QUIPS: Readonly<
     all_in_shove: ['Whole stack in the middle. Your move.', 'Shoving every chip—step up or clear out.'],
   },
   barnaby: {
-    big_raise: ['Ooh, bumping it up! Let’s build a monster pot!', 'Splashing the clay—who’s coming along?!'],
+    big_raise: ['Bumping it up! Let’s build a monster pot!', 'Splashing the clay—who’s coming along?!'],
     river_bet: ['River bet from pure gut! Dare ya to call!', 'Tossing chips on the river—feeling spicy!'],
     tough_fold: ['Ugh, folding hurts my soul! Keep the change!', 'Okay fine, too rich even for me!'],
     bold_call: ['Can’t fold now—pot looks way too tasty!', 'Calling! I gotta see what you’re cooking!'],
@@ -17496,11 +17497,11 @@ const POKER_TABLE_ACTION_QUIPS: Readonly<
     all_in_shove: ['ALL IN!! Zero brakes, maximum fireworks!!', 'Shoving the whole tower—let’s gamble!!'],
   },
   clover: {
-    big_raise: ['Ooh, raising!! Hope I didn’t make it too scary!', 'Big raise—really love these two cards!'],
+    big_raise: ['Raising!! Hope I didn’t make it too scary!', 'Big raise—really love these two cards!'],
     river_bet: ['Okay, betting the river! Please don’t hate me!', 'One last bet—this hand got SO exciting!'],
     tough_fold: ['Aw, gotta fold—nice bet, friend!', 'Too steep for me! Good luck, everyone!'],
-    bold_call: ['Calling!! Win or lose, I HAVE to see!', 'Sliding chips in—fingers crossed!!'],
-    all_in_shove: ['WHOA—going all-in!! Heart’s racing!!', 'All my chips!! May the best hand win!!'],
+    bold_call: ['Calling!! Win or lose, I HAVE to see!', 'Sliding chips in—gotta see it!!'],
+    all_in_shove: ['Shoving it all in!! Heart’s racing!!', 'All my chips!! May the best hand win!!'],
   },
   peacock: {
     big_raise: ['Raising the curtain—match this elegance!', 'A grand raise worthy of opening night!'],
@@ -17559,7 +17560,7 @@ const BLACKJACK_RAIL_CAMARADERIE: Readonly<
     hero_bust_commiserate: ['House busted too—just one card too late.', 'Dealer went over right after you. Brutal.'],
   },
   barnaby: {
-    weak_dealer_upcard: ['Ooh, weak dealer card—time for the house to bust!', 'Dealer’s sweating that low card—let’s eat!'],
+    weak_dealer_upcard: ['Weak dealer card—time for the house to bust!', 'Dealer’s sweating that low card—let’s eat!'],
     dealer_21_groan: ['Aw man, dealer 21?! Highway robbery!', 'Boo!! House pulled magic out of that shoe!'],
     side_bet_hit: ['Side bet paid?! Put pretzels on your tab!', 'Off the top?! Almost dropped my sandwich!'],
     dealer_bust_roast: ['Dealer blew past 21! Pay the whole rail!', 'House cooked itself—pass the chip tray!'],
@@ -17603,7 +17604,7 @@ const BLACKJACK_RAIL_CAMARADERIE: Readonly<
   clover: {
     weak_dealer_upcard: ['Dealer’s got a tough card—go Team Table!!', 'Rooting for a house bust—we got this!!'],
     dealer_21_groan: ['Aw, dealer 21! Don’t worry, we’ll get ’em next!', 'Ouch, tough break for the rail—keep smiling!'],
-    side_bet_hit: ['WHOA! Your side bet hit—way to go!!', 'Three-card bonus! Lucky seat tonight!!'],
+    side_bet_hit: ['YES!! Your side bet hit—way to go!!', 'Three-card bonus! Lucky seat tonight!!'],
     dealer_bust_roast: ['Dealer busted—high-fives all around!!', 'House went over! Team Table scores!!'],
     hero_bust_commiserate: ['Aw, house busted right after you—so close!', 'Brutal break! You’ll get the next one!!'],
   },
@@ -17718,10 +17719,10 @@ const POKER_STARE_DOWN_OBSERVATIONS: Readonly<
     hollywood_reverse_tell: 'Beau strikes a theatrical pose — pure act.',
   },
   chameleon: {
-    nervous_avert: 'One turret eye slides away from the pot.',
+    nervous_avert: 'One of Camille’s eyes slides off the pot.',
     double_blink: 'Camille’s scales dim slightly for a beat.',
     card_fidget: 'Camille’s grip tightens around her edge.',
-    calm_lock: 'Both turret eyes lock dead onto yours.',
+    calm_lock: 'Both of Camille’s eyes lock dead onto yours.',
     smug_slip: 'Camille tilts her head, cool and patient.',
     hollywood_reverse_tell: 'Camille mirrors your exact posture back.',
   },
@@ -17744,7 +17745,7 @@ const POKER_FLASH_BLUFF_QUIPS: Readonly<
   },
   barnaby: {
     trueBluff: ['You bet THAT?! Calling you next hand!', 'Dropped my snack over pure air?!'],
-    valueFlash: ['Whoa, glad I folded! You had a hammer!', 'Okay, good laydown—nearly paid that!'],
+    valueFlash: ['Whew, glad I folded! You had a hammer!', 'Okay, good laydown—nearly paid that!'],
   },
   vesper: {
     trueBluff: ['Flashing rags? File that under mistakes.', 'Cute stunt. Try that again on the River.'],
@@ -17752,7 +17753,7 @@ const POKER_FLASH_BLUFF_QUIPS: Readonly<
   },
   pip: {
     trueBluff: ['Not even a Jack?! Give my chips back!', 'Zero royals and you shoved?! Furious!'],
-    valueFlash: ['Ooh, shiny hand! Good thing I bailed!', 'Okay, fine, those cards actually shine.'],
+    valueFlash: ['Monster hand! Good thing I bailed!', 'Okay, fine, those cards actually hold up.'],
   },
   aldous: {
     trueBluff: ['Reckless nonsense. I won’t fold next time.', 'Fifty years here and THAT takes a pot?!'],
@@ -17767,7 +17768,7 @@ const POKER_FLASH_BLUFF_QUIPS: Readonly<
     valueFlash: ['Aw, you actually had it? Boring!', 'Boo! I wanted a stone-cold bluff!'],
   },
   clover: {
-    trueBluff: ['Wait—you had NOTHING?! Haha, got me!', 'Whoa, bold bluff! I’m watching you now!'],
+    trueBluff: ['Wait—you had NOTHING?! Haha, got me!', 'Bold bluff! Keeping an eye on you now!'],
     valueFlash: ['Phew! Really glad I folded that one!', 'Nice hand! Good thing I stepped aside!'],
   },
   peacock: {
@@ -17807,7 +17808,7 @@ const POKER_RABBIT_HUNT_QUIPS: Readonly<
     cleanFold: 'Discipline paid off. Missed clean.',
   },
   pip: {
-    wouldHaveHit: 'Ooh, shiny card! Still my pot though!',
+    wouldHaveHit: 'Brutal card! Still my pot though!',
     cleanFold: 'Total brick! Glad I scooped early!',
   },
   aldous: {
@@ -17855,7 +17856,7 @@ export function buildPokerTiltCallbackQuip(
       mochi: `${shortTarget}’s out of chips. One chair lighter.`,
       barnaby: `Boom!! ${shortTarget} just busted out!`,
       vesper: `${shortTarget}’s chair is empty. Who’s next?`,
-      pip: `All of ${shortTarget}’s shiny chips—gone!`,
+      pip: `All of ${shortTarget}’s chips—cleanly vaulted!`,
       aldous: `Down a player. Slow and steady survives.`,
       bramwell: `${shortTarget} eliminated. ICM tightens now.`,
       rocco: `KNOCKOUT!! Bye-bye, ${shortTarget}!!`,
@@ -17912,19 +17913,19 @@ const POKER_PAIR_ROASTS: Readonly<Record<string, readonly string[]>> = {
   'rocco:barnaby': ['Feed me those snacks, Gus—all in!!', 'Calling you down, Gus—show the junk!!'],
   'aldous:barnaby': ['Reckless as ever, Gus. Calling.', 'Messy stack, Gus—easy call for me.'],
   'peacock:barnaby': ['Dreadfully messy stack, Gus—raise!', 'No elegance at all, Gus! Raising!'],
-  'pip:barnaby': ['Slide those shiny chips over, Gus!', 'Gus is leaking chips—I’m taking ’em!'],
+  'pip:barnaby': ['Slide that chip tower over, Gus!', 'Gus is leaking chips—I’m taking ’em!'],
   'chameleon:barnaby': ['Gus calls anything. Value-betting thick.', 'Easy spot against Gus—raising clean.'],
-  'clover:barnaby': ['Ooh, huge splash Gus—I’m calling!', 'Haha, love the gamble Gus—let’s go!'],
+  'clover:barnaby': ['Huge splash, Gus—I’m calling!', 'Haha, love the gamble Gus—let’s go!'],
 
-  'barnaby:vesper': ['Whoa, Cleo raised?! Hold my snack!', 'Ice queen’s trapping—calling anyway!'],
+  'barnaby:vesper': ['Cleo raised?! Hold my snack—calling!', 'Ice queen’s trapping—calling anyway!'],
   'rocco:vesper': ['Cleo thinks she’s slick—re-raising!!', 'Nice icy glare, Cleo—shoving anyway!!'],
   'mochi:vesper': ['Not buying your silent act, Cleo.', 'Traps don’t scare a mule, Cleo.'],
   'bramwell:vesper': ['Cleo’s slow-play range is tight—respect.', 'Classic Cleo check-raise. Weighing odds.'],
   'peacock:vesper': ['Enough icy glares, Cleo—top THIS bet!', 'I’m stealing your scene, Cleo—raise!'],
   'chameleon:vesper': ['Two sharks in one pot, Cleo. Raising.', 'I read that trap two streets back, Cleo.'],
   'aldous:vesper': ['Cleo never raises light—saving my stack.', 'Too sharp for me, Cleo. Stepping aside.'],
-  'pip:vesper': ['Betting you’re hiding Queens, Cleo!', 'Hand over those shiny chips, Cleo!'],
-  'clover:vesper': ['Whoa Cleo, scary raise—I’m still in!', 'Cleo’s got the poker face on—calling!'],
+  'pip:vesper': ['Betting you’re hiding Queens, Cleo!', 'Hand over that chip stack, Cleo!'],
+  'clover:vesper': ['Scary raise, Cleo—still sticking in!', 'Cleo’s got the poker face on—calling!'],
 
   'aldous:rocco': ['Settle down, Jinx. Calling your noise.', 'Bouncing off the chair won’t win, Jinx.'],
   'vesper:rocco': ['Another manic shove, Jinx? How dull.', 'Calm down, Jinx—calling effortlessly.'],
@@ -17933,10 +17934,10 @@ const POKER_PAIR_ROASTS: Readonly<Record<string, readonly string[]>> = {
   'barnaby:rocco': ['Haha, let’s gamble Jinx—calling!', 'Jinx went crazy again—count me in!'],
   'peacock:rocco': ['Chaos isn’t style, Jinx—re-raise!', 'Dreadful manners, Jinx! Raising you!'],
   'chameleon:rocco': ['Predictable chaos, Jinx. Trapping you.', 'Spotted your bluff pace, Jinx—call.'],
-  'clover:rocco': ['Jinx is going wild again—love it!', 'Whoa Jinx, big pile! Let’s see ’em!'],
-  'pip:rocco': ['Hands off my shiny stack, Jinx!', 'No way you’re stealing this pot, Jinx!'],
+  'clover:rocco': ['Jinx is going wild again—love it!', 'Big pile, Jinx! Gotta see what you got!'],
+  'pip:rocco': ['Hands off my chip vault, Jinx!', 'No way you’re stealing this pot, Jinx!'],
 
-  'barnaby:aldous': ['Whoa!! Shelldon ACTUALLY bet?! Run!!', 'Shelldon woke up—must be pocket Aces!'],
+  'barnaby:aldous': ['Hold up—Shelldon ACTUALLY bet?! Run!!', 'Shelldon woke up—must be pocket Aces!'],
   'rocco:aldous': ['Shelldon finally played a hand—raise!!', 'Too slow, Shelldon—stealing your pot!!'],
   'vesper:aldous': ['Shelldon put chips in? Aces or steel.', 'Rare bet from Shelldon. Careful now.'],
   'bramwell:aldous': ['Shelldon’s range is pure granite here.', 'Textbook rock bet, Shelldon. Respect.'],
@@ -17948,7 +17949,7 @@ const POKER_PAIR_ROASTS: Readonly<Record<string, readonly string[]>> = {
 
   'vesper:peacock': ['All theater, Beau. Raising you back.', 'Save the bow for after showdown, Beau.'],
   'mochi:peacock': ['Fancy talk doesn’t beat my cards, Beau.', 'Less drama, more chips, Beau.'],
-  'barnaby:peacock': ['Ooh, Beau’s putting on a show—calling!', 'Fancy raise, Beau—here comes mine!'],
+  'barnaby:peacock': ['Beau’s putting on a show—calling!', 'Fancy raise, Beau—here comes mine!'],
   'rocco:peacock': ['Stealing your spotlight, Beau—raise!!', 'Boom!! Ruined your big entrance, Beau!'],
   'bramwell:peacock': ['Beau bluffs high frequency here—call.', 'Flashy sizing, Beau—pot odds say call.'],
 
@@ -17965,9 +17966,9 @@ const POKER_PAIR_ROASTS: Readonly<Record<string, readonly string[]>> = {
   'bramwell:chameleon': ['Adapting to your adaptation, Camille.', 'Sharp line, Camille—pot odds hold.'],
   'rocco:chameleon': ['Try reading pure chaos, Camille!!', 'Can’t mirror random, Camille—raise!!'],
 
-  'barnaby:pip': ['Sorry Glimmer, keeping my shiny chips!', 'She’s hunting Kings again—calling!'],
-  'vesper:pip': ['Broadways missed this board, Glimmer.', 'Shiny cards don’t always win, Glimmer.'],
-  'rocco:pip': ['No royals on this flop, Glimmer—raise!!', 'Taking your shiny pile, Glimmer!!'],
+  'barnaby:pip': ['Sorry Glimmer, keeping my chip stack!', 'She’s hunting Kings again—calling!'],
+  'vesper:pip': ['Broadways missed this board, Glimmer.', 'Face cards don’t always hold, Glimmer.'],
+  'rocco:pip': ['No royals on this flop, Glimmer—raise!!', 'Taking your chip tower, Glimmer!!'],
 
   'barnaby:clover': ['Sunny’s tail is wagging—uh oh!', 'Sorry buddy, gotta call you, Sunny!'],
   'vesper:clover': ['Your face gives everything away, Sunny.', 'Honest bet, Sunny. Stepping clear.'],
@@ -18025,4 +18026,273 @@ export function buildPokerBotVsBotQuip(
   }
   recentBotVsBotQuips.set(pairKey, chosen);
   return clampMobileBanterText(chosen);
+}
+
+const BLACKJACK_PRE_DEAL_GREETINGS: Readonly<Record<MascotId, readonly [string, string]>> = {
+  barnaby: [
+    'Fresh shoe! Stack your chips and let it ride!',
+    'Bet big—this shoe feels warm already!',
+  ],
+  vesper: [
+    'Place your wager. Let’s see how bold you feel.',
+    'Chips on the felt first, darling. Then we deal.',
+  ],
+  bramwell: [
+    'Six decks cut clean. Set your wager.',
+    'Fresh shoe on the felt. Name your bet.',
+  ],
+  mochi: [
+    'Put your chips down. Shoe ain’t dealing itself.',
+    'Pick a bet and stick to it. Let’s go.',
+  ],
+  clover: [
+    'Fresh shoe! Pick your chips—good luck!',
+    'Ready when you are! Set your wager!',
+  ],
+  pip: [
+    'Stack those chips! Fresh shoe awaits!',
+    'Place a bet—hunting Blackjack right off the top!',
+  ],
+  aldous: [
+    'No rush. Set a sensible wager first.',
+    'Fresh shoe. Patience starts with the bet.',
+  ],
+  rocco: [
+    'Throw some chips down! Let’s crack this shoe!',
+    'Bet something spicy—fresh shoe incoming!',
+  ],
+  peacock: [
+    'Place a wager worthy of the spotlight.',
+    'Set your chips, darling. Curtain rises on Deal.',
+  ],
+  chameleon: [
+    'Fresh shoe. Observing your opening bet size.',
+    'Wager first. Cards come second.',
+  ],
+};
+
+/**
+ * Species-voiced pre-deal Blackjack wagering greeting (`<= 52 chars`, zero card references!)
+ * used strictly during `phase === 'betting'` before any cards are on the felt (`BUG-VS1-07B`).
+ */
+export function buildBlackjackPreDealGreeting(mascotId: MascotId, seed = 0): string {
+  const pool = BLACKJACK_PRE_DEAL_GREETINGS[mascotId] ?? BLACKJACK_PRE_DEAL_GREETINGS.vesper;
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pool.length;
+  return clampMobileBanterText(pool[idx] ?? pool[0]);
+}
+
+export type SeatDepartureQuipReason = 'poker_bust_out' | 'old_maid_safe_out';
+
+const SEAT_DEPARTURE_QUIPS: Readonly<
+  Record<MascotId, Readonly<Record<SeatDepartureQuipReason, readonly [string, string]>>>
+> = {
+  barnaby: {
+    poker_bust_out: [
+      'Zero chips left. Heading for the snack bar.',
+      'Busted out! Save my chair and my pretzels.',
+    ],
+    old_maid_safe_out: [
+      'Empty hand! Zero Queens, maximum snacks!',
+      'Clean exit! Have fun with that spade Queen!',
+    ],
+  },
+  vesper: {
+    poker_bust_out: [
+      'Empty stack. Enjoy the table while I’m gone.',
+      'Done here. Don’t spend my chips in one orbit.',
+    ],
+    old_maid_safe_out: [
+      'Hands clean. Good luck with what’s left.',
+      'All paired out. Try not to draw the Queen.',
+    ],
+  },
+  bramwell: {
+    poker_bust_out: [
+      'Math held; the river didn’t. Good table.',
+      'Out of clay. I’ll remember that river card.',
+    ],
+    old_maid_safe_out: [
+      'Safely clear. May the odds favor the brave.',
+      'Zero cards left. Watching the endgame unfold.',
+    ],
+  },
+  mochi: {
+    poker_bust_out: [
+      'Stack’s gone, stubbornness isn’t. See ya.',
+      'Busted flat. Next buy-in’s on my terms.',
+    ],
+    old_maid_safe_out: [
+      'Out safe. Ain’t touching that Queen tonight.',
+      'Clear of the deck. Fight over her yourselves.',
+    ],
+  },
+  clover: {
+    poker_bust_out: [
+      'All out! Rooting for you guys from the rail!',
+      'Busted! Still had the best seat in the room!',
+    ],
+    old_maid_safe_out: [
+      'Whew, I’m safe! Don’t get stuck with her!',
+      'All paired up! Cheering from the safe bench!',
+    ],
+  },
+  pip: {
+    poker_bust_out: [
+      'Cleaned out! Not one chip left in the pile!',
+      'Busted! Someone pocketed all my lucky Kings!',
+    ],
+    old_maid_safe_out: [
+      'Clear and free! Kept every Queen off my rail!',
+      'Empty hand! Left the hot potato on the felt!',
+    ],
+  },
+  aldous: {
+    poker_bust_out: [
+      'Even granite runs dry eventually. Good game.',
+      'Out of chips. Time to stretch my legs anyway.',
+    ],
+    old_maid_safe_out: [
+      'Out safe and unhurried. Just how I like it.',
+      'Paired out clean. Patience dodges the Queen.',
+    ],
+  },
+  rocco: {
+    poker_bust_out: [
+      'Broke in record time! Worth every shove!',
+      'Zero chips! Catch me heckling from the rail!',
+    ],
+    old_maid_safe_out: [
+      'I’m out! Left the Queen ticking for y’all!',
+      'Safe exit! Somebody’s about to scream!',
+    ],
+  },
+  peacock: {
+    poker_bust_out: [
+      'Exiting early—the lighting dropped anyway.',
+      'Out of chips, never out of style. Curtain call!',
+    ],
+    old_maid_safe_out: [
+      'Flawless exit! Zero Queens touch this star!',
+      'Cleared in style! Enjoy the final act!',
+    ],
+  },
+  chameleon: {
+    poker_bust_out: [
+      'Stack zeroed. Blending into the rail now.',
+      'Busted cleanly. Watching the rest from shade.',
+    ],
+    old_maid_safe_out: [
+      'Zero cards. Vanishing before the Queen lands.',
+      'Out cleanly. Observing the final bluff now.',
+    ],
+  },
+};
+
+/**
+ * Crisp species-voiced exit quip (`<= 52 chars`, zero ellipsis, zero AI filler) emitted when
+ * a rival busts out (`$0` Hold'em) or clears out safely (Old Maid) and physically vacates their chair.
+ */
+export function buildSeatDepartureQuip(
+  mascotId: MascotId,
+  reason: SeatDepartureQuipReason,
+  seed = 0,
+): string {
+  const pool = SEAT_DEPARTURE_QUIPS[mascotId]?.[reason] ?? SEAT_DEPARTURE_QUIPS.vesper[reason];
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pool.length;
+  return clampMobileBanterText(pool[idx] ?? pool[0]);
+}
+
+const GOFISH_PUBLIC_MEMORY_TRAP_QUIPS: Readonly<
+  Record<MascotId, readonly [string, string]>
+> = {
+  mochi: [
+    'Fair—I told the whole table about {rankPlural}.',
+    'Should’ve kept quiet about those {rankPlural}.',
+  ],
+  barnaby: [
+    'Wait—I asked for {rankPlural} two turns ago!',
+    'Note to self: stop advertising my {rankPlural}.',
+  ],
+  vesper: [
+    'You logged my {rankPlural} ask. Annoying.',
+    'Using my own {rankPlural} ask against me? Cute.',
+  ],
+  pip: [
+    'Hey! Forget I ever mentioned {rankPlural}!!',
+    'I advertised my own {rankPlural}?! Rookie move!',
+  ],
+  aldous: [
+    'Sharp memory on those {rankPlural}. Well caught.',
+    'Caught me off my own {rankPlural} ask. Fair.',
+  ],
+  bramwell: [
+    'Touché—you tracked my {rankPlural} ask cleanly.',
+    'My own public {rankPlural} ask came to collect.',
+  ],
+  rocco: [
+    'You ACTUALLY remembered my {rankPlural} ask?!',
+    'My own big mouth just cost me {rankPlural}!!',
+  ],
+  clover: [
+    'Oops—I literally told you I had {rankPlural}!!',
+    'Haha, you remembered my {rankPlural} ask! Fair!',
+  ],
+  peacock: [
+    'Eavesdropping on my {rankPlural} ask?! Rude!',
+    'How gauche—using my own {rankPlural} cue!',
+  ],
+  chameleon: [
+    'Clean recall on my {rankPlural} ask. Noted.',
+    'You tracked my public {rankPlural} ask. Sharp.',
+  ],
+};
+
+const GOFISH_MEMORY_TRAP_BYSTANDER_ROASTS: Readonly<Record<MascotId, string>> = {
+  mochi: 'Blabbed on {rankPlural}, paid up, {victim}.',
+  barnaby: 'Haha!! {victim} gave away those {rankPlural}!',
+  vesper: '{victim} practically mailed you {rankPlural}.',
+  pip: 'Ha! {victim} advertised {rankPlural} for free!',
+  aldous: 'Loose lips cost {victim} those {rankPlural}.',
+  bramwell: 'Public recall beat {victim} on {rankPlural}.',
+  rocco: 'HAHA!! {victim} snitched on their {rankPlural}!',
+  clover: 'Nice memory catching {victim}’s {rankPlural}!',
+  peacock: 'Tragic! {victim} announced {rankPlural} aloud!',
+  chameleon: '{victim} forgot everyone heard {rankPlural}.',
+};
+
+/**
+ * Q14: Strictly public-memory Go Fish callout (`<= 52` chars, zero ellipsis, zero hidden-card peeking!)
+ * fired when Hero catches a rival using the exact rank that rival publicly asked for earlier.
+ */
+export function buildGoFishPublicMemoryTrapQuip(
+  victimMascot: MascotId,
+  rank: Rank,
+  seed = 0,
+): string {
+  const pool =
+    GOFISH_PUBLIC_MEMORY_TRAP_QUIPS[victimMascot] ?? GOFISH_PUBLIC_MEMORY_TRAP_QUIPS.barnaby;
+  const idx = Math.abs(Math.trunc(Number.isFinite(seed) ? seed : 0)) % pool.length;
+  const rankPlural = getRankPluralLabel(rank);
+  const raw = (pool[idx] ?? pool[0]).replace(/\{rankPlural\}/g, rankPlural);
+  return clampMobileBanterText(raw);
+}
+
+/**
+ * Q14: 3P/4P Go Fish bystander roast (`<= 52` chars, zero ellipsis) mocking a rival who just got
+ * caught red-handed from their own earlier public rank ask.
+ */
+export function buildGoFishMemoryTrapBystanderRoast(
+  bystanderMascot: MascotId,
+  victimName: string,
+  rank: Rank,
+): string {
+  const tpl =
+    GOFISH_MEMORY_TRAP_BYSTANDER_ROASTS[bystanderMascot] ??
+    GOFISH_MEMORY_TRAP_BYSTANDER_ROASTS.vesper;
+  const shortVictim = shortFirstName(sanitizeTargetName(victimName));
+  const rankPlural = getRankPluralLabel(rank);
+  const raw = tpl
+    .replace(/\{victim\}/g, shortVictim)
+    .replace(/\{rankPlural\}/g, rankPlural);
+  return clampMobileBanterText(raw);
 }

@@ -2439,6 +2439,8 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
     const groups = Array.from(counts.entries()).sort((a, b) =>
       b[1] !== a[1] ? b[1] - a[1] : b[0] - a[0],
     );
+    const fmtRankPlural = (rk: number): string =>
+      rk === 14 ? 'Aces' : rk === 13 ? 'Kings' : rk === 12 ? 'Queens' : rk === 11 ? 'Jacks' : `${rk}s`;
     switch (ev.category) {
       case 'straight_flush': {
         const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
@@ -2446,9 +2448,9 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
         return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight Flush`;
       }
       case 'four_of_a_kind':
-        return `Four ${fmtRankShort(groups[0][0])}s`;
+        return `Four ${fmtRankPlural(groups[0][0])}`;
       case 'full_house':
-        return `Full House (${fmtRankShort(groups[0][0])}s full of ${fmtRankShort(groups[1][0])}s)`;
+        return `Full House (${fmtRankPlural(groups[0][0])} full of ${fmtRankPlural(groups[1][0])})`;
       case 'flush':
         return `${fmtRankShort(best5[0].rank)}-High Flush`;
       case 'straight': {
@@ -2456,11 +2458,11 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
         return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight`;
       }
       case 'three_of_a_kind':
-        return `Three ${fmtRankShort(groups[0][0])}s`;
+        return `Three ${fmtRankPlural(groups[0][0])}`;
       case 'two_pair':
-        return `Two Pair (${fmtRankShort(groups[0][0])}s & ${fmtRankShort(groups[1][0])}s)`;
+        return `Two Pair (${fmtRankPlural(groups[0][0])} & ${fmtRankPlural(groups[1][0])})`;
       case 'one_pair':
-        return `Pair of ${fmtRankShort(groups[0][0])}s`;
+        return `Pair of ${fmtRankPlural(groups[0][0])}`;
       case 'high_card':
       default:
         return best5.length >= 2

@@ -189,7 +189,7 @@ describe('Wave C & D — Gameplay Precision, Hearts BUG-040, 90-Pair Cross-Talk 
         const donor = st.players[0];
         if (donor.hand.length === 0) break;
         st = applyOldMaidAction(st, {
-          type: 'DRAW_FROM_DONOR',
+          type: 'PICK_SLOT',
           actorId: st.players[st.activePlayerIndex].id,
           slotIndex: 0,
         });

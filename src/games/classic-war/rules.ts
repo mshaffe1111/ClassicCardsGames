@@ -4,6 +4,7 @@ import {
   getMascotDef,
   getRankLabel,
   getRankPluralLabel,
+  getRankPluralUpperLabel,
   getRankShortLabel,
   getSuitSymbol,
   isSecondPersonSubject,
@@ -804,7 +805,7 @@ export function playWarDuelStep(
         requiredBurn > 0
           ? `WAR! Tied on ${rankPlural} — lay ${requiredBurn} face-down burn card${requiredBurn === 1 ? '' : 's'} then flip for War!`
           : `WAR! Tied on ${rankPlural} — flip your final War Champion!`;
-      next.headline = `WAR DECLARED ON ${rankPlural.toUpperCase()}!`;
+      next.headline = `WAR DECLARED ON ${getRankPluralUpperLabel(humanCard.rank)}!`;
       next.detail =
         requiredBurn > 0
           ? `War! Lay card 1 of ${requiredBurn} face down onto the duel mat.`
@@ -828,7 +829,7 @@ export function playWarDuelStep(
       const totalBurned = hBurn.length + cBurn.length;
       const rankPlural = getRankPluralLabel(humanCard.rank);
       const msg = `WAR! Tied on ${rankPlural} — ${totalBurned} face-down soldier${totalBurned === 1 ? '' : 's'} staked (${next.pot.length} in pot)!`;
-      next.headline = `WAR DECLARED ON ${rankPlural.toUpperCase()}!`;
+      next.headline = `WAR DECLARED ON ${getRankPluralUpperLabel(humanCard.rank)}!`;
       next.detail =
         next.config.mode === 'tactical'
           ? `Pick your War Champion from reserve to fight for all ${next.pot.length + 2} cards!`

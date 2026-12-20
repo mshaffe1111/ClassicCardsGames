@@ -15,7 +15,14 @@ import type {
   SaveState,
   WorldId,
 } from '../core/types';
-import type { BroadcastOddsMode, BroadcastPacePreset } from '../games/BroadcastTelemetryContract';
+import {
+  broadcastPresetToTablePace,
+  normalizeTablePace,
+  tablePaceToBroadcastPreset,
+  type BroadcastOddsMode,
+  type BroadcastPacePreset,
+  type TablePaceSetting,
+} from '../games/BroadcastTelemetryContract';
 
 export const SAVE_STORAGE_KEY = 'the_classics_save_v1';
 
@@ -28,7 +35,7 @@ export type GamePaceMode = GamePace;
 export type PreferredSortMode = 'melds' | 'rank' | 'suit';
 export type BanterFrequencyMode = 'lively' | 'balanced' | 'quiet';
 export type CameraIntensityMode = 'cinema' | 'balanced' | 'steady';
-export type { BroadcastOddsMode, BroadcastPacePreset };
+export type { BroadcastOddsMode, BroadcastPacePreset, TablePaceSetting };
 
 export interface HouseRulesOptions {
   warTieBurnCount: 3 | 1;
@@ -54,6 +61,8 @@ export interface BroadcastPreferences {
 export interface GameplayOptions extends BroadcastPreferences {
   handedness: HandednessMode;
   gamePace: GamePace;
+  /** Canonical 3-step Table Pace (`'relaxed' | 'broadcast' | 'fast'`, default `'broadcast'`), synced 1:1 with `pacePreset` & `gamePace`. */
+  tablePace: TablePaceSetting;
   highlightLegalMoves: boolean;
   fourColorSuitMode: boolean;
   preferredSortMode: PreferredSortMode;
@@ -100,6 +109,7 @@ export const DEFAULT_BROADCAST_PREFERENCES: Readonly<BroadcastPreferences> = {
 export const DEFAULT_GAMEPLAY_OPTIONS: Readonly<GameplayOptions> = {
   handedness: 'right',
   gamePace: 'normal',
+  tablePace: 'broadcast',
   highlightLegalMoves: true,
   fourColorSuitMode: false,
   preferredSortMode: 'melds',
@@ -287,11 +297,17 @@ export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions 
     rawProfile && typeof rawProfile === 'object'
       ? (rawProfile as Record<string, unknown>)
       : {};
-  const { gamePace, pacePreset } = resolveSyncedPacePair(rec.gamePace, rec.pacePreset);
-  const broadcast = normalizeBroadcastPreferences(rec);
+  const rawPaceOrTable =
+    rec.tablePace === 'relaxed' || rec.tablePace === 'broadcast' || rec.tablePace === 'fast'
+      ? tablePaceToBroadcastPreset(rec.tablePace)
+      : rec.pacePreset;
+  const { gamePace, pacePreset } = resolveSyncedPacePair(rec.gamePace, rawPaceOrTable);
+  const tablePace = broadcastPresetToTablePace(pacePreset);
+  const broadcast = normalizeBroadcastPreferences({ ...rec, pacePreset });
   return {
     handedness: normalizeHandedness(rec.handedness, DEFAULT_GAMEPLAY_OPTIONS.handedness),
     gamePace,
+    tablePace,
     highlightLegalMoves:
       typeof rec.highlightLegalMoves === 'boolean'
         ? rec.highlightLegalMoves
@@ -417,6 +433,18 @@ export function getPacePreset(save?: SaveState | null): BroadcastPacePreset {
   return getBroadcastPreferences(save).pacePreset;
 }
 
+/** Returns canonical 3-step Table Pace (`'relaxed' | 'broadcast' | 'fast'`, default `'broadcast'`). */
+export function getTablePace(save?: SaveState | null): TablePaceSetting {
+  return broadcastPresetToTablePace(getPacePreset(save));
+}
+
+/** Persists canonical Table Pace (`'relaxed' | 'broadcast' | 'fast'`) synced 1:1 with `pacePreset` & `gamePace`. */
+export function updateTablePace(pace: TablePaceSetting): SaveState {
+  const norm = normalizeTablePace(pace);
+  const preset = tablePaceToBroadcastPreset(norm);
+  return updateSaveProfile({ pacePreset: preset });
+}
+
 export function getVoiceFoleyEnabled(save?: SaveState | null): boolean {
   return getBroadcastPreferences(save).voiceFoleyEnabled;
 }
@@ -513,6 +541,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
       cameraIntensity: DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
       oddsMode: DEFAULT_BROADCAST_PREFERENCES.oddsMode,
       pacePreset: DEFAULT_BROADCAST_PREFERENCES.pacePreset,
+      tablePace: DEFAULT_GAMEPLAY_OPTIONS.tablePace,
       voiceFoleyEnabled: DEFAULT_BROADCAST_PREFERENCES.voiceFoleyEnabled,
       venueColdOpensEnabled: DEFAULT_BROADCAST_PREFERENCES.venueColdOpensEnabled,
       handsOnDefaultV2: true,
@@ -725,6 +754,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       cameraIntensity: normalizedOptions.cameraIntensity,
       oddsMode: normalizedOptions.oddsMode,
       pacePreset: normalizedOptions.pacePreset,
+      tablePace: normalizedOptions.tablePace,
       voiceFoleyEnabled: normalizedOptions.voiceFoleyEnabled,
       venueColdOpensEnabled: normalizedOptions.venueColdOpensEnabled,
       handsOnDefaultV2: true,
@@ -856,6 +886,7 @@ function readExistingPersistedStateIfAny(): ExtendedSaveState | null {
 
 const EXTENDED_OPTION_KEYS = [
   'gamePace',
+  'tablePace',
   'highlightLegalMoves',
   'fourColorSuitMode',
   'preferredSortMode',
@@ -895,12 +926,19 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
       : {};
   const rawGamePace = rawProfile.gamePace ?? legacyOpts.gamePace;
   const rawPacePreset = rawProfile.pacePreset ?? legacyOpts.pacePreset;
+  const rawTablePace = rawProfile.tablePace ?? legacyOpts.tablePace;
   const hasExplicitGamePace = rawGamePace !== undefined;
   const hasExplicitPacePreset = rawPacePreset !== undefined;
+  const hasExplicitTablePace = rawTablePace !== undefined;
   const parsedGp = parseStrictGamePace(rawGamePace);
   const parsedPp = parseStrictPacePreset(rawPacePreset);
+  const parsedTp: TablePaceSetting | null =
+    rawTablePace === 'relaxed' || rawTablePace === 'broadcast' || rawTablePace === 'fast'
+      ? rawTablePace
+      : null;
   const hasConflictingPacePair =
-    parsedGp !== null && parsedPp !== null && gamePaceToPacePreset(parsedGp) !== parsedPp;
+    (parsedGp !== null && parsedPp !== null && gamePaceToPacePreset(parsedGp) !== parsedPp) ||
+    (parsedTp !== null && parsedPp !== null && tablePaceToBroadcastPreset(parsedTp) !== parsedPp);
   const missingKeys = EXTENDED_OPTION_KEYS.filter(
     (k) => rawProfile[k] === undefined && legacyOpts[k] === undefined,
   );
@@ -920,18 +958,25 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
 
   const patchedProfile: Record<string, unknown> = { ...rawProfile };
   for (const key of missingKeys) {
-    // Do not backfill a stale pace counterpart when the caller explicitly supplied the other pace field
-    if (key === 'pacePreset' && hasExplicitGamePace) continue;
-    if (key === 'gamePace' && hasExplicitPacePreset) continue;
+    // Do not backfill a stale pace counterpart when the caller explicitly supplied another pace field
+    if (key === 'pacePreset' && (hasExplicitGamePace || hasExplicitTablePace)) continue;
+    if (key === 'gamePace' && (hasExplicitPacePreset || hasExplicitTablePace)) continue;
+    if (key === 'tablePace' && (hasExplicitGamePace || hasExplicitPacePreset)) continue;
     patchedProfile[key] = existing.profile[key];
   }
-  if (hasConflictingPacePair && parsedGp !== null && parsedPp !== null) {
-    // Reconcile single-field mutations on a loaded save object (e.g. save.profile.gamePace = 'normal'
-    // or save.profile.pacePreset = 'broadcast' followed by writeSaveState(save)) against persisted state!
-    if (parsedGp !== existing.profile.gamePace && parsedPp === existing.profile.pacePreset) {
-      patchedProfile.pacePreset = gamePaceToPacePreset(parsedGp);
-    } else if (parsedPp !== existing.profile.pacePreset && parsedGp === existing.profile.gamePace) {
+  if (hasConflictingPacePair) {
+    if (parsedTp !== null && parsedTp !== existing.profile.tablePace) {
+      const nextPreset = tablePaceToBroadcastPreset(parsedTp);
+      patchedProfile.tablePace = parsedTp;
+      patchedProfile.pacePreset = nextPreset;
+      patchedProfile.gamePace = pacePresetToGamePace(nextPreset);
+    } else if (parsedGp !== null && parsedGp !== existing.profile.gamePace && parsedPp === existing.profile.pacePreset) {
+      const nextPreset = gamePaceToPacePreset(parsedGp);
+      patchedProfile.pacePreset = nextPreset;
+      patchedProfile.tablePace = broadcastPresetToTablePace(nextPreset);
+    } else if (parsedPp !== null && parsedPp !== existing.profile.pacePreset && parsedGp === existing.profile.gamePace) {
       patchedProfile.gamePace = pacePresetToGamePace(parsedPp);
+      patchedProfile.tablePace = broadcastPresetToTablePace(parsedPp);
     }
   }
   const patchedAudio: Record<string, unknown> = { ...rawAudio };
@@ -994,14 +1039,23 @@ export function writeSaveState(save: SaveState, todayKey?: string): ExtendedSave
 export function updateSaveProfile(patch: Partial<ExtendedSaveProfile>): ExtendedSaveState {
   const current = loadSaveState();
   const syncedPatch: Partial<ExtendedSaveProfile> = { ...patch };
-  if (patch.pacePreset !== undefined && patch.gamePace === undefined) {
+  if (patch.tablePace !== undefined) {
+    const nextTablePace = normalizeTablePace(patch.tablePace);
+    const nextPreset = tablePaceToBroadcastPreset(nextTablePace);
+    syncedPatch.tablePace = nextTablePace;
+    syncedPatch.pacePreset = nextPreset;
+    syncedPatch.gamePace = pacePresetToGamePace(nextPreset);
+  } else if (patch.pacePreset !== undefined && patch.gamePace === undefined) {
     const nextPreset = normalizePacePreset(patch.pacePreset, current.profile.pacePreset);
     syncedPatch.pacePreset = nextPreset;
+    syncedPatch.tablePace = broadcastPresetToTablePace(nextPreset);
     syncedPatch.gamePace = pacePresetToGamePace(nextPreset);
   } else if (patch.gamePace !== undefined && patch.pacePreset === undefined) {
     const nextPace = normalizeGamePace(patch.gamePace, current.profile.gamePace);
+    const nextPreset = gamePaceToPacePreset(nextPace);
     syncedPatch.gamePace = nextPace;
-    syncedPatch.pacePreset = gamePaceToPacePreset(nextPace);
+    syncedPatch.pacePreset = nextPreset;
+    syncedPatch.tablePace = broadcastPresetToTablePace(nextPreset);
   }
   return writeSaveState({
     ...current,
@@ -1130,7 +1184,7 @@ const ALL_EIGHT_GAMES: readonly GameId[] = [
 ];
 
 /**
- * Evaluates and awards all 24 balanced 6-game Collector Trophies + unlocks on `save`.
+ * Evaluates and awards all 30 balanced 8-game Collector Trophies + unlocks on `save`.
  */
 export function evaluateSaveUnlocks(
   save: SaveState,
@@ -1139,6 +1193,7 @@ export function evaluateSaveUnlocks(
     wonClassicMatch?: boolean;
     wonThreePlayerMatch?: boolean;
     wonMultiplayerMatch?: boolean;
+    wonSixMaxPokerMatch?: boolean;
     wonHand?: boolean;
     handScore?: number;
     accuracyPct?: number;
@@ -1235,7 +1290,7 @@ export function evaluateSaveUnlocks(
   if ((next.stats.pokerBluffsWon ?? 0) >= 1 || m?.pokerBluffWon || (byGame.poker_holdem ?? 0) >= 1) {
     grantAchievement(next, 'poker_stone_bluff', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
-  if ((next.stats.pokerHeroCalls ?? 0) >= 1 || m?.pokerHeroCall) {
+  if ((next.stats.pokerHeroCalls ?? 0) >= 1 || m?.pokerHeroCall || context?.wonSixMaxPokerMatch) {
     grantAchievement(next, 'poker_hero_call', newlyUnlockedAchievements, newlyUnlockedCollectors);
   }
 
@@ -1580,6 +1635,8 @@ export function recordUniversalMatchCompletion(
     completedGoFishHand: gameId === 'go_fish',
     wonThreePlayerMatch: countsAsCompletedRound && humanWonMatch && playerCount === 3,
     wonMultiplayerMatch: countsAsCompletedRound && humanWonMatch && playerCount >= 3,
+    wonSixMaxPokerMatch:
+      countsAsCompletedRound && humanWonMatch && gameId === 'poker_holdem' && playerCount >= 6,
     milestones: options?.milestones,
   });
   save = writeSaveState(outcome.save);

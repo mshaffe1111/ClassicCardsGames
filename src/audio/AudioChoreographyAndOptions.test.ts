@@ -12,6 +12,7 @@ import {
   MUSIC_TRACKS,
   SEAT_COMPASS_PAN,
   SEAT_COMPASS_PAN_6MAX,
+  NORTH_STAR_BROADCAST_SFX_URLS,
   SFX_VARIANTS,
   SHOWDOWN_SFX_URLS,
   SURFACE_FOLEY_URLS,
@@ -780,12 +781,26 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       hand_win: [
         { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.44, rate: 1.02 },
         { url: SFX_VARIANTS.scorepad_pencil[0], delaySec: 0.032, gain: 0.46, rate: 1.0 },
-        { url: SFX_VARIANTS.win_ceremony[0], delaySec: 0.090, gain: 0.76, rate: 1.0 },
+        { url: SFX_VARIANTS.win_ceremony[0], delaySec: 0.090, gain: 0.78, rate: 1.0 },
+      ],
+      match_win: [
+        { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.44, rate: 1.02 },
+        { url: SFX_VARIANTS.scorepad_pencil[0], delaySec: 0.032, gain: 0.46, rate: 1.0 },
+        { url: SFX_VARIANTS.win_ceremony[0], delaySec: 0.090, gain: 0.88, rate: 1.0 },
+      ],
+      hand_push: [
+        { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.40, rate: 0.98 },
+        { url: SFX_VARIANTS.hook_call[0], delaySec: 0.045, gain: 0.80, rate: 1.0 },
       ],
       hand_loss: [
         { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.40, rate: 0.90 },
         { url: SFX_VARIANTS.card_slide[0], delaySec: 0.036, gain: 0.34, rate: 0.94 },
-        { url: SHOWDOWN_SFX_URLS.hand_loss, delaySec: 0.080, gain: 0.72, rate: 1.0 },
+        { url: SHOWDOWN_SFX_URLS.hand_loss, delaySec: 0.080, gain: 0.76, rate: 1.0 },
+      ],
+      match_loss: [
+        { url: SFX_VARIANTS.felt_tap[0], delaySec: 0, gain: 0.40, rate: 0.90 },
+        { url: SFX_VARIANTS.card_slide[0], delaySec: 0.036, gain: 0.34, rate: 0.94 },
+        { url: SHOWDOWN_SFX_URLS.hand_loss, delaySec: 0.080, gain: 0.84, rate: 0.96 },
       ],
     };
 
@@ -1982,5 +1997,172 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       }
       vi.useRealTimers();
     }
+  });
+
+  it('15. North Star Sweep 0 Contract: full-bandwidth runtime EQ, zero-GC live VO RMS lip-sync/waveform by mascotId & seatId, discrete BPM heartbeat, 200ms pre-reveal silence drop, broadcast stingers, studio crowd toggle & universal Win/Loss/Push ceremonies', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetchedUrls: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          fetchedUrls.push(String(url));
+          return Promise.resolve({
+            ok: true,
+            arrayBuffer: async () => harness.makeDurationBytes(0.65),
+          });
+        }),
+      );
+
+      const engine = createAudioEngine({
+        ownMusicMode: false,
+        musicVolume: 0.62,
+        ambienceVolume: 0.4,
+        sfxVolume: 0.72,
+        partnerChimes: true,
+      });
+      await engine.unlock();
+
+      // 15A. Full-bandwidth un-choked runtime bus filters (no more 135 Hz bass chop or -4.2 dB @ 3.8 kHz muffle!)
+      const musicHpf = harness.filters[2];
+      const ambHpf = harness.filters[4];
+      const sfxWarmth = harness.filters[5];
+      expect(musicHpf.type).toBe('highpass');
+      expect(ambHpf.type).toBe('highpass');
+      expect(sfxWarmth.type).toBe('highshelf');
+      expect(musicHpf.frequency.value).toBeLessThanOrEqual(55);
+      expect(ambHpf.frequency.value).toBeLessThanOrEqual(55);
+      expect(sfxWarmth.frequency.value).toBeGreaterThanOrEqual(9000);
+      expect(sfxWarmth.gain.value).toBeGreaterThanOrEqual(-1.5);
+
+      // 15B. Zero-GC live VO RMS envelope & waveform bands work by BOTH mascotId AND seatCompass!
+      expect(engine.getActiveVocalEnvelope()).toBe(0);
+      const bands = new Float32Array(7);
+      expect(engine.getVoiceWaveformBands(bands)).toBe(false);
+
+      await engine.playAnimalVocal('vesper', 'smug', 'north');
+      harness.advanceTime(0.18);
+      expect(engine.getActiveSpeakingMascot()).toBe('vesper');
+      expect(engine.getActiveVocalEnvelope('vesper')).toBeGreaterThan(0.05);
+      expect(engine.getActiveVocalEnvelope('north')).toBeGreaterThan(0.05);
+      expect(engine.getActiveVocalEnvelope('barnaby')).toBe(0);
+      expect(engine.getActiveVocalEnvelope('west')).toBe(0);
+      expect(engine.getVoiceWaveformBands(bands, 'vesper')).toBe(true);
+      expect(Math.max(...Array.from(bands))).toBeGreaterThan(0.05);
+
+      // 15C. Discrete acoustic BPM-synced heartbeat scheduler (zero chipmunk pitch-warping, 0.0000 Own Music leak!)
+      const srcBeforeHb = harness.sources.length;
+      engine.setBroadcastTensionMix(0.92, 180, 140);
+      await vi.advanceTimersByTimeAsync(1100);
+      const hbSources = harness.sources.slice(srcBeforeHb);
+      expect(hbSources.length).toBeGreaterThanOrEqual(2);
+      // PlaybackRate stays near natural 1.0 (not chipmunk 140/66 = 2.12x!)
+      expect(hbSources[0].playbackRate.value).toBeLessThan(1.15);
+
+      // Own Music Mode immediately kills BPM heartbeat & keeps 0.0000 leak
+      engine.setOwnMusicMode(true);
+      const srcDuringOwnMusic = harness.sources.length;
+      engine.setTensionHeartbeatBpm(148, 'poker_allin');
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(harness.sources.length).toBe(srcDuringOwnMusic);
+      engine.setOwnMusicMode(false);
+      engine.setTensionHeartbeatBpm(null);
+
+      // 15D. 200ms pre-reveal silence drop dips music/ambience broadcast bus & rebounds cleanly
+      const musicBroadcastGain = harness.gains[5];
+      engine.triggerPreRevealSilenceDrop(200);
+      const dipCall = musicBroadcastGain.gain.calls.at(-1);
+      expect(dipCall?.value).toBeLessThanOrEqual(0.05);
+      await vi.advanceTimersByTimeAsync(240);
+      const reboundCall = musicBroadcastGain.gain.calls.at(-1);
+      expect(reboundCall?.value).toBeGreaterThan(0.35);
+
+      // 15E. Broadcast split-screen stingers & studio crowd toggle
+      const srcBeforeBroadcast = harness.sources.length;
+      await engine.playBroadcastSplitScreenStinger('poker_allin');
+      await engine.playBroadcastCrowdReaction('gasp', 0.85);
+      expect(harness.sources.length).toBeGreaterThan(srcBeforeBroadcast);
+
+      engine.setStudioCrowdEnabled(false);
+      expect(engine.isStudioCrowdEnabled()).toBe(false);
+      const srcCrowdOff = harness.sources.length;
+      await engine.playBroadcastCrowdReaction('applause', 1.0);
+      expect(harness.sources.length).toBe(srcCrowdOff);
+      // Verify studioCrowdEnabled=false hydrates automatically on a fresh AudioEngine boot before Settings is opened!
+      const rebooted = createAudioEngine({ sfxVolume: 0.8, partnerChimes: true });
+      expect(rebooted.isStudioCrowdEnabled()).toBe(false);
+      rebooted.dispose();
+      engine.setStudioCrowdEnabled(true);
+      expect(engine.isStudioCrowdEnabled()).toBe(true);
+
+      // 15F. Universal Win / Loss / Push / Match ceremonies (push NEVER fires hand_loss!)
+      fetchedUrls.length = 0;
+      await engine.playHandOutcomeSting('push_hand');
+      expect(fetchedUrls.some((u) => u.includes('hand_loss'))).toBe(false);
+      expect(fetchedUrls.some((u) => u.includes('hand_push') || u.includes('hook_call'))).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      fetchedUrls.length = 0;
+      await engine.playHandOutcomeSting('win_match');
+      expect(fetchedUrls.some((u) => u.includes('win_ceremony'))).toBe(true);
+
+      vi.advanceTimersByTime(300);
+      fetchedUrls.length = 0;
+      await engine.playShowdownStinger('match_loss');
+      expect(fetchedUrls.some((u) => u.includes('hand_loss'))).toBe(true);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('16. North Star Broadcast Manifest 1-to-1 Disk Integrity & Go Fish Ask Stinger Wiring', async () => {
+    const allRuntimeUrls = new Set(getAllRuntimeAudioAssetUrls());
+    const nsUrls = Object.values(NORTH_STAR_BROADCAST_SFX_URLS);
+    expect(nsUrls.length).toBe(7);
+
+    const audioRoot = path.resolve(process.cwd(), 'public');
+    for (const u of nsUrls) {
+      expect(allRuntimeUrls.has(u)).toBe(true);
+      const diskPath = path.join(audioRoot, u.replace(/^\.\//, ''));
+      expect(fs.existsSync(diskPath)).toBe(true);
+      expect(fs.statSync(diskPath).size).toBeGreaterThan(4096);
+    }
+
+    // Zero orphaned or missing files between getAllRuntimeAudioAssetUrls() and public/audio/**
+    const diskRel = new Set<string>();
+    const walk = (dir: string): void => {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) walk(full);
+        else diskRel.add('./' + path.relative(audioRoot, full).split(path.sep).join('/'));
+      }
+    };
+    walk(path.join(audioRoot, 'audio'));
+    const missing = [...allRuntimeUrls].filter((u) => !diskRel.has(u));
+    const orphans = [...diskRel].filter((u) => !allRuntimeUrls.has(u));
+    expect(missing).toEqual([]);
+    expect(orphans).toEqual([]);
+
+    // Verify gofish_ask resolves straight to tv_ask_sting.mp3 cleanly
+    const harness = installWebAudioHarness({ sampleRate: 48000 });
+    const fetched: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((url: string) => {
+        fetched.push(String(url));
+        return Promise.resolve({
+          ok: true,
+          arrayBuffer: async () => harness.makeDurationBytes(0.55),
+        });
+      }),
+    );
+    const engine = createAudioEngine({ sfxVolume: 0.8, ownMusicMode: false });
+    await engine.unlock();
+    await engine.playBroadcastSplitScreenStinger('gofish_ask');
+    expect(fetched.some((u) => u.includes('tv_ask_sting.mp3'))).toBe(true);
+    engine.dispose();
   });
 });

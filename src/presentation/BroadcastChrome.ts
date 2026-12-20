@@ -15,15 +15,20 @@ import {
   normalizeToCardinalCompass,
   pickEmphasisWord,
   resolveLandscapeSlotExclusion,
+  solveBroadcastMultiFeedRects,
   type ActiveBanterItem,
   type BroadcastAllInEquityState,
   type BroadcastChromeState,
   type BroadcastChyronState,
+  type BroadcastDualMonitorsState,
   type BroadcastGameBugState,
+  type BroadcastNormalizedScissorRect,
   type BroadcastOddsMode,
   type BroadcastOpticalPulseState,
+  type BroadcastPipFeedState,
   type BroadcastShowdownRevealedHand,
   type BroadcastShowdownState,
+  type BroadcastSplitScreenState,
   type BroadcastStareDownState,
   type BroadcastTableCueState,
   type DecisionBeatCameraSpec,
@@ -40,6 +45,13 @@ export interface BroadcastChromeCallbacks {
   onScrubReplayTurn?: (stepIndex: number) => void;
   onRematch?: () => void;
   onReturnLobby?: () => void;
+  /** North Star `08`/`09`: Fired when the player taps an interactive Rival TV Monitor (`▲ ASK <NAME> ▲`). */
+  onDualMonitorAsk?: (seatId: string) => void;
+  /** North Star `07`–`09`: Single-source `[0..1]` scissor rects synced 1:1 with Graphics' `CinemaPostPipeline`. */
+  onScissorRectsChanged?: (rects: {
+    pipRectNorm: BroadcastNormalizedScissorRect | null;
+    dualMonitorRectsNorm: Array<{ seatId: string; rectNorm: BroadcastNormalizedScissorRect }>;
+  }) => void;
 }
 
 export interface BanterCorridorRect {
@@ -54,6 +66,8 @@ export interface BanterCorridorPlacement {
   top: number;
   maxWidth: number;
   slotId: string;
+  /** True when every Compact Landscape sky corridor collides with 6-Max Sky-Rail / Game Bug -> yield cleanly instead of overlapping! */
+  suppressed?: boolean;
 }
 
 function banterRectOverlapArea(a: BanterCorridorRect, b: BanterCorridorRect, pad = 6): number {
@@ -77,6 +91,8 @@ export function solveNonCollidingBanterRect(params: {
   banterHeight: number;
   obstacles: readonly BanterCorridorRect[];
   hasSideSeats?: boolean;
+  /** True on Compact Landscape (`vh < 540`) 6-Max tables where >=4 rival Sky-Rail medallions fill Row 1/2 edge-to-edge. */
+  crowdedSkyRail?: boolean;
 }): BanterCorridorPlacement | null {
   const { vw, vh, orientation, handedness, obstacles } = params;
   const isCompactLandscape = orientation === 'landscape' && vh > 0 && vh < 540;
@@ -131,6 +147,10 @@ export function solveNonCollidingBanterRect(params: {
           { slotId: 'desk-mid-left-clear', left: 64, top: 108, maxWidth: 288 },
         ];
 
+  if (isCompactLandscape && params.crowdedSkyRail) {
+    return { ...candidates[0], suppressed: true };
+  }
+
   let best: BanterCorridorPlacement = candidates[0];
   let bestScore = Infinity;
 
@@ -148,18 +168,52 @@ export function solveNonCollidingBanterRect(params: {
       overlapScore += banterRectOverlapArea(rect, obs, 6);
     }
     if (overlapScore === 0) {
-      return { ...cand, left: clampedLeft };
+      return { ...cand, left: clampedLeft, suppressed: false };
     }
     if (overlapScore < bestScore) {
       bestScore = overlapScore;
       best = { ...cand, left: clampedLeft };
     }
   }
-  return best;
+  // [ah_07_l844 & p1_02_l915 6-Max Sky-Rail Guard]: On compact Landscape (`vh < 540`), NEVER stamp banter
+  // directly across `$25/$50 · POT $75 · PRE` or rival seat medallions when every sky corridor collides —
+  // yield cleanly (spoken VO & `[💬]` Chat log still carry the line with 0px HUD overlap)!
+  if (isCompactLandscape && bestScore > 0) {
+    return { ...best, suppressed: true };
+  }
+  return { ...best, suppressed: false };
 }
 
-function esc(value: string): string {
-  return value
+export interface PortraitGameBugCorridor {
+  centerX: number;
+  maxWidth: number;
+}
+
+/**
+ * `[BUG-Q12-BUG-CLASSIC]` Live-rect Portrait Show-Bug Corridor Solver (`07_p412_oldmaid3p_pluck_classic.png`):
+ * Centers `.bc-game-bug` mathematically between `[🏠]` (`homeRight`) and the right top-bar cluster
+ * (`[🎥 TV]` ~64px OR wider `[🎥 Classic]` ~98px + `[⚙]`) so the Show Bug NEVER collides with `[🎥 Classic]`
+ * across `360px`, `390px`, `412px`, or `448px` Portrait!
+ */
+export function solvePortraitGameBugCorridor(params: {
+  vw: number;
+  vh: number;
+  homeRight: number;
+  rightClusterLeft: number;
+  padPx?: number;
+}): PortraitGameBugCorridor | null {
+  const { vw, vh } = params;
+  if (vw <= 0 || vh < 540 || vw >= 760) return null;
+  const pad = params.padPx ?? 8;
+  const leftEdge = Math.max(48, Math.ceil(params.homeRight) + pad);
+  const rightEdge = Math.min(vw - 88, Math.floor(params.rightClusterLeft) - pad);
+  const maxWidth = Math.max(112, rightEdge - leftEdge);
+  const centerX = Math.round((leftEdge + rightEdge) * 0.5);
+  return { centerX, maxWidth };
+}
+
+function esc(value: string | null | undefined): string {
+  return String(value ?? '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -410,7 +464,22 @@ function readLiveNorthSeatStatCompact(): string {
   // Compact verbose `"26 cards"` -> `"26c"` so North's live card count stays visible during Portrait banter (`BUG-047`)!
   const cardMatch = raw.match(/(\d+)\s*(?:cards?|c)\b/i);
   if (cardMatch) return `${cardMatch[1]}c`;
-  return raw.slice(0, 14);
+  // [BUG-PLAY-02] NEVER slice through dollar amounts (`CALL $700` -> `CALL $7`)! Preserve full intact cash/action tokens!
+  const cleanTokens = raw
+    .replace(/\s*[•·]\s*/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (/\$|\b(?:CALL|RAISE|BET|ALL-IN|CHECK|FOLD|SB|BB)\b/i.test(cleanTokens)) {
+    return cleanTokens;
+  }
+  return cleanTokens.length <= 22 ? cleanTokens : cleanTokens.slice(0, 22).replace(/\s+\S*$/, '').trim();
+}
+
+function normalizeBroadcastWinnerLabel(raw: string): string {
+  return raw
+    .replace(/\bYou\s+Wins\b/gi, (m) => (m === m.toUpperCase() ? 'YOU WIN' : 'You Win'))
+    .replace(/\bYou\s+Takes\b/gi, (m) => (m === m.toUpperCase() ? 'YOU TAKE' : 'You Take'))
+    .replace(/\bYou\s+Clears\b/gi, (m) => (m === m.toUpperCase() ? 'YOU CLEAR' : 'You Clear'));
 }
 
 function renderBanterRailMarkup(
@@ -420,18 +489,35 @@ function renderBanterRailMarkup(
   if (!banter) return '';
   const isHumanQuip = banter.seatId === 'human';
   const lineHtml = renderEmphasisTextHtml(banter.text, banter.emphasisWord);
-  const badgeHtml = banter.speakerBadge
-    ? `<span class="bc-banter__badge" data-testid="bc-banter-badge"> • ${esc(banter.speakerBadge)}</span>`
-    : '';
   const cardinalCompass = banter.seatCompass ? normalizeToCardinalCompass(banter.seatCompass) : 'north';
   // `[BUG-047]` & `[BUG-059]` When North rival's badge yields cleanly on Portrait or Compact Landscape
-  // during North's banter, surface North's live card count (` · 26c`) right on the speaker line!
+  // during North's banter, surface North's live card count (` · 26c`) or intact Poker action right on the speaker line!
   const northStatCompact =
     !isHumanQuip &&
     (orientation === 'portrait' || orientation === 'landscape') &&
     cardinalCompass === 'north'
       ? readLiveNorthSeatStatCompact()
       : '';
+  // [BUG-PLAY-03A] Keep `.bc-banter` header strictly single-line (<= 2 lines total with copy) so it NEVER
+  // wraps down into `Shelldon • $500 ▸` wing rails! Strip redundant `• TO YOU` / flavor adjective when stack/action is live.
+  const hasCashOrActionStat = Boolean(
+    northStatCompact && /\$|\b(?:CALL|RAISE|BET|ALL-IN|CHECK|FOLD|SB|BB)\b/i.test(northStatCompact),
+  );
+  const compactBadgeText = (() => {
+    const rawBadge = (banter.speakerBadge ?? '').trim();
+    if (!rawBadge) return '';
+    if (hasCashOrActionStat) {
+      return '';
+    }
+    if (orientation === 'portrait' && /\bTO YOU\b/i.test(rawBadge)) {
+      const stripped = rawBadge.replace(/\s*[•·]\s*TO YOU\b/gi, '').trim();
+      return stripped || rawBadge;
+    }
+    return rawBadge;
+  })();
+  const badgeHtml = compactBadgeText
+    ? `<span class="bc-banter__badge" data-testid="bc-banter-badge"> • ${esc(compactBadgeText)}</span>`
+    : '';
   const statHtml = northStatCompact
     ? `<span class="bc-banter__stat" data-testid="bc-banter-stat"> · ${esc(northStatCompact)}</span>`
     : '';
@@ -509,6 +595,31 @@ function renderShowdownCardBadge(cardLabel: string): string {
           ? 'bc-card-pill--clubs'
           : 'bc-card-pill--spades';
   return `<span class="bc-card-pill ${suitClass}" aria-label="${esc(cardLabel)}"><span class="bc-card-pill__rank">${esc(rank)}</span><span class="sr-only">${suit}</span>${renderSuitGlyphSvg(suit)}</span>`;
+}
+
+/**
+ * Miniature sculpted ivory playing-card chip used on the main Showdown dock (`bc-showdown-winning-cards`),
+ * Plate `05` Poker All-In Split-Screen hole/board cards, and legal Plate `06` Spectator X-Ray reveals.
+ */
+function renderMiniPlayingCardHtml(cardLabel: string, compact = false): string {
+  const cleaned = cardLabel.trim();
+  const m = cleaned.match(/^([A-Z0-9]+)([♠♣♥♦])$/i);
+  const compactCls = compact ? ' bc-mini-card--compact' : '';
+  if (!m) {
+    const isRed = cleaned.includes('♥') || cleaned.includes('♦');
+    return `<span class="bc-mini-card${compactCls}${isRed ? ' is-red' : ''}" aria-label="${esc(cleaned)}"><span class="bc-mini-card__rank">${esc(cleaned)}</span></span>`;
+  }
+  const rank = m[1].toUpperCase();
+  const suit = m[2];
+  const suitClass =
+    suit === '♥'
+      ? 'bc-mini-card--hearts is-red'
+      : suit === '♦'
+        ? 'bc-mini-card--diamonds is-red'
+        : suit === '♣'
+          ? 'bc-mini-card--clubs'
+          : 'bc-mini-card--spades';
+  return `<span class="bc-mini-card${compactCls} ${suitClass}" aria-label="${esc(cleaned)}"><span class="bc-mini-card__rank">${esc(rank)}</span><span class="sr-only">${suit}</span>${renderSuitGlyphSvg(suit)}</span>`;
 }
 
 const SUIT_SORT_ORDER: Record<string, number> = {
@@ -717,8 +828,12 @@ function renderRevealedHandsRowsHtml(
       }
 
       const denseClass = renderedCardCount >= 10 ? ' is-dense-hand' : '';
-      const rankTagHtml = rh.handRankLabel
-        ? `<span class="bc-xray__hand-rank">· ${tintRedSuitGlyphsHtml(rh.handRankLabel)}</span>`
+      // [BUG-Q19-01] Never duplicate `Mucked · Mucked` when `rh.mucked` is already rendered!
+      const showHandRankTag = Boolean(
+        rh.handRankLabel && !(rh.mucked && /^\s*mucked\s*$/i.test(rh.handRankLabel)),
+      );
+      const rankTagHtml = showHandRankTag
+        ? `<span class="bc-xray__hand-rank">· ${tintRedSuitGlyphsHtml(rh.handRankLabel!)}</span>`
         : '';
       return `
         <div class="bc-xray__hand-row${rh.isWinner ? ' is-winner' : ''}">
@@ -1020,7 +1135,53 @@ function renderShowdownMarkup(
       ? extractWarSnapshotDeckCounts(activeStepForStandings?.tableSnapshot)
       : null;
 
-  const isCurrencyGame = showdown.gameId === 'poker_holdem' || showdown.gameId === 'blackjack';
+  const isCurrencyGame =
+    showdown.gameId === 'poker_holdem' ||
+    showdown.gameId === 'blackjack' ||
+    Boolean(
+      showdown.standings?.some((st) => /[+-]?\s*\$/.test(st.deltaText ?? '')) ||
+        /\$\d/.test(showdown.winnerLabel ?? '') ||
+        /\$\d/.test(showdown.scoreSummary ?? ''),
+    );
+  const mainDockWinningCards = (() => {
+    if (showdown.xrayOpen || showdown.suppressRedundantCardPills) return null;
+    if (showdown.pokerBreakdown?.winningCards && showdown.pokerBreakdown.winningCards.length > 0) {
+      return {
+        label: showdown.pokerBreakdown.winningHandRank || 'Winning Hand',
+        cards: [...showdown.pokerBreakdown.winningCards].slice(0, 5),
+      };
+    }
+    const winnerHand = showdown.revealedHands?.find(
+      (rh) => rh.isWinner && !rh.mucked && rh.cards.length > 0,
+    );
+    if (winnerHand) {
+      return {
+        label: winnerHand.handRankLabel || `${winnerHand.seatName}'s Hand`,
+        cards: [...winnerHand.cards].slice(0, 5),
+      };
+    }
+    if (
+      showdown.blackjackBreakdown?.dealerCards &&
+      showdown.blackjackBreakdown.dealerCards.length > 0
+    ) {
+      const rawDealer = showdown.blackjackBreakdown.dealerTotalText.trim();
+      return {
+        label: /^dealer\b/i.test(rawDealer) ? rawDealer : `Dealer ${rawDealer}`,
+        cards: [...showdown.blackjackBreakdown.dealerCards].slice(0, 6),
+      };
+    }
+    return null;
+  })();
+  const mainDockWinningCardsHtml = mainDockWinningCards
+    ? `
+      <div class="bc-showdown__cards" data-testid="bc-showdown-winning-cards" data-four-color="${showdown.fourColorSuits ? 'true' : 'false'}">
+        <span class="bc-showdown__cards-label">${tintRedSuitGlyphsHtml(mainDockWinningCards.label)}</span>
+        <span class="bc-showdown__cards-row">${mainDockWinningCards.cards
+          .map((c) => renderMiniPlayingCardHtml(c, true))
+          .join('')}</span>
+      </div>
+    `
+    : '';
   const hasLongPortraitStanding = Boolean(
     isCurrencyGame &&
       showdown.standings &&
@@ -1203,9 +1364,10 @@ function renderShowdownMarkup(
         <div class="bc-showdown__body">
           <div class="bc-showdown__verdict">
             <div class="bc-showdown__headline-row">
-              <span class="bc-showdown__winner" data-testid="bc-showdown-winner">${esc(showdown.winnerLabel)}</span>
+              <span class="bc-showdown__winner" data-testid="bc-showdown-winner">${esc(normalizeBroadcastWinnerLabel(showdown.winnerLabel))}</span>
               ${sanitizedScoreSummary ? `<span class="bc-showdown__score">${esc(sanitizedScoreSummary)}</span>` : ''}
             </div>
+            ${mainDockWinningCardsHtml}
             ${standingsHtml}
             ${trophyHtml}
           </div>
@@ -1651,7 +1813,7 @@ function renderXRayDrawerMarkup(
   const headerStripHtml = `
     <div class="bc-xray__broadcast-bar" data-testid="bc-xray-verdict-bar">
       <div class="bc-xray__verdict-mini">
-        <span class="bc-xray__verdict-title">${esc(showdown.winnerLabel)}</span>
+        <span class="bc-xray__verdict-title">${esc(normalizeBroadcastWinnerLabel(showdown.winnerLabel))}</span>
         ${topStandingsCompact ? `<span class="bc-xray__verdict-scores">${esc(topStandingsCompact)}</span>` : ''}
       </div>
       ${tabsHtml}
@@ -1746,8 +1908,25 @@ function renderHeatAuraMarkup(
   `;
 }
 
+function hasRichNorthStarSplitTelemetry(split: BroadcastSplitScreenState | null | undefined): boolean {
+  if (!split?.active) return false;
+  return Boolean(
+    typeof split.primaryWinPct === 'number' ||
+      typeof split.secondaryWinPct === 'number' ||
+      split.primaryName ||
+      split.subHeadline ||
+      split.primaryBluffIndexLabel ||
+      (split.boardCards && split.boardCards.length > 0) ||
+      (split.spectatorXRayCards && split.spectatorXRayCards.length > 0),
+  );
+}
+
 function hasVisibleAllInEquity(state: BroadcastChromeState): boolean {
   const eq = state.allInEquity;
+  // When North Star Plate `05` Art-Deco Split-Screen owns live Win % contender cards, suppress the redundant slim bar!
+  if (state.splitScreen?.active && typeof state.splitScreen.primaryWinPct === 'number') {
+    return false;
+  }
   return Boolean(
     eq &&
       eq.isFaceUpRunout === true &&
@@ -1860,6 +2039,123 @@ function renderTableCueMarkup(
   `;
 }
 
+function renderSplitContenderCardHtml(params: {
+  side: 'primary' | 'secondary';
+  name: string;
+  subtitle?: string | null;
+  cards?: readonly string[];
+  winPct?: number | null;
+  isLeader?: boolean;
+  stackLabel?: string | null;
+  handLabel?: string | null;
+  bpm?: number | null;
+  bluffLabel?: string | null;
+  badgeText?: string | null;
+  badgeTone?: 'garnet' | 'xray' | 'gold';
+}): string {
+  const {
+    side,
+    name,
+    subtitle,
+    cards,
+    winPct,
+    isLeader,
+    stackLabel,
+    handLabel,
+    bpm,
+    bluffLabel,
+    badgeText,
+    badgeTone = 'garnet',
+  } = params;
+  const pctHtml =
+    typeof winPct === 'number' && Number.isFinite(winPct)
+      ? `<div class="bc-split-card__prob ${isLeader ? 'is-lead' : 'is-trail'}" data-testid="bc-split-${side}-winpct">
+          <span class="bc-split-card__prob-label">WIN</span>
+          <span class="bc-split-card__prob-val">${Math.max(0, Math.min(100, Math.round(winPct)))}%</span>
+        </div>`
+      : '';
+  const cardsHtml =
+    cards && cards.length > 0
+      ? `<div class="bc-split-card__cards">${cards.slice(0, 4).map((c) => renderMiniPlayingCardHtml(c, false)).join('')}</div>`
+      : '';
+  const bpmHtml =
+    typeof bpm === 'number' && Number.isFinite(bpm)
+      ? `<span class="bc-split-card__bpm${bpm >= 120 ? ' is-high' : ''}" data-testid="bc-split-${side}-bpm">♥ ${Math.round(bpm)} BPM</span>`
+      : '';
+  const bluffHtml = bluffLabel
+    ? `<span class="bc-split-card__bluff" data-testid="bc-split-${side}-bluff">${esc(bluffLabel)}</span>`
+    : '';
+  const metaTail = [bluffHtml, bpmHtml].filter(Boolean).join('');
+  return `
+    <article
+      class="bc-split-card bc-split-card--${side}${isLeader ? ' is-leader' : ''}"
+      data-testid="bc-split-card-${side}"
+    >
+      ${
+        badgeText
+          ? `<span class="bc-split-card__badge bc-split-card__badge--${badgeTone}">${esc(badgeText)}</span>`
+          : ''
+      }
+      <div class="bc-split-card__top">
+        <div class="bc-split-card__id">
+          <span class="bc-split-card__name">${esc(name)}</span>
+          ${subtitle ? `<span class="bc-split-card__sub">${esc(subtitle)}</span>` : ''}
+        </div>
+        ${pctHtml}
+      </div>
+      ${
+        cardsHtml || stackLabel || handLabel
+          ? `<div class="bc-split-card__mid">
+              ${cardsHtml}
+              <div class="bc-split-card__details">
+                ${stackLabel ? `<span class="bc-split-card__stack">${esc(stackLabel)}</span>` : ''}
+                ${handLabel ? `<span class="bc-split-card__hand">${tintRedSuitGlyphsHtml(handLabel)}</span>` : ''}
+              </div>
+            </div>`
+          : ''
+      }
+      ${metaTail ? `<div class="bc-split-card__foot">${metaTail}</div>` : ''}
+    </article>
+  `;
+}
+
+function formatBroadcastAskText(raw: string): string {
+  // [BUG-PLAY-07B] Conjugate "YOU ASKS" -> "YOU ASK" & keep numeric rank plurals lowercase (`5s`, `8s`, `4s`, `10s`)!
+  return raw
+    .trim()
+    .toUpperCase()
+    .replace(/\bYOU\s+ASKS\b/g, 'YOU ASK')
+    .replace(/\b(10|[2-9])S\b/g, '$1s');
+}
+
+/**
+ * [VS1-FINAL-03 / p8_02a] Defensive split-screen Poker tag enrichment:
+ * If a split-screen contender tag arrives as a bare action (`CLEO • BET` / `CLEO • RAISE` with no `$`),
+ * look up that seat's live DOM bet badge (`BET $150` / `RAISE $300`) so real dollar amounts never drop!
+ */
+function enrichPokerSplitTagWithLiveBet(rawTag: string | null | undefined): string {
+  const trimmed = (rawTag ?? '').trim();
+  if (!trimmed || trimmed.includes('$') || typeof document === 'undefined') {
+    return trimmed;
+  }
+  const bareMatch = trimmed.match(/^([A-Z0-9 '\-]+?)\s*[•·]\s*(BET|RAISE|CALL|ALL-IN)$/i);
+  if (!bareMatch) return trimmed;
+  const targetName = bareMatch[1].trim().toLowerCase();
+  const verb = bareMatch[2].toUpperCase();
+  const nodes = document.querySelectorAll<HTMLElement>(
+    '.seat-medallion-anchor, .seat-edge-cue, .poker-wing-rail, [data-seat-id]',
+  );
+  for (let i = 0; i < nodes.length; i += 1) {
+    const txt = (nodes[i].textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!txt || !txt.toLowerCase().includes(targetName)) continue;
+    const actionAmt = txt.match(/\b(?:BET|RAISE|CALL|ALL-IN)\s+(\$\d[\d,]*)/i);
+    if (actionAmt?.[1]) {
+      return `${bareMatch[1].trim()} • ${verb} ${actionAmt[1]}`;
+    }
+  }
+  return trimmed;
+}
+
 function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
   const split = state.splitScreen;
   const bodyPresetActive =
@@ -1868,10 +2164,134 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
     (Boolean(split?.active) || bodyPresetActive) && !state.showdown?.active && !state.tableCam.active;
   if (!active) return '';
   const mode = split?.mode ?? 'rival_vs_felt';
+  // [BUG-PLAY-05] Match CSS seam orientation 1:1 with Graphics' WebGL2 `splitLayout` (`side_by_side` vertical vs `stacked` horizontal)!
+  const resolvedLayout: 'side_by_side' | 'stacked' =
+    split?.splitLayout === 'side_by_side' || split?.splitLayout === 'stacked'
+      ? split.splitLayout
+      : mode === 'rival_vs_rival' || state.orientation !== 'portrait'
+        ? 'side_by_side'
+        : 'stacked';
+  const isRich = hasRichNorthStarSplitTelemetry(split);
   const equityOwnsSeam = hasVisibleAllInEquity(state);
-  // [08_l844_rival_vs_rival_3bet.png] When the top P0 Chyron ALREADY announces the clash headline & pot
-  // (`RE-RAISE WAR! | Pot $1,840`), suppress the redundant second `.bc-split-seam__emblem` banner directly beneath it!
   const chyronOwnsHeadline = Boolean(state.chyron && isChyronAllowedForOddsMode(state.chyron, state.oddsMode));
+
+  if (isRich && split) {
+    const headline = (split.headline?.trim() || 'ALL-IN').toUpperCase();
+    const subHeadline = (split.subHeadline?.trim() || 'HEAD-TO-HEAD SHOWDOWN').toUpperCase();
+    const networkLabel = split.networkLabel?.trim() || (split.gameId === 'old_maid' ? 'OMTV' : 'CPC TV');
+    const liveHeaderHtml =
+      !chyronOwnsHeadline && (split.potLabel || networkLabel)
+        ? `
+          <div class="bc-split-live-bar" data-testid="bc-split-live-header">
+            <span class="bc-live-dot" aria-hidden="true"></span>
+            <span class="bc-split-live-bar__live">LIVE</span>
+            ${split.potLabel ? `<span class="bc-split-live-bar__sep" aria-hidden="true">·</span><span class="bc-split-live-bar__pot">${esc(split.potLabel)}</span>` : ''}
+            <span class="bc-split-live-bar__sep bc-split-live-bar__sep--net" aria-hidden="true">·</span>
+            <span class="bc-split-live-bar__net">${esc(networkLabel)}</span>
+          </div>
+        `
+        : '';
+
+    const crestHtml = `
+      <div class="bc-split-seam__crest" data-testid="bc-split-seam-emblem">
+        <span class="bc-split-seam__crest-bars bc-split-seam__crest-bars--l" aria-hidden="true"></span>
+        <span class="bc-split-seam__crest-body">
+          <span class="bc-split-seam__crest-title">${esc(headline)}</span>
+          <span class="bc-split-seam__crest-sub">${esc(subHeadline)}</span>
+        </span>
+        <span class="bc-split-seam__crest-bars bc-split-seam__crest-bars--r" aria-hidden="true"></span>
+      </div>
+    `;
+
+    const pWin = typeof split.primaryWinPct === 'number' ? split.primaryWinPct : null;
+    const sWin = typeof split.secondaryWinPct === 'number' ? split.secondaryWinPct : null;
+    const isPoker = split.gameId === 'poker_holdem' || headline === 'ALL-IN';
+    const hasLegalXRay = Boolean(split.spectatorXRayCards && split.spectatorXRayCards.length > 0);
+    const primaryCardHtml = split.primaryName
+      ? renderSplitContenderCardHtml({
+          side: 'primary',
+          name: split.primaryName,
+          subtitle: split.primarySubtitle,
+          cards: hasLegalXRay ? split.spectatorXRayCards : split.primaryCards,
+          winPct: pWin,
+          isLeader: pWin !== null && (sWin === null || pWin >= sWin),
+          stackLabel: split.primaryStackLabel,
+          handLabel: split.primaryHandLabel,
+          bpm: split.primaryBpm,
+          bluffLabel: split.primaryBluffIndexLabel,
+          badgeText: hasLegalXRay ? 'X-RAY' : isPoker ? 'ALL-IN' : null,
+          badgeTone: hasLegalXRay ? 'xray' : 'garnet',
+        })
+      : '';
+    const secondaryCardHtml = split.secondaryName
+      ? renderSplitContenderCardHtml({
+          side: 'secondary',
+          name: split.secondaryName,
+          subtitle: split.secondarySubtitle,
+          cards: split.secondaryCards,
+          winPct: sWin,
+          isLeader: sWin !== null && (pWin === null || sWin > pWin),
+          stackLabel: split.secondaryStackLabel,
+          handLabel: split.secondaryHandLabel,
+          bpm: split.secondaryBpm,
+          bluffLabel: split.secondaryBluffIndexLabel,
+          badgeText: isPoker ? 'ALL-IN' : null,
+          badgeTone: 'garnet',
+        })
+      : '';
+
+    const boardHtml =
+      split.boardCards && split.boardCards.length > 0
+        ? `
+          <div class="bc-split-board" data-testid="bc-split-board">
+            <span class="bc-split-board__label">BOARD</span>
+            <span class="bc-split-board__cards">${split.boardCards
+              .slice(0, 5)
+              .map((c) => renderMiniPlayingCardHtml(c, true))
+              .join('')}</span>
+            ${split.cardsToComeLabel ? `<span class="bc-split-board__next">${esc(split.cardsToComeLabel)}</span>` : ''}
+          </div>
+        `
+        : '';
+
+    const tickerLine = split.neededOutsSummary?.trim() || split.equityLabel?.trim() || '';
+    const rawLeader = split.chipLeaderLabel?.trim() || '';
+    const formattedLeader = rawLeader
+      ? /^chip\s+leader\b/i.test(rawLeader)
+        ? rawLeader
+        : `CHIP LEADER: ${rawLeader}`
+      : '';
+    const tickerHtml =
+      boardHtml || tickerLine || formattedLeader
+        ? `
+          <div class="bc-split-ticker" data-testid="bc-split-ticker">
+            ${boardHtml}
+            ${tickerLine ? `<div class="bc-split-ticker__outs">${tintRedSuitGlyphsHtml(tickerLine)}</div>` : ''}
+            ${formattedLeader ? `<div class="bc-split-ticker__leader">${esc(formattedLeader)}</div>` : ''}
+          </div>
+        `
+        : '';
+
+    return `
+      <div
+        class="bc-split-seam bc-split-seam--${esc(mode)} bc-split-seam--${esc(resolvedLayout)} bc-split-seam--artdeco"
+        data-testid="bc-split-screen-seam"
+        data-split-mode="${esc(mode)}"
+        data-split-layout="${esc(resolvedLayout)}"
+        data-split-theme="${esc(split.gameId ?? 'poker_holdem')}"
+        aria-hidden="true"
+      >
+        <span class="bc-split-seam__line bc-split-seam__line--artdeco"></span>
+        ${liveHeaderHtml}
+        ${crestHtml}
+        ${primaryCardHtml}
+        ${secondaryCardHtml}
+        ${tickerHtml}
+      </div>
+    `;
+  }
+
+  // Legacy lightweight split-screen (War clash / routine 3-bet) — upgraded onto antique-brass tokens!
   const emblemParts = [split?.headline?.trim(), split?.equityLabel?.trim()].filter(Boolean) as string[];
   const emblemHtml =
     emblemParts.length > 0 && !equityOwnsSeam && !chyronOwnsHeadline
@@ -1883,18 +2303,21 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
           )
           .join('<span class="bc-split-seam__dot" aria-hidden="true">·</span>')}</div>`
       : '';
-  const primaryTagHtml = split?.primaryTag?.trim()
-    ? `<div class="bc-split-seam__tag bc-split-seam__tag--primary" data-testid="bc-split-primary-tag">${tintRedSuitGlyphsHtml(split.primaryTag.trim())}</div>`
+  const resolvedPrimaryTag = enrichPokerSplitTagWithLiveBet(split?.primaryTag);
+  const resolvedSecondaryTag = enrichPokerSplitTagWithLiveBet(split?.secondaryTag);
+  const primaryTagHtml = resolvedPrimaryTag
+    ? `<div class="bc-split-seam__tag bc-split-seam__tag--primary" data-testid="bc-split-primary-tag">${tintRedSuitGlyphsHtml(resolvedPrimaryTag)}</div>`
     : '';
-  const secondaryTagHtml = split?.secondaryTag?.trim()
-    ? `<div class="bc-split-seam__tag bc-split-seam__tag--secondary" data-testid="bc-split-secondary-tag">${tintRedSuitGlyphsHtml(split.secondaryTag.trim())}</div>`
+  const secondaryTagHtml = resolvedSecondaryTag
+    ? `<div class="bc-split-seam__tag bc-split-seam__tag--secondary" data-testid="bc-split-secondary-tag">${tintRedSuitGlyphsHtml(resolvedSecondaryTag)}</div>`
     : '';
 
   return `
     <div
-      class="bc-split-seam bc-split-seam--${esc(mode)}${equityOwnsSeam ? ' has-equity-strip' : ''}"
+      class="bc-split-seam bc-split-seam--${esc(mode)} bc-split-seam--${esc(resolvedLayout)}${equityOwnsSeam ? ' has-equity-strip' : ''}"
       data-testid="bc-split-screen-seam"
       data-split-mode="${esc(mode)}"
+      data-split-layout="${esc(resolvedLayout)}"
       aria-hidden="true"
     >
       <span class="bc-split-seam__line"></span>
@@ -1902,6 +2325,196 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       ${primaryTagHtml}
       ${secondaryTagHtml}
     </div>
+  `;
+}
+
+function formatRectNormInlineStyle(rect: BroadcastNormalizedScissorRect): string {
+  const pct = (n: number): string => `${(Math.max(0, Math.min(1, n)) * 100).toFixed(3)}%`;
+  return `left:${pct(rect.x)};top:${pct(rect.y)};width:${pct(rect.w)};height:${pct(rect.h)};`;
+}
+
+/**
+ * North Star Plate `07`: Live WebGL2 `~96×96` PiP Reaction Cam Bezel + Animated Waveform Ask Banner.
+ * Positioned from Single-Source `rectNorm` (`0.0px` drift with Graphics' `CinemaPostPipeline` scissor rect!).
+ */
+function renderPipFeedMarkup(state: BroadcastChromeState): string {
+  const pip: BroadcastPipFeedState | null | undefined = state.pipFeed;
+  if (!pip || !pip.active || state.showdown?.active || state.tableCam.active || state.splitScreen?.active) {
+    return '';
+  }
+  const rectNorm =
+    pip.rectNorm ??
+    solveBroadcastMultiFeedRects(
+      state.orientation,
+      state.tableCam.viewportWidth,
+      state.tableCam.viewportHeight,
+    ).pipWindowRectNorm;
+
+  const bpmHtml =
+    typeof pip.heartRateBpm === 'number' && Number.isFinite(pip.heartRateBpm)
+      ? `<span class="bc-pip__bpm">♥${Math.round(pip.heartRateBpm)}</span>`
+      : '';
+
+  const askSpeakerLabel = pip.askBanner
+    ? /^you$/i.test(pip.askBanner.askerName.trim())
+      ? 'YOU ASK'
+      : `${pip.askBanner.askerName.trim().toUpperCase()} ASKS`
+    : '';
+  const askQuestionLabel = pip.askBanner ? formatBroadcastAskText(pip.askBanner.questionText) : '';
+  const askSublineLabel = pip.askBanner?.subline ? formatBroadcastAskText(pip.askBanner.subline) : '';
+  const askOutcomeLabel = pip.askBanner?.outcomeLabel ? pip.askBanner.outcomeLabel.trim() : '';
+  const askOutcomeTone = pip.askBanner?.outcomeTone ?? 'pending';
+  const showInlineOutcome =
+    Boolean(askOutcomeLabel) &&
+    !askQuestionLabel.toUpperCase().includes(askOutcomeLabel.toUpperCase());
+  const askOutcomeHtml = showInlineOutcome
+    ? `<span class="bc-waveform-banner__outcome is-${esc(askOutcomeTone)}" data-testid="bc-waveform-outcome">${esc(askOutcomeLabel)}</span>`
+    : '';
+
+  const askBannerHtml = pip.askBanner
+    ? `
+      <div class="bc-waveform-banner" data-testid="bc-waveform-banner" role="status" aria-live="polite">
+        <span class="bc-waveform-banner__speaker" data-testid="bc-waveform-speaker">${esc(askSpeakerLabel)}</span>
+        <div class="bc-waveform-banner__bar">
+          <span class="bc-waveform-bars bc-waveform-bars--l" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="bc-waveform-banner__question" data-testid="bc-waveform-question">${esc(askQuestionLabel)}</span>
+          ${askOutcomeHtml}
+          <span class="bc-waveform-bars bc-waveform-bars--r" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+        ${askSublineLabel ? `<span class="bc-waveform-banner__sub">${esc(askSublineLabel)}</span>` : ''}
+      </div>
+    `
+    : '';
+
+  return `
+    <div class="bc-pip-layer" data-testid="bc-pip-layer">
+      <aside
+        class="bc-pip-cam"
+        data-testid="bc-pip-cam"
+        data-seat-id="${esc(pip.seatId)}"
+        data-mascot-id="${esc(pip.mascotId)}"
+        style="${formatRectNormInlineStyle(rectNorm)}"
+        aria-label="${esc(`${pip.name} reaction camera: ${pip.statusLabel}`)}"
+      >
+        <div class="bc-pip-cam__window" data-testid="bc-pip-viewport" aria-hidden="true">
+          <span class="bc-pip-cam__rec" aria-hidden="true"></span>
+        </div>
+        <div class="bc-pip-cam__caption" data-testid="bc-pip-caption">
+          <span class="bc-pip-cam__name">${esc(pip.name.toUpperCase())}</span>
+          <span class="bc-pip-cam__sep" aria-hidden="true">·</span>
+          <span class="bc-pip-cam__status">${esc(pip.statusLabel)}</span>
+          ${bpmHtml}
+        </div>
+      </aside>
+      ${askBannerHtml}
+    </div>
+  `;
+}
+
+/**
+ * North Star Plates `08` & `09`: Interactive Dual Straight-On (`0°`) Rival TV Monitors.
+ * Transparent antique-brass TV windows positioned 1:1 from Single-Source `rectNorm`, with fused
+ * `▲ ASK <NAME> ▲` jewel-gold thumb buttons solving narrow Portrait side-crop completely!
+ */
+function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
+  const dual: BroadcastDualMonitorsState | null | undefined = state.dualMonitors;
+  if (!dual || !dual.active || state.showdown?.active || state.tableCam.active || state.splitScreen?.active) {
+    return '';
+  }
+  const fallbackRects = solveBroadcastMultiFeedRects(
+    state.orientation,
+    state.tableCam.viewportWidth,
+    state.tableCam.viewportHeight,
+  ).dualWindowRectsNorm;
+
+  const netLabel = dual.networkLabel?.trim() || 'GFTV';
+  const monitorsHtml = dual.feeds
+    .map((feed, idx) => {
+      const rect = feed.rectNorm ?? fallbackRects[idx];
+      const disabledAttr = feed.isTargetable ? '' : 'disabled aria-disabled="true"';
+      const askLabel = feed.askButtonLabel.trim() || `ASK ${feed.name.toUpperCase()}`;
+      const isActiveSelected = Boolean(feed.isSelected && feed.isTargetable);
+      const btnText = isActiveSelected
+        ? `✓ ASKING ${feed.name.toUpperCase()}`
+        : `▲ ${askLabel} ▲`;
+      return `
+        <div
+          class="bc-dual-monitor${isActiveSelected ? ' is-selected' : ''}${feed.isTargetable ? ' is-targetable' : ' is-disabled'}"
+          data-testid="bc-dual-monitor-${idx}"
+          data-seat-id="${esc(feed.seatId)}"
+          data-mascot-id="${esc(feed.mascotId)}"
+          data-selected="${isActiveSelected ? 'true' : 'false'}"
+          style="${formatRectNormInlineStyle(rect)}"
+        >
+          <div
+            class="bc-dual-monitor__window"
+            data-testid="bc-dual-monitor-viewport-${idx}"
+            ${feed.isTargetable ? `data-action="dual-monitor-ask" data-seat-id="${esc(feed.seatId)}"` : ''}
+            aria-hidden="true"
+          >
+            <span class="bc-dual-monitor__corner bc-dual-monitor__corner--tl"></span>
+            <span class="bc-dual-monitor__corner bc-dual-monitor__corner--tr"></span>
+            ${
+              isActiveSelected
+                ? `<span class="bc-dual-monitor__selected-pill" data-testid="bc-dual-monitor-selected-badge">✓ TARGETED</span>`
+                : ''
+            }
+          </div>
+          <div class="bc-dual-monitor__panel">
+            <div class="bc-dual-monitor__head">
+              <span class="bc-dual-monitor__name">${esc(feed.name.toUpperCase())}</span>
+              ${feed.subtitle ? `<span class="bc-dual-monitor__sub">· ${esc(feed.subtitle)}</span>` : ''}
+            </div>
+            <div class="bc-dual-monitor__stats">${esc(feed.statLine)}</div>
+            ${feed.memoryClue ? `<div class="bc-dual-monitor__clue">${esc(feed.memoryClue)}</div>` : ''}
+            <button
+              type="button"
+              class="bc-dual-monitor__ask-btn${isActiveSelected ? ' is-active-target' : ''}"
+              data-testid="bc-dual-monitor-ask-${idx}"
+              data-action="dual-monitor-ask"
+              data-seat-id="${esc(feed.seatId)}"
+              aria-pressed="${isActiveSelected ? 'true' : 'false'}"
+              ${disabledAttr}
+            >${esc(btnText)}</button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const bottomEdgePct =
+    Math.max(
+      (dual.feeds[0].rectNorm ?? fallbackRects[0]).y + (dual.feeds[0].rectNorm ?? fallbackRects[0]).h,
+      (dual.feeds[1].rectNorm ?? fallbackRects[1]).y + (dual.feeds[1].rectNorm ?? fallbackRects[1]).h,
+    ) * 100;
+
+  return `
+    <section
+      class="bc-dual-monitors"
+      data-testid="bc-dual-monitors"
+      data-game="${esc(dual.gameId)}"
+      aria-label="Choose Rival Target"
+    >
+      <div class="bc-dual-monitors__live-tag" data-testid="bc-dual-monitors-header">
+        <span class="bc-live-dot" aria-hidden="true"></span>
+        <span>LIVE · ${esc(netLabel)}</span>
+        <span class="bc-dual-monitors__live-prompt"> · ${esc(formatBroadcastAskText(dual.promptTitle))}</span>
+      </div>
+      ${monitorsHtml}
+      <div
+        class="bc-dual-monitors__prompt"
+        data-testid="bc-dual-monitors-prompt"
+        style="--bc-dual-window-bottom:${bottomEdgePct.toFixed(2)}%;"
+      >
+        ${dual.promptSubtitle ? `<span class="bc-dual-monitors__prompt-kicker">${esc(dual.promptSubtitle.toUpperCase())}</span>` : ''}
+        <span class="bc-dual-monitors__prompt-title">${esc(formatBroadcastAskText(dual.promptTitle))}</span>
+      </div>
+      ${
+        dual.tickerText
+          ? `<div class="bc-dual-monitors__ticker" data-testid="bc-dual-monitors-ticker">${esc(dual.tickerText)}</div>`
+          : ''
+      }
+    </section>
   `;
 }
 
@@ -1941,6 +2554,8 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderHeartsBrokenPulseMarkup(state)}
     ${renderOpticalPulseMarkup(state.opticalPulse, Boolean(state.showdown?.active))}
     ${renderSplitScreenSeamMarkup(state)}
+    ${renderPipFeedMarkup(state)}
+    ${renderDualMonitorsMarkup(state)}
     ${renderAllInEquityMarkup(state)}
     ${renderTableCueMarkup(state.tableCue, state.splitScreen?.sweatCueText, suppressOverlay)}
     ${renderViewfinderMarkup(state)}
@@ -2007,6 +2622,8 @@ export class BroadcastChrome {
   private heartsPulseSlot: HTMLDivElement | null = null;
   private opticalPulseSlot: HTMLDivElement | null = null;
   private splitSeamSlot: HTMLDivElement | null = null;
+  private pipSlot: HTMLDivElement | null = null;
+  private dualMonitorsSlot: HTMLDivElement | null = null;
   private allInEquitySlot: HTMLDivElement | null = null;
   private tableCueSlot: HTMLDivElement | null = null;
   private viewfinderSlot: HTMLDivElement | null = null;
@@ -2022,6 +2639,9 @@ export class BroadcastChrome {
   private lastHeartsPulseKey = '';
   private lastOpticalPulseKey = '';
   private lastSplitSeamKey = '';
+  private lastPipKey = '';
+  private lastDualMonitorsKey = '';
+  private lastScissorEmitKey = '';
   private lastAllInEquityKey = '';
   private lastTableCueKey = '';
   private lastViewfinderKey = '';
@@ -2073,6 +2693,8 @@ export class BroadcastChrome {
     this.heartsPulseSlot = makeSlot('heartsPulse');
     this.opticalPulseSlot = makeSlot('opticalPulse');
     this.splitSeamSlot = makeSlot('splitSeam');
+    this.pipSlot = makeSlot('pipFeed');
+    this.dualMonitorsSlot = makeSlot('dualMonitors');
     this.allInEquitySlot = makeSlot('allInEquity');
     this.tableCueSlot = makeSlot('tableCue');
     this.viewfinderSlot = makeSlot('viewfinder');
@@ -2110,6 +2732,8 @@ export class BroadcastChrome {
     el.appendChild(this.heartsPulseSlot);
     el.appendChild(this.opticalPulseSlot);
     el.appendChild(this.splitSeamSlot);
+    el.appendChild(this.pipSlot);
+    el.appendChild(this.dualMonitorsSlot);
     el.appendChild(this.allInEquitySlot);
     el.appendChild(this.tableCueSlot);
     el.appendChild(this.viewfinderSlot);
@@ -2131,6 +2755,9 @@ export class BroadcastChrome {
     this.lastHeartsPulseKey = '';
     this.lastOpticalPulseKey = '';
     this.lastSplitSeamKey = '';
+    this.lastPipKey = '';
+    this.lastDualMonitorsKey = '';
+    this.lastScissorEmitKey = '';
     this.lastAllInEquityKey = '';
     this.lastTableCueKey = '';
     this.lastViewfinderKey = '';
@@ -2253,11 +2880,87 @@ export class BroadcastChrome {
       }
     }
     const splitKey = splitActive
-      ? `on:${splitMode}|${eqVisible ? 1 : 0}|${state.splitScreen?.headline ?? ''}|${state.splitScreen?.equityLabel ?? ''}|${state.splitScreen?.primaryTag ?? ''}|${state.splitScreen?.secondaryTag ?? ''}`
+      ? `on:${state.orientation}|${splitMode}|${state.splitScreen?.splitLayout ?? 'auto'}|${eqVisible ? 1 : 0}|${state.splitScreen?.headline ?? ''}|${state.splitScreen?.subHeadline ?? ''}|${state.splitScreen?.equityLabel ?? ''}|${state.splitScreen?.primaryTag ?? ''}|${state.splitScreen?.secondaryTag ?? ''}|${state.splitScreen?.primaryName ?? ''}|${state.splitScreen?.secondaryName ?? ''}|${state.splitScreen?.primaryWinPct ?? ''}|${state.splitScreen?.secondaryWinPct ?? ''}|${state.splitScreen?.primaryBpm ?? ''}|${state.splitScreen?.secondaryBpm ?? ''}|${state.splitScreen?.primaryBluffIndexLabel ?? ''}|${state.splitScreen?.secondaryBluffIndexLabel ?? ''}|${(state.splitScreen?.primaryCards ?? []).join(',')}|${(state.splitScreen?.secondaryCards ?? []).join(',')}|${(state.splitScreen?.boardCards ?? []).join(',')}|${(state.splitScreen?.spectatorXRayCards ?? []).join(',')}|${state.splitScreen?.neededOutsSummary ?? ''}|${state.splitScreen?.potLabel ?? ''}`
       : 'off';
     if (this.splitSeamSlot && splitKey !== this.lastSplitSeamKey) {
       this.lastSplitSeamKey = splitKey;
       this.splitSeamSlot.innerHTML = renderSplitScreenSeamMarkup(state);
+    }
+
+    // 1c-2. North Star Plate `07` PiP Reaction Cam Bezel & Plates `08`/`09` Interactive Dual Monitors
+    const multiRectsFallback = solveBroadcastMultiFeedRects(
+      state.orientation,
+      state.tableCam.viewportWidth,
+      state.tableCam.viewportHeight,
+    );
+    const pipActive = Boolean(
+      state.pipFeed?.active && !state.showdown?.active && !state.tableCam.active && !splitActive,
+    );
+    const pipRect = pipActive ? (state.pipFeed!.rectNorm ?? multiRectsFallback.pipWindowRectNorm) : null;
+    this.rootEl.dataset.pipActive = pipActive ? 'true' : 'false';
+    if (typeof document !== 'undefined' && document.body) {
+      if (pipActive) {
+        document.body.dataset.broadcastPipActive = '1';
+        document.body.dataset.bcPip = '1';
+      } else {
+        delete document.body.dataset.broadcastPipActive;
+        delete document.body.dataset.bcPip;
+      }
+    }
+    const pipKey =
+      pipActive && state.pipFeed && pipRect
+        ? `on:${state.pipFeed.seatId}|${state.pipFeed.mascotId}|${state.pipFeed.name}|${state.pipFeed.statusLabel}|${state.pipFeed.heartRateBpm ?? ''}|${pipRect.x},${pipRect.y},${pipRect.w},${pipRect.h}|${state.pipFeed.askBanner?.askerName ?? ''}|${state.pipFeed.askBanner?.questionText ?? ''}|${state.pipFeed.askBanner?.subline ?? ''}|${state.pipFeed.askBanner?.outcomeLabel ?? ''}|${state.pipFeed.askBanner?.outcomeTone ?? ''}`
+        : 'off';
+    if (this.pipSlot && pipKey !== this.lastPipKey) {
+      this.lastPipKey = pipKey;
+      this.pipSlot.innerHTML = renderPipFeedMarkup(state);
+    }
+
+    const dualActive = Boolean(
+      state.dualMonitors?.active && !state.showdown?.active && !state.tableCam.active && !splitActive,
+    );
+    const dualRectEntries: Array<{ seatId: string; rectNorm: BroadcastNormalizedScissorRect }> =
+      dualActive && state.dualMonitors
+        ? state.dualMonitors.feeds.map((f, idx) => ({
+            seatId: f.seatId,
+            rectNorm: f.rectNorm ?? multiRectsFallback.dualWindowRectsNorm[idx],
+          }))
+        : [];
+    this.rootEl.dataset.dualMonitors = dualActive ? 'true' : 'false';
+    if (typeof document !== 'undefined' && document.body) {
+      if (dualActive) {
+        document.body.dataset.broadcastDualMonitors = '1';
+      } else {
+        delete document.body.dataset.broadcastDualMonitors;
+      }
+    }
+    const dualKey =
+      dualActive && state.dualMonitors
+        ? `on:${state.dualMonitors.gameId}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${state.dualMonitors.feeds
+            .map((f, idx) => {
+              const r = dualRectEntries[idx]?.rectNorm;
+              return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.memoryClue ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
+            })
+            .join(';')}`
+        : 'off';
+    if (this.dualMonitorsSlot && dualKey !== this.lastDualMonitorsKey) {
+      this.lastDualMonitorsKey = dualKey;
+      this.dualMonitorsSlot.innerHTML = renderDualMonitorsMarkup(state);
+    }
+
+    // Emit single-source `[0..1]` scissor rects cleanly whenever PiP / Dual Monitors change or clear!
+    const scissorEmitKey = `${pipRect ? `${pipRect.x},${pipRect.y},${pipRect.w},${pipRect.h}` : 'none'}|${dualRectEntries
+      .map((e) => `${e.seatId}:${e.rectNorm.x},${e.rectNorm.y},${e.rectNorm.w},${e.rectNorm.h}`)
+      .join(';')}`;
+    if (scissorEmitKey !== this.lastScissorEmitKey) {
+      this.lastScissorEmitKey = scissorEmitKey;
+      this.callbacks.onScissorRectsChanged?.({
+        pipRectNorm: pipRect ? { ...pipRect } : null,
+        dualMonitorRectsNorm: dualRectEntries.map((e) => ({
+          seatId: e.seatId,
+          rectNorm: { ...e.rectNorm },
+        })),
+      });
     }
 
     // 1d. Honest Live ESPN / Triton All-In Equity Strip (`.bc-equity-strip`, flush on 46% brass seam!)
@@ -2345,6 +3048,9 @@ export class BroadcastChrome {
         shouldBumpPot,
       );
     }
+    if (bugVisibleNow && !hasVisibleChyron) {
+      this.positionNonCollidingGameBug(state);
+    }
 
     // 3. Chyron slot
     const chyronKey = chyron
@@ -2365,9 +3071,9 @@ export class BroadcastChrome {
     const banterKey = banter
       ? `${banter.id}|${banter.mascotId}|${banter.speakerBadge ?? ''}|${northStatNow}|${banter.text}|${banter.emphasisWord ?? ''}|${banter.tone}|${banter.priority}`
       : 'off';
-    this.rootEl.dataset.hasBanter = banter ? 'true' : 'false';
+    this.rootEl.dataset.hasBanter = banter && !pipActive && !dualActive && !splitActive ? 'true' : 'false';
     if (typeof document !== 'undefined' && document.body) {
-      if (banter && !state.showdown?.active) {
+      if (banter && !state.showdown?.active && !pipActive && !dualActive && !splitActive) {
         document.body.dataset.bcActiveBanter = '1';
         document.body.dataset.bcActiveBanterCompass = normalizeToCardinalCompass(banter.seatCompass);
       } else {
@@ -2412,6 +3118,7 @@ export class BroadcastChrome {
     const isCompactLandscape = state.orientation === 'landscape' && vh > 0 && vh < 540;
     const isDesktop = vw >= 960 && vh >= 600;
     if (!isCompactLandscape && !isDesktop) {
+      banterEl.style.removeProperty('display');
       banterEl.style.left = '';
       banterEl.style.right = '';
       banterEl.style.top = '';
@@ -2433,12 +3140,30 @@ export class BroadcastChrome {
       });
     };
     pushObs('[data-testid="pin-home"]');
+    pushObs('[data-testid="table-home-btn"]');
     pushObs('[data-testid="quick-react-toggle"]');
+    pushObs('[data-testid="chat-toggle-btn"]');
+    pushObs('.parlor-chat-toggle-btn');
     pushObs('[data-testid="human-ledger-pill"]');
     pushObs('[data-testid="camera-view-btn"]');
     pushObs('[data-testid="pin-folio"]');
+    pushObs('[data-testid="table-settings-btn"]');
+    pushObs('[data-testid="bc-table-cam-btn"]');
     pushObs('[data-testid="bc-game-bug"]');
     pushObs('.seat-medallion-anchor');
+    pushObs('.seat-medallion__plate');
+
+    const visibleSeatAnchors = Array.from(
+      document.querySelectorAll<HTMLElement>('.seat-medallion-anchor'),
+    ).filter((el) => {
+      if (el.classList.contains('is-offscreen') || el.classList.contains('is-macro-hidden')) return false;
+      const st = getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return false;
+      const plate = el.querySelector<HTMLElement>('.seat-medallion__plate') ?? el;
+      const r = plate.getBoundingClientRect();
+      return r.width > 1 && r.height > 1;
+    });
+    const crowdedSkyRail = isCompactLandscape && visibleSeatAnchors.length >= 4;
 
     const hasSideSeats = Boolean(
       document.querySelector('.seat-medallion-anchor[data-seat-compass="west"], .seat-medallion-anchor[data-seat-compass="east"]'),
@@ -2453,9 +3178,21 @@ export class BroadcastChrome {
       banterHeight: br.height > 20 ? br.height : 38,
       obstacles,
       hasSideSeats,
+      crowdedSkyRail,
     });
     if (!placement) return;
 
+    if (placement.suppressed) {
+      banterEl.style.setProperty('display', 'none', 'important');
+      banterEl.dataset.corridorSlot = 'suppressed-crowded-sky';
+      if (typeof document !== 'undefined' && document.body) {
+        delete document.body.dataset.bcActiveBanter;
+        delete document.body.dataset.bcActiveBanterCompass;
+      }
+      return;
+    }
+
+    banterEl.style.removeProperty('display');
     banterEl.style.setProperty('left', `${placement.left}px`, 'important');
     banterEl.style.setProperty('right', 'auto', 'important');
     banterEl.style.setProperty('top', `${placement.top}px`, 'important');
@@ -2465,6 +3202,71 @@ export class BroadcastChrome {
     banterEl.dataset.corridorSlot = placement.slotId;
   }
 
+  /**
+   * `[BUG-Q12-BUG-CLASSIC]` Dynamically centers Portrait `.bc-game-bug` inside the real live
+   * `[🏠] ... [🎥 Classic/TV][⚙]` gap so switching to wider `[🎥 Classic]` (`~98px`) NEVER overlaps
+   * `♠ OLD MAID · 15 PAIRS` or `$25/$50 · POT $125 · PRE` on `360–448px` Portrait!
+   */
+  private positionNonCollidingGameBug(state: BroadcastChromeState): void {
+    if (!this.gameBugSlot || typeof window === 'undefined' || typeof document === 'undefined') return;
+    const bugEl = this.gameBugSlot.querySelector<HTMLElement>('[data-testid="bc-game-bug"]');
+    if (!bugEl) return;
+
+    const vw = window.innerWidth || state.tableCam.viewportWidth || 0;
+    const vh = window.innerHeight || state.tableCam.viewportHeight || 0;
+    if (vw <= 0 || vw >= 760 || vh < 540) {
+      bugEl.style.removeProperty('left');
+      bugEl.style.removeProperty('max-width');
+      bugEl.style.removeProperty('font-size');
+      bugEl.style.removeProperty('padding');
+      return;
+    }
+
+    let homeRight = 52;
+    document
+      .querySelectorAll<HTMLElement>('[data-testid="table-home-btn"], [data-testid="pin-home"]')
+      .forEach((el) => {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.top < 72 && r.right < vw * 0.45) {
+          homeRight = Math.max(homeRight, r.right);
+        }
+      });
+
+    let rightClusterLeft = vw - 116;
+    document
+      .querySelectorAll<HTMLElement>(
+        '[data-testid="camera-view-btn"], [data-testid="table-settings-btn"], [data-testid="pin-folio"]',
+      )
+      .forEach((el) => {
+        const st = getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+        const r = el.getBoundingClientRect();
+        if (r.width > 1 && r.top < 72 && r.left > vw * 0.45) {
+          rightClusterLeft = Math.min(rightClusterLeft, r.left);
+        }
+      });
+
+    const corridor = solvePortraitGameBugCorridor({
+      vw,
+      vh,
+      homeRight,
+      rightClusterLeft,
+      padPx: 8,
+    });
+    if (!corridor) return;
+
+    bugEl.style.setProperty('left', `${corridor.centerX}px`, 'important');
+    bugEl.style.setProperty('max-width', `${corridor.maxWidth}px`, 'important');
+    bugEl.style.removeProperty('font-size');
+    bugEl.style.removeProperty('padding');
+    if (bugEl.scrollWidth > corridor.maxWidth + 1) {
+      bugEl.style.setProperty('font-size', '11.5px', 'important');
+      bugEl.style.setProperty('padding', '0 6px', 'important');
+    }
+  }
+
   public dispose(): void {
     this.unbindWindowPointerListeners();
     if (typeof document !== 'undefined' && document.body) {
@@ -2472,6 +3274,8 @@ export class BroadcastChrome {
       delete document.body.dataset.bcActiveBanterCompass;
       delete document.body.dataset.tableHeat;
       delete document.body.dataset.splitScreenMode;
+      delete document.body.dataset.broadcastDualMonitors;
+      delete document.body.dataset.broadcastPipActive;
     }
     if (this.rootEl) {
       this.rootEl.removeEventListener('pointerdown', this.handlePointerDown);
@@ -2486,6 +3290,8 @@ export class BroadcastChrome {
     this.heartsPulseSlot = null;
     this.opticalPulseSlot = null;
     this.splitSeamSlot = null;
+    this.pipSlot = null;
+    this.dualMonitorsSlot = null;
     this.allInEquitySlot = null;
     this.tableCueSlot = null;
     this.viewfinderSlot = null;
@@ -2502,6 +3308,9 @@ export class BroadcastChrome {
     this.lastHeartsPulseKey = '';
     this.lastOpticalPulseKey = '';
     this.lastSplitSeamKey = '';
+    this.lastPipKey = '';
+    this.lastDualMonitorsKey = '';
+    this.lastScissorEmitKey = '';
     this.lastAllInEquityKey = '';
     this.lastTableCueKey = '';
     this.lastViewfinderKey = '';
@@ -2766,6 +3575,39 @@ export class BroadcastChrome {
     const action = actionEl.dataset.action;
     if (!action) return;
 
+    if (action === 'dual-monitor-ask') {
+      const seatId = actionEl.dataset.seatId?.trim();
+      if (seatId) {
+        // [BUG-PLAY-04] Immediate 0ms tactile active-monitor switch before next engine render tick!
+        const monitors = this.dualMonitorsSlot?.querySelectorAll<HTMLElement>('.bc-dual-monitor');
+        monitors?.forEach((mon) => {
+          const isMatch = mon.dataset.seatId === seatId && !mon.classList.contains('is-disabled');
+          mon.classList.toggle('is-selected', isMatch);
+          mon.dataset.selected = isMatch ? 'true' : 'false';
+          const nameEl = mon.querySelector<HTMLElement>('.bc-dual-monitor__name');
+          const rivalName = (nameEl?.textContent ?? '').trim() || 'RIVAL';
+          const btn = mon.querySelector<HTMLButtonElement>('.bc-dual-monitor__ask-btn');
+          if (btn && !btn.disabled) {
+            btn.classList.toggle('is-active-target', isMatch);
+            btn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
+            btn.textContent = isMatch ? `✓ ASKING ${rivalName}` : `▲ ASK ${rivalName} ▲`;
+          }
+          const win = mon.querySelector<HTMLElement>('.bc-dual-monitor__window');
+          const existingPill = win?.querySelector('[data-testid="bc-dual-monitor-selected-badge"]');
+          if (isMatch && win && !existingPill) {
+            const pill = document.createElement('span');
+            pill.className = 'bc-dual-monitor__selected-pill';
+            pill.dataset.testid = 'bc-dual-monitor-selected-badge';
+            pill.textContent = '✓ TARGETED';
+            win.appendChild(pill);
+          } else if (!isMatch && existingPill) {
+            existingPill.remove();
+          }
+        });
+        this.callbacks.onDualMonitorAsk?.(seatId);
+      }
+      return;
+    }
     if (action === 'dismiss-banter') {
       this.callbacks.onDismissBanter?.();
       return;

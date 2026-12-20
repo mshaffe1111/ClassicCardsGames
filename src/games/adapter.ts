@@ -26,13 +26,19 @@ import type {
   FeltGhostSlipSpec,
   GinShowdownSequence,
   GoFishHandoverBeat,
+  HandOutcomeCeremonySpec,
+  HeartRatePulseTone,
   LastCompletedTrick,
   MicroVictoryBeat,
   MobileBroadcastChyron,
+  NorthStarBroadcastTelemetry,
   OldMaidHoverTensionSpec,
   PostHandBroadcastSummary,
   RivalThinkingGestureKind,
   RivalThinkingPhase,
+  SeatDepartureEvent,
+  SpectatorFlowState,
+  TablePaceSetting,
   TableRivalryArc,
   WarChoreographyState,
   WarSpoilsRevealState,
@@ -229,7 +235,8 @@ export type DirectorBeatKind =
   | 'blackjack_dealer_peek_suspense'
   | 'blackjack_natural_21'
   | 'blackjack_split_spotlight'
-  | 'blackjack_double_down_flip';
+  | 'blackjack_double_down_flip'
+  | 'seat_departed';
 
 export interface DirectorGameplayBeat {
   seq: number;
@@ -552,6 +559,17 @@ export interface VisualRivalSeat {
   isFolded?: boolean;
   isAllIn?: boolean;
   isEliminated?: boolean;
+  /** True once a rival busts out ($0 in Poker) or clears out safely (Old Maid) so Graphics vacates their chair cleanly. */
+  seatDeparted?: boolean;
+  /** Dynamic species-authentic Heart Rate BPM for live UI pulse badges & Audio heartbeat sync. */
+  heartRateBpm?: number;
+  heartRateBaselineBpm?: number;
+  heartRateTone?: HeartRatePulseTone;
+  /** Pure public-memory list of ranks recently requested by this rival in Go Fish (zero peeking). */
+  lastSoughtRanks?: Rank[];
+  /** Direct UI micro-tag aliases (`Asked: 8`), synced 1:1 with `lastSoughtRanks`. */
+  lastAskedRank?: Rank;
+  askedRanks?: Rank[];
   betChips?: number;
   stackChips?: number;
   /** Strictly undefined mid-hand! Populated ONLY during legally tabled All-In Runout or non-mucked Showdown. */
@@ -1197,6 +1215,16 @@ export interface TableSceneVisualState {
   streetDealEvent?: StreetDealEvent | null;
   /** Number of physical cards dealt from the Blackjack shoe on the most recent step (`0` when no card dealt). */
   blackjackShoeDealCount?: number;
+  /** Canonical Table Pace setting (`'relaxed' | 'broadcast' | 'fast'`, default `'broadcast'`). */
+  tablePace?: TablePaceSetting;
+  /** Universal unmistakable Win/Loss/Push/Match-Winner ceremony across ALL 8 games (holds until tapped). */
+  handOutcome?: HandOutcomeCeremonySpec | null;
+  /** Bust-out ($0 Poker) or clear-out (Old Maid) departure events so rivals physically vacate chairs with a quip. */
+  seatDepartedEvents?: SeatDepartureEvent[];
+  /** Readable spectator flow state when Human folded in Poker or cleared out early in Old Maid. */
+  spectatorFlow?: SpectatorFlowState | null;
+  /** Unified North Star Vertical Slice #1 TV Broadcast Telemetry (`05`–`09`, species BPM, ESPN ticker, dwell cues). */
+  northStarTelemetry?: NorthStarBroadcastTelemetry | null;
 }
 
 export type TableSceneState = TableSceneVisualState;
@@ -1211,6 +1239,8 @@ export interface UniversalPostHandSummary {
   winnerName: string;
   headline: string;
   subheadline: string;
+  /** Universal unmistakable Win/Loss/Push/Match-Winner ceremony metadata mirrored 1:1 with VisualState.handOutcome. */
+  handOutcome?: HandOutcomeCeremonySpec;
   accuracyPct?: number;
   undosUsed: number;
   recentPlays?: RecentPlayEntry[];

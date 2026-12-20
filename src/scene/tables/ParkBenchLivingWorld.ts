@@ -408,9 +408,12 @@ export class ParkBenchLivingWorld {
   private readonly foliageMesh: THREE.Mesh;
 
   private readonly stats: ParkBenchWorldStats;
+  private readonly maxAnisotropy: number;
+  private texturesLoaded = false;
 
   constructor(maxAnisotropy = 4) {
     this.root.name = 'ParkBenchLivingWorldRoot';
+    this.maxAnisotropy = maxAnisotropy;
 
     const overlookFallback = createSolidFallbackTexture(168, 198, 174, 255, true);
     const atlasFallback = createSolidFallbackTexture(0, 0, 0, 0, true);
@@ -419,24 +422,8 @@ export class ParkBenchLivingWorld {
     this.overlookTexUniform = { value: overlookFallback };
     this.atlasTexUniform = { value: atlasFallback };
 
-    loadWebpTextureIntoUniform(
-      './art/worlds_v2/park_bench/overlook_full.webp',
-      this.overlookTexUniform,
-      maxAnisotropy,
-      THREE.ClampToEdgeWrapping,
-      this.disposedRef,
-      this.ownedTextures,
-      2048,
-    );
-    loadWebpTextureIntoUniform(
-      './art/worlds_v2/park_bench/park_living_atlas.webp',
-      this.atlasTexUniform,
-      maxAnisotropy,
-      THREE.ClampToEdgeWrapping,
-      this.disposedRef,
-      this.ownedTextures,
-      2048,
-    );
+    // BUG-VS2-10 FIX: Defer Park Bench 548 KB WebP fetches (`overlook_full.webp` + `park_living_atlas.webp`)
+    // strictly until `setActive(true)` so Pullman/Aquarium cold boots NEVER eagerly download Park assets!
 
     // 1. Horizon-True European Park Lagoon Overlook + Live Water Ripple Refraction, Willow Breeze & Golden Sunbeams
     //    (1 draw call, fog: false -> 0% fishbowl distortion, 0% stretched vertical green smear!)
@@ -813,6 +800,27 @@ export class ParkBenchLivingWorld {
 
   public setActive(active: boolean): void {
     this.root.visible = active;
+    if (active && !this.texturesLoaded) {
+      this.texturesLoaded = true;
+      loadWebpTextureIntoUniform(
+        './art/worlds_v2/park_bench/overlook_full.webp',
+        this.overlookTexUniform,
+        this.maxAnisotropy,
+        THREE.ClampToEdgeWrapping,
+        this.disposedRef,
+        this.ownedTextures,
+        2048,
+      );
+      loadWebpTextureIntoUniform(
+        './art/worlds_v2/park_bench/park_living_atlas.webp',
+        this.atlasTexUniform,
+        this.maxAnisotropy,
+        THREE.ClampToEdgeWrapping,
+        this.disposedRef,
+        this.ownedTextures,
+        2048,
+      );
+    }
   }
 
   public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {

@@ -1347,7 +1347,7 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
       'Gus',
       [c(13, 'diamonds'), c(10, 'clubs'), ...pairBoard],
     );
-    expect(samePairCmp).toContain('Pair of Ks');
+    expect(samePairCmp).toContain('Pair of Kings');
     expect(samePairCmp).toContain('Q kicker');
     expect(samePairCmp).toContain('10 kicker');
     expect(samePairCmp).toContain('Gus’s');

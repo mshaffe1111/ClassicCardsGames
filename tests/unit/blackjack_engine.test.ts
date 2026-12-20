@@ -2979,11 +2979,53 @@ describe('Casino Blackjack Pure Engine, Fair Tablemate AI & Broadcast Adapter', 
           const endVisual = toBlackjackSceneVisual(fuzz);
           expect(endVisual.seatBetChips).toEqual({});
           expect(endVisual.blackjackSplitHands?.every((sh) => sh.betChips === 0)).toBe(true);
-          assertBlackjackShoeConservation(fuzz);
-          assertBlackjackChipConservation(fuzz);
-          fuzz = applyBlackjackAction(fuzz, { type: 'START_NEXT_HAND' });
+      assertBlackjackShoeConservation(fuzz);
+      assertBlackjackChipConservation(fuzz);
+      fuzz = applyBlackjackAction(fuzz, { type: 'START_NEXT_HAND' });
         }
       }
+    });
+
+    it('Q32: formats exact-rank Splits as "Split Kings"/"Split Aces" and mixed 10-value Splits as "Split K & 10" / "Split Q & J"', () => {
+      const runTablemateSplit = (tmPair: [Rank, Rank], seed: number): string | undefined => {
+        let st = createBlackjackState({
+          deckCount: 6,
+          tablemates: ['barnaby'],
+          startingBankroll: 500,
+          defaultBet: 25,
+          seed,
+        });
+        st = withStackedShoeTop(st, [
+          { rank: 10 },
+          { rank: tmPair[0] },
+          { rank: 6 },
+          { rank: 9 },
+          { rank: tmPair[1] },
+          { rank: 9 },
+          { rank: 8 },
+          { rank: 7 },
+        ]);
+        st = applyBlackjackAction(st, { type: 'DEAL_HAND' });
+        st = applyBlackjackAction(st, { type: 'STAND' });
+        expect(st.phase).toBe('tablemate_turn');
+        const tmId = st.tablemates[0].seatId;
+        expect(getBlackjackLegalActions(st, tmId).canSplit).toBe(true);
+        st = applyBlackjackAction(st, { type: 'SPLIT', actorId: tmId });
+        return st.tablemates[0].lastActionLabel;
+      };
+
+      // Mixed 10-value pairs -> exact rank-pair labels (never "Split Kings" / "Split Queens")
+      const k10Label = runTablemateSplit([13, 10], 3201);
+      expect(k10Label).toBe('Split K & 10');
+      expect(k10Label).not.toContain('Kings');
+
+      const qjLabel = runTablemateSplit([12, 11], 3202);
+      expect(qjLabel).toBe('Split Q & J');
+      expect(qjLabel).not.toContain('Queens');
+
+      // Exact rank pairs -> plural rank labels
+      expect(runTablemateSplit([13, 13], 3203)).toBe('Split Kings');
+      expect(runTablemateSplit([14, 14], 3204)).toBe('Split Aces');
     });
   });
 });

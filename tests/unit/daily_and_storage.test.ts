@@ -15,7 +15,10 @@ import {
   renderStartScreenHub,
   warmDeckThumbsInBackground,
 } from '../../src/ui/StartScreenHub';
-import { renderParlorFolioModal } from '../../src/ui/ParlorFolios';
+import {
+  renderParlorFolioModal,
+  renderPostHandParchmentLedger,
+} from '../../src/ui/ParlorFolios';
 import {
   ACHIEVEMENTS_CATALOG,
   COLLECTOR_UNLOCKS_CATALOG,
@@ -756,6 +759,20 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       toggleShuffle: vi.fn(),
       nextTrack: vi.fn(),
       prevTrack: vi.fn(),
+      getSnapshot: () => ({
+        settings: {
+          musicVolume: 0.45,
+          sfxVolume: 0.72,
+          voiceVolume: 0.65,
+          voiceEnabled: true,
+          voiceChatter: 'lively',
+          muted: false,
+          currentTrackIndex: 0,
+          shuffleTracks: false,
+        },
+        currentTrack: MUSIC_TRACKS[0],
+        isMusicPaused: false,
+      }),
     } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
 
     try {
@@ -824,6 +841,20 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       toggleShuffle: vi.fn(),
       nextTrack: vi.fn(),
       prevTrack: vi.fn(),
+      getSnapshot: () => ({
+        settings: {
+          musicVolume: 0.45,
+          sfxVolume: 0.72,
+          voiceVolume: 0.65,
+          voiceEnabled: true,
+          voiceChatter: 'lively',
+          muted: false,
+          currentTrackIndex: 0,
+          shuffleTracks: false,
+        },
+        currentTrack: MUSIC_TRACKS[0],
+        isMusicPaused: false,
+      }),
     } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
 
     try {
@@ -1231,13 +1262,14 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(cfg.opponents.slice(0, 3)).toContain('barnaby');
       expect(cfg.opponents.slice(0, 3)).not.toContain('mochi');
 
-      // 3. Inline Record Deck preserves Now Playing SR contract + paired transport header + 3-slot toggle bar
+      // 3. Inline Record Deck preserves Now Playing SR contract + paired transport header + 4-slot toggle bar (Mute, Chimes, Crowd, Own Music)
       renderParlorFolioModal(modalRoot, 'audio', baseCtx);
       expect(modalRoot.querySelector('.hairline-jukebox-head')).not.toBeNull();
       expect(modalRoot.querySelector('[data-testid="jukebox-now-playing"]')?.textContent).toContain(
         `Now Playing: Record 1 of ${MUSIC_TRACKS.length} — ${MUSIC_TRACKS[0].title}`,
       );
-      expect(modalRoot.querySelectorAll('.hairline-jukebox-toggles button')).toHaveLength(3);
+      expect(modalRoot.querySelectorAll('.hairline-jukebox-toggles button')).toHaveLength(4);
+      expect(modalRoot.querySelector('[data-testid="toggle-studio-crowd"]')).not.toBeNull();
 
       // 4. [BUG-051] Background deck thumbnail cache pre-warms & retains all 10 collector decks (tuck + back + atlas_52_hd)
       warmDeckThumbsInBackground(true);
@@ -1449,5 +1481,204 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       startRoot.remove();
       modalRoot.remove();
     }
+  });
+
+  it('North Star Vertical Slice #1: Showdown cash-game crimson/emerald delta colors, Winning Cards strip, Settings Table Pace (Broadcast default), tokens.css material contract & 480px mobile portrait breakpoints', async () => {
+    const modalRoot = document.createElement('div');
+    document.body.appendChild(modalRoot);
+    const fakeAudio = {
+      play: vi.fn(async () => {}),
+      getActiveTrack: () => MUSIC_TRACKS[0],
+      getTrackIndex: () => 0,
+      getTrackCount: () => MUSIC_TRACKS.length,
+      isMusicPaused: () => false,
+      isShuffleEnabled: () => false,
+      toggleMusicPause: vi.fn(),
+      toggleShuffle: vi.fn(),
+      nextTrack: vi.fn(),
+      prevTrack: vi.fn(),
+      getSnapshot: () => ({
+        settings: {
+          musicVolume: 0.45,
+          sfxVolume: 0.72,
+          voiceVolume: 0.65,
+          voiceEnabled: true,
+          voiceChatter: 'lively',
+          muted: false,
+          currentTrackIndex: 0,
+          shuffleTracks: false,
+        },
+        currentTrack: MUSIC_TRACKS[0],
+        isMusicPaused: false,
+      }),
+    } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
+
+    try {
+      // 1. [BUG-NS-SHOWDOWN-DELTA-COLOR] Poker Showdown colors `-$50` crimson (`.is-penalty`) and `+$375` emerald (`.is-clean`),
+      //    and renders the physical Winning Cards strip (`[data-testid="showdown-winning-cards"]`)!
+      renderPostHandParchmentLedger(
+        modalRoot,
+        {
+          gameId: 'poker_holdem',
+          gameTitle: "Texas Hold'em",
+          isMatchOver: false,
+          winnerId: 'cpu-east',
+          winnerName: 'Glimmer',
+          headline: 'Glimmer wins $375',
+          subheadline: 'Two Pair (Kings & Nines)',
+          undosUsed: 0,
+          handOutcome: {
+            heroOutcome: 'loss',
+            winnerName: 'Glimmer',
+            headline: 'GLIMMER WINS $375',
+            reasonLine: 'Two Pair (Kings & Nines)',
+            heroDeltaLabel: '-$50',
+            winningCards: [
+              { id: 'spades-13', suit: 'spades', rank: 13 },
+              { id: 'hearts-13', suit: 'hearts', rank: 13 },
+            ],
+            holdUntilPlayerTap: true,
+          },
+          standings: [
+            { playerId: 'cpu-east', name: 'Glimmer', score: 1375, deltaText: '+$375', detail: 'Two Pair', isWinner: true },
+            { playerId: 'human', name: 'You', score: 950, deltaText: '-$50', detail: 'Folded', isWinner: false },
+            { playerId: 'cpu-west', name: 'Cleo', score: 1000, deltaText: '$0', detail: 'Checked', isWinner: false },
+          ],
+          highlights: [{ label: 'Pot', value: '$375' }],
+          recentPlays: [],
+        },
+        {
+          onNextHand: () => {},
+          onRematch: () => {},
+          onReturnLobby: () => {},
+          onOpenRules: () => {},
+          onInspectTable: () => {},
+        },
+      );
+      const deltas = Array.from(modalRoot.querySelectorAll<HTMLElement>('.showdown-standing-row__delta'));
+      expect(deltas).toHaveLength(3);
+      expect(deltas[0].classList.contains('is-clean')).toBe(true);
+      expect(deltas[0].classList.contains('is-penalty')).toBe(false);
+      expect(deltas[1].classList.contains('is-penalty')).toBe(true);
+      expect(deltas[1].classList.contains('is-clean')).toBe(false);
+      expect(deltas[2].classList.contains('is-penalty')).toBe(false);
+      expect(deltas[2].classList.contains('is-clean')).toBe(false);
+      expect(modalRoot.querySelectorAll('[data-testid="showdown-winning-cards"] .ceremony-mini-card')).toHaveLength(2);
+
+      // 2. Settings exposes `Table Pace` (`Relaxed` / `Broadcast` [Default] / `Fast`) synced 1:1 with SaveStore
+      const save = createDefaultSaveState();
+      renderParlorFolioModal(modalRoot, 'settings', {
+        getConfig: () => ({
+          gameId: 'poker_holdem',
+          variantId: 'nl_holdem_6max',
+          playerCount: 6,
+          opponents: ['barnaby', 'vesper', 'clover', 'hank', 'glimmer'],
+          difficulty: 'club',
+          targetMode: 'classic',
+          worldId: 'aquarium_slate',
+          deckId: 'hoyle_heritage',
+        }),
+        getSave: () => save,
+        audioEngine: fakeAudio,
+        inActiveMatch: false,
+        onUpdateConfig: () => {},
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      });
+      expect(modalRoot.querySelector('[data-testid="folio-pace-relaxed"]')).not.toBeNull();
+      const bcBtn = modalRoot.querySelector<HTMLButtonElement>('[data-testid="folio-pace-normal"][data-table-pace="broadcast"]');
+      expect(bcBtn).not.toBeNull();
+      expect(bcBtn?.textContent).toBe('Broadcast');
+      expect(bcBtn?.getAttribute('aria-pressed')).toBe('true');
+      expect(modalRoot.querySelector('[data-testid="folio-pace-fast"]')).not.toBeNull();
+
+      // 3. Canonical North Star tokens.css & widened 480px Pixel Pro XL mobile portrait CSS breakpoints
+      const fs = await import('node:fs');
+      const path = await import('node:path');
+      const tokensCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+      for (const tok of ['--brass-border', '--enamel-navy-solid', '--jewel-emerald-bg', '--tv-live-red']) {
+        expect(tokensCss).toContain(tok);
+      }
+      const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+      expect(appCss).toContain('max-width: 480px');
+      expect(appCss).not.toContain('max-width: 439px');
+      expect(appCss).not.toContain('max-width: 440px');
+    } finally {
+      modalRoot.remove();
+    }
+  });
+
+  it('Q28: guarantees 100% reachability of all 30 Collector Trophies across all 8 games (including 6-Max Hold’em sweep -> poker_hero_call)', () => {
+    // 1. Sweeping a 6-Max Hold'em table MUST unlock poker_hero_call ("or sweep a 6-Max Hold’em table"), poker_stone_bluff, and three_player_champ
+    const sixMax = recordUniversalMatchCompletion('poker_holdem', true, 6, { isMatchOver: true });
+    expect(sixMax.newlyUnlockedAchievements).toEqual(
+      expect.arrayContaining(['poker_hero_call', 'poker_stone_bluff', 'three_player_champ']),
+    );
+
+    // 2. Exhaustive 30/30 trophy reachability check: every catalog achievement has a live unlock trigger in evaluateSaveUnlocks
+    const maxed = createDefaultSaveState();
+    const today = getLocalDateKey();
+    for (const offset of [-2, -1, 0]) {
+      const k = shiftDateKey(today, offset);
+      maxed.dailyHistory[k] = {
+        dateKey: k,
+        seed: 1 + offset,
+        gameId: 'poker_holdem',
+        completed: true,
+        score: 100,
+        accuracyPct: 100,
+        undosUsed: 0,
+      };
+    }
+    maxed.dailyStreak = 3;
+    maxed.stats.bestWinStreak = 3;
+    maxed.stats.hooksWon = 3;
+    maxed.stats.cleanOuts = 1;
+    maxed.stats.gamesWonByGame = {
+      go_fish: 1,
+      classic_war: 1,
+      crazy_eights: 1,
+      old_maid: 1,
+      gin_rummy: 1,
+      hearts: 1,
+      poker_holdem: 1,
+      blackjack: 1,
+    };
+    const res = evaluateSaveUnlocks(maxed, {
+      completedGoFishHand: true,
+      fishedWishThisHand: true,
+      wonThreePlayerMatch: true,
+      wonMultiplayerMatch: true,
+      wonSixMaxPokerMatch: true,
+      milestones: {
+        warDoubleWarWon: true,
+        warRoyalHeist: true,
+        crazyDrawDeflected: true,
+        crazyWildCloser: true,
+        oldMaidTellRead: true,
+        oldMaidFinalStandOffWon: true,
+        ginPureGin: true,
+        ginUndercut: true,
+        heartsJackDiamonds: true,
+        heartsShotMoon: true,
+        pokerMonsterHand: true,
+        pokerBluffWon: true,
+        pokerHeroCall: true,
+        blackjackNatural21: true,
+        blackjackDoubleWin: true,
+        blackjackSplitSweep: true,
+      },
+    });
+    const catalogIds = ACHIEVEMENTS_CATALOG.map((a) => a.id);
+    expect(catalogIds).toHaveLength(30);
+    for (const id of catalogIds) {
+      expect(res.save.unlockedAchievementIds, `Unreachable trophy: ${id}`).toContain(id);
+    }
+    const collectorIds = COLLECTOR_UNLOCKS_CATALOG.map((c) => c.id);
+    expect(collectorIds.length).toBeGreaterThanOrEqual(8);
   });
 });

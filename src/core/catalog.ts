@@ -1238,6 +1238,11 @@ export function getRankPluralLabel(rank: Rank): string {
   }
 }
 
+/** Uppercase broadcast plural keeping lowercase 's' on numeric ranks (`7s`, `10s`, `ACES`, `KINGS`). */
+export function getRankPluralUpperLabel(rank: Rank): string {
+  return rank <= 10 ? `${rank}s` : getRankPluralLabel(rank).toUpperCase();
+}
+
 export function getRankWithArticle(rank: Rank): string {
   if (rank === 14) return 'an Ace';
   if (rank === 8) return 'an 8';

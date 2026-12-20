@@ -1,13 +1,13 @@
 {
-  "mode": "PARKED",
-  "wave": "Release #7b Deployed -> Awaiting Producer Reset & North Star Vertical Slice Kickoff",
-  "updatedAt": "2026-12-16T23:32:00Z",
+  "mode": "ACTIVE",
+  "wave": "Release A Deployed (20261220-205130-g4) — Mandatory 7-Seat Blind Peer Log Audit & Highest-to-Lowest Vote (src/ FROZEN until Phase 2 Playbooks Approved)",
+  "updatedAt": "2026-12-20T21:07:00Z",
   "updatedBy": "ffcb9624-e3f2-432e-88c8-ad8f7e6c2fb6",
-  "maxAutoContinuesPerTurn": 2,
+  "maxAutoContinuesPerTurn": 8,
   "driftStepInterval": 50,
-  "leadFloorPulseMinutes": 12,
-  "leadDailyMinutes": 25,
-  "stallAlertMinutes": 8,
+  "leadFloorPulseMinutes": 6,
+  "leadDailyMinutes": 20,
+  "stallAlertMinutes": 5,
   "frozenPods": [],
-  "notes": "Lead flips mode to ACTIVE when the Producer opens a sprint wave, and back to PARKED on freeze / wind-down / token-save hold."
+  "notes": "Release A (20261220-205130-g4) cleared all 6 venues, raw ear audio, 643/643 Vitest, and 9/9 interactive Auditor playthrough. src/ remains FROZEN while all 7 visible seats execute the Producer's blind peer log audit & forced #1..#7 vote before Phase 2 playbook upgrades and visual/broadcast overhaul."
 }

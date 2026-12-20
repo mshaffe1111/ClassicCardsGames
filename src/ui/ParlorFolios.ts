@@ -44,6 +44,7 @@ import {
   getGameCoverArtUrl,
   resolvePublicAssetUrl,
   warmDeckThumbsInBackground,
+  warmVenueThumbsInBackground,
 } from './StartScreenHub';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
@@ -1698,6 +1699,7 @@ export function renderParlorFolioModal(
     `;
 
     if (trayKind === 'worlds_decks') {
+      warmVenueThumbsInBackground();
       trayVariantCls = 'spatial-tray--open-stage spatial-tray--filmstrip';
       title = 'Venues';
       subtitle = `${shortVenueLabel(getWorldDef(canonicalWorld).name)} · ${WORLDS_CATALOG.length} Rooms`;
@@ -2326,6 +2328,23 @@ export function renderParlorFolioModal(
       const recordNum = (snap.settings.currentTrackIndex ?? 0) + 1;
       const totalRecords = MUSIC_TRACKS.length;
       const partnerChimesOn = save.audio.partnerChimes !== false;
+      const studioCrowdStorageKey = 'the_classics_studio_crowd_v1';
+      let studioCrowdOn =
+        typeof ctx.audioEngine.isStudioCrowdEnabled === 'function'
+          ? ctx.audioEngine.isStudioCrowdEnabled()
+          : true;
+      try {
+        const storedCrowd = typeof localStorage !== 'undefined' ? localStorage.getItem(studioCrowdStorageKey) : null;
+        if (storedCrowd === '0' && studioCrowdOn) {
+          ctx.audioEngine.setStudioCrowdEnabled?.(false);
+          studioCrowdOn = false;
+        } else if (storedCrowd === '1' && !studioCrowdOn && partnerChimesOn) {
+          ctx.audioEngine.setStudioCrowdEnabled?.(true);
+          studioCrowdOn = true;
+        }
+      } catch {
+        // Ignore storage errors in sandboxed frames
+      }
       const fmtVol = (v: number): string => {
         const p = Math.round(v * 100);
         return p >= 100 ? 'Full' : `${p}%`;
@@ -2336,12 +2355,12 @@ export function renderParlorFolioModal(
       const isOverhead = (save.profile.cameraMode ?? 'eye_level') === 'topdown';
       const isClassicCamera = !isOverhead && gpOpts.cameraIntensity === 'steady';
       const isTvBroadcast = !isOverhead && !isClassicCamera;
-      const activePace: 'relaxed' | 'normal' | 'fast' =
-        gpOpts.gamePace === 'fast' || gpOpts.pacePreset === 'snappy'
+      const activePace: 'relaxed' | 'broadcast' | 'fast' =
+        gpOpts.tablePace === 'fast' || gpOpts.gamePace === 'fast' || gpOpts.pacePreset === 'snappy'
           ? 'fast'
-          : gpOpts.gamePace === 'relaxed' || gpOpts.pacePreset === 'cinema'
+          : gpOpts.tablePace === 'relaxed' || gpOpts.gamePace === 'relaxed' || gpOpts.pacePreset === 'cinema'
             ? 'relaxed'
-            : 'normal';
+            : 'broadcast';
 
       const renderMiniScrub = (
         id: string,
@@ -2437,6 +2456,14 @@ export function renderParlorFolioModal(
                     ><span class="sr-only">Partner Chimes: ${partnerChimesOn ? 'ON' : 'OFF'}</span><span aria-hidden="true">Chimes</span></button>
                     <button
                       type="button"
+                      class="hairline-choice ${studioCrowdOn ? 'is-selected' : ''}"
+                      data-toggle-studio-crowd="1"
+                      data-testid="toggle-studio-crowd"
+                      aria-label="Studio Crowd: ${studioCrowdOn ? 'ON' : 'OFF'}"
+                      aria-pressed="${studioCrowdOn ? 'true' : 'false'}"
+                    ><span class="sr-only">Studio Crowd: ${studioCrowdOn ? 'ON' : 'OFF'}</span><span aria-hidden="true">Crowd</span></button>
+                    <button
+                      type="button"
                       class="hairline-choice ${save.audio.ownMusicMode ? 'is-selected' : ''}"
                       data-toggle-own-music="1"
                       data-testid="toggle-own-music"
@@ -2480,30 +2507,33 @@ export function renderParlorFolioModal(
               </div>
             </div>
 
-            <!-- Row 3: Pace (Relaxed / Normal / Fast) -->
+            <!-- Row 3: Table Pace (Relaxed / Broadcast [Default] / Fast) -->
             <div class="hairline-row" data-settings-row="3">
-              <span class="hairline-row__label">Pace</span>
-              <div class="hairline-choices" role="group" aria-label="Game Pace">
+              <span class="hairline-row__label">Table Pace</span>
+              <div class="hairline-choices" role="group" aria-label="Table Pace">
                 <button
                   type="button"
                   class="hairline-choice ${activePace === 'relaxed' ? 'is-selected' : ''}"
                   data-pick-pace="relaxed"
+                  data-table-pace="relaxed"
                   data-testid="folio-pace-relaxed"
                   aria-pressed="${activePace === 'relaxed' ? 'true' : 'false'}"
                 >Relaxed</button>
                 <span class="hairline-switch__sep" aria-hidden="true">/</span>
                 <button
                   type="button"
-                  class="hairline-choice ${activePace === 'normal' ? 'is-selected' : ''}"
-                  data-pick-pace="normal"
+                  class="hairline-choice ${activePace === 'broadcast' ? 'is-selected' : ''}"
+                  data-pick-pace="broadcast"
+                  data-table-pace="broadcast"
                   data-testid="folio-pace-normal"
-                  aria-pressed="${activePace === 'normal' ? 'true' : 'false'}"
-                >Normal</button>
+                  aria-pressed="${activePace === 'broadcast' ? 'true' : 'false'}"
+                >Broadcast</button>
                 <span class="hairline-switch__sep" aria-hidden="true">/</span>
                 <button
                   type="button"
                   class="hairline-choice ${activePace === 'fast' ? 'is-selected' : ''}"
                   data-pick-pace="fast"
+                  data-table-pace="fast"
                   data-testid="folio-pace-fast"
                   aria-pressed="${activePace === 'fast' ? 'true' : 'false'}"
                 >Fast</button>
@@ -3002,11 +3032,11 @@ export function renderParlorFolioModal(
       b.addEventListener('click', () => {
         const picked = b.dataset.pickPace;
         if (picked === 'fast') {
-          applyGameplayOpt({ gamePace: 'fast', pacePreset: 'snappy' });
+          applyGameplayOpt({ tablePace: 'fast', gamePace: 'fast', pacePreset: 'snappy' });
         } else if (picked === 'relaxed') {
-          applyGameplayOpt({ gamePace: 'relaxed', pacePreset: 'cinema' });
+          applyGameplayOpt({ tablePace: 'relaxed', gamePace: 'relaxed', pacePreset: 'cinema' });
         } else {
-          applyGameplayOpt({ gamePace: 'normal', pacePreset: 'broadcast' });
+          applyGameplayOpt({ tablePace: 'broadcast', gamePace: 'normal', pacePreset: 'broadcast' });
         }
       });
     });
@@ -3255,6 +3285,26 @@ export function renderParlorFolioModal(
       render();
     });
 
+    modalRoot.querySelector('[data-toggle-studio-crowd]')?.addEventListener('click', () => {
+      const curCrowd =
+        typeof ctx.audioEngine.isStudioCrowdEnabled === 'function'
+          ? ctx.audioEngine.isStudioCrowdEnabled()
+          : true;
+      const nextCrowd = !curCrowd;
+      if (nextCrowd && save.audio.partnerChimes === false) {
+        ctx.onUpdateAudio({ partnerChimes: true });
+      }
+      ctx.audioEngine.setStudioCrowdEnabled?.(nextCrowd);
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem('the_classics_studio_crowd_v1', nextCrowd ? '1' : '0');
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      render();
+    });
+
     modalRoot.querySelector('[data-prev-track]')?.addEventListener('click', () => {
       ctx.audioEngine.prevTrack();
       ctx.onUpdateAudio({ currentTrackIndex: ctx.audioEngine.getSettings().currentTrackIndex });
@@ -3388,7 +3438,6 @@ export function renderPostHandParchmentLedger(
     const gin = summary.ginShowdown;
     const useFourColor = getGameplayOptions().fourColorSuitMode;
     const cardHtml = (lbl: string) => renderEspressoCardNotation(lbl, useFourColor);
-    const ledgerHeading = isHandComplete ? summary.headline : 'LIVE HAND LEDGER & TURN LOG';
     const optimalReadsText = gf
       ? gf.totalDecisions === 0
         ? '0 / 0 (Play a turn to log table reads)'
@@ -3407,24 +3456,71 @@ export function renderPostHandParchmentLedger(
         : gf.biggestMissNote ?? 'Zero missteps — every ask hit the sharpest line!'
       : '';
     const recentTurnLog = [...(summary.recentPlays ?? [])].reverse();
-    const humanWon = summary.standings.some((row) => row.isWinner && row.playerId === 'human');
-    const crownTag = !isHandComplete ? 'TABLE LEDGER' : humanWon ? 'VICTORY' : 'SHOWDOWN';
+    const outcomeSpec = summary.handOutcome;
+    const humanWon =
+      outcomeSpec?.heroOutcome === 'win' ||
+      summary.standings.some((row) => row.isWinner && row.playerId === 'human');
+    const heroOutcomeAttr =
+      outcomeSpec?.heroOutcome ?? (humanWon ? 'win' : isHandComplete ? 'loss' : 'spectator');
+    const resolvedHeading = isHandComplete
+      ? (outcomeSpec?.headline || summary.headline)
+      : 'LIVE HAND LEDGER & TURN LOG';
+    const resolvedSubline =
+      isHandComplete && outcomeSpec?.reasonLine
+        ? `${summary.gameTitle} · ${outcomeSpec.reasonLine}`
+        : `${summary.gameTitle} · ${summary.subheadline}`;
+    const crownTag = !isHandComplete
+      ? 'TABLE LEDGER'
+      : heroOutcomeAttr === 'win'
+        ? summary.isMatchOver
+          ? 'MATCH VICTORY'
+          : 'YOU WIN'
+        : heroOutcomeAttr === 'push'
+          ? 'PUSH'
+          : 'SHOWDOWN';
+    const renderShowdownMiniCard = (card: Card): string => {
+      const rk = getRankShortLabel(card.rank);
+      const sym = getSuitSymbol(card.suit);
+      const toneCls =
+        card.suit === 'hearts'
+          ? 'is-red'
+          : card.suit === 'diamonds'
+            ? useFourColor
+              ? 'is-blue'
+              : 'is-red'
+            : card.suit === 'clubs' && useFourColor
+              ? 'is-green'
+              : 'is-ink';
+      return `<span class="ceremony-mini-card ${toneCls}" aria-label="${esc(`${rk}${sym}`)}"><span class="ceremony-mini-card__rank">${esc(rk)}</span><span class="ceremony-mini-card__suit">${sym}</span></span>`;
+    };
+    const winningCardsStripHtml =
+      isHandComplete && outcomeSpec?.winningCards && outcomeSpec.winningCards.length > 0
+        ? `
+          <div class="showdown-winning-cards" data-testid="showdown-winning-cards" aria-label="Winning Cards">
+            <span class="showdown-winning-cards__label">${esc(outcomeSpec.winnerName ? `${outcomeSpec.winnerName}'s Winning Hand` : 'Winning Hand')}</span>
+            <div class="showdown-winning-cards__tray">
+              ${outcomeSpec.winningCards.slice(0, 5).map(renderShowdownMiniCard).join('')}
+            </div>
+          </div>
+        `
+        : '';
 
     modalRoot.innerHTML = `
       <div class="parlor-drawer-backdrop" data-ledger-inspect="1" aria-hidden="true"></div>
       <section
-        class="spatial-tray spatial-tray--showdown"
+        class="spatial-tray spatial-tray--showdown spatial-tray--outcome-${esc(heroOutcomeAttr)}"
         role="dialog"
         aria-modal="true"
         data-testid="post-hand-ledger"
         data-hand-complete="${isHandComplete ? 'true' : 'false'}"
+        data-hero-outcome="${esc(heroOutcomeAttr)}"
       >
         <div class="spatial-tray__grabber" aria-hidden="true"></div>
         <header class="spatial-tray__header spatial-tray__header--ceremony">
           <div class="spatial-tray__title-wrap spatial-tray__title-wrap--stack">
             ${renderSuitCrownEyebrow(crownTag)}
-            <h2 class="spatial-tray__title spatial-tray__title--monumental">${esc(ledgerHeading)}</h2>
-            <span class="spatial-tray__sub">${esc(summary.gameTitle)} · ${esc(summary.subheadline)}</span>
+            <h2 class="spatial-tray__title spatial-tray__title--monumental">${esc(resolvedHeading)}</h2>
+            <span class="spatial-tray__sub">${esc(resolvedSubline)}</span>
           </div>
           <div class="spatial-tray__header-actions">
             <button type="button" class="hairline-choice" data-ledger-inspect="1" data-testid="post-hand-inspect">
@@ -3433,20 +3529,28 @@ export function renderPostHandParchmentLedger(
           </div>
         </header>
 
+        ${winningCardsStripHtml}
+
         <div class="spatial-hairline-sheet" data-folio-body="1">
           <div class="hairline-block">
             <div class="showdown-standings-list">
               ${summary.standings
                 .map((row) => {
                   const deltaLower = (row.deltaText ?? '').toLowerCase();
-                  const isLowScoreGame = /hearts|old maid/i.test(summary.gameTitle);
+                  const isCashGame =
+                    summary.gameId === 'poker_holdem' ||
+                    summary.gameId === 'blackjack' ||
+                    /hold'?em|poker|blackjack/i.test(summary.gameTitle);
+                  const isLowScoreGame = !isCashGame && /hearts|old maid/i.test(summary.gameTitle);
                   const isPenaltyDelta =
-                    /caught|old maid|busted|lost/i.test(deltaLower) ||
+                    /caught|old maid|busted|lost|bust\b/i.test(deltaLower) ||
+                    (isCashGame && /(?:^|\s)-\s*\$?\d/.test(deltaLower)) ||
                     (isLowScoreGame && /\+[1-9]/.test(deltaLower));
-                  // [BUG-039] NEVER style "0 Gins" / "0 books" in celebratory mint-green!
+                  // [BUG-039 & BUG-NS-SHOWDOWN-DELTA-COLOR] NEVER color cash losses (`-$50`) or `0 Gins` emerald green!
                   const isCleanDelta =
                     !isPenaltyDelta &&
-                    (/\b(?:safe|clean)\b|-\d+/i.test(deltaLower) ||
+                    ((isCashGame && /(?:^|\s)\+\s*\$?[1-9]/.test(deltaLower)) ||
+                      (!isCashGame && /\b(?:safe|clean)\b|-\d+/i.test(deltaLower)) ||
                       (isLowScoreGame && /(?:^|\s|\()\+?0(?:\s+hand|\s+pts|\)|$)/i.test(deltaLower)));
                   const deltaCls = isPenaltyDelta ? 'is-penalty' : isCleanDelta ? 'is-clean' : '';
                   return `

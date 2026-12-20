@@ -20,6 +20,7 @@ import {
   MENU_UI_SFX_URLS,
   MICRO_WIN_SFX_URLS,
   MUSIC_TRACKS,
+  NORTH_STAR_BROADCAST_SFX_URLS,
   SFX_VARIANTS,
   SHOWDOWN_SFX_URLS,
   SURFACE_FOLEY_URLS,
@@ -46,6 +47,39 @@ export type CasinoSuspenseMode = 'none' | CasinoSuspenseCueId;
 export type StareDownTellKind = 'nervous_bluff' | 'calm_monster' | 'neutral';
 export type CardSqueezeAudioKind = 'poker_hole' | 'poker_river' | 'blackjack_double';
 export type TableHeatTier = 0 | 1 | 2 | 3;
+export type BroadcastTensionMode =
+  | 'poker_allin'
+  | 'old_maid_final'
+  | 'hearts_qspade'
+  | 'war_clash'
+  | 'neutral';
+export type BroadcastSplitScreenKind =
+  | 'poker_allin'
+  | 'old_maid_final'
+  | 'war_clash'
+  | 'gofish_ask'
+  | 'camera_cut'
+  | 'match_point';
+export type BroadcastCrowdReactionKind = 'murmur' | 'gasp' | 'applause';
+export type HandOutcomeAudioKind =
+  | 'win_hand'
+  | 'loss_hand'
+  | 'push_hand'
+  | 'win_match'
+  | 'loss_match'
+  | 'win'
+  | 'loss'
+  | 'push'
+  | 'bust'
+  | 'match_win'
+  | 'match_loss';
+
+export interface HandOutcomeStingOptions {
+  isMatchWin?: boolean;
+  isNatural21?: boolean;
+  isDealerBust?: boolean;
+  seatCompass?: AnySeatCompass;
+}
 
 export interface StareDownOptions {
   seatCompass?: AnySeatCompass;
@@ -61,7 +95,10 @@ export type ShowdownStingerMoment =
   | 'queen_spades'
   | 'hook_win'
   | 'hand_win'
-  | 'hand_loss';
+  | 'hand_loss'
+  | 'hand_push'
+  | 'match_win'
+  | 'match_loss';
 
 export interface MicroWinCelebrationOptions {
   seatCompass?: AnySeatCompass;
@@ -246,11 +283,13 @@ const VENUE_ROOM_TAIL_PROFILE: Readonly<
 const SURFACE_ACOUSTIC_TRIM: Readonly<
   Record<SurfaceAudioTag, { readonly lowpassHz: number; readonly rateBias: number }>
 > = {
-  wood_plank: { lowpassHz: 4400, rateBias: 1.0 },
-  linen_tablecloth: { lowpassHz: 3800, rateBias: 0.985 },
-  polished_slate: { lowpassHz: 5000, rateBias: 1.02 },
-  leather_inlay: { lowpassHz: 3600, rateBias: 0.975 },
-  wool_felt: { lowpassHz: 3200, rateBias: 0.965 },
+  // Differentiate physical tables via genuine cedar/linen/slate/leather/baize recordings,
+  // preserving full commercial high-frequency air (12.5-16 kHz) instead of choking cards to 3.2 kHz!
+  wood_plank: { lowpassHz: 15000, rateBias: 1.0 },
+  linen_tablecloth: { lowpassHz: 14000, rateBias: 0.99 },
+  polished_slate: { lowpassHz: 16000, rateBias: 1.015 },
+  leather_inlay: { lowpassHz: 13500, rateBias: 0.985 },
+  wool_felt: { lowpassHz: 12500, rateBias: 0.98 },
 };
 
 const DEFAULT_SETTINGS: AudioSettings = {
@@ -464,6 +503,22 @@ export class AudioEngine {
   } | null = null;
   private tensionPulseLoading = false;
   private masterLimiter: DynamicsCompressorNode | null = null;
+  private animalVoiceBus: GainNode | null = null;
+  private animalVoiceAnalyser: AnalyserNode | null = null;
+  private readonly vocalTimeScratch = new Float32Array(256);
+  private readonly vocalFreqScratch = new Uint8Array(128);
+  private activeSpeakingMascot: MascotId | null = null;
+  private activeSpeakingSeat: string | null = null;
+  private activeVocalStartCtxTime = 0;
+  private activeVocalEndCtxTime = 0;
+  private smoothedVocalEnv = 0;
+  private studioCrowdEnabled = true;
+  private tensionHeartbeatBpm: number | null = null;
+  private tensionHeartbeatMode: BroadcastTensionMode = 'neutral';
+  private tensionHeartbeatTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastHandOutcomeAtMs = -Infinity;
+  private lastSplitScreenStingerAtMs = -Infinity;
+  private lastCrowdReactionAtMs = -Infinity;
   private roomConvolver: ConvolverNode | null = null;
   private roomSendGain: GainNode | null = null;
   private roomTailFilter: BiquadFilterNode | null = null;
@@ -506,6 +561,15 @@ export class AudioEngine {
         initialSettings?.partnerChimes ?? DEFAULT_SETTINGS.partnerChimes ?? true
       ),
     };
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const persistedCrowd = localStorage.getItem('the_classics_studio_crowd_v1');
+        if (persistedCrowd === '0') this.studioCrowdEnabled = false;
+        else if (persistedCrowd === '1') this.studioCrowdEnabled = true;
+      }
+    } catch {
+      // Ignore storage errors in sandboxed contexts
+    }
     this.bindUnlockListeners();
     this.bindLifecycleListeners();
   }
@@ -800,6 +864,7 @@ export class AudioEngine {
       this.stopMusicImmediate();
       this.stopAmbienceImmediate();
       this.stopTensionPulseImmediate();
+      this.stopTensionHeartbeatBpmImmediate();
       this.stopStareDownHeartbeatImmediate();
       this.clearAllInDropTimers();
       this.evictBuffersMatching((k) => k.includes('/music/') || k.includes('/ambience/'));
@@ -1230,7 +1295,7 @@ export class AudioEngine {
             playbackRate: 1.07 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 4600,
+            lowpassHz: 15000,
             sendToRoomTail: true,
           });
         }
@@ -1278,7 +1343,7 @@ export class AudioEngine {
             playbackRate: (sameAsset ? 1.05 : 1.01) + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 4800,
+            lowpassHz: 15000,
             sendToRoomTail: true,
           });
         }
@@ -1313,7 +1378,7 @@ export class AudioEngine {
             playbackRate: 1.0 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 4800,
+            lowpassHz: 15000,
             sendToRoomTail: true,
           });
         }
@@ -1350,7 +1415,7 @@ export class AudioEngine {
             playbackRate: trim.rateBias * (1.03 + jitter() * 0.5),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: Math.min(3800, trim.lowpassHz),
+            lowpassHz: Math.min(13000, trim.lowpassHz),
             sendToRoomTail: true,
           });
         }
@@ -1362,7 +1427,7 @@ export class AudioEngine {
             playbackRate: 1.06 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 4600,
+            lowpassHz: 15000,
             sendToRoomTail: true,
           });
         }
@@ -1401,7 +1466,7 @@ export class AudioEngine {
             playbackRate: 1.06 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 4800,
+            lowpassHz: 15000,
             sendToRoomTail: true,
           });
         }
@@ -1413,7 +1478,7 @@ export class AudioEngine {
             playbackRate: 0.98 + jitter(),
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 4400,
+            lowpassHz: 14500,
             sendToRoomTail: true,
           });
         }
@@ -1425,7 +1490,7 @@ export class AudioEngine {
             playbackRate: 0.92 + jitter() * 0.5,
             pan: seatPan,
             alwaysCreatePanner: true,
-            lowpassHz: 3400,
+            lowpassHz: 13500,
             sendToRoomTail: true,
           });
         }
@@ -1559,7 +1624,7 @@ export class AudioEngine {
         buffer: riffleBuf,
         gain: 0.34,
         playbackRate: 1.06,
-        lowpassHz: 5400,
+        lowpassHz: 15000,
         maxDurationSec: 0.34,
         trackCascade: true,
       });
@@ -1596,7 +1661,7 @@ export class AudioEngine {
           gain: isLast ? 0.30 : 0.21,
           playbackRate: 1.04 + 0.008 * Math.min(i, 10) + (Math.random() * 2 - 1) * 0.012,
           pan: seatPan,
-          lowpassHz: 6200,
+          lowpassHz: 15000,
           maxDurationSec: 0.12,
           trackCascade: true,
         });
@@ -1935,7 +2000,9 @@ export class AudioEngine {
         return;
       }
 
-      case 'hand_win': {
+      case 'hand_win':
+      case 'match_win': {
+        const isMatch = moment === 'match_win';
         const [tapBuf, pencilBuf, ceremonyBuf] = await Promise.all([
           this.loadBuffer(SFX_VARIANTS.felt_tap[0]),
           this.loadBuffer(SFX_VARIANTS.scorepad_pencil[0]),
@@ -1943,14 +2010,14 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.20, 0.42, -5.5, 2.25, 0.55);
+        this.duckMixPocket(isMatch ? 0.16 : 0.20, 0.42, -5.5, isMatch ? 2.65 : 2.25, 0.55);
         if (tapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: tapBuf,
             gain: 0.44,
             playbackRate: 1.02,
             pan: -0.12,
-            lowpassHz: 4000,
+            lowpassHz: 14500,
             sendToRoomTail: true,
           });
         }
@@ -1961,7 +2028,7 @@ export class AudioEngine {
             gain: 0.46,
             playbackRate: 1.0,
             pan: 0.16,
-            lowpassHz: 5600,
+            lowpassHz: 15000,
             sendToRoomTail: true,
           });
         }
@@ -1969,14 +2036,50 @@ export class AudioEngine {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: ceremonyBuf,
             delaySec: 0.090,
-            gain: 0.76,
+            gain: isMatch ? 0.88 : 0.78,
+            playbackRate: 1.0,
+          });
+        }
+        if (isMatch && this.isStudioCrowdEnabled()) {
+          void this.playBroadcastCrowdReaction('applause', 0.95);
+        }
+        return;
+      }
+
+      case 'hand_push': {
+        const [tapBuf, pushBuf] = await Promise.all([
+          this.loadBuffer(SFX_VARIANTS.felt_tap[0]),
+          this.loadBuffer(NORTH_STAR_BROADCAST_SFX_URLS.handPushCadence).then(
+            (b) => b ?? this.loadBuffer(SFX_VARIANTS.hook_call[0]),
+          ),
+        ]);
+        if (this.disposed || !this.sfxGain) return;
+        const now = ctx.currentTime;
+        this.duckMixPocket(0.52, 0.70, -3.0, 1.15, 0.34);
+        if (tapBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: tapBuf,
+            gain: 0.40,
+            playbackRate: 0.98,
+            pan: -0.08,
+            lowpassHz: 14500,
+            sendToRoomTail: true,
+          });
+        }
+        if (pushBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: pushBuf,
+            delaySec: 0.045,
+            gain: 0.80,
             playbackRate: 1.0,
           });
         }
         return;
       }
 
-      case 'hand_loss': {
+      case 'hand_loss':
+      case 'match_loss': {
+        const isMatchLoss = moment === 'match_loss';
         const [tapBuf, slideBuf, lossCadenceBuf] = await Promise.all([
           this.loadBuffer(SFX_VARIANTS.felt_tap[0]),
           this.loadBuffer(SFX_VARIANTS.card_slide[0]),
@@ -1984,14 +2087,14 @@ export class AudioEngine {
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
-        this.duckMixPocket(0.24, 0.48, -4.5, 1.50, 0.46);
+        this.duckMixPocket(isMatchLoss ? 0.20 : 0.24, 0.48, -4.5, isMatchLoss ? 1.85 : 1.50, 0.46);
         if (tapBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: tapBuf,
             gain: 0.40,
             playbackRate: 0.90,
             pan: -0.10,
-            lowpassHz: 3200,
+            lowpassHz: 14000,
             sendToRoomTail: true,
           });
         }
@@ -2002,7 +2105,7 @@ export class AudioEngine {
             gain: 0.34,
             playbackRate: 0.94,
             pan: 0.14,
-            lowpassHz: 4400,
+            lowpassHz: 14500,
             sendToRoomTail: true,
           });
         }
@@ -2010,9 +2113,12 @@ export class AudioEngine {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: lossCadenceBuf,
             delaySec: 0.080,
-            gain: 0.72,
-            playbackRate: 1.0,
+            gain: isMatchLoss ? 0.84 : 0.76,
+            playbackRate: isMatchLoss ? 0.96 : 1.0,
           });
+        }
+        if (isMatchLoss && this.isStudioCrowdEnabled()) {
+          void this.playBroadcastCrowdReaction('gasp', 0.78);
         }
         return;
       }
@@ -2171,22 +2277,146 @@ export class AudioEngine {
         this.fadeOutAnimalVoiceByKey(oldestKey, 45);
       }
     }
-    // Smooth harmonic sidechain dip (-3.5 dB extra on tonal chamber motifs -> 0.39 music pocket,
-    // 280ms smooth release, -4.0 dB @ 2.2 kHz carve) so pitched motifs never clash over track_08/track_14.
+    // Full-bandwidth expressive character voice playback (14.5 kHz open studio air) routed
+    // through animalVoiceBus -> animalVoiceAnalyser for zero-GC 60/120 FPS lip-sync & waveform bars!
     const isTonalMotif = TONAL_CHAMBER_MASCOTS.has(mascotId);
     const holdSec = clampRange((buffer.duration || 0.72) * 0.88, 0.32, 1.55);
     this.duckMixPocket(isTonalMotif ? 0.39 : 0.50, 0.72, isTonalMotif ? -4.0 : -3.0, holdSec, 0.28);
     const playbackRate = this.nextAntiRepeatPitchRate(`voice:${mascotId}`, 0.45);
+    const estDurSec = Math.max(0.28, (buffer.duration || 0.65) / Math.max(0.5, playbackRate));
+    this.activeSpeakingMascot = mascotId;
+    this.activeSpeakingSeat = seatCompass ?? null;
+    this.activeVocalStartCtxTime = ctx.currentTime;
+    this.activeVocalEndCtxTime = ctx.currentTime + estDurSec;
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
       gain: moodGain[mood] ?? 0.88,
       playbackRate,
       pan: seatPan,
       alwaysCreatePanner: true,
-      lowpassHz: 5200,
+      lowpassHz: 15500,
       sendToRoomTail: Boolean(seatCompass && seatCompass !== 'south'),
       trackAnimalSeatKey: seatKey,
     });
+  }
+
+  /**
+   * Zero-GC 60/120 FPS real-time spoken VO RMS amplitude envelope (`0..1`) for Graphics
+   * stop-motion jaw/muzzle lip-sync (`LivingPartnerRig`). Pass optional `mascotOrSeatId`
+   * (either a `MascotId` such as `'vesper'` or a seat compass/id such as `'north'`) to gate
+   * strictly to that character's active vocalization.
+   */
+  public getActiveVocalEnvelope(mascotOrSeatId?: MascotId | string): number {
+    if (this.disposed || this.masterMuted || this.settings.sfxVolume <= 0.001) {
+      this.smoothedVocalEnv = 0;
+      return 0;
+    }
+    if (
+      mascotOrSeatId &&
+      this.activeSpeakingMascot &&
+      this.activeSpeakingMascot !== mascotOrSeatId &&
+      this.activeSpeakingSeat !== mascotOrSeatId
+    ) {
+      return 0;
+    }
+    const nowCtx = this.ctx?.currentTime ?? 0;
+    const withinWindow =
+      this.activeSpeakingMascot !== null &&
+      nowCtx >= this.activeVocalStartCtxTime - 0.02 &&
+      nowCtx <= this.activeVocalEndCtxTime + 0.08;
+
+    let rawLevel = 0;
+    if (
+      this.animalVoiceAnalyser &&
+      typeof this.animalVoiceAnalyser.getFloatTimeDomainData === 'function'
+    ) {
+      this.animalVoiceAnalyser.getFloatTimeDomainData(this.vocalTimeScratch);
+      let sumSq = 0;
+      for (let i = 0; i < this.vocalTimeScratch.length; i += 1) {
+        const s = this.vocalTimeScratch[i];
+        sumSq += s * s;
+      }
+      const rms = Math.sqrt(sumSq / this.vocalTimeScratch.length);
+      // Normalize studio voice RMS cleanly into 0..1 visual jaw-bounce range
+      rawLevel = clamp01(rms * 5.2);
+    }
+
+    // Analytic smooth vocal contour fallback when WebAudio AnalyserNode is silent/mocked
+    if (rawLevel < 0.015 && withinWindow && this.activeAnimalVoices.size > 0) {
+      const span = Math.max(0.18, this.activeVocalEndCtxTime - this.activeVocalStartCtxTime);
+      const t01 = clamp01((nowCtx - this.activeVocalStartCtxTime) / span);
+      const envShape = Math.sin(t01 * Math.PI);
+      const syllableMod = 0.72 + 0.28 * Math.sin(t01 * Math.PI * 5.0);
+      rawLevel = clamp01(envShape * syllableMod * 0.85);
+    } else if (!withinWindow && this.activeAnimalVoices.size === 0 && rawLevel < 0.015) {
+      this.activeSpeakingMascot = null;
+      this.activeSpeakingSeat = null;
+      rawLevel = 0;
+    }
+
+    const alpha = rawLevel > this.smoothedVocalEnv ? 0.55 : 0.28;
+    this.smoothedVocalEnv = this.smoothedVocalEnv + (rawLevel - this.smoothedVocalEnv) * alpha;
+    if (this.smoothedVocalEnv < 0.004) this.smoothedVocalEnv = 0;
+    return this.smoothedVocalEnv;
+  }
+
+  /**
+   * Zero-GC 60/120 FPS live vocal spectrum bands (`0..1`) written directly into caller-owned
+   * `outBands` for Mobile UI's Go Fish / Ask live gold waveform bar (`07`).
+   */
+  public getVoiceWaveformBands(outBands: Float32Array, mascotOrSeatId?: MascotId | string): boolean {
+    const count = outBands.length;
+    if (count === 0) return false;
+    const env = this.getActiveVocalEnvelope(mascotOrSeatId);
+    if (env <= 0.005) {
+      outBands.fill(0);
+      return false;
+    }
+
+    let hasFreqData = false;
+    if (
+      this.animalVoiceAnalyser &&
+      typeof this.animalVoiceAnalyser.getByteFrequencyData === 'function'
+    ) {
+      this.animalVoiceAnalyser.getByteFrequencyData(this.vocalFreqScratch);
+      // Focus on speech/character vocal band bins (bins 2..46 out of 128 ~ 340 Hz - 7.8 kHz)
+      const startBin = 2;
+      const usableBins = Math.min(44, this.vocalFreqScratch.length - startBin);
+      if (usableBins > 0) {
+        let maxVal = 0;
+        for (let i = 0; i < count; i += 1) {
+          const b0 = startBin + Math.floor((i * usableBins) / count);
+          const b1 = Math.max(b0 + 1, startBin + Math.floor(((i + 1) * usableBins) / count));
+          let sum = 0;
+          for (let b = b0; b < b1 && b < this.vocalFreqScratch.length; b += 1) {
+            sum += this.vocalFreqScratch[b];
+          }
+          const avg = sum / Math.max(1, b1 - b0) / 255;
+          outBands[i] = clamp01(avg * 1.45);
+          if (outBands[i] > maxVal) maxVal = outBands[i];
+        }
+        hasFreqData = maxVal > 0.02;
+      }
+    }
+
+    if (!hasFreqData) {
+      const phase = (this.ctx?.currentTime ?? 0) * 18.0;
+      const mid = (count - 1) * 0.5;
+      for (let i = 0; i < count; i += 1) {
+        const dist = count > 1 ? Math.abs(i - mid) / Math.max(1, mid) : 0;
+        const arch = 1.0 - 0.52 * dist * dist;
+        const ripple = 0.75 + 0.25 * Math.sin(phase + i * 1.35);
+        outBands[i] = clamp01(env * arch * ripple);
+      }
+    }
+    return true;
+  }
+
+  public getActiveSpeakingMascot(): MascotId | null {
+    if (this.activeAnimalVoices.size === 0 && (this.ctx?.currentTime ?? 0) > this.activeVocalEndCtxTime + 0.08) {
+      this.activeSpeakingMascot = null;
+    }
+    return this.activeSpeakingMascot;
   }
 
   /**
@@ -2257,29 +2487,263 @@ export class AudioEngine {
   }
 
   /**
-   * Smoothly ducks chamber music (-6 to -8 dB) with a warm lowpass filter and subtly
-   * brings up close-mic room ambience focus on high broadcast tension (>= 0.60),
-   * returning cleanly to neutral. Strictly zero-leak when `ownMusicMode` is enabled.
+   * Smoothly ducks chamber music (-6 to -8 dB) with a warm lowpass filter, brings up
+   * close-mic room ambience focus on high broadcast tension (>= 0.60), and optionally syncs
+   * discrete acoustic heartbeat scheduling to Gameplay's live `heartRateBpm` (54-162 BPM).
+   * Strictly zero-leak when `ownMusicMode` is enabled.
    */
-  public setBroadcastTensionMix(tension01: number, durationMs = 450): void {
+  public setBroadcastTensionMix(tension01: number, durationMs = 450, heartRateBpm?: number): void {
     if (this.disposed) return;
     this.tensionLevel01 = clamp01(tension01);
     const rampSec = clampRange(durationMs, 40, 4000) / 1000;
     if (this.settings.ownMusicMode) {
       this.stopTensionPulseImmediate();
+      this.stopTensionHeartbeatBpmImmediate();
       return;
     }
     this.ensureContext();
     this.applyBroadcastMixTargets(rampSec);
+    if (typeof heartRateBpm === 'number' && Number.isFinite(heartRateBpm) && heartRateBpm > 0 && this.tensionLevel01 >= 0.45) {
+      this.setTensionHeartbeatBpm(heartRateBpm);
+    } else if (this.tensionLevel01 < 0.15) {
+      this.stopTensionHeartbeatBpmImmediate();
+    }
     this.syncTensionPulseLayer(rampSec);
   }
 
   /**
-   * Crisp 250-350ms television pre-reveal vacuum silence drop: ducks chamber music
-   * and room ambience near-silent immediately before a climax card flip, rebounding
-   * smoothly on reveal. Strictly zero-leak in `ownMusicMode`.
+   * Drives a discrete acoustic heartbeat pulse scheduler locked cleanly to Gameplay's live
+   * `heartRateBpm` (`54..162 BPM`, zero chipmunk pitch-warping!). Pass `null` or `<= 0` to stop.
+   * Strictly zero-leak in `ownMusicMode`, `masterMuted`, and `silenceDropActive`.
    */
-  public triggerPreRevealSilenceDrop(silenceMs = 300): void {
+  public setTensionHeartbeatBpm(bpm: number | null, mode: BroadcastTensionMode = 'neutral'): void {
+    if (this.disposed) return;
+    if (bpm === null || !Number.isFinite(bpm) || bpm <= 0 || this.settings.ownMusicMode) {
+      this.stopTensionHeartbeatBpmImmediate();
+      return;
+    }
+    const clampedBpm = clampRange(Math.round(bpm), 54, 162);
+    const wasActive = this.tensionHeartbeatBpm !== null && this.tensionHeartbeatTimer !== null;
+    this.tensionHeartbeatBpm = clampedBpm;
+    this.tensionHeartbeatMode = mode;
+    if (!wasActive) {
+      this.fireDiscreteTensionHeartbeatTick();
+    }
+  }
+
+  private stopTensionHeartbeatBpmImmediate(): void {
+    this.tensionHeartbeatBpm = null;
+    this.tensionHeartbeatMode = 'neutral';
+    if (this.tensionHeartbeatTimer !== null) {
+      clearTimeout(this.tensionHeartbeatTimer);
+      this.cleanupTimers.delete(this.tensionHeartbeatTimer);
+      this.tensionHeartbeatTimer = null;
+    }
+  }
+
+  private fireDiscreteTensionHeartbeatTick(): void {
+    if (
+      this.disposed ||
+      this.tensionHeartbeatBpm === null ||
+      this.settings.ownMusicMode ||
+      this.musicPaused ||
+      this.masterMuted ||
+      this.isBackgroundSuspended
+    ) {
+      this.tensionHeartbeatTimer = null;
+      return;
+    }
+    const bpm = this.tensionHeartbeatBpm;
+    const intervalMs = Math.round(clampRange(60000 / bpm, 360, 1150));
+
+    if (!this.silenceDropActive && !this.stareDownActive && this.unlocked && this.settings.sfxVolume > 0.001) {
+      void this.playSingleAcousticHeartbeatPulse(bpm, this.tensionHeartbeatMode);
+    }
+
+    const timer = setTimeout(() => {
+      this.cleanupTimers.delete(timer);
+      if (this.tensionHeartbeatTimer === timer) {
+        this.tensionHeartbeatTimer = null;
+      }
+      this.fireDiscreteTensionHeartbeatTick();
+    }, intervalMs);
+    this.tensionHeartbeatTimer = timer;
+    this.cleanupTimers.add(timer);
+  }
+
+  private async playSingleAcousticHeartbeatPulse(bpm: number, mode: BroadcastTensionMode): Promise<void> {
+    if (this.disposed || this.settings.ownMusicMode || this.silenceDropActive || this.masterMuted) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed || this.silenceDropActive) return;
+    const buf =
+      (await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat)) ??
+      (await this.loadBuffer(DYNAMIC_AMBIENCE_URLS.tension_pulse));
+    if (!buf || this.disposed || !this.sfxGain || this.silenceDropActive) return;
+    const intensity01 = clamp01((bpm - 68) / 80);
+    const modeBoost = mode === 'poker_allin' || mode === 'old_maid_final' ? 1.1 : 1.0;
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: clampRange((0.36 + 0.28 * intensity01) * modeBoost, 0.28, 0.72),
+      playbackRate: 0.98 + 0.04 * intensity01,
+      maxDurationSec: Math.min(0.46, Math.max(0.24, 34 / Math.max(54, bpm))),
+    });
+  }
+
+  /**
+   * Toggle restrained studio audience murmurs/gasps/applause (`09` televised main-event energy).
+   * Always honors `masterMuted`, `sfxVolume`, `partnerChimes`, and `ownMusicMode` zero-leak.
+   */
+  public setStudioCrowdEnabled(enabled: boolean): void {
+    this.studioCrowdEnabled = Boolean(enabled);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('the_classics_studio_crowd_v1', this.studioCrowdEnabled ? '1' : '0');
+      }
+    } catch {
+      // Ignore storage errors in sandboxed contexts
+    }
+  }
+
+  public isStudioCrowdEnabled(): boolean {
+    return this.studioCrowdEnabled && this.arePartnerChimesEnabled();
+  }
+
+  /**
+   * Deadpan ESPN / WSOP sports-network broadcast punctuation stingers for Split-Screen Showdowns
+   * (`05` Poker All-In, `06` Old Maid Final-2, War Tie Clash), tight camera cuts (`07`),
+   * and Go Fish ask banners. Strictly `0.0000` leak in `ownMusicMode`.
+   */
+  public async playBroadcastSplitScreenStinger(kind: BroadcastSplitScreenKind): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastSplitScreenStingerAtMs < 180) return;
+    this.lastSplitScreenStingerAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const primaryUrlByKind: Record<BroadcastSplitScreenKind, string> = {
+      poker_allin: NORTH_STAR_BROADCAST_SFX_URLS.splitScreenSlam,
+      old_maid_final: NORTH_STAR_BROADCAST_SFX_URLS.matchPointCrest,
+      war_clash: WAR_ESCALATION_URLS.flip,
+      gofish_ask: NORTH_STAR_BROADCAST_SFX_URLS.askSting,
+      camera_cut: BROADCAST_MICRO_FOLEY_URLS.table_cam_whoosh,
+      match_point: NORTH_STAR_BROADCAST_SFX_URLS.matchPointCrest,
+    };
+    const fallbackUrlByKind: Record<BroadcastSplitScreenKind, string> = {
+      poker_allin: SHOWDOWN_SFX_URLS.war_tie,
+      old_maid_final: MICRO_WIN_SFX_URLS.hearts_broken,
+      war_clash: WAR_ESCALATION_URLS.flip,
+      gofish_ask: BROADCAST_MICRO_FOLEY_URLS.xray_sting,
+      camera_cut: BROADCAST_MICRO_FOLEY_URLS.table_cam_whoosh,
+      match_point: SHOWDOWN_SFX_URLS.war_tie,
+    };
+
+    const buf =
+      (await this.loadBuffer(primaryUrlByKind[kind])) ??
+      (await this.loadBuffer(fallbackUrlByKind[kind]));
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    const isMajor = kind === 'poker_allin' || kind === 'old_maid_final' || kind === 'match_point' || kind === 'war_clash';
+    if (isMajor) {
+      this.duckMixPocket(0.32, 0.56, -4.5, clampRange((buf.duration || 1.1) * 0.9, 0.75, 1.65), 0.36);
+    } else {
+      this.duckMixPocket(0.62, 0.78, -2.5, clampRange((buf.duration || 0.55) * 0.85, 0.35, 0.85), 0.26);
+    }
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: isMajor ? 0.88 : 0.76,
+      playbackRate: 1.0,
+    });
+  }
+
+  /**
+   * Restrained Wimbledon / WSOP studio crowd murmur, gasp, or brief polite applause (`09`).
+   * Strictly honors `studioCrowdEnabled`, `partnerChimes`, `masterMuted`, and `ownMusicMode` zero-leak.
+   */
+  public async playBroadcastCrowdReaction(
+    kind: BroadcastCrowdReactionKind,
+    intensity01 = 0.8,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001 || this.masterMuted) return;
+    if (!this.isStudioCrowdEnabled()) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastCrowdReactionAtMs < 240) return;
+    this.lastCrowdReactionAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const urlMap: Record<BroadcastCrowdReactionKind, string> = {
+      murmur: NORTH_STAR_BROADCAST_SFX_URLS.crowdMurmur,
+      gasp: NORTH_STAR_BROADCAST_SFX_URLS.crowdGasp,
+      applause: NORTH_STAR_BROADCAST_SFX_URLS.crowdApplause,
+    };
+    const buf = await this.loadBuffer(urlMap[kind]);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    const baseGain = kind === 'murmur' ? 0.44 : kind === 'gasp' ? 0.62 : 0.66;
+    const gain = clampRange(baseGain * clampRange(intensity01, 0.35, 1.15), 0.20, 0.78);
+    if (kind !== 'murmur') {
+      this.duckMixPocket(0.64, 0.78, -2.2, clampRange((buf.duration || 1.1) * 0.8, 0.55, 1.45), 0.32);
+    }
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain,
+      playbackRate: this.nextAntiRepeatPitchRate(`crowd:${kind}`, 0.28),
+    });
+  }
+
+  /**
+   * Universal Unmistakable Win / Loss / Push / Bust Ceremony Sting across ALL 8 games.
+   * Directly accepts Gameplay's `handOutcome.audioCue` (`win_hand`, `loss_hand`, `push_hand`,
+   * `win_match`, `loss_match`) and short aliases (`win`, `loss`, `push`, `bust`, `match_win`, `match_loss`).
+   */
+  public async playHandOutcomeSting(
+    outcome: HandOutcomeAudioKind,
+    opts?: HandOutcomeStingOptions,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastHandOutcomeAtMs < 180) return;
+    this.lastHandOutcomeAtMs = nowMs;
+
+    if (opts?.isNatural21) {
+      await this.play('blackjack_natural_21');
+      if (this.isStudioCrowdEnabled()) {
+        void this.playBroadcastCrowdReaction('applause', 0.92);
+      }
+      return;
+    }
+
+    const isMatchWin = outcome === 'win_match' || outcome === 'match_win' || Boolean(opts?.isMatchWin);
+    const isWin = outcome === 'win_hand' || outcome === 'win' || isMatchWin;
+    const isPush = outcome === 'push_hand' || outcome === 'push';
+    const isMatchLoss = outcome === 'loss_match' || outcome === 'match_loss';
+
+    if (isWin) {
+      await this.playShowdownStinger(isMatchWin ? 'match_win' : 'hand_win');
+      return;
+    }
+
+    if (isPush) {
+      await this.playShowdownStinger('hand_push');
+      return;
+    }
+
+    // Loss / Bust / Match Loss — unmistakable dignified minor-cadence resolution!
+    await this.playShowdownStinger(isMatchLoss ? 'match_loss' : 'hand_loss');
+    if (this.isStudioCrowdEnabled() && !isMatchLoss && outcome === 'bust') {
+      void this.playBroadcastCrowdReaction('gasp', 0.72);
+    }
+  }
+
+  /**
+   * Crisp 200ms television pre-reveal vacuum silence drop: ducks chamber music,
+   * room ambience, and active BPM heartbeat near-silent immediately before a climax card flip,
+   * rebounding smoothly on reveal. Strictly zero-leak in `ownMusicMode`.
+   */
+  public triggerPreRevealSilenceDrop(silenceMs = 200): void {
     if (this.disposed) return;
     if (this.silenceDropTimer !== null) {
       clearTimeout(this.silenceDropTimer);
@@ -2291,10 +2755,10 @@ export class AudioEngine {
       return;
     }
 
-    const safeSilenceMs = Math.round(clampRange(silenceMs, 180, 500));
+    const safeSilenceMs = Math.round(clampRange(silenceMs, 140, 500));
     this.silenceDropActive = true;
     this.ensureContext();
-    this.applyBroadcastMixTargets(0.028);
+    this.applyBroadcastMixTargets(0.024);
 
     const timer = setTimeout(() => {
       this.cleanupTimers.delete(timer);
@@ -2656,7 +3120,7 @@ export class AudioEngine {
       pan: getSeatCompassPan(seatCompass),
       alwaysCreatePanner: true,
       highpassHz: 900,
-      lowpassHz: 4600,
+      lowpassHz: 14500,
       sendToRoomTail: true,
     });
   }
@@ -2747,7 +3211,7 @@ export class AudioEngine {
         buffer,
         gain: kind === 'chip_splash' ? 0.68 : 0.46,
         playbackRate: 1.0 + (Math.random() * 2 - 1) * 0.02,
-        lowpassHz: 4800,
+        lowpassHz: 14500,
       });
     };
 
@@ -2824,7 +3288,7 @@ export class AudioEngine {
         playbackRate: 0.96 + 0.12 * frac + (Math.random() * 2 - 1) * 0.02,
         pan: seatPan * (0.4 + 0.6 * frac),
         alwaysCreatePanner: true,
-        lowpassHz: 6800,
+        lowpassHz: 15000,
       });
     }
 
@@ -2836,7 +3300,7 @@ export class AudioEngine {
         playbackRate: safeCount >= 6 ? 0.96 : 0.92,
         pan: seatPan,
         alwaysCreatePanner: true,
-        lowpassHz: 4200,
+        lowpassHz: 14000,
       });
     }
   }
@@ -2889,7 +3353,7 @@ export class AudioEngine {
         playbackRate: 0.95,
         pan,
         alwaysCreatePanner: true,
-        lowpassHz: 3800,
+        lowpassHz: 14000,
       });
     }
   }
@@ -2933,7 +3397,7 @@ export class AudioEngine {
         delaySec: 0.020,
         gain: isBrass ? 0.24 : 0.42,
         playbackRate: tone === 'tease' ? 1.08 : tone === 'bold' ? 0.98 : 1.04,
-        lowpassHz: isBrass ? 5600 : 7200,
+        lowpassHz: isBrass ? 14000 : 15000,
         maxDurationSec: isBrass ? 0.14 : 0.12,
       });
     }
@@ -3096,7 +3560,7 @@ export class AudioEngine {
       buffer: buf,
       gain: mode === 'blackjack_dealer_peek_suspense' ? 0.92 : 0.88,
       playbackRate: 1.0,
-      lowpassHz: 3400,
+      lowpassHz: 14000,
       sendToRoomTail: true,
     });
   }
@@ -3147,7 +3611,7 @@ export class AudioEngine {
         playbackRate: 0.94,
         pan: -0.28,
         alwaysCreatePanner: true,
-        lowpassHz: 3200,
+        lowpassHz: 14000,
         maxDurationSec: 0.115,
         sendToRoomTail: true,
       });
@@ -3185,7 +3649,7 @@ export class AudioEngine {
           playbackRate: rate,
           pan,
           alwaysCreatePanner: true,
-          lowpassHz: 4800,
+          lowpassHz: 15000,
           sendToRoomTail: true,
         });
       }
@@ -3256,7 +3720,7 @@ export class AudioEngine {
         playbackRate: street === 'river' ? 1.04 : 1.02,
         pan,
         alwaysCreatePanner: true,
-        lowpassHz: 4800,
+        lowpassHz: 15000,
         sendToRoomTail: true,
       });
     }
@@ -3388,7 +3852,7 @@ export class AudioEngine {
         delaySec: 0.32,
         gain: 0.90,
         playbackRate: 1.0,
-        lowpassHz: 3400,
+        lowpassHz: 14000,
         sendToRoomTail: true,
       });
     }
@@ -3488,7 +3952,7 @@ export class AudioEngine {
     if (!ctx || !this.sfxGain || this.disposed || !this.stareDownActive) return;
 
     let url: string;
-    let lpHz = 3200;
+    let lpHz = 14000;
     if (tellKind === 'calm_monster') {
       if (mascotId === 'clover') {
         // Sunny (Golden Retriever) flops a monster -> authentic muffled under-chair happy tail thump!
@@ -3497,7 +3961,7 @@ export class AudioEngine {
       } else if (mascotId === 'mochi') {
         // Hank (Missouri Mule) -> stubborn grounded hoof tap
         url = BROADCAST_MICRO_FOLEY_URLS.hoof_tap;
-        lpHz = 1750;
+        lpHz = 3600;
       } else if (mascotId === 'vesper') {
         // Cleo (Alley Cat) -> alternates across both calm relaxed purr-breath takes
         const calmBreaths = [
@@ -3506,7 +3970,7 @@ export class AudioEngine {
         ];
         url = calmBreaths[this.stareDownTellCounter % calmBreaths.length];
         this.stareDownTellCounter += 1;
-        lpHz = 2400;
+        lpHz = 11500;
       } else {
         const list = GRAND_SLAM_CASINO_SFX_URLS.monsterTells;
         url = list[this.stareDownTellCounter % list.length];
@@ -3627,7 +4091,7 @@ export class AudioEngine {
         buffer: snapBuf,
         gain: kind === 'poker_river' ? 0.68 : 0.56,
         playbackRate: kind === 'blackjack_double' ? 1.08 : 1.04,
-        lowpassHz: 4400,
+        lowpassHz: 15000,
         sendToRoomTail: true,
       });
       return;
@@ -3651,7 +4115,7 @@ export class AudioEngine {
       pan: (p - 0.5) * 0.16,
       alwaysCreatePanner: true,
       highpassHz: 420,
-      lowpassHz: 3400 + 900 * p,
+      lowpassHz: 11500 + 3500 * p,
       sendToRoomTail: true,
     });
   }
@@ -3747,7 +4211,7 @@ export class AudioEngine {
         playbackRate: 0.78,
         pan: getSeatCompassPan(seatCompass) || (f - 0.5) * 0.14,
         alwaysCreatePanner: true,
-        lowpassHz: 2900,
+        lowpassHz: 12000,
         maxDurationSec: 0.075,
         sendToRoomTail: true,
       });
@@ -3808,7 +4272,7 @@ export class AudioEngine {
         playbackRate: clampRange(0.96 + 0.18 * f, 0.94, 1.18),
         pan,
         alwaysCreatePanner: true,
-        lowpassHz: 4200,
+        lowpassHz: 14500,
         maxDurationSec: 0.055,
       });
     }
@@ -3916,6 +4380,9 @@ export class AudioEngine {
         pan: favoredHuman ? 0.08 : -0.08,
         alwaysCreatePanner: true,
       });
+    }
+    if (!favoredHuman && this.isStudioCrowdEnabled()) {
+      void this.playBroadcastCrowdReaction('gasp', 0.65);
     }
   }
 
@@ -4093,7 +4560,7 @@ export class AudioEngine {
       buffer: buf,
       gain: tier >= 3 ? 0.54 : tier === 2 ? 0.44 : 0.36,
       playbackRate: tier >= 3 ? 1.04 : tier === 2 ? 1.02 : 1.12,
-      lowpassHz: 4000,
+      lowpassHz: 15000,
       sendToRoomTail: true,
     });
   }
@@ -4204,7 +4671,11 @@ export class AudioEngine {
     this.stopMusicImmediate();
     this.stopAmbienceImmediate();
     this.stopTensionPulseImmediate();
+    this.stopTensionHeartbeatBpmImmediate();
     this.stopStareDownHeartbeatImmediate();
+    this.activeSpeakingMascot = null;
+    this.activeSpeakingSeat = null;
+    this.smoothedVocalEnv = 0;
     this.clearAllInDropTimers();
     if (this.squeezeSettleTimer !== null) {
       clearTimeout(this.squeezeSettleTimer);
@@ -4368,9 +4839,9 @@ export class AudioEngine {
       if (musicMobileHpf) {
         musicMobileHpf.type = 'highpass';
         musicMobileHpf.Q.value = 0.707;
-        musicMobileHpf.frequency.value = 135;
+        musicMobileHpf.frequency.value = 48;
         if (typeof musicMobileHpf.frequency.setValueAtTime === 'function') {
-          musicMobileHpf.frequency.setValueAtTime(135, now);
+          musicMobileHpf.frequency.setValueAtTime(48, now);
         }
       }
       if (musicVocalPocketEq) {
@@ -4390,23 +4861,24 @@ export class AudioEngine {
       if (ambienceMobileHpf) {
         ambienceMobileHpf.type = 'highpass';
         ambienceMobileHpf.Q.value = 0.707;
-        ambienceMobileHpf.frequency.value = 120;
+        ambienceMobileHpf.frequency.value = 48;
         if (typeof ambienceMobileHpf.frequency.setValueAtTime === 'function') {
-          ambienceMobileHpf.frequency.setValueAtTime(120, now);
+          ambienceMobileHpf.frequency.setValueAtTime(48, now);
         }
       }
       if (sfxWarmthFilter) {
-        // Gentle phone-speaker high-shelf warmth (-4.2 dB above 3.8 kHz) kills brittle click harshness
+        // Gentle transparent top-air shelf (-1.2 dB above 9.5 kHz) — preserves full ceramic clay,
+        // linen cardstock & brass presence while keeping extreme >10 kHz sibilance silky!
         sfxWarmthFilter.type = 'highshelf';
         sfxWarmthFilter.Q.value = 0.707;
-        sfxWarmthFilter.frequency.value = 3800;
+        sfxWarmthFilter.frequency.value = 9500;
         if (typeof sfxWarmthFilter.frequency.setValueAtTime === 'function') {
-          sfxWarmthFilter.frequency.setValueAtTime(3800, now);
+          sfxWarmthFilter.frequency.setValueAtTime(9500, now);
         }
         if (sfxWarmthFilter.gain) {
-          sfxWarmthFilter.gain.value = -4.2;
+          sfxWarmthFilter.gain.value = -1.2;
           if (typeof sfxWarmthFilter.gain.setValueAtTime === 'function') {
-            sfxWarmthFilter.gain.setValueAtTime(-4.2, now);
+            sfxWarmthFilter.gain.setValueAtTime(-1.2, now);
           }
         }
       }
@@ -4523,6 +4995,24 @@ export class AudioEngine {
         }
       }
 
+      // Dedicated zero-GC Vocal Lip-Sync & Waveform Analysis Bus (wired strictly AFTER gains[0..10])
+      let animalVoiceBus: GainNode | null = null;
+      let animalVoiceAnalyser: AnalyserNode | null = null;
+      if (typeof ctx.createAnalyser === 'function') {
+        try {
+          animalVoiceBus = ctx.createGain();
+          animalVoiceBus.gain.value = 1.0;
+          animalVoiceAnalyser = ctx.createAnalyser();
+          animalVoiceAnalyser.fftSize = 256;
+          animalVoiceAnalyser.smoothingTimeConstant = 0.65;
+          animalVoiceBus.connect(animalVoiceAnalyser);
+          animalVoiceAnalyser.connect(sfx);
+        } catch {
+          animalVoiceBus = null;
+          animalVoiceAnalyser = null;
+        }
+      }
+
       this.ctx = ctx;
       this.musicGain = music;
       this.musicDuckGain = musicDuck;
@@ -4531,6 +5021,8 @@ export class AudioEngine {
       this.tensionBusGain = tensionBus;
       this.sfxGain = sfx;
       this.foleyRoomSendBus = foleyRoomSendBus;
+      this.animalVoiceBus = animalVoiceBus;
+      this.animalVoiceAnalyser = animalVoiceAnalyser;
       this.musicBroadcastFilter = musicBroadcastFilter;
       this.musicBroadcastGain = musicBroadcastGain;
       this.musicMobileHpf = musicMobileHpf;
@@ -4824,7 +5316,11 @@ export class AudioEngine {
     }
 
     tail.connect(voiceGain);
-    voiceGain.connect(this.sfxGain);
+    if ((spec.trackAnimalSeatKey || spec.trackMascotChime) && this.animalVoiceBus) {
+      voiceGain.connect(this.animalVoiceBus);
+    } else {
+      voiceGain.connect(this.sfxGain);
+    }
     if (spec.sendToRoomTail && this.foleyRoomSendBus) {
       voiceGain.connect(this.foleyRoomSendBus);
     }
@@ -4983,7 +5479,7 @@ export class AudioEngine {
       buffer: buf,
       gain: engaging ? 0.46 : 0.30,
       playbackRate: engaging ? 1.02 : 0.90,
-      lowpassHz: engaging ? 9200 : 6200,
+      lowpassHz: engaging ? 14500 : 11500,
     });
   }
 
@@ -5639,6 +6135,9 @@ export class AudioEngine {
   }
 
   private stopActiveAnimalVoices(): void {
+    this.activeSpeakingMascot = null;
+    this.activeSpeakingSeat = null;
+    this.smoothedVocalEnv = 0;
     if (this.activeAnimalVoices.size === 0) return;
     const entries = Array.from(this.activeAnimalVoices.values());
     this.activeAnimalVoices.clear();

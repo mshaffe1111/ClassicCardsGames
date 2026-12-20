@@ -1,4 +1,4 @@
-import { getRankShortLabel } from '../../core/catalog';
+import { getRankPluralLabel, getRankShortLabel } from '../../core/catalog';
 import { mulberry32, type SeededRng } from '../../core/rng';
 import type { MascotId, Rank } from '../../core/types';
 import type {
@@ -72,14 +72,14 @@ const BLACKJACK_TABLEMATE_QUIPS: Readonly<
     split: ['Splitting ’em! Twice the thrills!', 'Two hands, double the jackpot!'],
     surrender: ['Oof—saving half for the next rush!', 'Bailing out—don’t judge me!'],
     bold_hit: ['Hitting on pure gut! Send a five!', 'Scared money never wins—hit me!'],
-    cautious_stand: ['Staying put—hope the dealer cooks!', 'Holding tight—fingers crossed!'],
+    cautious_stand: ['Staying put—hope the dealer cooks!', 'Holding tight—hoping for a house bust!'],
     strong_stand: ['Oh yeah! Standing proud right here!', 'Not touching a hair on this hand!'],
     routine_hit: ['Hit me! Feeling lucky off this shoe!', 'One more card—let’s climb!'],
   },
   vesper: {
     double: ['Doubling right into the dealer’s flaw.', 'Twice the wager—surgical timing.'],
     split: ['Splitting neatly into two clean traps.', 'Divide and conquer the shoe.'],
-    surrender: ['Salvaging half. Far more dignified.', 'Folding early—I prefer better odds.'],
+    surrender: ['Salvaging half. Far more dignified.', 'Surrendering half—I prefer better odds.'],
     bold_hit: ['Aggressive draw—worth the edge.', 'One crisp card, please.'],
     cautious_stand: ['Standing quietly. Let the house stumble.', 'Patience beats busting every time.'],
     strong_stand: ['Elegant total. Try matching it.', 'Standing pat—barely broke a sweat.'],
@@ -117,17 +117,17 @@ const BLACKJACK_TABLEMATE_QUIPS: Readonly<
     split: ['Split ’em! Twice the hands, twice the noise!', 'Two stacks firing at once—go!'],
     surrender: ['Tactical retreat—saving ammo for next!', 'Keeping half to cause trouble later!'],
     bold_hit: ['Bold draw—send a tiny card, dealer!', 'Zero brakes—slide a small one!'],
-    cautious_stand: ['Whoa, look at me standing responsible!', 'Letting the dealer blow up instead!'],
+    cautious_stand: ['Look at me standing responsible for once!', 'Letting the dealer blow up instead!'],
     strong_stand: ['Boom! Standing pat—try beating THAT!', 'Locked and loaded—staying right here!'],
     routine_hit: ['Hit me quick! Keep it rolling!', 'Deal another—let’s crank it up!'],
   },
   clover: {
-    double: ['Doubling down! Come on, face card!', 'Brave double—fingers crossed!'],
+    double: ['Doubling down! Come on, face card!', 'Brave double—come on, lucky paint!'],
     split: ['Splitting ’em! Double the fun!', 'Two hands at once—wish me luck!'],
     surrender: ['Aw, taking half back—play it safe!', 'Saving half my stack for next hand!'],
     bold_hit: ['Deep breath—going for the hit!', 'Hope a tiny card’s sitting on top!'],
     cautious_stand: ['Staying right here—good luck, table!', 'Standing pat—rooting for a bust!'],
-    strong_stand: ['Ooh, love this hand! Standing!', 'Oh boy, love this total—staying put!'],
+    strong_stand: ['Love this total! Standing right here!', 'Oh boy, love this total—staying put!'],
     routine_hit: ['Hit me please! Let’s see what’s next!', 'One more card—this is fun!'],
   },
   peacock: {
@@ -463,8 +463,17 @@ function formatDecisionLabel(
       return `Stand ${hand.total}`;
     case 'DOUBLE':
       return 'Double Down';
-    case 'SPLIT':
-      return `Split ${getRankShortLabel(hand.cards[0].rank)}s`;
+    case 'SPLIT': {
+      const c0 = hand.cards[0];
+      const c1 = hand.cards[1];
+      const pairLabel =
+        c0 && c1 && c0.rank !== c1.rank
+          ? `${getRankShortLabel(c0.rank)} & ${getRankShortLabel(c1.rank)}`
+          : c0
+            ? getRankPluralLabel(c0.rank)
+            : 'Pair';
+      return `Split ${pairLabel}`;
+    }
     case 'SURRENDER':
       return 'Surrender';
   }

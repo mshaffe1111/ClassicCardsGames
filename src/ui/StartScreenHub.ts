@@ -34,10 +34,16 @@ let deckThumbWarmScheduled = false;
 
 export function warmDeckThumbsInBackground(immediate = false): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
-  const warmOneDeck = (d: (typeof DECKS_CATALOG)[number], idx: number) => {
+  const warmOneDeck = (d: (typeof DECKS_CATALOG)[number], idx: number, includeHdAtlas: boolean) => {
     if (d.isCustomPhoto) return;
     const urls = [
-      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp'),
+      ...(includeHdAtlas
+        ? [
+            resolvePublicAssetUrl(
+              d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp',
+            ),
+          ]
+        : []),
       resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
       resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
     ];
@@ -45,7 +51,7 @@ export function warmDeckThumbsInBackground(immediate = false): void {
       if (retainedDeckThumbCache.has(u)) continue;
       try {
         const im = new Image();
-        if (idx < 4 && 'fetchPriority' in im) {
+        if (includeHdAtlas && idx < 4 && 'fetchPriority' in im) {
           (im as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
         }
         im.decoding = 'async';
@@ -59,16 +65,33 @@ export function warmDeckThumbsInBackground(immediate = false): void {
   };
   if (immediate) {
     deckThumbWarmScheduled = true;
-    DECKS_CATALOG.forEach((d, idx) => warmOneDeck(d, idx));
+    DECKS_CATALOG.forEach((d, idx) => warmOneDeck(d, idx, true));
     return;
   }
   if (deckThumbWarmScheduled) return;
   deckThumbWarmScheduled = true;
-  // Staggered post-boot warm (zero boot-bandwidth contention; Decks #1..#4 ready within ~1.6s!)
+  // Lightweight deferred warm (never pulls multi-MB atlas_52_hd.webp unless Decks folio explicitly requests immediate=true!)
   DECKS_CATALOG.forEach((d, idx) => {
     if (d.isCustomPhoto) return;
-    window.setTimeout(() => warmOneDeck(d, idx), 900 + idx * 140);
+    window.setTimeout(() => warmOneDeck(d, idx, false), 900 + idx * 140);
   });
+}
+
+export function warmVenueThumbsInBackground(): void {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return;
+  for (const world of WORLDS_CATALOG) {
+    try {
+      const url = resolvePublicAssetUrl(world.backdropPath);
+      if (retainedVenueThumbCache.has(url)) continue;
+      const thumb = new Image();
+      thumb.decoding = 'async';
+      thumb.src = url;
+      retainedVenueThumbCache.set(url, thumb);
+      void thumb.decode?.().catch(() => undefined);
+    } catch {
+      // Non-fatal in jsdom
+    }
+  }
 }
 
 export function getWarmDeckThumbCacheSize(): number {
@@ -284,19 +307,8 @@ function ensureGameCoversPreloaded(): void {
         // Non-fatal in jsdom
       }
     }
-    for (const world of WORLDS_CATALOG) {
-      try {
-        const url = resolvePublicAssetUrl(world.backdropPath);
-        if (retainedVenueThumbCache.has(url)) continue;
-        const thumb = new Image();
-        thumb.decoding = 'async';
-        thumb.src = url;
-        retainedVenueThumbCache.set(url, thumb);
-        void thumb.decode?.().catch(() => undefined);
-      } catch {
-        // Non-fatal in jsdom
-      }
-    }
+    // [BUG-VS1-09] NEVER eagerly preload all 6 WORLDS_CATALOG full-res backdrops on cold Start Screen boot!
+    // Venue thumbs now warm strictly on-demand via `warmVenueThumbsInBackground()` when Venues folio opens.
   }
 }
 
@@ -1411,6 +1423,6 @@ export function renderStartScreenHub(
     fsBtn.addEventListener('blur', () => callbacks.onKeyboardFocus?.(null));
   }
 
-  // [BUG-051] Pre-warm all 10 collector deck tuck/back/atlas_52_hd.webp bitmaps in background right after Start Screen mounts
-  warmDeckThumbsInBackground(false);
+  // [BUG-VS1-09] Do NOT eagerly warm all 10 multi-MB `atlas_52_hd.webp` deck atlases on cold Start Screen boot!
+  // `ParlorFolios.ts` calls `warmDeckThumbsInBackground(true)` strictly on-demand when the user opens Decks.
 }

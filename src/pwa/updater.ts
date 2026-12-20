@@ -61,21 +61,45 @@ export async function purgeStaleAssetCaches(
 
 export function registerPwaServiceWorker(onUpdateReady?: () => void): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
-  try {
-    swUpdateFn = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        onUpdateReady?.();
-      },
-      onRegistered(reg) {
-        swRegistration = reg;
-      },
-      onRegisterError() {
-        // Ignore SW errors in dev or restricted contexts
-      },
-    });
-  } catch {
-    // Ignore when virtual:pwa-register is unavailable
+  // [BUG-VS1-09] Defer SW precache registration until first user interaction (or 18s post-load idle)
+  // so cold Start-Screen boot NEVER double-downloads hashed JS/CSS chunks during initial paint (< 8 MB boot!).
+  let started = false;
+  let idleTimer: number | null = null;
+  const startRegistration = () => {
+    if (started) return;
+    started = true;
+    if (idleTimer !== null) {
+      window.clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    window.removeEventListener('pointerdown', startRegistration);
+    window.removeEventListener('keydown', startRegistration);
+    try {
+      swUpdateFn = registerSW({
+        immediate: true,
+        onNeedRefresh() {
+          onUpdateReady?.();
+        },
+        onRegistered(reg) {
+          swRegistration = reg;
+        },
+        onRegisterError() {
+          // Ignore SW errors in dev or restricted contexts
+        },
+      });
+    } catch {
+      // Ignore when virtual:pwa-register is unavailable
+    }
+  };
+  const armDeferred = () => {
+    window.addEventListener('pointerdown', startRegistration, { once: true, passive: true });
+    window.addEventListener('keydown', startRegistration, { once: true, passive: true });
+    idleTimer = window.setTimeout(startRegistration, 18000);
+  };
+  if (document.readyState === 'complete') {
+    armDeferred();
+  } else {
+    window.addEventListener('load', armDeferred, { once: true });
   }
 }
 

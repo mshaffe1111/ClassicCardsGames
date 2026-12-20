@@ -9374,7 +9374,8 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(shortWar.handlePrimaryCoinClick()).not.toBeNull();
       const swAfterTie = (shortWar as unknown as { warState: WarState }).warState;
       assertWarCardConservation52(swAfterTie);
-      expect(swAfterTie.headline).toBe('WAR DECLARED ON 6S!');
+      expect(swAfterTie.headline).toBe('WAR DECLARED ON 6s!');
+      expect(swAfterTie.headline).not.toContain('6S');
       expect(swAfterTie.headline).not.toContain('SIXS');
       let vis = shortWar.getVisualState();
       expect(vis.diegeticPrompt).toContain('ALL-IN!');

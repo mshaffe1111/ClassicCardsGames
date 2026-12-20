@@ -488,6 +488,7 @@ export class SurfacePbrLibrary {
   private readonly dappleStrengthUniform = { value: 0 };
   // 0 = legacy, 1 = park_bench, 2 = kitchen_morning, 3 = aquarium_slate, 4 = conservatory_hearth, 5 = pullman_express, 6 = velvet_club
   private readonly playfieldWorldModeUniform = { value: 0 };
+  private readonly parkPokerBaizeUniform = { value: 0.0 };
   private readonly seatOccFlagsUniform = { value: new THREE.Vector4(0, 0, 0, 0) };
   private readonly hideParkCornerPropsUniform = { value: new THREE.Vector2(0, 0) };
   private readonly suppressTabletopPropAoUniform = { value: 0.0 };
@@ -532,6 +533,16 @@ export class SurfacePbrLibrary {
     if (typeof elapsedSec === 'number') {
       this.dappleTimeUniform.value = elapsedSec;
     }
+  }
+
+  /**
+   * North Star 04b Park 6-Max Tournament Table Upgrade:
+   * Enables recessed deep emerald-forest outdoor baize + crisp antique-gold Art-Deco filigree corner inlays
+   * framed inside a thick rounded oiled-walnut/cedar brass-studded rail during 6-Max Poker on Park Bench
+   * (while keeping 01b weathered 5-plank oiled cedar for Classic games!).
+   */
+  public setParkPokerBaizeMode(active: boolean): void {
+    this.parkPokerBaizeUniform.value = active ? 1.0 : 0.0;
   }
 
   public setLivingPlayfieldMode(worldId: CanonicalWorldId, elapsedSec?: number): void {
@@ -664,6 +675,7 @@ export class SurfacePbrLibrary {
       shader.uniforms.uDappleTime = this.dappleTimeUniform;
       shader.uniforms.uDappleStrength = this.dappleStrengthUniform;
       shader.uniforms.uPlayfieldWorldMode = this.playfieldWorldModeUniform;
+      shader.uniforms.uParkPokerBaize = this.parkPokerBaizeUniform;
       shader.uniforms.uSeatOccFlags = this.seatOccFlagsUniform;
       shader.uniforms.uHideParkCornerProps = this.hideParkCornerPropsUniform;
       shader.uniforms.uSuppressTabletopPropAo = this.suppressTabletopPropAoUniform;
@@ -678,12 +690,14 @@ export class SurfacePbrLibrary {
           '#include <common>',
           `#include <common>
            varying vec3 vPlayfieldDapplePos;
+           varying vec2 vPlayfieldLocalPos;
            varying vec3 vPlayfieldWorldNormal;`,
         )
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
            vPlayfieldDapplePos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+           vPlayfieldLocalPos = transformed.xz;
            vPlayfieldWorldNormal = normalize(mat3(modelMatrix) * objectNormal);`,
         );
       shader.fragmentShader = shader.fragmentShader
@@ -693,6 +707,7 @@ export class SurfacePbrLibrary {
            uniform float uDappleTime;
            uniform float uDappleStrength;
            uniform float uPlayfieldWorldMode;
+           uniform float uParkPokerBaize;
            uniform vec4 uSeatOccFlags;
            uniform vec2 uHideParkCornerProps;
            uniform float uSuppressTabletopPropAo;
@@ -703,10 +718,12 @@ export class SurfacePbrLibrary {
            uniform vec4 uFeltImpactState;
            uniform vec3 uFeltImpactColor;
            varying vec3 vPlayfieldDapplePos;
+           varying vec2 vPlayfieldLocalPos;
            varying vec3 vPlayfieldWorldNormal;
            float gCedarRawMapLuma = 0.20;
            float gCedarFiberRidge = 0.5;
            float gCedarShadFactor = 1.0;
+           float gInParkBaize = 0.0;
            vec3 gRawPlayfieldMapRgb = vec3(1.0);
 
            float pfHash21(vec2 p) {
@@ -812,28 +829,28 @@ export class SurfacePbrLibrary {
              float plankIdx = clamp(floor((p.y + 0.372) / 0.1488), 0.0, 4.0);
              float plankSeed = pfHash21(vec2(plankIdx, 9.13));
 
-             // 1. Hand-planed Western Red Cedar cathedral wood-grain & fine pore relief unique to each plank!
+             // 1. Hand-planed Western Red Cedar cathedral wood-grain & fine pore relief unique to each plank (North Star 01b/04b!)
              float grainWarp = pfNoise(vec2(p.x * 2.4 + plankSeed * 7.1, p.y * 12.0 + plankSeed * 3.7)) * 0.65;
              float ringPhase = (p.y * 54.0 + plankSeed * 19.0) + sin(p.x * 4.8 + plankSeed * 6.2) * 2.1 + grainWarp * 3.2;
              float cathedral = 0.5 + 0.5 * sin(ringPhase);
              float fineFibers = pfNoise(vec2(p.x * 16.0 + plankSeed * 13.0, p.y * 145.0));
-             gCedarFiberRidge = clamp(cathedral * 0.62 + fineFibers * 0.38, 0.0, 1.0);
-             // Rich oiled heartwood warm-amber vs deep redwood latewood grain modulation
-             vec3 grainMod = mix(vec3(0.84, 0.77, 0.72), vec3(1.14, 1.06, 0.96), gCedarFiberRidge);
-             diffuseColor.rgb *= mix(vec3(1.0), grainMod, upMask * 0.85);
+             gCedarFiberRidge = clamp(cathedral * 0.64 + fineFibers * 0.36, 0.0, 1.0);
+             // Rich weathered honey-cedar vs deep toasted-redwood latewood grain contrast (01b Hector!)
+             vec3 grainMod = mix(vec3(0.78, 0.69, 0.62), vec3(1.20, 1.10, 0.96), gCedarFiberRidge);
+             diffuseColor.rgb *= mix(vec3(1.0), grainMod, upMask * 0.90);
 
-             // 2. Sculpted 5-plank seam shadow grooves + sunward chamfer catchlights + recessed bronze-bolt countersink AO
+             // 2. Deep 3D beveled 5-plank shadow grooves + warm golden sunward chamfer catchlights + bolt countersink AO
              float dSeam = min(
                min(abs(p.y + 0.2232), abs(p.y + 0.0744)),
                min(abs(p.y - 0.0744), abs(p.y - 0.2232))
              );
-             float seamGroove = 1.0 - smoothstep(0.0014, 0.0076, dSeam);
+             float seamGroove = 1.0 - smoothstep(0.0018, 0.0092, dSeam);
              // Sun at +X, +Y, -Z illuminates the +Z-facing lip of each groove (just south of the seam!)
-             float lipA = exp(-pow((p.y + 0.2232 - 0.0058) / 0.0040, 2.0));
-             float lipB = exp(-pow((p.y + 0.0744 - 0.0058) / 0.0040, 2.0));
-             float lipC = exp(-pow((p.y - 0.0744 - 0.0058) / 0.0040, 2.0));
-             float lipD = exp(-pow((p.y - 0.2232 - 0.0058) / 0.0040, 2.0));
-             float seamCatch = (lipA + lipB + lipC + lipD) * upMask;
+             float lipA = exp(-pow((p.y + 0.2232 - 0.0062) / 0.0042, 2.0));
+             float lipB = exp(-pow((p.y + 0.0744 - 0.0062) / 0.0042, 2.0));
+             float lipC = exp(-pow((p.y - 0.0744 - 0.0062) / 0.0042, 2.0));
+             float lipD = exp(-pow((p.y - 0.2232 - 0.0062) / 0.0042, 2.0));
+             float seamCatch = (lipA + lipB + lipC + lipD) * upMask * 1.28;
 
              // Recessed dark-wood countersink contact collars around all 10 bronze carriage bolts (x = +-0.422, plank centers)
              float plankCenterZ = -0.2976 + plankIdx * 0.1488;
@@ -904,17 +921,55 @@ export class SurfacePbrLibrary {
                rivalShad *= (1.0 - wRimAo * 0.30);
              }
 
-             float combinedShad = propShad * rivalShad;
-             gCedarShadFactor = clamp(combinedShad * (1.0 - seamGroove * 0.75) * (0.45 + 0.55 * dapple), 0.10, 1.0);
+             // VS1-FINAL-05 + DEFECT-LIVE-1802-C1 + e04 FIX: Compute Park emerald baize mask across BOTH flat planks AND
+             // tilted 45-deg beveled cedar plank groove walls (baizeTopMask) so ZERO plank grooves ever bleed into 04b Park emerald baize!
+             float baizeTopMask = smoothstep(0.25, 0.55, vPlayfieldWorldNormal.y) * smoothstep(-0.025, -0.006, vPlayfieldDapplePos.y);
+             vec2 pLocalPre = vPlayfieldLocalPos;
+             vec2 qBaizePre = abs(pLocalPre) - vec2(0.352, 0.262);
+             float dBaizePre = length(max(qBaizePre, 0.0)) + min(max(qBaizePre.x, qBaizePre.y), 0.0) - 0.042;
+             float preInBaize = uParkPokerBaize > 0.5 ? (1.0 - smoothstep(-0.005, 0.005, dBaizePre)) * baizeTopMask : 0.0;
+             float effPropShad = mix(propShad, 1.0, preInBaize);
+             float combinedShad = effPropShad * rivalShad;
+             gCedarShadFactor = clamp(combinedShad * (1.0 - seamGroove * (1.0 - preInBaize) * 0.75) * (0.45 + 0.55 * dapple), 0.10, 1.0);
 
              // Subtle hand-worn center patina on oiled cedar tabletop (natural whether center cards are present or empty!)
              float centerWellAo = (1.0 - smoothstep(0.08, 0.28, length((p - vec2(0.0, 0.0)) * vec2(0.85, 1.25)))) * 0.07;
 
              diffuseColor.rgb *= canopyMod;
-             diffuseColor.rgb *= mix(1.0, 0.28, seamGroove * upMask);
-             diffuseColor.rgb *= (1.0 - boltRecess * 0.52) * (1.0 - boltCast * 0.28);
-             diffuseColor.rgb += vec3(0.056, 0.035, 0.014) * seamCatch * (0.45 + 0.55 * dapple);
-             diffuseColor.rgb += vec3(0.048, 0.030, 0.011) * rimEdge * sunwardBevel * 0.72;
+             if (uParkPokerBaize > 0.5 && baizeTopMask > 0.05) {
+               // North Star 04b Park 6-Max Outdoor Tournament Table:
+               // Recessed deep forest-emerald baize + antique-gold Art-Deco corner filigree scroll inlays & betting lines
+               // framed inside a rounded oiled-walnut/cedar rail with antique-brass corner brackets!
+               // BUG-PLAY-03B + e04 FIX: Use unscaled local XZ (pLocal) + baizeTopMask so BOTH flat planks AND beveled plank grooves
+               // flatten 100% seamlessly into taut matte emerald baize on steep Portrait & Landscape cameras!
+               vec2 pLocal = vPlayfieldLocalPos;
+               vec2 qBaize = abs(pLocal) - vec2(0.352, 0.262);
+               float dBaize = length(max(qBaize, 0.0)) + min(max(qBaize.x, qBaize.y), 0.0) - 0.042;
+               float inBaize = 1.0 - smoothstep(-0.005, 0.005, dBaize);
+               gInParkBaize = inBaize * baizeTopMask;
+               float railGroove = 1.0 - smoothstep(0.002, 0.015, abs(dBaize));
+               float railHighlight = exp(-pow((dBaize - 0.022) / 0.018, 2.0)) * (0.45 + 0.55 * dapple);
+               float pBaizeNap = pfNoise(p * 185.0) * 0.55 + pfNoise(p * 38.0 + vec2(2.3, 6.1)) * 0.45;
+               vec3 emeraldBase = mix(vec3(0.022, 0.094, 0.076), vec3(0.044, 0.150, 0.122), pBaizeNap) * canopyMod;
+               float aaB = max(0.0009, fwidth(dBaize) * 1.4);
+               float goldBorderA = 1.0 - smoothstep(0.0008, 0.0022 + aaB, abs(dBaize + 0.022));
+               float goldBorderB = 1.0 - smoothstep(0.0006, 0.0017 + aaB, abs(dBaize + 0.032));
+               float cornerMask = smoothstep(0.24, 0.34, abs(pLocal.x)) * smoothstep(0.16, 0.24, abs(pLocal.y));
+               float cornerFiligree = (1.0 - smoothstep(0.001, 0.0032 + aaB, abs(dBaize + 0.045 + sin((pLocal.x + pLocal.y) * 58.0) * 0.007))) * cornerMask;
+               float goldMask = clamp(goldBorderA + goldBorderB * 0.68 + cornerFiligree * 0.90, 0.0, 1.0) * inBaize;
+               vec3 antiqueGold = vec3(0.38, 0.29, 0.12) * (0.86 + 0.28 * dapple);
+               vec3 baizeCol = mix(emeraldBase, antiqueGold, goldMask * 0.78);
+               vec3 walnutRail = diffuseColor.rgb * vec3(0.76, 0.62, 0.52) * (1.0 + railHighlight * 0.36);
+               float brassStrap = (1.0 - smoothstep(0.004, 0.011, abs(abs(pLocal.x) - 0.34))) * smoothstep(0.28, 0.32, abs(pLocal.y)) * (1.0 - inBaize);
+               walnutRail = mix(walnutRail, vec3(0.36, 0.26, 0.11) * (0.85 + 0.30 * dapple), brassStrap * 0.78);
+               vec3 tourneySurface = mix(walnutRail, baizeCol, inBaize) * (1.0 - railGroove * 0.48);
+               diffuseColor.rgb = mix(diffuseColor.rgb, tourneySurface, baizeTopMask);
+             } else {
+               diffuseColor.rgb *= mix(1.0, 0.28, seamGroove * upMask);
+               diffuseColor.rgb *= (1.0 - boltRecess * 0.52) * (1.0 - boltCast * 0.28);
+               diffuseColor.rgb += vec3(0.056, 0.035, 0.014) * seamCatch * (0.45 + 0.55 * dapple);
+               diffuseColor.rgb += vec3(0.048, 0.030, 0.011) * rimEdge * sunwardBevel * 0.72;
+             }
              // Apply cool-tinted outdoor shadow color on rival & prop cast shadows
              vec3 rivalCoolTint = mix(vec3(0.84, 0.88, 0.96), vec3(1.0), rivalShad);
              diffuseColor.rgb *= combinedShad * rivalCoolTint * (1.0 - centerWellAo);
@@ -998,42 +1053,50 @@ export class SurfacePbrLibrary {
              }
              diffuseColor.rgb *= mix(1.0, propShadK * rivalShadK, upMask);
            } else if (abs(uPlayfieldWorldMode - 3.0) < 0.4) {
-             // ABYSSAL AQUARIUM GALLERY: Luxury honed veined Atlantic charcoal-teal slate + handcrafted inlaid Art-Deco brushed-brass compass betting track!
-             // ZERO square-lattice diamond facets & ZERO flat solid MS-Paint teal disc!
+             // NORTH STAR 02b ABYSSAL NAUTILUS GALLERY: Silky Brushed Marine-Teal Baize + Crisp Gold Art-Deco Filigree Scroll Inlays!
+             // Kills faceted low-poly diamond/triangle checkerboard completely (analytic world-space nap + local-space oval filigree so 6-Max 1.14x oval fits 1:1 with zero rim gap!)
              vec2 p = vPlayfieldDapplePos.xz;
+             vec2 pAqLocal = vPlayfieldLocalPos;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y) * smoothstep(-0.08, -0.01, vPlayfieldDapplePos.y);
-             float rSlate = length(p);
-             // 1. Unleash full-color photographic aquarium_slate_albedo.webp with crisp mineral veining & deep oceanic charcoal-teal patina!
+             float rSlate = length(pAqLocal);
+             // 1. Silky fine brushed wool/velvet marine-teal baize (world-space micro-nap -> 0% UV seam or triangle faceting!)
+             float baizeNap = pfNoise(p * 190.0) * 0.55 + pfNoise(p * 42.0 + vec2(3.1, 7.4)) * 0.45;
+             float baizeBrush = pfNoise(vec2(p.x * 24.0, p.y * 88.0 + baizeNap * 1.4));
              float mapLuma = dot(gRawPlayfieldMapRgb, vec3(0.299, 0.587, 0.114));
-             vec3 slateTex = uCuratedPlayfieldLoaded.y > 0.5
-               ? pow(max(gRawPlayfieldMapRgb, vec3(0.004)), vec3(0.92)) * vec3(0.62, 1.06, 1.24)
-               : mix(vec3(0.022, 0.062, 0.078), vec3(0.048, 0.118, 0.142), clamp(mapLuma, 0.0, 1.0));
-             // Contrast-boost real natural stone cleavage veins directly from the photo-real slate map
-             float veinLift = smoothstep(0.045, 0.115, mapLuma);
-             vec3 silkySlate = slateTex * mix(0.84, 1.26, veinLift);
-             // 1b. Handcrafted inlaid Art-Deco brushed antique-brass double perimeter track + 8 subtle compass ticks (turns plain disc into bespoke $50k Oceanarium table!)
-             float outerBrassRing = (1.0 - smoothstep(0.0008, 0.0026, abs(rSlate - 0.356))) * upMask;
-             float innerBrassRing = (1.0 - smoothstep(0.0006, 0.0019, abs(rSlate - 0.341))) * upMask;
-             float brassGrooveAo = (1.0 - smoothstep(0.0020, 0.0068, abs(rSlate - 0.3485))) * upMask;
-             float ang = atan(p.y, p.x);
-             float compassFold = abs(sin(ang * 4.0));
-             float compassTick = (1.0 - smoothstep(0.014, 0.036, compassFold)) * smoothstep(0.324, 0.330, rSlate) * (1.0 - smoothstep(0.356, 0.362, rSlate)) * upMask;
-             float brassInlayMask = clamp(outerBrassRing + innerBrassRing * 0.72 + compassTick * 0.85, 0.0, 1.0);
-             float outerBevelAo = smoothstep(0.358, 0.430, rSlate) * upMask;
-             silkySlate *= (1.0 - brassGrooveAo * 0.40 - outerBevelAo * 0.46);
-             vec3 brushedBrass = vec3(0.24, 0.175, 0.080) * (0.82 + 0.30 * smoothstep(-0.35, 0.38, p.x - p.y * 0.45));
-             silkySlate = mix(silkySlate, brushedBrass, brassInlayMask * 0.58);
+             vec3 deepMarine = vec3(0.018, 0.068, 0.084);
+             vec3 midMarine = vec3(0.036, 0.118, 0.138);
+             vec3 silkySlate = mix(deepMarine, midMarine, clamp(baizeNap * 0.55 + baizeBrush * 0.25 + mapLuma * 0.35, 0.0, 1.0));
+             silkySlate *= (0.94 + 0.12 * baizeNap);
+
+             // 1b. North Star 02b Inlaid Antique-Gold Art-Deco Double Perimeter Track + 8 Ornamental Filigree Scrollwork Flourishes!
+             float aaR = max(0.0008, fwidth(rSlate) * 1.35);
+             float outerBrassRing = (1.0 - smoothstep(0.0008, 0.0022 + aaR, abs(rSlate - 0.356))) * upMask;
+             float innerBrassRing = (1.0 - smoothstep(0.0006, 0.0017 + aaR, abs(rSlate - 0.340))) * upMask;
+             float brassGrooveAo = (1.0 - smoothstep(0.0020, 0.0072, abs(rSlate - 0.348))) * upMask;
+             float ang = atan(pAqLocal.y, pAqLocal.x);
+             float octAng = abs(mod(ang + 0.39269908, 0.78539816) - 0.39269908);
+             float scrollCurveA = abs((rSlate - 0.326) + sin(octAng * 12.0) * 0.014 * (1.0 - smoothstep(0.08, 0.28, octAng)));
+             float scrollLineA = (1.0 - smoothstep(0.0006, 0.0019 + aaR, scrollCurveA)) * smoothstep(0.288, 0.296, rSlate) * (1.0 - smoothstep(0.336, 0.342, rSlate)) * (1.0 - smoothstep(0.18, 0.28, octAng)) * upMask;
+             float diamondLozenge = (1.0 - smoothstep(0.004, 0.009, abs(rSlate - 0.312) + octAng * 0.11)) * upMask;
+             float compassTick = (1.0 - smoothstep(0.010, 0.026, abs(sin(ang * 4.0)))) * smoothstep(0.324, 0.330, rSlate) * (1.0 - smoothstep(0.356, 0.362, rSlate)) * upMask;
+             float brassInlayMask = clamp(outerBrassRing + innerBrassRing * 0.80 + scrollLineA * 0.88 + diamondLozenge * 0.85 + compassTick * 0.90, 0.0, 1.0);
+             float outerBevelAo = smoothstep(0.358, 0.425, rSlate) * upMask;
+             silkySlate *= (1.0 - brassGrooveAo * 0.38 - outerBevelAo * 0.52);
+             vec3 antiqueGoldFiligree = vec3(0.36, 0.27, 0.115) * (0.84 + 0.32 * smoothstep(-0.32, 0.36, p.x - p.y * 0.35));
+             silkySlate = mix(silkySlate, antiqueGoldFiligree, brassInlayMask * 0.76);
              diffuseColor.rgb = mix(diffuseColor.rgb, silkySlate, upMask);
 
-             // 2. Whisper-soft continuous trigonometric underwater glow strictly along outer tank-facing bevel (ZERO grid cells or geometric facets!)
+             // 2. Dual-temperature 02b Nautilus room light: warm amber right-bulkhead ship lantern wash vs subtle cyan left tank sheen!
              float rimBand = smoothstep(0.22, 0.40, rSlate) * (1.0 - smoothstep(0.415, 0.445, rSlate)) * upMask;
-             float w1 = 0.5 + 0.5 * sin(p.x * 7.2 + p.y * 4.9 + uDappleTime * 0.72);
-             float w2 = 0.5 + 0.5 * cos(p.x * 5.1 - p.y * 8.3 - uDappleTime * 0.58);
-             float smoothShimmer = pow(clamp(w1 * w2, 0.0, 1.0), 1.8);
-             float tankBias = 0.30 + 0.70 * (1.0 - smoothstep(-0.38, 0.34, p.y));
-             diffuseColor.rgb += vec3(0.012, 0.048, 0.062) * smoothShimmer * rimBand * tankBias;
+             float w1 = 0.5 + 0.5 * sin(p.x * 6.4 + p.y * 4.5 + uDappleTime * 0.65);
+             float w2 = 0.5 + 0.5 * cos(p.x * 4.8 - p.y * 7.2 - uDappleTime * 0.52);
+             float smoothShimmer = pow(clamp(w1 * w2, 0.0, 1.0), 1.9);
+             float leftTankBias = (1.0 - smoothstep(-0.34, 0.24, p.x)) * (0.35 + 0.65 * (1.0 - smoothstep(-0.38, 0.34, p.y)));
+             float rightLanternWarm = smoothstep(-0.14, 0.38, p.x) * (1.0 - smoothstep(-0.42, 0.38, p.y * 0.65)) * upMask;
+             diffuseColor.rgb += vec3(0.010, 0.044, 0.056) * smoothShimmer * rimBand * leftTankBias;
+             diffuseColor.rgb += vec3(0.036, 0.022, 0.007) * rightLanternWarm;
 
-             // 3. Dramatic warm overhead gallery pool contrasting against deep cool outer stone + prop AO!
+             // 3. Dramatic warm overhead gallery pool contrasting against deep velvet outer marine baize + prop AO!
              vec2 keyDirA = vec2(-0.32, -0.42);
              float propShadA = 1.0;
              float portLampGlow = 0.0;
@@ -1049,11 +1112,11 @@ export class SurfacePbrLibrary {
                portLampGlow = smoothstep(0.032, 0.058, dPortLamp) * (1.0 - smoothstep(0.058, 0.34, dPortLamp)) * upMask;
              }
              float aqCenterPool = 1.0 - smoothstep(0.04, 0.44, rSlate);
-             vec3 aqPoolTint = mix(vec3(0.68, 0.80, 0.90), vec3(1.26, 1.18, 1.06), aqCenterPool);
+             vec3 aqPoolTint = mix(vec3(0.68, 0.80, 0.88), vec3(1.26, 1.18, 1.04), aqCenterPool);
              diffuseColor.rgb *= mix(vec3(1.0), aqPoolTint, upMask);
              diffuseColor.rgb += vec3(0.095, 0.064, 0.024) * portLampGlow;
 
-             // 4. Soft Rival-to-Slate Rim Occlusion
+             // 4. Soft Rival-to-Baize Rim Occlusion
              float rivalShadA = 1.0;
              if (uSeatOccFlags.x > 0.5) {
                float nRim = (1.0 - smoothstep(-0.42, -0.24, p.y)) * (1.0 - smoothstep(0.14, 0.32, abs(p.x)));
@@ -1151,12 +1214,24 @@ export class SurfacePbrLibrary {
                #endif
                diffuseColor.rgb = gRawPlayfieldMapRgb * bakedAo;
              }
-             // 1. Physical blind-tooled leather perimeter embossing crease + subtle antique-gold bookbinder fillet tooling hairline
-             float borderD = max(abs(p.x) - 0.368, abs(p.y) - 0.278);
-             float blindCrease = (1.0 - smoothstep(0.0008, 0.0038, abs(borderD))) * upMask;
-             float goldFillet = (1.0 - smoothstep(0.0004, 0.0017, abs(borderD + 0.0055))) * upMask;
-             diffuseColor.rgb *= (1.0 - blindCrease * 0.28);
-             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.21, 0.08), goldFillet * 0.26);
+             // 1. North Star 03b/03c: Unscaled local-space blind-tooled saddle-leather border + antique-gold Art-Deco double fillet & 4 stepped corner flourishes!
+             vec2 pPull = vPlayfieldLocalPos;
+             float aaP = max(0.0007, fwidth(pPull.x) + fwidth(pPull.y));
+             float borderD = max(abs(pPull.x) - 0.368, abs(pPull.y) - 0.278);
+             float innerD = max(abs(pPull.x) - 0.354, abs(pPull.y) - 0.264);
+             float blindCrease = (1.0 - smoothstep(0.0008, 0.0042, abs(borderD))) * upMask;
+             float outerGoldFillet = (1.0 - smoothstep(0.0005, 0.0020 + aaP, abs(borderD + 0.0045))) * upMask;
+             float innerGoldFillet = (1.0 - smoothstep(0.0004, 0.0016 + aaP, abs(innerD))) * upMask;
+             // Stepped Art-Deco corner brackets & diamond miters tucked strictly inside the 4 outer leather corners!
+             vec2 cornerOff = vec2(0.354, 0.264) - abs(pPull);
+             float inCornerZone = step(0.0, cornerOff.x) * step(0.0, cornerOff.y) * step(cornerOff.x, 0.056) * step(cornerOff.y, 0.056);
+             float decoStepA = (1.0 - smoothstep(0.0005, 0.0018 + aaP, abs(max(cornerOff.x - 0.036, cornerOff.y - 0.036)))) * inCornerZone * upMask;
+             float decoDiag = (1.0 - smoothstep(0.0006, 0.0022 + aaP, abs((cornerOff.x + cornerOff.y) - 0.046))) * inCornerZone * upMask;
+             float cornerDiamond = (1.0 - smoothstep(0.003, 0.007, abs(cornerOff.x - 0.020) + abs(cornerOff.y - 0.020))) * inCornerZone * upMask;
+             float pullmanGoldMask = clamp(outerGoldFillet * 0.90 + innerGoldFillet * 0.65 + decoStepA * 0.72 + decoDiag * 0.65 + cornerDiamond * 0.85, 0.0, 1.0);
+             diffuseColor.rgb *= (1.0 - blindCrease * 0.34);
+             vec3 pullmanAntiqueGold = vec3(0.46, 0.32, 0.125) * (0.82 + 0.38 * smoothstep(-0.32, 0.34, p.x - p.y * 0.35));
+             diffuseColor.rgb = mix(diffuseColor.rgb, pullmanAntiqueGold, pullmanGoldMask * 0.72);
 
              // 1b. *Inscryption*-meets-1930s-Orient-Express dramatic 3000K brass silk lamp pool & chiaroscuro outer corner falloff!
              vec2 lampPoolCenter = vec2(0.16, -0.14);
@@ -1292,21 +1367,21 @@ export class SurfacePbrLibrary {
                min(abs(vPlayfieldDapplePos.z + 0.2232), abs(vPlayfieldDapplePos.z + 0.0744)),
                min(abs(vPlayfieldDapplePos.z - 0.0744), abs(vPlayfieldDapplePos.z - 0.2232))
              );
-             float inGroove = 1.0 - smoothstep(0.001, 0.007, dSeamR);
+             float inGroove = (1.0 - smoothstep(0.001, 0.007, dSeamR)) * (1.0 - gInParkBaize);
              float edgeBurnish = max(smoothstep(0.41, 0.46, abs(vPlayfieldDapplePos.x)), smoothstep(0.33, 0.37, abs(vPlayfieldDapplePos.z)));
              float baseCedarRough = mix(0.62, 0.36, oilGrain) - edgeBurnish * 0.04 + inGroove * 0.36;
              // Suppress specular glare inside prop shadows & cool canopy shade so sunlit wood gleams while shadowed wood feels rich!
-             roughnessFactor = clamp(mix(0.78, baseCedarRough, gCedarShadFactor), 0.34, 0.94);
+             float cedarFinalRough = clamp(mix(0.78, baseCedarRough, gCedarShadFactor), 0.34, 0.94);
+             // BUG-PLAY-03B FIX: Recessed 04b Park 6-Max emerald tournament baize is taut matte wool felt (0.86), zero plank-groove streaks!
+             roughnessFactor = mix(cedarFinalRough, 0.86, gInParkBaize);
            } else if (abs(uPlayfieldWorldMode - 2.0) < 0.4) {
              // Preserve real hand-loomed linen weave roughnessMap variation without plastic glare!
              roughnessFactor = clamp(roughnessFactor, 0.78, 0.95);
            } else if (abs(uPlayfieldWorldMode - 3.0) < 0.4) {
-             // Authentic honed veined Atlantic slate: smooth mineral veins & inlaid brass ring gleam satin (0.30..0.44) while matte slate pockets stay rich (0.72)!
-             float rSlR = length(vPlayfieldDapplePos.xz);
-             float isBrassR = clamp((1.0 - smoothstep(0.001, 0.003, abs(rSlR - 0.356))) + (1.0 - smoothstep(0.001, 0.0024, abs(rSlR - 0.341))), 0.0, 1.0);
-             float slLuma = dot(gRawPlayfieldMapRgb, vec3(0.299, 0.587, 0.114));
-             float veinSheen = smoothstep(0.045, 0.115, slLuma);
-             roughnessFactor = mix(mix(0.72, 0.40, veinSheen), 0.24, isBrassR);
+             // North Star 02b brushed marine wool baize (velvety matte 0.84) with gleaming brushed-gold Art-Deco filigree inlays (0.24)!
+             float rSlR = length(vPlayfieldLocalPos);
+             float isBrassR = clamp((1.0 - smoothstep(0.001, 0.003, abs(rSlR - 0.356))) + (1.0 - smoothstep(0.001, 0.0024, abs(rSlR - 0.340))), 0.0, 1.0);
+             roughnessFactor = mix(0.84, 0.24, isBrassR);
            } else if (abs(uPlayfieldWorldMode - 4.0) < 0.4) {
              // French-polish satin-gloss burled oxblood-mahogany (0.24..0.44 modulated by real burl figure!) vs honed Emperador stone outer bezel!
              float isStoneR = smoothstep(0.398, 0.415, length(vPlayfieldDapplePos.xz));
@@ -1314,8 +1389,12 @@ export class SurfacePbrLibrary {
              float burlGloss = smoothstep(0.03, 0.16, burlLuma);
              roughnessFactor = mix(mix(0.44, 0.24, burlGloss), 0.52, isStoneR);
            } else if (abs(uPlayfieldWorldMode - 5.0) < 0.4) {
-             // Preserve full 1024px pebbled_leather_roughness.webp pebble-crown satin sheen (0.54-0.62) vs matte hide crevices (0.78-0.84)!
-             roughnessFactor = clamp(roughnessFactor, 0.52, 0.84);
+             // Preserve full 1024px pebbled_leather_roughness.webp pebble-crown satin sheen (0.52-0.84) + gleaming brushed antique-gold bookbinder fillets (0.26)!
+             vec2 pPullR = vPlayfieldLocalPos;
+             float bPullR = max(abs(pPullR.x) - 0.368, abs(pPullR.y) - 0.278);
+             float iPullR = max(abs(pPullR.x) - 0.354, abs(pPullR.y) - 0.264);
+             float isPullGoldR = clamp((1.0 - smoothstep(0.0005, 0.0024, abs(bPullR + 0.0045))) + (1.0 - smoothstep(0.0004, 0.0020, abs(iPullR))), 0.0, 1.0);
+             roughnessFactor = mix(clamp(roughnessFactor, 0.52, 0.84), 0.26, isPullGoldR * 0.82);
            } else if (abs(uPlayfieldWorldMode - 6.0) < 0.4) {
              // Preserve real woven British racing-emerald wool baize roughnessMap micro-nap variation!
              roughnessFactor = clamp(roughnessFactor, 0.82, 0.96);
@@ -1333,9 +1412,31 @@ export class SurfacePbrLibrary {
              #endif
              normal = normalize( normalMatrix * normal );
            #elif defined( USE_NORMALMAP_TANGENTSPACE )
+             // BUG-NS-CIRCLED-05 KILLER (Faceted Diamond Felt on Mobile GPUs):
+             // On flat horizontal tabletop playfields (Aquarium, Park, Velvet), compute an analytic planar TBN frame
+             // via viewMatrix (always declared in WebGL2 fragment shaders!) instead of screen-space dFdx/dFdy cotangentFrame!
              vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;
-             mapN.xy *= normalScale * (uDappleStrength > 0.01 ? 0.56 : 1.0);
-             normal = normalize( tbn * mapN );
+             if (gInParkBaize > 0.35) {
+               // e04 FIX: Force dead-flat planar up normal across BOTH flat cedar planks AND 45-deg beveled 3D plank grooves inside 04b Park emerald baize!
+               normal = normalize( (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz );
+             } else if (abs(uPlayfieldWorldMode - 3.0) < 0.4 && vPlayfieldWorldNormal.y > 0.82) {
+               vec3 flatN = normalize( (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz );
+               vec3 flatT = normalize( (viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz );
+               vec3 flatB = normalize( (viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz );
+               mapN.xy *= normalScale * 0.28;
+               normal = normalize( flatT * mapN.x + flatB * mapN.y + flatN * max(0.2, mapN.z) );
+             } else if (vPlayfieldWorldNormal.y > 0.85) {
+               vec3 flatN = normalize( (viewMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz );
+               vec3 flatT = normalize( (viewMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz );
+               vec3 flatB = normalize( (viewMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz );
+               // BUG-PLAY-03B FIX: Completely flatten horizontal cedar plank normal grooves inside 04b Park emerald baize!
+               float parkBaizeFlatten = 1.0 - gInParkBaize * 0.96;
+               mapN.xy *= normalScale * (uDappleStrength > 0.01 ? 0.64 * parkBaizeFlatten : 1.0);
+               normal = normalize( flatT * mapN.x + flatB * mapN.y + flatN * max(0.2, mapN.z) );
+             } else {
+               mapN.xy *= normalScale * (uDappleStrength > 0.01 ? 0.56 : 1.0);
+               normal = normalize( tbn * mapN );
+             }
            #elif defined( USE_BUMPMAP )
              normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );
            #endif`,
@@ -1358,7 +1459,7 @@ export class SurfacePbrLibrary {
            }`,
         );
     };
-    mat.customProgramCacheKey = () => 'playfield-sun-dapple-v12';
+    mat.customProgramCacheKey = () => 'playfield-sun-dapple-v14';
     mat.needsUpdate = true;
   }
 
@@ -1859,7 +1960,15 @@ export class SurfacePbrLibrary {
            vec3 gV = normalize(cameraPosition - vGlassWPos);
            vec3 gN = normalize(vGlassWNorm);
            float fresG = pow(1.0 - abs(dot(gN, gV)), 2.6);
-           if (abs(uGlassMode - 4.0) < 0.4) {
+           if (abs(uGlassMode - 3.0) < 0.4) {
+             // North Star 02b Aquarium tabletop brass hurricane ship lantern (+0.254, -0.258): warm glowing 2700K incandescent filament core!
+             float dAqL = length(vGlassWPos.xz - vec2(0.254, -0.258));
+             if (dAqL < 0.068 || vGlassWPos.x > 0.14) {
+               float filamentBand = exp(-pow((vGlassWPos.y - 0.068) / 0.032, 2.0));
+               float flkAq = 0.92 + 0.08 * sin(uGlassTime * 6.4);
+               totalEmissiveRadiance += vec3(2.20, 1.32, 0.36) * (0.34 + filamentBand * 0.74 + fresG * 0.50) * flkAq;
+             }
+           } else if (abs(uGlassMode - 4.0) < 0.4) {
              // Conservatory borosilicate hurricane chimney at (+0.278, -0.264): warm amber flame refraction + crisp Fresnel glass edge sparkle!
              float dH = length(vGlassWPos.xz - vec2(0.278, -0.264));
              if (dH < 0.042) {
@@ -1881,7 +1990,7 @@ export class SurfacePbrLibrary {
            }`,
         );
     };
-    mat.customProgramCacheKey = () => 'crystal-candle-glass-fresnel-v1';
+    mat.customProgramCacheKey = () => 'crystal-candle-glass-fresnel-v2';
     mat.needsUpdate = true;
   }
 

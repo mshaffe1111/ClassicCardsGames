@@ -114,4 +114,89 @@
   --ease-parlor: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-spring: cubic-bezier(0.2, 1.15, 0.35, 1);
   --ease-sheet: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* ==========================================================================
+     NORTH STAR CANONICAL MATERIAL SYSTEM (Shared 1:1 across app.css & broadcast.css)
+     Machined Antique-Brass Alloy, Deep Enamel Glass, Specular Jewel Keys & TV Chrome
+     Anchored to docs/north_star_benchmarks/ (01b, 02b, 03c, 04b, 05-09)
+     ========================================================================== */
+
+  /* 1. Antique-Brass Alloy & Beveled Metalwork */
+  --brass-highlight: #fff0c2;
+  --brass-bright: #e9c676;
+  --brass-mid: #c59843;
+  --brass-deep: #7a581d;
+  --brass-shadow: #3d2a0c;
+  --brass-border: rgba(214, 174, 92, 0.88);
+  --brass-border-soft: rgba(214, 174, 92, 0.46);
+  --brass-bevel-grad: linear-gradient(180deg, #f3d78d 0%, #c89a45 48%, #825d21 100%);
+  --brass-bevel-h: linear-gradient(90deg, #7d591e 0%, #e7c472 22%, #fff0c2 50%, #e7c472 78%, #7d591e 100%);
+  --brass-plaque-grad: linear-gradient(180deg, #ebd082 0%, #c0913d 52%, #8d6522 100%);
+  --brass-rim-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.52),
+    inset 0 -1px 0 rgba(42, 27, 6, 0.86),
+    0 4px 12px rgba(2, 4, 8, 0.68);
+  --brass-bezel-shadow:
+    inset 0 1px 0 rgba(255, 242, 198, 0.48),
+    inset 0 -1.5px 0 rgba(34, 22, 5, 0.88),
+    0 0 0 1px rgba(42, 28, 8, 0.94),
+    0 6px 18px rgba(2, 3, 7, 0.72);
+
+  /* 2. Deep Enamel Glass (Solid High-Opacity Fallbacks — Zero Transparent WebGL Bleed) */
+  --enamel-navy-solid: #0f1b24;
+  --enamel-navy-grad: linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%);
+  --enamel-walnut-solid: #1b140d;
+  --enamel-walnut-grad: linear-gradient(180deg, rgba(44, 32, 20, 0.96) 0%, rgba(21, 15, 9, 0.98) 100%);
+  --enamel-obsidian-solid: #0e1118;
+  --enamel-obsidian-grad: linear-gradient(180deg, rgba(20, 24, 34, 0.96) 0%, rgba(10, 12, 18, 0.98) 100%);
+  --enamel-lozenge-bg: linear-gradient(180deg, rgba(24, 29, 36, 0.92) 0%, rgba(13, 17, 22, 0.96) 100%);
+  --enamel-lozenge-fold-bg: linear-gradient(180deg, rgba(30, 33, 39, 0.86) 0%, rgba(17, 20, 25, 0.92) 100%);
+
+  /* 3. Deep Recessed Specular Jewel-Enamel Piano Keys (01b / 02b / 04b / 07 / 08) */
+  --jewel-garnet-solid: #531622;
+  --jewel-garnet-bg: linear-gradient(180deg, #8a263a 0%, #5e1726 48%, #3c0d17 100%);
+  --jewel-garnet-border: #cfa45a;
+  --jewel-garnet-ink: #fff6ea;
+
+  --jewel-emerald-solid: #154b32;
+  --jewel-emerald-bg: linear-gradient(180deg, #297c51 0%, #195638 48%, #0e3722 100%);
+  --jewel-emerald-border: #d7ae5e;
+  --jewel-emerald-ink: #f7fff9;
+
+  --jewel-gold-solid: #b78328;
+  --jewel-gold-bg: linear-gradient(180deg, #f6dc8d 0%, #d39f3d 48%, #9d6d1d 100%);
+  --jewel-gold-border: #ffe8a8;
+  --jewel-gold-ink: #1a1104;
+
+  --jewel-cobalt-solid: #152d4a;
+  --jewel-cobalt-bg: linear-gradient(180deg, #275080 0%, #173456 50%, #0d1f36 100%);
+  --jewel-cobalt-border: #d4aa5b;
+  --jewel-cobalt-ink: #f4f8ff;
+
+  --jewel-obsidian-solid: #1d1a16;
+  --jewel-obsidian-bg: linear-gradient(180deg, #362e25 0%, #211b15 52%, #130f0c 100%);
+  --jewel-obsidian-border: #c99e4e;
+  --jewel-obsidian-ink: #faf0d8;
+
+  --jewel-key-shadow:
+    inset 0 1.5px 0 rgba(255, 248, 220, 0.44),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.54),
+    0 0 0 1.5px rgba(28, 18, 5, 0.92),
+    0 5px 14px rgba(0, 0, 0, 0.58);
+  --jewel-key-shadow-pressed:
+    inset 0 2px 5px rgba(0, 0, 0, 0.62),
+    inset 0 -1px 0 rgba(255, 244, 204, 0.24),
+    0 1px 4px rgba(0, 0, 0, 0.52);
+
+  /* 4. Gold-Foil Typography & Glanceable TV Broadcast Tokens (05-09) */
+  --foil-ink: #f6df9c;
+  --foil-ink-bright: #fff4cf;
+  --foil-shadow: 0 1px 2px rgba(0, 0, 0, 0.96), 0 2px 8px rgba(0, 0, 0, 0.74);
+  --tv-live-red: #e62e3d;
+  --tv-odds-lead: #68e59b;
+  --tv-odds-trail: #f7c75b;
+  --tv-bpm-alert: #ff7e74;
+  --tv-divider-gold: linear-gradient(180deg, #f6dc8d 0%, #c89a45 50%, #825d21 100%);
+  --tv-bezel-radius: 10px;
+  --tv-ticker-height: 28px;
 }

@@ -14,17 +14,22 @@ import {
   BROADCAST_PACE_MULTIPLIERS,
   CHYRON_BADGE_MAX_CHARS,
   CHYRON_DETAIL_MAX_CHARS,
+  DEFAULT_TABLE_PACE,
   GHOST_SLIP_LABEL_MAX_CHARS,
   GHOST_SLIP_TTL_MS,
+  GO_FISH_CPU_ASK_DWELL_MS,
   MOBILE_ACTIVE_BANTER_MAX_CHARS,
   POST_HUMAN_LAYDOWN_SETTLE_MS,
   SECRET_GHOST_SLIP_KINDS,
   TURNING_POINT_HEADLINE_MAX_CHARS,
   TURNING_POINT_SUBLINE_MAX_CHARS,
   normalizeBroadcastPacePreset,
+  normalizeTablePace,
+  tablePaceToBroadcastPreset,
   toBroadcastPaceProfile,
   type BlackjackDealerBustResult,
   type BlackjackRuleSet,
+  type BroadcastDwellCue,
   type BroadcastOddsMode,
   type BroadcastPaceInput,
   type BystanderReactionExpr,
@@ -35,10 +40,18 @@ import {
   type FeltGhostSlipKind,
   type FeltGhostSlipSpec,
   type GinShowdownSequence,
+  type GoFishActiveAskBeat,
+  type GoFishBroadcastMonitorTelemetry,
+  type GoFishRivalMonitorTelemetry,
+  type GoFishSuspicionMeter,
+  type HeartRatePulseTone,
   type HumanTimingDecisionSpec,
   type MobileBroadcastChyron,
+  type OldMaidFinalDrawTelemetry,
   type PokerAllInEquityResult,
   type PokerAllInEquitySeatResult,
+  type PokerAllInSplitSeatTelemetry,
+  type PokerAllInSplitTelemetry,
   type PokerDrawOutCategory,
   type PokerDrawOutKind,
   type PokerHandCategory,
@@ -50,8 +63,10 @@ import {
   type PostHandTurnTableSnapshot,
   type PostHandTurningPoint,
   type PostHandWinProbPoint,
+  type RivalBiometricTelemetry,
   type RivalThinkingGestureKind,
   type RivalThinkingPhase,
+  type TablePaceSetting,
   type WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
 import { ginDeadwoodValue, ginRunOrder, solveOptimalGinMelds } from './gin-rummy/rules';
@@ -342,14 +357,14 @@ function buildDefaultGhostSlipLabel(
       );
     }
     case 'oldmaid_pair_flash': {
-      const rankLabel = visibleCards[0] ? getRankShortLabel(visibleCards[0].rank) : '';
+      const rankPlural = visibleCards[0] ? getRankPluralLabel(visibleCards[0].rank) : '';
       return composeConciseBroadcastPhrase(
         who
           ? [
-              rankLabel ? `${who} paired ${rankLabel}s` : `${who} paired up`,
-              rankLabel ? `Pair of ${rankLabel}s` : 'Pair laid',
+              rankPlural ? `${who} paired ${rankPlural}` : `${who} paired up`,
+              rankPlural ? `Pair of ${rankPlural}` : 'Pair laid',
             ]
-          : [rankLabel ? `Pair of ${rankLabel}s` : 'Pair laid'],
+          : [rankPlural ? `Pair of ${rankPlural}` : 'Pair laid'],
         GHOST_SLIP_LABEL_MAX_CHARS,
       );
     }
@@ -2755,6 +2770,20 @@ function buildTurningPointCopy(
           spotlightCards: beatCards,
         };
       }
+      if (beat?.pointsDelta && beat.pointsDelta >= 3) {
+        const pts = Math.round(beat.pointsDelta);
+        return {
+          headline: composeConciseBroadcastPhrase(
+            [`${who} ate +${pts} Hearts penalty`, `${who} took +${pts} Hearts`],
+            TURNING_POINT_HEADLINE_MAX_CHARS,
+          ),
+          subline: composeConciseBroadcastPhrase(
+            [`Heavy Hearts trick flipped tally (${roundedSwing}%)`, `+${pts} penalty swing (${roundedSwing}%)`],
+            TURNING_POINT_SUBLINE_MAX_CHARS,
+          ),
+          spotlightCards: beatCards,
+        };
+      }
       return {
         headline: composeConciseBroadcastPhrase(
           [`${who} swung the Hearts tally`, 'Key Penalty Trick'],
@@ -2858,6 +2887,42 @@ function buildTurningPointCopy(
           spotlightCards: beatCards,
         };
       }
+      if (beat?.kind === 'ask_miss' || beat?.kind === 'go_fish') {
+        return {
+          headline: composeConciseBroadcastPhrase(
+            [
+              rankPlural ? `${who} went fishing on ${rankPlural}` : `${who} came up empty`,
+              `${who} sent to the pond`,
+            ],
+            TURNING_POINT_HEADLINE_MAX_CHARS,
+          ),
+          subline: composeConciseBroadcastPhrase(
+            [`Missed ask swung ${roundedSwing}% odds`, `Go Fish miss (${roundedSwing}% swing)`],
+            TURNING_POINT_SUBLINE_MAX_CHARS,
+          ),
+          spotlightCards: beatCards,
+        };
+      }
+      if (beat?.kind === 'ask_hit') {
+        return {
+          headline: composeConciseBroadcastPhrase(
+            [
+              rankPlural && victim
+                ? `${who} stole ${rankPlural} from ${victim}`
+                : rankPlural
+                  ? `${who} pulled ${rankPlural} clean`
+                  : `${who} landed a key ask`,
+              `${who} landed a key steal`,
+            ],
+            TURNING_POINT_HEADLINE_MAX_CHARS,
+          ),
+          subline: composeConciseBroadcastPhrase(
+            [`Key steal shifted ${roundedSwing}% win odds`, `${roundedSwing}% steal swing`],
+            TURNING_POINT_SUBLINE_MAX_CHARS,
+          ),
+          spotlightCards: beatCards,
+        };
+      }
       return {
         headline: composeConciseBroadcastPhrase(
           [
@@ -2875,20 +2940,20 @@ function buildTurningPointCopy(
     }
 
     case 'old_maid': {
-      const queenCard =
+      const beatQueenCard =
         beatCards.find((c) => c.suit === 'spades' && c.rank === 12) ??
-        (beat?.kind === 'old_maid_caught' ||
-        beat?.kind === 'old_maid_pass' ||
-        beat?.kind === 'blind_pick'
-          ? beatCards.find((c) => c.rank === 12)
-          : undefined) ??
-        input.players.flatMap((p) => p.hand).find((c) => c.rank === 12);
+        beatCards.find((c) => c.rank === 12);
+      const queenCard =
+        beatQueenCard ??
+        (beat?.kind === 'old_maid_caught' || beat?.kind === 'old_maid_pass'
+          ? input.players.flatMap((p) => p.hand).find((c) => c.rank === 12)
+          : undefined);
       const queenCode = queenCard ? formatCardCode(queenCard) : 'the Old Maid';
       const isMidHandQueenHandoff =
         beat?.kind !== 'old_maid_caught' &&
         beat?.kind !== 'player_safe' &&
         beat?.kind !== 'pick_pair' &&
-        (beat?.kind === 'old_maid_pass' || queenCard !== undefined);
+        (beat?.kind === 'old_maid_pass' || beatQueenCard !== undefined);
       const headline = composeConciseBroadcastPhrase(
         [
           beat?.kind === 'old_maid_caught'
@@ -3178,6 +3243,8 @@ function buildTurningPointCopy(
     case 'crazy_eights': {
       const isWild = beat?.kind === 'wild_suit' || beatCards.some((c) => c.rank === 8);
       const isDrawTrapVictim = beat?.kind === 'draw_card' && (beat.cards?.length ?? 1) >= 2;
+      const isSingleDrawOrPass =
+        (beat?.kind === 'draw_card' && !isDrawTrapVictim) || beat?.kind === 'pass';
       const isDrawTwoAttack =
         beat?.kind === 'play_card' && beatCards.some((c) => c.rank === 2);
       const drawCount = beat?.cards?.length ?? 2;
@@ -3191,23 +3258,34 @@ function buildTurningPointCopy(
               [`${who} forced to draw ${drawCount}`, 'Draw-2 Trap'],
               TURNING_POINT_HEADLINE_MAX_CHARS,
             )
-          : isDrawTwoAttack
+          : isSingleDrawOrPass
             ? composeConciseBroadcastPhrase(
-                [cardCodes ? `${who} dropped Draw-2 (${cardCodes})` : `${who} hit with Draw-2`, 'Draw-2 Strike'],
+                [`${who} stalled at the stock`, 'Stock Draw Stall'],
                 TURNING_POINT_HEADLINE_MAX_CHARS,
               )
-            : composeConciseBroadcastPhrase(
-                [
-                  beat?.actorId === humanId ? 'You broke away to win' : `${who} surged ahead`,
-                  'Sprint Breakaway',
-                ],
-                TURNING_POINT_HEADLINE_MAX_CHARS,
-              );
+            : isDrawTwoAttack
+              ? composeConciseBroadcastPhrase(
+                  [cardCodes ? `${who} dropped Draw-2 (${cardCodes})` : `${who} hit with Draw-2`, 'Draw-2 Strike'],
+                  TURNING_POINT_HEADLINE_MAX_CHARS,
+                )
+              : composeConciseBroadcastPhrase(
+                  [
+                    beat?.actorId === humanId && input.winnerId === humanId
+                      ? 'You broke away to win'
+                      : beat?.actorId === humanId
+                        ? 'You seized table momentum'
+                        : `${who} surged ahead`,
+                    'Sprint Breakaway',
+                  ],
+                  TURNING_POINT_HEADLINE_MAX_CHARS,
+                );
       const subline = composeConciseBroadcastPhrase(
         [
           isDrawTrapVictim || isDrawTwoAttack
             ? `Draw-2 trap swung ${roundedSwing}% win odds`
-            : `Tempo flip shifted ${roundedSwing}% win odds`,
+            : isSingleDrawOrPass
+              ? `Stock draw cost ${roundedSwing}% win odds`
+              : `Tempo flip shifted ${roundedSwing}% win odds`,
           `${roundedSwing}% sprint swing`,
         ],
         TURNING_POINT_SUBLINE_MAX_CHARS,
@@ -3216,22 +3294,34 @@ function buildTurningPointCopy(
     }
 
     case 'poker_holdem': {
+      const winnerWho = shortenSeatName(input.winnerName, 10);
+      const isFoldBeat = beat?.kind === 'fold';
       const headline = composeConciseBroadcastPhrase(
         [
-          beat?.kind === 'all_in'
-            ? `${who} shoved all-in!`
-            : beat?.kind === 'pot_award' || beat?.kind === 'showdown'
-              ? `${who} took down the pot`
-              : `${who} seized the Hold’em pot`,
-          'Decisive Pot Swing',
+          isFoldBeat
+            ? `${who} folded — ${winnerWho} won the pot`
+            : beat?.kind === 'all_in'
+              ? `${who} shoved all-in!`
+              : beat?.kind === 'pot_award' || beat?.kind === 'showdown'
+                ? `${winnerWho} took down the pot`
+                : beat?.kind === 'raise' || beat?.kind === 'bet'
+                  ? `${who} fired a decisive raise`
+                  : beat?.kind === 'call'
+                    ? `${who} made the key call`
+                    : `${winnerWho} took down the pot`,
+          isFoldBeat ? `${winnerWho} won uncontested` : 'Decisive Pot Swing',
         ],
         TURNING_POINT_HEADLINE_MAX_CHARS,
       );
       const subline = composeConciseBroadcastPhrase(
         [
-          beat?.pointsDelta && beat.pointsDelta > 0
-            ? `$${Math.round(beat.pointsDelta).toLocaleString('en-US')} pot pressure (${roundedSwing}% swing)`
-            : `${roundedSwing}% Hold’em equity swing`,
+          isFoldBeat
+            ? beat?.pointsDelta && beat.pointsDelta > 0
+              ? `$${Math.round(beat.pointsDelta).toLocaleString('en-US')} uncontested pot (${roundedSwing}% swing)`
+              : `Fold handed ${winnerWho} the pot (${roundedSwing}% swing)`
+            : beat?.pointsDelta && beat.pointsDelta > 0
+              ? `$${Math.round(beat.pointsDelta).toLocaleString('en-US')} pot pressure (${roundedSwing}% swing)`
+              : `${roundedSwing}% Hold’em equity swing`,
           `${roundedSwing}% pot swing`,
         ],
         TURNING_POINT_SUBLINE_MAX_CHARS,
@@ -3244,9 +3334,17 @@ function buildTurningPointCopy(
         [
           beat?.kind === 'dealer_bust'
             ? 'Dealer busted across the rail!'
-            : beat?.kind === 'double'
-              ? `${who} doubled down bold`
-              : `${who} swung the Blackjack hand`,
+            : beat?.kind === 'surrender'
+              ? `${who} surrendered for half back`
+              : beat?.kind === 'bust'
+                ? `${who} busted over 21`
+                : beat?.kind === 'blackjack'
+                  ? `${who} hit Natural Blackjack!`
+                  : beat?.kind === 'double'
+                    ? `${who} doubled down bold`
+                    : beat?.kind === 'split'
+                      ? `${who} split into two live hands`
+                      : `${who} swung the Blackjack hand`,
           'Blackjack Turning Point',
         ],
         TURNING_POINT_HEADLINE_MAX_CHARS,
@@ -3279,7 +3377,7 @@ const MASCOT_BLUFF_CONFESSION_TEMPLATES: Readonly<
     caught: 'Sharp eyes. That slow pause was pure theater.',
   },
   pip: {
-    fooled: 'Flashed shiny bait and pocketed the real prize.',
+    fooled: 'Dangled the decoy and pocketed the real prize.',
     caught: 'Drat — you spotted my decoy glint right away.',
   },
   aldous: {
@@ -3292,7 +3390,7 @@ const MASCOT_BLUFF_CONFESSION_TEMPLATES: Readonly<
   },
   rocco: {
     fooled: 'Ha! Total smoke and mirrors — gotcha!',
-    caught: 'Whoa, you called my chaos bluff without blinking!',
+    caught: 'Called my chaos bluff without blinking—respect!',
   },
   clover: {
     fooled: 'Wait — my fake-out actually worked?!',
@@ -5053,5 +5151,1025 @@ export function getBlackjackDealerBustPct(
     shoePenetrationPct,
     cardsUntilCutCard,
     isNearShuffle,
+  };
+}
+
+// ============================================================================
+// 9. North Star Vertical Slice #1 — Biometrics, TV Split-Screens & Monitors
+// ============================================================================
+
+/**
+ * Canonical species resting heart rates (BPM) across all 10 table animals.
+ * Strictly calibrated from granite Galapagos Tortoise (54) to wired Capuchin Monkey (96).
+ */
+export const MASCOT_RESTING_BPM: Readonly<Record<MascotId, number>> = {
+  aldous: 54,
+  bramwell: 58,
+  chameleon: 64,
+  mochi: 66,
+  vesper: 68,
+  peacock: 78,
+  barnaby: 84,
+  clover: 88,
+  pip: 92,
+  rocco: 96,
+};
+
+const MASCOT_BPM_SPIKE_RANGE: Readonly<Record<MascotId, number>> = {
+  aldous: 34,
+  bramwell: 36,
+  chameleon: 38,
+  mochi: 40,
+  vesper: 42,
+  peacock: 46,
+  barnaby: 52,
+  clover: 50,
+  pip: 52,
+  rocco: 54,
+};
+
+const SAVVY_BLUFF_MASCOTS: ReadonlySet<MascotId> = new Set<MascotId>([
+  'vesper',
+  'chameleon',
+  'peacock',
+  'rocco',
+]);
+
+const OLD_MAID_ARCHETYPE_BLUFF_INDEX: Readonly<Record<MascotId, number>> = {
+  vesper: 84,
+  chameleon: 82,
+  peacock: 78,
+  rocco: 76,
+  pip: 62,
+  mochi: 52,
+  bramwell: 44,
+  aldous: 34,
+  barnaby: 26,
+  clover: 16,
+};
+
+const OLD_MAID_FINAL_HOVER_TELLS: Readonly<Record<MascotId, readonly [string, string]>> = {
+  vesper: [
+    'CLEO’S LEFT EAR JUST FLICKED — TRAP OR TELL?',
+    'CLEO’S TAIL TIP FROZE MID-SWAY — READ THE BLUFF',
+  ],
+  barnaby: [
+    'GUS HELD HIS BREATH ON THAT CARD — READ HIM',
+    'GUS IS SWEATING THROUGH HIS DENIM — 50/50 CALL',
+  ],
+  bramwell: [
+    'HECTOR’S TRUNK BARELY MOVED — STONE-COLD POISE',
+    'ZERO FLINCH FROM HECTOR — PURE COIN-FLIP PRESSURE',
+  ],
+  clover: [
+    'SUNNY’S TAIL THUMPED ONCE — CAN HE KEEP A SECRET?',
+    'SUNNY’S EARS PERKED RIGHT UP — HONEST OR LUCKY?',
+  ],
+  mochi: [
+    'HANK’S LONG EAR DROOPED AN INCH — STUBBORN FACE',
+    'HANK WON’T BLINK FIRST — PICK YOUR CARD',
+  ],
+  pip: [
+    'GLIMMER TILTED HER HEAD TWICE — WATCH THE BEAK',
+    'GLIMMER’S FEATHERS JUST PUFFED — HIGH-WIRE DRAW',
+  ],
+  aldous: [
+    'SHELLDON PULLED HIS CHIN IN AN INCH — GRANITE NERVES',
+    'SHELLDON’S SHELL DIDN’T BUDGE — ZERO FREE READS',
+  ],
+  rocco: [
+    'JINX IS GRINNING AT BOTH CARDS — PURE CHAOS BAIT',
+    'JINX JUST WIGGLED THE FAN — DON’T TAKE THE BAIT',
+  ],
+  peacock: [
+    'BEAU FLARED HIS CREST ON CUE — PURE THEATER',
+    'BEAU’S DRAMATIC PAUSE SCREAMS BLUFF — OR DOES IT?',
+  ],
+  chameleon: [
+    'CAMILLE’S EYES TRACKED YOUR FINGER — ZERO GIVE',
+    'CAMILLE BARELY SHIFTED HUE — COLDEST READ HERE',
+  ],
+};
+
+function clampBroadcastTicker(raw: string, maxChars = 96): string {
+  const cleaned = stripEllipsis(raw).replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  const words = cleaned.split(' ');
+  let acc = '';
+  for (const w of words) {
+    const candidate = acc ? `${acc} ${w}` : w;
+    if (candidate.length > maxChars) break;
+    acc = candidate;
+  }
+  return acc.replace(/[·,:;\-–—]+$/, '').trim() || cleaned.slice(0, maxChars).trim();
+}
+
+function formatUsdComma(amount: number): string {
+  const safe = Math.max(0, Math.round(Number.isFinite(amount) ? amount : 0));
+  return `$${safe.toLocaleString('en-US')}`;
+}
+
+export interface ComputeSpeciesHeartRateInput {
+  seatId: string;
+  mascotId: MascotId;
+  gameId: GameId;
+  /** Strictly public table/pot/match pressure normalized [0..1] — NEVER derived from hidden cards! */
+  publicPressure01: number;
+  isAllIn?: boolean;
+  isMatchPoint?: boolean;
+  isActivelyTargeted?: boolean;
+  /** Optional public tell nudge strictly for transparent Tell-Hunter tells (ignored on savvy bluffers!). */
+  transparentTellNudge01?: number;
+  turnSeq?: number;
+  seed?: number;
+}
+
+/**
+ * Computes a species-authentic, dynamic Heart Rate BPM strictly from PUBLIC game pressure.
+ * Savvy bluffers (`vesper`, `chameleon`, `peacock`, `rocco`) ignore tell nudges and apply
+ * deterministic public-seed Hollywood masking so BPM can NEVER leak hidden cards 1:1.
+ */
+export function computeSpeciesHeartRateBpm(
+  input: ComputeSpeciesHeartRateInput,
+): RivalBiometricTelemetry {
+  const baselineBpm = MASCOT_RESTING_BPM[input.mascotId] ?? 72;
+  const maxSpike = MASCOT_BPM_SPIKE_RANGE[input.mascotId] ?? 42;
+  const basePressure = Math.max(
+    0,
+    Math.min(1, Number.isFinite(input.publicPressure01) ? input.publicPressure01 : 0),
+  );
+
+  // Deterministic public-only micro-variance (±4 BPM) keyed solely by seat, mascot, turnSeq & seed
+  let h = ((input.seed ?? 0x42504d) ^ ((input.turnSeq ?? 0) * 2654435761)) >>> 0;
+  for (let i = 0; i < input.seatId.length; i += 1) {
+    h ^= input.seatId.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  const jitterNorm = ((h >>> 8) % 1000) / 1000; // 0..0.999
+
+  const isSavvyBluffer = SAVVY_BLUFF_MASCOTS.has(input.mascotId);
+  let effectivePressure = basePressure;
+  if (input.isAllIn) effectivePressure = Math.max(effectivePressure, 0.86);
+  if (input.isMatchPoint) effectivePressure = Math.max(effectivePressure, 0.72);
+  if (input.isActivelyTargeted) effectivePressure = Math.min(1, effectivePressure + 0.14);
+
+  if (isSavvyBluffer) {
+    // Savvy bluffers NEVER branch on hidden-card tell nudges; apply Hollywood composure/decoy variance
+    // strictly from public state so swapping hidden cards leaves BPM bit-for-bit identical!
+    const hollywoodOffset = (jitterNorm - 0.5) * 0.14;
+    effectivePressure = Math.max(0, Math.min(1, effectivePressure * 0.92 + hollywoodOffset));
+  } else if (
+    (input.mascotId === 'clover' || input.mascotId === 'barnaby') &&
+    input.transparentTellNudge01 !== undefined &&
+    Number.isFinite(input.transparentTellNudge01)
+  ) {
+    const safeTell = Math.max(0, Math.min(0.22, input.transparentTellNudge01));
+    effectivePressure = Math.min(1, effectivePressure + safeTell);
+  }
+
+  const microSwing = Math.round((jitterNorm - 0.5) * 6); // -3..+3 BPM natural organic rhythm
+  const pressureRise = Math.round(effectivePressure * maxSpike);
+  const heartRateBpm = Math.max(
+    baselineBpm - 2,
+    Math.min(156, baselineBpm + pressureRise + (effectivePressure > 0.08 ? microSwing : 0)),
+  );
+  const delta = heartRateBpm - baselineBpm;
+  const pulseTone: HeartRatePulseTone =
+    effectivePressure >= 0.72 || delta >= 28
+      ? 'spiking'
+      : effectivePressure >= 0.36 || delta >= 12
+        ? 'elevated'
+        : 'calm';
+
+  return {
+    seatId: input.seatId,
+    mascotId: input.mascotId,
+    heartRateBpm,
+    baselineBpm,
+    pressure01: round2(effectivePressure),
+    pulseTone,
+  };
+}
+
+/**
+ * Formats an exact, human-readable Poker All-In needed-outs line (`<= 56` chars, zero ellipsis)
+ * strictly from real `computePokerAllInEquity` `outsCards` (plus legally tabled pre-flop cards).
+ */
+export function formatPokerNeededOutsSummary(
+  seatName: string,
+  outsCards: readonly Card[],
+  cardsToCome: number,
+  isFavorite: boolean,
+  isDrawingDead: boolean,
+  preFlopContext?: {
+    holeCards?: readonly Card[];
+    favoriteHoleCards?: readonly Card[];
+  },
+): string {
+  const upperName = stripEllipsis(seatName || 'PLAYER').toUpperCase();
+  const needVerb = upperName === 'YOU' ? 'NEED' : 'NEEDS';
+  const rankWithArticle = (rank: Rank): string =>
+    `${rank === 14 || rank === 8 ? 'AN' : 'A'} ${getRankShortLabel(rank)}`;
+
+  if (isDrawingDead) {
+    return clampBroadcastTicker(`${upperName} DRAWING DEAD`, 56);
+  }
+  if (cardsToCome <= 0) {
+    return clampBroadcastTicker(
+      isFavorite ? `${upperName} BEST HAND AT SHOWDOWN` : `${upperName} BEHIND AT SHOWDOWN`,
+      56,
+    );
+  }
+  if (outsCards.length === 0) {
+    if (isFavorite) {
+      return clampBroadcastTicker(
+        cardsToCome === 1 ? 'AHEAD · 1 CARD TO COME' : `AHEAD · ${cardsToCome} CARDS TO COME`,
+        56,
+      );
+    }
+    if (cardsToCome >= 3) {
+      const hole = preFlopContext?.holeCards ?? [];
+      const favHole = preFlopContext?.favoriteHoleCards ?? [];
+      if (hole.length === 2 && favHole.length === 2) {
+        const uRanks = [hole[0].rank, hole[1].rank].sort((a, b) => b - a);
+        const fRanks = [favHole[0].rank, favHole[1].rank].sort((a, b) => b - a);
+        const favIsPair = fRanks[0] === fRanks[1];
+        const uIsPair = uRanks[0] === uRanks[1];
+
+        if (uIsPair) {
+          return clampBroadcastTicker(
+            `${upperName} ${needVerb} ${rankWithArticle(uRanks[0])} · ${cardsToCome} TO COME`,
+            56,
+          );
+        }
+        if (favIsPair) {
+          const overcards = uRanks.filter((r) => r > fRanks[0]);
+          if (overcards.length === 2) {
+            return clampBroadcastTicker(
+              `${upperName} ${needVerb} ${getRankShortLabel(overcards[0])} OR ${getRankShortLabel(overcards[1])} · ${cardsToCome} TO COME`,
+              56,
+            );
+          }
+          if (overcards.length === 1) {
+            return clampBroadcastTicker(
+              `${upperName} ${needVerb} ${rankWithArticle(overcards[0])} · ${cardsToCome} TO COME`,
+              56,
+            );
+          }
+        } else {
+          const favSet = new Set<Rank>(fRanks);
+          const liveRanks = uRanks.filter((r) => !favSet.has(r));
+          if (liveRanks.length === 2) {
+            return clampBroadcastTicker(
+              `${upperName} ${needVerb} ${getRankShortLabel(liveRanks[0])} OR ${getRankShortLabel(liveRanks[1])} · ${cardsToCome} TO COME`,
+              56,
+            );
+          }
+          if (liveRanks.length === 1) {
+            return clampBroadcastTicker(
+              `${upperName} ${needVerb} ${rankWithArticle(liveRanks[0])} · ${cardsToCome} TO COME`,
+              56,
+            );
+          }
+        }
+      }
+      return clampBroadcastTicker(`${upperName} ${needVerb} HELP · ${cardsToCome} TO COME`, 56);
+    }
+    return clampBroadcastTicker(
+      cardsToCome === 2 ? `${upperName} ${needVerb} RUNNER-RUNNER` : `${upperName} ${needVerb} CHOP CARD`,
+      56,
+    );
+  }
+
+  const count = outsCards.length;
+  const suitCounts = new Map<Suit, number>();
+  const rankSet = new Set<Rank>();
+  for (const c of outsCards) {
+    suitCounts.set(c.suit, (suitCounts.get(c.suit) ?? 0) + 1);
+    rankSet.add(c.rank);
+  }
+
+  let dominantSuit: Suit | null = null;
+  let dominantSuitCount = 0;
+  for (const [s, n] of suitCounts.entries()) {
+    if (n > dominantSuitCount) {
+      dominantSuit = s;
+      dominantSuitCount = n;
+    }
+  }
+
+  const sortedRanks = Array.from(rankSet).sort((a, b) => b - a);
+  let targetLabel: string;
+  if (dominantSuit && dominantSuitCount >= 7 && dominantSuitCount >= count - 2) {
+    targetLabel = `ANY ${getSuitSymbol(dominantSuit)} (${count} OUTS)`;
+  } else if (sortedRanks.length === 1) {
+    targetLabel = `ANY ${getRankShortLabel(sortedRanks[0])} (${count} OUTS)`;
+  } else if (sortedRanks.length === 2) {
+    targetLabel = `${getRankShortLabel(sortedRanks[0])} OR ${getRankShortLabel(sortedRanks[1])} (${count} OUTS)`;
+  } else if (sortedRanks.length === 3 && count <= 10) {
+    targetLabel = `${getRankShortLabel(sortedRanks[0])}, ${getRankShortLabel(sortedRanks[1])} OR ${getRankShortLabel(sortedRanks[2])} (${count} OUTS)`;
+  } else {
+    targetLabel = `${count} OUTS`;
+  }
+
+  const verb = isFavorite ? 'CLEAN' : needVerb;
+  return clampBroadcastTicker(`${upperName} ${verb} ${targetLabel}`, 56);
+}
+
+export interface BuildPokerAllInSplitInput {
+  allInRunoutActive: boolean;
+  potChips: number;
+  blindsLabel: string;
+  communityCards: readonly Card[];
+  deadCards?: readonly Card[];
+  allTableSeats: ReadonlyArray<{
+    seatId: string;
+    name: string;
+    mascotId?: MascotId;
+    isHuman: boolean;
+    stackChips: number;
+    committedChips: number;
+    folded: boolean;
+    eliminated: boolean;
+    holeCards: readonly Card[];
+  }>;
+  heartRateBySeat?: Readonly<Record<string, number>>;
+  tablePace?: TablePaceSetting;
+}
+
+function formatPokerRankWord(rank: number): string {
+  if (rank === 14) return 'Ace';
+  if (rank === 13) return 'King';
+  if (rank === 12) return 'Queen';
+  if (rank === 11) return 'Jack';
+  return String(rank);
+}
+
+function formatPokerRankPluralWord(rank: number): string {
+  if (rank === 14) return 'Aces';
+  if (rank === 13) return 'Kings';
+  if (rank === 12) return 'Queens';
+  if (rank === 11) return 'Jacks';
+  return `${rank}s`;
+}
+
+/**
+ * Produces Plate `05` WSOP-style specific hand labels (`"Pocket Jacks"`, `"Ace-King High"`,
+ * `"Pair of Kings"`, `"Two Pair (Aces & 7s)"`, `"King-High Flush"`, `"Royal Flush"`) strictly
+ * from legally tabled hole cards + community cards.
+ */
+function formatPokerAllInBroadcastHandLabel(
+  holeCards: readonly Card[],
+  communityCards: readonly Card[],
+  fallbackCategoryLabel: string,
+): string {
+  const combined = [...holeCards, ...communityCards];
+  if (combined.length < 2) return fallbackCategoryLabel;
+
+  const isPocketPair =
+    holeCards.length === 2 && holeCards[0].rank === holeCards[1].rank;
+
+  // Pre-flop (2 hole cards only)
+  if (combined.length < 5) {
+    if (isPocketPair) {
+      return `Pocket ${formatPokerRankPluralWord(holeCards[0].rank)}`;
+    }
+    const sortedHole = [...holeCards].sort((a, b) => b.rank - a.rank);
+    if (sortedHole.length >= 2) {
+      return `${formatPokerRankWord(sortedHole[0].rank)}-${formatPokerRankWord(sortedHole[1].rank)} High`;
+    }
+    return fallbackCategoryLabel;
+  }
+
+  const score = evaluatePokerHand(combined).score;
+  const cat = score >>> 20;
+  const r1 = (score >>> 16) & 0xf;
+  const r2 = (score >>> 12) & 0xf;
+  switch (cat) {
+    case 8:
+      return r1 === 14 ? 'Royal Flush' : `${formatPokerRankWord(r1)}-High Straight Flush`;
+    case 7:
+      return `Four ${formatPokerRankPluralWord(r1)}`;
+    case 6:
+      return `Full House (${formatPokerRankPluralWord(r1)} full of ${formatPokerRankPluralWord(r2)})`;
+    case 5:
+      return `${formatPokerRankWord(r1)}-High Flush`;
+    case 4:
+      return `${formatPokerRankWord(r1)}-High Straight`;
+    case 3:
+      return `Three ${formatPokerRankPluralWord(r1)}`;
+    case 2:
+      return `Two Pair (${formatPokerRankPluralWord(r1)} & ${formatPokerRankPluralWord(r2)})`;
+    case 1:
+      if (isPocketPair && holeCards[0].rank === r1) {
+        return `Pocket ${formatPokerRankPluralWord(r1)}`;
+      }
+      return `Pair of ${formatPokerRankPluralWord(r1)}`;
+    case 0:
+    default:
+      return r2 >= 2
+        ? `${formatPokerRankWord(r1)}-${formatPokerRankWord(r2)} High`
+        : `${formatPokerRankWord(r1)}-High`;
+  }
+}
+
+/**
+ * North Star Plate `05` — Real exact Poker All-In Head-to-Head / Multiway Split-Screen telemetry.
+ * STRICT ZERO-LEAK GATE: Returns `null` unless `allInRunoutActive === true` and >= 2 live seats
+ * have legally tabled 2-card hole hands!
+ */
+export function buildPokerAllInSplitTelemetry(
+  input: BuildPokerAllInSplitInput,
+): PokerAllInSplitTelemetry | null {
+  if (!input.allInRunoutActive) return null;
+  const contenders = input.allTableSeats.filter(
+    (s) => !s.folded && !s.eliminated && s.holeCards.length === 2,
+  );
+  if (contenders.length < 2) return null;
+
+  const equityResult = computePokerAllInEquity(
+    contenders.map((s) => ({
+      seatId: s.seatId,
+      holeCards: [s.holeCards[0], s.holeCards[1]] as [Card, Card],
+    })),
+    input.communityCards,
+    input.deadCards ?? [],
+  );
+
+  const cardsToCome = Math.max(0, 5 - Math.min(5, input.communityCards.length));
+  const streetLabel =
+    input.communityCards.length >= 5
+      ? 'SHOWDOWN'
+      : input.communityCards.length === 4
+        ? 'TURN · 1 CARD TO COME'
+        : input.communityCards.length === 3
+          ? 'FLOP · 2 CARDS TO COME'
+          : 'PRE-FLOP ALL-IN';
+
+  const seatById = new Map(contenders.map((s) => [s.seatId, s]));
+  const favoriteEq = equityResult.seats.find((s) => s.isFavorite) ?? equityResult.seats[0];
+  const favoriteSrc = favoriteEq ? seatById.get(favoriteEq.seatId) : undefined;
+  const seats: PokerAllInSplitSeatTelemetry[] = equityResult.seats.map((eq) => {
+    const src = seatById.get(eq.seatId)!;
+    const bpm =
+      input.heartRateBySeat?.[eq.seatId] ??
+      (src.mascotId ? MASCOT_RESTING_BPM[src.mascotId] + 32 : 108);
+    return {
+      seatId: src.seatId,
+      name: src.name,
+      ...(src.mascotId ? { mascotId: src.mascotId } : {}),
+      isHuman: src.isHuman,
+      stackChips: src.stackChips,
+      committedChips: src.committedChips,
+      holeCards: [{ ...src.holeCards[0] }, { ...src.holeCards[1] }],
+      handLabel: formatPokerAllInBroadcastHandLabel(
+        src.holeCards,
+        input.communityCards,
+        eq.currentCategoryLabel,
+      ),
+      winProbabilityPct: eq.winPct,
+      tieProbabilityPct: eq.tiePct,
+      isFavorite: eq.isFavorite,
+      isDrawingDead: eq.isDrawingDead,
+      neededOutsSummary: formatPokerNeededOutsSummary(
+        src.name,
+        eq.outsCards,
+        cardsToCome,
+        eq.isFavorite,
+        eq.isDrawingDead,
+        cardsToCome >= 3
+          ? {
+              holeCards: src.holeCards,
+              favoriteHoleCards: favoriteSrc?.holeCards,
+            }
+          : undefined,
+      ),
+      heartRateBpm: bpm,
+    };
+  });
+
+  // Sort chip leader across ALL seats (with human tiebreak stable); omit bare "$0" label when every table chip is in the pot
+  const leaderSeat = [...input.allTableSeats].sort((a, b) => b.stackChips - a.stackChips)[0] ?? contenders[0];
+  const hasChipsBehind = (leaderSeat?.stackChips ?? 0) > 0;
+  const chipLeader = {
+    seatId: leaderSeat.seatId,
+    name: leaderSeat.name,
+    stackChips: leaderSeat.stackChips,
+    label: hasChipsBehind
+      ? `${leaderSeat.name} (${formatUsdComma(leaderSeat.stackChips)})`
+      : '',
+  };
+
+  const favorite = seats.find((s) => s.isFavorite) ?? seats[0];
+  const underdog = seats.find((s) => s.seatId !== favorite.seatId) ?? seats[1];
+  const headlineCallout = clampBroadcastTicker(
+    underdog
+      ? `${favorite.name.toUpperCase()} ${Math.round(favorite.winProbabilityPct)}% · ${underdog.neededOutsSummary}`
+      : `ALL-IN POT ${formatUsdComma(input.potChips)}`,
+    84,
+  );
+
+  const pace = normalizeTablePace(input.tablePace ?? DEFAULT_TABLE_PACE);
+  const paceMult = BROADCAST_PACE_MULTIPLIERS[tablePaceToBroadcastPreset(pace)];
+  const baseSweat = cardsToCome === 1 ? 1600 : cardsToCome === 2 ? 1500 : 1400;
+  const sweatDwellMs = Math.max(900, Math.round(baseSweat * paceMult));
+
+  return {
+    active: true,
+    potChips: Math.max(0, Math.round(input.potChips)),
+    blindsLabel: stripEllipsis(input.blindsLabel),
+    streetLabel,
+    cardsToCome,
+    chipLeader,
+    seats,
+    headlineCallout,
+    sweatDwellMs,
+  };
+}
+
+export interface BuildOldMaidFinalDrawInput {
+  activePlayersWithCards: number;
+  donorId: string;
+  donorName: string;
+  donorMascot?: MascotId;
+  donorHandCount: number;
+  donorPairsCount: number;
+  /** Strictly ignored when `isHeroDrawing === true` — ONLY copied for CPU-vs-CPU or post-draw replay! */
+  donorCardsForSpectatorXRay?: readonly Card[];
+  drawerId: string;
+  drawerName: string;
+  drawerMascot?: MascotId;
+  drawerHandCount: number;
+  drawerPairsCount: number;
+  isHeroDrawing: boolean;
+  isPostDrawReplay?: boolean;
+  donorBpm?: number;
+  drawerBpm?: number;
+  turnSeq?: number;
+  tablePace?: TablePaceSetting;
+}
+
+/**
+ * North Star Plate `06` — Old Maid World Invitational Final-2 Split-Screen telemetry.
+ * STRICT ZERO-SPOILER INVARIANT: `spectatorXRayCards` is ALWAYS `undefined` whenever
+ * `isHeroDrawing === true` (`isSpectatorXRayLegal === false`), even if donor cards are passed!
+ */
+export function buildOldMaidFinalDrawTelemetry(
+  input: BuildOldMaidFinalDrawInput,
+): OldMaidFinalDrawTelemetry | null {
+  const isFinalTwo =
+    input.activePlayersWithCards === 2 &&
+    input.donorHandCount === 2 &&
+    input.drawerHandCount === 1;
+  if (!isFinalTwo) return null;
+
+  // Strictly legal ONLY for CPU-vs-CPU spectator draws (neither Hero drawing NOR Hero as donor) or post-draw replay!
+  const isHumanDonor = !input.donorMascot && input.donorId === 'human';
+  const isSpectatorXRayLegal =
+    (!input.isHeroDrawing && !isHumanDonor) || input.isPostDrawReplay === true;
+  const publicShift = (((input.turnSeq ?? 0) * 7) % 11) - 5; // -5..+5 purely public turn jitter
+  let bluffIndexPct: number;
+  let hoverTellCommentary: string;
+  if (isHumanDonor) {
+    // Hero is the 2-card donor and a rival is drawing from Hero: NEVER default to Cleo ('vesper')!
+    bluffIndexPct = Math.max(25, Math.min(85, 58 + publicShift));
+    const drawerUpper = stripEllipsis(input.drawerName || 'RIVAL').toUpperCase();
+    const humanDonorLines: readonly [string, string] = [
+      `${drawerUpper} EYING YOUR FINAL TWO — HOLD YOUR POKER FACE`,
+      `FINAL 50/50 DRAW — ${drawerUpper} REACHING FOR YOUR FAN`,
+    ];
+    hoverTellCommentary = humanDonorLines[Math.abs(input.turnSeq ?? 0) % humanDonorLines.length];
+  } else {
+    const donorMascot = input.donorMascot ?? 'vesper';
+    const baseBluff = OLD_MAID_ARCHETYPE_BLUFF_INDEX[donorMascot] ?? 55;
+    bluffIndexPct = Math.max(10, Math.min(95, baseBluff + publicShift));
+    const tellPair = OLD_MAID_FINAL_HOVER_TELLS[donorMascot] ?? OLD_MAID_FINAL_HOVER_TELLS.vesper;
+    hoverTellCommentary = tellPair[Math.abs(input.turnSeq ?? 0) % tellPair.length];
+  }
+  const bluffTier: 'LOW' | 'MEDIUM' | 'HIGH' =
+    bluffIndexPct >= 70 ? 'HIGH' : bluffIndexPct >= 40 ? 'MEDIUM' : 'LOW';
+
+  const pace = normalizeTablePace(input.tablePace ?? DEFAULT_TABLE_PACE);
+  const paceMult = BROADCAST_PACE_MULTIPLIERS[tablePaceToBroadcastPreset(pace)];
+  const sweatDwellMs = Math.max(900, Math.round(1450 * paceMult));
+
+  return {
+    active: true,
+    isHeroDrawing: input.isHeroDrawing,
+    isSpectatorXRayLegal,
+    donorId: input.donorId,
+    donorName: input.donorName,
+    ...(input.donorMascot ? { donorMascot: input.donorMascot } : {}),
+    drawerId: input.drawerId,
+    drawerName: input.drawerName,
+    ...(input.drawerMascot ? { drawerMascot: input.drawerMascot } : {}),
+    donorPairsCount: input.donorPairsCount,
+    drawerPairsCount: input.drawerPairsCount,
+    oddsLabel: '50% MAID / 50% PAIR',
+    bluffIndexPct,
+    bluffTier,
+    hoverTellCommentary,
+    ...(isSpectatorXRayLegal && input.donorCardsForSpectatorXRay
+      ? {
+          spectatorXRayCards: input.donorCardsForSpectatorXRay.map((c) => ({ ...c })),
+        }
+      : {}),
+    donorBpm: input.donorBpm ?? (input.donorMascot ? MASCOT_RESTING_BPM[input.donorMascot] + 24 : 96),
+    drawerBpm:
+      input.drawerBpm ??
+      (input.drawerMascot ? MASCOT_RESTING_BPM[input.drawerMascot] + 28 : 112),
+    sweatDwellMs,
+  };
+}
+
+export interface GoFishPublicAskHistoryEvent {
+  seq?: number;
+  kind: string;
+  actorId: string;
+  targetId?: string;
+  rank?: Rank;
+  count?: number;
+}
+
+export interface BuildGoFishBroadcastMonitorInput {
+  isHeroTurn: boolean;
+  oceanCount: number;
+  humanHand: readonly Card[];
+  selectedHeroRank?: Rank | null;
+  pendingAskForHuman?: {
+    askerId: string;
+    askerName: string;
+    rank: Rank;
+    headline?: string;
+  } | null;
+  activeAskBeat?: GoFishActiveAskBeat | null;
+  lastAskSummary?: string;
+  rivals: ReadonlyArray<{
+    seatId: string;
+    name: string;
+    mascotId: MascotId;
+    title: string;
+    handCount: number;
+    booksCompleted: number;
+    heartRateBpm?: number;
+  }>;
+  /** Strictly PUBLIC ask history — NEVER pass rival hands! */
+  publicHistory: ReadonlyArray<GoFishPublicAskHistoryEvent>;
+  /** Publicly completed book ranks already retired from active play (auto-cleared from lastSoughtRanks). */
+  retiredRanks?: ReadonlySet<Rank>;
+  tablePace?: TablePaceSetting;
+}
+
+function formatBroadcastRankPlural(rank: Rank): string {
+  const plural = getRankPluralLabel(rank);
+  // Keep numeric plurals natural ('5s', '10s') — never ugly '5S'/'10S' — while uppercasing word ranks ('JACKS', 'ACES').
+  if (/^\d+s$/i.test(plural)) {
+    return `${plural.slice(0, -1)}s`;
+  }
+  return plural.toUpperCase();
+}
+
+function conjugateAskVerb(askerName: string): 'ASK' | 'ASKS' {
+  return /^you$/i.test(askerName.trim()) ? 'ASK' : 'ASKS';
+}
+
+/**
+ * North Star Plates `07`–`09` — Pure public-memory Go Fish Tight+PiP & Dual-Monitor telemetry.
+ * STRICT ZERO-LEAK INVARIANT: Never inspects rival hidden hands — `lastSoughtRanks`, `lastAskedRank`,
+ * `suspicionMeter`, and `espnCommentaryTicker` are derived 100% from public ask history & felt counts!
+ */
+export function buildGoFishBroadcastMonitorTelemetry(
+  input: BuildGoFishBroadcastMonitorInput,
+): GoFishBroadcastMonitorTelemetry {
+  const retired = input.retiredRanks ?? new Set<Rank>();
+  const soughtBySeat = new Map<string, Rank[]>();
+  const recentMissBySeat = new Map<string, boolean>();
+  const recentRobbedBySeat = new Map<string, boolean>();
+
+  for (let i = input.publicHistory.length - 1; i >= 0; i -= 1) {
+    const ev = input.publicHistory[i];
+    if (
+      ev.rank !== undefined &&
+      !retired.has(ev.rank) &&
+      (ev.kind === 'ask' ||
+        ev.kind === 'hook_ask' ||
+        ev.kind === 'ask_hit' ||
+        ev.kind === 'ask_miss' ||
+        ev.kind === 'hook_win' ||
+        ev.kind === 'hook_loss')
+    ) {
+      const list = soughtBySeat.get(ev.actorId) ?? [];
+      if (!list.includes(ev.rank) && list.length < 3) {
+        list.push(ev.rank);
+        soughtBySeat.set(ev.actorId, list);
+      }
+      if (!recentMissBySeat.has(ev.actorId) && (ev.kind === 'ask_miss' || ev.kind === 'hook_loss')) {
+        recentMissBySeat.set(ev.actorId, true);
+      }
+      if (ev.targetId && !recentRobbedBySeat.has(ev.targetId) && (ev.kind === 'ask_hit' || ev.kind === 'hook_win')) {
+        recentRobbedBySeat.set(ev.targetId, true);
+      }
+    }
+  }
+
+  const activeAskerId = input.pendingAskForHuman?.askerId ?? input.activeAskBeat?.askerId;
+  const activeTargetId = input.pendingAskForHuman
+    ? 'human'
+    : input.activeAskBeat?.targetId;
+
+  const totalBooksCompleted = input.rivals.reduce((acc, r) => acc + r.booksCompleted, 0);
+  const rivals: GoFishRivalMonitorTelemetry[] = input.rivals.map((r) => {
+    const lastSoughtRanks = soughtBySeat.get(r.seatId) ?? [];
+    const lastSoughtRank = lastSoughtRanks[0];
+    const wasRobbed = recentRobbedBySeat.get(r.seatId) === true;
+    const missedRecently = recentMissBySeat.get(r.seatId) === true;
+    let suspicionMeter: GoFishSuspicionMeter = 'CALM';
+    if (r.handCount <= 2 || wasRobbed) {
+      suspicionMeter = 'NERVOUS';
+    } else if (lastSoughtRanks.length >= 2 || r.booksCompleted >= 2) {
+      suspicionMeter = 'SUSPICIOUS';
+    } else if (lastSoughtRanks.length === 1 || missedRecently) {
+      suspicionMeter = 'CURIOUS';
+    }
+
+    const isWatchingPip = Boolean(
+      (input.pendingAskForHuman && r.seatId !== input.pendingAskForHuman.askerId) ||
+        (input.activeAskBeat &&
+          r.seatId !== input.activeAskBeat.askerId &&
+          r.seatId !== input.activeAskBeat.targetId),
+    );
+
+    return {
+      seatId: r.seatId,
+      name: r.name,
+      mascotId: r.mascotId,
+      title: r.title,
+      handCount: r.handCount,
+      booksCompleted: r.booksCompleted,
+      lastSoughtRanks,
+      ...(lastSoughtRank !== undefined ? { lastSoughtRank, lastAskedRank: lastSoughtRank } : {}),
+      askedRanks: [...lastSoughtRanks],
+      suspicionMeter,
+      isWatchingPip,
+      heartRateBpm: r.heartRateBpm ?? MASCOT_RESTING_BPM[r.mascotId] + 10,
+    };
+  });
+
+  // Exact legal Hero hand highlighting (gold rim glow)
+  let highlightMatchingCardIds: string[] = [];
+  let mustGiveMatchingCards = false;
+  if (input.pendingAskForHuman) {
+    highlightMatchingCardIds = input.humanHand
+      .filter((c) => c.rank === input.pendingAskForHuman!.rank)
+      .map((c) => c.id);
+    mustGiveMatchingCards = highlightMatchingCardIds.length > 0;
+  } else if (input.isHeroTurn && input.selectedHeroRank) {
+    highlightMatchingCardIds = input.humanHand
+      .filter((c) => c.rank === input.selectedHeroRank)
+      .map((c) => c.id);
+  }
+
+  let mode: GoFishBroadcastMonitorTelemetry['mode'] = 'idle';
+  if (input.pendingAskForHuman || input.activeAskBeat) {
+    mode = 'tight_pip_ask';
+  } else if (input.isHeroTurn && rivals.filter((r) => r.handCount > 0).length >= 2) {
+    mode = 'dual_target_select';
+  }
+
+  const soughtRank =
+    input.pendingAskForHuman?.rank ?? input.activeAskBeat?.rank ?? input.selectedHeroRank ?? undefined;
+  const askBannerText = input.pendingAskForHuman
+    ? stripEllipsis(
+        input.pendingAskForHuman.headline ||
+          `${input.pendingAskForHuman.askerName.toUpperCase()}: GOT ANY ${formatBroadcastRankPlural(input.pendingAskForHuman.rank)}?`,
+      )
+    : input.activeAskBeat
+      ? stripEllipsis(
+          `${input.activeAskBeat.askerName.toUpperCase()} ${conjugateAskVerb(input.activeAskBeat.askerName)} ${input.activeAskBeat.targetName.toUpperCase()} FOR ${formatBroadcastRankPlural(input.activeAskBeat.rank)}`,
+        )
+      : undefined;
+
+  // Build crisp public-memory ESPN commentary ticker (<= 96 chars, zero hidden-card peeking!)
+  let espnCommentaryTicker: string;
+  if (input.pendingAskForHuman) {
+    const rkPlural = formatBroadcastRankPlural(input.pendingAskForHuman.rank);
+    espnCommentaryTicker = mustGiveMatchingCards
+      ? `${input.pendingAskForHuman.askerName.toUpperCase()} CALLED ${rkPlural} · YOU HOLD ${highlightMatchingCardIds.length} MATCHING · OCEAN: ${input.oceanCount}`
+      : `${input.pendingAskForHuman.askerName.toUpperCase()} CALLED ${rkPlural} · EMPTY POCKET — SEND THEM FISHING · OCEAN: ${input.oceanCount}`;
+  } else if (input.activeAskBeat) {
+    const rkPlural = formatBroadcastRankPlural(input.activeAskBeat.rank);
+    const askerUpper = input.activeAskBeat.askerName.toUpperCase();
+    const targetUpper = input.activeAskBeat.targetName.toUpperCase();
+    const isHumanAsker = input.activeAskBeat.askerId === 'human' || askerUpper === 'YOU';
+    if (input.activeAskBeat.outcome === 'gave_cards') {
+      const goAgain = isHumanAsker ? 'YOU GO AGAIN' : `${askerUpper} GOES AGAIN`;
+      const cardWord = input.activeAskBeat.count === 1 ? 'CARD' : 'CARDS';
+      espnCommentaryTicker = `MATCH FOR ${rkPlural}! +${input.activeAskBeat.count} ${cardWord} · ${goAgain} · OCEAN ${input.oceanCount}`;
+    } else if (input.activeAskBeat.outcome === 'go_fish') {
+      const drawNote = isHumanAsker
+        ? `TAP POND (${input.oceanCount} LEFT)`
+        : `${askerUpper} DRAWS (${input.oceanCount} LEFT)`;
+      espnCommentaryTicker = `GO FISH FOR ${rkPlural}! ${drawNote}`;
+    } else {
+      espnCommentaryTicker = `ASKING ${targetUpper} FOR ${rkPlural} · OCEAN ${input.oceanCount}`;
+    }
+  } else {
+    const publicClueRival = rivals.find((r) => r.lastSoughtRank !== undefined);
+    if (publicClueRival && publicClueRival.lastSoughtRank !== undefined) {
+      espnCommentaryTicker = `DECISION POINT: ${publicClueRival.name.toUpperCase()} ASKED FOR ${formatBroadcastRankPlural(publicClueRival.lastSoughtRank)} EARLIER · OCEAN: ${input.oceanCount} CARDS`;
+    } else {
+      espnCommentaryTicker = `LIVE GO FISH TABLE · OCEAN: ${input.oceanCount} CARDS · WATCH WHO ASKS WHAT`;
+    }
+  }
+
+  const pace = normalizeTablePace(input.tablePace ?? DEFAULT_TABLE_PACE);
+  const paceMult = BROADCAST_PACE_MULTIPLIERS[tablePaceToBroadcastPreset(pace)];
+  const cpuAskDwellMs = Math.max(550, Math.round(GO_FISH_CPU_ASK_DWELL_MS * paceMult));
+
+  return {
+    active: true,
+    mode,
+    ...(activeAskerId ? { askerId: activeAskerId } : {}),
+    ...(input.pendingAskForHuman?.askerName || input.activeAskBeat?.askerName
+      ? { askerName: input.pendingAskForHuman?.askerName ?? input.activeAskBeat?.askerName }
+      : {}),
+    ...(activeTargetId ? { targetId: activeTargetId } : {}),
+    ...(input.pendingAskForHuman
+      ? { targetName: 'You' }
+      : input.activeAskBeat?.targetName
+        ? { targetName: input.activeAskBeat.targetName }
+        : {}),
+    ...(soughtRank !== undefined ? { soughtRank } : {}),
+    ...(askBannerText ? { askBannerText } : {}),
+    ...(input.lastAskSummary ? { lastAskSummary: stripEllipsis(input.lastAskSummary) } : {}),
+    ...(input.activeAskBeat !== undefined ? { activeAskBeat: input.activeAskBeat } : {}),
+    mustGiveMatchingCards,
+    highlightMatchingCardIds,
+    oceanCount: Math.max(0, input.oceanCount),
+    totalBooksCompleted,
+    cpuAskDwellMs,
+    rivals,
+    espnCommentaryTicker: clampBroadcastTicker(espnCommentaryTicker, 96),
+  };
+}
+
+export interface BuildCrossGameEspnTickerInput {
+  gameId: GameId;
+  headline?: string;
+  pokerAllInSplit?: PokerAllInSplitTelemetry | null;
+  oldMaidFinalDraw?: OldMaidFinalDrawTelemetry | null;
+  goFishMonitor?: GoFishBroadcastMonitorTelemetry | null;
+  warDepth?: number;
+  warPotSize?: number;
+  warRoundNumber?: number;
+  warHumanDeckCount?: number;
+  warRivalDeckCount?: number;
+  oldMaidActivePlayers?: number;
+  oldMaidSettledHeadline?: string;
+  heartsMoonThreatName?: string;
+  heartsQueenLive?: boolean;
+  ginStockCount?: number;
+  ginKnockLimit?: number;
+  crazyActiveSuit?: Suit;
+  crazyOneCardName?: string;
+  blackjackDealerLabel?: string;
+  blackjackShoeRemaining?: number;
+  pokerPotChips?: number;
+  pokerStreetLabel?: string;
+  pokerSettledHeadline?: string;
+}
+
+/**
+ * Generates a single-line deadpan ESPN sports-broadcast commentary ticker across ALL 8 games
+ * (strictly `<= 96` chars, ZERO ellipsis, ZERO AI cliché filler).
+ */
+export function buildCrossGameEspnTickerLine(input: BuildCrossGameEspnTickerInput): string {
+  if (input.pokerAllInSplit?.active) {
+    return clampBroadcastTicker(
+      `ALL-IN ${formatUsdComma(input.pokerAllInSplit.potChips)} · ${input.pokerAllInSplit.headlineCallout}`,
+      96,
+    );
+  }
+  if (input.oldMaidFinalDraw?.active) {
+    return clampBroadcastTicker(
+      `FINAL TWO · ${input.oldMaidFinalDraw.oddsLabel} · ${input.oldMaidFinalDraw.hoverTellCommentary}`,
+      96,
+    );
+  }
+  if (input.goFishMonitor?.active && input.goFishMonitor.espnCommentaryTicker) {
+    return clampBroadcastTicker(input.goFishMonitor.espnCommentaryTicker, 96);
+  }
+
+  switch (input.gameId) {
+    case 'classic_war': {
+      const depth = input.warDepth ?? 0;
+      const pot = input.warPotSize ?? 0;
+      if (depth >= 2) {
+        return clampBroadcastTicker(`DOUBLE WAR LIVE · ${pot} CARDS ON THE FELT · EVERY ROYAL COUNTS`, 96);
+      }
+      if (depth === 1) {
+        return clampBroadcastTicker(`WAR DECLARED · ${pot} CARDS IN THE POT · WINNER TAKES ALL`, 96);
+      }
+      if (input.warHumanDeckCount !== undefined && input.warRivalDeckCount !== undefined) {
+        const rd = Math.max(1, input.warRoundNumber ?? 1);
+        return clampBroadcastTicker(
+          `CLASSIC WAR · ROUND ${rd} · YOU ${input.warHumanDeckCount} vs ${input.warRivalDeckCount} CARDS`,
+          96,
+        );
+      }
+      return clampBroadcastTicker('CLASSIC WAR LIVE · FLIP HIGH TO CLAIM THE POT', 96);
+    }
+    case 'hearts': {
+      if (input.heartsMoonThreatName) {
+        return clampBroadcastTicker(
+          `MOON WATCH · ${input.heartsMoonThreatName.toUpperCase()} COLLECTING EVERY PENALTY CARD`,
+          96,
+        );
+      }
+      if (input.heartsQueenLive) {
+        return clampBroadcastTicker('HEARTS LIVE · QUEEN OF SPADES STILL UNPLAYED — WATCH SPADES', 96);
+      }
+      return clampBroadcastTicker(input.headline || 'HEARTS LIVE · DODGE PENALTY POINTS AND CONTROL THE LEAD', 96);
+    }
+    case 'gin_rummy': {
+      const stock = input.ginStockCount ?? 20;
+      const limit = input.ginKnockLimit ?? 10;
+      if (stock <= 6) {
+        return clampBroadcastTicker(
+          `LATE STOCK ALERT · ${stock} CARDS LEFT · KNOCK AT ${limit} OR PLAY FOR WALL DRAW`,
+          96,
+        );
+      }
+      return clampBroadcastTicker(
+        `GIN RUMMY LIVE · KNOCK LIMIT ${limit} · STOCK: ${stock} CARDS REMAINING`,
+        96,
+      );
+    }
+    case 'crazy_eights': {
+      if (input.crazyOneCardName) {
+        return clampBroadcastTicker(
+          `LAST-CARD ALERT · ${input.crazyOneCardName.toUpperCase()} DOWN TO ONE CARD`,
+          96,
+        );
+      }
+      const suitTag = input.crazyActiveSuit ? `ACTIVE SUIT ${getSuitSymbol(input.crazyActiveSuit)}` : 'WILD 8s LIVE';
+      return clampBroadcastTicker(`CRAZY EIGHTS LIVE · ${suitTag} · MATCH SUIT, RANK, OR DROP AN 8`, 96);
+    }
+    case 'old_maid': {
+      if (input.oldMaidSettledHeadline) {
+        return clampBroadcastTicker(
+          `OLD MAID FINAL · ${stripEllipsis(input.oldMaidSettledHeadline).toUpperCase()}`,
+          96,
+        );
+      }
+      const alive = input.oldMaidActivePlayers ?? 0;
+      if (alive >= 2) {
+        return clampBroadcastTicker(
+          `OLD MAID LIVE · ${alive} PLAYERS IN · PAIR DOWN AND DODGE THE LONE QUEEN`,
+          96,
+        );
+      }
+      return clampBroadcastTicker(
+        'OLD MAID LIVE · PAIR DOWN FAST AND READ EVERY TABLE TELL',
+        96,
+      );
+    }
+    case 'poker_holdem': {
+      if (input.pokerSettledHeadline) {
+        return clampBroadcastTicker(
+          `NO-LIMIT HOLD’EM · ${stripEllipsis(input.pokerSettledHeadline).toUpperCase()}`,
+          96,
+        );
+      }
+      return clampBroadcastTicker(
+        `NO-LIMIT HOLD’EM · ${(input.pokerStreetLabel || 'LIVE HAND').toUpperCase()} · POT ${formatUsdComma(input.pokerPotChips ?? 0)}`,
+        96,
+      );
+    }
+    case 'blackjack': {
+      const rawDealer = stripEllipsis(input.blackjackDealerLabel || 'UPCARD LIVE').toUpperCase();
+      const dealerPart = /^DEALER\b/.test(rawDealer) ? rawDealer : `DEALER ${rawDealer}`;
+      return clampBroadcastTicker(
+        `CASINO BLACKJACK · ${dealerPart} · SHOE: ${input.blackjackShoeRemaining ?? 0}`,
+        96,
+      );
+    }
+    case 'go_fish':
+    default:
+      return clampBroadcastTicker(input.headline || 'CLASSIC CARD TABLE LIVE', 96);
+  }
+}
+
+export function buildBroadcastDwellCue(
+  beatKind: string,
+  baseDwellMs: number,
+  tablePace: TablePaceSetting = DEFAULT_TABLE_PACE,
+  allowPreRevealSilenceDrop = false,
+): BroadcastDwellCue {
+  const paceMult = BROADCAST_PACE_MULTIPLIERS[tablePaceToBroadcastPreset(normalizeTablePace(tablePace))];
+  return {
+    beatKind,
+    dwellMs: Math.max(450, Math.round(baseDwellMs * paceMult)),
+    allowPreRevealSilenceDrop,
   };
 }

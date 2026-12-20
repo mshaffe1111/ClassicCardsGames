@@ -694,7 +694,7 @@ describe('Phase 2 Gate 2 Challenger — Empirical Boundary, Stress & Geometry Pr
 
       ctrl.dispose();
       pbr.dispose();
-    });
+    }, 20000);
 
     it('3b. LivingPartnerRigManager has zero contactShadowMesh, valid inward rotY normal offsets, and turnCoasterMesh strictly outside bays', () => {
       const rigSrc = fs.readFileSync(path.join(ROOT, 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');

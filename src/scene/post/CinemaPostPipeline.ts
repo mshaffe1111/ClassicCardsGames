@@ -671,6 +671,8 @@ export class CinemaPostPipeline {
       splitVertical: boolean;
       primaryFrac?: number;
       gutterPx?: number;
+      onBeforePrimaryPass?: () => void;
+      onAfterPrimaryPass?: () => void;
       onBeforeSecondaryPass?: () => void;
       onAfterSecondaryPass?: () => void;
     },
@@ -733,25 +735,34 @@ export class CinemaPostPipeline {
         this.renderer.autoClear = false;
 
         // Pane A: Primary Camera (Portrait Top 46% / Wide Left 50%)
-        rt.viewport.set(pX, pY, pW, pH);
-        rt.scissor.set(pX, pY, pW, pH);
-        rt.scissorTest = true;
-        this.renderer.setRenderTarget(rt);
-        this.renderer.clear(true, true, false);
-        this.renderer.render(scene, primaryCam);
-        totalCalls += this.renderer.info.render.calls;
-        totalTris += this.renderer.info.render.triangles;
+        opts.onBeforePrimaryPass?.();
+        try {
+          rt.viewport.set(pX, pY, pW, pH);
+          rt.scissor.set(pX, pY, pW, pH);
+          rt.scissorTest = true;
+          this.renderer.setRenderTarget(rt);
+          this.renderer.clear(true, true, false);
+          this.renderer.render(scene, primaryCam);
+          totalCalls += this.renderer.info.render.calls;
+          totalTris += this.renderer.info.render.triangles;
+        } finally {
+          opts.onAfterPrimaryPass?.();
+        }
 
         // Pane B: Secondary Camera (Portrait Bottom 54% / Wide Right 50%)
         opts.onBeforeSecondaryPass?.();
-        rt.viewport.set(sX, sY, sW, sH);
-        rt.scissor.set(sX, sY, sW, sH);
-        rt.scissorTest = true;
-        this.renderer.setRenderTarget(rt);
-        this.renderer.clear(true, true, false);
-        this.renderer.render(scene, secondaryCam);
-        totalCalls += this.renderer.info.render.calls;
-        totalTris += this.renderer.info.render.triangles;
+        try {
+          rt.viewport.set(sX, sY, sW, sH);
+          rt.scissor.set(sX, sY, sW, sH);
+          rt.scissorTest = true;
+          this.renderer.setRenderTarget(rt);
+          this.renderer.clear(true, true, false);
+          this.renderer.render(scene, secondaryCam);
+          totalCalls += this.renderer.info.render.calls;
+          totalTris += this.renderer.info.render.triangles;
+        } finally {
+          opts.onAfterSecondaryPass?.();
+        }
       } else {
         this.renderer.setRenderTarget(null);
         this.renderer.setScissorTest(false);
@@ -763,24 +774,32 @@ export class CinemaPostPipeline {
         this.renderer.setScissorTest(true);
 
         // Pane A: Primary Camera
-        this.renderer.setViewport(pX * invPr, pY * invPr, pW * invPr, pH * invPr);
-        this.renderer.setScissor(pX * invPr, pY * invPr, pW * invPr, pH * invPr);
-        this.renderer.clear(true, true, false);
-        this.renderer.render(scene, primaryCam);
-        totalCalls += this.renderer.info.render.calls;
-        totalTris += this.renderer.info.render.triangles;
+        opts.onBeforePrimaryPass?.();
+        try {
+          this.renderer.setViewport(pX * invPr, pY * invPr, pW * invPr, pH * invPr);
+          this.renderer.setScissor(pX * invPr, pY * invPr, pW * invPr, pH * invPr);
+          this.renderer.clear(true, true, false);
+          this.renderer.render(scene, primaryCam);
+          totalCalls += this.renderer.info.render.calls;
+          totalTris += this.renderer.info.render.triangles;
+        } finally {
+          opts.onAfterPrimaryPass?.();
+        }
 
         // Pane B: Secondary Camera
         opts.onBeforeSecondaryPass?.();
-        this.renderer.setViewport(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
-        this.renderer.setScissor(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
-        this.renderer.clear(true, true, false);
-        this.renderer.render(scene, secondaryCam);
-        totalCalls += this.renderer.info.render.calls;
-        totalTris += this.renderer.info.render.triangles;
+        try {
+          this.renderer.setViewport(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
+          this.renderer.setScissor(sX * invPr, sY * invPr, sW * invPr, sH * invPr);
+          this.renderer.clear(true, true, false);
+          this.renderer.render(scene, secondaryCam);
+          totalCalls += this.renderer.info.render.calls;
+          totalTris += this.renderer.info.render.triangles;
+        } finally {
+          opts.onAfterSecondaryPass?.();
+        }
       }
     } finally {
-      opts.onAfterSecondaryPass?.();
       if (rt) {
         rt.viewport.set(0, 0, fullW, fullH);
         rt.scissor.set(0, 0, fullW, fullH);
@@ -804,6 +823,170 @@ export class CinemaPostPipeline {
     }
 
     // Shared 35mm HDR selective bloom + per-venue ACESFilmic composite over BOTH split-screen panes!
+    this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.quadMesh.material = this.extractMat;
+    this.renderer.setRenderTarget(this.bloomExtractRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.downMat.uniforms.tInput.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.downMat;
+    this.renderer.setRenderTarget(this.bloomDownRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.upMat.uniforms.tInput.value = this.bloomDownRT!.texture;
+    this.upMat.uniforms.tDetail.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.upMat;
+    this.renderer.setRenderTarget(this.bloomUpRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.compositeMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
+    this.quadMesh.material = this.compositeMat;
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    return {
+      drawCalls: totalCalls,
+      triangles: totalTris,
+      usedPostPipeline: true,
+    };
+  }
+
+  /**
+   * Renders the primary camera full-screen plus 1..N normalized WebGL2 scissor overlay feeds
+   * (live top-right PiP reaction cam `07` or Dual Straight-On Rival TV Monitors `08`/`09`)
+   * inside the shared HDR scene render target (`0` extra VRAM!), then composites once through
+   * the 35mm Kodak 5219 selective bloom & per-venue ACESFilmic pass.
+   */
+  public renderWithOverlayFeeds(
+    scene: THREE.Scene,
+    mainCam: THREE.PerspectiveCamera,
+    overlayFeeds: ReadonlyArray<{
+      camera: THREE.PerspectiveCamera;
+      rectNorm: { x: number; y: number; w: number; h: number };
+      onBeforePass?: () => void;
+      onAfterPass?: () => void;
+    }>,
+  ): CinemaRenderStats {
+    if (overlayFeeds.length === 0) {
+      return this.render(scene, mainCam);
+    }
+
+    const drawSize = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(drawSize);
+    const fullW = Math.max(64, Math.floor(drawSize.x));
+    const fullH = Math.max(64, Math.floor(drawSize.y));
+    const pr = Math.max(1, this.renderer.getPixelRatio());
+    const usePost = this.isEnabled() && this.ensureTargets(fullW, fullH);
+    const prevAutoClear = this.renderer.autoClear;
+    const prevClearColor = new THREE.Color();
+    const prevClearAlpha = this.renderer.getClearAlpha();
+    this.renderer.getClearColor(prevClearColor);
+
+    let totalCalls = 0;
+    let totalTris = 0;
+    const rt = usePost ? this.sceneRT : null;
+    try {
+      if (rt) {
+        rt.viewport.set(0, 0, fullW, fullH);
+        rt.scissor.set(0, 0, fullW, fullH);
+        rt.scissorTest = false;
+        this.renderer.setRenderTarget(rt);
+        this.renderer.autoClear = true;
+        this.renderer.render(scene, mainCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+
+        this.renderer.autoClear = false;
+        for (const feed of overlayFeeds) {
+          const rx = THREE.MathUtils.clamp(feed.rectNorm.x, 0, 0.96);
+          const ry = THREE.MathUtils.clamp(feed.rectNorm.y, 0, 0.96);
+          const rw = THREE.MathUtils.clamp(feed.rectNorm.w, 0.04, 1 - rx);
+          const rh = THREE.MathUtils.clamp(feed.rectNorm.h, 0.04, 1 - ry);
+          const glX = Math.floor(rx * fullW);
+          const glW = Math.max(16, Math.floor(rw * fullW));
+          const glH = Math.max(16, Math.floor(rh * fullH));
+          // Convert top-left CSS Y into Three.js bottom-left WebGL scissor Y
+          const glY = Math.max(0, fullH - Math.floor((ry + rh) * fullH));
+          feed.camera.aspect = glW / Math.max(1, glH);
+          feed.camera.clearViewOffset();
+          feed.camera.updateProjectionMatrix();
+
+          feed.onBeforePass?.();
+          try {
+            rt.viewport.set(glX, glY, glW, glH);
+            rt.scissor.set(glX, glY, glW, glH);
+            rt.scissorTest = true;
+            this.renderer.setRenderTarget(rt);
+            this.renderer.clear(true, true, false);
+            this.renderer.render(scene, feed.camera);
+            totalCalls += this.renderer.info.render.calls;
+            totalTris += this.renderer.info.render.triangles;
+          } finally {
+            feed.onAfterPass?.();
+          }
+        }
+      } else {
+        const invPr = 1 / pr;
+        this.renderer.setRenderTarget(null);
+        this.renderer.setScissorTest(false);
+        this.renderer.setViewport(0, 0, fullW * invPr, fullH * invPr);
+        this.renderer.autoClear = true;
+        this.renderer.render(scene, mainCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+
+        this.renderer.autoClear = false;
+        this.renderer.setScissorTest(true);
+        for (const feed of overlayFeeds) {
+          const rx = THREE.MathUtils.clamp(feed.rectNorm.x, 0, 0.96);
+          const ry = THREE.MathUtils.clamp(feed.rectNorm.y, 0, 0.96);
+          const rw = THREE.MathUtils.clamp(feed.rectNorm.w, 0.04, 1 - rx);
+          const rh = THREE.MathUtils.clamp(feed.rectNorm.h, 0.04, 1 - ry);
+          const glX = Math.floor(rx * fullW) * invPr;
+          const glW = Math.max(16, Math.floor(rw * fullW)) * invPr;
+          const glH = Math.max(16, Math.floor(rh * fullH)) * invPr;
+          const glY = Math.max(0, fullH - Math.floor((ry + rh) * fullH)) * invPr;
+          feed.camera.aspect = glW / Math.max(1, glH);
+          feed.camera.clearViewOffset();
+          feed.camera.updateProjectionMatrix();
+
+          feed.onBeforePass?.();
+          try {
+            this.renderer.setViewport(glX, glY, glW, glH);
+            this.renderer.setScissor(glX, glY, glW, glH);
+            this.renderer.clear(true, true, false);
+            this.renderer.render(scene, feed.camera);
+            totalCalls += this.renderer.info.render.calls;
+            totalTris += this.renderer.info.render.triangles;
+          } finally {
+            feed.onAfterPass?.();
+          }
+        }
+      }
+    } finally {
+      if (rt) {
+        rt.viewport.set(0, 0, fullW, fullH);
+        rt.scissor.set(0, 0, fullW, fullH);
+        rt.scissorTest = false;
+      }
+      this.renderer.setScissorTest(false);
+      this.renderer.autoClear = prevAutoClear;
+      this.renderer.setClearColor(prevClearColor, prevClearAlpha);
+      const cssW = fullW / pr;
+      const cssH = fullH / pr;
+      this.renderer.setRenderTarget(null);
+      this.renderer.setViewport(0, 0, cssW, cssH);
+    }
+
+    if (!usePost) {
+      return {
+        drawCalls: totalCalls,
+        triangles: totalTris,
+        usedPostPipeline: false,
+      };
+    }
+
     this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
     this.quadMesh.material = this.extractMat;
     this.renderer.setRenderTarget(this.bloomExtractRT);

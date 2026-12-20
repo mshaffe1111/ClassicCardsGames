@@ -11,7 +11,10 @@ function computeBuildId() {
   if (process.env.APP_BUILD_ID) return process.env.APP_BUILD_ID;
   const now = new Date();
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}-g4`;
+  const id = `${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}-${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}-g4`;
+  // Pin once per Vite process so multi-pass plugins (VitePWA) never drift buildId!
+  process.env.APP_BUILD_ID = id;
+  return id;
 }
 
 export default defineConfig(({ command }) => {
@@ -19,6 +22,7 @@ export default defineConfig(({ command }) => {
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
   const version = pkg.version ?? '2.0.0';
   const buildId = command === 'build' ? computeBuildId() : 'dev-local';
+  let resolvedOutDir = path.resolve(__dirname, 'dist');
 
   return {
     base: './',
@@ -29,15 +33,24 @@ export default defineConfig(({ command }) => {
     plugins: [
       {
         name: 'the-classics-version-stamp',
-        buildStart() {
+        configResolved(config) {
+          resolvedOutDir = path.resolve(config.root, config.build.outDir);
+        },
+        closeBundle() {
           if (command === 'build') {
-            const versionPath = path.resolve(__dirname, 'public/version.json');
+            // [BUG-RA-P0-01] Write version.json directly to THIS build's outDir after public/ copy
+            // (never mutating shared public/version.json where concurrent scratch builds can race!)
             const payload = {
               buildId,
               version,
               builtAt: new Date().toISOString(),
             };
-            fs.writeFileSync(versionPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+            fs.mkdirSync(resolvedOutDir, { recursive: true });
+            fs.writeFileSync(
+              path.join(resolvedOutDir, 'version.json'),
+              `${JSON.stringify(payload, null, 2)}\n`,
+              'utf8',
+            );
           }
         },
       },
@@ -50,19 +63,12 @@ export default defineConfig(({ command }) => {
           skipWaiting: true,
           clientsClaim: true,
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
-          // Complete Hero First-Match Offline Precache (<= 7.5 MB total!):
-          // App shell + Hero Pullman Express & Park Bench Tables + Vegas Strip Jumbo '74 Deck + Core Cast + Music/Ambience + Foley SFX
+          // Lean Offline App-Shell Precache (strictly < 5.5 MB total, keeping cold boot < 8 MB!):
+          // All venue rooms, GLB tables, character plates, decks, music & ambience stream lazily and cache via NetworkFirst.
           globPatterns: [
             '**/*.{js,css,html,ico,svg,woff,woff2,webmanifest}',
-            'models/{pullman_express_table,park_bench_table}.glb',
-            'art/backdrops/pullman_express.webp',
-            'art/worlds_v2/park_bench/*.webp',
-            'art/decks_v3/vegas_jumbo_1974/{atlas_52,back}.webp',
-            'art/characters/{sloppy_pig,sly_cat}/{north_base,north_grip_cap,west_3q,west_3q_blink_eyes,west_grip_cap,expr_core_2x2,avatar}.webp',
-            'audio/ambience/{pullman_express,park_bench}.mp3',
-            'audio/music/track_01.mp3',
-            'audio/sfx/{ui_click,cedar_card_slap_01,cedar_card_slide_01,cedar_book_thump,card_snap_01,card_slide_01}.wav',
-            'audio/sfx/{voice_barnaby_cheer,table_cam_whoosh,peel_tick,xray_sting,stolen_royal_chime}.mp3',
+            'art/decks_v3/vegas_jumbo_1974/back.webp',
+            'audio/sfx/ui_click.wav',
           ],
           globIgnores: ['**/version.json'],
           navigateFallbackDenylist: [/version\.json/, /\/audio\//, /\/(art|models|textures)\//],
@@ -96,6 +102,16 @@ export default defineConfig(({ command }) => {
       sourcemap: false,
       cssMinify: true,
       chunkSizeWarningLimit: 1200,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('node_modules/three/')) return 'vendor-three';
+            if (id.includes('/src/games/MultiGameController')) return 'game-engines';
+            if (id.includes('/src/ui/ParlorBanterEngine')) return 'parlor-banter';
+            return undefined;
+          },
+        },
+      },
     },
   };
 });

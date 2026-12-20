@@ -107,6 +107,42 @@ export interface DirectorGameplayBeat {
 
 export type SplitScreenMode = 'rival_vs_felt' | 'rival_vs_rival';
 
+export type SplitScreenLayout = 'auto' | 'side_by_side' | 'stacked';
+
+/** Normalized CSS-origin viewport rect (`x, y` from top-left in `[0..1]`, matching BroadcastChrome / Mobile UI bezels 1:1). */
+export interface NormalizedViewportRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Live WebGL2 scissor Picture-in-Picture reaction feed (`07` Go Fish / War / Poker bystander cam). */
+export interface BroadcastPipFeedSpec {
+  seatOrId: string;
+  rectNorm: NormalizedViewportRect;
+  label?: string;
+  shallowDofBokeh?: boolean;
+}
+
+/** Live WebGL2 straight-on `0°` rival TV monitor scissor feed (`08`/`09` Go Fish / multi-rival target selection). */
+export interface BroadcastMonitorFeedSpec {
+  seatOrId: string;
+  rectNorm: NormalizedViewportRect;
+  label?: string;
+  isSelected?: boolean;
+  isTargetable?: boolean;
+}
+
+export interface ActiveMultiFeedLayoutState {
+  splitLeftRect: NormalizedViewportRect | null;
+  splitRightRect: NormalizedViewportRect | null;
+  pipRect: NormalizedViewportRect | null;
+  dualMonitorRects: NormalizedViewportRect[];
+  activeSeatIds: string[];
+  activeMascotIds: MascotId[];
+}
+
 export interface DirectorShotRequest {
   preset: DirectorShotPreset;
   focusSeatOrId?: string | PokerSeatKey;
@@ -114,8 +150,14 @@ export interface DirectorShotRequest {
   focusSeat?: string | PokerSeatKey;
   /** Split-screen duel layout: 'rival_vs_felt' (default, 2P climax / board) or 'rival_vs_rival' (AI vs AI face-off!). */
   splitMode?: SplitScreenMode;
+  /** Explicit split orientation override: 'auto' (side_by_side Landscape/Desktop, stacked Portrait), 'side_by_side', or 'stacked'. */
+  splitLayout?: SplitScreenLayout;
   /** Secondary rival seat/id for Pane B when splitMode === 'rival_vs_rival'. */
   secondaryFocusSeatOrId?: string | PokerSeatKey;
+  /** Seated Human Head-Turn POV: keep camera anchored at seated eyes and pivot lookAt cleanly left/right/down without swinging position. */
+  gazePivotOnly?: boolean;
+  /** Shallow-DOF background bokeh emphasis for straight-on `0°` close-ups & split-screen duels. */
+  shallowDofBokeh?: boolean;
   yawOffsetRad?: number;
   pitchOffsetRad?: number;
   zoomFactor?: number;
@@ -128,7 +170,10 @@ export interface NormalizedDirectorShot {
   preset: DirectorShotPreset;
   focusSeatOrId: string | null;
   splitMode: SplitScreenMode;
+  splitLayout: SplitScreenLayout;
   secondaryFocusSeatOrId: string | null;
+  gazePivotOnly: boolean;
+  shallowDofBokeh: boolean;
   yawOffsetRad: number;
   pitchOffsetRad: number;
   zoomFactor: number;
@@ -142,7 +187,10 @@ export interface DirectorShotState {
   isDirectorOwned: boolean;
   focusSeatOrId: string | null;
   splitMode?: SplitScreenMode;
+  splitLayout?: SplitScreenLayout;
   secondaryFocusSeatOrId?: string | null;
+  gazePivotOnly?: boolean;
+  shallowDofBokeh?: boolean;
   yawOffsetRad: number;
   pitchOffsetRad: number;
   zoomFactor: number;
@@ -336,6 +384,12 @@ export interface PokerBlackjackVisualState {
   blackjackInsuranceActive?: boolean;
   /** Monotonic Blackjack payout event driving physical 3D Dealer-to-Player winning clay chip flights (3:2 / 1:1 / loss rake)! */
   blackjackPayoutEvent?: BlackjackPayoutVisualEvent | null;
+  /** Seats that busted out (`$0` in Poker) or cleared early (Old Maid): brief bust reaction then vacate seat cleanly! */
+  departedSeatKeys?: PokerSeatKey[];
+  /** Player IDs that have departed the table cleanly (vacates chair — zero frozen empty-handed mannequins!). */
+  departedPlayerIds?: string[];
+  /** Actionable matching Hero card IDs to rim-glow gold during Go Fish asks / target picks (`07`–`09`). */
+  highlightMatchingCardIds?: string[];
 }
 
 export interface FeltGhostSlipSpec {
@@ -495,6 +549,19 @@ export interface DirectorVisualApi {
     hoverYawRad?: number,
     breathingScale?: number,
   ): void;
+  // --- North Star v2.5 Multi-Viewport TV Feeds, Empty-Chair Seat Departure & VO Lip-Sync APIs ---
+  setPipFeed?(spec: BroadcastPipFeedSpec | null): void;
+  setDualMonitorFeeds?(feeds: BroadcastMonitorFeedSpec[] | null): void;
+  getActiveMultiFeedLayout?(): ActiveMultiFeedLayoutState;
+  setSeatDeparted?(
+    seatOrId: string,
+    departed: boolean,
+    opts?: { bustReactionMs?: number },
+  ): boolean;
+  setHighlightedHeroCardIds?(cardIds: string[] | null): void;
+  /** Live zero-GC Audio VO RMS provider (`getActiveVocalEnvelope(mascotId) -> 0..1`) driving seamless jaw/muzzle talk bounce. */
+  setVocalEnvelopeProvider?(provider: ((mascotId?: MascotId) => number) | null): void;
+  setRivalVocalEnvelope?(seatOrId: string, amplitude01: number): void;
 }
 
 declare global {
@@ -560,13 +627,53 @@ const PRESET_DEFAULTS: Readonly<
   table_showcase_overhead: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
   cross_table_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
   classic_seated: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 360 },
-  player_ots: { yaw: -0.1, pitch: 0.0, zoom: 1.0, blendMs: 0 },
-  side_duel_angle: { yaw: 0.1, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  // North Star Dead-Level x = 0 Primary & 6-Max Framing (zero crooked diagonal yaw skew!)
+  player_ots: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  side_duel_angle: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   rival_pan_iso: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 480 },
   overhead_set_showcase: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   master_establishing: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   split_screen_duel: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
 };
+
+export function clampNormalizedViewportRect(rect: NormalizedViewportRect): NormalizedViewportRect {
+  const x = clampFinite(rect.x, 0, 0, 0.96);
+  const y = clampFinite(rect.y, 0, 0, 0.96);
+  const w = clampFinite(rect.w, 0.2, 0.04, 1 - x);
+  const h = clampFinite(rect.h, 0.2, 0.04, 1 - y);
+  return { x, y, w, h };
+}
+
+/**
+ * Hard Zero-Duplicate Character Guard across ALL concurrent WebGL2 scissor feeds
+ * (`splitLeft !== splitRight`, `pip !== mainFocus`, `dual[0] !== dual[1]`, checking BOTH seatId AND mascotId!).
+ */
+export function deduplicateMultiFeedSeats<
+  T extends { seatId: string; mascotId?: MascotId | string | null },
+>(
+  candidates: readonly T[],
+  exclude?: readonly { seatId?: string | null; mascotId?: MascotId | string | null }[],
+): T[] {
+  const usedSeats = new Set<string>();
+  const usedMascots = new Set<string>();
+  if (exclude) {
+    for (const ex of exclude) {
+      if (ex.seatId) usedSeats.add(String(ex.seatId).toLowerCase());
+      if (ex.mascotId) usedMascots.add(String(ex.mascotId).toLowerCase());
+    }
+  }
+  const out: T[] = [];
+  for (const item of candidates) {
+    const sKey = String(item.seatId || '').toLowerCase();
+    const mKey = item.mascotId ? String(item.mascotId).toLowerCase() : '';
+    if (!sKey || usedSeats.has(sKey)) continue;
+    if (mKey && usedMascots.has(mKey)) continue;
+    usedSeats.add(sKey);
+    if (mKey) usedMascots.add(mKey);
+    out.push(item);
+  }
+  return out;
+}
 
 export function normalizeDirectorShotRequest(req: DirectorShotRequest): NormalizedDirectorShot {
   const preset: DirectorShotPreset = DIRECTOR_SHOT_PRESETS.includes(req.preset)
@@ -575,11 +682,16 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
   const def = PRESET_DEFAULTS[preset];
   // Enforce safe 2.5D stop-motion yaw cones on whip_pan_chain (<= +-14 deg West/East, <= +-16 deg North)
   const maxYaw = preset === 'whip_pan_chain' ? 0.28 : 0.72;
+  const splitLayout: SplitScreenLayout =
+    req.splitLayout === 'side_by_side' || req.splitLayout === 'stacked' ? req.splitLayout : 'auto';
   return {
     preset,
-    focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : null,
+    focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : req.focusSeat ? String(req.focusSeat) : null,
     splitMode: req.splitMode === 'rival_vs_rival' ? 'rival_vs_rival' : 'rival_vs_felt',
+    splitLayout,
     secondaryFocusSeatOrId: req.secondaryFocusSeatOrId ? String(req.secondaryFocusSeatOrId) : null,
+    gazePivotOnly: Boolean(req.gazePivotOnly),
+    shallowDofBokeh: Boolean(req.shallowDofBokeh),
     yawOffsetRad: clampFinite(req.yawOffsetRad, def.yaw, -maxYaw, maxYaw),
     pitchOffsetRad: clampFinite(req.pitchOffsetRad, def.pitch, -0.24, 0.42),
     zoomFactor: clampFinite(req.zoomFactor, def.zoom, 0.62, 1.42),
