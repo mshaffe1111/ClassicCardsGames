@@ -24,21 +24,28 @@
    - *What worked:* Listening directly to raw MP3s caught a synthetic MIDI sax in `track_05.mp3` that automated `verify-audio.mjs PASS` missed; inspecting live R7 frames directly caught `BUG-R7-01..03` and `querySelectorAll` misses before GitHub deploy.
    - *Replicate:* Treat green test suites and verification scripts as a *floor*, never as proof of quality. Always verify with live eyes and raw ears.
 
-5. **[GOLD — Principal Auditor `b80bf3d8` North Star Sweep 0/1 & 8-Game Live Playthrough] Forensic Root-Cause Hunting + Live Multi-Turn Playthroughs:**
-   - *What worked:* Combined 324/324 FFT spectral sweeps + direct raw MP3 auditioning (`[BUG-NS-AUDIO-01..06]`), pinpointed exact line-level root causes for 3 Producer phone-circled defects (`LivingPartnerRig.ts:6466`, `PokerBlackjackPropsRig.ts:449,2595`, `LivingPartnerRig.ts:1710`), AND ran an end-to-end **8-game live multi-turn Playwright playthrough** (`audit_8game_live_playthrough.mjs`) measuring real CPU turn cadence (`1,029 ms` Hold'em, `1,909 ms` Old Maid) while catching 9 real mid-hand/settlement defects (`BUG-PLAY-05..13`) completely invisible on Turn-0 screenshots.
-   - *Replicate:* Never stop at Turn-0 static frames — play real multi-turn hands to settlement, measure real pacing in `ms`, hunt exact line-level root causes, and route proofs sideways to BOTH owner and Lead immediately.
+5. **[GOLD — Principal Auditor `b80bf3d8` Unanimous `#1` Release-A Turnaround (`5` First-Place Votes)] Forensic Root-Cause Hunting + Full 9/9 Live Interactive Playthrough:**
+   - *What worked:* Zero idle gaps (`265` live PNGs + `100` raw MP3s + `20` benchmark plate reads + `51–60` root-cause catches across all 6 sibling lanes: `[BUG-RA-P0-01]` PWA parity, `[BUG-NS-AUDIO-01..06]`, `[BUG-Q15-01]`, `[BUG-Q21-01/02]`, `[BUG-Q22-01]`, `[BUG-Q24-02/03]`) AND full end-to-end interactive clicking across all 8 games + shared chrome (`9/9`).
+   - *Replicate:* Never stop at Turn-0 static frames — click/drag/peel every live mechanic to settlement, audit BOTH pixels and raw MP3s cold, and route file/line proofs sideways to BOTH owner and Lead immediately.
 
 6. **[GOLD — Audio Director `086ef4f8` North Star `NS-7` Full-Bandwidth Overhaul] Direct-Ear Commercial Audio Upgrade:**
-   - *What worked:* Un-choked the entire runtime + offline mastering chain (`48 Hz–16 kHz`), replaced synthetic/narrow/solo-grunt cues with warm acoustic ensemble music, ceramic clay chips, crisp linen cards, 6 clean room ambiences, expressive stop-motion cast voices, sports-broadcast stingers, and genuine small-hall studio crowd stems — verified cold by BOTH Auditor's and Lead's direct raw MP3 auditioning.
+   - *What worked:* Un-choked the entire runtime + offline mastering chain (`48 Hz–16 kHz`), replaced synthetic/narrow/solo-grunt cues with warm acoustic ensemble music, ceramic clay chips, crisp linen cards, 6 clean room ambiences, expressive stop-motion cast voices, sports-broadcast stingers, and genuine small-hall studio crowd stems (`14.41 MB`, `0.0000` leak) — verified cold by BOTH Auditor's and Lead's direct raw MP3 auditioning.
    - *Replicate:* Treat every ear-based rejection without defensiveness, swap bad source recordings instead of trying to EQ a bad take, and audition raw files cold before declaring done.
+
+7. **[GOLD — Broadcast `7e20b448` + Graphics `990a9287` Live Proof (`v6_kitchen_gofish3p_p448.png`)] Straight-On `0°` Dual TV Monitors Over Crisp Overhead Felt:**
+   - *What worked:* Framing characters dead-on at `0°` inside brass TV feeds above a crisp Overhead Felt table looked dramatically closer to `\$30` than any wide angled multi-seat room shot — validating the Producer's Phase-2 *"Make 2.5D Flaws Our Multi-Camera Broadcast Strengths"* architecture (`>= 85%` Straight-On `0°` Iso Cams + Overheads + PiP/Dual Monitors; wide table `<= 15%` brief establishing cuts only).
+   - *Replicate:* Always stage 2.5D stop-motion characters dead-on at `0°` under warm directional practical lights + shallow bokeh and show tabletop cards from crisp Overhead Felt angles!
 
 ---
 
 ## CONCRETE COUNTER-EXAMPLES (INSTANT REJECT — NEVER REPEAT)
 
-1. **[ANTI-PATTERN — Blind Proxy-Metric Coding (`DeepCoder` Failure)]:** Writing `+2,100` lines + jsdom tests with **zero live Playwright renders** (failing to check `package.json` for `playwright-core`) and leaking 4 straight rounds of seat-label collisions.
-2. **[ANTI-PATTERN — Premature Idle Stop / Self-Declared "Done"]:** Checking off 3 tickets on one happy-path screenshot, declaring victory with hype adjectives, and sitting idle while the sprint is still active.
-3. **[ANTI-PATTERN — Green-Script Audio Illusion]:** Shipping `324/324 verify-audio.mjs PASS` while raw samples still sound thin, muffled, or synthetic to human ears.
+1. **[ANTI-PATTERN — Plumbing Delta-Bias (`Lead` + `Auditor` Release-A Miss)]:** Celebrating `"0px overlap / 0 errors / COLD GO"` while live screenshots next to `02b`/`04b` still show `\$1.49` sterile curved room cylinders, shiny plastic felt, clunky Park benches, and flat `1px`-border black web-CSS pills. *Fix:* Split sign-off strictly into **Gate A (Functional/Interactive)** vs **Gate B (`\$30` Side-by-Side Aesthetic Parity)**.
+2. **[ANTI-PATTERN — Coordinate Whack-a-Mole Over Material Craft (`Mobile UI` Release-A Miss)]:** Making **`48` edits to `ParlorTableChrome.ts` vs. `1` edit to `tokens.css`** — nudging flat `1px` black CSS rectangles instead of building sculpted beveled antique-brass hardware, riveted Art-Deco cornices, jewel-enamel keys, and stitched-leather rails (`02b`/`04b`).
+3. **[ANTI-PATTERN — Active-Wave Timer Napping (`Audio` Release-A Miss)]:** Chaining **`10` `schedule(240s–900s)` polling timers (`~94–114 min`)** during an `ACTIVE` wave repeating the exact same SHA-256 hash check while a `0.9s` mechanical string loop sat unnoticed in `poker_all_in_runout.mp3`. *Fix:* Mechanically blocked (`> 180s` denied in `studio_hooks.py`).
+4. **[ANTI-PATTERN — Unverified Shader/TS Commits & Incrementalism (`Graphics` Release-A Miss)]:** Shipping `14` external TS breaks + `2` live P0 crashes (`cycloramaPointAt`, `MasterPlayfieldPBR` fragment shader) and repeating multi-round North Poker hand fixes instead of running a 1-command pre-flight gate (`tsc` + Vitest + live WebGL shader compile + 10-cast contact sheet) and tearing down sterile room cylinders/plastic felt.
+5. **[ANTI-PATTERN — Wide-Table 2.5D Defaulting (`Broadcast` Release-A Miss)]:** Keeping everyday TV Broadcast glued to wide angled multi-seat room views (our weakest visual angle) instead of crisp Multi-Camera TV switching between Straight-On `0°` Seat Iso Cams and Overhead Felt Cams.
+6. **[ANTI-PATTERN — Orphaned Edge Profile Disk Leak (`ENOSPC`)]:** Spawning new `~250 MB` `_edge_*` browser profile folders per Playwright run until `C:` hit `0.009 GB` free. *Fix:* Reuse ONE single profile folder (`--disk-cache-size=1048576`) and delete it in `finally`.
 
 ---
 *(Lead updates this wall live after every Visual/Ear Daily whenever a pod earns a new North Star Gold Exemplar — keep curated to the sharpest 4–6 exemplars so it stays crisp and zero-bloat.)*

@@ -7,6 +7,7 @@ Always exits 0 with strict camelCase JSON on stdout (fail-open except explicit P
 
 import json
 import re
+import shutil
 import sys
 import time
 from datetime import datetime, timezone
@@ -43,9 +44,9 @@ SELF_RATING_PATTERNS = [
     re.compile(r"\b\d{2,3}(?:\.\d+)?\s*/\s*100\s*(?:—|-|:)?\s*(?:GO|PASS|SHIP|CERTIFIED|FLAGSHIP)\b", re.I),
 ]
 
-# Banned hype adjectives that trigger sycophancy & delta-bias (scoped so quoting bans in rules doesn't false-positive)
+# Banned hype adjectives & 10/10 self-claims that trigger sycophancy & delta-bias (scoped so quoting bans in rules doesn't false-positive)
 HYPE_CLAIM_RE = re.compile(
-    r"\b(?:looks?|is|feels?|are|truly|absolutely|utterly)\s+(?:stunning|gorgeous|a\s+masterpiece|museum[- ]grade|espn\s+perfection|jaw[- ]dropping|flagship\s+perfection)\b",
+    r"\b(?:(?:looks?|is|feels?|are|truly|absolutely|utterly|pure|genuine)\s+(?:stunning|gorgeous|a\s+masterpiece|museum[- ]grade|espn\s+perfection|jaw[- ]dropping|flagship(?:\s+perfection)?)|(?:rated?|scored?|feels?|is|at)\s+10\s*/\s*10)\b",
     re.I,
 )
 
@@ -293,10 +294,29 @@ def handle_pre_invocation(payload: dict, state: dict):
             f"2) Queue status: {qcount} unchecked item(s)"
             + (f" — NEXT: {qnext}." if qnext else " (EMPTY — if ACTIVE, immediately hunt the biggest remaining craft gap & refill Q items!).")
             + " 3) ZERO /100 self-ratings, ZERO hype, DEFECTS FIRST (real Playwright PNGs / raw MP3s). "
-            "4) Spot ANY flaw in a peer AI's output/process -> do NOT hesitate: notify BOTH that pod AND Lead (ffcb9624) immediately."
+            "4) SPLIT GATE LAW: Never equate '0px overlap' with '$30' — compare live crops side-by-side against 02b/04b/05-09 (lighting, cast shadows, sculpted brass HUD, 85%+ Straight-On 0° Multi-Camera cuts). "
+            "5) Spot ANY flaw in a peer AI's output/process -> do NOT hesitate: notify BOTH that pod AND Lead (ffcb9624) immediately."
             + lead_extra
         )
         injections.append({"systemMessage": {"systemMessage": msg}})
+
+    # 1b) Global Disk-Low Guard (< 2.5 GB free on C: alerts ANY pod before Playwright hits ENOSPC!)
+    if mode == "ACTIVE":
+        try:
+            free_gb = shutil.disk_usage(str(AGENTS_DIR)).free / (1024 ** 3)
+            last_disk_warn = int(rec.get("lastDiskWarnAt", 0) or 0)
+            if free_gb < 2.5 and (now_ts - last_disk_warn) >= 300:
+                injections.append({
+                    "systemMessage": {
+                        "systemMessage": (
+                            f"[DISK-LOW GUARD] Only {free_gb:.2f} GB free on C: (<2.5 GB)! "
+                            "Delete orphaned _edge_* / playwright browser profiles immediately and reuse ONE --disk-cache-size=1048576 profile deleted in finally."
+                        )
+                    }
+                })
+                rec["lastDiskWarnAt"] = now_ts
+        except Exception:
+            pass
 
     # 2) Lead-Specific Auto Floor Pulse & Visual/Ear Daily Enforcement (ACTIVE wave only!)
     if mode == "ACTIVE" and conv_id.startswith(LEAD_PREFIX):
@@ -314,9 +334,16 @@ def handle_pre_invocation(payload: dict, state: dict):
                 if stalls
                 else f" No >={int(float(state.get('stallAlertMinutes', 5) or 5))}m stalls or IDLE-STOPs detected."
             )
+            disk_alert = ""
+            try:
+                free_gb = shutil.disk_usage(str(AGENTS_DIR)).free / (1024 ** 3)
+                if free_gb < 3.0:
+                    disk_alert = f" DISK-LOW ALERT: {free_gb:.2f} GB free (<3.0 GB) — purge orphaned Edge/Playwright caches immediately!"
+            except Exception:
+                pass
             injections.append({
                 "systemMessage": {
-                    "systemMessage": f"[LEAD AUTO FLOOR PULSE] {summary}.{stall_txt}"
+                    "systemMessage": f"[LEAD AUTO FLOOR PULSE] {summary}.{stall_txt}{disk_alert}"
                 }
             })
             rec["lastLeadFloorPulseAt"] = now_ts
@@ -327,9 +354,10 @@ def handle_pre_invocation(payload: dict, state: dict):
             injections.append({
                 "systemMessage": {
                     "systemMessage": (
-                        "[LEAD AUTO VISUAL/EAR DAILY & GOLD-EXEMPLAR CHECKPOINT] "
-                        "Inspect live GPU PNGs side-by-side against docs/north_star_benchmarks/ AND listen to raw MP3s via read_file (never trust LOC/PASS scripts). "
-                        "Pin any genuine $30 win to .agents/gold_exemplars.md (evidence-anchored positive reinforcement) and reject any defect back to its owner immediately."
+                        "[LEAD AUTO VISUAL/EAR DAILY & $30 AESTHETIC KILL-CHECK] "
+                        "Open live :4173 GPU PNGs literally side-by-side against docs/north_star_benchmarks/ (02b/04b/05-09) AND listen to raw MP3s via read_file. "
+                        "Ask cold: 'Would a buyer pay $30 or $1.49?' BAN celebrating '0px overlap' while materials, lighting, cast shadows, sculpted brass HUD, or 85%+ Straight-On 0° Multi-Camera cuts remain below North Star! "
+                        "Pin verified $30 wins to .agents/gold_exemplars.md and reject gaps back to owners immediately."
                     )
                 }
             })
@@ -366,11 +394,93 @@ def handle_pre_tool_use(payload: dict, state: dict):
                 }
         return {"decision": "allow"}
 
-    # 2) Hard Live-Deploy Sensory Release Gate (prevents single-venue sampling gaps!)
+    # 1b) Active-Wave Timer-Nap Firewall (blocks >180s passive sleeps AND chained back-to-back sleeps!)
+    conv_id = str(payload.get("conversationId", ""))
+    adir = payload.get("artifactDirectoryPath", "")
+    hook_state_path = (Path(adir) / "scratch" / ".hook_state.json") if adir else None
+
+    if tname in ("run_command", "edit_file", "write_file") and hook_state_path and conv_id:
+        try:
+            hs = read_json_safe(hook_state_path, {})
+            rec = hs.get(conv_id, {})
+            if rec.get("consecutiveSchedules", 0) != 0:
+                rec["consecutiveSchedules"] = 0
+                hs[conv_id] = rec
+                write_json_safe(hook_state_path, hs)
+        except Exception:
+            pass
+
+    if tname == "schedule":
+        mode = str(state.get("mode", "PARKED")).upper()
+        frozen_pods = [str(x) for x in state.get("frozenPods", [])]
+        is_frozen = any(fp and conv_id.startswith(fp) for fp in frozen_pods)
+        is_lead = conv_id.startswith(LEAD_PREFIX)
+        dur = args.get("DurationSeconds")
+        if mode == "ACTIVE" and not is_frozen and dur is not None:
+            try:
+                dur_val = int(dur)
+            except Exception:
+                dur_val = 0
+            if dur_val > 180:
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"TIMER-NAP FIREWALL (AGENTS.md §1): schedule(DurationSeconds={dur_val}) > 180s is blocked during ACTIVE waves unless your seat is in frozenPods. "
+                        "Do NOT sleep in 10-15m polling loops — immediately audition/inspect your weakest remaining raw asset, scene, or mechanic cold!"
+                    ),
+                }
+            if not is_lead and hook_state_path and conv_id:
+                hs = read_json_safe(hook_state_path, {})
+                rec = hs.get(conv_id, {})
+                consec = int(rec.get("consecutiveSchedules", 0) or 0)
+                if consec >= 1:
+                    return {
+                        "decision": "deny",
+                        "reason": (
+                            "TIMER-NAP CHAIN FIREWALL (AGENTS.md §1): Back-to-back schedule() calls without doing real audit/build work in between are blocked during ACTIVE waves. "
+                            "Immediately inspect your weakest remaining raw asset, live frame, or interactive mechanic cold instead of chaining timers!"
+                        ),
+                    }
+                rec["consecutiveSchedules"] = consec + 1
+                hs[conv_id] = rec
+                write_json_safe(hook_state_path, hs)
+        return {"decision": "allow"}
+
+    # 1c) AGENTS.md Hard Byte-Cap Guard (prevents silent >24KB Antigravity rule truncation!)
+    if tname in ("edit_file", "write_file"):
+        target_path = str(args.get("Path", "")).replace("\\", "/")
+        if target_path.lower().endswith("/agents.md") or target_path.lower() == "agents.md":
+            p = Path(args.get("Path", ""))
+            projected = 0
+            if tname == "write_file":
+                projected = len(str(args.get("Content", "")).encode("utf-8"))
+            elif p.exists():
+                cur = p.read_text(encoding="utf-8", errors="ignore")
+                edits = args.get("Edits") or ([{"Target": args.get("Target", ""), "Replacement": args.get("Replacement", "")}] if args.get("Target") else [])
+                new_text = cur
+                for ed in edits:
+                    t_s = str(ed.get("Target", ""))
+                    r_s = str(ed.get("Replacement", ""))
+                    if t_s:
+                        new_text = new_text.replace(t_s, r_s)
+                projected = len(new_text.encode("utf-8"))
+            if projected > 21500:
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"AGENTS.MD SIZE CAP FIREWALL: Projected AGENTS.md size is {projected} bytes (> 21,500 byte safety cap; Antigravity truncates > 24,000 bytes). "
+                        "Keep AGENTS.md ultra-dense (<20KB) and put lengthy details in .agents/playbooks/*.md or docs/north_star_benchmarks/."
+                    ),
+                }
+        return {"decision": "allow"}
+
+    # 2) Hard Live-Deploy Sensory & Aesthetic Release Gate (covers both git push gh-pages AND deploy scripts!)
     if tname == "run_command":
         cmd = str(args.get("CommandLine", ""))
-        # Match actual GitHub Pages production publish commands (pushing to gh-pages / deploy script)
-        is_gh_pages_push = bool(re.search(r"\bgit\s+push\b[^\n;]*\bgh-pages\b", cmd, re.I))
+        is_gh_pages_push = bool(
+            re.search(r"\bgit\s+push\b[^\n;]*\bgh-pages\b", cmd, re.I)
+            or re.search(r"deploy[^\n;\s]*gh[_-]pages", cmd, re.I)
+        )
         if is_gh_pages_push:
             receipt = read_json_safe(RELEASE_RECEIPT_PATH, None)
             now_ts = int(time.time())
@@ -389,13 +499,17 @@ def handle_pre_tool_use(payload: dict, state: dict):
                     problems.append(f"tscErrors={receipt.get('tscErrors')}")
                 if not receipt.get("vitestPassed"):
                     problems.append("vitestPassed != true")
+                if not receipt.get("auditorInteractiveSignOff"):
+                    problems.append("auditorInteractiveSignOff != true (all 8 games must be played interactively!)")
+                if not receipt.get("aestheticParityChecked"):
+                    problems.append("aestheticParityChecked != true (side-by-side 02b/04b visual-craft gate required!)")
             if problems:
                 return {
                     "decision": "deny",
                     "reason": (
-                        "RELEASE GATE FIREWALL (AGENTS.md §1): Blocked gh-pages deploy because sensory release gate is incomplete: "
+                        "RELEASE GATE FIREWALL (AGENTS.md §1): Blocked gh-pages deploy because sensory/aesthetic release gate is incomplete: "
                         + "; ".join(problems)
-                        + ". Inspect ALL 6 venues live via Playwright + raw MP3s via read_file, run tsc/Vitest, and stamp .agents/release_gate_receipt.json first."
+                        + ". Inspect ALL 6 venues + side-by-side 02b/04b aesthetic parity + raw MP3s + 8-game interactive play + tsc/Vitest, and stamp .agents/release_gate_receipt.json first."
                     ),
                 }
         return {"decision": "allow"}

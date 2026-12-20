@@ -17,7 +17,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "send_message|run_command",
+        "matcher": "send_message|run_command|schedule|edit_file|write_file",
         "hooks": [
           {
             "type": "command",

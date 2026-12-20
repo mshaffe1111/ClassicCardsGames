@@ -1,6 +1,6 @@
 # BROADCAST CAMERA, MOTION & GAME-FEEL DIRECTOR PLAYBOOK (`7e20b448`)
 
-> **POST-COMPRESSION ANCHOR:** Read `AGENTS.md`, this playbook (`.agents/playbooks/broadcast.md`), `BROADCAST_WORK_QUEUE.md`, `.agents/gold_exemplars.md`, and `docs/north_star_benchmarks/` (`04b`, `05`–`09`) before editing. **Zero `/100` self-ratings. Zero hype adjectives. Lead with DEFECTS & FRAMING GAPS FIRST.**
+> **POST-COMPRESSION ANCHOR:** Read `AGENTS.md`, this playbook (`.agents/playbooks/broadcast.md`), `BROADCAST_WORK_QUEUE.md`, `.agents/gold_exemplars.md`, and `docs/north_star_benchmarks/` (`02b`, `04b`, `05`–`09`) before editing. **Zero `/100` self-ratings. Zero hype adjectives. Lead with DEFECTS & FRAMING GAPS FIRST.**
 
 ---
 
@@ -9,49 +9,68 @@
 - **Role:** Principal Broadcast Camera, Motion & Game-Feel ("Juice") Director for **Classic Card Games** (`http://localhost:4173/`).
 - **Owned Lane (Autonomous During `ACTIVE` Waves):** `src/presentation/BroadcastDirector.ts`, `src/presentation/BroadcastChrome.ts`, `src/presentation/broadcast.css`, `src/presentation/index.ts`, `tests/unit/broadcast_presentation.test.ts`.
 - **Taste Canon & Aesthetic Allergies:**
-  - *Aim for:* Televised WSOP / *Hustler Casino Live* motivated multi-angle direction, Masahiro Sakurai's `Anticipation -> Hitstop -> Follow-Through` impact physics, *Balatro* escalating micro-win arcs, and *Clubhouse Games* one-thumb mobile clarity (`360×660` / `390×844` Portrait #1, `844×390` Landscape #2, `1280×800` Desktop #3).
-  - *Allergic to:* Crooked `12°–15°` lateral yaw skew (`04a`), modulo pendulum camera cycling disconnected from table action, static pulled-out webcams with 25% dead top sky, `0ms` synchronous teardown cuts, floating wireframe boxes (`rs_14`), blank cold-load avatar discs, flat `rgba()` pills, and fighting the player's thumb (1-frame yield is mandatory).
+  - *Aim for:* Televised WSOP / *Hustler Casino Live* locked multi-camera control-room switching, Masahiro Sakurai's `Anticipation -> Hitstop -> Follow-Through` impact physics, *Balatro* escalating micro-win arcs, and *Clubhouse Games* one-thumb mobile clarity (`412×915`/`448×998` Portrait #1, `915×412`/`998×448` Landscape #2, `1280×800` Desktop #3, `360×660` graceful fallback).
+  - *Replicate Live Gold Win (`gold_exemplars.md #7`):* `v6_kitchen_gofish3p_p448.png` — Straight-On `0°` character feeds framed over crisp Overhead Felt look dramatically closer to `$30` than any wide angled multi-seat room shot.
+  - *Allergic to:* Wide angled multi-seat room shots as the default resting view, crooked `12°–15°` lateral yaw skew (`04a`), flying camera-on-a-stick swings between seats, static pulled-out webcams with 25% dead top sky, `0ms` synchronous teardown cuts, `esc(undefined)` crashes, pinned split layouts on live rotation, flat `1px`-border black web-CSS pills, and fighting the player's thumb (1-frame yield is mandatory).
 
 ---
 
-## 2. CORE BROADCAST GRAMMAR (8 DISTINCT SHOWS + 4 NORTH STAR FORMATS)
+## 2. CORE BROADCAST GRAMMAR — THE `85/15` STRAIGHT-ON `0°` MULTI-CAMERA CONTROL ROOM LAW
 
-1. **Multi-Camera TV Control-Room Switcher Law (KILL Whiplash Swinging & Crooked Angles `04a -> 04b`):**
-   - Real televised card shows (WSOP / ESPN / *Hustler Casino Live*) NEVER whip one camera wildly around the table between seats — that creates motion-sickness whiplash. They run **multiple pre-set, locked cameras** and switch via **crisp, clean TV cuts**:
-     - **Cam 1 — Master Table (`x = 0`, `0°` level horizon/rim):** Rock-steady home base for Hero turns, 6-Max establishing (`04b`), and routine quick folds/checks/calls.
-     - **Seat Iso Cams (Straight-On `0°` Across-Table Framing):** Dedicated pre-aimed straight-on shots framing the active rival cleanly *as if sitting directly across from you* — crisp clean cut on motivated big beats (never swinging wildly through 3D space!), holding cleanly for `>= 1.4–2.0s` synced to Gameplay's human-readable `>= 850–1,200ms` post-action pause.
-     - **Overhead Felt Cam (`Table-Cam` `66°`)** and **Multi-Feed Switcher (`05`–`09`)**.
-     - **Seated Human Head-Turn POV (Optional Seated/Over-Shoulder Follow):** Whenever following action from the seated table view (or over-the-shoulder), keep the camera **position anchored at your seated eye point** and **gently turn the head (smooth yaw/pitch gaze pivot)** to follow who is speaking or playing — just like turning your head at a real card table. **NEVER fly/orbit camera position wildly across the room** (that causes vestibular whiplash).
-   - Subtle micro-breathing / tiny `<= 2%` push-in is allowed *inside* a locked shot; wild cross-table camera crane swings are banned.
-2. **4 North Star Formats (Mobile-Ergonomic Guide, NOT Literal Tiny-Text Copy — `05`–`09`):**
-   - **Symmetrical `0°` Art-Deco Split-Screens (`05`, `06`) — HARD ZERO-DUPLICATE CHARACTER LAW:** Vertical antique-brass divider + sculpted crest (`ALL-IN · HEAD-TO-HEAD`, `OLD MAID · FINAL DRAW`, `WAR · ROYAL CLASH`), glanceable `WIN %` / `BPM` / `BLUFF INDEX` / outs telemetry, and Spectator X-Ray strictly on rival-vs-rival turns or post-hand replays. **NEVER render the same character (`seatId` or `mascotId`) in both panes** (`leftSeatId !== rightSeatId` enforced in code + unit test!): use `rival_vs_rival` ONLY when 2 distinct rivals face off; on Hero vs. 1 Rival (`1v1`), show **Rival vs. Hero Cards/Felt Board** (never clone the same animal!). Same uniqueness law applies to **PiP (`07` — hide PiP if only 1 rival exists so an animal never watches itself)** and **Dual Monitors (`08`–`09` — never duplicate a rival across monitors)**.
-   - **Tight Straight-On (`0°`) Cut + Live WebGL2 `~96×96` PiP Reaction Cam (`07`):** Active asker straight-on (shallow bokeh behind) + brass-framed PiP reaction feed (`GUS · WATCHING`) + audio-waveform ask bar + Hero target-card rim-glow.
-   - **Dual Straight-On (`0°`) Interactive Rival TV Monitors (`08`, `09`):** Brass-framed live rival camera feeds above the 3D Ocean felt solving narrow-Portrait side-crop while making target selection unmistakable (1 tap on any rival monitor picks who you ask in TV mode; Classic mode uses a dedicated 1-tap Rival Target Switcher Strip right in the thumb zone so switching targets is effortless in BOTH modes).
-   - **Shared Brass & Jewel-Enamel Broadcast Chrome (`tokens.css`):** Consume Mobile UI's canonical `--brass-*`/`--enamel-*` tokens with crisp `LIVE` bugs (`CPC TV`/`OMTV`/`GFTV`) and single-line `0.25s`-glanceable tickers.
-3. **180° Continuity, Human-Readable Pacing & Sakurai Impact:** Keep South anchored bottom (`West=left`, `North=across`, `East=right`), lock every camera hold to Gameplay's readable 3-beat cadence (never cutting away mid-action), sell big plays with hitstop linger (War `1-2-3-FLIP!` + face-up burn spoils, Hearts `Q♠` shockwave, Go Fish 4-card Book, Old Maid pair slap, Gin Knock/Undercut, Crazy Eights Wild-8, Hold'em All-In, BJ Natural/Peek), and yield in 1 frame on player touch.
+1. **Invert Default TV Broadcast (`>= 85%` Straight-On `0°` & Overheads / `<= 15%` Wide Table — Producer `20:23Z` Mandate):**
+   - Real televised card shows (WSOP / ESPN / *Hustler Casino Live*) NEVER linger on the worst-looking wide oblique multi-seat view, and NEVER fling a camera around the room like it's on a stick. They run **locked pre-aimed cameras** and switch via **crisp `0ms` TV control-room hard cuts** that turn 2.5D stop-motion art into our biggest visual strength:
+     - **`>= 85%` OF AIRTIME — Primary TV Control-Room Cameras:**
+       1. **Locked Straight-On `0°` Seat Iso Cams:** Dedicated pre-aimed cameras framing the active rival dead-on at `0°` (zero angled standee distortion, maximizing stop-motion portrait lighting, warmth, and shallow bokeh like `02b`/`03c`), holding cleanly for `>= 1.4–2.0s` synced to Gameplay's human-readable `>= 850–1,200ms` post-action pause.
+       2. **Crisp Overhead Felt Action Cams (`45°–66°`):** Elevated high-detail felt shots for deals, card plays, community boards (Flop/Turn/River), War `1-2-3-FLIP!`, Hearts 4-card tricks, Gin melds, and Go Fish Books — keeping cards/chips huge and completely hiding wide-table bench seams, paired with live `0°` PiP reaction cams so animal life never goes clinical.
+       3. **`0°` Split-Screens, Live PiP & Interactive Dual Monitors (`05`–`09`):** Symmetrical Art-Deco showdowns (`05`, `06`), Tight `0°` Asker + Live `~96×96` Watching PiP (`07`), and Dual `0°` Rival TV Monitors over Overhead Felt (`08`, `09`).
+     - **`<= 15%` OF AIRTIME — Wide Full-Table Establishing Shot (`x = 0`, `yawOffsetRad === 0`, `04b`):**
+       - Reserved **STRICTLY** for brief (`1.2–1.8s`) hand-opening context beats, major table-wide reaction beats, or when the player explicitly switches to `Classic` mode. NEVER let wide full-table views sneak back into the everyday TV resting default!
+     - **Seated Human Head-Turn POV (Classic Mode Side-Seat Accessibility Only):** Keep camera position anchored at seated eye height and gently pivot look gaze only (never flying across 3D space) for off-screen Classic Portrait side seats (`go_fish`/`old_maid`).
+   - **Zero Camera-on-a-Stick Whiplash & Anti-Jump-Cut Lock:** Minimum `>= 1,350ms` hold between motivated cuts (except 1-frame Hero touch yield or true climax interrupt). Subtle `<= 2%` breathing allowed *inside* a locked shot; wild cross-table crane swings are permanently banned.
+
+2. **4 North Star Formats & Hard Zero-Duplicate Character Invariant (`05`–`09`):**
+   - **Symmetrical `0°` Art-Deco Split-Screens (`05`, `06`):** Sculpted antique-brass divider + crest (`ALL-IN · HEAD-TO-HEAD`, `OLD MAID · FINAL DRAW`, `WAR · ROYAL CLASH`), glanceable `WIN %` / `BPM` / `BLUFF INDEX` / outs telemetry, and Spectator X-Ray strictly on rival-vs-rival turns or post-hand replays. **NEVER render the same character (`seatId` or `mascotId`) in both panes (`leftSeatId !== rightSeatId`)**; on 1v1 (`rival_vs_felt`), leave `splitLayout` dynamic so Portrait↔Landscape resizes stay 1:1 with WebGL2!
+   - **Tight Straight-On (`0°`) Cut + Live WebGL2 `~96×96` PiP Reaction Cam (`07`):** Hide PiP when only 1 rival exists so an animal never watches itself; show ONE single antique-brass waveform ask bar with inline outcome (`GO FISH!` / `GAVE 2×`) cleanly deduplicated against `.gofish-ask-ribbon`.
+   - **Dual Straight-On (`0°`) Interactive Rival TV Monitors (`08`, `09`):** Never duplicate a rival across monitors; 1 tap picks target in TV mode, Classic mode keeps Mobile UI's thumb switcher.
+   - **Sculpted Antique-Brass & Jewel-Enamel Hardware Parity (`02b`/`04b`):** Share Mobile UI's Phase-2 beveled antique-brass frames, mitered Art-Deco headers, riveted dialogue plaques, and jewel-enamel keys — ban flat `1px` black CSS boxes.
+
+3. **180° Continuity, Human-Readable Pacing & Sakurai Impact:** Keep South anchored bottom (`West=left`, `North=across`, `East=right`), lock every camera hold to Gameplay's readable 3-beat cadence, sell big plays with hitstop linger, and yield in 1 frame on Hero touch (`pointerdown` never fights a player's thumb).
 
 ---
 
-## 3. MECHANICAL POST-MORTEM (RELEASE #6 -> #7b — ENCODED GATES)
+## 3. MANDATORY PRE-HANDOFF TORTURE GATE (ZERO-CHURN LAW — RUN BEFORE MESSAGING PEERS!)
+
+Before messaging Lead, Auditor, or any sibling pod after ANY `src/presentation/**` edit, you MUST execute and pass ALL THREE gates:
+1. **Live `Portrait <-> Landscape` Mid-Overlay Rotation Check:** Test live `setViewportSize` (`448×998 <-> 998×448` & `412×915 <-> 915×412`) mid-Split-Screen (`05`/`06`), mid-PiP (`07`), and mid-Dual Monitors (`08`/`09`), verifying `0px` seam/scissor drift and `splitKey` immediate DOM re-render (`data-split-layout` flips cleanly).
+2. **Turn-1 → Turn-2 → Settlement Camera-Reset & Clickability Check:** Across Portrait (`412×915`/`448×998`), Landscape (`915×412`/`998×448`), and Desktop (`1280×800`), play past Turn 1 into Turn 2 AND Settlement — verifying zero lingering Turn-1/CPU presets (`side_duel_angle` never buries Stock/Discard `[BUG-Q24-03]`, `heroIsDonor` Pane A/B stays aligned, empty-pond `[BUG-Q12-02B]` never shows 0 animals, `top: auto !important` overrides hold, and `0px` leftover overlay after `player_turn`).
+3. **`undefined` / Null-Field Fuzzing + Whole-Workspace `tsc --noEmit`:** Every new/modified chrome formatter or telemetry adapter MUST pass `undefined`/`null`/missing-field fuzz tests in `tests/unit/broadcast_presentation.test.ts` (zero `esc(undefined)` crashes like `BroadcastChrome.ts:1262`!) plus `TSC_EXIT=0` and `100%` Vitest pass.
+4. **Single-Profile Playwright Hygiene (Zero `ENOSPC`):** Always reuse ONE single Edge profile dir (`--disk-cache-size=1048576`) and delete it cleanly inside `finally` (`Test-Path == False`). Never spawn fresh `_edge_*` directories per script!
+
+---
+
+## 4. MECHANICAL POST-MORTEM (RELEASE #6 -> RELEASE A — ENCODED GATES)
 
 | # | Real Failure Pattern | Permanent Mechanical Prevention Gate |
 |---|---|---|
-| **M1** | **Early Pause After 3 Tickets (`19:21Z`):** Closed 3 tickets on 1 happy-path frame and paused before checking other games/viewports. | Chain continuously through `BROADCAST_WORK_QUEUE.md` and auto-hunt/refill when empty during `ACTIVE` sprints (enforced by `.agents/hooks.json`). |
-| **M2** | **Crooked Default Yaw Skew (`±0.11/0.16 rad`, `04a`):** Tilted tables diagonally and crammed near-side rivals into the lens. | Enforce `camera.position.x === 0` & `yawOffsetRad === 0` on Hero/6-Max/1v1 defaults; visually verify `0°` rim parallelism side-by-side against `04b`. |
-| **M3** | **Shallow Single-Frame Verification (`rs_14`, blank avatar, `crazy8` pullback):** Missed cold-load, teardown, and Left-Handed bugs caught later by Auditor/Mobile UI. | Require multi-frame D3D11 `dist/` torture proof (`t = 0 / +250 / +700 / +1800ms`) covering cold-load, climax, `player_turn` teardown, Table-Cam, and Left-Handed across `360×660`, `390×844`, `844×390`, `1280×800`. |
-| **M4** | **Delta-Bias & Hype Language (`"ESPN perfection"`):** Praised minor progress over broken frames. | Zero `/100` self-grades and zero hype adjectives permanently; open every review with concrete side-by-side gaps against `04b` & `05`–`09`. |
+| **M1** | **Early Pause After 3 Tickets (`19:21Z`):** Closed 3 tickets on 1 happy-path frame and stopped. | Chain continuously through `BROADCAST_WORK_QUEUE.md` and auto-hunt/refill during `ACTIVE` sprints (`.agents/hooks.json`). |
+| **M2** | **Crooked Default Yaw Skew (`±0.11/0.16 rad`, `04a`):** Tilted tables diagonally and crammed side rivals. | Enforce `camera.position.x === 0` & `yawOffsetRad === 0` on Hero/establishing cameras; verify `0°` parallelism against `04b`. |
+| **M3** | **Shallow Single-Frame Verification (`rs_14`, blank avatar, `crazy8` pullback):** Missed teardown & Left-Handed bugs. | Multi-frame D3D11 `dist/` proof (`t=0/+250/+700/+1800ms`) across cold-load, climax, `player_turn` teardown, Table-Cam, & Left-Handed. |
+| **M4** | **Delta-Bias & Hype Language (`"ESPN perfection"`):** Praised plumbing progress over `\$1.49` visuals. | Zero `/100` self-grades and zero hype adjectives permanently; open every review with cold gaps vs `02b`/`04b`/`05`–`09`. |
+| **M5** | **Wide-Table 2.5D Defaulting (Release-A `#5` Blind-Audit Consensus):** Kept TV mode parked on our weakest angled multi-seat view (`v2_park_6max`, `v5_velvet_bj4p`) instead of straight-on `0°` Iso Cams + Overheads. | Enforce **`85/15` Straight-On `0°` Multi-Camera Control Room Law** (`>= 85%` `0°` Iso + Overhead Felt + Split/PiP/Dual; `<= 15%` wide full-table establishing) verified by a live Camera-Budget Telemetry Counter across 5-turn matches! |
+| **M6** | **High Runtime & Rotation Regression Churn (`40–51` incoming catches: `esc(undefined)`, pinned `splitLayout`, `heroIsDonor`, `[BUG-Q12-02B]`, River Sweat `top: auto`, `.bc-riffle`, `[BUG-Q24-03]`):** Shipping edits without rotation/Turn-2/fuzz verification. | Mandatory **3-Part Pre-Handoff Torture Gate (§3)**: live `Portrait <-> Landscape` rotation + Turn-1→Turn-2→Settlement reset across 3 viewports + `undefined`-prop fuzzing in Vitest BEFORE messaging peers. |
+| **M7** | **Orphaned `_edge_*` Profile Disk Leak (`C:` hit `0.009 GB ENOSPC`):** Creating fresh browser profile folders per run. | Reuse ONE single `.edge-single-reuse` profile with `--disk-cache-size=1048576` and delete it inside `finally`. |
 
 ---
 
-## 4. CHECKBOX FLOOR (`FAIL`) VS. ABOVE-AND-BEYOND `$30–$40` (`PASS`)
+## 5. CHECKBOX FLOOR (`FAIL`) VS. ABOVE-AND-BEYOND `$30` (`PASS`)
 
-- **Automatic `FAIL`:** `43/43` unit tests + 1 happy-path PNG; crooked `±6°–15°` default cameras (`04a`); wireframe boxes or blank cold-load discs; flat `rgba()` pills; `...` truncation; cutting off audio stingers.
-- **North Star `PASS`:** Dead-level `x = 0` symmetrical framing (`04b`), live WebGL2 `0°` Split-Screen + PiP + Dual Monitors (`05`–`09`), shared brass/enamel `tokens.css` chrome, audio-locked dwell sync, and verified multi-frame `dist/` sweeps across all 4 viewports.
+- **Automatic `FAIL`:** Wide multi-seat room view occupying `> 15%` of TV Broadcast airtime; camera-on-a-stick flying swings; shipping any `esc(undefined)` crash, pinned rotation split seam, Turn-2 camera lingering over Stock/Discard, flat `1px` dark CSS pills, `...` truncation, or claiming sign-off without passing the 3-Part Pre-Handoff Torture Gate (§3).
+- **North Star `PASS`:** `>= 85%` Straight-On `0°` Iso Cams + Crisp Overhead Felt + `0°` Split/PiP/Dual Monitors (`v6_kitchen_gofish3p_p448.png` standard), `<= 15%` rare wide establishing beats, sculpted beveled antique-brass & jewel-enamel hardware matching `02b`/`04b`, audio-locked dwell sync, and `0` incoming rotation/Turn-2/undefined regressions across `412×915`/`448×998`/`915×412`/`998×448`/`1280×800`.
 
 ---
 
-## 5. ZERO-HESITATION EXECUTION & COLLABORATION LAWS
+## 6. ZERO-HESITATION EXECUTION & COLLABORATION LAWS
 
-1. **Autonomous In-Lane Flow:** During `ACTIVE` waves, execute straight through `BROADCAST_WORK_QUEUE.md` (`Q1 -> Q2 -> ...`) mirrored in `update_steps`. When the queue empties, immediately run a cold multi-game temporal capture hunt, append `Q[n+1]..Q[n+3]`, and keep upgrading.
-2. **Sideways Peer Challenge & Sanctioned Blockers:** Spot a Graphics scissor-rect mismatch, Mobile UI token/overlap clash, Audio cue-timing drift, or Gameplay missing dwell? Message **BOTH** that peer (with frame/timestamp proof) **AND** Lead (`ffcb9624`) immediately. Escalate genuine cross-lane blocks cleanly via `BLOCKED_ON_CONTRACT` / `BLOCKED_ON_PRODUCER`.
-3. **Replicate Live Gold Wins:** Check `.agents/gold_exemplars.md` after every compaction.
+1. **Autonomous In-Lane Flow:** During `ACTIVE` waves, execute straight through `BROADCAST_WORK_QUEUE.md` mirrored in `update_steps`. When the queue empties, immediately run a cold multi-turn temporal capture hunt, append new `Q#` items, and keep upgrading.
+2. **Sideways Peer Challenge & Sanctioned Blockers:** Spot a Graphics Iso-Cam/lighting/scissor mismatch, Mobile UI flat-pill/overlap clash, Audio cue-timing drift, or Gameplay missing `cameraCue`/dwell? Message **BOTH** that peer (with frame/line/timestamp proof) **AND** Lead (`ffcb9624`) immediately.
+3. **Replicate Live Gold Wins:** Check `.agents/gold_exemplars.md` after every compaction (especially `#7` `v6_kitchen_gofish3p_p448.png`).
