@@ -112,32 +112,33 @@ def make_sloped_wedge_card_block(
 def build_blackjack_shoe_glb(out_path: str) -> None:
     b = GlbSceneBuilder()
 
-    # Use full-alpha MasterGlassPBR factor so per-vertex COLOR_0 alpha precisely separates
-    # the weighted dark smoked-acrylic plinth (alpha=0.84) from crystal-clear walls (alpha=0.36)
-    # inside a SINGLE discard_tray primitive!
+    # Calibrated smoked-crystal acrylic finish on MasterGlassPBR: roughness=0.24 + low metallic=0.02
+    # prevents mirror-white overhead sky washout across the discard tray's recessed base pad while keeping crisp glass bevels!
     b.materials[6]["pbrMetallicRoughness"]["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
-    b.materials[6]["pbrMetallicRoughness"]["roughnessFactor"] = 0.06
-    b.materials[6]["pbrMetallicRoughness"]["metallicFactor"] = 0.12
+    b.materials[6]["pbrMetallicRoughness"]["roughnessFactor"] = 0.24
+    b.materials[6]["pbrMetallicRoughness"]["metallicFactor"] = 0.02
 
-    # Subtle polished lacquer sheen on channel 4 (shared across merged opaque shoe_body + card stacks)
-    b.materials[4]["pbrMetallicRoughness"]["roughnessFactor"] = 0.28
-    b.materials[4]["pbrMetallicRoughness"]["metallicFactor"] = 0.10
+    # Hand-rubbed dark piano-obsidian walnut satin finish on channel 4 (kills Velvet Club blue sky glare on dealing shoe hood!)
+    b.materials[4]["pbrMetallicRoughness"]["roughnessFactor"] = 0.60
+    b.materials[4]["pbrMetallicRoughness"]["metallicFactor"] = 0.02
 
     # All static opaque parts of shoe_body share channel 4 -> strictly 1 vertex-colored PBR draw primitive!
-    m_ebony_frame = b.mat("EbonyShoeFrame", (0.11, 0.10, 0.12, 1.0), roughness=0.26, metallic=0.08, force_channel=4)
-    m_smoked_housing = b.mat("SmokedEbonyWall", (0.16, 0.15, 0.19, 1.0), roughness=0.18, metallic=0.14, force_channel=4)
-    m_felt_pad = b.mat("FeltBasePad", (0.08, 0.25, 0.17, 1.0), roughness=0.85, metallic=0.01, force_channel=4)
-    m_antique_brass = b.mat("AntiqueBrassRoller", (0.90, 0.72, 0.30, 1.0), roughness=0.22, metallic=0.12, force_channel=4)
+    m_ebony_frame = b.mat("EbonyShoeFrame", (0.030, 0.024, 0.020, 1.0), roughness=0.32, metallic=0.06, force_channel=4)
+    m_smoked_housing = b.mat("SmokedEbonyWall", (0.052, 0.038, 0.028, 1.0), roughness=0.28, metallic=0.06, force_channel=4)
+    m_felt_pad = b.mat("FeltBasePad", (0.045, 0.165, 0.105, 1.0), roughness=0.90, metallic=0.01, force_channel=4)
+    m_antique_brass = b.mat("AntiqueBrassRoller", (0.86, 0.67, 0.26, 1.0), roughness=0.22, metallic=0.22, force_channel=4)
 
     # Card stacks & cut card (channel 4 -> 1 draw primitive per moving sub-mesh!)
-    m_ivory_cards = b.mat("IvoryCardstock", (0.94, 0.90, 0.82, 1.0), roughness=0.46, metallic=0.01, force_channel=4)
-    m_card_back_cap = b.mat("CrimsonCardBack", (0.64, 0.12, 0.15, 1.0), roughness=0.40, metallic=0.04, force_channel=4)
-    m_canary_cut = b.mat("CanaryCutCard", (0.98, 0.84, 0.08, 1.0), roughness=0.26, metallic=0.02, force_channel=4)
+    m_ivory_cards = b.mat("IvoryCardstock", (0.90, 0.85, 0.75, 1.0), roughness=0.52, metallic=0.01, force_channel=4)
+    m_card_back_cap = b.mat("CrimsonCardBack", (0.58, 0.10, 0.13, 1.0), roughness=0.42, metallic=0.04, force_channel=4)
+    m_canary_cut = b.mat("CanaryCutCard", (0.96, 0.80, 0.06, 1.0), roughness=0.26, metallic=0.02, force_channel=4)
 
-    # Discard tray (ALL parts share channel 6 -> strictly 1 merged translucent acrylic primitive!)
-    m_tray_smoked_base = b.mat("SmokedAcrylicBase", (0.14, 0.13, 0.16, 0.84), roughness=0.14, metallic=0.12, force_channel=6)
-    m_tray_brass_fillet = b.mat("AcrylicBrassTrim", (0.86, 0.68, 0.30, 0.92), roughness=0.18, metallic=0.16, force_channel=6)
-    m_clear_acrylic = b.mat("ClearAcrylicGlass", (0.86, 0.94, 0.98, 0.36), roughness=0.05, metallic=0.10, force_channel=6)
+    # Discard tray (ALL parts share channel 6 -> strictly 1 merged translucent smoked-crystal primitive!)
+    m_tray_smoked_base = b.mat("SmokedAcrylicBase", (0.026, 0.028, 0.034, 0.96), roughness=0.24, metallic=0.06, force_channel=6)
+    m_tray_felt_well = b.mat("TrayEmeraldPad", (0.022, 0.088, 0.052, 0.96), roughness=0.82, metallic=0.02, force_channel=6)
+    m_tray_brass_fillet = b.mat("AcrylicBrassTrim", (0.84, 0.65, 0.27, 0.96), roughness=0.18, metallic=0.20, force_channel=6)
+    m_clear_acrylic = b.mat("ClearAcrylicGlass", (0.12, 0.16, 0.20, 0.22), roughness=0.06, metallic=0.08, force_channel=6)
+    m_acrylic_bevel_rim = b.mat("ClearAcrylicRim", (0.38, 0.45, 0.50, 0.36), roughness=0.06, metallic=0.12, force_channel=6)
 
     # =========================================================================
     # 1. SHOE_BODY — Merged Heirloom Ebony & Brass Dealing Shoe (1 draw prim!)
@@ -201,25 +202,34 @@ def build_blackjack_shoe_glb(out_path: str) -> None:
             ),
             node_origin=SHOE_ORIGIN,
         )
-        # Upper architectural ebony bridge rail framing the viewing slot
+        # Upper architectural ebony bridge rail + gleaming hairline antique-brass runner framing the viewing slot
         b.add_part(
             "shoe_body",
             m_ebony_frame,
             make_beveled_box_geom(
-                wall_t + 0.0014, 0.007, shoe_len - 0.024,
+                wall_t + 0.0014, 0.0068, shoe_len - 0.020,
                 bevel=0.0012, corner_segs=1, bevel_segs=1,
-                pos=(sx + sign * side_x, shoe_h + 0.001, shoe_z_center - 0.009),
+                pos=(sx + sign * side_x, shoe_h + 0.001, shoe_z_center - 0.007),
+            ),
+            node_origin=SHOE_ORIGIN,
+        )
+        b.add_part(
+            "shoe_body",
+            m_antique_brass,
+            make_simple_box_geom(
+                0.0022, 0.0022, shoe_len - 0.024,
+                pos=(sx + sign * (side_x + 0.0012), shoe_h + 0.0046, shoe_z_center - 0.007),
             ),
             node_origin=SHOE_ORIGIN,
         )
 
-    # Rear end-cap wall + sloped rear top hood leaving forward sight-opening
+    # Sculpted 2-tier stepped Art-Deco walnut-ebony crown hood + twin inlaid antique-brass top runners (kills flat blue rectangle!)
     b.add_part(
         "shoe_body",
         m_ebony_frame,
         make_beveled_box_geom(
             shoe_w, wall_h, 0.0075,
-            bevel=0.0016, corner_segs=1, bevel_segs=1,
+            bevel=0.0018, corner_segs=1, bevel_segs=1,
             pos=(sx, base_h + 0.0028 + wall_h * 0.5, shoe_z_center - shoe_len * 0.5 + 0.004),
         ),
         node_origin=SHOE_ORIGIN,
@@ -228,9 +238,38 @@ def build_blackjack_shoe_glb(out_path: str) -> None:
         "shoe_body",
         m_smoked_housing,
         make_beveled_box_geom(
-            shoe_w - 0.004, 0.005, shoe_len * 0.34,
-            bevel=0.0012, corner_segs=1, bevel_segs=1,
-            pos=(sx, shoe_h + 0.003, shoe_z_center - shoe_len * 0.5 + shoe_len * 0.18),
+            shoe_w - 0.002, 0.0062, shoe_len * 0.58,
+            bevel=0.0022, corner_segs=1, bevel_segs=2,
+            pos=(sx, shoe_h + 0.0034, shoe_z_center - shoe_len * 0.5 + shoe_len * 0.30),
+        ),
+        node_origin=SHOE_ORIGIN,
+    )
+    b.add_part(
+        "shoe_body",
+        m_ebony_frame,
+        make_beveled_box_geom(
+            shoe_w - 0.018, 0.0048, shoe_len * 0.48,
+            bevel=0.0016, corner_segs=1, bevel_segs=1,
+            pos=(sx, shoe_h + 0.0080, shoe_z_center - shoe_len * 0.5 + shoe_len * 0.28),
+        ),
+        node_origin=SHOE_ORIGIN,
+    )
+    for sign_r in (-1.0, 1.0):
+        b.add_part(
+            "shoe_body",
+            m_antique_brass,
+            make_simple_box_geom(
+                0.0032, 0.0022, shoe_len * 0.50,
+                pos=(sx + sign_r * (shoe_w * 0.5 - 0.012), shoe_h + 0.0074, shoe_z_center - shoe_len * 0.5 + shoe_len * 0.29),
+            ),
+            node_origin=SHOE_ORIGIN,
+        )
+    b.add_part(
+        "shoe_body",
+        m_antique_brass,
+        make_simple_box_geom(
+            shoe_w - 0.002, 0.0032, 0.0052,
+            pos=(sx, shoe_h + 0.0062, shoe_z_center - shoe_len * 0.5 + shoe_len * 0.59),
         ),
         node_origin=SHOE_ORIGIN,
     )
@@ -342,14 +381,24 @@ def build_blackjack_shoe_glb(out_path: str) -> None:
     tray_wall = 0.0052
     tray_base_h = 0.0062
 
-    # Smoked-acrylic weighted base plinth + antique-brass accent fillet (same channel 6 -> 1 draw!)
+    # Weighted dark obsidian base plinth + recessed British-racing-emerald velvet card bed + antique-brass collar (kills bright white floor square!)
     b.add_part(
         "discard_tray",
         m_tray_smoked_base,
         make_rounded_box_geom(
-            tray_w + 0.005, tray_base_h, tray_d + 0.005,
-            corner_r=0.007, bevel=0.0016, corner_segs=2, bevel_segs=1,
+            tray_w + 0.006, tray_base_h, tray_d + 0.006,
+            corner_r=0.007, bevel=0.0018, corner_segs=2, bevel_segs=1,
             pos=(dx, tray_base_h * 0.5, tray_z_center),
+        ),
+        node_origin=DISCARD_ORIGIN,
+    )
+    b.add_part(
+        "discard_tray",
+        m_tray_felt_well,
+        make_rounded_box_geom(
+            tray_w - tray_wall * 2.0 - 0.002, 0.0016, tray_d - tray_wall * 2.0 - 0.002,
+            corner_r=0.004, bevel=0.0004, corner_segs=1, bevel_segs=1,
+            pos=(dx, tray_base_h + 0.0008, tray_z_center),
         ),
         node_origin=DISCARD_ORIGIN,
     )
@@ -357,13 +406,13 @@ def build_blackjack_shoe_glb(out_path: str) -> None:
         "discard_tray",
         m_tray_brass_fillet,
         make_rounded_box_geom(
-            tray_w + 0.007, 0.0020, tray_d + 0.007,
-            corner_r=0.0075, bevel=0.0005, corner_segs=2, bevel_segs=1,
-            pos=(dx, tray_base_h + 0.0005, tray_z_center),
+            tray_w + 0.008, 0.0024, tray_d + 0.008,
+            corner_r=0.0075, bevel=0.0006, corner_segs=2, bevel_segs=1,
+            pos=(dx, tray_base_h + 0.0006, tray_z_center),
         ),
         node_origin=DISCARD_ORIGIN,
     )
-    # Clear-acrylic left & right retaining walls
+    # Crystal-clear smoked-acrylic left & right retaining walls + subtle machined top glass bevel rim
     for sign in (-1.0, 1.0):
         b.add_part(
             "discard_tray",
@@ -375,7 +424,26 @@ def build_blackjack_shoe_glb(out_path: str) -> None:
             ),
             node_origin=DISCARD_ORIGIN,
         )
-    # Clear-acrylic backstop wall (-Z)
+        b.add_part(
+            "discard_tray",
+            m_acrylic_bevel_rim,
+            make_simple_box_geom(
+                tray_wall + 0.0006, 0.0022, tray_d - 0.004,
+                pos=(dx + sign * (tray_w * 0.5 - tray_wall * 0.5), tray_h + 0.0008, tray_z_center),
+            ),
+            node_origin=DISCARD_ORIGIN,
+        )
+        # Sleek hairline antique-brass rear corner upright framing the smoked acrylic!
+        b.add_part(
+            "discard_tray",
+            m_tray_brass_fillet,
+            make_simple_box_geom(
+                0.0026, tray_h - tray_base_h, 0.0026,
+                pos=(dx + sign * (tray_w * 0.5 - 0.0015), tray_base_h + (tray_h - tray_base_h) * 0.5, tray_z_center - tray_d * 0.5 + 0.0015),
+            ),
+            node_origin=DISCARD_ORIGIN,
+        )
+    # Crystal-clear smoked-acrylic backstop wall (-Z) + crisp top edge highlight
     b.add_part(
         "discard_tray",
         m_clear_acrylic,
@@ -383,6 +451,15 @@ def build_blackjack_shoe_glb(out_path: str) -> None:
             tray_w - tray_wall * 2.0, tray_h - tray_base_h, tray_wall,
             bevel=0.0014, corner_segs=1, bevel_segs=1,
             pos=(dx, tray_base_h + (tray_h - tray_base_h) * 0.5, tray_z_center - tray_d * 0.5 + tray_wall * 0.5),
+        ),
+        node_origin=DISCARD_ORIGIN,
+    )
+    b.add_part(
+        "discard_tray",
+        m_acrylic_bevel_rim,
+        make_simple_box_geom(
+            tray_w - tray_wall * 2.0, 0.0022, tray_wall + 0.0006,
+            pos=(dx, tray_h + 0.0008, tray_z_center - tray_d * 0.5 + tray_wall * 0.5),
         ),
         node_origin=DISCARD_ORIGIN,
     )

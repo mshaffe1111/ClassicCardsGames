@@ -2305,6 +2305,57 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
     }
   }
 
+  const fmtRankShort = (rk: number): string => {
+    if (rk === 14) return 'A';
+    if (rk === 13) return 'K';
+    if (rk === 12) return 'Q';
+    if (rk === 11) return 'J';
+    return String(rk);
+  };
+  const formatSpecificHeadlineHand = (seat: PokerSeat): string | undefined => {
+    const ev = evalScores.get(seat.id);
+    if (!ev) return undefined;
+    const all = [...seat.holeCards, ...state.communityCards];
+    if (all.length < 5) return ev.categoryLabel;
+    const best5Ids = new Set(getBestPokerFiveCardIds(all));
+    const best5 = all.filter((c) => best5Ids.has(c.id)).sort((a, b) => b.rank - a.rank);
+    const counts = new Map<number, number>();
+    for (const c of best5) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
+    const groups = Array.from(counts.entries()).sort((a, b) =>
+      b[1] !== a[1] ? b[1] - a[1] : b[0] - a[0],
+    );
+    const fmtRankPlural = (rk: number): string =>
+      rk === 14 ? 'Aces' : rk === 13 ? 'Kings' : rk === 12 ? 'Queens' : rk === 11 ? 'Jacks' : `${rk}s`;
+    switch (ev.category) {
+      case 'straight_flush': {
+        const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
+        if (!isWheel && best5[0]?.rank === 14) return 'Royal Flush';
+        return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight Flush`;
+      }
+      case 'four_of_a_kind':
+        return `Four ${fmtRankPlural(groups[0][0])}`;
+      case 'full_house':
+        return `Full House (${fmtRankPlural(groups[0][0])} full of ${fmtRankPlural(groups[1][0])})`;
+      case 'flush':
+        return `${fmtRankShort(best5[0].rank)}-High Flush`;
+      case 'straight': {
+        const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
+        return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight`;
+      }
+      case 'three_of_a_kind':
+        return `Three ${fmtRankPlural(groups[0][0])}`;
+      case 'two_pair':
+        return `Two Pair (${fmtRankPlural(groups[0][0])} & ${fmtRankPlural(groups[1][0])})`;
+      case 'one_pair':
+        return `Pair of ${fmtRankPlural(groups[0][0])}`;
+      case 'high_card':
+      default:
+        return best5.length >= 2
+          ? `${fmtRankShort(best5[0].rank)}-${fmtRankShort(best5[1].rank)} High`
+          : ev.categoryLabel;
+    }
+  };
+
   const allWinnerIds = new Set<string>();
   const settledPots: PokerSidePotSpec[] = [];
 
@@ -2367,7 +2418,7 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
     const isUncontestedPot = !wasShowdown || eligibleSeats.length <= 1;
     const handLabel =
       !isUncontestedPot && winnersOrdered[0]
-        ? evalScores.get(winnersOrdered[0].id)?.categoryLabel
+        ? formatSpecificHeadlineHand(winnersOrdered[0]) ?? evalScores.get(winnersOrdered[0].id)?.categoryLabel
         : undefined;
     const winLeadPhrase =
       winnersOrdered.length > 1
@@ -2420,56 +2471,6 @@ function settlePokerHand(state: PokerState, wasShowdown: boolean): void {
     settledPotTotal,
   );
 
-  const fmtRankShort = (rk: number): string => {
-    if (rk === 14) return 'A';
-    if (rk === 13) return 'K';
-    if (rk === 12) return 'Q';
-    if (rk === 11) return 'J';
-    return String(rk);
-  };
-  const formatSpecificHeadlineHand = (seat: PokerState['seats'][number]): string | undefined => {
-    const ev = evalScores.get(seat.id);
-    if (!ev) return undefined;
-    const all = [...seat.holeCards, ...state.communityCards];
-    if (all.length < 5) return ev.categoryLabel;
-    const best5Ids = new Set(getBestPokerFiveCardIds(all));
-    const best5 = all.filter((c) => best5Ids.has(c.id)).sort((a, b) => b.rank - a.rank);
-    const counts = new Map<number, number>();
-    for (const c of best5) counts.set(c.rank, (counts.get(c.rank) ?? 0) + 1);
-    const groups = Array.from(counts.entries()).sort((a, b) =>
-      b[1] !== a[1] ? b[1] - a[1] : b[0] - a[0],
-    );
-    const fmtRankPlural = (rk: number): string =>
-      rk === 14 ? 'Aces' : rk === 13 ? 'Kings' : rk === 12 ? 'Queens' : rk === 11 ? 'Jacks' : `${rk}s`;
-    switch (ev.category) {
-      case 'straight_flush': {
-        const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
-        if (!isWheel && best5[0]?.rank === 14) return 'Royal Flush';
-        return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight Flush`;
-      }
-      case 'four_of_a_kind':
-        return `Four ${fmtRankPlural(groups[0][0])}`;
-      case 'full_house':
-        return `Full House (${fmtRankPlural(groups[0][0])} full of ${fmtRankPlural(groups[1][0])})`;
-      case 'flush':
-        return `${fmtRankShort(best5[0].rank)}-High Flush`;
-      case 'straight': {
-        const isWheel = best5.some((c) => c.rank === 14) && best5.some((c) => c.rank === 2);
-        return `${isWheel ? '5' : fmtRankShort(best5[0].rank)}-High Straight`;
-      }
-      case 'three_of_a_kind':
-        return `Three ${fmtRankPlural(groups[0][0])}`;
-      case 'two_pair':
-        return `Two Pair (${fmtRankPlural(groups[0][0])} & ${fmtRankPlural(groups[1][0])})`;
-      case 'one_pair':
-        return `Pair of ${fmtRankPlural(groups[0][0])}`;
-      case 'high_card':
-      default:
-        return best5.length >= 2
-          ? `${fmtRankShort(best5[0].rank)}-${fmtRankShort(best5[1].rank)} High`
-          : ev.categoryLabel;
-    }
-  };
   const primaryWinner = state.seats.find((s) => s.id === winnerList[0]);
   const primaryLabel =
     wasShowdown && primaryWinner ? formatSpecificHeadlineHand(primaryWinner) : undefined;

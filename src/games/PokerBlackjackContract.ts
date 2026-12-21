@@ -72,12 +72,48 @@ export interface BlackjackShoeSceneState {
   dealerPeekingHoleCard: boolean;
 }
 
+export type RivalHandPose = 'classic_fan' | 'poker_cup' | 'table_rest';
+
+export type BlackjackTablemateCompass =
+  | 'west'
+  | 'east'
+  | 'west_near'
+  | 'east_near'
+  | 'west_far'
+  | 'east_far';
+
 export interface BlackjackSplitHandSceneState {
   handIndex: number; // 0..3
   betChips: number;
   cards: Card[];
   doubleDownCardId?: string;
   isActive?: boolean;
+}
+
+/** Stage 3 P0 #2: Face-up felt hand payload for West/East Blackjack tablemates (1:1 compatible with `DirectorVisualContract.BlackjackTablemateHandVisual`). */
+export interface BlackjackTablemateSingleHandSceneState {
+  handIndex: number;
+  cards: Card[];
+  betChips: number;
+  total: number;
+  isSoft: boolean;
+  status: BlackjackHandStatus;
+  isActive: boolean;
+  doubleDownCardId?: string;
+}
+
+export interface BlackjackTablemateHandSceneState {
+  seatId: string;
+  name: string;
+  mascotId: MascotId;
+  compass: BlackjackTablemateCompass;
+  /** Active/primary felt cards face-up for direct 3D felt rendering (`BlackjackTablemateHandVisual.cards`). */
+  cards: Array<Card & { faceUp?: boolean }>;
+  totalLabel?: string;
+  status?: string;
+  bankrollChips: number;
+  isActive: boolean;
+  hands: BlackjackTablemateSingleHandSceneState[];
 }
 
 export interface PokerBlackjackPayoutVisualEvent {
@@ -144,7 +180,11 @@ export interface PokerBlackjackSceneVisualBridge {
   tableHeatTier?: 0 | 1 | 2 | 3;
   blackjackShoe?: BlackjackShoeSceneState;
   blackjackDealerCards?: Array<{ card: Card; faceUp: boolean }>;
+  /** Stage 3 P0 #2: Explicit North Dealer hand pose (`'table_rest'` or `'dealing'`) so dealer NEVER grips invisible air! */
+  dealerHandPose?: RivalHandPose;
   blackjackSplitHands?: BlackjackSplitHandSceneState[];
+  /** Stage 3 P0 #2: ALL West/East Blackjack tablemates' face-up felt cards rendered directly beside their bet chips! */
+  blackjackTablemateHands?: BlackjackTablemateHandSceneState[];
   /** Interactive sideways 90-deg Blackjack Double-Down face-down peel state. */
   blackjackDoubleSqueeze?: BlackjackDoubleSqueezeSceneState | null;
   blackjackInsuranceActive?: boolean;

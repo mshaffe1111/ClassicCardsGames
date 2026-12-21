@@ -24,76 +24,76 @@ export interface CinemaVenueGradeProfile {
 
 export const CINEMA_VENUE_GRADES: Readonly<Record<CanonicalWorldId, CinemaVenueGradeProfile>> = {
   pullman_express: {
-    // Kodak Vision3 500T Nocturnal: rich cobalt-teal railway shadows, glowing 3000K brass lamp halation!
-    shadowTint: [0.92, 0.97, 1.06],
-    highlightTint: [1.04, 1.00, 0.93],
-    halationTint: [1.18, 0.78, 0.42],
-    bloomStrength: 0.42,
-    bloomThreshold: 0.95,
-    contrast: 1.05,
-    saturation: 1.05,
-    vignetteBase: 0.14,
-    grainStrength: 0.009,
+    // Stage 3 Luminous Neutral-Warm Pullman (03c): clean twilight alpine blues, warm practical lamp, ZERO muddy dark-brown crush or blown whites!
+    shadowTint: [0.98, 1.00, 1.03],
+    highlightTint: [1.01, 1.00, 0.98],
+    halationTint: [1.08, 0.92, 0.72],
+    bloomStrength: 0.16,
+    bloomThreshold: 1.42,
+    contrast: 1.01,
+    saturation: 0.99,
+    vignetteBase: 0.05,
+    grainStrength: 0.004,
   },
   velvet_club: {
-    // 1920s Midnight Speakeasy: deep indigo-emerald shadows, champagne-amber candlelight bloom!
-    shadowTint: [0.93, 0.98, 1.04],
-    highlightTint: [1.03, 1.00, 0.94],
-    halationTint: [1.16, 0.80, 0.44],
-    bloomStrength: 0.38,
-    bloomThreshold: 0.96,
-    contrast: 1.04,
-    saturation: 1.05,
-    vignetteBase: 0.13,
-    grainStrength: 0.008,
+    // Stage 3 Luminous Manhattan Salon: crisp dark-walnut & emerald baize clarity, open lifted shadows, ZERO gloomy brown/purple mud!
+    shadowTint: [0.99, 1.00, 1.02],
+    highlightTint: [1.01, 1.00, 0.98],
+    halationTint: [1.08, 0.94, 0.74],
+    bloomStrength: 0.15,
+    bloomThreshold: 1.44,
+    contrast: 1.01,
+    saturation: 0.98,
+    vignetteBase: 0.05,
+    grainStrength: 0.004,
   },
   conservatory_hearth: {
-    // Merchant-Ivory Golden Hearth: warm umber shadows, crackling copper-gold firelight & sunlit garden air!
-    shadowTint: [1.01, 0.97, 0.94],
-    highlightTint: [1.03, 1.01, 0.96],
-    halationTint: [1.18, 0.78, 0.40],
-    bloomStrength: 0.36,
-    bloomThreshold: 0.96,
-    contrast: 1.04,
-    saturation: 1.04,
-    vignetteBase: 0.11,
-    grainStrength: 0.008,
+    // Stage 3 Sunlit Glass Conservatory: bright garden daylight + clean warm hearth bounce, ZERO murky orange wash!
+    shadowTint: [1.00, 1.00, 1.01],
+    highlightTint: [1.01, 1.00, 0.99],
+    halationTint: [1.08, 0.94, 0.76],
+    bloomStrength: 0.14,
+    bloomThreshold: 1.44,
+    contrast: 1.01,
+    saturation: 0.99,
+    vignetteBase: 0.04,
+    grainStrength: 0.004,
   },
   aquarium_slate: {
-    // Abyssal Oceanic Cinema: luminous Atlantic slate shadows, clean pelagic cyan glow + warm gallery portrait fill!
-    shadowTint: [0.93, 0.99, 1.05],
-    highlightTint: [1.00, 1.02, 1.03],
-    halationTint: [0.80, 1.04, 1.14],
-    bloomStrength: 0.36,
-    bloomThreshold: 0.96,
-    contrast: 1.04,
-    saturation: 1.05,
-    vignetteBase: 0.11,
-    grainStrength: 0.008,
+    // Stage 3 Luminous Nautilus Gallery (02b): crisp sunlit cyan-teal glass + open warm practical lantern fill, ZERO dark-blue crush!
+    shadowTint: [0.98, 1.00, 1.02],
+    highlightTint: [1.00, 1.01, 1.00],
+    halationTint: [0.94, 1.02, 1.06],
+    bloomStrength: 0.16,
+    bloomThreshold: 1.40,
+    contrast: 1.01,
+    saturation: 0.99,
+    vignetteBase: 0.04,
+    grainStrength: 0.004,
   },
   kitchen_morning: {
-    // Kodak Portra 400 Sunlit Morning: clean airy neutral whites, subtle sky-cool shadows (zero muddy orange!)
-    shadowTint: [0.97, 0.99, 1.02],
-    highlightTint: [1.01, 1.01, 0.99],
-    halationTint: [1.08, 0.98, 0.84],
-    bloomStrength: 0.24,
-    bloomThreshold: 1.04,
-    contrast: 1.03,
-    saturation: 1.02,
-    vignetteBase: 0.08,
-    grainStrength: 0.006,
+    // Stage 3 Airy Morning Daylight: crisp neutral studio whites, clean open shadows, ZERO orange cast!
+    shadowTint: [0.99, 1.00, 1.01],
+    highlightTint: [1.00, 1.00, 1.00],
+    halationTint: [1.04, 1.00, 0.94],
+    bloomStrength: 0.10,
+    bloomThreshold: 1.48,
+    contrast: 1.00,
+    saturation: 0.98,
+    vignetteBase: 0.03,
+    grainStrength: 0.003,
   },
   park_bench: {
-    // Kodak Gold 200 Golden Hour: crisp sky shadows, lush willow greens, warm late-afternoon pond glint bloom!
-    shadowTint: [0.95, 0.99, 1.04],
-    highlightTint: [1.03, 1.01, 0.96],
-    halationTint: [1.14, 0.94, 0.66],
-    bloomStrength: 0.26,
-    bloomThreshold: 1.02,
-    contrast: 1.04,
-    saturation: 1.04,
-    vignetteBase: 0.09,
-    grainStrength: 0.006,
+    // Stage 3 Sunlit Park Daylight (01b/04b): luminous high-CRI golden-hour daylight, crisp gray/wood/water neutrality, ZERO gloom!
+    shadowTint: [0.99, 1.00, 1.02],
+    highlightTint: [1.01, 1.00, 0.98],
+    halationTint: [1.06, 0.98, 0.86],
+    bloomStrength: 0.12,
+    bloomThreshold: 1.46,
+    contrast: 1.01,
+    saturation: 0.98,
+    vignetteBase: 0.03,
+    grainStrength: 0.003,
   },
 };
 
@@ -307,28 +307,48 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
     // Single-pass ACES Filmic tone mapping (matching Three.js r174 exactly!)
     vec3 col = acesFilmic(max(vec3(0.0), hdr));
 
-    // Per-venue 35mm 3-way split-tone color grading (unifies characters, cards, table & background!)
+    // Stage 3 Luminous Color-Science Reset:
+    // 1. Subtle neutral venue balance (<= 18% tint weight — ZERO muddy orange/brown wash!)
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    float shadowW = 1.0 - smoothstep(0.04, 0.42, luma);
-    float highW = smoothstep(0.45, 0.90, luma);
-    vec3 gradeTint = mix(vec3(1.0), uShadowTint, shadowW * 0.50);
-    gradeTint *= mix(vec3(1.0), uHighlightTint, highW * 0.40);
+    float shadowW = 1.0 - smoothstep(0.06, 0.42, luma);
+    float highW = smoothstep(0.52, 0.92, luma);
+    vec3 gradeTint = mix(vec3(1.0), uShadowTint, shadowW * 0.20);
+    gradeTint *= mix(vec3(1.0), uHighlightTint, highW * 0.18);
     col *= gradeTint;
 
-    // Calibrated linear saturation (protects shadow detail from ever clipping to #000000!)
+    // 2. Open shadow lift (prevents dark fur/sweaters/wood from ever crushing to muddy black!)
+    //    + AgX-style soft highlight roll-off + OLED HSV saturation ceiling (<= 0.72 so cyan water & crimson cards NEVER clip neon on Pixel 11 OLED!)
     float lumaLin = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = clamp(mix(vec3(lumaLin), col, uSaturation), 0.0, 1.0);
+    float hiRoll = smoothstep(0.76, 0.99, max(col.r, max(col.g, col.b)));
+    float effSat = uSaturation * (1.0 - hiRoll * 0.28);
+    col = clamp(mix(vec3(lumaLin), col, effSat), 0.0, 1.0);
+    // Gentle linear shadow-toe cushion (+0.007 floor on deep shadows only, 0 on mids/highs)
+    col += vec3(0.007) * (1.0 - smoothstep(0.0, 0.14, lumaLin));
+    // Soft white highlight shoulder above 0.86 linear so white card paper & acrylic shoe NEVER clip harsh solid white
+    float maxCh = max(col.r, max(col.g, col.b));
+    if (maxCh > 0.86) {
+      float compressed = 0.86 + (maxCh - 0.86) / (1.0 + (maxCh - 0.86) * 2.2);
+      col *= compressed / max(maxCh, 0.0001);
+    }
 
-    // Gentle optical cinema lens vignette (never crushes outer seats or close-up rival portraits into black void!)
-    float vigMask = smoothstep(0.36, 0.88, rDist);
-    vec3 vigColor = mix(vec3(0.24, 0.26, 0.30), vec3(0.38, 0.05, 0.07), uCrimsonEdge);
-    col = mix(col, col * vigColor, vigMask * clamp(uVignette, 0.0, 0.34));
+    // Ultra-subtle optical edge feather ONLY at extreme corners (NEVER gloomy dark borders!)
+    float vigMask = smoothstep(0.46, 0.96, rDist);
+    vec3 vigColor = mix(vec3(0.58, 0.60, 0.64), vec3(0.52, 0.14, 0.16), uCrimsonEdge);
+    col = mix(col, col * vigColor, vigMask * clamp(uVignette, 0.0, 0.14));
 
-    // Exact linear -> sRGB encoding BEFORE perceptual micro-contrast so dark fur/eyes (< 54/255 sRGB) NEVER crush to #000000!
+    // Exact linear -> sRGB encoding BEFORE ultra-gentle perceptual contrast (zero shadow crush below sRGB 0.30!)
     vec3 srgb = linearToSrgbExact(max(vec3(0.0), col));
     float lumaSrgb = dot(srgb, vec3(0.2126, 0.7152, 0.0722));
-    // Toe-protected perceptual S-curve contrast (zero shadow clipping below sRGB 0.24!)
-    float contrastToe = smoothstep(0.08, 0.34, lumaSrgb);
+    // Filmic OLED HSV Saturation Guard: soft-compress extreme >0.66 sRGB saturation so cyan water & crimson backs NEVER scream >0.78 on OLED!
+    float sMax = max(srgb.r, max(srgb.g, srgb.b));
+    float sMin = min(srgb.r, min(srgb.g, srgb.b));
+    float hsvSat = sMax > 0.01 ? (sMax - sMin) / sMax : 0.0;
+    if (hsvSat > 0.62) {
+      float targetSat = 0.62 + (hsvSat - 0.62) / (1.0 + (hsvSat - 0.62) * 3.4);
+      float scaleSat = targetSat / max(hsvSat, 0.0001);
+      srgb = mix(vec3(sMax), srgb, scaleSat);
+    }
+    float contrastToe = smoothstep(0.14, 0.42, lumaSrgb);
     float effContrast = 1.0 + (uContrast - 1.0) * contrastToe;
     srgb = clamp((srgb - 0.5) * effContrast + 0.5, 0.0, 1.0);
 
@@ -546,18 +566,19 @@ export class CinemaPostPipeline {
     const g = CINEMA_VENUE_GRADES[this.activeWorld];
     this.uTime.value = params.elapsedSec;
     this.uExposure.value = params.exposure;
-    const heatVig = THREE.MathUtils.clamp(params.tableHeat01, 0, 1) * 0.07;
-    const shotVig = params.isMacroFelt ? 0.06 : params.isTightShot ? 0.025 : 0.0;
-    const moodVig = THREE.MathUtils.clamp(params.tensionVignette01, 0, 1) * 0.09;
+    // Stage 3 Luminous Law: ZERO gloomy vignette darkening during normal play (`<= 0.14` max cap, crimson stings only)!
+    const heatVig = THREE.MathUtils.clamp(params.tableHeat01, 0, 1) * 0.025;
+    const shotVig = params.isMacroFelt ? 0.025 : 0.0;
+    const moodVig = THREE.MathUtils.clamp(params.tensionVignette01, 0, 1) * 0.025;
     this.uVignette.value = THREE.MathUtils.clamp(
-      g.vignetteBase + heatVig + shotVig + moodVig + params.crimsonEnv01 * 0.10,
-      0.04,
-      0.30,
+      g.vignetteBase + heatVig + shotVig + moodVig + params.crimsonEnv01 * 0.06,
+      0.02,
+      0.14,
     );
     this.uCrimsonEdge.value = THREE.MathUtils.clamp(params.crimsonEnv01, 0, 1);
-    this.uChromaEdge.value = params.isMacroFelt ? 0.0028 : params.isTightShot ? 0.0018 : 0.0;
+    this.uChromaEdge.value = params.isMacroFelt ? 0.0014 : 0.0;
     this.uBokehStrength.value = THREE.MathUtils.clamp(params.bokehStrength01 ?? 0.0, 0.0, 1.0);
-    this.uBloomStrength.value = g.bloomStrength * (1.0 + params.crimsonEnv01 * 0.18 + (params.isMacroFelt ? 0.10 : 0.0));
+    this.uBloomStrength.value = g.bloomStrength * (1.0 + params.crimsonEnv01 * 0.12);
   }
 
   private ensureTargets(pixelW: number, pixelH: number): boolean {

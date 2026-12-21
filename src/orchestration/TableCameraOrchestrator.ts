@@ -96,6 +96,7 @@ export interface StagePipFeedPayload {
   rectNorm: StageRectNorm;
   label: string;
   shallowDofBokeh: boolean;
+  framingMode?: 'headshot_telephoto' | 'bust';
 }
 
 export interface StageDualMonitorFeedPayload {
@@ -113,28 +114,43 @@ export interface StageMultiFeedSyncPayloads {
 
 /**
  * Pure zero-duplicate scissor feed payload builder for WebGL2 PiP & Dual Straight-On Rival Monitors.
- * Guarantees `dualMonitorFeeds[0].seatOrId !== dualMonitorFeeds[1].seatOrId` so the same animal
- * can NEVER render twice on screen.
+ * Guarantees `dualMonitorFeeds[0].seatOrId !== dualMonitorFeeds[1].seatOrId` AND structurally blocks
+ * any PiP feed whose seat is already visible in the primary 3D main camera (`visibleMainPassSeatIds`)
+ * so the same character (e.g. Dealer Hector in Portrait Blackjack) can NEVER render twice on screen!
  */
 export function buildStageMultiFeedPayloads(
   bcRender: ReturnType<BroadcastDirector['getRenderState']>,
   isPortrait: boolean,
+  visibleMainPassSeatIds?: readonly string[],
 ): StageMultiFeedSyncPayloads {
+  const visibleSet = new Set(
+    (visibleMainPassSeatIds ?? [])
+      .map((id) => (id ?? '').trim().toLowerCase())
+      .filter((id) => id.length > 0),
+  );
   let pipFeed: StagePipFeedPayload | null = null;
   if (bcRender.pipFeed?.active && bcRender.pipFeed.seatId) {
-    const pipExt = bcRender.pipFeed as typeof bcRender.pipFeed & {
-      rectNorm?: StageRectNorm;
-    };
-    pipFeed = {
-      seatOrId: bcRender.pipFeed.seatId,
-      rectNorm:
-        pipExt.rectNorm ??
-        (isPortrait
-          ? { x: 0.72, y: 0.11, w: 0.25, h: 0.14 }
-          : { x: 0.79, y: 0.12, w: 0.19, h: 0.26 }),
-      label: bcRender.pipFeed.name,
-      shallowDofBokeh: true,
-    };
+    const normPipId = bcRender.pipFeed.seatId.trim().toLowerCase();
+    const isDuplicateMainSeat =
+      visibleSet.has(normPipId) ||
+      (normPipId === 'dealer' && (visibleSet.has('north') || visibleSet.has('dealer')));
+    if (!isDuplicateMainSeat) {
+      const pipExt = bcRender.pipFeed as typeof bcRender.pipFeed & {
+        rectNorm?: StageRectNorm;
+        framingMode?: 'headshot_telephoto' | 'bust';
+      };
+      pipFeed = {
+        seatOrId: bcRender.pipFeed.seatId,
+        rectNorm:
+          pipExt.rectNorm ??
+          (isPortrait
+            ? { x: 0.56, y: 0.13, w: 0.41, h: 0.18 }
+            : { x: 0.74, y: 0.14, w: 0.24, h: 0.34 }),
+        label: bcRender.pipFeed.name,
+        shallowDofBokeh: true,
+        framingMode: pipExt.framingMode ?? 'headshot_telephoto',
+      };
+    }
   }
 
   let dualMonitorFeeds: [StageDualMonitorFeedPayload, StageDualMonitorFeedPayload] | null = null;
@@ -203,10 +219,10 @@ export function isPlayerTurnShotEligible(input: PlayerTurnShotEligibilityInput):
 }
 
 /**
- * Phase-2 4-Beat TV Acting Rhythm pre-action think pause resolver:
- * Ensures CPUs NEVER act instantaneously on a camera cut (`0ms`) in default Broadcast mode,
- * while keeping a full 4P Hold'em hand crisp & suspenseful (~22–32s, fixing `[BUG-PLAY-TIMING-01]`).
- * Routine plays hold `>= 500ms` after cutting to `0°` Iso Cam; tough "in-the-tank" decisions hold `1,450–2,500ms`.
+ * Stage 3 Human-Readable TV Acting Rhythm pre-action think pause resolver (2.5× calmer default Broadcast):
+ * Ensures CPUs NEVER act instantaneously on a camera cut (`0ms`) and players clearly see WHO is thinking
+ * BEFORE any card or chip moves (~35–55s natural 4P Hold'em cadence).
+ * Routine default Broadcast plays hold `>= 1,250ms` after cutting to `0°` Iso Cam; tough tank decisions hold `2,400–3,800ms`.
  */
 export function resolvePreActionThinkDelayMs(
   baseThinkMs: number,
@@ -214,20 +230,20 @@ export function resolvePreActionThinkDelayMs(
   isTankDecision = false,
   baseAlreadyScaled = false,
 ): number {
-  const safeBase = Number.isFinite(baseThinkMs) ? Math.max(0, baseThinkMs) : isTankDecision ? 1850 : 620;
+  const safeBase = Number.isFinite(baseThinkMs) ? Math.max(0, baseThinkMs) : isTankDecision ? 2600 : 1450;
   if (pacePreset === 'fast') {
-    const fastFloor = isTankDecision ? 650 : 240;
-    const scaled = baseAlreadyScaled ? safeBase : safeBase * 0.45;
-    return Math.round(Math.max(fastFloor, Math.min(1150, scaled)));
+    const fastFloor = isTankDecision ? 750 : 300;
+    const scaled = baseAlreadyScaled ? safeBase : safeBase * 0.42;
+    return Math.round(Math.max(fastFloor, Math.min(1250, scaled)));
   }
   if (pacePreset === 'relaxed') {
-    const relaxedFloor = isTankDecision ? 1950 : 720;
+    const relaxedFloor = isTankDecision ? 2800 : 1650;
     const scaled = baseAlreadyScaled ? safeBase : safeBase * 1.25;
-    return Math.round(Math.max(relaxedFloor, Math.min(3200, scaled)));
+    return Math.round(Math.max(relaxedFloor, Math.min(4600, scaled)));
   }
-  // Default `broadcast` pace: unmistakable human-readable pre-action think beat without 65s hand bloat!
-  const broadcastFloor = isTankDecision ? 1450 : 500;
-  return Math.round(Math.max(broadcastFloor, Math.min(2500, safeBase)));
+  // Default `broadcast` pace: calm, unmistakable televised human pre-action think pause!
+  const broadcastFloor = isTankDecision ? 2400 : 1250;
+  return Math.round(Math.max(broadcastFloor, Math.min(3800, safeBase)));
 }
 
 /**

@@ -2582,6 +2582,53 @@ export function toBlackjackSceneVisual(
       h.status === 'active',
   }));
 
+  const blackjackTablemateHands = state.tablemates.map((tm) => {
+    const safeCompass: 'west' | 'east' | 'west_near' | 'east_near' | 'west_far' | 'east_far' =
+      tm.compass === 'east_near' || tm.compass === 'east_far' || tm.compass === 'west_near' || tm.compass === 'west_far'
+        ? tm.compass
+        : 'west_near';
+    const activeHand = tm.hands[tm.activeHandIndex] ?? tm.hands[0];
+    const flatFaceUpCards = tm.hands.flatMap((h) =>
+      h.cards.map((c) => ({ ...cloneCard(c), faceUp: true })),
+    );
+    const totalLabel = activeHand
+      ? activeHand.isNaturalBlackjack
+        ? 'BJ 21'
+        : activeHand.total > 21
+          ? `BUST (${activeHand.total})`
+          : activeHand.isSoft
+            ? `Soft ${activeHand.total}`
+            : `${activeHand.total}`
+      : undefined;
+    return {
+      seatId: tm.seatId,
+      name: tm.name,
+      mascotId: tm.mascotId,
+      compass: safeCompass,
+      cards: flatFaceUpCards,
+      ...(totalLabel ? { totalLabel } : {}),
+      ...(activeHand?.status ? { status: activeHand.status } : {}),
+      bankrollChips: tm.bankrollChips,
+      isActive:
+        (state.phase === 'tablemate_turn' || state.phase === 'insurance_offer') &&
+        state.activeActorId === tm.seatId,
+      hands: tm.hands.map((h) => ({
+        handIndex: h.handIndex,
+        cards: h.cards.map(cloneCard),
+        betChips: h.settled ? 0 : h.betChips,
+        total: h.total,
+        isSoft: h.isSoft,
+        status: h.status,
+        isActive:
+          state.phase === 'tablemate_turn' &&
+          state.activeActorId === tm.seatId &&
+          h.handIndex === tm.activeHandIndex &&
+          h.status === 'active',
+        ...(h.doubleDownCardId !== undefined ? { doubleDownCardId: h.doubleDownCardId } : {}),
+      })),
+    };
+  });
+
   const blackjackInsuranceActive =
     state.phase === 'insurance_offer' && state.activeActorId !== null;
 
@@ -2592,7 +2639,9 @@ export function toBlackjackSceneVisual(
     seatStackChips,
     blackjackShoe,
     blackjackDealerCards,
+    dealerHandPose: 'table_rest',
     blackjackSplitHands,
+    blackjackTablemateHands,
     blackjackInsuranceActive,
   };
 }

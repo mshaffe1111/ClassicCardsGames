@@ -122,6 +122,12 @@ def fit_length(x: np.ndarray, dur_s: float) -> np.ndarray:
     return out
 
 
+def phone_deharsh_brass(x: np.ndarray, cut_db: float = -1.8) -> np.ndarray:
+    """Gentle -1.8 dB studio smoothing across 2.6-4.4 kHz so brass fanfares stay warm on Pixel/iPhone speakers."""
+    band = butter_filter(x, (2600.0, 4400.0), "bandpass", 2)
+    return x + band * ((10.0 ** (cut_db / 20.0)) - 1.0)
+
+
 def master_and_save(
     x: np.ndarray,
     fname: str,
@@ -134,12 +140,34 @@ def master_and_save(
     bitrate: str = "96k",
     trim_lead: bool = False,
 ) -> None:
+    # Stage 3 Wave 3.1 Phone-Speaker Mix Calibration (kills +6..+9 dB blasting stingers & mascot chimes!)
+    if fname.startswith("mascot_"):
+        stage3_rms_db = min(target_rms_db - 4.5, -21.5)
+        stage3_ceil_db = min(peak_ceiling_db, -5.0)
+    elif fname in ("poker_all_in_runout.mp3", "poker_river_sweat.mp3", "blackjack_dealer_peek_suspense.mp3"):
+        stage3_rms_db = min(target_rms_db - 3.0, -20.5)
+        stage3_ceil_db = min(peak_ceiling_db, -4.8)
+    else:
+        stage3_rms_db = min(target_rms_db - 3.5, -20.0)
+        stage3_ceil_db = min(peak_ceiling_db, -4.5)
+
     y = x.copy()
     y -= np.mean(y, axis=0, keepdims=True)
     if hp_hz > 0:
         y = butter_filter(y, hp_hz, "highpass", 2)
     if lp_hz < 20000:
         y = butter_filter(y, lp_hz, "lowpass", 2)
+    if fname in (
+        "win_ceremony.mp3",
+        "tv_match_point_crest.mp3",
+        "tv_splitscreen_slam.mp3",
+        "blackjack_natural_21.mp3",
+        "cap_fanfare.mp3",
+        "undercut_twist.mp3",
+        "gin_win_fanfare.mp3",
+        "war_tie_clash.mp3",
+    ):
+        y = phone_deharsh_brass(y, cut_db=-1.8)
     if trim_lead:
         y = trim_leading_silence(y, thresh_ratio=0.10, pre_pad_ms=1.0)
     y = apply_fades(y, fade_in_ms=fade_in_ms, fade_out_ms=fade_out_ms)
@@ -147,10 +175,10 @@ def master_and_save(
     y -= np.mean(y, axis=0, keepdims=True)
 
     cur_rms = rms_val(y)
-    ceil = 10.0 ** (peak_ceiling_db / 20.0)
+    ceil = 10.0 ** (stage3_ceil_db / 20.0)
     pk = float(np.max(np.abs(y)))
     if cur_rms > 1e-8 and pk > 1e-8:
-        target_rms = 10.0 ** (target_rms_db / 20.0)
+        target_rms = 10.0 ** (stage3_rms_db / 20.0)
         # Pure linear gain with transparent lookahead peak ceiling (ZERO tanh distortion!)
         # If crest factor is very high (> 15 dB), apply gentle true soft-knee ONLY where mag > knee.
         g_rms = target_rms / cur_rms
@@ -530,25 +558,28 @@ def main() -> None:
     sr_ch = mix_at(sr_ch, coins[: int(0.35 * SR)], 0.0, gain_db=-11.0)
     master_and_save(sr_ch, "stolen_royal_chime.mp3", target_rms_db=-16.5, peak_ceiling_db=-4.8, fade_out_ms=160.0, trim_lead=True)
 
-    # 38. loupe_chime.mp3 (0.75s): Clean studio acoustic guitar single chord bloom + mechanical brass toggle tick
-    lp = load_stereo(CACHE / "vslice_raw/chord_spanish_05.wav", 0.0, 1.20)
-    lp = trim_leading_silence(lp, 0.12, 1.0)[: int(0.75 * SR)]
+    # 38. loupe_chime.mp3 (0.78s): Real live warm acoustic guitar Cmaj harmonic chime + mechanical toggle tick
+    #     (Fixed Wave 3.1 catch: chord_spanish_05.wav had quiet lead-in leaving -40.8 dB phoneRMS silence!)
+    lp = load_stereo(CACHE / "vslice_raw/chord_guitar_cmaj.wav", 0.62, 0.78)
+    lp = butter_filter(lp, 220.0, "highpass", 2)
     lp = mix_at(lp, ui_snap, 0.0, gain_db=-10.0)
-    master_and_save(lp, "loupe_chime.mp3", target_rms_db=-17.0, peak_ceiling_db=-5.0, fade_out_ms=150.0, trim_lead=True)
+    master_and_save(lp, "loupe_chime.mp3", target_rms_db=-17.2, peak_ceiling_db=-4.8, fade_in_ms=2.0, fade_out_ms=170.0, trim_lead=True)
 
-    # 39. poker_staredown_heartbeat.mp3 (0.92s): 100% real recorded concert bass drum + skin conga "lub-dub"
-    #     (ZERO synthetic sub-sine oscillator!)
+    # 39. poker_staredown_heartbeat.mp3 (0.92s): 100% real recorded concert bass drum + warm skin conga
+    #     with 220-520 Hz acoustic skin resonance so the heartbeat stays physically audible on Pixel/iPhone speakers!
     hb_buf = np.zeros((int(0.92 * SR), 2), dtype=np.float64)
-    lub = trim_leading_silence(butter_filter(bdrum1, 190.0, "lowpass", 2), 0.12, 1.0)[: int(0.32 * SR)]
-    dub = trim_leading_silence(butter_filter(conga1, 240.0, "lowpass", 2), 0.10, 1.0)[: int(0.28 * SR)]
-    hb_buf = mix_at(hb_buf, lub, 0.01, gain_db=0.0)
-    hb_buf = mix_at(hb_buf, dub, 0.015, gain_db=-7.0)
-    hb_buf = mix_at(hb_buf, lub, 0.25, gain_db=-3.0)
-    hb_buf = mix_at(hb_buf, dub, 0.255, gain_db=-9.0)
+    lub_sub = trim_leading_silence(butter_filter(bdrum1, 220.0, "lowpass", 2), 0.12, 1.0)[: int(0.32 * SR)]
+    lub_skin = trim_leading_silence(butter_filter(conga1, (180.0, 560.0), "bandpass", 2), 0.10, 1.0)[: int(0.28 * SR)]
+    dub_sub = trim_leading_silence(butter_filter(bdrum1, 250.0, "lowpass", 2), 0.12, 1.0)[: int(0.28 * SR)]
+    dub_skin = trim_leading_silence(butter_filter(conga1, (220.0, 640.0), "bandpass", 2), 0.10, 1.0)[: int(0.24 * SR)]
+    hb_buf = mix_at(hb_buf, lub_sub, 0.01, gain_db=0.0)
+    hb_buf = mix_at(hb_buf, lub_skin, 0.012, gain_db=-3.0)
+    hb_buf = mix_at(hb_buf, dub_sub, 0.25, gain_db=-3.0)
+    hb_buf = mix_at(hb_buf, dub_skin, 0.252, gain_db=-5.0)
     master_and_save(
         hb_buf, "poker_staredown_heartbeat.mp3",
-        target_rms_db=-16.0, peak_ceiling_db=-3.5,
-        fade_in_ms=4.0, fade_out_ms=180.0, hp_hz=35.0, lp_hz=800.0, bitrate="96k",
+        target_rms_db=-16.0, peak_ceiling_db=-4.2,
+        fade_in_ms=4.0, fade_out_ms=180.0, hp_hz=38.0, lp_hz=1200.0, bitrate="96k",
     )
 
     print("\nALL 39 100%-REAL-ACOUSTIC CUES BUILT CLEANLY!")

@@ -115,10 +115,10 @@ const COMPASS_NORTH_SEAT: SeatPoseSpec = {
 };
 
 const COMPASS_WEST_SEAT: SeatPoseSpec = {
-  seatPos: [-0.77, 0.0, -0.10],
-  bustPos: [-0.69, 0.25, -0.02],
-  forearmsPos: [-0.42, 0.075, 0.01],
-  handAnchorPos: [-0.35, 0.075, 0.02],
+  seatPos: [-0.71, 0.0, -0.09],
+  bustPos: [-0.64, 0.25, -0.02],
+  forearmsPos: [-0.40, 0.075, 0.01],
+  handAnchorPos: [-0.34, 0.075, 0.02],
   rotY: 0.72,
   betZonePos: [-0.25, 0.0026, 0.105],
   stackPos: [-0.32, 0.0026, 0.155],
@@ -127,10 +127,10 @@ const COMPASS_WEST_SEAT: SeatPoseSpec = {
 };
 
 const COMPASS_EAST_SEAT: SeatPoseSpec = {
-  seatPos: [0.77, 0.0, -0.10],
-  bustPos: [0.69, 0.25, -0.02],
-  forearmsPos: [0.42, 0.075, 0.01],
-  handAnchorPos: [0.35, 0.075, 0.02],
+  seatPos: [0.71, 0.0, -0.09],
+  bustPos: [0.64, 0.25, -0.02],
+  forearmsPos: [0.40, 0.075, 0.01],
+  handAnchorPos: [0.34, 0.075, 0.02],
   rotY: -0.72,
   betZonePos: [0.25, 0.0026, 0.105],
   stackPos: [0.32, 0.0026, 0.155],
@@ -139,11 +139,11 @@ const COMPASS_EAST_SEAT: SeatPoseSpec = {
 };
 
 const POKER_WEST_NEAR_SEAT: SeatPoseSpec = {
-  seatPos: [-0.82, 0.0, 0.08],
-  bustPos: [-0.72, 0.25, 0.08],
-  forearmsPos: [-0.54, 0.075, 0.08],
-  handAnchorPos: [-0.46, 0.075, 0.08],
-  rotY: 1.32,
+  seatPos: [-0.74, 0.0, 0.04],
+  bustPos: [-0.66, 0.25, 0.04],
+  forearmsPos: [-0.50, 0.075, 0.05],
+  handAnchorPos: [-0.43, 0.075, 0.05],
+  rotY: 1.24,
   betZonePos: [-0.25, 0.0026, 0.105],
   stackPos: [-0.32, 0.0026, 0.155],
   dealerPuckPos: [-0.332, 0.003, 0.062],
@@ -151,11 +151,11 @@ const POKER_WEST_NEAR_SEAT: SeatPoseSpec = {
 };
 
 const POKER_WEST_FAR_SEAT: SeatPoseSpec = {
-  seatPos: [-0.56, 0.0, -0.59],
-  bustPos: [-0.50, 0.25, -0.49],
-  forearmsPos: [-0.38, 0.075, -0.36],
-  handAnchorPos: [-0.32, 0.075, -0.31],
-  rotY: 0.24,
+  seatPos: [-0.51, 0.0, -0.54],
+  bustPos: [-0.46, 0.25, -0.46],
+  forearmsPos: [-0.36, 0.075, -0.34],
+  handAnchorPos: [-0.30, 0.075, -0.29],
+  rotY: 0.22,
   betZonePos: [-0.185, 0.0026, -0.175],
   stackPos: [-0.205, 0.0026, -0.220],
   dealerPuckPos: [-0.245, 0.003, -0.145],
@@ -163,10 +163,10 @@ const POKER_WEST_FAR_SEAT: SeatPoseSpec = {
 };
 
 const POKER_NORTH_SEAT: SeatPoseSpec = {
-  seatPos: [0.0, 0.0, -0.64],
-  bustPos: [0.0, 0.25, -0.55],
-  forearmsPos: [0.0, 0.075, -0.39],
-  handAnchorPos: [0.0, 0.075, -0.35],
+  seatPos: [0.0, 0.0, -0.59],
+  bustPos: [0.0, 0.25, -0.51],
+  forearmsPos: [0.0, 0.075, -0.37],
+  handAnchorPos: [0.0, 0.075, -0.33],
   rotY: 0.0,
   betZonePos: [0.0, 0.0026, -0.185],
   stackPos: [0.065, 0.0026, -0.225],
@@ -175,11 +175,11 @@ const POKER_NORTH_SEAT: SeatPoseSpec = {
 };
 
 const POKER_EAST_FAR_SEAT: SeatPoseSpec = {
-  seatPos: [0.56, 0.0, -0.59],
-  bustPos: [0.50, 0.25, -0.49],
-  forearmsPos: [0.38, 0.075, -0.36],
-  handAnchorPos: [0.32, 0.075, -0.31],
-  rotY: -0.24,
+  seatPos: [0.51, 0.0, -0.54],
+  bustPos: [0.46, 0.25, -0.46],
+  forearmsPos: [0.36, 0.075, -0.34],
+  handAnchorPos: [0.30, 0.075, -0.29],
+  rotY: -0.22,
   betZonePos: [0.185, 0.0026, -0.175],
   stackPos: [0.205, 0.0026, -0.220],
   dealerPuckPos: [0.245, 0.003, -0.145],
@@ -187,11 +187,11 @@ const POKER_EAST_FAR_SEAT: SeatPoseSpec = {
 };
 
 const POKER_EAST_NEAR_SEAT: SeatPoseSpec = {
-  seatPos: [0.82, 0.0, 0.08],
-  bustPos: [0.72, 0.25, 0.08],
-  forearmsPos: [0.54, 0.075, 0.08],
-  handAnchorPos: [0.46, 0.075, 0.08],
-  rotY: -1.32,
+  seatPos: [0.74, 0.0, 0.04],
+  bustPos: [0.66, 0.25, 0.04],
+  forearmsPos: [0.50, 0.075, 0.05],
+  handAnchorPos: [0.43, 0.075, 0.05],
+  rotY: -1.24,
   betZonePos: [0.25, 0.0026, 0.105],
   stackPos: [0.32, 0.0026, 0.155],
   dealerPuckPos: [0.332, 0.003, 0.062],
@@ -830,6 +830,10 @@ export class WorldTableStageController {
   private isolateChairCompass: 'north' | 'west' | 'east' | 'none' | null = null;
   private monitorMinimalPass = false;
   private monitorSavedVis: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
+  private dualMainTrimActive = false;
+  private dualMainSavedVis: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
+  private pullmanDiscardTrayVisible = true;
+  private pullmanDiscardTrayTargetZ = -0.128;
   private occupiedSeats: {
     north: boolean;
     west: boolean;
@@ -1158,12 +1162,10 @@ export class WorldTableStageController {
             col = vec3(1.0, 0.90, 0.62);
             alpha = dapple * radial * 0.085;
           } else if (abs(uKind - 2.0) < 0.4) {
-            // Aquarium Slate: undulating underwater turquoise caustic web across dark slate
-            float w1 = sin(vAmbUv.x * 18.0 + uTime * 1.25 + cos(vAmbUv.y * 14.0 - uTime * 0.9));
-            float w2 = cos(vAmbUv.y * 20.0 + uTime * 1.05 - sin(vAmbUv.x * 16.0 + uTime * 0.8));
-            float web = pow(max(0.0, w1 * 0.5 + w2 * 0.5), 2.4);
-            col = vec3(0.32, 0.88, 1.0);
-            alpha = web * radial * 0.11;
+            // Stage 3 Pixel 11 Pro XL Fix (Producer Photos #1-#3): ZERO geometric sin/cos diamond/chevron caustic polygons
+            // on Aquarium marine baize — keep our 2K woven gold-filigree felt 100% pure matte wool with a silky soft teal ambient pool!
+            col = vec3(0.45, 0.80, 0.88);
+            alpha = radial * 0.025;
           } else if (abs(uKind - 3.0) < 0.4) {
             // Conservatory Hearth: warm dancing firelight bounce from left fireplace across mahogany rail
             float fl = 0.55 + 0.25 * sin(uTime * 8.1) + 0.20 * cos(uTime * 13.3);
@@ -2489,17 +2491,18 @@ export class WorldTableStageController {
         tintGeometry(createProsceniumMoldingGeometry(0.056, -0.056, FLOOR_Y - 0.22, FLOOR_Y), '#534C3E', 0.58),
         this.archPrimaryMat,
       );
+      // [BUG-S3-C5-08 FIX]: Sleek low flagstone terrace edge curb (FLOOR_Y..FLOOR_Y+0.062m) replacing the tall 0.48m grey 3D
+      // brick wall + iron rail that doubled in front of the sunlit painted carved stone balustrade in overlook_portrait & flank_left/right!
       const plinth = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.062, -0.055, FLOOR_Y, FLOOR_Y + 0.340), '#6A6150', 0.68),
+        tintGeometry(createProsceniumMoldingGeometry(0.064, -0.040, FLOOR_Y, FLOOR_Y + 0.044), '#6A6150', 0.68),
         this.archPrimaryMat,
       );
       const coping = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.082, -0.065, FLOOR_Y + 0.340, FLOOR_Y + 0.396), '#887B66', 0.85),
+        tintGeometry(createProsceniumMoldingGeometry(0.078, -0.048, FLOOR_Y + 0.044, FLOOR_Y + 0.062), '#887B66', 0.84),
         this.archPrimaryMat,
       );
       this.roomArchGroup.add(retainingWall, plinth, coping);
 
-      // Extended flanking solid limestone parapet & sub-apron matching center parapet height (0% 2D grass/dock slice on 844x390 & orbits!)
       const edgePt = sampleProsceniumWall(WALL_HALF_SPAN_X);
       for (const side of [-1, 1] as const) {
         const flankW = 6.4;
@@ -2510,94 +2513,14 @@ export class WorldTableStageController {
         );
         apron.position.set(flankCx, FLOOR_Y - 0.132, edgePt.z + 2.48);
 
-        const flankWall = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(flankW, 0.56, 0.15), '#6A6150', 0.66),
-          this.archPrimaryMat,
-        );
-        flankWall.position.set(flankCx, FLOOR_Y + 0.06, edgePt.z - 0.01);
-
         const flankCoping = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(flankW, 0.056, 0.185), '#887B66', 0.85),
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.060, 0.16), '#7D725F', 0.80),
           this.archPrimaryMat,
         );
-        flankCoping.position.set(flankCx, FLOOR_Y + 0.368, edgePt.z - 0.01);
-        this.roomArchGroup.add(apron, flankWall, flankCoping);
+        flankCoping.position.set(flankCx, FLOOR_Y + 0.030, edgePt.z - 0.01);
+        this.roomArchGroup.add(apron, flankCoping);
       }
-
-      // Sandstone piers & decorative wrought-iron crest rails perched cleanly ON TOP of the solid stone parapet!
-      for (const px of [-5.60, -4.52, -3.45, -2.48, -1.78, 1.78, 2.48, 3.45, 4.52, 5.60]) {
-        const clampedX = Math.max(-WALL_HALF_SPAN_X, Math.min(WALL_HALF_SPAN_X, px));
-        const wpt = sampleProsceniumWall(clampedX);
-        const pierX = Math.abs(px) > WALL_HALF_SPAN_X ? px : wpt.x + wpt.nx * 0.02;
-        const pierZ = Math.abs(px) > WALL_HALF_SPAN_X ? edgePt.z : wpt.z + wpt.nz * 0.02;
-        const pierYaw = Math.abs(px) > WALL_HALF_SPAN_X ? 0 : Math.atan2(wpt.nx, wpt.nz);
-
-        const pier = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(0.18, 0.46, 0.17), '#756A58', 0.72),
-          this.archPrimaryMat,
-        );
-        pier.position.set(pierX, FLOOR_Y + 0.23, pierZ);
-        pier.rotation.y = pierYaw;
-        const cap = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(0.215, 0.038, 0.205), '#8D806B', 0.86),
-          this.archPrimaryMat,
-        );
-        cap.position.set(pierX, FLOOR_Y + 0.478, pierZ);
-        cap.rotation.y = pierYaw;
-        this.roomArchGroup.add(pier, cap);
-      }
-
-      for (const [x0, x1] of [
-        [-2.48, -1.78],
-        [1.78, 2.48],
-      ] as const) {
-        for (const ry of [FLOOR_Y + 0.415, FLOOR_Y + 0.465]) {
-          this.roomArchGroup.add(
-            new THREE.Mesh(
-              tintGeometry(createProsceniumMoldingGeometry(0.022, 0.004, ry, ry + 0.016, x0, x1, 6), '#222726', 0.82),
-              this.archPrimaryMat,
-            ),
-          );
-        }
-        for (let bx = x0 + 0.175; bx < x1 - 0.08; bx += 0.175) {
-          const wpt = sampleProsceniumWall(bx);
-          const bal = new THREE.Mesh(
-            tintGeometry(new THREE.BoxGeometry(0.016, 0.085, 0.016), '#222726', 0.80),
-            this.archPrimaryMat,
-          );
-          bal.position.set(wpt.x + wpt.nx * 0.014, FLOOR_Y + 0.432, wpt.z + wpt.nz * 0.014);
-          this.roomArchGroup.add(bal);
-        }
-      }
-      for (const [rx0, rx1] of [
-        [-5.60, -4.52],
-        [-4.52, -3.45],
-        [-3.45, -2.48],
-        [2.48, 3.45],
-        [3.45, 4.52],
-        [4.52, 5.60],
-      ] as const) {
-        const spanW = rx1 - rx0;
-        const rcx = (rx0 + rx1) * 0.5;
-        for (const ry of [FLOOR_Y + 0.418, FLOOR_Y + 0.468]) {
-          const rail = new THREE.Mesh(
-            tintGeometry(new THREE.BoxGeometry(spanW, 0.016, 0.020), '#222726', 0.82),
-            this.archPrimaryMat,
-          );
-          rail.position.set(rcx, ry, edgePt.z);
-          this.roomArchGroup.add(rail);
-        }
-        for (let bx = rx0 + 0.26; bx < rx1 - 0.14; bx += 0.26) {
-          const bal = new THREE.Mesh(
-            tintGeometry(new THREE.BoxGeometry(0.016, 0.085, 0.016), '#222726', 0.80),
-            this.archPrimaryMat,
-          );
-          bal.position.set(bx, FLOOR_Y + 0.434, edgePt.z);
-          this.roomArchGroup.add(bal);
-        }
-      }
-      // Background stone arch bridge, willow grove, antique boathouse, bobbing cedar rowboat,
-      // floating water lilies & swimming mallard duck now render in Ultra-HD inside ParkBenchLivingWorld!
+      // Background stone arch bridge, willow grove, antique boathouse, carved balustrade & 360-deg flanks render in Ultra-HD inside ParkBenchLivingWorld!
     } else if (worldId === 'aquarium_slate') {
       // North Star 02b Abyssal Nautilus Gallery: Sleek low dark riveted-iron baseboard hugging the z=-1.59m Nautilus bulkhead wall
       // (kills the bright green mid-wall verdigrisCoping shelf behind Gus!)
@@ -2839,7 +2762,8 @@ export class WorldTableStageController {
     const c = document.createElement('canvas');
     c.width = outW;
     c.height = outH;
-    const ctx = c.getContext('2d')!;
+    const ctx = c.getContext('2d');
+    if (!ctx) return;
 
     const vertGrad = ctx.createLinearGradient(0, 0, 0, outH);
     vertGrad.addColorStop(0.0, crop.zenithTint);
@@ -2909,7 +2833,8 @@ export class WorldTableStageController {
   public setTableLayoutMode(mode: TableLayoutMode): void {
     if (this.tableLayoutMode === mode) return;
     this.tableLayoutMode = mode;
-    this.pbrLibrary.setParkPokerBaizeMode(mode === 'poker_6max');
+    // Stage 3 C5 (Lead Kill-List #5): Keep Park Bench 6-Max on genuine sunlit beveled cedar planks (no pale green sheet over 3D plank slots!)
+    this.pbrLibrary.setParkPokerBaizeMode(false);
     if (mode === 'classic_4') {
       this.activeSeatCountOverride = null;
     }
@@ -2976,15 +2901,23 @@ export class WorldTableStageController {
         this.tableModelRoot.traverse((obj) => {
           if (obj === this.tableModelRoot) return;
           const nm = obj.name || '';
+          const parentNm = obj.parent?.name || '';
+          const combined = `${parentNm}_${nm}`;
+          const mesh = obj as THREE.Mesh;
+          const matName = ((mesh.material as THREE.Material | undefined)?.name ?? '');
           if (
             nm.includes('StaticTable') ||
             nm.includes('TableLeaf_6Max') ||
-            nm.includes('Diegetic')
+            nm.includes('Diegetic') ||
+            nm.includes('PullmanDiscardTray') ||
+            (mesh.isMesh && matName === 'MasterMetallicPBR' && (combined.includes('SeatBack') || combined.includes('Chair'))) ||
+            (mesh.isMesh && !combined.includes('SeatBack') && !combined.includes('Chair') && !combined.includes('Backrest'))
           ) {
             hideList.push(obj);
           }
         });
         this.indoorLivingWorld.setBackdropOnly(true);
+        this.parkLivingWorld.setBackdropOnly(true);
       }
       for (const obj of hideList) {
         if (!obj) continue;
@@ -2993,11 +2926,70 @@ export class WorldTableStageController {
       }
     } else {
       this.indoorLivingWorld.setBackdropOnly(false);
+      this.parkLivingWorld.setBackdropOnly(false);
       for (const entry of this.monitorSavedVis) {
         entry.obj.visible = entry.vis;
       }
       this.monitorSavedVis = [];
     }
+  }
+
+  /**
+   * [BUG-S3-C3-05] During Dual TV Monitor Overhead Main Pass (Go Fish 08/09), hides off-frame room floor/rug/arch/living
+   * overlays occluded behind the top Dual Monitor bezels so total 3-pass Go Fish Dual stays <= 20 draws & <= 45k tris!
+   */
+  public setOverheadDualMainTrim(active: boolean): void {
+    const next = Boolean(active);
+    if (this.dualMainTrimActive === next) return;
+    this.dualMainTrimActive = next;
+    if (next) {
+      this.dualMainSavedVis = [];
+      // [BUG-S3-C5-14 / BUG-S3-C5-02 FIX]: NEVER hide floorMesh or livingWorld roots during overhead_felt_action + PiP!
+      // Keep floorMesh & livingWorld visible (0% baby-blue Park sky void!) while trimming rugMesh/roomArchGroup to stay <= 20 draws!
+      const hideList: Array<THREE.Object3D | null | undefined> = [
+        this.rugMesh,
+        this.roomArchGroup,
+        this.contactAoMesh,
+        this.beamMesh,
+        this.particles,
+        this.tableAmbianceMesh,
+        this.tableSteamMesh,
+      ];
+      if (this.tableModelRoot) {
+        this.tableModelRoot.traverse((obj) => {
+          const mesh = obj as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const mName = ((mesh.material as THREE.Material | undefined)?.name ?? '');
+          if (mName === 'MasterGlassPBR' || mName === 'PullmanLampSilk') {
+            hideList.push(obj);
+          }
+        });
+      }
+      for (const obj of hideList) {
+        if (!obj) continue;
+        this.dualMainSavedVis.push({ obj, vis: obj.visible });
+        obj.visible = false;
+      }
+      this.indoorLivingWorld.setBackdropOnly(true);
+      this.parkLivingWorld.setBackdropOnly(true);
+    } else {
+      this.indoorLivingWorld.setBackdropOnly(false);
+      this.parkLivingWorld.setBackdropOnly(false);
+      for (const entry of this.dualMainSavedVis) {
+        entry.obj.visible = entry.vis;
+      }
+      this.dualMainSavedVis = [];
+    }
+  }
+
+  /**
+   * [CAND3-P0-03 / BUG-S3-C3-05] Aligns North Star 03c PullmanDiscardTray strictly under Gin/Crazy Eights discard piles
+   * (Portrait z=-0.128, Landscape z=-0.036) and hides it cleanly on Go Fish, Poker, Blackjack, War, Hearts & Old Maid!
+   */
+  public setPullmanDiscardTrayPose(visible: boolean, isPortrait: boolean): void {
+    this.pullmanDiscardTrayVisible = Boolean(visible);
+    this.pullmanDiscardTrayTargetZ = isPortrait ? -0.128 : -0.036;
+    this.applyTableDecorativePropsVisibility();
   }
 
   public setOccupiedSeats(
@@ -3104,7 +3096,8 @@ export class WorldTableStageController {
         const c = document.createElement('canvas');
         c.width = outW;
         c.height = outH;
-        const ctx = c.getContext('2d')!;
+        const ctx = c.getContext('2d');
+    if (!ctx) return;
 
         // 1. Base atmospheric room zenith/ceiling shadow + seamless 1D vertical color continuation (ZERO upside-down mirror flip!)
         ctx.fillStyle = crop.zenithTint;
@@ -3582,6 +3575,33 @@ export class WorldTableStageController {
             mesh.geometry.setIndex(keepIdx);
           }
         }
+        // Stage 3 C5 [s3_05a/s3_05c]: Trim protruding wooden armrest knobs (y in [-0.135, -0.005], |x| > 0.165)
+        // from Aquarium SeatBack_Left & SeatBack_Right so the front armrest peg NEVER slices through Gus's cards/hooves!
+        if (
+          canonical === 'aquarium_slate' &&
+          /(SeatBack_Left|SeatBack_Right)/i.test(combinedName) &&
+          mesh.geometry.index &&
+          mesh.geometry.attributes.position
+        ) {
+          const isLeftSeat = /SeatBack_Left/i.test(combinedName);
+          const posAttr = mesh.geometry.attributes.position as THREE.BufferAttribute;
+          const idxAttr = mesh.geometry.index;
+          const keepIdx: number[] = [];
+          for (let ti = 0; ti + 2 < idxAttr.count; ti += 3) {
+            const a = idxAttr.getX(ti);
+            const b = idxAttr.getX(ti + 1);
+            const c = idxAttr.getX(ti + 2);
+            const avgY = (posAttr.getY(a) + posAttr.getY(b) + posAttr.getY(c)) / 3;
+            const avgX = (posAttr.getX(a) + posAttr.getX(b) + posAttr.getX(c)) / 3;
+            const isArmrestPeg =
+              avgY > -0.135 && avgY < -0.005 && (isLeftSeat ? avgX > 0.165 : avgX < -0.165);
+            if (isArmrestPeg) continue;
+            keepIdx.push(a, b, c);
+          }
+          if (keepIdx.length > 0 && keepIdx.length < idxAttr.count) {
+            mesh.geometry.setIndex(keepIdx);
+          }
+        }
         // Cast real directional shadows from primary tabletop structural timber/rim & metallic props across ALL 6 venues
         // (keeping chair/off-table shadow trim strictly within the <= 19 mobile draw-call budget!)
         const isChairMesh = /(SeatBack|Chair)/i.test(combinedName);
@@ -3625,12 +3645,17 @@ export class WorldTableStageController {
                 const vy = pAttr ? pAttr.getY(vi) : 0;
                 const hShade = THREE.MathUtils.clamp(0.62 + (vy + 0.74) * 0.32, 0.52, 0.94);
                 const isCyanGap = tmpC.b > tmpC.r + 0.05 && tmpC.g > 0.15;
-                if (isCyanGap) {
-                  // North Star 03c: Warm cognac-chestnut saddle leather backrest cushion inset behind Cleo!
-                  cAttr.setXYZ(vi, 0.175 * hShade * writeScale, 0.072 * hShade * writeScale, 0.028 * hShade * writeScale);
+                const isBrassTack = tmpC.r > 0.55 && tmpC.g > 0.40 && tmpC.b < 0.34;
+                const isCognacLeather = tmpC.r > 0.26 && tmpC.g > 0.13 && tmpC.b < 0.11;
+                if (isBrassTack) {
+                  // North Star 03c: Preserve gleaming antique-brass upholstery tack studs!
+                  cAttr.setXYZ(vi, 0.92 * hShade * writeScale, 0.72 * hShade * writeScale, 0.30 * hShade * writeScale);
+                } else if (isCognacLeather || isCyanGap) {
+                  // North Star 03c: Preserve warm burnished cognac-chestnut tufted leather backrest cushion!
+                  cAttr.setXYZ(vi, 0.34 * hShade * writeScale, 0.165 * hShade * writeScale, 0.075 * hShade * writeScale);
                 } else {
-                  // Cohesive hand-rubbed dark Pullman burled walnut mahogany frame (contrasting cleanly with cognac cushion!)
-                  cAttr.setXYZ(vi, 0.128 * hShade * writeScale, 0.048 * hShade * writeScale, 0.020 * hShade * writeScale);
+                  // Cohesive hand-rubbed dark Pullman burled walnut mahogany frame
+                  cAttr.setXYZ(vi, 0.145 * hShade * writeScale, 0.058 * hShade * writeScale, 0.025 * hShade * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -3753,9 +3778,9 @@ export class WorldTableStageController {
                 }
                 mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(railUvs, 2));
               }
-            } else if (canonical === 'aquarium_slate' && matName === 'MasterPlayfieldPBR') {
-              // North Star 02b: Neutral white top-cap vertex carrier + exact 1:1 planar Float32 UVs mapping our 1024px artist-authored
-              // `aquarium_baize_albedo.webp` (woven marine wool baize + razor-crisp Art-Deco hairline antique-gold filigree!) dead-center!
+            } else if ((canonical === 'aquarium_slate' || canonical === 'pullman_express') && matName === 'MasterPlayfieldPBR') {
+              // North Star 02b/03c: Neutral white top-cap vertex carrier + exact 1:1 planar Float32 UVs mapping our 1024px artist-authored
+              // baize_albedo.webp (marine wool / emerald wool + razor-crisp Art-Deco hairline antique-gold filigree!) dead-center!
               const cAttr = mesh.geometry.attributes.color;
               const pAttr = mesh.geometry.attributes.position;
               const nAttr = mesh.geometry.attributes.normal;
@@ -3763,6 +3788,8 @@ export class WorldTableStageController {
               const isUint16 = cAttr.array instanceof Uint16Array;
               const isUint8 = cAttr.array instanceof Uint8Array;
               const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              const uvSpanX = canonical === 'pullman_express' ? 0.780 : 0.844;
+              const uvSpanZ = canonical === 'pullman_express' ? 0.600 : 0.844;
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 const vy = pAttr ? pAttr.getY(vi) : 0;
                 if (vy > -0.025) {
@@ -3783,8 +3810,8 @@ export class WorldTableStageController {
                     floatNorms[vi * 3 + 1] = 1;
                     floatNorms[vi * 3 + 2] = 0;
                     if (floatUvs) {
-                      floatUvs[vi * 2] = vx / 0.844 + 0.5;
-                      floatUvs[vi * 2 + 1] = vz / 0.844 + 0.5;
+                      floatUvs[vi * 2] = vx / uvSpanX + 0.5;
+                      floatUvs[vi * 2 + 1] = vz / uvSpanZ + 0.5;
                     }
                   } else {
                     floatNorms[vi * 3] = nAttr.getX(vi);
@@ -4193,6 +4220,19 @@ export class WorldTableStageController {
       if (!mesh.isMesh || !mesh.geometry) return;
       const parentName = obj.parent?.name ?? '';
       const combinedName = `${parentName}_${obj.name}`;
+      if (/PullmanDiscardTray/i.test(combinedName)) {
+        // North Star 03c stitched leather discard tray: ONLY visible on active Gin/Crazy Eights (NEVER on Start Hub!),
+        // scaled 1.42x X / 1.36x Z symmetrically around local [0,0,0] so stitched brown leather frames all 4 sides of discard cards!
+        mesh.visible = visible && this.pullmanDiscardTrayVisible && !this.lastIsLobby;
+        mesh.scale.set(1.42, 1.0, 1.36);
+        const baseZ = (mesh.userData.pullmanTrayBaseZ as number | undefined) ?? mesh.position.z;
+        if (mesh.userData.pullmanTrayBaseZ === undefined) {
+          mesh.userData.pullmanTrayBaseZ = baseZ;
+        }
+        const deltaZ = this.pullmanDiscardTrayTargetZ - -0.128;
+        mesh.position.z = baseZ + deltaZ;
+        return;
+      }
       if (!/StaticTable/i.test(combinedName)) return;
 
       const mat = mesh.material as THREE.MeshStandardMaterial | undefined;
@@ -4390,15 +4430,17 @@ export class WorldTableStageController {
       !hideAllChairs &&
       (isoCompass === null || isoCompass === 'north') &&
       (this.occupiedSeats ? this.occupiedSeats.north : rivalCount === 1 || rivalCount >= 3);
+    // [BUG-S3-C3-PIP-CHAIR FIX]: Explicit PiP/Monitor/Split-Screen seat isolation (`isoCompass !== null`) MUST override
+    // `portraitNorthChairOnly` so Sunny/Gus/Cleo side-seat chairs NEVER pop out during Portrait PiP frames!
     const hasWestOccupant =
       !hideAllChairs &&
-      !this.portraitNorthChairOnly &&
+      (isoCompass !== null || !this.portraitNorthChairOnly) &&
       (isoCompass === null || isoCompass === 'west') &&
       !show6MaxWings &&
       (this.occupiedSeats ? this.occupiedSeats.west : rivalCount >= 2);
     const hasEastOccupant =
       !hideAllChairs &&
-      !this.portraitNorthChairOnly &&
+      (isoCompass !== null || !this.portraitNorthChairOnly) &&
       (isoCompass === null || isoCompass === 'east') &&
       !show6MaxWings &&
       (this.occupiedSeats ? this.occupiedSeats.east : rivalCount >= 2);
@@ -4447,6 +4489,17 @@ export class WorldTableStageController {
     }
     if (wings6Max) {
       wings6Max.visible = show6MaxWings;
+      // Stage 3 Max-Push (`Producer #2 Order` — wide_batch1/2/3 fix): Pack SeatBack_6MaxWings tightly onto the table rail
+      // (scaleX=0.86, scaleZ=0.86, posZ=-0.045 preserving original GLB Y scale on FLOOR_Y) so all 4 wing chair cushions sit
+      // DEAD-CENTER underneath Gus/Shelldon/Hank/Glimmer/Camille with ZERO empty wooden chair cushions sticking out!
+      if (wings6Max.userData.origScaleY === undefined) {
+        wings6Max.userData.origScaleY = wings6Max.scale.y || 1.06;
+        wings6Max.userData.origPosZ = wings6Max.position.z || 0;
+      }
+      if (show6MaxWings) {
+        wings6Max.scale.set(0.86, wings6Max.userData.origScaleY as number, 0.86);
+        wings6Max.position.z = (wings6Max.userData.origPosZ as number) - 0.045;
+      }
       // r2_04 fix: Per-quadrant Voronoi triangle mask on merged SeatBack_6MaxWings (+0 draw calls) so unoccupied
       // wing seats (e.g. empty east_far chair in 4P Blackjack!) vanish cleanly while 5-rival 6-Max stays untouched!
       if (show6MaxWings) {
@@ -4580,11 +4633,11 @@ export class WorldTableStageController {
       left.rotation.y = 0;
       left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * sideYScale;
       if (isLivingV3World && !show6MaxWings && isPortrait) {
-        left.position.x = -0.700;
-        left.position.z = -0.125;
+        left.position.x = this.activeWorldId === 'aquarium_slate' ? -0.725 : -0.695;
+        left.position.z = this.activeWorldId === 'aquarium_slate' ? -0.130 : -0.120;
       } else if (isLivingV3World) {
-        left.position.x = -0.745;
-        left.position.z = -0.140;
+        left.position.x = -0.695;
+        left.position.z = -0.118;
       } else {
         left.position.x = baseX;
       }
@@ -4597,11 +4650,11 @@ export class WorldTableStageController {
       right.rotation.y = 0;
       right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * sideYScale;
       if (isLivingV3World && !show6MaxWings && isPortrait) {
-        right.position.x = 0.700;
-        right.position.z = -0.125;
+        right.position.x = this.activeWorldId === 'aquarium_slate' ? 0.725 : 0.695;
+        right.position.z = this.activeWorldId === 'aquarium_slate' ? -0.130 : -0.120;
       } else if (isLivingV3World) {
-        right.position.x = 0.745;
-        right.position.z = -0.140;
+        right.position.x = 0.695;
+        right.position.z = -0.118;
       } else {
         right.position.x = baseX;
       }

@@ -40,8 +40,8 @@ export const CHYRON_DETAIL_MAX_CHARS = 28;
 /** Maximum characters for ephemeral felt ghost slip labels (zero ellipsis). */
 export const GHOST_SLIP_LABEL_MAX_CHARS = 22;
 
-/** Canonical lifetime (ms) for ephemeral felt ghost slips. */
-export const GHOST_SLIP_TTL_MS = 1400;
+/** Canonical lifetime (ms) for ephemeral felt ghost slips (Stage 3: 2.5x calmer TV read window). */
+export const GHOST_SLIP_TTL_MS = 2400;
 
 /** Maximum characters for post-hand turning-point headline (zero ellipsis). */
 export const TURNING_POINT_HEADLINE_MAX_CHARS = 36;
@@ -51,33 +51,33 @@ export const TURNING_POINT_SUBLINE_MAX_CHARS = 52;
 
 /**
  * Pre-action thinking (`thinkMs`) overlapped-wave ceiling (ms) for 5 consecutive routine AI
- * decisions in 6-Max under Broadcast pace (Beat 1 anticipation only — post-action comprehension
- * dwell Beat 3 is governed separately by `BROADCAST_TURN_COMPREHENSION_MIN_MS = 850..1200ms`).
+ * decisions in 6-Max under Stage 3 Broadcast pace (Beat 1/2 anticipation only — post-action
+ * comprehension dwell Beat 4 is governed separately by `BROADCAST_TURN_COMPREHENSION_MIN_MS = 1650..2400ms`).
  */
-export const SIX_MAX_ROUTINE_WAVE_CEILING_MS = 3500;
+export const SIX_MAX_ROUTINE_WAVE_CEILING_MS = 9500;
 
-/** Canonical physical settle beat (ms) after Human lays a card before the next AI begins thinking (Normal ~620ms). */
-export const POST_HUMAN_LAYDOWN_SETTLE_MS = 620;
+/** Canonical physical settle beat (ms) after Human lays a card before the next AI begins thinking (Broadcast 1.00×). */
+export const POST_HUMAN_LAYDOWN_SETTLE_MS = 1250;
 
 /** Minimum card flight floor (ms) even when the player taps to hasten an AI turn. */
 export const TAP_TO_HASTEN_FLIGHT_FLOOR_MS = 260;
 
 /** Canonical face-up spoils reveal fan duration (ms) on Classic War resolution before sweeping. */
-export const WAR_SPOILS_REVEAL_DURATION_MS = 1550;
+export const WAR_SPOILS_REVEAL_DURATION_MS = 2250;
 
-/** Pace multipliers for Fast/Snappy (0.55×), Normal/Broadcast (1.00×), and Relaxed/Cinema (1.35×). */
+/** Pace multipliers for Fast/Snappy (0.42× opt-in), Normal/Broadcast (1.00× default), and Relaxed/Cinema (1.35×). */
 export const BROADCAST_PACE_MULTIPLIERS = {
-  snappy: 0.55,
+  snappy: 0.42,
   broadcast: 1.00,
   cinema: 1.35,
 } as const;
 
 /**
- * Phase-2 4-Beat TV Acting Rhythm pace multipliers (`Broadcast [Default]` 1.00×, `Relaxed` 1.25×, `Fast` 0.45×).
+ * Stage 3 4-Beat TV Acting Rhythm pace multipliers (`Broadcast [Default]` 1.00×, `Relaxed` 1.25×, `Fast` 0.42× opt-in).
  * Applied to Beat 2 pre-action think pauses and Beat 4 post-action holds across all 8 games.
  */
 export const TABLE_PACE_MULTIPLIERS = {
-  fast: 0.45,
+  fast: 0.42,
   broadcast: 1.00,
   relaxed: 1.25,
 } as const;
@@ -94,33 +94,36 @@ export function getTablePaceMultiplier(
   return TABLE_PACE_MULTIPLIERS[norm];
 }
 
-/** Phase-2 4-Beat TV Acting Rhythm pre-action think pause bounds at Broadcast (1.00×) pace (ms). */
-export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 650;
-export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 950;
-export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1100;
-export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 1600;
-export const PRE_ACTION_THINK_TANK_MIN_MS = 1800;
-export const PRE_ACTION_THINK_TANK_MAX_MS = 2800;
+/** Stage 3 4-Beat TV Acting Rhythm pre-action think pause bounds at Broadcast (1.00×) pace (ms). */
+export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1250;
+export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1850;
+export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1850;
+export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 2600;
+export const PRE_ACTION_THINK_TANK_MIN_MS = 2600;
+export const PRE_ACTION_THINK_TANK_MAX_MS = 3800;
 
 /** Beat 4 calm post-action read/reaction hold bounds at Broadcast (1.00×) pace (ms). */
-export const POST_ACTION_HOLD_MIN_MS = 850;
-export const POST_ACTION_HOLD_MAX_MS = 1300;
+export const POST_ACTION_HOLD_MIN_MS = 1650;
+export const POST_ACTION_HOLD_MAX_MS = 2400;
+
+/** Minimum post-action hold (ms) even on passive Fold / Check / Stand actions at Broadcast (1.00×) pace. */
+export const PASSIVE_ACTION_HOLD_MIN_MS = 1450;
 
 /** Hard ceiling for brief `wide_rare` cold-open establishing cuts so Broadcast stays >= 95% Up-Close Multi-Cam / Above-Table + PiP (`<= 5%` wide, `0%` mid-hand). */
 export const WIDE_RARE_MAX_HOLD_MS = 750;
 
-/** Calm comprehension dwell floor (ms) after each rival action under default Broadcast pace (`850–1,200ms`). */
-export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 850;
-export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 1200;
+/** Calm comprehension dwell floor (ms) after each rival action under default Stage 3 Broadcast pace (`1,650–2,400ms`). */
+export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 1650;
+export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 2400;
 
-/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Broadcast pace. */
-export const BLACKJACK_DEALER_CARD_STEP_MS = 950;
+/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Stage 3 Broadcast pace. */
+export const BLACKJACK_DEALER_CARD_STEP_MS = 1750;
 
-/** Minimum CPU-to-CPU Go Fish ask dwell (ms) under Broadcast pace so asks and handovers are effortlessly readable. */
-export const GO_FISH_CPU_ASK_DWELL_MS = 1000;
+/** Minimum CPU-to-CPU Go Fish ask dwell (ms) under Stage 3 Broadcast pace so asks and handovers are effortlessly readable. */
+export const GO_FISH_CPU_ASK_DWELL_MS = 2100;
 
 /** Minimum per-rival step dwell (ms) while player is spectating (folded Hold'em or cleared Old Maid). */
-export const SPECTATOR_TURN_BEAT_MS = 950;
+export const SPECTATOR_TURN_BEAT_MS = 1850;
 
 export function normalizeTablePace(
   pace: TablePaceSetting | BroadcastPacePreset | BroadcastPaceProfile | undefined | null,
@@ -987,27 +990,60 @@ export type SpokenVoiceCueCategory =
 /** Direct alias matching `AudioEngine.playSpokenCall(mascotId, intent, seatCompass)`. */
 export type SpokenCallIntent = SpokenVoiceCueCategory;
 
+/** Stage 3 cross-game Split-Screen (`split_duel`) duel metadata so Broadcast/Graphics frame natural 1–2×/hand split-screens across all 8 games. */
+export type SplitDuelTriggerKind =
+  | 'poker_all_in'
+  | 'poker_big_bet'
+  | 'poker_reraise_war'
+  | 'poker_showdown'
+  | 'blackjack_dealer_peek'
+  | 'blackjack_dealer_reveal'
+  | 'war_tie_clash'
+  | 'war_face_clash'
+  | 'go_fish_hook'
+  | 'go_fish_book'
+  | 'go_fish_high_ask'
+  | 'old_maid_final_two'
+  | 'old_maid_endgame_tell'
+  | 'hearts_qspade'
+  | 'hearts_broken'
+  | 'hearts_moon'
+  | 'gin_knock_undercut'
+  | 'crazy_eights_wild8'
+  | 'crazy_eights_draw_stack'
+  | 'crazy_eights_last_card';
+
+export interface SplitDuelBeatContext {
+  leftSeatId: string;
+  rightSeatId: string;
+  leftLabel: string;
+  rightLabel: string;
+  badgeText: string;
+  headline: string;
+  triggerKind: SplitDuelTriggerKind;
+}
+
 /**
- * Phase-2 Stage 2.0 Canonical Gameplay -> Broadcast Camera & 4-Beat TV Acting Contract.
+ * Stage 3 Canonical Gameplay -> Broadcast Camera & 4-Beat TV Acting Contract.
  * Consumed by `BroadcastDirector.syncNorthStarTelemetry()` + `TableCameraOrchestrator` + `AudioEngine`:
  *   Beat 1 (0ms): Hard-cut to rival's 0° Iso Cam BEFORE action commits.
- *   Beat 2 (`preActionThinkMs`): Rival visibly studies/fiddles cards before committing (`650–2,800ms`).
- *   Beat 3: Action commits on Overhead Felt Cam.
- *   Beat 4 (`postActionHoldMs`): Calm comprehension/reaction hold (`850–1,300ms`) before next seat's Beat 1.
+ *   Beat 2 (`preActionThinkMs`): Rival visibly studies/fiddles cards before committing (`1,250–3,800ms`).
+ *   Beat 3: Action commits on Overhead Felt Cam / Split-Screen Duel.
+ *   Beat 4 (`postActionHoldMs`): Calm comprehension/reaction hold (`1,650–2,400ms`, `>= 1,450ms` even on Fold/Check/Stand) before next seat's Beat 1.
  */
 export interface RecommendedCameraBeat {
   kind: RecommendedCameraBeatKind;
   actorSeatId?: string | null;
   reactionSeatId?: string | null;
-  /** Optional display metadata enabling instant ~96×96 0° Brass PiP on `overhead_felt` / `pip_react`. */
+  /** Optional display metadata enabling instant 0° Brass PiP on `overhead_felt` / `pip_react`. */
   reactionName?: string;
   reactionMascotId?: MascotId;
   reactionStatusLabel?: string;
   /** Beat 2 pre-action pause (ms) BEFORE the CPU plays its card or pushes chips. */
   preActionThinkMs: number;
-  /** Beat 4 post-action read/reaction hold (ms) AFTER card/bet executes (`wide_rare` capped <= 1500ms). */
+  /** Beat 4 post-action read/reaction hold (ms) AFTER card/bet executes (`wide_rare` capped <= 750ms). */
   postActionHoldMs: number;
-  /** True when active rival is genuinely "in the tank" (`1,800–2,800ms` at Broadcast 1.00×). */
+  /** True when active rival is genuinely "in the tank" (`2,600–3,800ms` at Broadcast 1.00×). */
   isTankDecision?: boolean;
   /** Monotonic beat sequence integer guaranteeing zero missed TV control-room cuts. */
   beatSeq?: number;
@@ -1019,6 +1055,8 @@ export interface RecommendedCameraBeat {
   spokenIntent?: SpokenCallIntent;
   /** Concise semantic reason for audit/debug telemetry (e.g. `'poker_cpu_tank_raise'`). */
   reason?: string;
+  /** Stage 3 cross-game Split-Screen context (`leftSeatId`, `rightSeatId`, badge & headline) when `kind === 'split_duel'`. */
+  splitDuelContext?: SplitDuelBeatContext | null;
 }
 
 /** Unified North Star Vertical Slice #1 + Phase-2 TV Broadcast Telemetry bundle streamed on `TableSceneVisualState`. */

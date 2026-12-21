@@ -55,6 +55,9 @@ export const DIRECTOR_SHOT_PRESETS = [
   'iso_actor_0deg',
   'overhead_felt_action',
   'head_turn_pov',
+  // Stage 3 Max-Push 8-Cam Broadcast Additions (WSOP Low Table-Rail Pot Skim & Tight Macro Card Reveal!)
+  'table_rail_pot_cam',
+  'macro_card_reveal_cam',
 ] as const;
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
@@ -71,7 +74,9 @@ export type StageCameraPreset =
   | 'iso_actor_0deg'
   | 'overhead_felt_action'
   | 'split_screen_duel'
-  | 'master_establishing';
+  | 'master_establishing'
+  | 'table_rail_pot_cam'
+  | 'macro_card_reveal_cam';
 
 export interface StageCameraViewportOptics {
   readonly fov: number;
@@ -134,10 +139,10 @@ export const STAGE_2_CAMERA_RIG_CONTRACT: Readonly<{
     role: 'cam_b_overhead_felt',
     blendMs: 0,
     portrait: {
-      // [BUG-RM4-05] Tighter ~15% Portrait Overhead Felt zoom (62.8 deg pitch, fov 44) filling vertical frame & killing 260px bare floor band above rail!
-      fov: 44,
-      position: [0.0, 1.38, 0.68],
-      target: [0.0, 0.02, -0.02],
+      // [BUG-RM4-05 / BUG-S3-C5-02 / BUG-S3-C5-13]: Tight Portrait Overhead Felt zoom (64.2 deg pitch, fov 39) filling vertical frame & killing 170px bare floor slab above top rail!
+      fov: 39,
+      position: [0.0, 1.26, 0.60],
+      target: [0.0, 0.02, 0.01],
       pitchDegRange: [60, 68],
       bokehStrength01: 0.0,
       subjectWidthFrac: 0.92,
@@ -182,6 +187,8 @@ export function resolveStageCameraRole(
     case 'table_cam':
     case 'macro_felt':
     case 'table_focus':
+    case 'table_rail_pot_cam':
+    case 'macro_card_reveal_cam':
       return 'cam_b_overhead_felt';
     default:
       return 'cam_d_wide_establish';
@@ -256,6 +263,8 @@ export interface BroadcastPipFeedSpec {
   rectNorm: NormalizedViewportRect;
   label?: string;
   shallowDofBokeh?: boolean;
+  /** Stage 3 Telephoto Headshot framing (`'front_0deg_headshot'` / `'headshot_telephoto'` = straight-on `0°` eyes at 38% from top) vs legacy `'bust'`. */
+  framingMode?: 'front_0deg_headshot' | 'headshot_telephoto' | 'bust';
 }
 
 /** Live WebGL2 straight-on `0°` rival TV monitor scissor feed (`08`/`09` Go Fish / multi-rival target selection). */
@@ -501,6 +510,15 @@ export interface SouthChipStackScreenAnchor {
   visible: boolean;
 }
 
+export interface BlackjackTablemateHandVisual {
+  seatId: string;
+  compass: 'west' | 'east' | 'west_near' | 'east_near' | 'west_far' | 'east_far';
+  cards: Array<Card & { faceUp?: boolean }>;
+  isActive?: boolean;
+  totalLabel?: string;
+  status?: string;
+}
+
 export interface PokerBlackjackVisualState {
   mode: 'inactive' | 'poker' | 'blackjack';
   dealerSeat?: PokerSeatKey;
@@ -539,6 +557,8 @@ export interface PokerBlackjackVisualState {
   blackjackShoe?: BlackjackShoeVisualState;
   /** North dealer's Blackjack cards (upcard + face-down hole card with live corner peek lift). */
   blackjackDealerCards?: Array<{ card: Card; faceUp: boolean }>;
+  /** West/East Blackjack tablemates' face-up hands rendered physically on the felt beside their chip wagers! */
+  blackjackTablemateHands?: BlackjackTablemateHandVisual[];
   blackjackSplitHands?: BlackjackSplitHandVisual[];
   /** Interactive sideways 90-deg Blackjack Double-Down face-down peel state! */
   blackjackDoubleSqueeze?: BlackjackDoubleSqueezeVisualState | null;
@@ -714,6 +734,8 @@ export interface DirectorVisualApi {
   setPipFeed?(spec: BroadcastPipFeedSpec | null): void;
   setDualMonitorFeeds?(feeds: BroadcastMonitorFeedSpec[] | null): void;
   getActiveMultiFeedLayout?(): ActiveMultiFeedLayoutState;
+  /** Exact rival playerIds currently visible in the main camera pass (for hard Zero-Duplicate PiP law). */
+  getVisibleMainPassSeatIds?(): string[];
   setSeatDeparted?(
     seatOrId: string,
     departed: boolean,
@@ -799,6 +821,8 @@ const PRESET_DEFAULTS: Readonly<
   iso_actor_0deg: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   overhead_felt_action: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   head_turn_pov: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
+  table_rail_pot_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  macro_card_reveal_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
 };
 
 export function clampNormalizedViewportRect(rect: NormalizedViewportRect): NormalizedViewportRect {

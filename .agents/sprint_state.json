@@ -1,7 +1,7 @@
 {
   "mode": "PARKED",
-  "wave": "PRODUCER GATE #1 READY — CANDIDATE #6 (20261221-004624-g4) — NORTH_STAR_GATE=PASS (0 FAILED CHECKS)",
-  "updatedAt": "2026-12-21T00:52:00Z",
+  "wave": "PRODUCER GATE 3B REVIEW — CANDIDATE #7 (20261221-042439-g4) COMPLETE AT 23:32 EST (AWAITING PRODUCER LIVE PLAY & GO/NO-GO BEFORE GH-PAGES DEPLOY)",
+  "updatedAt": "2026-12-21T04:32:45Z",
   "updatedBy": "ffcb9624-e3f2-432e-88c8-ad8f7e6c2fb6",
   "maxAutoContinuesPerTurn": 8,
   "driftStepInterval": 25,
@@ -9,5 +9,5 @@
   "leadDailyMinutes": 20,
   "stallAlertMinutes": 5,
   "frozenPods": [],
-  "notes": "PARKED AT HARD STOP — PRODUCER GATE #1 (2026-12-20 19:52 EST): Candidate #6 (20261221-004624-g4, index-BdV3Eg1y.js, precache=4.78 MB, DIST_AUDIO_MB=15.10, 441/441 SHA-256) cleared NORTH_STAR_GATE=PASS (0 failed checks across 02b RGB+BT.709 Greyscale, 08 Go Fish Dual Monitors RGB+BT.709 Greyscale with 0% red glare on A-club, 100%/0% broadcast budget, Head-Turn POV, Steep+PiP, 3 live hands, 0 errors) + Principal Auditor Cold Gate #1 GO. All 6 seats parked cleanly awaiting Producer's explicit Gate #1 verdict before Stage 2.2 horizontal rollout (04b Park, 03c Pullman, remaining 3 venues) or gh-pages deploy."
+  "notes": "75-Minute Max-Push Overhaul (22:17-23:32 EST) concluded cleanly on bit-exact Candidate #7 (20261221-042439-g4, 787/787 SHA-256 PASS, 4.95 MB precache, 4/4 North Star visual plates PASS). All 7 seats parked cleanly awaiting Producer live inspection on http://127.0.0.1:4173/ and explicit approval before any gh-pages deploy or further changes."
 }

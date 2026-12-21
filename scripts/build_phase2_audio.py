@@ -346,7 +346,7 @@ CAST_MOOD_SCRIPTS: dict[str, dict[str, list[str]]] = {
         "salty": [
             "Fine. Credit where it's due.",
             "Lucky draw. Enjoy it while it lasts.",
-            "Ugh, that will not happen twice.",
+            "Well, that will not happen twice.",
         ],
         "shock": [
             "Excuse me? Where did that come from?",
@@ -420,7 +420,7 @@ CAST_MOOD_SCRIPTS: dict[str, dict[str, list[str]]] = {
     },
     "pip": {  # Glimmer: flashy Australian magpie shiny-hoarder (catalog.ts id='pip')
         "curious": [
-            "Ooh, let's see what sparkles here.",
+            "Oh, let's see what sparkles here.",
             "Hang on, eyeing the shiny ones.",
             "Now, which treasure do I grab?",
         ],
@@ -435,7 +435,7 @@ CAST_MOOD_SCRIPTS: dict[str, dict[str, list[str]]] = {
             "Another jewel for the nest!",
         ],
         "cheer": [
-            "Ooh, brilliant! Look at that haul!",
+            "Oh, brilliant! Look at that haul!",
             "Beauty! I'll scoop that right up!",
             "Jackpot! Shiny and sweet!",
         ],
@@ -516,7 +516,7 @@ CAST_MOOD_SCRIPTS: dict[str, dict[str, list[str]]] = {
     },
     "rocco": {  # Jinx: fast cheeky Irish monkey trickster (catalog.ts id='rocco', name='Jinx')
         "curious": [
-            "Ooh, hang on, cooking up chaos!",
+            "Hey, hang on, cooking up chaos!",
             "Wait a tick, which way do I jump?",
             "Let's shake things up a bit!",
         ],
@@ -526,8 +526,8 @@ CAST_MOOD_SCRIPTS: dict[str, dict[str, list[str]]] = {
             "Oh, you're gonna hate this!",
         ],
         "smug": [
-            "Haha! Gotcha good!",
-            "Too fast for ya!",
+            "Got you good! Look at that!",
+            "Too fast for you!",
             "Classic Jinx magic!",
         ],
         "cheer": [
@@ -536,8 +536,8 @@ CAST_MOOD_SCRIPTS: dict[str, dict[str, list[str]]] = {
             "Wicked! Bring it on home!",
         ],
         "salty": [
-            "Ah, cheeky! Fair play to ya!",
-            "Oof, walked right into that one!",
+            "Now that's cheeky! Fair play to you!",
+            "Yikes, walked right into that one!",
             "Hey, no fair! Rematch!",
         ],
         "shock": [
@@ -618,13 +618,13 @@ CAST_ACTION_SCRIPTS: dict[str, dict[str, str]] = {
         "check": "Check.",
         "call": "I'll call that.",
         "raise": "Raise it up, partner!",
-        "all_in": "All in! Let's see 'em!",
+        "all_in": "All in! Let's see them!",
         "fold": "I'm out. Too rich for me.",
         "hit": "Hit me!",
         "stand": "I'll stand right there.",
         "bust": "Aw, busted!",
         "gofish_ask": "Got any of these, pal?",
-        "gofish_hit": "Ugh, right here. Take it.",
+        "gofish_hit": "Alright, right here. Take it.",
         "gofish_fish": "Go fish, partner!",
     },
     "vesper": {
@@ -687,9 +687,9 @@ CAST_ACTION_SCRIPTS: dict[str, dict[str, str]] = {
         "fold": "Fold. Waste of time.",
         "hit": "Hit me.",
         "stand": "Stand. Leave it.",
-        "bust": "Bah! Busted.",
+        "bust": "Darn it! Busted.",
         "gofish_ask": "You holding these or what?",
-        "gofish_hit": "Here. Take 'em.",
+        "gofish_hit": "Here. Take them.",
         "gofish_fish": "Nope. Go fish.",
     },
     "aldous": {  # Shelldon (Galapagos Tortoise)
@@ -710,12 +710,12 @@ CAST_ACTION_SCRIPTS: dict[str, dict[str, str]] = {
         "call": "Count me in!",
         "raise": "Crank it up!",
         "all_in": "All in, baby!",
-        "fold": "I'm out, catch ya next one!",
+        "fold": "I'm out, catch you next one!",
         "hit": "Hit me again!",
         "stand": "Whoa, stop right there!",
         "bust": "Boom, busted!",
-        "gofish_ask": "Come on, hand 'em over!",
-        "gofish_hit": "Ah, ya got me! Here!",
+        "gofish_ask": "Come on, hand them over!",
+        "gofish_hit": "Oh, you got me! Here!",
         "gofish_fish": "No luck! Go fish!",
     },
     "peacock": {

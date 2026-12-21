@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   buildStageMultiFeedPayloads,
@@ -68,6 +70,17 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(dupOut.pipFeed?.seatOrId).toBe('cpu-1');
     expect(dupOut.dualMonitorFeeds).toBeNull();
 
+    // Stage 3 Zero-Duplicate Main-Pass Guard: if Dealer Hector or cpu-1 is ALREADY visible in the
+    // main camera (`visibleMainPassSeatIds`), PiP MUST be dropped (`null`) permanently!
+    const dupMainOut = buildStageMultiFeedPayloads(dupState, true, ['cpu-1', 'north']);
+    expect(dupMainOut.pipFeed).toBeNull();
+    const dupDealerState = {
+      pipFeed: { active: true, seatId: 'dealer', name: 'Hector' },
+      dualMonitors: null,
+    } as unknown as ReturnType<BroadcastDirector['getRenderState']>;
+    expect(buildStageMultiFeedPayloads(dupDealerState, true, ['north']).pipFeed).toBeNull();
+    expect(buildStageMultiFeedPayloads(dupDealerState, true, ['west']).pipFeed?.seatOrId).toBe('dealer');
+
     const validState = {
       pipFeed: null,
       dualMonitors: {
@@ -84,21 +97,21 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(validOut.dualMonitorFeeds?.[1].seatOrId).toBe('cpu-2');
   });
 
-  it('enforces 4-Beat TV Pre-Action Think Pause floors (never 0ms on camera cut, crisp ~22-32s hand cadence)', () => {
-    // Routine default Broadcast turn MUST hold >= 500ms before play
-    expect(resolvePreActionThinkDelayMs(0, 'broadcast', false)).toBeGreaterThanOrEqual(500);
-    expect(resolvePreActionThinkDelayMs(720, 'broadcast', false)).toBe(720);
-    // Tough tank spot in default Broadcast MUST hold 1,450–2,500ms before play
-    expect(resolvePreActionThinkDelayMs(500, 'broadcast', true)).toBe(1450);
-    expect(resolvePreActionThinkDelayMs(2200, 'broadcast', true)).toBe(2200);
-    expect(resolvePreActionThinkDelayMs(5000, 'broadcast', true)).toBe(2500);
-    // Relaxed scales up cleanly; Fast scales down while staying visible
-    expect(resolvePreActionThinkDelayMs(2000, 'relaxed', true)).toBe(2500);
-    expect(resolvePreActionThinkDelayMs(2000, 'fast', true)).toBe(900);
-    // [BUG-P2-PACE-DOUBLE-SCALE] Already-scaled Gameplay preActionThinkMs clamps without double-multiplying!
+  it('enforces Stage 3 Human-Readable TV Pre-Action Think Pause floors (2.5x calmer Broadcast default)', () => {
+    // Routine default Broadcast turn MUST hold >= 1,250ms before play
+    expect(resolvePreActionThinkDelayMs(0, 'broadcast', false)).toBeGreaterThanOrEqual(1250);
+    expect(resolvePreActionThinkDelayMs(1500, 'broadcast', false)).toBe(1500);
+    // Tough tank spot in default Broadcast MUST hold 2,400–3,800ms before play
+    expect(resolvePreActionThinkDelayMs(500, 'broadcast', true)).toBe(2400);
+    expect(resolvePreActionThinkDelayMs(2900, 'broadcast', true)).toBe(2900);
+    expect(resolvePreActionThinkDelayMs(5500, 'broadcast', true)).toBe(3800);
+    // Relaxed scales up cleanly; Fast stays opt-in crisp
+    expect(resolvePreActionThinkDelayMs(2400, 'relaxed', true)).toBe(3000);
+    expect(resolvePreActionThinkDelayMs(2000, 'fast', true)).toBe(840);
+    // Already-scaled Gameplay preActionThinkMs clamps without double-multiplying!
     expect(resolvePreActionThinkDelayMs(1080, 'fast', true, true)).toBe(1080);
     expect(resolvePreActionThinkDelayMs(420, 'fast', false, true)).toBe(420);
-    expect(resolvePreActionThinkDelayMs(2600, 'relaxed', true, true)).toBe(2600);
+    expect(resolvePreActionThinkDelayMs(3200, 'relaxed', true, true)).toBe(3200);
   });
 
   it('blocks Broadcast player-turn shot overrides in Classic steady mode, Folio, Showdown, or Target Lock', () => {
@@ -189,5 +202,15 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(resolvePipReactionStatusLabel('all_in', null, null)).toBe('ALL-IN');
     expect(resolvePipReactionStatusLabel('gofish_fish', null, null)).toBe('GO FISH');
     expect(resolvePipReactionStatusLabel(undefined, null, 'ACTED')).toBe('WATCHING');
+  });
+
+  it('locks real-phone .parlor-top-cornice & env(safe-area-inset-top) PiP measurement, BJ Dealer duplicate lockout, and 10-cast signature lineups in src/main.ts', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    expect(mainSrc).toContain('parlor-safe-area-probe');
+    expect(mainSrc).toContain('env(safe-area-inset-top, 0px)');
+    expect(mainSrc).toContain('.parlor-top-cornice');
+    expect(mainSrc).toContain('[data-testid="pin-folio"]');
+    expect(mainSrc).toContain("this.config.gameId === 'blackjack'");
+    expect(mainSrc).toContain('getSignatureOpponentsForGame(');
   });
 });

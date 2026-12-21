@@ -4,6 +4,7 @@ import {
   BLACKJACK_DEALER_CARD_STEP_MS,
   BROADCAST_TURN_COMPREHENSION_MIN_MS,
   GO_FISH_CPU_ASK_DWELL_MS,
+  PASSIVE_ACTION_HOLD_MIN_MS,
   POST_ACTION_HOLD_MAX_MS,
   POST_ACTION_HOLD_MIN_MS,
   PRE_ACTION_THINK_MEDIUM_MAX_MS,
@@ -118,7 +119,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
 
     expect(broadcastDwells.length).toBeGreaterThan(2);
     for (const d of broadcastDwells) {
-      expect(d).toBeGreaterThanOrEqual(BROADCAST_TURN_COMPREHENSION_MIN_MS);
+      expect(d).toBeGreaterThanOrEqual(PASSIVE_ACTION_HOLD_MIN_MS);
     }
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
     expect(avg(relaxedDwells)).toBeGreaterThan(avg(broadcastDwells));
@@ -1460,8 +1461,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(bjLossVis.handOutcome?.winnerMascotId).toBeTruthy();
   });
 
-  it('[Phase 2 Stage 2.0/2.1] enforces 4-Beat TV Pre-Action Think Pauses (650-950 / 1100-1600 / 1800-2800ms) & pace scaling', () => {
-    expect(TABLE_PACE_MULTIPLIERS).toEqual({ fast: 0.45, broadcast: 1.0, relaxed: 1.25 });
+  it('[Stage 3 Wave 3.1] enforces 2.5x slower 4-Beat TV Pre-Action Think Pauses (1250-1850 / 1850-2600 / 2600-3800ms) & pace scaling', () => {
+    expect(TABLE_PACE_MULTIPLIERS).toEqual({ fast: 0.42, broadcast: 1.0, relaxed: 1.25 });
 
     let tankSpokenCount = 0;
     const TRIALS = 200;
@@ -1756,16 +1757,16 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
               `${cfg.gameId} step ${s} self-duplicated active actor inside PiP`,
             ).not.toBe(beat.reactionSeatId);
           }
-          if (!vis.isHumanTurn && beat.reason !== 'blackjack_dealer_reveal_overhead') {
+          if (!vis.isHumanTurn && beat.reason !== 'blackjack_dealer_reveal_overhead' && beat.reason !== 'blackjack_dealer_reveal') {
             gameCpuTurns += 1;
             totalCpuTurns += 1;
             expect(
               beat.preActionThinkMs,
-              `${cfg.gameId} step ${s} (${beat.kind}/${beat.reason}) dropped CPU preActionThinkMs below 650ms`,
-            ).toBeGreaterThanOrEqual(650);
-            expect(beat.preActionThinkMs).toBeLessThanOrEqual(2800);
+              `${cfg.gameId} step ${s} (${beat.kind}/${beat.reason}) dropped CPU preActionThinkMs below ${PRE_ACTION_THINK_ROUTINE_MIN_MS}ms`,
+            ).toBeGreaterThanOrEqual(PRE_ACTION_THINK_ROUTINE_MIN_MS);
+            expect(beat.preActionThinkMs).toBeLessThanOrEqual(PRE_ACTION_THINK_TANK_MAX_MS);
             if (beat.isTankDecision) {
-              expect(beat.preActionThinkMs).toBeGreaterThanOrEqual(1800);
+              expect(beat.preActionThinkMs).toBeGreaterThanOrEqual(PRE_ACTION_THINK_TANK_MIN_MS);
             }
           }
         }
@@ -1864,7 +1865,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(totalBeatsWithReactionMeta / Math.max(1, totalAllBeats)).toBeGreaterThan(0.5);
   });
 
-  it('RM-Q3 Showdown Winner Pin: settled hands always lock recommendedCameraBeat onto actual winnerSeatId (or defeated rival on Hero win)', () => {
+  it('Stage 3 P0 #2/#3/#4: Blackjack exports tablemate felt cards + handPose=table_rest, kills duplicate Dealer PiP, and fires split_duel on Dealer Reveal / Showdown', () => {
     const ctrl = new MultiGameController({
       gameId: 'blackjack',
       variantId: 'vegas_6deck',
@@ -1874,13 +1875,33 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       seed: 20261240,
     });
     ctrl.blackjackDeal(25);
-    if (ctrl.getVisualState().blackjackHud?.phase === 'insurance_offer') {
+    const liveVis = ctrl.getVisualState();
+    // P0 #2: Left & Right tablemates MUST export face-up felt cards AND handPose='table_rest' (handCount=0, never air!)
+    const tmHands = liveVis.pokerBlackjackState?.blackjackTablemateHands ?? [];
+    expect(tmHands.length).toBe(2);
+    for (const tm of tmHands) {
+      expect(tm.cards.length).toBeGreaterThanOrEqual(2);
+      expect(tm.cards.every((c) => c.faceUp === true)).toBe(true);
+      expect(tm.hands.length).toBeGreaterThanOrEqual(1);
+    }
+    for (const r of liveVis.rivals) {
+      expect(r.handCount).toBe(0);
+      expect(r.handPose).toBe('table_rest');
+    }
+    // P0 #3: Dealer Hector is ALREADY center-screen -> NEVER emit reactionSeatId='dealer' in Blackjack!
+    expect(liveVis.northStarTelemetry?.recommendedCameraBeat?.reactionSeatId).not.toBe('dealer');
+
+    if (liveVis.blackjackHud?.phase === 'insurance_offer') {
       ctrl.blackjackDeclineInsurance();
     }
+    let sawSplitDuel = false;
     let guard = 0;
     while (!ctrl.isRoundOrMatchOver() && guard < 40) {
       guard += 1;
       const v = ctrl.getVisualState();
+      const b = v.northStarTelemetry?.recommendedCameraBeat;
+      expect(b?.reactionSeatId).not.toBe('dealer');
+      if (b?.kind === 'split_duel') sawSplitDuel = true;
       if (ctrl.isCpuTurn()) ctrl.stepCpuTurn({ splitLiveBeats: true });
       else if (v.blackjackHud?.canStand) ctrl.blackjackStand();
       else break;
@@ -1889,14 +1910,11 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     const settled = ctrl.getVisualState();
     const beat = settled.northStarTelemetry?.recommendedCameraBeat;
     const outcome = settled.handOutcome;
-    expect(beat?.kind).toBe('overhead_felt');
+    expect(beat?.kind).toBe('split_duel');
+    expect(beat?.splitDuelContext?.triggerKind).toBe('blackjack_dealer_reveal');
+    expect(beat?.reactionSeatId).not.toBe('dealer');
+    expect(sawSplitDuel || beat?.kind === 'split_duel').toBe(true);
     expect(outcome).toBeTruthy();
-    if (outcome?.winnerSeatId && outcome.winnerSeatId !== 'human') {
-      expect(beat?.reactionSeatId).toBe(outcome.winnerSeatId);
-      expect(beat?.reactionStatusLabel).toBe('WINNER!');
-    } else if (outcome?.heroOutcome === 'win') {
-      expect(beat?.reactionStatusLabel).toBe('RATTLED');
-    }
   });
 
   it('RM-Q9 Multi-Hand Continuity: startNextHand() preserves cross-hand grudge memory (Q♠/steals), clears stale banter TTL, and rotates opening deal speakers across seated rivals', () => {
@@ -2000,5 +2018,141 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       seed: 20261301,
     });
     expect(midStakes.getVisualState().pokerHud?.rebuyAmountChips).toBe(2500);
+  });
+
+  it('Stage 3 P0 #4 + Photo #1 Showdown Kicker Lock: High Card tie on Ace always names exact kicker (zero "X (A) beats X (A)") & split_duel fires organically across games', () => {
+    const board = [
+      { id: 'spades-14', suit: 'spades' as const, rank: 14 as const },
+      { id: 'hearts-9', suit: 'hearts' as const, rank: 9 as const },
+      { id: 'clubs-6', suit: 'clubs' as const, rank: 6 as const },
+      { id: 'diamonds-4', suit: 'diamonds' as const, rank: 4 as const },
+      { id: 'spades-2', suit: 'spades' as const, rank: 2 as const },
+    ];
+    // K-high kicker beats Q-high kicker on Ace-high board
+    const akVsAq = MultiGameController.formatPokerShowdownComparison(
+      'Glimmer',
+      [{ id: 'clubs-13', suit: 'clubs', rank: 13 }, { id: 'hearts-3', suit: 'hearts', rank: 3 }, ...board],
+      'You',
+      [{ id: 'diamonds-12', suit: 'diamonds', rank: 12 }, { id: 'clubs-3', suit: 'clubs', rank: 3 }, ...board],
+    );
+    expect(akVsAq).toMatch(/A-K High beats your A-Q High/i);
+    expect(akVsAq).not.toMatch(/High Card \(A\)/i);
+
+    // 3rd-card kicker difference (both have A-K, J beats 10)
+    const akjVsAkt = MultiGameController.formatPokerShowdownComparison(
+      'Glimmer',
+      [{ id: 'clubs-13', suit: 'clubs', rank: 13 }, { id: 'hearts-11', suit: 'hearts', rank: 11 }, ...board],
+      'Cleo',
+      [{ id: 'diamonds-13', suit: 'diamonds', rank: 13 }, { id: 'clubs-10', suit: 'clubs', rank: 10 }, ...board],
+    );
+    expect(akjVsAkt).toContain('J kicker');
+    expect(akjVsAkt).toContain('10 kicker');
+
+    // Verify split_duel fires cleanly via buildRecommendedCameraBeat across all non-poker/non-OM games
+    const heartsSplit = buildRecommendedCameraBeat({
+      gameId: 'hearts',
+      beatSeq: 10,
+      isHumanTurn: false,
+      activeActorSeatId: 'cpu-1',
+      splitDuelContext: {
+        leftSeatId: 'cpu-1',
+        rightSeatId: 'human',
+        leftLabel: 'CLEO',
+        rightLabel: 'YOU',
+        badgeText: 'QUEEN OF SPADES',
+        headline: '13 POINTS ON THE FELT — DODGE THE QUEEN!',
+        triggerKind: 'hearts_qspade',
+      },
+    });
+    expect(heartsSplit.kind).toBe('split_duel');
+    expect(heartsSplit.splitDuelContext?.triggerKind).toBe('hearts_qspade');
+    expect(heartsSplit.postActionHoldMs).toBeGreaterThanOrEqual(2100);
+  });
+
+  it('Stage 3 C2 Fixes: 4P Blackjack pre-deal tablemate greeting avoids Dealer-impersonation + canonical dealer alias normalization + organic Holdem Flop/Turn/River split_duel', () => {
+    // 1. 4P Blackjack where West tablemate is Hector (bramwell) and Dealer resolves away from Hector:
+    const bj4 = new MultiGameController({
+      gameId: 'blackjack',
+      variantId: 'vegas_6deck',
+      worldId: 'velvet_club',
+      playerCount: 4,
+      opponents: ['bramwell', 'vesper', 'barnaby'],
+      difficulty: 'club',
+      seed: 20261221,
+    });
+    bj4.triggerOpeningDealBeat();
+    const vis4 = bj4.getVisualState();
+    const resolvedDealerId = vis4.blackjackHud?.dealerMascotId;
+    expect(resolvedDealerId).toBeDefined();
+    expect(resolvedDealerId).not.toBe('bramwell');
+    // West tablemate Hector speaks as a fellow player (never impersonating the Dealer cutting six decks!)
+    const westSlip = vis4.rivals[0]?.speechSlip?.headline ?? '';
+    expect(westSlip.length).toBeGreaterThan(6);
+    expect(westSlip.toLowerCase()).not.toContain('six decks cut');
+
+    // 2. Display-name alias 'hector' passed in houseRules normalizes cleanly to canonical 'bramwell'!
+    const bjAlias = new MultiGameController({
+      gameId: 'blackjack',
+      variantId: 'vegas_6deck',
+      worldId: 'velvet_club',
+      playerCount: 3,
+      opponents: ['vesper', 'barnaby'],
+      houseRules: { blackjackDealerMascotId: 'hector' as MascotId },
+      difficulty: 'club',
+      seed: 20261222,
+    });
+    bjAlias.triggerOpeningDealBeat();
+    const visAlias = bjAlias.getVisualState();
+    expect(visAlias.blackjackHud?.dealerMascotId).toBe('bramwell');
+    expect(visAlias.blackjackHud?.dealerName).toBe('Hector (Dealer)');
+
+    // 3. Standard 4P Hold'em calling/checking down a hand organically triggers >= 1 mid-hand split_duel!
+    const pk = new MultiGameController({
+      gameId: 'poker_holdem',
+      variantId: 'no_limit_club',
+      worldId: 'aquarium_slate',
+      playerCount: 4,
+      opponents: ['barnaby', 'vesper', 'clover'],
+      difficulty: 'club',
+      seed: 20261223,
+    });
+    let sawMidHandSplit = false;
+    for (let step = 0; step < 60 && !pk.isRoundOrMatchOver(); step += 1) {
+      const v = pk.getVisualState();
+      const beat = v.northStarTelemetry?.recommendedCameraBeat;
+      if (v.phase !== 'hand_over' && beat?.kind === 'split_duel') {
+        sawMidHandSplit = true;
+      }
+      if (!v.isHumanTurn) {
+        pk.stepCpuTurn();
+      } else if (v.pokerHud?.canCheck) {
+        pk.pokerCheck();
+      } else if (v.pokerHud?.canCall) {
+        pk.pokerCall();
+      } else {
+        pk.pokerFold();
+      }
+    }
+    expect(sawMidHandSplit).toBe(true);
+
+    // 4. Auditor C4 P0 lock: at Hold'em Showdown / hand_over (when cards are tabled on the felt),
+    // EVERY rival emits handPose='table_rest' and handCount=0 so zero 4-paw double-fist parallax occurs!
+    while (!pk.isRoundOrMatchOver()) {
+      const v = pk.getVisualState();
+      if (!v.isHumanTurn) {
+        pk.stepCpuTurn();
+      } else if (v.pokerHud?.canCheck) {
+        pk.pokerCheck();
+      } else if (v.pokerHud?.canCall) {
+        pk.pokerCall();
+      } else {
+        pk.pokerFold();
+      }
+    }
+    const settledPk = pk.getVisualState();
+    for (const r of settledPk.rivals) {
+      expect(r.handPose).toBe('table_rest');
+      expect(r.handCount).toBe(0);
+    }
   });
 });

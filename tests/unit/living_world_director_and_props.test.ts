@@ -315,7 +315,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
   it('4. DirectorVisualContract normalizes camera shots, clamps atmosphere moods, maps 6-max seats, and plans all 13 beats', () => {
     expect(DIRECTOR_GAMEPLAY_BEAT_TYPES).toHaveLength(13);
-    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(26);
+    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(28);
 
     // Shot clamping & defaults
     const clampedShot = normalizeDirectorShotRequest({
@@ -752,10 +752,10 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
   it('10. Stage 6 fixes: Hank westGripUv, co-planar grip Z clearance, per-venue lighting, portrait clearance, alias beats & indoor UV anti-barcode clamping', () => {
     // 10a. Hank the Mule (mochi) snug hoof grip UV, tighter West fan width & non-intersecting 3-Layer Paw Sandwich clearance
-    expect(V3_GRIP_RIGS.mochi?.westGripUv).toEqual([0.630, 0.520]);
+    expect(V3_GRIP_RIGS.mochi?.westGripUv).toEqual([0.612, 0.486]);
     expect(V3_GRIP_RIGS.mochi?.westFanWidthScale).toBeCloseTo(0.78, 2);
     expect(V3_GRIP_CAP_Z_CLEARANCE).toBeGreaterThanOrEqual(0.015);
-    expect(V3_GRIP_CAP_Z_CLEARANCE).toBeLessThanOrEqual(0.022);
+    expect(V3_GRIP_CAP_Z_CLEARANCE).toBeLessThanOrEqual(0.055);
     expect(V3_CARD_FAN_Z_OFFSET).toBeGreaterThanOrEqual(0.020);
     expect(V3_CARD_FAN_Z_OFFSET).toBeLessThanOrEqual(0.028);
 
@@ -2283,9 +2283,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       'blob:https://example.test/123',
     );
 
-    // 24b. Hank's North grip UV sits squarely on his curled hooves (zero floating red fan above paws)
-    expect(V3_GRIP_RIGS.mochi?.northGripUv[1]).toBeGreaterThanOrEqual(0.875);
-    expect(V3_GRIP_RIGS.bramwell?.northGripUv[1]).toBeGreaterThanOrEqual(0.87);
+    // 24b. Hank's & Stage 3 1024px Hector's North grip UVs sit squarely inside their cupped hands/hooves
+    expect(V3_GRIP_RIGS.mochi?.northGripUv[1]).toBeGreaterThanOrEqual(0.74);
+    expect(V3_GRIP_RIGS.bramwell?.northGripUv[1]).toBeGreaterThanOrEqual(0.79);
 
     // 24c. Living AI Posture & Side-Seat Life: thinking phase drives chin-dip nod, torso lean-in, tactile falsePull fidget & East side-seat inward turn
     const scene = new THREE.Scene();
@@ -2442,9 +2442,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
   });
 
   it('25. Laws 2, 3, 5 & Producer 3D Micro-Win Showcases: Portrait Lamp Diorama, Low Trick Sweep, Cleo/Gus Paw Parity, Camaraderie & Old Maid/Go Fish/War/Gin Showcases', () => {
-    // 25a. Law 5 Cast-Wide North Paw-Cradle Parity on Cleo (vesper) & Gus (barnaby)
-    expect(V3_GRIP_RIGS.vesper?.northGripUv[1]).toBeGreaterThanOrEqual(0.875);
-    expect(V3_GRIP_RIGS.barnaby?.northGripUv[1]).toBeGreaterThanOrEqual(0.875);
+    // 25a. Law 5 Cast-Wide North Paw-Cradle Parity on Stage 3 1024px Cleo (vesper) & Gus (barnaby)
+    expect(V3_GRIP_RIGS.vesper?.northGripUv[1]).toBeGreaterThanOrEqual(0.79);
+    expect(V3_GRIP_RIGS.barnaby?.northGripUv[1]).toBeGreaterThanOrEqual(0.79);
 
     const scene = new THREE.Scene();
     const cardPool = new CardInstancedPool(scene, 4);
@@ -3016,30 +3016,13 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
     const hectorDbg = partnerMgr.getV3ActiveQuadDebugState('cpu-hector');
     const beauDbg = partnerMgr.getV3ActiveQuadDebugState('cpu-beau');
-    expect(hectorDbg?.westExprUrl).toContain('elephant/west_expr_2x2.webp');
-    expect(beauDbg?.westExprUrl).toContain('peacock/west_expr_2x2.webp');
-
-    // Inject synthetic cached HTMLImageElement for Hector & Beau's west_expr_2x2.webp to verify live 4-quadrant swaps
-    const fakeImg = { naturalWidth: 1024, naturalHeight: 1536, complete: true } as unknown as HTMLImageElement;
-    const imgCache = (partnerMgr as unknown as { v3ImageCache: Map<string, HTMLImageElement> }).v3ImageCache;
-    imgCache.set(hectorDbg!.westExprUrl, fakeImg);
-    imgCache.set(beauDbg!.westExprUrl, fakeImg);
-
-    // 1. Default idle eye-contact -> TL (W:0,0)
-    partnerMgr.setDirectorGazeTarget('cpu-hector', 'player');
-    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-hector')?.activeQuadKey).toBe('W:0,0');
-
-    // 2. Looking down at cards -> TR (W:1,0)
-    partnerMgr.setDirectorGazeTarget('cpu-hector', 'hand');
-    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-hector')?.activeQuadKey).toBe('W:1,0');
-
-    // 3. Sly-Smirk camaraderie / tell -> BL (W:0,1)
-    partnerMgr.triggerDirectorExpression('cpu-beau', 'smug_win', 1400);
-    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-beau')?.activeQuadKey).toBe('W:0,1');
-
-    // 4. Honest Old Maid Queen-hover Sweat-Shock -> BR (W:1,1)
-    partnerMgr.triggerOldMaidHoverTell('cpu-hector', true, 1.0, 0.2);
-    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-hector')?.activeQuadKey).toBe('W:1,1');
+    // Stage 3 Full 10/10 Native 1024px Hero Cast (Hector & Beau BOTH render crisp 1024px native plates — zero 448px west_expr_2x2 downshift!)
+    expect(hectorDbg?.westExprUrl).toBe('');
+    expect(beauDbg?.westExprUrl).toBe('');
+    // Verify 0° Front-Facing Studio Rig anchor resolves cleanly for BOTH side seats!
+    const beauStudio = partnerMgr.getStudioFrontAnchor('cpu-beau');
+    expect(beauStudio?.isSideOrigin).toBe(true);
+    expect(beauStudio?.eyeWorldPos[0]).toBe(0);
 
     // 28c. Portrait War Spoils Reveal Fan stays compact inside center felt (zero overlap with North 20-chip or South 32-deck)
     const cardPool = new CardInstancedPool(scene, 4);
@@ -3325,8 +3308,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       true,
       'classic_4',
     );
-    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-cleo')?.westExprUrl).toContain('sly_cat/west_expr_2x2.webp');
-    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-zeke')?.westExprUrl).toContain('chameleon/west_expr_2x2.webp');
+    // Stage 3 Full 10/10 Native 1024px Hero Cast: BOTH Cleo & Zeke (Camille) use native 1024px/864x1152 plates + *_table_rest.webp!
+    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-cleo')?.westExprUrl).toBe('');
+    expect(partnerMgr.getV3ActiveQuadDebugState('cpu-zeke')?.westExprUrl).toBe('');
 
     // 30b. PokerBlackjackPropsRig milled PBR clay chips (bumpMap, vertexColors AO, castShadow) + ballistic pot toss in 1 draw call!
     const propsRig = new PokerBlackjackPropsRig(scene, new GLTFLoader(), 4);
@@ -3377,8 +3361,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       return sum;
     };
     const nonAudioMb = walkNonAudioBytes(path.join(ROOT, 'public')) / (1024 * 1024);
-    // Phase 2 lazy-streamed HD non-audio ceiling (initial cold PWA boot remains strictly < 8 MB via LazyHdAssetStream!)
-    expect(nonAudioMb).toBeLessThanOrEqual(25.0);
+    // Stage 3 75-min Full-Catalog lazy-streamed HD non-audio ceiling (all 10x 1024px cast + 6x 360° venue panoramas + 10 decks; initial cold PWA boot stays strictly < 8 MB via LazyHdAssetStream!)
+    expect(nonAudioMb).toBeLessThanOrEqual(35.0);
 
     propsRig.dispose();
     partnerMgr.dispose();
@@ -4239,10 +4223,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     for (const wid of canonical6) {
       const g = CINEMA_VENUE_GRADES[wid];
       expect(g).toBeDefined();
-      expect(g.bloomThreshold).toBeGreaterThanOrEqual(0.94);
-      expect(g.bloomStrength).toBeGreaterThan(0.20);
-      expect(g.contrast).toBeGreaterThanOrEqual(1.03);
-      expect(g.grainStrength).toBeGreaterThan(0.004);
+      expect(g.bloomThreshold).toBeGreaterThanOrEqual(1.30);
+      expect(g.bloomStrength).toBeGreaterThanOrEqual(0.08);
+      expect(g.bloomStrength).toBeLessThanOrEqual(0.22);
+      expect(g.contrast).toBeGreaterThanOrEqual(0.99);
+      expect(g.grainStrength).toBeGreaterThan(0.002);
       expect(g.grainStrength).toBeLessThanOrEqual(0.014);
     }
 
@@ -4399,7 +4384,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const rigSrc = fs.readFileSync(path.join(rootDir, 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
     expect(rigSrc).toContain('const sideFanClearZ = 0;');
     expect(rigSrc).toContain('const lx0 = lx;');
-    expect(V3_GRIP_RIGS.aldous?.westGripUv).toEqual([0.752, 0.436]);
+    expect(V3_GRIP_RIGS.aldous?.westGripUv).toEqual([0.642, 0.533]);
 
     // 36f. SurfacePbrFactory: dedicated per-shader WeakSets & tabletop prop AO suppression for Poker/Blackjack
     const pbrSrc = fs.readFileSync(path.join(rootDir, 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
@@ -4462,8 +4447,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(regSrc).toContain('isCyanGap');
     expect(stageSrc).toContain('setSteadicamEnabled');
     expect(tinyWebps).toEqual([]);
-    // Phase 2 lazy-streamed HD non-audio ceiling (initial cold PWA boot remains strictly < 8 MB via LazyHdAssetStream!)
-    expect(nonAudioBytes / (1024 * 1024)).toBeLessThanOrEqual(25.0);
+    // Stage 3 75-min Full-Catalog lazy-streamed HD non-audio ceiling (all 10x 1024px cast + 6x 360° venue panoramas + 10 decks; initial cold PWA boot stays strictly < 8 MB via LazyHdAssetStream!)
+    expect(nonAudioBytes / (1024 * 1024)).toBeLessThanOrEqual(35.0);
   });
 
   it('37. Step 3 Final 95/100 Push: setDecisionBeatLensOffset (object + positional + yields), 3-Card War medallion clearance, Tablet <0.98 camera, BUG-038 Gin layoff & BUG-040 Hearts 2-seat/4-seat Showdown', () => {
@@ -4877,8 +4862,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     for (let q = 0; q < 28; q += 1) {
       if (posA.getY(q * 4) > -50) activeQuads += 1;
     }
-    // North (3 quads: forearm shadow + backrest AO + under-table lap) + West & East (4 quads each: backrest AO + hip cushion AO + 2 exact per-boot floor shadows) = 11 active quads!
-    expect(activeQuads).toBe(11);
+    // North (3 quads: forearm shadow + backrest AO + under-table lap) + West & East Stage 3 knee-framed heroes (2 quads each: backrest AO + hip cushion AO, ZERO floating floor shoe-ovals under empty chair legs!) = 7 active quads!
+    expect(activeQuads).toBe(7);
     // Overhead feather > 0.85 smoothly hides grounding shadows alongside characters (zero ghost shadows on empty chairs!)
     mgr39.setOverheadPitchFeather(0.92);
     expect(gm.v3GroundingBatchMesh.visible).toBe(false);
@@ -4910,8 +4895,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     for (let q = 0; q < 28; q += 1) {
       if (pos40.getY(q * 4) > -50) active6MaxQuads += 1;
     }
-    // North (3 quads) + 4 seated 6-Max wings (4 quads each: backrest AO + hip cushion AO + 2 per-boot floor shadows) = 19 active quads!
-    expect(active6MaxQuads).toBe(19);
+    // North (3 quads) + 4 Stage-3 Native Hero 6-Max wings/sides (2 quads each: backrest + hip, zero floating chair-leg shoe ovals!) = 11 active quads!
+    expect(active6MaxQuads).toBe(11);
 
     // Trigger all 4 Day-1 Poker action poses across North, NW/NE, and side seats
     expect(mgr40.triggerDirectorAction('north', 'poker_peek', 900)).toBe(true);

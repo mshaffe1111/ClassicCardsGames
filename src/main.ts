@@ -29,6 +29,7 @@ import {
   getGameDef,
   getMascotDef,
   getRankShortLabel,
+  getSignatureOpponentsForGame,
   getSuitSymbol,
   resolveDeckId,
   resolveWorldId,
@@ -1142,7 +1143,8 @@ export function shouldShowLiveBroadcastGameBug(
           opts?.actionClubDirectionChanged ||
           (opts?.actionClubReverseFlashSeq ?? 0) > 0,
       );
-      return Boolean(isWildDeclared || oneCardRival || showActionClubDir);
+      // Always populate the sculpted top obsidian cornice bay in Crazy Eights (`ACTIVE SUIT` / `WILD SUIT` / `CW`/`CCW`) so it never renders blank black!
+      return Boolean(isWildDeclared || oneCardRival || showActionClubDir || visual.gameId === 'crazy_eights');
     }
     case 'poker_holdem':
       return true;
@@ -1708,6 +1710,7 @@ export class ClassicsApp {
   private controller: MultiGameController | null = null;
   private stagedFolioConfig: ClubTableConfigWithHouseRules | null = null;
   private partnerLineup: [MascotId, MascotId, MascotId] = ['barnaby', 'vesper', 'pip'];
+  private hasUserCustomizedRivals = false;
   private hasExplicitPreferredSort = false;
   private explicitAutoPondPref?: boolean;
   private activeCpuBeatWakeup: (() => void) | null = null;
@@ -2100,6 +2103,10 @@ export class ClassicsApp {
         }
         this.renderBroadcastHud();
       },
+      onDismissSplitScreen: () => {
+        this.broadcastDirector?.dismissActiveSplitScreen?.(performance.now());
+        this.renderBroadcastHud();
+      },
       onRematch: () => {
         this.handleRematchFromTable();
       },
@@ -2139,21 +2146,38 @@ export class ClassicsApp {
           activeStagePresetForPip === 'classic_seated' ||
           activeStagePresetForPip === 'master_establishing' ||
           activeStagePresetForPip === 'establishing';
+        const stageVisibleMainSeats = this.syncBroadcastSafeAreaAndVisibleSeats(liveVisNow);
+        const normPipSeat = (bcNow.pipFeed?.seatId ?? '').trim().toLowerCase();
+        const isDuplicateMainPassPip = Boolean(
+          normPipSeat &&
+            stageVisibleMainSeats.some((s) => {
+              const ns = (s ?? '').trim().toLowerCase();
+              return (
+                ns === normPipSeat ||
+                (normPipSeat === 'dealer' && (ns === 'north' || ns === 'dealer'))
+              );
+            }),
+        );
         const suppressBjBettingPip = Boolean(
           this.tableStage.getCameraMode?.() === 'head_turn_pov' ||
             this.tableStage.hasCustomCameraOrbit?.() ||
             getCameraIntensity(this.save) === 'steady' ||
             isWideMultiRivalPreset ||
+            isDuplicateMainPassPip ||
             (this.config.gameId === 'blackjack' &&
               (liveVisNow?.blackjackHud?.phase === 'betting' ||
                 liveVisNow?.blackjackHud?.phase === 'hand_over')),
         );
+        if (isDuplicateMainPassPip) {
+          this.broadcastDirector.clearPipReactionFeed?.();
+        }
         if (pipRectNorm && bcNow.pipFeed?.active && !suppressBjBettingPip) {
           dir.setPipFeed?.({
             seatOrId: bcNow.pipFeed.seatId,
             rectNorm: pipRectNorm,
             label: bcNow.pipFeed.name,
             shallowDofBokeh: true,
+            framingMode: bcNow.pipFeed.framingMode ?? 'headshot_telephoto',
           });
         } else if (!pipRectNorm || suppressBjBettingPip) {
           dir.setPipFeed?.(null);
@@ -4243,13 +4267,18 @@ export class ClassicsApp {
       director.setDualMonitorFeeds?.(null);
       return;
     }
+    const visibleMainSeatsMulti = this.syncBroadcastSafeAreaAndVisibleSeats(liveVisNow);
     const bcRenderNow = this.broadcastDirector.getRenderState(nowMs);
     const isPortraitVpNow =
       typeof window !== 'undefined' ? window.innerWidth < window.innerHeight : true;
-    const multiFeeds = buildStageMultiFeedPayloads(bcRenderNow, isPortraitVpNow);
+    const multiFeeds = buildStageMultiFeedPayloads(
+      bcRenderNow,
+      isPortraitVpNow,
+      visibleMainSeatsMulti,
+    );
     const effectivePip = suppressPip ? null : multiFeeds.pipFeed;
     const effectiveDual = suppressDualMonitors ? null : multiFeeds.dualMonitorFeeds;
-    if (suppressPip) {
+    if (suppressPip || (bcRenderNow.pipFeed?.active && !multiFeeds.pipFeed)) {
       this.broadcastDirector.clearPipReactionFeed?.();
     }
     // [C2-FIX-03] Ensure HTML `.bc-pip` / Dual-Monitor brass bezels mount on the EXACT same frame
@@ -4296,8 +4325,13 @@ export class ClassicsApp {
     // [BUG-P2-S21-03] Hero's playable turn MUST preempt any lingering rival tight iso/closeup (`forceRotate: true`)
     // so Broadcast routes cleanly onto Portrait `02b` (`iso_actor_0deg` w/ `preserveFeltContext: true`) or Landscape `overhead_felt_action`!
     const curShotPreset = director.getShotState?.().activePreset;
+    const splitProtectedRemMs =
+      curShotPreset === 'split_screen_duel'
+        ? this.broadcastDirector.getRemainingProtectedShotMs(nowMs)
+        : 0;
     const isBlockingSplitOnHeroTurn =
       curShotPreset === 'split_screen_duel' &&
+      splitProtectedRemMs <= 60 &&
       visual.isHumanTurn &&
       this.config.gameId !== 'old_maid';
     const stuckOnTightRivalIso =
@@ -4313,6 +4347,9 @@ export class ClassicsApp {
         rivalCount,
         focusSeatOrId: (activeRivals[0] ?? visual.rivals[0])?.playerId,
         isHandOpening,
+        ...(this.config.gameId === 'blackjack' && visual.blackjackHud?.phase
+          ? { blackjackPhase: visual.blackjackHud.phase }
+          : {}),
         ...(stuckOnTightRivalIso ? { forceRotate: true } : {}),
       },
       nowMs,
@@ -4640,6 +4677,196 @@ export class ClassicsApp {
     }
   }
 
+  /**
+   * Stage 3 Wave 3.1 Live Safe-Area & Zero-Duplicate Main-Pass Seat Bridge:
+   * Feeds real Pixel 11 Pro XL / iPhone safe-area insets + measured `.table-topbar` cornice bottom
+   * AND live `TableStage.getVisibleMainPassSeatIds()` straight into `BroadcastDirector` BEFORE tick/render.
+   */
+  private syncBroadcastSafeAreaAndVisibleSeats(
+    liveVis: TableSceneVisualState | null,
+  ): string[] {
+    const dir = this.tableStage.getDirectorApi?.();
+    const activePreset = dir?.getShotState?.().activePreset ?? '';
+    const stageSeats: string[] =
+      (
+        dir as unknown as {
+          getVisibleMainPassSeatIds?: () => string[];
+        }
+      )?.getVisibleMainPassSeatIds?.() ??
+      (
+        this.tableStage as unknown as {
+          getVisibleMainPassSeatIds?: () => string[];
+        }
+      ).getVisibleMainPassSeatIds?.() ??
+      (this.config.gameId === 'blackjack' &&
+      activePreset !== 'table_cam' &&
+      activePreset !== 'overhead_felt_action'
+        ? ['dealer', 'north']
+        : []);
+
+    if (this.broadcastDirector) {
+      if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+        const parseCssPx = (raw: string | null | undefined): number | undefined => {
+          if (!raw) return undefined;
+          const trimmed = raw.trim();
+          if (!trimmed || trimmed.includes('env(') || trimmed.includes('calc(')) return undefined;
+          const n = Number.parseFloat(trimmed);
+          return Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined;
+        };
+        const measureEnvSafeInsetPx = (edge: 'top' | 'bottom' | 'left' | 'right'): number | undefined => {
+          let probe = document.getElementById('parlor-safe-area-probe') as HTMLDivElement | null;
+          if (!probe && document.body) {
+            probe = document.createElement('div');
+            probe.id = 'parlor-safe-area-probe';
+            probe.setAttribute('aria-hidden', 'true');
+            probe.style.cssText =
+              'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+              'padding-top:env(safe-area-inset-top, 0px);' +
+              'padding-bottom:env(safe-area-inset-bottom, 0px);' +
+              'padding-left:env(safe-area-inset-left, 0px);' +
+              'padding-right:env(safe-area-inset-right, 0px);';
+            document.body.appendChild(probe);
+          }
+          if (!probe) return undefined;
+          const cs = window.getComputedStyle(probe);
+          const prop =
+            edge === 'top'
+              ? cs.paddingTop
+              : edge === 'bottom'
+                ? cs.paddingBottom
+                : edge === 'left'
+                  ? cs.paddingLeft
+                  : cs.paddingRight;
+          const n = Number.parseFloat(prop);
+          return Number.isFinite(n) && n >= 0 ? Math.round(n) : undefined;
+        };
+        const rootStyle = window.getComputedStyle(document.documentElement);
+        const cssSafeTop = parseCssPx(rootStyle.getPropertyValue('--safe-top'));
+        const cssSafeBottom = parseCssPx(rootStyle.getPropertyValue('--safe-bottom'));
+        const cssSafeLeft = parseCssPx(rootStyle.getPropertyValue('--safe-left'));
+        const cssSafeRight = parseCssPx(rootStyle.getPropertyValue('--safe-right'));
+        const envSafeTop = measureEnvSafeInsetPx('top');
+        const envSafeBottom = measureEnvSafeInsetPx('bottom');
+        const envSafeLeft = measureEnvSafeInsetPx('left');
+        const envSafeRight = measureEnvSafeInsetPx('right');
+        const safeTopPx =
+          cssSafeTop !== undefined && envSafeTop !== undefined
+            ? Math.max(cssSafeTop, envSafeTop)
+            : cssSafeTop ?? envSafeTop;
+        const safeBottomPx =
+          cssSafeBottom !== undefined && envSafeBottom !== undefined
+            ? Math.max(cssSafeBottom, envSafeBottom)
+            : cssSafeBottom ?? envSafeBottom;
+        const safeLeftPx =
+          cssSafeLeft !== undefined && envSafeLeft !== undefined
+            ? Math.max(cssSafeLeft, envSafeLeft)
+            : cssSafeLeft ?? envSafeLeft;
+        const safeRightPx =
+          cssSafeRight !== undefined && envSafeRight !== undefined
+            ? Math.max(cssSafeRight, envSafeRight)
+            : cssSafeRight ?? envSafeRight;
+        const cssCorniceBottom = parseCssPx(rootStyle.getPropertyValue('--cornice-bottom'));
+        // Measure the REAL Stage 3 top walnut cornice + top-right TV/Gear pins so PiP NEVER overlaps [TV] or Gear on real Pixel/iPhone hardware!
+        const topChromeSelector =
+          '.parlor-top-cornice, [data-testid="parlor-top-cornice"], .brass-pin--top-right, [data-testid="pin-folio"], .table-cam-switch, .table-topbar, .parlor-topbar, [data-testid="table-topbar"]';
+        const topEls = Array.from(
+          (this.uiRoot ?? document).querySelectorAll<HTMLElement>(topChromeSelector),
+        );
+        let domCorniceBottom: number | undefined;
+        for (const el of topEls) {
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.bottom > 0 && r.top < 180) {
+            const b = Math.ceil(r.bottom);
+            domCorniceBottom = domCorniceBottom === undefined ? b : Math.max(domCorniceBottom, b);
+          }
+        }
+        const corniceBottomPx =
+          cssCorniceBottom !== undefined && domCorniceBottom !== undefined
+            ? Math.max(cssCorniceBottom, domCorniceBottom)
+            : domCorniceBottom ?? cssCorniceBottom;
+        const bottomBarEl =
+          this.uiRoot?.querySelector<HTMLElement>(
+            '.parlor-bottom-bar, .parlor-hud-footer, .hud-bottom-bar, .table-footer-bar, .table-bottom-rail',
+          ) ??
+          document.querySelector<HTMLElement>(
+            '.parlor-bottom-bar, .parlor-hud-footer, .hud-bottom-bar, .table-footer-bar, .table-bottom-rail',
+          );
+        const bottomRect = bottomBarEl?.getBoundingClientRect();
+        const bottomRailHeightPx =
+          bottomRect && bottomRect.height > 0 ? Math.ceil(bottomRect.height) : undefined;
+        this.broadcastDirector.syncSafeAreaInsets?.({
+          safeTopPx,
+          corniceBottomPx,
+          safeBottomPx,
+          bottomRailHeightPx,
+          safeLeftPx,
+          safeRightPx,
+        });
+      }
+
+      const enrichedSeats = stageSeats.map((seatId) => {
+        const norm = seatId.trim().toLowerCase();
+        const matchedRival = liveVis?.rivals?.find((r) => {
+          const idNorm = (r.playerId ?? '').trim().toLowerCase();
+          const compNorm = (r.seatCompass ?? r.compass ?? '').trim().toLowerCase();
+          return (
+            idNorm === norm ||
+            compNorm === norm ||
+            (norm === 'dealer' && (compNorm === 'north' || idNorm.includes('dealer')))
+          );
+        });
+        return {
+          seatId,
+          mascotId: matchedRival?.mascotId ?? null,
+        };
+      });
+      // [PRODUCER media_1 FAIL-SAFE]: In Blackjack whenever the Dealer isn't fully feathered out by steep overhead,
+      // ALWAYS register Dealer's exact playerId + 'dealer' + 'north' + mascotId as visible in main pass so Duplicate Hector PiP can NEVER render!
+      if (this.config.gameId === 'blackjack') {
+        const dealerRival = liveVis?.rivals?.find((r) => {
+          const idNorm = (r.playerId ?? '').trim().toLowerCase();
+          const compNorm = (r.seatCompass ?? r.compass ?? '').trim().toLowerCase();
+          return compNorm === 'north' || idNorm.includes('dealer');
+        });
+        const featherVal =
+          (
+            this.tableStage as unknown as {
+              getOverheadPitchFeather?: () => number;
+            }
+          ).getOverheadPitchFeather?.() ?? 0;
+        if (dealerRival && featherVal < 0.85 && activePreset !== 'overhead_felt_action') {
+          enrichedSeats.push(
+            { seatId: dealerRival.playerId, mascotId: dealerRival.mascotId ?? null },
+            { seatId: 'dealer', mascotId: dealerRival.mascotId ?? null },
+            { seatId: 'north', mascotId: dealerRival.mascotId ?? null },
+          );
+        }
+      }
+      this.broadcastDirector.syncVisibleMainPassSeats?.(enrichedSeats);
+      const eliminatedSeats: string[] = [];
+      for (const r of liveVis?.rivals ?? []) {
+        const isDeparted = Boolean(
+          (r as unknown as { isEliminated?: boolean; isDeparted?: boolean; eliminated?: boolean })
+            .isEliminated ||
+            (r as unknown as { isDeparted?: boolean }).isDeparted ||
+            (r as unknown as { eliminated?: boolean }).eliminated ||
+            (this.config.gameId === 'poker_holdem' &&
+              typeof (r as unknown as { chips?: number }).chips === 'number' &&
+              ((r as unknown as { chips?: number }).chips ?? 1) <= 0 &&
+              (r.handCount ?? 0) <= 0),
+        );
+        if (isDeparted && r.playerId) eliminatedSeats.push(r.playerId);
+      }
+      (
+        this.broadcastDirector as unknown as {
+          syncEliminatedSeats?: (seatIds: readonly string[]) => void;
+        }
+      ).syncEliminatedSeats?.(eliminatedSeats);
+    }
+
+    return stageSeats;
+  }
+
   private renderBroadcastHud(nowMs?: number): void {
     if (!this.broadcastDirector || !this.broadcastChrome) return;
     if (this.mode !== 'table') {
@@ -4651,6 +4878,7 @@ export class ClassicsApp {
     }
     const tickNowMs = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : performance.now();
     const liveVis = this.controller?.getVisualState() ?? null;
+    this.syncBroadcastSafeAreaAndVisibleSeats(liveVis);
     this.guardPendingGoFishReplyBanter(tickNowMs, liveVis);
     this.broadcastChrome.setVisible(true);
     this.syncBodyCameraPresetDataset(liveVis);
@@ -4776,6 +5004,16 @@ export class ClassicsApp {
       // after `getCameraState()` already expired it, preventing stuck zoomed/pitched shots on ANY game!)
       const after = this.broadcastDirector.getCameraState(performance.now());
       const stageShot = this.tableStage.getDirectorApi?.()?.getShotState?.();
+      // Cam 8 Multi-Beat Championship Showdown Auto-Advance: seamlessly transition Beat 1 (`macro_card_reveal_cam`)
+      // -> Beat 2 (`iso_actor_0deg` Winner 0-deg Victory Reaction) whenever BroadcastDirector advances the showdown shot!
+      if (
+        state.showdown?.active &&
+        after.directorOwned &&
+        after.shotRequest &&
+        stageShot?.activePreset !== after.shotRequest.preset
+      ) {
+        this.tableStage.getDirectorApi?.()?.setShot?.(after.shotRequest);
+      }
       const shouldReleaseExpiredStageShot =
         !after.directorOwned &&
         Boolean(stageShot?.isDirectorOwned) &&
@@ -6529,11 +6767,23 @@ export class ClassicsApp {
               ? this.config.playerCount
               : def.supportedPlayerCounts[0];
 
+    const useSignatureOpponents =
+      !this.hasUserCustomizedRivals &&
+      !(override?.opponents && override.opponents.length > 0);
+    const defaultOpponentsForGame = useSignatureOpponents
+      ? buildMatchOpponentRoster(
+          gameId,
+          override?.playerCount ?? nextCount,
+          getSignatureOpponentsForGame(gameId),
+          this.partnerLineup,
+        )
+      : this.config.opponents;
     const merged: ClubTableConfig = {
       ...this.config,
       gameId,
       variantId: validCurrent,
       playerCount: nextCount,
+      opponents: defaultOpponentsForGame,
       isDailyChallenge: false,
       seed: undefined,
       ...override,
@@ -7928,8 +8178,11 @@ export class ClassicsApp {
         const scaledRec = res.recommendedDwellMs
           ? scaleMsByGamePace(res.recommendedDwellMs, this.save)
           : 0;
-        let dwellMs = Math.min(720, Math.max(scaledRec, rawPostSettleMs));
-        let floorMs = Math.min(dwellMs, Math.max(POST_HUMAN_LAYDOWN_SETTLE_MS, rawPostSettleMs));
+        const isFastHumanLaydown =
+          getTablePace(this.save) === 'fast' || getPacePreset(this.save) === 'snappy';
+        const laydownTarget = isFastHumanLaydown ? 360 : Math.max(POST_HUMAN_LAYDOWN_SETTLE_MS, 1150);
+        let dwellMs = Math.min(2400, Math.max(scaledRec, rawPostSettleMs, laydownTarget));
+        let floorMs = Math.min(dwellMs, isFastHumanLaydown ? 280 : Math.max(950, rawPostSettleMs));
         if (isHeartsPassReveal) {
           // Crisp ~1s "Received from <Rival>" lifted pause after passing 3 cards in Hearts!
           dwellMs = Math.max(dwellMs, 1050);
@@ -10463,22 +10716,33 @@ export class ClassicsApp {
           );
           const isBjDealerAutoReveal =
             recBeatBefore?.reason === 'blackjack_dealer_reveal_overhead';
-          const effectiveThinkMs = isBjDealerAutoReveal
+          const rawThinkMs = isBjDealerAutoReveal
             ? liveTablePace === 'fast'
-              ? 120
-              : 180
+              ? 240
+              : liveTablePace === 'relaxed'
+                ? 850
+                : 650
             : recBeatBefore && Number.isFinite(recBeatBefore.preActionThinkMs) && recBeatBefore.preActionThinkMs > 0
               ? resolvePreActionThinkDelayMs(recBeatBefore.preActionThinkMs, liveTablePace, isTankBeatNow, true)
               : resolveEnforcedCpuThinkMs(timing, drama.thinkMs, pacePreset, isFirstCpuAfterHuman);
-          // Protect Beat-2 on-camera Pre-Action Think pause in default Broadcast mode (`>= 650ms` routine / `>= 1,400ms` tank),
-          // while letting mechanical Blackjack Dealer reveal cards flow smoothly without an 800ms dead stall!
+          // Stage 3 Human-Readable TV Cadence: even routine Preflop Check/Fold turns hold >= 1,300ms on-camera
+          // before acting in Broadcast default (1,650ms Relaxed; Fast stays opt-in snappy) so players read who is acting!
+          const broadcastRoutineThinkFloorMs =
+            isBjDealerAutoReveal || liveTablePace === 'fast'
+              ? 0
+              : liveTablePace === 'relaxed'
+                ? (isTankBeatNow ? 2600 : 1650)
+                : (isTankBeatNow ? 2100 : 1300);
+          const effectiveThinkMs = Math.max(rawThinkMs, broadcastRoutineThinkFloorMs);
+          // Protect Beat-2 on-camera Pre-Action Think pause in default Broadcast mode (`>= 1,300ms` routine / `>= 2,100ms` tank),
+          // and give Blackjack Dealer card flips a clear `650ms` anticipation beat so the player tracks every draw!
           const thinkHastenFloorMs = isBjDealerAutoReveal
             ? effectiveThinkMs
             : liveTablePace === 'fast'
-              ? Math.min(effectiveThinkMs, Math.max(260, Math.round(effectiveThinkMs * 0.55)))
+              ? Math.min(effectiveThinkMs, Math.max(280, Math.round(effectiveThinkMs * 0.55)))
               : Math.min(
                   effectiveThinkMs,
-                  isTankBeatNow ? 1400 : Math.max(650, isFirstCpuAfterHuman ? 650 : 650),
+                  isTankBeatNow ? 2100 : 1300,
                 );
 
           // Beat 1 & Beat 2 (Phase-2 4-Beat TV Control-Room Rhythm — Cut FIRST, Think ON CAMERA, Play SECOND!):
@@ -10822,10 +11086,11 @@ export class ClassicsApp {
               }
             };
             controlRoomOverheadApplied = true;
-            // [TIMING FIX] Give a crisp 220ms release beat on the rival's 0° Iso Cam when cards/chips fly
-            // so the player sees the rival start throwing/speaking before cutting down to Steep Above-Table Felt!
+            // [STAGE 3 TIMING FIX] Give a readable 650ms release beat (`260ms` fast) on the rival's 0° Iso Cam
+            // so the player clearly watches the animal speak & commit their card/chips before cutting down to felt!
             if (stepHadTabletopCommit && !stepVisualNow.isHumanTurn) {
-              this.scheduleBroadcastCameraStep(220, token, commitOverheadCut);
+              const isoReleaseMs = getTablePace(this.save) === 'fast' ? 260 : 650;
+              this.scheduleBroadcastCameraStep(isoReleaseMs, token, commitOverheadCut);
             } else {
               commitOverheadCut();
             }
@@ -11014,23 +11279,35 @@ export class ClassicsApp {
               ? timing.overlapTailMs
               : Math.round((timing?.overlapTailMs ?? 0) * 0.45)
             : 0;
-          // [TIMING FIX] Gameplay's `recommendedDwellMs` is ALREADY pace-scaled (`MultiGameController.computeHumanizedStepDwellMs`):
-          // do NOT double-multiply by `BROADCAST_PACE_MULTIPLIERS` via `resolveHumanReadingCpuDwellMs`!
+          // [STAGE 3 TIMING FIX] Gameplay's `recommendedDwellMs` is ALREADY pace-scaled (`MultiGameController.computeHumanizedStepDwellMs`):
+          // lift ceiling to 3,800ms and ban 720ms passive Fold/Check/Stand crushes so default Broadcast feels like real TV!
           let dwellMs = hasEngineScaledDwell
-            ? Math.round(Math.max(260, Math.min(2400, rawDwell - overlapTrim)))
+            ? Math.round(Math.max(300, Math.min(3800, rawDwell - overlapTrim)))
             : resolveHumanReadingCpuDwellMs(
-                Math.max(260, rawDwell - overlapTrim),
+                Math.max(300, rawDwell - overlapTrim),
                 stepPacePreset,
                 {
                   hasMicroVictory: Boolean(freshStepMicroBeat),
                   microVictoryDurationMs: freshStepMicroBeat?.durationMs,
                 },
               );
-          // Crisp spoken-reaction dwell on passive Fold/Check/Stand (prevents sluggish 3.8s routine turns & 17s 6-Max orbits!)
+          // Calm, readable spoken-reaction dwell even on passive Fold/Check/Stand (`1,550ms` Broadcast default, `1,950ms` Relaxed)!
           if (isPassiveNoFeltAction && !freshStepMicroBeat) {
-            dwellMs = isFastPace ? 340 : isRelaxedPace ? 920 : 720;
+            dwellMs = isFastPace ? 420 : isRelaxedPace ? 1950 : 1550;
           }
-          let beatFloorMs = isFastPace ? 260 : isPassiveNoFeltAction ? 540 : BROADCAST_TURN_COMPREHENSION_MIN_MS;
+          // Audio-Locked Spoken Hold Floor: whenever a rival speaks a live vocal call in non-fast pace,
+          // hold >= 1,650ms (`1,350ms` floor) so the next seat NEVER cuts off or crowds spoken dialogue!
+          if (!isFastPace && stepRes.spokenCall) {
+            dwellMs = Math.max(dwellMs, isRelaxedPace ? 2050 : 1650);
+          }
+          let beatFloorMs = isFastPace
+            ? 280
+            : isPassiveNoFeltAction
+              ? 1350
+              : Math.max(1450, BROADCAST_TURN_COMPREHENSION_MIN_MS);
+          if (!isFastPace && stepRes.spokenCall) {
+            beatFloorMs = Math.max(beatFloorMs, 1300);
+          }
           if (!isFastPace && !isPassiveNoFeltAction) {
             const isBjDealerStep = this.config.gameId === 'blackjack';
             const isGoFishAskBeat = Boolean(
@@ -11141,10 +11418,11 @@ export class ClassicsApp {
           ) {
             const activePresetForHero = director?.getShotState?.().activePreset;
             const visAtHeroResume = this.controller?.getVisualState?.() ?? null;
-            // [BUG-PLAY-SPLIT-01] NEVER lock Hero's playable Flop/Turn/River decision behind a lingering
-            // rival-vs-rival `split_screen_duel` (`RE-RAISE WAR!`): preempt immediately on frame 0!
+            // Stage 3 Wave 3.1: Honor Broadcast's protected 2.4-3.2s Split-Screen hold (1-tap [SKIP ▸] dismisses early)
+            // instead of murdering dramatic Split-Screens on Frame 0 before players can read them!
             const mustPreemptRivalSplit =
               activePresetForHero === 'split_screen_duel' &&
+              protectedRemMs <= 60 &&
               Boolean(visAtHeroResume?.isHumanTurn) &&
               this.config.gameId !== 'old_maid';
             if (protectedRemMs > 60 && !mustPreemptRivalSplit) {
@@ -12956,6 +13234,7 @@ export class ClassicsApp {
       ? { ...patch, opponents: normalizePartnerLineup(patch.opponents, this.partnerLineup) }
       : patch;
     if (normalizedPatch.opponents) {
+      this.hasUserCustomizedRivals = true;
       this.partnerLineup = normalizedPatch.opponents as [MascotId, MascotId, MascotId];
     }
     if (normalizedPatch.houseRules) {
@@ -13179,12 +13458,15 @@ export class ClassicsApp {
               ? this.config.playerCount
               : def.supportedPlayerCounts[0];
 
+    const setupOpponentsSource = this.hasUserCustomizedRivals
+      ? this.config.opponents
+      : getSignatureOpponentsForGame(gameId);
     this.config = {
       ...this.config,
       gameId,
       variantId: validVariant,
       playerCount: nextCount,
-      opponents: buildMatchOpponentRoster(gameId, nextCount, this.config.opponents, this.partnerLineup),
+      opponents: buildMatchOpponentRoster(gameId, nextCount, setupOpponentsSource, this.partnerLineup),
       isDailyChallenge: false,
       seed: undefined,
     };

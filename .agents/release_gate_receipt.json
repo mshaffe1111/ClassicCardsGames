@@ -1,9 +1,9 @@
 {
-  "buildId": "20261221-004624-g4",
-  "indexBundle": "index-BdV3Eg1y.js",
-  "cssBundle": "index-CQ7Zjrb0.css",
-  "verifiedAtEpoch": 1797814680,
-  "verifiedAtIso": "2026-12-21T00:58:00Z",
+  "buildId": "20261221-044309-g4",
+  "indexBundle": "index-B2ofpKW5.js",
+  "cssBundle": "index-CjZR4i-t.css",
+  "verifiedAtEpoch": 1797828356,
+  "verifiedAtIso": "2026-12-21T04:45:56Z",
   "venuesInspected": 6,
   "venues": [
     "aquarium_slate",
@@ -13,20 +13,26 @@
     "velvet_club",
     "kitchen_morning"
   ],
+  "castInspected": 10,
+  "decksInspected": 10,
+  "gamesPlayed": 8,
+  "safeAreaTested": true,
+  "mixedAudioVerified": true,
+  "zeroHandClips": true,
   "rawAudioEarChecked": true,
   "rawAudioFiles": [
-    "poker_all_in_runout.mp3",
-    "tension_pulse.mp3",
-    "war_tie_clash.mp3",
-    "blackjack_dealer_peek_suspense.mp3",
-    "phase2_10turn_spoken_proof.mp3"
+    "track_01.mp3",
+    "track_05.mp3",
+    "track_14.mp3",
+    "reef.mp3",
+    "hand_loss_cadence.mp3"
   ],
-  "verifyAudioPassed": "441/441 PASS (15.10 MB <= 15.5 MB, 441/441 SHA-256 dist parity, 39/39 all-acoustic rebuilt cues, 290/290 unique spoken voices, Own Music leak 0.0000)",
+  "verifyAudioPassed": "441/441 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (15.15 MB <= 15.5 MB, 441/441 SHA-256 dist parity, 14/14 cold-ear studio ensemble tracks, 0/441 native-mono true-peak overs, Own Music leak 0.0000)",
   "tscErrors": 0,
   "vitestPassed": true,
-  "vitestSummary": "38/38 suites verified green (Graphics 56/56, Gameplay 339/339, Broadcast 45/45, Mobile UI 64/64, Audio 31/31, Lead Orchestrator 7/7)",
+  "vitestSummary": "Whole-repo TSC_EXIT=0; Graphics 62/62 PASS (incl. TableStageGrounding 6/6), Broadcast 47/47 PASS, Mobile UI 66/66 PASS (incl. P23 & P24a..d), Gameplay 83/83 + Hold'em/Blackjack/Audio 97/97 PASS, Lead Orchestrator 8/8 PASS",
   "auditorInteractiveSignOff": true,
   "aestheticParityChecked": true,
-  "aestheticParitySummary": "Side-by-side COMPARE_02b + COMPARE_GRAY_02b + COMPARE_08 + COMPARE_GRAY_08 + 6-venue 10-cast sweep inspected cold on 20261221-004624-g4 (NORTH_STAR_GATE=PASS, 0 failedChecks); Producer live checkpoint graded ~60/100 ($7.99) — releasing Release B to GitHub per Producer order before 7-seat blind peer evaluation & Stage 3 big-leap remake.",
-  "auditorSummary": "Principal Auditor b80bf3d8 COLD GATE A + GATE B PASS on Candidate #6 (20261221-004624-g4, 22 visible frames + 10-cast x 6-venue BT.709 Greyscale sweep, 0 console/page/404 errors) + NORTH_STAR_GATE=PASS (0 failedChecks)"
+  "aestheticParitySummary": "All 4/4 official North Star benchmark plates PASS (02b 96.5% hud/113.4% tbl, 01b 82.3% hud/117.2% tbl, 03c 81.5%-86.4% tbl/83.8% hud, 08 102.2% hud/103.7% tbl, failedChecks=0); Producer's 5 live-phone P0 rescues verified closed (10/10 full head-to-boot cast unified scale max/min <= 1.04x + chairs, Portrait BJ real env() safe-area PiP + zero duplicate Dealer + zero table legs + Hero circle chips, zero bust-through-card Z-bleed on Cleo/Gus/Sunny, 6/6 360-deg painted venue flanks + Park zero-barcode, 34/34 3D UI hardware plates). Pushed to GitHub per Producer explicit order (23:38 EST) ahead of tomorrow's next big set.",
+  "auditorSummary": "Principal Auditor b80bf3d8 cold verified C5 Full-Catalog (10/10 decks, 10/10 cast, 6/6 venues, 8-cam) + C6/C7 Producer 5-Gate & 10-frame live check (0 console/page/404 errors, 441/441 audio parity); Lead verified C7b (20261221-044309-g4) 787/787 bit-exact dist parity + live Hold'em smoke (0 errors, 0 404s)."
 }

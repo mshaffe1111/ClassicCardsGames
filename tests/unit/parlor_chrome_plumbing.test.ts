@@ -4976,7 +4976,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     const ledgerPort = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
     expect(ledgerPort.style.bottom).toContain('--safe-bottom');
     const casinoAnchorPort = host.querySelector<HTMLElement>('[data-testid="casino-dock-anchor"]')!;
-    expect(casinoAnchorPort.style.inset).toContain('56px');
+    expect(casinoAnchorPort.style.inset).toContain('--bottom-rail-height');
 
     // 9c. Phase 1 Bridges: All-In Equity Strip -> BroadcastChrome `.bc-equity-strip`, Chip Transfers, Street/Shoe Audio & Table Heat!
     const dir = createBroadcastDirector();
@@ -11754,9 +11754,9 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(fs.existsSync(path.join(process.cwd(), 'public/art/ui/brass_cornice_bridge_02b.svg'))).toBe(true);
       const tokensSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
       const appCssSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/app.css'), 'utf8');
-      expect(tokensSrc).toContain('--ui-cornice-bridge-02b:');
-      expect(tokensSrc).toContain('--ui-9slice-monitor:');
-      expect(appCssSrc).toContain('var(--ui-cornice-bridge-02b)');
+      expect(tokensSrc).toContain('--ui-mat-cornice-bridge-3x:');
+      expect(tokensSrc).toContain('--ui-mat-pip-bezel-3x:');
+      expect(appCssSrc).toContain('var(--ui-mat-cornice-bridge-3x)');
       expect(appCssSrc).toMatch(/\.poker-squeeze-hint::before,\s*\.poker-squeeze-hint::after[\s\S]*?content:\s*none\s*!important/);
       // Restore >= 12px font floor on Landscape 6-Max badges ([BUG-P2-G1-10] / AGENTS.md Smell #8)
       expect(appCssSrc).not.toMatch(/\.seat-medallion__name\s*\{\s*font-size:\s*10\.5px/i);
@@ -12076,6 +12076,329 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     } finally {
       setViewport(prevW22, prevH22);
       host22.remove();
+    }
+  });
+
+  it('P23. Stage 3 Wave 3.1 Contract: 18 baked 3x material plates on disk, zero #4f3a1a notch slab, 48px/24px safe-area contract & warm ivory-linen walnut Settings', () => {
+    const tokensSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+    const appCssSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/app.css'), 'utf8');
+    for (const tok of [
+      '--cornice-bottom:',
+      '--bottom-rail-height:',
+      '--ui-mat-walnut-3x:',
+      '--ui-mat-walnut-rail-3x:',
+      '--ui-mat-walnut-header-3x:',
+      '--ui-mat-cornice-bridge-3x:',
+      '--ui-mat-linen-3x:',
+      '--ui-mat-jewel-oxblood-3x:',
+      '--ui-mat-jewel-emerald-3x:',
+      '--ui-mat-jewel-gold-3x:',
+      '--ui-mat-jewel-navy-3x:',
+      '--ui-mat-pip-bezel-3x:',
+      '--ui-mat-split-divider-3x:',
+      '--ui-mat-plaque-3x:',
+      '--ui-chip-5-3x:',
+      '--ui-chip-25-3x:',
+      '--ui-chip-100-3x:',
+      '--ui-chip-500-3x:',
+    ]) {
+      expect(tokensSrc).toContain(tok);
+    }
+    const matDir = path.join(process.cwd(), 'public/art/ui/materials');
+    const requiredPlates = [
+      'walnut_tile_3x.webp',
+      'brass_tile_3x.webp',
+      'linen_cardstock_3x.webp',
+      'leather_tile_3x.webp',
+      'walnut_bottom_rail_3x.webp',
+      'top_cornice_bridge_3x.webp',
+      'walnut_cabinet_header_3x.webp',
+      'key_oxblood_3x.webp',
+      'key_emerald_3x.webp',
+      'key_gold_ingot_3x.webp',
+      'key_navy_brass_3x.webp',
+      'pip_monitor_bezel_3x.webp',
+      'split_divider_3x.webp',
+      'brass_plaque_9slice_3x.webp',
+      'chip_5_3x.webp',
+      'chip_25_3x.webp',
+      'chip_100_3x.webp',
+      'chip_500_3x.webp',
+      'poker_caliper_rail_3x.webp',
+      'chip_rack_walnut_3x.webp',
+      'lozenge_brass_walnut_3x.webp',
+      'felt_plaque_brass_3x.webp',
+      'watch_medallion_3x.webp',
+      'knurled_brass_knob_3x.webp',
+      'leather_deck_3x.webp',
+      'book_folio_page_3x.webp',
+      'brass_fader_track_3x.webp',
+      'walnut_switch_trough_3x.webp',
+      'switch_key_walnut_3x.webp',
+      'switch_key_ivory_3x.webp',
+      'tv_lower_third_3x.webp',
+      'tv_telemetry_bar_3x.webp',
+      'tv_live_jewel_3x.webp',
+      'tv_ceremony_plaque_3x.webp',
+    ];
+    for (const plate of requiredPlates) {
+      const full = path.join(matDir, plate);
+      expect(fs.existsSync(full)).toBe(true);
+      expect(fs.statSync(full).size).toBeGreaterThan(1000);
+    }
+    expect(appCssSrc).not.toContain('background-color: #4f3a1a;');
+    expect(appCssSrc).not.toContain('bottom: calc(38px + env(safe-area-inset-bottom, 0px))');
+    expect(appCssSrc).not.toContain('body:has(.bc-chyron:not([hidden]):not(:empty)) .parlor-top-cornice__title');
+    expect(appCssSrc).toContain('var(--ui-mat-walnut-header-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-book-folio-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-poker-caliper-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-chip-rack-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-leather-deck-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-fader-track-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-switch-trough-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-knurled-knob-3x)');
+    expect(appCssSrc).toContain('var(--ui-chip-25-3x)');
+    expect(appCssSrc).toContain('var(--ui-mat-tv-ceremony-3x)');
+    // Candidate #5 & #6 structural regression locks (Landscape BJ chip rack 100% width, Pass Upcard inner walnut span,
+    // War left-rail embed, Decks .hairline-switch trough, dead-centered cornice bay, and 3D gold primary CTA blade)
+    expect(appCssSrc).toContain(".console-tactical-chip[data-testid='gin-pass-upcard'] > span");
+    expect(appCssSrc).toContain('.human-ledger-pill.is-rail-embedded-left');
+    expect(appCssSrc).toContain('.spatial-tray--open-stage .hairline-switch');
+    expect(appCssSrc).toContain('.console-primary-blade.is-armed:not(:disabled)');
+    expect(appCssSrc).toContain('width: 254px !important;');
+    expect(appCssSrc).toContain('left: 24.5% !important;');
+  });
+
+  it('P24. Candidate #6 Lock: iso_actor_0deg hides non-focused side medallions, Landscape BJ total clears You · $975, Landscape 6-Max Cleo clears POT bug, and walnut header & banter speaker guards hold', () => {
+    const appCssSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/app.css'), 'utf8');
+    expect(appCssSrc).toContain('padding: 14px 24px 12px !important;');
+    expect(appCssSrc).toContain('padding: 10px 22px 9px !important;');
+    expect(appCssSrc).toContain('max-width: calc(100% - 16px) !important;');
+    expect(appCssSrc).toContain('left: max(364px, 42vw);');
+
+    const prevW = window.innerWidth;
+    const prevH = window.innerHeight;
+    const host24 = document.createElement('div');
+    document.body.appendChild(host24);
+    try {
+      // 24a. Desktop 1280x800 4P Blackjack during `iso_actor_0deg` isolating North Dealer (`shelldon` / `dealer`):
+      // non-focused side rivals (`west`, `east`, `west_far`) MUST be hidden via `.is-offscreen` (ZERO ghost medallions over empty walls!)
+      setViewport(1280, 800);
+      document.body.dataset.cameraPreset = 'iso_actor_0deg';
+      document.body.dataset.cameraFocusSeat = 'dealer';
+      const bj4Ctrl = makeController('blackjack', {
+        variantId: 'vegas_6deck',
+        playerCount: 4,
+        opponents: ['hank', 'glimmer', 'hector'],
+      });
+      const bj4Vis = normalizeCasinoVisualState(bj4Ctrl.getVisualState());
+      renderParlorTableChrome(host24, {
+        visual: bj4Vis,
+        playerName: 'Matt',
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        activeCameraPreset: 'iso_actor_0deg',
+      }, makeNoopCallbacks());
+      const bj4Projections = bj4Vis.rivals.map((r, idx) => ({
+        playerId: r.playerId,
+        compass: (r.seatCompass ?? r.compass ?? (idx === 1 ? 'north' : 'west')) as SeatCompass,
+        anchorX: 200 + idx * 280,
+        anchorY: 220,
+        headBounds: { minX: 140 + idx * 280, maxX: 260 + idx * 280, minY: 140, maxY: 260 },
+      }));
+      syncLiveCameraProjectionChrome(host24, {
+        visual: bj4Vis,
+        playerName: 'Matt',
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        activeCameraPreset: 'iso_actor_0deg',
+        seatProjections: bj4Projections,
+      });
+      const anchors24 = Array.from(host24.querySelectorAll<HTMLElement>('.seat-medallion-anchor'));
+      const dealerAnchor = anchors24.find((a) => a.dataset.seatPlayerId === 'dealer');
+      const nonDealerAnchors = anchors24.filter((a) => a.dataset.seatPlayerId !== 'dealer');
+      expect(dealerAnchor).toBeTruthy();
+      expect(dealerAnchor!.classList.contains('is-offscreen')).toBe(false);
+      expect(nonDealerAnchors.length).toBeGreaterThanOrEqual(2);
+      for (const nd of nonDealerAnchors) {
+        expect(nd.classList.contains('is-offscreen')).toBe(true);
+      }
+
+      // 24b. Landscape 998x448 Blackjack Hero hand-total (`10`) during dealer_peek MUST sit >= human-ledger-pill.right + 14 (`0px` overlap on `You · $975`!)
+      setViewport(998, 448);
+      document.body.dataset.cameraPreset = 'bj_dealer_peek';
+      document.body.dataset.cameraFocusSeat = 'north';
+      const bjPeekVis = normalizeCasinoVisualState(bj4Ctrl.getVisualState());
+      bjPeekVis.phase = 'playing';
+      bjPeekVis.isHumanTurn = true;
+      bjPeekVis.blackjackHud = {
+        ...(bjPeekVis.blackjackHud!),
+        phase: 'dealer_peek',
+        dealerPeekBeat: 'peeking_ace',
+        playerHandTotals: [
+          { handIndex: 0, totalLabel: '10', isSoft: false, isBlackjack: false, isBust: false, outcome: null, isActive: true },
+        ],
+      };
+      renderParlorTableChrome(host24, {
+        visual: bjPeekVis,
+        playerName: 'You',
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        activeCameraPreset: 'bj_dealer_peek',
+      }, makeNoopCallbacks());
+      const ledgerMock = host24.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+      if (ledgerMock) {
+        ledgerMock.getBoundingClientRect = () =>
+          ({ left: 206, top: 400, right: 338, bottom: 438, width: 132, height: 38, x: 206, y: 400, toJSON: () => ({}) }) as DOMRect;
+      }
+      syncLiveCameraProjectionChrome(host24, {
+        visual: bjPeekVis,
+        playerName: 'You',
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        activeCameraPreset: 'bj_dealer_peek',
+        seatProjections: bj4Projections,
+      });
+      const totalsRow = host24.querySelector<HTMLElement>('[data-testid="bj-player-totals-row"]');
+      expect(totalsRow).toBeTruthy();
+      expect(Number.parseFloat(totalsRow!.style.left || '0')).toBeGreaterThanOrEqual(352);
+
+      // 24c. Landscape 998x448 6-Max Poker: `west_far` (`Cleo`) MUST clear top-center `$25/$50 · POT $175 · PRE` guard (`[339..659, 0..44]`)!
+      document.body.dataset.cameraPreset = 'master_establishing';
+      document.body.dataset.cameraFocusSeat = '';
+      const pk6Ctrl = makeController('poker_holdem', {
+        variantId: 'nl_holdem_6max',
+        playerCount: 6,
+        opponents: ['gus', 'cleo', 'hector', 'hank', 'shelldon'],
+      });
+      const pk6Vis = normalizeCasinoVisualState(pk6Ctrl.getVisualState());
+      renderParlorTableChrome(host24, {
+        visual: pk6Vis,
+        playerName: 'Matt',
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      }, makeNoopCallbacks());
+      const bugStub = document.createElement('div');
+      bugStub.setAttribute('data-testid', 'bc-game-bug');
+      bugStub.getBoundingClientRect = () =>
+        ({ left: 360, top: 6, right: 638, bottom: 38, width: 278, height: 32, x: 360, y: 6, toJSON: () => ({}) }) as DOMRect;
+      document.body.appendChild(bugStub);
+      try {
+        const cleoRival = pk6Vis.rivals.find((r) => (r.seatKey6Max ?? '') === 'west_far') ?? pk6Vis.rivals[1];
+        const pk6Proj = pk6Vis.rivals.map((r, i) => {
+          const xs = [135, 330, 500, 670, 865];
+          const x = xs[i] ?? 500;
+          return {
+            playerId: r.playerId,
+            compass: (r.seatCompass ?? r.compass ?? 'north') as SeatCompass,
+            anchorX: x,
+            anchorY: 165,
+            headBounds: { minX: x - 52, maxX: x + 52, minY: 112, maxY: 215 },
+          };
+        });
+        syncLiveCameraProjectionChrome(host24, {
+          visual: pk6Vis,
+          playerName: 'Matt',
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          seatProjections: pk6Proj,
+        });
+        const cleoAnchor = host24.querySelector<HTMLElement>(`.seat-medallion-anchor[data-seat-player-id="${cleoRival.playerId}"]`);
+        expect(cleoAnchor).toBeTruthy();
+        const cLeft = Number.parseFloat(cleoAnchor!.style.left || '0');
+        const cTop = Number.parseFloat(cleoAnchor!.style.top || '0');
+        const cRight = cLeft + 132;
+        const hitsPotBug = cRight > 356 && cLeft < 642 && cTop < 44;
+        expect(hitsPotBug).toBe(false);
+      } finally {
+        bugStub.remove();
+      }
+
+      // 24d. [c6L_04_crazy8s_jinx_448 & BUG-S3-C5-19] Portrait 448x998 Crazy Eights prompt clears Stock+Discard (`624..714px`)
+      //      AND clears North rival's head/crest/fan (`<= 575px`), docking cleanly in the open upper felt band (`580..621px`)!
+      setViewport(448, 998);
+      const c8PortCtrl = makeController('crazy_eights', {
+        variantId: 'classic',
+        playerCount: 2,
+        opponents: ['rocco'],
+        seed: 24,
+      });
+      const c8PortVis = c8PortCtrl.getVisualState();
+      c8PortVis.isHumanTurn = true;
+      c8PortVis.diegeticPrompt = 'Play Diamonds (♦), Q, or Wild 8';
+      renderParlorTableChrome(
+        host24,
+        {
+          visual: c8PortVis,
+          playerName: 'Matt',
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const aboveC8 = host24.querySelector<HTMLElement>('.table-above-hand-stack')!;
+      aboveC8.getBoundingClientRect = () => mkRect(54, 600, 394, 633);
+      syncLiveCameraProjectionChrome(host24, {
+        visual: c8PortVis,
+        playerName: 'Matt',
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        seatProjections: [
+          {
+            playerId: c8PortVis.rivals[0].playerId,
+            compass: 'north',
+            anchorX: 224,
+            anchorY: 360,
+            headBounds: { minX: 120, maxX: 328, minY: 260, maxY: 465 },
+            heldFanRect: { minX: 118, maxX: 330, minY: 470, maxY: 575 },
+          },
+        ],
+        tableStackBounds: [],
+        handCardBounds: [
+          { clickKey: 'h1', cardId: 'h1', index: 0, row: 0, minX: 14, maxX: 434, minY: 734, maxY: 910, centerX: 224, centerY: 822 },
+        ],
+      });
+      const c8BottomPx = Number.parseFloat(aboveC8.style.bottom || '0');
+      const c8TopPx = 998 - c8BottomPx - 33;
+      expect(c8TopPx).toBeGreaterThanOrEqual(575);
+      expect(c8TopPx + 33).toBeLessThanOrEqual(624);
+    } finally {
+      delete document.body.dataset.cameraPreset;
+      delete document.body.dataset.cameraFocusSeat;
+      setViewport(prevW, prevH);
+      host24.remove();
     }
   });
 });

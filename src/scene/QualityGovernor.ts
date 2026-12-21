@@ -15,7 +15,7 @@ export interface QualitySettings {
 const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   high: {
     effectiveTier: 'high',
-    maxDpr: 2.0,
+    maxDpr: 3.0,
     shadowMapSize: 2048,
     shadowsEnabled: true,
     particleScale: 1.0,
@@ -23,7 +23,7 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   balanced: {
     effectiveTier: 'balanced',
-    maxDpr: 2.0,
+    maxDpr: 2.65,
     shadowMapSize: 1024,
     shadowsEnabled: true,
     particleScale: 0.65,
@@ -31,7 +31,7 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   battery: {
     effectiveTier: 'battery',
-    maxDpr: 1.75,
+    maxDpr: 2.0,
     shadowMapSize: 512,
     shadowsEnabled: true,
     particleScale: 0.35,
@@ -61,7 +61,9 @@ export class QualityGovernor {
   private isCompactMobileViewport(): boolean {
     if (typeof window === 'undefined') return false;
     const shortEdge = Math.min(window.innerWidth || 1280, window.innerHeight || 800);
-    return shortEdge < 500;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3);
+    // Modern 3x DPR flagship phones (412x915-448x998 @ 3x = 1236-1344px) qualify for High-DPI crispness!
+    return shortEdge * dpr < 820;
   }
 
   private resolveInitialTier(tier: QualityTier): EffectiveQualityTier {

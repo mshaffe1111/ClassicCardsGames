@@ -35,6 +35,7 @@ import {
   GHOST_SLIP_TTL_MS,
   GO_FISH_CPU_ASK_DWELL_MS,
   OLD_MAID_PULL_PLUCK_PX,
+  PASSIVE_ACTION_HOLD_MIN_MS,
   RIVALRY_ARC_LABEL_MAX_CHARS,
   SPECTATOR_TURN_BEAT_MS,
   WAR_PEEL_COMMIT_THRESHOLD,
@@ -111,6 +112,7 @@ import {
   type RecommendedCameraBeat,
   type RivalActionBeat,
   type RivalBiometricTelemetry,
+  type RivalHandPose,
   type RivalThinkingGestureKind,
   type RivalThinkingPhase,
   type RuleRejectionEvent,
@@ -121,6 +123,7 @@ import {
   type SeatSummary,
   type SelectedCardPreview,
   type SpectatorFlowState,
+  type SplitDuelBeatContext,
   type SpokenCallIntent,
   type StreetDealEvent,
   type StructuredCoachHint,
@@ -1862,8 +1865,27 @@ export class MultiGameController {
           : defaultBjBankroll;
       const tablemateCount = Math.max(0, Math.min(3, c.playerCount - 1));
       const initialOpponents = ensureOpponentCount(c.opponents, tablemateCount);
+      const rawCustomDealer = c.houseRules?.blackjackDealerMascotId;
+      const normalizeMascotAlias = (raw: string | undefined): MascotId | undefined => {
+        if (!raw) return undefined;
+        const key = String(raw).trim().toLowerCase();
+        const aliasMap: Record<string, MascotId> = {
+          mochi: 'mochi', hank: 'mochi', mule: 'mochi',
+          barnaby: 'barnaby', gus: 'barnaby', pig: 'barnaby',
+          vesper: 'vesper', cleo: 'vesper', cat: 'vesper',
+          pip: 'pip', glimmer: 'pip', magpie: 'pip',
+          aldous: 'aldous', shelldon: 'aldous', tortoise: 'aldous',
+          bramwell: 'bramwell', hector: 'bramwell', elephant: 'bramwell',
+          rocco: 'rocco', jinx: 'rocco', monkey: 'rocco',
+          clover: 'clover', sunny: 'clover', retriever: 'clover',
+          peacock: 'peacock', beau: 'peacock',
+          chameleon: 'chameleon', camille: 'chameleon',
+        };
+        return aliasMap[key];
+      };
+      const normalizedCustomDealer = normalizeMascotAlias(rawCustomDealer);
       const chosenDealer: MascotId =
-        c.houseRules?.blackjackDealerMascotId ??
+        normalizedCustomDealer ??
         DEFAULT_BLACKJACK_DEALER_ORDER.find((m) => !initialOpponents.includes(m)) ??
         'bramwell';
       this.blackjackResolvedDealerMascotId = chosenDealer;
@@ -2439,9 +2461,9 @@ export class MultiGameController {
    */
   public triggerOpeningDealBeat(): StepExecutionResult {
     const rivals = this.getSeatedRivalSummaries();
+    const isBlackjackPreDeal = Boolean(this.blackjackState && this.blackjackState.phase === 'betting');
     if (rivals.length > 0 && !(this.heartsState && this.heartsState.phase === 'passing')) {
       const lead = rivals[0];
-      const isBlackjackPreDeal = Boolean(this.blackjackState && this.blackjackState.phase === 'betting');
       this.emitTableBanter(
         {
           trigger: 'opening_deal',
@@ -10864,12 +10886,12 @@ export class MultiGameController {
       intensity: 'normal',
     });
     const rivals = this.getSeatedRivalSummaries();
+    const isBlackjackPreDeal = Boolean(this.blackjackState && this.blackjackState.phase === 'betting');
     if (rivals.length > 0 && !(this.heartsState && this.heartsState.phase === 'passing')) {
       const activeRivals = rivals.filter((r) => !this.departedSeatIds.has(r.playerId));
       const openingPool = activeRivals.length > 0 ? activeRivals : rivals;
       this.banterSeedCounter = (this.banterSeedCounter * 1664525 + 1013904223) >>> 0;
       const lead = openingPool[(this.banterSeedCounter >>> 8) % openingPool.length];
-      const isBlackjackPreDeal = Boolean(this.blackjackState && this.blackjackState.phase === 'betting');
       this.emitTableBanter(
         {
           trigger: 'opening_deal',
@@ -11766,7 +11788,13 @@ export class MultiGameController {
         flights: warFlights.length > 0 ? warFlights : undefined,
         directorBeats: this.drainDirectorBeats(),
         warTieStage: this.activeWarTieStage,
-        recommendedDwellMs: this.activeWarTieStage?.recommendedStepMs ?? 920,
+        recommendedDwellMs: this.computeHumanizedStepDwellMs(
+          this.activeWarTieStage?.recommendedStepMs ?? 1750,
+          warCpu.mascotId,
+          this.warState.warDepth >= 1 ? 0.85 : 0.35,
+          BROADCAST_TURN_COMPREHENSION_MIN_MS,
+          2400,
+        ),
         ...(warCpu.mascotId && warSpokenIntent
           ? { spokenCall: { mascotId: warCpu.mascotId, intent: warSpokenIntent, seatId: warCpu.id } }
           : {}),
@@ -15603,7 +15631,9 @@ export class MultiGameController {
           : [{ ...seat.holeCards[0] }, { ...seat.holeCards[1] }],
         handRankLabel: mucked
           ? 'Mucked'
-          : rankRow?.categoryLabel ?? this.computePokerBestHandLabel(seat.holeCards, st.communityCards),
+          : st.communityCards.length >= 3
+            ? MultiGameController.formatPokerDetailedHandLabel([...seat.holeCards, ...st.communityCards])
+            : rankRow?.categoryLabel ?? this.computePokerBestHandLabel(seat.holeCards, st.communityCards),
         mucked,
         isWinner,
         wonChips: seat.wonChipsThisHand,
@@ -15667,10 +15697,10 @@ export class MultiGameController {
     } else if (winnerSeatIds.length > 1) {
       whatBeatWhatSummary = `Main & Side Pots settled (${detailedWinnerLabel})`;
     }
-    // Ironclad structural anti-tautology guard: "X beats X" (e.g. "High Card (A) beats High Card (A)") is impossible!
+    // Ironclad structural anti-tautology guard: "X beats X" (e.g. "High Card (A) beats High Card (A)" or "Glimmer's A-High beats your A-High") is impossible!
     if (
       whatBeatWhatSummary &&
-      /^(.+?)\s+beats\s+(?:your\s+|.+?['’]s\s+)?\1$/i.test(whatBeatWhatSummary.trim())
+      /^(?:.+?['’]s\s+)?(.+?)\s+beats\s+(?:your\s+|.+?['’]s\s+)?\1$/i.test(whatBeatWhatSummary.trim())
     ) {
       whatBeatWhatSummary = `${detailedWinnerLabel} wins on kicker`;
     }
@@ -17537,11 +17567,11 @@ export class MultiGameController {
               this.blackjackResolvedDealerMascotId,
               0.72,
               BLACKJACK_DEALER_CARD_STEP_MS,
-              1450,
+              2350,
             )
           : kind === 'DOUBLE' || kind === 'SPLIT'
-            ? 900
-            : 580,
+            ? 1650
+            : 1150,
       };
     } catch (err) {
       return this.rejectTap(err instanceof Error ? err.message : `Illegal Blackjack action: ${kind}`, {
@@ -17641,9 +17671,9 @@ export class MultiGameController {
             this.blackjackResolvedDealerMascotId,
             0.75,
             BLACKJACK_DEALER_CARD_STEP_MS,
-            1450,
+            2350,
           )
-        : 920,
+        : 1650,
     };
   }
 
@@ -18739,16 +18769,16 @@ export class MultiGameController {
         preStepWakeMs: isPausedBeforePond ? 320 : fishEv ? 240 : 340,
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
           newMelds.length > 0
-            ? 1560
+            ? 2400
             : isPausedBeforePond
-              ? 1200
+              ? 1950
               : hitEv
-                ? 1380
-                : 1120,
+                ? 2150
+                : 1850,
           postSt.players.find((p) => p.id === actorId)?.mascotId,
           newMelds.length > 0 ? 0.85 : hitEv ? 0.55 : isPausedBeforePond ? 0.45 : 0.25,
-          960,
-          1950,
+          BROADCAST_TURN_COMPREHENSION_MIN_MS,
+          2650,
         ),
       };
     }
@@ -19073,14 +19103,14 @@ export class MultiGameController {
         preStepWakeMs: 300,
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
           playedCard?.rank === 8
-            ? 1420
+            ? 2300
             : drawnCards.length > 1
-              ? 1120
-              : 920,
+              ? 1950
+              : 1700,
           actor.mascotId,
           playedCard?.rank === 8 ? 0.85 : drawnCards.length > 1 || actor.hand.length <= 2 ? 0.65 : 0.25,
-          860,
-          1750,
+          1550,
+          2500,
         ),
       };
     }
@@ -19500,11 +19530,11 @@ export class MultiGameController {
         directorBeats: this.drainDirectorBeats(),
         preStepWakeMs: donor?.isHuman ? 540 : 380,
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
-          isTerminalOldMaidLoss || visibleCaughtOldMaid || madePair ? 1560 : 1140,
+          isTerminalOldMaidLoss || visibleCaughtOldMaid || madePair ? 2350 : 1850,
           actor.mascotId,
           isTerminalOldMaidLoss || visibleCaughtOldMaid ? 0.90 : madePair ? 0.65 : (donor?.hand.length ?? 4) <= 2 ? 0.72 : 0.30,
-          980,
-          1980,
+          BROADCAST_TURN_COMPREHENSION_MIN_MS,
+          2600,
         ),
       };
     }
@@ -19536,7 +19566,13 @@ export class MultiGameController {
           useSurfaceCardSlide: true,
           directorBeats: this.drainDirectorBeats(),
           preStepWakeMs: 320,
-          recommendedDwellMs: 1160,
+          recommendedDwellMs: this.computeHumanizedStepDwellMs(
+            1650,
+            actor.mascotId,
+            0.25,
+            PASSIVE_ACTION_HOLD_MIN_MS,
+            2150,
+          ),
         };
       }
 
@@ -19844,10 +19880,10 @@ export class MultiGameController {
         preStepWakeMs: act.type === 'DRAW_STOCK' || act.type === 'DRAW_DISCARD' ? 300 : 380,
         recommendedDwellMs: this.computeHumanizedStepDwellMs(
           act.type === 'DRAW_STOCK' || act.type === 'DRAW_DISCARD'
-            ? 1120
+            ? 1800
             : act.type === 'KNOCK_OR_GIN'
-              ? 1540
-              : 1080,
+              ? 2400
+              : 1750,
           actor.mascotId,
           act.type === 'KNOCK_OR_GIN'
             ? 0.90
@@ -19856,8 +19892,8 @@ export class MultiGameController {
               : act.type === 'DRAW_DISCARD'
                 ? 0.55
                 : 0.28,
-          920,
-          1920,
+          1550,
+          2550,
         ),
       };
     }
@@ -20279,7 +20315,7 @@ export class MultiGameController {
         recommendedDwellMs:
           hold?.recommendedDwellMs ??
           this.computeHumanizedStepDwellMs(
-            card.id === QUEEN_OF_SPADES_ID ? 1480 : 1120,
+            card.id === QUEEN_OF_SPADES_ID ? 2350 : 1750,
             actor.mascotId,
             card.id === QUEEN_OF_SPADES_ID
               ? 0.92
@@ -20288,8 +20324,8 @@ export class MultiGameController {
                 : trickLenBeforeCpu === 0
                   ? 0.36
                   : 0.24,
-            1080,
-            1750,
+            1550,
+            2500,
           ),
       };
     }
@@ -20326,11 +20362,11 @@ export class MultiGameController {
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
           ...(streetDeal ? { streetDealEvent: streetDeal } : {}),
           recommendedDwellMs: this.computeHumanizedStepDwellMs(
-            next.communityCards.length === 5 ? 1600 : 1500,
+            next.communityCards.length === 5 ? 2250 : 2100,
             undefined,
             0.9,
-            1350,
             1850,
+            2650,
           ),
         };
       }
@@ -20637,21 +20673,23 @@ export class MultiGameController {
         const isHeroSpectatingPoker = Boolean(next.seats[0]?.folded || next.seats[0]?.eliminated);
         const basePokerDwell =
           decision.action.type === 'ALL_IN'
-            ? 1420
+            ? 2450
             : decision.action.type === 'FOLD'
               ? isHeroSpectatingPoker
-                ? 980
-                : 900
+                ? 1750
+                : 1550
               : decision.action.type === 'CHECK' || decision.action.type === 'CALL'
                 ? isHeroSpectatingPoker
-                  ? 1040
-                  : 980
+                  ? 1950
+                  : 1750
                 : isHeroSpectatingPoker
-                  ? 980
-                  : 920;
+                  ? 2100
+                  : 1950;
         const pokerMinFloor = isHeroSpectatingPoker
           ? SPECTATOR_TURN_BEAT_MS
-          : BROADCAST_TURN_COMPREHENSION_MIN_MS;
+          : decision.action.type === 'FOLD' || decision.action.type === 'CHECK'
+            ? PASSIVE_ACTION_HOLD_MIN_MS
+            : BROADCAST_TURN_COMPREHENSION_MIN_MS;
         const pokerSpokenIntent: SpokenCallIntent | undefined =
           decision.action.type === 'ALL_IN'
             ? 'all_in'
@@ -20679,7 +20717,7 @@ export class MultiGameController {
             actor.mascotId,
             pokerLeverage,
             pokerMinFloor,
-            decision.action.type === 'ALL_IN' ? 1750 : 1380,
+            decision.action.type === 'ALL_IN' ? 2900 : 2450,
           ),
         };
       }
@@ -20717,7 +20755,7 @@ export class MultiGameController {
               this.blackjackResolvedDealerMascotId,
               partialEval.isBust ? 0.92 : 0.72,
               BLACKJACK_DEALER_CARD_STEP_MS,
-              1450,
+              2350,
             ),
             spokenCall: {
               mascotId: this.blackjackResolvedDealerMascotId,
@@ -20741,8 +20779,8 @@ export class MultiGameController {
             BLACKJACK_DEALER_CARD_STEP_MS,
             this.blackjackResolvedDealerMascotId,
             0.68,
-            900,
-            1400,
+            BROADCAST_TURN_COMPREHENSION_MIN_MS,
+            2250,
           ),
           ...(!finalDealerEval.isBust
             ? {
@@ -20779,11 +20817,11 @@ export class MultiGameController {
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
           ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
           recommendedDwellMs: this.computeHumanizedStepDwellMs(
-            940,
+            1650,
             undefined,
             0.35,
-            BROADCAST_TURN_COMPREHENSION_MIN_MS,
-            1250,
+            PASSIVE_ACTION_HOLD_MIN_MS,
+            2150,
           ),
         };
       }
@@ -20813,11 +20851,11 @@ export class MultiGameController {
           ...(chipTransfers.length > 0 ? { chipTransferEvents: chipTransfers } : {}),
           ...(shoeDealCount > 0 ? { blackjackShoeDealCount: shoeDealCount } : {}),
           recommendedDwellMs: this.computeHumanizedStepDwellMs(
-            next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 1380 : 920,
+            next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 2250 : 1650,
             this.blackjackResolvedDealerMascotId,
             next.dealerPeekBeat === 'dealer_blackjack_reveal' ? 0.9 : 0.4,
-            900,
-            1650,
+            1550,
+            2550,
           ),
         };
       }
@@ -20877,10 +20915,10 @@ export class MultiGameController {
         const bjBaseDwell = stagedDealerReveal
           ? BLACKJACK_DEALER_CARD_STEP_MS
           : decision.action.type === 'DOUBLE' || decision.action.type === 'SPLIT'
-            ? 1160
+            ? 2150
             : decision.action.type === 'HIT'
-              ? 980
-              : 920;
+              ? 1850
+              : 1600;
         const bjLeverage =
           decision.action.type === 'DOUBLE' || decision.action.type === 'SPLIT'
             ? 0.82
@@ -20918,8 +20956,8 @@ export class MultiGameController {
             bjBaseDwell,
             actingTm?.mascotId,
             bjLeverage,
-            900,
-            1480,
+            PASSIVE_ACTION_HOLD_MIN_MS,
+            2450,
           ),
         };
       }
@@ -22590,11 +22628,8 @@ export class MultiGameController {
     const bridge = toBlackjackSceneVisual(st);
     const legal = snapshot.legalActions;
     const tableHeatTier = this.computeTableHeatTier();
-    const customDealerMascotId = this.config.houseRules?.blackjackDealerMascotId;
-    const dealerMascotId = customDealerMascotId ?? this.blackjackResolvedDealerMascotId;
-    const dealerName = customDealerMascotId
-      ? `${getMascotDef(customDealerMascotId).name} (Dealer)`
-      : 'House Dealer';
+    const dealerMascotId = this.blackjackResolvedDealerMascotId;
+    const dealerName = `${getMascotDef(dealerMascotId).name} (Dealer)`;
 
     const isHumanTurn =
       !isStagingDealerReveal &&
@@ -22825,7 +22860,10 @@ export class MultiGameController {
         secondaryLabel: activeHand
           ? `${formatChipUsd(tm.bankrollChips)} • ${activeHand.isSoft ? `Soft ${activeHand.total}` : activeHand.total}`
           : formatChipUsd(tm.bankrollChips),
-        handCount: tm.hands.reduce((acc, h) => acc + h.cards.length, 0),
+        // Stage 3 P0 #2: Blackjack tablemates play face-up on the felt (`bridge.blackjackTablemateHands`),
+        // NEVER holding invisible cards in mid-air!
+        handCount: 0,
+        handPose: 'table_rest',
         isActiveTurn:
           (st.phase === 'tablemate_turn' || st.phase === 'insurance_offer') &&
           st.activeActorId === tm.seatId,
@@ -25524,8 +25562,7 @@ export class MultiGameController {
           ? evaluateBlackjackHand(st.dealerCards, false)
           : null;
       const isBigSideBetJackpot = Boolean(sideBet && sideBet.multiplier >= 30);
-      const bjDealerMascot =
-        this.config.houseRules?.blackjackDealerMascotId ?? this.blackjackResolvedDealerMascotId;
+      const bjDealerMascot = this.blackjackResolvedDealerMascotId;
       const bjDealerName = `${getMascotDef(bjDealerMascot).name} (Dealer)`;
       const fmtBjOutcomeTag = (outcome?: string): string => {
         if (!outcome) return '';
@@ -25658,7 +25695,7 @@ export class MultiGameController {
   private resolveMascotIdForSeat(seatId: string | null | undefined): MascotId | undefined {
     if (!seatId || seatId === 'human' || seatId === 'draw') return undefined;
     if (seatId === 'dealer' && this.blackjackState) {
-      return this.config.houseRules?.blackjackDealerMascotId ?? this.blackjackResolvedDealerMascotId;
+      return this.blackjackResolvedDealerMascotId;
     }
     const seated = this.getSeatedRivalSummaries().find((r) => r.playerId === seatId);
     if (seated?.mascotId) return seated.mascotId;
@@ -25711,8 +25748,7 @@ export class MultiGameController {
       heroDeltaValue = net;
       const winningSplitHand =
         st.humanHands.find((h) => h.outcome === 'blackjack' || h.outcome === 'win') ?? primaryHand;
-      const resolvedDealerMascot =
-        this.config.houseRules?.blackjackDealerMascotId ?? this.blackjackResolvedDealerMascotId;
+      const resolvedDealerMascot = this.blackjackResolvedDealerMascotId;
       if (net > 0) {
         heroOutcome = 'win';
         winnerId = 'human';
@@ -26499,15 +26535,13 @@ export class MultiGameController {
     let camHasMicroVictoryPip = false;
     let camReason: string | undefined;
     let camSpokenHint: SpokenCallIntent | undefined;
+    let camSplitDuelContext: SplitDuelBeatContext | null = null;
 
     const assignReactionById = (seatId: string | undefined, statusLabel: string) => {
       if (!seatId || seatId === 'human') return;
+      // Stage 3 P0 #3: NEVER emit a duplicate corner PiP of North Dealer Hector in Blackjack —
+      // Hector is ALREADY center-screen in Portrait & Landscape Blackjack!
       if (seatId === 'dealer' && this.blackjackState) {
-        const dMascot = this.blackjackResolvedDealerMascotId;
-        camReactionSeatId = 'dealer';
-        camReactionName = getMascotDef(dMascot)?.name ?? 'Dealer';
-        camReactionMascotId = dMascot;
-        camReactionStatusLabel = statusLabel;
         return;
       }
       const rr = state.rivals.find((r) => r.playerId === seatId && !r.seatDeparted);
@@ -26584,6 +26618,17 @@ export class MultiGameController {
         }
         camIsTankSpot = true;
         camPublicTension01 = 0.92;
+        if (allInRival) {
+          camSplitDuelContext = {
+            leftSeatId: allInRival.playerId,
+            rightSeatId: 'human',
+            leftLabel: `${allInRival.name.toUpperCase()} · ALL-IN`,
+            rightLabel: `${this.playerName.toUpperCase()} · ALL-IN`,
+            badgeText: 'ALL-IN SHOWDOWN',
+            headline: `POT ${formatChipUsd(pst.potChips)} · ${pst.street.toUpperCase()}`,
+            triggerKind: 'poker_all_in',
+          };
+        }
         if (state.pokerHud?.riverSweatPending) {
           camIsFeltResolutionBeat = true;
           camReason = 'poker_river_sweat_overhead';
@@ -26607,7 +26652,41 @@ export class MultiGameController {
           : toCall > 0 || pst.streetRaiseCount >= 1
             ? 0.50
             : 0.22;
-        if (
+        const activePokerContenders = state.rivals.filter((r) => !r.seatDeparted && !r.isFolded).length + 1;
+        const isPostFlopStreet =
+          pst.street === 'flop' || pst.street === 'turn' || pst.street === 'river';
+        const isHoldemCpuSplitBeat =
+          (pst.street === 'preflop' && (pst.streetRaiseCount >= 2 || toCall >= bb * 3)) ||
+          (isPostFlopStreet &&
+            (pst.streetRaiseCount >= 1 ||
+              toCall >= bb ||
+              pst.potChips >= bb * 4 ||
+              (pst.street === 'river' && activePokerContenders >= 2)));
+        if (isHoldemCpuSplitBeat) {
+          camSplitDuelContext = {
+            leftSeatId: actSeat.id,
+            rightSeatId:
+              aggressorRival && aggressorRival.playerId !== actSeat.id
+                ? aggressorRival.playerId
+                : 'human',
+            leftLabel: `${actSeat.name.toUpperCase()} · ${pst.street.toUpperCase()}`,
+            rightLabel:
+              aggressorRival && aggressorRival.playerId !== actSeat.id
+                ? `${aggressorRival.name.toUpperCase()} · PRESSURE`
+                : `${this.playerName.toUpperCase()} · POT ${formatChipUsd(pst.potChips)}`,
+            badgeText:
+              pst.street === 'river'
+                ? 'RIVER FACE-OFF'
+                : pst.street === 'turn'
+                  ? 'TURN PRESSURE'
+                  : pst.street === 'flop'
+                    ? 'FLOP CLASH'
+                    : 'RE-RAISE WAR',
+            headline: `POT ${formatChipUsd(pst.potChips)} · ${actSeat.name.toUpperCase()} TO ACT`,
+            triggerKind: pst.streetRaiseCount >= 2 ? 'poker_reraise_war' : 'poker_big_bet',
+          };
+          camReason = 'poker_raise_faceoff';
+        } else if (
           pipRival &&
           (pst.streetRaiseCount >= 1 ||
             isTrueTank ||
@@ -26621,7 +26700,36 @@ export class MultiGameController {
           camReason = isTrueTank ? 'poker_cpu_tank_decision' : 'poker_cpu_iso_turn';
         }
       } else if (state.isHumanTurn && pipRival) {
-        if (
+        const activePokerContenders = state.rivals.filter((r) => !r.seatDeparted && !r.isFolded).length + 1;
+        const isPostFlopStreet =
+          pst.street === 'flop' || pst.street === 'turn' || pst.street === 'river';
+        const isHoldemHeroSplitBeat =
+          (pst.street === 'preflop' && (pst.streetRaiseCount >= 2 || heroToCall >= bb * 3)) ||
+          (isPostFlopStreet &&
+            (heroToCall >= bb ||
+              pst.streetRaiseCount >= 1 ||
+              pst.potChips >= bb * 4 ||
+              (pst.street === 'river' && activePokerContenders >= 2)));
+        if (isHoldemHeroSplitBeat) {
+          const faceRival = aggressorRival ?? pipRival;
+          camSplitDuelContext = {
+            leftSeatId: faceRival.playerId,
+            rightSeatId: 'human',
+            leftLabel: `${faceRival.name.toUpperCase()} · ${faceRival.lastActionShort ?? 'BET'}`,
+            rightLabel: `${this.playerName.toUpperCase()} · ${heroToCall > 0 ? `CALL ${formatChipUsd(heroToCall)}` : 'TO ACT'}`,
+            badgeText:
+              pst.street === 'river'
+                ? 'RIVER DECISION'
+                : pst.street === 'turn'
+                  ? 'TURN FACE-OFF'
+                  : pst.street === 'flop'
+                    ? 'FLOP DECISION'
+                    : 'RE-RAISE WAR',
+            headline: `POT ${formatChipUsd(pst.potChips)} · HEAD-TO-HEAD`,
+            triggerKind: pst.streetRaiseCount >= 2 ? 'poker_reraise_war' : 'poker_big_bet',
+          };
+          camReason = 'poker_raise_faceoff';
+        } else if (
           heroToCall > 0 ||
           pst.streetRaiseCount >= 1 ||
           pst.street === 'turn' ||
@@ -26632,30 +26740,82 @@ export class MultiGameController {
           camReason = heroToCall > 0 ? 'poker_hero_facing_bet_pip' : 'poker_hero_street_pip';
         }
       }
+      // Stage 3 P0 #4: EVERY Hold'em Showdown triggers a symmetrical head-to-head Split-Screen!
+      if (pst.phase === 'hand_over' && !camSplitDuelContext) {
+        const showdownRival =
+          (handOutcome?.winnerSeatId && handOutcome.winnerSeatId !== 'human'
+            ? state.rivals.find((r) => r.playerId === handOutcome.winnerSeatId)
+            : undefined) ??
+          state.rivals.find((r) => !r.isFolded && !r.seatDeparted) ??
+          state.rivals[0];
+        if (showdownRival) {
+          camSplitDuelContext = {
+            leftSeatId: showdownRival.playerId,
+            rightSeatId: 'human',
+            leftLabel: `${showdownRival.name.toUpperCase()}`,
+            rightLabel: `${this.playerName.toUpperCase()}`,
+            badgeText: 'SHOWDOWN',
+            headline: handOutcome?.headline ?? `SHOWDOWN · POT ${formatChipUsd(pst.potChips)}`,
+            triggerKind: 'poker_showdown',
+          };
+          camReason = 'poker_showdown_split';
+        }
+      }
     } else if (this.blackjackState) {
       const bst = this.blackjackState;
       const dealerMascotId = this.blackjackResolvedDealerMascotId;
+      const dealerDisplayName = getMascotDef(dealerMascotId)?.name ?? 'Dealer';
       const upCard = bst.dealerCards[0];
-      const dealerUpLabel = upCard ? `SHOWING ${formatCardBadge(upCard)}` : 'DEALER';
       const upRank = upCard?.rank ?? 0;
       const strongUp = upRank === 14 || upRank >= 10;
+      const activeHeroBj = bst.humanHands?.[bst.activeSplitIndex ?? 0];
+      const heroBjLabel = activeHeroBj
+        ? activeHeroBj.isSoft
+          ? `SOFT ${activeHeroBj.total}`
+          : `${activeHeroBj.total}`
+        : 'HAND';
+      const offCameraTablemate = pickDistinctRivalForPip('dealer');
 
       if (this.blackjackDealerRevealStageCount !== null) {
         camIsFeltResolutionBeat = true;
-        assignReactionById('dealer', 'DEALER');
-        camHasMicroVictoryPip = true;
-        camReason = 'blackjack_dealer_reveal_overhead';
+        camActorSeatId = 'dealer';
+        camActorMascotId = dealerMascotId;
+        // Stage 3 P0 #3 & #4: ZERO duplicate Hector PiP; frame Dealer Reveal vs Hero in Split-Screen!
+        if (offCameraTablemate) {
+          assignReactionById(offCameraTablemate.playerId, 'WATCHING');
+        }
+        camSplitDuelContext = {
+          leftSeatId: 'dealer',
+          rightSeatId: 'human',
+          leftLabel: `${dealerDisplayName.toUpperCase()} · DEALER`,
+          rightLabel: `${this.playerName.toUpperCase()} · ${heroBjLabel}`,
+          badgeText: 'DEALER REVEAL',
+          headline: `${dealerDisplayName.toUpperCase()} FLIPS HOLE CARD VS ${heroBjLabel}`,
+          triggerKind: 'blackjack_dealer_reveal',
+        };
+        camReason = 'blackjack_dealer_reveal';
       } else if (bst.phase === 'dealer_peek') {
         camActorSeatId = 'dealer';
         camActorMascotId = dealerMascotId;
         camIsTankSpot = true;
         camPublicTension01 = 0.82;
-        camReason = 'blackjack_dealer_peek_iso';
+        camSplitDuelContext = {
+          leftSeatId: 'dealer',
+          rightSeatId: 'human',
+          leftLabel: `${dealerDisplayName.toUpperCase()} · PEEKING`,
+          rightLabel: `${this.playerName.toUpperCase()} · ${heroBjLabel}`,
+          badgeText: 'DEALER PEEK',
+          headline: `${dealerDisplayName.toUpperCase()} CHECKING FOR BLACKJACK`,
+          triggerKind: 'blackjack_dealer_peek',
+        };
+        camReason = 'blackjack_dealer_reveal';
       } else if (bst.phase === 'insurance_offer') {
         if (state.isHumanTurn) {
-          assignReactionById('dealer', dealerUpLabel);
-          camHasMicroVictoryPip = true;
-          camReason = 'blackjack_insurance_dealer_pip';
+          if (offCameraTablemate) {
+            assignReactionById(offCameraTablemate.playerId, 'INSURANCE?');
+            camHasMicroVictoryPip = true;
+          }
+          camReason = 'blackjack_insurance_tablemate_pip';
         } else {
           camActorSeatId = 'dealer';
           camActorMascotId = dealerMascotId;
@@ -26672,15 +26832,20 @@ export class MultiGameController {
         camIsTankSpot = Boolean(!h?.isSoft && (total === 15 || total === 16) && strongUp);
         camIsRoutineForced = total >= 18 || total <= 9;
         camPublicTension01 = camIsTankSpot ? 0.82 : total >= 12 && total <= 16 ? 0.50 : 0.22;
-        assignReactionById('dealer', dealerUpLabel);
+        // Stage 3 P0 #3: Route off-camera PiP strictly to the OTHER tablemate (never duplicate North Dealer Hector!)
+        const otherTm = pickDistinctRivalForPip(camActorSeatId);
+        if (otherTm) {
+          assignReactionById(otherTm.playerId, 'WATCHING');
+        }
         if (
-          camIsTankSpot ||
-          Boolean(h?.doubleDownCardId) ||
-          h?.status === 'busted' ||
-          h?.status === 'doubled' ||
-          h?.status === 'blackjack' ||
-          total === 21 ||
-          (tm?.hands.length ?? 0) > 1
+          otherTm &&
+          (camIsTankSpot ||
+            Boolean(h?.doubleDownCardId) ||
+            h?.status === 'busted' ||
+            h?.status === 'doubled' ||
+            h?.status === 'blackjack' ||
+            total === 21 ||
+            (tm?.hands.length ?? 0) > 1)
         ) {
           camHasMicroVictoryPip = true;
           camReason = 'blackjack_tablemate_drama_pip';
@@ -26688,21 +26853,37 @@ export class MultiGameController {
           camReason = 'blackjack_tablemate_iso';
         }
       } else if (state.isHumanTurn) {
-        const heroHand = bst.humanHands?.[bst.activeSplitIndex ?? 0];
-        const heroTotal = heroHand?.total ?? 0;
-        assignReactionById('dealer', dealerUpLabel);
+        const heroTotal = activeHeroBj?.total ?? 0;
+        // Stage 3 P0 #3: Hector is already center-screen; show an off-camera tablemate reacting on high-stakes hands!
+        if (offCameraTablemate) {
+          assignReactionById(offCameraTablemate.playerId, 'WATCHING');
+        }
         const isHighDramaHeroBj = Boolean(
-          bst.phase === 'player_turn' &&
+          offCameraTablemate &&
+            bst.phase === 'player_turn' &&
             (state.blackjackHud?.canDouble ||
               state.blackjackHud?.canSplit ||
-              Boolean(heroHand?.doubleDownCardId) ||
+              Boolean(activeHeroBj?.doubleDownCardId) ||
               heroTotal >= 19 ||
-              (!heroHand?.isSoft && heroTotal >= 12 && heroTotal <= 16 && strongUp)),
+              (!activeHeroBj?.isSoft && heroTotal >= 12 && heroTotal <= 16 && strongUp)),
         );
         if (isHighDramaHeroBj) {
           camHasMicroVictoryPip = true;
           camReason = 'blackjack_hero_high_stakes_pip';
         }
+      } else if (bst.phase === 'hand_over') {
+        camActorSeatId = 'dealer';
+        camActorMascotId = dealerMascotId;
+        camSplitDuelContext = {
+          leftSeatId: 'dealer',
+          rightSeatId: 'human',
+          leftLabel: `${dealerDisplayName.toUpperCase()} · ${state.blackjackHud?.dealerTotalLabel ?? 'DEALER'}`,
+          rightLabel: `${this.playerName.toUpperCase()} · ${heroBjLabel}`,
+          badgeText: 'BLACKJACK SHOWDOWN',
+          headline: handOutcome?.headline ?? 'HAND SETTLED',
+          triggerKind: 'blackjack_dealer_reveal',
+        };
+        camReason = 'blackjack_dealer_reveal';
       }
     } else if (this.oldMaidState) {
       const ost = this.oldMaidState;
@@ -26710,6 +26891,11 @@ export class MultiGameController {
       const donorIdx = getDonorIndex(ost.players, ost.activePlayerIndex);
       const donor = donorIdx >= 0 ? ost.players[donorIdx] : undefined;
       const isPairDropBeat = state.microVictoryBeat?.kind === 'old_maid_pair';
+      const totalCardsOnTable = ost.players.reduce((sum, p) => sum + p.hand.length, 0);
+      const isEndgameOrTellSplit = Boolean(
+        !oldMaidFinalDraw?.active &&
+          (totalCardsOnTable <= 4 || Boolean(ost.donorTell) || Boolean(donor?.isHuman && ost.humanJuttedCardId)),
+      );
       if (drawer?.isHuman && donor && !donor.isHuman) {
         camActorSeatId = donor.id;
         camActorMascotId = donor.mascotId;
@@ -26717,7 +26903,22 @@ export class MultiGameController {
         if (watchRival) {
           assignReactionById(watchRival.playerId, isPairDropBeat ? 'PAIR!' : 'WATCHING');
         }
-        camReason = 'old_maid_hero_pluck_donor_iso';
+        if (isEndgameOrTellSplit) {
+          camSplitDuelContext = {
+            leftSeatId: donor.id,
+            rightSeatId: 'human',
+            leftLabel: `${donor.name.toUpperCase()} · ${donor.hand.length}c`,
+            rightLabel: `${this.playerName.toUpperCase()} · PICKING`,
+            badgeText: ost.donorTell ? 'TELL DETECTED' : 'FINAL CARDS',
+            headline: ost.donorTell
+              ? `${donor.name.toUpperCase()} FLINCHED — TRAP OR TELL?`
+              : `DOWN TO ${totalCardsOnTable} CARDS — AVOID THE MAID`,
+            triggerKind: 'old_maid_endgame_tell',
+          };
+          camReason = 'old_maid_pass_panic';
+        } else {
+          camReason = 'old_maid_hero_pluck_donor_iso';
+        }
       } else if (drawer && !drawer.isHuman) {
         camActorSeatId = drawer.id;
         camActorMascotId = drawer.mascotId;
@@ -26731,7 +26932,18 @@ export class MultiGameController {
           drawer.id,
           donor && !donor.isHuman ? donor.id : undefined,
         );
-        if (pipTarget) {
+        if (isEndgameOrTellSplit && donor) {
+          camSplitDuelContext = {
+            leftSeatId: drawer.id,
+            rightSeatId: donor.id,
+            leftLabel: `${drawer.name.toUpperCase()} · DRAWING`,
+            rightLabel: `${donor.isHuman ? this.playerName.toUpperCase() : donor.name.toUpperCase()} · ${dCount}c`,
+            badgeText: 'OLD MAID TENSION',
+            headline: `${drawer.name.toUpperCase()} REACHING — ${totalCardsOnTable} CARDS LEFT`,
+            triggerKind: 'old_maid_endgame_tell',
+          };
+          camReason = 'old_maid_pass_panic';
+        } else if (pipTarget) {
           assignReactionById(
             pipTarget.playerId,
             isPairDropBeat ? 'PAIR!' : ost.donorTell ? 'POKER FACE' : 'WATCHING',
@@ -26776,20 +26988,39 @@ export class MultiGameController {
         assignReactionById(heartsPip.playerId, hLabel);
       }
 
-      if (
-        (state.microVictoryBeat &&
-          (state.microVictoryBeat.kind === 'hearts_qspade' ||
-            state.microVictoryBeat.kind === 'hearts_broken')) ||
-        hasQueen ||
-        Boolean(heartsMoonThreatPlayer)
-      ) {
-        if (heartsPip) {
-          camHasMicroVictoryPip = true;
-          camReason = hasQueen
-            ? 'hearts_qspade_pip'
-            : heartsMoonThreatPlayer
-              ? 'hearts_moon_watch_pip'
-              : 'hearts_penalty_pip';
+      const isHeartsQSpade =
+        hasQueen || state.microVictoryBeat?.kind === 'hearts_qspade';
+      const isHeartsBrokenBeat =
+        this.heartsJustBrokenThisBeat || state.microVictoryBeat?.kind === 'hearts_broken';
+      const isHeartsMoonBeat = Boolean(heartsMoonThreatPlayer || hst.moonShooterId);
+      if (isHeartsQSpade || isHeartsBrokenBeat || isHeartsMoonBeat) {
+        const duelSeat =
+          heartsPip ??
+          state.rivals.find((r) => !r.seatDeparted) ??
+          undefined;
+        if (duelSeat) {
+          camSplitDuelContext = {
+            leftSeatId: duelSeat.playerId,
+            rightSeatId: 'human',
+            leftLabel: `${duelSeat.name.toUpperCase()}`,
+            rightLabel: `${this.playerName.toUpperCase()}`,
+            badgeText: isHeartsQSpade
+              ? 'QUEEN OF SPADES'
+              : isHeartsMoonBeat
+                ? 'MOON ALERT'
+                : 'HEARTS BROKEN',
+            headline: isHeartsQSpade
+              ? '13 POINTS ON THE FELT — DODGE THE QUEEN!'
+              : isHeartsMoonBeat
+                ? 'SHOOT THE MOON WATCH — STOP THE SWEEP!'
+                : 'HEARTS ARE BROKEN — PENALTY SUIT LIVE!',
+            triggerKind: isHeartsQSpade
+              ? 'hearts_qspade'
+              : isHeartsMoonBeat
+                ? 'hearts_moon'
+                : 'hearts_broken',
+          };
+          camReason = 'hearts_broken_clash';
         }
       }
       if (!state.isHumanTurn) {
@@ -26803,23 +27034,38 @@ export class MultiGameController {
     } else if (this.ginState) {
       const gst = this.ginState;
       const ginRival = state.rivals[0];
-      if (ginRival && (state.isHumanTurn || camIsFeltResolutionBeat)) {
+      const isGinClimax = Boolean(
+        gst.phase === 'hand_over' ||
+          gst.phase === 'match_over' ||
+          state.microVictoryBeat?.kind === 'gin_meld_formed',
+      );
+      if (ginRival && isGinClimax) {
+        camSplitDuelContext = {
+          leftSeatId: ginRival.playerId,
+          rightSeatId: 'human',
+          leftLabel: `${ginRival.name.toUpperCase()}`,
+          rightLabel: `${this.playerName.toUpperCase()}`,
+          badgeText: gst.phase === 'hand_over' ? 'KNOCK SHOWDOWN' : 'MELD LOCKED',
+          headline: handOutcome?.headline ?? 'DEADWOOD & LAYOFF REVEAL',
+          triggerKind: 'gin_knock_undercut',
+        };
+        camReason = 'gin_knock_undercut';
+      } else if (ginRival && (state.isHumanTurn || camIsFeltResolutionBeat)) {
         const isLowStock = gst.stock.length <= 8;
-        const isMeldBeat = state.microVictoryBeat?.kind === 'gin_meld_formed';
         assignReactionById(
           ginRival.playerId,
-          isMeldBeat ? 'MELD!' : isLowStock ? 'LOW STOCK' : 'KNOCK WATCH',
+          isLowStock ? 'LOW STOCK' : 'KNOCK WATCH',
         );
-        if (isLowStock || isMeldBeat || gst.turnNumber >= 8) {
+        if (isLowStock || gst.turnNumber >= 8) {
           camHasMicroVictoryPip = true;
-          camReason = isMeldBeat ? 'gin_meld_pip' : isLowStock ? 'gin_low_stock_pip' : 'gin_knock_watch_pip';
+          camReason = isLowStock ? 'gin_low_stock_pip' : 'gin_knock_watch_pip';
         }
       }
       if (!state.isHumanTurn) {
         camIsTankSpot = gst.stock.length <= 4 || gst.turnNumber >= 16;
         camIsRoutineForced = !camIsTankSpot && gst.turnNumber <= 2;
         camPublicTension01 = camIsTankSpot ? 0.82 : gst.stock.length <= 10 ? 0.50 : 0.32;
-        camReason = camIsTankSpot ? 'gin_cpu_tank_knock_check' : 'gin_cpu_iso_turn';
+        camReason = camReason ?? (camIsTankSpot ? 'gin_cpu_tank_knock_check' : 'gin_cpu_iso_turn');
       }
     } else if (this.crazyState) {
       const cst = this.crazyState;
@@ -26845,19 +27091,40 @@ export class MultiGameController {
                 : 'WATCHING';
         assignReactionById(c8Pip.playerId, c8Label);
       }
-      if (
-        c8Pip &&
-        (state.microVictoryBeat?.kind === 'wild_eight_slam' ||
-          cst.pendingDrawCount > 0 ||
-          Boolean(crazyOneCardSeat))
-      ) {
-        camHasMicroVictoryPip = true;
-        camReason =
-          state.microVictoryBeat?.kind === 'wild_eight_slam'
-            ? 'crazy_eights_wild8_pip'
-            : cst.pendingDrawCount > 0
-              ? 'crazy_eights_draw_stack_pip'
-              : 'crazy_eights_one_card_pip';
+      const isWild8Beat = state.microVictoryBeat?.kind === 'wild_eight_slam';
+      const isDrawStackBeat = cst.pendingDrawCount >= 2;
+      const isOneCardStop = Boolean(crazyOneCardSeat);
+      if (isWild8Beat || isDrawStackBeat || isOneCardStop) {
+        const c8DuelSeat =
+          (crazyOneCardSeat && !crazyOneCardSeat.isHuman
+            ? state.rivals.find((r) => r.playerId === crazyOneCardSeat.id)
+            : undefined) ??
+          c8Pip ??
+          state.rivals[0];
+        if (c8DuelSeat) {
+          camSplitDuelContext = {
+            leftSeatId: c8DuelSeat.playerId,
+            rightSeatId: 'human',
+            leftLabel: `${c8DuelSeat.name.toUpperCase()} · ${c8DuelSeat.handCount}c`,
+            rightLabel: `${this.playerName.toUpperCase()} · ${state.humanHand.length}c`,
+            badgeText: isWild8Beat
+              ? 'WILD 8 SWING'
+              : isDrawStackBeat
+                ? `DRAW +${cst.pendingDrawCount}!`
+                : 'LAST CARD STOP',
+            headline: isWild8Beat
+              ? `SUIT SHIFTED TO ${getSuitSymbol(cst.activeSuit)} — COUNTER NOW!`
+              : isDrawStackBeat
+                ? `STACKED DRAW +${cst.pendingDrawCount} ON THE TABLE!`
+                : `${(crazyOneCardSeat?.isHuman ? this.playerName : crazyOneCardSeat?.name ?? c8DuelSeat.name).toUpperCase()} DOWN TO 1 CARD!`,
+            triggerKind: isWild8Beat
+              ? 'crazy_eights_wild8'
+              : isDrawStackBeat
+                ? 'crazy_eights_draw_stack'
+                : 'crazy_eights_last_card',
+          };
+          camReason = 'crazy_wild8_reversal';
+        }
       }
       if (!state.isHumanTurn) {
         camIsRoutineForced = activeC8HandLen <= 1 && cst.pendingDrawCount === 0;
@@ -26869,6 +27136,12 @@ export class MultiGameController {
     } else if (this.warState) {
       const wst = this.warState;
       const warRival = state.rivals[0];
+      const lastDuel = wst.lastDuel;
+      const isFaceOrAceClash = Boolean(
+        lastDuel &&
+          (lastDuel.humanCard.rank >= 13 || lastDuel.cpuCard.rank >= 13) &&
+          wst.roundNumber > 0,
+      );
       if (warRival) {
         const warPipLabel =
           wst.warDepth >= 1
@@ -26882,15 +27155,26 @@ export class MultiGameController {
                   : 'READY';
         assignReactionById(warRival.playerId, warPipLabel);
       }
-      if (wst.warDepth >= 2) {
-        camIsTankSpot = true;
-        camPublicTension01 = 0.94;
-        camReason = 'classic_war_double_war';
-      } else if (wst.warDepth === 1 || Boolean(state.warSpoilsReveal)) {
-        camIsTankSpot = wst.warDepth === 1;
-        camPublicTension01 = 0.84;
+      if (warRival && (wst.warDepth >= 1 || isFaceOrAceClash)) {
+        camIsTankSpot = wst.warDepth >= 1;
+        camPublicTension01 = wst.warDepth >= 2 ? 0.94 : wst.warDepth === 1 ? 0.86 : 0.72;
+        camSplitDuelContext = {
+          leftSeatId: warRival.playerId,
+          rightSeatId: 'human',
+          leftLabel: `${warRival.name.toUpperCase()} · ${warRivalDeck ?? 26}c`,
+          rightLabel: `${this.playerName.toUpperCase()} · ${warHumanDeck ?? 26}c`,
+          badgeText: wst.warDepth >= 2 ? 'DOUBLE WAR!' : wst.warDepth === 1 ? 'WAR DECLARED!' : 'ROYAL CLASH!',
+          headline:
+            wst.warDepth >= 1
+              ? `WAR DEPTH ${wst.warDepth} — SPOILS ON THE LINE`
+              : `${formatCardBadge(lastDuel!.humanCard)} VS ${formatCardBadge(lastDuel!.cpuCard)}`,
+          triggerKind: wst.warDepth >= 1 ? 'war_tie_clash' : 'war_face_clash',
+        };
+        camReason = wst.warDepth >= 2 ? 'classic_war_double_war' : wst.warDepth === 1 ? 'classic_war_tie_clash' : 'classic_war_face_clash';
+      } else if (Boolean(state.warSpoilsReveal)) {
+        camPublicTension01 = 0.78;
         camHasMicroVictoryPip = Boolean(warRival);
-        camReason = wst.warDepth === 1 ? 'classic_war_tie_clash_pip' : 'classic_war_spoils_pip';
+        camReason = 'classic_war_spoils_pip';
       } else {
         camIsRoutineForced = wst.config.mode !== 'tactical';
         camPublicTension01 = camIsRoutineForced ? 0.16 : 0.44;
@@ -26898,13 +27182,16 @@ export class MultiGameController {
     } else if (this.goFishSession) {
       const gf = this.goFishSession.getState();
       const lastGfEv = gf.history.length > 0 ? gf.history[gf.history.length - 1] : undefined;
-      const isGfHitOrBook = Boolean(
+      const isGfBook = Boolean(
         state.microVictoryBeat?.kind === 'go_fish_book' ||
-          this.goFishHookArmed ||
-          lastGfEv?.kind === 'ask_hit' ||
-          lastGfEv?.kind === 'fished_wish' ||
           lastGfEv?.kind === 'book_meld' ||
           lastGfEv?.kind === 'trio_meld',
+      );
+      const isGfHitOrBook = Boolean(
+        isGfBook ||
+          this.goFishHookArmed ||
+          lastGfEv?.kind === 'ask_hit' ||
+          lastGfEv?.kind === 'fished_wish',
       );
       const gfPip = pickDistinctRivalForPip(
         state.isHumanTurn ? null : camActorSeatId,
@@ -26914,10 +27201,33 @@ export class MultiGameController {
             ? lastGfEv.actorId
             : undefined,
       );
-      if (gfPip && goFishMonitor?.mode !== 'dual_target_select') {
+      // Stage 3 P0 #4: Fire Go Fish Split-Screen on Hook ×2, Book/Trio landed, or High-Stakes Ask Hit
+      // (while preserving Dual Monitors `dual_target_select` untouched during Hero target pick!).
+      if (
+        goFishMonitor?.mode !== 'dual_target_select' &&
+        (this.goFishHookArmed || isGfBook || lastGfEv?.kind === 'ask_hit')
+      ) {
+        const gfDuelRival = gfPip ?? state.rivals[0];
+        if (gfDuelRival) {
+          camSplitDuelContext = {
+            leftSeatId: gfDuelRival.playerId,
+            rightSeatId: 'human',
+            leftLabel: `${gfDuelRival.name.toUpperCase()}`,
+            rightLabel: `${this.playerName.toUpperCase()}`,
+            badgeText: this.goFishHookArmed ? 'HOOK ×2 LIVE' : isGfBook ? 'BOOK LANDED!' : 'DIRECT HIT!',
+            headline: this.goFishHookArmed
+              ? 'DOUBLE-STAKES HOOK ACTIVE!'
+              : isGfBook
+                ? 'SET LOCKED ON THE FELT!'
+                : `${lastGfEv?.rank ? `${getRankPluralLabel(lastGfEv.rank).toUpperCase()} HANDED OVER!` : 'CAUGHT ON THE LINE!'}`,
+            triggerKind: this.goFishHookArmed ? 'go_fish_hook' : isGfBook ? 'go_fish_book' : 'go_fish_high_ask',
+          };
+          camReason = this.goFishHookArmed ? 'go_fish_hook_split' : isGfBook ? 'go_fish_book_split' : 'go_fish_hit_split';
+        }
+      } else if (gfPip && goFishMonitor?.mode !== 'dual_target_select') {
         assignReactionById(
           gfPip.playerId,
-          state.microVictoryBeat?.kind === 'go_fish_book'
+          isGfBook
             ? 'BOOK!'
             : this.goFishHookArmed
               ? 'HOOK LIVE'
@@ -26927,12 +27237,11 @@ export class MultiGameController {
         );
         if (isGfHitOrBook && goFishMonitor?.mode !== 'tight_pip_ask') {
           camHasMicroVictoryPip = true;
-          camReason =
-            state.microVictoryBeat?.kind === 'go_fish_book'
-              ? 'go_fish_book_pip'
-              : this.goFishHookArmed
-                ? 'go_fish_hook_pip'
-                : 'go_fish_hit_pip';
+          camReason = isGfBook
+            ? 'go_fish_book_pip'
+            : this.goFishHookArmed
+              ? 'go_fish_hook_pip'
+              : 'go_fish_hit_pip';
         }
       }
       if (!state.isHumanTurn) {
@@ -26943,12 +27252,16 @@ export class MultiGameController {
 
     const isHandOverNow = Boolean(handOutcome || state.phase === 'hand_over' || state.phase === 'match_over');
     // RM-Q3 Showdown Winner Pin: on settled hands, always frame the actual winner (or defeated rival on Hero win!)
-    // instead of a random folded spectator!
+    // instead of a random folded spectator — while NEVER creating a duplicate North Dealer PiP in Blackjack!
     if (isHandOverNow && handOutcome) {
       if (handOutcome.winnerSeatId === 'dealer' && this.blackjackState) {
         camActorSeatId = 'dealer';
         camActorMascotId = this.blackjackResolvedDealerMascotId;
-        assignReactionById('dealer', 'WINNER!');
+        // Stage 3 P0 #3: Dealer Hector is already framed on main camera — never set `reactionSeatId = 'dealer'`!
+        const bjWatch = pickDistinctRivalForPip('dealer');
+        if (bjWatch) {
+          assignReactionById(bjWatch.playerId, 'DEALER WON');
+        }
       } else if (handOutcome.winnerSeatId && handOutcome.winnerSeatId !== 'human') {
         const winRival = state.rivals.find((r) => r.playerId === handOutcome.winnerSeatId);
         if (winRival) {
@@ -26958,7 +27271,12 @@ export class MultiGameController {
         }
       } else if (handOutcome.heroOutcome === 'win') {
         if (this.blackjackState) {
-          assignReactionById('dealer', 'RATTLED');
+          camActorSeatId = 'dealer';
+          camActorMascotId = this.blackjackResolvedDealerMascotId;
+          const bjCheer = pickDistinctRivalForPip('dealer');
+          if (bjCheer) {
+            assignReactionById(bjCheer.playerId, 'CHEERING!');
+          }
         } else {
           const defeated = pickDistinctRivalForPip(null);
           if (defeated) {
@@ -26992,6 +27310,7 @@ export class MultiGameController {
       isHandOverNow ? 'OVER' : 'LIVE',
       camIsFeltResolutionBeat ? 'FELT' : 'ACT',
       pokerAllInSplit?.active ? 'P05' : oldMaidFinalDraw?.active ? 'P06' : goFishMonitor?.mode ?? '-',
+      camSplitDuelContext?.triggerKind ?? '-',
       camIsTankSpot ? 'TANK' : 'NORM',
       tablePace,
     ].join('|');
@@ -27024,6 +27343,7 @@ export class MultiGameController {
         pokerAllInSplit,
         oldMaidFinalDraw,
         goFishMonitor,
+        splitDuelContext: camSplitDuelContext,
         warDepth: this.warState?.warDepth,
         hasMicroVictoryPip: camHasMicroVictoryPip,
         reason: camReason,
@@ -27069,8 +27389,36 @@ export class MultiGameController {
         ? isPokerDeparted
         : isOldMaidDeparted || this.departedSeatIds.has(r.playerId);
       const soughtRanks = goFishSoughtRanksMap.get(r.playerId);
+      // Stage 3 C5 P0 fix (Auditor s3_08a/s3_08): Once a Hold'em rival's hole cards are tabled flat on the
+      // felt (All-In runout, Showdown, or hand_over/match_over), drop held fan to 0 and switch handPose to
+      // 'table_rest' so North/West characters rest flat paws on the rail with ZERO 4-paw double-fist parallax!
+      const pokerSeatSnap = isPokerSeat
+        ? state.pokerHud?.seatStacks?.find((s) => s.seatId === r.playerId)
+        : undefined;
+      const isPokerCardsTabled =
+        isPokerSeat &&
+        (isPokerSettled ||
+          state.pokerHud?.street === 'showdown' ||
+          Boolean(state.pokerHud?.showdownReveal) ||
+          Boolean(state.pokerHud?.isAllInRunout && !r.isFolded) ||
+          Boolean(pokerSeatSnap?.revealedHoleCards && pokerSeatSnap.revealedHoleCards.length > 0));
+      const effectiveHandCount =
+        state.gameId === 'blackjack' || isPokerCardsTabled ? 0 : r.handCount;
+      const handPose: RivalHandPose =
+        state.gameId === 'blackjack' ||
+        isPokerCardsTabled ||
+        isDeparted ||
+        Boolean(r.isFolded) ||
+        Boolean(r.isEliminated) ||
+        effectiveHandCount <= 0
+          ? 'table_rest'
+          : isPokerSeat
+            ? 'poker_cup'
+            : 'classic_fan';
       return {
         ...r,
+        handCount: effectiveHandCount,
+        handPose,
         seatDeparted: isDeparted,
         ...(bio
           ? {

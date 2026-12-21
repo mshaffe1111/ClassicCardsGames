@@ -105,11 +105,63 @@
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: Consolas, 'Courier New', ui-monospace, monospace;
 
-  /* Safe-area tokens */
+  /* Safe-area tokens & Canonical Stage 3 Structural Layout Contract (Shared 1:1 with broadcast.css!) */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
+  --cornice-height: 52px;
+  --cornice-bottom: calc(var(--safe-top, 0px) + var(--cornice-height, 52px));
+  --footer-h: 46px;
+  --bottom-rail-height: calc(var(--footer-h, 46px) + var(--safe-bottom, 0px));
+
+  /* ==========================================================================
+     STAGE 3 WAVE 3.1 — REAL 3D STUDIO-PHOTOGRAPHED PHYSICAL HARDWARE ATLAS (3x)
+     Genuine Macro-Photographed 3D Cast Antique Brass, Carved American Walnut,
+     Kiln-Fired Domed Jewel Enamel, Hammered 24k Gold Ingot, Pillowed Stitched
+     Saddle Leather, Deckled Cotton-Rag Letterpress Folio & Machined Controls!
+     ZERO flat 2D cardboard cutouts, ZERO CSS web-app rectangles!
+     ========================================================================== */
+  --ui-mat-walnut-3x: url('../art/ui/materials/walnut_tile_3x.webp');
+  --ui-mat-walnut-rail-3x: url('../art/ui/materials/walnut_bottom_rail_3x.webp');
+  --ui-mat-walnut-header-3x: url('../art/ui/materials/walnut_cabinet_header_3x.webp');
+  --ui-mat-brass-plate-3x: url('../art/ui/materials/brass_tile_3x.webp');
+  --ui-mat-cornice-bridge-3x: url('../art/ui/materials/top_cornice_bridge_3x.webp');
+  --ui-mat-linen-3x: url('../art/ui/materials/linen_cardstock_3x.webp');
+  --ui-mat-book-folio-3x: url('../art/ui/materials/book_folio_page_3x.webp');
+  --ui-mat-leather-3x: url('../art/ui/materials/leather_tile_3x.webp');
+  --ui-mat-leather-deck-3x: url('../art/ui/materials/leather_deck_3x.webp');
+  --ui-mat-jewel-oxblood-3x: url('../art/ui/materials/key_oxblood_3x.webp');
+  --ui-mat-jewel-emerald-3x: url('../art/ui/materials/key_emerald_3x.webp');
+  --ui-mat-jewel-gold-3x: url('../art/ui/materials/key_gold_ingot_3x.webp');
+  --ui-mat-jewel-navy-3x: url('../art/ui/materials/key_navy_brass_3x.webp');
+  --ui-mat-pip-bezel-3x: url('../art/ui/materials/pip_monitor_bezel_3x.webp');
+  --ui-mat-split-divider-3x: url('../art/ui/materials/split_divider_3x.webp');
+  --ui-mat-plaque-3x: url('../art/ui/materials/brass_plaque_9slice_3x.webp');
+  --ui-mat-lozenge-3x: url('../art/ui/materials/lozenge_brass_walnut_3x.webp');
+  --ui-mat-felt-plaque-3x: url('../art/ui/materials/felt_plaque_brass_3x.webp');
+  --ui-mat-poker-caliper-3x: url('../art/ui/materials/poker_caliper_rail_3x.webp');
+  --ui-mat-chip-rack-3x: url('../art/ui/materials/chip_rack_walnut_3x.webp');
+  --ui-mat-watch-medallion-3x: url('../art/ui/materials/watch_medallion_3x.webp');
+  --ui-mat-knurled-knob-3x: url('../art/ui/materials/knurled_brass_knob_3x.webp');
+  --ui-mat-fader-track-3x: url('../art/ui/materials/brass_fader_track_3x.webp');
+  --ui-mat-switch-trough-3x: url('../art/ui/materials/walnut_switch_trough_3x.webp');
+  --ui-mat-switch-walnut-3x: url('../art/ui/materials/switch_key_walnut_3x.webp');
+  --ui-mat-switch-ivory-3x: url('../art/ui/materials/switch_key_ivory_3x.webp');
+  --ui-chip-5-3x: url('../art/ui/materials/chip_5_3x.webp');
+  --ui-chip-25-3x: url('../art/ui/materials/chip_25_3x.webp');
+  --ui-chip-100-3x: url('../art/ui/materials/chip_100_3x.webp');
+  --ui-chip-500-3x: url('../art/ui/materials/chip_500_3x.webp');
+
+  /* Warm Ivory-Linen Club Stationery Ink & Carved Walnut Cabinet Surfaces (Kills Dark-Navy SaaS Forms!) */
+  --linen-paper-bg: #f3ebd8;
+  --linen-paper-edge: #d8c8a6;
+  --linen-ink-primary: #1f140a;
+  --linen-ink-secondary: #4e3924;
+  --linen-ink-muted: #6c553b;
+  --linen-rule-hairline: rgba(94, 66, 34, 0.22);
+  --linen-well-bg: rgba(34, 22, 11, 0.08);
+  --linen-well-border: rgba(126, 92, 46, 0.42);
 
   /* Elevation & Physical Spring Motion */
   --shadow-bookcloth: 0 14px 32px rgba(4, 3, 2, 0.62);
@@ -264,6 +316,14 @@
   --ui-9slice-jewel-bezel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='56' viewBox='0 0 120 56'%3E%3Cdefs%3E%3ClinearGradient id='bj-rim' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff2c4'/%3E%3Cstop offset='18%25' stop-color='%23e3ba63'/%3E%3Cstop offset='56%25' stop-color='%23ab7e2e'/%3E%3Cstop offset='88%25' stop-color='%236e4d15'/%3E%3Cstop offset='100%25' stop-color='%233c2708'/%3E%3C/linearGradient%3E%3ClinearGradient id='bj-inner' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%232a1b06'/%3E%3Cstop offset='100%25' stop-color='%230d0802'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill-rule='evenodd' d='M10 1.2 H110 Q118.8 1.2 118.8 10 V46 Q118.8 54.8 110 54.8 H10 Q1.2 54.8 1.2 46 V10 Q1.2 1.2 10 1.2 Z M11.5 5.4 H108.5 Q114.6 5.4 114.6 11.5 V44.5 Q114.6 50.6 108.5 50.6 H11.5 Q5.4 50.6 5.4 44.5 V11.5 Q5.4 5.4 11.5 5.4 Z' fill='url(%23bj-rim)' stroke='%231f1304' stroke-width='1.2'/%3E%3Crect x='4.8' y='4.8' width='110.4' height='46.4' rx='6.6' fill='none' stroke='url(%23bj-inner)' stroke-width='1.4'/%3E%3Cline x1='12' y1='2.2' x2='108' y2='2.2' stroke='%23fff9df' stroke-opacity='0.82' stroke-width='0.9'/%3E%3Cline x1='12' y1='53.6' x2='108' y2='53.6' stroke='%23281804' stroke-opacity='0.85' stroke-width='0.9'/%3E%3C/svg%3E");
   --ui-9slice-monitor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cdefs%3E%3ClinearGradient id='bm-metal' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff3c8'/%3E%3Cstop offset='16%25' stop-color='%23e4bb62'/%3E%3Cstop offset='50%25' stop-color='%23a87c2f'/%3E%3Cstop offset='84%25' stop-color='%23694914'/%3E%3Cstop offset='100%25' stop-color='%233c2607'/%3E%3C/linearGradient%3E%3CradialGradient id='bm-rivet' cx='35%25' cy='30%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%23fff8dc'/%3E%3Cstop offset='55%25' stop-color='%23d2a44a'/%3E%3Cstop offset='100%25' stop-color='%23482f0a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect x='1.5' y='1.5' width='137' height='137' rx='11' fill='none' stroke='url(%23bm-metal)' stroke-width='4.5'/%3E%3Crect x='0.8' y='0.8' width='138.4' height='138.4' rx='12' fill='none' stroke='%23231504' stroke-width='1.3'/%3E%3Crect x='4.8' y='4.8' width='130.4' height='130.4' rx='8' fill='none' stroke='%231b1104' stroke-width='1.6'/%3E%3Crect x='6.8' y='6.8' width='126.4' height='126.4' rx='6.5' fill='none' stroke='%23f5d788' stroke-opacity='0.54' stroke-width='1.05'/%3E%3Cpath d='M9 24 V9 H24 M116 9 H131 V24 M131 116 V131 H116 M24 131 H9 V116' fill='none' stroke='%23fff0be' stroke-width='1.4' stroke-opacity='0.72'/%3E%3Ccircle cx='9.5' cy='9.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3Ccircle cx='130.5' cy='9.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3Ccircle cx='9.5' cy='130.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3Ccircle cx='130.5' cy='130.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3C/svg%3E");
   --ui-walnut-leather-rail: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='48' viewBox='0 0 240 48' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='wl-wood' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23583f28'/%3E%3Cstop offset='16%25' stop-color='%23483320'/%3E%3Cstop offset='56%25' stop-color='%23372617'/%3E%3Cstop offset='88%25' stop-color='%232a1c10'/%3E%3Cstop offset='100%25' stop-color='%231f140b'/%3E%3C/linearGradient%3E%3ClinearGradient id='wl-brass' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%239e7630'/%3E%3Cstop offset='22%25' stop-color='%23e5be6a'/%3E%3Cstop offset='50%25' stop-color='%23f9e09b'/%3E%3Cstop offset='78%25' stop-color='%23e5be6a'/%3E%3Cstop offset='100%25' stop-color='%239e7630'/%3E%3C/linearGradient%3E%3ClinearGradient id='wl-brass-v' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff0be'/%3E%3Cstop offset='35%25' stop-color='%23dbb158'/%3E%3Cstop offset='75%25' stop-color='%238b6220'/%3E%3Cstop offset='100%25' stop-color='%234a310b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='0' y='0' width='240' height='48' fill='url(%23wl-wood)'/%3E%3Cline x1='0' y1='12' x2='240' y2='12' stroke='%23755537' stroke-opacity='0.22' stroke-width='1'/%3E%3Cline x1='0' y1='20' x2='240' y2='20' stroke='%231b1108' stroke-opacity='0.34' stroke-width='1.1'/%3E%3Cline x1='0' y1='28' x2='240' y2='28' stroke='%236f4f32' stroke-opacity='0.18' stroke-width='0.9'/%3E%3Cline x1='0' y1='36' x2='240' y2='36' stroke='%23190f07' stroke-opacity='0.36' stroke-width='1.2'/%3E%3Cline x1='0' y1='42' x2='240' y2='42' stroke='%23694b2f' stroke-opacity='0.16' stroke-width='0.8'/%3E%3Crect x='0' y='0' width='240' height='3.2' fill='url(%23wl-brass-v)'/%3E%3Cline x1='0' y1='0.7' x2='240' y2='0.7' stroke='url(%23wl-brass)' stroke-width='1'/%3E%3Crect x='0' y='3.2' width='240' height='1.4' fill='%231e1308' opacity='0.86'/%3E%3Cline x1='2' y1='7.2' x2='238' y2='7.2' stroke='%23cfa55b' stroke-opacity='0.44' stroke-width='0.95' stroke-dasharray='5 4'/%3E%3Crect x='0' y='46.2' width='240' height='1.8' fill='%235a3f1b' opacity='0.55'/%3E%3C/svg%3E");
+
+  /* 9. Stage 3 Q6 — Canonical 8-Camera TV Broadcast 3D Studio Hardware Tokens (Shared 1:1 with broadcast.css!)
+     Backed by bespoke 90-degree orthographic studio macro photographs in public/art/ui/materials/ (34/34 atomic 3x WebPs!) */
+  --ui-mat-tv-lower-third-3x: url('../art/ui/materials/tv_lower_third_3x.webp');
+  --ui-mat-tv-telemetry-3x: url('../art/ui/materials/tv_telemetry_bar_3x.webp');
+  --ui-mat-tv-live-jewel-3x: url('../art/ui/materials/tv_live_jewel_3x.webp');
+  --ui-mat-tv-ceremony-3x: url('../art/ui/materials/tv_ceremony_plaque_3x.webp');
+  --ui-mat-tv-reaction-bezel-3x: var(--ui-mat-pip-bezel-3x);
 }
 
 /* ==========================================================================
@@ -281,48 +341,49 @@
 
 .hw-brass-dialogue {
   border-style: solid;
-  border-width: 7px 12px;
+  border-width: 9px 14px;
   border-color: transparent;
-  border-image-source: var(--ui-9slice-dialogue);
-  border-image-slice: 12 18 12 18 fill;
+  border-image-source: var(--ui-mat-plaque-3x);
+  border-image-slice: 44 62 44 62 fill;
   border-image-repeat: stretch;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.74));
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.80));
 }
 
 .hw-brass-lozenge {
   border-style: solid;
-  border-width: 4px 14px;
+  border-width: 5px 18px;
   border-color: transparent;
-  border-image-source: var(--ui-9slice-lozenge);
-  border-image-slice: 8 18 8 18 fill;
+  border-image-source: var(--ui-mat-lozenge-3x);
+  border-image-slice: 24 88 24 88 fill;
   border-image-repeat: stretch;
-  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.68));
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.74));
 }
 
 .hw-brass-felt-plaque {
   border-style: solid;
-  border-width: 5px 24px;
+  border-width: 6px 24px;
   border-color: transparent;
-  border-image-source: var(--ui-9slice-felt-plaque);
-  border-image-slice: 8 24 8 24 fill;
+  border-image-source: var(--ui-mat-felt-plaque-3x);
+  border-image-slice: 22 96 22 96 fill;
   border-image-repeat: stretch;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.62));
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.72));
 }
 
 .hw-brass-monitor {
   border-style: solid;
-  border-width: 8px;
+  border-width: 12px;
   border-color: transparent;
-  border-image-source: var(--ui-9slice-monitor);
-  border-image-slice: 16 16 16 16;
+  border-image-source: var(--ui-mat-pip-bezel-3x);
+  border-image-slice: 92 92 92 92;
   border-image-repeat: stretch;
-  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.78));
+  filter: drop-shadow(0 8px 22px rgba(0, 0, 0, 0.82));
 }
 
 .hw-walnut-rail {
-  background-color: var(--leather-rail-solid);
-  background-image: var(--ui-walnut-leather-rail);
-  background-size: 240px 100%;
-  background-repeat: repeat-x;
+  background-color: #1f140b;
+  background-image: var(--ui-mat-walnut-rail-3x);
+  background-size: 100% var(--footer-h, 46px);
+  background-position: left top;
+  background-repeat: no-repeat;
   box-shadow: var(--leather-rail-shadow);
 }

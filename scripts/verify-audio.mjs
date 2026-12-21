@@ -452,6 +452,71 @@ function measureOnsetMs(left, right, sr) {
   return 0;
 }
 
+function measurePhoneBandStats(left, right, sr) {
+  const n = left.length;
+  const mono = new Float64Array(n);
+  for (let i = 0; i < n; i++) mono[i] = 0.5 * (left[i] + right[i]);
+
+  // 2nd-order Butterworth 250 Hz HPF -> 4500 Hz LPF (real smartphone micro-speaker response band)
+  const applyBiquad = (src, b0, b1, b2, a1, a2) => {
+    const dst = new Float64Array(src.length);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < src.length; i++) {
+      const x0 = src[i];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      dst[i] = y0;
+      x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+    }
+    return dst;
+  };
+  const makeButter = (fc, type) => {
+    const w0 = (2 * Math.PI * fc) / sr;
+    const c = Math.cos(w0);
+    const alpha = Math.sin(w0) / Math.SQRT2;
+    const a0 = 1 + alpha;
+    if (type === 'hp') {
+      return [(1 + c) / 2 / a0, -(1 + c) / a0, (1 + c) / 2 / a0, (-2 * c) / a0, (1 - alpha) / a0];
+    }
+    return [(1 - c) / 2 / a0, (1 - c) / a0, (1 - c) / 2 / a0, (-2 * c) / a0, (1 - alpha) / a0];
+  };
+  const hp = makeButter(250, 'hp');
+  const lp = makeButter(4500, 'lp');
+  const band = applyBiquad(applyBiquad(mono, hp[0], hp[1], hp[2], hp[3], hp[4]), lp[0], lp[1], lp[2], lp[3], lp[4]);
+
+  let sumSq = 0;
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    const v = band[i];
+    sumSq += v * v;
+    const av = Math.abs(v);
+    if (av > peak) peak = av;
+  }
+  const phoneRmsDb = 20 * Math.log10(Math.max(Math.sqrt(sumSq / Math.max(1, n)), 1e-12));
+  const phonePeakDb = 20 * Math.log10(Math.max(peak, 1e-12));
+
+  // Active 50ms windowed burst loudness (95th percentile catches sharp card/chip/stinger transients!)
+  const win = Math.max(64, Math.floor(0.05 * sr));
+  const hop = Math.max(32, Math.floor(0.025 * sr));
+  const winDbs = [];
+  for (let off = 0; off + win <= n; off += hop) {
+    let wSq = 0;
+    for (let j = 0; j < win; j++) {
+      const v = band[off + j];
+      wSq += v * v;
+    }
+    winDbs.push(20 * Math.log10(Math.max(Math.sqrt(wSq / win), 1e-12)));
+  }
+  if (winDbs.length === 0) winDbs.push(phoneRmsDb);
+  winDbs.sort((a, b) => a - b);
+  const phoneBurst95Db = winDbs[Math.min(winDbs.length - 1, Math.floor(winDbs.length * 0.95))];
+  return { phoneRmsDb, phoneBurst95Db, phonePeakDb };
+}
+
+function medianNum(vals) {
+  const s = [...vals].sort((a, b) => a - b);
+  return s[Math.floor(s.length / 2)];
+}
+
 function main() {
   selfTestRejectors();
   const failures = [];
@@ -622,11 +687,130 @@ function main() {
     }
   }
 
-  // 6. Real Own Music Mode Source Audit + AudioEngine Bus Guard Check (NEVER fake `* 0` math!)
+  // 6. Real Own Music Mode Source Audit + Stage 3 Live-Mix Phone-Speaker Balance Gate!
   const engineSrc = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'AudioEngine.ts'), 'utf8');
   if (!engineSrc.includes('this.tensionBusGain') || !engineSrc.includes('this.stopTensionPulseImmediate()')) {
     failures.push('AudioEngine missing tensionBusGain / stopTensionPulseImmediate Own Music Mode protection');
   }
+  if (!engineSrc.includes('animalVoiceAnalyser.connect(voiceBusGain)')) {
+    failures.push('Stage-3 bus regression: animalVoiceAnalyser MUST connect to decoupled voiceBusGain (NEVER sfx!)');
+  }
+  if (!engineSrc.includes('roomConvolver.connect(sfxSafetyLimiter ?? sfxBroadcastGain)')) {
+    failures.push('Stage-3 bus regression: roomConvolver MUST connect to sfxSafetyLimiter (NEVER bypass directly to master!)');
+  }
+  const sfxCalMatch = engineSrc.match(/SFX_BUS_CALIBRATION\s*=\s*([0-9.]+)/);
+  const voiceCalMatch = engineSrc.match(/VOICE_BUS_CALIBRATION\s*=\s*([0-9.]+)/);
+  const ambCalMatch = engineSrc.match(/AMBIENCE_BUS_CALIBRATION\s*=\s*([0-9.]+)/);
+  const defMusicMatch = engineSrc.match(/musicVolume:\s*([0-9.]+)/);
+  const defAmbMatch = engineSrc.match(/ambienceVolume:\s*([0-9.]+)/);
+  const defSfxMatch = engineSrc.match(/sfxVolume:\s*([0-9.]+)/);
+  const sfxCal = sfxCalMatch ? Number(sfxCalMatch[1]) : NaN;
+  const voiceCal = voiceCalMatch ? Number(voiceCalMatch[1]) : NaN;
+  const ambCal = ambCalMatch ? Number(ambCalMatch[1]) : NaN;
+  const defMusic = defMusicMatch ? Number(defMusicMatch[1]) : 0.58;
+  const defAmb = defAmbMatch ? Number(defAmbMatch[1]) : 0.36;
+  const defSfx = defSfxMatch ? Number(defSfxMatch[1]) : 0.52;
+  if (!Number.isFinite(sfxCal) || sfxCal > 0.22) {
+    failures.push(`Stage-3 SFX_BUS_CALIBRATION ${sfxCal} > 0.22 (must stay -7..-9 dB calibrated below Release B 0.46!)`);
+  }
+  if (!Number.isFinite(voiceCal) || voiceCal < 0.42) {
+    failures.push(`Stage-3 VOICE_BUS_CALIBRATION ${voiceCal} < 0.42 (decoupled voices must stay clear & audible!)`);
+  }
+
+  const musicEffGainDb = 20 * Math.log10(Math.pow(defMusic, 1.5));
+  const sfxEffGainDb = 20 * Math.log10(Math.pow(defSfx, 1.5) * sfxCal);
+  const voiceEffGainDb = 20 * Math.log10(Math.pow(defSfx, 1.5) * voiceCal);
+  const ambEffGainDb = 20 * Math.log10(Math.pow(defAmb, 1.5) * ambCal);
+
+  // Measure effective real-gain phone-speaker mix across music, hero SFX, stingers, mascots, voices & ambiences
+  const musicEffPhoneList = EXPECTED_MUSIC.map((f) => {
+    const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'music', f));
+    return measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate).phoneRmsDb + musicEffGainDb;
+  });
+  const medianMusicEffPhoneDb = medianNum(musicEffPhoneList);
+
+  const heroSfxAudit = [
+    { file: 'card_snap_01.wav', cueGain: 1.0 },
+    { file: 'chip_bet_single.mp3', cueGain: 1.0 },
+    { file: 'ui_click.wav', cueGain: 0.62 },
+    { file: 'win_ceremony.mp3', cueGain: 0.72 },
+    { file: 'blackjack_natural_21.mp3', cueGain: 1.0 },
+    { file: 'tv_splitscreen_slam.mp3', cueGain: 0.78 },
+    { file: 'tv_match_point_crest.mp3', cueGain: 0.78 },
+    { file: 'hand_loss_cadence.mp3', cueGain: 0.68 },
+    { file: 'mascot_vesper.mp3', cueGain: 0.64 },
+  ];
+  let worstSfxDeltaDb = -99;
+  let worstSfxName = '';
+  const sfxEffBursts = [];
+  for (const item of heroSfxAudit) {
+    const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'sfx', item.file));
+    const ph = measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate);
+    const cueGainDb = 20 * Math.log10(item.cueGain);
+    const effBurstDb = ph.phoneBurst95Db + sfxEffGainDb + cueGainDb;
+    const deltaDb = effBurstDb - medianMusicEffPhoneDb;
+    sfxEffBursts.push(effBurstDb);
+    if (deltaDb > worstSfxDeltaDb) {
+      worstSfxDeltaDb = deltaDb;
+      worstSfxName = item.file;
+    }
+    if (deltaDb > 3.5) {
+      failures.push(
+        `Live-Mix Phone-EQ FAIL: sfx/${item.file} effBurst=${effBurstDb.toFixed(1)} dB exceeds music (${medianMusicEffPhoneDb.toFixed(1)} dB) by +${deltaDb.toFixed(1)} dB (> +3.5 dB limit!)`,
+      );
+    }
+  }
+
+  // Verify raw stinger/mascot files never regress back to Release-B -16..-17 dB phoneRMS outliers!
+  const stingerOutlierCheck = [
+    'win_ceremony.mp3', 'blackjack_natural_21.mp3', 'tv_match_point_crest.mp3', 'tv_splitscreen_slam.mp3',
+    'cap_fanfare.mp3', 'undercut_twist.mp3', 'hand_loss_cadence.mp3', 'mascot_vesper.mp3',
+    'mascot_bramwell.mp3', 'mascot_mochi.mp3',
+  ];
+  for (const sf of stingerOutlierCheck) {
+    const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'sfx', sf));
+    const ph = measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate);
+    if (ph.phoneRmsDb > -19.2) {
+      failures.push(`Hot stinger/mascot outlier: sfx/${sf} raw phoneRMS ${ph.phoneRmsDb.toFixed(2)} dB > -19.2 dB`);
+    }
+  }
+
+  // Verify decoupled spoken voices stay intelligible above lowered SFX and balanced with music
+  const sampleVoiceFiles = [
+    'voice_barnaby_act_raise.mp3', 'voice_vesper_smug.mp3', 'voice_bramwell_act_hit.mp3',
+    'voice_rocco_act_gofish_ask.mp3', 'voice_mochi_act_bust.mp3', 'voice_vesper_salty_v3.mp3',
+  ];
+  const voiceEffBursts = sampleVoiceFiles.map((vf) => {
+    const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'sfx', vf));
+    return measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate).phoneBurst95Db + voiceEffGainDb + 20 * Math.log10(0.90);
+  });
+  const medianVoiceEffBurstDb = medianNum(voiceEffBursts);
+  const medianSfxEffBurstDb = medianNum(sfxEffBursts);
+  const voiceOverMusicDb = medianVoiceEffBurstDb - medianMusicEffPhoneDb;
+  const voiceOverSfxDb = medianVoiceEffBurstDb - medianSfxEffBurstDb;
+  if (voiceOverSfxDb < 3.5) {
+    failures.push(`Decoupled voice separation too narrow: Voice (${medianVoiceEffBurstDb.toFixed(1)} dB) vs SFX (${medianSfxEffBurstDb.toFixed(1)} dB) = +${voiceOverSfxDb.toFixed(1)} dB (< +3.5 dB)`);
+  }
+  if (voiceOverMusicDb < -1.0 || voiceOverMusicDb > 7.5) {
+    failures.push(`Voice-to-Music phone balance out of [-1.0, +7.5] dB pocket: ${voiceOverMusicDb.toFixed(1)} dB`);
+  }
+
+  // Verify 6 venue ambiences are level-matched tightly & pullman_rail_pass never blasts
+  const venueAmbFiles = ['park_bench.mp3', 'kitchen_morning.mp3', 'reef.mp3', 'conservatory.mp3', 'pullman_express.mp3', 'velvet_club.mp3'];
+  const venueAmbPhoneDbs = venueAmbFiles.map((af) => {
+    const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'ambience', af));
+    return measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate).phoneRmsDb;
+  });
+  const ambSpreadDb = Math.max(...venueAmbPhoneDbs) - Math.min(...venueAmbPhoneDbs);
+  if (ambSpreadDb > 2.5) {
+    failures.push(`6-venue ambience phoneRMS spread ${ambSpreadDb.toFixed(2)} dB > 2.5 dB`);
+  }
+  const railPassPcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'ambience', 'pullman_rail_pass.mp3'));
+  const railPassPhoneDb = measurePhoneBandStats(railPassPcm.left, railPassPcm.right, railPassPcm.sampleRate).phoneRmsDb;
+  if (railPassPhoneDb > -26.5) {
+    failures.push(`ambience/pullman_rail_pass.mp3 phoneRMS ${railPassPhoneDb.toFixed(2)} dB > -26.5 dB`);
+  }
+
   const s1 = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'sfx', 'win_ceremony.mp3'));
   const sfxSt = analyzeStereo(s1.left, s1.right);
   if (sfxSt.rms < 0.02 || sfxSt.peakDb > -2.0 || !sfxSt.isTrueStereo) {
@@ -640,7 +824,10 @@ function main() {
   }
 
   console.log(
-    `\nAUDIO VERIFICATION PASSED: ${checked} runtime assets audited (14 multi-genre tracks, 8 ambiences, ${RETAINED_WAVS.length} WAVs <5ms onset, ${voiceCount} cast voices, ${allNonVoiceSfxMp3s.length} non-voice SFX MP3s = 100% file coverage), total public/audio/ = ${(totalBytes / 1048576).toFixed(2)} MB (<= 15.5 MB), track_01 = ${(fs.statSync(path.join(AUDIO_DIR, 'music', 'track_01.mp3')).size / 1024).toFixed(1)} KB (<= 320 KB), Own Music Mode leak = 0.0000.`
+    `\nLIVE-MIX PHONE-EQ BALANCE GATE PASS: Music(med)=${medianMusicEffPhoneDb.toFixed(1)} dB | SFX(med burst)=${medianSfxEffBurstDb.toFixed(1)} dB (worst ${worstSfxName} ${worstSfxDeltaDb >= 0 ? '+' : ''}${worstSfxDeltaDb.toFixed(1)} dB <= +3.5 dB) | Voice(med burst)=${medianVoiceEffBurstDb.toFixed(1)} dB (${voiceOverMusicDb >= 0 ? '+' : ''}${voiceOverMusicDb.toFixed(1)} dB vs music, +${voiceOverSfxDb.toFixed(1)} dB vs SFX) | 6-Venue Amb spread=${ambSpreadDb.toFixed(2)} dB (eff ${(medianNum(venueAmbPhoneDbs) + ambEffGainDb).toFixed(1)} dB).`,
+  );
+  console.log(
+    `AUDIO VERIFICATION PASSED: ${checked} runtime assets audited (14 multi-genre tracks, 8 ambiences, ${RETAINED_WAVS.length} WAVs <5ms onset, ${voiceCount} cast voices, ${allNonVoiceSfxMp3s.length} non-voice SFX MP3s = 100% file coverage), total public/audio/ = ${(totalBytes / 1048576).toFixed(2)} MB (<= 15.5 MB), track_01 = ${(fs.statSync(path.join(AUDIO_DIR, 'music', 'track_01.mp3')).size / 1024).toFixed(1)} KB (<= 320 KB), Own Music Mode leak = 0.0000.`
   );
 }
 

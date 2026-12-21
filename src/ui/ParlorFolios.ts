@@ -1663,7 +1663,10 @@ export function renderParlorFolioModal(
   let updateStatusText = `BUILD ${getCurrentBuildId()}`;
   let updateReady = false;
 
+  let escapeAc: AbortController | null = null;
   const close = () => {
+    escapeAc?.abort();
+    escapeAc = null;
     modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
     modalRoot.innerHTML = '';
     if (typeof document !== 'undefined') {
@@ -1671,6 +1674,20 @@ export function renderParlorFolioModal(
     }
     ctx.onClose();
   };
+  if (typeof window !== 'undefined') {
+    escapeAc = new AbortController();
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && modalRoot.classList.contains('is-open')) {
+          e.preventDefault();
+          void ctx.audioEngine.play('ui_click');
+          close();
+        }
+      },
+      { signal: escapeAc.signal },
+    );
+  }
 
   const render = () => {
     const prevScrollX =
@@ -3962,7 +3979,10 @@ export function renderPregameSetupModal(
   let showingInlineRules = false;
   let inlineRulesGameId: GameId = ctx.getConfig().gameId;
 
+  let pregameEscAc: AbortController | null = null;
   const close = () => {
+    pregameEscAc?.abort();
+    pregameEscAc = null;
     modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
     modalRoot.innerHTML = '';
     if (typeof document !== 'undefined') {
@@ -3970,6 +3990,20 @@ export function renderPregameSetupModal(
     }
     ctx.onCancel();
   };
+  if (typeof window !== 'undefined') {
+    pregameEscAc = new AbortController();
+    window.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key === 'Escape' && modalRoot.classList.contains('is-open')) {
+          e.preventDefault();
+          void ctx.audioEngine.play('ui_click');
+          close();
+        }
+      },
+      { signal: pregameEscAc.signal },
+    );
+  }
 
   const render = () => {
     ensureParlorTextureVars();

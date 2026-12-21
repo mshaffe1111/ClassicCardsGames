@@ -17,6 +17,7 @@ import {
   resolveLandscapeSlotExclusion,
   solveBroadcastMultiFeedRects,
   type ActiveBanterItem,
+  type BroadcastActionStampState,
   type BroadcastAllInEquityState,
   type BroadcastChromeState,
   type BroadcastChyronState,
@@ -26,11 +27,13 @@ import {
   type BroadcastOddsMode,
   type BroadcastOpticalPulseState,
   type BroadcastPipFeedState,
+  type BroadcastSafeAreaInsets,
   type BroadcastShowdownRevealedHand,
   type BroadcastShowdownState,
   type BroadcastSplitScreenState,
   type BroadcastStareDownState,
   type BroadcastTableCueState,
+  type BroadcastTvLowerThirdState,
   type DecisionBeatCameraSpec,
 } from './BroadcastDirector';
 
@@ -47,6 +50,8 @@ export interface BroadcastChromeCallbacks {
   onReturnLobby?: () => void;
   /** North Star `08`/`09`: Fired when the player taps an interactive Rival TV Monitor (`▲ ASK <NAME> ▲`). */
   onDualMonitorAsk?: (seatId: string) => void;
+  /** Stage 3.1 `#4 WORST`: Fired when the player taps once to dismiss a protected dramatic Split-Screen early. */
+  onDismissSplitScreen?: () => void;
   /** North Star `07`–`09`: Single-source `[0..1]` scissor rects synced 1:1 with Graphics' `CinemaPostPipeline`. */
   onScissorRectsChanged?: (rects: {
     pipRectNorm: BroadcastNormalizedScissorRect | null;
@@ -944,10 +949,11 @@ function renderGameBugMarkup(
       typeof bug.blackjackTotalHands === 'number' &&
       bug.blackjackTotalHands >= 2 &&
       typeof bug.blackjackActiveHandIndex === 'number';
-    const shoePart =
-      typeof bug.blackjackShoeRemaining === 'number'
-        ? `<span class="bc-game-bug__shoe${hasSplitHands ? ' bc-game-bug__wide-only' : ''}" data-testid="bc-game-bug-bj-shoe"><span class="bc-game-bug__verb">SHOE </span>${Math.max(0, Math.round(bug.blackjackShoeRemaining))}c</span>`
-        : '';
+    // [Producer Live Pixel 11 Pro XL `media_1`]: Shoe card count (`292`) is ALREADY in the bottom walnut rail —
+    // show crisp `BLACKJACK · $935 · BET $35` (or `HAND 1/2 · $935 · BET $35` on splits) with ZERO redundant `292c · `!
+    const titlePart = !hasSplitHands
+      ? `<span class="bc-game-bug__title" data-testid="bc-game-bug-bj-title">BLACKJACK</span>`
+      : '';
     const handPart = hasSplitHands
       ? `<span class="bc-game-bug__hand-tag" data-testid="bc-game-bug-bj-hand"><span class="bc-game-bug__hand-word">HAND </span>${Math.max(1, Math.round(bug.blackjackActiveHandIndex!))}/${Math.max(2, Math.round(bug.blackjackTotalHands!))}</span>`
       : '';
@@ -962,7 +968,7 @@ function renderGameBugMarkup(
     const alertPart = bug.alertText
       ? `<span class="bc-game-bug__alert" data-testid="bc-game-bug-bj-alert">${esc(bug.alertText)}</span>`
       : '';
-    const segments = [shoePart, handPart, bankPart, betPart].filter(Boolean);
+    const segments = [titlePart, handPart, bankPart, betPart].filter(Boolean);
     return `
       ${vignetteHtml}
       <div
@@ -2217,13 +2223,15 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
     const headline = (split.headline?.trim() || 'ALL-IN').toUpperCase();
     const subHeadline = (split.subHeadline?.trim() || 'HEAD-TO-HEAD SHOWDOWN').toUpperCase();
     const networkLabel = split.networkLabel?.trim() || (split.gameId === 'old_maid' ? 'OMTV' : 'CPC TV');
+    const subAlreadyHasPot = /\bPOT\s+\$[\d,]+/i.test(subHeadline);
+    const livePotSegment = split.potLabel && !subAlreadyHasPot ? split.potLabel : '';
     const liveHeaderHtml =
-      !chyronOwnsHeadline && (split.potLabel || networkLabel)
+      !chyronOwnsHeadline && (livePotSegment || networkLabel)
         ? `
           <div class="bc-split-live-bar" data-testid="bc-split-live-header">
             <span class="bc-live-dot" aria-hidden="true"></span>
             <span class="bc-split-live-bar__live">LIVE</span>
-            ${split.potLabel ? `<span class="bc-split-live-bar__sep" aria-hidden="true">·</span><span class="bc-split-live-bar__pot">${esc(split.potLabel)}</span>` : ''}
+            ${livePotSegment ? `<span class="bc-split-live-bar__sep" aria-hidden="true">·</span><span class="bc-split-live-bar__pot">${esc(livePotSegment)}</span>` : ''}
             <span class="bc-split-live-bar__sep bc-split-live-bar__sep--net" aria-hidden="true">·</span>
             <span class="bc-split-live-bar__net">${esc(networkLabel)}</span>
           </div>
@@ -2243,8 +2251,43 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
 
     const pWin = typeof split.primaryWinPct === 'number' ? split.primaryWinPct : null;
     const sWin = typeof split.secondaryWinPct === 'number' ? split.secondaryWinPct : null;
-    const isPoker = split.gameId === 'poker_holdem' || headline === 'ALL-IN';
+    const isTrueAllIn =
+      headline.includes('ALL-IN') ||
+      split.reason === 'poker_allin_showdown' ||
+      split.reason === 'poker_hero_allin_runout';
+    const isRaiseDuel =
+      split.reason === 'poker_reraise_clash' ||
+      split.reason === 'poker_raise_faceoff' ||
+      /RAISE|3-BET|BET/i.test(headline);
+    const isRiverDuel = split.reason === 'poker_river_sweat' || headline.includes('RIVER');
+    const defaultSplitBadge = isTrueAllIn
+      ? 'ALL-IN'
+      : isRaiseDuel
+        ? 'RAISE'
+        : isRiverDuel
+          ? 'SHOWDOWN'
+          : split.reason === 'blackjack_dealer_reveal'
+            ? 'DEALER'
+            : null;
     const hasLegalXRay = Boolean(split.spectatorXRayCards && split.spectatorXRayCards.length > 0);
+    const enrichedPrimaryTag = enrichPokerSplitTagWithLiveBet(split.primaryTag);
+    const enrichedSecondaryTag = enrichPokerSplitTagWithLiveBet(split.secondaryTag);
+    const primaryBadgeText = hasLegalXRay
+      ? 'X-RAY'
+      : defaultSplitBadge &&
+          defaultSplitBadge.toUpperCase() !== String(split.primaryName ?? '').trim().toUpperCase()
+        ? defaultSplitBadge
+        : split.reason === 'blackjack_dealer_reveal'
+          ? 'PEEK'
+          : null;
+    // [BUG-S3-C2-03] NEVER stamp a rival/dealer badge (e.g. `DEALER`) onto Hero's `YOUR HAND` / `BOARD` pane
+    // in `rival_vs_felt` mode — secondary contender badges belong ONLY on 2-rival `rival_vs_rival` duels!
+    const secondaryBadgeText =
+      mode === 'rival_vs_rival' &&
+      defaultSplitBadge &&
+      defaultSplitBadge.toUpperCase() !== String(split.secondaryName ?? '').trim().toUpperCase()
+        ? defaultSplitBadge
+        : null;
     const primaryCardHtml = split.primaryName
       ? renderSplitContenderCardHtml({
           side: 'primary',
@@ -2257,10 +2300,12 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
           handLabel: split.primaryHandLabel,
           bpm: split.primaryBpm,
           bluffLabel: split.primaryBluffIndexLabel,
-          badgeText: hasLegalXRay ? 'X-RAY' : isPoker ? 'ALL-IN' : null,
+          badgeText: primaryBadgeText,
           badgeTone: hasLegalXRay ? 'xray' : 'garnet',
         })
-      : '';
+      : enrichedPrimaryTag
+        ? `<div class="bc-split-seam__tag bc-split-seam__tag--primary" data-testid="bc-split-primary-tag">${tintRedSuitGlyphsHtml(enrichedPrimaryTag)}</div>`
+        : '';
     const secondaryCardHtml = split.secondaryName
       ? renderSplitContenderCardHtml({
           side: 'secondary',
@@ -2273,10 +2318,12 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
           handLabel: split.secondaryHandLabel,
           bpm: split.secondaryBpm,
           bluffLabel: split.secondaryBluffIndexLabel,
-          badgeText: isPoker ? 'ALL-IN' : null,
+          badgeText: secondaryBadgeText,
           badgeTone: 'garnet',
         })
-      : '';
+      : enrichedSecondaryTag
+        ? `<div class="bc-split-seam__tag bc-split-seam__tag--secondary" data-testid="bc-split-secondary-tag">${tintRedSuitGlyphsHtml(enrichedSecondaryTag)}</div>`
+        : '';
 
     const boardHtml =
       split.boardCards && split.boardCards.length > 0
@@ -2310,6 +2357,10 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
         `
         : '';
 
+    const dismissBtnHtml = split.dismissible
+      ? `<button type="button" class="bc-split-dismiss" data-action="dismiss-split" data-testid="bc-split-dismiss" aria-label="Skip split-screen">SKIP ▸</button>`
+      : '';
+
     return `
       <div
         class="bc-split-seam bc-split-seam--${esc(mode)} bc-split-seam--${esc(resolvedLayout)} bc-split-seam--artdeco"
@@ -2321,6 +2372,7 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       >
         <span class="bc-split-seam__line bc-split-seam__line--artdeco"></span>
         ${liveHeaderHtml}
+        ${dismissBtnHtml}
         ${crestHtml}
         ${primaryCardHtml}
         ${secondaryCardHtml}
@@ -2356,6 +2408,10 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
     return '';
   }
 
+  const dismissLiteHtml = split?.dismissible
+    ? `<button type="button" class="bc-split-dismiss" data-action="dismiss-split" data-testid="bc-split-dismiss" aria-label="Skip split-screen">SKIP ▸</button>`
+    : '';
+
   return `
     <div
       class="bc-split-seam bc-split-seam--${esc(mode)} bc-split-seam--${esc(resolvedLayout)}${equityOwnsSeam ? ' has-equity-strip' : ''}"
@@ -2365,9 +2421,121 @@ function renderSplitScreenSeamMarkup(state: BroadcastChromeState): string {
       aria-hidden="true"
     >
       <span class="bc-split-seam__line"></span>
+      ${dismissLiteHtml}
       ${emblemHtml || (equityOwnsSeam ? '' : '<span class="bc-split-seam__pip"></span>')}
       ${primaryTagHtml}
       ${secondaryTagHtml}
+    </div>
+  `;
+}
+
+function parseCssPxValue(raw: string | null | undefined): number {
+  if (!raw) return 0;
+  const m = String(raw).trim().match(/^(-?\d+(?:\.\d+)?)px$/i);
+  if (!m) return 0;
+  const n = Number(m[1]);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+}
+
+/**
+ * Stage 3.1 Live Safe-Area Layout Bus (`#1 WORST`):
+ * Measures real live DOM `.table-topbar` / `--cornice-bottom` / `--safe-top` / `--safe-bottom`
+ * (including `48px` top / `24px` bottom Pixel 11 Pro XL cutouts!) and merges with `state.safeAreaInsets`
+ * so BOTH WebGL2 scissor rects AND `.bc-pip-cam` / `.bc-dual-monitors` clear the top bar with `0.0px` drift!
+ */
+export function measureLiveBroadcastSafeAreaInsets(
+  stateInsets?: BroadcastSafeAreaInsets | null,
+): BroadcastSafeAreaInsets {
+  let safeTopPx = Math.max(0, Number(stateInsets?.safeTopPx ?? 0) || 0);
+  let corniceBottomPx = Math.max(0, Number(stateInsets?.corniceBottomPx ?? 0) || 0);
+  let safeBottomPx = Math.max(0, Number(stateInsets?.safeBottomPx ?? 0) || 0);
+  let safeLeftPx = Math.max(0, Number(stateInsets?.safeLeftPx ?? 0) || 0);
+  let safeRightPx = Math.max(0, Number(stateInsets?.safeRightPx ?? 0) || 0);
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    try {
+      const rootStyle = window.getComputedStyle(document.documentElement);
+      const cssSafeTop = parseCssPxValue(
+        rootStyle.getPropertyValue('--safe-top') || rootStyle.getPropertyValue('--bc-safe-top'),
+      );
+      const cssSafeBottom = parseCssPxValue(
+        rootStyle.getPropertyValue('--safe-bottom') || rootStyle.getPropertyValue('--bc-safe-bottom'),
+      );
+      const cssSafeLeft = parseCssPxValue(
+        rootStyle.getPropertyValue('--safe-left') || rootStyle.getPropertyValue('--bc-safe-left'),
+      );
+      const cssSafeRight = parseCssPxValue(
+        rootStyle.getPropertyValue('--safe-right') || rootStyle.getPropertyValue('--bc-safe-right'),
+      );
+      const cssCorniceBottom = parseCssPxValue(rootStyle.getPropertyValue('--cornice-bottom'));
+      safeTopPx = Math.max(safeTopPx, cssSafeTop);
+      safeBottomPx = Math.max(safeBottomPx, cssSafeBottom);
+      safeLeftPx = Math.max(safeLeftPx, cssSafeLeft);
+      safeRightPx = Math.max(safeRightPx, cssSafeRight);
+      if (cssCorniceBottom > 0) {
+        corniceBottomPx = Math.max(corniceBottomPx, cssCorniceBottom);
+      }
+      // Measure actual live rendered top cornice / topbar bottom so even custom phones/cutouts NEVER collide!
+      const topBarEl = document.querySelector<HTMLElement>(
+        '.parlor-top-cornice, .table-topbar, [data-testid="table-topbar"], .parlor-table-chrome .topbar',
+      );
+      if (topBarEl) {
+        const rect = topBarEl.getBoundingClientRect();
+        if (rect.height > 12 && rect.bottom > 24 && rect.bottom < 220) {
+          corniceBottomPx = Math.max(corniceBottomPx, Math.ceil(rect.bottom));
+        }
+      }
+    } catch {
+      // Ignore in non-DOM / jsdom environments
+    }
+  }
+  return {
+    safeTopPx,
+    corniceBottomPx: Math.max(corniceBottomPx, safeTopPx > 0 ? safeTopPx + 52 : 0),
+    safeBottomPx,
+    safeLeftPx,
+    safeRightPx,
+  };
+}
+
+/**
+ * [Stage 3.1 Plate 07 / `c6_01` Fix] Strip redundant rank/ocean echo from `.bc-waveform-banner__sub`
+ * so `"MATCH FOR QUEENS! +1 CARD · YOU GO AGAIN · OCEAN 37"` becomes crisp single-line `"+1 CARD · YOU GO AGAIN"`!
+ */
+function condenseGoFishWaveformSubline(
+  rawSubline: string | null | undefined,
+  outcomeLabel: string | null | undefined,
+): string {
+  const cleaned = formatBroadcastAskText(rawSubline);
+  if (!cleaned) return '';
+  let compact = cleaned
+    .replace(/\s*[·•]\s*OCEAN\s*\d+\b/gi, '')
+    .replace(/^OCEAN\s*\d+\s*[·•]\s*/gi, '')
+    .trim();
+  if (outcomeLabel) {
+    compact = compact
+      .replace(/^MATCH\s+FOR\s+[A-Z0-9]+!\s*/i, '')
+      .replace(/^GO\s+FISH!\s*/i, '')
+      .trim();
+  }
+  return compact || cleaned;
+}
+
+function renderActionStampMarkup(stamp: BroadcastActionStampState | null | undefined, suppress: boolean): string {
+  if (suppress || !stamp || !stamp.active) return '';
+  const actor = String(stamp.actorName ?? '').trim();
+  const action = String(stamp.actionText ?? '').trim();
+  if (!actor || !action) return '';
+  return `
+    <div
+      class="bc-action-stamp bc-action-stamp--${esc(stamp.tone ?? 'gold')}"
+      data-testid="bc-action-stamp"
+      role="status"
+      aria-live="polite"
+    >
+      <span class="bc-action-stamp__actor">${esc(actor)}</span>
+      <span class="bc-action-stamp__sep" aria-hidden="true">·</span>
+      <span class="bc-action-stamp__action">${tintRedSuitGlyphsHtml(action)}</span>
     </div>
   `;
 }
@@ -2381,18 +2549,27 @@ function formatRectNormInlineStyle(rect: BroadcastNormalizedScissorRect): string
  * North Star Plate `07`: Live WebGL2 `~96×96` PiP Reaction Cam Bezel + Animated Waveform Ask Banner.
  * Positioned from Single-Source `rectNorm` (`0.0px` drift with Graphics' `CinemaPostPipeline` scissor rect!).
  */
-function renderPipFeedMarkup(state: BroadcastChromeState): string {
+function renderPipFeedMarkup(
+  state: BroadcastChromeState,
+  overrideRectNorm?: BroadcastNormalizedScissorRect | null,
+): string {
   const pip: BroadcastPipFeedState | null | undefined = state.pipFeed;
   if (!pip || !pip.active || state.showdown?.active || state.tableCam.active || state.splitScreen?.active) {
     return '';
   }
-  const rectNorm =
-    pip.rectNorm ??
-    solveBroadcastMultiFeedRects(
-      state.orientation,
-      state.tableCam.viewportWidth,
-      state.tableCam.viewportHeight,
-    ).pipWindowRectNorm;
+  const liveInsets = measureLiveBroadcastSafeAreaInsets(state.safeAreaInsets);
+  const solvedPip = solveBroadcastMultiFeedRects(
+    state.orientation,
+    state.tableCam.viewportWidth,
+    state.tableCam.viewportHeight,
+    liveInsets,
+  ).pipWindowRectNorm;
+  const baseRect = overrideRectNorm ?? pip.rectNorm ?? solvedPip;
+  // [Stage 3.1 #1 WORST Safe-Area Floor]: NEVER let a stale 0px-inset `rectNorm` render behind `--cornice-bottom`!
+  const rectNorm: BroadcastNormalizedScissorRect = {
+    ...baseRect,
+    y: Math.max(baseRect.y, solvedPip.y),
+  };
 
   const bpmHtml =
     typeof pip.heartRateBpm === 'number' && Number.isFinite(pip.heartRateBpm)
@@ -2402,7 +2579,7 @@ function renderPipFeedMarkup(state: BroadcastChromeState): string {
   const pipName = String(pip.name ?? 'Rival').trim() || 'Rival';
   const pipStatus = String(pip.statusLabel ?? 'WATCHING').trim() || 'WATCHING';
   // [Gameplay p2q10_03 Fix] Compact verbose `WATCHING · 5c` when BPM (`♥90`) is also rendered so
-  // the 96–104px Portrait PiP caption (`5c ♥90`) NEVER clips digits off the right screen bezel!
+  // caption stays crisp on one clean line!
   const compactWatchMatch = bpmHtml ? pipStatus.match(/^WATCHING\s*[·•]\s*(\d+c)$/i) : null;
   const pipStatusDisplay = compactWatchMatch ? compactWatchMatch[1] : pipStatus;
   const askAskerRaw = String(pip.askBanner?.askerName ?? '').trim();
@@ -2412,8 +2589,10 @@ function renderPipFeedMarkup(state: BroadcastChromeState): string {
       : `${(askAskerRaw || 'RIVAL').toUpperCase()} ASKS`
     : '';
   const askQuestionLabel = pip.askBanner ? formatBroadcastAskText(pip.askBanner.questionText) : '';
-  const askSublineLabel = pip.askBanner?.subline ? formatBroadcastAskText(pip.askBanner.subline) : '';
   const askOutcomeLabel = pip.askBanner?.outcomeLabel ? String(pip.askBanner.outcomeLabel).trim() : '';
+  const askSublineLabel = pip.askBanner?.subline
+    ? condenseGoFishWaveformSubline(pip.askBanner.subline, askOutcomeLabel)
+    : '';
   const askOutcomeTone = pip.askBanner?.outcomeTone ?? 'pending';
   const showInlineOutcome =
     Boolean(askOutcomeLabel) &&
@@ -2469,7 +2648,10 @@ function renderPipFeedMarkup(state: BroadcastChromeState): string {
  * Transparent antique-brass TV windows positioned 1:1 from Single-Source `rectNorm`, with fused
  * `▲ ASK <NAME> ▲` jewel-gold thumb buttons solving narrow Portrait side-crop completely!
  */
-function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
+function renderDualMonitorsMarkup(
+  state: BroadcastChromeState,
+  overrideRects?: readonly BroadcastNormalizedScissorRect[] | null,
+): string {
   const dual: BroadcastDualMonitorsState | null | undefined = state.dualMonitors;
   if (
     !dual ||
@@ -2482,29 +2664,36 @@ function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
   ) {
     return '';
   }
+  const liveInsets = measureLiveBroadcastSafeAreaInsets(state.safeAreaInsets);
   const fallbackRects = solveBroadcastMultiFeedRects(
     state.orientation,
     state.tableCam.viewportWidth,
     state.tableCam.viewportHeight,
+    liveInsets,
   ).dualWindowRectsNorm;
 
+  const isReactionStrip = dual.mode === 'reaction_strip';
   const netLabel = String(dual.networkLabel ?? '').trim() || 'GFTV';
   const promptTitleSafe = String(dual.promptTitle ?? '').trim() || 'CHOOSE YOUR TARGET';
   const promptSubSafe = String(dual.promptSubtitle ?? '').trim();
   const monitorsHtml = dual.feeds
     .slice(0, 2)
     .map((feed, idx) => {
-      const rect = feed.rectNorm ?? fallbackRects[idx];
+      const rawRect = overrideRects?.[idx] ?? feed.rectNorm ?? fallbackRects[idx];
+      const rect: BroadcastNormalizedScissorRect = {
+        ...rawRect,
+        y: Math.max(rawRect.y, fallbackRects[idx].y),
+      };
       const feedName = String(feed.name ?? 'Rival').trim() || 'Rival';
-      const disabledAttr = feed.isTargetable ? '' : 'disabled aria-disabled="true"';
+      const disabledAttr = feed.isTargetable && !isReactionStrip ? '' : 'disabled aria-disabled="true"';
       const askLabel = String(feed.askButtonLabel ?? '').trim() || `ASK ${feedName.toUpperCase()}`;
-      const isActiveSelected = Boolean(feed.isSelected && feed.isTargetable);
+      const isActiveSelected = Boolean(feed.isSelected && feed.isTargetable && !isReactionStrip);
       const btnText = isActiveSelected
         ? `✓ ASKING ${feedName.toUpperCase()}`
         : `▲ ${askLabel} ▲`;
       return `
         <div
-          class="bc-dual-monitor${isActiveSelected ? ' is-selected' : ''}${feed.isTargetable ? ' is-targetable' : ' is-disabled'}"
+          class="bc-dual-monitor${isActiveSelected ? ' is-selected' : ''}${feed.isTargetable && !isReactionStrip ? ' is-targetable' : ' is-disabled'}${isReactionStrip ? ' is-reaction-strip' : ''}"
           data-testid="bc-dual-monitor-${idx}"
           data-seat-id="${esc(feed.seatId)}"
           data-mascot-id="${esc(feed.mascotId)}"
@@ -2514,7 +2703,7 @@ function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
           <div
             class="bc-dual-monitor__window"
             data-testid="bc-dual-monitor-viewport-${idx}"
-            ${feed.isTargetable ? `data-action="dual-monitor-ask" data-seat-id="${esc(feed.seatId)}"` : ''}
+            ${feed.isTargetable && !isReactionStrip ? `data-action="dual-monitor-ask" data-seat-id="${esc(feed.seatId)}"` : ''}
             aria-hidden="true"
           >
             <span class="bc-dual-monitor__corner bc-dual-monitor__corner--tl"></span>
@@ -2532,7 +2721,9 @@ function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
             </div>
             <div class="bc-dual-monitor__stats">${esc(feed.statLine)}</div>
             ${feed.memoryClue ? `<div class="bc-dual-monitor__clue">${esc(feed.memoryClue)}</div>` : ''}
-            <div class="bc-dual-monitor__ask-wrap">
+            ${
+              !isReactionStrip
+                ? `<div class="bc-dual-monitor__ask-wrap">
               <button
                 type="button"
                 class="bc-dual-monitor__ask-btn${isActiveSelected ? ' is-active-target' : ''}"
@@ -2542,33 +2733,50 @@ function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
                 aria-pressed="${isActiveSelected ? 'true' : 'false'}"
                 ${disabledAttr}
               >${esc(btnText)}</button>
-            </div>
+            </div>`
+                : ''
+            }
           </div>
         </div>
       `;
     })
     .join('');
 
+  const r0 = overrideRects?.[0] ?? dual.feeds[0].rectNorm ?? fallbackRects[0];
+  const r1 = overrideRects?.[1] ?? dual.feeds[1].rectNorm ?? fallbackRects[1];
   const bottomEdgePct =
     Math.max(
-      (dual.feeds[0].rectNorm ?? fallbackRects[0]).y + (dual.feeds[0].rectNorm ?? fallbackRects[0]).h,
-      (dual.feeds[1].rectNorm ?? fallbackRects[1]).y + (dual.feeds[1].rectNorm ?? fallbackRects[1]).h,
+      Math.max(r0.y, fallbackRects[0].y) + r0.h,
+      Math.max(r1.y, fallbackRects[1].y) + r1.h,
     ) * 100;
+
+  const compactOceanMatch = dual.tickerText ? dual.tickerText.match(/\bOCEAN\s+\d+/i) : null;
+  const compactOceanLabel = compactOceanMatch ? compactOceanMatch[0].toUpperCase() : '';
 
   return `
     <section
-      class="bc-dual-monitors"
+      class="bc-dual-monitors${isReactionStrip ? ' bc-dual-monitors--reaction-strip' : ''}"
       data-testid="bc-dual-monitors"
       data-game="${esc(dual.gameId)}"
-      aria-label="Choose Rival Target"
+      aria-label="${isReactionStrip ? 'Live Rival Reaction Monitors' : 'Choose Rival Target'}"
     >
-      <div class="bc-dual-monitors__live-tag" data-testid="bc-dual-monitors-header">
+      ${
+        !isReactionStrip
+          ? `<div class="bc-dual-monitors__live-tag" data-testid="bc-dual-monitors-header">
         <span class="bc-live-dot" aria-hidden="true"></span>
         <span>LIVE · GO FISH · ${esc(netLabel)}</span>
+        ${compactOceanLabel ? `<span class="bc-dual-monitors__live-ocean"> · ${esc(compactOceanLabel)}</span>` : ''}
         <span class="bc-dual-monitors__live-prompt"> · ${esc(formatBroadcastAskText(promptTitleSafe))}</span>
-      </div>
+      </div>`
+          : `<div class="bc-dual-monitors__watch-pill" data-testid="bc-table-watch-badge">
+        <span class="bc-live-dot" aria-hidden="true"></span>
+        <span>TABLE WATCH · 0° DUAL CAM</span>
+      </div>`
+      }
       ${monitorsHtml}
-      <div
+      ${
+        !isReactionStrip
+          ? `<div
         class="bc-dual-monitors__prompt"
         data-testid="bc-dual-monitors-prompt"
         style="--bc-dual-window-bottom:${bottomEdgePct.toFixed(2)}%;"
@@ -2579,13 +2787,44 @@ function renderDualMonitorsMarkup(state: BroadcastChromeState): string {
           <span class="bc-dual-monitors__prompt-title">${esc(formatBroadcastAskText(promptTitleSafe))}</span>
           <span class="bc-dual-monitors__chevron bc-dual-monitors__chevron--r" aria-hidden="true"></span>
         </div>
-      </div>
+      </div>`
+          : ''
+      }
       ${
-        dual.tickerText
+        !isReactionStrip && dual.tickerText
           ? `<div class="bc-dual-monitors__ticker" data-testid="bc-dual-monitors-ticker">${esc(dual.tickerText)}</div>`
           : ''
       }
     </section>
+  `;
+}
+
+function renderTvLowerThirdMarkup(
+  lowerThird: BroadcastTvLowerThirdState | null | undefined,
+  suppressOverlay: boolean,
+): string {
+  if (suppressOverlay || !lowerThird || !lowerThird.active || !lowerThird.headline.trim()) {
+    return '';
+  }
+  const tone = lowerThird.tone ?? 'gold';
+  return `
+    <aside
+      class="bc-tv-lower-third bc-tv-lower-third--${esc(tone)}"
+      data-testid="bc-tv-lower-third"
+      data-cam-id="${esc(lowerThird.cameraId)}"
+      aria-live="polite"
+    >
+      <div class="bc-tv-lower-third__top">
+        <span class="bc-live-dot" aria-hidden="true"></span>
+        <span class="bc-tv-lower-third__cam">${esc(lowerThird.cameraTag)}</span>
+        <span class="bc-tv-lower-third__sep" aria-hidden="true">·</span>
+        <span class="bc-tv-lower-third__kicker">${esc(lowerThird.kicker)}</span>
+      </div>
+      <div class="bc-tv-lower-third__main">
+        <span class="bc-tv-lower-third__headline">${tintRedSuitGlyphsHtml(lowerThird.headline)}</span>
+        ${lowerThird.metaBadge ? `<span class="bc-tv-lower-third__meta">${tintRedSuitGlyphsHtml(lowerThird.metaBadge)}</span>` : ''}
+      </div>
+    </aside>
   `;
 }
 
@@ -2651,6 +2890,8 @@ export function renderBroadcastChromeMarkup(state: BroadcastChromeState): string
     ${renderGameBugMarkup(state, hasVisibleChyron)}
     ${renderChyronMarkup(chyron, state.oddsMode, state.gameBug?.gameId)}
     ${renderBanterRailMarkup(banter, state.orientation, pipSameSpeakerMarkup)}
+    ${renderActionStampMarkup(state.actionStamp, suppressOverlay)}
+    ${renderTvLowerThirdMarkup(state.tvLowerThird, suppressOverlay || Boolean(state.splitScreen?.active))}
     ${renderTableCamButtonMarkup(state)}
     ${renderShowdownMarkup(state.showdown, state.oddsMode)}
   `;
@@ -2719,6 +2960,8 @@ export class BroadcastChrome {
   private gameBugSlot: HTMLDivElement | null = null;
   private chyronSlot: HTMLDivElement | null = null;
   private banterSlot: HTMLDivElement | null = null;
+  private actionStampSlot: HTMLDivElement | null = null;
+  private tvLowerThirdSlot: HTMLDivElement | null = null;
   private tableCamBtn: HTMLButtonElement | null = null;
   private tableCamLockDot: HTMLSpanElement | null = null;
   private showdownSlot: HTMLDivElement | null = null;
@@ -2739,6 +2982,8 @@ export class BroadcastChrome {
   private lastPokerPotAmount = 0;
   private lastChyronKey = '';
   private lastBanterKey = '';
+  private lastActionStampKey = '';
+  private lastTvLowerThirdKey = '';
   private lastShowdownKey = '';
 
   private callbacks: BroadcastChromeCallbacks;
@@ -2746,6 +2991,9 @@ export class BroadcastChrome {
   private activeTableCamPointerId: number | null = null;
   private activeRifflePointerId: number | null = null;
   private windowPointerBound = false;
+  private bodyClassObserver: MutationObserver | null = null;
+  private lastEmittedPipRect: BroadcastNormalizedScissorRect | null = null;
+  private lastEmittedDualRects: Array<{ seatId: string; rectNorm: BroadcastNormalizedScissorRect }> = [];
 
   constructor(callbacks?: BroadcastChromeCallbacks) {
     this.callbacks = callbacks ?? {};
@@ -2790,6 +3038,8 @@ export class BroadcastChrome {
     this.gameBugSlot = makeSlot('gameBug');
     this.chyronSlot = makeSlot('chyron');
     this.banterSlot = makeSlot('banter');
+    this.actionStampSlot = makeSlot('actionStamp');
+    this.tvLowerThirdSlot = makeSlot('tvLowerThird');
     this.showdownSlot = makeSlot('showdown');
 
     // Persistent Table-Cam button (updated in place so pointer capture & focus never break!)
@@ -2829,6 +3079,8 @@ export class BroadcastChrome {
     el.appendChild(this.gameBugSlot);
     el.appendChild(this.chyronSlot);
     el.appendChild(this.banterSlot);
+    el.appendChild(this.actionStampSlot);
+    el.appendChild(this.tvLowerThirdSlot);
     el.appendChild(camBtn);
     el.appendChild(this.showdownSlot);
 
@@ -2836,6 +3088,15 @@ export class BroadcastChrome {
     el.addEventListener('click', this.handleClick);
     el.addEventListener('keydown', this.handleKeyDown);
     host.appendChild(el);
+    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
+      this.bodyClassObserver = new MutationObserver(() => {
+        this.syncModalScissorSuppression();
+      });
+      this.bodyClassObserver.observe(document.body, {
+        attributes: true,
+        attributeFilter: ['class', 'data-folio-open'],
+      });
+    }
 
     this.host = host;
     this.rootEl = el;
@@ -2980,17 +3241,31 @@ export class BroadcastChrome {
       this.splitSeamSlot.innerHTML = renderSplitScreenSeamMarkup(state);
     }
 
-    // 1c-2. North Star Plate `07` PiP Reaction Cam Bezel & Plates `08`/`09` Interactive Dual Monitors
+    // 1c-2. Stage 3.1 Safe-Area-Locked Bold `2.6×` PiP Reaction Cam & Dual Monitors (`#1` & `#5` WORST)
+    const liveSafeInsets = measureLiveBroadcastSafeAreaInsets(state.safeAreaInsets);
     const multiRectsFallback = solveBroadcastMultiFeedRects(
       state.orientation,
       state.tableCam.viewportWidth,
       state.tableCam.viewportHeight,
+      liveSafeInsets,
     );
     const pipActive = Boolean(
       state.pipFeed?.active && !state.showdown?.active && !state.tableCam.active && !splitActive,
     );
-    const pipRect = pipActive ? (state.pipFeed!.rectNorm ?? multiRectsFallback.pipWindowRectNorm) : null;
+    const rawPipRect = pipActive ? (state.pipFeed!.rectNorm ?? multiRectsFallback.pipWindowRectNorm) : null;
+    // Enforce live safe-area floor so a stale `0px`-inset `rectNorm` NEVER puts Hector's head behind `[📹 TV | ⚙]`!
+    const pipRect = rawPipRect
+      ? {
+          ...rawPipRect,
+          y: Math.max(rawPipRect.y, multiRectsFallback.pipWindowRectNorm.y),
+        }
+      : null;
     this.rootEl.dataset.pipActive = pipActive ? 'true' : 'false';
+    const pipPixelWidth =
+      pipActive && pipRect
+        ? Math.round(pipRect.w * (state.tableCam.viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 448)))
+        : 0;
+    this.rootEl.style.setProperty('--bc-pip-w', `${pipPixelWidth}px`);
     if (typeof document !== 'undefined' && document.body) {
       if (pipActive) {
         document.body.dataset.broadcastPipActive = '1';
@@ -3006,7 +3281,7 @@ export class BroadcastChrome {
         : 'off';
     if (this.pipSlot && pipKey !== this.lastPipKey) {
       this.lastPipKey = pipKey;
-      this.pipSlot.innerHTML = renderPipFeedMarkup(state);
+      this.pipSlot.innerHTML = renderPipFeedMarkup(state, pipRect);
     }
 
     const dualActive = Boolean(
@@ -3014,10 +3289,16 @@ export class BroadcastChrome {
     );
     const dualRectEntries: Array<{ seatId: string; rectNorm: BroadcastNormalizedScissorRect }> =
       dualActive && state.dualMonitors
-        ? state.dualMonitors.feeds.map((f, idx) => ({
-            seatId: f.seatId,
-            rectNorm: f.rectNorm ?? multiRectsFallback.dualWindowRectsNorm[idx],
-          }))
+        ? state.dualMonitors.feeds.map((f, idx) => {
+            const rawDual = f.rectNorm ?? multiRectsFallback.dualWindowRectsNorm[idx];
+            return {
+              seatId: f.seatId,
+              rectNorm: {
+                ...rawDual,
+                y: Math.max(rawDual.y, multiRectsFallback.dualWindowRectsNorm[idx].y),
+              },
+            };
+          })
         : [];
     this.rootEl.dataset.dualMonitors = dualActive ? 'true' : 'false';
     if (typeof document !== 'undefined' && document.body) {
@@ -3029,7 +3310,7 @@ export class BroadcastChrome {
     }
     const dualKey =
       dualActive && state.dualMonitors
-        ? `on:${state.dualMonitors.gameId}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${state.dualMonitors.feeds
+        ? `on:${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${state.dualMonitors.feeds
             .map((f, idx) => {
               const r = dualRectEntries[idx]?.rectNorm;
               return `${f.seatId}:${f.mascotId}:${f.statLine}:${f.memoryClue ?? ''}:${f.isTargetable ? 1 : 0}:${f.isSelected ? 1 : 0}:${r ? `${r.x},${r.y},${r.w},${r.h}` : ''}`;
@@ -3038,23 +3319,32 @@ export class BroadcastChrome {
         : 'off';
     if (this.dualMonitorsSlot && dualKey !== this.lastDualMonitorsKey) {
       this.lastDualMonitorsKey = dualKey;
-      this.dualMonitorsSlot.innerHTML = renderDualMonitorsMarkup(state);
+      this.dualMonitorsSlot.innerHTML = renderDualMonitorsMarkup(
+        state,
+        dualRectEntries.map((e) => e.rectNorm),
+      );
+    }
+
+    // 1c-3. Stage 3.1 Persistent Lower-Third Broadcast Action Stamp
+    const suppressStamp = Boolean(state.showdown?.active || state.tableCam.active);
+    const stampKey =
+      !suppressStamp && state.actionStamp?.active
+        ? `on:${state.actionStamp.actorName}|${state.actionStamp.actionText}|${state.actionStamp.tone ?? 'gold'}`
+        : 'off';
+    if (this.actionStampSlot && stampKey !== this.lastActionStampKey) {
+      this.lastActionStampKey = stampKey;
+      this.actionStampSlot.innerHTML = renderActionStampMarkup(state.actionStamp, suppressStamp);
     }
 
     // Emit single-source `[0..1]` scissor rects cleanly whenever PiP / Dual Monitors change or clear!
-    const scissorEmitKey = `${pipRect ? `${pipRect.x},${pipRect.y},${pipRect.w},${pipRect.h}` : 'none'}|${dualRectEntries
-      .map((e) => `${e.seatId}:${e.rectNorm.x},${e.rectNorm.y},${e.rectNorm.w},${e.rectNorm.h}`)
-      .join(';')}`;
-    if (scissorEmitKey !== this.lastScissorEmitKey) {
-      this.lastScissorEmitKey = scissorEmitKey;
-      this.callbacks.onScissorRectsChanged?.({
-        pipRectNorm: pipRect ? { ...pipRect } : null,
-        dualMonitorRectsNorm: dualRectEntries.map((e) => ({
-          seatId: e.seatId,
-          rectNorm: { ...e.rectNorm },
-        })),
-      });
-    }
+    // [Mobile UI Live Catch]: Suppress WebGL2 scissored PiP / Dual Monitors whenever a Settings/Rulebook
+    // modal (`body.has-modal-open`) is open so zero unframed character portraits float behind modals!
+    this.lastEmittedPipRect = pipRect ? { ...pipRect } : null;
+    this.lastEmittedDualRects = dualRectEntries.map((e) => ({
+      seatId: e.seatId,
+      rectNorm: { ...e.rectNorm },
+    }));
+    this.syncModalScissorSuppression();
 
     // 1d. Honest Live ESPN / Triton All-In Equity Strip (`.bc-equity-strip`, flush on 46% brass seam!)
     const eq = state.allInEquity;
@@ -3210,6 +3500,50 @@ export class BroadcastChrome {
         this.syncRiffleScrubberInPlace(state.showdown);
       }
     }
+
+    // 5.5. Sculpted Carved-Walnut & Brass ESPN/WSOP 8-Camera TV Lower-Third slot
+    const lt = state.tvLowerThird;
+    const ltSuppressed = Boolean(state.showdown?.active || state.tableCam.active || state.splitScreen?.active);
+    const ltKey =
+      !ltSuppressed && lt?.active && lt.headline.trim()
+        ? `${lt.cameraId}|${lt.cameraTag}|${lt.kicker}|${lt.headline}|${lt.metaBadge ?? ''}|${lt.tone ?? 'gold'}`
+        : 'off';
+    if (this.tvLowerThirdSlot && ltKey !== this.lastTvLowerThirdKey) {
+      this.lastTvLowerThirdKey = ltKey;
+      this.tvLowerThirdSlot.innerHTML = renderTvLowerThirdMarkup(lt, ltSuppressed);
+    }
+
+    // 6. `[BUG-S3-M8-04]` Dynamic Portrait `.turn-whisper-pill` PiP-Clearance Guard:
+    // ONLY shifts `.turn-whisper-pill` into the open left corridor when its actual live rect overlaps
+    // `[data-testid="bc-pip-cam"]` (+ caption), keeping felt-anchored prompts (`y = 580..680px`) dead-centered!
+    this.syncWhisperPipClearance(state, pipActive);
+  }
+
+  private syncWhisperPipClearance(state: BroadcastChromeState, pipActive: boolean): void {
+    if (typeof document === 'undefined') return;
+    const whisperEl = document.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]');
+    if (!whisperEl) return;
+    if (!pipActive || state.orientation !== 'portrait' || state.showdown?.active) {
+      whisperEl.classList.remove('bc-whisper-yields-pip');
+      return;
+    }
+    const pipEl = this.pipSlot?.querySelector<HTMLElement>('[data-testid="bc-pip-cam"]');
+    if (!pipEl) {
+      whisperEl.classList.remove('bc-whisper-yields-pip');
+      return;
+    }
+    const pr = pipEl.getBoundingClientRect();
+    const wr = whisperEl.getBoundingClientRect();
+    // Include ~36px below `.bc-pip-cam` for the walnut name/meta caption plate!
+    const pipBottomWithCaption = pr.bottom + 36;
+    const verticalOverlap =
+      pr.width > 1 &&
+      pr.height > 1 &&
+      wr.width > 1 &&
+      wr.height > 1 &&
+      wr.top < pipBottomWithCaption + 6 &&
+      wr.bottom > pr.top - 6;
+    whisperEl.classList.toggle('bc-whisper-yields-pip', verticalOverlap);
   }
 
   /**
@@ -3238,13 +3572,18 @@ export class BroadcastChrome {
     }
 
     const obstacles: BanterCorridorRect[] = [];
-    const pushObs = (sel: string) => {
+    const pushObs = (sel: string, pad = 0) => {
       document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
         const st = getComputedStyle(el);
         if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
         const r = el.getBoundingClientRect();
         if (r.width > 1 && r.height > 1) {
-          obstacles.push({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+          obstacles.push({
+            left: r.left - pad,
+            top: r.top - pad,
+            right: r.right + pad,
+            bottom: r.bottom + pad,
+          });
         }
       });
     };
@@ -3259,8 +3598,8 @@ export class BroadcastChrome {
     pushObs('[data-testid="table-settings-btn"]');
     pushObs('[data-testid="bc-table-cam-btn"]');
     pushObs('[data-testid="bc-game-bug"]');
-    pushObs('.seat-medallion-anchor');
-    pushObs('.seat-medallion__plate');
+    pushObs('.seat-medallion-anchor', 8);
+    pushObs('.seat-medallion__plate', 8);
 
     const visibleSeatAnchors = Array.from(
       document.querySelectorAll<HTMLElement>('.seat-medallion-anchor'),
@@ -3304,7 +3643,8 @@ export class BroadcastChrome {
     banterEl.style.removeProperty('display');
     banterEl.style.setProperty('left', `${placement.left}px`, 'important');
     banterEl.style.setProperty('right', 'auto', 'important');
-    banterEl.style.setProperty('top', `${placement.top}px`, 'important');
+    const safePlacementTop = isCompactLandscape ? Math.max(14, placement.top) : placement.top;
+    banterEl.style.setProperty('top', `${safePlacementTop}px`, 'important');
     banterEl.style.setProperty('bottom', 'auto', 'important');
     banterEl.style.setProperty('max-width', `${placement.maxWidth}px`, 'important');
     banterEl.style.setProperty('transform', 'none', 'important');
@@ -3366,18 +3706,55 @@ export class BroadcastChrome {
     });
     if (!corridor) return;
 
-    bugEl.style.setProperty('left', `${corridor.centerX}px`, 'important');
-    bugEl.style.setProperty('max-width', `${corridor.maxWidth}px`, 'important');
+    // On modern flagship Portrait phones (`vw >= 400px`), Mobile UI's carved-walnut top cornice has its
+    // obsidian center bay dead-centered at `vw / 2`. Prefer exact `vw / 2` symmetry whenever both sides
+    // still clear `[🏠]` and `[🎥 TV ⚙]` cleanly (>= 176px centered span), eliminating the -32px Hearts/Crazy8s shift!
+    const symmetricHalfSpan = Math.min(vw / 2 - homeRight - 8, rightClusterLeft - vw / 2 - 8);
+    const symmetricMaxW = Math.floor(symmetricHalfSpan * 2);
+    const useSymmetricCenter = vw >= 400 && symmetricMaxW >= 176;
+    const finalCenterX = useSymmetricCenter ? Math.round(vw / 2) : corridor.centerX;
+    const finalMaxW = useSymmetricCenter ? symmetricMaxW : corridor.maxWidth;
+
+    bugEl.style.setProperty('left', `${finalCenterX}px`, 'important');
+    bugEl.style.setProperty('max-width', `${finalMaxW}px`, 'important');
     bugEl.style.removeProperty('font-size');
     bugEl.style.removeProperty('padding');
-    if (bugEl.scrollWidth > corridor.maxWidth + 1) {
+    if (bugEl.scrollWidth > finalMaxW + 1) {
       bugEl.style.setProperty('font-size', '11.5px', 'important');
       bugEl.style.setProperty('padding', '0 6px', 'important');
     }
   }
 
+  private syncModalScissorSuppression(): void {
+    const modalOpen =
+      typeof document !== 'undefined' &&
+      Boolean(
+        document.body?.classList.contains('has-modal-open') ||
+          document.body?.dataset.folioOpen === 'true',
+      );
+    const effectivePip = modalOpen ? null : this.lastEmittedPipRect;
+    const effectiveDual = modalOpen ? [] : this.lastEmittedDualRects;
+    const scissorEmitKey = `${modalOpen ? 'modal' : 'live'}|${effectivePip ? `${effectivePip.x},${effectivePip.y},${effectivePip.w},${effectivePip.h}` : 'none'}|${effectiveDual
+      .map((e) => `${e.seatId}:${e.rectNorm.x},${e.rectNorm.y},${e.rectNorm.w},${e.rectNorm.h}`)
+      .join(';')}`;
+    if (scissorEmitKey !== this.lastScissorEmitKey) {
+      this.lastScissorEmitKey = scissorEmitKey;
+      this.callbacks.onScissorRectsChanged?.({
+        pipRectNorm: effectivePip ? { ...effectivePip } : null,
+        dualMonitorRectsNorm: effectiveDual.map((e) => ({
+          seatId: e.seatId,
+          rectNorm: { ...e.rectNorm },
+        })),
+      });
+    }
+  }
+
   public dispose(): void {
     this.unbindWindowPointerListeners();
+    this.bodyClassObserver?.disconnect();
+    this.bodyClassObserver = null;
+    this.lastEmittedPipRect = null;
+    this.lastEmittedDualRects = [];
     if (typeof document !== 'undefined' && document.body) {
       delete document.body.dataset.bcActiveBanter;
       delete document.body.dataset.bcActiveBanterCompass;
@@ -3385,6 +3762,9 @@ export class BroadcastChrome {
       delete document.body.dataset.splitScreenMode;
       delete document.body.dataset.broadcastDualMonitors;
       delete document.body.dataset.broadcastPipActive;
+      document
+        .querySelectorAll('.bc-whisper-yields-pip')
+        .forEach((el) => el.classList.remove('bc-whisper-yields-pip'));
     }
     if (this.rootEl) {
       this.rootEl.removeEventListener('pointerdown', this.handlePointerDown);
@@ -3407,6 +3787,8 @@ export class BroadcastChrome {
     this.gameBugSlot = null;
     this.chyronSlot = null;
     this.banterSlot = null;
+    this.actionStampSlot = null;
+    this.tvLowerThirdSlot = null;
     this.tableCamBtn = null;
     this.tableCamLockDot = null;
     this.showdownSlot = null;
@@ -3428,6 +3810,7 @@ export class BroadcastChrome {
     this.lastPokerPotAmount = 0;
     this.lastChyronKey = '';
     this.lastBanterKey = '';
+    this.lastActionStampKey = '';
     this.lastShowdownKey = '';
   }
 
@@ -3715,6 +4098,10 @@ export class BroadcastChrome {
         });
         this.callbacks.onDualMonitorAsk?.(seatId);
       }
+      return;
+    }
+    if (action === 'dismiss-split') {
+      this.callbacks.onDismissSplitScreen?.();
       return;
     }
     if (action === 'dismiss-banter') {

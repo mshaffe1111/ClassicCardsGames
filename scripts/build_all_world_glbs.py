@@ -979,20 +979,49 @@ def _add_pullman_railway_chair(
         make_rounded_box_geom(0.41, 0.040, 0.038, corner_r=0.010, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(wx_lr, -0.224, wz_lr), rot=(-0.032, ry, 0.0)),
         node_origin=orig,
     )
-    # Sculpted narrower plush emerald-velvet railway medallion cushion + flanking brass-inlaid vertical stiles (open architectural light gaps!)
-    wx_p, wz_p = to_world(0.0, -0.124)
-    b.add_part(
-        node_name,
-        emerald_velvet,
-        make_rounded_box_geom(0.228, 0.348, 0.048, corner_r=0.044, bevel=0.013, corner_segs=2, bevel_segs=1, pos=(wx_p, -0.014, wz_p), rot=(-0.032, ry, 0.0)),
-        node_origin=orig,
-    )
-    for sx_splat in (-0.145, 0.145):
-        wx_sp, wz_sp = to_world(sx_splat, -0.135)
+    # Sculpted 3-panel cognac tufted leather railway backrest bolsters + gleaming domed antique-brass upholstery tacks (03c Target!)
+    for bp_x, bp_w, bp_z in ((-0.106, 0.102, -0.120), (0.0, 0.112, -0.116), (0.106, 0.102, -0.120)):
+        wx_p, wz_p = to_world(bp_x, bp_z)
         b.add_part(
             node_name,
-            brass_sabot,
-            make_rounded_box_geom(0.016, 0.382, 0.018, corner_r=0.005, bevel=0.002, corner_segs=1, bevel_segs=1, pos=(wx_sp, -0.012, wz_sp), rot=(-0.032, ry, 0.0)),
+            emerald_velvet,
+            make_rounded_box_geom(bp_w, 0.372, 0.056, corner_r=0.026, bevel=0.015, corner_segs=2, bevel_segs=1, pos=(wx_p, -0.004, wz_p), rot=(-0.032, ry, 0.0)),
+            node_origin=orig,
+        )
+    # Antique-brass upholstery tack studs framing top crest and side rails on hero close-up chairs (03c Target!)
+    # (Skip microscopic 5mm tacks on distant 6-Max wing chairs so pullman_express_table.glb stays lean <= 495 KB!)
+    if node_origin is None:
+        for tx_stud in (-0.132, -0.088, -0.044, 0.0, 0.044, 0.088, 0.132):
+            wx_st2, wz_st2 = to_world(tx_stud, -0.094)
+            b.add_part(
+                node_name,
+                brass_sabot,
+                make_cylinder_geom(0.0072, 0.007, segs=5, pos=(wx_st2, 0.168, wz_st2), rot=(math.pi * 0.5, ry, 0.0)),
+                node_origin=orig,
+            )
+        for sx_stud in (-0.150, 0.150):
+            for ty_stud in (-0.095, -0.005, 0.085):
+                wx_st3, wz_st3 = to_world(sx_stud, -0.094 - (ty_stud + 0.12) * 0.032)
+                b.add_part(
+                    node_name,
+                    brass_sabot,
+                    make_cylinder_geom(0.0068, 0.007, segs=5, pos=(wx_st3, ty_stud, wz_st3), rot=(math.pi * 0.5, ry, 0.0)),
+                    node_origin=orig,
+                )
+    # Sculpted curved mahogany & cognac-pad armrests framing both flanks cleanly
+    for sx_arm in (-0.212, 0.212):
+        wx_ar, wz_ar = to_world(sx_arm, 0.005)
+        b.add_part(
+            node_name,
+            walnut_frame,
+            make_rounded_box_geom(0.038, 0.030, 0.285, corner_r=0.012, bevel=0.006, corner_segs=1, bevel_segs=1, pos=(wx_ar, -0.160, wz_ar), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+        wx_ap, wz_ap = to_world(sx_arm, 0.122)
+        b.add_part(
+            node_name,
+            walnut_frame,
+            make_cylinder_geom(0.016, 0.195, segs=8, bevel=0.003, pos=(wx_ap, -0.260, wz_ap)),
             node_origin=orig,
         )
 
@@ -1093,9 +1122,10 @@ def build_pullman_express():
     russian_tea = b.mat("AmberRussianTea", (0.62, 0.28, 0.06), roughness=0.08, force_channel=6)
     bulb_opal = b.mat("WarmLampBulbGlass", (0.98, 0.88, 0.64), roughness=0.14, force_channel=6)
 
-    # Chair & storytelling corner-prop materials folded cleanly onto MasterWoodPBR (force_channel=0) -> +0 extra draw calls!
-    chair_velvet = b.mat("PullmanEmeraldVelvet", (0.068, 0.215, 0.165), roughness=0.88, force_channel=0)
-    chair_brass = b.mat("ChairPullmanBrass", (0.56, 0.43, 0.20), roughness=0.38, force_channel=0)
+    # Stage 3 #9 (03c Pullman Target): Warm burnished cognac tufted leather chairs with studded brass tacks
+    # (pops cleanly against emerald velvet drapes + emerald filigree baize, folded onto MasterWoodPBR -> +0 draws!)
+    chair_velvet = b.mat("PullmanCognacLeather", (0.34, 0.165, 0.082), roughness=0.58, force_channel=0)
+    chair_brass = b.mat("ChairPullmanBrass", (0.76, 0.58, 0.24), roughness=0.30, force_channel=0)
     ticket_cream = b.mat("OrientTicketCream", (0.91, 0.85, 0.72), roughness=0.76, force_channel=0)
     ticket_crimson = b.mat("OrientTicketCrimson", (0.52, 0.11, 0.13), roughness=0.68, force_channel=0)
     matchbook_navy = b.mat("WagonsLitsNavy", (0.09, 0.14, 0.27), roughness=0.62, force_channel=0)
@@ -1106,12 +1136,50 @@ def build_pullman_express():
     paper = b.mat("WagonsLitsPaper", (0.95, 0.91, 0.82), roughness=0.82)
     chamois = b.mat("IvoryChamois", (0.86, 0.79, 0.66), roughness=0.82)
 
-    # 1. Rounded-Corner French-Polished Walnut Marquetry Booth Table (0.90m x 0.72m) + Flush Brass Outer Trim + Pebbled Saddle-Leather Inset (top strictly at Y = 0.000m!)
-    #    ZERO interior casino / boxwood betting-box grid lines!
-    b.add_part("PullmanStaticTable", walnut, make_rounded_box_geom(0.90, 0.044, 0.72, corner_r=0.040, bevel=0.011, corner_segs=6, pos=(0.0, -0.024, 0.0)))
-    b.add_part("PullmanStaticTable", walnut_dark, make_rounded_box_geom(0.78, 0.058, 0.60, corner_r=0.024, bevel=0.005, corner_segs=3, pos=(0.0, -0.068, 0.0)))
-    b.add_part("PullmanStaticTable", brass, make_rounded_box_geom(0.792, 0.005, 0.612, corner_r=0.028, bevel=0.0014, corner_segs=5, pos=(0.0, -0.0028, 0.0)))
+    # 1. Rounded-Corner French-Polished Walnut Marquetry Booth Table (0.90m x 0.72m) + Sculpted Raised Ogee Perimeter Rail (+8.5mm lip framing the recessed emerald baize well!)
+    #    + Gleaming Recessed Antique-Brass Mitered Inlay Frame + 4 Corner Escutcheon Plates + Playfield Inset (top strictly at Y = 0.000m!)
+    b.add_part("PullmanStaticTable", walnut, make_rounded_box_geom(0.90, 0.046, 0.72, corner_r=0.040, bevel=0.012, corner_segs=6, pos=(0.0, -0.025, 0.0)))
+    b.add_part("PullmanStaticTable", walnut_dark, make_rounded_box_geom(0.78, 0.060, 0.60, corner_r=0.024, bevel=0.005, corner_segs=3, pos=(0.0, -0.069, 0.0)))
+    # Sculpted 3D raised burled-walnut ogee perimeter bolster rails (+8.5mm physical lip casting real directional rim shadows onto the baize!)
+    for sz_r in (-0.330, 0.330):
+        b.add_part("PullmanStaticTable", walnut, make_rounded_box_geom(0.884, 0.016, 0.056, corner_r=0.022, bevel=0.0065, corner_segs=2, bevel_segs=2, pos=(0.0, 0.001, sz_r)))
+    for sx_r in (-0.420, 0.420):
+        b.add_part("PullmanStaticTable", walnut, make_rounded_box_geom(0.056, 0.016, 0.660, corner_r=0.022, bevel=0.0065, corner_segs=2, bevel_segs=2, pos=(sx_r, 0.001, 0.0)))
+    # Raised inner antique-brass recessed molding frame + 4 sculptural brass corner escutcheons framing the recessed emerald baize well!
+    brass_well_ring = make_rounded_box_rail_path(0.394, 0.304, corner_r=0.026, y=0.0022)
+    b.add_part("PullmanStaticTable", brass, make_swept_tube_geom(brass_well_ring, 0.0046, 0.0034, tube_segs=8, closed=True))
+    for sx_e in (-1.0, 1.0):
+        for sz_e in (-1.0, 1.0):
+            b.add_part("PullmanStaticTable", brass, make_rounded_box_geom(0.044, 0.0032, 0.016, corner_r=0.002, bevel=0.0008, corner_segs=1, bevel_segs=1, pos=(sx_e * 0.402, 0.0092, sz_e * 0.332)))
+            b.add_part("PullmanStaticTable", brass, make_rounded_box_geom(0.016, 0.0032, 0.044, corner_r=0.002, bevel=0.0008, corner_segs=1, bevel_segs=1, pos=(sx_e * 0.422, 0.0092, sz_e * 0.312)))
+    b.add_part("PullmanStaticTable", brass, make_rounded_box_geom(0.794, 0.005, 0.614, corner_r=0.028, bevel=0.0016, corner_segs=5, pos=(0.0, -0.0028, 0.0)))
     b.add_part("PullmanStaticTable", tobacco, make_rounded_box_geom(0.780, 0.006, 0.600, corner_r=0.026, bevel=0.002, corner_segs=5, pos=(0.0, -0.0030, 0.0)))
+
+    # 1A. Optional 03c Stitched Cognac Saddle-Leather Discard Tray Node (`PullmanDiscardTray`, positioned at Portrait Gin/C8 right discard slot (+0.078, 0, -0.128))
+    #     Sized 0.108m x 0.138m so a crisp 9mm cognac saddle-leather beveled border + 4 tiny brass corner rivets frame the discard card cleanly (03c_TARGET!)
+    tray_x, tray_z = 0.078, -0.128
+    tray_leather_pad = b.mat("PullmanDiscardLeather", (0.31, 0.148, 0.072), roughness=0.62, force_channel=0)
+    tray_leather_well = b.mat("PullmanDiscardWell", (0.18, 0.088, 0.044), roughness=0.76, force_channel=0)
+    b.add_part(
+        "PullmanDiscardTray",
+        tray_leather_pad,
+        make_rounded_box_geom(0.108, 0.0036, 0.138, corner_r=0.010, bevel=0.0014, corner_segs=2, bevel_segs=1, pos=(tray_x, 0.0018, tray_z)),
+        node_origin=(tray_x, 0.0, tray_z),
+    )
+    b.add_part(
+        "PullmanDiscardTray",
+        tray_leather_well,
+        make_rounded_box_geom(0.092, 0.0014, 0.122, corner_r=0.007, bevel=0.0005, corner_segs=1, bevel_segs=1, pos=(tray_x, 0.0034, tray_z)),
+        node_origin=(tray_x, 0.0, tray_z),
+    )
+    for rx_t in (-0.046, 0.046):
+        for rz_t in (-0.061, 0.061):
+            b.add_part(
+                "PullmanDiscardTray",
+                chair_brass,
+                make_cylinder_geom(0.0022, 0.0016, segs=6, pos=(tray_x + rx_t, 0.0038, tray_z + rz_t)),
+                node_origin=(tray_x, 0.0, tray_z),
+            )
 
     # 1B. Modular 6-Max Pullman Walnut Drop-Leaf Wings (TableLeaf_6Max: 1 MasterWoodPBR mesh expanding to 1.16m x 0.72m!)
     for side_x in (-1.0, 1.0):
@@ -1524,22 +1592,26 @@ def build_velvet_club():
         make_lofted_ring_solid(oval_6max_ring, 0.038, bevel=0.010, bevel_segs=2, sx_uv=1.05, sz_uv=0.76, pos=(0.0, -0.030, 0.0)),
     )
 
-    # 2. Continuous 60-point Swept Tufted Saddle-Leather Padded Bolster Rail around the outer kidney arc
+    # 2. Plump Continuous 60-point Swept Tufted Saddle-Leather Padded Bolster Rail + Gleaming Inner Antique-Brass Piping Ring!
     bolster_pts = []
+    piping_pts = []
     bolster_samples = 60
     for k in range(bolster_samples):
         t = k / (bolster_samples - 1)
         th = math.pi * (0.86 + t * 1.28)
         bx_p, bz_p = sample_kidney_point(th, rx=0.442, rz=0.352, ear_forward=0.038, waist_indent=0.024, power=0.72)
-        bolster_pts.append((bx_p, 0.011, bz_p))
-    b.add_part("VelvetClubStaticTable", tufted, make_swept_tube_geom(bolster_pts, radius_x=0.026, radius_y=0.015, tube_segs=12, closed=False))
+        bolster_pts.append((bx_p, 0.014, bz_p))
+        px_i, pz_i = sample_kidney_point(th, rx=0.415, rz=0.330, ear_forward=0.035, waist_indent=0.022, power=0.72)
+        piping_pts.append((px_i, 0.0042, pz_i))
+    b.add_part("VelvetClubStaticTable", tufted, make_swept_tube_geom(bolster_pts, radius_x=0.032, radius_y=0.020, tube_segs=14, closed=False))
+    b.add_part("VelvetClubStaticTable", brass, make_swept_tube_geom(piping_pts, radius_x=0.0046, radius_y=0.0036, tube_segs=8, closed=False))
 
-    # 21 Domed Antique-Brass Upholstery Tacks along outer rim of the continuous leather bolster
+    # 21 Bold Domed Antique-Brass Upholstery Tacks along outer rim of the plush continuous leather bolster
     for k in range(21):
         t = 0.03 + (k / 20.0) * 0.94
         th = math.pi * (0.86 + t * 1.28)
         tx_p, tz_p = sample_kidney_point(th, rx=0.456, rz=0.365, ear_forward=0.040, waist_indent=0.025, power=0.72)
-        b.add_part("VelvetClubStaticTable", brass, make_cylinder_geom(0.004, 0.004, segs=10, bevel=0.0012, pos=(tx_p, 0.019, tz_p)))
+        b.add_part("VelvetClubStaticTable", brass, make_cylinder_geom(0.0056, 0.0055, segs=10, bevel=0.0018, pos=(tx_p, 0.025, tz_p)))
 
     # 3. Twin Turned Regency Mahogany Baluster Pedestals + Stretcher + Splayed Tripod Legs w/ Brass Castors reaching FLOOR_Y = -0.74m!
     club_ped_prof = [

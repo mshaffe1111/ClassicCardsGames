@@ -823,12 +823,14 @@ class GlbSceneBuilder:
             json_bytes += b" "
 
         total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_chunks)
-        with open(out_path, "wb") as f:
+        tmp_path = out_path + ".tmp"
+        with open(tmp_path, "wb") as f:
             f.write(struct.pack("<III", 0x46546C67, 2, total_len))
             f.write(struct.pack("<II", len(json_bytes), 0x4E4F534A))
             f.write(json_bytes)
             f.write(struct.pack("<II", len(bin_chunks), 0x004E4942))
             f.write(bin_chunks)
+        os.replace(tmp_path, out_path)
 
         prim_total = sum(len(m["primitives"]) for m in gltf_meshes)
         print(f"Exported {os.path.basename(out_path)}: {os.path.getsize(out_path)/1024:.1f} KB, {len(gltf_nodes)} nodes, {prim_total} draw primitives")
@@ -1218,34 +1220,61 @@ def _add_park_cedar_chair(b: GlbSceneBuilder, node_name, sx, sz, ry, chair_slat,
             node_origin=orig,
         )
 
-    # 5. Heavy, nearly-vertical park-bench backrest uprights + 3 sculpted horizontal cedar slats (up to Y = +0.25m)
-    for dx in (-0.178, 0.178):
-        wx, wz = to_world(dx, -0.132)
+    # 5. Stage 3 #10 (01b / 04b Park Target): Curved ergonomic European slatted wooden garden armchair
+    #    Slightly splayed shoulder-hugging uprights + curved crest rail + 5 vertical contoured cedar slats + sculpted wooden armrests!
+    for sign_x in (-1.0, 1.0):
+        wx, wz = to_world(sign_x * 0.192, -0.134)
         b.add_part(
             node_name,
             timber,
-            make_rounded_box_geom(0.042, 0.60, 0.040, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx, -0.045, wz), rot=(-0.035, ry, 0.0)),
+            make_rounded_box_geom(0.040, 0.595, 0.040, corner_r=0.009, bevel=0.005, corner_segs=1, bevel_segs=1, pos=(wx, -0.045, wz), rot=(-0.042, ry, -sign_x * 0.045)),
             node_origin=orig,
         )
-    for ry_slat, h_rail in ((-0.12, 0.058), (0.04, 0.062), (0.195, 0.072)):
-        lz = -0.138 - (ry_slat + 0.15) * 0.035
-        wx, wz = to_world(0.0, lz)
+        # Sculpted wooden side armrest + sturdy front support post hugging seated shoulders cleanly (04b Target!)
+        wx_a, wz_a = to_world(sign_x * 0.205, 0.010)
         b.add_part(
             node_name,
             chair_slat,
-            make_rounded_box_geom(0.42, h_rail, 0.024, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(wx, ry_slat, wz), rot=(-0.035, ry, 0.0)),
+            make_rounded_box_geom(0.042, 0.028, 0.295, corner_r=0.011, bevel=0.005, corner_segs=1, bevel_segs=1, pos=(wx_a, -0.155, wz_a), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+        wx_p, wz_p = to_world(sign_x * 0.198, 0.128)
+        b.add_part(
+            node_name,
+            timber,
+            make_rounded_box_geom(0.032, 0.195, 0.032, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx_p, -0.258, wz_p), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+    # Gently curved upper crest rail & lower lumbar cross-rail
+    for ry_rail, h_rail, curve_z in ((-0.155, 0.046, -0.130), (0.210, 0.068, -0.154)):
+        wx, wz = to_world(0.0, curve_z)
+        b.add_part(
+            node_name,
+            chair_slat,
+            make_rounded_box_geom(0.430, h_rail, 0.028, corner_r=0.010, bevel=0.005, corner_segs=2, bevel_segs=1, pos=(wx, ry_rail, wz), rot=(-0.042, ry, 0.0)),
+            node_origin=orig,
+        )
+    # 5 contoured vertical cedar back slats arranged along a gentle shoulder-hugging curve (04b Target!)
+    for sx_slat in (-0.126, -0.063, 0.0, 0.063, 0.126):
+        arc_dz = -0.014 * (1.0 - (sx_slat / 0.16) ** 2)
+        wx_sl, wz_sl = to_world(sx_slat, -0.140 + arc_dz)
+        b.add_part(
+            node_name,
+            chair_slat,
+            make_rounded_box_geom(0.036, 0.345, 0.018, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx_sl, 0.028, wz_sl), rot=(-0.042, ry, 0.0)),
             node_origin=orig,
         )
 
 
 def build_park_bench():
     b = GlbSceneBuilder()
-    # Rich oiled Western Red Cedar heartwood planks with authentic plank-to-plank redwood/honey variation (>= 8.5:1 WCAG contrast vs cream cards!)
-    cedar_a = b.mat("CedarPlankA", (0.325, 0.182, 0.098), roughness=0.52)
-    cedar_b = b.mat("CedarPlankB", (0.285, 0.158, 0.086), roughness=0.56)
-    cedar_c = b.mat("CedarPlankC", (0.355, 0.200, 0.108), roughness=0.50)
-    cedar_d = b.mat("CedarPlankD", (0.305, 0.170, 0.092), roughness=0.54)
-    cedar_e = b.mat("CedarPlankE", (0.338, 0.188, 0.102), roughness=0.52)
+    # Rich warm toasted honey-walnut oiled Western Red Cedar planks matching 01b_park_hector_TARGET.jpg
+    # (warmed R/G and cooled B vs dusty-plum shadows so sunlit cedar pops crisply against cream cards!)
+    cedar_a = b.mat("CedarPlankA", (0.365, 0.207, 0.070), roughness=0.52)
+    cedar_b = b.mat("CedarPlankB", (0.325, 0.183, 0.060), roughness=0.56)
+    cedar_c = b.mat("CedarPlankC", (0.395, 0.225, 0.080), roughness=0.50)
+    cedar_d = b.mat("CedarPlankD", (0.345, 0.195, 0.066), roughness=0.54)
+    cedar_e = b.mat("CedarPlankE", (0.378, 0.213, 0.074), roughness=0.52)
 
     # All non-plank chassis, legs, bolts & grounded tabletop props route to MasterWoodPBR (force_channel=0)
     # so ParkBenchStaticTable compiles to strictly 2 material primitives (MasterPlayfieldPBR + MasterWoodPBR)!
@@ -1271,28 +1300,44 @@ def build_park_bench():
     chamois = b.mat("IvoryChamois", (0.86, 0.79, 0.66), roughness=0.82)
     glass = b.mat("LoupeCrystal", (0.78, 0.89, 0.92), roughness=0.06, metallic=0.10)
 
-    # 5 hand-milled chamfered Western Red Cedar planks (0.92m x 0.74m outer footprint) + deep recessed shadow sub-deck
-    b.add_part("ParkBenchStaticTable", timber_shade, make_simple_box_geom(0.88, 0.016, 0.70, pos=(0.0, -0.022, 0.0)))
+    # 5 hand-milled heavy chamfered Western Red Cedar planks (0.92m x 0.74m outer footprint) + ultra-dark recessed shadow sub-deck
+    # Stage 3 Sculptural Relief (01b Target): chunky 44mm boards, 7.4mm physical recessed plank trenches, 7.8mm beveled shoulders catching rim light!
+    trough_dark = b.mat("CedarShadowTrough", (0.036, 0.020, 0.012), roughness=0.92, force_channel=0)
+    b.add_part("ParkBenchStaticTable", trough_dark, make_simple_box_geom(0.90, 0.018, 0.72, pos=(0.0, -0.022, 0.0)))
     planks = [cedar_a, cedar_b, cedar_c, cedar_d, cedar_e]
-    plank_d = 0.1448
-    gap = 0.0040
+    plank_d = 0.1414
+    gap = 0.0074
     start_z = -2 * (plank_d + gap)
-    plank_micro_y = (0.0, -0.0004, 0.0003, -0.0003, 0.0002)
+    plank_micro_y = (0.0, -0.0006, 0.0005, -0.0005, 0.0003)
     for i in range(5):
         pz = start_z + i * (plank_d + gap)
-        ring_p = make_rounded_ring_xz(0.46, plank_d * 0.5, 0.011, corner_segs=2)
+        ring_p = make_rounded_ring_xz(0.46, plank_d * 0.5, 0.012, corner_segs=2)
         b.add_part(
             "ParkBenchStaticTable",
             planks[i],
             make_lofted_ring_solid(
-                ring_p, 0.036, bevel=0.0052, bevel_segs=2,
-                sx_uv=0.92, sz_uv=plank_d, pos=(0.0, -0.018 + plank_micro_y[i], pz), bottom_cap=False,
+                ring_p, 0.044, bevel=0.0078, bevel_segs=3,
+                sx_uv=0.92, sz_uv=plank_d, pos=(0.0, -0.022 + plank_micro_y[i], pz), bottom_cap=False,
             ),
         )
-        # Sculpted domed hammered-bronze carriage bolts with flush washer rings near outer plank ends
-        bolt_dome = [(0.0095, 0.0), (0.0095, 0.0008), (0.0072, 0.0009), (0.0062, 0.0024), (0.0, 0.0032)]
+        # Sculpted domed hammered-bronze carriage bolts with flush stepped washer rings near outer plank ends
+        bolt_dome = [(0.0115, 0.0), (0.0115, 0.0010), (0.0084, 0.0012), (0.0072, 0.0032), (0.0, 0.0044)]
         for bx in (-0.422, 0.422):
             b.add_part("ParkBenchStaticTable", bronze_bolt, make_lathe_geom(bolt_dome, segs=8, pos=(bx, plank_micro_y[i], pz)))
+
+    # Sculpted heavy hammered-bronze corner fascia angle brackets clasping the chunky cedar table corners (+0 extra draw calls!)
+    for sx_c in (-1.0, 1.0):
+        for sz_c in (-1.0, 1.0):
+            b.add_part(
+                "ParkBenchStaticTable",
+                bronze_bolt,
+                make_beveled_box_geom(0.056, 0.030, 0.009, bevel=0.0018, corner_segs=1, bevel_segs=1, pos=(sx_c * 0.432, -0.024, sz_c * 0.371)),
+            )
+            b.add_part(
+                "ParkBenchStaticTable",
+                bronze_bolt,
+                make_beveled_box_geom(0.009, 0.030, 0.056, bevel=0.0018, corner_segs=1, bevel_segs=1, pos=(sx_c * 0.461, -0.024, sz_c * 0.342)),
+            )
 
     # ZERO casino brass/gold betting-box inlay dividers on rustic cedar picnic planks!
 

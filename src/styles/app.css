@@ -4424,9 +4424,27 @@ body .bc-layer .bc-banter__copy {
   opacity: 1 !important;
 }
 
+/* [Lead C5 Catch #2 s3_04c_velvet_4p_bj_reveal_p448] Prevent short 1-2 word quotes from collapsing `.bc-banter`
+   narrower than its centered brass speaker tab (`HECTOR · GRANDMASTER`) & keep tab strictly inside its frame (`0px` on `[💬]`)! */
+body .bc-layer[data-orientation='portrait'] .bc-banter {
+  min-width: min(236px, calc(100vw - 122px)) !important;
+}
+
+body .bc-layer[data-orientation='portrait'][data-pip-active='true'] .bc-banter {
+  min-width: min(214px, calc(100vw - 184px)) !important;
+}
+
 body .bc-layer .bc-banter__speaker {
-  top: -15px !important;
+  top: -11px !important;
   z-index: 5 !important;
+  max-width: calc(100% - 16px) !important;
+  overflow: hidden !important;
+  text-overflow: clip !important;
+}
+
+body .bc-layer[data-orientation='portrait'][data-pip-active='true'] .bc-banter__speaker {
+  font-size: 10.5px !important;
+  padding: 1px 8px !important;
 }
 
 /* [q4_12_l915 Cold-Eye Catch] On short Mobile Landscape (`<= 539px` tall), `.bc-banter` parks at `top: 6px`, so `-15px`
@@ -11695,8 +11713,11 @@ body:has(.bc-layer[data-split-screen='rival_vs_rival']) .poker-action-dock {
    - Merges `Bet $25` + `◆ 21+3 5:1+` onto ONE sleek 26px baseline (hides redundant `Bank $1,000` already shown in top ribbon & bottom-left ledger!).
    - Drops total dock height by ~58px on 390x844 (dockTop >= 662px) and ~42px on 360x660 (dockTop >= 492px), leaving 3D green $25 chip & 21+3 felt diamond 100% uncovered! */
 @media (max-width: 759px) and (min-height: 540px) {
+  /* [Auditor Stage-3 24px Safe-Bottom P0 Fix] Anchor Blackjack Wager Dock strictly ABOVE
+     `--bottom-rail-height` (`46px + var(--safe-bottom)`) + `8px` open air so `[Clear][2x][Deal]`
+     NEVER collides over `You · $1,000` or `[🔍]` on real Pixel 11 Pro XL gesture bars! */
   .casino-dock-anchor:has(.bj-wager-dock) {
-    bottom: calc(38px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 8px) !important;
   }
   .bj-wager-dock {
     display: grid;
@@ -11736,7 +11757,7 @@ body:has(.bc-layer[data-split-screen='rival_vs_rival']) .poker-action-dock {
 
 @media (max-width: 379px) and (min-height: 540px) {
   .casino-dock-anchor:has(.bj-wager-dock) {
-    bottom: calc(34px + env(safe-area-inset-bottom, 0px)) !important;
+    bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 6px) !important;
   }
   .bj-wager-dock {
     row-gap: 4px;
@@ -12870,11 +12891,12 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
     transform: translateX(-50%);
     z-index: 26;
   }
-  /* r6_11: During 844x390 DEALER PEEK camera closeup, shift player's total pill left beside You so [18] NEVER sits over Hector's hole card! */
+  /* [Lead P0 s3_08_velvet_4p_bj_l998.png] During Landscape DEALER PEEK camera closeup, shift player's total pill
+     cleanly RIGHT of `You · $975` (`x ≈ 206..345px` with 24px safe-left) so `[10]` NEVER clips `$975`! */
   body[data-camera-preset='bj_dealer_peek'] .casino-dock-anchor > .bj-player-totals-row,
   body:has([data-testid='bc-climax-chyron'][data-tone='peek']) .casino-dock-anchor > .bj-player-totals-row,
   body:has(.bc-chyron[data-tone='peek']) .casino-dock-anchor > .bj-player-totals-row {
-    left: 268px;
+    left: max(364px, 42vw);
     transform: none;
   }
   .bj-dealer-total-anchor {
@@ -13306,9 +13328,9 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
     display: inline-block;
   }
 
+  /* [c6_04 Fix] Rely on JS `.is-yielded` (which checks REAL computed opacity/rect inside the center cornice bay)
+     and visible docked North medallion — NEVER hide on opacity-0 hidden `.bc-chyron`! */
   .parlor-top-cornice__title.is-yielded,
-  body:has([data-testid='bc-chyron']:not([hidden]):not(:empty)) .parlor-top-cornice__title,
-  body:has(.bc-chyron:not([hidden]):not(:empty)) .parlor-top-cornice__title,
   .parlor-table-chrome:has(.seat-medallion-anchor.is-cornice-docked:not(.is-offscreen):not(.is-macro-hidden):not(.is-multifeed-hidden)) .parlor-top-cornice__title {
     opacity: 0;
   }
@@ -13463,7 +13485,7 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
       and wrap cleanly on narrow screens so rival asks NEVER collide behind top-right `[◎]` or clip off the right border! */
 .gofish-ask-ribbon {
   position: fixed;
-  top: calc(max(8px, var(--safe-top)) + 52px);
+  top: calc(var(--cornice-bottom, calc(52px + var(--safe-top, 0px))) + 4px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 12;
@@ -13853,25 +13875,37 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
 }
 
 @media (max-width: 759px) and (min-height: 540px) {
-  /* 1. Monumental Multi-Faceted Sculpted Antique-Bronze Art-Deco Top Cornice Bridge (02b_TARGET / 01b_TARGET 1:1) */
+  /* 1. [STAGE 3 #1 FIX] Pixel 11 Pro XL Safe-Area Zero-Slab Top Cornice Bridge:
+     - KILLS `#4f3a1a` flat brown notch slab across `0..var(--safe-top)`!
+     - Paints a sleek obsidian status-bar scrim strictly behind the camera punch-hole (`0..var(--safe-top)`),
+       and seats our baked 3x photographic brushed-brass Art-Deco cornice (`top_cornice_bridge_3x.webp`)
+       flush at `top: var(--safe-top)` (`height: 52px`), matching `--cornice-bottom` 1:1 with Broadcast! */
   .parlor-top-cornice {
     position: fixed;
     top: 0;
     left: 0;
     right: 0;
-    height: calc(52px + var(--safe-top));
+    height: var(--cornice-bottom, calc(52px + var(--safe-top, 0px)));
     z-index: var(--z-topbar-cornice, 18);
     display: flex;
     align-items: flex-end;
     justify-content: space-between;
-    padding-top: var(--safe-top);
-    background-color: #4f3a1a;
-    background-image: var(--ui-cornice-bridge-02b);
-    background-size: 100% calc(52px);
-    background-position: left bottom;
-    background-repeat: no-repeat;
+    padding-top: var(--safe-top, 0px);
+    background-color: transparent;
+    background-image:
+      var(--ui-mat-cornice-bridge-3x),
+      linear-gradient(
+        180deg,
+        rgba(6, 9, 14, 0.94) 0%,
+        rgba(9, 13, 19, 0.84) var(--safe-top, 0px),
+        transparent var(--safe-top, 0px)
+      );
+    background-size: 100% var(--cornice-height, 52px), 100% 100%;
+    background-position: left bottom, left top;
+    background-repeat: no-repeat, no-repeat;
     border: none;
-    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.72);
+    box-shadow: none;
+    filter: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.72));
     pointer-events: none;
   }
 
@@ -13882,13 +13916,14 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
 
   .parlor-top-cornice__bridge {
     position: absolute;
-    left: 64px;
-    right: 112px;
-    top: var(--safe-top);
-    bottom: 2px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+    left: 24.5% !important;
+    right: 24.5% !important;
+    top: calc(var(--safe-top, 0px) + 10px) !important;
+    height: 34px !important;
+    bottom: auto !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     background: none;
     border: none;
     pointer-events: none;
@@ -13899,30 +13934,44 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
     z-index: var(--z-topbar, 20) !important;
   }
 
-  /* Embed solid embossed antique-gold [🏠], [📹 TV/POV/TOP/↺], and [⚙] DIRECTLY INTO the sculpted bronze cornice wells (ZERO floating 1px black CSS boxes & ZERO seam split!) */
+  /* [Producer 22:18 EST Mandatory Centering Fix] Vertically center [🏠], [📹 TV/POV/TOP/↺], and [⚙]
+     DEAD-CENTER (`safe-top + 27px`, <= 1px delta!) inside the walnut cornice channel (`y = 10.4..44.2px`, mid = 27.3px)!
+     Overrides legacy `align-items: flex-start` at app.css:2602 that pushed icons 6px high against the top molding! */
   .brass-pin,
   .camera-view-btn {
     z-index: var(--z-topbar, 20);
+    height: 44px !important;
+    min-height: 44px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
   }
 
   .brass-pin--top-left {
-    top: calc(var(--safe-top) + 3px);
-    left: max(5px, var(--safe-left));
+    top: calc(var(--safe-top, 0px) + 5px) !important;
+    left: max(5px, var(--safe-left, 0px)) !important;
   }
 
   .brass-pin--top-right {
-    top: calc(var(--safe-top) + 3px);
-    right: max(4px, var(--safe-right));
+    top: calc(var(--safe-top, 0px) + 5px) !important;
+    right: max(1px, var(--safe-right, 0px)) !important;
   }
 
   .camera-view-btn {
-    top: calc(var(--safe-top) + 3px);
-    right: calc(max(4px, var(--safe-right)) + 44px);
-    max-width: 54px;
+    top: calc(var(--safe-top, 0px) + 5px) !important;
+    right: calc(max(1px, var(--safe-right, 0px)) + 36px) !important;
+    max-width: 48px;
   }
 
   #ui-root .parlor-table-chrome .brass-pin__coin,
   #ui-root .parlor-table-chrome .camera-view-btn__plate {
+    height: 36px !important;
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
     background-color: transparent;
     background-image: none;
     border: none;
@@ -13949,13 +13998,30 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
   }
 }
 
-/* Landscape & Desktop (04b): circular machined watch-bezel antique-brass medallions leaving pond/sky wide open! */
+/* Landscape & Desktop (04b): circular machined watch-bezel antique-brass medallions leaving pond/sky wide open — dead-level vertically! */
 @media (max-height: 539px), (min-width: 760px) {
-  .brass-pin {
-    z-index: var(--z-topbar, 20);
-  }
+  .brass-pin,
   .camera-view-btn {
     z-index: var(--z-topbar, 20);
+    height: 44px !important;
+    min-height: 44px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+  }
+  .brass-pin--top-left,
+  .brass-pin--top-right,
+  .camera-view-btn {
+    top: max(8px, var(--safe-top, 0px)) !important;
+  }
+  #ui-root .parlor-table-chrome .brass-pin__coin,
+  #ui-root .parlor-table-chrome .camera-view-btn__plate {
+    margin: 0 !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
   }
   #ui-root .parlor-table-chrome .brass-pin__coin {
     border-radius: 999px;
@@ -14221,13 +14287,13 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
   color: #fff9e6;
 }
 
-/* 5. Diamond-Flanked (◆) Hairline Bronze Felt Prompt Plaque (03c) & Frameless Gold Peek Inscription (01b/02b/04b) */
+/* 5. Real 3D Cast-Brass & Diamond-Studded Felt Prompt Plaque (ALL 8 Games — kills flat Phase-2 SVG!) */
 .turn-whisper-pill {
   border-style: solid !important;
-  border-width: 5px 24px !important;
+  border-width: 6px 22px !important;
   border-color: transparent !important;
-  border-image-source: var(--ui-9slice-felt-plaque) !important;
-  border-image-slice: 8 24 8 24 fill !important;
+  border-image-source: var(--ui-mat-felt-plaque-3x) !important;
+  border-image-slice: 22 96 22 96 fill !important;
   border-image-repeat: stretch !important;
   border-radius: 0 !important;
   background: transparent !important;
@@ -14238,7 +14304,7 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
   font-weight: 800;
   letter-spacing: 0.02em;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.98) !important;
-  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.80));
 }
 
 .turn-whisper-pill::before {
@@ -14255,15 +14321,17 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
 
 /* 01b / 02b / 04b Frameless Embossed Gold Peek Hint (ZERO dark oval capsule AND ZERO double `• ♦` bullets!) */
 .poker-squeeze-hint {
-  padding: 2px 10px;
+  padding: 0 10px;
+  margin-bottom: -1px;
   border: none;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
   color: #f3dfb0;
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
+  line-height: 1.15;
   letter-spacing: 0.015em;
   text-shadow: var(--optical-halo-strong);
 }
@@ -14274,7 +14342,7 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
   display: none !important;
 }
 
-/* 6. Full-Width Warm Burnished Walnut & Stitched Saddle-Leather Bottom Console Rail (02b_TARGET / 08_TARGET) */
+/* 6. [STAGE 3 #8] Unboxed Single-Plank Hand-Rubbed Walnut Bottom Rail (02b_TARGET — ZERO 3 boxed bottom-right rectangles!) */
 @media (max-width: 759px) and (min-height: 540px) {
   .parlor-thumb-console {
     left: 0 !important;
@@ -14282,44 +14350,71 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
     bottom: 0 !important;
     width: 100vw !important;
     max-width: 100vw !important;
-    height: calc(46px + var(--safe-bottom)) !important;
-    padding: 4px max(10px, var(--safe-right)) calc(3px + var(--safe-bottom)) max(10px, var(--safe-left)) !important;
-    background-color: var(--leather-rail-solid) !important;
-    background-image: var(--ui-walnut-leather-rail) !important;
-    background-size: 240px 100% !important;
-    background-repeat: repeat-x !important;
-    box-shadow: var(--leather-rail-shadow) !important;
-    border: none !important;
+    height: var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) !important;
+    padding: 3px max(10px, var(--safe-right)) calc(3px + var(--safe-bottom, 0px)) max(10px, var(--safe-left)) !important;
+    background-color: #1f140b !important;
+    background-image: var(--ui-mat-walnut-rail-3x) !important;
+    background-size: 100% var(--footer-h, 46px) !important;
+    background-position: left top !important;
+    background-repeat: no-repeat !important;
+    border-top: 2px solid #e6c16a !important;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 246, 212, 0.44),
+      inset 0 -2px 0 rgba(56, 36, 10, 0.88),
+      0 -6px 20px rgba(0, 0, 0, 0.72) !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
     border-radius: 0 !important;
     z-index: var(--z-bottom-rail, 22) !important;
   }
 
   .parlor-thumb-console .console-tool-btn {
-    height: 36px;
-    min-height: 36px;
-    min-width: 40px;
-    color: #e8c370;
-    padding: 0 7px;
+    height: 44px;
+    min-height: 44px;
+    min-width: 44px;
+    color: #f0cf82;
+    padding: 0 3px;
   }
 
   .parlor-thumb-console .parlor-utility-tray {
     display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
   }
 
-  /* Recessed antique-bronze beveled wells around bottom utility tools (08_TARGET & 02b_TARGET HUD bevel density!) */
+  /* [North Star 01b/02b/08 Unified Machined Bottom Rail] Recessed carved walnut & beveled antique-brass key sockets
+     around `[Deck/Pot]`, `[🔍]`, `[☰]` inside full 44x44px hitboxes -> closes `01b_park_hector` HUD craft gate (`74% -> 86%+`)! */
   .parlor-thumb-console .parlor-utility-tray .console-tool-btn {
-    border-radius: 6px;
-    border: 1.4px solid rgba(226, 186, 100, 0.62);
-    background: linear-gradient(180deg, rgba(35, 25, 16, 0.86) 0%, rgba(21, 15, 10, 0.94) 100%);
+    border-radius: 8px;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    padding: 0 2px;
+    height: 44px;
+    min-height: 44px;
+    filter: drop-shadow(0 1.5px 2px rgba(0, 0, 0, 0.88));
+    transition: transform 110ms var(--ease-spring), filter 120ms ease;
+  }
+
+  .parlor-thumb-console .parlor-utility-tray .console-tool-btn__plate {
+    min-width: 34px;
+    height: 32px;
+    padding: 0 6px;
+    border: 1.5px solid #dfba64;
+    border-radius: 7px;
+    background: linear-gradient(180deg, #3c2917 0%, #24170c 56%, #160e07 100%);
     box-shadow:
-      inset 0 1px 0 rgba(255, 242, 198, 0.28),
-      inset 0 -1.5px 2px rgba(10, 6, 2, 0.86),
-      0 2px 5px rgba(0, 0, 0, 0.56);
-    padding: 0 8px;
-    height: 33px;
-    min-height: 33px;
+      inset 0 1px 0 rgba(255, 246, 214, 0.56),
+      inset 0 -1.5px 2px rgba(8, 5, 2, 0.90),
+      0 0 0 1px rgba(48, 30, 8, 0.92),
+      0 2px 6px rgba(0, 0, 0, 0.78);
+    color: #fce29f;
+  }
+
+  .parlor-thumb-console .parlor-utility-tray .console-tool-btn:active {
+    transform: scale(0.92);
+    filter: brightness(1.18) drop-shadow(0 1px 1px rgba(0, 0, 0, 0.92));
   }
 
   .parlor-thumb-console .parlor-utility-tray .console-tool-btn + .console-tool-btn::before {
@@ -14369,9 +14464,33 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
     font-weight: 700 !important;
   }
 
-  /* [Lead rmq7_08] Seat Gin `Pass Upcard` flush on top lip of the 46px walnut rail (`-9px` lower top edge -> clears Hero's `K♣` corner!) */
+  /* [Auditor BUG-FC-02] Seat Gin `Pass Upcard` cleanly inside the open center channel of the 46px walnut bottom rail
+     on Portrait `>= 380px` (`0%` overlap on Hero's rightmost `Q♠ / K♥` across ALL 10/10 decks!), falling back flush
+     above the rail lip only on ultra-narrow `< 380px` SE screens. */
   .parlor-table-chrome[data-game='gin_rummy'] .parlor-thumb-console__tactical {
     bottom: calc(47px + var(--safe-bottom)) !important;
+  }
+
+  @media (min-width: 380px) {
+    .parlor-table-chrome[data-game='gin_rummy'] .parlor-thumb-console__tactical:has([data-testid='gin-pass-upcard']) {
+      bottom: calc(var(--safe-bottom, 0px) + 1px) !important;
+      left: 50% !important;
+      right: auto !important;
+      transform: translateX(-52%) !important;
+      z-index: calc(var(--z-bottom-rail, 22) + 2) !important;
+    }
+
+    .parlor-table-chrome[data-game='gin_rummy'] .console-tactical-chip[data-testid='gin-pass-upcard'] {
+      align-items: center !important;
+      height: 44px !important;
+    }
+
+    .parlor-table-chrome[data-game='gin_rummy'] .console-tactical-chip[data-testid='gin-pass-upcard'] > span {
+      min-height: 32px !important;
+      border-width: 5px 10px !important;
+      padding: 0 6px !important;
+      font-size: 13px !important;
+    }
   }
 
   .parlor-thumb-console__tools,
@@ -14409,9 +14528,9 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
     right: max(14px, var(--safe-right)) !important;
   }
 
-  /* Gin / Hearts / War / Card Games Portrait (03c + [BUG-RM1-11B]): stepped chamfered burnished-walnut tab resting flush
-     above the 46px bottom rail with full unclipped vertical clearance for `You · 26c · 0 Wars | R1/26`! */
-  #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked) {
+  /* Gin / Hearts / Card Games Portrait (03c + [BUG-RM1-11B]): stepped chamfered burnished-walnut tab resting flush
+     above the 46px bottom rail ONLY when NOT embedded inside the rail (`.is-rail-embedded` / `.is-rail-embedded-left`)! */
+  #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-rail-embedded):not(.is-rail-embedded-left) {
     top: auto !important;
     bottom: calc(46px + var(--safe-bottom)) !important;
     left: 0 !important;
@@ -14432,29 +14551,38 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
     z-index: var(--z-bottom-rail, 22) !important;
   }
 
-  /* [S21-DEFECT-05 & BUG-P2-G1-07] Portrait Go Fish Dual Monitors IDLE: seat `You • 0 Books` laser-level inside the 46px walnut rail */
+  /* [S21-DEFECT-05, BUG-P2-G1-07 & Auditor BUG-S3-M8-02B] Portrait Go Fish Dual Monitors / Old Maid / Go Fish IDLE:
+     seat `You • ...` laser-level inside the 46px walnut rail (`0px` overlap on cards or prompts!) */
   body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
   body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
-  #ui-root .parlor-table-chrome .human-ledger-pill.is-rail-embedded {
+  #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
     top: auto !important;
-    bottom: var(--safe-bottom) !important;
+    bottom: var(--safe-bottom, 0px) !important;
     height: 44px !important;
     display: inline-flex !important;
     align-items: center !important;
     left: 50% !important;
     right: auto !important;
-    transform: translateX(-56%) !important;
-    padding: 0 4px !important;
+    transform: translateX(-52%) !important;
+    padding: 0 6px !important;
     border: none !important;
     border-radius: 0 !important;
     clip-path: none !important;
     background: transparent !important;
     box-shadow: none !important;
     color: #f0d598 !important;
-    font-size: 13.5px !important;
+    font-size: 12.5px !important;
     white-space: nowrap !important;
-    max-width: calc(100vw - 224px) !important;
+    max-width: calc(100vw - 252px) !important;
     z-index: calc(var(--z-bottom-rail, 22) + 1) !important;
+  }
+
+  #ui-root .parlor-table-chrome[data-game='old_maid'] .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
+    left: 48% !important;
+    transform: translateX(-50%) !important;
+    max-width: 138px !important;
+    font-size: 11.5px !important;
+    letter-spacing: -0.02em !important;
   }
 
   /* [BUG-P2-G2-07] Portrait Dual Monitors STAGED ASK: yield `You • 0 Books` cleanly while `[Ask ... ▸]` CTA owns the bottom rail (0px over `[🔍][☰]`!) */
@@ -14465,15 +14593,13 @@ body:has(.bc-dual-monitors:not([hidden])) .gofish-target-strip {
     visibility: hidden !important;
   }
 
-  /* Lift Poker/BJ portrait casino dock cleanly above the 46px stitched walnut bottom rail.
-     [Audio Live Catch live_bj_p448] Compact Blackjack settlement (`is-bj-hand-over`) flush to 48px + 44px Rebet keys
-     so `2× Rebet $50` clears Hero's Blackjack cards cleanly (`~30px` reclaimed vertical felt space!). */
+  /* Lift Poker/BJ portrait casino dock strictly ABOVE `--bottom-rail-height` (`46px + var(--safe-bottom)`) + `8px` open air! */
   .casino-dock-anchor {
-    bottom: calc(52px + var(--safe-bottom)) !important;
+    bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 8px) !important;
   }
 
   .casino-dock-anchor.is-bj-hand-over {
-    bottom: calc(48px + var(--safe-bottom)) !important;
+    bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 6px) !important;
     gap: 4px !important;
   }
 
@@ -14545,25 +14671,23 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
   font-weight: 800 !important;
 }
 
-/* Landscape (04b): Unified Single-Piece Beveled Walnut & Antique-Brass Bottom-Left Corner Dock (`0px` seam step!) */
+/* Landscape (04b + Auditor BUG-S3-C3-UI-06): Unified Single-Piece Carved Walnut & Antique-Brass Bottom Rail Across ALL 8 Games! */
 @media (max-height: 539px) {
-  .parlor-table-chrome[data-game='poker_holdem'] .parlor-thumb-console,
-  .parlor-table-chrome[data-game='blackjack'] .parlor-thumb-console {
+  .parlor-table-chrome .parlor-thumb-console {
     bottom: 0 !important;
     padding-bottom: 0 !important;
     padding-left: 0 !important;
   }
 
-  .parlor-table-chrome[data-game='poker_holdem'] .parlor-utility-tray,
-  .parlor-table-chrome[data-game='blackjack'] .parlor-utility-tray {
+  .parlor-table-chrome .parlor-utility-tray {
     display: inline-flex;
     align-items: center;
     gap: 2px;
     height: 38px !important;
-    padding: 0 8px 0 8px;
-    background-color: var(--leather-rail-solid);
-    background-image: var(--ui-walnut-leather-rail);
-    background-size: 240px 100%;
+    padding: 0 8px 0 calc(8px + var(--safe-left, 0px));
+    background-color: #1f140b;
+    background-image: var(--ui-mat-walnut-rail-3x);
+    background-size: 100% 100%;
     border-top: 2px solid #dfba64;
     border-right: 1px solid rgba(223, 186, 100, 0.36);
     border-bottom: 1px solid #48300c;
@@ -14574,36 +14698,58 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
       0 4px 12px rgba(0, 0, 0, 0.72);
   }
 
-  .parlor-table-chrome[data-handed='left'][data-game='poker_holdem'] .parlor-utility-tray,
-  .parlor-table-chrome[data-handed='left'][data-game='blackjack'] .parlor-utility-tray {
-    padding: 0 8px 0 8px;
+  .parlor-table-chrome[data-handed='left'] .parlor-utility-tray {
+    padding: 0 calc(8px + var(--safe-right, 0px)) 0 8px;
     border-right: none;
     border-left: 1px solid rgba(223, 186, 100, 0.36);
     border-radius: 0;
     clip-path: none;
   }
 
-  .parlor-table-chrome[data-game='poker_holdem'] .human-ledger-pill:not(.is-top-docked),
-  .parlor-table-chrome[data-game='blackjack'] .human-ledger-pill:not(.is-top-docked) {
+  .parlor-table-chrome .human-ledger-pill:not(.is-top-docked) {
     height: 38px !important;
     bottom: 0 !important;
     padding: 0 14px 0 12px !important;
-    background-color: var(--leather-rail-solid) !important;
-    background-image: var(--ui-walnut-leather-rail) !important;
-    background-size: 240px 100% !important;
+    background-color: #1f140b !important;
+    background-image: var(--ui-mat-walnut-rail-3x) !important;
+    background-size: 100% 100% !important;
     border-top: 2px solid #dfba64 !important;
     border-right: 1.5px solid #c99a44 !important;
     border-bottom: 1px solid #48300c !important;
     border-left: none !important;
     border-radius: 0 9px 0 0 !important;
-    color: #f0d598 !important;
+    color: #f4dca0 !important;
     box-shadow:
       inset 0 1px 0 rgba(255, 244, 206, 0.44),
       4px 4px 12px rgba(0, 0, 0, 0.68) !important;
   }
 
-  .parlor-table-chrome[data-handed='left'][data-game='poker_holdem'] .human-ledger-pill:not(.is-top-docked),
-  .parlor-table-chrome[data-handed='left'][data-game='blackjack'] .human-ledger-pill:not(.is-top-docked) {
+  .parlor-table-chrome [data-testid='console-sort'],
+  .parlor-table-chrome .console-tool-btn[data-console-sort='1'] {
+    height: 38px !important;
+    min-height: 38px !important;
+    padding: 0 10px 0 calc(10px + var(--safe-left, 0px)) !important;
+    background-color: #1f140b !important;
+    background-image: var(--ui-mat-walnut-rail-3x) !important;
+    background-size: 100% 100% !important;
+    border-top: 2px solid #dfba64 !important;
+    border-right: 1px solid rgba(223, 186, 100, 0.42) !important;
+    border-bottom: 1px solid #48300c !important;
+    border-radius: 0 !important;
+    color: #f6e0a8 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 206, 0.38),
+      0 4px 12px rgba(0, 0, 0, 0.68) !important;
+  }
+
+  .parlor-table-chrome [data-testid='console-sort'] .console-tool-btn__plate {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    color: #f6e0a8 !important;
+  }
+
+  .parlor-table-chrome[data-handed='left'] .human-ledger-pill:not(.is-top-docked) {
     padding: 0 12px 0 14px !important;
     border-right: none !important;
     border-left: 1.5px solid #c99a44 !important;
@@ -14643,4 +14789,2273 @@ body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome [data-seat-compass
     font-size: 11px !important;
     letter-spacing: -0.04em !important;
   }
+}
+
+/* ============================================================================
+   STAGE 3 WAVE 3.1 (HUGE 3D HARDWARE LEAP) — REAL STUDIO-PHOTOGRAPHED 3D
+   CAST BRASS, CARVED WALNUT, KILN-FIRED GLASS ENAMEL, STITCHED LEATHER,
+   DECKLED COTTON-RAG BOOK FOLIOS & MACHINED MECHANICAL CONTROLS (3x DPR)
+   ZERO flat 2D cardboard cutouts! ZERO dark-navy SaaS web boxes!
+   ============================================================================ */
+
+/* --- 1. Real 3D Cast-Brass & Domed Kiln-Fired Glass-Enamel / 24k Gold Ingot Action Keys --- */
+.poker-btn,
+.bj-btn,
+.poker-bet-drawer__confirm,
+#ui-root .parlor-table-chrome .console-tactical-chip.console-tactical-chip--pass-upcard,
+.spatial-primary-btn {
+  border-style: solid !important;
+  border-width: 9px 13px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  border-image-repeat: stretch !important;
+  padding: 0 4px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.80));
+  transition: transform 95ms var(--ease-spring), filter 110ms ease;
+}
+
+.spatial-primary-btn {
+  min-height: 52px !important;
+  font-size: 16px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.02em !important;
+}
+
+.poker-btn:active:not(:disabled),
+.bj-btn:active:not(:disabled),
+.poker-bet-drawer__confirm:active:not(:disabled),
+.spatial-primary-btn:active:not(:disabled) {
+  transform: translateY(2px) scale(0.98);
+  filter: brightness(0.92) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.84));
+}
+
+.poker-btn--fold,
+.poker-btn--allin,
+.bj-btn--surrender,
+.bj-btn--clear {
+  border-image-source: var(--ui-mat-jewel-oxblood-3x) !important;
+  color: #fff4e6 !important;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.96) !important;
+}
+
+.poker-btn--check,
+.poker-btn--call,
+.bj-btn--hit,
+.bj-btn--even-money {
+  border-image-source: var(--ui-mat-jewel-emerald-3x) !important;
+  color: #f5fff8 !important;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.96) !important;
+}
+
+.poker-btn--raise,
+.poker-bet-drawer__confirm,
+.bj-btn--deal,
+.bj-btn--rebet-deal,
+.bj-btn--double,
+.bj-btn--insure,
+.spatial-primary-btn {
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  color: #1c1104 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.64) !important;
+}
+
+.bj-btn--stand,
+.bj-btn--decline,
+.bj-btn--rebet,
+.bj-btn--double-rebet,
+.bj-btn--split,
+.bj-wager-controls:has(.bj-btn--deal) .bj-btn--rebet-deal {
+  border-image-source: var(--ui-mat-jewel-navy-3x) !important;
+  color: #fbf0d9 !important;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.96) !important;
+}
+
+/* [Lead COMPARE_03c Match] Warm carved American walnut & antique brass for Gin `Pass Upcard`, War `Shuffle Deck`, & Crazy 8s `Hold & Pass`
+   (kills legacy #1d324c dark blue-navy inner `> span` at app.css:5914-5929 while keeping full 44px bottom-aligned touch target!) */
+#ui-root .parlor-table-chrome .console-tactical-chip[data-testid='gin-pass-upcard'],
+#ui-root .parlor-table-chrome .console-tactical-chip[data-testid='war-shuffle-deck'],
+#ui-root .parlor-table-chrome .console-tactical-chip[data-testid='c8-hold-pass'] {
+  padding: 0 !important;
+  border: none !important;
+  border-radius: 0 !important;
+  border-image: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: none !important;
+  align-items: flex-end !important;
+}
+
+#ui-root .parlor-table-chrome .console-tactical-chip[data-testid='gin-pass-upcard'] > span,
+#ui-root .parlor-table-chrome .console-tactical-chip[data-testid='war-shuffle-deck'] > span,
+#ui-root .parlor-table-chrome .console-tactical-chip[data-testid='c8-hold-pass'] > span {
+  height: auto !important;
+  min-height: 36px !important;
+  padding: 0 8px !important;
+  border-style: solid !important;
+  border-width: 7px 11px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #fff3d4 !important;
+  font-family: var(--font-display) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.02em !important;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.96) !important;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.84));
+}
+
+/* [Pass 5 Catch p5_02_oldmaid] Upgrade `.console-primary-blade` (`Lay 9 Pairs ▸`, `Pass 0/3`, `Burn 1/3`, `Knock`, `Gin!`)
+   off flat CSS yellow gradient bars onto real 3D hammered 24k gold ingot (`key_gold_ingot_3x`) / carved walnut! */
+#ui-root .parlor-table-chrome .console-primary-blade {
+  border-style: solid !important;
+  border-width: 7px 11px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #f6e0a8 !important;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.94) !important;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.80));
+}
+
+#ui-root .parlor-table-chrome .console-primary-blade.is-armed:not(:disabled) {
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  color: #1c1104 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.64) !important;
+}
+
+#ui-root .parlor-table-chrome .console-primary-blade:disabled {
+  opacity: 0.56 !important;
+  filter: grayscale(0.28) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.60));
+}
+
+/* --- 2. Real Photographed Clay Casino Chips Seated Inside Carved Walnut & Sunken Baize Chip Rack --- */
+.poker-chip-btn,
+.bj-chip-btn {
+  width: 54px;
+  height: 54px;
+  border: none !important;
+  border-radius: 999px;
+  background-color: transparent !important;
+  background-repeat: no-repeat !important;
+  background-position: center center !important;
+  background-size: 100% 100% !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.84));
+  color: #fff6df !important;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: -0.03em;
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.96),
+    0 0 6px rgba(0, 0, 0, 0.72) !important;
+}
+
+.poker-chip-btn::before,
+.bj-chip-btn::before {
+  display: none !important;
+}
+
+.poker-chip-btn--5,
+.bj-chip-btn--5 {
+  background-image: var(--ui-chip-5-3x) !important;
+}
+
+.poker-chip-btn--25,
+.bj-chip-btn--25 {
+  background-image: var(--ui-chip-25-3x) !important;
+}
+
+.poker-chip-btn--100,
+.bj-chip-btn--100 {
+  background-image: var(--ui-chip-100-3x) !important;
+  font-size: 12.5px;
+}
+
+.poker-chip-btn--500,
+.bj-chip-btn--500 {
+  background-image: var(--ui-chip-500-3x) !important;
+  color: #f7da88 !important;
+  font-size: 12.5px;
+}
+
+/* Carved Dark Walnut & Bolted-Brass Sunken Hunter-Green Baize Blackjack Chip Rack! */
+.bj-chip-rack {
+  position: relative;
+  width: min(352px, calc(100vw - 24px)) !important;
+  min-height: 76px !important;
+  padding: 10px 24px !important;
+  border-radius: 0 !important;
+  border: none !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-chip-rack-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  background-position: center center !important;
+  gap: 12px !important;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.84));
+}
+
+.bj-bet-readout,
+.bj-sidebet-toggle::before {
+  border-style: solid !important;
+  border-width: 4px 16px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
+}
+
+.bj-bet-readout {
+  padding: 1px 12px !important;
+}
+
+.bj-sidebet-toggle {
+  padding: 0 22px !important;
+}
+
+/* Prevent 3-line stacked Instant Rebet buttons (`2x / Rebet / $50`) from overflowing glass bezel (`hw_04`/`hw_07`)! */
+.bj-wager-dock--instant-rebet .bj-btn {
+  min-height: 50px !important;
+  height: auto !important;
+  border-width: 7px 10px !important;
+  padding: 2px 3px !important;
+  font-size: 12px !important;
+  line-height: 1.06 !important;
+}
+
+.bj-wager-dock--instant-rebet .bj-btn__main,
+.bj-wager-dock--instant-rebet .bj-btn__sub {
+  white-space: nowrap !important;
+  line-height: 1.06 !important;
+}
+
+/* [Lead P0 s3_08_velvet_4p_bj_l998.png Fix] Landscape (`844x390` & `998x448` + 24px safe-right):
+   Constrict `.bj-chip-rack` strictly inside its right-wing `.bj-wager-dock` (`254px`) so ALL 4 clay chips
+   (`$5`, `$25`, `$100`, `$500`) sit 100% on-screen with >= 10px + var(--safe-right) breathing room! */
+@media (max-height: 539px) {
+  .bj-wager-dock {
+    width: 254px !important;
+    max-width: calc(100vw - max(10px, var(--safe-right, 0px)) - 12px) !important;
+    right: max(10px, var(--safe-right, 0px)) !important;
+    left: auto !important;
+    bottom: max(6px, var(--safe-bottom, 0px)) !important;
+    gap: 3px !important;
+  }
+
+  .parlor-table-chrome[data-handed='left'] .bj-wager-dock {
+    right: auto !important;
+    left: max(10px, var(--safe-left, 0px)) !important;
+    max-width: calc(100vw - max(10px, var(--safe-left, 0px)) - 12px) !important;
+  }
+
+  .bj-chip-rack {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 56px !important;
+    padding: 6px 12px !important;
+    gap: 6px !important;
+    box-sizing: border-box !important;
+  }
+
+  .poker-chip-btn,
+  .bj-chip-btn {
+    width: 44px !important;
+    height: 44px !important;
+    font-size: 12px !important;
+  }
+
+  .poker-chip-btn--100,
+  .bj-chip-btn--100,
+  .poker-chip-btn--500,
+  .bj-chip-btn--500 {
+    font-size: 10.5px !important;
+  }
+
+  .bj-wager-dock .bj-btn {
+    min-height: 44px !important;
+    border-width: 7px 10px !important;
+    padding: 0 4px !important;
+    font-size: 12.5px !important;
+  }
+
+  .bj-wager-dock .bj-bet-readout {
+    padding: 1px 10px !important;
+    font-size: 12.5px !important;
+  }
+
+  .bj-wager-dock .bj-sidebet-toggle {
+    padding: 0 16px !important;
+    font-size: 12px !important;
+  }
+}
+
+/* --- 3. Real 3D Carved Walnut & Bolted-Brass Mechanical Poker Betting Caliper + Knurled Brass Puck! --- */
+.poker-bet-drawer {
+  gap: 6px !important;
+  padding: 0 2px !important;
+}
+
+.poker-bet-presets {
+  gap: 6px !important;
+  padding: 0 4px !important;
+}
+
+.poker-preset-btn {
+  min-height: 36px !important;
+  margin: 0 !important;
+  padding: 0 4px !important;
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  color: #f3dfb4 !important;
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  filter: drop-shadow(0 3px 7px rgba(0, 0, 0, 0.74));
+}
+
+.poker-preset-btn::after {
+  display: none !important;
+}
+
+.poker-preset-btn.is-active {
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  color: #1c1104 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.60) !important;
+}
+
+.poker-bet-scrub {
+  height: 58px !important;
+  min-height: 58px !important;
+  margin: 0 !important;
+  padding: 0 44px !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-poker-caliper-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  background-position: center center !important;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.86));
+}
+
+.poker-bet-scrub__track {
+  height: 6px !important;
+  background: rgba(14, 10, 6, 0.45) !important;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85) !important;
+}
+
+.poker-bet-scrub__fill {
+  background: linear-gradient(90deg, #b87c1e 0%, #f5cf6e 68%, #fff0ba 100%) !important;
+  box-shadow: 0 0 10px rgba(246, 212, 120, 0.76) !important;
+}
+
+.poker-bet-scrub__thumb {
+  width: 36px !important;
+  height: 36px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  background-image: var(--ui-mat-knurled-knob-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 4px 9px rgba(0, 0, 0, 0.88));
+}
+
+.poker-bet-drawer__amount {
+  border-style: solid !important;
+  border-width: 5px 16px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  padding: 1px 8px !important;
+  font-size: 18px !important;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.82));
+}
+
+.poker-bet-drawer__cancel {
+  border-style: solid !important;
+  border-width: 9px 11px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-jewel-navy-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #f9edd4 !important;
+  filter: drop-shadow(0 5px 11px rgba(0, 0, 0, 0.80));
+}
+
+/* --- 4. Real 3D Riveted Cast-Brass Plaques, Hexagonal Lozenges, & Felt Prompts --- */
+.bj-insurance-bar__kicker,
+.poker-hand-rank-pill {
+  border-style: solid !important;
+  border-width: 5px 18px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 1px 8px !important;
+  color: #fce8b2 !important;
+  font-size: 12.5px !important;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.82));
+}
+
+/* Upgrade ALL remaining Phase-2 SVG seat medallions & felt prompts onto real 3D cast-brass photography!
+   Keep razor-sleek 24-26px height on 6-Max Landscape (`hw_14`) and eliminate old inner double-border! */
+#ui-root .parlor-table-chrome .seat-medallion,
+#ui-root .parlor-table-chrome .offscreen-seat-cue,
+#ui-root .parlor-table-chrome .bj-dealer-total {
+  border-style: solid !important;
+  border-width: 3.5px 14px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  padding: 1px 4px !important;
+  min-height: 24px !important;
+  line-height: 1.12 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 4px 9px rgba(0, 0, 0, 0.78));
+}
+
+#ui-root .parlor-table-chrome .seat-medallion::before,
+#ui-root .parlor-table-chrome .seat-medallion::after,
+#ui-root .parlor-table-chrome .offscreen-seat-cue::before,
+#ui-root .parlor-table-chrome .offscreen-seat-cue::after {
+  display: none !important;
+  content: none !important;
+}
+
+#ui-root .parlor-table-chrome .felt-turn-banner,
+#ui-root .parlor-table-chrome .console-prompt-chip {
+  border-style: solid !important;
+  border-width: 6px 22px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-felt-plaque-3x) !important;
+  border-image-slice: 22 96 22 96 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.80));
+}
+
+.parlor-dialogue-line,
+.quick-react-bar,
+.gofish-ask-ribbon,
+.poker-spectator-callout,
+.poker-showdown-vs {
+  border-style: solid !important;
+  border-width: 9px 14px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 7px 18px rgba(0, 0, 0, 0.84));
+}
+
+/* Universal Outcome Ceremony Plaque onto heavy 3D riveted brass & kiln-fired jewel enamel */
+.hand-outcome-ceremony {
+  border-style: solid !important;
+  border-width: 10px 15px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.86));
+}
+
+.hand-outcome-ceremony--win {
+  border-image-source: var(--ui-mat-jewel-emerald-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+}
+
+.hand-outcome-ceremony--loss {
+  border-image-source: var(--ui-mat-jewel-oxblood-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+}
+
+.hand-outcome-ceremony--push {
+  border-image-source: var(--ui-mat-jewel-navy-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+}
+
+/* --- 5. Landscape & Desktop Unified Carved Walnut & Brass Bottom Utility Rail + 24px Punch-Hole Safe-Area! --- */
+@media (max-height: 539px), (min-width: 960px) {
+  .parlor-utility-tray {
+    background-color: #1f140b !important;
+    background-image: var(--ui-mat-walnut-rail-3x) !important;
+    background-size: 100% 100% !important;
+    background-repeat: no-repeat !important;
+  }
+}
+
+/* [Auditor Landscape 24px Punch-Hole Fix] Respect `--safe-left` / `--safe-right` on short landscape phones! */
+@media (max-height: 539px) {
+  .parlor-table-chrome .parlor-utility-tray {
+    padding-left: calc(10px + var(--safe-left, 0px)) !important;
+    padding-right: 10px !important;
+  }
+  .parlor-table-chrome[data-handed='left'] .parlor-utility-tray {
+    padding-left: 10px !important;
+    padding-right: calc(10px + var(--safe-right, 0px)) !important;
+  }
+  .bc-layer .bc-banter__speaker {
+    top: -3px !important;
+  }
+}
+
+/* --- 6. [HUGE 3D FOLIO REBUILD] REAL PHYSICAL DECKLED COTTON-RAG BOOK FOLIO + CARVED WALNUT CABINET +
+          PILLOWED STITCHED LEATHER PHONOGRAPH DECK + 3D MILLED BRASS FADERS & CARVED SWITCH KEYS! ---
+   Applies to Settings, Launch Plaques, Rulebooks (`--rules` & `--rulebook`), Daily/Trophies, Showdown,
+   AND Pocket Scorepad Popovers (`Coach Hint`, `Cards Out`, `Hand Log` — ZERO `#0b0f16` dark-navy web boxes!) */
+.spatial-tray--settings,
+.spatial-tray--launch,
+.spatial-tray--rules,
+.spatial-tray--rulebook,
+.spatial-tray--daily,
+.spatial-tray--showdown {
+  background-color: #efe5cf !important;
+  background-image: var(--ui-mat-book-folio-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  border: 2.5px solid #8a6222 !important;
+  border-top: none !important;
+  border-radius: 14px 14px 0 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  color: #1c1208 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 250, 234, 0.55),
+    inset 0 18px 28px -18px rgba(48, 28, 10, 0.34),
+    inset 0 -18px 28px -18px rgba(48, 28, 10, 0.28),
+    0 -20px 48px rgba(3, 2, 1, 0.84) !important;
+}
+
+@media (max-width: 759px) and (min-height: 760px) {
+  .spatial-tray--settings {
+    max-height: min(80dvh, 710px) !important;
+  }
+}
+
+.spatial-tray--settings .spatial-tray__grabber,
+.spatial-tray--launch .spatial-tray__grabber,
+.spatial-tray--rules .spatial-tray__grabber,
+.spatial-tray--rulebook .spatial-tray__grabber,
+.spatial-tray--daily .spatial-tray__grabber,
+.spatial-tray--showdown .spatial-tray__grabber {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 44px;
+  height: 4px;
+  margin: 0 !important;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #a87b2d 0%, #fff0be 50%, #a87b2d 100%) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  z-index: 3;
+}
+
+/* Heavy 3D Carved American Walnut & Stepped Riveted-Brass Cabinet Header Valance
+   [c6_05/06/07] Padding inset clears vertical inner walnut stile molding cleanly (`0px` text-over-bevel clip!) */
+.spatial-tray--settings .spatial-tray__header,
+.spatial-tray--launch .spatial-tray__header,
+.spatial-tray--rules .spatial-tray__header,
+.spatial-tray--rulebook .spatial-tray__header,
+.spatial-tray--daily .spatial-tray__header,
+.spatial-tray--showdown .spatial-tray__header {
+  position: relative;
+  padding: 14px 24px 12px !important;
+  margin: 0 !important;
+  border-style: solid !important;
+  border-width: 10px 18px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-walnut-header-3x) !important;
+  border-image-slice: 46 86 46 86 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: 0 6px 16px rgba(18, 10, 4, 0.44) !important;
+}
+
+/* Carved Walnut & Brass Header Switch Pill (`[Rules | Lobby]`, `[Rules ▸]`, `[← Setup]`) — ZERO dark-navy capsules! */
+.spatial-tray--settings .spatial-tray__header .hairline-choices,
+.spatial-tray--launch .spatial-tray__header .hairline-choices,
+.spatial-tray--rules .spatial-tray__header .hairline-choices,
+.spatial-tray--rulebook .spatial-tray__header .hairline-choices,
+.spatial-tray--daily .spatial-tray__header .hairline-choices {
+  border-style: solid !important;
+  border-width: 5px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-trough-3x) !important;
+  border-image-slice: 32 44 32 44 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+}
+
+.spatial-tray--settings .spatial-tray__header .hairline-choice,
+.spatial-tray--launch .spatial-tray__header .hairline-choice,
+.spatial-tray--rules .spatial-tray__header .hairline-choice,
+.spatial-tray--rulebook .spatial-tray__header .hairline-choice,
+.spatial-tray--daily .spatial-tray__header .hairline-choice {
+  color: #fde9b8 !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96) !important;
+}
+
+.spatial-tray--launch .spatial-tray__header .hairline-choice--action,
+.spatial-tray--rules .spatial-tray__header .hairline-choice--action,
+.spatial-tray--rulebook .spatial-tray__header .hairline-choice--action {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  color: #fff3d2 !important;
+  padding: 0 6px !important;
+}
+
+.spatial-tray--settings .spatial-tray__title,
+.spatial-tray--launch .spatial-tray__title,
+.spatial-tray--rules .spatial-tray__title,
+.spatial-tray--rulebook .spatial-tray__title,
+.spatial-tray--daily .spatial-tray__title,
+.spatial-tray--showdown .spatial-tray__title {
+  color: #fff5da !important;
+  -webkit-text-fill-color: #fff5da !important;
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  filter: none !important;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.96) !important;
+}
+
+@media (max-width: 759px) {
+  .spatial-tray--settings .spatial-tray__title {
+    font-size: 18.5px !important;
+    white-space: nowrap !important;
+  }
+}
+
+.spatial-tray--settings .spatial-tray__sub,
+.spatial-tray--launch .spatial-tray__sub,
+.spatial-tray--rules .spatial-tray__sub,
+.spatial-tray--rulebook .spatial-tray__sub,
+.spatial-tray--daily .spatial-tray__sub,
+.spatial-tray--showdown .spatial-tray__sub {
+  color: #f3dcaf !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.94) !important;
+}
+
+/* [Auditor BUG-S3-UI-03 Fix] Keep 100% of labels cleanly INSIDE the outer 10px blind-debossed gold book border
+   AND clear of the 24px Android bottom gesture bar! */
+.spatial-tray--settings .spatial-tray__content,
+.spatial-tray--launch .spatial-tray__content,
+.spatial-tray--rules .spatial-tray__content,
+.spatial-tray--rulebook .spatial-tray__content,
+.spatial-tray--daily .spatial-tray__content,
+.spatial-tray--showdown .spatial-tray__content,
+.spatial-tray--launch > .spatial-hairline-sheet,
+.spatial-tray--settings > .spatial-hairline-sheet,
+.spatial-tray--rules > .spatial-hairline-sheet,
+.spatial-tray--rulebook > .spatial-hairline-sheet,
+.spatial-tray--daily > .spatial-hairline-sheet,
+.spatial-tray--showdown > .spatial-hairline-sheet {
+  padding: 12px 24px calc(24px + var(--safe-bottom, 0px)) !important;
+  box-sizing: border-box !important;
+}
+
+@media (min-width: 760px) {
+  .spatial-tray--settings .spatial-tray__content,
+  .spatial-tray--settings > .spatial-hairline-sheet {
+    padding-inline: 34px !important;
+  }
+}
+
+/* Real 3D Carved Ivory-Bone & Dark Walnut Daily Calendar Day Tiles (Kills flat grey CSS boxes in `hw_12`!) */
+.spatial-tray--daily .daily-day-mark,
+.spatial-tray--daily .daily-week-cell,
+.spatial-tray--daily .daily-day-pill,
+.spatial-tray--daily .daily-calendar-day {
+  border-style: solid !important;
+  border-width: 5px 6px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-ivory-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #2b1a0a !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.80) !important;
+  filter: drop-shadow(0 2px 4px rgba(32, 18, 6, 0.24));
+}
+
+.spatial-tray--daily .daily-day-mark.is-today,
+.spatial-tray--daily .daily-day-mark.is-done,
+.spatial-tray--daily .daily-week-cell.is-today,
+.spatial-tray--daily .daily-day-pill.is-today,
+.spatial-tray--daily .daily-calendar-day.is-today {
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  color: #fff5da !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94) !important;
+  filter: drop-shadow(0 3px 6px rgba(24, 14, 4, 0.42));
+}
+
+.spatial-tray--settings .spatial-hairline-sheet,
+.spatial-tray--settings .spatial-tray__content {
+  padding-bottom: calc(36px + var(--safe-bottom, 0px)) !important;
+}
+
+/* Deep Espresso Letterpress Ink on Cotton-Rag Stationery (`> 12:1` WCAG AAA — kills BUG-S3-UI-01 white-on-ivory!) */
+.spatial-tray--settings .hairline-row,
+.spatial-tray--launch .hairline-row,
+.spatial-tray--daily .hairline-row,
+.spatial-tray--rules .hairline-row,
+.spatial-tray--rulebook .hairline-row,
+.spatial-tray--showdown .hairline-row {
+  border-bottom-color: rgba(94, 66, 34, 0.24) !important;
+}
+
+.spatial-tray--settings .hairline-row__label,
+.spatial-tray--launch .hairline-row__label,
+.spatial-tray--daily .hairline-row__label,
+.spatial-tray--settings .hairline-scrub-item__label,
+.spatial-tray--launch .hairline-subrow__label {
+  color: #1c1208 !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.72) !important;
+}
+
+.spatial-tray--settings .hairline-scrub-item__val {
+  color: #7c4b0a !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.72) !important;
+}
+
+.spatial-tray--launch .launch-variant-hint,
+.spatial-tray--launch .hairline-row__hint,
+.spatial-tray--launch p,
+.spatial-tray--settings .hairline-row--camera-note,
+.spatial-tray--settings .hairline-build-tag,
+.spatial-tray--daily .daily-hero-sub,
+.spatial-tray--rules .rulebook-lead,
+.spatial-tray--rules .rulebook-step-copy,
+.spatial-tray--rules .rulebook-tip,
+.spatial-tray--rules .rulebook-card p,
+.spatial-tray--rules .rulebook-card li,
+.spatial-tray--rulebook .rulebook-lead,
+.spatial-tray--rulebook .rulebook-step-copy,
+.spatial-tray--rulebook .rulebook-tip,
+.spatial-tray--rulebook .rulebook-card p,
+.spatial-tray--rulebook .rulebook-card li,
+.spatial-tray--daily .trophy-row__desc {
+  color: #3a2612 !important;
+  font-weight: 600 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .daily-hero-title,
+.spatial-tray--daily .daily-hero-kicker,
+.spatial-tray--daily .trophy-row__title,
+.spatial-tray--rules .rulebook-heading,
+.spatial-tray--rules .rulebook-step-title,
+.spatial-tray--rules .rulebook-card h3,
+.spatial-tray--rules .rulebook-card strong,
+.spatial-tray--rulebook .rulebook-heading,
+.spatial-tray--rulebook .rulebook-step-title,
+.spatial-tray--rulebook .rulebook-card h3,
+.spatial-tray--rulebook .rulebook-card strong,
+.spatial-tray--showdown .showdown-row__name,
+.spatial-tray--showdown .showdown-row__score {
+  color: #1c1208 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .daily-streak-nowrap,
+.spatial-tray--daily .daily-hero-twist {
+  color: #7d4a08 !important;
+  text-shadow: none !important;
+}
+
+/* --- REAL 3D RECESSED CARVED WALNUT SWITCH TROUGHS + CARVED IVORY & WALNUT PHYSICAL KEYCAPS! ---
+   Replaces ALL flat CSS rounded-box choice tracks across Settings, Launch Plaques, Daily, & Rulebooks! */
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choices,
+.spatial-tray--launch .spatial-hairline-sheet .hairline-choices,
+.spatial-tray--daily .spatial-hairline-sheet .hairline-choices,
+.spatial-tray--rules .spatial-hairline-sheet .hairline-choices,
+.spatial-tray--rulebook .spatial-hairline-sheet .hairline-choices,
+.spatial-tray--settings .spatial-hairline-sheet .hairline-switch,
+.spatial-tray--launch .spatial-hairline-sheet .hairline-switch,
+.spatial-tray--settings .spatial-tray__content .hairline-choices,
+.spatial-tray--launch .spatial-tray__content .hairline-choices,
+.spatial-tray--daily .spatial-tray__content .hairline-choices,
+.spatial-tray--rules .spatial-tray__content .hairline-choices,
+.spatial-tray--rulebook .spatial-tray__content .hairline-choices {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-trough-3x) !important;
+  border-image-slice: 32 44 32 44 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+  gap: 2px !important;
+  filter: drop-shadow(0 2px 4px rgba(32, 18, 6, 0.24));
+}
+
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choice,
+.spatial-tray--launch .spatial-hairline-sheet .hairline-choice,
+.spatial-tray--daily .spatial-hairline-sheet .hairline-choice,
+.spatial-tray--rules .spatial-hairline-sheet .hairline-choice,
+.spatial-tray--rulebook .spatial-hairline-sheet .hairline-choice,
+.spatial-tray--settings .spatial-tray__content .hairline-choice,
+.spatial-tray--launch .spatial-tray__content .hairline-choice,
+.spatial-tray--daily .spatial-tray__content .hairline-choice,
+.spatial-tray--rules .spatial-tray__content .hairline-choice,
+.spatial-tray--rulebook .spatial-tray__content .hairline-choice {
+  color: #efe0c2 !important;
+  font-weight: 700 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.88) !important;
+}
+
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choice::before,
+.spatial-tray--launch .spatial-hairline-sheet .hairline-choice::before,
+.spatial-tray--daily .spatial-hairline-sheet .hairline-choice::before,
+.spatial-tray--rules .spatial-hairline-sheet .hairline-choice::before,
+.spatial-tray--rulebook .spatial-hairline-sheet .hairline-choice::before,
+.spatial-tray--settings .spatial-tray__content .hairline-choice::before,
+.spatial-tray--launch .spatial-tray__content .hairline-choice::before,
+.spatial-tray--daily .spatial-tray__content .hairline-choice::before,
+.spatial-tray--rules .spatial-tray__content .hairline-choice::before,
+.spatial-tray--rulebook .spatial-tray__content .hairline-choice::before {
+  border-color: transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Active Physical Tactile Carved Ivory-Bone Mechanical Switch Keycap inside the Sunken Walnut Trough! */
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choice.is-selected,
+.spatial-tray--launch .spatial-hairline-sheet .hairline-choice.is-selected,
+.spatial-tray--daily .spatial-hairline-sheet .hairline-choice.is-selected,
+.spatial-tray--rules .spatial-hairline-sheet .hairline-choice.is-selected,
+.spatial-tray--rulebook .spatial-hairline-sheet .hairline-choice.is-selected,
+.spatial-tray--settings .spatial-tray__content .hairline-choice.is-selected,
+.spatial-tray--launch .spatial-tray__content .hairline-choice.is-selected,
+.spatial-tray--daily .spatial-tray__content .hairline-choice.is-selected,
+.spatial-tray--rules .spatial-tray__content .hairline-choice.is-selected,
+.spatial-tray--rulebook .spatial-tray__content .hairline-choice.is-selected {
+  color: #1d1206 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.85) !important;
+}
+
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choice.is-selected::before,
+.spatial-tray--launch .spatial-hairline-sheet .hairline-choice.is-selected::before,
+.spatial-tray--daily .spatial-hairline-sheet .hairline-choice.is-selected::before,
+.spatial-tray--rules .spatial-hairline-sheet .hairline-choice.is-selected::before,
+.spatial-tray--rulebook .spatial-hairline-sheet .hairline-choice.is-selected::before,
+.spatial-tray--settings .spatial-tray__content .hairline-choice.is-selected::before,
+.spatial-tray--launch .spatial-tray__content .hairline-choice.is-selected::before,
+.spatial-tray--daily .spatial-tray__content .hairline-choice.is-selected::before,
+.spatial-tray--rules .spatial-tray__content .hairline-choice.is-selected::before,
+.spatial-tray--rulebook .spatial-tray__content .hairline-choice.is-selected::before {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-ivory-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.56));
+}
+
+/* Engraved Signature & Carved Walnut Action Key (`Check Updates`) */
+.spatial-tray--settings .hairline-signature__field {
+  border-bottom: 2px solid #9c6e26 !important;
+}
+
+.spatial-tray--settings .hairline-signature__input {
+  color: #1c1208 !important;
+  font-weight: 800 !important;
+}
+
+.spatial-tray--settings .hairline-signature__edit-icon {
+  color: #8c5c12 !important;
+}
+
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choice--action,
+.spatial-tray--settings .spatial-tray__content .hairline-choice--action,
+.spatial-tray--settings .hairline-choice--action {
+  color: #fff6de !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94) !important;
+}
+
+.spatial-tray--settings .spatial-hairline-sheet .hairline-choice--action::before,
+.spatial-tray--settings .hairline-choice--action::before {
+  border-style: solid !important;
+  border-width: 6px 9px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 3px 6px rgba(24, 14, 4, 0.36));
+}
+
+/* --- REAL 3D MILLED BRASS AUDIO FADER TRACKS + LATHE-TURNED KNURLED BRASS KNOBS IN SETTINGS! --- */
+.spatial-tray--settings .folio-scrub {
+  height: 36px !important;
+}
+
+.spatial-tray--settings .folio-scrub__rail {
+  height: 24px !important;
+  border: none !important;
+  border-radius: 0 !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-fader-track-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 2px 4px rgba(28, 16, 4, 0.28));
+}
+
+.spatial-tray--settings .folio-scrub__fill {
+  top: 9px !important;
+  bottom: 9px !important;
+  left: 10px !important;
+  height: auto !important;
+  max-width: calc(100% - 20px) !important;
+  border-radius: 3px !important;
+  background: linear-gradient(90deg, rgba(168, 108, 22, 0.85) 0%, rgba(247, 210, 114, 0.95) 100%) !important;
+}
+
+.spatial-tray--settings .folio-scrub__thumb {
+  width: 28px !important;
+  height: 28px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  background-image: var(--ui-mat-knurled-knob-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 3px 6px rgba(18, 10, 2, 0.64));
+}
+
+/* --- REAL 3D PILLOWED DOUBLE-STITCHED SADDLE-LEATHER & MITERED BRASS PHONOGRAPH JUKEBOX DECK! --- */
+.spatial-tray--settings .hairline-jukebox-bar {
+  margin: 6px 0 8px !important;
+  padding: 6px 8px !important;
+  border-style: solid !important;
+  border-width: 14px 14px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-leather-deck-3x) !important;
+  border-image-slice: 84 84 84 84 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 6px 14px rgba(24, 14, 4, 0.42));
+}
+
+.spatial-tray--settings .hairline-jukebox-bar__track {
+  color: #fce8b6 !important;
+  text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.96) !important;
+}
+
+.spatial-tray--settings .hairline-jukebox-bar__index {
+  color: #d8bf90 !important;
+}
+
+.spatial-tray--settings .hairline-jukebox-bar .hairline-row__label {
+  color: #f3dfb4 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92) !important;
+}
+
+.spatial-tray--settings .hairline-jukebox-bar .hairline-choices,
+.spatial-tray--settings .hairline-jukebox-bar .hairline-jukebox-transport,
+.spatial-tray--settings .hairline-jukebox-bar .hairline-jukebox-toggles {
+  border-style: solid !important;
+  border-width: 5px 7px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-trough-3x) !important;
+  border-image-slice: 32 44 32 44 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.spatial-tray--settings .hairline-jukebox-bar .hairline-choice {
+  color: #e6d6b6 !important;
+}
+
+.spatial-tray--settings .hairline-jukebox-bar .hairline-choice.is-selected {
+  color: #1c1206 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.85) !important;
+}
+
+.spatial-tray--settings .hairline-jukebox-bar .hairline-row--chatter {
+  border-top-color: rgba(232, 194, 112, 0.22) !important;
+  border-bottom: none !important;
+}
+
+@media (min-width: 720px) and (min-height: 540px) {
+  .spatial-tray--settings .settings-console-audio {
+    border-right-color: rgba(94, 66, 34, 0.24) !important;
+  }
+}
+
+/* --- REAL 3D CARVED IVORY & WALNUT RULEBOOK TABS + CARVED WALNUT PLAYBILL HERO! --- */
+.spatial-tray--rules .rulebook-game-tab,
+.spatial-tray--rulebook .rulebook-game-tab {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-ivory-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #241609 !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.82) !important;
+  filter: drop-shadow(0 2px 4px rgba(32, 18, 6, 0.24));
+}
+
+.spatial-tray--rules .rulebook-game-tab.is-selected,
+.spatial-tray--rulebook .rulebook-game-tab.is-selected {
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  color: #fff6de !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94) !important;
+  filter: drop-shadow(0 3px 6px rgba(24, 14, 4, 0.42));
+}
+
+.spatial-tray--rules .rulebook-hero,
+.spatial-tray--rulebook .rulebook-hero {
+  border-style: solid !important;
+  border-width: 10px 14px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 5px 12px rgba(24, 14, 4, 0.36));
+}
+
+.spatial-tray--rules .rulebook-hero__title,
+.spatial-tray--rulebook .rulebook-hero__title {
+  color: #fff6dc !important;
+}
+
+.spatial-tray--rules .rulebook-hero__kicker,
+.spatial-tray--rulebook .rulebook-hero__kicker {
+  color: #f3d280 !important;
+}
+
+.spatial-tray--rules .rulebook-hero__tagline,
+.spatial-tray--rulebook .rulebook-hero__tagline {
+  color: #eddcc0 !important;
+}
+
+.spatial-tray--rules .rulebook-diagram,
+.spatial-tray--rulebook .rulebook-diagram,
+.spatial-tray--rules .rulebook-card,
+.spatial-tray--rulebook .rulebook-card,
+.spatial-tray--daily .trophy-row,
+.spatial-tray--launch .launch-pure-rng-badge,
+.spatial-tray--showdown .showdown-winning-cards {
+  background: rgba(255, 250, 238, 0.72) !important;
+  border: 1.5px solid rgba(132, 96, 44, 0.42) !important;
+  color: #24160a !important;
+  box-shadow:
+    inset 0 2px 5px rgba(56, 36, 14, 0.12),
+    0 1px 0 rgba(255, 253, 246, 0.85) !important;
+}
+
+.spatial-tray--rules .rulebook-diagram__caption,
+.spatial-tray--rulebook .rulebook-diagram__caption {
+  color: #2b1b0d !important;
+}
+
+.spatial-tray--rules .rulebook-diagram__outcome,
+.spatial-tray--rulebook .rulebook-diagram__outcome {
+  color: #7d4c0b !important;
+}
+
+.spatial-tray--rules .rulebook-diagram__arrow,
+.spatial-tray--rulebook .rulebook-diagram__arrow {
+  color: #8a5b14 !important;
+}
+
+.spatial-tray--rules .rulebook-section,
+.spatial-tray--rulebook .rulebook-section {
+  border-top-color: rgba(94, 66, 34, 0.24) !important;
+}
+
+.spatial-tray--rules .rulebook-section__num,
+.spatial-tray--rulebook .rulebook-section__num {
+  border-style: solid !important;
+  border-width: 3px 5px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  background: transparent !important;
+  color: #fff4d2 !important;
+}
+
+.spatial-tray--rules .rulebook-section__title,
+.spatial-tray--rulebook .rulebook-section__title {
+  color: #1f140a !important;
+}
+
+.spatial-tray--rules .rulebook-section__body,
+.spatial-tray--rules .rulebook-section__list,
+.spatial-tray--rulebook .rulebook-section__body,
+.spatial-tray--rulebook .rulebook-section__list {
+  color: #362311 !important;
+}
+
+.spatial-tray--showdown .showdown-winning-cards__label {
+  color: #3d2815 !important;
+}
+
+/* --- BURN DOWN ALL `#0b0f16` DARK-NAVY POPOVERS (`Coach Hint`, `Cards Out`, `Hand Log`) -> POCKET SCOREPAD FOLIOS! --- */
+.parlor-popover,
+.parlor-popover--hint {
+  top: calc(var(--cornice-bottom, 52px) + 8px) !important;
+  padding: 18px 28px 16px !important;
+  background-color: #efe5cf !important;
+  background-image: var(--ui-mat-book-folio-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  color: #1c1208 !important;
+  border: 2px solid #9c722c !important;
+  border-top: 4px solid #c89a42 !important;
+  border-radius: 10px !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 250, 234, 0.56),
+    0 16px 38px rgba(4, 3, 2, 0.80) !important;
+}
+
+.parlor-popover__head {
+  border-bottom: 1.5px solid rgba(94, 66, 34, 0.30) !important;
+  padding-bottom: 6px !important;
+}
+
+.parlor-popover__title,
+.parlor-popover__kicker,
+.parlor-popover__rec,
+.parlor-popover strong {
+  color: #1c1208 !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover__subkicker,
+.parlor-popover__empty,
+.parlor-popover__body-text,
+.parlor-popover__copy,
+.parlor-popover li,
+.parlor-popover td,
+.parlor-popover th,
+.parlor-popover__meta,
+.popover-standing-row,
+.popover-standing-row__name,
+.popover-standing-row__val,
+.popover-standing-row__detail,
+.popover-trick-card,
+.popover-plays-list,
+.pairs-rank-cell,
+.pairs-rank-cell__cnt,
+.pairs-seat-group,
+.pairs-seat-group__head,
+.pairs-seat-group__head span,
+.pairs-graveyard-row,
+.pairs-suit-summary {
+  color: #362210 !important;
+  font-weight: 700 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover .popover-standing-row__score,
+.parlor-popover .pairs-rank-cell__rk,
+.parlor-popover .pairs-seat-group__head strong {
+  color: #1c1208 !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover .popover-standing-row__compass,
+.parlor-popover .popover-plays-list__item.is-highlight {
+  color: #7c4b0a !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover .pairs-rank-cell {
+  background: rgba(124, 82, 32, 0.08) !important;
+  border-bottom: 1.5px solid rgba(112, 76, 30, 0.28) !important;
+}
+
+.parlor-popover .pairs-rank-cell--partial_out {
+  background: rgba(182, 128, 36, 0.16) !important;
+  border-bottom-color: #9e6b14 !important;
+}
+
+.parlor-popover .pairs-rank-cell--all_out .pairs-rank-cell__rk {
+  color: #705d46 !important;
+}
+
+.parlor-popover .pairs-rank-cell__you,
+.parlor-popover .pairs-rank-cell__owner,
+.parlor-popover .pairs-seat-group.is-human .pairs-seat-group__head strong,
+.parlor-popover .pairs-suit-summary__green {
+  color: #0e6234 !important;
+  font-weight: 900 !important;
+}
+
+.parlor-popover .pairs-rank-cell--odd_queen_alert,
+.parlor-popover .pairs-danger-banner {
+  background: rgba(176, 32, 46, 0.14) !important;
+  border-left: 3.5px solid #a61b29 !important;
+  color: #690e18 !important;
+  font-weight: 700 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover .pairs-danger-banner *,
+.parlor-popover .pairs-rank-cell--odd_queen_alert .pairs-rank-cell__cnt {
+  color: #690e18 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover .pairs-danger-banner.is-safe {
+  background: rgba(24, 118, 66, 0.14) !important;
+  border-left: 3.5px solid #166e3d !important;
+  color: #0d4e29 !important;
+}
+
+.parlor-popover .pairs-danger-banner.is-safe * {
+  color: #0d4e29 !important;
+}
+
+.parlor-popover .pairs-suit-summary__red {
+  color: #a61826 !important;
+}
+
+.parlor-popover .pairs-suit-summary__blue {
+  color: #0d4c9c !important;
+}
+
+.parlor-popover .pairs-seat-group,
+.parlor-popover .pairs-graveyard-row,
+.parlor-popover .pairs-suit-summary,
+.parlor-popover .popover-standing-row,
+.parlor-popover .popover-trick-card,
+.parlor-popover .pairs-laid-cluster {
+  border-bottom-color: rgba(104, 70, 30, 0.24) !important;
+}
+
+.parlor-popover .parlor-card-chip {
+  background: rgba(255, 251, 240, 0.88) !important;
+  border: 1px solid rgba(118, 82, 34, 0.42) !important;
+  color: #1c1208 !important;
+}
+
+.parlor-popover .pairs-inline-cap-btn {
+  border-style: solid !important;
+  border-width: 5px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  background: transparent !important;
+  color: #fff4d6 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92) !important;
+}
+
+.parlor-popover__section-title {
+  color: #7c4b0a !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.parlor-popover__section {
+  border-bottom-color: rgba(94, 66, 34, 0.22) !important;
+}
+
+.parlor-popover__close {
+  color: #3a230b !important;
+  font-weight: 800 !important;
+}
+
+.parlor-popover__return-btn {
+  border-style: solid !important;
+  border-width: 9px 13px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #1c1104 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.64) !important;
+  filter: drop-shadow(0 5px 10px rgba(24, 14, 4, 0.34));
+}
+
+.parlor-popover__secondary-btn {
+  border-style: solid !important;
+  border-width: 7px 10px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #fff4d6 !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92) !important;
+}
+
+/* Open-Stage 3D Preview Carousels (Venues / Rivals / Decks): Carved American Walnut & Brass Fascia */
+.spatial-tray--open-stage {
+  background-color: #23160c !important;
+  background-image:
+    linear-gradient(180deg, rgba(28, 18, 10, 0.70) 0%, rgba(16, 10, 5, 0.88) 100%),
+    var(--ui-mat-walnut-3x) !important;
+  background-size: 100% 100%, 384px 128px !important;
+  border-top: 2.5px solid #d6aa52 !important;
+}
+
+/* Scroll fade cue matches warm deckled cotton-rag stationery */
+.spatial-tray--settings .spatial-tray__scroll-fade,
+.spatial-tray--rules .spatial-tray__scroll-fade,
+.spatial-tray--rulebook .spatial-tray__scroll-fade,
+.spatial-tray--daily .spatial-tray__scroll-fade {
+  background: linear-gradient(180deg, rgba(239, 229, 207, 0) 0%, rgba(239, 229, 207, 0.96) 76%) !important;
+  color: #6b4714 !important;
+}
+
+/* ============================================================================
+   STAGE 3 — FULL 3D MATERIAL UNIFICATION ON TABLE & START SCREEN HUB
+   ============================================================================ */
+@media (max-width: 759px) and (min-height: 540px) {
+  html body #broadcast-root .bc-layer .bc-game-bug,
+  html body .bc-layer .bc-game-bug,
+  html body #broadcast-root .bc-layer .bc-game-bug--poker_holdem,
+  html body #broadcast-root .bc-layer .bc-game-bug--blackjack,
+  html body #broadcast-root .bc-layer .bc-game-bug--gin_rummy,
+  html body #broadcast-root .bc-layer .bc-game-bug--hearts,
+  html body #broadcast-root .bc-layer .bc-game-bug--go_fish,
+  html body #broadcast-root .bc-layer .bc-game-bug--crazy_eights,
+  html body #broadcast-root .bc-layer .bc-game-bug--old_maid,
+  html body #broadcast-root .bc-layer .bc-game-bug--classic_war {
+    top: calc(var(--safe-top, 0px) + 3px) !important;
+    height: 44px !important;
+    min-height: 44px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    border: none !important;
+    border-width: 0 !important;
+    border-image: none !important;
+    border-image-source: none !important;
+    border-radius: 0 !important;
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    box-shadow: none !important;
+    filter: none !important;
+    font-size: 12px !important;
+    letter-spacing: 0.01em !important;
+    max-width: min(230px, calc(100vw - 188px)) !important;
+    padding: 0 10px !important;
+    color: #f9e2a4 !important;
+    text-shadow: 0 1.5px 3px rgba(0, 0, 0, 0.98) !important;
+  }
+
+  html body #broadcast-root .bc-layer .bc-game-bug::before,
+  html body #broadcast-root .bc-layer .bc-game-bug::after {
+    display: none !important;
+    content: none !important;
+  }
+}
+
+/* Real 3D Fluted Antique-Brass Pocket-Watch Circular Medallions for `[💬]` Chat & `[◎]` Table-Cam! */
+#ui-root .parlor-table-chrome .quick-react-toggle .quick-react-toggle__coin,
+#ui-root .parlor-table-chrome .quick-react-toggle__coin,
+html body #broadcast-root .bc-layer .bc-tablecam-btn,
+html body #broadcast-root .bc-layer [data-testid='bc-tablecam-btn'],
+html body .bc-layer .bc-tablecam-btn {
+  border-radius: 999px !important;
+  border: none !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-watch-medallion-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 5px 11px rgba(0, 0, 0, 0.82));
+  color: #fae19e !important;
+}
+
+@media (max-height: 539px), (min-width: 760px) {
+  #ui-root .parlor-table-chrome .brass-pin__coin {
+    border: none !important;
+    background-color: transparent !important;
+    background-image: var(--ui-mat-watch-medallion-3x) !important;
+    background-size: 100% 100% !important;
+    box-shadow: none !important;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.80));
+    color: #f8dfa0 !important;
+  }
+  #ui-root .parlor-table-chrome .camera-view-btn__plate {
+    border-style: solid !important;
+    border-width: 5px 12px !important;
+    border-color: transparent !important;
+    border-image-source: var(--ui-mat-lozenge-3x) !important;
+    border-image-slice: 24 88 24 88 fill !important;
+    border-image-repeat: stretch !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.80));
+    color: #f8dfa0 !important;
+  }
+}
+
+/* Heavy 3D Cast-Brass & Riveted Walnut Banter Toast (`GUS · RECKLESS` — clean interior spacing for off-screen ◄ / ►!) */
+html body #broadcast-root .bc-layer .bc-banter,
+html body .bc-layer .bc-banter,
+html body .bc-layer [data-testid='bc-banter-rail'] {
+  border-style: solid !important;
+  border-width: 9px 14px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 7px 18px rgba(0, 0, 0, 0.84));
+  color: #fdf4e0 !important;
+}
+
+html body #broadcast-root .bc-layer .bc-banter[data-offscreen-side='west'] .bc-banter__edge-arrow {
+  left: 6px !important;
+}
+html body #broadcast-root .bc-layer .bc-banter[data-offscreen-side='west'] .bc-banter__copy {
+  padding-left: 18px !important;
+}
+
+html body #broadcast-root .bc-layer .bc-banter .bc-banter__arrow,
+html body #broadcast-root .bc-layer .bc-banter .bc-banter__tail,
+html body #broadcast-root .bc-layer .bc-banter::before {
+  display: none !important;
+}
+
+/* Keep Portrait top-right `[📹 TV] [⚙]` tucked cleanly inside the right riveted walnut cornice wing (`81.4..100%`)! */
+@media (max-width: 759px) and (min-height: 540px) {
+  #ui-root .parlor-table-chrome .parlor-topbar-right,
+  #ui-root .parlor-table-chrome .parlor-top-bar__right {
+    gap: 1px !important;
+    padding-right: 2px !important;
+  }
+  #ui-root .parlor-table-chrome .camera-view-btn {
+    padding-inline: 4px !important;
+  }
+}
+
+/* [Auditor BUG-S3-C1-03 P0 Fix] Keep Portrait bottom carved-walnut rail visible on `iso_actor_0deg` */
+@media (max-width: 759px) and (min-height: 540px) {
+  body.director-cinematic-closeup:not([data-camera-preset='split_screen_duel']):not([data-split-screen-mode]):not(:has([data-testid='bc-split-screen-seam'])) .parlor-thumb-console,
+  body.director-cinematic-closeup:not([data-camera-preset='split_screen_duel']):not([data-split-screen-mode]):not(:has([data-testid='bc-split-screen-seam'])) .human-ledger-pill {
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+  }
+}
+
+/* [Auditor BUG-S3-C1-05 P1 Fix] Generous inner bezel padding inside Portrait `.bc-showdown` */
+@media (max-width: 759px) and (min-height: 540px) {
+  html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__body,
+  html body .bc-layer .bc-showdown .bc-showdown__body {
+    padding-inline: 12px !important;
+  }
+  html body #broadcast-root .bc-layer .bc-showdown .bc-showdown__standings,
+  html body .bc-layer .bc-showdown .bc-showdown__standings {
+    padding-bottom: 6px !important;
+    row-gap: 5px !important;
+  }
+}
+
+/* --- 7. [Auditor BUG-S3-UI-02 Fix + Real 3D Start Screen Hardware!] ---
+   Fixes Portrait `448x998` `48px` safe-top cutout clearance, eliminates `ROOM ▾ Pullman` colliding
+   over `[⛶]` Fullscreen, eliminates right-edge `"Express"` clip (`sw <= cw`), and mounts Start Hub
+   utilities onto real 3D fluted brass pocket-watch medallions & pointed walnut-brass venue pins! */
+.start-hub::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top, 0px);
+  background: linear-gradient(180deg, rgba(6, 7, 10, 0.96) 0%, rgba(10, 11, 16, 0.86) 100%);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.start-util-glyph {
+  border-radius: 999px;
+  background-image: var(--ui-mat-watch-medallion-3x);
+  background-size: 40px 40px;
+  background-position: center center;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 4px 9px rgba(0, 0, 0, 0.84));
+}
+
+.start-util-glyph:not(.start-util-glyph--updates) {
+  color: #fce29f !important;
+}
+
+.start-world-pin {
+  border-style: solid !important;
+  border-width: 5px 16px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  padding: 2px 6px !important;
+  gap: 5px !important;
+  overflow: visible !important;
+  max-width: none !important;
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.82));
+}
+
+.start-world-pin__copy {
+  background: none !important;
+  padding: 0 6px !important;
+  overflow: visible !important;
+  align-items: center !important;
+  text-align: center !important;
+}
+
+.start-world-pin__beacon,
+.start-world-pin__stem {
+  display: none !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  .start-hub__club-mark {
+    top: calc(var(--safe-top, 0px) + 6px) !important;
+  }
+
+  .start-hub__utilities {
+    top: calc(var(--safe-top, 0px) + 6px) !important;
+  }
+
+  /* Sit cleanly BELOW `[★]` (44px) + `[⛶]` (44px) + 16px breathing air (`0px` overlap at 48px safe-top!) */
+  .start-world-pin--venue {
+    left: max(8px, var(--safe-left, 0px)) !important;
+    right: auto !important;
+    top: calc(var(--safe-top, 0px) + 106px) !important;
+  }
+
+  .start-world-pin--rival {
+    right: max(8px, var(--safe-right, 0px)) !important;
+    top: calc(var(--safe-top, 0px) + 188px) !important;
+  }
+
+  .start-world-pin--deck {
+    right: max(8px, var(--safe-right, 0px)) !important;
+    top: auto !important;
+    bottom: calc(var(--safe-bottom, 0px) + 332px) !important;
+    flex-direction: row !important;
+    max-width: none !important;
+  }
+}
+
+@media (max-width: 379px) and (min-height: 540px) {
+  .start-world-pin--venue {
+    top: calc(var(--safe-top, 0px) + 98px) !important;
+  }
+}
+
+/* --- 8. [STAGE 3 AUTO-HUNT HUGE LEAP] KILL LAST REMAINING FLAT CSS / DARK-NAVY SURFACES! ---
+   Upgrades:
+   (a) Trophies 30-Medal Collector Cabinet (archival embossed plaques + watch-bezel medals + carved walnut filter trough!)
+   (b) Home Mid-Hand Exit Confirm Modal (`Leave Game?` -> deckled cotton-rag book plaque + gold/walnut 3D keys!)
+   (c) Venues / Rivals / Decks Open-Stage Carousels (carved walnut cabinet header valance + fluted brass ‹ / › medallions!)
+   (d) Start Screen `Resume Match` blade onto pointed cast-brass & walnut lozenge (`lozenge_brass_walnut_3x`)! */
+
+/* (a) Trophies Collector Cabinet on Cotton-Rag Stationery (ZERO dark-navy #12131b boxes!) */
+.spatial-tray--daily .trophy-filter-strip {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-trough-3x) !important;
+  border-image-slice: 32 44 32 44 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 4px !important;
+  gap: 2px !important;
+}
+
+.spatial-tray--daily .trophy-filter-chip {
+  color: #f3e2c0 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.90) !important;
+}
+
+.spatial-tray--daily .trophy-filter-chip__pip,
+.spatial-tray--daily .trophy-filter-chip__count {
+  color: #f5d68a !important;
+}
+
+.spatial-tray--daily .trophy-filter-chip.is-selected {
+  color: #1c1206 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.85) !important;
+}
+
+.spatial-tray--daily .trophy-filter-chip.is-selected .trophy-filter-chip__pip,
+.spatial-tray--daily .trophy-filter-chip.is-selected .trophy-filter-chip__count {
+  color: #7c4b0a !important;
+}
+
+.spatial-tray--daily .trophy-filter-nudge {
+  border: none !important;
+  border-radius: 999px !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-watch-medallion-3x) !important;
+  background-size: 100% 100% !important;
+  color: #fce29f !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.65));
+}
+
+.spatial-tray--daily .trophy-cabinet-bar .hairline-block__heading {
+  color: #1c1208 !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .trophy-cabinet-progress {
+  height: 8px !important;
+  background: #3a2511 !important;
+  border: 1.5px solid #b88832 !important;
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.72), 0 1px 0 rgba(255, 252, 240, 0.80) !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item {
+  border-radius: 8px !important;
+  border: 1.5px solid rgba(132, 96, 44, 0.44) !important;
+  background: rgba(255, 251, 242, 0.80) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    inset 0 -2px 5px rgba(84, 56, 22, 0.10),
+    0 2px 6px rgba(32, 18, 6, 0.14) !important;
+  opacity: 1 !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item__medal {
+  width: 38px !important;
+  height: 38px !important;
+  border: none !important;
+  border-radius: 999px !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-watch-medallion-3x) !important;
+  background-size: 100% 100% !important;
+  color: #f6dc96 !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 3px 5px rgba(28, 16, 4, 0.42));
+}
+
+.spatial-tray--daily .trophy-hairline-item__title {
+  color: #1c1208 !important;
+  font-weight: 900 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item__tag {
+  color: #7c4b0a !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item__desc {
+  color: #3f2a15 !important;
+  font-weight: 600 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item__reward {
+  color: #844e06 !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item.is-unlocked {
+  border-style: solid !important;
+  border-width: 8px 11px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 4px 6px !important;
+  filter: drop-shadow(0 4px 10px rgba(24, 14, 4, 0.36));
+}
+
+.spatial-tray--daily .trophy-hairline-item.is-unlocked .trophy-hairline-item__title {
+  color: #fff4d2 !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item.is-unlocked .trophy-hairline-item__desc {
+  color: #ecdab6 !important;
+}
+
+.spatial-tray--daily .trophy-hairline-item.is-unlocked .trophy-hairline-item__tag,
+.spatial-tray--daily .trophy-hairline-item.is-unlocked .trophy-hairline-item__reward {
+  color: #f9db88 !important;
+}
+
+/* (b) Home Mid-Hand Exit Confirm Modal -> Deckled Cotton-Rag Parlor Plaque + Carved 3D Keys (ZERO #0b0f16 web box!) */
+.parlor-confirm-card {
+  padding: 24px 30px 22px !important;
+  border-radius: 12px !important;
+  border: 2.5px solid #966d28 !important;
+  border-top: 5px solid #cf9f42 !important;
+  background-color: #efe5cf !important;
+  background-image: var(--ui-mat-book-folio-3x) !important;
+  background-size: 100% 100% !important;
+  background-repeat: no-repeat !important;
+  color: #1c1208 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 250, 234, 0.56),
+    0 24px 56px rgba(4, 3, 2, 0.84) !important;
+}
+
+.parlor-confirm-card__title {
+  color: #1c1208 !important;
+  -webkit-text-fill-color: #1c1208 !important;
+  background: none !important;
+  filter: none !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.78) !important;
+}
+
+.parlor-confirm-card__copy {
+  color: #3d2814 !important;
+  font-weight: 600 !important;
+  text-shadow: none !important;
+}
+
+.parlor-confirm-card__leave {
+  min-height: 46px !important;
+  border-style: solid !important;
+  border-width: 7px 10px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #fff4d6 !important;
+  font-weight: 800 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94) !important;
+  filter: drop-shadow(0 4px 8px rgba(24, 14, 4, 0.36));
+}
+
+/* (c) Open-Stage 3D Preview Carousels (`Venues`, `Rivals`, `Decks`) -> Carved Walnut Cabinet Valance + Fluted Brass Arrows! */
+.spatial-tray--open-stage {
+  padding: 0 0 calc(10px + var(--safe-bottom, 0px)) 0 !important;
+  border: 2px solid #9c722c !important;
+  border-top: none !important;
+  background-color: #1f140a !important;
+  background-image:
+    linear-gradient(180deg, rgba(22, 14, 7, 0.72) 0%, rgba(12, 8, 4, 0.90) 100%),
+    var(--ui-mat-walnut-3x) !important;
+  background-size: 100% 100%, 384px 128px !important;
+}
+
+.spatial-tray--open-stage .spatial-tray__header {
+  padding: 10px 22px 9px !important;
+  margin: 0 0 8px !important;
+  border-style: solid !important;
+  border-width: 8px 16px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-walnut-header-3x) !important;
+  border-image-slice: 46 86 46 86 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: 0 5px 14px rgba(0, 0, 0, 0.56) !important;
+}
+
+.spatial-tray--open-stage .spatial-rail-arrow {
+  border: none !important;
+  border-radius: 999px !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-watch-medallion-3x) !important;
+  background-size: 38px 38px !important;
+  background-position: center center !important;
+  background-repeat: no-repeat !important;
+  color: #fce29f !important;
+  filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.80));
+}
+
+.spatial-tray--open-stage .spatial-rail-arrow::before {
+  display: none !important;
+}
+
+/* (d) Start Screen `Resume <Game>` Blade -> Real 3D Pointed Cast-Brass & Walnut Lozenge! */
+.start-hub__resume-btn {
+  border-style: solid !important;
+  border-width: 6px 20px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 8px !important;
+  color: #fff6dc !important;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.84));
+}
+
+/* (e) Confirm Modal Suit-Crown Contrast (`p4_06`), Decks Suit-Ink 3D Switch Trough (`p4_04`), & Rivals Carved Brass Plaques (`p4_03`) */
+.parlor-confirm-card .parlor-suit-crown__text,
+.parlor-confirm-card .parlor-suit-crown__pip--gold {
+  color: #6e440a !important;
+  text-shadow: none !important;
+}
+
+.parlor-confirm-card .parlor-suit-crown__pip--ruby {
+  color: #a61c2c !important;
+  text-shadow: none !important;
+}
+
+.spatial-tray--open-stage .hairline-choices,
+.spatial-tray--open-stage .hairline-switch {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-trough-3x) !important;
+  border-image-slice: 32 44 32 44 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 2px !important;
+}
+
+.spatial-tray--open-stage .hairline-choice.is-selected {
+  color: #1c1206 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.84) !important;
+}
+
+.spatial-tray--open-stage .hairline-choice.is-selected::before {
+  border-style: solid !important;
+  border-width: 6px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-switch-ivory-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.rival-carousel-item__plaque {
+  border-style: solid !important;
+  border-width: 7px 10px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 4px 9px rgba(0, 0, 0, 0.72));
+}
+
+.rival-carousel-item.is-selected .rival-carousel-item__seat-badge {
+  border-style: solid !important;
+  border-width: 4px 8px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: #1c1104 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.60) !important;
+}
+
+/* (f) [Auditor BUG-S3-M8-02A & BUG-S3-M8-02B + Lead COMPARE_08 `hudCraft`]
+   1) Portrait Classic War (`is-rail-embedded-left`): dock `You · 26c · 0 Wars` flush inside the empty left half of the
+      46px carved walnut bottom rail (`0px` collision with `"Tap your deck to flip"`!).
+   2) Portrait Go Fish Dual Monitors (`08_gofish_dual`): sculpt crisp beveled antique-brass escutcheons on `Sort · Rank`,
+      `You · 0 Books`, and `[Deck][🔍][☰]` matching `08_tv_idea_gofish_dual_feeds_portrait.jpg` (`hudCraft >= 82%`)! */
+@media (max-width: 759px) and (min-height: 540px) {
+  #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded-left:not(.is-top-docked) {
+    top: auto !important;
+    bottom: var(--safe-bottom, 0px) !important;
+    height: 44px !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    left: max(12px, var(--safe-left, 0px)) !important;
+    right: auto !important;
+    transform: none !important;
+    max-width: calc(100vw - 148px) !important;
+    padding: 0 4px !important;
+    border: none !important;
+    border-radius: 0 !important;
+    clip-path: none !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: #f4dca0 !important;
+    font-size: 13.5px !important;
+    font-weight: 800 !important;
+    white-space: nowrap !important;
+    z-index: calc(var(--z-bottom-rail, 22) + 1) !important;
+  }
+
+  #ui-root .parlor-table-chrome[data-handed='left'][data-game] .human-ledger-pill.is-rail-embedded-left:not(.is-top-docked) {
+    left: auto !important;
+    right: max(12px, var(--safe-right, 0px)) !important;
+  }
+
+  /* [Lead COMPARE_08_gofish_dual] Sculpted antique-brass beveled keycaps & readout escutcheons inside the bottom walnut rail
+     matching `08_tv_idea_gofish_dual_feeds_portrait.jpg` (`[You · $500] [🃏] [🔍] [☰]`)! */
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .parlor-thumb-console,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-thumb-console {
+    border-top: 2px solid #e6c16a !important;
+    box-shadow:
+      inset 0 2px 0 rgba(255, 246, 212, 0.42),
+      inset 0 -2px 0 rgba(72, 46, 12, 0.88),
+      0 -6px 20px rgba(0, 0, 0, 0.72) !important;
+  }
+
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .console-sort-btn .console-tool-btn__plate,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .console-sort-btn .console-tool-btn__plate {
+    height: 32px !important;
+    padding: 0 9px !important;
+    border: 1.5px solid #e2bc66 !important;
+    border-radius: 7px !important;
+    background: linear-gradient(180deg, #3c2917 0%, #24170c 56%, #160e07 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 246, 214, 0.56),
+      inset 0 -1.5px 2px rgba(8, 5, 2, 0.90),
+      0 0 0 1px rgba(48, 30, 8, 0.92),
+      0 2px 6px rgba(0, 0, 0, 0.78) !important;
+    color: #fff2ce !important;
+    font-weight: 800 !important;
+  }
+
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .human-ledger-pill.is-rail-embedded,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .human-ledger-pill.is-rail-embedded {
+    height: 32px !important;
+    bottom: calc(var(--safe-bottom, 0px) + 7px) !important;
+    padding: 0 10px !important;
+    border: 1.5px solid #e2bc66 !important;
+    border-radius: 7px !important;
+    background: linear-gradient(180deg, #352313 0%, #1d130a 58%, #120b05 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 246, 214, 0.56),
+      inset 0 -1.5px 2px rgba(8, 5, 2, 0.90),
+      0 0 0 1px rgba(48, 30, 8, 0.92),
+      0 2px 6px rgba(0, 0, 0, 0.78) !important;
+    color: #fff2ce !important;
+  }
+
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn {
+    padding: 0 2px !important;
+  }
+
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn__plate,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn__plate {
+    min-width: 34px !important;
+    height: 32px !important;
+    padding: 0 6px !important;
+    border: 1.5px solid #e2bc66 !important;
+    border-radius: 7px !important;
+    background: linear-gradient(180deg, #3c2917 0%, #24170c 56%, #160e07 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 246, 214, 0.56),
+      inset 0 -1.5px 2px rgba(8, 5, 2, 0.90),
+      0 0 0 1px rgba(48, 30, 8, 0.92),
+      0 2px 6px rgba(0, 0, 0, 0.78) !important;
+    color: #fce29f !important;
+  }
+}
+
+/* [Auditor BUG-FC-10] Desktop (`>= 760x540`) `.bc-game-bug` (`SHOE 312c · BANK $1,000 · BET $25` & `BLINDS/POT`):
+   seat inside a sculpted antique-brass & deep obsidian-walnut plaque (`> 14:1` contrast even over bright Morning Kitchen sunlight!) */
+@media (min-width: 760px) and (min-height: 540px) {
+  html body #broadcast-root .bc-layer .bc-game-bug,
+  html body .bc-layer .bc-game-bug {
+    padding: 5px 14px !important;
+    border: 1.5px solid #dfba64 !important;
+    border-radius: 999px !important;
+    background: linear-gradient(180deg, rgba(22, 15, 10, 0.94) 0%, rgba(11, 8, 5, 0.96) 100%) !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 246, 214, 0.44),
+      inset 0 -1.5px 2px rgba(0, 0, 0, 0.88),
+      0 4px 14px rgba(0, 0, 0, 0.78) !important;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96) !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 3 Q6 & Q7 — ZERO FLAT CSS WIDGETS ACROSS ALL 8 GAMES!
+   Upgrades EVERY remaining tabletop widget onto our real 3D studio-photographed
+   hardware plates (`public/art/ui/materials/*.webp`):
+   1. Universal Hand Outcome Ceremony (`Win / Loss / Push / Match Winner`) -> Domed Jewel-Enamel & 24k Gold Ingot!
+   2. Crazy Eights Wild-8 Suit Compass -> Carved Ivory-Bone Keycaps + Watch-Medallion Hub + Brass Felt Plaque!
+   3. Go Fish Classic 1-Tap Rival Switcher -> Carved Walnut & Hammered 24k Gold Keys!
+   4. Quick Chat Tier-1 & Tier-2 Reaction Deck -> Riveted Cast-Brass Plaque + Carved Walnut/Ivory Keycaps!
+   5. Poker Hole-Card Rank Pill, Blackjack Hand Totals, & Post-Fold Skip -> Pointed Brass Lozenges & Walnut Keys!
+   ============================================================================ */
+
+/* 1. Universal Win / Loss / Push / Match-Winner Outcome Ceremony (ALL 8 Games) */
+.hand-outcome-ceremony {
+  border-style: solid !important;
+  border-width: 9px 14px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 5px 12px !important;
+  filter: drop-shadow(0 10px 24px rgba(0, 0, 0, 0.86));
+}
+
+.hand-outcome-ceremony--win {
+  border-width: 12px 15px !important;
+  border-image-source: var(--ui-mat-tv-ceremony-3x) !important;
+  border-image-slice: 66 78 66 78 fill !important;
+  color: #f6fff8 !important;
+}
+
+.hand-outcome-ceremony--loss {
+  border-image-source: var(--ui-mat-jewel-oxblood-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  color: #fff4e8 !important;
+}
+
+.hand-outcome-ceremony--push {
+  border-image-source: var(--ui-mat-jewel-navy-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  color: #fbf0d9 !important;
+}
+
+.hand-outcome-ceremony--match-win {
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+  color: #1c1104 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.65) !important;
+}
+
+.hand-outcome-ceremony--match-win .hand-outcome-ceremony__headline,
+.hand-outcome-ceremony--match-win .hand-outcome-ceremony__reason {
+  color: #1c1104 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.60) !important;
+}
+
+/* 2. Crazy Eights Wild-8 Suit Selector Compass -> Carved Ivory-Bone Keycaps & Watch Medallion Center! */
+.wild-suit-overlay__ribbon {
+  border-style: solid !important;
+  border-width: 6px 22px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-felt-plaque-3x) !important;
+  border-image-slice: 22 96 22 96 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 10px !important;
+  color: #fff6dc !important;
+  filter: drop-shadow(0 5px 12px rgba(0, 0, 0, 0.84));
+}
+
+.wild-suit-overlay__window {
+  border: none !important;
+  border-radius: 999px !important;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-watch-medallion-3x) !important;
+  background-size: 100% 100% !important;
+  box-shadow: none !important;
+  color: #f8dfa0 !important;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.84));
+}
+
+.wild-suit-petal {
+  border-style: solid !important;
+  border-width: 8px 10px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-switch-ivory-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 7px 14px rgba(0, 0, 0, 0.80));
+}
+
+.wild-suit-petal:hover,
+.wild-suit-petal:focus-visible {
+  transform: translateY(-2px) scale(1.06) !important;
+  filter: brightness(1.06) drop-shadow(0 10px 18px rgba(0, 0, 0, 0.86)) !important;
+}
+
+/* 3. Go Fish Classic 1-Tap Rival Switcher Strip -> Carved Walnut & Hammered 24k Gold Ingot Keys! */
+.gofish-target-chip {
+  border-style: solid !important;
+  border-width: 7px 10px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 6px !important;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.80));
+}
+
+.gofish-target-chip.is-selected {
+  border-image-source: var(--ui-mat-jewel-gold-3x) !important;
+  border-image-slice: 60 68 60 68 fill !important;
+}
+
+.gofish-target-chip.is-selected .gofish-target-chip__name,
+.gofish-target-chip.is-selected .gofish-target-chip__meta,
+.gofish-target-chip.is-selected .gofish-target-chip__meta em {
+  color: #1c1104 !important;
+  text-shadow: 0 1px 0 rgba(255, 248, 214, 0.56) !important;
+}
+
+/* 4. Quick Chat Tier-1 & Tier-2 Reaction Bar -> Real 3D Riveted Brass Plaque + Carved Walnut/Ivory Keycaps! */
+.quick-react-bar {
+  border-style: solid !important;
+  border-width: 9px 13px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-plaque-3x) !important;
+  border-image-slice: 44 62 44 62 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 14px 28px rgba(0, 0, 0, 0.88)) !important;
+}
+
+.quick-react-chip,
+.quick-react-cat {
+  border-style: solid !important;
+  border-width: 6px 9px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #fff3d4 !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.94) !important;
+}
+
+.quick-react-chip.is-recommended,
+.quick-react-cat.is-active {
+  border-image-source: var(--ui-mat-switch-ivory-3x) !important;
+  color: #1c1206 !important;
+  font-weight: 900 !important;
+  text-shadow: 0 1px 0 rgba(255, 252, 240, 0.84) !important;
+}
+
+/* 5. Poker Hole-Card Rank Pill, Blackjack Hand Totals & Post-Fold Skip -> Pointed Brass Lozenges & Walnut Keys! */
+.poker-hand-rank-pill,
+.bj-hand-total,
+.bj-dealer-total-pill {
+  border-style: solid !important;
+  border-width: 4px 16px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-lozenge-3x) !important;
+  border-image-slice: 24 88 24 88 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #fff6dc !important;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.82));
+}
+
+.poker-skip-btn {
+  border-style: solid !important;
+  border-width: 7px 11px !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  border-image-source: var(--ui-mat-switch-walnut-3x) !important;
+  border-image-slice: 42 46 42 46 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: #fff4d6 !important;
+  filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.82));
 }

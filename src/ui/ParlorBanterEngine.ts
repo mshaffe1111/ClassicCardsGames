@@ -18046,12 +18046,12 @@ const BLACKJACK_PRE_DEAL_GREETINGS: Readonly<Record<MascotId, readonly [string, 
     'Bet big—this shoe feels warm already!',
   ],
   vesper: [
-    'Place your wager. Let’s see how bold you feel.',
-    'Chips on the felt first, darling. Then we deal.',
+    'My chips are in. Let’s see how bold you feel.',
+    'Chips on the felt first, darling. Beat the house.',
   ],
   bramwell: [
-    'Six decks cut clean. Set your wager.',
-    'Fresh shoe on the felt. Name your bet.',
+    'Fresh shoe, count’s zero. What’s your bet?',
+    'My stake is down. Let’s test the house.',
   ],
   mochi: [
     'Put your chips down. Shoe ain’t dealing itself.',

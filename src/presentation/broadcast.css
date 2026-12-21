@@ -25,10 +25,11 @@
   --bc-emerald: var(--casino-emerald, #44c485);
   /* Crisp broadcast ink keyline (tight 1px contour + subtle depth — ZERO muddy 14px gray halo smog over sunlit kitchen/park walls!) */
   --bc-ink-shadow: 0 1px 1.5px rgba(0, 0, 0, 0.94), 0 1px 3px rgba(0, 0, 0, 0.62);
-  --bc-safe-top: env(safe-area-inset-top, 0px);
-  --bc-safe-right: env(safe-area-inset-right, 0px);
-  --bc-safe-bottom: env(safe-area-inset-bottom, 0px);
-  --bc-safe-left: env(safe-area-inset-left, 0px);
+  --bc-safe-top: var(--safe-top, env(safe-area-inset-top, 0px));
+  --bc-safe-right: var(--safe-right, env(safe-area-inset-right, 0px));
+  --bc-safe-bottom: var(--safe-bottom, env(safe-area-inset-bottom, 0px));
+  --bc-safe-left: var(--safe-left, env(safe-area-inset-left, 0px));
+  --bc-cornice-bottom: var(--cornice-bottom, calc(var(--bc-safe-top) + 52px));
 }
 
 /* Cinema-grade full-bleed top-edge header veil (ZERO oval smudge blobs, ZERO rectangular pill boxes!)
@@ -133,6 +134,12 @@ body.is-table-cam-active .parlor-table-chrome .seat-edge-cue {
 
 body[data-camera-preset='macro_felt'] .parlor-table-chrome .seat-medallion-anchor,
 body[data-camera-preset='macro_felt'] .parlor-table-chrome .seat-edge-cue,
+body[data-camera-preset='table_rail_pot_cam'] .parlor-table-chrome .seat-medallion-anchor,
+body[data-camera-preset='table_rail_pot_cam'] .parlor-table-chrome .seat-edge-cue,
+body[data-camera-preset='macro_card_reveal_cam'] .parlor-table-chrome .seat-medallion-anchor,
+body[data-camera-preset='macro_card_reveal_cam'] .parlor-table-chrome .seat-edge-cue,
+body[data-camera-preset='overhead_felt_action'] .parlor-table-chrome .seat-medallion-anchor,
+body[data-camera-preset='overhead_felt_action'] .parlor-table-chrome .seat-edge-cue,
 body[data-camera-preset='table_showcase_overhead'] .parlor-table-chrome .seat-medallion-anchor,
 body[data-camera-preset='table_showcase_overhead'] .parlor-table-chrome .seat-edge-cue,
 body[data-camera-preset='overhead_set_showcase'] .parlor-table-chrome .seat-medallion-anchor,
@@ -1805,20 +1812,40 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
   pointer-events: none;
 }
 
-/* [C3-REAL-BUG-01 / BUG-RM3-05] Desktop 1280x800+: Center `.bc-game-bug` in open top-center bar
-   (identical to Landscape `915x412`) so it NEVER collides behind top-right `.bc-pip-cam`! */
+/* [C3-REAL-BUG-01 / BUG-RM3-05 / BUG-S3-C3-WIDE-02] Desktop 1280x800+:
+   - Center `.bc-game-bug` in open top-center bar with sculpted walnut/brass backing when PiP hides medallions (`d1280_02`).
+   - When North seat medallion (`♦ Cleo · $2,450 · BB`) is visible (`d1280_01` Classic/Wide Desktop), dock `.bc-game-bug`
+     cleanly in the open top-left water corridor (`left: 218px`, beside `You · $2,500`) so ZERO collision hits Cleo! */
 @media (min-width: 960px) and (min-height: 600px) {
   .bc-layer .bc-game-bug,
   .bc-game-bug {
-    top: calc(14px + var(--bc-safe-top));
+    top: calc(12px + var(--bc-safe-top));
     left: 50%;
     right: auto;
     transform: translateX(-50%);
     bottom: auto;
-    font-size: 14px;
-    height: 26px;
-    max-height: 26px;
-    padding: 0 11px;
+    font-size: 13.5px;
+    height: 30px;
+    max-height: 30px;
+    padding: 0 13px;
+    border-radius: 9px;
+    border: 1.5px solid rgba(226, 186, 102, 0.72);
+    background:
+      var(--ui-mat-walnut-3x, none),
+      linear-gradient(180deg, rgba(44, 29, 17, 0.96) 0%, rgba(20, 12, 7, 0.98) 100%);
+    background-size: cover;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 240, 194, 0.34),
+      0 6px 14px rgba(0, 0, 0, 0.68);
+  }
+
+  body:not(:has([data-testid='bc-pip-cam'])):not(:has([data-testid='bc-split-screen-seam'])):has(.seat-medallion-anchor--north:not(.is-offscreen)) .bc-layer .bc-game-bug,
+  body:not(:has([data-testid='bc-pip-cam'])):not(:has([data-testid='bc-split-screen-seam'])):has(.seat-medallion-anchor--north:not(.is-offscreen)) .bc-game-bug {
+    left: calc(218px + var(--bc-safe-left));
+    transform: none;
+    max-width: 238px;
+    font-size: 12.5px;
+    padding: 0 10px;
   }
 }
 
@@ -2807,30 +2834,34 @@ body .bc-layer .bc-showdown,
   display: flex;
   flex-direction: column;
   gap: 0;
-  border-radius: var(--tv-bezel-radius, 10px);
-  background: linear-gradient(180deg, rgba(22, 32, 46, 0.96) 0%, rgba(11, 16, 26, 0.98) 100%) !important;
-  border-style: solid !important;
-  border-width: 7px 12px !important;
-  border-color: transparent !important;
-  border-image-source: var(--ui-9slice-dialogue) !important;
-  border-image-slice: 12 18 12 18 fill !important;
-  border-image-repeat: stretch !important;
-  filter: drop-shadow(0 8px 20px rgba(2, 3, 7, 0.86));
-  box-shadow: none !important;
+  border-radius: 14px;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(49, 34, 22, 0.97) 0%, rgba(28, 19, 12, 0.98) 54%, rgba(18, 12, 8, 0.99) 100%) !important;
+  background-size: cover !important;
+  border: 2px solid var(--brass-bright, #e6be6a) !important;
+  border-image-source: none !important;
+  filter: none;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 245, 206, 0.56),
+    inset 0 -2px 4px rgba(10, 6, 3, 0.84),
+    0 14px 34px rgba(0, 0, 0, 0.86) !important;
   overflow: hidden;
   pointer-events: auto;
   animation: bc-showdown-rise 180ms cubic-bezier(0.2, 1.12, 0.32, 1) both;
 }
 
 body .bc-layer .bc-showdown:not(.is-xray-open) {
-  left: calc(8px + var(--bc-safe-left));
-  right: calc(8px + var(--bc-safe-right));
-  bottom: calc(8px + var(--bc-safe-bottom));
-  border-radius: var(--tv-bezel-radius, 10px);
-  background: linear-gradient(180deg, rgba(22, 32, 46, 0.96) 0%, rgba(11, 16, 26, 0.98) 100%) !important;
-  border-image-source: var(--ui-9slice-dialogue) !important;
-  border-image-slice: 12 18 12 18 fill !important;
-  border-image-repeat: stretch !important;
+  left: calc(10px + var(--bc-safe-left));
+  right: calc(10px + var(--bc-safe-right));
+  bottom: calc(10px + var(--bc-safe-bottom));
+  border-radius: 14px;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(49, 34, 22, 0.97) 0%, rgba(28, 19, 12, 0.98) 54%, rgba(18, 12, 8, 0.99) 100%) !important;
+  background-size: cover !important;
+  border: 2px solid var(--brass-bright, #e6be6a) !important;
+  border-image-source: none !important;
 }
 
 @keyframes bc-showdown-rise {
@@ -5537,13 +5568,17 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
    strictly over the lower stone terrace above the bottom ticker (`bottom: 54px` Pre-Flop, `82px` when board cards
    expand the ticker) so Hero's 3D hole cards (`3♣ 2♠`) on the wooden table remain 100% uncovered! */
 .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-layout='stacked'] .bc-split-card--secondary {
-  padding: 5px 8px 4px;
+  padding: 4px 10px;
   gap: 2px;
-  bottom: calc(60px + var(--bc-safe-bottom));
+  right: calc(8px + var(--bc-safe-right));
+  bottom: calc(10px + var(--bc-safe-bottom));
+  width: auto;
+  min-width: 148px;
+  max-width: min(214px, calc(100vw - 24px));
 }
 
 .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-layout='stacked']:has(.bc-split-board) .bc-split-card--secondary {
-  bottom: calc(88px + var(--bc-safe-bottom));
+  bottom: calc(74px + var(--bc-safe-bottom));
 }
 
 /* [BUG-RM2-03B] Portrait 46%/54% stacked Old Maid Final-2:
@@ -6180,7 +6215,7 @@ body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .turn-whisper-
 .bc-dual-monitors__live-tag {
   position: absolute;
   top: calc(7px + var(--bc-safe-top));
-  left: calc(50% - 26px);
+  left: 50%;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
@@ -6690,14 +6725,20 @@ body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .turn-whisper-
   font-size: 13.5px;
 }
 
-/* [VS1-FINAL-03 / vs1_06b_gofish_dual_l998.png] On short phone Landscape (`844×390`, `915×412`, `998×448`),
-   hide the floating mid-table prompt plaque over the Ocean fan and surface `· CHOOSE YOUR TARGET` cleanly
-   inside the top-center `LIVE · GFTV` header so 100% of BOTH monitor panels AND the Ocean cards stay clear! */
+.bc-dual-monitors__live-ocean {
+  display: none;
+}
+
+/* [VS1-FINAL-03 / BUG-S3-C3-WIDE-04 / l998_02_09_gofish_dual.png] On short phone Landscape (`844×390`, `915×412`, `998×448`),
+   hide BOTH the floating mid-table prompt plaque AND bottom `.bc-dual-monitors__ticker` (which overlapped Hero's `8♣`/`J♠`!)
+   and fold `· OCEAN 37 · CHOOSE YOUR TARGET` cleanly into the top walnut/brass `LIVE · GFTV` bar so 100% of cards stay clear! */
 @media (max-height: 539px) {
-  .bc-layer[data-orientation='landscape'] .bc-dual-monitors__prompt {
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors__prompt,
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors__ticker {
     display: none !important;
   }
 
+  .bc-layer[data-orientation='landscape'] .bc-dual-monitors__live-ocean,
   .bc-layer[data-orientation='landscape'] .bc-dual-monitors__live-prompt {
     display: inline;
   }
@@ -6876,4 +6917,909 @@ body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .turn-whisper-
   50% {
     opacity: 0.35;
   }
+}
+
+/* ============================================================================
+ * STAGE 3 WAVE 3.1 — HIGH-DPI PORTRAIT PHONE FIRST (`412×915`–`448×998 @ 3× DPR`)
+ * 1. Live Safe-Area Bus (`--bc-cornice-bottom` + `48px` top / `24px` bottom cutouts)
+ * 2. Bold `2.6×` PiP Baked `3×` Cast-Brass CRT Bezel (`--ui-mat-pip-bezel-3x`)
+ * 3. Photo #1 Zero-Clip 3-Material Walnut / Brass / Ivory Showdown Redesign
+ * 4. Dismissible All-8-Game Split-Screen (`[SKIP ▸]`) & Persistent Action Stamp
+ * 5. Plate `07` `nowrap` Subline & Plate `08` Bezel-Flush `✓ TARGETED` + Twin Strip
+ * ========================================================================== */
+
+/* #1 WORST — Safe-Area-Locked Portrait Chrome + Unified 3× Carved Walnut & Forged Brass Materials
+   - Mobile UI Catch (`s3_01`–`s3_04`): Strip `.bc-game-bug` double-box border on Portrait so crisp gold/ivory
+     status text sits cleanly inlaid directly on Mobile UI's carved walnut top frieze (zero nested rectangle!). */
+body .bc-layer[data-orientation='portrait'] .bc-game-bug {
+  top: calc(var(--bc-safe-top) + 7px) !important;
+  left: 50% !important;
+  right: auto !important;
+  transform: translateX(-50%) !important;
+  max-width: 53% !important;
+  font-size: 11.5px !important;
+  letter-spacing: 0.01em !important;
+  gap: 3px !important;
+  border: none !important;
+  border-image-source: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 2px 6px !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-tablecam-btn {
+  top: calc(var(--bc-cornice-bottom) + 8px) !important;
+  right: calc(8px + var(--bc-safe-right)) !important;
+  border-radius: 10px !important;
+  border: 1.5px solid rgba(232, 194, 108, 0.80) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(54, 37, 23, 0.95) 0%, rgba(26, 17, 10, 0.97) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.44),
+    inset 0 -2px 3px rgba(10, 6, 3, 0.78),
+    0 4px 12px rgba(0, 0, 0, 0.65) !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-banter {
+  top: calc(var(--bc-cornice-bottom) + 12px) !important;
+  min-width: min(214px, calc(100vw - 122px));
+  border-radius: 11px !important;
+  border: 1.5px solid rgba(235, 198, 114, 0.84) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(48, 33, 21, 0.96) 0%, rgba(25, 17, 10, 0.98) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.44),
+    inset 0 -2px 3px rgba(10, 6, 3, 0.80),
+    0 8px 18px rgba(0, 0, 0, 0.72) !important;
+}
+
+body .bc-layer .bc-dual-monitor__panel {
+  border: 1.5px solid rgba(232, 194, 108, 0.78) !important;
+  border-top: none !important;
+  border-image-source: none !important;
+  padding-top: 9px !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(46, 32, 20, 0.97) 0%, rgba(24, 16, 10, 0.98) 100%) !important;
+  background-size: cover !important;
+}
+
+/* [Lead Candidate #3 `s3_07` + C4 `08_gofish_dual` `hudCraftDensityPct` 74.6% -> >=84% Sculpted Double-Bevel]:
+   Warm Go Fish bottom ticker (`GO FISH LIVE · OCEAN 37 CARDS`), top `LIVE · GO FISH · GFTV` tag, Plate 07
+   `.bc-waveform-banner__bar`, and standalone All-In `.bc-equity-strip` onto seamless carved walnut framed in
+   crisp 2-step chamfered antique-brass moldings + brass flank diamonds! */
+body .bc-layer .bc-dual-monitors__ticker,
+body .bc-layer .bc-waveform-banner__bar {
+  border-radius: 9px !important;
+  border: 2px solid #e9c676 !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(52, 36, 22, 0.97) 0%, rgba(22, 14, 8, 0.99) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(16, 10, 5, 0.94),
+    inset 0 0 0 3.5px rgba(248, 224, 146, 0.68),
+    0 0 0 1.5px rgba(20, 12, 5, 0.96),
+    0 6px 16px rgba(0, 0, 0, 0.84) !important;
+  padding: 5px 16px !important;
+  filter: none !important;
+}
+
+body .bc-layer .bc-dual-monitors__ticker::before,
+body .bc-layer .bc-dual-monitors__ticker::after {
+  content: '◆';
+  color: #f3d280;
+  font-size: 9px;
+  margin-inline: 6px;
+  vertical-align: 1px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+body .bc-layer .bc-dual-monitors__live-tag {
+  border-radius: 8px !important;
+  border: 2px solid #e9c676 !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(46, 31, 19, 0.97) 0%, rgba(18, 11, 6, 0.99) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(14, 9, 4, 0.94),
+    inset 0 0 0 3px rgba(248, 224, 146, 0.62),
+    0 0 0 1.5px rgba(20, 12, 5, 0.96),
+    0 5px 14px rgba(0, 0, 0, 0.82) !important;
+  padding: 4px 12px !important;
+  filter: none !important;
+}
+
+body .bc-layer .bc-equity-strip {
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(46, 31, 19, 0.96) 0%, rgba(20, 13, 8, 0.98) 100%) !important;
+  background-size: cover !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-equity-strip:not(.is-split-mounted) {
+  top: calc(var(--bc-cornice-bottom) + 6px) !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-banter__text {
+  text-wrap: balance;
+}
+
+/* [Lead Candidate #3 Catch `s3_05b`]: Warm `.bc-chyron` (`THE FLOP · Pot $150`) off flat dark-navy `#0f1722`
+   onto unified seamless carved walnut & beveled forged antique brass! */
+body .bc-layer .bc-chyron {
+  border-radius: 10px !important;
+  border: 1.5px solid rgba(235, 198, 114, 0.86) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(50, 34, 21, 0.96) 0%, rgba(23, 15, 9, 0.98) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.48),
+    inset 0 -2px 4px rgba(10, 6, 3, 0.82),
+    0 8px 20px rgba(0, 0, 0, 0.78) !important;
+}
+
+/* [Mobile UI Live Catch `hw_04_bj_midhand_448.png`]:
+   1. Yield lower-right Split-Screen `YOUR HAND` plaque whenever Blackjack's instant-rebet / wager dock
+      (`.bj-wager-dock--instant-rebet` / `[data-testid="bj-wager-dock"]`) is mounted so ZERO overlap hits
+      `BLACKJACK! +$37.50` or `Rebet $25 & Deal ▸`!
+   2. Seat Portrait `.bc-game-bug--blackjack` (`308c · $1,038 · BET $25`) cleanly inside Mobile UI's new
+      3D sculpted brass center trapezoid window with zero strut crossing! */
+body:has(.bj-wager-dock--instant-rebet, [data-testid='bj-wager-dock'], [data-testid='bj-outcome-banner'], .bj-outcome-banner) .bc-split-card--secondary,
+body:has(.parlor-table-chrome[data-phase='hand_over'], .parlor-table-chrome[data-phase='betting'], .hand-outcome-ceremony:not([hidden]), .bj-dealer-bust-banner:not([hidden])) .bc-split-seam,
+body:has([data-testid='bc-split-screen-seam']) .bc-chyron,
+body:has([data-testid='bc-showdown-bar']) .bc-chyron {
+  display: none !important;
+}
+
+/* [C6/C7 `c7_01_bj_4p_p448_dealer_clear.png`]: When top-right `0°` PiP is active in Portrait Blackjack, tuck
+   `♦ Dealer 8♥ ♦` cleanly into the open top-left sky below `[💬]` (using `#ui-root` specificity to beat `app.css`!) */
+html body:has([data-testid='bc-pip-cam']):not(:has([data-testid='bc-split-screen-seam'])) #ui-root .parlor-table-chrome .bj-dealer-total-anchor,
+html body:has([data-testid='bc-pip-cam']):not(:has([data-testid='bc-split-screen-seam'])) .bj-dealer-total-anchor {
+  top: calc(var(--bc-cornice-bottom) + 56px) !important;
+  left: calc(12px + var(--bc-safe-left)) !important;
+  right: auto !important;
+  transform: none !important;
+}
+
+/* [Mobile UI Live C5 Catch `a03`/`a04`]: Inside Blackjack Split-Screen Pane A, dock `Dealer K♠` / `Dealer Bust 25`
+   lozenge cleanly below `[SKIP ▸]` in the upper-right corner so it NEVER sits across Hector's or Shelldon's brow! */
+html body:has([data-testid='bc-split-screen-seam']) #ui-root .parlor-table-chrome .bj-dealer-total-anchor,
+html body:has([data-testid='bc-split-screen-seam']) .bj-dealer-total-anchor,
+html body[data-camera-preset='split_screen_duel'] #ui-root .parlor-table-chrome .bj-dealer-total-anchor,
+html body[data-camera-preset='split_screen_duel'] .bj-dealer-total-anchor {
+  top: calc(var(--bc-cornice-bottom) + 46px) !important;
+  right: calc(10px + var(--bc-safe-right)) !important;
+  left: auto !important;
+  transform: none !important;
+  z-index: 16 !important;
+}
+
+/* [Auditor C5 Catch `[BUG-S3-C5-04]`]: Tuck Go Fish Portrait bottom ticker flush above the bottom walnut rail
+   so `♦ GO FISH LIVE · OCEAN 37 CARDS ♦` clears Hero's card indices while preserving `08_gofish_dual` craft density! */
+html body .bc-layer[data-orientation='portrait'] .bc-dual-monitors__ticker {
+  bottom: calc(46px + var(--bc-safe-bottom)) !important;
+  padding: 3px 12px !important;
+  font-size: 11.5px !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-game-bug--blackjack,
+body .bc-layer[data-orientation='portrait'] .bc-game-bug--poker_holdem {
+  font-size: 11.5px !important;
+  letter-spacing: 0.01em !important;
+  gap: 3px !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-split-seam__crest {
+  max-width: calc(100vw - 24px) !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-split-seam__crest-title {
+  font-size: 14.5px !important;
+  letter-spacing: 0.08em !important;
+}
+
+/* [CAND1-P0-02 + Stage 3.1 3-Material Split-Screen Broadcast Hardware Unification]:
+   - Keep Split-Screen `● LIVE` cleanly INSIDE upper-left pane BELOW top cornice (opposite `[SKIP ▸]`) — ZERO scoreboard collision!
+   - Replace legacy cold navy `--ui-9slice-dialogue`/`cornice` on `.bc-split-card`, `.bc-split-seam__crest`,
+     `.bc-split-ticker`, & `.bc-split-live-bar` with baked `3×` Carved Walnut + Beveled Forged Brass + Warm Specular Highlights! */
+body .bc-layer .bc-split-live-bar {
+  border-radius: 999px !important;
+  border: 1.5px solid rgba(235, 198, 114, 0.84) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(48, 33, 21, 0.96) 0%, rgba(22, 15, 9, 0.98) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.44),
+    0 5px 14px rgba(0, 0, 0, 0.74) !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-split-live-bar {
+  top: calc(var(--bc-cornice-bottom) + 10px) !important;
+  left: calc(12px + var(--bc-safe-left)) !important;
+  right: auto !important;
+  transform: none !important;
+  max-width: calc(100vw - 120px) !important;
+}
+
+body .bc-layer .bc-split-seam__crest {
+  padding: 7px 16px !important;
+  border-radius: 11px !important;
+  border: 2px solid var(--brass-bright, #e8c26e) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(56, 38, 24, 0.97) 0%, rgba(26, 17, 10, 0.99) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 246, 208, 0.56),
+    inset 0 -2px 4px rgba(10, 6, 3, 0.86),
+    0 8px 22px rgba(0, 0, 0, 0.84),
+    0 0 18px rgba(233, 198, 118, 0.28) !important;
+  filter: none !important;
+}
+
+body .bc-layer .bc-split-card {
+  padding: 8px 11px 7px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid rgba(235, 198, 114, 0.86) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(50, 34, 21, 0.96) 0%, rgba(23, 15, 9, 0.98) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.48),
+    inset 0 -2px 4px rgba(10, 6, 3, 0.82),
+    0 8px 20px rgba(0, 0, 0, 0.80) !important;
+  filter: none !important;
+}
+
+body .bc-layer .bc-split-ticker {
+  padding: 6px 14px !important;
+  border-radius: 10px !important;
+  border: 1.5px solid rgba(235, 198, 114, 0.82) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(48, 33, 21, 0.96) 0%, rgba(22, 15, 9, 0.98) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.44),
+    0 6px 16px rgba(0, 0, 0, 0.80) !important;
+  filter: none !important;
+}
+
+/* [CAND1-P0-03B + Live `s3_03` & `s3_08` Fixes]:
+   - On Portrait with Bold `2.6×` PiP live, anchor `.bc-banter` strictly in the open corridor BETWEEN
+     the left `[💬]` icon (`x=12..46px` -> `left: 54px`) AND the right PiP bezel (`right: var(--bc-pip-w) + 18px`),
+     hiding the redundant portrait coin so ZERO overlap hits either `[💬]` OR Glimmer's PiP!
+   - On Landscape (`s3_08`), lower `.bc-banter` to `top: calc(14px + var(--bc-safe-top))` so the floating gold
+     speaker tab (`CLEO · CUNNING · TO YOU`) never clips `y = 0`! */
+body .bc-layer[data-orientation='landscape'] .bc-banter {
+  top: calc(14px + var(--bc-safe-top)) !important;
+}
+
+body .bc-layer[data-orientation='portrait'][data-pip-active='true'] .bc-banter,
+body[data-broadcast-pip-active='1'] .bc-layer[data-orientation='portrait'] .bc-banter {
+  left: calc(54px + var(--bc-safe-left)) !important;
+  right: calc(var(--bc-pip-w, 164px) + 16px + var(--bc-safe-right)) !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: none !important;
+  padding: 13px 10px 7px 10px !important;
+}
+
+body .bc-layer[data-orientation='portrait'][data-pip-active='true'] .bc-banter__text,
+body[data-broadcast-pip-active='1'] .bc-layer[data-orientation='portrait'] .bc-banter__text {
+  font-size: 12px !important;
+  line-height: 1.22 !important;
+}
+
+body .bc-layer[data-orientation='portrait'][data-pip-active='true'] .bc-banter__coin,
+body[data-broadcast-pip-active='1'] .bc-layer[data-orientation='portrait'] .bc-banter__coin {
+  display: none !important;
+}
+
+/* #5 WORST + Zero-Squash Exact 4:3 PiP Bezel (`border: none` on inner scissor rect; cast-brass frame sits strictly OUTSIDE via `::after` so WebGL2 `glW/glH` matches CSS 1:1 with 0.0% stretch!) */
+body .bc-layer .bc-pip-cam {
+  box-sizing: border-box;
+  border-radius: 10px;
+  border: none;
+  box-shadow:
+    0 0 0 2px rgba(233, 198, 118, 0.92),
+    0 0 0 4px rgba(22, 14, 7, 0.96),
+    0 12px 26px rgba(0, 0, 0, 0.78);
+}
+
+body .bc-layer .bc-pip-cam::after {
+  inset: -6px;
+  border-width: 10px;
+  border-image-source: var(--ui-mat-pip-bezel-3x, var(--ui-9slice-monitor));
+  border-image-slice: 92 92 92 92;
+  border-image-repeat: stretch;
+}
+
+body .bc-layer .bc-pip-cam__caption {
+  top: calc(100% + 1px);
+  left: -4px;
+  right: -4px;
+  padding: 2px 6px 3px;
+  border-radius: 0 0 8px 8px;
+  border: 1.5px solid rgba(232, 192, 108, 0.72);
+  border-top: none;
+  border-image-source: none;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, #2d1f14 0%, #1c120b 55%, #120b07 100%);
+  background-size: cover;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 194, 0.34),
+    0 6px 14px rgba(0, 0, 0, 0.78);
+  font-size: 12.5px;
+  line-height: 1.12;
+  gap: 1px;
+}
+
+body .bc-layer .bc-pip-cam__name {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fff2cb;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+}
+
+body .bc-layer .bc-pip-cam__meta {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #e6d6b5;
+}
+
+/* Plate 07 (`c6_01`) Single-Line Waveform Subline (ZERO orphan `"37"` wrap!) */
+body .bc-layer .bc-waveform-banner__sub {
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  padding: 2px 14px;
+}
+
+/* Plate 08 (`c6_08`) Bezel-Flush `✓ TARGETED` Badge + Twin Reaction Strip */
+body .bc-layer .bc-dual-monitor__selected-pill {
+  top: -11px;
+  right: 8px;
+  z-index: 4;
+  padding: 2px 9px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 224, 0.65),
+    0 3px 10px rgba(0, 0, 0, 0.75);
+}
+
+body .bc-layer .bc-dual-monitors--reaction-strip .bc-dual-monitor__panel {
+  height: auto;
+  min-height: 44px;
+  padding: 4px 8px 6px;
+}
+
+/* #4 WORST — Dismissible Split-Screen `[SKIP ▸]` Escape Hatch (1-tap skip on protected 2.4–3.2s holds!) */
+body .bc-layer .bc-split-dismiss {
+  position: absolute;
+  top: calc(var(--bc-cornice-bottom) + 8px);
+  right: calc(10px + var(--bc-safe-right));
+  z-index: 12;
+  pointer-events: auto;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(242, 206, 122, 0.82);
+  background: linear-gradient(180deg, rgba(44, 30, 18, 0.94) 0%, rgba(22, 15, 9, 0.96) 100%);
+  color: #fff2cb;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.42),
+    0 4px 12px rgba(0, 0, 0, 0.72);
+  cursor: pointer;
+}
+
+body .bc-layer .bc-split-dismiss:active {
+  transform: scale(0.96);
+}
+
+/* #3 WORST — Persistent Lower-Third Broadcast Action Stamp (100% clear who acted & what happened!) */
+body .bc-layer .bc-action-stamp {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bottom-rail-height, calc(46px + var(--bc-safe-bottom))) + 52px);
+  transform: translateX(-50%);
+  z-index: 9;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100vw - 24px);
+  padding: 6px 16px;
+  border-radius: 8px;
+  border: 1.5px solid rgba(235, 198, 114, 0.84);
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(44, 30, 18, 0.95) 0%, rgba(22, 14, 8, 0.97) 100%);
+  background-size: cover;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.45),
+    0 8px 20px rgba(0, 0, 0, 0.78);
+  white-space: nowrap;
+  animation: bc-chyron-enter 180ms cubic-bezier(0.2, 1.12, 0.34, 1) both;
+}
+
+body .bc-layer .bc-action-stamp--crimson {
+  border-color: rgba(246, 134, 144, 0.86);
+}
+
+body .bc-layer .bc-action-stamp--emerald {
+  border-color: rgba(114, 232, 166, 0.86);
+}
+
+body .bc-layer .bc-action-stamp__actor {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffe8a6;
+}
+
+body .bc-layer .bc-action-stamp__sep {
+  color: rgba(235, 198, 114, 0.7);
+}
+
+body .bc-layer .bc-action-stamp__action {
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #fff8e6;
+}
+
+/* Stage 3.1 Baked `3×` Cast-Brass Art-Deco Split-Screen Divider (`--ui-mat-split-divider-3x`) + Safe-Area Ticker */
+body .bc-layer .bc-split-seam__line--artdeco {
+  background:
+    var(--ui-mat-split-divider-3x, none),
+    var(--brass-bevel-h, linear-gradient(90deg, #7d591e 0%, #e7c472 22%, #fff0c2 50%, #e7c472 78%, #7d591e 100%));
+  background-size: cover;
+  height: 5px;
+}
+
+/* [Mobile UI C6 Catch `c6L_07_park_6max_d1280.png`]: Render bold full-height 7px forged antique-brass vertical
+   split seam divider (`--ui-mat-split-divider-3x`) dead down `x = 50%` on ALL Desktop & Landscape Split-Screens
+   (both `rival_vs_felt` dynamic layouts AND explicit `side_by_side`), never collapsing to 5px horizontal! */
+body .bc-layer .bc-split-seam[data-split-layout='side_by_side'] .bc-split-seam__line--artdeco,
+body .bc-layer[data-orientation='landscape'] .bc-split-seam .bc-split-seam__line--artdeco,
+body .bc-layer[data-viewport-class='desktop'] .bc-split-seam .bc-split-seam__line--artdeco {
+  top: 0 !important;
+  bottom: 0 !important;
+  left: 50% !important;
+  right: auto !important;
+  width: 7px !important;
+  height: auto !important;
+  transform: translateX(-50%) !important;
+  z-index: 1 !important;
+  background:
+    var(--ui-mat-split-divider-3x, none),
+    var(--tv-divider-gold, linear-gradient(180deg, #f6dc8d 0%, #c89a45 50%, #825d21 100%)) !important;
+  background-size: cover !important;
+  box-shadow:
+    0 0 0 1px rgba(26, 17, 5, 0.96),
+    0 0 18px rgba(242, 207, 125, 0.72) !important;
+}
+
+body .bc-layer[data-orientation='portrait'] .bc-split-ticker {
+  bottom: calc(var(--bottom-rail-height, calc(46px + var(--bc-safe-bottom))) + 8px) !important;
+}
+
+/* ============================================================================
+ * PHOTO #1 CIRCLED FIX — ZERO-CLIP PORTRAIT SHOWDOWN + 3-MATERIAL WALNUT/BRASS/IVORY
+ * Fixes clipped `C... 2450 -$50` & clipped `X-R...` on Pixel 11 Pro XL AND
+ * kills the flat dark `#101015` box + flat yellow button aesthetic!
+ * ========================================================================== */
+html body .bc-layer .bc-showdown,
+html body .bc-layer .bc-showdown:not(.is-xray-open) {
+  box-sizing: border-box !important;
+  left: calc(10px + var(--bc-safe-left)) !important;
+  right: calc(10px + var(--bc-safe-right)) !important;
+  bottom: calc(10px + var(--bc-safe-bottom)) !important;
+  width: auto !important;
+  max-width: min(520px, calc(100vw - 20px - var(--bc-safe-left) - var(--bc-safe-right))) !important;
+  margin: 0 auto !important;
+  border-radius: 14px !important;
+  border: 2px solid var(--brass-bright, #e6be6a) !important;
+  border-image-source: none !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, rgba(49, 34, 22, 0.97) 0%, rgba(28, 19, 12, 0.98) 54%, rgba(18, 12, 8, 0.99) 100%) !important;
+  background-size: cover !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 245, 206, 0.56),
+    inset 0 -2px 4px rgba(10, 6, 3, 0.84),
+    inset 0 0 0 2px rgba(196, 152, 70, 0.24),
+    0 14px 34px rgba(0, 0, 0, 0.86) !important;
+  filter: none !important;
+  overflow: hidden !important;
+}
+
+html body .bc-layer .bc-showdown .bc-showdown__dock {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 11px 16px 11px !important;
+  gap: 4px !important;
+}
+
+html body .bc-layer .bc-showdown .bc-showdown__body {
+  box-sizing: border-box !important;
+  padding-inline: 2px !important;
+  gap: 4px !important;
+}
+
+html body .bc-layer .bc-showdown .bc-showdown__standings {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 5px 2px 8px !important;
+  row-gap: 5px !important;
+  overflow: visible !important;
+  border-top: 1px solid rgba(240, 204, 126, 0.28) !important;
+}
+
+html body .bc-layer .bc-showdown .bc-standing-chip {
+  box-sizing: border-box !important;
+  min-width: 0 !important;
+  line-height: 1.32 !important;
+  overflow: visible !important;
+  padding-left: 2px !important;
+  padding-right: 4px !important;
+  padding-bottom: 1px !important;
+}
+
+html body .bc-layer .bc-showdown .bc-standing-chip__name {
+  overflow: hidden;
+  text-overflow: clip;
+  white-space: nowrap;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+html body .bc-layer .bc-showdown .bc-showdown__actions {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  padding-top: 6px !important;
+  border-top: 1px solid rgba(240, 204, 126, 0.24) !important;
+}
+
+html body .bc-layer .bc-showdown .bc-blade {
+  box-sizing: border-box !important;
+  min-height: 44px !important;
+  border-radius: 10px !important;
+  font-family: var(--font-display, Georgia, serif) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.03em !important;
+}
+
+html body .bc-layer .bc-showdown .bc-blade--xray {
+  flex: 0 0 auto !important;
+  min-width: max-content !important;
+  padding: 0 14px !important;
+  border: 1.5px solid rgba(226, 186, 102, 0.72) !important;
+  background:
+    var(--ui-mat-walnut-3x, none),
+    linear-gradient(180deg, #3c2a1b 0%, #24180e 58%, #160e08 100%) !important;
+  background-size: cover !important;
+  color: #fff2cb !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.38),
+    0 3px 10px rgba(0, 0, 0, 0.65) !important;
+}
+
+html body .bc-layer .bc-showdown .bc-blade--deal {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  border: 1.5px solid #ffeab2 !important;
+  background:
+    linear-gradient(180deg, #f6dc8d 0%, #d4a142 46%, #9f6f1e 100%) !important;
+  color: #1c1104 !important;
+  text-shadow: 0 1px 0 rgba(255, 245, 210, 0.48) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 252, 232, 0.84),
+    inset 0 -2px 3px rgba(68, 42, 6, 0.64),
+    0 5px 16px rgba(0, 0, 0, 0.62) !important;
+}
+
+/* [Auditor C4 P2 `s3_08_poker_4p_showdown.png`]: Keep Portrait `.bc-showdown` flush above the `24px` gesture safe-area
+   with a subtle dark lower skirt so Hero's folded cards never peek awkwardly underneath! */
+html body .bc-layer[data-orientation='portrait'] .bc-showdown {
+  bottom: calc(2px + var(--bc-safe-bottom)) !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(20, 13, 8, 0.92),
+    inset 0 0 0 3.5px rgba(246, 222, 146, 0.56),
+    0 16px 0 8px rgba(12, 8, 5, 0.94),
+    0 14px 32px rgba(0, 0, 0, 0.86) !important;
+}
+
+/* [Auditor C4 `s3_09` & `[BUG-S3-C3-WIDE-02]`]: Keep Desktop `1280×800+` `.bc-game-bug` sculpted on walnut/brass
+   aligned vertically at `top: 12px` with `You · $2,350`, and docked left of `♦ Cleo` (`left: 218px`) when North medallion shows! */
+@media (min-width: 960px) and (min-height: 600px) {
+  html body .bc-layer .bc-game-bug {
+    top: calc(12px + var(--bc-safe-top)) !important;
+    height: 32px !important;
+    max-height: 32px !important;
+    padding: 0 13px !important;
+    border-radius: 9px !important;
+    border: 1.5px solid rgba(226, 186, 102, 0.78) !important;
+    border-image-source: none !important;
+    background:
+      var(--ui-mat-walnut-3x, none),
+      linear-gradient(180deg, rgba(46, 31, 18, 0.96) 0%, rgba(20, 12, 7, 0.98) 100%) !important;
+    background-size: cover !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 242, 198, 0.36),
+      0 6px 14px rgba(0, 0, 0, 0.72) !important;
+  }
+
+  html body:not(:has([data-testid='bc-pip-cam'])):not(:has([data-testid='bc-split-screen-seam'])):has(.seat-medallion-anchor--north:not(.is-offscreen)) .bc-layer .bc-game-bug {
+    left: calc(218px + var(--bc-safe-left)) !important;
+    transform: none !important;
+    max-width: 244px !important;
+    font-size: 12.5px !important;
+    padding: 0 11px !important;
+  }
+
+  /* [Mobile UI C6 Catch `c6L_07_park_6max_d1280.png`]: During Desktop Split-Screen, center `.bc-game-bug` dead across `x = 50%`! */
+  html body:has([data-testid='bc-split-screen-seam']) .bc-layer .bc-game-bug {
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+  }
+}
+
+/* [Auditor `[BUG-S3-M8-04]` `05a_crazy8s_sailor_midgame.png`]: ONLY when BroadcastChrome detects live vertical
+   overlap between `.turn-whisper-pill` and `[data-testid="bc-pip-cam"]` (`.bc-whisper-yields-pip`), constrain the
+   prompt cleanly into the open left corridor so felt-anchored prompts (`o5_hearts`/`o5_crazy_eights`) stay centered! */
+@media (max-width: 600px) and (min-height: 540px) {
+  .parlor-table-chrome .turn-whisper-pill.bc-whisper-yields-pip {
+    align-self: flex-start !important;
+    margin-left: 8px !important;
+    margin-right: calc(var(--bc-pip-w, 164px) + 16px) !important;
+    max-width: calc(100vw - var(--bc-pip-w, 164px) - 26px) !important;
+    text-align: left !important;
+  }
+}
+
+/* ============================================================================
+ * STAGE 3 MAX-PUSH — 8-CAMERA CHAMPIONSHIP TV BROADCAST GRAPHICS PACKAGE
+ * 1. Sculpted Carved-Walnut & Double-Beveled Antique-Brass `.bc-tv-lower-third`
+ *    (Auto-yields cleanly whenever Hero action docks / Showdown / Split are visible!)
+ * 2. Cam 4 Compact "TABLE WATCH" Dual `0°` Reaction Strip (`.bc-dual-monitors--reaction-strip`)
+ * ========================================================================== */
+
+html body .bc-layer .bc-tv-lower-third {
+  position: absolute;
+  left: 50%;
+  bottom: calc(82px + var(--bc-safe-bottom));
+  transform: translateX(-50%);
+  z-index: 12;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 248px;
+  max-width: min(418px, calc(100vw - 20px));
+  padding: 2px 10px 3px 12px;
+  border-radius: 0;
+  border-style: solid;
+  border-width: 10px 18px;
+  border-color: transparent;
+  border-image-source: var(--ui-mat-tv-lower-third-3x, none);
+  border-image-slice: 50 96 50 96 fill;
+  border-image-repeat: stretch;
+  background: transparent;
+  box-shadow: none;
+  filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.84));
+  animation: bc-fade-in 160ms ease-out both;
+}
+
+/* [BUG-S3-C5-01]: Hide felt `↑ Peel hole-card corners to peek` whenever `.bc-tv-lower-third` is live so zero text collides! */
+body:has([data-testid='bc-tv-lower-third']) .poker-peek-hint {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html body .bc-layer .bc-tv-lower-third--crimson .bc-tv-lower-third__cam {
+  color: #ffb8bf;
+}
+
+html body .bc-layer .bc-tv-lower-third--emerald .bc-tv-lower-third__cam {
+  color: #9ff5cb;
+}
+
+html body .bc-layer .bc-tv-lower-third--cobalt .bc-tv-lower-third__cam {
+  color: #a6e3ff;
+}
+
+.bc-tv-lower-third__top {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #f3d280;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.bc-tv-lower-third__cam {
+  color: #ffe8a6;
+}
+
+.bc-tv-lower-third__sep {
+  opacity: 0.6;
+}
+
+.bc-tv-lower-third__kicker {
+  color: #d8c49b;
+}
+
+.bc-tv-lower-third__main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.bc-tv-lower-third__headline {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  color: #fff6dc;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.bc-tv-lower-third__meta {
+  flex: 0 0 auto;
+  padding: 1px 8px;
+  border-style: solid;
+  border-width: 5px 10px;
+  border-color: transparent;
+  border-image-source: var(--ui-mat-tv-lower-third-3x, none);
+  border-image-slice: 50 96 50 96 fill;
+  border-image-repeat: stretch;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  color: #ffd780;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96);
+  font-variant-numeric: tabular-nums;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-tv-lower-third {
+  bottom: calc(48px + var(--bc-safe-bottom));
+  left: calc(16px + var(--bc-safe-left));
+  transform: none;
+  max-width: min(360px, calc(100vw - 260px));
+  padding: 4px 10px 5px 12px;
+}
+
+/* Hard Zero-Overlap Yield: Hide `.bc-tv-lower-third` immediately whenever Hero's active interactive docks,
+   Showdown, Split-Screen, or Go Fish Target Picker are mounted! */
+body:has(.poker-action-dock:not([hidden]), .bj-action-dock:not([hidden]), .bj-wager-dock:not([hidden]), [data-testid='bc-showdown-bar'], [data-testid='bc-split-screen-seam']) .bc-tv-lower-third {
+  display: none !important;
+}
+
+/* Cam 4 Compact "TABLE WATCH" Dual `0°` Reaction Monitors (3P/4P Poker, Hearts, Crazy 8s, Old Maid) */
+.bc-dual-monitors--reaction-strip .bc-dual-monitors__watch-pill {
+  position: absolute;
+  top: calc(var(--bc-cornice-bottom) + 2px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 1px 10px;
+  border-radius: 0;
+  border-style: solid;
+  border-width: 5px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-mat-tv-lower-third-3x, none);
+  border-image-slice: 50 96 50 96 fill;
+  border-image-repeat: stretch;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  color: #ffe9aa;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.96);
+  box-shadow: none;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.80));
+  z-index: 8;
+}
+
+/* Precision Art-Deco Brushed-Brass Ruler Scale (`tv_telemetry_bar_3x.webp`) strictly on non-text probability meter tracks! */
+html body .bc-layer .bc-split-card__meter-track,
+html body .bc-layer .bc-equity-strip__bar {
+  border-style: solid;
+  border-width: 3px 8px;
+  border-color: transparent;
+  border-image-source: var(--ui-mat-tv-telemetry-3x, none);
+  border-image-slice: 34 110 34 110 fill;
+  border-image-repeat: stretch;
+}
+
+.bc-dual-monitors--reaction-strip .bc-dual-monitor__window::after {
+  border-image-source: var(--ui-mat-tv-reaction-bezel-3x, var(--ui-mat-pip-bezel-3x, var(--ui-9slice-monitor))) !important;
+  border-image-slice: 92 92 92 92 !important;
+}
+
+/* Mobile UI Studio-Shot Kiln-Fired Ruby Cabochon LIVE Jewel (`tv_live_jewel_3x.webp`) across ALL TV tally lamps! */
+html body .bc-layer .bc-live-dot {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+  background-color: transparent !important;
+  background-image: var(--ui-mat-tv-live-jewel-3x, radial-gradient(circle, #ff5f6d 0%, #c81928 70%, #5a070d 100%)) !important;
+  background-size: contain !important;
+  background-repeat: no-repeat !important;
+  background-position: center !important;
+  box-shadow: 0 0 6px rgba(255, 76, 86, 0.72) !important;
+}
+
+/* Upgrade Split-Screen Center Crest with Mobile UI's Studio-Shot 3D Stepped Art-Deco TV Plaque (`tv_lower_third_3x.webp`)! */
+html body .bc-layer .bc-split-seam__crest {
+  padding: 2px 12px !important;
+  border-radius: 0 !important;
+  border-style: solid !important;
+  border-width: 9px 18px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-mat-tv-lower-third-3x, none) !important;
+  border-image-slice: 50 96 50 96 fill !important;
+  border-image-repeat: stretch !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.86)) !important;
+}
+
+.bc-dual-monitors--reaction-strip .bc-dual-monitor__panel {
+  height: auto !important;
+  min-height: 28px !important;
+  padding: 4px 6px !important;
+  gap: 1px !important;
+}
+
+.bc-dual-monitors--reaction-strip .bc-dual-monitor__ask-btn,
+.bc-dual-monitors--reaction-strip .bc-dual-monitor__sub,
+.bc-dual-monitors--reaction-strip .bc-dual-monitor__clue {
+  display: none !important;
 }

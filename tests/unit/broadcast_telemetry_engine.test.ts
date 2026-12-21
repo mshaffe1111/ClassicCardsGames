@@ -72,19 +72,19 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
     expect(CHYRON_BADGE_MAX_CHARS).toBe(14);
     expect(CHYRON_DETAIL_MAX_CHARS).toBe(28);
     expect(GHOST_SLIP_LABEL_MAX_CHARS).toBe(22);
-    expect(GHOST_SLIP_TTL_MS).toBe(1400);
+    expect(GHOST_SLIP_TTL_MS).toBe(2400);
     expect(TURNING_POINT_HEADLINE_MAX_CHARS).toBe(36);
     expect(TURNING_POINT_SUBLINE_MAX_CHARS).toBe(52);
-    expect(SIX_MAX_ROUTINE_WAVE_CEILING_MS).toBe(3500);
+    expect(SIX_MAX_ROUTINE_WAVE_CEILING_MS).toBe(9500);
     expect(BROADCAST_PACE_MULTIPLIERS).toEqual({
-      snappy: 0.55,
+      snappy: 0.42,
       broadcast: 1.00,
       cinema: 1.35,
     });
 
     // Re-exports through adapter.ts stay identical
-    expect(AdapterModule.GHOST_SLIP_TTL_MS).toBe(1400);
-    expect(AdapterModule.SIX_MAX_ROUTINE_WAVE_CEILING_MS).toBe(3500);
+    expect(AdapterModule.GHOST_SLIP_TTL_MS).toBe(2400);
+    expect(AdapterModule.SIX_MAX_ROUTINE_WAVE_CEILING_MS).toBe(9500);
 
     // All 10 personalities expose broadcast timing traits cleanly
     const hollywoodIds = ALL_MASCOTS.filter((id) => MASCOT_AI_PERSONALITIES[id].hollywoodCapable);
@@ -160,7 +160,7 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
       expect(slip.faceDownCount).toBe(2); // Preserves card count without leaking faces
       expect(slip.ttlMs).toBe(GHOST_SLIP_TTL_MS);
       expect(slip.createdAtMs).toBe(5000);
-      expect(slip.expiresAtMs).toBe(6400);
+      expect(slip.expiresAtMs).toBe(5000 + GHOST_SLIP_TTL_MS);
       expect(validateBroadcastText(slip.label, GHOST_SLIP_LABEL_MAX_CHARS).valid).toBe(true);
     }
 
@@ -178,7 +178,7 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
     });
     handed.push(c('spades', 13));
     expect(publicSlip.visibleCards).toHaveLength(2);
-    expect(publicSlip.ttlMs).toBe(1400);
+    expect(publicSlip.ttlMs).toBe(GHOST_SLIP_TTL_MS);
     expect(validateBroadcastText(publicSlip.label, GHOST_SLIP_LABEL_MAX_CHARS).valid).toBe(true);
   });
 
@@ -585,10 +585,10 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
       expect(snapN.tier).toBe('snap');
       expect(snapN.pacePreset).toBe('broadcast');
       expect(snapN.paceProfile).toBe('normal');
-      expect(snapN.thinkMs).toBeGreaterThanOrEqual(550);
-      expect(snapN.thinkMs).toBeLessThanOrEqual(850);
-      expect(snapN.postHumanSettleMs).toBeGreaterThanOrEqual(580);
-      expect(snapN.postHumanSettleMs).toBeLessThanOrEqual(680);
+      expect(snapN.thinkMs).toBeGreaterThanOrEqual(1250);
+      expect(snapN.thinkMs).toBeLessThanOrEqual(1850);
+      expect(snapN.postHumanSettleMs).toBeGreaterThanOrEqual(1200);
+      expect(snapN.postHumanSettleMs).toBeLessThanOrEqual(1300);
 
       const considerN = computeHumanTimingDecision({
         mascotId: ALL_MASCOTS[s % ALL_MASCOTS.length],
@@ -599,8 +599,8 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
         rngSeed: 6000 + s,
       });
       expect(considerN.tier).toBe('consider');
-      expect(considerN.thinkMs).toBeGreaterThanOrEqual(1050);
-      expect(considerN.thinkMs).toBeLessThanOrEqual(1650);
+      expect(considerN.thinkMs).toBeGreaterThanOrEqual(1450);
+      expect(considerN.thinkMs).toBeLessThanOrEqual(2750);
       expect(considerN.thinkingPhaseSchedule).toBeDefined();
       expect(considerN.thinkingPhaseSchedule!.scanningHandEndMs).toBeLessThan(
         considerN.thinkingPhaseSchedule!.consideringCardEndMs,
@@ -616,8 +616,8 @@ describe('Phase 0 — Broadcast Telemetry Contract, Engine, Poker/BJ Math & Huma
         rngSeed: 7000 + s,
       });
       expect(dramaticN.tier).toBe('dramatic');
-      expect(dramaticN.thinkMs).toBeGreaterThanOrEqual(1950);
-      expect(dramaticN.thinkMs).toBeLessThanOrEqual(3050);
+      expect(dramaticN.thinkMs).toBeGreaterThanOrEqual(2100);
+      expect(dramaticN.thinkMs).toBeLessThanOrEqual(4100);
       expect(dramaticN.falsePull).toBe(true);
 
       const fastN = computeHumanTimingDecision({

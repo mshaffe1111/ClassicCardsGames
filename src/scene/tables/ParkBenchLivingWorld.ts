@@ -49,6 +49,7 @@ function loadWebpTextureIntoUniform(
   disposedRef: { value: boolean },
   ownedTextures: THREE.Texture[],
   mobileMaxDim?: number,
+  readyUniform?: { value: number },
 ): void {
   if (typeof Image === 'undefined') return;
   const img = new Image();
@@ -79,6 +80,7 @@ function loadWebpTextureIntoUniform(
     tex.needsUpdate = true;
     const prev = uniform.value;
     uniform.value = tex;
+    if (readyUniform) readyUniform.value = 1.0;
     ownedTextures.push(tex);
     const prevIdx = ownedTextures.indexOf(prev);
     if (prev && prev !== tex && prevIdx >= 0) {
@@ -391,9 +393,14 @@ export class ParkBenchLivingWorld {
   };
   private readonly duckFacingUniform = { value: 1.0 };
   private readonly lensBlurUniform = { value: 0.0 };
+  private readonly parkPortraitUniform = { value: 0.0 };
 
   private readonly overlookTexUniform: { value: THREE.Texture };
   private readonly atlasTexUniform: { value: THREE.Texture };
+  private readonly flankLeftTexUniform: { value: THREE.Texture };
+  private readonly flankRightTexUniform: { value: THREE.Texture };
+  private readonly flankLeftReadyUniform = { value: 0.0 };
+  private readonly flankRightReadyUniform = { value: 0.0 };
 
   private readonly skyGeom: THREE.BufferGeometry;
   private readonly skyMat: THREE.MeshBasicMaterial;
@@ -421,6 +428,8 @@ export class ParkBenchLivingWorld {
 
     this.overlookTexUniform = { value: overlookFallback };
     this.atlasTexUniform = { value: atlasFallback };
+    this.flankLeftTexUniform = { value: overlookFallback };
+    this.flankRightTexUniform = { value: overlookFallback };
 
     // BUG-VS2-10 FIX: Defer Park Bench 548 KB WebP fetches (`overlook_full.webp` + `park_living_atlas.webp`)
     // strictly until `setActive(true)` so Pullman/Aquarium cold boots NEVER eagerly download Park assets!
@@ -440,6 +449,11 @@ export class ParkBenchLivingWorld {
       shader.uniforms.uSunbeamWarmth = this.sunbeamWarmthUniform;
       shader.uniforms.uTensionVignette = this.tensionVignetteUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
+      shader.uniforms.uParkPortrait = this.parkPortraitUniform;
+      shader.uniforms.uFlankLeftMap = this.flankLeftTexUniform;
+      shader.uniforms.uFlankRightMap = this.flankRightTexUniform;
+      shader.uniforms.uFlankLeftReady = this.flankLeftReadyUniform;
+      shader.uniforms.uFlankRightReady = this.flankRightReadyUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec2 vOverlookUv;\nvarying vec3 vOverlookWorld;`)
         .replace(
@@ -455,35 +469,48 @@ export class ParkBenchLivingWorld {
            uniform float uSunbeamWarmth;
            uniform float uTensionVignette;
            uniform float uLensBlur;
+           uniform float uParkPortrait;
+           uniform sampler2D uFlankLeftMap;
+           uniform sampler2D uFlankRightMap;
+           uniform float uFlankLeftReady;
+           uniform float uFlankRightReady;
            varying vec2 vOverlookUv;
            varying vec3 vOverlookWorld;`,
         )
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           // Monotonic wide panoramic UV mapping across full West/East arc (ZERO procedural sin*cos green-mud soup,
-           // ZERO double-boathouse mirror fold, ZERO horizontal edge barcode smear!)
+           // Stage 3 Portrait-First crisp un-zoomed mapping (uParkPortrait > 0.5, spanX=5.20m)
+           // vs wide 16:9 Landscape arc (spanX=13.60m) -> kills blurry zoomed tan mush on 01b_park_hector!
+           float isParkPort = step(0.5, uParkPortrait);
            float absWx = abs(vOverlookWorld.x);
            float signWx = vOverlookWorld.x >= 0.0 ? 1.0 : -1.0;
-           float excessX = max(0.0, absWx - 5.20);
-           float exK = exp(-2.0 * excessX / 3.40);
+           float kneeStartX = mix(5.20, 2.35, isParkPort);
+           float excessX = max(0.0, absWx - kneeStartX);
+           float exK = exp(-2.0 * excessX / mix(3.40, 1.40, isParkPort));
            float softKnee = (1.0 - exK) / (1.0 + exK);
-           float compressedX = signWx * (min(absWx, 5.20) + 1.45 * softKnee);
-           float clampedU = clamp(0.5 + compressedX / 13.60, 0.014, 0.986);
+           float compressedX = signWx * (min(absWx, kneeStartX) + mix(1.45, 0.55, isParkPort) * softKnee);
+           float rawParkU = 0.5 + compressedX / mix(13.60, 5.20, isParkPort);
+           float clampedU = clamp(rawParkU, 0.012, 0.988);
+           // [BUG-S3-M8-01 + BUG-FC-01 KILLER]: Transition smoothly into painted 360° flank_left/flank_right (or world-space stone/pond/willow continuation)
+           // STRICTLY BEFORE rawParkU compresses on wide ±45° POV pans (absWx > 3.55 -> zero horizontal river/bridge barcode smearing!)
+           float parkEdgeBlend = max(
+             max(1.0 - smoothstep(0.06, 0.17, rawParkU), smoothstep(0.83, 0.94, rawParkU)),
+             smoothstep(mix(3.60, 1.90, isParkPort), mix(4.85, 2.55, isParkPort), absWx)
+           );
 
-           // Elevated horizon mapping (yBase = -2.18m, span = 3.82m) keeps the 3-arch stone bridge & lush sunlit
-           // weeping-willow crown framing the upper screen cleanly on Portrait & Landscape (trimming empty pale sky waste!).
-           // Below rawV < 0, mirror-fold smoothly into calm rippled near-bank pond water (ZERO sky-blue void!)
-           float rawV = (vOverlookWorld.y - (-2.18)) / 3.82;
+           // Stage 3 Portrait framing (overlook_portrait.webp): mossy stone balustrade in bottom 22%, golden sunlit river across 24..58%,
+           // stone arch bridge & sunlit weeping willows crowning upper 60..96% right behind Hector!
+           float rawV = (vOverlookWorld.y - mix(-2.18, -1.35, isParkPort)) / mix(3.82, 3.15, isParkPort);
            float belowPond = clamp(-rawV, 0.0, 1.0);
            float imgV = rawV < 0.0
              ? clamp(0.016 + abs(rawV) * 0.22, 0.012, 0.22)
-             : clamp(rawV, 0.012, 0.965);
+             : clamp(rawV, 0.012, 0.985);
 
-           // LIVE PHOTOREALISTIC MICRO-RIPPLE REFRACTION strictly across the calm lower pond water band (imgV < 0.365)!
-           // High-frequency, low-amplitude multi-octave ripples keep the bridge arch reflections glass-calm (ZERO cartoon zig-zags!)
-           float waterMask = rawV < 0.0 ? 1.0 : (1.0 - smoothstep(0.320, 0.380, imgV));
-           float depthScale = mix(1.0, 0.30, clamp(imgV / 0.36, 0.0, 1.0));
+           // LIVE PHOTOREALISTIC MICRO-RIPPLE REFRACTION strictly across the golden lake band (imgV in [0.22..0.58])!
+           // Leaves the carved mossy stone balustrade in the bottom 22% (imgV < 0.22) 100% rock-steady!
+           float waterMask = smoothstep(0.22, 0.27, imgV) * (1.0 - smoothstep(0.54, 0.62, imgV)) * step(0.0, rawV);
+           float depthScale = mix(1.0, 0.35, clamp((imgV - 0.22) / 0.36, 0.0, 1.0));
            float ripA = sin(imgV * 350.0 + clampedU * 38.0 - uVistaTime * 2.10) * 0.00072;
            float ripB = sin(imgV * 610.0 - clampedU * 68.0 + uVistaTime * 2.85) * 0.00042;
            float ripC = cos(imgV * 195.0 + clampedU * 21.0 - uVistaTime * 1.35) * 0.00030;
@@ -498,6 +525,56 @@ export class ParkBenchLivingWorld {
            // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups (ZERO 9-tap ring ghosting!)
            float dofLodBias = (uLensBlur > 0.02 && rawV > -0.15) ? clamp(uLensBlur, 0.0, 1.0) * 1.65 : 0.0;
            vec3 col = texture2D(uOverlookMap, sampleUv, dofLodBias).rgb;
+           // [BUG-S3-M8-01 / BUG-S3-C5-06 FIX]: When 360-deg painted Park flanks (flank_left.webp / flank_right.webp) are ready,
+           // crossfade DIRECTLY from overlook_full/portrait into painted stone gazebo & balustrade flanks (ZERO procedural blur band behind Gus!).
+           float pAz = atan(vOverlookWorld.x, -vOverlookWorld.z);
+           float pFlankStart = mix(0.40, 0.34, isParkPort);
+           float pFlankEnd = mix(0.54, 0.48, isParkPort);
+           float hasPaintedFlank = pAz < 0.0 ? uFlankLeftReady : uFlankRightReady;
+           if (parkEdgeBlend > 0.001 && hasPaintedFlank < 0.5) {
+             float sideCoord = vOverlookWorld.x * 0.82 + vOverlookWorld.z * 0.58;
+             float isBalustrade = 1.0 - smoothstep(0.20, 0.24, imgV);
+             float isWaterBand = smoothstep(0.21, 0.25, imgV) * (1.0 - smoothstep(0.54, 0.62, imgV));
+             float capRail = 1.0 - smoothstep(0.008, 0.022, abs(imgV - 0.215));
+             float balusterCol = 0.5 + 0.5 * sin(sideCoord * 9.5);
+             float stoneMottle = 0.90 + 0.10 * sin(sideCoord * 23.0 + imgV * 31.0) * cos(sideCoord * 13.0 - imgV * 17.0);
+             vec3 stoneFlank = mix(vec3(0.14, 0.14, 0.11), vec3(0.32, 0.30, 0.24), smoothstep(0.25, 0.80, balusterCol)) * stoneMottle;
+             stoneFlank = mix(stoneFlank, vec3(0.38, 0.35, 0.28), capRail * 0.70);
+             float wRip = 0.5 + 0.5 * sin(imgV * 145.0 + sin(sideCoord * 4.5 + uVistaTime * 0.65) * 2.0 - uVistaTime * 1.4);
+             vec3 waterFlank = mix(vec3(0.14, 0.17, 0.11), vec3(0.36, 0.34, 0.22), wRip * 0.55 + smoothstep(0.24, 0.56, imgV) * 0.35);
+             float willowFrond = 0.5 + 0.5 * sin(sideCoord * 6.8 + sin(imgV * 12.0) * 1.4) * cos(sideCoord * 3.9 - imgV * 8.5);
+             vec3 canopyFlank = mix(vec3(0.10, 0.15, 0.08), vec3(0.34, 0.37, 0.20), willowFrond * smoothstep(0.52, 0.92, imgV));
+             vec3 parkFlankCol = mix(canopyFlank, waterFlank, isWaterBand);
+             parkFlankCol = mix(parkFlankCol, stoneFlank, isBalustrade);
+             col = mix(col, parkFlankCol, parkEdgeBlend);
+           }
+           // Stage 3 Max-Push C7 [P0 Park Vertical Barcode Kill]:
+           // Align flank_left/right vertical bounds 1:1 with overlook_full (-2.22..+1.53 Wide, -1.42..+1.73 Portrait)
+           // so the carved balustrade stays horizontally continuous across 360 deg, AND replace any sightline below
+           // rawV < 0.015 / pRawFlankV < 0.015 with sunlit mossy limestone terrace masonry (0% ClampToEdge vertical stripes!).
+           {
+             float pRawFlankV = (vOverlookWorld.y - mix(-2.22, -1.42, isParkPort)) / mix(3.75, 3.15, isParkPort);
+             float pVFlank = clamp(pRawFlankV, 0.008, 0.992);
+             if (uFlankLeftReady > 0.5 && pAz < -pFlankStart) {
+               float wL = max(1.0 - smoothstep(-pFlankEnd, -pFlankStart, pAz), parkEdgeBlend);
+               float uL = clamp((pAz + 1.98) / 1.62, 0.006, 0.994);
+               vec3 fL = texture2D(uFlankLeftMap, vec2(uL, pVFlank), dofLodBias * 0.25).rgb;
+               col = mix(col, fL, clamp(wL, 0.0, 1.0));
+             } else if (uFlankRightReady > 0.5 && pAz > pFlankStart) {
+               float wR = max(smoothstep(pFlankStart, pFlankEnd, pAz), parkEdgeBlend);
+               float uR = clamp((pAz - 0.36) / 1.62, 0.006, 0.994);
+               vec3 fR = texture2D(uFlankRightMap, vec2(uR, pVFlank), dofLodBias * 0.25).rgb;
+               col = mix(col, fR, clamp(wR, 0.0, 1.0));
+             }
+             float activeBottomV = (hasPaintedFlank > 0.5 && abs(pAz) > pFlankStart) ? pRawFlankV : rawV;
+             if (activeBottomV < 0.03) {
+               float masonryT = 1.0 - smoothstep(-0.02, 0.03, activeBottomV);
+               float stoneCourse = 0.92 + 0.08 * sin(vOverlookWorld.y * 14.0) * cos(vOverlookWorld.x * 4.5);
+               float stoneDepth = clamp(-activeBottomV * 2.2, 0.0, 1.0);
+               vec3 limestoneWall = mix(vec3(0.28, 0.26, 0.20), vec3(0.15, 0.14, 0.11), stoneDepth) * stoneCourse;
+               col = mix(col, limestoneWall, masonryT);
+             }
+           }
            // Gentle golden-hour atmospheric side-depth mist on extreme far orbital flanks (|x| > 6.8m — ZERO procedural green-mud blobs!)
            float farEdgeMist = smoothstep(6.80, 10.50, absWx);
            if (farEdgeMist > 0.001) {
@@ -802,8 +879,14 @@ export class ParkBenchLivingWorld {
     this.root.visible = active;
     if (active && !this.texturesLoaded) {
       this.texturesLoaded = true;
+      const isPortrait =
+        typeof window !== 'undefined' &&
+        (window.innerHeight || 800) > (window.innerWidth || 1280);
+      this.parkPortraitUniform.value = isPortrait ? 1.0 : 0.0;
       loadWebpTextureIntoUniform(
-        './art/worlds_v2/park_bench/overlook_full.webp',
+        isPortrait
+          ? './art/worlds_v2/park_bench/overlook_portrait.webp'
+          : './art/worlds_v2/park_bench/overlook_full.webp',
         this.overlookTexUniform,
         this.maxAnisotropy,
         THREE.ClampToEdgeWrapping,
@@ -820,7 +903,33 @@ export class ParkBenchLivingWorld {
         this.ownedTextures,
         2048,
       );
+      loadWebpTextureIntoUniform(
+        './art/worlds_v2/park_bench/flank_left.webp',
+        this.flankLeftTexUniform,
+        this.maxAnisotropy,
+        THREE.ClampToEdgeWrapping,
+        this.disposedRef,
+        this.ownedTextures,
+        1024,
+        this.flankLeftReadyUniform,
+      );
+      loadWebpTextureIntoUniform(
+        './art/worlds_v2/park_bench/flank_right.webp',
+        this.flankRightTexUniform,
+        this.maxAnisotropy,
+        THREE.ClampToEdgeWrapping,
+        this.disposedRef,
+        this.ownedTextures,
+        1024,
+        this.flankRightReadyUniform,
+      );
     }
+  }
+
+  public setBackdropOnly(backdropOnly: boolean): void {
+    const hideExtras = Boolean(backdropOnly);
+    this.waterMesh.visible = !hideExtras;
+    this.foliageMesh.visible = !hideExtras;
   }
 
   public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {

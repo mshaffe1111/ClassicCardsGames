@@ -39,8 +39,12 @@ interface IndoorWorldConfig {
   id: IndoorLivingWorldId;
   modeIndex: number; // 1=kitchen_morning, 2=aquarium_slate, 3=conservatory_hearth, 4=pullman_express, 5=velvet_club
   vistaUrl: string;
+  /** Optional Stage 3 Portrait-first (`412x915`–`448x998 @ 3x DPR`) architectural room plate (0px side-crop!). */
+  portraitVistaUrl?: string;
   atlasUrl: string;
   alpineParallaxUrl?: string;
+  flankLeftUrl?: string;
+  flankRightUrl?: string;
   fallbackRgb: [number, number, number];
 }
 
@@ -49,36 +53,51 @@ const INDOOR_WORLD_CONFIGS: Readonly<Record<IndoorLivingWorldId, IndoorWorldConf
     id: 'kitchen_morning',
     modeIndex: 1,
     vistaUrl: './art/worlds_v2/kitchen_morning/vista_full.webp',
+    portraitVistaUrl: './art/worlds_v2/kitchen_morning/vista_portrait.webp',
     atlasUrl: './art/worlds_v2/kitchen_morning/living_atlas.webp',
+    flankLeftUrl: './art/worlds_v2/kitchen_morning/flank_left.webp',
+    flankRightUrl: './art/worlds_v2/kitchen_morning/flank_right.webp',
     fallbackRgb: [198, 178, 146],
   },
   aquarium_slate: {
     id: 'aquarium_slate',
     modeIndex: 2,
     vistaUrl: './art/worlds_v2/aquarium_slate/vista_full.webp',
+    portraitVistaUrl: './art/worlds_v2/aquarium_slate/vista_portrait.webp',
     atlasUrl: './art/worlds_v2/aquarium_slate/living_atlas.webp',
+    flankLeftUrl: './art/worlds_v2/aquarium_slate/flank_left.webp',
+    flankRightUrl: './art/worlds_v2/aquarium_slate/flank_right.webp',
     fallbackRgb: [22, 82, 102],
   },
   conservatory_hearth: {
     id: 'conservatory_hearth',
     modeIndex: 3,
     vistaUrl: './art/worlds_v2/conservatory_hearth/vista_full.webp',
+    portraitVistaUrl: './art/worlds_v2/conservatory_hearth/vista_portrait.webp',
     atlasUrl: './art/worlds_v2/conservatory_hearth/living_atlas.webp',
+    flankLeftUrl: './art/worlds_v2/conservatory_hearth/flank_left.webp',
+    flankRightUrl: './art/worlds_v2/conservatory_hearth/flank_right.webp',
     fallbackRgb: [132, 92, 58],
   },
   pullman_express: {
     id: 'pullman_express',
     modeIndex: 4,
     vistaUrl: './art/worlds_v2/pullman_express/vista_full.webp',
+    portraitVistaUrl: './art/worlds_v2/pullman_express/vista_portrait.webp',
     atlasUrl: './art/worlds_v2/pullman_express/living_atlas.webp',
     alpineParallaxUrl: './art/worlds_v2/pullman_express/alpine_parallax.webp',
+    flankLeftUrl: './art/worlds_v2/pullman_express/flank_left.webp',
+    flankRightUrl: './art/worlds_v2/pullman_express/flank_right.webp',
     fallbackRgb: [38, 42, 56],
   },
   velvet_club: {
     id: 'velvet_club',
     modeIndex: 5,
     vistaUrl: './art/worlds_v2/velvet_club/vista_full.webp',
+    portraitVistaUrl: './art/worlds_v2/velvet_club/vista_portrait.webp',
     atlasUrl: './art/worlds_v2/velvet_club/living_atlas.webp',
+    flankLeftUrl: './art/worlds_v2/velvet_club/flank_left.webp',
+    flankRightUrl: './art/worlds_v2/velvet_club/flank_right.webp',
     fallbackRgb: [22, 34, 30],
   },
 };
@@ -118,7 +137,6 @@ const CYCLO_RADIUS = 15.0;
 const CYCLO_CENTER_Z = 12.45;
 const VISTA_HALF_X = 2.42;
 const VISTA_SPAN_X = VISTA_HALF_X * 2.0; // 4.84m
-const KITCHEN_Y_BOT = -1.25;
 const AQUARIUM_Y_BOT = -0.76;
 const AQUARIUM_Y_SPAN = 1.48;
 const AQUARIUM_U_CENTER = 0.538;
@@ -164,7 +182,9 @@ function createSolidFallbackTexture(
 
 function isCompactMobileViewport(): boolean {
   if (typeof window === 'undefined') return false;
-  return Math.min(window.innerWidth || 1280, window.innerHeight || 800) < 520;
+  // Stage 3 Modern High-DPI Phone Law: NEVER downsample HD venue vistas on 3x DPR flagships (e.g. Pixel 11 Pro XL 448x998 @ 3x = 1344px)!
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  return Math.min(window.innerWidth || 1280, window.innerHeight || 800) * dpr < 900;
 }
 
 function buildTextureFromImage(
@@ -360,66 +380,9 @@ function finalizeLivingGeometry(b: LivingMeshBuilder): THREE.BufferGeometry {
 function createKitchenLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
-  // 1. Billowing sheer white lace curtains anchored cleanly at window tops & strictly ABOVE the windowsill herb pots!
-  const curtains: Array<{
-    u0: number;
-    u1: number;
-    v0: number;
-    v1: number;
-    uv: readonly [number, number, number, number];
-    dir: number;
-    phase: number;
-    zOff: number;
-    alpha: number;
-  }> = [
-    // Left garden window outer-left billowing sheer lace drape
-    { u0: 0.006, u1: 0.118, v0: 0.35, v1: 0.960, uv: KITCHEN_UV.curtain_left, dir: 1.0, phase: 0.2, zOff: 0.24, alpha: 0.78 },
-    // Left garden window right-edge tie-back lace drape (strictly above terracotta rosemary pots at v=0.45!)
-    { u0: 0.212, u1: 0.282, v0: 0.45, v1: 0.900, uv: KITCHEN_UV.curtain_right, dir: -0.75, phase: 1.7, zOff: 0.23, alpha: 0.72 },
-    // Center-left garden window left billowing sheer lace drape (strictly above terracotta basil pots at v=0.45!)
-    { u0: 0.322, u1: 0.398, v0: 0.45, v1: 0.892, uv: KITCHEN_UV.curtain_left, dir: 0.90, phase: 3.1, zOff: 0.25, alpha: 0.74 },
-    // Center-left garden window right tie-back lace drape
-    { u0: 0.422, u1: 0.490, v0: 0.45, v1: 0.892, uv: KITCHEN_UV.curtain_right, dir: -0.72, phase: 4.5, zOff: 0.24, alpha: 0.72 },
-  ];
-
-  for (const c of curtains) {
-    const [x0, y0] = vistaUvToWorld(c.u0, c.v0, c.zOff, KITCHEN_Y_BOT);
-    const [x1, y1] = vistaUvToWorld(c.u1, c.v1, c.zOff, KITCHEN_Y_BOT);
-    appendSubdividedPatch(b, {
-      x0,
-      x1,
-      y0,
-      y1,
-      zOffset: c.zOff,
-      followCyclo: true,
-      cols: 4,
-      rows: 7,
-      uvRect: c.uv,
-      propKind: 0,
-      params: [c.dir, c.phase, y1, c.alpha],
-    });
-  }
-
-  // 2. Two staggered curling rising copper-kettle steam plumes emerging DIRECTLY from the measured copper spout tip (u=0.631, v=0.318)
-  const [spoutX, spoutY, spoutZ] = vistaUvToWorld(0.631, 0.318, 0.26, KITCHEN_Y_BOT);
-  for (let i = 0; i < 2; i += 1) {
-    const w = 0.16 + i * 0.03;
-    const h = 0.30 + i * 0.05;
-    appendSubdividedPatch(b, {
-      x0: -w * 0.5,
-      x1: w * 0.5,
-      y0: -0.012,
-      y1: h,
-      zOffset: 0.0,
-      followCyclo: false,
-      cols: 2,
-      rows: 5,
-      uvRect: KITCHEN_UV.steam,
-      propKind: 1,
-      params: [spoutX, spoutY, spoutZ + i * 0.02, i * 0.5],
-      flipU: i === 1,
-    });
-  }
+  // Stage 3 Max-Push C6: New centered-window Kitchen plates (vista_portrait & vista_full) already feature crisp painted
+  // red-and-cream gingham curtains & matched beadboard — suppress legacy left-corner white lace curtains (propKind 0)
+  // & off-register wall kettle steam (propKind 1) so ZERO white lace or steam puffs float over oak shelves/floorboards!
 
   // 3. Portrait-safe curling backlit morning coffee steam rising out of the right ceramic mug (+0.258, 0.068, -0.286) (+0 draw calls!)
   const mugX = 0.258;
@@ -892,16 +855,23 @@ export class IndoorLivingWorld {
   private readonly moodAUniform = { value: new THREE.Vector4(1.0, 1.0, 1.0, 1.0) };
   private readonly moodBUniform = { value: new THREE.Vector2(1.0, 0.0) };
   private readonly lensBlurUniform = { value: 0.0 };
+  private readonly portraitVistaUniform = { value: 0.0 };
 
   private readonly vistaFallbackTex: THREE.DataTexture;
   private readonly atlasFallbackTex: THREE.DataTexture;
   private activeVistaTex: THREE.Texture | null = null;
   private activeAtlasTex: THREE.Texture | null = null;
   private activePullmanAlpineTex: THREE.Texture | null = null;
+  private activeFlankLeftTex: THREE.Texture | null = null;
+  private activeFlankRightTex: THREE.Texture | null = null;
   private readonly vistaTexUniform: { value: THREE.Texture };
   private readonly atlasTexUniform: { value: THREE.Texture };
   private readonly pullmanAlpineTexUniform: { value: THREE.Texture };
   private readonly pullmanAlpineReadyUniform = { value: 0.0 };
+  private readonly flankLeftTexUniform: { value: THREE.Texture };
+  private readonly flankRightTexUniform: { value: THREE.Texture };
+  private readonly flankLeftReadyUniform = { value: 0.0 };
+  private readonly flankRightReadyUniform = { value: 0.0 };
 
   private readonly panoramaGeom: THREE.BufferGeometry;
   private readonly panoramaMat: THREE.MeshBasicMaterial;
@@ -929,6 +899,8 @@ export class IndoorLivingWorld {
     this.vistaTexUniform = { value: this.vistaFallbackTex };
     this.atlasTexUniform = { value: this.atlasFallbackTex };
     this.pullmanAlpineTexUniform = { value: this.vistaFallbackTex };
+    this.flankLeftTexUniform = { value: this.vistaFallbackTex };
+    this.flankRightTexUniform = { value: this.vistaFallbackTex };
 
     // 1. Horizon-True Curved Architectural Panorama (renderOrder = 0, 1 draw call)
     this.panoramaGeom = createIndoorPanoramaGeometry(CYCLO_RADIUS, 40, 18, -5.50, 6.20, 0.78);
@@ -947,6 +919,11 @@ export class IndoorLivingWorld {
       shader.uniforms.uMoodA = this.moodAUniform;
       shader.uniforms.uMoodB = this.moodBUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
+      shader.uniforms.uPortraitVista = this.portraitVistaUniform;
+      shader.uniforms.uFlankLeftMap = this.flankLeftTexUniform;
+      shader.uniforms.uFlankRightMap = this.flankRightTexUniform;
+      shader.uniforms.uFlankLeftReady = this.flankLeftReadyUniform;
+      shader.uniforms.uFlankRightReady = this.flankRightReadyUniform;
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>\nvarying vec3 vIndoorWorld;`)
         .replace(
@@ -965,6 +942,11 @@ export class IndoorLivingWorld {
            uniform vec4 uMoodA;
            uniform vec2 uMoodB;
            uniform float uLensBlur;
+           uniform float uPortraitVista;
+           uniform sampler2D uFlankLeftMap;
+           uniform sampler2D uFlankRightMap;
+           uniform float uFlankLeftReady;
+           uniform float uFlankRightReady;
            varying vec3 vIndoorWorld;
 
            float indPullmanRoundBox(vec2 p, vec2 b, float r) {
@@ -1007,32 +989,53 @@ export class IndoorLivingWorld {
           `#include <color_fragment>
            // Monotonic soft-knee horizontal mapping: 1:1 undistorted across center span, smooth edge compression on +-0.52 rad orbits!
            float isAqMode = step(abs(uIndoorMode - 2.0), 0.4);
+           float isPortVista = step(0.5, uPortraitVista);
            float absWx = abs(vIndoorWorld.x);
            float signWx = vIndoorWorld.x >= 0.0 ? 1.0 : -1.0;
-           float kneeStartX = mix(2.32, 1.44, isAqMode);
+           float kneeStartX = mix(mix(2.32, 1.44, isAqMode), 1.18, isPortVista);
            float excessX = max(0.0, absWx - kneeStartX);
-           float exK = exp(-2.0 * excessX / mix(1.45, 0.95, isAqMode));
+           float exK = exp(-2.0 * excessX / mix(1.45, 0.88, max(isAqMode, isPortVista)));
            float softKnee = (1.0 - exK) / (1.0 + exK);
-           float compressedX = signWx * (min(absWx, kneeStartX) + mix(0.56, 0.32, isAqMode) * softKnee);
+           float compressedX = signWx * (min(absWx, kneeStartX) + mix(0.56, 0.28, max(isAqMode, isPortVista)) * softKnee);
            // On Pullman, stop main vista right edge cleanly at u=0.952 before the cut-off bright sconce at u=0.968..1.0!
            float maxU = abs(uIndoorMode - 4.0) < 0.4 ? 0.952 : 0.995;
-           // North Star 02b Aquarium: uCenter=0.538, spanX=2.76 frames sunlit tank + jellyfish on Left AND riveted pier + BOTH warm 2700K lanterns cleanly viewer-right of Gus!
-           float uCenter = mix(0.5, 0.538, isAqMode);
-           float uSpanX = mix(4.84, 2.76, isAqMode);
-           float uVista = clamp(uCenter + compressedX / uSpanX, 0.005, maxU);
-           // [BUG-RM2-07A] Transition Aquarium flanks cleanly into riveted steel panels BEFORE softKnee ever smears the outer wall sconce!
-           float flankBlend = mix(
-             smoothstep(2.04, 2.36, absWx),
-             smoothstep(1.30, 1.44, absWx),
-             isAqMode
+           // Stage 3 Portrait-First Architecture ('vista_portrait.webp', 3:4):
+           // Aquarium (isAqMode): uSpanX=1.82, uCenter=0.505 frames glowing left jellyfish + overhead Art-Deco sunburst transom +
+           // BOTH warm 2700K bulkhead lanterns & riveted right pier cleanly around Gus like 02b_TARGET!
+           // Velvet / Pullman: uCenter=0.50, uSpanX=2.26 frames twin arched windows, mullions, drapes & sconces crisply with zero right-edge clamp!
+           float uCenter = isPortVista > 0.5
+                         ? (isAqMode > 0.5 ? 0.535 : 0.50)
+                         : mix(0.5, 0.538, isAqMode);
+           float uSpanX = isPortVista > 0.5
+                        ? (isAqMode > 0.5 ? 1.62 : 2.26)
+                        : mix(4.84, 2.76, isAqMode);
+           float rawUnclampedU = uCenter + compressedX / uSpanX;
+           float uVista = clamp(rawUnclampedU, 0.005, maxU);
+           // [CAND3-P0-01 / BUG-S3-C3-02 KILLER]: Transition into architectural room paneling STRICTLY BEFORE rawUnclampedU
+           // EVER reaches [0.015..maxU-0.015] -> 100% ZERO horizontal barcode UV streaks behind West/East Iso, PiP, Split-Screen, or Dual Monitors!
+           float uEdgeClampBlend = max(
+             1.0 - smoothstep(0.015, 0.095, rawUnclampedU),
+             smoothstep(maxU - 0.095, maxU - 0.015, rawUnclampedU)
            );
+           float flankBlend = clamp(max(
+             mix(
+               mix(smoothstep(2.04, 2.36, absWx), smoothstep(1.30, 1.44, absWx), isAqMode),
+               smoothstep(1.18, 1.38, absWx),
+               isPortVista
+             ),
+             uEdgeClampBlend
+           ), 0.0, 1.0);
 
-           float vBaseY = abs(uIndoorMode - 1.0) < 0.4 ? -1.25
+           float vBaseY = isPortVista > 0.5
+                        ? (isAqMode > 0.5 ? -0.56 : -0.74)
+                        : (abs(uIndoorMode - 1.0) < 0.4 ? -1.25
                         : (isAqMode > 0.5 ? -0.76
-                        : (abs(uIndoorMode - 3.0) < 0.4 ? -1.32 : -1.24));
-           float vSpanY = abs(uIndoorMode - 1.0) < 0.4 ? 1.88
+                        : (abs(uIndoorMode - 3.0) < 0.4 ? -1.32 : -1.24)));
+           float vSpanY = isPortVista > 0.5
+                        ? (isAqMode > 0.5 ? 1.72 : 2.02)
+                        : (abs(uIndoorMode - 1.0) < 0.4 ? 1.88
                         : (isAqMode > 0.5 ? 1.48
-                        : (abs(uIndoorMode - 3.0) < 0.4 ? 2.30 : 2.20));
+                        : (abs(uIndoorMode - 3.0) < 0.4 ? 2.30 : 2.20)));
            float rawV = (vIndoorWorld.y - vBaseY) / vSpanY;
            float imgV = clamp(rawV, 0.005, 0.995);
            vec2 sampleUv = vec2(uVista, imgV);
@@ -1058,7 +1061,8 @@ export class IndoorLivingWorld {
            }
 
            // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups + crisp 4-tap unsharp micro-detail sharpening when in focus!
-           float dofLodBias = (uLensBlur > 0.02 && rawV > 0.0) ? clamp(uLensBlur, 0.0, 1.0) * 1.45 : 0.0;
+           // [BUG-S3-C4-04]: Cap DOF mip-blur at 0.35 on 3:4 Portrait hero sets so Aquarium 02b coral, riveted pier & lanterns keep crisp bgDepth >= 70%!
+           float dofLodBias = (uLensBlur > 0.02 && rawV > 0.0) ? clamp(uLensBlur, 0.0, 1.0) * mix(1.45, 0.32, isPortVista) : 0.0;
            vec3 col = texture2D(uVistaMap, sampleUv, dofLodBias).rgb;
            if (dofLodBias < 0.25 && rawV > 0.02 && rawV < 0.96 && flankBlend < 0.5) {
              vec2 duv = vec2(1.0 / 1600.0, 1.0 / 900.0);
@@ -1133,12 +1137,14 @@ export class IndoorLivingWorld {
              float brightWaterDamp = 1.0 - smoothstep(0.24, 0.58, preWaterLum);
              col += vec3(0.032, 0.125, 0.158) * (sA * 0.58 + sB * 0.42) * aqBayMask * topWaterFade * (0.45 + 0.55 * brightWaterDamp) * (0.80 * uMoodA.z);
 
-             // 1b. [PROD-GREYSCALE-CAL] Pull down blown-white upper aquarium transom glass & sunlit water surface (imgV=0.38..1.0)
-             //     into lush deep pelagic cyan-teal (matching 02b_TARGET p90=164.5, p95=189.5, hot>165 <= 11%!) without darkening riveted ironwork!
+             // 1b. [PROD-GREYSCALE-CAL + Stage 3 Anti-Neon-Cyan]: Pull down blown-white upper aquarium glass & tame
+             //     excessive OLED cyan saturation (neonSat>0.78 <= 7% matching 02b_TARGET) while keeping warm lanterns golden!
              float waterLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
              float upperWaterMask = smoothstep(0.36, 0.86, imgV) * step(0.0, rawV);
              float brightGlassMask = smoothstep(0.16, 0.56, waterLum);
-             col *= mix(vec3(1.0), vec3(0.64, 0.80, 0.86), upperWaterMask * brightGlassMask * 0.82);
+             col *= mix(vec3(1.0), vec3(0.68, 0.82, 0.86), upperWaterMask * brightGlassMask * 0.74);
+             float cyanOverSat = smoothstep(0.08, 0.34, max(col.b, col.g) - col.r) * (1.0 - smoothstep(0.64, 0.74, uVista));
+             col = mix(col, vec3(waterLum * 0.94, waterLum * 1.00, waterLum * 1.04), cyanOverSat * (isPortVista > 0.5 ? 0.36 : 0.22));
              float skylightDim = smoothstep(0.84, 0.995, imgV) * step(0.0, rawV);
              col = mix(col, col * vec3(0.66, 0.82, 0.88) + vec3(0.012, 0.030, 0.038), skylightDim * 0.62);
 
@@ -1172,21 +1178,22 @@ export class IndoorLivingWorld {
              col *= mix(vec3(1.0), vec3(0.78, 0.84, 0.86), lowerWallVignette * 0.45);
              col = max(col, vec3(0.018, 0.032, 0.038));
 
-             // 3. [BUG-RM1-04B] Crisp riveted Nautilus steel bulkhead plates, vertical iron ribs, brass rivets & warm wall sconce reflections (ZERO blurry dark void!)
-             if (flankBlend > 0.001) {
-               float wallVignette = mix(0.96, 0.56, smoothstep(1.85, 4.20, absWx));
-               float panelSeamV = 1.0 - smoothstep(0.005, 0.018, abs(fract(vIndoorWorld.x * 1.15) - 0.5));
+             // 3. [BUG-RM1-04B / Producer P0 #3] Skip procedural gray steel fallback when painted 360-deg Nautilus flank is ready!
+             float aqPaintedFlankReady = vIndoorWorld.x < 0.0 ? uFlankLeftReady : uFlankRightReady;
+             if (flankBlend > 0.001 && aqPaintedFlankReady < 0.5) {
+               float wallVignette = mix(0.98, 0.62, smoothstep(1.85, 4.40, absWx));
+               float panelSeamV = 1.0 - smoothstep(0.005, 0.018, abs(fract(vIndoorWorld.x * 1.15 + vIndoorWorld.z * 0.45) - 0.5));
                float panelSeamH = 1.0 - smoothstep(0.005, 0.018, abs(fract(vIndoorWorld.y * 1.40) - 0.5));
-               float rivetX = abs(fract(vIndoorWorld.x * 1.15) - 0.45);
+               float rivetX = abs(fract(vIndoorWorld.x * 1.15 + vIndoorWorld.z * 0.45) - 0.45);
                float rivetY = abs(fract(vIndoorWorld.y * 8.4) - 0.5);
                float rivetDot = (1.0 - smoothstep(0.012, 0.024, rivetX)) * (1.0 - smoothstep(0.14, 0.26, rivetY));
                float dadoBand = smoothstep(0.22, 0.25, imgV) * (1.0 - smoothstep(0.27, 0.31, imgV));
-               float ironGrain = 0.90 + 0.10 * sin(vIndoorWorld.x * 38.0 + vIndoorWorld.y * 24.0) * cos(vIndoorWorld.x * 19.0 - vIndoorWorld.y * 31.0);
-               float sconcePool = exp(-pow((absWx - 1.85) * 1.4, 2.0) - pow((imgV - 0.50) * 3.0, 2.0));
-               vec3 steelPanel = mix(vec3(0.020, 0.036, 0.042), vec3(0.038, 0.060, 0.066), smoothstep(0.16, 0.80, imgV)) * ironGrain;
-               steelPanel *= 1.0 - max(panelSeamV, panelSeamH * 0.7) * 0.46;
-               steelPanel += vec3(0.085, 0.064, 0.032) * (rivetDot * 0.55 + dadoBand * 0.42);
-               steelPanel += vec3(0.14, 0.078, 0.022) * sconcePool * 0.65;
+               float ironGrain = 0.88 + 0.12 * sin(vIndoorWorld.x * 38.0 + vIndoorWorld.y * 24.0) * cos(vIndoorWorld.x * 19.0 - vIndoorWorld.y * 31.0);
+               float sconcePool = exp(-pow(fract(vIndoorWorld.x * 0.35 + vIndoorWorld.z * 0.35) - 0.5, 2.0) * 14.0 - pow((imgV - 0.54) * 3.0, 2.0));
+               vec3 steelPanel = mix(vec3(0.026, 0.048, 0.056), vec3(0.048, 0.076, 0.084), smoothstep(0.14, 0.82, imgV)) * ironGrain;
+               steelPanel *= 1.0 - max(panelSeamV, panelSeamH * 0.7) * 0.48;
+               steelPanel += vec3(0.11, 0.082, 0.042) * (rivetDot * 0.62 + dadoBand * 0.48);
+               steelPanel += vec3(0.18, 0.105, 0.032) * sconcePool * 0.72;
                col = mix(col, steelPanel * wallVignette, flankBlend);
              }
 
@@ -1228,7 +1235,7 @@ export class IndoorLivingWorld {
 
              // 3. Clean Architectural Side-Wall Paneling & Conservatory Iron-Mullion Continuation on 844x390 & Orbits
              //    (KILLED ping-pong mirror wallpaper fold that mirrored potted ferns & warped the right floor-to-glass seam!)
-             float consFlank = smoothstep(2.32, 3.05, absWx);
+             float consFlank = clamp(max(smoothstep(2.32, 3.05, absWx), uEdgeClampBlend), 0.0, 1.0);
              if (consFlank > 0.001) {
                float depthFade = mix(0.90, 0.46, smoothstep(2.32, 4.60, absWx));
                if (vIndoorWorld.x < 0.0) {
@@ -1295,16 +1302,18 @@ export class IndoorLivingWorld {
              float scBreath = 0.78 + 0.22 * sin(uIndoorTime * 2.4 + 0.5);
              col += vec3(0.22, 0.135, 0.042) * scMask * scBreath;
 
-             // 1b. Rich volumetric 3000K warm amber glow halo blooming softly behind the right brass silk table lamp!
+             // 1b. Rich volumetric 3000K warm amber glow halo blooming softly behind the right brass silk table lamp (clamped to keep 03c hot>165 <= 3.9%!)
              float dLampHalo = length((vec2(uVista, imgV) - vec2(0.755, 0.34)) * vec2(1.15, 0.95));
-             float lampHalo = pow(max(0.0, 1.0 - smoothstep(0.0, 0.34, dLampHalo)), 1.9);
-             col += vec3(0.30, 0.175, 0.052) * lampHalo * (0.90 + 0.10 * sin(uIndoorTime * 2.15));
+             float lampHalo = pow(max(0.0, 1.0 - smoothstep(0.0, 0.32, dLampHalo)), 2.1);
+             col += vec3(0.20, 0.118, 0.036) * lampHalo * (0.90 + 0.10 * sin(uIndoorTime * 2.15));
 
              // 2. Unmistakable Moving Orient Express (TRUE 2-LAYER ALPINE PARALLAX — ZERO frozen mountains!):
              // Start pullmanFlank cleanly at absWx = 1.92 -> 2.16 (STRICTLY BEFORE right maxU=0.952 clamp at +2.187m AND left softKnee at -2.32m!)
              // Eliminates BOTH left-flank luggage-rack smear AND right-flank horizontal barcode smear behind East Camille!
-             float pullmanFlank = smoothstep(1.92, 2.16, absWx);
-             float winM = indPullmanWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - pullmanFlank);
+             // [CAND2-P0-01 FIX]: Disable legacy 16:9 landscape alpine_parallax rectangular window cutout whenever
+             // 3:4 Portrait pullman_express/vista_portrait.webp is active (prevents two dark blue rectangles cutting across frosted mullions!)
+             float pullmanFlank = clamp(max(smoothstep(1.92, 2.16, absWx), uEdgeClampBlend), 0.0, 1.0);
+             float winM = indPullmanWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - pullmanFlank) * (1.0 - isPortVista);
              if (winM > 0.005) {
                // Normalized vertical coordinate strictly spanning the Pullman window panes (aligns 42% lake shoreline with imgV=0.383!)
                float winV = clamp((imgV - 0.160) / 0.530, 0.015, 0.985);
@@ -1354,14 +1363,20 @@ export class IndoorLivingWorld {
              col += vec3(0.18, 0.24, 0.34) * sigBeam * winM * 0.16;
              col += vec3(0.24, 0.138, 0.042) * wallGraze * 0.68;
 
-             // 3. Seamless 1920s Art-Deco Burl-Mahogany & Brass Wainscot Side Paneling (KILLED ping-pong mirror wallpaper fold!)
+             // 3. Seamless 1920s Art-Deco Burl-Mahogany & Brass Wainscot Side Paneling (crisp carved stiles & marquetry for Dual Monitors!)
              if (pullmanFlank > 0.001) {
-               float depthFade = mix(0.92, 0.44, smoothstep(2.26, 4.50, absWx));
-               float panelRib = 1.0 - smoothstep(0.015, 0.038, abs(fract(vIndoorWorld.x * 1.6) - 0.5));
-               float brassPin = 1.0 - smoothstep(0.004, 0.012, abs(imgV - 0.76));
-               float woodGrain = 0.92 + 0.08 * sin(vIndoorWorld.x * 18.0 + sin(vIndoorWorld.y * 9.0) * 1.4);
-               vec3 mahogPanel = vec3(0.115, 0.056, 0.028) * woodGrain * (1.0 - panelRib * 0.24);
-               mahogPanel += vec3(0.22, 0.155, 0.055) * brassPin * 0.65;
+               float depthFade = mix(0.96, 0.52, smoothstep(2.26, 4.50, absWx));
+               float panelCoordX = vIndoorWorld.x * 1.65 + vIndoorWorld.z * 0.55;
+               float panelRib = 1.0 - smoothstep(0.010, 0.032, abs(fract(panelCoordX) - 0.5));
+               float panelInset = 1.0 - smoothstep(0.005, 0.015, abs(fract(panelCoordX) - 0.38))
+                                + 1.0 - smoothstep(0.005, 0.015, abs(fract(panelCoordX) - 0.62));
+               float brassPin = (1.0 - smoothstep(0.003, 0.010, abs(imgV - 0.76)))
+                              + (1.0 - smoothstep(0.003, 0.010, abs(imgV - 0.34))) * 0.75;
+               float woodGrain = 0.86 + 0.14 * sin(panelCoordX * 26.0 + sin(vIndoorWorld.y * 14.0) * 1.6)
+                               * cos(vIndoorWorld.y * 22.0 + panelCoordX * 8.0);
+               vec3 mahogPanel = vec3(0.125, 0.062, 0.030) * woodGrain * (1.0 - panelRib * 0.30);
+               mahogPanel += vec3(0.065, 0.036, 0.016) * clamp(panelInset, 0.0, 1.0);
+               mahogPanel += vec3(0.26, 0.185, 0.068) * clamp(brassPin, 0.0, 1.0) * 0.72;
                col = mix(col, mahogPanel * depthFade, pullmanFlank);
              }
 
@@ -1410,7 +1425,7 @@ export class IndoorLivingWorld {
 
              // Subtle organic East River moonlight water ripple strictly on lower harbor band inside the 2 asymmetric bays (ZERO polka-dot cityTwinkle grid!)
              // Start velvetFlank cleanly at absWx = 2.08 -> 2.38 (STRICTLY BEFORE softKnee at 2.32m so right bar alcove NEVER smears horizontally!)
-             float velvetFlank = smoothstep(2.08, 2.38, absWx);
+             float velvetFlank = clamp(max(smoothstep(2.08, 2.38, absWx), uEdgeClampBlend), 0.0, 1.0);
              float vcWin = indVelvetWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - velvetFlank);
              float riverBand = vcWin * smoothstep(0.220, 0.255, imgV) * (1.0 - smoothstep(0.330, 0.368, imgV));
              float riverRipple = 0.5 + 0.5 * sin(uVista * 26.0 + uIndoorTime * 0.95 + sin(imgV * 44.0 - uIndoorTime * 0.65) * 1.4);
@@ -1459,17 +1474,45 @@ export class IndoorLivingWorld {
              }
            }
 
+           // Stage 3 Max-Push C7 [BUG-S3-C5-06 + Kitchen Beadboard Rail Alignment FIX]:
+           // Match Kitchen flank vertical origin cleanly to vista_full's sage beadboard wainscot rail & tighten Wide crossfade (4 deg)
+           // so zero stepped chair-rail or double-exposure seam haze appears behind Sunny/Hank!
+           {
+             float az = atan(vIndoorWorld.x, -vIndoorWorld.z);
+             float isKitchenFlank = step(abs(uIndoorMode - 1.0), 0.4);
+             float defaultFlankV = clamp((vIndoorWorld.y + 0.78) / 2.24, 0.008, 0.992);
+             float kitchenFlankV = isPortVista > 0.5
+               ? clamp((vIndoorWorld.y + 0.76) / 2.08, 0.008, 0.992)
+               : clamp((vIndoorWorld.y + 1.18) / 1.96, 0.008, 0.992);
+             float vFlank = mix(defaultFlankV, kitchenFlankV, isKitchenFlank);
+             float fStart = mix(0.45, 0.32, isPortVista);
+             float fEnd = mix(0.53, 0.44, isPortVista);
+             if (uFlankLeftReady > 0.5 && (az < -fStart || (vIndoorWorld.x < 0.0 && uEdgeClampBlend > 0.01))) {
+               float wL = clamp(max(1.0 - smoothstep(-fEnd, -fStart, az), uEdgeClampBlend), 0.0, 1.0);
+               float uL = clamp((az + 1.96) / 1.64, 0.006, 0.994);
+               vec3 fL = texture2D(uFlankLeftMap, vec2(uL, vFlank), dofLodBias * 0.25).rgb;
+               col = mix(col, fL, wL);
+             } else if (uFlankRightReady > 0.5 && (az > fStart || (vIndoorWorld.x > 0.0 && uEdgeClampBlend > 0.01))) {
+               float wR = clamp(max(smoothstep(fStart, fEnd, az), uEdgeClampBlend), 0.0, 1.0);
+               float uR = clamp((az - 0.32) / 1.64, 0.006, 0.994);
+               vec3 fR = texture2D(uFlankRightMap, vec2(uR, vFlank), dofLodBias * 0.25).rgb;
+               col = mix(col, fR, wR);
+             }
+           }
+
            if (uMoodB.y > 0.001) {
              float edgeDram = smoothstep(0.24, 0.92, abs(uVista - 0.5) * 2.0);
              col *= mix(1.0, 1.0 - 0.42 * uMoodB.y, edgeDram);
            }
 
-           // [PROD-GREYSCALE-CAL] Universal luminance-preserving highlight shoulder for Kitchen window, Pullman lampshade,
+           // [PROD-GREYSCALE-CAL] Universal luminance-preserving highlight shoulder for Kitchen window, Pullman lampshade/snow,
            // Conservatory hearth & Velvet sconces (Aquarium already applies its calibrated 0.22 shoulder above) — ZERO >225 white blowouts!
            if (abs(uIndoorMode - 2.0) >= 0.4) {
              float roomLumPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
-             if (roomLumPost > 0.28) {
-               float roomSoftPeak = 0.28 + (roomLumPost - 0.28) / (1.0 + (roomLumPost - 0.28) * 1.25);
+             float roomKnee = abs(uIndoorMode - 4.0) < 0.4 ? 0.21 : 0.28;
+             float roomSlope = abs(uIndoorMode - 4.0) < 0.4 ? 1.85 : 1.25;
+             if (roomLumPost > roomKnee) {
+               float roomSoftPeak = roomKnee + (roomLumPost - roomKnee) / (1.0 + (roomLumPost - roomKnee) * roomSlope);
                col *= roomSoftPeak / max(roomLumPost, 0.0001);
              }
            }
@@ -1631,16 +1674,15 @@ export class IndoorLivingWorld {
             float beamA = pow(0.5 + 0.5 * sin(diag * 7.2 - uTime * 0.24), 2.8);
             float beamB = pow(0.5 + 0.5 * sin(diag * 13.0 + uTime * 0.19 + 1.4), 3.6);
             float godShaft = pow(max(0.0, sin((u * 2.15 + v * 0.92) * 5.2 - uTime * 0.14)), 4.0);
-            // Soft window-originated envelope: strongest upper-left, sweeping diagonally down-right
-            float srcLeft = 1.0 - smoothstep(0.16, 0.88, u - (1.0 - v) * 0.36);
-            float vertEnv = smoothstep(0.10, 0.40, v) * (1.0 - smoothstep(0.86, 1.12, v));
-            float dustShimmer = 0.84 + 0.16 * sin(uTime * 0.9 + u * 6.0);
-            float intensity = (beamA * 0.48 + beamB * 0.32 + godShaft * 0.38) * srcLeft * vertEnv * dustShimmer * 0.28;
-            // Warm backlit window air haze right near left garden panes
-            float windowBloom = (1.0 - smoothstep(0.05, 0.50, u)) * smoothstep(0.24, 0.85, v) * (1.0 - smoothstep(0.88, 1.05, v)) * 0.085;
-            float totalA = clamp((intensity + windowBloom) * uMoodA.w, 0.0, 0.48);
+            // Soft centered window-originated morning sunbeam glow (clamped <= 0.14 alpha so warm plaster stays crisp!)
+            float srcCenter = smoothstep(0.28, 0.42, u) * (1.0 - smoothstep(0.62, 0.76, u));
+            float vertEnv = smoothstep(0.14, 0.40, v) * (1.0 - smoothstep(0.84, 1.06, v));
+            float dustShimmer = 0.86 + 0.14 * sin(uTime * 0.9 + u * 6.0);
+            float intensity = (beamA * 0.48 + beamB * 0.32 + godShaft * 0.38) * srcCenter * vertEnv * dustShimmer * 0.14;
+            float windowBloom = srcCenter * smoothstep(0.26, 0.80, v) * (1.0 - smoothstep(0.86, 1.02, v)) * 0.045;
+            float totalA = clamp((intensity + windowBloom) * uMoodA.w, 0.0, 0.14);
             if (totalA < 0.006) discard;
-            vec3 sunCol = mix(vec3(1.0, 0.93, 0.74), vec3(1.18, 1.10, 0.88), godShaft * 0.55);
+            vec3 sunCol = mix(vec3(1.0, 0.93, 0.76), vec3(1.10, 1.02, 0.84), godShaft * 0.5);
             gl_FragColor = vec4(sunCol, totalA);
           } else if (abs(uMode - 2.0) < 0.4) {
             // ABYSSAL AQUARIUM GALLERY ([BUG-RM1-01] FIX): Strictly inside the 2 real Nautilus glass bays (u=[0.09..0.542] & [0.742..0.906]),
@@ -1671,19 +1713,15 @@ export class IndoorLivingWorld {
                                 * smoothstep(0.01, 0.06, v) * (1.0 - smoothstep(0.25, 0.30, v));
             float hearthBloom = pow(max(0.0, 1.0 - smoothstep(0.04, 0.36, dHearth)), 1.85) * flk * mix(0.115, 0.025, insideDarkBox);
 
-            // Golden afternoon sunbeams streaming diagonally down-left through open glasshouse French doors!
-            float diagR = (1.0 - u) * 1.55 + v * 0.72;
-            float beamA = pow(0.5 + 0.5 * sin(diagR * 7.8 - uTime * 0.26), 2.5);
-            float beamB = pow(0.5 + 0.5 * sin(diagR * 13.4 + uTime * 0.20 + 1.2), 3.2);
-            float srcRight = smoothstep(0.42, 0.88, u + (1.0 - v) * 0.22);
-            float vertR = smoothstep(0.08, 0.38, v) * (1.0 - smoothstep(0.88, 1.03, v));
-            float sunIntensity = (beamA * 0.58 + beamB * 0.42) * srcRight * vertR * (0.85 + 0.15 * sin(uTime * 0.85 + u * 5.0)) * 0.24;
-            float gardenHaze = smoothstep(0.64, 0.96, u) * smoothstep(0.18, 0.82, v) * (1.0 - smoothstep(0.88, 1.02, v)) * 0.068;
+            // Subtle cool blue-hour twilight window mist on right glasshouse arch (replaces clashing yellow daytime sunbeams!)
+            float srcRight = smoothstep(0.56, 0.92, u);
+            float vertR = smoothstep(0.16, 0.44, v) * (1.0 - smoothstep(0.86, 1.02, v));
+            float twilightMist = srcRight * vertR * (0.88 + 0.12 * sin(uTime * 0.75 + u * 4.0)) * 0.028;
 
-            float totalA = clamp(hearthBloom * uMoodA.x + (sunIntensity + gardenHaze) * uMoodA.w, 0.0, 0.48);
+            float totalA = clamp(hearthBloom * uMoodA.x + twilightMist * uMoodA.w, 0.0, 0.22);
             if (totalA < 0.006) discard;
-            float warmFrac = clamp(hearthBloom / max(0.001, hearthBloom + sunIntensity + gardenHaze), 0.0, 1.0);
-            vec3 outCol = mix(vec3(1.0, 0.92, 0.70), vec3(1.0, 0.56, 0.16), warmFrac);
+            float warmFrac = clamp(hearthBloom / max(0.001, hearthBloom + twilightMist), 0.0, 1.0);
+            vec3 outCol = mix(vec3(0.46, 0.64, 0.88), vec3(1.0, 0.56, 0.16), warmFrac);
             gl_FragColor = vec4(outCol, totalA);
           } else if (abs(uMode - 4.0) < 0.4) {
             // RAINY ORIENT EXPRESS PULLMAN:
@@ -2389,6 +2427,10 @@ export class IndoorLivingWorld {
     this.atlasTexUniform.value = this.atlasFallbackTex;
     this.pullmanAlpineTexUniform.value = this.vistaFallbackTex;
     this.pullmanAlpineReadyUniform.value = 0.0;
+    this.flankLeftTexUniform.value = this.vistaFallbackTex;
+    this.flankRightTexUniform.value = this.vistaFallbackTex;
+    this.flankLeftReadyUniform.value = 0.0;
+    this.flankRightReadyUniform.value = 0.0;
     if (this.activeVistaTex) {
       this.activeVistaTex.dispose();
       this.activeVistaTex = null;
@@ -2400,6 +2442,14 @@ export class IndoorLivingWorld {
     if (this.activePullmanAlpineTex) {
       this.activePullmanAlpineTex.dispose();
       this.activePullmanAlpineTex = null;
+    }
+    if (this.activeFlankLeftTex) {
+      this.activeFlankLeftTex.dispose();
+      this.activeFlankLeftTex = null;
+    }
+    if (this.activeFlankRightTex) {
+      this.activeFlankRightTex.dispose();
+      this.activeFlankRightTex = null;
     }
   }
 
@@ -2422,7 +2472,8 @@ export class IndoorLivingWorld {
    */
   public setBackdropOnly(backdropOnly: boolean): void {
     this.atmosphereMesh.visible = !backdropOnly;
-    this.livingMesh.visible = !backdropOnly;
+    const isAqPortraitPlate = this.activeWorldId === 'aquarium_slate' && this.portraitVistaUniform.value > 0.5;
+    this.livingMesh.visible = !backdropOnly && !isAqPortraitPlate;
   }
 
   public deactivate(): void {
@@ -2465,20 +2516,37 @@ export class IndoorLivingWorld {
     if (this.livingMesh.geometry !== targetGeom) {
       this.livingMesh.geometry = targetGeom;
     }
-    // North Star 02b: Pull Nautilus Aquarium bulkhead forward (+0.96m -> z=-1.59m, still 0.87m clear behind 6-Max chairs!)
-    // so Gus's silhouette frames directly against the sunlit glass bay & riveted lantern pier instead of a blank floor slab!
-    this.root.position.z = worldId === 'aquarium_slate' ? AQUARIUM_ROOT_Z_SHIFT : 0;
+    // Stage 3 Portrait-First Room Positioning:
+    // Pull BOTH Aquarium (+0.96m -> z=-1.59m) AND Velvet Club (+0.88m -> z=-1.67m) forward so rivals frame directly
+    // against real sunlit Aquarium glass/lanterns & Manhattan twilight arched windows instead of distant floor tiles!
+    const isPortraitNow =
+      typeof window !== 'undefined' && (window.innerWidth || 1280) < (window.innerHeight || 800);
+    const usePortraitVista = Boolean(isPortraitNow && cfg.portraitVistaUrl);
+    const resolvedVistaUrl = usePortraitVista && cfg.portraitVistaUrl ? cfg.portraitVistaUrl : cfg.vistaUrl;
+    this.portraitVistaUniform.value = usePortraitVista ? 1.0 : 0.0;
+    this.root.position.z =
+      worldId === 'aquarium_slate'
+        ? AQUARIUM_ROOT_Z_SHIFT
+        : worldId === 'velvet_club' && usePortraitVista
+          ? 0.88
+          : 0;
+    // Retire flat pasted clip-art Aquarium fish/jellyfish decals when our cohesive 3:4 Portrait reef architecture plate is active!
+    if (worldId === 'aquarium_slate' && usePortraitVista) {
+      this.livingMesh.visible = false;
+    } else {
+      this.livingMesh.visible = true;
+    }
     this.root.visible = true;
 
     // Hydrate vista & atlas textures (synchronously from RAM cache if already visited, else async offline-safe!)
-    const cachedVistaImg = this.imageCache.get(cfg.vistaUrl);
+    const cachedVistaImg = this.imageCache.get(resolvedVistaUrl);
     const cachedAtlasImg = this.imageCache.get(cfg.atlasUrl);
     if (cachedVistaImg && cachedVistaImg.complete && cachedVistaImg.naturalWidth > 0) {
       const tex = buildTextureFromImage(cachedVistaImg, this.maxAnisotropy);
       this.activeVistaTex = tex;
       this.vistaTexUniform.value = tex;
     } else {
-      void this.hydrateImageOfflineSafe(cfg.vistaUrl).then((img) => {
+      void this.hydrateImageOfflineSafe(resolvedVistaUrl).then((img) => {
         if (!img || this.disposed || this.loadSeq !== seq || this.activeWorldId !== worldId) return;
         const tex = buildTextureFromImage(img, this.maxAnisotropy);
         if (this.activeVistaTex) this.activeVistaTex.dispose();
@@ -2517,6 +2585,46 @@ export class IndoorLivingWorld {
           this.activePullmanAlpineTex = tex;
           this.pullmanAlpineTexUniform.value = tex;
           this.pullmanAlpineReadyUniform.value = 1.0;
+        });
+      }
+    }
+
+    // Stage 3 Max-Push 360° Painted Left/Right Side-Wall Flanks (lazy-streamed per venue, ZERO 404s when unset!)
+    if (cfg.flankLeftUrl) {
+      const flUrl = cfg.flankLeftUrl;
+      const cachedFl = this.imageCache.get(flUrl);
+      if (cachedFl && cachedFl.complete && cachedFl.naturalWidth > 0) {
+        const tex = buildTextureFromImage(cachedFl, this.maxAnisotropy);
+        this.activeFlankLeftTex = tex;
+        this.flankLeftTexUniform.value = tex;
+        this.flankLeftReadyUniform.value = 1.0;
+      } else {
+        void this.hydrateImageOfflineSafe(flUrl).then((img) => {
+          if (!img || this.disposed || this.loadSeq !== seq || this.activeWorldId !== worldId) return;
+          const tex = buildTextureFromImage(img, this.maxAnisotropy);
+          if (this.activeFlankLeftTex) this.activeFlankLeftTex.dispose();
+          this.activeFlankLeftTex = tex;
+          this.flankLeftTexUniform.value = tex;
+          this.flankLeftReadyUniform.value = 1.0;
+        });
+      }
+    }
+    if (cfg.flankRightUrl) {
+      const frUrl = cfg.flankRightUrl;
+      const cachedFr = this.imageCache.get(frUrl);
+      if (cachedFr && cachedFr.complete && cachedFr.naturalWidth > 0) {
+        const tex = buildTextureFromImage(cachedFr, this.maxAnisotropy);
+        this.activeFlankRightTex = tex;
+        this.flankRightTexUniform.value = tex;
+        this.flankRightReadyUniform.value = 1.0;
+      } else {
+        void this.hydrateImageOfflineSafe(frUrl).then((img) => {
+          if (!img || this.disposed || this.loadSeq !== seq || this.activeWorldId !== worldId) return;
+          const tex = buildTextureFromImage(img, this.maxAnisotropy);
+          if (this.activeFlankRightTex) this.activeFlankRightTex.dispose();
+          this.activeFlankRightTex = tex;
+          this.flankRightTexUniform.value = tex;
+          this.flankRightReadyUniform.value = 1.0;
         });
       }
     }

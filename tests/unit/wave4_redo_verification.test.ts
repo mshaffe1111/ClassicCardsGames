@@ -494,13 +494,13 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
 
   it('[A4] Updates 14-track multi-genre MUSIC_TRACKS manifest metadata, renders explicit Now Playing readout, and gates mascot chimes via persisted partnerChimes toggle', () => {
     expect(MUSIC_TRACKS.length).toBeGreaterThanOrEqual(14);
-    expect(MUSIC_TRACKS[0].title).toBe('Sunlit Parlor María');
+    expect(MUSIC_TRACKS[0].title).toBe('Morning Bossa Parlor');
     expect(MUSIC_TRACKS[0].subtitle).not.toMatch(/flute/i);
-    expect(MUSIC_TRACKS[6].title).toBe('Salon Mazurka in E');
+    expect(MUSIC_TRACKS[6].title).toBe('Shades of Spring Swing');
     expect(MUSIC_TRACKS[9].id).toBe('track_10');
-    expect(MUSIC_TRACKS[9].subtitle).toMatch(/Debussy/i);
+    expect(MUSIC_TRACKS[9].subtitle).toMatch(/Waltz/i);
     expect(MUSIC_TRACKS[13].id).toBe('track_14');
-    expect(MUSIC_TRACKS[13].subtitle).toMatch(/Debussy/i);
+    expect(MUSIC_TRACKS[13].subtitle).toMatch(/Quartet/i);
 
     // Persistence of partnerChimes across saveStore migration & bare SaveState writes
     const def = createDefaultSaveState();

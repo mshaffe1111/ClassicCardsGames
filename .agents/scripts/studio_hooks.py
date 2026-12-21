@@ -525,7 +525,19 @@ def handle_pre_tool_use(payload: dict, state: dict):
                 if not receipt.get("auditorInteractiveSignOff"):
                     problems.append("auditorInteractiveSignOff != true (all 8 games must be played interactively!)")
                 if not receipt.get("aestheticParityChecked"):
-                    problems.append("aestheticParityChecked != true (side-by-side 02b/04b visual-craft gate required!)")
+                    problems.append("aestheticParityChecked != true (side-by-side 01b/02b/03c/04b visual-craft gate required!)")
+                if int(receipt.get("castInspected", 0) or 0) < 10:
+                    problems.append(f"castInspected={receipt.get('castInspected', 0)} (< 10 cast)")
+                if int(receipt.get("decksInspected", 0) or 0) < 10:
+                    problems.append(f"decksInspected={receipt.get('decksInspected', 0)} (< 10 decks)")
+                if int(receipt.get("gamesPlayed", 0) or 0) < 8:
+                    problems.append(f"gamesPlayed={receipt.get('gamesPlayed', 0)} (< 8 games)")
+                if not receipt.get("safeAreaTested"):
+                    problems.append("safeAreaTested != true (Pixel 11 Pro XL 48px/24px safe-area check required!)")
+                if not receipt.get("mixedAudioVerified"):
+                    problems.append("mixedAudioVerified != true (real-gain phone-speaker mixed audio check required!)")
+                if not receipt.get("zeroHandClips"):
+                    problems.append("zeroHandClips != true (400% hand-wrap crop zero-clip check required!)")
             ns_ok, ns_summary = summarize_north_star_gate()
             ns_rep = read_json_safe(NORTH_STAR_GATE_PATH, None)
             if not ns_ok:
@@ -556,6 +568,12 @@ def handle_stop(payload: dict, state: dict):
     tpath = payload.get("transcriptPath", "")
 
     if term_reason != "NO_TOOL_CALL" or not fully_idle:
+        return {}
+
+    # Never trap ephemeral helper subagents (e.g., image-generator) in studio Stop hooks —
+    # enforce anti-idle / anti-hype strictly on the 7 core visible studio seats!
+    core_seat_prefixes = (LEAD_PREFIX,) + tuple(cid[:8] for _, cid in ACTIVE_PEERS)
+    if conv_id and not any(conv_id.startswith(p) for p in core_seat_prefixes):
         return {}
 
     mode = str(state.get("mode", "PARKED")).upper()

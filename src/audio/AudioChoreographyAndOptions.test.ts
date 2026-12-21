@@ -14,9 +14,11 @@ import {
   SEAT_COMPASS_PAN,
   SEAT_COMPASS_PAN_6MAX,
   NORTH_STAR_BROADCAST_SFX_URLS,
+  SFX_BUS_CALIBRATION,
   SFX_VARIANTS,
   SHOWDOWN_SFX_URLS,
   SURFACE_FOLEY_URLS,
+  VOICE_BUS_CALIBRATION,
   createAudioEngine,
   getAllAudioAssetUrls,
   getAllRuntimeAudioAssetUrls,
@@ -1374,7 +1376,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     await engine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
     expect(harness.sources.length).toBe(beforeDup + 1);
 
-    // Non-pumping duck hold: deep hand_win duck (0.36) must NOT be yanked up to 0.42 by a follow-up animal vocal!
+    // Non-pumping duck hold: Stage 3 hand_win duck (0.48) must NOT be yanked up to 0.64 by a follow-up animal vocal!
     const duckBus = harness.gains[2];
     const ambDuckBus = harness.gains[8];
     const vocalPocketEq = harness.filters[3];
@@ -1386,10 +1388,10 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       .slice(duckCallsBefore)
       .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
     expect(recentDuckRamps.length).toBeGreaterThanOrEqual(2);
-    expect(recentDuckRamps.at(-1)?.value).toBeLessThanOrEqual(0.38);
+    expect(recentDuckRamps.at(-1)?.value).toBeLessThanOrEqual(0.50);
 
-    // Standalone tonal chamber animal vocal applies smooth extra -3.5 dB harmonic sidechain dip
-    // (0.39 music pocket, 280ms release, 0.72 ambience, -4.0 dB 2.2 kHz EQ carve) + ±0.45 st micro-pitch variance!
+    // Standalone tonal chamber animal vocal applies smooth Stage 3 conversational pocket
+    // (0.64 music pocket, 420ms release, 0.80 ambience, -2.8 dB 2.2 kHz EQ carve) + ±0.38 st micro-pitch variance!
     harness.advanceTime(3.0);
     const standaloneDuckBefore = duckBus.gain.calls.length;
     const standaloneAmbDuckBefore = ambDuckBus.gain.calls.length;
@@ -1401,15 +1403,15 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     const standaloneDuckRamp = duckBus.gain.calls
       .slice(standaloneDuckBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneDuckRamp?.value).toBeCloseTo(0.39, 2);
+    expect(standaloneDuckRamp?.value).toBeCloseTo(0.64, 2);
     const standaloneAmbDuckRamp = ambDuckBus.gain.calls
       .slice(standaloneAmbDuckBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneAmbDuckRamp?.value).toBeCloseTo(0.72, 2);
+    expect(standaloneAmbDuckRamp?.value).toBeCloseTo(0.80, 2);
     const standaloneEqRamp = vocalPocketEq.gain.calls
       .slice(standaloneEqBefore)
       .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) < -0.5);
-    expect(standaloneEqRamp?.value).toBeCloseTo(-4.0, 1);
+    expect(standaloneEqRamp?.value).toBeCloseTo(-2.8, 1);
     const vocalVoiceGain = harness.gains.slice(standaloneGainsBefore).at(-1);
     expect(vocalVoiceGain?.gain.value).toBeGreaterThanOrEqual(0.70);
     expect(vocalVoiceGain?.gain.value).toBeLessThanOrEqual(0.86);
@@ -1537,13 +1539,13 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(fetchedUrls.some((u) => u.includes('poker_check_tap_02.mp3'))).toBe(true);
       expect(fetchedUrls.some((u) => u.includes('blackjack_shoe_slide_02.mp3'))).toBe(true);
 
-      // Confirm deep -14 dB music ducking on Natural 21 (0.20), All-In (0.60), and gentle tactile pocket on Dealer Bust (0.68)
+      // Confirm non-pumping Stage 3 music ducking on Natural 21 (0.36), All-In (0.72), and gentle tactile pocket on Dealer Bust (0.78)
       const duckValues = duckBus.gain.calls
         .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99)
         .map((c) => c.value ?? 1);
-      expect(duckValues.some((v) => v <= 0.21)).toBe(true);
-      expect(duckValues.some((v) => v >= 0.56 && v <= 0.64)).toBe(true);
-      expect(duckValues.some((v) => v >= 0.64 && v <= 0.72)).toBe(true);
+      expect(duckValues.some((v) => v <= 0.38)).toBe(true);
+      expect(duckValues.some((v) => v >= 0.68 && v <= 0.75)).toBe(true);
+      expect(duckValues.some((v) => v >= 0.75 && v <= 0.82)).toBe(true);
 
       // Confirm 6-Max Poker SeatCompass6Max stereo panning via PlaySfxOptions.seatCompass
       expect(getSeatCompassPan('west_near')).toBeCloseTo(-0.44, 2);
@@ -1965,7 +1967,9 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       engine.applySettings({ musicVolume: 0.2, ambienceVolume: 0.2, sfxVolume: 0.2 });
       expect(musicGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2), 3);
       expect(ambGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * 0.78, 3);
-      expect(sfxGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * 0.46, 3);
+      expect(sfxGain.gain.calls.at(-1)?.value).toBeCloseTo(perceptualFaderGain(0.2) * SFX_BUS_CALIBRATION, 3);
+      expect(SFX_BUS_CALIBRATION).toBeLessThanOrEqual(0.22);
+      expect(VOICE_BUS_CALIBRATION).toBeGreaterThanOrEqual(0.42);
 
       // 14E. Edge-case permutation: Own Music -> Chimes Off -> Mute -> Chimes On -> Unmute -> Own Music Off
       //      never leaks music during Own Music Mode AND restores BOTH music & ambience cleanly afterward!
@@ -2281,6 +2285,90 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.advanceTimersByTime(100);
       const stopsAfterNextSeat = harness.sources.filter((s) => s.stopArgs.length > 0).length;
       expect(stopsAfterNextSeat).toBeGreaterThan(stopsBeforeNextSeat);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('18. Stage 3 Bus Decoupling: voiceBusGain decoupled from -7.45 dB sfxGain, pre-fader lip-sync invariance, gentle music ducking & tensionBus suspense Own-Music zero-leak', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          fetched.push(String(url));
+          return Promise.resolve({
+            ok: true,
+            arrayBuffer: async () => harness.makeDurationBytes(0.9),
+          });
+        }),
+      );
+
+      const engine = createAudioEngine({
+        musicVolume: 0.58,
+        ambienceVolume: 0.36,
+        sfxVolume: 0.52,
+        ownMusicMode: false,
+        partnerChimes: true,
+      });
+      await engine.unlock();
+
+      // 18A. Decoupled voiceBusGain sits cleanly AFTER gains[0..10] and stays >= +7 dB above sfxGain!
+      const sfxGain = harness.gains[4];
+      const duckBus = harness.gains[2];
+      // gains[0..10] preserved; voiceBusGain is created immediately after roomSendGain (if convolver) or at index 11
+      const voiceGainCandidates = harness.gains
+        .slice(11)
+        .filter((g) => {
+          const v = g.gain.calls.at(-1)?.value;
+          return typeof v === 'number' && Math.abs(v - perceptualFaderGain(0.52) * VOICE_BUS_CALIBRATION) < 0.002;
+        });
+      expect(voiceGainCandidates.length).toBeGreaterThanOrEqual(1);
+      const sfxDefaultVal = sfxGain.gain.calls.at(-1)?.value ?? 0;
+      const voiceDefaultVal = voiceGainCandidates[0].gain.calls.at(-1)?.value ?? 0;
+      expect(sfxDefaultVal).toBeCloseTo(perceptualFaderGain(0.52) * SFX_BUS_CALIBRATION, 4);
+      expect(voiceDefaultVal / sfxDefaultVal).toBeGreaterThan(2.2); // >= +6.8 dB separation!
+
+      // 18B. Gentle Stage-3 speech ducking (>= 0.60 instead of harsh 0.39 slam) + 2.0s mascot-chime speech guard
+      await engine.playAnimalVocal('vesper', 'smug', 'north');
+      const speechDuckVals = duckBus.gain.calls
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99)
+        .map((c) => c.value ?? 1);
+      expect(speechDuckVals.length).toBeGreaterThan(0);
+      expect(Math.min(...speechDuckVals)).toBeGreaterThanOrEqual(0.60);
+
+      // Mascot chime within 2.0s of speech must be suppressed cleanly
+      fetched.length = 0;
+      vi.advanceTimersByTime(800);
+      await engine.playMascotChime('vesper', 'north');
+      expect(fetched.some((u) => u.includes('mascot_vesper'))).toBe(false);
+
+      // 18C. Pre-fader lip-sync amplitude remains active even when sfxVolume is lowered to 0.15
+      engine.applySettings({ sfxVolume: 0.15 });
+      vi.advanceTimersByTime(1500);
+      await engine.playAnimalVocal('barnaby', 'cheer', 'west');
+      harness.advanceTime(0.15);
+      expect(engine.getActiveVocalEnvelope('barnaby')).toBeGreaterThan(0.05);
+
+      // 18D. Musical suspense stems strictly skip playback & keep 0.0000 leak in Own Music Mode
+      engine.applySettings({ sfxVolume: 0.52 });
+      engine.setOwnMusicMode(true);
+      fetched.length = 0;
+      await engine.setCasinoSuspenseMode('poker_all_in_runout');
+      await engine.setCasinoSuspenseMode('poker_river_sweat');
+      await engine.setCasinoSuspenseMode('blackjack_dealer_peek_suspense');
+      expect(fetched.some((u) => u.includes('poker_all_in_runout') || u.includes('poker_river_sweat'))).toBe(false);
+      expect(harness.gains[9].gain.calls.at(-1)?.value).toBe(0);
+
+      // 18E. iso_0deg no longer aggressively cuts music to 0.86 (stays >= 0.94 when neutral!)
+      await engine.setCasinoSuspenseMode('none');
+      engine.setOwnMusicMode(false);
+      engine.setCameraPerspectiveMix('iso_0deg', { transitionMs: 100 });
+      expect(engine.getBroadcastMixState().musicTargetGain).toBeGreaterThanOrEqual(0.94);
 
       engine.dispose();
     } finally {

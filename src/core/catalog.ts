@@ -1280,3 +1280,23 @@ export function getSuitSymbol(suit: 'spades' | 'hearts' | 'diamonds' | 'clubs'):
       return '♣';
   }
 }
+
+/**
+ * Curated per-game signature rival lineups so Quick Play across all 8 games naturally introduces
+ * ALL 10 canonical animals (Hank, Gus, Cleo, Glimmer, Shelldon, Hector, Jinx, Sunny, Beau, Camille)
+ * instead of repeating the same 2-3 faces on every table.
+ */
+export const GAME_SIGNATURE_LINEUPS: Record<GameId, readonly MascotId[]> = {
+  classic_war: ['mochi', 'barnaby', 'rocco'],
+  go_fish: ['barnaby', 'vesper', 'clover'],
+  old_maid: ['chameleon', 'rocco', 'peacock'],
+  crazy_eights: ['rocco', 'clover', 'pip'],
+  gin_rummy: ['vesper', 'bramwell', 'aldous'],
+  hearts: ['pip', 'peacock', 'chameleon'],
+  poker_holdem: ['bramwell', 'vesper', 'barnaby', 'mochi', 'chameleon'],
+  blackjack: ['bramwell', 'vesper', 'clover'],
+};
+
+export function getSignatureOpponentsForGame(gameId: GameId): MascotId[] {
+  return [...GAME_SIGNATURE_LINEUPS[gameId]];
+}

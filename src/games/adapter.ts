@@ -50,6 +50,7 @@ import type {
   PokerBroadcastSnapshot,
   PokerSidePotSpec,
   PokerStreet,
+  RivalHandPose,
 } from './PokerBlackjackContract';
 
 export * from './BroadcastTelemetryContract';
@@ -67,7 +68,10 @@ export {
   type BlackjackShoeTelemetry,
   type BlackjackSplitHandSceneState,
   type BlackjackSplitHandTelemetry,
+  type BlackjackTablemateHandSceneState,
   type BlackjackTablemateSeatTelemetry,
+  type BlackjackTablemateSingleHandSceneState,
+  type RivalHandPose,
   type PokerActionBeatKind,
   type PokerAllInRunoutTelemetry,
   type PokerBlackjackSceneVisualBridge,
@@ -527,6 +531,8 @@ export interface VisualRivalSeat {
   score: number;
   secondaryLabel: string;
   handCount: number;
+  /** Stage 3 P0 #2: Explicit character hand pose (`'table_rest'` for BJ dealer/tablemates & folded/0-card seats; `'holding_cards'` only when holding cards). */
+  handPose?: RivalHandPose;
   isActiveTurn: boolean;
   isTargetable: boolean;
   isSelectedTarget: boolean;

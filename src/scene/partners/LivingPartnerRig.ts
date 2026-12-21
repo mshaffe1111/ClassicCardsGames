@@ -336,154 +336,166 @@ interface V3GripRigSpec {
   northFanWidthScale?: number;
 }
 
-export const V3_CARD_FAN_Z_OFFSET = 0.024;
-export const V3_GRIP_CAP_Z_CLEARANCE = 0.018;
+export const V3_CARD_FAN_Z_OFFSET = 0.026;
+export const V3_GRIP_CAP_Z_CLEARANCE = 0.036;
+
+/**
+ * Stage 3 Full 10/10 Cast Native High-DPI Sculpted Plates (`1024x1024` North & `864x1152` Full-Body West + `*_table_rest.webp`):
+ * Always renders crisp single-frame native sculpted plates (NEVER downshifted to legacy Dec-15 448px 2x2 expr atlases!).
+ */
+const STAGE3_NATIVE_HERO_CAST = new Set<MascotId>([
+  'barnaby',
+  'vesper',
+  'bramwell',
+  'aldous',
+  'clover',
+  'pip',
+  'mochi',
+  'rocco',
+  'peacock',
+  'chameleon',
+]);
 
 export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
   mochi: {
-    // Nested squarely INSIDE Hank's curved front hooves (vImg=0.888 matches north_grip_cap y=855..955 so hooves wrap lower card corners cleanly!)
-    northGripUv: [0.500, 0.888],
-    // Seated snugly dead-between Hank's cupped hooves on West/East (u=0.55 & u=0.74 -> center 0.630, v=0.520; zero left-drift on east_near/east_far!)
-    westGripUv: [0.630, 0.520],
+    // Stage 3 1024px sculpted Hank (mule): full-body seated West (0.612, 0.486) + 1024px North (0.505, 0.777)
+    northGripUv: [0.505, 0.777],
+    westGripUv: [0.612, 0.486],
     westFeetUv: [0.512, 0.964, 0.762, 0.922],
     westFullSeated: true,
-    northSize: 0.66,
+    northSize: 0.68,
     westWidth: 0.65,
     westYTop: 0.506,
     westBendV: 0.62,
     westHipBottomV: 0.695,
     westFanWidthScale: 0.78,
-    northFanWidthScale: 0.78,
+    northFanWidthScale: 0.84,
   },
   barnaby: {
-    // Law 5 parity: nested squarely inside Gus's split hooves (zero stray red card back floating under his chin!)
-    northGripUv: [0.504, 0.878],
-    // Compensated into Gus's continuous forearm + cupped split hooves (zero disembodied trotter!)
-    westGripUv: [0.684, 0.504],
-    westFeetUv: [0.466, 0.969, 0.724, 0.961],
+    // Stage 3 C6 1024px sculpted full-body head-to-boot Gus (086ef4f8 post-trim exact centroid 0.619, 0.431 West; 0.498, 0.816 North)
+    northGripUv: [0.498, 0.816],
+    westGripUv: [0.619, 0.431],
+    westFeetUv: [0.520, 0.933, 0.719, 0.891],
     westFullSeated: true,
-    northSize: 0.66,
+    northSize: 0.72,
     westWidth: 0.66,
     westYTop: 0.504,
     westBendV: 0.62,
-    westHipBottomV: 0.725,
-    westFanWidthScale: 0.80,
-    northFanWidthScale: 0.78,
+    westHipBottomV: 0.680,
+    westFanWidthScale: 0.92,
+    northFanWidthScale: 1.18,
   },
   vesper: {
-    // Law 5 parity: nested cleanly into Cleo's cupped left paw & pinching right claw (zero floating bar under her chin/collar!)
-    northGripUv: [0.496, 0.878],
-    // Compensated 4.4% U offset into Cleo's cupped paws
-    westGripUv: [0.604, 0.486],
-    westFeetUv: [0.564, 0.969, 0.697, 0.969],
+    // Stage 3 C6 1024px sculpted full-body head-to-boot Cleo (0.600, 0.428 West; 0.502, 0.816 North)
+    northGripUv: [0.502, 0.816],
+    westGripUv: [0.600, 0.428],
+    westFeetUv: [0.564, 0.927, 0.697, 0.927],
     westFullSeated: true,
-    northSize: 0.64,
-    westWidth: 0.63,
+    northSize: 0.70,
+    westWidth: 0.64,
     westYTop: 0.492,
     westBendV: 0.62,
-    westHipBottomV: 0.688,
-    westFanWidthScale: 0.78,
-    northFanWidthScale: 0.78,
+    westHipBottomV: 0.675,
+    westFanWidthScale: 1.00,
+    northFanWidthScale: 1.10,
   },
   pip: {
-    // BUG-P2-G2-05 FIX: Lift & shift Glimmer's North card fan snugly into his cupped left talon + right wrist so ZERO isolated thumb-tip pokes through the card center!
-    northGripUv: [0.525, 0.858],
-    // Pixel-locked dead into Glimmer's front holding talon (west_grip_cap centroid u=0.538..0.650 — ZERO detached floating cards!)
-    westGripUv: [0.616, 0.448],
+    // Stage 3 1024px sculpted Glimmer (magpie): full-body seated West (0.576, 0.437) + 1024px North (0.501, 0.744)
+    northGripUv: [0.501, 0.744],
+    westGripUv: [0.576, 0.437],
     westFeetUv: [0.610, 0.966, 0.833, 0.930],
     westFullSeated: true,
-    northSize: 0.65,
-    westWidth: 0.63,
+    northSize: 0.68,
+    westWidth: 0.64,
     westYTop: 0.498,
     westBendV: 0.62,
     westHipBottomV: 0.662,
     westFanWidthScale: 0.84,
-    northFanWidthScale: 0.80,
+    northFanWidthScale: 0.92,
   },
   aldous: {
-    northGripUv: [0.502, 0.868],
-    westGripUv: [0.752, 0.436],
+    // Stage 3 1024px sculpted full-body seated Shelldon (Graphics #2 exact measured centroid 0.642, 0.533, hipBottomV 0.678)
+    northGripUv: [0.505, 0.818],
+    westGripUv: [0.642, 0.533],
     westFeetUv: [0.523, 0.967, 0.822, 0.918],
     westFullSeated: true,
-    northSize: 0.65,
-    westWidth: 0.61,
+    northSize: 0.70,
+    westWidth: 0.64,
     westYTop: 0.495,
     westBendV: 0.615,
-    westHipBottomV: 0.735,
-    westFanWidthScale: 0.86,
-    northFanWidthScale: 0.82,
+    westHipBottomV: 0.678,
+    westFanWidthScale: 0.94,
+    northFanWidthScale: 1.24,
   },
   rocco: {
-    // Seated cleanly DOWN inside Jinx's upturned cupped palms (vImg=0.904 matches monkey/north_grip_cap fingers so cards NEVER float on khaki chest!)
-    northGripUv: [0.500, 0.904],
-    // Tightened cleanly inside Rocco's two cupped hands (zero cards poking behind his left wrist on West/East!)
-    westGripUv: [0.746, 0.432],
+    // Stage 3 1024px sculpted Jinx (monkey): full-body seated West (0.688, 0.412) + 1024px North (0.504, 0.764)
+    northGripUv: [0.504, 0.764],
+    westGripUv: [0.688, 0.412],
     westFeetUv: [0.665, 0.967, 0.863, 0.930],
     westFullSeated: true,
-    northSize: 0.65,
-    westWidth: 0.62,
+    northSize: 0.68,
+    westWidth: 0.63,
     westYTop: 0.496,
     westBendV: 0.62,
     westHipBottomV: 0.665,
-    westFanWidthScale: 0.72,
+    westFanWidthScale: 0.78,
     northFanWidthScale: 0.96,
   },
   bramwell: {
-    // North card fan cradled physically inside Hector's curled lower trunk tip (+ outer front knuckles on wide 12c fans!)
-    northGripUv: [0.514, 0.876],
-    // Compensated 3.6% U offset into Hector's cupped grey palm & fingertips
-    westGripUv: [0.676, 0.605],
-    westFeetUv: [0.432, 0.972, 0.742, 0.930],
+    // Stage 3 C6 1024px sculpted full-body head-to-boot Hector (0.592, 0.428 West; 0.495, 0.842 North)
+    northGripUv: [0.495, 0.842],
+    westGripUv: [0.592, 0.428],
+    westFeetUv: [0.432, 0.929, 0.742, 0.925],
     westFullSeated: true,
-    northSize: 0.68,
-    westWidth: 0.61,
+    northSize: 0.72,
+    westWidth: 0.64,
     westYTop: 0.506,
     westBendV: 0.640,
-    westHipBottomV: 0.752,
-    westFanWidthScale: 0.94,
-    northFanWidthScale: 0.94,
+    westHipBottomV: 0.688,
+    westFanWidthScale: 1.04,
+    northFanWidthScale: 1.50,
   },
   clover: {
-    // North card fan nested cleanly inside Sunny's two cupped golden paws behind front claws & clasping thumbs!
-    northGripUv: [0.500, 0.884],
-    // Red woven bracelet & open paw pad stay 100% BEHIND the cards; lower curled toes & front left paw cradle cleanly!
-    westGripUv: [0.715, 0.464],
-    westFeetUv: [0.531, 0.969, 0.768, 0.964],
+    // Stage 3 1024px sculpted Sunny: full-body seated West (jeans + boots, palm at 0.602, 0.427, hipBottomV 0.668) + 1024px North (0.490, 0.775)
+    northGripUv: [0.490, 0.775],
+    westGripUv: [0.602, 0.427],
+    westFeetUv: [0.531, 0.930, 0.768, 0.928],
     westFullSeated: true,
-    northSize: 0.64,
+    northSize: 0.70,
     westWidth: 0.65,
     westYTop: 0.504,
     westBendV: 0.62,
-    westHipBottomV: 0.715,
-    westFanWidthScale: 0.86,
+    westHipBottomV: 0.668,
+    westFanWidthScale: 0.96,
     northFanWidthScale: 1.14,
   },
   peacock: {
-    northGripUv: [0.505, 0.862],
-    westGripUv: [0.704, 0.436],
+    // Stage 3 1024px sculpted Beau (peacock): full-body seated West (0.643, 0.470) + 1024px North (0.500, 0.821)
+    northGripUv: [0.500, 0.821],
+    westGripUv: [0.643, 0.470],
     westFeetUv: [0.656, 0.968, 0.835, 0.931],
     westFullSeated: true,
-    northSize: 0.66,
+    northSize: 0.68,
     westWidth: 0.68,
     westYTop: 0.512,
     westBendV: 0.615,
     westHipBottomV: 0.692,
     westFanWidthScale: 0.88,
-    northFanWidthScale: 0.84,
+    northFanWidthScale: 0.94,
   },
   chameleon: {
-    northGripUv: [0.500, 0.845],
-    // Lowered snugly into Camille's cupped 3-fingered green hands (vImg=0.468 — zero floating cards above fingers!)
-    westGripUv: [0.664, 0.468],
+    // Stage 3 1024px sculpted Camille (chameleon): full-body seated West (0.668, 0.466) + 1024px North (0.498, 0.852)
+    northGripUv: [0.498, 0.852],
+    westGripUv: [0.668, 0.466],
     westFeetUv: [0.597, 0.966, 0.813, 0.928],
     westFullSeated: true,
-    northSize: 0.65,
-    westWidth: 0.63,
+    northSize: 0.68,
+    westWidth: 0.64,
     westYTop: 0.498,
     westBendV: 0.62,
     westHipBottomV: 0.698,
-    westFanWidthScale: 0.78,
-    northFanWidthScale: 0.84,
+    westFanWidthScale: 0.84,
+    northFanWidthScale: 0.96,
   },
 };
 
@@ -812,6 +824,7 @@ interface MountedPartnerSlot {
   seat6Max?: SeatCompass6Max;
   isFullSeated: boolean;
   isV3StopMotion: boolean;
+  isStage3NativeHero: boolean;
   v3UsesExprAtlas: boolean;
   v3MirrorX: boolean;
   v3PortraitTuck: boolean;
@@ -821,12 +834,15 @@ interface MountedPartnerSlot {
   v3BatchIdx: number;
   v3CharDir: string;
   v3BaseUrl: string;
+  v3TableRestUrl: string;
   v3GripUrl: string;
   v3WestBlinkUrl: string;
   v3WestExprUrl: string;
   v3ReactUrl: string;
   v3ActionsUrl: string;
   v3DramaActionsUrl: string;
+  handPose: 'card_cradle' | 'table_rest';
+  isFolded: boolean;
   v3ActionBurstUntilSec: number;
   v3ActionBurstKey: DirectorActionKey | null;
   v3WasActiveTurn: boolean;
@@ -995,6 +1011,27 @@ export class LivingPartnerRigManager {
   private readonly v3NdBatchCanvas: HTMLCanvasElement;
   private v3NdBatchTex: THREE.CanvasTexture;
   private readonly v3NdMapUniform: { value: THREE.Texture };
+  // Stage 3 Max-Push: Dedicated 1-slot 0° Front-Facing Studio Portrait Rig (PiP, Dual Monitors, Split-Screen, Side Iso!)
+  // Renders ANY side-seat rival dead-straight 0° using their 1024px north_base/north_table_rest + north_nd plate (0 extra draws!)
+  private readonly v3StudioFrontCanvas: HTMLCanvasElement;
+  private readonly v3StudioFrontTex: THREE.CanvasTexture;
+  private readonly v3StudioNdCanvas: HTMLCanvasElement;
+  private readonly v3StudioNdTex: THREE.CanvasTexture;
+  private readonly v3StudioNdMapUniform: { value: THREE.Texture };
+  private readonly v3StudioTexelStepUniform = { value: new THREE.Vector2(1 / 1024, 1 / 1024) };
+  private readonly v3StudioFrontGeom: THREE.BufferGeometry;
+  private readonly v3StudioFrontMat: THREE.MeshStandardMaterial;
+  private readonly v3StudioFrontMesh: THREE.Mesh;
+  private readonly v3StudioFrontGripCanvas: HTMLCanvasElement;
+  private readonly v3StudioFrontGripTex: THREE.CanvasTexture;
+  private readonly v3StudioFrontGripGeom: THREE.BufferGeometry;
+  private readonly v3StudioFrontGripMat: THREE.MeshStandardMaterial;
+  private readonly v3StudioFrontGripMesh: THREE.Mesh;
+  private studioFrontActive = false;
+  private studioFrontPaintedBustKey = '';
+  private studioFrontPaintedGripKey = '';
+  private studioFrontPaintedNdKey = '';
+  private studioFrontSavedBatchVis: { bust: boolean; grip: boolean; ground: boolean } | null = null;
   private readonly lazyHdStream = new LazyHdAssetStream();
   private readonly departedSeatKeys = new Set<string>();
   private vocalEnvelopeProvider: ((mascotId?: MascotId) => number) | null = null;
@@ -1023,6 +1060,7 @@ export class LivingPartnerRigManager {
   private pokerNorthCupActive = false;
   private portraitPokerSemicircle = false;
   private isLobbyMode = false;
+  private suppressIdleBlinksForBroadcast = false;
   private directorIsolateSeat: 'north' | 'west' | 'east' | null = null;
   private directorHideSeat: 'north' | 'west' | 'east' | null = null;
   private directorIsolatePlayerId: string | null = null;
@@ -1106,13 +1144,12 @@ export class LivingPartnerRigManager {
     if (slot.seat6Max === 'west_far' || slot.seat6Max === 'east_far') {
       const sign = slot.seat6Max === 'west_far' ? -1 : 1;
       if (slot.v3FullSeatedSide) {
-        // BUG-069 & North Star 04b Horseshoe: Full-body seated west_3q / west_expr_2x2 planted cleanly on NW & NE wing chairs
-        // tucked snugly behind the rim (~20-24 deg inward) for balanced 1.15-1.20x near-to-far horseshoe parity!
+        // Stage 3 Max-Push Tight Horseshoe Packing (04b): pull NW/NE snugly shoulder-to-shoulder behind table rail!
         return {
-          x: sign * 0.545,
+          x: sign * 0.505,
           y: -(1.0 - slot.portraitBustScale) * 0.74,
-          z: -0.525,
-          yaw: sign * -0.24,
+          z: -0.505,
+          yaw: sign * -0.22,
         };
       }
       const velvetBolsterLift = slot.worldId === 'velvet_club' ? 0.010 : 0.0;
@@ -1123,30 +1160,29 @@ export class LivingPartnerRigManager {
       const baseY = 0.238 + velvetBolsterLift + slot.landscapeYOffset;
       const solvedY = Math.min(maxGroundedY, Math.max(baseY, minY));
       return {
-        x: sign * 0.545,
+        x: sign * 0.505,
         y: solvedY + slot.curActionHemDropY + computeRearSpeciesSitDrop(),
-        z: -0.495,
-        yaw: sign * -0.24,
+        z: -0.480,
+        yaw: sign * -0.22,
       };
     }
     if (slot.seat6Max === 'west_near' || slot.seat6Max === 'east_near') {
       const sign = slot.seat6Max === 'west_near' ? -1 : 1;
       if (slot.v3FullSeatedSide) {
-        // North Star 04b Symmetrical Horseshoe Fix: pull West-Near & East-Near snugly back onto real SeatBack_Left/Right
-        // (x = +-0.725, z = -0.105 vs old bloated z = +0.04!) so side-to-back scale sits cleanly in 1.15-1.20x!
+        // Stage 3 Max-Push Tight Horseshoe Packing: centered squarely on tightened SeatBack_6MaxWings cushion (x=±0.695, z=-0.055)!
         return {
-          x: sign * 0.725,
+          x: sign * 0.695,
           y: -(1.0 - slot.portraitBustScale) * 0.74,
-          z: -0.105,
-          yaw: sign * -0.52,
+          z: -0.055,
+          yaw: sign * -0.46,
         };
       }
       const gripLocalY = (0.5 - slot.v3GripUv[1]) * slot.v3QuadH * slot.portraitBustScale;
       return {
-        x: sign * 0.72,
+        x: sign * 0.685,
         y: Math.max(0.205, 0.045 - gripLocalY),
         z: -0.105,
-        yaw: sign * -0.48,
+        yaw: sign * -0.46,
       };
     }
     if (slot.compass === 'north') {
@@ -1189,16 +1225,15 @@ export class LivingPartnerRigManager {
     }
     const sign = slot.compass === 'west' ? -1 : 1;
     if (slot.v3FullSeatedSide) {
-      // BUG-053: SINGLE CANONICAL SIDE-CHAIR ORIGIN & YAW LOCK (+-0.44 rad == +-25.2 deg baked chair GLB yaw!):
-      // Matched 1:1 with TableRegistry SeatBack_Left/SeatBack_Right for ALL 10 cast members (ZERO uncoupled bird/peacock/portrait drift!).
+      // BUG-053 + Stage 3 Max-Push Tight Seating: snug side chairs & rivals tightly against table rail (x=±0.695 Landscape)!
       const isPortraitPokerTuck = slot.v3PortraitTuck && portraitPokerSemicircle;
       const sideX = isPortraitPokerTuck
         ? sign * 0.555
         : slot.v3PortraitTuck
-          ? sign * 0.700
-          : sign * 0.745;
+          ? sign * 0.695
+          : sign * 0.695;
       const sideY = -(1.0 - slot.portraitBustScale) * Math.abs(FLOOR_Y);
-      const sideZ = isPortraitPokerTuck ? -0.18 : slot.v3PortraitTuck ? -0.125 : -0.140;
+      const sideZ = isPortraitPokerTuck ? -0.18 : slot.v3PortraitTuck ? -0.120 : -0.118;
       const baseSideYaw = isPortraitPokerTuck ? 0.28 : 0.44;
       const sideYaw = slot.compass === 'west' ? baseSideYaw : -baseSideYaw;
       return { x: sideX, y: sideY, z: sideZ, yaw: sideYaw };
@@ -1234,11 +1269,28 @@ export class LivingPartnerRigManager {
         lz: 0.0,
       };
     }
+    // Producer P0 #1 UNIFIED 10/10 CAST RIG: ALL 10/10 cast now ship full head-to-boot 864x1152 West plates!
+    // Route 100% of side-seated animals through ONE single monotonic 4-anchor linear anatomical pin:
+    //   vHeadTop -> westYTop (+0.492..+0.512m -> max/min <= 1.04x head parity across ALL 10/10!)
+    //   handV    -> yHandW (+0.030m + velvetSideLift)
+    //   hipV     -> SIDE_CHAIR_SEAT_PAN_Y (-0.273m flush on chair cushion!)
+    //   vBootBot -> FLOOR_Y (-0.740m flush on floor!)
+    const WEST_BODY_BOUNDS: Readonly<Record<MascotId, readonly [number, number]>> = {
+      barnaby: [0.094, 0.933],
+      vesper: [0.068, 0.927],
+      bramwell: [0.095, 0.929],
+      aldous: [0.148, 0.921],
+      clover: [0.112, 0.930],
+      pip: [0.068, 0.956],
+      mochi: [0.039, 0.964],
+      rocco: [0.075, 0.950],
+      peacock: [0.065, 0.953],
+      chameleon: [0.061, 0.957],
+    };
     const rig = V3_GRIP_RIGS[slot.mascotId];
     const handV = slot.v3GripUv[1];
-    const hipV = rig?.westHipBottomV ?? 0.700;
-    const vHeadTop = 0.050;
-    const vBootBot = 0.970;
+    const hipV = rig?.westHipBottomV ?? 0.680;
+    const [vHeadTop, vBootBot] = WEST_BODY_BOUNDS[slot.mascotId] ?? [0.085, 0.935];
     const scale = Math.max(0.5, slot.portraitBustScale || 1.0);
     const sideY = -(1.0 - scale) * Math.abs(FLOOR_Y);
 
@@ -1248,7 +1300,8 @@ export class LivingPartnerRigManager {
     // 3) Hip/thigh underside (westHipBottomV) pins 0.000mm FLUSH (-8mm realistic cushion weight sink!) onto SIDE_CHAIR_SEAT_PAN_Y (-0.2648m)
     // 4) Boots pin 0.000mm FLUSH onto FLOOR_Y (-0.740m)!
     const yTopW = rig?.westYTop ?? 0.504;
-    const yHandW = slot.mascotId === 'bramwell' ? 0.016 : 0.030;
+    const velvetSideLift = slot.worldId === 'velvet_club' ? 0.032 : 0.0;
+    const yHandW = (slot.mascotId === 'bramwell' ? 0.016 : 0.030) + velvetSideLift;
     const yHipW = SIDE_CHAIR_SEAT_PAN_Y - 0.008; // -0.2728m -> ZERO floating air gap on all 10 animals!
     const yBootW = FLOOR_Y;
 
@@ -1257,40 +1310,21 @@ export class LivingPartnerRigManager {
     const yHip = (yHipW - sideY) / scale;
     const yBoot = (yBootW - sideY) / scale;
 
+    // Producer P0 #1: Monotonic linear piecewise 4-anchor anatomical pin (HeadTop -> Hands -> Hips -> Boots) —
+    // KILLED evalHermite forever so zero tangent overshoot ever pancakes a head or stretches shoulders!
     const s01 = (yHand - yTop) / Math.max(0.05, handV - vHeadTop);
-    const s12 = (yHip - yHand) / Math.max(0.05, hipV - handV);
-    const s23 = (yBoot - yHip) / Math.max(0.05, vBootBot - hipV);
-
-    const evalHermite = (t: number, y0: number, y1: number, m0: number, m1: number, span: number): number => {
-      const t2 = t * t;
-      const t3 = t2 * t;
-      return (
-        (2 * t3 - 3 * t2 + 1) * y0 +
-        (t3 - 2 * t2 + t) * (m0 * span) +
-        (-2 * t3 + 3 * t2) * y1 +
-        (t3 - t2) * (m1 * span)
-      );
-    };
-
     let ly: number;
     if (vImg <= vHeadTop) {
       ly = yTop + (vHeadTop - vImg) * Math.abs(s01);
     } else if (vImg <= handV) {
-      const span = Math.max(1e-4, handV - vHeadTop);
-      const t = (vImg - vHeadTop) / span;
-      const mEnd = 0.5 * (s01 + s12);
-      ly = evalHermite(t, yTop, yHand, s01, mEnd, span);
+      const t = (vImg - vHeadTop) / Math.max(1e-4, handV - vHeadTop);
+      ly = yTop + t * (yHand - yTop);
     } else if (vImg <= hipV) {
-      const span = Math.max(1e-4, hipV - handV);
-      const t = (vImg - handV) / span;
-      const mStart = 0.5 * (s01 + s12);
-      const mEnd = 0.5 * (s12 + s23);
-      ly = evalHermite(t, yHand, yHip, mStart, mEnd, span);
+      const t = (vImg - handV) / Math.max(1e-4, hipV - handV);
+      ly = yHand + t * (yHip - yHand);
     } else if (vImg <= vBootBot) {
-      const span = Math.max(1e-4, vBootBot - hipV);
-      const t = (vImg - hipV) / span;
-      const mStart = 0.5 * (s12 + s23);
-      ly = evalHermite(t, yHip, yBoot, mStart, s23, span);
+      const t = (vImg - hipV) / Math.max(1e-4, vBootBot - hipV);
+      ly = yHip + t * (yBoot - yHip);
     } else {
       ly = yBoot - (vImg - vBootBot) * 0.12;
     }
@@ -1384,10 +1418,13 @@ export class LivingPartnerRigManager {
       }
     }
 
-    // Richer sculpted cylindrical torso/head volume so oblique TV lenses see rounded 3D mass rather than a flat wafer!
+    // Producer P0 #2 FIX (ZERO Bust-Through-Card Z-Bleed):
+    // Previous headChestRound = 0.072m extruded +5.2cm IN FRONT OF Layer-2 held cards (0.020m), poking furry crescents
+    // straight through Cleo's red Poker cards & Gus's denim! Cap subtle cylindrical depth strictly to <= 0.012m
+    // (baked 2.5D Tangent Normal + Depth relief drives lighting!) and recess the held-card chest pocket behind z=0.000m!
     const headChestRound = slot.v3FullSeatedSide
-      ? (slot.mascotId === 'peacock' ? 0.032 : 0.058) * (1.0 - 0.32 * THREE.MathUtils.smoothstep(vImg, 0.56, 0.84))
-      : 0.072 * THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) * (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
+      ? (slot.mascotId === 'peacock' ? 0.010 : 0.014) * (1.0 - 0.30 * THREE.MathUtils.smoothstep(vImg, 0.56, 0.84))
+      : 0.012 * THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) * (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
     const radialArch = Math.max(0.0, 1.0 - nx * nx);
     const bulgeZ = radialArch * headChestRound;
     // BUG-P2-CLIP-11 FIX: Recess Sunny's bushy golden rear tail cleanly BEHIND his chair backrest slats on full-body side seats!
@@ -1400,18 +1437,18 @@ export class LivingPartnerRigManager {
         (1.0 - THREE.MathUtils.smoothstep(vImg, 0.70, 0.78));
       rearTailRecessZ = -0.072 * tailU * tailV;
     }
-    // Subtle Layer-1 chest recess strictly behind the held-card fan UV window (ONLY on Layer-1 bust, zLayerOffset === 0!)
+    // Recess Layer-1 chest strictly behind held-card fan UV window (ONLY on Layer-1 bust, zLayerOffset === 0!)
     let fanPocketRecessZ = 0;
     if (zLayerOffset === 0 && slot.handCount > 0) {
       const uImg = slot.v3MirrorX ? 0.5 - nx * 0.5 : 0.5 + nx * 0.5;
       const [gu, gv] = slot.v3GripUv;
       const du = Math.abs(uImg - gu);
       const dv = gv - vImg; // positive above grip point where fanned cards rise
-      const inFanU = 1.0 - THREE.MathUtils.smoothstep(du, 0.14, 0.28);
+      const inFanU = 1.0 - THREE.MathUtils.smoothstep(du, 0.18, 0.34);
       const inFanV =
-        THREE.MathUtils.smoothstep(dv, -0.04, 0.02) *
-        (1.0 - THREE.MathUtils.smoothstep(dv, 0.16, 0.24));
-      fanPocketRecessZ = -inFanU * inFanV * 0.012;
+        THREE.MathUtils.smoothstep(dv, -0.08, 0.01) *
+        (1.0 - THREE.MathUtils.smoothstep(dv, 0.20, 0.30));
+      fanPocketRecessZ = -inFanU * inFanV * 0.016;
     }
     const lz = prof.lz + bulgeZ + rearTailRecessZ + fanPocketRecessZ + actShiftZ + zLayerOffset;
 
@@ -1437,6 +1474,8 @@ export class LivingPartnerRigManager {
   private attachV3CharacterLightingShader(
     mat: THREE.MeshStandardMaterial,
     isGripLayer: boolean,
+    ndMapUniformOverride?: { value: THREE.Texture },
+    texelStepUniformOverride?: { value: THREE.Vector2 },
   ): void {
     const isParkU = this.v3IsParkUniform;
     const worldModeU = this.v3WorldModeUniform;
@@ -1448,8 +1487,8 @@ export class LivingPartnerRigManager {
     const chameleonTintU = this.v3ChameleonMoodTintUniform;
     const chameleonSlotUU = this.v3ChameleonSlotUUniform;
     const eventFlashU = this.v3EventFlashUniform;
-    const texelStepU = this.v3TexelStepUniform;
-    const ndMapU = this.v3NdMapUniform;
+    const texelStepU = texelStepUniformOverride ?? this.v3TexelStepUniform;
+    const ndMapU = ndMapUniformOverride ?? this.v3NdMapUniform;
     const isGripVal = isGripLayer ? 1.0 : 0.0;
     mat.customProgramCacheKey = () => (isGripLayer ? 'v3_char_grip_pbr_v10' : 'v3_char_bust_pbr_v10');
     mat.onBeforeCompile = (shader) => {
@@ -1663,24 +1702,8 @@ export class LivingPartnerRigManager {
               float gx = clamp((lL - lR) * 2.4 * flipSign, -0.58, 0.58);
               float gy = clamp((lD - lU) * 2.4, -0.58, 0.58);
               furMicroDetail = clamp(length(vec2(gx, gy)) * 1.4, 0.0, 1.0) * edgeSafe;
-              // [PROD-P0-CHAR-SHADOW / AUDITOR NUCLEAR CATCH] Zero-bias GPU 4-tap Unsharp Micro-Detail Sharpening!
-              // v3BustBatchTex uses THREE.NoColorSpace (raw sRGB), so we MUST compare center texel & 4 neighbors BOTH in raw sRGB space
-              // (NEVER linearCenter - srgbNbrAvg, which subtracted -0.06 linear from every shadow/midtone across all 10 animals!).
-              vec4 tC = texture2D(map, vMapUv);
-              vec3 cSrgb = clamp(tC.rgb / max(tC.a, 0.01), vec3(0.0), vec3(1.0));
-              vec3 nbrSrgb = clamp(
-                0.25 * (
-                  tL.rgb / max(tL.a, 0.01) +
-                  tR.rgb / max(tR.a, 0.01) +
-                  tD.rgb / max(tD.a, 0.01) +
-                  tU.rgb / max(tU.a, 0.01)
-                ),
-                vec3(0.0),
-                vec3(1.0)
-              );
-              vec3 srgbDetail = clamp((cSrgb - nbrSrgb) * 1.18, vec3(-0.14), vec3(0.24));
-              vec3 crispBoost = srgbDetail * (diffuseColor.rgb * 0.72 + vec3(0.08)) * edgeSafe * (1.0 - faceEyeSafe * 0.65);
-              gl_FragColor.rgb = max(vec3(0.0), gl_FragColor.rgb + crispBoost * solidAlphaMask);
+              // Stage 3 (#1): Removed synthetic 4-tap Sobel unsharp filter ('crispBoost') — native 1024px sculpted hero plates
+              // render crisp fur/skin/denim directly without artificial wormy edge halos!
               // Smooth macro 3D form normal drives Fresnel rims (ZERO jagged eyeball/lash rim scars!)
               float eyeDamp = 1.0 - faceEyeSafe * 0.78;
               vec3 macroPerturb = (v3Right * ndXy.x + v3Up * ndXy.y) * (0.28 * hasBakedNd * solidAlphaMask * eyeDamp);
@@ -1709,11 +1732,11 @@ export class LivingPartnerRigManager {
               float westSeatMask = 1.0 - smoothstep(-0.58, -0.22, vV3WorldPos.x);
               float northSeatMask = 1.0 - smoothstep(0.18, 0.48, abs(vV3WorldPos.x));
               float westSunBonus = westSeatMask * smoothstep(0.05, 0.65, v3N.x) * aboveTable;
-              vec3 dirColorGrade = mix(vec3(0.86, 0.92, 0.99), vec3(1.06, 1.05, 1.00), clamp(sunSide + westSunBonus * 0.24 + northSeatMask * 0.10, 0.0, 1.0));
+              vec3 dirColorGrade = mix(vec3(0.84, 0.89, 0.96), vec3(1.03, 1.02, 0.98), clamp(sunSide + westSunBonus * 0.18 + northSeatMask * 0.08, 0.0, 1.0));
               gl_FragColor.rgb *= mix(vec3(1.0), dirColorGrade, 0.45 + 0.55 * aboveTable);
 
               float knitBand = smoothstep(0.012, 0.040, baseLuma) * (1.0 - smoothstep(0.065, 0.16, baseLuma));
-              gl_FragColor.rgb *= 1.0 + vec3(0.12, 0.15, 0.19) * knitBand * aboveTable * solidAlphaMask;
+              gl_FragColor.rgb *= 1.0 + vec3(0.05, 0.07, 0.09) * knitBand * aboveTable * solidAlphaMask;
 
               float sunWrap = smoothstep(-0.22, 0.85, dot(v3N, sunKeyWrap));
               float softEdgeWrap = 0.0;
@@ -1734,8 +1757,8 @@ export class LivingPartnerRigManager {
               vec3 furScatterTint = diffuseColor.rgb * vec3(1.12, 1.08, 0.96) + vec3(0.075, 0.068, 0.048) * softEdgeWrap;
               vec3 warmRim = mix(vec3(0.98, 0.98, 0.92), uV3RimColor, 0.55) * furScatterTint * rimMask * (0.36 + northSeatMask * 0.12);
               vec3 bounceAdd = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.20;
-              float topSunKiss = smoothstep(0.08, 0.50, vV3WorldPos.y) * (sunWrap + westSunBonus * 0.30 + northSeatMask * 0.18);
-              vec3 sunKissAdd = vec3(1.0, 0.96, 0.86) * diffuseColor.rgb * topSunKiss * 0.16;
+              float topSunKiss = smoothstep(0.08, 0.50, vV3WorldPos.y) * (sunWrap + westSunBonus * 0.20 + northSeatMask * 0.12);
+              vec3 sunKissAdd = vec3(1.0, 0.96, 0.86) * diffuseColor.rgb * topSunKiss * 0.09;
               // North Star 01b/04b: Backlit warm translucent ear SSS + sunlit pond eye specular catchlights!
               float parkEarThin = (1.0 - smoothstep(0.16, 0.44, ndDepth)) * (1.0 - smoothstep(0.24, 0.42, vV3SlotUv.y)) * smoothstep(0.14, 0.36, abs(vV3SlotUv.x - 0.5)) * hasBakedNd;
               vec3 parkEarSss = vec3(1.22, 0.64, 0.38) * (diffuseColor.rgb + vec3(0.07, 0.035, 0.015)) * parkEarThin * (0.45 + 0.55 * sunWrap) * 0.36;
@@ -1784,14 +1807,14 @@ export class LivingPartnerRigManager {
               vec3 tankLeftBackDir = normalize(vec3(-0.82, 0.38, -0.42));
               float lanternSide = smoothstep(-0.34, 0.78, dot(v3N, lanternRightDir));
               float tankLeftSide = smoothstep(-0.28, 0.80, dot(v3N, tankLeftBackDir));
-              // True 3-point directional key/fill balance matching 02b_TARGET (creamy natural pink skin + woven denim folds, ZERO crushed black chin/mouth/eye sockets or hot white forehead!)
+              // True 3-point directional key/fill balance matching 02b_TARGET (bold warm 2700K bulkhead lantern key right vs cool oceanic shadow left!)
               float darkFurMask = 1.0 - smoothstep(0.06, 0.30, baseLuma);
-              vec3 shadowCool = mix(vec3(0.86, 0.91, 0.96), vec3(0.95, 0.97, 1.00), darkFurMask * 0.70);
-              vec3 keyWarm = vec3(1.14, 1.03, 0.90);
+              vec3 shadowCool = mix(vec3(0.76, 0.86, 0.96), vec3(0.88, 0.93, 0.99), darkFurMask * 0.65);
+              vec3 keyWarm = vec3(1.24, 1.06, 0.84);
               vec3 galleryGrade = mix(shadowCool, keyWarm, lanternSide);
               // Razor-tight 3mm elbow/table-rail contact AO STRICTLY AT y ≈ 0.004
-              float railContactAo = 1.0 - (1.0 - smoothstep(0.0, 0.055, abs(vV3WorldPos.y - 0.004))) * 0.12 * (1.0 - uV3IsGripLayer * 0.65);
-              gl_FragColor.rgb *= mix(vec3(0.90, 0.94, 0.97), galleryGrade, 0.54 + 0.46 * aboveTable) * railContactAo;
+              float railContactAo = 1.0 - (1.0 - smoothstep(0.0, 0.055, abs(vV3WorldPos.y - 0.004))) * 0.16 * (1.0 - uV3IsGripLayer * 0.65);
+              gl_FragColor.rgb *= mix(vec3(0.86, 0.92, 0.96), galleryGrade, 0.58 + 0.42 * aboveTable) * railContactAo;
 
               // Warm 3-point portrait & denim shadow-fill rescue across chins, mouths, eye-sockets, fur & denim creases!
               float faceClarityMask = (1.0 - smoothstep(0.38, 0.82, vV3SlotUv.y)) * aboveTable;
@@ -1964,8 +1987,9 @@ export class LivingPartnerRigManager {
               float keySide = max(rightAmberProx * 0.40, smoothstep(-0.36, 0.78, dot(v3N, salonKeyDir)));
               float harborBack = smoothstep(-0.30, 0.76, dot(v3N, harborBackDir) + 0.42);
               float candleFlicker = 0.82 + 0.11 * sin(uV3Time * 6.6) + 0.07 * cos(uV3Time * 11.2 + 0.5);
-              vec3 salonGrade = mix(vec3(0.76, 0.84, 1.06), vec3(1.20, 1.04, 0.80), clamp(keySide + rightAmberProx * 0.14, 0.0, 1.0));
-              gl_FragColor.rgb *= mix(vec3(1.0), salonGrade, 0.52 + 0.48 * aboveTable);
+              // Stage 3 (#4): Neutral luminous Velvet shadow floor protecting eye sockets from black crush on all seats
+              vec3 salonGrade = mix(vec3(0.88, 0.92, 1.02), vec3(1.12, 1.03, 0.90), clamp(keySide + rightAmberProx * 0.14, 0.0, 1.0));
+              gl_FragColor.rgb *= mix(vec3(1.0), salonGrade, (0.46 + 0.44 * aboveTable) * (1.0 - faceEyeSafe * 0.35));
 
               float softEdgeWrapR = 0.0;
               float softEdgeWrapL = 0.0;
@@ -2111,12 +2135,14 @@ export class LivingPartnerRigManager {
       typeof window !== 'undefined'
         ? Math.min(window.innerWidth || 1280, window.innerHeight || 800)
         : 800;
-    const isMobileBatch = shortEdge < 500;
-    // Ultra-HD character batch resolution: 512x720 per rival on Mobile (2.57x sharper!) and 600x840 on Desktop (1.88x sharper with comfortable <= 70MB VRAM headroom!)
-    const bustSlotW = isMobileBatch ? 768 : 960;
-    const bustSlotH = isMobileBatch ? 720 : 840;
-    const gripSlotW = isMobileBatch ? 384 : 420;
-    const gripSlotH = isMobileBatch ? 512 : 560;
+    const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1;
+    // Stage 3 (#1): Gate mobile resolution strictly on physical pixels (so 448x998 @ 3x DPR = 1344px gets full 1024px HD slots!)
+    const isMobileBatch = shortEdge * dpr < 900;
+    const bustSlotW = isMobileBatch ? 768 : 1024;
+    const bustSlotH = isMobileBatch ? 768 : 1024;
+    const gripSlotW = isMobileBatch ? 448 : 640;
+    const gripSlotH = isMobileBatch ? 512 : 768;
+    const ndSlotDim = isMobileBatch ? 256 : 512;
     this.v3BustSlotW = bustSlotW;
     this.v3BustSlotH = bustSlotH;
     this.v3GripSlotW = gripSlotW;
@@ -2127,10 +2153,10 @@ export class LivingPartnerRigManager {
     this.v3BustBatchCanvas.width = bustSlotW * this.v3BatchSlots;
     this.v3BustBatchCanvas.height = bustSlotH;
     this.v3TexelStepUniform.value.set(1 / Math.max(1, this.v3BustBatchCanvas.width), 1 / Math.max(1, bustSlotH));
-    // Lazy-streamed North Star Normal+Depth batch atlas (RGB = [nx, ny, depth], 256px/slot, 0 extra draw calls!)
+    // Lazy-streamed North Star Normal+Depth batch atlas (RGB = [nx, ny, depth], 512px/slot on HiDPI, 0 extra draw calls!)
     this.v3NdBatchCanvas = document.createElement('canvas');
-    this.v3NdBatchCanvas.width = 256 * this.v3BatchSlots;
-    this.v3NdBatchCanvas.height = 256;
+    this.v3NdBatchCanvas.width = ndSlotDim * this.v3BatchSlots;
+    this.v3NdBatchCanvas.height = ndSlotDim;
     const ndInitCtx = this.v3NdBatchCanvas.getContext('2d');
     if (ndInitCtx) {
       ndInitCtx.fillStyle = 'rgb(128,128,0)';
@@ -2149,7 +2175,7 @@ export class LivingPartnerRigManager {
     this.v3BustBatchTex.generateMipmaps = true;
     this.v3BustBatchTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.v3BustBatchTex.magFilter = THREE.LinearFilter;
-    this.v3BustBatchTex.anisotropy = 8;
+    this.v3BustBatchTex.anisotropy = 16;
     this.v3BustBatchGeom = LivingPartnerRigManager.createQuadBatchGeometry(3);
     this.v3BustBatchMat = new THREE.MeshStandardMaterial({
       map: this.v3BustBatchTex,
@@ -2205,6 +2231,100 @@ export class LivingPartnerRigManager {
     this.v3GripBatchMesh.renderOrder = 6;
     this.v3GripBatchMesh.visible = false;
     this.root.add(this.v3GripBatchMesh);
+
+    // Stage 3 Max-Push: Dedicated 1-Slot 0° Front-Facing Studio Portrait Rig (PiP, Dual Monitors, Split-Screen, Side Iso!)
+    this.v3StudioFrontCanvas = document.createElement('canvas');
+    this.v3StudioFrontCanvas.width = bustSlotW;
+    this.v3StudioFrontCanvas.height = bustSlotH;
+    this.v3StudioTexelStepUniform.value.set(1 / Math.max(1, bustSlotW), 1 / Math.max(1, bustSlotH));
+    this.v3StudioFrontTex = new THREE.CanvasTexture(this.v3StudioFrontCanvas);
+    this.v3StudioFrontTex.colorSpace = THREE.NoColorSpace;
+    this.v3StudioFrontTex.premultiplyAlpha = true;
+    this.v3StudioFrontTex.generateMipmaps = true;
+    this.v3StudioFrontTex.minFilter = THREE.LinearMipmapLinearFilter;
+    this.v3StudioFrontTex.magFilter = THREE.LinearFilter;
+    this.v3StudioFrontTex.anisotropy = 16;
+
+    this.v3StudioNdCanvas = document.createElement('canvas');
+    this.v3StudioNdCanvas.width = ndSlotDim;
+    this.v3StudioNdCanvas.height = ndSlotDim;
+    const sNdCtx = this.v3StudioNdCanvas.getContext('2d');
+    if (sNdCtx) {
+      sNdCtx.fillStyle = 'rgb(128,128,0)';
+      sNdCtx.fillRect(0, 0, ndSlotDim, ndSlotDim);
+    }
+    this.v3StudioNdTex = new THREE.CanvasTexture(this.v3StudioNdCanvas);
+    this.v3StudioNdTex.colorSpace = THREE.NoColorSpace;
+    this.v3StudioNdTex.generateMipmaps = false;
+    this.v3StudioNdTex.minFilter = THREE.LinearFilter;
+    this.v3StudioNdTex.magFilter = THREE.LinearFilter;
+    this.v3StudioNdMapUniform = { value: this.v3StudioNdTex };
+
+    this.v3StudioFrontGeom = LivingPartnerRigManager.createQuadBatchGeometry(1);
+    this.v3StudioFrontMat = new THREE.MeshStandardMaterial({
+      map: this.v3StudioFrontTex,
+      transparent: true,
+      alphaTest: 0.06,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+    });
+    this.attachV3CharacterLightingShader(
+      this.v3StudioFrontMat,
+      false,
+      this.v3StudioNdMapUniform,
+      this.v3StudioTexelStepUniform,
+    );
+    this.v3StudioFrontMesh = new THREE.Mesh(this.v3StudioFrontGeom, this.v3StudioFrontMat);
+    this.v3StudioFrontMesh.name = 'V3StudioFrontPortrait';
+    this.v3StudioFrontMesh.castShadow = false;
+    this.v3StudioFrontMesh.receiveShadow = true;
+    this.v3StudioFrontMesh.frustumCulled = false;
+    this.v3StudioFrontMesh.renderOrder = 4;
+    this.v3StudioFrontMesh.visible = false;
+    this.root.add(this.v3StudioFrontMesh);
+
+    this.v3StudioFrontGripCanvas = document.createElement('canvas');
+    this.v3StudioFrontGripCanvas.width = gripSlotW;
+    this.v3StudioFrontGripCanvas.height = gripSlotH;
+    this.v3StudioFrontGripTex = new THREE.CanvasTexture(this.v3StudioFrontGripCanvas);
+    this.v3StudioFrontGripTex.colorSpace = THREE.NoColorSpace;
+    this.v3StudioFrontGripTex.premultiplyAlpha = true;
+    this.v3StudioFrontGripTex.generateMipmaps = true;
+    this.v3StudioFrontGripTex.minFilter = THREE.LinearMipmapLinearFilter;
+    this.v3StudioFrontGripTex.magFilter = THREE.LinearFilter;
+    this.v3StudioFrontGripTex.anisotropy = 8;
+    this.v3StudioFrontGripGeom = LivingPartnerRigManager.createQuadBatchGeometry(1);
+    this.v3StudioFrontGripMat = new THREE.MeshStandardMaterial({
+      map: this.v3StudioFrontGripTex,
+      transparent: true,
+      alphaTest: 0.04,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+      roughness: 0.94,
+      metalness: 0.0,
+      envMapIntensity: 0.14,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+    });
+    this.attachV3CharacterLightingShader(
+      this.v3StudioFrontGripMat,
+      true,
+      this.v3StudioNdMapUniform,
+      this.v3StudioTexelStepUniform,
+    );
+    this.v3StudioFrontGripMesh = new THREE.Mesh(this.v3StudioFrontGripGeom, this.v3StudioFrontGripMat);
+    this.v3StudioFrontGripMesh.name = 'V3StudioFrontGrip';
+    this.v3StudioFrontGripMesh.castShadow = false;
+    this.v3StudioFrontGripMesh.receiveShadow = true;
+    this.v3StudioFrontGripMesh.frustumCulled = false;
+    this.v3StudioFrontGripMesh.renderOrder = 6;
+    this.v3StudioFrontGripMesh.visible = false;
+    this.root.add(this.v3StudioFrontGripMesh);
 
     // BUG-065: 1-Draw-Call Physical Grounding Contact Shadow, Chair Backrest AO & Shaded North Lap Batch!
     // Renders tabletop forearm/card shadows + chair backrest/seat AO shadows + North under-table seated lap in ONE draw call!
@@ -2520,6 +2640,9 @@ export class LivingPartnerRigManager {
         typeof window !== 'undefined'
           ? Math.min(window.innerWidth || 1280, window.innerHeight || 800)
           : 800;
+      const physShort =
+        shortEdge * (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 3) : 1);
+      const isCompactPhys = physShort < 900;
       const isPrecleanedSeated =
         url.includes('full_seated/') || url.includes('art/characters/');
       const isV3Char = url.includes('art/characters/');
@@ -2528,29 +2651,29 @@ export class LivingPartnerRigManager {
       const maxDim =
         kind === 'diffuse'
           ? isGripCap
-            ? shortEdge < 500
+            ? isCompactPhys
               ? 512
-              : 640
+              : 1024
             : isExprSheet
-              ? shortEdge < 500
+              ? isCompactPhys
                 ? 1024
                 : 1280
               : isV3Char
-                ? shortEdge < 500
+                ? isCompactPhys
                   ? 768
-                  : 1024
+                  : 1152
                 : isPrecleanedSeated
-                  ? shortEdge < 500
+                  ? isCompactPhys
                     ? 640
                     : 1024
-                  : shortEdge < 500
+                  : isCompactPhys
                     ? 640
                     : 768
           : kind === 'normal'
-            ? shortEdge < 500
+            ? isCompactPhys
               ? 384
               : 768
-            : 384;
+            : 512;
       const longest = Math.max(img.width, img.height);
       const scale = longest > maxDim ? maxDim / longest : 1.0;
       const c = document.createElement('canvas');
@@ -2844,6 +2967,7 @@ export class LivingPartnerRigManager {
    */
   public setOverheadPitchFeather(amount01: number): void {
     const clamped = THREE.MathUtils.clamp(Number.isFinite(amount01) ? amount01 : 0, 0, 1);
+    const prevHidden = this.v3OverheadFeatherUniform.value >= 0.85;
     this.v3OverheadFeatherUniform.value = clamped;
     const hideBustsForOverhead = clamped >= 0.85;
     const hasV3 = this.slots.some((s) => s.isV3StopMotion && s.v3BatchIdx >= 0);
@@ -2860,6 +2984,37 @@ export class LivingPartnerRigManager {
         slot.bustMesh.visible = !hideBustsForOverhead;
       }
     }
+    if (prevHidden && !hideBustsForOverhead && hasV3) {
+      this.updateV3BatchMeshes();
+    }
+  }
+
+  public setSuppressIdleBlinksForBroadcast(active: boolean): void {
+    const next = Boolean(active);
+    if (this.suppressIdleBlinksForBroadcast === next) return;
+    this.suppressIdleBlinksForBroadcast = next;
+    if (next) {
+      for (const slot of this.slots) {
+        slot.blinkUniform.value = 0.0;
+        if (slot.isV3StopMotion && slot.v3BatchIdx >= 0) {
+          this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
+        }
+      }
+    }
+  }
+
+  public isSeatDepartedOrHidden(seatOrId: string): boolean {
+    if (!seatOrId) return false;
+    const key = seatOrId.trim().toLowerCase();
+    const slot = this.slots.find(
+      (s) =>
+        s.playerId.toLowerCase() === key ||
+        s.mascotId.toLowerCase() === key ||
+        s.compass === key ||
+        s.seat6Max === key,
+    );
+    if (!slot) return false;
+    return this.isSlotDepartedHidden(slot);
   }
 
   public getOverheadPitchFeather(): number {
@@ -2874,12 +3029,329 @@ export class LivingPartnerRigManager {
     const hideOffFrame = Boolean(active);
     const hasV3 = this.slots.some((s) => s.isV3StopMotion && s.v3BatchIdx >= 0);
     const hideForOverhead = this.v3OverheadFeatherUniform.value >= 0.85;
-    this.v3GroundingBatchMesh.visible = hasV3 && !hideForOverhead && !hideOffFrame;
+    this.v3GroundingBatchMesh.visible = hasV3 && !hideForOverhead && !hideOffFrame && !this.studioFrontActive;
     if (hideOffFrame) {
       for (const slot of this.slots) {
         slot.turnCoasterMesh.visible = false;
       }
     }
+  }
+
+  private resolveSlotBySeatOrId(seatOrId: string | null | undefined): MountedPartnerSlot | null {
+    if (!seatOrId) return null;
+    const key = seatOrId.trim().toLowerCase();
+    if (!key) return null;
+    return (
+      this.slots.find(
+        (s) =>
+          s.playerId.toLowerCase() === key ||
+          s.mascotId.toLowerCase() === key ||
+          s.compass.toLowerCase() === key ||
+          (s.seat6Max ? s.seat6Max.toLowerCase() === key : false),
+      ) ?? null
+    );
+  }
+
+  private computeStudioFrontLayout(slot: MountedPartnerSlot): {
+    quadSize: number;
+    centerY: number;
+    centerZ: number;
+    eyeWorldPos: [number, number, number];
+    gripWorldPos: [number, number, number];
+    headTopY: number;
+    chinY: number;
+    gripUv: [number, number];
+    fanWidthScale: number;
+  } {
+    const isLiveNorth = !slot.v3FullSeatedSide && slot.compass === 'north';
+    const rig = V3_GRIP_RIGS[slot.mascotId];
+    const quadSize = isLiveNorth
+      ? slot.v3QuadH * (slot.portraitBustScale || 1.0)
+      : (rig?.northSize ?? 0.70);
+    const gripUv: [number, number] = rig?.northGripUv ?? [0.50, 0.82];
+    const restNorth = isLiveNorth
+      ? LivingPartnerRigManager.getV3SlotRestTransform(slot, this.portraitPokerSemicircle)
+      : null;
+    const venueNorthZ = restNorth
+      ? restNorth.z
+      : slot.worldId === 'aquarium_slate'
+        ? -0.515
+        : slot.worldId === 'conservatory_hearth'
+          ? -0.480
+          : slot.worldId === 'kitchen_morning' || slot.worldId === 'velvet_club'
+            ? -0.455
+            : -0.420;
+    const halfH = quadSize * 0.5;
+    const centerY = restNorth ? restNorth.y : halfH - 0.052;
+    // Pixel-verified OpenGL V (bottom=0, top=1) eye centers measured directly on all 10/10 1024px north_base.webp plates
+    // (`all10_north_eyelines.png`) so EVERY animal's eyes pin dead-on at 38% from top in PiPs, Dual Monitors, Split-Screens & 0° Iso!
+    const STUDIO_FRONT_EYE_GL_V: Readonly<Record<MascotId, number>> = {
+      barnaby: 0.635,
+      vesper: 0.620,
+      bramwell: 0.670,
+      aldous: 0.770,
+      clover: 0.730,
+      pip: 0.730,
+      mochi: 0.650,
+      rocco: 0.675,
+      peacock: 0.695,
+      chameleon: 0.680,
+    };
+    const safeEyeV = STUDIO_FRONT_EYE_GL_V[slot.mascotId] ?? 0.68;
+    const eyeY = centerY - halfH + safeEyeV * quadSize;
+    const gripY = centerY + (0.5 - gripUv[1]) * quadSize;
+    const gripX = (gripUv[0] - 0.5) * quadSize;
+    return {
+      quadSize,
+      centerY,
+      centerZ: venueNorthZ,
+      eyeWorldPos: [0, eyeY, venueNorthZ],
+      // [BUG-S3-C5-03 + Producer P0 #2 FIX]: v3StudioFrontMesh bulge capped <= +0.012m! Layer-2 cards sit at
+      // venueNorthZ + 0.012 + V3_CARD_FAN_Z_OFFSET + 0.004 (+0.042m) — cleanly +3.0cm IN FRONT of opaque chest & -2.4cm BEHIND
+      // v3StudioFrontGripMesh (+0.066m) so side-seat rivals in Split-Screen/Monitors NEVER clutch empty air or clip chest!
+      gripWorldPos: [gripX, gripY, venueNorthZ + 0.012 + V3_CARD_FAN_Z_OFFSET + 0.004],
+      headTopY: centerY + halfH * 0.94,
+      chinY: eyeY - quadSize * 0.19,
+      gripUv,
+      fanWidthScale: rig?.northFanWidthScale ?? 1.12,
+    };
+  }
+
+  /**
+   * Stage 3 Max-Push: Canonical dead-on `0°` studio eye/grip anchor at `x = 0` for ANY seated rival
+   * (used by PiP, Dual Monitors, Split-Screen & Side `iso_actor_0deg` so EVERY character faces 0° with zero squash!).
+   */
+  public getStudioFrontAnchor(seatOrId: string): {
+    playerId: string;
+    mascotId: MascotId;
+    eyeWorldPos: [number, number, number];
+    gripWorldPos: [number, number, number];
+    headTopY: number;
+    chinY: number;
+    fanWidthScale: number;
+    isSideOrigin: boolean;
+  } | null {
+    const slot = this.resolveSlotBySeatOrId(seatOrId);
+    if (!slot || !slot.isV3StopMotion) return null;
+    const layout = this.computeStudioFrontLayout(slot);
+    return {
+      playerId: slot.playerId,
+      mascotId: slot.mascotId,
+      eyeWorldPos: layout.eyeWorldPos,
+      gripWorldPos: layout.gripWorldPos,
+      headTopY: layout.headTopY,
+      chinY: layout.chinY,
+      fanWidthScale: layout.fanWidthScale,
+      isSideOrigin: slot.v3FullSeatedSide || slot.compass !== 'north',
+    };
+  }
+
+  private writeStudioFrontQuadGeometry(
+    geom: THREE.BufferGeometry,
+    layout: ReturnType<LivingPartnerRigManager['computeStudioFrontLayout']>,
+    zOffset: number,
+  ): void {
+    const cols = LivingPartnerRigManager.V3_BATCH_COLS;
+    const rows = LivingPartnerRigManager.V3_BATCH_ROWS;
+    const stride = cols + 1;
+    const pos = geom.getAttribute('position') as THREE.BufferAttribute;
+    const norm = geom.getAttribute('normal') as THREE.BufferAttribute;
+    const uv = geom.getAttribute('uv') as THREE.BufferAttribute;
+    const slotUv = geom.getAttribute('aSlotLocalUv') as THREE.BufferAttribute;
+    const gripMeta = geom.getAttribute('aGripMeta') as THREE.BufferAttribute;
+    const halfW = layout.quadSize * 0.5;
+    const padU = 2.0 / Math.max(1, this.v3StudioFrontCanvas.width);
+    const padV = 2.0 / Math.max(1, this.v3StudioFrontCanvas.height);
+    for (let r = 0; r <= rows; r += 1) {
+      const vImg = r / rows;
+      const ly = layout.centerY + (0.5 - vImg) * layout.quadSize;
+      const vTex = 1.0 - (padV + vImg * (1.0 - padV * 2));
+      for (let c = 0; c <= cols; c += 1) {
+        const uFrac = c / cols;
+        const nx = (uFrac - 0.5) * 2.0;
+        const lx = nx * halfW;
+        const bulge =
+          Math.max(0, 1.0 - nx * nx) *
+          0.012 *
+          THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) *
+          (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
+        const lz = layout.centerZ + bulge + zOffset;
+        const horizTilt = nx * 0.72;
+        const crownTilt = (1.0 - THREE.MathUtils.smoothstep(vImg, 0.05, 0.28)) * 0.32;
+        const invL = 1.0 / Math.hypot(horizTilt, crownTilt, 1.0);
+        const vi = r * stride + c;
+        pos.setXYZ(vi, lx, ly, lz);
+        norm.setXYZ(vi, horizTilt * invL, crownTilt * invL, invL);
+        uv.setXY(vi, padU + uFrac * (1.0 - padU * 2), vTex);
+        slotUv.setXYZW(vi, uFrac, vImg, padU, 1.0 - padU);
+        gripMeta.setXY(vi, layout.gripUv[0], layout.gripUv[1]);
+      }
+    }
+    pos.needsUpdate = true;
+    norm.needsUpdate = true;
+    uv.needsUpdate = true;
+    slotUv.needsUpdate = true;
+    gripMeta.needsUpdate = true;
+  }
+
+  /**
+   * Stage 3 Max-Push (`Producer #1 Order`): Activates dead-on `0°` front-facing `1024px` studio portrait rendering
+   * for ANY side-seat rival during PiP, Dual Monitors, Split-Screen, or `iso_actor_0deg` (ZERO extra draw calls!).
+   * Pass `null` after the render pass to restore normal multi-seat table meshes immediately.
+   */
+  public setStudioFrontPassSeat(
+    seatOrId: string | null,
+    opts?: { hideCards?: boolean },
+  ): { usedStudioFront: boolean; gripWorldPos: [number, number, number]; fanWidthScale: number } | null {
+    if (!seatOrId) {
+      if (this.studioFrontActive) {
+        this.studioFrontActive = false;
+        this.v3StudioFrontMesh.visible = false;
+        this.v3StudioFrontGripMesh.visible = false;
+        if (this.studioFrontSavedBatchVis) {
+          this.v3BustBatchMesh.visible = this.studioFrontSavedBatchVis.bust;
+          this.v3GripBatchMesh.visible = this.studioFrontSavedBatchVis.grip;
+          this.v3GroundingBatchMesh.visible = this.studioFrontSavedBatchVis.ground;
+          this.studioFrontSavedBatchVis = null;
+        }
+      }
+      return null;
+    }
+    const slot = this.resolveSlotBySeatOrId(seatOrId);
+    if (!slot || !slot.isV3StopMotion || !slot.v3CharDir) return null;
+    const layout = this.computeStudioFrontLayout(slot);
+    // If rival is ALREADY mounted at dead-on North 0°, no mesh swap needed — render their live North slot directly!
+    if (!slot.v3FullSeatedSide && slot.compass === 'north') {
+      return {
+        usedStudioFront: false,
+        gripWorldPos: layout.gripWorldPos,
+        fanWidthScale: layout.fanWidthScale,
+      };
+    }
+
+    const wantTableRest =
+      Boolean(opts?.hideCards) ||
+      slot.handPose === 'table_rest' ||
+      slot.handCount <= 0 ||
+      slot.isFolded ||
+      this.isSlotTabledAtShowdown(slot);
+    const northBaseUrl = `${slot.v3CharDir}/north_base.webp`;
+    const northRestUrl = `${slot.v3CharDir}/north_table_rest.webp`;
+    const northGripUrl = `${slot.v3CharDir}/north_grip_cap.webp`;
+    const northNdUrl = `${slot.v3CharDir}/north_nd.webp`;
+
+    const primaryUrl = wantTableRest && slot.isStage3NativeHero ? northRestUrl : northBaseUrl;
+    let bustImg = this.v3ImageCache.get(primaryUrl) ?? this.v3ImageCache.get(northBaseUrl);
+    if (!bustImg && !isNavigatorOffline()) {
+      if (!this.v3FailedUrls.has(primaryUrl)) this.loadV3Image(primaryUrl, () => {});
+      if (primaryUrl !== northBaseUrl && !this.v3FailedUrls.has(northBaseUrl)) {
+        this.loadV3Image(northBaseUrl, () => {});
+      }
+    }
+    if (!bustImg) {
+      return {
+        usedStudioFront: false,
+        gripWorldPos: layout.gripWorldPos,
+        fanWidthScale: layout.fanWidthScale,
+      };
+    }
+
+    if (!this.studioFrontActive) {
+      this.studioFrontSavedBatchVis = {
+        bust: this.v3BustBatchMesh.visible,
+        grip: this.v3GripBatchMesh.visible,
+        ground: this.v3GroundingBatchMesh.visible,
+      };
+      this.studioFrontActive = true;
+    }
+    this.v3BustBatchMesh.visible = false;
+    this.v3GripBatchMesh.visible = false;
+    this.v3GroundingBatchMesh.visible = false;
+
+    const wantFoldedDim = Boolean(slot.isFolded) && !this.blackjackDealerActive;
+    const bustKey = `${primaryUrl}:${bustImg.naturalWidth}:${wantFoldedDim ? 'F' : 'A'}`;
+    if (bustKey !== this.studioFrontPaintedBustKey) {
+      this.studioFrontPaintedBustKey = bustKey;
+      const ctx = this.v3StudioFrontCanvas.getContext('2d');
+      if (ctx) {
+        const w = this.v3StudioFrontCanvas.width;
+        const h = this.v3StudioFrontCanvas.height;
+        const pad = 2;
+        ctx.clearRect(0, 0, w, h);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(bustImg, 0, 0, bustImg.naturalWidth, bustImg.naturalHeight, pad, pad, w - pad * 2, h - pad * 2);
+        if (wantFoldedDim) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'source-atop';
+          ctx.fillStyle = 'rgba(6, 10, 15, 0.24)';
+          ctx.fillRect(0, 0, w, h);
+          ctx.restore();
+        }
+        this.v3StudioFrontTex.needsUpdate = true;
+      }
+    }
+
+    const ndImg = this.v3ImageCache.get(northNdUrl);
+    if (!ndImg && !isNavigatorOffline() && !this.v3FailedUrls.has(northNdUrl)) {
+      this.loadV3Image(northNdUrl, () => {});
+    }
+    const ndKey = ndImg ? northNdUrl : 'neutral';
+    if (ndKey !== this.studioFrontPaintedNdKey) {
+      this.studioFrontPaintedNdKey = ndKey;
+      const nCtx = this.v3StudioNdCanvas.getContext('2d');
+      if (nCtx) {
+        const w = this.v3StudioNdCanvas.width;
+        const h = this.v3StudioNdCanvas.height;
+        if (ndImg) {
+          nCtx.clearRect(0, 0, w, h);
+          nCtx.drawImage(ndImg, 0, 0, ndImg.naturalWidth, ndImg.naturalHeight, 0, 0, w, h);
+        } else {
+          nCtx.fillStyle = 'rgb(128,128,0)';
+          nCtx.fillRect(0, 0, w, h);
+        }
+        this.v3StudioNdTex.needsUpdate = true;
+      }
+    }
+
+    this.writeStudioFrontQuadGeometry(this.v3StudioFrontGeom, layout, 0);
+    this.v3StudioFrontMesh.visible = true;
+
+    const showStudioGrip = !wantTableRest && !opts?.hideCards && slot.handCount > 0;
+    const gripImg = showStudioGrip ? this.v3ImageCache.get(northGripUrl) : undefined;
+    if (showStudioGrip && !gripImg && !isNavigatorOffline() && !this.v3FailedUrls.has(northGripUrl)) {
+      this.loadV3Image(northGripUrl, () => {});
+    }
+    if (showStudioGrip && gripImg) {
+      if (northGripUrl !== this.studioFrontPaintedGripKey) {
+        this.studioFrontPaintedGripKey = northGripUrl;
+        const gCtx = this.v3StudioFrontGripCanvas.getContext('2d');
+        if (gCtx) {
+          const w = this.v3StudioFrontGripCanvas.width;
+          const h = this.v3StudioFrontGripCanvas.height;
+          const pad = 2;
+          gCtx.clearRect(0, 0, w, h);
+          gCtx.imageSmoothingEnabled = true;
+          gCtx.imageSmoothingQuality = 'high';
+          gCtx.drawImage(gripImg, 0, 0, gripImg.naturalWidth, gripImg.naturalHeight, pad, pad, w - pad * 2, h - pad * 2);
+          this.v3StudioFrontGripTex.needsUpdate = true;
+        }
+      }
+      this.writeStudioFrontQuadGeometry(
+        this.v3StudioFrontGripGeom,
+        layout,
+        0.012 + V3_CARD_FAN_Z_OFFSET + V3_GRIP_CAP_Z_CLEARANCE + 0.004,
+      );
+      this.v3StudioFrontGripMesh.visible = true;
+    } else {
+      this.v3StudioFrontGripMesh.visible = false;
+    }
+
+    return {
+      usedStudioFront: true,
+      gripWorldPos: layout.gripWorldPos,
+      fanWidthScale: layout.fanWidthScale,
+    };
   }
 
   /**
@@ -3304,6 +3776,48 @@ export class LivingPartnerRigManager {
     };
   }
 
+  private tabledShowdownSeatIds = new Set<string>();
+
+  private isSlotTabledAtShowdown(slot: LivingPartnerRigManager['slots'][number]): boolean {
+    if (this.tabledShowdownSeatIds.size === 0) return false;
+    return (
+      this.tabledShowdownSeatIds.has(slot.playerId.toLowerCase()) ||
+      this.tabledShowdownSeatIds.has(slot.compass.toLowerCase()) ||
+      (slot.seat6Max ? this.tabledShowdownSeatIds.has(slot.seat6Max.toLowerCase()) : false)
+    );
+  }
+
+  public setTabledShowdownSeatIds(ids: ReadonlySet<string> | null): void {
+    const next = new Set<string>();
+    if (ids) {
+      for (const raw of ids) {
+        const clean = raw.trim().toLowerCase();
+        if (clean) next.add(clean);
+      }
+    }
+    let changed = next.size !== this.tabledShowdownSeatIds.size;
+    if (!changed) {
+      for (const k of next) {
+        if (!this.tabledShowdownSeatIds.has(k)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+    this.tabledShowdownSeatIds = next;
+    for (const slot of this.slots) {
+      if (!slot.isV3StopMotion) continue;
+      const shouldRest =
+        slot.handCount <= 0 ||
+        slot.isFolded ||
+        (slot.compass === 'north' && this.blackjackDealerActive) ||
+        this.isSlotTabledAtShowdown(slot);
+      slot.handPose = shouldRest ? 'table_rest' : 'card_cradle';
+      this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
+    }
+  }
+
   public setBlackjackDealerActive(active: boolean): void {
     const next = Boolean(active);
     if (this.blackjackDealerActive === next) return;
@@ -3353,12 +3867,14 @@ export class LivingPartnerRigManager {
   public preloadMascotNorthHero(mascotId: MascotId): void {
     const m = getMascotDef(mascotId);
     if (!m.v3CharDir) return;
-    const baseUrl = m.v3HasExprSheets
-      ? `${m.v3CharDir}/expr_core_2x2.webp`
-      : `${m.v3CharDir}/north_base.webp`;
+    const useNativeHero = STAGE3_NATIVE_HERO_CAST.has(mascotId);
+    const baseUrl =
+      !useNativeHero && m.v3HasExprSheets
+        ? `${m.v3CharDir}/expr_core_2x2.webp`
+        : `${m.v3CharDir}/north_base.webp`;
     const gripUrl = `${m.v3CharDir}/north_grip_cap.webp`;
-    // BUG-VS1-FINAL-07 FIX: On Start Screen cold boot, preload ONLY expr_core_2x2 + north_grip_cap!
-    // Defer actions_core_2x2.webp (~180-240 KB) strictly until active gameplay (`startGame()`) so cold boot stays < 8.00 MB!
+    // BUG-VS1-FINAL-07 FIX: On Start Screen cold boot, preload ONLY base + north_grip_cap!
+    // Defer actions/table_rest strictly until active gameplay (`startGame()`) so cold boot stays < 8.00 MB!
     this.loadV3Image(baseUrl, () => {});
     this.loadV3Image(gripUrl, () => {});
   }
@@ -3856,20 +4372,28 @@ export class LivingPartnerRigManager {
       let localMin: THREE.Vector3;
       let localMax: THREE.Vector3;
       if (slot.isV3StopMotion) {
-        const spec = V3_SPECIES_HEAD_BOUNDS[slot.mascotId];
-        if (spec) {
-          const b = slot.v3FullSeatedSide ? spec.side : spec.north;
-          const minX = slot.v3MirrorX ? -b[1] : b[0];
-          const maxX = slot.v3MirrorX ? -b[0] : b[1];
-          localMin = new THREE.Vector3(minX, b[2], b[4]);
-          localMax = new THREE.Vector3(maxX, b[3], b[5]);
+        if (slot.isStage3NativeHero && slot.v3FullSeatedSide) {
+          // Exact head/ear bounding box computed directly from our undistorted 864x1152 side profile (ZERO headless body-only PiPs!)
+          const topP = LivingPartnerRigManager.sampleV3SeatedProfile(slot, 0.045);
+          const botP = LivingPartnerRigManager.sampleV3SeatedProfile(slot, 0.430);
+          localMin = new THREE.Vector3(-0.19, botP.ly, -0.09);
+          localMax = new THREE.Vector3(0.19, topP.ly, 0.04);
         } else {
-          localMin = slot.v3FullSeatedSide
-            ? new THREE.Vector3(-0.18, 0.23, -0.09)
-            : new THREE.Vector3(-0.22, -0.01, -0.045);
-          localMax = slot.v3FullSeatedSide
-            ? new THREE.Vector3(0.18, 0.52, 0.025)
-            : new THREE.Vector3(0.22, 0.31, 0.055);
+          const spec = V3_SPECIES_HEAD_BOUNDS[slot.mascotId];
+          if (spec) {
+            const b = slot.v3FullSeatedSide ? spec.side : spec.north;
+            const minX = slot.v3MirrorX ? -b[1] : b[0];
+            const maxX = slot.v3MirrorX ? -b[0] : b[1];
+            localMin = new THREE.Vector3(minX, b[2], b[4]);
+            localMax = new THREE.Vector3(maxX, b[3], b[5]);
+          } else {
+            localMin = slot.v3FullSeatedSide
+              ? new THREE.Vector3(-0.18, 0.23, -0.09)
+              : new THREE.Vector3(-0.22, -0.01, -0.045);
+            localMax = slot.v3FullSeatedSide
+              ? new THREE.Vector3(0.18, 0.52, 0.025)
+              : new THREE.Vector3(0.22, 0.31, 0.055);
+          }
         }
       } else if (slot.isFullSeated) {
         localMin = new THREE.Vector3(-0.15, 0.36, -0.19);
@@ -3919,12 +4443,13 @@ export class LivingPartnerRigManager {
     // Clear existing slots so resized canvases are guaranteed to repaint cleanly on the upcoming sync
     if (this.slots.length > 0) this.clearSlots();
 
-    // Scale per-slot batch resolution slightly when expanding 3 -> 5 slots for 6-Max so 5 simultaneous rivals stay strictly <= 72 MB Desktop & <= 42 MB Mobile VRAM!
-    const isMobileBatch = this.v3BustSlotW <= 512;
-    const activeBustW = targetSlots === 5 ? (isMobileBatch ? 400 : 512) : this.v3BustSlotW;
-    const activeBustH = targetSlots === 5 ? (isMobileBatch ? 560 : 712) : this.v3BustSlotH;
-    const activeGripW = targetSlots === 5 ? (isMobileBatch ? 272 : 320) : this.v3GripSlotW;
-    const activeGripH = targetSlots === 5 ? (isMobileBatch ? 368 : 448) : this.v3GripSlotH;
+    // Scale per-slot batch resolution cleanly when expanding 3 -> 5 slots for 6-Max (<= 72 MB Desktop / HiDPI VRAM!)
+    const isMobileBatch = this.v3BustSlotW <= 768;
+    const activeBustW = targetSlots === 5 ? (isMobileBatch ? 480 : 640) : this.v3BustSlotW;
+    const activeBustH = targetSlots === 5 ? (isMobileBatch ? 640 : 800) : this.v3BustSlotH;
+    const activeGripW = targetSlots === 5 ? (isMobileBatch ? 320 : 384) : this.v3GripSlotW;
+    const activeGripH = targetSlots === 5 ? (isMobileBatch ? 448 : 512) : this.v3GripSlotH;
+    const activeNdDim = targetSlots === 5 ? 256 : isMobileBatch ? 256 : 512;
 
     this.v3BustBatchCanvas.width = activeBustW * targetSlots;
     this.v3BustBatchCanvas.height = activeBustH;
@@ -3932,8 +4457,8 @@ export class LivingPartnerRigManager {
       1 / Math.max(1, this.v3BustBatchCanvas.width),
       1 / Math.max(1, activeBustH),
     );
-    this.v3NdBatchCanvas.width = 256 * targetSlots;
-    this.v3NdBatchCanvas.height = 256;
+    this.v3NdBatchCanvas.width = activeNdDim * targetSlots;
+    this.v3NdBatchCanvas.height = activeNdDim;
     const ndResizeCtx = this.v3NdBatchCanvas.getContext('2d');
     if (ndResizeCtx) {
       ndResizeCtx.fillStyle = 'rgb(128,128,0)';
@@ -3954,7 +4479,7 @@ export class LivingPartnerRigManager {
     this.v3BustBatchTex.generateMipmaps = true;
     this.v3BustBatchTex.minFilter = THREE.LinearMipmapLinearFilter;
     this.v3BustBatchTex.magFilter = THREE.LinearFilter;
-    this.v3BustBatchTex.anisotropy = 8;
+    this.v3BustBatchTex.anisotropy = 16;
     this.v3BustBatchMat.map = this.v3BustBatchTex;
     this.v3BustBatchMat.needsUpdate = true;
     oldBustTex.dispose();
@@ -4014,22 +4539,19 @@ export class LivingPartnerRigManager {
     this.v3RimColorUniform.value.copy(rimCol);
     this.v3BounceColorUniform.value.copy(bounceCol);
 
+    // Stage 3 (#4): Neutral-daylight ambient tint (<= 6% tasteful color temperature — zero muddy green/orange washes!)
     if (worldId === 'aquarium_slate') {
-      // ~14% cool pelagic cyan ambient modulation
-      this.v3AmbientTintUniform.value.setRGB(0.86, 0.99, 1.08);
+      this.v3AmbientTintUniform.value.setRGB(0.95, 1.00, 1.03);
     } else if (
       worldId === 'velvet_club' ||
       worldId === 'conservatory_hearth' ||
       worldId === 'pullman_express'
     ) {
-      // ~12% warm golden-amber interior bounce modulation
-      this.v3AmbientTintUniform.value.setRGB(1.09, 0.98, 0.87);
+      this.v3AmbientTintUniform.value.setRGB(1.03, 0.99, 0.95);
     } else if (worldId === 'kitchen_morning') {
-      // Crisp airy 8:30 AM sunlit morning kitchen daylight (cool-neutral window balance matching curtains & sage linen!)
-      this.v3AmbientTintUniform.value.setRGB(1.01, 1.04, 1.07);
+      this.v3AmbientTintUniform.value.setRGB(1.00, 1.01, 1.02);
     } else if (worldId === 'park_bench') {
-      // Crisp natural outdoor garden daylight modulation (neutral-balanced, zero orange studio cast!)
-      this.v3AmbientTintUniform.value.setRGB(1.01, 1.01, 1.00);
+      this.v3AmbientTintUniform.value.setRGB(1.00, 1.00, 0.99);
     } else {
       this.v3AmbientTintUniform.value.setRGB(1.0, 1.0, 1.0);
     }
@@ -4056,7 +4578,55 @@ export class LivingPartnerRigManager {
     if (!slot.isV3StopMotion || slot.v3BatchIdx < 0) return;
     const posture = slot.decisionPosture;
     const forcedBlinkClosed =
-      slot.forcedBlinkOverride !== null && slot.forcedBlinkOverride > 0.45;
+      !this.suppressIdleBlinksForBroadcast &&
+      slot.forcedBlinkOverride !== null &&
+      slot.forcedBlinkOverride > 0.45;
+
+    // Stage 3 Native 1024px/864x1152 Hero Cast (Hector, Gus, Cleo):
+    // ALWAYS paint crisp single-frame native plates (`north_base`/`west_3q` vs `north_table_rest`/`west_table_rest`) —
+    // NEVER downshift to legacy Dec-15 448px 2x2 expr sheets and NEVER stamp detached oval blink patches!
+    if (slot.isStage3NativeHero) {
+      const wantTableRest = slot.handPose === 'table_rest' && Boolean(slot.v3TableRestUrl);
+      const targetUrl = wantTableRest ? slot.v3TableRestUrl : slot.v3BaseUrl;
+      const wantFoldedDim = Boolean(slot.isFolded) && !this.blackjackDealerActive;
+      const key = `S3:${wantTableRest ? 'rest' : 'cradle'}${wantFoldedDim ? ':F' : ''}`;
+      const cachedImg = this.v3ImageCache.get(targetUrl);
+      if (cachedImg) {
+        if (key !== slot.v3ActiveQuadKey) {
+          slot.v3ActiveQuadKey = key;
+          this.paintV3BustSlot(
+            slot.v3BatchIdx,
+            cachedImg,
+            false,
+            0,
+            0,
+            undefined,
+            undefined,
+            wantFoldedDim ? { foldedDim: true } : undefined,
+          );
+        }
+      } else if (wantTableRest && !isNavigatorOffline() && !this.v3FailedUrls.has(targetUrl)) {
+        this.loadV3Image(targetUrl, () => {
+          this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
+        });
+        const fallbackImg = this.v3ImageCache.get(slot.v3BaseUrl);
+        const fallbackKey = `S3:cradle_fb${wantFoldedDim ? ':F' : ''}`;
+        if (fallbackImg && fallbackKey !== slot.v3ActiveQuadKey) {
+          slot.v3ActiveQuadKey = fallbackKey;
+          this.paintV3BustSlot(
+            slot.v3BatchIdx,
+            fallbackImg,
+            false,
+            0,
+            0,
+            undefined,
+            undefined,
+            wantFoldedDim ? { foldedDim: true } : undefined,
+          );
+        }
+      }
+      return;
+    }
 
     if (slot.v3UsesExprAtlas) {
       let targetUrl = slot.v3BaseUrl;
@@ -4322,17 +4892,6 @@ export class LivingPartnerRigManager {
       slot.v3FullSeatedSide &&
       (slot.v3WestExprUrl || V3_WEST_BLINK_PATCHES[slot.mascotId] || V3_WEST_EYE_RIGS[slot.mascotId])
     ) {
-      const blinkClosed =
-        forcedBlinkClosed ||
-        slot.blinkUniform.value > 0.45 ||
-        elapsedSec < slot.v3SaccadeBlinkUntilSec;
-      if (blinkClosed && slot.v3WestBlinkUrl && !this.v3ImageCache.get(slot.v3WestBlinkUrl) && !isNavigatorOffline()) {
-        this.loadV3Image(slot.v3WestBlinkUrl, () => {
-          this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-        });
-      }
-      const patchLoaded = Boolean(slot.v3WestBlinkUrl && this.v3ImageCache.get(slot.v3WestBlinkUrl));
-      const blinkImg = blinkClosed && slot.v3WestBlinkUrl ? this.v3ImageCache.get(slot.v3WestBlinkUrl) : undefined;
       const isFoldedSideSeat = Boolean(slot.seat6Max) && slot.handCount <= 0;
 
       // BUG-R7-01 FIX: Keep ALL 6-Max side/wing seats (west_near, west_far, east_far, east_near) on their full-body
@@ -4391,18 +4950,22 @@ export class LivingPartnerRigManager {
             slot.v3IdleGazeQuad === 'gaze_table' ||
             slot.socialLookTargetX !== null);
 
+        // PRODUCER P0 FIX ("pip blinks are not correct" + BLINK_BURST_PIP_400PCT 15-20px head-snap):
+        // 1) NEVER stamp misaligned legacy `west_3q_blink_eyes.webp` / `V3_WEST_EYE_RIGS` patches onto `west_expr_2x2.webp`!
+        // 2) While PiP / Split-Screen broadcast overlay is active (`suppressIdleBlinksForBroadcast`), lock idle gaze stably on
+        //    TL (0,0) (allowing only motivated Shock/Smirk beats) so side-seat heads NEVER snap 15-20px inside the PiP!
         if (isShockState) {
           wCol = 1;
           wRow = 1;
         } else if (isSmirkState) {
           wCol = 0;
           wRow = 1;
-        } else if (isCardGazeState) {
+        } else if (isCardGazeState && !this.suppressIdleBlinksForBroadcast) {
           wCol = 1;
           wRow = 0;
         }
 
-        const key = `W:${wCol},${wRow}${blinkClosed ? (patchLoaded ? ':bp' : ':b') : ''}${isFoldedNearSide ? ':F' : ''}`;
+        const key = `W:${wCol},${wRow}${isFoldedNearSide ? ':F' : ''}`;
         if (key !== slot.v3ActiveQuadKey) {
           slot.v3ActiveQuadKey = key;
           this.paintV3BustSlot(
@@ -4411,8 +4974,8 @@ export class LivingPartnerRigManager {
             true,
             wCol,
             wRow,
-            blinkClosed ? slot.mascotId : undefined,
-            blinkImg,
+            undefined,
+            undefined,
             isFoldedNearSide ? { foldedDim: true } : undefined,
           );
         }
@@ -4425,7 +4988,7 @@ export class LivingPartnerRigManager {
         });
       }
 
-      const key = `${blinkClosed ? (patchLoaded ? 'side_blink_patch' : 'side_blink') : '0,0'}${isFoldedSideSeat ? ':F' : ''}`;
+      const key = `0,0${isFoldedSideSeat ? ':F' : ''}`;
       if (key !== slot.v3ActiveQuadKey) {
         const cachedImg = this.v3ImageCache.get(slot.v3BaseUrl);
         if (cachedImg) {
@@ -4436,8 +4999,8 @@ export class LivingPartnerRigManager {
             false,
             0,
             0,
-            blinkClosed ? slot.mascotId : undefined,
-            blinkImg,
+            undefined,
+            undefined,
             isFoldedSideSeat ? { foldedDim: true } : undefined,
           );
         }
@@ -4531,10 +5094,11 @@ export class LivingPartnerRigManager {
           const rc = this.resolveCompassDirection(r, rIdx, rivals.length);
           const pose = resolveSeatPoseAt(r, rIdx, rc);
           const s6 = resolveSeat6Max(rIdx, pose);
-          // BUG-069: Use full-body seated west_3q / west_expr_2x2 plates on ALL side & 6-Max wing seats (west_near, west_far, east_far, east_near)!
+          // BUG-069 + Stage 3 Hero Cast: Native 1024px `north_base.webp` & 864x1152 `west_3q.webp` for Stage 3 Hero Cast!
           const isCenterNorth = s6 === 'north' || (!s6 && rc === 'north');
           const useWest = !isCenterNorth && Boolean(m.v3HasWestSeat);
-          const useExpr = !useWest && Boolean(m.v3HasExprSheets);
+          const isStage3Hero = STAGE3_NATIVE_HERO_CAST.has(r.mascotId);
+          const useExpr = !useWest && !isStage3Hero && Boolean(m.v3HasExprSheets);
           const diffUrl = useWest
             ? `${m.v3CharDir}/west_3q.webp`
             : useExpr
@@ -4665,6 +5229,14 @@ export class LivingPartnerRigManager {
       const eyeSpec = MASCOT_EYE_RIGS[rival.mascotId] ?? MASCOT_EYE_RIGS.barnaby;
       slot.playerId = rival.playerId;
       slot.handCount = rival.handCount;
+      slot.isFolded = Boolean(rival.isFolded);
+      const wantTableRestPose =
+        rival.handPose === 'table_rest' ||
+        (compass === 'north' && this.blackjackDealerActive) ||
+        this.isSlotTabledAtShowdown(slot) ||
+        rival.handCount <= 0 ||
+        Boolean(rival.isFolded);
+      slot.handPose = wantTableRestPose ? 'table_rest' : 'card_cradle';
       slot.worldId = worldId;
       slot.basePose = pose;
       slot.activeTellKind = rival.activeTellKind;
@@ -4992,10 +5564,11 @@ export class LivingPartnerRigManager {
   ): MountedPartnerSlot {
     const mascot = getMascotDef(rival.mascotId);
     const isV3StopMotion = Boolean(mascot.v3CharDir);
+    const isStage3NativeHero = isV3StopMotion && STAGE3_NATIVE_HERO_CAST.has(mascot.id);
     const isFullSeated = !isV3StopMotion && Boolean(mascot.seatedBodyPath);
     const isCenterNorth = seat6Max === 'north' || (!seat6Max && compass === 'north');
     const useWestPlate = isV3StopMotion && !isCenterNorth && Boolean(mascot.v3HasWestSeat);
-    const v3UsesExprAtlas = isV3StopMotion && !useWestPlate && Boolean(mascot.v3HasExprSheets);
+    const v3UsesExprAtlas = isV3StopMotion && !useWestPlate && !isStage3NativeHero && Boolean(mascot.v3HasExprSheets);
     const v3MirrorX = isV3StopMotion && compass === 'east' && useWestPlate;
     const eyeSpec = MASCOT_EYE_RIGS[mascot.id] ?? MASCOT_EYE_RIGS.barnaby;
     const group = new THREE.Group();
@@ -5054,6 +5627,7 @@ export class LivingPartnerRigManager {
     let gripCapMat: THREE.MeshStandardMaterial | null = null;
     const v3CharDir = mascot.v3CharDir ?? '';
     let v3BaseUrl = '';
+    let v3TableRestUrl = '';
     let v3GripUrl = '';
     let v3WestBlinkUrl = '';
     let v3WestExprUrl = '';
@@ -5083,22 +5657,34 @@ export class LivingPartnerRigManager {
         : v3UsesExprAtlas
           ? `${mascot.v3CharDir}/expr_core_2x2.webp`
           : `${mascot.v3CharDir}/north_base.webp`;
+      if (isStage3NativeHero) {
+        v3TableRestUrl = useWestPlate
+          ? `${mascot.v3CharDir}/west_table_rest.webp`
+          : `${mascot.v3CharDir}/north_table_rest.webp`;
+      }
       v3GripUrl = useWestPlate
         ? `${mascot.v3CharDir}/west_grip_cap.webp`
         : `${mascot.v3CharDir}/north_grip_cap.webp`;
-      if (v3FullSeatedSide && V3_WEST_BLINK_PATCHES[mascot.id]) {
-        v3WestBlinkUrl = `${mascot.v3CharDir}/west_3q_blink_eyes.webp`;
-      }
-      if (v3FullSeatedSide && V3_WEST_EXPR_MASCOTS.has(mascot.id)) {
+      // PRODUCER P0 FIX: NEVER bind legacy static `west_3q_blink_eyes.webp` onto Stage 3 native plates OR 2x2 `west_expr_2x2`!
+      if (v3FullSeatedSide && !isStage3NativeHero && V3_WEST_EXPR_MASCOTS.has(mascot.id)) {
         v3WestExprUrl = `${mascot.v3CharDir}/west_expr_2x2.webp`;
       }
       if (v3UsesExprAtlas) {
         v3ReactUrl = `${mascot.v3CharDir}/expr_react_2x2.webp`;
         v3ActionsUrl = `${mascot.v3CharDir}/actions_core_2x2.webp`;
         v3DramaActionsUrl = `${mascot.v3CharDir}/actions_drama_2x2.webp`;
-      } else if (v3FullSeatedSide) {
-        // Also wire actions_core_2x2.webp on side seats so folded 6-Max rear wings (NW/NE) switch cleanly to calm resting hands!
+      } else if (v3FullSeatedSide && !isStage3NativeHero) {
         v3ActionsUrl = `${mascot.v3CharDir}/actions_core_2x2.webp`;
+      }
+      // Stage 3 Max-Push: Pre-warm 0° front north_base + north_table_rest + north_grip_cap + north_nd for side seats
+      // so the very first PiP, Dual Monitor, Split-Screen, or iso_actor_0deg frame renders 1024px dead-on 0° instantaneously!
+      if (useWestPlate && !isNavigatorOffline()) {
+        this.loadV3Image(`${mascot.v3CharDir}/north_base.webp`, () => {});
+        this.loadV3Image(`${mascot.v3CharDir}/north_grip_cap.webp`, () => {});
+        this.loadV3Image(`${mascot.v3CharDir}/north_nd.webp`, () => {});
+        if (isStage3NativeHero) {
+          this.loadV3Image(`${mascot.v3CharDir}/north_table_rest.webp`, () => {});
+        }
       }
     } else {
       const diffusePath = mascot.seatedBodyPath ?? mascot.bustPath;
@@ -5467,6 +6053,7 @@ export class LivingPartnerRigManager {
       seat6Max,
       isFullSeated,
       isV3StopMotion,
+      isStage3NativeHero,
       v3UsesExprAtlas,
       v3MirrorX,
       v3PortraitTuck: false,
@@ -5476,12 +6063,21 @@ export class LivingPartnerRigManager {
       v3BatchIdx,
       v3CharDir,
       v3BaseUrl,
+      v3TableRestUrl,
       v3GripUrl,
       v3WestBlinkUrl,
       v3WestExprUrl,
       v3ReactUrl,
       v3ActionsUrl,
       v3DramaActionsUrl,
+      handPose:
+        rival.handPose === 'table_rest' ||
+        (compass === 'north' && this.blackjackDealerActive) ||
+        rival.handCount <= 0 ||
+        Boolean(rival.isFolded)
+          ? 'table_rest'
+          : 'card_cradle',
+      isFolded: Boolean(rival.isFolded),
       v3ActionBurstUntilSec: -10,
       v3ActionBurstKey: null,
       v3WasActiveTurn: rival.isActiveTurn,
@@ -6399,8 +6995,10 @@ export class LivingPartnerRigManager {
       slot.squintUniform.value = slot.curSquint;
       slot.gazeNormUniform.value.set(slot.curGazeX, slot.curGazeY);
 
-      // 3. Asymmetric Natural Blink & Double-Blink Scheduler (95ms snap close -> 145ms smooth open)
-      if (slot.forcedBlinkOverride !== null) {
+      // 3. Asymmetric Natural Blink & Double-Blink Scheduler (95ms snap close -> 145ms smooth open; paused cleanly during Split-Screen / PiP!)
+      if (this.suppressIdleBlinksForBroadcast) {
+        slot.blinkUniform.value = 0.0;
+      } else if (slot.forcedBlinkOverride !== null) {
         slot.blinkUniform.value = THREE.MathUtils.clamp(slot.forcedBlinkOverride, 0, 1);
       } else {
         if (elapsedSec >= slot.nextBlinkSec) {
@@ -6801,6 +7399,8 @@ export class LivingPartnerRigManager {
           const isNonHoldActionQuad = slot.v3ActiveQuadKey === 'A:1,0';
           const hideStaticGripCap =
             slot.handCount <= 0 ||
+            slot.handPose === 'table_rest' ||
+            this.isSlotTabledAtShowdown(slot) ||
             this.isSlotDepartedHidden(slot) ||
             (slot.compass === 'north' && this.blackjackDealerActive) ||
             isEmptyHandActionBurst ||
@@ -6812,23 +7412,25 @@ export class LivingPartnerRigManager {
             gSlotUv.setXYZW(vi, colFrac, vImg, gMinU, gMaxU);
             gGripMeta.setXY(vi, gripMeshU, gripV);
           } else {
-            // Co-planar Layer-3 grip lock: sits ONLY +0.008m ahead of the Layer-2 card fan (+0.012m) with polygonOffset + renderOrder=6!
-            // Zero +8.8cm toss_play detachment or floating offset — paws stay locked 1:1 on the base silhouette!
+            // [BUG-S3-C3-01 / BUG-S3-C4-05]: Tight non-parallax Layer-3 wrap (0.004m base + 0.020m fan + 0.024m clear)
+            // paired with upright Layer-2 rival fans (-0.490*PI): paws stay locked cleanly over cards with ZERO 4-paw double parallax!
             const distFromGrip = Math.hypot((colFrac - gripMeshU) / 0.34, (vImg - gripV) / 0.26);
-            const gripBaseZ = slot.v3FullSeatedSide
-              ? Math.max(surf.lz, gripCenterSurf.lz - 0.002)
-              : Math.max(surf.lz, gripCenterSurf.lz);
+            const gripBaseZ = Math.max(surf.lz, gripCenterSurf.lz) + 0.004;
             const sideFanClearZ = 0;
             const sideHoofExtraZ =
               slot.v3FullSeatedSide && (slot.mascotId === 'mochi' || slot.mascotId === 'barnaby')
-                ? 0.006
+                ? 0.005
                 : 0;
+            // [BUG-S3-C6-01 FIX]: On wide 6..13-card North fans (Gin Rummy / Hearts), card #8..13 stack forward
+            // by ~2.4cm — add +1.0cm Z clearance so Cleo's right paw wraps 100% cleanly in front of ALL 10 cards!
+            const wideNorthFanExtraZ = !slot.v3FullSeatedSide && slot.handCount >= 6 ? 0.010 : 0;
             const gripZLift =
               V3_CARD_FAN_Z_OFFSET +
               sideFanClearZ +
               sideHoofExtraZ +
+              wideNorthFanExtraZ +
               (slot.v3FullSeatedSide
-                ? V3_GRIP_CAP_Z_CLEARANCE * (0.88 + 0.12 * (1.0 - THREE.MathUtils.smoothstep(distFromGrip, 0.55, 1.45)))
+                ? V3_GRIP_CAP_Z_CLEARANCE * (0.94 + 0.06 * (1.0 - THREE.MathUtils.smoothstep(distFromGrip, 0.55, 1.45)))
                 : V3_GRIP_CAP_Z_CLEARANCE);
             tmpP.set(surf.lx, surf.ly, gripBaseZ + gripZLift).applyMatrix4(matW);
             gPos.setXYZ(vi, tmpP.x, tmpP.y, tmpP.z);
@@ -7041,8 +7643,12 @@ export class LivingPartnerRigManager {
         writeWorldQuad(p0, p1, p2, p3, 0.52, 0.02, 0.98, 0.48);
 
         // 3. Exact Per-Boot Floor Contact Shadows planted directly beneath BOTH measured boots on FLOOR_Y (kills floating sticker boots in 6-Max & 4P!)
+        // [BUG-S3-C3-WIDE-02 FIX]: Stage 3 knee/thigh-framed 3:4 seated heroes end cleanly at the chair seat — skip floor boot ovals
+        // so zero orphaned black shoe-shadow ovals float beneath empty chair legs on Desktop 1280x800!
         const rig = V3_GRIP_RIGS[slot.mascotId];
-        if (rig) {
+        if (STAGE3_NATIVE_HERO_CAST.has(slot.mascotId)) {
+          // Intentionally no floor boot shadow ovals below chair legs for knee-framed Stage 3 heroes.
+        } else if (rig) {
           const [u1, v1, u2, v2] = rig.westFeetUv;
           const bootSpecs: Array<[number, number]> = [
             [u1, v1],
@@ -7085,7 +7691,8 @@ export class LivingPartnerRigManager {
     }
 
     // Blackjack 3D Dealing Shoe solid contact shadow (+0.214) + whisper-soft transparent acrylic rim shadow (-0.214 — ZERO black dot inside clear empty discard tray!)
-    if (this.blackjackShoeShadowsActive) {
+    // [BUG-S3-C3-05]: Suppress shoe/discard grounding blobs during isolated Split-Screen / Iso / PiP passes when pokerBlackjackRig is hidden!
+    if (this.blackjackShoeShadowsActive && !this.directorIsolateSeat && !this.directorIsolatePlayerId) {
       writeHorizQuad(0.214, 0.0014, -0.148, 0.072, 0.128, -0.24, 0.52, 0.02, 0.98, 0.48);
       writeHorizQuad(-0.214, 0.0014, -0.152, 0.068, 0.086, 0.24, 0.52, 0.02, 0.62, 0.12);
     }
@@ -7155,6 +7762,10 @@ export class LivingPartnerRigManager {
     this.v3BustBatchMesh.visible = false;
     this.v3GripBatchMesh.visible = false;
     this.v3GroundingBatchMesh.visible = false;
+    this.v3StudioFrontMesh.visible = false;
+    this.v3StudioFrontGripMesh.visible = false;
+    this.studioFrontActive = false;
+    this.studioFrontSavedBatchVis = null;
   }
 
   public dispose(): void {
@@ -7171,6 +7782,13 @@ export class LivingPartnerRigManager {
     this.v3GripBatchMat.dispose();
     this.v3GripBatchTex.dispose();
     this.v3NdBatchTex.dispose();
+    this.v3StudioFrontGeom.dispose();
+    this.v3StudioFrontMat.dispose();
+    this.v3StudioFrontTex.dispose();
+    this.v3StudioNdTex.dispose();
+    this.v3StudioFrontGripGeom.dispose();
+    this.v3StudioFrontGripMat.dispose();
+    this.v3StudioFrontGripTex.dispose();
     this.lazyHdStream.dispose();
     this.v3GroundingBatchGeom.dispose();
     this.v3GroundingBatchMat.dispose();
