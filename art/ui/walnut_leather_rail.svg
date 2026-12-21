@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="48" viewBox="0 0 240 48" preserveAspectRatio="none">
+  <defs>
+    <!-- Warm burnished walnut & saddle-leather rail matching 02b_TARGET (kills crushed near-black!) -->
+    <linearGradient id="wl-wood" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#583f28"/>
+      <stop offset="16%" stop-color="#483320"/>
+      <stop offset="56%" stop-color="#372617"/>
+      <stop offset="88%" stop-color="#2a1c10"/>
+      <stop offset="100%" stop-color="#1f140b"/>
+    </linearGradient>
+    <linearGradient id="wl-brass" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#9e7630"/>
+      <stop offset="22%" stop-color="#e5be6a"/>
+      <stop offset="50%" stop-color="#f9e09b"/>
+      <stop offset="78%" stop-color="#e5be6a"/>
+      <stop offset="100%" stop-color="#9e7630"/>
+    </linearGradient>
+    <linearGradient id="wl-brass-v" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff0be"/>
+      <stop offset="35%" stop-color="#dbb158"/>
+      <stop offset="75%" stop-color="#8b6220"/>
+      <stop offset="100%" stop-color="#4a310b"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="240" height="48" fill="url(#wl-wood)"/>
+  <!-- Warm brushed walnut wood-grain micro-streaks -->
+  <line x1="0" y1="12" x2="240" y2="12" stroke="#755537" stroke-opacity="0.22" stroke-width="1"/>
+  <line x1="0" y1="20" x2="240" y2="20" stroke="#1b1108" stroke-opacity="0.34" stroke-width="1.1"/>
+  <line x1="0" y1="28" x2="240" y2="28" stroke="#6f4f32" stroke-opacity="0.18" stroke-width="0.9"/>
+  <line x1="0" y1="36" x2="240" y2="36" stroke="#190f07" stroke-opacity="0.36" stroke-width="1.2"/>
+  <line x1="0" y1="42" x2="240" y2="42" stroke="#694b2f" stroke-opacity="0.16" stroke-width="0.8"/>
+  <!-- Heavy double-bevel brushed-brass top molding -->
+  <rect x="0" y="0" width="240" height="3.2" fill="url(#wl-brass-v)"/>
+  <line x1="0" y1="0.7" x2="240" y2="0.7" stroke="url(#wl-brass)" stroke-width="1"/>
+  <rect x="0" y="3.2" width="240" height="1.4" fill="#1e1308" opacity="0.86"/>
+  <!-- Fine embossed saddle-leather stitching beneath brass rail -->
+  <line x1="2" y1="7.2" x2="238" y2="7.2" stroke="#cfa55b" stroke-opacity="0.44" stroke-width="0.95" stroke-dasharray="5 4"/>
+  <!-- Subtle bottom bronze lip -->
+  <rect x="0" y="46.2" width="240" height="1.8" fill="#5a3f1b" opacity="0.55"/>
+</svg>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="64" viewBox="0 0 160 64">
+  <defs>
+    <linearGradient id="bd-metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff2c6"/>
+      <stop offset="16%" stop-color="#e3ba60"/>
+      <stop offset="52%" stop-color="#a5792d"/>
+      <stop offset="84%" stop-color="#684815"/>
+      <stop offset="100%" stop-color="#3a2507"/>
+    </linearGradient>
+    <linearGradient id="bd-inner-bevel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3b2608"/>
+      <stop offset="50%" stop-color="#1b1104"/>
+      <stop offset="100%" stop-color="#cfa34b"/>
+    </linearGradient>
+    <linearGradient id="bd-body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#223544" stop-opacity="0.96"/>
+      <stop offset="48%" stop-color="#172633" stop-opacity="0.97"/>
+      <stop offset="100%" stop-color="#101b25" stop-opacity="0.98"/>
+    </linearGradient>
+    <radialGradient id="bd-rivet" cx="35%" cy="30%" r="68%">
+      <stop offset="0%" stop-color="#fff8dc"/>
+      <stop offset="52%" stop-color="#d5a84e"/>
+      <stop offset="100%" stop-color="#482f0a"/>
+    </radialGradient>
+  </defs>
+  <path d="M10 1 H150 L159 10 V54 L150 63 H10 L1 54 V10 Z" fill="url(#bd-metal)" stroke="#221404" stroke-width="1.5"/>
+  <path d="M12.2 4.4 H147.8 L155.6 12.2 V51.8 L147.8 59.6 H12.2 L4.4 51.8 V12.2 Z" fill="url(#bd-inner-bevel)"/>
+  <path d="M13.6 6 H146.4 L154 13.6 V50.4 L146.4 58 H13.6 L6 50.4 V13.6 Z" fill="url(#bd-body)" stroke="#080e14" stroke-width="1.1"/>
+  <path d="M15 7.8 H145 L152.2 15 V49 L145 56.2 H15 L7.8 49 V15 Z" fill="none" stroke="#f5d88a" stroke-opacity="0.52" stroke-width="0.95"/>
+  <line x1="12" y1="2.2" x2="148" y2="2.2" stroke="#fff7dc" stroke-opacity="0.86" stroke-width="1.1"/>
+  <circle cx="9.6" cy="9.6" r="2.4" fill="url(#bd-rivet)" stroke="#241504" stroke-width="0.75"/>
+  <circle cx="150.4" cy="9.6" r="2.4" fill="url(#bd-rivet)" stroke="#241504" stroke-width="0.75"/>
+  <circle cx="9.6" cy="54.4" r="2.4" fill="url(#bd-rivet)" stroke="#241504" stroke-width="0.75"/>
+  <circle cx="150.4" cy="54.4" r="2.4" fill="url(#bd-rivet)" stroke="#241504" stroke-width="0.75"/>
+</svg>
