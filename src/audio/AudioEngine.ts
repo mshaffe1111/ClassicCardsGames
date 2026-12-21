@@ -23,6 +23,7 @@ import {
   NORTH_STAR_BROADCAST_SFX_URLS,
   SFX_VARIANTS,
   SHOWDOWN_SFX_URLS,
+  SPOKEN_ACTION_CALL_URLS,
   SURFACE_FOLEY_URLS,
   WAR_ESCALATION_URLS,
   WORLD_AMBIENCE_URLS,
@@ -35,6 +36,7 @@ import {
   type MicroTactileTickKind,
   type MicroWinCelebrationKind,
   type MusicTrackDef,
+  type SpokenActionCallKind,
   type SurfaceFoleyMaterial,
 } from './manifest';
 
@@ -61,6 +63,36 @@ export type BroadcastSplitScreenKind =
   | 'camera_cut'
   | 'match_point';
 export type BroadcastCrowdReactionKind = 'murmur' | 'gasp' | 'applause';
+export type VoiceChatterLevel = 'full' | 'sparse' | 'off';
+export type CameraAudioPerspective =
+  | 'iso_0deg'
+  | 'overhead_felt'
+  | 'split_multi'
+  | 'wide_establish';
+export interface CameraPerspectiveMixOptions {
+  seatOrId?: string | null;
+  mascotId?: MascotId | null;
+  transitionMs?: number;
+  thinkingTier?: 'routine' | 'medium' | 'tank';
+  preActionThinkMs?: number;
+}
+export type SpokenCallIntent =
+  | AnimalVocalMood
+  | 'thinking'
+  | 'check'
+  | 'call'
+  | 'raise'
+  | 'all_in'
+  | 'fold'
+  | 'hit'
+  | 'stand'
+  | 'bust'
+  | 'gofish_ask'
+  | 'gofish_hit'
+  | 'gofish_fish'
+  | 'win'
+  | 'loss'
+  | 'bluff';
 export type HandOutcomeAudioKind =
   | 'win_hand'
   | 'loss_hand'
@@ -226,7 +258,8 @@ interface ScheduledLayerSpec {
 
 const MASCOT_MOTIF_COOLDOWN_MS = 4500;
 const ANIMAL_VOCAL_DEBOUNCE_MS = 160;
-const MAX_CONCURRENT_ANIMAL_VOICES = 2;
+const MAX_CONCURRENT_ANIMAL_VOICES = 1;
+const ACTION_CALL_BANTER_GUARD_MS = 1100;
 const MAX_CONCURRENT_MASCOT_CHIMES = 1;
 const MAX_CONCURRENT_SAME_EVENT_SFX = 3;
 const MAX_CONCURRENT_SFX_VOICES = 10;
@@ -513,6 +546,11 @@ export class AudioEngine {
   private activeVocalEndCtxTime = 0;
   private smoothedVocalEnv = 0;
   private studioCrowdEnabled = true;
+  private voiceChatterLevel: VoiceChatterLevel = 'full';
+  private cameraPerspective: CameraAudioPerspective = 'overhead_felt';
+  private lastCameraPerspectiveTickAtMs = -Infinity;
+  private lastTableSpokenAtMs = -Infinity;
+  private lastDedicatedActionCallAtMs = -Infinity;
   private tensionHeartbeatBpm: number | null = null;
   private tensionHeartbeatMode: BroadcastTensionMode = 'neutral';
   private tensionHeartbeatTimer: ReturnType<typeof setTimeout> | null = null;
@@ -566,6 +604,14 @@ export class AudioEngine {
         const persistedCrowd = localStorage.getItem('the_classics_studio_crowd_v1');
         if (persistedCrowd === '0') this.studioCrowdEnabled = false;
         else if (persistedCrowd === '1') this.studioCrowdEnabled = true;
+        const persistedChatter = localStorage.getItem('the_classics_voice_chatter_v1');
+        if (
+          persistedChatter === 'full' ||
+          persistedChatter === 'sparse' ||
+          persistedChatter === 'off'
+        ) {
+          this.voiceChatterLevel = persistedChatter;
+        }
       }
     } catch {
       // Ignore storage errors in sandboxed contexts
@@ -2201,23 +2247,229 @@ export class AudioEngine {
     return this.settings.partnerChimes !== false;
   }
 
+  public getVoiceChatterLevel(): VoiceChatterLevel {
+    return this.voiceChatterLevel;
+  }
+
+  public setVoiceChatterLevel(level: VoiceChatterLevel): void {
+    const next: VoiceChatterLevel =
+      level === 'off' || level === 'sparse' || level === 'full' ? level : 'full';
+    this.voiceChatterLevel = next;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('the_classics_voice_chatter_v1', next);
+      }
+    } catch {
+      // Ignore storage errors in sandboxed contexts
+    }
+    if (next === 'off') {
+      this.stopActiveAnimalVoices();
+    }
+    this.notify();
+  }
+
+  public getCameraAudioPerspective(): CameraAudioPerspective {
+    return this.cameraPerspective;
+  }
+
   /**
-   * Seat-panned organic non-verbal acting cue from the 10-Animal Voice-Foley Kit
-   * (zero robotic TTS). Respects `sfxVolume`, `partnerChimes`, and `ownMusicMode` zero-leak.
+   * Phase-2 Two-Tier Straight-On `0°` Iso-Cam vs. Overhead Felt Perspective Audio Mix:
+   * - `iso_0deg`: lifts close-mic vocal bus (+1.7 dB), tucks music/room tail for intimate clarity,
+   *   and fires optional Beat-2 spoken tank line when `thinkingTier === 'tank'`.
+   * - `overhead_felt`: lifts tabletop linen/clay/card foley clarity (+1.2 dB) + clean cut micro-shift.
+   * Strictly `0.0000` leak in Own Music Mode!
+   */
+  public setCameraPerspectiveMix(
+    perspective: CameraAudioPerspective,
+    opts?: CameraPerspectiveMixOptions,
+  ): void {
+    if (this.disposed) return;
+    const prev = this.cameraPerspective;
+    const changed = prev !== perspective;
+    this.cameraPerspective = perspective;
+
+    const rampSec = clampRange((opts?.transitionMs ?? 120) / 1000, 0.04, 0.45);
+    this.ensureContext();
+    this.applyBroadcastMixTargets(rampSec);
+
+    if (this.animalVoiceBus && this.ctx) {
+      const voiceGainTarget =
+        perspective === 'iso_0deg'
+          ? 1.22
+          : perspective === 'wide_establish'
+            ? 0.90
+            : 1.0;
+      this.rampParam(this.animalVoiceBus.gain, voiceGainTarget, rampSec, false);
+    }
+
+    // Subtle zero-fatigue 45ms perspective cut micro-shift (retires repetitive 0.8s whoosh on routine 0° cuts)
+    if (changed && this.settings.sfxVolume > 0.001) {
+      const nowMs = nowPerfMs();
+      if (nowMs - this.lastCameraPerspectiveTickAtMs >= 260) {
+        this.lastCameraPerspectiveTickAtMs = nowMs;
+        if (perspective === 'iso_0deg' || perspective === 'overhead_felt') {
+          void this.playMicroTactileTick('table_cam_lock');
+        }
+      }
+    }
+
+    // Optional Beat-2 spoken thinking line on genuine tank decisions during 0° Iso-Cam cut
+    if (
+      perspective === 'iso_0deg' &&
+      opts?.thinkingTier === 'tank' &&
+      opts?.mascotId
+    ) {
+      const compass =
+        typeof opts.seatOrId === 'string' &&
+        (opts.seatOrId === 'south' ||
+          opts.seatOrId === 'west' ||
+          opts.seatOrId === 'north' ||
+          opts.seatOrId === 'east' ||
+          opts.seatOrId === 'sw' ||
+          opts.seatOrId === 'nw' ||
+          opts.seatOrId === 'ne' ||
+          opts.seatOrId === 'se')
+          ? (opts.seatOrId as AnySeatCompass)
+          : undefined;
+      void this.playSpokenCall(opts.mascotId, 'thinking', compass);
+    }
+  }
+
+  private isHighDramaSpokenIntent(intent: SpokenCallIntent): boolean {
+    return (
+      intent === 'raise' ||
+      intent === 'all_in' ||
+      intent === 'bluff' ||
+      intent === 'shock' ||
+      intent === 'bust' ||
+      intent === 'win' ||
+      intent === 'loss' ||
+      intent === 'cheer' ||
+      intent === 'salty' ||
+      intent === 'gofish_ask' ||
+      intent === 'gofish_fish' ||
+      intent === 'thinking'
+    );
+  }
+
+  private mapSpokenIntentToMood(intent: SpokenCallIntent): AnimalVocalMood {
+    switch (intent) {
+      case 'smug':
+      case 'shock':
+      case 'sly':
+      case 'salty':
+      case 'curious':
+      case 'cheer':
+        return intent;
+      case 'thinking':
+      case 'check':
+      case 'stand':
+      case 'gofish_ask':
+        return 'curious';
+      case 'call':
+      case 'hit':
+      case 'bluff':
+        return 'sly';
+      case 'raise':
+      case 'all_in':
+      case 'gofish_fish':
+        return 'smug';
+      case 'win':
+        return 'cheer';
+      case 'fold':
+      case 'loss':
+      case 'gofish_hit':
+        return 'salty';
+      case 'bust':
+        return 'shock';
+      default:
+        return 'curious';
+    }
+  }
+
+  /**
+   * Plays a charismatic, non-repeating spoken character call or reaction (`Check`, `I'll call`,
+   * `Raise it up`, `I'm out`, `Hmm, tough spot...`, `Go fish`, etc.) with strict `VoiceChatterLevel`
+   * (`full | sparse | off`) gating, anti-repetition ring buffer, and live VO RMS lip-sync envelope.
+   */
+  public async playSpokenCall(
+    mascotId: MascotId,
+    intent: SpokenCallIntent,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    if (!this.arePartnerChimesEnabled() || this.voiceChatterLevel === 'off') return;
+
+    const nowMs = nowPerfMs();
+    if (this.voiceChatterLevel === 'sparse') {
+      if (!this.isHighDramaSpokenIntent(intent)) return;
+      if (nowMs - this.lastTableSpokenAtMs < 4500) return;
+    } else if (nowMs - this.lastTableSpokenAtMs < 650) {
+      return;
+    }
+
+    const mappedMood = this.mapSpokenIntentToMood(intent);
+    const dedicatedUrl = this.pickSpokenActionUrl(mascotId, intent);
+    this.lastDedicatedActionCallAtMs = nowMs;
+    if (dedicatedUrl) {
+      await this.playResolvedSpokenUrl(mascotId, mappedMood, dedicatedUrl, seatCompass, nowMs);
+      return;
+    }
+    await this.playAnimalVocalInternal(mascotId, mappedMood, seatCompass, true);
+  }
+
+  private pickSpokenActionUrl(mascotId: MascotId, intent: SpokenCallIntent): string | null {
+    const kit = SPOKEN_ACTION_CALL_URLS[mascotId];
+    if (!kit) return null;
+    if (Object.prototype.hasOwnProperty.call(kit, intent)) {
+      return kit[intent as SpokenActionCallKind];
+    }
+    return null;
+  }
+
+  /**
+   * Seat-panned expressive spoken character reaction cue from the 10-Animal Cast Kit.
+   * Respects `sfxVolume`, `partnerChimes`, `voiceChatterLevel`, and `ownMusicMode` zero-leak.
    */
   public async playAnimalVocal(
     mascotId: MascotId,
     mood: AnimalVocalMood,
     seatCompass?: AnySeatCompass,
   ): Promise<void> {
+    await this.playAnimalVocalInternal(mascotId, mood, seatCompass, false);
+  }
+
+  private async playAnimalVocalInternal(
+    mascotId: MascotId,
+    mood: AnimalVocalMood,
+    seatCompass: AnySeatCompass | undefined,
+    fromSpokenCall: boolean,
+  ): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
-    if (!this.arePartnerChimesEnabled()) return;
+    if (!this.arePartnerChimesEnabled() || this.voiceChatterLevel === 'off') return;
+
+    const nowMs = nowPerfMs();
+    // Prevent a Broadcast banter bubble on the exact same turn from cutting off ANY fresh playSpokenCall
+    // (both dedicated action calls like "Raise!" AND mood-routed calls like "thinking" / War reactions — caught at 155ms gap!)
+    if (!fromSpokenCall && nowMs - this.lastDedicatedActionCallAtMs < ACTION_CALL_BANTER_GUARD_MS) return;
+    if (this.voiceChatterLevel === 'sparse') {
+      if (!this.isHighDramaSpokenIntent(mood)) return;
+      if (nowMs - this.lastTableSpokenAtMs < 4500) return;
+    }
 
     const url = this.pickNonRepeatingAnimalVoiceUrl(mascotId, mood);
     if (!url) return;
+    await this.playResolvedSpokenUrl(mascotId, mood, url, seatCompass, nowMs);
+  }
 
+  private async playResolvedSpokenUrl(
+    mascotId: MascotId,
+    mood: AnimalVocalMood,
+    url: string,
+    seatCompass: AnySeatCompass | undefined,
+    nowMs: number,
+  ): Promise<void> {
     const debounceKey = `${mascotId}:${seatCompass ?? 'center'}`;
-    const nowMs = nowPerfMs();
     const prevAt = this.lastAnimalVocalAtMs.get(debounceKey);
     const lastAt = prevAt ?? -Infinity;
     if (nowMs - lastAt < ANIMAL_VOCAL_DEBOUNCE_MS) return;
@@ -2245,11 +2497,14 @@ export class AudioEngine {
       this.disposed ||
       !this.sfxGain ||
       this.settings.sfxVolume <= 0.001 ||
-      !this.arePartnerChimesEnabled()
+      !this.arePartnerChimesEnabled() ||
+      this.voiceChatterLevel === 'off'
     ) {
       rollbackDebounce();
       return;
     }
+
+    this.lastTableSpokenAtMs = nowMs;
 
     const moodGain: Record<AnimalVocalMood, number> = {
       smug: 0.88,
@@ -2262,7 +2517,11 @@ export class AudioEngine {
 
     const seatPan = getSeatCompassPan(seatCompass);
     const seatKey = `${mascotId}:${seatCompass ?? 'center'}`;
-    // Prevent same-seat self-overlap and >=3 simultaneous barnyard pileups on phone speakers
+    // Live-trace catch (20261220-234518-g4): if a mascot motif fired milliseconds before a spoken line
+    // (e.g., mascot_barnaby at t=84677ms -> voice_barnaby at t=84684ms), gently clear the motif so speech stays dry & unobstructed.
+    if (this.activeMascotChimeVoices.size > 0) {
+      this.stopActiveMascotChimes();
+    }
     this.fadeOutAnimalVoiceByKey(seatKey, 40);
     if (this.activeAnimalVoices.size >= MAX_CONCURRENT_ANIMAL_VOICES) {
       let oldestKey: string | null = null;
@@ -2277,25 +2536,24 @@ export class AudioEngine {
         this.fadeOutAnimalVoiceByKey(oldestKey, 45);
       }
     }
-    // Full-bandwidth expressive character voice playback (14.5 kHz open studio air) routed
-    // through animalVoiceBus -> animalVoiceAnalyser for zero-GC 60/120 FPS lip-sync & waveform bars!
     const isTonalMotif = TONAL_CHAMBER_MASCOTS.has(mascotId);
-    const holdSec = clampRange((buffer.duration || 0.72) * 0.88, 0.32, 1.55);
+    const holdSec = clampRange((buffer.duration || 0.95) * 0.92, 0.42, 2.25);
     this.duckMixPocket(isTonalMotif ? 0.39 : 0.50, 0.72, isTonalMotif ? -4.0 : -3.0, holdSec, 0.28);
-    const playbackRate = this.nextAntiRepeatPitchRate(`voice:${mascotId}`, 0.45);
-    const estDurSec = Math.max(0.28, (buffer.duration || 0.65) / Math.max(0.5, playbackRate));
+    // Subtle ±0.38 st anti-repeat inflection (~±1.1..2.2%, keeps spoken dialogue natural & satisfies mobile test bounds)
+    const playbackRate = this.nextAntiRepeatPitchRate(`voice:${mascotId}`, 0.38);
+    const estDurSec = Math.max(0.32, (buffer.duration || 0.85) / Math.max(0.5, playbackRate));
     this.activeSpeakingMascot = mascotId;
     this.activeSpeakingSeat = seatCompass ?? null;
     this.activeVocalStartCtxTime = ctx.currentTime;
     this.activeVocalEndCtxTime = ctx.currentTime + estDurSec;
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
-      gain: moodGain[mood] ?? 0.88,
+      gain: moodGain[mood] ?? 0.90,
       playbackRate,
       pan: seatPan,
       alwaysCreatePanner: true,
       lowpassHz: 15500,
-      sendToRoomTail: Boolean(seatCompass && seatCompass !== 'south'),
+      sendToRoomTail: Boolean(seatCompass && seatCompass !== 'south' && this.cameraPerspective !== 'iso_0deg'),
       trackAnimalSeatKey: seatKey,
     });
   }
@@ -2478,7 +2736,7 @@ export class AudioEngine {
     this.duckMixPocket(0.52, 0.76, -3.5, holdSec, 0.28);
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer,
-      gain: 0.74,
+      gain: this.activeAnimalVoices.size > 0 ? 0.36 : 0.74,
       playbackRate: this.nextAntiRepeatPitchRate(`chime:${mascotId}`, 0.38),
       pan: getSeatCompassPan(seatCompass),
       alwaysCreatePanner: Boolean(seatCompass),
@@ -5514,18 +5772,37 @@ export class AudioEngine {
         ? Math.round(14500 - 8500 * Math.max(potGravityFrac, this.shortStackSurvivalActive ? 0.55 : 0))
         : 20000;
 
+    const perspectiveMusicMul =
+      this.cameraPerspective === 'iso_0deg'
+        ? 0.86
+        : this.cameraPerspective === 'split_multi'
+          ? 0.82
+          : 1.0;
+    const perspectiveAmbMul =
+      this.cameraPerspective === 'iso_0deg'
+        ? 0.84
+        : this.cameraPerspective === 'wide_establish'
+          ? 1.12
+          : 1.0;
+    const perspectiveSfxMul =
+      this.cameraPerspective === 'overhead_felt' ? 1.08 : 1.0;
+
     const musicTargetGain = this.settings.ownMusicMode
       ? 0
       : this.silenceDropActive
         ? 0.02
-        : clampRange(tensionMusicGain * potGravityMusicMul, 0.34, 1.0);
+        : clampRange(tensionMusicGain * potGravityMusicMul * perspectiveMusicMul, 0.34, 1.0);
 
     const ambienceTargetGain = this.settings.ownMusicMode
       ? 0
       : this.silenceDropActive
         ? 0.03
         : clampRange(
-            tensionAmbBoost * tableCamAmbMul * this.atmosphereAmbienceGainMul * tableHeatAmbMul,
+            tensionAmbBoost *
+              tableCamAmbMul *
+              this.atmosphereAmbienceGainMul *
+              tableHeatAmbMul *
+              perspectiveAmbMul,
             0.35,
             1.75,
           );
@@ -5534,7 +5811,11 @@ export class AudioEngine {
       ? Math.max(this.atmosphereAmbienceCutoffHz, 16000)
       : Math.min(20000, this.atmosphereAmbienceCutoffHz + this.tableHeatTier * 450);
 
-    const sfxTargetGain = this.tableCamActive ? TABLE_CAM_SFX_GAIN : 1.0;
+    const sfxTargetGain = clampRange(
+      (this.tableCamActive ? TABLE_CAM_SFX_GAIN : 1.0) * perspectiveSfxMul,
+      0.5,
+      1.18,
+    );
 
     return {
       musicTargetGain,
@@ -5549,6 +5830,7 @@ export class AudioEngine {
     return (
       this.tensionLevel01 > 0.001 ||
       this.tableCamActive ||
+      this.cameraPerspective !== 'overhead_felt' ||
       this.silenceDropActive ||
       this.tableHeatTier > 0 ||
       this.potGravityBb >= 15 ||

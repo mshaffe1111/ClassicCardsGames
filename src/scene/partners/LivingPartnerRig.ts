@@ -386,7 +386,8 @@ export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
     northFanWidthScale: 0.78,
   },
   pip: {
-    northGripUv: [0.495, 0.908],
+    // BUG-P2-G2-05 FIX: Lift & shift Glimmer's North card fan snugly into his cupped left talon + right wrist so ZERO isolated thumb-tip pokes through the card center!
+    northGripUv: [0.525, 0.858],
     // Pixel-locked dead into Glimmer's front holding talon (west_grip_cap centroid u=0.538..0.650 — ZERO detached floating cards!)
     westGripUv: [0.616, 0.448],
     westFeetUv: [0.610, 0.966, 0.833, 0.930],
@@ -1389,7 +1390,16 @@ export class LivingPartnerRigManager {
       : 0.072 * THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) * (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
     const radialArch = Math.max(0.0, 1.0 - nx * nx);
     const bulgeZ = radialArch * headChestRound;
-    const rearTailRecessZ = 0;
+    // BUG-P2-CLIP-11 FIX: Recess Sunny's bushy golden rear tail cleanly BEHIND his chair backrest slats on full-body side seats!
+    let rearTailRecessZ = 0;
+    if (slot.mascotId === 'clover' && slot.v3FullSeatedSide && zLayerOffset === 0) {
+      const uImgTail = slot.v3MirrorX ? 0.5 - nx * 0.5 : 0.5 + nx * 0.5;
+      const tailU = 1.0 - THREE.MathUtils.smoothstep(uImgTail, 0.17, 0.27);
+      const tailV =
+        THREE.MathUtils.smoothstep(vImg, 0.53, 0.60) *
+        (1.0 - THREE.MathUtils.smoothstep(vImg, 0.70, 0.78));
+      rearTailRecessZ = -0.072 * tailU * tailV;
+    }
     // Subtle Layer-1 chest recess strictly behind the held-card fan UV window (ONLY on Layer-1 bust, zLayerOffset === 0!)
     let fanPocketRecessZ = 0;
     if (zLayerOffset === 0 && slot.handCount > 0) {
@@ -1511,10 +1521,13 @@ export class LivingPartnerRigManager {
             vec3 srgbLow = straightSrgb / 12.92;
             vec3 srgbHigh = pow((straightSrgb + vec3(0.055)) / 1.055, vec3(2.4));
             vec3 rawLin = mix(srgbLow, srgbHigh, step(vec3(0.04045), straightSrgb));
-            // Filmic stop-motion chromatic & velvet-shadow richness anchor (prevents ACESFilmic desaturation washout on dark fur, emerald eyes & knitwear!)
-            vec3 richLin = pow(max(rawLin, vec3(0.0001)), vec3(1.07));
-            float rawLinLuma = dot(richLin, vec3(0.2126, 0.7152, 0.0722));
-            diffuseColor.rgb = clamp(mix(vec3(rawLinLuma), richLin, 1.13), vec3(0.0), vec3(1.0));
+            // [PROD-P0-CHAR-SHADOW] Shadow-preserving Laika 3-point fill curve: NEVER crush dark character crevices/mouths/denim/fur with pow(>1.0)!
+            // Lifts ONLY deep shadows (< 0.24 linear) gently out of ACESFilmic's black toe while preserving crisp midtones & dark pupil cores across all 10 cast & 6 venues.
+            float rawLinLuma0 = dot(rawLin, vec3(0.2126, 0.7152, 0.0722));
+            float shadowLiftMask = 1.0 - smoothstep(0.015, 0.24, rawLinLuma0);
+            vec3 liftedLin = mix(rawLin, pow(max(rawLin, vec3(0.0008)), vec3(0.86)), shadowLiftMask * 0.72);
+            float rawLinLuma = dot(liftedLin, vec3(0.2126, 0.7152, 0.0722));
+            diffuseColor.rgb = clamp(mix(vec3(rawLinLuma), liftedLin, 1.04), vec3(0.0), vec3(1.0));
 
             // 1. Physical Under-Table Overhang Shadow: darkens laps, thighs & knees tucked beneath the Y=0 tabletop slab!
             float dropBelowTable = max(0.0, -vV3WorldPos.y);
@@ -1553,40 +1566,40 @@ export class LivingPartnerRigManager {
             float inTableCanopy = 1.0 - smoothstep(-0.08, 0.34, tblDist);
             float depthFade = mix(1.0, 0.82, smoothstep(0.18, 0.62, dropBelowTable));
             float shadStr = uV3IsPark > 0.5
-              ? 0.62
+              ? 0.24
               : (isKitchenM > 0.5
-                  ? 0.54
+                  ? 0.20
                   : (isAquariumM > 0.5
-                      ? 0.66
+                      ? 0.22
                       : (isConservM > 0.5
-                          ? 0.60
-                          : (isPullmanM > 0.5 ? 0.62 : (isVelvetM > 0.5 ? 0.60 : 0.42)))));
+                          ? 0.22
+                          : (isPullmanM > 0.5 ? 0.24 : (isVelvetM > 0.5 ? 0.22 : 0.20)))));
             float underTableShadow = 1.0 - underYMask * inTableCanopy * depthFade * shadStr;
-            // Lower-body room depth falloff: jeans, shins & boots below tabletop naturally recede into ambient floor shadow (kills bright paper-doll legs!)
-            float lowerBodyDepth = mix(0.68, 1.0, smoothstep(-0.52, 0.04, vV3WorldPos.y));
+            // [BUG-RM1-07B / PROD-P0-CHAR-SHADOW] Grounded lower-body ambient depth without crushing jeans/legs/denim into dead charcoal!
+            float lowerBodyDepth = mix(0.89, 1.0, smoothstep(-0.56, 0.04, vV3WorldPos.y));
             vec3 shadowTint = isKitchenM > 0.5
-              ? mix(vec3(0.84, 0.78, 0.72), vec3(1.0), underTableShadow)
+              ? mix(vec3(0.88, 0.84, 0.78), vec3(1.0), underTableShadow)
               : (isAquariumM > 0.5
-                  ? mix(vec3(0.54, 0.76, 0.88), vec3(1.0), underTableShadow)
+                  ? mix(vec3(0.72, 0.84, 0.92), vec3(1.0), underTableShadow)
                   : (isConservM > 0.5
-                      ? mix(vec3(0.82, 0.70, 0.62), vec3(1.0), underTableShadow)
+                      ? mix(vec3(0.86, 0.78, 0.72), vec3(1.0), underTableShadow)
                       : (isPullmanM > 0.5
-                          ? mix(vec3(0.66, 0.74, 0.88), vec3(1.0), underTableShadow)
+                          ? mix(vec3(0.76, 0.82, 0.92), vec3(1.0), underTableShadow)
                           : (isVelvetM > 0.5
-                              ? mix(vec3(0.68, 0.78, 0.74), vec3(1.0), underTableShadow)
-                              : mix(vec3(0.76, 0.82, 0.94), vec3(1.0), underTableShadow)))));
-            diffuseColor.rgb *= underTableShadow * lowerBodyDepth * mix(vec3(1.0), shadowTint, 0.52);
+                              ? mix(vec3(0.78, 0.84, 0.82), vec3(1.0), underTableShadow)
+                              : mix(vec3(0.82, 0.86, 0.94), vec3(1.0), underTableShadow)))));
+            diffuseColor.rgb *= underTableShadow * lowerBodyDepth * mix(vec3(1.0), shadowTint, 0.34);
 
             // 2. Boot / Floor-Contact Grounding AO + Tight 3mm Tabletop Paw/Elbow Contact AO (01b Hector & 02b Gus!)
-            float bootAo = mix(0.26, 1.0, smoothstep(-0.74, -0.48, vV3WorldPos.y));
-            float tableRimContactAo = 1.0 - (1.0 - smoothstep(-0.008, 0.036, vV3WorldPos.y)) * smoothstep(-0.042, 0.006, vV3WorldPos.y) * 0.34;
+            float bootAo = mix(0.74, 1.0, smoothstep(-0.74, -0.48, vV3WorldPos.y));
+            float tableRimContactAo = 1.0 - (1.0 - smoothstep(-0.008, 0.036, vV3WorldPos.y)) * smoothstep(-0.042, 0.006, vV3WorldPos.y) * 0.16;
             diffuseColor.rgb *= bootAo * tableRimContactAo;
 
-            // 3. Held-Card Chest Contact Shadow (bust layer only: deep grounded drop shadow cast by held card fan onto sweater/denim!)
+            // 3. Held-Card Chest Contact Shadow (soft grounded drop shadow cast by held card fan without crushing denim/cardigans black!)
             if (uV3IsGripLayer < 0.5) {
               vec2 dGrip = (vV3SlotUv.xy - (vV3GripMeta + vec2(0.0, -0.048))) / vec2(0.155, 0.110);
               float cardChestShad = exp(-dot(dGrip, dGrip) * 1.45) * (1.0 - smoothstep(-0.045, 0.025, vV3SlotUv.y - vV3GripMeta.y));
-              diffuseColor.rgb *= 1.0 - cardChestShad * 0.52;
+              diffuseColor.rgb *= 1.0 - cardChestShad * 0.22;
               // 4. Table-Cam Overhead Pitch Feather (>58 deg): smoothly fades upper torsos first, then cleanly fades
               //    the entire bust plate to 0.0 by uV3OverheadFeather >= 0.85 so ZERO half-chopped side faces/ears poke into edges!
               if (uV3OverheadFeather > 0.005) {
@@ -1607,12 +1620,15 @@ export class LivingPartnerRigManager {
           `{
             // Linear HDR scene-integrated lighting right BEFORE ACESFilmic tone mapping!
             vec3 v3BaseN = normalize(vV3WorldNormal);
+            vec3 v3MacroN = v3BaseN;
             vec3 v3N = v3BaseN;
             vec3 v3V = normalize(cameraPosition - vV3WorldPos);
             float aboveTable = smoothstep(-0.12, 0.10, vV3WorldPos.y);
             // Strict solid-interior alpha clamp: NEVER illuminate semi-transparent 0.05..0.60 rembg fringe pixels into a glowing halo box!
             float solidAlphaMask = smoothstep(0.65, 0.92, diffuseColor.a);
             float baseLuma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+            // Protect facial eye sockets from high-contrast sclera/lash Sobel normal spikes & rim blowouts ([S21-DEFECT-01]!)
+            float faceEyeSafe = smoothstep(0.13, 0.19, vV3SlotUv.y) * (1.0 - smoothstep(0.32, 0.40, vV3SlotUv.y)) * (1.0 - smoothstep(0.17, 0.30, abs(vV3SlotUv.x - 0.5))) * aboveTable;
             // Real-time Baked North Star Normal+Depth Relighting (RGB = [nx, ny, depth]) + slot-clamped Sobel micro-relief!
             float furMicroDetail = 0.0;
             float ndDepth = 0.52;
@@ -1624,7 +1640,7 @@ export class LivingPartnerRigManager {
               vec3 v3Right = normalize(cross(vec3(0.0, 1.0, 0.0), v3BaseN) + vec3(0.0001, 0.0, 0.0));
               vec3 v3Up = normalize(cross(v3BaseN, v3Right));
 
-              // Sample lazy-streamed full-range 512px baked Normal+Depth atlas (0 extra draw calls!)
+              // Sample lazy-streamed full-range baked Normal+Depth atlas (0 extra draw calls!)
               vec3 ndSample = texture2D(uV3NdMap, vMapUv).rgb;
               hasBakedNd = smoothstep(0.02, 0.08, ndSample.b);
               ndDepth = mix(0.52, ndSample.b, hasBakedNd);
@@ -1647,13 +1663,35 @@ export class LivingPartnerRigManager {
               float gx = clamp((lL - lR) * 2.4 * flipSign, -0.58, 0.58);
               float gy = clamp((lD - lU) * 2.4, -0.58, 0.58);
               furMicroDetail = clamp(length(vec2(gx, gy)) * 1.4, 0.0, 1.0) * edgeSafe;
+              // [PROD-P0-CHAR-SHADOW / AUDITOR NUCLEAR CATCH] Zero-bias GPU 4-tap Unsharp Micro-Detail Sharpening!
+              // v3BustBatchTex uses THREE.NoColorSpace (raw sRGB), so we MUST compare center texel & 4 neighbors BOTH in raw sRGB space
+              // (NEVER linearCenter - srgbNbrAvg, which subtracted -0.06 linear from every shadow/midtone across all 10 animals!).
+              vec4 tC = texture2D(map, vMapUv);
+              vec3 cSrgb = clamp(tC.rgb / max(tC.a, 0.01), vec3(0.0), vec3(1.0));
+              vec3 nbrSrgb = clamp(
+                0.25 * (
+                  tL.rgb / max(tL.a, 0.01) +
+                  tR.rgb / max(tR.a, 0.01) +
+                  tD.rgb / max(tD.a, 0.01) +
+                  tU.rgb / max(tU.a, 0.01)
+                ),
+                vec3(0.0),
+                vec3(1.0)
+              );
+              vec3 srgbDetail = clamp((cSrgb - nbrSrgb) * 1.18, vec3(-0.14), vec3(0.24));
+              vec3 crispBoost = srgbDetail * (diffuseColor.rgb * 0.72 + vec3(0.08)) * edgeSafe * (1.0 - faceEyeSafe * 0.65);
+              gl_FragColor.rgb = max(vec3(0.0), gl_FragColor.rgb + crispBoost * solidAlphaMask);
+              // Smooth macro 3D form normal drives Fresnel rims (ZERO jagged eyeball/lash rim scars!)
+              float eyeDamp = 1.0 - faceEyeSafe * 0.78;
+              vec3 macroPerturb = (v3Right * ndXy.x + v3Up * ndXy.y) * (0.28 * hasBakedNd * solidAlphaMask * eyeDamp);
+              v3MacroN = normalize(v3BaseN + macroPerturb);
               // Blend sculpted macro 3D form normals (baked ND) + micro fur/denim relief!
-              vec3 bakedPerturb = (v3Right * ndXy.x + v3Up * ndXy.y) * (0.64 * hasBakedNd * solidAlphaMask);
-              vec3 microPerturb = (v3Right * gx + v3Up * gy) * (mix(0.52, 0.28, hasBakedNd) * edgeSafe * solidAlphaMask);
+              vec3 bakedPerturb = (v3Right * ndXy.x + v3Up * ndXy.y) * (0.56 * hasBakedNd * solidAlphaMask * eyeDamp);
+              vec3 microPerturb = (v3Right * gx + v3Up * gy) * (mix(0.46, 0.24, hasBakedNd) * edgeSafe * solidAlphaMask * (1.0 - faceEyeSafe * 0.88));
               v3N = normalize(v3BaseN + bakedPerturb + microPerturb);
             }
             #endif
-            float ndotv = clamp(dot(v3N, v3V), 0.0, 1.0);
+            float ndotv = clamp(dot(v3MacroN, v3V), 0.0, 1.0);
             float fresnel3d = pow(1.0 - ndotv, 1.90);
             float furCrownZone = 1.0 - smoothstep(0.12, 0.30, vV3SlotUv.y);
             float upperBodyZone = 1.0 - smoothstep(0.40, 0.72, vV3SlotUv.y);
@@ -1739,32 +1777,37 @@ export class LivingPartnerRigManager {
               vec3 morningKiss = vec3(1.00, 1.01, 1.00) * diffuseColor.rgb * crownKiss * 0.14;
               gl_FragColor.rgb += (morningRim + sageLinenBounce + morningKiss) * solidAlphaMask;
             } else if (isAquariumM > 0.5) {
-              // NORTH STAR 02b ABYSSAL NAUTILUS GALLERY: Dual-Sided Cinema Lighting + BUG-NS-CIRCLED-02 Dark-Fur Rescue!
-              // Warm 2700K caged bulkhead ship lanterns (viewer-right) vs cool 6500K pelagic tank cyan rim (viewer-left/back)
-              // + balanced front-overhead 3200K portrait key so BOTH eyes & dark tabby/magpie fur NEVER crush to pitch black!
-              vec3 lanternRightDir = normalize(vec3(0.72, 0.36, 0.60));
-              vec3 overheadKeyDir = normalize(vec3(0.0, 0.68, 0.73));
-              vec3 tankLeftBackDir = normalize(vec3(-0.74, 0.42, -0.52));
-              float lanternSide = smoothstep(-0.36, 0.84, dot(v3N, lanternRightDir));
-              float overheadSide = smoothstep(-0.42, 0.80, dot(v3N, overheadKeyDir));
-              float tankLeftSide = smoothstep(-0.28, 0.82, dot(v3N, tankLeftBackDir));
-              float keyWrap = max(overheadSide * 0.82, lanternSide);
-              // Keep shadow floor rich deep slate-teal (min 0.78 on upper portrait — ZERO rgb(2,2,2) one-eyed Cleo crush!)
-              vec3 galleryGrade = mix(vec3(0.76, 0.86, 0.94), vec3(1.22, 1.06, 0.88), keyWrap);
-              gl_FragColor.rgb *= mix(vec3(0.86, 0.91, 0.95), galleryGrade, 0.48 + 0.44 * aboveTable);
+              // NORTH STAR 02b ABYSSAL NAUTILUS GALLERY: Bold Directional Warm-Right Bulkhead Lantern Key vs Cool-Left Pelagic Shadow!
+              // Kills flat additive cutout lighting: viewer-right cheek/denim catches warm 2700K ship lantern (1.28x) while viewer-left cheek/torso
+              // drops into rich sculpted oceanic shadow (0.66..0.76x), separated by crisp warm right rim + cyan left tank backlight + glowing ear SSS + 3mm table contact AO!
+              vec3 lanternRightDir = normalize(vec3(0.84, 0.34, 0.42));
+              vec3 tankLeftBackDir = normalize(vec3(-0.82, 0.38, -0.42));
+              float lanternSide = smoothstep(-0.34, 0.78, dot(v3N, lanternRightDir));
+              float tankLeftSide = smoothstep(-0.28, 0.80, dot(v3N, tankLeftBackDir));
+              // True 3-point directional key/fill balance matching 02b_TARGET (creamy natural pink skin + woven denim folds, ZERO crushed black chin/mouth/eye sockets or hot white forehead!)
+              float darkFurMask = 1.0 - smoothstep(0.06, 0.30, baseLuma);
+              vec3 shadowCool = mix(vec3(0.86, 0.91, 0.96), vec3(0.95, 0.97, 1.00), darkFurMask * 0.70);
+              vec3 keyWarm = vec3(1.14, 1.03, 0.90);
+              vec3 galleryGrade = mix(shadowCool, keyWarm, lanternSide);
+              // Razor-tight 3mm elbow/table-rail contact AO STRICTLY AT y ≈ 0.004
+              float railContactAo = 1.0 - (1.0 - smoothstep(0.0, 0.055, abs(vV3WorldPos.y - 0.004))) * 0.12 * (1.0 - uV3IsGripLayer * 0.65);
+              gl_FragColor.rgb *= mix(vec3(0.90, 0.94, 0.97), galleryGrade, 0.54 + 0.46 * aboveTable) * railContactAo;
 
-              // Albedo-safe portrait clarity + dark-fur shadow lift (rescues Cleo's right eye, whiskers & Glimmer's midnight plumage!)
-              float faceClarityMask = (1.0 - smoothstep(0.32, 0.68, vV3SlotUv.y)) * aboveTable;
-              float portraitFront = clamp(dot(v3N, v3V) * 0.72 + 0.28, 0.0, 1.0);
-              vec3 darkFurLift = pow(max(diffuseColor.rgb, vec3(0.002)), vec3(0.84)) * (1.0 - smoothstep(0.04, 0.22, baseLuma)) * 0.26;
-              vec3 aquaWarmFace = (vec3(1.16, 1.00, 0.82) * diffuseColor.rgb * (0.24 + 0.16 * lanternSide) + vec3(1.06, 0.96, 0.88) * darkFurLift) * portraitFront * faceClarityMask;
+              // Warm 3-point portrait & denim shadow-fill rescue across chins, mouths, eye-sockets, fur & denim creases!
+              float faceClarityMask = (1.0 - smoothstep(0.38, 0.82, vV3SlotUv.y)) * aboveTable;
+              float portraitFront = clamp(dot(v3N, v3V) * 0.65 + 0.35, 0.0, 1.0);
+              vec3 darkFurLift = pow(max(diffuseColor.rgb, vec3(0.004)), vec3(0.80)) * darkFurMask * 0.38;
+              // Crisp directional micro-relief key highlight on viewer-right snout, cheek, denim creases & sleeve folds (attenuated over bright forehead highlights!)
+              float westSeatBonus = (1.0 - smoothstep(-0.58, -0.22, vV3WorldPos.x)) * aboveTable;
+              float skinHighlightDamp = 1.0 - smoothstep(0.26, 0.58, baseLuma);
+              vec3 aquaWarmFace = (vec3(1.18, 1.02, 0.84) * diffuseColor.rgb * (0.08 + 0.18 * lanternSide * lanternSide * skinHighlightDamp + westSeatBonus * 0.12) + vec3(1.06, 0.99, 0.93) * darkFurLift) * portraitFront * faceClarityMask;
 
-              // Warm caged-bulkhead lantern amber rim on viewer-right cheek/ear/denim shoulder (02b signature!)
-              float rightLanternRim = pow(1.0 - ndotv, 1.65) * smoothstep(-0.10, 0.72, dot(v3N, lanternRightDir)) * aboveTable * solidAlphaMask;
-              vec3 warmBulkheadRim = vec3(1.32, 0.86, 0.44) * (diffuseColor.rgb * 1.10 + vec3(0.06, 0.036, 0.012)) * rightLanternRim * 0.46;
+              // Bold warm 2700K caged-bulkhead lantern amber rim on viewer-right ear/cheek/denim shoulder (calibrated to rich amber, ZERO blown white >225 ear edge!)
+              float rightLanternRim = pow(1.0 - ndotv, 1.45) * smoothstep(-0.16, 0.66, dot(v3MacroN, lanternRightDir)) * aboveTable * solidAlphaMask * (1.0 - faceEyeSafe * 0.92);
+              vec3 warmBulkheadRim = vec3(1.52, 0.90, 0.34) * (diffuseColor.rgb * 1.12 + vec3(0.085, 0.044, 0.012)) * rightLanternRim * 0.58;
 
-              // Multi-ring optical cyan tank backlight + translucent warm backlit ear SSS (02b glowing ears!)
-              float causticPulse = 0.80 + 0.20 * sin(vV3WorldPos.x * 7.5 + vV3WorldPos.y * 9.0 + uV3Time * 1.45);
+              // Multi-ring optical cyan tank backlight + translucent warm backlit ear SSS (02b glowing coral-pink ears!)
+              float causticPulse = 0.82 + 0.18 * sin(vV3WorldPos.x * 7.5 + vV3WorldPos.y * 9.0 + uV3Time * 1.45);
               float opticalWrap = 0.0;
               #ifdef USE_MAP
               if (uV3IsGripLayer < 0.5 && vV3SlotUv.y < 0.78) {
@@ -1784,25 +1827,25 @@ export class LivingPartnerRigManager {
                 float wrapTight = 1.0 - clamp(aInner, 0.0, 1.0);
                 float wrapWide = 1.0 - clamp(aOuter, 0.0, 1.0);
                 float upperSilhouette = 1.0 - smoothstep(0.46, 0.78, vV3SlotUv.y);
-                opticalWrap = clamp(wrapTight * 0.78 + wrapWide * 0.42, 0.0, 1.0) * upperSilhouette;
+                opticalWrap = clamp(wrapTight * 0.80 + wrapWide * 0.44, 0.0, 1.0) * upperSilhouette;
               }
               #endif
-              float backRimMask = clamp(fresnel3d * 0.58 * (0.28 + 0.72 * upperBodyZone) + opticalWrap * 0.85, 0.0, 1.0)
-                                * (0.48 + 0.52 * tankLeftSide)
-                                * aboveTable * solidAlphaMask;
-              vec3 aquaRimTint = mix(vec3(0.22, 0.90, 1.02), uV3RimColor, 0.16);
+              float backRimMask = clamp(fresnel3d * 0.62 * (0.28 + 0.72 * upperBodyZone) + opticalWrap * 0.90, 0.0, 1.0)
+                                * (0.42 + 0.58 * tankLeftSide)
+                                * aboveTable * solidAlphaMask * (1.0 - faceEyeSafe * 0.92);
+              vec3 aquaRimTint = mix(vec3(0.24, 0.94, 1.06), uV3RimColor, 0.14);
               float headBacklitZone = smoothstep(0.08, 0.34, vV3WorldPos.y);
-              vec3 aquaRim = aquaRimTint * (diffuseColor.rgb * 1.14 + vec3(0.044, 0.120, 0.155) * opticalWrap * headBacklitZone) * backRimMask * 0.54 * causticPulse;
-              // Translucent warm ear subsurface scattering on thin upper-head silhouettes (ndDepth < 0.42 -> warm glowing pink/amber ear rims!)
-              float earThinMask = (1.0 - smoothstep(0.16, 0.44, ndDepth)) * (1.0 - smoothstep(0.24, 0.42, vV3SlotUv.y)) * smoothstep(0.14, 0.36, abs(vV3SlotUv.x - 0.5)) * hasBakedNd;
-              float warmEarTone = smoothstep(0.02, 0.14, diffuseColor.r - diffuseColor.b * 0.55);
-              vec3 earSss = vec3(1.25, 0.52, 0.34) * (diffuseColor.rgb + vec3(0.08, 0.03, 0.02)) * earThinMask * (0.35 + 0.65 * warmEarTone) * (0.45 + 0.55 * max(opticalWrap, lanternSide)) * 0.44;
-              // Wet eye specular catchlight boost inside upper-face eye band
-              float eyeBandMask = smoothstep(0.14, 0.24, vV3SlotUv.y) * (1.0 - smoothstep(0.36, 0.46, vV3SlotUv.y)) * (1.0 - smoothstep(0.22, 0.36, abs(vV3SlotUv.x - 0.5))) * aboveTable;
+              vec3 aquaRim = aquaRimTint * (diffuseColor.rgb * 1.18 + vec3(0.052, 0.135, 0.170) * opticalWrap * headBacklitZone) * backRimMask * 0.60 * causticPulse;
+              // Translucent warm coral-pink ear subsurface scattering on thin upper-head silhouettes (ndDepth < 0.48 — 02b glowing pink pig ears!)
+              float earThinMask = (1.0 - smoothstep(0.14, 0.48, ndDepth)) * (1.0 - smoothstep(0.24, 0.44, vV3SlotUv.y)) * smoothstep(0.12, 0.34, abs(vV3SlotUv.x - 0.5)) * hasBakedNd;
+              float warmEarTone = smoothstep(0.02, 0.12, diffuseColor.r - diffuseColor.b * 0.55);
+              vec3 earSss = vec3(1.42, 0.56, 0.30) * (diffuseColor.rgb + vec3(0.085, 0.032, 0.016)) * earThinMask * (0.42 + 0.58 * warmEarTone) * (0.50 + 0.50 * max(opticalWrap, lanternSide)) * 0.50;
+              // Crisp pinpoint wet eye specular catchlight strictly on bright corneal glint (ZERO wide white-cyan ring blowout on Gus's eye!)
+              float eyeBandMask = smoothstep(0.16, 0.24, vV3SlotUv.y) * (1.0 - smoothstep(0.35, 0.43, vV3SlotUv.y)) * (1.0 - smoothstep(0.20, 0.34, abs(vV3SlotUv.x - 0.5))) * aboveTable;
               vec3 halfEye = normalize(lanternRightDir + v3V);
-              float eyeSpec = pow(max(0.0, dot(v3N, halfEye)), 28.0) * smoothstep(0.20, 0.58, baseLuma) * eyeBandMask * 0.38;
-              vec3 slateBounce = vec3(0.26, 0.72, 0.82) * diffuseColor.rgb * nearTableZone * 0.15;
-              gl_FragColor.rgb += (aquaWarmFace + warmBulkheadRim + aquaRim + earSss + vec3(1.0, 0.96, 0.88) * eyeSpec + slateBounce) * solidAlphaMask;
+              float eyeSpec = pow(max(0.0, dot(v3N, halfEye)), 76.0) * smoothstep(0.48, 0.80, baseLuma) * eyeBandMask * 0.14;
+              vec3 slateBounce = vec3(0.24, 0.68, 0.78) * diffuseColor.rgb * nearTableZone * 0.14;
+              gl_FragColor.rgb += (aquaWarmFace + warmBulkheadRim + aquaRim + earSss + vec3(1.0, 0.95, 0.84) * eyeSpec + slateBounce) * solidAlphaMask;
             } else if (isConservM > 0.5) {
               // SUNLIT GLASS CONSERVATORY: Dual-temperature flickering orange-amber hearth firelight (left) vs crisp golden afternoon garden sun (right)!
               vec3 gardenSunDir = normalize(vec3(0.84, 0.60, 0.32));
@@ -1958,35 +2001,57 @@ export class LivingPartnerRigManager {
               vec3 bounceAdd = uV3BounceColor * diffuseColor.rgb * nearTableZone * 0.10;
               gl_FragColor.rgb += (warmRim + bounceAdd) * solidAlphaMask;
             }
-            // Pure-albedo upper-portrait clarity kiss (ZERO constant grey fog floor! Preserves deep velvet blacks across ALL 6 venues!)
+            // [PROD-P0-CHAR-SHADOW] Universal 3-Point Stop-Motion Soft Wrap-Diffuse & Shadow-Targeted Bounce Fill (ALL 10 animals & ALL 6 venues):
+            // Eliminates crushed charcoal chins, mouths, eye-sockets, cardigans, denim & jeans (bringing charDark36 <= 11% & charShadowP10 >= 32 matching 02b_TARGET!)
+            // strictly in deep shadows (< 0.24 linear) while keeping bright highlights & midtones crisp and punchy!
             {
-              float beautyFacing = clamp(dot(v3N, v3V), 0.0, 1.0);
-              float upperPortrait = (1.0 - smoothstep(0.42, 0.74, vV3SlotUv.y)) * aboveTable;
+              float beautyFacing = clamp(dot(v3N, v3V) * 0.70 + 0.30, 0.0, 1.0);
+              float upperPortrait = (1.0 - smoothstep(0.48, 0.86, vV3SlotUv.y)) * (0.45 + 0.55 * aboveTable);
               vec3 beautyTint = isAquariumM > 0.5
-                ? vec3(0.98, 1.00, 1.02)
+                ? vec3(1.02, 0.98, 0.94)
                 : (isPullmanM > 0.5 || isVelvetM > 0.5 || isConservM > 0.5
-                    ? vec3(1.06, 0.95, 0.82)
-                    : vec3(1.00, 0.99, 0.96));
-              gl_FragColor.rgb += beautyTint * diffuseColor.rgb * beautyFacing * upperPortrait * solidAlphaMask * 0.14;
+                    ? vec3(1.06, 0.96, 0.86)
+                    : vec3(1.00, 0.99, 0.97));
+              float curFragLuma = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+              float shadowRecMask = 1.0 - smoothstep(0.016, 0.22, curFragLuma);
+              vec3 softBounceFloor = isAquariumM > 0.5
+                ? vec3(0.010, 0.012, 0.014)
+                : (isPullmanM > 0.5 || isVelvetM > 0.5 || isConservM > 0.5
+                    ? vec3(0.009, 0.010, 0.010)
+                    : vec3(0.008, 0.009, 0.010));
+              gl_FragColor.rgb += (beautyTint * diffuseColor.rgb * (0.14 + 0.14 * shadowRecMask) * beautyFacing * upperPortrait + softBounceFloor * shadowRecMask * (0.65 + 0.35 * aboveTable)) * solidAlphaMask;
             }
             // BUG-065 Grounded Venue Tabletop Felt-Bounce Uplight (emerald baize in Velvet, cognac leather in Pullman, warm cedar in Park!)
             // Physically kisses undersides of forearms, wrists & chins so characters sit INSIDE the lit 3D table bounce volume!
             vec3 venueFeltBounceCol = isVelvetM > 0.5
-              ? vec3(0.24, 0.68, 0.40)
+              ? vec3(0.28, 0.70, 0.44)
               : (isPullmanM > 0.5
-                  ? vec3(0.94, 0.58, 0.30)
+                  ? vec3(0.96, 0.64, 0.36)
                   : (uV3IsPark > 0.5
-                      ? vec3(0.96, 0.76, 0.48)
-                      : (isAquariumM > 0.5 ? vec3(0.28, 0.72, 0.82) : uV3BounceColor)));
-            float feltBounceReach = smoothstep(-0.02, 0.04, vV3WorldPos.y) * (1.0 - smoothstep(0.08, 0.34, vV3WorldPos.y));
-            float downFacingMask = clamp(0.65 - v3N.y * 0.55, 0.25, 1.0);
-            gl_FragColor.rgb += venueFeltBounceCol * diffuseColor.rgb * feltBounceReach * downFacingMask * solidAlphaMask * 0.16;
-            // Grounded forearm/wrist/hem table-rim contact-AO (weights resting elbows cleanly onto the table rim!)
-            float tableContactAo = mix(0.62, 1.0, smoothstep(-0.018, 0.062, vV3WorldPos.y));
-            gl_FragColor.rgb *= mix(1.0, tableContactAo, 0.88);
-            // Restrained pure-albedo shadow floor (keeps eye detail readable WITHOUT washing out velvet blacks into milky grey!)
-            float safeShadowFloor = (0.11 + 0.05 * aboveTable) * mix(0.55, 1.0, smoothstep(-0.06, 0.10, vV3WorldPos.y));
-            gl_FragColor.rgb = max(gl_FragColor.rgb, diffuseColor.rgb * safeShadowFloor * solidAlphaMask);
+                      ? vec3(0.96, 0.78, 0.54)
+                      : (isAquariumM > 0.5 ? vec3(0.42, 0.76, 0.84) : uV3BounceColor)));
+            float feltBounceReach = smoothstep(-0.02, 0.04, vV3WorldPos.y) * (1.0 - smoothstep(0.10, 0.42, vV3WorldPos.y));
+            float downFacingMask = clamp(0.72 - v3N.y * 0.50, 0.32, 1.0);
+            gl_FragColor.rgb += venueFeltBounceCol * (diffuseColor.rgb + vec3(0.012)) * feltBounceReach * downFacingMask * solidAlphaMask * 0.18;
+            // Grounded forearm/wrist/hem table-rim contact-AO (soft — weights resting elbows cleanly without crushing seated denim/legs!)
+            float tableContactAo = mix(0.90, 1.0, smoothstep(-0.018, 0.062, vV3WorldPos.y));
+            gl_FragColor.rgb *= mix(1.0, tableContactAo, 0.75);
+            // [PROD-P0-CHAR-SHADOW / BUG-RM1-07B] Universal Laika shadow-toe floor across ALL 6 venues & ALL 10 cast (kills dead charcoal lum<36 on chins, mouths, fur & denim without milky pupils!)
+            float safeShadowFloor = (0.32 + 0.08 * aboveTable) * mix(0.90, 1.0, smoothstep(-0.06, 0.10, vV3WorldPos.y));
+            vec3 universalCharToe = isAquariumM > 0.5
+              ? vec3(0.014, 0.018, 0.020)
+              : vec3(0.012, 0.013, 0.015);
+            gl_FragColor.rgb = max(gl_FragColor.rgb, max(diffuseColor.rgb * safeShadowFloor, universalCharToe) * solidAlphaMask);
+            // [PROD-GREYSCALE-CAL] Matte stop-motion highlight shoulder (ALL 10 cast & ALL 6 venues):
+            // Rolls off hot forehead/snout/rim peaks (> 0.26 linear) cleanly into creamy Zone 3-4 clay (p90<=176, p95<=192, ZERO >205 forehead amber even in close-up Go Fish/monitors!)
+            // while preserving 100% of lifted shadows & rich midtone denim/fur body!
+            {
+              float charPostLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+              if (charPostLum > 0.26) {
+                float softCharPeak = 0.26 + (charPostLum - 0.26) / (1.0 + (charPostLum - 0.26) * 1.55);
+                gl_FragColor.rgb *= softCharPeak / max(charPostLum, 0.0001);
+              }
+            }
             // Strictly head/ear backlit atmospheric edge wrap (NEVER on grip caps or lower bodies/jeans/boots — kills cyan/purple halo rings!)
             if (uV3IsGripLayer < 0.5) {
               float backlitCrownOnly = smoothstep(0.16, 0.44, vV3WorldPos.y);
@@ -2048,7 +2113,7 @@ export class LivingPartnerRigManager {
         : 800;
     const isMobileBatch = shortEdge < 500;
     // Ultra-HD character batch resolution: 512x720 per rival on Mobile (2.57x sharper!) and 600x840 on Desktop (1.88x sharper with comfortable <= 70MB VRAM headroom!)
-    const bustSlotW = isMobileBatch ? 512 : 600;
+    const bustSlotW = isMobileBatch ? 768 : 960;
     const bustSlotH = isMobileBatch ? 720 : 840;
     const gripSlotW = isMobileBatch ? 384 : 420;
     const gripSlotH = isMobileBatch ? 512 : 560;
@@ -2787,6 +2852,9 @@ export class LivingPartnerRigManager {
     this.v3GroundingBatchMesh.visible = hasV3 && !hideBustsForOverhead;
     this.v3GroundingBatchMat.opacity = 1.0 - THREE.MathUtils.smoothstep(clamped, 0.35, 0.82);
     for (const slot of this.slots) {
+      if (clamped >= 0.65) {
+        slot.turnCoasterMesh.visible = false;
+      }
       if (!slot.isV3StopMotion) {
         slot.bustMat.opacity = hideBustsForOverhead ? 0.0 : 1.0 - clamped;
         slot.bustMesh.visible = !hideBustsForOverhead;
@@ -2796,6 +2864,22 @@ export class LivingPartnerRigManager {
 
   public getOverheadPitchFeather(): number {
     return this.v3OverheadFeatherUniform.value;
+  }
+
+  /**
+   * [BUG-RM3-06] Temporarily hides off-frame floor grounding quads & tabletop turn coasters during
+   * tight chest-up Dual TV Monitor & PiP scissor passes (slashing 2-4 wasted draws to stay <= 20!).
+   */
+  public setMonitorPassTrim(active: boolean): void {
+    const hideOffFrame = Boolean(active);
+    const hasV3 = this.slots.some((s) => s.isV3StopMotion && s.v3BatchIdx >= 0);
+    const hideForOverhead = this.v3OverheadFeatherUniform.value >= 0.85;
+    this.v3GroundingBatchMesh.visible = hasV3 && !hideForOverhead && !hideOffFrame;
+    if (hideOffFrame) {
+      for (const slot of this.slots) {
+        slot.turnCoasterMesh.visible = false;
+      }
+    }
   }
 
   /**
@@ -3381,20 +3465,17 @@ export class LivingPartnerRigManager {
       const burstKey = slot.v3ActionBurstKey;
       const inActiveBurst = this.latestElapsedSec < slot.v3ActionBurstUntilSec;
       const isRearBust = !slot.v3FullSeatedSide;
-      // Wide-armed / hands-off-cards actions_drama poses (`poker_bet`, `poker_fold`, `win_cheer`):
-      // cleanly fold/hide the rival's held 3D card fan across North, NW, NE, and side seats!
+      // BUG-P2-CLIP-02 FIX: ONLY hide rival held cards on true hands-off folds/cheers (`poker_fold`, `win_cheer`, D:1,0 / D:1,1)!
+      // NEVER vanish an active non-folded Poker rival's 2 hole cards mid-preflop during `poker_bet`!
       const isSidePokerHandsOff =
         slot.v3FullSeatedSide &&
         inActiveBurst &&
-        (burstKey === 'poker_bet' || burstKey === 'poker_fold' || burstKey === 'win_cheer');
+        (burstKey === 'poker_fold' || burstKey === 'win_cheer');
       const isDramaHandsOff =
         isSidePokerHandsOff ||
         (isRearBust &&
-          ((slot.v3ActiveQuadKey.startsWith('D:') && burstKey !== 'tense_clutch') ||
-            (inActiveBurst &&
-              (burstKey === 'poker_bet' ||
-                burstKey === 'poker_fold' ||
-                burstKey === 'win_cheer'))));
+          ((slot.v3ActiveQuadKey === 'D:1,0' || slot.v3ActiveQuadKey === 'D:1,1') ||
+            (inActiveBurst && (burstKey === 'poker_fold' || burstKey === 'win_cheer'))));
       if (isDramaHandsOff) {
         const isBeauShowboat =
           slot.mascotId === 'peacock' &&
@@ -4764,8 +4845,10 @@ export class LivingPartnerRigManager {
       if (slot.isV3StopMotion && slot.v3BatchIdx >= 0) {
         this.requestV3SlotNormalDepth(slot);
       }
-      // In 2P games (1 rival), only display the etched brass coaster on the rival's actual turn — never as an unlabeled disc during the human's turn!
+      // In 2P games (1 rival), only display the etched brass coaster on the rival's actual turn — never as an unlabeled disc during the human's turn,
+      // and NEVER leave a stray green-brass coaster disc on the rail during Steep Above-Table Overhead ([BUG-RM4-05]!)
       slot.turnCoasterMesh.visible =
+        this.v3OverheadFeatherUniform.value < 0.65 &&
         !this.isSlotDepartedHidden(slot) &&
         (rival.isActiveTurn ||
           (rivals.length > 1 && (rival.isSelectedTarget || rival.isTargetable)));
@@ -4840,6 +4923,9 @@ export class LivingPartnerRigManager {
             if (slot.mascotId !== 'pip') {
               gripWorld.y -= 0.016;
             }
+          } else if (slot.mascotId === 'barnaby') {
+            // [BUG-PLAY-OM-01] Keep Gus's side-seat fan nested snugly against his cuffed forearm & cupped trotter (zero detached hoof tip!)
+            gripWorld.y -= 0.008;
           } else if (isPortrait && (compass === 'west' || compass === 'east')) {
             gripWorld.y += 0.008;
           }
@@ -6702,21 +6788,17 @@ export class LivingPartnerRigManager {
           bSlotUv.setXYZW(vi, colFrac, vImg, bMinU, bMaxU);
           bGripMeta.setXY(vi, gripMeshU, gripV);
 
-          // BUG-NS-CIRCLED-03 FIX (Floating Cards Glued to Sunny's & Cleo's Chest):
+          // BUG-NS-CIRCLED-03 + PROD-P2-05 FIX (Floating Cards Glued to Sunny's & Cleo's Chest):
           // Keep Layer-3 front gripping paw cap LOCKED onto held cards across ALL 10 mascots whenever `slot.handCount > 0`
-          // (including Poker two-card holds `A:0,1` AND live expression/reaction frames `R:*`, `D:*`!).
-          // Hide Layer-3 ONLY when hand is empty, Blackjack Dealer is active, or an explicit empty-hand throw/fold/check/cheer burst is playing!
+          // (including `poker_check`, `poker_bet`, `poker_peek` & live reaction frames!) so cards NEVER float without paws!
+          // Hide Layer-3 ONLY when hand is empty, Blackjack Dealer is active, or an explicit fold/win/throw burst is playing!
           const isEmptyHandActionBurst =
             slot.v3ActionBurstKey !== null &&
             this.latestElapsedSec < slot.v3ActionBurstUntilSec &&
             (slot.v3ActionBurstKey === 'toss_play' ||
               slot.v3ActionBurstKey === 'poker_fold' ||
-              slot.v3ActionBurstKey === 'poker_check' ||
               slot.v3ActionBurstKey === 'win_cheer');
-          const isNonHoldActionQuad =
-            slot.v3ActiveQuadKey.startsWith('A:') &&
-            slot.v3ActiveQuadKey !== 'A:0,1' &&
-            slot.v3ActiveQuadKey !== 'A:0,0';
+          const isNonHoldActionQuad = slot.v3ActiveQuadKey === 'A:1,0';
           const hideStaticGripCap =
             slot.handCount <= 0 ||
             this.isSlotDepartedHidden(slot) ||

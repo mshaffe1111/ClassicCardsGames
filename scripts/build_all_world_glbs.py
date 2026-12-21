@@ -382,18 +382,19 @@ def _add_aquarium_gallery_chair(
     walnut_frame,
     walnut_shade,
     teal_leather,
-    verdigris_sabot,
+    chair_iron,
+    chair_brass_rivet,
     node_origin=None,
     leg_segs=10,
 ):
-    """Sculpted Art-Deco dark walnut & deep dark-teal leather gallery chair grounded solidly to FLOOR_Y = -0.74m (1 draw call on MasterWoodPBR)."""
+    """North Star 02b Sculpted Weathered Oak & Riveted Wrought-Iron Marine Armchair grounded solidly to FLOOR_Y = -0.74m (1 draw call on MasterWoodPBR)."""
     orig = (sx, 0.0, sz) if node_origin is None else node_origin
     ca, sa = math.cos(ry), math.sin(ry)
 
     def to_world(lx, lz):
         return (sx + lx * ca + lz * sa, sz - lx * sa + lz * ca)
 
-    # 1. Deep dark-teal upholstered leather seat cushion (top strictly flush at Y = -0.325m matching full-seated V3 cast!)
+    # 1. Deep marine-slate leather seat cushion (top strictly flush at Y = -0.325m matching full-seated V3 cast!)
     wx, wz = to_world(0.0, 0.015)
     b.add_part(
         node_name,
@@ -401,107 +402,149 @@ def _add_aquarium_gallery_chair(
         make_rounded_box_geom(0.43, 0.048, 0.32, corner_r=0.030, bevel=0.011, corner_segs=2, bevel_segs=1, pos=(wx, -0.349, wz), rot=(0.0, ry, 0.0)),
         node_origin=orig,
     )
-    # Sculpted dark Art-Deco walnut seat apron collar framing the cushion
+    # Sculpted dark weathered-oak seat apron collar framing the cushion
     b.add_part(
         node_name,
         walnut_shade,
-        make_rounded_box_geom(0.445, 0.044, 0.335, corner_r=0.026, bevel=0.006, corner_segs=2, bevel_segs=1, pos=(wx, -0.382, wz), rot=(0.0, ry, 0.0)),
+        make_rounded_box_geom(0.448, 0.046, 0.34, corner_r=0.026, bevel=0.006, corner_segs=2, bevel_segs=1, pos=(wx, -0.382, wz), rot=(0.0, ry, 0.0)),
         node_origin=orig,
     )
 
-    # 2. Four dead-vertical fluted Art-Deco dark-walnut legs grounded solidly at FLOOR_Y = -0.74m + verdigris-bronze ankle sabots
-    for lx_c in (-0.175, 0.175):
-        for lz_c in (-0.125, 0.135):
+    # 2. Four dead-vertical weathered-oak legs grounded solidly at FLOOR_Y = -0.74m + dark wrought-iron ankle sabots
+    for lx_c in (-0.180, 0.180):
+        for lz_c in (-0.128, 0.138):
             wx_l, wz_l = to_world(lx_c, lz_c)
             b.add_part(
                 node_name,
                 walnut_frame,
-                make_turned_leg_geom(-0.37, FLOOR_Y + 0.042, r_top=0.023, r_ankle=0.016, segs=leg_segs, pos_xz=(wx_l, wz_l)),
+                make_turned_leg_geom(-0.37, FLOOR_Y + 0.044, r_top=0.023, r_ankle=0.016, segs=leg_segs, pos_xz=(wx_l, wz_l)),
                 node_origin=orig,
             )
             b.add_part(
                 node_name,
-                verdigris_sabot,
-                make_cylinder_geom(0.0175, 0.044, segs=leg_segs, bevel=0.002, pos=(wx_l, FLOOR_Y + 0.022, wz_l)),
+                chair_iron,
+                make_cylinder_geom(0.018, 0.046, segs=leg_segs, bevel=0.002, pos=(wx_l, FLOOR_Y + 0.023, wz_l)),
                 node_origin=orig,
             )
 
-    # 3. Clean Art-Deco lower walnut perimeter H-stretchers locking all 4 legs solid (Y = -0.585m)
-    for side_x in (-0.175, 0.175):
+    # 3. Lower riveted-iron perimeter H-stretchers locking all 4 legs solid (Y = -0.585m)
+    for side_x in (-0.180, 0.180):
         wx, wz = to_world(side_x, 0.005)
-        b.add_part(node_name, walnut_shade, make_simple_box_geom(0.024, 0.026, 0.265, pos=(wx, -0.585, wz), rot=(0.0, ry, 0.0)), node_origin=orig)
-    wx_st, wz_st = to_world(0.0, -0.125)
-    b.add_part(node_name, walnut_shade, make_simple_box_geom(0.35, 0.026, 0.024, pos=(wx_st, -0.585, wz_st), rot=(0.0, ry, 0.0)), node_origin=orig)
+        b.add_part(node_name, chair_iron, make_simple_box_geom(0.022, 0.024, 0.268, pos=(wx, -0.585, wz), rot=(0.0, ry, 0.0)), node_origin=orig)
+    wx_st, wz_st = to_world(0.0, -0.128)
+    b.add_part(node_name, chair_iron, make_simple_box_geom(0.36, 0.024, 0.022, pos=(wx_st, -0.585, wz_st), rot=(0.0, ry, 0.0)), node_origin=orig)
 
-    # 4. Sculpted Art-Deco open-frame walnut & verdigris-bronze chair backrest (ZERO flat solid slab!)
-    #    Twin tapered outer stiles + stepped Art-Deco bronze crest rail + central narrow tufted teal backpad
-    #    leaving architectural light slots so the glowing pelagic aquarium shimmers cleanly around the frame!
-    for sx_s in (-0.205, 0.205):
-        wx_s, wz_s = to_world(sx_s, -0.136)
+    # 4. North Star 02b Sculpted Curved Riveted Wrought-Iron & 5-Slat Contoured Weathered-Oak Captain's Backrest
+    #    Wider curved captain's hoop (+-0.244m) hugging Gus's shoulders with open light slots for the warm bulkhead lanterns!
+    for sx_s in (-0.244, 0.244):
+        wx_s, wz_s = to_world(sx_s, -0.132)
+        b.add_part(
+            node_name,
+            chair_iron,
+            make_rounded_box_geom(0.038, 0.60, 0.036, corner_r=0.011, bevel=0.005, corner_segs=2, bevel_segs=1, pos=(wx_s, -0.022, wz_s), rot=(-0.042, ry, 0.0)),
+            node_origin=orig,
+        )
+    # 5-segment gracefully curved arched riveted wrought-iron top crest hoop (02b signature!)
+    crest_segs = (
+        (-0.205, -0.134, 0.232, 0.26, 0.14),
+        (-0.105, -0.152, 0.254, 0.10, 0.05),
+        (0.000, -0.158, 0.260, 0.00, 0.00),
+        (0.105, -0.152, 0.254, -0.10, -0.05),
+        (0.205, -0.134, 0.232, -0.26, -0.14),
+    )
+    for cx_s, cz_s, cy_s, yaw_s, roll_s in crest_segs:
+        wx_tc, wz_tc = to_world(cx_s, cz_s)
+        b.add_part(
+            node_name,
+            chair_iron,
+            make_rounded_box_geom(0.118, 0.048, 0.038, corner_r=0.014, bevel=0.006, corner_segs=2, bevel_segs=1, pos=(wx_tc, cy_s, wz_tc), rot=(-0.042, ry + yaw_s, roll_s)),
+            node_origin=orig,
+        )
+    # 8 chunky gleaming antique-brass rivets studded cleanly along the curved captain's top crest & shoulder brackets
+    for rx_r, rz_r, ry_r in (
+        (-0.220, -0.112, 0.228), (-0.155, -0.126, 0.246), (-0.090, -0.134, 0.256), (-0.030, -0.138, 0.260),
+        (0.030, -0.138, 0.260), (0.090, -0.134, 0.256), (0.155, -0.126, 0.246), (0.220, -0.112, 0.228),
+    ):
+        wx_r, wz_r = to_world(rx_r, rz_r)
+        b.add_part(
+            node_name,
+            chair_brass_rivet,
+            make_cylinder_geom(0.0085, 0.010, segs=10, bevel=0.0020, pos=(wx_r, ry_r, wz_r), rot=(math.pi * 0.5 - 0.042, ry, 0.0)),
+            node_origin=orig,
+        )
+    # Mid-back curved riveted iron brace bar & lower iron cross-rail
+    wx_mb, wz_mb = to_world(0.0, -0.148)
+    b.add_part(
+        node_name,
+        chair_iron,
+        make_rounded_box_geom(0.47, 0.028, 0.026, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx_mb, 0.046, wz_mb), rot=(-0.042, ry, 0.0)),
+        node_origin=orig,
+    )
+    wx_lr, wz_lr = to_world(0.0, -0.138)
+    b.add_part(
+        node_name,
+        chair_iron,
+        make_rounded_box_geom(0.47, 0.036, 0.032, corner_r=0.008, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(wx_lr, -0.222, wz_lr), rot=(-0.042, ry, 0.0)),
+        node_origin=orig,
+    )
+    # 5 wide contoured weathered-oak barrel slats following the captain's curve (catching warm lantern rim light!)
+    for slat_x, slat_z, slat_yaw in (
+        (-0.174, -0.136, 0.20), (-0.088, -0.148, 0.09), (0.0, -0.152, 0.0), (0.088, -0.148, -0.09), (0.174, -0.136, -0.20),
+    ):
+        wx_sl, wz_sl = to_world(slat_x, slat_z)
         b.add_part(
             node_name,
             walnut_frame,
-            make_rounded_box_geom(0.044, 0.54, 0.044, corner_r=0.014, bevel=0.006, corner_segs=2, bevel_segs=1, pos=(wx_s, -0.042, wz_s), rot=(-0.035, ry, 0.0)),
+            make_rounded_box_geom(0.048, 0.465, 0.024, corner_r=0.009, bevel=0.005, corner_segs=1, bevel_segs=1, pos=(wx_sl, 0.012, wz_sl), rot=(-0.042, ry + slat_yaw, 0.0)),
             node_origin=orig,
         )
-    # Curved/stepped top Art-Deco crest rail + lower rail
-    wx_t, wz_t = to_world(0.0, -0.140)
-    b.add_part(
-        node_name,
-        walnut_frame,
-        make_rounded_box_geom(0.455, 0.068, 0.048, corner_r=0.022, bevel=0.008, corner_segs=2, bevel_segs=1, pos=(wx_t, 0.205, wz_t), rot=(-0.035, ry, 0.0)),
-        node_origin=orig,
-    )
-    wx_b, wz_b = to_world(0.0, -0.145)
-    b.add_part(
-        node_name,
-        verdigris_sabot,
-        make_rounded_box_geom(0.32, 0.022, 0.054, corner_r=0.006, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx_b, 0.244, wz_b), rot=(-0.035, ry, 0.0)),
-        node_origin=orig,
-    )
-    wx_lr, wz_lr = to_world(0.0, -0.132)
-    b.add_part(
-        node_name,
-        walnut_shade,
-        make_rounded_box_geom(0.42, 0.044, 0.038, corner_r=0.010, bevel=0.004, corner_segs=1, bevel_segs=1, pos=(wx_lr, -0.220, wz_lr), rot=(-0.035, ry, 0.0)),
-        node_origin=orig,
-    )
-    # Narrow sculpted center tufted teal medallion pad + twin verdigris vertical flutes flanking it
-    wx_p, wz_p = to_world(0.0, -0.126)
-    b.add_part(
-        node_name,
-        teal_leather,
-        make_rounded_box_geom(0.24, 0.35, 0.042, corner_r=0.026, bevel=0.012, corner_segs=2, bevel_segs=1, pos=(wx_p, -0.015, wz_p), rot=(-0.035, ry, 0.0)),
-        node_origin=orig,
-    )
-    for sx_rib in (-0.148, 0.148):
-        wx_r, wz_r = to_world(sx_rib, -0.134)
+
+    # 5. North Star 02b Prominent Carved Weathered-Oak Armrests at table-elbow height (y = -0.058m) + Riveted Iron Front Stanchions!
+    for side_a in (-1.0, 1.0):
+        wx_arm, wz_arm = to_world(side_a * 0.252, 0.025)
         b.add_part(
             node_name,
-            verdigris_sabot,
-            make_cylinder_geom(0.0085, 0.38, segs=8, bevel=0.002, pos=(wx_r, -0.012, wz_r), rot=(-0.035, ry, 0.0)),
+            walnut_frame,
+            make_rounded_box_geom(0.062, 0.032, 0.345, corner_r=0.016, bevel=0.007, corner_segs=2, bevel_segs=1, pos=(wx_arm, -0.058, wz_arm), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+        wx_stf, wz_stf = to_world(side_a * 0.242, 0.145)
+        b.add_part(
+            node_name,
+            chair_iron,
+            make_rounded_box_geom(0.028, 0.305, 0.028, corner_r=0.007, bevel=0.003, corner_segs=1, bevel_segs=1, pos=(wx_stf, -0.215, wz_stf), rot=(0.0, ry, 0.0)),
+            node_origin=orig,
+        )
+        # Armrest gleaming antique-brass cap stud
+        wx_ar, wz_ar = to_world(side_a * 0.252, 0.145)
+        b.add_part(
+            node_name,
+            chair_brass_rivet,
+            make_cylinder_geom(0.0080, 0.007, segs=10, bevel=0.0015, pos=(wx_ar, -0.040, wz_ar)),
             node_origin=orig,
         )
 
 
 # =============================================================================
 # WORLD 3: ABYSSAL AQUARIUM GALLERY (aquarium_slate_table.glb)
-# Honed Dark Atlantic Charcoal-Slate Slab (>= 11.5:1 Contrast!) + Verdigris-Bronze Art-Deco Beveled Rim & Fluted Pedestal to Y = -0.74
-# Compacted to 4 AquariumStaticTable prims + 1-draw chairs + modular 6-Max slate wing leaves & chairs!
-# ZERO casino brass/gold betting-box lines!
+# North Star 02b: Matte Micro-Weave Marine-Teal Baize + Warm Beveled Oiled Espresso-Walnut Rim w/ 16 Antique-Brass Studs
+# + Dark Patinated Gunmetal-Bronze Pedestal & Weathered Oak/Wrought-Iron Armchairs to Y = -0.74
 # =============================================================================
 def build_aquarium_slate():
     b = GlbSceneBuilder()
-    # Honed Atlantic charcoal-slate playfield (MasterPlayfieldPBR >= 11.5:1 WCAG contrast vs cream cards!)
-    slate = b.mat("HonedCharcoalSlate", (0.102, 0.148, 0.178), roughness=0.72, force_channel=2)
-    slate_plinth = b.mat("DarkAtlanticSlateBase", (0.11, 0.155, 0.185), roughness=0.62, force_channel=2)
-    verdigris = b.mat("VerdigrisBronze", (0.21, 0.40, 0.36), roughness=0.36, metallic=0.82, force_channel=1)
-    chair_verdigris = b.mat("ChairVerdigrisAccent", (0.20, 0.36, 0.33), roughness=0.40, force_channel=0)
-    bronze = b.mat("RubbedAntiqueBronze", (0.56, 0.41, 0.22), roughness=0.28, metallic=0.88, force_channel=1)
-    # Fold chair deep-teal leather onto MasterWoodPBR (force_channel=0) so each Art-Deco chair is strictly 1 draw call!
-    teal_leather = b.mat("DeepTealGalleryLeather", (0.072, 0.225, 0.248), roughness=0.60, force_channel=0)
-    walnut_frame = b.mat("ArtDecoGalleryWalnut", (0.18, 0.115, 0.075), roughness=0.50, force_channel=0)
-    walnut_shade = b.mat("ArtDecoWalnutShade", (0.125, 0.078, 0.052), roughness=0.60, force_channel=0)
+    # Deep matte marine-teal baize playfield (MasterPlayfieldPBR >= 11.5:1 WCAG contrast vs cream cards!)
+    slate = b.mat("HonedCharcoalSlate", (0.042, 0.118, 0.134), roughness=0.94, force_channel=2)
+    slate_plinth = b.mat("DarkAtlanticSlateBase", (0.055, 0.072, 0.082), roughness=0.72, force_channel=2)
+    # Dark weathered gunmetal-patinated bronze strictly for lower pedestal & lamp base (ZERO neon cyan plastic rim!)
+    verdigris = b.mat("VerdigrisBronze", (0.088, 0.118, 0.114), roughness=0.52, metallic=0.62, force_channel=1)
+    bronze = b.mat("RubbedAntiqueBronze", (0.54, 0.39, 0.20), roughness=0.30, metallic=0.86, force_channel=1)
+    # Neutral-warm satin walnut carrier tint so 1024px walnut_rail_albedo.webp woodgrain shines at 100% rich contrast (ZERO crushed plastic!)
+    table_walnut_rail = b.mat("NautilusWalnutTableRail", (0.76, 0.66, 0.56), roughness=0.34, force_channel=0)
+    chair_iron = b.mat("NautilusWroughtIron", (0.14, 0.16, 0.19), roughness=0.40, force_channel=0)
+    chair_brass_rivet = b.mat("ChairAntiqueBrassRivet", (0.84, 0.66, 0.30), roughness=0.26, force_channel=0)
+    teal_leather = b.mat("DeepTealGalleryLeather", (0.14, 0.26, 0.28), roughness=0.68, force_channel=0)
+    walnut_frame = b.mat("ArtDecoGalleryWalnut", (0.74, 0.62, 0.50), roughness=0.40, force_channel=0)
+    walnut_shade = b.mat("ArtDecoWalnutShade", (0.52, 0.44, 0.36), roughness=0.48, force_channel=0)
     # Chronometer box & porthole lamp warm filament folded onto MasterSmoothPBR (force_channel=4) -> 0 extra draw calls!
     chrono_walnut = b.mat("ChronometerWalnutBox", (0.16, 0.095, 0.058), roughness=0.44, force_channel=4)
     compass_dial = b.mat("NauticalIvoryDial", (0.86, 0.81, 0.69), roughness=0.14, force_channel=4)
@@ -515,27 +558,30 @@ def build_aquarium_slate():
     paper = b.mat("MarineJournalPaper", (0.94, 0.91, 0.84), roughness=0.84)
     chamois = b.mat("IvoryChamois", (0.85, 0.79, 0.67), roughness=0.82)
 
-    # 1. 48-seg 0.92m Circular Honed Dark Atlantic Charcoal-Slate Tabletop (r_playfield=0.415m, r_outer=0.460m, top strictly at Y=0.000m)
-    #    ZERO casino gold betting-box lines or radial ribs across the playfield!
+    # 1. 48-seg 0.94m Circular Matte Marine-Teal Baize Tabletop (r_playfield=0.415m, r_outer=0.468m, top strictly at Y=0.000m)
     b.add_part("AquariumStaticTable", slate, make_cylinder_geom(0.416, 0.044, segs=48, bevel=0.005, pos=(0.0, -0.022, 0.0)))
-    # Sculpted patinated verdigris-bronze Art-Deco beveled outer bezel + subtle perimeter lip
+    # North Star 02b: Deeply carved, curved beveled oiled antique mahogany-walnut casino rail (11-point sculpted molding profile!)
     bezel_prof = [
-        (0.402, -0.046),
-        (0.448, -0.044),
-        (0.460, -0.026),
-        (0.460, -0.004),
-        (0.448, 0.006),
-        (0.418, 0.006),
-        (0.412, -0.002),
-        (0.402, -0.046),
+        (0.402, -0.050),
+        (0.456, -0.048),
+        (0.472, -0.032),
+        (0.476, -0.014),
+        (0.474, 0.002),
+        (0.464, 0.0115),
+        (0.444, 0.0145),
+        (0.424, 0.0115),
+        (0.415, 0.003),
+        (0.412, -0.004),
+        (0.402, -0.050),
     ]
-    b.add_part("AquariumStaticTable", verdigris, make_lathe_geom(bezel_prof, segs=48, pos=(0.0, 0.0, 0.0), cull_flat_bottom=False))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.415, 0.0038, maj_segs=48, min_segs=8, pos=(0.0, 0.0014, 0.0)))
+    b.add_part("AquariumStaticTable", table_walnut_rail, make_lathe_geom(bezel_prof, segs=64, pos=(0.0, 0.0, 0.0), cull_flat_bottom=False))
+    # Subtle recessed antique-brass fillet where the matte baize meets the walnut rail + 16 gleaming domed brass studs (02b!)
+    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.416, 0.0036, maj_segs=64, min_segs=10, pos=(0.0, 0.0018, 0.0)))
     for i in range(16):
         ang = (i / 16) * math.tau
-        b.add_part("AquariumStaticTable", bronze, make_cylinder_geom(0.0048, 0.0038, segs=10, bevel=0.0012, pos=(math.cos(ang) * 0.436, 0.0072, math.sin(ang) * 0.436)))
+        b.add_part("AquariumStaticTable", bronze, make_cylinder_geom(0.0062, 0.0042, segs=12, bevel=0.0018, pos=(math.cos(ang) * 0.444, 0.0152, math.sin(ang) * 0.444)))
 
-    # 1B. Modular 6-Max Art-Deco Oval Slate Wing Extensions (TableLeaf_6Max: 1 MasterPlayfieldPBR mesh expanding to 1.16m x 0.76m!)
+    # 1B. Modular 6-Max Art-Deco Oval Baize Wing Extensions (TableLeaf_6Max: matte marine baize + walnut outer lip)
     for side_x in (-1.0, 1.0):
         b.add_part(
             "TableLeaf_6Max",
@@ -548,7 +594,7 @@ def build_aquarium_slate():
             make_simple_box_geom(0.18, 0.030, 0.046, pos=(side_x * 0.39, -0.088, 0.0), rot=(0.0, 0.0, side_x * 0.55)),
         )
 
-    # 2. Heavy Sculpted Fluted Verdigris-Bronze & Honed Atlantic Slate Central Pedestal grounded solidly at FLOOR_Y = -0.74m!
+    # 2. Heavy Sculpted Fluted Dark Gunmetal-Bronze & Atlantic Basalt Central Pedestal grounded solidly at FLOOR_Y = -0.74m!
     slate_base_prof = [
         (0.0, 0.0),
         (0.295, 0.0),
@@ -569,53 +615,27 @@ def build_aquarium_slate():
         (0.0, 0.696),
     ]
     b.add_part("AquariumStaticTable", verdigris, make_lathe_geom(aqua_ped_prof, segs=32, pos=(0.0, FLOOR_Y, 0.0)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.222, 0.009, maj_segs=32, min_segs=8, pos=(0.0, FLOOR_Y + 0.088, 0.0)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.152, 0.008, maj_segs=28, min_segs=8, pos=(0.0, FLOOR_Y + 0.185, 0.0)))
+    # Darkened gunmetal base collars (kills glowing cyan halo ring [BUG-P2-CLIP-11]!)
+    b.add_part("AquariumStaticTable", verdigris, make_torus_geom(0.222, 0.008, maj_segs=32, min_segs=8, pos=(0.0, FLOOR_Y + 0.088, 0.0)))
+    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.152, 0.007, maj_segs=28, min_segs=8, pos=(0.0, FLOOR_Y + 0.185, 0.0)))
     # 8 Art-Deco vertical architectural bronze flutes rising along the pedestal column
     for fi in range(8):
         fa = (fi / 8) * math.tau
         fx = math.cos(fa) * 0.140
         fz = math.sin(fa) * 0.140
-        b.add_part("AquariumStaticTable", bronze, make_cylinder_geom(0.013, 0.39, segs=8, bevel=0.002, pos=(fx, FLOOR_Y + 0.375, fz)))
+        b.add_part("AquariumStaticTable", bronze, make_cylinder_geom(0.012, 0.39, segs=8, bevel=0.002, pos=(fx, FLOOR_Y + 0.375, fz)))
 
-    # 3. Three Sculpted Art-Deco Walnut & Dark-Teal Leather Gallery Chairs aligned 1:1 to Full-Seated V3 Cast!
+    # 3. Three Sculpted 02b Weathered-Oak & Riveted Wrought-Iron Gallery Armchairs aligned 1:1 to Full-Seated V3 Cast!
     for seat_name, sx, sz, ry in LIVING_V3_CHAIRS:
-        _add_aquarium_gallery_chair(b, seat_name, sx, sz, ry, walnut_frame, walnut_shade, teal_leather, chair_verdigris)
+        _add_aquarium_gallery_chair(b, seat_name, sx, sz, ry, walnut_frame, walnut_shade, teal_leather, chair_iron, chair_brass_rivet)
 
-    # 3B. Four Modular 6-Max Art-Deco Wing Chairs merged into 1 single MasterWoodPBR mesh (SeatBack_6MaxWings) grounded to FLOOR_Y = -0.74m!
+    # 3B. Four Modular 6-Max Art-Deco Wing Armchairs merged into 1 single MasterWoodPBR mesh (SeatBack_6MaxWings) grounded to FLOOR_Y = -0.74m!
     for sx, sz, ry in LIVING_6MAX_WINGS:
-        _add_aquarium_gallery_chair(b, "SeatBack_6MaxWings", sx, sz, ry, walnut_frame, walnut_shade, teal_leather, chair_verdigris, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
+        _add_aquarium_gallery_chair(b, "SeatBack_6MaxWings", sx, sz, ry, walnut_frame, walnut_shade, teal_leather, chair_iron, chair_brass_rivet, node_origin=(0.0, 0.0, 0.0), leg_segs=8)
 
-    # 4. Portrait-Safe Nautical Gallery Diorama Props (±0.254, -0.258 — 100% visible inside 390x844 Portrait, clear of rival paws!)
-    # 4a. Left corner (-0.254, -0.258): Antique rubbed-brass nautical compass / tide-chronometer in walnut gimbal housing
-    cx_n, cz_n = -0.254, -0.258
-    b.add_part("AquariumStaticTable", chrono_walnut, make_rounded_box_geom(0.078, 0.017, 0.078, corner_r=0.011, bevel=0.0032, corner_segs=2, pos=(cx_n, 0.0085, cz_n), rot=(0.0, 0.32, 0.0)))
-    chrono_bezel = [(0.0, 0.0), (0.030, 0.0), (0.032, 0.005), (0.029, 0.012), (0.024, 0.015), (0.0, 0.015)]
-    b.add_part("AquariumStaticTable", bronze, make_lathe_geom(chrono_bezel, segs=24, pos=(cx_n, 0.017, cz_n)))
-    b.add_part("AquariumStaticTable", compass_dial, make_cylinder_geom(0.024, 0.0024, segs=22, pos=(cx_n, 0.0312, cz_n)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.0265, 0.0030, maj_segs=24, min_segs=8, pos=(cx_n, 0.033, cz_n)))
-    b.add_part("AquariumStaticTable", glass, make_cylinder_geom(0.0245, 0.0028, segs=20, pos=(cx_n, 0.0342, cz_n)))
-
-    # 4b. Right corner (+0.254, -0.258): Sculpted Antique-Brass & Frosted-Glass Nautical Porthole Cabin Lamp w/ Warm Tungsten Core!
-    px_l, pz_l = 0.254, -0.258
-    lamp_base_prof = [
-        (0.0, 0.0), (0.040, 0.0), (0.041, 0.007), (0.034, 0.016),
-        (0.028, 0.022), (0.032, 0.027), (0.0, 0.027),
-    ]
-    b.add_part("AquariumStaticTable", verdigris, make_lathe_geom(lamp_base_prof, segs=24, pos=(px_l, 0.0005, pz_l)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.034, 0.0026, maj_segs=24, min_segs=8, pos=(px_l, 0.028, pz_l)))
-    # Warm glowing filament core & ribbed Fresnel marine glass dome
-    bulb_prof = [(0.0, 0.0), (0.014, 0.0), (0.018, 0.018), (0.015, 0.042), (0.008, 0.052), (0.0, 0.054)]
-    b.add_part("AquariumStaticTable", porthole_glow, make_lathe_geom(bulb_prof, segs=18, pos=(px_l, 0.027, pz_l)))
-    dome_prof = [(0.026, 0.0), (0.031, 0.018), (0.030, 0.054), (0.024, 0.072), (0.015, 0.078), (0.0, 0.079)]
-    b.add_part("AquariumStaticTable", glass, make_lathe_geom(dome_prof, segs=24, pos=(px_l, 0.027, pz_l)))
-    # 4 riveted brass marine cage guards + top hood cap & lifting ring
-    for ci in range(4):
-        ca = (ci / 4) * math.tau + math.pi * 0.25
-        b.add_part("AquariumStaticTable", bronze, make_cylinder_geom(0.0022, 0.076, segs=8, pos=(px_l + math.cos(ca) * 0.0325, 0.066, pz_l + math.sin(ca) * 0.0325)))
-    cap_prof = [(0.0, 0.0), (0.034, 0.0), (0.035, 0.006), (0.024, 0.016), (0.009, 0.022), (0.0, 0.023)]
-    b.add_part("AquariumStaticTable", bronze, make_lathe_geom(cap_prof, segs=24, pos=(px_l, 0.102, pz_l)))
-    b.add_part("AquariumStaticTable", bronze, make_torus_geom(0.010, 0.0020, maj_segs=16, min_segs=6, pos=(px_l, 0.130, pz_l), rot=(0.0, 0.45, 0.0)))
+    # 4. North Star 02b Clean Marine Baize: keep the matte gold-filigree poker baize 100% uncluttered
+    #    (twin glowing caged ship lanterns live on the riveted Nautilus bulkhead behind Gus; removing tabletop
+    #     chronometer & porthole lamp prevents the 1-o'clock top-down "4th green star puck" artifact in Poker!)
 
     add_heirloom_diegetic_controls(
         b, diegetic_leather, paper, bronze, verdigris, bronze, chamois, glass,

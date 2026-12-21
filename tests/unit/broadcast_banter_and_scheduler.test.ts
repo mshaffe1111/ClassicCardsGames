@@ -3263,5 +3263,103 @@ describe('Wave 2B — Mobile Banter Invariants, Air-Pocket Roasts, Broadcast Tri
       const teaseIds = reptileCats.find((c) => c.id === 'tease')?.phrases.map((p) => p.id) ?? [];
       expect(teaseIds).not.toContain('tease_tell');
     });
+
+    it('P2-Q6: enforces zero hardcoded fake card ranks in Phase-2 thinkingHeavy deliberation and zero Whoa/Ooh clichés across all 10 mascots', () => {
+      const fakeRankRe = /\b(this Seven|a King|boring Four|dull little Four|my Queens|that Ace|this Queen)\b/i;
+      const bannedOpenerRe = /\b(Whoa|Ooh—|Ooh,)\b/i;
+      const engine = new ParlorBanterEngine();
+      for (const mascot of ALL_MASCOTS) {
+        for (const mode of ['mobile_active', 'desktop'] as const) {
+          for (let s = 0; s < 14; s += 1) {
+            const ex = engine.generateExchange(
+              {
+                gameId: 'poker_holdem',
+                trigger: 'thinking_heavy',
+                speakerId: 'cpu-1',
+                speakerMascot: mascot,
+                targetPlayerId: 'human',
+                targetName: 'You',
+                maxLengthMode: mode,
+              },
+              8100 + s * 17,
+            );
+            expect(ex.headline, `${mascot}/${mode} thinking_heavy leaked fake card rank`).not.toMatch(fakeRankRe);
+            expect(ex.headline, `${mascot}/${mode} thinking_heavy used Whoa/Ooh cliché`).not.toMatch(bannedOpenerRe);
+          }
+        }
+        for (const cat of ['brag', 'congratulate', 'tease', 'groan', 'table_talk'] as const) {
+          for (let s = 0; s < 10; s += 1) {
+            const rep = getRivalReplyToPlayerChat(cat, mascot, 'poker_holdem', 8300 + s);
+            const ch = getBystanderChimeInToPlayerChat(cat, 'barnaby', mascot, 8400 + s);
+            expect(rep.text, `${mascot}/${cat} chat reply used Whoa/Ooh cliché`).not.toMatch(bannedOpenerRe);
+            expect(ch.text, `${mascot}/${cat} bystander chime used Whoa/Ooh cliché`).not.toMatch(bannedOpenerRe);
+          }
+        }
+      }
+    });
+
+    it('RM-Q3 live playtest lock: bans absent-rival name leaks in solo opening/slow-play banter and blind-flip look/peek leaks in Classic War', () => {
+      const engine = new ParlorBanterEngine();
+      const mascotToName: Record<MascotId, string> = {
+        mochi: 'Hank',
+        barnaby: 'Gus',
+        vesper: 'Cleo',
+        pip: 'Glimmer',
+        aldous: 'Shelldon',
+        bramwell: 'Hector',
+        rocco: 'Jinx',
+        clover: 'Sunny',
+        peacock: 'Beau',
+        chameleon: 'Camille',
+      };
+      const allNames = Object.values(mascotToName);
+      const warLookLeakRe = /\b(when I look|look at your cards|see my cards|sort their tells|peeks? before|haven’t looked|haven't looked)\b/i;
+
+      for (const mascot of ALL_MASCOTS) {
+        const ownName = mascotToName[mascot];
+        const otherNames = allNames.filter((n) => n !== ownName);
+        const otherRe = new RegExp(`\\b(${otherNames.join('|')})\\b`);
+        for (const mode of ['mobile_active', 'desktop'] as const) {
+          for (const trigger of ['opening_deal', 'slow_play_needle'] as const) {
+            for (let s = 0; s < 16; s += 1) {
+              const ex = engine.generateExchange(
+                {
+                  gameId: 'crazy_eights',
+                  trigger,
+                  speakerId: 'cpu-1',
+                  speakerMascot: mascot,
+                  targetPlayerId: 'human',
+                  targetName: 'You',
+                  maxLengthMode: mode,
+                },
+                9100 + s * 13,
+              );
+              expect(
+                ex.headline,
+                `${mascot}/${mode}/${trigger} named an absent rival`,
+              ).not.toMatch(otherRe);
+            }
+          }
+          for (let s = 0; s < 16; s += 1) {
+            const warEx = engine.generateExchange(
+              {
+                gameId: 'classic_war',
+                trigger: 'opening_deal',
+                speakerId: 'cpu-1',
+                speakerMascot: mascot,
+                targetPlayerId: 'human',
+                targetName: 'You',
+                maxLengthMode: mode,
+              },
+              9500 + s * 11,
+            );
+            expect(
+              warEx.headline,
+              `${mascot}/${mode} Classic War opening_deal leaked hidden-hand peeking/looking`,
+            ).not.toMatch(warLookLeakRe);
+          }
+        }
+      }
+    });
   });
 });

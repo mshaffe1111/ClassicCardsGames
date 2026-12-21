@@ -17,6 +17,7 @@ import {
 } from '../core/catalog';
 import { buildStreakCalendar, getDailyChallengeForDate } from '../core/daily';
 import type {
+  CameraViewMode,
   Card,
   DeckId,
   DifficultyTier,
@@ -48,6 +49,8 @@ import {
 } from './StartScreenHub';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
+  cameraViewModeToProfilePatch,
+  getCameraViewMode,
   getGameplayOptions,
   getHouseRules,
   normalizeHouseRules,
@@ -2352,9 +2355,11 @@ export function renderParlorFolioModal(
       const musicPct = Math.round(save.audio.musicVolume * 100);
       const ambPct = Math.round(save.audio.ambienceVolume * 100);
       const sfxPct = Math.round(save.audio.sfxVolume * 100);
-      const isOverhead = (save.profile.cameraMode ?? 'eye_level') === 'topdown';
-      const isClassicCamera = !isOverhead && gpOpts.cameraIntensity === 'steady';
-      const isTvBroadcast = !isOverhead && !isClassicCamera;
+      const activeCameraView: CameraViewMode = getCameraViewMode(save);
+      const isOverhead = activeCameraView === 'overhead';
+      const isHeadTurnPov = activeCameraView === 'head_turn_pov';
+      const isClassicCamera = activeCameraView === 'classic_seated';
+      const isTvBroadcast = activeCameraView === 'tv_broadcast';
       const activePace: 'relaxed' | 'broadcast' | 'fast' =
         gpOpts.tablePace === 'fast' || gpOpts.gamePace === 'fast' || gpOpts.pacePreset === 'snappy'
           ? 'fast'
@@ -2472,12 +2477,54 @@ export function renderParlorFolioModal(
                     >Own Music</button>
                   </div>
                 </div>
+                <div class="hairline-row hairline-row--chatter" data-settings-row="voice-chatter">
+                  <span class="hairline-row__label">Voices</span>
+                  <div class="hairline-choices" role="group" aria-label="Character Voice Chatter">
+                    ${(() => {
+                      const audioWithChatter = ctx.audioEngine as AudioEngine & {
+                        getVoiceChatterLevel?: () => 'full' | 'sparse' | 'off';
+                      };
+                      let chatterLvl: 'full' | 'sparse' | 'off' = 'full';
+                      if (typeof audioWithChatter.getVoiceChatterLevel === 'function') {
+                        chatterLvl = audioWithChatter.getVoiceChatterLevel();
+                      } else {
+                        try {
+                          const stored =
+                            typeof localStorage !== 'undefined'
+                              ? localStorage.getItem('the_classics_voice_chatter_v1')
+                              : null;
+                          if (stored === 'full' || stored === 'sparse' || stored === 'off') {
+                            chatterLvl = stored;
+                          }
+                        } catch {
+                          // ignore
+                        }
+                      }
+                      const opts: Array<{ id: 'full' | 'sparse' | 'off'; label: string }> = [
+                        { id: 'full', label: 'Full' },
+                        { id: 'sparse', label: 'Sparse' },
+                        { id: 'off', label: 'Off' },
+                      ];
+                      return opts
+                        .map(
+                          (o, idx) => `${idx > 0 ? '<span class="hairline-switch__sep" aria-hidden="true">/</span>' : ''}<button
+                            type="button"
+                            class="hairline-choice ${chatterLvl === o.id ? 'is-selected' : ''}"
+                            data-voice-chatter="${o.id}"
+                            data-testid="voice-chatter-${o.id}"
+                            aria-pressed="${chatterLvl === o.id ? 'true' : 'false'}"
+                          >${o.label}</button>`,
+                        )
+                        .join('');
+                    })()}
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
           <div class="settings-console-prefs">
-            <!-- Row 2: Camera Mode (TV / Classic / Overhead) -->
+            <!-- Row 2: Camera Mode (TV Cam / POV / Classic / Overhead) -->
             <div class="hairline-row hairline-row--camera" data-settings-row="2">
               <span class="hairline-row__label">Camera</span>
               <div class="hairline-choices">
@@ -2488,6 +2535,14 @@ export function renderParlorFolioModal(
                   data-testid="folio-camera-eye_level"
                   aria-pressed="${isTvBroadcast ? 'true' : 'false'}"
                 >TV Cam</button>
+                <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  class="hairline-choice ${isHeadTurnPov ? 'is-selected' : ''}"
+                  data-pick-camera="head_turn_pov"
+                  data-testid="folio-camera-head_turn_pov"
+                  aria-pressed="${isHeadTurnPov ? 'true' : 'false'}"
+                >POV</button>
                 <span class="hairline-switch__sep" aria-hidden="true">/</span>
                 <button
                   type="button"
@@ -2506,6 +2561,17 @@ export function renderParlorFolioModal(
                 >Overhead</button>
               </div>
             </div>
+            <p class="hairline-row--camera-note" data-testid="folio-camera-pov-note">
+              ${
+                isHeadTurnPov
+                  ? 'Seated human POV — turns your head naturally instead of swinging the camera.'
+                  : isTvBroadcast
+                    ? 'Multi-camera TV switcher — up-close 0° shots, live PiP & above-table felt.'
+                    : isOverhead
+                      ? 'High above-table view focused straight down on the cards and felt.'
+                      : 'Classic fixed seated camera across the table.'
+              }
+            </p>
 
             <!-- Row 3: Table Pace (Relaxed / Broadcast [Default] / Fast) -->
             <div class="hairline-row" data-settings-row="3">
@@ -3056,23 +3122,29 @@ export function renderParlorFolioModal(
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-camera]').forEach((b) => {
       b.addEventListener('click', () => {
         const picked = b.dataset.pickCamera;
-        if (picked === 'topdown') {
-          ctx.onUpdateProfile({ cameraMode: 'topdown' });
-        } else if (picked === 'classic') {
-          ctx.onUpdateProfile({ cameraMode: 'eye_level' });
-          if (ctx.onUpdateGameplayOptions) {
-            ctx.onUpdateGameplayOptions({ cameraIntensity: 'steady' });
-          } else {
-            ctx.onUpdateProfile({ cameraIntensity: 'steady' } as Partial<SaveState['profile']>);
-          }
+        const nextView: CameraViewMode =
+          picked === 'topdown'
+            ? 'overhead'
+            : picked === 'head_turn_pov'
+              ? 'head_turn_pov'
+              : picked === 'classic'
+                ? 'classic_seated'
+                : 'tv_broadcast';
+        const patch = cameraViewModeToProfilePatch(nextView, gpOpts.cameraIntensity);
+        ctx.onUpdateProfile({
+          cameraMode: patch.cameraMode,
+          cameraViewMode: patch.cameraViewMode,
+        } as Partial<SaveState['profile']>);
+        if (ctx.onUpdateGameplayOptions) {
+          ctx.onUpdateGameplayOptions({
+            cameraIntensity: patch.cameraIntensity,
+            cameraViewMode: patch.cameraViewMode,
+          });
         } else {
-          const nextIntensity = gpOpts.cameraIntensity === 'cinema' ? 'cinema' : 'balanced';
-          ctx.onUpdateProfile({ cameraMode: 'eye_level' });
-          if (ctx.onUpdateGameplayOptions) {
-            ctx.onUpdateGameplayOptions({ cameraIntensity: nextIntensity });
-          } else {
-            ctx.onUpdateProfile({ cameraIntensity: nextIntensity } as Partial<SaveState['profile']>);
-          }
+          ctx.onUpdateProfile({
+            cameraIntensity: patch.cameraIntensity,
+            cameraViewMode: patch.cameraViewMode,
+          } as Partial<SaveState['profile']>);
         }
         render();
       });
@@ -3303,6 +3375,25 @@ export function renderParlorFolioModal(
         // Ignore storage errors
       }
       render();
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-voice-chatter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const level = btn.dataset.voiceChatter;
+        if (level !== 'full' && level !== 'sparse' && level !== 'off') return;
+        const audioWithChatter = ctx.audioEngine as AudioEngine & {
+          setVoiceChatterLevel?: (lvl: 'full' | 'sparse' | 'off') => void;
+        };
+        audioWithChatter.setVoiceChatterLevel?.(level);
+        try {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem('the_classics_voice_chatter_v1', level);
+          }
+        } catch {
+          // Ignore storage errors
+        }
+        render();
+      });
     });
 
     modalRoot.querySelector('[data-prev-track]')?.addEventListener('click', () => {

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="48" viewBox="0 0 120 48">
+  <defs>
+    <linearGradient id="bc-metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff2c6"/>
+      <stop offset="14%" stop-color="#e4bc62"/>
+      <stop offset="48%" stop-color="#ab7e30"/>
+      <stop offset="82%" stop-color="#6b4b16"/>
+      <stop offset="100%" stop-color="#3c2607"/>
+    </linearGradient>
+    <linearGradient id="bc-inner-bevel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4e340c"/>
+      <stop offset="50%" stop-color="#221606"/>
+      <stop offset="100%" stop-color="#c99b44"/>
+    </linearGradient>
+    <linearGradient id="bc-enamel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#213444"/>
+      <stop offset="48%" stop-color="#152330"/>
+      <stop offset="100%" stop-color="#0d1720"/>
+    </linearGradient>
+    <radialGradient id="bc-rivet" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#fff8dc"/>
+      <stop offset="52%" stop-color="#d4a64c"/>
+      <stop offset="100%" stop-color="#4a310a"/>
+    </radialGradient>
+  </defs>
+  <!-- Heavy mitered outer antique-brass chamfer plate -->
+  <path d="M11 1 H109 L119 11 V37 L109 47 H11 L1 37 V11 Z" fill="url(#bc-metal)" stroke="#241604" stroke-width="1.5"/>
+  <!-- Deep recessed channel groove -->
+  <path d="M13 4.4 H107 L115.6 13 V35 L107 43.6 H13 L4.4 35 V13 Z" fill="url(#bc-inner-bevel)"/>
+  <!-- Recessed deep marine-slate enamel plate -->
+  <path d="M14.5 6 H105.5 L114 14.5 V33.5 L105.5 42 H14.5 L6 33.5 V14.5 Z" fill="url(#bc-enamel)" stroke="#080e14" stroke-width="1.1"/>
+  <!-- Inner gold hairline pinstripe -->
+  <path d="M15.8 7.8 H104.2 L112.2 15.8 V32.2 L104.2 40.2 H15.8 L7.8 32.2 V15.8 Z" fill="none" stroke="#f5d788" stroke-opacity="0.46" stroke-width="0.9"/>
+  <!-- Top metallic specular rim -->
+  <line x1="12" y1="2.1" x2="108" y2="2.1" stroke="#fff7dc" stroke-opacity="0.86" stroke-width="1.1"/>
+  <!-- 4 Sculpted corner brass rivets -->
+  <circle cx="10" cy="11.5" r="2.4" fill="url(#bc-rivet)" stroke="#261704" stroke-width="0.75"/>
+  <circle cx="110" cy="11.5" r="2.4" fill="url(#bc-rivet)" stroke="#261704" stroke-width="0.75"/>
+  <circle cx="10" cy="36.5" r="2.4" fill="url(#bc-rivet)" stroke="#261704" stroke-width="0.75"/>
+  <circle cx="110" cy="36.5" r="2.4" fill="url(#bc-rivet)" stroke="#261704" stroke-width="0.75"/>
+</svg>

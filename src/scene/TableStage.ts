@@ -46,6 +46,7 @@ import {
 } from './lobby/DiegeticLobbyStage';
 import {
   DEFAULT_ATMOSPHERE_MOOD,
+  STAGE_2_CAMERA_RIG_CONTRACT,
   clampAtmosphereMood,
   clampNormalizedViewportRect,
   deduplicateMultiFeedSeats,
@@ -957,7 +958,10 @@ export function solveDirectorPresetOptics(params: {
     | 'rival_pan_iso'
     | 'overhead_set_showcase'
     | 'master_establishing'
-    | 'split_screen_duel';
+    | 'split_screen_duel'
+    | 'iso_actor_0deg'
+    | 'overhead_felt_action'
+    | 'head_turn_pov';
   width: number;
   height: number;
   worldId?: WorldId;
@@ -1204,8 +1208,9 @@ export function solveDirectorPresetOptics(params: {
         : isSideSeat
           ? new THREE.Vector3(anchorX - sideSign * 0.68, 0.58, anchorZ + 1.14)
           : new THREE.Vector3(anchorX, 0.58, 1.08);
+      // Plate 07 Go Fish Live Ask / Rival Pan Iso: keep targeted side-seat rival DEAD-CENTER horizontally (zero ear/cheek clip!)
       const target = isSideSeat
-        ? new THREE.Vector3(anchorX - sideSign * 0.115, Math.max(0.18, anchorY - eyeAimDropY), anchorZ)
+        ? new THREE.Vector3(anchorX, Math.max(0.18, anchorY - eyeAimDropY), anchorZ)
         : new THREE.Vector3(anchorX, Math.max(0.21, anchorY - eyeAimDropY), anchorZ);
       return {
         preset: 'rival_pan_iso',
@@ -1317,6 +1322,177 @@ export function solveDirectorPresetOptics(params: {
       position,
       target,
       viewOffsetPx: 10,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'iso_actor_0deg') {
+    // PHASE 2 STAGE 2.0 CAM A — Locked Straight-On 0° Active-Rival Iso w/ Shallow-DOF Bokeh:
+    // Positions camera squarely along the rival's own straight-on facing vector (`0°` perpendicular to bust plane —
+    // ZERO oblique 3/4 cardboard skew!) filling ~60–70% Portrait width / ~45% Landscape & Desktop width.
+    const spec = STAGE_2_CAMERA_RIG_CONTRACT.iso_actor_0deg[viewportClass];
+    const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
+    const rawKey = (params.focusSeatOrId ?? '').trim().toLowerCase();
+    const isFarWing6Max =
+      params.matchedAnchor?.seat6Max === 'west_far' ||
+      params.matchedAnchor?.seat6Max === 'east_far' ||
+      rawKey === 'west_far' ||
+      rawKey === 'north_west' ||
+      rawKey === 'east_far' ||
+      rawKey === 'north_east';
+    const isSideSeat = !isFarWing6Max && (compass === 'west' || compass === 'east');
+    const sideSign =
+      params.matchedAnchor?.seat6Max === 'west_far' || rawKey === 'west_far' || rawKey === 'north_west' || compass === 'west'
+        ? -1
+        : 1;
+    const anchorX =
+      params.matchedAnchor?.eyeWorldPos[0] ?? (isFarWing6Max ? sideSign * 0.56 : isSideSeat ? sideSign * 0.66 : 0.0);
+    const anchorY = params.matchedAnchor?.eyeWorldPos[1] ?? (isSideSeat ? 0.35 : 0.39);
+    const anchorZ =
+      params.matchedAnchor?.eyeWorldPos[2] ?? (isFarWing6Max ? -0.495 : isSideSeat ? -0.12 : -0.44);
+    const facingYaw =
+      typeof params.matchedAnchor?.rotY === 'number' && Number.isFinite(params.matchedAnchor.rotY)
+        ? params.matchedAnchor.rotY
+        : isFarWing6Max
+          ? -sideSign * 0.34
+          : isSideSeat
+            ? -sideSign * 0.62
+            : 0.0;
+    // North Star 02b / 03c Hero-Turn Straight-On 0° Framing (`preserveFeltContext === true` on North 1v1 Heads-Up):
+    // Keeps North rival dead-on 0° in the upper frame AND pulls back cleanly across Portrait (`02b`), Landscape, AND Desktop (`03c` Pullman Cleo Gin!)
+    // so the tabletop baize, Stock/Discard or pot chips & Hero's cards stay 100% visible & interactive!
+    const is02bHeroTurnNorth =
+      Boolean(params.preserveFeltContext) && !isSideSeat && !isFarWing6Max;
+    const isPortrait02bHeroTurn = viewportClass === 'portrait' && is02bHeroTurnNorth;
+    const dist = is02bHeroTurnNorth
+      ? 1.80
+      : isSideSeat
+        ? viewportClass === 'portrait'
+          ? 2.02
+          : viewportClass === 'mobile_landscape'
+            ? 2.08
+            : 2.12
+        : viewportClass === 'portrait'
+          ? 1.82
+          : viewportClass === 'mobile_landscape'
+            ? 1.88
+            : 1.92;
+    const clampedFov = isPortrait02bHeroTurn
+      ? 49
+      : is02bHeroTurnNorth
+        ? viewportClass === 'mobile_landscape'
+          ? 46
+          : 45
+        : typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+          ? THREE.MathUtils.clamp(params.requestedFov, 25, 42)
+          : spec.fov;
+    const camY = isPortrait02bHeroTurn ? 0.74 : is02bHeroTurnNorth ? 0.78 : spec.position[1];
+    // Shift side-seat iso framing slightly toward the rival's held card fan so BOTH face and both cards center at ~64% width (ZERO right/left card clip [BUG-P2-G1-05]!)
+    const sideCardBias = isSideSeat ? -sideSign * 0.068 : 0.0;
+    const biasX = sideCardBias * Math.cos(facingYaw);
+    const biasZ = -sideCardBias * Math.sin(facingYaw);
+    const position = isPortrait02bHeroTurn
+      ? new THREE.Vector3(0.0, 0.74, 1.28)
+      : is02bHeroTurnNorth
+        ? new THREE.Vector3(0.0, viewportClass === 'mobile_landscape' ? 0.76 : 0.78, viewportClass === 'mobile_landscape' ? 1.34 : 1.38)
+        : new THREE.Vector3(
+            anchorX + biasX + Math.sin(facingYaw) * dist,
+            camY,
+            anchorZ + biasZ + Math.cos(facingYaw) * dist,
+          );
+    // North Star 02b / 03c Hero-Turn Framing: Gus/Cleo below top chrome, window & practical lanterns visible, full baize + cards clear!
+    const target = isPortrait02bHeroTurn
+      ? new THREE.Vector3(0.0, 0.24, -0.22)
+      : is02bHeroTurnNorth
+        ? new THREE.Vector3(0.0, 0.22, -0.22)
+        : new THREE.Vector3(
+            anchorX + biasX,
+            Math.max(0.16, anchorY - (isSideSeat ? 0.12 : viewportClass === 'portrait' ? 0.16 : 0.14)),
+            anchorZ + biasZ,
+          );
+    return {
+      preset: 'iso_actor_0deg',
+      viewportClass,
+      fov: clampedFov,
+      position,
+      target,
+      viewOffsetPx: 0,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'head_turn_pov') {
+    // TRUE FIXED-EYE SEATED HEAD-TURN POV: Lock camera.position strictly at seated human eyes (deltaPos = 0.000m!)
+    // and smoothly pivot ONLY head look direction (yaw/pitch) toward active speaker or felt — ZERO clunky orbit/boom translation!
+    const eyeY = params.basePose?.position.y ?? (viewportClass === 'portrait' ? 0.80 : 0.82);
+    const eyeZ = params.basePose?.position.z ?? (viewportClass === 'portrait' ? 1.24 : 1.18);
+    const position = new THREE.Vector3(0.0, eyeY, eyeZ);
+    const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
+    const rawKey = (params.focusSeatOrId ?? '').trim().toLowerCase();
+    const isFeltLook = rawKey === 'felt' || rawKey === 'table' || rawKey === 'pot' || rawKey === 'south';
+    const baseTgtX = isFeltLook
+      ? 0.0
+      : params.matchedAnchor
+        ? THREE.MathUtils.clamp(params.matchedAnchor.eyeWorldPos[0] * 0.82, -0.68, 0.68)
+        : compass === 'west'
+          ? -0.56
+          : compass === 'east'
+            ? 0.56
+            : 0.0;
+    const baseTgtY = isFeltLook
+      ? 0.04
+      : params.matchedAnchor
+        ? THREE.MathUtils.clamp(params.matchedAnchor.eyeWorldPos[1] - 0.12, 0.12, 0.34)
+        : 0.22;
+    const baseTgtZ = isFeltLook
+      ? 0.06
+      : params.matchedAnchor
+        ? params.matchedAnchor.eyeWorldPos[2]
+        : -0.34;
+    const target = new THREE.Vector3(baseTgtX, baseTgtY, baseTgtZ);
+    const clampedFov =
+      typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+        ? THREE.MathUtils.clamp(params.requestedFov, 36, 54)
+        : viewportClass === 'portrait'
+          ? 49
+          : 44;
+    return {
+      preset: 'head_turn_pov',
+      viewportClass,
+      fov: clampedFov,
+      position,
+      target,
+      viewOffsetPx: 0,
+      zoomFactor: 1.0,
+      clampedYawRad: 0,
+      lateralTruckX: 0,
+      pitchDeg: computePitchDeg(position, target),
+    };
+  }
+
+  if (params.preset === 'overhead_felt_action') {
+    // PHASE 2 STAGE 2.0 CAM B — Crisp Overhead PBR Felt Action Cam (strictly 48°–62° pitch, dead-level x = 0):
+    // Maximizes tabletop card legibility, curled hole-card corners & clay chips while leaving clean upper-right room for ~96x96 0° PiP!
+    const spec = STAGE_2_CAMERA_RIG_CONTRACT.overhead_felt_action[viewportClass];
+    const clampedFov =
+      typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
+        ? THREE.MathUtils.clamp(params.requestedFov, 34, 52)
+        : spec.fov;
+    const position = new THREE.Vector3(spec.position[0], spec.position[1], spec.position[2]);
+    const target = new THREE.Vector3(spec.target[0], spec.target[1], spec.target[2]);
+    return {
+      preset: 'overhead_felt_action',
+      viewportClass,
+      fov: clampedFov,
+      position,
+      target,
+      viewOffsetPx: viewportClass === 'portrait' ? 0 : viewportClass === 'mobile_landscape' ? 2 : 6,
       zoomFactor: 1.0,
       clampedYawRad: 0,
       lateralTruckX: 0,
@@ -1760,13 +1936,12 @@ export function solveDirectorPresetOptics(params: {
       // frame ACROSS the table corner so tabletop + Go Fish Pond / Hearts Trick ALWAYS stay anchored cleanly in lower-center
       // frame while the seated West/East rival's face, upper torso & cards shine above the rail (ZERO losing the table or exposing chair legs!).
       if (params.preserveFeltContext && !isReactionCloseUp) {
-        // BUG-021: Center targeted side rival cleanly inside 390px (|ndcX| <= 0.78, ZERO eye slicing at bezel!)
-        // while keeping Pond / Trick & tabletop felt solidly anchored across the lower-center frame!
+        // [BUG-PLAY-OM-01] Center targeted side rival & pluckable Old Maid fan cleanly in Portrait (zero far-right shove / blank left pond!)
         const target = isSideSeat
           ? new THREE.Vector3(
-              anchorX * 0.74,
+              anchorX * 0.94,
               Math.max(0.15, anchorY - 0.17),
-              -0.08,
+              anchorZ * 0.85,
             )
           : new THREE.Vector3(
               anchorX,
@@ -1776,7 +1951,7 @@ export function solveDirectorPresetOptics(params: {
               -0.15,
             );
         const position = isSideSeat
-          ? new THREE.Vector3(-sideSign * 0.22, 0.77, 1.28)
+          ? new THREE.Vector3(-sideSign * 0.08, 0.74, 1.26)
           : new THREE.Vector3(0.0, 0.80, 1.16);
         return {
           preset: params.preset,
@@ -2111,6 +2286,7 @@ export class ParlorTableStage implements TableStage {
   private loader!: GLTFLoader;
   private pbrLibrary!: SurfacePbrLibrary;
   private activePokerBlackjackMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
+  private lastPokerBlackjackState: PokerBlackjackVisualState | null = null;
   private tableHeatTier: 0 | 1 | 2 | 3 = 0;
   private lastSyncedStareDownSig = '';
   private lastSuppressPortraitFgHoles = false;
@@ -3564,6 +3740,7 @@ export class ParlorTableStage implements TableStage {
 
   public syncPokerBlackjackVisuals(state: PokerBlackjackVisualState | null): void {
     if (this.disposed) return;
+    this.lastPokerBlackjackState = state;
     const nextMode = state?.mode ?? 'inactive';
     const modeChanged = this.activePokerBlackjackMode !== nextMode;
     this.activePokerBlackjackMode = nextMode;
@@ -3816,66 +3993,83 @@ export class ParlorTableStage implements TableStage {
         rawFocusKey.includes('west') ||
         rawFocusKey.includes('east') ||
         (Boolean(this.directorShot.gazePivotOnly) && rawFocusKey !== '' && rawFocusKey !== 'north' && rawFocusKey !== 'south'));
-    const isActiveOrManualSideFocus =
+    // [BUG-RM4-01 / Producer Circled Check #4] + [fr_06 BJ EMPTY-WALL FIX]:
+    // On Portrait Poker/Blackjack, whenever the camera is centered on x = 0 (including `showdown_overhead` even when a side seat won,
+    // `eyes_over_cards`/`iso_actor_0deg` aimed at North/null, `master_establishing`, `classic_seated`, or default centered seated view),
+    // ALWAYS isolate North (`isolate: 'north'`) + `setPortraitNorthChairOnly(true)` so ZERO severed Sunny/Glimmer paws poke into Portrait edges!
+    const isManualSideFocus =
       this.tableLayoutMode !== 'poker_6max' &&
-      (this.manualFocusSeat === 'west' ||
-        this.manualFocusSeat === 'east' ||
-        this.activeFocusSeat === 'west' ||
-        this.activeFocusSeat === 'east');
+      (this.manualFocusSeat === 'west' || this.manualFocusSeat === 'east');
+    const isPortraitAutoSideSwing =
+      isPortrait &&
+      !this.directorShot.isDirectorOwned &&
+      this.cameraMode === 'eye_level' &&
+      (this.activeFocusSeat === 'west' || this.activeFocusSeat === 'east');
+    const activeDirPreset = this.directorShot.isDirectorOwned ? this.directorShot.activePreset : null;
+    const isCenteredX0PortraitPreset =
+      activeDirPreset === 'showdown_overhead' ||
+      activeDirPreset === 'master_establishing' ||
+      activeDirPreset === 'establishing' ||
+      activeDirPreset === 'table_showcase_overhead' ||
+      activeDirPreset === 'classic_seated' ||
+      activeDirPreset === 'cross_table_cam' ||
+      ((activeDirPreset === 'eyes_over_cards' || activeDirPreset === 'iso_actor_0deg') && !isDirectorFocusingSideSeat);
     const isCenteredPortraitPb =
       isPortrait &&
       (this.activePokerBlackjackMode === 'blackjack' || this.activePokerBlackjackMode === 'poker') &&
       !this.thumbDragActive &&
       Math.abs(this.orbitYawRad) <= 0.04 &&
-      !isDirectorFocusingSideSeat &&
-      !isActiveOrManualSideFocus &&
-      (!this.directorShot.isDirectorOwned ||
-        (this.directorShot.activePreset !== 'rival_pan_iso' &&
-          this.directorShot.activePreset !== 'close_up_rival' &&
-          this.directorShot.activePreset !== 'split_screen_duel'));
+      !isManualSideFocus &&
+      (isCenteredX0PortraitPreset ||
+        (!isDirectorFocusingSideSeat &&
+          !isPortraitAutoSideSwing &&
+          (!this.directorShot.isDirectorOwned ||
+            (activeDirPreset !== 'rival_pan_iso' &&
+              activeDirPreset !== 'iso_actor_0deg' &&
+              activeDirPreset !== 'close_up_rival' &&
+              activeDirPreset !== 'eyes_over_cards' &&
+              activeDirPreset !== 'head_turn_pov' &&
+              activeDirPreset !== 'rail_left' &&
+              activeDirPreset !== 'rail_right' &&
+              activeDirPreset !== 'side_duel_angle' &&
+              activeDirPreset !== 'whip_pan_chain' &&
+              activeDirPreset !== 'split_screen_duel'))));
     if (isCenteredPortraitPb) {
-      this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null, isolatePlayerId: null, hidePlayerIds: null });
-      this.worldController?.setPortraitNorthChairOnly(true);
+      // [Gameplay rmq10_c5_02 FIX] On Portrait Poker Showdown when a NON-NORTH rival (e.g. West Gus) won
+      // and North folded (zero revealed Showdown cards at North), hide folded North so a folded bystander never photobombs the winner banner!
+      const isNonNorthRivalShowdownWinner =
+        activeDirPreset === 'showdown_overhead' &&
+        directorFocusAnchor !== null &&
+        directorFocusAnchor.compass !== 'north' &&
+        this.activePokerBlackjackMode === 'poker';
+      const northRevealedCards = this.lastPokerBlackjackState?.revealedRivalHoleCards?.north;
+      const hideFoldedNorthShowdown =
+        isNonNorthRivalShowdownWinner && (!northRevealedCards || northRevealedCards.length === 0);
+      if (hideFoldedNorthShowdown) {
+        const allIds = new Set(focusAnchorsNow.map((a) => a.playerId));
+        this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null, isolatePlayerId: null, hidePlayerIds: allIds });
+        this.worldController?.setPortraitNorthChairOnly(false);
+        this.worldController?.setIsolateChairCompass('none');
+      } else {
+        this.partnerManager.setDirectorSeatFilter({ isolate: 'north', hide: null, isolatePlayerId: null, hidePlayerIds: null });
+        this.worldController?.setPortraitNorthChairOnly(true);
+      }
       this.cardPool?.setDirectorHiddenRivalIds(this.partnerManager.getDirectorHiddenRivalIds());
       return;
     }
 
     if (this.tableLayoutMode === 'poker_6max') {
-      // BUG-VS2-03 (#6 Portrait Edge Chop) FIX: On centered Portrait 6-Max Master shots (412x915 / 448x998),
-      // isolate North hero rival (`isolate: 'north'`) AND hide off-edge 6-Max wing chairs so ZERO chopped
-      // west_far/east_far/west_near/east_near ears, paws, red cards, or chair slats poke into screen borders (matching 02b)!
-      const isCenteredPortraitMaster =
-        isPortrait &&
-        !this.thumbDragActive &&
-        Math.abs(this.orbitYawRad) <= 0.04 &&
-        !isDirectorFocusingSideSeat &&
-        !isActiveOrManualSideFocus &&
-        (!this.directorShot.isDirectorOwned ||
-          this.directorShot.activePreset === 'player_ots' ||
-          this.directorShot.activePreset === 'master_establishing' ||
-          this.directorShot.activePreset === 'classic_seated' ||
-          this.directorShot.activePreset === 'side_duel_angle' ||
-          this.directorShot.activePreset === 'table_cam' ||
-          this.directorShot.activePreset === 'showdown_overhead');
-      if (isCenteredPortraitMaster) {
-        this.partnerManager.setDirectorSeatFilter({
-          isolate: 'north',
-          hide: null,
-          isolatePlayerId: null,
-          hidePlayerIds: null,
-        });
-        this.worldController?.setPortraitNorthChairOnly(true);
-        this.cardPool?.setDirectorHiddenRivalIds(this.partnerManager.getDirectorHiddenRivalIds());
-        return;
-      }
-      const isPortraitDirectorIso =
-        isPortrait &&
+      // Phase 2 Stage 2.0 cleanup: removed unreachable duplicate `isCenteredPortraitMaster` branch (already handled above
+      // by `isCenteredPortraitPb`), keeping strict Portrait/Wide `iso_actor_0deg` / `rival_pan_iso` / `close_up_rival` pass-through!
+      const isDirectorIsoOn6Max =
         !this.thumbDragActive &&
         Math.abs(this.orbitYawRad) <= 0.04 &&
         this.directorShot.isDirectorOwned &&
-        (this.directorShot.activePreset === 'rival_pan_iso' ||
-          this.directorShot.activePreset === 'close_up_rival');
-      if (!isPortraitDirectorIso) {
+        (this.directorShot.activePreset === 'iso_actor_0deg' ||
+          (isPortrait &&
+            (this.directorShot.activePreset === 'rival_pan_iso' ||
+              this.directorShot.activePreset === 'close_up_rival')));
+      if (!isDirectorIsoOn6Max) {
         this.worldController?.setPortraitNorthChairOnly(false);
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null, isolatePlayerId: null, hidePlayerIds: null });
         this.cardPool?.setDirectorHiddenRivalIds(this.partnerManager.getDirectorHiddenRivalIds());
@@ -3917,10 +4111,19 @@ export class ParlorTableStage implements TableStage {
       if (preset === 'split_screen_duel') {
         // Keep ALL rivals visible during Dual-Viewport Split-Screen (supports both rival_vs_felt AND rival_vs_rival face-offs!)
         this.partnerManager.setDirectorSeatFilter({ isolate: null, hide: null });
-      } else if (preset === 'eyes_over_cards' || preset === 'rival_pan_iso' || preset === 'close_up_rival') {
-        // BUG-Q12C-01 + VS1-FINAL-04 FIX: On tight Portrait `rival_pan_iso` / `close_up_rival` (including 6-Max Poker!),
-        // cleanly isolate ONLY the target rival AND hide neighboring chairs so neighbor paws (Glimmer) NEVER photobomb Cleo!
-        if (isPortrait && (preset === 'rival_pan_iso' || preset === 'close_up_rival') && matchedAnchor) {
+      } else if (
+        preset === 'iso_actor_0deg' ||
+        preset === 'eyes_over_cards' ||
+        preset === 'rival_pan_iso' ||
+        preset === 'close_up_rival'
+      ) {
+        // Phase 2 Stage 2.0 Cam A (`iso_actor_0deg`) + Portrait `rival_pan_iso` / `close_up_rival`:
+        // Cleanly isolate ONLY the active rival & hide neighbor chairs across ALL viewports on `iso_actor_0deg`
+        // so zero neighboring arms/ears/cards photobomb a straight-on 0° TV Iso!
+        if (
+          matchedAnchor &&
+          (preset === 'iso_actor_0deg' || (isPortrait && (preset === 'rival_pan_iso' || preset === 'close_up_rival')))
+        ) {
           this.partnerManager.setDirectorSeatFilter({
             isolate: null,
             hide: null,
@@ -4049,15 +4252,22 @@ export class ParlorTableStage implements TableStage {
         !this.tableCamActive) ||
         this.lastVisualState?.gameId === 'classic_war',
     );
+    const isSteepTableOnlyOverhead = Boolean(
+      this.directorShot.isDirectorOwned &&
+        (this.directorShot.activePreset === 'overhead_felt_action' || this.directorShot.steepTableOnlyOverhead) &&
+        !isCompletedShowdownKeepRival,
+    );
     const feather =
-      pitchDeg > OVERHEAD_PITCH_FEATHER_START_DEG
-        ? THREE.MathUtils.clamp((pitchDeg - OVERHEAD_PITCH_FEATHER_START_DEG) / 4.0, 0, 1)
-        : 0;
+      isSteepTableOnlyOverhead
+        ? 1.0
+        : pitchDeg > OVERHEAD_PITCH_FEATHER_START_DEG
+          ? THREE.MathUtils.clamp((pitchDeg - OVERHEAD_PITCH_FEATHER_START_DEG) / 4.0, 0, 1)
+          : 0;
     // Keep rivals visibly seated & reacting at the upper table rim during ALL completed-hand Showdowns & Classic War (zero ghost empty chair!)
     const effectiveFeather = isCompletedShowdownKeepRival ? 0 : feather;
     this.partnerManager?.setOverheadPitchFeather(effectiveFeather);
     // When rivals feather out cleanly on pure user Table-Cam overhead (>= 62 deg), hide 3D chairs AND ghost rival fans cleanly!
-    this.worldController.setOverheadChairHide(effectiveFeather >= 0.65);
+    this.worldController?.setOverheadChairHide(effectiveFeather >= 0.65);
     this.cardPool?.setTableCamOverheadFlatten(effectiveFeather);
   }
 
@@ -4363,6 +4573,23 @@ export class ParlorTableStage implements TableStage {
   }
 
   /**
+   * [BUG-RM2-07A] 1:1 Head-Turn POV Yaw Clamp Contract synced with Broadcast (7e20b448):
+   * - Portrait 2P (1 rival): +-0.30 rad (+-17.2 deg) — keeps Gus & Nautilus window framed, zero bare-wall smear!
+   * - Portrait 3P-6P (2+ rivals): +-0.44 rad (+-25.2 deg) — glances cleanly to West/East without over-rotating past flanks!
+   * - Wide (Landscape/Desktop) 2P: +-0.38 rad (+-21.8 deg); 3P-6P: +-0.48 rad (+-27.5 deg).
+   */
+  private resolveHeadTurnMaxYawRad(): number {
+    const vw = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
+    const vh = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 844));
+    const isPortrait = vw / vh < 0.85;
+    const rivalCount = this.lastVisualState?.rivals?.length ?? 1;
+    if (isPortrait) {
+      return rivalCount <= 1 ? 0.30 : 0.44;
+    }
+    return rivalCount <= 1 ? 0.38 : 0.48;
+  }
+
+  /**
    * Mobile-first Direct Thumb-Drag Camera Look & Lean-Over Overhead:
    * - Horizontal `dxPx`: smoothly turns seated head across West <-> North <-> East (clamped naturally to +-26 deg = +-0.4538 rad).
    * - Vertical `dyPx`: smoothly leans forward & up from seated Broadcast (~38 deg) toward 64 deg Overhead Table-Cam!
@@ -4383,10 +4610,29 @@ export class ParlorTableStage implements TableStage {
       this.syncDirectorHumanHandVisibility();
     }
 
-    const SEATED_MAX_YAW_RAD = THREE.MathUtils.degToRad(26); // +-26 deg seated human head-turn range!
-    const deltaYaw = -(dxPx / vw) * 1.18;
+    const isHeadTurnPovMode =
+      this.cameraMode === 'head_turn_pov' ||
+      (this.directorShot.isDirectorOwned &&
+        (this.directorShot.activePreset === 'head_turn_pov' || Boolean(this.directorShot.fixedEyeHeadTurn)));
+    // [BUG-RM2-07A] 1:1 viewport/seat-aware Head-Turn POV yaw clamp matching Broadcast (0.30/0.44 Portrait, 0.38/0.48 Wide)
+    const SEATED_MAX_YAW_RAD = isHeadTurnPovMode ? this.resolveHeadTurnMaxYawRad() : THREE.MathUtils.degToRad(26);
+    const deltaYaw = -(dxPx / vw) * (isHeadTurnPovMode ? 1.55 : 1.18);
     const nextYaw = THREE.MathUtils.clamp(this.orbitYawRad + deltaYaw, -SEATED_MAX_YAW_RAD, SEATED_MAX_YAW_RAD);
     this.orbitYawRad = nextYaw;
+
+    if (isHeadTurnPovMode) {
+      // Natural Head-Turn POV: vertical drag gently nods your head up/down in place (-18..+12 deg) — ZERO clunky camera crane lift!
+      const deltaPitch = (dyPx / Math.max(180, vh * 0.55)) * 0.45;
+      this.orbitPitchRad = THREE.MathUtils.clamp(
+        this.orbitPitchRad + deltaPitch,
+        THREE.MathUtils.degToRad(-18),
+        THREE.MathUtils.degToRad(12),
+      );
+      this.thumbLeanOverhead01 = 0;
+      this.syncDirectorSeatIsolation();
+      this.updateDesiredCameraPose();
+      return;
+    }
 
     // Vertical pull: dragging down (dyPx > 0) leans forward & up into 64 deg Overhead; dragging up (dyPx < 0) eases back down!
     const baseLean = this.tableCamActive ? 1.0 : this.thumbLeanOverhead01;
@@ -4414,12 +4660,22 @@ export class ParlorTableStage implements TableStage {
   public releaseThumbCameraDrag(velXPxPerSec = 0, velYPxPerSec = 0): void {
     this.thumbDragActive = false;
     const vw = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 390));
-    const SEATED_MAX_YAW_RAD = THREE.MathUtils.degToRad(26);
+    const isHeadTurnPovMode =
+      this.cameraMode === 'head_turn_pov' ||
+      (this.directorShot.isDirectorOwned &&
+        (this.directorShot.activePreset === 'head_turn_pov' || Boolean(this.directorShot.fixedEyeHeadTurn)));
+    const SEATED_MAX_YAW_RAD = isHeadTurnPovMode ? this.resolveHeadTurnMaxYawRad() : THREE.MathUtils.degToRad(26);
 
-    // Subtle horizontal coast inertia clamped within +-26 deg
+    // Subtle horizontal coast inertia clamped within +-33.2 deg (Head-Turn POV) or +-26 deg
     if (Number.isFinite(velXPxPerSec) && Math.abs(velXPxPerSec) > 40) {
-      const coastYaw = -(velXPxPerSec * 0.085 / vw) * 1.15;
+      const coastYaw = -(velXPxPerSec * 0.085 / vw) * (isHeadTurnPovMode ? 1.40 : 1.15);
       this.orbitYawRad = THREE.MathUtils.clamp(this.orbitYawRad + coastYaw, -SEATED_MAX_YAW_RAD, SEATED_MAX_YAW_RAD);
+    }
+    if (isHeadTurnPovMode) {
+      this.thumbLeanOverhead01 = 0;
+      this.manualOrbitHoldUntilMs = performance.now() + 2600;
+      this.updateDesiredCameraPose();
+      return;
     }
 
     const wantLatchOverhead =
@@ -4772,16 +5028,32 @@ export class ParlorTableStage implements TableStage {
   ): DirectorSeatWorldAnchor | null {
     const k = (seatOrId ?? '').trim().toLowerCase();
     if (!k) return null;
-    return (
-      anchors.find(
-        (a) =>
-          a.playerId.toLowerCase() === k ||
-          a.mascotId.toLowerCase() === k ||
-          a.compass === k ||
-          a.seat6Max === k ||
-          a.seat6Max === normalizePokerSeatKey(k as PokerSeatKey),
-      ) ?? null
-    );
+    // BUG-P2-S21-01 FIX: Check exact playerId, mascotId, compass & seat6Max across ALL anchors first!
+    // Never let normalizePokerSeatKey()'s default fallback match anchors[0] (Gus) when searching for Sunny/Cleo by playerId!
+    const byPlayerId = anchors.find((a) => a.playerId.toLowerCase() === k);
+    if (byPlayerId) return byPlayerId;
+    const byMascot = anchors.find((a) => a.mascotId.toLowerCase() === k);
+    if (byMascot) return byMascot;
+    const byCompassOr6Max = anchors.find((a) => a.compass === k || a.seat6Max === k);
+    if (byCompassOr6Max) return byCompassOr6Max;
+    const isKnownSeatKey =
+      k === 'west' ||
+      k === 'east' ||
+      k === 'north' ||
+      k === 'south' ||
+      k === 'west_near' ||
+      k === 'east_near' ||
+      k === 'west_far' ||
+      k === 'east_far' ||
+      k === 'north_west' ||
+      k === 'north_east' ||
+      k === 'northwest' ||
+      k === 'northeast';
+    if (isKnownSeatKey) {
+      const norm = normalizePokerSeatKey(k as PokerSeatKey);
+      return anchors.find((a) => a.seat6Max === norm) ?? null;
+    }
+    return null;
   }
 
   /**
@@ -4847,9 +5119,10 @@ export class ParlorTableStage implements TableStage {
   }
 
   private resolveLiveSplitVertical(vw: number, vh: number): boolean {
-    // q34_02 Plate 06 P0 fix: Landscape (vw >= vh) & rival_vs_rival ALWAYS render side_by_side (splitVertical = false)
-    // so live Portrait <-> Landscape rotation mid-split-screen NEVER leaves WebGL2 scissor stacked under a vertical brass seam!
-    if (vw >= vh || this.directorShot.splitMode === 'rival_vs_rival') {
+    // [BUG-PLAY-SPLIT-01] Portrait (vw < vh) stacks top-over-bottom (two full-width horizontal halves, matching
+    // Producer's stacked Portrait split-screen plate) so narrow 206px vertical strips NEVER slice eyes/ears/cards!
+    // Landscape (vw >= vh) ALWAYS renders side_by_side (matching 05_tv_idea_poker_allin_splitscreen.jpg).
+    if (vw >= vh) {
       return false;
     }
     return this.directorShot.splitLayout !== 'side_by_side';
@@ -4879,7 +5152,7 @@ export class ParlorTableStage implements TableStage {
       const vw = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
       const vh = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
       const splitVertical = this.resolveLiveSplitVertical(vw, vh);
-      const primaryFrac = splitVertical ? 0.46 : 0.5;
+      const primaryFrac = splitVertical ? (this.directorShot.splitMode === 'rival_vs_rival' ? 0.5 : 0.46) : 0.5;
       const ids = resolveIds([
         this.directorShot.focusSeatOrId ?? 'north',
         this.directorShot.splitMode === 'rival_vs_rival' ? this.directorShot.secondaryFocusSeatOrId : null,
@@ -4907,14 +5180,29 @@ export class ParlorTableStage implements TableStage {
       };
     }
     if (!this.isLobbyView && this.activePipFeed) {
-      const ids = resolveIds([this.activePipFeed.seatOrId]);
-      return {
-        splitLeftRect: null,
-        splitRightRect: null,
-        pipRect: { ...this.activePipFeed.rectNorm },
-        dualMonitorRects: [],
-        ...ids,
-      };
+      // [rm_07 FIX] Mirror render()'s exact `!isWideAllSeatsVisible` guard 1:1 so Mobile UI NEVER mounts an empty black PiP bezel when WebGL2 skips PiP on wide Landscape / Head-Turn POV!
+      const vw = Math.max(320, this.container?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 1280));
+      const vh = Math.max(240, this.container?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 800));
+      const isTightMainRivalShot =
+        this.directorShot.isDirectorOwned &&
+        (this.directorShot.activePreset === 'rival_pan_iso' ||
+          this.directorShot.activePreset === 'iso_actor_0deg' ||
+          this.directorShot.activePreset === 'close_up_rival');
+      const isSteepTableOnlyMain = Boolean(
+        this.directorShot.isDirectorOwned &&
+          (this.directorShot.activePreset === 'overhead_felt_action' || this.directorShot.steepTableOnlyOverhead),
+      );
+      const isWideAllSeatsVisible = vw > vh && !isTightMainRivalShot && !isSteepTableOnlyMain;
+      if (!isWideAllSeatsVisible) {
+        const ids = resolveIds([this.activePipFeed.seatOrId]);
+        return {
+          splitLeftRect: null,
+          splitRightRect: null,
+          pipRect: { ...this.activePipFeed.rectNorm },
+          dualMonitorRects: [],
+          ...ids,
+        };
+      }
     }
     return {
       splitLeftRect: null,
@@ -4993,7 +5281,9 @@ export class ParlorTableStage implements TableStage {
       (this.directorShot.activePreset === 'close_up_rival' ||
         this.directorShot.activePreset === 'macro_felt' ||
         this.directorShot.activePreset === 'split_screen_duel' ||
-        (this.directorShot.activePreset === 'rival_pan_iso' && !this.lastVisualState?.isHumanTurn) ||
+        ((this.directorShot.activePreset === 'rival_pan_iso' ||
+          this.directorShot.activePreset === 'iso_actor_0deg') &&
+          !this.lastVisualState?.isHumanTurn) ||
         (this.directorShot.activePreset === 'showdown_overhead' &&
           (this.lastVisualState?.phase === 'hand_over' ||
             this.lastVisualState?.phase === 'match_over')));
@@ -5050,36 +5340,33 @@ export class ParlorTableStage implements TableStage {
     const isTallPane = paneAspect < 0.95;
     const isMonitorFeed = paneRole === 'monitor';
     const isSecondaryRivalPane = paneRole === 'secondary';
-    // BUG-VS1-01A / BUG-VS1-02B / BUG-PLAY-05 FIX:
-    // Enforce aspect-aware minimum vertical FOV so narrow Portrait split panes (`paneAspect ~ 0.35..0.60`)
-    // NEVER zoom 1.8x too tight and clip Sunny's/Gus's snout or ears, while Landscape stays crisp ~75% head-and-shoulders!
-    const desiredHalfHorizDeg = isMonitorFeed ? 13.8 : 15.2;
+    // Dual Monitor & Split-Screen framing: generous horizontal cone + lower aim so BOTH ears AND active held card fans stay 100% unclipped!
+    const desiredHalfHorizDeg = isMonitorFeed ? 17.0 : 16.8;
     const minFovForWidth = THREE.MathUtils.radToDeg(
-      2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(desiredHalfHorizDeg)) / Math.max(0.42, paneAspect)),
+      2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(desiredHalfHorizDeg)) / Math.max(0.46, paneAspect)),
     );
-    const splitLookDropY = isMonitorFeed ? 0.045 : isSecondaryRivalPane ? 0.055 : 0.042;
-    const splitMinLookY = isMonitorFeed ? 0.255 : isSecondaryRivalPane ? 0.245 : 0.265;
-    const splitCamY = isMonitorFeed ? 0.50 : isSecondaryRivalPane ? 0.54 : 0.54;
+    const splitLookDropY = isMonitorFeed ? 0.098 : isSecondaryRivalPane ? 0.082 : 0.078;
+    const splitMinLookY = isMonitorFeed ? 0.185 : isSecondaryRivalPane ? 0.215 : 0.220;
+    const splitCamY = isMonitorFeed ? 0.46 : isSecondaryRivalPane ? 0.49 : 0.49;
     const baseSplitFov = isMonitorFeed
       ? isTallPane
-        ? 24
-        : 21
+        ? 29
+        : 25
       : isTallPane
-        ? 26
-        : 23;
-    const splitFov = THREE.MathUtils.clamp(Math.max(baseSplitFov, minFovForWidth), 21, 46);
+        ? 28
+        : 25;
+    const splitFov = THREE.MathUtils.clamp(Math.max(baseSplitFov, minFovForWidth), 23, 50);
     if (isFarWing6Max) {
-      cam.position.set(ax - sideSign * 0.26, splitCamY, 0.94);
+      cam.position.set(ax - sideSign * 0.28, splitCamY, isMonitorFeed ? 1.08 : 1.02);
       cam.fov = splitFov;
       cam.lookAt(ax, Math.max(splitMinLookY, ay - splitLookDropY), az);
     } else if (isSide) {
-      // BUG-VS2-06 + BUG-PLAY-05 FIX: Tight dead-straight-on aligned 3/4 side-seat portrait cam with aspect-safe FOV
-      // (fills ~78% head-and-shoulders cleanly with ZERO snout/ear clip and ZERO oblique chair bars!)
-      cam.position.set(ax - sideSign * 0.64, isMonitorFeed ? 0.46 : 0.48, az + 0.78);
-      cam.fov = THREE.MathUtils.clamp(Math.max(isMonitorFeed ? 22 : 24, minFovForWidth), 21, 46);
-      cam.lookAt(ax, Math.max(isMonitorFeed ? 0.25 : 0.26, ay - splitLookDropY), az);
+      // Straight-on 3/4 side-seat portrait cam framing BOTH rival face/ears AND active held card fan cleanly with zero edge crop!
+      cam.position.set(ax - sideSign * (isMonitorFeed ? 0.74 : 0.72), isMonitorFeed ? 0.44 : 0.46, az + (isMonitorFeed ? 0.92 : 0.90));
+      cam.fov = THREE.MathUtils.clamp(Math.max(isMonitorFeed ? 27 : 26, minFovForWidth), 23, 50);
+      cam.lookAt(ax - sideSign * 0.04, Math.max(0.18, ay - splitLookDropY), az);
     } else {
-      cam.position.set(ax, splitCamY, 0.94);
+      cam.position.set(ax, splitCamY, isMonitorFeed ? 1.08 : 1.02);
       cam.fov = splitFov;
       cam.lookAt(ax, Math.max(splitMinLookY, ay - splitLookDropY), az);
     }
@@ -5179,7 +5466,14 @@ export class ParlorTableStage implements TableStage {
       fov: norm.fov ?? this.currentCamFov,
       holdUntilMs: norm.holdMs > 0 ? performance.now() + norm.holdMs : 0,
       gazePivotOnly: norm.gazePivotOnly,
+      fixedEyeHeadTurn: norm.fixedEyeHeadTurn,
+      headYawRad: norm.headYawRad,
+      headPitchRad: norm.headPitchRad,
+      headRollRad: norm.headRollRad,
+      steepTableOnlyOverhead: norm.steepTableOnlyOverhead,
       shallowDofBokeh: norm.shallowDofBokeh,
+      bokehStrength01: norm.bokehStrength01,
+      thinkingHoldMs: norm.thinkingHoldMs,
     };
     this.updateDesiredCameraPose();
     this.lastProjectedRefScreen = [];
@@ -5224,6 +5518,11 @@ export class ParlorTableStage implements TableStage {
       fov: this.currentCamFov,
       holdUntilMs: 0,
       gazePivotOnly: false,
+      fixedEyeHeadTurn: false,
+      headYawRad: 0,
+      headPitchRad: 0,
+      headRollRad: 0,
+      steepTableOnlyOverhead: false,
       shallowDofBokeh: false,
     };
     this.updateDesiredCameraPose();
@@ -5461,7 +5760,33 @@ export class ParlorTableStage implements TableStage {
     this.orbitPitchRad = 0;
     this.cameraZoomFactor = 1.0;
     this.manualOrbitHoldUntilMs = 0;
+    this.thumbLeanOverhead01 = 0;
+    // [rm_07 HEAD-TURN POV FIX] Switching into fixed-eye `head_turn_pov` (or explicit seated/topdown camera mode)
+    // MUST immediately release any lingering TV Broadcast `overhead_felt_action` / `tableCamActive` / PiP overlay
+    // so the camera cleanly returns to seated eye-level with ALL rivals visible (never trapped in steep overhead!).
+    if (mode === 'head_turn_pov' || mode === 'eye_level' || mode === 'topdown') {
+      if (this.tableCamActive || this.tableCamLocked) {
+        this.tableCamActive = false;
+        this.tableCamLocked = false;
+        this.setFeltTacticalBloom(false);
+      }
+      if (this.activePipFeed || this.activeDualMonitorFeeds.length > 0) {
+        this.activePipFeed = null;
+        this.activeDualMonitorFeeds = [];
+      }
+      if (
+        this.directorShot.isDirectorOwned &&
+        (mode === 'head_turn_pov'
+          ? this.directorShot.activePreset !== 'head_turn_pov'
+          : true)
+      ) {
+        this.releaseDirectorCamera(60);
+      }
+    }
     this.updateDesiredCameraPose();
+    this.syncDirectorSeatIsolation();
+    this.syncOverheadPitchFeatherFromCamera();
+    this.syncDirectorHumanHandVisibility();
     if (this.lastVisualState && !this.isLobbyView) {
       this.syncVisualState(this.lastVisualState);
     }
@@ -6366,6 +6691,35 @@ export class ParlorTableStage implements TableStage {
     orbitPitchRad: number,
     zoomFactor: number,
   ): { position: THREE.Vector3; target: THREE.Vector3 } {
+    const isFixedEyeHeadTurn =
+      !this.isLobbyView &&
+      !this.tableCamActive &&
+      (this.cameraMode === 'head_turn_pov' ||
+        (this.directorShot.isDirectorOwned &&
+          (this.directorShot.activePreset === 'head_turn_pov' ||
+            Boolean(this.directorShot.fixedEyeHeadTurn) ||
+            Boolean(this.directorShot.gazePivotOnly))));
+    if (isFixedEyeHeadTurn) {
+      // TRUE SEATED HUMAN HEAD-TURN POV: lock camera.position strictly at seated human eyes (deltaPos = 0.000m!)
+      // and rotate ONLY the forward gaze ray in place (natural neck yaw +-52 deg + gentle pitch nod — ZERO boom/orbit translation!).
+      const position = basePos.clone();
+      const baseLook = baseTarget.clone().add(focusTargetOffset).sub(position);
+      const lookLen = Math.max(0.65, baseLook.length());
+      const baseYaw = Math.atan2(baseLook.x, -baseLook.z);
+      const basePitch = Math.asin(THREE.MathUtils.clamp(baseLook.y / lookLen, -0.95, 0.95));
+      const reqHeadYaw = this.directorShot.isDirectorOwned ? (this.directorShot.headYawRad ?? 0) : 0;
+      const reqHeadPitch = this.directorShot.isDirectorOwned ? (this.directorShot.headPitchRad ?? 0) : 0;
+      const maxHeadYaw = this.resolveHeadTurnMaxYawRad();
+      const effYaw = THREE.MathUtils.clamp(baseYaw - totalYawRad + reqHeadYaw, -maxHeadYaw, maxHeadYaw);
+      const effPitch = THREE.MathUtils.clamp(basePitch - orbitPitchRad + reqHeadPitch, -0.68, 0.24);
+      const cosP = Math.cos(effPitch);
+      const target = new THREE.Vector3(
+        position.x + Math.sin(effYaw) * cosP * lookLen,
+        position.y + Math.sin(effPitch) * lookLen,
+        position.z - Math.cos(effYaw) * cosP * lookLen,
+      );
+      return { position, target };
+    }
     const target = baseTarget.clone().add(focusTargetOffset);
     if (orbitPitchRad < 0) {
       target.y += -orbitPitchRad * 0.42;
@@ -6515,7 +6869,10 @@ export class ParlorTableStage implements TableStage {
       activePreset === 'rival_pan_iso' ||
       activePreset === 'overhead_set_showcase' ||
       activePreset === 'master_establishing' ||
-      activePreset === 'split_screen_duel';
+      activePreset === 'split_screen_duel' ||
+      activePreset === 'iso_actor_0deg' ||
+      activePreset === 'overhead_felt_action' ||
+      activePreset === 'head_turn_pov';
     const isCompletedHandShowdown = Boolean(
       this.lastVisualState &&
         (this.lastVisualState.phase === 'hand_over' || this.lastVisualState.phase === 'match_over'),
@@ -6606,7 +6963,8 @@ export class ParlorTableStage implements TableStage {
         // Preserve felt context strictly during human interactive donor-picking turns (Old Maid / Go Fish),
         // unlocking full telephoto TV rival isolation during non-human rival turns!
         preserveFeltContext:
-          activePreset === 'eyes_over_cards' && Boolean(this.lastVisualState?.isHumanTurn),
+          (activePreset === 'eyes_over_cards' || activePreset === 'iso_actor_0deg') &&
+          Boolean(this.lastVisualState?.isHumanTurn),
       });
 
       if (activePreset === 'macro_felt' && this.lastVisualState?.gameId === 'classic_war') {
@@ -6753,14 +7111,14 @@ export class ParlorTableStage implements TableStage {
           effFov = this.directorFovOverride ?? 44;
           effectiveViewOffsetPx = Math.round(h * 0.055);
         } else {
-          // Desktop high-3/4 Showdown angle (~44 deg pitch): full tabletop + rival reactions with >= 28px headroom!
-          basePose.position.set(0, 1.12, 1.14);
-          basePose.target.set(0, 0.04, -0.14);
+          // [BUG-RM4-03] Desktop high-3/4 Showdown angle (~43 deg pitch): full tabletop + rival reactions with clean Cleo ear clearance below top brass cornice!
+          basePose.position.set(0, 1.16, 1.24);
+          basePose.target.set(0, 0.095, -0.16);
           targetOffsetVec.set(0, 0, 0);
           totalPitchRad = 0;
           totalZoom = 1.0;
-          effFov = this.directorFovOverride ?? 42;
-          effectiveViewOffsetPx = Math.round(h * 0.065);
+          effFov = this.directorFovOverride ?? 44;
+          effectiveViewOffsetPx = Math.round(h * 0.040);
         }
       } else if (this.directorFovOverride !== null) {
         effFov = this.directorFovOverride;
@@ -6820,7 +7178,15 @@ export class ParlorTableStage implements TableStage {
       !this.isLobbyView &&
       !this.tableCamActive &&
       !this.thumbDragActive &&
-      this.activePipFeed !== null
+      this.activePipFeed !== null &&
+      this.lastVisualState?.gameId === 'go_fish' &&
+      (!this.directorShot.isDirectorOwned ||
+        (this.directorShot.activePreset !== 'overhead_felt_action' &&
+          this.directorShot.activePreset !== 'overhead_set_showcase' &&
+          this.directorShot.activePreset !== 'table_showcase_overhead' &&
+          this.directorShot.activePreset !== 'showdown_overhead' &&
+          this.directorShot.activePreset !== 'macro_felt' &&
+          this.directorShot.activePreset !== 'iso_actor_0deg'))
     ) {
       // BUG-PLAY-07A FIX: In 3P Go Fish Tight + PiP (07), when Cleo is in the top-right PiP and there is NO North rival,
       // ensure the Main Pass camera aims straight onto the asked non-PiP rival (e.g. Gus at East) instead of staring at an empty window!
@@ -8563,6 +8929,22 @@ export class ParlorTableStage implements TableStage {
           this.camera.position.z += laydownPosZOffset;
         }
       }
+      // Subtle biological head-bank roll (strictly <= +-1.2 deg = +-0.0209 rad) during seated Head-Turn POV!
+      const isHeadTurnBankActive =
+        !this.isLobbyView &&
+        !this.tableCamActive &&
+        (this.cameraMode === 'head_turn_pov' ||
+          (this.directorShot.isDirectorOwned &&
+            (this.directorShot.activePreset === 'head_turn_pov' || Boolean(this.directorShot.fixedEyeHeadTurn))));
+      if (isHeadTurnBankActive) {
+        const reqRoll = this.directorShot.isDirectorOwned ? (this.directorShot.headRollRad ?? 0) : 0;
+        const lookDx = this.currentCamTarget.x - this.camera.position.x;
+        const autoRoll = THREE.MathUtils.clamp(-lookDx * 0.018, -0.018, 0.018);
+        const effRoll = THREE.MathUtils.clamp(Math.abs(reqRoll) > 1e-4 ? reqRoll : autoRoll, -0.02095, 0.02095);
+        this.camera.up.set(Math.sin(effRoll), Math.cos(effRoll), 0);
+      } else {
+        this.camera.up.set(0, 1, 0);
+      }
       if (Math.abs(laydownTargetYOffset) > 1e-4 || Math.abs(this.curDecisionHoverYawRad) > 1e-5) {
         let lookX = this.currentCamTarget.x;
         let lookZ = this.currentCamTarget.z;
@@ -8640,15 +9022,28 @@ export class ParlorTableStage implements TableStage {
       const activeDirPreset = this.directorShot.isDirectorOwned ? this.directorShot.activePreset : null;
       const isTightCinematicShot =
         activeDirPreset === 'close_up_rival' ||
-        activeDirPreset === 'macro_felt';
-      // Zero resting/Lobby backdrop blur (kills permanent 9-tap box-blur haze across all 6 Ultra-HD venues!);
-      // apply tasteful optical bokeh ONLY on tight reaction close-ups & macro felt!
-      const targetLensBlur =
-        this.tableCamActive || activeDirPreset === 'table_cam' || this.isLobbyView
+        activeDirPreset === 'macro_felt' ||
+        activeDirPreset === 'iso_actor_0deg';
+      const activeBokeh01 =
+        this.tableCamActive || activeDirPreset === 'table_cam' || activeDirPreset === 'overhead_felt_action' || this.isLobbyView
           ? 0.0
-          : isTightCinematicShot
-            ? 0.45
-            : 0.0;
+          : this.directorShot.isDirectorOwned && typeof this.directorShot.bokehStrength01 === 'number'
+            ? this.directorShot.bokehStrength01
+            : activeDirPreset === 'iso_actor_0deg'
+              ? 0.62
+              : isTightCinematicShot
+                ? 0.35
+                : 0.0;
+      // Zero resting/Lobby backdrop blur (kills permanent 9-tap box-blur haze across all 6 Ultra-HD venues!);
+      // apply tasteful optical bokeh ONLY on tight straight-on 0° Iso (`Cam A`), reaction close-ups & macro felt!
+      const targetLensBlur =
+        this.tableCamActive || activeDirPreset === 'table_cam' || activeDirPreset === 'overhead_felt_action' || this.isLobbyView
+          ? 0.0
+          : activeBokeh01 > 0.01
+            ? Math.min(0.85, Math.max(0.45, activeBokeh01 * 0.95))
+            : isTightCinematicShot
+              ? 0.45
+              : 0.0;
       this.worldController.setBackgroundLensBlur(targetLensBlur);
 
       const activeStareDown = !this.isLobbyView ? this.partnerManager.getActiveStareDownTell() : null;
@@ -8847,9 +9242,14 @@ export class ParlorTableStage implements TableStage {
             (r.decisionPosture !== undefined && r.decisionPosture !== 'idle'),
         ),
       );
+      const is02bHeroTurnIso =
+        this.directorShot.activePreset === 'iso_actor_0deg' &&
+        Boolean(this.lastVisualState?.isHumanTurn);
       const suppressPortraitFgHoles = Boolean(
         this.directorShot.isDirectorOwned &&
+          !is02bHeroTurnIso &&
           (this.directorShot.activePreset === 'rival_pan_iso' ||
+            this.directorShot.activePreset === 'iso_actor_0deg' ||
             this.directorShot.activePreset === 'close_up_rival' ||
             this.directorShot.activePreset === 'split_screen_duel' ||
             this.directorShot.activePreset === 'table_cam'),
@@ -8901,7 +9301,7 @@ export class ParlorTableStage implements TableStage {
         this.partnerManager.setEventLightBounce(0, 0, 0, 0);
       }
 
-      // Render through 35mm HDR CinemaPostPipeline (Karis Dual-Kawase Selective Bloom + Kodak 5219 Halation + Per-Venue Filmic LUT!)
+      // Render through 35mm HDR CinemaPostPipeline (Karis Dual-Kawase Selective Bloom + Kodak 5219 Halation + Shallow-DOF Bokeh!)
       this.cinemaPost?.updateFrameMood({
         elapsedSec,
         exposure: this.renderer.toneMappingExposure,
@@ -8910,6 +9310,7 @@ export class ParlorTableStage implements TableStage {
         isTightShot: isTightCinematicShot,
         isMacroFelt: activeDirPreset === 'macro_felt',
         crimsonEnv01: crimsonEnv,
+        bokehStrength01: activeBokeh01,
       });
       // TRUE WEBGL2 DUAL-VIEWPORT 3D SPLIT-SCREEN (`split_screen_duel`) OR Standard 35mm HDR CinemaPostPipeline Render!
       const isSplitScreenActive =
@@ -8924,7 +9325,7 @@ export class ParlorTableStage implements TableStage {
         const vw = Math.max(320, this.container.clientWidth || window.innerWidth);
         const vh = Math.max(240, this.container.clientHeight || window.innerHeight);
         const splitVertical = this.resolveLiveSplitVertical(vw, vh);
-        const primaryFrac = splitVertical ? 0.46 : 0.50;
+        const primaryFrac = splitVertical ? (this.directorShot.splitMode === 'rival_vs_rival' ? 0.50 : 0.46) : 0.50;
         const paneAAspect = splitVertical ? vw / Math.max(1, vh * primaryFrac) : (vw * primaryFrac) / Math.max(1, vh);
         const paneBAspect = splitVertical ? vw / Math.max(1, vh * (1 - primaryFrac)) : (vw * (1 - primaryFrac)) / Math.max(1, vh);
         const anchors = this.partnerManager?.getDirectorSeatWorldAnchors() ?? [];
@@ -9082,14 +9483,24 @@ export class ParlorTableStage implements TableStage {
           const isTightMainRivalShot =
             this.directorShot.isDirectorOwned &&
             (this.directorShot.activePreset === 'rival_pan_iso' ||
+              this.directorShot.activePreset === 'iso_actor_0deg' ||
               this.directorShot.activePreset === 'close_up_rival');
+          const isSteepTableOnlyMain = Boolean(
+            this.directorShot.isDirectorOwned &&
+              (this.directorShot.activePreset === 'overhead_felt_action' || this.directorShot.steepTableOnlyOverhead),
+          );
+          const isWideAllSeatsVisible =
+            vw > vh &&
+            !isTightMainRivalShot &&
+            !isSteepTableOnlyMain &&
+            this.activeDualMonitorFeeds.length === 0;
           const rawSpecs =
             this.activeDualMonitorFeeds.length > 0
               ? this.activeDualMonitorFeeds.slice(0, 2).map((f) => ({
                   seatOrId: f.seatOrId,
                   rectNorm: f.rectNorm,
                 }))
-              : this.activePipFeed
+              : this.activePipFeed && !isWideAllSeatsVisible
                 ? [{ seatOrId: this.activePipFeed.seatOrId, rectNorm: this.activePipFeed.rectNorm }]
                 : [];
           const mainFocusAnchor =
@@ -9123,21 +9534,26 @@ export class ParlorTableStage implements TableStage {
             this.solveSplitScreenRivalCam(cam, feedItem.rawSeatOrId, anchors, feedAspect, 'monitor');
             const feedAnchor = this.resolveAnchorForSeatKey(feedItem.rawSeatOrId, anchors);
             const feedChairCompass = feedAnchor?.compass ?? 'north';
+            const isTinyPipOverlay =
+              this.activeDualMonitorFeeds.length === 0 && this.activePipFeed !== null;
+            const hideOffFrameTableAndFauna =
+              isTinyPipOverlay || this.activeDualMonitorFeeds.length > 0;
             let prevPbVisible = false;
             overlayPasses.push({
               camera: cam,
               rectNorm: rect,
-              // BUG-VS1-02A/02C + BUG-VS2-07 FIX: Isolate ONLY this monitor's target rival, card fan & chair,
-              // and hide non-target floor/rug/curb/particles/chips/tabletop cards to slash Dual-Monitor draws cleanly!
+              // [BUG-RM3-06] Isolate ONLY this feed's target rival, card fan & chair AND hide off-frame static table & fauna
+              // inside BOTH ~96x96 PiP AND Dual TV Monitor head-and-shoulders passes (slashing 18-22 draws & ~20k tris on Landscape Go Fish Dual Monitors!).
               onBeforePass: () => {
                 this.partnerManager?.setOverheadPitchFeather(0);
+                this.partnerManager?.setMonitorPassTrim(true);
                 this.partnerManager?.setDirectorSeatFilter({
                   isolate: null,
                   hide: null,
                   isolatePlayerId: feedItem.seatId,
                   hidePlayerIds: null,
                 });
-                this.worldController?.setMonitorPassMinimal(true);
+                this.worldController?.setMonitorPassMinimal(true, hideOffFrameTableAndFauna);
                 this.worldController?.setIsolateChairCompass(feedChairCompass);
                 this.cardPool?.setDirectorPassIsolation(feedItem.seatId);
                 prevPbVisible = this.pokerBlackjackRig?.root.visible ?? false;
@@ -9146,7 +9562,8 @@ export class ParlorTableStage implements TableStage {
               onAfterPass: () => {
                 if (this.pokerBlackjackRig) this.pokerBlackjackRig.root.visible = prevPbVisible;
                 this.cardPool?.setDirectorPassIsolation(null);
-                this.worldController?.setMonitorPassMinimal(false);
+                this.worldController?.setMonitorPassMinimal(false, false);
+                this.partnerManager?.setMonitorPassTrim(false);
                 this.syncDirectorSeatIsolation();
                 this.syncDirectorHumanHandVisibility();
                 this.syncOverheadPitchFeatherFromCamera();

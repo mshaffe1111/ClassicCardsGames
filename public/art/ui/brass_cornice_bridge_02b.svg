@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="54" viewBox="0 0 420 54" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="br-body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c9a558"/>
+      <stop offset="8%" stop-color="#9b7838"/>
+      <stop offset="28%" stop-color="#6b5125"/>
+      <stop offset="68%" stop-color="#4e3919"/>
+      <stop offset="90%" stop-color="#35250e"/>
+      <stop offset="100%" stop-color="#7c5c25"/>
+    </linearGradient>
+    <linearGradient id="br-wing-well" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#17232d"/>
+      <stop offset="52%" stop-color="#1e2d39"/>
+      <stop offset="100%" stop-color="#111a22"/>
+    </linearGradient>
+    <linearGradient id="br-trim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#8b6624"/>
+      <stop offset="18%" stop-color="#f0cd79"/>
+      <stop offset="50%" stop-color="#fff0c0"/>
+      <stop offset="82%" stop-color="#f0cd79"/>
+      <stop offset="100%" stop-color="#8b6624"/>
+    </linearGradient>
+    <linearGradient id="br-cheek" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e9c570"/>
+      <stop offset="26%" stop-color="#b48b3f"/>
+      <stop offset="72%" stop-color="#755521"/>
+      <stop offset="100%" stop-color="#483210"/>
+    </linearGradient>
+    <radialGradient id="br-rivet" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#fff6d4"/>
+      <stop offset="50%" stop-color="#d4a84e"/>
+      <stop offset="100%" stop-color="#4b320b"/>
+    </radialGradient>
+  </defs>
+  <!-- Main sculpted antique-bronze cornice bar -->
+  <rect x="0" y="0" width="420" height="54" fill="url(#br-body)"/>
+  <!-- Upper specular chamfer & dark under-groove -->
+  <rect x="0" y="0" width="420" height="2" fill="url(#br-trim)" opacity="0.82"/>
+  <rect x="0" y="2" width="420" height="1" fill="#2c1d07" opacity="0.72"/>
+  <!-- Recessed dark-slate left wing well ([Home]) -->
+  <path d="M5 5 H52 L61 14 V40 L52 46 H5 V5 Z" fill="url(#br-wing-well)" stroke="#d9b25f" stroke-width="1.4"/>
+  <path d="M7 7 H51 L58.5 14.8 V39.2 L51 44 H7 V7 Z" fill="none" stroke="#fff0be" stroke-opacity="0.28" stroke-width="0.7"/>
+  <!-- Recessed dark-slate right wing well ([TV/POV] + [Gear]) -->
+  <path d="M312 14 L321 5 H415 V46 H321 L312 40 V14 Z" fill="url(#br-wing-well)" stroke="#d9b25f" stroke-width="1.4"/>
+  <path d="M314.5 14.8 L322 7 H413 V44 H322 L314.5 39.2 V14.8 Z" fill="none" stroke="#fff0be" stroke-opacity="0.28" stroke-width="0.7"/>
+  <!-- Sculpted vertical bronze rib dividing [TV/POV] and [Gear] inside right wing -->
+  <rect x="369" y="7" width="2.2" height="37" fill="url(#br-cheek)" stroke="#1b1205" stroke-width="0.6"/>
+  <!-- Stepped mitered bronze shoulder brackets framing the center placard -->
+  <path d="M55 2 H74 L84 11 V43 L74 50 H55 L65 41 V13 Z" fill="url(#br-cheek)" stroke="#2b1b05" stroke-width="1.1"/>
+  <path d="M326 2 H307 L297 11 V43 L307 50 H326 L316 41 V13 Z" fill="url(#br-cheek)" stroke="#2b1b05" stroke-width="1.1"/>
+  <!-- Center recessed dark-bronze channel receiving .bc-game-bug / cornice medallion -->
+  <path d="M77 6 H304 L312 14 V40 L304 46 H77 L69 40 V14 Z" fill="#171f27" stroke="#e4be6a" stroke-width="1.6"/>
+  <path d="M79 8.5 H302 L309 15 V39 L302 43.5 H79 L72 39 V15 Z" fill="none" stroke="#fff2c4" stroke-opacity="0.34" stroke-width="0.75"/>
+  <!-- 4 Corner Art-Deco metallic rivets -->
+  <circle cx="67" cy="9.5" r="2.1" fill="url(#br-rivet)" stroke="#2a1905" stroke-width="0.7"/>
+  <circle cx="67" cy="44.5" r="2.1" fill="url(#br-rivet)" stroke="#2a1905" stroke-width="0.7"/>
+  <circle cx="314" cy="9.5" r="2.1" fill="url(#br-rivet)" stroke="#2a1905" stroke-width="0.7"/>
+  <circle cx="314" cy="44.5" r="2.1" fill="url(#br-rivet)" stroke="#2a1905" stroke-width="0.7"/>
+  <!-- Outer decorative corner studs at far edges -->
+  <circle cx="4" cy="49.5" r="2.6" fill="url(#br-rivet)" stroke="#2a1905" stroke-width="0.8"/>
+  <circle cx="416" cy="49.5" r="2.6" fill="url(#br-rivet)" stroke="#2a1905" stroke-width="0.8"/>
+  <!-- Heavy lower double-bevel antique-brass cornice ledge -->
+  <rect x="0" y="48.5" width="420" height="3.2" fill="url(#br-trim)"/>
+  <rect x="0" y="51.7" width="420" height="2.3" fill="#2c1c06"/>
+</svg>

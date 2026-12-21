@@ -4,6 +4,14 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **PRODUCER VERDICT:** *"the sounds are bad"* — stop certifying from isolated MP3s or stitched demo reels! Audit **what actually plays live turn-by-turn during real gameplay!**
+- **EXACT AUDIO REMAKE BAR (`--audio-all-acoustic` REQUIRED BY GATE):**
+  1. **Purge ALL 10 Remaining Legacy Stitched-Sampler Synth Stingers & Metallic Suspense Pads:** Rebuild `gin_win_fanfare`, `undercut_twist`, `crazy_eight_wild_swagger`, `old_maid_pair_lift`, `go_fish_book_flourish`, `blackjack_dealer_bust`, `hearts_broken_sting`, `war_royal_shimmer`, `gin_meld_glint`, `stolen_royal_chime`, `poker_river_sweat`, `blackjack_dealer_peek_suspense`, and `poker_all_in_runout` as genuine real-recorded acoustic studio ensemble/foley cues!
+  2. **Live In-Game Sound Audit:** Verify ZERO legacy weird laugh/gasp grunts, ZERO overlapping or robotic speech collisions, and crisp physical card/chip foley during real continuous multi-hand play (`<= 15.5 MB`, `verify-audio.mjs EXIT=0`).
+
+---
+
 ## 1. MISSION, TASTE CANON & OWNED LANE
 
 - **Role:** Principal Audio, Acoustic Foley & Live-Mix Director for **Classic Card Games**.

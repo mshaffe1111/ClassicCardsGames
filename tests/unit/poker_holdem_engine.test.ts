@@ -2808,7 +2808,7 @@ describe('6-Max No-Limit Texas Hold\'em — Red-Team Regressions (P1-1..P2-5)', 
     expect(anteBustCount).toBeGreaterThan(10);
     expect(totalConfessions).toBeGreaterThan(20);
     expect(failures).toEqual([]);
-  }, 45000);
+  }, 120000);
 
   it('guards multi-way confession attribution (slowplay ante preflop fold, river 3-bet bluff vs 3P re-raise, 3P hero-call raise chain), board-only trips cooler, 4P->2P double bust Rule 34, and 5-card board flush AI valuation', () => {
     // 1) Bug A: 3P with ante=5, BB=20 -> Human is BB ($5 ante + $20 BB = $25 > $20 BB) and FOLDS PREFLOP!

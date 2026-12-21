@@ -89,33 +89,33 @@ export interface MusicTrackDef {
 export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
   {
     id: 'track_01',
-    title: 'Sunlit Porch Fingerstyle',
-    subtitle: 'Acoustic Fingerstyle • Warm steel-string acoustic guitar in golden afternoon light',
-    genre: 'Acoustic Fingerstyle',
+    title: 'Sunlit Parlor María',
+    subtitle: 'Live Classical Guitar • Real nylon-string guitar (Tárrega María) in warm salon air',
+    genre: 'Classical Guitar',
     url: './audio/music/track_01.mp3',
-    bpm: 96,
-    durationHintSec: 30.8,
-    ensemble: 'acoustic_folk_guitar',
+    bpm: 92,
+    durationHintSec: 30.6,
+    ensemble: 'classical_guitar_chamber',
   },
   {
     id: 'track_02',
-    title: 'Morning Café Bossa',
-    subtitle: 'Bossa Nova • Warm nylon guitar, upright bass & soft brushed rhythm',
-    genre: 'Bossa Nova',
+    title: "One O'Clock Swing",
+    subtitle: 'Live Swing Band • Real acoustic piano, walking upright bass, brushed drums & brass',
+    genre: 'Live Swing Jazz',
     url: './audio/music/track_02.mp3',
-    bpm: 94,
-    durationHintSec: 60.4,
-    ensemble: 'bossa_nova_ensemble',
+    bpm: 108,
+    durationHintSec: 56.0,
+    ensemble: 'jazz_piano_trio',
   },
   {
     id: 'track_03',
-    title: 'Midnight Velvet Snap',
-    subtitle: 'Velvet Lounge • Live walking upright bass, smoky jazz piano & soft finger snaps',
+    title: 'Velvet Night Clouds',
+    subtitle: 'Live Lounge Jazz • Smoky studio alto sax, upright bass, piano & brushed cymbals',
     genre: 'Lounge Jazz',
     url: './audio/music/track_03.mp3',
-    bpm: 94,
-    durationHintSec: 65.5,
-    ensemble: 'lounge_chillhop',
+    bpm: 88,
+    durationHintSec: 56.0,
+    ensemble: 'velvet_jazz_hop',
   },
   {
     id: 'track_04',
@@ -124,58 +124,58 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Felt Piano',
     url: './audio/music/track_04.mp3',
     bpm: 74,
-    durationHintSec: 68.4,
+    durationHintSec: 64.9,
     ensemble: 'felt_upright_piano',
   },
   {
     id: 'track_05',
-    title: 'Midnight Blue Note Shuffle',
-    subtitle: 'Jazz Quartet • Live walking bass, brushed ride cymbal, piano & warm saxophone',
+    title: 'Blues for the Parlor',
+    subtitle: 'Live Jazz Combo • Real hollow-body guitar, walking upright bass, piano & swing horns',
     genre: 'Acoustic Jazz',
     url: './audio/music/track_05.mp3',
-    bpm: 94,
-    durationHintSec: 63.0,
-    ensemble: 'jazz_piano_trio',
+    bpm: 104,
+    durationHintSec: 56.0,
+    ensemble: 'smooth_archtop_jazz',
   },
   {
     id: 'track_06',
-    title: 'Velvet Quarter Swing',
-    subtitle: 'Acoustic Jazz • Live tenor sax ballad melting into hollow-body jazz guitar',
-    genre: 'Acoustic Jazz',
+    title: 'Uno Más Latin Jazz',
+    subtitle: 'Live Latin Jazz • Real brass ensemble, upright bass & hand-played Latin percussion',
+    genre: 'Latin Jazz',
     url: './audio/music/track_06.mp3',
-    bpm: 92,
-    durationHintSec: 74.2,
-    ensemble: 'jazz_piano_trio',
+    bpm: 108,
+    durationHintSec: 55.0,
+    ensemble: 'bossa_nova_ensemble',
   },
   {
     id: 'track_07',
-    title: 'Sentimental Fingerstyle',
-    subtitle: 'Jazz Guitar • Solo acoustic chord-melody guitar in warm afternoon light',
-    genre: 'Solo Jazz Guitar',
+    title: 'Salon Mazurka in E',
+    subtitle: 'Live Classical Guitar • Intimate nylon-string acoustic parlor waltz (Tárrega)',
+    genre: 'Classical Guitar',
     url: './audio/music/track_07.mp3',
-    bpm: 76,
-    durationHintSec: 59.4,
+    bpm: 86,
+    durationHintSec: 56.0,
     ensemble: 'solo_jazz_guitar',
   },
   {
     id: 'track_08',
-    title: 'Glass Rotunda Arabesque',
-    subtitle: 'Impressionist Piano • Debussy Arabesque No. 2 live sparkling concert grand',
-    genre: 'Classical Piano',
+    title: 'Nautilus Glass Aquarium',
+    subtitle: 'Live Chamber Concert • Saint-Saëns Aquarium — shimmering celesta, grand piano & strings',
+    genre: 'Chamber Concert',
     url: './audio/music/track_08.mp3',
-    bpm: 84,
-    durationHintSec: 62.5,
-    ensemble: 'impressionist_piano',
+    bpm: 78,
+    durationHintSec: 56.0,
+    ensemble: 'underwater_ambient',
   },
   {
     id: 'track_09',
-    title: 'Sunlit Parlor Mandolin',
-    subtitle: 'Chamber Strings • Live Vivaldi mandolin & plucked parlor strings in warm sunlight',
+    title: 'Parlor Pizzicato Quartet',
+    subtitle: 'Live String Quartet • Ravel Quartet 2nd Mvt — crisp, playful plucked concert strings',
     genre: 'Chamber Strings',
     url: './audio/music/track_09.mp3',
-    bpm: 88,
-    durationHintSec: 61.5,
-    ensemble: 'acoustic_folk_strings',
+    bpm: 104,
+    durationHintSec: 56.0,
+    ensemble: 'string_quartet_notturno',
   },
   {
     id: 'track_10',
@@ -184,38 +184,38 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Classical Piano',
     url: './audio/music/track_10.mp3',
     bpm: 68,
-    durationHintSec: 63.1,
+    durationHintSec: 62.0,
     ensemble: 'impressionist_piano',
   },
   {
     id: 'track_11',
-    title: 'Late-Night Archtop Blues',
-    subtitle: 'Smooth Jazz • Mellow hollow-body archtop guitar, bass & gentle brushes',
-    genre: 'Smooth Jazz',
+    title: 'Morning Flute & Harp',
+    subtitle: 'Live Chamber Concerto • Mozart Flute & Harp Rondo — bright acoustic flute, harp & strings',
+    genre: 'Chamber Strings',
     url: './audio/music/track_11.mp3',
-    bpm: 88,
-    durationHintSec: 66.0,
-    ensemble: 'smooth_archtop_jazz',
+    bpm: 96,
+    durationHintSec: 56.0,
+    ensemble: 'harp_and_strings',
   },
   {
     id: 'track_12',
-    title: 'Parlor Swing Piano Trio',
-    subtitle: 'Jazz Piano Trio • Live acoustic upright piano, walking bass & silky brushed snare',
-    genre: 'Jazz Piano Trio',
+    title: 'Sunlit Park Pizzicati',
+    subtitle: 'Live Chamber Strings • Delibes Sylvia Pizzicati — bouncy live plucked string ensemble',
+    genre: 'Chamber Strings',
     url: './audio/music/track_12.mp3',
     bpm: 98,
-    durationHintSec: 61.4,
-    ensemble: 'jazz_piano_trio',
+    durationHintSec: 56.0,
+    ensemble: 'acoustic_folk_strings',
   },
   {
     id: 'track_13',
-    title: 'Sunlit Rio Parlor',
-    subtitle: 'Rio Bossa • Live nylon-string guitar, warm piano comping & brushed rhythm',
-    genre: 'Rio Bossa',
+    title: 'Midnight Velvet Notturno',
+    subtitle: 'Live String Quartet • Borodin Notturno — lush concert cello & solo violin in studio hall',
+    genre: 'Chamber Strings',
     url: './audio/music/track_13.mp3',
-    bpm: 98,
-    durationHintSec: 65.4,
-    ensemble: 'bossa_nova_ensemble',
+    bpm: 72,
+    durationHintSec: 56.0,
+    ensemble: 'string_quartet_notturno',
   },
   {
     id: 'track_14',
@@ -224,7 +224,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Classical Piano',
     url: './audio/music/track_14.mp3',
     bpm: 76,
-    durationHintSec: 65.8,
+    durationHintSec: 63.0,
     ensemble: 'impressionist_piano',
   },
 ] as const;
@@ -468,6 +468,67 @@ export const ANIMAL_VOICE_FOLEY_VARIANTS: Readonly<
   chameleon: makeVoiceVariantKit('chameleon'),
 };
 
+export type SpokenActionCallKind =
+  | 'check'
+  | 'call'
+  | 'raise'
+  | 'all_in'
+  | 'fold'
+  | 'hit'
+  | 'stand'
+  | 'bust'
+  | 'gofish_ask'
+  | 'gofish_hit'
+  | 'gofish_fish';
+
+export const SPOKEN_ACTION_CALL_KINDS: readonly SpokenActionCallKind[] = [
+  'check',
+  'call',
+  'raise',
+  'all_in',
+  'fold',
+  'hit',
+  'stand',
+  'bust',
+  'gofish_ask',
+  'gofish_hit',
+  'gofish_fish',
+] as const;
+
+function makeSpokenActionKit(
+  mascotId: MascotId,
+): Readonly<Record<SpokenActionCallKind, string>> {
+  return {
+    check: `./audio/sfx/voice_${mascotId}_act_check.mp3`,
+    call: `./audio/sfx/voice_${mascotId}_act_call.mp3`,
+    raise: `./audio/sfx/voice_${mascotId}_act_raise.mp3`,
+    all_in: `./audio/sfx/voice_${mascotId}_act_all_in.mp3`,
+    fold: `./audio/sfx/voice_${mascotId}_act_fold.mp3`,
+    hit: `./audio/sfx/voice_${mascotId}_act_hit.mp3`,
+    stand: `./audio/sfx/voice_${mascotId}_act_stand.mp3`,
+    bust: `./audio/sfx/voice_${mascotId}_act_bust.mp3`,
+    gofish_ask: `./audio/sfx/voice_${mascotId}_act_gofish_ask.mp3`,
+    gofish_hit: `./audio/sfx/voice_${mascotId}_act_gofish_hit.mp3`,
+    gofish_fish: `./audio/sfx/voice_${mascotId}_act_gofish_fish.mp3`,
+  };
+}
+
+/** 110 bespoke spoken table-action calls (10 animals × 11 action verbs — Check/Call/Raise/All-In/Fold/Hit/Stand/Bust/GoFish). */
+export const SPOKEN_ACTION_CALL_URLS: Readonly<
+  Record<MascotId, Readonly<Record<SpokenActionCallKind, string>>>
+> = {
+  mochi: makeSpokenActionKit('mochi'),
+  barnaby: makeSpokenActionKit('barnaby'),
+  vesper: makeSpokenActionKit('vesper'),
+  pip: makeSpokenActionKit('pip'),
+  aldous: makeSpokenActionKit('aldous'),
+  bramwell: makeSpokenActionKit('bramwell'),
+  rocco: makeSpokenActionKit('rocco'),
+  clover: makeSpokenActionKit('clover'),
+  peacock: makeSpokenActionKit('peacock'),
+  chameleon: makeSpokenActionKit('chameleon'),
+};
+
 export const BROADCAST_MICRO_FOLEY_URLS: Readonly<Record<BroadcastMicroFoleyId, string>> = {
   chair_creak: './audio/sfx/chair_creak.mp3',
   chip_riffle: './audio/sfx/chip_riffle.mp3',
@@ -585,6 +646,7 @@ export const AUDIO_MANIFEST = {
   mascotChimes: MASCOT_CHIME_URLS,
   animalVoices: ANIMAL_VOICE_FOLEY_URLS,
   animalVoiceVariants: ANIMAL_VOICE_FOLEY_VARIANTS,
+  spokenActionCalls: SPOKEN_ACTION_CALL_URLS,
   broadcastMicroFoley: BROADCAST_MICRO_FOLEY_URLS,
   menuUiSfx: MENU_UI_SFX_URLS,
   handScrubTicks: HAND_SCRUB_TICK_URLS,
@@ -634,6 +696,11 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
   for (const kit of Object.values(ANIMAL_VOICE_FOLEY_VARIANTS)) {
     for (const variants of Object.values(kit)) {
       for (const u of variants) urls.add(u);
+    }
+  }
+  for (const kit of Object.values(SPOKEN_ACTION_CALL_URLS)) {
+    for (const u of Object.values(kit)) {
+      urls.add(u);
     }
   }
   for (const u of Object.values(BROADCAST_MICRO_FOLEY_URLS)) {

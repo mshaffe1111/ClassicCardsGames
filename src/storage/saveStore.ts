@@ -3,6 +3,8 @@ import { ACHIEVEMENTS_CATALOG, COLLECTOR_UNLOCKS_CATALOG } from '../core/catalog
 import { computeDailyStreak, getLocalDateKey } from '../core/daily';
 import type {
   AudioSettings,
+  CameraMode,
+  CameraViewMode,
   DailyChallengeRecord,
   DeckId,
   GameId,
@@ -35,7 +37,7 @@ export type GamePaceMode = GamePace;
 export type PreferredSortMode = 'melds' | 'rank' | 'suit';
 export type BanterFrequencyMode = 'lively' | 'balanced' | 'quiet';
 export type CameraIntensityMode = 'cinema' | 'balanced' | 'steady';
-export type { BroadcastOddsMode, BroadcastPacePreset, TablePaceSetting };
+export type { BroadcastOddsMode, BroadcastPacePreset, CameraMode, CameraViewMode, TablePaceSetting };
 
 export interface HouseRulesOptions {
   warTieBurnCount: 3 | 1;
@@ -52,6 +54,8 @@ export interface HouseRulesOptions {
 
 export interface BroadcastPreferences {
   cameraIntensity: CameraIntensityMode;
+  /** Canonical persisted 4-mode camera view (`'tv_broadcast' | 'head_turn_pov' | 'overhead' | 'classic_seated'`). */
+  cameraViewMode: CameraViewMode;
   oddsMode: BroadcastOddsMode;
   pacePreset: BroadcastPacePreset;
   voiceFoleyEnabled: boolean;
@@ -100,6 +104,7 @@ export const DEFAULT_HOUSE_RULES: Readonly<HouseRulesOptions> = {
 
 export const DEFAULT_BROADCAST_PREFERENCES: Readonly<BroadcastPreferences> = {
   cameraIntensity: 'balanced',
+  cameraViewMode: 'tv_broadcast',
   oddsMode: 'broadcast',
   pacePreset: 'broadcast',
   voiceFoleyEnabled: true,
@@ -174,6 +179,91 @@ export function normalizeCameraIntensity(
 ): CameraIntensityMode {
   if (val === 'cinema' || val === 'balanced' || val === 'steady') return val;
   return fallback;
+}
+
+function parseStrictCameraMode(val: unknown): CameraMode | null {
+  if (val === 'eye_level' || val === 'seated' || val === 'topdown' || val === 'head_turn_pov') {
+    return val;
+  }
+  return null;
+}
+
+export function normalizeCameraMode(
+  val: unknown,
+  fallback: CameraMode = 'eye_level',
+): CameraMode {
+  return parseStrictCameraMode(val) ?? fallback;
+}
+
+function parseStrictCameraViewMode(val: unknown): CameraViewMode | null {
+  if (
+    val === 'tv_broadcast' ||
+    val === 'head_turn_pov' ||
+    val === 'overhead' ||
+    val === 'classic_seated'
+  ) {
+    return val;
+  }
+  return null;
+}
+
+export function normalizeCameraViewMode(
+  val: unknown,
+  fallback: CameraViewMode = DEFAULT_BROADCAST_PREFERENCES.cameraViewMode,
+): CameraViewMode {
+  const strict = parseStrictCameraViewMode(val);
+  if (strict) return strict;
+  if (val === 'topdown') return 'overhead';
+  if (val === 'seated') return 'classic_seated';
+  return fallback;
+}
+
+export function resolveCameraViewMode(
+  cameraMode: string | undefined,
+  cameraIntensity: CameraIntensityMode = DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
+  tableCamActive = false,
+): CameraViewMode {
+  if (tableCamActive || cameraMode === 'topdown') return 'overhead';
+  if (cameraMode === 'head_turn_pov') return 'head_turn_pov';
+  if (cameraIntensity === 'steady') return 'classic_seated';
+  return 'tv_broadcast';
+}
+
+export function cameraViewModeToProfilePatch(
+  viewMode: CameraViewMode,
+  prevIntensity: CameraIntensityMode = DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
+): {
+  cameraMode: CameraMode;
+  cameraViewMode: CameraViewMode;
+  cameraIntensity: CameraIntensityMode;
+} {
+  const norm = normalizeCameraViewMode(viewMode);
+  if (norm === 'head_turn_pov') {
+    return {
+      cameraMode: 'head_turn_pov',
+      cameraViewMode: 'head_turn_pov',
+      cameraIntensity: prevIntensity === 'cinema' ? 'cinema' : 'balanced',
+    };
+  }
+  if (norm === 'overhead') {
+    return {
+      cameraMode: 'topdown',
+      cameraViewMode: 'overhead',
+      cameraIntensity: prevIntensity,
+    };
+  }
+  if (norm === 'classic_seated') {
+    return {
+      cameraMode: 'eye_level',
+      cameraViewMode: 'classic_seated',
+      cameraIntensity: 'steady',
+    };
+  }
+  return {
+    cameraMode: 'eye_level',
+    cameraViewMode: 'tv_broadcast',
+    cameraIntensity: prevIntensity === 'cinema' ? 'cinema' : 'balanced',
+  };
 }
 
 export function normalizeOddsMode(
@@ -274,11 +364,23 @@ export function normalizeBroadcastPreferences(rawProfile?: unknown): BroadcastPr
       ? (rawProfile as Record<string, unknown>)
       : {};
   const { pacePreset } = resolveSyncedPacePair(rec.gamePace, rec.pacePreset);
+  const explicitCamMode = parseStrictCameraMode(rec.cameraMode);
+  const explicitViewMode = parseStrictCameraViewMode(rec.cameraViewMode);
+  const cameraIntensity = normalizeCameraIntensity(
+    rec.cameraIntensity,
+    explicitViewMode === 'classic_seated'
+      ? 'steady'
+      : DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
+  );
+  const cameraViewMode: CameraViewMode =
+    explicitCamMode === 'head_turn_pov'
+      ? 'head_turn_pov'
+      : explicitCamMode === 'topdown'
+        ? 'overhead'
+        : explicitViewMode ?? resolveCameraViewMode(explicitCamMode ?? 'eye_level', cameraIntensity);
   return {
-    cameraIntensity: normalizeCameraIntensity(
-      rec.cameraIntensity,
-      DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
-    ),
+    cameraIntensity,
+    cameraViewMode,
     oddsMode: normalizeOddsMode(rec.oddsMode, DEFAULT_BROADCAST_PREFERENCES.oddsMode),
     pacePreset,
     voiceFoleyEnabled:
@@ -330,6 +432,7 @@ export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions 
         ? rec.manualTableReplies
         : DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
     cameraIntensity: broadcast.cameraIntensity,
+    cameraViewMode: broadcast.cameraViewMode,
     oddsMode: broadcast.oddsMode,
     pacePreset,
     voiceFoleyEnabled: broadcast.voiceFoleyEnabled,
@@ -423,6 +526,27 @@ export function getBroadcastPreferences(
 
 export function getCameraIntensity(save?: SaveState | null): CameraIntensityMode {
   return getBroadcastPreferences(save).cameraIntensity;
+}
+
+export function getCameraMode(save?: SaveState | null): CameraMode {
+  const raw = extractRawProfileRecord(save);
+  const rec = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const explicitMode = parseStrictCameraMode(rec.cameraMode);
+  if (explicitMode) return explicitMode;
+  const viewMode = parseStrictCameraViewMode(rec.cameraViewMode);
+  if (viewMode === 'head_turn_pov') return 'head_turn_pov';
+  if (viewMode === 'overhead') return 'topdown';
+  return 'eye_level';
+}
+
+export function getCameraViewMode(save?: SaveState | null): CameraViewMode {
+  return getBroadcastPreferences(save).cameraViewMode;
+}
+
+export function updateCameraViewMode(viewMode: CameraViewMode): ExtendedSaveState {
+  const current = loadSaveState();
+  const patch = cameraViewModeToProfilePatch(viewMode, current.profile.cameraIntensity);
+  return updateSaveProfile(patch);
 }
 
 export function getOddsMode(save?: SaveState | null): BroadcastOddsMode {
@@ -529,6 +653,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
       playerName: 'You',
       handedness: DEFAULT_GAMEPLAY_OPTIONS.handedness,
       cameraMode: 'eye_level',
+      cameraViewMode: DEFAULT_BROADCAST_PREFERENCES.cameraViewMode,
       qualityTier: 'auto',
       jumboIndex: true,
       autoPond: true,
@@ -718,17 +843,26 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     ...rawProfile,
   });
 
+  const explicitMigratedCamMode = parseStrictCameraMode(rawProfile.cameraMode);
+  const migratedCameraMode: CameraMode =
+    explicitMigratedCamMode ??
+    (normalizedOptions.cameraViewMode === 'head_turn_pov'
+      ? 'head_turn_pov'
+      : normalizedOptions.cameraViewMode === 'overhead'
+        ? 'topdown'
+        : 'eye_level');
+  const migratedCameraViewMode: CameraViewMode = resolveCameraViewMode(
+    migratedCameraMode,
+    normalizedOptions.cameraIntensity,
+  );
+
   const migrated: ExtendedSaveState = {
     schemaVersion: 1,
     profile: {
       playerName,
       handedness: normalizedOptions.handedness,
-      cameraMode:
-        rawProfile.cameraMode === 'topdown'
-          ? 'topdown'
-          : rawProfile.cameraMode === 'seated'
-            ? 'seated'
-            : 'eye_level',
+      cameraMode: migratedCameraMode,
+      cameraViewMode: migratedCameraViewMode,
       layoutMode:
         rawProfile.layoutMode === 'L1' ||
         rawProfile.layoutMode === 'L2' ||
@@ -893,6 +1027,7 @@ const EXTENDED_OPTION_KEYS = [
   'banterFrequency',
   'manualTableReplies',
   'cameraIntensity',
+  'cameraViewMode',
   'oddsMode',
   'pacePreset',
   'voiceFoleyEnabled',
@@ -957,11 +1092,14 @@ function backfillOmittedExtendedOptions(save: SaveState): unknown {
   if (!existing) return save;
 
   const patchedProfile: Record<string, unknown> = { ...rawProfile };
+  const hasExplicitCameraMode = parseStrictCameraMode(rawProfile.cameraMode) !== null;
   for (const key of missingKeys) {
     // Do not backfill a stale pace counterpart when the caller explicitly supplied another pace field
     if (key === 'pacePreset' && (hasExplicitGamePace || hasExplicitTablePace)) continue;
     if (key === 'gamePace' && (hasExplicitPacePreset || hasExplicitTablePace)) continue;
     if (key === 'tablePace' && (hasExplicitGamePace || hasExplicitPacePreset)) continue;
+    // Do not backfill a stale cameraViewMode when caller supplied an explicit cameraMode
+    if (key === 'cameraViewMode' && hasExplicitCameraMode) continue;
     patchedProfile[key] = existing.profile[key];
   }
   if (hasConflictingPacePair) {
@@ -1056,6 +1194,37 @@ export function updateSaveProfile(patch: Partial<ExtendedSaveProfile>): Extended
     syncedPatch.gamePace = nextPace;
     syncedPatch.pacePreset = nextPreset;
     syncedPatch.tablePace = broadcastPresetToTablePace(nextPreset);
+  }
+  if (patch.cameraViewMode !== undefined) {
+    const camPatch = cameraViewModeToProfilePatch(
+      patch.cameraViewMode,
+      patch.cameraIntensity ?? current.profile.cameraIntensity,
+    );
+    syncedPatch.cameraViewMode = camPatch.cameraViewMode;
+    if (patch.cameraMode === undefined) {
+      syncedPatch.cameraMode = camPatch.cameraMode;
+    }
+    if (patch.cameraIntensity === undefined) {
+      syncedPatch.cameraIntensity = camPatch.cameraIntensity;
+    }
+  } else if (patch.cameraMode !== undefined) {
+    const nextCamMode = normalizeCameraMode(patch.cameraMode, current.profile.cameraMode);
+    const nextIntensity =
+      patch.cameraIntensity !== undefined
+        ? normalizeCameraIntensity(patch.cameraIntensity, current.profile.cameraIntensity)
+        : nextCamMode === 'head_turn_pov' && current.profile.cameraIntensity === 'steady'
+          ? 'balanced'
+          : current.profile.cameraIntensity;
+    syncedPatch.cameraMode = nextCamMode;
+    syncedPatch.cameraIntensity = nextIntensity;
+    syncedPatch.cameraViewMode = resolveCameraViewMode(nextCamMode, nextIntensity);
+  } else if (patch.cameraIntensity !== undefined) {
+    const nextIntensity = normalizeCameraIntensity(
+      patch.cameraIntensity,
+      current.profile.cameraIntensity,
+    );
+    syncedPatch.cameraIntensity = nextIntensity;
+    syncedPatch.cameraViewMode = resolveCameraViewMode(current.profile.cameraMode, nextIntensity);
   }
   return writeSaveState({
     ...current,

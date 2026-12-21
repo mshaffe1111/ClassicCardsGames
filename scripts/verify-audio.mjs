@@ -19,6 +19,7 @@
  */
 
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -69,6 +70,10 @@ const MASCOTS = [
   'bramwell', 'rocco', 'clover', 'peacock', 'chameleon',
 ];
 const MOODS = ['smug', 'shock', 'sly', 'salty', 'curious', 'cheer'];
+const ACTION_CALLS = [
+  'check', 'call', 'raise', 'all_in', 'fold',
+  'hit', 'stand', 'bust', 'gofish_ask', 'gofish_hit', 'gofish_fish',
+];
 
 const EXPECTED_MICRO_FOLEY = [
   'chair_creak.mp3',
@@ -528,37 +533,49 @@ function main() {
     }
   }
 
-  // 4. Audit All 180 Cast Voice MP3s (10 animals x 6 moods x 3 non-repeating takes)
+  // 4. Audit All 290 Cast Spoken Voice MP3s (180 reactions + 110 bespoke table-action calls) + zero-clone uniqueness check
   const VOICE_VARIANTS = ['', '_v2', '_v3'];
-  let voiceCount = 0;
+  const expectedVoices = [];
   for (const m of MASCOTS) {
     for (const mood of MOODS) {
       for (const suf of VOICE_VARIANTS) {
-        const fname = `voice_${m}_${mood}${suf}.mp3`;
-        const full = path.join(AUDIO_DIR, 'sfx', fname);
-        if (!fs.existsSync(full)) {
-          failures.push(`Missing voice sfx/${fname}`);
-          continue;
-        }
-        const bytes = fs.statSync(full).size;
-        if (bytes <= 512 || bytes >= MICRO_MAX_BYTES) {
-          failures.push(`sfx/${fname}: size ${bytes} B out of (512, 40 KB)`);
-        }
-        const pcm = decodeAudioToStereoPcm(full);
-        checked++;
-        voiceCount++;
-        const st = analyzeStereo(pcm.left, pcm.right);
-        const mid = new Float64Array(pcm.frameCount);
-        for (let i = 0; i < pcm.frameCount; i++) mid[i] = 0.5 * (pcm.left[i] + pcm.right[i]);
-        const spec = analyzeSpectrum(mid, pcm.sampleRate);
-        if (st.peakDb > -2.0) failures.push(`sfx/${fname}: peak ${st.peakDb.toFixed(2)} dBFS > -2.0`);
-        if (st.rms < 0.008) failures.push(`sfx/${fname}: near-silent RMS ${st.rms.toFixed(5)}`);
-        if (!st.isTrueStereo) failures.push(`sfx/${fname}: insufficient stereo width`);
-        if (spec.phoneBandPct < 45.0) {
-          failures.push(`sfx/${fname}: phone-speaker 300-6kHz energy ${spec.phoneBandPct.toFixed(1)}% < 45.0%`);
-        }
+        expectedVoices.push(`voice_${m}_${mood}${suf}.mp3`);
       }
     }
+    for (const act of ACTION_CALLS) {
+      expectedVoices.push(`voice_${m}_act_${act}.mp3`);
+    }
+  }
+  let voiceCount = 0;
+  const voiceSha256Set = new Set();
+  for (const fname of expectedVoices) {
+    const full = path.join(AUDIO_DIR, 'sfx', fname);
+    if (!fs.existsSync(full)) {
+      failures.push(`Missing voice sfx/${fname}`);
+      continue;
+    }
+    const rawBytes = fs.readFileSync(full);
+    const bytes = rawBytes.length;
+    voiceSha256Set.add(crypto.createHash('sha256').update(rawBytes).digest('hex'));
+    if (bytes <= 512 || bytes >= MICRO_MAX_BYTES) {
+      failures.push(`sfx/${fname}: size ${bytes} B out of (512, 42 KB)`);
+    }
+    const pcm = decodeAudioToStereoPcm(full);
+    checked++;
+    voiceCount++;
+    const st = analyzeStereo(pcm.left, pcm.right);
+    const mid = new Float64Array(pcm.frameCount);
+    for (let i = 0; i < pcm.frameCount; i++) mid[i] = 0.5 * (pcm.left[i] + pcm.right[i]);
+    const spec = analyzeSpectrum(mid, pcm.sampleRate);
+    if (st.peakDb > -2.0) failures.push(`sfx/${fname}: peak ${st.peakDb.toFixed(2)} dBFS > -2.0`);
+    if (st.rms < 0.008) failures.push(`sfx/${fname}: near-silent RMS ${st.rms.toFixed(5)}`);
+    // Mono spoken character voices are panned live per-seat via WebAudio StereoPannerNode (exempt from stereo-width check)
+    if (spec.phoneBandPct < 45.0) {
+      failures.push(`sfx/${fname}: phone-speaker 300-6kHz energy ${spec.phoneBandPct.toFixed(1)}% < 45.0%`);
+    }
+  }
+  if (voiceSha256Set.size < expectedVoices.length) {
+    failures.push(`Cast voice uniqueness regression: only ${voiceSha256Set.size}/${expectedVoices.length} unique SHA-256 hashes (duplicate clones detected!)`);
   }
 
   // 5. Audit 100% of ALL Non-Voice SFX MP3s in public/audio/sfx/ (ZERO unaudited blind spots + strict < 5ms tactile onset!)

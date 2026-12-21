@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -2164,5 +2165,126 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     await engine.playBroadcastSplitScreenStinger('gofish_ask');
     expect(fetched.some((u) => u.includes('tv_ask_sting.mp3'))).toBe(true);
     engine.dispose();
+  });
+
+  it('17. Phase-2 Spoken Character Calls, Voice Chatter (Full/Sparse/Off), 0-deg Iso vs Overhead Mix, Zero-Clone & Single-Speaker Hardening', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          fetched.push(String(url));
+          return Promise.resolve({
+            ok: true,
+            arrayBuffer: async () => harness.makeDurationBytes(0.85),
+          });
+        }),
+      );
+      localStorage.removeItem('the_classics_voice_chatter_v1');
+
+      const engine = createAudioEngine({ sfxVolume: 0.85, musicVolume: 0.5, ownMusicMode: false });
+      await engine.unlock();
+
+      // 17A. Bespoke spoken action calls route to voice_{mascot}_act_{intent}.mp3
+      fetched.length = 0;
+      await engine.playSpokenCall('barnaby', 'raise', 'west');
+      expect(fetched.some((u) => u.includes('voice_barnaby_act_raise.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(1000);
+      fetched.length = 0;
+      await engine.playSpokenCall('vesper', 'gofish_fish', 'north');
+      expect(fetched.some((u) => u.includes('voice_vesper_act_gofish_fish.mp3'))).toBe(true);
+
+      // 17B. VoiceChatterLevel persistence & Sparse/Off gating
+      engine.setVoiceChatterLevel('sparse');
+      expect(engine.getVoiceChatterLevel()).toBe('sparse');
+      const rebootSparse = createAudioEngine({ sfxVolume: 0.85 });
+      expect(rebootSparse.getVoiceChatterLevel()).toBe('sparse');
+      rebootSparse.dispose();
+
+      // Routine 'check' is suppressed in sparse mode
+      vi.advanceTimersByTime(5000);
+      fetched.length = 0;
+      await engine.playSpokenCall('bramwell', 'check', 'east');
+      expect(fetched.some((u) => u.includes('voice_bramwell_act_check.mp3'))).toBe(false);
+
+      // High-drama 'all_in' fires in sparse mode once cooldown elapsed
+      await engine.playSpokenCall('bramwell', 'all_in', 'east');
+      expect(fetched.some((u) => u.includes('voice_bramwell_act_all_in.mp3'))).toBe(true);
+
+      // 'off' mutes all spoken calls cleanly
+      engine.setVoiceChatterLevel('off');
+      vi.advanceTimersByTime(6000);
+      fetched.length = 0;
+      await engine.playSpokenCall('clover', 'win', 'north');
+      expect(fetched.length).toBe(0);
+
+      // Restore 'full' for 0-deg Iso-Cam Beat-2 tank line test
+      engine.setVoiceChatterLevel('full');
+      vi.advanceTimersByTime(1200);
+      fetched.length = 0;
+      engine.setCameraPerspectiveMix('iso_0deg', {
+        seatOrId: 'north',
+        mascotId: 'vesper',
+        thinkingTier: 'tank',
+        preActionThinkMs: 2100,
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(engine.getCameraAudioPerspective()).toBe('iso_0deg');
+      expect(fetched.some((u) => u.includes('voice_vesper_curious'))).toBe(true);
+
+      // Overhead Felt lifts tabletop foley clarity cleanly with 0.0000 Own Music Mode leak
+      engine.setCameraPerspectiveMix('overhead_felt', { transitionMs: 90 });
+      expect(engine.getCameraAudioPerspective()).toBe('overhead_felt');
+      expect(engine.getBroadcastMixState().sfxTargetGain).toBeGreaterThan(1.0);
+
+      // 17C. Disk uniqueness anti-regression: 290/290 spoken voice MP3s have 100% unique SHA-256 content hashes (zero clones!)
+      const sfxDir = path.resolve(process.cwd(), 'public', 'audio', 'sfx');
+      const voiceFiles = fs.readdirSync(sfxDir).filter((f) => f.startsWith('voice_') && f.endsWith('.mp3'));
+      expect(voiceFiles.length).toBe(290);
+      const uniqueHashes = new Set(
+        voiceFiles.map((f) =>
+          createHash('sha256')
+            .update(new Uint8Array(fs.readFileSync(path.join(sfxDir, f))))
+            .digest('hex'),
+        ),
+      );
+      expect(uniqueHashes.size).toBe(290);
+
+      // 17D. Zero-speech-overlap & same-turn banter guard: Broadcast banter firing 220ms after a spoken action
+      // call must NOT interrupt it, and a subsequent speaker cleanly fades out the prior seat (max 1 speaker).
+      vi.advanceTimersByTime(1500);
+      fetched.length = 0;
+      await engine.playSpokenCall('barnaby', 'all_in', 'west');
+      expect(fetched.some((u) => u.includes('voice_barnaby_act_all_in.mp3'))).toBe(true);
+      vi.advanceTimersByTime(220);
+      fetched.length = 0;
+      await engine.playAnimalVocal('barnaby', 'smug', 'west');
+      expect(fetched.length).toBe(0);
+
+      // Also guard mood-routed playSpokenCall ('thinking' / War reactions) against 155ms same-turn banter cutoff!
+      vi.advanceTimersByTime(1500);
+      fetched.length = 0;
+      await engine.playSpokenCall('barnaby', 'thinking', 'north');
+      expect(fetched.some((u) => u.includes('voice_barnaby_curious'))).toBe(true);
+      vi.advanceTimersByTime(155);
+      fetched.length = 0;
+      await engine.playAnimalVocal('barnaby', 'curious', 'north');
+      expect(fetched.length).toBe(0);
+
+      vi.advanceTimersByTime(1200);
+      const stopsBeforeNextSeat = harness.sources.filter((s) => s.stopArgs.length > 0).length;
+      await engine.playSpokenCall('rocco', 'fold', 'east');
+      vi.advanceTimersByTime(100);
+      const stopsAfterNextSeat = harness.sources.filter((s) => s.stopArgs.length > 0).length;
+      expect(stopsAfterNextSeat).toBeGreaterThan(stopsBeforeNextSeat);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

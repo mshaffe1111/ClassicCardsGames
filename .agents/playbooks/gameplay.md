@@ -4,6 +4,15 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **PRODUCER VERDICT:** Timing is still off and the game does not yet feel genuinely playable, dramatic, or fun to play hand-after-hand.
+- **EXACT GAMEPLAY & TIMING REMAKE BAR:**
+  1. **First-Class `'head_turn_pov'` Persisted Contract:** Lock `'head_turn_pov'` in `src/core/types.ts` & `src/storage/saveStore.ts` cleanly for Lead, Broadcast, Graphics, and Mobile UI.
+  2. **True Human Table Rhythm & `>= 95%` Theatrical Multi-Cam Beats:** Eliminate rushed turns AND dead stalls; every CPU action cuts FIRST -> visibly thinks (`650-2,800ms`) -> commits onto Steep Above-Table + PiP -> holds a clean readable beat (`900-1,400ms`) -> unmistakable Win/Loss ceremony! Emit rich `close_up_rival` / `pip_react` / `iso_actor_0deg` reaction beats (`<= 5%` wide, `0%` mid-hand!).
+  3. **Live Playability Over Unit Counts:** Always play actual full hands on `:4173` like a human to verify pacing, scaling, button clarity, and drama!
+
+---
+
 ## 1. MISSION, TASTE CANON & OWNED LANE
 
 - **Role:** Principal Tabletop Fun, Comedy, Rules Integrity & Broadcast-Telemetry Director across all **8 Games** (*Classic War, Go Fish, Old Maid, Crazy Eights, Gin Rummy, Hearts, Texas Hold'em Poker, Casino Blackjack*).

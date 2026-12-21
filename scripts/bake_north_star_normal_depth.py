@@ -33,16 +33,17 @@ PILOT_FOLDERS = [
 ]
 
 
-def bake_normal_depth_plate(src_path: Path, dst_path: Path, is_west: bool) -> tuple[Image.Image, dict]:
+def bake_normal_depth_plate(src_path: Path, dst_path: Path, is_west: bool, out_size: int = OUT_SIZE, quality: int = 86) -> tuple[Image.Image, dict]:
     im = Image.open(src_path).convert("RGBA")
-    if im.size != (OUT_SIZE, OUT_SIZE):
-        im = im.resize((OUT_SIZE, OUT_SIZE), Image.Resampling.LANCZOS)
+    if im.size != (out_size, out_size):
+        im = im.resize((out_size, out_size), Image.Resampling.LANCZOS)
     arr = np.asarray(im, dtype=np.float32) / 255.0
     rgb = arr[..., :3]
     alpha = arr[..., 3]
     mask = alpha > 0.18
 
     h, w = alpha.shape
+    scale_k = float(out_size) / 256.0
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     u = xx / max(1.0, float(w - 1))
     v = yy / max(1.0, float(h - 1))
@@ -53,8 +54,8 @@ def bake_normal_depth_plate(src_path: Path, dst_path: Path, is_west: bool) -> tu
     edt_norm = np.clip(edt_in / max(1.0, max_edt), 0.0, 1.0)
     macro_pillow = np.power(edt_norm, 0.55)
     macro_smooth = (
-        gaussian_filter(macro_pillow, sigma=14.0) * 0.55
-        + gaussian_filter(macro_pillow, sigma=5.5) * 0.45
+        gaussian_filter(macro_pillow, sigma=14.0 * scale_k) * 0.55
+        + gaussian_filter(macro_pillow, sigma=5.5 * scale_k) * 0.45
     )
 
     # 2. Anatomical Head/Snout/Torso forward protrusion dome (snout closest to camera; ears recede!)
@@ -70,37 +71,40 @@ def bake_normal_depth_plate(src_path: Path, dst_path: Path, is_west: bool) -> tu
     edge_ramp = np.clip(edt_norm * 5.0, 0.0, 1.0)
     depth_interior = np.clip((macro_smooth * 0.64 + anat_dome * 0.36) * edge_ramp, 0.0, 1.0)
     depth_final = np.where(mask, depth_interior, 0.0)
-    depth_final = gaussian_filter(depth_final, sigma=1.1)
-    # Keep exterior strictly 0 outside a 1px feather so silhouette rim has ZERO discontinuity!
+    depth_final = gaussian_filter(depth_final, sigma=1.1 * scale_k)
+    # Keep exterior strictly 0 outside a 1.5*scale_k feather so silhouette rim has ZERO discontinuity!
     edt_out, nearest_idx = distance_transform_edt(~mask, return_indices=True)
-    depth_final = np.where(edt_out > 1.5, 0.0, depth_final)
+    depth_final = np.where(edt_out > 1.5 * scale_k, 0.0, depth_final)
 
-    # 3. Macro form gradients (full-range +-55 deg spherical wrap!) + clamped micro textile/fur relief
+    # 3. Macro form gradients (full-range +-55 deg spherical wrap!) + multi-scale crisp micro denim/fur/snout relief
     macro_padded = depth_interior[nearest_idx[0], nearest_idx[1]]
-    macro_padded = gaussian_filter(macro_padded, sigma=2.2)
+    macro_padded = gaussian_filter(macro_padded, sigma=2.2 * scale_k)
     gx_macro = sobel(macro_padded, axis=1) * 0.25
     gy_macro = sobel(macro_padded, axis=0) * 0.25
 
     luma = rgb[..., 0] * 0.299 + rgb[..., 1] * 0.587 + rgb[..., 2] * 0.114
-    luma_base = gaussian_filter(luma, sigma=4.2)
-    luma_fine = gaussian_filter(luma, sigma=1.0)
-    micro = np.clip((luma_fine - luma_base) * 2.4, -0.25, 0.25) * np.clip(edt_norm * 3.5, 0.0, 1.0)
+    luma_base = gaussian_filter(luma, sigma=4.2 * scale_k)
+    luma_mid = gaussian_filter(luma, sigma=1.6 * scale_k)
+    luma_fine = gaussian_filter(luma, sigma=0.75 * max(1.0, scale_k * 0.65))
+    micro_mid = np.clip((luma_mid - luma_base) * 2.5, -0.26, 0.26)
+    micro_fine = np.clip((luma_fine - luma_mid) * 3.0, -0.22, 0.22)
+    micro = (micro_mid * 0.65 + micro_fine * 0.55) * np.clip(edt_norm * 3.5, 0.0, 1.0)
     micro_padded = micro[nearest_idx[0], nearest_idx[1]]
     gx_micro = sobel(micro_padded, axis=1) * 0.25
     gy_micro = sobel(micro_padded, axis=0) * 0.25
 
-    # Strong macro curvature (24.0 at 256px -> full R/G [8..248], std 48-60) + crisp micro fur/knit (4.6)
-    nx_raw = -(gx_macro * 24.0 + gx_micro * 4.6)
-    ny_raw = +(gy_macro * 24.0 + gy_micro * 4.6)  # +Y points UP in OpenGL tangent space
+    # Strong scale-invariant macro curvature (24.0 * scale_k -> full R/G [8..248]) + sharp micro denim/fur/wrinkle relief!
+    nx_raw = -(gx_macro * (24.0 * scale_k) + gx_micro * (5.4 * max(1.0, scale_k * 0.72)))
+    ny_raw = +(gy_macro * (24.0 * scale_k) + gy_micro * (5.4 * max(1.0, scale_k * 0.72)))  # +Y points UP in OpenGL tangent space
     nz_raw = np.ones_like(nx_raw)
     inv_len = 1.0 / np.sqrt(nx_raw * nx_raw + ny_raw * ny_raw + nz_raw * nz_raw + 1e-8)
     nx = nx_raw * inv_len
     ny = ny_raw * inv_len
 
-    # 4. Dilate valid interior edge normals outward 8px past alpha boundary, fading smoothly to (0,0,1) at 8..14px!
+    # 4. Dilate valid interior edge normals outward 8*scale_k px past alpha boundary, fading smoothly to (0,0,1)!
     nx_dil = nx[nearest_idx[0], nearest_idx[1]]
     ny_dil = ny[nearest_idx[0], nearest_idx[1]]
-    dilate_keep = np.clip(1.0 - (edt_out - 8.0) / 6.0, 0.0, 1.0)
+    dilate_keep = np.clip(1.0 - (edt_out - 8.0 * scale_k) / (6.0 * scale_k), 0.0, 1.0)
     nx_out = np.where(mask, nx, nx_dil * dilate_keep)
     ny_out = np.where(mask, ny, ny_dil * dilate_keep)
 
@@ -110,7 +114,7 @@ def bake_normal_depth_plate(src_path: Path, dst_path: Path, is_west: bool) -> tu
     out_rgb[..., 2] = np.clip(np.round(depth_final * 255.0), 0, 255).astype(np.uint8)
 
     out_im = Image.fromarray(out_rgb, mode="RGB")
-    out_im.save(dst_path, format="WEBP", quality=82, method=6)
+    out_im.save(dst_path, format="WEBP", quality=quality, method=6)
 
     in_r = out_rgb[..., 0][mask]
     in_g = out_rgb[..., 1][mask]

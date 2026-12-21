@@ -4,6 +4,12 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **WE ARE AT FULL REMAKE, NOT FINE-TUNING:** Stop celebrating build-to-build deltas while the game still feels 55/100 across scaling, graphics, sound, broadcast, and timing.
+- **MECHANICAL SAMPLE-MATCH GATE (`scripts/north_star_visual_gate.py` -> `.agents/north_star_gate_report.json`):** NEVER call PASS or claim "1 polish pass away" while `overallPass != true`. Every build MUST clear: (1) `COMPARE_02b` & `COMPARE_08` sharpness/tactile/HUD craft `>= 78%`/`75%` vs Producer samples; (2) `primaryControlRoomPct >= 95%` / `wideEstablishPct <= 5%` (ZERO flat wide full-table rows); (3) verified live Steep Above-Table + `0°` PiP; (4) verified live `Head-Turn POV` (fixed seated eye + natural head rotation, zero clunky orbit); (5) `0` scaling/overlap/clipping/black-shadow defects; (6) `100%` real acoustic audio (ZERO legacy synth stingers/grunts in live play); (7) Auditor has **actually played `>= 3` full interactive hands end-to-end as a human** on the live build!
+
+---
+
 ## 1. MISSION, VISIBLE ROSTER & OWNERSHIP
 
 - **Role:** Studio Presentation Director, Integration Hub & Release Gate Owner for **Classic Card Games** (`http://localhost:4173/`).

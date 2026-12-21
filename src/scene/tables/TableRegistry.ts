@@ -1513,14 +1513,18 @@ export class WorldTableStageController {
                castS = max(castS, (1.0 - smoothstep(0.024, 0.095, flSegDist(p, vec2(-0.34, 0.0) + shadDir * 0.18, vec2(0.34, 0.0) + shadDir * 0.18))) * 0.48);
                contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.22, distFromWall)) * 0.86);
              } else if (isAquariumF) {
+               // North Star 02b: Deep matte wet dark Atlantic basalt gallery floor + warm right bulkhead lantern bounce + crisp pedestal/wall AO!
                float slateTone = flNoise(p * 0.75 + vec2(3.4, 7.1));
-               diffuseColor.rgb *= mix(vec3(0.86, 0.92, 0.96), vec3(1.08, 1.12, 1.14), slateTone);
+               float rightLanternBounce = smoothstep(-0.20, 1.25, p.x) * (1.0 - smoothstep(-1.60, 0.95, p.y));
+               diffuseColor.rgb *= mix(vec3(0.30, 0.36, 0.40), vec3(0.46, 0.50, 0.54), slateTone);
+               diffuseColor.rgb += vec3(0.022, 0.013, 0.004) * rightLanternBounce;
                vec2 ovalScaleA = is6Max > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
-               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * ovalScaleA) - 0.46)) * 0.86);
-               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.24, length(p * ovalScaleA) - 0.44)) * 0.62);
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * ovalScaleA) - 0.46)) * 0.90);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.24, length(p * ovalScaleA) - 0.44)) * 0.68);
                contactAo = max(contactAo, (1.0 - smoothstep(0.255, 0.365, length(p))) * 0.96);
-               castS = max(castS, (1.0 - smoothstep(0.11, 0.21, flSegDist(p, vec2(0.0), shadDir * 0.68))) * 0.80);
-               contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.18, distFromWall)) * 0.90);
+               castS = max(castS, (1.0 - smoothstep(0.11, 0.21, flSegDist(p, vec2(0.0), shadDir * 0.68))) * 0.84);
+               float aqWallDist = p.y - (flPullmanWallZ(p.x) + 0.96);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.02, 0.22, aqWallDist)) * 0.94);
              } else if (isConservF) {
                vec2 tblScaleC = is6Max > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
                castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * tblScaleC) - 0.45)) * 0.86);
@@ -1626,10 +1630,10 @@ export class WorldTableStageController {
                float tankSideGlow = 0.26 + 0.74 * tankProximity;
                float caustics = flAquariumCaustics(p, uFloorTime);
                float causticVis = clamp((1.0 - contactAo * 0.88) * (1.0 - castS * 0.58), 0.05, 1.0);
-               // Preserve crisp honed Atlantic basalt flagstones & recessed antique-brass Art-Deco joints (ZERO blurry swimming-pool flood!)
-               diffuseColor.rgb *= 0.94;
-               diffuseColor.rgb += vec3(0.018, 0.088, 0.114) * caustics * tankSideGlow * causticVis * 0.34;
-               diffuseColor.rgb += vec3(0.006, 0.026, 0.036) * tankProximity * causticVis * 0.24;
+               // Preserve crisp dark honed Atlantic basalt flagstones & recessed antique-brass joints (ZERO bright turquoise floor band behind chairs!)
+               diffuseColor.rgb *= 0.54;
+               diffuseColor.rgb += vec3(0.005, 0.022, 0.030) * caustics * tankSideGlow * causticVis * 0.24;
+               diffuseColor.rgb += vec3(0.002, 0.007, 0.011) * tankProximity * causticVis * 0.16;
              } else if (isConservF) {
                float flk = 0.58 + 0.24 * sin(uFloorTime * 7.8) + 0.18 * cos(uFloorTime * 13.1 + 0.9);
                // Physically attenuated, woodgrain-modulated warm firelight reflection on oak planks (ZERO blurry orange smear!)
@@ -1668,8 +1672,8 @@ export class WorldTableStageController {
              // Hand-oiled honey-walnut floorboards: warm satin sheen in sunlit window patches, softer matte in shadows
              roughnessFactor = mix(0.76, 0.38, gParkFloorShadowVis);
            } else if (abs(uFloorWorldMode - 3.0) < 0.4) {
-             // Honed Atlantic slate gallery tiles: cool satin caustic reflection on open slate, matte in contact shadows
-             roughnessFactor = mix(0.74, 0.34, gParkFloorShadowVis);
+             // Deep matte honed Atlantic basalt flagstones: eliminates bright cyan skybox mirror slab behind chairs!
+             roughnessFactor = mix(0.92, 0.78, gParkFloorShadowVis);
            } else if (abs(uFloorWorldMode - 4.0) < 0.4) {
              // Satin hand-rubbed smoked antique English walnut-oak conservatory floorboards (zero loud orange glare!)
              roughnessFactor = mix(0.84, 0.58, gParkFloorShadowVis);
@@ -2595,33 +2599,27 @@ export class WorldTableStageController {
       // Background stone arch bridge, willow grove, antique boathouse, bobbing cedar rowboat,
       // floating water lilies & swimming mallard duck now render in Ultra-HD inside ParkBenchLivingWorld!
     } else if (worldId === 'aquarium_slate') {
-      // North Star 02b Abyssal Nautilus Gallery: Curved basalt curb + verdigris coping + bronze floor fillet
-      // hugging the Ultra-HD painted Nautilus bulkhead/ship-lantern cyclorama seamlessly (ZERO raw BoxGeometry/CylinderGeometry monoliths!).
+      // North Star 02b Abyssal Nautilus Gallery: Sleek low dark riveted-iron baseboard hugging the z=-1.59m Nautilus bulkhead wall
+      // (kills the bright green mid-wall verdigrisCoping shelf behind Gus!)
       const basaltCurb = new THREE.Mesh(
         tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.092, 0.014, FLOOR_Y, FLOOR_Y + 0.094, -6.8, 6.8, 48),
-          '#15242D',
-          0.66,
-        ),
-        this.archPrimaryMat,
-      );
-      const verdigrisCoping = new THREE.Mesh(
-        tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.104, 0.012, FLOOR_Y + 0.094, FLOOR_Y + 0.126, -6.8, 6.8, 48),
-          '#335A53',
-          0.82,
+          createCycloramaCurvedMoldingGeometry(0.072, 0.012, FLOOR_Y, FLOOR_Y + 0.056, -6.8, 6.8, 48),
+          '#0D151A',
+          0.62,
         ),
         this.archPrimaryMat,
       );
       const bronzeFillet = new THREE.Mesh(
         tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.108, 0.084, FLOOR_Y + 0.124, FLOOR_Y + 0.135, -6.8, 6.8, 48),
-          '#6F5B38',
-          0.88,
+          createCycloramaCurvedMoldingGeometry(0.076, 0.052, FLOOR_Y + 0.055, FLOOR_Y + 0.068, -6.8, 6.8, 48),
+          '#4B3C22',
+          0.78,
         ),
         this.archPrimaryMat,
       );
-      this.roomArchGroup.add(basaltCurb, verdigrisCoping, bronzeFillet);
+      basaltCurb.position.z = 0.96;
+      bronzeFillet.position.z = 0.96;
+      this.roomArchGroup.add(basaltCurb, bronzeFillet);
     } else if (worldId === 'kitchen_morning') {
       // Curved recessed shadowed farmhouse cabinet toe-kick & oiled-walnut floor shoe hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
       const shoeMolding = new THREE.Mesh(
@@ -2953,11 +2951,16 @@ export class WorldTableStageController {
    * temporarily hide off-frame floor/rug/contact-AO/perimeter-curb/beam/particle meshes so
    * each monitor renders ONLY cyclorama + chair + isolated rival + cards (slashing 12-16 draws!).
    */
-  public setMonitorPassMinimal(minimal: boolean): void {
+  public setMonitorPassMinimal(minimal: boolean, hideStaticTable = false): void {
     const next = Boolean(minimal);
-    if (this.monitorMinimalPass === next) return;
+    if (this.monitorMinimalPass === next && !hideStaticTable) return;
     this.monitorMinimalPass = next;
     if (next) {
+      if (this.monitorSavedVis.length > 0) {
+        for (const entry of this.monitorSavedVis) {
+          entry.obj.visible = entry.vis;
+        }
+      }
       this.monitorSavedVis = [];
       const hideList: Array<THREE.Object3D | null | undefined> = [
         this.floorMesh,
@@ -2966,13 +2969,30 @@ export class WorldTableStageController {
         this.roomArchGroup,
         this.beamMesh,
         this.particles,
+        this.tableAmbianceMesh,
+        this.tableSteamMesh,
       ];
+      if (hideStaticTable && this.tableModelRoot) {
+        this.tableModelRoot.traverse((obj) => {
+          if (obj === this.tableModelRoot) return;
+          const nm = obj.name || '';
+          if (
+            nm.includes('StaticTable') ||
+            nm.includes('TableLeaf_6Max') ||
+            nm.includes('Diegetic')
+          ) {
+            hideList.push(obj);
+          }
+        });
+        this.indoorLivingWorld.setBackdropOnly(true);
+      }
       for (const obj of hideList) {
         if (!obj) continue;
         this.monitorSavedVis.push({ obj, vis: obj.visible });
         obj.visible = false;
       }
     } else {
+      this.indoorLivingWorld.setBackdropOnly(false);
       for (const entry of this.monitorSavedVis) {
         entry.obj.visible = entry.vis;
       }
@@ -3649,7 +3669,7 @@ export class WorldTableStageController {
               }
               cAttr.needsUpdate = true;
             } else if (canonical === 'aquarium_slate' && matName === 'MasterMetallicPBR' && !isChairMesh) {
-              // North Star 02b: Rich oiled dark walnut table rail (#2C1A10) framing the marine baize while brass studs gleam warm gold!
+              // North Star 02b: Keep dark gunmetal-patinated pedestal matte/deep (kills glowing cyan pedestal ring [BUG-P2-CLIP-11]) while bronze studs stay rich antique gold!
               const cAttr = mesh.geometry.attributes.color;
               const tmpC = new THREE.Color();
               const isUint16 = cAttr.array instanceof Uint16Array;
@@ -3657,8 +3677,8 @@ export class WorldTableStageController {
               const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 tmpC.fromBufferAttribute(cAttr, vi);
-                if (tmpC.g > tmpC.r * 1.25 && tmpC.b > tmpC.r * 1.10) {
-                  cAttr.setXYZ(vi, 0.115 * writeScale, 0.062 * writeScale, 0.032 * writeScale);
+                if (tmpC.g > tmpC.r * 1.15 && tmpC.b > tmpC.r * 1.05) {
+                  cAttr.setXYZ(vi, 0.072 * writeScale, 0.092 * writeScale, 0.088 * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -3681,7 +3701,7 @@ export class WorldTableStageController {
               }
               cAttr.needsUpdate = true;
             } else if (canonical === 'aquarium_slate' && isChairMesh) {
-              // North Star 02b: Sculpted weathered oak-and-iron marine armchair slats (warm honey-walnut wood + gunmetal iron frame!)
+              // North Star 02b: Sculpted weathered oak-and-iron marine captain's armchair (bright walnut woodgrain carrier tint, dark wrought-iron, gleaming antique-brass rivets!)
               const cAttr = mesh.geometry.attributes.color;
               const pAttr = mesh.geometry.attributes.position;
               const tmpC = new THREE.Color();
@@ -3691,17 +3711,51 @@ export class WorldTableStageController {
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 tmpC.fromBufferAttribute(cAttr, vi);
                 const vy = pAttr ? pAttr.getY(vi) : 0;
-                const hShade = THREE.MathUtils.clamp(0.64 + (vy + 0.65) * 0.34, 0.52, 0.98);
-                if (tmpC.b > tmpC.r * 1.20 || tmpC.g > tmpC.r * 1.20) {
-                  cAttr.setXYZ(vi, 0.058 * hShade * writeScale, 0.066 * hShade * writeScale, 0.072 * hShade * writeScale);
+                const hShade = THREE.MathUtils.clamp(0.70 + (vy + 0.65) * 0.30, 0.56, 1.0);
+                if (tmpC.r > 0.50 && tmpC.g > 0.36 && tmpC.b < 0.36) {
+                  // Gleaming antique-brass crest & armrest rivets
+                  cAttr.setXYZ(vi, 0.94 * hShade * writeScale, 0.76 * hShade * writeScale, 0.36 * hShade * writeScale);
+                } else if (tmpC.b >= tmpC.r * 1.04 || tmpC.g >= tmpC.r * 1.06) {
+                  // [BUG-RM2-04B / PROD-P0-CHAR-SHADOW] Rich riveted verdigris-iron captain's hoop & cushion (visible metallic relief above lum<36!)
+                  cAttr.setXYZ(vi, 0.36 * hShade * writeScale, 0.42 * hShade * writeScale, 0.46 * hShade * writeScale);
                 } else {
-                  cAttr.setXYZ(vi, 0.148 * hShade * writeScale, 0.084 * hShade * writeScale, 0.044 * hShade * writeScale);
+                  // Hand-rubbed weathered oak-walnut captain's chair slats (crisp warm woodgrain matching 02b_TARGET!)
+                  cAttr.setXYZ(vi, 0.78 * hShade * writeScale, 0.60 * hShade * writeScale, 0.44 * hShade * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
+            } else if (canonical === 'aquarium_slate' && matName === 'MasterWoodPBR' && !isChairMesh) {
+              // North Star 02b: Wrap crisp cylindrical-arc woodgrain UVs cleanly around the carved mahogany-walnut poker rail + carry full 2K wood contrast!
+              const cAttr = mesh.geometry.attributes.color;
+              const pAttr = mesh.geometry.attributes.position;
+              const uvAttr = mesh.geometry.attributes.uv;
+              const isUint16 = cAttr.array instanceof Uint16Array;
+              const isUint8 = cAttr.array instanceof Uint8Array;
+              const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
+              for (let vi = 0; vi < cAttr.count; vi += 1) {
+                const vy = pAttr ? pAttr.getY(vi) : 0;
+                const hShade = THREE.MathUtils.clamp(0.84 + vy * 5.0, 0.66, 1.0);
+                // Rich oiled dark mahogany-walnut poker rail matching 02b_TARGET (kills pale blond pine!)
+                cAttr.setXYZ(vi, 0.58 * hShade * writeScale, 0.38 * hShade * writeScale, 0.25 * hShade * writeScale);
+              }
+              cAttr.needsUpdate = true;
+              if (pAttr && uvAttr) {
+                const railUvs = new Float32Array(pAttr.count * 2);
+                for (let vi = 0; vi < pAttr.count; vi += 1) {
+                  const vx = pAttr.getX(vi);
+                  const vy = pAttr.getY(vi);
+                  const vz = pAttr.getZ(vi);
+                  const ang = Math.atan2(vz, vx);
+                  const r = Math.hypot(vx, vz);
+                  // Seamless mirrored cylindrical-arc UVs (zero front-right atan2 discontinuity seam!)
+                  railUvs[vi * 2] = Math.abs(ang / Math.PI) * 3.0;
+                  railUvs[vi * 2 + 1] = (r - 0.40) * 10.0 + vy * 5.5;
+                }
+                mesh.geometry.setAttribute('uv', new THREE.BufferAttribute(railUvs, 2));
+              }
             } else if (canonical === 'aquarium_slate' && matName === 'MasterPlayfieldPBR') {
-              // BUG-NS-CIRCLED-05 KILLER: Replace quantized Int8 normals & Int16 UVs with exact Float32 planar top-cap normals (0,1,0)
-              // and uniform planar UVs so ZERO triangle/diamond checkerboard facets can ever appear on Pixel 11 Pro XL or Desktop GPUs!
+              // North Star 02b: Neutral white top-cap vertex carrier + exact 1:1 planar Float32 UVs mapping our 1024px artist-authored
+              // `aquarium_baize_albedo.webp` (woven marine wool baize + razor-crisp Art-Deco hairline antique-gold filigree!) dead-center!
               const cAttr = mesh.geometry.attributes.color;
               const pAttr = mesh.geometry.attributes.position;
               const nAttr = mesh.geometry.attributes.normal;
@@ -3712,7 +3766,7 @@ export class WorldTableStageController {
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 const vy = pAttr ? pAttr.getY(vi) : 0;
                 if (vy > -0.025) {
-                  cAttr.setXYZ(vi, 0.036 * writeScale, 0.112 * writeScale, 0.132 * writeScale);
+                  cAttr.setXYZ(vi, 1.0 * writeScale, 1.0 * writeScale, 1.0 * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -3729,8 +3783,8 @@ export class WorldTableStageController {
                     floatNorms[vi * 3 + 1] = 1;
                     floatNorms[vi * 3 + 2] = 0;
                     if (floatUvs) {
-                      floatUvs[vi * 2] = vx / 0.84 + 0.5;
-                      floatUvs[vi * 2 + 1] = vz / 0.84 + 0.5;
+                      floatUvs[vi * 2] = vx / 0.844 + 0.5;
+                      floatUvs[vi * 2 + 1] = vz / 0.844 + 0.5;
                     }
                   } else {
                     floatNorms[vi * 3] = nAttr.getX(vi);

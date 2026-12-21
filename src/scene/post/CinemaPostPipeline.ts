@@ -219,6 +219,8 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
   uniform float uVignette;
   uniform float uCrimsonEdge;
   uniform float uChromaEdge;
+  uniform float uBokehStrength;
+  uniform vec2 uTexelSize;
   uniform float uGrainStrength;
   uniform float uTime;
   varying vec2 vUv;
@@ -267,6 +269,26 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
 
     // Subtle outer-edge-only anamorphic lens dispersion strictly at far frame corners during tight shots
     vec3 hdr = texture2D(tScene, vUv).rgb;
+    // Phase 2 Stage 2.0 Shallow-DOF Peripheral Background Bokeh (Cam A iso_actor_0deg & split-screen duels):
+    // Keeps center straight-on 0 deg character portrait & held cards 100% razor sharp while softening peripheral room/backdrop!
+    if (uBokehStrength > 0.01) {
+      vec2 oval = centered * vec2(1.04, 0.86);
+      float bokehMask = smoothstep(0.27, 0.62, length(oval)) * clamp(uBokehStrength, 0.0, 1.0);
+      if (bokehMask > 0.005) {
+        float rad = (1.8 + 4.4 * bokehMask);
+        vec2 t = uTexelSize * rad;
+        vec3 acc = hdr * 0.20;
+        acc += texture2D(tScene, clamp(vUv + vec2( t.x,  0.0), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2(-t.x,  0.0), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2( 0.0,  t.y), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2( 0.0, -t.y), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2( t.x * 0.72,  t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2(-t.x * 0.72,  t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2( t.x * 0.72, -t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        acc += texture2D(tScene, clamp(vUv + vec2(-t.x * 0.72, -t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
+        hdr = mix(hdr, acc, bokehMask * 0.85);
+      }
+    }
     if (uChromaEdge > 0.0001) {
       float edgeCA = smoothstep(0.32, 0.68, rDist) * uChromaEdge;
       if (edgeCA > 0.0001) {
@@ -371,6 +393,7 @@ export class CinemaPostPipeline {
   private readonly uVignette = { value: 0.18 };
   private readonly uCrimsonEdge = { value: 0.0 };
   private readonly uChromaEdge = { value: 0.0 };
+  private readonly uBokehStrength = { value: 0.0 };
   private readonly uGrainStrength = { value: 0.008 };
   private readonly uTime = { value: 0.0 };
 
@@ -446,6 +469,8 @@ export class CinemaPostPipeline {
         uVignette: this.uVignette,
         uCrimsonEdge: this.uCrimsonEdge,
         uChromaEdge: this.uChromaEdge,
+        uBokehStrength: this.uBokehStrength,
+        uTexelSize: this.uExtractTexel,
         uGrainStrength: this.uGrainStrength,
         uTime: this.uTime,
       },
@@ -516,6 +541,7 @@ export class CinemaPostPipeline {
     isTightShot: boolean;
     isMacroFelt: boolean;
     crimsonEnv01: number;
+    bokehStrength01?: number;
   }): void {
     const g = CINEMA_VENUE_GRADES[this.activeWorld];
     this.uTime.value = params.elapsedSec;
@@ -530,6 +556,7 @@ export class CinemaPostPipeline {
     );
     this.uCrimsonEdge.value = THREE.MathUtils.clamp(params.crimsonEnv01, 0, 1);
     this.uChromaEdge.value = params.isMacroFelt ? 0.0028 : params.isTightShot ? 0.0018 : 0.0;
+    this.uBokehStrength.value = THREE.MathUtils.clamp(params.bokehStrength01 ?? 0.0, 0.0, 1.0);
     this.uBloomStrength.value = g.bloomStrength * (1.0 + params.crimsonEnv01 * 0.18 + (params.isMacroFelt ? 0.10 : 0.0));
   }
 

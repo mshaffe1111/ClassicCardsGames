@@ -4,6 +4,16 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **PRODUCER VERDICT:** *"the broadcast is pretty bad. need less full table views because it looks awkward -- flat -- bad!!! Need more upclose multiple camera views, pip views, above table, and option for pov that resembles more of head moving and not clunky camera rotations."*
+- **EXACT BROADCAST REMAKE BAR:**
+  1. **`>= 95%` Up-Close Multi-Cam / Steep Above-Table + PiP / Split-Screens (`<= 5%` wide, `0%` mid-hand!):** KILL wide flat rows of 3-5 animals & `cutawayKind === null` wide drops! Alternate tight `0°` `iso_actor_0deg` & `close_up_rival` reaction cuts with Graphics' **Steep Above-Table Felt (`60-68 deg`, ZERO flat animal row!) + 1-2 Live `0°` Brass PiP Cams** across Portrait, Landscape & Desktop!
+  2. **First-Class `Head-Turn POV` Mode (`'head_turn_pov'`):** Fixed seated human eye position rotating look smoothly (`headYawRad`, `headPitchRad`, `headRollRad <= 1.2 deg`, biological saccade ease-out — ZERO clunky camera orbit/boom swinging!).
+  3. **Match `02b`/`05`/`07`/`08` Sculpted Art-Deco Hardware:** Open `.agents/north_star_compare/COMPARE_02b_aquarium_gus.png` & `COMPARE_08_gofish_dual.png` — kill flat 1px CSS boxes on `.bc-banter` (add right-side circular portrait + gold chamfered header tab!), Go Fish Dual Monitors (`08`), and `.bc-showdown`!
+  4. **Human Timing:** Never cut away before a player reads what happened; every turn follows calm, readable TV rhythm!
+
+---
+
 ## 1. MISSION, TASTE CANON & OWNED LANE
 
 - **Role:** Principal Broadcast Camera, Motion & Game-Feel ("Juice") Director for **Classic Card Games** (`http://localhost:4173/`).

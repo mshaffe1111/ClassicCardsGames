@@ -140,7 +140,8 @@ export type SurfaceAudioTag =
 export type RulePresetId = 'club' | 'classic';
 export type DifficultyTier = 'relaxed' | 'club' | 'master';
 export type TargetScoreMode = 'quick' | 'standard' | 'grand'; // Club: 150/300/500 pts; Classic: 1-hand/15-books/25-books
-export type CameraMode = 'eye_level' | 'seated' | 'topdown';
+export type CameraMode = 'eye_level' | 'seated' | 'topdown' | 'head_turn_pov';
+export type CameraViewMode = 'tv_broadcast' | 'head_turn_pov' | 'overhead' | 'classic_seated';
 export type HandednessMode = 'right' | 'left';
 export type QualityTier = 'auto' | 'high' | 'balanced' | 'battery';
 
@@ -403,7 +404,8 @@ export interface SaveState {
   profile: {
     playerName: string; // default "You" (1–14 chars)
     handedness: HandednessMode; // default 'right'
-    cameraMode: CameraMode;     // default 'seated'
+    cameraMode: CameraMode;     // default 'eye_level' ('head_turn_pov' = seated eye + natural head rotation)
+    cameraViewMode?: CameraViewMode; // default 'tv_broadcast' (synced 1:1 with cameraMode + cameraIntensity)
     layoutMode?: LayoutMode;    // default 'L3' (Adaptive Split-Focus Smart Camera)
     qualityTier: QualityTier;   // default 'auto'
     jumboIndex: boolean;        // default true

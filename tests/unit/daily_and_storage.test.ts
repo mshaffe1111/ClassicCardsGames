@@ -45,14 +45,24 @@ import {
 } from '../../src/storage/photoStore';
 import {
   SAVE_STORAGE_KEY,
+  cameraViewModeToProfilePatch,
   createDefaultSaveState,
   evaluateSaveUnlocks,
+  getCameraIntensity,
+  getCameraMode,
+  getCameraViewMode,
   loadSaveState,
   migrateSaveState,
+  normalizeCameraMode,
+  normalizeCameraViewMode,
   recordDailyChallengeCompletion,
   recordHandCompletion,
   recordUniversalHandMilestones,
   recordUniversalMatchCompletion,
+  resolveCameraViewMode,
+  updateCameraViewMode,
+  updateGameplayOptions,
+  updateSaveProfile,
   writeSaveState,
 } from '../../src/storage/saveStore';
 
@@ -1680,5 +1690,147 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     }
     const collectorIds = COLLECTOR_UNLOCKS_CATALOG.map((c) => c.id);
     expect(collectorIds.length).toBeGreaterThanOrEqual(8);
+  });
+
+  it('persists head_turn_pov as a first-class CameraMode & CameraViewMode with clean bidirectional sync and legacy migration', () => {
+    const fresh = loadSaveState();
+    expect(getCameraMode(fresh)).toBe('eye_level');
+    expect(getCameraViewMode(fresh)).toBe('tv_broadcast');
+
+    // 1. Direct updateCameraViewMode('head_turn_pov') persists across reload
+    updateCameraViewMode('head_turn_pov');
+    const reloaded = loadSaveState();
+    expect(reloaded.profile.cameraMode).toBe('head_turn_pov');
+    expect(reloaded.profile.cameraViewMode).toBe('head_turn_pov');
+    expect(getCameraMode(reloaded)).toBe('head_turn_pov');
+    expect(getCameraViewMode(reloaded)).toBe('head_turn_pov');
+    expect(resolveCameraViewMode(reloaded.profile.cameraMode, reloaded.profile.cameraIntensity)).toBe('head_turn_pov');
+
+    // 2. Switching to classic_seated -> steady + eye_level, then back to head_turn_pov restores non-steady intensity
+    updateCameraViewMode('classic_seated');
+    expect(getCameraViewMode()).toBe('classic_seated');
+    expect(getCameraIntensity()).toBe('steady');
+    expect(getCameraMode()).toBe('eye_level');
+
+    updateSaveProfile({ cameraMode: 'head_turn_pov' });
+    expect(getCameraMode()).toBe('head_turn_pov');
+    expect(getCameraViewMode()).toBe('head_turn_pov');
+    expect(getCameraIntensity()).toBe('balanced');
+
+    // 3. Switching to overhead syncs cameraMode='topdown' & cameraViewMode='overhead'
+    updateGameplayOptions({ cameraViewMode: 'overhead' });
+    expect(getCameraMode()).toBe('topdown');
+    expect(getCameraViewMode()).toBe('overhead');
+
+    // 4. Bare profile write with cameraMode='head_turn_pov' preserves head_turn_pov without stale cameraViewMode override
+    const cur = loadSaveState();
+    writeSaveState({
+      schemaVersion: 1,
+      profile: {
+        playerName: cur.profile.playerName,
+        handedness: cur.profile.handedness,
+        cameraMode: 'head_turn_pov',
+        qualityTier: cur.profile.qualityTier,
+        jumboIndex: cur.profile.jumboIndex,
+        autoPond: cur.profile.autoPond,
+      },
+      audio: { ...cur.audio },
+      stats: { ...cur.stats },
+      unlockedAchievementIds: [...cur.unlockedAchievementIds],
+      unlockedCollectorIds: [...cur.unlockedCollectorIds],
+      dailyHistory: { ...cur.dailyHistory },
+      dailyStreak: cur.dailyStreak,
+    });
+    expect(getCameraMode()).toBe('head_turn_pov');
+    expect(getCameraViewMode()).toBe('head_turn_pov');
+
+    // 5. Migration from cameraViewMode-only or legacy values & helpers
+    expect(migrateSaveState({ profile: { cameraViewMode: 'head_turn_pov' } }).profile.cameraMode).toBe('head_turn_pov');
+    expect(normalizeCameraMode('head_turn_pov')).toBe('head_turn_pov');
+    expect(normalizeCameraMode('bogus')).toBe('eye_level');
+    expect(normalizeCameraViewMode('head_turn_pov')).toBe('head_turn_pov');
+    expect(normalizeCameraViewMode('topdown')).toBe('overhead');
+    expect(cameraViewModeToProfilePatch('head_turn_pov', 'cinema')).toEqual({
+      cameraMode: 'head_turn_pov',
+      cameraViewMode: 'head_turn_pov',
+      cameraIntensity: 'cinema',
+    });
+
+    // 6. Settings UI (`ParlorFolios`) exposes POV button, emits head_turn_pov patch on click, and shows 1-line POV subtitle
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const profilePatches: Array<Record<string, unknown>> = [];
+      const optPatches: Array<Record<string, unknown>> = [];
+      const save = {
+        ...loadSaveState(),
+        profile: {
+          ...loadSaveState().profile,
+          cameraMode: 'head_turn_pov' as const,
+          cameraViewMode: 'head_turn_pov' as const,
+        },
+      };
+      const fakeAudio = {
+        play: vi.fn(async () => {}),
+        getActiveTrack: () => MUSIC_TRACKS[0],
+        getTrackIndex: () => 0,
+        getTrackCount: () => MUSIC_TRACKS.length,
+        isMusicPaused: () => false,
+        isShuffleEnabled: () => false,
+        toggleMusicPause: vi.fn(),
+        toggleShuffle: vi.fn(),
+        nextTrack: vi.fn(),
+        prevTrack: vi.fn(),
+        selectTrack: vi.fn(),
+        getSnapshot: () => ({
+          settings: {
+            ...save.audio,
+            currentTrackIndex: 0,
+          },
+          activeTrack: MUSIC_TRACKS[0],
+          currentTrack: MUSIC_TRACKS[0],
+          isPaused: false,
+          isShuffle: false,
+        }),
+      } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
+      renderParlorFolioModal(host, 'settings', {
+        getConfig: () => ({
+          gameId: 'poker_holdem',
+          variantId: 'nl_holdem',
+          playerCount: 2,
+          opponents: ['barnaby'],
+          difficulty: 'club',
+          targetMode: 'standard',
+          worldId: 'aquarium_slate',
+          deckId: 'hoyle_heritage',
+          jumboIndex: true,
+          autoPond: true,
+        }),
+        getSave: () => save,
+        audioEngine: fakeAudio,
+        inActiveMatch: false,
+        onUpdateConfig: () => {},
+        onUpdateProfile: (p) => profilePatches.push(p as Record<string, unknown>),
+        onUpdateAudio: () => {},
+        onUpdateGameplayOptions: (p) => optPatches.push(p as Record<string, unknown>),
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onLaunchDailyChallenge: () => {},
+        onClose: () => {},
+      });
+      const povBtn = host.querySelector<HTMLButtonElement>('[data-testid="folio-camera-head_turn_pov"]');
+      expect(povBtn).toBeTruthy();
+      expect(povBtn?.classList.contains('is-selected')).toBe(true);
+      expect(povBtn?.getAttribute('aria-pressed')).toBe('true');
+      expect(host.querySelector('[data-testid="folio-camera-pov-note"]')?.textContent).toContain(
+        'Seated human POV',
+      );
+      povBtn?.click();
+      expect(profilePatches[0]?.cameraMode).toBe('head_turn_pov');
+      expect(profilePatches[0]?.cameraViewMode).toBe('head_turn_pov');
+      expect(optPatches[0]?.cameraViewMode).toBe('head_turn_pov');
+    } finally {
+      host.remove();
+    }
   });
 });

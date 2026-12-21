@@ -494,9 +494,9 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
 
   it('[A4] Updates 14-track multi-genre MUSIC_TRACKS manifest metadata, renders explicit Now Playing readout, and gates mascot chimes via persisted partnerChimes toggle', () => {
     expect(MUSIC_TRACKS.length).toBeGreaterThanOrEqual(14);
-    expect(MUSIC_TRACKS[0].title).toBe('Sunlit Porch Fingerstyle');
+    expect(MUSIC_TRACKS[0].title).toBe('Sunlit Parlor María');
     expect(MUSIC_TRACKS[0].subtitle).not.toMatch(/flute/i);
-    expect(MUSIC_TRACKS[6].title).toBe('Sentimental Fingerstyle');
+    expect(MUSIC_TRACKS[6].title).toBe('Salon Mazurka in E');
     expect(MUSIC_TRACKS[9].id).toBe('track_10');
     expect(MUSIC_TRACKS[9].subtitle).toMatch(/Debussy/i);
     expect(MUSIC_TRACKS[13].id).toBe('track_14');
@@ -535,7 +535,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     });
     const nowPlaying = modalRoot.querySelector('[data-testid="jukebox-now-playing"]')?.textContent ?? '';
     expect(nowPlaying).toContain(
-      `Now Playing: Record 1 of ${MUSIC_TRACKS.length} — Sunlit Porch Fingerstyle`,
+      `Now Playing: Record 1 of ${MUSIC_TRACKS.length} — ${MUSIC_TRACKS[0].title}`,
     );
     const partnerToggle = modalRoot.querySelector<HTMLButtonElement>(
       '[data-testid="toggle-partner-chimes"]',

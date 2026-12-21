@@ -51,9 +51,142 @@ export const DIRECTOR_SHOT_PRESETS = [
   'overhead_set_showcase',
   'master_establishing',
   'split_screen_duel',
+  // Phase 2 Stage 2.0 Locked 4-Camera TV Control-Room Presets (95/5 Up-Close Multi-Cam / Steep Above-Table / Head-Turn POV!)
+  'iso_actor_0deg',
+  'overhead_felt_action',
+  'head_turn_pov',
 ] as const;
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
+
+/** Canonical 4-Camera TV Control-Room Role (shared 1:1 with BroadcastCameraBudgetTelemetry >= 85% A/B/C, <= 15% D). */
+export type StageCameraRole =
+  | 'cam_a_iso_0deg'
+  | 'cam_b_overhead_felt'
+  | 'cam_c_split_or_dual'
+  | 'cam_d_wide_establish';
+
+/** Primary Stage 2.0 TV Camera Presets for the 4 locked cameras. */
+export type StageCameraPreset =
+  | 'iso_actor_0deg'
+  | 'overhead_felt_action'
+  | 'split_screen_duel'
+  | 'master_establishing';
+
+export interface StageCameraViewportOptics {
+  readonly fov: number;
+  readonly position: readonly [number, number, number];
+  readonly target: readonly [number, number, number];
+  readonly pitchDegRange: readonly [number, number];
+  readonly bokehStrength01: number;
+  readonly subjectWidthFrac: number;
+}
+
+export interface StageCameraRigSpec {
+  readonly preset: StageCameraPreset;
+  readonly role: StageCameraRole;
+  readonly blendMs: number;
+  readonly portrait: StageCameraViewportOptics;
+  readonly mobile_landscape: StageCameraViewportOptics;
+  readonly desktop: StageCameraViewportOptics;
+}
+
+/**
+ * Single Source of Truth for Phase 2 Stage 2.0 Locked TV Control-Room Cameras:
+ * - Cam A (`iso_actor_0deg`): Straight-On 0° Active-Rival Iso w/ shallow-DOF bokeh (`60–70%` width Portrait, `~45%` Landscape/Desktop).
+ * - Cam B (`overhead_felt_action`): Crisp Overhead PBR Felt strictly within `48°–62°` pitch (pairs cleanly w/ `~96×96` 0° Brass PiP).
+ */
+export const STAGE_2_CAMERA_RIG_CONTRACT: Readonly<{
+  iso_actor_0deg: StageCameraRigSpec;
+  overhead_felt_action: StageCameraRigSpec;
+}> = {
+  iso_actor_0deg: {
+    preset: 'iso_actor_0deg',
+    role: 'cam_a_iso_0deg',
+    blendMs: 0,
+    portrait: {
+      fov: 33,
+      position: [0.0, 0.56, 1.34],
+      target: [0.0, 0.22, -0.44],
+      pitchDegRange: [6, 20],
+      bokehStrength01: 0.62,
+      subjectWidthFrac: 0.66,
+    },
+    mobile_landscape: {
+      fov: 29,
+      position: [0.0, 0.55, 1.38],
+      target: [0.0, 0.22, -0.44],
+      pitchDegRange: [6, 20],
+      bokehStrength01: 0.58,
+      subjectWidthFrac: 0.45,
+    },
+    desktop: {
+      fov: 28,
+      position: [0.0, 0.56, 1.42],
+      target: [0.0, 0.23, -0.44],
+      pitchDegRange: [6, 20],
+      bokehStrength01: 0.56,
+      subjectWidthFrac: 0.45,
+    },
+  },
+  overhead_felt_action: {
+    preset: 'overhead_felt_action',
+    role: 'cam_b_overhead_felt',
+    blendMs: 0,
+    portrait: {
+      // [BUG-RM4-05] Tighter ~15% Portrait Overhead Felt zoom (62.8 deg pitch, fov 44) filling vertical frame & killing 260px bare floor band above rail!
+      fov: 44,
+      position: [0.0, 1.38, 0.68],
+      target: [0.0, 0.02, -0.02],
+      pitchDegRange: [60, 68],
+      bokehStrength01: 0.0,
+      subjectWidthFrac: 0.92,
+    },
+    mobile_landscape: {
+      fov: 43,
+      position: [0.0, 1.18, 0.62],
+      target: [0.0, 0.02, -0.02],
+      pitchDegRange: [60, 68],
+      bokehStrength01: 0.0,
+      subjectWidthFrac: 0.90,
+    },
+    desktop: {
+      fov: 42,
+      position: [0.0, 1.24, 0.64],
+      target: [0.0, 0.02, -0.02],
+      pitchDegRange: [60, 68],
+      bokehStrength01: 0.0,
+      subjectWidthFrac: 0.88,
+    },
+  },
+};
+
+export function resolveStageCameraRole(
+  preset: DirectorShotPreset | null | undefined,
+  opts?: { hasDualMonitors?: boolean },
+): StageCameraRole {
+  if (opts?.hasDualMonitors || preset === 'split_screen_duel') {
+    return 'cam_c_split_or_dual';
+  }
+  switch (preset) {
+    case 'iso_actor_0deg':
+    case 'rival_pan_iso':
+    case 'close_up_rival':
+    case 'eyes_over_cards':
+    case 'head_turn_pov':
+      return 'cam_a_iso_0deg';
+    case 'overhead_felt_action':
+    case 'overhead_set_showcase':
+    case 'table_showcase_overhead':
+    case 'showdown_overhead':
+    case 'table_cam':
+    case 'macro_felt':
+    case 'table_focus':
+      return 'cam_b_overhead_felt';
+    default:
+      return 'cam_d_wide_establish';
+  }
+}
 
 export type DirectorExpressionKey =
   | 'idle'
@@ -156,8 +289,22 @@ export interface DirectorShotRequest {
   secondaryFocusSeatOrId?: string | PokerSeatKey;
   /** Seated Human Head-Turn POV: keep camera anchored at seated eyes and pivot lookAt cleanly left/right/down without swinging position. */
   gazePivotOnly?: boolean;
+  /** True fixed-seated-eye Head-Turn POV mode (locks camera.position at human eyes; zero boom/orbit translation). */
+  fixedEyeHeadTurn?: boolean;
+  /** Explicit Head-Turn POV horizontal head yaw in radians (clamped to +-52 deg = +-0.908 rad). */
+  headYawRad?: number;
+  /** Explicit Head-Turn POV vertical head nod pitch in radians (clamped to [-0.34..+0.22] rad). */
+  headPitchRad?: number;
+  /** Biological subtle head-bank roll in radians (clamped strictly to +-1.2 deg = +-0.0209 rad). */
+  headRollRad?: number;
+  /** Steep Above-Table table-only overhead override (hides flat background animal row via setOverheadPitchFeather(1.0)). */
+  steepTableOnlyOverhead?: boolean;
   /** Shallow-DOF background bokeh emphasis for straight-on `0°` close-ups & split-screen duels. */
   shallowDofBokeh?: boolean;
+  /** Explicit radial peripheral shallow-DOF bokeh strength (`0..1`; defaults to `0.62` on `iso_actor_0deg`, `0.0` on `overhead_felt_action`). */
+  bokehStrength01?: number;
+  /** Optional pre-action "in-the-tank" thinking hold metadata (`ms`) forwarded from 4-Beat TV Acting rhythm. */
+  thinkingHoldMs?: number;
   yawOffsetRad?: number;
   pitchOffsetRad?: number;
   zoomFactor?: number;
@@ -173,7 +320,14 @@ export interface NormalizedDirectorShot {
   splitLayout: SplitScreenLayout;
   secondaryFocusSeatOrId: string | null;
   gazePivotOnly: boolean;
+  fixedEyeHeadTurn: boolean;
+  headYawRad: number;
+  headPitchRad: number;
+  headRollRad: number;
+  steepTableOnlyOverhead: boolean;
   shallowDofBokeh: boolean;
+  bokehStrength01: number;
+  thinkingHoldMs: number;
   yawOffsetRad: number;
   pitchOffsetRad: number;
   zoomFactor: number;
@@ -190,7 +344,14 @@ export interface DirectorShotState {
   splitLayout?: SplitScreenLayout;
   secondaryFocusSeatOrId?: string | null;
   gazePivotOnly?: boolean;
+  fixedEyeHeadTurn?: boolean;
+  headYawRad?: number;
+  headPitchRad?: number;
+  headRollRad?: number;
+  steepTableOnlyOverhead?: boolean;
   shallowDofBokeh?: boolean;
+  bokehStrength01?: number;
+  thinkingHoldMs?: number;
   yawOffsetRad: number;
   pitchOffsetRad: number;
   zoomFactor: number;
@@ -634,6 +795,10 @@ const PRESET_DEFAULTS: Readonly<
   overhead_set_showcase: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   master_establishing: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   split_screen_duel: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  // Phase 2 Stage 2.0 Locked TV Control-Room Presets (hard program-bus cuts, zero crane swing!) + Natural Eye-Anchored Head-Turn POV
+  iso_actor_0deg: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  overhead_felt_action: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  head_turn_pov: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
 };
 
 export function clampNormalizedViewportRect(rect: NormalizedViewportRect): NormalizedViewportRect {
@@ -684,14 +849,37 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
   const maxYaw = preset === 'whip_pan_chain' ? 0.28 : 0.72;
   const splitLayout: SplitScreenLayout =
     req.splitLayout === 'side_by_side' || req.splitLayout === 'stacked' ? req.splitLayout : 'auto';
+  const shallowDofBokeh =
+    preset === 'iso_actor_0deg'
+      ? req.shallowDofBokeh !== false
+      : Boolean(req.shallowDofBokeh);
+  const defaultBokeh =
+    preset === 'iso_actor_0deg'
+      ? shallowDofBokeh
+        ? 0.62
+        : 0.0
+      : preset === 'overhead_felt_action'
+        ? 0.0
+        : shallowDofBokeh
+          ? 0.45
+          : 0.0;
   return {
     preset,
     focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : req.focusSeat ? String(req.focusSeat) : null,
     splitMode: req.splitMode === 'rival_vs_rival' ? 'rival_vs_rival' : 'rival_vs_felt',
     splitLayout,
     secondaryFocusSeatOrId: req.secondaryFocusSeatOrId ? String(req.secondaryFocusSeatOrId) : null,
-    gazePivotOnly: Boolean(req.gazePivotOnly),
-    shallowDofBokeh: Boolean(req.shallowDofBokeh),
+    gazePivotOnly: Boolean(req.gazePivotOnly || req.fixedEyeHeadTurn || preset === 'head_turn_pov'),
+    fixedEyeHeadTurn: Boolean(req.fixedEyeHeadTurn || preset === 'head_turn_pov'),
+    headYawRad: clampFinite(req.headYawRad, 0, -0.58, 0.58),
+    headPitchRad: clampFinite(req.headPitchRad, 0, -0.34, 0.22),
+    headRollRad: clampFinite(req.headRollRad, 0, -0.02095, 0.02095),
+    steepTableOnlyOverhead: Boolean(
+      req.steepTableOnlyOverhead !== undefined ? req.steepTableOnlyOverhead : preset === 'overhead_felt_action',
+    ),
+    shallowDofBokeh,
+    bokehStrength01: clampFinite(req.bokehStrength01, defaultBokeh, 0.0, 1.0),
+    thinkingHoldMs: Math.round(clampFinite(req.thinkingHoldMs, 0, 0, 10000)),
     yawOffsetRad: clampFinite(req.yawOffsetRad, def.yaw, -maxYaw, maxYaw),
     pitchOffsetRad: clampFinite(req.pitchOffsetRad, def.pitch, -0.24, 0.42),
     zoomFactor: clampFinite(req.zoomFactor, def.zoom, 0.62, 1.42),

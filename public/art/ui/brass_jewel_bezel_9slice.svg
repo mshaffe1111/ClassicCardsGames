@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="120" height="56" viewBox="0 0 120 56">
+  <defs>
+    <linearGradient id="bj-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff2c4"/>
+      <stop offset="18%" stop-color="#e3ba63"/>
+      <stop offset="56%" stop-color="#ab7e2e"/>
+      <stop offset="88%" stop-color="#6e4d15"/>
+      <stop offset="100%" stop-color="#3c2708"/>
+    </linearGradient>
+    <linearGradient id="bj-inner" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2a1b06"/>
+      <stop offset="100%" stop-color="#0d0802"/>
+    </linearGradient>
+  </defs>
+  <path fill-rule="evenodd" d="M10 1.2 H110 Q118.8 1.2 118.8 10 V46 Q118.8 54.8 110 54.8 H10 Q1.2 54.8 1.2 46 V10 Q1.2 1.2 10 1.2 Z M11.5 5.4 H108.5 Q114.6 5.4 114.6 11.5 V44.5 Q114.6 50.6 108.5 50.6 H11.5 Q5.4 50.6 5.4 44.5 V11.5 Q5.4 5.4 11.5 5.4 Z" fill="url(#bj-rim)" stroke="#1f1304" stroke-width="1.2"/>
+  <rect x="4.8" y="4.8" width="110.4" height="46.4" rx="6.6" fill="none" stroke="url(#bj-inner)" stroke-width="1.4"/>
+  <line x1="12" y1="2.2" x2="108" y2="2.2" stroke="#fff9df" stroke-opacity="0.82" stroke-width="0.9"/>
+  <line x1="12" y1="53.6" x2="108" y2="53.6" stroke="#281804" stroke-opacity="0.85" stroke-width="0.9"/>
+</svg>

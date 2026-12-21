@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="140" height="34" viewBox="0 0 140 34">
+  <defs>
+    <linearGradient id="bl-metal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff2c4"/>
+      <stop offset="22%" stop-color="#dfb55c"/>
+      <stop offset="68%" stop-color="#946922"/>
+      <stop offset="100%" stop-color="#48300b"/>
+    </linearGradient>
+    <linearGradient id="bl-fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2c231a" stop-opacity="0.95"/>
+      <stop offset="52%" stop-color="#1e1711" stop-opacity="0.97"/>
+      <stop offset="100%" stop-color="#14100b" stop-opacity="0.98"/>
+    </linearGradient>
+  </defs>
+  <polygon points="12,1 128,1 139,17 128,33 12,33 1,17" fill="url(#bl-metal)" stroke="#231604" stroke-width="1.35"/>
+  <polygon points="13.8,4 126.2,4 135.4,17 126.2,30 13.8,30 4.6,17" fill="url(#bl-fill)" stroke="#090705" stroke-width="1.1"/>
+  <polygon points="15,5.5 125,5.5 133,17 125,28.5 15,28.5 7,17" fill="none" stroke="#f6db8d" stroke-opacity="0.48" stroke-width="0.85"/>
+  <line x1="14" y1="2.2" x2="126" y2="2.2" stroke="#fff7dc" stroke-opacity="0.84" stroke-width="0.95"/>
+  <polygon points="9.2,17 11.7,14.5 14.2,17 11.7,19.5" fill="#f3d280"/>
+  <polygon points="125.8,17 128.3,14.5 130.8,17 128.3,19.5" fill="#f3d280"/>
+</svg>

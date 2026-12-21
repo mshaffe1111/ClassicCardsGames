@@ -16,6 +16,7 @@ from pathlib import Path
 AGENTS_DIR = Path(__file__).resolve().parent.parent
 SPRINT_STATE_PATH = AGENTS_DIR / "sprint_state.json"
 RELEASE_RECEIPT_PATH = AGENTS_DIR / "release_gate_receipt.json"
+NORTH_STAR_GATE_PATH = AGENTS_DIR / "north_star_gate_report.json"
 BRAIN_DIR = Path.home() / ".gemini" / "antigravity" / "brain"
 
 LEAD_PREFIX = "ffcb9624"
@@ -44,11 +45,31 @@ SELF_RATING_PATTERNS = [
     re.compile(r"\b\d{2,3}(?:\.\d+)?\s*/\s*100\s*(?:—|-|:)?\s*(?:GO|PASS|SHIP|CERTIFIED|FLAGSHIP)\b", re.I),
 ]
 
-# Banned hype adjectives & 10/10 self-claims that trigger sycophancy & delta-bias (scoped so quoting bans in rules doesn't false-positive)
+# Banned hype adjectives & premature-victory claims when North Star Sample Gate is still FAIL
 HYPE_CLAIM_RE = re.compile(
     r"\b(?:(?:looks?|is|feels?|are|truly|absolutely|utterly|pure|genuine)\s+(?:stunning|gorgeous|a\s+masterpiece|museum[- ]grade|espn\s+perfection|jaw[- ]dropping|flagship(?:\s+perfection)?)|(?:rated?|scored?|feels?|is|at)\s+10\s*/\s*10)\b",
     re.I,
 )
+
+PREMATURE_VICTORY_RE = re.compile(
+    r"\b(?:1\s+(?:surgical\s+)?polish\s+pass\s+(?:away|puts)|one\s+surgical\s+polish\s+pass|ready\s+for\s+producer\s+gate|gate\s+[ab]\s*(?:=|:)?\s*pass|close\s+to\s+\$30|massive\s+(?:visual\s+)?leap)\b",
+    re.I,
+)
+
+
+def summarize_north_star_gate() -> tuple[bool, str]:
+    """Reads live .agents/north_star_gate_report.json so every pod sees exact failing sample gaps."""
+    rep = read_json_safe(NORTH_STAR_GATE_PATH, None)
+    if not isinstance(rep, dict):
+        return False, "NORTH STAR SAMPLE GATE: MISSING (run scripts/north_star_visual_gate.py against docs/north_star_benchmarks/!)"
+    passed = bool(rep.get("overallPass", False))
+    bid = rep.get("buildId", "unknown")
+    fails = rep.get("failedChecks") or []
+    if passed and not fails:
+        return True, f"NORTH STAR SAMPLE GATE: PASS (build={bid}, 0 sample gaps)"
+    top_gaps = " | ".join(str(x)[:110] for x in fails[:4])
+    more = f" (+{len(fails) - 4} more)" if len(fails) > 4 else ""
+    return False, f"NORTH STAR SAMPLE GATE = FAIL ({len(fails)} gaps on build={bid}): {top_gaps}{more}"
 
 OPEN_QUEUE_RE = re.compile(r"^(?:\s*[-*]\s*\[\s\]\s*|\s*#{1,6}\s*`?\[\s\]\s*)(.+?)\s*$")
 
@@ -284,17 +305,19 @@ def handle_pre_invocation(payload: dict, state: dict):
 
     if reason_tag:
         lead_extra = (
-            " 5) LEAD PM RULES: Use 4-line surgical briefs, reject zero-screenshot PRs, pin verified wins to .agents/gold_exemplars.md, and never deploy without fresh release_gate_receipt.json."
+            " 6) LEAD PM RULES: Use 4-line surgical briefs, reject zero-screenshot PRs, pin verified wins to .agents/gold_exemplars.md, and never deploy without fresh release_gate_receipt.json & passing north_star_gate_report.json."
             if conv_id.startswith(LEAD_PREFIX)
             else ""
         )
+        _, gate_summary = summarize_north_star_gate()
         msg = (
             f"[{reason_tag}] Studio Mode={mode} | Wave='{state.get('wave', '')}'. "
+            f"LIVE BENCHMARK STATUS -> {gate_summary}. "
             f"1) Re-read {pb or 'your Playbook'}, {qname or 'your *QUEUE*.md'}, .agents/gold_exemplars.md, & docs/north_star_benchmarks/ before acting. "
             f"2) Queue status: {qcount} unchecked item(s)"
-            + (f" — NEXT: {qnext}." if qnext else " (EMPTY — if ACTIVE, immediately hunt the biggest remaining craft gap & refill Q items!).")
-            + " 3) ZERO /100 self-ratings, ZERO hype, DEFECTS FIRST (real Playwright PNGs / raw MP3s). "
-            "4) SPLIT GATE LAW: Never equate '0px overlap' with '$30' — compare live crops side-by-side against 02b/04b/05-09 (lighting, cast shadows, sculpted brass HUD, 85%+ Straight-On 0° Multi-Camera cuts). "
+            + (f" — NEXT: {qnext}." if qnext else " (EMPTY — if ACTIVE, immediately attack the #1 failing gap in north_star_gate_report.json & refill Q items!).")
+            + " 3) ZERO /100 self-ratings, ZERO hype, ZERO fine-tuning patchwork while North Star Sample Gate is FAIL — attack structural visual/camera/UI/audio gaps FIRST. "
+            "4) Compare live crops pixel-for-pixel via scripts/north_star_visual_gate.py against docs/north_star_benchmarks/ (01b/02b/03c/04b/05-09). "
             "5) Spot ANY flaw in a peer AI's output/process -> do NOT hesitate: notify BOTH that pod AND Lead (ffcb9624) immediately."
             + lead_extra
         )
@@ -503,6 +526,12 @@ def handle_pre_tool_use(payload: dict, state: dict):
                     problems.append("auditorInteractiveSignOff != true (all 8 games must be played interactively!)")
                 if not receipt.get("aestheticParityChecked"):
                     problems.append("aestheticParityChecked != true (side-by-side 02b/04b visual-craft gate required!)")
+            ns_ok, ns_summary = summarize_north_star_gate()
+            ns_rep = read_json_safe(NORTH_STAR_GATE_PATH, None)
+            if not ns_ok:
+                problems.append(ns_summary)
+            elif isinstance(ns_rep, dict) and (now_ts - int(ns_rep.get("generatedAtEpoch", 0) or 0)) > 2700:
+                problems.append("north_star_gate_report.json older than 45m (re-run scripts/north_star_visual_gate.py!)")
             if problems:
                 return {
                     "decision": "deny",
@@ -552,6 +581,15 @@ def handle_stop(payload: dict, state: dict):
                 "reason": (
                     "ANTI-HYPE HOOK VIOLATION (AGENTS.md §1): Remove banned hype adjectives ('stunning', 'gorgeous', 'masterpiece', 'ESPN perfection', etc.). "
                     "Replace with evidence-anchored facts (or pin a specific verified win to .agents/gold_exemplars.md) and lead with DEFECTS FIRST."
+                ),
+            }
+        ns_ok, ns_summary = summarize_north_star_gate()
+        if not ns_ok and PREMATURE_VICTORY_RE.search(last_msg):
+            return {
+                "decision": "continue",
+                "reason": (
+                    f"NORTH STAR SAMPLE-GATE ANTI-DELTA-BIAS FIREWALL: Blocked premature victory / 'close to $30' claim because {ns_summary}. "
+                    "Stop celebrating incremental deltas! Attack the exact failing sample gaps above until scripts/north_star_visual_gate.py passes!"
                 ),
             }
 

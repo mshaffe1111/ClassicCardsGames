@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="34" viewBox="0 0 180 34">
+  <defs>
+    <linearGradient id="bf-gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f9e097"/>
+      <stop offset="48%" stop-color="#c6953d"/>
+      <stop offset="100%" stop-color="#765117"/>
+    </linearGradient>
+    <linearGradient id="bf-bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#211910" stop-opacity="0.92"/>
+      <stop offset="50%" stop-color="#140f0a" stop-opacity="0.95"/>
+      <stop offset="100%" stop-color="#0c0906" stop-opacity="0.97"/>
+    </linearGradient>
+  </defs>
+  <polygon points="16,3 164,3 177,17 164,31 16,31 3,17" fill="url(#bf-bg)" stroke="url(#bf-gold)" stroke-width="1.6"/>
+  <polygon points="17.5,5.6 162.5,5.6 173.4,17 162.5,28.4 17.5,28.4 6.6,17" fill="none" stroke="#f4d88a" stroke-opacity="0.34" stroke-width="0.75"/>
+  <polygon points="8,17 14,11 20,17 14,23" fill="none" stroke="#edd082" stroke-width="1.15"/>
+  <polygon points="11.4,17 14,14.4 16.6,17 14,19.6" fill="#f6dc8d"/>
+  <polygon points="160,17 166,11 172,17 166,23" fill="none" stroke="#edd082" stroke-width="1.15"/>
+  <polygon points="163.4,17 166,14.4 168.6,17 166,19.6" fill="#f6dc8d"/>
+  <polygon points="90,0.8 93.2,3.4 90,6 86.8,3.4" fill="#f8df96"/>
+  <polygon points="90,28 93.2,30.6 90,33.2 86.8,30.6" fill="#c7963e"/>
+</svg>

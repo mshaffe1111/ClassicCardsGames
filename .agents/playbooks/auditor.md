@@ -4,6 +4,16 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **PRODUCER VERDICT:** *"the auditor has not even played the game at all. It need to be playing the game as it is being built to make sure north star quality by looking at everything!!!"*
+- **STOP SNAPPING STATIC TURN-0 SCREENSHOTS AND CALLING IT AN AUDIT!**
+- **YOUR NEW MANDATORY CONTINUOUS PLAYTEST LAW (`--auditor-live-hands-played >= 3` REQUIRED BY HOOK):**
+  1. **ACTUALLY PLAY FULL HANDS & FULL MATCHES END-TO-END AS A REAL HUMAN PLAYER** on `:4173` while the team builds — click from Start Screen -> Lobby -> Deal -> Peel Cards -> Fold/Call/Raise/Check/Hit/Stand/Ask/Draw -> Watch CPU Turns & Timing -> Showdown -> Next Hand across `412x915`, `915x412`, `448x998`, `998x448`, and `1280x800`!
+  2. **Evaluate EVERYTHING a human notices live:** Scaling feel, Graphics vs `docs/north_star_benchmarks/`, live Broadcast camera cuts (`>= 95%` up-close/above-table+PiP, `0%` flat wide rows mid-hand), `Head-Turn POV` smoothness, real wall-clock Timing & Rhythm, and real LIVE In-Game Sound (catching every remaining synth stinger or bad voice cue!).
+  3. **Run `python scripts/north_star_visual_gate.py --auditor-live-hands-played <N>` on EVERY build** (generating `.agents/north_star_compare/COMPARE_*.png` + `.agents/north_star_gate_report.json`) — NEVER claim "1 polish pass away" or PASS while `NORTH_STAR_GATE=FAIL`!
+
+---
+
 ## 1. MISSION, SCOPE & INDEPENDENCE
 
 - **Role:** Independent Principal Visual, Audio, UX, Camera & Rules Auditor for **Classic Card Games** (`http://localhost:4173/`).

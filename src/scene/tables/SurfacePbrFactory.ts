@@ -67,12 +67,15 @@ const CURATED_PBR_SETS: Partial<Record<PbrSurfaceKind, CuratedPbrAssetUrls>> = {
     repeat: [1.0, 1.0],
   },
   wood_grain: {
-    // Blend fine micro-pore roughness/normal from curated walnut set over straight linear heartwood grain (zero giant burl eyes on straight planks!)
-    roughness: './textures/walnut_wood_roughness.webp',
-    contrast: 0.72,
-    warmth: [1.03, 0.99, 0.94],
-    linearGrainBlend: true,
-    repeat: [4.2, 4.2],
+    // Real artist-authored 1024px oiled antique espresso-walnut cathedral hardwood grain + bump normal + satin clearcoat roughness!
+    albedo: './textures/walnut_rail_albedo.webp',
+    normal: './textures/walnut_rail_normal.webp',
+    roughness: './textures/walnut_rail_roughness.webp',
+    contrast: 1.08,
+    warmth: [1.04, 0.94, 0.84],
+    preserveColor: true,
+    liftToNeutralMean: 0.36,
+    repeat: [3.0, 3.0],
   },
   burled_wood: {
     albedo: './textures/conservatory_mahogany_albedo.webp',
@@ -112,12 +115,15 @@ const CURATED_PBR_SETS: Partial<Record<PbrSurfaceKind, CuratedPbrAssetUrls>> = {
     repeat: [5.2, 5.2],
   },
   veined_slate: {
-    albedo: './textures/aquarium_slate_albedo.webp',
-    normal: './textures/aquarium_slate_normal.webp',
-    contrast: 0.92,
-    warmth: [0.98, 1.02, 1.05],
+    // North Star 02b: Real artist-authored 1024px matte marine slate-teal woven wool baize + crisp inlaid antique-gold Art-Deco filigree border!
+    albedo: './textures/aquarium_baize_albedo.webp',
+    normal: './textures/aquarium_baize_normal.webp',
+    roughness: './textures/aquarium_baize_roughness.webp',
+    contrast: 1.04,
+    warmth: [0.99, 1.01, 1.02],
     preserveColor: true,
-    repeat: [2.4, 2.4],
+    roughnessDirect: true,
+    repeat: [1.0, 1.0],
   },
   honed_stone: {
     albedo: './textures/aquarium_slate_albedo.webp',
@@ -354,8 +360,18 @@ function buildInitialFallbackSet(
         const brush = fbmTileable(u, v, 16, 3, 239);
         hVal = fiber * 0.65 + brush * 0.35;
         lum = 0.86 + (fiber - 0.5) * 0.08 + (brush - 0.5) * 0.06;
-      } else if (kind === 'veined_slate' || kind === 'honed_stone') {
-        roughness = kind === 'honed_stone' ? 0.58 : 0.76;
+      } else if (kind === 'veined_slate') {
+        // North Star 02b matte marine-teal wool baize fallback (roughness >= 0.94, metalness 0.0 -> zero glossy plastic!)
+        roughness = 0.94;
+        metalness = 0.0;
+        normalStrength = 1.9;
+        normalScale = 0.44;
+        const fiber = valueNoiseTileable(u * 128, v * 128, 128, 211);
+        const brush = fbmTileable(u, v, 16, 3, 239);
+        hVal = fiber * 0.65 + brush * 0.35;
+        lum = 0.85 + (fiber - 0.5) * 0.08 + (brush - 0.5) * 0.06;
+      } else if (kind === 'honed_stone') {
+        roughness = 0.58;
         normalStrength = 1.6;
         normalScale = 0.55;
         const baseStone = fbmTileable(u, v, 8, 4, 89);
@@ -1053,82 +1069,55 @@ export class SurfacePbrLibrary {
              }
              diffuseColor.rgb *= mix(1.0, propShadK * rivalShadK, upMask);
            } else if (abs(uPlayfieldWorldMode - 3.0) < 0.4) {
-             // NORTH STAR 02b ABYSSAL NAUTILUS GALLERY: Silky Brushed Marine-Teal Baize + Crisp Gold Art-Deco Filigree Scroll Inlays!
-             // Kills faceted low-poly diamond/triangle checkerboard completely (analytic world-space nap + local-space oval filigree so 6-Max 1.14x oval fits 1:1 with zero rim gap!)
+             // NORTH STAR 02b ABYSSAL NAUTILUS GALLERY:
+             // Real Artist-Authored 1024px Marine Wool Baize + Hairline Antique-Gold Art-Deco Filigree (aquarium_baize_albedo.webp — ZERO blurry procedural GLSL twigs!)
              vec2 p = vPlayfieldDapplePos.xz;
              vec2 pAqLocal = vPlayfieldLocalPos;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y) * smoothstep(-0.08, -0.01, vPlayfieldDapplePos.y);
              float rSlate = length(pAqLocal);
-             // 1. Silky fine brushed wool/velvet marine-teal baize (world-space micro-nap -> 0% UV seam or triangle faceting!)
-             float baizeNap = pfNoise(p * 190.0) * 0.55 + pfNoise(p * 42.0 + vec2(3.1, 7.4)) * 0.45;
-             float baizeBrush = pfNoise(vec2(p.x * 24.0, p.y * 88.0 + baizeNap * 1.4));
-             float mapLuma = dot(gRawPlayfieldMapRgb, vec3(0.299, 0.587, 0.114));
-             vec3 deepMarine = vec3(0.018, 0.068, 0.084);
-             vec3 midMarine = vec3(0.036, 0.118, 0.138);
-             vec3 silkySlate = mix(deepMarine, midMarine, clamp(baizeNap * 0.55 + baizeBrush * 0.25 + mapLuma * 0.35, 0.0, 1.0));
-             silkySlate *= (0.94 + 0.12 * baizeNap);
-
-             // 1b. North Star 02b Inlaid Antique-Gold Art-Deco Double Perimeter Track + 8 Ornamental Filigree Scrollwork Flourishes!
-             float aaR = max(0.0008, fwidth(rSlate) * 1.35);
-             float outerBrassRing = (1.0 - smoothstep(0.0008, 0.0022 + aaR, abs(rSlate - 0.356))) * upMask;
-             float innerBrassRing = (1.0 - smoothstep(0.0006, 0.0017 + aaR, abs(rSlate - 0.340))) * upMask;
-             float brassGrooveAo = (1.0 - smoothstep(0.0020, 0.0072, abs(rSlate - 0.348))) * upMask;
-             float ang = atan(pAqLocal.y, pAqLocal.x);
-             float octAng = abs(mod(ang + 0.39269908, 0.78539816) - 0.39269908);
-             float scrollCurveA = abs((rSlate - 0.326) + sin(octAng * 12.0) * 0.014 * (1.0 - smoothstep(0.08, 0.28, octAng)));
-             float scrollLineA = (1.0 - smoothstep(0.0006, 0.0019 + aaR, scrollCurveA)) * smoothstep(0.288, 0.296, rSlate) * (1.0 - smoothstep(0.336, 0.342, rSlate)) * (1.0 - smoothstep(0.18, 0.28, octAng)) * upMask;
-             float diamondLozenge = (1.0 - smoothstep(0.004, 0.009, abs(rSlate - 0.312) + octAng * 0.11)) * upMask;
-             float compassTick = (1.0 - smoothstep(0.010, 0.026, abs(sin(ang * 4.0)))) * smoothstep(0.324, 0.330, rSlate) * (1.0 - smoothstep(0.356, 0.362, rSlate)) * upMask;
-             float brassInlayMask = clamp(outerBrassRing + innerBrassRing * 0.80 + scrollLineA * 0.88 + diamondLozenge * 0.85 + compassTick * 0.90, 0.0, 1.0);
-             float outerBevelAo = smoothstep(0.358, 0.425, rSlate) * upMask;
-             silkySlate *= (1.0 - brassGrooveAo * 0.38 - outerBevelAo * 0.52);
-             vec3 antiqueGoldFiligree = vec3(0.36, 0.27, 0.115) * (0.84 + 0.32 * smoothstep(-0.32, 0.36, p.x - p.y * 0.35));
-             silkySlate = mix(silkySlate, antiqueGoldFiligree, brassInlayMask * 0.76);
+             // 1. Preserve 100% of the crisp artist-authored woven marine wool baize & hairline gold filigree, adding tactile wool micro-nap!
+             float baizeNap = pfNoise(p * 320.0) * 0.56 + pfNoise(p * 96.0 + vec2(3.1, 7.4)) * 0.44;
+             vec3 rawBaize = gRawPlayfieldMapRgb;
+             // Detect inlaid antique-gold Art-Deco filigree lines (warm yellow-gold vs cool marine teal!)
+             float goldMask = smoothstep(0.06, 0.20, rawBaize.r - rawBaize.b) * smoothstep(0.08, 0.24, rawBaize.g);
+             // Enhance tactile micro-weave sharpness on wool felt + crisp warm-lantern metallic sheen on inlaid gold leaf!
+             vec3 silkySlate = rawBaize * mix(0.88 + 0.24 * baizeNap, 1.18 + 0.28 * smoothstep(-0.34, 0.38, p.x - p.y * 0.25), goldMask);
+             // Deep grounded contact shadow & chamfered bevel AO where the baize tucks under the sculpted mahogany-walnut rail
+             float outerBevelAo = smoothstep(0.376, 0.418, rSlate) * upMask;
+             silkySlate *= (1.0 - outerBevelAo * 0.58);
              diffuseColor.rgb = mix(diffuseColor.rgb, silkySlate, upMask);
 
-             // 2. Dual-temperature 02b Nautilus room light: warm amber right-bulkhead ship lantern wash vs subtle cyan left tank sheen!
-             float rimBand = smoothstep(0.22, 0.40, rSlate) * (1.0 - smoothstep(0.415, 0.445, rSlate)) * upMask;
-             float w1 = 0.5 + 0.5 * sin(p.x * 6.4 + p.y * 4.5 + uDappleTime * 0.65);
-             float w2 = 0.5 + 0.5 * cos(p.x * 4.8 - p.y * 7.2 - uDappleTime * 0.52);
-             float smoothShimmer = pow(clamp(w1 * w2, 0.0, 1.0), 1.9);
-             float leftTankBias = (1.0 - smoothstep(-0.34, 0.24, p.x)) * (0.35 + 0.65 * (1.0 - smoothstep(-0.38, 0.34, p.y)));
-             float rightLanternWarm = smoothstep(-0.14, 0.38, p.x) * (1.0 - smoothstep(-0.42, 0.38, p.y * 0.65)) * upMask;
-             diffuseColor.rgb += vec3(0.010, 0.044, 0.056) * smoothShimmer * rimBand * leftTankBias;
-             diffuseColor.rgb += vec3(0.036, 0.022, 0.007) * rightLanternWarm;
+             // 2. Dual-temperature 02b Nautilus Chiaroscuro: warm 2700K viewer-right bulkhead lantern pool vs deeper cool pelagic left shadow!
+             float rightLanternGrad = smoothstep(-0.38, 0.40, p.x);
+             diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.76, 0.87, 0.95), vec3(1.22, 1.11, 0.92), rightLanternGrad), upMask * 0.78);
+             diffuseColor.rgb += vec3(0.044, 0.026, 0.008) * smoothstep(-0.08, 0.40, p.x) * (1.0 - smoothstep(0.08, 0.42, abs(p.y + 0.04))) * upMask;
+             diffuseColor.rgb += vec3(0.075, 0.052, 0.018) * goldMask * smoothstep(-0.22, 0.40, p.x) * upMask;
 
-             // 3. Dramatic warm overhead gallery pool contrasting against deep velvet outer marine baize + prop AO!
-             vec2 keyDirA = vec2(-0.32, -0.42);
+             // 3. Overhead gallery pool + directional forward-left cast shadows away from viewer-right bulkhead lantern!
+             vec2 keyDirA = vec2(-0.74, 0.52);
              float propShadA = 1.0;
-             float portLampGlow = 0.0;
-             if (uSuppressTabletopPropAo < 0.5) {
-               vec2 chBase = vec2(-0.254, -0.258);
-               float chAo = 1.0 - smoothstep(0.034, 0.062, max(abs(p.x - chBase.x), abs(p.y - chBase.y)));
-               float chCast = 1.0 - smoothstep(0.024, 0.052, pfSegDist(p, chBase, chBase + keyDirA * 0.042));
-               propShadA *= (1.0 - chAo * 0.56) * (1.0 - chCast * 0.30);
-               vec2 glBase = vec2(0.254, -0.258);
-               float dPortLamp = length(p - glBase);
-               float glAo = 1.0 - smoothstep(0.034, 0.058, dPortLamp);
-               propShadA *= (1.0 - glAo * 0.56);
-               portLampGlow = smoothstep(0.032, 0.058, dPortLamp) * (1.0 - smoothstep(0.058, 0.34, dPortLamp)) * upMask;
-             }
-             float aqCenterPool = 1.0 - smoothstep(0.04, 0.44, rSlate);
-             vec3 aqPoolTint = mix(vec3(0.68, 0.80, 0.88), vec3(1.26, 1.18, 1.04), aqCenterPool);
+             float aqCenterPool = 1.0 - smoothstep(0.08, 0.45, rSlate);
+             vec3 aqPoolTint = mix(vec3(0.70, 0.80, 0.88), vec3(1.18, 1.12, 1.01), aqCenterPool);
              diffuseColor.rgb *= mix(vec3(1.0), aqPoolTint, upMask);
-             diffuseColor.rgb += vec3(0.095, 0.064, 0.024) * portLampGlow;
 
-             // 4. Soft Rival-to-Baize Rim Occlusion
+             // 4. Grounded 02b Directional Rival-to-Baize Cast Shadows (North Gus elbows & torso cast real dark shadow forward-left onto baize!)
              float rivalShadA = 1.0;
              if (uSeatOccFlags.x > 0.5) {
-               float nRim = (1.0 - smoothstep(-0.42, -0.24, p.y)) * (1.0 - smoothstep(0.14, 0.32, abs(p.x)));
-               rivalShadA *= (1.0 - nRim * 0.28);
+               vec2 nBaseA = vec2(0.02, -0.41);
+               vec2 nCastTipA = nBaseA + keyDirA * 0.22;
+               float nTorsoCast = 1.0 - smoothstep(0.11, 0.27, pfSegDist(p, nBaseA, nCastTipA));
+               float nRim = (1.0 - smoothstep(-0.42, -0.22, p.y)) * (1.0 - smoothstep(0.15, 0.34, abs(p.x)));
+               rivalShadA *= (1.0 - nTorsoCast * 0.44) * (1.0 - nRim * 0.46);
              }
              if (uSeatOccFlags.y > 0.5) {
-               float wRim = (1.0 - smoothstep(-0.42, -0.24, p.x)) * (1.0 - smoothstep(0.14, 0.30, abs(p.y + 0.05)));
-               rivalShadA *= (1.0 - wRim * 0.26);
+               float wRim = (1.0 - smoothstep(-0.42, -0.23, p.x)) * (1.0 - smoothstep(0.14, 0.30, abs(p.y + 0.05)));
+               rivalShadA *= (1.0 - wRim * 0.38);
              }
              if (uSeatOccFlags.z > 0.5) {
-               float eRim = smoothstep(0.24, 0.42, p.x) * (1.0 - smoothstep(0.14, 0.30, abs(p.y + 0.05)));
-               rivalShadA *= (1.0 - eRim * 0.28);
+               vec2 eBaseA = vec2(0.41, -0.06);
+               float eCast = 1.0 - smoothstep(0.09, 0.24, pfSegDist(p, eBaseA, eBaseA + keyDirA * 0.18));
+               float eRim = smoothstep(0.23, 0.42, p.x) * (1.0 - smoothstep(0.14, 0.30, abs(p.y + 0.05)));
+               rivalShadA *= (1.0 - eCast * 0.34) * (1.0 - eRim * 0.38);
              }
              diffuseColor.rgb *= mix(vec3(1.0), vec3(propShadA * rivalShadA), upMask);
            } else if (abs(uPlayfieldWorldMode - 4.0) < 0.4) {
@@ -2597,10 +2586,13 @@ export class SurfacePbrLibrary {
           this.bindMat(woodKind, mat, wood);
           mat.envMapIntensity =
             playfieldKind === 'veined_slate'
-              ? 0.14
+              ? 0.74
               : playfieldKind === 'pebbled_leather'
                 ? 0.52
-                : 0.34;
+                : 0.38;
+          if (playfieldKind === 'veined_slate') {
+            mat.roughness = 0.36;
+          }
           if (playfieldKind === 'park_cedar') {
             this.ensureParkWoodAndPropsShader(mat);
           } else {
@@ -2608,7 +2600,7 @@ export class SurfacePbrLibrary {
           }
         } else if (mat.name === 'MasterMetallicPBR') {
           this.bindMat('brushed_metal', mat, metal);
-          mat.envMapIntensity = 1.18;
+          mat.envMapIntensity = playfieldKind === 'veined_slate' ? 0.62 : 1.18;
           if (playfieldKind === 'veined_slate') {
             this.ensureMetalCausticSheenShader(mat);
           } else if (playfieldKind === 'pebbled_leather') {
@@ -2620,10 +2612,14 @@ export class SurfacePbrLibrary {
             playfieldKind === 'burled_wood'
               ? 0.56
               : playfieldKind === 'veined_slate'
-                ? 0.46
+                ? 0.12
                 : playfieldKind === 'pebbled_leather'
                   ? 0.42
                   : 0.32;
+          if (playfieldKind === 'veined_slate') {
+            mat.roughness = 1.0; // Driven directly by aquarium_baize_roughness.webp (matte 0.94 felt vs satin 0.42 inlaid gold filigree!)
+            mat.metalness = 0.0;
+          }
           this.ensurePlayfieldSunDappleShader(mat);
         } else if (mat.name === 'MasterFabricLeatherPBR') {
           this.bindMat('pebbled_leather', mat, leather);
@@ -2767,40 +2763,39 @@ export class SurfacePbrLibrary {
           hVal = stoneMask * (0.55 + cleft * 0.25 + micro * 0.08);
           rough = lerp(0.94, 0.76, stoneMask);
         } else if (worldId === 'aquarium_slate') {
-          // Large-format honed dark Atlantic basalt gallery flagstones with recessed antique-brass Art-Deco divider strips & crisp mineral depth (ZERO blurry swimming-pool tiles!)
-          baseRoughness = 0.30;
-          baseMetalness = 0.12;
-          normalStrength = 1.85;
-          normalScale = 0.34;
+          // North Star 02b: Matte honed dark Atlantic basalt gallery flagstones w/ muted antique-brass strips (kills reflective cyan swimming-pool floor!)
+          baseRoughness = 0.74;
+          baseMetalness = 0.02;
+          normalStrength = 1.65;
+          normalScale = 0.28;
           repeat = 3.6;
 
           const su = u % 1;
           const sv = v % 1;
           const edge = Math.min(su, 1 - su, sv, 1 - sv);
           const groutGroove = 1.0 - smoothstep(0.012, 0.028, edge);
-          const brassInlay = 1.0 - smoothstep(0.003, 0.009, edge);
-          // Secondary diagonal Art-Deco corner diamond brass stud at flagstone intersections
+          const brassInlay = 1.0 - smoothstep(0.003, 0.008, edge);
           const cornerDist = Math.hypot(Math.min(su, 1 - su), Math.min(sv, 1 - sv));
-          const cornerStud = 1.0 - smoothstep(0.026, 0.042, cornerDist);
+          const cornerStud = 1.0 - smoothstep(0.022, 0.036, cornerDist);
 
           const cloud = fbmTileable(u, v, 8, 4, 149);
           const strata = fbmTileable(u * 1.5, v * 0.8, 12, 3, 173);
           const chipA = Math.pow(valueNoiseTileable(u * 64, v * 64, 64, 157), 3.4);
 
-          const tr = lerp(12, 24, cloud * 0.65 + strata * 0.35) + chipA * 10;
-          const tg = lerp(20, 36, cloud * 0.65 + strata * 0.35) + chipA * 14;
-          const tb = lerp(26, 44, cloud * 0.65 + strata * 0.35) + chipA * 16;
+          const tr = lerp(8, 16, cloud * 0.65 + strata * 0.35) + chipA * 6;
+          const tg = lerp(13, 23, cloud * 0.65 + strata * 0.35) + chipA * 8;
+          const tb = lerp(17, 29, cloud * 0.65 + strata * 0.35) + chipA * 9;
 
-          const groutedR = lerp(tr, 7, groutGroove * 0.65);
-          const groutedG = lerp(tg, 11, groutGroove * 0.65);
-          const groutedB = lerp(tb, 14, groutGroove * 0.65);
+          const groutedR = lerp(tr, 5, groutGroove * 0.65);
+          const groutedG = lerp(tg, 8, groutGroove * 0.65);
+          const groutedB = lerp(tb, 10, groutGroove * 0.65);
 
-          const brassMix = Math.max(brassInlay * 0.72, cornerStud * 0.65);
-          r = lerp(groutedR, 126, brassMix);
-          g = lerp(groutedG, 102, brassMix);
-          b = lerp(groutedB, 56, brassMix);
-          hVal = 0.56 + cloud * 0.09 + strata * 0.05 - groutGroove * 0.22 + brassMix * 0.06;
-          rough = lerp(lerp(0.36, 0.24, cloud), 0.22, brassMix);
+          const brassMix = Math.max(brassInlay * 0.52, cornerStud * 0.48);
+          r = lerp(groutedR, 84, brassMix);
+          g = lerp(groutedG, 68, brassMix);
+          b = lerp(groutedB, 38, brassMix);
+          hVal = 0.56 + cloud * 0.09 + strata * 0.05 - groutGroove * 0.22 + brassMix * 0.05;
+          rough = lerp(lerp(0.80, 0.68, cloud), 0.42, brassMix);
         } else if (worldId === 'pullman_express') {
           // Luxury Wagons-Lits woven claret-burgundy & muted antique-bronze Axminster compartment carpet (calm low-contrast weave!)
           baseRoughness = 0.91;

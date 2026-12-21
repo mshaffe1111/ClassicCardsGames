@@ -35,11 +35,12 @@ const RIVAL_SHOWDOWN_FELT_SLOTS: Record<
   'west_near' | 'west_far' | 'north' | 'east_far' | 'east_near',
   { x: number; z: number; yaw: number }
 > = {
-  west_near: { x: -0.34, z: 0.095, yaw: 0.24 },
-  west_far: { x: -0.275, z: -0.212, yaw: 0.16 },
-  north: { x: 0.0, z: -0.234, yaw: 0.0 },
-  east_far: { x: 0.275, z: -0.212, yaw: -0.16 },
-  east_near: { x: 0.34, z: 0.095, yaw: -0.24 },
+  // [BUG-RM4-03] Generous Wide/Desktop Showdown separation clear of ALL 5 community board corners!
+  west_near: { x: -0.354, z: 0.132, yaw: 0.24 },
+  west_far: { x: -0.288, z: -0.236, yaw: 0.16 },
+  north: { x: 0.0, z: -0.266, yaw: 0.0 },
+  east_far: { x: 0.288, z: -0.236, yaw: -0.16 },
+  east_near: { x: 0.354, z: 0.132, yaw: -0.24 },
 };
 // Dedicated Mobile Portrait Showdown Row-1 Rival Slots: compact 0.52x tucked strictly north inside Aquarium rim
 // with >= 14cm open air above Row-2 5-card Board (ZERO stray card peeking underneath A♠ on far left!)
@@ -48,11 +49,11 @@ const PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS: Record<
   'west_near' | 'west_far' | 'north' | 'east_far' | 'east_near',
   { x: number; z: number; yaw: number }
 > = {
-  west_near: { x: -0.215, z: -0.198, yaw: 0.12 },
-  west_far: { x: -0.185, z: -0.285, yaw: 0.08 },
+  west_near: { x: -0.228, z: -0.246, yaw: 0.12 },
+  west_far: { x: -0.188, z: -0.292, yaw: 0.08 },
   north: { x: 0.0, z: -0.312, yaw: 0.0 },
-  east_far: { x: 0.185, z: -0.285, yaw: -0.08 },
-  east_near: { x: 0.215, z: -0.198, yaw: -0.12 },
+  east_far: { x: 0.188, z: -0.292, yaw: -0.08 },
+  east_near: { x: 0.228, z: -0.246, yaw: -0.12 },
 };
 const NON_WINNER_DIM_TINT: [number, number, number] = [0.88, 0.89, 0.91];
 const LIVE_BEST_UNUSED_DIM_TINT: [number, number, number] = [0.92, 0.92, 0.94];
@@ -376,6 +377,9 @@ function attachCardInstancedShader(
                float arcR = 1.0 / max(0.001, curvature);
                curledS = sin(theta) * arcR;
                liftY = (1.0 - cos(theta)) * arcR;
+               if (isFaceDown > 0.5) {
+                 vCardPeekBoost = smoothstep(0.002, 0.016, sRaw);
+               }
              }
              // Rotate card thickness (position.y = +-hy) with the bending normal so curling past 90 deg
              // physically places the front face cleanly ON TOP facing the camera!
@@ -598,7 +602,8 @@ function attachCardInstancedShader(
              ? (1.0 - smoothstep(-0.22, 0.18, vCardWorldPos.x))
              : smoothstep(-0.18, 0.22, vCardWorldPos.x);
            float flatTableCardDamp = mix(1.0, 0.22, smoothstep(0.70, 0.94, abs(vCardWorldNormal.y)));
-           vec3 warmLampSheen = uCardKeyColor * lampGlint * lampDistFade * (0.30 + 0.12 * uDeckMaterialParams.z) * paperMask * flatTableCardDamp;
+           float fgHandSheenDamp = mix(1.0, 0.28, isHandCameraSpace);
+           vec3 warmLampSheen = uCardKeyColor * lampGlint * lampDistFade * (0.30 + 0.12 * uDeckMaterialParams.z) * paperMask * flatTableCardDamp * fgHandSheenDamp;
            vec3 coolRimKiss = uCardRimColor * fresnelRim * rimSide * 0.13 * paperMask;
 
            // Burnished 24k gold-foil specular glint strictly on warm ochre/gold court accents & ornamental gilt borders!
@@ -627,8 +632,22 @@ function attachCardInstancedShader(
         `#include <emissivemap_fragment>
          totalEmissiveRadiance += vCardGlow * mix(0.04, 1.0, smoothstep(0.16, 0.52, gCardRawPaperLuma));
          if (vRawCardUv.x >= -1.0 && vCardPeekBoost > 0.01) {
-           totalEmissiveRadiance += diffuseColor.rgb * (0.34 * vCardPeekBoost) + vec3(0.05, 0.038, 0.018) * vCardPeekBoost;
+           // BUG-P2-CLIP-12 + BUG-P2-G2-03 FIX: Warm felt-bounced fill illuminating curled hole-card paper undersides into crisp creamy ivory (#f0e7d4, ZERO #050505 black triangles!)
+           totalEmissiveRadiance += diffuseColor.rgb * (0.86 * vCardPeekBoost) + vec3(0.22, 0.19, 0.14) * vCardPeekBoost;
          }`,
+      )
+      .replace(
+        '#include <tonemapping_fragment>',
+        `{
+          // [PROD-GREYSCALE-CAL] Matte cotton-linen paper highlight shoulder: keeps ALL 5 Hero hand cards & tabletop faces
+          // crisp warm ivory (~195-212 BT.709 lum, 0% >225 solid-RED glare on A♣/J♥/Q♥/3♠!) while preserving deep ink & court contrast!
+          float cardPostLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+          if (cardPostLum > 0.42) {
+            float softPaperPeak = 0.42 + (cardPostLum - 0.42) / (1.0 + (cardPostLum - 0.42) * 1.45);
+            gl_FragColor.rgb *= softPaperPeak / max(cardPostLum, 0.0001);
+          }
+        }
+        #include <tonemapping_fragment>`,
       );
   };
 }
@@ -1248,10 +1267,11 @@ export class CardInstancedPool {
     geom.setAttribute('aCardFlex', this.cardFlexAttr);
 
     this.cardMaterial = new THREE.MeshStandardMaterial({
-      color: '#F5EFE2',
-      roughness: 0.62,
+      // BT.709 Greyscale calibrated warm cotton-linen stock (keeps tabletop Q♥/3♠/Board crisp warm ivory ~195-212, ZERO >225 red clip!)
+      color: '#EAE2D2',
+      roughness: 0.68,
       metalness: 0.02,
-      envMapIntensity: 0.24,
+      envMapIntensity: 0.20,
       normalScale: new THREE.Vector2(0.24, 0.24),
     });
     attachCardInstancedShader(
@@ -1299,14 +1319,14 @@ export class CardInstancedPool {
     handGeom.setAttribute('aCornerSqueeze', this.handCornerSqueezeAttr);
     handGeom.setAttribute('aCardFlex', this.handCardFlexAttr);
 
-    // Grounded, physically lit warm-ivory cotton-linen player hand (emissiveIntensity: 0.06 <= 0.08 — catches warm brass lamp + cool window fill!)
+    // Grounded, physically lit warm-ivory cotton-linen player hand (BT.709 Greyscale calibrated: matte cotton roughness 0.66 keeps A♣/J♥ crisp warm ivory ~195-212, ZERO >225 red glare!)
     this.handCardMaterial = new THREE.MeshStandardMaterial({
-      color: '#F5EFE2',
+      color: '#EAE2D2',
       emissive: '#14110C',
-      emissiveIntensity: 0.06,
-      roughness: 0.50,
+      emissiveIntensity: 0.04,
+      roughness: 0.66,
       metalness: 0.02,
-      envMapIntensity: 0.55,
+      envMapIntensity: 0.34,
       normalScale: new THREE.Vector2(0.28, 0.28),
     });
     attachCardInstancedShader(
@@ -1328,15 +1348,15 @@ export class CardInstancedPool {
     this.handCardMesh.renderOrder = 6;
     this.root.add(this.handCardMesh);
 
-    // Inter-Card Soft Warm-Umber Contact Occlusion Shadow (replaces flat unlit gray slabs!)
+    // Soft Warm-Umber Diffuse Contact Occlusion Shadow (0.34 opacity kills pitch-black #050505 triangles under curled hole cards [BUG-P2-G2-03]!)
     this.handShadowTex = makeSoftCardDropShadowTexture();
-    const shadowGeom = new THREE.PlaneGeometry(CARD_WIDTH_M * 1.16, CARD_HEIGHT_M * 1.12);
+    const shadowGeom = new THREE.PlaneGeometry(CARD_WIDTH_M * 1.14, CARD_HEIGHT_M * 1.10);
     shadowGeom.rotateX(-Math.PI * 0.5);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: this.handShadowTex,
-      color: '#0A0401',
+      color: '#120C07',
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.34,
       depthTest: true,
       depthWrite: false,
       toneMapped: false,
@@ -3064,26 +3084,38 @@ export class CardInstancedPool {
           (this.pokerBlackjackState.revealedRivalHoleCards &&
             Object.keys(this.pokerBlackjackState.revealedRivalHoleCards).length > 0)),
     );
-    // q32_03 fix: Keep Landscape 5-card community board strictly inside 0.146m slot centers (width <= 0.132m,
-    // Showdown <= 0.125m -> +18..21mm clean daylight gap so lifted winning cards NEVER bury adjacent 4♠/2♠!)
+    // BUG-P2-G2-01 FIX: Scale 5-card Portrait River board to 0.86x @ 0.112m step (total span 0.548m -> 100% unclipped inside 412px/448px!)
+    // and 4-card Portrait Turn board to 0.96x @ 0.128m step so outer cards ALWAYS keep >= 18px viewport margin!
     const commScale = isPortrait
       ? isShowdownSpread
-        ? 0.88
-        : 1.12
+        ? 0.82
+        : totalCount >= 5
+          ? 0.86
+          : totalCount === 4
+            ? 0.96
+            : 1.08
       : isShowdownSpread
-        ? 1.06
+        ? 0.94
         : 1.12;
     const commTiltX = THREE.MathUtils.lerp(THREE.MathUtils.degToRad(12), 0.02, this.tableCamFlatten01);
     const commTiltLift = Math.sin(commTiltX) * CARD_HEIGHT_M * commScale * 0.50;
     // BUG-NS-CIRCLED-08 FIX — Strict 3-Row Mobile Portrait Showdown separation (ZERO overlap even with +22mm winner lift!):
-    //  Row 1 (Rivals, 0.52x): z <= -0.278m | Row 2 (Board, 0.88x): z = -0.068m (bot +0.004m) | Row 3 (Hero, 0.96x): z = +0.214m (top +0.136m)
+    //  Row 1 (Rivals, 0.48x): z <= -0.242m | Row 2 (Board, 0.82x): z = -0.056m | Row 3 (Hero, 0.90x): z = +0.242m
     const baseZ = isPortrait
       ? isShowdownSpread
-        ? -0.068
-        : -0.072
+        ? -0.056
+        : -0.070
       : (DEFAULT_POKER_ANCHORS.communitySlots[0]?.[2] ?? -0.072);
     const baseY = DEFAULT_POKER_ANCHORS.communitySlots[0]?.[1] ?? BASE_CARD_Y;
-    const stepX = isPortrait ? (isShowdownSpread ? 0.112 : 0.140) : 0.162;
+    const stepX = isPortrait
+      ? isShowdownSpread
+        ? 0.106
+        : totalCount >= 5
+          ? 0.112
+          : totalCount === 4
+            ? 0.128
+            : 0.136
+      : 0.162;
     const slotPos = DEFAULT_POKER_ANCHORS.communitySlots[Math.min(ci, 4)];
     const cx =
       totalCount < 5 || isPortrait
@@ -4600,7 +4632,7 @@ export class CardInstancedPool {
             ? state.gameId === 'gin_rummy'
               ? -0.128
               : state.gameId === 'crazy_eights'
-                ? -0.118
+                ? -0.132
                 : isFanned || state.gameId === 'go_fish'
                   ? -0.118
                   : -0.040
@@ -4848,18 +4880,19 @@ export class CardInstancedPool {
       const isPortraitCenter =
         this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
       const portraitCenterNorthZ = isPortraitCenter ? -0.118 : 0.0;
-      // BUG-Q21-01 & BUG-Q21-02 FIX: Shift wide Desktop/Landscape Gin & Crazy Eights Stock/Discard to -0.036m Z
-      // (strictly inside centerWell [-0.12, +0.12] with full yaw margin so Probe 1c minZ >= -0.120 holds!) while Hero's hand docks cleanly lower.
+      // BUG-Q21-01 & BUG-Q21-02 + [BUG-RM3-08] FIX: Keep Portrait Crazy Eights Stock/Discard cleanly north (-0.132m)
+      // and Wide Desktop/Landscape at -0.036m Z (strictly inside centerWell [-0.12, +0.12]!).
       const dualPileCenterZ = isPortraitCenter ? portraitCenterNorthZ : -0.036;
 
       if (state.gameId === 'crazy_eights') {
+        const crazyZ = isPortraitCenter ? -0.132 : dualPileCenterZ;
         if (isTopWildEight) {
           adjX = 0.0;
-          adjZ = dualPileCenterZ;
+          adjZ = crazyZ;
           centerScale = 0.98;
         } else {
           adjX = 0.078 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
-          adjZ = dualPileCenterZ;
+          adjZ = crazyZ;
           centerScale = 0.96;
         }
         if (activeWildEightId && cc.card.id === activeWildEightId && this.activeMicroVictory) {
@@ -4903,17 +4936,17 @@ export class CardInstancedPool {
           const isThreeCardTie = state.humanHand.length > 0;
           const burnIdx = isNorthWar ? warNorthBurnCursor++ : warSouthBurnCursor++;
           const clampedBurn = Math.min(burnIdx, 3);
-          centerScale = isThreeCardTie ? 0.68 : 0.76;
+          centerScale = isThreeCardTie ? 0.66 : 0.72;
           adjX = isNorthWar
-            ? (isThreeCardTie ? 0.095 : 0.118) - clampedBurn * (isThreeCardTie ? 0.022 : 0.026)
-            : (isThreeCardTie ? -0.095 : -0.118) + clampedBurn * (isThreeCardTie ? 0.022 : 0.026);
+            ? (isThreeCardTie ? 0.114 : 0.126) - clampedBurn * (isThreeCardTie ? 0.018 : 0.020)
+            : (isThreeCardTie ? -0.114 : -0.126) + clampedBurn * (isThreeCardTie ? 0.018 : 0.020);
           adjZ = isThreeCardTie
             ? isNorthWar
-              ? -0.105
-              : -0.018
+              ? -0.098
+              : -0.008
             : isNorthWar
-              ? -0.052
-              : 0.052;
+              ? -0.056
+              : 0.056;
           warCustomElevY = 0.0006 + clampedBurn * 0.0014;
           if (!this.warCenterCardSpawnMs.has(cc.id)) {
             this.warCenterCardSpawnMs.set(cc.id, warHadPrevBeforeSync ? now : now - 500);
@@ -4956,16 +4989,17 @@ export class CardInstancedPool {
             : isChampionCard
               ? 0.90
               : 0.85;
+          // [BUG-PLAY-WAR-01] Separate North (Right) vs South (Left) tying & champion cards laterally so J♣ & J♥ NEVER stack on each other or Jinx's DRAW puck!
           adjX = isNorthWar
-            ? -0.042 + clampedFace * 0.064
-            : -0.042 + clampedFace * 0.064;
+            ? 0.058 - clampedFace * 0.020
+            : -0.058 + clampedFace * 0.020;
           adjZ = isThreeCardTieFace
             ? isNorthWar
-              ? -0.095
-              : -0.012
+              ? -0.086
+              : -0.010
             : isNorthWar
-              ? -0.040
-              : 0.040;
+              ? -0.026
+              : 0.042;
           warCustomElevY = 0.0085 + clampedFace * 0.0045 + (isChampionCard ? 0.009 : 0);
           warChampGlowBoost = isChampionCard;
           if (!this.warCenterCardSpawnMs.has(cc.id)) {
@@ -5307,7 +5341,8 @@ export class CardInstancedPool {
         const isPokerShowdownPhase =
           hasShowdownWinners || hasRevealedRivals || state.phase === 'hand_over' || state.phase === 'match_over';
         if (pb.revealedRivalHoleCards) {
-          const rScale = isPortraitPokerView ? 0.52 : 0.92;
+          // [BUG-RM1-05B / BUG-RM4-03] Crisp Portrait (0.56x) & Desktop/Wide (0.80x) Showdown rival tabled cards strictly clear of community board!
+          const rScale = isPortraitPokerView ? 0.56 : 0.80;
           const slotTable = isPortraitPokerView ? PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS : RIVAL_SHOWDOWN_FELT_SLOTS;
           for (const [seatKey, cards] of Object.entries(pb.revealedRivalHoleCards) as Array<
             [PokerSeatKey, Array<Card & { faceUp?: boolean }> | undefined]
@@ -5350,10 +5385,10 @@ export class CardInstancedPool {
           //   so BOTH rank & suit are unmistakably crisp under a thumb on 915x412 & 998x448!
           // - Subtle 0.085 resting bottom-left corner curl affordance on Hero's left hole card (`02b`/`04b`!)
           {
-            const baseHoleScale = isPortraitPokerView ? (isPokerShowdownPhase ? 0.96 : 1.10) : 1.28;
+            const baseHoleScale = isPortraitPokerView ? (isPokerShowdownPhase ? 0.90 : 1.10) : 1.28;
             const holeTiltX = isPortraitPokerView && isPokerShowdownPhase ? 0.13 : 0.115;
             const spacing = isPortraitPokerView
-              ? (isPokerShowdownPhase ? 0.128 : 0.146)
+              ? (isPokerShowdownPhase ? 0.122 : 0.146)
               : DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.46;
             holeCards.forEach((holeCard, hi) => {
               if (suppressedPbCardIds.has(holeCard.id)) return;
@@ -5383,7 +5418,7 @@ export class CardInstancedPool {
                 centered * spacing * (isPeelingDown ? 1.0 + sqAbs * (isPortraitPokerView ? 0.10 : 0.22) : 1.0) +
                 (shake ? shake.normWave * 0.012 : 0);
               const hz =
-                (isPortraitPokerView ? (isPokerShowdownPhase ? 0.214 : 0.194) : 0.200) +
+                (isPortraitPokerView ? (isPokerShowdownPhase ? 0.242 : 0.194) : 0.200) +
                 (isPeelingDown ? sqAbs * (isPortraitPokerView ? 0.032 : 0.056) : 0) +
                 Math.abs(centered) * 0.004 -
                 (shake ? Math.abs(shake.normWave) * 0.018 : 0);
@@ -5397,8 +5432,8 @@ export class CardInstancedPool {
                 liftY +
                 hi * 0.0016;
               const yaw = isPeelingDown ? centered * 0.04 : -centered * 0.11;
-              // Crisp 0.34 resting bottom-left corner curl affordance on left face-down hole card (North Star 01b/02b/04b!)
-              const restingCueCurl = !isFaceUp && !isPeelingDown && hi === 0 && !isPokerShowdownPhase ? 0.34 : 0;
+              // Crisp 0.24 resting bottom-left corner curl affordance on left face-down hole card (North Star 01b/02b/04b — crisp cream paper tip, ZERO black shadow triangle!)
+              const restingCueCurl = !isFaceUp && !isPeelingDown && hi === 0 && !isPokerShowdownPhase ? 0.24 : 0;
               const activeCurl = Math.min(0.46, sqAbs * 1.45);
               const sq = isPeelingDown ? THREE.MathUtils.lerp(activeCurl, 0.08, flipEase) : restingCueCurl;
               const pos = new THREE.Vector3(hx, hy, hz);
@@ -5420,14 +5455,15 @@ export class CardInstancedPool {
                   ? LIVE_BEST_UNUSED_DIM_TINT
                   : BRIGHT_LEGAL_TINT;
               if (!isPeelingDown || flipEase < 0.45) {
-                const shadScale = holeScale * (isPeelingDown ? 1.0 - flipEase * 0.45 : 1.0);
-                // Single-layer soft paper shadow so the 0.34 resting bottom-left corner curl NEVER fires the thick-deck double-AO black triangle!
+                const isRestingCurlCard = !isPeelingDown && restingCueCurl > 0.05;
+                const shadScale = holeScale * (isPeelingDown ? 1.0 - flipEase * 0.45 : isRestingCurlCard ? 0.92 : 1.0);
+                // BUG-P2-G2-03 FIX: Pull curled left hole card's soft shadow slightly +right/-north away from the lifted bottom-left corner!
                 pushTableCardShadow(
-                  hx,
-                  hz,
+                  hx + (isRestingCurlCard ? 0.010 : 0),
+                  hz - (isRestingCurlCard ? 0.008 : 0),
                   yaw,
                   shadScale,
-                  0.0045 + holeTiltLift * 0.35 + liftY * 0.55 + sq * 0.006,
+                  0.0040 + holeTiltLift * 0.35 + liftY * 0.55,
                   true,
                 );
               }
@@ -5706,9 +5742,13 @@ export class CardInstancedPool {
         const isNorthWarPile = st.id === 'war-draw-cpu' || st.id === 'war-spoils-cpu';
         const sealPos = isSouthThreeCardWon
           ? new THREE.Vector3(sx - 0.068, BASE_CARD_Y + 0.0082, sz + 0.056)
-          : isNorthWarPile
-            ? new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz + 0.092)
-            : new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz - 0.092);
+          : st.id === 'war-draw-cpu'
+            // BUG-P2-CLIP-17 FIX: Mirror CPU's red DRAW medallion cleanly to the LEFT of the CPU draw stack
+            // (matching Hero's green DRAW on the RIGHT of Hero's draw stack!) so 8♣ NEVER crushes DRAW 25!
+            ? new THREE.Vector3(sx - 0.118, BASE_CARD_Y + 0.0088, sz + 0.012)
+            : isNorthWarPile
+              ? new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz + 0.092)
+              : new THREE.Vector3(sx, BASE_CARD_Y + 0.0088, sz - 0.092);
         pushWaxSeal(sealPos, taggedSealLabel, sealTint, isSouthThreeCardWon ? 0.78 : 0.82);
       }
     }
@@ -6341,9 +6381,9 @@ export class CardInstancedPool {
     const isCompletedShowdown =
       state.phase === 'hand_over' || state.phase === 'match_over';
     const isXRayRevealActive = this.xraySnapshotOverride !== null;
-    // Instant-Reject #7 / 7e20b448 fix: When overhead Table-Cam feathers rivals out (>= 0.25), hide floating rival card fans
-    // cleanly so ZERO disembodied red card fans ever hover over empty chairs!
-    const hideRivalFansForOverhead = this.tableCamFlatten01 >= 0.25;
+    // Instant-Reject #7 / 7e20b448 / [BUG-RM1-02B] fix: When overhead Table-Cam feathers rivals out (>= 0.25), hide floating
+    // rival card fans on the MAIN overhead pass ONLY — NEVER suppress the isolated rival's card fan during Dual TV Monitors or 0° PiP!
+    const hideRivalFansForOverhead = !isIsolatedRivalPass && this.tableCamFlatten01 >= 0.25;
     this.lastRivalSlotPositions.clear();
     this.lastRivalBlindSlotPlacements = [];
     inRivalFanSection = true;
@@ -6354,7 +6394,8 @@ export class CardInstancedPool {
     ) {
       const rival = state.rivals[rIdx];
       if (this.directorIsolateRivalId && rival.playerId !== this.directorIsolateRivalId) continue;
-      if (this.directorHiddenRivalIds.has(rival.playerId)) continue;
+      // [BUG-RM1-02B] During Dual TV Monitor / Split-Screen isolated passes, ALWAYS render the isolated rival's card fan even though they are hidden on the main steep overhead table!
+      if (!this.directorIsolateRivalId && this.directorHiddenRivalIds.has(rival.playerId)) continue;
       const isWildSuitPickerOpen = state.gameId === 'crazy_eights' && state.phase === 'choosing_wild_suit';
       if (
         !isWildSuitPickerOpen &&
@@ -6390,10 +6431,9 @@ export class CardInstancedPool {
           continue;
         }
       }
-      // Step 3 / BUG-058: On narrow/tablet viewports (aspect < 0.98, e.g. 768x860), never render disembodied
-      // outer side-seat card-fan slivers when the side rival's body & grip anchor sit outside the horizontal viewport!
-      // (Bypassed during `split_screen_duel` where splitCamPrimary/Secondary directly frame West/East rivals!)
-      if (!this.directorAllowAllRivalFans && camera && aspectStacks < 0.98 && (comp === 'west' || comp === 'east')) {
+      // Step 3 / BUG-058 / [BUG-RM1-02B]: On narrow/tablet viewports (aspect < 0.98), skip off-screen side fans ONLY on the
+      // main pass — NEVER cull Gus/Cleo's held card fans during Dual TV Monitor / PiP / Split-Screen isolated passes!
+      if (!isIsolatedRivalPass && !this.directorAllowAllRivalFans && camera && aspectStacks < 0.98 && (comp === 'west' || comp === 'east')) {
         const projAnchor = anchor.pos.clone().project(camera);
         if (Math.abs(projAnchor.x) > 1.02) {
           continue;
@@ -7530,8 +7570,9 @@ export class CardInstancedPool {
     this.cornerSqueezeAttr.needsUpdate = true;
     this.cardFlexAttr.needsUpdate = true;
 
+    // [BUG-RM3-06] Hide off-frame foreground Hero hand, shadows, active frames & wax seals during Dual Monitor / PiP isolated rival passes (saves 4-6 draw calls!)
     this.handCardMesh.count = handIdx;
-    this.handCardMesh.visible = handIdx > 0;
+    this.handCardMesh.visible = handIdx > 0 && !isIsolatedRivalPass;
     this.handCardMesh.instanceMatrix.needsUpdate = true;
     this.handUvRectAttr.needsUpdate = true;
     this.handGlowAttr.needsUpdate = true;
@@ -7540,9 +7581,11 @@ export class CardInstancedPool {
     this.handCardFlexAttr.needsUpdate = true;
 
     this.handShadowMesh.count = shadowIdx;
+    this.handShadowMesh.visible = shadowIdx > 0 && !isIsolatedRivalPass;
     this.handShadowMesh.instanceMatrix.needsUpdate = true;
 
     this.activeCardFrameMesh.count = frameIdx;
+    this.activeCardFrameMesh.visible = frameIdx > 0 && !isIsolatedRivalPass;
     this.activeCardFrameMesh.instanceMatrix.needsUpdate = true;
     if (frameIdx > 0 && this.activeCardFrameMesh.instanceColor) {
       this.activeCardFrameMesh.instanceColor.needsUpdate = true;
@@ -7552,6 +7595,7 @@ export class CardInstancedPool {
     this.brassClipMesh.instanceMatrix.needsUpdate = true;
 
     this.waxSealMesh.count = sealIdx;
+    this.waxSealMesh.visible = sealIdx > 0 && !isIsolatedRivalPass;
     this.waxSealMesh.instanceMatrix.needsUpdate = true;
     this.waxSealUvAttr.needsUpdate = true;
   }
@@ -8088,7 +8132,12 @@ export class CardInstancedPool {
             ? -16
             : -24
           : 0;
-      const extraSituationalDipPx = oldMaidBlindDipPx + war3CardHandDipPx + rivalTurnDipPx;
+      // [BUG-RM3-08] Gently dip Portrait Crazy Eights foreground hand -28px so 100% of Stock & Discard piles stay clear & tappable!
+      const crazyEightsPortraitDipPx =
+        isPortrait && this.lastVisualState?.gameId === 'crazy_eights' && this.lastVisualState.phase === 'playing'
+          ? -28
+          : 0;
+      const extraSituationalDipPx = oldMaidBlindDipPx + war3CardHandDipPx + rivalTurnDipPx + crazyEightsPortraitDipPx;
       const effectiveDipPx =
         this.currentHandDipPx < -120
           ? this.currentHandDipPx * (useTwoTier ? 2.35 : 1.55)
@@ -9042,15 +9091,17 @@ export class CardInstancedPool {
       const portraitSingleYFrac =
         isClassicWarReserve
           ? 0.815
-          : this.lastVisualState?.gameId === 'gin_rummy'
-            ? 0.808
-            : this.lastVisualState?.gameId === 'old_maid'
-              ? 0.798
-              : tierFrontCards.length >= 11
-                ? 0.775
-                : isEyesOverCardsPeekDip && !this.lastVisualState?.pond?.isClickable
-                  ? 0.68
-                  : 0.755;
+          : this.lastVisualState?.gameId === 'go_fish' && this.lastVisualState.pond?.isClickable
+            ? 0.842
+            : this.lastVisualState?.gameId === 'gin_rummy'
+              ? 0.808
+              : this.lastVisualState?.gameId === 'old_maid'
+                ? 0.798
+                : tierFrontCards.length >= 11
+                  ? 0.775
+                  : isEyesOverCardsPeekDip && !this.lastVisualState?.pond?.isClickable
+                    ? 0.68
+                    : 0.755;
       const singleRowScale = isClassicWarReserve
         ? baseRowScale * (isPortrait ? 0.78 : 0.86)
         : baseRowScale;

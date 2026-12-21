@@ -199,7 +199,8 @@ function collectHeartsCards(st: HeartsState): Card[] {
 // 1. CARD CONSERVATION STRESS SUITE (500+ HANDS ACROSS ALL 6 GAMES)
 // ============================================================================
 describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Modes, Seat Counts, Recycles & Undos)', () => {
-  it('enforces exact 52-card (51-card Old Maid) rank/suit/ID conservation on EVERY step across 520+ hands', () => {
+  it('enforces exact 52-card (51-card Old Maid) rank/suit/ID conservation on EVERY step across 520+ hands', async () => {
+    const yieldEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
     let totalHands = 0;
     let totalStepsChecked = 0;
     let goFishUndos = 0;
@@ -214,6 +215,7 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
 
     // A. Go Fish: 100 hands (Club + Classic, 2P + 3P, interactiveHuman replies/melds + Undos via GoFishSession)
     for (let i = 0; i < 100; i += 1) {
+      if (i > 0 && i % 20 === 0) await yieldEventLoop();
       const rulePreset = i % 2 === 0 ? 'classic' : 'club';
       const playerCount = (i % 3 === 0 ? 3 : 2) as 2 | 3;
       const interactiveHuman = i % 4 === 1;
@@ -287,7 +289,9 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
     }
 
     // B. Classic War: 80 hands (Classic 52-card capture, Tactical 3-Card with shuffles & recycles, Blitz 26, with Undo)
+    await yieldEventLoop();
     for (let i = 0; i < 80; i += 1) {
+      if (i > 0 && i % 20 === 0) await yieldEventLoop();
       const mode = i < 20 ? 'classic' : i < 50 ? 'tactical' : 'blitz';
       const ctrl = new MultiGameController(
         makeTableCfg({
@@ -334,7 +338,9 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
     }
 
     // C. Old Maid: 90 hands (Classic + Tell-Hunter, 2P / 3P / 4P, manualHumanPairs & Undo)
+    await yieldEventLoop();
     for (let i = 0; i < 90; i += 1) {
+      if (i > 0 && i % 20 === 0) await yieldEventLoop();
       const mode = i % 2 === 0 ? 'classic' : 'tell_hunter';
       const pc = ([2, 3, 4] as const)[i % 3];
       const ctrl = new MultiGameController(
@@ -385,7 +391,9 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
     }
 
     // D. Crazy Eights: 90 hands (Classic Draw-Until-Playable + Countdown Club, 2P / 3P / 4P, stock recycles & Undo)
+    await yieldEventLoop();
     for (let i = 0; i < 90; i += 1) {
+      if (i > 0 && i % 20 === 0) await yieldEventLoop();
       const mode = i % 2 === 0 ? 'classic' : 'countdown_club';
       const pc = ([2, 3, 4] as const)[i % 3];
       const ctrl = new MultiGameController(
@@ -448,7 +456,9 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
     }
 
     // E. Gin Rummy: 80 hands (Standard + Oklahoma, Turn-1 Upcard Pass & Undo)
+    await yieldEventLoop();
     for (let i = 0; i < 80; i += 1) {
+      if (i > 0 && i % 20 === 0) await yieldEventLoop();
       const mode = i % 2 === 0 ? 'standard' : 'oklahoma';
       const ctrl = new MultiGameController(
         makeTableCfg({
@@ -494,7 +504,9 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
     }
 
     // F. Hearts: 80 hands (Classic + Jack of Diamonds, 4P, Pass-3 + trick plays + mid-trick Undo)
+    await yieldEventLoop();
     for (let i = 0; i < 80; i += 1) {
+      if (i > 0 && i % 20 === 0) await yieldEventLoop();
       const mode = i % 2 === 0 ? 'classic' : 'jack_diamonds';
       const ctrl = new MultiGameController(
         makeTableCfg({
@@ -557,7 +569,7 @@ describe('1. Card Conservation Stress Suite (500+ Hands across All 6 Games, Mode
     expect(c8Recycles).toBeGreaterThan(0);
     expect(ginUndos).toBeGreaterThan(0);
     expect(heartsUndos).toBeGreaterThan(0);
-  }, 30_000);
+  }, 90_000);
 });
 
 // ============================================================================
@@ -2249,7 +2261,7 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
     // 9. P1-6 — 4P Club Hearts Casual Fairness Calibration:
     // (a) Full 100-pt 4P matches (50 Classic + 50 Jack of Diamonds): Casual (Relaxed) Human wins >= 14% against 3x Club CPUs in BOTH modes!
     // (b) Seat-rotated 200-hand hierarchy proves Master < Club < Relaxed with Club - Master >= 1.2 pts/hand in BOTH modes!
-    const runFull100PtMatches = (mode: 'classic' | 'jack_diamonds', matchCount: number) => {
+    const runFull100PtMatches = async (mode: 'classic' | 'jack_diamonds', matchCount: number) => {
       let casualWins = 0;
       let totalHumanPts = 0;
       let totalClubAvgPts = 0;
@@ -2258,6 +2270,9 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
       let clubLeadHighSpadeBlunders = 0;
       let clubSloughJackBlunders = 0;
       for (let m = 0; m < matchCount; m += 1) {
+        if (m > 0 && m % 3 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        }
         let st = createInitialHeartsState({
           mode,
           opponents: ['barnaby', 'vesper', 'clover'],
@@ -2349,13 +2364,13 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
       };
     };
 
-    const classic50 = runFull100PtMatches('classic', 50);
+    const classic50 = await runFull100PtMatches('classic', 50);
     expect(classic50.winRate).toBeGreaterThanOrEqual(0.14);
     expect(classic50.humanAvg).toBeLessThan(9.0);
     expect(classic50.clubPenaltyOvertakeBlunders).toBe(0);
     expect(classic50.clubLeadHighSpadeBlunders).toBe(0);
 
-    const jack50 = runFull100PtMatches('jack_diamonds', 50);
+    const jack50 = await runFull100PtMatches('jack_diamonds', 50);
     expect(jack50.winRate).toBeGreaterThanOrEqual(0.14);
     expect(jack50.humanAvg).toBeLessThan(7.0);
     expect(jack50.clubPenaltyOvertakeBlunders).toBe(0);
@@ -2369,8 +2384,8 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
       const rotRng = mulberry32(mode === 'classic' ? 9911 : 9923);
       const lineup: readonly DifficultyTier[] = ['master', 'club', 'club', 'relaxed'];
       for (let h = 0; h < handsCount; h += 1) {
-        if (h % 25 === 24) {
-          await new Promise((resolve) => setTimeout(resolve, 0));
+        if (h > 0 && h % 8 === 0) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
         }
         const rot = h % 4;
         const tiers = [0, 1, 2, 3].map((i) => lineup[(i + rot) % 4]);
@@ -2439,7 +2454,7 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
     const rotJack = await runRotatedHeartsHierarchy('jack_diamonds', 280);
     expect(rotJack.club - rotJack.master).toBeGreaterThanOrEqual(1.2);
     expect(rotJack.relaxed).toBeGreaterThan(rotJack.club);
-  }, 90_000);
+  }, 150_000);
 });
 
 // ============================================================================

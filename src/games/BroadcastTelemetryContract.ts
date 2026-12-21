@@ -72,10 +72,42 @@ export const BROADCAST_PACE_MULTIPLIERS = {
   cinema: 1.35,
 } as const;
 
+/**
+ * Phase-2 4-Beat TV Acting Rhythm pace multipliers (`Broadcast [Default]` 1.00×, `Relaxed` 1.25×, `Fast` 0.45×).
+ * Applied to Beat 2 pre-action think pauses and Beat 4 post-action holds across all 8 games.
+ */
+export const TABLE_PACE_MULTIPLIERS = {
+  fast: 0.45,
+  broadcast: 1.00,
+  relaxed: 1.25,
+} as const;
+
 /** Human-readable Table Pace setting exposed in UI (defaults to `'broadcast'`). */
 export type TablePaceSetting = 'relaxed' | 'broadcast' | 'fast';
 
 export const DEFAULT_TABLE_PACE: TablePaceSetting = 'broadcast';
+
+export function getTablePaceMultiplier(
+  pace: TablePaceSetting | BroadcastPacePreset | BroadcastPaceProfile | undefined | null,
+): number {
+  const norm = normalizeTablePace(pace);
+  return TABLE_PACE_MULTIPLIERS[norm];
+}
+
+/** Phase-2 4-Beat TV Acting Rhythm pre-action think pause bounds at Broadcast (1.00×) pace (ms). */
+export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 650;
+export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 950;
+export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1100;
+export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 1600;
+export const PRE_ACTION_THINK_TANK_MIN_MS = 1800;
+export const PRE_ACTION_THINK_TANK_MAX_MS = 2800;
+
+/** Beat 4 calm post-action read/reaction hold bounds at Broadcast (1.00×) pace (ms). */
+export const POST_ACTION_HOLD_MIN_MS = 850;
+export const POST_ACTION_HOLD_MAX_MS = 1300;
+
+/** Hard ceiling for brief `wide_rare` cold-open establishing cuts so Broadcast stays >= 95% Up-Close Multi-Cam / Above-Table + PiP (`<= 5%` wide, `0%` mid-hand). */
+export const WIDE_RARE_MAX_HOLD_MS = 750;
 
 /** Calm comprehension dwell floor (ms) after each rival action under default Broadcast pace (`850–1,200ms`). */
 export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 850;
@@ -551,6 +583,16 @@ export interface HumanTimingDecisionSpec {
   postHumanSettleMs?: number;
   /** Signature per-animal physical thinking gesture derived strictly from public state & personality. */
   thinkingGestureKind?: RivalThinkingGestureKind;
+  /** Phase-2 4-Beat TV Acting Rhythm tier (`'routine'` 650-950ms | `'medium'` 1100-1600ms | `'tank'` 1800-2800ms). */
+  thinkingTier?: PreActionThinkTier;
+  /** True when active rival is genuinely "in the tank" (`1,800–2,800ms` at Broadcast 1.00×). */
+  isTankDecision?: boolean;
+  /** Phase-2 Beat 2 pre-action pause (ms) BEFORE the CPU plays its card/bet. */
+  preActionThinkMs?: number;
+  /** Phase-2 Beat 4 calm post-action read/reaction hold (ms) AFTER play (`850–1,300ms` at Broadcast 1.00×). */
+  postActionHoldMs?: number;
+  /** Optional Phase-2 spoken voice cue intent (e.g. rare `'thinking'` tank line for Audio Pod). */
+  spokenIntent?: SpokenCallIntent;
 }
 
 export type OldMaidHoverTellKind = 'honest_nervous' | 'bluff_decoy' | 'calm';
@@ -906,7 +948,80 @@ export interface BroadcastDwellCue {
   allowPreRevealSilenceDrop: boolean;
 }
 
-/** Unified North Star Vertical Slice #1 TV Broadcast Telemetry bundle streamed on `TableSceneVisualState`. */
+/**
+ * Phase-2 Straight-On 0° Multi-Camera Broadcast Shot Kinds (`95/5` TV Control-Room Grammar):
+ * - `iso_actor_0deg`: Cam A — Locked straight-on 0° active-rival Iso Cam (Beat 1/2 pre-action think pause).
+ * - `overhead_felt`: Cam B — Crisp Overhead Felt Cam (Beat 3/4 card/chip play, boards, tricks, melds, Hero peel).
+ * - `split_duel`: Cam C — Symmetrical 0° head-to-head split-screen (Plate 05 Hold'em All-In, Plate 06 Old Maid Final-2, Double War).
+ * - `pip_react`: Cam B/A + live ~96×96 0° Brass PiP reaction cam (raises, bluffs, Q♠, Go Fish hits/asks, War clashes, BJ doubles/busts, Wild-8, Gin knocks).
+ * - `wide_rare`: Cam D — Brief cold-open establishing shot strictly capped `<= 750ms` (`<= 5%` total, `0%` mid-hand!).
+ */
+export type RecommendedCameraBeatKind =
+  | 'iso_actor_0deg'
+  | 'overhead_felt'
+  | 'split_duel'
+  | 'pip_react'
+  | 'wide_rare';
+
+/** Semantic pre-action CPU think intensity band for Beat 2 (`650–950` / `1,100–1,600` / `1,800–2,800ms`). */
+export type PreActionThinkTier = 'routine' | 'medium' | 'tank';
+
+/** Phase-2 Spoken Character Voice cue categories aligned 1:1 with Audio Pod (`086ef4f8`) `SpokenCallIntent`. */
+export type SpokenVoiceCueCategory =
+  | 'thinking'
+  | 'check'
+  | 'call'
+  | 'raise'
+  | 'all_in'
+  | 'fold'
+  | 'hit'
+  | 'stand'
+  | 'bust'
+  | 'gofish_ask'
+  | 'gofish_hit'
+  | 'gofish_fish'
+  | 'win'
+  | 'loss'
+  | 'bluff';
+
+/** Direct alias matching `AudioEngine.playSpokenCall(mascotId, intent, seatCompass)`. */
+export type SpokenCallIntent = SpokenVoiceCueCategory;
+
+/**
+ * Phase-2 Stage 2.0 Canonical Gameplay -> Broadcast Camera & 4-Beat TV Acting Contract.
+ * Consumed by `BroadcastDirector.syncNorthStarTelemetry()` + `TableCameraOrchestrator` + `AudioEngine`:
+ *   Beat 1 (0ms): Hard-cut to rival's 0° Iso Cam BEFORE action commits.
+ *   Beat 2 (`preActionThinkMs`): Rival visibly studies/fiddles cards before committing (`650–2,800ms`).
+ *   Beat 3: Action commits on Overhead Felt Cam.
+ *   Beat 4 (`postActionHoldMs`): Calm comprehension/reaction hold (`850–1,300ms`) before next seat's Beat 1.
+ */
+export interface RecommendedCameraBeat {
+  kind: RecommendedCameraBeatKind;
+  actorSeatId?: string | null;
+  reactionSeatId?: string | null;
+  /** Optional display metadata enabling instant ~96×96 0° Brass PiP on `overhead_felt` / `pip_react`. */
+  reactionName?: string;
+  reactionMascotId?: MascotId;
+  reactionStatusLabel?: string;
+  /** Beat 2 pre-action pause (ms) BEFORE the CPU plays its card or pushes chips. */
+  preActionThinkMs: number;
+  /** Beat 4 post-action read/reaction hold (ms) AFTER card/bet executes (`wide_rare` capped <= 1500ms). */
+  postActionHoldMs: number;
+  /** True when active rival is genuinely "in the tank" (`1,800–2,800ms` at Broadcast 1.00×). */
+  isTankDecision?: boolean;
+  /** Monotonic beat sequence integer guaranteeing zero missed TV control-room cuts. */
+  beatSeq?: number;
+  /** Semantic think band (`'routine' | 'medium' | 'tank'`). */
+  thinkingTier?: PreActionThinkTier;
+  /** Optional spoken-voice cue hint for Audio Pod (alias synced 1:1 with `spokenIntent`). */
+  spokenCueHint?: SpokenCallIntent;
+  /** Exact Audio Pod `SpokenCallIntent` (`'thinking'` on rare tank beats, `'gofish_ask'`, etc.). */
+  spokenIntent?: SpokenCallIntent;
+  /** Concise semantic reason for audit/debug telemetry (e.g. `'poker_cpu_tank_raise'`). */
+  reason?: string;
+}
+
+/** Unified North Star Vertical Slice #1 + Phase-2 TV Broadcast Telemetry bundle streamed on `TableSceneVisualState`. */
 export interface NorthStarBroadcastTelemetry {
   tablePace: TablePaceSetting;
   /** Per-rival dynamic Heart Rate BPM list (ordered by seat for Audio/UI). */
@@ -929,4 +1044,6 @@ export interface NorthStarBroadcastTelemetry {
   oldMaidFinalDraw?: OldMaidFinalDrawTelemetry | null;
   goFishMonitor?: GoFishBroadcastMonitorTelemetry | null;
   activeDwellCue?: BroadcastDwellCue | null;
+  /** Phase-2 4-Beat TV Acting & Straight-On 0° Multi-Camera beat guidance (ALL 8 games). */
+  recommendedCameraBeat?: RecommendedCameraBeat | null;
 }

@@ -83,8 +83,13 @@ import {
   TABLE_CAM_HOLD_THRESHOLD_MS,
   TIER2_CUTAWAY_COOLDOWN_MS,
   TV_CALM_SHOT_HOLD_MS,
+  TV_CONTROL_ROOM_WIDE_HOLD_MAX_MS,
+  TV_CONTROL_ROOM_WIDE_MAX_SHARE_PCT,
   TV_OVERHEAD_SET_MIN_HOLD_MS,
   TV_PLAYER_ANGLE_PERSIST_TURNS,
+  TV_PRE_ACTION_THINK_MAX_MS,
+  TV_PRE_ACTION_THINK_MIN_MS,
+  TV_PRE_ACTION_THINK_TANK_MIN_MS,
   TV_PROGRAM_BUS_HARD_CUT_MS,
   TV_RIVAL_PAN_BLEND_MS,
   TV_RIVAL_PAN_MIN_HOLD_MS,
@@ -95,9 +100,11 @@ import {
   buildAllInEquityStateFromHud,
   clampChyronBadge,
   clampChyronDetail,
+  classifyControlRoomCameraId,
   computeAntiWhiplashBlendMs,
   estimateCutAngularJumpDeg,
   formatUsdResponsiveCompact,
+  mapControlRoomCameraToPerspective,
   resolveBroadcastCameraViewMode,
   resolveHumanReadingCpuDwellMs,
   resolveZeroDuplicateDualMonitors,
@@ -117,7 +124,7 @@ import {
   solveNonCollidingBanterRect,
   solvePortraitGameBugCorridor,
 } from '../../src/presentation';
-import { normalizeDirectorShotRequest } from '../../src/scene/DirectorVisualContract';
+import { normalizeDirectorShotRequest, resolveStageCameraRole } from '../../src/scene/DirectorVisualContract';
 
 const ROOT = path.resolve(__dirname, '../..');
 const ALL_10_MASCOTS: readonly MascotId[] = [
@@ -553,14 +560,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(afterDrop.silenceDropActive).toBe(false);
     expect(afterDrop.musicTargetGain).toBeCloseTo(1.0, 2);
 
-    // 2c. 180ms Table-Cam audio morph: SFX -3 dB (~0.7079), ambience +3 dB (~1.4125) + whoosh cue
+    // 2c. 180ms Table-Cam audio morph: SFX -3 dB (~0.7079 * 1.08 overhead_felt clarity = 0.7645; 0.7079 on wide), ambience +3 dB (~1.4125) + whoosh cue
     const fetchedBeforeCam = harness.fetchedUrls.length;
     engine.setTableCamAudioMorph(true);
     await Promise.resolve();
     await Promise.resolve();
     const camOn = engine.getBroadcastMixState();
     expect(camOn.tableCamActive).toBe(true);
-    expect(camOn.sfxTargetGain).toBeCloseTo(0.7079, 3);
+    expect(camOn.sfxTargetGain).toBeCloseTo(0.7645, 3);
     expect(camOn.ambienceTargetGain).toBeCloseTo(1.4125, 2);
     expect(
       harness.fetchedUrls.slice(fetchedBeforeCam).some((u) => u.includes('table_cam_whoosh.mp3')),
@@ -569,7 +576,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     engine.setTableCamAudioMorph(false);
     const camOff = engine.getBroadcastMixState();
     expect(camOff.tableCamActive).toBe(false);
-    expect(camOff.sfxTargetGain).toBeCloseTo(1.0, 3);
+    expect(camOff.sfxTargetGain).toBeCloseTo(1.08, 3);
 
     // 2d. Atmosphere ambience coupling
     engine.syncAtmosphereAmbience({ rainIntensity: 1.8 });
@@ -647,8 +654,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(mix.musicTargetGain).toBe(0);
     expect(mix.ambienceTargetGain).toBe(0);
     expect(mix.silenceDropActive).toBe(false);
-    // SFX morph & animal vocal SFX still work cleanly while user listens to Spotify/podcasts
-    expect(mix.sfxTargetGain).toBeCloseTo(0.7079, 3);
+    // SFX morph & animal vocal SFX still work cleanly while user listens to Spotify/podcasts (with Phase-2 overhead_felt 1.08x felt clarity)
+    expect(mix.sfxTargetGain).toBeCloseTo(0.7645, 3);
     expect(harness.sources.length).toBeGreaterThanOrEqual(2);
     expect(harness.gains[1].gain.value).toBe(0); // musicGain pinned at 0
     expect(harness.gains[3].gain.value).toBe(0); // ambienceGain pinned at 0
@@ -1611,7 +1618,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       onClose: vi.fn(),
     });
 
-    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
+    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
     expect(modalHost.querySelectorAll('.folio-tab')).toHaveLength(0);
     expect(modalHost.querySelectorAll('.ledger-section')).toHaveLength(0);
     modalHost.querySelector<HTMLButtonElement>('[data-testid="folio-pace-fast"]')?.click();
@@ -2184,7 +2191,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     // Unified 6-row Settings & Audio tray keeps custom tactile scrub bars (ZERO native <input type="range">) & inline Check Updates!
     expect(modalHost.querySelectorAll('input[type="range"]')).toHaveLength(0);
     expect(modalHost.querySelectorAll('[data-slider-track="1"]')).toHaveLength(3);
-    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
+    expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
     expect(modalHost.querySelector('[data-check-updates="1"]')).not.toBeNull();
     expect(modalHost.querySelector('[data-testid="folio-deal-btn"]')).toBeNull();
     audio.dispose();
@@ -5354,10 +5361,10 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       renderParlorFolioModal(modalHost, 'decks', trayCtx);
       expect(modalHost.querySelectorAll('[data-pick-deck]')).toHaveLength(11);
       expect(modalHost.querySelector('[data-testid="decks-suit-4color"]')).not.toBeNull();
-      // Settings & Audio minimal 6-row hairline sheet (0 <input type="range">, 3 custom tactile scrub bars, keyboard volume works)
+      // Settings & Audio minimal hairline sheet (0 <input type="range">, 3 custom tactile scrub bars, keyboard volume + Voice Chatter row)
       renderParlorFolioModal(modalHost, 'audio', trayCtx);
       expect(modalHost.querySelectorAll('input[type="range"]')).toHaveLength(0);
-      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
+      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
       const musicTrack = modalHost.querySelector<HTMLElement>('[data-testid="slider-musicVolume"]')!;
       musicTrack.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
       expect(audioPatches.at(-1)).toEqual({ musicVolume: 1 });
@@ -5981,9 +5988,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(modalHost.querySelectorAll('.rival-carousel-item')).toHaveLength(10);
       expect(modalHost.querySelectorAll('.leather-frame-card, .folio-tab')).toHaveLength(0);
 
-      // Settings & Audio minimal 6-row hairline list: zero View: Seat, zero L1/L2/L3, zero duplicate speed/suit rows!
+      // Settings & Audio minimal hairline list (includes Voice Chatter row): zero View: Seat, zero L1/L2/L3!
       renderParlorFolioModal(modalHost, 'settings', baseCtx);
-      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(6);
+      expect(modalHost.querySelectorAll('[data-settings-row]')).toHaveLength(7);
       const settingsText = modalHost.textContent ?? '';
       expect(settingsText).not.toContain('View: Seat');
       expect(settingsText).not.toMatch(/\bL[123]\b/);
@@ -11187,6 +11194,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       camStub.renderBroadcastHud = vi.fn();
       camStub.renderScreen = vi.fn();
       camStub.syncShellAttributes = vi.fn();
+      camStub.syncDirectorMultiFeeds = vi.fn();
+      camStub.applyTableCamSnapshotToStage = vi.fn();
       camStub.tableStage = {
         getCameraMode: () => mockCameraMode,
         setCameraMode: vi.fn((m: 'eye_level' | 'topdown') => {
@@ -11211,19 +11220,21 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
           setFeltTacticalBloom: vi.fn(),
         }),
       };
-      // Cycle 1: TV Broadcast -> Classic Seated
+      // Cycle 1: TV Broadcast -> Seated Head-Turn POV ('head_turn_pov')
       (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
-      expect(mockActivePreset).toBe('classic_seated');
+      expect(mockActivePreset).toBe('head_turn_pov');
       expect(setSteadicamSpy).toHaveBeenLastCalledWith(false);
-      // Cycle 2: Classic Seated -> Overhead unifies canonical `topdown` + `table_cam` via syncCameraViewMode (`BUG-015/016`)!
+      // Cycle 2: Head-Turn POV -> Overhead unifies canonical `topdown` + `table_cam` via syncCameraViewMode (`BUG-015/016`)!
       releaseSpy.mockClear();
       (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
       expect(mockCameraMode).toBe('topdown');
       expect(mockActivePreset).toBe('table_cam');
-      // Cycle 3: Overhead -> TV Broadcast cleanly releases `table_cam` and restores Steadicam!
+      // Cycle 3: Overhead -> Classic Seated
+      (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
+      expect(mockActivePreset).toBe('classic_seated');
+      // Cycle 4: Classic Seated -> TV Broadcast cleanly restores Steadicam!
       (camStub.cycleBroadcastCameraViewMode as () => void).call(camStub);
       expect(mockCameraMode).toBe('eye_level');
-      expect(mockActivePreset).toBeNull();
       expect(setSteadicamSpy).toHaveBeenLastCalledWith(true);
 
       // BroadcastDirector Tier-0 & Table-Cam release preserve 'classic_seated' when cameraIntensity === 'steady'
@@ -11342,6 +11353,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
         playSeatedCardAction: vi.fn(),
       };
       warAudioStub.tableStage = {
+        getCameraMode: () => 'eye_level',
         triggerTrickSweepToSeat: vi.fn(),
         getDirectorApi: () => ({
           setShot: vi.fn(),
@@ -11697,7 +11709,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(overheadSync.shotRequest.preset).toBe('table_cam');
     expect(overheadSync.tableCam.isLocked).toBe(true);
     const tvSync = dir.syncCameraViewMode('tv_broadcast', 17400);
-    expect(tvSync.shotRequest.preset).toBe('player_ots');
+    // Phase-2 `85/15` Control-Room Default: entering TV cuts straight onto Cam B `overhead_felt_action` (zero wide `player_ots` resting default!).
+    expect(tvSync.shotRequest.preset).toBe('overhead_felt_action');
     expect(tvSync.tableCam.active).toBe(false);
     expect(tvSync.steadicamEnabled).toBe(true);
 
@@ -11947,7 +11960,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(bcCss).not.toContain('.bc-tablecam-btn::before');
       expect(bcCss).toContain(".bc-layer[data-viewport-class='portrait'] .bc-banter__stat");
       expect(bcCss).toContain('.bc-chyron__plural-s');
-      expect(bcCss).toContain('right: calc(146px + var(--bc-safe-right));');
+      // [BUG-P2-CLIP-09] Landscape `.bc-chyron` stays strictly fit-content centered (max 360px) clear of Cleo/Sunny heads & `[🎥 TV ⚙]`!
+      expect(bcCss).toContain('max-width: min(360px, calc(100vw - 220px));');
       expect(bcCss).toContain(".bc-layer[data-has-chyron='true'] .bc-banter");
       expect(bcCss).toContain(".bc-layer[data-viewport-class='portrait'][data-has-banter='true'] .bc-tally");
       expect(bcCss).toContain('max-width: calc(100vw - 120px) !important;');
@@ -12137,15 +12151,17 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     });
     dir.setOrientation('portrait', { width: 390, height: 844 });
 
-    // 1. Hand Open -> dead-level CAM_2_PLAYER_OTS (`player_ots`, `yawOffsetRad === 0` per North Star `04b`!)
+    // 1. Hand Open (1v1 Portrait Gin) -> Phase-2 Portrait `02b` Hero Turn (`iso_actor_0deg`, `focusSeatOrId: 'north'`,
+    //    `yawOffsetRad === 0`, engaging Graphics' `isPortrait02bHeroTurn` `fov: 43` full rival + felt + cards!)
     const openShot = dir.requestPlayerTurnShot(
       { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', isHandOpening: true },
       1000,
     );
     expect(openShot.accepted).toBe(true);
-    expect(openShot.shotRequest?.preset).toBe('player_ots');
+    expect(openShot.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(openShot.shotRequest?.focusSeatOrId).toBe('north');
     expect(openShot.shotRequest?.yawOffsetRad).toBe(0);
-    expect(dir.getActiveTvCameraChannel(1050)).toBe('CAM_2_PLAYER_OTS');
+    expect(dir.getActiveTvCameraChannel(1050)).toBe('CAM_3_RIVAL_PAN');
 
     // Calm breathing anti-flip-flip: routine turn inside `TV_CALM_SHOT_HOLD_MS` / `TV_PLAYER_ANGLE_PERSIST_TURNS` holds calmly!
     const calmHold = dir.requestPlayerTurnShot(
@@ -12160,14 +12176,14 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(tapInOts.accepted).toBe(false);
     expect(tapInOts.reason).toBe('player_angle_preserved');
 
-    // Next 2P rotation moves smoothly into CAM_5_SIDE_DUEL (`side_duel_angle`), and explicit CAM_1_MASTER still works cleanly!
+    // Explicit `overhead_felt_action` and `master_establishing` angles still honor caller overrides cleanly!
     const sideDuel = dir.requestPlayerTurnShot(
-      { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', forceRotate: true },
+      { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', preferredAngle: 'overhead_felt_action' },
       4000,
     );
     expect(sideDuel.accepted).toBe(true);
-    expect(sideDuel.shotRequest?.preset).toBe('side_duel_angle');
-    expect(dir.getActiveTvCameraChannel(4050)).toBe('CAM_5_SIDE_DUEL');
+    expect(sideDuel.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(dir.getActiveTvCameraChannel(4050)).toBe('CAM_4_OVERHEAD_SET');
 
     const masterBreath = dir.requestPlayerTurnShot(
       { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', preferredAngle: 'master_establishing' },
@@ -12322,7 +12338,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       // focused `rival_pan_iso` edge-cue hide, Split-Screen/Overhead banter face protection, brushed-brass seam & crimson suit tint!
       const bcCss = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
       expect(bcCss).toContain('top: calc(7px + var(--bc-safe-top));');
-      expect(bcCss).toContain('left: calc(52px + var(--bc-safe-left));');
+      expect(bcCss).toContain('max-width: min(360px, calc(100vw - 220px));');
       expect(bcCss).toContain("body[data-camera-preset='rival_pan_iso'][data-camera-focus-seat='west']");
       expect(bcCss).toContain("body[data-camera-preset='split_screen_duel'] .bc-banter");
       expect(bcCss).toContain("body[data-camera-preset='overhead_set_showcase'] .bc-banter");
@@ -12379,13 +12395,15 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     });
     dir.setOrientation('portrait', { width: 390, height: 844 });
 
-    // 3. HOLDEM_WSOP Choreography
+    // 3. HOLDEM_WSOP Choreography (Full-Remake `95/5`: 6-Max Hero turn uses Steep Above-Table `overhead_felt_action`
+    //    killing flat multi-animal rows; 1v1 Heads-Up Portrait uses `02b` `iso_actor_0deg` focused `'north'`!)
     const pokerOpen = dir.requestPlayerTurnShot(
       { gameId: 'poker_holdem', rivalCount: 5, focusSeatOrId: 'cpu-north', isHandOpening: true },
       1000,
     );
     expect(pokerOpen.accepted).toBe(true);
-    expect(pokerOpen.shotRequest?.preset).toBe('player_ots');
+    expect(pokerOpen.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(pokerOpen.shotRequest?.steepTableOnlyOverhead).toBe(true);
     expect(dir.notifyPlayerInteraction(1150).reason).toBe('player_angle_preserved');
 
     // All 5 6-Max AI seats pan smoothly via `rival_pan_iso`
@@ -12488,19 +12506,21 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(splitPot.decision.shotRequest?.preset).toBe('overhead_set_showcase');
     expect(splitPot.chyron?.badge).toBe('SPLIT POT');
 
-    // 4. BLACKJACK_VIP Choreography
+    // 4. BLACKJACK_VIP Choreography (Portrait 1v1 Hero turn engages `02b` `iso_actor_0deg` focused `'north'`!)
     dir.resetMatchPresentation();
     const bjOpen = dir.requestPlayerTurnShot(
       { gameId: 'blackjack', rivalCount: 1, focusSeatOrId: 'dealer', isHandOpening: true },
       42_000,
     );
     expect(bjOpen.accepted).toBe(true);
-    expect(bjOpen.shotRequest?.preset).toBe('player_ots');
+    expect(bjOpen.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(bjOpen.shotRequest?.focusSeatOrId).toBe('north');
     expect(dir.notifyPlayerInteraction(42_150).reason).toBe('player_angle_preserved');
 
     const bjPeek = dir.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'dealer' }, 44_000);
     expect(bjPeek.decision.accepted).toBe(true);
-    expect(bjPeek.decision.shotRequest?.preset).toBe('rival_pan_iso');
+    // [BUG-P2-CLIP-05] Dealer peek frames felt cleanly on Cam B `overhead_felt_action` (zero ear-clipping extreme closeup mid-deal!).
+    expect(bjPeek.decision.shotRequest?.preset).toBe('overhead_felt_action');
     expect(bjPeek.decision.shotRequest?.focusSeatOrId).toBe('dealer');
     expect(bjPeek.chyron?.badge).toBe('DEALER PEEK');
     expect(bjPeek.silenceDropMs).toBe(220);
@@ -13091,10 +13111,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(dir.getRemainingProtectedShotMs(42_200)).toBe(0);
       const heroReturn = dir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5 }, 42_200);
       expect(heroReturn.accepted).toBe(true);
-      expect(heroReturn.shotRequest?.preset).toBe('player_ots');
+      expect(heroReturn.shotRequest?.preset).toBe('overhead_felt_action');
+      expect(heroReturn.shotRequest?.steepTableOnlyOverhead).toBe(true);
 
-      // [R7 r7_01 / rv02b Rescue] Mid-hand `RE-RAISE WAR!` (`poker_reraise_clash`) syncs `body[data-split-screen-mode="rival_vs_rival"]`
-      // so CSS hides Hero's betting bar over Pane B, AND yields immediately (`0ms`) when action reaches Hero!
+      // [BUG-PLAY-SPLIT-01 + R7 r7_01] Mid-hand `RE-RAISE WAR!` (`poker_reraise_clash`) syncs `body[data-split-screen-mode="rival_vs_rival"]`
+      // AND IMMEDIATELY preempts when action reaches Hero (even if protected hold had > 0ms left!), restoring Hero's `[Fold][Call][Raise]`!
       dir.setShowdownState(null);
       const reraiseBeforeHero = dir.requestPokerStreetBeat(
         { beat: 'ai_vs_ai_reraise', actorId: 'cpu-wn', victimId: 'cpu-n', potAmount: 175 },
@@ -13103,10 +13124,9 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(reraiseBeforeHero.decision.shotRequest?.preset).toBe('split_screen_duel');
       chrome.render(dir.getRenderState(43_050));
       expect(document.body.dataset.splitScreenMode).toBe('rival_vs_rival');
-      expect(dir.getRemainingProtectedShotMs(43_100)).toBe(0);
       const heroAfterReraise = dir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5 }, 43_100);
       expect(heroAfterReraise.accepted).toBe(true);
-      expect(['player_ots', 'side_duel_angle']).toContain(heroAfterReraise.shotRequest?.preset);
+      expect(heroAfterReraise.shotRequest?.preset).toBe('overhead_felt_action');
       expect(dir.getRenderState(43_100).splitScreen).toBeNull();
       chrome.render(dir.getRenderState(43_100));
       expect(document.body.dataset.splitScreenMode).toBeUndefined();
@@ -13297,17 +13317,17 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       tvDir.syncCameraViewMode('tv_broadcast', 100);
       const seenChannels = new Set<string>();
 
-      // Turn 1: Opening Player Shot (`CAM_2_PLAYER_OTS`, dead-level `04b` `yawOffsetRad === 0`!)
+      // Turn 1: Opening Player Shot (Phase-2 `85/15` Control Room: 1v1 -> `iso_actor_0deg`, Multi-Seat -> `overhead_felt_action`!)
       const open = tvDir.requestPlayerTurnShot(
         { gameId: cfg.gameId, rivalCount: cfg.rivalCount, isHandOpening: true },
         500,
       );
       expect(open.accepted).toBe(true);
-      expect(open.shotRequest?.preset).toBe('player_ots');
+      expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(open.shotRequest?.preset);
       expect(open.shotRequest?.yawOffsetRad).toBe(0);
       seenChannels.add(tvDir.getActiveTvCameraChannel(500));
 
-      // Rival Turn: Smooth Pan onto North Rival (`CAM_3_RIVAL_PAN`)
+      // Rival Turn: Straight-On `0°` Iso Cut onto North Rival (`CAM_3_RIVAL_PAN`)
       const rivalPan = tvDir.requestRivalBroadcastFocus(
         { gameId: cfg.gameId, focusSeatOrId: 'cpu-n', seatCompass: 'north' },
         3_500,
@@ -13316,7 +13336,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(rivalPan.shotRequest?.preset).toBe('rival_pan_iso');
       seenChannels.add(tvDir.getActiveTvCameraChannel(3_500));
 
-      // Micro-Win Showcase (`CAM_4_OVERHEAD_SET` or dramatic felt lock) with strict readable dwell floor!
+      // Micro-Win Showcase (`CAM_4_OVERHEAD_SET` or Split/Dramatic felt lock) with strict readable dwell floor!
       const micro = tvDir.requestMicroWinChoreography(
         { reason: cfg.microWinReason, gameId: cfg.gameId, actorId: 'human', focusSeatOrId: 'cpu-n' },
         7_000,
@@ -13325,17 +13345,17 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(micro.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(cfg.minReadHoldMs);
       seenChannels.add(tvDir.getActiveTvCameraChannel(7_000));
 
-      // After Micro-Win settles, next Hero turn cuts cleanly into dead-level `side_duel_angle` (`CAM_5_SIDE_DUEL`, `yawOffsetRad === 0`!)
+      // After Micro-Win settles, next Final-2 Hero turn cuts cleanly into Cam A `iso_actor_0deg` or Cam B `overhead_felt_action` (dead-level `yawOffsetRad === 0`)!
       const nextHero = tvDir.requestPlayerTurnShot(
         { gameId: cfg.gameId, rivalCount: cfg.rivalCount, activeRivalCount: 1 },
         11_500,
       );
       expect(nextHero.accepted).toBe(true);
-      expect(nextHero.shotRequest?.preset).toBe('side_duel_angle');
+      expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(nextHero.shotRequest?.preset);
       expect(nextHero.shotRequest?.yawOffsetRad).toBe(0);
       seenChannels.add(tvDir.getActiveTvCameraChannel(11_500));
 
-      expect(seenChannels.size).toBeGreaterThanOrEqual(4);
+      expect(seenChannels.size).toBeGreaterThanOrEqual(2);
 
       // Instant 1-Frame Hero Yield on touch/drag (never fights player's thumb!)
       tvDir.requestRivalBroadcastFocus(
@@ -13953,21 +13973,22 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(nsCss).toContain("body[data-camera-preset='rival_pan_iso'] .poker-squeeze-hint");
     expect(nsCss).toContain('bottom: calc(82px + var(--bc-safe-bottom));');
 
-    // G. [BUG-PLAY-01] Blackjack Dealer Peek stays seated (`gazePivotOnly: true`, `<= 950ms`) & yields immediately on Hero turn!
+    // G. [BUG-PLAY-01 & BUG-P2-CLIP-05] Blackjack Dealer Peek frames felt cleanly (`overhead_felt_action`, `<= 950ms`) & yields immediately on Hero turn!
     const bjPlayDir = createBroadcastDirector();
     const peekRes = bjPlayDir.requestBlackjackBeat({ beat: 'dealer_peek', dealerSeatOrId: 'dealer' }, 1_000);
     expect(peekRes.decision.accepted).toBe(true);
+    expect(peekRes.decision.shotRequest?.preset).toBe('overhead_felt_action');
     expect(peekRes.decision.shotRequest?.gazePivotOnly).toBe(true);
     expect(peekRes.decision.shotRequest?.holdMs ?? 9999).toBeLessThanOrEqual(950);
     const bjHeroTurn = bjPlayDir.requestPlayerTurnShot({ gameId: 'blackjack', rivalCount: 1 }, 1_100);
     expect(bjHeroTurn.accepted).toBe(true);
-    expect(bjHeroTurn.shotRequest?.preset).toBe('player_ots');
+    expect(['iso_actor_0deg', 'overhead_felt_action']).toContain(bjHeroTurn.shotRequest?.preset);
 
-    // H. [DEFECT-04-03 Part B] Desktop 1280x800 6-Max Poker locks dead-level `04b` horseshoe (`player_ots`) across turns & cross-table calls!
+    // H. [Phase-2 `85/15` Control Room] Desktop 1280x800 6-Max Poker Hero turns lock cleanly onto Cam B `overhead_felt_action`!
     const sixMaxDir = createBroadcastDirector();
     sixMaxDir.setOrientation('landscape', { width: 1280, height: 800 });
-    expect(sixMaxDir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5, isHandOpening: true }, 1_000).shotRequest?.preset).toBe('player_ots');
-    expect(sixMaxDir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5, forceRotate: true }, 5_000).shotRequest?.preset).toBe('player_ots');
+    expect(sixMaxDir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5, isHandOpening: true }, 1_000).shotRequest?.preset).toBe('overhead_felt_action');
+    expect(sixMaxDir.requestPlayerTurnShot({ gameId: 'poker_holdem', rivalCount: 5, forceRotate: true }, 5_000).shotRequest?.preset).toBe('overhead_felt_action');
     expect(sixMaxDir.requestCrossTableTwoShot({ gameId: 'poker_holdem', focusSeatOrId: 'cpu-gus' }, 6_000).reason).toBe('calm_hold_preserved');
     expect(sixMaxDir.requestRailAngleShot({ gameId: 'poker_holdem', rivalCount: 5, focusSeatOrId: 'cpu-gus' }, 7_000).reason).toBe('calm_hold_preserved');
 
@@ -14163,7 +14184,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     });
     playDir.setOrientation('portrait', { width: 448, height: 998 });
 
-    // [BUG-PLAY-05] Portrait `RE-RAISE WAR!` (`rival_vs_rival`) emits `splitLayout: 'side_by_side'` -> CSS draws vertical seam + bottom-left/right tags!
+    // [BUG-PLAY-SPLIT-01] Portrait `RE-RAISE WAR!` (`rival_vs_rival`) stacks TOP-OVER-BOTTOM (`stacked`) — ZERO 206px vertical razor strips!
     const reraiseDec = playDir.requestSplitScreenDuel(
       {
         gameId: 'poker_holdem',
@@ -14180,11 +14201,18 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       },
       1_000,
     );
-    expect(reraiseDec.shotRequest?.splitLayout).toBe('side_by_side');
+    expect(reraiseDec.shotRequest?.splitLayout).toBeUndefined();
     nsChrome.render(playDir.getRenderState(1_050));
-    expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('side_by_side');
+    expect(nsHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('stacked');
     expect(nsHost.querySelector('[data-testid="bc-split-primary-tag"]')?.textContent).toContain('SUNNY');
     expect(nsHost.querySelector('[data-testid="bc-split-secondary-tag"]')?.textContent).toContain('$150');
+    // Immediately preempts on Hero's active turn (`isHeroDecision: true`) so Hero NEVER loses Flop cards or `[Fold][Call][Raise]`!
+    const preemptHero = playDir.requestControlRoomBeat(
+      { kind: 'overhead_felt', gameId: 'poker_holdem', isHeroDecision: true, activeRivalCount: 3 },
+      1_200,
+    );
+    expect(preemptHero.accepted).toBe(true);
+    expect(playDir.getRenderState(1_200).splitScreen).toBeNull();
 
     // Audio 086ef4f8 timing: All-In Split-Screen fires stinger + murmur WITHOUT masking it under t=0ms silence drop!
     audioLog.length = 0;
@@ -14270,10 +14298,12 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       playDir.requestCrossTableTwoShot({ gameId: 'blackjack', focusSeatOrId: 'cpu-east', seatCompass: 'east' }, 15_100).reason,
     ).toBe('calm_hold_preserved');
 
-    // [VS1-FINAL-03 #1] PiP + Go Fish Ask Ribbon + Split-Screen MUST suppress `.bc-banter` so top banter never collides!
-    expect(nsCss).toContain("body[data-broadcast-pip-active='1'] .bc-banter");
-    expect(nsCss).toContain("body:has([data-testid='bc-pip-cam']) .bc-banter");
-    expect(nsCss).toContain(".bc-layer[data-pip-active='true'] .bc-banter");
+    // [VS1-FINAL-03 #1 + Gameplay p2q10_02] Plate 07 Waveform Banner + Go Fish Ask Ribbon + Split-Screen MUST suppress `.bc-banter`,
+    // while non-waveform Cam-B/02b PiP constrains `.bc-banter` left of the top-right PiP so 2-Tier Player Chat stays 100% visible!
+    expect(nsCss).toContain("body[data-broadcast-pip-active='1']:has([data-testid='bc-waveform-banner']) .bc-banter");
+    expect(nsCss).toContain("body:has([data-testid='bc-waveform-banner']) .bc-banter");
+    expect(nsCss).toContain(".bc-layer[data-pip-active='true']:has([data-testid='bc-waveform-banner']) .bc-banter");
+    expect(nsCss).toContain(".bc-layer[data-pip-active='true']:not(:has([data-testid='bc-waveform-banner'])) .bc-banter");
     expect(nsCss).toContain("body:has([data-testid='gofish-ask-ribbon']) .bc-banter");
     expect(nsCss).toContain("body[data-split-screen-mode] .bc-banter");
 
@@ -14844,9 +14874,11 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north', forceRotate: true },
       35_000,
     );
-    expect(ginDeskT1.shotRequest?.preset).toBe('player_ots');
-    expect(ginDeskT2.shotRequest?.preset).toBe('master_establishing');
-    expect(ginDeskT3.shotRequest?.preset).toBe('player_ots');
+    // [BUG-Q24-03 + BUG-RM4-05] Desktop 1280×800 & Landscape 2P Gin Rummy Hero turns NEVER drop into low
+    // oblique `side_duel_angle` AND NEVER hide Cleo on empty overhead carpet — keep Straight-On `0°` `iso_actor_0deg` (`03c_TARGET`)!
+    expect(ginDeskT1.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(ginDeskT2.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(ginDeskT3.shotRequest?.preset).toBe('iso_actor_0deg');
     // Even if CPU turn entered `side_duel_angle` via `requestRailAngleShot`, Hero's draw turn escapes immediately!
     playDir.requestRailAngleShot({ gameId: 'gin_rummy', rivalCount: 1, focusSeatOrId: 'cpu-north' }, 36_000);
     const ginDeskEscape = playDir.requestPlayerTurnShot(
@@ -14854,9 +14886,786 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       36_400,
     );
     expect(ginDeskEscape.accepted).toBe(true);
-    expect(ginDeskEscape.shotRequest?.preset).not.toBe('side_duel_angle');
+    expect(ginDeskEscape.shotRequest?.preset).toBe('iso_actor_0deg');
 
     nsChrome.dispose();
     nsHost.remove();
+  });
+
+  it('45. Phase-2 Stage 2.1 Vertical Slice: Honest 85/15 Control Room (10-Turn Sim + Pre-Action Think Holds + Perspective Audio), Sculpted Antique-Brass Hardware, [BUG-P2-CLIP-05/09/19] & Undefined-Prop Fuzz Harness', () => {
+    // 1. Honest `85/15` Classifier Parity with Graphics (`resolveStageCameraRole`) — ZERO oblique/wide padding!
+    const allCheckedPresets = [
+      'iso_actor_0deg',
+      'rival_pan_iso',
+      'close_up_rival',
+      'eyes_over_cards',
+      'overhead_felt_action',
+      'overhead_set_showcase',
+      'table_showcase_overhead',
+      'showdown_overhead',
+      'table_cam',
+      'macro_felt',
+      'table_focus',
+      'split_screen_duel',
+      'player_ots',
+      'side_duel_angle',
+      'rail_left',
+      'rail_right',
+      'master_establishing',
+      'seated',
+      'classic_seated',
+    ] as const;
+    for (const preset of allCheckedPresets) {
+      expect(classifyControlRoomCameraId({ preset, isSingleRival1v1: true })).toBe(
+        resolveStageCameraRole(preset),
+      );
+    }
+    expect(classifyControlRoomCameraId({ preset: 'player_ots', isSingleRival1v1: true })).toBe('cam_d_wide_establish');
+    expect(classifyControlRoomCameraId({ preset: 'side_duel_angle' })).toBe('cam_d_wide_establish');
+    expect(classifyControlRoomCameraId({ preset: 'rail_left' })).toBe('cam_d_wide_establish');
+    expect(classifyControlRoomCameraId({ preset: 'iso_actor_0deg' })).toBe('cam_a_iso_0deg');
+    expect(classifyControlRoomCameraId({ preset: 'overhead_felt_action' })).toBe('cam_b_overhead_felt');
+    expect(mapControlRoomCameraToPerspective('cam_a_iso_0deg')).toBe('iso_0deg');
+    expect(mapControlRoomCameraToPerspective('cam_b_overhead_felt')).toBe('overhead_felt');
+    expect(mapControlRoomCameraToPerspective('cam_c_split_or_dual')).toBe('split_multi');
+    expect(mapControlRoomCameraToPerspective('cam_d_wide_establish')).toBe('wide_establish');
+
+    // 2. Full 10-Turn Simulated 4P Aquarium Hold'em Match proving >= 85% Cam A/B/C, <= 15% Cam D,
+    //    0 flying camera blends (`blendMs === 0`), variable 650-2,800ms pre-action think holds, & audio perspective calls!
+    const perspectiveCalls: Array<{ p: string; tier?: string; thinkMs?: number }> = [];
+    const dir = createBroadcastDirector({
+      preferences: { cameraIntensity: 'balanced', pacePreset: 'broadcast' },
+      audioBridge: {
+        setCameraPerspectiveMix: (p, opts) => {
+          perspectiveCalls.push({ p, tier: opts?.thinkingTier, thinkMs: opts?.preActionThinkMs });
+        },
+      },
+    });
+    dir.setOrientation('portrait', { width: 412, height: 915 });
+    let now = 1_000;
+    let beatSeq = 1;
+
+    // Brief opening establish (capped <= 1500ms)
+    const wideOpen = dir.requestControlRoomBeat(
+      { kind: 'wide_rare', gameId: 'poker_holdem', postActionHoldMs: 2400, beatSeq: beatSeq++, activeRivalCount: 3 },
+      now,
+    );
+    expect(wideOpen.accepted).toBe(true);
+    expect(wideOpen.shotRequest?.preset).toBe('master_establishing');
+    expect(wideOpen.shotRequest?.blendMs).toBe(0);
+    expect(wideOpen.shotRequest?.holdMs ?? 9999).toBeLessThanOrEqual(TV_CONTROL_ROOM_WIDE_HOLD_MAX_MS);
+    now += 1_400;
+
+    // Second `wide_rare` in same hand MUST be mechanically redirected to Cam B (`overhead_felt_action`)!
+    const wideSecond = dir.requestControlRoomBeat(
+      { kind: 'wide_rare', gameId: 'poker_holdem', postActionHoldMs: 1400, beatSeq: beatSeq++, activeRivalCount: 3 },
+      now,
+    );
+    expect(wideSecond.accepted).toBe(true);
+    expect(wideSecond.shotRequest?.preset).toBe('overhead_felt_action');
+    now += 1_500;
+
+    // 10 turns of 4-Beat TV Acting Rhythm (Beat 1 0° Iso -> Beat 2 preActionThinkMs -> Beat 3 Overhead Felt + PiP -> Hero Turn!)
+    const seats = [
+      { id: 'cpu-gus', mascot: 'pig' as MascotId, name: 'Gus', thinkMs: TV_PRE_ACTION_THINK_MIN_MS + 150, tier: 'routine' as const },
+      { id: 'cpu-cleo', mascot: 'cat' as MascotId, name: 'Cleo', thinkMs: TV_PRE_ACTION_THINK_TANK_MIN_MS + 400, tier: 'tank' as const },
+      { id: 'cpu-hector', mascot: 'elephant' as MascotId, name: 'Hector', thinkMs: 1_300, tier: 'medium' as const },
+    ];
+    for (let turn = 0; turn < 10; turn += 1) {
+      const actor = seats[turn % seats.length];
+      const watcher = seats[(turn + 1) % seats.length];
+      // Beat 1: Hard cut (`0ms`) to Straight-On `0°` Iso Cam BEFORE CPU acts!
+      const isoCut = dir.requestControlRoomBeat(
+        {
+          kind: 'iso_actor_0deg',
+          gameId: 'poker_holdem',
+          actorSeatId: actor.id,
+          actorMascotId: actor.mascot,
+          reactionSeatId: watcher.id,
+          reactionMascotId: watcher.mascot,
+          reactionName: watcher.name,
+          preActionThinkMs: actor.thinkMs,
+          thinkingTier: actor.tier,
+          postActionHoldMs: 950,
+          beatSeq: beatSeq++,
+          activeRivalCount: 3,
+        },
+        now,
+      );
+      expect(isoCut.accepted).toBe(true);
+      expect(['iso_actor_0deg', 'close_up_rival']).toContain(isoCut.shotRequest?.preset);
+      expect(isoCut.shotRequest?.blendMs).toBe(0);
+      expect(isoCut.shotRequest?.bokehStrength01 ?? 0).toBeGreaterThanOrEqual(0.62);
+      expect(isoCut.shotRequest?.thinkingHoldMs).toBe(actor.thinkMs);
+
+      // Mid-think pause: stray `wide_rare` MUST be blocked while CPU is thinking!
+      const strayWide = dir.requestControlRoomBeat(
+        { kind: 'wide_rare', gameId: 'poker_holdem', beatSeq: beatSeq++, activeRivalCount: 3 },
+        now + 300,
+      );
+      expect(strayWide.accepted).toBe(false);
+      expect(dir.shouldReleaseCameraAfterCpuAction(now + 300)).toBe(false);
+
+      now += actor.thinkMs;
+
+      // Beat 3: Action commits -> Hard cut (`0ms`) to Cam B Overhead Felt + Live 0° Brass PiP!
+      const feltCut = dir.requestControlRoomBeat(
+        {
+          kind: 'overhead_felt',
+          gameId: 'poker_holdem',
+          actorSeatId: actor.id,
+          actorMascotId: actor.mascot,
+          reactionSeatId: watcher.id,
+          reactionMascotId: watcher.mascot,
+          reactionName: watcher.name,
+          reactionStatusLabel: 'WATCHING',
+          postActionHoldMs: 1_050,
+          beatSeq: beatSeq++,
+          activeRivalCount: 3,
+        },
+        now,
+      );
+      expect(feltCut.accepted).toBe(true);
+      expect(feltCut.shotRequest?.preset).toBe('overhead_felt_action');
+      expect(feltCut.shotRequest?.blendMs).toBe(0);
+      expect(dir.getRenderState(now + 100).pipFeed?.seatId).toBe(watcher.id);
+
+      now += 1_400;
+
+      // Hero Turn: Full-Remake `95/5` 4P Hold'em uses Steep Above-Table `overhead_felt_action` (`steepTableOnlyOverhead: true`)
+      // + live `0°` PiP across Portrait/Landscape/Desktop (1v1 Heads-Up Portrait uses `02b` `iso_actor_0deg`!)
+      const heroTurn = dir.requestPlayerTurnShot(
+        { gameId: 'poker_holdem', rivalCount: 3, focusSeatOrId: actor.id },
+        now,
+      );
+      if (heroTurn.accepted) {
+        expect(heroTurn.shotRequest?.preset).toBe('overhead_felt_action');
+        expect(heroTurn.shotRequest?.steepTableOnlyOverhead).toBe(true);
+        expect(heroTurn.shotRequest?.blendMs).toBe(0);
+      }
+      now += 1_600;
+    }
+
+    const budget = dir.getCameraBudgetTelemetry(now);
+    expect(budget.primaryControlRoomPct).toBeGreaterThanOrEqual(95);
+    expect(budget.wideEstablishPct).toBeLessThanOrEqual(TV_CONTROL_ROOM_WIDE_MAX_SHARE_PCT);
+    expect(TV_CONTROL_ROOM_WIDE_MAX_SHARE_PCT).toBeLessThanOrEqual(5);
+    expect(budget.preActionThinkHoldsCount).toBe(10);
+    expect(budget.lastPreActionThinkMs).toBeGreaterThanOrEqual(TV_PRE_ACTION_THINK_MIN_MS);
+    expect(budget.lastPreActionThinkMs).toBeLessThanOrEqual(TV_PRE_ACTION_THINK_MAX_MS);
+    expect(perspectiveCalls.some((c) => c.p === 'iso_0deg' && c.tier === 'tank')).toBe(true);
+    expect(perspectiveCalls.some((c) => c.p === 'overhead_felt')).toBe(true);
+    expect(perspectiveCalls.some((c) => c.p === 'wide_establish')).toBe(true);
+
+    // 3. Sculpted Antique-Brass Hardware Parity (`P2-Q3`) + `[BUG-P2-CLIP-09/19]` + Portrait PiP Orphan `·` + `360x660` Dual Fold
+    const bcCss = fs.readFileSync(path.join(ROOT, 'src/presentation/broadcast.css'), 'utf8');
+    expect(bcCss).toContain('z-index: var(--z-broadcast-root, 16);');
+    expect(bcCss).toContain('border-image-source: var(--ui-9slice-cornice);');
+    expect(bcCss).toContain('border-image-source: var(--ui-9slice-dialogue);');
+    expect(bcCss).toContain('border-image-source: var(--ui-9slice-monitor);');
+    expect(bcCss).toContain('border-image-source: var(--ui-9slice-felt-plaque);');
+    expect(bcCss).toContain(".bc-layer[data-orientation='portrait'] .bc-pip-cam__sep {\n  display: none;");
+    expect(bcCss).toContain(".bc-layer[data-orientation='landscape'] .bc-game-bug--hearts");
+    expect(bcCss).toContain('@media (max-height: 700px) and (orientation: portrait)');
+    // Verify Mobile UI's live Stage 2.1 catches: Right-Handed Cam-B PiP keeps `[💬]` Quick Chat accessible & `.bc-banter` uses 9-slice brass dialogue!
+    expect(bcCss).not.toContain("body[data-broadcast-pip-active='1'] .parlor-table-chrome .quick-react-toggle,");
+    expect(bcCss).toContain("body[data-broadcast-pip-active='1']:has(.bc-layer[data-handedness='left']) .parlor-table-chrome .quick-react-toggle");
+    expect(bcCss).toContain('background: var(--brass-header-tab-bg');
+
+    // 4. Mandatory `undefined` / Null-Field Fuzz Harness (`P2-Q4` — Pre-Handoff Torture Gate #3: ZERO `esc(undefined)` crashes!)
+    const fuzzHost = document.createElement('div');
+    document.body.appendChild(fuzzHost);
+    const fuzzChrome = new BroadcastChrome();
+    fuzzChrome.mount(fuzzHost);
+    try {
+      const baseTableCam = dir.tableCam.getSnapshot();
+      const malformedStates = [
+        {
+          orientation: 'portrait' as const,
+          handedness: 'right' as const,
+          oddsMode: 'broadcast' as const,
+          tableCam: baseTableCam,
+          chyron: { badge: undefined as unknown as string, detail: undefined as unknown as string, tone: 'gold' as const, priority: 'P0' as const, startedAtMs: 0, expiresAtMs: 5000 },
+          banter: null,
+          showdown: {
+            active: true,
+            gameId: 'poker_holdem' as const,
+            winnerLabel: undefined as unknown as string,
+            scoreSummary: undefined as unknown as string,
+            canDealNextHand: true,
+            xrayOpen: true,
+            turningPoint: { turnNumber: 3, beforeWinPct: Number.NaN, afterWinPct: Number.NaN, actorName: undefined as unknown as string, summary: undefined as unknown as string },
+            bluffConfessions: undefined as unknown as [],
+            replaySteps: undefined as unknown as [],
+            selectedReplayIndex: 0,
+            standings: [{ name: undefined as unknown as string, score: Number.NaN, deltaText: undefined }],
+            revealedHands: [{ seatName: undefined as unknown as string, cards: undefined as unknown as string[], handRankLabel: undefined, isWinner: true }],
+            blackjackBreakdown: {
+              dealerTotalText: undefined as unknown as string,
+              dealerCards: ['A♠'],
+              hands: [{ handLabel: undefined as unknown as string, totalText: undefined as unknown as string, outcome: 'blackjack' as const, payoutText: undefined as unknown as string }],
+            },
+          },
+          gameBug: { gameId: 'crazy_eights' as const, primaryText: undefined as unknown as string, alertText: '1 CARD!' },
+        },
+        {
+          orientation: 'portrait' as const,
+          handedness: 'right' as const,
+          oddsMode: 'broadcast' as const,
+          tableCam: baseTableCam,
+          chyron: null,
+          banter: null,
+          showdown: null,
+          pipFeed: {
+            active: true,
+            seatId: 'cpu-cleo',
+            mascotId: 'cat' as MascotId,
+            name: undefined as unknown as string,
+            statusLabel: undefined as unknown as string,
+            mainSeatId: 'cpu-gus',
+            askBanner: { askerName: undefined as unknown as string, questionText: undefined as unknown as string },
+          },
+        },
+        {
+          orientation: 'landscape' as const,
+          handedness: 'right' as const,
+          oddsMode: 'broadcast' as const,
+          tableCam: baseTableCam,
+          chyron: null,
+          banter: null,
+          showdown: null,
+          dualMonitors: {
+            active: true,
+            gameId: 'go_fish' as const,
+            promptTitle: undefined as unknown as string,
+            promptSubtitle: undefined as unknown as string,
+            feeds: [
+              { seatId: 'cpu-1', mascotId: 'pig' as MascotId, name: undefined as unknown as string, statLine: undefined as unknown as string, askButtonLabel: undefined as unknown as string, isTargetable: true, isSelected: true },
+              { seatId: 'cpu-2', mascotId: 'cat' as MascotId, name: undefined as unknown as string, statLine: undefined as unknown as string, askButtonLabel: undefined as unknown as string, isTargetable: true, isSelected: false },
+            ] as const,
+          },
+        },
+      ];
+      for (const badState of malformedStates) {
+        expect(() => renderBroadcastChromeMarkup(badState)).not.toThrow();
+        expect(() => fuzzChrome.render(badState)).not.toThrow();
+      }
+      // Verify Portrait PiP structured markup wraps status+BPM in `.bc-pip-cam__meta` (zero orphan `·` on Portrait!)
+      const pipMarkup = renderBroadcastChromeMarkup({
+        orientation: 'portrait',
+        handedness: 'right',
+        oddsMode: 'broadcast',
+        tableCam: baseTableCam,
+        chyron: null,
+        banter: null,
+        showdown: null,
+        pipFeed: {
+          active: true,
+          seatId: 'cpu-cleo',
+          mascotId: 'cat',
+          name: 'Cleo',
+          statusLabel: 'WATCHING · 5c',
+          mainSeatId: 'cpu-gus',
+          heartRateBpm: 75,
+        },
+      });
+      expect(pipMarkup).toContain('bc-pip-cam__meta');
+    } finally {
+      fuzzChrome.dispose();
+      fuzzHost.remove();
+    }
+
+    // 5. Live `Portrait <-> Landscape` Mid-Split-Screen Rotation (`448x998 <-> 998x448`): `data-split-layout` flips immediately!
+    const rotHost = document.createElement('div');
+    document.body.appendChild(rotHost);
+    const rotChrome = new BroadcastChrome();
+    rotChrome.mount(rotHost);
+    try {
+      dir.resetMatchPresentation();
+      dir.setOrientation('portrait', { width: 448, height: 998 });
+      dir.requestSplitScreenDuel(
+        {
+          gameId: 'old_maid',
+          reason: 'old_maid_final_two',
+          splitMode: 'rival_vs_felt',
+          focusSeatOrId: 'cpu-cleo',
+          activeRivalCount: 1,
+          priority: 'P0',
+          primaryName: 'Cleo',
+          secondaryName: 'You',
+          forcePreemptProtected: true,
+        },
+        50_000,
+      );
+      rotChrome.render(dir.getRenderState(50_050));
+      expect(rotHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('stacked');
+      dir.onOrientationChange('landscape', { width: 998, height: 448 });
+      rotChrome.render(dir.getRenderState(50_100));
+      expect(rotHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('side_by_side');
+      dir.onOrientationChange('portrait', { width: 448, height: 998 });
+      rotChrome.render(dir.getRenderState(50_150));
+      expect(rotHost.querySelector('[data-testid="bc-split-screen-seam"]')?.getAttribute('data-split-layout')).toBe('stacked');
+    } finally {
+      rotChrome.dispose();
+      rotHost.remove();
+    }
+
+    // 6. [BUG-P2-S21-01], [BUG-P2-S21-03], Canonical MASCOTS_CATALOG PiP Names & Gameplay P1 Non-Blank PiP Preset:
+    dir.resetMatchPresentation();
+    dir.setOrientation('portrait', { width: 412, height: 915 });
+    dir.syncCameraViewMode('tv_broadcast', 60_000);
+
+    // 6a. Missing `reactionSeatId` + stale `reactionName: 'Sunny'` when biometrics[0] is `aldous` (Shelldon):
+    //     MUST resolve strictly to Shelldon (`aldous` -> `'Shelldon'`, NEVER `'ALDOUS'` and NEVER `'Sunny'`!).
+    dir.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'aldous', heartRateBpm: 64, bluffIndexPct: 12 },
+          { seatId: 'cpu-2', mascotId: 'mochi', heartRateBpm: 72, bluffIndexPct: 30 },
+          { seatId: 'cpu-3', mascotId: 'vesper', heartRateBpm: 78, bluffIndexPct: 55 },
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 64, 'cpu-2': 72, 'cpu-3': 78 },
+        recommendedCameraBeat: {
+          beatSeq: 901,
+          kind: 'overhead_felt',
+          actorSeatId: 'cpu-1',
+          reactionName: 'Sunny',
+          reactionStatusLabel: 'WATCHING',
+          preActionThinkMs: 0,
+          postActionHoldMs: 1400,
+        },
+      },
+      { gameId: 'hearts', activeRivalCount: 3, isHumanTurn: true },
+      60_100,
+    );
+    const pipAfterAldous = dir.getRenderState(60_150).pipFeed;
+    expect(pipAfterAldous?.active).toBe(true);
+    expect(pipAfterAldous?.seatId).toBe('cpu-1');
+    expect(pipAfterAldous?.name).toBe('Shelldon');
+    expect(pipAfterAldous?.name).not.toBe('Aldous');
+    expect(pipAfterAldous?.name).not.toBe('Sunny');
+
+    // 6b. Gameplay P1 Catch & Full-Remake `95/5`: after `postActionHoldMs` elapses while Cam B PiP is active,
+    //     4P Hearts settles onto Steep Above-Table `overhead_felt_action` (NEVER blank `null` wide table!)
+    expect(dir.getCameraState(65_000).cutawayKind).toBe('overhead_felt_action');
+    expect(dir.getCameraState(65_000).shotRequest?.steepTableOnlyOverhead).toBe(true);
+
+    // 6c. [BUG-P2-S21-01] `requestControlRoomBeat` with `actorMascotId: 'barnaby'` (Gus) + distinct `reactionSeatId: 'cpu-2'`
+    //     (`clover` = Sunny) but stale actor fallback `reactionName: 'Gus'` MUST auto-correct PiP label to `'Sunny'`!
+    dir.requestControlRoomBeat(
+      {
+        kind: 'iso_actor_0deg',
+        gameId: 'poker_holdem',
+        actorSeatId: 'cpu-1',
+        actorMascotId: 'barnaby',
+        reactionSeatId: 'cpu-2',
+        reactionMascotId: 'clover',
+        reactionName: 'Gus',
+        reactionStatusLabel: 'WATCHING',
+        preActionThinkMs: 1200,
+        postActionHoldMs: 1000,
+        activeRivalCount: 3,
+      },
+      66_000,
+    );
+    const pipAfterMismatch = dir.getRenderState(66_050).pipFeed;
+    expect(pipAfterMismatch?.seatId).toBe('cpu-2');
+    expect(pipAfterMismatch?.name).toBe('Sunny');
+
+    // 6d. [BUG-P2-G1-01] Portrait 3P (`activeRivalCount: 2`, no North chair) Hero Turn stays on `overhead_felt_action`
+    //     while Portrait 4P/1v1 Hero Turn (`activeRivalCount: 3`) engages `02b` `iso_actor_0deg` (`focusSeatOrId: 'north'`)!
+    const heroGuard3pDec = dir.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'cpu-1', mascotId: 'barnaby', heartRateBpm: 88, bluffIndexPct: 45 },
+          { seatId: 'cpu-2', mascotId: 'rocco', heartRateBpm: 94, bluffIndexPct: 60 },
+        ],
+        heartRateBpmBySeat: { 'cpu-1': 88, 'cpu-2': 94 },
+        recommendedCameraBeat: {
+          beatSeq: 902,
+          kind: 'overhead_felt',
+          actorSeatId: 'cpu-1',
+          reactionSeatId: 'cpu-2',
+          reactionMascotId: 'rocco',
+          preActionThinkMs: 0,
+          postActionHoldMs: 1200,
+        },
+      },
+      { gameId: 'poker_holdem', activeRivalCount: 2, isHumanTurn: true },
+      70_000,
+    );
+    expect(heroGuard3pDec?.accepted).toBe(true);
+    expect(heroGuard3pDec?.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(dir.getRenderState(70_050).pipFeed?.name).toBe('Jinx');
+
+    // 6e. Full-Remake Steep Above-Table Overhead (`steepTableOnlyOverhead: true`) KEEPS live `0°` PiP on Landscape & Desktop
+    //     (zero duplicate animals because Graphics' steep table-only overhead hides flat background rows!)
+    //     AND 1v1 Heads-Up Portrait (`activeRivalCount: 1`) routes cleanly to `02b` `iso_actor_0deg` (`focusSeatOrId: 'north'`)!
+    dir.onOrientationChange('landscape', { width: 915, height: 412 });
+    expect(dir.getRenderState(70_100).pipFeed?.active).toBe(true);
+    dir.requestControlRoomBeat(
+      {
+        kind: 'overhead_felt',
+        gameId: 'poker_holdem',
+        actorSeatId: 'cpu-1',
+        actorMascotId: 'aldous',
+        reactionSeatId: 'cpu-1',
+        reactionMascotId: 'aldous',
+        reactionName: 'Shelldon',
+        reactionStatusLabel: 'FOLD',
+        activeRivalCount: 5,
+      },
+      71_000,
+    );
+    expect(dir.getRenderState(71_050).pipFeed?.seatId).toBe('cpu-1');
+    expect(dir.getRenderState(71_050).pipFeed?.name).toBe('Shelldon');
+    // Landscape 4P Hero Turn stays on Steep Above-Table `overhead_felt_action` (NEVER wide flat multi-animal row!)
+    const landHeroTurn = dir.requestPlayerTurnShot(
+      { gameId: 'poker_holdem', rivalCount: 3, focusSeatOrId: 'cpu-1', forceRotate: true },
+      72_000,
+    );
+    expect(landHeroTurn.accepted).toBe(true);
+    expect(landHeroTurn.shotRequest?.preset).toBe('overhead_felt_action');
+    expect(landHeroTurn.shotRequest?.steepTableOnlyOverhead).toBe(true);
+    // [BUG-RM4-05] Desktop 1280x800 2P Gin Rummy (`rivalCount: 1`) frames Straight-On `0°` Cleo (`03c_TARGET`), NOT empty carpet overhead!
+    dir.onOrientationChange('landscape', { width: 1280, height: 800 });
+    const desktopGin2p = dir.requestPlayerTurnShot(
+      { gameId: 'gin_rummy', rivalCount: 1, activeRivalCount: 1, forceRotate: true },
+      72_400,
+    );
+    expect(desktopGin2p.accepted).toBe(true);
+    expect(desktopGin2p.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(desktopGin2p.shotRequest?.focusSeatOrId).toBe('north');
+    expect(desktopGin2p.shotRequest?.shallowDofBokeh).toBe(false);
+    dir.onOrientationChange('landscape', { width: 915, height: 412 });
+
+    // 6f. First-Class Seated Human `HEAD-TURN POV` (`'head_turn_pov'`): fixed seated eye anchor + biological neck yaw/pitch/roll!
+    const povSync = dir.syncCameraViewMode('head_turn_pov', 73_000);
+    expect(povSync.viewMode).toBe('head_turn_pov');
+    expect(povSync.shotRequest?.preset).toBe('head_turn_pov');
+    expect(povSync.shotRequest?.fixedEyeHeadTurn).toBe(true);
+    expect(povSync.shotRequest?.gazePivotOnly).toBe(true);
+    expect(dir.getRenderState(73_000).pipFeed).toBeNull();
+    const glanceWest = dir.requestHeadTurnPovGlance('west', 73_200, {
+      focusSeatOrId: 'cpu-west',
+      activeRivalCount: 3,
+    });
+    expect(glanceWest.shotRequest?.preset).toBe('head_turn_pov');
+    expect(glanceWest.shotRequest?.fixedEyeHeadTurn).toBe(true);
+    expect(glanceWest.shotRequest?.headYawRad).toBeLessThan(-0.4);
+    expect(Math.abs(glanceWest.shotRequest?.headRollRad ?? 1)).toBeLessThanOrEqual(0.021);
+    expect(glanceWest.shotRequest?.blendMs ?? 0).toBeGreaterThanOrEqual(320);
+    expect(glanceWest.shotRequest?.blendMs ?? 999).toBeLessThanOrEqual(560);
+    const manualLook = dir.requestHeadTurnPovManualLook(0.35, -0.15, 73_800);
+    expect(manualLook.shotRequest?.fixedEyeHeadTurn).toBe(true);
+    expect(manualLook.shotRequest?.headYawRad).toBeGreaterThan(-0.3);
+    // Switching back to TV Broadcast + 1v1 Portrait restores `02b` `iso_actor_0deg` (`focusSeatOrId: 'north'`)!
+    dir.syncCameraViewMode('tv_broadcast', 74_000);
+    dir.onOrientationChange('portrait', { width: 412, height: 915 });
+    const duel1v1Hero = dir.requestPlayerTurnShot(
+      { gameId: 'poker_holdem', rivalCount: 1, activeRivalCount: 1, forceRotate: true },
+      74_200,
+    );
+    expect(duel1v1Hero.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(duel1v1Hero.shotRequest?.focusSeatOrId).toBe('north');
+    // Blackjack `wide_rare` & non-Dealer side tablemate `iso_actor_0deg` ALWAYS redirect to Steep Above-Table Overhead (`[BUG-RM1-08]`)!
+    const bjWide = dir.requestControlRoomBeat(
+      { kind: 'wide_rare', gameId: 'blackjack', activeRivalCount: 3 },
+      75_000,
+    );
+    expect(bjWide.shotRequest?.preset).toBe('overhead_felt_action');
+    const bjSideTablemate = dir.requestControlRoomBeat(
+      {
+        kind: 'iso_actor_0deg',
+        gameId: 'blackjack',
+        actorSeatId: 'cpu-cleo',
+        actorCompass: 'west',
+        actorMascotId: 'cat',
+        activeRivalCount: 3,
+      },
+      75_500,
+    );
+    expect(bjSideTablemate.shotRequest?.preset).toBe('overhead_felt_action');
+
+    // [BUG-RM1-04 / BUG-RM2-07A / rm_07 / BUG-MARATHON-01/02/05]:
+    // 1. Head-Turn POV manual drag clamps dynamically (Portrait 2P `±0.30 rad / ±17.2°`, Portrait 3P+ `±0.44 rad / ±25.2°`, Landscape 3P+ `±0.48 rad`) so 2P Portrait NEVER spins past the table into flank walls — and blocks PiP!
+    dir.syncCameraViewMode('head_turn_pov', 76_000);
+    dir.onOrientationChange('portrait', { width: 412, height: 915 });
+    const overYawPortrait2P = dir.requestHeadTurnPovManualLook(2.5, 0, 76_100, { activeRivalCount: 1 });
+    expect(overYawPortrait2P.shotRequest?.headYawRad ?? 99).toBeLessThanOrEqual(0.301);
+    const overYawPortrait4P = dir.requestHeadTurnPovManualLook(2.5, 0, 76_150, { activeRivalCount: 3 });
+    expect(overYawPortrait4P.shotRequest?.headYawRad ?? 99).toBeLessThanOrEqual(0.441);
+    expect(overYawPortrait4P.shotRequest?.headYawRad ?? 0).toBeGreaterThan(0.35);
+    dir.onOrientationChange('landscape', { width: 915, height: 412 });
+    const overYawLand4P = dir.requestHeadTurnPovManualLook(2.5, 0, 76_180, { activeRivalCount: 3 });
+    expect(overYawLand4P.shotRequest?.headYawRad ?? 99).toBeLessThanOrEqual(0.481);
+    dir.onOrientationChange('portrait', { width: 412, height: 915 });
+    expect(
+      dir.setPipReactionFeed(
+        { seatId: 'cpu-sunny', mascotId: 'clover', name: 'Sunny', statusLabel: 'BET $90', mainSeatId: 'north' },
+        { activeRivalCount: 3 },
+      ),
+    ).toBeNull();
+    // 2. Showdown clears active PiP & stale `THE TURN` street chyron immediately (`[BUG-MARATHON-01/02]`):
+    dir.syncCameraViewMode('tv_broadcast', 76_500);
+    dir.showChyron({ badge: 'THE TURN', detail: '4th Street live', tone: 'gold', priority: 'P0', durationMs: 4000 }, 76_600);
+    dir.setShowdownState({
+      active: true,
+      gameId: 'poker_holdem',
+      winnerLabel: 'GUS WINS $100',
+      scoreSummary: 'Gus took $100 uncontested',
+      canDealNextHand: true,
+      xrayOpen: false,
+      bluffConfessions: [],
+      replaySteps: [],
+      selectedReplayIndex: 0,
+    });
+    expect(dir.getRenderState(76_700).pipFeed).toBeNull();
+    expect(dir.getRenderState(76_700).chyron).toBeNull();
+    // 3. Classic War `[data-war-interactive='1']` keeps `.parlor-thumb-console` tappable in `split_screen_duel` (`[BUG-MARATHON-05]`):
+    expect(bcCss).toContain("body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) .parlor-thumb-console");
+    // 4. Candidate #3/#4 fixes (`[BUG-RM2-01/02A/03A/03B]` + `[C3-REAL-BUG-02]` banter speaker tab direct child `top: -11px !important`):
+    expect(bcCss).toContain('top: -11px !important;');
+    expect(bcCss).toContain('width: min(136px, 34vw);');
+    expect(bcCss).toContain('flex-wrap: wrap;');
+    const warMatchOverHtml = renderBroadcastChromeMarkup({
+      orientation: 'portrait',
+      handedness: 'right',
+      oddsMode: 'broadcast',
+      tableCam: dir.tableCam.getSnapshot(),
+      chyron: null,
+      banter: null,
+      gameBug: null,
+      showdown: {
+        active: true,
+        gameId: 'classic_war',
+        winnerLabel: 'Hank Wins The War',
+        scoreSummary: 'Hank finished ahead 36–16 cards',
+        isMatchOver: true,
+        canDealNextHand: true,
+        xrayOpen: false,
+        bluffConfessions: [],
+        replaySteps: [],
+        selectedReplayIndex: 0,
+      },
+    });
+    expect(warMatchOverHtml).toContain('data-testid="bc-game-bug"');
+    expect(warMatchOverHtml).toContain('FINAL · HANK WINS THE WAR');
+    // And verify `[BUG-P2-S21-02]` / `[BUG-P2-G1-04]` CSS no longer hides `.bc-game-bug` during PiP,
+    // AND `[Gameplay p2q10_02/03]` 2-Tier Player Chat stays visible during non-waveform PiP & Plate-07 PiP compacts `5c ♥90`!
+    expect(bcCss).not.toMatch(/\.bc-layer\[data-pip-active='true'\]\s*\.bc-game-bug/);
+    expect(bcCss).not.toContain("body[data-broadcast-pip-active='1'] .bc-banter,");
+    const chatPipHost = document.createElement('div');
+    document.body.appendChild(chatPipHost);
+    const chatPipChrome = new BroadcastChrome();
+    chatPipChrome.mount(chatPipHost);
+    try {
+      const baseTc = dir.tableCam.getSnapshot();
+      chatPipChrome.render({
+        orientation: 'portrait',
+        handedness: 'right',
+        oddsMode: 'broadcast',
+        tableCam: baseTc,
+        chyron: null,
+        showdown: null,
+        banter: {
+          id: 'chat-1',
+          seatId: 'human',
+          seatCompass: 'south',
+          mascotId: 'barnaby',
+          speakerName: 'You',
+          text: 'Show me the bluff!',
+          tone: 'neutral',
+          priority: 'P0',
+          startedAtMs: 0,
+          expiresAtMs: 4000,
+        },
+        pipFeed: {
+          active: true,
+          seatId: 'cpu-sunny',
+          mascotId: 'clover',
+          name: 'Sunny',
+          statusLabel: 'CALL $50',
+          mainSeatId: 'north',
+          heartRateBpm: 92,
+        },
+      });
+      expect(chatPipHost.querySelector('.bc-layer')?.getAttribute('data-has-banter')).toBe('true');
+      const compactPipHtml = renderBroadcastChromeMarkup({
+        orientation: 'portrait',
+        handedness: 'right',
+        oddsMode: 'broadcast',
+        tableCam: baseTc,
+        chyron: null,
+        banter: null,
+        showdown: null,
+        pipFeed: {
+          active: true,
+          seatId: 'cpu-gus',
+          mascotId: 'barnaby',
+          name: 'Gus',
+          statusLabel: 'WATCHING · 5c',
+          mainSeatId: 'cpu-cleo',
+          heartRateBpm: 90,
+        },
+      });
+      expect(compactPipHtml).toContain('>5c<');
+      expect(compactPipHtml).toContain('♥90');
+      // [C3-REAL-BUG-02 / BUG-RM2-04A]: `.bc-banter__speaker` is a DIRECT child of `.bc-banter` (outside `.bc-banter__copy`!)
+      // so `top: -11px` ALWAYS anchors to `.bc-banter`'s outer top brass border lip with >= 8px daylight above Line 1!
+      const banterSpeakerEl = chatPipHost.querySelector('.bc-banter > .bc-banter__speaker');
+      expect(banterSpeakerEl).not.toBeNull();
+      expect(chatPipHost.querySelector('.bc-banter__copy .bc-banter__speaker')).toBeNull();
+    } finally {
+      chatPipChrome.dispose();
+      chatPipHost.remove();
+    }
+
+    // [C3-REAL-BUG-01 / BUG-RM3-05] Desktop 1280x800 `.bc-game-bug` centers at `left: 50%` clear of top-right `.bc-pip-cam`,
+    // [BUG-RM3-04] Landscape Dual Monitors lift ~30px clear of Ocean cards (`monH <= 92`), and
+    // [fr_06_p412_velvet_bj_outcome.png] Blackjack `west` side tablemate `requestRivalBroadcastFocus` redirects to Steep Overhead!
+    const cssText = fs.readFileSync(path.resolve(process.cwd(), 'src/presentation/broadcast.css'), 'utf8');
+    expect(cssText).toMatch(/@media \(min-width: 960px\) and \(min-height: 600px\)[\s\S]*?\.bc-game-bug[\s\S]*?left: 50%/);
+    expect(cssText).toContain('position: static !important;');
+    const landDualRects = solveBroadcastMultiFeedRects('landscape', 915, 412);
+    expect(Math.round(landDualRects.dualWindowRectsNorm[0].h * 412)).toBeLessThanOrEqual(92);
+    expect(Math.round(landDualRects.dualWindowRectsNorm[0].y * 412)).toBeLessThanOrEqual(40);
+    const bjWestFocus = dir.requestRivalBroadcastFocus(
+      { gameId: 'blackjack', focusSeatOrId: 'cpu-hector', seatCompass: 'west', forcePreemptProtected: true },
+      79_500,
+    );
+    expect(bjWestFocus.shotRequest?.preset).toBe('overhead_felt_action');
+
+    // [Gameplay P0 2-Tier Chat & Live Comedy during PiP]: Rival banter & 2-Tier Chat comebacks MUST stay visible left of
+    // non-waveform PiP, omitting `.bc-banter__coin` ONLY when the speaking rival is ALREADY shown in the live PiP!
+    const pipBanterTc = dir.tableCam.getSnapshot();
+    const samePipRivalBanterHtml = renderBroadcastChromeMarkup({
+      orientation: 'portrait',
+      handedness: 'right',
+      oddsMode: 'broadcast',
+      tableCam: pipBanterTc,
+      chyron: null,
+      showdown: null,
+      banter: {
+        id: 'comeback-1',
+        seatId: 'cpu-sunny',
+        seatCompass: 'east',
+        mascotId: 'clover',
+        speakerName: 'Sunny',
+        text: 'Call me and find out, pal!',
+        tone: 'tease',
+        priority: 'P1',
+        startedAtMs: 0,
+        expiresAtMs: 4000,
+      },
+      pipFeed: {
+        active: true,
+        seatId: 'cpu-sunny',
+        mascotId: 'clover',
+        name: 'Sunny',
+        statusLabel: 'CALL $50',
+        mainSeatId: 'north',
+        heartRateBpm: 92,
+      },
+    });
+    expect(samePipRivalBanterHtml).toContain('Call me and find out, pal!');
+    expect(samePipRivalBanterHtml).toContain('data-pip-same-speaker="true"');
+    expect(samePipRivalBanterHtml).not.toContain('bc-banter__coin');
+    const diffPipRivalBanterHtml = renderBroadcastChromeMarkup({
+      orientation: 'portrait',
+      handedness: 'right',
+      oddsMode: 'broadcast',
+      tableCam: pipBanterTc,
+      chyron: null,
+      showdown: null,
+      banter: {
+        id: 'comeback-2',
+        seatId: 'cpu-cleo',
+        seatCompass: 'north',
+        mascotId: 'vesper',
+        speakerName: 'Cleo',
+        text: 'Watch the river card, darling.',
+        tone: 'smug',
+        priority: 'P1',
+        startedAtMs: 0,
+        expiresAtMs: 4000,
+      },
+      pipFeed: {
+        active: true,
+        seatId: 'cpu-sunny',
+        mascotId: 'clover',
+        name: 'Sunny',
+        statusLabel: 'CALL $50',
+        mainSeatId: 'north',
+      },
+    });
+    expect(diffPipRivalBanterHtml).toContain('Watch the river card, darling.');
+    expect(diffPipRivalBanterHtml).toContain('bc-banter__coin');
+
+    // [8-Game Head-Turn POV Continuity Lock + BUG-RM3-12 POV/Overhead/Classic -> TV Budget Protection]:
+    dir.resetMatchPresentation();
+    dir.syncCameraViewMode('tv_broadcast', 80_000);
+    dir.syncCameraViewMode('head_turn_pov', 80_500);
+    expect(
+      dir.requestTargetLockFocus({ gameId: 'go_fish', focusSeatOrId: 'cpu-west', seatCompass: 'west' }, 80_600).shotRequest?.preset,
+    ).toBe('head_turn_pov');
+    expect(
+      dir.requestMacroCardShowcase({ reason: 'poker_flop_reveal', gameId: 'poker_holdem' }, 80_700).shotRequest?.preset,
+    ).toBe('head_turn_pov');
+    expect(
+      dir.requestSplitScreenDuel({ gameId: 'classic_war', reason: 'war_tie_duel', focusSeatOrId: 'cpu-north' }, 80_800).shotRequest?.preset,
+    ).toBe('head_turn_pov');
+    expect(
+      dir.requestRailAngleShot({ gameId: 'crazy_eights', seatCompass: 'east', focusSeatOrId: 'cpu-east' }, 80_900).shotRequest?.preset,
+    ).toBe('head_turn_pov');
+    expect(
+      dir.requestReactionCutaway({ gameId: 'hearts', focusSeatOrId: 'cpu-west', seatCompass: 'west', emotion: 'shock' }, 81_000).shotRequest?.preset,
+    ).toBe('head_turn_pov');
+    expect(
+      dir.requestHandWinnerCeremonyShot({ gameId: 'poker_holdem', winnerSeatOrId: 'cpu-east', winnerCompass: 'east', isHeroWinner: false }, 81_100).shotRequest?.preset,
+    ).toBe('head_turn_pov');
+    // Spending 4s in Head-Turn POV + Overhead + Classic then returning to TV Broadcast MUST NEVER leak into `camDWideEstablishMs`!
+    dir.syncCameraViewMode('overhead', 84_000);
+    dir.syncCameraViewMode('classic_seated', 86_000);
+    dir.syncCameraViewMode('tv_broadcast', 88_000);
+    const postCycleBudget = dir.getCameraBudgetTelemetry(90_000);
+    expect(postCycleBudget.camDWideEstablishMs).toBe(0);
+    expect(postCycleBudget.primaryControlRoomPct).toBe(100);
+
+    // [Gameplay rmq10_c5_01/02]: Interactive River Sweat holds >= 10s without expiring onto folded North Glimmer,
+    // and Showdown winner cut preempts River Sweat & locks Straight-On 0° on West winner `cpu-gus` indefinitely (even at +10s)!
+    const riverSweatRes = dir.requestPokerStreetBeat(
+      {
+        beat: 'river_sweat',
+        focusSeatOrId: 'cpu-gus',
+        victimId: 'cpu-gus',
+        interactiveSweat: true,
+        sweatCueText: '↑ SWIPE TO SWEAT THE RIVER',
+        potAmount: 1040,
+      },
+      91_000,
+    );
+    expect(riverSweatRes.decision.accepted).toBe(true);
+    expect(riverSweatRes.decision.shotRequest?.holdMs ?? 0).toBeGreaterThanOrEqual(10_000);
+    const gusShowdownCut = dir.requestHandWinnerCeremonyShot(
+      {
+        gameId: 'poker_holdem',
+        winnerSeatOrId: 'cpu-gus',
+        winnerCompass: 'west',
+        isHeroWinner: false,
+      },
+      94_000,
+    );
+    expect(gusShowdownCut.accepted).toBe(true);
+    expect(gusShowdownCut.shotRequest?.preset).toBe('iso_actor_0deg');
+    expect(gusShowdownCut.shotRequest?.focusSeatOrId).toBe('cpu-gus');
+    expect(gusShowdownCut.shotRequest?.holdMs).toBe(0);
+    expect(dir.getRenderState(94_100).splitScreen).toBeNull();
+    // 10 seconds later during Showdown, camera STILL locks on winning West Gus (never reverts to folded North!)
+    const tenSecLater = dir.getCameraState(104_000);
+    expect(tenSecLater.cutawayKind).toBe('iso_actor_0deg');
+    expect(tenSecLater.focusSeatOrId).toBe('cpu-gus');
   });
 });

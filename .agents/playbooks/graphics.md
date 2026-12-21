@@ -4,6 +4,16 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **YOUR CURRENT BUILD FAILED `COMPARE_02b_aquarium_gus.png` (`charSharp=61% < 78%`, `tblSharp=69% < 78%`)!** Open `.agents/north_star_compare/COMPARE_02b_aquarium_gus.png` FIRST — stop fine-tuning!
+- **EXACT GRAPHICS REMAKE BAR:**
+  1. **Match `02b_TARGET` Room, Chair & Lanterns:** Cast-iron Art-Deco sunburst window arch visible above Gus, glowing jellyfish clearly visible left, **TWO bright warm `2700K` caged bulkhead ship lanterns** visibly lighting Gus's right ear/cheek/sleeve & walnut rail, sculpted curved riveted oak+iron slatted captain's chair (KILL flat bar chairs!).
+  2. **1024px Crisp Character Relief & Proper Phone Scaling:** Lift character/room sharpness `>= 78%` vs `02b`, backlit pink ear SSS, crisp denim/fur/hooves, Gus sized/positioned cleanly BELOW `.bc-banter` on 1v1 `02b`, proper card/table scaling across `412x915`/`915x412`/`448x998`/`998x448`/`1280x800`.
+  3. **Table & Zero Defects:** Specular mahogany-walnut wood sheen, rich ornate gold baize scrollwork, **KILL the `#050505` black curl-shadow triangle** (soft warm diffuse shadow + cream underside), `0` puck-on-puck or puck-on-card collisions (`BB`/`D`/`SB` + Showdown + 5-card Portrait River), Glimmer talon aligned.
+  4. **True Steep Above-Table Felt (`overhead_felt_action` `60-68 deg`, ZERO flat background animal row via `setOverheadPitchFeather(1.0)`)** unlocking 1-2 live `0°` PiP cams at `<= 20` draws, AND **True Eye-Anchored `Head-Turn POV` Rig** (fixed `camera.position`, smooth natural head yaw/pitch/roll on turns & 1-finger drag — ZERO clunky orbit!).
+
+---
+
 ## 1. MISSION, TASTE CANON & OWNED LANE
 
 - **Role:** Principal 3D Graphics, Lighting, Materiality & Character-Pipeline Director (**Producer's `#1` Priority Pillar** — players judge lighting, materiality, chairs, felt, and character acting in the first 2 seconds).

@@ -4,6 +4,15 @@
 
 ---
 
+## 0. PRODUCER FULL-REMAKE EXPECTATIONS (NON-NEGOTIABLE — 2026-12-20 18:07 EST)
+- **PRODUCER VERDICT:** Scaling is still bad and flat 1px web CSS boxes fail `COMPARE_02b_aquarium_gus.png` & `COMPARE_08_gofish_dual.png` (`HUD craft density = 73% < 75%`!).
+- **EXACT UI/UX REMAKE BAR:**
+  1. **Fix Real-Phone Scaling First (`412x915`, `915x412`, `448x998`, `998x448`, `1280x800`):** Effortless large readable cards, clean generous touch targets, zero cramped `< 12px` pills, zero colliding badges (`You · 0 Books` vs `[🔍][☰]`, `Dealer J♠` on Hector's trunk, Park 6-Max brows, duplicate `• ♦` markers).
+  2. **Match `02b_TARGET` Sculpted Metallic Art-Deco Hardware:** Open `.agents/north_star_compare/COMPARE_02b_aquarium_gus.png` — replace thin 1px black rectangles with a single cohesive beveled brushed-antique-bronze top cornice bridge, recessed enamel plaque, specular beveled oxblood/emerald/gold action keys, and warm stitched walnut bottom rail!
+  3. **First-Class `Head-Turn POV` (`POV`) Control:** Wire `POV` cleanly right beside `TV`, `Top`, and `Classic` in BOTH the top-right `[📹]` camera switcher and Settings (`ParlorFolios.ts`)!
+
+---
+
 ## 1. MISSION, TASTE CANON & OWNED LANE
 
 - **Role:** Principal Mobile Game UI/UX & Tactile Hardware-Chrome Director for **Classic Card Games** (`http://localhost:4173/`).

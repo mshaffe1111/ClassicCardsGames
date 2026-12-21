@@ -119,7 +119,11 @@ const CYCLO_CENTER_Z = 12.45;
 const VISTA_HALF_X = 2.42;
 const VISTA_SPAN_X = VISTA_HALF_X * 2.0; // 4.84m
 const KITCHEN_Y_BOT = -1.25;
-const AQUARIUM_Y_BOT = -1.20;
+const AQUARIUM_Y_BOT = -0.76;
+const AQUARIUM_Y_SPAN = 1.48;
+const AQUARIUM_U_CENTER = 0.538;
+const AQUARIUM_U_SPAN_X = 2.76;
+const AQUARIUM_ROOT_Z_SHIFT = 0.96;
 const CONSERVATORY_Y_BOT = -1.32;
 const PULLMAN_Y_BOT = -1.24;
 const VISTA_Y_SPAN = 1.88;
@@ -478,6 +482,18 @@ function createKitchenLivingGeometry(): THREE.BufferGeometry {
  * All underwater creatures are column-masked in fragment shader so they swim authentically BEHIND
  * the solid Art-Deco verdigris-bronze divider columns!
  */
+function aquariumVistaUvToWorld(
+  u: number,
+  v: number,
+  zFrontOffset = 0.16,
+): [number, number, number] {
+  const x = (u - AQUARIUM_U_CENTER) * AQUARIUM_U_SPAN_X;
+  const y = AQUARIUM_Y_BOT + v * AQUARIUM_Y_SPAN;
+  const clampedX = Math.max(-CYCLO_RADIUS * 0.82, Math.min(CYCLO_RADIUS * 0.82, x));
+  const z = CYCLO_CENTER_Z - Math.sqrt(CYCLO_RADIUS * CYCLO_RADIUS - clampedX * clampedX) + zFrontOffset;
+  return [x, y, z];
+}
+
 function createAquariumLivingGeometry(): THREE.BufferGeometry {
   const b = createBuilder();
 
@@ -485,14 +501,15 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
   //    and stretched vertical green streaks behind East-seat Cleo close-ups. Pelagic Manta Ray, Moon Jellyfish,
   //    reef fish schools & rising micro-bubbles remain 100% active behind the Art-Deco tank glass!)
 
-  // 2. Two translucent pulsing Moon Jellyfish framed cleanly in the open turquoise water gaps clear of Gus & Hector!
+  // 2. Two translucent pulsing Moon Jellyfish framed cleanly per North Star 02b:
+  //    jellies[0] floats beside Gus's viewer-left ear inside the sunlit main bay; jellies[1] in the right arched bay!
   const jellies: Array<{ u: number; v: number; w: number; phase: number; zOff: number }> = [
-    { u: 0.242, v: 0.57, w: 0.25, phase: 0.6, zOff: 0.22 },
-    { u: 0.712, v: 0.59, w: 0.23, phase: 3.5, zOff: 0.22 },
+    { u: 0.435, v: 0.545, w: 0.23, phase: 0.6, zOff: 0.16 },
+    { u: 0.822, v: 0.575, w: 0.18, phase: 3.5, zOff: 0.16 },
   ];
   for (const j of jellies) {
     const h = j.w / 0.737;
-    const [jx, jy, jz] = vistaUvToWorld(j.u, j.v, j.zOff, AQUARIUM_Y_BOT);
+    const [jx, jy, jz] = aquariumVistaUvToWorld(j.u, j.v, j.zOff);
     appendSubdividedPatch(b, {
       x0: -j.w * 0.5,
       x1: j.w * 0.5,
@@ -510,7 +527,7 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
 
   // 3. Distant right-to-left school of shimmering reef fish (upper pelagic depth)
   {
-    const w = 0.34;
+    const w = 0.28;
     const h = w / 1.482;
     appendSubdividedPatch(b, {
       x0: -w * 0.5,
@@ -524,14 +541,14 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
       uvRect: AQUARIUM_UV.fish_school,
       propKind: 11,
       // params: [laneIdx=1 (distant R->L), yBase, speed, phase]
-      params: [1.0, AQUARIUM_Y_BOT + 0.56 * VISTA_Y_SPAN, 0.20, 0.62],
+      params: [1.0, AQUARIUM_Y_BOT + 0.54 * AQUARIUM_Y_SPAN, 0.20, 0.62],
       flipU: true,
     });
   }
 
   // 4. Graceful gliding Ocean Manta Ray sweeping across the upper-mid sunlit pelagic tank span!
   {
-    const w = 0.62;
+    const w = 0.52;
     const h = w / 2.018;
     appendSubdividedPatch(b, {
       x0: -w * 0.5,
@@ -544,13 +561,13 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
       rows: 2,
       uvRect: AQUARIUM_UV.manta,
       propKind: 10,
-      params: [0.0, AQUARIUM_Y_BOT + 0.61 * VISTA_Y_SPAN, 0.0, 1.0],
+      params: [0.0, AQUARIUM_Y_BOT + 0.62 * AQUARIUM_Y_SPAN, 0.0, 1.0],
     });
   }
 
   // 5. Foreground left-to-right school of 5 golden-amber & turquoise reef fish cruising mid-water!
   {
-    const w = 0.46;
+    const w = 0.36;
     const h = w / 1.482;
     appendSubdividedPatch(b, {
       x0: -w * 0.5,
@@ -564,18 +581,18 @@ function createAquariumLivingGeometry(): THREE.BufferGeometry {
       uvRect: AQUARIUM_UV.fish_school,
       propKind: 11,
       // params: [laneIdx=0 (foreground L->R), yBase, speed, phase]
-      params: [0.0, AQUARIUM_Y_BOT + 0.51 * VISTA_Y_SPAN, 0.28, 0.24],
+      params: [0.0, AQUARIUM_Y_BOT + 0.44 * AQUARIUM_Y_SPAN, 0.28, 0.24],
     });
   }
 
   // 6. Rising luminous pelagic micro-bubbles / abyssal plankton motes drifting gently upward inside the sunlit glass tank (+0 draw calls!)
   const aqBubbles: Array<[number, number, number, number]> = [
-    [-0.46, 0.08, -2.05, 0.14],
-    [-0.12, 0.16, -2.12, 0.42],
-    [0.24, 0.06, -2.08, 0.68],
-    [0.52, 0.18, -2.04, 0.89],
-    [-0.28, 0.24, -2.14, 0.27],
-    [0.36, 0.28, -2.10, 0.56],
+    [-0.46, -0.05, -2.35, 0.14],
+    [-0.22, 0.04, -2.36, 0.42],
+    [-0.08, -0.08, -2.35, 0.68],
+    [0.86, 0.06, -2.34, 0.89],
+    [-0.36, 0.12, -2.36, 0.27],
+    [0.98, 0.14, -2.34, 0.56],
   ];
   for (const [bx, by, bz, bph] of aqBubbles) {
     const r = 0.011;
@@ -988,24 +1005,34 @@ export class IndoorLivingWorld {
         .replace(
           '#include <color_fragment>',
           `#include <color_fragment>
-           // Monotonic soft-knee horizontal mapping: 1:1 undistorted across |x| <= 2.32m, smooth edge compression on +-0.52 rad orbits!
+           // Monotonic soft-knee horizontal mapping: 1:1 undistorted across center span, smooth edge compression on +-0.52 rad orbits!
+           float isAqMode = step(abs(uIndoorMode - 2.0), 0.4);
            float absWx = abs(vIndoorWorld.x);
            float signWx = vIndoorWorld.x >= 0.0 ? 1.0 : -1.0;
-           float excessX = max(0.0, absWx - 2.32);
-           float exK = exp(-2.0 * excessX / 1.45);
+           float kneeStartX = mix(2.32, 1.44, isAqMode);
+           float excessX = max(0.0, absWx - kneeStartX);
+           float exK = exp(-2.0 * excessX / mix(1.45, 0.95, isAqMode));
            float softKnee = (1.0 - exK) / (1.0 + exK);
-           float compressedX = signWx * (min(absWx, 2.32) + 0.56 * softKnee);
+           float compressedX = signWx * (min(absWx, kneeStartX) + mix(0.56, 0.32, isAqMode) * softKnee);
            // On Pullman, stop main vista right edge cleanly at u=0.952 before the cut-off bright sconce at u=0.968..1.0!
            float maxU = abs(uIndoorMode - 4.0) < 0.4 ? 0.952 : 0.995;
-           float uVista = clamp(0.5 + compressedX / 4.84, 0.005, maxU);
-           // Transition flanks 100% into solid venue architecture STRICTLY BEFORE uVista reaches 0.005 or 0.995 (zero horizontal barcode smears on EITHER left or right side!)
-           float flankBlend = smoothstep(2.04, 2.36, absWx);
+           // North Star 02b Aquarium: uCenter=0.538, spanX=2.76 frames sunlit tank + jellyfish on Left AND riveted pier + BOTH warm 2700K lanterns cleanly viewer-right of Gus!
+           float uCenter = mix(0.5, 0.538, isAqMode);
+           float uSpanX = mix(4.84, 2.76, isAqMode);
+           float uVista = clamp(uCenter + compressedX / uSpanX, 0.005, maxU);
+           // [BUG-RM2-07A] Transition Aquarium flanks cleanly into riveted steel panels BEFORE softKnee ever smears the outer wall sconce!
+           float flankBlend = mix(
+             smoothstep(2.04, 2.36, absWx),
+             smoothstep(1.30, 1.44, absWx),
+             isAqMode
+           );
 
            float vBaseY = abs(uIndoorMode - 1.0) < 0.4 ? -1.25
-                        : (abs(uIndoorMode - 2.0) < 0.4 ? -1.20
+                        : (isAqMode > 0.5 ? -0.76
                         : (abs(uIndoorMode - 3.0) < 0.4 ? -1.32 : -1.24));
-           float vSpanY = abs(uIndoorMode - 1.0) < 0.4 || abs(uIndoorMode - 2.0) < 0.4 ? 1.88
-                        : (abs(uIndoorMode - 3.0) < 0.4 ? 2.30 : 2.20);
+           float vSpanY = abs(uIndoorMode - 1.0) < 0.4 ? 1.88
+                        : (isAqMode > 0.5 ? 1.48
+                        : (abs(uIndoorMode - 3.0) < 0.4 ? 2.30 : 2.20));
            float rawV = (vIndoorWorld.y - vBaseY) / vSpanY;
            float imgV = clamp(rawV, 0.005, 0.995);
            vec2 sampleUv = vec2(uVista, imgV);
@@ -1030,9 +1057,19 @@ export class IndoorLivingWorld {
              sampleUv.x = clamp(sampleUv.x + sin(uIndoorTime * 1.35 + imgV * 8.5 + uVista * 6.0) * 0.00085 * gardenZone, 0.005, 0.995);
            }
 
-           // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups (ZERO 9-tap ring ghosting or double curtain rods!)
-           float dofLodBias = (uLensBlur > 0.02 && rawV > 0.0) ? clamp(uLensBlur, 0.0, 1.0) * 1.65 : 0.0;
+           // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups + crisp 4-tap unsharp micro-detail sharpening when in focus!
+           float dofLodBias = (uLensBlur > 0.02 && rawV > 0.0) ? clamp(uLensBlur, 0.0, 1.0) * 1.45 : 0.0;
            vec3 col = texture2D(uVistaMap, sampleUv, dofLodBias).rgb;
+           if (dofLodBias < 0.25 && rawV > 0.02 && rawV < 0.96 && flankBlend < 0.5) {
+             vec2 duv = vec2(1.0 / 1600.0, 1.0 / 900.0);
+             vec3 avg4 = 0.25 * (
+               texture2D(uVistaMap, sampleUv + vec2(duv.x, 0.0)).rgb +
+               texture2D(uVistaMap, sampleUv - vec2(duv.x, 0.0)).rgb +
+               texture2D(uVistaMap, sampleUv + vec2(0.0, duv.y)).rgb +
+               texture2D(uVistaMap, sampleUv - vec2(0.0, duv.y)).rgb
+             );
+             col = clamp(col + clamp((col - avg4) * 0.78, vec3(-0.06), vec3(0.20)), vec3(0.0), vec3(1.5));
+           }
 
            if (abs(uIndoorMode - 1.0) < 0.4) {
              // GRANDMA'S MORNING KITCHEN:
@@ -1086,60 +1123,86 @@ export class IndoorLivingWorld {
                col = mix(col, oakPlinth, botT);
              }
            } else if (abs(uIndoorMode - 2.0) < 0.4) {
-             // ABYSSAL AQUARIUM GALLERY:
-             // 1. Soft underwater sun-shaft shimmer & turquoise water luminance breathing inside the 3 glass bays
+             // ABYSSAL AQUARIUM GALLERY (BT.709 Greyscale Calibrated vs 02b_TARGET):
+             // 1. Soft underwater sun-shaft shimmer inside the 2 glass bays (attenuated over bright upper water so zero white >225 clip!)
              float shaftCoord = uVista * 11.5 - imgV * 2.8;
              float sA = pow(0.5 + 0.5 * sin(shaftCoord + uIndoorTime * 0.55), 3.0);
              float sB = pow(0.5 + 0.5 * sin(shaftCoord * 1.65 - uIndoorTime * 0.42 + 1.3), 3.4);
              float topWaterFade = smoothstep(0.18, 0.72, imgV);
-             col += vec3(0.055, 0.205, 0.245) * (sA * 0.58 + sB * 0.42) * aqBayMask * topWaterFade * (0.85 * uMoodA.z);
+             float preWaterLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+             float brightWaterDamp = 1.0 - smoothstep(0.24, 0.58, preWaterLum);
+             col += vec3(0.032, 0.125, 0.158) * (sA * 0.58 + sB * 0.42) * aqBayMask * topWaterFade * (0.45 + 0.55 * brightWaterDamp) * (0.80 * uMoodA.z);
 
-             // 1b. Gently dim harsh bright-white upper skylight glass (imgV > 0.90) toward atmospheric deepwater gallery cyan glass
-             float skylightDim = smoothstep(0.89, 0.98, imgV) * step(0.0, rawV);
-             col = mix(col, col * vec3(0.26, 0.46, 0.54) + vec3(0.015, 0.042, 0.050), skylightDim * 0.76);
+             // 1b. [PROD-GREYSCALE-CAL] Pull down blown-white upper aquarium transom glass & sunlit water surface (imgV=0.38..1.0)
+             //     into lush deep pelagic cyan-teal (matching 02b_TARGET p90=164.5, p95=189.5, hot>165 <= 11%!) without darkening riveted ironwork!
+             float waterLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+             float upperWaterMask = smoothstep(0.36, 0.86, imgV) * step(0.0, rawV);
+             float brightGlassMask = smoothstep(0.16, 0.56, waterLum);
+             col *= mix(vec3(1.0), vec3(0.64, 0.80, 0.86), upperWaterMask * brightGlassMask * 0.82);
+             float skylightDim = smoothstep(0.84, 0.995, imgV) * step(0.0, rawV);
+             col = mix(col, col * vec3(0.66, 0.82, 0.88) + vec3(0.012, 0.030, 0.038), skylightDim * 0.62);
 
-             // 2. North Star 02b: Warm 2700K incandescent glow breath on the twin riveted bulkhead ship lanterns
-             //    (u=0.654, imgV=0.415 dome lantern + u=0.688, imgV=0.702 upper wall sconce) plus outer gallery sconces!
-             float dShipMain = length((vec2(uVista, imgV) - vec2(0.654, 0.415)) * vec2(1.7, 1.0));
-             float dShipTop = length((vec2(uVista, imgV) - vec2(0.688, 0.702)) * vec2(2.2, 1.2));
+             // 2. North Star 02b: Warm 2700K incandescent bulbs STRICTLY inside the two caged ship bulkhead lanterns
+             //    (calibrated warm amber-gold core <= 210 lum so cage bars & golden glow read crisply — ZERO pure #FFFFFF >225 clip!)
+             float dShipMain = length((vec2(uVista, imgV) - vec2(0.654, 0.415)) * vec2(1.65, 1.0));
+             float dShipTop = length((vec2(uVista, imgV) - vec2(0.688, 0.702)) * vec2(2.1, 1.15));
              float dSconceL = length((vec2(uVista, imgV) - vec2(0.038, 0.480)) * vec2(2.0, 1.0));
              float dSconceR = length((vec2(uVista, imgV) - vec2(0.962, 0.480)) * vec2(2.0, 1.0));
-             float shipMainGlow = (1.0 - smoothstep(0.015, 0.155, dShipMain)) * 0.92 + (1.0 - smoothstep(0.01, 0.055, dShipMain)) * 0.65;
-             float shipTopGlow = (1.0 - smoothstep(0.012, 0.105, dShipTop)) * 0.72 + (1.0 - smoothstep(0.008, 0.042, dShipTop)) * 0.55;
-             float outerSconce = max(1.0 - smoothstep(0.015, 0.095, dSconceL), 1.0 - smoothstep(0.015, 0.095, dSconceR));
-             float sconceBreath = 0.88 + 0.12 * sin(uIndoorTime * 2.1);
-             col += vec3(0.42, 0.24, 0.072) * (shipMainGlow + shipTopGlow * 0.85) * sconceBreath;
-             col += vec3(0.24, 0.14, 0.042) * outerSconce * sconceBreath;
+             float shipMainCore = (1.0 - smoothstep(0.008, 0.056, dShipMain)) * 0.44 + (1.0 - smoothstep(0.016, 0.138, dShipMain)) * 0.26;
+             float shipTopCore = (1.0 - smoothstep(0.006, 0.044, dShipTop)) * 0.40 + (1.0 - smoothstep(0.014, 0.108, dShipTop)) * 0.22;
+             float outerSconce = max(1.0 - smoothstep(0.012, 0.086, dSconceL), 1.0 - smoothstep(0.012, 0.086, dSconceR));
+             float sconceBreath = 0.95 + 0.05 * sin(uIndoorTime * 2.1);
+             float darkIronBoost = smoothstep(0.015, 0.18, dot(col, vec3(0.3, 0.5, 0.2)));
+             // Warm amber tint on already-bright lantern glass prevents white-channel blowout while keeping rich 2700K warmGlowPct!
+             float inLanternBulb = clamp((1.0 - smoothstep(0.010, 0.058, dShipMain)) + (1.0 - smoothstep(0.008, 0.048, dShipTop)), 0.0, 1.0);
+             col *= mix(vec3(1.0), vec3(0.92, 0.74, 0.42), inLanternBulb * 0.65);
+             col += vec3(0.72, 0.38, 0.075) * (shipMainCore + shipTopCore * 0.92) * (0.55 + 0.45 * darkIronBoost) * sconceBreath;
+             col += vec3(0.34, 0.19, 0.045) * outerSconce * sconceBreath;
 
-             // 2b. Deepen & softly vignette ONLY the low floor basalt curb (imgV < 0.15) so the riveted pier & lanterns stay crisp & rich!
-             float lowerWallVignette = 1.0 - smoothstep(0.04, 0.16, imgV);
-             col *= mix(vec3(1.0), vec3(0.46, 0.52, 0.54), lowerWallVignette * 0.68);
-
-             // 3. Clean architectural orbital flank continuation (deep textured dark basalt & recessed Art-Deco bronze wall panels — ZERO vertical green sine stripes!)
-             if (flankBlend > 0.001) {
-               float wallVignette = mix(0.92, 0.42, smoothstep(2.15, 4.40, absWx));
-               float panelSeam = 1.0 - smoothstep(0.004, 0.016, abs(fract(vIndoorWorld.x * 0.95) - 0.5));
-               float dadoBand = smoothstep(0.22, 0.25, imgV) * (1.0 - smoothstep(0.27, 0.31, imgV));
-               float stoneMicro = 0.94 + 0.06 * sin(vIndoorWorld.x * 31.0 + vIndoorWorld.y * 19.0) * cos(vIndoorWorld.x * 17.0 - vIndoorWorld.y * 23.0);
-               vec3 basaltPanel = mix(vec3(0.012, 0.022, 0.028), vec3(0.024, 0.040, 0.046), smoothstep(0.18, 0.78, imgV)) * stoneMicro;
-               basaltPanel *= 1.0 - panelSeam * 0.36;
-               basaltPanel += vec3(0.032, 0.026, 0.014) * dadoBand * 0.55;
-               col = mix(col, basaltPanel * wallVignette, flankBlend);
+             // 2b. Luminance-preserving Ansel-Adams highlight shoulder across Aquarium backdrop:
+             //     Eliminates >225 blown white pixels on upper water & lantern cores while preserving lush 2700K amber chroma & deep ironwork!
+             float aqLumPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
+             if (aqLumPost > 0.22) {
+               float aqSoftPeak = 0.22 + (aqLumPost - 0.22) / (1.0 + (aqLumPost - 0.22) * 1.25);
+               col *= aqSoftPeak / max(aqLumPost, 0.0001);
              }
 
-             // 4. Deep Shadowed Art-Deco Verdigris-Bronze Rotunda Soffit raised to rawV > 0.955 (ZERO low ceiling bars in close-up / Split-Screen!)
+             // 2c. Preserve rich verdigris-slate lower wall & gentle shadow-toe above lum<16 ([BUG-RM2-04B]!)
+             float lowerWallVignette = 1.0 - smoothstep(0.04, 0.16, imgV);
+             col *= mix(vec3(1.0), vec3(0.78, 0.84, 0.86), lowerWallVignette * 0.45);
+             col = max(col, vec3(0.018, 0.032, 0.038));
+
+             // 3. [BUG-RM1-04B] Crisp riveted Nautilus steel bulkhead plates, vertical iron ribs, brass rivets & warm wall sconce reflections (ZERO blurry dark void!)
+             if (flankBlend > 0.001) {
+               float wallVignette = mix(0.96, 0.56, smoothstep(1.85, 4.20, absWx));
+               float panelSeamV = 1.0 - smoothstep(0.005, 0.018, abs(fract(vIndoorWorld.x * 1.15) - 0.5));
+               float panelSeamH = 1.0 - smoothstep(0.005, 0.018, abs(fract(vIndoorWorld.y * 1.40) - 0.5));
+               float rivetX = abs(fract(vIndoorWorld.x * 1.15) - 0.45);
+               float rivetY = abs(fract(vIndoorWorld.y * 8.4) - 0.5);
+               float rivetDot = (1.0 - smoothstep(0.012, 0.024, rivetX)) * (1.0 - smoothstep(0.14, 0.26, rivetY));
+               float dadoBand = smoothstep(0.22, 0.25, imgV) * (1.0 - smoothstep(0.27, 0.31, imgV));
+               float ironGrain = 0.90 + 0.10 * sin(vIndoorWorld.x * 38.0 + vIndoorWorld.y * 24.0) * cos(vIndoorWorld.x * 19.0 - vIndoorWorld.y * 31.0);
+               float sconcePool = exp(-pow((absWx - 1.85) * 1.4, 2.0) - pow((imgV - 0.50) * 3.0, 2.0));
+               vec3 steelPanel = mix(vec3(0.020, 0.036, 0.042), vec3(0.038, 0.060, 0.066), smoothstep(0.16, 0.80, imgV)) * ironGrain;
+               steelPanel *= 1.0 - max(panelSeamV, panelSeamH * 0.7) * 0.46;
+               steelPanel += vec3(0.085, 0.064, 0.032) * (rivetDot * 0.55 + dadoBand * 0.42);
+               steelPanel += vec3(0.14, 0.078, 0.022) * sconcePool * 0.65;
+               col = mix(col, steelPanel * wallVignette, flankBlend);
+             }
+
+             // 4. Rich Lit Art-Deco Verdigris-Bronze Rotunda Soffit raised to rawV > 0.955 ([BUG-RM2-04B] zero crushed #000000 ceiling band!)
              if (rawV > 0.955) {
                float domeT = smoothstep(0.958, 1.030, rawV);
                float vaultDepth = smoothstep(0.97, 1.55, rawV);
-               vec3 deepCoffer = mix(vec3(0.014, 0.030, 0.036), vec3(0.005, 0.012, 0.016), vaultDepth);
+               vec3 deepCoffer = mix(vec3(0.042, 0.072, 0.082), vec3(0.026, 0.048, 0.056), vaultDepth);
                col = mix(col, deepCoffer, domeT);
              }
 
-             // 5. Below rawV < 0.015 (behind dark basalt gallery curb): smooth abyssal basalt plinth (ZERO vertical CLAMP_TO_EDGE barcode smear!)
+             // 5. Below rawV < 0.015 (behind dark basalt gallery curb): rich slate basalt plinth (ZERO vertical CLAMP_TO_EDGE barcode smear or dead black!)
              if (rawV < 0.015) {
                float botT = 1.0 - smoothstep(-0.025, 0.015, rawV);
                float botDepth = smoothstep(0.0, 0.32, max(0.0, -rawV));
-               vec3 basaltPlinth = mix(vec3(0.018, 0.032, 0.036), vec3(0.008, 0.014, 0.017), botDepth);
+               vec3 basaltPlinth = mix(vec3(0.032, 0.052, 0.058), vec3(0.022, 0.038, 0.044), botDepth);
                col = mix(col, basaltPlinth, botT);
              }
            } else if (abs(uIndoorMode - 3.0) < 0.4) {
@@ -1401,6 +1464,16 @@ export class IndoorLivingWorld {
              col *= mix(1.0, 1.0 - 0.42 * uMoodB.y, edgeDram);
            }
 
+           // [PROD-GREYSCALE-CAL] Universal luminance-preserving highlight shoulder for Kitchen window, Pullman lampshade,
+           // Conservatory hearth & Velvet sconces (Aquarium already applies its calibrated 0.22 shoulder above) — ZERO >225 white blowouts!
+           if (abs(uIndoorMode - 2.0) >= 0.4) {
+             float roomLumPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
+             if (roomLumPost > 0.28) {
+               float roomSoftPeak = 0.28 + (roomLumPost - 0.28) / (1.0 + (roomLumPost - 0.28) * 1.25);
+               col *= roomSoftPeak / max(roomLumPost, 0.0001);
+             }
+           }
+
            diffuseColor.rgb = col;`,
         );
     };
@@ -1526,17 +1599,30 @@ export class IndoorLivingWorld {
           // Project fragment ray onto panorama cylinder R=15 for Aquarium (2) + Conservatory (3) + Pullman (4) + Velvet (5)
           // so arched windows, bronze columns, curtains & firebox masks have ZERO parallax drift across all camera angles!
           bool useRayProj = uMode > 1.5;
+          bool isAqAtm = abs(uMode - 2.0) < 0.4;
           vec3 pRef = useRayProj ? atmProjectToPanorama(vAtmWorld) : vAtmWorld;
           float maxU = abs(uMode - 4.0) < 0.4 ? 0.952 : 0.995;
-          float u = useRayProj ? atmSoftKneeU(pRef.x, maxU) : (0.5 + vAtmWorld.x / 4.84);
+          float u;
+          if (isAqAtm) {
+            // [BUG-RM1-01] Sync 1:1 with panorama 2-bay Nautilus coordinates (uCenter=0.538, spanX=2.76, yBot=-0.76, ySpan=1.48) — KILLS milky white bayM box behind Gus's ear!
+            float absAx = abs(pRef.x);
+            float signAx = pRef.x >= 0.0 ? 1.0 : -1.0;
+            float exAx = max(0.0, absAx - 1.44);
+            float kAx = exp(-2.0 * exAx / 0.95);
+            float compAx = signAx * (min(absAx, 1.44) + 0.32 * ((1.0 - kAx) / (1.0 + kAx)));
+            u = clamp(0.538 + compAx / 2.76, 0.005, maxU);
+          } else {
+            u = useRayProj ? atmSoftKneeU(pRef.x, maxU) : (0.5 + vAtmWorld.x / 4.84);
+          }
           float atmBaseY = abs(uMode - 1.0) < 0.4 ? -1.25
-                         : (abs(uMode - 2.0) < 0.4 ? -1.20
+                         : (isAqAtm ? -0.76
                          : (abs(uMode - 3.0) < 0.4 ? -1.32 : -1.24));
-          float atmSpanY = abs(uMode - 1.0) < 0.4 || abs(uMode - 2.0) < 0.4 ? 1.88
-                         : (abs(uMode - 3.0) < 0.4 ? 2.30 : 2.20);
+          float atmSpanY = abs(uMode - 1.0) < 0.4 ? 1.88
+                         : (isAqAtm ? 1.48
+                         : (abs(uMode - 3.0) < 0.4 ? 2.30 : 2.20));
           float v = (pRef.y - atmBaseY) / atmSpanY;
           if (!useRayProj && (u < 0.005 || u > 0.995 || v < 0.01 || v > 1.15)) discard;
-          if (useRayProj && (abs(pRef.x) > 2.46 || v < 0.005 || v > 1.05)) discard;
+          if (useRayProj && (abs(pRef.x) > (isAqAtm ? 1.82 : 2.46) || v < 0.005 || v > 1.05)) discard;
 
           if (abs(uMode - 1.0) < 0.4) {
             // GRANDMA'S MORNING KITCHEN:
@@ -1557,47 +1643,24 @@ export class IndoorLivingWorld {
             vec3 sunCol = mix(vec3(1.0, 0.93, 0.74), vec3(1.18, 1.10, 0.88), godShaft * 0.55);
             gl_FragColor = vec4(sunCol, totalA);
           } else if (abs(uMode - 2.0) < 0.4) {
-            // ABYSSAL AQUARIUM GALLERY:
-            // Strict camera-ray-projected 3-curved-arch glass bay mask (respects verdigris-bronze columns & curved arch spandrels!)
-            float noAqFlank = 1.0 - smoothstep(2.26, 2.38, abs(pRef.x));
-            float baySpanL = clamp((u - 0.078) / 0.256, 0.0, 1.0);
-            float vTopL = mix(0.830, 0.770, baySpanL);
-            float cutL = clamp((v - (vTopL - 0.068)) / 0.068, 0.0, 1.0);
-            float inL = 0.036 * (1.0 - sqrt(max(0.0, 1.0 - cutL * cutL)));
-            float bayL = smoothstep(0.076 + inL, 0.088 + inL, u) * (1.0 - smoothstep(0.326 - inL, 0.338 - inL, u))
-                       * (1.0 - smoothstep(vTopL - 0.014, vTopL + 0.004, v));
-
-            float vTopM = 0.768;
-            float cutM = clamp((v - (vTopM - 0.068)) / 0.068, 0.0, 1.0);
-            float inM = 0.034 * (1.0 - sqrt(max(0.0, 1.0 - cutM * cutM)));
-            float bayM = smoothstep(0.372 + inM, 0.384 + inM, u) * (1.0 - smoothstep(0.614 - inM, 0.626 - inM, u))
-                       * (1.0 - smoothstep(vTopM - 0.014, vTopM + 0.004, v));
-
-            float baySpanR = clamp((u - 0.664) / 0.254, 0.0, 1.0);
-            float vTopR = mix(0.770, 0.830, baySpanR);
-            float cutR = clamp((v - (vTopR - 0.068)) / 0.068, 0.0, 1.0);
-            float inR = 0.036 * (1.0 - sqrt(max(0.0, 1.0 - cutR * cutR)));
-            float bayR = smoothstep(0.660 + inR, 0.672 + inR, u) * (1.0 - smoothstep(0.910 - inR, 0.922 - inR, u))
-                       * (1.0 - smoothstep(vTopR - 0.014, vTopR + 0.004, v));
-
-            float bayMask = clamp(bayL + bayM + bayR, 0.0, 1.0) * smoothstep(0.072, 0.105, v) * noAqFlank;
+            // ABYSSAL AQUARIUM GALLERY ([BUG-RM1-01] FIX): Strictly inside the 2 real Nautilus glass bays (u=[0.09..0.542] & [0.742..0.906]),
+            // ZERO caustic haze over the riveted iron bulkhead pier u=[0.55..0.735] behind Gus's ear & lanterns!
+            float noAqFlank = 1.0 - smoothstep(1.48, 1.72, abs(pRef.x));
+            float bayMain = smoothstep(0.088, 0.110, u) * (1.0 - smoothstep(0.525, 0.546, u));
+            float bayRight = smoothstep(0.742, 0.760, u) * (1.0 - smoothstep(0.892, 0.908, u));
+            float vertBay = smoothstep(0.130, 0.175, v) * (1.0 - smoothstep(0.735, 0.785, v));
+            float bayMask = clamp(bayMain + bayRight, 0.0, 1.0) * vertBay * noAqFlank;
             if (bayMask < 0.01) discard;
 
-            // Organic domain-warped multi-scale underwater caustic ribbons + volumetric pelagic surface god-ray shafts!
+            // Subtle, crisp deep-turquoise underwater caustic ribbons (never milky white!)
             vec2 caustUv = vec2(u * 9.5 + sin(v * 4.5 + uTime * 0.42) * 0.22, v * 5.8 - uTime * 0.14);
             float ribWeb = aqOrganicCaustic(caustUv, uTime);
-            float xWarp = u + sin(v * 8.5 + uTime * 0.62) * 0.018;
-            float sunShaft = pow(0.5 + 0.5 * sin(xWarp * 20.0 - v * 4.8 + uTime * 0.58), 3.6);
-            // Dramatic volumetric pelagic crepuscular shafts fanning downward from the sunlit ocean surface behind the Manta Ray!
-            vec2 surfFan = vec2((u - 0.52) / max(0.25, 1.08 - v), v);
-            float godRayA = pow(0.5 + 0.5 * sin(surfFan.x * 11.5 + uTime * 0.32), 4.2);
-            float godRayB = pow(0.5 + 0.5 * sin(surfFan.x * 18.0 - uTime * 0.24 + 1.7), 5.0);
-            float pelagicRays = (godRayA * 0.62 + godRayB * 0.38) * smoothstep(0.16, 0.78, v) * 0.22;
-            float causticWeb = (ribWeb * 0.18 + sunShaft * 0.11 + pelagicRays) * smoothstep(0.10, 0.74, v);
+            float sunShaft = pow(0.5 + 0.5 * sin((u + sin(v * 8.5 + uTime * 0.62) * 0.014) * 20.0 - v * 4.8 + uTime * 0.58), 4.0);
+            float causticWeb = (ribWeb * 0.11 + sunShaft * 0.07) * smoothstep(0.14, 0.72, v);
 
-            float totalA = clamp(causticWeb * uMoodA.z * bayMask, 0.0, 0.44);
+            float totalA = clamp(causticWeb * uMoodA.z * bayMask, 0.0, 0.16);
             if (totalA < 0.008) discard;
-            vec3 aqCol = mix(vec3(0.28, 0.86, 0.98), vec3(0.84, 1.16, 1.24), clamp(ribWeb * 0.55 + pelagicRays * 2.2, 0.0, 1.0));
+            vec3 aqCol = mix(vec3(0.14, 0.68, 0.84), vec3(0.42, 0.88, 0.98), clamp(ribWeb * 0.65, 0.0, 1.0));
             gl_FragColor = vec4(aqCol, totalA);
           } else if (abs(uMode - 3.0) < 0.4) {
             // SUNLIT GLASS CONSERVATORY:
@@ -2067,7 +2130,8 @@ export class IndoorLivingWorld {
 
         vec3 livProjectToPanorama(vec3 wp) {
           vec3 d = wp - cameraPosition;
-          vec2 o = vec2(cameraPosition.x, cameraPosition.z - 12.45);
+          float aqZShift = abs(uMode - 2.0) < 0.4 ? 0.96 : 0.0;
+          vec2 o = vec2(cameraPosition.x, cameraPosition.z - (12.45 + aqZShift));
           vec2 dxz = d.xz;
           float a = max(1e-5, dot(dxz, dxz));
           float b = dot(o, dxz);
@@ -2077,13 +2141,16 @@ export class IndoorLivingWorld {
           return cameraPosition + d * t;
         }
         float livSoftKneeU(float wx, float maxU) {
+          float isAqM = step(abs(uMode - 2.0), 0.4);
           float absWx = abs(wx);
           float signWx = wx >= 0.0 ? 1.0 : -1.0;
-          float excessX = max(0.0, absWx - 2.32);
-          float exK = exp(-2.0 * excessX / 1.45);
+          float kneeStart = mix(2.32, 1.44, isAqM);
+          float excessX = max(0.0, absWx - kneeStart);
+          float exK = exp(-2.0 * excessX / mix(1.45, 0.95, isAqM));
           float softKnee = (1.0 - exK) / (1.0 + exK);
-          float compressedX = signWx * (min(absWx, 2.32) + 0.56 * softKnee);
-          return clamp(0.5 + compressedX / 4.84, 0.005, maxU);
+          float compressedX = signWx * (min(absWx, kneeStart) + mix(0.56, 0.32, isAqM) * softKnee);
+          // [BUG-RM2-07A] Exact 1:1 parity with panorama uCenter=0.538, spanX=2.76 so Manta Ray & reef fish NEVER swim out of the tank onto solid walls!
+          return clamp(mix(0.5, 0.538, isAqM) + compressedX / mix(4.84, 2.76, isAqM), 0.005, maxU);
         }
         float livPullmanRoundBox(vec2 p, vec2 b, float r) {
           vec2 q = abs(p) - b + vec2(r);
@@ -2162,8 +2229,8 @@ export class IndoorLivingWorld {
             // and NEVER bleed across the solid riveted copper-piped ship-lantern pier (u=0.55..0.735) or bottom basalt curb!
             vec3 pPanoAq = livProjectToPanorama(vWorldPos);
             float paneU = livSoftKneeU(pPanoAq.x, 0.995);
-            float paneV = (pPanoAq.y - (-1.20)) / 1.88;
-            float noAqFlank = 1.0 - smoothstep(2.26, 2.38, abs(pPanoAq.x));
+            float paneV = (pPanoAq.y - (-0.76)) / 1.48;
+            float noAqFlank = 1.0 - smoothstep(1.50, 1.88, abs(pPanoAq.x));
 
             float mainBaySpan = abs((paneU - 0.318) / 0.228);
             float vTopMain = 0.812 - 0.082 * mainBaySpan * mainBaySpan;
@@ -2353,11 +2420,17 @@ export class IndoorLivingWorld {
   /**
    * Synchronously deactivates the indoor living world and disposes active GPU textures (0 microtask yield, 0 GPU texture leaks).
    */
+  public setBackdropOnly(backdropOnly: boolean): void {
+    this.atmosphereMesh.visible = !backdropOnly;
+    this.livingMesh.visible = !backdropOnly;
+  }
+
   public deactivate(): void {
     this.loadSeq += 1;
     this.activeWorldId = null;
     this.livingReady = false;
     this.modeUniform.value = 0;
+    this.root.position.z = 0;
     this.root.visible = false;
     this.disposeActiveTextures();
   }
@@ -2392,6 +2465,9 @@ export class IndoorLivingWorld {
     if (this.livingMesh.geometry !== targetGeom) {
       this.livingMesh.geometry = targetGeom;
     }
+    // North Star 02b: Pull Nautilus Aquarium bulkhead forward (+0.96m -> z=-1.59m, still 0.87m clear behind 6-Max chairs!)
+    // so Gus's silhouette frames directly against the sunlit glass bay & riveted lantern pier instead of a blank floor slab!
+    this.root.position.z = worldId === 'aquarium_slate' ? AQUARIUM_ROOT_Z_SHIFT : 0;
     this.root.visible = true;
 
     // Hydrate vista & atlas textures (synchronously from RAM cache if already visited, else async offline-safe!)

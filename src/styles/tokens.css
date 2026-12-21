@@ -31,18 +31,22 @@
   --cinema-accent: #f2cf7d;
   --cinema-accent-glow: rgba(242, 207, 125, 0.34);
 
-  /* Machined Recessed Velvet-Channel & Brass Detent Hardware (KILLS screaming solid-yellow form bricks!) */
-  --track-well-bg: rgba(5, 6, 10, 0.78);
-  --track-well-border: rgba(244, 211, 130, 0.18);
-  --track-well-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.78), 0 1px 0 rgba(255, 244, 214, 0.08);
-  --detent-active-bg: linear-gradient(180deg, rgba(64, 52, 31, 0.96) 0%, rgba(34, 27, 18, 0.98) 54%, rgba(22, 18, 13, 0.99) 100%);
-  --detent-active-border: rgba(244, 211, 130, 0.76);
-  --detent-active-ink: #fff6dc;
+  /* Machined Recessed Walnut-Slate Channel & Cast Antique-Bronze Detent Hardware (02b parity — ZERO flat black web pills!) */
+  --track-well-bg: linear-gradient(180deg, rgba(13, 20, 28, 0.92) 0%, rgba(19, 28, 38, 0.90) 100%);
+  --track-well-border: rgba(226, 188, 102, 0.34);
+  --track-well-shadow:
+    inset 0 2px 5px rgba(0, 0, 0, 0.78),
+    inset 0 -1px 0 rgba(255, 240, 194, 0.12),
+    0 1px 0 rgba(255, 244, 214, 0.10);
+  --detent-active-bg: linear-gradient(180deg, #674e2d 0%, #412f1b 52%, #281b0f 100%);
+  --detent-active-border: #e8c36c;
+  --detent-active-ink: #fff7df;
   --detent-indicator-brass: linear-gradient(90deg, #c68c28 0%, #ffe6a2 50%, #c68c28 100%);
   --detent-active-shadow:
-    inset 0 1px 0 rgba(255, 248, 224, 0.38),
-    inset 0 -2px 0 rgba(244, 211, 130, 0.82),
-    0 2px 8px rgba(0, 0, 0, 0.56);
+    inset 0 1.5px 0 rgba(255, 248, 224, 0.48),
+    inset 0 -2px 2px rgba(14, 8, 2, 0.84),
+    0 0 0 1px rgba(42, 26, 6, 0.88),
+    0 3px 10px rgba(0, 0, 0, 0.62);
 
   /* Localized Bright-Venue Optical Halo Scrim (closest-side reaches 0% alpha BEFORE box edge — ZERO ghost rectangle!) */
   --bright-venue-scrim: radial-gradient(
@@ -152,31 +156,31 @@
   --enamel-lozenge-bg: linear-gradient(180deg, rgba(24, 29, 36, 0.92) 0%, rgba(13, 17, 22, 0.96) 100%);
   --enamel-lozenge-fold-bg: linear-gradient(180deg, rgba(30, 33, 39, 0.86) 0%, rgba(17, 20, 25, 0.92) 100%);
 
-  /* 3. Deep Recessed Specular Jewel-Enamel Piano Keys (01b / 02b / 04b / 07 / 08) */
-  --jewel-garnet-solid: #531622;
-  --jewel-garnet-bg: linear-gradient(180deg, #8a263a 0%, #5e1726 48%, #3c0d17 100%);
-  --jewel-garnet-border: #cfa45a;
-  --jewel-garnet-ink: #fff6ea;
+  /* 3. Deep Recessed Specular Jewel-Enamel Piano Keys (02b_TARGET saturated oxblood / deep emerald / brushed antique gold) */
+  --jewel-garnet-solid: #551623;
+  --jewel-garnet-bg: linear-gradient(180deg, #762332 0%, #571623 50%, #370c15 100%);
+  --jewel-garnet-border: #d9b260;
+  --jewel-garnet-ink: #fdf3e4;
 
-  --jewel-emerald-solid: #154b32;
-  --jewel-emerald-bg: linear-gradient(180deg, #297c51 0%, #195638 48%, #0e3722 100%);
-  --jewel-emerald-border: #d7ae5e;
-  --jewel-emerald-ink: #f7fff9;
+  --jewel-emerald-solid: #174d33;
+  --jewel-emerald-bg: linear-gradient(180deg, #286e4b 0%, #194d33 52%, #0e301f 100%);
+  --jewel-emerald-border: #dbb564;
+  --jewel-emerald-ink: #f6fff8;
 
-  --jewel-gold-solid: #b78328;
-  --jewel-gold-bg: linear-gradient(180deg, #f6dc8d 0%, #d39f3d 48%, #9d6d1d 100%);
-  --jewel-gold-border: #ffe8a8;
-  --jewel-gold-ink: #1a1104;
+  --jewel-gold-solid: #b7852b;
+  --jewel-gold-bg: linear-gradient(180deg, #e7c26c 0%, #c4933a 50%, #8d621c 100%);
+  --jewel-gold-border: #f8de98;
+  --jewel-gold-ink: #1e1204;
 
-  --jewel-cobalt-solid: #152d4a;
-  --jewel-cobalt-bg: linear-gradient(180deg, #275080 0%, #173456 50%, #0d1f36 100%);
-  --jewel-cobalt-border: #d4aa5b;
+  --jewel-cobalt-solid: #16304e;
+  --jewel-cobalt-bg: linear-gradient(180deg, #244a75 0%, #163354 52%, #0d1f36 100%);
+  --jewel-cobalt-border: #d7ae5e;
   --jewel-cobalt-ink: #f4f8ff;
 
-  --jewel-obsidian-solid: #1d1a16;
-  --jewel-obsidian-bg: linear-gradient(180deg, #362e25 0%, #211b15 52%, #130f0c 100%);
-  --jewel-obsidian-border: #c99e4e;
-  --jewel-obsidian-ink: #faf0d8;
+  --jewel-obsidian-solid: #261d15;
+  --jewel-obsidian-bg: linear-gradient(180deg, #433224 0%, #2a1f16 52%, #19120c 100%);
+  --jewel-obsidian-border: #cfa453;
+  --jewel-obsidian-ink: #f9eed4;
 
   --jewel-key-shadow:
     inset 0 1.5px 0 rgba(255, 248, 220, 0.44),
@@ -199,4 +203,126 @@
   --tv-divider-gold: linear-gradient(180deg, #f6dc8d 0%, #c89a45 50%, #825d21 100%);
   --tv-bezel-radius: 10px;
   --tv-ticker-height: 28px;
+
+  /* ==========================================================================
+     PHASE 2 CANONICAL HARDWARE KIT & Z-LAYER LADDER (Stage 2.0 Contract Lock)
+     Shared 1:1 by src/styles/app.css AND src/presentation/broadcast.css
+     Backed by public/art/ui/*.svg (Zero flat 1px black web-CSS pills!)
+     ========================================================================== */
+
+  /* 5. Canonical Z-Index Ladder (ZERO inline z-index in ParlorTableChrome.ts!) */
+  --z-seat-cue: 11;
+  --z-quick-react-toggle: 12;
+  --z-seat-medallion: 14;
+  --z-broadcast-root: 16;
+  --z-topbar-cornice: 18;
+  --z-topbar: 20;
+  --z-bottom-rail: 22;
+  --z-casino-dock: 26;
+  --z-fold-skip: 29;
+  --z-whisper-sweat: 32;
+  --z-popover: 36;
+  --z-quick-react-bar: 42;
+  --z-ceremony: 48;
+  --z-folio-modal: 64;
+
+  /* 6. Warm Burnished Walnut, Saddle Leather & Sculpted Antique-Bronze Cornice Alloy (02b_TARGET — kills crushed black!) */
+  --leather-rail-solid: #372617;
+  --leather-rail-bg: linear-gradient(180deg, #563d26 0%, #3d2a19 42%, #2b1d11 82%, #20150c 100%);
+  --leather-rail-stitch: rgba(214, 170, 92, 0.46);
+  --leather-rail-shadow:
+    inset 0 2px 0 rgba(255, 240, 194, 0.62),
+    inset 0 4px 0 rgba(30, 19, 8, 0.90),
+    inset 0 -2px 6px rgba(14, 8, 3, 0.68),
+    0 -6px 20px rgba(0, 0, 0, 0.64);
+  --walnut-fascia-grad: linear-gradient(180deg, #4b3520 0%, #352416 56%, #24170d 100%);
+  --brass-cornice-grad: linear-gradient(180deg, #fff0c2 0%, #dfb55c 18%, #a87b2d 58%, #674714 90%, #3a2508 100%);
+  --brass-cornice-bar: linear-gradient(180deg, #8b6a30 0%, #5b431e 48%, #3c2b12 100%);
+  --brass-header-tab-bg: linear-gradient(180deg, #ebd083 0%, #c1923a 54%, #875e1a 100%);
+  --brass-header-tab-ink: #1c1205;
+  --brass-inset-well-bg: linear-gradient(180deg, #1b2a36 0%, #14202a 58%, #0e161e 100%);
+  --brass-rivet-dot: radial-gradient(circle at 35% 30%, #fff6d4 0%, #c99a42 58%, #4d330b 100%);
+
+  /* 7. Antique-Bronze & Recessed Jewel Piano-Key Enamel Alloy (01b / 02b / 03c / 04b) */
+  --jewel-bronze-solid: #3a2a1a;
+  --jewel-bronze-bg: linear-gradient(180deg, #5d452c 0%, #3e2d1c 50%, #261a0f 100%);
+  --jewel-bronze-border: #dfb764;
+  --jewel-bronze-ink: #fbf1d6;
+  --jewel-specular-gloss: linear-gradient(180deg, rgba(255, 240, 200, 0.12) 0%, rgba(255, 232, 180, 0.03) 34%, rgba(0, 0, 0, 0) 50%);
+  --jewel-housing-shadow:
+    inset 0 1.5px 0 rgba(255, 244, 208, 0.42),
+    inset 0 -2px 2px rgba(14, 8, 2, 0.78),
+    0 0 0 1.5px #382307,
+    0 6px 16px rgba(0, 0, 0, 0.68);
+
+  /* 8. Reusable SVG Sculpted Metallic Hardware Plates (Synced 1:1 with public/art/ui/*.svg) */
+  --ui-cornice-bridge-02b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='420' height='54' viewBox='0 0 420 54' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='br-body' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23c9a558'/%3E%3Cstop offset='8%25' stop-color='%239b7838'/%3E%3Cstop offset='28%25' stop-color='%236b5125'/%3E%3Cstop offset='68%25' stop-color='%234e3919'/%3E%3Cstop offset='90%25' stop-color='%2335250e'/%3E%3Cstop offset='100%25' stop-color='%237c5c25'/%3E%3C/linearGradient%3E%3ClinearGradient id='br-wing-well' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%2317232d'/%3E%3Cstop offset='52%25' stop-color='%231e2d39'/%3E%3Cstop offset='100%25' stop-color='%23111a22'/%3E%3C/linearGradient%3E%3ClinearGradient id='br-trim' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%238b6624'/%3E%3Cstop offset='18%25' stop-color='%23f0cd79'/%3E%3Cstop offset='50%25' stop-color='%23fff0c0'/%3E%3Cstop offset='82%25' stop-color='%23f0cd79'/%3E%3Cstop offset='100%25' stop-color='%238b6624'/%3E%3C/linearGradient%3E%3ClinearGradient id='br-cheek' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23e9c570'/%3E%3Cstop offset='26%25' stop-color='%23b48b3f'/%3E%3Cstop offset='72%25' stop-color='%23755521'/%3E%3Cstop offset='100%25' stop-color='%23483210'/%3E%3C/linearGradient%3E%3CradialGradient id='br-rivet' cx='35%25' cy='30%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%23fff6d4'/%3E%3Cstop offset='50%25' stop-color='%23d4a84e'/%3E%3Cstop offset='100%25' stop-color='%234b320b'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect x='0' y='0' width='420' height='54' fill='url(%23br-body)'/%3E%3Crect x='0' y='0' width='420' height='2' fill='url(%23br-trim)' opacity='0.82'/%3E%3Crect x='0' y='2' width='420' height='1' fill='%232c1d07' opacity='0.72'/%3E%3Cpath d='M5 5 H52 L61 14 V40 L52 46 H5 V5 Z' fill='url(%23br-wing-well)' stroke='%23d9b25f' stroke-width='1.4'/%3E%3Cpath d='M7 7 H51 L58.5 14.8 V39.2 L51 44 H7 V7 Z' fill='none' stroke='%23fff0be' stroke-opacity='0.28' stroke-width='0.7'/%3E%3Cpath d='M312 14 L321 5 H415 V46 H321 L312 40 V14 Z' fill='url(%23br-wing-well)' stroke='%23d9b25f' stroke-width='1.4'/%3E%3Cpath d='M314.5 14.8 L322 7 H413 V44 H322 L314.5 39.2 V14.8 Z' fill='none' stroke='%23fff0be' stroke-opacity='0.28' stroke-width='0.7'/%3E%3Crect x='369' y='7' width='2.2' height='37' fill='url(%23br-cheek)' stroke='%231b1205' stroke-width='0.6'/%3E%3Cpath d='M55 2 H74 L84 11 V43 L74 50 H55 L65 41 V13 Z' fill='url(%23br-cheek)' stroke='%232b1b05' stroke-width='1.1'/%3E%3Cpath d='M326 2 H307 L297 11 V43 L307 50 H326 L316 41 V13 Z' fill='url(%23br-cheek)' stroke='%232b1b05' stroke-width='1.1'/%3E%3Cpath d='M77 6 H304 L312 14 V40 L304 46 H77 L69 40 V14 Z' fill='%23171f27' stroke='%23e4be6a' stroke-width='1.6'/%3E%3Cpath d='M79 8.5 H302 L309 15 V39 L302 43.5 H79 L72 39 V15 Z' fill='none' stroke='%23fff2c4' stroke-opacity='0.34' stroke-width='0.75'/%3E%3Ccircle cx='67' cy='9.5' r='2.1' fill='url(%23br-rivet)' stroke='%232a1905' stroke-width='0.7'/%3E%3Ccircle cx='67' cy='44.5' r='2.1' fill='url(%23br-rivet)' stroke='%232a1905' stroke-width='0.7'/%3E%3Ccircle cx='314' cy='9.5' r='2.1' fill='url(%23br-rivet)' stroke='%232a1905' stroke-width='0.7'/%3E%3Ccircle cx='314' cy='44.5' r='2.1' fill='url(%23br-rivet)' stroke='%232a1905' stroke-width='0.7'/%3E%3Ccircle cx='4' cy='49.5' r='2.6' fill='url(%23br-rivet)' stroke='%232a1905' stroke-width='0.8'/%3E%3Ccircle cx='416' cy='49.5' r='2.6' fill='url(%23br-rivet)' stroke='%232a1905' stroke-width='0.8'/%3E%3Crect x='0' y='48.5' width='420' height='3.2' fill='url(%23br-trim)'/%3E%3Crect x='0' y='51.7' width='420' height='2.3' fill='%232c1c06'/%3E%3C/svg%3E");
+  --ui-9slice-cornice: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='48' viewBox='0 0 120 48'%3E%3Cdefs%3E%3ClinearGradient id='bc-metal' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff2c6'/%3E%3Cstop offset='14%25' stop-color='%23e4bc62'/%3E%3Cstop offset='48%25' stop-color='%23ab7e30'/%3E%3Cstop offset='82%25' stop-color='%236b4b16'/%3E%3Cstop offset='100%25' stop-color='%233c2607'/%3E%3C/linearGradient%3E%3ClinearGradient id='bc-inner-bevel' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%234e340c'/%3E%3Cstop offset='50%25' stop-color='%23221606'/%3E%3Cstop offset='100%25' stop-color='%23c99b44'/%3E%3C/linearGradient%3E%3ClinearGradient id='bc-enamel' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23213444'/%3E%3Cstop offset='48%25' stop-color='%23152330'/%3E%3Cstop offset='100%25' stop-color='%230d1720'/%3E%3C/linearGradient%3E%3CradialGradient id='bc-rivet' cx='35%25' cy='30%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%23fff8dc'/%3E%3Cstop offset='52%25' stop-color='%23d4a64c'/%3E%3Cstop offset='100%25' stop-color='%234a310a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M11 1 H109 L119 11 V37 L109 47 H11 L1 37 V11 Z' fill='url(%23bc-metal)' stroke='%23241604' stroke-width='1.5'/%3E%3Cpath d='M13 4.4 H107 L115.6 13 V35 L107 43.6 H13 L4.4 35 V13 Z' fill='url(%23bc-inner-bevel)'/%3E%3Cpath d='M14.5 6 H105.5 L114 14.5 V33.5 L105.5 42 H14.5 L6 33.5 V14.5 Z' fill='url(%23bc-enamel)' stroke='%23080e14' stroke-width='1.1'/%3E%3Cpath d='M15.8 7.8 H104.2 L112.2 15.8 V32.2 L104.2 40.2 H15.8 L7.8 32.2 V15.8 Z' fill='none' stroke='%23f5d788' stroke-opacity='0.46' stroke-width='0.9'/%3E%3Cline x1='12' y1='2.1' x2='108' y2='2.1' stroke='%23fff7dc' stroke-opacity='0.86' stroke-width='1.1'/%3E%3Ccircle cx='10' cy='11.5' r='2.4' fill='url(%23bc-rivet)' stroke='%23261704' stroke-width='0.75'/%3E%3Ccircle cx='110' cy='11.5' r='2.4' fill='url(%23bc-rivet)' stroke='%23261704' stroke-width='0.75'/%3E%3Ccircle cx='10' cy='36.5' r='2.4' fill='url(%23bc-rivet)' stroke='%23261704' stroke-width='0.75'/%3E%3Ccircle cx='110' cy='36.5' r='2.4' fill='url(%23bc-rivet)' stroke='%23261704' stroke-width='0.75'/%3E%3C/svg%3E");
+  --ui-9slice-dialogue: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='64' viewBox='0 0 160 64'%3E%3Cdefs%3E%3ClinearGradient id='bd-metal' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff2c6'/%3E%3Cstop offset='16%25' stop-color='%23e3ba60'/%3E%3Cstop offset='52%25' stop-color='%23a5792d'/%3E%3Cstop offset='84%25' stop-color='%23684815'/%3E%3Cstop offset='100%25' stop-color='%233a2507'/%3E%3C/linearGradient%3E%3ClinearGradient id='bd-inner-bevel' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%233b2608'/%3E%3Cstop offset='50%25' stop-color='%231b1104'/%3E%3Cstop offset='100%25' stop-color='%23cfa34b'/%3E%3C/linearGradient%3E%3ClinearGradient id='bd-body' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23223544' stop-opacity='0.96'/%3E%3Cstop offset='48%25' stop-color='%23172633' stop-opacity='0.97'/%3E%3Cstop offset='100%25' stop-color='%23101b25' stop-opacity='0.98'/%3E%3C/linearGradient%3E%3CradialGradient id='bd-rivet' cx='35%25' cy='30%25' r='68%25'%3E%3Cstop offset='0%25' stop-color='%23fff8dc'/%3E%3Cstop offset='52%25' stop-color='%23d5a84e'/%3E%3Cstop offset='100%25' stop-color='%23482f0a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Cpath d='M10 1 H150 L159 10 V54 L150 63 H10 L1 54 V10 Z' fill='url(%23bd-metal)' stroke='%23221404' stroke-width='1.5'/%3E%3Cpath d='M12.2 4.4 H147.8 L155.6 12.2 V51.8 L147.8 59.6 H12.2 L4.4 51.8 V12.2 Z' fill='url(%23bd-inner-bevel)'/%3E%3Cpath d='M13.6 6 H146.4 L154 13.6 V50.4 L146.4 58 H13.6 L6 50.4 V13.6 Z' fill='url(%23bd-body)' stroke='%23080e14' stroke-width='1.1'/%3E%3Cpath d='M15 7.8 H145 L152.2 15 V49 L145 56.2 H15 L7.8 49 V15 Z' fill='none' stroke='%23f5d88a' stroke-opacity='0.52' stroke-width='0.95'/%3E%3Cline x1='12' y1='2.2' x2='148' y2='2.2' stroke='%23fff7dc' stroke-opacity='0.86' stroke-width='1.1'/%3E%3Ccircle cx='9.6' cy='9.6' r='2.4' fill='url(%23bd-rivet)' stroke='%23241504' stroke-width='0.75'/%3E%3Ccircle cx='150.4' cy='9.6' r='2.4' fill='url(%23bd-rivet)' stroke='%23241504' stroke-width='0.75'/%3E%3Ccircle cx='9.6' cy='54.4' r='2.4' fill='url(%23bd-rivet)' stroke='%23241504' stroke-width='0.75'/%3E%3Ccircle cx='150.4' cy='54.4' r='2.4' fill='url(%23bd-rivet)' stroke='%23241504' stroke-width='0.75'/%3E%3C/svg%3E");
+  --ui-9slice-lozenge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='34' viewBox='0 0 140 34'%3E%3Cdefs%3E%3ClinearGradient id='bl-metal' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff2c4'/%3E%3Cstop offset='22%25' stop-color='%23dfb55c'/%3E%3Cstop offset='68%25' stop-color='%23946922'/%3E%3Cstop offset='100%25' stop-color='%2348300b'/%3E%3C/linearGradient%3E%3ClinearGradient id='bl-fill' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%232c231a' stop-opacity='0.95'/%3E%3Cstop offset='52%25' stop-color='%231e1711' stop-opacity='0.97'/%3E%3Cstop offset='100%25' stop-color='%2314100b' stop-opacity='0.98'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon points='12%2C1 128%2C1 139%2C17 128%2C33 12%2C33 1%2C17' fill='url(%23bl-metal)' stroke='%23231604' stroke-width='1.35'/%3E%3Cpolygon points='13.8%2C4 126.2%2C4 135.4%2C17 126.2%2C30 13.8%2C30 4.6%2C17' fill='url(%23bl-fill)' stroke='%23090705' stroke-width='1.1'/%3E%3Cpolygon points='15%2C5.5 125%2C5.5 133%2C17 125%2C28.5 15%2C28.5 7%2C17' fill='none' stroke='%23f6db8d' stroke-opacity='0.48' stroke-width='0.85'/%3E%3Cline x1='14' y1='2.2' x2='126' y2='2.2' stroke='%23fff7dc' stroke-opacity='0.84' stroke-width='0.95'/%3E%3Cpolygon points='9.2%2C17 11.7%2C14.5 14.2%2C17 11.7%2C19.5' fill='%23f3d280'/%3E%3Cpolygon points='125.8%2C17 128.3%2C14.5 130.8%2C17 128.3%2C19.5' fill='%23f3d280'/%3E%3C/svg%3E");
+  --ui-9slice-felt-plaque: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='34' viewBox='0 0 180 34'%3E%3Cdefs%3E%3ClinearGradient id='bf-gold' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23f9e097'/%3E%3Cstop offset='48%25' stop-color='%23c6953d'/%3E%3Cstop offset='100%25' stop-color='%23765117'/%3E%3C/linearGradient%3E%3ClinearGradient id='bf-bg' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23211910' stop-opacity='0.92'/%3E%3Cstop offset='50%25' stop-color='%23140f0a' stop-opacity='0.95'/%3E%3Cstop offset='100%25' stop-color='%230c0906' stop-opacity='0.97'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpolygon points='16%2C3 164%2C3 177%2C17 164%2C31 16%2C31 3%2C17' fill='url(%23bf-bg)' stroke='url(%23bf-gold)' stroke-width='1.6'/%3E%3Cpolygon points='17.5%2C5.6 162.5%2C5.6 173.4%2C17 162.5%2C28.4 17.5%2C28.4 6.6%2C17' fill='none' stroke='%23f4d88a' stroke-opacity='0.34' stroke-width='0.75'/%3E%3Cpolygon points='8%2C17 14%2C11 20%2C17 14%2C23' fill='none' stroke='%23edd082' stroke-width='1.15'/%3E%3Cpolygon points='11.4%2C17 14%2C14.4 16.6%2C17 14%2C19.6' fill='%23f6dc8d'/%3E%3Cpolygon points='160%2C17 166%2C11 172%2C17 166%2C23' fill='none' stroke='%23edd082' stroke-width='1.15'/%3E%3Cpolygon points='163.4%2C17 166%2C14.4 168.6%2C17 166%2C19.6' fill='%23f6dc8d'/%3E%3Cpolygon points='90%2C0.8 93.2%2C3.4 90%2C6 86.8%2C3.4' fill='%23f8df96'/%3E%3Cpolygon points='90%2C28 93.2%2C30.6 90%2C33.2 86.8%2C30.6' fill='%23c7963e'/%3E%3C/svg%3E");
+  --ui-9slice-jewel-bezel: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='56' viewBox='0 0 120 56'%3E%3Cdefs%3E%3ClinearGradient id='bj-rim' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff2c4'/%3E%3Cstop offset='18%25' stop-color='%23e3ba63'/%3E%3Cstop offset='56%25' stop-color='%23ab7e2e'/%3E%3Cstop offset='88%25' stop-color='%236e4d15'/%3E%3Cstop offset='100%25' stop-color='%233c2708'/%3E%3C/linearGradient%3E%3ClinearGradient id='bj-inner' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%232a1b06'/%3E%3Cstop offset='100%25' stop-color='%230d0802'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill-rule='evenodd' d='M10 1.2 H110 Q118.8 1.2 118.8 10 V46 Q118.8 54.8 110 54.8 H10 Q1.2 54.8 1.2 46 V10 Q1.2 1.2 10 1.2 Z M11.5 5.4 H108.5 Q114.6 5.4 114.6 11.5 V44.5 Q114.6 50.6 108.5 50.6 H11.5 Q5.4 50.6 5.4 44.5 V11.5 Q5.4 5.4 11.5 5.4 Z' fill='url(%23bj-rim)' stroke='%231f1304' stroke-width='1.2'/%3E%3Crect x='4.8' y='4.8' width='110.4' height='46.4' rx='6.6' fill='none' stroke='url(%23bj-inner)' stroke-width='1.4'/%3E%3Cline x1='12' y1='2.2' x2='108' y2='2.2' stroke='%23fff9df' stroke-opacity='0.82' stroke-width='0.9'/%3E%3Cline x1='12' y1='53.6' x2='108' y2='53.6' stroke='%23281804' stroke-opacity='0.85' stroke-width='0.9'/%3E%3C/svg%3E");
+  --ui-9slice-monitor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cdefs%3E%3ClinearGradient id='bm-metal' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff3c8'/%3E%3Cstop offset='16%25' stop-color='%23e4bb62'/%3E%3Cstop offset='50%25' stop-color='%23a87c2f'/%3E%3Cstop offset='84%25' stop-color='%23694914'/%3E%3Cstop offset='100%25' stop-color='%233c2607'/%3E%3C/linearGradient%3E%3CradialGradient id='bm-rivet' cx='35%25' cy='30%25' r='70%25'%3E%3Cstop offset='0%25' stop-color='%23fff8dc'/%3E%3Cstop offset='55%25' stop-color='%23d2a44a'/%3E%3Cstop offset='100%25' stop-color='%23482f0a'/%3E%3C/radialGradient%3E%3C/defs%3E%3Crect x='1.5' y='1.5' width='137' height='137' rx='11' fill='none' stroke='url(%23bm-metal)' stroke-width='4.5'/%3E%3Crect x='0.8' y='0.8' width='138.4' height='138.4' rx='12' fill='none' stroke='%23231504' stroke-width='1.3'/%3E%3Crect x='4.8' y='4.8' width='130.4' height='130.4' rx='8' fill='none' stroke='%231b1104' stroke-width='1.6'/%3E%3Crect x='6.8' y='6.8' width='126.4' height='126.4' rx='6.5' fill='none' stroke='%23f5d788' stroke-opacity='0.54' stroke-width='1.05'/%3E%3Cpath d='M9 24 V9 H24 M116 9 H131 V24 M131 116 V131 H116 M24 131 H9 V116' fill='none' stroke='%23fff0be' stroke-width='1.4' stroke-opacity='0.72'/%3E%3Ccircle cx='9.5' cy='9.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3Ccircle cx='130.5' cy='9.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3Ccircle cx='9.5' cy='130.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3Ccircle cx='130.5' cy='130.5' r='2.5' fill='url(%23bm-rivet)' stroke='%23241604' stroke-width='0.7'/%3E%3C/svg%3E");
+  --ui-walnut-leather-rail: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='48' viewBox='0 0 240 48' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='wl-wood' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23583f28'/%3E%3Cstop offset='16%25' stop-color='%23483320'/%3E%3Cstop offset='56%25' stop-color='%23372617'/%3E%3Cstop offset='88%25' stop-color='%232a1c10'/%3E%3Cstop offset='100%25' stop-color='%231f140b'/%3E%3C/linearGradient%3E%3ClinearGradient id='wl-brass' x1='0' y1='0' x2='1' y2='0'%3E%3Cstop offset='0%25' stop-color='%239e7630'/%3E%3Cstop offset='22%25' stop-color='%23e5be6a'/%3E%3Cstop offset='50%25' stop-color='%23f9e09b'/%3E%3Cstop offset='78%25' stop-color='%23e5be6a'/%3E%3Cstop offset='100%25' stop-color='%239e7630'/%3E%3C/linearGradient%3E%3ClinearGradient id='wl-brass-v' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0%25' stop-color='%23fff0be'/%3E%3Cstop offset='35%25' stop-color='%23dbb158'/%3E%3Cstop offset='75%25' stop-color='%238b6220'/%3E%3Cstop offset='100%25' stop-color='%234a310b'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='0' y='0' width='240' height='48' fill='url(%23wl-wood)'/%3E%3Cline x1='0' y1='12' x2='240' y2='12' stroke='%23755537' stroke-opacity='0.22' stroke-width='1'/%3E%3Cline x1='0' y1='20' x2='240' y2='20' stroke='%231b1108' stroke-opacity='0.34' stroke-width='1.1'/%3E%3Cline x1='0' y1='28' x2='240' y2='28' stroke='%236f4f32' stroke-opacity='0.18' stroke-width='0.9'/%3E%3Cline x1='0' y1='36' x2='240' y2='36' stroke='%23190f07' stroke-opacity='0.36' stroke-width='1.2'/%3E%3Cline x1='0' y1='42' x2='240' y2='42' stroke='%23694b2f' stroke-opacity='0.16' stroke-width='0.8'/%3E%3Crect x='0' y='0' width='240' height='3.2' fill='url(%23wl-brass-v)'/%3E%3Cline x1='0' y1='0.7' x2='240' y2='0.7' stroke='url(%23wl-brass)' stroke-width='1'/%3E%3Crect x='0' y='3.2' width='240' height='1.4' fill='%231e1308' opacity='0.86'/%3E%3Cline x1='2' y1='7.2' x2='238' y2='7.2' stroke='%23cfa55b' stroke-opacity='0.44' stroke-width='0.95' stroke-dasharray='5 4'/%3E%3Crect x='0' y='46.2' width='240' height='1.8' fill='%235a3f1b' opacity='0.55'/%3E%3C/svg%3E");
+}
+
+/* ==========================================================================
+   SHARED SCULPTED ANTIQUE-BRASS HARDWARE UTILITY CLASSES (app.css + broadcast.css)
+   ========================================================================== */
+.hw-brass-cornice {
+  border-style: solid;
+  border-width: 7px 14px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
+}
+
+.hw-brass-dialogue {
+  border-style: solid;
+  border-width: 7px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-dialogue);
+  border-image-slice: 12 18 12 18 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.74));
+}
+
+.hw-brass-lozenge {
+  border-style: solid;
+  border-width: 4px 14px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-lozenge);
+  border-image-slice: 8 18 8 18 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.68));
+}
+
+.hw-brass-felt-plaque {
+  border-style: solid;
+  border-width: 5px 24px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-felt-plaque);
+  border-image-slice: 8 24 8 24 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.62));
+}
+
+.hw-brass-monitor {
+  border-style: solid;
+  border-width: 8px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-monitor);
+  border-image-slice: 16 16 16 16;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.78));
+}
+
+.hw-walnut-rail {
+  background-color: var(--leather-rail-solid);
+  background-image: var(--ui-walnut-leather-rail);
+  background-size: 240px 100%;
+  background-repeat: repeat-x;
+  box-shadow: var(--leather-rail-shadow);
 }

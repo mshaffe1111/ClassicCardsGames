@@ -1,0 +1,353 @@
+/**
+ * Stage 2.0 Lead Architectural Extraction:
+ * Pure, unit-tested camera-routing, multi-feed scissor payload, 4-beat pre-action think timing,
+ * and compile-time-complete `Required<BroadcastAudioBridge>` orchestration extracted out of `src/main.ts`.
+ *
+ * Prevents `src/main.ts` integration regressions (q36_04 resize clobber, silent unhooked audio callbacks,
+ * duplicate PiP/Dual-Monitor feeds, and accidental zero-ms CPU pre-action pacing collapse).
+ */
+
+import type { AudioEngine, AnySeatCompass } from '../audio';
+import type {
+  BroadcastAudioBridge,
+  BroadcastDirector,
+} from '../presentation';
+import type { CameraIntensityMode, TablePaceSetting } from '../storage/saveStore';
+import type { TableSceneVisualState } from '../games/adapter';
+
+export interface TableCamStageActionInput {
+  snapActive: boolean;
+  snapLocked: boolean;
+  isPlayableTopdown: boolean;
+  activePreset: string | null | undefined;
+  hasActiveShowdownSummary: boolean;
+  oldMaidEyesOverCardsDonor: string | null;
+  isActiveSplitDuel: boolean;
+}
+
+export type TableCamStageDirective =
+  | { kind: 'preserve_showdown_overhead'; blendMs: number }
+  | { kind: 'preserve_old_maid_eyes_over_cards'; compass: string; blendMs: number }
+  | { kind: 'preserve_active_split_duel' }
+  | { kind: 'apply_table_cam'; active: boolean; locked: boolean; blendMs: number; syncViewModeAfter: boolean };
+
+export interface TableCamStageActionResult {
+  bodyTableCamActive: boolean;
+  bodyHandHiddenTableCam: boolean;
+  directive: TableCamStageDirective;
+}
+
+/**
+ * Pure transition resolver for `applyTableCamSnapshotToStage`.
+ * Locks `q36_04` (never clobbering an active Plate 05/06 `split_screen_duel` on resize)
+ * and keeps playable `topdown` Overhead from hiding `.parlor-thumb-console` / Sort controls.
+ */
+export function resolveTableCamStageAction(
+  input: TableCamStageActionInput,
+): TableCamStageActionResult {
+  const bodyTableCamActive = input.snapActive && !input.isPlayableTopdown;
+  const bodyHandHiddenTableCam =
+    input.activePreset === 'macro_felt' || input.activePreset === 'showdown_overhead';
+
+  if (!input.snapActive && input.hasActiveShowdownSummary) {
+    return {
+      bodyTableCamActive,
+      bodyHandHiddenTableCam,
+      directive: { kind: 'preserve_showdown_overhead', blendMs: 240 },
+    };
+  }
+  if (!input.snapActive && input.oldMaidEyesOverCardsDonor && !input.isActiveSplitDuel) {
+    const compass = input.oldMaidEyesOverCardsDonor.split(':')[1] || 'north';
+    return {
+      bodyTableCamActive,
+      bodyHandHiddenTableCam,
+      directive: { kind: 'preserve_old_maid_eyes_over_cards', compass, blendMs: 320 },
+    };
+  }
+  if (!input.snapActive && input.isActiveSplitDuel) {
+    return {
+      bodyTableCamActive,
+      bodyHandHiddenTableCam,
+      directive: { kind: 'preserve_active_split_duel' },
+    };
+  }
+  return {
+    bodyTableCamActive,
+    bodyHandHiddenTableCam,
+    directive: {
+      kind: 'apply_table_cam',
+      active: input.snapActive,
+      locked: input.snapLocked,
+      blendMs: 240,
+      syncViewModeAfter: !input.snapActive,
+    },
+  };
+}
+
+export interface StageRectNorm {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface StagePipFeedPayload {
+  seatOrId: string;
+  rectNorm: StageRectNorm;
+  label: string;
+  shallowDofBokeh: boolean;
+}
+
+export interface StageDualMonitorFeedPayload {
+  seatOrId: string;
+  rectNorm: StageRectNorm;
+  label: string;
+  isSelected: boolean;
+  isTargetable: boolean;
+}
+
+export interface StageMultiFeedSyncPayloads {
+  pipFeed: StagePipFeedPayload | null;
+  dualMonitorFeeds: [StageDualMonitorFeedPayload, StageDualMonitorFeedPayload] | null;
+}
+
+/**
+ * Pure zero-duplicate scissor feed payload builder for WebGL2 PiP & Dual Straight-On Rival Monitors.
+ * Guarantees `dualMonitorFeeds[0].seatOrId !== dualMonitorFeeds[1].seatOrId` so the same animal
+ * can NEVER render twice on screen.
+ */
+export function buildStageMultiFeedPayloads(
+  bcRender: ReturnType<BroadcastDirector['getRenderState']>,
+  isPortrait: boolean,
+): StageMultiFeedSyncPayloads {
+  let pipFeed: StagePipFeedPayload | null = null;
+  if (bcRender.pipFeed?.active && bcRender.pipFeed.seatId) {
+    const pipExt = bcRender.pipFeed as typeof bcRender.pipFeed & {
+      rectNorm?: StageRectNorm;
+    };
+    pipFeed = {
+      seatOrId: bcRender.pipFeed.seatId,
+      rectNorm:
+        pipExt.rectNorm ??
+        (isPortrait
+          ? { x: 0.72, y: 0.11, w: 0.25, h: 0.14 }
+          : { x: 0.79, y: 0.12, w: 0.19, h: 0.26 }),
+      label: bcRender.pipFeed.name,
+      shallowDofBokeh: true,
+    };
+  }
+
+  let dualMonitorFeeds: [StageDualMonitorFeedPayload, StageDualMonitorFeedPayload] | null = null;
+  if (bcRender.dualMonitors?.active && bcRender.dualMonitors.feeds.length >= 2) {
+    const [feedL, feedR] = bcRender.dualMonitors.feeds;
+    if (feedL.seatId && feedR.seatId && feedL.seatId !== feedR.seatId) {
+      const feedLExt = feedL as typeof feedL & { rectNorm?: StageRectNorm };
+      const feedRExt = feedR as typeof feedR & { rectNorm?: StageRectNorm };
+      dualMonitorFeeds = [
+        {
+          seatOrId: feedL.seatId,
+          rectNorm:
+            feedLExt.rectNorm ??
+            (isPortrait
+              ? { x: 0.04, y: 0.15, w: 0.44, h: 0.24 }
+              : { x: 0.08, y: 0.12, w: 0.40, h: 0.36 }),
+          label: feedL.name,
+          isSelected: feedL.isSelected,
+          isTargetable: feedL.isTargetable,
+        },
+        {
+          seatOrId: feedR.seatId,
+          rectNorm:
+            feedRExt.rectNorm ??
+            (isPortrait
+              ? { x: 0.52, y: 0.15, w: 0.44, h: 0.24 }
+              : { x: 0.52, y: 0.12, w: 0.40, h: 0.36 }),
+          label: feedR.name,
+          isSelected: feedR.isSelected,
+          isTargetable: feedR.isTargetable,
+        },
+      ];
+    }
+  }
+
+  return { pipFeed, dualMonitorFeeds };
+}
+
+export interface PlayerTurnShotEligibilityInput {
+  mode: string;
+  hasDirector: boolean;
+  hasVisual: boolean;
+  hasActiveShowdownSummary: boolean;
+  isFolioOpen: boolean;
+  isThumbCamDragging: boolean;
+  hasCustomCameraOrbit: boolean;
+  tableCamActive: boolean;
+  isTopdown: boolean;
+  isHeadTurnPov?: boolean;
+  cameraIntensity: CameraIntensityMode;
+  oldMaidEyesOverCardsDonor: string | null;
+  goFishTargetLockKey: string | null;
+}
+
+/**
+ * Pure guard deciding whether Broadcast's player-turn / beat camera request is allowed to execute.
+ */
+export function isPlayerTurnShotEligible(input: PlayerTurnShotEligibilityInput): boolean {
+  if (!input.hasDirector || !input.hasVisual || input.mode !== 'table') return false;
+  if (input.hasActiveShowdownSummary || input.isFolioOpen) return false;
+  if (input.isThumbCamDragging || input.hasCustomCameraOrbit) return false;
+  if (input.tableCamActive || input.isTopdown || input.isHeadTurnPov) return false;
+  if (input.cameraIntensity === 'steady') return false;
+  if (input.oldMaidEyesOverCardsDonor || input.goFishTargetLockKey) return false;
+  return true;
+}
+
+/**
+ * Phase-2 4-Beat TV Acting Rhythm pre-action think pause resolver:
+ * Ensures CPUs NEVER act instantaneously on a camera cut (`0ms`) in default Broadcast mode,
+ * while keeping a full 4P Hold'em hand crisp & suspenseful (~22–32s, fixing `[BUG-PLAY-TIMING-01]`).
+ * Routine plays hold `>= 500ms` after cutting to `0°` Iso Cam; tough "in-the-tank" decisions hold `1,450–2,500ms`.
+ */
+export function resolvePreActionThinkDelayMs(
+  baseThinkMs: number,
+  pacePreset: TablePaceSetting,
+  isTankDecision = false,
+  baseAlreadyScaled = false,
+): number {
+  const safeBase = Number.isFinite(baseThinkMs) ? Math.max(0, baseThinkMs) : isTankDecision ? 1850 : 620;
+  if (pacePreset === 'fast') {
+    const fastFloor = isTankDecision ? 650 : 240;
+    const scaled = baseAlreadyScaled ? safeBase : safeBase * 0.45;
+    return Math.round(Math.max(fastFloor, Math.min(1150, scaled)));
+  }
+  if (pacePreset === 'relaxed') {
+    const relaxedFloor = isTankDecision ? 1950 : 720;
+    const scaled = baseAlreadyScaled ? safeBase : safeBase * 1.25;
+    return Math.round(Math.max(relaxedFloor, Math.min(3200, scaled)));
+  }
+  // Default `broadcast` pace: unmistakable human-readable pre-action think beat without 65s hand bloat!
+  const broadcastFloor = isTankDecision ? 1450 : 500;
+  return Math.round(Math.max(broadcastFloor, Math.min(2500, safeBase)));
+}
+
+/**
+ * Resolves a human-readable broadcast PiP status label after a rival acts (eliminates `[BUG-P2-S20-05]` dev `"ACTED"` string).
+ */
+export function resolvePipReactionStatusLabel(
+  spokenIntent?: string | null,
+  rivalBadgeOrStatus?: string | null,
+  beatFallback?: string | null,
+): string {
+  const cleanBadge = (rivalBadgeOrStatus ?? '').trim();
+  if (cleanBadge && cleanBadge.length <= 18 && !/^\$?\d/.test(cleanBadge)) {
+    return cleanBadge.toUpperCase();
+  }
+  switch (spokenIntent) {
+    case 'all_in':
+      return 'ALL-IN';
+    case 'raise':
+      return 'RAISE';
+    case 'call':
+      return 'CALL';
+    case 'check':
+      return 'CHECK';
+    case 'fold':
+      return 'FOLD';
+    case 'hit':
+      return 'HIT';
+    case 'stand':
+      return 'STAND';
+    case 'bust':
+      return 'BUST';
+    case 'gofish_ask':
+      return 'ASKING';
+    case 'gofish_hit':
+      return 'MATCHED';
+    case 'gofish_fish':
+      return 'GO FISH';
+    case 'win':
+    case 'cheer':
+      return 'WINNING';
+    case 'loss':
+    case 'salty':
+      return 'RATTLED';
+    case 'bluff':
+      return 'POKER FACE';
+    case 'thinking':
+      return 'THINKING';
+    default: {
+      const fb = (beatFallback ?? '').trim();
+      return fb && fb.toUpperCase() !== 'ACTED' ? fb.toUpperCase() : 'WATCHING';
+    }
+  }
+}
+
+export interface BroadcastAudioBridgeDeps {
+  audioEngine: AudioEngine;
+  getVisualState: () => TableSceneVisualState | null;
+  onStareDownFired: (opts?: Parameters<NonNullable<BroadcastAudioBridge['startStareDown']>>[0]) =>
+    Parameters<NonNullable<AudioEngine['startStareDown']>>[0];
+  onCutCardFlickFired: () => void;
+}
+
+/**
+ * Compile-time COMPLETE `Required<BroadcastAudioBridge>` factory.
+ * Adding any new method to `BroadcastAudioBridge` without wiring it here immediately fails `tsc --noEmit` —
+ * permanently eliminating Release-A's silent unhooked bridge callback bug (`src/main.ts:1936-1984`).
+ */
+export function createCompleteBroadcastAudioBridge(
+  deps: BroadcastAudioBridgeDeps,
+): Required<BroadcastAudioBridge> {
+  const { audioEngine } = deps;
+  return {
+    setBroadcastTensionMix: (t, ms) => audioEngine.setBroadcastTensionMix(t, ms),
+    triggerPreRevealSilenceDrop: (ms) => audioEngine.triggerPreRevealSilenceDrop(ms),
+    setTableCamAudioMorph: (active) => audioEngine.setTableCamAudioMorph(active),
+    playAnimalVocal: (mascotId, mood, seatCompass) =>
+      audioEngine.playAnimalVocal(mascotId, mood, seatCompass),
+    playMicroTactileTick: (kind) => audioEngine.playMicroTactileTick(kind),
+    syncAtmosphereAmbience: (mood) => audioEngine.syncAtmosphereAmbience(mood),
+    setCasinoSuspenseMode: (mode, ms) => audioEngine.setCasinoSuspenseMode(mode, ms),
+    startStareDown: (opts) => {
+      const merged = deps.onStareDownFired(opts);
+      return audioEngine.startStareDown?.(merged);
+    },
+    stopStareDown: (ms) => audioEngine.stopStareDown?.(ms),
+    playPokerFlopCascade: (ms) => audioEngine.playPokerFlopCascade?.(ms),
+    playPokerStreetReveal: (street, isAllIn) =>
+      audioEngine.playPokerStreetReveal?.(street, isAllIn),
+    playPokerRabbitHuntReveal: () => audioEngine.playPokerRabbitHuntReveal?.(),
+    playBlackjackShoeHit: (hitIndex, seatCompass) =>
+      audioEngine.playBlackjackShoeHit?.(hitIndex, seatCompass),
+    playEquitySwingTick: (favoredHuman) =>
+      audioEngine.playEquitySwingTick?.(favoredHuman),
+    setTableHeatTier: (tier) => audioEngine.setTableHeatTier?.(tier),
+    setPotGravityMix: (potBigBlinds) => audioEngine.setPotGravityMix?.(potBigBlinds),
+    setTensionHeartbeatBpm: (bpm) => audioEngine.setTensionHeartbeatBpm?.(bpm),
+    playBroadcastSplitScreenStinger: (kind) =>
+      audioEngine.playBroadcastSplitScreenStinger?.(kind),
+    playBroadcastCrowdReaction: (kind, intensity01) =>
+      audioEngine.playBroadcastCrowdReaction?.(kind, intensity01),
+    setCameraPerspectiveMix: (perspective, opts) =>
+      audioEngine.setCameraPerspectiveMix(perspective, opts),
+    playBlackjackCutCardFlick: () => {
+      deps.onCutCardFlickFired();
+      return audioEngine.playBlackjackCutCardFlick?.();
+    },
+    playFlashBluffReveal: (reactorCount) => {
+      const vis = deps.getVisualState();
+      const rivals = vis?.rivals ?? [];
+      const tiltedIds = vis?.pokerHud?.flashedBluffResult?.tiltedSeatIds;
+      const count = Math.max(1, Math.min(5, Math.round(reactorCount ?? (tiltedIds?.length || 2))));
+      const selectedRivals =
+        tiltedIds && tiltedIds.length > 0
+          ? rivals.filter((r) => tiltedIds.includes(r.playerId)).slice(0, count)
+          : rivals.slice(0, count);
+      const reactors = selectedRivals.map((r) => ({
+        mascotId: r.mascotId,
+        seatCompass: (r.seatCompass6Max ?? r.seatCompass ?? r.compass ?? 'north') as AnySeatCompass,
+      }));
+      return audioEngine.playFlashBluffReveal?.(reactors.length > 0 ? reactors : undefined);
+    },
+  };
+}

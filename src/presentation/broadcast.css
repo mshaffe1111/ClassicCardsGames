@@ -13,7 +13,7 @@
 .bc-layer {
   position: fixed;
   inset: 0;
-  z-index: 16;
+  z-index: var(--z-broadcast-root, 16);
   pointer-events: none;
   overflow: hidden;
   font-family: var(--font-sans, system-ui, -apple-system, 'Segoe UI', sans-serif);
@@ -176,24 +176,23 @@ body:has([data-testid='bc-dual-monitors']) .parlor-table-chrome .quick-react-bar
 body:has([data-testid='bc-dual-monitors']) .bc-game-bug,
 body:has([data-testid='bc-dual-monitors']) .bc-banter,
 .bc-layer[data-dual-monitors='true'] .bc-banter,
+/* [Phase-2 Mobile UI Catch] Right-Handed `[💬]` Quick Chat sits top-LEFT while Cam-B PiP sits top-RIGHT (0px overlap!) —
+   keep `[💬]` 100% accessible on Right-Handed Cam-B Overhead+PiP Hero turns, hiding ONLY when Left-Handed OR Plate-07 Ask Banner is active! */
 body[data-broadcast-pip-active='1'] .parlor-table-chrome .seat-medallion-anchor,
 body[data-broadcast-pip-active='1'] .parlor-table-chrome .seat-edge-cue,
 body[data-broadcast-pip-active='1'] .parlor-table-chrome .poker-wing-rail,
-body[data-broadcast-pip-active='1'] #ui-root .parlor-table-chrome .quick-react-toggle,
-body[data-broadcast-pip-active='1'] .parlor-table-chrome .quick-react-toggle,
-body[data-broadcast-pip-active='1'] .parlor-table-chrome .quick-react-bar,
-body[data-broadcast-pip-active='1'] .bc-game-bug,
-body[data-broadcast-pip-active='1'] .bc-banter,
+body[data-broadcast-pip-active='1']:has(.bc-layer[data-handedness='left']) .parlor-table-chrome .quick-react-toggle,
+body[data-broadcast-pip-active='1']:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .quick-react-toggle,
+body[data-broadcast-pip-active='1']:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .quick-react-bar,
+body[data-broadcast-pip-active='1']:has([data-testid='bc-waveform-banner']) .bc-banter,
 body:has([data-testid='bc-pip-cam']) .parlor-table-chrome .seat-medallion-anchor,
 body:has([data-testid='bc-pip-cam']) .parlor-table-chrome .seat-edge-cue,
 body:has([data-testid='bc-pip-cam']) .parlor-table-chrome .poker-wing-rail,
-body:has([data-testid='bc-pip-cam']) #ui-root .parlor-table-chrome .quick-react-toggle,
-body:has([data-testid='bc-pip-cam']) .parlor-table-chrome .quick-react-toggle,
-body:has([data-testid='bc-pip-cam']) .parlor-table-chrome .quick-react-bar,
-body:has([data-testid='bc-pip-cam']) .bc-game-bug,
-body:has([data-testid='bc-pip-cam']) .bc-banter,
-.bc-layer[data-pip-active='true'] .bc-game-bug,
-.bc-layer[data-pip-active='true'] .bc-banter,
+body:has([data-testid='bc-pip-cam']):has(.bc-layer[data-handedness='left']) .parlor-table-chrome .quick-react-toggle,
+body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .quick-react-toggle,
+body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .quick-react-bar,
+body:has([data-testid='bc-waveform-banner']) .bc-banter,
+.bc-layer[data-pip-active='true']:has([data-testid='bc-waveform-banner']) .bc-banter,
 body:has([data-testid='gofish-ask-ribbon']) .bc-banter,
 body[data-split-screen-mode] .bc-banter,
 body:has([data-testid='bc-split-screen-seam']) .bc-banter,
@@ -225,21 +224,21 @@ body[data-camera-preset='eyes_over_cards'] [data-testid='poker-squeeze-hint'],
 body[data-camera-preset='split_screen_duel'] .poker-squeeze-hint,
 body[data-camera-preset='split_screen_duel'] [data-testid='poker-squeeze-hint'],
 body[data-camera-preset='split_screen_duel'] .poker-staredown-hint,
-body[data-camera-preset='split_screen_duel'] .human-ledger-pill,
-body[data-camera-preset='split_screen_duel'] .parlor-bottom-bar,
-body[data-camera-preset='split_screen_duel'] .table-bottom-dock,
-body[data-camera-preset='split_screen_duel'] .table-hud-bottom,
-body[data-camera-preset='split_screen_duel'] .parlor-thumb-console,
-body[data-camera-preset='split_screen_duel'] [data-testid='parlor-utility-tray'],
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) .human-ledger-pill,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) .parlor-bottom-bar,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) .table-bottom-dock,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) .table-hud-bottom,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) .parlor-thumb-console,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome:not([data-war-interactive='1']) [data-testid='parlor-utility-tray'],
 body:has([data-testid='bc-split-screen-seam']) .poker-squeeze-hint,
 body:has([data-testid='bc-split-screen-seam']) [data-testid='poker-squeeze-hint'],
 body:has([data-testid='bc-split-screen-seam']) .poker-staredown-hint,
-body:has([data-testid='bc-split-screen-seam']) .human-ledger-pill,
-body:has([data-testid='bc-split-screen-seam']) .parlor-bottom-bar,
-body:has([data-testid='bc-split-screen-seam']) .table-bottom-dock,
-body:has([data-testid='bc-split-screen-seam']) .table-hud-bottom,
-body:has([data-testid='bc-split-screen-seam']) .parlor-thumb-console,
-body:has([data-testid='bc-split-screen-seam']) [data-testid='parlor-utility-tray'],
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) .human-ledger-pill,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) .parlor-bottom-bar,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) .table-bottom-dock,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) .table-hud-bottom,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) .parlor-thumb-console,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) [data-testid='parlor-utility-tray'],
 body.director-cinematic-closeup .poker-squeeze-hint,
 body.director-cinematic-closeup [data-testid='poker-squeeze-hint'],
 body.director-cinematic-closeup .poker-staredown-hint,
@@ -263,9 +262,13 @@ body[data-macro-medallion-hold='1'] .parlor-table-chrome .seat-medallion-anchor,
   transition: opacity 150ms ease;
 }
 
-/* Interactive Classic War `1... 2... 3... FLIP!`: keep Lay Burn / FLIP FOR WAR! CTA & whisper 100% visible & tappable during gentle War climax push-in! */
+/* Interactive Classic War `1... 2... 3... FLIP!` (`[BUG-MARATHON-05]`): keep Lay Burn / FLIP FOR WAR! CTA & whisper 100% visible & tappable during War climax push-in AND split-screen! */
 body.director-cinematic-closeup .parlor-table-chrome[data-war-interactive='1'] .parlor-thumb-console,
-body.director-cinematic-closeup .parlor-table-chrome[data-war-interactive='1'] .human-ledger-pill {
+body.director-cinematic-closeup .parlor-table-chrome[data-war-interactive='1'] .human-ledger-pill,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome[data-war-interactive='1'] .parlor-thumb-console,
+body[data-camera-preset='split_screen_duel'] .parlor-table-chrome[data-war-interactive='1'] .human-ledger-pill,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome[data-war-interactive='1'] .parlor-thumb-console,
+body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome[data-war-interactive='1'] .human-ledger-pill {
   opacity: 1 !important;
   pointer-events: auto !important;
   visibility: visible !important;
@@ -303,11 +306,8 @@ body:has(.spatial-tray--showdown) .bc-tablecam-btn,
   transition: opacity 140ms ease;
 }
 
-/* Yield table seat medallions & edge cues cleanly while Split-Screen or Dual Monitors own stage! */
-.bc-layer[data-pip-active='true'] .bc-game-bug {
-  opacity: 0 !important;
-  pointer-events: none !important;
-}
+/* [BUG-P2-S21-02] Keep `.bc-game-bug` visible inside Mobile UI's sculpted top cornice during Cam-B PiP!
+   (PiP docks cleanly at `top: 52px` right below the `48px` cornice — zero overlap!) */
 
 /* [R7 rv02b / r7_01] Never render Hero's Poker `[Fold / Call / Raise]` bar or turn whisper
    across Pane B's rival chest during active Split-Screen (`RE-RAISE WAR!` / All-In Runout)! */
@@ -363,6 +363,30 @@ body[data-split-screen-mode='rival_vs_rival'] .parlor-table-chrome:not([data-war
   background: linear-gradient(135deg, #fff4cb 0%, #e4b654 100%);
   border: 1px solid rgba(28, 18, 10, 0.88);
   box-shadow: 0 0 8px rgba(242, 207, 125, 0.82), 0 1px 3px rgba(0, 0, 0, 0.96);
+}
+
+/* [BUG-PLAY-SPLIT-01 0.0px Seam Parity] Portrait stacked `rival_vs_rival` matches Graphics' exact `50/50` WebGL2 scissor! */
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-seam__line,
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-seam__pip,
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-seam__emblem,
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-seam__crest {
+  top: 50%;
+}
+
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-card--primary {
+  bottom: calc(50% + 36px);
+}
+
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-seam__tag--primary {
+  bottom: calc(50% + 14px);
+  left: calc(10px + var(--bc-safe-left));
+  right: auto;
+}
+
+.bc-split-seam[data-split-mode='rival_vs_rival'][data-split-layout='stacked'] .bc-split-seam__tag--secondary {
+  bottom: calc(24px + var(--bc-safe-bottom));
+  right: calc(10px + var(--bc-safe-right));
+  left: auto;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-split-seam__line,
@@ -762,7 +786,8 @@ body:has([data-testid='poker-sweat-whisper']) .bc-table-cue--river_sweat {
   display: none !important;
 }
 
-body:has([data-testid='bc-allin-equity']) .poker-squeeze-hint {
+body:has([data-testid='bc-allin-equity']) .poker-squeeze-hint,
+body:has([data-testid='bc-allin-equity']) .parlor-table-chrome .seat-medallion-anchor {
   display: none !important;
 }
 
@@ -1421,17 +1446,23 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
   right: auto;
   bottom: auto;
   transform: translateX(-50%);
-  height: 26px;
-  max-height: 26px;
+  height: 28px;
+  max-height: 28px;
   max-width: calc(100vw - 156px);
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid var(--brass-border, rgba(214, 174, 92, 0.88));
+  border-style: solid;
+  border-width: 4px 10px;
+  border-color: var(--brass-border, rgba(214, 174, 92, 0.88));
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
   background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
   box-shadow: var(--brass-rim-shadow, inset 0 1px 0 rgba(255, 244, 204, 0.52), inset 0 -1px 0 rgba(42, 27, 6, 0.86), 0 4px 12px rgba(2, 4, 8, 0.68));
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
   font-size: 13.5px;
   font-weight: 800;
   line-height: 1;
@@ -1443,6 +1474,7 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
   pointer-events: none;
   isolation: isolate;
   z-index: 4;
+  box-sizing: border-box;
 }
 
 @media (max-width: 759px) and (min-height: 540px) {
@@ -1751,20 +1783,37 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
   transform: none;
 }
 
-/* Pass Q2: Keep `♠ OLD MAID · N PAIRS` strictly in the top header strip on 844x390 (zero overlap on Camille's red card fan!) */
-.bc-layer[data-orientation='landscape'] .bc-game-bug--old_maid {
-  top: calc(10px + var(--bc-safe-top));
-  left: calc(54px + var(--bc-safe-left));
+/* Pass Q2 & [BUG-P2-CLIP-19]: Keep 4P/3P Landscape Show Bugs (`♥ SAFE • Q♠ LIVE`, `♠ OLD MAID`, `CRAZY 8s`, `GO FISH`)
+   strictly on open Row-0 upper-left sky (`top: 8px; left: 58px`) — +15px ABOVE West medallion, +150px LEFT of North medallion,
+   and 100% clear of Glimmer/East rival feather crests & `[◎]` Table-Cam (`05c_hearts_velvet_l915_4p.png`)! */
+.bc-layer[data-orientation='landscape'] .bc-game-bug--old_maid,
+.bc-layer[data-orientation='landscape'] .bc-game-bug--hearts,
+.bc-layer[data-orientation='landscape'] .bc-game-bug--crazy_eights,
+.bc-layer[data-orientation='landscape'] .bc-game-bug--go_fish {
+  top: calc(8px + var(--bc-safe-top));
+  left: calc(58px + var(--bc-safe-left));
   right: auto;
-  max-width: 220px;
+  transform: none;
+  max-width: 240px;
 }
 
+.bc-layer[data-orientation='landscape'][data-has-banter='true'] .bc-game-bug--old_maid,
+.bc-layer[data-orientation='landscape'][data-has-banter='true'] .bc-game-bug--hearts,
+.bc-layer[data-orientation='landscape'][data-has-banter='true'] .bc-game-bug--crazy_eights,
+.bc-layer[data-orientation='landscape'][data-has-banter='true'] .bc-game-bug--go_fish {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* [C3-REAL-BUG-01 / BUG-RM3-05] Desktop 1280x800+: Center `.bc-game-bug` in open top-center bar
+   (identical to Landscape `915x412`) so it NEVER collides behind top-right `.bc-pip-cam`! */
 @media (min-width: 960px) and (min-height: 600px) {
+  .bc-layer .bc-game-bug,
   .bc-game-bug {
-    top: calc(52px + var(--bc-safe-top));
-    left: auto;
-    transform: none;
-    right: calc(16px + var(--bc-safe-right));
+    top: calc(14px + var(--bc-safe-top));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
     bottom: auto;
     font-size: 14px;
     height: 26px;
@@ -2178,24 +2227,28 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
  * 3. Frameless 1px Gold-Hairline Climax Chyron (quiet when idle, >= 13px)
  * ------------------------------------------------------------------------- */
 
-/* [BUG-061] Lift Portrait Climax Chyron cleanly into Row-0 Header (`top: 7px`, between `[🏠]` x=6..50 & `[🎥 TV ⚙]` x=288..384)
-   so `⚔ WAR WON!` / `⚔ FLIP WAR!` stays optically aligned with header icons, zero bezel graze, and 100% ABOVE Glimmer/Beau's eyes! */
+/* [BUG-061 & BUG-P2-CLIP-09] Sculpted beveled antique-brass cornice top chyron (`width: fit-content`, margin-centered!)
+   Zero `translateX(-50%)` so `@keyframes bc-chyron-enter` (`transform: translateY(0)`) NEVER shifts it 50% right! */
 .bc-chyron {
   position: absolute;
-  left: calc(52px + var(--bc-safe-left));
-  right: calc(108px + var(--bc-safe-right));
+  left: 0;
+  right: 0;
   top: calc(7px + var(--bc-safe-top));
-  max-width: calc(100vw - 160px);
+  width: fit-content;
+  max-width: calc(100vw - 164px);
   margin: 0 auto;
   pointer-events: none;
-  padding: 0 4px 1px;
-  background: transparent !important;
-  border: none !important;
-  border-radius: 0 !important;
-  backdrop-filter: none !important;
-  box-shadow: none !important;
+  padding: 2px 10px 3px;
+  border-style: solid;
+  border-width: 5px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.76));
   isolation: isolate;
   z-index: 4;
+  box-sizing: border-box;
   animation: bc-chyron-enter 220ms cubic-bezier(0.2, 1.16, 0.34, 1) both;
 }
 
@@ -2262,9 +2315,10 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
 }
 
 .bc-chyron__hairline {
-  margin-top: 2px;
+  margin: 2px auto 0;
   height: 1.5px;
-  width: 100%;
+  width: 82%;
+  max-width: 220px;
   background: linear-gradient(
     90deg,
     rgba(213, 166, 72, 0) 0%,
@@ -2515,38 +2569,48 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
  *    Portrait, Landscape & Desktop — ZERO screen-wide teleport hijacking!
  * ------------------------------------------------------------------------- */
 
+/* [02b North Star Remake (`COMPARE_02b`)] Chamfered antique-bronze dialogue plaque with centered
+   beveled gold octagon header tab overlapping the top lip & circular beveled-gold portrait medallion
+   overlapping the RIGHT corner — sleek ~42px height freeing headroom above Gus/Hector's hair & ears! */
 .bc-banter {
   position: absolute;
-  left: calc(54px + var(--bc-safe-left)) !important;
-  right: calc(58px + var(--bc-safe-right)) !important;
-  top: calc(50px + var(--bc-safe-top)) !important;
+  left: calc(52px + var(--bc-safe-left)) !important;
+  right: calc(62px + var(--bc-safe-right)) !important;
+  top: calc(64px + var(--bc-safe-top)) !important;
   bottom: auto !important;
   transform: none !important;
-  max-width: calc(100vw - 112px) !important;
+  max-width: calc(100vw - 114px) !important;
+  min-height: 38px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 2px 4px 2px 2px;
+  justify-content: center;
+  gap: 6px;
+  padding: 13px 38px 7px 12px !important;
   pointer-events: auto;
   cursor: pointer;
-  background: transparent !important;
-  border: none !important;
-  border-radius: 0 !important;
-  backdrop-filter: none !important;
-  box-shadow: none !important;
+  overflow: visible;
+  border-style: solid !important;
+  border-width: 5px 10px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-9slice-dialogue);
+  border-image-slice: 12 18 12 18 fill;
+  border-image-repeat: stretch;
+  background: transparent;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.78));
   isolation: isolate;
   z-index: 4;
+  box-sizing: border-box;
   transition: top 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
   animation: bc-banter-enter 210ms cubic-bezier(0.2, 1.14, 0.34, 1) both;
 }
 
 .bc-layer[data-viewport-class='portrait'][data-game-vibe='poker_holdem'] .bc-banter {
-  top: calc(50px + var(--bc-safe-top)) !important;
-  left: calc(56px + var(--bc-safe-left)) !important;
-  right: calc(58px + var(--bc-safe-right)) !important;
+  top: calc(64px + var(--bc-safe-top)) !important;
+  left: calc(52px + var(--bc-safe-left)) !important;
+  right: calc(62px + var(--bc-safe-right)) !important;
   max-width: calc(100vw - 114px) !important;
   gap: 5px;
-  padding: 1px 4px 1px 2px;
+  padding: 13px 38px 7px 12px !important;
 }
 
 /* [BUG-054] Strict ALL-viewport chyron-over-banter yield (`1 CARD!`, `Q♠ DROPPED!`, `WAR!` NEVER collide with banter!) */
@@ -2558,20 +2622,29 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
 }
 
 .bc-layer[data-handedness='left'] .bc-banter {
-  left: calc(8px + var(--bc-safe-left)) !important;
-  right: calc(54px + var(--bc-safe-right)) !important;
-  max-width: calc(100vw - 62px) !important;
+  left: calc(10px + var(--bc-safe-left)) !important;
+  right: calc(66px + var(--bc-safe-right)) !important;
+  max-width: calc(100vw - 76px) !important;
 }
 
+/* 02b Right-Corner Overlapping Circular Brass Portrait Medallion */
 .bc-banter__coin {
-  width: 30px;
-  height: 30px;
-  min-width: 30px;
+  position: absolute;
+  right: -12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
   border-radius: 999px;
   overflow: hidden;
-  border: 1.5px solid rgba(242, 207, 125, 0.82);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  border: 2.5px solid var(--brass-bright, #e9c676);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.78),
+    0 0 0 1.5px rgba(24, 15, 4, 0.94),
+    var(--brass-bezel-shadow, 0 4px 12px rgba(0, 0, 0, 0.78));
   background: #1b120c;
+  z-index: 2;
 }
 
 .bc-banter__coin--human {
@@ -2584,7 +2657,7 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
 }
 
 .bc-banter__human-monogram {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 900;
   letter-spacing: 0.02em;
   line-height: 1;
@@ -2597,48 +2670,99 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
   display: block;
 }
 
+/* [C3-REAL-BUG-02 / BUG-RM2-04A] Keep `.bc-banter__copy` `position: static !important` so `.bc-banter__speaker`
+   ALWAYS anchors to `.bc-banter`'s outer top brass border lip (>= 8px clean daylight above Line 1)! */
+body .bc-layer .bc-banter__copy,
 .bc-banter__copy {
+  position: static !important;
+  z-index: 4;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
   min-width: 0;
+  width: 100%;
+  text-align: center;
 }
 
+/* [Gameplay p2q10_02 Fix] Keep 2-Tier Player Chat & Rival Replies 100% visible during active Cam-B/02b PiP
+   by constraining `.bc-banter` cleanly into the open corridor LEFT of the top-right `96×96` brass PiP! */
+.bc-layer[data-pip-active='true']:not(:has([data-testid='bc-waveform-banner'])) .bc-banter {
+  left: calc(54px + var(--bc-safe-left)) !important;
+  right: calc(126px + var(--bc-safe-right)) !important;
+  max-width: calc(100vw - 180px) !important;
+  padding: 13px 28px 6px 10px !important;
+}
+
+.bc-layer[data-pip-active='true']:not(:has([data-testid='bc-waveform-banner'])) .bc-banter[data-pip-same-speaker='true'] {
+  padding: 13px 12px 6px 12px !important;
+}
+
+.bc-layer[data-pip-active='true']:not(:has([data-testid='bc-waveform-banner'])) .bc-banter__coin {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  right: -10px;
+}
+
+.bc-layer[data-pip-active='true'][data-handedness='left']:not(:has([data-testid='bc-waveform-banner'])) .bc-banter {
+  left: calc(10px + var(--bc-safe-left)) !important;
+  right: calc(126px + var(--bc-safe-right)) !important;
+  max-width: calc(100vw - 136px) !important;
+}
+
+/* 02b Centered Beveled Antique-Gold Speaker Tab Straddling the Top Border Lip (0px overlap over quote text!) */
+body .bc-layer .bc-banter .bc-banter__speaker,
 .bc-banter__speaker {
+  position: absolute;
+  top: -11px !important;
+  left: 50%;
+  transform: translateX(-50%);
   display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
   gap: 4px;
-  font-size: 14px;
-  font-weight: 700;
+  width: fit-content;
+  max-width: calc(100% - 28px);
+  padding: 1px 11px;
+  border-radius: 5px 5px 8px 8px;
+  background: var(--brass-header-tab-bg, linear-gradient(180deg, #fae39c 0%, #d4a448 52%, #9a6c1e 100%));
+  border: 1.5px solid rgba(255, 248, 214, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 232, 0.85),
+    inset 0 -1px 0 rgba(82, 52, 10, 0.65),
+    0 1px 3px rgba(0, 0, 0, 0.55);
+  font-size: 12px;
+  font-weight: 900;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(242, 207, 125, 0.94);
-  text-shadow: var(--bc-ink-shadow);
-  line-height: 1.1;
+  color: var(--brass-header-tab-ink, #1b1104);
+  text-shadow: none;
+  line-height: 1.15;
+  z-index: 3;
 }
 
 .bc-banter__badge {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: rgba(255, 245, 220, 0.96);
-  text-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.96),
-    0 0 7px rgba(0, 0, 0, 0.82),
-    0 2px 10px rgba(0, 0, 0, 0.62);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: rgba(27, 17, 4, 0.88);
+  text-shadow: none;
 }
 
 /* [BUG-047] Inline North live card-count pill strictly during Portrait banter (where North seat badge yields;
    hidden on Desktop & Landscape so it NEVER duplicates `◇ Gus • 0 pts • 10c`!) */
 .bc-banter__stat {
   display: none;
-  font-size: 13.5px;
-  font-weight: 800;
+  font-size: 12px;
+  font-weight: 900;
   letter-spacing: 0.04em;
   text-transform: none;
-  color: #ffe399;
-  text-shadow: var(--bc-ink-shadow);
+  color: #241404;
+  text-shadow: none;
 }
 
 .bc-layer[data-viewport-class='portrait'] .bc-banter__stat,
@@ -2646,19 +2770,23 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
   display: inline;
 }
 
+/* [BUG-RM1-10] Uniform bright warm-ivory banter text strictly ABOVE any frame sheen/shadow (02b_TARGET parity!) */
 .bc-banter__text {
+  position: relative;
+  z-index: 4;
   margin: 0;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 1.26;
-  color: var(--parlor-ivory-bright, #fff8eb);
-  text-shadow: var(--bc-ink-shadow);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.18;
+  letter-spacing: 0.01em;
+  color: #fff8ea !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
 }
 
 .bc-banter__emphasis {
-  font-weight: 800;
-  color: var(--bc-gold-bright);
-  text-shadow: 0 0 10px rgba(242, 207, 125, 0.45), var(--bc-ink-shadow);
+  font-weight: 600;
+  color: inherit;
+  text-shadow: inherit;
 }
 
 /* ---------------------------------------------------------------------------
@@ -2680,10 +2808,15 @@ body .bc-layer .bc-showdown,
   flex-direction: column;
   gap: 0;
   border-radius: var(--tv-bezel-radius, 10px);
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%)) !important;
-  border: 1.5px solid var(--brass-border, rgba(214, 174, 92, 0.88)) !important;
-  border-top: 2px solid var(--brass-bright, #e9c676) !important;
-  box-shadow: var(--brass-bezel-shadow, inset 0 1px 0 rgba(255, 242, 198, 0.48), inset 0 -1.5px 0 rgba(34, 22, 5, 0.88), 0 0 0 1px rgba(42, 28, 8, 0.94), 0 6px 18px rgba(2, 3, 7, 0.72)) !important;
+  background: linear-gradient(180deg, rgba(22, 32, 46, 0.96) 0%, rgba(11, 16, 26, 0.98) 100%) !important;
+  border-style: solid !important;
+  border-width: 7px 12px !important;
+  border-color: transparent !important;
+  border-image-source: var(--ui-9slice-dialogue) !important;
+  border-image-slice: 12 18 12 18 fill !important;
+  border-image-repeat: stretch !important;
+  filter: drop-shadow(0 8px 20px rgba(2, 3, 7, 0.86));
+  box-shadow: none !important;
   overflow: hidden;
   pointer-events: auto;
   animation: bc-showdown-rise 180ms cubic-bezier(0.2, 1.12, 0.32, 1) both;
@@ -2694,6 +2827,10 @@ body .bc-layer .bc-showdown:not(.is-xray-open) {
   right: calc(8px + var(--bc-safe-right));
   bottom: calc(8px + var(--bc-safe-bottom));
   border-radius: var(--tv-bezel-radius, 10px);
+  background: linear-gradient(180deg, rgba(22, 32, 46, 0.96) 0%, rgba(11, 16, 26, 0.98) 100%) !important;
+  border-image-source: var(--ui-9slice-dialogue) !important;
+  border-image-slice: 12 18 12 18 fill !important;
+  border-image-repeat: stretch !important;
 }
 
 @keyframes bc-showdown-rise {
@@ -2730,15 +2867,20 @@ body .bc-layer .bc-showdown[data-hero-won='false']:not(.is-xray-open) .bc-showdo
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.94));
 }
 
-/* Keep Poker & Blackjack ledger deltas crisp frameless tabular numerals (ZERO pink pill boxes inside the 2-column ledger!) */
+/* Keep Poker & Blackjack ledger deltas crisp frameless tabular numerals (ZERO pink pill boxes inside the 2-column ledger, >= 8:1 contrast on busted $0 rows!) */
+body .bc-layer .bc-showdown .bc-standing-chip__name,
+body .bc-layer .bc-showdown .bc-standing-chip__score {
+  color: #f6ecd6;
+}
+
 body .bc-layer .bc-showdown[data-game='poker_holdem'] .bc-standing-chip__delta.is-penalty,
 body .bc-layer .bc-showdown[data-game='blackjack'] .bc-standing-chip__delta.is-penalty {
   padding: 0;
   border: none;
   border-radius: 0;
   background: transparent;
-  color: #ff8e97;
-  font-weight: 700;
+  color: #ff9aa2;
+  font-weight: 800;
 }
 
 body .bc-layer .bc-showdown[data-hero-won='true'] .bc-blade--deal {
@@ -2784,7 +2926,9 @@ body .bc-layer .bc-showdown[data-hero-won='true'] .bc-blade--deal::after {
   padding: 8px 14px 10px;
   border: none;
   border-radius: 0;
-  background: radial-gradient(120% 80% at 50% 0%, rgba(232, 186, 92, 0.14) 0%, rgba(14, 13, 18, 0) 58%);
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(232, 186, 92, 0.14) 0%, rgba(14, 13, 18, 0) 58%),
+    linear-gradient(180deg, rgba(22, 32, 46, 0.96) 0%, rgba(11, 16, 26, 0.98) 100%);
   backdrop-filter: none;
   box-shadow: none;
   pointer-events: auto;
@@ -3141,10 +3285,10 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown .bc-showdown__standi
   order: -1;
   min-height: 44px;
   padding: 0 20px;
-  background: var(--jewel-gold-bg, linear-gradient(180deg, #f6dc8d 0%, #d39f3d 48%, #9d6d1d 100%));
+  background-image: var(--jewel-specular-gloss, none), var(--jewel-gold-bg, linear-gradient(180deg, #f6dc8d 0%, #d39f3d 48%, #9d6d1d 100%));
   border: 1.5px solid var(--jewel-gold-border, #ffe8a8);
   color: var(--jewel-gold-ink, #1a1104);
-  box-shadow: var(--jewel-key-shadow, inset 0 1.5px 0 rgba(255, 248, 220, 0.44), inset 0 -2px 0 rgba(0, 0, 0, 0.54), 0 0 0 1.5px rgba(28, 18, 5, 0.92), 0 5px 14px rgba(0, 0, 0, 0.58));
+  box-shadow: var(--jewel-housing-shadow, var(--jewel-key-shadow, inset 0 1.5px 0 rgba(255, 248, 220, 0.44), inset 0 -2px 0 rgba(0, 0, 0, 0.54), 0 0 0 1.5px rgba(28, 18, 5, 0.92), 0 5px 14px rgba(0, 0, 0, 0.58)));
   font-weight: 800;
   letter-spacing: 0.02em;
 }
@@ -3154,11 +3298,11 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown .bc-showdown__standi
   align-items: center;
   justify-content: center;
   gap: 5px;
-  background: var(--jewel-obsidian-bg, linear-gradient(180deg, #362e25 0%, #211b15 52%, #130f0c 100%));
-  border: 1px solid var(--brass-border-soft, rgba(214, 174, 92, 0.46));
+  background-image: var(--jewel-specular-gloss, none), var(--jewel-obsidian-bg, linear-gradient(180deg, #362e25 0%, #211b15 52%, #130f0c 100%));
+  border: 1.5px solid var(--brass-border-soft, rgba(214, 174, 92, 0.52));
   color: var(--foil-ink, #f6df9c);
   border-radius: 8px;
-  box-shadow: var(--brass-rim-shadow, 0 4px 12px rgba(2, 4, 8, 0.68));
+  box-shadow: var(--jewel-housing-shadow, var(--brass-rim-shadow, 0 4px 12px rgba(2, 4, 8, 0.68)));
 }
 
 .bc-icon-bolt {
@@ -3658,13 +3802,16 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown .bc-showdown__standi
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 9px 14px 7px;
+  padding: 10px 14px 8px;
   border: none;
-  border-bottom: 1px solid rgba(255, 235, 195, 0.12);
-  border-radius: 0;
-  background: transparent;
-  backdrop-filter: none;
-  box-shadow: none;
+  border-bottom: 1.5px solid rgba(233, 198, 118, 0.44);
+  border-radius: 6px 6px 0 0;
+  background:
+    var(--jewel-specular-gloss, linear-gradient(180deg, rgba(255, 240, 200, 0.08) 0%, transparent 45%)),
+    linear-gradient(180deg, rgba(20, 29, 40, 0.94) 0%, rgba(11, 16, 24, 0.97) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 208, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.65);
   pointer-events: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -4563,9 +4710,13 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xra
     pointer-events: none;
   }
 
+  /* Center Landscape Blackjack Show Bug cleanly at top-center (matching Poker) so top-right `.bc-pip-cam` NEVER slices `312c · $1,000 · BET $25`! */
   .bc-layer[data-orientation='landscape'] .bc-game-bug--blackjack {
-    top: calc(44px + var(--bc-safe-top));
-    right: calc(6px + var(--bc-safe-right));
+    top: calc(6px + var(--bc-safe-top));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: 260px;
     font-size: 13px;
     gap: 4px;
     padding: 0 2px;
@@ -4614,14 +4765,15 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xra
   left: calc(22px + var(--bc-safe-left));
 }
 
-/* [BUG-042] Top-center dark Pullman overhead wood rail on Landscape with hard >=22px right moat
-   LEFT of `[🎥 TV ⚙]` (right: 146px) & zero horizontal nowrap overflow past right edge! */
+/* [BUG-042 & BUG-P2-CLIP-09] Compact sculpted antique-brass cornice strictly fit-content margin-centered on Landscape
+   (`max-width: 360px`) so `THE FLOP` hairline NEVER stretches out to slice Cleo's ear or Sunny's forehead! */
 .bc-layer[data-orientation='landscape'] .bc-chyron {
   top: calc(8px + var(--bc-safe-top));
-  left: calc(60px + var(--bc-safe-left));
-  right: calc(146px + var(--bc-safe-right));
+  left: 0;
+  right: 0;
+  width: fit-content;
   margin: 0 auto;
-  max-width: min(540px, calc(100vw - 206px));
+  max-width: min(360px, calc(100vw - 220px));
   overflow: hidden;
 }
 
@@ -4646,36 +4798,49 @@ body .bc-layer[data-viewport-class='portrait'] .bc-showdown.is-xray-open .bc-xra
 }
 
 .bc-layer[data-orientation='landscape'][data-handedness='left'] .bc-chyron {
-  left: calc(60px + var(--bc-safe-left));
-  right: calc(146px + var(--bc-safe-right));
+  left: 0;
+  right: 0;
+  margin: 0 auto;
 }
 
 /* [BUG-059] Mobile Landscape 844x390 Banter defaults to open top-left wood shoulder
    (right of [🏠] x=8..52, above [💬] y=54..98, strictly clear of ◇ Gus & tightened fov-39 hair tuft!) */
 .bc-layer[data-orientation='landscape'] .bc-banter {
-  top: calc(4px + var(--bc-safe-top)) !important;
+  top: calc(18px + var(--bc-safe-top)) !important;
   bottom: auto !important;
   left: calc(60px + var(--bc-safe-left)) !important;
   right: auto !important;
   transform: none !important;
   max-width: min(286px, calc(100vw - 260px)) !important;
-  gap: 6px;
-  padding: 0 6px 0 2px;
+  min-height: 32px;
+  gap: 5px;
+  padding: 11px 32px 5px 10px !important;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-banter__coin {
-  width: 26px;
-  height: 26px;
-  min-width: 26px;
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  right: -10px;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-banter__copy {
   gap: 0;
 }
 
+body .bc-layer[data-orientation='landscape'] .bc-banter .bc-banter__speaker,
 .bc-layer[data-orientation='landscape'] .bc-banter__speaker {
-  font-size: 13.5px;
-  line-height: 1.08;
+  top: -10px !important;
+  font-size: 11.5px;
+  padding: 1px 10px;
+  line-height: 1.1;
+}
+
+/* [Gameplay p2q10_02 Fix] Keep Landscape 2-Tier Player Chat & Rival Replies 100% visible during active Cam-B PiP */
+.bc-layer[data-orientation='landscape'][data-pip-active='true']:not(:has([data-testid='bc-waveform-banner'])) .bc-banter {
+  left: calc(58px + var(--bc-safe-left)) !important;
+  right: auto !important;
+  max-width: min(276px, calc(100vw - 270px)) !important;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-banter__text {
@@ -5046,10 +5211,11 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 
   .bc-chyron {
     top: calc(8px + var(--bc-safe-top));
-    left: calc(60px + var(--bc-safe-left));
-    right: calc(146px + var(--bc-safe-right));
+    left: 0;
+    right: 0;
+    width: fit-content;
     margin: 0 auto;
-    max-width: min(540px, calc(100vw - 206px));
+    max-width: min(360px, calc(100vw - 220px));
     overflow: hidden;
   }
 
@@ -5074,8 +5240,9 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   }
 
   .bc-layer[data-handedness='left'] .bc-chyron {
-    left: calc(60px + var(--bc-safe-left));
-    right: calc(146px + var(--bc-safe-right));
+    left: 0;
+    right: 0;
+    margin: 0 auto;
   }
 }
 
@@ -5108,10 +5275,20 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 @media (min-width: 960px) and (min-height: 600px) {
   .bc-chyron {
     top: calc(10px + var(--bc-safe-top));
-    left: calc(180px + var(--bc-safe-left));
-    right: calc(180px + var(--bc-safe-right));
+    left: 0;
+    right: 0;
+    width: fit-content;
     margin: 0 auto;
-    max-width: 560px;
+    max-width: min(440px, calc(100vw - 360px));
+  }
+
+  .bc-xray__columns {
+    grid-template-columns: minmax(0, 1.06fr) minmax(0, 1.04fr);
+    align-items: stretch;
+  }
+
+  .bc-xray__col-secondary {
+    justify-content: center;
   }
 
   .bc-chyron__row {
@@ -5151,10 +5328,10 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
     left: calc(84px + var(--bc-safe-left));
   }
 
-  /* [BUG-059] Desktop banter starts right of [💬] (`left: 64px`) & below `You` ledger (`top: 54px`),
-     and yields smoothly to `positionNonCollidingBanter()` corridor nudges clear of West/North seat badges! */
+  /* [BUG-059 + 02b Tab Clearance] Desktop banter starts right of [💬] (`left: 64px`) & cleanly below `You · $500`
+     (`top: 64px` so the `-11px` straddling gold speaker tab sits at `y=53px`, +5px clear of `You · $500` at `y=48px`!) */
   .bc-banter {
-    top: calc(54px + var(--bc-safe-top)) !important;
+    top: calc(64px + var(--bc-safe-top)) !important;
     bottom: auto !important;
     left: calc(64px + var(--bc-safe-left)) !important;
     right: auto !important;
@@ -5223,18 +5400,21 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 .bc-split-live-bar {
   position: absolute;
   top: calc(9px + var(--bc-safe-top));
-  left: 50%;
+  left: calc(50% - 26px);
   transform: translateX(-50%);
   z-index: 3;
-  max-width: calc(100vw - 166px);
+  max-width: calc(100vw - 178px);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
-  border-radius: 6px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  box-shadow: var(--brass-rim-shadow);
+  padding: 2px 10px;
+  border-style: solid;
+  border-width: 5px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.74));
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.05em;
@@ -5242,6 +5422,7 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   white-space: nowrap;
   color: var(--foil-ink-bright, #fff4cf);
   text-shadow: var(--foil-shadow);
+  box-sizing: border-box;
 }
 
 .bc-split-live-bar__live {
@@ -5269,14 +5450,16 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 5px 14px;
-  border-radius: 8px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1.5px solid var(--brass-bright, #e9c676);
-  box-shadow:
-    var(--brass-bezel-shadow),
-    0 0 22px rgba(233, 198, 118, 0.36);
+  padding: 3px 12px;
+  border-style: solid;
+  border-width: 6px 14px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.82)) drop-shadow(0 0 18px rgba(233, 198, 118, 0.34));
   z-index: 2;
+  box-sizing: border-box;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-split-seam__crest,
@@ -5322,11 +5505,14 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 .bc-split-card {
   position: absolute;
   width: min(214px, calc(50vw - 16px));
-  padding: 7px 9px 6px;
-  border-radius: var(--tv-bezel-radius, 10px);
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1.5px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  box-shadow: var(--brass-bezel-shadow);
+  padding: 4px 6px 3px;
+  border-style: solid;
+  border-width: 6px 10px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-dialogue);
+  border-image-slice: 12 18 12 18 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.78));
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -5360,16 +5546,21 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   bottom: calc(88px + var(--bc-safe-bottom));
 }
 
-/* [q36_03_p448_plate06_cleo] Portrait 46%/54% stacked Old Maid Final-2:
-   tuck Primary rival badge into the clean upper-left drape/window corner under `[🏠]`
-   (`top: 54px`, compact padding) so BOTH of the rival's pluckable red cards & paws stay 100% unobstructed! */
+/* [BUG-RM2-03B] Portrait 46%/54% stacked Old Maid Final-2:
+   tuck compact Primary rival badge strictly in the upper-left corner (`<= 136px`) clear of Gus's left ear & hair! */
 .bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-layout='stacked'][data-split-theme='old_maid'] .bc-split-card--primary {
   top: calc(54px + var(--bc-safe-top));
   bottom: auto;
-  left: calc(8px + var(--bc-safe-left));
-  width: min(222px, 53vw);
-  padding: 4px 8px 4px;
+  left: calc(6px + var(--bc-safe-left));
+  width: min(136px, 34vw);
+  padding: 3px 6px 3px;
   gap: 2px;
+}
+
+/* [BUG-RM2-03A] Portrait 46%/54% stacked Old Maid Secondary `YOU` card: plenty of width + wrapped footer so `♥ 96 BPM` NEVER spills! */
+.bc-layer[data-orientation='portrait'] .bc-split-seam[data-split-layout='stacked'][data-split-theme='old_maid'] .bc-split-card--secondary {
+  width: min(236px, calc(100vw - 20px));
+  right: calc(8px + var(--bc-safe-right));
 }
 
 /* Portrait `side_by_side` Art-Deco split (e.g., Plate 05/06 CPU-vs-CPU): vertical 50/50 pillar + flanking lower cards strictly above bottom ticker! */
@@ -5543,12 +5734,14 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 
 .bc-split-card__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 2px 6px;
+  max-width: 100%;
   padding-top: 3px;
   border-top: 1px solid rgba(214, 174, 92, 0.28);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 800;
 }
 
@@ -5574,11 +5767,14 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   z-index: 3;
   max-width: min(460px, calc(100vw - 16px));
   width: max-content;
-  padding: 5px 12px;
-  border-radius: 8px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1.5px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  box-shadow: var(--brass-bezel-shadow);
+  padding: 3px 10px;
+  border-style: solid;
+  border-width: 5px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.78));
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5681,12 +5877,27 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   border-radius: var(--tv-bezel-radius, 10px);
   border: 2px solid var(--brass-bright, #e9c676);
   box-shadow:
-    0 0 0 1px rgba(26, 17, 5, 0.94),
-    0 8px 22px rgba(0, 0, 0, 0.72),
-    inset 0 0 0 1px rgba(255, 240, 194, 0.42);
+    inset 0 0 0 1.5px rgba(14, 20, 30, 0.92),
+    inset 0 0 0 2.5px rgba(246, 220, 141, 0.56),
+    0 0 0 1.5px rgba(26, 17, 5, 0.96);
   background: transparent;
   overflow: visible;
+  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.8));
   animation: bc-fade-in 160ms ease-out both;
+}
+
+.bc-pip-cam::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-style: solid;
+  border-width: 7px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-monitor);
+  border-image-slice: 16 16 16 16;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .bc-pip-cam__window {
@@ -5710,24 +5921,51 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 
 .bc-pip-cam__caption {
   position: absolute;
-  top: calc(100% + 2px);
+  top: calc(100% + 1px);
   left: -8px;
-  right: -4px;
-  padding: 3px 6px;
-  border-radius: 6px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  box-shadow: var(--brass-rim-shadow);
+  right: -6px;
+  padding: 2px 5px;
+  border-style: solid;
+  border-width: 4px 8px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.72));
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px 4px;
+  flex-wrap: nowrap;
+  gap: 1px;
   font-size: 12px;
   font-weight: 800;
   line-height: 1.15;
   color: var(--foil-ink-bright, #fff4cf);
   text-align: center;
+  box-sizing: border-box;
+}
+
+.bc-pip-cam__meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+/* [P2-Q4] On Portrait narrow PiP (`~96-114px`), cleanly stack Name on line 1 & Status+BPM on line 2 with ZERO orphan trailing `·`! */
+.bc-pip-cam__sep {
+  display: none;
+}
+
+.bc-layer[data-orientation='portrait'] .bc-pip-cam__caption {
+  flex-direction: column;
+  gap: 1px;
+}
+
+.bc-layer[data-orientation='portrait'] .bc-pip-cam__sep {
+  display: none;
 }
 
 .bc-pip-cam__name {
@@ -5790,11 +6028,13 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 }
 
 .bc-waveform-banner__speaker {
-  padding: 2px 12px;
+  padding: 2px 14px;
   border-radius: 5px 5px 0 0;
-  background: var(--brass-plaque-grad, linear-gradient(180deg, #ebd082 0%, #c0913d 52%, #8d6522 100%));
+  background: var(--brass-header-tab-bg, var(--brass-plaque-grad, linear-gradient(180deg, #f6dc8d 0%, #d4a448 52%, #9d6f22 100%)));
   border: 1px solid var(--brass-highlight, #fff0c2);
-  color: #181004;
+  border-bottom: none;
+  color: var(--brass-header-tab-ink, #1b1104);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 224, 0.65), 0 -2px 8px rgba(0, 0, 0, 0.45);
   font-size: 12.5px;
   font-weight: 900;
   letter-spacing: 0.08em;
@@ -5804,22 +6044,28 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 5px 12px;
-  border-radius: 8px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1.5px solid var(--brass-bright, #e9c676);
-  box-shadow: var(--brass-bezel-shadow);
+  gap: 7px;
+  padding: 3px 9px;
+  max-width: calc(100vw - 12px);
+  border-style: solid;
+  border-width: 5px 10px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-dialogue);
+  border-image-slice: 12 18 12 18 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.78));
+  box-sizing: border-box;
 }
 
 .bc-waveform-banner__question {
   font-family: var(--font-display, Georgia, serif);
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.03em;
   color: var(--foil-ink-bright, #fff4cf);
   text-shadow: var(--foil-shadow);
   text-align: center;
+  white-space: nowrap;
 }
 
 .bc-waveform-banner__outcome {
@@ -5851,20 +6097,25 @@ body .bc-layer[data-orientation='landscape'] .bc-showdown[data-game='poker_holde
 }
 
 /* [Plate 07 Mutual Exclusion] Whenever Broadcast's center waveform ask banner (`bc-waveform-banner`)
-   is live in TV mode, suppress Mobile UI's top-left `.gofish-ask-ribbon` so Plate 07 NEVER echoes
-   two Go Fish waveform banners simultaneously (Classic Go Fish keeps `.gofish-ask-ribbon` 100% intact!). */
-body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
+   is live in TV mode, suppress Mobile UI's top-left `.gofish-ask-ribbon` AND `.turn-whisper-pill`
+   (`05_gofish_after_ask_p412.png`) so Plate 07 NEVER stacks two banners simultaneously! */
+body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon,
+body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .turn-whisper-pill {
   display: none !important;
 }
 
 .bc-waveform-banner__sub {
-  padding: 2px 10px;
-  border-radius: 5px;
-  background: var(--enamel-obsidian-grad, linear-gradient(180deg, rgba(20, 24, 34, 0.96) 0%, rgba(10, 12, 18, 0.98) 100%));
-  border: 1px solid var(--brass-border-soft, rgba(214, 174, 92, 0.46));
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--foil-ink, #f6df9c);
+  padding: 1px 12px;
+  border-style: solid;
+  border-width: 3px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-lozenge);
+  border-image-slice: 8 18 8 18 fill;
+  border-image-repeat: stretch;
+  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.72));
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--foil-ink-bright, #fff4cf);
   text-align: center;
 }
 
@@ -5925,24 +6176,45 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
   animation: bc-fade-in 180ms ease-out both;
 }
 
+/* [COMPARE_08 Full Remake] Double-Beveled Art-Deco Championship Top LIVE Banner (centered cleanly in cornice clear of [🏠] & [📹 TV][⚙️]!) */
 .bc-dual-monitors__live-tag {
   position: absolute;
-  top: calc(9px + var(--bc-safe-top));
-  left: 50%;
+  top: calc(7px + var(--bc-safe-top));
+  left: calc(50% - 26px);
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
-  border-radius: 6px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  box-shadow: var(--brass-rim-shadow);
-  font-size: 13px;
+  padding: 2px 10px;
+  max-width: calc(100vw - 178px);
+  border-style: solid;
+  border-width: 6px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 214, 0.58),
+    inset 0 -1px 0 rgba(214, 174, 92, 0.52);
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.82));
+  font-size: 12px;
   font-weight: 900;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   color: var(--foil-ink-bright, #fff4cf);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  box-sizing: border-box;
+}
+
+.bc-layer[data-orientation='landscape'] .bc-dual-monitors__live-tag,
+.bc-layer[data-viewport-class='desktop'] .bc-dual-monitors__live-tag {
+  top: calc(3px + var(--bc-safe-top));
+  left: 50%;
+  border-width: 4px 10px;
+  padding: 1px 10px;
+  font-size: 11.5px;
+  max-width: calc(100vw - 240px);
 }
 
 .bc-dual-monitors__live-prompt {
@@ -5950,36 +6222,44 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
   color: var(--brass-bright, #e9c676);
 }
 
+/* [COMPARE_08 Full Remake] Double-Bordered Sculpted Antique-Brass Art-Deco Rival Monitor Chassis */
 .bc-dual-monitor {
   position: absolute;
   box-sizing: border-box;
-  border-radius: var(--tv-bezel-radius, 10px) var(--tv-bezel-radius, 10px) 0 0;
-  border: 2px solid var(--brass-border, rgba(214, 174, 92, 0.88));
+  border-radius: 10px 10px 0 0;
+  border: 2px solid var(--brass-bright, #e9c676);
   border-bottom: none;
   box-shadow:
-    0 0 0 1px rgba(24, 16, 5, 0.94),
-    0 10px 24px rgba(0, 0, 0, 0.65);
+    inset 0 0 0 2px rgba(14, 20, 30, 0.92),
+    inset 0 0 0 3px rgba(246, 220, 141, 0.58),
+    0 0 0 1.5px rgba(26, 17, 5, 0.96);
   background: transparent;
   overflow: visible;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.78));
+}
+
+.bc-dual-monitor::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-style: solid;
+  border-width: 9px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-monitor);
+  border-image-slice: 16 16 16 16;
+  border-image-repeat: stretch;
+  pointer-events: none;
+  z-index: 2;
 }
 
 .bc-dual-monitor.is-selected {
-  border-color: var(--brass-highlight, #fff0c2);
-  border-width: 2.5px;
-  box-shadow:
-    0 0 0 1.5px rgba(24, 16, 5, 0.96),
-    0 0 22px rgba(246, 220, 141, 0.68),
-    inset 0 0 12px rgba(255, 240, 194, 0.28),
-    0 10px 24px rgba(0, 0, 0, 0.65);
+  border-color: #fff0bd;
+  filter: drop-shadow(0 0 16px rgba(246, 220, 141, 0.68)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.78));
   z-index: 2;
 }
 
 .bc-dual-monitor.is-selected .bc-dual-monitor__panel {
-  border-color: var(--brass-highlight, #fff0c2);
-  border-width: 2.5px;
-  box-shadow:
-    0 0 18px rgba(246, 220, 141, 0.42),
-    var(--brass-bezel-shadow);
+  filter: drop-shadow(0 0 12px rgba(246, 220, 141, 0.44)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.78));
 }
 
 .bc-dual-monitor__selected-pill {
@@ -6035,20 +6315,26 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
 .bc-dual-monitor__panel {
   position: absolute;
   top: 100%;
-  left: -2px;
-  right: -2px;
-  min-height: 124px;
-  padding: 6px 7px 7px;
-  border-radius: 0 0 var(--tv-bezel-radius, 10px) var(--tv-bezel-radius, 10px);
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 2px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  border-top: 1px solid rgba(255, 240, 194, 0.45);
-  box-shadow: var(--brass-bezel-shadow);
+  left: -5px;
+  right: -5px;
+  height: 132px;
+  min-height: 132px;
+  padding: 4px 6px 5px;
+  border-style: solid;
+  border-width: 7px 11px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-dialogue);
+  border-image-slice: 12 18 12 18 fill;
+  border-image-repeat: stretch;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 204, 0.52),
+    inset 0 -1px 0 rgba(214, 174, 92, 0.45);
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.80));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 3px;
+  gap: 2px;
   text-align: center;
   pointer-events: auto;
   box-sizing: border-box;
@@ -6056,11 +6342,17 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
 
 .bc-dual-monitor__head {
   display: flex;
-  align-items: baseline;
+  flex-direction: column;
+  align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  line-height: 1.1;
+  flex-wrap: nowrap;
+  gap: 1px;
+  line-height: 1.08;
+  width: 100%;
+}
+
+.bc-dual-monitor__sub-dot {
+  display: none;
 }
 
 .bc-dual-monitor__name {
@@ -6068,12 +6360,14 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
   font-weight: 900;
   letter-spacing: 0.05em;
   color: var(--foil-ink-bright, #fff4cf);
+  white-space: nowrap;
 }
 
 .bc-dual-monitor__sub {
   font-size: 12px;
   font-weight: 700;
   color: var(--brass-bright, #e9c676);
+  white-space: nowrap;
 }
 
 .bc-dual-monitor__stats {
@@ -6093,20 +6387,58 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
   justify-content: center;
 }
 
-.bc-dual-monitor__ask-btn {
-  margin-top: 2px;
+/* [COMPARE_08 Full Remake] Fused Gold ASK Button w/ Curved Art-Deco Resonance Brackets `(( ... ))` */
+.bc-dual-monitor__ask-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   width: 100%;
+  margin-top: 2px;
+}
+
+.bc-dual-monitor__arc {
+  width: 6px;
+  height: 22px;
+  flex-shrink: 0;
+  border: 2px solid var(--brass-bright, #e9c676);
+  opacity: 0.82;
+  pointer-events: none;
+}
+
+.bc-dual-monitor__arc--l {
+  border-right: none;
+  border-radius: 999px 0 0 999px;
+}
+
+.bc-dual-monitor__arc--r {
+  border-left: none;
+  border-radius: 0 999px 999px 0;
+}
+
+.bc-dual-monitor.is-selected .bc-dual-monitor__arc {
+  border-color: #fff2be;
+  opacity: 1;
+  filter: drop-shadow(0 0 6px rgba(246, 220, 141, 0.72));
+}
+
+.bc-dual-monitor__ask-btn {
+  margin-top: 0;
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 7px;
-  background: var(--jewel-obsidian-bg, linear-gradient(180deg, #342c24 0%, #1e1914 52%, #120e0b 100%));
-  border: 1.5px solid var(--brass-border, rgba(214, 174, 92, 0.88));
-  color: var(--foil-ink-bright, #fff4cf);
-  box-shadow: var(--jewel-key-shadow);
-  font-size: 13px;
+  background-image: var(--jewel-specular-gloss, none), var(--jewel-bronze-bg, var(--jewel-obsidian-bg, linear-gradient(180deg, #4b3a27 0%, #2f2317 48%, #1a120b 100%)));
+  border: 1.5px solid var(--jewel-bronze-border, var(--brass-border, rgba(214, 174, 92, 0.88)));
+  color: var(--jewel-bronze-ink, var(--foil-ink-bright, #fff4cf));
+  box-shadow: var(--jewel-housing-shadow, var(--jewel-key-shadow));
+  font-size: 12.5px;
   font-weight: 900;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
   pointer-events: auto;
   touch-action: manipulation;
@@ -6115,12 +6447,12 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
 
 .bc-dual-monitor.is-selected .bc-dual-monitor__ask-btn,
 .bc-dual-monitor__ask-btn.is-active-target {
-  background: var(--jewel-gold-bg, linear-gradient(180deg, #f6dc8d 0%, #d39f3d 48%, #9d6d1d 100%));
+  background-image: var(--jewel-specular-gloss, none), var(--jewel-gold-bg, linear-gradient(180deg, #f6dc8d 0%, #d39f3d 48%, #9d6d1d 100%));
   border: 1.5px solid var(--jewel-gold-border, #ffe8a8);
   color: var(--jewel-gold-ink, #1a1104);
   box-shadow:
     0 0 12px rgba(246, 220, 141, 0.48),
-    var(--jewel-key-shadow);
+    var(--jewel-housing-shadow, var(--jewel-key-shadow));
 }
 
 .bc-dual-monitor__ask-btn:active:not(:disabled) {
@@ -6134,32 +6466,144 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
   filter: grayscale(0.5);
 }
 
+/* [COMPARE_08 Full Remake] Elevated Gold Kicker + Chevron-Flanked Double-Bordered Ask Banner */
 .bc-dual-monitors__prompt {
   position: absolute;
+  z-index: 5;
   left: 12px;
   right: 12px;
-  top: calc(var(--bc-dual-window-bottom, 32%) + 138px);
+  top: calc(var(--bc-dual-window-bottom, 32%) + 142px);
   transform: none;
   margin: 0 auto;
   width: fit-content;
   max-width: min(440px, calc(100vw - 24px));
-  padding: 5px 14px;
-  border-radius: 8px;
-  background: var(--enamel-navy-grad, linear-gradient(180deg, rgba(22, 38, 50, 0.96) 0%, rgba(11, 21, 30, 0.98) 100%));
-  border: 1.5px solid var(--brass-bright, #e9c676);
-  box-shadow: var(--brass-bezel-shadow);
+  padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
+  gap: 0;
   text-align: center;
+  box-sizing: border-box;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.82));
+}
+
+.bc-dual-monitors__prompt-body {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 3px 16px;
+  border-style: solid;
+  border-width: 6px 24px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-felt-plaque);
+  border-image-slice: 8 24 8 24 fill;
+  border-image-repeat: stretch;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 214, 0.62),
+    inset 0 -1px 0 rgba(214, 174, 92, 0.55);
+}
+
+.bc-dual-monitors__chevron {
+  width: 0;
+  height: 0;
+  border-top: 7px solid transparent;
+  border-bottom: 7px solid transparent;
+  flex-shrink: 0;
+  filter: drop-shadow(0 0 5px rgba(246, 220, 141, 0.65));
+}
+
+.bc-dual-monitors__chevron--l {
+  border-right: 10px solid var(--brass-bright, #f4d684);
+}
+
+.bc-dual-monitors__chevron--r {
+  border-left: 10px solid var(--brass-bright, #f4d684);
+}
+
+/* [P1 Gameplay `p2q4_04` + Live 05a/07 Cert] Compact `<= 405px` Portrait (`390×844` / `360×660`):
+   hide persona epithet cleanly (ZERO ellipsis truncation, uniform 112px monitor cards, +10px gap above
+   `CHOOSE YOUR TARGET`, AND keep ticker 1-line above `You · 0 Books`!) */
+@media (max-width: 405px) and (orientation: portrait) {
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitor__panel {
+    height: 112px;
+    min-height: 112px;
+    padding: 3px 5px 4px;
+    gap: 2px;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitor__sub {
+    display: none;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitors__prompt {
+    top: calc(var(--bc-dual-window-bottom, 32%) + 122px);
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitors__ticker {
+    bottom: calc(76px + var(--bc-safe-bottom));
+    max-width: calc(100vw - 16px);
+    padding: 2px 7px;
+    white-space: nowrap;
+    letter-spacing: 0.015em;
+  }
+}
+
+/* [P2-Q4 + Live 07 Cert] Short Portrait (`360x660`, `vh <= 700px`): hide redundant prompt below monitors
+   (active `✓ TARGETED` + `✓ ASKING` buttons carry selection without top-bar button collisions on `360px`!) */
+@media (max-height: 700px) and (orientation: portrait) {
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitors__prompt {
+    display: none !important;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitors__live-prompt {
+    display: none;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitor__panel {
+    height: 94px;
+    min-height: 94px;
+    padding: 3px 5px 4px;
+    gap: 2px;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitor__sub {
+    display: none;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitor__clue {
+    min-height: 18px;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitor__ask-btn {
+    min-height: 40px;
+  }
+
+  .bc-layer[data-orientation='portrait'] .bc-dual-monitors__ticker {
+    bottom: calc(70px + var(--bc-safe-bottom));
+    max-width: calc(100vw - 12px);
+    padding: 2px 6px;
+    white-space: nowrap;
+    letter-spacing: 0.01em;
+  }
 }
 
 .bc-dual-monitors__prompt-kicker {
+  position: relative;
+  z-index: 4;
+  margin-bottom: -3px;
+  padding: 1px 14px;
+  border-radius: 6px 6px 2px 2px;
+  background: linear-gradient(180deg, #fff1ba 0%, #e0b354 55%, #a87724 100%);
+  border: 1.5px solid rgba(255, 250, 224, 0.94);
+  border-bottom-color: rgba(110, 72, 16, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 234, 0.92),
+    0 2px 8px rgba(0, 0, 0, 0.78);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.08em;
-  color: var(--brass-bright, #e9c676);
+  color: #160d02;
 }
 
 .bc-dual-monitors__prompt-title {
@@ -6179,20 +6623,35 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
   margin: 0 auto;
   width: fit-content;
   max-width: calc(100vw - 16px);
-  padding: 3px 10px;
-  border-radius: 5px;
-  background: var(--enamel-obsidian-grad, linear-gradient(180deg, rgba(20, 24, 34, 0.96) 0%, rgba(10, 12, 18, 0.98) 100%));
-  border: 1px solid var(--brass-border-soft, rgba(214, 174, 92, 0.46));
+  padding: 2px 14px;
+  border-style: solid;
+  border-width: 5px 12px;
+  border-color: transparent;
+  border-image-source: var(--ui-9slice-cornice);
+  border-image-slice: 14 20 14 20 fill;
+  border-image-repeat: stretch;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 214, 0.45),
+    inset 0 -1px 0 rgba(214, 174, 92, 0.48);
+  filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.78));
   font-size: 12px;
-  font-weight: 700;
-  color: var(--foil-ink, #f6df9c);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: var(--foil-ink-bright, #fff4cf);
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+  box-sizing: border-box;
 }
 
-/* Short Landscape (`844×390`, `915×412`, `998×448`) & Desktop (`1280×800`) Dual Monitor panel sizing (0px prompt/card overlap!) */
+/* Short Landscape (`844×390`, `915×412`, `998×448`) & Desktop (`1280×800`) Dual Monitor panel sizing
+   (`[BUG-RM3-04]` compact Landscape panel height lifts ~28px above the red Ocean fan, 0px prompt/card overlap!) */
 .bc-layer[data-orientation='landscape'] .bc-dual-monitor__panel {
-  min-height: 68px;
-  padding: 3px 6px 4px;
+  height: auto;
+  min-height: 54px;
+  padding: 2px 6px 3px;
+  border-width: 5px 10px;
   gap: 1px;
 }
 
@@ -6203,8 +6662,8 @@ body:has([data-testid='bc-waveform-banner']) .gofish-ask-ribbon {
 }
 
 .bc-layer[data-orientation='landscape'] .bc-dual-monitor__ask-btn {
-  min-height: 36px;
-  font-size: 13px;
+  min-height: 30px;
+  font-size: 12.5px;
 }
 
 .bc-layer[data-orientation='landscape'] .bc-dual-monitors__prompt {

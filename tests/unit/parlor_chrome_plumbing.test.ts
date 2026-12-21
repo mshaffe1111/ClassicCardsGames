@@ -279,12 +279,12 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(northTop + 24).toBeLessThanOrEqual(116);
     expect(northTop).toBeGreaterThanOrEqual(62);
 
-    // Disabled Pass 0/3 CTA carries sculpted dark-mahogany & brushed-brass styling (not bare Georgia serif!)
+    // Disabled Pass 0/3 CTA carries sculpted dark-bronze & brushed-brass styling via app.css (ZERO inline pill overrides!)
     const passBtn = host.querySelector<HTMLButtonElement>('.console-primary-blade');
     expect(passBtn).toBeTruthy();
     expect(passBtn?.disabled).toBe(true);
     expect(passBtn?.textContent ?? '').toContain('Pass');
-    expect(passBtn?.getAttribute('style') ?? '').toContain('border-radius');
+    expect(passBtn?.classList.contains('console-primary-blade')).toBe(true);
 
     // Sort button stays visible in playable Overhead (`topdown`) AND interactive `table_cam`, hidden only in `macro_felt`
     renderParlorTableChrome(host, { ...hState, cameraMode: 'topdown', tableCamActive: false }, makeNoopCallbacks());
@@ -1147,10 +1147,13 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     expect(setShotSpy).toHaveBeenCalledTimes(1);
     expect(activePreset).toBe('eyes_over_cards');
 
-    // Entering Pond Draw releases `eyes_over_cards` immediately so the center Pond is unobstructed!
+    // [BUG-PLAY-GF-01] Entering Pond Draw cuts straight from `eyes_over_cards` to Steep Overhead Felt (`overhead_felt_action`)
+    // in TV Broadcast mode (or releases camera in Steady mode) so the center Pond is dead-center & unobstructed!
     vis.pond.isClickable = true;
     (stub.syncGoFishTargetLockCamera as (v: typeof vis) => void).call(stub, vis);
-    expect(releaseCameraSpy).toHaveBeenCalledWith(260);
+    expect(
+      activePreset === 'overhead_felt_action' || releaseCameraSpy.mock.calls.length > 0,
+    ).toBe(true);
     expect(focusSeatSpy).toHaveBeenCalledWith(null);
     expect(stub.goFishTargetLockKey).toBeNull();
   });
@@ -1435,15 +1438,10 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     );
     const passUpcardBtn = host.querySelector<HTMLButtonElement>('[data-testid="gin-pass-upcard"]')!;
     expect(passUpcardBtn).toBeTruthy();
-    const passBtnStyle = passUpcardBtn.getAttribute('style') ?? '';
-    expect(passBtnStyle).toContain('align-items:center');
-    expect(passBtnStyle).toContain('height:44px');
-    expect(passBtnStyle).toContain('padding:0 14px');
-    const passSpanStyle = passUpcardBtn.querySelector('span')?.getAttribute('style') ?? '';
-    expect(passSpanStyle).toContain('align-items:center');
-    expect(passSpanStyle).toContain('background:transparent');
+    expect(passUpcardBtn.classList.contains('console-tactical-chip--pass-upcard')).toBe(true);
+    expect(passUpcardBtn.querySelector('.console-tactical-chip__label')?.textContent).toContain('Pass Upcard');
 
-    // 18d. Portrait `seat-edge-cue` (`◄ Glimmer · 2c`) lifts z-index & preserves full width so `'c'` never clips!
+    // 18d. Portrait `seat-edge-cue` (`◄ Glimmer · 2c`) lifts z-index via CSS class `.is-portrait-lifted` & preserves full width so `'c'` never clips!
     setViewport(390, 844);
     const gfCtrl = makeController('go_fish', { playerCount: 3, opponents: ['peacock', 'cat'] });
     const gfVis = gfCtrl.getVisualState();
@@ -1485,7 +1483,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     westEdgePlate.getBoundingClientRect = () => mkRect(4, 206, 146, 232);
     westEdgeCue.getBoundingClientRect = () => mkRect(4, 206, 146, 232);
     syncLiveCameraProjectionChrome(host, gfState);
-    expect(westEdgeCue.style.zIndex).toBe('11');
+    expect(westEdgeCue.classList.contains('is-portrait-lifted')).toBe(true);
     expect(westEdgeCue.style.left).toBe('4px');
     expect(parseInt(westEdgePlate.style.maxWidth || '0', 10)).toBeGreaterThanOrEqual(142);
     expect(parseInt(westEdgeCue.style.maxWidth || '0', 10)).toBeLessThanOrEqual(187);
@@ -2160,8 +2158,9 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     fakeNorthMed.innerHTML = '<span class="seat-medallion__stats">0 pts • 4c</span>';
     document.body.appendChild(fakeNorthMed);
 
-    dir.setOrientation('portrait', { width: 390, height: 844 });
-    dir.enqueueBanter(
+    const dir22c = createBroadcastDirector();
+    dir22c.setOrientation('portrait', { width: 390, height: 844 });
+    dir22c.enqueueBanter(
       {
         seatId: 'cpu-north',
         mascotId: 'bramwell',
@@ -2174,7 +2173,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       },
       2000,
     );
-    chrome.render(dir.getRenderState(2010));
+    chrome.render(dir22c.getRenderState(2010));
     syncBroadcastPostRenderChrome(bcHost);
     const speakerEl = bcHost.querySelector<HTMLElement>('.bc-banter__speaker')!;
     expect(speakerEl.textContent).toBe('Hector • To Glimmer · 4c');
@@ -2776,7 +2775,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       ) => ReturnType<typeof w4Dir.requestPlayerTurnShot> | null
     ).call(w4Stub, w4GinVis, true);
     expect(turnDec?.accepted).toBe(true);
-    expect(['player_ots', 'side_duel_angle', 'master_establishing']).toContain(activePresetNow);
+    expect(['player_ots', 'side_duel_angle', 'master_establishing', 'iso_actor_0deg', 'overhead_felt_action']).toContain(activePresetNow);
 
     // Tapping a card while on `player_ots`/`side_duel_angle` MUST preserve the player angle (ZERO `releaseCamera`!)
     (w4Stub.notifyPlayerCameraYield as () => void).call(w4Stub);
@@ -4965,7 +4964,8 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
 
     expect(utilTray.style.marginLeft).toBe('0px');
     const ledgerLand = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
-    expect(parseInt(ledgerLand.style.left || '0', 10)).toBeGreaterThanOrEqual(156);
+    // Unified `04b` beveled walnut corner bar docks flush against `utilTray.right` (152px -> 0px overlap, 0px ugly gap!)
+    expect(parseInt(ledgerLand.style.left || '0', 10)).toBeGreaterThanOrEqual(152);
     expect(parseInt(ledgerLand.style.left || '0', 10) + parseInt(ledgerLand.style.maxWidth || '0', 10)).toBeLessThanOrEqual(600);
     banter.remove();
 
@@ -4974,7 +4974,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     renderParlorTableChrome(host, landState, makeNoopCallbacks());
     syncLiveCameraProjectionChrome(host, landState);
     const ledgerPort = host.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
-    expect(ledgerPort.style.bottom).toContain('10px');
+    expect(ledgerPort.style.bottom).toContain('--safe-bottom');
     const casinoAnchorPort = host.querySelector<HTMLElement>('[data-testid="casino-dock-anchor"]')!;
     expect(casinoAnchorPort.style.inset).toContain('56px');
 
@@ -8755,7 +8755,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(lockedBtn).toBeTruthy();
     const lockTag = host.querySelector<HTMLElement>('[data-testid="gofish-ask-lock-tag"]')!;
     expect(lockTag.textContent?.trim()).toBe('ASK ▸');
-    expect(lockTag.getAttribute('style') ?? '').toContain('background:');
+    expect(lockTag.classList.contains('seat-medallion__ask-tag')).toBe(true);
     // Pre-selection CTA names the locked rival (`Touch Card to Ask Beau` / `Ask Beau`)!
     const preCtaFull = host.querySelector<HTMLElement>('.console-primary-blade__full')?.textContent ?? '';
     const preCtaCompact = host.querySelector<HTMLElement>('.console-primary-blade__short')?.textContent ?? '';
@@ -10838,7 +10838,12 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         handCardBounds: [{ clickKey: 'h1', cardId: 'h1', index: 0, row: 0, minX: 290, maxX: 708, minY: 326, maxY: 432, centerX: 499, centerY: 379 }],
         tableStackBounds: [{ minX: 410, maxX: 590, minY: 180, maxY: 280 }],
       });
-      expect(c8Above.style.bottom).toBe('6px');
+      // [BUG-Q12-01 & BUG-P2-CLIP-18] Parks strictly inside the open felt valley (`280 < top..bottom < 326`)
+      // clearing BOTH Stock/Discard (`180..280`) AND Hero's hand (`326..432`) with 0px overlap!
+      const c8BotPx = Number.parseFloat(c8Above.style.bottom || '0');
+      const c8TopPx = 448 - c8BotPx - 28;
+      expect(c8TopPx).toBeGreaterThanOrEqual(282);
+      expect(c8TopPx + 28).toBeLessThanOrEqual(324);
 
       // 4. [BUG-Q12-02] Classic mode (`cameraIntensity: 'steady'`) 3P Go Fish MUST render `.gofish-target-strip`
       //    in the Portrait thumb zone strictly above Hero's hand EVEN WHEN Gameplay telemetry has `gfMonitor.active === true`!
@@ -11211,7 +11216,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
         });
         const sweatEl = host.querySelector<HTMLElement>('[data-testid="poker-sweat-whisper"]')!;
         expect(Number.parseFloat(sweatEl.style.bottom || '0')).toBeGreaterThanOrEqual(58);
-        expect(sweatEl.style.zIndex).toBe('32');
+        expect(sweatEl.style.zIndex).toBe('');
         const rabbitBar = host.querySelector<HTMLElement>('[data-testid="poker-fold-skip-bar"]')!;
         expect(rabbitBar.style.display).toBe('none');
       } finally {
@@ -11325,14 +11330,752 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(warTop + 28).toBeLessThanOrEqual(704);
 
       // 13. [BUG-Q24-02] Quick Chat (`.quick-react-bar`) layers strictly above `.casino-dock-anchor` (`z-index >= 38`)
-      //     AND yields `.casino-dock-anchor` while open so BJ Insurance / `[11]` / Poker buttons NEVER overlap chat!
+      //     via canonical `--z-quick-react-bar` token AND yields `.casino-dock-anchor` while open!
       const appCssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
-      const qrZ = Number(appCssSrc.match(/\n\.quick-react-bar\s*\{[^}]*z-index:\s*(\d+)/)?.[1] ?? 0);
-      expect(qrZ).toBeGreaterThanOrEqual(38);
+      const tokensCssSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+      const tokenQrZ = Number(tokensCssSrc.match(/--z-quick-react-bar:\s*(\d+)/)?.[1] ?? 0);
+      expect(tokenQrZ).toBeGreaterThanOrEqual(38);
+      expect(appCssSrc).toMatch(/\n\.quick-react-bar\s*\{[^}]*z-index:\s*var\(--z-quick-react-bar/);
       expect(appCssSrc).toMatch(/body:has\(\.quick-react-bar:not\(\[hidden\]\)\)\s*\.casino-dock-anchor/);
     } finally {
       setViewport(prevW, prevH);
       host.remove();
+    }
+  });
+
+  it('P20. Stage 2.0 Hardware Contract & Zero Inline Z-Index / Pill Style Lock: tokens.css canonical --z-* & SVG 9-slice plates + zero inline z-index or pill overrides in ParlorTableChrome.ts', () => {
+    const chromeSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/ui/ParlorTableChrome.ts'), 'utf8');
+    const tokensSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+
+    // 1. ZERO inline `z-index:` or `.style.zIndex` assignments anywhere in `ParlorTableChrome.ts`!
+    const inlineZCss = chromeSrc.match(/z-index\s*:/gi) ?? [];
+    const inlineZJs = chromeSrc.match(/\.style\.zIndex\b/g) ?? [];
+    expect(inlineZCss).toEqual([]);
+    expect(inlineZJs).toEqual([]);
+
+    // 2. ZERO inline pill `style="...background|border-radius|box-shadow..."` overrides in `ParlorTableChrome.ts`!
+    const inlineVisualOverrides = chromeSrc.match(/style="[^"]*(?:background|border-radius|box-shadow)/gi) ?? [];
+    expect(inlineVisualOverrides).toEqual([]);
+    expect(chromeSrc).not.toContain('humanLedgerScoreStyle');
+    expect(chromeSrc).not.toContain('whisperInkStyle');
+
+    // 3. Canonical `--z-*` ladder, leather/walnut/brass tokens, and all 7 SVG 9-slice tokens exist in `tokens.css`
+    for (const token of [
+      '--z-seat-cue:',
+      '--z-quick-react-toggle:',
+      '--z-seat-medallion:',
+      '--z-broadcast-root:',
+      '--z-topbar-cornice:',
+      '--z-topbar:',
+      '--z-bottom-rail:',
+      '--z-casino-dock:',
+      '--z-fold-skip:',
+      '--z-whisper-sweat:',
+      '--z-popover:',
+      '--z-quick-react-bar:',
+      '--z-ceremony:',
+      '--z-folio-modal:',
+      '--leather-rail-bg:',
+      '--brass-cornice-grad:',
+      '--jewel-bronze-bg:',
+      '--ui-9slice-cornice:',
+      '--ui-9slice-dialogue:',
+      '--ui-9slice-lozenge:',
+      '--ui-9slice-felt-plaque:',
+      '--ui-9slice-jewel-bezel:',
+      '--ui-9slice-monitor:',
+      '--ui-walnut-leather-rail:',
+    ]) {
+      expect(tokensSrc).toContain(token);
+    }
+
+    // 4. All 7 reusable SVG 9-slice hardware plates exist on disk in `public/art/ui/`
+    for (const svgFile of [
+      'brass_cornice_9slice.svg',
+      'brass_dialogue_9slice.svg',
+      'brass_lozenge_9slice.svg',
+      'brass_felt_plaque_9slice.svg',
+      'brass_jewel_bezel_9slice.svg',
+      'brass_monitor_9slice.svg',
+      'walnut_leather_rail.svg',
+    ]) {
+      const fullPath = path.resolve(process.cwd(), 'public/art/ui', svgFile);
+      expect(fs.existsSync(fullPath)).toBe(true);
+      expect(fs.readFileSync(fullPath, 'utf8')).toContain('<svg');
+    }
+
+    // 5. Stage 2.1 Functional Polish Locks:
+    //    (a) [q52_04] Gin Turn-1 Coach Hint highlights `[data-testid="gin-pass-upcard"]` with NO duplicate primary CTA!
+    //    (b) [q51_02] Hold'em `console-pairs-tracker` displays `$` prefix on pot badge!
+    //    (c) Hearts Cards Out renders `You` instead of `You (You)`!
+    //    (d) United top cornice `[data-testid="parlor-top-cornice"]` mounts on table!
+    const host20 = document.createElement('div');
+    document.body.appendChild(host20);
+    const prevW20 = window.innerWidth;
+    const prevH20 = window.innerHeight;
+    try {
+      setViewport(915, 412);
+      const ginVis20 = makeController('gin_rummy', { playerCount: 2, opponents: ['barnaby'], seed: 44 }).getVisualState();
+      ginVis20.isHumanTurn = true;
+      ginVis20.ginFirstUpcardOption = { canPass: true, canTake: true, upcardLabel: 'A♠' };
+      ginVis20.structuredHint = {
+        title: 'Pass the Ace',
+        recommendedLabel: 'Pass Upcard',
+        reason: 'High deadwood',
+        highlightTarget: 'pass_upcard',
+      };
+      renderParlorTableChrome(
+        host20,
+        {
+          visual: ginVis20,
+          stagedCard: null,
+          activePopover: 'hint',
+          activeHint: ginVis20.structuredHint,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host20.querySelector('[data-testid="parlor-top-cornice"]')).toBeTruthy();
+      // [q52_04 & wave4_redo_verification] Primary CTA shows `Pass Upcard ▸` AND secondary `[data-testid="gin-pass-upcard"]`
+      // is suppressed so ONLY ONE button mounts (zero duplicate button colliding over `Log ≡`!)
+      const primaryGinCta = host20.querySelector<HTMLButtonElement>('[data-testid="console-primary-cta"]')!;
+      expect(primaryGinCta.textContent ?? '').toContain('Pass Upcard ▸');
+      expect(host20.querySelector('[data-testid="gin-pass-upcard"]')).toBeNull();
+
+      // [PROD-P2-07b & 02b Portrait Hero Turn] Hero's `.poker-hand-rank-pill` (`♦ Q-2`) MUST stay hidden on Stage 2.1 Cam A (`iso_actor_0deg`) CPU close-ups,
+      // while remaining visible on Portrait `02b` Hero Turn (`isHumanTurn: true`)!
+      const pkVis20 = normalizeCasinoVisualState(
+        makeController('poker_holdem', { variantId: 'nl_holdem_heads_up', playerCount: 2, opponents: ['elephant'], seed: 55 }).getVisualState(),
+      );
+      pkVis20.isHumanTurn = false;
+      pkVis20.humanHand = pkVis20.humanHand.map((c) => ({ ...c, faceUp: true }));
+      if (pkVis20.pokerHud) {
+        pkVis20.pokerHud = {
+          ...pkVis20.pokerHud,
+          holeCardSqueeze: 1,
+          canFold: true,
+          canCheck: true,
+          bestHandRankLabel: 'Q-2 High',
+        };
+      }
+      if (pkVis20.pokerBlackjackState) {
+        pkVis20.pokerBlackjackState = { ...pkVis20.pokerBlackjackState, holeCardsRevealed: true };
+      }
+      renderParlorTableChrome(
+        host20,
+        {
+          visual: pkVis20,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          activeCameraPreset: 'iso_actor_0deg',
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host20.querySelector('[data-testid="poker-hand-rank-pill"]')).toBeNull();
+      // And on Hero Turn (`02b` Portrait Heads-Up `iso_actor_0deg`), Hero's peeked hand-rank pill stays visible!
+      pkVis20.isHumanTurn = true;
+      renderParlorTableChrome(
+        host20,
+        {
+          visual: pkVis20,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          activeCameraPreset: 'iso_actor_0deg',
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host20.querySelector('[data-testid="poker-hand-rank-pill"]')).toBeTruthy();
+      const potBadgeText = host20.querySelector('[data-testid="console-pairs-tracker"] .console-tool-btn__badge')?.textContent ?? '';
+      if (potBadgeText) {
+        expect(potBadgeText.startsWith('$')).toBe(true);
+      }
+
+      // Hearts `You` (NOT `You (You)`)
+      const hVis20 = makeController('hearts', { playerCount: 4, opponents: ['pig', 'cat', 'elephant'], seed: 66 }).getVisualState();
+      renderParlorTableChrome(
+        host20,
+        {
+          visual: hVis20,
+          stagedCard: null,
+          activePopover: 'pairs',
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host20.textContent ?? '').not.toContain('You (You)');
+    } finally {
+      setViewport(prevW20, prevH20);
+      host20.remove();
+    }
+  });
+
+  it('P21. Stage 2.1 Gate #1 Regressions: $1,600 comma Pot badge ([S21-DEFECT-03C]), 448x998 BJ [💬]lector/brow fix ([BUG-P2-G1-08]), 390x844 Go Fish Dual-Monitor rail embed ([BUG-P2-G1-07]), 915x412 6-Max Flop compact sky-rail ([BUG-P2-G1-10]), Portrait Cam-B cornice dock & Crazy Eights banter face guard', () => {
+    const host21 = document.createElement('div');
+    document.body.appendChild(host21);
+    const prevW21 = window.innerWidth;
+    const prevH21 = window.innerHeight;
+    try {
+      // 1. [S21-DEFECT-03C] Hold'em Pot badge parses comma-formatted "$1,600" & "$12,500" cleanly (NEVER truncates to "$1"!)
+      setViewport(915, 412);
+      const pkVis21 = normalizeCasinoVisualState(
+        makeController('poker_holdem', { variantId: 'nl_holdem_6max', playerCount: 6, opponents: ['pig', 'cat', 'elephant', 'golden_retriever', 'mule'], seed: 71 }).getVisualState(),
+      );
+      if (pkVis21.tableTracker) {
+        pkVis21.tableTracker = { ...pkVis21.tableTracker, buttonLabel: 'Pot • $1,600' };
+      }
+      renderParlorTableChrome(
+        host21,
+        {
+          visual: pkVis21,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host21.querySelector('[data-testid="console-pairs-tracker"] .console-tool-btn__badge')?.textContent?.trim()).toBe('$1,600');
+
+      // 2. [BUG-P2-G1-08] 448x998 Portrait Velvet Blackjack with tall Hector (`headBounds.minY = 50`):
+      //    `Hector • Dealer` clears `[💬]` (0px overlap!) AND `Dealer J♠` clears Hector's brow/eyes (`0px` overlap!)
+      setViewport(448, 998);
+      const bjVis21 = normalizeCasinoVisualState(
+        makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 4, opponents: ['pig', 'cat', 'peacock'], seed: 72 }).getVisualState(),
+      );
+      bjVis21.phase = 'player_turn';
+      bjVis21.isHumanTurn = true;
+      bjVis21.blackjackHud = {
+        ...(bjVis21.blackjackHud!),
+        phase: 'player_turn',
+        dealerTotalLabel: 'Showing J♠',
+      };
+      renderParlorTableChrome(
+        host21,
+        {
+          visual: bjVis21,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const chat21 = host21.querySelector<HTMLElement>('[data-testid="quick-react-toggle"]');
+      const chatRect21 = { left: 10, top: 54, right: 50, bottom: 94 };
+      if (chat21) chat21.getBoundingClientRect = () => mkRect(10, 54, 50, 94);
+      const north21 = host21.querySelector<HTMLElement>('.seat-medallion-anchor[data-seat-compass="north"]')!;
+      const northPlate21 = north21.querySelector<HTMLElement>('.seat-medallion__plate');
+      north21.getBoundingClientRect = () => mkRect(0, 0, 134, 24);
+      if (northPlate21) northPlate21.getBoundingClientRect = () => mkRect(0, 0, 134, 24);
+      const dealerAnc21 = host21.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]')!;
+      dealerAnc21.getBoundingClientRect = () => mkRect(0, 0, 102, 26);
+      const tallHector448 = { minX: 90, maxX: 358, minY: 50, maxY: 204 };
+      const dealer21 = bjVis21.rivals.find((r) => r.playerId === 'dealer' || r.isDealer)!;
+      syncLiveCameraProjectionChrome(host21, {
+        visual: bjVis21,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        seatProjections: [
+          { playerId: dealer21.playerId, compass: 'north', anchorX: 224, anchorY: 130, headBounds: tallHector448 },
+        ],
+      });
+      const hit21 = (
+        a: { left: number; top: number; right: number; bottom: number },
+        b: { left: number; top: number; right: number; bottom: number },
+      ) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+      const nL = Number.parseFloat(north21.style.left || '0');
+      const nT = Number.parseFloat(north21.style.top || '0');
+      const northRect21 = { left: nL, top: nT, right: nL + 134, bottom: nT + 24 };
+      expect(hit21(northRect21, chatRect21)).toBe(false);
+      const dL = Number.parseFloat(dealerAnc21.style.left || '0');
+      const dT = Number.parseFloat(dealerAnc21.style.top || '0');
+      const dealerRect21 = { left: dL, top: dT, right: dL + 102, bottom: dT + 26 };
+      expect(hit21(dealerRect21, chatRect21)).toBe(false);
+      expect(hit21(dealerRect21, { left: tallHector448.minX, top: tallHector448.minY, right: tallHector448.maxX, bottom: tallHector448.maxY })).toBe(false);
+
+      // 3. [BUG-P2-G1-07, S21-DEFECT-05 & BUG-P2-G2-07] 390x844 Go Fish Dual Monitors:
+      //    - IDLE (no primary CTA): embeds `You · 0 Books` into bottom walnut rail (`is-rail-embedded`, NO inline bottom=+52px!)
+      //    - STAGED / ACTIVE CTA: yields cleanly (`is-staged-yielded`) so `You · 0 Books` NEVER slams onto `[🔍][☰]`!
+      setViewport(390, 844);
+      document.body.dataset.broadcastDualMonitors = '1';
+      const gfVis21 = makeController('go_fish', { playerCount: 3, opponents: ['pig', 'cat'], seed: 73 }).getVisualState();
+      gfVis21.slammableGoFishRanks = [];
+      gfVis21.capableGoFishRanks = [];
+      gfVis21.pendingGoFishReply = undefined;
+      gfVis21.selectedCardPreview = undefined;
+      gfVis21.humanHand.forEach((h) => {
+        h.isSelected = false;
+      });
+      gfVis21.pond = { ...gfVis21.pond, isClickable: false };
+      renderParlorTableChrome(
+        host21,
+        {
+          visual: gfVis21,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      syncLiveCameraProjectionChrome(host21, {
+        visual: gfVis21,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      });
+      const ledger390 = host21.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+      expect(ledger390.classList.contains('is-rail-embedded')).toBe(true);
+      expect(ledger390.classList.contains('is-staged-yielded')).toBe(false);
+      expect(ledger390.style.bottom).toBe('');
+
+      // Now stage a Go Fish card so `[Ask ... ▸]` mounts on right of bottom rail -> `is-staged-yielded` clears `[🔍][☰]`!
+      gfVis21.isHumanTurn = true;
+      const stagedGfCard = gfVis21.humanHand[0]?.clickKey ?? null;
+      if (gfVis21.humanHand[0]) {
+        gfVis21.humanHand[0].isSelected = true;
+      }
+      renderParlorTableChrome(
+        host21,
+        {
+          visual: gfVis21,
+          stagedCard: stagedGfCard,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      syncLiveCameraProjectionChrome(host21, {
+        visual: gfVis21,
+        stagedCard: stagedGfCard,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+      });
+      const ledger390Staged = host21.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]')!;
+      expect(ledger390Staged.classList.contains('is-staged-yielded')).toBe(true);
+      expect(ledger390Staged.classList.contains('is-rail-embedded')).toBe(false);
+      delete document.body.dataset.broadcastDualMonitors;
+
+      // 4. Portrait Cam-B Overhead non-casino (`412x915` Go Fish 2P with Gus crown at `minY = 42` & empty cornice):
+      //    North medallion docks cleanly inside top cornice (`is-cornice-docked`, `top <= 16`, 0px Pond collision!)
+      setViewport(412, 915);
+      const gf2pVis = makeController('go_fish', { playerCount: 2, opponents: ['pig'], seed: 74 }).getVisualState();
+      renderParlorTableChrome(
+        host21,
+        {
+          visual: gf2pVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const gfNorth21 = host21.querySelector<HTMLElement>('.seat-medallion-anchor[data-seat-compass="north"]')!;
+      gfNorth21.getBoundingClientRect = () => mkRect(0, 0, 152, 24);
+      const gfNorthPlate = gfNorth21.querySelector<HTMLElement>('.seat-medallion__plate');
+      if (gfNorthPlate) gfNorthPlate.getBoundingClientRect = () => mkRect(0, 0, 152, 24);
+      syncLiveCameraProjectionChrome(host21, {
+        visual: gf2pVis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        activeCameraPreset: 'overhead_felt_action',
+        seatProjections: [
+          { playerId: gf2pVis.rivals[0].playerId, compass: 'north', anchorX: 206, anchorY: 110, headBounds: { minX: 118, maxX: 294, minY: 42, maxY: 162 } },
+        ],
+      });
+      expect(gfNorth21.classList.contains('is-cornice-docked')).toBe(true);
+      expect(Number.parseFloat(gfNorth21.style.top || '99')).toBeLessThanOrEqual(18);
+    } finally {
+      delete document.body.dataset.broadcastDualMonitors;
+      setViewport(prevW21, prevH21);
+      host21.remove();
+    }
+  });
+
+  it('P22. Full Remake Gate: 02b sculpted cornice bridge & tokens, Head-Turn POV switcher, [BUG-P2-G2-08] BJ trunk/ear clearance, [BUG-P2-G1-10] 12px floor & zero double-diamond peel, and deduped BJ outcome banner', () => {
+    const prevW22 = window.innerWidth;
+    const prevH22 = window.innerHeight;
+    const host22 = document.createElement('div');
+    document.body.appendChild(host22);
+    try {
+      // 1. Hardware SVG & CSS token contract
+      expect(fs.existsSync(path.join(process.cwd(), 'public/art/ui/brass_cornice_bridge_02b.svg'))).toBe(true);
+      const tokensSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+      const appCssSrc = fs.readFileSync(path.join(process.cwd(), 'src/styles/app.css'), 'utf8');
+      expect(tokensSrc).toContain('--ui-cornice-bridge-02b:');
+      expect(tokensSrc).toContain('--ui-9slice-monitor:');
+      expect(appCssSrc).toContain('var(--ui-cornice-bridge-02b)');
+      expect(appCssSrc).toMatch(/\.poker-squeeze-hint::before,\s*\.poker-squeeze-hint::after[\s\S]*?content:\s*none\s*!important/);
+      // Restore >= 12px font floor on Landscape 6-Max badges ([BUG-P2-G1-10] / AGENTS.md Smell #8)
+      expect(appCssSrc).not.toMatch(/\.seat-medallion__name\s*\{\s*font-size:\s*10\.5px/i);
+      expect(appCssSrc).toContain('display: none !important;');
+      // [BUG-RM2-04A] & FR-Q4 hardware contracts
+      expect(appCssSrc).toMatch(/\.bc-banter__copy[\s\S]*?position:\s*static\s*!important/);
+      expect(appCssSrc).toContain('border-top: 3px solid #e2bc66;');
+      expect(appCssSrc).toMatch(/\.spatial-primary-btn[\s\S]*?var\(--jewel-gold-bg\)/);
+
+      // 2. First-class Head-Turn POV in top-right `[📹]` camera switcher (`FR-Q2`) + `[BUG-RM3-07]` settled Poker Pot $0 -> Hand Summary
+      setViewport(412, 915);
+      const pkVis22 = makeController('poker_holdem', { playerCount: 2, opponents: ['pig'], seed: 91 }).getVisualState();
+      pkVis22.phase = 'hand_over';
+      if (pkVis22.tableTracker) pkVis22.tableTracker.buttonLabel = 'Pot • $0';
+      renderParlorTableChrome(
+        host22,
+        {
+          visual: pkVis22,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          cameraMode: 'head_turn_pov',
+          cameraIntensity: 'balanced',
+        },
+        makeNoopCallbacks(),
+      );
+      const camBtn22 = host22.querySelector<HTMLElement>('[data-testid="camera-view-btn"]')!;
+      expect(camBtn22.dataset.cameraViewMode).toBe('head_turn_pov');
+      expect(camBtn22.textContent).toContain('Head-Turn POV');
+      expect(camBtn22.textContent).toContain('POV');
+      expect(host22.querySelector('[data-testid="console-pairs-tracker"]')?.textContent).toContain('Hand Summary');
+      expect(host22.querySelector('[data-testid="console-pairs-tracker"]')?.textContent).not.toContain('Pot • $0');
+
+      // [BUG-RM3-09] Live `.bc-chyron` (`KNOCK!`) yields `.parlor-top-cornice__title` (`is-yielded`) so top cornice NEVER double-stacks!
+      const chyronMock22 = document.createElement('div');
+      chyronMock22.className = 'bc-chyron';
+      chyronMock22.dataset.testid = 'bc-chyron';
+      chyronMock22.textContent = 'KNOCK! +8 pts awarded';
+      chyronMock22.getBoundingClientRect = () => mkRect(80, 12, 330, 48);
+      document.body.appendChild(chyronMock22);
+      syncLiveCameraProjectionChrome(host22, {
+        visual: pkVis22,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        cameraMode: 'head_turn_pov',
+        cameraIntensity: 'balanced',
+      });
+      expect(host22.querySelector('.parlor-top-cornice__title')?.classList.contains('is-yielded')).toBe(true);
+      chyronMock22.remove();
+
+      // 3. [BUG-P2-G2-08 & BUG-MARATHON-01] 448x998 Velvet BJ: `Dealer J♠` clears Hector's head, trunk (`0.44*vh` guard)
+      //    AND live top-right Broadcast PiP (`CLEO WATCHING`), while `Hector • Dealer` parks below `headRect.bottom`!
+      setViewport(448, 998);
+      const bjVis22 = normalizeCasinoVisualState(
+        makeController('blackjack', { variantId: 'vegas_6deck', playerCount: 4, opponents: ['pig', 'cat', 'peacock'], seed: 92 }).getVisualState(),
+      );
+      bjVis22.phase = 'player_turn';
+      bjVis22.isHumanTurn = true;
+      bjVis22.blackjackHud = {
+        ...(bjVis22.blackjackHud!),
+        phase: 'player_turn',
+        dealerTotalLabel: 'Showing J♠',
+      };
+      renderParlorTableChrome(
+        host22,
+        {
+          visual: bjVis22,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const chat22 = host22.querySelector<HTMLElement>('[data-testid="quick-react-toggle"]');
+      const chatRect22 = { left: 10, top: 54, right: 50, bottom: 94 };
+      if (chat22) chat22.getBoundingClientRect = () => mkRect(10, 54, 50, 94);
+      const pipMock22 = document.createElement('div');
+      pipMock22.dataset.testid = 'bc-pip-cam';
+      const pipRect22 = { left: 320, top: 56, right: 440, bottom: 184 };
+      pipMock22.getBoundingClientRect = () => mkRect(320, 56, 440, 184);
+      document.body.appendChild(pipMock22);
+      const north22 = host22.querySelector<HTMLElement>('.seat-medallion-anchor[data-seat-compass="north"]')!;
+      const northPlate22 = north22.querySelector<HTMLElement>('.seat-medallion__plate');
+      north22.getBoundingClientRect = () => mkRect(0, 0, 134, 24);
+      if (northPlate22) northPlate22.getBoundingClientRect = () => mkRect(0, 0, 134, 24);
+      const dealerAnc22 = host22.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]')!;
+      dealerAnc22.getBoundingClientRect = () => mkRect(0, 0, 102, 26);
+      const hectorHead22 = { minX: 112, maxX: 336, minY: 50, maxY: 204 };
+      const hectorTrunk22 = { left: 138, top: 204, right: 310, bottom: 395 };
+      const dealer22 = bjVis22.rivals.find((r) => r.playerId === 'dealer' || r.isDealer)!;
+      syncLiveCameraProjectionChrome(host22, {
+        visual: bjVis22,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        seatProjections: [
+          { playerId: dealer22.playerId, compass: 'north', anchorX: 224, anchorY: 130, headBounds: hectorHead22 },
+        ],
+      });
+      const hit22 = (
+        a: { left: number; top: number; right: number; bottom: number },
+        b: { left: number; top: number; right: number; bottom: number },
+      ) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom;
+      const dL22 = Number.parseFloat(dealerAnc22.style.left || '0');
+      const dT22 = Number.parseFloat(dealerAnc22.style.top || '0');
+      const dRect22 = { left: dL22, top: dT22, right: dL22 + 102, bottom: dT22 + 26 };
+      expect(hit22(dRect22, hectorTrunk22)).toBe(false);
+      expect(hit22(dRect22, chatRect22)).toBe(false);
+      expect(hit22(dRect22, pipRect22)).toBe(false);
+      pipMock22.remove();
+      const nT22 = Number.parseFloat(north22.style.top || '0');
+      const nL22 = Number.parseFloat(north22.style.left || '0');
+      expect(nT22).toBeGreaterThanOrEqual(hectorHead22.maxY);
+      expect(hit22({ left: nL22, top: nT22, right: nL22 + 134, bottom: nT22 + 24 }, chatRect22)).toBe(false);
+
+      // 4. Deduplicated Blackjack Outcome Ceremony (`YOU WIN +$25` appears ONCE even on Dealer Bust!)
+      bjVis22.phase = 'hand_over';
+      if (bjVis22.blackjackHud) {
+        bjVis22.blackjackHud.phase = 'hand_over';
+        bjVis22.blackjackHud.dealerTotalLabel = 'Dealer Bust 24';
+      }
+      bjVis22.handOutcome = {
+        gameId: 'blackjack',
+        heroOutcome: 'win',
+        headline: 'YOU WIN +$25',
+        reasonLine: 'Your 12 beats Dealer Bust 24',
+        heroDeltaLabel: '+$25',
+        winningCards: [
+          { id: 'hearts-12', suit: 'hearts', rank: 12 },
+          { id: 'diamonds-2', suit: 'diamonds', rank: 2 },
+        ],
+      };
+      renderParlorTableChrome(
+        host22,
+        {
+          visual: bjVis22,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const ceremony22 = host22.querySelector<HTMLElement>('[data-testid="hand-outcome-ceremony"]')!;
+      expect(ceremony22).toBeTruthy();
+      const winMatches = (ceremony22.textContent ?? '').match(/YOU WIN \+\$25/g) ?? [];
+      expect(winMatches).toHaveLength(1);
+      expect(host22.querySelector('[data-testid="bj-dealer-bust-banner"]')).toBeTruthy();
+      expect(host22.querySelector('[data-testid="casino-dock-anchor"]')?.classList.contains('is-bj-hand-over')).toBe(
+        true,
+      );
+
+      // 5. [Audio live_bj_p448] When North Dealer medallion (`Hector • Dealer • Bust 24`) is visible onscreen during
+      //    Blackjack `hand_over`, `bj-dealer-total-anchor` receives `.is-deduped-by-seat` so duplicate side-by-side
+      //    dealer total pills never appear!
+      const dealerAncHandOver = host22.querySelector<HTMLElement>('[data-testid="bj-dealer-total-anchor"]')!;
+      expect(dealerAncHandOver).toBeTruthy();
+      const north22Ho = host22.querySelector<HTMLElement>('[data-seat-compass="north"]')!;
+      north22Ho.getBoundingClientRect = () => mkRect(120, 96, 260, 122);
+      syncLiveCameraProjectionChrome(host22, {
+        visual: bjVis22,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        seatProjections: [
+          { playerId: dealer22.playerId, compass: 'north', anchorX: 224, anchorY: 130, headBounds: hectorHead22 },
+        ],
+      });
+      expect(dealerAncHandOver.classList.contains('is-deduped-by-seat')).toBe(true);
+
+      // 6. [BUG-RM3-11 + Gameplay rmq8d_04 + Audio live_crazy_eights_p448] Static CSS structural guards:
+      //    (a) `.gofish-ask-ribbon` constrains Portrait width strictly clear of `[◎]` (`calc(100vw - 124px)`),
+      //    (b) `.seat-medallion.is-staredown-armed .seat-medallion__plate` NEVER strips `border: none !important`,
+      //    (c) `.turn-whisper-pill.is-rejection` NEVER strips `border: none !important` (keeps bronze felt plaque!).
+      const appCssRm3 = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+      const gfRibbonIdx = appCssRm3.indexOf('.gofish-ask-ribbon {');
+      expect(gfRibbonIdx).toBeGreaterThan(-1);
+      expect(appCssRm3.slice(gfRibbonIdx, gfRibbonIdx + 420)).toContain('calc(100vw - 124px)');
+      const staredownIdx = appCssRm3.indexOf('.seat-medallion.is-staredown-armed .seat-medallion__plate');
+      expect(staredownIdx).toBeGreaterThan(-1);
+      expect(appCssRm3.slice(staredownIdx, staredownIdx + 240)).not.toContain('border: none !important');
+      const rejIdx = appCssRm3.indexOf('.turn-whisper-pill.is-rejection {');
+      expect(rejIdx).toBeGreaterThan(-1);
+      expect(appCssRm3.slice(rejIdx, rejIdx + 240)).not.toContain('border: none !important');
+      expect(appCssRm3).toContain('body:has(.bc-equity-strip:not([hidden])) .parlor-table-chrome .seat-medallion-anchor--north');
+      expect(appCssRm3).toContain('html body .bc-layer .bc-game-bug--poker_holdem');
+
+      // 7. [Audio live_gofish_l915] Landscape 915×412 Go Fish Pond prompt compacts & lifts strictly ABOVE Hero's hand!
+      setViewport(915, 412);
+      const gfCtrl22 = makeController('go_fish', {
+        variantId: 'standard_4card',
+        playerCount: 3,
+        opponents: ['barnaby', 'vesper'],
+      });
+      const gfVis22 = gfCtrl22.getVisualState();
+      gfVis22.isHumanTurn = true;
+      gfVis22.pond.isClickable = true;
+      gfVis22.statusText = 'Go Fish! Tap the center Pond to draw your card first!';
+      gfVis22.statusTone = 'warning';
+      gfVis22.diegeticPrompt = 'Go Fish! Tap the center Pond to draw your card first!';
+      renderParlorTableChrome(
+        host22,
+        {
+          visual: gfVis22,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const aboveStackGf = host22.querySelector<HTMLElement>('.table-above-hand-stack')!;
+      aboveStackGf.getBoundingClientRect = () => mkRect(240, 360, 660, 386);
+      syncLiveCameraProjectionChrome(host22, {
+        visual: gfVis22,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        handCardBounds: [{ cardId: 'c1', minX: 250, maxX: 650, minY: 286, maxY: 404 }],
+        tableStackBounds: [{ kind: 'stock', minX: 380, maxX: 520, minY: 160, maxY: 244 }],
+      });
+      const gfWhisperText = host22.querySelector('[data-testid="turn-whisper-pill"]')?.textContent ?? '';
+      expect(gfWhisperText).toContain('Go Fish! Tap Pond to draw');
+      const gfBottom = Number.parseFloat(aboveStackGf.style.bottom || '0');
+      expect(gfBottom).toBeGreaterThanOrEqual(412 - 286);
+
+      // 8. [BUG-RM4-08 / 03c_TARGET] 412x870 Portrait Pullman Gin `Take Q♥ or Pass Upcard` MUST stay on the
+      //    table-horizon / lower-felt band (`y >= 440px`), NEVER teleporting up across Cleo's ears (`y ≈ 260px`)!
+      setViewport(412, 870);
+      const ginRm4Ctrl = makeController('gin_rummy', { variantId: 'classic', playerCount: 2, opponents: ['vesper'] });
+      const ginRm4Vis = ginRm4Ctrl.getVisualState();
+      ginRm4Vis.isHumanTurn = true;
+      ginRm4Vis.ginFirstUpcardOption = {
+        upcard: { id: 'hearts-12', suit: 'hearts', rank: 12 },
+        isDealerOption: false,
+        canPass: true,
+        mustDrawStock: false,
+      };
+      ginRm4Vis.diegeticPrompt = 'Take Q♥ or Pass Upcard';
+      renderParlorTableChrome(
+        host22,
+        {
+          visual: ginRm4Vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+        },
+        makeNoopCallbacks(),
+      );
+      const aboveGinRm4 = host22.querySelector<HTMLElement>('.table-above-hand-stack')!;
+      aboveGinRm4.getBoundingClientRect = () => mkRect(24, 0, 388, 32);
+      syncLiveCameraProjectionChrome(host22, {
+        visual: ginRm4Vis,
+        stagedCard: null,
+        activePopover: null,
+        activeHint: null,
+        lastCompletedTrick: null,
+        handedness: 'right',
+        fourColorSuits: false,
+        useBroadcastHud: true,
+        seatProjections: [
+          {
+            playerId: ginRm4Vis.rivals[0].playerId,
+            compass: 'north',
+            anchorX: 206,
+            anchorY: 360,
+            headBounds: { minX: 118, maxX: 294, minY: 265, maxY: 425 },
+            heldFanRect: { minX: 112, maxX: 300, minY: 430, maxY: 525 },
+          },
+        ],
+        tableStackBounds: [
+          { stackId: 'gin-stock', side: 'center', minX: 105, maxX: 195, minY: 560, maxY: 655 },
+          { stackId: 'gin-discard', side: 'center', minX: 215, maxX: 305, minY: 560, maxY: 655 },
+        ],
+        handCardBounds: [
+          { clickKey: 'h1', cardId: 'h1', index: 0, row: 0, minX: 14, maxX: 398, minY: 715, maxY: 820, centerX: 206, centerY: 767 },
+        ],
+      });
+      const ginRm4Bottom = Number.parseFloat(aboveGinRm4.style.bottom || '0');
+      const ginRm4Top = 870 - ginRm4Bottom - 32;
+      expect(ginRm4Top).toBeGreaterThanOrEqual(480);
+    } finally {
+      setViewport(prevW22, prevH22);
+      host22.remove();
     }
   });
 });

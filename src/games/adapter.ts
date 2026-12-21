@@ -921,6 +921,8 @@ export interface PokerHudTelemetry {
   activeSeatId: string | null;
   isAllInRunout: boolean;
   canRebuy: boolean;
+  /** Table starting-stack rebuy amount matching `MultiGameController.pokerRebuy()` (`$500`, `$1,000`, `$2,500`, etc.). */
+  rebuyAmountChips?: number;
   seatStacks: PokerHudSeatSnapshot[];
   /** Strictly null whenever any opponent hole card is hidden! Populated ONLY during legally tabled All-In Runout. */
   allInEquity: PokerAllInEquityHud | null;

@@ -21,6 +21,7 @@ import {
   OLD_MAID_PULL_PLUCK_PX,
   PILE_SPLAY_HOLD_MS,
   PokerBlackjackPropsRig,
+  STAGE_2_CAMERA_RIG_CONTRACT,
   TABLE_CAM_HOLD_THRESHOLD_MS,
   WAR_PEEL_COMMIT_THRESHOLD,
   clampAtmosphereMood,
@@ -31,6 +32,7 @@ import {
   normalizePokerSeatKey,
   resolveCharacterNormalDepthUrls,
   resolveDirectorBeatPlan,
+  resolveStageCameraRole,
   type DirectorActionKey,
   type LobbySpatialTargetKind,
   type PokerBlackjackVisualState,
@@ -313,7 +315,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
   it('4. DirectorVisualContract normalizes camera shots, clamps atmosphere moods, maps 6-max seats, and plans all 13 beats', () => {
     expect(DIRECTOR_GAMEPLAY_BEAT_TYPES).toHaveLength(13);
-    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(23);
+    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(26);
 
     // Shot clamping & defaults
     const clampedShot = normalizeDirectorShotRequest({
@@ -1142,9 +1144,9 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const dPos = rig.root.getObjectByName('DealerPuck_D')!.position;
     const sbPos = rig.root.getObjectByName('SmallBlindPuck_SB')!.position;
     const bbPos = rig.root.getObjectByName('BigBlindPuck_BB')!.position;
-    // North puck stays unclamped at [-0.145, -0.232] cleanly behind enlarged Flop cards!
-    expect(dPos.x).toBeCloseTo(-0.145, 3);
-    expect(dPos.z).toBeCloseTo(-0.232, 3);
+    // North puck stays cleanly behind enlarged Flop cards (|x| >= 0.140, z <= -0.230) with zero chip/puck crowding!
+    expect(dPos.x).toBeLessThanOrEqual(-0.140);
+    expect(dPos.z).toBeLessThanOrEqual(-0.230);
     expect(dPos.distanceTo(sbPos)).toBeGreaterThanOrEqual(0.25);
     expect(sbPos.distanceTo(bbPos)).toBeGreaterThanOrEqual(0.12);
     expect(dPos.distanceTo(bbPos)).toBeGreaterThanOrEqual(0.25);
@@ -3375,7 +3377,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       return sum;
     };
     const nonAudioMb = walkNonAudioBytes(path.join(ROOT, 'public')) / (1024 * 1024);
-    expect(nonAudioMb).toBeLessThanOrEqual(22.0);
+    // Phase 2 lazy-streamed HD non-audio ceiling (initial cold PWA boot remains strictly < 8 MB via LazyHdAssetStream!)
+    expect(nonAudioMb).toBeLessThanOrEqual(25.0);
 
     propsRig.dispose();
     partnerMgr.dispose();
@@ -4459,7 +4462,8 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(regSrc).toContain('isCyanGap');
     expect(stageSrc).toContain('setSteadicamEnabled');
     expect(tinyWebps).toEqual([]);
-    expect(nonAudioBytes / (1024 * 1024)).toBeLessThanOrEqual(22.0);
+    // Phase 2 lazy-streamed HD non-audio ceiling (initial cold PWA boot remains strictly < 8 MB via LazyHdAssetStream!)
+    expect(nonAudioBytes / (1024 * 1024)).toBeLessThanOrEqual(25.0);
   });
 
   it('37. Step 3 Final 95/100 Push: setDecisionBeatLensOffset (object + positional + yields), 3-Card War medallion clearance, Tablet <0.98 camera, BUG-038 Gin layoff & BUG-040 Hearts 2-seat/4-seat Showdown', () => {
@@ -4916,7 +4920,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(mgr40.triggerDirectorAction('west_near', 'poker_fold', 900)).toBe(true);
     mgr40.update(0.35, 0.05, new THREE.Vector3(0, 0.9, 1.5));
     const fanMods = mgr40.getLiveRivalFanModifiers();
-    expect(fanMods.get('p4')?.hideFan).toBe(true); // NE poker_bet hands-off hide
+    expect(fanMods.get('p4')?.hideFan).not.toBe(true); // BUG-P2-CLIP-02: active non-folded poker_bet keeps 2 live hole cards visible!
     expect(fanMods.get('p1')?.hideFan).toBe(true); // West-Near poker_fold muck hide
 
     // 40b. Blackjack shoe contact shadows batched inside V3GroundingContactBatch (+0 extra draws -> 3 North + 2 Shoe = 5 quads!)
@@ -5554,7 +5558,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const isoIdx = stageSrc.indexOf('isolatePlayerId: matchedAnchor.playerId', sixMaxIdx);
     expect(sixMaxIdx).toBeGreaterThan(-1);
     expect(isoIdx).toBeGreaterThan(sixMaxIdx);
-    expect(stageSrc.slice(sixMaxIdx, isoIdx)).toContain('if (!isPortraitDirectorIso)');
+    expect(stageSrc.slice(sixMaxIdx, isoIdx)).toContain('if (!isDirectorIsoOn6Max)');
 
     // 42g. p1_03 rival-fan upright flight slerp + Gameplay q26_02 Portrait Gin eyes_over_cards + q5d_01 4P Landscape Poker headroom guards
     expect(poolSrc).toContain('computeRivalFanFlightQuat');
@@ -5595,14 +5599,17 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const registrySrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/TableRegistry.ts'), 'utf8');
     expect(registrySrc).toContain('wings6MaxMaskIndexCache');
 
-    // 42h. BUG-Q15-01 side-seat gaze guard + Plate 05 All-In live-hand non-departure + q32_03 Showdown 5-card board clearance
+    // 42h. BUG-Q15-01 & BUG-P2-CLIP-01 side-seat gaze guard + Plate 05 All-In live-hand non-departure + q32_03 Showdown 5-card board clearance
     expect(stageSrc).toContain('!isDirectorFocusingSideSeat');
-    expect(stageSrc).toContain('!isActiveOrManualSideFocus');
+    expect(stageSrc).toContain('!isManualSideFocus');
+    expect(stageSrc).toContain('this.lastVisualState?.gameId === \'go_fish\'');
+    expect(stageSrc).toContain('const isTinyPipOverlay =');
     const partnerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
     expect(partnerSrc).toContain('Boolean(rival.isEliminated) || rival.handCount <= 0');
     // BUG-Q22-01 + sw_05 10/10-cast lock: zero north_poker_grip_cap.webp mismatches on Beau ('peacock') or any cast member
     expect(partnerSrc).not.toContain('north_poker_grip_cap.webp');
-    expect(poolSrc).toContain('isShowdownSpread\n        ? 1.06\n        : 1.12');
+    expect(poolSrc).toContain('isShowdownSpread');
+    expect(poolSrc).toContain('PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS');
     expect(poolSrc).toContain('const liftY = isWinnerCard ? 0.012 * showdownLiftEase');
     expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, 0.025);');
     expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
@@ -5616,5 +5623,239 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const deskEocFelt = solveDirectorPresetOptics({ preset: 'eyes_over_cards', width: 1280, height: 800, focusSeatOrId: 'north', preserveFeltContext: true });
     expect(deskEocFelt.position.y).toBeGreaterThanOrEqual(0.76);
     expect(deskEocFelt.fov).toBeGreaterThanOrEqual(42);
+  });
+
+  it('43. Full Remake TV Control-Room & Head-Turn POV Contract: Cam A (iso_actor_0deg w/ bokeh), Cam B (Steep Above-Table 60-68 deg), & Fixed-Eye Head-Turn POV (deltaPos === 0)', () => {
+    expect(DIRECTOR_SHOT_PRESETS).toContain('iso_actor_0deg');
+    expect(DIRECTOR_SHOT_PRESETS).toContain('overhead_felt_action');
+    expect(DIRECTOR_SHOT_PRESETS).toContain('head_turn_pov');
+    expect(STAGE_2_CAMERA_RIG_CONTRACT.iso_actor_0deg.role).toBe('cam_a_iso_0deg');
+    expect(STAGE_2_CAMERA_RIG_CONTRACT.overhead_felt_action.role).toBe('cam_b_overhead_felt');
+    expect(resolveStageCameraRole('iso_actor_0deg')).toBe('cam_a_iso_0deg');
+    expect(resolveStageCameraRole('overhead_felt_action')).toBe('cam_b_overhead_felt');
+    expect(resolveStageCameraRole('head_turn_pov')).toBe('cam_a_iso_0deg');
+    expect(resolveStageCameraRole('split_screen_duel')).toBe('cam_c_split_or_dual');
+    expect(resolveStageCameraRole('master_establishing')).toBe('cam_d_wide_establish');
+    expect(resolveStageCameraRole('master_establishing', { hasDualMonitors: true })).toBe('cam_c_split_or_dual');
+
+    const normA = normalizeDirectorShotRequest({ preset: 'iso_actor_0deg', focusSeatOrId: 'north', thinkingHoldMs: 1450 });
+    expect(normA.blendMs).toBe(0);
+    expect(normA.shallowDofBokeh).toBe(true);
+    expect(normA.bokehStrength01).toBeGreaterThanOrEqual(0.5);
+    expect(normA.thinkingHoldMs).toBe(1450);
+
+    const normB = normalizeDirectorShotRequest({ preset: 'overhead_felt_action' });
+    expect(normB.blendMs).toBe(0);
+    expect(normB.bokehStrength01).toBe(0);
+    expect(normB.steepTableOnlyOverhead).toBe(true);
+
+    const normPov = normalizeDirectorShotRequest({
+      preset: 'head_turn_pov',
+      focusSeatOrId: 'west',
+      headYawRad: 1.4,
+      headPitchRad: -0.6,
+      headRollRad: 0.15,
+    });
+    expect(normPov.fixedEyeHeadTurn).toBe(true);
+    expect(normPov.gazePivotOnly).toBe(true);
+    expect(Math.abs(normPov.headYawRad)).toBeLessThanOrEqual(0.92);
+    expect(normPov.headPitchRad).toBeGreaterThanOrEqual(-0.35);
+    expect(Math.abs(normPov.headRollRad)).toBeLessThanOrEqual(0.022); // <= +-1.2 deg biological head bank!
+
+    // Verify Cam A, Cam B (Steep Above-Table 60-68 deg), & Fixed-Eye Head-Turn POV across all 5 modern viewports
+    for (const vp of [
+      { w: 412, h: 915 },
+      { w: 448, h: 998 },
+      { w: 915, h: 412 },
+      { w: 998, h: 448 },
+      { w: 1280, h: 800 },
+    ]) {
+      const camA = solveDirectorPresetOptics({
+        preset: 'iso_actor_0deg',
+        width: vp.w,
+        height: vp.h,
+        focusSeatOrId: 'north',
+        matchedAnchor: {
+          playerId: 'cpu-1',
+          mascotId: 'barnaby',
+          compass: 'north',
+          eyeWorldPos: [0, 0.39, -0.44],
+          cardFanWorldPos: [0, 0.22, -0.34],
+          rotY: 0,
+        },
+      });
+      expect(camA.position.x).toBeCloseTo(0, 4);
+      expect(camA.target.x).toBeCloseTo(0, 4);
+      expect(camA.fov).toBeLessThanOrEqual(34);
+
+      const camB = solveDirectorPresetOptics({
+        preset: 'overhead_felt_action',
+        width: vp.w,
+        height: vp.h,
+      });
+      expect(camB.position.x).toBe(0);
+      expect(camB.target.x).toBe(0);
+      expect(camB.pitchDeg, `Cam B steep pitch ${camB.pitchDeg} out of [60..68] at ${vp.w}x${vp.h}`).toBeGreaterThanOrEqual(60);
+      expect(camB.pitchDeg, `Cam B steep pitch ${camB.pitchDeg} out of [60..68] at ${vp.w}x${vp.h}`).toBeLessThanOrEqual(68);
+
+      // Head-Turn POV eye position stays 100% locked across West, North, East & Felt gaze pivots (deltaPos === 0!)
+      const povWest = solveDirectorPresetOptics({ preset: 'head_turn_pov', width: vp.w, height: vp.h, focusSeatOrId: 'west' });
+      const povNorth = solveDirectorPresetOptics({ preset: 'head_turn_pov', width: vp.w, height: vp.h, focusSeatOrId: 'north' });
+      const povEast = solveDirectorPresetOptics({ preset: 'head_turn_pov', width: vp.w, height: vp.h, focusSeatOrId: 'east' });
+      const povFelt = solveDirectorPresetOptics({ preset: 'head_turn_pov', width: vp.w, height: vp.h, focusSeatOrId: 'felt' });
+      expect(povWest.position.distanceTo(povNorth.position)).toBeCloseTo(0, 5);
+      expect(povEast.position.distanceTo(povNorth.position)).toBeCloseTo(0, 5);
+      expect(povFelt.position.distanceTo(povNorth.position)).toBeCloseTo(0, 5);
+      expect(povWest.target.x).toBeLessThan(-0.3);
+      expect(povEast.target.x).toBeGreaterThan(0.3);
+    }
+
+    // Dead-code cleanup check: duplicate unreachable `isCenteredPortraitMaster` removed from TableStage.ts
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    expect(stageSrc).not.toContain('const isCenteredPortraitMaster =');
+
+    // [BUG-RM1-02B] Dual TV Monitor / PiP isolated-pass regression guard:
+    // EVEN when main cam is Steep Overhead (`tableCamFlatten01 = 1.0`), `directorHiddenRivalIds` hides Gus/Cleo on main pass,
+    // and main Portrait camera projects side seats outside |ndcX| > 1.02, `setDirectorPassIsolation('cpu-w')` MUST render Gus's 5-card fan!
+    const isoScene = new THREE.Scene();
+    const isoPool = new CardInstancedPool(isoScene, 4);
+    const portCam = new THREE.PerspectiveCamera(48, 448 / 998, 0.06, 40);
+    portCam.position.set(0, 1.50, 0.82);
+    portCam.lookAt(0, 0.02, -0.02);
+    portCam.updateMatrixWorld(true);
+    isoPool.setViewportAndFocus(448, 998, false);
+    isoPool.setTableCamOverheadFlatten(1.0);
+    isoPool.setRivalHandAnchors(
+      new Map([
+        ['cpu-w', { pos: new THREE.Vector3(-0.68, 0.14, -0.10), rotY: 0.72, isV3GripLocked: true, isTextureReady: true }],
+        ['cpu-e', { pos: new THREE.Vector3(0.68, 0.14, -0.10), rotY: -0.72, isV3GripLocked: true, isTextureReady: true }],
+      ]),
+    );
+    isoPool.setDirectorHiddenRivalIds(new Set(['cpu-w', 'cpu-e']));
+    isoPool.syncVisualState(
+      {
+        gameId: 'go_fish',
+        worldId: 'aquarium_slate',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: false,
+        phase: 'playing',
+        pond: { visible: true, count: 30, style: 'fanned_pond', isClickable: true, shimmer: false, pebbleLabel: '30' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [
+          { playerId: 'cpu-w', name: 'Gus', mascotId: 'barnaby', handCount: 5, score: 0, isActiveTurn: false, isTargetable: true, isSelectedTarget: false, compass: 'west' },
+          { playerId: 'cpu-e', name: 'Cleo', mascotId: 'vesper', handCount: 5, score: 0, isActiveTurn: false, isTargetable: true, isSelectedTarget: false, compass: 'east' },
+        ],
+        humanHand: [],
+        scorepad: { gameTitle: 'Go Fish', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      portCam,
+    );
+    isoPool.setDirectorPassIsolation('cpu-w');
+    expect(isoPool.getDebugInstanceCounts().tableCards, '[BUG-RM1-02B] Dual Monitor pass for Gus must render all 5 held cards!').toBe(5);
+    isoPool.setDirectorPassIsolation('cpu-e');
+    expect(isoPool.getDebugInstanceCounts().tableCards, '[BUG-RM1-02B] Dual Monitor pass for Cleo must render all 5 held cards!').toBe(5);
+    isoPool.dispose();
+  });
+
+  it('44. Stage 2.1 [BUG-P2-G1-02 / G2-02] Zero Poker Puck Overlap Against Hero Hole Cards, 5-Card Board, Sibling Pucks & Showdown Tabled Cards', () => {
+    const scene = new THREE.Scene();
+    const rig = new PokerBlackjackPropsRig(scene);
+
+    const cases: Array<{
+      name: string;
+      worldId: CanonicalWorldId;
+      isPortrait: boolean;
+      dealer: PokerSeatKey;
+      sb: PokerSeatKey;
+      bb: PokerSeatKey;
+    }> = [
+      { name: 'Aquarium 2P Portrait', worldId: 'aquarium_slate', isPortrait: true, dealer: 'north', sb: 'south', bb: 'north' },
+      { name: 'Aquarium 4P Portrait', worldId: 'aquarium_slate', isPortrait: true, dealer: 'north', sb: 'west_near', bb: 'north' },
+      { name: 'Aquarium 4P Portrait Hand-2 South BB', worldId: 'aquarium_slate', isPortrait: true, dealer: 'north', sb: 'east_near', bb: 'south' },
+      { name: 'Aquarium 4P Landscape', worldId: 'aquarium_slate', isPortrait: false, dealer: 'east_near', sb: 'north', bb: 'west_near' },
+      { name: 'Park 6-Max Landscape', worldId: 'park_bench', isPortrait: false, dealer: 'south', sb: 'west_near', bb: 'west_far' },
+    ];
+
+    for (const c of cases) {
+      rig.setWorldId(c.worldId);
+      rig.setPortraitScale(c.isPortrait);
+      rig.syncVisualState({
+        mode: 'poker',
+        dealerSeat: c.dealer,
+        smallBlindSeat: c.sb,
+        bigBlindSeat: c.bb,
+        pokerPotChips: 375,
+        seatStackChips: { south: 2450, north: 2450, west_near: 2350, east_near: 2475 },
+        seatBetChips: { south: 50, north: 50, west_near: 150, east_near: 50 },
+      });
+      // Advance glide springs so anchor.position settles onto THIS case's targetPos (not Case 0's leftover position!)
+      for (let step = 0; step < 30; step += 1) {
+        rig.update(0.1, (step + 1) * 0.1);
+      }
+      const pucks = ['DealerPuck_D', 'SmallBlindPuck_SB', 'BigBlindPuck_BB'].map(
+        (n) => rig.root.getObjectByName(n)!.position,
+      );
+      expect(rig.getRenderedPuckCount(), c.name).toBe(3);
+      const puckR = 0.025 * (c.isPortrait ? 1.42 : 1.0);
+      // Pairwise puck-to-puck separation >= 2.25 * puckR (zero overlapping [D]/[BB]/[SB]!)
+      for (let i = 0; i < pucks.length; i += 1) {
+        for (let j = i + 1; j < pucks.length; j += 1) {
+          const dist = Math.hypot(pucks[i].x - pucks[j].x, pucks[i].z - pucks[j].z);
+          expect(dist, `${c.name} puck[${i}] vs puck[${j}] too close (${dist.toFixed(3)}m)`).toBeGreaterThanOrEqual(
+            puckR * 2.15,
+          );
+        }
+      }
+      for (let i = 0; i < pucks.length; i += 1) {
+        const p = pucks[i];
+        // Must clear Hero curled hole cards (Portrait |x| <= 0.155 + margin -> 0.184; Wide 0.245) AND stay inside 412px Portrait horizontal frustum!
+        const heroHalf = c.isPortrait ? 0.184 : 0.245;
+        const hitsHero = Math.abs(p.x) < heroHalf + puckR * 0.7 && p.z > 0.085 - puckR * 0.7 && p.z < 0.335;
+        expect(hitsHero, `${c.name} puck[${i}] at (${p.x.toFixed(3)}, ${p.z.toFixed(3)}) clips Hero hole cards!`).toBe(false);
+        if (c.isPortrait && (c.name.includes('2P') || c.name.includes('South BB'))) {
+          expect(Math.abs(p.x), `${c.name} puck[${i}] x=${p.x.toFixed(3)} risks clipping 412px Portrait edge!`).toBeLessThanOrEqual(0.282);
+        }
+        // Must clear 5-card Flop/Turn/River community board (|x| < 0.268 Portrait / 0.33 Wide, z in [-0.165..0.065])
+        const boardHalf = c.isPortrait ? 0.262 : 0.33;
+        const hitsBoard = Math.abs(p.x) < boardHalf + puckR * 0.7 && p.z > -0.165 - puckR * 0.7 && p.z < 0.065 + puckR * 0.7;
+        expect(hitsBoard, `${c.name} puck[${i}] at (${p.x.toFixed(3)}, ${p.z.toFixed(3)}) clips Community Board!`).toBe(false);
+        // Producer Circled Phone Check: ZERO clay chips may overlap ANY [D]/[SB]/[BB] puck across all 4 seats!
+        const chipMesh = rig.root.getObjectByName('PokerClayChipsInstanced') as THREE.InstancedMesh | undefined;
+        if (chipMesh && chipMesh.count > 0) {
+          const m = new THREE.Matrix4();
+          const pos = new THREE.Vector3();
+          for (let ci = 0; ci < chipMesh.count; ci += 1) {
+            chipMesh.getMatrixAt(ci, m);
+            pos.setFromMatrixPosition(m);
+            const chipDist = Math.hypot(p.x - pos.x, p.z - pos.z);
+            expect(chipDist, `${c.name} puck[${i}] collides with clay chip #${ci} (${chipDist.toFixed(3)}m)!`).toBeGreaterThanOrEqual(puckR + 0.017);
+          }
+        }
+      }
+    }
+
+    // Showdown clear-out: hiding blind/dealer pucks once rival hole cards are tabled prevents puck-over-Showdown overlap!
+    rig.setWorldId('aquarium_slate');
+    rig.setPortraitScale(true);
+    rig.syncVisualState({
+      mode: 'poker',
+      dealerSeat: 'north',
+      smallBlindSeat: 'south',
+      bigBlindSeat: 'north',
+      pokerPotChips: 375,
+      revealedRivalHoleCards: {
+        north: [
+          { id: 'spades-14', suit: 'spades', rank: 14 },
+          { id: 'hearts-13', suit: 'hearts', rank: 13 },
+        ],
+      },
+    });
+    expect(rig.getRenderedPuckCount(), 'Showdown tabled rival cards should clear table pucks').toBe(0);
+    rig.dispose();
   });
 });

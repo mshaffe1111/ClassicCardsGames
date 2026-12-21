@@ -4,7 +4,17 @@ import {
   BLACKJACK_DEALER_CARD_STEP_MS,
   BROADCAST_TURN_COMPREHENSION_MIN_MS,
   GO_FISH_CPU_ASK_DWELL_MS,
+  POST_ACTION_HOLD_MAX_MS,
+  POST_ACTION_HOLD_MIN_MS,
+  PRE_ACTION_THINK_MEDIUM_MAX_MS,
+  PRE_ACTION_THINK_MEDIUM_MIN_MS,
+  PRE_ACTION_THINK_ROUTINE_MAX_MS,
+  PRE_ACTION_THINK_ROUTINE_MIN_MS,
+  PRE_ACTION_THINK_TANK_MAX_MS,
+  PRE_ACTION_THINK_TANK_MIN_MS,
   SPECTATOR_TURN_BEAT_MS,
+  TABLE_PACE_MULTIPLIERS,
+  WIDE_RARE_MAX_HOLD_MS,
 } from '../../src/games/BroadcastTelemetryContract';
 import {
   MASCOT_RESTING_BPM,
@@ -13,6 +23,9 @@ import {
   buildOldMaidFinalDrawTelemetry,
   buildPokerAllInSplitTelemetry,
   buildPostHandBroadcastSummary,
+  buildRecommendedCameraBeat,
+  computeFourBeatPreActionThinkMs,
+  computeHumanTimingDecision,
   computeSpeciesHeartRateBpm,
   formatPokerNeededOutsSummary,
 } from '../../src/games/BroadcastTelemetryEngine';
@@ -25,6 +38,7 @@ import {
   updateTablePace,
 } from '../../src/storage/saveStore';
 import {
+  ParlorBanterEngine,
   buildBlackjackPreDealGreeting,
   buildGoFishMemoryTrapBystanderRoast,
   buildGoFishPublicMemoryTrapQuip,
@@ -1444,5 +1458,547 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(bjLossVis.handOutcome?.heroOutcome).toBe('loss');
     expect(bjLossVis.handOutcome?.winnerName).toContain('(Dealer)');
     expect(bjLossVis.handOutcome?.winnerMascotId).toBeTruthy();
+  });
+
+  it('[Phase 2 Stage 2.0/2.1] enforces 4-Beat TV Pre-Action Think Pauses (650-950 / 1100-1600 / 1800-2800ms) & pace scaling', () => {
+    expect(TABLE_PACE_MULTIPLIERS).toEqual({ fast: 0.45, broadcast: 1.0, relaxed: 1.25 });
+
+    let tankSpokenCount = 0;
+    const TRIALS = 200;
+    for (let i = 0; i < TRIALS; i += 1) {
+      const mascotId = ALL_MASCOTS[i % ALL_MASCOTS.length];
+      const routine = computeFourBeatPreActionThinkMs({
+        tablePace: 'broadcast',
+        mascotId,
+        publicDecisionTension01: 0.15,
+        isRoutineForced: true,
+        rngSeed: 1000 + i * 31,
+      });
+      expect(routine.thinkingTier).toBe('routine');
+      expect(routine.isTankDecision).toBe(false);
+      expect(routine.preActionThinkMs).toBeGreaterThanOrEqual(PRE_ACTION_THINK_ROUTINE_MIN_MS);
+      expect(routine.preActionThinkMs).toBeLessThanOrEqual(PRE_ACTION_THINK_ROUTINE_MAX_MS);
+      expect(routine.postActionHoldMs).toBeGreaterThanOrEqual(POST_ACTION_HOLD_MIN_MS);
+      expect(routine.postActionHoldMs).toBeLessThanOrEqual(POST_ACTION_HOLD_MAX_MS);
+      expect(routine.spokenCueHint).toBeUndefined();
+
+      const medium = computeFourBeatPreActionThinkMs({
+        tablePace: 'broadcast',
+        mascotId,
+        publicDecisionTension01: 0.52,
+        rngSeed: 2000 + i * 31,
+      });
+      expect(medium.thinkingTier).toBe('medium');
+      expect(medium.isTankDecision).toBe(false);
+      expect(medium.preActionThinkMs).toBeGreaterThanOrEqual(PRE_ACTION_THINK_MEDIUM_MIN_MS);
+      expect(medium.preActionThinkMs).toBeLessThanOrEqual(PRE_ACTION_THINK_MEDIUM_MAX_MS);
+
+      const tank = computeFourBeatPreActionThinkMs({
+        tablePace: 'broadcast',
+        mascotId,
+        publicDecisionTension01: 0.86,
+        isTankSpot: true,
+        rngSeed: 3000 + i * 31,
+      });
+      expect(tank.thinkingTier).toBe('tank');
+      expect(tank.isTankDecision).toBe(true);
+      expect(tank.preActionThinkMs).toBeGreaterThanOrEqual(PRE_ACTION_THINK_TANK_MIN_MS);
+      expect(tank.preActionThinkMs).toBeLessThanOrEqual(PRE_ACTION_THINK_TANK_MAX_MS);
+      if (tank.spokenCueHint === 'thinking') tankSpokenCount += 1;
+
+      // Monotonic pace scaling: Fast (0.45x) < Broadcast (1.00x) < Relaxed (1.25x)
+      const tankFast = computeFourBeatPreActionThinkMs({
+        tablePace: 'fast',
+        mascotId,
+        publicDecisionTension01: 0.86,
+        isTankSpot: true,
+        rngSeed: 3000 + i * 31,
+      });
+      const tankRelaxed = computeFourBeatPreActionThinkMs({
+        tablePace: 'relaxed',
+        mascotId,
+        publicDecisionTension01: 0.86,
+        isTankSpot: true,
+        rngSeed: 3000 + i * 31,
+      });
+      expect(tankFast.preActionThinkMs).toBeLessThan(tank.preActionThinkMs);
+      expect(tank.preActionThinkMs).toBeLessThan(tankRelaxed.preActionThinkMs);
+    }
+
+    // Rare natural spoken 'thinking' rate on tank spots (>15%, <60%)
+    expect(tankSpokenCount / TRIALS).toBeGreaterThan(0.15);
+    expect(tankSpokenCount / TRIALS).toBeLessThan(0.60);
+
+    // HumanTimingDecisionSpec carries synced 4-Beat fields too
+    const hTiming = computeHumanTimingDecision({
+      mascotId: 'vesper',
+      difficulty: 'club',
+      decisionEntropy: 0.82,
+      pacePreset: 'broadcast',
+      rngSeed: 99,
+    });
+    expect(hTiming.thinkingTier).toBe('tank');
+    expect(hTiming.isTankDecision).toBe(true);
+    expect(hTiming.preActionThinkMs).toBe(hTiming.thinkMs);
+    expect(hTiming.postActionHoldMs).toBeGreaterThanOrEqual(POST_ACTION_HOLD_MIN_MS);
+  });
+
+  it('[Phase 2 Stage 2.1] streams stable recommendedCameraBeat across ALL 8 live games with <= 1500ms wide_rare cap', () => {
+    const allGames: Array<{ gameId: GameId; variantId: string; playerCount: number; opponents: MascotId[] }> = [
+      { gameId: 'classic_war', variantId: 'classic', playerCount: 2, opponents: ['barnaby'] },
+      { gameId: 'go_fish', variantId: 'classic_books', playerCount: 3, opponents: ['vesper', 'barnaby'] },
+      { gameId: 'old_maid', variantId: 'tell_hunter', playerCount: 2, opponents: ['vesper'] },
+      { gameId: 'crazy_eights', variantId: 'classic', playerCount: 2, opponents: ['rocco'] },
+      { gameId: 'gin_rummy', variantId: 'classic_100', playerCount: 2, opponents: ['vesper'] },
+      { gameId: 'hearts', variantId: 'classic', playerCount: 4, opponents: ['aldous', 'vesper', 'barnaby'] },
+      { gameId: 'poker_holdem', variantId: 'no_limit_club', playerCount: 6, opponents: ['barnaby', 'vesper', 'pip', 'aldous', 'mochi'] },
+      { gameId: 'blackjack', variantId: 'vegas_6deck', playerCount: 3, opponents: ['barnaby', 'vesper'] },
+    ];
+
+    for (const cfg of allGames) {
+      const ctrl = new MultiGameController({ ...cfg, difficulty: 'club', seed: 4242 });
+      const visA = ctrl.getVisualState();
+      const visB = ctrl.getVisualState();
+      const beatA = visA.northStarTelemetry?.recommendedCameraBeat;
+      const beatB = visB.northStarTelemetry?.recommendedCameraBeat;
+      expect(beatA).toBeTruthy();
+      expect(['iso_actor_0deg', 'overhead_felt', 'split_duel', 'pip_react', 'wide_rare']).toContain(beatA!.kind);
+      // 60Hz render stability: identical state MUST NOT bump beatSeq spuriously!
+      expect(beatB?.beatSeq).toBe(beatA?.beatSeq);
+      if (beatA!.kind === 'wide_rare') {
+        expect(beatA!.postActionHoldMs).toBeLessThanOrEqual(WIDE_RARE_MAX_HOLD_MS);
+      }
+      if (beatA!.kind === 'iso_actor_0deg' && !visA.isHumanTurn) {
+        expect(beatA!.preActionThinkMs).toBeGreaterThanOrEqual(PRE_ACTION_THINK_ROUTINE_MIN_MS);
+      }
+    }
+
+    // Verify wide_rare stays strictly <= 750ms even at Relaxed (1.25x) pace, and 0% mid-hand!
+    const wideRelaxed = buildRecommendedCameraBeat({
+      gameId: 'poker_holdem',
+      tablePace: 'relaxed',
+      beatSeq: 1,
+      isHumanTurn: true,
+      isHandOpeningEstablish: true,
+      isMidHand: false,
+    });
+    expect(wideRelaxed.kind).toBe('wide_rare');
+    expect(wideRelaxed.postActionHoldMs).toBeLessThanOrEqual(WIDE_RARE_MAX_HOLD_MS);
+    expect(WIDE_RARE_MAX_HOLD_MS).toBeLessThanOrEqual(750);
+
+    const blockedMidHandWide = buildRecommendedCameraBeat({
+      gameId: 'poker_holdem',
+      tablePace: 'broadcast',
+      beatSeq: 2,
+      isHumanTurn: true,
+      isHandOpeningEstablish: true,
+      isMidHand: true,
+    });
+    expect(blockedMidHandWide.kind).not.toBe('wide_rare');
+  });
+
+  it('[Phase 2 Q50 + Q55 + Q56] locks 41-char Go Fish idle ticker, clears BJ self-hit TO YOU tag, and bans cross-game resource nouns in universal banter', () => {
+    // Q50: Single-line Go Fish idle ticker <= 45 chars (zero 390/412px wrap)
+    const gfIdle = buildGoFishBroadcastMonitorTelemetry({
+      isHeroTurn: true,
+      oceanCount: 37,
+      humanHand: [mkCard(4, 'hearts'), mkCard(9, 'spades')],
+      rivals: [
+        { seatId: 'cpu-1', name: 'Cleo', mascotId: 'vesper', title: 'Shark', handCount: 5, booksCompleted: 0 },
+        { seatId: 'cpu-2', name: 'Gus', mascotId: 'barnaby', title: 'Gambler', handCount: 5, booksCompleted: 0 },
+      ],
+      publicHistory: [],
+    });
+    expect(gfIdle.espnCommentaryTicker).toBe('GO FISH LIVE · OCEAN 37 CARDS');
+    expect(gfIdle.espnCommentaryTicker.length).toBeLessThanOrEqual(34);
+
+    // Q55: Blackjack tablemate self-action banter NEVER targets 'human' (`TO YOU`) and emits spokenCall
+    const bj = new MultiGameController({
+      gameId: 'blackjack',
+      variantId: 'vegas_6deck',
+      playerCount: 3,
+      opponents: ['barnaby', 'vesper'],
+      difficulty: 'club',
+      seed: 12345,
+    });
+    bj.blackjackDeal(25);
+    if (!bj.isRoundOrMatchOver() && !bj.isCpuTurn()) {
+      bj.blackjackStand();
+    }
+    let sawTablemateStep = false;
+    for (let i = 0; i < 12 && bj.isCpuTurn() && !bj.isRoundOrMatchOver(); i += 1) {
+      const pre = bj.getVisualState();
+      const wasTmTurn = pre.blackjackHud?.phase === 'tablemate_turn';
+      const stepRes = bj.stepCpuTurn();
+      if (wasTmTurn) {
+        sawTablemateStep = true;
+        expect(stepRes.spokenCall?.intent).toBeTruthy();
+        const post = bj.getVisualState();
+        for (const r of post.rivals) {
+          if (r.speechSlip) {
+            expect(r.speechSlip.targetName).not.toBe('You');
+          }
+        }
+      }
+    }
+    expect(sawTablemateStep).toBe(true);
+
+    // P2-Q3: Verify Poker & Go Fish CPU turns emit valid 1:1 Audio SpokenCallIntent cues
+    const pkSpoken = new MultiGameController({
+      gameId: 'poker_holdem',
+      variantId: 'no_limit_club',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'aldous', 'mochi'],
+      difficulty: 'club',
+      seed: 5551,
+    });
+    let sawPokerSpoken = false;
+    for (let i = 0; i < 10 && !pkSpoken.isRoundOrMatchOver(); i += 1) {
+      if (pkSpoken.isCpuTurn()) {
+        const res = pkSpoken.stepCpuTurn();
+        if (res.spokenCall) {
+          sawPokerSpoken = true;
+          expect(['check', 'call', 'raise', 'all_in', 'fold']).toContain(res.spokenCall.intent);
+        }
+      } else {
+        pkSpoken.pokerCall();
+      }
+    }
+    expect(sawPokerSpoken).toBe(true);
+
+    // Q56: Exhaustive 8-game × universal-trigger resource-noun leak guard
+    const universalTriggers = [
+      'winning_gloating',
+      'losing_grumble',
+      'grudge_payback',
+      'hand_win_celebration',
+      'human_react_bluff_check',
+      'match_bust',
+    ] as const;
+    const bannedResourceRe =
+      /\b(points?|chips?|pot odds|call or fold|didn’t fold|books?|trick (?:one|two|three|four|five|\d+)|big tricks|deadwood)\b/i;
+    const engine = new ParlorBanterEngine();
+    for (const mascot of ALL_MASCOTS) {
+      for (const trigger of universalTriggers) {
+        for (let seed = 0; seed < 12; seed += 1) {
+          const ex = engine.generateExchange(
+            {
+              gameId: 'classic_war',
+              trigger,
+              speakerId: 'cpu-1',
+              speakerMascot: mascot,
+              targetPlayerId: 'human',
+              targetName: 'You',
+              maxLengthMode: 'air_pocket',
+            },
+            seed * 19 + 7,
+          );
+          expect(ex.primary.headline, `${mascot}/${trigger} leaked resource noun`).not.toMatch(bannedResourceRe);
+        }
+      }
+    }
+  });
+
+  it('P2-Q5: enforces 85/15 camera budget, zero 0ms CPU pre-think, zero PiP self-clashes, and rival spokenCall across all 8 games', () => {
+    const configs: Array<{
+      gameId: GameId;
+      variantId: string;
+      playerCount: number;
+      opponents: MascotId[];
+    }> = [
+      { gameId: 'poker_holdem', variantId: 'no_limit_club', playerCount: 6, opponents: ['barnaby', 'vesper', 'pip', 'aldous', 'mochi'] },
+      { gameId: 'blackjack', variantId: 'vegas_6deck', playerCount: 3, opponents: ['barnaby', 'vesper'] },
+      { gameId: 'go_fish', variantId: 'classic_books', playerCount: 3, opponents: ['vesper', 'barnaby'] },
+      { gameId: 'old_maid', variantId: 'tell_hunter', playerCount: 2, opponents: ['vesper'] },
+      { gameId: 'hearts', variantId: 'classic', playerCount: 4, opponents: ['aldous', 'vesper', 'barnaby'] },
+      { gameId: 'gin_rummy', variantId: 'classic_100', playerCount: 2, opponents: ['vesper'] },
+      { gameId: 'crazy_eights', variantId: 'classic', playerCount: 2, opponents: ['rocco'] },
+      { gameId: 'classic_war', variantId: 'tactical', playerCount: 2, opponents: ['barnaby'] },
+    ];
+
+    let totalCpuTurns = 0;
+    let totalSpokenCalls = 0;
+    let goFishHumanAskRivalSpoken = 0;
+    let bjDealerSpoken = 0;
+    let totalPipReactBeats = 0;
+    let totalBeatsWithReactionMeta = 0;
+    let totalAllBeats = 0;
+
+    for (const cfg of configs) {
+      const ctrl = new MultiGameController({ ...cfg, difficulty: 'club', seed: 20261220 });
+      let wideCount = 0;
+      let totalBeats = 0;
+      let lastSeq = 0;
+      let gameCpuTurns = 0;
+
+      for (let s = 0; s < 55 && !ctrl.isRoundOrMatchOver(); s += 1) {
+        const vis = ctrl.getVisualState();
+        const beat = vis.northStarTelemetry?.recommendedCameraBeat;
+        expect(beat, `${cfg.gameId} step ${s} missing recommendedCameraBeat`).toBeDefined();
+        if (beat) {
+          totalBeats += 1;
+          totalAllBeats += 1;
+          if (beat.kind === 'wide_rare') {
+            wideCount += 1;
+            expect(beat.postActionHoldMs).toBeLessThanOrEqual(WIDE_RARE_MAX_HOLD_MS);
+          }
+          if (beat.kind === 'pip_react') {
+            totalPipReactBeats += 1;
+          }
+          if (beat.reactionSeatId && beat.reactionName && beat.reactionStatusLabel) {
+            totalBeatsWithReactionMeta += 1;
+          }
+          expect(beat.beatSeq ?? 0).toBeGreaterThanOrEqual(lastSeq);
+          lastSeq = beat.beatSeq ?? lastSeq;
+          if (beat.kind === 'pip_react' && beat.actorSeatId && beat.reactionSeatId) {
+            expect(
+              beat.actorSeatId,
+              `${cfg.gameId} step ${s} self-duplicated active actor inside PiP`,
+            ).not.toBe(beat.reactionSeatId);
+          }
+          if (!vis.isHumanTurn && beat.reason !== 'blackjack_dealer_reveal_overhead') {
+            gameCpuTurns += 1;
+            totalCpuTurns += 1;
+            expect(
+              beat.preActionThinkMs,
+              `${cfg.gameId} step ${s} (${beat.kind}/${beat.reason}) dropped CPU preActionThinkMs below 650ms`,
+            ).toBeGreaterThanOrEqual(650);
+            expect(beat.preActionThinkMs).toBeLessThanOrEqual(2800);
+            if (beat.isTankDecision) {
+              expect(beat.preActionThinkMs).toBeGreaterThanOrEqual(1800);
+            }
+          }
+        }
+
+        let stepRes: ReturnType<MultiGameController['stepCpuTurn']> | null = null;
+        if (ctrl.isCpuTurn()) {
+          stepRes = ctrl.stepCpuTurn({ splitLiveBeats: true });
+        } else if (cfg.gameId === 'poker_holdem') {
+          if (vis.pokerHud?.canCall) stepRes = ctrl.pokerCall();
+          else if (vis.pokerHud?.canCheck) stepRes = ctrl.pokerCheck();
+          else if (vis.pokerHud?.canAllIn) stepRes = ctrl.pokerAllIn();
+          else stepRes = ctrl.pokerFold();
+        } else if (cfg.gameId === 'blackjack') {
+          if (vis.blackjackHud?.phase === 'betting') stepRes = ctrl.blackjackDeal(25);
+          else if (vis.blackjackHud?.canStand) stepRes = ctrl.blackjackStand();
+          else break;
+        } else if (cfg.gameId === 'go_fish') {
+          if (vis.pendingGoFishReply) {
+            stepRes = ctrl.handleGoFishHumanReply();
+          } else if (vis.stockPile?.isActionable || /pond|fish/i.test(vis.diegeticPrompt ?? '')) {
+            stepRes = ctrl.handlePondClick();
+          } else if (vis.humanHand.length > 0 && vis.rivals.length > 0) {
+            const target = vis.rivals.find((r) => r.handCount > 0) ?? vis.rivals[0];
+            const firstCard = vis.humanHand[0];
+            const cardClickRes = ctrl.handleHandCardClick(firstCard.clickKey ?? firstCard.card.id);
+            const seatClickRes = ctrl.handleRivalSeatClick(target.playerId);
+            stepRes = seatClickRes?.spokenCall ? seatClickRes : cardClickRes ?? seatClickRes;
+            if (stepRes?.spokenCall && (stepRes.spokenCall.intent === 'gofish_hit' || stepRes.spokenCall.intent === 'gofish_fish')) {
+              goFishHumanAskRivalSpoken += 1;
+            }
+          } else break;
+        } else if (cfg.gameId === 'old_maid') {
+          if (vis.primaryCoin?.visible && /Lay/i.test(vis.primaryCoin.label)) {
+            stepRes = ctrl.handlePrimaryCoinClick();
+          } else if (vis.rivals.some((r) => r.handCount > 0)) {
+            const donor = vis.rivals.find((r) => r.handCount > 0)!;
+            stepRes = ctrl.handleRivalBlindSlotClick(donor.playerId, 0);
+          } else break;
+        } else if (cfg.gameId === 'hearts') {
+          if (/pass/i.test(vis.phase)) {
+            const unpicked = vis.humanHand.filter((c) => !c.isSelected);
+            if (vis.humanHand.filter((c) => c.isSelected).length >= 3) {
+              stepRes = ctrl.handlePassEnvelopeClick();
+            } else if (unpicked[0]) {
+              stepRes = ctrl.handleHandCardClick(unpicked[0].clickKey ?? unpicked[0].card.id);
+            } else {
+              stepRes = ctrl.handlePassEnvelopeClick();
+            }
+          } else {
+            const playable = vis.humanHand.find((c) => c.isPlayable) ?? vis.humanHand[0];
+            if (playable) stepRes = ctrl.handleHandCardClick(playable.clickKey ?? playable.card.id);
+            else break;
+          }
+        } else if (cfg.gameId === 'gin_rummy') {
+          if (vis.humanHand.length >= 11) {
+            const c = vis.humanHand.find((h) => h.isPlayable) ?? vis.humanHand[0];
+            stepRes = ctrl.handleHandCardClick(c.clickKey ?? c.card.id);
+          } else {
+            stepRes = ctrl.handlePondClick();
+          }
+        } else if (cfg.gameId === 'crazy_eights') {
+          const playable = vis.humanHand.find((c) => c.isPlayable);
+          if (playable) stepRes = ctrl.handleHandCardClick(playable.clickKey ?? playable.card.id);
+          else stepRes = ctrl.handlePondClick();
+          if (ctrl.getVisualState().phase === 'choosing_wild_suit') ctrl.handleWildSuitClick('spades');
+        } else if (cfg.gameId === 'classic_war') {
+          const playable = vis.humanHand.find((c) => c.isPlayable) ?? vis.humanHand[0];
+          if (playable) stepRes = ctrl.handleHandCardClick(playable.clickKey ?? playable.card.id);
+          else stepRes = ctrl.handlePrimaryCoinClick();
+        }
+
+        if (stepRes?.spokenCall) {
+          totalSpokenCalls += 1;
+          if (cfg.gameId === 'blackjack' && stepRes.spokenCall.seatId === 'dealer') {
+            bjDealerSpoken += 1;
+          }
+        }
+        if (stepRes?.completedTrickHold) ctrl.clearCompletedTrickHold();
+      }
+
+      expect(totalBeats).toBeGreaterThan(0);
+      // Producer 95/5 anti-flat-full-table mandate: 0% mid-hand wide_rare, <= 5% total!
+      expect(wideCount, `${cfg.gameId} emitted wide_rare during live play`).toBe(0);
+      expect(wideCount / totalBeats, `${cfg.gameId} exceeded 5% wide_rare budget`).toBeLessThanOrEqual(0.05);
+      if (cfg.gameId !== 'classic_war') {
+        expect(gameCpuTurns, `${cfg.gameId} never exercised a live CPU turn`).toBeGreaterThan(0);
+      }
+    }
+
+    expect(totalCpuTurns).toBeGreaterThan(80);
+    expect(totalSpokenCalls).toBeGreaterThan(20);
+    expect(goFishHumanAskRivalSpoken).toBeGreaterThan(0);
+    expect(bjDealerSpoken).toBeGreaterThan(0);
+    // Rich active PiP reaction beats across multi-game sim (raises, bluffs, Q♠, Go Fish, War, BJ, Gin, Wild-8)
+    expect(totalPipReactBeats).toBeGreaterThan(15);
+    expect(totalBeatsWithReactionMeta / Math.max(1, totalAllBeats)).toBeGreaterThan(0.5);
+  });
+
+  it('RM-Q3 Showdown Winner Pin: settled hands always lock recommendedCameraBeat onto actual winnerSeatId (or defeated rival on Hero win)', () => {
+    const ctrl = new MultiGameController({
+      gameId: 'blackjack',
+      variantId: 'vegas_6deck',
+      playerCount: 3,
+      opponents: ['barnaby', 'vesper'],
+      difficulty: 'club',
+      seed: 20261240,
+    });
+    ctrl.blackjackDeal(25);
+    if (ctrl.getVisualState().blackjackHud?.phase === 'insurance_offer') {
+      ctrl.blackjackDeclineInsurance();
+    }
+    let guard = 0;
+    while (!ctrl.isRoundOrMatchOver() && guard < 40) {
+      guard += 1;
+      const v = ctrl.getVisualState();
+      if (ctrl.isCpuTurn()) ctrl.stepCpuTurn({ splitLiveBeats: true });
+      else if (v.blackjackHud?.canStand) ctrl.blackjackStand();
+      else break;
+    }
+    expect(ctrl.isRoundOrMatchOver()).toBe(true);
+    const settled = ctrl.getVisualState();
+    const beat = settled.northStarTelemetry?.recommendedCameraBeat;
+    const outcome = settled.handOutcome;
+    expect(beat?.kind).toBe('overhead_felt');
+    expect(outcome).toBeTruthy();
+    if (outcome?.winnerSeatId && outcome.winnerSeatId !== 'human') {
+      expect(beat?.reactionSeatId).toBe(outcome.winnerSeatId);
+      expect(beat?.reactionStatusLabel).toBe('WINNER!');
+    } else if (outcome?.heroOutcome === 'win') {
+      expect(beat?.reactionStatusLabel).toBe('RATTLED');
+    }
+  });
+
+  it('RM-Q9 Multi-Hand Continuity: startNextHand() preserves cross-hand grudge memory (Q♠/steals), clears stale banter TTL, and rotates opening deal speakers across seated rivals', () => {
+    const ctrl = new MultiGameController({
+      gameId: 'poker_holdem',
+      variantId: 'no_limit_club',
+      playerCount: 4,
+      opponents: ['barnaby', 'vesper', 'clover'],
+      difficulty: 'club',
+      seed: 20261299,
+    });
+    const internal = ctrl as unknown as {
+      banterEngine: ParlorBanterEngine;
+      lastBanterExpiresAtMs: number;
+    };
+    // Seed cross-hand grudge counters before advancing to Hand 2
+    expect(internal.banterEngine.recordQueenDump('human', 'cpu-1')).toBe(1);
+    expect(internal.banterEngine.recordSteal('human', 'cpu-2')).toBe(1);
+
+    const openingSpeakers = new Set<string>();
+    for (let h = 0; h < 8; h += 1) {
+      // Simulate fresh end-of-hand banter TTL active right before tapping Next Hand
+      internal.lastBanterExpiresAtMs = Date.now() + 9000;
+      // Finish current hand quickly via fold + CPU settle if needed
+      let guard = 0;
+      while (!ctrl.isRoundOrMatchOver() && guard < 30) {
+        guard += 1;
+        if (ctrl.isCpuTurn()) ctrl.stepCpuTurn();
+        else if (ctrl.getVisualState().pokerHud?.canFold) ctrl.pokerFold();
+        else break;
+      }
+      ctrl.startNextHand();
+      // Cross-hand grudge memory MUST survive between hands of an active match!
+      expect(internal.banterEngine.getQueenDumpCount('human', 'cpu-1')).toBe(1);
+      expect(internal.banterEngine.getStealCount('human', 'cpu-2')).toBe(1);
+      const vis = ctrl.getVisualState();
+      const speaker = vis.rivals.find((r) => Boolean(r.speechSlip?.headline));
+      if (speaker) openingSpeakers.add(speaker.playerId);
+    }
+    // Across 8 hands of 4P Hold'em, multiple seated rivals (not just Seat 0!) must share opening deal lines
+    expect(openingSpeakers.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('RM-Q10 6-Max Bust-Out Showdown: keeps Hero hole cards visible face-up at Showdown even on $0 bust-out, exposes exact rebuyAmountChips, and pins all_in_runout camera onto live contesting rival (never folded North seat)', () => {
+    const ctrl = new MultiGameController({
+      gameId: 'poker_holdem',
+      variantId: 'no_limit_club',
+      worldId: 'park_bench',
+      playerCount: 6,
+      opponents: ['barnaby', 'vesper', 'pip', 'aldous', 'mochi'],
+      difficulty: 'club',
+      seed: 20261301,
+    });
+    let sawAllInPin = false;
+    let guard = 0;
+    while (!ctrl.isRoundOrMatchOver() && guard < 120) {
+      guard += 1;
+      const v = ctrl.getVisualState();
+      if (v.pokerHud?.isAllInRunout) {
+        const beat = v.northStarTelemetry?.recommendedCameraBeat;
+        const activeRivalIds = new Set(
+          v.rivals.filter((r) => !r.isFolded && !r.seatDeparted).map((r) => r.playerId),
+        );
+        if (activeRivalIds.size > 0) {
+          expect(activeRivalIds.has(beat?.actorSeatId ?? '')).toBe(true);
+          expect(beat?.reactionSeatId).toBe(beat?.actorSeatId);
+          expect(beat?.reactionStatusLabel).toBe('ALL-IN!');
+          sawAllInPin = true;
+        }
+        if (v.pokerHud.riverSweatPending) {
+          ctrl.pokerCommitRiverSweat();
+        } else {
+          ctrl.stepCpuTurn();
+        }
+      } else if (ctrl.isCpuTurn()) {
+        ctrl.stepCpuTurn();
+      } else if (v.pokerHud?.canCall) {
+        ctrl.pokerCall();
+      } else if (v.pokerHud?.canCheck) {
+        ctrl.pokerCheck();
+      } else {
+        break;
+      }
+    }
+    expect(sawAllInPin).toBe(true);
+    expect(ctrl.isRoundOrMatchOver()).toBe(true);
+    const settled = ctrl.getVisualState();
+    // Hero actually busted ($0 stack -> canRebuy: true) and STILL keeps both Showdown hole cards face-up!
+    expect(settled.pokerHud?.canRebuy).toBe(true);
+    expect(settled.humanHand.length).toBe(2);
+    expect(settled.humanHand.every((c) => !c.faceDown)).toBe(true);
+    // Rebuy amount MUST reflect the table's real starting stack ($500 on Park Bench, $2,500 on Pullman/Aquarium!)
+    expect(settled.pokerHud?.rebuyAmountChips).toBe(500);
+    const midStakes = new MultiGameController({
+      gameId: 'poker_holdem',
+      variantId: 'no_limit_club',
+      worldId: 'aquarium_slate',
+      playerCount: 4,
+      opponents: ['barnaby', 'vesper', 'clover'],
+      difficulty: 'club',
+      seed: 20261301,
+    });
+    expect(midStakes.getVisualState().pokerHud?.rebuyAmountChips).toBe(2500);
   });
 });

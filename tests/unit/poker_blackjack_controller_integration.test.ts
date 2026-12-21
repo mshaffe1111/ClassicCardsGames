@@ -1549,5 +1549,24 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
     ]) {
       expect(s, `Raw 4+ digit BJ dollar string leaked: "${s}"`).not.toMatch(rawFourDigitUsdRe);
     }
+
+    // 13. [BUG-RM1-08B] Dealing Blackjack immediately evicts stale pre-deal wagering banter ("Place your wager" / "Stack your chips")
+    const preDealRe = /\b(place your wager|stack your chips|name your bet|set your wager|put your chips down|chips on the felt first)\b/i;
+    for (const seed of [8001, 8002, 8003, 8004]) {
+      const bjBanter = new MultiGameController(
+        makeBlackjackConfig({ playerCount: 3, opponents: ['vesper', 'barnaby'], seed }),
+        'Matt',
+      );
+      bjBanter.blackjackDeal(25);
+      const liveVis = bjBanter.getVisualState();
+      for (const r of liveVis.rivals) {
+        const line = r.speechSlip?.headline ?? '';
+        expect(line, `Stale betting banter survived blackjackDeal(seed=${seed}): "${line}"`).not.toMatch(preDealRe);
+        if (line) {
+          expect(line.length).toBeLessThanOrEqual(52);
+          expect(line).not.toMatch(/\.{2,}|…/);
+        }
+      }
+    }
   });
 });
