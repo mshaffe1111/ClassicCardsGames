@@ -328,7 +328,7 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     expect(verifiedC8AutoLift).toBe(true);
   });
 
-  it('completes 500 Monte Carlo hands across all 6 games, player counts, and variants with zero hangs or throws', () => {
+  it('completes 500 Monte Carlo hands across all 6 games, player counts, and variants with zero hangs or throws', async () => {
     const specs: Array<{
       gameId: ClubTableConfig['gameId'];
       variantId: string;
@@ -354,6 +354,10 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
 
     for (const spec of specs) {
       for (let i = 0; i < spec.runs; i += 1) {
+        if (totalCompletedHands > 0 && totalCompletedHands % 15 === 0) {
+          // Yield to Node's event loop so Vitest worker RPC heartbeats (`onTaskUpdate`) never starve under parallel suite load!
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
         const seed = 10_000 + totalCompletedHands * 37 + i;
         const difficulty = diffs[i % diffs.length];
         const ctrl = new MultiGameController(
@@ -459,7 +463,7 @@ describe('Phase 3 Gameplay Overhaul & Zero-Soft-Lock CPU Watchdog Engine', () =>
     }
 
     expect(totalCompletedHands).toBe(500);
-  }, 60_000);
+  }, 120_000);
 
   it('clears Hearts undo stack on watchdog CPU fallback and protects Go Fish 4-of-a-kind / Cap-4th under interactiveTableMode', () => {
     // 1. Hearts watchdog CPU fallback clears heartsUndoStack so Human cannot rewind past recovered CPU play

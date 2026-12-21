@@ -380,6 +380,59 @@ export class GoFishSession {
     return { action, newEvents, state: this.state };
   }
 
+  /**
+   * Stage 4 Two-Beat Live Go Fish Helper: deterministically previews the active CPU's chosen action
+   * without mutating state so live play can announce Beat 1 (`GUS → CLEO: "Do you have any 7s?"`)
+   * before resolving Beat 2 (`CLEO: "Go Fish!"` / `CLEO gives two 7s!`).
+   */
+  previewCpuAction(): GoFishAction | null {
+    const active = this.getActivePlayer();
+    if (
+      !active ||
+      active.isHuman ||
+      (this.state.phase !== 'awaiting_ask' && this.state.phase !== 'awaiting_pond_tap')
+    ) {
+      return null;
+    }
+    this.syncCpuMemories();
+    const view = toCpuPublicView(this.state, active.id, 0);
+    const memory =
+      this.cpuMemories[active.id] ??
+      createCpuMemory(active.id, this.state.config.difficulty, this.state.handNumber);
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x637075);
+    return chooseCpuAction(view, memory, rng);
+  }
+
+  /**
+   * Stage 4 Two-Beat Live Go Fish Helper: commits a previously previewed CPU action on Beat 2
+   * with the exact deterministic RNG stream.
+   */
+  applyPlannedCpuAction(
+    action: GoFishAction,
+    options?: { pauseBeforeCpuPondDraw?: boolean },
+  ): SessionStepResult {
+    const active = this.getActivePlayer();
+    if (
+      !active ||
+      active.isHuman ||
+      (this.state.phase !== 'awaiting_ask' && this.state.phase !== 'awaiting_pond_tap')
+    ) {
+      throw new Error('applyPlannedCpuAction called when no CPU turn is active');
+    }
+    this.syncCpuMemories();
+    const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x637075);
+    const prevSeq = this.state.history.length;
+    this.state = applyGoFishAction(this.state, action, rng, options);
+    if (this.state.phase === 'hand_over' || this.state.phase === 'match_over') {
+      this.undoStack = [];
+    }
+    this.syncCpuMemories();
+
+    const newEvents = this.state.history.slice(prevSeq);
+    this.notify(newEvents);
+    return { action, newEvents, state: this.state };
+  }
+
   stepCpuTurn(options?: { pauseBeforeCpuPondDraw?: boolean }): SessionStepResult {
     const active = this.getActivePlayer();
     if (

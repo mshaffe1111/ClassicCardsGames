@@ -24,75 +24,75 @@ export interface CinemaVenueGradeProfile {
 
 export const CINEMA_VENUE_GRADES: Readonly<Record<CanonicalWorldId, CinemaVenueGradeProfile>> = {
   pullman_express: {
-    // Stage 3 Luminous Neutral-Warm Pullman (03c): clean twilight alpine blues, warm practical lamp, ZERO muddy dark-brown crush or blown whites!
-    shadowTint: [0.98, 1.00, 1.03],
-    highlightTint: [1.01, 1.00, 0.98],
-    halationTint: [1.08, 0.92, 0.72],
-    bloomStrength: 0.16,
-    bloomThreshold: 1.42,
-    contrast: 1.01,
-    saturation: 0.99,
-    vignetteBase: 0.05,
+    // Stage 4 Sculptural 3-Point Pullman (03c): rich warm brass contrast, deep velvet alpine shadows, crisp luminous whites!
+    shadowTint: [0.97, 0.99, 1.04],
+    highlightTint: [1.03, 1.00, 0.96],
+    halationTint: [1.10, 0.90, 0.68],
+    bloomStrength: 0.17,
+    bloomThreshold: 1.38,
+    contrast: 1.045,
+    saturation: 1.03,
+    vignetteBase: 0.055,
     grainStrength: 0.004,
   },
   velvet_club: {
-    // Stage 3 Luminous Manhattan Salon: crisp dark-walnut & emerald baize clarity, open lifted shadows, ZERO gloomy brown/purple mud!
-    shadowTint: [0.99, 1.00, 1.02],
-    highlightTint: [1.01, 1.00, 0.98],
-    halationTint: [1.08, 0.94, 0.74],
-    bloomStrength: 0.15,
-    bloomThreshold: 1.44,
-    contrast: 1.01,
-    saturation: 0.98,
-    vignetteBase: 0.05,
+    // Stage 4 Sculptural Manhattan Salon: crisp dark-walnut & jewel emerald baize depth, rich warm candle contrast!
+    shadowTint: [0.98, 0.99, 1.03],
+    highlightTint: [1.03, 1.00, 0.96],
+    halationTint: [1.10, 0.92, 0.70],
+    bloomStrength: 0.16,
+    bloomThreshold: 1.40,
+    contrast: 1.045,
+    saturation: 1.03,
+    vignetteBase: 0.055,
     grainStrength: 0.004,
   },
   conservatory_hearth: {
-    // Stage 3 Sunlit Glass Conservatory: bright garden daylight + clean warm hearth bounce, ZERO murky orange wash!
-    shadowTint: [1.00, 1.00, 1.01],
-    highlightTint: [1.01, 1.00, 0.99],
-    halationTint: [1.08, 0.94, 0.76],
-    bloomStrength: 0.14,
-    bloomThreshold: 1.44,
-    contrast: 1.01,
-    saturation: 0.99,
-    vignetteBase: 0.04,
+    // Stage 4 Sunlit Glass Conservatory: crisp garden daylight + rich flickering hearth shadow depth!
+    shadowTint: [0.99, 0.99, 1.02],
+    highlightTint: [1.02, 1.00, 0.98],
+    halationTint: [1.09, 0.93, 0.74],
+    bloomStrength: 0.15,
+    bloomThreshold: 1.42,
+    contrast: 1.04,
+    saturation: 1.02,
+    vignetteBase: 0.045,
     grainStrength: 0.004,
   },
   aquarium_slate: {
-    // Stage 3 Luminous Nautilus Gallery (02b): crisp sunlit cyan-teal glass + open warm practical lantern fill, ZERO dark-blue crush!
-    shadowTint: [0.98, 1.00, 1.02],
-    highlightTint: [1.00, 1.01, 1.00],
-    halationTint: [0.94, 1.02, 1.06],
-    bloomStrength: 0.16,
-    bloomThreshold: 1.40,
-    contrast: 1.01,
-    saturation: 0.99,
-    vignetteBase: 0.04,
+    // Stage 4 Sculptural Nautilus Gallery (02b): rich deep marine teal + glowing 2700K ship-lantern amber, ZERO milky cyan wash!
+    shadowTint: [0.97, 0.99, 1.03],
+    highlightTint: [1.02, 1.00, 0.97],
+    halationTint: [0.98, 1.01, 1.04],
+    bloomStrength: 0.17,
+    bloomThreshold: 1.38,
+    contrast: 1.05,
+    saturation: 1.03,
+    vignetteBase: 0.045,
     grainStrength: 0.004,
   },
   kitchen_morning: {
-    // Stage 3 Airy Morning Daylight: crisp neutral studio whites, clean open shadows, ZERO orange cast!
-    shadowTint: [0.99, 1.00, 1.01],
-    highlightTint: [1.00, 1.00, 1.00],
-    halationTint: [1.04, 1.00, 0.94],
-    bloomStrength: 0.10,
-    bloomThreshold: 1.48,
-    contrast: 1.00,
-    saturation: 0.98,
-    vignetteBase: 0.03,
+    // Stage 4 Airy Morning Daylight: crisp neutral whites, warm oak & sage depth, clean contrast!
+    shadowTint: [0.99, 1.00, 1.02],
+    highlightTint: [1.01, 1.00, 0.99],
+    halationTint: [1.05, 0.99, 0.92],
+    bloomStrength: 0.11,
+    bloomThreshold: 1.46,
+    contrast: 1.035,
+    saturation: 1.015,
+    vignetteBase: 0.035,
     grainStrength: 0.003,
   },
   park_bench: {
-    // Stage 3 Sunlit Park Daylight (01b/04b): luminous high-CRI golden-hour daylight, crisp gray/wood/water neutrality, ZERO gloom!
-    shadowTint: [0.99, 1.00, 1.02],
-    highlightTint: [1.01, 1.00, 0.98],
-    halationTint: [1.06, 0.98, 0.86],
-    bloomStrength: 0.12,
-    bloomThreshold: 1.46,
-    contrast: 1.01,
-    saturation: 0.98,
-    vignetteBase: 0.03,
+    // Stage 4 Sunlit Golden-Hour Park (01b/04b): rich oiled cedar contrast, luminous pond highlights, deep stone shadows!
+    shadowTint: [0.98, 1.00, 1.03],
+    highlightTint: [1.02, 1.00, 0.97],
+    halationTint: [1.08, 0.97, 0.84],
+    bloomStrength: 0.13,
+    bloomThreshold: 1.44,
+    contrast: 1.045,
+    saturation: 1.025,
+    vignetteBase: 0.035,
     grainStrength: 0.003,
   },
 };
@@ -118,12 +118,26 @@ const FULLSCREEN_VERT = /* glsl */ `
  */
 const BLOOM_EXTRACT_FRAG = /* glsl */ `
   uniform sampler2D tScene;
+  uniform sampler2D tSceneB;
+  uniform float uDiagActive;
+  uniform vec2 uFullResPx;
+  uniform vec2 uDiagOriginPx;
+  uniform vec2 uDiagNormalPx;
   uniform vec2 uTexelSize;
   uniform float uThreshold;
   varying vec2 vUv;
 
   float lumaHdr(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
+  }
+
+  vec3 sampleSceneExtract(vec2 uv) {
+    vec3 res = texture2D(tScene, uv).rgb;
+    if (uDiagActive > 0.5) {
+      float sd = dot(uv * uFullResPx - uDiagOriginPx, uDiagNormalPx);
+      res = sd >= 0.0 ? res : texture2D(tSceneB, uv).rgb;
+    }
+    return res;
   }
 
   vec3 softThreshold(vec3 c, float thresh) {
@@ -137,10 +151,10 @@ const BLOOM_EXTRACT_FRAG = /* glsl */ `
 
   void main() {
     vec2 o = uTexelSize * 0.75;
-    vec3 c0 = texture2D(tScene, vUv + vec2(-o.x, -o.y)).rgb;
-    vec3 c1 = texture2D(tScene, vUv + vec2( o.x, -o.y)).rgb;
-    vec3 c2 = texture2D(tScene, vUv + vec2(-o.x,  o.y)).rgb;
-    vec3 c3 = texture2D(tScene, vUv + vec2( o.x,  o.y)).rgb;
+    vec3 c0 = sampleSceneExtract(vUv + vec2(-o.x, -o.y));
+    vec3 c1 = sampleSceneExtract(vUv + vec2( o.x, -o.y));
+    vec3 c2 = sampleSceneExtract(vUv + vec2(-o.x,  o.y));
+    vec3 c3 = sampleSceneExtract(vUv + vec2( o.x,  o.y));
     // Karis weighting suppresses single-pixel metallic fireflies!
     float w0 = 1.0 / (1.0 + lumaHdr(c0));
     float w1 = 1.0 / (1.0 + lumaHdr(c1));
@@ -208,7 +222,13 @@ const KAWASE_UP_FRAG = /* glsl */ `
  */
 const CINEMA_COMPOSITE_FRAG = /* glsl */ `
   uniform sampler2D tScene;
+  uniform sampler2D tSceneB;
   uniform sampler2D tBloom;
+  uniform float uDiagActive;
+  uniform vec2 uFullResPx;
+  uniform vec2 uDiagOriginPx;
+  uniform vec2 uDiagNormalPx;
+  uniform float uPixelRatio;
   uniform float uExposure;
   uniform float uBloomStrength;
   uniform vec3 uHalationTint;
@@ -224,6 +244,16 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
   uniform float uGrainStrength;
   uniform float uTime;
   varying vec2 vUv;
+
+  vec3 sampleMainHdr(vec2 uv) {
+    vec3 res = texture2D(tScene, uv).rgb;
+    if (uDiagActive > 0.5) {
+      float sd = dot(uv * uFullResPx - uDiagOriginPx, uDiagNormalPx);
+      float mixB = 1.0 - smoothstep(-0.75, 0.75, sd);
+      res = mix(res, texture2D(tSceneB, uv).rgb, mixB);
+    }
+    return res;
+  }
 
   // Exact Three.js r174 ACESFilmicToneMapping (AP1 RRT + ODT fit)
   vec3 RRTAndODTFit(vec3 v) {
@@ -267,36 +297,10 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
     float rSq = dot(centered, centered);
     float rDist = sqrt(rSq);
 
-    // Subtle outer-edge-only anamorphic lens dispersion strictly at far frame corners during tight shots
-    vec3 hdr = texture2D(tScene, vUv).rgb;
-    // Phase 2 Stage 2.0 Shallow-DOF Peripheral Background Bokeh (Cam A iso_actor_0deg & split-screen duels):
-    // Keeps center straight-on 0 deg character portrait & held cards 100% razor sharp while softening peripheral room/backdrop!
-    if (uBokehStrength > 0.01) {
-      vec2 oval = centered * vec2(1.04, 0.86);
-      float bokehMask = smoothstep(0.27, 0.62, length(oval)) * clamp(uBokehStrength, 0.0, 1.0);
-      if (bokehMask > 0.005) {
-        float rad = (1.8 + 4.4 * bokehMask);
-        vec2 t = uTexelSize * rad;
-        vec3 acc = hdr * 0.20;
-        acc += texture2D(tScene, clamp(vUv + vec2( t.x,  0.0), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2(-t.x,  0.0), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2( 0.0,  t.y), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2( 0.0, -t.y), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2( t.x * 0.72,  t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2(-t.x * 0.72,  t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2( t.x * 0.72, -t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        acc += texture2D(tScene, clamp(vUv + vec2(-t.x * 0.72, -t.y * 0.72), vec2(0.001), vec2(0.999))).rgb * 0.10;
-        hdr = mix(hdr, acc, bokehMask * 0.85);
-      }
-    }
-    if (uChromaEdge > 0.0001) {
-      float edgeCA = smoothstep(0.32, 0.68, rDist) * uChromaEdge;
-      if (edgeCA > 0.0001) {
-        vec2 caOff = centered * edgeCA;
-        hdr.r = texture2D(tScene, clamp(vUv + caOff, vec2(0.001), vec2(0.999))).r;
-        hdr.b = texture2D(tScene, clamp(vUv - caOff, vec2(0.001), vec2(0.999))).b;
-      }
-    }
+    // Stage 4 Producer Zero-Blur Sharpness Law: KILLED destructive 9-tap screen-space radial box blur & outer chromatic smear
+    // (previously smeared outer cards, rival ears, Kitchen curtains, Pullman windows & Velvet skyline into Gaussian mud!).
+    // Keep 100% native 1:1 3x-DPR crispness across the entire frame!
+    vec3 hdr = sampleMainHdr(vUv);
 
     // Additive Selective HDR Optical Bloom + warm Kodak 5219 Emulsion Halation
     vec3 bloom = texture2D(tBloom, vUv).rgb;
@@ -322,12 +326,12 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
     float hiRoll = smoothstep(0.76, 0.99, max(col.r, max(col.g, col.b)));
     float effSat = uSaturation * (1.0 - hiRoll * 0.28);
     col = clamp(mix(vec3(lumaLin), col, effSat), 0.0, 1.0);
-    // Gentle linear shadow-toe cushion (+0.007 floor on deep shadows only, 0 on mids/highs)
-    col += vec3(0.007) * (1.0 - smoothstep(0.0, 0.14, lumaLin));
-    // Soft white highlight shoulder above 0.86 linear so white card paper & acrylic shoe NEVER clip harsh solid white
+    // Crisp linear shadow-toe cushion (+0.003 floor on deep shadows only — kills milky grey veil while protecting Zone 1 dark fur!)
+    col += vec3(0.003) * (1.0 - smoothstep(0.0, 0.10, lumaLin));
+    // Soft white highlight shoulder above 0.88 linear so white card paper & acrylic shoe NEVER clip harsh solid white
     float maxCh = max(col.r, max(col.g, col.b));
-    if (maxCh > 0.86) {
-      float compressed = 0.86 + (maxCh - 0.86) / (1.0 + (maxCh - 0.86) * 2.2);
+    if (maxCh > 0.88) {
+      float compressed = 0.88 + (maxCh - 0.88) / (1.0 + (maxCh - 0.88) * 2.1);
       col *= compressed / max(maxCh, 0.0001);
     }
 
@@ -357,6 +361,14 @@ const CINEMA_COMPOSITE_FRAG = /* glsl */ `
     float g1 = filmHash(gl_FragCoord.xy + fract(uTime * 17.3) * 100.0) - 0.5;
     srgb = clamp(srgb + vec3(g1 * uGrainStrength * grainMask), 0.0, 1.0);
 
+    // Stage 4 Diagonal Split-Screen physical recessed bevel shadow cleanly tucked beneath Broadcast's forged-brass SVG beam!
+    if (uDiagActive > 0.5) {
+      float sdPx = abs(dot(vUv * uFullResPx - uDiagOriginPx, uDiagNormalPx));
+      float seamDrop = 1.0 - 0.44 * exp(-sdPx / max(1.0, 5.5 * uPixelRatio));
+      float coreLine = smoothstep(0.6, max(1.5, 1.8 * uPixelRatio), sdPx);
+      srgb *= seamDrop * mix(0.24, 1.0, coreLine);
+    }
+
     gl_FragColor = vec4(srgb, 1.0);
   }
 `;
@@ -384,6 +396,7 @@ export class CinemaPostPipeline {
   private msaaSamples = 4;
 
   private sceneRT: THREE.WebGLRenderTarget | null = null;
+  private splitB_RT: THREE.WebGLRenderTarget | null = null;
   private bloomExtractRT: THREE.WebGLRenderTarget | null = null;
   private bloomDownRT: THREE.WebGLRenderTarget | null = null;
   private bloomUpRT: THREE.WebGLRenderTarget | null = null;
@@ -416,6 +429,11 @@ export class CinemaPostPipeline {
   private readonly uBokehStrength = { value: 0.0 };
   private readonly uGrainStrength = { value: 0.008 };
   private readonly uTime = { value: 0.0 };
+  private readonly uDiagActive = { value: 0.0 };
+  private readonly uFullResPx = { value: new THREE.Vector2(1280, 800) };
+  private readonly uDiagOriginPx = { value: new THREE.Vector2(0, 400) };
+  private readonly uDiagNormalPx = { value: new THREE.Vector2(0, 1) };
+  private readonly uPixelRatio = { value: 1.0 };
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.renderer = renderer;
@@ -443,6 +461,11 @@ export class CinemaPostPipeline {
       toneMapped: false,
       uniforms: {
         tScene: { value: null },
+        tSceneB: { value: null },
+        uDiagActive: this.uDiagActive,
+        uFullResPx: this.uFullResPx,
+        uDiagOriginPx: this.uDiagOriginPx,
+        uDiagNormalPx: this.uDiagNormalPx,
         uTexelSize: this.uExtractTexel,
         uThreshold: this.uBloomThreshold,
       },
@@ -478,7 +501,13 @@ export class CinemaPostPipeline {
       toneMapped: false,
       uniforms: {
         tScene: { value: null },
+        tSceneB: { value: null },
         tBloom: { value: null },
+        uDiagActive: this.uDiagActive,
+        uFullResPx: this.uFullResPx,
+        uDiagOriginPx: this.uDiagOriginPx,
+        uDiagNormalPx: this.uDiagNormalPx,
+        uPixelRatio: this.uPixelRatio,
         uExposure: this.uExposure,
         uBloomStrength: this.uBloomStrength,
         uHalationTint: this.uHalationTint,
@@ -634,6 +663,7 @@ export class CinemaPostPipeline {
       });
       this.rtWidth = safeW;
       this.rtHeight = safeH;
+      this.uFullResPx.value.set(safeW, safeH);
       this.uExtractTexel.value.set(1 / safeW, 1 / safeH);
       this.uDownTexel.value.set(1 / halfW, 1 / halfH);
       this.uUpTexel.value.set(1 / qtrW, 1 / qtrH);
@@ -641,6 +671,34 @@ export class CinemaPostPipeline {
     } catch {
       this.disposeRenderTargets();
       this.enabled = false;
+      return false;
+    }
+  }
+
+  /** Lazily allocates the secondary full-res MSAA HDR target ONLY when Diagonal Split-Screen is actively requested. */
+  private ensureDiagonalTarget(pixelW: number, pixelH: number): boolean {
+    const safeW = Math.max(64, Math.floor(pixelW));
+    const safeH = Math.max(64, Math.floor(pixelH));
+    if (this.splitB_RT && this.splitB_RT.width === safeW && this.splitB_RT.height === safeH) {
+      return true;
+    }
+    this.splitB_RT?.dispose();
+    this.splitB_RT = null;
+    try {
+      this.splitB_RT = new THREE.WebGLRenderTarget(safeW, safeH, {
+        type: THREE.HalfFloatType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.NoColorSpace,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: true,
+        stencilBuffer: false,
+        samples: this.msaaSamples,
+      });
+      return true;
+    } catch {
+      this.splitB_RT?.dispose();
+      this.splitB_RT = null;
       return false;
     }
   }
@@ -673,7 +731,9 @@ export class CinemaPostPipeline {
     const sceneTris = this.renderer.info.render.triangles;
 
     // 2. Selective HDR Bright Extract (1/2 res, Karis firefly suppression)
+    this.uDiagActive.value = 0.0;
     this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.extractMat.uniforms.tSceneB.value = this.sceneRT!.texture;
     this.quadMesh.material = this.extractMat;
     this.renderer.setRenderTarget(this.bloomExtractRT);
     this.renderer.render(this.quadScene, this.quadCamera);
@@ -693,6 +753,7 @@ export class CinemaPostPipeline {
 
     // 5. 35mm Master Filmic Composite -> Screen (single ACES pass + Halation + Venue LUT + Vignette + Fine Grain!)
     this.compositeMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.compositeMat.uniforms.tSceneB.value = this.sceneRT!.texture;
     this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
     this.quadMesh.material = this.compositeMat;
     this.renderer.setRenderTarget(null);
@@ -871,7 +932,9 @@ export class CinemaPostPipeline {
     }
 
     // Shared 35mm HDR selective bloom + per-venue ACESFilmic composite over BOTH split-screen panes!
+    this.uDiagActive.value = 0.0;
     this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.extractMat.uniforms.tSceneB.value = this.sceneRT!.texture;
     this.quadMesh.material = this.extractMat;
     this.renderer.setRenderTarget(this.bloomExtractRT);
     this.renderer.render(this.quadScene, this.quadCamera);
@@ -888,10 +951,165 @@ export class CinemaPostPipeline {
     this.renderer.render(this.quadScene, this.quadCamera);
 
     this.compositeMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.compositeMat.uniforms.tSceneB.value = this.sceneRT!.texture;
     this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
     this.quadMesh.material = this.compositeMat;
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.quadScene, this.quadCamera);
+
+    return {
+      drawCalls: totalCalls,
+      triangles: totalTris,
+      usedPostPipeline: true,
+    };
+  }
+
+  /**
+   * STAGE 4 TRUE WEBGL2 DIAGONAL SPLIT-SCREEN (`splitLayout: 'diagonal'`):
+   * Renders Pane A into `sceneRT` and Pane B into lazily-allocated `splitB_RT` at full native `2x/3x DPR` MSAA HDR,
+   * shifting each camera's optical center via `setViewOffset` so Pane A & Pane B sit squarely inside their diagonal halves
+   * with ZERO squash, ZERO blur, and `0.0px` seam alignment against BroadcastChrome's forged-brass SVG divider beam!
+   */
+  public renderDiagonalSplitScreen(
+    scene: THREE.Scene,
+    primaryCam: THREE.PerspectiveCamera,
+    secondaryCam: THREE.PerspectiveCamera,
+    opts: {
+      cutLineNorm: { x0: number; y0: number; x1: number; y1: number };
+      primaryCenterNorm: { x: number; y: number };
+      secondaryCenterNorm: { x: number; y: number };
+      onBeforePrimaryPass?: () => void;
+      onAfterPrimaryPass?: () => void;
+      onBeforeSecondaryPass?: () => void;
+      onAfterSecondaryPass?: () => void;
+    },
+  ): CinemaRenderStats {
+    const drawSize = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(drawSize);
+    const fullW = Math.max(64, Math.floor(drawSize.x));
+    const fullH = Math.max(64, Math.floor(drawSize.y));
+    const pr = Math.max(1, this.renderer.getPixelRatio());
+    const fullAspect = fullW / Math.max(1, fullH);
+
+    // Fallback gracefully to classic split-screen if HalfFloat HDR post is disabled (e.g. battery tier / WebGL1)
+    if (!this.isEnabled() || !this.ensureTargets(fullW, fullH) || !this.ensureDiagonalTarget(fullW, fullH)) {
+      return this.renderSplitScreen(scene, primaryCam, secondaryCam, {
+        splitVertical: fullAspect < 1.0,
+        primaryFrac: 0.48,
+        gutterPx: 3,
+        onBeforePrimaryPass: opts.onBeforePrimaryPass,
+        onAfterPrimaryPass: opts.onAfterPrimaryPass,
+        onBeforeSecondaryPass: opts.onBeforeSecondaryPass,
+        onAfterSecondaryPass: opts.onAfterSecondaryPass,
+      });
+    }
+
+    // Shift each camera's optical center smoothly onto its diagonal pane centroid with zero distortion!
+    const pOffX = (0.5 - THREE.MathUtils.clamp(opts.primaryCenterNorm.x, 0.1, 0.9)) * fullW;
+    const pOffY = (0.5 - THREE.MathUtils.clamp(opts.primaryCenterNorm.y, 0.1, 0.9)) * fullH;
+    primaryCam.aspect = fullAspect;
+    primaryCam.setViewOffset(fullW, fullH, pOffX, pOffY, fullW, fullH);
+    primaryCam.updateProjectionMatrix();
+
+    const sOffX = (0.5 - THREE.MathUtils.clamp(opts.secondaryCenterNorm.x, 0.1, 0.9)) * fullW;
+    const sOffY = (0.5 - THREE.MathUtils.clamp(opts.secondaryCenterNorm.y, 0.1, 0.9)) * fullH;
+    secondaryCam.aspect = fullAspect;
+    secondaryCam.setViewOffset(fullW, fullH, sOffX, sOffY, fullW, fullH);
+    secondaryCam.updateProjectionMatrix();
+
+    // Compute exact WebGL bottom-left pixel-space origin & unit normal pointing strictly into Pane A (Top or Left)!
+    const p0x = opts.cutLineNorm.x0 * fullW;
+    const p0y = (1 - opts.cutLineNorm.y0) * fullH;
+    const p1x = opts.cutLineNorm.x1 * fullW;
+    const p1y = (1 - opts.cutLineNorm.y1) * fullH;
+    const dx = p1x - p0x;
+    const dy = p1y - p0y;
+    const len = Math.max(1e-4, Math.hypot(dx, dy));
+    let nx = -dy / len;
+    let ny = dx / len;
+    const isHorizontalSlash = Math.abs(opts.cutLineNorm.x1 - opts.cutLineNorm.x0) >= Math.abs(opts.cutLineNorm.y1 - opts.cutLineNorm.y0);
+    const refAx = isHorizontalSlash ? 0.5 * fullW : 0.02 * fullW;
+    const refAy = isHorizontalSlash ? 0.98 * fullH : 0.5 * fullH;
+    if ((refAx - p0x) * nx + (refAy - p0y) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    const prevAutoClear = this.renderer.autoClear;
+    let totalCalls = 0;
+    let totalTris = 0;
+    const rtA = this.sceneRT!;
+    const rtB = this.splitB_RT!;
+
+    try {
+      this.renderer.autoClear = true;
+      // Pane A (Top / Left) -> sceneRT
+      rtA.viewport.set(0, 0, fullW, fullH);
+      rtA.scissor.set(0, 0, fullW, fullH);
+      rtA.scissorTest = false;
+      opts.onBeforePrimaryPass?.();
+      try {
+        this.renderer.setRenderTarget(rtA);
+        this.renderer.render(scene, primaryCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+      } finally {
+        opts.onAfterPrimaryPass?.();
+      }
+
+      // Pane B (Bottom / Right) -> splitB_RT
+      rtB.viewport.set(0, 0, fullW, fullH);
+      rtB.scissor.set(0, 0, fullW, fullH);
+      rtB.scissorTest = false;
+      opts.onBeforeSecondaryPass?.();
+      try {
+        this.renderer.setRenderTarget(rtB);
+        this.renderer.render(scene, secondaryCam);
+        totalCalls += this.renderer.info.render.calls;
+        totalTris += this.renderer.info.render.triangles;
+      } finally {
+        opts.onAfterSecondaryPass?.();
+      }
+    } finally {
+      primaryCam.clearViewOffset();
+      secondaryCam.clearViewOffset();
+      this.renderer.autoClear = prevAutoClear;
+      this.renderer.setScissorTest(false);
+      this.renderer.setRenderTarget(null);
+      this.renderer.setViewport(0, 0, fullW / pr, fullH / pr);
+    }
+
+    // Shared 35mm HDR selective bloom + razor-sharp diagonal anti-aliased ACESFilmic composite!
+    this.uDiagActive.value = 1.0;
+    this.uFullResPx.value.set(fullW, fullH);
+    this.uDiagOriginPx.value.set(p0x, p0y);
+    this.uDiagNormalPx.value.set(nx, ny);
+    this.uPixelRatio.value = pr;
+
+    this.extractMat.uniforms.tScene.value = rtA.texture;
+    this.extractMat.uniforms.tSceneB.value = rtB.texture;
+    this.quadMesh.material = this.extractMat;
+    this.renderer.setRenderTarget(this.bloomExtractRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.downMat.uniforms.tInput.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.downMat;
+    this.renderer.setRenderTarget(this.bloomDownRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.upMat.uniforms.tInput.value = this.bloomDownRT!.texture;
+    this.upMat.uniforms.tDetail.value = this.bloomExtractRT!.texture;
+    this.quadMesh.material = this.upMat;
+    this.renderer.setRenderTarget(this.bloomUpRT);
+    this.renderer.render(this.quadScene, this.quadCamera);
+
+    this.compositeMat.uniforms.tScene.value = rtA.texture;
+    this.compositeMat.uniforms.tSceneB.value = rtB.texture;
+    this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
+    this.quadMesh.material = this.compositeMat;
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.quadScene, this.quadCamera);
+    this.uDiagActive.value = 0.0;
 
     return {
       drawCalls: totalCalls,
@@ -1035,7 +1253,9 @@ export class CinemaPostPipeline {
       };
     }
 
+    this.uDiagActive.value = 0.0;
     this.extractMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.extractMat.uniforms.tSceneB.value = this.sceneRT!.texture;
     this.quadMesh.material = this.extractMat;
     this.renderer.setRenderTarget(this.bloomExtractRT);
     this.renderer.render(this.quadScene, this.quadCamera);
@@ -1052,6 +1272,7 @@ export class CinemaPostPipeline {
     this.renderer.render(this.quadScene, this.quadCamera);
 
     this.compositeMat.uniforms.tScene.value = this.sceneRT!.texture;
+    this.compositeMat.uniforms.tSceneB.value = this.sceneRT!.texture;
     this.compositeMat.uniforms.tBloom.value = this.bloomUpRT!.texture;
     this.quadMesh.material = this.compositeMat;
     this.renderer.setRenderTarget(null);
@@ -1066,10 +1287,12 @@ export class CinemaPostPipeline {
 
   private disposeRenderTargets(): void {
     this.sceneRT?.dispose();
+    this.splitB_RT?.dispose();
     this.bloomExtractRT?.dispose();
     this.bloomDownRT?.dispose();
     this.bloomUpRT?.dispose();
     this.sceneRT = null;
+    this.splitB_RT = null;
     this.bloomExtractRT = null;
     this.bloomDownRT = null;
     this.bloomUpRT = null;

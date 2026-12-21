@@ -2255,8 +2255,10 @@ describe('3F. Hearts — Q♠ Dump, J♦ Protection/Banking, Master Moon Defense
     expect(qBeat).toBeDefined();
     expect(qBeat!.actorId).toBe('cpu-1');
     expect(qBeat!.targetId).toBe('human');
-    expect(hQCtrl.getVisualState().rivals[0].speechSlip).toBeDefined(); // cpu-1 (Q♠ dumper) spoke!
-    expect(hQCtrl.getVisualState().rivals[2].speechSlip).toBeUndefined(); // cpu-3 (4th-seat finisher) did NOT steal credit!
+    // Stage 4 Zero-Word-Salad: zero speechSlip; crisp ActionStatement surfaces the +13 Q♠ trick win!
+    expect(hQCtrl.getVisualState().rivals[0].speechSlip).toBeUndefined();
+    expect(hQCtrl.getVisualState().rivals[2].speechSlip).toBeUndefined();
+    expect(hQCtrl.getVisualState().actionStatement?.headline).toBeTruthy();
 
     // 9. P1-6 — 4P Club Hearts Casual Fairness Calibration:
     // (a) Full 100-pt 4P matches (50 Classic + 50 Jack of Diamonds): Casual (Relaxed) Human wins >= 14% against 3x Club CPUs in BOTH modes!
@@ -2609,7 +2611,8 @@ describe('4. 10-Animal Cast Alignment, Banter Integrity, Quick Reactions & Direc
       const res = ctrl.triggerHumanQuickReaction(rSpec.id);
       expect(res).not.toBeNull();
       expect(res!.audioEvents).toContain('ui_click');
-      expect(res!.audioEvents.some((ev) => expectedChimes.has(ev))).toBe(true);
+      // Stage 4 Zero-Voice Law: zero vocal mascot_* chimes emitted!
+      expect(res!.audioEvents.some((ev) => expectedChimes.has(ev))).toBe(false);
       const vis = ctrl.getVisualState();
       const speaker = vis.rivals.find((r) => Boolean(r.speechSlip?.headline));
       expect(speaker).toBeDefined();

@@ -347,7 +347,9 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
           const res = ctrl.stepCpuTurn();
           for (const a of res.audioEvents) seenAudio.add(a);
           const after = ctrl.getVisualState();
-          if (after.rivals.some((r) => Boolean(r.speechSlip?.headline))) {
+          // Stage 4 Zero-Word-Salad: tablemate turns emit crisp ActionStatementSpec with zero chatty speechSlip!
+          expect(after.rivals.every((r) => !r.speechSlip)).toBe(true);
+          if (after.actionStatement?.headline) {
             tablemateQuipSeen = true;
           }
         } else if (hud.phase === 'insurance_offer') {

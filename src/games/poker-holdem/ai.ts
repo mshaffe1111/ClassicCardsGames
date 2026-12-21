@@ -556,12 +556,48 @@ function evaluatePostflopContext(view: PokerCpuPublicView): PostflopEvaluation {
     madeStrength01 = 0.07 + (highHole / 14) * 0.09 + (lowHole / 14) * 0.03;
   }
 
+  // Public community-board danger awareness (100% public board cards — ZERO hidden peeking!):
+  // Discount non-flush hands on 4-flush boards and non-straight hands on 4-straight boards
+  // so rivals stop value-betting or calling big Turn/River bets with naked One Pair on scary runouts!
+  let boardDangerDiscount = 0;
+  if (board.length >= 4) {
+    const boardSuitCounts: Record<string, number> = {};
+    const boardUniqueRanks = new Set<number>();
+    for (const c of board) {
+      boardSuitCounts[c.suit] = (boardSuitCounts[c.suit] ?? 0) + 1;
+      boardUniqueRanks.add(c.rank);
+    }
+    const maxBoardSuit = Math.max(0, ...Object.values(boardSuitCounts));
+    const sortedUnique = [...boardUniqueRanks].sort((a, b) => a - b);
+    const wheelSeq = boardUniqueRanks.has(14) ? [1, ...sortedUnique] : sortedUnique;
+    let maxStraightWindow4 = 1;
+    for (let i = 0; i < wheelSeq.length; i += 1) {
+      let cnt = 0;
+      for (let j = i; j < wheelSeq.length; j += 1) {
+        if (wheelSeq[j] - wheelSeq[i] <= 4) cnt += 1;
+      }
+      if (cnt > maxStraightWindow4) maxStraightWindow4 = cnt;
+    }
+    if (maxBoardSuit >= 4 && cat < 5) {
+      boardDangerDiscount += cat <= 2 ? 0.22 : 0.14;
+    }
+    if (maxStraightWindow4 >= 4 && cat < 4) {
+      boardDangerDiscount += cat <= 2 ? 0.16 : 0.08;
+    }
+  }
+
   // Discount slightly in multi-way pots
   const activeOpponents = view.seats.filter(
     (s) => s.id !== view.mySeatId && !s.eliminated && !s.folded,
   ).length;
   const multiWayPenalty = Math.max(0, activeOpponents - 1) * 0.045;
-  const adjustedMade = Math.max(0.04, Math.min(0.99, madeStrength01 - (cat <= 2 ? multiWayPenalty : multiWayPenalty * 0.35)));
+  const adjustedMade = Math.max(
+    0.04,
+    Math.min(
+      0.99,
+      madeStrength01 - (cat <= 2 ? multiWayPenalty : multiWayPenalty * 0.35) - boardDangerDiscount,
+    ),
+  );
 
   const drawEquity01 =
     view.street === 'river' ? 0 : Math.min(0.55, potOdds.flopToRiverPct / 100);
@@ -791,7 +827,7 @@ export function choosePokerCpuDecision(
         const desiredRaiseTo = facingRaise
           ? Math.round(view.currentBet * (2.6 + params.betSizePotFrac * 0.6))
           : Math.round(view.bigBlind * openMult);
-        const shove = isShortStack && effectiveChen >= 8.5;
+        const shove = (isShortStack && effectiveChen >= 8.5) || (me.stack <= view.bigBlind * 8 && effectiveChen >= 7.0);
         chosenAction = buildLegalAggressiveAction(view, desiredRaiseTo, shove);
         decisionEntropy = facingRaise ? 0.68 : 0.44;
         reasonTag = isStealOrBluff ? 'preflop_bluff_raise' : 'preflop_value_raise';

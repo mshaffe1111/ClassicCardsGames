@@ -15,6 +15,7 @@ import type {
   WorldId,
 } from '../core/types';
 import type {
+  ActionStatementSpec,
   BroadcastOddsMode,
   BroadcastPacePreset,
   BroadcastPaceProfile,
@@ -37,9 +38,11 @@ import type {
   RivalThinkingGestureKind,
   RivalThinkingPhase,
   SeatDepartureEvent,
+  SilentReactionTelemetry,
   SpectatorFlowState,
   TablePaceSetting,
   TableRivalryArc,
+  TvBroadcastDirectorSpec,
   WarChoreographyState,
   WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
@@ -1231,8 +1234,14 @@ export interface TableSceneVisualState {
   seatDepartedEvents?: SeatDepartureEvent[];
   /** Readable spectator flow state when Human folded in Poker or cleared out early in Old Maid. */
   spectatorFlow?: SpectatorFlowState | null;
-  /** Unified North Star Vertical Slice #1 TV Broadcast Telemetry (`05`–`09`, species BPM, ESPN ticker, dwell cues). */
+  /** Unified North Star Vertical Slice #1 + Stage 4 TV Broadcast Telemetry (`05`–`09`, species BPM, Action Statement, Diagonal Split). */
   northStarTelemetry?: NorthStarBroadcastTelemetry | null;
+  /** Stage 4 Crisp Zero-Word-Salad Action/Output Statement (mirrored 1:1 with `northStarTelemetry.actionStatement`). */
+  actionStatement?: ActionStatementSpec | null;
+  /** Stage 4 Silent Non-Verbal Reaction Telemetry (mirrored 1:1 with `northStarTelemetry.silentReactions`, ZERO voice!). */
+  silentReactions?: SilentReactionTelemetry[];
+  /** Wave 4.5 Creative Multi-Style Live-TV Broadcast Director Spec (mirrored 1:1 with `northStarTelemetry.tvBroadcastDirector`). */
+  tvBroadcastDirector?: TvBroadcastDirectorSpec | null;
 }
 
 export type TableSceneState = TableSceneVisualState;

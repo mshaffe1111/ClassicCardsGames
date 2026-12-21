@@ -247,7 +247,27 @@ export interface DirectorGameplayBeat {
 
 export type SplitScreenMode = 'rival_vs_felt' | 'rival_vs_rival';
 
-export type SplitScreenLayout = 'auto' | 'side_by_side' | 'stacked';
+export type SplitScreenLayout = 'auto' | 'side_by_side' | 'stacked' | 'diagonal' | 'triptych';
+
+/** Canonical normalized CSS-origin diagonal slash line (`x, y` from top-left in `[0..1]`). */
+export interface DiagonalSplitCutLine {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Canonical Stage 4 Diagonal Split-Screen slash lines aligned `0.0px` with BroadcastChrome's forged-brass SVG beam:
+ *  - Portrait (`aspect < 1.0`): `(0, 0.49) -> (1, 0.41)`
+ *  - Landscape / Desktop (`aspect >= 1.0`): `(0.54, 0) -> (0.46, 1)`
+ */
+export function getDefaultDiagonalCutLine(aspect: number): DiagonalSplitCutLine {
+  if (aspect < 1.0) {
+    return { x0: 0, y0: 0.49, x1: 1, y1: 0.41 };
+  }
+  return { x0: 0.54, y0: 0, x1: 0.46, y1: 1 };
+}
 
 /** Normalized CSS-origin viewport rect (`x, y` from top-left in `[0..1]`, matching BroadcastChrome / Mobile UI bezels 1:1). */
 export interface NormalizedViewportRect {
@@ -279,6 +299,7 @@ export interface BroadcastMonitorFeedSpec {
 export interface ActiveMultiFeedLayoutState {
   splitLeftRect: NormalizedViewportRect | null;
   splitRightRect: NormalizedViewportRect | null;
+  diagonalCutLineNorm?: DiagonalSplitCutLine | null;
   pipRect: NormalizedViewportRect | null;
   dualMonitorRects: NormalizedViewportRect[];
   activeSeatIds: string[];
@@ -292,8 +313,14 @@ export interface DirectorShotRequest {
   focusSeat?: string | PokerSeatKey;
   /** Split-screen duel layout: 'rival_vs_felt' (default, 2P climax / board) or 'rival_vs_rival' (AI vs AI face-off!). */
   splitMode?: SplitScreenMode;
-  /** Explicit split orientation override: 'auto' (side_by_side Landscape/Desktop, stacked Portrait), 'side_by_side', or 'stacked'. */
+  /** Explicit split orientation override: 'auto' (side_by_side Landscape/Desktop, stacked Portrait), 'side_by_side', 'stacked', or 'diagonal'. */
   splitLayout?: SplitScreenLayout;
+  /** Optional normalized CSS-origin diagonal slash line (`x0,y0 -> x1,y1` in `[0..1]`) when `splitLayout === 'diagonal'`. */
+  diagonalCutLineNorm?: DiagonalSplitCutLine;
+  /** Optional pair of rival seats `[leftSeatOrId, rightSeatOrId]` for 3-Pane TV Triptych (`splitLayout === 'triptych'`). */
+  triptychSeatIds?: [string, string];
+  /** Dramatic TV Tungsten Spotlight Dimmer (`0..1`): dims outer venue `-42%` while snapping warm `3200K` spotlight onto felt + rival face! */
+  spotlightDim01?: number;
   /** Secondary rival seat/id for Pane B when splitMode === 'rival_vs_rival'. */
   secondaryFocusSeatOrId?: string | PokerSeatKey;
   /** Seated Human Head-Turn POV: keep camera anchored at seated eyes and pivot lookAt cleanly left/right/down without swinging position. */
@@ -327,6 +354,9 @@ export interface NormalizedDirectorShot {
   focusSeatOrId: string | null;
   splitMode: SplitScreenMode;
   splitLayout: SplitScreenLayout;
+  diagonalCutLineNorm: DiagonalSplitCutLine | null;
+  triptychSeatIds: [string, string] | null;
+  spotlightDim01: number;
   secondaryFocusSeatOrId: string | null;
   gazePivotOnly: boolean;
   fixedEyeHeadTurn: boolean;
@@ -351,6 +381,9 @@ export interface DirectorShotState {
   focusSeatOrId: string | null;
   splitMode?: SplitScreenMode;
   splitLayout?: SplitScreenLayout;
+  diagonalCutLineNorm?: DiagonalSplitCutLine | null;
+  triptychSeatIds?: [string, string] | null;
+  spotlightDim01?: number;
   secondaryFocusSeatOrId?: string | null;
   gazePivotOnly?: boolean;
   fixedEyeHeadTurn?: boolean;
@@ -730,9 +763,11 @@ export interface DirectorVisualApi {
     hoverYawRad?: number,
     breathingScale?: number,
   ): void;
-  // --- North Star v2.5 Multi-Viewport TV Feeds, Empty-Chair Seat Departure & VO Lip-Sync APIs ---
+  // --- North Star v2.5 Multi-Viewport TV Feeds (up to 3-Up Studio Monitors), Empty-Chair Seat Departure & VO Lip-Sync APIs ---
   setPipFeed?(spec: BroadcastPipFeedSpec | null): void;
   setDualMonitorFeeds?(feeds: BroadcastMonitorFeedSpec[] | null): void;
+  /** Stage 4 alias supporting 1..3 straight-on 0-deg Studio Monitor feeds (3P Dual + 4P 3-Up!). */
+  setMonitorFeeds?(feeds: BroadcastMonitorFeedSpec[] | null): void;
   getActiveMultiFeedLayout?(): ActiveMultiFeedLayoutState;
   /** Exact rival playerIds currently visible in the main camera pass (for hard Zero-Duplicate PiP law). */
   getVisibleMainPassSeatIds?(): string[];
@@ -872,7 +907,30 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
   // Enforce safe 2.5D stop-motion yaw cones on whip_pan_chain (<= +-14 deg West/East, <= +-16 deg North)
   const maxYaw = preset === 'whip_pan_chain' ? 0.28 : 0.72;
   const splitLayout: SplitScreenLayout =
-    req.splitLayout === 'side_by_side' || req.splitLayout === 'stacked' ? req.splitLayout : 'auto';
+    req.splitLayout === 'side_by_side' ||
+    req.splitLayout === 'stacked' ||
+    req.splitLayout === 'diagonal' ||
+    req.splitLayout === 'triptych'
+      ? req.splitLayout
+      : 'auto';
+  const triptychSeatIds: [string, string] | null =
+    Array.isArray(req.triptychSeatIds) && req.triptychSeatIds.length >= 2 && req.triptychSeatIds[0] && req.triptychSeatIds[1]
+      ? [String(req.triptychSeatIds[0]), String(req.triptychSeatIds[1])]
+      : null;
+  const spotlightDim01 = clampFinite(req.spotlightDim01, 0, 0, 1);
+  const diagonalCutLineNorm: DiagonalSplitCutLine | null =
+    req.diagonalCutLineNorm &&
+    typeof req.diagonalCutLineNorm.x0 === 'number' &&
+    typeof req.diagonalCutLineNorm.y0 === 'number' &&
+    typeof req.diagonalCutLineNorm.x1 === 'number' &&
+    typeof req.diagonalCutLineNorm.y1 === 'number'
+      ? {
+          x0: clampFinite(req.diagonalCutLineNorm.x0, 0, 0, 1),
+          y0: clampFinite(req.diagonalCutLineNorm.y0, 0.49, 0, 1),
+          x1: clampFinite(req.diagonalCutLineNorm.x1, 1, 0, 1),
+          y1: clampFinite(req.diagonalCutLineNorm.y1, 0.41, 0, 1),
+        }
+      : null;
   const shallowDofBokeh =
     preset === 'iso_actor_0deg'
       ? req.shallowDofBokeh !== false
@@ -892,6 +950,9 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
     focusSeatOrId: req.focusSeatOrId ? String(req.focusSeatOrId) : req.focusSeat ? String(req.focusSeat) : null,
     splitMode: req.splitMode === 'rival_vs_rival' ? 'rival_vs_rival' : 'rival_vs_felt',
     splitLayout,
+    diagonalCutLineNorm,
+    triptychSeatIds,
+    spotlightDim01,
     secondaryFocusSeatOrId: req.secondaryFocusSeatOrId ? String(req.secondaryFocusSeatOrId) : null,
     gazePivotOnly: Boolean(req.gazePivotOnly || req.fixedEyeHeadTurn || preset === 'head_turn_pov'),
     fixedEyeHeadTurn: Boolean(req.fixedEyeHeadTurn || preset === 'head_turn_pov'),

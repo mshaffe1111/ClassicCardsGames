@@ -48,16 +48,19 @@ import {
   cameraViewModeToProfilePatch,
   createDefaultSaveState,
   evaluateSaveUnlocks,
+  getBroadcastStyle,
   getCameraIntensity,
   getCameraMode,
   getCameraViewMode,
   loadSaveState,
   migrateSaveState,
+  normalizeBroadcastStyle,
   normalizeCameraMode,
   normalizeCameraViewMode,
   recordDailyChallengeCompletion,
   recordHandCompletion,
   recordUniversalHandMilestones,
+  setBroadcastStyle,
   recordUniversalMatchCompletion,
   resolveCameraViewMode,
   updateCameraViewMode,
@@ -722,9 +725,11 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         'right',
       ]);
 
-      // Every card exposes both left and right vertical outer-spine indices for overlapped flanking reads
-      expect(root.querySelectorAll('.collector-game-card__spine--left')).toHaveLength(8);
-      expect(root.querySelectorAll('.collector-game-card__spine--right')).toHaveLength(8);
+      // Stage 4: Every card renders crisp bright iconic tile + unified setup bar & giant Play CTA (zero pulsing beacons / floating hex pins!)
+      expect(root.querySelectorAll('.s4-game-card')).toHaveLength(8);
+      expect(root.querySelectorAll('.start-world-pin, .start-world-pin__pulse')).toHaveLength(0);
+      expect(root.querySelector('[data-testid="start-play-cta"]')).not.toBeNull();
+      expect(root.querySelector('[data-testid="start-setup-bar"]')).not.toBeNull();
 
       // Horizontal thumb scrub across the 8-card fan switches the active card without triggering click
       Object.defineProperty(fan, 'getBoundingClientRect', {
@@ -1050,10 +1055,11 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       expect(toast!.hidden).toBe(false);
       expect(toast!.textContent).toMatch(/Add to Home Screen/i);
 
-      // Clicking gear tune corner on a game card fires onSelectGame ONCE (not twice!)
-      const tuneBtn = uiRoot.querySelector<HTMLButtonElement>('[data-tune-game="go_fish"]');
-      expect(tuneBtn).not.toBeNull();
-      tuneBtn!.click();
+      // Clicking dedicated Stage 4 Rules & Setup CTA fires onSelectGame ONCE (zero microscopic 12px corner icons!)
+      expect(uiRoot.querySelector('[data-tune-game]')).toBeNull();
+      const setupBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="start-setup-btn"]');
+      expect(setupBtn).not.toBeNull();
+      setupBtn!.click();
       expect(selectedCount).toBe(1);
 
       // Clicking DECK spatial pin opens decks folio cleanly without firing onSelectGame
@@ -1156,11 +1162,14 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
         onReturnLobby: () => {},
         onClose: () => {},
       });
-      const deckFaceImgs = modalRoot.querySelectorAll<HTMLImageElement>('.deck-choice__face-img');
-      expect(deckFaceImgs.length).toBeGreaterThanOrEqual(10);
-      expect(modalRoot.querySelector('[data-deck-face="pulp_comic_1962"] img')?.getAttribute('src')).toContain(
-        'pulp_comic_1962/atlas_52_hd.webp',
+      const deckFaceImgs = modalRoot.querySelectorAll<HTMLImageElement>(
+        '.deck-choice__face-img, .deck-choice__face-thumb',
       );
+      expect(deckFaceImgs.length).toBeGreaterThanOrEqual(10);
+      const pulpImg = modalRoot.querySelector('[data-deck-face="pulp_comic_1962"] img');
+      const pulpFaceSource =
+        pulpImg?.getAttribute('data-deck-atlas-url') ?? pulpImg?.getAttribute('src') ?? '';
+      expect(pulpFaceSource).toContain('pulp_comic_1962/atlas_52_hd.webp');
 
       // Daily & Trophies tray renders rotating 6-game Daily Challenge + all 24 Collector Trophies
       let dealtDaily: Record<string, unknown> | undefined;
@@ -1330,15 +1339,18 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       );
       const fan = startRoot.querySelector<HTMLElement>('[data-testid="start-game-fan"]')!;
       expect(fan.dataset.activeIndex).toBe('3');
-      expect(startRoot.querySelectorAll('.start-hub__fan-dot')).toHaveLength(8);
+      expect(startRoot.querySelectorAll('.s4-game-slot')).toHaveLength(8);
+      expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toMatch(/Hold['’]em/);
       const nextBtn = startRoot.querySelector<HTMLButtonElement>('[data-testid="start-fan-next"]')!;
       const prevBtn = startRoot.querySelector<HTMLButtonElement>('[data-testid="start-fan-prev"]')!;
       nextBtn.click();
       expect(fan.dataset.activeIndex).toBe('4'); // blackjack
+      expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toContain('Blackjack');
       expect(quickDealt).toHaveLength(0);
       prevBtn.click();
       prevBtn.click();
       expect(fan.dataset.activeIndex).toBe('2'); // go_fish
+      expect(startRoot.querySelector('[data-testid="start-play-cta-label"]')?.textContent).toContain('Go Fish');
       expect(quickDealt).toHaveLength(0);
 
       // 2. Texas Hold'em Launch Plaque (2P..6P 6-Max + 3 variants) + Rulebook + 3 trophies
@@ -1828,8 +1840,128 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       povBtn?.click();
       expect(profilePatches[0]?.cameraMode).toBe('head_turn_pov');
       expect(profilePatches[0]?.cameraViewMode).toBe('head_turn_pov');
+      // Stage 4 Anti-Slop Lock: 100% ZERO `Voices` or `Banter` controls in Settings!
+      expect(host.querySelector('[data-voice-chatter]')).toBeNull();
+      expect(host.querySelector('[data-settings-row="voice-chatter"]')).toBeNull();
+      expect(host.querySelector('[data-pick-banter]')).toBeNull();
+      expect(host.querySelector('[data-testid="folio-hints-on"]')).toBeTruthy();
       expect(optPatches[0]?.cameraViewMode).toBe('head_turn_pov');
     } finally {
+      host.remove();
+    }
+  });
+
+  it('persists Wave 4.5 BroadcastStyleId (default auto + 4 televised styles + invalid normalization + bare writeSaveState backfill)', () => {
+    const fresh = createDefaultSaveState();
+    expect(getBroadcastStyle(fresh)).toBe('auto');
+    expect(normalizeBroadcastStyle('bogus_tv_theme')).toBe('auto');
+
+    for (const style of [
+      'championship_wsop',
+      'grand_slam_invitational',
+      'studio_showtime',
+      'late_night_cinema',
+      'auto',
+    ] as const) {
+      const saved = setBroadcastStyle(style);
+      expect(saved.profile.broadcastStyle).toBe(style);
+      expect(getBroadcastStyle(loadSaveState())).toBe(style);
+    }
+
+    setBroadcastStyle('studio_showtime');
+    const bare = loadSaveState();
+    const withoutStyle = {
+      ...bare,
+      profile: {
+        ...bare.profile,
+        broadcastStyle: undefined as unknown as typeof bare.profile.broadcastStyle,
+      },
+    };
+    const preserved = writeSaveState(withoutStyle);
+    expect(preserved.profile.broadcastStyle).toBe('studio_showtime');
+  });
+
+  it('Stage 4.7 Settings renders 5-way TV Style switcher, Genre Jukebox label, and fires 160 kbps Audio foley instead of flat ui_click', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const save = createDefaultSaveState();
+      const setBroadcastStyleSpy = vi.fn();
+      const playIdentSpy = vi.fn().mockResolvedValue(undefined);
+      const playWipeSpy = vi.fn().mockResolvedValue(undefined);
+      const playFoleySpy = vi.fn().mockResolvedValue(undefined);
+      const playUiClickSpy = vi.fn().mockResolvedValue(undefined);
+      const profilePatches: Array<Record<string, unknown>> = [];
+      const fakeAudio = {
+        play: playUiClickSpy,
+        playMenuUiFoley: playFoleySpy,
+        setBroadcastStyle: setBroadcastStyleSpy,
+        playBroadcastChannelIdent: playIdentSpy,
+        playBroadcastWipe: playWipeSpy,
+        isStudioCrowdEnabled: () => true,
+        setStudioCrowdEnabled: vi.fn(),
+        toggleMasterMuted: vi.fn(),
+        toggleMusicPaused: vi.fn(),
+        nextTrack: vi.fn(),
+        prevTrack: vi.fn(),
+        getSettings: () => ({ ...save.audio, currentTrackIndex: 0 }),
+        getSnapshot: () => ({
+          settings: { ...save.audio, currentTrackIndex: 0 },
+          activeTrack: MUSIC_TRACKS[0],
+          currentTrack: MUSIC_TRACKS[0],
+          isMusicPaused: false,
+          isMasterMuted: false,
+        }),
+      } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
+
+      renderParlorFolioModal(host, 'settings', {
+        getConfig: () => ({
+          gameId: 'gin_rummy',
+          variantId: 'classic',
+          playerCount: 2,
+          opponents: ['mochi'],
+          difficulty: 'club',
+          targetMode: 'standard',
+          worldId: 'pullman_express',
+          deckId: 'vegas_jumbo_1974',
+          jumboIndex: true,
+          autoPond: true,
+        }),
+        getSave: () => save,
+        audioEngine: fakeAudio,
+        inActiveMatch: false,
+        onUpdateConfig: () => {},
+        onUpdateProfile: (p) => profilePatches.push(p as Record<string, unknown>),
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      });
+
+      // Genre Jukebox badge displays real track genre alongside Side 01 / N
+      const genreEl = host.querySelector('[data-testid="jukebox-track-genre"]');
+      expect(genreEl?.textContent).toContain(MUSIC_TRACKS[0].genre);
+
+      // All 5 TV Broadcast Style buttons render cleanly and trigger audible channel ident + wipe + saveStore update
+      const tvBtns = host.querySelectorAll<HTMLButtonElement>('[data-pick-broadcast-style]');
+      expect(tvBtns).toHaveLength(5);
+      const noirBtn = host.querySelector<HTMLButtonElement>('[data-pick-broadcast-style="late_night_cinema"]')!;
+      noirBtn.click();
+      expect(setBroadcastStyleSpy).toHaveBeenCalledWith('late_night_cinema');
+      expect(playIdentSpy).toHaveBeenCalledWith('late_night_cinema');
+      // [Audio 086ef4f8 Mix Catch] Never smear playBroadcastWipe at 0ms over the network ident bumper on Settings tap
+      expect(playWipeSpy).not.toHaveBeenCalled();
+      expect(document.body.dataset.broadcastStyle).toBe('late_night_cinema');
+      expect(profilePatches.some((p) => p.broadcastStyle === 'late_night_cinema')).toBe(true);
+
+      // Next track & toggle controls fire playMenuUiFoley('toggle_snap'), ZERO flat ui_click!
+      host.querySelector<HTMLButtonElement>('[data-testid="next-record-btn"]')?.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="toggle-partner-chimes"]')?.click();
+      expect(playFoleySpy).toHaveBeenCalledWith('toggle_snap');
+      expect(playUiClickSpy).not.toHaveBeenCalledWith('ui_click');
+    } finally {
+      delete document.body.dataset.broadcastStyle;
       host.remove();
     }
   });

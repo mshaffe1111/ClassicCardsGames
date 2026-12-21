@@ -17,8 +17,9 @@ import {
 } from '../tables/TableRegistry';
 
 export const MAX_CLAY_CHIP_INSTANCES = 256;
-export const CHIP_RADIUS_M = 0.0195;
-export const CHIP_HEIGHT_M = 0.0034;
+export const MAX_CHIP_SHADOW_INSTANCES = 48;
+export const CHIP_RADIUS_M = 0.0226;
+export const CHIP_HEIGHT_M = 0.0044;
 export const CHIP_MAX_JITTER_M = 0.00115; // <= 1.2mm organic hand-stacked offset
 
 /** Exact world-space dispensing chute mouth of the angled 3D Blackjack shoe (+0.214, 0, -0.155, yaw -0.24 rad — 100% inside Velvet round rail!). */
@@ -27,8 +28,8 @@ export const BLACKJACK_SHOE_MOUTH_WORLD: readonly [number, number, number] = [0.
 export const BLACKJACK_DISCARD_MOUTH_WORLD: readonly [number, number, number] = [-0.206, 0.034, -0.147];
 /** Exact world-space inward angle of the Blackjack shoe chute. */
 export const BLACKJACK_SHOE_YAW_RAD = -0.24;
-/** Dealer casino chip rack anchor behind North Blackjack cards. */
-export const BLACKJACK_DEALER_TRAY_WORLD: readonly [number, number, number] = [0.06, 0.0026, -0.25];
+/** Dealer casino chip rack anchor behind North Blackjack cards (strictly clear of Dealer's center card lane x in [-0.12,+0.12]!). */
+export const BLACKJACK_DEALER_TRAY_WORLD: readonly [number, number, number] = [0.165, 0.0026, -0.285];
 
 export interface ChipDenominationDef {
   index: number;
@@ -45,46 +46,46 @@ export const CHIP_DENOMINATIONS: readonly ChipDenominationDef[] = [
     index: 0,
     value: 1,
     label: '$1',
-    bodyHex: '#F3ECE0',
-    stripeHex: '#1F538D',
-    inlayHex: '#FFFDF8',
-    textHex: '#183C68',
+    bodyHex: '#EAE1D0',
+    stripeHex: '#184A84',
+    inlayHex: '#FCF7EB',
+    textHex: '#123661',
   },
   {
     index: 1,
     value: 5,
     label: '$5',
-    bodyHex: '#BE1E27',
-    stripeHex: '#F7F1E2',
-    inlayHex: '#FBF5E8',
-    textHex: '#9C151D',
+    bodyHex: '#C21822',
+    stripeHex: '#F5EBD6',
+    inlayHex: '#F9F2E2',
+    textHex: '#941119',
   },
   {
     index: 2,
     value: 25,
     label: '$25',
-    bodyHex: '#198E56',
-    stripeHex: '#F3CB5B',
-    inlayHex: '#FFFDF4',
-    textHex: '#0D5634',
+    bodyHex: '#10844B',
+    stripeHex: '#F4C64A',
+    inlayHex: '#FCF8EC',
+    textHex: '#0A4C2C',
   },
   {
     index: 3,
     value: 100,
     label: '$100',
-    bodyHex: '#1B1D24',
-    stripeHex: '#E4B84D',
-    inlayHex: '#232630',
-    textHex: '#F6D67A',
+    bodyHex: '#151821',
+    stripeHex: '#F0BE45',
+    inlayHex: '#1F232E',
+    textHex: '#F9DC82',
   },
   {
     index: 4,
     value: 500,
     label: '$500',
-    bodyHex: '#5A287D',
-    stripeHex: '#D8DFE8',
-    inlayHex: '#F5F0FA',
-    textHex: '#461B66',
+    bodyHex: '#63228E',
+    stripeHex: '#EFE2BE',
+    inlayHex: '#F6EEF9',
+    textHex: '#431564',
   },
 ] as const;
 
@@ -387,10 +388,10 @@ function buildClayChipAtlasTexture(maxAnisotropy: number): THREE.CanvasTexture {
         ctx.fillRect(sx, y0 + 4, spotStep * 0.44, rowH - 8);
       }
 
-      // Subtle dark milled clay grooves near top/bottom chamfers + 24 vertical milled edge-reed ticks
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
-      ctx.fillRect(256, y0, 256, 10);
-      ctx.fillRect(256, y0 + rowH - 10, 256, 10);
+      // Rich dark milled clay grooves near top/bottom chamfers + 24 vertical milled edge-reed ticks (02b weighty stacks!)
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+      ctx.fillRect(256, y0, 256, 12);
+      ctx.fillRect(256, y0 + rowH - 12, 256, 12);
       const reedStep = 256 / 24;
       for (let r = 0; r < 24; r += 1) {
         const rx = 256 + r * reedStep;
@@ -457,10 +458,11 @@ function clampPuckInsidePlayfieldRing(
   // with rounded-rectangle corner bevel so north-corner & flank pockets never squeeze back into Board/sibling pucks!
   if (!isRoundTable && !isPortrait) {
     const cx = THREE.MathUtils.clamp(x, -0.402, 0.402);
-    const cz = THREE.MathUtils.clamp(z, -0.268, 0.262);
+    // Stage 4 C7 [Gameplay c6_08 BB puck monitor-bezel clearance]: keep north-edge pucks cleanly south of 5-Up monitor bezels!
+    const cz = THREE.MathUtils.clamp(z, -0.236, 0.262);
     return [cx, cz];
   }
-  const maxRx = isRoundTable ? (isPortrait ? 0.334 : 0.328) : isPortrait ? 0.344 : 0.336;
+  const maxRx = isRoundTable ? 0.328 : 0.336;
   const maxRz = isRoundTable ? 0.312 : 0.296;
   const centerZ = isRoundTable ? 0.0 : POKER_CHIP_ELLIPSE_BOUNDS.ellipseCenterZ;
   const cx = THREE.MathUtils.clamp(x, -maxRx, maxRx);
@@ -468,12 +470,12 @@ function clampPuckInsidePlayfieldRing(
   const nx = cx / maxRx;
   const nz = (cz - centerZ) / maxRz;
   const r2 = nx * nx + nz * nz;
-  if (r2 <= 1.0) return [cx, cz];
-  const invR = 0.985 / Math.sqrt(r2);
-  return [
-    cx * invR,
-    centerZ + (cz - centerZ) * invR,
-  ];
+  const invR = r2 <= 1.0 ? 1.0 : 0.985 / Math.sqrt(r2);
+  const ellX = cx * invR;
+  const ellZ = centerZ + (cz - centerZ) * invR;
+  // Stage 4 Candidate #2 (`COMPARE_05` SB puck far-left clip fix): clamp Portrait puck X strictly inside +-0.232m
+  // AFTER the physical felt ellipse clamp so north corners (-0.212, -0.234) keep full separation AND side pucks never clip at x=0px!
+  return [isPortrait ? THREE.MathUtils.clamp(ellX, -0.232, 0.232) : ellX, ellZ];
 }
 
 const PUCK_ATLAS_CELLS: ReadonlyArray<{
@@ -695,9 +697,9 @@ function computeBlackjackBetSpotPos(
   const rawX = isPortrait2x2
     ? lanePos[0] + (lanePos[0] < 0 ? -0.108 : 0.108)
     : lanePos[0];
-  // Producer P0 #4 + BUG-072 FIX: Keep Portrait 1-2 hand betting circle cleanly visible ABOVE the bottom dock (z=+0.226m)
-  // while staying >= 4.2cm south of Hero's cards!
-  const rawZ = isPortrait2x2 ? lanePos[2] + 0.020 : lanePos[2] + (isPortrait ? 0.128 : 0.154);
+  // Stage 4 [BUG-S4-C2-11] FIX: Portrait 1-2 hand betting circle shifts cleanly north (+0.114m below lifted 0.064m cards -> z=+0.178m)
+  // keeping BOTH Hero's cards AND the active $25 gold betting ring unmistakably ABOVE the bottom obsidian bar!
+  const rawZ = isPortrait2x2 ? lanePos[2] + 0.020 : lanePos[2] + (isPortrait ? 0.114 : 0.154);
   return clampToInnerFeltEllipse(rawX, rawZ);
 }
 
@@ -992,6 +994,9 @@ export class PokerBlackjackPropsRig {
   private readonly chipDenomAttr: THREE.InstancedBufferAttribute;
   private readonly chipMat: THREE.MeshStandardMaterial;
   private readonly chipMesh: THREE.InstancedMesh;
+  private readonly chipShadowTex: THREE.CanvasTexture;
+  private readonly chipShadowMat: THREE.MeshBasicMaterial;
+  private readonly chipShadowMesh: THREE.InstancedMesh;
   private staticChipCount = 0;
   private lastPotAmount = 0;
   private lastSyncedMode: 'inactive' | 'poker' | 'blackjack' = 'inactive';
@@ -1107,10 +1112,10 @@ export class PokerBlackjackPropsRig {
       color: '#FFFFFF',
       map: this.chipAtlasTex,
       bumpMap: this.chipBumpTex,
-      bumpScale: 0.0012,
+      bumpScale: 0.0018,
       vertexColors: true,
-      roughness: 0.62,
-      metalness: 0.06,
+      roughness: 0.54,
+      metalness: 0.08,
       polygonOffset: true,
       polygonOffsetFactor: -1.5,
       polygonOffsetUnits: -1.5,
@@ -1187,6 +1192,39 @@ export class PokerBlackjackPropsRig {
     this.chipMesh.frustumCulled = false;
     this.chipMesh.renderOrder = 3;
     this.root.add(this.chipMesh);
+
+    // 1b. Stage 4 1-Draw Instanced 3mm Grounded Clay Chip Stack Contact AO Shadow Discs (weights every chip column into the felt!)
+    const shCanvas = document.createElement('canvas');
+    shCanvas.width = 64;
+    shCanvas.height = 64;
+    const shCtx = shCanvas.getContext('2d');
+    if (shCtx) {
+      const grad = shCtx.createRadialGradient(32, 32, 10, 32, 32, 31);
+      grad.addColorStop(0.0, 'rgba(10, 6, 3, 0.86)');
+      grad.addColorStop(0.56, 'rgba(12, 7, 4, 0.64)');
+      grad.addColorStop(0.80, 'rgba(14, 9, 5, 0.24)');
+      grad.addColorStop(1.0, 'rgba(14, 9, 5, 0.0)');
+      shCtx.fillStyle = grad;
+      shCtx.fillRect(0, 0, 64, 64);
+    }
+    this.chipShadowTex = new THREE.CanvasTexture(shCanvas);
+    this.chipShadowTex.colorSpace = THREE.SRGBColorSpace;
+    const shGeom = new THREE.PlaneGeometry(CHIP_RADIUS_M * 2.86, CHIP_RADIUS_M * 2.86);
+    shGeom.rotateX(-Math.PI * 0.5);
+    this.chipShadowMat = new THREE.MeshBasicMaterial({
+      map: this.chipShadowTex,
+      transparent: true,
+      opacity: 0.72,
+      depthTest: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    this.chipShadowMesh = new THREE.InstancedMesh(shGeom, this.chipShadowMat, MAX_CHIP_SHADOW_INSTANCES);
+    this.chipShadowMesh.name = 'InstancedClayChipShadows';
+    this.chipShadowMesh.count = 0;
+    this.chipShadowMesh.frustumCulled = false;
+    this.chipShadowMesh.renderOrder = 2;
+    this.root.add(this.chipShadowMesh);
 
     // 2. 1-Draw Instanced Dealer (D), Small Blind (SB), and Big Blind (BB) Pucks (single 3x1 atlas!)
     this.puckAtlasTex = buildPuckAtlasTexture(this.maxAnisotropy);
@@ -1300,6 +1338,22 @@ export class PokerBlackjackPropsRig {
     if (Math.abs(nextScale - this.puckScale) > 0.001) {
       this.puckScale = nextScale;
       this.flushPuckInstances();
+    }
+  }
+
+  /**
+   * Stage 4 `[BUG-S4-C2-10]` KILLER: Hides static & mid-flight clay chips during tight `macro_card_reveal_cam`
+   * (Dealer Blackjack flip / River reveal) so ZERO red/green chips ever cross over Dealer's face-up `J♥` while keeping
+   * the gold felt inlay & Blackjack shoe visible!
+   */
+  public setMacroCardRevealChipHide(hide: boolean): void {
+    if (this.disposed) return;
+    if (hide) {
+      this.chipMesh.visible = false;
+      this.chipShadowMesh.visible = false;
+    } else {
+      this.chipMesh.visible = true;
+      this.chipShadowMesh.visible = this.activeMode === 'poker' && this.chipShadowMesh.count > 0;
     }
   }
 
@@ -1723,6 +1777,22 @@ export class PokerBlackjackPropsRig {
    */
   public triggerChipTransfer(spec: ChipTransferSpec, opts?: { isBlackjack3To2?: boolean }): void {
     if (this.disposed || this.activeMode === 'inactive' || !spec || !(spec.amount > 0)) return;
+    // Stage 4 Producer Catch (Portrait 4P Blackjack): suppress orphaned off-screen side-seat chip flights so ZERO purple/red
+    // chips ever fly onto or away from empty left/right felt edges when side CPU rivals are off-screen!
+    if (this.activeMode === 'blackjack' && this.puckScale > 1.05) {
+      const isOffscreenSide = (ep: ChipTransferSpec['from']) =>
+        ep === 'west' ||
+        ep === 'east' ||
+        ep === 'west_near' ||
+        ep === 'east_near' ||
+        ep === 'west_far' ||
+        ep === 'east_far' ||
+        ep === 'north_west' ||
+        ep === 'north_east';
+      if (isOffscreenSide(spec.from) || isOffscreenSide(spec.to)) {
+        return;
+      }
+    }
     const style: NonNullable<ChipTransferSpec['style']> =
       spec.style ??
       (spec.from === 'main_pot' || spec.from === 'pot'
@@ -2160,16 +2230,18 @@ export class PokerBlackjackPropsRig {
       const wedgeData = replaceWithProxy('shoe_card_wedge', shoePivot, SHOE_TABLE_ORIGIN);
       const cutData = replaceWithProxy('cut_card_marker', shoePivot, SHOE_TABLE_ORIGIN);
       const discardTrayNode = reparentKeepMesh('discard_tray', discardPivot, DISCARD_TABLE_ORIGIN);
-      // Stage 3 C5 [s3_04a/04b]: Clamp discard_tray acrylic sky reflection so empty tray reads dark smoked glass over velvet (zero cream glare box!)
+      // Stage 4 Wave 4.3 Casino Materiality: Rich smoked obsidian crystal acrylic discard tray over emerald felt (kills pale foggy grey box!)
       if (discardTrayNode) {
         discardTrayNode.traverse((child) => {
           const dm = child as THREE.Mesh;
           if (!dm.isMesh) return;
           const std = dm.material as THREE.MeshStandardMaterial | undefined;
           if (std && std.isMeshStandardMaterial) {
-            std.envMapIntensity = Math.min(std.envMapIntensity ?? 1.0, 0.16);
-            std.roughness = Math.max(std.roughness ?? 0.24, 0.38);
-            std.opacity = Math.min(std.opacity ?? 1.0, 0.42);
+            std.color.set('#1C1915');
+            std.envMapIntensity = 0.28;
+            std.roughness = 0.24;
+            std.metalness = 0.12;
+            std.opacity = Math.min(std.opacity ?? 1.0, 0.52);
             std.needsUpdate = true;
           }
         });
@@ -2196,11 +2268,13 @@ export class PokerBlackjackPropsRig {
           metalness: 0.04,
           envMapIntensity: 0.22,
         });
-      // Stage 3 [s3_04a/04b]: Clamp BlackjackShoeOpaqueBatch sky/env reflection so Velvet skyline NEVER blows out a glare square on the smoked hood!
+      // Stage 4 Wave 4.3 Casino Materiality: Deep smoked-walnut satin lacquer shoe hood (kills pale beige plastic top & sky glare square!)
       if ((opaqueMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
         const stdOpaque = opaqueMat as THREE.MeshStandardMaterial;
-        stdOpaque.envMapIntensity = Math.min(stdOpaque.envMapIntensity ?? 1.0, 0.22);
-        stdOpaque.roughness = Math.max(stdOpaque.roughness ?? 0.5, 0.58);
+        stdOpaque.color.multiplyScalar(0.76);
+        stdOpaque.envMapIntensity = 0.30;
+        stdOpaque.roughness = 0.40;
+        stdOpaque.metalness = 0.12;
       }
       const opaqueBuilt = this.buildDynamicMergedShoeBatch(
         'BlackjackShoeOpaqueBatch',
@@ -2338,8 +2412,9 @@ export class PokerBlackjackPropsRig {
     for (let i = 0; i < n; i += 1) {
       const centered = i - (n - 1) * 0.5;
       const x = centered * spacing;
-      // BUG-072 FIX: Shift 1-2 hand Blackjack player cards north to z = 0.098m (>= 2.4cm below Insurance arc AND >= 5.6cm clear above $100 bet circle!)
-      const z = (n <= 2 ? 0.098 : 0.120) - Math.abs(centered) * 0.008;
+      // Stage 4 `[BUG-S4-C2-11]` FIX: Lift Portrait 1-2 hand Blackjack player cards north to z = 0.064m
+      // cleanly ABOVE the bottom obsidian bar (`You · $975`) while leaving >= 4.6cm below Dealer & >= 4.6cm above the gold bet ring!
+      const z = (n <= 2 ? (isPortrait ? 0.064 : 0.098) : 0.120) - Math.abs(centered) * 0.008;
       out.push([x, 0.0026, z]);
     }
     return out;
@@ -2367,6 +2442,8 @@ export class PokerBlackjackPropsRig {
       this.activeChipTosses.length = 0;
       this.chipMesh.count = 0;
       this.chipMesh.instanceMatrix.needsUpdate = true;
+      this.chipShadowMesh.count = 0;
+      this.chipShadowMesh.instanceMatrix.needsUpdate = true;
       this.dealerPuck.anchor.visible = false;
       this.smallBlindPuck.anchor.visible = false;
       this.bigBlindPuck.anchor.visible = false;
@@ -2455,8 +2532,20 @@ export class PokerBlackjackPropsRig {
     // 1. Pack all 3D Clay Chips FIRST so we have exact physical chip-cluster footprints for deterministic
     //    zero-overlap Dealer / Small Blind / Big Blind puck placement across ALL 6 seats & ALL 6 table shapes!
     let chipIdx = 0;
+    let chipShadowIdx = 0;
     const dummy = new THREE.Object3D();
     const occupiedChipZones: Array<{ x: number; z: number; r: number }> = [];
+    const pushChipColumnShadow = (colX: number, colZ: number, stackCount: number) => {
+      if (chipShadowIdx >= MAX_CHIP_SHADOW_INSTANCES) return;
+      const heightBoost = 1.0 + Math.min(0.28, (stackCount - 1) * 0.032);
+      // Directional warm-lamp cast offset (-X/+Z away from practical right-rear key light)
+      dummy.position.set(colX - 0.0042 * heightBoost, 0.0014, colZ + 0.0052 * heightBoost);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(heightBoost, 1.0, heightBoost);
+      dummy.updateMatrix();
+      this.chipShadowMesh.setMatrixAt(chipShadowIdx, dummy.matrix);
+      chipShadowIdx += 1;
+    };
 
     const isRoundTable =
       this.activeWorldId === 'aquarium_slate' ||
@@ -2528,6 +2617,7 @@ export class PokerBlackjackPropsRig {
         // BUG-NS-CIRCLED-04 FIX: Register EVERY individual chip column into occupiedChipZones
         // so D/SB/BB pucks NEVER impale outer columns of a multi-column chip cluster!
         occupiedChipZones.push({ x: colX, z: colZ, r: CHIP_RADIUS_M * 1.18 });
+        pushChipColumnShadow(colX, colZ, col.count);
         // Deterministic per-column + per-height micro-Y bias kills 100% of coplanar top-face Z-fighting on mobile GPUs!
         const colYBias = ci * 0.00024;
         for (let hi = 0; hi < col.count && chipIdx < MAX_CLAY_CHIP_INSTANCES; hi += 1) {
@@ -2594,9 +2684,10 @@ export class PokerBlackjackPropsRig {
       if (hasShowdownRevealedRivals && canon !== 'south') {
         return;
       }
-      // Producer P0 #4 + [BUG-S3-C5-01] FIX: On tight Portrait Blackjack, suppress orphaned off-screen side-seat bankroll
-      // stacks so ZERO lonely purple/black stacks clutter left/right edges or clip into West/East dealt BJ cards!
-      if (state.mode === 'blackjack' && isPortraitViewport && canon !== 'south') {
+      // Stage 4 `[BUG-S4-C2-10]` FIX: On tight Portrait Blackjack, suppress ALL static bankroll stacks (South bankroll is
+      // shown cleanly in the bottom HUD and live bet sits inside the inlaid gold betting circle!) — guarantees 0px chip-on-card
+      // stomping over left/right tablemate cards (`A♠ 10♥` / `4♠`) AND 0px peek behind pre-deal "Bet $25" across 1P-4P & Splits!
+      if (state.mode === 'blackjack' && isPortraitViewport) {
         return;
       }
       const pose = seatMap[canon];
@@ -2605,7 +2696,8 @@ export class PokerBlackjackPropsRig {
           ? (bjSplitCount >= 3
               ? ([-0.285, 0.0026, 0.175] as const)
               : isPortraitViewport
-                ? ([-0.195, 0.0026, 0.205] as const)
+                // Stage 4 Candidate #2 `[BUG-S4-C1-08A]`: keep dealt Portrait BJ South bankroll stack cleanly on open upper-left felt (0px bottom bar peek!)
+                ? ([-0.182, 0.0026, 0.072] as const)
                 : ([-0.255, 0.0026, 0.210] as const))
           : state.mode === 'blackjack' && canon === 'west_far'
             ? (isPortraitViewport ? ([-0.258, 0.0026, 0.214] as const) : ([-0.275, 0.0026, 0.185] as const))
@@ -2618,7 +2710,12 @@ export class PokerBlackjackPropsRig {
               : state.mode === 'poker' && canon === 'south'
                 ? ([-0.268, 0.0026, 0.178] as const)
                 : (pose.stackPos ?? pose.forearmsPos);
-      const cx = isPortraitPoker && canon === 'north' ? Math.max(p[0], 0.225) : p[0];
+      const cx =
+        isPortraitPoker && canon === 'north'
+          ? Math.max(p[0], 0.225)
+          : isPortraitPoker && (canon === 'west_near' || canon === 'east_near')
+            ? Math.sign(p[0]) * Math.min(Math.abs(p[0]), 0.242)
+            : p[0];
       const cz =
         isPortraitPoker && (canon === 'north' || canon === 'west_far' || canon === 'east_far')
           ? Math.min(p[2], -0.222)
@@ -2814,22 +2911,22 @@ export class PokerBlackjackPropsRig {
       let rawPx = basePos[0] + offsetX;
       let rawPz = basePos[2] + offsetZ;
       if (canonicalSeat === 'south') {
-        // [BUG-RM2-07B] Keep Portrait South [D]/[SB] cleanly inside 412px viewport (|x| <= 0.242 -> +48px margin from right edge, zero Hero card overlap!)
+        // [BUG-RM2-07B] + Stage 4 Candidate #2: Keep Portrait South [D]/[SB] cleanly inside |x| <= 0.228m (+36px edge margin, zero Hero card overlap!)
         rawPx = isPortraitPuck
-          ? (offsetX < -0.02 ? -0.236 : 0.236)
+          ? (offsetX < -0.02 ? -0.228 : 0.228)
           : (offsetX < -0.02 ? -0.282 : 0.282);
-        rawPz = isPortraitPuck ? 0.138 : 0.128;
+        rawPz = isPortraitPuck ? 0.168 : 0.128;
       } else if (canonicalSeat === 'north') {
-        // BUG-P2-G2-02 + [BUG-RM3-BB-CARD] FIX: Place same-seat North [D] (-0.215, -0.224) & [BB] (-0.095, -0.258)
+        // BUG-P2-G2-02 + [BUG-RM3-BB-CARD] FIX: Place same-seat North [D] (-0.212, -0.234) & [BB] (-0.092, -0.258)
         // cleanly >= 0.125m apart, clear of muck (-0.28,-0.17), pot (+0.032,-0.234) & North stack (+0.225,-0.222), strictly |x| <= 0.215!
         rawPx = offsetX < -0.02 ? -0.212 : offsetX > 0.02 ? -0.092 : -0.212;
         rawPz = offsetX < -0.02 ? -0.234 : offsetX > 0.02 ? -0.258 : -0.234;
       } else if (canonicalSeat === 'west_near' || canonicalSeat === 'east_near') {
-        // [BUG-RM3-BB-CARD] Anchor west_near/east_near blinds cleanly on the side mid-rail just below boardMaxZ (z=0.108, |x|=0.274)
-        // leaving South's lower-right pocket (+0.232, +0.226) 100% open & >= 0.125m apart for South BB/D on Hand 2+!
+        // [BUG-RM3-BB-CARD] + Stage 4 Candidate #2: Anchor Portrait west_near/east_near blinds strictly inside |x| <= 0.228m
+        // (kills half-clipped `"B"` at x=0px!) just below boardMaxZ (z=0.118), leaving South's lower pocket (z=0.228) >= 0.12m clear!
         const sideSign = canonicalSeat === 'west_near' ? -1 : 1;
-        rawPx = sideSign * (isPortraitPuck ? 0.274 : 0.292);
-        rawPz = isPortraitPuck ? 0.108 : 0.068;
+        rawPx = sideSign * (isPortraitPuck ? 0.228 : 0.292);
+        rawPz = isPortraitPuck ? 0.118 : 0.068;
       } else if (canonicalSeat === 'west_far' || canonicalSeat === 'east_far') {
         const sideSign = canonicalSeat === 'west_far' ? -1 : 1;
         rawPx = sideSign * 0.228;
@@ -2863,14 +2960,14 @@ export class PokerBlackjackPropsRig {
         [0.365 - anchorPx, -0.165 - anchorPz],
         ...(isPortraitPuck
           ? ([
-              [0.244 - anchorPx, 0.174 - anchorPz],
-              [-0.244 - anchorPx, 0.174 - anchorPz],
-              [0.232 - anchorPx, 0.226 - anchorPz],
-              [-0.232 - anchorPx, 0.226 - anchorPz],
-              [0.238 - anchorPx, 0.138 - anchorPz],
-              [-0.238 - anchorPx, 0.138 - anchorPz],
-              [0.274 - anchorPx, 0.108 - anchorPz],
-              [-0.274 - anchorPx, 0.108 - anchorPz],
+              [0.228 - anchorPx, 0.168 - anchorPz],
+              [-0.228 - anchorPx, 0.168 - anchorPz],
+              [0.226 - anchorPx, 0.228 - anchorPz],
+              [-0.226 - anchorPx, 0.228 - anchorPz],
+              [0.228 - anchorPx, 0.118 - anchorPz],
+              [-0.228 - anchorPx, 0.118 - anchorPz],
+              [0.218 - anchorPx, -0.226 - anchorPz],
+              [-0.218 - anchorPx, -0.226 - anchorPz],
             ] as ReadonlyArray<[number, number]>)
           : ([] as ReadonlyArray<[number, number]>)),
         [0.294 - anchorPx, 0.128 - anchorPz],
@@ -2970,6 +3067,12 @@ export class PokerBlackjackPropsRig {
     }
 
     this.staticChipCount = chipIdx;
+    // Keep Blackjack strictly <= 20 draw calls across ALL 6 worlds (Blackjack renders real PCF castShadow + inlaid betting-circle AO;
+    // Poker activates the extra instanced 3mm clay-stack contact AO shadow disc mesh cleanly at ~15 <= 20 draws!)
+    const showChipShadowDiscs = state.mode === 'poker' && chipShadowIdx > 0;
+    this.chipShadowMesh.visible = showChipShadowDiscs;
+    this.chipShadowMesh.count = showChipShadowDiscs ? chipShadowIdx : 0;
+    this.chipShadowMesh.instanceMatrix.needsUpdate = true;
     const nextPot = state.pokerPotChips ?? 0;
 
     // Normalize seat maps for clean same-mode state diffing (NEVER fires spurious animations on initial cold mount!)
@@ -3233,6 +3336,9 @@ export class PokerBlackjackPropsRig {
     this.chipMat.dispose();
     this.chipAtlasTex.dispose();
     this.chipBumpTex.dispose();
+    this.chipShadowMesh.geometry.dispose();
+    this.chipShadowMat.dispose();
+    this.chipShadowTex.dispose();
     this.puckMesh.geometry.dispose();
     this.puckMat.dispose();
     this.puckAtlasTex.dispose();

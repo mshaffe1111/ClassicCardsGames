@@ -324,6 +324,35 @@
   --ui-mat-tv-live-jewel-3x: url('../art/ui/materials/tv_live_jewel_3x.webp');
   --ui-mat-tv-ceremony-3x: url('../art/ui/materials/tv_ceremony_plaque_3x.webp');
   --ui-mat-tv-reaction-bezel-3x: var(--ui-mat-pip-bezel-3x);
+
+  /* 10. Stage 4 — Unified 1-Tier Smoked-Velvet & Warm-Brass AAA Studio Tokens (Shared with broadcast.css!)
+     Replaces 4-layer nested brown wood/leather/parchment troughs with clean Apple-Arcade × Balatro studio craft. */
+  --s4-velvet-solid: #121116;
+  --s4-velvet-bg: rgba(16, 15, 20, 0.94);
+  --s4-velvet-elevated: rgba(26, 24, 32, 0.96);
+  --s4-velvet-control: rgba(36, 33, 44, 0.90);
+  --s4-velvet-hover: rgba(48, 44, 58, 0.95);
+  --s4-brass-line: rgba(235, 200, 128, 0.30);
+  --s4-brass-line-strong: rgba(242, 202, 112, 0.68);
+  --s4-brass-bright: #f2ca70;
+  --s4-brass-cta: linear-gradient(180deg, #f8dd89 0%, #dfa63e 54%, #b97d1d 100%);
+  --s4-brass-cta-hover: linear-gradient(180deg, #ffe79f 0%, #ebb44c 54%, #c98b24 100%);
+  --s4-ink-primary: #faf4e6;
+  --s4-ink-secondary: #d7ccb8;
+  --s4-ink-muted: #a69a86;
+  --s4-ink-dark: #161108;
+  --s4-shadow-sheet: 0 -16px 48px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 244, 214, 0.14);
+  --s4-shadow-card: 0 8px 22px rgba(0, 0, 0, 0.56);
+
+  /* Stage 4.5 — 8-Network Prime-Time TV Show Identity Accents (Shared 1:1 across UI & Broadcast!) */
+  --s4-net-poker: #4f94f8;
+  --s4-net-blackjack: #22c58b;
+  --s4-net-war: #ef4444;
+  --s4-net-hearts: #f43f5e;
+  --s4-net-gofish: #14b8a6;
+  --s4-net-oldmaid: #a855f7;
+  --s4-net-gin: #34d399;
+  --s4-net-eights: #f59e0b;
 }
 
 /* ==========================================================================

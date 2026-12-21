@@ -903,9 +903,9 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
       );
       const raw = hrt as unknown as {
         heartsState: HeartsState;
-        banterEngine: ParlorBanterEngine;
+        emitTableBanter: (req: { trigger: string; speakerId: string }, h: boolean, p?: unknown) => boolean;
       };
-      const banterSpy = vi.spyOn(raw.banterEngine, 'generateExchange');
+      const banterSpy = vi.spyOn(raw, 'emitTableBanter');
       const st = raw.heartsState;
       st.phase = 'playing';
       st.trickNumber = 2;
@@ -944,8 +944,11 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
         }),
         'You',
       );
-      const raw = hrt as unknown as { heartsState: HeartsState; banterEngine: ParlorBanterEngine };
-      const banterSpy = vi.spyOn(raw.banterEngine, 'generateExchange');
+      const raw = hrt as unknown as {
+        heartsState: HeartsState;
+        emitTableBanter: (req: { trigger: string; speakerId: string }, h: boolean, p?: unknown) => boolean;
+      };
+      const banterSpy = vi.spyOn(raw, 'emitTableBanter');
       const st = raw.heartsState;
       st.phase = 'playing';
       st.trickNumber = 2;
@@ -982,9 +985,9 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
       );
       const rawCpuJ = hrtCpuJ as unknown as {
         heartsState: HeartsState;
-        banterEngine: ParlorBanterEngine;
+        emitTableBanter: (req: { trigger: string; speakerId: string }, h: boolean, p?: unknown) => boolean;
       };
-      const banterSpy2 = vi.spyOn(rawCpuJ.banterEngine, 'generateExchange');
+      const banterSpy2 = vi.spyOn(rawCpuJ, 'emitTableBanter');
       const st2 = rawCpuJ.heartsState;
       st2.phase = 'playing';
       st2.trickNumber = 3;
@@ -1054,8 +1057,11 @@ describe('MultiGameController — Unified 6-Game Integration', () => {
         }),
         'You',
       );
-      const raw = hrt as unknown as { heartsState: HeartsState; banterEngine: ParlorBanterEngine };
-      const banterSpy = vi.spyOn(raw.banterEngine, 'generateExchange');
+      const raw = hrt as unknown as {
+        heartsState: HeartsState;
+        emitTableBanter: (req: { trigger: string; speakerId: string }, h: boolean, p?: unknown) => boolean;
+      };
+      const banterSpy = vi.spyOn(raw, 'emitTableBanter');
       const st = raw.heartsState;
       st.phase = 'playing';
       st.trickNumber = 3;

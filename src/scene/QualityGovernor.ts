@@ -23,7 +23,8 @@ const TIER_SETTINGS: Record<EffectiveQualityTier, QualitySettings> = {
   },
   balanced: {
     effectiveTier: 'balanced',
-    maxDpr: 2.65,
+    // Stage 4 Producer Zero-Blur Law: exact integer 3.0x DPR avoids fractional 2.65->3.0 bilinear softening on flagship phones!
+    maxDpr: 3.0,
     shadowMapSize: 1024,
     shadowsEnabled: true,
     particleScale: 0.65,

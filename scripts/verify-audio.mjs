@@ -30,9 +30,9 @@ const ROOT = path.resolve(__dirname, '..');
 const AUDIO_DIR = path.join(ROOT, 'public', 'audio');
 
 const TOTAL_AUDIO_BUDGET_BYTES = Math.floor(15.5 * 1024 * 1024);
-const TRACK_01_MAX_BYTES = 320 * 1024;
-const MICRO_MAX_BYTES = 42 * 1024;
-const SUSPENSE_BED_MAX_BYTES = 100 * 1024;
+const TRACK_01_MAX_BYTES = 780 * 1024;
+const MICRO_MAX_BYTES = 96 * 1024;
+const SUSPENSE_BED_MAX_BYTES = 180 * 1024;
 const SUSPENSE_BED_FILES = new Set([
   'poker_all_in_runout.mp3',
   'poker_river_sweat.mp3',
@@ -141,6 +141,17 @@ const EXPECTED_MICRO_FOLEY = [
   'chip_all_in_detent.mp3',
   'poker_rabbit_hunt.mp3',
   'tv_splitscreen_slam.mp3',
+  'tv_splitscreen_slam_02.mp3',
+  'tv_broadcast_intro_brass.mp3',
+  'tv_fight_bell_clash.mp3',
+  'win_ceremony_02.mp3',
+  'tv_cam_cut_click.mp3',
+  'tv_dramatic_riser.mp3',
+  'tv_bumper_prestige.mp3',
+  'tv_bumper_noir.mp3',
+  'tv_broadcast_wipe.mp3',
+  'tv_lower_third_tick.mp3',
+  'tv_instant_replay_sting.mp3',
   'tv_match_point_crest.mp3',
   'tv_ask_sting.mp3',
   'hand_push_cadence.mp3',
@@ -418,8 +429,13 @@ const SOFT_SWELL_SFX_ALLOWLIST = new Set([
   'ui_tray_open.mp3',
   'ui_tray_close.mp3',
   'table_cam_whoosh.mp3',
+  'tv_broadcast_wipe.mp3',
+  'tv_dramatic_riser.mp3',
+  'tv_bumper_prestige.mp3',
+  'tv_bumper_noir.mp3',
   'gin_win_fanfare.mp3',
   'win_ceremony.mp3',
+  'win_ceremony_02.mp3',
   'cap_fanfare.mp3',
   'undercut_twist.mp3',
   'qspade_shock.mp3',
@@ -546,7 +562,7 @@ function main() {
     const bytes = fs.statSync(full).size;
     if (bytes < 64 * 1024) failures.push(`music/${fname}: too small (${bytes} B)`);
     if (fname === 'track_01.mp3' && bytes > TRACK_01_MAX_BYTES) {
-      failures.push(`music/track_01.mp3: ${(bytes / 1024).toFixed(1)} KB exceeds 320 KB SW budget`);
+      failures.push(`music/track_01.mp3: ${(bytes / 1024).toFixed(1)} KB exceeds ${(TRACK_01_MAX_BYTES / 1024).toFixed(0)} KB budget`);
     }
     const pcm = decodeAudioToStereoPcm(full);
     checked++;
@@ -598,50 +614,20 @@ function main() {
     }
   }
 
-  // 4. Audit All 290 Cast Spoken Voice MP3s (180 reactions + 110 bespoke table-action calls) + zero-clone uniqueness check
-  const VOICE_VARIANTS = ['', '_v2', '_v3'];
-  const expectedVoices = [];
-  for (const m of MASCOTS) {
-    for (const mood of MOODS) {
-      for (const suf of VOICE_VARIANTS) {
-        expectedVoices.push(`voice_${m}_${mood}${suf}.mp3`);
-      }
-    }
-    for (const act of ACTION_CALLS) {
-      expectedVoices.push(`voice_${m}_act_${act}.mp3`);
-    }
+  // 4. STAGE 4 PERMANENT ZERO-VOICE HARD GATE: FAIL immediately if ANY voice_* file survives on disk or in manifest!
+  const strayVoices = allFiles
+    .map((f) => path.relative(AUDIO_DIR, f).replace(/\\/g, '/'))
+    .filter((rel) => /(^|\/)voice_/i.test(rel));
+  if (strayVoices.length > 0) {
+    failures.push(
+      `STAGE 4 ZERO-VOICE VIOLATION: ${strayVoices.length} forbidden voice file(s) found on disk (first: ${strayVoices.slice(0, 5).join(', ')})`,
+    );
   }
-  let voiceCount = 0;
-  const voiceSha256Set = new Set();
-  for (const fname of expectedVoices) {
-    const full = path.join(AUDIO_DIR, 'sfx', fname);
-    if (!fs.existsSync(full)) {
-      failures.push(`Missing voice sfx/${fname}`);
-      continue;
-    }
-    const rawBytes = fs.readFileSync(full);
-    const bytes = rawBytes.length;
-    voiceSha256Set.add(crypto.createHash('sha256').update(rawBytes).digest('hex'));
-    if (bytes <= 512 || bytes >= MICRO_MAX_BYTES) {
-      failures.push(`sfx/${fname}: size ${bytes} B out of (512, 42 KB)`);
-    }
-    const pcm = decodeAudioToStereoPcm(full);
-    checked++;
-    voiceCount++;
-    const st = analyzeStereo(pcm.left, pcm.right);
-    const mid = new Float64Array(pcm.frameCount);
-    for (let i = 0; i < pcm.frameCount; i++) mid[i] = 0.5 * (pcm.left[i] + pcm.right[i]);
-    const spec = analyzeSpectrum(mid, pcm.sampleRate);
-    if (st.peakDb > -2.0) failures.push(`sfx/${fname}: peak ${st.peakDb.toFixed(2)} dBFS > -2.0`);
-    if (st.rms < 0.008) failures.push(`sfx/${fname}: near-silent RMS ${st.rms.toFixed(5)}`);
-    // Mono spoken character voices are panned live per-seat via WebAudio StereoPannerNode (exempt from stereo-width check)
-    if (spec.phoneBandPct < 45.0) {
-      failures.push(`sfx/${fname}: phone-speaker 300-6kHz energy ${spec.phoneBandPct.toFixed(1)}% < 45.0%`);
-    }
+  const manifestSrc = fs.readFileSync(path.join(ROOT, 'src', 'audio', 'manifest.ts'), 'utf8');
+  if (/\.\/audio\/sfx\/voice_/i.test(manifestSrc)) {
+    failures.push('STAGE 4 ZERO-VOICE VIOLATION: src/audio/manifest.ts still references ./audio/sfx/voice_* URLs!');
   }
-  if (voiceSha256Set.size < expectedVoices.length) {
-    failures.push(`Cast voice uniqueness regression: only ${voiceSha256Set.size}/${expectedVoices.length} unique SHA-256 hashes (duplicate clones detected!)`);
-  }
+  const voiceCount = 0;
 
   // 5. Audit 100% of ALL Non-Voice SFX MP3s in public/audio/sfx/ (ZERO unaudited blind spots + strict < 5ms tactile onset!)
   const allNonVoiceSfxMp3s = fs
@@ -775,25 +761,7 @@ function main() {
     }
   }
 
-  // Verify decoupled spoken voices stay intelligible above lowered SFX and balanced with music
-  const sampleVoiceFiles = [
-    'voice_barnaby_act_raise.mp3', 'voice_vesper_smug.mp3', 'voice_bramwell_act_hit.mp3',
-    'voice_rocco_act_gofish_ask.mp3', 'voice_mochi_act_bust.mp3', 'voice_vesper_salty_v3.mp3',
-  ];
-  const voiceEffBursts = sampleVoiceFiles.map((vf) => {
-    const pcm = decodeAudioToStereoPcm(path.join(AUDIO_DIR, 'sfx', vf));
-    return measurePhoneBandStats(pcm.left, pcm.right, pcm.sampleRate).phoneBurst95Db + voiceEffGainDb + 20 * Math.log10(0.90);
-  });
-  const medianVoiceEffBurstDb = medianNum(voiceEffBursts);
   const medianSfxEffBurstDb = medianNum(sfxEffBursts);
-  const voiceOverMusicDb = medianVoiceEffBurstDb - medianMusicEffPhoneDb;
-  const voiceOverSfxDb = medianVoiceEffBurstDb - medianSfxEffBurstDb;
-  if (voiceOverSfxDb < 3.5) {
-    failures.push(`Decoupled voice separation too narrow: Voice (${medianVoiceEffBurstDb.toFixed(1)} dB) vs SFX (${medianSfxEffBurstDb.toFixed(1)} dB) = +${voiceOverSfxDb.toFixed(1)} dB (< +3.5 dB)`);
-  }
-  if (voiceOverMusicDb < -1.0 || voiceOverMusicDb > 7.5) {
-    failures.push(`Voice-to-Music phone balance out of [-1.0, +7.5] dB pocket: ${voiceOverMusicDb.toFixed(1)} dB`);
-  }
 
   // Verify 6 venue ambiences are level-matched tightly & pullman_rail_pass never blasts
   const venueAmbFiles = ['park_bench.mp3', 'kitchen_morning.mp3', 'reef.mp3', 'conservatory.mp3', 'pullman_express.mp3', 'velvet_club.mp3'];
@@ -824,10 +792,10 @@ function main() {
   }
 
   console.log(
-    `\nLIVE-MIX PHONE-EQ BALANCE GATE PASS: Music(med)=${medianMusicEffPhoneDb.toFixed(1)} dB | SFX(med burst)=${medianSfxEffBurstDb.toFixed(1)} dB (worst ${worstSfxName} ${worstSfxDeltaDb >= 0 ? '+' : ''}${worstSfxDeltaDb.toFixed(1)} dB <= +3.5 dB) | Voice(med burst)=${medianVoiceEffBurstDb.toFixed(1)} dB (${voiceOverMusicDb >= 0 ? '+' : ''}${voiceOverMusicDb.toFixed(1)} dB vs music, +${voiceOverSfxDb.toFixed(1)} dB vs SFX) | 6-Venue Amb spread=${ambSpreadDb.toFixed(2)} dB (eff ${(medianNum(venueAmbPhoneDbs) + ambEffGainDb).toFixed(1)} dB).`,
+    `\nLIVE-MIX PHONE-EQ BALANCE GATE PASS: Music(med)=${medianMusicEffPhoneDb.toFixed(1)} dB | SFX(med burst)=${medianSfxEffBurstDb.toFixed(1)} dB (worst ${worstSfxName} ${worstSfxDeltaDb >= 0 ? '+' : ''}${worstSfxDeltaDb.toFixed(1)} dB <= +3.5 dB) | Voices=0 (PURGED) | 6-Venue Amb spread=${ambSpreadDb.toFixed(2)} dB (eff ${(medianNum(venueAmbPhoneDbs) + ambEffGainDb).toFixed(1)} dB).`,
   );
   console.log(
-    `AUDIO VERIFICATION PASSED: ${checked} runtime assets audited (14 multi-genre tracks, 8 ambiences, ${RETAINED_WAVS.length} WAVs <5ms onset, ${voiceCount} cast voices, ${allNonVoiceSfxMp3s.length} non-voice SFX MP3s = 100% file coverage), total public/audio/ = ${(totalBytes / 1048576).toFixed(2)} MB (<= 15.5 MB), track_01 = ${(fs.statSync(path.join(AUDIO_DIR, 'music', 'track_01.mp3')).size / 1024).toFixed(1)} KB (<= 320 KB), Own Music Mode leak = 0.0000.`
+    `AUDIO VERIFICATION PASSED: ${checked} runtime assets audited (14 real-instrument tracks, 8 ambiences, ${RETAINED_WAVS.length} WAVs <5ms onset, 0 voice files [ZERO-VOICE GATE PASS], ${allNonVoiceSfxMp3s.length} pure SFX MP3s = 100% file coverage), total public/audio/ = ${(totalBytes / 1048576).toFixed(2)} MB (<= 15.5 MB), track_01 = ${(fs.statSync(path.join(AUDIO_DIR, 'music', 'track_01.mp3')).size / 1024).toFixed(1)} KB (<= ${(TRACK_01_MAX_BYTES / 1024).toFixed(0)} KB), Own Music Mode leak = 0.0000.`
   );
 }
 

@@ -37,6 +37,7 @@ import {
   normalizeTablePace,
   tablePaceToBroadcastPreset,
   toBroadcastPaceProfile,
+  type ActionStatementSpec,
   type BlackjackDealerBustResult,
   type BlackjackRuleSet,
   type BroadcastDwellCue,
@@ -1466,49 +1467,56 @@ export function computeHumanTimingDecision(
   const secondaryJitter = rng.next();
 
   // Stage 3 Human Poker-TV Pacing Locks (Broadcast 1.00× — calm 2.5× slower human-readable tempo):
-  // - snap (routine / forced play): 1,250–1,850ms (5-seat forced wave strictly <= 9,500ms)
-  // - consider (medium multi-choice): 1,850–2,600ms (scanning_hand -> considering_card -> committing)
-  // - dramatic (tank: Q♠, Gin Knock, tough Go Fish ask, War climax, Hollywooding): 2,600–3,800ms (+ falsePull decoy!)
+  // - snap (routine / forced play): 1,000–1,280ms (quick confident forced moves, organic human variance)
+  // - consider (medium multi-choice): 1,450–1,950ms (scanning_hand -> considering_card -> committing)
+  // - dramatic (tank: Q♠, Gin Knock, tough Go Fish ask, War climax, Hollywooding): 1,850–2,550ms (+ falsePull decoy!)
   let thinkMs: number;
   if (tier === 'snap') {
     const snapPace = Math.max(0.86, Math.min(1.16, paceScale));
     const biasCompress = 1 - routineSnapBias * 0.08;
     const waveCompress = input.isSixMaxRoutineWave ? 0.94 : 1.0;
-    // Cap 6-Max/forced wave base at 1,820ms so 5 consecutive seats (5 * 1820 - 4 * 120 = 8,620ms) stay <= 9,500ms!
-    const maxNormalSnap = input.isSixMaxRoutineWave || input.isForcedOrTrivial ? 1820 : PRE_ACTION_THINK_ROUTINE_MAX_MS;
+    const maxNormalSnap = PRE_ACTION_THINK_ROUTINE_MAX_MS;
     const rawBase =
-      (PRE_ACTION_THINK_ROUTINE_MIN_MS + 110 + primaryJitter * 460) * snapPace * biasCompress * waveCompress;
+      (PRE_ACTION_THINK_ROUTINE_MIN_MS + 40 + primaryJitter * (PRE_ACTION_THINK_ROUTINE_MAX_MS - PRE_ACTION_THINK_ROUTINE_MIN_MS)) *
+      snapPace *
+      biasCompress *
+      waveCompress;
     const preTempoBase = Math.max(PRE_ACTION_THINK_ROUTINE_MIN_MS, Math.min(maxNormalSnap, rawBase));
-    const minScaledSnap = normalizedPace === 'snappy' ? 420 : PRE_ACTION_THINK_ROUTINE_MIN_MS;
-    const maxScaledSnap = Math.round(maxNormalSnap * paceMult);
+    const minScaledSnap =
+      normalizedPace === 'snappy' ? 420 : PRE_ACTION_THINK_ROUTINE_MIN_MS;
+    const maxScaledSnap = Math.round(maxNormalSnap * 1.18 * paceMult);
     thinkMs = Math.max(
       minScaledSnap,
       Math.min(maxScaledSnap, Math.round(preTempoBase * tempoFactor * paceMult)),
     );
   } else if (tier === 'consider') {
     const rawBase =
-      (PRE_ACTION_THINK_MEDIUM_MIN_MS + 90 + Math.max(0, effectiveEntropy - 0.30) * 650 + primaryJitter * 380) *
+      (PRE_ACTION_THINK_MEDIUM_MIN_MS + 60 + Math.max(0, effectiveEntropy - 0.30) * 450 + primaryJitter * 280) *
       paceScale;
     const preTempoBase = Math.max(PRE_ACTION_THINK_MEDIUM_MIN_MS, Math.min(PRE_ACTION_THINK_MEDIUM_MAX_MS, rawBase));
+    const minConsiderFloor =
+      tempoFactor < 0.95
+        ? Math.round(PRE_ACTION_THINK_MEDIUM_MIN_MS * 0.78 * paceMult)
+        : Math.round(PRE_ACTION_THINK_MEDIUM_MIN_MS * paceMult);
     thinkMs = Math.max(
-      Math.round(1450 * paceMult),
-      Math.min(Math.round(3100 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
+      minConsiderFloor,
+      Math.min(Math.round(PRE_ACTION_THINK_MEDIUM_MAX_MS * 1.28 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
     );
   } else if (isHollywooding) {
     // Strictly identical formula for 'monster' and 'bluff' so timing NEVER leaks hand strength!
-    const rawBase = (PRE_ACTION_THINK_TANK_MIN_MS + 180 + primaryJitter * 840) * paceScale;
+    const rawBase = (PRE_ACTION_THINK_TANK_MIN_MS + 120 + primaryJitter * 560) * paceScale;
     const preTempoBase = Math.max(PRE_ACTION_THINK_TANK_MIN_MS, Math.min(PRE_ACTION_THINK_TANK_MAX_MS, rawBase));
     thinkMs = Math.max(
-      Math.round(2100 * paceMult),
-      Math.min(Math.round(4400 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
+      Math.round(PRE_ACTION_THINK_TANK_MIN_MS * 0.80 * paceMult),
+      Math.min(Math.round(PRE_ACTION_THINK_TANK_MAX_MS * 1.28 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
     );
   } else {
     const rawBase =
-      (PRE_ACTION_THINK_TANK_MIN_MS + effectiveEntropy * 720 + primaryJitter * 480) * paceScale;
+      (PRE_ACTION_THINK_TANK_MIN_MS + effectiveEntropy * 480 + primaryJitter * 360) * paceScale;
     const preTempoBase = Math.max(PRE_ACTION_THINK_TANK_MIN_MS, Math.min(PRE_ACTION_THINK_TANK_MAX_MS, rawBase));
     thinkMs = Math.max(
-      Math.round(2100 * paceMult),
-      Math.min(Math.round(4400 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
+      Math.round(PRE_ACTION_THINK_TANK_MIN_MS * 0.80 * paceMult),
+      Math.min(Math.round(PRE_ACTION_THINK_TANK_MAX_MS * 1.28 * paceMult), Math.round(preTempoBase * tempoFactor * paceMult)),
     );
   }
 
@@ -6236,11 +6244,11 @@ export interface FourBeatTimingResult {
 }
 
 /**
- * Pure Phase-2 4-Beat TV Acting Rhythm calculator (`Broadcast [Default]` 1.00× / `Relaxed` 1.25× / `Fast` 0.45×):
- * - Routine: `650–950ms` pre-action think pause BEFORE play (never 0ms snap on camera cut!).
- * - Medium: `1,100–1,600ms` pre-action think pause.
- * - Tank ("in-the-tank"): `1,800–2,800ms` pre-action think pause + rare `'thinking'` spoken cue hint (~38%).
- * - Post-action read hold: `850–1,300ms` calm comprehension pause AFTER card/bet executes.
+ * Pure Stage 4 Organic Human Table Rhythm calculator (`Broadcast [Default]` 1.00× / `Relaxed` 1.25× / `Fast` 0.42×):
+ * - Routine / Obvious (`1,000–1,280ms`): crisp, confident natural flow with right-skewed human variance (zero robotic metronome!).
+ * - Medium (`1,450–1,950ms`): natural mid-hand read when weighing options.
+ * - Tank / Real Decision (`1,850–2,550ms`): genuine human pause on raises, Go Fish rank selection, Gin knocks, Old Maid hovers, BJ stiffs.
+ * - ZERO spoken voice cue triggers (`spokenCueHint: undefined`) — Stage 4 100% Zero-Voice compliant!
  */
 export function computeFourBeatPreActionThinkMs(
   input: ComputeFourBeatTimingInput,
@@ -6255,7 +6263,9 @@ export function computeFourBeatPreActionThinkMs(
   const rng = mulberry32((input.rngSeed ^ 0x5f3759df) >>> 0);
   const j1 = rng.next();
   const j2 = rng.next();
-  const j3 = rng.next();
+  // Organic human response curve (right-skewed quadratic blend — avoids robotic equal-interval feel!)
+  const humanCurve = j1 * j1 * 0.55 + j1 * 0.45;
+  const postCurve = j2 * j2 * 0.45 + j2 * 0.55;
 
   let thinkingTier: PreActionThinkTier;
   if (input.isTankSpot || tension >= 0.72) {
@@ -6271,48 +6281,45 @@ export function computeFourBeatPreActionThinkMs(
   if (thinkingTier === 'tank') {
     const span = PRE_ACTION_THINK_TANK_MAX_MS - PRE_ACTION_THINK_TANK_MIN_MS;
     const raw =
-      (PRE_ACTION_THINK_TANK_MIN_MS + span * (0.25 + tension * 0.45 + j1 * 0.30)) *
-      (1 + (paceScale - 1) * 0.45);
+      (PRE_ACTION_THINK_TANK_MIN_MS + span * (0.18 + tension * 0.42 + humanCurve * 0.40)) *
+      (1 + (paceScale - 1) * 0.42);
     basePreMs = Math.max(PRE_ACTION_THINK_TANK_MIN_MS, Math.min(PRE_ACTION_THINK_TANK_MAX_MS, Math.round(raw)));
     basePostMs = Math.round(
-      POST_ACTION_HOLD_MIN_MS + (POST_ACTION_HOLD_MAX_MS - POST_ACTION_HOLD_MIN_MS) * (0.60 + j2 * 0.40),
+      POST_ACTION_HOLD_MIN_MS + (POST_ACTION_HOLD_MAX_MS - POST_ACTION_HOLD_MIN_MS) * (0.45 + postCurve * 0.45),
     );
   } else if (thinkingTier === 'medium') {
     const span = PRE_ACTION_THINK_MEDIUM_MAX_MS - PRE_ACTION_THINK_MEDIUM_MIN_MS;
     const raw =
-      (PRE_ACTION_THINK_MEDIUM_MIN_MS + span * (0.15 + tension * 0.45 + j1 * 0.40)) *
-      (1 + (paceScale - 1) * 0.45);
+      (PRE_ACTION_THINK_MEDIUM_MIN_MS + span * (0.12 + tension * 0.40 + humanCurve * 0.48)) *
+      (1 + (paceScale - 1) * 0.40);
     basePreMs = Math.max(PRE_ACTION_THINK_MEDIUM_MIN_MS, Math.min(PRE_ACTION_THINK_MEDIUM_MAX_MS, Math.round(raw)));
     basePostMs = Math.round(
-      POST_ACTION_HOLD_MIN_MS + (POST_ACTION_HOLD_MAX_MS - POST_ACTION_HOLD_MIN_MS) * (0.30 + j2 * 0.45),
+      POST_ACTION_HOLD_MIN_MS + (POST_ACTION_HOLD_MAX_MS - POST_ACTION_HOLD_MIN_MS) * (0.20 + postCurve * 0.45),
     );
   } else {
     const span = PRE_ACTION_THINK_ROUTINE_MAX_MS - PRE_ACTION_THINK_ROUTINE_MIN_MS;
     const raw =
-      (PRE_ACTION_THINK_ROUTINE_MIN_MS + span * (0.12 + tension * 0.38 + j1 * 0.50)) *
-      (1 + (paceScale - 1) * 0.40);
+      (PRE_ACTION_THINK_ROUTINE_MIN_MS + span * (0.08 + tension * 0.32 + humanCurve * 0.60)) *
+      (1 + (paceScale - 1) * 0.35);
     basePreMs = Math.max(
       PRE_ACTION_THINK_ROUTINE_MIN_MS,
       Math.min(PRE_ACTION_THINK_ROUTINE_MAX_MS, Math.round(raw)),
     );
     basePostMs = Math.round(
-      POST_ACTION_HOLD_MIN_MS + (POST_ACTION_HOLD_MAX_MS - POST_ACTION_HOLD_MIN_MS) * (0.10 + j2 * 0.40),
+      POST_ACTION_HOLD_MIN_MS + (POST_ACTION_HOLD_MAX_MS - POST_ACTION_HOLD_MIN_MS) * (0.05 + postCurve * 0.35),
     );
   }
 
   const preActionThinkMs = Math.max(320, Math.round(basePreMs * paceMult));
   const postActionHoldMs = Math.max(480, Math.round(basePostMs * paceMult));
   const isTankDecision = thinkingTier === 'tank';
-  // Rare spoken "thinking..." cue on genuine tank beats (~38%) — never spammy on routine turns!
-  const spokenCueHint: SpokenVoiceCueCategory | undefined =
-    isTankDecision && j3 < 0.38 ? 'thinking' : undefined;
 
   return {
     thinkingTier,
     isTankDecision,
     preActionThinkMs,
     postActionHoldMs,
-    spokenCueHint,
+    spokenCueHint: undefined,
   };
 }
 
@@ -6344,6 +6351,8 @@ export interface BuildRecommendedCameraBeatInput {
   goFishMonitor?: GoFishBroadcastMonitorTelemetry | null;
   /** Stage 3 P0 #4: Cross-game every-hand Split-Screen (`split_duel`) duel metadata across all 8 games. */
   splitDuelContext?: SplitDuelBeatContext | null;
+  /** Stage 4 Structured Action Statement (`triggerDiagonalSplit` promotes head-to-head exchanges into `diagonal_split`!). */
+  actionStatement?: ActionStatementSpec | null;
   warDepth?: number;
   hasMicroVictoryPip?: boolean;
   reason?: string;
@@ -6389,7 +6398,7 @@ export function buildRecommendedCameraBeat(
       }
     : {};
 
-  // 1. Cam C: Symmetrical 0° Split-Screen Duel (ALL 8 Games — 1–2× per hand/round!)
+  // 1. Cam C: Symmetrical 0° Split-Screen / Dynamic Diagonal Split-Screen (ALL 8 Games!)
   if (input.pokerAllInSplit?.active) {
     const rivalSeat = input.pokerAllInSplit.seats.find((s) => !s.isHuman);
     return {
@@ -6401,8 +6410,7 @@ export function buildRecommendedCameraBeat(
       isTankDecision: true,
       beatSeq: input.beatSeq,
       thinkingTier: 'tank',
-      spokenCueHint: input.spokenCueHint ?? timing.spokenCueHint,
-      spokenIntent: input.spokenCueHint ?? timing.spokenCueHint,
+      triggerDiagonalSplit: true,
       reason: input.reason ?? 'poker_all_in_split',
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
@@ -6412,7 +6420,6 @@ export function buildRecommendedCameraBeat(
       input.oldMaidFinalDraw.donorId !== 'human'
         ? input.oldMaidFinalDraw.donorId
         : input.oldMaidFinalDraw.drawerId;
-    const omSpoken = input.spokenCueHint ?? (!input.oldMaidFinalDraw.isHeroDrawing ? timing.spokenCueHint : undefined);
     return {
       kind: 'split_duel',
       actorSeatId: rivalSeatId,
@@ -6424,22 +6431,100 @@ export function buildRecommendedCameraBeat(
       isTankDecision: !input.oldMaidFinalDraw.isHeroDrawing,
       beatSeq: input.beatSeq,
       thinkingTier: input.oldMaidFinalDraw.isHeroDrawing ? 'routine' : 'tank',
-      spokenCueHint: omSpoken,
-      spokenIntent: omSpoken,
+      triggerDiagonalSplit: true,
       reason: input.reason ?? 'old_maid_final_two_split',
+      ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
+    };
+  }
+  // Stage 4: Dynamic Diagonal Split-Screen for direct rival exchanges (CPU-vs-CPU Go Fish asks/responses,
+  // Hold'em raises/all-ins, BJ dealer reveals, Hearts Q♠/steals, Crazy 8s Wild-8/+2, Gin knocks/snatches, Old Maid draws, War clashes!)
+  if (
+    input.actionStatement?.triggerDiagonalSplit &&
+    input.goFishMonitor?.mode !== 'dual_target_select' &&
+    !input.isHandOver
+  ) {
+    const stmt = input.actionStatement;
+    const isCpuActiveDiag = Boolean(!input.isHumanTurn && !input.isFeltResolutionBeat);
+    const diagActorSeatId =
+      stmt.actorSeatId && stmt.actorSeatId !== 'human'
+        ? stmt.actorSeatId
+        : stmt.targetSeatId && stmt.targetSeatId !== 'human'
+          ? stmt.targetSeatId
+          : input.activeActorSeatId ?? null;
+    const diagReactionSeatId =
+      stmt.targetSeatId && stmt.targetSeatId !== 'human' && stmt.targetSeatId !== diagActorSeatId
+        ? stmt.targetSeatId
+        : safeReactionSeatId && safeReactionSeatId !== diagActorSeatId
+          ? safeReactionSeatId
+          : null;
+    return {
+      kind: 'diagonal_split',
+      actorSeatId: diagActorSeatId,
+      ...(diagReactionSeatId ? { reactionSeatId: diagReactionSeatId } : {}),
+      ...(diagReactionSeatId && stmt.targetSeatId === diagReactionSeatId && stmt.targetName
+        ? { reactionName: stmt.targetName }
+        : input.reactionName && diagReactionSeatId
+          ? { reactionName: input.reactionName }
+          : {}),
+      ...(diagReactionSeatId && stmt.targetSeatId === diagReactionSeatId && stmt.targetMascotId
+        ? { reactionMascotId: stmt.targetMascotId }
+        : input.reactionMascotId && diagReactionSeatId
+          ? { reactionMascotId: input.reactionMascotId }
+          : {}),
+      ...(diagReactionSeatId
+        ? {
+            reactionStatusLabel:
+              input.reactionStatusLabel ??
+              (stmt.outcomeKind === 'ask'
+                ? 'ASKED'
+                : stmt.outcomeKind === 'response'
+                  ? 'REPLY'
+                  : 'CLASH'),
+          }
+        : {}),
+      preActionThinkMs: isCpuActiveDiag ? timing.preActionThinkMs : 0,
+      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(stmt.durationMs * paceMult)),
+      isTankDecision: isCpuActiveDiag ? timing.isTankDecision : false,
+      beatSeq: input.beatSeq,
+      thinkingTier: isCpuActiveDiag ? timing.thinkingTier : 'medium',
+      triggerDiagonalSplit: true,
+      reason: input.reason ?? `${input.gameId}_diagonal_split_${stmt.outcomeKind}`,
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
   }
   if (input.splitDuelContext) {
     const isCpuActiveDuel = Boolean(!input.isHumanTurn && !input.isHandOver && !input.isFeltResolutionBeat);
-    const duelActorSeatId =
-      input.activeActorSeatId ??
-      (input.splitDuelContext.leftSeatId !== 'human'
+    const leftNonHuman =
+      input.splitDuelContext.leftSeatId && input.splitDuelContext.leftSeatId !== 'human'
         ? input.splitDuelContext.leftSeatId
-        : input.splitDuelContext.rightSeatId);
+        : null;
+    const rightNonHuman =
+      input.splitDuelContext.rightSeatId && input.splitDuelContext.rightSeatId !== 'human'
+        ? input.splitDuelContext.rightSeatId
+        : null;
+    // When a split duel pits two distinct rivals (or `leftSeatId` is the exact `actionStatement.actorSeatId`),
+    // anchor `actorSeatId` to `leftSeatId` (aggressor) and `reactionSeatId` to `rightSeatId` (responder)
+    // so Broadcast's Top/Bottom split panes NEVER invert the bettor's action onto the wrong rival!
+    const preferSplitLeft = Boolean(
+      leftNonHuman &&
+        (rightNonHuman || input.actionStatement?.actorSeatId === leftNonHuman),
+    );
+    const duelActorSeatId =
+      (preferSplitLeft ? leftNonHuman : input.activeActorSeatId) ??
+      leftNonHuman ??
+      rightNonHuman;
+    const duelReactionSeatId =
+      rightNonHuman && rightNonHuman !== duelActorSeatId
+        ? rightNonHuman
+        : safeReactionSeatId && safeReactionSeatId !== duelActorSeatId
+          ? safeReactionSeatId
+          : null;
     const duelReactionMeta =
-      safeReactionSeatId && safeReactionSeatId !== duelActorSeatId ? reactionMeta : {};
-    const duelSpoken = input.spokenCueHint ?? (isCpuActiveDuel ? timing.spokenCueHint : undefined);
+      duelReactionSeatId && duelReactionSeatId === safeReactionSeatId
+        ? reactionMeta
+        : duelReactionSeatId
+          ? { reactionSeatId: duelReactionSeatId }
+          : {};
     return {
       kind: 'split_duel',
       actorSeatId: duelActorSeatId ?? null,
@@ -6449,8 +6534,7 @@ export function buildRecommendedCameraBeat(
       isTankDecision: isCpuActiveDuel ? timing.isTankDecision : false,
       beatSeq: input.beatSeq,
       thinkingTier: isCpuActiveDuel ? timing.thinkingTier : 'medium',
-      spokenCueHint: duelSpoken,
-      spokenIntent: duelSpoken,
+      triggerDiagonalSplit: true,
       reason: input.reason ?? input.splitDuelContext.triggerKind,
       splitDuelContext: input.splitDuelContext,
     };
@@ -6465,8 +6549,7 @@ export function buildRecommendedCameraBeat(
       isTankDecision: (input.warDepth ?? 0) >= 2,
       beatSeq: input.beatSeq,
       thinkingTier: (input.warDepth ?? 0) >= 2 ? 'tank' : 'medium',
-      spokenCueHint: input.spokenCueHint,
-      spokenIntent: input.spokenCueHint,
+      triggerDiagonalSplit: true,
       reason: input.reason ?? ((input.warDepth ?? 0) >= 2 ? 'classic_war_double_war' : 'classic_war_tie_clash'),
     };
   }
@@ -6493,8 +6576,6 @@ export function buildRecommendedCameraBeat(
       safeReactionSeatId && safeReactionSeatId !== effectiveActorSeatId
         ? safeReactionSeatId
         : null;
-    const gfSpoken =
-      input.spokenCueHint ?? (cpuIsUpToAct ? timing.spokenCueHint : undefined);
     return {
       kind: 'pip_react',
       actorSeatId: effectiveActorSeatId,
@@ -6516,8 +6597,6 @@ export function buildRecommendedCameraBeat(
       isTankDecision: cpuIsUpToAct ? timing.isTankDecision : false,
       beatSeq: input.beatSeq,
       thinkingTier: cpuIsUpToAct ? timing.thinkingTier : 'routine',
-      spokenCueHint: gfSpoken,
-      spokenIntent: gfSpoken,
       reason: input.reason ?? 'go_fish_tight_pip_ask',
     };
   }
@@ -6544,8 +6623,6 @@ export function buildRecommendedCameraBeat(
       input.activeActorSeatId !== safeReactionSeatId
         ? input.activeActorSeatId
         : null;
-    const pipSpoken =
-      input.spokenCueHint ?? (pipCpuPreThink > 0 ? timing.spokenCueHint : undefined);
     return {
       kind: 'pip_react',
       actorSeatId: pipMainActorSeatId,
@@ -6555,14 +6632,17 @@ export function buildRecommendedCameraBeat(
       isTankDecision: pipCpuPreThink > 0 ? timing.isTankDecision : false,
       beatSeq: input.beatSeq,
       thinkingTier: pipCpuPreThink > 0 ? timing.thinkingTier : 'medium',
-      spokenCueHint: pipSpoken,
-      spokenIntent: pipSpoken,
       reason: input.reason ?? `${input.gameId}_reaction_pip`,
     };
   }
 
-  // 3. Cam D: Rare Brief Cold-Open Establishing Shot ONLY (capped strictly <= 750ms, 0% mid-hand!)
-  if (input.isHandOpeningEstablish && !input.isMidHand && !input.isHandOver) {
+  // 3. Cam D: Rare Brief Cold-Open Establishing Shot ONLY (capped <= 750ms, 0% mid-hand, BANNED on poker_holdem 5P/6-Max!)
+  if (
+    input.isHandOpeningEstablish &&
+    !input.isMidHand &&
+    !input.isHandOver &&
+    input.gameId !== 'poker_holdem'
+  ) {
     return {
       kind: 'wide_rare',
       actorSeatId: input.activeActorSeatId ?? null,
@@ -6587,15 +6667,12 @@ export function buildRecommendedCameraBeat(
       isTankDecision: false,
       beatSeq: input.beatSeq,
       thinkingTier: 'routine',
-      spokenCueHint: input.spokenCueHint,
-      spokenIntent: input.spokenCueHint,
       reason: input.reason ?? (input.isHandOver ? `${input.gameId}_hand_settlement` : `${input.gameId}_felt_resolution`),
     };
   }
 
   // 5. Cam A: Locked Straight-On 0° Active-Rival Iso Cam (Beat 1 Cut -> Beat 2 Pre-Action Think Pause BEFORE Commit!)
   if (!input.isHumanTurn && input.activeActorSeatId) {
-    const isoSpoken = input.spokenCueHint ?? timing.spokenCueHint;
     const isoReactionMeta =
       safeReactionSeatId && safeReactionSeatId !== input.activeActorSeatId ? reactionMeta : {};
     return {
@@ -6607,8 +6684,6 @@ export function buildRecommendedCameraBeat(
       isTankDecision: timing.isTankDecision,
       beatSeq: input.beatSeq,
       thinkingTier: timing.thinkingTier,
-      spokenCueHint: isoSpoken,
-      spokenIntent: isoSpoken,
       reason:
         input.reason ??
         `${input.gameId}_cpu_${timing.thinkingTier}_turn`,

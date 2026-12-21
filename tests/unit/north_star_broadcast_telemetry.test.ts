@@ -30,6 +30,7 @@ import {
   computeSpeciesHeartRateBpm,
   formatPokerNeededOutsSummary,
 } from '../../src/games/BroadcastTelemetryEngine';
+import { evaluateBlackjackHand } from '../../src/games/blackjack/rules';
 import { MultiGameController } from '../../src/games/MultiGameController';
 import {
   createDefaultSaveState,
@@ -168,8 +169,9 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
   it('stages Blackjack Dealer hole-card flip and hits step-by-step (>= 950ms/card) before unlocking unmistakable handOutcome', () => {
     let stagedHandObserved = false;
     let multiCardDealerObserved = false;
+    let dealerBustStagedObserved = false;
 
-    for (let seed = 100; seed < 140 && !multiCardDealerObserved; seed += 1) {
+    for (let seed = 100; seed < 260 && !(multiCardDealerObserved && dealerBustStagedObserved); seed += 1) {
       const ctrl = new MultiGameController({
         gameId: 'blackjack',
         variantId: 'vegas_6deck',
@@ -203,6 +205,13 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
         expect(stage2Vis.handOutcome).toBeNull();
         // Zero bankroll spoiler while Dealer reveal is still stepping card-by-card!
         expect(stage2Vis.blackjackHud?.bankroll).toBe(preStandBankroll);
+        // [BUG-S4-C4-14] NEVER leak final Dealer Bust (>21), bust chyron, or settled outcomes while only 2 cards are on felt!
+        expect(stage2Vis.blackjackBroadcastSnapshot?.dealerTotal ?? 0).toBeLessThanOrEqual(21);
+        expect(stage2Vis.blackjackBroadcastSnapshot?.humanBankrollChips).toBe(preStandBankroll);
+        expect(stage2Vis.activeBroadcastChyron?.badge ?? '').not.toMatch(/BUST/i);
+        expect(
+          stage2Vis.blackjackBroadcastSnapshot?.humanHands.every((h) => h.outcome === undefined),
+        ).toBe(true);
 
         let revealSteps = 0;
         let maxVisibleDealerCards = 2;
@@ -214,12 +223,31 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
           if (v.centerCards.length > maxVisibleDealerCards) {
             maxVisibleDealerCards = v.centerCards.length;
           }
+          if (!ctrl.isRoundOrMatchOver()) {
+            const visibleFeltEval = evaluateBlackjackHand(
+              v.centerCards.map((cc) => cc.card),
+              false,
+            );
+            // [BUG-S4-C4-14] Snapshot dealerTotal MUST always equal the exact cards visibly rendered on the 3D felt!
+            expect(v.blackjackBroadcastSnapshot?.dealerTotal).toBe(visibleFeltEval.total);
+            if (v.centerCards.length <= 2) {
+              expect(v.blackjackBroadcastSnapshot?.dealerTotal ?? 0).toBeLessThanOrEqual(21);
+            }
+            if (visibleFeltEval.total <= 21) {
+              expect(v.activeBroadcastChyron?.badge ?? '').not.toMatch(/BUST/i);
+            }
+            expect(v.pokerBlackjackState?.blackjackDealerCards?.length).toBe(v.centerCards.length);
+          }
         }
         if (maxVisibleDealerCards >= 3) {
           multiCardDealerObserved = true;
         }
         expect(ctrl.isRoundOrMatchOver()).toBe(true);
         const endVis = ctrl.getVisualState();
+        if ((endVis.blackjackBroadcastSnapshot?.dealerTotal ?? 0) > 21) {
+          expect(endVis.pokerBlackjackState?.blackjackDealerCards?.length ?? 0).toBeGreaterThanOrEqual(3);
+          dealerBustStagedObserved = true;
+        }
         expect(endVis.handOutcome).toBeTruthy();
         expect(endVis.handOutcome?.holdUntilPlayerTap).toBe(true);
         expect(endVis.handOutcome?.headline.length).toBeGreaterThan(4);
@@ -233,6 +261,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
 
     expect(stagedHandObserved).toBe(true);
     expect(multiCardDealerObserved).toBe(true);
+    expect(dealerBustStagedObserved).toBe(true);
   });
 
   it('prevents Poker showdown tautologies like "High Card (A) beats High Card (A)" across every kicker depth', () => {
@@ -973,9 +1002,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(bjPreVis.northStarTelemetry?.espnTickerLine).toBe(
       'CASINO BLACKJACK · DEALER READY · SHOE: 312',
     );
-    const cleoPreSlip = bjPreVis.rivals[0]?.speechSlip?.headline ?? '';
-    expect(cleoPreSlip.toLowerCase()).not.toContain('look at your cards');
-    expect(cleoPreSlip.length).toBeGreaterThan(6);
+    // Stage 4 Zero-Word-Salad: opening deal keeps table silent (zero chatty speechSlip)
+    expect(bjPreVis.rivals[0]?.speechSlip).toBeUndefined();
   });
 
   it('emits seatDeparted + SeatDepartureEvent on Holdem $0 bust-out and universal handOutcome across live games', () => {
@@ -1526,9 +1554,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       expect(tank.preActionThinkMs).toBeLessThan(tankRelaxed.preActionThinkMs);
     }
 
-    // Rare natural spoken 'thinking' rate on tank spots (>15%, <60%)
-    expect(tankSpokenCount / TRIALS).toBeGreaterThan(0.15);
-    expect(tankSpokenCount / TRIALS).toBeLessThan(0.60);
+    // Stage 4 Zero-Voice Law: spokenCueHint is permanently suppressed even on tank spots!
+    expect(tankSpokenCount).toBe(0);
 
     // HumanTimingDecisionSpec carries synced 4-Beat fields too
     const hTiming = computeHumanTimingDecision({
@@ -1574,9 +1601,9 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       }
     }
 
-    // Verify wide_rare stays strictly <= 750ms even at Relaxed (1.25x) pace, and 0% mid-hand!
+    // Verify wide_rare stays strictly <= 750ms even at Relaxed (1.25x) pace (and is HARD-BANNED on poker_holdem + mid-hand!)
     const wideRelaxed = buildRecommendedCameraBeat({
-      gameId: 'poker_holdem',
+      gameId: 'classic_war',
       tablePace: 'relaxed',
       beatSeq: 1,
       isHumanTurn: true,
@@ -1586,6 +1613,16 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(wideRelaxed.kind).toBe('wide_rare');
     expect(wideRelaxed.postActionHoldMs).toBeLessThanOrEqual(WIDE_RARE_MAX_HOLD_MS);
     expect(WIDE_RARE_MAX_HOLD_MS).toBeLessThanOrEqual(750);
+
+    const blockedHoldemWide = buildRecommendedCameraBeat({
+      gameId: 'poker_holdem',
+      tablePace: 'relaxed',
+      beatSeq: 1,
+      isHumanTurn: true,
+      isHandOpeningEstablish: true,
+      isMidHand: false,
+    });
+    expect(blockedHoldemWide.kind).not.toBe('wide_rare');
 
     const blockedMidHandWide = buildRecommendedCameraBeat({
       gameId: 'poker_holdem',
@@ -1633,18 +1670,18 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       const stepRes = bj.stepCpuTurn();
       if (wasTmTurn) {
         sawTablemateStep = true;
-        expect(stepRes.spokenCall?.intent).toBeTruthy();
+        // Stage 4 Zero-Voice & Crisp ActionStatement: zero spokenCall, crisp ActionStatement emitted!
+        expect(stepRes.spokenCall).toBeUndefined();
+        expect(stepRes.actionStatement?.headline).toBeTruthy();
         const post = bj.getVisualState();
         for (const r of post.rivals) {
-          if (r.speechSlip) {
-            expect(r.speechSlip.targetName).not.toBe('You');
-          }
+          expect(r.speechSlip).toBeUndefined();
         }
       }
     }
     expect(sawTablemateStep).toBe(true);
 
-    // P2-Q3: Verify Poker & Go Fish CPU turns emit valid 1:1 Audio SpokenCallIntent cues
+    // Stage 4 Zero-Voice + Crisp ActionStatement verification on Hold'em CPU turns
     const pkSpoken = new MultiGameController({
       gameId: 'poker_holdem',
       variantId: 'no_limit_club',
@@ -1653,19 +1690,20 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       difficulty: 'club',
       seed: 5551,
     });
-    let sawPokerSpoken = false;
+    let sawPokerActionStmt = false;
     for (let i = 0; i < 10 && !pkSpoken.isRoundOrMatchOver(); i += 1) {
       if (pkSpoken.isCpuTurn()) {
         const res = pkSpoken.stepCpuTurn();
-        if (res.spokenCall) {
-          sawPokerSpoken = true;
-          expect(['check', 'call', 'raise', 'all_in', 'fold']).toContain(res.spokenCall.intent);
+        expect(res.spokenCall).toBeUndefined();
+        if (res.actionStatement) {
+          sawPokerActionStmt = true;
+          expect(res.actionStatement.headline.length).toBeLessThanOrEqual(38);
         }
       } else {
         pkSpoken.pokerCall();
       }
     }
-    expect(sawPokerSpoken).toBe(true);
+    expect(sawPokerActionStmt).toBe(true);
 
     // Q56: Exhaustive 8-game × universal-trigger resource-noun leak guard
     const universalTriggers = [
@@ -1722,6 +1760,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     let goFishHumanAskRivalSpoken = 0;
     let bjDealerSpoken = 0;
     let totalPipReactBeats = 0;
+    let totalDiagonalBeats = 0;
     let totalBeatsWithReactionMeta = 0;
     let totalAllBeats = 0;
 
@@ -1745,6 +1784,9 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
           }
           if (beat.kind === 'pip_react') {
             totalPipReactBeats += 1;
+          }
+          if (beat.kind === 'diagonal_split') {
+            totalDiagonalBeats += 1;
           }
           if (beat.reactionSeatId && beat.reactionName && beat.reactionStatusLabel) {
             totalBeatsWithReactionMeta += 1;
@@ -1857,11 +1899,12 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     }
 
     expect(totalCpuTurns).toBeGreaterThan(80);
-    expect(totalSpokenCalls).toBeGreaterThan(20);
-    expect(goFishHumanAskRivalSpoken).toBeGreaterThan(0);
-    expect(bjDealerSpoken).toBeGreaterThan(0);
-    // Rich active PiP reaction beats across multi-game sim (raises, bluffs, Q♠, Go Fish, War, BJ, Gin, Wild-8)
-    expect(totalPipReactBeats).toBeGreaterThan(15);
+    // Stage 4 Zero-Voice Law: 0 spokenCalls across all 8 games (including Go Fish & BJ Dealer)!
+    expect(totalSpokenCalls).toBe(0);
+    expect(goFishHumanAskRivalSpoken).toBe(0);
+    expect(bjDealerSpoken).toBe(0);
+    // Rich active PiP + Diagonal Split-Screen beats across multi-game sim
+    expect(totalPipReactBeats + totalDiagonalBeats).toBeGreaterThan(15);
     expect(totalBeatsWithReactionMeta / Math.max(1, totalAllBeats)).toBeGreaterThan(0.5);
   });
 
@@ -1951,11 +1994,11 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       expect(internal.banterEngine.getQueenDumpCount('human', 'cpu-1')).toBe(1);
       expect(internal.banterEngine.getStealCount('human', 'cpu-2')).toBe(1);
       const vis = ctrl.getVisualState();
-      const speaker = vis.rivals.find((r) => Boolean(r.speechSlip?.headline));
-      if (speaker) openingSpeakers.add(speaker.playerId);
+      // Stage 4 Zero-Word-Salad: stale banter TTL cleared AND zero chatty opening-deal speech slips!
+      expect(internal.lastBanterExpiresAtMs).toBe(0);
+      expect(vis.rivals.every((r) => !r.speechSlip)).toBe(true);
     }
-    // Across 8 hands of 4P Hold'em, multiple seated rivals (not just Seat 0!) must share opening deal lines
-    expect(openingSpeakers.size).toBeGreaterThanOrEqual(2);
+    void openingSpeakers;
   });
 
   it('RM-Q10 6-Max Bust-Out Showdown: keeps Hero hole cards visible face-up at Showdown even on $0 bust-out, exposes exact rebuyAmountChips, and pins all_in_runout camera onto live contesting rival (never folded North seat)', () => {
@@ -2085,10 +2128,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     const resolvedDealerId = vis4.blackjackHud?.dealerMascotId;
     expect(resolvedDealerId).toBeDefined();
     expect(resolvedDealerId).not.toBe('bramwell');
-    // West tablemate Hector speaks as a fellow player (never impersonating the Dealer cutting six decks!)
-    const westSlip = vis4.rivals[0]?.speechSlip?.headline ?? '';
-    expect(westSlip.length).toBeGreaterThan(6);
-    expect(westSlip.toLowerCase()).not.toContain('six decks cut');
+    // Stage 4 Zero-Word-Salad: zero chatty pre-deal banter slips on seated tablemates
+    expect(vis4.rivals.every((r) => !r.speechSlip)).toBe(true);
 
     // 2. Display-name alias 'hector' passed in houseRules normalizes cleanly to canonical 'bramwell'!
     const bjAlias = new MultiGameController({

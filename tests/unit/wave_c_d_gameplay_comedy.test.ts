@@ -501,27 +501,21 @@ describe('Wave C & D — Gameplay Precision, Hearts BUG-040, 90-Pair Cross-Talk 
     }
   });
 
-  it('[Wave E] delivers distinct 10-animal Go Fish rival ask headlines, BUG-054 1-card chyron grammar, and >=1000ms routine War felt hold', () => {
-    const distinctAsks = new Set<string>();
+  it('[Wave E] delivers crisp Stage-4 Go Fish rival ask headlines (zero word salad), BUG-054 1-card chyron grammar, and >=1000ms routine War felt hold', () => {
     for (const mascot of ALL_MASCOTS) {
       const a0 = buildGoFishMascotAskHeadline(mascot, 'Jacks', false, 0);
-      const a1 = buildGoFishMascotAskHeadline(mascot, 'Jacks', false, 1);
-      expect(a0).toContain('Jacks');
-      expect(a1).toContain('Jacks');
-      expect(a0).not.toBe(a1);
+      expect(a0).toBe('Do you have any Jacks?');
       for (let seed = 0; seed < 3; seed += 1) {
         const normalAsk = buildGoFishMascotAskHeadline(mascot, 'Queens', false, seed);
         const hookAsk = buildGoFishMascotAskHeadline(mascot, 'Queens', true, seed);
-        expect(normalAsk.length, `${mascot} Go Fish ask #${seed}`).toBeLessThanOrEqual(52);
-        expect(hookAsk.length, `${mascot} Go Fish HOOK ask #${seed}`).toBeLessThanOrEqual(52);
+        expect(normalAsk).toBe('Do you have any Queens?');
+        expect(hookAsk).toBe('HOOK ×2! Do you have any Queens?');
+        expect(normalAsk.length, `${mascot} Go Fish ask #${seed}`).toBeLessThanOrEqual(38);
+        expect(hookAsk.length, `${mascot} Go Fish HOOK ask #${seed}`).toBeLessThanOrEqual(38);
         expect(normalAsk).not.toMatch(ELLIPSIS_RE);
         expect(normalAsk).not.toMatch(CARTOON_SLOP_RE);
-        expect(hookAsk).toContain('HOOK ×2!');
-        expect(hookAsk).toContain('Queens');
       }
-      distinctAsks.add(a0);
     }
-    expect(distinctAsks.size).toBe(10);
 
     // BUG-054: Crazy Eights 1-card danger chyron must say "You're one card away!" (never "You one card away")
     const humanDanger = computePublicBroadcastChyron({
@@ -746,7 +740,9 @@ describe('Wave C & D — Gameplay Precision, Hearts BUG-040, 90-Pair Cross-Talk 
       if (vis.pendingGoFishReply) {
         expect(vis.pendingGoFishReply.headline).toBeTruthy();
         expect(vis.pendingGoFishReply.headline).not.toMatch(/^Got any /i);
-        expect(vis.rivals[0]?.speechSlip?.headline).toBe(vis.pendingGoFishReply.headline);
+        // Stage 4 Zero-Word-Salad: rival ask surfaces via crisp ActionStatementSpec, NEVER chatty speechSlip!
+        expect(vis.rivals[0]?.speechSlip).toBeUndefined();
+        expect(vis.actionStatement?.headline).toContain(vis.pendingGoFishReply.headline);
         sawBespokeAsk = true;
         break;
       }

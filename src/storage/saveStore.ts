@@ -19,11 +19,14 @@ import type {
 } from '../core/types';
 import {
   broadcastPresetToTablePace,
+  normalizeBroadcastStyleId,
   normalizeTablePace,
   tablePaceToBroadcastPreset,
   type BroadcastOddsMode,
   type BroadcastPacePreset,
+  type BroadcastStyleId,
   type TablePaceSetting,
+  type TelevisedBroadcastStyleId,
 } from '../games/BroadcastTelemetryContract';
 
 export const SAVE_STORAGE_KEY = 'the_classics_save_v1';
@@ -37,7 +40,15 @@ export type GamePaceMode = GamePace;
 export type PreferredSortMode = 'melds' | 'rank' | 'suit';
 export type BanterFrequencyMode = 'lively' | 'balanced' | 'quiet';
 export type CameraIntensityMode = 'cinema' | 'balanced' | 'steady';
-export type { BroadcastOddsMode, BroadcastPacePreset, CameraMode, CameraViewMode, TablePaceSetting };
+export type {
+  BroadcastOddsMode,
+  BroadcastPacePreset,
+  BroadcastStyleId,
+  CameraMode,
+  CameraViewMode,
+  TablePaceSetting,
+  TelevisedBroadcastStyleId,
+};
 
 export interface HouseRulesOptions {
   warTieBurnCount: 3 | 1;
@@ -56,6 +67,8 @@ export interface BroadcastPreferences {
   cameraIntensity: CameraIntensityMode;
   /** Canonical persisted 4-mode camera view (`'tv_broadcast' | 'head_turn_pov' | 'overhead' | 'classic_seated'`). */
   cameraViewMode: CameraViewMode;
+  /** Wave 4.5 persisted televised broadcast style (`'auto'` rotates all 4 packages across hands). */
+  broadcastStyle: BroadcastStyleId;
   oddsMode: BroadcastOddsMode;
   pacePreset: BroadcastPacePreset;
   voiceFoleyEnabled: boolean;
@@ -105,9 +118,11 @@ export const DEFAULT_HOUSE_RULES: Readonly<HouseRulesOptions> = {
 export const DEFAULT_BROADCAST_PREFERENCES: Readonly<BroadcastPreferences> = {
   cameraIntensity: 'balanced',
   cameraViewMode: 'tv_broadcast',
+  broadcastStyle: 'auto',
   oddsMode: 'broadcast',
   pacePreset: 'broadcast',
-  voiceFoleyEnabled: true,
+  // Stage 4 Zero-Voice Mandate: ALL talking/vocal foley permanently disabled!
+  voiceFoleyEnabled: false,
   venueColdOpensEnabled: true,
 };
 
@@ -118,7 +133,8 @@ export const DEFAULT_GAMEPLAY_OPTIONS: Readonly<GameplayOptions> = {
   highlightLegalMoves: true,
   fourColorSuitMode: false,
   preferredSortMode: 'melds',
-  banterFrequency: 'lively',
+  // Stage 4 Zero Word-Salad Mandate: default quiet (crisp Action Statements only, zero flavor essays!)
+  banterFrequency: 'quiet',
   manualTableReplies: true,
   ...DEFAULT_BROADCAST_PREFERENCES,
 };
@@ -266,6 +282,13 @@ export function cameraViewModeToProfilePatch(
   };
 }
 
+export function normalizeBroadcastStyle(
+  val: unknown,
+  fallback: BroadcastStyleId = DEFAULT_BROADCAST_PREFERENCES.broadcastStyle,
+): BroadcastStyleId {
+  return normalizeBroadcastStyleId(val, fallback);
+}
+
 export function normalizeOddsMode(
   val: unknown,
   fallback: BroadcastOddsMode = DEFAULT_BROADCAST_PREFERENCES.oddsMode,
@@ -381,12 +404,14 @@ export function normalizeBroadcastPreferences(rawProfile?: unknown): BroadcastPr
   return {
     cameraIntensity,
     cameraViewMode,
+    broadcastStyle: normalizeBroadcastStyle(
+      rec.broadcastStyle,
+      DEFAULT_BROADCAST_PREFERENCES.broadcastStyle,
+    ),
     oddsMode: normalizeOddsMode(rec.oddsMode, DEFAULT_BROADCAST_PREFERENCES.oddsMode),
     pacePreset,
-    voiceFoleyEnabled:
-      typeof rec.voiceFoleyEnabled === 'boolean'
-        ? rec.voiceFoleyEnabled
-        : DEFAULT_BROADCAST_PREFERENCES.voiceFoleyEnabled,
+    // Stage 4 Zero-Voice Mandate: coerce legacy saves cleanly to false (zero vocal foley!).
+    voiceFoleyEnabled: false,
     venueColdOpensEnabled:
       typeof rec.venueColdOpensEnabled === 'boolean'
         ? rec.venueColdOpensEnabled
@@ -433,6 +458,7 @@ export function normalizeGameplayOptions(rawProfile?: unknown): GameplayOptions 
         : DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
     cameraIntensity: broadcast.cameraIntensity,
     cameraViewMode: broadcast.cameraViewMode,
+    broadcastStyle: broadcast.broadcastStyle,
     oddsMode: broadcast.oddsMode,
     pacePreset,
     voiceFoleyEnabled: broadcast.voiceFoleyEnabled,
@@ -549,6 +575,20 @@ export function updateCameraViewMode(viewMode: CameraViewMode): ExtendedSaveStat
   return updateSaveProfile(patch);
 }
 
+export function getBroadcastStyle(
+  save?: SaveState | Partial<ExtendedSaveProfile> | null,
+): BroadcastStyleId {
+  return getBroadcastPreferences(save).broadcastStyle;
+}
+
+export function setBroadcastStyle(style: BroadcastStyleId): ExtendedSaveState {
+  return updateSaveProfile({ broadcastStyle: normalizeBroadcastStyle(style) });
+}
+
+export function updateBroadcastStyle(style: BroadcastStyleId): ExtendedSaveState {
+  return setBroadcastStyle(style);
+}
+
 export function getOddsMode(save?: SaveState | null): BroadcastOddsMode {
   return getBroadcastPreferences(save).oddsMode;
 }
@@ -569,8 +609,9 @@ export function updateTablePace(pace: TablePaceSetting): SaveState {
   return updateSaveProfile({ pacePreset: preset });
 }
 
-export function getVoiceFoleyEnabled(save?: SaveState | null): boolean {
-  return getBroadcastPreferences(save).voiceFoleyEnabled;
+export function getVoiceFoleyEnabled(_save?: SaveState | null): boolean {
+  // Stage 4 Zero-Voice Mandate: permanently false so zero vocal playback ever fires.
+  return false;
 }
 
 export function getVenueColdOpensEnabled(save?: SaveState | null): boolean {
@@ -664,6 +705,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
       banterFrequency: DEFAULT_GAMEPLAY_OPTIONS.banterFrequency,
       manualTableReplies: DEFAULT_GAMEPLAY_OPTIONS.manualTableReplies,
       cameraIntensity: DEFAULT_BROADCAST_PREFERENCES.cameraIntensity,
+      broadcastStyle: DEFAULT_BROADCAST_PREFERENCES.broadcastStyle,
       oddsMode: DEFAULT_BROADCAST_PREFERENCES.oddsMode,
       pacePreset: DEFAULT_BROADCAST_PREFERENCES.pacePreset,
       tablePace: DEFAULT_GAMEPLAY_OPTIONS.tablePace,
@@ -678,7 +720,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
       sfxVolume: 0.52,
       ownMusicMode: false,
       currentTrackIndex: 0,
-      partnerChimes: true,
+      partnerChimes: false,
     },
     stats: {
       gamesPlayed: 0,
@@ -886,6 +928,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
       banterFrequency: normalizedOptions.banterFrequency,
       manualTableReplies: normalizedOptions.manualTableReplies,
       cameraIntensity: normalizedOptions.cameraIntensity,
+      broadcastStyle: normalizedOptions.broadcastStyle,
       oddsMode: normalizedOptions.oddsMode,
       pacePreset: normalizedOptions.pacePreset,
       tablePace: normalizedOptions.tablePace,
@@ -1028,6 +1071,7 @@ const EXTENDED_OPTION_KEYS = [
   'manualTableReplies',
   'cameraIntensity',
   'cameraViewMode',
+  'broadcastStyle',
   'oddsMode',
   'pacePreset',
   'voiceFoleyEnabled',

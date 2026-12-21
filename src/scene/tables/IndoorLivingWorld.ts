@@ -218,7 +218,8 @@ function buildTextureFromImage(
     tex = new THREE.Texture(img);
   }
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = repeatS ? THREE.MirroredRepeatWrapping : THREE.ClampToEdgeWrapping;
+  // Stage 4 C6 [BUG-S4-C5-01]: True periodic RepeatWrapping on seamless alpine_parallax.webp (kills right-window butterfly mirror peak!)
+  tex.wrapS = repeatS ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
@@ -855,6 +856,8 @@ export class IndoorLivingWorld {
   private readonly moodAUniform = { value: new THREE.Vector4(1.0, 1.0, 1.0, 1.0) };
   private readonly moodBUniform = { value: new THREE.Vector2(1.0, 0.0) };
   private readonly lensBlurUniform = { value: 0.0 };
+  private readonly studioMonitorBackdropUniform = { value: 0.0 };
+  private readonly monitorBackdropShiftUniform = { value: 0.0 };
   private readonly portraitVistaUniform = { value: 0.0 };
 
   private readonly vistaFallbackTex: THREE.DataTexture;
@@ -919,6 +922,8 @@ export class IndoorLivingWorld {
       shader.uniforms.uMoodA = this.moodAUniform;
       shader.uniforms.uMoodB = this.moodBUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
+      shader.uniforms.uStudioMonitorBackdrop = this.studioMonitorBackdropUniform;
+      shader.uniforms.uMonitorBackdropShift = this.monitorBackdropShiftUniform;
       shader.uniforms.uPortraitVista = this.portraitVistaUniform;
       shader.uniforms.uFlankLeftMap = this.flankLeftTexUniform;
       shader.uniforms.uFlankRightMap = this.flankRightTexUniform;
@@ -942,6 +947,8 @@ export class IndoorLivingWorld {
            uniform vec4 uMoodA;
            uniform vec2 uMoodB;
            uniform float uLensBlur;
+           uniform float uStudioMonitorBackdrop;
+           uniform float uMonitorBackdropShift;
            uniform float uPortraitVista;
            uniform sampler2D uFlankLeftMap;
            uniform sampler2D uFlankRightMap;
@@ -954,33 +961,41 @@ export class IndoorLivingWorld {
              return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
            }
            float indPullmanWindowMask(float u, float v) {
-             // Pixel-exact Pullman alpine glass apertures inset cleanly inside mahogany mullions, brass frames & emerald curtains!
-             float dML = indPullmanRoundBox((vec2(u, v) - vec2(0.486, 0.426)) * vec2(1.0, 0.5625), vec2(0.100, 0.141), 0.022);
-             float curtainL = smoothstep(mix(0.380, 0.404, smoothstep(0.28, 0.68, v)), mix(0.386, 0.410, smoothstep(0.28, 0.68, v)), u);
-             float paneML = (1.0 - smoothstep(-0.004, 0.004, dML)) * curtainL;
+             // Pixel-exact Stage 4 C6 UHD Pullman Wide (1600x900, pullman_full_uv_grid.png):
+             // Left glass u=[0.354..0.576], v=[0.286..0.680]; Right glass u=[0.662..0.884], v=[0.286..0.680] -> ZERO brass/curtain bleed!
+             float dML = indPullmanRoundBox((vec2(u, v) - vec2(0.465, 0.483)) * vec2(1.0, 0.5625), vec2(0.111, 0.111), 0.020);
+             float curtainL = smoothstep(mix(0.350, 0.372, smoothstep(0.32, 0.68, v)), mix(0.358, 0.380, smoothstep(0.32, 0.68, v)), u);
+             float paneML = (1.0 - smoothstep(-0.003, 0.003, dML)) * curtainL;
 
-             float dMR = indPullmanRoundBox((vec2(u, v) - vec2(0.748, 0.426)) * vec2(1.0, 0.5625), vec2(0.098, 0.141), 0.022);
-             float curtainR = 1.0 - smoothstep(mix(0.844, 0.834, smoothstep(0.46, 0.68, v)), mix(0.850, 0.840, smoothstep(0.46, 0.68, v)), u);
-             float paneMR = (1.0 - smoothstep(-0.004, 0.004, dMR)) * curtainR;
+             float dMR = indPullmanRoundBox((vec2(u, v) - vec2(0.773, 0.483)) * vec2(1.0, 0.5625), vec2(0.111, 0.111), 0.020);
+             float curtainR = 1.0 - smoothstep(mix(0.880, 0.866, smoothstep(0.38, 0.68, v)), mix(0.888, 0.874, smoothstep(0.38, 0.68, v)), u);
+             float paneMR = (1.0 - smoothstep(-0.003, 0.003, dMR)) * curtainR;
+             return clamp(max(paneML, paneMR), 0.0, 1.0);
+           }
+           float indPullmanPortWindowMask(float u, float v) {
+             // Pixel-exact Stage 4 C6 UHD Pullman Portrait (1080x1440, pullman_port_uv_grid.png):
+             // Left glass u=[0.180..0.530], v=[0.298..0.752]; Right glass u=[0.733..1.000], v=[0.298..0.752] -> ZERO curtain/brass bleed!
+             float dPL = indPullmanRoundBox((vec2(u, v) - vec2(0.355, 0.525)) * vec2(0.75, 1.0), vec2(0.131, 0.227), 0.034);
+             float drapeL = smoothstep(mix(0.180, 0.292, smoothstep(0.30, 0.75, v)), mix(0.190, 0.302, smoothstep(0.30, 0.75, v)), u);
+             float panePL = (1.0 - smoothstep(-0.003, 0.004, dPL)) * drapeL;
 
-             float farEdge = mix(0.048, 0.022, smoothstep(0.18, 0.68, v));
-             float paneFL = smoothstep(0.004, 0.010, u) * (1.0 - smoothstep(farEdge - 0.006, farEdge + 0.002, u))
-                          * smoothstep(0.165, 0.178, v) * (1.0 - smoothstep(0.674, 0.688, v));
-             return clamp(max(max(paneML, paneMR), paneFL), 0.0, 1.0);
+             float dPR = indPullmanRoundBox((vec2(u, v) - vec2(0.868, 0.525)) * vec2(0.75, 1.0), vec2(0.101, 0.227), 0.034);
+             float panePR = 1.0 - smoothstep(-0.003, 0.004, dPR);
+             return clamp(max(panePL, panePR), 0.0, 1.0);
            }
            float indVelvetArchBay(float u, float v, float cx, float hw) {
              float rectMask = (1.0 - smoothstep(hw - 0.005, hw + 0.004, abs(u - cx)))
-                            * smoothstep(0.220, 0.232, v) * (1.0 - smoothstep(0.675, 0.688, v));
-             vec2 ad = vec2((u - cx) / hw, (v - 0.675) / 0.118);
-             float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.665, 0.682, v);
+                            * smoothstep(0.200, 0.214, v) * (1.0 - smoothstep(0.655, 0.670, v));
+             vec2 ad = vec2((u - cx) / hw, (v - 0.655) / 0.118);
+             float archMask = (1.0 - smoothstep(0.95, 1.03, length(ad))) * smoothstep(0.645, 0.665, v);
              return clamp(max(rectMask, archMask), 0.0, 1.0);
            }
            float indVelvetWindowMask(float u, float v) {
-             // Matches the asymmetric 2-bay Manhattan Art-Deco parlor vista (left library, 2 offset arched bays, right Deco bar)
-             float curL = smoothstep(0.342, 0.352, u);
-             float curR = 1.0 - smoothstep(0.748, 0.758, u);
-             float bL = indVelvetArchBay(u, v, 0.432, 0.082) * curL;
-             float bR = indVelvetArchBay(u, v, 0.668, 0.082) * curR;
+             // Matches Stage 4 UHD 1920s Manhattan Art-Deco parlor twin arched windows (Wide cx=0.392 / 0.608)
+             float curL = smoothstep(0.312, 0.322, u);
+             float curR = 1.0 - smoothstep(0.678, 0.688, u);
+             float bL = indVelvetArchBay(u, v, 0.392, 0.077) * curL;
+             float bR = indVelvetArchBay(u, v, 0.608, 0.077) * curR;
              return clamp(max(bL, bR), 0.0, 1.0);
            }`,
         )
@@ -990,15 +1005,18 @@ export class IndoorLivingWorld {
            // Monotonic soft-knee horizontal mapping: 1:1 undistorted across center span, smooth edge compression on +-0.52 rad orbits!
            float isAqMode = step(abs(uIndoorMode - 2.0), 0.4);
            float isPortVista = step(0.5, uPortraitVista);
-           float absWx = abs(vIndoorWorld.x);
-           float signWx = vIndoorWorld.x >= 0.0 ? 1.0 : -1.0;
+           // Stage 4 Non-Cloned Studio Monitor Parallax: shift horizontal sightline per seated rival so West/North/East
+           // monitors frame distinct crisp corners of the room instead of identical cloned wallpaper!
+           float shiftedWx = vIndoorWorld.x + uMonitorBackdropShift;
+           float absWx = abs(shiftedWx);
+           float signWx = shiftedWx >= 0.0 ? 1.0 : -1.0;
            float kneeStartX = mix(mix(2.32, 1.44, isAqMode), 1.18, isPortVista);
            float excessX = max(0.0, absWx - kneeStartX);
            float exK = exp(-2.0 * excessX / mix(1.45, 0.88, max(isAqMode, isPortVista)));
            float softKnee = (1.0 - exK) / (1.0 + exK);
            float compressedX = signWx * (min(absWx, kneeStartX) + mix(0.56, 0.28, max(isAqMode, isPortVista)) * softKnee);
-           // On Pullman, stop main vista right edge cleanly at u=0.952 before the cut-off bright sconce at u=0.968..1.0!
-           float maxU = abs(uIndoorMode - 4.0) < 0.4 ? 0.952 : 0.995;
+           // Stage 4 UHD Pullman sidewall has dark emerald velvet & mahogany corners cleanly to edge (no legacy cut-off sconce!)
+           float maxU = 0.995;
            // Stage 3 Portrait-First Architecture ('vista_portrait.webp', 3:4):
            // Aquarium (isAqMode): uSpanX=1.82, uCenter=0.505 frames glowing left jellyfish + overhead Art-Deco sunburst transom +
            // BOTH warm 2700K bulkhead lanterns & riveted right pier cleanly around Gus like 02b_TARGET!
@@ -1013,9 +1031,10 @@ export class IndoorLivingWorld {
            float uVista = clamp(rawUnclampedU, 0.005, maxU);
            // [CAND3-P0-01 / BUG-S3-C3-02 KILLER]: Transition into architectural room paneling STRICTLY BEFORE rawUnclampedU
            // EVER reaches [0.015..maxU-0.015] -> 100% ZERO horizontal barcode UV streaks behind West/East Iso, PiP, Split-Screen, or Dual Monitors!
+           float edgeSoftW = mix(0.095, 0.055, isAqMode * (1.0 - isPortVista));
            float uEdgeClampBlend = max(
-             1.0 - smoothstep(0.015, 0.095, rawUnclampedU),
-             smoothstep(maxU - 0.095, maxU - 0.015, rawUnclampedU)
+             1.0 - smoothstep(0.015, edgeSoftW, rawUnclampedU),
+             smoothstep(maxU - edgeSoftW, maxU - 0.015, rawUnclampedU)
            );
            float flankBlend = clamp(max(
              mix(
@@ -1026,13 +1045,14 @@ export class IndoorLivingWorld {
              uEdgeClampBlend
            ), 0.0, 1.0);
 
+           float isVelvetPort = step(abs(uIndoorMode - 5.0), 0.4);
            float vBaseY = isPortVista > 0.5
-                        ? (isAqMode > 0.5 ? -0.56 : -0.74)
+                        ? (isAqMode > 0.5 ? -0.56 : (isVelvetPort > 0.5 ? -0.96 : -0.74))
                         : (abs(uIndoorMode - 1.0) < 0.4 ? -1.25
                         : (isAqMode > 0.5 ? -0.76
                         : (abs(uIndoorMode - 3.0) < 0.4 ? -1.32 : -1.24)));
            float vSpanY = isPortVista > 0.5
-                        ? (isAqMode > 0.5 ? 1.72 : 2.02)
+                        ? (isAqMode > 0.5 ? 1.72 : (isVelvetPort > 0.5 ? 2.18 : 2.02))
                         : (abs(uIndoorMode - 1.0) < 0.4 ? 1.88
                         : (isAqMode > 0.5 ? 1.48
                         : (abs(uIndoorMode - 3.0) < 0.4 ? 2.30 : 2.20)));
@@ -1044,9 +1064,15 @@ export class IndoorLivingWorld {
            // (leaving the center-right riveted bulkhead pier u=[0.55..0.735] 100% solid architectural steel!)
            float aqBayMask = 0.0;
            if (abs(uIndoorMode - 2.0) < 0.4) {
-             float inMainBay = smoothstep(0.084, 0.098, uVista) * (1.0 - smoothstep(0.542, 0.556, uVista));
-             float inRightBay = smoothstep(0.734, 0.748, uVista) * (1.0 - smoothstep(0.904, 0.918, uVista));
-             float inVertBay = smoothstep(0.112, 0.142, imgV) * (1.0 - smoothstep(0.775, 0.835, imgV)) * step(0.0, rawV);
+             float inMainBay = isPortVista > 0.5
+               ? (smoothstep(0.015, 0.035, uVista) * (1.0 - smoothstep(0.575, 0.595, uVista)))
+               : (smoothstep(0.084, 0.098, uVista) * (1.0 - smoothstep(0.542, 0.556, uVista)));
+             float inRightBay = isPortVista > 0.5
+               ? 0.0
+               : (smoothstep(0.734, 0.748, uVista) * (1.0 - smoothstep(0.904, 0.918, uVista)));
+             float inVertBay = smoothstep(mix(0.112, 0.175, isPortVista), mix(0.142, 0.205, isPortVista), imgV)
+                             * (1.0 - smoothstep(mix(0.775, 0.735, isPortVista), mix(0.835, 0.785, isPortVista), imgV))
+                             * step(0.0, rawV);
              aqBayMask = clamp(inMainBay + inRightBay, 0.0, 1.0) * inVertBay;
              float refrX = sin(imgV * 32.0 + uVista * 16.0 + uIndoorTime * 1.15) * 0.00085
                          + cos(imgV * 54.0 - uVista * 22.0 - uIndoorTime * 1.55) * 0.00045;
@@ -1060,43 +1086,58 @@ export class IndoorLivingWorld {
              sampleUv.x = clamp(sampleUv.x + sin(uIndoorTime * 1.35 + imgV * 8.5 + uVista * 6.0) * 0.00085 * gardenZone, 0.005, 0.995);
            }
 
-           // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups + crisp 4-tap unsharp micro-detail sharpening when in focus!
-           // [BUG-S3-C4-04]: Cap DOF mip-blur at 0.35 on 3:4 Portrait hero sets so Aquarium 02b coral, riveted pier & lanterns keep crisp bgDepth >= 70%!
-           float dofLodBias = (uLensBlur > 0.02 && rawV > 0.0) ? clamp(uLensBlur, 0.0, 1.0) * mix(1.45, 0.32, isPortVista) : 0.0;
+           // Stage 4 Producer Zero-Blur Sharpness Law: ALWAYS sample full mip-0 sharpness (ZERO mipmap blur-soup!)
+           // and apply crisp 5-tap architectural micro-contrast across BOTH vista & Studio Monitors!
+           float dofLodBias = 0.0;
            vec3 col = texture2D(uVistaMap, sampleUv, dofLodBias).rgb;
-           if (dofLodBias < 0.25 && rawV > 0.02 && rawV < 0.96 && flankBlend < 0.5) {
+           if (rawV > 0.02 && rawV < 0.96 && flankBlend < 0.5) {
              vec2 duv = vec2(1.0 / 1600.0, 1.0 / 900.0);
              vec3 avg4 = 0.25 * (
-               texture2D(uVistaMap, sampleUv + vec2(duv.x, 0.0)).rgb +
-               texture2D(uVistaMap, sampleUv - vec2(duv.x, 0.0)).rgb +
-               texture2D(uVistaMap, sampleUv + vec2(0.0, duv.y)).rgb +
-               texture2D(uVistaMap, sampleUv - vec2(0.0, duv.y)).rgb
+               texture2D(uVistaMap, sampleUv + vec2(duv.x, 0.0), 0.0).rgb +
+               texture2D(uVistaMap, sampleUv - vec2(duv.x, 0.0), 0.0).rgb +
+               texture2D(uVistaMap, sampleUv + vec2(0.0, duv.y), 0.0).rgb +
+               texture2D(uVistaMap, sampleUv - vec2(0.0, duv.y), 0.0).rgb
              );
-             col = clamp(col + clamp((col - avg4) * 0.78, vec3(-0.06), vec3(0.20)), vec3(0.0), vec3(1.5));
+             col = clamp(col + clamp((col - avg4) * 1.12, vec3(-0.08), vec3(0.24)), vec3(0.0), vec3(1.5));
            }
 
            if (abs(uIndoorMode - 1.0) < 0.4) {
-             // GRANDMA'S MORNING KITCHEN:
-             // 1. Live warm 8:30 AM sunlit window glow breath & soft kitchen plaster warmth
-             float winZone = (1.0 - smoothstep(0.42, 0.54, uVista)) * smoothstep(0.24, 0.88, imgV) * step(0.0, rawV);
+             // GRANDMA'S MORNING KITCHEN (Stage 4 C7 UHD Farmhouse Upgrade):
+             // 1. Live warm 8:30 AM sunlit casement window glow breath (Wide u=0.31..0.56, Portrait u=0.22..0.78)
+             float winZone = (isPortVista > 0.5
+               ? smoothstep(0.20, 0.26, uVista) * (1.0 - smoothstep(0.74, 0.80, uVista))
+               : smoothstep(0.29, 0.34, uVista) * (1.0 - smoothstep(0.54, 0.59, uVista)))
+               * smoothstep(0.34, 0.84, imgV) * step(0.0, rawV);
              float sunBreath = 0.5 + 0.5 * sin(uIndoorTime * 0.65 + uVista * 2.2);
-             col += vec3(0.055, 0.042, 0.020) * winZone * (0.45 + 0.55 * sunBreath) * uMoodA.w;
+             float rayDiag = pow(0.5 + 0.5 * sin((uVista * 18.0 - imgV * 7.5) + uIndoorTime * 0.35), 3.0);
+             float dustCell = sin(uVista * 92.0 + uIndoorTime * 0.42) * cos((imgV - uIndoorTime * 0.022) * 78.0 + uVista * 14.0);
+             float sunMote = smoothstep(0.86, 0.99, dustCell) * winZone * smoothstep(0.40, 0.82, imgV);
+             col += vec3(0.064, 0.049, 0.023) * winZone * (0.45 + 0.42 * sunBreath + 0.25 * rayDiag) * uMoodA.w;
+             col += vec3(0.18, 0.145, 0.085) * sunMote * uMoodA.w;
 
-             // Subtle gleaming copper-kettle highlight pulse on stove
-             float kettleDist = length((vec2(uVista, imgV) - vec2(0.675, 0.295)) * vec2(1.4, 1.0));
-             float kettleGleam = (1.0 - smoothstep(0.02, 0.09, kettleDist)) * (0.5 + 0.5 * sin(uIndoorTime * 1.4));
-             col += vec3(0.075, 0.040, 0.014) * kettleGleam;
+             // Subtle gleaming hammered copper kettle & brass wall-sconce glow breaths aligned to UHD Kitchen architecture
+             float kettleDist = length((vec2(uVista, imgV) - vec2(0.805, 0.435)) * vec2(1.4, 1.0));
+             float kettleGleam = (1.0 - smoothstep(0.015, 0.075, kettleDist)) * (0.5 + 0.5 * sin(uIndoorTime * 1.4)) * (1.0 - isPortVista);
+             float kitScL = 1.0 - smoothstep(0.015, 0.090, length((vec2(uVista, imgV) - vec2(0.233, 0.625)) * vec2(1.5, 1.0)));
+             float kitScM = 1.0 - smoothstep(0.015, 0.090, length((vec2(uVista, imgV) - vec2(0.635, 0.625)) * vec2(1.5, 1.0)));
+             float kitScR = 1.0 - smoothstep(0.015, 0.090, length((vec2(uVista, imgV) - vec2(0.950, 0.625)) * vec2(1.5, 1.0)));
+             float kitPortScL = 1.0 - smoothstep(0.015, 0.095, length((vec2(uVista, imgV) - vec2(0.184, 0.580)) * vec2(1.1, 1.0)));
+             float kitPortScR = 1.0 - smoothstep(0.015, 0.095, length((vec2(uVista, imgV) - vec2(0.816, 0.580)) * vec2(1.1, 1.0)));
+             float kitScPulse = 0.82 + 0.18 * sin(uIndoorTime * 2.3 + 0.4);
+             col += vec3(0.080, 0.044, 0.015) * kettleGleam;
+             col += vec3(0.16, 0.098, 0.030) * mix(max(max(kitScL, kitScM), kitScR), max(kitPortScL, kitPortScR), isPortVista) * kitScPulse;
 
-             // 2. Clean architectural orbital flank continuation (warm cream lime-plaster + beadboard wainscoting aligned at v=0.455)
+             // 2. Clean architectural orbital flank continuation (warm ochre plaster + sage-olive beadboard aligned at v=0.35 Wide / 0.31 Portrait)
              if (flankBlend > 0.001) {
+               float railV = mix(0.350, 0.310, isPortVista);
                float beadGroove = 0.5 + 0.5 * sin(vIndoorWorld.x * 46.0);
-               float isBead = 1.0 - smoothstep(0.435, 0.468, imgV);
-               float capRail = 1.0 - smoothstep(0.004, 0.014, abs(imgV - 0.455));
-               float leftSun = vIndoorWorld.x < 0.0 ? 1.08 : 0.84;
-               vec3 plasterCol = vec3(0.36, 0.30, 0.22) * leftSun;
-               vec3 beadCol = vec3(0.41, 0.34, 0.24) * (0.91 + 0.09 * beadGroove) * leftSun;
+               float isBead = 1.0 - smoothstep(railV - 0.015, railV + 0.015, imgV);
+               float capRail = 1.0 - smoothstep(0.004, 0.014, abs(imgV - railV));
+               float leftSun = vIndoorWorld.x < 0.0 ? 1.08 : 0.86;
+               vec3 plasterCol = vec3(0.40, 0.34, 0.24) * leftSun;
+               vec3 beadCol = vec3(0.23, 0.27, 0.17) * (0.91 + 0.09 * beadGroove) * leftSun;
                vec3 flankCol = mix(plasterCol, beadCol, isBead);
-               flankCol = mix(flankCol, vec3(0.46, 0.39, 0.28) * leftSun, capRail * 0.72);
+               flankCol = mix(flankCol, vec3(0.26, 0.17, 0.10) * leftSun, capRail * 0.80);
                col = mix(col, flankCol, flankBlend);
              }
 
@@ -1150,8 +1191,10 @@ export class IndoorLivingWorld {
 
              // 2. North Star 02b: Warm 2700K incandescent bulbs STRICTLY inside the two caged ship bulkhead lanterns
              //    (calibrated warm amber-gold core <= 210 lum so cage bars & golden glow read crisply — ZERO pure #FFFFFF >225 clip!)
-             float dShipMain = length((vec2(uVista, imgV) - vec2(0.654, 0.415)) * vec2(1.65, 1.0));
-             float dShipTop = length((vec2(uVista, imgV) - vec2(0.688, 0.702)) * vec2(2.1, 1.15));
+             vec2 shipMainPos = mix(vec2(0.654, 0.415), vec2(0.736, 0.429), isPortVista);
+             vec2 shipTopPos = mix(vec2(0.688, 0.702), vec2(0.914, 0.575), isPortVista);
+             float dShipMain = length((vec2(uVista, imgV) - shipMainPos) * vec2(1.65, 1.0));
+             float dShipTop = length((vec2(uVista, imgV) - shipTopPos) * vec2(2.1, 1.15));
              float dSconceL = length((vec2(uVista, imgV) - vec2(0.038, 0.480)) * vec2(2.0, 1.0));
              float dSconceR = length((vec2(uVista, imgV) - vec2(0.962, 0.480)) * vec2(2.0, 1.0));
              float shipMainCore = (1.0 - smoothstep(0.008, 0.056, dShipMain)) * 0.44 + (1.0 - smoothstep(0.016, 0.138, dShipMain)) * 0.26;
@@ -1201,7 +1244,17 @@ export class IndoorLivingWorld {
              if (rawV > 0.955) {
                float domeT = smoothstep(0.958, 1.030, rawV);
                float vaultDepth = smoothstep(0.97, 1.55, rawV);
-               vec3 deepCoffer = mix(vec3(0.042, 0.072, 0.082), vec3(0.026, 0.048, 0.056), vaultDepth);
+               // Stage 4 Gold Master [c7_10 Aquarium Diagonal Split-Screen Top-Left Void FIX]:
+               // Replace flat grey-slate ceiling fill with riveted Art-Deco dark-bronze skylight ribs + sunlit teal underwater skylight glass!
+               float aqScale = 1.0 + max(0.0, rawV - 0.96) * 1.15;
+               float aqPerspU = 0.50 + (uVista - 0.50) / aqScale;
+               float aqRibX = 1.0 - smoothstep(0.008, 0.020, abs(fract(aqPerspU * 6.0) - 0.5));
+               float aqRibZ = 1.0 - smoothstep(0.014, 0.032, abs(fract(log(aqScale) * 3.0) - 0.5));
+               float aqFrame = clamp(max(aqRibX, aqRibZ * 0.85), 0.0, 1.0);
+               float aqSkyRipple = 0.88 + 0.12 * sin(aqPerspU * 24.0 + uIndoorTime * 0.85) * cos(log(aqScale) * 14.0 - uIndoorTime * 0.65);
+               vec3 aqGlassSky = mix(vec3(0.058, 0.155, 0.188), vec3(0.034, 0.095, 0.118), vaultDepth) * aqSkyRipple;
+               vec3 aqBronzeRib = vec3(0.042, 0.056, 0.052) * (1.0 - vaultDepth * 0.25);
+               vec3 deepCoffer = mix(aqGlassSky, aqBronzeRib, aqFrame);
                col = mix(col, deepCoffer, domeT);
              }
 
@@ -1213,22 +1266,36 @@ export class IndoorLivingWorld {
                col = mix(col, basaltPlinth, botT);
              }
            } else if (abs(uIndoorMode - 3.0) < 0.4) {
-             // SUNLIT GLASS CONSERVATORY:
-             // 1. Live flickering orange-amber hearth firelight: preserve deep charcoal soot inside firebox while pulsing warm embers & limestone mantel bounce!
+             // SUNLIT GLASS CONSERVATORY (Stage 4 Gold Master Polish — Aligned Portrait/Wide Firebox + Live Rainy Twilight Conservatory Glass!):
+             // 1. Live flickering orange-amber hearth firelight aligned to BOTH Wide (u=0.11..0.27) AND Portrait (u=0.24..0.46) stone firebox!
              float flk = 0.55 + 0.25 * sin(uIndoorTime * 7.8) + 0.20 * cos(uIndoorTime * 13.1 + 0.9);
-             float firebox = smoothstep(0.092, 0.112, uVista) * (1.0 - smoothstep(0.270, 0.292, uVista))
+             float fbMinU = mix(0.092, 0.235, isPortVista);
+             float fbMaxU = mix(0.272, 0.465, isPortVista);
+             float firebox = smoothstep(fbMinU, fbMinU + 0.020, uVista) * (1.0 - smoothstep(fbMaxU - 0.020, fbMaxU, uVista))
                            * smoothstep(0.005, 0.045, imgV) * (1.0 - smoothstep(0.285, 0.315, imgV)) * step(0.0, rawV);
              // Boost ONLY existing warm embers & inner brick (never wash out black cast-iron fireback & charred oak logs into milky tan!)
              float emberMask = smoothstep(0.045, 0.28, col.r) * (1.0 - smoothstep(0.18, 0.30, imgV));
-             col += vec3(0.28, 0.11, 0.018) * firebox * emberMask * (0.45 + 0.55 * flk) * uMoodA.x;
-             // Natural albedo-weighted warm firelight reflection across surrounding French limestone jambs, mantel & left bookcase
-             float hearthBounce = (1.0 - smoothstep(0.05, 0.50, uVista)) * (1.0 - smoothstep(0.08, 0.66, imgV)) * (1.0 - firebox * 0.92) * step(0.0, rawV);
-             col *= 1.0 + vec3(0.20, 0.095, 0.022) * hearthBounce * (0.40 + 0.60 * flk) * uMoodA.x;
+             col += vec3(0.32, 0.125, 0.020) * firebox * emberMask * (0.45 + 0.55 * flk) * uMoodA.x;
+             // Natural albedo-weighted warm firelight reflection across surrounding French limestone jambs, mantel & left wall
+             float hearthReachU = mix(0.50, 0.60, isPortVista);
+             float hearthBounce = (1.0 - smoothstep(0.05, hearthReachU, uVista)) * (1.0 - smoothstep(0.08, 0.68, imgV)) * (1.0 - firebox * 0.92) * step(0.0, rawV);
+             col *= 1.0 + vec3(0.22, 0.105, 0.024) * hearthBounce * (0.40 + 0.60 * flk) * uMoodA.x;
 
-             // 2. Soft golden-afternoon sunlight breath inside open right-side conservatory glasshouse doors
-             float gardenSun = smoothstep(0.62, 0.74, uVista) * smoothstep(0.12, 0.84, imgV) * step(0.0, rawV);
-             float sunPulse = 0.5 + 0.5 * sin(uIndoorTime * 0.68 + uVista * 2.5);
-             col += vec3(0.048, 0.040, 0.018) * gardenSun * (0.45 + 0.55 * sunPulse) * uMoodA.w;
+             // 2. Live Rainy Twilight Glasshouse Window: cool twilight raindrop shimmer + glowing garden path lanterns outside wet glass!
+             float consWinMinU = mix(0.665, 0.615, isPortVista);
+             float consWinMask = smoothstep(consWinMinU, consWinMinU + 0.035, uVista) * smoothstep(0.28, 0.95, imgV) * step(0.0, rawV);
+             float rainCol = fract(uVista * 64.0);
+             float rainStream = sin((imgV + uIndoorTime * (0.28 + 0.14 * fract(sin(floor(uVista * 64.0) * 19.7) * 437.2))) * 42.0);
+             float rainGlint = smoothstep(0.84, 0.99, rainStream) * (1.0 - smoothstep(0.08, 0.26, abs(rainCol - 0.5))) * consWinMask * smoothstep(0.10, 0.40, col.b);
+             col += vec3(0.14, 0.22, 0.34) * rainGlint * 0.45;
+             vec2 gLanA = mix(vec2(0.738, 0.502), vec2(0.752, 0.488), isPortVista);
+             vec2 gLanB = mix(vec2(0.888, 0.512), vec2(0.862, 0.500), isPortVista);
+             float gLanGlow = max(
+               1.0 - smoothstep(0.012, 0.075, length((vec2(uVista, imgV) - gLanA) * vec2(1.4, 1.0))),
+               1.0 - smoothstep(0.012, 0.075, length((vec2(uVista, imgV) - gLanB) * vec2(1.4, 1.0)))
+             );
+             float gLanBreath = 0.85 + 0.15 * sin(uIndoorTime * 2.2 + 0.7);
+             col += vec3(0.22, 0.135, 0.038) * gLanGlow * gLanBreath;
              // 2b. Grounded architectural floor-junction ambient occlusion dissolving the wall-floor join seamlessly!
              float floorSeamAo = smoothstep(-0.745, -0.54, vIndoorWorld.y);
              col *= mix(0.46, 1.0, floorSeamAo);
@@ -1296,9 +1363,9 @@ export class IndoorLivingWorld {
              }
            } else if (abs(uIndoorMode - 4.0) < 0.4) {
              // RAINY ORIENT EXPRESS PULLMAN — *INSCRYPTION*-MEETS-1930s-ORIENT-EXPRESS CINEMA LIGHTING & SHALLOW DOF:
-             // 1. Warm frosted-glass Art-Deco brass wall sconce glow breath on left (0.213, 0.577) — right cut-off sconce clamped cleanly out!
-             float dScL = length((vec2(uVista, imgV) - vec2(0.213, 0.577)) * vec2(1.6, 1.0));
-             float scMask = 1.0 - smoothstep(0.018, 0.15, dScL);
+             // 1. Warm frosted-glass Art-Deco Lalique brass wall sconce glow breath on left (0.160, 0.575) on Wide Pullman!
+             float dScL = length((vec2(uVista, imgV) - vec2(0.160, 0.575)) * vec2(1.6, 1.0));
+             float scMask = (1.0 - smoothstep(0.018, 0.145, dScL)) * (1.0 - isPortVista);
              float scBreath = 0.78 + 0.22 * sin(uIndoorTime * 2.4 + 0.5);
              col += vec3(0.22, 0.135, 0.042) * scMask * scBreath;
 
@@ -1307,48 +1374,50 @@ export class IndoorLivingWorld {
              float lampHalo = pow(max(0.0, 1.0 - smoothstep(0.0, 0.32, dLampHalo)), 2.1);
              col += vec3(0.20, 0.118, 0.036) * lampHalo * (0.90 + 0.10 * sin(uIndoorTime * 2.15));
 
-             // 2. Unmistakable Moving Orient Express (TRUE 2-LAYER ALPINE PARALLAX — ZERO frozen mountains!):
-             // Start pullmanFlank cleanly at absWx = 1.92 -> 2.16 (STRICTLY BEFORE right maxU=0.952 clamp at +2.187m AND left softKnee at -2.32m!)
-             // Eliminates BOTH left-flank luggage-rack smear AND right-flank horizontal barcode smear behind East Camille!
-             // [CAND2-P0-01 FIX]: Disable legacy 16:9 landscape alpine_parallax rectangular window cutout whenever
-             // 3:4 Portrait pullman_express/vista_portrait.webp is active (prevents two dark blue rectangles cutting across frosted mullions!)
-             float pullmanFlank = clamp(max(smoothstep(1.92, 2.16, absWx), uEdgeClampBlend), 0.0, 1.0);
-             float winM = indPullmanWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - pullmanFlank) * (1.0 - isPortVista);
+             // 2. Unmistakable Moving Orient Express (TRUE 2-LAYER ALPINE PARALLAX ON BOTH WIDE & PORTRAIT — ZERO frozen mountains!):
+             // Preserves crisp crystalline ice-frost corner filigree from col directly ON TOP of moving rose-gold twilight Swiss Alps!
+             // [BUG-S4-C4-09 / BUG-S4-C5-01 / C7-DEFECT-01 PEPPER-DOT KILLER]:
+             // indPullmanWindowMask & indPullmanPortWindowMask already clip BOTH rounded brass frames & emerald drapes cleanly;
+             // removing color-keyed isEmeraldVelvetGuard kills 100% of black evergreen-needle pepper noise inside left window!
+             float pullmanFlank = clamp(max(smoothstep(2.38, 2.66, absWx), uEdgeClampBlend), 0.0, 1.0);
+             float winM = mix(indPullmanWindowMask(uVista, imgV), indPullmanPortWindowMask(uVista, imgV), isPortVista)
+                        * step(0.0, rawV) * (1.0 - pullmanFlank);
              if (winM > 0.005) {
-               // Normalized vertical coordinate strictly spanning the Pullman window panes (aligns 42% lake shoreline with imgV=0.383!)
-               float winV = clamp((imgV - 0.160) / 0.530, 0.015, 0.985);
+               // Normalized vertical coordinate strictly spanning the Pullman window panes (aligns shoreline cleanly on Wide & Portrait!)
+               float winV = isPortVista > 0.5
+                 ? clamp((imgV - 0.298) / 0.454, 0.015, 0.985)
+                 : clamp((imgV - 0.286) / 0.394, 0.015, 0.985);
                vec3 extCol = col;
                if (uPullmanAlpineReady > 0.5) {
-                 // Layer 1 (Far Majestic Snow-Dusted Alps, Twilight Clouds, Lakeside Chalet Lights & Moonlit Lake):
-                 // Pass continuous un-fracted U to RepeatWrapping texture so dFdx(alpineU) never spikes at 0/1 wrap (ZERO 1px mip-LOD seam!)
-                 float alpineU = uVista * 1.18 + uIndoorTime * 0.032;
-                 extCol = texture2D(uPullmanAlpineMap, vec2(alpineU, winV), dofLodBias * 0.85).rgb;
-                 extCol = pow(max(extCol, vec3(0.001)), vec3(1.16)) * vec3(0.76, 0.85, 1.08);
-                 // Subtle glassy lake shimmer across lower water band (winV < 0.42)
-                 float lakeMask = 1.0 - smoothstep(0.36, 0.43, winV);
-                 float shimmer = sin(uVista * 36.0 + uIndoorTime * 2.1 + winV * 68.0) * 0.018 * lakeMask;
-                 extCol += vec3(0.18, 0.28, 0.44) * max(0.0, shimmer);
+                 // Layer 1 (Far Majestic Rose-Gold Twilight Snow-Dusted Alps, Lakeside Chalet Lights & Glassy Lake):
+                 float alpineU = uVista * mix(1.08, 0.72, isPortVista) + uIndoorTime * 0.028;
+                 extCol = texture2D(uPullmanAlpineMap, vec2(alpineU, winV), 0.0).rgb;
+                 // Subtle glassy lake shimmer across lower water band (winV < 0.24)
+                 float lakeMask = 1.0 - smoothstep(0.18, 0.25, winV);
+                 float shimmer = sin(uVista * 36.0 + uIndoorTime * 2.1 + winV * 68.0) * 0.022 * lakeMask;
+                 extCol += vec3(0.22, 0.24, 0.36) * max(0.0, shimmer);
                }
                // Layer 2 (Faster Midground Silhouetted Nocturnal Pine-Treeline gliding smoothly in front of distant Alpine peaks!)
-               float pineU = uVista * 7.6 + uIndoorTime * 0.24;
+               float pineU = uVista * 7.6 + uIndoorTime * 0.22;
                float spruceSpire = abs(fract(pineU * 2.4) - 0.5) * 2.0;
                float spruceCluster = 0.5 + 0.5 * sin(pineU * 1.7 + 0.8) + 0.32 * sin(pineU * 4.3 + 2.1);
-               float pineH = 0.378 + 0.036 * spruceCluster + 0.014 * (1.0 - spruceSpire) * (0.4 + 0.6 * spruceCluster);
-               float pineMask = (1.0 - smoothstep(pineH - 0.009, pineH + 0.009, winV)) * smoothstep(0.28, 0.385, winV);
-               // Soft layered distant valley mist drifting between peaks and treeline
-               float mistU = uVista * 3.2 + uIndoorTime * 0.11;
-               float mistBand = exp(-pow((winV - 0.46 - 0.025 * sin(mistU * 1.8)) / 0.068, 2.0))
-                              * (0.45 + 0.55 * sin(mistU * 2.1 + winV * 8.0));
-               // Periodic dark carriage-side telegraph pole shadow flicking swiftly right->left outside glass (~3.1s beat)
-               float polePhase = fract(uIndoorTime / 3.10);
-               float poleU = mix(0.96, 0.20, clamp(polePhase / 0.19, 0.0, 1.0));
-               float poleShadow = exp(-pow((uVista - poleU) / 0.016, 2.0)) * step(polePhase, 0.19) * 0.34;
-               extCol = mix(extCol, vec3(0.028, 0.044, 0.066), pineMask * 0.72);
-               extCol += vec3(0.055, 0.088, 0.135) * clamp(mistBand, 0.0, 1.0) * 0.30;
+               float pineH = 0.235 + 0.030 * spruceCluster + 0.012 * (1.0 - spruceSpire) * (0.4 + 0.6 * spruceCluster);
+               float pineMask = (1.0 - smoothstep(pineH - 0.009, pineH + 0.009, winV)) * smoothstep(0.14, 0.245, winV);
+               // Periodic dark carriage-side telegraph pole shadow flicking swiftly right->left outside glass (~3.4s beat)
+               float polePhase = fract(uIndoorTime / 3.40);
+               float poleU = mix(0.96, 0.18, clamp(polePhase / 0.18, 0.0, 1.0));
+               float poleShadow = exp(-pow((uVista - poleU) / 0.015, 2.0)) * step(polePhase, 0.18) * 0.30;
+               extCol = mix(extCol, vec3(0.025, 0.036, 0.056), pineMask * 0.62);
                extCol *= (1.0 - poleShadow);
-               // Subtle warm glass-edge cabin tint reflection so moving Alps feel seated cleanly behind beveled Pullman glass
-               float glassEdgeShadow = smoothstep(0.02, 0.20, winM);
-               extCol *= mix(0.76, 1.0, glassEdgeShadow);
+               // Stage 4 C7 [01_start_pullman_d1280 Ghost Ridge Killer]: Preserve crystalline frost filigree STRICTLY along
+               // the outer rounded window border/corners (nearGlassEdge) — NEVER 35% across mid-pane where old static snow peaks sat!
+               float nearGlassEdge = 1.0 - smoothstep(0.03, 0.34, winM);
+               float frostColLum = dot(col, vec3(0.299, 0.587, 0.114));
+               float frostKeep = smoothstep(0.46, 0.72, frostColLum) * nearGlassEdge;
+               extCol = mix(extCol, max(extCol, col * 1.04), frostKeep * 0.85);
+               // Subtle warm glass-edge cabin tint reflection so moving Alps sit naturally behind beveled brass glass
+               float glassEdgeShadow = smoothstep(0.02, 0.18, winM);
+               extCol *= mix(0.80, 1.0, glassEdgeShadow);
                col = mix(col, extCol, winM);
              }
              // (b) Synchronized 7.4s diagonal warm amber passing-station / railway-signal light shaft across wet glass AND mahogany walls!
@@ -1399,35 +1468,40 @@ export class IndoorLivingWorld {
                col = mix(col, carriageRoof, vaultT);
              }
 
-             // 5. Moody chiaroscuro carriage vignette: deepens outer mahogany walls & upper shadows so warm lamp pool, rim-lit rivals & ivory cards POP!
+             // 5. Balanced carriage vignette (North Star 03c anti-crushed-black toe >= 0.028 so outer mahogany stays rich, NEVER pitch-black soup!)
              float chiDist = length(vec2((uVista - 0.54) * 1.48, (clamp(rawV, 0.0, 1.2) - 0.36) * 1.15));
-             float chiVig = mix(1.0, 0.46, smoothstep(0.32, 0.96, chiDist));
-             float closeUpDim = mix(1.0, 0.76, clamp(uLensBlur, 0.0, 1.0));
+             float chiVig = mix(1.0, 0.68, smoothstep(0.36, 0.98, chiDist));
+             float closeUpDim = mix(1.0, 0.84, clamp(uLensBlur, 0.0, 1.0));
              col *= chiVig * closeUpDim;
+             col = max(col, vec3(0.028, 0.020, 0.015));
 
-             // 5. Below rawV < 0.015 (behind carriage dado/floor): smooth dark mahogany plinth (ZERO vertical CLAMP_TO_EDGE barcode smear!)
+             // 5b. Below rawV < 0.015 (behind carriage dado/floor): warm dark mahogany plinth (ZERO barcode smear or pitch-black crush!)
              if (rawV < 0.015) {
                float botT = 1.0 - smoothstep(-0.025, 0.015, rawV);
                float botDepth = smoothstep(0.0, 0.28, max(0.0, -rawV));
-               vec3 mahogPlinth = mix(vec3(0.046, 0.024, 0.014), vec3(0.018, 0.010, 0.006), botDepth);
+               vec3 mahogPlinth = mix(vec3(0.088, 0.052, 0.032), vec3(0.044, 0.028, 0.018), botDepth);
                col = mix(col, mahogPlinth, botT);
              }
            } else if (abs(uIndoorMode - 5.0) < 0.4) {
-             // MIDNIGHT JAZZ & VELVET PARLOR (Asymmetric 1920s Manhattan Library & Penthouse Lounge):
-             // 1. Warm Art-Deco tulip alabaster sconce (0.236, 0.562) + fluted amber pillar sconce (0.828, 0.562) + stepped crystal bar alcove warmth (0.93, 0.50)!
-             float dScL = length((vec2(uVista, imgV) - vec2(0.236, 0.562)) * vec2(1.7, 1.0));
-             float dScR = length((vec2(uVista, imgV) - vec2(0.828, 0.562)) * vec2(1.8, 0.95));
-             float dBar = length((vec2(uVista, imgV) - vec2(0.930, 0.500)) * vec2(1.6, 0.80));
+             // MIDNIGHT JAZZ & VELVET PARLOR (Stage 4 UHD 1920s Manhattan Library & Penthouse Lounge):
+             // 1. Exact measured warm Art-Deco fluted-glass brass wall sconces (Wide: 0.195/0.797; Portrait: 0.047/0.952) + crystal bar alcove!
+             vec2 vcScLPos = mix(vec2(0.195, 0.546), vec2(0.047, 0.481), isPortVista);
+             vec2 vcScRPos = mix(vec2(0.797, 0.567), vec2(0.952, 0.483), isPortVista);
+             float dScL = length((vec2(uVista, imgV) - vcScLPos) * vec2(1.7, 1.0));
+             float dScR = length((vec2(uVista, imgV) - vcScRPos) * vec2(1.7, 1.0));
+             float dBar = length((vec2(uVista, imgV) - vec2(0.928, 0.470)) * vec2(1.6, 0.80));
              float scM = max(1.0 - smoothstep(0.018, 0.125, dScL), 1.0 - smoothstep(0.016, 0.115, dScR));
-             float barGlow = (1.0 - smoothstep(0.025, 0.16, dBar)) * 0.35;
-             float scPulse = 0.82 + 0.18 * sin(uIndoorTime * 1.7);
+             float barGlow = (1.0 - smoothstep(0.025, 0.15, dBar)) * 0.34 * (1.0 - isPortVista);
+             float scPulse = 0.84 + 0.16 * sin(uIndoorTime * 1.7);
              col += vec3(0.20, 0.128, 0.042) * (scM + barGlow) * scPulse * uMoodB.x;
 
-             // Subtle organic East River moonlight water ripple strictly on lower harbor band inside the 2 asymmetric bays (ZERO polka-dot cityTwinkle grid!)
-             // Start velvetFlank cleanly at absWx = 2.08 -> 2.38 (STRICTLY BEFORE softKnee at 2.32m so right bar alcove NEVER smears horizontally!)
+             // Subtle organic Manhattan skyscraper window twinkle (masked strictly to existing warm lit tower windows!) + East River ripple
              float velvetFlank = clamp(max(smoothstep(2.08, 2.38, absWx), uEdgeClampBlend), 0.0, 1.0);
              float vcWin = indVelvetWindowMask(uVista, imgV) * step(0.0, rawV) * (1.0 - velvetFlank);
-             float riverBand = vcWin * smoothstep(0.220, 0.255, imgV) * (1.0 - smoothstep(0.330, 0.368, imgV));
+             float warmTowerLit = smoothstep(0.32, 0.65, col.r) * smoothstep(0.04, 0.24, col.r - col.b) * smoothstep(0.24, 0.56, imgV);
+             float cityTwinkle = 0.68 + 0.32 * sin(uIndoorTime * 2.4 + floor(uVista * 140.0) * 1.7 + floor(imgV * 95.0) * 2.3);
+             col += vec3(0.165, 0.112, 0.038) * warmTowerLit * cityTwinkle * (0.52 + 0.40 * isPortVista);
+             float riverBand = vcWin * smoothstep(0.200, 0.245, imgV) * (1.0 - smoothstep(0.320, 0.365, imgV));
              float riverRipple = 0.5 + 0.5 * sin(uVista * 26.0 + uIndoorTime * 0.95 + sin(imgV * 44.0 - uIndoorTime * 0.65) * 1.4);
              col += vec3(0.085, 0.068, 0.040) * pow(riverRipple, 2.6) * riverBand * 0.42;
 
@@ -1478,25 +1552,71 @@ export class IndoorLivingWorld {
            // Match Kitchen flank vertical origin cleanly to vista_full's sage beadboard wainscot rail & tighten Wide crossfade (4 deg)
            // so zero stepped chair-rail or double-exposure seam haze appears behind Sunny/Hank!
            {
-             float az = atan(vIndoorWorld.x, -vIndoorWorld.z);
+             float az = atan(shiftedWx, -vIndoorWorld.z);
              float isKitchenFlank = step(abs(uIndoorMode - 1.0), 0.4);
              float defaultFlankV = clamp((vIndoorWorld.y + 0.78) / 2.24, 0.008, 0.992);
              float kitchenFlankV = isPortVista > 0.5
                ? clamp((vIndoorWorld.y + 0.76) / 2.08, 0.008, 0.992)
                : clamp((vIndoorWorld.y + 1.18) / 1.96, 0.008, 0.992);
              float vFlank = mix(defaultFlankV, kitchenFlankV, isKitchenFlank);
-             float fStart = mix(0.45, 0.32, isPortVista);
-             float fEnd = mix(0.53, 0.44, isPortVista);
-             if (uFlankLeftReady > 0.5 && (az < -fStart || (vIndoorWorld.x < 0.0 && uEdgeClampBlend > 0.01))) {
-               float wL = clamp(max(1.0 - smoothstep(-fEnd, -fStart, az), uEdgeClampBlend), 0.0, 1.0);
-               float uL = clamp((az + 1.96) / 1.64, 0.006, 0.994);
-               vec3 fL = texture2D(uFlankLeftMap, vec2(uL, vFlank), dofLodBias * 0.25).rgb;
+             float isWideAqFlank = isAqMode * (1.0 - isPortVista);
+             float isWidePullmanFlank = step(abs(uIndoorMode - 4.0), 0.4) * (1.0 - isPortVista);
+             float isWideKitchenFlank = isKitchenFlank * (1.0 - isPortVista);
+             // [BUG-S4-C4-09 / BUG-S4-C5-01 / C7-KITCHEN-FLANK-GHOST FIX]: Push Wide Pullman past drapes & Wide Kitchen cleanly outside the butter-cream china hutch!
+             float fStartL = isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.68 : (isWideKitchenFlank > 0.5 ? 0.60 : (isKitchenFlank > 0.5 ? 0.31 : mix(0.45, 0.32, isPortVista))));
+             float fEndL = isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideKitchenFlank > 0.5 ? 0.72 : (isKitchenFlank > 0.5 ? 0.45 : mix(0.53, 0.44, isPortVista))));
+             float fStartR = isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.74 : (isWideKitchenFlank > 0.5 ? 0.70 : fStartL));
+             float fEndR = isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.84 : (isWideKitchenFlank > 0.5 ? 0.82 : fEndL));
+             vec2 fDuv = vec2(1.0 / 1280.0, 1.0 / 1024.0);
+             if (uFlankLeftReady > 0.5 && (az < -fStartL || (shiftedWx < 0.0 && uEdgeClampBlend > 0.01))) {
+               float wL = clamp(max(1.0 - smoothstep(-fEndL, -fStartL, az), uEdgeClampBlend), 0.0, 1.0);
+               // On Wide Pullman left flank, start cleanly at the dark emerald drape border (u=0.76) -> avoids double sconce on Desktop Start!
+               float uL = isWidePullmanFlank > 0.5
+                 ? clamp(0.76 - max(0.0, -az - fStartL) * 0.52, 0.006, 0.76)
+                 : clamp((az + 1.96) / 1.64, 0.006, 0.994);
+               vec2 flUv = vec2(uL, vFlank);
+               vec3 fL = texture2D(uFlankLeftMap, flUv, 0.0).rgb;
+               vec3 fLAvg = 0.25 * (
+                 texture2D(uFlankLeftMap, flUv + vec2(fDuv.x, 0.0), 0.0).rgb +
+                 texture2D(uFlankLeftMap, flUv - vec2(fDuv.x, 0.0), 0.0).rgb +
+                 texture2D(uFlankLeftMap, flUv + vec2(0.0, fDuv.y), 0.0).rgb +
+                 texture2D(uFlankLeftMap, flUv - vec2(0.0, fDuv.y), 0.0).rgb
+               );
+               fL = clamp(fL + clamp((fL - fLAvg) * 1.05, vec3(-0.07), vec3(0.22)), vec3(0.0), vec3(1.5));
+               if (isKitchenFlank > 0.5) {
+                 fL *= vec3(1.03, 1.01, 0.96);
+               }
                col = mix(col, fL, wL);
-             } else if (uFlankRightReady > 0.5 && (az > fStart || (vIndoorWorld.x > 0.0 && uEdgeClampBlend > 0.01))) {
-               float wR = clamp(max(smoothstep(fStart, fEnd, az), uEdgeClampBlend), 0.0, 1.0);
-               float uR = clamp((az - 0.32) / 1.64, 0.006, 0.994);
-               vec3 fR = texture2D(uFlankRightMap, vec2(uR, vFlank), dofLodBias * 0.25).rgb;
+             } else if (uFlankRightReady > 0.5 && (az > fStartR || (shiftedWx > 0.0 && uEdgeClampBlend > 0.01))) {
+               float wR = clamp(max(smoothstep(fStartR, fEndR, az), uEdgeClampBlend), 0.0, 1.0);
+               // [BUG-S4-C4-09 FIX]: On Wide Pullman right flank, skip duplicate window (u=0.08..0.42) so twin alpine windows
+               // transition cleanly onto the burl-wood sconces & PARIS-VENISE-ISTANBUL brass mirror (u=0.45..0.994)!
+               float uR = isWidePullmanFlank > 0.5
+                 ? clamp(0.45 + max(0.0, az - fStartR) * 0.60, 0.45, 0.994)
+                 : clamp((az - 0.32) / 1.64, 0.006, 0.994);
+               vec2 frUv = vec2(uR, vFlank);
+               vec3 fR = texture2D(uFlankRightMap, frUv, 0.0).rgb;
+               vec3 fRAvg = 0.25 * (
+                 texture2D(uFlankRightMap, frUv + vec2(fDuv.x, 0.0), 0.0).rgb +
+                 texture2D(uFlankRightMap, frUv - vec2(fDuv.x, 0.0), 0.0).rgb +
+                 texture2D(uFlankRightMap, frUv + vec2(0.0, fDuv.y), 0.0).rgb +
+                 texture2D(uFlankRightMap, frUv - vec2(0.0, fDuv.y), 0.0).rgb
+               );
+               fR = clamp(fR + clamp((fR - fRAvg) * 1.05, vec3(-0.07), vec3(0.22)), vec3(0.0), vec3(1.5));
                col = mix(col, fR, wR);
+             }
+           }
+
+           // Stage 4 Crisp Studio Monitor / PiP / Diagonal-Split Figure-Ground Separation (kills washed-out milky cyan haze in COMPARE_08!):
+           if (uStudioMonitorBackdrop > 0.5) {
+             float monLum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+             float monVig = smoothstep(0.10, 0.68, abs(uVista - 0.50) * 1.85);
+             // Stage 4 Wave 4.5 (c4_03_velvet_bj_live fix): Preserve rich gilded moldings, sconces & alpine detail inside Split/Monitors!
+             col = mix(vec3(monLum * 0.94), col, 0.92);
+             col *= mix(isAqMode > 0.5 ? 0.74 : 0.86, isAqMode > 0.5 ? 0.56 : 0.72, monVig);
+             if (isAqMode > 0.5) {
+               // Neutralize washed-out cyan tank mist behind Aquarium monitor portraits into rich deep midnight-teal marine glass!
+               col *= vec3(0.92, 0.84, 0.82);
              }
            }
 
@@ -1520,7 +1640,7 @@ export class IndoorLivingWorld {
            diffuseColor.rgb = col;`,
         );
     };
-    this.panoramaMat.customProgramCacheKey = () => 'indoor-living-panorama-v6';
+    this.panoramaMat.customProgramCacheKey = () => 'indoor-living-panorama-v7';
     this.panoramaMesh = new THREE.Mesh(this.panoramaGeom, this.panoramaMat);
     this.panoramaMesh.name = 'IndoorLivingPanorama';
     this.panoramaMesh.frustumCulled = false;
@@ -2233,15 +2353,19 @@ export class IndoorLivingWorld {
           vec3 col = tex.rgb * vTint;
 
           if (vKind > 33.5 && vKind < 34.5) {
-            // Universal curling backlit mug/tea steam ribbon (Pullman tea glass & Kitchen coffee mug!)
-            float ribbonX = 1.0 - smoothstep(0.08, 0.48, abs(vLocal.x - 0.5 - sin(vLocal.y * 5.6 - uTime * 2.1) * 0.12));
-            float ribbonY = smoothstep(0.0, 0.22, vLocal.y) * (1.0 - smoothstep(0.66, 1.0, vLocal.y));
-            float wispNoise = 0.55 + 0.45 * sin(vLocal.y * 11.0 - uTime * 3.1 + vLocal.x * 6.0);
-            alpha = clamp(ribbonX * ribbonY * wispNoise * vAlphaMul * 0.66, 0.0, 0.52);
+            // Delicate twin-filament backlit tea/coffee steam (kills smudged grey cotton-ball blob on Pullman!)
+            float swayA = sin(vLocal.y * 6.8 - uTime * 2.2) * 0.13 + sin(vLocal.y * 13.5 - uTime * 3.4) * 0.04;
+            float swayB = cos(vLocal.y * 5.4 - uTime * 1.8 + 1.4) * 0.15;
+            float strandA = 1.0 - smoothstep(0.018, 0.145, abs(vLocal.x - 0.46 - swayA));
+            float strandB = (1.0 - smoothstep(0.015, 0.115, abs(vLocal.x - 0.56 - swayB))) * 0.65;
+            float ribbonX = clamp(strandA + strandB, 0.0, 1.0);
+            float ribbonY = smoothstep(0.02, 0.24, vLocal.y) * (1.0 - smoothstep(0.58, 0.98, vLocal.y));
+            float wispNoise = 0.52 + 0.48 * sin(vLocal.y * 12.0 - uTime * 3.0 + vLocal.x * 8.0);
+            alpha = clamp(ribbonX * ribbonY * wispNoise * vAlphaMul * 0.36, 0.0, 0.28);
             if (alpha < 0.012) discard;
-            vec3 steamBase = abs(uMode - 1.0) < 0.4 ? vec3(0.95, 0.97, 0.99) : vec3(0.86, 0.78, 0.66);
-            vec3 steamTip = abs(uMode - 1.0) < 0.4 ? vec3(1.04, 1.04, 1.02) : vec3(1.05, 0.95, 0.80);
-            col = mix(steamBase, steamTip, ribbonX) * vTint;
+            vec3 steamBase = abs(uMode - 1.0) < 0.4 ? vec3(0.95, 0.97, 0.99) : vec3(0.96, 0.88, 0.76);
+            vec3 steamTip = abs(uMode - 1.0) < 0.4 ? vec3(1.06, 1.05, 1.03) : vec3(1.12, 1.02, 0.88);
+            col = mix(steamBase, steamTip, strandA) * vTint;
           } else if (vKind > 34.5 && vKind < 35.5) {
             // Pure procedural floating atmospheric dust motes tuned per venue (Pullman/Velvet/Conservatory warm 3000K lamp vs Kitchen crisp sunlit beam!)
             float rd = length(vLocal - vec2(0.5));
@@ -2474,6 +2598,16 @@ export class IndoorLivingWorld {
     this.atmosphereMesh.visible = !backdropOnly;
     const isAqPortraitPlate = this.activeWorldId === 'aquarium_slate' && this.portraitVistaUniform.value > 0.5;
     this.livingMesh.visible = !backdropOnly && !isAqPortraitPlate;
+  }
+
+  /** Stage 4: Activates f/2.0 shallow-DOF studio bokeh & deepened background contrast inside PiP, Dual/3-Up Monitors & Diagonal Split passes. */
+  public setStudioMonitorBackdrop(active: boolean): void {
+    this.studioMonitorBackdropUniform.value = active ? 1.0 : 0.0;
+  }
+
+  /** Stage 4 Non-Cloned Studio Monitor Sightline Shift (world-X offset so West/North/East monitors frame distinct room views!). */
+  public setMonitorBackdropShift(shiftX: number): void {
+    this.monitorBackdropShiftUniform.value = Number.isFinite(shiftX) ? shiftX : 0.0;
   }
 
   public deactivate(): void {

@@ -1,9 +1,9 @@
 {
-  "buildId": "20261221-044309-g4",
-  "indexBundle": "index-B2ofpKW5.js",
-  "cssBundle": "index-CjZR4i-t.css",
-  "verifiedAtEpoch": 1797828356,
-  "verifiedAtIso": "2026-12-21T04:45:56Z",
+  "buildId": "20261221-201717-g4",
+  "indexBundle": "index-DpL22Rnt.js",
+  "cssBundle": "index-BP94vSHN.css",
+  "verifiedAtEpoch": 1797884395,
+  "verifiedAtIso": "2026-12-21T20:19:55Z",
   "venuesInspected": 6,
   "venues": [
     "aquarium_slate",
@@ -14,7 +14,7 @@
     "kitchen_morning"
   ],
   "castInspected": 10,
-  "decksInspected": 10,
+  "decksInspected": 11,
   "gamesPlayed": 8,
   "safeAreaTested": true,
   "mixedAudioVerified": true,
@@ -22,17 +22,30 @@
   "rawAudioEarChecked": true,
   "rawAudioFiles": [
     "track_01.mp3",
+    "track_02.mp3",
+    "track_03.mp3",
+    "track_04.mp3",
     "track_05.mp3",
+    "track_06.mp3",
+    "track_07.mp3",
+    "track_08.mp3",
+    "track_09.mp3",
+    "track_10.mp3",
+    "track_11.mp3",
+    "track_12.mp3",
+    "track_13.mp3",
     "track_14.mp3",
-    "reef.mp3",
-    "hand_loss_cadence.mp3"
+    "velvet_club.mp3",
+    "kitchen_morning.mp3",
+    "crowd_studio_murmur.mp3",
+    "win_ceremony_02.mp3"
   ],
-  "verifyAudioPassed": "441/441 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (15.15 MB <= 15.5 MB, 441/441 SHA-256 dist parity, 14/14 cold-ear studio ensemble tracks, 0/441 native-mono true-peak overs, Own Music leak 0.0000)",
+  "verifyAudioPassed": "162/162 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (15.28 MB <= 15.50 MB, 162/162 SHA-256 dist parity, 14/14 cold-ear all-genre instrumental tracks, 8/8 128k ambiences, 130/130 160k SFX, 0 voices [ZERO-VOICE GATE PASS], 529/529 live HTTP 200, Own Music leak 0.0000)",
   "tscErrors": 0,
   "vitestPassed": true,
-  "vitestSummary": "Whole-repo TSC_EXIT=0; Graphics 62/62 PASS (incl. TableStageGrounding 6/6), Broadcast 47/47 PASS, Mobile UI 66/66 PASS (incl. P23 & P24a..d), Gameplay 83/83 + Hold'em/Blackjack/Audio 97/97 PASS, Lead Orchestrator 8/8 PASS",
+  "vitestSummary": "Whole-repo TSC_EXIT=0; 40/40 Vitest files (699/699 tests PASS): Graphics 63/63 PASS, Broadcast 48/48 PASS, Mobile UI 71/71 PASS, Gameplay 27/27 (472/472) PASS, Audio 25/25 PASS, Lead Orchestrator 9/9 PASS",
   "auditorInteractiveSignOff": true,
   "aestheticParityChecked": true,
-  "aestheticParitySummary": "All 4/4 official North Star benchmark plates PASS (02b 96.5% hud/113.4% tbl, 01b 82.3% hud/117.2% tbl, 03c 81.5%-86.4% tbl/83.8% hud, 08 102.2% hud/103.7% tbl, failedChecks=0); Producer's 5 live-phone P0 rescues verified closed (10/10 full head-to-boot cast unified scale max/min <= 1.04x + chairs, Portrait BJ real env() safe-area PiP + zero duplicate Dealer + zero table legs + Hero circle chips, zero bust-through-card Z-bleed on Cleo/Gus/Sunny, 6/6 360-deg painted venue flanks + Park zero-barcode, 34/34 3D UI hardware plates). Pushed to GitHub per Producer explicit order (23:38 EST) ahead of tomorrow's next big set.",
-  "auditorSummary": "Principal Auditor b80bf3d8 cold verified C5 Full-Catalog (10/10 decks, 10/10 cast, 6/6 venues, 8-cam) + C6/C7 Producer 5-Gate & 10-frame live check (0 console/page/404 errors, 441/441 audio parity); Lead verified C7b (20261221-044309-g4) 787/787 bit-exact dist parity + live Hold'em smoke (0 errors, 0 404s)."
+  "aestheticParitySummary": "4/4 official North Star benchmark plates PASS (buildId=20261221-201717-g4, failedChecks=0): 02b_aquarium_gus (charSharp 149.7%, tblSharp 139.8%, hudCraft 100.6%, paletteSim 0.893), 01b_park_hector (charSharp 125.9%, tblSharp 84.2%, hudCraft 114.4%, paletteSim 0.885), 03c_pullman_cleo (charSharp 95.2%, tblSharp 78.8%, hudCraft 113.2%, paletteSim 0.891), 08_gofish_dual (charSharp 154.7%, tblSharp 91.9%, hudCraft 77.5%, paletteSim 0.811). ZONAL_BLUR_GATE=PASS (0 blur fails, 0 cloned monitors, 0 UV barcode monitors [28.12x->0.52x], 0 blank covers, 0 rawAssetOffenders), STAGE4_JUDGE=PASS (0 violations, 0 console errors, 0 404s).",
+  "auditorSummary": "Unanimous 7/7 Studio GO (Principal Auditor b80bf3d8, Graphics #1 990a9287, Broadcast 7e20b448, Mobile UI e769921b, Gameplay b01840e6, Audio 086ef4f8, Exec Driver efbf4953) across all 8 games, 6 venues (incl. rebuilt UHD Grandma's Morning Kitchen + Park 6-Max 5-Up & Classic), 10 cast, 11 decks, 4 distinct TV Networks, obsidian/machined-brass anti-slop UI, and 162/162 zero-voice all-genre audio."
 }

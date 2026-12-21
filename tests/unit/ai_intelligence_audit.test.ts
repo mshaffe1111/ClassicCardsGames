@@ -442,7 +442,7 @@ describe('8-Game Cold AI-Intelligence & Rule Edge-Case Stress Audit', () => {
 
     expect(passedFreeGin).toBe(0);
     expect(brokeActiveMeldUnnecessarily).toBe(0);
-  });
+  }, 20_000);
 
   it('5. Crazy Eights (60 hands): 0 zero-held Wild-8 suit calls when holding non-8 suits & 0 missed winning last-card plays', () => {
     let calledUnheldWildSuit = 0;

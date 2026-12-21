@@ -313,11 +313,8 @@ function createMergedLivingPropsGeometry(): THREE.BufferGeometry {
     [0, 0, 0, 1.0],
   );
 
-  // --- 3. Low-Angle Oblique Blooming Pink Water-Lily Pad Clusters along calm pond edges (propKind 2 + reflection 8 + waterline shadow 9) ---
-  const lilyClusters: Array<{ x: number; y: number; z: number; w: number; phase: number }> = [
-    { x: -2.65, y: -1.26, z: -4.45, w: 0.38, phase: 0.4 },
-    { x: 3.18, y: -1.30, z: -4.50, w: 0.36, phase: 2.7 },
-  ];
+  // --- 3. Park pond lilies stay strictly inside the painted overlook lake (purged floating concrete lilypads at y=-1.26, z=-4.45 — Producer 15/100 P0 fix!) ---
+  const lilyClusters: Array<{ x: number; y: number; z: number; w: number; phase: number }> = [];
   for (const lc of lilyClusters) {
     const hw = lc.w * 0.5;
     const hh = lc.w / 2.7063;
@@ -393,6 +390,8 @@ export class ParkBenchLivingWorld {
   };
   private readonly duckFacingUniform = { value: 1.0 };
   private readonly lensBlurUniform = { value: 0.0 };
+  private readonly studioMonitorBackdropUniform = { value: 0.0 };
+  private readonly monitorBackdropShiftUniform = { value: 0.0 };
   private readonly parkPortraitUniform = { value: 0.0 };
 
   private readonly overlookTexUniform: { value: THREE.Texture };
@@ -449,6 +448,8 @@ export class ParkBenchLivingWorld {
       shader.uniforms.uSunbeamWarmth = this.sunbeamWarmthUniform;
       shader.uniforms.uTensionVignette = this.tensionVignetteUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
+      shader.uniforms.uStudioMonitorBackdrop = this.studioMonitorBackdropUniform;
+      shader.uniforms.uMonitorBackdropShift = this.monitorBackdropShiftUniform;
       shader.uniforms.uParkPortrait = this.parkPortraitUniform;
       shader.uniforms.uFlankLeftMap = this.flankLeftTexUniform;
       shader.uniforms.uFlankRightMap = this.flankRightTexUniform;
@@ -469,6 +470,8 @@ export class ParkBenchLivingWorld {
            uniform float uSunbeamWarmth;
            uniform float uTensionVignette;
            uniform float uLensBlur;
+           uniform float uStudioMonitorBackdrop;
+           uniform float uMonitorBackdropShift;
            uniform float uParkPortrait;
            uniform sampler2D uFlankLeftMap;
            uniform sampler2D uFlankRightMap;
@@ -499,13 +502,16 @@ export class ParkBenchLivingWorld {
              smoothstep(mix(3.60, 1.90, isParkPort), mix(4.85, 2.55, isParkPort), absWx)
            );
 
-           // Stage 3 Portrait framing (overlook_portrait.webp): mossy stone balustrade in bottom 22%, golden sunlit river across 24..58%,
-           // stone arch bridge & sunlit weeping willows crowning upper 60..96% right behind Hector!
-           float rawV = (vOverlookWorld.y - mix(-2.18, -1.35, isParkPort)) / mix(3.82, 3.15, isParkPort);
+           // Stage 4 Gold Master [C7-P0-BARCODE + BUG-S4-C6-04 FIX]:
+           // Unclamp monRawV upper bound & widen span (-1.15 / 4.75) so ALL 5 Landscape/Desktop Park monitors & Hector PiP
+           // map smoothly inside [0.24..0.68] (lush willows, gazebo, bridge, lagoon, boathouse) with ZERO 0.76 clamp barcode stripes
+           // AND ZERO uniform grey-sky clones!
+           float tableRawV = (vOverlookWorld.y - mix(-2.82, -2.12, isParkPort)) / mix(3.85, 3.65, isParkPort);
+           float monVShift = sin(uMonitorBackdropShift * 2.15) * 0.045;
+           float monRawV = (vOverlookWorld.y - (-1.45)) / 5.05 + monVShift;
+           float rawV = mix(tableRawV, monRawV, step(0.5, uStudioMonitorBackdrop));
            float belowPond = clamp(-rawV, 0.0, 1.0);
-           float imgV = rawV < 0.0
-             ? clamp(0.016 + abs(rawV) * 0.22, 0.012, 0.22)
-             : clamp(rawV, 0.012, 0.985);
+           float imgV = clamp(rawV, 0.015, 0.985);
 
            // LIVE PHOTOREALISTIC MICRO-RIPPLE REFRACTION strictly across the golden lake band (imgV in [0.22..0.58])!
            // Leaves the carved mossy stone balustrade in the bottom 22% (imgV < 0.22) 100% rock-steady!
@@ -522,12 +528,23 @@ export class ParkBenchLivingWorld {
            float windOff = sin(uVistaTime * 1.55 + clampedU * 32.0 + imgV * 10.0) * 0.0011 * willowBand;
 
            vec2 sampleUv = vec2(clamp(clampedU + waterOff.x + windOff, 0.003, 0.997), clamp(imgV + waterOff.y, 0.003, 0.997));
-           // Single-fetch hardware mipmap optical depth-of-field ONLY during tight close-ups (ZERO 9-tap ring ghosting!)
-           float dofLodBias = (uLensBlur > 0.02 && rawV > -0.15) ? clamp(uLensBlur, 0.0, 1.0) * 1.65 : 0.0;
+           // Stage 4 C7 [BUG-S4-C5-10]: Swing Park 5-Up Studio Monitors wide across gazebo (flank_left), stone bridge, lagoon, willows & boathouse (flank_right) -> NCC < 0.45!
+           float monSpanMul = uStudioMonitorBackdrop > 0.5 ? 2.95 : 3.60;
+           float shiftedParkX = vOverlookWorld.x + uMonitorBackdropShift * monSpanMul;
+           sampleUv.x = clamp(sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.42 : 0.28), 0.003, 0.997);
+           float dofLodBias = 0.0;
            vec3 col = texture2D(uOverlookMap, sampleUv, dofLodBias).rgb;
+           vec2 pDuv = vec2(1.0 / 1600.0, 1.0 / 900.0);
+           vec3 pAvg4 = 0.25 * (
+             texture2D(uOverlookMap, sampleUv + vec2(pDuv.x, 0.0), 0.0).rgb +
+             texture2D(uOverlookMap, sampleUv - vec2(pDuv.x, 0.0), 0.0).rgb +
+             texture2D(uOverlookMap, sampleUv + vec2(0.0, pDuv.y), 0.0).rgb +
+             texture2D(uOverlookMap, sampleUv - vec2(0.0, pDuv.y), 0.0).rgb
+           );
+           col = clamp(col + clamp((col - pAvg4) * 1.05, vec3(-0.07), vec3(0.22)), vec3(0.0), vec3(1.5));
            // [BUG-S3-M8-01 / BUG-S3-C5-06 FIX]: When 360-deg painted Park flanks (flank_left.webp / flank_right.webp) are ready,
            // crossfade DIRECTLY from overlook_full/portrait into painted stone gazebo & balustrade flanks (ZERO procedural blur band behind Gus!).
-           float pAz = atan(vOverlookWorld.x, -vOverlookWorld.z);
+           float pAz = atan(shiftedParkX, -vOverlookWorld.z);
            float pFlankStart = mix(0.40, 0.34, isParkPort);
            float pFlankEnd = mix(0.54, 0.48, isParkPort);
            float hasPaintedFlank = pAz < 0.0 ? uFlankLeftReady : uFlankRightReady;
@@ -548,30 +565,32 @@ export class ParkBenchLivingWorld {
              parkFlankCol = mix(parkFlankCol, stoneFlank, isBalustrade);
              col = mix(col, parkFlankCol, parkEdgeBlend);
            }
-           // Stage 3 Max-Push C7 [P0 Park Vertical Barcode Kill]:
-           // Align flank_left/right vertical bounds 1:1 with overlook_full (-2.22..+1.53 Wide, -1.42..+1.73 Portrait)
-           // so the carved balustrade stays horizontally continuous across 360 deg, AND replace any sightline below
-           // rawV < 0.015 / pRawFlankV < 0.015 with sunlit mossy limestone terrace masonry (0% ClampToEdge vertical stripes!).
+           // Stage 4 Producer 15/100 6-Max Double-Patio Killer:
+           // flank_left.webp & flank_right.webp carry a duplicate 24%-tall painted patio in v=[0.00..0.24] with balustrade at v=[0.24..0.44].
+           // Remap pVFlank = 0.24 + clamp(rawV, 0..1) * 0.76 so ONLY ONE unbroken carved stone balustrade aligns 1:1 with overlook_full (ZERO double patio!).
            {
-             float pRawFlankV = (vOverlookWorld.y - mix(-2.22, -1.42, isParkPort)) / mix(3.75, 3.15, isParkPort);
-             float pVFlank = clamp(pRawFlankV, 0.008, 0.992);
+             float pVFlank = clamp(0.24 + clamp(rawV, 0.0, 1.0) * 0.76, 0.242, 0.992);
              if (uFlankLeftReady > 0.5 && pAz < -pFlankStart) {
                float wL = max(1.0 - smoothstep(-pFlankEnd, -pFlankStart, pAz), parkEdgeBlend);
                float uL = clamp((pAz + 1.98) / 1.62, 0.006, 0.994);
-               vec3 fL = texture2D(uFlankLeftMap, vec2(uL, pVFlank), dofLodBias * 0.25).rgb;
+               vec3 fL = texture2D(uFlankLeftMap, vec2(uL, pVFlank), 0.0).rgb;
                col = mix(col, fL, clamp(wL, 0.0, 1.0));
              } else if (uFlankRightReady > 0.5 && pAz > pFlankStart) {
                float wR = max(smoothstep(pFlankStart, pFlankEnd, pAz), parkEdgeBlend);
                float uR = clamp((pAz - 0.36) / 1.62, 0.006, 0.994);
-               vec3 fR = texture2D(uFlankRightMap, vec2(uR, pVFlank), dofLodBias * 0.25).rgb;
+               vec3 fR = texture2D(uFlankRightMap, vec2(uR, pVFlank), 0.0).rgb;
                col = mix(col, fR, clamp(wR, 0.0, 1.0));
              }
-             float activeBottomV = (hasPaintedFlank > 0.5 && abs(pAz) > pFlankStart) ? pRawFlankV : rawV;
-             if (activeBottomV < 0.03) {
-               float masonryT = 1.0 - smoothstep(-0.02, 0.03, activeBottomV);
-               float stoneCourse = 0.92 + 0.08 * sin(vOverlookWorld.y * 14.0) * cos(vOverlookWorld.x * 4.5);
-               float stoneDepth = clamp(-activeBottomV * 2.2, 0.0, 1.0);
-               vec3 limestoneWall = mix(vec3(0.28, 0.26, 0.20), vec3(0.15, 0.14, 0.11), stoneDepth) * stoneCourse;
+             if (rawV < 0.01) {
+               // Textured mossy limestone ashlar base (NEVER flat smooth grey-beige fog!)
+               float masonryT = 1.0 - smoothstep(-0.04, 0.01, rawV);
+               float bx = fract(vOverlookWorld.x * 2.2 + floor(vOverlookWorld.y * 5.4) * 0.5);
+               float by = fract(vOverlookWorld.y * 5.4);
+               float mortar = (1.0 - smoothstep(0.02, 0.06, min(bx, 1.0 - bx))) + (1.0 - smoothstep(0.03, 0.08, min(by, 1.0 - by)));
+               float stoneGrain = 0.84 + 0.16 * sin(vOverlookWorld.x * 38.0 + vOverlookWorld.y * 52.0) * cos(vOverlookWorld.x * 21.0 - vOverlookWorld.y * 31.0);
+               float stoneDepth = clamp(-rawV * 2.5, 0.0, 1.0);
+               vec3 limestoneWall = mix(vec3(0.20, 0.19, 0.145), vec3(0.11, 0.105, 0.080), stoneDepth) * stoneGrain;
+               limestoneWall = mix(limestoneWall, vec3(0.075, 0.072, 0.055), clamp(mortar, 0.0, 1.0) * 0.65);
                col = mix(col, limestoneWall, masonryT);
              }
            }
@@ -607,12 +626,12 @@ export class ParkBenchLivingWorld {
            float sunGlint = pow(max(0.0, waveRidgeA * 0.55 + waveRidgeB * 0.45), 4.6)
                           * smoothstep(0.18, 0.84, streakEnv)
                           * waterMask * brightReflection * mix(0.45, 1.0, depthScale) * (1.0 - smoothstep(0.0, 0.25, belowPond));
-           col += vec3(1.0, 0.89, 0.58) * sunGlint * (0.40 * uSunbeamWarmth);
+           col += vec3(1.0, 0.89, 0.58) * sunGlint * (0.58 * uSunbeamWarmth);
 
-           // Subtle golden-hour sunlit haze tie-in along the pond-terrace horizon seam & lower terrace water edge
-           float horizonMist = (1.0 - smoothstep(0.22, 0.48, abs(imgV - 0.37))) * 0.060 * step(0.0, rawV);
-           float terraceEdgeMist = (1.0 - smoothstep(0.05, 0.18, imgV)) * 0.075 * (1.0 - smoothstep(0.0, 0.20, belowPond));
-           col = mix(col, vec3(0.95, 0.86, 0.67), horizonMist + terraceEdgeMist);
+           // [BUG-S4-C4-08 FIX]: Killed milky terraceEdgeMist fog band (y=33..40% between patio curb & balustrade on 6-Max Park!);
+           // keep subtle 1.5% distant horizon warmth only so carved stone balustrade & pond stay razor-crisp like 04b!
+           float horizonMist = (1.0 - smoothstep(0.22, 0.48, abs(imgV - 0.37))) * 0.015 * step(0.0, rawV);
+           col = mix(col, vec3(0.95, 0.86, 0.67), horizonMist);
 
            // Seamless horizon-independent golden-hour atmospheric sky dome starting at rawV = 0.84 -> 0.95
            // (strictly BEFORE imgV ever clamps at 0.965 -> MATHEMATICALLY ZERO vertical edge-clamp barcode streaks on ANY angle!)
@@ -627,6 +646,12 @@ export class ParkBenchLivingWorld {
              col = mix(col, upperSkyCol, skyDomeT);
            }
 
+           // Stage 4 Studio Monitor / PiP / Diagonal-Split Figure-Ground Separation (rich golden-hour bokeh depth!)
+           if (uStudioMonitorBackdrop > 0.5) {
+             float monVig = smoothstep(0.12, 0.70, abs(clampedU - 0.5) * 1.85);
+             col *= mix(0.78, 0.58, monVig);
+           }
+
            // Broadcast Director subtle drama edge vignette (0 extra draw calls!)
            if (uTensionVignette > 0.001) {
              float edgeDram = smoothstep(0.28, 0.92, abs(clampedU - 0.5) * 2.0);
@@ -636,7 +661,7 @@ export class ParkBenchLivingWorld {
            diffuseColor.rgb = col;`,
         );
     };
-    this.skyMat.customProgramCacheKey = () => 'park-overlook-v8';
+    this.skyMat.customProgramCacheKey = () => 'park-overlook-v9';
     this.skyMesh = new THREE.Mesh(this.skyGeom, this.skyMat);
     this.skyMesh.name = 'ParkBenchSkyDome';
     this.skyMesh.frustumCulled = false;
@@ -930,6 +955,16 @@ export class ParkBenchLivingWorld {
     const hideExtras = Boolean(backdropOnly);
     this.waterMesh.visible = !hideExtras;
     this.foliageMesh.visible = !hideExtras;
+  }
+
+  /** Stage 4: Activates f/2.0 studio bokeh & deepened background contrast inside PiP, Dual/3-Up Monitors & Diagonal Split passes. */
+  public setStudioMonitorBackdrop(active: boolean): void {
+    this.studioMonitorBackdropUniform.value = active ? 1.0 : 0.0;
+  }
+
+  /** Stage 4 Non-Cloned Studio Monitor Sightline Shift (world-X offset so West/North/East monitors frame distinct Park overlook angles!). */
+  public setMonitorBackdropShift(shiftX: number): void {
+    this.monitorBackdropShiftUniform.value = Number.isFinite(shiftX) ? shiftX : 0.0;
   }
 
   public setAtmosphereMood(mood: ResolvedAtmosphereMood): void {

@@ -29,6 +29,21 @@ function generateBuildId() {
   return `${stamp}-g4`;
 }
 
+function writeFileWithRetry(filePath, content, maxAttempts = 8) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      fs.writeFileSync(filePath, content, 'utf8');
+      return;
+    } catch (err) {
+      if (attempt >= maxAttempts) throw err;
+      const waitUntil = Date.now() + attempt * 120;
+      while (Date.now() < waitUntil) {
+        // brief synchronous backoff for transient Windows reader locks
+      }
+    }
+  }
+}
+
 function main() {
   const pkg = readJsonSafe(path.join(ROOT, 'package.json')) ?? { version: '2.0.0' };
   const distDir = path.join(ROOT, 'dist');
@@ -64,7 +79,7 @@ function main() {
   if (!fs.existsSync(distDir)) {
     fs.mkdirSync(distDir, { recursive: true });
   }
-  fs.writeFileSync(distVersionPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  writeFileWithRetry(distVersionPath, `${JSON.stringify(payload, null, 2)}\n`);
 
   // [BUG-RA-P0-01] Hard fail-closed buildId parity invariant (prevents infinite PWA reload loops!)
   if (indexJsSrc && !indexJsSrc.includes(payload.buildId)) {
@@ -84,7 +99,7 @@ function main() {
     }
   }
   // Sync public/version.json cleanly after dist/ passes parity so dev/local stays aligned too
-  fs.writeFileSync(publicVersionPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+  writeFileWithRetry(publicVersionPath, `${JSON.stringify(payload, null, 2)}\n`);
   console.log(
     `[stamp-version] Stamped & parity-verified ${distVersionPath}: buildId=${payload.buildId} version=${payload.version} (index=${indexJsName ?? 'none'})`,
   );

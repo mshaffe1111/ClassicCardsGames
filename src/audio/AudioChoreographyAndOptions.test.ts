@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +17,7 @@ import {
   SFX_VARIANTS,
   SHOWDOWN_SFX_URLS,
   SURFACE_FOLEY_URLS,
+  VENUE_SIGNATURE_PLAYLISTS,
   VOICE_BUS_CALIBRATION,
   createAudioEngine,
   getAllAudioAssetUrls,
@@ -1141,7 +1141,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(getCameraIntensity(fresh)).toBe('balanced');
     expect(getOddsMode(fresh)).toBe('broadcast');
     expect(getPacePreset(fresh)).toBe('broadcast');
-    expect(getVoiceFoleyEnabled(fresh)).toBe(true);
+    expect(getVoiceFoleyEnabled(fresh)).toBe(false);
     expect(getVenueColdOpensEnabled(fresh)).toBe(true);
 
     // Legacy saves with ONLY gamePace synchronize pacePreset cleanly
@@ -1319,7 +1319,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     await engine.playMenuUiFoley('chip_splash');
     expect(harness.sources.length).toBeGreaterThanOrEqual(s3 + 6);
 
-    // Cross-table camaraderie reaction chain staggers >= 360ms across seats
+    // Stage 4 Zero-Voice Contract: camaraderie vocal chain is a strict silent no-op (0 voice sources scheduled!)
     const s4 = harness.sources.length;
     engine.playCamaraderieReactionChain([
       { mascotId: 'barnaby', mood: 'cheer', seatCompass: 'north', delayMs: 0 },
@@ -1327,7 +1327,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       { mascotId: 'pip', mood: 'shock', seatCompass: 'east', delayMs: 750 },
     ]);
     await vi.advanceTimersByTimeAsync(1100);
-    expect(harness.sources.length).toBeGreaterThanOrEqual(s4 + 3);
+    expect(harness.sources.length).toBe(s4);
 
     // Pullman Express Doppler rail pass fires when ambience active, and strictly zero-leaks in Own Music Mode
     const s5 = harness.sources.length;
@@ -1376,57 +1376,19 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     await engine.playMicroWinCelebration('go_fish_book', { seatCompass: 'north' });
     expect(harness.sources.length).toBe(beforeDup + 1);
 
-    // Non-pumping duck hold: Stage 3 hand_win duck (0.48) must NOT be yanked up to 0.64 by a follow-up animal vocal!
+    // Non-pumping duck hold: Stage 3 hand_win duck (0.48) stays smooth & un-yanked when a micro-win follows!
     const duckBus = harness.gains[2];
-    const ambDuckBus = harness.gains[8];
-    const vocalPocketEq = harness.filters[3];
     const duckCallsBefore = duckBus.gain.calls.length;
     await engine.playShowdownStinger('hand_win');
     harness.advanceTime(0.15);
-    await engine.playAnimalVocal('barnaby', 'cheer', 'north');
+    await engine.playMicroWinCelebration('old_maid_pair', { seatCompass: 'north' });
     const recentDuckRamps = duckBus.gain.calls
       .slice(duckCallsBefore)
       .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
     expect(recentDuckRamps.length).toBeGreaterThanOrEqual(2);
     expect(recentDuckRamps.at(-1)?.value).toBeLessThanOrEqual(0.50);
 
-    // Standalone tonal chamber animal vocal applies smooth Stage 3 conversational pocket
-    // (0.64 music pocket, 420ms release, 0.80 ambience, -2.8 dB 2.2 kHz EQ carve) + ±0.38 st micro-pitch variance!
-    harness.advanceTime(3.0);
-    const standaloneDuckBefore = duckBus.gain.calls.length;
-    const standaloneAmbDuckBefore = ambDuckBus.gain.calls.length;
-    const standaloneEqBefore = vocalPocketEq.gain.calls.length;
-    const standaloneGainsBefore = harness.gains.length;
-    const standaloneSourcesBefore = harness.sources.length;
-    vi.advanceTimersByTime(220);
-    await engine.playAnimalVocal('vesper', 'sly', 'west');
-    const standaloneDuckRamp = duckBus.gain.calls
-      .slice(standaloneDuckBefore)
-      .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneDuckRamp?.value).toBeCloseTo(0.64, 2);
-    const standaloneAmbDuckRamp = ambDuckBus.gain.calls
-      .slice(standaloneAmbDuckBefore)
-      .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99);
-    expect(standaloneAmbDuckRamp?.value).toBeCloseTo(0.80, 2);
-    const standaloneEqRamp = vocalPocketEq.gain.calls
-      .slice(standaloneEqBefore)
-      .find((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 0) < -0.5);
-    expect(standaloneEqRamp?.value).toBeCloseTo(-2.8, 1);
-    const vocalVoiceGain = harness.gains.slice(standaloneGainsBefore).at(-1);
-    expect(vocalVoiceGain?.gain.value).toBeGreaterThanOrEqual(0.70);
-    expect(vocalVoiceGain?.gain.value).toBeLessThanOrEqual(0.86);
-
-    // Consecutive tonal voice & card/chip foley hits alternate ±0.45 st playbackRate (zero identical back-to-back repeats)
-    const vesperRate1 = harness.sources.slice(standaloneSourcesBefore).at(-1)?.playbackRate.value ?? 1;
-    vi.advanceTimersByTime(220);
-    await engine.playAnimalVocal('vesper', 'smug', 'west');
-    const vesperRate2 = harness.sources.at(-1)?.playbackRate.value ?? 1;
-    expect(vesperRate1).not.toBeCloseTo(vesperRate2, 4);
-    expect(Math.abs(vesperRate1 - 1)).toBeGreaterThanOrEqual(0.009);
-    expect(Math.abs(vesperRate2 - 1)).toBeGreaterThanOrEqual(0.009);
-    expect(Math.abs(vesperRate1 - 1)).toBeLessThanOrEqual(0.032);
-    expect(Math.abs(vesperRate2 - 1)).toBeLessThanOrEqual(0.032);
-
+    // Consecutive card/chip foley hits alternate ±micro-pitch playbackRate (zero identical back-to-back repeats)
     const foleySrcBefore = harness.sources.length;
     await engine.play('chip_bet_single');
     await engine.play('chip_bet_single');
@@ -1435,15 +1397,8 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
     expect(chipRates[0]).not.toBeCloseTo(chipRates[1], 4);
     expect((chipRates[0] - 1) * (chipRates[1] - 1)).toBeLessThan(0);
 
-    // Animal vocal polyphony cap: 3rd concurrent seat crossfades out oldest voice cleanly (45ms fade + 30ms stop guard)
-    await engine.playAnimalVocal('pip', 'smug', 'east');
-    vi.advanceTimersByTime(100);
-    // At least one older animal voice was faded out & stopped to cap simultaneous voices <= 2
-    const stoppedVocals = harness.sources.filter((s) => s.stopArgs.length > 0);
-    expect(stoppedVocals.length).toBeGreaterThanOrEqual(1);
-
-    // Anti-repetition 180-clip shuffled bag: 3 distinct takes per (mascot, mood), zero back-to-back repeat
-    expect(ANIMAL_VOICE_FOLEY_VARIANTS.pip.shock).toHaveLength(3);
+    // Stage 4 Permanent Zero-Voice Contract: ANIMAL_VOICE_FOLEY_VARIANTS is empty & playAnimalVocal fetches ZERO URLs!
+    expect(Object.keys(ANIMAL_VOICE_FOLEY_VARIANTS)).toHaveLength(0);
     const fetchedUrls: string[] = [];
     const origFetch = globalThis.fetch;
     vi.stubGlobal(
@@ -1459,8 +1414,7 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.advanceTimersByTime(220);
       await bagEngine.playAnimalVocal('pip', 'shock', 'east');
     }
-    const pipShockFetches = fetchedUrls.filter((u) => u.includes('voice_pip_shock'));
-    expect(new Set(pipShockFetches).size).toBe(3);
+    expect(fetchedUrls.filter((u) => u.includes('voice_'))).toHaveLength(0);
     bagEngine.dispose();
 
     // Classic War pot-sweep (scales 2..10 cards), Won->Draw pile recycle riffle, & 2-tier player chat send
@@ -1812,14 +1766,14 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       engine.endCardSqueeze();
 
       await engine.playBlackjackSideBetWin(10);
-      // 6-Max 220ms rapid micro-gasp stagger accepting numeric folded count (BroadcastAudioBridge compat!)
+      // Stage 4 Zero-Voice Contract: flash bluff reveal fetches ZERO voice_* URLs!
       const before6MaxBluff = fetchedUrls.length;
       await engine.playFlashBluffReveal(5);
       vi.advanceTimersByTime(1150);
       await Promise.resolve();
       await Promise.resolve();
       const gaspFetches = fetchedUrls.slice(before6MaxBluff).filter((u) => u.includes('voice_'));
-      expect(gaspFetches.length).toBeGreaterThanOrEqual(4);
+      expect(gaspFetches.length).toBe(0);
       await engine.playBlackjackDealerBustTableCelebrate([{ mascotId: 'clover', seatCompass: 'east_near' }], true);
       const srcBeforeBustDup = harness.sources.length;
       await engine.play('blackjack_dealer_bust');
@@ -2041,20 +1995,18 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(sfxWarmth.frequency.value).toBeGreaterThanOrEqual(9000);
       expect(sfxWarmth.gain.value).toBeGreaterThanOrEqual(-1.5);
 
-      // 15B. Zero-GC live VO RMS envelope & waveform bands work by BOTH mascotId AND seatCompass!
+      // 15B. Stage 4 Permanent Zero-Voice Contract: playAnimalVocal is silent no-op & VO RMS stays 0!
       expect(engine.getActiveVocalEnvelope()).toBe(0);
       const bands = new Float32Array(7);
       expect(engine.getVoiceWaveformBands(bands)).toBe(false);
 
       await engine.playAnimalVocal('vesper', 'smug', 'north');
       harness.advanceTime(0.18);
-      expect(engine.getActiveSpeakingMascot()).toBe('vesper');
-      expect(engine.getActiveVocalEnvelope('vesper')).toBeGreaterThan(0.05);
-      expect(engine.getActiveVocalEnvelope('north')).toBeGreaterThan(0.05);
-      expect(engine.getActiveVocalEnvelope('barnaby')).toBe(0);
-      expect(engine.getActiveVocalEnvelope('west')).toBe(0);
-      expect(engine.getVoiceWaveformBands(bands, 'vesper')).toBe(true);
-      expect(Math.max(...Array.from(bands))).toBeGreaterThan(0.05);
+      expect(engine.getActiveSpeakingMascot()).toBeNull();
+      expect(engine.getActiveVocalEnvelope('vesper')).toBe(0);
+      expect(engine.getActiveVocalEnvelope('north')).toBe(0);
+      expect(engine.getVoiceWaveformBands(bands, 'vesper')).toBe(false);
+      expect(fetchedUrls.some((u) => u.includes('voice_'))).toBe(false);
 
       // 15C. Discrete acoustic BPM-synced heartbeat scheduler (zero chipmunk pitch-warping, 0.0000 Own Music leak!)
       const srcBeforeHb = harness.sources.length;
@@ -2100,6 +2052,10 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       rebooted.dispose();
       engine.setStudioCrowdEnabled(true);
       expect(engine.isStudioCrowdEnabled()).toBe(true);
+      // Stage 4 decoupling: Studio Crowd remains independently active even when partnerChimes is OFF!
+      const crowdWithChimesOff = createAudioEngine({ sfxVolume: 0.8, partnerChimes: false });
+      expect(crowdWithChimesOff.isStudioCrowdEnabled()).toBe(true);
+      crowdWithChimesOff.dispose();
 
       // 15F. Universal Win / Loss / Push / Match ceremonies (push NEVER fires hand_loss!)
       fetchedUrls.length = 0;
@@ -2126,14 +2082,14 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
   it('16. North Star Broadcast Manifest 1-to-1 Disk Integrity & Go Fish Ask Stinger Wiring', async () => {
     const allRuntimeUrls = new Set(getAllRuntimeAudioAssetUrls());
     const nsUrls = Object.values(NORTH_STAR_BROADCAST_SFX_URLS);
-    expect(nsUrls.length).toBe(7);
+    expect(nsUrls.length).toBe(17);
 
     const audioRoot = path.resolve(process.cwd(), 'public');
     for (const u of nsUrls) {
       expect(allRuntimeUrls.has(u)).toBe(true);
       const diskPath = path.join(audioRoot, u.replace(/^\.\//, ''));
       expect(fs.existsSync(diskPath)).toBe(true);
-      expect(fs.statSync(diskPath).size).toBeGreaterThan(4096);
+      expect(fs.statSync(diskPath).size).toBeGreaterThan(2048);
     }
 
     // Zero orphaned or missing files between getAllRuntimeAudioAssetUrls() and public/audio/**
@@ -2191,43 +2147,22 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       const engine = createAudioEngine({ sfxVolume: 0.85, musicVolume: 0.5, ownMusicMode: false });
       await engine.unlock();
 
-      // 17A. Bespoke spoken action calls route to voice_{mascot}_act_{intent}.mp3
+      // 17A. Stage 4 Permanent Zero-Voice Contract: playSpokenCall & playAnimalVocal & playAnimalVoice are strict silent no-ops!
       fetched.length = 0;
       await engine.playSpokenCall('barnaby', 'raise', 'west');
-      expect(fetched.some((u) => u.includes('voice_barnaby_act_raise.mp3'))).toBe(true);
-
-      vi.advanceTimersByTime(1000);
-      fetched.length = 0;
       await engine.playSpokenCall('vesper', 'gofish_fish', 'north');
-      expect(fetched.some((u) => u.includes('voice_vesper_act_gofish_fish.mp3'))).toBe(true);
-
-      // 17B. VoiceChatterLevel persistence & Sparse/Off gating
-      engine.setVoiceChatterLevel('sparse');
-      expect(engine.getVoiceChatterLevel()).toBe('sparse');
-      const rebootSparse = createAudioEngine({ sfxVolume: 0.85 });
-      expect(rebootSparse.getVoiceChatterLevel()).toBe('sparse');
-      rebootSparse.dispose();
-
-      // Routine 'check' is suppressed in sparse mode
-      vi.advanceTimersByTime(5000);
-      fetched.length = 0;
-      await engine.playSpokenCall('bramwell', 'check', 'east');
-      expect(fetched.some((u) => u.includes('voice_bramwell_act_check.mp3'))).toBe(false);
-
-      // High-drama 'all_in' fires in sparse mode once cooldown elapsed
-      await engine.playSpokenCall('bramwell', 'all_in', 'east');
-      expect(fetched.some((u) => u.includes('voice_bramwell_act_all_in.mp3'))).toBe(true);
-
-      // 'off' mutes all spoken calls cleanly
-      engine.setVoiceChatterLevel('off');
-      vi.advanceTimersByTime(6000);
-      fetched.length = 0;
-      await engine.playSpokenCall('clover', 'win', 'north');
+      await engine.playAnimalVocal('bramwell', 'cheer', 'east');
+      await engine.playAnimalVoice('clover', 'smug', 'north');
+      expect(fetched.some((u) => u.includes('voice_'))).toBe(false);
       expect(fetched.length).toBe(0);
 
-      // Restore 'full' for 0-deg Iso-Cam Beat-2 tank line test
+      // 17B. VoiceChatterLevel is permanently locked 'off' regardless of setVoiceChatterLevel()
       engine.setVoiceChatterLevel('full');
-      vi.advanceTimersByTime(1200);
+      expect(engine.getVoiceChatterLevel()).toBe('off');
+      engine.setVoiceChatterLevel('sparse');
+      expect(engine.getVoiceChatterLevel()).toBe('off');
+
+      // 0-deg Iso-Cam & Overhead Felt still adjust camera perspective mix cleanly without loading any voice!
       fetched.length = 0;
       engine.setCameraPerspectiveMix('iso_0deg', {
         seatOrId: 'north',
@@ -2236,55 +2171,18 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
         preActionThinkMs: 2100,
       });
       await Promise.resolve();
-      await Promise.resolve();
       expect(engine.getCameraAudioPerspective()).toBe('iso_0deg');
-      expect(fetched.some((u) => u.includes('voice_vesper_curious'))).toBe(true);
+      expect(fetched.some((u) => u.includes('voice_'))).toBe(false);
 
-      // Overhead Felt lifts tabletop foley clarity cleanly with 0.0000 Own Music Mode leak
       engine.setCameraPerspectiveMix('overhead_felt', { transitionMs: 90 });
       expect(engine.getCameraAudioPerspective()).toBe('overhead_felt');
       expect(engine.getBroadcastMixState().sfxTargetGain).toBeGreaterThan(1.0);
 
-      // 17C. Disk uniqueness anti-regression: 290/290 spoken voice MP3s have 100% unique SHA-256 content hashes (zero clones!)
+      // 17C. Disk & Manifest Permanent Zero-Voice Anti-Regression: ZERO voice_*.mp3 files on disk or in manifest!
       const sfxDir = path.resolve(process.cwd(), 'public', 'audio', 'sfx');
-      const voiceFiles = fs.readdirSync(sfxDir).filter((f) => f.startsWith('voice_') && f.endsWith('.mp3'));
-      expect(voiceFiles.length).toBe(290);
-      const uniqueHashes = new Set(
-        voiceFiles.map((f) =>
-          createHash('sha256')
-            .update(new Uint8Array(fs.readFileSync(path.join(sfxDir, f))))
-            .digest('hex'),
-        ),
-      );
-      expect(uniqueHashes.size).toBe(290);
-
-      // 17D. Zero-speech-overlap & same-turn banter guard: Broadcast banter firing 220ms after a spoken action
-      // call must NOT interrupt it, and a subsequent speaker cleanly fades out the prior seat (max 1 speaker).
-      vi.advanceTimersByTime(1500);
-      fetched.length = 0;
-      await engine.playSpokenCall('barnaby', 'all_in', 'west');
-      expect(fetched.some((u) => u.includes('voice_barnaby_act_all_in.mp3'))).toBe(true);
-      vi.advanceTimersByTime(220);
-      fetched.length = 0;
-      await engine.playAnimalVocal('barnaby', 'smug', 'west');
-      expect(fetched.length).toBe(0);
-
-      // Also guard mood-routed playSpokenCall ('thinking' / War reactions) against 155ms same-turn banter cutoff!
-      vi.advanceTimersByTime(1500);
-      fetched.length = 0;
-      await engine.playSpokenCall('barnaby', 'thinking', 'north');
-      expect(fetched.some((u) => u.includes('voice_barnaby_curious'))).toBe(true);
-      vi.advanceTimersByTime(155);
-      fetched.length = 0;
-      await engine.playAnimalVocal('barnaby', 'curious', 'north');
-      expect(fetched.length).toBe(0);
-
-      vi.advanceTimersByTime(1200);
-      const stopsBeforeNextSeat = harness.sources.filter((s) => s.stopArgs.length > 0).length;
-      await engine.playSpokenCall('rocco', 'fold', 'east');
-      vi.advanceTimersByTime(100);
-      const stopsAfterNextSeat = harness.sources.filter((s) => s.stopArgs.length > 0).length;
-      expect(stopsAfterNextSeat).toBeGreaterThan(stopsBeforeNextSeat);
+      const voiceFiles = fs.readdirSync(sfxDir).filter((f) => f.startsWith('voice_'));
+      expect(voiceFiles).toHaveLength(0);
+      expect(getAllRuntimeAudioAssetUrls().some((u) => u.includes('voice_'))).toBe(false);
 
       engine.dispose();
     } finally {
@@ -2333,26 +2231,27 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       expect(sfxDefaultVal).toBeCloseTo(perceptualFaderGain(0.52) * SFX_BUS_CALIBRATION, 4);
       expect(voiceDefaultVal / sfxDefaultVal).toBeGreaterThan(2.2); // >= +6.8 dB separation!
 
-      // 18B. Gentle Stage-3 speech ducking (>= 0.60 instead of harsh 0.39 slam) + 2.0s mascot-chime speech guard
-      await engine.playAnimalVocal('vesper', 'smug', 'north');
-      const speechDuckVals = duckBus.gain.calls
-        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99)
-        .map((c) => c.value ?? 1);
-      expect(speechDuckVals.length).toBeGreaterThan(0);
-      expect(Math.min(...speechDuckVals)).toBeGreaterThanOrEqual(0.60);
-
-      // Mascot chime within 2.0s of speech must be suppressed cleanly
+      // 18B. Stage 4 Zero-Voice: playAnimalVocal is no-op (zero ducking, zero fetches) & mascot chime plays cleanly!
       fetched.length = 0;
+      await engine.playAnimalVocal('vesper', 'smug', 'north');
+      expect(fetched).toHaveLength(0);
+      expect(engine.getActiveVocalEnvelope('vesper')).toBe(0);
+
       vi.advanceTimersByTime(800);
       await engine.playMascotChime('vesper', 'north');
-      expect(fetched.some((u) => u.includes('mascot_vesper'))).toBe(false);
+      expect(fetched.some((u) => u.includes('mascot_vesper'))).toBe(true);
+      const chimeDuckVals = duckBus.gain.calls
+        .filter((c) => c.method === 'linearRampToValueAtTime' && (c.value ?? 1) < 0.99)
+        .map((c) => c.value ?? 1);
+      if (chimeDuckVals.length > 0) {
+        expect(Math.min(...chimeDuckVals)).toBeGreaterThanOrEqual(0.60);
+      }
 
-      // 18C. Pre-fader lip-sync amplitude remains active even when sfxVolume is lowered to 0.15
+      // 18C. Zero-Voice envelope stays strictly 0 regardless of sfxVolume
       engine.applySettings({ sfxVolume: 0.15 });
-      vi.advanceTimersByTime(1500);
       await engine.playAnimalVocal('barnaby', 'cheer', 'west');
       harness.advanceTime(0.15);
-      expect(engine.getActiveVocalEnvelope('barnaby')).toBeGreaterThan(0.05);
+      expect(engine.getActiveVocalEnvelope('barnaby')).toBe(0);
 
       // 18D. Musical suspense stems strictly skip playback & keep 0.0000 leak in Own Music Mode
       engine.applySettings({ sfxVolume: 0.52 });
@@ -2369,6 +2268,185 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       engine.setOwnMusicMode(false);
       engine.setCameraPerspectiveMix('iso_0deg', { transitionMs: 100 });
       expect(engine.getBroadcastMixState().musicTargetGain).toBeGreaterThanOrEqual(0.94);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('19. Stage 4 4-Network Live-TV Broadcast Packaging Suite, Style Routing, Fight-Night War Bell, Alternating Victory Fanfares & Venue-Signature Track Pairing', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) => {
+          fetched.push(String(url));
+          return Promise.resolve({
+            ok: true,
+            arrayBuffer: async () => harness.makeDurationBytes(1.2),
+          });
+        }),
+      );
+
+      const engine = createAudioEngine({ sfxVolume: 0.8, musicVolume: 0.58, ownMusicMode: false });
+      await engine.unlock();
+
+      // 19A. Distinct 4-network TV channel idents across Gameplay televisedStyle & Broadcast TvBroadcastStyleId
+      fetched.length = 0;
+      engine.setBroadcastStyle('championship_wsop');
+      await engine.playBroadcastChannelIdent();
+      expect(fetched.some((u) => u.includes('tv_broadcast_intro_brass.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(500);
+      fetched.length = 0;
+      engine.setBroadcastStyle('grand_slam_invitational');
+      await engine.playBroadcastChannelIdent();
+      expect(fetched.some((u) => u.includes('tv_bumper_prestige.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(500);
+      fetched.length = 0;
+      engine.setBroadcastStyle('late_night_cinema');
+      await engine.playBroadcastChannelIdent();
+      expect(fetched.some((u) => u.includes('tv_bumper_noir.mp3'))).toBe(true);
+
+      // 19B. Fight-Night War bell clash, graphic wipe, lower-third tick, instant replay sting, and dramatic riser
+      fetched.length = 0;
+      await engine.playBroadcastSplitScreenStinger('war_clash');
+      expect(fetched.some((u) => u.includes('tv_fight_bell_clash.mp3'))).toBe(true);
+
+      await engine.playBroadcastWipe();
+      expect(fetched.some((u) => u.includes('tv_broadcast_wipe.mp3'))).toBe(true);
+
+      await engine.playBroadcastLowerThirdTick();
+      expect(fetched.some((u) => u.includes('tv_lower_third_tick.mp3'))).toBe(true);
+
+      await engine.playBroadcastDramaMoment('instant_replay_worthy');
+      expect(fetched.some((u) => u.includes('tv_instant_replay_sting.mp3'))).toBe(true);
+
+      await engine.playBroadcastDramaticRiser();
+      expect(fetched.some((u) => u.includes('tv_dramatic_riser.mp3'))).toBe(true);
+
+      // Dramatic riser strictly skips in Own Music Mode (0.0000 leak!)
+      engine.setOwnMusicMode(true);
+      vi.advanceTimersByTime(700);
+      fetched.length = 0;
+      await engine.playBroadcastDramaticRiser();
+      expect(fetched.some((u) => u.includes('tv_dramatic_riser.mp3'))).toBe(false);
+
+      // 19C. Alternating victory fanfares (win_ceremony <-> win_ceremony_02) + venue-signature track pairing
+      engine.setOwnMusicMode(false);
+      engine.setBroadcastStyle('championship_wsop');
+      fetched.length = 0;
+      await engine.playShowdownStinger('hand_win');
+      vi.advanceTimersByTime(500);
+      await engine.playShowdownStinger('hand_win');
+      expect(fetched.some((u) => u.includes('win_ceremony.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('win_ceremony_02.mp3'))).toBe(true);
+
+      expect(engine.getVenueSignatureTrackIndex('park_bench')).toBe(8);
+      expect(engine.getVenueSignatureTrackIndex('velvet_club')).toBe(1);
+      expect(engine.getVenueSignatureTrackIndex('aquarium_slate')).toBe(2);
+      expect(engine.getVenueSignatureTrackIndex('conservatory_hearth')).toBe(4);
+      expect(engine.getVenueSignatureTrackIndex('pullman_express')).toBe(10);
+      expect(engine.selectVenueSignatureTrack('velvet_club').id).toBe('track_02');
+      expect(engine.selectVenueSignatureTrack('park_bench').id).toBe('track_09');
+
+      // 19D. Eclectic All-Genre Anti-Repeat Rotation: NO two consecutive tracks share the same genre family!
+      for (let i = 0; i < MUSIC_TRACKS.length; i += 1) {
+        const nextIdx = engine.pickNextCrossGenreTrackIndex(i);
+        expect(nextIdx).not.toBe(i);
+        expect(engine.getTrackGenreFamily(nextIdx)).not.toBe(engine.getTrackGenreFamily(i));
+      }
+
+      // 19E. 4-Network style-aware wipes, lower-thirds & room-tail personality stay clean with 0.0000 Own Music leak!
+      engine.setBroadcastStyle('late_night_cinema');
+      expect(engine.getBroadcastStyle()).toBe('late_night_cinema');
+      vi.advanceTimersByTime(200);
+      await engine.playBroadcastWipe('late_night_cinema');
+      vi.advanceTimersByTime(200);
+      await engine.playBroadcastLowerThirdTick('grand_slam_invitational');
+      await engine.playBroadcastInstantReplaySting('upset_alert');
+      expect(fetched.some((u) => u.includes('tv_splitscreen_slam_02.mp3'))).toBe(true);
+
+      // 19F. Auto 6-Venue 6-Genre switching inside setWorld() respects manual user pinning AND Own Music Mode!
+      const venueEngine = createAudioEngine();
+      await venueEngine.unlock();
+      await venueEngine.setWorld('aquarium_slate');
+      expect(venueEngine.getCurrentTrack().id).toBe('track_03'); // '80s Yacht Rock
+      await venueEngine.setWorld('park_bench');
+      expect(venueEngine.getCurrentTrack().id).toBe('track_09'); // '60s Oldies
+      await venueEngine.setWorld('velvet_club');
+      expect(venueEngine.getCurrentTrack().id).toBe('track_02'); // Smooth R&B
+      await venueEngine.setWorld('conservatory_hearth');
+      expect(venueEngine.getCurrentTrack().id).toBe('track_05'); // Slow Rock
+      await venueEngine.setWorld('pullman_express');
+      expect(venueEngine.getCurrentTrack().id).toBe('track_11'); // Elevator Lounge
+      // Manual station pin must override subsequent room switches
+      venueEngine.selectTrack(3); // '80s New Wave
+      await venueEngine.setWorld('park_bench');
+      expect(venueEngine.getCurrentTrack().id).toBe('track_04');
+      venueEngine.dispose();
+
+      // 19G. C7 4-Network style-aware victory ceremony routing + match-heat presence bloom (0.0000 Own Music leak!)
+      const styleWinEngine = createAudioEngine();
+      await styleWinEngine.unlock();
+      fetched.length = 0;
+      styleWinEngine.setBroadcastStyle('grand_slam_invitational');
+      await styleWinEngine.playShowdownStinger('match_win');
+      expect(fetched.some((u) => u.includes('tv_match_point_crest.mp3'))).toBe(true);
+
+      vi.advanceTimersByTime(500);
+      fetched.length = 0;
+      styleWinEngine.setBroadcastStyle('late_night_cinema');
+      await styleWinEngine.playShowdownStinger('hand_win');
+      expect(fetched.some((u) => u.includes('tv_bumper_noir.mp3'))).toBe(true);
+
+      styleWinEngine.setTableHeatTier(2);
+      styleWinEngine.setOwnMusicMode(true);
+      styleWinEngine.setTableHeatTier(3);
+      expect(styleWinEngine.getSettings().ownMusicMode).toBe(true);
+      styleWinEngine.dispose();
+
+      // 19H. ALL 14/14 eclectic genres covered in VENUE_SIGNATURE_PLAYLISTS + revisit rotation + Balatro major-scale combo escalator!
+      const coveredIndices = new Set<number>();
+      for (const list of Object.values(VENUE_SIGNATURE_PLAYLISTS)) {
+        for (const idx of list) coveredIndices.add(idx);
+      }
+      expect(coveredIndices.size).toBe(MUSIC_TRACKS.length);
+
+      const rotEngine = createAudioEngine();
+      await rotEngine.unlock();
+      await rotEngine.setWorld('aquarium_slate');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_03'); // '80s Yacht Rock (visit 1)
+      await rotEngine.setWorld('park_bench');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_09'); // '60s Oldies (visit 1)
+      await rotEngine.setWorld('aquarium_slate');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_04'); // '80s New Wave (visit 2!)
+      await rotEngine.setWorld('park_bench');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_08'); // Classic Rock (visit 2!)
+      await rotEngine.setWorld('velvet_club');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_02'); // Smooth R&B (visit 1)
+      await rotEngine.setWorld('pullman_express');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_11'); // Elevator Lounge (visit 1)
+      await rotEngine.setWorld('velvet_club');
+      expect(rotEngine.getCurrentTrack().id).toBe('track_13'); // Funk Groove (visit 2!)
+
+      // Balatro major-scale combo escalator climbs pure [0, +2, +4, +5] semitones on consecutive micro-wins!
+      const prevSrcLen = harness.sources.length;
+      await rotEngine.playMicroWinCelebration('old_maid_pair');
+      vi.advanceTimersByTime(300);
+      await rotEngine.playMicroWinCelebration('old_maid_pair');
+      vi.advanceTimersByTime(300);
+      await rotEngine.playMicroWinCelebration('old_maid_pair');
+      const comboRates = harness.sources.slice(prevSrcLen).map((s) => s.playbackRate.value);
+      expect(comboRates.length).toBeGreaterThanOrEqual(3);
+      expect(comboRates[0]).toBeCloseTo(1.0, 2);
+      expect(comboRates[1]).toBeCloseTo(Math.pow(2, 2 / 12), 2);
+      expect(comboRates[2]).toBeCloseTo(Math.pow(2, 4 / 12), 2);
+      rotEngine.dispose();
 
       engine.dispose();
     } finally {

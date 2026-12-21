@@ -94,13 +94,16 @@ export function getTablePaceMultiplier(
   return TABLE_PACE_MULTIPLIERS[norm];
 }
 
-/** Stage 3 4-Beat TV Acting Rhythm pre-action think pause bounds at Broadcast (1.00×) pace (ms). */
-export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1250;
-export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1850;
-export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1850;
-export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 2600;
-export const PRE_ACTION_THINK_TANK_MIN_MS = 2600;
-export const PRE_ACTION_THINK_TANK_MAX_MS = 3800;
+/** Stage 4 natural organic human think pause bounds at Broadcast (1.00×) pace (ms): quick confident `1.0–1.28s` obvious plays vs `1.85–2.55s` genuine decisions! */
+export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1000;
+export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1280;
+export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1450;
+export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 1950;
+export const PRE_ACTION_THINK_TANK_MIN_MS = 1850;
+export const PRE_ACTION_THINK_TANK_MAX_MS = 2550;
+
+/** Stage 4 hard character cap for crisp zero-word-salad Action Statement headlines. */
+export const ACTION_STATEMENT_MAX_CHARS = 38;
 
 /** Beat 4 calm post-action read/reaction hold bounds at Broadcast (1.00×) pace (ms). */
 export const POST_ACTION_HOLD_MIN_MS = 1650;
@@ -963,8 +966,84 @@ export type RecommendedCameraBeatKind =
   | 'iso_actor_0deg'
   | 'overhead_felt'
   | 'split_duel'
+  | 'diagonal_split'
   | 'pip_react'
   | 'wide_rare';
+
+/** Stage 4 Structured Action Statement outcome taxonomy (ZERO word salad across all 8 games). */
+export type ActionStatementOutcomeKind =
+  | 'ask'
+  | 'response'
+  | 'play'
+  | 'bet'
+  | 'win'
+  | 'loss'
+  | 'push'
+  | 'special';
+
+export type ActionStatementTone = 'gold' | 'emerald' | 'crimson' | 'cobalt';
+
+export type ActionStatementPhase = 'action' | 'response' | 'result';
+
+/**
+ * Stage 4 Canonical Structured Action Statement Contract (ALL 8 Games).
+ * Consumed directly by BroadcastDirector.syncNorthStarTelemetry(), BroadcastChrome's large non-blocking
+ * studio statement banner (>=18px, 0px card/face overlap), and diagonal_split camera triggers.
+ */
+export interface ActionStatementSpec {
+  /** Monotonic sequence counter guaranteeing Broadcast catches every new action cleanly. */
+  seq: number;
+  gameId: GameId;
+  /** Primary concise factual action/result statement (<= 38 chars, ZERO AI flavor essays). */
+  headline: string;
+  /** Synced 1:1 display text alias for BroadcastDirector/BroadcastChrome ingestion. */
+  text: string;
+  /** Optional Beat-2 response statement (e.g. `CLEO: "Go Fish!"` or `CLEO gives two 7s!`). */
+  responseHeadline?: string;
+  /** Synced 1:1 alias with `responseHeadline`. */
+  responseText?: string;
+  actorSeatId: string;
+  actorName: string;
+  actorMascotId?: MascotId | null;
+  targetSeatId?: string | null;
+  targetName?: string | null;
+  targetMascotId?: MascotId | null;
+  rankLabel?: string;
+  cardLabel?: string;
+  outcomeKind: ActionStatementOutcomeKind;
+  phase: ActionStatementPhase;
+  tone: ActionStatementTone;
+  /** True on CPU-vs-CPU asks, raises/all-ins/showdowns, BJ dealer reveals, Q♠ dumps, Wild-8/+2, Gin knocks/snatches, Old Maid draws, War clashes. */
+  triggerDiagonalSplit: boolean;
+  durationMs: number;
+}
+
+/** Stage 4 silent non-verbal facial/eye reaction telemetry (ZERO talking / ZERO voice audio!). */
+export type SilentReactionExpression =
+  | 'neutral'
+  | 'focus'
+  | 'surprise'
+  | 'smug'
+  | 'sweat'
+  | 'flinch'
+  | 'grin';
+
+export type SilentReactionGlanceTarget =
+  | 'own_hand'
+  | 'table_pot'
+  | 'target_rival'
+  | 'player';
+
+export interface SilentReactionTelemetry {
+  seatId: string;
+  mascotId?: MascotId;
+  expression: SilentReactionExpression;
+  glanceTarget: SilentReactionGlanceTarget;
+  /** Optional physical card-hover micro-hesitation (ms) before committing a tough decision. */
+  hoverMicroHesitationMs?: number;
+  /** Optional rival seat ID being watched when `glanceTarget === 'target_rival'`. */
+  targetSeatId?: string | null;
+}
 
 /** Semantic pre-action CPU think intensity band for Beat 2 (`650–950` / `1,100–1,600` / `1,800–2,800ms`). */
 export type PreActionThinkTier = 'routine' | 'medium' | 'tank';
@@ -1023,6 +1102,182 @@ export interface SplitDuelBeatContext {
   triggerKind: SplitDuelTriggerKind;
 }
 
+/** Wave 4.5 — 4 Canonical Studio-Wide Televised Broadcast Styles (aligned 1:1 across Gameplay, Broadcast, Mobile UI & Audio). */
+export type TelevisedBroadcastStyleId =
+  | 'championship_wsop'
+  | 'grand_slam_invitational'
+  | 'studio_showtime'
+  | 'late_night_cinema';
+
+/** Persisted user preference allowing `'auto'` (anti-repeat hand rotation) or locking any of the 4 televised packages. */
+export type BroadcastStyleId = TelevisedBroadcastStyleId | 'auto';
+
+export function normalizeBroadcastStyleId(
+  val: unknown,
+  fallback: BroadcastStyleId = 'auto',
+): BroadcastStyleId {
+  if (
+    val === 'auto' ||
+    val === 'championship_wsop' ||
+    val === 'grand_slam_invitational' ||
+    val === 'studio_showtime' ||
+    val === 'late_night_cinema'
+  ) {
+    return val;
+  }
+  return fallback;
+}
+
+/** Wave 4.5 — 5 Non-Repetitive Primetime TV Broadcast Style Packages (rotates cleanly across hands & drama beats). */
+export type TvBroadcastStyleId =
+  | 'sports_network_live'
+  | 'high_stakes_noir'
+  | 'championship_split_duel'
+  | 'tabletop_overhead_tactical'
+  | 'game_show_primetime';
+
+/** Wave 4.5 — Televised Drama Moment Classification (triggers TV wipes, Instant Replay badges & acoustic stingers!). */
+export type TvDramaMomentKind =
+  | 'heater_streak'
+  | 'trap_sprung'
+  | 'comeback_surge'
+  | 'upset_alert'
+  | 'match_point'
+  | 'instant_replay_worthy';
+
+/** Wave 4.5 — Hand-1 Televised Matchup Tale-of-the-Tape Bumper Payload (100% honest venue + seated cast archetypes). */
+export interface TvMatchupBumperSpec {
+  networkTitle: string;
+  venueSubtitle: string;
+  matchupLine: string;
+  featuredRivalArchetype: string;
+  stakesBadge: string;
+  televisedStyle: TelevisedBroadcastStyleId;
+  showOnMatchOpen: boolean;
+}
+
+/** Wave 4.5 — 12 Distinct Zero-Whiplash TV Control-Room Shot Variants (kills 2-shot repetition!). */
+export type TvCameraShotVariant =
+  | 'iso_tight_0deg'
+  | 'iso_macro_eyes'
+  | 'overhead_table_tactical'
+  | 'table_rail_pot'
+  | 'macro_card_reveal'
+  | 'diagonal_vs_slash'
+  | 'side_by_side_duel'
+  | 'triptych_3pane'
+  | 'dual_studio_monitors'
+  | 'corner_pip_reaction'
+  | 'reaction_cutaway'
+  | 'winner_spotlight_0deg';
+
+/** Wave 4.5 — Kinetic Split-Screen Geometry Rotator (never freezes on the exact same slash twice!). */
+export type TvSplitVariant =
+  | 'slash_forward'
+  | 'slash_back'
+  | 'asymmetric_65_35'
+  | 'even_50_50';
+
+/** Wave 4.5 — Spotlight Sweat Dimmer trigger for genuine high-drama peaks across ALL 8 games. */
+export interface TvSpotlightSweatSpec {
+  active: boolean;
+  /** Semantic trigger (`'poker_all_in' | 'poker_river' | 'bj_stiff_vs_ten' | 'bj_dealer_peek' | 'war_tie' | 'hearts_queen_live' | 'gin_knock_zone' | 'old_maid_final' | 'go_fish_hook' | 'crazy_one_card'`). */
+  reason: string;
+  /** 0..1 dimmer & tension spotlight intensity. */
+  intensity01: number;
+  /** Seat ID to spotlight dead-center while surrounding room dims subtly. */
+  focusSeatId?: string | null;
+}
+
+/** Wave 4.5 — Game-Show Reaction Cutaway card (off-actor bystander silent reaction on big swings!). */
+export interface TvReactionCutawaySpec {
+  seatId: string;
+  mascotId?: MascotId | null;
+  name: string;
+  expression: SilentReactionExpression;
+  /** Concise <= 24-char broadcast tag (e.g. `GUS · SWEATING`, `CLEO · PLOTTING`, `SUNNY · SHOCKED`). */
+  tag: string;
+  durationMs: number;
+}
+
+/** Wave 4.5 — Per-Game Prime-Time TV Channel Identity (8 distinct shows!). */
+export interface TvChannelIdentity {
+  code: string;
+  title: string;
+  accent: 'gold' | 'crimson' | 'emerald' | 'cobalt';
+}
+
+/** Wave 4.5 — Zero-Peeking ESPN/WSOP Live TV Lower-Third Stat Card (<= 36 chars, zero ellipsis, zero word salad). */
+export type TvLowerThirdKind =
+  | 'tale_of_the_tape'
+  | 'hot_streak'
+  | 'comeback_alert'
+  | 'lead_change'
+  | 'tactical_read'
+  | 'pressure_spike'
+  | 'rivalry_feud'
+  | 'milestone_stat';
+
+export interface TvLowerThirdStatCard {
+  id: string;
+  kind: TvLowerThirdKind;
+  /** Short <= 18-char uppercase TV eyebrow (`TALE OF THE TAPE`, `COMEBACK ALERT`, `LEAD CHANGE!`, `TACTICAL READ`). */
+  eyebrow: string;
+  /** Crisp <= 36-char zero-ellipsis fact (`WAR TERRITORY · YOU 32–20`, `Q♠ LIVE · 4 SPADES OUT`, `GUS ON 3-HAND STREAK`). */
+  headline: string;
+  tone: 'gold' | 'crimson' | 'emerald' | 'cobalt';
+  subjectSeatId?: string | null;
+}
+
+/** Wave 4.5 — Live Momentum & Game-Specific Chrome Metrics (drives Territory Bars, Deadwood Meters & ECG Waveforms). */
+export interface TvMomentumMetrics {
+  /** Smooth 0..1 live drama intensity driving SVG ECG waveforms & studio lighting. */
+  tension01: number;
+  /** 0..100 Hero table share (War deck %, Hold'em chip share %, Go Fish book share %). */
+  heroTerritoryPct?: number;
+  /** Gin Rummy Hero deadwood points & active knock limit for live Knock/Gin meter. */
+  ginHeroDeadwoodPts?: number;
+  ginKnockLimit?: number;
+  /** Hearts broken & Q♠ live flags for crimson-break studio frame shift. */
+  heartsBroken?: boolean;
+  heartsQueenLive?: boolean;
+  /** Crazy Eights active suit for suit-reactive studio frame accent. */
+  crazyActiveSuit?: Suit;
+  /** Hero consecutive wins/tricks/books/rounds streak. */
+  heroStreakCount: number;
+  /** Active hot rival streak if >= 2. */
+  rivalHotStreak?: { seatId: string; name: string; count: number } | null;
+  /** True on the exact turn table leadership flipped! */
+  leadChangedThisTurn?: boolean;
+}
+
+/** Wave 4.5 — Unified Creative Live-TV Broadcast Director Spec streamed across ALL 8 games. */
+export interface TvBroadcastDirectorSpec {
+  seq: number;
+  /** Canonical 4-package studio televised style (`championship_wsop | grand_slam_invitational | studio_showtime | late_night_cinema`). */
+  televisedStyle: TelevisedBroadcastStyleId;
+  broadcastStyle: TvBroadcastStyleId;
+  cameraShotVariant: TvCameraShotVariant;
+  splitVariant: TvSplitVariant;
+  channel: TvChannelIdentity;
+  /** Crisp <= 24-char TV corner network bug (`LIVE · WSOC · CAM 2`, `HIGH STAKES · LIVE`, `GFTV · STUDIO`). */
+  networkBugLabel: string;
+  /** Hand-1 Matchup Tale-of-the-Tape televised intro bumper tailored to active venue & seated animal archetypes. */
+  matchupBumper?: TvMatchupBumperSpec | null;
+  spotlightSweat?: TvSpotlightSweatSpec | null;
+  reactionCutaway?: TvReactionCutawaySpec | null;
+  lowerThirdStatCard?: TvLowerThirdStatCard | null;
+  /** Alias of `lowerThirdStatCard` for ergonomic Broadcast/UI destructuring. */
+  lowerThirdStat?: TvLowerThirdStatCard | null;
+  /** Semantic live drama moment trigger for TV wipes, Instant Replay badges & stingers. */
+  dramaMomentKind?: TvDramaMomentKind | null;
+  /** True on genuine highlight-reel climaxes (Double War, All-In, Q♠ Dump, Gin/Undercut, Natural 21, Hook ×2, Final-2). */
+  instantReplayWorthy?: boolean;
+  /** Optional 3-pane seat roster when `cameraShotVariant === 'triptych_3pane'`. */
+  triptychSeatIds?: [string, string, string] | null;
+  momentum: TvMomentumMetrics;
+}
+
 /**
  * Stage 3 Canonical Gameplay -> Broadcast Camera & 4-Beat TV Acting Contract.
  * Consumed by `BroadcastDirector.syncNorthStarTelemetry()` + `TableCameraOrchestrator` + `AudioEngine`:
@@ -1055,11 +1310,24 @@ export interface RecommendedCameraBeat {
   spokenIntent?: SpokenCallIntent;
   /** Concise semantic reason for audit/debug telemetry (e.g. `'poker_cpu_tank_raise'`). */
   reason?: string;
-  /** Stage 3 cross-game Split-Screen context (`leftSeatId`, `rightSeatId`, badge & headline) when `kind === 'split_duel'`. */
+  /** Stage 3 cross-game Split-Screen context (`leftSeatId`, `rightSeatId`, badge & headline) when `kind === 'split_duel' | 'diagonal_split'`. */
   splitDuelContext?: SplitDuelBeatContext | null;
+  /** Stage 4 flag requesting a dynamic `diagonal_split` slash cut between actor and target/felt. */
+  triggerDiagonalSplit?: boolean;
+  /** Wave 4.5 Creative Live-TV style & shot directives (100% additive for Broadcast & Graphics). */
+  televisedStyle?: TelevisedBroadcastStyleId;
+  broadcastStyle?: TvBroadcastStyleId;
+  cameraShotVariant?: TvCameraShotVariant;
+  splitVariant?: TvSplitVariant;
+  matchupBumper?: TvMatchupBumperSpec | null;
+  spotlightSweat?: TvSpotlightSweatSpec | null;
+  reactionCutaway?: TvReactionCutawaySpec | null;
+  dramaMomentKind?: TvDramaMomentKind | null;
+  instantReplayWorthy?: boolean;
+  triptychSeatIds?: [string, string, string] | null;
 }
 
-/** Unified North Star Vertical Slice #1 + Phase-2 TV Broadcast Telemetry bundle streamed on `TableSceneVisualState`. */
+/** Unified North Star Vertical Slice #1 + Stage 4 Zero-Word-Salad TV Broadcast Telemetry bundle streamed on `TableSceneVisualState`. */
 export interface NorthStarBroadcastTelemetry {
   tablePace: TablePaceSetting;
   /** Per-rival dynamic Heart Rate BPM list (ordered by seat for Audio/UI). */
@@ -1082,6 +1350,12 @@ export interface NorthStarBroadcastTelemetry {
   oldMaidFinalDraw?: OldMaidFinalDrawTelemetry | null;
   goFishMonitor?: GoFishBroadcastMonitorTelemetry | null;
   activeDwellCue?: BroadcastDwellCue | null;
-  /** Phase-2 4-Beat TV Acting & Straight-On 0° Multi-Camera beat guidance (ALL 8 games). */
+  /** Phase-2/Stage-4 Multi-Camera beat guidance (ALL 8 games, incl. `diagonal_split`). */
   recommendedCameraBeat?: RecommendedCameraBeat | null;
+  /** Stage 4 Crisp Zero-Word-Salad Structured Action/Output Statement (ALL 8 games). */
+  actionStatement?: ActionStatementSpec | null;
+  /** Stage 4 Silent Non-Verbal Reaction Telemetry (eye glances, subtle expressions, micro-hesitations — ZERO voice!). */
+  silentReactions?: SilentReactionTelemetry[];
+  /** Wave 4.5 Creative Multi-Style Live-TV Broadcast Director Spec (5 rotating styles, Triptych, Spotlight Sweat, Cutaways, Lower-Thirds & Momentum). */
+  tvBroadcastDirector?: TvBroadcastDirectorSpec | null;
 }

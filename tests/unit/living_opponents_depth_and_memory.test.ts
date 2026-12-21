@@ -321,23 +321,25 @@ describe('Phase 1 Living Opponents: AI Memory Integrity, Turn Reactions & Center
     const warRival = war.getVisualState().rivals[0];
     expect(['celebrate_nod', 'caught_groan', 'surprised_jolt']).toContain(warRival.decisionPosture);
 
-    // C. Centered frameless subtitle rendering & zero off-side .seat-medallion__speech yellow box
+    // C. Stage 4 Zero-Word-Salad Law: idle slow-play needles & deliberation mutters NEVER emit nagging speech slips
+    //    or off-side `.seat-medallion__speech` yellow boxes; rivals stay crisp with physical posture & silentReactions.
     const lively = new MultiGameController(makeCfg({ seed: 707, opponents: ['barnaby'] }), 'You');
     lively.setBanterFrequency('lively');
-    expect(lively.triggerSlowPlayNeedle()).toBe(true);
-    const visWithSpeech = lively.getVisualState();
-    const firstLine = visWithSpeech.rivals[0].speechSlip?.headline;
-    expect(firstLine).toBeTruthy();
+    expect(lively.triggerSlowPlayNeedle()).toBe(false);
+    const visQuiet = lively.getVisualState();
+    expect(visQuiet.rivals[0].speechSlip).toBeUndefined();
+    expect((visQuiet.silentReactions ?? []).length).toBeGreaterThan(0);
 
-    // Immediate non-high-drama deliberation mutter must NOT overwrite the protected spoken line!
-    lively.setCpuDeliberationState(visWithSpeech.rivals[0].playerId, 'thinking_hard', true, true);
-    expect(lively.getVisualState().rivals[0].speechSlip?.headline).toBe(firstLine);
+    // Deliberation state updates physical posture without spawning word-salad chatter!
+    lively.setCpuDeliberationState(visQuiet.rivals[0].playerId, 'thinking_hard', true, true);
+    const visDelib = lively.getVisualState();
+    expect(visDelib.rivals[0].speechSlip).toBeUndefined();
 
     const uiRoot = document.createElement('div');
     renderParlorTableChrome(
       uiRoot,
       {
-        visual: visWithSpeech,
+        visual: visDelib,
         stagedCard: null,
         hoverPreview: null,
         activePopover: null,
@@ -371,10 +373,5 @@ describe('Phase 1 Living Opponents: AI Memory Integrity, Turn Reactions & Center
       },
     );
     expect(uiRoot.querySelector('.seat-medallion__speech')).toBeNull();
-    const stage = uiRoot.querySelector('[data-testid="parlor-dialogue-stage"]');
-    expect(stage).not.toBeNull();
-    const subtitle = uiRoot.querySelector('[data-testid="seat-speech-north"]');
-    expect(subtitle?.textContent).toContain('Gus:');
-    expect(subtitle?.textContent).toContain(firstLine!);
   });
 });

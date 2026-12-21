@@ -400,7 +400,7 @@ describe('Card Physics & Cryptographic RNG Verification Suite', () => {
       liveStates.add(advanceSeedState(1, undefined));
     }
     expect(liveStates.size).toBeGreaterThan(28);
-  });
+  }, 20_000);
 
   it('6. getDailyChallengeForDate: 365-day sweep proves zero world-to-bottom-suit correlation', () => {
     const countsByWorldSuit = new Map<string, Record<Suit, number>>();

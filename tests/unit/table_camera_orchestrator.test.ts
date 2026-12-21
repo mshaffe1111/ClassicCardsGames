@@ -95,6 +95,22 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(validOut.dualMonitorFeeds).not.toBeNull();
     expect(validOut.dualMonitorFeeds?.[0].seatOrId).toBe('cpu-1');
     expect(validOut.dualMonitorFeeds?.[1].seatOrId).toBe('cpu-2');
+
+    // Stage 4: 4P 3-Up Straight-On Studio Monitors pass all 3 unique feeds cleanly & reject duplicates!
+    const tripleState = {
+      pipFeed: null,
+      dualMonitors: {
+        active: true,
+        feeds: [
+          { seatId: 'cpu-1', name: 'Gus', isSelected: true, isTargetable: true },
+          { seatId: 'cpu-2', name: 'Cleo', isSelected: false, isTargetable: true },
+          { seatId: 'cpu-3', name: 'Hector', isSelected: false, isTargetable: true },
+        ],
+      },
+    } as unknown as ReturnType<BroadcastDirector['getRenderState']>;
+    const tripleOut = buildStageMultiFeedPayloads(tripleState, true);
+    expect(tripleOut.dualMonitorFeeds).toHaveLength(3);
+    expect(tripleOut.dualMonitorFeeds?.[2].seatOrId).toBe('cpu-3');
   });
 
   it('enforces Stage 3 Human-Readable TV Pre-Action Think Pause floors (2.5x calmer Broadcast default)', () => {
@@ -212,5 +228,17 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('[data-testid="pin-folio"]');
     expect(mainSrc).toContain("this.config.gameId === 'blackjack'");
     expect(mainSrc).toContain('getSignatureOpponentsForGame(');
+  });
+
+  it('locks Stage 4 C5/C6 critical invariants in src/main.ts (0 voices, TV->Classic monitor clear, 6-Max Flop 5-Up lock, busted-rival Showdown overhead, BJ staged bust guard)', () => {
+    const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
+    expect(mainSrc).not.toMatch(/\bplayAnimalVoice\b|\bplaySpokenCall\b/);
+    expect(mainSrc).toContain('[C5-P0-INVISIBLE-RIVALS]');
+    expect(mainSrc).toContain('isSixMaxTvLock');
+    expect(mainSrc).toContain('[BUG-S4-C5-13]');
+    expect(mainSrc).toContain('dealerBustVisibleOnFelt');
+    expect(mainSrc).toContain('shallowDofBokeh: false');
+    expect(mainSrc).toContain('lastGoFishBonusResyncKey');
+    expect(mainSrc).toContain('diagReactionSeatId');
   });
 });

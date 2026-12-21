@@ -18,7 +18,7 @@ const DEAL_CARD_COUNT = 7;
 export const TUCK_BOX_WIDTH_M = 0.072;
 export const TUCK_BOX_HEIGHT_M = 0.022;
 export const TUCK_BOX_DEPTH_M = 0.098;
-export const TUCK_BOX_WORLD_POS: readonly [number, number, number] = [0.21, 0.013, 0.05];
+export const TUCK_BOX_WORLD_POS: readonly [number, number, number] = [0.192, 0.013, 0.018];
 export const TUCK_BOX_ROT_Y = -0.24;
 
 const TUCK_BOX_REST_LOCAL_Y = 0.0108;

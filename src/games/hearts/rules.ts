@@ -840,14 +840,34 @@ export function chooseHeartsCpuCard(
       }
       if (c.suit === 'hearts') score -= isMaster ? 8 : 3;
 
-      // Master Moon-Defense Lead Awareness: when a rival is threatening a 26-pt Moon sweep,
-      // avoid leading into their known void (free loser discard!) and preserve A♥/K♥/Q♥ stoppers!
+      // Master Moon-Defense Lead Awareness: when a rival is threatening a 26-pt Moon sweep:
+      // (a) Once Q♠ is ALREADY gone and rival has >= 20 raw pts (brink of 26/26 with zero Q♠ slough risk!),
+      // if we hold the HIGHEST unseen Heart (guaranteed boss winner), lead it immediately to kill the Moon on the spot!
+      // (b) Otherwise avoid leading into their known void and preserve A♥/K♥/Q♥ stoppers.
       if (isMaster && moonThreatRival) {
-        if (recalledVoids[moonThreatRival.id]?.[c.suit]) {
-          score -= 26;
-        }
-        if (c.suit === 'hearts' && c.rank >= 12) {
-          score -= 18;
+        if (c.suit === 'hearts' && queenGone && moonThreatRival.handRawPoints >= 20) {
+          const playedOrHeldHigherHeart = (r: number) =>
+            view.publicPlayedCards.some((p) => p.suit === 'hearts' && p.rank === r) ||
+            view.myHand.some((h) => h.suit === 'hearts' && h.rank === r);
+          let hasUnseenHigherHeart = false;
+          for (let r = c.rank + 1; r <= 14; r += 1) {
+            if (!playedOrHeldHigherHeart(r)) {
+              hasUnseenHigherHeart = true;
+              break;
+            }
+          }
+          if (!hasUnseenHigherHeart) {
+            score += 46;
+          } else if (c.rank >= 12) {
+            score -= 18;
+          }
+        } else {
+          if (recalledVoids[moonThreatRival.id]?.[c.suit]) {
+            score -= 26;
+          }
+          if (c.suit === 'hearts' && c.rank >= 12) {
+            score -= 18;
+          }
         }
       }
 
@@ -933,19 +953,28 @@ export function chooseHeartsCpuCard(
 
   // Following lead suit
   if (legal[0].suit === leadSuit) {
-    // Bug 5 fix: Moon-stopper defense (no trickPenalty <= 3 cap & no !Q♠ cap — taking a penalty trick beats eating +26!)
-    if (
+    // Championship Moon-stopper defense: stop a Moon run when the Moon Shooter is currently
+    // winning a penalty trick, AND on Master when they still sit behind us on a Hearts/penalty trick
+    // (play HIGHEST non-Q♠ stopper so nobody slips under or lets the Moon Shooter scoop behind us!).
+    const moonThreatSeatFollow = moonThreatRival
+      ? view.playerScores.findIndex((p) => p.id === moonThreatRival.id)
+      : -1;
+    const moonShooterWinningOrBehind = Boolean(
       moonThreatRival &&
-      currentWinnerId === moonThreatRival.id &&
-      trickPenalty > 0
-    ) {
+        (currentWinnerId === moonThreatRival.id ||
+          (isMaster &&
+            moonThreatSeatFollow >= 0 &&
+            !playedSeats.has(moonThreatSeatFollow) &&
+            !recalledVoids[moonThreatRival.id]?.[leadSuit])),
+    );
+    if (moonShooterWinningOrBehind && (trickPenalty > 0 || (isMaster && leadSuit === 'hearts'))) {
       const nonQStoppers = legal
         .filter((c) => c.rank > highestLeadRank && c.id !== QUEEN_OF_SPADES_ID)
-        .sort((a, b) => a.rank - b.rank);
+        .sort((a, b) => (isMaster ? b.rank - a.rank : a.rank - b.rank));
       if (nonQStoppers.length > 0) return nonQStoppers[0];
       const anyStopper = legal
         .filter((c) => c.rank > highestLeadRank)
-        .sort((a, b) => a.rank - b.rank);
+        .sort((a, b) => (isMaster ? b.rank - a.rank : a.rank - b.rank));
       if (anyStopper.length > 0) return anyStopper[0];
     }
 

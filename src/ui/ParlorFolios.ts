@@ -50,11 +50,13 @@ import {
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
 import {
   cameraViewModeToProfilePatch,
+  getBroadcastStyle,
   getCameraViewMode,
   getGameplayOptions,
   getHouseRules,
   normalizeHouseRules,
-  type BanterFrequencyMode,
+  setBroadcastStyle,
+  type BroadcastStyleId as SaveBroadcastStyleId,
   type GameplayOptions,
   type HouseRulesOptions,
 } from '../storage/saveStore';
@@ -70,6 +72,101 @@ export type FolioTabId =
   | 'audio'
   | 'settings'
   | 'rules_daily';
+
+export type BroadcastStyleId =
+  | 'auto'
+  | 'championship_wsop'
+  | 'grand_slam_invitational'
+  | 'studio_showtime'
+  | 'late_night_cinema';
+
+export type ConcreteBroadcastStyleId = Exclude<BroadcastStyleId, 'auto'>;
+
+const BROADCAST_STYLE_STORAGE_KEY = 'the_classics_broadcast_style_v1';
+
+const VALID_BROADCAST_STYLES = new Set<string>([
+  'auto',
+  'championship_wsop',
+  'grand_slam_invitational',
+  'studio_showtime',
+  'late_night_cinema',
+]);
+
+export function getBroadcastStylePref(save?: SaveState): BroadcastStyleId {
+  if (save) {
+    const canonical = getBroadcastStyle(save);
+    if (canonical && VALID_BROADCAST_STYLES.has(canonical)) {
+      return canonical as BroadcastStyleId;
+    }
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const stored = localStorage.getItem(BROADCAST_STYLE_STORAGE_KEY);
+      if (stored && VALID_BROADCAST_STYLES.has(stored)) {
+        return stored as BroadcastStyleId;
+      }
+    }
+  } catch {
+    // Ignore storage read errors in restricted sandboxes
+  }
+  return 'auto';
+}
+
+export function setBroadcastStylePref(style: BroadcastStyleId): void {
+  try {
+    setBroadcastStyle(style as SaveBroadcastStyleId);
+  } catch {
+    // Fallback when running under minimal test stubs
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(BROADCAST_STYLE_STORAGE_KEY, style);
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+  if (typeof document !== 'undefined') {
+    document.body.dataset.broadcastStylePref = style;
+    if (style !== 'auto') {
+      document.body.dataset.broadcastStyle = style;
+    }
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('classics:broadcast-style-change', { detail: { style } }));
+  }
+}
+
+export function resolveActiveBroadcastStyle(
+  pref: BroadcastStyleId,
+  gameId: GameId,
+  telemetryStyle?: string | null,
+): ConcreteBroadcastStyleId {
+  if (pref !== 'auto') return pref;
+  if (
+    telemetryStyle === 'championship_wsop' ||
+    telemetryStyle === 'grand_slam_invitational' ||
+    telemetryStyle === 'studio_showtime' ||
+    telemetryStyle === 'late_night_cinema'
+  ) {
+    return telemetryStyle;
+  }
+  switch (gameId) {
+    case 'poker_holdem':
+    case 'classic_war':
+      return 'championship_wsop';
+    case 'blackjack':
+    case 'gin_rummy':
+      return 'grand_slam_invitational';
+    case 'go_fish':
+    case 'crazy_eights':
+      return 'studio_showtime';
+    case 'old_maid':
+    case 'hearts':
+      return 'late_night_cinema';
+    default:
+      return 'championship_wsop';
+  }
+}
 
 export type SpatialTrayKind =
   | 'worlds_decks'
@@ -832,6 +929,178 @@ function esc(text: string): string {
 
 function formatCardShort(card: Card): string {
   return `${getRankShortLabel(card.rank)}${getSuitSymbol(card.suit)}`;
+}
+
+function getDeckFaceFallbackDataUri(
+  primaryHex: string,
+  trimHex: string,
+): string {
+  const safePrimary = /^#[0-9a-fA-F]{3,8}$/.test(primaryHex) ? primaryHex : '#2E1E16';
+  const safeTrim = /^#[0-9a-fA-F]{3,8}$/.test(trimHex) ? trimHex : '#DFB155';
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 112" width="80" height="112"><rect width="80" height="112" rx="7" fill="#faf3e3"/><rect x="4" y="4" width="72" height="104" rx="5" fill="none" stroke="${safeTrim}" stroke-width="1.6"/><rect x="14" y="16" width="52" height="80" rx="3" fill="${safePrimary}" opacity="0.16" stroke="${safeTrim}" stroke-width="1.1"/><text x="11" y="21" font-family="Georgia,serif" font-size="14" font-weight="800" fill="#be1828">Q</text><text x="12" y="33" font-family="Georgia,serif" font-size="12" fill="#be1828">♥</text><text x="40" y="64" text-anchor="middle" font-family="Georgia,serif" font-size="24" font-weight="800" fill="${safePrimary}">♥</text><text x="69" y="101" text-anchor="end" font-family="Georgia,serif" font-size="14" font-weight="800" fill="#be1828">Q</text></svg>`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+// [P0 BUG-S4-C5-04 / 16_decks_folio_p448.png] Cached 140x196 Q♥ court face thumbnails extracted sequentially
+// (max 2 concurrent!) from `atlas_52_hd.webp` so opening Decks NEVER mounts 10 x 2816x3458 GPU decoder bombs
+// that starved `tuck_box.webp` & `back.webp` into solid black boxes!
+const DECK_FACE_PREVIEW_CACHE = new Map<string, string>();
+const DECK_FACE_EXTRACT_QUEUE: Array<{ deckId: string; atlasUrl: string }> = [];
+const DECK_FACE_QUEUED_IDS = new Set<string>();
+let deckFaceActiveWorkers = 0;
+
+function applyCachedDeckFaceThumb(deckId: string, dataUrl: string): void {
+  if (typeof document === 'undefined') return;
+  document
+    .querySelectorAll<HTMLImageElement>(`img[data-deck-face-thumb="${deckId}"]`)
+    .forEach((img) => {
+      img.src = dataUrl;
+      img.classList.add('is-face-hydrated');
+      const wrap = img.closest<HTMLElement>('.deck-choice__face');
+      if (wrap) wrap.classList.add('has-face-art');
+    });
+}
+
+function pumpDeckFaceExtractQueue(): void {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return;
+  while (deckFaceActiveWorkers < 2 && DECK_FACE_EXTRACT_QUEUE.length > 0) {
+    const job = DECK_FACE_EXTRACT_QUEUE.shift()!;
+    if (DECK_FACE_PREVIEW_CACHE.has(job.deckId)) {
+      applyCachedDeckFaceThumb(job.deckId, DECK_FACE_PREVIEW_CACHE.get(job.deckId)!);
+      continue;
+    }
+    deckFaceActiveWorkers += 1;
+    const img = new Image();
+    img.decoding = 'async';
+    img.crossOrigin = 'anonymous';
+    const finish = () => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      deckFaceActiveWorkers = Math.max(0, deckFaceActiveWorkers - 1);
+      pumpDeckFaceExtractQueue();
+    };
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (w >= 400 && h >= 400) {
+          const cw = w / 8;
+          const ch = h / 7;
+          const canvas = document.createElement('canvas');
+          canvas.width = 140;
+          canvas.height = 196;
+          const c2d = canvas.getContext('2d');
+          if (c2d) {
+            c2d.imageSmoothingEnabled = true;
+            c2d.imageSmoothingQuality = 'high';
+            // Col 7, Row 2 = Q♥ court artwork in 8x7 atlas_52_hd.webp
+            c2d.drawImage(img, 7 * cw, 2 * ch, cw, ch, 0, 0, 140, 196);
+            let outUrl = '';
+            try {
+              outUrl = canvas.toDataURL('image/webp', 0.90);
+              if (!outUrl.startsWith('data:image/webp')) {
+                outUrl = canvas.toDataURL('image/png');
+              }
+            } catch {
+              outUrl = canvas.toDataURL('image/png');
+            }
+            if (outUrl && outUrl.length > 128) {
+              DECK_FACE_PREVIEW_CACHE.set(job.deckId, outUrl);
+              applyCachedDeckFaceThumb(job.deckId, outUrl);
+            }
+          }
+        }
+      } catch {
+        // Keep deck-colored SVG fallback on canvas errors (e.g., jsdom)
+      } finally {
+        finish();
+      }
+    };
+    img.onerror = finish;
+    img.src = job.atlasUrl;
+  }
+}
+
+function hydrateDeckFacePreviews(root: ParentNode): void {
+  const faceImgs = Array.from(
+    root.querySelectorAll<HTMLImageElement>('img[data-deck-face-thumb][data-deck-atlas-url]'),
+  );
+  if (faceImgs.length === 0) return;
+
+  const enqueueFaces = () => {
+    faceImgs.forEach((img) => {
+      const deckId = img.dataset.deckFaceThumb;
+      const atlasUrl = img.dataset.deckAtlasUrl;
+      if (!deckId || !atlasUrl) return;
+      const cached = DECK_FACE_PREVIEW_CACHE.get(deckId);
+      if (cached) {
+        img.src = cached;
+        img.classList.add('is-face-hydrated');
+        img.closest<HTMLElement>('.deck-choice__face')?.classList.add('has-face-art');
+        return;
+      }
+      if (!DECK_FACE_QUEUED_IDS.has(deckId)) {
+        DECK_FACE_QUEUED_IDS.add(deckId);
+        DECK_FACE_EXTRACT_QUEUE.push({ deckId, atlasUrl });
+      }
+    });
+    pumpDeckFaceExtractQueue();
+  };
+
+  // Apply any already-cached Q♥ thumbnails synchronously in 0ms; pre-baked `queen_thumb.webp`
+  // images already carry crisp 140x196 court art (`< 70 KB` total) and only fall back to atlas extraction on error!
+  let uncachedCount = 0;
+  for (const img of faceImgs) {
+    const deckId = img.dataset.deckFaceThumb;
+    const cached = deckId ? DECK_FACE_PREVIEW_CACHE.get(deckId) : undefined;
+    if (cached) {
+      img.src = cached;
+      img.classList.add('is-face-hydrated');
+      img.closest<HTMLElement>('.deck-choice__face')?.classList.add('has-face-art');
+    } else if (img.getAttribute('src')?.includes('queen_thumb.webp')) {
+      img.addEventListener(
+        'error',
+        () => {
+          const atlasUrl = img.dataset.deckAtlasUrl;
+          if (deckId && atlasUrl && !DECK_FACE_QUEUED_IDS.has(deckId)) {
+            DECK_FACE_QUEUED_IDS.add(deckId);
+            DECK_FACE_EXTRACT_QUEUE.push({ deckId, atlasUrl });
+            pumpDeckFaceExtractQueue();
+          }
+        },
+        { once: true },
+      );
+    } else {
+      uncachedCount += 1;
+    }
+  }
+  if (uncachedCount === 0) return;
+
+  // [Auditor BUG-S4-C5-04 Refinement] Let lightweight `tuck_box.webp` + `back.webp` finish decoding FIRST
+  // (max 420ms cap) before fetching `atlas_52_hd.webp` sheets so zero tuck/back cards ever starve mid-decode!
+  const priorityImgs = Array.from(
+    root.querySelectorAll<HTMLImageElement>('img.deck-choice__tuck, img.deck-choice__back'),
+  );
+  if (priorityImgs.length === 0 || typeof Promise === 'undefined') {
+    enqueueFaces();
+    return;
+  }
+  let started = false;
+  const startOnce = () => {
+    if (started) return;
+    started = true;
+    enqueueFaces();
+  };
+  const decodeWait = Promise.allSettled(
+    priorityImgs.map((el) =>
+      typeof el.decode === 'function' ? el.decode().catch(() => undefined) : Promise.resolve(),
+    ),
+  );
+  void decodeWait.then(startOnce);
+  if (typeof window !== 'undefined') {
+    window.setTimeout(startOnce, 420);
+  }
 }
 
 function getDeckThumbFallbackDataUri(
@@ -1681,11 +1950,12 @@ export function renderParlorFolioModal(
       (e) => {
         if (e.key === 'Escape' && modalRoot.classList.contains('is-open')) {
           e.preventDefault();
-          void ctx.audioEngine.play('ui_click');
+          e.stopImmediatePropagation();
+          void ctx.audioEngine.playMenuUiFoley?.('tray_close');
           close();
         }
       },
-      { signal: escapeAc.signal },
+      { capture: true, signal: escapeAc.signal },
     );
   }
 
@@ -1711,29 +1981,21 @@ export function renderParlorFolioModal(
     let trayVariantCls = '';
     let trayInlineStyle = '';
 
-    const renderHeaderRailArrows = (label: string) => `
-      <div class="spatial-rail-nav" role="group" aria-label="Scroll ${label}">
-        <button type="button" class="spatial-rail-arrow spatial-rail-arrow--prev" data-rail-scroll="-1" aria-label="Scroll ${label} left">‹</button>
-        <button type="button" class="spatial-rail-arrow spatial-rail-arrow--next" data-rail-scroll="1" aria-label="Scroll ${label} right">›</button>
-      </div>
-    `;
-
     if (trayKind === 'worlds_decks') {
       warmVenueThumbsInBackground();
       trayVariantCls = 'spatial-tray--open-stage spatial-tray--filmstrip';
       title = 'Venues';
       subtitle = `${shortVenueLabel(getWorldDef(canonicalWorld).name)} · ${WORLDS_CATALOG.length} Rooms`;
-      headerRightExtra = renderHeaderRailArrows('venues');
+      headerRightExtra = '';
       bodyHtml = `
         <div class="spatial-filmstrip spatial-filmstrip--venues" data-tray-scroll-x="1" data-testid="venues-filmstrip">
-          ${WORLDS_CATALOG.map((w, idx) => {
+          ${WORLDS_CATALOG.map((w) => {
             const thumbFallback = getVenueThumbFallbackDataUri(w.name, w.feltHex);
             const thumbImg = resolveOfflineSafeImgSrc(
               withAssetVersion(resolvePublicAssetUrl(w.backdropPath)),
               thumbFallback,
             );
             const selected = canonicalWorld === w.id;
-            const tiltDeg = idx % 2 === 0 ? -1.4 : 1.3;
             return `
               <button
                 type="button"
@@ -1742,7 +2004,6 @@ export function renderParlorFolioModal(
                 data-testid="world-card-${w.id}"
                 aria-pressed="${selected ? 'true' : 'false'}"
                 aria-label="${esc(w.name)}"
-                style="--postcard-tilt:${tiltDeg}deg;"
               >
                 <span class="venue-postcard">
                   <span class="venue-strip-item__frame">
@@ -1755,6 +2016,7 @@ export function renderParlorFolioModal(
                       decoding="async"
                       alt="${esc(w.name)}"
                     />
+                    ${selected ? '<span class="s4-selected-check" aria-hidden="true">✓</span>' : ''}
                   </span>
                   <span class="venue-strip-item__title">${esc(shortVenueLabel(w.name))}</span>
                 </span>
@@ -1777,7 +2039,7 @@ export function renderParlorFolioModal(
             : activeSeatedOpps
                 .map((id, i) => (i === 0 ? `${getMascotDef(id).name} (Lead)` : getMascotDef(id).name))
                 .join(' · ');
-      headerRightExtra = renderHeaderRailArrows('rivals');
+      headerRightExtra = '';
       bodyHtml = `
         <div class="spatial-filmstrip spatial-filmstrip--rivals" data-tray-scroll-x="1" data-testid="rivals-carousel">
           ${MASCOTS_CATALOG.map((m) => {
@@ -1821,16 +2083,16 @@ export function renderParlorFolioModal(
                     decoding="sync"
                     alt="${esc(m.name)}"
                   />
-                </span>
-                <span class="rival-carousel-item__plaque">
-                  <span class="rival-carousel-item__name">${isSeated ? '★ ' : ''}${esc(m.name)}</span>
-                  <span class="rival-carousel-item__style">${esc(playstyle)}</span>
-                  ${tellBadgeHtml}
                   ${
                     isSeated
                       ? `<span class="rival-carousel-item__seat-badge">${neededCount > 1 && seatIdx === 0 ? 'Lead · 1' : `Seat ${seatIdx + 1}`}</span>`
                       : ''
                   }
+                </span>
+                <span class="rival-carousel-item__plaque">
+                  <span class="rival-carousel-item__name">${isSeated ? '★ ' : ''}${esc(m.name)}</span>
+                  <span class="rival-carousel-item__style">${esc(playstyle)}</span>
+                  ${tellBadgeHtml}
                 </span>
               </button>
             `;
@@ -1842,7 +2104,7 @@ export function renderParlorFolioModal(
       trayVariantCls = 'spatial-tray--open-stage spatial-tray--decks';
       title = 'Decks';
       subtitle = `${DECKS_CATALOG.length} Editions`;
-      headerRightExtra = renderHeaderRailArrows('decks');
+      headerRightExtra = '';
       const unlockedTrims = COLLECTOR_UNLOCKS_CATALOG.filter(
         (u) => u.kind === 'deck_trim' && save.unlockedCollectorIds.includes(u.id),
       );
@@ -1890,7 +2152,7 @@ export function renderParlorFolioModal(
       `;
       bodyHtml = `
         <div class="spatial-filmstrip spatial-filmstrip--decks" data-tray-scroll-x="1" data-testid="decks-filmstrip">
-          ${DECKS_CATALOG.map((d, deckIdx) => {
+          ${DECKS_CATALOG.map((d) => {
             const customUrl = d.isCustomPhoto ? ctx.getCustomCardBackUrl?.() : undefined;
             const backRawUrl =
               customUrl ??
@@ -1904,15 +2166,21 @@ export function renderParlorFolioModal(
             const faceAtlasUrl = resolvePublicAssetUrl(
               d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp',
             );
+            const queenThumbRawUrl = resolvePublicAssetUrl(
+              d.plateDir ? `${d.plateDir}/queen_thumb.webp` : './art/decks_v3/vegas_jumbo_1974/queen_thumb.webp',
+            );
             const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
             const tuckFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'tuck');
+            const faceFallback = getDeckFaceFallbackDataUri(d.primaryColor, d.trimColor);
+            const queenThumbImg = resolveOfflineSafeImgSrc(queenThumbRawUrl, faceFallback);
+            const cachedFaceThumb = DECK_FACE_PREVIEW_CACHE.get(d.id);
+            const resolvedFaceSrc = cachedFaceThumb ?? queenThumbImg.src;
             const backImg = customUrl
               ? { src: customUrl, deferredOfflineUrl: null }
               : resolveOfflineSafeImgSrc(backRawUrl, backFallback);
             const tuckImg = resolveOfflineSafeImgSrc(tuckRawUrl, tuckFallback);
             const selected = canonicalDeck === d.id;
             const railLabel = shortDeckRailTitle(d.name);
-            const priorityAttr = deckIdx < 4 ? 'fetchpriority="high"' : '';
             const fanMarkup = `
               <span class="deck-strip-item__fan deck-strip-item__fan--trio" aria-hidden="true">
                 <img
@@ -1921,8 +2189,9 @@ export function renderParlorFolioModal(
                   data-fallback-src="${esc(tuckFallback)}"
                   ${tuckImg.deferredOfflineUrl ? `data-offline-src="${esc(tuckImg.deferredOfflineUrl)}"` : ''}
                   loading="eager"
-                  decoding="async"
-                  ${priorityAttr}
+                  decoding="sync"
+                  fetchpriority="high"
+                  style="background-color:${esc(d.primaryColor)};background-image:url('${esc(tuckImg.src)}');background-size:cover;background-position:center;"
                   alt=""
                 />
                 <img
@@ -1931,17 +2200,23 @@ export function renderParlorFolioModal(
                   data-fallback-src="${esc(backFallback)}"
                   ${backImg.deferredOfflineUrl ? `data-offline-src="${esc(backImg.deferredOfflineUrl)}"` : ''}
                   loading="eager"
-                  decoding="async"
-                  ${priorityAttr}
+                  decoding="sync"
+                  fetchpriority="high"
+                  style="background-color:${esc(d.primaryColor)};background-image:url('${esc(backImg.src)}');background-size:cover;background-position:center;"
                   alt=""
                 />
-                <span class="deck-choice__face" data-deck-face="${d.id}">
+                <span class="deck-choice__face has-face-art" data-deck-face="${d.id}">
                   <img
-                    class="deck-choice__face-img"
-                    src="${esc(faceAtlasUrl)}"
+                    class="deck-choice__face-thumb is-face-hydrated"
+                    src="${esc(resolvedFaceSrc)}"
+                    data-fallback-src="${esc(faceFallback)}"
+                    ${queenThumbImg.deferredOfflineUrl ? `data-offline-src="${esc(queenThumbImg.deferredOfflineUrl)}"` : ''}
+                    data-deck-face-thumb="${esc(d.id)}"
+                    data-deck-atlas-url="${esc(faceAtlasUrl)}"
                     loading="eager"
-                    decoding="async"
-                    ${priorityAttr}
+                    decoding="sync"
+                    fetchpriority="high"
+                    style="background-color:#faf3e3;background-image:url('${esc(resolvedFaceSrc)}');background-size:cover;background-position:center;"
                     alt=""
                   />
                 </span>
@@ -1975,6 +2250,7 @@ export function renderParlorFolioModal(
                 title="${esc(d.name)}"
               >
                 ${fanMarkup}
+                ${selected ? '<span class="s4-selected-check" aria-hidden="true">✓</span>' : ''}
                 <span class="deck-strip-item__title">${esc(railLabel)}</span>
               </button>
             `;
@@ -2432,6 +2708,7 @@ export function renderParlorFolioModal(
         <div class="spatial-hairline-sheet spatial-hairline-sheet--settings" data-folio-body="1" data-testid="settings-6row-list">
           <div class="settings-console-audio">
             <!-- Row 1: Stacked Full-Width Brass Faders + Jukebox Deck -->
+            <div class="settings-section-kicker" aria-hidden="true">Soundstage &amp; Jukebox</div>
             <div class="hairline-row hairline-row--audio" data-settings-row="1">
               <div class="hairline-scrub-grid">
                 ${renderMiniScrub('sl-music-lbl', 'Music', 'musicVolume', musicPct, save.audio.musicVolume)}
@@ -2444,7 +2721,7 @@ export function renderParlorFolioModal(
                     <span class="hairline-jukebox-bar__track" data-testid="jukebox-now-playing">
                       <span class="sr-only">Now Playing: Record ${recordNum} of ${totalRecords} — </span>${esc(snap.currentTrack.title)}
                     </span>
-                    <span class="hairline-jukebox-bar__index" aria-hidden="true">Side ${String(recordNum).padStart(2, '0')} / ${totalRecords}</span>
+                    <span class="hairline-jukebox-bar__index" data-testid="jukebox-track-genre">Side ${String(recordNum).padStart(2, '0')} / ${totalRecords}${snap.currentTrack.genre ? ` · <strong class="hairline-jukebox-bar__genre">${esc(snap.currentTrack.genre)}</strong>` : ''}</span>
                   </div>
                   <div class="hairline-jukebox-transport" role="group" aria-label="Record Transport">
                     <button type="button" class="hairline-icon-btn" data-prev-track="1" data-testid="prev-record-btn" aria-label="Previous Record">◂</button>
@@ -2494,53 +2771,12 @@ export function renderParlorFolioModal(
                     >Own Music</button>
                   </div>
                 </div>
-                <div class="hairline-row hairline-row--chatter" data-settings-row="voice-chatter">
-                  <span class="hairline-row__label">Voices</span>
-                  <div class="hairline-choices" role="group" aria-label="Character Voice Chatter">
-                    ${(() => {
-                      const audioWithChatter = ctx.audioEngine as AudioEngine & {
-                        getVoiceChatterLevel?: () => 'full' | 'sparse' | 'off';
-                      };
-                      let chatterLvl: 'full' | 'sparse' | 'off' = 'full';
-                      if (typeof audioWithChatter.getVoiceChatterLevel === 'function') {
-                        chatterLvl = audioWithChatter.getVoiceChatterLevel();
-                      } else {
-                        try {
-                          const stored =
-                            typeof localStorage !== 'undefined'
-                              ? localStorage.getItem('the_classics_voice_chatter_v1')
-                              : null;
-                          if (stored === 'full' || stored === 'sparse' || stored === 'off') {
-                            chatterLvl = stored;
-                          }
-                        } catch {
-                          // ignore
-                        }
-                      }
-                      const opts: Array<{ id: 'full' | 'sparse' | 'off'; label: string }> = [
-                        { id: 'full', label: 'Full' },
-                        { id: 'sparse', label: 'Sparse' },
-                        { id: 'off', label: 'Off' },
-                      ];
-                      return opts
-                        .map(
-                          (o, idx) => `${idx > 0 ? '<span class="hairline-switch__sep" aria-hidden="true">/</span>' : ''}<button
-                            type="button"
-                            class="hairline-choice ${chatterLvl === o.id ? 'is-selected' : ''}"
-                            data-voice-chatter="${o.id}"
-                            data-testid="voice-chatter-${o.id}"
-                            aria-pressed="${chatterLvl === o.id ? 'true' : 'false'}"
-                          >${o.label}</button>`,
-                        )
-                        .join('');
-                    })()}
-                  </div>
-                </div>
               </div>
             </div>
           </div>
 
           <div class="settings-console-prefs">
+            <div class="settings-section-kicker" aria-hidden="true">Broadcast &amp; Table</div>
             <!-- Row 2: Camera Mode (TV Cam / POV / Classic / Overhead) -->
             <div class="hairline-row hairline-row--camera" data-settings-row="2">
               <span class="hairline-row__label">Camera</span>
@@ -2589,6 +2825,39 @@ export function renderParlorFolioModal(
                       : 'Classic fixed seated camera across the table.'
               }
             </p>
+
+            <!-- Row 2b: TV Broadcast Style Package (Auto / WSOP / Grand Slam / Showtime / Noir) -->
+            ${(() => {
+              const activeBroadcastStyle = getBroadcastStylePref(save);
+              const styleOpts: Array<{ id: BroadcastStyleId; label: string }> = [
+                { id: 'auto', label: 'Auto' },
+                { id: 'championship_wsop', label: 'WSOP' },
+                { id: 'grand_slam_invitational', label: 'Grand Slam' },
+                { id: 'studio_showtime', label: 'Showtime' },
+                { id: 'late_night_cinema', label: 'Noir' },
+              ];
+              return `
+                <div class="hairline-row hairline-row--broadcast-style" data-settings-row="2b">
+                  <span class="hairline-row__label">TV Style</span>
+                  <div class="hairline-choices hairline-choices--tv-style" role="group" aria-label="TV Broadcast Style">
+                    ${styleOpts
+                      .map(
+                        (opt) => `
+                          <button
+                            type="button"
+                            class="hairline-choice hairline-choice--tv-style ${activeBroadcastStyle === opt.id ? 'is-selected' : ''}"
+                            data-pick-broadcast-style="${opt.id}"
+                            data-tv-style-opt="${opt.id}"
+                            data-testid="folio-tv-style-${opt.id}"
+                            aria-pressed="${activeBroadcastStyle === opt.id ? 'true' : 'false'}"
+                          ><span class="tv-style-pip tv-style-pip--${opt.id}" aria-hidden="true"></span><span>${opt.label}</span></button>
+                        `,
+                      )
+                      .join('')}
+                  </div>
+                </div>
+              `;
+            })()}
 
             <!-- Row 3: Table Pace (Relaxed / Broadcast [Default] / Fast) -->
             <div class="hairline-row" data-settings-row="3">
@@ -2667,55 +2936,25 @@ export function renderParlorFolioModal(
               </div>
             </div>
 
-            <!-- Row 5: Rival Banter (Lively / Subtle / Off) + Hints (On / Off) -->
-            <div class="hairline-row hairline-row--dual" data-settings-row="5">
-              <div class="hairline-pair-group">
-                <span class="hairline-row__label">Banter</span>
-                <div class="hairline-choices" role="group" aria-label="Rival Banter">
-                  <button
-                    type="button"
-                    class="hairline-choice ${gpOpts.banterFrequency === 'lively' ? 'is-selected' : ''}"
-                    data-pick-banter="lively"
-                    data-testid="folio-banter-lively"
-                    aria-pressed="${gpOpts.banterFrequency === 'lively' ? 'true' : 'false'}"
-                  >Lively</button>
-                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
-                  <button
-                    type="button"
-                    class="hairline-choice ${gpOpts.banterFrequency === 'balanced' ? 'is-selected' : ''}"
-                    data-pick-banter="balanced"
-                    data-testid="folio-banter-balanced"
-                    aria-pressed="${gpOpts.banterFrequency === 'balanced' ? 'true' : 'false'}"
-                  >Subtle</button>
-                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
-                  <button
-                    type="button"
-                    class="hairline-choice ${gpOpts.banterFrequency === 'quiet' ? 'is-selected' : ''}"
-                    data-pick-banter="quiet"
-                    data-testid="folio-banter-quiet"
-                    aria-pressed="${gpOpts.banterFrequency === 'quiet' ? 'true' : 'false'}"
-                  >Off</button>
-                </div>
-              </div>
-              <div class="hairline-pair-group">
-                <span class="hairline-row__label">Hints</span>
-                <div class="hairline-choices" role="group" aria-label="Legal Move Hints">
-                  <button
-                    type="button"
-                    class="hairline-choice ${gpOpts.highlightLegalMoves ? 'is-selected' : ''}"
-                    data-set-hints="1"
-                    data-testid="folio-hints-on"
-                    aria-pressed="${gpOpts.highlightLegalMoves ? 'true' : 'false'}"
-                  >On</button>
-                  <span class="hairline-switch__sep" aria-hidden="true">/</span>
-                  <button
-                    type="button"
-                    class="hairline-choice ${!gpOpts.highlightLegalMoves ? 'is-selected' : ''}"
-                    data-set-hints="0"
-                    data-testid="folio-hints-off"
-                    aria-pressed="${!gpOpts.highlightLegalMoves ? 'true' : 'false'}"
-                  >Off</button>
-                </div>
+            <!-- Row 5: Legal Move Hints (On / Off) — Stage 4: Banter & Voices 100% removed -->
+            <div class="hairline-row" data-settings-row="5">
+              <span class="hairline-row__label">Move Hints</span>
+              <div class="hairline-choices" role="group" aria-label="Legal Move Hints">
+                <button
+                  type="button"
+                  class="hairline-choice ${gpOpts.highlightLegalMoves ? 'is-selected' : ''}"
+                  data-set-hints="1"
+                  data-testid="folio-hints-on"
+                  aria-pressed="${gpOpts.highlightLegalMoves ? 'true' : 'false'}"
+                >On</button>
+                <span class="hairline-switch__sep" aria-hidden="true">/</span>
+                <button
+                  type="button"
+                  class="hairline-choice ${!gpOpts.highlightLegalMoves ? 'is-selected' : ''}"
+                  data-set-hints="0"
+                  data-testid="folio-hints-off"
+                  aria-pressed="${!gpOpts.highlightLegalMoves ? 'true' : 'false'}"
+                >Off</button>
               </div>
             </div>
 
@@ -2801,6 +3040,7 @@ export function renderParlorFolioModal(
     `;
 
     hydrateOfflineSafeImages(modalRoot);
+    hydrateDeckFacePreviews(modalRoot);
 
     const scrollXEl = modalRoot.querySelector<HTMLElement>('[data-tray-scroll-x]');
     if (scrollXEl) {
@@ -2940,7 +3180,7 @@ export function renderParlorFolioModal(
         if (nextNudge) nextNudge.hidden = !canRight;
       };
       const stepTrophyFilter = (dir: -1 | 1) => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const nextLeft = trophyFilterRail.scrollLeft + dir * 168;
         if (typeof trophyFilterRail.scrollTo === 'function') {
           trophyFilterRail.scrollTo({ left: nextLeft, behavior: 'smooth' });
@@ -2996,6 +3236,7 @@ export function renderParlorFolioModal(
     wireTraySwipeDismiss(modalRoot, close);
 
     modalRoot.querySelector('[data-switch-rules]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('tray_open');
       trayKind = 'rules';
       rulesGameId = ctx.getConfig().gameId;
       render();
@@ -3006,7 +3247,7 @@ export function renderParlorFolioModal(
         const nextTab = b.dataset.dailySubtab === 'trophies' ? 'trophies' : 'daily';
         if (nextTab === dailySubTab) return;
         dailySubTab = nextTab;
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         render();
       });
     });
@@ -3016,7 +3257,7 @@ export function renderParlorFolioModal(
         const nextFilter = (b.dataset.trophyFilter || 'all') as GameId | 'all' | 'club';
         if (nextFilter === trophyFilter) return;
         trophyFilter = nextFilter;
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         render();
         const tScroll = modalRoot.querySelector<HTMLElement>('.trophy-hairline-scroll');
         if (tScroll) tScroll.scrollTop = 0;
@@ -3025,6 +3266,7 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-rules-game]').forEach((b) => {
       b.addEventListener('click', () => {
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         rulesGameId = b.dataset.rulesGame as GameId;
         render();
         const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
@@ -3103,6 +3345,7 @@ export function renderParlorFolioModal(
     });
 
     const applyGameplayOpt = (patch: Partial<GameplayOptions>) => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
       if (ctx.onUpdateGameplayOptions) {
         ctx.onUpdateGameplayOptions(patch);
       } else {
@@ -3130,14 +3373,9 @@ export function renderParlorFolioModal(
       });
     });
 
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-banter]').forEach((b) => {
-      b.addEventListener('click', () => {
-        applyGameplayOpt({ banterFrequency: b.dataset.pickBanter as BanterFrequencyMode });
-      });
-    });
-
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-camera]').forEach((b) => {
       b.addEventListener('click', () => {
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const picked = b.dataset.pickCamera;
         const nextView: CameraViewMode =
           picked === 'topdown'
@@ -3162,6 +3400,25 @@ export function renderParlorFolioModal(
             cameraIntensity: patch.cameraIntensity,
             cameraViewMode: patch.cameraViewMode,
           } as Partial<SaveState['profile']>);
+        }
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-broadcast-style]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const picked = (b.dataset.pickBroadcastStyle ?? 'auto') as BroadcastStyleId;
+        setBroadcastStylePref(picked);
+        ctx.onUpdateProfile({ broadcastStyle: picked } as Partial<SaveState['profile']>);
+        const resolved = resolveActiveBroadcastStyle(picked, ctx.getConfig().gameId);
+        ctx.audioEngine.setBroadcastStyle?.(resolved);
+        // [Audio 086ef4f8 Mix Catch] Play ONLY the clean network ident bumper on Settings style pick (no 0ms wipe smear!)
+        void ctx.audioEngine.playBroadcastChannelIdent?.(resolved);
+        if (typeof document !== 'undefined') {
+          document.body.dataset.broadcastStyle = resolved;
+          document
+            .querySelector<HTMLElement>('.parlor-table-chrome')
+            ?.setAttribute('data-broadcast-style', resolved);
         }
         render();
       });
@@ -3226,13 +3483,14 @@ export function renderParlorFolioModal(
           }
           ctx.onUpdateConfig({ opponents: nextLineup });
         }
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         render();
       });
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-world]').forEach((b) => {
       b.addEventListener('click', () => {
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         ctx.onUpdateConfig({ worldId: b.dataset.pickWorld as WorldId });
         render();
       });
@@ -3240,6 +3498,7 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pick-deck]').forEach((b) => {
       b.addEventListener('click', () => {
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         ctx.onUpdateConfig({ deckId: b.dataset.pickDeck as DeckId });
         render();
       });
@@ -3364,17 +3623,20 @@ export function renderParlorFolioModal(
     });
 
     modalRoot.querySelector('[data-toggle-own-music]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
       ctx.onUpdateAudio({ ownMusicMode: !save.audio.ownMusicMode });
       render();
     });
 
     modalRoot.querySelector('[data-toggle-partner-chimes]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
       const curOn = save.audio.partnerChimes !== false;
       ctx.onUpdateAudio({ partnerChimes: !curOn });
       render();
     });
 
     modalRoot.querySelector('[data-toggle-studio-crowd]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
       const curCrowd =
         typeof ctx.audioEngine.isStudioCrowdEnabled === 'function'
           ? ctx.audioEngine.isStudioCrowdEnabled()
@@ -3394,32 +3656,15 @@ export function renderParlorFolioModal(
       render();
     });
 
-    modalRoot.querySelectorAll<HTMLButtonElement>('[data-voice-chatter]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const level = btn.dataset.voiceChatter;
-        if (level !== 'full' && level !== 'sparse' && level !== 'off') return;
-        const audioWithChatter = ctx.audioEngine as AudioEngine & {
-          setVoiceChatterLevel?: (lvl: 'full' | 'sparse' | 'off') => void;
-        };
-        audioWithChatter.setVoiceChatterLevel?.(level);
-        try {
-          if (typeof localStorage !== 'undefined') {
-            localStorage.setItem('the_classics_voice_chatter_v1', level);
-          }
-        } catch {
-          // Ignore storage errors
-        }
-        render();
-      });
-    });
-
     modalRoot.querySelector('[data-prev-track]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
       ctx.audioEngine.prevTrack();
       ctx.onUpdateAudio({ currentTrackIndex: ctx.audioEngine.getSettings().currentTrackIndex });
       render();
     });
 
     modalRoot.querySelector('[data-next-track]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
       ctx.audioEngine.nextTrack();
       ctx.onUpdateAudio({ currentTrackIndex: ctx.audioEngine.getSettings().currentTrackIndex });
       render();
@@ -3997,11 +4242,12 @@ export function renderPregameSetupModal(
       (e) => {
         if (e.key === 'Escape' && modalRoot.classList.contains('is-open')) {
           e.preventDefault();
-          void ctx.audioEngine.play('ui_click');
+          e.stopImmediatePropagation();
+          void ctx.audioEngine.playMenuUiFoley?.('tray_close');
           close();
         }
       },
-      { signal: pregameEscAc.signal },
+      { capture: true, signal: pregameEscAc.signal },
     );
   }
 
@@ -4128,13 +4374,13 @@ export function renderPregameSetupModal(
       `;
 
       modalRoot.querySelector('[data-pregame-return-setup]')?.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('tray_open');
         showingInlineRules = false;
         render();
       });
       modalRoot.querySelectorAll<HTMLButtonElement>('[data-inline-rules-game]').forEach((b) => {
         b.addEventListener('click', () => {
-          void ctx.audioEngine.play('ui_click');
+          void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
           inlineRulesGameId = b.dataset.inlineRulesGame as GameId;
           render();
           const body = modalRoot.querySelector<HTMLElement>('[data-folio-body]');
@@ -4147,12 +4393,12 @@ export function renderPregameSetupModal(
       });
       modalRoot.querySelectorAll('[data-pregame-back], [data-pregame-backdrop]').forEach((btn) => {
         btn.addEventListener('click', () => {
-          void ctx.audioEngine.play('ui_click');
+          void ctx.audioEngine.playMenuUiFoley?.('tray_close');
           close();
         });
       });
       wireTraySwipeDismiss(modalRoot, () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('tray_close');
         close();
       });
       const trayContentEl = modalRoot.querySelector<HTMLElement>('.spatial-tray__content');
@@ -4340,7 +4586,7 @@ export function renderPregameSetupModal(
     `;
 
     modalRoot.querySelector('[data-pregame-open-rules]')?.addEventListener('click', () => {
-      void ctx.audioEngine.play('ui_click');
+      void ctx.audioEngine.playMenuUiFoley?.('tray_open');
       inlineRulesGameId = cfg.gameId;
       showingInlineRules = true;
       render();
@@ -4348,12 +4594,12 @@ export function renderPregameSetupModal(
 
     modalRoot.querySelectorAll('[data-pregame-back], [data-pregame-backdrop]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('tray_close');
         close();
       });
     });
     wireTraySwipeDismiss(modalRoot, () => {
-      void ctx.audioEngine.play('ui_click');
+      void ctx.audioEngine.playMenuUiFoley?.('tray_close');
       close();
     });
 
@@ -4374,7 +4620,7 @@ export function renderPregameSetupModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-variant]').forEach((b) => {
       b.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         ctx.onUpdateConfig({ variantId: b.dataset.pregameVariant! });
         render();
       });
@@ -4384,7 +4630,7 @@ export function renderPregameSetupModal(
       b.addEventListener('click', () => {
         const hrPatch = parseHouseRulePatch(b.dataset.houseRuleKey, b.dataset.houseRuleVal);
         if (!hrPatch) return;
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const merged = { ...pregameHouseRules, ...hrPatch };
         if (ctx.onUpdateHouseRules) {
           ctx.onUpdateHouseRules(hrPatch);
@@ -4397,7 +4643,7 @@ export function renderPregameSetupModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-seats]').forEach((b) => {
       b.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const pc = Number(b.dataset.pregameSeats) as ClubTableConfig['playerCount'];
         ctx.onUpdateConfig({ playerCount: pc });
         render();
@@ -4406,7 +4652,7 @@ export function renderPregameSetupModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-diff]').forEach((b) => {
       b.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         ctx.onUpdateConfig({ difficulty: b.dataset.pregameDiff as DifficultyTier });
         render();
       });
@@ -4414,7 +4660,7 @@ export function renderPregameSetupModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-target]').forEach((b) => {
       b.addEventListener('click', () => {
-        void ctx.audioEngine.play('ui_click');
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         ctx.onUpdateConfig({ targetMode: b.dataset.pregameTarget as ClubTableConfig['targetMode'] });
         render();
       });

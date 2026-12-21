@@ -454,10 +454,12 @@ function attachCardInstancedShader(
              float edgeAa = max(0.011, fwidth(edgeDist) * 1.45);
              float outerKeyline = smoothstep(0.0, edgeAa, edgeDist);
              diffuseColor.rgb = mix(vec3(0.11, 0.08, 0.06), diffuseColor.rgb, outerKeyline);
-             // Crisp sunlit cardstock micro-bevel just inside the dark cut edge
-             float bevelRim = smoothstep(0.008, 0.018, edgeDist) * (1.0 - smoothstep(0.018, 0.034, edgeDist));
-             float topRightBevel = smoothstep(0.15, 0.92, localBackUv.y * 0.72 + localBackUv.x * 0.28);
-             diffuseColor.rgb += vec3(0.055, 0.046, 0.032) * bevelRim * topRightBevel;
+             // Crisp sunlit cardstock thickness micro-bevel just inside the dark cut edge (Stage 4 physical 310gsm linen edge!)
+             float bevelRim = smoothstep(0.006, 0.018, edgeDist) * (1.0 - smoothstep(0.018, 0.038, edgeDist));
+             float topRightBevel = smoothstep(0.12, 0.92, localBackUv.y * 0.72 + localBackUv.x * 0.28);
+             float botLeftLip = smoothstep(0.12, 0.92, (1.0 - localBackUv.y) * 0.65 + (1.0 - localBackUv.x) * 0.35);
+             diffuseColor.rgb += vec3(0.095, 0.082, 0.058) * bevelRim * topRightBevel;
+             diffuseColor.rgb *= 1.0 - bevelRim * botLeftLip * 0.16;
 
              // Upright rival-held card-fan depth shading (grounds held cards physically inside animal paws & venue lighting — ZERO flat glowing white stickers!)
              float uprightHeld = 1.0 - smoothstep(0.52, 0.76, abs(vCardWorldNormal.y));
@@ -508,10 +510,12 @@ function attachCardInstancedShader(
              float outerKeyline = smoothstep(0.0, edgeAa, edgeDist);
              vec3 edgeKeyCol = mix(vec3(0.11, 0.08, 0.06), vec3(0.36, 0.31, 0.26), isFgCard);
              diffuseColor.rgb = mix(edgeKeyCol, diffuseColor.rgb, outerKeyline);
-             // Tactile embossed cotton-rag cardstock bevel catchlight along sunlit top-right edge (kills flat paper-sticker feel!)
-             float bevelRim = smoothstep(0.006, 0.018, edgeDist) * (1.0 - smoothstep(0.018, 0.036, edgeDist));
-             float topRightBevel = smoothstep(0.15, 0.95, localFaceUv.y * 0.65 + localFaceUv.x * 0.35);
-             diffuseColor.rgb += vec3(0.115, 0.102, 0.078) * bevelRim * topRightBevel;
+             // Tactile embossed cotton-rag cardstock thickness bevel catchlight & shadow lip (kills flat paper-sticker feel!)
+             float bevelRim = smoothstep(0.005, 0.018, edgeDist) * (1.0 - smoothstep(0.018, 0.040, edgeDist));
+             float topRightBevel = smoothstep(0.12, 0.95, localFaceUv.y * 0.65 + localFaceUv.x * 0.35);
+             float botLeftLip = smoothstep(0.12, 0.95, (1.0 - localFaceUv.y) * 0.65 + (1.0 - localFaceUv.x) * 0.35);
+             diffuseColor.rgb += vec3(0.155, 0.138, 0.105) * bevelRim * topRightBevel;
+             diffuseColor.rgb *= 1.0 - bevelRim * botLeftLip * 0.14;
              // Keep flat face-up discard/meld cards crisp & luminous off dark wood and emerald baize
              float flatFace = smoothstep(0.76, 0.96, vCardWorldNormal.y);
              diffuseColor.rgb *= mix(vec3(1.0), vec3(0.98, 0.97, 0.95), flatFace);
@@ -1351,15 +1355,15 @@ export class CardInstancedPool {
     this.handCardMesh.renderOrder = 6;
     this.root.add(this.handCardMesh);
 
-    // Crisp Warm-Umber Grounded Contact Shadow beneath tabletop & held cards (0.56 opacity gives real cardstock thickness without black triangles!)
+    // Stage 4 Deep Grounded 3mm Warm-Umber Contact Shadow beneath tabletop & held cards (real cardstock elevation without black triangles!)
     this.handShadowTex = makeSoftCardDropShadowTexture();
-    const shadowGeom = new THREE.PlaneGeometry(CARD_WIDTH_M * 1.14, CARD_HEIGHT_M * 1.10);
+    const shadowGeom = new THREE.PlaneGeometry(CARD_WIDTH_M * 1.15, CARD_HEIGHT_M * 1.12);
     shadowGeom.rotateX(-Math.PI * 0.5);
     const shadowMat = new THREE.MeshBasicMaterial({
       map: this.handShadowTex,
-      color: '#120C07',
+      color: '#0D0703',
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.68,
       depthTest: true,
       depthWrite: false,
       toneMapped: false,
@@ -1475,16 +1479,16 @@ export class CardInstancedPool {
     this.waxSealMesh.frustumCulled = false;
     this.root.add(this.waxSealMesh);
 
-    // 3D Brass Keyboard Focus Ring for Tabletop Targets (Pond, Center Card, Compass, Envelope, Stack)
-    const focusRingGeom = new THREE.RingGeometry(0.082, 0.098, 32);
+    // Stage 4 C6 [10_hearts_live_pass_trick1_p448]: Refined inlaid hairline antique-brass focus ring (kills flat neon-yellow circle!)
+    const focusRingGeom = new THREE.RingGeometry(0.086, 0.092, 48);
     focusRingGeom.rotateX(-Math.PI * 0.5);
     this.tableFocusRingMesh = new THREE.Mesh(
       focusRingGeom,
       new THREE.MeshBasicMaterial({
-        color: '#FBE082',
+        color: '#C7A258',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.44,
         depthWrite: false,
         forceSinglePass: true,
       }),
@@ -3114,15 +3118,16 @@ export class CardInstancedPool {
           (this.pokerBlackjackState.revealedRivalHoleCards &&
             Object.keys(this.pokerBlackjackState.revealedRivalHoleCards).length > 0)),
     );
-    // BUG-P2-G2-01 + Stage 3 [s3_05d] FIX: Keep 5-card Portrait River/Showdown board cleanly unclipped edge-to-edge on 412px & 448px
-    // (0.76x @ 0.098m step -> total width 0.480m, within +-6% of 0.72x rival tabled Showdown cards!)
+    // BUG-P2-G2-01 + Stage 4 C7 [edge_01b_poker_spectator_showdown_p448 FIX]:
+    // Keep 5-card Portrait River & Showdown boards 100% unclipped inside 390px & 448px viewports even under tight Showdown Overhead!
+    // (0.68x @ 0.078m step -> total width 0.376m <= 0.42m visible overhead width!)
     const commScale = isPortrait
       ? isShowdownSpread
-        ? 0.76
+        ? 0.68
         : totalCount >= 5
-          ? 0.80
+          ? 0.74
           : totalCount === 4
-            ? 0.94
+            ? 0.90
             : 0.98
       : isShowdownSpread
         ? 0.94
@@ -3139,12 +3144,12 @@ export class CardInstancedPool {
     const baseY = DEFAULT_POKER_ANCHORS.communitySlots[0]?.[1] ?? BASE_CARD_Y;
     const stepX = isPortrait
       ? isShowdownSpread
-        ? 0.098
+        ? 0.078
         : totalCount >= 5
-          ? 0.102
+          ? 0.084
           : totalCount === 4
-            ? 0.124
-            : 0.134
+            ? 0.112
+            : 0.130
       : 0.162;
     const slotPos = DEFAULT_POKER_ANCHORS.communitySlots[Math.min(ci, 4)];
     const cx =
@@ -4746,32 +4751,38 @@ export class CardInstancedPool {
                 : isFanned || state.gameId === 'go_fish'
                   ? -0.118
                   : -0.040
-            : state.gameId === 'gin_rummy' || state.gameId === 'crazy_eights'
-              ? -0.036
-              : 0.0;
+            : state.gameId === 'gin_rummy'
+              ? -0.044
+              : state.gameId === 'crazy_eights'
+                ? -0.036
+                : state.gameId === 'go_fish'
+                  ? 0.018
+                  : 0.0;
 
       const isKbFocused =
         this.keyboardFocusTarget?.kind === 'pond' && this.keyboardFocusTarget.key === 'pond';
 
       if (isFanned) {
-        // Scattered parlor pond wash bounded strictly inside upper-mid Center Well on Portrait (-0.155..-0.082m Z)
-        // so it sits cleanly in the open tablecloth well above the player's 7-card hand & turn prompt!
-        const pondSpanX = isPortraitCenterShift ? 0.23 : 0.22;
+        // Organic hand-spread parlor crescent wash bounded strictly inside upper-mid Center Well (x in [-0.112..+0.112] -> 0 overlap with 13-book wings!)
+        const pondSpanX = isPortraitCenterShift ? 0.215 : 0.21;
         const pondCardScale = isPortraitCenterShift ? 0.82 : 0.86;
-        const pondMinZ = isPortraitCenterShift ? -0.155 : -0.048;
-        const pondMaxZ = isPortraitCenterShift ? -0.082 : 0.048;
+        const pondMinZ = isPortraitCenterShift ? -0.156 : -0.052;
+        const pondMaxZ = isPortraitCenterShift ? -0.076 : 0.036;
         for (let i = 0; i < visibleSlices; i += 1) {
           const t = visibleSlices > 1 ? i / (visibleSlices - 1) : 0.5;
           const jitterSeed = Math.sin((i + 1) * 12.9898 + state.pond.count * 0.37) * 43758.5453;
           const jitterFrac = jitterSeed - Math.floor(jitterSeed) - 0.5;
+          const jitterSeed2 = Math.sin((i + 7) * 78.233 + state.pond.count * 0.71) * 43758.5453;
+          const jitterFrac2 = jitterSeed2 - Math.floor(jitterSeed2) - 0.5;
+          const crescentArcZ = Math.cos((t - 0.5) * Math.PI * 1.15) * 0.022 - 0.011;
           const rowBand = i % 2 === 0 ? -0.012 : 0.014;
           const fx = THREE.MathUtils.clamp(
             pondX + (t - 0.5) * pondSpanX + jitterFrac * 0.012,
-            -0.115,
-            0.115,
+            -0.112,
+            0.112,
           );
           const fz = THREE.MathUtils.clamp(
-            pondZ + Math.sin(t * Math.PI) * 0.018 - 0.009 + rowBand + jitterFrac * 0.008,
+            pondZ + crescentArcZ + rowBand + jitterFrac2 * 0.010,
             pondMinZ,
             pondMaxZ,
           );
@@ -4783,7 +4794,7 @@ export class CardInstancedPool {
             BASE_CARD_Y +
             i * 0.00115 +
             (isHoveredPondCard ? 0.015 : state.pond.shimmer ? 0.004 : 0);
-          const ry = (t - 0.5) * -0.45 + jitterFrac * 0.24;
+          const ry = (t - 0.5) * -0.44 + jitterFrac * 0.24;
           const glow: [number, number, number] = isHoveredPondCard
             ? [0.28, 0.21, 0.06]
             : state.pond.shimmer
@@ -4852,7 +4863,7 @@ export class CardInstancedPool {
           const drawSealPos = isThreeCardWarPiles
             ? new THREE.Vector3(pondX + 0.082, BASE_CARD_Y + 0.0082, pondZ + 0.054)
             : new THREE.Vector3(pondX + 0.118, BASE_CARD_Y + 0.005, pondZ + 0.012);
-          pushWaxSeal(drawSealPos, `DRAW\n${state.pond.count}`, '#185E3E', isThreeCardWarPiles ? 0.80 : 0.86);
+          pushWaxSeal(drawSealPos, `DRAW\n${state.pond.count}`, '#11422B', isThreeCardWarPiles ? 0.80 : 0.86);
         }
 
         if (state.pond.isClickable) {
@@ -5013,8 +5024,9 @@ export class CardInstancedPool {
         }
       } else if (state.gameId === 'gin_rummy') {
         adjX = 0.078 + (ccIdx - (state.centerCards.length - 1)) * 0.004;
-        // Broadcast p390_03 + BUG-Q21-01 FIX: keep Gin Stock & Discard cleanly north (-0.128m Portrait / -0.036m Wide) strictly inside centerWell!
-        adjZ = isPortraitCenter ? -0.128 : -0.036;
+        // Stage 4 C6 [BUG-S4-C5-12B FIX]: Keep Desktop 1280x800 Gin Stock & A♥ Upcard at -0.044m Z (inside centerWell >= -0.122!)
+        // paired with lower compact Desktop Gin hand & elevated Desktop Gin camera so 100% of Stock & Upcard stay unobstructed!
+        adjZ = isPortraitCenter ? -0.128 : -0.044;
         centerScale = 0.96;
       } else if (state.gameId === 'classic_war') {
         const isNorthWar =
@@ -5496,11 +5508,12 @@ export class CardInstancedPool {
           //   so BOTH rank & suit are unmistakably crisp under a thumb on 915x412 & 998x448!
           // - Subtle 0.085 resting bottom-left corner curl affordance on Hero's left hole card (`02b`/`04b`!)
           {
-            const baseHoleScale = isPortraitPokerView ? (isPokerShowdownPhase ? 0.90 : 1.10) : 1.28;
+            const baseHoleScale = isPortraitPokerView ? (isPokerShowdownPhase ? 0.90 : 1.12) : 1.28;
             const holeTiltX = isPortraitPokerView && isPokerShowdownPhase ? 0.13 : 0.115;
+            // Stage 4 Natural Slight Overlap & Hand-Dealt Fan Angle (matches 01b/02b TARGET right side — kills robotic wide gap!)
             const spacing = isPortraitPokerView
-              ? (isPokerShowdownPhase ? 0.122 : 0.146)
-              : DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.46;
+              ? (isPokerShowdownPhase ? 0.120 : 0.122)
+              : DEFAULT_POKER_ANCHORS.holeCardSpacingM * 1.32;
             holeCards.forEach((holeCard, hi) => {
               if (suppressedPbCardIds.has(holeCard.id)) return;
               const centered = holeCards.length > 1 ? hi - (holeCards.length - 1) * 0.5 : 0;
@@ -5519,9 +5532,13 @@ export class CardInstancedPool {
               // 1) Resting left hole card curls visibly to 0.34 (~46 deg crisp ivory corner lift matching 01b/02b/04b, ZERO rank spoiler!).
               // 2) Active thumb-peel smoothly lifts, zooms, AND tilts upright toward the South player's eyes (flipEase: 0.28 -> 0.60)
               //    so BOTH Jumbo Rank AND Suit Pip read 100% upright, bright, and unclipped on 915x412 & 998x448 with ZERO giant black shadow!
-              const flipEase = isPeelingDown ? THREE.MathUtils.smoothstep(sqAbs, 0.28, 0.60) : 0;
+              // Stage 4 C6 [02_poker_landscape_peel_l998 + 15_cast_showcase P0 FIX]:
+              // 1) Accelerate flipEase (0.10 -> 0.26) so mid-drag thumb holds NEVER stall at peelRotZ=90deg edge-on knife blades!
+              // 2) Blend peelPitchX smoothly toward flat overhead-facing (~13 deg) whenever tableCamFlatten01 > 0 (overhead_felt_action)!
+              // 3) Pull Portrait resting Hold'em hole cards north (0.194 -> 0.148) so they sit cleanly ABOVE [Fold/Call/Raise]!
+              const flipEase = isPeelingDown ? THREE.MathUtils.smoothstep(sqAbs, 0.10, 0.26) : 0;
               const peelZoomBoost = isPeelingDown
-                ? 1.0 + sqAbs * (isPortraitPokerView ? 0.22 : 0.42)
+                ? 1.0 + sqAbs * (isPortraitPokerView ? 0.24 : 0.44)
                 : 1.0;
               const holeScale = baseHoleScale * peelZoomBoost;
               const holeTiltLift = Math.sin(holeTiltX) * CARD_HEIGHT_M * holeScale * 0.50;
@@ -5529,12 +5546,12 @@ export class CardInstancedPool {
                 centered * spacing * (isPeelingDown ? 1.0 + sqAbs * (isPortraitPokerView ? 0.10 : 0.22) : 1.0) +
                 (shake ? shake.normWave * 0.012 : 0);
               const hz =
-                (isPortraitPokerView ? (isPokerShowdownPhase ? 0.242 : 0.194) : 0.200) +
-                (isPeelingDown ? sqAbs * (isPortraitPokerView ? 0.032 : 0.056) : 0) +
+                (isPortraitPokerView ? (isPokerShowdownPhase ? 0.242 : 0.112) : 0.192) +
+                (isPeelingDown ? sqAbs * (isPortraitPokerView ? 0.024 : 0.036) : 0) +
                 Math.abs(centered) * 0.004 -
                 (shake ? Math.abs(shake.normWave) * 0.018 : 0);
               const liftY = isWinnerCard ? 0.016 * showdownLiftEase : isLiveBest ? 0.0035 : 0;
-              const peelLiftY = isPeelingDown ? sqAbs * (isPortraitPokerView ? 0.058 : 0.092) : 0;
+              const peelLiftY = isPeelingDown ? sqAbs * (isPortraitPokerView ? 0.058 : 0.088) : 0;
               const hy =
                 BASE_CARD_Y +
                 0.0020 +
@@ -5542,14 +5559,17 @@ export class CardInstancedPool {
                 peelLiftY +
                 liftY +
                 hi * 0.0016;
-              const yaw = isPeelingDown ? centered * 0.04 : -centered * 0.11;
-              // [BUG-S3-C4-03 KILLER]: Smooth gentle 0.16 resting corner lift affordance (ZERO sawtooth black tear, ZERO rank spoiler!)
-              const restingCueCurl = !isFaceUp && !isPeelingDown && hi === 0 && !isPokerShowdownPhase ? 0.16 : 0;
+              const yaw = isPeelingDown ? centered * 0.04 : -centered * 0.145;
+              // Stage 4 Candidate #2 Smooth Tactile 0.135 Resting Bottom-Left Ivory Corner Lift (kills crumpled-notch silhouette under steep Overhead!)
+              const restingCueCurl = !isFaceUp && !isPeelingDown && hi === 0 && !isPokerShowdownPhase ? 0.135 : 0;
               const activeCurl = Math.min(0.46, sqAbs * 1.45);
               const sq = isPeelingDown ? THREE.MathUtils.lerp(activeCurl, 0.08, flipEase) : restingCueCurl;
               const pos = new THREE.Vector3(hx, hy, hz);
+              const overheadFlatten = THREE.MathUtils.clamp(this.tableCamFlatten01, 0, 1);
+              const seatedPeelPitch = 0.14 + sqAbs * (isPortraitPokerView ? 0.56 : 0.64);
+              const overheadPeelPitch = 0.08 + sqAbs * 0.14;
               const peelPitchX = isPeelingDown
-                ? 0.14 + sqAbs * (isPortraitPokerView ? 0.62 : 0.80)
+                ? THREE.MathUtils.lerp(seatedPeelPitch, overheadPeelPitch, overheadFlatten)
                 : 0;
               const peelRotZ = isFaceUp ? 0 : Math.PI * (1 - flipEase);
               const euler = new THREE.Euler(isFaceUp ? holeTiltX : peelPitchX, yaw, peelRotZ, 'YXZ');
@@ -5796,11 +5816,17 @@ export class CardInstancedPool {
               : '#16161A';
       const isPortraitWild =
         this.viewportWidth / Math.max(1, this.viewportHeight) < 0.85;
+      // Stage 4 Auditor Catch (`slop_game_05_crazy8s_4p_live.png`): pull Crazy Eights Wild-Suit Medallion cleanly inboard on Portrait
+      // (x=0.132, z=0.024, scale=0.92 -> 100% unclipped inside right screen edge AND zero overlap with Discard/Monitors!)
       pushWaxSeal(
-        new THREE.Vector3(0.212, BASE_CARD_Y + 0.006, isPortraitWild ? -0.018 : 0.022),
+        new THREE.Vector3(
+          isPortraitWild ? 0.132 : 0.212,
+          BASE_CARD_Y + 0.006,
+          isPortraitWild ? 0.024 : 0.022,
+        ),
         suitGlyph,
         suitColorHex,
-        1.24,
+        isPortraitWild ? 0.92 : 1.24,
       );
     }
 
@@ -5906,7 +5932,7 @@ export class CardInstancedPool {
           : isWarCpuDrawStack
             ? `DRAW\n${st.sealLabel}`
             : st.sealLabel;
-        const sealTint = isWarWonPile ? '#8E5E12' : (st.sealColor ?? '#9E1B22');
+        const sealTint = isWarWonPile ? '#74480E' : (st.sealColor && st.sealColor !== '#9E1B22' ? st.sealColor : '#6E141C');
         // BUG-PLAY-09 FIX: Place North War DRAW & WON medallions cleanly in front of their own piles (x = +-0.145, z = -0.128 -> 29cm separation!)
         // so WON 2 NEVER Z-fights or stabs through DRAW 24 on Gus's side of the War table!
         const isSouthThreeCardWon =
@@ -6264,19 +6290,20 @@ export class CardInstancedPool {
             emitFaceUpMeldAt(st, compass, sx, sz, riserY, effScale, false, undefined, openFeltOverride);
           });
         } else {
-          // West/East vertical bays: ONE Physical Deck Size (0.68-0.78x) shingled cleanly North->South strictly inside compartment bounds!
-          // On 390x844 Portrait Old Maid, hug the exact inner compartment edge at 0.68x so Cleo's left pairs stay uncropped inside 390px AND strictly inside West bay!
-          const effScale = isPairBay ? (isPortraitStacks && state.gameId === 'old_maid' ? 0.66 : 0.78) : 0.76;
+          // Stage 4 C6 [09_oldmaid_live_lay_and_draw + 11_style4_cinema_oldmaid3p FIX]:
+          // Pull Portrait Old Maid West/East laid-pair columns cleanly INWARD (+2.8cm away from viewport walls!)
+          // and cap maxZ at +0.085m so 5-6 laid pairs NEVER step behind Hero's bottom hand row!
+          const effScale = isPairBay ? (isPortraitStacks && state.gameId === 'old_maid' ? 0.60 : 0.78) : 0.76;
           const sx =
             isPortraitStacks && state.gameId === 'old_maid'
               ? compass === 'west'
-                ? bay.maxX - 0.030
-                : bay.minX + 0.030
+                ? bay.maxX - 0.004
+                : bay.minX + 0.004
               : (bay.minX + bay.maxX) * 0.5;
           const bayMinZ =
-            state.gameId === 'old_maid' ? Math.max(bay.minZ, -0.140) : bay.minZ;
+            state.gameId === 'old_maid' ? Math.max(bay.minZ, -0.150) : bay.minZ;
           const bayMaxZ =
-            state.gameId === 'old_maid' ? Math.min(bay.maxZ, 0.135) : bay.maxZ;
+            state.gameId === 'old_maid' ? Math.min(bay.maxZ, isPortraitStacks ? 0.085 : 0.125) : bay.maxZ;
           const halfZ = CARD_HEIGHT_M * effScale * 0.5 + 0.003;
           const availSpanZ = Math.max(0.02, bayMaxZ - bayMinZ - halfZ * 2);
           const stepZ =
@@ -7265,10 +7292,21 @@ export class CardInstancedPool {
         }
         bankEnv = Math.sin(p * Math.PI) * 0.45;
       } else {
-        const ease = 1 - Math.pow(1 - p, 3);
+        // Stage 4 Natural Curved Wrist-Flick Bezier Card Toss Arc (kills laser-straight robotic slide!)
+        const ease = 1 - Math.pow(1 - p, 3.2);
         pos.lerpVectors(f.fromPos, f.toPos, ease);
-        pos.y += Math.sin(Math.pow(p, 0.84) * Math.PI) * f.arcHeight;
+        const fDx = f.toPos.x - f.fromPos.x;
+        const fDz = f.toPos.z - f.fromPos.z;
+        const fLen = Math.hypot(fDx, fDz);
+        if (fLen > 0.08) {
+          const curveSign = fDx >= 0 ? 1 : -1;
+          const lateralArc = Math.min(0.038, fLen * 0.085) * Math.sin(ease * Math.PI) * curveSign;
+          pos.x += (-fDz / fLen) * lateralArc;
+          pos.z += (fDx / fLen) * lateralArc;
+        }
+        pos.y += Math.sin(Math.pow(p, 0.82) * Math.PI) * f.arcHeight;
         flightScale = THREE.MathUtils.lerp(startSc, endSc, ease);
+        bankEnv = Math.sin(ease * Math.PI) * 0.78;
       }
       if (f.settleBounce && p > 0.80) {
         const bp = (p - 0.80) / 0.20;
@@ -7963,12 +8001,12 @@ export class CardInstancedPool {
           : 0.61
       : isShortLandscape
         ? this.lastVisualState?.gameId === 'gin_rummy' && hand.length >= 9
-          ? 0.58
+          ? 0.51
           : hand.length >= 11
-            ? 0.68
+            ? 0.60
             : this.lastVisualState?.gameId === 'crazy_eights'
-              ? 0.68
-              : 0.75
+              ? 0.56
+              : 0.66
         : isPortrait
           ? hand.length >= 13
             ? 0.545
@@ -7993,16 +8031,23 @@ export class CardInstancedPool {
                         : 0.83
           : isDesktopCenterPileGame
             ? this.lastVisualState?.gameId === 'gin_rummy'
-              ? 0.62
-              : 0.66
+              ? 0.54
+              : 0.64
             : this.handFocused
               ? 0.90
               : 0.87;
 
     // Concentric gently curved 2-Tier Portrait fanned arcs (NEVER flat straight spreadsheet rows!):
-    // >= 42% unobstructed top-left index visibility on Row 0, cleanly BELOW Hearts trick & ABOVE bottom console!
-    const twoTierBackYFrac = 0.515;
-    const twoTierFrontYFrac = 0.855;
+    // Stage 4 C4 `[BUG-S4-C2-02B]`: Lifted cleanly above 54px obsidian bottom bar + 24px OS safe-area (82px total -> maxY <= 912px!)
+    const twoTierBackYFrac = 0.420;
+    const twoTierFrontYFrac = 0.715;
+    // Exact camera.view.offsetY compensation: when TableStage shifts the 3D table vertically with setViewOffset
+    // (e.g. -65..-109px to dock tables under 2-Up/3-Up Studio Monitors), camera-space foreground hand cards MUST
+    // counter-shift by -offsetY/fullHeight so Hero's hand stays locked above the bottom bar instead of plunging behind it!
+    const camViewOffYNorm =
+      camera.view && camera.view.enabled && camera.view.fullHeight > 0
+        ? camera.view.offsetY / camera.view.fullHeight
+        : 0;
 
     const computeRowBaselineSlots = (
       cardsInRow: VisualHandCard[],
@@ -8034,9 +8079,11 @@ export class CardInstancedPool {
       const ext = computeCardHalfExtents(cardScale, maxRoll, false);
       const padLeft = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.222 : 0.026);
       const padRight = visHalfW * (isPortrait ? (useTwoTier ? 0.006 : n >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.145 : 0.026);
-      const padY = visHalfH * (isShortLandscape ? 0.018 : isPortrait ? (useTwoTier ? 0.064 : isPortraitGinSingle ? 0.046 : n >= 11 ? 0.068 : 0.084) : isDesktopCenterPileGame ? 0.018 : 0.024);
+      // Stage 4 C6 [05_gofish_aquarium_l998 + 12_kitchen_wide_crazy8s_l998 FIX]: Lift Landscape Hero hand cleanly above 46px bottom dock (padY 0.018 -> 0.185)!
+      const padY = visHalfH * (isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.145 : isPortraitGinSingle ? 0.115 : n >= 11 ? 0.142 : 0.148) : isDesktopCenterPileGame ? 0.018 : 0.024);
+      const viewOffsetCompYSlot = -camViewOffYNorm * (2 * visHalfH);
       const maxDownY = Math.max(0.05, visHalfH - ext.hy - archDrop - padY);
-      const centerY = -Math.min(halfVisH * rowYFrac, maxDownY);
+      const centerY = -Math.min(halfVisH * rowYFrac, maxDownY) + viewOffsetCompYSlot;
       const hardSpan = Math.max(0.02, 2.0 * visHalfW - 2.0 * ext.hx - padLeft - padRight);
       const desiredSpan = isPortrait
         ? hardSpan
@@ -8309,16 +8356,20 @@ export class CardInstancedPool {
       const baseExt = computeCardHalfExtents(cardScale, maxRoll, false);
       const safePadLeft = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.222 : 0.026);
       const safePadRight = baseVisHalfW * (isPortrait ? (useTwoTier ? 0.006 : nCards >= 11 ? 0.014 : 0.030) : isShortLandscape ? 0.145 : 0.026);
-      const safePadY = baseVisHalfH * (isShortLandscape ? 0.018 : isPortrait ? (useTwoTier ? 0.064 : isPortraitGinSingle ? 0.046 : nCards >= 11 ? 0.068 : 0.084) : isDesktopCenterPileGame ? 0.018 : 0.024);
+      // Stage 4 C7 [13_crazy8s_kitchen_wide_l998 + BUG-S4-C6-07 p04 Gin + BUG-S4-C6-11 b09 Crazy 8s FIX]:
+      // Lift Landscape Hero hand cleanly above 46px bottom dock while giving 998x448 Landscape Gin & Crazy 8s Stock/Discard 100% open air!
+      const isShortLandscapeCenterPile =
+        isShortLandscape &&
+        (this.lastVisualState?.gameId === 'gin_rummy' || this.lastVisualState?.gameId === 'crazy_eights');
+      const safePadY = baseVisHalfH * (isShortLandscapeCenterPile ? 0.120 : isShortLandscape ? 0.185 : isPortrait ? (useTwoTier ? 0.172 : isPortraitGinSingle ? 0.140 : nCards >= 11 ? 0.168 : 0.174) : isDesktopCenterPileGame ? 0.008 : 0.024);
+      const viewOffsetCompY = -camViewOffYNorm * (2 * baseVisHalfH);
 
       const maxDownwardCenterY = Math.max(
         0.05,
         baseVisHalfH - baseExt.hy - archDrop - safePadY,
       );
-      const pondLandscapeTuckPx =
-        isShortLandscape && (this.lastVisualState?.pond?.isClickable || this.lastVisualState?.gameId === 'gin_rummy')
-          ? -24
-          : 0;
+      // Stage 4 C7 [13_crazy8s_kitchen_wide_l998 FIX]: Zero negative pondLandscapeTuckPx (safePadY=0.185 already clears bottom dock 100%!)
+      const pondLandscapeTuckPx = 0;
       // Broadcast Wave-2: Gently dip player's own 3D foreground hand lower during Old Maid blind-pluck turns
       // so North/West/East donor fans stay 100% unobstructed in Broadcast view!
       const isOldMaidBlindPluckActive = Boolean(
@@ -8345,10 +8396,14 @@ export class CardInstancedPool {
             ? -16
             : -24
           : 0;
-      // [BUG-RM3-08] Gently dip Portrait Crazy Eights foreground hand -28px so 100% of Stock & Discard piles stay clear & tappable!
+      // [BUG-RM3-08] + Stage 4 C3 `[BUG-S4-C2-02B]`: Only dip Portrait Crazy Eights hand when full-room seated view is active;
+      // when 2-Up/3-Up Studio Monitors lift the table (`camViewOffYNorm < -0.01`), Stock & Discard are already wide open above hand!
       const crazyEightsPortraitDipPx =
-        isPortrait && this.lastVisualState?.gameId === 'crazy_eights' && this.lastVisualState.phase === 'playing'
-          ? -28
+        isPortrait &&
+        camViewOffYNorm > -0.01 &&
+        this.lastVisualState?.gameId === 'crazy_eights' &&
+        this.lastVisualState.phase === 'playing'
+          ? -14
           : 0;
       const extraSituationalDipPx = oldMaidBlindDipPx + war3CardHandDipPx + rivalTurnDipPx + crazyEightsPortraitDipPx;
       const effectiveDipPx =
@@ -8359,10 +8414,10 @@ export class CardInstancedPool {
             : this.currentHandDipPx + pondLandscapeTuckPx + extraSituationalDipPx;
       const dipMeters =
         (effectiveDipPx / Math.max(240, this.viewportHeight)) * (2 * baseVisHalfH);
-      const rawBaseCenterY = -Math.min(halfVisH * rowYFrac, maxDownwardCenterY) + dipMeters;
+      const rawBaseCenterY = -Math.min(halfVisH * rowYFrac, maxDownwardCenterY) + dipMeters + viewOffsetCompY;
       const baseCenterY =
         useTwoTier && this.currentHandDipPx >= -120
-          ? Math.max(-maxDownwardCenterY, rawBaseCenterY)
+          ? Math.max(-maxDownwardCenterY + viewOffsetCompY, rawBaseCenterY)
           : rawBaseCenterY;
       const denseRow = nCards >= 6;
       const minStepForHitTarget = (isPortrait ? 0.082 : 0.086) * cardScale;
@@ -8855,10 +8910,11 @@ export class CardInstancedPool {
         const padRightHere = safePadRight * 0.85;
         const padYHere = safePadY * 0.85;
 
+        const viewOffsetCompYHere = -camViewOffYNorm * (2 * visHHere);
         const minLxBase = -visWHere + extBase.hx + padLeftHere;
         const maxLxBase = visWHere - extBase.hx - padRightHere;
-        const minLyHere = -visHHere + extBase.hy + padYHere + Math.min(0, dipMeters);
-        const maxLyHere = visHHere - extBase.hy - padYHere;
+        const minLyHere = -visHHere + viewOffsetCompYHere + extBase.hy + padYHere + Math.min(0, dipMeters);
+        const maxLyHere = visHHere + viewOffsetCompYHere - extBase.hy - padYHere;
 
         const clampedGoalLx = THREE.MathUtils.clamp(goalLx, minLxBase, maxLxBase);
         const clampedGoalLy = THREE.MathUtils.clamp(goalLy, minLyHere, maxLyHere);
@@ -9295,10 +9351,11 @@ export class CardInstancedPool {
       renderRow(tierBackCards, 0, 0, twoTierBackYFrac, -0.045, baseRowScale);
       renderRow(tierFrontCards, 1, tierBackCards.length, twoTierFrontYFrac, 0.018, baseRowScale);
     } else if (isShortLandscape) {
-      // Lowered bottom-rim dock on 844x390 Mobile Landscape (0.815 vs old 0.625!) so Go Fish Pond, Gin Stock/Discard & Old Maid donor fan breathe 100% unobstructed above the hand!
+      // Lowered bottom-rim dock on Mobile Landscape; lift Gin Rummy (`0.745` vs `0.815`) so full 10-card Gin hand reads cleanly (`c3_11_gin_2p_l998.png`)!
       const landScale =
         this.lastVisualState?.gameId === 'classic_war' ? baseRowScale * 0.84 : baseRowScale;
-      renderRow(tierFrontCards, 0, 0, 0.815, 0.0, landScale);
+      const landYFrac = this.lastVisualState?.gameId === 'gin_rummy' ? 0.745 : 0.815;
+      renderRow(tierFrontCards, 0, 0, landYFrac, 0.0, landScale);
     } else {
       const isClassicWarReserve = this.lastVisualState?.gameId === 'classic_war';
       const portraitSingleYFrac =

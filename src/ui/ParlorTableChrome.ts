@@ -51,13 +51,15 @@ import {
 import { resolveCameraViewMode } from '../storage/saveStore';
 import {
   getPlayerChatCategories,
-  getRecommendedChatCategory,
   resolvePlayerChatPhrase,
   type PlayerChatCategoryId,
   type PlayerChatCategorySpec,
-  type PlayerChatOutcomeKind,
 } from './ParlorBanterEngine';
-import type { FolioTabId } from './ParlorFolios';
+import {
+  getBroadcastStylePref,
+  resolveActiveBroadcastStyle,
+  type FolioTabId,
+} from './ParlorFolios';
 
 export type TableConsolePopoverId = 'hint' | 'log' | 'pairs' | null;
 
@@ -153,86 +155,6 @@ function mapChatCategoryToLegacyReaction(category: PlayerChatCategoryId): HumanQ
     default:
       return 'good_game';
   }
-}
-
-function inferPlayerChatOutcomeFromVisual(visual: TableSceneVisualState): PlayerChatOutcomeKind {
-  if (visual.warTieStage?.active) {
-    if (visual.warTieStage.stage === 'war_resolved') {
-      return visual.warTieStage.winnerId === 'human' || visual.warTieStage.winnerCompass === 'south'
-        ? 'human_win_war'
-        : 'human_lost_war';
-    }
-    return 'war_tie_active';
-  }
-  if (visual.gameId === 'classic_war' && visual.warVisualState?.lastRoundWinnerId) {
-    const humanWon =
-      visual.warVisualState.lastRoundWinnerId === 'human' ||
-      visual.warVisualState.lastRoundWinnerCompass === 'south';
-    if (visual.warVisualState.lastRoundWasWar) {
-      return humanWon ? 'human_win_war' : 'human_lost_war';
-    }
-    return humanWon ? 'human_win_flip' : 'rival_win_flip';
-  }
-  if (visual.gameId === 'old_maid') {
-    return 'old_maid_tension';
-  }
-  if (
-    visual.gameId === 'crazy_eights' &&
-    (visual.humanHand.length === 1 || visual.rivals.some((r) => r.handCount === 1))
-  ) {
-    return 'one_card_tension';
-  }
-  if (visual.activeSpotlightReveal?.tone === 'book') {
-    return 'human_book_or_meld';
-  }
-  if (visual.gameId === 'poker_holdem' && visual.pokerHud) {
-    if (
-      visual.pokerHud.riverSweatPending ||
-      visual.pokerHud.isAllInRunout ||
-      visual.rivals.some((r) => r.isAllIn)
-    ) {
-      return 'one_card_tension';
-    }
-    if (visual.pokerHud.phase === 'hand_over') {
-      return 'neutral';
-    }
-  }
-  if (visual.gameId === 'blackjack' && visual.blackjackHud) {
-    const bj = visual.blackjackHud;
-    const dealerLbl = bj.dealerTotalLabel ?? '';
-    const hands = bj.playerHandTotals ?? [];
-    const isHandBusted = (h: (typeof hands)[number]) =>
-      h.outcome === 'bust' ||
-      h.status === 'busted' ||
-      h.status === 'bust' ||
-      /\bbust\b/i.test(h.totalLabel);
-    const isHandLoss = (h: (typeof hands)[number]) =>
-      isHandBusted(h) ||
-      h.outcome === 'lose' ||
-      h.outcome === 'surrender' ||
-      h.status === 'lose' ||
-      h.status === 'surrendered' ||
-      (typeof h.netPayoutChips === 'number' && h.netPayoutChips < 0);
-    const isHandWin = (h: (typeof hands)[number]) =>
-      !isHandBusted(h) &&
-      (h.outcome === 'win' ||
-        h.outcome === 'blackjack' ||
-        h.status === 'blackjack' ||
-        h.status === 'win' ||
-        (typeof h.netPayoutChips === 'number' && h.netPayoutChips > 0));
-    const allBustedOrLost = hands.length > 0 && hands.every(isHandLoss);
-    const wonAny = hands.some(isHandWin);
-    if (allBustedOrLost && !wonAny) {
-      return 'human_lost_war';
-    }
-    if (wonAny || (/bust/i.test(dealerLbl) && !allBustedOrLost)) {
-      return 'human_win_hand';
-    }
-    if (bj.doubleDownSqueezePending || bj.canPeelDoubleDown || bj.canInsure || bj.canTakeEvenMoney) {
-      return 'one_card_tension';
-    }
-  }
-  return 'neutral';
 }
 
 function renderQuickReactDrawerInnerHtml(
@@ -1171,7 +1093,7 @@ function resolvePrimaryActionBlade(
               ? `Ask ${targetShortName}: ${compactRank} ▸`
               : `Ask ${plural} ▸`,
         enabled: true,
-        armed: isCapAction || isLayAction || visual.coin.armed,
+        armed: true,
         onTrigger: (cb) =>
           isCapAction
             ? cb.onTableStack(`cap:${focalPreview.card.rank}`)
@@ -1192,7 +1114,7 @@ function resolvePrimaryActionBlade(
           ? `Ask ${targetShortName}: ${compactRank} ▸`
           : `Ask ${plural} ▸`,
         enabled: true,
-        armed: visual.coin.armed,
+        armed: true,
         onTrigger: (cb) => (cb.onCommitHandCard ?? cb.onHandCard)(selCard.card.id),
       };
     }
@@ -3679,11 +3601,25 @@ export function renderParlorTableChrome(
     hoverPreview,
     state.ephemeralFeedback,
   );
-  // Suppress redundant Poker/Blackjack turn whispers (e.g. "Your turn • $20 to call" or Double-Down peel duplicate!)
-  // while the live zero-box casino dock, outcome ceremony, or peel prompt is mounted; still allow explicit rejection alerts!
+  const liveBcActionStmtEl =
+    typeof document !== 'undefined'
+      ? document.querySelector<HTMLElement>('[data-testid="bc-action-statement"]:not([hidden])')
+      : null;
+  const hasLiveBcGoFishAskDuplicate = Boolean(
+    visual.gameId === 'go_fish' &&
+      !whisper.isRejection &&
+      liveBcActionStmtEl &&
+      liveBcActionStmtEl.textContent &&
+      liveBcActionStmtEl.textContent.trim().length > 0 &&
+      /(?:do you have|asked|asks|go fish!)/i.test(whisper.text) &&
+      !/tap center pond|tap a card|your turn/i.test(whisper.text),
+  );
+  // Suppress redundant Poker/Blackjack/Go Fish turn whispers (e.g. "Your turn • $20 to call", Double-Down peel duplicate,
+  // or Go Fish rival ask already shown in Broadcast's Stage-4 top `bc-action-statement`!) while keeping rejection alerts!
   const suppressRedundantCasinoWhisper =
     !whisper.isRejection &&
-    (showPokerActionDock ||
+    (hasLiveBcGoFishAskDuplicate ||
+      showPokerActionDock ||
       showBlackjackWagerDock ||
       showBlackjackHandOverRebet ||
       showBlackjackInsuranceBar ||
@@ -4459,88 +4395,13 @@ export function renderParlorTableChrome(
   const prevPopoverScrollTop =
     prevPopoverEl?.querySelector<HTMLElement>('.parlor-popover__scroll')?.scrollTop ?? 0;
 
-  const showQuickReactControl =
-    Boolean(callbacks.onSituationalChat || callbacks.onQuickReaction) &&
-    visual.phase !== 'hand_over' &&
-    visual.phase !== 'match_over' &&
-    !showdownActive;
-  if (!showQuickReactControl || activePopover !== null) {
-    quickReactionDrawerOpen = false;
-    quickReactionActiveCategory = null;
-  }
-  const recommendedChatCat: PlayerChatCategoryId =
-    state.recommendedChatCategory ??
-    getRecommendedChatCategory({
-      gameId: visual.gameId,
-      lastOutcome: inferPlayerChatOutcomeFromVisual(visual),
-      isMatchOver: visual.phase === 'match_over',
-      isRoundOver: visual.phase === 'hand_over',
-      isHighTension: Boolean(
-        visual.warTieStage?.active || visual.rivals.some((r) => r.handCount === 1),
-      ),
-    });
-  const activeChatTier: '1' | '2' = quickReactionActiveCategory ? '2' : '1';
-  const isPortraitQuickReactPos =
-    typeof window !== 'undefined' &&
-    window.innerWidth > 0 &&
-    window.innerWidth < 760 &&
-    window.innerHeight >= 540;
-  const isCompactLandscapeQuickPos =
-    typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < 540;
-  const isLeftHandedPortraitQuick = isPortraitQuickReactPos && handedness === 'left';
-  const quickReactTogglePosCss = isPortraitQuickReactPos
-    ? isLeftHandedPortraitQuick
-      ? 'top:calc(var(--cornice-bottom, calc(52px + var(--safe-top, 0px))) + 4px);left:auto;right:max(10px,var(--safe-right,0px));bottom:auto;'
-      : 'top:calc(var(--cornice-bottom, calc(52px + var(--safe-top, 0px))) + 4px);left:max(10px,var(--safe-left,0px));right:auto;bottom:auto;'
-    : isCompactLandscapeQuickPos
-      ? 'top:calc(max(6px,var(--safe-top,0px)) + 48px);left:max(8px,var(--safe-left,0px));right:auto;bottom:auto;'
-      : 'top:calc(max(8px,var(--safe-top,0px)) + 52px);left:max(10px,var(--safe-left,0px));right:auto;bottom:auto;';
-  const quickReactDrawerPosCss = isPortraitQuickReactPos
-    ? isLeftHandedPortraitQuick
-      ? 'top:calc(var(--cornice-bottom, calc(52px + var(--safe-top, 0px))) + 52px);bottom:auto;left:auto;right:max(10px,var(--safe-right,0px));'
-      : 'top:calc(var(--cornice-bottom, calc(52px + var(--safe-top, 0px))) + 52px);bottom:auto;left:max(10px,var(--safe-left,0px));right:auto;'
-    : isCompactLandscapeQuickPos
-      ? 'top:calc(max(6px,var(--safe-top,0px)) + 96px);bottom:auto;left:max(8px,var(--safe-left,0px));right:auto;'
-      : 'top:calc(max(8px,var(--safe-top,0px)) + 100px);bottom:auto;left:max(10px,var(--safe-left,0px));right:auto;';
-  const quickReactToggleHtml = showQuickReactControl
-    ? `
-      <button
-        type="button"
-        class="quick-react-toggle ${quickReactionDrawerOpen ? 'is-active' : ''}"
-        data-quick-react-toggle="1"
-        data-testid="quick-react-toggle"
-        aria-expanded="${quickReactionDrawerOpen ? 'true' : 'false'}"
-        aria-label="Quick Table Reactions"
-        title="Send a quick table reaction"
-        style="position:fixed;${quickReactTogglePosCss}"
-      >
-        <span class="quick-react-toggle__coin" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true">
-            <path d="M4.5 4h15A2.5 2.5 0 0 1 22 6.5v9a2.5 2.5 0 0 1-2.5 2.5H9.6L4.4 21.6A.7.7 0 0 1 3.3 21v-3.2A2.5 2.5 0 0 1 2 15.5v-9A2.5 2.5 0 0 1 4.5 4Z" />
-            <circle cx="8" cy="11" r="1.45" fill="#17120c" />
-            <circle cx="12" cy="11" r="1.45" fill="#17120c" />
-            <circle cx="16" cy="11" r="1.45" fill="#17120c" />
-          </svg>
-        </span>
-      </button>
-    `
-    : '';
-  const quickReactDrawerHtml = showQuickReactControl
-    ? `
-      <div
-        class="quick-react-bar quick-react-bar--tier${activeChatTier}"
-        data-testid="quick-react-bar"
-        data-chat-tier="${activeChatTier}"
-        data-recommended-cat="${recommendedChatCat}"
-        role="group"
-        aria-label="Situational Table Chat"
-        ${quickReactionDrawerOpen ? '' : 'hidden'}
-        style="position:fixed;${quickReactDrawerPosCss}display:${quickReactionDrawerOpen ? 'flex' : 'none'};"
-      >
-        ${renderQuickReactDrawerInnerHtml(visual.gameId, quickReactionActiveCategory, recommendedChatCat, state.playerChatCategories)}
-      </div>
-    `
-    : '';
+  // [Stage 4 Anti-Slop Declutter] 100% remove floating `[💬]` Quick-Chat button & Quick-Reactions drawer from live gameplay!
+  // Exported helper functions (`closeQuickReactionDrawerDom`, `resetQuickReactionDrawerState`, `isQuickReactionDrawerOpen`)
+  // remain clean no-ops so `main.ts` compiles cleanly with zero dangling callers.
+  quickReactionDrawerOpen = false;
+  quickReactionActiveCategory = null;
+  const quickReactToggleHtml = '';
+  const quickReactDrawerHtml = '';
 
   const trackerBadgeCount = (() => {
     const tr = visual.tableTracker;
@@ -4615,12 +4476,123 @@ export function renderParlorTableChrome(
         return 'THE CLASSICS';
     }
   })();
+  const corniceLiveMeta = (() => {
+    const humanWarCnt = (() => {
+      const m = (visual.humanHud?.summaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
+      return m ? Number(m[1]) : visual.humanHand.length;
+    })();
+    const oppWarCnt = visual.rivals.reduce((acc, r) => {
+      const m = (r.secondaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
+      return acc + (m ? Number(m[1]) : Math.max(0, r.handCount));
+    }, 0);
+    const totalWarCards = Math.max(1, humanWarCnt + oppWarCnt);
+    const warHeroSharePct = Math.max(4, Math.min(96, Math.round((humanWarCnt / totalWarCards) * 100)));
+    const heartsBrokenNow =
+      visual.gameId === 'hearts' &&
+      (Boolean(visual.heartsJustBroken) || /hearts?\s+broken/i.test(visual.tableTracker?.sheetSubtitle ?? ''));
+    const crazySuitNow =
+      visual.gameId === 'crazy_eights'
+        ? visual.activeWildSuit ??
+          (() => {
+            const sym = visual.tableTracker?.sheetSubtitle?.match(/([♠♥♦♣])/)?.[1];
+            return sym === '♥' ? 'hearts' : sym === '♦' ? 'diamonds' : sym === '♣' ? 'clubs' : sym === '♠' ? 'spades' : '';
+          })()
+        : '';
+    const pokerAllInNow =
+      visual.gameId === 'poker_holdem' &&
+      Boolean(
+        visual.northStarTelemetry?.pokerAllInSplit?.active ||
+          visual.rivals.some((r) => r.isAllIn) ||
+          /all[- ]?in/i.test(visual.pokerHud?.streetLabel ?? ''),
+      );
+    const oldMaidFinalTwo =
+      visual.gameId === 'old_maid' &&
+      visual.humanHand.length + visual.rivals.reduce((s, r) => s + r.handCount, 0) <= 3;
+    const tvDir = (
+      visual as unknown as {
+        tvBroadcastDirector?: {
+          channel?: { code?: string; title?: string; accent?: string };
+          televisedStyle?: string;
+          momentum?: {
+            tension01?: number;
+            heroTerritoryPct?: number;
+            heartsBroken?: boolean;
+            crazyActiveSuit?: string;
+            heroStreakCount?: number;
+          };
+        };
+      }
+    ).tvBroadcastDirector;
+    const rawTelemetryStyle = (
+      visual.northStarTelemetry as
+        | { televisedStyle?: string; tvBroadcastDirector?: { style?: string } }
+        | null
+        | undefined
+    );
+    const momentumTerritoryPct =
+      typeof tvDir?.momentum?.heroTerritoryPct === 'number' && Number.isFinite(tvDir.momentum.heroTerritoryPct)
+        ? Math.max(4, Math.min(96, Math.round(tvDir.momentum.heroTerritoryPct)))
+        : warHeroSharePct;
+    const heartsBrokenResolved = heartsBrokenNow || Boolean(tvDir?.momentum?.heartsBroken);
+    const crazySuitResolved = crazySuitNow || tvDir?.momentum?.crazyActiveSuit || '';
+    const tensionHigh = (tvDir?.momentum?.tension01 ?? 0) >= 0.68;
+    const activeBroadcastStyle = resolveActiveBroadcastStyle(
+      getBroadcastStylePref(),
+      visual.gameId,
+      tvDir?.televisedStyle ?? rawTelemetryStyle?.televisedStyle ?? null,
+    );
+    const tvStyle = rawTelemetryStyle?.tvBroadcastDirector?.style ?? 'sports_network_live';
+    if (typeof document !== 'undefined') {
+      document.body.dataset.broadcastStyle = activeBroadcastStyle;
+    }
+    const networkBugMap: Record<string, string> = {
+      poker_holdem: 'WSOC',
+      blackjack: 'BJ21',
+      classic_war: 'CLASH',
+      hearts: 'HTV',
+      go_fish: 'GFTV',
+      old_maid: 'OMTV',
+      gin_rummy: 'GRN',
+      crazy_eights: 'C8TV',
+    };
+    const networkBug = tvDir?.channel?.code || networkBugMap[visual.gameId] || 'LIVE';
+    const ginProgressPct = ginDeadwood
+      ? Math.max(8, Math.min(100, Math.round(((40 - Math.min(40, ginDeadwood.points)) / 40) * 100)))
+      : 0;
+    const showTerritoryBar =
+      visual.gameId === 'classic_war' ||
+      (visual.gameId === 'go_fish' && typeof tvDir?.momentum?.heroTerritoryPct === 'number');
+    const meterHtml = showTerritoryBar
+      ? `<div class="parlor-top-cornice__meter war-territory-bar" data-testid="war-territory-meter" aria-hidden="true"><span class="war-territory-bar__hero" style="width:${momentumTerritoryPct}%;"></span><span class="war-territory-bar__clash-pip" style="left:${momentumTerritoryPct}%;"></span></div>`
+      : visual.gameId === 'gin_rummy' && ginDeadwood
+        ? `<div class="parlor-top-cornice__meter gin-dw-bar gin-dw-bar--${ginDeadwood.status}" data-testid="gin-deadwood-meter" aria-hidden="true"><span class="gin-dw-bar__fill" style="width:${ginProgressPct}%;"></span></div>`
+        : `<div class="parlor-top-cornice__meter parlor-top-cornice__meter--accent ${tensionHigh ? 'is-high-tension' : ''}" aria-hidden="true"></div>`;
+    const liveTagHtml = state.useBroadcastHud
+      ? `<span class="parlor-top-cornice__net-tag" data-testid="cornice-network-tag"><i class="parlor-top-cornice__tally" aria-hidden="true"></i>${esc(networkBug)}</span>`
+      : '';
+    // Deduplicate redundant game-name prefix when the Broadcast network tag is live (e.g. `[● GRN] STOCK 31 · DW 46`, NEVER `[● GIN] GIN · STOCK 31`)
+    const cleanCorniceTitle = state.useBroadcastHud
+      ? corniceFallbackTitle.replace(/^(?:GIN|WAR|OLD MAID|HEARTS|CRAZY 8s|GO FISH|BLACKJACK)\s*·\s*/i, '')
+      : corniceFallbackTitle;
+    return {
+      heartsBrokenNow: heartsBrokenResolved,
+      crazySuitNow: crazySuitResolved,
+      pokerAllInNow,
+      oldMaidFinalTwo,
+      tvStyle,
+      activeBroadcastStyle,
+      meterHtml,
+      liveTagHtml,
+      cleanCorniceTitle,
+    };
+  })();
   uiRoot.innerHTML = `
-    <div class="parlor-table-chrome ${showdownActive ? 'is-showdown-active' : ''} ${tableCamActive ? 'is-table-cam-active' : ''} ${hideHandForTableCam ? 'is-hand-hidden-table-cam' : ''}" data-handed="${handedness}" data-game="${visual.gameId}" data-hand-tiers="${handTiers}" data-face-down-war="${isFaceDownWarHand ? '1' : '0'}" data-war-interactive="${isInteractiveWarStepAction ? '1' : '0'}" data-has-north="${hasNorthRival ? '1' : '0'}"${isBrightVenue ? ` style="${brightVenueScrimVar}"` : ''}>
+    <div class="parlor-table-chrome ${showdownActive ? 'is-showdown-active' : ''} ${tableCamActive ? 'is-table-cam-active' : ''} ${hideHandForTableCam ? 'is-hand-hidden-table-cam' : ''}" data-handed="${handedness}" data-game="${visual.gameId}" data-broadcast-style="${esc(corniceLiveMeta.activeBroadcastStyle)}" data-tv-style="${esc(corniceLiveMeta.tvStyle)}" data-hearts-broken="${corniceLiveMeta.heartsBrokenNow ? '1' : '0'}" data-active-suit="${esc(corniceLiveMeta.crazySuitNow)}" data-poker-allin="${corniceLiveMeta.pokerAllInNow ? '1' : '0'}" data-oldmaid-final="${corniceLiveMeta.oldMaidFinalTwo ? '1' : '0'}" data-gin-status="${esc(ginDeadwood?.status ?? '')}" data-hand-tiers="${handTiers}" data-face-down-war="${isFaceDownWarHand ? '1' : '0'}" data-war-interactive="${isInteractiveWarStepAction ? '1' : '0'}" data-has-north="${hasNorthRival ? '1' : '0'}"${isBrightVenue ? ` style="${brightVenueScrimVar}"` : ''}>
       <div class="parlor-top-cornice" data-testid="parlor-top-cornice" aria-hidden="true">
         <span class="parlor-top-cornice__wing parlor-top-cornice__wing--left"></span>
-        <span class="parlor-top-cornice__bridge"><span class="parlor-top-cornice__title">${esc(corniceFallbackTitle)}</span></span>
+        <span class="parlor-top-cornice__bridge">${corniceLiveMeta.liveTagHtml}<span class="parlor-top-cornice__title">${esc(corniceLiveMeta.cleanCorniceTitle)}</span></span>
         <span class="parlor-top-cornice__wing parlor-top-cornice__wing--right"></span>
+        ${corniceLiveMeta.meterHtml}
       </div>
       <button
         type="button"
@@ -4889,7 +4861,7 @@ export function renderParlorTableChrome(
 
         ${
           hasTacticalChip
-            ? `<div class="parlor-thumb-console__tactical"${handedness === 'left' ? ' style="left:max(8px,var(--safe-left,0px)) !important;right:auto !important;"' : ''}>
+            ? `<div class="parlor-thumb-console__tactical">
                  ${ginPassUpcardHtml}
                  ${ginKnockHtml}
                  ${hookToggleHtml}
@@ -5121,7 +5093,7 @@ export function renderParlorTableChrome(
       liveBar.innerHTML = renderQuickReactDrawerInnerHtml(
         liveState.visual.gameId,
         null,
-        liveState.recommendedChatCategory ?? recommendedChatCat,
+        liveState.recommendedChatCategory ?? 'table_talk',
         liveState.playerChatCategories,
       );
     }
@@ -5136,7 +5108,7 @@ export function renderParlorTableChrome(
     quickReactBarEl.innerHTML = renderQuickReactDrawerInnerHtml(
       liveState.visual.gameId,
       quickReactionActiveCategory,
-      liveState.recommendedChatCategory ?? recommendedChatCat,
+      liveState.recommendedChatCategory ?? 'table_talk',
       liveState.playerChatCategories,
     );
     if (!quickReactBarEl.hidden) {
@@ -5175,7 +5147,7 @@ export function renderParlorTableChrome(
         liveBar.innerHTML = renderQuickReactDrawerInnerHtml(
           liveState.visual.gameId,
           null,
-          liveState.recommendedChatCategory ?? recommendedChatCat,
+          liveState.recommendedChatCategory ?? 'table_talk',
           liveState.playerChatCategories,
         );
         syncLiveCameraProjectionChrome(uiRoot, liveState);
@@ -5970,6 +5942,10 @@ export function syncLiveCameraProjectionChrome(
       hasVisibleTopBayText('.bc-chyron') ||
       hasVisibleTopBayText('.bc-dual-monitors__live-tag');
     corniceTitleEl.classList.toggle('is-yielded', topBayOccupied);
+    const corniceNetTagEl = uiRoot.querySelector<HTMLElement>('[data-testid="cornice-network-tag"]');
+    if (corniceNetTagEl) {
+      corniceNetTagEl.classList.toggle('is-yielded', topBayOccupied);
+    }
   }
   if (typeof document !== 'undefined') {
     document.body.classList.toggle('is-table-cam-active', isTableCam);
@@ -6028,11 +6004,12 @@ export function syncLiveCameraProjectionChrome(
           'var(--safe-bottom, 0px)',
           'important',
         );
+        humanLedgerEl.style.setProperty('transform', 'none', 'important');
         if (isLeftHandedPortraitCasino) {
           humanLedgerEl.style.setProperty('left', 'auto', 'important');
-          humanLedgerEl.style.setProperty('right', 'max(10px, var(--safe-right, 0px))', 'important');
+          humanLedgerEl.style.setProperty('right', 'max(12px, var(--safe-right, 0px))', 'important');
         } else {
-          humanLedgerEl.style.setProperty('left', 'max(10px, var(--safe-left, 0px))', 'important');
+          humanLedgerEl.style.setProperty('left', 'max(12px, var(--safe-left, 0px))', 'important');
           humanLedgerEl.style.setProperty('right', 'auto', 'important');
         }
         humanLedgerEl.style.maxWidth = `${Math.max(120, Math.floor(vw * 0.48))}px`;
@@ -6041,19 +6018,18 @@ export function syncLiveCameraProjectionChrome(
         !portraitCtaVisible
       ) {
         // [Auditor BUG-S3-M8-02A P0 Fix] Portrait Classic War: embed `You · 26c · 0 Wars` flush inside the empty
-        // left half of the 46px carved walnut bottom rail (`0px` collision with `"Tap your deck to flip"`!).
+        // left half of the 46px bottom rail (`0px` collision with `"Tap your deck to flip"`!).
         humanLedgerEl.classList.add('is-rail-embedded-left');
       } else if (
-        isPortraitDualMonitorsActive ||
+        (isPortraitDualMonitorsActive && !portraitCtaVisible) ||
+        (isPortraitDualMonitorsActive && (state.visual.gameId === 'go_fish' || state.visual.gameId === 'old_maid')) ||
         (state.visual.gameId === 'old_maid' &&
           (!portraitCtaVisible || (state.visual.holdableOldMaidPairCount ?? 0) > 0)) ||
         (state.visual.gameId === 'go_fish' && !portraitCtaVisible)
       ) {
-        // [S21-DEFECT-05, BUG-P2-G1-07, BUG-P2-G2-07 & Auditor BUG-S3-M8-02B]:
-        // - Portrait Go Fish Dual Monitors & Old Maid IDLE (`!ctaVisible`): embed `You • ...` laser-level inside the 46px
-        //   burnished walnut bottom rail (0px overlap with ticker, Sort, Deck, or Hero's 3D Old Maid hand cards!).
-        // - Portrait Go Fish Dual Monitors STAGED / Old Maid `Lay N Pairs ▸` CTA (`ctaVisible`): yield cleanly (`is-staged-yielded`)
-        //   so `You • ...` NEVER slams onto `[🔍][☰]` or Hero's bottom-left `6♥ 5♠ 5♥` cards!
+        // - Portrait Go Fish / Crazy 8s / Hearts IDLE (`!ctaVisible`): embed `You • ...` cleanly inside bottom rail.
+        // - Portrait Hearts with `Pass 0/3` (`portraitCtaVisible = true`): falls through to `else` so `You · 0 pts · 0t`
+        //   stays 100% visible directly above the bottom rail (`COMPARE_06` fix)!
         if (portraitCtaVisible) {
           humanLedgerEl.classList.add('is-staged-yielded');
         } else {
@@ -6168,7 +6144,7 @@ export function syncLiveCameraProjectionChrome(
               .filter((r) => r.width > 1 && r.height > 1)
           : [];
         humanLedgerEl.style.top = 'auto';
-        humanLedgerEl.style.setProperty('bottom', '0px', 'important');
+        humanLedgerEl.style.setProperty('bottom', 'max(10px, var(--safe-bottom, 0px))', 'important');
         if (isLeftHandedLandCasino) {
           const minChildLeft =
             trayChildRects.length > 0
@@ -6176,9 +6152,9 @@ export function syncLiveCameraProjectionChrome(
               : vw;
           const trayLeft =
             ur && ur.width > 1 && ur.left > vw * 0.45
-              ? Math.min(Math.floor(ur.left), minChildLeft)
+              ? Math.min(Math.floor(ur.left), minChildLeft) - 8
               : ur && ur.width > 1
-                ? Math.floor(vw - safeInsets.right - Math.ceil(ur.width))
+                ? Math.floor(vw - safeInsets.right - Math.ceil(ur.width)) - 8
                 : vw - Math.ceil(safeInsets.right) - 188;
           humanLedgerEl.style.setProperty('left', 'auto', 'important');
           humanLedgerEl.style.setProperty('right', `${Math.max(120, vw - trayLeft)}px`, 'important');
@@ -6192,9 +6168,9 @@ export function syncLiveCameraProjectionChrome(
               : 0;
           const trayRight =
             ur && ur.width > 1 && ur.left < vw * 0.35 && ur.right < vw * 0.62
-              ? Math.max(Math.ceil(ur.right), maxChildRight)
+              ? Math.max(Math.ceil(ur.right), maxChildRight) + 8
               : ur && ur.width > 1
-                ? Math.ceil(safeInsets.left + Math.ceil(ur.width) + 4)
+                ? Math.ceil(safeInsets.left + Math.ceil(ur.width) + 12)
                 : Math.ceil(safeInsets.left + 196);
           humanLedgerEl.style.setProperty('right', 'auto', 'important');
           humanLedgerEl.style.setProperty('left', `${trayRight}px`, 'important');
@@ -6579,11 +6555,13 @@ export function syncLiveCameraProjectionChrome(
           : isPortraitView
             ? safeInsets.corniceBottom + 2
             : isShortLandscape
-              ? 2
+              ? isPoker6MaxTable && vh >= 420
+                ? 6
+                : 2
               : (isPoker6MaxTable ||
                     (state.visual.gameId === 'blackjack' && state.visual.rivals.length >= 2)) &&
                   !isTableCam
-                ? 6
+                ? 10
                 : 12;
     const handCeiling =
       validHandRects.length > 0 && !hideHandForTableCam ? Math.floor(minHandY - 8) : vh - 48;
@@ -6700,10 +6678,13 @@ export function syncLiveCameraProjectionChrome(
         12,
       );
     }
-    // [North Star Q6] Guard Broadcast TV multi-feed overlays (#broadcast-root) via querySelectorAll so zero DOM collisions occur
+    // [North Star Q6 + Stage 4 Broadcast Obstacles] Guard Broadcast TV multi-feed overlays (#broadcast-root) via querySelectorAll
     pushDomObstacle('[data-testid="bc-live-bug"]', true, true, 4);
+    pushDomObstacle('.bc-channel-bug, [data-testid="bc-channel-bug"], .bc-tv-stat-card, [data-testid="bc-tv-stat-card"]', true, true, 6);
     pushDomObstacle('[data-testid="bc-pip-cam"]', true, true, 6);
     pushDomObstacle('[data-testid="bc-dual-monitors"]', true, true, 6);
+    pushDomObstacle('[data-testid="bc-action-statement"]', true, true, 6);
+    pushDomObstacle('[data-testid="bc-split-screen-seam"]', false, true, 4);
     pushDomObstacle('[data-testid="bc-waveform-banner"]', false, true, 4);
     pushDomObstacle('[data-testid="bc-split-card-primary"]', false, true, 4);
     pushDomObstacle('[data-testid="bc-split-card-secondary"]', false, true, 4);
@@ -6952,9 +6933,9 @@ export function syncLiveCameraProjectionChrome(
             } else if (state.visual.gameId === 'gin_rummy' && p.compass === 'north') {
               // Gin Rummy Portrait North: guard Cleo's chest, paws & held 10-card red fan so nameplate anchors cleanly on the top table rail BELOW her paws!
               const hasGenerousCenterGap =
-                ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54);
+                ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.58);
               const ginFanGuardBottom = hasGenerousCenterGap
-                ? Math.min(sh.maxY + Math.round(vh * 0.175), Math.round(vh * 0.452))
+                ? Math.min(sh.maxY + Math.round(vh * 0.21), Math.round(vh * 0.498))
                 : Math.min(
                     sh.maxY + Math.round(vh * 0.145),
                     Math.max(sh.maxY + 12, ginPortraitCenterPileTop - 78),
@@ -7498,7 +7479,7 @@ export function syncLiveCameraProjectionChrome(
         return false;
       }
       const visualCand = makeVisualRect(left, top, w, visualH);
-      const placedPad = isShortLandscape && isPoker6MaxTable ? 1 : vw < 520 ? 4 : 6;
+      const placedPad = isShortLandscape && isPoker6MaxTable ? (vw >= 960 ? 6 : 1) : vw < 520 ? 4 : 6;
       const obstaclePad = vw < 520 ? 3 : 4;
       if (
         itemForOrder &&
@@ -7551,6 +7532,17 @@ export function syncLiveCameraProjectionChrome(
         } else if (rectsOverlap(visualCand, hr.rect, 0)) {
           return false;
         }
+        // [Auditor BUG-S4-C1-10] Portrait Classic War: NEVER allow North nameplate (`Gus · 27 cards`) to drop onto
+        // Gus's chin or denim collar (`[head.top, head.bottom + 56]`) when Broadcast Action Statement occupies sky!
+        if (
+          isPortraitView &&
+          state.visual.gameId === 'classic_war' &&
+          compass === 'north' &&
+          isOwnHead &&
+          rectsOverlap(visualCand, { ...hr.rect, bottom: hr.rect.bottom + 56 }, 0)
+        ) {
+          return false;
+        }
       }
       // HARD REJECT: ZERO overlap with ANY rival held card fan or player foreground hand!
       for (const fr of protectedFanRects) {
@@ -7593,6 +7585,33 @@ export function syncLiveCameraProjectionChrome(
     const row0ClearY = topBarObstacles
       .filter((o) => o.top < 36)
       .reduce((mx, o) => Math.max(mx, Math.ceil(o.bottom) + 4), isShortLandscape ? 46 : 56);
+    // [Graphics #1 c7_02_kitchen_crazy8s_p448 + Auditor GRN KNOCK WATCH 390x844]:
+    // Track top-left Broadcast stat-card / channel-bug rects on Portrait so North medallions NEVER collide
+    // with `GFTV · OCEAN REPORT` or `GRN · KNOCK WATCH`!
+    let portraitTopStatRight = 0;
+    let portraitTopStatBottom = 0;
+    if (isPortraitView && typeof document !== 'undefined') {
+      for (const sel of ['.bc-tv-stat-card', '[data-testid="bc-tv-stat-card"]', '.bc-channel-bug', '[data-testid="bc-channel-bug"]']) {
+        for (const el of document.querySelectorAll<HTMLElement>(sel)) {
+          if (!el || el.hidden) continue;
+          const r = el.getBoundingClientRect();
+          if (r.width > 1 && r.height > 1 && r.top < vh * 0.30) {
+            const obsRect = {
+              left: r.left - 8,
+              top: r.top - 4,
+              right: r.right + 8,
+              bottom: r.bottom + 6,
+            };
+            uiObstacles.push(obsRect);
+            topBarObstacles.push(obsRect);
+            if (r.left < vw * 0.45) {
+              portraitTopStatRight = Math.max(portraitTopStatRight, Math.ceil(r.right) + 8);
+              portraitTopStatBottom = Math.max(portraitTopStatBottom, Math.ceil(r.bottom) + 6);
+            }
+          }
+        }
+      }
+    }
     const centerTopBannerClearY = (() => {
       if ((!isShortLandscape && !isDesktopScreen) || typeof document === 'undefined') return 0;
       let maxBot = 0;
@@ -8231,9 +8250,28 @@ export function syncLiveCameraProjectionChrome(
                 : rawCasinoScanMaxY;
 
         // 0b-portrait-bj: When North Blackjack Dealer's head rises right up against the safe-area cornice
-        // (e.g. Hector on 448x998 with 48px safe-top in `p2_01_bj_wager_448.png`), seat the dealer nameplate
-        // cleanly on the open curved wooden table rim right below the dealer's trunk/paws (`0px` on face/tusks/cards!).
+        // (e.g. Hector on 448x998 with 48px safe-top in `p2_01_bj_wager_448.png` or `08_bj_settle_p448.png`),
+        // seat the dealer nameplate cleanly on the open curved wooden table rim right below the dealer's trunk/paws (`0px` on face/tusks/cards!).
         if (isBjDealer && isPortraitView && !canSitAboveHead) {
+          const hasTopActionBanner = Boolean(
+            typeof document !== 'undefined' &&
+              (() => {
+                const act = document.querySelector<HTMLElement>('[data-testid="bc-action-statement"]');
+                if (!act || act.hidden) return false;
+                const ar = act.getBoundingClientRect();
+                return ar.width > 1 && ar.height > 1 && ar.top < vh * 0.28;
+              })(),
+          );
+          if (hasTopActionBanner && vh >= 800) {
+            const lowerWoodRailY = Math.min(casinoScanMaxY, Math.round(vh * 0.482));
+            for (const dy of [0, 8, -8, 16]) {
+              const ty = lowerWoodRailY + dy;
+              if (ty >= minTop && ty <= casinoScanMaxY) {
+                push(clampX(headCenterX, w), ty);
+                push(clampX((vw - w) * 0.5, w), ty);
+              }
+            }
+          }
           const tableRimY = Math.max(
             minTop + 4,
             Math.min(Math.round(vh * 0.31), Math.max(Math.round(headRect.bottom + 8), Math.round(vh * 0.255))),
@@ -8347,7 +8385,7 @@ export function syncLiveCameraProjectionChrome(
         state.cameraMode !== 'topdown' &&
         (state.visual.gameId === 'crazy_eights' || state.visual.gameId === 'go_fish') &&
         !hasActiveUpperBanter &&
-        headRect.top >= minTop + visualH - 6;
+        headRect.top >= minTop + visualH - 12;
       // Portrait 4P Hearts / Crazy Eights / Go Fish (`s3_05`): all 10 rivals across all 5 venues have
       // `headRect.top = 89..145px` on `390x844` — ample 0px-overlap sky directly below Row-0 (`row0ClearY ~ 56px`):
       // `max(minTop + 35 (85px), row0ClearY + visualH + headProtectionPad)` guarantees Hector (`89..107px`),
@@ -8403,15 +8441,23 @@ export function syncLiveCameraProjectionChrome(
         }
         if (state.visual.gameId === 'gin_rummy') {
           const hasGenerousCenterGap =
-            ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.54);
+            ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.58);
           const ginRailTarget = proj.heldFanRect
             ? Math.ceil(proj.heldFanRect.maxY) + 4
             : hasGenerousCenterGap
               ? Math.round(vh * 0.456)
               : Math.min(Math.round(vh * 0.425), ginPortraitCenterPileTop - visualH - 52);
+          // [C7 06_grandslam_gin_classic_gear_p448]: Never drag Cleo's medallion UP into her red held card fan (`vh * 0.47`)
+          // when `heldFanRect.maxY` sits slightly lower (`~0.495 * vh`) and clear wooden rail air remains above Stock/Discard!
+          const ginRailMaxY = proj.heldFanRect
+            ? Math.min(
+                ginPortraitCenterPileTop !== null ? ginPortraitCenterPileTop - visualH - 8 : Math.round(vh * 0.52),
+                Math.round(vh * 0.52),
+              )
+            : Math.round(vh * 0.47);
           return Math.max(
             belowHeadY,
-            Math.min(maxMedallionBottom - visualH, Math.min(Math.round(vh * 0.47), ginRailTarget)),
+            Math.min(maxMedallionBottom - visualH, Math.min(ginRailMaxY, ginRailTarget)),
           );
         }
         const baseRailY = vh >= 720 ? Math.round(vh * 0.425) : Math.round(vh * 0.40);
@@ -8444,8 +8490,9 @@ export function syncLiveCameraProjectionChrome(
             Math.max(minTop + 2, row0ClearY),
             Math.min(86 - visualH, headRect.top - visualH - 6),
           );
+          const crazySkyCapY = Math.max(115, minTop + 26);
           const skyCapY = isCrazyEightsQuietNorthSky
-            ? 115
+            ? crazySkyCapY
             : isPortraitCasinoSideCueSky
               ? casinoSideCueCapY
               : Math.max(115, headRect.top - visualH - 6);
@@ -8469,9 +8516,23 @@ export function syncLiveCameraProjectionChrome(
             Math.min(skyCapY, headRect.top - visualH - 22),
           );
           const topSlotCenterX = clampX(
-            Math.min(rightObsLeft - w, Math.max(leftObsRight, trueHeadX)),
+            Math.min(rightObsLeft - w, Math.max(leftObsRight, portraitTopStatRight > 0 ? portraitTopStatRight : trueHeadX)),
             w,
           );
+          if (portraitTopStatRight > 0) {
+            // [Graphics #1 c7_02 + Auditor GRN KNOCK WATCH]: When a top-left Broadcast stat card (`GFTV · OCEAN REPORT`
+            // or `GRN · KNOCK WATCH`) is live on Portrait, prefer clearing right of it (`>= 8px` gap) or cleanly beneath it FIRST!
+            const rightClearX = clampX(portraitTopStatRight, w);
+            if (rightClearX + w <= vw - edgeMarginX) {
+              push(rightClearX, pinnedAboveEarsY);
+              push(rightClearX, Math.max(minTop + 2, pinnedAboveEarsY - 6));
+              push(rightClearX, minTop + 2);
+            }
+            if (portraitTopStatBottom > 0 && portraitTopStatBottom + visualH <= headRect.top + 6) {
+              push(trueHeadX, portraitTopStatBottom);
+              push(centeredX, portraitTopStatBottom);
+            }
+          }
           push(trueHeadX, pinnedAboveEarsY);
           push(trueHeadX, Math.min(skyCapY, Math.max(snugUpperFloorY, aboveHeadY)));
           push(centeredX, pinnedAboveEarsY);
@@ -8496,14 +8557,14 @@ export function syncLiveCameraProjectionChrome(
           }
           if (isCrazyEightsQuietNorthSky) {
             for (const skyY of [
-              Math.min(115, Math.max(minTop, headRect.top - visualH - 4)),
-              Math.min(115, Math.max(minTop, headRect.top - visualH - 2)),
-              Math.min(115, Math.max(minTop, topClearY - 3)),
-              Math.min(115, Math.max(minTop, topClearY)),
+              Math.min(crazySkyCapY, Math.max(minTop, headRect.top - visualH - 4)),
+              Math.min(crazySkyCapY, Math.max(minTop, headRect.top - visualH - 2)),
+              Math.min(crazySkyCapY, Math.max(minTop, topClearY - 3)),
+              Math.min(crazySkyCapY, Math.max(minTop, topClearY)),
               minTop + 5,
               minTop + 4,
               minTop,
-              Math.min(115, minTop + 34),
+              Math.min(crazySkyCapY, minTop + 34),
             ]) {
               push(trueHeadX, skyY);
               push(centeredX, skyY);
@@ -9602,7 +9663,6 @@ export function syncLiveCameraProjectionChrome(
       const s4 = rightGroup.length >= 2 ? rightGroup[1] : rightGroup.length === 1 ? rightGroup[0] : undefined;
       const row1Y = 2;
       const gapX = 5;
-      const gapY = 2;
 
       if (isCenterBug && bugRect) {
         const bugL = Math.floor(bugRect.left);
@@ -9634,7 +9694,7 @@ export function syncLiveCameraProjectionChrome(
             s0.top = row1Y;
             s0.left = leftBound;
             const s1Row2MaxR = Math.min(bugL - gapX, northL - gapX);
-            const s1Row2Y = Math.max(24, row1Y + Math.min(22, s0.item.visualH) + gapY);
+            const s1Row2Y = Math.max(30, row1Y + Math.max(24, s0.item.visualH) + 6);
             const minMonoX1 = Math.round(s0.left + (s0.item.w - s1.item.w) * 0.5 + 12);
             s1.top = s1Row2Y;
             s1.left = Math.max(leftBound, Math.max(minMonoX1, s1Row2MaxR - s1.item.w));
@@ -9663,7 +9723,7 @@ export function syncLiveCameraProjectionChrome(
             s3.left = rightMin;
             const s4MinL = Math.max(rightMin, northR + gapX);
             const minMonoX4 = Math.round(s3.left + (s3.item.w - s4.item.w) * 0.5 + 12);
-            const s4Row2Y = Math.max(24, row1Y + Math.min(22, s3.item.visualH) + gapY);
+            const s4Row2Y = Math.max(30, row1Y + Math.max(24, s3.item.visualH) + 6);
             const s4CandLeft = Math.max(s4MinL, Math.max(minMonoX4, rightBoundRow1 - s4.item.w));
             // [BUG-P2-G1-10] If Row-2 `s4` (`Hank • $470 RAISE $30`) would graze `s3` (Sunny's cheek/ear!) at `y=26`,
             // tuck `s4` cleanly below `[📹 TV]` over open right-side sky strictly ABOVE Hank's head!
@@ -9694,7 +9754,7 @@ export function syncLiveCameraProjectionChrome(
               s3.left = Math.max(northR + gapX, Math.min(s3MaxLeft, rightMin));
             }
             const s4MinL = Math.max(northR + gapX, Math.round(s3.left + (s3.item.w - s4.item.w) * 0.5 + 10));
-            const s4Row2Y = Math.max(tvBottom + 4, s3.top + Math.min(22, s3.item.visualH) + gapY);
+            const s4Row2Y = Math.max(tvBottom + 4, s3.top + Math.max(24, s3.item.visualH) + 6);
             s4.top = s4Row2Y;
             s4.left = Math.max(s4MinL, Math.min(vw - edgeMarginX - s4.item.w, rightBoundRow1 - s4.item.w));
           }
@@ -9750,7 +9810,7 @@ export function syncLiveCameraProjectionChrome(
             const hCx1 = getHeadCx(s1);
             const minX1 = Math.round(s0.left + (s0.item.w - s1.item.w) * 0.5 + 14);
             const maxX1 = Math.max(leftBound, leftSkyMaxR - s1.item.w);
-            s1.top = Math.min(row2Y, Math.max(29, row1Y + s0.item.visualH + 3));
+            s1.top = Math.min(row2Y + 14, Math.max(30, row1Y + Math.max(24, s0.item.visualH) + 6));
             s1.left = Math.max(leftBound, Math.min(maxX1, Math.max(minX1, Math.round(hCx1 - s1.item.w * 0.5))));
           }
         } else if (s0) {
@@ -9793,12 +9853,39 @@ export function syncLiveCameraProjectionChrome(
       }
     }
 
+    // [Gameplay Live Playtest `feel_01b_war_skirmish_live.png`] Classic War Portrait close-up skirmish zoom:
+    // Whenever Hector/rival zooms close enough that the North medallion dropped below his head onto his trunk & chest
+    // (`top >= headRect.bottom - 12`), tuck it cleanly in the open top-left sky/water corner right below the cornice
+    // (or top-right if a Broadcast top-left badge occupies left) — 0px over trunk, 0px over eyes/ears, 0px over cards!
+    if (
+      state.visual.gameId === 'classic_war' &&
+      isPortraitView &&
+      !isTableCam &&
+      state.cameraMode !== 'topdown'
+    ) {
+      const warNorth = resolvedEntries.find((e) => e.item.compass === 'north');
+      if (warNorth && warNorth.top >= warNorth.item.headRect.bottom - 16) {
+        const cornerTop = Math.max(minTop, safeInsets.corniceBottom + 6);
+        const leftCornerX = edgeMarginX + 4;
+        const rightCornerX = Math.max(edgeMarginX + 4, vw - edgeMarginX - 4 - warNorth.item.w);
+        const leftRect = makeVisualRect(leftCornerX, cornerTop, warNorth.item.w, warNorth.item.visualH);
+        const leftBlocked = uiObstacles.some((ob) => rectOverlapArea(leftRect, ob, 4) > 0);
+        warNorth.left = leftBlocked ? rightCornerX : leftCornerX;
+        warNorth.top = cornerTop;
+      }
+    }
+
     for (const entry of resolvedEntries) {
       const isCorniceDocked = corniceDockedAnchors.has(entry.item.anchor);
       entry.item.anchor.classList.toggle('is-cornice-docked', isCorniceDocked);
+      const liveAnchorW = Math.max(
+        entry.item.w,
+        Math.ceil(entry.item.anchor.getBoundingClientRect().width || 0),
+      );
+      const rightSafetyPad = isPortraitView ? Math.max(edgeMarginX, 10) : edgeMarginX;
       const clampedLeft = Math.max(
         edgeMarginX,
-        Math.min(vw - edgeMarginX - entry.item.w, Math.round(entry.left)),
+        Math.min(vw - rightSafetyPad - liveAnchorW, Math.round(entry.left)),
       );
       const finalTop = isCorniceDocked
         ? Math.round(entry.top)
@@ -10207,6 +10294,10 @@ export function syncLiveCameraProjectionChrome(
     const sels = [
       '[data-testid="bc-climax-chyron"]',
       '[data-testid="bc-game-bug"]',
+      '.bc-channel-bug',
+      '[data-testid="bc-channel-bug"]',
+      '.bc-tv-stat-card',
+      '[data-testid="bc-tv-stat-card"]',
       '[data-testid="bc-table-cam-btn"]',
       '.bc-tablecam-btn',
       '[data-testid="quick-react-toggle"]',
@@ -10215,14 +10306,18 @@ export function syncLiveCameraProjectionChrome(
       '[data-testid="pin-folio"]',
     ];
     for (const sel of sels) {
-      const el = document.querySelector<HTMLElement>(sel);
-      if (!el || el.hidden) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width <= 1 || r.height <= 1) continue;
-      if (r.top < upperCeiling && sameSideCheck(r)) {
-        // On Landscape 844x390, Table-Cam is centered vertically at y=169 — never push East cue below Table-Cam when it fits cleanly above at y=84!
-        if (isLandscapeCue && sel === '[data-testid="bc-table-cam-btn"]') continue;
-        minTop = Math.max(minTop, Math.ceil(r.bottom) + 8);
+      const els = document.querySelectorAll<HTMLElement>(sel);
+      for (const el of els) {
+        if (!el || el.hidden || el.classList.contains('is-hidden')) continue;
+        const cs = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+        if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 1 || r.height <= 1) continue;
+        if (r.top < upperCeiling && sameSideCheck(r)) {
+          // On Landscape 844x390, Table-Cam is centered vertically at y=169 — never push East cue below Table-Cam when it fits cleanly above at y=84!
+          if (isLandscapeCue && sel === '[data-testid="bc-table-cam-btn"]') continue;
+          minTop = Math.max(minTop, Math.ceil(r.bottom) + 8);
+        }
       }
     }
     return Math.min(Math.round(vh * 0.42), minTop);
@@ -10286,6 +10381,23 @@ export function syncLiveCameraProjectionChrome(
     return null;
   })();
 
+  const isIsoActor0DegNow =
+    liveCameraPreset === 'iso_actor_0deg' ||
+    (typeof document !== 'undefined' && document.body?.dataset.cameraPreset === 'iso_actor_0deg');
+  const isoActorSeatHint =
+    state.visual.northStarTelemetry?.recommendedCameraBeat?.actorSeatId ?? '';
+  const isoActiveRivalNow = isIsoActor0DegNow
+    ? state.visual.rivals.find(
+        (r) =>
+          Boolean(r.isActiveTurn) ||
+          (isoActorSeatHint.length > 0 && r.playerId === isoActorSeatHint),
+      ) ?? null
+    : null;
+  const isoActiveRivalCompass = isoActiveRivalNow
+    ? (isoActiveRivalNow.seatCompass ?? isoActiveRivalNow.compass ?? null)
+    : null;
+  const isoActiveRivalPid = isoActiveRivalNow?.playerId ?? '';
+
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-seat-cue]').forEach((cue) => {
     const compass = cue.dataset.seatCue as 'west' | 'east';
     const proj = projByCompass.get(compass);
@@ -10339,6 +10451,11 @@ export function syncLiveCameraProjectionChrome(
         state.visual.gameId === 'poker_holdem' &&
         uiRoot.querySelector(`.poker-wing-rail--${compass === 'west' ? 'left' : 'right'}`),
     );
+    // [BUG-S4-C4-06] In `iso_actor_0deg` solo shot, NEVER show an off-screen directional arrow (`Sunny · $2,450 ►`)
+    // for the rival who is literally centered dead-on on-screen!
+    const hideForIsoActorCentered = Boolean(
+      isIsoActor0DegNow && (compass === isoActiveRivalCompass || compass === manualSeat),
+    );
     const shouldShowForViewport = Boolean(
       !isTableCam &&
         !isShowdown &&
@@ -10346,7 +10463,8 @@ export function syncLiveCameraProjectionChrome(
         !isCloseUpReactionCam &&
         !hasPokerWingRailForSide &&
         medAnchorOffscreen &&
-        !hideForOldMaidActiveSide,
+        !hideForOldMaidActiveSide &&
+        !hideForIsoActorCentered,
     );
     if (shouldShowForViewport && medAnchorEl) {
       medAnchorEl.classList.add('is-offscreen');
@@ -10427,7 +10545,28 @@ export function syncLiveCameraProjectionChrome(
         const cueHNow = Math.max(24, Math.ceil(cueRect.height));
         const minHeadTop = visibleHeadBoxesForCues.reduce((mn, h) => Math.min(mn, h.top), vh);
         const maxHeadBottom = visibleHeadBoxesForCues.reduce((mx, h) => Math.max(mx, h.bottom), 0);
+        // [Exec Driver P0 05_narrow_390x844_poker4p]: Keep side edge cues strictly BELOW top-left/top-right
+        // Broadcast channel bugs (`• WSOP MAIN EVENT`) & stat cards across 390x844 and 448x998!
+        let bcBugMinY = 54;
+        if (isPortraitCue && typeof document !== 'undefined') {
+          document
+            .querySelectorAll<HTMLElement>(
+              '.bc-channel-bug, [data-testid="bc-channel-bug"], .bc-tv-stat-card, [data-testid="bc-tv-stat-card"]',
+            )
+            .forEach((bugEl) => {
+              if (!bugEl || bugEl.hidden || bugEl.classList.contains('is-hidden')) return;
+              const cs = typeof getComputedStyle === 'function' ? getComputedStyle(bugEl) : null;
+              if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) return;
+              const br = bugEl.getBoundingClientRect();
+              if (br.width <= 1 || br.height <= 1 || br.top > vh * 0.34) return;
+              const onSameSide = compass === 'east' ? br.right >= vw * 0.56 : br.left <= vw * 0.44;
+              if (onSameSide) {
+                bcBugMinY = Math.max(bcBugMinY, Math.ceil(br.bottom) + 8);
+              }
+            });
+        }
         const sideChatMinY = Math.max(
+          bcBugMinY,
           isPortraitCue && chatCueObs && chatCueObs.side === compass
             ? Math.max(98, Math.ceil(chatCueObs.bottom) + 4)
             : 54,
@@ -10746,8 +10885,11 @@ export function syncLiveCameraProjectionChrome(
           ? uiRoot.querySelector<HTMLElement>(`.seat-medallion-anchor[data-seat-player-id="${pid}"]`)
           : null;
         const proj = pid ? projByPlayerId.get(pid) : undefined;
+        // [BUG-S4-C4-06] Never show an off-screen wing arrow (`Sunny · $2,450 ►`) for the rival currently centered in `iso_actor_0deg`!
+        const isIsoCenteredWing = Boolean(isIsoActor0DegNow && pid && pid === isoActiveRivalPid);
         const isOffscreenWing = Boolean(
           allowWingRails &&
+            !isIsoCenteredWing &&
             (anchor
               ? anchor.classList.contains('is-offscreen')
               : projections.length > 0 && (!proj || proj.isOffscreenLeft || proj.isOffscreenRight)),
@@ -11162,11 +11304,12 @@ export function syncLiveCameraProjectionChrome(
             }
             if (tb.minY < minHandY - 6 && tb.maxY > vh * 0.28) {
               hasRealTableStackBounds = true;
+              const feltPadBottom = state.visual.gameId === 'gin_rummy' ? 2 : 6;
               feltCardBoxes.push({
                 left: tb.minX - 6,
                 top: tb.minY - 6,
                 right: tb.maxX + 6,
-                bottom: tb.maxY + 6,
+                bottom: tb.maxY + feltPadBottom,
               });
             }
           }
@@ -11302,26 +11445,53 @@ export function syncLiveCameraProjectionChrome(
           // (`[data-testid="bc-dual-monitors"]`) so Crazy 8s / Gin / Old Maid / War prompts NEVER slice across a PiP bezel!
           let pipAvoidFloorY = 0;
           if (typeof document !== 'undefined') {
-            for (const sel of ['[data-testid="bc-pip-cam"]', '[data-testid="bc-dual-monitors"]']) {
-              const el = document.querySelector<HTMLElement>(sel);
-              if (!el || el.hidden) continue;
-              const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
-              if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) continue;
-              const br = el.getBoundingClientRect();
-              if (br.width > 24 && br.height > 24 && br.top < vh * 0.56) {
-                pipAvoidFloorY = Math.max(pipAvoidFloorY, Math.ceil(br.bottom) + 14);
+            for (const sel of [
+              '[data-testid="bc-pip-cam"]',
+              '.bc-dual-monitor',
+              '[data-testid="bc-action-statement"]',
+              '[data-testid="bc-split-screen-seam"]',
+            ]) {
+              const nodes = document.querySelectorAll<HTMLElement>(sel);
+              for (const el of nodes) {
+                if (!el || el.hidden) continue;
+                const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+                if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) continue;
+                const br = el.getBoundingClientRect();
+                if (br.width > 24 && br.height > 24 && br.top < vh * 0.56 && br.bottom < vh * 0.65) {
+                  pipAvoidFloorY = Math.max(pipAvoidFloorY, Math.ceil(br.bottom) + 14);
+                }
               }
             }
           }
-          const safeBottomFloorPx = Math.max(72, 76 + safeInsets.bottom);
+          const liveLedgerForFloor = uiRoot.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+          const ledgerFloorPx = (() => {
+            if (
+              !liveLedgerForFloor ||
+              liveLedgerForFloor.classList.contains('is-staged-yielded')
+            ) {
+              return 0;
+            }
+            const lr = liveLedgerForFloor.getBoundingClientRect();
+            // Even if embedded-left, guard any ledger pill that visibly projects above the bottom 56px rail
+            // (e.g. Classic War Burn 1/3 `c3_07_war_diag_p448.png`) with >= 14px vertical clearance!
+            if (lr.height > 8 && lr.top > vh * 0.5 && lr.top < vh - 50 - safeInsets.bottom) {
+              return Math.ceil(vh - lr.top) + 14;
+            }
+            return 0;
+          })();
+          const safeBottomFloorPx = Math.max(72, 76 + safeInsets.bottom, ledgerFloorPx);
           const minTopAllowed = Math.max(84, Math.round(vh * 0.24), northMedBottom + 6, pipAvoidFloorY);
           const maxBottomPx = Math.max(safeBottomFloorPx, Math.round(vh - minTopAllowed - stackHeight));
           const isRejectionWhisperNow = Boolean(whisperPill?.classList.contains('is-rejection'));
           const twoTierMinBottomPx = isDenseTwoTierHand && !isRejectionWhisperNow ? Math.round(vh * 0.305) : safeBottomFloorPx;
-          const handLimitTop = isOldMaidPairFirstPrompt
-            ? minHandY - 8
-            : Math.min(minHandY - handGapPx, vh - twoTierMinBottomPx);
+          const handLimitTop =
+            isOldMaidPairFirstPrompt || (state.visual.gameId === 'gin_rummy' && minHandY > 0)
+              ? minHandY - 8
+              : Math.min(minHandY - handGapPx, vh - twoTierMinBottomPx);
 
+          aboveStack.classList.remove('is-rail-docked-right', 'is-rail-docked-left');
+          let lockedInC8UpperCorridor = false;
+          let ginDockedOnBottomRail = false;
           let finalBottomPx: number;
           if (isTacticalWarHand && minHandY > 0) {
             // [BUG-Q20-02] Anchor War Tactical 3-Card `"Pick a reserve card to duel"` cleanly inside the wide-open
@@ -11364,24 +11534,55 @@ export function syncLiveCameraProjectionChrome(
               feltCardBoxes.length > 0 ? Math.min(...feltCardBoxes.map((b) => b.top)) : vh;
             const belowPairsTop = maxPairBottom + 6;
             const abovePairsTop = minPairTop - stackHeight - 8;
+            // [16_oldmaid_p448.png Forehead Fix] Check North rival head bounds so `Lay N matching pairs first`
+            // NEVER lands across Camille's/rival's forehead or eyes! When lower felt is full (2-row hand + pairs),
+            // park cleanly in the open upper-sky margin right below the top cornice strictly ABOVE rival nameplate/crest!
+            const northOmProj = (state.seatProjections ?? []).find(
+              (s) => s.compass === 'north' && !s.isOffscreenLeft && !s.isOffscreenRight,
+            );
+            const northOmHead = northOmProj?.safeHeadRect ?? northOmProj?.headBounds ?? null;
+            const hitsNorthOmFace = (candTop: number): boolean => {
+              if (!northOmHead || northOmHead.maxY <= northOmHead.minY) return false;
+              return candTop < northOmHead.maxY + 6 && candTop + stackHeight > northOmHead.minY - 8;
+            };
+            const upperSkySafeTop = Math.max(
+              safeInsets.corniceBottom + 10,
+              pipAvoidFloorY > 0 ? pipAvoidFloorY : safeInsets.corniceBottom + 10,
+            );
+            const northMedTopNow = (() => {
+              const nm = uiRoot.querySelector<HTMLElement>('.seat-medallion-anchor[data-seat-compass="north"]');
+              if (!nm || nm.classList.contains('is-hidden')) return vh;
+              const nr = nm.getBoundingClientRect();
+              return nr.height > 4 ? nr.top : vh;
+            })();
+            const upperSkyClearOfHead =
+              !hitsNorthOmFace(upperSkySafeTop) &&
+              (northMedTopNow >= upperSkySafeTop + stackHeight + 6 || upperSkySafeTop + stackHeight <= (northOmHead?.minY ?? vh) - 10);
+
             let chosenPairTop: number;
-            if (maxPairBottom > 0 && belowPairsTop + stackHeight <= minHandY - 6) {
+            if (maxPairBottom > 0 && belowPairsTop + stackHeight <= minHandY - 6 && !hitsNorthOmFace(belowPairsTop)) {
               chosenPairTop = Math.max(
                 minTopAllowed,
                 Math.round((belowPairsTop + (minHandY - 6 - stackHeight)) * 0.5),
               );
-            } else if (maxPairBottom > 0 && minHandY - maxPairBottom >= 26) {
+            } else if (maxPairBottom > 0 && minHandY - maxPairBottom >= 26 && !hitsNorthOmFace(maxPairBottom + 2)) {
               // Tight Portrait band (Test 21 `390x844`): tuck cleanly directly below laid pairs (`0px` overlap on pairs!)
               chosenPairTop = Math.max(minTopAllowed, maxPairBottom + 2);
-            } else if (minPairTop < vh && abovePairsTop >= minTopAllowed) {
+            } else if (minPairTop < vh && abovePairsTop >= minTopAllowed && !hitsNorthOmFace(abovePairsTop)) {
               chosenPairTop = abovePairsTop;
+            } else if (upperSkyClearOfHead) {
+              // Wide-open upper sky corridor right below top cornice, strictly above North rival's nameplate & crest!
+              chosenPairTop = upperSkySafeTop;
             } else {
               chosenPairTop = Math.max(minTopAllowed, Math.round(minHandY - stackHeight - 6));
             }
             const clampedTop = Math.min(minHandY - stackHeight - 6, chosenPairTop);
+            const omMaxBottomPx = upperSkyClearOfHead
+              ? Math.max(maxBottomPx, Math.round(vh - upperSkySafeTop - stackHeight))
+              : maxBottomPx;
             finalBottomPx = Math.max(
               safeBottomFloorPx,
-              Math.min(maxBottomPx, Math.round(vh - clampedTop - stackHeight)),
+              Math.min(omMaxBottomPx, Math.round(vh - clampedTop - stackHeight)),
             );
           } else if (feltCardBoxes.length > 0) {
             const minFeltTop = Math.min(...feltCardBoxes.map((b) => b.top));
@@ -11406,15 +11607,87 @@ export function syncLiveCameraProjectionChrome(
             const corrA6Top = Math.max(minTopAllowed, maxFeltBottom + tightFeltGap);
             const corrB6Bottom = Math.min(minFeltTop - tightFeltGap, handLimitTop);
             let chosenTop: number;
-            if (corrABottom - corrA14Top >= stackHeight) {
-              chosenTop = Math.min(
-                corrABottom - stackHeight,
-                Math.round((corrA14Top + corrABottom - stackHeight) * 0.5),
+            const centerOverlappingHand = validHandRects.filter(
+              (hr) => hr.right > pLeft - 6 && hr.left < pRight + 6,
+            );
+            const centerHandMinY =
+              centerOverlappingHand.length > 0
+                ? Math.min(...centerOverlappingHand.map((hr) => hr.top))
+                : minHandY;
+            if (
+              state.visual.gameId === 'gin_rummy' &&
+              centerHandMinY > 0 &&
+              maxFeltBottom > 0 &&
+              centerHandMinY - maxFeltBottom >= stackHeight + 4
+            ) {
+              // [Lead 10_gin2p_p448 & Auditor BUG-S4-C3-03 & BUG-S4-C4-03] Anchor Portrait Gin Rummy prompts
+              // strictly BELOW Stock/Discard and strictly ABOVE horizontally-overlapping Hero hand cards
+              // (ignoring lifted far-left melds like `A♣ 2♣ 3♣` that don't overlap the center prompt)!
+              const ginValleyTop = maxFeltBottom + 4;
+              const ginValleyBot = centerHandMinY - 4;
+              chosenTop = Math.round((ginValleyTop + ginValleyBot - stackHeight) * 0.5);
+            } else if (
+              state.visual.gameId === 'crazy_eights' &&
+              (() => {
+                const c8MonitorsEl =
+                  typeof document !== 'undefined'
+                    ? document.querySelector<HTMLElement>('[data-testid="bc-dual-monitors"], .bc-dual-monitors')
+                    : null;
+                const c8MonRect =
+                  c8MonitorsEl && !c8MonitorsEl.hidden && c8MonitorsEl.style.display !== 'none'
+                    ? c8MonitorsEl.getBoundingClientRect()
+                    : null;
+                return Boolean(c8MonRect && c8MonRect.height > 20);
+              })()
+            ) {
+              // [BUG-S4-C4-02] 3P/4P Portrait Crazy Eights under 2-Up/3-Up Studio Monitors (`09_crazy8s4p_p448.png`):
+              // Measure BOTH the Studio Monitor strip AND any `.bc-tv-stat-card` (`● C8TV`) right below it,
+              // then pin `"PLAY CLUBS (♣), J, OR WILD 8"` strictly inside the open upper emerald felt band
+              // BELOW `● C8TV` (`~38% vh`) and ABOVE Stock & Discard (`~43.5% vh`) — 0px overlap on Stock/`J♣`!
+              let c8TopFloor = Math.round(vh * 0.34);
+              for (const sel of [
+                '[data-testid="bc-dual-monitors"]',
+                '.bc-dual-monitors',
+                '.bc-tv-stat-card',
+                '[data-testid="bc-tv-stat-card"]',
+                '.bc-stat-pill',
+                '.bc-matchup-bumper',
+              ]) {
+                const els = document.querySelectorAll<HTMLElement>(sel);
+                for (const el of els) {
+                  if (!el || el.hidden) continue;
+                  const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+                  if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) continue;
+                  const br = el.getBoundingClientRect();
+                  if (br.width > 24 && br.height > 10 && br.bottom < vh * 0.44) {
+                    c8TopFloor = Math.max(c8TopFloor, Math.ceil(br.bottom) + 6);
+                  }
+                }
+              }
+              const c8CardsCeiling = Math.min(minFeltTop - 8, Math.round(vh * 0.405));
+              const centeredUpper = Math.round(c8TopFloor + Math.max(0, (c8CardsCeiling - c8TopFloor - stackHeight) * 0.38));
+              chosenTop = Math.max(
+                c8TopFloor,
+                Math.min(c8CardsCeiling - stackHeight - 6, centeredUpper),
               );
+              lockedInC8UpperCorridor = true;
+            } else if (corrABottom - corrA14Top >= stackHeight) {
+              // [Lead 09_crazy8s4p_p448] On Portrait Crazy Eights, anchor cleanly in the lower half of the felt valley
+              // right above Hero's hand so the prompt clears the white active-suit (`♥`) token strictly above it!
+              chosenTop =
+                state.visual.gameId === 'crazy_eights'
+                  ? Math.max(corrA14Top, corrABottom - stackHeight - 4)
+                  : Math.min(
+                      corrABottom - stackHeight,
+                      Math.round((corrA14Top + corrABottom - stackHeight) * 0.5),
+                    );
             } else if (corrABottom - corrA6Top >= stackHeight) {
               // Keep turn prompts (`Play Clubs (♣)...`) pinned cleanly in the lower prompt lane above the player hand
               // BEFORE ever considering jumping up into Corridor B near rival hands!
-              chosenTop = Math.min(corrABottom - stackHeight, corrA6Top + 2);
+              chosenTop =
+                state.visual.gameId === 'crazy_eights'
+                  ? Math.max(corrA6Top, corrABottom - stackHeight - 4)
+                  : Math.min(corrABottom - stackHeight, corrA6Top + 2);
             } else if (
               (state.visual.gameId === 'go_fish' ||
                 state.visual.gameId === 'crazy_eights' ||
@@ -11422,18 +11695,17 @@ export function syncLiveCameraProjectionChrome(
                 isRejectionWhisperNow) &&
               (state.visual.pond.visible || state.visual.centerCards.length > 0) &&
               minHandY - 2 - (maxFeltBottom + 2) >=
-                (state.visual.gameId === 'crazy_eights' ? stackHeight + 4 : Math.min(stackHeight, 26))
+                (state.visual.gameId === 'crazy_eights' ? stackHeight + 4 : Math.min(stackHeight, 16))
             ) {
-              // [v2_06_390_kitchen_gofish, BUG-P2-CLIP-16, c6_04_crazy8s & Auditor BUG-S3-C5-18]
+              // [v2_06_390_kitchen_gofish, BUG-P2-CLIP-16, c6_04_crazy8s & BUG-S4-C4-03]
               // Sit cleanly centered in the crisp open felt valley strictly BELOW Stock/Discard/Pond and strictly ABOVE
-              // Hero's hand — locking Gin Rummy (`y≈73%`) off Cleo's paws even after banter clears, AND keeping
-              // Crazy Eights clear of `3♠` discard card when lower gap < stackHeight + 4!
-              const valleyTop = maxFeltBottom + 2;
-              const valleyBot = minHandY - 2;
+              // Hero's hand — locking Gin Rummy (`y≈68%`) off Cleo's paws even when Hero's hand sits slightly taller!
+              const valleyTop = maxFeltBottom + 3;
+              const valleyBot = minHandY - 3;
               chosenTop =
                 valleyBot - valleyTop >= stackHeight
                   ? Math.round((valleyTop + valleyBot - stackHeight) * 0.5)
-                  : Math.max(valleyTop, valleyBot - stackHeight);
+                  : Math.max(valleyTop - 2, valleyBot - stackHeight);
             } else if (
               isOldMaidPairFirstPrompt &&
               minHandY - 8 - (maxFeltBottom + 4) >= stackHeight
@@ -11515,7 +11787,9 @@ export function syncLiveCameraProjectionChrome(
               chosenTop = bestY;
             }
             const neededBottomPx = Math.max(safeBottomFloorPx, Math.round(vh - (chosenTop + stackHeight)));
-            finalBottomPx = Math.min(maxBottomPx, neededBottomPx);
+            finalBottomPx = lockedInC8UpperCorridor
+              ? neededBottomPx
+              : Math.min(maxBottomPx, neededBottomPx);
           } else {
             const neededBottomPx = Math.max(
               safeBottomFloorPx,
@@ -11526,10 +11800,7 @@ export function syncLiveCameraProjectionChrome(
           }
 
           // Pass N #2 + Pass O #3 + Pass P #2 Universal Portrait Rival-Head, Thinking-Text & Old Maid Fan Guard:
-          // NEVER stamp `"Glimmer is studying her cards closely"`, `"Your turn — ask for a rank"`,
-          // or `"Pluck 1 card from Camille's fan"` across ANY rival's eyes/head/fan!
-          // Lock CPU thinking/status prompts AND any head-overlapping prompt strictly into the open lower felt band above the hand!
-          {
+          if (!lockedInC8UpperCorridor) {
             const whisperTextNow = whisperPill?.textContent?.trim() ?? '';
             const isRivalThinkingPrompt =
               !state.visual.isHumanTurn ||
@@ -11697,39 +11968,114 @@ export function syncLiveCameraProjectionChrome(
               /\bpass\s+upcard\b/i.test(whisperPill?.textContent ?? state.visual.diegeticPrompt ?? '')) ||
               /\btake\s+\S+\s+or\s+pass\s+upcard\b/i.test(whisperPill?.textContent ?? ''));
           if (isPortraitGinUpcardPrompt) {
-            const realCardTopLimit = (() => {
-              let minRealTop = Infinity;
-              for (const tb of state.tableStackBounds ?? []) {
-                if (Number.isFinite(tb.minY) && tb.maxY > tb.minY + 6 && tb.minY < minHandY - 6 && tb.maxY > vh * 0.28) {
-                  minRealTop = Math.min(minRealTop, tb.minY);
-                }
+            let realCardTop = Infinity;
+            let realCardBottom = 0;
+            for (const tb of state.tableStackBounds ?? []) {
+              if (Number.isFinite(tb.minY) && tb.maxY > tb.minY + 6 && tb.minY < minHandY - 4 && tb.maxY > vh * 0.28) {
+                realCardTop = Math.min(realCardTop, tb.minY);
+                realCardBottom = Math.max(realCardBottom, tb.maxY);
               }
-              if (!Number.isFinite(minRealTop)) {
-                const tightHalfH = Math.round(vh * 0.050);
-                for (const pt of state.projectedTargets ?? []) {
-                  if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') continue;
-                  if (!Number.isFinite(pt.y) || pt.y < vh * 0.30 || pt.y > minHandY + 12) continue;
-                  minRealTop = Math.min(minRealTop, pt.y - tightHalfH);
-                }
-              }
-              if (!Number.isFinite(minRealTop)) {
-                minRealTop = Math.round(vh * 0.50) + 14;
-              }
-              return Math.min(handLimitTop, minRealTop);
-            })();
-            const curPromptBottomY = vh - finalBottomPx;
-            if (curPromptBottomY <= realCardTopLimit + 6) {
-              const minClearBottomPx = Math.max(72, Math.round(vh - realCardTopLimit));
-              finalBottomPx = Math.max(minClearBottomPx, finalBottomPx - 14);
             }
+            const curPromptBottomY = vh - finalBottomPx;
+            const centerOverlappingHandGin = validHandRects.filter(
+              (hr) => hr.right > pLeft - 6 && hr.left < pRight + 6,
+            );
+            const centerHandMinYGin =
+              centerOverlappingHandGin.length > 0
+                ? Math.min(...centerOverlappingHandGin.map((hr) => hr.top))
+                : minHandY;
+            // [BUG-S4-C4-03] NEVER stamp `"Take 6♠ or Pass Upcard"` across Cleo's paws (`y ≈ 55..61%`):
+            // (1) If the open emerald valley below Stock/`6♠` fits (`>= stackHeight + 2` above center hand cards), drop it cleanly there.
+            // (2) Otherwise, dock cleanly on the wide-open bottom mahogany rail beside `You 0 · DW 51` directly above `[Pass Upcard]`
+            //     (0px over Cleo's paws, 0px over Stock/`6♠`, 0px over Hero's 10 cards, 0px over `You 0 · DW 51`!).
+            if (
+              realCardBottom > vh * 0.45 &&
+              curPromptBottomY <= realCardTop + 20 &&
+              centerHandMinYGin - realCardBottom >= stackHeight + 2
+            ) {
+              const lowerTop = Math.round((realCardBottom + centerHandMinYGin - stackHeight) * 0.5);
+              finalBottomPx = Math.max(72, Math.round(vh - (lowerTop + stackHeight)));
+            } else if (curPromptBottomY <= (Number.isFinite(realCardTop) ? realCardTop : vh * 0.63) + 20) {
+              // Dock cleanly on the opposite end of the bottom mahogany rail beside `You 0 · DW 51`!
+              const isLeftHandedGin = Boolean(
+                uiRoot.querySelector('.parlor-thumb-console.is-left-handed'),
+              );
+              const ledgerElGin = uiRoot.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+              const ledgerRectGin = ledgerElGin?.getBoundingClientRect();
+              const maxHandBottomGin = validHandRects.reduce((mx, hr) => Math.max(mx, hr.bottom), 0);
+              const railBottom =
+                ledgerRectGin && ledgerRectGin.height > 12 && ledgerRectGin.bottom < vh - 40
+                  ? Math.max(64 + safeInsets.bottom, Math.round(vh - ledgerRectGin.bottom))
+                  : 68 + safeInsets.bottom;
+              const railTopY = vh - railBottom - stackHeight;
+              const ledgerRightRoom =
+                ledgerRectGin && ledgerRectGin.width > 20
+                  ? isLeftHandedGin
+                    ? ledgerRectGin.left - 16
+                    : vw - ledgerRectGin.right - 16
+                  : vw - 160;
+              const railHandSlack = vh >= 900 ? 10 : -4;
+              if (ledgerRightRoom >= 155 && (maxHandBottomGin <= 0 || railTopY + railHandSlack >= maxHandBottomGin)) {
+                aboveStack.classList.add(
+                  isLeftHandedGin ? 'is-rail-docked-left' : 'is-rail-docked-right',
+                );
+                finalBottomPx = railBottom;
+                ginDockedOnBottomRail = true;
+              } else {
+                const realCardTopLimit = (() => {
+                  let minRealTop = realCardTop;
+                  if (!Number.isFinite(minRealTop)) {
+                    const tightHalfH = Math.round(vh * 0.050);
+                    for (const pt of state.projectedTargets ?? []) {
+                      if (pt.kind !== 'pond' && pt.kind !== 'center_card' && pt.kind !== 'table_stack') continue;
+                      if (!Number.isFinite(pt.y) || pt.y < vh * 0.30 || pt.y > minHandY + 12) continue;
+                      minRealTop = Math.min(minRealTop, pt.y - tightHalfH);
+                    }
+                  }
+                  if (!Number.isFinite(minRealTop)) {
+                    minRealTop = Math.round(vh * 0.50) + 14;
+                  }
+                  return Math.min(handLimitTop, minRealTop);
+                })();
+                if (curPromptBottomY <= realCardTopLimit + 6) {
+                  const minClearBottomPx = Math.max(72, Math.round(vh - realCardTopLimit));
+                  finalBottomPx = Math.max(minClearBottomPx, finalBottomPx - 14);
+                }
+              }
+            }
+          }
+          if (!ginDockedOnBottomRail) {
+            aboveStack.classList.remove('is-rail-docked-right', 'is-rail-docked-left');
           }
           aboveStack.style.bottom = `${finalBottomPx}px`;
         } else {
           // During Classic Face-Down War or `macro_felt` (empty validHandRects),
-          // park centered in the lower floor apron (bottom: 84px) completely BELOW center cards & strictly within [12px, vw-12px]!
-          aboveStack.style.bottom = '84px';
+          // clear BOTH `safeInsets.bottom` AND any live `You · 24c · 0 Wars` ledger pill (`c3_07_war_diag_p448.png`)!
+          const warLedgerEl = uiRoot.querySelector<HTMLElement>('[data-testid="human-ledger-pill"]');
+          let warLedgerFloor = 0;
+          if (warLedgerEl && !warLedgerEl.classList.contains('is-staged-yielded')) {
+            const wlr = warLedgerEl.getBoundingClientRect();
+            if (wlr.height > 8 && wlr.top > vh * 0.5 && wlr.top < vh) {
+              warLedgerFloor = Math.ceil(vh - wlr.top) + 14;
+            }
+          }
+          const warFloorBottom = Math.max(88 + safeInsets.bottom, warLedgerFloor);
+          aboveStack.style.bottom = `${warFloorBottom}px`;
         }
       }
+    }
+
+    // 4a-wild. [BUG-S4-C4-17] Dynamically seat Crazy Eights compact 4-Suit Bar strictly ABOVE Hero's hand (`minHandY`)
+    //          so ZERO Hero cards (6♣ / K♠ / Q♥) or Stock/8♦ are ever covered!
+    const wildOverlayEl = uiRoot.querySelector<HTMLElement>('[data-testid="wild-suit-petals"]');
+    if (wildOverlayEl && vw > 0 && vh > 0) {
+      const validHandTops = (state.handCardBounds ?? [])
+        .filter((b) => Number.isFinite(b.minY) && b.minY > vh * 0.35 && b.minY < vh)
+        .map((b) => b.minY);
+      const liveHandTop = validHandTops.length > 0 ? Math.min(...validHandTops) : Math.round(vh * 0.72);
+      const wildBottomPx = Math.max(96, Math.round(vh - liveHandTop + 10));
+      wildOverlayEl.style.setProperty('top', 'auto', 'important');
+      wildOverlayEl.style.setProperty('bottom', `${wildBottomPx}px`, 'important');
     }
 
     // 4b. Keep `.bc-tablecam-btn` cleanly parked in upper-right prop-free corridor (no bottom override fighting CSS top park!)
@@ -11760,13 +12106,28 @@ export function syncLiveCameraProjectionChrome(
         (typeof document !== 'undefined' &&
           Boolean(document.body?.dataset.splitScreen && document.body.dataset.splitScreen !== 'off')),
     );
-    const hideSeatChromeForMultiFeed = dualMonVisible || isSplitFeedVisible;
+    const bodyCamPresetLive =
+      typeof document !== 'undefined' ? (document.body?.dataset.cameraPreset ?? '').trim() : '';
+    const bodyCamViewModeLive =
+      typeof document !== 'undefined' ? (document.body?.dataset.cameraViewMode ?? '').trim() : '';
+    const isClassicOrPovCamera =
+      liveCameraPreset === 'classic_seated' ||
+      liveCameraPreset === 'head_turn_pov' ||
+      bodyCamPresetLive === 'classic_seated' ||
+      bodyCamPresetLive === 'head_turn_pov' ||
+      bodyCamViewModeLive === 'classic_seated' ||
+      bodyCamViewModeLive === 'head_turn_pov';
+    const hideSeatChromeForMultiFeed =
+      !isClassicOrPovCamera && (dualMonVisible || isSplitFeedVisible);
     uiRoot
       .querySelectorAll<HTMLElement>(
         '.seat-medallion-anchor, .seat-edge-cue, .poker-wing-rail, .quick-react-toggle, .quick-react-bar',
       )
       .forEach((el) => {
         el.classList.toggle('is-multifeed-hidden', hideSeatChromeForMultiFeed);
+        if (isClassicOrPovCamera) {
+          el.classList.remove('is-macro-hidden');
+        }
       });
     const gfStripLiveEl = uiRoot.querySelector<HTMLElement>('[data-testid="gofish-target-strip"]');
     if (gfStripLiveEl) {
@@ -11846,19 +12207,25 @@ export function syncLiveCameraProjectionChrome(
         rankPillLiveEl.style.display = hideRankPillNow ? 'none' : '';
       }
 
-      // [BUG-PLAY-01] Hide Hero's Blackjack `[17]` total badge during rival close-ups when Hero's own cards aren't framed!
+      // [BUG-PLAY-01 & Exec Driver c5_deep `BJ 21` P0] Keep Hero's Blackjack total (`BJ 21` / `19`) ALWAYS visible
+      // whenever Hero holds Natural 21 or Hero's hand is framed on table (only hide on pure rival-only close-up cutaways!).
       const bjPlayerTotalsHideEl = casinoDockEl.querySelector<HTMLElement>('[data-testid="bj-player-totals-row"]');
       if (bjPlayerTotalsHideEl) {
+        const hasNaturalBjTotal = Boolean(
+          state.visual.blackjackHud?.playerHandTotals?.some(
+            (ht) => ht.status === 'blackjack' || ht.outcome === 'blackjack' || /\b(?:bj|21)\b/i.test(ht.totalLabel),
+          ),
+        );
         const isBjCloseUpHide = Boolean(
-          state.visual.blackjackHud?.phase !== 'hand_over' &&
-            (isCloseUpReactionCam ||
-              isRivalPanIsoCam ||
-              (!isLandscapeScreen && state.visual.blackjackHud?.phase === 'dealer_peek') ||
-              (typeof document !== 'undefined' &&
-                document.body?.classList.contains('director-cinematic-closeup'))),
+          !hasNaturalBjTotal &&
+            state.visual.blackjackHud?.phase !== 'hand_over' &&
+            state.visual.blackjackHud?.phase !== 'player_turn' &&
+            (isRivalPanIsoCam ||
+              isCloseUpReactionCam ||
+              (!isLandscapeScreen && state.visual.blackjackHud?.phase === 'dealer_peek')),
         );
         bjPlayerTotalsHideEl.hidden = isBjCloseUpHide;
-        bjPlayerTotalsHideEl.style.display = isBjCloseUpHide ? 'none' : '';
+        bjPlayerTotalsHideEl.style.display = isBjCloseUpHide ? 'none' : 'flex';
       }
 
       const utilTrayForCasino = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
@@ -12109,13 +12476,28 @@ export function syncLiveCameraProjectionChrome(
           northDealerMedRect = rect;
         }
       }
-      // [Audio Live Catch live_bj_p448] On Blackjack `hand_over`, when North Dealer's onscreen nameplate
-      // (`Hector • Dealer • 17`) is visible and already displays the revealed numeric total, suppress the duplicate
-      // floating `Dealer 17` badge (`is-deduped-by-seat`) so two identical dealer score pills never sit side-by-side!
+      // [Audio Live Catch live_bj_p448 + Exec Driver P0 02_bj_outcome_ceremony_p448]:
+      // On Blackjack `hand_over` or `dealer_turn`, when North Dealer's onscreen nameplate (`Shelldon • Dealer • 17`)
+      // is visible and already displays the revealed numeric total, suppress the duplicate floating `[Dealer 17]` badge!
+      const liveDealerMedDom =
+        northDealerMedRect !== null
+          ? true
+          : Boolean(
+              uiRoot.querySelector<HTMLElement>(
+                '.seat-medallion-anchor[data-seat-compass="north"]:not(.is-offscreen):not(.is-macro-hidden):not(.is-multifeed-hidden) .seat-medallion--bj-dealer',
+              ),
+            );
       const isDealerTotalAlreadyOnMedallion = Boolean(
-        state.visual.blackjackHud?.phase === 'hand_over' &&
-          northDealerMedRect !== null &&
-          formatDealerRevealedTotalCompact(state.visual.blackjackHud?.dealerTotalLabel) !== null,
+        (liveDealerMedDom &&
+          formatDealerRevealedTotalCompact(state.visual.blackjackHud?.dealerTotalLabel) !== null) ||
+          // [Auditor BUG-S4-C3-11] Suppress floating `Dealer 8♣` during active Broadcast Diagonal Split / Split-Screen
+          // so it NEVER sits across Cleo's forehead while `CLEO BUSTS (22)` owns the frame!
+          (typeof document !== 'undefined' &&
+            Boolean(
+              document.querySelector(
+                '[data-testid="bc-diagonal-split"]:not([hidden]), .bc-diagonal-split:not([hidden]), [data-testid="bc-split-screen-seam"]:not([hidden]), .bc-split-stage:not([hidden])',
+              ),
+            )),
       );
       bjDealerAnchorEl.classList.toggle('is-deduped-by-seat', isDealerTotalAlreadyOnMedallion);
       if (chatRect && chatRect.width > 1 && chatRect.height > 1) {
@@ -12153,9 +12535,28 @@ export function syncLiveCameraProjectionChrome(
         pushDealerDomObs('[data-testid="bc-climax-chyron"], .bc-climax-chyron', 6, 24);
         pushDealerDomObs('[data-testid="bc-banter-rail"], [data-testid="bc-banter"], .bc-banter', 6, 80);
         pushDealerDomObs('[data-testid="table-cam-toggle"], .table-cam-toggle, [data-testid="table-cam-btn"], [data-testid="bc-table-cam-btn"], [data-testid="bc-tablecam-btn"], .bc-tablecam-btn', 8, 85);
-        // [BUG-MARATHON-01] Hard-guard live Broadcast PiP monitor (`CLEO WATCHING`) so `Dealer 20` / `Dealer Soft 21`
-        // NEVER gets buried behind the top-right PiP box on settled Blackjack hands!
-        pushDealerDomObs('[data-testid="bc-pip-cam"], .bc-pip-cam, .bc-pip', 8, 95);
+        // [BUG-MARATHON-01 + Broadcast c7_01 + Stage 4] Hard-guard live Broadcast PiP monitor + caption/meta + Action Statement
+        // so `Dealer 4♦` / `Dealer 20` NEVER sits behind a PiP caption or Broadcast Action Statement banner!
+        pushDealerDomObs(
+          '[data-testid="bc-pip-cam"], .bc-pip-cam, .bc-pip, .bc-pip-cam__caption, .bc-pip-cam__meta',
+          8,
+          95,
+        );
+        pushDealerDomObs('[data-testid="bc-action-statement"], .bc-action-statement', 6, 85);
+        pushDealerDomObs('.bc-tv-stat-card, [data-testid="bc-tv-stat-card"], .bc-stat-pill, .bc-matchup-bumper', 8, 95);
+        // [Auditor c2_01_bj_stmt_1.png] Protect EVERY live projected table card stack (especially Macro Card Reveal zoomed cards!)
+        // so `Dealer 14` NEVER sits on top of Dealer's `4♥` / `J♥` pips!
+        for (const tb of state.tableStackBounds ?? []) {
+          if (Number.isFinite(tb.minX) && tb.maxX > tb.minX + 12 && tb.maxY > tb.minY + 12) {
+            dealerBadgeObs.push({
+              left: tb.minX - 6,
+              top: tb.minY - 6,
+              right: tb.maxX + 6,
+              bottom: tb.maxY + 6,
+              weight: 110,
+            });
+          }
+        }
         if (isPortraitScreen) {
           // [BUG-P2-CLIP-03 + Stage 3 Safe-Top] Hard top-right Portrait `[◎]` Table-Cam exclusion guard
           // anchored cleanly to live `safeInsets.corniceBottom` so `Dealer 18` NEVER sits behind `[◎]` or PiP!
@@ -12255,7 +12656,43 @@ export function syncLiveCameraProjectionChrome(
         );
       }
 
-      if (dealerHead && dealerHead.maxX > dealerHead.minX) {
+      // Compute safe above-cards band for Blackjack Macro Card Reveal (`c2_01_bj_stmt_1.png`), where cards zoom large
+      // across the center felt and `dealerHead` may be zoomed off-screen or cropped above the top edge.
+      const tableCardTops = (state.tableStackBounds ?? [])
+        .filter(
+          (tb) =>
+            Number.isFinite(tb.minY) &&
+            tb.maxX - tb.minX > 24 &&
+            tb.maxY - tb.minY > 24 &&
+            tb.minY > safeInsets.corniceBottom &&
+            tb.minY < vh * 0.65,
+        )
+        .map((tb) => tb.minY);
+      const minMacroCardTop = tableCardTops.length > 0 ? Math.min(...tableCardTops) : null;
+      const liveStmtElForDealer =
+        typeof document !== 'undefined'
+          ? document.querySelector<HTMLElement>('[data-testid="bc-action-statement"]:not([hidden])')
+          : null;
+      const liveStmtRectForDealer =
+        liveStmtElForDealer && liveStmtElForDealer.getBoundingClientRect().height > 1
+          ? liveStmtElForDealer.getBoundingClientRect()
+          : null;
+      const macroTopCorridorY =
+        liveStmtRectForDealer !== null
+          ? Math.max(minSafeDealerTop, Math.ceil(liveStmtRectForDealer.bottom + 8))
+          : minSafeDealerTop + 6;
+      const aboveMacroCardsY =
+        minMacroCardTop !== null
+          ? Math.max(minSafeDealerTop, Math.min(maxSafeDealerTop, Math.floor(minMacroCardTop - badgeH - 10)))
+          : macroTopCorridorY;
+      const isMacroCardZoom =
+        isPortraitScreen &&
+        (liveStmtRectForDealer !== null ||
+          (state.tableStackBounds ?? []).some(
+            (tb) => tb.maxX - tb.minX >= vw * 0.28 || tb.maxY - tb.minY >= vh * 0.24,
+          ));
+
+      if (dealerHead && dealerHead.maxX > dealerHead.minX && !isMacroCardZoom) {
         const rightOfHeadX = Math.max(
           minSafeDealerLeft,
           Math.min(rightEdgeLimit, Math.ceil(dealerHead.maxX + 10)),
@@ -12446,6 +12883,51 @@ export function syncLiveCameraProjectionChrome(
         bjDealerAnchorEl.style.setProperty('left', `${pickedDealerPos.left}px`, 'important');
         bjDealerAnchorEl.style.setProperty('right', 'auto', 'important');
         bjDealerAnchorEl.style.setProperty('top', `${pickedDealerPos.top}px`, 'important');
+      } else if (isPortraitScreen && isMacroCardZoom) {
+        // [Auditor c2_01_bj_stmt_1.png] Portrait Blackjack Macro Card Reveal / off-screen Dealer head:
+        // park `Dealer 14` cleanly in the upper dark margin STRICTLY ABOVE the zoomed cards (`0px` on `4♥`/`J♥`!)
+        const centeredMacroX = Math.max(
+          minSafeDealerLeft,
+          Math.min(rightEdgeLimit, Math.round((vw - badgeW) * 0.5)),
+        );
+        const macroCandidates: Array<{ left: number; top: number }> = [
+          { left: centeredMacroX, top: macroTopCorridorY },
+          { left: minSafeDealerLeft, top: macroTopCorridorY },
+          { left: rightEdgeLimit, top: macroTopCorridorY },
+          { left: centeredMacroX, top: aboveMacroCardsY },
+          { left: minSafeDealerLeft, top: aboveMacroCardsY },
+          { left: rightEdgeLimit, top: aboveMacroCardsY },
+          { left: minSafeDealerLeft, top: minSafeDealerTop + 4 },
+          { left: rightEdgeLimit, top: minSafeDealerTop + 4 },
+        ];
+        let pickedMacroPos = macroCandidates[0];
+        let bestMacroOv = Infinity;
+        for (const cand of macroCandidates) {
+          const cr = {
+            left: cand.left,
+            top: cand.top,
+            right: cand.left + badgeW,
+            bottom: cand.top + badgeH,
+          };
+          let ov = 0;
+          for (const ob of dealerBadgeObs) {
+            const ox = Math.max(0, Math.min(cr.right, ob.right + 4) - Math.max(cr.left, ob.left - 4));
+            const oy = Math.max(0, Math.min(cr.bottom, ob.bottom + 4) - Math.max(cr.top, ob.top - 4));
+            ov += ox * oy * (ob.weight ?? 1);
+          }
+          if (ov === 0) {
+            pickedMacroPos = cand;
+            bestMacroOv = 0;
+            break;
+          }
+          if (ov < bestMacroOv) {
+            bestMacroOv = ov;
+            pickedMacroPos = cand;
+          }
+        }
+        bjDealerAnchorEl.style.setProperty('left', `${pickedMacroPos.left}px`, 'important');
+        bjDealerAnchorEl.style.setProperty('right', 'auto', 'important');
+        bjDealerAnchorEl.style.setProperty('top', `${pickedMacroPos.top}px`, 'important');
       } else if (isLandscapeScreen) {
         bjDealerAnchorEl.style.setProperty('left', `${minSafeDealerLeft}px`, 'important');
         bjDealerAnchorEl.style.setProperty('right', 'auto', 'important');

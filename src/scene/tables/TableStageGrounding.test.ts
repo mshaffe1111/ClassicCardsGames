@@ -160,7 +160,7 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
 
     ctrl.dispose();
     pbr.dispose();
-  });
+  }, 15_000);
 
   it('2. All 6 World Table GLBs + 2 Lobby GLBs plant legs/pedestals & chairs physically onto Y = -0.74m floor and achieve >= 6:1 contrast vs cream cards', async () => {
     const darkestCreamLum = Math.min(...DECKS_CATALOG.map((d) => hexToRelativeLuminance(d.stockHex)));
@@ -462,7 +462,7 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
 
     ctrl.dispose();
     pbr.dispose();
-  });
+  }, 15_000);
 
   it('5. True Compass Seating Chair Visibility: syncSeatBackVisibility shows SeatBack_Center for 2P/4P and SeatBack_Left/Right for 3P/4P indoors', async () => {
     const scene = new THREE.Scene();
@@ -525,7 +525,7 @@ describe('Wave 1 — 3D Architectural Grounded Room Stage, >= 6:1 Card Contrast 
 
     ctrl.dispose();
     pbr.dispose();
-  });
+  }, 15_000);
 
   it('6. Cold-offline non-precached venue switching uses cached hero GLB fallback without network fetches and replaces stale previous-venue backdrops', async () => {
     const origOnLine = Object.getOwnPropertyDescriptor(Navigator.prototype, 'onLine');

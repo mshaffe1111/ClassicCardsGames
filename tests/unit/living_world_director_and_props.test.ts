@@ -4348,10 +4348,10 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('alpine_parallax.webp');
     expect(indoorSrc).toContain('uPullmanAlpineMap');
     expect(indoorSrc).toContain('uPullmanAlpineReady');
-    expect(indoorSrc).toContain('THREE.MirroredRepeatWrapping');
+    expect(indoorSrc).toContain('THREE.RepeatWrapping');
     expect(indoorSrc).toContain('texture2D(uVistaMap, sampleUv, dofLodBias)');
     expect(indoorSrc).toContain('smoothstep(2.04, 2.36, absWx)');
-    expect(indoorSrc).toContain('smoothstep(1.92, 2.16, absWx)');
+    expect(indoorSrc).toContain('smoothstep(2.38, 2.66, absWx)');
     expect(indoorSrc).not.toContain('ping = abs(fract(');
     expect(indoorSrc).not.toContain('colsB = 264.0');
 
@@ -5842,5 +5842,199 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     });
     expect(rig.getRenderedPuckCount(), 'Showdown tabled rival cards should clear table pucks').toBe(0);
     rig.dispose();
+  });
+
+  it('45. Stage 4 Triple-Leap Invariants: WebGL2 diagonal_split cut lines, 3-Up monitor cap, weighty clay chips & Desktop Lobby diorama framing', async () => {
+    const {
+      getDefaultDiagonalCutLine,
+      normalizeDirectorShotRequest,
+    } = await import('../../src/scene/DirectorVisualContract');
+    const { CHIP_RADIUS_M, CHIP_HEIGHT_M } = await import('../../src/scene/props/PokerBlackjackPropsRig');
+    const { solveCameraPose } = await import('../../src/scene/TableStage');
+
+    // 45a. Canonical Stage 4 Diagonal Split-Screen slash lines match BroadcastChrome SVG beam to 0.0px
+    expect(getDefaultDiagonalCutLine(448 / 998)).toEqual({ x0: 0, y0: 0.49, x1: 1, y1: 0.41 });
+    expect(getDefaultDiagonalCutLine(1280 / 800)).toEqual({ x0: 0.54, y0: 0, x1: 0.46, y1: 1 });
+
+    // 45b. normalizeDirectorShotRequest preserves 'diagonal' splitLayout & clamps diagonalCutLineNorm cleanly
+    const normDiag = normalizeDirectorShotRequest({
+      preset: 'split_screen_duel',
+      splitMode: 'rival_vs_rival',
+      splitLayout: 'diagonal',
+      focusSeatOrId: 'cpu-gus',
+      secondaryFocusSeatOrId: 'cpu-cleo',
+      diagonalCutLineNorm: { x0: 0, y0: 0.49, x1: 1, y1: 0.41 },
+    });
+    expect(normDiag.splitLayout).toBe('diagonal');
+    expect(normDiag.diagonalCutLineNorm).toEqual({ x0: 0, y0: 0.49, x1: 1, y1: 0.41 });
+
+    // 45c. Weighty beveled casino clay chips (+16% diameter & +29% height vs Release C pastel wafers)
+    expect(CHIP_RADIUS_M).toBeGreaterThanOrEqual(0.022);
+    expect(CHIP_HEIGHT_M).toBeGreaterThanOrEqual(0.0042);
+
+    // 45d. Desktop (1280x800) & Portrait (448x998) Lobby cameras kill stretched infinite carpet void & honor Mobile UI hero safe bands
+    const deskLobby = solveCameraPose('L3', 'eye_level', false, 1280, 800, true);
+    expect(deskLobby.fov).toBeLessThanOrEqual(37);
+    expect(deskLobby.position.y).toBeLessThanOrEqual(0.60);
+    expect(deskLobby.position.z).toBeLessThanOrEqual(1.20);
+    expect(deskLobby.viewOffsetPx).toBeGreaterThanOrEqual(100);
+
+    const portLobby = solveCameraPose('L3', 'eye_level', false, 448, 998, true);
+    expect(portLobby.position.y).toBeLessThanOrEqual(0.74);
+    expect(portLobby.viewOffsetPx).toBeGreaterThanOrEqual(50);
+    expect(TUCK_BOX_WORLD_POS[0]).toBeLessThanOrEqual(0.198);
+
+    // 45e. Candidate #2 `[BUG-S4-C1-07/08A/11/12]` permanent guards:
+    //      - Portrait Poker pucks strictly inside |x| <= 0.236m (0px SB far-left edge clip!)
+    //      - Pre-deal Portrait Blackjack suppresses static South bankroll pile (0px purple chip peek behind "Bet $25"!)
+    //      - Diagonal split hides static table & Conservatory flame; Old Maid hand dip never stabs bottom toolbar!
+    const c2Scene = new THREE.Scene();
+    const c2Rig = new PokerBlackjackPropsRig(c2Scene, new GLTFLoader(), 4);
+    c2Rig.setWorldId('aquarium_slate');
+    c2Rig.setPortraitScale(true);
+    c2Rig.syncVisualState({
+      mode: 'poker',
+      dealerSeat: 'north',
+      smallBlindSeat: 'west_near',
+      bigBlindSeat: 'north',
+      pokerPotChips: 225,
+      seatStackChips: { south: 2450, north: 2450, west_near: 2475, east_near: 2500 },
+      seatBetChips: { west_near: 25, north: 50 },
+    });
+    for (let s = 0; s < 30; s += 1) c2Rig.update(0.1, (s + 1) * 0.1);
+    for (const puckName of ['DealerPuck_D', 'SmallBlindPuck_SB', 'BigBlindPuck_BB']) {
+      const puckPos = c2Rig.root.getObjectByName(puckName)!.position;
+      expect(Math.abs(puckPos.x), `${puckName} Portrait x=${puckPos.x.toFixed(3)} exceeds 0.236m`).toBeLessThanOrEqual(0.236);
+    }
+    c2Rig.setWorldId('velvet_club');
+    c2Rig.syncVisualState({
+      mode: 'blackjack',
+      seatStackChips: { south: 1000, west_near: 1000, east_near: 1000 },
+      seatBetChips: {},
+      blackjackDealerCards: [],
+      blackjackSplitHands: [],
+    });
+    const preDealBjChipMesh = (c2Rig as unknown as { chipMesh: THREE.InstancedMesh }).chipMesh;
+    expect(preDealBjChipMesh.count, 'Pre-deal Portrait BJ must not emit stray static bankroll chips behind Bet $25').toBe(0);
+    c2Rig.dispose();
+
+    const stageSrcC2 = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    expect(stageSrcC2).toContain('this.worldController?.setMonitorPassMinimal(true, isDiagonalSplit)');
+    expect(stageSrcC2).toContain('const targetNorthRailNorm = THREE.MathUtils.clamp(maxMonBottomNorm - 0.014');
+    expect(stageSrcC2).not.toContain('? -92');
+
+    // 45f. Wave 4.3 `[BUG-S4-C2-02B]` Camera viewOffset invariance: 16-card 2-row Old Maid foreground hand on 448x998
+    //      with active monitor setViewOffset(-80px) MUST stay cleanly ABOVE the 52px+24px bottom toolbar (maxY <= 926px)!
+    const w43Scene = new THREE.Scene();
+    const w43Pool = new CardInstancedPool(w43Scene, 4);
+    const w43Cam = new THREE.PerspectiveCamera(48.5, 448 / 998, 0.06, 40);
+    w43Cam.position.set(0, 1.32, 0.70);
+    w43Cam.lookAt(0, 0, -0.04);
+    w43Cam.setViewOffset(448, 998, 0, -80, 448, 998);
+    w43Cam.updateProjectionMatrix();
+    w43Cam.updateMatrixWorld(true);
+    w43Pool.setViewportAndFocus(448, 998, false);
+    const oldMaid16: VisualHandCard[] = Array.from({ length: 16 }, (_, idx) => ({
+      card: {
+        id: `spades-${(idx % 12) + 2}-${idx}`,
+        suit: (['spades', 'hearts', 'diamonds', 'clubs'] as const)[idx % 4],
+        rank: (((idx % 12) + 2) as 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13),
+      },
+      clickKey: `om-${idx}`,
+      isPlayable: true,
+      isSelected: false,
+    }));
+    w43Pool.syncVisualState(
+      {
+        gameId: 'old_maid',
+        worldId: 'pullman_express',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: false,
+        phase: 'playing',
+        pond: { visible: false, count: 0, style: 'neat_stock', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [
+          { playerId: 'cpu-w', name: 'Cleo', mascotId: 'vesper', handCount: 8, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'west' },
+          { playerId: 'cpu-e', name: 'Shelldon', mascotId: 'aldous', handCount: 8, score: 0, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'east' },
+        ],
+        humanHand: oldMaid16,
+        scorepad: { gameTitle: 'Old Maid', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      w43Cam,
+    );
+    const omBounds = w43Pool.getHandCardScreenBounds(w43Cam, { left: 0, top: 0, width: 448, height: 998 } as DOMRect);
+    expect(omBounds.length).toBe(16);
+    const maxHandBottomPx = Math.max(...omBounds.map((b) => b.maxY));
+    expect(maxHandBottomPx, `16-card Old Maid hand bottom ${maxHandBottomPx.toFixed(1)}px intrudes behind bottom toolbar!`).toBeLessThanOrEqual(916);
+    w43Pool.dispose();
+
+    // 45g. Wave 4.4 / Candidate #4 P0 & P1 permanent guards:
+    //      - Portrait BJ dealt & pre-deal suppress static bankroll stacks (kills $100/$500 stomping left tablemate 10♥/4♠!)
+    //      - Portrait BJ side-seat flying chips suppressed + Macro Card Reveal chip hide toggle works cleanly (`J♥` red $5 chip!)
+    //      - Portrait 1-hand BJ lane lifted to z <= 0.068m (above bottom obsidian rail!)
+    //      - 5-Up Studio Monitors cap & PiP Main-Studio-Front clear (`c3_hearts_pass_p448.png` photobomb killer!)
+    const c4Scene = new THREE.Scene();
+    const c4Rig = new PokerBlackjackPropsRig(c4Scene, new GLTFLoader(), 4);
+    c4Rig.setWorldId('velvet_club');
+    c4Rig.setPortraitScale(true);
+    c4Rig.syncVisualState({
+      mode: 'blackjack',
+      seatStackChips: { south: 975, west_near: 1000, east_near: 1000 },
+      seatBetChips: { west_near: 25, east_near: 25 },
+      blackjackDealerCards: [
+        { card: { id: 'hearts-4', suit: 'hearts', rank: 4 }, faceUp: true },
+        { card: { id: 'hearts-11', suit: 'hearts', rank: 11 }, faceUp: false },
+      ],
+      blackjackSplitHands: [
+        {
+          handIndex: 0,
+          cards: [
+            { id: 'clubs-13', suit: 'clubs', rank: 13 },
+            { id: 'hearts-14', suit: 'hearts', rank: 14 },
+          ],
+          betChips: 25,
+          isActive: true,
+        },
+      ],
+    });
+    const c4ChipMesh = (c4Rig as unknown as { chipMesh: THREE.InstancedMesh }).chipMesh;
+    // ONLY South's single $25 bet chip should be emitted (1 chip, NOT 18 static bankroll/tablemate chips over 10♥/4♠!)
+    expect(c4ChipMesh.count, `Dealt Portrait BJ emitted ${c4ChipMesh.count} chips (expected 1 for $25 wager)`).toBe(1);
+    c4Rig.triggerChipTransfer({ from: 'west_near', to: 'dealer_tray', amount: 25, style: 'bj_loss' });
+    expect(c4Rig.getActiveChipTossCount(), 'Portrait BJ must suppress off-screen west_near flying chips').toBe(0);
+    c4Rig.setMacroCardRevealChipHide(true);
+    expect(c4ChipMesh.visible).toBe(false);
+    c4Rig.setMacroCardRevealChipHide(false);
+    expect(c4ChipMesh.visible).toBe(true);
+    c4Rig.dispose();
+
+    const pBjLane0 = PokerBlackjackPropsRig.getBlackjackSplitLanePositions(1, true)[0];
+    expect(pBjLane0[2]).toBeLessThanOrEqual(0.068);
+    expect(stageSrcC2).toContain('.slice(0, 5)');
+    expect(stageSrcC2).toContain('this.partnerManager?.setStudioFrontPassSeat(null);');
+    expect(stageSrcC2).toContain('this.pokerBlackjackRig?.setMacroCardRevealChipHide(true)');
+
+    // 45h. Stage 4 Wave 4.5 UHD Floors/Vistas, Zero-Blur Lock, Non-Cloned Park Monitors (CLONE_NCC<0.20) & Televised Style 3D Lighting:
+    const w45Root = process.cwd();
+    expect(fs.existsSync(path.join(w45Root, 'public/textures/aquarium_floor_albedo.webp'))).toBe(true);
+    expect(fs.existsSync(path.join(w45Root, 'public/textures/aquarium_floor_normal.webp'))).toBe(true);
+    expect(fs.statSync(path.join(w45Root, 'public/textures/aquarium_floor_albedo.webp')).size).toBeGreaterThan(80_000);
+    expect(fs.statSync(path.join(w45Root, 'public/art/worlds_v2/park_bench/flagstone_albedo.webp')).size).toBeGreaterThan(100_000);
+    const pbrSrcW45 = fs.readFileSync(path.join(w45Root, 'src/scene/tables/SurfacePbrFactory.ts'), 'utf8');
+    expect(pbrSrcW45).toContain('./textures/aquarium_floor_albedo.webp');
+    const indoorSrcW45 = fs.readFileSync(path.join(w45Root, 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
+    expect(indoorSrcW45).toContain('indPullmanPortWindowMask');
+    expect(indoorSrcW45).toContain('isWidePullmanFlank');
+    const parkSrcW45 = fs.readFileSync(path.join(w45Root, 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8');
+    expect(parkSrcW45).toContain('uMonitorBackdropShift * monSpanMul');
+    expect(parkSrcW45).toContain('float monRawV =');
+    expect(indoorSrcW45).toContain('THREE.RepeatWrapping');
+    expect(stageSrcC2).toContain('const activeBokeh01 = 0.0;');
+    expect(stageSrcC2).toContain('tvDirMeta?.televisedStyle');
   });
 });

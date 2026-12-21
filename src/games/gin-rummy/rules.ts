@@ -1473,16 +1473,25 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     const buriedSameRank = deadByRank.get(c.rank) ?? 0;
     const oppHoldsRank = oppPickedRankSet.has(c.rank);
 
+    let oppDirectNeighbors = 0;
     for (const oppPick of view.opponentPublicPickups) {
       if (oppPick.rank === c.rank) {
-        risk += Math.round((isMaster ? 26 : 22) * safetyScale); // NEVER feed opponent's set!
+        risk += Math.round((isMaster ? 28 : 22) * safetyScale); // NEVER feed opponent's set!
+        oppDirectNeighbors += 1;
       }
-      if (
-        oppPick.suit === c.suit &&
-        Math.abs(ginRunOrder(oppPick.rank) - ginRunOrder(c.rank)) <= 2
-      ) {
-        risk += Math.round((isMaster ? 18 : 14) * safetyScale); // NEVER feed opponent's run!
+      if (oppPick.suit === c.suit) {
+        const dist = Math.abs(ginRunOrder(oppPick.rank) - ginRunOrder(c.rank));
+        if (dist === 1) {
+          risk += Math.round((isMaster ? 24 : 18) * safetyScale); // Direct run-extender feed!
+          oppDirectNeighbors += 1;
+        } else if (dist === 2) {
+          risk += Math.round((isMaster ? 14 : 11) * safetyScale); // Gutshot run feed!
+        }
       }
+    }
+    // Multi-card opponent pickup cluster lock: NEVER feed a card touching 2+ public opponent pickups!
+    if (oppDirectNeighbors >= 2) {
+      risk += Math.round((isMaster ? 36 : 26) * safetyScale);
     }
 
     // Only treat buried ranks as dead/safe when the opponent has NOT publicly picked up that rank!
@@ -1507,9 +1516,13 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
       risk -= Math.round(countLiveDeadwoodConnections(sol.deadwood, masterBlockedIds) * connScale);
     }
 
-    // Late-stock (<= 8 cards) heavy deadwood trim: shed unmelded 8-K deadwood cleanly before a Knock arrives!
-    if (view.stockCount <= 8 && unmeldedIds.has(c.id) && ginDeadwoodValue(c.rank) >= 8 && !oppHoldsRank) {
-      risk -= isMaster ? 10 : 7;
+    // Knock-imminent & late-stock heavy deadwood trim: shed safe unmelded 8-K deadwood cleanly
+    // before a rival Knock buries us (especially when rival already scooped >= 2 discard pickups!).
+    const knockImminent =
+      view.stockCount <= 8 || (view.stockCount <= 12 && view.opponentPublicPickups.length >= 2);
+    if (knockImminent && unmeldedIds.has(c.id) && ginDeadwoodValue(c.rank) >= 8 && !oppHoldsRank && oppDirectNeighbors === 0) {
+      const highFaceBoost = ginDeadwoodValue(c.rank) >= 10 && view.opponentPublicPickups.length >= 2;
+      risk -= isMaster ? (highFaceBoost ? 22 : 12) : (highFaceBoost ? 14 : 8);
     }
 
     if (profile && !isMaster && unmeldedIds.has(c.id)) {

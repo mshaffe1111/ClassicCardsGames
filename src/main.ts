@@ -165,6 +165,7 @@ import {
   SAVE_STORAGE_KEY,
   clearResumableMatchMeta,
   getBanterFrequency,
+  getBroadcastStyle,
   getCameraIntensity,
   getFourColorSuitMode,
   getGamePaceMultiplier,
@@ -177,7 +178,6 @@ import {
   getPreferredSortMode,
   getTablePace,
   getVenueColdOpensEnabled,
-  getVoiceFoleyEnabled,
   loadResumableMatchMeta,
   loadSaveState,
   recordHandCompletion,
@@ -806,29 +806,8 @@ export function buildCamaraderieAudioChain(
   return out;
 }
 
-function mapSpeechToneToVocalMood(
-  tone: 'neutral' | 'positive' | 'warning' | 'hook' | 'celebration',
-): AnimalVocalMood {
-  switch (tone) {
-    case 'celebration':
-      return 'cheer';
-    case 'positive':
-      return 'smug';
-    case 'warning':
-      return 'shock';
-    case 'hook':
-      return 'sly';
-    default:
-      return 'curious';
-  }
-}
-
-function mapSpeechToneToBanterTone(
-  tone: 'neutral' | 'positive' | 'warning' | 'hook' | 'celebration',
-): 'neutral' | 'positive' | 'warning' {
-  if (tone === 'warning') return 'warning';
-  if (tone === 'positive' || tone === 'celebration' || tone === 'hook') return 'positive';
-  return 'neutral';
+function isAnySplitPreset(preset: string | null | undefined): boolean {
+  return preset === 'split_screen_duel' || preset === 'diagonal_split';
 }
 
 function pickTankFoleyForMascot(mascotId?: MascotId): BroadcastMicroFoleyId {
@@ -1763,6 +1742,7 @@ export class ClassicsApp {
   private lastGhostSlipId = '';
   private lastWarSpoilsKey = '';
   private lastGoFishHandoverKey = '';
+  private lastGoFishBonusResyncKey = '';
   private lastCrazyRecycleKey = '';
   private lastHeartsBrokenPulseKey = '';
   private lastWarChoreographyKey = '';
@@ -1844,6 +1824,11 @@ export class ClassicsApp {
   private lastBlackjackDealerBustCelebratedHand = -1;
   private pokerPeekedHandNumber = -1;
   private isContinuousCardSqueezeActive = false;
+  private lastTvBumperAudioKey = '';
+  private lastTvLowerThirdAudioId = '';
+  private lastTvSpotlightAudioKey = '';
+  private lastTvDramaMomentAudioKey = '';
+  private lastTvShotWipeKey = '';
   private pendingStareDownAudioOpts: Parameters<AudioEngine['startStareDown']>[0] | null = null;
   private pausedMatchSession: {
     controller: MultiGameController;
@@ -1993,7 +1978,9 @@ export class ClassicsApp {
       audioBridge: broadcastAudioBridge,
       onBeatLeaseExpired: () => this.handleBroadcastWatchdogExpired(),
     });
-    this.broadcastDirector.setVoiceFoleyEnabled(getVoiceFoleyEnabled(this.save));
+    // Stage 4 Producer Mandate: 100% ZERO talking/vocal foley & ZERO word-salad banter permanently.
+    this.broadcastDirector.setVoiceFoleyEnabled(false);
+    this.broadcastDirector.setZeroWordSaladMode?.(true);
     const vp = detectViewportBroadcastOrientation();
     if (typeof document !== 'undefined') {
       document.body.dataset.viewportProfile = classifyViewportProfile(vp.width, vp.height);
@@ -2060,6 +2047,7 @@ export class ClassicsApp {
       onToggleXRay: () => {
         const next = this.broadcastDirector.toggleShowdownXRay();
         if (next?.xrayOpen) {
+          void this.audioEngine.playBroadcastInstantReplaySting?.();
           void this.audioEngine.play('xray_sting');
           const curStep = next.replaySteps[next.selectedReplayIndex];
           this.getTableStageExt().setXRayTableSnapshot?.(curStep?.tableSnapshot ?? null);
@@ -2176,7 +2164,8 @@ export class ClassicsApp {
             seatOrId: bcNow.pipFeed.seatId,
             rectNorm: pipRectNorm,
             label: bcNow.pipFeed.name,
-            shallowDofBokeh: true,
+            // Producer 12:22 PM Zero-Blur Mandate: keep every live WebGL2 PiP razor-sharp (0 artificial bokeh blur!)
+            shallowDofBokeh: false,
             framingMode: bcNow.pipFeed.framingMode ?? 'headshot_telephoto',
           });
         } else if (!pipRectNorm || suppressBjBettingPip) {
@@ -2184,7 +2173,7 @@ export class ClassicsApp {
         }
         if (dualMonitorRectsNorm.length >= 2 && bcNow.dualMonitors?.active) {
           dir.setDualMonitorFeeds?.(
-            dualMonitorRectsNorm.slice(0, 2).map((entry, idx) => {
+            dualMonitorRectsNorm.slice(0, 5).map((entry, idx) => {
               const feed = bcNow.dualMonitors?.feeds[idx];
               return {
                 seatOrId: entry.seatId,
@@ -2810,6 +2799,19 @@ export class ClassicsApp {
     this.appShell.dataset.mode = this.mode;
     this.appShell.dataset.handed = getHandedness(this.save);
     this.appShell.dataset.game = this.config.gameId;
+    const prefStyle = getBroadcastStyle(this.save);
+    this.appShell.dataset.broadcastStyle = prefStyle;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.broadcastStyle = prefStyle;
+    }
+    const ctrlStyleSync = this.controller as unknown as {
+      setBroadcastStylePreference?: (style: ReturnType<typeof getBroadcastStyle>) => void;
+    } | null;
+    ctrlStyleSync?.setBroadcastStylePreference?.(prefStyle);
+    this.broadcastDirector?.setBroadcastStylePreference?.(prefStyle);
+    if (prefStyle !== 'auto') {
+      this.audioEngine.setBroadcastStyle?.(prefStyle);
+    }
   }
 
   private unlockAudioFromUserGesture(): void {
@@ -2981,8 +2983,37 @@ export class ClassicsApp {
       this.syncDirectorMultiFeeds(povNowMs);
     } else {
       const curStagePreset = director.getShotState?.().activePreset;
-      if (curStagePreset === 'classic_seated' || curStagePreset === 'head_turn_pov') {
+      const liveVis = this.controller?.getVisualState?.() ?? null;
+      const seatedRivalCountNow = liveVis
+        ? liveVis.rivals.filter((r) => !r.seatDeparted && !(r as VisualRivalSeat & { isOut?: boolean }).isOut).length
+        : 0;
+      const isMultiRivalTvMount =
+        viewMode === 'tv_broadcast' &&
+        seatedRivalCountNow >= 2 &&
+        this.config.gameId !== 'blackjack' &&
+        !this.broadcastDirector?.getRenderState?.(stageSyncNowMs)?.splitScreen?.active;
+      if (
+        curStagePreset === 'classic_seated' ||
+        curStagePreset === 'head_turn_pov' ||
+        (isMultiRivalTvMount &&
+          curStagePreset !== 'overhead_felt_action' &&
+          curStagePreset !== 'split_screen_duel' &&
+          curStagePreset !== 'iso_actor_0deg')
+      ) {
         if (viewMode === 'tv_broadcast') {
+          if (isMultiRivalTvMount && this.broadcastDirector) {
+            // Producer 12:52 PM Emergency Kill (`15/100` 6-Max Cardboard Wide View):
+            // NEVER allow 3P–6P `TV Cam` to open on the wide 5-cutout table (`monitorCount=0`)!
+            // Mount Steep Overhead Felt + 2-Up..5-Up Straight-On 0° Studio Monitors immediately at t=0ms!
+            this.broadcastDirector.activateStudioMonitorsForMatch?.(
+              {
+                gameId: this.config.gameId,
+                activeSeatId: null,
+                emitLowerThird: false,
+              },
+              stageSyncNowMs,
+            );
+          }
           director.setShot?.(
             syncedDirector?.shotRequest ?? {
               preset: 'overhead_felt_action',
@@ -2992,7 +3023,7 @@ export class ClassicsApp {
             },
           );
           this.syncDirectorMultiFeeds(stageSyncNowMs);
-          this.syncBodyCameraPresetDataset(this.controller?.getVisualState?.() ?? null);
+          this.syncBodyCameraPresetDataset(liveVis);
         } else {
           // Release classic_seated / head_turn_pov for 'overhead' ('topdown'),
           // otherwise directorShot.isDirectorOwned keeps overriding TableStage's topdown camera!
@@ -3065,7 +3096,9 @@ export class ClassicsApp {
       this.tableStage.setTargetLockSeat?.(null);
       this.tableStage.resetCameraOrbitAndZoom?.();
       this.broadcastDirector?.clearPipReactionFeed?.();
+      this.broadcastDirector?.clearDualMonitorFeeds?.();
       director?.setPipFeed?.(null);
+      director?.setDualMonitorFeeds?.(null);
       this.handleUpdateProfile({ cameraMode: 'head_turn_pov' });
       if (getCameraIntensity(this.save) === 'steady') {
         this.handleUpdateGameplayOptions({ cameraIntensity: 'balanced' });
@@ -3092,6 +3125,16 @@ export class ClassicsApp {
         director?.setSteadicamEnabled?.(synced.steadicamEnabled);
         director?.setShot?.(synced.shotRequest);
       }
+      // [C5-P0-INVISIBLE-RIVALS] Clear stale 3D Dual/5-Up monitor & PiP feeds immediately when leaving TV Cam,
+      // otherwise TableStage.activeDualMonitorFeeds stays non-empty and feathers all 5 rivals to 0 opacity!
+      this.broadcastDirector?.clearPipReactionFeed?.();
+      this.broadcastDirector?.clearDualMonitorFeeds?.();
+      this.syncDirectorMultiFeeds(nowMs);
+      this.syncBodyCameraPresetDataset(this.controller?.getVisualState?.() ?? null);
+      if (this.mode === 'table' && this.controller) {
+        this.renderBroadcastHud();
+        this.renderTableChromeOnly(this.controller.getVisualState());
+      }
       // [BUG-Q12-02] On 3P Portrait Go Fish (West/East only, zero North seat), turning Dual Monitors off
       // in Classic mode must turn seated gaze onto the selected target instead of staring at an empty window!
       if (this.controller && this.config.gameId === 'go_fish') {
@@ -3108,6 +3151,15 @@ export class ClassicsApp {
         this.applyTableCamSnapshotToStage(synced.tableCam);
         director?.setSteadicamEnabled?.(synced.steadicamEnabled);
         director?.setShot?.(synced.shotRequest);
+      }
+      // [C5-P0-INVISIBLE-RIVALS] Clear stale Dual/5-Up monitor & PiP feeds immediately on Overhead switch too!
+      this.broadcastDirector?.clearPipReactionFeed?.();
+      this.broadcastDirector?.clearDualMonitorFeeds?.();
+      this.syncDirectorMultiFeeds(nowMs);
+      this.syncBodyCameraPresetDataset(this.controller?.getVisualState?.() ?? null);
+      if (this.mode === 'table' && this.controller) {
+        this.renderBroadcastHud();
+        this.renderTableChromeOnly(this.controller.getVisualState());
       }
       if (this.controller && this.config.gameId === 'go_fish') {
         this.goFishTargetLockKey = null;
@@ -3468,7 +3520,7 @@ export class ClassicsApp {
     const director = this.tableStage.getDirectorApi?.();
     const activePreset = director?.getShotState?.().activePreset;
     const isActiveSplitDuelNow = Boolean(
-      activePreset === 'split_screen_duel' ||
+      isAnySplitPreset(activePreset) ||
         this.broadcastDirector?.getRenderState(performance.now()).splitScreen?.active,
     );
     const plan = resolveTableCamStageAction({
@@ -4116,7 +4168,7 @@ export class ClassicsApp {
       mode: this.mode,
       activeShowdown: Boolean(this.activeShowdownSummary),
       tableCamActive: tcActive,
-      cameraMode: this.tableStage.getCameraMode(),
+      cameraMode: this.tableStage.getCameraMode?.() ?? 'cinematic',
       viewportWidth: vp.width,
       viewportHeight: vp.height,
     });
@@ -4133,10 +4185,11 @@ export class ClassicsApp {
             dir?.getShotState?.().activePreset === 'iso_actor_0deg')
         ) {
           this.broadcastDirector?.notifyPlayerInteraction(performance.now());
+          const camModeNow = this.tableStage.getCameraMode?.() ?? 'cinematic';
           const isTvNow =
             getCameraIntensity(this.save) !== 'steady' &&
-            this.tableStage.getCameraMode() !== 'topdown' &&
-            this.tableStage.getCameraMode() !== 'head_turn_pov';
+            camModeNow !== 'topdown' &&
+            camModeNow !== 'head_turn_pov';
           if (isTvNow && dir?.setShot) {
             // [BUG-PLAY-GF-01] When Hero must TAP POND after GO FISH!, cut immediately from tight
             // waist-up `iso_actor_0deg` onto Steep Above-Table `overhead_felt_action` so the Ocean/Pond
@@ -4326,14 +4379,22 @@ export class ClassicsApp {
     // so Broadcast routes cleanly onto Portrait `02b` (`iso_actor_0deg` w/ `preserveFeltContext: true`) or Landscape `overhead_felt_action`!
     const curShotPreset = director.getShotState?.().activePreset;
     const splitProtectedRemMs =
-      curShotPreset === 'split_screen_duel'
+      isAnySplitPreset(curShotPreset)
         ? this.broadcastDirector.getRemainingProtectedShotMs(nowMs)
         : 0;
-    const isBlockingSplitOnHeroTurn =
-      curShotPreset === 'split_screen_duel' &&
-      splitProtectedRemMs <= 60 &&
+    const isBlackjackHeroDecisionNow =
+      this.config.gameId === 'blackjack' &&
       visual.isHumanTurn &&
-      this.config.gameId !== 'old_maid';
+      (visual.blackjackHud?.phase === 'player_turn' || visual.blackjackHud?.phase === 'betting');
+    const isBlockingSplitOnHeroTurn =
+      isAnySplitPreset(curShotPreset) &&
+      visual.isHumanTurn &&
+      this.config.gameId !== 'old_maid' &&
+      (isBlackjackHeroDecisionNow || splitProtectedRemMs <= 60);
+    if (isBlackjackHeroDecisionNow && isAnySplitPreset(curShotPreset)) {
+      // [BUG-S4-C5-19] Never let a stale BJ dealer_reveal / diagonal split linger across Hero's Hit/Stand decision!
+      this.broadcastDirector.clearSplitScreenDuel?.(nowMs);
+    }
     const stuckOnTightRivalIso =
       curShotPreset === 'iso_actor_0deg' ||
       curShotPreset === 'rival_pan_iso' ||
@@ -4464,7 +4525,7 @@ export class ClassicsApp {
     if (
       activePreset === 'macro_felt' ||
       activePreset === 'overhead_set_showcase' ||
-      activePreset === 'split_screen_duel'
+      isAnySplitPreset(activePreset)
     ) {
       // Keep medallions faded +190ms past showcase/split-screen release so ◆ Hank never flashes across K♣ mid-return!
       this.macroMedallionHoldUntilMs = nowMs + 190;
@@ -6914,6 +6975,7 @@ export class ClassicsApp {
     this.lastGhostSlipId = '';
     this.lastWarSpoilsKey = '';
     this.lastGoFishHandoverKey = '';
+    this.lastGoFishBonusResyncKey = '';
     this.lastCrazyRecycleKey = '';
     this.lastHeartsBrokenPulseKey = '';
     this.lastWarChoreographyKey = '';
@@ -7030,6 +7092,12 @@ export class ClassicsApp {
     this.controller.setHighlightLegalMoves(getHighlightLegalMoves(this.save));
     this.controller.setBroadcastPacePreset(getPacePreset(this.save));
     this.controller.setBroadcastOddsMode(getOddsMode(this.save));
+    const prefStyleStart = getBroadcastStyle(this.save);
+    const ctrlStyleExt = this.controller as unknown as {
+      setBroadcastStylePreference?: (style: ReturnType<typeof getBroadcastStyle>) => void;
+    };
+    ctrlStyleExt?.setBroadcastStylePreference?.(prefStyleStart);
+    this.broadcastDirector?.setBroadcastStylePreference?.(prefStyleStart);
     // Always enforce complete <=52-char 'mobile_active' lines so Desktop banter NEVER chops mid-clause!
     this.controller.setBanterViewportMode('mobile_active');
     if (this.hasExplicitPreferredSort) {
@@ -7593,8 +7661,9 @@ export class ClassicsApp {
         }
       }
 
-      const activeQSplit =
-        this.broadcastDirector?.getCameraState(performance.now()).cutawayKind === 'split_screen_duel';
+      const activeQSplit = isAnySplitPreset(
+        this.broadcastDirector?.getCameraState(performance.now()).cutawayKind,
+      );
       const beat1HoldMs = activeQSplit
         ? getPacePreset(this.save) === 'snappy'
           ? Math.min(1150, Math.max(820, this.lastMicroWinChoreoHoldMs || 1150))
@@ -8076,7 +8145,7 @@ export class ClassicsApp {
         activeShotPreset !== 'showdown_overhead' &&
         activeShotPreset !== 'table_showcase_overhead' &&
         activeShotPreset !== 'overhead_set_showcase' &&
-        activeShotPreset !== 'split_screen_duel' &&
+        !isAnySplitPreset(activeShotPreset) &&
         activeShotPreset !== 'player_ots' &&
         activeShotPreset !== 'side_duel_angle' &&
         activeShotPreset !== 'master_establishing' &&
@@ -8757,7 +8826,7 @@ export class ClassicsApp {
     if (qChoreo?.decision.accepted && qChoreo.decision.shotRequest) {
       const reqShot = qChoreo.decision.shotRequest;
       director?.setShot?.(
-        reqShot.preset === 'split_screen_duel'
+        isAnySplitPreset(reqShot.preset)
           ? reqShot
           : {
               ...reqShot,
@@ -8821,6 +8890,24 @@ export class ClassicsApp {
     }
 
     // 4. Go Fish Staggered 130ms One-by-One Heist Peels + "Caught on the Line!" Chime
+    const gfAskBeatNow = visual.northStarTelemetry?.goFishMonitor?.activeAskBeat;
+    if (
+      visual.gameId === 'go_fish' &&
+      visual.isHumanTurn &&
+      gfAskBeatNow &&
+      gfAskBeatNow.outcome === 'gave_cards'
+    ) {
+      const gfBonusKey = `${gfAskBeatNow.askerId}:${gfAskBeatNow.targetId}:${gfAskBeatNow.rank}:${gfAskBeatNow.count ?? 0}:${visual.humanHand.length}`;
+      if (gfBonusKey !== this.lastGoFishBonusResyncKey) {
+        this.lastGoFishBonusResyncKey = gfBonusKey;
+        const armedToken = this.runToken;
+        setTimeout(() => {
+          if (this.mode !== 'table' || !this.controller || armedToken !== this.runToken || this.isFolioOpen) return;
+          if (!this.controller.getVisualState().isHumanTurn) return;
+          this.renderScreen();
+        }, 2450);
+      }
+    }
     if (visual.goFishHandoverBeat) {
       const hb = visual.goFishHandoverBeat;
       const hbKey = `${hb.askerId}:${hb.targetId}:${hb.rank}:${hb.cards.map((c) => c.id).join(',')}:${hb.caughtOnTheLine}`;
@@ -8873,7 +8960,7 @@ export class ClassicsApp {
           if (gfTwoShot.accepted && gfTwoShot.shotRequest) {
             director?.setShot?.(gfTwoShot.shotRequest);
             this.syncBodyCameraPresetDataset(visual);
-            if (gfTwoShot.shotRequest.preset === 'split_screen_duel') {
+            if (isAnySplitPreset(gfTwoShot.shotRequest.preset)) {
               goFishSplitHandled = true;
               this.lastMicroWinChoreoHoldMs = Math.max(
                 this.lastMicroWinChoreoHoldMs,
@@ -9438,20 +9525,7 @@ export class ClassicsApp {
             cr.durationMs,
           );
         }
-        if (getVoiceFoleyEnabled(this.save)) {
-          const speakingNow = visual.rivals.filter((r) => Boolean(r.speechSlip?.headline));
-          const audioChain = buildCamaraderieAudioChain(
-            visual.camaraderieReactions,
-            visual.rivals,
-            {
-              initialDelayMs: speakingNow.length > 0 ? 420 : 90,
-              excludeSeatIds: speakingNow.map((r) => r.playerId),
-            },
-          );
-          if (audioChain.length > 0) {
-            this.audioEngine.playCamaraderieReactionChain(audioChain);
-          }
-        }
+        // Stage 4 Producer Mandate: silent visual eye-glances & facial camaraderie ONLY — ZERO animal vocal audio.
       }
     }
 
@@ -9512,98 +9586,105 @@ export class ClassicsApp {
     } else {
       this.lastPendingGoFishReplyKey = '';
       this.goFishPreAskHumanBanterExpiresAtMs = null;
-      const speakingRivals = visual.rivals.filter((r) => Boolean(r.speechSlip?.headline));
-      if (speakingRivals.length > 0) {
-        const primaryRival =
-          speakingRivals.find((r) => r.speechSlip?.staggerMs === undefined) ?? speakingRivals[0];
-        const replyRival = speakingRivals.find(
-          (r) => r !== primaryRival && r.speechSlip?.staggerMs !== undefined,
-        );
-        const extractArchetypeBadge = (
-          rv: typeof primaryRival,
-          detail: string | undefined,
-        ): string | null => {
-          if (!detail) return null;
-          const clean = detail.trim();
-          if (!clean || clean.length > 16 || /[.!?—]/.test(clean)) return null;
-          if (clean.toLowerCase() === rv.name.trim().toLowerCase()) return null;
-          return clean;
-        };
-        const isLivelyWarClash =
-          visual.gameId === 'classic_war' && getBanterFrequency(this.save) === 'lively';
-        const buildCandidate = (rv: typeof primaryRival) => {
-          const slip = rv.speechSlip!;
-          let priority: BanterPriority =
-            slip.tone === 'celebration' || slip.tone === 'warning'
-              ? 'P0'
-              : slip.tone === 'hook' || slip.tone === 'positive'
-                ? 'P1'
-                : 'P2';
-          // [BUG-018] On Banter: Lively during Classic War clashes (Ace/Royal captures, ties, lead swings,
-          // skirmishes already cadence-gated by MultiGameController), promote P2 -> P1 so BroadcastDirector's
-          // 3-turn P2 ambient silence stride never double-gates Lively War rivals into silence (per-seat 6s
-          // cooldown & 2.6s min-hold protection still prevent spam cleanly)!
-          if (isLivelyWarClash && priority === 'P2') {
-            priority = 'P1';
-          }
-          return {
-            seatId: rv.playerId,
-            mascotId: rv.mascotId,
-            speakerName: rv.name,
-            speakerBadge: extractArchetypeBadge(rv, slip.detail),
-            text: ensureCompleteBanterSentence(slip.headline),
-            priority,
-            tone: mapSpeechToneToBanterTone(slip.tone),
-            vocalMood: mapSpeechToneToVocalMood(slip.tone),
-            seatCompass: rv.seatCompass ?? rv.compass ?? 'north',
+      // Stage 4 Producer Mandate: 100% KILL chatty word-salad banter in live play!
+      // Route ONLY crisp, large (>=18px) zero-overlap Action & Output Statements (`visual.actionStatement`)
+      // + silent non-verbal reactions (`visual.silentReactions`) + `diagonal_split` head-to-head cuts!
+      this.broadcastDirector?.banterQueue.clear();
+      const stmt = visual.actionStatement ?? visual.northStarTelemetry?.actionStatement ?? null;
+      if (stmt) {
+        const sKey = `${stmt.seq}:${stmt.actorSeatId}:${stmt.headline}|${stmt.responseHeadline ?? ''}`;
+        if (sKey !== this.lastBroadcastBanterKey) {
+          this.lastBroadcastBanterKey = sKey;
+          const bcExt = this.broadcastDirector as unknown as {
+            setActionStatement?: (
+              spec: {
+                seq: number;
+                gameId: GameId;
+                actorName: string;
+                targetName?: string | null;
+                text: string;
+                headline: string;
+                responseText?: string;
+                responseHeadline?: string;
+                actorSeatId: string;
+                targetSeatId?: string | null;
+                rankLabel?: string;
+                cardLabel?: string;
+                outcomeKind: string;
+                phase: string;
+                tone: string;
+                triggerDiagonalSplit: boolean;
+                durationMs: number;
+              },
+              nowMs: number,
+            ) => void;
           };
-        };
-        const pCand = buildCandidate(primaryRival);
-        const rCand = replyRival ? buildCandidate(replyRival) : undefined;
-        const bKey = `${pCand.seatId}:${pCand.text}|${rCand ? `${rCand.seatId}:${rCand.text}` : ''}`;
-        if (bKey !== this.lastBroadcastBanterKey) {
-          if (rCand) {
-            const exRes = this.broadcastDirector?.enqueueBanterExchange(pCand, rCand, nowMs);
-            if (!exRes || exRes.accepted || exRes.reason === 'empty_text') {
-              this.lastBroadcastBanterKey = bKey;
-            }
-            // 3P/4P rival-to-rival banter & asks: pass BOTH `focusSeatOrId` AND `secondaryFocusSeatOrId`
-            // so BroadcastDirector automatically elevates eligible 4P Go Fish asks / rival exchanges into
-            // true `rival_vs_rival` 3D Split-Screen (or calm cross-table master framing on cooldown)!
-            if (
-              visual.rivals.length >= 2 &&
-              this.broadcastDirector &&
-              !this.broadcastDirector.hasActiveProtectedShot(nowMs)
-            ) {
-              const crossDec = this.broadcastDirector.requestCrossTableTwoShot(
-                {
-                  focusSeatOrId: pCand.seatId,
-                  secondaryFocusSeatOrId: rCand.seatId,
-                  seatCompass: pCand.seatCompass,
-                  gameId: visual.gameId,
-                  blendMs: 0,
-                  holdMs: 2200,
-                },
-                nowMs,
-              );
-              if (crossDec.accepted && crossDec.shotRequest) {
-                director?.setShot?.(crossDec.shotRequest);
-                this.syncBodyCameraPresetDataset(visual);
-                if (crossDec.shotRequest.preset === 'split_screen_duel') {
-                  this.lastMicroWinChoreoHoldMs = Math.max(
-                    this.lastMicroWinChoreoHoldMs,
-                    crossDec.shotRequest.holdMs ?? 2200,
-                  );
-                }
+          bcExt?.setActionStatement?.(
+            {
+              seq: stmt.seq,
+              gameId: stmt.gameId,
+              actorName: stmt.actorName,
+              targetName: stmt.targetName ?? null,
+              text: stmt.text || stmt.headline,
+              headline: stmt.headline,
+              responseText: stmt.responseText ?? stmt.responseHeadline,
+              responseHeadline: stmt.responseHeadline,
+              actorSeatId: stmt.actorSeatId,
+              targetSeatId: stmt.targetSeatId ?? null,
+              rankLabel: stmt.rankLabel,
+              cardLabel: stmt.cardLabel,
+              outcomeKind: stmt.outcomeKind,
+              phase: stmt.phase,
+              tone: stmt.tone,
+              triggerDiagonalSplit: Boolean(stmt.triggerDiagonalSplit),
+              durationMs: stmt.durationMs,
+            },
+            nowMs,
+          );
+          // Dynamic Diagonal Split-Screen trigger for CPU-vs-CPU exchanges & high-drama duels across ALL 8 games!
+          if (
+            stmt.triggerDiagonalSplit &&
+            stmt.actorSeatId &&
+            stmt.targetSeatId &&
+            stmt.actorSeatId !== 'human' &&
+            stmt.targetSeatId !== 'human' &&
+            stmt.actorSeatId !== stmt.targetSeatId &&
+            visual.rivals.length >= 2 &&
+            this.broadcastDirector &&
+            !this.broadcastDirector.hasActiveProtectedShot(nowMs)
+          ) {
+            const actorRival = visual.rivals.find((r) => r.playerId === stmt.actorSeatId);
+            const crossDec = this.broadcastDirector.requestCrossTableTwoShot(
+              {
+                focusSeatOrId: stmt.actorSeatId,
+                secondaryFocusSeatOrId: stmt.targetSeatId,
+                seatCompass: actorRival?.seatCompass ?? actorRival?.compass ?? 'north',
+                gameId: visual.gameId,
+                blendMs: 0,
+                holdMs: Math.max(2000, Math.min(3200, stmt.durationMs || 2400)),
+              },
+              nowMs,
+            );
+            if (crossDec.accepted && crossDec.shotRequest) {
+              director?.setShot?.(crossDec.shotRequest);
+              this.syncBodyCameraPresetDataset(visual);
+              if (isAnySplitPreset(crossDec.shotRequest.preset)) {
+                this.lastMicroWinChoreoHoldMs = Math.max(
+                  this.lastMicroWinChoreoHoldMs,
+                  crossDec.shotRequest.holdMs ?? 2400,
+                );
               }
-            }
-          } else {
-            const enqRes = this.broadcastDirector?.enqueueBanter(pCand, nowMs);
-            if (!enqRes || enqRes.accepted || enqRes.reason === 'empty_text') {
-              this.lastBroadcastBanterKey = bKey;
             }
           }
         }
+      }
+      const silentReacts = visual.silentReactions ?? visual.northStarTelemetry?.silentReactions;
+      if (silentReacts && silentReacts.length > 0) {
+        (
+          stageExt as unknown as {
+            applySilentReactions?: (reactions: typeof silentReacts) => void;
+          }
+        ).applySilentReactions?.(silentReacts);
       }
     }
 
@@ -9698,14 +9779,34 @@ export class ClassicsApp {
     //       Plate 07 Go Fish Live PiP Reaction Cam, Plates 08–09 Dual Straight-On Rival TV Monitors & Live BPM Heartbeat)
     if (this.broadcastDirector && !this.activeShowdownSummary) {
       const nsTelemetry = visual.northStarTelemetry ?? null;
+      // Stage 4 3-Up Lock (`COMPARE_05` fix): keep seated non-eliminated rivals counted even when folded in Hold'em
+      // so 4P Poker holds all 3 straight-on 0° Studio Monitors instead of dropping Sunny off-screen!
       const activeRivalCountNow = visual.rivals.filter(
-        (r) => !r.seatDeparted && !(r as VisualRivalSeat & { isOut?: boolean }).isOut && r.handCount > 0,
+        (r) =>
+          !r.seatDeparted &&
+          !(r as VisualRivalSeat & { isOut?: boolean }).isOut &&
+          (visual.gameId === 'poker_holdem' || visual.gameId === 'blackjack' ? true : r.handCount > 0),
       ).length;
       const boardCardsNow = visual.pokerBlackjackState?.communityCards ?? [];
       const selectedTargetSeatIdNow =
         visual.rivals.find((r) => Boolean((r as VisualRivalSeat & { isSelectedTarget?: boolean }).isSelectedTarget))
           ?.playerId ?? null;
       const manualFocusSeatNow = this.tableStage.getCameraFocusState?.()?.manualFocusSeat ?? null;
+      const rivalStatsNow = visual.rivals.map((r) => ({
+        seatId: r.playerId,
+        name: r.name,
+        mascotId: r.mascotId,
+        handCount: r.handCount,
+        score: r.score,
+        stackChips: r.stackChips,
+        betChips: r.betChips,
+        isFolded: r.isFolded,
+        isAllIn: r.isAllIn,
+        lastActionTag: r.lastActionTag ?? null,
+        lastActionAmount: r.lastActionAmount ?? null,
+        lastActionShort: r.lastActionShort ?? null,
+        secondaryStatLabel: r.secondaryLabel ?? null,
+      }));
       const nsSyncRes = this.broadcastDirector.syncNorthStarTelemetry?.(
         nsTelemetry,
         {
@@ -9715,6 +9816,7 @@ export class ClassicsApp {
           selectedTargetSeatId: selectedTargetSeatIdNow,
           manualFocusSeat: manualFocusSeatNow,
           isHumanTurn: visual.isHumanTurn,
+          rivalStats: rivalStatsNow,
         } as Parameters<NonNullable<BroadcastDirector['syncNorthStarTelemetry']>>[1],
         nowMs,
       ) as { accepted?: boolean; shotRequest?: unknown } | void;
@@ -9738,6 +9840,67 @@ export class ClassicsApp {
       }
       // Mirror Broadcast's zero-duplicate PiP / Dual Monitor feeds straight to Graphics WebGL2 scissor pipeline!
       this.syncDirectorMultiFeeds(nowMs);
+      const tvDir = visual.tvBroadcastDirector ?? nsTelemetry?.tvBroadcastDirector ?? null;
+      if (tvDir) {
+        const televisedStyleNow =
+          (tvDir as typeof tvDir & { televisedStyle?: string | null }).televisedStyle ??
+          tvDir.broadcastStyle;
+        if (typeof document !== 'undefined' && document.body) {
+          document.body.dataset.tvBroadcastStyle = tvDir.broadcastStyle;
+          document.body.dataset.tvTelevisedStyle = televisedStyleNow;
+          document.body.dataset.tvChannelCode = tvDir.channel?.code ?? '';
+          document.body.dataset.tvShotVariant = tvDir.cameraShotVariant;
+        }
+        this.audioEngine.setBroadcastStyle?.(
+          televisedStyleNow as Parameters<NonNullable<AudioEngine['setBroadcastStyle']>>[0],
+        );
+        const bumperObj = (tvDir as typeof tvDir & { matchupBumper?: { id?: string; headline?: string } | null })
+          .matchupBumper;
+        const bumperKey = bumperObj
+          ? `${visual.gameId}:${bumperObj.id ?? bumperObj.headline ?? tvDir.seq}`
+          : '';
+        if (bumperKey && bumperKey !== this.lastTvBumperAudioKey) {
+          this.lastTvBumperAudioKey = bumperKey;
+          void this.audioEngine.playBroadcastChannelIdent?.(
+            televisedStyleNow as Parameters<NonNullable<AudioEngine['playBroadcastChannelIdent']>>[0],
+          );
+        }
+        const statCardId = tvDir.lowerThirdStatCard?.id ?? '';
+        if (statCardId && statCardId !== this.lastTvLowerThirdAudioId) {
+          this.lastTvLowerThirdAudioId = statCardId;
+          void this.audioEngine.playBroadcastLowerThirdTick?.();
+        }
+        const sweat = tvDir.spotlightSweat;
+        if (sweat?.active && sweat.intensity01 >= 0.72) {
+          const sweatKey = `${visual.gameId}:${sweat.reason}:${sweat.focusSeatId ?? ''}:${tvDir.seq}`;
+          if (sweatKey !== this.lastTvSpotlightAudioKey) {
+            this.lastTvSpotlightAudioKey = sweatKey;
+            void this.audioEngine.playBroadcastDramaticRiser?.();
+          }
+        }
+        const dramaKind = (tvDir as typeof tvDir & { dramaMomentKind?: string | null }).dramaMomentKind;
+        if (dramaKind) {
+          const dramaAudioKey = `${visual.gameId}:${dramaKind}:${tvDir.seq}`;
+          if (dramaAudioKey !== this.lastTvDramaMomentAudioKey) {
+            this.lastTvDramaMomentAudioKey = dramaAudioKey;
+            const audioExt = this.audioEngine as AudioEngine & {
+              playBroadcastDramaMoment?: (kind: string) => Promise<void>;
+            };
+            void audioExt.playBroadcastDramaMoment?.(dramaKind);
+          }
+        }
+        if (
+          tvDir.cameraShotVariant === 'diagonal_vs_slash' ||
+          tvDir.cameraShotVariant === 'side_by_side_duel' ||
+          tvDir.cameraShotVariant === 'triptych_3pane'
+        ) {
+          const wipeKey = `${visual.gameId}:${tvDir.cameraShotVariant}:${tvDir.splitVariant}:${tvDir.seq}`;
+          if (wipeKey !== this.lastTvShotWipeKey) {
+            this.lastTvShotWipeKey = wipeKey;
+            void this.audioEngine.playBroadcastWipe?.();
+          }
+        }
+      }
     }
 
     // 7.5. HOLDEM_WSOP & BLACKJACK_VIP Broadcast Showrunner Telemetry Beats
@@ -9844,6 +10007,7 @@ export class ClassicsApp {
           );
           if (sweatChoreo?.decision.accepted && sweatChoreo.decision.shotRequest) {
             director?.setShot?.(sweatChoreo.decision.shotRequest);
+            this.syncDirectorMultiFeeds(nowMs);
             this.syncBodyCameraPresetDataset(visual);
           }
         }
@@ -9853,6 +10017,12 @@ export class ClassicsApp {
         const streetKey = `${handNum}:${street}`;
         if (streetKey !== this.lastPokerStreetBeatKey) {
           this.lastPokerStreetBeatKey = streetKey;
+          const isSixMaxTvLock =
+            visual.rivals.length >= 4 &&
+            !pHud?.isAllInRunout &&
+            getCameraIntensity(this.save) !== 'steady' &&
+            this.tableStage.getCameraMode?.() !== 'topdown' &&
+            this.tableStage.getCameraMode?.() !== 'head_turn_pov';
           const streetChoreo = this.broadcastDirector.requestPokerStreetBeat?.(
             {
               beat: street,
@@ -9861,8 +10031,27 @@ export class ClassicsApp {
             },
             nowMs,
           );
-          if (streetChoreo?.decision.accepted && streetChoreo.decision.shotRequest) {
+          if (isSixMaxTvLock) {
+            // [c5_08b] NEVER drop 5P/6-Max Hold'em TV Mode off Steep Overhead + 5-Up Monitors on Flop/Turn/River!
+            this.broadcastDirector.activateStudioMonitorsForMatch?.(
+              {
+                gameId: this.config.gameId,
+                activeSeatId: null,
+                emitLowerThird: false,
+              },
+              nowMs,
+            );
+            director?.setShot?.({
+              preset: 'overhead_felt_action',
+              steepTableOnlyOverhead: true,
+              blendMs: 0,
+              holdMs: 0,
+            });
+            this.syncDirectorMultiFeeds(nowMs);
+            this.syncBodyCameraPresetDataset(visual);
+          } else if (streetChoreo?.decision.accepted && streetChoreo.decision.shotRequest) {
             director?.setShot?.(streetChoreo.decision.shotRequest);
+            this.syncDirectorMultiFeeds(nowMs);
             this.syncBodyCameraPresetDataset(visual);
           }
         }
@@ -9926,6 +10115,7 @@ export class ClassicsApp {
             }
             if (reraiseChoreo?.decision.accepted && reraiseChoreo.decision.shotRequest) {
               director?.setShot?.(reraiseChoreo.decision.shotRequest);
+              this.syncDirectorMultiFeeds(nowMs);
               this.syncBodyCameraPresetDataset(visual);
             }
           }
@@ -10011,6 +10201,11 @@ export class ClassicsApp {
           }
         }
       }
+      const bjDealerRival =
+        visual.rivals.find((r) => r.seatCompass === 'north' || r.playerId === 'dealer') ??
+        visual.rivals[0] ??
+        null;
+      const bjDealerSeatOrId = bjDealerRival?.playerId ?? 'dealer';
       const peekBeat = bjHudNow?.dealerPeekBeat ?? bjSnap?.dealerPeekBeat ?? 'none';
       const bjPhaseNow = bjHudNow?.phase ?? '';
       if (
@@ -10023,7 +10218,7 @@ export class ClassicsApp {
           const peekChoreo = this.broadcastDirector.requestBlackjackBeat?.(
             {
               beat: 'dealer_peek',
-              dealerSeatOrId: 'dealer',
+              dealerSeatOrId: bjDealerSeatOrId,
             },
             nowMs,
           );
@@ -10042,7 +10237,7 @@ export class ClassicsApp {
         const bustChoreo = this.broadcastDirector?.requestBlackjackBeat?.(
           {
             beat: 'dealer_bust',
-            dealerSeatOrId: 'dealer',
+            dealerSeatOrId: bjDealerSeatOrId,
             heroWon: heroWonBust,
             streakCount: heroWonBust ? Math.max(1, bjHudNow?.hotStreakCount ?? 1) : 0,
             payoutText: heroWonBust
@@ -10070,8 +10265,21 @@ export class ClassicsApp {
       };
       const dealerRevealed = Boolean(bjSnap?.dealerHoleRevealed);
       const dealerTotal = bjSnap?.dealerTotal ?? null;
+      const visibleDealerLabel = bjHudNow?.dealerTotalLabel ?? '';
+      const visibleLabelNumMatch = visibleDealerLabel.match(/\d+/);
+      const visibleLabelNum = visibleLabelNumMatch ? Number(visibleLabelNumMatch[0]) : null;
+      // [BUG-S4-C4-14] NEVER fire `DEALER BUSTS! OVER 21` during step-by-step dealer reveal staging
+      // before the busting card actually hits the felt (visibleDealerLabel still says `Soft 16`, etc.)!
+      const dealerBustVisibleOnFelt =
+        dealerTotal !== null &&
+        dealerTotal > 21 &&
+        (/^bust\b/i.test(visibleDealerLabel) ||
+          (visibleLabelNum !== null && visibleLabelNum > 21) ||
+          !visibleDealerLabel ||
+          bjPhaseNow === 'hand_over' ||
+          visual.phase === 'match_over');
       if (dealerRevealed && !this.prevBlackjackDealerHoleRevealed) {
-        if (dealerTotal !== null && dealerTotal > 21) {
+        if (dealerBustVisibleOnFelt && dealerTotal !== null) {
           triggerDealerBustCelebrate(dealerTotal);
         } else {
           const runoutKey = `${handNum}:dealer_runout`;
@@ -10080,17 +10288,18 @@ export class ClassicsApp {
             const runoutChoreo = this.broadcastDirector.requestBlackjackBeat?.(
               {
                 beat: 'dealer_runout',
-                dealerSeatOrId: 'dealer',
+                dealerSeatOrId: bjDealerSeatOrId,
               },
               nowMs,
             );
             if (runoutChoreo?.decision.accepted && runoutChoreo.decision.shotRequest) {
               director?.setShot?.(runoutChoreo.decision.shotRequest);
+              this.syncDirectorMultiFeeds(nowMs);
               this.syncBodyCameraPresetDataset(visual);
             }
           }
         }
-      } else if (dealerRevealed && dealerTotal !== null && dealerTotal > 21) {
+      } else if (dealerRevealed && dealerBustVisibleOnFelt && dealerTotal !== null) {
         triggerDealerBustCelebrate(dealerTotal);
       }
       this.prevBlackjackDealerHoleRevealed = dealerRevealed;
@@ -10175,7 +10384,7 @@ export class ClassicsApp {
     const tcActive = Boolean(this.broadcastDirector?.tableCam.getSnapshot().active);
     const manualFocusActive = Boolean(this.tableStage.getCameraFocusState?.()?.manualFocusSeat);
     const isActivePlate06Split = Boolean(
-      director?.getShotState?.().activePreset === 'split_screen_duel' ||
+      isAnySplitPreset(director?.getShotState?.().activePreset) ||
         this.broadcastDirector?.getRenderState(nowMs).splitScreen?.active,
     );
     const omPluckDonor =
@@ -10308,24 +10517,7 @@ export class ClassicsApp {
     if (res.rivalAction) {
       this.dispatchRivalActionBeat(res.rivalAction);
     }
-    // [BUG-P2-HUMAN-SPOKENCALL-GAP] Dispatch rival spoken calls for BOTH CPU turns AND human-triggered
-    // rival replies (Go Fish ask hit/go-fish, War clashes) using the speaker's compass seat!
-    if (res.spokenCall) {
-      let spokenCompass: AnySeatCompass = activeSpatialCompass;
-      if (spokenCompass === 'south' && res.spokenCall.seatId && this.controller) {
-        const speakerRival = this.controller
-          .getVisualState()
-          .rivals.find((r) => r.playerId === res.spokenCall?.seatId);
-        if (speakerRival?.seatCompass) {
-          spokenCompass = speakerRival.seatCompass;
-        }
-      }
-      void this.audioEngine.playSpokenCall(
-        res.spokenCall.mascotId,
-        res.spokenCall.intent,
-        spokenCompass,
-      );
-    }
+    // Stage 4 Producer Mandate: 100% ZERO talking / spoken call audio — visual action statements & crisp tactile SFX only!
 
     const directorForCasino = this.tableStage.getDirectorApi?.();
     let handledChipTellAudio = false;
@@ -10773,14 +10965,7 @@ export class ClassicsApp {
             if (isTankBeatNow) {
               const tankFoley = pickTankFoleyForMascot(activeMascotId);
               void this.audioEngine.play(tankFoley, { gain: 0.78, seatCompass: cpuSpatialCompass });
-              // In TV Broadcast mode, `requestControlRoomBeat('iso_actor_0deg')` -> `setCameraPerspectiveMix` owns the Beat-2 `'thinking'` spoken line (avoiding double-fire!).
-              if (
-                !isTvBroadcastActive &&
-                activeMascotId &&
-                (recBeatBefore?.spokenCueHint === 'thinking' || timing.tier === 'dramatic')
-              ) {
-                void this.audioEngine.playSpokenCall(activeMascotId, 'thinking', cpuSpatialCompass);
-              }
+              // Stage 4 Producer Mandate: silent tactile tank foley ONLY — zero spoken/talking audio.
             }
             if (isHeadTurnPovActive && !isBjNonDealerSideSeat) {
               // Seated Human Head-Turn POV: fixed seated eye smoothly turns head toward the active rival!
@@ -10795,21 +10980,37 @@ export class ClassicsApp {
                 prevFocusedCpuId = activeCpuId;
               }
             } else if (isTvBroadcastActive && !protectedShotActive && !isBjNonDealerSideSeat) {
-              const actorRivalMeta = curVisForTurn.rivals.find((r) => r.playerId === activeCpuId);
+              const bjDealerMeta =
+                this.config.gameId === 'blackjack' && isBjDealerAutoReveal
+                  ? (curVisForTurn.rivals.find((r) => r.seatCompass === 'north' || r.playerId === 'dealer') ??
+                      curVisForTurn.rivals[0])
+                  : null;
+              const effectiveActorId = bjDealerMeta?.playerId ?? activeCpuId;
+              const effectiveActorCompass = bjDealerMeta ? 'north' : cpuCompass;
+              const effectiveActorMascotId = bjDealerMeta?.mascotId ?? activeMascotId;
+              const actorRivalMeta =
+                bjDealerMeta ?? curVisForTurn.rivals.find((r) => r.playerId === effectiveActorId);
               const thinkingTierNow =
                 recBeatBefore?.thinkingTier ??
                 (isTankBeatNow ? 'tank' : timing.tier === 'consider' ? 'medium' : 'routine');
+              const preBeatKind =
+                recBeatBefore?.kind === 'diagonal_split' || recBeatBefore?.triggerDiagonalSplit
+                  ? ('diagonal_split' as const)
+                  : ('iso_actor_0deg' as const);
               const ctrlDec = this.broadcastDirector.requestControlRoomBeat?.(
                 {
-                  kind: 'iso_actor_0deg',
+                  kind: preBeatKind,
+                  triggerDiagonalSplit: preBeatKind === 'diagonal_split',
                   gameId: this.config.gameId,
-                  actorSeatId: activeCpuId,
-                  actorCompass: cpuCompass,
-                  actorMascotId: activeMascotId,
-                  reactionSeatId: recBeatBefore?.reactionSeatId ?? null,
-                  reactionMascotId: recBeatBefore?.reactionMascotId ?? null,
-                  reactionName: recBeatBefore?.reactionName ?? actorRivalMeta?.name ?? null,
-                  reactionStatusLabel: recBeatBefore?.reactionStatusLabel ?? 'THINKING',
+                  actorSeatId: effectiveActorId,
+                  actorCompass: effectiveActorCompass,
+                  actorMascotId: effectiveActorMascotId,
+                  reactionSeatId: bjDealerMeta ? null : (recBeatBefore?.reactionSeatId ?? null),
+                  reactionMascotId: bjDealerMeta ? null : (recBeatBefore?.reactionMascotId ?? null),
+                  reactionName: bjDealerMeta?.name ?? recBeatBefore?.reactionName ?? actorRivalMeta?.name ?? null,
+                  reactionStatusLabel: bjDealerMeta
+                    ? 'DEALER'
+                    : (recBeatBefore?.reactionStatusLabel ?? 'THINKING'),
                   preActionThinkMs: effectiveThinkMs,
                   thinkingTier: thinkingTierNow,
                   postActionHoldMs: recBeatBefore?.postActionHoldMs ?? Math.max(950, showProfile.rivalCloseUpHoldMs),
@@ -11057,17 +11258,42 @@ export class ClassicsApp {
               const liveDir = this.tableStage.getDirectorApi?.();
               if (!liveDir) return;
               const overheadNowMs = performance.now();
+              const postActionTriggersDiag = Boolean(
+                recBeatAfter?.kind === 'diagonal_split' ||
+                  recBeatAfter?.triggerDiagonalSplit ||
+                  stepVisualNow.actionStatement?.triggerDiagonalSplit,
+              );
+              const diagReactionSeatId = postActionTriggersDiag
+                ? (recBeatAfter?.reactionSeatId && recBeatAfter.reactionSeatId !== activeCpuId
+                    ? recBeatAfter.reactionSeatId
+                    : stepVisualNow.actionStatement?.targetSeatId &&
+                        stepVisualNow.actionStatement.targetSeatId !== activeCpuId &&
+                        stepVisualNow.actionStatement.targetSeatId !== 'human'
+                      ? stepVisualNow.actionStatement.targetSeatId
+                      : null)
+                : activeCpuId;
+              const diagReactionMeta = diagReactionSeatId
+                ? stepVisualNow.rivals.find((r) => r.playerId === diagReactionSeatId)
+                : undefined;
               const overheadDec = this.broadcastDirector.requestControlRoomBeat?.(
                 {
-                  kind: 'overhead_felt',
+                  kind: postActionTriggersDiag ? 'diagonal_split' : 'overhead_felt',
+                  triggerDiagonalSplit: postActionTriggersDiag,
                   gameId: this.config.gameId,
                   actorSeatId: activeCpuId,
                   actorCompass: cpuCompass,
                   actorMascotId: activeMascotId,
-                  reactionSeatId: activeCpuId,
-                  reactionMascotId: activeMascotId,
-                  reactionName: actorMetaAfter?.name ?? null,
-                  reactionStatusLabel: reactionLabelAfter,
+                  reactionSeatId: diagReactionSeatId,
+                  reactionMascotId: postActionTriggersDiag
+                    ? (diagReactionMeta?.mascotId ?? recBeatAfter?.reactionMascotId ?? null)
+                    : activeMascotId,
+                  reactionName: postActionTriggersDiag
+                    ? (diagReactionMeta?.name ?? recBeatAfter?.reactionName ?? null)
+                    : (actorMetaAfter?.name ?? null),
+                  reactionStatusLabel: postActionTriggersDiag
+                    ? (diagReactionMeta?.lastActionShort ?? recBeatAfter?.reactionStatusLabel ?? null)
+                    : reactionLabelAfter,
+                  splitPrimaryTag: postActionTriggersDiag ? reactionLabelAfter : undefined,
                   preActionThinkMs: 0,
                   postActionHoldMs: Math.max(
                     recBeatAfter?.postActionHoldMs ?? 0,
@@ -11421,7 +11647,7 @@ export class ClassicsApp {
             // Stage 3 Wave 3.1: Honor Broadcast's protected 2.4-3.2s Split-Screen hold (1-tap [SKIP ▸] dismisses early)
             // instead of murdering dramatic Split-Screens on Frame 0 before players can read them!
             const mustPreemptRivalSplit =
-              activePresetForHero === 'split_screen_duel' &&
+              isAnySplitPreset(activePresetForHero) &&
               protectedRemMs <= 60 &&
               Boolean(visAtHeroResume?.isHumanTurn) &&
               this.config.gameId !== 'old_maid';
@@ -11785,6 +12011,28 @@ export class ClassicsApp {
           (summary.gameId === 'poker_holdem' &&
             (visual.pokerHud?.showdownReveal?.winnerSeatIds?.length ?? 0) > 1),
       );
+      const rivalStandings = summary.standings.filter((s) => s.playerId !== 'human');
+      const allRivalsBustedByStandings =
+        summary.gameId === 'poker_holdem' &&
+        rivalStandings.length > 0 &&
+        rivalStandings.every((s) => s.score <= 0);
+      const allRivalsDepartedNow =
+        allRivalsBustedByStandings ||
+        (summary.gameId === 'poker_holdem' && summary.isMatchOver && isHeroWinnerNow) ||
+        (visual.rivals.length > 0 &&
+          visual.rivals.every(
+            (r) =>
+              Boolean(r.seatDeparted) ||
+              Boolean((r as VisualRivalSeat & { isOut?: boolean }).isOut) ||
+              (summary.gameId === 'poker_holdem' &&
+                typeof r.stackChips === 'number' &&
+                r.stackChips <= 0),
+          ));
+      const preferSteepFeltShowdown =
+        summary.gameId === 'classic_war' ||
+        summary.gameId === 'blackjack' ||
+        allRivalsDepartedNow ||
+        (summary.gameId === 'poker_holdem' && isHeroWinnerNow);
       const ceremonyDec = this.broadcastDirector?.requestHandWinnerCeremonyShot?.(
         {
           gameId: summary.gameId,
@@ -11795,7 +12043,7 @@ export class ClassicsApp {
             : 'north',
           isHeroWinner: isHeroWinnerNow,
           isPushOrSplit: isPushOrSplitNow,
-          preferTableShowcase: summary.gameId === 'classic_war' || summary.gameId === 'blackjack',
+          preferTableShowcase: preferSteepFeltShowdown,
           durationMs: 2400,
         },
         performance.now(),
@@ -11806,7 +12054,18 @@ export class ClassicsApp {
         summary.gameId === 'crazy_eights' ||
         summary.gameId === 'poker_holdem' ||
         summary.gameId === 'blackjack';
-      if (ceremonyDec?.accepted && ceremonyDec.shotRequest) {
+      if (allRivalsDepartedNow && summary.gameId === 'poker_holdem') {
+        // [BUG-S4-C5-13] When the last rival busts ($0 / match over / seatDeparted) at Final Showdown,
+        // NEVER frame an empty busted chair behind `FINAL SHOWDOWN` or `X-RAY` — lock Steep Overhead Felt
+        // with a 12s hold so subsequent RAF camera ticks cannot snap back to the vacated north chair!
+        director?.setShot?.({
+          preset: 'overhead_felt_action',
+          steepTableOnlyOverhead: true,
+          blendMs: 0,
+          holdMs: 12_000,
+        });
+        this.syncBodyCameraPresetDataset(visual);
+      } else if (ceremonyDec?.accepted && ceremonyDec.shotRequest) {
         director?.setShot?.(ceremonyDec.shotRequest);
         this.syncBodyCameraPresetDataset(visual);
       } else {
@@ -12788,7 +13047,7 @@ export class ClassicsApp {
       ),
       stareDownHintRetired: this.stareDownHintRetired,
       splitScreenActive: Boolean(
-        directorPreset === 'split_screen_duel' ||
+        isAnySplitPreset(directorPreset) ||
           this.broadcastDirector?.getRenderState?.(performance.now())?.splitScreen?.active,
       ),
     };
@@ -13383,7 +13642,8 @@ export class ClassicsApp {
       }
     }
     if (patch.voiceFoleyEnabled !== undefined) {
-      this.broadcastDirector?.setVoiceFoleyEnabled(getVoiceFoleyEnabled(this.save));
+      // Stage 4 Producer Mandate: 100% ZERO talking/vocal audio permanently.
+      this.broadcastDirector?.setVoiceFoleyEnabled(false);
     }
 
     if (this.mode === 'table') {
@@ -13420,10 +13680,24 @@ export class ClassicsApp {
     if ('equippedTrimId' in patch || 'fourColorSuitMode' in patch) {
       void this.applyActiveThemeAndSync();
     }
+    if ('broadcastStyle' in patch) {
+      const nextStyle = getBroadcastStyle(this.save);
+      const ctrlExt = this.controller as unknown as {
+        setBroadcastStylePreference?: (style: ReturnType<typeof getBroadcastStyle>) => void;
+        setBroadcastStyle?: (style: ReturnType<typeof getBroadcastStyle>) => void;
+      };
+      ctrlExt?.setBroadcastStylePreference?.(nextStyle);
+      ctrlExt?.setBroadcastStyle?.(nextStyle);
+      this.broadcastDirector?.setBroadcastStylePreference?.(nextStyle);
+      if (this.mode === 'table' && this.controller) {
+        this.renderBroadcastHud();
+      }
+    }
     if (
       patch.qualityTier !== undefined ||
       patch.cameraMode !== undefined ||
       patch.layoutMode !== undefined ||
+      'broadcastStyle' in patch ||
       'equippedTrimId' in patch ||
       'fourColorSuitMode' in patch
     ) {

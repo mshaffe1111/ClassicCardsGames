@@ -34,16 +34,12 @@ let deckThumbWarmScheduled = false;
 
 export function warmDeckThumbsInBackground(immediate = false): void {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return;
-  const warmOneDeck = (d: (typeof DECKS_CATALOG)[number], idx: number, includeHdAtlas: boolean) => {
+  const warmOneDeck = (d: (typeof DECKS_CATALOG)[number], idx: number, highPriority: boolean) => {
     if (d.isCustomPhoto) return;
+    // Stage 4.11: ALWAYS warm the tiny pre-baked 140x196 `queen_thumb.webp` (~6.6 KB/deck, 66.7 KB total!)
+    // instead of pulling 10 multi-MB `atlas_52_hd.webp` sheets into GPU decode memory when Decks opens!
     const urls = [
-      ...(includeHdAtlas
-        ? [
-            resolvePublicAssetUrl(
-              d.plateDir ? `${d.plateDir}/atlas_52_hd.webp` : './art/decks_v3/vegas_jumbo_1974/atlas_52_hd.webp',
-            ),
-          ]
-        : []),
+      resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/queen_thumb.webp` : './art/decks_v3/vegas_jumbo_1974/queen_thumb.webp'),
       resolvePublicAssetUrl(d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp')),
       resolvePublicAssetUrl(d.plateDir ? `${d.plateDir}/tuck_box.webp` : './art/decks_v3/vegas_jumbo_1974/tuck_box.webp'),
     ];
@@ -51,7 +47,7 @@ export function warmDeckThumbsInBackground(immediate = false): void {
       if (retainedDeckThumbCache.has(u)) continue;
       try {
         const im = new Image();
-        if (includeHdAtlas && idx < 4 && 'fetchPriority' in im) {
+        if (highPriority && idx < 4 && 'fetchPriority' in im) {
           (im as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'high';
         }
         im.decoding = 'async';
@@ -70,7 +66,7 @@ export function warmDeckThumbsInBackground(immediate = false): void {
   }
   if (deckThumbWarmScheduled) return;
   deckThumbWarmScheduled = true;
-  // Lightweight deferred warm (never pulls multi-MB atlas_52_hd.webp unless Decks folio explicitly requests immediate=true!)
+  // Lightweight deferred warm (~66.7 KB total for all 10 Q♥ thumbs + backs + tucks)
   DECKS_CATALOG.forEach((d, idx) => {
     if (d.isCustomPhoto) return;
     window.setTimeout(() => warmOneDeck(d, idx, false), 900 + idx * 140);
@@ -284,7 +280,6 @@ export const START_SCREEN_BLADES: readonly StartScreenGameBladeSpec[] = [
 ];
 
 let preloadedCoversDone = false;
-let scrubAudioCtx: AudioContext | null = null;
 let activeStartScreenAbort: AbortController | null = null;
 
 function ensureGameCoversPreloaded(): void {
@@ -300,7 +295,7 @@ function ensureGameCoversPreloaded(): void {
     for (const blade of START_SCREEN_BLADES) {
       try {
         const cov = new Image();
-        cov.decoding = 'async';
+        cov.decoding = 'sync';
         cov.src = getGameCoverArtUrl(blade.id);
         void cov.decode?.().catch(() => undefined);
       } catch {
@@ -313,45 +308,11 @@ function ensureGameCoversPreloaded(): void {
 }
 
 /**
- * Ultra-subtle physical linen-cardstock micro-tick when scrubbing one thumb across the 6-card fan.
+ * Legacy synthetic WebAudio noise scrub retired — AudioEngine's 160 kbps `playLobbyFanTick`
+ * (bound via `data-active-index` MutationObserver in `main.ts`) delivers real linen cardstock foley!
  */
-function playSubtleCardScrubTick(muted: boolean): void {
-  if (muted || typeof window === 'undefined') return;
-  try {
-    const AudioCtxCtor =
-      window.AudioContext ??
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtxCtor) return;
-    if (!scrubAudioCtx) {
-      scrubAudioCtx = new AudioCtxCtor();
-    }
-    if (scrubAudioCtx.state === 'suspended') {
-      void scrubAudioCtx.resume().catch(() => undefined);
-    }
-    const now = scrubAudioCtx.currentTime;
-    const len = Math.max(1, Math.floor(scrubAudioCtx.sampleRate * 0.018));
-    const buf = scrubAudioCtx.createBuffer(1, len, scrubAudioCtx.sampleRate);
-    const data = buf.getChannelData(0);
-    for (let i = 0; i < len; i += 1) {
-      const env = Math.pow(1 - i / len, 2.6);
-      data[i] = (Math.random() * 2 - 1) * env * 0.16;
-    }
-    const src = scrubAudioCtx.createBufferSource();
-    src.buffer = buf;
-    const bp = scrubAudioCtx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1850;
-    bp.Q.value = 1.4;
-    const gain = scrubAudioCtx.createGain();
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
-    src.connect(bp);
-    bp.connect(gain);
-    gain.connect(scrubAudioCtx.destination);
-    src.start(now);
-  } catch {
-    // Silent fallback when WebAudio is blocked pre-gesture
-  }
+function playSubtleCardScrubTick(_muted: boolean): void {
+  // Handled by AudioEngine.playLobbyFanTick via data-active-index observer
 }
 
 /**
@@ -552,15 +513,13 @@ export function renderStartScreenHub(
   const renderWorldHotspot = (opts: {
     utilId: 'worlds' | 'partners' | 'decks';
     folioTab: FolioTabId;
-    pinClass: string;
     kicker: string;
     valueHtml: string;
     ariaLabel: string;
-    beaconSide: 'left' | 'right' | 'top';
   }) => `
     <button
       type="button"
-      class="start-world-pin start-world-pin--${opts.pinClass} start-world-pin--beacon-${opts.beaconSide}"
+      class="start-setup-seg start-setup-seg--${opts.utilId}"
       data-testid="lobby-util-${opts.utilId}"
       data-lobby-util="${opts.utilId}"
       data-folio-tab="${opts.folioTab}"
@@ -568,15 +527,12 @@ export function renderStartScreenHub(
       aria-label="${esc(opts.ariaLabel)}"
       title="${esc(opts.ariaLabel)}"
     >
-      <span class="start-world-pin__beacon" aria-hidden="true">
-        <span class="start-world-pin__pulse"></span>
-        <span class="start-world-pin__diamond"></span>
+      <span class="start-setup-seg__icon" aria-hidden="true">${renderUtilityIconSvg(opts.utilId)}</span>
+      <span class="start-setup-seg__copy">
+        <span class="start-setup-seg__kicker">${esc(opts.kicker)}</span>
+        <span class="start-setup-seg__value${opts.utilId === 'worlds' ? ' start-hub__club-venue' : ''}">${opts.valueHtml}</span>
       </span>
-      <span class="start-world-pin__stem" aria-hidden="true"></span>
-      <span class="start-world-pin__copy">
-        <span class="start-world-pin__kicker">${esc(opts.kicker)} <span class="start-world-pin__chev" aria-hidden="true">▾</span></span>
-        <span class="start-world-pin__value${opts.utilId === 'worlds' ? ' start-hub__club-venue' : ''}">${opts.valueHtml}</span>
-      </span>
+      <span class="start-setup-seg__chev" aria-hidden="true">▾</span>
     </button>
   `;
 
@@ -631,33 +587,33 @@ export function renderStartScreenHub(
 
   uiRoot.innerHTML = `
     <section
-      class="start-hub start-hub--diorama start-hub--flagship ${resumeBtnHtml ? 'has-resumable' : ''}"
+      class="start-hub start-hub--diorama start-hub--flagship start-hub--s4 ${resumeBtnHtml ? 'has-resumable' : ''}"
       data-world-id="${esc(world.id)}"
-      aria-label="The Classics Living Diorama Lobby"
+      aria-label="Classic Card Games Lobby"
       data-testid="start-screen-hub"
       style="--atlas-url:url('${esc(atlasUrl)}');"
     >
-      <h1 class="sr-only">THE CLASSICS — Eight Classic Tabletop Card Games</h1>
+      <h1 class="sr-only">CLASSIC CARD GAMES — THE CLASSICS</h1>
 
-      <header class="start-hub__topbar">
+      <header class="start-hub__topbar start-hub__topbar--s4">
         <div class="start-hub__brand-cluster">
-          <div class="start-hub__club-mark" data-testid="start-club-mark">
-            <span class="sr-only">THE CLASSICS</span>
+          <div class="start-hub__club-mark start-hub__club-mark--s4" data-testid="start-club-mark">
+            <span class="sr-only">THE CLASSICS — CLASSIC CARD GAMES</span>
             <span class="start-hub__crest-eyebrow" aria-hidden="true">
+              <span class="start-hub__crest-rule start-hub__crest-rule--left"></span>
               <span class="start-hub__crest-pip start-hub__crest-pip--gold">♠</span>
               <span class="start-hub__crest-pip start-hub__crest-pip--ruby">♥</span>
-              <span class="start-hub__crest-the">THE</span>
+              <span class="start-hub__crest-the">CLASSIC</span>
               <span class="start-hub__crest-pip start-hub__crest-pip--ruby">♦</span>
               <span class="start-hub__crest-pip start-hub__crest-pip--gold">♣</span>
+              <span class="start-hub__crest-rule start-hub__crest-rule--right"></span>
             </span>
-            <span class="start-hub__club-title start-hub__club-wordmark" data-text="CLASSICS" aria-hidden="true">CLASSICS</span>
-            <span class="start-hub__masthead-rule" aria-hidden="true"><span class="start-hub__masthead-gem"></span></span>
+            <span class="start-hub__club-title start-hub__club-wordmark" data-text="CARD GAMES" aria-hidden="true">CARD GAMES</span>
             <span class="sr-only start-venue-whisper" data-testid="start-venue-whisper">${esc(shortWorldName)} · ${esc(shortRival)}</span>
           </div>
-          ${resumeBtnHtml}
         </div>
 
-        <nav class="start-hub__utilities" aria-label="Club Quick Controls">
+        <nav class="start-hub__utilities start-hub__utilities--s4" aria-label="Club Quick Controls">
           <div class="start-hub__utilities-left">
             ${renderUtilButton(START_CORNER_UTILITY_TABS[0])}
             <button
@@ -693,38 +649,10 @@ export function renderStartScreenHub(
         <div class="start-hub__status-toast" data-testid="start-fullscreen-toast" role="status" aria-live="polite" hidden></div>
       </header>
 
-      <nav class="start-world-hotspots" aria-label="Interactive 3D Table Controls" data-testid="start-world-hotspots">
-        ${renderWorldHotspot({
-          utilId: 'worlds',
-          folioTab: 'worlds_decks',
-          pinClass: 'venue',
-          kicker: 'Room',
-          valueHtml: venueHtml,
-          ariaLabel: `Change Venue (${shortWorldName})`,
-          beaconSide: 'left',
-        })}
-        ${renderWorldHotspot({
-          utilId: 'partners',
-          folioTab: 'partners',
-          pinClass: 'rival',
-          kicker: 'Rival',
-          valueHtml: esc(shortRival),
-          ariaLabel: `Swap Seated Rival (${shortRival})`,
-          beaconSide: 'right',
-        })}
-        ${renderWorldHotspot({
-          utilId: 'decks',
-          folioTab: 'decks',
-          pinClass: 'deck',
-          kicker: 'Deck',
-          valueHtml: esc(shortDeck),
-          ariaLabel: `Change Card Deck (${deck.name})`,
-          beaconSide: 'top',
-        })}
-      </nav>
+      <div class="start-hub__command-deck" data-testid="start-command-deck">
+        ${resumeBtnHtml ? `<div class="start-hub__resume-row">${resumeBtnHtml}</div>` : ''}
 
-      <div class="start-hub__fan-dock">
-        <div class="start-hub__fan-whisper" data-testid="start-fan-whisper">
+        <div class="start-hub__game-gallery-wrap">
           <button
             type="button"
             class="start-hub__fan-nudge start-hub__fan-nudge--prev"
@@ -733,10 +661,79 @@ export function renderStartScreenHub(
             aria-label="Previous game"
             ${featuredIdx <= 0 ? 'disabled' : ''}
           >‹</button>
-          <span class="start-hub__fan-whisper-cue" aria-hidden="true">
-            <span class="start-hub__fan-whisper-arrow">↑</span>
-            <span>Flick up to deal</span>
-          </span>
+
+          <div
+            class="start-hub__blades-grid start-hub__card-fan start-hub__game-rail"
+            role="list"
+            aria-label="Choose a Card Game to Play"
+            data-testid="start-game-fan"
+            data-active-index="${featuredIdx}"
+            style="--active-index:${featuredIdx};--fan-count:${START_SCREEN_BLADES.length};"
+          >
+            ${START_SCREEN_BLADES.map((b, idx) => {
+              const isFeat = idx === featuredIdx;
+              const side = sideFor(idx, featuredIdx);
+              const vis = visFor(idx, featuredIdx);
+              const dist = Math.abs(idx - featuredIdx);
+              const zOrder = 24 - dist * 3;
+              const coverUrl = getGameCoverArtUrl(b.id);
+              return `
+                <div
+                  class="collector-game-card-slot s4-game-slot ${isFeat ? 'is-featured' : ''}"
+                  role="listitem"
+                  data-card-slot="${b.id}"
+                  data-fan-side="${side}"
+                  data-fan-vis="${vis}"
+                  style="--blade-spine:${b.accentHex};--card-enamel-top:${b.enamelTop};--card-enamel-mid:${b.enamelMid};--card-enamel-deep:${b.enamelDeep};--card-foil:${b.foilHex};--fan-index:${idx};--fan-dist:${dist};--fan-z:${zOrder};"
+                >
+                  <button
+                    type="button"
+                    class="bookcloth-blade collector-game-card collector-game-card--illustrated s4-game-card ${isFeat ? 'is-featured' : ''}"
+                    data-testid="lobby-game-${b.id}"
+                    data-game-id="${b.id}"
+                    data-select-game="${b.id}"
+                    data-blade-index="${idx}"
+                    data-fan-side="${side}"
+                    aria-pressed="${isFeat ? 'true' : 'false'}"
+                    aria-label="${esc(b.title)} (${esc(b.seatLabel)})"
+                    style="background-image:url('${esc(coverUrl)}');background-size:cover;background-position:center;"
+                  >
+                    <img
+                      class="collector-game-card__artwork"
+                      src="${esc(coverUrl)}"
+                      alt=""
+                      loading="eager"
+                      decoding="sync"
+                      fetchpriority="high"
+                      draggable="false"
+                      aria-hidden="true"
+                    />
+                    <span class="s4-game-card__scrim" aria-hidden="true"></span>
+                    <span class="s4-game-card__selected-pill" aria-hidden="true">★</span>
+                    <span class="bookcloth-blade__seats s4-game-card__seats">${esc(b.seatLabel)}</span>
+                    <span class="collector-game-card__atlas-seal sr-only" aria-hidden="true">${renderStartCardAtlasMarkup(b, atlasUrl, { omitImage: true })}</span>
+                    <span class="s4-game-card__footer">
+                      <span class="bookcloth-blade__title s4-game-card__title">
+                        <span class="s4-title-short">${esc(
+                          b.id === 'poker_holdem'
+                            ? 'Hold’em'
+                            : b.id === 'classic_war'
+                              ? 'War'
+                              : b.id === 'crazy_eights'
+                                ? 'Crazy 8s'
+                                : b.id === 'gin_rummy'
+                                  ? 'Gin'
+                                  : b.title,
+                        )}</span>
+                        <span class="s4-title-full">${esc(b.title)}</span>
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
           <button
             type="button"
             class="start-hub__fan-nudge start-hub__fan-nudge--next"
@@ -747,116 +744,73 @@ export function renderStartScreenHub(
           >›</button>
         </div>
 
-        <div
-          class="start-hub__blades-grid start-hub__card-fan"
-          role="list"
-          aria-label="Choose a Card Game to Deal"
-          data-testid="start-game-fan"
-          data-active-index="${featuredIdx}"
-          style="--active-index:${featuredIdx};--fan-count:${START_SCREEN_BLADES.length};"
-        >
-          ${START_SCREEN_BLADES.map((b, idx) => {
-            const isFeat = idx === featuredIdx;
-            const side = sideFor(idx, featuredIdx);
-            const vis = visFor(idx, featuredIdx);
-            const dist = Math.abs(idx - featuredIdx);
-            const zOrder = 24 - dist * 3;
-            const coverUrl = getGameCoverArtUrl(b.id);
-            return `
-              <div
-                class="collector-game-card-slot ${isFeat ? 'is-featured' : ''}"
-                role="listitem"
-                data-card-slot="${b.id}"
-                data-fan-side="${side}"
-                data-fan-vis="${vis}"
-                style="--blade-spine:${b.accentHex};--card-enamel-top:${b.enamelTop};--card-enamel-mid:${b.enamelMid};--card-enamel-deep:${b.enamelDeep};--card-foil:${b.foilHex};--fan-tilt:${b.fanTiltDeg}deg;--fan-lift:${b.fanLiftPx}px;--fan-index:${idx};--fan-dist:${dist};--fan-z:${zOrder};"
-              >
-                <button
-                  type="button"
-                  class="bookcloth-blade collector-game-card collector-game-card--illustrated ${isFeat ? 'is-featured' : ''}"
-                  data-testid="lobby-game-${b.id}"
-                  data-game-id="${b.id}"
-                  data-select-game="${b.id}"
-                  data-blade-index="${idx}"
-                  data-fan-side="${side}"
-                  style="--fan-tilt:${b.fanTiltDeg}deg;"
-                  aria-label="Deal ${esc(b.title)} (${esc(b.seatLabel)})"
-                >
-                  <img
-                    class="collector-game-card__artwork"
-                    src="${esc(coverUrl)}"
-                    alt=""
-                    loading="eager"
-                    decoding="async"
-                    draggable="false"
-                    aria-hidden="true"
-                  />
-                  <span class="collector-game-card__sheen" aria-hidden="true"></span>
+        <div class="start-hub__controls-bar">
+          <nav class="start-setup-bar" aria-label="Table Setup" data-testid="start-setup-bar">
+            ${renderWorldHotspot({
+              utilId: 'worlds',
+              folioTab: 'worlds_decks',
+              kicker: 'Venue',
+              valueHtml: venueHtml,
+              ariaLabel: `Change Venue (${shortWorldName})`,
+            })}
+            ${renderWorldHotspot({
+              utilId: 'partners',
+              folioTab: 'partners',
+              kicker: 'Rival',
+              valueHtml: esc(shortRival),
+              ariaLabel: `Change Rival (${shortRival})`,
+            })}
+            ${renderWorldHotspot({
+              utilId: 'decks',
+              folioTab: 'decks',
+              kicker: 'Deck',
+              valueHtml: esc(shortDeck),
+              ariaLabel: `Change Deck (${deck.name})`,
+            })}
+          </nav>
 
-                  <span class="collector-game-card__spine collector-game-card__spine--left" aria-hidden="true">
-                    <span class="collector-game-card__spine-suit collector-game-card__suit--${b.suitTone}">${b.cornerSuit}</span>
-                    <span class="collector-game-card__spine-label">${esc(b.spineLabel)}</span>
-                  </span>
-                  <span class="collector-game-card__spine collector-game-card__spine--right" aria-hidden="true">
-                    <span class="collector-game-card__spine-suit collector-game-card__suit--${b.suitTone}">${b.cornerSuit}</span>
-                    <span class="collector-game-card__spine-label">${esc(b.spineLabel)}</span>
-                  </span>
-
-                  <span class="bookcloth-blade__inner collector-game-card__face">
-                    <span class="collector-game-card__top">
-                      <span class="collector-game-card__corner-lead">
-                        <span class="collector-game-card__suit collector-game-card__suit--${b.suitTone}" aria-hidden="true">${b.cornerSuit}</span>
-                        <span class="bookcloth-blade__seats collector-game-card__seats">${esc(b.seatLabel)}</span>
-                      </span>
-                    </span>
-                    <span class="collector-game-card__crest collector-game-card__crest--illustrated">
-                      <span class="collector-game-card__atlas-seal" aria-hidden="true">${renderStartCardAtlasMarkup(b, atlasUrl, { omitImage: true })}</span>
-                    </span>
-                    <span class="collector-game-card__bottom">
-                      <span class="bookcloth-blade__title collector-game-card__title">${esc(b.title)}</span>
-                      <span class="collector-game-card__suit collector-game-card__suit--${b.suitTone} collector-game-card__suit--bottom" aria-hidden="true">${b.cornerSuit}</span>
-                    </span>
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  class="collector-game-card__tune"
-                  data-tune-game="${b.id}"
-                  data-testid="lobby-tune-${b.id}"
-                  aria-label="Customize ${esc(b.title)} rules"
-                  title="Customize ${esc(b.title)} rules"
-                >
-                  <span class="collector-game-card__tune-badge" aria-hidden="true">${renderCornerTuneSvg()}</span>
-                </button>
-              </div>
-            `;
-          }).join('')}
+          <div class="start-cta-row">
+            <button
+              type="button"
+              class="start-play-cta"
+              data-testid="start-play-cta"
+              aria-label="Play ${esc(featuredGame.title)}"
+            >
+              <span class="start-play-cta__tri" aria-hidden="true">▶</span>
+              <span class="start-play-cta__label" data-testid="start-play-cta-label">Play ${esc(featuredGame.title)}</span>
+            </button>
+            <button
+              type="button"
+              class="start-setup-cta"
+              data-testid="start-setup-btn"
+              aria-label="Setup and Rules for ${esc(featuredGame.title)}"
+            >
+              <span class="start-setup-cta__icon" aria-hidden="true">${renderCornerTuneSvg()}</span>
+              <span class="start-setup-cta__label">Rules &amp; Setup</span>
+            </button>
+          </div>
         </div>
-
-        <div class="start-hub__fan-dots" aria-hidden="true" data-testid="start-fan-dots">
-          ${START_SCREEN_BLADES.map(
-            (b, idx) =>
-              `<span class="start-hub__fan-dot ${idx === featuredIdx ? 'is-active' : ''}" data-fan-dot="${b.id}"></span>`,
-          ).join('')}
-        </div>
-      </div>
-
-      <div class="sr-only">
-        <button
-          type="button"
-          data-testid="start-setup-btn"
-          aria-label="Configure ${esc(featuredGame.title)} rules and opponents"
-        >Setup</button>
       </div>
     </section>
   `;
 
   const fanEl = uiRoot.querySelector<HTMLElement>('[data-testid="start-game-fan"]');
+  const playCtaBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="start-play-cta"]');
+  const playCtaLabel = uiRoot.querySelector<HTMLElement>('[data-testid="start-play-cta-label"]');
   const setupBtn = uiRoot.querySelector<HTMLButtonElement>('[data-testid="start-setup-btn"]');
   const fanPrevBtn = uiRoot.querySelector<HTMLButtonElement>('[data-fan-prev]');
   const fanNextBtn = uiRoot.querySelector<HTMLButtonElement>('[data-fan-next]');
 
-  const setFeaturedGame = (gameId: GameId, opts?: { playTick?: boolean }) => {
+  const scrollFeaturedCardIntoView = (slotEl: HTMLElement | null) => {
+    if (!slotEl || typeof slotEl.scrollIntoView !== 'function') return;
+    try {
+      slotEl.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    } catch {
+      // jsdom or older browsers without scrollIntoView options
+    }
+  };
+
+  const setFeaturedGame = (gameId: GameId, opts?: { playTick?: boolean; scrollIntoView?: boolean }) => {
     const nextIdx = START_SCREEN_BLADES.findIndex((b) => b.id === gameId);
     if (nextIdx < 0) return;
     const found = START_SCREEN_BLADES[nextIdx];
@@ -869,15 +823,14 @@ export function renderStartScreenHub(
     }
     if (fanPrevBtn) fanPrevBtn.disabled = nextIdx <= 0;
     if (fanNextBtn) fanNextBtn.disabled = nextIdx >= START_SCREEN_BLADES.length - 1;
-    uiRoot.querySelectorAll<HTMLElement>('[data-fan-dot]').forEach((dotEl, idx) => {
-      dotEl.classList.toggle('is-active', idx === nextIdx);
-    });
+    let matchedSlot: HTMLElement | null = null;
     uiRoot.querySelectorAll<HTMLElement>('[data-card-slot]').forEach((slotEl, idx) => {
       const isMatch = idx === nextIdx;
       const side = sideFor(idx, nextIdx);
       const vis = visFor(idx, nextIdx);
       const dist = Math.abs(idx - nextIdx);
       const zOrder = 24 - dist * 3;
+      if (isMatch) matchedSlot = slotEl;
       slotEl.classList.toggle('is-featured', isMatch);
       slotEl.dataset.fanSide = side;
       slotEl.dataset.fanVis = vis;
@@ -887,15 +840,36 @@ export function renderStartScreenHub(
       if (cardBtn) {
         cardBtn.classList.toggle('is-featured', isMatch);
         cardBtn.dataset.fanSide = side;
+        cardBtn.setAttribute('aria-pressed', isMatch ? 'true' : 'false');
       }
     });
+    if (playCtaBtn) {
+      playCtaBtn.setAttribute('aria-label', `Play ${found.title}`);
+    }
+    if (playCtaLabel) {
+      playCtaLabel.textContent = `Play ${found.title}`;
+    }
     if (setupBtn) {
-      setupBtn.setAttribute('aria-label', `Configure ${found.title} rules and opponents`);
+      setupBtn.setAttribute('aria-label', `Setup and Rules for ${found.title}`);
+    }
+    if (opts?.scrollIntoView) {
+      scrollFeaturedCardIntoView(matchedSlot);
     }
     if (changed && opts?.playTick) {
       playSubtleCardScrubTick(isMuted);
     }
   };
+
+  // Center initial featured card smoothly inside horizontal rail on Portrait
+  if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    window.requestAnimationFrame(() => {
+      const initialSlot = uiRoot.querySelector<HTMLElement>(`[data-card-slot="${featuredGame.id}"]`);
+      if (initialSlot && fanEl && fanEl.scrollWidth > fanEl.clientWidth + 8) {
+        const targetScroll = initialSlot.offsetLeft - (fanEl.clientWidth - initialSlot.clientWidth) * 0.5;
+        fanEl.scrollLeft = Math.max(0, Math.round(targetScroll));
+      }
+    });
+  }
 
   // Clean up any previous Start Screen window drag listeners before mounting fresh ones
   activeStartScreenAbort?.abort();
@@ -1057,151 +1031,25 @@ export function renderStartScreenHub(
     window.addEventListener('pointermove', handleDragMove, winOpts);
     window.addEventListener('pointerup', handleDragEnd, winOpts);
     window.addEventListener('pointercancel', handleDragCancel, winOpts);
-
-    // Dynamic responsive spatial-pin clamp: guarantees DECK ▾, RIVAL ▾, and ROOM ▾ NEVER collide
-    // with the 6-card fan (including featured hover lift), ↑ Flick up to deal, Resume, or crest at ANY aspect ratio!
-    const syncStartScreenPins = () => {
-      const vw = window.innerWidth;
-      const vh = window.innerHeight;
-      if (vw < 240 || vh < 240 || !fanEl) return;
-
-      const deckPin = uiRoot.querySelector<HTMLElement>('.start-world-pin--deck');
-      const rivalPin = uiRoot.querySelector<HTMLElement>('.start-world-pin--rival');
-      const venuePin = uiRoot.querySelector<HTMLElement>('.start-world-pin--venue');
-      const clubMark = uiRoot.querySelector<HTMLElement>('.start-hub__club-mark');
-      const whisperEl = uiRoot.querySelector<HTMLElement>('.start-hub__fan-whisper');
-      const resumeEl = uiRoot.querySelector<HTMLElement>('.start-hub__resume-btn');
-      const cardBtns = Array.from(uiRoot.querySelectorAll<HTMLElement>('[data-game-id]'));
-
-      // Reset inline clamps first so CSS breakpoint defaults re-establish cleanly on resize
-      for (const pin of [deckPin, rivalPin, venuePin]) {
-        if (!pin) continue;
-        pin.style.removeProperty('top');
-        pin.style.removeProperty('left');
-        pin.style.removeProperty('right');
-      }
-
-      const fanRect = fanEl.getBoundingClientRect();
-      if (fanRect.width <= 0 || fanRect.height <= 0) return;
-
-      const cardTops = cardBtns
-        .map((el) => el.getBoundingClientRect().top)
-        .filter((y) => Number.isFinite(y) && y > 0);
-      // Account for active/hovered card lift (-15px) so hovered Hearts/Gin Rummy NEVER graze DECK ▾!
-      const rawCardTop = cardTops.length > 0 ? Math.min(...cardTops) : fanRect.top;
-      const safeFanCeiling = Math.min(fanRect.top, rawCardTop) - 16;
-
-      const crestRect = clubMark?.getBoundingClientRect();
-      const safeCrestFloor = crestRect && crestRect.height > 0 ? Math.round(crestRect.bottom + 8) : 64;
-
-      const whisperRect =
-        whisperEl && getComputedStyle(whisperEl).display !== 'none'
-          ? whisperEl.getBoundingClientRect()
-          : null;
-      const resumeRect =
-        resumeEl && getComputedStyle(resumeEl).display !== 'none'
-          ? resumeEl.getBoundingClientRect()
-          : null;
-
-      // Optional live 3D lobby anchor projection hook (if exposed by TableStage / app bridge)
-      const bridgeAnchors =
-        callbacks.getLobbySpatialAnchors?.() ??
-        (
-          window as unknown as {
-            __CLASSICS_APP__?: {
-              getLobbySpatialAnchors?: () => Array<{
-                kind: 'rival' | 'deck_tuck_box' | 'venue_window';
-                screenX: number;
-                screenY: number;
-                radiusPx: number;
-              }>;
-            };
-          }
-        ).__CLASSICS_APP__?.getLobbySpatialAnchors?.() ??
-        [];
-      const tuckAnchor = bridgeAnchors.find((a) => a.kind === 'deck_tuck_box');
-
-      const clampPin = (pin: HTMLElement | null, opts: { maxBottom: number; minTop: number; avoidCenterBar?: boolean }) => {
-        if (!pin) return;
-        const rect = pin.getBoundingClientRect();
-        if (rect.width <= 0 || rect.height <= 0) return;
-
-        let targetTop = rect.top;
-        if (pin === deckPin && tuckAnchor && vw >= 760) {
-          targetTop = Math.round(tuckAnchor.screenY - rect.height * 0.5);
-          const targetLeft = Math.min(vw - rect.width - 12, Math.round(tuckAnchor.screenX + Math.max(20, tuckAnchor.radiusPx * 0.32)));
-          pin.style.left = `${Math.max(8, targetLeft)}px`;
-          pin.style.right = 'auto';
-        }
-
-        let maxTop = opts.maxBottom - rect.height;
-        if (opts.avoidCenterBar) {
-          const pinRectNow = pin.getBoundingClientRect();
-          for (const bar of [whisperRect, resumeRect]) {
-            if (!bar || bar.width <= 0 || bar.height <= 0) continue;
-            const horizOverlap = pinRectNow.left < bar.right + 14 && pinRectNow.right > bar.left - 14;
-            if (horizOverlap) {
-              maxTop = Math.min(maxTop, bar.top - rect.height - 12);
-            }
-          }
-        }
-
-        const clampedTop = Math.max(opts.minTop, Math.min(targetTop, maxTop));
-        if (Math.abs(clampedTop - rect.top) > 0.5) {
-          pin.style.top = `${Math.round(clampedTop)}px`;
-        }
-
-        const afterRect = pin.getBoundingClientRect();
-        if (afterRect.left < 6) {
-          pin.style.left = '6px';
-          pin.style.right = 'auto';
-        } else if (afterRect.right > vw - 6) {
-          pin.style.right = '6px';
-          pin.style.left = 'auto';
-        }
-      };
-
-      clampPin(deckPin, { maxBottom: safeFanCeiling - 22, minTop: safeCrestFloor, avoidCenterBar: true });
-      clampPin(rivalPin, { maxBottom: safeFanCeiling - 28, minTop: safeCrestFloor });
-      clampPin(venuePin, { maxBottom: safeFanCeiling - 28, minTop: safeCrestFloor });
-    };
-
-    if (typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => {
-        syncStartScreenPins();
-        window.requestAnimationFrame(syncStartScreenPins);
-      });
-    } else {
-      syncStartScreenPins();
-    }
-    window.addEventListener('resize', syncStartScreenPins, winOpts);
   }
 
   fanPrevBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     const prev = START_SCREEN_BLADES[Math.max(0, featuredIdx - 1)];
-    if (prev) setFeaturedGame(prev.id, { playTick: true });
+    if (prev) setFeaturedGame(prev.id, { playTick: true, scrollIntoView: true });
   });
   fanNextBtn?.addEventListener('click', (e) => {
     e.stopPropagation();
     const next = START_SCREEN_BLADES[Math.min(START_SCREEN_BLADES.length - 1, featuredIdx + 1)];
-    if (next) setFeaturedGame(next.id, { playTick: true });
+    if (next) setFeaturedGame(next.id, { playTick: true, scrollIntoView: true });
   });
 
   uiRoot.querySelectorAll<HTMLButtonElement>('[data-game-id]').forEach((btn) => {
     const gameId = btn.dataset.gameId as GameId;
     const slotEl = btn.closest<HTMLElement>('[data-card-slot]');
 
-    btn.addEventListener('pointerenter', (e) => {
-      if (e.pointerType === 'mouse' && !activeDrag) {
-        setFeaturedGame(gameId);
-      }
-    });
-
     btn.addEventListener('pointerdown', (e) => {
       const pid = e.pointerId ?? 1;
-      const targetEl = e.target instanceof Element ? e.target : null;
-      const isTuneTap = Boolean(targetEl?.closest('[data-tune-game]'));
       suppressNextClick = false;
       activeDrag = {
         gameId,
@@ -1210,17 +1058,11 @@ export function renderStartScreenHub(
         pointerId: pid,
         startX: e.clientX,
         startY: e.clientY,
-        isTuneTap,
+        isTuneTap: false,
         scrubActive: false,
         committed: false,
         targetGameId: gameId,
       };
-      setFeaturedGame(gameId, { playTick: true });
-      try {
-        btn.setPointerCapture?.(pid);
-      } catch {
-        // Non-fatal in synthetic/jsdom pointer events
-      }
     });
 
     btn.addEventListener('pointerup', handleDragEnd);
@@ -1231,15 +1073,18 @@ export function renderStartScreenHub(
         suppressNextClick = false;
         return;
       }
-      setFeaturedGame(gameId);
-      callbacks.onSelectGame(gameId);
+      const wasAlreadyFeatured = featuredGame.id === gameId;
+      setFeaturedGame(gameId, { playTick: !wasAlreadyFeatured, scrollIntoView: true });
+      if (wasAlreadyFeatured) {
+        callbacks.onSelectGame(gameId);
+      }
     });
 
     btn.addEventListener('focus', () => {
-      setFeaturedGame(gameId);
+      setFeaturedGame(gameId, { scrollIntoView: true });
       callbacks.onKeyboardFocus?.({
         scope: 'lobby',
-        label: `Deal ${gameId}`,
+        label: `Play ${gameId}`,
         lobbyAction: { kind: 'game', gameId },
       });
     });
@@ -1247,24 +1092,12 @@ export function renderStartScreenHub(
     btn.addEventListener('blur', () => callbacks.onKeyboardFocus?.(null));
   });
 
-  uiRoot.querySelectorAll<HTMLButtonElement>('[data-tune-game]').forEach((tuneBtn) => {
-    const gameId = tuneBtn.dataset.tuneGame as GameId;
-    tuneBtn.addEventListener('pointerdown', (e) => {
-      e.stopPropagation();
-    });
-    tuneBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      setFeaturedGame(gameId);
-      callbacks.onSelectGame(gameId);
-    });
+  playCtaBtn?.addEventListener('click', () => {
+    (callbacks.onQuickDeal ?? callbacks.onSelectGame)(featuredGame.id);
   });
 
   setupBtn?.addEventListener('click', () => {
     callbacks.onSelectGame(featuredGame.id);
-  });
-
-  uiRoot.querySelector('.start-hub__fan-whisper-cue')?.addEventListener('click', () => {
-    (callbacks.onQuickDeal ?? callbacks.onSelectGame)(featuredGame.id);
   });
 
   uiRoot.querySelector('[data-testid="start-resume-btn"]')?.addEventListener('click', () => {

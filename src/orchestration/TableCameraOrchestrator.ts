@@ -109,12 +109,12 @@ export interface StageDualMonitorFeedPayload {
 
 export interface StageMultiFeedSyncPayloads {
   pipFeed: StagePipFeedPayload | null;
-  dualMonitorFeeds: [StageDualMonitorFeedPayload, StageDualMonitorFeedPayload] | null;
+  dualMonitorFeeds: StageDualMonitorFeedPayload[] | null;
 }
 
 /**
- * Pure zero-duplicate scissor feed payload builder for WebGL2 PiP & Dual Straight-On Rival Monitors.
- * Guarantees `dualMonitorFeeds[0].seatOrId !== dualMonitorFeeds[1].seatOrId` AND structurally blocks
+ * Pure zero-duplicate scissor feed payload builder for WebGL2 PiP & Dual / 3-Up Straight-On Rival Monitors.
+ * Guarantees all monitor `seatOrId` values are distinct (`2` or `3` feeds) AND structurally blocks
  * any PiP feed whose seat is already visible in the primary 3D main camera (`visibleMainPassSeatIds`)
  * so the same character (e.g. Dealer Hector in Portrait Blackjack) can NEVER render twice on screen!
  */
@@ -147,42 +147,62 @@ export function buildStageMultiFeedPayloads(
             ? { x: 0.56, y: 0.13, w: 0.41, h: 0.18 }
             : { x: 0.74, y: 0.14, w: 0.24, h: 0.34 }),
         label: bcRender.pipFeed.name,
-        shallowDofBokeh: true,
+        // Producer 12:22 PM Zero-Blur Mandate: kill artificial shallow-DoF bokeh double-blur on live PiP feeds!
+        shallowDofBokeh: false,
         framingMode: pipExt.framingMode ?? 'headshot_telephoto',
       };
     }
   }
 
-  let dualMonitorFeeds: [StageDualMonitorFeedPayload, StageDualMonitorFeedPayload] | null = null;
+  let dualMonitorFeeds: StageDualMonitorFeedPayload[] | null = null;
   if (bcRender.dualMonitors?.active && bcRender.dualMonitors.feeds.length >= 2) {
-    const [feedL, feedR] = bcRender.dualMonitors.feeds;
-    if (feedL.seatId && feedR.seatId && feedL.seatId !== feedR.seatId) {
-      const feedLExt = feedL as typeof feedL & { rectNorm?: StageRectNorm };
-      const feedRExt = feedR as typeof feedR & { rectNorm?: StageRectNorm };
-      dualMonitorFeeds = [
-        {
-          seatOrId: feedL.seatId,
+    const rawFeeds = bcRender.dualMonitors.feeds.slice(0, 5);
+    const seenIds = new Set<string>();
+    const uniqueFeeds = rawFeeds.filter((f) => {
+      const id = (f.seatId ?? '').trim();
+      if (!id || seenIds.has(id.toLowerCase())) return false;
+      seenIds.add(id.toLowerCase());
+      return true;
+    });
+    if (uniqueFeeds.length === rawFeeds.length && uniqueFeeds.length >= 2) {
+      const count = uniqueFeeds.length;
+      const computeUniformRow = (n: number, marginX: number, gap: number, y: number, h: number): StageRectNorm[] => {
+        const w = (1 - marginX * 2 - gap * (n - 1)) / n;
+        return Array.from({ length: n }, (_, i) => ({
+          x: Number((marginX + i * (w + gap)).toFixed(4)),
+          y,
+          w: Number(w.toFixed(4)),
+          h,
+        }));
+      };
+      const defaultPortraitRects =
+        count >= 3
+          ? computeUniformRow(count, 0.025, 0.017, 0.13, 0.22)
+          : [
+              { x: 0.04, y: 0.15, w: 0.44, h: 0.24 },
+              { x: 0.52, y: 0.15, w: 0.44, h: 0.24 },
+            ];
+      const defaultWideRects =
+        count >= 4
+          ? computeUniformRow(count, 0.025, 0.012, 0.10, 0.28)
+          : count === 3
+            ? computeUniformRow(3, 0.04, 0.018, 0.11, 0.34)
+            : [
+                { x: 0.08, y: 0.12, w: 0.40, h: 0.36 },
+                { x: 0.52, y: 0.12, w: 0.40, h: 0.36 },
+              ];
+      dualMonitorFeeds = uniqueFeeds.map((feed, idx) => {
+        const feedExt = feed as typeof feed & { rectNorm?: StageRectNorm };
+        return {
+          seatOrId: feed.seatId,
           rectNorm:
-            feedLExt.rectNorm ??
-            (isPortrait
-              ? { x: 0.04, y: 0.15, w: 0.44, h: 0.24 }
-              : { x: 0.08, y: 0.12, w: 0.40, h: 0.36 }),
-          label: feedL.name,
-          isSelected: feedL.isSelected,
-          isTargetable: feedL.isTargetable,
-        },
-        {
-          seatOrId: feedR.seatId,
-          rectNorm:
-            feedRExt.rectNorm ??
-            (isPortrait
-              ? { x: 0.52, y: 0.15, w: 0.44, h: 0.24 }
-              : { x: 0.52, y: 0.12, w: 0.40, h: 0.36 }),
-          label: feedR.name,
-          isSelected: feedR.isSelected,
-          isTargetable: feedR.isTargetable,
-        },
-      ];
+            feedExt.rectNorm ??
+            (isPortrait ? defaultPortraitRects[idx] : defaultWideRects[idx]),
+          label: feed.name,
+          isSelected: feed.isSelected,
+          isTargetable: feed.isTargetable,
+        };
+      });
     }
   }
 
@@ -319,8 +339,8 @@ export function createCompleteBroadcastAudioBridge(
     setBroadcastTensionMix: (t, ms) => audioEngine.setBroadcastTensionMix(t, ms),
     triggerPreRevealSilenceDrop: (ms) => audioEngine.triggerPreRevealSilenceDrop(ms),
     setTableCamAudioMorph: (active) => audioEngine.setTableCamAudioMorph(active),
-    playAnimalVocal: (mascotId, mood, seatCompass) =>
-      audioEngine.playAnimalVocal(mascotId, mood, seatCompass),
+    // Stage 4 Producer Mandate: 100% ZERO talking/vocal animal audio anywhere in the game.
+    playAnimalVocal: () => undefined,
     playMicroTactileTick: (kind) => audioEngine.playMicroTactileTick(kind),
     syncAtmosphereAmbience: (mood) => audioEngine.syncAtmosphereAmbience(mood),
     setCasinoSuspenseMode: (mode, ms) => audioEngine.setCasinoSuspenseMode(mode, ms),
@@ -346,6 +366,24 @@ export function createCompleteBroadcastAudioBridge(
       audioEngine.playBroadcastCrowdReaction?.(kind, intensity01),
     setCameraPerspectiveMix: (perspective, opts) =>
       audioEngine.setCameraPerspectiveMix(perspective, opts),
+    setBroadcastStyle: (style) =>
+      audioEngine.setBroadcastStyle?.(style),
+    playBroadcastChannelIdent: (styleOverride) =>
+      audioEngine.playBroadcastChannelIdent?.(styleOverride),
+    playBroadcastWipe: () =>
+      audioEngine.playBroadcastWipe?.(),
+    playBroadcastLowerThirdTick: () =>
+      audioEngine.playBroadcastLowerThirdTick?.(),
+    playBroadcastInstantReplaySting: () =>
+      audioEngine.playBroadcastInstantReplaySting?.(),
+    playBroadcastDramaticRiser: (intensityOrSilenceDropMs) =>
+      audioEngine.playBroadcastDramaticRiser?.(intensityOrSilenceDropMs),
+    playBroadcastDramaMoment: (kind) =>
+      (
+        audioEngine as AudioEngine & {
+          playBroadcastDramaMoment?: (k: typeof kind) => Promise<void>;
+        }
+      ).playBroadcastDramaMoment?.(kind),
     playBlackjackCutCardFlick: () => {
       deps.onCutCardFlickFired();
       return audioEngine.playBlackjackCutCardFlick?.();

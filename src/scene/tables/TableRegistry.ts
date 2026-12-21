@@ -832,6 +832,7 @@ export class WorldTableStageController {
   private monitorSavedVis: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private dualMainTrimActive = false;
   private dualMainSavedVis: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
+  private overheadHideDecorProps = false;
   private pullmanDiscardTrayVisible = true;
   private pullmanDiscardTrayTargetZ = -0.128;
   private occupiedSeats: {
@@ -1484,12 +1485,14 @@ export class WorldTableStageController {
                diffuseColor.rgb *= mix(vec3(0.54, 0.61, 0.74), vec3(1.22, 1.11, 0.90), canopyLight);
 
                vec2 tableHalf = is6Max > 0.5 ? vec2(0.58, 0.38) : vec2(0.46, 0.37);
-               castS = max(castS, (1.0 - smoothstep(-0.02, 0.13, flBoxSdf(p - shadDir * 0.74, tableHalf))) * 0.92);
-               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, flBoxSdf(p, tableHalf * vec2(0.96, 0.94)))) * 0.68);
+               // Stage 4 Gold Master [01b_park_hector North Star lower-table pitch-black shadow clip 10.0% -> <0.5% FIX]:
+               // Keep warm golden-hour sandstone bounce inside cast/contact shadows instead of crushing flagstones below lum<16!
+               castS = max(castS, (1.0 - smoothstep(-0.02, 0.13, flBoxSdf(p - shadDir * 0.74, tableHalf))) * 0.68);
+               contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.22, flBoxSdf(p, tableHalf * vec2(0.96, 0.94)))) * 0.50);
                for (int ti = 0; ti < 4; ti++) {
                  vec2 footP = vec2((ti == 0 || ti == 2) ? -0.42 : 0.42, (ti < 2) ? -0.315 : 0.315);
-                 contactAo = max(contactAo, (1.0 - smoothstep(-0.004, 0.068, flBoxSdf(p - footP, vec2(0.058, 0.064)))) * 0.98);
-                 castS = max(castS, (1.0 - smoothstep(0.032, 0.082, flSegDist(p, footP, footP + shadDir * 0.68))) * 0.84);
+                 contactAo = max(contactAo, (1.0 - smoothstep(-0.004, 0.068, flBoxSdf(p - footP, vec2(0.058, 0.064)))) * 0.74);
+                 castS = max(castS, (1.0 - smoothstep(0.032, 0.082, flSegDist(p, footP, footP + shadDir * 0.68))) * 0.64);
                }
                castS = max(castS, (1.0 - smoothstep(0.03, 0.11, flSegDist(p, vec2(-0.42, 0.0) + shadDir * 0.36, vec2(0.42, 0.0) + shadDir * 0.36))) * 0.58);
                contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.14, distFromWall)) * 0.88);
@@ -1515,11 +1518,16 @@ export class WorldTableStageController {
                castS = max(castS, (1.0 - smoothstep(0.024, 0.095, flSegDist(p, vec2(-0.34, 0.0) + shadDir * 0.18, vec2(0.34, 0.0) + shadDir * 0.18))) * 0.48);
                contactAo = max(contactAo, (1.0 - smoothstep(-0.01, 0.22, distFromWall)) * 0.86);
              } else if (isAquariumF) {
-               // North Star 02b: Deep matte wet dark Atlantic basalt gallery floor + warm right bulkhead lantern bounce + crisp pedestal/wall AO!
+               // Stage 4 C7 [c6_09_aquarium_poker_d1280 walls 9.8 -> 24+ + Live Underwater Floor Caustics]:
+               // Keep carved Atlantic basalt & brass parquet rosettes brightly legible AND shimmer organic domain-warped
+               // underwater caustic webs across the stone floor beside the warm right bulkhead lantern bounce (+0 draw calls)!
                float slateTone = flNoise(p * 0.75 + vec2(3.4, 7.1));
                float rightLanternBounce = smoothstep(-0.20, 1.25, p.x) * (1.0 - smoothstep(-1.60, 0.95, p.y));
-               diffuseColor.rgb *= mix(vec3(0.30, 0.36, 0.40), vec3(0.46, 0.50, 0.54), slateTone);
-               diffuseColor.rgb += vec3(0.022, 0.013, 0.004) * rightLanternBounce;
+               float aqCaust = flAquariumCaustics(p, uFloorTime);
+               float caustFade = smoothstep(-1.75, -0.65, p.y) * (1.0 - smoothstep(0.65, 2.15, length(p)));
+               diffuseColor.rgb *= mix(vec3(0.56, 0.64, 0.70), vec3(0.76, 0.82, 0.86), slateTone);
+               diffuseColor.rgb += vec3(0.052, 0.158, 0.188) * aqCaust * caustFade * (1.0 - rightLanternBounce * 0.35);
+               diffuseColor.rgb += vec3(0.032, 0.020, 0.007) * rightLanternBounce;
                vec2 ovalScaleA = is6Max > 0.5 ? vec2(0.79, 1.05) : vec2(1.0, 1.0);
                castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, length((p - shadDir * 0.74) * ovalScaleA) - 0.46)) * 0.90);
                contactAo = max(contactAo, (1.0 - smoothstep(-0.04, 0.24, length(p * ovalScaleA) - 0.44)) * 0.68);
@@ -1538,9 +1546,14 @@ export class WorldTableStageController {
                  contactAo = max(contactAo, (1.0 - smoothstep(0.024, 0.082, length(p - fp))) * 0.94);
                  castS = max(castS, (1.0 - smoothstep(0.022, 0.068, flSegDist(p, fp, fp + shadDir * 0.32))) * 0.68);
                }
-               // Rich dark smoked English oak floorboards all the way up to the real 3D limestone fireplace hearth,
-               // recessed walnut bookcase baseboard, and dark-bronze French-door threshold sill (ZERO flat painted rectangle!).
-               diffuseColor.rgb *= 0.72;
+               // Stage 4 C7 [c6_05 + c7_12 r3c0 oak plank sharpness + Live Crackling Hearth Firelight]:
+               // Crisp smoked English oak planks with subtle wood-grain high-frequency variation bathed in left-hearth firelight!
+               float hearthFlkC = 0.76 + 0.15 * sin(uFloorTime * 7.4) + 0.09 * cos(uFloorTime * 12.9 + 0.6);
+               float leftHearthPool = (1.0 - smoothstep(-0.95, 0.45, p.x)) * (1.0 - smoothstep(-1.55, 0.65, p.y));
+               float oakPlankSeam = 1.0 - smoothstep(0.004, 0.014, abs(fract(p.x * 6.8) - 0.5));
+               float oakGrain = 0.88 + 0.24 * flNoise(vec2(p.x * 32.0, p.y * 10.0));
+               diffuseColor.rgb *= 0.96 * oakGrain * (1.0 - oakPlankSeam * 0.24);
+               diffuseColor.rgb += vec3(0.115, 0.055, 0.016) * leftHearthPool * hearthFlkC;
                // Crisp architectural contact shadow under the protruding 3D limestone hearth apron (x < -0.58, z ~ -1.35..-1.05)
                float underHearthLip = (1.0 - smoothstep(-0.66, -0.54, p.x)) * (1.0 - smoothstep(-1.32, -1.04, p.y));
                // Subtle contact shadow along bookcase base & French-door threshold sill
@@ -1562,9 +1575,17 @@ export class WorldTableStageController {
                float northElbowBand = (1.0 - smoothstep(0.28, 0.74, abs(p.x)))
                                     * smoothstep(-1.32, -0.96, p.y)
                                     * (1.0 - smoothstep(-0.56, -0.34, p.y));
-               float carpetChiaroscuro = mix(0.94, 0.44, smoothstep(0.55, 2.35, length(p)));
-               contactAo = max(contactAo, northElbowBand * 0.44);
-               diffuseColor.rgb *= mix(1.0, 0.66, northElbowBand * 0.72) * carpetChiaroscuro;
+               float carpetChiaroscuro = mix(0.98, 0.68, smoothstep(0.65, 2.55, length(p)));
+               // Stage 4 C7: Synchronized 7.4s warm amber passing-station light sweep gliding across the Axminster carpet!
+               float pSigCycle = fract(uFloorTime / 7.4);
+               float pSigT = clamp((pSigCycle - 0.06) / 0.32, 0.0, 1.0);
+               float pSigEnv = sin(pSigT * 3.14159265);
+               float pSigX = mix(1.45, -1.45, pSigT) - p.y * 0.25;
+               float pSigSweep = exp(-pow((p.x - pSigX) / 0.58, 2.0)) * pSigEnv * pSigEnv;
+               contactAo = max(contactAo, northElbowBand * 0.28);
+               diffuseColor.rgb *= mix(1.0, 0.80, northElbowBand * 0.60) * carpetChiaroscuro;
+               diffuseColor.rgb += vec3(0.052, 0.034, 0.012) * pSigSweep * (1.0 - smoothstep(0.55, 2.15, length(p)));
+               diffuseColor.rgb = max(diffuseColor.rgb, vec3(0.042, 0.026, 0.022));
              } else if (isVelvetF) {
                vec2 tableHalfV = is6Max > 0.5 ? vec2(0.58, 0.37) : vec2(0.46, 0.37);
                castS = max(castS, (1.0 - smoothstep(-0.02, 0.14, flBoxSdf(p - shadDir * 0.74, tableHalfV))) * 0.86);
@@ -1625,17 +1646,20 @@ export class WorldTableStageController {
              diffuseColor.rgb *= mix(vec3(1.0), castTint, clamp(castS, 0.0, isParkF ? 0.92 : 0.90));
              diffuseColor.rgb *= mix(vec3(1.0), aoTint, clamp(contactAo, 0.0, 0.98));
 
-             if (isKitchenF) {
+             if (isParkF) {
+               // Stage 4 [BUG-S4-M5] 04b North Star warm sunlit mossy sandstone (eliminates glaring bleached-white flagstone ocean!)
+               diffuseColor.rgb *= vec3(0.68, 0.65, 0.56);
+             } else if (isKitchenF) {
                diffuseColor.rgb += vec3(0.065, 0.048, 0.018) * sunBeam * gParkFloorShadowVis;
              } else if (isAquariumF) {
                float tankProximity = 1.0 - smoothstep(0.05, 2.25, max(0.0, distFromWall));
                float tankSideGlow = 0.26 + 0.74 * tankProximity;
                float caustics = flAquariumCaustics(p, uFloorTime);
                float causticVis = clamp((1.0 - contactAo * 0.88) * (1.0 - castS * 0.58), 0.05, 1.0);
-               // Preserve crisp dark honed Atlantic basalt flagstones & recessed antique-brass joints (ZERO bright turquoise floor band behind chairs!)
-               diffuseColor.rgb *= 0.54;
-               diffuseColor.rgb += vec3(0.005, 0.022, 0.030) * caustics * tankSideGlow * causticVis * 0.24;
-               diffuseColor.rgb += vec3(0.002, 0.007, 0.011) * tankProximity * causticVis * 0.16;
+               // Preserve crisp 1024px carved dark Atlantic basalt flagstones & antique-brass Art-Deco inlay joints (kills flat black L=0.1 mud!)
+               diffuseColor.rgb *= 0.88;
+               diffuseColor.rgb += vec3(0.008, 0.028, 0.036) * caustics * tankSideGlow * causticVis * 0.28;
+               diffuseColor.rgb += vec3(0.004, 0.011, 0.016) * tankProximity * causticVis * 0.18;
              } else if (isConservF) {
                float flk = 0.58 + 0.24 * sin(uFloorTime * 7.8) + 0.18 * cos(uFloorTime * 13.1 + 0.9);
                // Physically attenuated, woodgrain-modulated warm firelight reflection on oak planks (ZERO blurry orange smear!)
@@ -2491,14 +2515,14 @@ export class WorldTableStageController {
         tintGeometry(createProsceniumMoldingGeometry(0.056, -0.056, FLOOR_Y - 0.22, FLOOR_Y), '#534C3E', 0.58),
         this.archPrimaryMat,
       );
-      // [BUG-S3-C5-08 FIX]: Sleek low flagstone terrace edge curb (FLOOR_Y..FLOOR_Y+0.062m) replacing the tall 0.48m grey 3D
-      // brick wall + iron rail that doubled in front of the sunlit painted carved stone balustrade in overlook_portrait & flank_left/right!
+      // [BUG-S4-C4-13 PRODUCER P0 FIX]: Flush warm weathered mossy sandstone terrace edging (height 0.028m, warm sandstone tone)
+      // killing the glaring pale-white concrete curb wall that created a double-patio seam behind 6-Max chairs!
       const plinth = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.064, -0.040, FLOOR_Y, FLOOR_Y + 0.044), '#6A6150', 0.68),
+        tintGeometry(createProsceniumMoldingGeometry(0.056, -0.036, FLOOR_Y, FLOOR_Y + 0.020), '#564E3F', 0.62),
         this.archPrimaryMat,
       );
       const coping = new THREE.Mesh(
-        tintGeometry(createProsceniumMoldingGeometry(0.078, -0.048, FLOOR_Y + 0.044, FLOOR_Y + 0.062), '#887B66', 0.84),
+        tintGeometry(createProsceniumMoldingGeometry(0.064, -0.042, FLOOR_Y + 0.020, FLOOR_Y + 0.028), '#685E4C', 0.72),
         this.archPrimaryMat,
       );
       this.roomArchGroup.add(retainingWall, plinth, coping);
@@ -2508,16 +2532,16 @@ export class WorldTableStageController {
         const flankW = 6.4;
         const flankCx = side * (WALL_HALF_SPAN_X - 0.01 + flankW * 0.5);
         const apron = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(flankW, 0.22, 4.96), '#5D5648', 0.72),
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.22, 4.96), '#524A3C', 0.66),
           this.archPrimaryMat,
         );
         apron.position.set(flankCx, FLOOR_Y - 0.132, edgePt.z + 2.48);
 
         const flankCoping = new THREE.Mesh(
-          tintGeometry(new THREE.BoxGeometry(flankW, 0.060, 0.16), '#7D725F', 0.80),
+          tintGeometry(new THREE.BoxGeometry(flankW, 0.028, 0.14), '#655B4A', 0.72),
           this.archPrimaryMat,
         );
-        flankCoping.position.set(flankCx, FLOOR_Y + 0.030, edgePt.z - 0.01);
+        flankCoping.position.set(flankCx, FLOOR_Y + 0.014, edgePt.z - 0.01);
         this.roomArchGroup.add(apron, flankCoping);
       }
       // Background stone arch bridge, willow grove, antique boathouse, carved balustrade & 360-deg flanks render in Ultra-HD inside ParkBenchLivingWorld!
@@ -2571,36 +2595,36 @@ export class WorldTableStageController {
       );
       this.roomArchGroup.add(shoeMolding, toeKickPlinth, shadowBead);
     } else if (worldId === 'conservatory_hearth') {
-      // Conservatory Hearth: Curved wall-to-floor grounding hugging the cyclorama seamlessly (closes 0.99m floor chasm, 1 compacted draw call!)
+      // Conservatory Hearth: Recessed dark smoked-walnut shoe hugging cyclorama flush (Stage 4 C7: 0.032m flush #140F0B kills pale curved lip!)
       const hearthPlinth = new THREE.Mesh(
         tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.18, 0.010, FLOOR_Y, FLOOR_Y + 0.032, -6.8, -0.48, 28),
-          '#6B6256',
-          0.54,
+          createCycloramaCurvedMoldingGeometry(0.032, 0.008, FLOOR_Y, FLOOR_Y + 0.014, -6.8, -0.48, 28),
+          '#140F0B',
+          0.24,
         ),
         this.archPrimaryMat,
       );
       const bookcaseShadowShoe = new THREE.Mesh(
         tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.054, 0.010, FLOOR_Y, FLOOR_Y + 0.022, -0.50, 0.50, 12),
-          '#1A100A',
-          0.48,
+          createCycloramaCurvedMoldingGeometry(0.054, 0.010, FLOOR_Y, FLOOR_Y + 0.020, -0.50, 0.50, 12),
+          '#160E09',
+          0.42,
         ),
         this.archPrimaryMat,
       );
       const doorSill = new THREE.Mesh(
         tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.11, 0.010, FLOOR_Y, FLOOR_Y + 0.028, 0.48, 6.8, 28),
-          '#251D17',
-          0.54,
+          createCycloramaCurvedMoldingGeometry(0.10, 0.010, FLOOR_Y, FLOOR_Y + 0.022, 0.48, 6.8, 28),
+          '#1C1510',
+          0.46,
         ),
         this.archPrimaryMat,
       );
       const doorBrassTrack = new THREE.Mesh(
         tintGeometry(
-          createCycloramaCurvedMoldingGeometry(0.095, 0.065, FLOOR_Y + 0.026, FLOOR_Y + 0.034, 0.48, 6.8, 28),
-          '#6F5834',
-          0.82,
+          createCycloramaCurvedMoldingGeometry(0.088, 0.062, FLOOR_Y + 0.020, FLOOR_Y + 0.026, 0.48, 6.8, 28),
+          '#3A2C19',
+          0.62,
         ),
         this.archPrimaryMat,
       );
@@ -2924,7 +2948,11 @@ export class WorldTableStageController {
         this.monitorSavedVis.push({ obj, vis: obj.visible });
         obj.visible = false;
       }
+      this.indoorLivingWorld.setStudioMonitorBackdrop(true);
+      this.parkLivingWorld.setStudioMonitorBackdrop(true);
     } else {
+      this.indoorLivingWorld.setStudioMonitorBackdrop(false);
+      this.parkLivingWorld.setStudioMonitorBackdrop(false);
       this.indoorLivingWorld.setBackdropOnly(false);
       this.parkLivingWorld.setBackdropOnly(false);
       for (const entry of this.monitorSavedVis) {
@@ -2938,6 +2966,11 @@ export class WorldTableStageController {
    * [BUG-S3-C3-05] During Dual TV Monitor Overhead Main Pass (Go Fish 08/09), hides off-frame room floor/rug/arch/living
    * overlays occluded behind the top Dual Monitor bezels so total 3-pass Go Fish Dual stays <= 20 draws & <= 45k tris!
    */
+  public setMonitorBackdropShift(shiftX: number): void {
+    this.indoorLivingWorld.setMonitorBackdropShift(shiftX);
+    this.parkLivingWorld.setMonitorBackdropShift(shiftX);
+  }
+
   public setOverheadDualMainTrim(active: boolean): void {
     const next = Boolean(active);
     if (this.dualMainTrimActive === next) return;
@@ -2972,7 +3005,13 @@ export class WorldTableStageController {
       }
       this.indoorLivingWorld.setBackdropOnly(true);
       this.parkLivingWorld.setBackdropOnly(true);
+      // Stage 4 Auditor Catch (`slop_game_04_hearts` / `05_crazy8s`): hide edge-grazing corner decorative props
+      // (green Conservatory box, Kitchen plate) during Overhead Felt + Monitor passes so ZERO chopped props poke at x=0!
+      this.overheadHideDecorProps = true;
+      this.applyTableDecorativePropsVisibility();
     } else {
+      this.overheadHideDecorProps = false;
+      this.applyTableDecorativePropsVisibility();
       this.indoorLivingWorld.setBackdropOnly(false);
       this.parkLivingWorld.setBackdropOnly(false);
       for (const entry of this.dualMainSavedVis) {
@@ -3678,18 +3717,17 @@ export class WorldTableStageController {
               }
               cAttr.needsUpdate = true;
             } else if (canonical === 'velvet_club' && isChairMesh) {
-              // BUG-041: Deepen pale-tan wooden chair headrest finials into rich cohesive dark walnut so they never clash behind Hector's ears!
+              // [BUG-S4-C4-12 P0 FIX]: Deepen ALL pale/white chair post & upright vertices from floor to finial into rich cohesive
+              // dark espresso-walnut (removed `vy > 0.14` guard that left glaring white-striped zebra posts behind Hank's elbows!).
               const cAttr = mesh.geometry.attributes.color;
-              const pAttr = mesh.geometry.attributes.position;
               const tmpC = new THREE.Color();
               const isUint16 = cAttr.array instanceof Uint16Array;
               const isUint8 = cAttr.array instanceof Uint8Array;
               const writeScale = cAttr.normalized ? 1 : isUint16 ? 65535 : isUint8 ? 255 : 1;
               for (let vi = 0; vi < cAttr.count; vi += 1) {
                 tmpC.fromBufferAttribute(cAttr, vi);
-                const vy = pAttr ? pAttr.getY(vi) : 0;
-                if (vy > 0.14 && tmpC.r > 0.30 && tmpC.g > 0.22) {
-                  cAttr.setXYZ(vi, 0.115 * writeScale, 0.056 * writeScale, 0.032 * writeScale);
+                if (tmpC.r > 0.24 && tmpC.g > 0.16) {
+                  cAttr.setXYZ(vi, 0.105 * writeScale, 0.052 * writeScale, 0.028 * writeScale);
                 }
               }
               cAttr.needsUpdate = true;
@@ -4158,7 +4196,7 @@ export class WorldTableStageController {
   }
 
   private applyTableDecorativePropsVisibility(): void {
-    const visible = this.tableDecorativePropsVisible;
+    const visible = this.tableDecorativePropsVisible && !this.overheadHideDecorProps;
     const forceHide = !visible;
 
     // 1. Park Bench shader-driven corner props + universal tabletop prop AO/glow suppression for Poker/Blackjack!
@@ -4632,7 +4670,12 @@ export class WorldTableStageController {
       left.scale.set(1, sideYScale, 1);
       left.rotation.y = 0;
       left.position.y = FLOOR_Y + (baseY - FLOOR_Y) * sideYScale;
-      if (isLivingV3World && !show6MaxWings && isPortrait) {
+      if (isLivingV3World && show6MaxWings) {
+        // [BUG-S4-C4-13 PRODUCER 6-MAX FIX]: Recess 6-Max side chair backrests cleanly BEHIND Gus/Glimmer's shoulders
+        // so ZERO diagonal chair rails ever stab across Gus's cheek or Glimmer's wing!
+        left.position.x = -0.805;
+        left.position.z = -0.175;
+      } else if (isLivingV3World && !show6MaxWings && isPortrait) {
         left.position.x = this.activeWorldId === 'aquarium_slate' ? -0.725 : -0.695;
         left.position.z = this.activeWorldId === 'aquarium_slate' ? -0.130 : -0.120;
       } else if (isLivingV3World) {
@@ -4649,7 +4692,10 @@ export class WorldTableStageController {
       right.scale.set(1, sideYScale, 1);
       right.rotation.y = 0;
       right.position.y = FLOOR_Y + (baseY - FLOOR_Y) * sideYScale;
-      if (isLivingV3World && !show6MaxWings && isPortrait) {
+      if (isLivingV3World && show6MaxWings) {
+        right.position.x = 0.805;
+        right.position.z = -0.175;
+      } else if (isLivingV3World && !show6MaxWings && isPortrait) {
         right.position.x = this.activeWorldId === 'aquarium_slate' ? 0.725 : 0.695;
         right.position.z = this.activeWorldId === 'aquarium_slate' ? -0.130 : -0.120;
       } else if (isLivingV3World) {

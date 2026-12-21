@@ -496,15 +496,15 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     expect(MUSIC_TRACKS.length).toBeGreaterThanOrEqual(14);
     expect(MUSIC_TRACKS[0].title).toBe('Morning Bossa Parlor');
     expect(MUSIC_TRACKS[0].subtitle).not.toMatch(/flute/i);
-    expect(MUSIC_TRACKS[6].title).toBe('Shades of Spring Swing');
+    expect(MUSIC_TRACKS[6].title).toBe('Sunlit Nylon Mazurka');
     expect(MUSIC_TRACKS[9].id).toBe('track_10');
     expect(MUSIC_TRACKS[9].subtitle).toMatch(/Waltz/i);
     expect(MUSIC_TRACKS[13].id).toBe('track_14');
     expect(MUSIC_TRACKS[13].subtitle).toMatch(/Quartet/i);
 
-    // Persistence of partnerChimes across saveStore migration & bare SaveState writes
+    // Stage 4 Zero-Voice Law: partnerChimes defaults to false on fresh saves while staying cleanly persisted
     const def = createDefaultSaveState();
-    expect(def.audio.partnerChimes).toBe(true);
+    expect(def.audio.partnerChimes).toBe(false);
     const migratedOff = migrateSaveState({ audio: { partnerChimes: false } });
     expect(migratedOff.audio.partnerChimes).toBe(false);
     writeSaveState(migratedOff);
