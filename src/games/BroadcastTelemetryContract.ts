@@ -79,7 +79,7 @@ export const BROADCAST_PACE_MULTIPLIERS = {
 export const TABLE_PACE_MULTIPLIERS = {
   fast: 0.42,
   broadcast: 1.00,
-  relaxed: 1.25,
+  relaxed: 1.30,
 } as const;
 
 /** Human-readable Table Pace setting exposed in UI (defaults to `'broadcast'`). */
@@ -94,13 +94,13 @@ export function getTablePaceMultiplier(
   return TABLE_PACE_MULTIPLIERS[norm];
 }
 
-/** Stage 4 natural organic human think pause bounds at Broadcast (1.00×) pace (ms): quick confident `1.0–1.28s` obvious plays vs `1.85–2.55s` genuine decisions! */
-export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1000;
-export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1280;
+/** Stage 5 calm human think pause bounds at Broadcast (1.00×) pace (ms): unhurried arrival `1.05–1.45s` routine, `1.45–2.05s` medium, `1.95–2.75s` genuine tank decisions. */
+export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1050;
+export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1450;
 export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1450;
-export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 1950;
-export const PRE_ACTION_THINK_TANK_MIN_MS = 1850;
-export const PRE_ACTION_THINK_TANK_MAX_MS = 2550;
+export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 2050;
+export const PRE_ACTION_THINK_TANK_MIN_MS = 1950;
+export const PRE_ACTION_THINK_TANK_MAX_MS = 2750;
 
 /** Stage 4 hard character cap for crisp zero-word-salad Action Statement headlines. */
 export const ACTION_STATEMENT_MAX_CHARS = 38;
@@ -251,6 +251,93 @@ export interface WarChoreographyState {
   potTotal?: number;
   /** True when nested War depth >= 2 (Double War escalation!). */
   isDoubleWar?: boolean;
+  /** Stage 5 #13: True while 4th-card War resolution & face-up spoils hold on felt awaiting player tap-to-collect! */
+  awaitingSpoilsCollect?: boolean;
+  heroFourthCard?: Card;
+  rivalFourthCard?: Card;
+  spoilsCards?: Card[];
+}
+
+/** Stage 5 #13 — Classic War 4th-Card Split Reveal + Face-Up Spoils Tap-to-Collect Payload. */
+export interface WarFourthCardRevealSpec {
+  seq: number;
+  heroCard: Card;
+  rivalCard: Card;
+  spoilsCards: Card[];
+  spoilsCount: number;
+  winnerId: string;
+  winnerName: string;
+  warDepth: number;
+  awaitingSpoilsCollect: boolean;
+  collectCtaLabel: string;
+}
+
+/** Stage 5 #12 — Physical Card-Laydown Overhead Reveal Beat across all 8 games. */
+export type LaydownRevealBeatKind =
+  | 'old_maid_pair'
+  | 'go_fish_book'
+  | 'gin_melds'
+  | 'hearts_penalties'
+  | 'crazy8_leftovers'
+  | 'poker_winning_5'
+  | 'blackjack_21'
+  | 'war_fourth_card';
+
+export interface ResultCardPointTick {
+  cardId: string;
+  label: string;
+  points: number;
+}
+
+export interface LaydownRevealBeatSpec {
+  seq: number;
+  kind: LaydownRevealBeatKind;
+  actorSeatId: string;
+  actorName: string;
+  cards: Card[];
+  secondaryCards?: Card[];
+  headline: string;
+  sublabel?: string;
+  pointTicks?: ResultCardPointTick[];
+  dwellMs: number;
+  requestOverheadCam: boolean;
+}
+
+/** Stage 5 #15 — Match Podium Standing entry for end-of-match celebration across all 8 games. */
+export interface ResultPodiumStanding {
+  rank: number;
+  seatId: string;
+  name: string;
+  mascotId?: MascotId;
+  scoreText: string;
+  isHuman: boolean;
+  isWinner: boolean;
+}
+
+/** Stage 5 #7 — Unified Hero participation state separating calm active-play vs dramatic spectate/showdown camera language. */
+export type HeroParticipationState =
+  | 'active'
+  | 'spectating_folded'
+  | 'spectating_allin'
+  | 'spectating_cleared';
+
+/** Stage 5 C4 Pillar 1 — Unified Clutch Drama telemetry driving room dim, golden felt spotlight, slow-mo card flip & chip sweep. */
+export type ClutchDramaReason =
+  | 'all_in'
+  | 'river_sweat'
+  | 'bj_double'
+  | 'hearts_moon'
+  | 'war_fourth'
+  | 'gin_knock'
+  | 'old_maid_final2'
+  | 'match_point';
+
+export interface ClutchDramaSpec {
+  active: boolean;
+  level01: number;
+  reason: ClutchDramaReason;
+  decidingCardId?: string | null;
+  potSweepWinnerSeatId?: string | null;
 }
 
 export type MicroVictoryBeat =
@@ -779,6 +866,27 @@ export interface HandOutcomeCeremonySpec {
   audioCue: HandOutcomeAudioCue;
   /** Always true on hand_over/match_over so ceremony never blinks straight into Deal Next Hand. */
   holdUntilPlayerTap: boolean;
+  /** Stage 5 #15: Per-card point/penalty ticks for felt proof (Hearts Q♠/♥, Gin deadwood, Crazy 8s leftovers, Go Fish book). */
+  perCardPointTicks?: ResultCardPointTick[];
+  /** Stage 5 #3/#15: Signed Club/Casino chip payout awarded for this hand/match. */
+  payoutChips?: number;
+  /** Stage 5 #3/#15: Crisp payout label (e.g. 'Club Match Prize +$150', 'Hold’em +$250'). */
+  payoutLabel?: string;
+  /** Stage 5 #15: Single crisp match highlight tag (e.g. 'Undercut +25', 'Full House', '10-Card War'). */
+  matchHighlight?: string;
+  /** Stage 5 #15: Ordered 1st/2nd/3rd/4th standings for end-of-match Podium display. */
+  podiumStandings?: ResultPodiumStanding[];
+  /** Stage 5 #3/#15: Live Career bankroll snapshot after payout tick. */
+  careerBankrollAfter?: number;
+  careerTierLabel?: string;
+  lastHandCareerDelta?: number;
+  /** Stage 5 C4 Pillar 2: Post-hand Tape Breakdown line (max 68 chars, e.g. "TAPE READ: Gus bluffed 7♣ 2♦ on Tilt at ♥138!"). */
+  tapeBreakdownLine?: string | null;
+  /** Stage 5 C4 Pillar 3: Instant signature bounty tag (e.g. "KNOCKOUT BOUNTY +$150", "MEMORY SNIPE +$75"). */
+  bountyLabel?: string | null;
+  /** Stage 5 C4 Pillar 3: Consecutive cross-game win streak count & active payout multiplier (`1 | 1.5 | 2 | 3`). */
+  hotStreakCount?: number;
+  hotStreakMultiplier?: number;
 }
 
 export type SeatDepartureReason = 'poker_bust_out' | 'old_maid_safe_out';
@@ -1358,4 +1466,10 @@ export interface NorthStarBroadcastTelemetry {
   silentReactions?: SilentReactionTelemetry[];
   /** Wave 4.5 Creative Multi-Style Live-TV Broadcast Director Spec (5 rotating styles, Triptych, Spotlight Sweat, Cutaways, Lower-Thirds & Momentum). */
   tvBroadcastDirector?: TvBroadcastDirectorSpec | null;
+  /** Stage 5 #7: Unified Hero participation state ('active' -> calm clockwise play; 'spectating_*' -> full rival splits/triptychs). */
+  heroParticipationState?: HeroParticipationState;
+  /** Stage 5 #12: Active physical card-laydown overhead reveal beat. */
+  laydownRevealBeat?: LaydownRevealBeatSpec | null;
+  /** Stage 5 #13: Active War 4th-card split reveal + face-up spoils tap-to-collect hold. */
+  warFourthCardReveal?: WarFourthCardRevealSpec | null;
 }

@@ -15,6 +15,7 @@ import type {
   Meld,
   MoveHint,
   Rank,
+  RivalTemperamentState,
 } from '../../core/types';
 import { getCapableRanks, getCardPointValue, getDistinctRanksInHand } from './rules';
 import { getPersonalityProfile, isRoyaltyRank } from '../personalities';
@@ -437,6 +438,7 @@ function getCapableRanksFromPublicView(view: CpuPublicView): Rank[] {
 export function evaluatePublicAskCandidates(
   view: CpuPublicView,
   memory: CpuMemory,
+  temperament: RivalTemperamentState = 'calm',
 ): AskCandidate[] {
   const myRanks = getDistinctRanksInHand(view.myHand);
   const opponents = view.players.filter((p) => p.id !== view.myPlayerId && p.handCount > 0);
@@ -723,12 +725,20 @@ export function evaluatePublicAskCandidates(
 
       const mascotBias = myMascot?.hookThresholdBias ?? 0;
       const appetiteShift = profile ? (0.5 - profile.gambleAppetite) * 0.11 : 0;
-      const minClamp = memory.difficulty === 'master' ? 0.58 : 0.68;
-      const maxClamp = memory.difficulty === 'master' ? 0.88 : 0.92;
+      // Pillar 2 Living Rival Psychology: tilted rivals fire Hook x2 more recklessly (-0.14 threshold);
+      // ice_cold rivals lock down trap discipline (+0.12 threshold)!
+      const temperamentShift =
+        temperament === 'tilted' ? -0.14 : temperament === 'ice_cold' ? 0.12 : 0;
+      const minClamp = memory.difficulty === 'master' ? 0.50 : 0.56;
+      const maxClamp = memory.difficulty === 'master' ? 0.90 : 0.94;
       const shouldCallHook =
         isClub &&
         memory.difficulty !== 'relaxed' &&
-        hitProb >= Math.max(minClamp, Math.min(maxClamp, baseThreshold + mascotBias + appetiteShift));
+        hitProb >=
+          Math.max(
+            minClamp,
+            Math.min(maxClamp, baseThreshold + mascotBias + appetiteShift + temperamentShift),
+          );
 
       candidates.push({
         targetId: target.id,
@@ -760,12 +770,13 @@ export function chooseCpuAction(
   view: CpuPublicView,
   memory: CpuMemory,
   rng: SeededRng,
+  temperament: RivalTemperamentState = 'calm',
 ): GoFishAction {
   if (view.phase === 'awaiting_pond_tap') {
     return { type: 'DRAW_POND', actorId: view.myPlayerId };
   }
 
-  const candidates = evaluatePublicAskCandidates(view, memory);
+  const candidates = evaluatePublicAskCandidates(view, memory, temperament);
 
   // Check Cap 4th opportunity in Club Rules (mandatory fallback if no valid ASK target exists!)
   const capableRanks = getCapableRanksFromPublicView(view);

@@ -48,7 +48,9 @@ import {
   warmVenueThumbsInBackground,
 } from './StartScreenHub';
 import { deleteCustomPhoto, uploadAndStoreCustomPhoto } from '../storage/photoStore';
+import * as SaveStoreApi from '../storage/saveStore';
 import {
+  VENUE_BOSS_BY_WORLD,
   cameraViewModeToProfilePatch,
   getBroadcastStyle,
   getCameraViewMode,
@@ -67,6 +69,7 @@ export type FolioTabId =
   | 'decks'
   | 'partners'
   | 'daily'
+  | 'career'
   | 'rules'
   | 'trophies'
   | 'audio'
@@ -219,6 +222,10 @@ export function normalizeFolioTabId(
     case 'rules_daily':
     case 'daily':
       return 'daily';
+    case 'career':
+    case 'club_career':
+    case 'earnings':
+      return 'career';
     case 'rules':
     case 'guide':
       return 'rules';
@@ -245,6 +252,7 @@ function resolveSpatialTrayKind(tab: Exclude<FolioTabId, 'rules_daily'>): Spatia
       return 'settings';
     case 'daily':
     case 'trophies':
+    case 'career':
       return 'daily';
     case 'worlds_decks':
     case 'partners':
@@ -885,6 +893,31 @@ const RIVAL_PLAYSTYLE_SHORT: Readonly<Record<MascotId, string>> = {
   peacock: 'Showboat Bluffer',
   chameleon: 'Shifty Opportunist',
 };
+
+function shortSetupVenueChipLabel(name: string): string {
+  const s = shortVenueLabel(name);
+  if (/aquarium/i.test(s)) return 'Aquarium';
+  if (/conservatory/i.test(s)) return 'Conservatory';
+  if (/pullman/i.test(s)) return 'Pullman';
+  if (/velvet/i.test(s)) return 'Velvet Club';
+  if (/kitchen/i.test(s)) return 'Kitchen';
+  if (/park/i.test(s)) return 'Park Bench';
+  return s;
+}
+
+function shortSetupDeckChipLabel(name: string): string {
+  const s = shortDeckRailTitle(name);
+  return s
+    .replace(/^Vegas Strip '74$/i, "Vegas '74")
+    .replace(/^House of Ten Cast$/i, 'House of Ten')
+    .replace(/^Shibuya '89 Arcade$/i, "Shibuya '89")
+    .replace(/^Edo Woodblock$/i, 'Edo Wood')
+    .replace(/^Pulp Comic '62$/i, "Pulp '62")
+    .replace(/^Sailor Flash 1950s$/i, "Sailor '50s")
+    .replace(/^Oaxaca Loteria$/i, 'Oaxaca')
+    .replace(/^Cyanotype '58$/i, "Cyan '58")
+    .replace(/^Risograph '72$/i, "Riso '72");
+}
 
 function shortVenueLabel(name: string): string {
   return name
@@ -1903,6 +1936,306 @@ function ensureDeckThumbsPreloaded(): void {
   warmDeckThumbsInBackground(true);
 }
 
+interface UiCareerTourStop {
+  index: number;
+  worldId: WorldId;
+  title: string;
+  minEarnings: number;
+  unlocked: boolean;
+  isCurrent: boolean;
+}
+
+interface UiCareerSnapshot {
+  clubBankroll: number;
+  lifetimeEarnings: number;
+  netCareerProfit: number;
+  bestSinglePayday: number;
+  careerTier: string;
+  tourIndex: number;
+  tourStopName: string;
+  nextTourStopName: string | null;
+  nextTourTarget: number | null;
+  tourProgress01: number;
+  allTourStops: UiCareerTourStop[];
+  defeatedVenueBosses?: string[];
+  hotStreakCount?: number;
+  hotStreakMultiplier?: number;
+  perGameStats: Array<{
+    gameId: GameId;
+    played: number;
+    wins: number;
+    losses: number;
+    netChips: number;
+    bestPayday: number;
+  }>;
+  rivalRecords: Array<{
+    rivalId: MascotId;
+    wins: number;
+    losses: number;
+    netChips: number;
+  }>;
+  canClaimDailyReload: boolean;
+  dailyReloadAmount: number;
+}
+
+const DEFAULT_TOUR_STOPS: ReadonlyArray<{ worldId: WorldId; title: string; minEarnings: number }> = [
+  { worldId: 'park_bench', title: 'Park Bench Regular', minEarnings: 0 },
+  { worldId: 'kitchen_morning', title: 'Kitchen Table Shark', minEarnings: 500 },
+  { worldId: 'conservatory_hearth', title: 'Conservatory Contender', minEarnings: 1500 },
+  { worldId: 'aquarium_slate', title: 'Aquarium High-Roller', minEarnings: 4000 },
+  { worldId: 'pullman_express', title: 'Pullman Express VIP', minEarnings: 8500 },
+  { worldId: 'velvet_club', title: 'Velvet Club Legend', minEarnings: 15000 },
+];
+
+export function readUiCareerSnapshot(save: SaveState): UiCareerSnapshot {
+  const api = SaveStoreApi as unknown as {
+    getCareerSnapshot?: (s?: SaveState) => Partial<UiCareerSnapshot>;
+  };
+  const live = typeof api.getCareerSnapshot === 'function' ? api.getCareerSnapshot(save) : null;
+  const pokerBank = typeof save.stats?.pokerBankroll === 'number' ? save.stats.pokerBankroll : 1000;
+  const bjBank = typeof save.stats?.blackjackBankroll === 'number' ? save.stats.blackjackBankroll : 1000;
+  const clubBankroll =
+    typeof live?.clubBankroll === 'number' ? live.clubBankroll : Math.max(1000, pokerBank, bjBank);
+  const wonByGame = save.stats?.gamesWonByGame ?? {};
+  const winsTotal = Object.values(wonByGame).reduce((s, n) => s + (typeof n === 'number' ? n : 0), 0);
+  const lifetimeEarnings =
+    typeof live?.lifetimeEarnings === 'number'
+      ? live.lifetimeEarnings
+      : Math.max(0, winsTotal * 125 + Math.max(0, clubBankroll - 1000));
+  const netCareerProfit =
+    typeof live?.netCareerProfit === 'number' ? live.netCareerProfit : clubBankroll - 1000;
+  const bestSinglePayday =
+    typeof live?.bestSinglePayday === 'number' ? live.bestSinglePayday : Math.max(0, netCareerProfit);
+  let tourIndex = typeof live?.tourIndex === 'number' ? live.tourIndex : 0;
+  if (typeof live?.tourIndex !== 'number') {
+    for (let i = DEFAULT_TOUR_STOPS.length - 1; i >= 0; i -= 1) {
+      if (lifetimeEarnings >= DEFAULT_TOUR_STOPS[i].minEarnings) {
+        tourIndex = i;
+        break;
+      }
+    }
+  }
+  const curStop = DEFAULT_TOUR_STOPS[Math.max(0, Math.min(DEFAULT_TOUR_STOPS.length - 1, tourIndex))];
+  const nextStop = DEFAULT_TOUR_STOPS[tourIndex + 1] ?? null;
+  const fallbackStops: UiCareerTourStop[] = DEFAULT_TOUR_STOPS.map((st, idx) => ({
+    index: idx,
+    worldId: st.worldId,
+    title: st.title,
+    minEarnings: st.minEarnings,
+    unlocked: lifetimeEarnings >= st.minEarnings || idx <= tourIndex,
+    isCurrent: idx === tourIndex,
+  }));
+  const tourProgress01 =
+    typeof live?.tourProgress01 === 'number'
+      ? Math.max(0, Math.min(1, live.tourProgress01))
+      : nextStop
+        ? Math.max(
+            0,
+            Math.min(
+              1,
+              (lifetimeEarnings - curStop.minEarnings) /
+                Math.max(1, nextStop.minEarnings - curStop.minEarnings),
+            ),
+          )
+        : 1;
+  const fallbackPerGame = GAMES_CATALOG.map((g) => {
+    const wins = typeof wonByGame[g.id] === 'number' ? (wonByGame[g.id] ?? 0) : 0;
+    return {
+      gameId: g.id,
+      played: wins,
+      wins,
+      losses: 0,
+      netChips: 0,
+      bestPayday: 0,
+    };
+  });
+  const fallbackRivals = MASCOTS_CATALOG.map((m) => ({
+    rivalId: m.id,
+    wins: 0,
+    losses: 0,
+    netChips: 0,
+  }));
+  return {
+    clubBankroll,
+    lifetimeEarnings,
+    netCareerProfit,
+    bestSinglePayday,
+    careerTier: live?.careerTier ?? curStop.title,
+    tourIndex,
+    tourStopName: live?.tourStopName ?? curStop.title,
+    nextTourStopName: live?.nextTourStopName !== undefined ? live.nextTourStopName : nextStop?.title ?? null,
+    nextTourTarget: live?.nextTourTarget !== undefined ? live.nextTourTarget : nextStop?.minEarnings ?? null,
+    tourProgress01,
+    allTourStops: Array.isArray(live?.allTourStops) && live.allTourStops.length > 0 ? live.allTourStops : fallbackStops,
+    perGameStats: Array.isArray(live?.perGameStats) && live.perGameStats.length > 0 ? live.perGameStats : fallbackPerGame,
+    rivalRecords: Array.isArray(live?.rivalRecords) && live.rivalRecords.length > 0 ? live.rivalRecords : fallbackRivals,
+    canClaimDailyReload: Boolean(live?.canClaimDailyReload),
+    dailyReloadAmount: typeof live?.dailyReloadAmount === 'number' ? live.dailyReloadAmount : 500,
+  };
+}
+
+function fmtCareerChips(n: number, signed = false): string {
+  const safe = Number.isFinite(n) ? Math.round(n) : 0;
+  const absStr = `$${Math.abs(safe).toLocaleString('en-US')}`;
+  if (!signed) return safe < 0 ? `-${absStr}` : absStr;
+  return safe > 0 ? `+${absStr}` : safe < 0 ? `-${absStr}` : '$0';
+}
+
+// [Stage 5 #9] Explicit Numbered Seat-Slot Model + TRUE Tap-to-Deselect Helpers
+function buildInitialSeatSlots(opponents: readonly MascotId[], needed: number): Array<MascotId | null> {
+  if (needed <= 0) return [];
+  const fallback = MASCOTS_CATALOG.map((m) => m.id);
+  const out: Array<MascotId | null> = [];
+  for (const m of [...opponents, ...fallback]) {
+    if (!out.includes(m)) out.push(m);
+    if (out.length >= needed) break;
+  }
+  return out;
+}
+
+function resizeSeatSlots(
+  prev: Array<MascotId | null>,
+  opponents: readonly MascotId[],
+  needed: number,
+): Array<MascotId | null> {
+  if (needed <= 0) return [];
+  const next: Array<MascotId | null> = prev.slice(0, needed);
+  const used = new Set(next.filter((x): x is MascotId => x !== null));
+  const pool = [...opponents, ...MASCOTS_CATALOG.map((m) => m.id)];
+  while (next.length < needed) {
+    const candidate = pool.find((id) => !used.has(id)) ?? null;
+    next.push(candidate);
+    if (candidate) used.add(candidate);
+  }
+  return next;
+}
+
+function materializeOpponentsFromSlots(
+  seatSlots: Array<MascotId | null>,
+  prevOpponents: readonly MascotId[],
+  fillEmptySlots: boolean,
+): MascotId[] {
+  const fallback = MASCOTS_CATALOG.map((m) => m.id);
+  const assigned = seatSlots.filter((x): x is MascotId => x !== null);
+  const used = new Set<MascotId>(assigned);
+  const pool = [...prevOpponents, ...fallback].filter((id) => !used.has(id));
+  const resolvedPrefix: MascotId[] = [];
+  if (fillEmptySlots) {
+    for (const slot of seatSlots) {
+      if (slot) {
+        resolvedPrefix.push(slot);
+      } else {
+        const nextFill = pool.shift();
+        if (nextFill) {
+          resolvedPrefix.push(nextFill);
+          used.add(nextFill);
+        }
+      }
+    }
+  } else {
+    resolvedPrefix.push(...assigned);
+  }
+  const targetLen = Math.max(5, seatSlots.length);
+  const out = [...resolvedPrefix];
+  for (const m of [...pool, ...fallback]) {
+    if (out.length >= targetLen) break;
+    if (!out.includes(m)) out.push(m);
+  }
+  return out;
+}
+
+function pickRandomSeatSlots(needed: number): Array<MascotId | null> {
+  if (needed <= 0) return [];
+  const pool = MASCOTS_CATALOG.map((m) => m.id);
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  return pool.slice(0, needed);
+}
+
+function renderSeatSlotsBarHtml(
+  seatSlots: Array<MascotId | null>,
+  focusedSlotIdx: number,
+  opts?: { compact?: boolean },
+): string {
+  const singleCls = seatSlots.length === 1 ? ' setup-seat-slots--single' : '';
+  const cls = (opts?.compact ? 'setup-seat-slots setup-seat-slots--compact' : 'setup-seat-slots') + singleCls;
+  const shortNum = seatSlots.length >= 4;
+  return `
+    <div class="${cls}" data-testid="seat-slots-strip" role="group" aria-label="Table Seat Assignments">
+      ${seatSlots
+        .map((mid, idx) => {
+          const isFocused = idx === focusedSlotIdx;
+          const seatLabel = shortNum ? `S${idx + 1}` : `Seat ${idx + 1}`;
+          if (!mid) {
+            return `
+              <div class="setup-seat-slot is-empty ${isFocused ? 'is-focused' : ''}" data-testid="seat-slot-${idx}" data-seat-empty="1">
+                <button
+                  type="button"
+                  class="setup-seat-slot__focus"
+                  data-focus-seat="${idx}"
+                  data-testid="seat-slot-focus-${idx}"
+                  aria-label="Seat ${idx + 1} empty — tap an animal below to assign"
+                  aria-pressed="${isFocused ? 'true' : 'false'}"
+                >
+                  <span class="setup-seat-slot__ring setup-seat-slot__ring--empty" aria-hidden="true">
+                    <span class="setup-seat-slot__plus">+</span>
+                    <span class="setup-seat-slot__tap">TAP</span>
+                  </span>
+                  <span class="setup-seat-slot__num">${seatLabel}</span>
+                  <span class="setup-seat-slot__empty-lbl">Empty</span>
+                </button>
+              </div>
+            `;
+          }
+          const mascot = getMascotDef(mid);
+          const cameoFallback = getMascotCameoFallbackDataUri(mascot.name, mascot.accentColor);
+          // Use compact head-framed `avatar.webp` (`mascot.artPath`, ~25KB) so S1..S5 portraits render immediately with 0 blank wells!
+          const cameoImg = resolveOfflineSafeImgSrc(
+            withAssetVersion(resolvePublicAssetUrl(mascot.artPath)),
+            cameoFallback,
+          );
+          return `
+            <div class="setup-seat-slot is-filled ${isFocused ? 'is-focused' : ''}" data-testid="seat-slot-${idx}" data-seat-mascot="${mid}">
+              <button
+                type="button"
+                class="setup-seat-slot__focus"
+                data-focus-seat="${idx}"
+                data-testid="seat-slot-focus-${idx}"
+                aria-label="Seat ${idx + 1}: ${esc(mascot.name)} (tap to target seat)"
+                aria-pressed="${isFocused ? 'true' : 'false'}"
+              >
+                <span class="setup-seat-slot__num">${seatLabel}</span>
+                <span class="setup-seat-slot__avatar-wrap">
+                  <img
+                    class="setup-seat-slot__avatar"
+                    src="${esc(cameoImg.src)}"
+                    data-fallback-src="${esc(cameoFallback)}"
+                    ${cameoImg.deferredOfflineUrl ? `data-offline-src="${esc(cameoImg.deferredOfflineUrl)}"` : ''}
+                    loading="eager"
+                    decoding="sync"
+                    alt="${esc(mascot.name)}"
+                  />
+                </span>
+                <span class="setup-seat-slot__name">${esc(mascot.name)}</span>
+              </button>
+              <button
+                type="button"
+                class="setup-seat-slot__clear"
+                data-clear-seat="${idx}"
+                data-testid="seat-slot-clear-${idx}"
+                aria-label="Remove ${esc(mascot.name)} from Seat ${idx + 1}"
+                title="Remove from Seat ${idx + 1}"
+              >×</button>
+            </div>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+}
+
 export function renderParlorFolioModal(
   modalRoot: HTMLElement,
   initialTab: FolioTabId,
@@ -1925,15 +2258,24 @@ export function renderParlorFolioModal(
 ): void {
   ensureParlorTextureVars();
   let trayKind: SpatialTrayKind = resolveSpatialTrayKind(normalizeFolioTabId(initialTab));
-  let dailySubTab: 'daily' | 'trophies' = initialTab === 'trophies' ? 'trophies' : 'daily';
+  let dailySubTab: 'daily' | 'trophies' | 'career' =
+    initialTab === 'trophies' ? 'trophies' : initialTab === 'career' ? 'career' : 'daily';
   let trophyFilter: GameId | 'all' | 'club' = 'all';
-  let nextNonLeadSlot = Math.max(1, ctx.getConfig().playerCount - 2);
-  let rulesGameId: GameId = ctx.getConfig().gameId;
+  const initCfg = ctx.getConfig();
+  const initNeededRivals =
+    initCfg.gameId === 'blackjack' ? Math.max(0, initCfg.playerCount - 1) : Math.max(1, initCfg.playerCount - 1);
+  let partnerSeatSlots: Array<MascotId | null> = buildInitialSeatSlots(initCfg.opponents, initNeededRivals);
+  let partnerFocusedSlotIdx = 0;
+  let rulesGameId: GameId = initCfg.gameId;
   let updateStatusText = `BUILD ${getCurrentBuildId()}`;
   let updateReady = false;
 
   let escapeAc: AbortController | null = null;
   const close = () => {
+    if (trayKind === 'partners' && partnerSeatSlots.some((s) => s === null)) {
+      const filled = materializeOpponentsFromSlots(partnerSeatSlots, ctx.getConfig().opponents, true);
+      ctx.onUpdateConfig({ opponents: filled });
+    }
     escapeAc?.abort();
     escapeAc = null;
     modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
@@ -2026,30 +2368,34 @@ export function renderParlorFolioModal(
         </div>
       `;
     } else if (trayKind === 'partners') {
-      trayVariantCls = 'spatial-tray--open-stage spatial-tray--carousel';
+      trayVariantCls = 'spatial-tray--open-stage spatial-tray--carousel spatial-tray--rivals-slots';
       const neededCount =
         cfg.gameId === 'blackjack' ? Math.max(0, cfg.playerCount - 1) : Math.max(1, cfg.playerCount - 1);
-      const activeSeatedOpps = cfg.opponents.slice(0, neededCount);
+      if (partnerSeatSlots.length !== neededCount) {
+        partnerSeatSlots = resizeSeatSlots(partnerSeatSlots, cfg.opponents, neededCount);
+      }
+      if (partnerFocusedSlotIdx >= Math.max(1, neededCount)) {
+        partnerFocusedSlotIdx = 0;
+      }
+      const filledCount = partnerSeatSlots.filter((s) => s !== null).length;
       title = 'Rivals';
       subtitle =
         neededCount === 0
           ? `House Dealer · Solo Blackjack`
-          : neededCount === 1
-            ? `${getMascotDef(activeSeatedOpps[0] ?? 'barnaby').name} · ${MASCOTS_CATALOG.length} Cast`
-            : activeSeatedOpps
-                .map((id, i) => (i === 0 ? `${getMascotDef(id).name} (Lead)` : getMascotDef(id).name))
-                .join(' · ');
-      headerRightExtra = '';
+          : `${filledCount}/${neededCount} Seated · Tap × or rival to vacate`;
+      headerRightExtra =
+        neededCount > 0
+          ? `<button type="button" class="setup-randomize-btn" data-randomize-seats="1" data-testid="rivals-randomize-btn">↻ Randomize</button>`
+          : '';
       bodyHtml = `
+        ${neededCount > 0 ? renderSeatSlotsBarHtml(partnerSeatSlots, partnerFocusedSlotIdx) : ''}
         <div class="spatial-filmstrip spatial-filmstrip--rivals" data-tray-scroll-x="1" data-testid="rivals-carousel">
           ${MASCOTS_CATALOG.map((m) => {
-            const seatIdx = activeSeatedOpps.indexOf(m.id);
+            const seatIdx = partnerSeatSlots.indexOf(m.id);
             const isSeated = seatIdx >= 0;
             const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
-            const rawBustUrl =
-              typeof navigator !== 'undefined' && navigator.onLine === false ? m.artPath : m.bustPath;
             const cameoImg = resolveOfflineSafeImgSrc(
-              withAssetVersion(resolvePublicAssetUrl(rawBustUrl)),
+              withAssetVersion(resolvePublicAssetUrl(m.artPath)),
               cameoFallback,
             );
             const playstyle = RIVAL_PLAYSTYLE_SHORT[m.id] ?? m.badge;
@@ -2071,7 +2417,7 @@ export function renderParlorFolioModal(
                 data-toggle-partner="${m.id}"
                 data-testid="partner-card-${m.id}"
                 aria-pressed="${isSeated ? 'true' : 'false'}"
-                aria-label="${esc(m.name)} — ${esc(playstyle)}${isSeated ? ` (Seated #${seatIdx + 1})` : ''}"
+                aria-label="${esc(m.name)} — ${esc(playstyle)}${isSeated ? ` (Seat ${seatIdx + 1} — tap to remove)` : ` (tap to assign to Seat ${partnerFocusedSlotIdx + 1})`}"
               >
                 <span class="rival-carousel-item__bust-well">
                   <img
@@ -2085,7 +2431,7 @@ export function renderParlorFolioModal(
                   />
                   ${
                     isSeated
-                      ? `<span class="rival-carousel-item__seat-badge">${neededCount > 1 && seatIdx === 0 ? 'Lead · 1' : `Seat ${seatIdx + 1}`}</span>`
+                      ? `<span class="rival-carousel-item__seat-badge">Seat ${seatIdx + 1} ×</span>`
                       : ''
                   }
                 </span>
@@ -2322,9 +2668,10 @@ export function renderParlorFolioModal(
           ? `Collector Trophies • ${unlockedCount}/${totalTrophies}`
           : `Collector Trophies · ${activeFilterMeta.label} ${filteredUnlocked}/${filteredAchievements.length}`;
 
+      const careerSnap = readUiCareerSnapshot(save);
       subtitle = '';
       headerRightExtra = `
-        <div class="hairline-choices daily-subtab-switch" role="tablist" aria-label="Daily Challenge and Collector Trophies">
+        <div class="hairline-choices daily-subtab-switch" role="tablist" aria-label="Daily Challenge, Collector Trophies, and Club Career">
           <button
             type="button"
             role="tab"
@@ -2341,6 +2688,14 @@ export function renderParlorFolioModal(
             data-testid="daily-subtab-trophies"
             aria-selected="${dailySubTab === 'trophies' ? 'true' : 'false'}"
           >Trophies ${unlockedCount}/${totalTrophies}</button>
+          <button
+            type="button"
+            role="tab"
+            class="hairline-choice ${dailySubTab === 'career' ? 'is-selected' : ''}"
+            data-daily-subtab="career"
+            data-testid="daily-subtab-career"
+            aria-selected="${dailySubTab === 'career' ? 'true' : 'false'}"
+          >Career</button>
         </div>
       `;
       bodyHtml = `
@@ -2449,6 +2804,165 @@ export function renderParlorFolioModal(
                   })
                   .join('')}
               </div>
+            </div>
+          </div>
+          <div class="hairline-block hairline-block--career" data-testid="career-folio-panel" ${dailySubTab !== 'career' ? 'hidden' : ''}>
+            <div class="career-hero-plaque">
+              <div class="career-hero-plaque__top">
+                <div>
+                  <div class="career-hero-plaque__eyebrow">UNIFIED CLUB BANKROLL</div>
+                  <div class="career-hero-plaque__bankroll" data-testid="career-bankroll">${esc(fmtCareerChips(careerSnap.clubBankroll))}</div>
+                </div>
+                <div class="career-hero-plaque__tier-wrap">
+                  <span class="career-hero-plaque__tier-badge" data-testid="career-tour-tier">★ ${esc(careerSnap.careerTier)}</span>
+                  ${
+                    careerSnap.canClaimDailyReload
+                      ? `<button type="button" class="career-reload-btn" data-career-reload="1" data-testid="career-daily-reload-btn">Claim +${esc(fmtCareerChips(careerSnap.dailyReloadAmount))} Reload</button>`
+                      : ''
+                  }
+                </div>
+              </div>
+              <div class="career-kpi-grid">
+                <div class="career-kpi">
+                  <span class="career-kpi__label">Lifetime Won</span>
+                  <span class="career-kpi__val" data-testid="career-lifetime-earnings">${esc(fmtCareerChips(careerSnap.lifetimeEarnings))}</span>
+                </div>
+                <div class="career-kpi">
+                  <span class="career-kpi__label">Best Payday</span>
+                  <span class="career-kpi__val" data-testid="career-best-payday">${esc(fmtCareerChips(careerSnap.bestSinglePayday))}</span>
+                </div>
+                <div class="career-kpi">
+                  <span class="career-kpi__label">Net Profit</span>
+                  <span class="career-kpi__val ${careerSnap.netCareerProfit > 0 ? 'is-pos' : careerSnap.netCareerProfit < 0 ? 'is-neg' : 'is-flat'}" data-testid="career-net-profit">${esc(fmtCareerChips(careerSnap.netCareerProfit, true))}</span>
+                </div>
+              </div>
+              <div class="career-tour-bar">
+                <div class="career-tour-bar__meta">
+                  <span>Tour Stop ${careerSnap.tourIndex + 1}/6</span>
+                  ${(() => {
+                    const saveBosses =
+                      save.career?.defeatedVenueBosses ??
+                      careerSnap.defeatedVenueBosses ??
+                      [];
+                    const bossCount = Array.isArray(saveBosses) ? Math.min(6, saveBosses.length) : 0;
+                    const nextStr =
+                      careerSnap.nextTourStopName && careerSnap.nextTourTarget !== null
+                        ? `Next: ${esc(careerSnap.nextTourStopName.replace(/\s+(?:Regular|Amateur|Shark|Contender|High-Roller|VIP|Legend)$/i, ''))} (${esc(fmtCareerChips(careerSnap.nextTourTarget))})`
+                        : '★ Tour Grand Champion';
+                    return `<span>♛ ${bossCount}/6 Bosses · ${nextStr}</span>`;
+                  })()}
+                </div>
+                <div class="career-tour-bar__track"><div class="career-tour-bar__fill" style="width:${Math.round(careerSnap.tourProgress01 * 100)}%;"></div></div>
+                <div class="career-tour-stops" data-testid="career-tour-stops">
+                  ${(() => {
+                    const defeatedSet = new Set<string>(
+                      save.career?.defeatedVenueBosses ??
+                        careerSnap.defeatedVenueBosses ??
+                        [],
+                    );
+                    const stopNames = ['Park', 'Kitchen', 'Reef', 'Salon', 'Pullman', 'Club'];
+                    return careerSnap.allTourStops
+                      .map((st) => {
+                        const shortStop = stopNames[st.index] ?? `Stop ${st.index + 1}`;
+                        const worldIdForStop = st.worldId;
+                        const canonWorldForStop = resolveWorldId(worldIdForStop);
+                        const bossInfo = VENUE_BOSS_BY_WORLD[canonWorldForStop];
+                        const bossDefeated = Boolean(
+                          worldIdForStop &&
+                            (defeatedSet.has(worldIdForStop) || defeatedSet.has(canonWorldForStop)),
+                        );
+                        const targetShort =
+                          st.minEarnings <= 0
+                            ? 'Start'
+                            : st.minEarnings >= 1000
+                              ? `$${(st.minEarnings / 1000).toFixed(st.minEarnings % 1000 === 0 ? 0 : 1)}K`
+                              : `$${st.minEarnings}`;
+                        const bossTitleSuffix = bossInfo
+                          ? bossDefeated
+                            ? ` — ${bossInfo.title} Defeated!`
+                            : ` — ${bossInfo.title}`
+                          : bossDefeated
+                            ? ' — Club Boss Defeated!'
+                            : '';
+                        return `
+                          <span class="career-tour-stop-item ${st.unlocked ? 'is-unlocked' : ''} ${st.isCurrent ? 'is-current' : ''} ${bossDefeated ? 'is-boss-defeated' : ''}" data-world-id="${esc(worldIdForStop)}" data-boss-defeated="${bossDefeated ? '1' : '0'}">
+                            <span class="career-tour-stop ${st.unlocked ? 'is-unlocked' : ''} ${st.isCurrent ? 'is-current' : ''} ${bossDefeated ? 'is-boss-defeated' : ''}" title="${esc(st.title)} (${esc(fmtCareerChips(st.minEarnings))})${esc(bossTitleSuffix)}">${bossDefeated ? '♛' : st.index + 1}</span>
+                            <span class="career-tour-stop__label">${esc(shortStop)}</span>
+                            <span class="career-tour-stop__target">${bossDefeated ? 'BOSS ✓' : esc(targetShort)}</span>
+                          </span>
+                        `;
+                      })
+                      .join('');
+                  })()}
+                </div>
+              </div>
+            </div>
+
+            <div class="career-section-head">Per-Game Win Rate &amp; Earnings</div>
+            <div class="career-games-grid" data-testid="career-games-grid">
+              ${careerSnap.perGameStats
+                .map((gs) => {
+                  const gDef = getGameDef(gs.gameId);
+                  const winPct = gs.played > 0 ? Math.round((gs.wins / gs.played) * 100) : 0;
+                  const gameBadge =
+                    gs.gameId === 'poker_holdem'
+                      ? '♠'
+                      : gs.gameId === 'blackjack'
+                        ? '21'
+                        : gs.gameId === 'hearts'
+                          ? '♥'
+                          : gs.gameId === 'gin_rummy'
+                            ? '♦'
+                            : gs.gameId === 'crazy_eights'
+                              ? '8'
+                              : gs.gameId === 'classic_war'
+                                ? '⚔'
+                                : gs.gameId === 'old_maid'
+                                  ? 'Q'
+                                  : '♣';
+                  const netCls = gs.netChips > 0 ? 'is-pos' : gs.netChips < 0 ? 'is-neg' : 'is-flat';
+                  return `
+                    <div class="career-game-row" data-testid="career-game-${gs.gameId}">
+                      <span class="career-game-row__badge" aria-hidden="true">${gameBadge}</span>
+                      <div class="career-game-row__body">
+                        <span class="career-game-row__name">${esc(shortRulebookTabLabel(gs.gameId))}</span>
+                        <span class="career-game-row__rec">${gs.wins}W–${gs.losses}L${gs.played > 0 ? ` · ${winPct}%` : ''}</span>
+                      </div>
+                      <span class="career-game-row__net ${netCls}">${esc(fmtCareerChips(gs.netChips, true))}</span>
+                      <span class="sr-only">${esc(gDef.title)}</span>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+
+            <div class="career-section-head">Head-to-Head Rival Records</div>
+            <div class="career-rivals-grid" data-testid="career-rivals-grid">
+              ${careerSnap.rivalRecords
+                .map((rr) => {
+                  const m = getMascotDef(rr.rivalId);
+                  const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+                  // Use compact head-framed `avatar.webp` (`m.artPath`) with eager sync decoding so ALL 10/10
+                  // rival portraits render immediately inside the Career Passport (zero blank lazy slots!)
+                  const cameoImg = resolveOfflineSafeImgSrc(
+                    withAssetVersion(resolvePublicAssetUrl(m.artPath)),
+                    cameoFallback,
+                  );
+                  const netCls = rr.netChips > 0 ? 'is-pos' : rr.netChips < 0 ? 'is-neg' : 'is-flat';
+                  return `
+                    <div class="career-rival-row" data-testid="career-rival-${rr.rivalId}">
+                      <span class="career-rival-row__avatar-wrap" aria-hidden="true">
+                        <img class="career-rival-row__avatar" src="${esc(cameoImg.src)}" data-fallback-src="${esc(cameoFallback)}" loading="eager" decoding="sync" alt="${esc(m.name)}" />
+                      </span>
+                      <div class="career-rival-row__body">
+                        <span class="career-rival-row__name">${esc(m.name)}</span>
+                        <span class="career-rival-row__rec">${rr.wins}W–${rr.losses}L</span>
+                      </div>
+                      <span class="career-rival-row__net ${netCls}">${esc(fmtCareerChips(rr.netChips, true))}</span>
+                    </div>
+                  `;
+                })
+                .join('')}
             </div>
           </div>
         </div>
@@ -2763,6 +3277,25 @@ export function renderParlorFolioModal(
                     ><span class="sr-only">Studio Crowd: ${studioCrowdOn ? 'ON' : 'OFF'}</span><span aria-hidden="true">Crowd</span></button>
                     <button
                       type="button"
+                      class="hairline-choice ${
+                        ((ctx.audioEngine as unknown as { getMusicLoopMode?: () => string }).getMusicLoopMode?.() ??
+                          (snap as unknown as { musicLoopMode?: string }).musicLoopMode ??
+                          'radio') === 'loop_one'
+                          ? 'is-selected'
+                          : ''
+                      }"
+                      data-toggle-music-loop="1"
+                      data-testid="toggle-music-loop"
+                      aria-label="Music Playback Mode"
+                    >${
+                      ((ctx.audioEngine as unknown as { getMusicLoopMode?: () => string }).getMusicLoopMode?.() ??
+                        (snap as unknown as { musicLoopMode?: string }).musicLoopMode ??
+                        'radio') === 'loop_one'
+                        ? 'Loop 1'
+                        : 'Radio'
+                    }</button>
+                    <button
+                      type="button"
                       class="hairline-choice ${save.audio.ownMusicMode ? 'is-selected' : ''}"
                       data-toggle-own-music="1"
                       data-testid="toggle-own-music"
@@ -2770,6 +3303,17 @@ export function renderParlorFolioModal(
                       aria-pressed="${save.audio.ownMusicMode ? 'true' : 'false'}"
                     >Own Music</button>
                   </div>
+                </div>
+                <div class="jukebox-station-strip" data-tray-scroll-x="1" data-testid="settings-station-strip" role="listbox" aria-label="14 Radio Stations">
+                  ${(
+                    (ctx.audioEngine as unknown as { getTrackList?: () => readonly typeof MUSIC_TRACKS[number][] }).getTrackList?.() ??
+                    MUSIC_TRACKS
+                  )
+                    .map((tr, idx) => {
+                      const isCur = tr.id === snap.currentTrack?.id;
+                      return `<button type="button" role="option" class="jukebox-station-chip ${isCur ? 'is-selected' : ''}" data-select-track="${idx}" data-testid="settings-track-${idx}" aria-selected="${isCur ? 'true' : 'false'}"><span class="jukebox-station-chip__num">${isCur ? '♪ ' : ''}${String(idx + 1).padStart(2, '0')}</span><span class="jukebox-station-chip__title">${esc(tr.title)}</span>${tr.genre ? `<span class="jukebox-station-chip__genre">${esc(tr.genre)}</span>` : ''}</button>`;
+                    })
+                    .join('')}
                 </div>
               </div>
             </div>
@@ -3244,12 +3788,21 @@ export function renderParlorFolioModal(
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-daily-subtab]').forEach((b) => {
       b.addEventListener('click', () => {
-        const nextTab = b.dataset.dailySubtab === 'trophies' ? 'trophies' : 'daily';
+        const raw = b.dataset.dailySubtab;
+        const nextTab: 'daily' | 'trophies' | 'career' =
+          raw === 'trophies' ? 'trophies' : raw === 'career' ? 'career' : 'daily';
         if (nextTab === dailySubTab) return;
         dailySubTab = nextTab;
         void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         render();
       });
+    });
+
+    modalRoot.querySelector('[data-career-reload]')?.addEventListener('click', () => {
+      const api = SaveStoreApi as unknown as { claimDailyHouseReload?: () => unknown };
+      api.claimDailyHouseReload?.();
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+      render();
     });
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-trophy-filter]').forEach((b) => {
@@ -3430,59 +3983,68 @@ export function renderParlorFolioModal(
       });
     });
 
-    // [BUG-041] Predictable Multi-Seat Rivals Selection:
-    // - NEVER evicts your chosen Seat 1 (Lead Rival) when adding an unseated rival to a 3P/4P table!
-    // - NEVER unexpectedly resurrects Hank from fallbackOrder[0] when tapping an already-seated rival!
-    // - Tapping an unseated rival fills/cycles non-lead seats (Seat 3 -> Seat 2); tapping a seated non-lead promotes them to Seat 1 (Lead)!
+    // [Stage 5 #9] Explicit Numbered Seat Slots + TRUE Tap-to-Deselect (ZERO silent Seat-1 reshuffling!)
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-focus-seat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.focusSeat);
+        if (Number.isFinite(idx) && idx >= 0 && idx < partnerSeatSlots.length) {
+          partnerFocusedSlotIdx = idx;
+          void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+          render();
+        }
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-clear-seat]').forEach((b) => {
+      b.addEventListener('click', (evt) => {
+        evt.stopPropagation();
+        const idx = Number(b.dataset.clearSeat);
+        if (Number.isFinite(idx) && idx >= 0 && idx < partnerSeatSlots.length) {
+          partnerSeatSlots[idx] = null;
+          partnerFocusedSlotIdx = idx;
+          ctx.onUpdateConfig({ opponents: materializeOpponentsFromSlots(partnerSeatSlots, cfg.opponents, false) });
+          void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+          render();
+        }
+      });
+    });
+
+    modalRoot.querySelector('[data-randomize-seats]')?.addEventListener('click', () => {
+      const needed = cfg.gameId === 'blackjack' ? Math.max(0, cfg.playerCount - 1) : Math.max(1, cfg.playerCount - 1);
+      partnerSeatSlots = pickRandomSeatSlots(needed);
+      partnerFocusedSlotIdx = 0;
+      ctx.onUpdateConfig({ opponents: materializeOpponentsFromSlots(partnerSeatSlots, cfg.opponents, true) });
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+      render();
+    });
+
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-toggle-partner]').forEach((b) => {
       b.addEventListener('click', () => {
         const pid = b.dataset.togglePartner as MascotId;
-        const needed = Math.max(1, cfg.playerCount - 1);
-        const rosterSlots = Math.max(5, needed);
-        const fallbackOrder = MASCOTS_CATALOG.map((m) => m.id);
-        const fullLineup: MascotId[] = [];
-        for (const m of [...cfg.opponents, ...fallbackOrder]) {
-          if (!fullLineup.includes(m)) fullLineup.push(m);
-          if (fullLineup.length >= rosterSlots) break;
+        const needed =
+          cfg.gameId === 'blackjack' ? Math.max(0, cfg.playerCount - 1) : Math.max(1, cfg.playerCount - 1);
+        if (needed <= 0) return;
+        if (partnerSeatSlots.length !== needed) {
+          partnerSeatSlots = resizeSeatSlots(partnerSeatSlots, cfg.opponents, needed);
         }
-        const activePrefix = fullLineup.slice(0, needed);
-        const standbyTail = fullLineup.slice(needed);
-
-        if (needed === 1) {
-          const nextLineup: MascotId[] = [pid];
-          for (const m of fullLineup) {
-            if (!nextLineup.includes(m)) nextLineup.push(m);
-            if (nextLineup.length === rosterSlots) break;
-          }
-          ctx.onUpdateConfig({ opponents: nextLineup });
+        const existingIdx = partnerSeatSlots.indexOf(pid);
+        if (existingIdx >= 0) {
+          // TRUE TAP-TO-DESELECT: vacates that exact seat & focuses it (ZERO moving anyone to Seat 1!)
+          partnerSeatSlots[existingIdx] = null;
+          partnerFocusedSlotIdx = existingIdx;
         } else {
-          const existingIdx = activePrefix.indexOf(pid);
-          if (existingIdx > 0) {
-            // Promote tapped seated rival cleanly to Lead Seat 1 (preserving all chosen tablemates!)
-            const prevLead = activePrefix[0];
-            activePrefix[0] = pid;
-            activePrefix[existingIdx] = prevLead;
-          } else if (existingIdx === 0) {
-            // Tapping Lead Seat 1 rotates Seat 2 -> Lead and shifts prior Lead to last seat (zero Hank hijack!)
-            const shifted = activePrefix.shift()!;
-            activePrefix.push(shifted);
-          } else {
-            // Unseated rival: replace current non-lead slot (starts at last seat, NEVER kicks out Lead Seat 1!)
-            const slotIdx = Math.max(1, Math.min(needed - 1, nextNonLeadSlot));
-            const replaced = activePrefix[slotIdx];
-            activePrefix[slotIdx] = pid;
-            if (replaced && !standbyTail.includes(replaced)) {
-              standbyTail.unshift(replaced);
-            }
-            nextNonLeadSlot = slotIdx <= 1 ? needed - 1 : slotIdx - 1;
-          }
-          const nextLineup: MascotId[] = [...activePrefix];
-          for (const m of [...standbyTail, ...fallbackOrder]) {
-            if (!nextLineup.includes(m)) nextLineup.push(m);
-            if (nextLineup.length === 3) break;
-          }
-          ctx.onUpdateConfig({ opponents: nextLineup });
+          const firstEmpty = partnerSeatSlots.indexOf(null);
+          const targetIdx =
+            partnerSeatSlots[partnerFocusedSlotIdx] === null
+              ? partnerFocusedSlotIdx
+              : firstEmpty >= 0
+                ? firstEmpty
+                : Math.max(0, Math.min(needed - 1, partnerFocusedSlotIdx));
+          partnerSeatSlots[targetIdx] = pid;
+          const nextEmpty = partnerSeatSlots.indexOf(null);
+          partnerFocusedSlotIdx = nextEmpty >= 0 ? nextEmpty : targetIdx;
         }
+        ctx.onUpdateConfig({ opponents: materializeOpponentsFromSlots(partnerSeatSlots, cfg.opponents, false) });
         void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         render();
       });
@@ -3668,6 +4230,28 @@ export function renderParlorFolioModal(
       ctx.audioEngine.nextTrack();
       ctx.onUpdateAudio({ currentTrackIndex: ctx.audioEngine.getSettings().currentTrackIndex });
       render();
+    });
+
+    modalRoot.querySelector('[data-toggle-music-loop]')?.addEventListener('click', () => {
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+      const ae = ctx.audioEngine as unknown as {
+        getMusicLoopMode?: () => 'radio' | 'loop_one';
+        setMusicLoopMode?: (m: 'radio' | 'loop_one') => void;
+      };
+      const cur = ae.getMusicLoopMode?.() ?? 'radio';
+      ae.setMusicLoopMode?.(cur === 'loop_one' ? 'radio' : 'loop_one');
+      render();
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-select-track]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.selectTrack);
+        if (!Number.isFinite(idx)) return;
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        ctx.audioEngine.selectTrack?.(idx);
+        ctx.onUpdateAudio({ currentTrackIndex: ctx.audioEngine.getSettings().currentTrackIndex });
+        render();
+      });
     });
 
     const nameInput = modalRoot.querySelector<HTMLInputElement>('[data-player-name]');
@@ -4223,9 +4807,22 @@ export function renderPregameSetupModal(
 ): void {
   let showingInlineRules = false;
   let inlineRulesGameId: GameId = ctx.getConfig().gameId;
+  const initCfg = ctx.getConfig();
+  const initNeededSeats =
+    initCfg.gameId === 'blackjack' ? Math.max(0, initCfg.playerCount - 1) : Math.max(1, initCfg.playerCount - 1);
+  let setupSeatSlots: Array<MascotId | null> = buildInitialSeatSlots(initCfg.opponents, initNeededSeats);
+  let setupFocusedSlotIdx = 0;
+  let didInitialSetupScroll = false;
+  let savedSetupStripScroll: Record<string, number> = {};
+  warmVenueThumbsInBackground();
+  warmDeckThumbsInBackground(true);
 
   let pregameEscAc: AbortController | null = null;
   const close = () => {
+    if (setupSeatSlots.some((s) => s === null)) {
+      const filled = materializeOpponentsFromSlots(setupSeatSlots, ctx.getConfig().opponents, true);
+      ctx.onUpdateConfig({ opponents: filled });
+    }
     pregameEscAc?.abort();
     pregameEscAc = null;
     modalRoot.classList.remove('is-open', 'is-drawer-mode', 'is-spatial-tray');
@@ -4252,6 +4849,10 @@ export function renderPregameSetupModal(
   }
 
   const render = () => {
+    for (const sel of ['[data-testid="setup-venue-strip"]', '[data-testid="setup-deck-strip"]', '[data-testid="setup-cast-strip"]']) {
+      const el = modalRoot.querySelector<HTMLElement>(sel);
+      if (el) savedSetupStripScroll[sel] = el.scrollLeft;
+    }
     ensureParlorTextureVars();
     const cfg = ctx.getConfig() as ClubTableConfigWithHouseRules;
     const pregameHouseRules = resolveActiveHouseRules(cfg, ctx.getSave?.());
@@ -4260,8 +4861,17 @@ export function renderPregameSetupModal(
     const activeVariant = variants.find((v) => v.id === cfg.variantId) ?? variants[0];
     const showAiDifficulty = cfg.gameId !== 'classic_war' || activeVariant.id === 'tactical';
     const canonicalWorld = resolveWorldId(cfg.worldId);
+    const canonicalDeck = resolveDeckId(cfg.deckId);
+    const neededSeats =
+      cfg.gameId === 'blackjack' ? Math.max(0, cfg.playerCount - 1) : Math.max(1, cfg.playerCount - 1);
+    if (setupSeatSlots.length !== neededSeats) {
+      setupSeatSlots = resizeSeatSlots(setupSeatSlots, cfg.opponents, neededSeats);
+    }
+    if (setupFocusedSlotIdx >= Math.max(1, neededSeats)) {
+      setupFocusedSlotIdx = 0;
+    }
     const worldShort = shortVenueLabel(getWorldDef(canonicalWorld).name);
-    const leadRival = getMascotDef(cfg.opponents[0] ?? 'barnaby').name;
+    const leadRival = getMascotDef(setupSeatSlots.find((s) => s !== null) ?? cfg.opponents[0] ?? 'barnaby').name;
 
     modalRoot.classList.add('is-open', 'is-spatial-tray');
     modalRoot.classList.remove('is-drawer-mode');
@@ -4483,13 +5093,162 @@ export function renderPregameSetupModal(
           </div>
         `;
 
+    const isSoloBlackjack = cfg.gameId === 'blackjack' && cfg.playerCount === 1;
+    const activeDealerMascotId: MascotId =
+      (pregameHouseRules.blackjackDealerMascotId as MascotId | undefined) ?? 'bramwell';
+    const setupSeatsSectionHtml = isSoloBlackjack
+      ? `
+        <div class="setup-unified-block" data-testid="setup-dealer-section">
+          <div class="setup-section-head">
+            <span class="setup-section-head__title">House Dealer</span>
+            <span class="setup-section-head__meta">${esc(getMascotDef(activeDealerMascotId).name)}</span>
+          </div>
+          <div class="setup-cast-strip" data-tray-scroll-x="1" data-testid="setup-cast-strip">
+            ${MASCOTS_CATALOG.map((m) => {
+              const isSel = m.id === activeDealerMascotId;
+              const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+              const cameoImg = resolveOfflineSafeImgSrc(
+                withAssetVersion(resolvePublicAssetUrl(m.artPath)),
+                cameoFallback,
+              );
+              return `
+                <button
+                  type="button"
+                  class="setup-cast-chip ${isSel ? 'is-selected' : ''}"
+                  data-setup-dealer="${m.id}"
+                  data-testid="setup-dealer-${m.id}"
+                  aria-pressed="${isSel ? 'true' : 'false'}"
+                >
+                  <span class="setup-cast-chip__img-wrap">
+                    <img class="setup-cast-chip__img" src="${esc(cameoImg.src)}" data-fallback-src="${esc(cameoFallback)}" loading="eager" decoding="sync" alt="${esc(m.name)}" />
+                    ${isSel ? '<span class="setup-cast-chip__badge">Dealer</span>' : ''}
+                  </span>
+                  <span class="setup-cast-chip__name">${esc(m.name)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `
+      : `
+        <div class="setup-unified-block" data-testid="setup-rivals-section">
+          <div class="setup-section-head">
+            <span class="setup-section-head__title">Table Seats <span class="setup-section-head__count">${setupSeatSlots.filter((s) => s !== null).length}/${neededSeats}</span></span>
+            <button type="button" class="setup-randomize-btn" data-setup-randomize="1" data-testid="setup-randomize-seats">↻ Randomize</button>
+          </div>
+          ${renderSeatSlotsBarHtml(setupSeatSlots, setupFocusedSlotIdx, { compact: true })}
+          <div class="setup-cast-strip" data-tray-scroll-x="1" data-testid="setup-cast-strip" aria-label="Tap animal to assign or remove">
+            ${MASCOTS_CATALOG.map((m) => {
+              const seatIdx = setupSeatSlots.indexOf(m.id);
+              const isSeated = seatIdx >= 0;
+              const cameoFallback = getMascotCameoFallbackDataUri(m.name, m.accentColor);
+              const cameoImg = resolveOfflineSafeImgSrc(
+                withAssetVersion(resolvePublicAssetUrl(m.artPath)),
+                cameoFallback,
+              );
+              return `
+                <button
+                  type="button"
+                  class="setup-cast-chip ${isSeated ? 'is-selected' : ''}"
+                  data-setup-pick-rival="${m.id}"
+                  data-testid="setup-rival-${m.id}"
+                  aria-pressed="${isSeated ? 'true' : 'false'}"
+                  aria-label="${esc(m.name)}${isSeated ? ` (Seat ${seatIdx + 1} — tap to deselect)` : ` (tap to place in Seat ${setupFocusedSlotIdx + 1})`}"
+                >
+                  <span class="setup-cast-chip__img-wrap">
+                    <img class="setup-cast-chip__img" src="${esc(cameoImg.src)}" data-fallback-src="${esc(cameoFallback)}" loading="eager" decoding="sync" alt="${esc(m.name)}" />
+                    ${isSeated ? `<span class="setup-cast-chip__badge">S${seatIdx + 1} ×</span>` : ''}
+                  </span>
+                  <span class="setup-cast-chip__name">${esc(m.name)}</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `;
+
+    const setupVenuesStripHtml = `
+      <div class="setup-unified-block" data-testid="setup-venues-section">
+        <div class="setup-section-head">
+          <span class="setup-section-head__title">Location</span>
+          <span class="setup-section-head__meta">${esc(worldShort)}</span>
+        </div>
+        <div class="setup-venue-strip" data-tray-scroll-x="1" data-testid="setup-venue-strip">
+          ${WORLDS_CATALOG.map((w) => {
+            const isSel = w.id === canonicalWorld;
+            const thumbFallback = getVenueThumbFallbackDataUri(w.name, w.feltHex);
+            const thumbImg = resolveOfflineSafeImgSrc(
+              withAssetVersion(resolvePublicAssetUrl(w.backdropPath)),
+              thumbFallback,
+            );
+            return `
+              <button
+                type="button"
+                class="setup-venue-chip ${isSel ? 'is-selected' : ''}"
+                data-setup-world="${w.id}"
+                data-testid="setup-world-${w.id}"
+                aria-pressed="${isSel ? 'true' : 'false'}"
+              >
+                <span class="setup-venue-chip__frame">
+                  <img class="setup-venue-chip__img" src="${esc(thumbImg.src)}" data-fallback-src="${esc(thumbFallback)}" loading="eager" decoding="sync" alt="${esc(w.name)}" />
+                  ${isSel ? '<span class="setup-venue-chip__check" aria-hidden="true">✓</span>' : ''}
+                </span>
+                <span class="setup-venue-chip__name">${esc(shortSetupVenueChipLabel(w.name))}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
+    const setupDecksStripHtml = `
+      <div class="setup-unified-block" data-testid="setup-decks-section">
+        <div class="setup-section-head">
+          <span class="setup-section-head__title">Card Deck</span>
+          <span class="setup-section-head__meta">${esc(shortDeckRailTitle(DECKS_CATALOG.find((d) => d.id === canonicalDeck)?.name ?? "Vegas '74"))}</span>
+        </div>
+        <div class="setup-deck-strip" data-tray-scroll-x="1" data-testid="setup-deck-strip">
+          ${DECKS_CATALOG.filter((d) => !d.isCustomPhoto).map((d) => {
+            const isSel = d.id === canonicalDeck;
+            const queenRaw = resolvePublicAssetUrl(
+              d.plateDir ? `${d.plateDir}/queen_thumb.webp` : './art/decks_v3/vegas_jumbo_1974/queen_thumb.webp',
+            );
+            const backRaw = resolvePublicAssetUrl(
+              d.artPath ?? (d.plateDir ? `${d.plateDir}/back.webp` : './art/decks_v3/vegas_jumbo_1974/back.webp'),
+            );
+            const faceFallback = getDeckFaceFallbackDataUri(d.primaryColor, d.trimColor);
+            const backFallback = getDeckThumbFallbackDataUri(d.primaryColor, d.trimColor, 'back');
+            const isOfflineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
+            const queenSrc = isOfflineNow ? resolveOfflineSafeImgSrc(queenRaw, faceFallback).src : queenRaw;
+            const backSrc = isOfflineNow ? resolveOfflineSafeImgSrc(backRaw, backFallback).src : backRaw;
+            return `
+              <button
+                type="button"
+                class="setup-deck-chip ${isSel ? 'is-selected' : ''}"
+                data-setup-deck="${d.id}"
+                data-testid="setup-deck-${d.id}"
+                aria-pressed="${isSel ? 'true' : 'false'}"
+              >
+                <span class="setup-deck-chip__fan" aria-hidden="true">
+                  <img class="setup-deck-chip__back" src="${esc(backSrc)}" data-fallback-src="${esc(backFallback)}" loading="eager" decoding="sync" alt="" />
+                  <img class="setup-deck-chip__face" src="${esc(queenSrc)}" data-fallback-src="${esc(faceFallback)}" loading="eager" decoding="sync" alt="" />
+                  ${isSel ? '<span class="setup-deck-chip__check">✓</span>' : ''}
+                </span>
+                <span class="setup-deck-chip__name">${esc(shortSetupDeckChipLabel(d.name))}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    `;
+
     modalRoot.innerHTML = `
       <div class="parlor-drawer-backdrop" data-pregame-backdrop="1" aria-hidden="true"></div>
       <section
-        class="spatial-tray spatial-tray--launch spatial-tray--playbill"
+        class="spatial-tray spatial-tray--launch spatial-tray--playbill spatial-tray--unified-setup"
         role="dialog"
         aria-modal="true"
-        aria-label="${esc(gameDef.title)} Deal Options"
+        aria-label="${esc(gameDef.title)} Match Setup"
         data-testid="pregame-setup-modal"
         data-world-id="${esc(canonicalWorld)}"
         style="${getPlaybillStyleAttr(cfg.gameId)}"
@@ -4516,14 +5275,14 @@ export function renderPregameSetupModal(
                           activeVariant.id === 'turbo_blinds'
                             ? '$15/$30 Turbo'
                             : canonicalWorld === 'park_bench' || canonicalWorld === 'kitchen_morning'
-                              ? '$5/$10 Blinds'
+                              ? '$5/$10'
                               : canonicalWorld === 'velvet_club'
-                                ? '$100/$200 Blinds'
-                                : '$25/$50 Blinds';
+                                ? '$100/$200'
+                                : '$25/$50';
                         if (cfg.playerCount <= 2) {
-                          return `Heads-Up vs. ${leadRival} · ${blindTier}`;
+                          return `2P vs. ${leadRival} · ${blindTier}`;
                         }
-                        return `${cfg.playerCount}-Max Table · ${blindTier}${pregameHouseRules.pokerAntes ? ' + Ante' : ''}`;
+                        return `${cfg.playerCount}P · ${blindTier}${pregameHouseRules.pokerAntes ? ' + Ante' : ''}`;
                       })()
                     : leadRival,
               )}</span>
@@ -4547,9 +5306,12 @@ export function renderPregameSetupModal(
           </div>
         </header>
 
-        <div class="spatial-hairline-sheet spatial-hairline-sheet--compact spatial-hairline-sheet--launch" data-folio-body="1">
-          <div class="launch-rows-col">
+        <div class="spatial-hairline-sheet spatial-hairline-sheet--compact spatial-hairline-sheet--launch spatial-hairline-sheet--unified-setup" data-folio-body="1">
+          <div class="launch-rows-col launch-rows-col--unified">
             ${row1Html}
+            ${setupSeatsSectionHtml}
+            ${setupVenuesStripHtml}
+            ${setupDecksStripHtml}
 
             <div class="hairline-row hairline-row--wrap" data-launch-row="2">
               <span class="hairline-row__label">Ruleset</span>
@@ -4572,15 +5334,15 @@ export function renderPregameSetupModal(
 
             ${aiRowHtml}
           </div>
+        </div>
 
-          <div class="spatial-tray__deal-row">
-            <button
-              type="button"
-              class="spatial-primary-btn spatial-primary-btn--wide"
-              data-pregame-deal="1"
-              data-testid="pregame-deal-btn"
-            >Deal ${esc(gameDef.title)}</button>
-          </div>
+        <div class="spatial-tray__deal-row spatial-tray__deal-row--sticky">
+          <button
+            type="button"
+            class="spatial-primary-btn spatial-primary-btn--wide"
+            data-pregame-deal="1"
+            data-testid="pregame-deal-btn"
+          >Deal ${esc(gameDef.title)} ▸</button>
         </div>
       </section>
     `;
@@ -4606,8 +5368,15 @@ export function renderPregameSetupModal(
     modalRoot.querySelector('[data-pregame-deal]')?.addEventListener('click', () => {
       const latestCfg = ctx.getConfig();
       const latestVariants = getVariantsForGame(latestCfg.gameId);
+      const patch: Partial<ClubTableConfig> = {};
       if (!latestVariants.some((v) => v.id === latestCfg.variantId)) {
-        ctx.onUpdateConfig({ variantId: latestVariants[0].id });
+        patch.variantId = latestVariants[0].id;
+      }
+      if (setupSeatSlots.length > 0) {
+        patch.opponents = materializeOpponentsFromSlots(setupSeatSlots, latestCfg.opponents, true);
+      }
+      if (Object.keys(patch).length > 0) {
+        ctx.onUpdateConfig(patch);
       }
       void ctx.audioEngine.play('card_riffle');
       ctx.onDeal();
@@ -4617,6 +5386,122 @@ export function renderPregameSetupModal(
         document.body.classList.remove('has-modal-open');
       }
     });
+
+    // [Stage 5 #2+#9] Wire Unified Match Setup Seat Slots (True Tap-to-Deselect), Randomize, Venue, & Deck Strips
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-focus-seat]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const idx = Number(b.dataset.focusSeat);
+        if (Number.isFinite(idx) && idx >= 0 && idx < setupSeatSlots.length) {
+          setupFocusedSlotIdx = idx;
+          void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+          render();
+        }
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-clear-seat]').forEach((b) => {
+      b.addEventListener('click', (evt) => {
+        evt.stopPropagation();
+        const idx = Number(b.dataset.clearSeat);
+        if (Number.isFinite(idx) && idx >= 0 && idx < setupSeatSlots.length) {
+          setupSeatSlots[idx] = null;
+          setupFocusedSlotIdx = idx;
+          ctx.onUpdateConfig({ opponents: materializeOpponentsFromSlots(setupSeatSlots, cfg.opponents, false) });
+          void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+          render();
+        }
+      });
+    });
+
+    modalRoot.querySelector('[data-setup-randomize]')?.addEventListener('click', () => {
+      setupSeatSlots = pickRandomSeatSlots(neededSeats);
+      setupFocusedSlotIdx = 0;
+      ctx.onUpdateConfig({ opponents: materializeOpponentsFromSlots(setupSeatSlots, cfg.opponents, true) });
+      void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+      render();
+    });
+
+    if (!didInitialSetupScroll) {
+      didInitialSetupScroll = true;
+      const centerSelectedInStrip = (stripSel: string) => {
+        const strip = modalRoot.querySelector<HTMLElement>(stripSel);
+        const sel = strip?.querySelector<HTMLElement>('.is-selected');
+        if (strip && sel && strip.scrollWidth > strip.clientWidth + 4) {
+          strip.scrollLeft = Math.max(0, Math.round(sel.offsetLeft - (strip.clientWidth - sel.clientWidth) * 0.5));
+          savedSetupStripScroll[stripSel] = strip.scrollLeft;
+        }
+      };
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(() => {
+          centerSelectedInStrip('[data-testid="setup-venue-strip"]');
+          centerSelectedInStrip('[data-testid="setup-deck-strip"]');
+        });
+      }
+    } else {
+      for (const [sel, left] of Object.entries(savedSetupStripScroll)) {
+        const strip = modalRoot.querySelector<HTMLElement>(sel);
+        if (strip && left > 0) strip.scrollLeft = left;
+      }
+    }
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-setup-pick-rival]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const pid = b.dataset.setupPickRival as MascotId;
+        if (neededSeats <= 0) return;
+        const existingIdx = setupSeatSlots.indexOf(pid);
+        if (existingIdx >= 0) {
+          // TRUE TAP-TO-DESELECT: vacates that exact seat & focuses it!
+          setupSeatSlots[existingIdx] = null;
+          setupFocusedSlotIdx = existingIdx;
+        } else {
+          const firstEmpty = setupSeatSlots.indexOf(null);
+          const targetIdx =
+            setupSeatSlots[setupFocusedSlotIdx] === null
+              ? setupFocusedSlotIdx
+              : firstEmpty >= 0
+                ? firstEmpty
+                : Math.max(0, Math.min(neededSeats - 1, setupFocusedSlotIdx));
+          setupSeatSlots[targetIdx] = pid;
+          const nextEmpty = setupSeatSlots.indexOf(null);
+          setupFocusedSlotIdx = nextEmpty >= 0 ? nextEmpty : targetIdx;
+        }
+        ctx.onUpdateConfig({ opponents: materializeOpponentsFromSlots(setupSeatSlots, cfg.opponents, false) });
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-setup-dealer]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const did = b.dataset.setupDealer as MascotId;
+        const patch = { blackjackDealerMascotId: did } as Partial<HouseRulesOptions>;
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        if (ctx.onUpdateHouseRules) {
+          ctx.onUpdateHouseRules(patch);
+        } else {
+          ctx.onUpdateConfig({ houseRules: { ...pregameHouseRules, ...patch } });
+        }
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-setup-world]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        ctx.onUpdateConfig({ worldId: b.dataset.setupWorld as WorldId });
+        render();
+      });
+    });
+
+    modalRoot.querySelectorAll<HTMLButtonElement>('[data-setup-deck]').forEach((b) => {
+      b.addEventListener('click', () => {
+        void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
+        ctx.onUpdateConfig({ deckId: b.dataset.setupDeck as DeckId });
+        render();
+      });
+    });
+
+    hydrateOfflineSafeImages(modalRoot);
 
     modalRoot.querySelectorAll<HTMLButtonElement>('[data-pregame-variant]').forEach((b) => {
       b.addEventListener('click', () => {
@@ -4645,7 +5530,13 @@ export function renderPregameSetupModal(
       b.addEventListener('click', () => {
         void ctx.audioEngine.playMenuUiFoley?.('toggle_snap');
         const pc = Number(b.dataset.pregameSeats) as ClubTableConfig['playerCount'];
-        ctx.onUpdateConfig({ playerCount: pc });
+        const nextNeeded = cfg.gameId === 'blackjack' ? Math.max(0, pc - 1) : Math.max(1, pc - 1);
+        setupSeatSlots = resizeSeatSlots(setupSeatSlots, cfg.opponents, nextNeeded);
+        setupFocusedSlotIdx = Math.min(setupFocusedSlotIdx, Math.max(0, nextNeeded - 1));
+        ctx.onUpdateConfig({
+          playerCount: pc,
+          opponents: materializeOpponentsFromSlots(setupSeatSlots, cfg.opponents, false),
+        });
         render();
       });
     });

@@ -26,6 +26,8 @@ import {
   recoverGoFishStuckState,
 } from './rules';
 
+const MAX_GO_FISH_UNDO_DEPTH = 6;
+
 interface UndoSnapshot {
   state: GameState;
   cpuMemories: Record<string, CpuMemory>;
@@ -244,6 +246,9 @@ export class GoFishSession {
       this.undoStack = [];
     } else {
       this.undoStack.push(snapshot);
+      if (this.undoStack.length > MAX_GO_FISH_UNDO_DEPTH) {
+        this.undoStack.shift();
+      }
     }
     this.state = nextState;
     this.syncCpuMemories();
@@ -282,6 +287,9 @@ export class GoFishSession {
       this.undoStack = [];
     } else {
       this.undoStack.push(snapshot);
+      if (this.undoStack.length > MAX_GO_FISH_UNDO_DEPTH) {
+        this.undoStack.shift();
+      }
     }
     this.state = nextState;
     this.syncCpuMemories();
@@ -342,6 +350,9 @@ export class GoFishSession {
       this.undoStack = [];
     } else {
       this.undoStack.push(snapshot);
+      if (this.undoStack.length > MAX_GO_FISH_UNDO_DEPTH) {
+        this.undoStack.shift();
+      }
     }
     this.state = nextState;
     this.syncCpuMemories();
@@ -385,7 +396,7 @@ export class GoFishSession {
    * without mutating state so live play can announce Beat 1 (`GUS → CLEO: "Do you have any 7s?"`)
    * before resolving Beat 2 (`CLEO: "Go Fish!"` / `CLEO gives two 7s!`).
    */
-  previewCpuAction(): GoFishAction | null {
+  previewCpuAction(temperament: 'calm' | 'tilted' | 'ice_cold' = 'calm'): GoFishAction | null {
     const active = this.getActivePlayer();
     if (
       !active ||
@@ -400,7 +411,7 @@ export class GoFishSession {
       this.cpuMemories[active.id] ??
       createCpuMemory(active.id, this.state.config.difficulty, this.state.handNumber);
     const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x637075);
-    return chooseCpuAction(view, memory, rng);
+    return chooseCpuAction(view, memory, rng, temperament);
   }
 
   /**
@@ -433,7 +444,10 @@ export class GoFishSession {
     return { action, newEvents, state: this.state };
   }
 
-  stepCpuTurn(options?: { pauseBeforeCpuPondDraw?: boolean }): SessionStepResult {
+  stepCpuTurn(options?: {
+    pauseBeforeCpuPondDraw?: boolean;
+    temperament?: 'calm' | 'tilted' | 'ice_cold';
+  }): SessionStepResult {
     const active = this.getActivePlayer();
     if (
       !active ||
@@ -450,7 +464,7 @@ export class GoFishSession {
       createCpuMemory(active.id, this.state.config.difficulty, this.state.handNumber);
 
     const rng = createGameRng(this.state.config.seed, this.state.seedState, 0x637075);
-    const action = chooseCpuAction(view, memory, rng);
+    const action = chooseCpuAction(view, memory, rng, options?.temperament ?? 'calm');
 
     const prevSeq = this.state.history.length;
     this.state = applyGoFishAction(this.state, action, rng, options);

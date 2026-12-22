@@ -1,18 +1,26 @@
 import { MUSIC_TRACKS } from '../audio/manifest';
-import { ACHIEVEMENTS_CATALOG, COLLECTOR_UNLOCKS_CATALOG } from '../core/catalog';
+import { ACHIEVEMENTS_CATALOG, COLLECTOR_UNLOCKS_CATALOG, resolveWorldId } from '../core/catalog';
 import { computeDailyStreak, getLocalDateKey } from '../core/daily';
 import type {
   AudioSettings,
   CameraMode,
   CameraViewMode,
+  CanonicalWorldId,
+  CareerSnapshot,
+  ClubCareerState,
+  ClubTourStopDef,
+  ClubTourStopStatus,
   DailyChallengeRecord,
   DeckId,
+  DifficultyTier,
+  GameCareerRecord,
   GameId,
   GameState,
   HandednessMode,
   MascotId,
   PokerStareDownTellType,
   PostHandAnalysis,
+  RivalCareerRecord,
   RivalReadDossierEntry,
   SaveState,
   WorldId,
@@ -30,6 +38,243 @@ import {
 } from '../games/BroadcastTelemetryContract';
 
 export const SAVE_STORAGE_KEY = 'the_classics_save_v1';
+
+export const DEFAULT_CLUB_BANKROLL = 1000;
+export const DAILY_HOUSE_RELOAD_AMOUNT = 500;
+export const DAILY_HOUSE_RELOAD_FLOOR = 1000;
+
+export const CLUB_TOUR_STOPS: readonly ClubTourStopDef[] = [
+  {
+    index: 0,
+    worldId: 'park_bench',
+    title: 'Park Bench Amateur',
+    subtitle: 'Riverside tables & friendly wagers',
+    minEarnings: 0,
+  },
+  {
+    index: 1,
+    worldId: 'kitchen_morning',
+    title: 'Morning Kitchen Regular',
+    subtitle: 'Coffee-pot stakes & house rules',
+    minEarnings: 1500,
+  },
+  {
+    index: 2,
+    worldId: 'aquarium_slate',
+    title: 'Aquarium Circuit',
+    subtitle: 'Deep-glass lounge circuit tables',
+    minEarnings: 4000,
+  },
+  {
+    index: 3,
+    worldId: 'conservatory_hearth',
+    title: 'Glass Conservatory Classic',
+    subtitle: 'Fireside tournament regulars',
+    minEarnings: 9000,
+  },
+  {
+    index: 4,
+    worldId: 'pullman_express',
+    title: 'Pullman Invitational',
+    subtitle: 'Private lounge-car championship play',
+    minEarnings: 18000,
+  },
+  {
+    index: 5,
+    worldId: 'velvet_club',
+    title: 'Velvet Club High-Roller',
+    subtitle: 'Penthouse skyline championship tier',
+    minEarnings: 35000,
+  },
+] as const;
+
+const ALL_TEN_MASCOTS_CAREER: readonly MascotId[] = [
+  'barnaby',
+  'vesper',
+  'bramwell',
+  'clover',
+  'mochi',
+  'pip',
+  'aldous',
+  'rocco',
+  'peacock',
+  'chameleon',
+] as const;
+
+export function resolveCareerTierIndex(lifetimeEarnings: number): number {
+  const safe = Number.isFinite(lifetimeEarnings) ? Math.max(0, lifetimeEarnings) : 0;
+  let tier = 0;
+  for (const stop of CLUB_TOUR_STOPS) {
+    if (safe >= stop.minEarnings) {
+      tier = stop.index;
+    }
+  }
+  return tier;
+}
+
+export const VENUE_BOSS_BY_WORLD: Readonly<
+  Record<CanonicalWorldId, { mascotId: MascotId; title: string }>
+> = {
+  park_bench: { mascotId: 'barnaby', title: 'Park Bench Boss · Gus' },
+  kitchen_morning: { mascotId: 'mochi', title: 'Kitchen Regular Boss · Hank' },
+  aquarium_slate: { mascotId: 'aldous', title: 'Aquarium Circuit Boss · Shelldon' },
+  conservatory_hearth: { mascotId: 'bramwell', title: 'Conservatory Boss · Hector' },
+  pullman_express: { mascotId: 'rocco', title: 'Pullman Express Boss · Rocco' },
+  velvet_club: { mascotId: 'vesper', title: 'Velvet High-Roller Boss · Cleo' },
+} as const;
+
+const VALID_CANONICAL_WORLDS_FOR_SAVE = new Set<CanonicalWorldId>([
+  'park_bench',
+  'kitchen_morning',
+  'aquarium_slate',
+  'conservatory_hearth',
+  'pullman_express',
+  'velvet_club',
+]);
+
+export function resolveHotStreakMultiplier(hotStreakCount: number): number {
+  const safe = Number.isFinite(hotStreakCount) ? Math.max(0, Math.floor(hotStreakCount)) : 0;
+  if (safe >= 4) return 3;
+  if (safe === 3) return 2;
+  if (safe === 2) return 1.5;
+  return 1;
+}
+
+export function createDefaultCareerState(startingBankroll = DEFAULT_CLUB_BANKROLL): ClubCareerState {
+  return {
+    clubBankroll: Math.max(0, Math.floor(startingBankroll)),
+    lifetimeEarnings: 0,
+    netCareerProfit: 0,
+    bestSinglePayday: 0,
+    biggestPotWon: 0,
+    careerTierIndex: 0,
+    hotStreakCount: 0,
+    hotStreakMultiplier: 1,
+    defeatedVenueBosses: [],
+    rivalRecords: {},
+    gameRecords: {},
+  };
+}
+
+function normalizeCareerState(
+  rawCareer: unknown,
+  stats: SaveState['stats'],
+): ClubCareerState {
+  const inferredBankroll =
+    typeof stats.pokerBankroll === 'number' && stats.pokerBankrollInitialized
+      ? Math.max(0, Math.floor(stats.pokerBankroll))
+      : typeof stats.blackjackBankroll === 'number' && Number.isFinite(stats.blackjackBankroll)
+        ? Math.max(0, Math.floor(stats.blackjackBankroll))
+        : DEFAULT_CLUB_BANKROLL;
+  const def = createDefaultCareerState(inferredBankroll);
+  if (!rawCareer || typeof rawCareer !== 'object') {
+    const legacyProfit = inferredBankroll - DEFAULT_CLUB_BANKROLL;
+    if (legacyProfit > 0) {
+      def.lifetimeEarnings = legacyProfit;
+      def.netCareerProfit = legacyProfit;
+      def.careerTierIndex = resolveCareerTierIndex(legacyProfit);
+    }
+    // Seed per-game win counts from legacy stats.gamesWonByGame for 100% seamless migration!
+    if (stats.gamesWonByGame) {
+      for (const gid of ALL_EIGHT_GAMES) {
+        const w = nonNegInt(stats.gamesWonByGame[gid]);
+        if (w > 0) {
+          def.gameRecords[gid] = {
+            played: w,
+            wins: w,
+            losses: 0,
+            netChips: 0,
+            bestPayday: 0,
+          };
+        }
+      }
+    }
+    return def;
+  }
+  const rec = rawCareer as Record<string, unknown>;
+  const clubBankroll =
+    typeof rec.clubBankroll === 'number' && Number.isFinite(rec.clubBankroll)
+      ? Math.max(0, Math.floor(rec.clubBankroll))
+      : def.clubBankroll;
+  const lifetimeEarnings = nonNegInt(rec.lifetimeEarnings, 0);
+  const netCareerProfit =
+    typeof rec.netCareerProfit === 'number' && Number.isFinite(rec.netCareerProfit)
+      ? Math.round(rec.netCareerProfit)
+      : 0;
+  const bestSinglePayday = nonNegInt(rec.bestSinglePayday, 0);
+  const biggestPotWon = nonNegInt(rec.biggestPotWon, 0);
+  const careerTierIndex = Math.max(
+    resolveCareerTierIndex(lifetimeEarnings),
+    Math.min(CLUB_TOUR_STOPS.length - 1, nonNegInt(rec.careerTierIndex, 0)),
+  );
+  const hotStreakCount = nonNegInt(rec.hotStreakCount, 0);
+  const hotStreakMultiplier = resolveHotStreakMultiplier(hotStreakCount);
+  const defeatedVenueBosses: CanonicalWorldId[] = Array.isArray(rec.defeatedVenueBosses)
+    ? Array.from(
+        new Set(
+          (rec.defeatedVenueBosses as unknown[])
+            .filter((w): w is string => typeof w === 'string')
+            .map((w) => resolveWorldId(w as WorldId))
+            .filter((w): w is CanonicalWorldId => VALID_CANONICAL_WORLDS_FOR_SAVE.has(w)),
+        ),
+      )
+    : [];
+  const rivalRecords: ClubCareerState['rivalRecords'] = {};
+  if (rec.rivalRecords && typeof rec.rivalRecords === 'object') {
+    for (const [k, v] of Object.entries(rec.rivalRecords as Record<string, unknown>)) {
+      if (!VALID_MASCOT_IDS_FOR_SAVE.has(k as MascotId) || !v || typeof v !== 'object') continue;
+      const rv = v as Record<string, unknown>;
+      rivalRecords[k as MascotId] = {
+        wins: nonNegInt(rv.wins, 0),
+        losses: nonNegInt(rv.losses, 0),
+        netChips:
+          typeof rv.netChips === 'number' && Number.isFinite(rv.netChips)
+            ? Math.round(rv.netChips)
+            : 0,
+      };
+    }
+  }
+  const gameRecords: ClubCareerState['gameRecords'] = {};
+  if (rec.gameRecords && typeof rec.gameRecords === 'object') {
+    for (const gid of ALL_EIGHT_GAMES) {
+      const gv = (rec.gameRecords as Record<string, unknown>)[gid];
+      if (!gv || typeof gv !== 'object') continue;
+      const gRec = gv as Record<string, unknown>;
+      gameRecords[gid] = {
+        played: nonNegInt(gRec.played, 0),
+        wins: nonNegInt(gRec.wins, 0),
+        losses: nonNegInt(gRec.losses, 0),
+        netChips:
+          typeof gRec.netChips === 'number' && Number.isFinite(gRec.netChips)
+            ? Math.round(gRec.netChips)
+            : 0,
+        bestPayday: nonNegInt(gRec.bestPayday, 0),
+      };
+    }
+  }
+  return {
+    clubBankroll,
+    lifetimeEarnings,
+    netCareerProfit,
+    bestSinglePayday,
+    biggestPotWon,
+    careerTierIndex,
+    hotStreakCount,
+    hotStreakMultiplier,
+    defeatedVenueBosses,
+    ...(typeof rec.lastDailyReloadDateKey === 'string' && rec.lastDailyReloadDateKey.trim()
+      ? { lastDailyReloadDateKey: rec.lastDailyReloadDateKey.trim().slice(0, 16) }
+      : {}),
+    ...(typeof rec.lastHandCareerDelta === 'number' && Number.isFinite(rec.lastHandCareerDelta)
+      ? { lastHandCareerDelta: Math.round(rec.lastHandCareerDelta) }
+      : {}),
+    ...(typeof rec.lastHandCareerLabel === 'string' && rec.lastHandCareerLabel.trim()
+      ? { lastHandCareerLabel: rec.lastHandCareerLabel.trim().slice(0, 64) }
+      : {}),
+    rivalRecords,
+    gameRecords,
+  };
+}
 
 /** Canonical Vertical Slice Hero Defaults (clean fresh boot: Pullman Express + Vegas Strip Jumbo '74). */
 export const DEFAULT_HERO_WORLD_ID: WorldId = 'pullman_express';
@@ -764,6 +1009,7 @@ export function createDefaultSaveState(): ExtendedSaveState {
     dailyHistory: {},
     dailyStreak: 0,
     rivalReadDossier: {},
+    career: createDefaultCareerState(DEFAULT_CLUB_BANKROLL),
   };
 }
 
@@ -1017,6 +1263,7 @@ export function migrateSaveState(raw: unknown, todayKey?: string): ExtendedSaveS
     dailyStreak: computeDailyStreak(dailyHistory, todayKey),
     rivalReadDossier: normalizeRivalReadDossier(obj.rivalReadDossier),
   };
+  migrated.career = normalizeCareerState(obj.career, migrated.stats);
 
   return migrated;
 }
@@ -1328,6 +1575,11 @@ export interface SaveProgressionOutcome {
   save: ExtendedSaveState;
   newlyUnlockedAchievements: string[];
   newlyUnlockedCollectors: string[];
+  /** Stage 5 Unified Career chip delta awarded on this completion (optional for backward compat). */
+  careerDeltaChips?: number;
+  careerBreakdownLabel?: string;
+  promotedToTier?: string | null;
+  careerSnapshot?: CareerSnapshot;
 }
 
 export interface UniversalHandMilestones {
@@ -1365,8 +1617,20 @@ export interface UniversalHandMilestones {
   blackjackDoubleWin?: boolean;
   /** Casino Blackjack: human split a pair and won every split hand on the same deal. */
   blackjackSplitSweep?: boolean;
+  /** Classic War: human won at least one War clash during the match. */
+  warClashWon?: boolean;
+  /** Crazy Eights: human emptied hand cleanly for a sweep win. */
+  crazyCleanSweep?: boolean;
+  /** Gin Rummy: human laid down a 11-card Big Gin (0 deadwood, no layoffs). */
+  ginBigGin?: boolean;
+  /** Go Fish: human scored a public-memory snipe off a rival's prior ask. */
+  goFishMemorySnipe?: boolean;
+  /** Texas Hold'em: human won a pot that knocked out a rival stack to $0. */
+  pokerKnockout?: boolean;
   /** Optional updated persistent chip bankroll after a Hold'em or Blackjack hand. */
   pokerBankrollAfter?: number;
+  /** Signed single-hand Hold'em table net chips (e.g. +57 on a $500 buy-in table -> adds +57 to Club Bankroll without overwriting!). */
+  pokerHandNetChips?: number;
   blackjackBankrollAfter?: number;
 }
 
@@ -1383,6 +1647,16 @@ export interface UniversalMatchProgressOptions {
   milestones?: UniversalHandMilestones;
   /** Internal flag set by `recordUniversalHandMilestones` so mid-hand feats never inflate round/streak stats. */
   isMidHandMilestoneOnly?: boolean;
+  /** Stage 5 Unified Career metadata: seated rivals for H2H record tracking, difficulty, and casino chip deltas. */
+  opponents?: MascotId[];
+  difficulty?: DifficultyTier;
+  worldId?: WorldId;
+  /** True on a tie/push hand so Hot Streak holds instead of resetting to 0. */
+  isPush?: boolean;
+  casinoNetChips?: number;
+  potWonChips?: number;
+  signatureBonusLabel?: string;
+  signatureBonusChips?: number;
 }
 
 const ALL_EIGHT_GAMES: readonly GameId[] = [
@@ -1670,6 +1944,25 @@ export function recordHandCompletion(
     accuracyPct: analysis.totalDecisions > 0 ? analysis.decisionAccuracyPct : undefined,
   });
 
+  const careerRes = applyCareerPayoutToSave(outcome.save, {
+    gameId: 'go_fish',
+    won: isMatchOver ? humanWonMatch : analysis.winnerId === humanId,
+    isMatchOver,
+    playerCount: state.config.playerCount,
+    difficulty: state.config.difficulty,
+    opponents: state.config.opponents,
+    signatureBonusChips:
+      handHooksWon > 0 ? 60 : handCleanOuts > 0 ? 50 : handBooks >= 3 ? 40 : 0,
+    signatureBonusLabel:
+      handHooksWon > 0
+        ? 'Hook ×2 Bonus'
+        : handCleanOuts > 0
+          ? 'Clean-Out Bonus'
+          : handBooks >= 3
+            ? 'Book Run'
+            : undefined,
+  });
+
   save = writeSaveState(outcome.save);
   const newlyAchievements = [...outcome.newlyUnlockedAchievements];
   const newlyCollectors = [...outcome.newlyUnlockedCollectors];
@@ -1704,6 +1997,10 @@ export function recordHandCompletion(
     save,
     newlyUnlockedAchievements: newlyAchievements,
     newlyUnlockedCollectors: newlyCollectors,
+    careerDeltaChips: careerRes.deltaChips,
+    careerBreakdownLabel: careerRes.breakdownLabel,
+    promotedToTier: careerRes.promotedToTier,
+    careerSnapshot: getCareerSnapshot(save),
   };
 }
 
@@ -1755,14 +2052,446 @@ export function updateSavedCasinoBankroll(
   chips: number,
 ): ExtendedSaveState {
   const save = loadSaveState();
-  const clamped = Math.max(0, Math.floor(Number.isFinite(chips) ? chips : 1000));
+  const clamped = Math.max(0, Math.floor(Number.isFinite(chips) ? chips : DEFAULT_CLUB_BANKROLL));
+  const prevBankroll = save.career?.clubBankroll ?? save.stats.blackjackBankroll ?? DEFAULT_CLUB_BANKROLL;
+  const delta = clamped - prevBankroll;
   if (gameId === 'poker_holdem') {
     save.stats.pokerBankroll = clamped;
     save.stats.pokerBankrollInitialized = true;
+    save.stats.blackjackBankroll = clamped;
   } else {
     save.stats.blackjackBankroll = clamped;
+    if (save.stats.pokerBankrollInitialized) {
+      save.stats.pokerBankroll = clamped;
+    }
   }
+  const career = normalizeCareerState(save.career, save.stats);
+  career.clubBankroll = clamped;
+  if (delta !== 0) {
+    career.netCareerProfit += delta;
+    if (delta > 0) {
+      career.lifetimeEarnings += delta;
+      career.bestSinglePayday = Math.max(career.bestSinglePayday, delta);
+      career.careerTierIndex = Math.max(
+        career.careerTierIndex,
+        resolveCareerTierIndex(career.lifetimeEarnings),
+      );
+    }
+  }
+  save.career = career;
   return writeSaveState(save);
+}
+
+export interface ComputeClassicClubPayoutInput {
+  gameId: GameId;
+  won: boolean;
+  isMatchOver: boolean;
+  playerCount?: number;
+  difficulty?: DifficultyTier;
+  /** Signed chip net delta for Poker / Blackjack (used directly when provided). */
+  casinoNetChips?: number;
+  /** Optional bonus chips for signature feats (Shoot the Moon, Gin, Undercut, Double War, Hook x2). */
+  signatureBonusChips?: number;
+  signatureBonusLabel?: string;
+  /** Optional milestones used to infer signature bonuses automatically when explicit bonus omitted. */
+  milestones?: UniversalHandMilestones;
+}
+
+export function computeClassicClubPayout(input: ComputeClassicClubPayoutInput): {
+  payoutChips: number;
+  breakdownLabel: string;
+} {
+  if (
+    (input.gameId === 'poker_holdem' || input.gameId === 'blackjack') &&
+    typeof input.casinoNetChips === 'number' &&
+    Number.isFinite(input.casinoNetChips)
+  ) {
+    const net = Math.round(input.casinoNetChips);
+    const inferredPokerBounty =
+      input.gameId === 'poker_holdem' && input.won
+        ? inferSignatureBonusFromMilestones(input.milestones)
+        : { chips: 0 };
+    const bountyChips =
+      input.gameId === 'poker_holdem' && input.won
+        ? Math.max(0, Math.round(input.signatureBonusChips ?? inferredPokerBounty.chips))
+        : 0;
+    const bountyLabel = input.signatureBonusLabel ?? inferredPokerBounty.label;
+    const total = net + bountyChips;
+    const sign = total >= 0 ? '+' : '-';
+    const abs = Math.abs(total).toLocaleString('en-US');
+    const gameLabel = input.gameId === 'poker_holdem' ? 'Hold’em' : 'Blackjack';
+    return {
+      payoutChips: total,
+      breakdownLabel:
+        bountyChips > 0 && bountyLabel
+          ? `${gameLabel} ${sign}$${abs} (incl. ${bountyLabel} +$${bountyChips})`
+          : total === 0
+            ? `${gameLabel} Push ($0)`
+            : `${gameLabel} ${sign}$${abs}`,
+    };
+  }
+
+  const players = Math.max(2, Math.min(6, input.playerCount ?? 2));
+  const diffMult =
+    input.difficulty === 'master' ? 1.5 : input.difficulty === 'relaxed' ? 0.85 : 1.0;
+  const seatMult = 1 + (players - 2) * 0.25;
+  const inferred = inferSignatureBonusFromMilestones(input.milestones);
+  const sigBonus = Math.max(0, Math.round(input.signatureBonusChips ?? inferred.chips));
+  const sigLabel = input.signatureBonusLabel ?? inferred.label;
+
+  let baseChips = 0;
+  if (input.won) {
+    baseChips = input.isMatchOver
+      ? Math.round((150 * seatMult * diffMult) / 5) * 5
+      : Math.round((50 * seatMult * diffMult) / 5) * 5;
+  } else if (input.isMatchOver && players >= 3) {
+    // Table participation / runner-up purse on multi-rival matches so long sessions stay rewarding
+    baseChips = 20;
+  }
+
+  const total = baseChips + sigBonus;
+  const labelCore = input.won
+    ? input.isMatchOver
+      ? 'Club Match Prize'
+      : 'Hand Prize'
+    : baseChips > 0
+      ? 'Table Purse'
+      : 'No Prize';
+  const breakdownLabel =
+    sigBonus > 0 && sigLabel
+      ? `${labelCore} + ${sigLabel} (+$${total})`
+      : total > 0
+        ? `${labelCore} +$${total}`
+        : labelCore;
+  return { payoutChips: total, breakdownLabel };
+}
+
+export interface RecordMatchCareerPayoutInput {
+  gameId: GameId;
+  won: boolean;
+  /** True on a tie/push hand so Hot Streak holds instead of resetting to 0. */
+  isPush?: boolean;
+  isMatchOver?: boolean;
+  playerCount?: number;
+  difficulty?: DifficultyTier;
+  worldId?: WorldId;
+  opponents?: MascotId[];
+  /** Signed casino chip net delta for Hold'em / Blackjack (or explicit classic chip override). */
+  casinoNetChips?: number;
+  /** Optional pot size won (updates `biggestPotWon`). */
+  potWonChips?: number;
+  /** Optional explicit bankroll snapshot after a Poker/BJ hand (authoritative sync). */
+  bankrollAfterOverride?: number;
+  signatureBonusChips?: number;
+  signatureBonusLabel?: string;
+  /** Optional milestones used to derive automatic signature bonuses when none explicitly passed. */
+  milestones?: UniversalHandMilestones;
+}
+
+function inferSignatureBonusFromMilestones(
+  milestones?: UniversalHandMilestones,
+): { chips: number; label?: string } {
+  if (!milestones) return { chips: 0 };
+  if (milestones.pokerKnockout) return { chips: 150, label: 'Knockout Bounty' };
+  if (milestones.pokerBluffWon) return { chips: 100, label: 'Bluff Master' };
+  if (milestones.pokerHeroCall) return { chips: 100, label: 'Hero Call Bounty' };
+  if (milestones.pokerMonsterHand) return { chips: 150, label: 'Monster Hand' };
+  if (milestones.goFishMemorySnipe) return { chips: 75, label: 'Memory Snipe' };
+  if (milestones.heartsShotMoon) return { chips: 250, label: 'Shot the Moon' };
+  if (milestones.ginUndercut) return { chips: 150, label: 'Gin Undercut' };
+  if (milestones.ginBigGin) return { chips: 150, label: 'Big Gin Bounty' };
+  if (milestones.ginPureGin) return { chips: 100, label: 'Pure Gin' };
+  if (milestones.warDoubleWarWon) return { chips: 120, label: 'Double War' };
+  if (milestones.warRoyalHeist) return { chips: 75, label: 'Royal Spoils' };
+  if (milestones.warClashWon) return { chips: 50, label: 'War Spoils' };
+  if (milestones.oldMaidFinalStandOffWon) return { chips: 75, label: 'Final-2 Escape' };
+  if (milestones.oldMaidTellRead) return { chips: 50, label: 'Tell-Hunter Read' };
+  if (milestones.heartsZeroHand) return { chips: 60, label: 'Clean Hearts Hand' };
+  if (milestones.crazyWildCloser) return { chips: 50, label: 'Wild-8 Closer' };
+  if (milestones.crazyCleanSweep) return { chips: 40, label: 'Clean Sweep' };
+  if (milestones.heartsJackDiamonds) return { chips: 40, label: 'Jack of Diamonds' };
+  return { chips: 0 };
+}
+
+function applyCareerPayoutToSave(
+  save: ExtendedSaveState,
+  input: RecordMatchCareerPayoutInput,
+): { deltaChips: number; breakdownLabel: string; promotedToTier: string | null } {
+  const career = normalizeCareerState(save.career, save.stats);
+  const prevBankroll = career.clubBankroll;
+  const effectiveCasinoNetChips =
+    typeof input.casinoNetChips === 'number' && Number.isFinite(input.casinoNetChips)
+      ? input.casinoNetChips
+      : (input.gameId === 'poker_holdem' || input.gameId === 'blackjack') &&
+          typeof input.bankrollAfterOverride === 'number' &&
+          Number.isFinite(input.bankrollAfterOverride)
+        ? Math.round(input.bankrollAfterOverride - prevBankroll)
+        : undefined;
+  const inferredSig = inferSignatureBonusFromMilestones(input.milestones);
+  const sigChips = input.signatureBonusChips ?? inferredSig.chips;
+  const sigLabel = input.signatureBonusLabel ?? inferredSig.label;
+  const computed = computeClassicClubPayout({
+    gameId: input.gameId,
+    won: input.won,
+    isMatchOver: input.isMatchOver ?? true,
+    playerCount: input.playerCount,
+    difficulty: input.difficulty,
+    casinoNetChips: effectiveCasinoNetChips,
+    signatureBonusChips: sigChips,
+    signatureBonusLabel: sigLabel,
+  });
+
+  // Pillar 3: Cross-game Push-Your-Luck Hot Streak (1x / 1.5x / 2x / 3x — holds on push, resets on loss!)
+  const isPush =
+    Boolean(input.isPush) ||
+    (!input.won &&
+      effectiveCasinoNetChips === 0 &&
+      (input.gameId === 'poker_holdem' || input.gameId === 'blackjack'));
+  if (input.won) {
+    career.hotStreakCount = nonNegInt(career.hotStreakCount, 0) + 1;
+  } else if (!isPush) {
+    career.hotStreakCount = 0;
+  }
+  career.hotStreakMultiplier = resolveHotStreakMultiplier(career.hotStreakCount);
+
+  const applyStreakMult =
+    input.won &&
+    career.hotStreakMultiplier > 1 &&
+    computed.payoutChips > 0 &&
+    typeof input.bankrollAfterOverride !== 'number';
+  const deltaChips = applyStreakMult
+    ? Math.round(computed.payoutChips * career.hotStreakMultiplier)
+    : computed.payoutChips;
+  const effectiveBreakdownLabel =
+    applyStreakMult
+      ? `${computed.breakdownLabel} · ${career.hotStreakMultiplier}× Streak`
+      : computed.breakdownLabel;
+  const prevTier = career.careerTierIndex;
+
+  if (typeof input.bankrollAfterOverride === 'number' && Number.isFinite(input.bankrollAfterOverride)) {
+    career.clubBankroll = Math.max(0, Math.floor(input.bankrollAfterOverride));
+  } else {
+    career.clubBankroll = Math.max(0, Math.floor(career.clubBankroll + deltaChips));
+  }
+
+  // Pillar 3: 6-Venue Reigning Champion Boss Trophies
+  if (input.won && input.worldId) {
+    const canonWorld = resolveWorldId(input.worldId);
+    const boss = VENUE_BOSS_BY_WORLD[canonWorld];
+    const beatBossSeat =
+      Boolean(boss && input.opponents?.includes(boss.mascotId)) ||
+      input.gameId === 'blackjack' ||
+      input.isMatchOver !== false;
+    if (
+      beatBossSeat &&
+      VALID_CANONICAL_WORLDS_FOR_SAVE.has(canonWorld) &&
+      !career.defeatedVenueBosses.includes(canonWorld)
+    ) {
+      career.defeatedVenueBosses = [...career.defeatedVenueBosses, canonWorld];
+    }
+  }
+
+  // Keep casino bankroll fields 1:1 synced with unified Club Bankroll!
+  save.stats.blackjackBankroll = career.clubBankroll;
+  if (input.gameId === 'poker_holdem' || save.stats.pokerBankrollInitialized) {
+    save.stats.pokerBankroll = career.clubBankroll;
+    save.stats.pokerBankrollInitialized = true;
+  }
+
+  career.netCareerProfit += deltaChips;
+  if (deltaChips > 0) {
+    career.lifetimeEarnings += deltaChips;
+    career.bestSinglePayday = Math.max(career.bestSinglePayday, deltaChips);
+  }
+  if (typeof input.potWonChips === 'number' && Number.isFinite(input.potWonChips) && input.potWonChips > 0) {
+    career.biggestPotWon = Math.max(career.biggestPotWon, Math.floor(input.potWonChips));
+  }
+
+  career.lastHandCareerDelta = deltaChips;
+  career.lastHandCareerLabel = effectiveBreakdownLabel;
+
+  const nextTier = Math.max(prevTier, resolveCareerTierIndex(career.lifetimeEarnings));
+  career.careerTierIndex = nextTier;
+  const promotedToTier = nextTier > prevTier ? CLUB_TOUR_STOPS[nextTier].title : null;
+
+  // Update per-game career stats
+  const prevGame = career.gameRecords[input.gameId] ?? {
+    played: 0,
+    wins: 0,
+    losses: 0,
+    netChips: 0,
+    bestPayday: 0,
+  };
+  career.gameRecords[input.gameId] = {
+    played: prevGame.played + 1,
+    wins: prevGame.wins + (input.won ? 1 : 0),
+    losses: prevGame.losses + (input.won || isPush ? 0 : 1),
+    netChips: prevGame.netChips + deltaChips,
+    bestPayday: Math.max(prevGame.bestPayday, deltaChips > 0 ? deltaChips : 0),
+  };
+
+  // Update per-rival head-to-head records across seated rivals
+  const uniqueOpponents = Array.from(
+    new Set((input.opponents ?? []).filter((m): m is MascotId => VALID_MASCOT_IDS_FOR_SAVE.has(m))),
+  );
+  if (uniqueOpponents.length > 0) {
+    const shareChips = Math.round(deltaChips / uniqueOpponents.length);
+    for (const opp of uniqueOpponents) {
+      const prevRival = career.rivalRecords[opp] ?? { wins: 0, losses: 0, netChips: 0 };
+      career.rivalRecords[opp] = {
+        wins: prevRival.wins + (input.won ? 1 : 0),
+        losses: prevRival.losses + (input.won || isPush ? 0 : 1),
+        netChips: prevRival.netChips + shareChips,
+      };
+    }
+  }
+
+  save.career = career;
+  return { deltaChips, breakdownLabel: effectiveBreakdownLabel, promotedToTier };
+}
+
+export function getCareerSnapshot(
+  save?: SaveState | null,
+  todayKey: string = getLocalDateKey(),
+): CareerSnapshot {
+  const resolvedSave = save ? migrateSaveState(save, todayKey) : loadSaveState();
+  const career = normalizeCareerState(resolvedSave.career, resolvedSave.stats);
+  const tierIdx = Math.max(0, Math.min(CLUB_TOUR_STOPS.length - 1, career.careerTierIndex));
+  const currentStop = CLUB_TOUR_STOPS[tierIdx];
+  const nextStop = tierIdx + 1 < CLUB_TOUR_STOPS.length ? CLUB_TOUR_STOPS[tierIdx + 1] : null;
+  const span = nextStop ? Math.max(1, nextStop.minEarnings - currentStop.minEarnings) : 1;
+  const tourProgress01 = nextStop
+    ? Math.max(0, Math.min(1, (career.lifetimeEarnings - currentStop.minEarnings) / span))
+    : 1;
+
+  const allTourStops: ClubTourStopStatus[] = CLUB_TOUR_STOPS.map((stop) => ({
+    ...stop,
+    unlocked: stop.index <= tierIdx,
+    isCurrent: stop.index === tierIdx,
+  }));
+
+  const perGameStats: GameCareerRecord[] = ALL_EIGHT_GAMES.map((gid) => {
+    const rec = career.gameRecords[gid];
+    const fallbackWins = resolvedSave.stats.gamesWonByGame?.[gid] ?? 0;
+    const wins = Math.max(rec?.wins ?? 0, fallbackWins);
+    const losses = rec?.losses ?? 0;
+    return {
+      gameId: gid,
+      played: Math.max(rec?.played ?? 0, wins + losses),
+      wins,
+      losses,
+      netChips: rec?.netChips ?? 0,
+      bestPayday: rec?.bestPayday ?? 0,
+    };
+  });
+
+  const rivalRecordMap = {} as Record<MascotId, { wins: number; losses: number; netChips: number }>;
+  const rivalRecords: RivalCareerRecord[] = [];
+  for (const mascotId of ALL_TEN_MASCOTS_CAREER) {
+    const rec = career.rivalRecords[mascotId] ?? { wins: 0, losses: 0, netChips: 0 };
+    rivalRecordMap[mascotId] = { ...rec };
+    rivalRecords.push({
+      rivalId: mascotId,
+      wins: rec.wins,
+      losses: rec.losses,
+      netChips: rec.netChips,
+    });
+  }
+
+  const isBusted = career.clubBankroll <= 0;
+  const claimedToday = career.lastDailyReloadDateKey === todayKey;
+  const canClaimDailyReload = isBusted || (!claimedToday && career.clubBankroll < DAILY_HOUSE_RELOAD_FLOOR);
+  const dailyReloadAmount = isBusted
+    ? DAILY_HOUSE_RELOAD_FLOOR
+    : canClaimDailyReload
+      ? Math.max(DAILY_HOUSE_RELOAD_AMOUNT, DAILY_HOUSE_RELOAD_FLOOR - career.clubBankroll)
+      : 0;
+
+  return {
+    clubBankroll: career.clubBankroll,
+    lifetimeEarnings: career.lifetimeEarnings,
+    netCareerProfit: career.netCareerProfit,
+    bestSinglePayday: career.bestSinglePayday,
+    bestPayday: career.bestSinglePayday,
+    biggestPotWon: career.biggestPotWon,
+    careerTier: currentStop.title,
+    tourTier: currentStop.title,
+    tourIndex: tierIdx,
+    tourStopName: currentStop.title,
+    tourWorldId: currentStop.worldId,
+    nextTourStopName: nextStop ? nextStop.title : null,
+    nextTourTarget: nextStop ? nextStop.minEarnings : null,
+    tourProgress01,
+    allTourStops,
+    perGameStats,
+    rivalRecords,
+    rivalRecordMap,
+    canClaimDailyReload,
+    dailyReloadAmount,
+    hotStreakCount: career.hotStreakCount,
+    hotStreakMultiplier: career.hotStreakMultiplier,
+    defeatedVenueBosses: [...career.defeatedVenueBosses],
+    lastHandCareerDelta: career.lastHandCareerDelta,
+    lastHandCareerLabel: career.lastHandCareerLabel,
+  };
+}
+
+export function getClubBankroll(save?: SaveState | null): number {
+  return getCareerSnapshot(save).clubBankroll;
+}
+
+export function recordMatchCareerPayout(
+  input: RecordMatchCareerPayoutInput,
+  todayKey: string = getLocalDateKey(),
+): {
+  save: ExtendedSaveState;
+  snapshot: CareerSnapshot;
+  deltaChips: number;
+  breakdownLabel: string;
+  promotedToTier: string | null;
+} {
+  const save = loadSaveState();
+  const res = applyCareerPayoutToSave(save, input);
+  const saved = writeSaveState(save, todayKey);
+  return {
+    save: saved,
+    snapshot: getCareerSnapshot(saved, todayKey),
+    deltaChips: res.deltaChips,
+    breakdownLabel: res.breakdownLabel,
+    promotedToTier: res.promotedToTier,
+  };
+}
+
+/**
+ * Free Daily House Reload: restores a busted (`$0`) player to `$1,000` immediately (never soft-locked!),
+ * or tops up low bankrolls (`< $1,000`) by at least `+$500` once per local calendar day.
+ */
+export function claimDailyHouseReload(
+  todayKey: string = getLocalDateKey(),
+): { save: ExtendedSaveState; snapshot: CareerSnapshot; granted: boolean; amount: number } {
+  const save = loadSaveState();
+  const snapBefore = getCareerSnapshot(save, todayKey);
+  if (!snapBefore.canClaimDailyReload || snapBefore.dailyReloadAmount <= 0) {
+    return { save, snapshot: snapBefore, granted: false, amount: 0 };
+  }
+  const career = normalizeCareerState(save.career, save.stats);
+  const amount = snapBefore.dailyReloadAmount;
+  career.clubBankroll += amount;
+  career.lastDailyReloadDateKey = todayKey;
+  career.lastHandCareerDelta = amount;
+  career.lastHandCareerLabel = `House Reload +$${amount}`;
+  save.career = career;
+  save.stats.blackjackBankroll = career.clubBankroll;
+  if (save.stats.pokerBankrollInitialized) {
+    save.stats.pokerBankroll = career.clubBankroll;
+  }
+  const saved = writeSaveState(save, todayKey);
+  return {
+    save: saved,
+    snapshot: getCareerSnapshot(saved, todayKey),
+    granted: true,
+    amount,
+  };
 }
 
 /**
@@ -1852,6 +2581,36 @@ export function recordUniversalMatchCompletion(
       countsAsCompletedRound && humanWonMatch && gameId === 'poker_holdem' && playerCount >= 6,
     milestones: options?.milestones,
   });
+  let careerRes: { deltaChips: number; breakdownLabel: string; promotedToTier: string | null } | null = null;
+  if (!options?.isMidHandMilestoneOnly) {
+    const resolvedCasinoNet =
+      options?.casinoNetChips ??
+      (gameId === 'poker_holdem' ? options?.milestones?.pokerHandNetChips : undefined);
+    careerRes = applyCareerPayoutToSave(outcome.save, {
+      gameId,
+      won: humanWonMatch,
+      isPush: options?.isPush,
+      isMatchOver: countsAsCompletedRound,
+      playerCount,
+      difficulty: options?.difficulty,
+      worldId: options?.worldId,
+      opponents: options?.opponents,
+      casinoNetChips: resolvedCasinoNet,
+      potWonChips: options?.potWonChips,
+      // Keep Blackjack bankroll synced 1:1 with table bankroll; for Hold'em, add signed hand net chips
+      // to unified Club Bankroll instead of overwriting $1,000 Club Bankroll with a $500 table buy-in stack!
+      bankrollAfterOverride:
+        gameId === 'blackjack'
+          ? options?.milestones?.blackjackBankrollAfter
+          : gameId === 'poker_holdem' && resolvedCasinoNet === undefined
+            ? options?.milestones?.pokerBankrollAfter
+            : undefined,
+      signatureBonusChips: options?.signatureBonusChips,
+      signatureBonusLabel: options?.signatureBonusLabel,
+      milestones: options?.milestones,
+    });
+  }
+
   save = writeSaveState(outcome.save);
   const newlyAchievements = [...outcome.newlyUnlockedAchievements];
   const newlyCollectors = [...outcome.newlyUnlockedCollectors];
@@ -1890,6 +2649,14 @@ export function recordUniversalMatchCompletion(
     save,
     newlyUnlockedAchievements: newlyAchievements,
     newlyUnlockedCollectors: newlyCollectors,
+    ...(careerRes
+      ? {
+          careerDeltaChips: careerRes.deltaChips,
+          careerBreakdownLabel: careerRes.breakdownLabel,
+          promotedToTier: careerRes.promotedToTier,
+          careerSnapshot: getCareerSnapshot(save),
+        }
+      : {}),
   };
 }
 

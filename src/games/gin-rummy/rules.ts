@@ -6,7 +6,14 @@ import {
   getSuitSymbol,
 } from '../../core/catalog';
 import { mulberry32, type Prng } from '../../core/rng';
-import type { Card, DifficultyTier, MascotId, Rank, Suit } from '../../core/types';
+import type {
+  Card,
+  DifficultyTier,
+  MascotId,
+  Rank,
+  RivalTemperamentState,
+  Suit,
+} from '../../core/types';
 import {
   advanceSeedState,
   createGameRng,
@@ -1190,8 +1197,13 @@ function countLiveDeadwoodConnections(
   return score;
 }
 
-export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyAction {
+export function chooseGinCpuAction(
+  view: GinCpuPublicView,
+  rng: Prng,
+  temperament: RivalTemperamentState = 'calm',
+): GinRummyAction {
   const profile = getPersonalityProfile(view.mascotId);
+  const tempKnockShift = temperament === 'tilted' ? 2 : temperament === 'ice_cold' ? -2 : 0;
   const isTurnOneUpcardOption =
     view.firstUpcardPhase === 'non_dealer_option' || view.firstUpcardPhase === 'dealer_option';
   const declineDrawAction: GinRummyAction = isTurnOneUpcardOption
@@ -1383,10 +1395,11 @@ export function chooseGinCpuAction(view: GinCpuPublicView, rng: Prng): GinRummyA
     const dw = eval11.bestAfterDiscard.deadwoodPoints;
     let shouldKnock: boolean;
     if (profile && !isMaster) {
-      const threshold =
+      const baseThreshold =
         view.stockCount >= 12
           ? profile.ginEarlyMaxKnockDeadwood
           : profile.ginLateMaxKnockDeadwood;
+      const threshold = Math.max(2, Math.min(view.knockLimit, baseThreshold + tempKnockShift));
       if (dw <= threshold) {
         // Gin-greedy Cleo (vesper) / Beau (peacock) sometimes gamble one more turn when stock is deep
         shouldKnock = !(

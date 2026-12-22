@@ -58,7 +58,26 @@ export const DIRECTOR_SHOT_PRESETS = [
   // Stage 3 Max-Push 8-Cam Broadcast Additions (WSOP Low Table-Rail Pot Skim & Tight Macro Card Reveal!)
   'table_rail_pot_cam',
   'macro_card_reveal_cam',
+  // Stage 5 AAA Playtest & Broadcast Camera Deck (Low Chip-Rail Macro, Card-Laydown Overhead, War 4th-Card Split, Brief Establisher, Calm Tell Close-Up, Plate 19 WSOP Rail Hole-Cam!)
+  'chip_rail_macro',
+  'card_laydown_overhead',
+  'war_4th_card_split',
+  'room_establisher_brief',
+  'calm_tell_closeup',
+  'wsop_rail_holecam',
 ] as const;
+
+export type Stage5ShotPreset =
+  | 'chip_rail_macro'
+  | 'card_laydown_overhead'
+  | 'war_4th_card_split'
+  | 'room_establisher_brief'
+  | 'calm_tell_closeup'
+  | 'wsop_rail_holecam';
+
+export type RivalTemperamentState = 'calm' | 'tilted' | 'ice_cold';
+export type RivalVisualTellKind = 'ear_perk' | 'shell_duck' | 'hue_shift' | 'slow_fan' | 'sweat_spike';
+export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
 
@@ -76,7 +95,8 @@ export type StageCameraPreset =
   | 'split_screen_duel'
   | 'master_establishing'
   | 'table_rail_pot_cam'
-  | 'macro_card_reveal_cam';
+  | 'macro_card_reveal_cam'
+  | Stage5ShotPreset;
 
 export interface StageCameraViewportOptics {
   readonly fov: number;
@@ -139,29 +159,33 @@ export const STAGE_2_CAMERA_RIG_CONTRACT: Readonly<{
     role: 'cam_b_overhead_felt',
     blendMs: 0,
     portrait: {
-      // [BUG-RM4-05 / BUG-S3-C5-02 / BUG-S3-C5-13]: Tight Portrait Overhead Felt zoom (64.2 deg pitch, fov 39) filling vertical frame & killing 170px bare floor slab above top rail!
-      fov: 39,
-      position: [0.0, 1.26, 0.60],
-      target: [0.0, 0.02, 0.01],
+      // Stage 5 C4 (`[BUG-C3-P0-14]` Velvet Noir 4P Old Maid side-pair chop FIX):
+      // `visibleHalfW = 0.250m` (`pitch = 65.4 deg` in `[60, 68]`!) keeps 100% of `±0.203m` side pairs (outer edge `0.229m`)
+      // >= 38px clear inside 448x998 Portrait while keeping `±0.174m` pucks & felt tight!
+      fov: 42,
+      position: [0.0, 1.34, 0.62],
+      target: [0.0, 0.02, 0.015],
+      pitchDegRange: [60, 68],
+      bokehStrength01: 0.0,
+      subjectWidthFrac: 0.94,
+    },
+    mobile_landscape: {
+      // Stage 5 C4 (`[BUG-C3-P1-09]` `c3_13` Landscape Old Maid 40% brown side carpet & 3-Up North pair clearance FIX):
+      // Tighter `0.80/0.38` (`pitch = 61.7 deg` in `[60, 68]`!) fills Landscape edge-to-edge with plush felt!
+      fov: 36,
+      position: [0.0, 0.80, 0.38],
+      target: [0.0, 0.02, -0.04],
+      pitchDegRange: [60, 68],
+      bokehStrength01: 0.0,
+      subjectWidthFrac: 0.94,
+    },
+    desktop: {
+      fov: 38,
+      position: [0.0, 0.98, 0.48],
+      target: [0.0, 0.02, -0.01],
       pitchDegRange: [60, 68],
       bokehStrength01: 0.0,
       subjectWidthFrac: 0.92,
-    },
-    mobile_landscape: {
-      fov: 43,
-      position: [0.0, 1.18, 0.62],
-      target: [0.0, 0.02, -0.02],
-      pitchDegRange: [60, 68],
-      bokehStrength01: 0.0,
-      subjectWidthFrac: 0.90,
-    },
-    desktop: {
-      fov: 42,
-      position: [0.0, 1.24, 0.64],
-      target: [0.0, 0.02, -0.02],
-      pitchDegRange: [60, 68],
-      bokehStrength01: 0.0,
-      subjectWidthFrac: 0.88,
     },
   },
 };
@@ -179,6 +203,8 @@ export function resolveStageCameraRole(
     case 'close_up_rival':
     case 'eyes_over_cards':
     case 'head_turn_pov':
+    case 'calm_tell_closeup':
+    case 'wsop_rail_holecam':
       return 'cam_a_iso_0deg';
     case 'overhead_felt_action':
     case 'overhead_set_showcase':
@@ -189,7 +215,11 @@ export function resolveStageCameraRole(
     case 'table_focus':
     case 'table_rail_pot_cam':
     case 'macro_card_reveal_cam':
+    case 'chip_rail_macro':
+    case 'card_laydown_overhead':
+    case 'war_4th_card_split':
       return 'cam_b_overhead_felt';
+    case 'room_establisher_brief':
     default:
       return 'cam_d_wide_establish';
   }
@@ -333,6 +363,8 @@ export interface DirectorShotRequest {
   headPitchRad?: number;
   /** Biological subtle head-bank roll in radians (clamped strictly to +-1.2 deg = +-0.0209 rad). */
   headRollRad?: number;
+  /** Keep felt/tabletop context in frame on North 1v1 / Portrait Hero turns (`iso_actor_0deg`). */
+  preserveFeltContext?: boolean;
   /** Steep Above-Table table-only overhead override (hides flat background animal row via setOverheadPitchFeather(1.0)). */
   steepTableOnlyOverhead?: boolean;
   /** Shallow-DOF background bokeh emphasis for straight-on `0°` close-ups & split-screen duels. */
@@ -780,6 +812,17 @@ export interface DirectorVisualApi {
   /** Live zero-GC Audio VO RMS provider (`getActiveVocalEnvelope(mascotId) -> 0..1`) driving seamless jaw/muzzle talk bounce. */
   setVocalEnvelopeProvider?(provider: ((mascotId?: MascotId) => number) | null): void;
   setRivalVocalEnvelope?(seatOrId: string, amplitude01: number): void;
+  // --- Stage 5 Candidate #4 Superstar Wave Pillars (`Plates 19–22`): Clutch Mode, Slow-Mo Flip, Pot Sweep, Rival Temperament & Table Emotes ---
+  /** Pillar 1 (`Plate 21`): Smoothly dims room ambient/perimeter (-35%) while slamming warm golden overhead spotlight (+38%) & 0-deg rival rim! */
+  setClutchSpotlight?(level01: number): void;
+  /** Pillar 1 (`Plate 21`): Lifts deciding River / War-4th / BJ-hole card +26mm w/ golden edge rim glow for `holdMs` (default 450ms), then snaps onto felt + micro-jolt! */
+  triggerSlowMoCardFlip?(cardId: string, holdMs?: number): void;
+  /** Pillar 1 (`Plate 22`): Physically arcs center clay pot chip stack across baize directly toward `seatId` on Result Stage Beat 2! */
+  triggerPotSweepToSeat?(seatId: string): void;
+  /** Pillar 2 (`Plate 21`): Subtle 3D shader/cadence psychology cue (`tilted`: warm cheek flush + sharper breath; `ice_cold`: cool crisp rim + poised stillness). */
+  setRivalTemperament?(seatId: string, state: RivalTemperamentState): void;
+  /** Pillar 4 (`Plate 21`): Immediate species-authentic 3D visual reaction across all seated rivals to silent physical player table emotes! */
+  triggerRivalEmoteReaction?(emote: PlayerTableEmoteId): void;
 }
 
 declare global {
@@ -858,6 +901,13 @@ const PRESET_DEFAULTS: Readonly<
   head_turn_pov: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 420 },
   table_rail_pot_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
   macro_card_reveal_cam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  // Stage 5 AAA Broadcast Presets
+  chip_rail_macro: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  card_laydown_overhead: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  war_4th_card_split: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  room_establisher_brief: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  calm_tell_closeup: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
+  wsop_rail_holecam: { yaw: 0.0, pitch: 0.0, zoom: 1.0, blendMs: 0 },
 };
 
 export function clampNormalizedViewportRect(rect: NormalizedViewportRect): NormalizedViewportRect {
@@ -932,15 +982,17 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
         }
       : null;
   const shallowDofBokeh =
-    preset === 'iso_actor_0deg'
+    preset === 'iso_actor_0deg' || preset === 'calm_tell_closeup'
       ? req.shallowDofBokeh !== false
       : Boolean(req.shallowDofBokeh);
   const defaultBokeh =
-    preset === 'iso_actor_0deg'
+    preset === 'iso_actor_0deg' || preset === 'calm_tell_closeup'
       ? shallowDofBokeh
         ? 0.62
         : 0.0
-      : preset === 'overhead_felt_action'
+      : preset === 'overhead_felt_action' ||
+          preset === 'card_laydown_overhead' ||
+          preset === 'war_4th_card_split'
         ? 0.0
         : shallowDofBokeh
           ? 0.45
@@ -960,7 +1012,11 @@ export function normalizeDirectorShotRequest(req: DirectorShotRequest): Normaliz
     headPitchRad: clampFinite(req.headPitchRad, 0, -0.34, 0.22),
     headRollRad: clampFinite(req.headRollRad, 0, -0.02095, 0.02095),
     steepTableOnlyOverhead: Boolean(
-      req.steepTableOnlyOverhead !== undefined ? req.steepTableOnlyOverhead : preset === 'overhead_felt_action',
+      req.steepTableOnlyOverhead !== undefined
+        ? req.steepTableOnlyOverhead
+        : preset === 'overhead_felt_action' ||
+            preset === 'card_laydown_overhead' ||
+            preset === 'war_4th_card_split',
     ),
     shallowDofBokeh,
     bokehStrength01: clampFinite(req.bokehStrength01, defaultBokeh, 0.0, 1.0),

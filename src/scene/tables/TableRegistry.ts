@@ -1482,7 +1482,15 @@ export class WorldTableStageController {
                float dapple = flWillowDapple(p, uFloorTime);
                float wingShade = smoothstep(1.05, 2.55, abs(p.x)) * 0.42 + smoothstep(0.65, 1.75, p.y) * 0.20;
                canopyLight = clamp(dapple * (1.0 - wingShade * 0.48), 0.0, 1.0);
-               diffuseColor.rgb *= mix(vec3(0.54, 0.61, 0.74), vec3(1.22, 1.11, 0.90), canopyLight);
+               vec3 parkSunMod = is6Max > 0.5 ? vec3(0.84, 0.78, 0.64) : vec3(1.22, 1.11, 0.90);
+               diffuseColor.rgb *= mix(vec3(0.54, 0.61, 0.74), parkSunMod, canopyLight);
+               if (is6Max > 0.5) {
+                 float stoneLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+                 if (stoneLum > 0.27) {
+                   float softStone = 0.27 + (stoneLum - 0.27) / (1.0 + (stoneLum - 0.27) * 2.15);
+                   diffuseColor.rgb *= softStone / max(stoneLum, 0.0001);
+                 }
+               }
 
                vec2 tableHalf = is6Max > 0.5 ? vec2(0.58, 0.38) : vec2(0.46, 0.37);
                // Stage 4 Gold Master [01b_park_hector North Star lower-table pitch-black shadow clip 10.0% -> <0.5% FIX]:
@@ -2969,6 +2977,13 @@ export class WorldTableStageController {
   public setMonitorBackdropShift(shiftX: number): void {
     this.indoorLivingWorld.setMonitorBackdropShift(shiftX);
     this.parkLivingWorld.setMonitorBackdropShift(shiftX);
+  }
+
+  /** Stage 5 C4 Superstar Pillar 1 (Plate 21): Smooth perimeter dim (-38%) & volumetric golden overhead spotlight cone across all 6 venues! */
+  public setClutchSpotlight(level01: number): void {
+    const c = THREE.MathUtils.clamp(Number.isFinite(level01) ? level01 : 0, 0, 1);
+    this.indoorLivingWorld.setClutchSpotlight(c);
+    this.parkLivingWorld.setClutchSpotlight(c);
   }
 
   public setOverheadDualMainTrim(active: boolean): void {

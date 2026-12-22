@@ -7,8 +7,11 @@ import type {
   DifficultyTier,
   GameId,
   MascotId,
+  PlayerTableEmoteId,
   PokerStareDownTellType,
   Rank,
+  RivalActiveVisualTell,
+  RivalTemperamentState,
   SeatCompass6Max,
   Suit,
   TellKind,
@@ -22,6 +25,8 @@ import type {
   BystanderReactionSpec,
   BystanderWatchTarget,
   CamaraderieReaction,
+  ClutchDramaReason,
+  ClutchDramaSpec,
   CrazyEightsStockRecycleBeat,
   DirectorBeatPhase,
   FeltGhostSlipSpec,
@@ -29,7 +34,9 @@ import type {
   GoFishHandoverBeat,
   HandOutcomeCeremonySpec,
   HeartRatePulseTone,
+  HeroParticipationState,
   LastCompletedTrick,
+  LaydownRevealBeatSpec,
   MicroVictoryBeat,
   MobileBroadcastChyron,
   NorthStarBroadcastTelemetry,
@@ -44,6 +51,7 @@ import type {
   TableRivalryArc,
   TvBroadcastDirectorSpec,
   WarChoreographyState,
+  WarFourthCardRevealSpec,
   WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
 import type {
@@ -555,6 +563,12 @@ export interface VisualRivalSeat {
   thinkingPhase?: RivalThinkingPhase;
   /** Signature per-animal physical thinking gesture when actively deliberating (100% public-only). */
   thinkingGestureKind?: RivalThinkingGestureKind;
+  /** Stage 5 C4 Pillar 2: Living session rival psychology state (`calm` | `tilted` | `ice_cold`). */
+  temperament?: RivalTemperamentState;
+  /** Stage 5 C4 Pillar 2: Crisp nameplate footer tag (`TILTED` | `LOCKED IN` | null). */
+  temperamentLabel?: string | null;
+  /** Stage 5 C4 Pillar 2: Species-authentic visual shader tell cue (`ear_perk` | `shell_duck` | `hue_shift` | `slow_fan` | `sweat_spike`). */
+  activeVisualTell?: RivalActiveVisualTell | null;
   /** Monotonic impulse token so consecutive physical reactions re-trigger crisp spring motion */
   reactionSeq?: number;
   isDeliberatingHeavy?: boolean;
@@ -897,6 +911,10 @@ export interface PokerHudSeatSnapshot {
   /** Strictly null/undefined mid-hand; populated ONLY when legally tabled in All-In Runout or non-mucked Showdown. */
   revealedHoleCards?: [Card, Card] | null;
   showdownRankLabel?: string;
+  /** Street on which a folded seat exited the hand (`'preflop' | 'flop' | 'turn' | 'river'`). */
+  foldedStreet?: 'preflop' | 'flop' | 'turn' | 'river';
+  /** Plate 13 broadcast monitor chyron sublabel (`HOLDING A♠ Q♦`, `OUT ON TURN`, `MUCKED`, or winner hand rank). */
+  showdownStatusSubLabel?: string;
   allInEquityPct?: number;
   allInOutsSummary?: string;
 }
@@ -1242,7 +1260,27 @@ export interface TableSceneVisualState {
   silentReactions?: SilentReactionTelemetry[];
   /** Wave 4.5 Creative Multi-Style Live-TV Broadcast Director Spec (mirrored 1:1 with `northStarTelemetry.tvBroadcastDirector`). */
   tvBroadcastDirector?: TvBroadcastDirectorSpec | null;
+  /** Stage 5 #7: Unified Hero participation state (`active` vs `spectating_*`). */
+  heroParticipationState?: HeroParticipationState;
+  /** Stage 5 #12: Physical card-laydown overhead reveal beat (Old Maid pair, Go Fish book, Gin melds, etc.). */
+  laydownRevealBeat?: LaydownRevealBeatSpec | null;
+  /** Stage 5 #13: Classic War 4th-card split reveal + face-up spoils tap-to-collect hold. */
+  warFourthCardReveal?: WarFourthCardRevealSpec | null;
+  /** Stage 5 #13 convenience flag for Chrome CTA (`Collect +N Cards ▸`). */
+  awaitingWarCollect?: boolean;
+  /** Stage 5 #13 convenience spoils card count while `awaitingWarCollect === true`. */
+  pendingWarCollectCount?: number;
+  /** Stage 5 C4 Pillar 1: Unified Clutch Drama telemetry (room dim, golden spotlight, slow-mo card flip & chip sweep). */
+  clutchDrama?: ClutchDramaSpec | null;
 }
+
+export type {
+  ClutchDramaReason,
+  ClutchDramaSpec,
+  PlayerTableEmoteId,
+  RivalActiveVisualTell,
+  RivalTemperamentState,
+};
 
 export type TableSceneState = TableSceneVisualState;
 

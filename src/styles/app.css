@@ -4147,9 +4147,13 @@ body.director-cinematic-closeup .quick-react-drawer {
   }
 
   .parlor-table-chrome[data-hand-tiers='2'] .table-above-hand-stack,
-  .parlor-table-chrome[data-game='hearts'] .table-above-hand-stack,
-  .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack {
+  .parlor-table-chrome[data-game='hearts'] .table-above-hand-stack {
     bottom: clamp(248px, 30.5dvh, 276px);
+  }
+
+  /* [C3 s5_11_gin2p_rail_p390] Drop Portrait Gin prompt 12px into the open emerald valley strictly BELOW 3♦ Upcard & ABOVE Hero's fan! */
+  .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack {
+    bottom: clamp(230px, 28.6dvh, 256px);
   }
 
   .parlor-table-chrome[data-game='old_maid']:not([data-hand-tiers='2']) .table-above-hand-stack {
@@ -13647,9 +13651,9 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
 
 /* [Live Daily #4 & BUG-VS2-07B] On Portrait Dual Monitors (`p2_02_448x998_gofish_3p`), center `You · 0 Books` cleanly on the bottom tool row between `Sort · Rank` and `[🃏][🔍][☰]`, strictly BELOW Broadcast's lifted ticker! */
 @media (max-width: 759px) and (min-height: 540px) {
-  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .human-ledger-pill,
-  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .human-ledger-pill,
-  body:has(.bc-dual-monitors:not([hidden])) #ui-root .parlor-table-chrome .human-ledger-pill {
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:not([data-game='old_maid']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='old_maid']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill,
+  body:has(.bc-dual-monitors:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='old_maid']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill {
     top: auto !important;
     bottom: max(5px, var(--safe-bottom)) !important;
     left: 50% !important;
@@ -13880,37 +13884,29 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
 }
 
 @media (max-width: 759px) and (min-height: 540px) {
-  /* 1. [STAGE 3 #1 FIX] Pixel 11 Pro XL Safe-Area Zero-Slab Top Cornice Bridge:
-     - KILLS `#4f3a1a` flat brown notch slab across `0..var(--safe-top)`!
-     - Paints a sleek obsidian status-bar scrim strictly behind the camera punch-hole (`0..var(--safe-top)`),
-       and seats our baked 3x photographic brushed-brass Art-Deco cornice (`top_cornice_bridge_3x.webp`)
-       flush at `top: var(--safe-top)` (`height: 52px`), matching `--cornice-bottom` 1:1 with Broadcast! */
+  /* [Plates 12/14/15/16 + Lead P0 08_war_living_cast_t0 ZONAL_BLUR_GATE=FAIL]:
+     KILL solid 104px pitch-black top safe-area void slab! Anchor the sculpted 50px top cornice strictly BELOW
+     `var(--safe-top, 0px)` so 100% of the live 3D room ceiling/chandelier/willows/Pullman snow bleeds full-bleed
+     right behind the OS status bar (`y = 0..48px`), with only a whisper top readability feather! */
   .parlor-top-cornice {
     position: fixed;
-    top: 0;
+    top: var(--safe-top, 0px);
     left: 0;
     right: 0;
-    height: var(--cornice-bottom, calc(52px + var(--safe-top, 0px)));
+    height: var(--cornice-height, 50px);
     z-index: var(--z-topbar-cornice, 18);
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    padding-top: var(--safe-top, 0px);
+    padding-top: 0;
     background-color: transparent;
-    background-image:
-      var(--ui-mat-cornice-bridge-3x),
-      linear-gradient(
-        180deg,
-        rgba(6, 9, 14, 0.94) 0%,
-        rgba(9, 13, 19, 0.84) var(--safe-top, 0px),
-        transparent var(--safe-top, 0px)
-      );
-    background-size: 100% var(--cornice-height, 52px), 100% 100%;
-    background-position: left bottom, left top;
-    background-repeat: no-repeat, no-repeat;
+    background-image: var(--ui-mat-cornice-bridge-3x);
+    background-size: 100% var(--cornice-height, 50px);
+    background-position: left top;
+    background-repeat: no-repeat;
     border: none;
     box-shadow: none;
-    filter: drop-shadow(0 5px 14px rgba(0, 0, 0, 0.72));
+    filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.58));
     pointer-events: none;
   }
 
@@ -13923,7 +13919,7 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
     position: absolute;
     left: 24.5% !important;
     right: 24.5% !important;
-    top: calc(var(--safe-top, 0px) + 10px) !important;
+    top: 8px !important;
     height: 34px !important;
     bottom: auto !important;
     display: flex !important;
@@ -20568,7 +20564,7 @@ body #ui-root .parlor-table-chrome .seat-edge-cue__plate::before {
 #modal-root .parlor-drawer-backdrop {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  background: rgba(6, 6, 11, 0.78) !important;
+  background: linear-gradient(180deg, rgba(16, 14, 12, 0.22) 0%, rgba(10, 9, 12, 0.46) 100%) !important;
 }
 
 /* 2. Confirm Leave Modal `Keep Playing` CTA -> Sleek Stage 4 Brushed-Gold (Kills `key_gold_ingot_3x` brick!) */
@@ -21285,9 +21281,10 @@ body #ui-root .parlor-table-chrome [data-testid='console-primary-cta']:disabled 
 /* STYLE A — `championship_wsop` (ESPN WSOP: Midnight Cobalt-Steel + Forged Championship Gold + Skewed Crimson Bug) */
 body[data-broadcast-style='championship_wsop'] #ui-root .parlor-table-chrome .parlor-top-cornice,
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .parlor-top-cornice {
-  background: linear-gradient(180deg, rgba(11, 20, 42, 0.98) 0%, rgba(8, 13, 28, 0.96) 100%) !important;
-  border-bottom: 2.5px solid #f2ca70 !important;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.74), inset 0 -2px 0 rgba(220, 38, 38, 0.48) !important;
+  background: linear-gradient(180deg, rgba(16, 26, 52, 0.78) 0%, rgba(10, 16, 34, 0.72) 100%) !important;
+  border-top: 1px solid rgba(242, 202, 112, 0.42) !important;
+  border-bottom: 2px solid #f2ca70 !important;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.62), inset 0 -2px 0 rgba(220, 38, 38, 0.44) !important;
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .parlor-top-cornice__net-tag {
@@ -21305,7 +21302,7 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .pa
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .seat-medallion__plate,
 body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .turn-whisper-pill,
-body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .human-ledger-pill {
+body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .human-ledger-pill:not(.is-rail-embedded) {
   border-radius: 4px !important;
   border: 1.5px solid rgba(242, 202, 112, 0.78) !important;
   border-left: 4px solid #dc2626 !important;
@@ -21315,9 +21312,10 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .hu
 /* STYLE B — `grand_slam_invitational` (Wimbledon / Augusta Heritage: Deep Racing Emerald + Champagne-Ivory + Royal Purple Accent + Serif) */
 body[data-broadcast-style='grand_slam_invitational'] #ui-root .parlor-table-chrome .parlor-top-cornice,
 body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .parlor-top-cornice {
-  background: linear-gradient(180deg, rgba(8, 42, 28, 0.98) 0%, rgba(5, 27, 19, 0.97) 100%) !important;
-  border-bottom: 2.5px solid #f3ead0 !important;
-  box-shadow: inset 0 -4px 0 rgba(124, 58, 237, 0.52), 0 6px 20px rgba(0, 0, 0, 0.65) !important;
+  background: linear-gradient(180deg, rgba(12, 48, 32, 0.80) 0%, rgba(7, 30, 20, 0.74) 100%) !important;
+  border-top: 1px solid rgba(243, 234, 208, 0.36) !important;
+  border-bottom: 2px solid #f3ead0 !important;
+  box-shadow: inset 0 -3px 0 rgba(124, 58, 237, 0.44), 0 5px 16px rgba(0, 0, 0, 0.56) !important;
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .parlor-top-cornice__net-tag {
@@ -21342,12 +21340,12 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .seat-medallion__plate,
 body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .turn-whisper-pill,
-body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .human-ledger-pill:not(.is-rail-embedded),
 body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .hand-outcome-ceremony {
   border-radius: 999px !important;
   border: 1.5px solid #f3ead0 !important;
-  outline: 1px solid rgba(167, 139, 250, 0.45) !important;
-  outline-offset: -4px !important;
+  outline: 1px solid rgba(167, 139, 250, 0.28) !important;
+  outline-offset: -3px !important;
   background: linear-gradient(180deg, rgba(9, 44, 30, 0.97) 0%, rgba(6, 26, 18, 0.99) 100%) !important;
   color: #faf5e4 !important;
   font-family: var(--font-display) !important;
@@ -21364,9 +21362,10 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational
 /* STYLE C — `studio_showtime` (Theatrical Prime-Time Saturday Night: Velvet Ruby-Burgundy + Blazing Marquee Gold Glow!) */
 body[data-broadcast-style='studio_showtime'] #ui-root .parlor-table-chrome .parlor-top-cornice,
 body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .parlor-top-cornice {
-  background: linear-gradient(180deg, rgba(64, 13, 30, 0.98) 0%, rgba(34, 8, 20, 0.96) 100%) !important;
-  border-bottom: 2.5px solid #ffd15c !important;
-  box-shadow: 0 6px 26px rgba(0, 0, 0, 0.70), 0 2px 22px rgba(255, 209, 92, 0.38) !important;
+  background: linear-gradient(180deg, rgba(68, 16, 34, 0.80) 0%, rgba(38, 10, 22, 0.74) 100%) !important;
+  border-top: 1px solid rgba(255, 209, 92, 0.42) !important;
+  border-bottom: 2px solid #ffd15c !important;
+  box-shadow: 0 5px 20px rgba(0, 0, 0, 0.60), 0 2px 18px rgba(255, 209, 92, 0.30) !important;
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .parlor-top-cornice__net-tag {
@@ -21391,7 +21390,7 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .parl
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .seat-medallion__plate,
 body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .turn-whisper-pill,
-body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .human-ledger-pill {
+body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .human-ledger-pill:not(.is-rail-embedded) {
   border-radius: 12px !important;
   border: 2px solid #ffd15c !important;
   background: linear-gradient(180deg, rgba(72, 15, 34, 0.96) 0%, rgba(36, 8, 20, 0.98) 100%) !important;
@@ -21410,9 +21409,10 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .hand
 body[data-broadcast-style='late_night_cinema'] #ui-root .parlor-table-chrome .parlor-top-cornice,
 body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-top-cornice {
   --s4-show-accent: #cbd5e1 !important;
-  background: linear-gradient(180deg, rgba(6, 7, 10, 0.99) 0%, rgba(3, 4, 6, 0.97) 100%) !important;
-  border-bottom: 1.5px solid #cbd5e1 !important;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.90) !important;
+  background: linear-gradient(180deg, rgba(16, 18, 24, 0.74) 0%, rgba(9, 11, 16, 0.68) 100%) !important;
+  border-top: 1px solid rgba(203, 213, 225, 0.32) !important;
+  border-bottom: 1.5px solid rgba(203, 213, 225, 0.78) !important;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.64) !important;
 }
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .parlor-top-cornice__net-tag {
@@ -21468,7 +21468,7 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .pa
 
 body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .seat-medallion__plate,
 body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .turn-whisper-pill,
-body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .human-ledger-pill:not(.is-rail-embedded),
 body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .hand-outcome-ceremony {
   border-radius: 2px !important;
   border: 1px solid rgba(226, 232, 240, 0.62) !important;
@@ -21906,12 +21906,11 @@ body #ui-root .parlor-table-chrome .gofish-target-chip.is-selected {
 #ui-root .start-hub--s4 .start-hub__topbar--s4 {
   background: linear-gradient(
     180deg,
-    rgba(8, 7, 13, 0.88) 0%,
-    rgba(8, 7, 13, 0.56) 56%,
-    rgba(8, 7, 13, 0.14) 84%,
+    rgba(10, 8, 6, 0.42) 0%,
+    rgba(10, 8, 6, 0.18) 58%,
     transparent 100%
   ) !important;
-  padding-bottom: 18px !important;
+  padding-bottom: 14px !important;
 }
 
 #ui-root .start-hub--s4 .start-hub__crest-eyebrow {
@@ -22926,7 +22925,7 @@ body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema'
 }
 
 body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .seat-medallion__plate,
-body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked) {
+body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']):not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-rail-embedded) {
   border: 1.5px solid rgba(236, 198, 114, 0.76) !important;
   box-shadow:
     inset 0 1.5px 0 rgba(255, 248, 220, 0.44),
@@ -22958,7 +22957,8 @@ body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema'
     overflow: hidden !important;
   }
   body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .parlor-top-cornice__bridge {
-    padding: 0 10px !important;
+    padding: 3px 14px !important;
+    box-sizing: border-box !important;
     border-radius: 8px !important;
     border: 1.5px solid rgba(236, 198, 114, 0.76) !important;
     background-color: #0e1320 !important;
@@ -23004,5 +23004,2776 @@ body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema'
   body #broadcast-root .bc-tv-stat-card,
   body #broadcast-root [data-testid='bc-tv-stat-card'] {
     max-width: min(176px, 41vw) !important;
+  }
+}
+
+/* ==========================================================================
+   STAGE 5 — PRODUCER AAA UPGRADES (#2+#9 UNIFIED SETUP, #8 POKER STEPPERS,
+   #4 IN-GAME STATION PICKER, #3 CAREER FOLIO, #13 WAR COLLECT, #15 PODIUM)
+   ========================================================================== */
+
+/* #8. Fine-Tunable Non-Linear Poker Scrub Row + Machined Brass `−` / `+` Steppers */
+body #ui-root .parlor-table-chrome .poker-bet-scrub-row {
+  order: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-scrub-row .poker-bet-step-btn--down {
+  order: 0 !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-scrub-row .poker-bet-scrub {
+  order: 1 !important;
+  flex: 1 1 0;
+  min-width: 0;
+  width: auto !important;
+  margin: 0 !important;
+  padding: 0 16px !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-scrub-row .poker-bet-step-btn--up {
+  order: 2 !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-step-btn {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 10px;
+  border: 1.5px solid rgba(236, 198, 114, 0.72);
+  background-color: #141320;
+  background-image: linear-gradient(180deg, rgba(255, 244, 210, 0.14) 0%, rgba(22, 20, 34, 0.94) 55%, #0c0b14 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.42),
+    inset 0 -1.5px 0 rgba(0, 0, 0, 0.82),
+    0 3px 10px rgba(0, 0, 0, 0.65);
+  color: #fce5a6;
+  font-family: var(--font-sans);
+  font-size: 22px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 110ms ease, border-color 110ms ease, opacity 120ms ease;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-step-btn:active:not(:disabled) {
+  transform: scale(0.94);
+  border-color: #fff2c6;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-step-btn:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+/* #2 + #9. Unified Match Setup Desk + Explicit Numbered Seat Slots & TRUE Tap-to-Deselect */
+.spatial-tray--unified-setup {
+  max-height: min(88dvh, 780px);
+  display: flex;
+  flex-direction: column;
+}
+
+.spatial-tray--unified-setup .spatial-tray__body--unified {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 14px 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.spatial-tray__deal-row--sticky {
+  flex: 0 0 auto;
+  padding: 10px 14px calc(10px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  border-top: 1px solid rgba(232, 192, 108, 0.34);
+  background-color: #11101a;
+  background-image: linear-gradient(180deg, #171524 0%, #0d0c15 100%);
+  box-shadow: 0 -6px 16px rgba(0, 0, 0, 0.56);
+}
+
+.setup-unified-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(226, 184, 102, 0.28);
+  background-color: #141320;
+  background-image: linear-gradient(180deg, rgba(255, 244, 210, 0.05) 0%, #11101c 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.14),
+    0 2px 8px rgba(0, 0, 0, 0.42);
+}
+
+.setup-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.setup-section-head__title {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3d28c;
+}
+
+.setup-section-head__meta {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  color: #d6d0be;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setup-section-head__right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setup-randomize-btn {
+  min-height: 30px;
+  padding: 5px 11px !important;
+  border-radius: 8px !important;
+  border: 1.5px solid rgba(236, 198, 114, 0.65) !important;
+  background-color: #1c192a !important;
+  background-image: linear-gradient(180deg, rgba(255, 242, 200, 0.16) 0%, #151322 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.28), 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+  color: #fbe3a3 !important;
+  font-family: var(--font-sans);
+  font-size: 11.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.setup-randomize-btn:active {
+  transform: scale(0.95);
+}
+
+.setup-seat-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
+  align-items: stretch;
+  gap: 5px;
+  padding: 2px 0 4px;
+}
+
+.setup-seat-slot {
+  position: relative;
+  min-width: 0;
+  border-radius: 10px;
+  border: 1.5px solid rgba(226, 184, 102, 0.34);
+  background-color: #181626;
+  background-image: linear-gradient(180deg, rgba(255, 244, 212, 0.07) 0%, #11101b 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 246, 214, 0.18), 0 2px 8px rgba(0, 0, 0, 0.48);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+@media (max-width: 396px) {
+  .setup-seat-slots {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.setup-seat-slot.is-empty {
+  border-style: dashed;
+  border-color: rgba(232, 192, 108, 0.42);
+  background-color: #100f18;
+  background-image: none;
+}
+
+.setup-seat-slot.is-focused {
+  border-style: solid;
+  border-color: #f9d986;
+  box-shadow:
+    0 0 0 2px rgba(249, 217, 134, 0.36),
+    inset 0 1px 0 rgba(255, 250, 230, 0.42),
+    0 4px 12px rgba(0, 0, 0, 0.6);
+}
+
+.setup-seat-slot__focus {
+  width: 100%;
+  min-height: 78px;
+  padding: 6px 6px 7px;
+  border: 0;
+  background: transparent;
+  color: #f6efe0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.setup-seat-slot__num {
+  align-self: flex-start;
+  padding: 0 24px 0 2px;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #e4c17a;
+  line-height: 1.2;
+}
+
+.setup-seat-slot.is-empty .setup-seat-slot__num {
+  align-self: center;
+  padding: 0;
+}
+
+.setup-seat-slot__avatar-wrap {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid rgba(238, 198, 114, 0.72);
+  background-color: #1f1c2e;
+  display: grid;
+  place-items: center;
+}
+
+.setup-seat-slot__avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+}
+
+.setup-seat-slot__name {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 800;
+  color: #f9f3e3;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setup-seat-slot__plus {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px dashed rgba(242, 202, 116, 0.65);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  font-weight: 800;
+  color: #f6d586;
+}
+
+.setup-seat-slot__empty-lbl {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  color: #c7bfa8;
+}
+
+.setup-seat-slot__clear {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  border-radius: 50%;
+  border: 1.25px solid rgba(255, 224, 176, 0.78);
+  background-color: #721c28;
+  background-image: linear-gradient(180deg, #982838 0%, #58121d 100%);
+  color: #fff6e8;
+  font-size: 14px;
+  font-weight: 900;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.setup-seat-slot__clear::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.setup-seat-slot__clear:active {
+  transform: scale(0.9);
+}
+
+.setup-cast-strip,
+.setup-venue-strip,
+.setup-deck-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.setup-cast-strip::-webkit-scrollbar,
+.setup-venue-strip::-webkit-scrollbar,
+.setup-deck-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.setup-cast-chip {
+  flex: 0 0 68px;
+  min-height: 76px;
+  padding: 6px 4px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(212, 174, 98, 0.24);
+  background-color: #181626;
+  color: #ede6d4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.setup-cast-chip.is-selected {
+  border-color: #f6d586;
+  background-color: #231d32;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.32), 0 0 0 1px rgba(246, 213, 134, 0.4);
+}
+
+.setup-cast-chip__img-wrap {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid rgba(232, 192, 108, 0.56);
+  background-color: #12101c;
+}
+
+.setup-cast-chip__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
+}
+
+.setup-cast-chip__badge {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  padding: 1px 5px;
+  border-radius: 6px;
+  background-color: #d6a43e;
+  color: #161108;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.setup-cast-chip__name {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setup-venue-chip {
+  flex: 0 0 104px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(212, 174, 98, 0.28);
+  background-color: #181626;
+  color: #f2ead8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.setup-venue-chip.is-selected {
+  border-color: #f6d586;
+  background-color: #241e33;
+  box-shadow: 0 0 0 1px rgba(246, 213, 134, 0.42);
+}
+
+.setup-venue-chip__frame {
+  position: relative;
+  width: 94px;
+  height: 52px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1px solid rgba(236, 198, 114, 0.45);
+  background-color: #0e0d16;
+}
+
+.setup-venue-chip__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.setup-venue-chip__check,
+.setup-deck-chip__check {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background-color: #e3b349;
+  color: #140f06;
+  font-size: 11px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+}
+
+.setup-venue-chip__name,
+.setup-deck-chip__name {
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 800;
+  color: #f4ecd9;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.setup-deck-chip {
+  flex: 0 0 84px;
+  padding: 5px 4px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(212, 174, 98, 0.28);
+  background-color: #181626;
+  color: #f2ead8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.setup-deck-chip.is-selected {
+  border-color: #f6d586;
+  background-color: #241e33;
+  box-shadow: 0 0 0 1px rgba(246, 213, 134, 0.42);
+}
+
+.setup-deck-chip__fan {
+  position: relative;
+  width: 66px;
+  height: 52px;
+  display: block;
+}
+
+.setup-deck-chip__back,
+.setup-deck-chip__face {
+  position: absolute;
+  top: 2px;
+  width: 34px;
+  height: 48px;
+  border-radius: 4px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 248, 232, 0.72);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.56);
+}
+
+.setup-deck-chip__back {
+  left: 6px;
+  transform: rotate(-8deg);
+}
+
+.setup-deck-chip__face {
+  right: 6px;
+  transform: rotate(7deg);
+}
+
+/* #3. Start Screen Career Pill + Club Career Folio */
+.start-hub__resume-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.start-hub__career-row {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin: 0 0 2px;
+}
+
+.start-career-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 13px;
+  border-radius: 8px;
+  border: 1px solid rgba(236, 198, 114, 0.56);
+  background-color: #151422;
+  background-image: linear-gradient(180deg, rgba(255, 244, 212, 0.1) 0%, #131220 55%, #0c0b14 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.32),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.85),
+    0 2px 8px rgba(0, 0, 0, 0.5);
+  color: #f6edd8;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.start-career-pill:active {
+  transform: scale(0.96);
+}
+
+.start-career-pill__gem {
+  color: #f4c65d;
+  font-size: 11px;
+}
+
+.start-career-pill__bank {
+  color: #ffe299;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-career-pill__sep {
+  color: rgba(232, 194, 114, 0.55);
+}
+
+.start-career-pill__tour {
+  color: #e6deca;
+  max-width: 148px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.start-career-pill__arrow {
+  color: #f4c65d;
+  font-size: 11px;
+}
+
+.hairline-block--career {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-bottom: 28px;
+}
+
+.career-hero-plaque {
+  position: relative;
+  padding: 14px 15px 13px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(238, 198, 114, 0.68);
+  background-color: #141220;
+  background-image:
+    linear-gradient(180deg, rgba(255, 242, 200, 0.08) 0%, rgba(19, 17, 30, 0.96) 24%, #0e0d17 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 220, 0.44),
+    inset 0 0 0 3px rgba(15, 13, 24, 0.92),
+    inset 0 0 0 4px rgba(226, 184, 102, 0.24),
+    0 5px 18px rgba(0, 0, 0, 0.58);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.career-hero-plaque__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.career-hero-plaque__eyebrow {
+  font-family: var(--font-sans);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #e4c17a;
+}
+
+.career-hero-plaque__bankroll {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 32px;
+  font-weight: 900;
+  line-height: 1.08;
+  color: #ffe5a2;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
+  font-variant-numeric: tabular-nums;
+}
+
+.career-hero-plaque__tier-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+
+.career-hero-plaque__tier-badge {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(242, 202, 114, 0.68);
+  background-color: #211c2f;
+  background-image: linear-gradient(180deg, rgba(255, 242, 200, 0.14) 0%, #191526 100%);
+  color: #fce29b;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.career-reload-btn {
+  min-height: 34px;
+  padding: 5px 12px;
+  border-radius: 8px;
+  border: 1.5px solid #f7d682;
+  background-color: #1d5d42;
+  background-image: linear-gradient(180deg, #2b7d5a 0%, #144530 100%);
+  color: #fff8e6;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.career-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border-top: 1px solid rgba(226, 184, 102, 0.28);
+  border-bottom: 1px solid rgba(226, 184, 102, 0.28);
+  background-color: rgba(10, 9, 16, 0.56);
+}
+
+.career-kpi {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-right: 1px solid rgba(226, 184, 102, 0.22);
+}
+
+.career-kpi:last-child {
+  border-right: 0;
+}
+
+.career-kpi__label {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #b7b09d;
+}
+
+.career-kpi__val {
+  font-size: 14px;
+  font-weight: 900;
+  color: #f9f1de;
+  font-variant-numeric: tabular-nums;
+}
+
+.career-kpi__val.is-pos,
+.career-game-row__net.is-pos,
+.career-rival-row__net.is-pos {
+  color: #7ee3a8;
+}
+
+.career-kpi__val.is-neg,
+.career-game-row__net.is-neg,
+.career-rival-row__net.is-neg {
+  color: #ff9c9c;
+}
+
+.career-kpi__val.is-flat,
+.career-game-row__net.is-flat,
+.career-rival-row__net.is-flat {
+  color: #bfb7a3;
+}
+
+.career-tour-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.career-tour-bar__meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e6dcc6;
+  white-space: nowrap;
+}
+
+.career-tour-bar__track {
+  height: 8px;
+  border-radius: 999px;
+  background-color: #0b0a12;
+  border: 1px solid rgba(232, 192, 108, 0.34);
+  overflow: hidden;
+}
+
+.career-tour-bar__fill {
+  height: 100%;
+  background-image: linear-gradient(90deg, #b8832c 0%, #f7d682 100%);
+  border-radius: 999px;
+}
+
+.career-tour-stops {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+  align-items: start;
+}
+
+.career-tour-stop-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.career-tour-stop__label {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #9f9784;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.career-tour-stop-item.is-unlocked .career-tour-stop__label {
+  color: #e6d5ad;
+}
+
+.career-tour-stop-item.is-current .career-tour-stop__label {
+  color: #ffe299;
+  font-weight: 800;
+}
+
+.career-tour-stop {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(212, 174, 98, 0.3);
+  background-color: #11101a;
+  color: #9e9684;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.career-tour-stop.is-unlocked {
+  border-color: rgba(242, 202, 114, 0.72);
+  background-color: #292238;
+  color: #fae09a;
+}
+
+.career-tour-stop.is-current {
+  border-color: #fff0c2;
+  background-color: #d6a43e;
+  color: #161006;
+}
+
+.career-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #eccb83;
+}
+
+.career-section-head::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(226, 184, 102, 0.45) 0%, rgba(226, 184, 102, 0.04) 100%);
+}
+
+.career-games-grid,
+.career-rivals-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+  border-top: 1px solid rgba(226, 184, 102, 0.34);
+  border-bottom: 1px solid rgba(226, 184, 102, 0.34);
+  background-color: #12111d;
+  padding: 2px 10px;
+  border-radius: 8px;
+}
+
+.career-game-row,
+.career-rival-row {
+  padding: 7px 2px;
+  border-bottom: 1px solid rgba(226, 184, 102, 0.14);
+  background: transparent;
+  display: grid;
+  grid-template-columns: 28px 1fr auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.career-game-row:nth-last-child(-n + 2),
+.career-rival-row:nth-last-child(-n + 2) {
+  border-bottom: 0;
+}
+
+.career-game-row__badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(236, 198, 114, 0.45);
+  background-color: #1d192c;
+  color: #f6d586;
+  font-size: 13px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+}
+
+.career-rival-row__avatar-wrap {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid rgba(236, 198, 114, 0.62);
+  background-color: #1a1729;
+  display: grid;
+  place-items: center;
+}
+
+.career-rival-row__avatar {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
+}
+
+.career-game-row__body,
+.career-rival-row__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.career-game-row__name,
+.career-rival-row__name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #f6efe0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.career-game-row__rec,
+.career-rival-row__rec {
+  font-size: 11px;
+  font-weight: 700;
+  color: #bfb7a4;
+}
+
+.career-game-row__net,
+.career-rival-row__net {
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* #4. Settings 14-Station Strip + In-Game 1-Tap `♫` Music Station Popover */
+.jukebox-station-strip {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 6px 2px 4px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.jukebox-station-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.jukebox-station-chip {
+  flex: 0 0 auto;
+  min-width: 116px;
+  min-height: 44px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(226, 184, 102, 0.3);
+  background-color: #151422;
+  color: #ede6d4;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.jukebox-station-chip.is-selected {
+  border-color: #f7d682;
+  background-color: #241e35;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.34);
+}
+
+.jukebox-station-chip__num {
+  font-size: 10px;
+  font-weight: 900;
+  color: #e4be70;
+}
+
+.jukebox-station-chip__title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #fbf5e6;
+  white-space: nowrap;
+}
+
+.jukebox-station-chip__genre {
+  font-size: 10px;
+  font-weight: 600;
+  color: #b7b09d;
+  white-space: nowrap;
+}
+
+body #ui-root .parlor-table-chrome .parlor-popover--music {
+  top: auto !important;
+  bottom: calc(var(--bottom-rail-height, calc(48px + var(--safe-bottom, 0px))) + 14px) !important;
+  width: min(338px, calc(100vw - 24px));
+  max-height: min(56dvh, 390px);
+  display: flex;
+  flex-direction: column;
+  background-color: #11101b;
+  background-image: linear-gradient(180deg, rgba(255, 244, 210, 0.08) 0%, #131120 20%, #0d0c16 100%);
+  border: 1.5px solid rgba(238, 198, 114, 0.82);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.44),
+    inset 0 0 0 3px rgba(12, 11, 20, 0.92),
+    inset 0 0 0 4px rgba(226, 184, 102, 0.24),
+    0 14px 34px rgba(0, 0, 0, 0.82);
+}
+
+.music-onair-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: 1px;
+  background: #ef4444;
+  box-shadow: 0 0 8px rgba(239, 68, 68, 0.9);
+}
+
+.music-onair-dot.is-paused {
+  background: #d6a43e;
+  box-shadow: 0 0 5px rgba(214, 164, 62, 0.55);
+}
+
+.music-popover-controls {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px auto;
+  gap: 6px;
+  padding: 8px 12px;
+  border-bottom: 1px solid rgba(226, 184, 102, 0.24);
+}
+
+.music-popover-ctrl-btn {
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(232, 192, 108, 0.5);
+  background-color: #1a1829;
+  background-image: linear-gradient(180deg, rgba(255, 244, 212, 0.1) 0%, #131120 100%);
+  color: #fae3a4;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.music-popover-ctrl-btn.is-selected {
+  border-color: #fff0c2;
+  background-color: #2f2642;
+  color: #fff4d2;
+}
+
+.music-popover-stations {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px 10px;
+  scroll-padding-top: 8px;
+  scroll-padding-bottom: 8px;
+  overflow-y: auto;
+  max-height: 248px;
+}
+
+.music-popover-station-row {
+  width: 100%;
+  min-height: 46px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(226, 184, 102, 0.22);
+  background-color: #161524;
+  color: #f3ecd9;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.music-popover-station-row__meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+
+.music-popover-station-row.is-selected {
+  border-color: #f6d586;
+  background-color: #261f36;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.28);
+}
+
+.music-popover-station-row__num {
+  font-size: 11px;
+  font-weight: 900;
+  color: #e4be70;
+  font-variant-numeric: tabular-nums;
+}
+
+.music-popover-station-row__title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #faf3e3;
+  line-height: 1.2;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.music-popover-station-row__genre {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #cbbd9c;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.music-popover-station-row__playing {
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(252, 220, 134, 0.8);
+  background-color: #362910;
+  color: #ffe599;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+/* #13. War 4th-Card Tap-to-Collect Spoils Bar */
+body #ui-root .parlor-table-chrome .war-spoils-collect-bar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  max-width: min(410px, calc(100vw - 24px));
+  padding: 7px 10px 7px 13px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(245, 206, 118, 0.85);
+  background-color: #141322;
+  background-image: linear-gradient(180deg, rgba(255, 244, 210, 0.12) 0%, #12111e 56%, #0b0a13 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.45),
+    0 6px 20px rgba(0, 0, 0, 0.72);
+}
+
+.war-spoils-collect-bar__clash {
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f9efd8;
+  line-height: 1.25;
+}
+
+.war-collect-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 8px 15px;
+  border-radius: 10px;
+  border: 1.5px solid #fff0c2;
+  background-color: #c89128;
+  background-image: linear-gradient(180deg, #f3cb6c 0%, #c89128 58%, #986917 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.72), 0 3px 10px rgba(0, 0, 0, 0.56);
+  color: #161006;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.war-collect-btn:active {
+  transform: scale(0.96);
+}
+
+/* #15. Non-Blocking 3-Beat Result Strip Additions + Match-End Club Podium */
+.hand-outcome-ceremony__point-ticks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.hand-outcome-ceremony__tick-pill {
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(236, 198, 114, 0.44);
+  background-color: #191829;
+  color: #f3ead5;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.hand-outcome-ceremony__tick-pill strong {
+  color: #ffe094;
+}
+
+.hand-outcome-ceremony__career-tick {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 202, 114, 0.55);
+  background-color: #1b172b;
+  color: #fce29b;
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.hand-outcome-ceremony__career-gem {
+  color: #f4c65d;
+  font-size: 10px;
+}
+
+.hand-outcome-ceremony__next-btn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 5px 12px;
+  border-radius: 9px;
+  border: 1.5px solid #fff0c2;
+  background-color: #c89128;
+  background-image: linear-gradient(180deg, #f3cb6c 0%, #c89128 60%, #986917 100%);
+  color: #161006;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  pointer-events: auto;
+}
+
+.hand-outcome-ceremony__next-btn:active {
+  transform: scale(0.95);
+}
+
+.match-podium-card {
+  width: min(392px, calc(100vw - 24px));
+  pointer-events: auto;
+}
+
+.match-podium-card__highlight {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 202, 114, 0.65);
+  background-color: #29223a;
+  color: #ffe299;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.match-podium-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+  width: 100%;
+}
+
+.match-podium-row {
+  display: grid;
+  grid-template-columns: 38px 26px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  border: 1px solid rgba(226, 184, 102, 0.24);
+  background-color: #151423;
+  color: #efe7d4;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.match-podium-row.is-winner {
+  border-color: rgba(248, 212, 124, 0.78);
+  background-color: #262038;
+  color: #fff6df;
+}
+
+.match-podium-row__rank {
+  font-size: 11px;
+  font-weight: 900;
+  color: #d6cbb0;
+  letter-spacing: 0.04em;
+}
+
+.match-podium-row__rank.is-gold {
+  color: #ffd978;
+}
+
+.match-podium-row__rank.is-silver {
+  color: #dbe4f2;
+}
+
+.match-podium-row__rank.is-bronze {
+  color: #e4a978;
+}
+
+.match-podium-row__avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 1.5px solid rgba(236, 198, 114, 0.65);
+  background-color: #1b182a;
+  display: grid;
+  place-items: center;
+}
+
+.match-podium-row__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 16%;
+}
+
+.match-podium-row__avatar--hero {
+  background-color: #2e2414;
+  color: #ffe28c;
+  font-size: 12px;
+}
+
+.match-podium-row__name {
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.match-podium-row__score {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #fce29b;
+}
+
+.match-podium-actions {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr;
+  gap: 6px;
+  margin-top: 8px;
+  width: 100%;
+}
+
+.match-podium-btn {
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(232, 192, 108, 0.56);
+  background-color: #191728;
+  background-image: linear-gradient(180deg, rgba(255, 244, 210, 0.1) 0%, #12111e 100%);
+  color: #f8efd8;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.match-podium-btn--primary {
+  border-color: #fff0c2;
+  background-color: #c89128;
+  background-image: linear-gradient(180deg, #f3cb6c 0%, #c89128 60%, #986917 100%);
+  color: #161006;
+  font-weight: 900;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-utility-tray {
+    gap: 3px !important;
+  }
+  body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail:not([data-console-pairs]) {
+    min-width: 34px !important;
+    width: 34px !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+}
+
+/* [Auditor BUG-S5-C1-08 + Exec Driver 09_s5_war] When War 4th-Card Tap-to-Collect bar (`war-spoils-collect-bar`)
+   is live, suppress overlapping Broadcast chyron/lower-third/whisper duplicate spoils banners (`0px` collision!). */
+body:has([data-testid='war-spoils-collect-bar']) #broadcast-root .bc-action-statement,
+body:has([data-testid='war-spoils-collect-bar']) #broadcast-root [data-testid='bc-action-statement'],
+body:has([data-testid='war-spoils-collect-bar']) #broadcast-root .bc-chyron,
+body:has([data-testid='war-spoils-collect-bar']) #broadcast-root .bc-climax-chyron,
+body:has([data-testid='war-spoils-collect-bar']) #broadcast-root .bc-lower-third,
+body:has([data-testid='war-spoils-collect-bar']) #broadcast-root .bc-war-spoils-banner,
+body:has([data-testid='war-spoils-collect-bar']) #ui-root .table-above-hand-stack {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* [Auditor BUG-S5-C1-06] Landscape Overhead (998x448 / 844x390) when Broadcast PiP or Scorebug owns rival telemetry:
+   Suppress redundant center-felt `.seat-medallion-anchor`s so `CLEO / HECTOR / GUS` NEVER pile up dead-center on felt! */
+@media (max-height: 539px) {
+  body[data-camera-preset='overhead_felt_action']:has(#broadcast-root [data-testid='bc-pip-cam']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='poker_holdem']) .seat-medallion-anchor,
+  body[data-camera-preset='overhead_felt_action']:has(#broadcast-root .bc-tv-stat-card:not([hidden])) #ui-root .parlor-table-chrome[data-game='old_maid'] .seat-medallion-anchor,
+  body[data-camera-preset='overhead_laydown_reveal']:has(#broadcast-root [data-testid='bc-pip-cam']:not([hidden])) #ui-root .parlor-table-chrome .seat-medallion-anchor {
+    display: none !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+}
+
+@media (max-height: 540px) {
+  /* [C3 s5_07_unified_setup_land998.png P0] Kill ALL legacy CinemaScope Launch Plaque rules (max-height: 82dvh,
+     align-items: center, launch-rows-col max-height) so 998x448 / 844x390 Unified Match Setup has 0px top/left/right/bottom clipping! */
+  #modal-root .spatial-tray.spatial-tray--unified-setup {
+    width: min(748px, calc(100vw - 20px)) !important;
+    max-width: min(748px, calc(100vw - 20px)) !important;
+    height: calc(100dvh - 10px) !important;
+    max-height: calc(100dvh - 10px) !important;
+    padding: 2px 12px 4px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
+  #modal-root .spatial-tray--unified-setup .spatial-tray__grabber {
+    margin: 3px auto 1px !important;
+  }
+  #modal-root .spatial-tray--unified-setup .spatial-tray__header {
+    padding: 2px 0 4px !important;
+    min-height: 44px !important;
+    flex: 0 0 auto !important;
+  }
+  #modal-root .spatial-tray--unified-setup .spatial-hairline-sheet--unified-setup {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    overflow-y: auto !important;
+    overflow-x: hidden !important;
+    padding: 4px 0 10px !important;
+    gap: 8px !important;
+    box-sizing: border-box !important;
+  }
+  #modal-root .spatial-tray--unified-setup .launch-rows-col--unified {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    min-width: 0 !important;
+    flex: 0 0 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 8px !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    box-sizing: border-box !important;
+  }
+  #modal-root .spatial-tray--unified-setup .setup-unified-block {
+    min-width: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 7px 9px !important;
+    gap: 6px !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
+  }
+  #modal-root .spatial-tray--unified-setup .spatial-tray__deal-row--sticky {
+    width: 100% !important;
+    max-width: 100% !important;
+    flex: 0 0 auto !important;
+    padding: 6px 0 calc(4px + var(--safe-bottom, 0px)) !important;
+    box-sizing: border-box !important;
+  }
+  #modal-root .spatial-tray--unified-setup [data-testid='pregame-deal-btn'] {
+    width: 100% !important;
+    min-height: 44px !important;
+    white-space: nowrap !important;
+  }
+  #modal-root .spatial-tray--unified-setup .setup-seat-slot__focus {
+    min-height: 60px;
+  }
+  #modal-root .spatial-tray--unified-setup .setup-venue-chip__frame {
+    height: 44px;
+  }
+
+  /* [C3 s5_12_poker_steppers_land998.png P1] Collapse Landscape Poker Bet Drawer header into ONE sleek
+     horizontal row (`[$50]` left, `[×] [Raise $50 ▸]` right) matching Portrait `s5_05`, saving 42px of table! */
+  body #ui-root .parlor-table-chrome .poker-action-dock.is-raise-open {
+    width: min(356px, 48vw) !important;
+    max-width: min(356px, 48vw) !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open {
+    width: 100% !important;
+    max-width: 100% !important;
+    padding: 8px 10px !important;
+    gap: 6px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__header {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 8px !important;
+    padding-top: 2px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__amount {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    text-align: center !important;
+    padding: 4px 10px !important;
+    min-height: 36px !important;
+    font-size: 17px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__actions {
+    width: auto !important;
+    display: inline-flex !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-step-btn {
+    flex: 0 0 38px !important;
+    width: 38px !important;
+    height: 38px !important;
+    min-width: 38px !important;
+    min-height: 38px !important;
+    font-size: 20px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-scrub-row {
+    gap: 6px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-scrub {
+    min-width: 140px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-presets {
+    gap: 4px !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-preset-btn {
+    padding: 4px 6px !important;
+    font-size: 11.5px !important;
+    white-space: nowrap !important;
+  }
+  body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__confirm {
+    white-space: nowrap !important;
+    padding: 6px 12px !important;
+    font-size: 13px !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 5 C3 (`$15.99 -> $30`) — PIXEL POLISH & MACHINED HARDWARE CRAFT
+   ============================================================================ */
+
+/* 1. [s5_09_start_desk1280.png] Keep Career Pill centered full-span above balanced 2-col Setup + CTA bar on Desktop & Landscape */
+@media (min-width: 960px), (max-height: 540px) {
+  .start-hub--s4 .start-hub__controls-bar .start-hub__career-row {
+    grid-column: 1 / -1 !important;
+    justify-content: center !important;
+    margin-bottom: 0 !important;
+  }
+}
+
+/* 2. [s5_10_gofish3p_rail_p448.png] Flush, borderless rail-embedded player ledger matching 02b_TARGET (`You · $500`) across all 4 Broadcast styles */
+body #ui-root .parlor-table-chrome .human-ledger-pill.is-rail-embedded {
+  border: none !important;
+  border-left: none !important;
+  outline: none !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0 6px !important;
+  bottom: calc(var(--safe-bottom, 0px) + 14px) !important;
+  color: #f6e6bc !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92) !important;
+}
+
+/* 3. [s5_02_unified_setup_6p_p448.png] Clean bottom scroll cushion + sculpted gold lip above sticky Deal bar */
+#modal-root .spatial-tray--unified-setup .spatial-hairline-sheet--unified-setup {
+  padding-bottom: 22px;
+}
+
+#modal-root .spatial-tray--unified-setup .spatial-tray__deal-row--sticky {
+  border-top: 1px solid rgba(236, 198, 114, 0.34);
+  box-shadow: 0 -10px 22px rgba(10, 9, 16, 0.92);
+}
+
+/* 4. [02b / 08 Sculpted Hardware Craft] Double-bevel Poker Raise Caliper + Specular Antique-Bronze Gin Pass Upcard + Machined Felt Prompt */
+body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.42),
+    inset 0 0 0 3px rgba(11, 10, 18, 0.94),
+    inset 0 0 0 4px rgba(236, 198, 114, 0.22),
+    0 12px 30px rgba(0, 0, 0, 0.84) !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-drawer.is-open .poker-bet-drawer__amount {
+  border: 1px solid rgba(236, 198, 114, 0.56);
+  border-radius: 8px;
+  background-color: #161423;
+  background-image: linear-gradient(180deg, rgba(255, 244, 212, 0.1) 0%, #100f1b 100%);
+  padding: 4px 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.28);
+}
+
+body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema'])[data-game='gin_rummy'] .console-primary-blade {
+  background-color: #3d2a12 !important;
+  background-image: linear-gradient(180deg, #6e4e1f 0%, #422c11 54%, #2a1a08 100%) !important;
+  border: 1.5px solid #f0c975 !important;
+  color: #fff6de !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 248, 224, 0.52),
+    inset 0 -2px 0 rgba(0, 0, 0, 0.72),
+    0 5px 14px rgba(0, 0, 0, 0.72) !important;
+}
+
+body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .turn-whisper-pill:not(.is-rejection) {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.42),
+    inset 0 -1.5px 0 rgba(0, 0, 0, 0.78),
+    0 0 0 1px rgba(90, 62, 16, 0.7),
+    0 6px 16px rgba(0, 0, 0, 0.72) !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-step-btn:disabled {
+  opacity: 0.34;
+  cursor: default;
+}
+
+/* ============================================================================
+   STAGE 5 C3 BATCH #2 — NORTH STAR PLATES 10–16 (`$30` AAA) & ALL C2 P0 CLOSURES
+   ============================================================================ */
+
+/* A. [Exec Driver 01b P0] Guarantee Start Screen Topbar & Utilities ALWAYS clear real 48px OS camera notch */
+#ui-root .start-hub--s4 .start-hub__topbar--s4 {
+  padding-top: calc(max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)) + 10px) !important;
+}
+
+#ui-root .start-hub--s4 .start-hub__utilities--s4 {
+  top: calc(max(var(--safe-top, 0px), env(safe-area-inset-top, 0px)) + 8px) !important;
+}
+
+/* B. [Plate 10_start_screen_hub_TARGET.jpg] Portrait 2×4 Walnut Collector Game-Tin Shelf (ZERO clipped `"ar"`/`"Black"` carousel!) */
+.start-hub--s4 .s4-game-card__resume-ribbon {
+  position: absolute !important;
+  top: 7px !important;
+  right: -20px !important;
+  width: 72px !important;
+  padding: 2px 0 !important;
+  transform: rotate(35deg) !important;
+  background: linear-gradient(180deg, #fae096 0%, #c89128 100%) !important;
+  color: #191005 !important;
+  font-size: 8.5px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.08em !important;
+  text-align: center !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.72) !important;
+  pointer-events: none !important;
+  z-index: 6 !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  #ui-root .start-hub--s4 .start-hub__command-deck {
+    gap: 7px !important;
+    padding: 10px max(10px, var(--safe-right, 0px)) calc(10px + var(--safe-bottom, 0px)) max(10px, var(--safe-left, 0px)) !important;
+    background: linear-gradient(
+      180deg,
+      rgba(16, 10, 6, 0) 0%,
+      rgba(22, 14, 8, 0.86) 14%,
+      rgba(20, 12, 7, 0.97) 44%,
+      rgba(14, 9, 5, 0.99) 100%
+    ) !important;
+  }
+  #ui-root .start-hub--s4 .start-hub__fan-nudge {
+    display: none !important;
+  }
+  #ui-root .start-hub--s4 .start-hub__game-gallery-wrap {
+    width: 100% !important;
+    max-width: 460px !important;
+    background-color: #23150c !important;
+    background-image: linear-gradient(180deg, rgba(64, 40, 22, 0.92) 0%, rgba(30, 18, 10, 0.96) 52%, rgba(18, 11, 6, 0.98) 100%) !important;
+    border: 1.5px solid rgba(232, 192, 108, 0.62) !important;
+    border-radius: 13px !important;
+    padding: 5px !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 244, 212, 0.28),
+      inset 0 -2px 6px rgba(0, 0, 0, 0.72),
+      0 10px 26px rgba(0, 0, 0, 0.76) !important;
+    box-sizing: border-box !important;
+  }
+  #ui-root .start-hub--s4 .start-hub__game-rail {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    scroll-snap-type: none !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-slot {
+    flex: none !important;
+    width: 100% !important;
+    height: 52px !important;
+    min-height: 52px !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card {
+    border-radius: 9px !important;
+    border: 1.5px solid rgba(232, 192, 108, 0.44) !important;
+    transform: none !important;
+    opacity: 1 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 246, 220, 0.28),
+      0 3px 9px rgba(0, 0, 0, 0.64) !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card.is-featured {
+    transform: none !important;
+    border: 2px solid #f7d682 !important;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 250, 228, 0.56),
+      0 0 0 1px rgba(242, 202, 112, 0.52),
+      0 4px 14px rgba(242, 202, 112, 0.28) !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card .collector-game-card__artwork {
+    object-position: center 46% !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card__scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(12, 9, 6, 0.14) 0%,
+      rgba(12, 9, 6, 0.26) 44%,
+      rgba(12, 9, 6, 0.90) 100%
+    ) !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card__seats {
+    top: 4px !important;
+    right: 5px !important;
+    font-size: 9.5px !important;
+    padding: 1px 5px !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card__selected-pill {
+    top: 4px !important;
+    left: 5px !important;
+    width: 17px !important;
+    height: 17px !important;
+    font-size: 9.5px !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card__footer {
+    padding: 3px 6px 5px !important;
+  }
+  #ui-root .start-hub--s4 .s4-game-card__title {
+    font-family: var(--font-display, Georgia, serif) !important;
+    font-size: 13px !important;
+    letter-spacing: 0.02em !important;
+  }
+  #ui-root .start-hub--s4 .s4-title-short {
+    display: none !important;
+  }
+  #ui-root .start-hub--s4 .s4-title-full {
+    display: inline !important;
+  }
+  /* Fuse Career Crest + Venue/Rival/Deck into ONE sleek Walnut & Brass Club Bar (kills 4-band dark box stack!) */
+  #ui-root .start-hub--s4 .start-hub__controls-bar {
+    max-width: 460px !important;
+    gap: 6px !important;
+  }
+  #ui-root .start-hub--s4 .start-hub__career-row {
+    margin: 0 !important;
+  }
+  #ui-root .start-hub--s4 .start-career-pill {
+    width: 100% !important;
+    justify-content: center !important;
+    min-height: 30px !important;
+    padding: 3px 12px !important;
+    border-radius: 9px 9px 0 0 !important;
+    border: 1.5px solid rgba(232, 192, 108, 0.62) !important;
+    border-bottom: 1px solid rgba(232, 192, 108, 0.26) !important;
+    background-color: #0e2e21 !important;
+    background-image: linear-gradient(180deg, #164431 0%, #0b2419 100%) !important;
+    margin-bottom: -6px !important;
+  }
+  #ui-root .start-hub--s4 .start-setup-bar {
+    border-radius: 0 0 11px 11px !important;
+    background-color: #20140c !important;
+    background-image: linear-gradient(180deg, #2b1a0f 0%, #170e08 100%) !important;
+    border: 1.5px solid rgba(232, 192, 108, 0.62) !important;
+    border-top: none !important;
+  }
+  #ui-root .start-hub--s4 .start-setup-seg {
+    min-height: 36px !important;
+    padding: 3px 8px !important;
+  }
+  #ui-root .start-hub--s4 .start-play-cta,
+  #ui-root .start-hub--s4 .start-setup-cta {
+    height: 44px !important;
+  }
+}
+
+/* Desktop 1280x800: trim 8-card shelf height so 3D Aces fan on the felt breathes cleanly above it! */
+@media (min-width: 760px) and (min-height: 540px) {
+  #ui-root .start-hub--s4 .s4-game-slot {
+    max-height: 126px !important;
+  }
+}
+
+/* C. [Plate 11_unified_setup_desk_TARGET.jpg] Hinged Walnut & Deep Forest-Baize Collector Case + Circular Brass Seat Medallions */
+#modal-root .spatial-tray.spatial-tray--unified-setup {
+  background-color: #23160d !important;
+  background-image: linear-gradient(180deg, #352113 0%, #22150c 36%, #180f09 100%) !important;
+  border: 2px solid rgba(234, 194, 110, 0.78) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 248, 224, 0.42),
+    inset 0 0 0 3px rgba(24, 14, 8, 0.9),
+    0 20px 54px rgba(0, 0, 0, 0.88) !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-unified-block {
+  background-color: #0f3022 !important;
+  background-image: linear-gradient(180deg, #15402e 0%, #0d2a1e 60%, #091f16 100%) !important;
+  border: 1.5px solid rgba(232, 192, 108, 0.48) !important;
+  border-radius: 11px !important;
+  padding: 7px 9px !important;
+  gap: 6px !important;
+  box-shadow:
+    inset 0 2px 8px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 244, 212, 0.14) !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-cast-chip {
+  padding: 4px 5px !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-deck-chip__fan {
+  height: 50px !important;
+}
+
+#modal-root .spatial-tray--unified-setup .launch-rows-col--unified {
+  gap: 6px !important;
+}
+
+#modal-root .spatial-tray--unified-setup .spatial-hairline-sheet--unified-setup {
+  padding-bottom: 14px !important;
+}
+
+/* Compact horizontal 2P single seat card (kills giant 90px empty black box on 2P!) */
+#modal-root .setup-seat-slots--single {
+  display: flex !important;
+  justify-content: flex-start !important;
+}
+
+#modal-root .setup-seat-slots--single .setup-seat-slot {
+  width: min(230px, 100%) !important;
+  max-width: 230px !important;
+}
+
+#modal-root .setup-seat-slots--single .setup-seat-slot__focus {
+  flex-direction: row !important;
+  justify-content: flex-start !important;
+  gap: 10px !important;
+  min-height: 52px !important;
+  padding: 6px 34px 6px 10px !important;
+}
+
+/* Circular Brass-Ringed Seat Medallions & Glowing `+ TAP` Ring (Plate 11) */
+#modal-root .setup-seat-slot {
+  background-color: rgba(10, 26, 19, 0.72) !important;
+  border: 1px solid rgba(232, 192, 108, 0.34) !important;
+  border-radius: 10px !important;
+}
+
+#modal-root .setup-seat-slot.is-focused {
+  border-color: #f8d882 !important;
+  background-color: rgba(20, 48, 35, 0.88) !important;
+  box-shadow: 0 0 12px rgba(246, 210, 118, 0.28) !important;
+}
+
+#modal-root .setup-seat-slot__focus {
+  min-height: 62px !important;
+  padding: 5px 4px !important;
+  gap: 3px !important;
+}
+
+#modal-root .setup-seat-slot__avatar-wrap {
+  border: 2px solid #ecc672 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.62) !important;
+}
+
+#modal-root .setup-seat-slot__ring--empty {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px dashed rgba(246, 212, 124, 0.78);
+  background: radial-gradient(circle, rgba(242, 202, 112, 0.22) 0%, rgba(16, 36, 26, 0.85) 75%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+#modal-root .setup-seat-slot.is-focused .setup-seat-slot__ring--empty {
+  border-style: solid;
+  border-color: #ffe59c;
+  box-shadow: 0 0 10px rgba(246, 212, 124, 0.45);
+}
+
+#modal-root .setup-seat-slot__tap {
+  font-size: 7.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #fce29b;
+}
+
+#modal-root .setup-venue-chip__frame {
+  height: 48px !important;
+  border: 1.5px solid rgba(232, 192, 108, 0.46) !important;
+}
+
+#modal-root .setup-venue-strip,
+#modal-root .setup-deck-strip,
+#modal-root .setup-cast-strip {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 26px), transparent 100%);
+  padding-left: 12px !important;
+  padding-right: 22px !important;
+}
+
+/* D. [Career Club Passport — Plate 11/17-20] Warm Walnut Cabinet & Emerald Baize Passport Unity */
+#modal-root .spatial-tray--daily {
+  background-color: #21150c !important;
+  background-image: linear-gradient(180deg, #321f12 0%, #1f130b 38%, #160e08 100%) !important;
+  border: 2px solid rgba(234, 194, 110, 0.76) !important;
+}
+
+#modal-root .career-games-grid,
+#modal-root .career-rivals-grid {
+  background-color: #10241b !important;
+  background-image: linear-gradient(180deg, rgba(22, 52, 38, 0.88) 0%, rgba(12, 28, 21, 0.96) 100%) !important;
+  border: 1px solid rgba(232, 192, 108, 0.42) !important;
+}
+
+#modal-root .career-hero-plaque {
+  background-color: #162c22 !important;
+  background-image: linear-gradient(180deg, #1d3c2e 0%, #10241b 55%, #0c1b14 100%) !important;
+  border: 2px solid rgba(238, 198, 114, 0.78) !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 248, 224, 0.48),
+    inset 0 0 0 3px rgba(24, 16, 9, 0.9),
+    inset 0 0 0 4.5px rgba(232, 192, 108, 0.3),
+    0 8px 24px rgba(0, 0, 0, 0.65) !important;
+}
+
+.career-tour-stop__target {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #8f8978;
+  font-variant-numeric: tabular-nums;
+}
+
+.career-tour-stop-item.is-unlocked .career-tour-stop__target,
+.career-tour-stop-item.is-current .career-tour-stop__target {
+  color: #d6bd82;
+}
+
+/* E. [Lead Catch #4 — 05_holdem4p_active_448] Restore `↑ Peel or tap hole cards to peek` on 3-Up/5-Up Monitor Wall & Overhead+PiP */
+body[data-broadcast-dual-monitors='1']:not(.director-cinematic-closeup):not([data-camera-preset='split_screen_duel']) #ui-root .parlor-table-chrome[data-game='poker_holdem'] [data-testid='poker-squeeze-hint'],
+body[data-broadcast-pip-active='1']:not(.director-cinematic-closeup):not([data-camera-preset='split_screen_duel']) #ui-root .parlor-table-chrome[data-game='poker_holdem'] [data-testid='poker-squeeze-hint'] {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+/* F. [Gameplay + Exec Driver 10_bj_result] Blackjack Tablemate Hand Total & Outcome Badges (`Hector · 12` / `Hector · 20 WIN`) */
+.bj-tablemate-totals-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  align-self: flex-start;
+  padding-left: 8px;
+  gap: 6px;
+  pointer-events: none;
+  margin-bottom: 2px;
+}
+
+.bj-tablemate-pill {
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(236, 198, 114, 0.65);
+  background-color: #131b2b;
+  background-image: linear-gradient(180deg, rgba(255, 244, 212, 0.1) 0%, #0d1320 100%);
+  color: #f6ebd1;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.68);
+}
+
+.bj-tablemate-pill.is-win {
+  border-color: #7ee3a8;
+  background-color: #0e3021;
+  color: #d6ffe6;
+}
+
+.bj-tablemate-pill.is-loss {
+  border-color: rgba(248, 138, 138, 0.68);
+  background-color: #321319;
+  color: #ffd9d9;
+}
+
+.bj-tablemate-pill.is-push {
+  border-color: rgba(203, 213, 225, 0.62);
+  color: #e2e8f0;
+}
+
+/* G. [Auditor BUG-C2-14 & Exec Driver 18/08] Spectator Skip Bottom-Right on Landscape + Clean Portrait Dock + Landscape All-In Ledger Yield */
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .casino-dock-anchor > .poker-fold-skip-bar,
+  body #ui-root .parlor-table-chrome [data-testid='poker-fold-skip-bar'] {
+    position: fixed !important;
+    left: auto !important;
+    right: max(12px, var(--safe-right, 0px)) !important;
+    bottom: max(10px, var(--safe-bottom, 0px)) !important;
+    transform: none !important;
+    z-index: 29 !important;
+  }
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  /* [BUG-C2-14 bs_01_holdem_spectate_drama] Keep `[Skip to Next Hand ▸]` compact strictly above the bottom rail — ZERO triple-stack over Diagonal Split Gus! */
+  body #ui-root .parlor-table-chrome .casino-dock-anchor:has([data-testid='poker-fold-skip-bar']) {
+    bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 4px) !important;
+    gap: 4px !important;
+  }
+  body #ui-root .parlor-table-chrome [data-testid='poker-fold-skip-bar'] .poker-skip-btn,
+  body #ui-root .parlor-table-chrome [data-testid='poker-fold-skip-bar'] .poker-skip-hand-btn {
+    min-height: 36px !important;
+    padding: 4px 14px !important;
+    font-size: 12.5px !important;
+  }
+}
+
+/* H. [Auditor BUG-C2-15 bs_07] Keep all 5 Settings Audio Mode toggles (`Mute | Chimes | Crowd | Radio | Own Music`) on ONE balanced row! */
+#modal-root .spatial-tray--settings .hairline-jukebox-bar .hairline-jukebox-toggles,
+#modal-root .spatial-tray--settings .hairline-jukebox-toggles {
+  display: grid !important;
+  grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+  gap: 4px !important;
+  width: 100% !important;
+}
+
+#modal-root .spatial-tray--settings .hairline-jukebox-bar .hairline-jukebox-toggles .hairline-choice,
+#modal-root .spatial-tray--settings .hairline-jukebox-toggles .hairline-choice {
+  min-width: 0 !important;
+  padding: 0 3px !important;
+  font-size: 11px !important;
+  justify-content: center !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* I. [Plate 13_result_stage_0deg_broadcast_TARGET.jpg + Lead Catch #3] Sculpted Double-Bevel Result Plaque with Generous Padding */
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony {
+  padding: 10px 16px !important;
+  border-radius: 12px !important;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 248, 224, 0.44),
+    inset 0 0 0 3px rgba(10, 11, 18, 0.92),
+    inset 0 0 0 4px rgba(236, 198, 114, 0.26),
+    0 14px 32px rgba(0, 0, 0, 0.84) !important;
+}
+
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony__head {
+  padding: 0 4px !important;
+}
+
+/* ============================================================================
+   STAGE 5 C4 — ALL-OUT SUPERSTAR WAVE (`ZERO CIRCLES` + PILLARS 2/3/4 + PLATES 10–22)
+   Producer Mandate: 100% Chamfered Squares/Rectangles — ZERO Circles or 999px Pills!
+   ============================================================================ */
+
+/* 1. GLOBAL ZERO-CIRCLES CHAMFERED HARDWARE OVERHAUL (Start, Setup, Career, Settings, Decks, Rivals, Music, Poker, Table HUD) */
+/* [Lead C3 01_start_screen_plate10_448] Kill legacy solid 96% black safe-top slab so live 3D venue shines cleanly behind the notch! */
+#ui-root .start-hub::before,
+.start-hub--s4::before {
+  content: none !important;
+  display: none !important;
+}
+
+#ui-root .start-hub--s4 .start-hub__topbar--s4 {
+  background: linear-gradient(
+    180deg,
+    rgba(10, 8, 6, 0.24) 0%,
+    rgba(10, 8, 6, 0.08) 54%,
+    transparent 100%
+  ) !important;
+}
+
+#ui-root .start-hub--s4 .start-util-glyph,
+#ui-root .start-hub--s4 .start-micro-icon,
+#modal-root .spatial-tray .spatial-tray__close,
+#modal-root .spatial-tray--settings .hairline-jukebox-transport .hairline-icon-btn,
+#modal-root .spatial-tray--settings .hairline-jukebox-transport .hairline-choice--transport {
+  border-radius: 5px !important;
+  border: 1.5px solid rgba(236, 198, 114, 0.78) !important;
+  background-color: #21150c !important;
+  background-image: linear-gradient(180deg, rgba(84, 54, 28, 0.82) 0%, rgba(28, 17, 9, 0.96) 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.44),
+    inset 0 -1.5px 0 rgba(0, 0, 0, 0.78),
+    0 4px 12px rgba(0, 0, 0, 0.62) !important;
+}
+
+#ui-root .start-hub--s4 .s4-game-card__selected-pill,
+#ui-root .start-hub--s4 .s4-game-card__seats,
+#ui-root .start-hub--s4 .start-hub__resume-btn,
+#ui-root .start-hub--s4 .start-hub__status-toast,
+#ui-root .start-hub--s4 .start-hub__utilities--s4,
+#ui-root .start-hub--s4 .start-hub__utilities-right,
+#ui-root .start-hub--s4 .start-play-cta,
+#ui-root .start-hub--s4 .start-setup-cta,
+#ui-root .start-hub--s4 .start-hub__game-gallery-wrap,
+#ui-root .start-hub--s4 .s4-game-card,
+#modal-root .spatial-tray__grabber,
+#modal-root .setup-seat-slot,
+#modal-root .setup-seat-slot__avatar-wrap,
+#modal-root .setup-seat-slot__avatar,
+#modal-root .setup-seat-slot__ring--empty,
+#modal-root .setup-seat-slot__plus,
+#modal-root .setup-seat-slot__clear,
+#modal-root .setup-cast-chip,
+#modal-root .setup-cast-chip__img-wrap,
+#modal-root .setup-cast-chip__badge,
+#modal-root .setup-venue-chip,
+#modal-root .setup-venue-chip__frame,
+#modal-root .setup-venue-chip__check,
+#modal-root .setup-deck-chip,
+#modal-root .setup-deck-chip__check,
+#modal-root .deck-card-vitrine__check,
+#modal-root .career-tour-stop,
+#modal-root .career-tour-bar__track,
+#modal-root .career-tour-bar__fill,
+#modal-root .career-game-row__badge,
+#modal-root .career-rival-row__avatar-wrap,
+#modal-root .career-rival-row__avatar,
+#modal-root .spatial-tray--settings .tv-style-pip,
+#modal-root .spatial-tray--settings .hairline-fader__thumb,
+#modal-root .spatial-tray--settings .hairline-slider__thumb,
+#modal-root .spatial-tray--settings .volume-slider__thumb,
+#modal-root .spatial-tray .hairline-choice,
+#modal-root .spatial-tray .hairline-switch,
+#modal-root .spatial-tray .parlor-btn,
+#modal-root .spatial-tray .setup-randomize-btn,
+body #broadcast-root .bc-game-bug,
+body #ui-root .parlor-table-chrome .seat-medallion__plate,
+body #ui-root .parlor-table-chrome .turn-whisper-pill,
+body #ui-root .parlor-table-chrome .parlor-top-cornice__tally,
+body #ui-root .parlor-table-chrome .brass-pin,
+body #ui-root .parlor-table-chrome .brass-pin__coin,
+body #ui-root .parlor-table-chrome .console-tool-btn,
+body #ui-root .parlor-table-chrome .console-tool-btn__coin,
+body #ui-root .parlor-table-chrome .console-tool-btn__badge,
+body #ui-root .parlor-table-chrome .console-primary-blade,
+body #ui-root .parlor-table-chrome .poker-action-blade,
+body #ui-root .parlor-table-chrome .bj-action-blade,
+body #ui-root .parlor-table-chrome .poker-bet-step-btn,
+body #ui-root .parlor-table-chrome .poker-bet-preset,
+body #ui-root .parlor-table-chrome .match-podium-row__avatar,
+body #ui-root .parlor-table-chrome .match-podium-card__highlight,
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony,
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony__career-tick,
+body #ui-root .parlor-table-chrome .music-popover-station-row__playing,
+body #ui-root .parlor-table-chrome .music-onair-dot,
+body #ui-root .parlor-table-chrome .poker-bet-scrub__track,
+body #ui-root .parlor-table-chrome .poker-bet-scrub__fill,
+body #ui-root .parlor-table-chrome .poker-bet-scrub__thumb,
+body #ui-root .parlor-table-chrome .poker-squeeze-hint,
+body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .parlor-top-cornice__net-tag,
+body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .turn-whisper-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .human-ledger-pill:not(.is-rail-embedded),
+body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .parlor-top-cornice__net-tag {
+  border-radius: 4px !important;
+}
+
+/* [Lead C3 03/04 Setup — Plate 11] Exact 4-Up Unclipped Framing on LOCATION & CARD DECK Strips (ZERO clipped `y` / `Edo W`!) */
+#modal-root .spatial-tray--unified-setup .setup-venue-strip,
+#modal-root .spatial-tray--unified-setup .setup-deck-strip {
+  -webkit-mask-image: none !important;
+  mask-image: none !important;
+  gap: 6px !important;
+  padding: 2px 2px 4px !important;
+  scroll-snap-type: x mandatory !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-venue-chip,
+#modal-root .spatial-tray--unified-setup .setup-deck-chip {
+  flex: 0 0 calc((100% - 18px) / 4) !important;
+  min-width: 78px !important;
+  max-width: 112px !important;
+  padding: 4px 3px !important;
+  scroll-snap-align: start !important;
+  background-color: #16261d !important;
+  background-image: linear-gradient(180deg, rgba(255, 244, 212, 0.08) 0%, rgba(12, 24, 18, 0.94) 100%) !important;
+  border: 1.5px solid rgba(232, 192, 108, 0.44) !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-venue-chip__frame {
+  width: 100% !important;
+  height: 44px !important;
+}
+
+#modal-root .spatial-tray--unified-setup .setup-venue-chip__name,
+#modal-root .spatial-tray--unified-setup .setup-deck-chip__name {
+  font-size: 10.5px !important;
+  line-height: 1.15 !important;
+  max-width: 100% !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+/* [Plate 11] Mechanical Brass `2P / 3P / 4P / 6P` Piano Switches on Walnut Rail */
+#modal-root .spatial-tray--unified-setup .hairline-switch .hairline-choice {
+  border: 1px solid rgba(232, 192, 108, 0.42) !important;
+  background-image: linear-gradient(180deg, rgba(64, 42, 22, 0.84) 0%, rgba(28, 17, 9, 0.96) 100%) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 220, 0.24) !important;
+}
+
+#modal-root .spatial-tray--unified-setup .hairline-switch .hairline-choice.is-selected {
+  border-color: #ffe8a6 !important;
+  background-image: linear-gradient(180deg, #fae096 0%, #c89026 58%, #8f5f12 100%) !important;
+  color: #1c1004 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.78), 0 0 10px rgba(246, 206, 108, 0.36) !important;
+}
+
+/* [Lead C3 12_result_strip_plate13_448] Generous horizontal breathing room inside top cornice / broadcast game bug */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .parlor-top-cornice__bridge,
+  body:not(:has([data-broadcast-style='late_night_cinema'])):not(:has([data-tv-style='late_night_cinema'])) #broadcast-root .bc-game-bug,
+  body:not(:has([data-broadcast-style='late_night_cinema'])):not(:has([data-tv-style='late_night_cinema'])) #broadcast-root .bc-dual-monitors__live-tag {
+    padding-left: 14px !important;
+    padding-right: 14px !important;
+    border-radius: 5px !important;
+    box-sizing: border-box !important;
+  }
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__title,
+  body #broadcast-root .bc-game-bug .bc-game-bug__primary {
+    font-size: clamp(9.5px, 2.3vw, 11.2px) !important;
+    letter-spacing: 0.015em !important;
+  }
+}
+
+/* Machined Knurled Brass Square Fader Thumb on Poker Caliper & Settings Audio Sliders (ZERO round dots!) */
+body #ui-root .parlor-table-chrome .poker-bet-scrub__thumb,
+#modal-root .spatial-tray--settings .folio-scrub__thumb {
+  width: 18px !important;
+  height: 22px !important;
+  border-radius: 3px !important;
+  border: 1.5px solid #fff6d4 !important;
+  background-color: #d9a43c !important;
+  background-image:
+    repeating-linear-gradient(90deg, rgba(44, 24, 6, 0.28) 0 2px, transparent 2px 5px),
+    linear-gradient(180deg, #fce096 0%, #c89026 56%, #8c5c10 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.72),
+    0 3px 10px rgba(0, 0, 0, 0.84) !important;
+}
+
+body #ui-root .parlor-table-chrome .poker-bet-scrub__thumb {
+  width: 22px !important;
+  height: 26px !important;
+}
+
+#modal-root .spatial-tray--settings .folio-scrub__rail,
+#modal-root .spatial-tray--settings .folio-scrub__fill {
+  border-radius: 2px !important;
+}
+
+/* Crisp square broadcast tally LEDs & grabber bar (`border-radius: 1px` so `5–8px` pips NEVER render as circles!) */
+#modal-root .spatial-tray--settings .tv-style-pip,
+#modal-root .spatial-tray__grabber,
+body #ui-root .parlor-table-chrome .music-onair-dot,
+body #ui-root .parlor-table-chrome .parlor-top-cornice__tally {
+  border-radius: 1px !important;
+}
+
+/* Bright gleaming gold chamfered `★` badge on Start Screen featured game tin (`c4_01`) */
+#ui-root .start-hub--s4 .s4-game-card.is-featured .s4-game-card__selected-pill {
+  z-index: 8 !important;
+  opacity: 1 !important;
+  border: 1px solid #fff7d6 !important;
+  background: linear-gradient(180deg, #fff2be 0%, #e0a42e 58%, #9a6612 100%) !important;
+  color: #1a0f04 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.72) !important;
+}
+
+/* [Gameplay + Graphics C3 Landscape 998x448 catches]:
+   1. Hide `.poker-staredown-hint` on short Landscape so `"Tap face to Read"` NEVER overlaps Hero's face-up hole-card pips!
+   2. Position `.table-spotlight-reveal` on short Landscape Blackjack cleanly across lower felt below Dealer's face (`top: 59%`)! */
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .poker-staredown-hint {
+    display: none !important;
+  }
+  body #ui-root .parlor-table-chrome[data-game='blackjack'] .table-spotlight-reveal {
+    top: 59% !important;
+  }
+}
+
+/* [Auditor BUG-C3-P1-16 + c4_07 + c4_04] Generous bottom scroll breathing room inside Settings, Music Rack & Setup */
+#modal-root .spatial-tray--settings .spatial-hairline-sheet {
+  padding-bottom: 28px !important;
+}
+
+#modal-root .spatial-tray--unified-setup .spatial-hairline-sheet--unified-setup {
+  padding-bottom: 24px !important;
+}
+
+body #ui-root .parlor-table-chrome .music-popover-stations {
+  padding-bottom: 16px !important;
+}
+
+/* [Self-Caught c4_05 + Gameplay s5c4_03a + Lead Fix #1]
+   1. Yield floating turn whisper, squeeze hint, AND Broadcast bottom tickers whenever the 4-icon Table-Emote Strip is open (`0px` overlap!)
+   2. Lift `.table-emote-strip` cleanly ABOVE active Poker/Blackjack/Primary action docks (`bottom: +76px`) so `Fold` / `Call` / `Raise` stay 100% uncovered! */
+body #ui-root .parlor-table-chrome:has(.table-emote-strip) .turn-whisper-pill,
+body #ui-root .parlor-table-chrome:has(.table-emote-strip) .poker-squeeze-hint,
+body #ui-root .parlor-table-chrome:has(.table-emote-strip) .poker-staredown-hint,
+body #ui-root .parlor-table-chrome:has(.table-emote-strip) [data-testid='poker-hand-rank-pill'],
+body #ui-root .parlor-table-chrome:has(.table-emote-strip) [data-testid='poker-spectator-callout'],
+body:has(.table-emote-strip) #broadcast-root .bc-dual-monitors__ticker,
+body:has(.table-emote-strip) #broadcast-root .bc-ticker,
+body:has(.table-emote-strip) #broadcast-root [data-testid='bc-ticker'],
+body:has(.table-emote-strip) #broadcast-root .bc-lower-third,
+body:has(.table-emote-strip) #broadcast-root .bc-banter,
+body:has(.table-emote-strip) #broadcast-root .bc-action-statement,
+body:has(.table-emote-strip) #broadcast-root [data-testid='bc-action-statement'],
+body:has(.table-emote-strip) #broadcast-root .bc-status-pill,
+body:has(.table-emote-strip) #broadcast-root [data-testid='bc-status-pill'],
+body:has(.table-emote-strip) #broadcast-root .bc-climax-chyron {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+body #ui-root .parlor-table-chrome:has([data-testid='poker-action-dock'], [data-testid='bj-action-dock'], [data-testid='console-primary-cta']:not([hidden]):not(.is-idle-hidden)) .table-emote-strip {
+  bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 76px) !important;
+}
+
+body #ui-root .parlor-table-chrome:has([data-testid='bj-wager-dock']) .table-emote-strip {
+  bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 136px) !important;
+}
+
+/* [Self-Caught c4_11] Keep Old Maid `.turn-whisper-pill` strictly at `top: 0` inside its solver-positioned stack (NEVER relative-offset downward onto Camille's eyes!) */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome[data-game='old_maid'] .turn-whisper-pill {
+    top: 0 !important;
+  }
+}
+
+/* [Self-Caught c4_11/c4_12/c4_13 — ZERO CIRCLES 12/12 LOCK] Override studio_showtime 999px pill capsules & game-bug/BJ total capsules to 5px chamfered rectangles! */
+body #ui-root .parlor-table-chrome[data-broadcast-style] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome[data-broadcast-style] .turn-whisper-pill,
+body #ui-root .parlor-table-chrome .bj-hand-total,
+body #broadcast-root .bc-game-bug,
+body #broadcast-root .bc-channel-bug {
+  border-radius: 5px !important;
+}
+
+/* [Auditor BUG-C3-P0-03] Desktop >= 960px: center top cornice / Broadcast game-bug & clamp left ledger width so `You · $2,150 · 10-4 Suited` NEVER collides with `BLINDS $5/$10 · POT $15 · PRE`! */
+@media (min-width: 960px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-top-cornice__bridge,
+  body #broadcast-root .bc-game-bug {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%) !important;
+    max-width: min(420px, 42vw) !important;
+  }
+  body #ui-root .parlor-table-chrome .human-ledger-pill {
+    max-width: min(285px, 27vw) !important;
+  }
+}
+
+#modal-root .spatial-tray--settings input[type='range']::-webkit-slider-thumb {
+  border-radius: 4px !important;
+}
+
+#modal-root .setup-seat-slot__plus {
+  width: auto !important;
+  height: auto !important;
+  border: none !important;
+  font-size: 16px !important;
+  line-height: 1 !important;
+}
+
+#modal-root .setup-seat-slot__ring--empty {
+  width: 38px !important;
+  height: 38px !important;
+  border-radius: 5px !important;
+  border: 1.5px dashed rgba(246, 212, 124, 0.84) !important;
+  background: linear-gradient(180deg, rgba(242, 202, 112, 0.22) 0%, rgba(16, 38, 28, 0.88) 100%) !important;
+}
+
+#modal-root .setup-seat-slot__clear {
+  width: 22px !important;
+  height: 22px !important;
+  min-width: 22px !important;
+  min-height: 22px !important;
+  border-radius: 4px !important;
+}
+
+/* [Gameplay C3 s5c3_01_setup_drawer_p448] Hide Start Screen cards cleanly whenever a modal Folio/Setup opens so ZERO Start text bleeds behind Setup or `[Deal ▸]`! */
+body.has-modal-open #ui-root .start-hub {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+#modal-root .spatial-tray.spatial-tray--unified-setup,
+#modal-root .spatial-tray.spatial-tray--unified-setup .spatial-tray__deal-row--sticky {
+  background-color: #1f130b !important;
+  opacity: 1 !important;
+}
+
+/* [Exec Driver C3/C4 08_hearts_pass3_3up_plate14_p448 + Lead C4-UI-03a]
+   High-contrast solid dark obsidian/walnut enamel fill + antique-brass chamfered bezel on floating `You · ...`
+   ledger pills across ALL 4 TV broadcast styles (kills faint translucent purple wash over bright sunlit Park planks!) */
+body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded),
+body #ui-root .parlor-table-chrome .human-ledger-pill:not(.is-rail-embedded) {
+  background: linear-gradient(180deg, #271b11 0%, #140d08 100%) !important;
+  background-color: #17100b !important;
+  border: 1.5px solid rgba(238, 198, 114, 0.84) !important;
+  border-radius: 5px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.36),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.78),
+    0 4px 12px rgba(0, 0, 0, 0.76) !important;
+  color: #faf0d8 !important;
+}
+
+/* 2. [Plate 10] Portrait Start Screen 2×4 Walnut Shelf Slimming (45px tins -> ALL 4 splayed 3D Aces visible above shelf!) + Boss Trophies Badge */
+.start-career-pill__bosses {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid rgba(246, 212, 124, 0.56);
+  background-color: rgba(42, 30, 12, 0.84);
+  color: #ffe294;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.start-career-pill__streak {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 3px;
+  border: 1px solid #ffd275;
+  background-image: linear-gradient(180deg, #b8341c 0%, #6d180a 100%);
+  color: #fff6dc;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+/* [Lead C4 Fix #2 — TRIAD_01_start_hub_vs_plate10.jpg] Compact Portrait bottom chrome (`25px` Career + single-line `28px` Venue/Rival/Deck + `40px` CTA) so 2×4 Collector Game Tins expand `+29%` (`45px -> 58px`) showcasing full tabletop cover art while keeping all 4 splayed Aces visible above! */
+@media (max-width: 759px) and (min-height: 540px) {
+  #ui-root .start-hub--s4 .s4-game-slot {
+    height: 52px !important;
+    min-height: 52px !important;
+  }
+  #ui-root .start-hub--s4 .start-hub__command-deck {
+    gap: 4px !important;
+    padding-top: 3px !important;
+  }
+  #ui-root .start-hub--s4 .start-hub__controls-bar {
+    gap: 5px !important;
+  }
+  #ui-root .start-hub--s4 .start-career-pill {
+    border-radius: 5px 5px 0 0 !important;
+    min-height: 25px !important;
+    padding: 2px 10px !important;
+    font-size: 11.5px !important;
+    margin-bottom: -5px !important;
+  }
+  #ui-root .start-hub--s4 .start-setup-bar {
+    border-radius: 0 0 5px 5px !important;
+  }
+  #ui-root .start-hub--s4 .start-setup-seg {
+    min-height: 28px !important;
+    padding: 2px 6px !important;
+  }
+  #ui-root .start-hub--s4 .start-setup-seg__kicker {
+    display: none !important;
+  }
+  #ui-root .start-hub--s4 .start-setup-seg__value {
+    font-size: 12px !important;
+  }
+  #ui-root .start-hub--s4 .start-play-cta,
+  #ui-root .start-hub--s4 .start-setup-cta {
+    height: 40px !important;
+  }
+}
+
+/* 3. [Pillar 3 — Plates 10, 18v2, 21] Career Boss Trophy Shields & Gleaming Chamfered Table Corner `🔥 2×/3× STREAK` Plaque */
+#modal-root .career-tour-stop {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 4px !important;
+  border: 1.5px solid rgba(212, 174, 98, 0.42) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 246, 220, 0.24) !important;
+}
+
+#modal-root .career-tour-stop.is-boss-defeated {
+  border-color: #fff0b8 !important;
+  background-color: #c88e24 !important;
+  background-image: linear-gradient(180deg, #fae096 0%, #c88e24 56%, #8c5c10 100%) !important;
+  color: #1c1004 !important;
+  font-size: 14px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.78),
+    0 0 10px rgba(246, 206, 108, 0.46) !important;
+}
+
+#modal-root .career-tour-stop-item.is-boss-defeated .career-tour-stop__target {
+  color: #ffe28c !important;
+  font-weight: 900 !important;
+}
+
+body #ui-root .parlor-table-chrome .table-hot-streak-badge {
+  position: fixed;
+  top: calc(var(--cornice-bottom, calc(50px + var(--safe-top, 0px))) + 6px);
+  right: max(10px, var(--safe-right, 0px));
+  z-index: var(--z-popover, 34);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  border: 1.5px solid #ffe8a6;
+  background-color: #b88022;
+  background-image: linear-gradient(180deg, #f8d882 0%, #cf952c 54%, #926012 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.78),
+    inset 0 -1.5px 0 rgba(62, 34, 4, 0.72),
+    0 5px 16px rgba(0, 0, 0, 0.72);
+  color: #1c0f04;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 11.5px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Yield corner Hot Streak badge ONLY when Broadcast PiP occupies top-right; on Dual Monitors dock cleanly below monitors (Portrait) or top-right below controls (Landscape) so `2×/3× STREAK` stays visibly gleaming! (`Exec Driver S2/S3`) */
+body:has(#broadcast-root [data-testid='bc-pip-cam']:not([hidden])) #ui-root .parlor-table-chrome .table-hot-streak-badge {
+  display: none !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  /* [Exec Driver 390_1_classic_war] Drop Portrait Classic War `2× STREAK` cleanly below `◆ GUS · 26 cards` (`0px` overlap!) */
+  body #ui-root .parlor-table-chrome[data-game='classic_war'] .table-hot-streak-badge {
+    top: calc(var(--cornice-bottom, calc(50px + var(--safe-top, 0px))) + 40px);
+  }
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .table-hot-streak-badge,
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .table-hot-streak-badge {
+    top: calc(var(--bc-monitors-bottom, 344px) + 6px);
+    left: max(10px, var(--safe-left, 0px));
+    right: auto;
+    padding: 3px 8px !important;
+    font-size: 11px !important;
+  }
+}
+
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .table-hot-streak-badge {
+    top: max(8px, var(--safe-top, 0px));
+    right: 138px;
+    padding: 3px 8px;
+    font-size: 11px;
+  }
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .table-hot-streak-badge {
+    top: 56px !important;
+    right: max(12px, var(--safe-right, 0px)) !important;
+    left: auto !important;
+  }
+  /* [Auditor BUG-C4-P0-05] Keep Landscape Blackjack tablemate badges (`Hector · 16`) cleanly right of `[🏠]` (`left: 64px+`, ZERO Home overlap!) */
+  body #ui-root .parlor-table-chrome .bj-tablemate-totals-row {
+    position: fixed !important;
+    top: max(10px, var(--safe-top, 0px)) !important;
+    left: max(64px, calc(var(--safe-left, 0px) + 60px)) !important;
+    padding-left: 0 !important;
+    margin: 0 !important;
+    z-index: 22 !important;
+  }
+}
+
+/* 4. [Pillar 2 & 3 — Plate 22] Riveted Brass Bounty Stamp, Hot Streak Tag & Engraved Tape Breakdown Channel on Result Plaque */
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony__bounty-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+  margin: -4px auto 4px;
+  padding: 3px 12px;
+  border-radius: 4px;
+  border: 1.5px solid #fff0c2;
+  background-color: #c88e24;
+  background-image: linear-gradient(180deg, #fae096 0%, #c88e24 58%, #8f5f12 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.75), 0 3px 10px rgba(0, 0, 0, 0.65);
+  color: #1a0f04;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony__streak-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid #ffe49c;
+  background-image: linear-gradient(180deg, #b8341c 0%, #6d180a 100%);
+  color: #fff7de;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony__tape-read {
+  margin-top: 6px;
+  padding: 5px 10px;
+  border-radius: 4px;
+  border: 1px solid rgba(232, 192, 108, 0.44);
+  background-color: #1c120a;
+  background-image: linear-gradient(180deg, rgba(44, 28, 15, 0.92) 0%, rgba(20, 12, 6, 0.98) 100%);
+  color: #f6e4b8;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+}
+
+/* 5. [Pillar 4 — Plate 21 + Lead C4-UI-01 + Exec 06b] Silent 1-Tap Physical Player Table-Emote Chamfered Brass Strip
+   Anchored bottom-right above the Emote hand button (mirrors left in Left-Handed mode) — ZERO text clutter, 1.8s cooldown! */
+body #ui-root .parlor-table-chrome .table-emote-strip {
+  position: fixed;
+  left: auto;
+  right: max(10px, var(--safe-right, 0px));
+  bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 8px);
+  z-index: var(--z-popover, 34);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1.5px solid rgba(238, 198, 114, 0.82);
+  background-color: #24160c;
+  background-image: linear-gradient(180deg, #382213 0%, #1e1209 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.4),
+    0 10px 26px rgba(0, 0, 0, 0.84);
+  pointer-events: auto;
+}
+
+body #ui-root .parlor-table-chrome[data-handed='left'] .table-emote-strip {
+  left: max(10px, var(--safe-left, 0px));
+  right: auto;
+}
+
+/* Double-Bevel Machined Antique-Brass Inner Hairline on Hero CTAs (`Plate 10`, `Plate 11`, `Plate 21`!) */
+#ui-root .start-hub--s4 .start-play-cta,
+#modal-root .spatial-tray--unified-setup [data-testid='pregame-deal-btn'] {
+  border: 1.5px solid #fff0bc !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.82),
+    inset 0 0 0 3px rgba(72, 44, 8, 0.44),
+    inset 0 0 0 4px rgba(255, 240, 188, 0.36),
+    0 6px 18px rgba(0, 0, 0, 0.72) !important;
+}
+
+#ui-root .start-hub--s4 .start-setup-cta {
+  border: 1.5px solid rgba(236, 198, 114, 0.78) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.36),
+    inset 0 0 0 3px rgba(10, 11, 18, 0.76),
+    inset 0 0 0 4px rgba(236, 198, 114, 0.24),
+    0 6px 16px rgba(0, 0, 0, 0.68) !important;
+}
+
+body #ui-root .parlor-table-chrome .table-emote-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1.5px solid #f7d682;
+  background-color: #c89026;
+  background-image: linear-gradient(180deg, #fae096 0%, #c89026 56%, #8f5f12 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.78),
+    inset 0 0 0 2.5px rgba(56, 32, 4, 0.42),
+    inset 0 0 0 3.5px rgba(255, 246, 212, 0.34),
+    0 3px 8px rgba(0, 0, 0, 0.62);
+  color: #1c1004;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 100ms ease, filter 120ms ease;
+}
+
+body #ui-root .parlor-table-chrome .table-emote-btn:active {
+  transform: scale(0.92);
+}
+
+body #ui-root .parlor-table-chrome .table-emote-btn:disabled,
+body #ui-root .parlor-table-chrome .console-tool-btn--emote.is-cooldown {
+  opacity: 0.48;
+  cursor: default;
+}
+
+/* Keep 5-button Portrait `.parlor-utility-tray` (`[🃏][✦][♫][🔍][≡]`) crisp & compact so 0px overlap on 360/390/448! */
+@media (max-width: 759px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-utility-tray {
+    gap: 2px !important;
+  }
+  body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail:not([data-console-pairs]) {
+    min-width: 32px !important;
+    width: 32px !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+}
+
+@media (max-width: 395px) and (min-height: 540px) {
+  body #ui-root .parlor-table-chrome .parlor-utility-tray .console-tool-btn--top-rail:not([data-console-pairs]) {
+    min-width: 29px !important;
+    width: 29px !important;
+  }
+}
+
+/* [Auditor BUG-C4-P1-03 + BUG-C3-P1-18]
+   1. Square `avatar.webp` headshots center naturally at `center 44%` (fixes Shelldon cropped to top half in Setup/Career tiles!)
+   2. Portrait Settings tray fits `[Check Updates]` + build tag cleanly inside bottom rim with ZERO scroll clipping! */
+#modal-root .setup-seat-slot__avatar,
+#modal-root .setup-cast-chip__img,
+#modal-root .career-rival-row__avatar {
+  object-position: center 44% !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  #modal-root .spatial-tray--settings {
+    max-height: min(90dvh, 668px) !important;
+  }
+  #modal-root .spatial-tray--settings .hairline-row {
+    min-height: 38px !important;
+  }
+  #modal-root .spatial-tray--settings .hairline-scrub-item {
+    min-height: 40px !important;
+  }
+  #modal-root .spatial-tray--settings .hairline-scrub-item .folio-scrub {
+    height: 40px !important;
+    min-height: 40px !important;
   }
 }

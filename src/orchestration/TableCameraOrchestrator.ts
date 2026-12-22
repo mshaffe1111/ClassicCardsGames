@@ -239,10 +239,10 @@ export function isPlayerTurnShotEligible(input: PlayerTurnShotEligibilityInput):
 }
 
 /**
- * Stage 3 Human-Readable TV Acting Rhythm pre-action think pause resolver (2.5× calmer default Broadcast):
+ * Stage 5 Human-Readable TV Acting Rhythm pre-action think pause resolver:
  * Ensures CPUs NEVER act instantaneously on a camera cut (`0ms`) and players clearly see WHO is thinking
- * BEFORE any card or chip moves (~35–55s natural 4P Hold'em cadence).
- * Routine default Broadcast plays hold `>= 1,250ms` after cutting to `0°` Iso Cam; tough tank decisions hold `2,400–3,800ms`.
+ * BEFORE any card or chip moves.
+ * Routine default Broadcast plays hold `>= 1,550ms` after cutting to `0°` Iso Cam; tough tank decisions hold `2,750–4,200ms`.
  */
 export function resolvePreActionThinkDelayMs(
   baseThinkMs: number,
@@ -250,20 +250,150 @@ export function resolvePreActionThinkDelayMs(
   isTankDecision = false,
   baseAlreadyScaled = false,
 ): number {
-  const safeBase = Number.isFinite(baseThinkMs) ? Math.max(0, baseThinkMs) : isTankDecision ? 2600 : 1450;
+  const safeBase = Number.isFinite(baseThinkMs) ? Math.max(0, baseThinkMs) : isTankDecision ? 2900 : 1650;
   if (pacePreset === 'fast') {
     const fastFloor = isTankDecision ? 750 : 300;
     const scaled = baseAlreadyScaled ? safeBase : safeBase * 0.42;
     return Math.round(Math.max(fastFloor, Math.min(1250, scaled)));
   }
   if (pacePreset === 'relaxed') {
-    const relaxedFloor = isTankDecision ? 2800 : 1650;
+    const relaxedFloor = isTankDecision ? 3200 : 2100;
     const scaled = baseAlreadyScaled ? safeBase : safeBase * 1.25;
-    return Math.round(Math.max(relaxedFloor, Math.min(4600, scaled)));
+    return Math.round(Math.max(relaxedFloor, Math.min(5000, scaled)));
   }
-  // Default `broadcast` pace: calm, unmistakable televised human pre-action think pause!
-  const broadcastFloor = isTankDecision ? 2400 : 1250;
-  return Math.round(Math.max(broadcastFloor, Math.min(3800, safeBase)));
+  // Default `broadcast` pace: calm, unmistakable televised human arrival & think pause!
+  const broadcastFloor = isTankDecision ? 2750 : 1550;
+  return Math.round(Math.max(broadcastFloor, Math.min(4200, safeBase)));
+}
+
+/**
+ * Stage 5 `#7` Active-Play vs. Spectate/Showdown Drama Gate (cross-game across all 8 games):
+ * While Hero is actively playing in the hand, keep broadcast calm, clean, and predictable clockwise.
+ * Unleash full rival-vs-rival split-screens, diagonal duels, and multi-cam back-and-forth when
+ * Hero has folded/is spectating, is All-In, is in Showdown, or is in a true War/Old Maid climax!
+ */
+export function isHeroSpectatingOrShowdown(
+  visual: TableSceneVisualState | null | undefined,
+): boolean {
+  if (!visual) return false;
+  const part =
+    visual.heroParticipationState ?? visual.northStarTelemetry?.heroParticipationState;
+  if (
+    part === 'spectating_folded' ||
+    part === 'spectating_allin' ||
+    part === 'spectating_cleared'
+  ) {
+    return true;
+  }
+  if (visual.phase === 'hand_over' || visual.phase === 'match_over') return true;
+  if (visual.spectatorFlow?.active) return true;
+  if (visual.pokerHud) {
+    const humanSeat = visual.pokerHud.seatStacks?.find((s) => s.seatId === 'human');
+    if (
+      visual.pokerHud.phase === 'all_in_runout' ||
+      visual.pokerHud.phase === 'hand_over' ||
+      visual.pokerHud.phase === 'match_over' ||
+      visual.pokerHud.isAllInRunout ||
+      Boolean(visual.pokerHud.showdownReveal) ||
+      Boolean(humanSeat?.folded) ||
+      Boolean(humanSeat?.allIn)
+    ) {
+      return true;
+    }
+  }
+  if (
+    visual.northStarTelemetry?.pokerAllInSplit?.active ||
+    visual.northStarTelemetry?.oldMaidFinalDraw?.active
+  ) {
+    return true;
+  }
+  if (
+    visual.gameId === 'blackjack' &&
+    (visual.blackjackHud?.phase === 'dealer_peek' || visual.blackjackHud?.phase === 'hand_over')
+  ) {
+    return true;
+  }
+  if (visual.gameId === 'classic_war') {
+    if (visual.warFourthCardReveal || visual.northStarTelemetry?.warFourthCardReveal) {
+      return true;
+    }
+    const warStage = (visual.warChoreography as { stage?: string } | null | undefined)?.stage ?? '';
+    if (
+      warStage === 'declare_buildup' ||
+      warStage === 'war_tie_clash' ||
+      warStage === 'war_4th_card_reveal' ||
+      warStage === 'spoils_reveal'
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Stage 5 `#12` Physical Card-Laydown Overhead Reveal Detector:
+ * Returns true only when an actual physical set/book/pair/meld/street/trick laydown occurs on the felt
+ * that earns cutting to Above-Table Overhead — stopping frantic 650ms mid-turn ping-pong on routine moves!
+ */
+export function hasPhysicalCardLaydownBeat(
+  visual: TableSceneVisualState | null | undefined,
+  stepRes?: {
+    directorBeats?: ReadonlyArray<{ kind: string }>;
+    completedTrickHold?: unknown;
+  } | null,
+): boolean {
+  if (!visual) return false;
+  if (
+    visual.laydownRevealBeat?.requestOverheadCam ||
+    visual.northStarTelemetry?.laydownRevealBeat?.requestOverheadCam ||
+    Boolean(visual.warFourthCardReveal || visual.northStarTelemetry?.warFourthCardReveal)
+  ) {
+    return true;
+  }
+  if (stepRes?.completedTrickHold) return true;
+  if (visual.ginShowdownSequence) return true;
+  const microKind = visual.microVictoryBeat?.kind ?? '';
+  if (
+    microKind === 'go_fish_book' ||
+    microKind === 'old_maid_pair' ||
+    microKind === 'gin_meld_formed' ||
+    microKind === 'hearts_qspade' ||
+    microKind === 'hearts_broken' ||
+    microKind === 'wild_eight_slam' ||
+    microKind === 'war_royal_clash'
+  ) {
+    return true;
+  }
+  const beats = stepRes?.directorBeats ?? [];
+  for (const beat of beats) {
+    const k = beat.kind;
+    if (
+      k === 'go_fish_book' ||
+      k === 'old_maid_pair' ||
+      k === 'gin_knock' ||
+      k === 'undercut' ||
+      k === 'gin_meld' ||
+      k === 'poker_flop' ||
+      k === 'poker_turn' ||
+      k === 'poker_river' ||
+      k === 'hand_showdown_start' ||
+      k === 'hearts_queen_drop' ||
+      k === 'shoot_the_moon' ||
+      k === 'war_tie_clash' ||
+      k === 'war_tie_buildup' ||
+      k === 'war_spoils_reveal' ||
+      k === 'wild_eight_slam'
+    ) {
+      return true;
+    }
+  }
+  if (
+    visual.gameId === 'blackjack' &&
+    (visual.blackjackHud?.phase === 'dealer_peek' || visual.blackjackHud?.phase === 'hand_over')
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /**
@@ -335,8 +465,14 @@ export function createCompleteBroadcastAudioBridge(
   deps: BroadcastAudioBridgeDeps,
 ): Required<BroadcastAudioBridge> {
   const { audioEngine } = deps;
+  const isCasualLowTensionGame = (): boolean => {
+    const gameId = deps.getVisualState()?.gameId;
+    return gameId === 'go_fish' || gameId === 'classic_war' || gameId === 'crazy_eights';
+  };
   return {
-    setBroadcastTensionMix: (t, ms) => audioEngine.setBroadcastTensionMix(t, ms),
+    // Stage 5 `#6`: Never swamp casual games (Go Fish / War / Crazy Eights) with muffled tension-drone lowpass!
+    setBroadcastTensionMix: (t, ms) =>
+      audioEngine.setBroadcastTensionMix(isCasualLowTensionGame() ? 0 : t, ms),
     triggerPreRevealSilenceDrop: (ms) => audioEngine.triggerPreRevealSilenceDrop(ms),
     setTableCamAudioMorph: (active) => audioEngine.setTableCamAudioMorph(active),
     // Stage 4 Producer Mandate: 100% ZERO talking/vocal animal audio anywhere in the game.
@@ -359,7 +495,9 @@ export function createCompleteBroadcastAudioBridge(
       audioEngine.playEquitySwingTick?.(favoredHuman),
     setTableHeatTier: (tier) => audioEngine.setTableHeatTier?.(tier),
     setPotGravityMix: (potBigBlinds) => audioEngine.setPotGravityMix?.(potBigBlinds),
-    setTensionHeartbeatBpm: (bpm) => audioEngine.setTensionHeartbeatBpm?.(bpm),
+    // Stage 5 `#6`: Never fire rapid 2–3x/sec heartbeat ticks in casual Go Fish / War / Crazy Eights endgames!
+    setTensionHeartbeatBpm: (bpm) =>
+      audioEngine.setTensionHeartbeatBpm?.(isCasualLowTensionGame() ? null : bpm),
     playBroadcastSplitScreenStinger: (kind) =>
       audioEngine.playBroadcastSplitScreenStinger?.(kind),
     playBroadcastCrowdReaction: (kind, intensity01) =>
@@ -370,8 +508,8 @@ export function createCompleteBroadcastAudioBridge(
       audioEngine.setBroadcastStyle?.(style),
     playBroadcastChannelIdent: (styleOverride) =>
       audioEngine.playBroadcastChannelIdent?.(styleOverride),
-    playBroadcastWipe: () =>
-      audioEngine.playBroadcastWipe?.(),
+    // Stage 5 `#1` Producer Mandate: Silence the annoying light-flash wipe sound completely!
+    playBroadcastWipe: () => undefined,
     playBroadcastLowerThirdTick: () =>
       audioEngine.playBroadcastLowerThirdTick?.(),
     playBroadcastInstantReplaySting: () =>

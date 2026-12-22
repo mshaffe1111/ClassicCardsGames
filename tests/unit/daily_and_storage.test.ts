@@ -18,6 +18,7 @@ import {
 import {
   renderParlorFolioModal,
   renderPostHandParchmentLedger,
+  renderPregameSetupModal,
 } from '../../src/ui/ParlorFolios';
 import {
   ACHIEVEMENTS_CATALOG,
@@ -1268,27 +1269,32 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="trophy-filter-all"]')!.click();
       expect(modalRoot.querySelectorAll('.trophy-hairline-item')).toHaveLength(30);
 
-      // 2. [BUG-041] Rivals 4P seating NEVER evicts Lead Rival Seat 1 or silently resurrects Hank ('mochi')!
+      // 2. [Stage 5 #9] Explicit Numbered Seat Slots + TRUE Tap-to-Deselect (ZERO Seat-1 hijack or silent drop!)
       renderParlorFolioModal(modalRoot, 'partners', baseCtx);
-      // Initially [barnaby (Lead), vesper, rocco]. Tap unseated Hector ('bramwell') -> replaces Seat 3, keeps barnaby as Lead!
+      // Initially 3 slots: Seat 1=barnaby, Seat 2=vesper, Seat 3=rocco.
+      expect(modalRoot.querySelectorAll('[data-testid^="seat-slot-focus-"]')).toHaveLength(3);
+      // Tap seated Vesper -> TRUE DESELECT vacates Seat 2 into Empty without touching Seat 1 (barnaby) or Seat 3 (rocco)!
+      modalRoot.querySelector<HTMLButtonElement>('[data-testid="partner-card-vesper"]')!.click();
+      expect(modalRoot.querySelector('[data-testid="seat-slot-1"]')?.getAttribute('data-seat-empty')).toBe('1');
+      expect(modalRoot.querySelector('[data-testid="seat-slot-0"]')?.getAttribute('data-seat-mascot')).toBe('barnaby');
+      expect(modalRoot.querySelector('[data-testid="seat-slot-2"]')?.getAttribute('data-seat-mascot')).toBe('rocco');
+      // Tap unseated Hector ('bramwell') -> fills the exact vacated Seat 2 cleanly, leaving barnaby in Seat 1!
       modalRoot.querySelector<HTMLButtonElement>('[data-testid="partner-card-bramwell"]')!.click();
       expect(cfg.opponents[0]).toBe('barnaby');
-      expect(cfg.opponents.slice(0, 3)).toContain('bramwell');
-      expect(cfg.opponents.slice(0, 3)).not.toContain('mochi');
-      // Tap seated non-lead Hector ('bramwell') -> promotes Hector cleanly to Lead Seat 1 without displacing tablemates!
-      modalRoot.querySelector<HTMLButtonElement>('[data-testid="partner-card-bramwell"]')!.click();
-      expect(cfg.opponents[0]).toBe('bramwell');
-      expect(cfg.opponents.slice(0, 3)).toContain('barnaby');
+      expect(cfg.opponents[1]).toBe('bramwell');
+      expect(cfg.opponents[2]).toBe('rocco');
       expect(cfg.opponents.slice(0, 3)).not.toContain('mochi');
 
-      // 3. Inline Record Deck preserves Now Playing SR contract + paired transport header + 4-slot toggle bar (Mute, Chimes, Crowd, Own Music)
+      // 3. Inline Record Deck preserves Now Playing SR contract + paired transport header + 5-slot toggle bar (Mute, Chimes, Crowd, Radio/Loop, Own Music) + 14-station strip
       renderParlorFolioModal(modalRoot, 'audio', baseCtx);
       expect(modalRoot.querySelector('.hairline-jukebox-head')).not.toBeNull();
       expect(modalRoot.querySelector('[data-testid="jukebox-now-playing"]')?.textContent).toContain(
         `Now Playing: Record 1 of ${MUSIC_TRACKS.length} — ${MUSIC_TRACKS[0].title}`,
       );
-      expect(modalRoot.querySelectorAll('.hairline-jukebox-toggles button')).toHaveLength(4);
+      expect(modalRoot.querySelectorAll('.hairline-jukebox-toggles button')).toHaveLength(5);
+      expect(modalRoot.querySelector('[data-testid="toggle-music-loop"]')).not.toBeNull();
       expect(modalRoot.querySelector('[data-testid="toggle-studio-crowd"]')).not.toBeNull();
+      expect(modalRoot.querySelectorAll('[data-testid^="settings-track-"]').length).toBe(MUSIC_TRACKS.length);
 
       // 4. [BUG-051] Background deck thumbnail cache pre-warms & retains all 10 collector decks (tuck + back + atlas_52_hd)
       warmDeckThumbsInBackground(true);
@@ -1963,6 +1969,164 @@ describe('Daily Club Challenge, SaveStore & PhotoStore', () => {
     } finally {
       delete document.body.dataset.broadcastStyle;
       host.remove();
+    }
+  });
+
+  it('Stage 5 AAA UX Lock: #2 Unified Match Setup Desk, #9 Explicit Seat 1..5 True Deselect & Randomize, #3 Club Career Folio & Start Career Pill, and #4 Settings 14-Station Strip & Radio/Loop Toggle', () => {
+    const startHost = document.createElement('div');
+    const modalHost = document.createElement('div');
+    document.body.appendChild(startHost);
+    document.body.appendChild(modalHost);
+
+    try {
+      // 1. Start Screen Hub: Career pill renders bankroll + opens 'career' tab, and first tap on any game card opens Unified Match Setup
+      const openedTabs: string[] = [];
+      const selectedGames: string[] = [];
+      renderStartScreenHub(
+        startHost,
+        {
+          worldId: 'aquarium_slate',
+          deckId: 'vegas_jumbo_1974',
+          leadPartnerId: 'barnaby',
+          dailyStreak: 2,
+        },
+        {
+          onSelectGame: (gid) => selectedGames.push(gid),
+          onOpenFolio: (tab) => openedTabs.push(tab),
+        },
+      );
+      const careerPill = startHost.querySelector<HTMLButtonElement>('[data-testid="start-career-pill"]');
+      expect(careerPill).not.toBeNull();
+      expect(careerPill!.textContent).toContain('$');
+      careerPill!.click();
+      expect(openedTabs).toContain('career');
+
+      // First click on non-featured game card immediately invokes onSelectGame -> opens Unified Match Setup Desk
+      startHost.querySelector<HTMLButtonElement>('[data-testid="lobby-game-hearts"]')!.click();
+      expect(selectedGames).toContain('hearts');
+
+      // 2. Unified Match Setup Desk (#2) + Explicit 5-Seat Slots & True Tap-to-Deselect (#9)
+      const save = createDefaultSaveState();
+      let cfg: ClubTableConfig = {
+        gameId: 'poker_holdem',
+        variantId: 'nl_holdem_6max',
+        playerCount: 6,
+        opponents: ['bramwell', 'vesper', 'barnaby', 'mochi', 'camille'],
+        difficulty: 'club',
+        targetMode: 'standard',
+        worldId: 'aquarium_slate',
+        deckId: 'vegas_jumbo_1974',
+        jumboIndex: true,
+        autoPond: true,
+      };
+      const selectTrackSpy = vi.fn();
+      const setLoopModeSpy = vi.fn();
+      let loopMode: 'radio' | 'loop_one' = 'radio';
+      const fakeAudio = {
+        playUiClick: vi.fn(),
+        playMenuUiFoley: vi.fn(),
+        playBroadcastStyleIdent: vi.fn(),
+        setBroadcastStyle: vi.fn(),
+        isStudioCrowdEnabled: () => true,
+        setStudioCrowdEnabled: vi.fn(),
+        toggleMasterMuted: vi.fn(),
+        toggleMusicPaused: vi.fn(),
+        nextTrack: vi.fn(),
+        prevTrack: vi.fn(),
+        selectTrack: selectTrackSpy,
+        getTrackList: () => MUSIC_TRACKS,
+        getMusicLoopMode: () => loopMode,
+        setMusicLoopMode: (m: 'radio' | 'loop_one') => {
+          loopMode = m;
+          setLoopModeSpy(m);
+        },
+        getSettings: () => ({ ...save.audio, currentTrackIndex: 0 }),
+        getSnapshot: () => ({
+          settings: { ...save.audio, currentTrackIndex: 0 },
+          currentTrack: MUSIC_TRACKS[0],
+          tracks: MUSIC_TRACKS,
+          musicLoopMode: loopMode,
+          isMusicPaused: false,
+          isMasterMuted: false,
+        }),
+      } as unknown as Parameters<typeof renderParlorFolioModal>[2]['audioEngine'];
+
+      const folioCtx: Parameters<typeof renderParlorFolioModal>[2] = {
+        getConfig: () => cfg,
+        getSave: () => save,
+        audioEngine: fakeAudio,
+        inActiveMatch: false,
+        onUpdateConfig: (patch) => {
+          cfg = { ...cfg, ...patch };
+        },
+        onUpdateProfile: () => {},
+        onUpdateAudio: () => {},
+        onCustomCardBackChanged: () => {},
+        onDealGame: () => {},
+        onReturnLobby: () => {},
+        onClose: () => {},
+      };
+
+      renderPregameSetupModal(modalHost, folioCtx);
+      // All 5 setup choices present on one unified desk
+      expect(modalHost.querySelector('[data-testid="setup-rivals-section"]')).not.toBeNull();
+      expect(modalHost.querySelector('[data-testid="setup-venues-section"]')).not.toBeNull();
+      expect(modalHost.querySelector('[data-testid="setup-decks-section"]')).not.toBeNull();
+      expect(modalHost.querySelectorAll('[data-testid^="seat-slot-focus-"]')).toHaveLength(5);
+
+      // Click `×` on Seat 2 (vesper) -> vacates ONLY Seat 2 while preserving all other 4 seats!
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="seat-slot-clear-1"]')!.click();
+      expect(modalHost.querySelector('[data-testid="seat-slot-1"]')?.getAttribute('data-seat-empty')).toBe('1');
+      expect(modalHost.querySelector('[data-testid="seat-slot-0"]')?.getAttribute('data-seat-mascot')).toBe('bramwell');
+      expect(modalHost.querySelector('[data-testid="seat-slot-4"]')?.getAttribute('data-seat-mascot')).toBe('camille');
+
+      // Pick unseated Rocco -> lands cleanly into vacated Seat 2!
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="setup-rival-rocco"]')!.click();
+      expect(modalHost.querySelector('[data-testid="seat-slot-1"]')?.getAttribute('data-seat-mascot')).toBe('rocco');
+      expect(cfg.opponents).toHaveLength(5);
+      expect(cfg.opponents[1]).toBe('rocco');
+
+      // Randomize keeps 5 distinct seated rivals
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="setup-randomize-seats"]')!.click();
+      expect(new Set(cfg.opponents).size).toBe(5);
+
+      // Location & Deck pickers update live config directly inside Unified Setup + zero-ellipsis short names!
+      expect(modalHost.querySelector('[data-testid="setup-world-aquarium_slate"] .setup-venue-chip__name')?.textContent).toBe('Aquarium');
+      expect(modalHost.querySelector('[data-testid="setup-world-conservatory_hearth"] .setup-venue-chip__name')?.textContent).toBe('Conservatory');
+      expect(modalHost.querySelector('[data-testid="setup-world-velvet_club"] .setup-venue-chip__name')?.textContent).toBe('Velvet Club');
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="setup-world-pullman_express"]')!.click();
+      expect(cfg.worldId).toBe('pullman_express');
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="setup-deck-hoyle_heritage"]')!.click();
+      expect(cfg.deckId).toBe('hoyle_heritage');
+
+      // 3. Club Career Folio (#3 + Superstar Pillar 3 Boss Trophies & 10/10 Eager Avatar Portraits!)
+      save.career = {
+        ...(save.career ?? ({} as NonNullable<typeof save.career>)),
+        defeatedVenueBosses: ['park_bench', 'kitchen_morning'],
+        hotStreakCount: 3,
+        hotStreakMultiplier: 2,
+      } as typeof save.career;
+      renderParlorFolioModal(modalHost, 'career', folioCtx);
+      expect(modalHost.querySelector('[data-testid="daily-subtab-career"]')?.classList.contains('is-selected')).toBe(true);
+      expect(modalHost.querySelector('[data-testid="career-folio-panel"]')).not.toBeNull();
+      expect(modalHost.querySelector('[data-testid="career-bankroll"]')?.textContent).toContain('$');
+      expect(modalHost.querySelectorAll('[data-testid="career-tour-stops"] .career-tour-stop')).toHaveLength(6);
+      expect(modalHost.querySelectorAll('[data-testid="career-tour-stops"] [data-boss-defeated="1"]')).toHaveLength(2);
+      expect(modalHost.querySelectorAll('[data-testid^="career-game-"]')).toHaveLength(8);
+      expect(modalHost.querySelectorAll('[data-testid^="career-rival-"]')).toHaveLength(10);
+      const careerAvatarImgs = Array.from(modalHost.querySelectorAll<HTMLImageElement>('.career-rival-row__avatar'));
+      expect(careerAvatarImgs).toHaveLength(10);
+      expect(careerAvatarImgs.every((img) => img.getAttribute('loading') === 'eager')).toBe(true);
+
+      // 4. Settings 14-Station Strip + Radio/Loop Toggle (#4)
+      renderParlorFolioModal(modalHost, 'settings', folioCtx);
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="settings-track-3"]')!.click();
+      expect(selectTrackSpy).toHaveBeenCalledWith(3);
+      modalHost.querySelector<HTMLButtonElement>('[data-testid="toggle-music-loop"]')!.click();
+      expect(setLoopModeSpy).toHaveBeenCalledWith('loop_one');
+    } finally {
+      startHost.remove();
+      modalHost.remove();
     }
   });
 });

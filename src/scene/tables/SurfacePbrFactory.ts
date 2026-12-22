@@ -1007,6 +1007,8 @@ export class SurfacePbrLibrary {
                vec3 tourneySurface = mix(walnutRail, baizeCol, inBaize) * (1.0 - railGroove * 0.48);
                diffuseColor.rgb = mix(diffuseColor.rgb, tourneySurface, baizeTopMask);
              } else {
+               // Stage 5 C3 (01b_park_hector_TARGET.jpg + Plate 15 warm honey-cedar tone): warm slightly purplish-grey planks into rich golden-hour cedar!
+               diffuseColor.rgb *= mix(vec3(1.0), vec3(1.08, 1.01, 0.90), upMask * 0.85);
                diffuseColor.rgb *= mix(1.0, 0.28, seamGroove * upMask);
                diffuseColor.rgb *= (1.0 - boltRecess * 0.52) * (1.0 - boltCast * 0.28);
                diffuseColor.rgb += vec3(0.056, 0.035, 0.014) * seamCatch * (0.45 + 0.55 * dapple);
@@ -1230,8 +1232,8 @@ export class SurfacePbrLibrary {
              if (uPebbledLeatherLoaded > 0.5) {
                vec3 rawPullBaize = gRawPlayfieldMapRgb;
                float goldFiligreeP = smoothstep(0.05, 0.18, rawPullBaize.r - rawPullBaize.b) * smoothstep(0.06, 0.20, rawPullBaize.g);
-               float napContrast = 0.66 + 0.38 * baizeNapP + 0.30 * fineWoolWeave;
-               vec3 plushEmerald = rawPullBaize * mix(napContrast, 1.42 + 0.36 * smoothstep(-0.32, 0.34, p.x - p.y * 0.30), goldFiligreeP);
+               float napContrast = 0.60 + 0.42 * baizeNapP + 0.44 * fineWoolWeave;
+               vec3 plushEmerald = rawPullBaize * mix(napContrast, 1.48 + 0.38 * smoothstep(-0.32, 0.34, p.x - p.y * 0.30), goldFiligreeP);
                diffuseColor.rgb = mix(diffuseColor.rgb, plushEmerald, upMask);
              }
              // Crisp perimeter shadow bevel where emerald baize meets mahogany rail
@@ -1248,10 +1250,12 @@ export class SurfacePbrLibrary {
                ? pow(max(0.0, 1.0 - smoothstep(0.02, 0.34, length(p - vec2(0.264, -0.260)))), 1.8)
                : 0.0;
              float leftAlpineRim = (1.0 - smoothstep(-0.42, -0.18, p.x)) * (1.0 - smoothstep(0.24, 0.36, abs(p.y))) * upMask;
-             float cornerChiaroscuro = mix(0.60, 1.30, warmLampPool);
-             vec3 pullmanPoolColor = mix(vec3(0.84, 0.92, 1.04), vec3(1.18, 1.04, 0.80), warmLampPool);
-             diffuseColor.rgb *= mix(vec3(1.0), pullmanPoolColor * cornerChiaroscuro, upMask * 0.84);
-             diffuseColor.rgb += vec3(0.12, 0.075, 0.024) * lampHotSpot * upMask;
+             float cornerChiaroscuro = mix(0.62, 1.32, warmLampPool);
+             // Stage 5 C3 (03c_pullman_cleo_TARGET_emerald.jpg + Plate 16 parity): Deeper British-racing velvet emerald baize
+             // (eliminates cool pale-cyan mint tint completely) paired with a richer 2950K antique-brass lampshade glow pool!
+             vec3 pullmanPoolColor = mix(vec3(0.62, 0.95, 0.76), vec3(1.22, 1.05, 0.64), warmLampPool);
+             diffuseColor.rgb *= mix(vec3(1.0), pullmanPoolColor * cornerChiaroscuro, upMask * 0.88);
+             diffuseColor.rgb += vec3(0.17, 0.105, 0.030) * lampHotSpot * upMask;
              diffuseColor.rgb += vec3(0.018, 0.042, 0.075) * leftAlpineRim;
              // Stage 4 C7: Synchronized 7.4s diagonal warm passing-station light sweep gliding across emerald baize & gold filigree!
              float pullSigCyc = fract(uDappleTime / 7.4);
@@ -2901,43 +2905,47 @@ export class SurfacePbrLibrary {
           rough = lerp(0.54, 0.32, seam);
         } else {
           // kitchen_morning (crisp hand-oiled sunlit honey-oak planks) & conservatory_hearth (aged dark English oak planks)
+          // Stage 5 C3 (Exec Driver 04_crazy8_action_l998 ZONAL_BLUR_GATE Conservatory floor lap=7.97 FIX):
+          // Boost Conservatory oak floorboard repeat, chamfer crispness & oak medullary-ray grain micro-frequency!
           const isKitchen = worldId === 'kitchen_morning';
-          baseRoughness = isKitchen ? 0.42 : 0.40;
+          baseRoughness = isKitchen ? 0.42 : 0.38;
           baseMetalness = 0.03;
-          normalStrength = isKitchen ? 2.65 : 2.25;
-          normalScale = isKitchen ? 0.44 : 0.36;
-          repeat = isKitchen ? 5.6 : 5.0;
+          normalStrength = isKitchen ? 2.65 : 3.25;
+          normalScale = isKitchen ? 0.44 : 0.56;
+          repeat = isKitchen ? 5.6 : 7.4;
 
           // Lengthwise floorboards running along Z (vertical in texture V) with sharp chamfered plank joints!
-          const planksAcross = 6;
+          const planksAcross = isKitchen ? 6 : 8;
           const pF = u * planksAcross;
           const pIdx = Math.floor(pF);
           const pu = pF - pIdx;
           const vShift = hash2d(pIdx, 3, 41);
-          const bF = (v + vShift) * 2.0;
+          const bF = (v + vShift) * (isKitchen ? 2.0 : 3.0);
           const bIdx = Math.floor(bF);
           const pv = bF - bIdx;
 
-          const sideSeam = smoothstep(0.0, 0.030, pu) * smoothstep(0.0, 0.030, 1.0 - pu);
-          const endSeam = smoothstep(0.0, 0.014, pv) * smoothstep(0.0, 0.014, 1.0 - pv);
+          const sideSeam = smoothstep(0.0, isKitchen ? 0.030 : 0.022, pu) * smoothstep(0.0, isKitchen ? 0.030 : 0.022, 1.0 - pu);
+          const endSeam = smoothstep(0.0, isKitchen ? 0.014 : 0.012, pv) * smoothstep(0.0, isKitchen ? 0.014 : 0.012, 1.0 - pv);
           const seam = sideSeam * endSeam;
 
-          const boardTone = lerp(0.82, 1.18, hash2d(pIdx, bIdx % 2, 53));
+          const boardTone = lerp(isKitchen ? 0.82 : 0.74, isKitchen ? 1.18 : 1.24, hash2d(pIdx, bIdx % 3, 53));
           const cathedral = Math.sin((pu * 7.5 + fbmTileable(u * 3.0, v * 0.6, 12, 4, 61) * 2.2) * Math.PI) * 0.5 + 0.5;
           const grain = fbmTileable(u * 2.6, v * 0.55, 16, 4, 61) * 0.65 + cathedral * 0.35;
           const pores = valueNoiseTileable(u * 128, v * 36, 128, 67);
-          const seamShade = 0.42 + 0.58 * seam;
+          const oakRays = valueNoiseTileable(u * 28, v * 144, 144, 83);
+          const seamShade = (isKitchen ? 0.42 : 0.34) + (isKitchen ? 0.58 : 0.66) * seam;
 
           if (isKitchen) {
             r = lerp(88, 142, grain * 0.76 + pores * 0.24) * boardTone * seamShade;
             g = lerp(56, 94, grain * 0.76 + pores * 0.24) * boardTone * seamShade;
             b = lerp(31, 54, grain * 0.76 + pores * 0.24) * boardTone * seamShade;
           } else {
-            r = lerp(58, 96, grain * 0.76 + pores * 0.24) * boardTone * seamShade;
-            g = lerp(34, 58, grain * 0.76 + pores * 0.24) * boardTone * seamShade;
-            b = lerp(21, 36, grain * 0.76 + pores * 0.24) * boardTone * seamShade;
+            const crispOak = grain * 0.52 + pores * 0.32 + oakRays * 0.16;
+            r = lerp(52, 108, crispOak) * boardTone * seamShade;
+            g = lerp(30, 66, crispOak) * boardTone * seamShade;
+            b = lerp(18, 40, crispOak) * boardTone * seamShade;
           }
-          hVal = 0.34 + seam * 0.38 + grain * 0.14;
+          hVal = 0.30 + seam * 0.44 + grain * 0.14 + pores * 0.10;
           rough = lerp(0.72, baseRoughness - 0.05, seam);
         }
 

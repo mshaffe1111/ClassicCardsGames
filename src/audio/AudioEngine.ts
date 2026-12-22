@@ -9,6 +9,7 @@ import type {
 } from '../core/types';
 import {
   BROADCAST_MICRO_FOLEY_URLS,
+  CAREER_PROGRESSION_SFX_URLS,
   CASINO_SUSPENSE_SFX_URLS,
   DECOY_FIDDLE_URLS,
   DYNAMIC_AMBIENCE_URLS,
@@ -17,10 +18,13 @@ import {
   MASCOT_CHIME_URLS,
   MENU_UI_SFX_URLS,
   MICRO_WIN_SFX_URLS,
+  MICRO_WIN_SFX_VARIANTS,
   MUSIC_TRACKS,
   NORTH_STAR_BROADCAST_SFX_URLS,
   SFX_VARIANTS,
+  SHOWDOWN_LOSS_VARIANTS,
   SHOWDOWN_SFX_URLS,
+  SUPERSTAR_WAVE_SFX_URLS,
   SURFACE_FOLEY_URLS,
   VENUE_DEFAULT_TRACK_INDEX,
   VENUE_SIGNATURE_PLAYLISTS,
@@ -39,6 +43,9 @@ import {
 } from './manifest';
 
 export type SeatedCardActionKind = 'deal' | 'slide' | 'slap' | 'meld' | 'sweep';
+export type MusicLoopMode = 'radio' | 'loop_one';
+export type PokerBetActionKind = 'check' | 'call' | 'bet' | 'raise' | 'all_in' | 'fold';
+export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
 export type PlayerChatSendTone = 'friendly' | 'tease' | 'bold' | 'neutral';
 export type SeatCompass = 'south' | 'west' | 'north' | 'east';
 export type SixMaxSeatCompass = 'south' | 'sw' | 'nw' | 'north' | 'ne' | 'se';
@@ -223,6 +230,9 @@ export interface AudioEngineSnapshot {
   unlocked: boolean;
   supported: boolean;
   currentTrack: MusicTrackDef;
+  currentTrackIndex: number;
+  tracks: readonly MusicTrackDef[];
+  musicLoopMode: MusicLoopMode;
   isMusicPlaying: boolean;
   isAmbiencePlaying: boolean;
   isMusicPaused: boolean;
@@ -238,6 +248,7 @@ interface ActiveMusicNode {
   startedAtCtxTime: number;
   startOffsetSec: number;
   durationSec: number;
+  loopSpanSec?: number;
 }
 
 interface ActiveAmbienceNode {
@@ -275,14 +286,15 @@ interface ScheduledLayerSpec {
 const MASCOT_MOTIF_COOLDOWN_MS = 4500;
 const MAX_CONCURRENT_MASCOT_CHIMES = 1;
 const MAX_CONCURRENT_SAME_EVENT_SFX = 3;
-const MAX_CONCURRENT_SFX_VOICES = 10;
+const MAX_CONCURRENT_SFX_VOICES = 5;
+const MAX_UNIFIED_TRANSIENT_VOICES = 5;
 const MICRO_WIN_DEDUPE_MS = 180;
 const WAR_STEP_DEDUPE_MS = 110;
 const DECOY_FIDDLE_DEBOUNCE_MS = 180;
 const HAND_SCRUB_THROTTLE_MS = 24;
 const INVALID_TAP_COOLDOWN_MS = 70;
 const SHOWDOWN_STINGER_DEDUPE_MS = 80;
-const MAX_DEAL_CASCADE_TICKS = 16;
+const MAX_DEAL_CASCADE_TICKS = 4;
 /** Strict LRU ceiling (13.5 MB) keeping decoded Float32 PCM safely under the 14.0 MB budget. */
 const MAX_BUFFER_CACHE_PCM_BYTES = Math.floor(13.5 * 1024 * 1024);
 /**
@@ -292,7 +304,7 @@ const MAX_BUFFER_CACHE_PCM_BYTES = Math.floor(13.5 * 1024 * 1024);
  * - Independent `VOICE_BUS_CALIBRATION` (`0.48`) keeps decoupled spoken character voices crisp,
  *   intimate, and conversational on Pixel/iPhone speakers without forcing SFX to blast alongside them!
  */
-export const SFX_BUS_CALIBRATION = 0.195;
+export const SFX_BUS_CALIBRATION = 0.215;
 export const VOICE_BUS_CALIBRATION = 0.48;
 export const AMBIENCE_BUS_CALIBRATION = 0.78;
 
@@ -478,7 +490,6 @@ export class AudioEngine {
   private splitScreenSlamCounter = 0;
   private warClashCounter = 0;
   private camCutCounter = 0;
-  private lastBroadcastWipeAtMs = -Infinity;
   private lastLowerThirdTickAtMs = -Infinity;
   private lastChannelIdentAtMs = -Infinity;
   private lastReplayStingAtMs = -Infinity;
@@ -541,6 +552,33 @@ export class AudioEngine {
   private readonly cleanupTimers = new Set<ReturnType<typeof setTimeout>>();
 
   private activeMusic: ActiveMusicNode | null = null;
+  private activeMusicBuffer: { trackIndex: number; url: string; buffer: AudioBuffer } | null = null;
+  private preloadedMusicBuffer: { trackIndex: number; url: string; buffer: AudioBuffer } | null = null;
+  private musicPreloadInFlight: { trackIndex: number; promise: Promise<AudioBuffer | null> } | null = null;
+  private musicAdvanceTimer: ReturnType<typeof setTimeout> | null = null;
+  private musicPreloadTimer: ReturnType<typeof setTimeout> | null = null;
+  private activeGameId: string | null = null;
+  private activeSingleHeartbeatVoice: { source: AudioBufferSourceNode; gainNode: GainNode } | null = null;
+  private readonly microWinVariantCursor = new Map<MicroWinCelebrationKind, number>();
+  private victoryCeremonyCursor = 0;
+  private lossCadenceCursor = 0;
+  private activeRailPassSource: AudioBufferSourceNode | null = null;
+  private lastRailPassAtMs = -Infinity;
+  private clutchModeLevel01 = 0;
+  private lastClutchCardSnapAtMs = -Infinity;
+  private lastHotStreakFanfareAtMs = -Infinity;
+  private lastHandOutcomeWinAtMs = -Infinity;
+  private lastPlayerEmoteFoleyAtMs = -Infinity;
+  private readonly activeFadingSlots = new Map<
+    string,
+    {
+      source: AudioBufferSourceNode;
+      fadeGain: GainNode;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+  private lastCareerCoinTickAtMs = -Infinity;
+  private lastGinCountTickAtMs = -Infinity;
   private activeAmbience: ActiveAmbienceNode | null = null;
   private activeTensionPulse: {
     source: AudioBufferSourceNode;
@@ -623,10 +661,103 @@ export class AudioEngine {
   }
 
   public setTrackAutoAdvance(enabled: boolean): void {
-    this.trackAutoAdvance = Boolean(enabled);
+    const next = Boolean(enabled);
+    if (this.trackAutoAdvance === next) return;
+    this.trackAutoAdvance = next;
     if (this.activeMusic?.mediaEl) {
       this.activeMusic.mediaEl.loop = !this.trackAutoAdvance;
     }
+    this.scheduleActiveMusicTimers();
+    this.notify();
+  }
+
+  /**
+   * Returns all 14 curated instrumental radio stations for in-game Music Switcher HUD controls.
+   */
+  public getTrackList(): readonly MusicTrackDef[] {
+    return MUSIC_TRACKS;
+  }
+
+  /**
+   * Returns active continuous radio mode: `'radio'` (seamless multi-genre crossfade rotation)
+   * or `'loop_one'` (gapless infinite loop of the selected station).
+   */
+  public getMusicLoopMode(): MusicLoopMode {
+    return this.trackAutoAdvance ? 'radio' : 'loop_one';
+  }
+
+  /**
+   * Switches between seamless multi-genre `'radio'` rotation and `'loop_one'` (accepts `'loop'` alias).
+   */
+  public setMusicLoopMode(mode: MusicLoopMode | 'loop'): void {
+    const normalized: MusicLoopMode = mode === 'radio' ? 'radio' : 'loop_one';
+    this.setTrackAutoAdvance(normalized === 'radio');
+  }
+
+  /**
+   * Registers the active game (`go_fish`, `classic_war`, `crazy_eights`, `old_maid`, `hearts`,
+   * `gin_rummy`, `poker_holdem`, `blackjack`) and immediately resets any lingering tension mix,
+   * drone pulse, or heartbeat scheduler so casual parlor games ALWAYS keep open, unmuffled music!
+   */
+  public setActiveGame(gameId: string | null): void {
+    if (this.disposed) return;
+    const normalized =
+      typeof gameId === 'string' && gameId.trim().length > 0 ? gameId.trim().toLowerCase() : null;
+    this.activeGameId = normalized;
+    this.tensionLevel01 = 0;
+    this.clutchModeLevel01 = 0;
+    this.lastHandOutcomeWinAtMs = -Infinity;
+    this.potGravityBb = 0;
+    this.shortStackSurvivalActive = false;
+    this.tableHeatTier = 0;
+    this.cancelDealCascade();
+    this.stopActiveMascotChimes();
+    const prevRail = this.activeRailPassSource as AudioBufferSourceNode | null;
+    if (prevRail) {
+      try {
+        prevRail.stop();
+        prevRail.disconnect();
+      } catch {
+        // Ignore already ended
+      }
+      this.activeRailPassSource = null;
+    }
+    this.flushFadingSlots(['ambience', 'tension', 'staredown']);
+    if (this.ctx) {
+      this.trimActiveSfxVoicesTo(this.ctx, 0, true);
+    }
+    if (this.silenceDropTimer !== null) {
+      clearTimeout(this.silenceDropTimer);
+      this.cleanupTimers.delete(this.silenceDropTimer);
+      this.silenceDropTimer = null;
+    }
+    this.silenceDropActive = false;
+    this.stopTensionPulseImmediate();
+    this.stopTensionHeartbeatBpmImmediate();
+    this.stopStareDownHeartbeatImmediate();
+    if (this.ctx && !this.settings.ownMusicMode) {
+      this.applyBroadcastMixTargets(0.18);
+    }
+  }
+
+  public setGameId(gameId: string | null): void {
+    this.setActiveGame(gameId);
+  }
+
+  public getActiveGame(): string | null {
+    return this.activeGameId;
+  }
+
+  private isCasualParlorGame(): boolean {
+    if (!this.activeGameId) return false;
+    return (
+      this.activeGameId === 'go_fish' ||
+      this.activeGameId === 'classic_war' ||
+      this.activeGameId === 'crazy_eights' ||
+      this.activeGameId === 'old_maid' ||
+      this.activeGameId === 'hearts' ||
+      this.activeGameId === 'gin_rummy'
+    );
   }
 
   public isSupported(): boolean {
@@ -700,6 +831,9 @@ export class AudioEngine {
       unlocked: this.unlocked,
       supported: this.isSupported(),
       currentTrack: this.getCurrentTrack(),
+      currentTrackIndex: this.settings.currentTrackIndex,
+      tracks: MUSIC_TRACKS,
+      musicLoopMode: this.getMusicLoopMode(),
       isMusicPlaying:
         this.activeMusic !== null &&
         !this.settings.ownMusicMode &&
@@ -1330,15 +1464,21 @@ export class AudioEngine {
       this.activeSfxVoices.delete(oldest);
       const now = ctx.currentTime;
       try {
-        if (
-          typeof oldest.gainNode.gain.cancelScheduledValues === 'function' &&
-          typeof oldest.gainNode.gain.linearRampToValueAtTime === 'function'
-        ) {
+        if (typeof oldest.gainNode.gain.cancelScheduledValues === 'function') {
           oldest.gainNode.gain.cancelScheduledValues(now);
-          oldest.gainNode.gain.setValueAtTime(Math.max(0.0001, oldest.gainNode.gain.value || 0.5), now);
-          oldest.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.018);
+          oldest.gainNode.gain.setValueAtTime(0.0001, now);
+        } else {
+          oldest.gainNode.gain.value = 0;
         }
-        oldest.source.stop(now + 0.02);
+        // Stop immediately at `now` so stolen voices free their WebAudio DSP slot cleanly
+        // without lingering as zombie activeBufferSources during rapid bursts!
+        oldest.source.stop(now);
+        try {
+          oldest.source.disconnect();
+          oldest.gainNode.disconnect();
+        } catch {
+          // Already disconnected
+        }
       } catch {
         try {
           oldest.source.stop();
@@ -1348,21 +1488,92 @@ export class AudioEngine {
       }
     };
 
+    // Multi-layer choreographed cues ('layered:sfx') may use up to MAX_CONCURRENT_SFX_VOICES (5)
+    // without stealing their own earlier scheduled beat (e.g. Flop Card #1 or Go Fish Book slide #1!),
+    // while identical single-event spam still caps tightly at MAX_CONCURRENT_SAME_EVENT_SFX (3).
+    const sameCap = key === 'layered:sfx' ? MAX_CONCURRENT_SFX_VOICES : MAX_CONCURRENT_SAME_EVENT_SFX;
     let sameCount = 0;
     for (const entry of this.activeSfxVoices) {
       if (entry.key === key) sameCount += 1;
     }
-    while (sameCount >= MAX_CONCURRENT_SAME_EVENT_SFX) {
+    while (sameCount >= sameCap) {
       stealOldest((e) => e.key === key);
       sameCount -= 1;
     }
-    while (this.activeSfxVoices.size >= MAX_CONCURRENT_SFX_VOICES) {
-      stealOldest();
+    // Unified transient cap (`activeSfxVoices + activeDealCascadeVoices + activeMascotChimeVoices <= 5`)
+    // keeps total live WebAudio AudioBufferSourceNodes strictly <= 7–8 even during Pullman rail passes + deals!
+    while (
+      this.activeSfxVoices.size >= MAX_CONCURRENT_SFX_VOICES ||
+      this.activeSfxVoices.size + this.activeDealCascadeVoices.size + this.activeMascotChimeVoices.size >=
+        MAX_UNIFIED_TRANSIENT_VOICES
+    ) {
+      if (this.activeMascotChimeVoices.size > 0) {
+        this.stopActiveMascotChimes();
+        continue;
+      }
+      if (this.activeSfxVoices.size > 0) {
+        stealOldest();
+        continue;
+      }
+      break;
     }
 
     const handle = { key, source, gainNode, startedAtCtx };
     this.activeSfxVoices.add(handle);
     return handle;
+  }
+
+  /**
+   * Trims oldest lingering transient SFX voices down to `maxRemaining` before starting a deal cascade
+   * or switching games so peak concurrent AudioBufferSourceNode counts stay strictly <= 8–9 on mobile.
+   */
+  private trimActiveSfxVoicesTo(ctx: AudioContext, maxRemaining: number, immediate = false): void {
+    const cap = Math.max(0, Math.trunc(maxRemaining));
+    while (this.activeSfxVoices.size > cap) {
+      let oldest: { key: string; source: AudioBufferSourceNode; gainNode: GainNode; startedAtCtx: number } | null =
+        null;
+      for (const entry of this.activeSfxVoices) {
+        if (!oldest || entry.startedAtCtx < oldest.startedAtCtx) {
+          oldest = entry;
+        }
+      }
+      if (!oldest) break;
+      this.activeSfxVoices.delete(oldest);
+      const now = ctx.currentTime;
+      try {
+        if (immediate || oldest.startedAtCtx > now + 0.004) {
+          if (typeof oldest.gainNode.gain.cancelScheduledValues === 'function') {
+            oldest.gainNode.gain.cancelScheduledValues(now);
+            oldest.gainNode.gain.setValueAtTime(0.0001, now);
+          } else {
+            oldest.gainNode.gain.value = 0;
+          }
+          oldest.source.stop(now);
+          try {
+            oldest.source.disconnect();
+            oldest.gainNode.disconnect();
+          } catch {
+            // Already disconnected
+          }
+        } else {
+          if (
+            typeof oldest.gainNode.gain.cancelScheduledValues === 'function' &&
+            typeof oldest.gainNode.gain.linearRampToValueAtTime === 'function'
+          ) {
+            oldest.gainNode.gain.cancelScheduledValues(now);
+            oldest.gainNode.gain.setValueAtTime(Math.max(0.0001, oldest.gainNode.gain.value || 0.4), now);
+            oldest.gainNode.gain.linearRampToValueAtTime(0.0001, now + 0.014);
+          }
+          oldest.source.stop(now + 0.016);
+        }
+      } catch {
+        try {
+          oldest.source.stop();
+        } catch {
+          // Already ended
+        }
+      }
+    }
   }
 
   /**
@@ -1774,10 +1985,16 @@ export class AudioEngine {
 
     if (this.disposed || !this.sfxGain || cascadeToken !== this.dealCascadeId) return;
 
+    // Immediately release lingering prior-turn/UI/mascot voices before launching the <= 4-source deal cascade
+    // so peak concurrent WebAudio AudioBufferSourceNodes stay mathematically <= 8–9 on mobile!
+    this.stopActiveMascotChimes();
+    this.trimActiveSfxVoicesTo(ctx, 0, true);
+
     const snapPool = loadedSnaps.filter((b): b is AudioBuffer => b !== null);
     const slidePool = loadedSlides.filter((b): b is AudioBuffer => b !== null);
     const now = ctx.currentTime;
     const leadInSec = riffleBuf ? 0.085 : 0;
+    const effectiveTicks = riffleBuf ? 1 : Math.min(ticks, 2);
 
     if (riffleBuf) {
       this.scheduleLayeredBuffer(ctx, now, {
@@ -1791,10 +2008,10 @@ export class AudioEngine {
     }
 
     const compassCycle: readonly SeatCompass[] = ['south', 'west', 'north', 'east'];
-    for (let i = 0; i < ticks; i += 1) {
+    for (let i = 0; i < effectiveTicks; i += 1) {
       const delaySec = leadInSec + i * stepSec;
-      const frac = ticks > 1 ? i / (ticks - 1) : 1;
-      const isLast = i === ticks - 1;
+      const frac = effectiveTicks > 1 ? i / (effectiveTicks - 1) : 1;
+      const isLast = i === effectiveTicks - 1;
       const seatPan = getSeatCompassPan(compassCycle[i % compassCycle.length]) * 0.82;
       // Gentle MobilityWare-inspired upward harmonic pitch contour without shrillness
       const harmonicLift = 0.96 + 0.011 * Math.min(i, 10) + (Math.random() * 2 - 1) * 0.01;
@@ -1809,20 +2026,7 @@ export class AudioEngine {
           playbackRate: trim.rateBias * harmonicLift,
           pan: seatPan,
           lowpassHz: trim.lowpassHz,
-          maxDurationSec: 0.19,
-          trackCascade: true,
-        });
-      }
-
-      if (snapBuf && (i === 0 || isLast || i % 2 === 0)) {
-        this.scheduleLayeredBuffer(ctx, now, {
-          buffer: snapBuf,
-          delaySec: delaySec + 0.005,
-          gain: isLast ? 0.30 : 0.21,
-          playbackRate: 1.04 + 0.008 * Math.min(i, 10) + (Math.random() * 2 - 1) * 0.012,
-          pan: seatPan,
-          lowpassHz: 15000,
-          maxDurationSec: 0.12,
+          maxDurationSec: 0.18,
           trackCascade: true,
         });
       }
@@ -1831,7 +2035,7 @@ export class AudioEngine {
         this.scheduleLayeredBuffer(ctx, now, {
           buffer: settleBuf,
           delaySec: delaySec + 0.022,
-          gain: 0.44,
+          gain: 0.46,
           playbackRate: trim.rateBias * 0.98,
           pan: 0,
           lowpassHz: trim.lowpassHz,
@@ -2242,10 +2446,14 @@ export class AudioEngine {
         this.autoMicroWinComboStep = 0;
         this.lastAutoMicroWinAtMs = -Infinity;
         const isMatchLoss = moment === 'match_loss';
+        const lossUrl =
+          SHOWDOWN_LOSS_VARIANTS[this.lossCadenceCursor % SHOWDOWN_LOSS_VARIANTS.length] ??
+          SHOWDOWN_SFX_URLS.hand_loss;
+        this.lossCadenceCursor = (this.lossCadenceCursor + 1) % SHOWDOWN_LOSS_VARIANTS.length;
         const [tapBuf, slideBuf, lossCadenceBuf] = await Promise.all([
           this.loadBuffer(SFX_VARIANTS.felt_tap[0]),
           this.loadBuffer(SFX_VARIANTS.card_slide[0]),
-          this.loadBuffer(SHOWDOWN_SFX_URLS.hand_loss),
+          this.loadBuffer(lossUrl),
         ]);
         if (this.disposed || !this.sfxGain) return;
         const now = ctx.currentTime;
@@ -2275,7 +2483,7 @@ export class AudioEngine {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: lossCadenceBuf,
             delaySec: 0.080,
-            gain: isMatchLoss ? 0.78 : 0.68,
+            gain: isMatchLoss ? 0.88 : 0.78,
             playbackRate: isMatchLoss ? 0.96 : 1.0,
           });
         }
@@ -2547,40 +2755,235 @@ export class AudioEngine {
    */
   public setBroadcastTensionMix(tension01: number, durationMs = 450, heartRateBpm?: number): void {
     if (this.disposed) return;
-    this.tensionLevel01 = clamp01(tension01);
     const rampSec = clampRange(durationMs, 40, 4000) / 1000;
     if (this.settings.ownMusicMode) {
+      this.tensionLevel01 = clamp01(tension01);
       this.stopTensionPulseImmediate();
       this.stopTensionHeartbeatBpmImmediate();
       return;
     }
+    // Stage 5 (#6 Kill Go Fish Endgame Splotchy Audio): Casual parlor games NEVER muffle music,
+    // NEVER layer ominous contrabass horror drones, and NEVER spam heartbeat thumps!
+    if (this.isCasualParlorGame()) {
+      this.tensionLevel01 = 0;
+      this.stopTensionPulseImmediate();
+      this.stopTensionHeartbeatBpmImmediate();
+      this.ensureContext();
+      this.applyBroadcastMixTargets(rampSec);
+      return;
+    }
+    this.tensionLevel01 = clamp01(tension01);
     this.ensureContext();
     this.applyBroadcastMixTargets(rampSec);
-    if (typeof heartRateBpm === 'number' && Number.isFinite(heartRateBpm) && heartRateBpm > 0 && this.tensionLevel01 >= 0.45) {
+    if (typeof heartRateBpm === 'number' && Number.isFinite(heartRateBpm) && heartRateBpm > 0 && this.tensionLevel01 >= 0.55) {
       this.setTensionHeartbeatBpm(heartRateBpm);
-    } else if (this.tensionLevel01 < 0.15) {
+    } else if (this.tensionLevel01 < 0.25) {
       this.stopTensionHeartbeatBpmImmediate();
     }
     this.syncTensionPulseLayer(rampSec);
   }
 
   /**
-   * Drives a discrete acoustic heartbeat pulse scheduler locked cleanly to Gameplay's live
-   * `heartRateBpm` (`54..162 BPM`, zero chipmunk pitch-warping!). Pass `null` or `<= 0` to stop.
-   * Strictly zero-leak in `ownMusicMode`, `masterMuted`, and `silenceDropActive`.
+   * Stage 5 C4 Pillar 1 — CLUTCH MODE Audio:
+   * Gently ducks lounge music (-4 dB / 2.4 kHz lowpass) & brings up warm bowed upright-bass
+   * `tension_pulse` underneath deciding moments across all 8 games (`0.0000` leak in Own Music Mode!).
+   */
+  public setClutchMode(level01: number): void {
+    if (this.disposed) return;
+    const clamped = Number.isFinite(level01) ? clamp01(level01) : 0;
+    this.clutchModeLevel01 = clamped;
+    if (this.settings.ownMusicMode) {
+      this.stopTensionPulseImmediate();
+      return;
+    }
+    this.ensureContext();
+    this.applyBroadcastMixTargets(0.32);
+    this.syncTensionPulseLayer(0.32);
+  }
+
+  /**
+   * Stage 5 C4 Pillar 1 — Bass-Weighted Deciding Card Snap:
+   * Crisp <5ms heavy linen card snap + cedar thud + tight concert timpani chest anchor
+   * firing right after the 240ms Clutch Mode pre-reveal silence drop (real acoustic foley, ZERO synth!).
+   */
+  public async playClutchCardSnap(): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastClutchCardSnapAtMs < 180) return;
+    this.lastClutchCardSnapAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+    const buf = await this.loadBuffer(SUPERSTAR_WAVE_SFX_URLS.clutchCardSnap);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    this.duckMixPocket(0.56, 0.72, -2.8, 0.55, 0.34);
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: 0.94,
+      playbackRate: 1.0,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Stage 5 C4 Pillar 3 — Hot Streak Escalating Fanfare (`1.5x -> 2x -> 3x`):
+   * Real live U.S. Army Blues big-band brass & antique coin flourish ascending across
+   * a pure Balatro Major triad ladder (`+0 st -> +2 st -> +4 st`) paired with weighty clay chips!
+   */
+  public async playHotStreakFanfare(multiplier: number): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const safeMult = Number.isFinite(multiplier) ? multiplier : 1.5;
+    if (safeMult < 1.25) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastHotStreakFanfareAtMs < 260) return;
+    this.lastHotStreakFanfareAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const tier = safeMult >= 2.75 ? 2 : safeMult >= 1.85 ? 1 : 0;
+    const semis = tier === 2 ? 4 : tier === 1 ? 2 : 0;
+    const playbackRate = Math.pow(2, semis / 12);
+    const chipUrl = tier === 2 ? SFX_VARIANTS.chip_all_in_shove[0] : SFX_VARIANTS.chip_stack_push[0];
+
+    const [fanfareBuf, chipBuf] = await Promise.all([
+      this.loadBuffer(SUPERSTAR_WAVE_SFX_URLS.hotStreakFanfare),
+      this.loadBuffer(chipUrl),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+
+    const now = ctx.currentTime;
+    // Sample-accurate Beat-2 anti-collision guard: if a Hand Win ceremony JUST fired (< 720ms ago),
+    // cleanly land the escalating Hot Streak brass flourish right behind Beat 1 instead of crashing at 0ms!
+    const msSinceWinOutcome = nowMs - this.lastHandOutcomeWinAtMs;
+    const beat2DelaySec =
+      msSinceWinOutcome >= 0 && msSinceWinOutcome < 720
+        ? Math.max(0.18, (740 - msSinceWinOutcome) / 1000)
+        : 0;
+    this.duckMixPocket(tier === 2 ? 0.48 : 0.56, 0.72, -3.0, 1.35 + beat2DelaySec, 0.44);
+    if (chipBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: chipBuf,
+        delaySec: beat2DelaySec,
+        gain: tier === 2 ? 0.58 : 0.46,
+        playbackRate: 1.0 + tier * 0.03,
+        sendToRoomTail: true,
+      });
+    }
+    if (fanfareBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: fanfareBuf,
+        delaySec: beat2DelaySec + 0.028,
+        gain: tier === 2 ? 0.88 : tier === 1 ? 0.82 : 0.76,
+        playbackRate,
+      });
+    }
+    if (tier === 2 && this.isStudioCrowdEnabled()) {
+      void this.playBroadcastCrowdReaction('applause', 0.75);
+    }
+  }
+
+  /**
+   * Stage 5 C4 Pillar 4 — Silent 1-Tap Physical Player Table-Emote Foley (ZERO VOICES!):
+   * - `tap_felt`: Real mahogany/cedar double wood-knuckle knock (`poker_check_tap` round-robin)
+   * - `tip_hat`: Silky close-mic felt brim brush + soft wood/cuff settle (`emote_tip_hat.mp3`)
+   * - `bluff_stare`: Deadpan dry live concert quartet pizzicato low bass pluck (`emote_bluff_stare.mp3`)
+   * - `chip_riffle`: Authentic 14g Paulson ceramic clay chip riffle (`chip_riffle.mp3`)
+   */
+  public async playPlayerTableEmoteFoley(emote: PlayerTableEmoteId): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastPlayerEmoteFoleyAtMs < 320) return;
+    this.lastPlayerEmoteFoleyAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    let url: string;
+    let gain = 0.86;
+    let pitchRate = 1.0;
+    let sendToRoom = true;
+    switch (emote) {
+      case 'tap_felt':
+        url = this.pickVariantUrl('poker_check_tap', SFX_VARIANTS.poker_check_tap);
+        gain = 0.88;
+        pitchRate = this.nextAntiRepeatPitchRate('emote:tap_felt', 0.35);
+        break;
+      case 'tip_hat':
+        url = SUPERSTAR_WAVE_SFX_URLS.emoteTipHat;
+        gain = 0.86;
+        pitchRate = this.nextAntiRepeatPitchRate('emote:tip_hat', 0.25);
+        break;
+      case 'bluff_stare':
+        url = SUPERSTAR_WAVE_SFX_URLS.emoteBluffStare;
+        gain = 0.88;
+        pitchRate = this.nextAntiRepeatPitchRate('emote:bluff_stare', 0.22);
+        sendToRoom = false;
+        break;
+      case 'chip_riffle':
+        url = BROADCAST_MICRO_FOLEY_URLS.chip_riffle;
+        gain = 0.88;
+        pitchRate = this.nextAntiRepeatPitchRate('emote:chip_riffle', 0.30);
+        break;
+      default:
+        return;
+    }
+
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+    if (emote === 'bluff_stare') {
+      this.duckMixPocket(0.84, 0.90, -1.5, 0.55, 0.30);
+    }
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain,
+      playbackRate: pitchRate,
+      pan: 0,
+      sendToRoomTail: sendToRoom,
+    });
+  }
+
+  /**
+   * Drives a restrained, strictly monophonic discrete acoustic heartbeat pulse scheduler
+   * for high-stakes Casino climax moments (`poker_holdem`, `blackjack`; clamped <= 115 BPM
+   * so it NEVER buzzes or machine-guns). Completely suppressed in casual parlor games & Own Music Mode.
    */
   public setTensionHeartbeatBpm(bpm: number | null, mode: BroadcastTensionMode = 'neutral'): void {
     if (this.disposed) return;
-    if (bpm === null || !Number.isFinite(bpm) || bpm <= 0 || this.settings.ownMusicMode) {
+    if (
+      this.isCasualParlorGame() ||
+      bpm === null ||
+      !Number.isFinite(bpm) ||
+      bpm <= 0 ||
+      this.settings.ownMusicMode
+    ) {
       this.stopTensionHeartbeatBpmImmediate();
       return;
     }
-    const clampedBpm = clampRange(Math.round(bpm), 54, 162);
+    const clampedBpm = clampRange(Math.round(bpm), 54, 115);
     const wasActive = this.tensionHeartbeatBpm !== null && this.tensionHeartbeatTimer !== null;
     this.tensionHeartbeatBpm = clampedBpm;
     this.tensionHeartbeatMode = mode;
     if (!wasActive) {
       this.fireDiscreteTensionHeartbeatTick();
+    }
+  }
+
+  private stopActiveSingleHeartbeatVoice(): void {
+    if (!this.activeSingleHeartbeatVoice) return;
+    const prev = this.activeSingleHeartbeatVoice;
+    this.activeSingleHeartbeatVoice = null;
+    try {
+      prev.source.stop();
+    } catch {
+      // Ignore already stopped
+    }
+    try {
+      prev.source.disconnect();
+      prev.gainNode.disconnect();
+    } catch {
+      // Ignore already disconnected
     }
   }
 
@@ -2592,11 +2995,13 @@ export class AudioEngine {
       this.cleanupTimers.delete(this.tensionHeartbeatTimer);
       this.tensionHeartbeatTimer = null;
     }
+    this.stopActiveSingleHeartbeatVoice();
   }
 
   private fireDiscreteTensionHeartbeatTick(): void {
     if (
       this.disposed ||
+      this.isCasualParlorGame() ||
       this.tensionHeartbeatBpm === null ||
       this.settings.ownMusicMode ||
       this.musicPaused ||
@@ -2607,7 +3012,7 @@ export class AudioEngine {
       return;
     }
     const bpm = this.tensionHeartbeatBpm;
-    const intervalMs = Math.round(clampRange(60000 / bpm, 360, 1150));
+    const intervalMs = Math.round(clampRange(60000 / bpm, 520, 1150));
 
     if (!this.silenceDropActive && !this.stareDownActive && this.unlocked && this.settings.sfxVolume > 0.001) {
       void this.playSingleAcousticHeartbeatPulse(bpm, this.tensionHeartbeatMode);
@@ -2625,21 +3030,62 @@ export class AudioEngine {
   }
 
   private async playSingleAcousticHeartbeatPulse(bpm: number, mode: BroadcastTensionMode): Promise<void> {
-    if (this.disposed || this.settings.ownMusicMode || this.silenceDropActive || this.masterMuted) return;
+    if (
+      this.disposed ||
+      this.isCasualParlorGame() ||
+      this.settings.ownMusicMode ||
+      this.silenceDropActive ||
+      this.masterMuted
+    ) {
+      return;
+    }
     const ctx = await this.ensureRunningSfxContext();
-    if (!ctx || !this.sfxGain || this.disposed || this.silenceDropActive) return;
+    if (!ctx || !this.sfxGain || this.disposed || this.silenceDropActive || this.isCasualParlorGame()) return;
     const buf =
       (await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat)) ??
       (await this.loadBuffer(DYNAMIC_AMBIENCE_URLS.tension_pulse));
-    if (!buf || this.disposed || !this.sfxGain || this.silenceDropActive) return;
-    const intensity01 = clamp01((bpm - 68) / 80);
-    const modeBoost = mode === 'poker_allin' || mode === 'old_maid_final' ? 1.1 : 1.0;
-    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
-      buffer: buf,
-      gain: clampRange((0.36 + 0.28 * intensity01) * modeBoost, 0.28, 0.72),
-      playbackRate: 0.98 + 0.04 * intensity01,
-      maxDurationSec: Math.min(0.46, Math.max(0.24, 34 / Math.max(54, bpm))),
-    });
+    if (!buf || this.disposed || !this.sfxGain || this.silenceDropActive || this.isCasualParlorGame()) return;
+
+    // Strictly monophonic: never stack overlapping heartbeat thumps!
+    this.stopActiveSingleHeartbeatVoice();
+
+    const intensity01 = clamp01((bpm - 64) / 52);
+    const modeBoost = mode === 'poker_allin' ? 1.08 : 1.0;
+    const gainVal = clampRange((0.18 + 0.12 * intensity01) * modeBoost, 0.16, 0.32);
+    const maxDur = Math.min(0.42, Math.max(0.24, 32 / Math.max(54, bpm)));
+    const now = ctx.currentTime;
+
+    const source = ctx.createBufferSource();
+    source.buffer = buf;
+    source.playbackRate.value = 0.98 + 0.04 * intensity01;
+
+    const voiceGain = ctx.createGain();
+    voiceGain.gain.value = gainVal;
+    if (typeof voiceGain.gain.setValueAtTime === 'function' && typeof voiceGain.gain.linearRampToValueAtTime === 'function') {
+      voiceGain.gain.setValueAtTime(gainVal, now);
+      voiceGain.gain.setValueAtTime(gainVal, now + Math.max(0.04, maxDur - 0.02));
+      voiceGain.gain.linearRampToValueAtTime(0.0001, now + maxDur);
+    }
+    source.connect(voiceGain);
+    voiceGain.connect(this.sfxGain);
+
+    const handle = { source, gainNode: voiceGain };
+    this.activeSingleHeartbeatVoice = handle;
+    source.onended = () => {
+      if (this.activeSingleHeartbeatVoice === handle) {
+        this.activeSingleHeartbeatVoice = null;
+      }
+      try {
+        source.disconnect();
+        voiceGain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
+    source.start(now);
+    if (typeof source.stop === 'function') {
+      source.stop(now + maxDur + 0.004);
+    }
   }
 
   /**
@@ -2778,49 +3224,11 @@ export class AudioEngine {
   }
 
   /**
-   * Crisp live TV studio graphic wipe transition swoosh (for scoreboards, show banners, diagonal cuts).
-   * Automatically adapts acoustic texture across all 4 televised networks (WSOP weighty felt/brass,
-   * Grand Slam crisp tournament precision, Showtime bright studio swoosh, Noir velvety warm glide)
-   * plus optional visual tone (`gold | crimson | cobalt | emerald`).
+   * Stage 5 (#1 Kill Light-Flash Wipe Sound): Permanently silenced safe no-op!
+   * Visual light-flash transitions remain crisp and silent so repeated flashes never fatigue the player.
    */
-  public async playBroadcastWipe(toneOrStyle?: string): Promise<void> {
-    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
-    const nowMs = nowPerfMs();
-    if (nowMs - this.lastBroadcastWipeAtMs < 140) return;
-    this.lastBroadcastWipeAtMs = nowMs;
-
-    const ctx = await this.ensureRunningSfxContext();
-    if (!ctx || !this.sfxGain || this.disposed) return;
-    const buf =
-      (await this.loadBuffer(NORTH_STAR_BROADCAST_SFX_URLS.broadcastWipe)) ??
-      (await this.loadBuffer(BROADCAST_MICRO_FOLEY_URLS.table_cam_whoosh));
-    if (!buf || this.disposed || !this.sfxGain) return;
-
-    const styleKey = toneOrStyle ?? this.activeBroadcastStyle;
-    const isNoir = styleKey === 'high_stakes_noir' || styleKey === 'late_night_cinema';
-    const isGrandSlam =
-      styleKey === 'grand_slam_invitational' ||
-      styleKey === 'championship_split_duel' ||
-      styleKey === 'tabletop_overhead_tactical' ||
-      styleKey === 'emerald';
-    const isShowtime =
-      styleKey === 'studio_showtime' ||
-      styleKey === 'game_show_primetime' ||
-      styleKey === 'gold';
-    const isCrimsonWsop =
-      styleKey === 'crimson' ||
-      styleKey === 'championship_wsop' ||
-      styleKey === 'sports_network_live';
-
-    const styleRate = isNoir ? 0.89 : isShowtime ? 1.10 : isGrandSlam ? 1.05 : isCrimsonWsop ? 0.96 : 1.0;
-    const lowpassHz = isNoir ? 4800 : isCrimsonWsop ? 8800 : 12000;
-    const gain = isNoir ? 0.48 : isCrimsonWsop ? 0.62 : 0.56;
-    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
-      buffer: buf,
-      gain,
-      playbackRate: this.nextAntiRepeatPitchRate('tv:wipe', 0.30) * styleRate,
-      lowpassHz,
-    });
+  public async playBroadcastWipe(_toneOrStyle?: string): Promise<void> {
+    return;
   }
 
   /**
@@ -3025,6 +3433,7 @@ export class AudioEngine {
     this.lastHandOutcomeAtMs = nowMs;
 
     if (opts?.isNatural21) {
+      this.lastHandOutcomeWinAtMs = nowMs;
       await this.play('blackjack_natural_21');
       if (this.isStudioCrowdEnabled()) {
         void this.playBroadcastCrowdReaction('applause', 0.92);
@@ -3038,6 +3447,7 @@ export class AudioEngine {
     const isMatchLoss = outcome === 'loss_match' || outcome === 'match_loss';
 
     if (isWin) {
+      this.lastHandOutcomeWinAtMs = nowMs;
       await this.playShowdownStinger(isMatchWin ? 'match_win' : 'hand_win');
       return;
     }
@@ -3370,7 +3780,13 @@ export class AudioEngine {
     options?: MicroWinCelebrationOptions,
   ): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
-    const url = MICRO_WIN_SFX_URLS[kind];
+    const variants = MICRO_WIN_SFX_VARIANTS[kind];
+    let url = MICRO_WIN_SFX_URLS[kind];
+    if (variants && variants.length > 0) {
+      const cursor = this.microWinVariantCursor.get(kind) ?? 0;
+      url = variants[cursor % variants.length] ?? url;
+      this.microWinVariantCursor.set(kind, (cursor + 1) % variants.length);
+    }
     if (!url) return;
 
     const nowMs = nowPerfMs();
@@ -3405,21 +3821,401 @@ export class AudioEngine {
     const pitchSemis = isDread ? 0 : MAJOR_LADDER_SEMITONES[effectiveStreakIdx] ?? 0;
     const rate = clampRange(Math.pow(2, pitchSemis / 12), 0.85, 1.35);
     const comboGainBoost = isDread ? 1.0 : 1.0 + effectiveStreakIdx * 0.035;
-    const holdSec = clampRange((buf.duration || 0.95) * 0.88, isDread ? 0.95 : 0.82, 1.85);
+    const holdSec = clampRange((buf.duration || 0.95) * 0.88, isDread ? 0.95 : 0.72, 1.65);
+    const pan = getSeatCompassPan(options?.seatCompass);
+    const now = ctx.currentTime;
+
+    // Stage 5 (#11 Kill 'One Action-Type Tune'): Tactile physical card-foley foundations BEFORE
+    // rotating restrained acoustic accents so 13 Go Fish Books & 20 Old Maid Pairs feel physically alive!
+    let accentDelaySec = 0;
+    if (kind === 'go_fish_book') {
+      const [slideA, slideB, thumpBuf] = await Promise.all([
+        this.loadBuffer(this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide)),
+        this.loadBuffer(this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide)),
+        this.loadBuffer(SFX_VARIANTS.book_thump[0]),
+      ]);
+      if (this.disposed || !this.sfxGain) return;
+      const t0 = ctx.currentTime;
+      if (slideA) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: slideA,
+          delaySec: 0,
+          gain: 0.56,
+          playbackRate: 0.96,
+          pan: clampRange(pan - 0.14, -0.5, 0.5),
+          alwaysCreatePanner: true,
+          sendToRoomTail: true,
+        });
+      }
+      if (slideB) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: slideB,
+          delaySec: 0.042,
+          gain: 0.60,
+          playbackRate: 1.04,
+          pan: clampRange(pan + 0.08, -0.5, 0.5),
+          alwaysCreatePanner: true,
+          sendToRoomTail: true,
+        });
+      }
+      if (thumpBuf) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: thumpBuf,
+          delaySec: 0.095,
+          gain: 0.66,
+          playbackRate: 1.0,
+          pan,
+          alwaysCreatePanner: Boolean(options?.seatCompass),
+          sendToRoomTail: true,
+        });
+      }
+      accentDelaySec = 0.098;
+    } else if (kind === 'old_maid_pair') {
+      const [snapA, snapB] = await Promise.all([
+        this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
+        this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
+      ]);
+      if (this.disposed || !this.sfxGain) return;
+      const t0 = ctx.currentTime;
+      if (snapA) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: snapA,
+          delaySec: 0,
+          gain: 0.58,
+          playbackRate: 0.98,
+          pan: clampRange(pan - 0.10, -0.5, 0.5),
+          alwaysCreatePanner: true,
+          sendToRoomTail: true,
+        });
+      }
+      if (snapB) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: snapB,
+          delaySec: 0.050,
+          gain: 0.62,
+          playbackRate: 1.07,
+          pan: clampRange(pan + 0.10, -0.5, 0.5),
+          alwaysCreatePanner: true,
+          sendToRoomTail: true,
+        });
+      }
+      accentDelaySec = 0.058;
+    }
 
     this.duckMixPocket(
-      isDread ? 0.52 : 0.60,
-      isDread ? 0.68 : 0.74,
-      isDread ? -3.5 : -2.8,
+      isDread ? 0.54 : 0.64,
+      isDread ? 0.72 : 0.80,
+      isDread ? -3.0 : -2.4,
       holdSec,
       0.38,
     );
     this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
       buffer: buf,
-      gain: (isDread ? 0.78 : 0.76) * comboGainBoost,
+      delaySec: accentDelaySec,
+      gain: (isDread ? 0.86 : 0.86) * comboGainBoost,
       playbackRate: rate,
-      pan: getSeatCompassPan(options?.seatCompass),
+      pan,
       alwaysCreatePanner: Boolean(options?.seatCompass),
+    });
+    void now;
+  }
+
+  /**
+   * Stage 5 (#11 Kill 'One Action-Type Tune'): Distinct physical Poker betting foley per verb
+   * (`check` dry mahogany knock, `call` single ceramic drop, `bet`/`raise` stacked ceramic shove + settle,
+   * `all_in` tactile detent + heavy full-stack push, `fold` soft swept card muck).
+   */
+  public async playPokerBetAction(
+    action: PokerBetActionKind,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const pan = getSeatCompassPan(seatCompass);
+    const now = ctx.currentTime;
+
+    switch (action) {
+      case 'check': {
+        const tapBuf = await this.loadBuffer(this.pickVariantUrl('poker_check_tap', SFX_VARIANTS.poker_check_tap));
+        if (!tapBuf || this.disposed || !this.sfxGain) return;
+        this.scheduleLayeredBuffer(ctx, now, {
+          buffer: tapBuf,
+          gain: 0.82,
+          playbackRate: this.nextAntiRepeatPitchRate('poker:check', 0.35),
+          pan,
+          alwaysCreatePanner: Boolean(seatCompass),
+          sendToRoomTail: true,
+        });
+        return;
+      }
+      case 'call': {
+        const chipBuf = await this.loadBuffer(this.pickVariantUrl('chip_bet_single', SFX_VARIANTS.chip_bet_single));
+        if (!chipBuf || this.disposed || !this.sfxGain) return;
+        this.scheduleLayeredBuffer(ctx, now, {
+          buffer: chipBuf,
+          gain: 0.84,
+          playbackRate: this.nextAntiRepeatPitchRate('poker:call', 0.40),
+          pan,
+          alwaysCreatePanner: Boolean(seatCompass),
+          sendToRoomTail: true,
+        });
+        return;
+      }
+      case 'bet':
+      case 'raise': {
+        const [stackBuf, clinkBuf] = await Promise.all([
+          this.loadBuffer(SFX_VARIANTS.chip_stack_push[0]),
+          this.loadBuffer(this.pickVariantUrl('chip_clink', SFX_VARIANTS.chip_clink)),
+        ]);
+        if (this.disposed || !this.sfxGain) return;
+        if (stackBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: stackBuf,
+            gain: action === 'raise' ? 0.92 : 0.84,
+            playbackRate: this.nextAntiRepeatPitchRate('poker:raise', 0.32),
+            pan,
+            alwaysCreatePanner: Boolean(seatCompass),
+            sendToRoomTail: true,
+          });
+        }
+        if (clinkBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: clinkBuf,
+            delaySec: 0.072,
+            gain: action === 'raise' ? 0.56 : 0.46,
+            playbackRate: 1.04,
+            pan: clampRange(pan * 0.8, -0.5, 0.5),
+            alwaysCreatePanner: Boolean(seatCompass),
+            sendToRoomTail: true,
+          });
+        }
+        return;
+      }
+      case 'all_in': {
+        const [detentBuf, shoveBuf] = await Promise.all([
+          this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.chipAllInDetent),
+          this.loadBuffer(SFX_VARIANTS.chip_all_in_shove[0]),
+        ]);
+        if (this.disposed || !this.sfxGain) return;
+        this.duckMixPocket(0.70, 0.82, -2.2, 0.75, 0.38);
+        if (detentBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: detentBuf,
+            gain: 0.64,
+            playbackRate: 1.0,
+            pan,
+            alwaysCreatePanner: Boolean(seatCompass),
+            sendToRoomTail: true,
+          });
+        }
+        if (shoveBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: shoveBuf,
+            delaySec: 0.052,
+            gain: 0.98,
+            playbackRate: 0.98,
+            pan,
+            alwaysCreatePanner: Boolean(seatCompass),
+            sendToRoomTail: true,
+          });
+        }
+        return;
+      }
+      case 'fold': {
+        const [muckBuf, slideBuf] = await Promise.all([
+          this.loadBuffer(SFX_VARIANTS.poker_muck_fold[0]),
+          this.loadBuffer(this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide)),
+        ]);
+        if (this.disposed || !this.sfxGain) return;
+        if (muckBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: muckBuf,
+            gain: 0.76,
+            playbackRate: this.nextAntiRepeatPitchRate('poker:fold', 0.30),
+            pan,
+            alwaysCreatePanner: Boolean(seatCompass),
+            sendToRoomTail: true,
+          });
+        }
+        if (slideBuf) {
+          this.scheduleLayeredBuffer(ctx, now, {
+            buffer: slideBuf,
+            delaySec: 0.040,
+            gain: 0.42,
+            playbackRate: 0.92,
+            pan,
+            alwaysCreatePanner: Boolean(seatCompass),
+            lowpassHz: 9500,
+            sendToRoomTail: true,
+          });
+        }
+        return;
+      }
+    }
+  }
+
+  /**
+   * Stage 5 (#11): Crisp ascending tactile Gin Rummy meld/deadwood counting tick,
+   * punctuated by warm nylon-guitar `gin_meld_glint.mp3` ONLY when `isComplete === true`.
+   */
+  public async playGinMeldCountTick(
+    stepIndex: number,
+    isComplete = false,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (!isComplete && nowMs - this.lastGinCountTickAtMs < 40) return;
+    this.lastGinCountTickAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const safeIdx = Math.max(0, Math.trunc(Number.isFinite(stepIndex) ? stepIndex : 0));
+    const majorSemis = [0, 2, 4, 5, 7, 9, 11, 12];
+    const semis = majorSemis[Math.min(safeIdx, majorSemis.length - 1)] ?? 0;
+    const tickRate = clampRange(Math.pow(2, semis / 24), 0.92, 1.42);
+    const pan = getSeatCompassPan(seatCompass);
+    const now = ctx.currentTime;
+
+    const tickUrl = HAND_SCRUB_TICK_URLS[safeIdx % HAND_SCRUB_TICK_URLS.length] ?? SFX_VARIANTS.card_snap[0];
+    const [tickBuf, glintBuf] = await Promise.all([
+      this.loadBuffer(tickUrl),
+      isComplete ? this.loadBuffer(MICRO_WIN_SFX_URLS.gin_meld_lock) : Promise.resolve(null),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+
+    if (tickBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: tickBuf,
+        gain: isComplete ? 0.56 : 0.44,
+        playbackRate: tickRate,
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+        sendToRoomTail: true,
+      });
+    }
+    if (isComplete && glintBuf) {
+      this.duckMixPocket(0.74, 0.84, -1.8, 0.65, 0.34);
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: glintBuf,
+        delaySec: 0.045,
+        gain: 0.64,
+        playbackRate: 1.0,
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+      });
+    }
+  }
+
+  /**
+   * Stage 5 (#11): Punchy War 4th-card split-screen reveal cue differentiating standard flip,
+   * Royal high-card flash, and War Tie clash without repeating one flat tune.
+   */
+  public async playWarSplitRevealSting(
+    isTie: boolean,
+    isRoyal = false,
+    seatCompass?: AnySeatCompass,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    if (isTie) {
+      await this.playShowdownStinger('war_tie');
+      return;
+    }
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const [flipBuf, snapBuf, shimmerBuf] = await Promise.all([
+      this.loadBuffer(WAR_ESCALATION_URLS.flip),
+      this.loadBuffer(this.pickVariantUrl('card_snap', SFX_VARIANTS.card_snap)),
+      isRoyal ? this.loadBuffer(WAR_ESCALATION_URLS.royalShimmer) : Promise.resolve(null),
+    ]);
+    if (this.disposed || !this.sfxGain) return;
+    const pan = getSeatCompassPan(seatCompass);
+    const now = ctx.currentTime;
+
+    if (flipBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: flipBuf,
+        gain: isRoyal ? 0.80 : 0.70,
+        playbackRate: isRoyal ? 1.05 : this.nextAntiRepeatPitchRate('war:split', 0.25),
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+      });
+    }
+    if (snapBuf) {
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: snapBuf,
+        delaySec: 0.008,
+        gain: 0.44,
+        playbackRate: 1.06,
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+        sendToRoomTail: true,
+      });
+    }
+    if (isRoyal && shimmerBuf) {
+      this.duckMixPocket(0.68, 0.80, -2.0, 0.75, 0.34);
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: shimmerBuf,
+        delaySec: 0.055,
+        gain: 0.56,
+        playbackRate: 1.0,
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+      });
+    }
+  }
+
+  /**
+   * Stage 5 (#11): Authentic antique brass coin progression ticks (`stepIndex`) into warm
+   * `career_coin_tally.mp3` completion payoff (zero arcade slot bleeps!).
+   */
+  public async playCareerCoinTally(stepIndex: number, isFinal = false): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (!isFinal && nowMs - this.lastCareerCoinTickAtMs < 48) return;
+    this.lastCareerCoinTickAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const safeIdx = Math.max(0, Math.trunc(Number.isFinite(stepIndex) ? stepIndex : 0));
+    const pentSemis = [0, 2, 4, 7, 9, 12];
+    const semis = pentSemis[Math.min(safeIdx, pentSemis.length - 1)] ?? 0;
+    const rate = clampRange(Math.pow(2, semis / 18), 0.94, 1.38);
+    const now = ctx.currentTime;
+
+    if (isFinal) {
+      const tallyBuf =
+        (await this.loadBuffer(CAREER_PROGRESSION_SFX_URLS.coinTally)) ??
+        (await this.loadBuffer(SFX_VARIANTS.brass_coin[0]));
+      if (!tallyBuf || this.disposed || !this.sfxGain) return;
+      this.duckMixPocket(0.66, 0.82, -2.2, 0.85, 0.36);
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: tallyBuf,
+        gain: 0.92,
+        playbackRate: 1.0,
+      });
+      return;
+    }
+
+    const coinUrl =
+      safeIdx % 2 === 0
+        ? SFX_VARIANTS.brass_coin[0]
+        : GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[safeIdx % GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks.length];
+    const tickBuf = await this.loadBuffer(coinUrl);
+    if (!tickBuf || this.disposed || !this.sfxGain) return;
+    this.scheduleLayeredBuffer(ctx, now, {
+      buffer: tickBuf,
+      gain: 0.62,
+      playbackRate: rate,
+      pan: clampRange(((safeIdx % 5) - 2) * 0.09, -0.25, 0.25),
+      alwaysCreatePanner: true,
+      maxDurationSec: 0.16,
+      sendToRoomTail: true,
     });
   }
 
@@ -3759,8 +4555,13 @@ export class AudioEngine {
     ) {
       return;
     }
+    const nowMs = nowPerfMs();
+    if (this.activeRailPassSource || nowMs - this.lastRailPassAtMs < 6500) {
+      return;
+    }
     const ctx = this.ensureContext();
     if (!ctx || !this.ambienceGain || ctx.state !== 'running') return;
+    this.lastRailPassAtMs = nowMs;
 
     const buf = await this.loadBuffer(DYNAMIC_AMBIENCE_URLS.pullman_rail_pass);
     if (
@@ -3776,7 +4577,18 @@ export class AudioEngine {
     const intensity = clampRange(options?.intensity01 ?? 0.65, 0.15, 1.0);
     const dir = options?.direction === -1 ? -1 : 1;
     const now = ctx.currentTime;
+    const prevRail = this.activeRailPassSource as AudioBufferSourceNode | null;
+    if (prevRail) {
+      try {
+        prevRail.stop();
+        prevRail.disconnect();
+      } catch {
+        // Ignore already ended
+      }
+      this.activeRailPassSource = null;
+    }
     const source = ctx.createBufferSource();
+    this.activeRailPassSource = source;
     source.buffer = buf;
 
     const gainNode = ctx.createGain();
@@ -3807,6 +4619,9 @@ export class AudioEngine {
     gainNode.connect(this.ambienceGain);
 
     source.onended = () => {
+      if (this.activeRailPassSource === source) {
+        this.activeRailPassSource = null;
+      }
       try {
         source.disconnect();
         panner?.disconnect();
@@ -3937,25 +4752,14 @@ export class AudioEngine {
       const weight = weights[i];
       const pan = pans[i];
 
-      const slideBuf = slides[i];
-      if (slideBuf) {
+      // Crisp 1-source-per-card Flop hit (card snap with felt-slide fallback) + authoritative 3rd-card
+      // table anchor = 5 total sources (<= MAX_CONCURRENT_SFX_VOICES, zero self-stealing, zero node bloat!)
+      const cardBuf = snaps[i] ?? slides[i];
+      if (cardBuf) {
         this.scheduleLayeredBuffer(ctx, now, {
-          buffer: slideBuf,
+          buffer: cardBuf,
           delaySec: dt,
-          gain: 0.42 * weight,
-          playbackRate: trim.rateBias * rate,
-          pan,
-          alwaysCreatePanner: true,
-          lowpassHz: trim.lowpassHz,
-          sendToRoomTail: true,
-        });
-      }
-      const snapBuf = snaps[i];
-      if (snapBuf) {
-        this.scheduleLayeredBuffer(ctx, now, {
-          buffer: snapBuf,
-          delaySec: dt + 0.012,
-          gain: 0.56 * weight,
+          gain: 0.64 * weight,
           playbackRate: rate,
           pan,
           alwaysCreatePanner: true,
@@ -3968,7 +4772,7 @@ export class AudioEngine {
         this.scheduleLayeredBuffer(ctx, now, {
           buffer: surfaceBuf,
           delaySec: dt + 0.014,
-          gain: 0.36,
+          gain: 0.42,
           playbackRate: trim.rateBias * 1.02,
           pan,
           alwaysCreatePanner: true,
@@ -4328,7 +5132,7 @@ export class AudioEngine {
     if (this.activeStareDownHeartbeat) {
       const active = this.activeStareDownHeartbeat;
       this.activeStareDownHeartbeat = null;
-      this.fadeOutAndStop(active.source, active.gainNode, Math.max(80, Math.round(releaseMs)));
+      this.fadeOutAndStop(active.source, active.gainNode, Math.max(80, Math.round(releaseMs)), 'staredown');
     }
     if (!this.disposed) {
       this.setBroadcastTensionMix(0, releaseMs);
@@ -4983,6 +5787,7 @@ export class AudioEngine {
     this.stopTensionPulseImmediate();
     this.stopTensionHeartbeatBpmImmediate();
     this.stopStareDownHeartbeatImmediate();
+    this.flushFadingSlots();
     this.clearAllInDropTimers();
     if (this.squeezeSettleTimer !== null) {
       clearTimeout(this.squeezeSettleTimer);
@@ -5676,6 +6481,8 @@ export class AudioEngine {
     }
     let mascotChimeHandle: { source: AudioBufferSourceNode; voiceGain?: GainNode } | null = null;
     if (spec.trackMascotChime) {
+      // Strictly monophonic mascot signatures (never stack 2 overlapping character chimes!)
+      this.stopActiveMascotChimes();
       mascotChimeHandle = { source, voiceGain };
       this.activeMascotChimeVoices.add(mascotChimeHandle);
     }
@@ -5843,35 +6650,46 @@ export class AudioEngine {
     ambienceLowpassHz: number;
     sfxTargetGain: number;
   } {
-    const t = this.tensionLevel01;
-    // Tension >= 0.60 ducks music -6 dB (0.50) down to -8 dB (0.40) and warms lowpass 3200..1800 Hz
+    const isCasual = this.isCasualParlorGame();
+    const t = isCasual ? 0 : this.tensionLevel01;
+    // Stage 5 (#6): Keep casual games 100% open & unmuffled (20 kHz, 1.0 gain),
+    // and gently restrain Casino tension (never crushing music below 8500 Hz or -2.2 dB)!
     let tensionMusicGain: number;
     let musicLowpassHz: number;
-    if (t >= 0.6) {
+    if (isCasual) {
+      tensionMusicGain = 1.0;
+      musicLowpassHz = 20000;
+    } else if (t >= 0.6) {
       const hiFrac = (t - 0.6) / 0.4;
-      tensionMusicGain = 0.50 - 0.10 * hiFrac;
-      musicLowpassHz = 3200 - 1400 * hiFrac;
+      tensionMusicGain = 0.86 - 0.08 * hiFrac; // 0.86 -> 0.78 (-1.3..-2.1 dB gentle polish)
+      musicLowpassHz = 11500 - 3000 * hiFrac;  // 11500 -> 8500 Hz warm open air!
     } else {
       const loFrac = t / 0.6;
-      tensionMusicGain = 1.0 - 0.22 * loFrac;
-      musicLowpassHz = 20000 - 16800 * Math.pow(loFrac, 1.35);
+      tensionMusicGain = 1.0 - 0.14 * loFrac;
+      musicLowpassHz = 20000 - 8500 * Math.pow(loFrac, 1.25);
     }
 
-    const tensionAmbBoost = t >= 0.6 ? 1.04 + 0.14 * ((t - 0.6) / 0.4) : 1.0 + 0.04 * (t / 0.6);
+    const tensionAmbBoost = isCasual
+      ? 1.0
+      : t >= 0.6
+        ? 1.04 + 0.10 * ((t - 0.6) / 0.4)
+        : 1.0 + 0.04 * (t / 0.6);
     const tableCamAmbMul = this.tableCamActive ? TABLE_CAM_AMBIENCE_BOOST : 1.0;
     const tableHeatAmbMul = 1.0 + this.tableHeatTier * 0.045;
-    const potGravityFrac = this.potGravityBb >= 15 ? clampRange((this.potGravityBb - 15) / 25, 0, 1) : 0;
-    const potGravityMusicMul = 1.0 - 0.24 * potGravityFrac - (this.shortStackSurvivalActive ? 0.14 : 0);
+    const potGravityFrac = !isCasual && this.potGravityBb >= 15 ? clampRange((this.potGravityBb - 15) / 25, 0, 1) : 0;
+    const potGravityMusicMul = isCasual
+      ? 1.0
+      : 1.0 - 0.12 * potGravityFrac - (this.shortStackSurvivalActive ? 0.08 : 0);
     const potGravityLpCap =
-      potGravityFrac > 0.01 || this.shortStackSurvivalActive
-        ? Math.round(14500 - 8500 * Math.max(potGravityFrac, this.shortStackSurvivalActive ? 0.55 : 0))
+      !isCasual && (potGravityFrac > 0.01 || this.shortStackSurvivalActive)
+        ? Math.round(16500 - 7000 * Math.max(potGravityFrac, this.shortStackSurvivalActive ? 0.55 : 0))
         : 20000;
 
     const perspectiveMusicMul =
       this.cameraPerspective === 'iso_0deg'
         ? 0.96
         : this.cameraPerspective === 'split_multi'
-          ? 0.90
+          ? 0.94
           : 1.0;
     const perspectiveAmbMul =
       this.cameraPerspective === 'iso_0deg'
@@ -5882,11 +6700,16 @@ export class AudioEngine {
     const perspectiveSfxMul =
       this.cameraPerspective === 'overhead_felt' ? 1.02 : 1.0;
 
+    const clutch = this.settings.ownMusicMode ? 0 : this.clutchModeLevel01;
+    const clutchMusicMul = clutch > 0.02 ? 1.0 - 0.369 * clutch : 1.0; // smooth -4.0 dB (0.631) at level01 = 1.0
+    const clutchLpCap =
+      clutch > 0.02 ? Math.round(20000 - (20000 - 2400) * Math.pow(clutch, 0.85)) : 20000;
+
     const musicTargetGain = this.settings.ownMusicMode
       ? 0
       : this.silenceDropActive
         ? 0.02
-        : clampRange(tensionMusicGain * potGravityMusicMul * perspectiveMusicMul, 0.34, 1.0);
+        : clampRange(tensionMusicGain * potGravityMusicMul * perspectiveMusicMul * clutchMusicMul, 0.54, 1.0);
 
     const ambienceTargetGain = this.settings.ownMusicMode
       ? 0
@@ -5912,9 +6735,10 @@ export class AudioEngine {
       1.18,
     );
 
+    const lpFloor = clutch > 0.02 ? 2400 : 8500;
     return {
       musicTargetGain,
-      musicLowpassHz: Math.round(clampRange(Math.min(musicLowpassHz, potGravityLpCap), 1600, 20000)),
+      musicLowpassHz: Math.round(clampRange(Math.min(musicLowpassHz, potGravityLpCap, clutchLpCap), lpFloor, 20000)),
       ambienceTargetGain,
       ambienceLowpassHz: Math.round(clampRange(ambienceLowpassHz, 3200, 20000)),
       sfxTargetGain,
@@ -6015,24 +6839,30 @@ export class AudioEngine {
 
   private pickVictoryCeremonyUrl(isMatch: boolean): string {
     const s = this.activeBroadcastStyle;
+    const pool = SFX_VARIANTS.win_ceremony;
     if (s === 'grand_slam_invitational') {
       return isMatch
         ? NORTH_STAR_BROADCAST_SFX_URLS.matchPointCrest
-        : SFX_VARIANTS.win_ceremony[1] ?? SFX_VARIANTS.win_ceremony[0];
+        : pool[1] ?? pool[0];
     }
     if (s === 'late_night_cinema' || s === 'high_stakes_noir') {
       return isMatch
-        ? SFX_VARIANTS.win_ceremony[0]
+        ? pool[0]
         : NORTH_STAR_BROADCAST_SFX_URLS.bumperNoir;
     }
     if (s === 'studio_showtime' || s === 'game_show_primetime') {
       const showtimeOrder = [
-        SFX_VARIANTS.win_ceremony[1] ?? SFX_VARIANTS.win_ceremony[0],
-        SFX_VARIANTS.win_ceremony[0],
+        pool[1] ?? pool[0],
+        pool[2] ?? pool[0],
+        pool[0],
       ];
-      return this.pickVariantUrl('win_ceremony', showtimeOrder);
+      const pick = showtimeOrder[this.victoryCeremonyCursor % showtimeOrder.length] ?? pool[0];
+      this.victoryCeremonyCursor = (this.victoryCeremonyCursor + 1) % showtimeOrder.length;
+      return pick;
     }
-    return this.pickVariantUrl('win_ceremony', SFX_VARIANTS.win_ceremony);
+    const pick = pool[this.victoryCeremonyCursor % pool.length] ?? pool[0];
+    this.victoryCeremonyCursor = (this.victoryCeremonyCursor + 1) % pool.length;
+    return pick;
   }
 
   private pickVariantUrl(eventId: ExtendedAudioEventId, variants: readonly string[]): string {
@@ -6127,7 +6957,156 @@ export class AudioEngine {
     this.trackOffsetsSec.set(this.activeMusic.trackIndex, offset);
   }
 
-  private async startMusicTrack(trackIndex: number, fadeMs: number): Promise<void> {
+  private clearMusicTimers(): void {
+    if (this.musicAdvanceTimer !== null) {
+      clearTimeout(this.musicAdvanceTimer);
+      this.cleanupTimers.delete(this.musicAdvanceTimer);
+      this.musicAdvanceTimer = null;
+    }
+    if (this.musicPreloadTimer !== null) {
+      clearTimeout(this.musicPreloadTimer);
+      this.cleanupTimers.delete(this.musicPreloadTimer);
+      this.musicPreloadTimer = null;
+    }
+  }
+
+  /**
+   * Decodes a music station directly for the continuous WebAudio deck WITHOUT polluting `bufferCache`.
+   * Enforces strict 2-buffer RAM discipline (`activeMusicBuffer` + `preloadedMusicBuffer` max),
+   * releasing older decoded `AudioBuffer` references immediately after crossfade handoff!
+   */
+  private async fetchDecodeMusicBuffer(trackIndex: number): Promise<{ buffer: AudioBuffer; url: string } | null> {
+    if (this.disposed) return null;
+    const idx = normalizeTrackIndex(trackIndex);
+    const track = MUSIC_TRACKS[idx];
+    if (!track) return null;
+
+    const offline = isBrowserOffline();
+    const url = offline ? './audio/music/track_01.mp3' : track.url.replace(/\.wav$/i, '.mp3');
+
+    if (this.activeMusicBuffer && this.activeMusicBuffer.trackIndex === idx && this.activeMusicBuffer.url === url) {
+      return { buffer: this.activeMusicBuffer.buffer, url };
+    }
+    if (this.preloadedMusicBuffer && this.preloadedMusicBuffer.trackIndex === idx && this.preloadedMusicBuffer.url === url) {
+      return { buffer: this.preloadedMusicBuffer.buffer, url };
+    }
+    if (this.musicPreloadInFlight && this.musicPreloadInFlight.trackIndex === idx) {
+      const awaited = await this.musicPreloadInFlight.promise;
+      return awaited ? { buffer: awaited, url } : null;
+    }
+
+    const ctx = this.ensureContext();
+    if (!ctx || typeof fetch !== 'function') return null;
+
+    const decodePromise = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const raw = await res.arrayBuffer();
+        if (this.disposed || !this.ctx) return null;
+        return await this.ctx.decodeAudioData(raw);
+      } catch {
+        return null;
+      } finally {
+        if (this.musicPreloadInFlight?.trackIndex === idx) {
+          this.musicPreloadInFlight = null;
+        }
+      }
+    })();
+
+    this.musicPreloadInFlight = { trackIndex: idx, promise: decodePromise };
+    const decoded = await decodePromise;
+    return decoded ? { buffer: decoded, url } : null;
+  }
+
+  private scheduleActiveMusicTimers(): void {
+    this.clearMusicTimers();
+    if (
+      this.disposed ||
+      this.settings.ownMusicMode ||
+      this.musicPaused ||
+      this.isBackgroundSuspended ||
+      !this.activeMusic ||
+      !this.ctx
+    ) {
+      return;
+    }
+
+    const node = this.activeMusic;
+    const idx = node.trackIndex;
+    const rawDur = node.durationSec > 0 ? node.durationSec : MUSIC_TRACKS[idx]?.durationHintSec || 39;
+    const loopSpan = node.loopSpanSec && node.loopSpanSec > 0 ? node.loopSpanSec : rawDur;
+    const elapsedSec = Math.max(0, this.ctx.currentTime - node.startedAtCtxTime);
+    const playedSoFarSec = node.startOffsetSec + elapsedSec;
+    // Start 2.4s smooth overlapping crossfade BEFORE each track's baked 2.3s tail fade-out so music
+    // NEVER dips to silence or hits a restart seam in EITHER 'radio' OR 'loop_one' mode!
+    const crossfadeLeadSec = loopSpan >= 10 ? 2.6 : Math.min(0.25, loopSpan * 0.25);
+    const crossfadeMs = loopSpan >= 10 ? 2400 : 220;
+    const remainingSec = Math.max(loopSpan >= 10 ? 2.0 : 0.2, loopSpan - playedSoFarSec - crossfadeLeadSec);
+
+    const isRadio = this.trackAutoAdvance;
+    const nextIdx = isRadio ? this.pickNextCrossGenreTrackIndex(idx) : idx;
+
+    // Pre-decode next station ~6.5s before crossfade in 'radio' mode (0ms fetch stutter at handoff!)
+    if (isRadio) {
+      const preloadLeadSec = loopSpan >= 10 ? 6.5 : 0.1;
+      const preloadDelayMs = Math.max(50, Math.round((remainingSec - preloadLeadSec) * 1000));
+      const preloadTimer = setTimeout(() => {
+        this.cleanupTimers.delete(preloadTimer);
+        if (this.musicPreloadTimer === preloadTimer) this.musicPreloadTimer = null;
+        if (
+          this.disposed ||
+          this.settings.ownMusicMode ||
+          this.musicPaused ||
+          !this.trackAutoAdvance ||
+          this.activeMusic !== node
+        ) {
+          return;
+        }
+        void this.fetchDecodeMusicBuffer(nextIdx).then((res) => {
+          if (
+            res &&
+            !this.disposed &&
+            !this.settings.ownMusicMode &&
+            !this.musicPaused &&
+            this.activeMusic === node
+          ) {
+            this.preloadedMusicBuffer = { trackIndex: nextIdx, url: res.url, buffer: res.buffer };
+          }
+        });
+      }, preloadDelayMs);
+      this.musicPreloadTimer = preloadTimer;
+      this.cleanupTimers.add(preloadTimer);
+    }
+
+    const advanceDelayMs = Math.max(120, Math.round(remainingSec * 1000));
+    const advTimer = setTimeout(() => {
+      this.cleanupTimers.delete(advTimer);
+      if (this.musicAdvanceTimer === advTimer) this.musicAdvanceTimer = null;
+      if (
+        this.disposed ||
+        this.settings.ownMusicMode ||
+        this.musicPaused ||
+        this.isBackgroundSuspended ||
+        this.activeMusic !== node
+      ) {
+        return;
+      }
+      this.trackOffsetsSec.set(idx, 0);
+      if (this.trackAutoAdvance) {
+        const targetIdx = this.pickNextCrossGenreTrackIndex(idx);
+        this.settings.currentTrackIndex = targetIdx;
+        void this.startMusicTrack(targetIdx, crossfadeMs, false);
+      } else {
+        // Seamless self-overlap crossfade on the SAME already-decoded buffer (0 fetches, 0 silence dip!)
+        void this.startMusicTrack(idx, crossfadeMs, true);
+      }
+    }, advanceDelayMs);
+    this.musicAdvanceTimer = advTimer;
+    this.cleanupTimers.add(advTimer);
+  }
+
+  private async startMusicTrack(trackIndex: number, fadeMs: number, forceRestart = false): Promise<void> {
     const idx = normalizeTrackIndex(trackIndex);
     const track = MUSIC_TRACKS[idx];
     if (!track || this.settings.ownMusicMode || this.musicPaused || this.disposed) return;
@@ -6135,201 +7114,88 @@ export class AudioEngine {
     const ctx = this.ensureContext();
     if (!ctx || !this.musicGain || ctx.state !== 'running') return;
 
-    // Prevent redundant teardown & net::ERR_ABORTED when already actively streaming the exact same track!
-    if (
-      this.activeMusic &&
-      this.activeMusic.trackIndex === idx &&
-      this.activeMusic.mediaEl &&
-      !this.activeMusic.mediaEl.paused &&
-      !this.activeMusic.mediaEl.ended
-    ) {
+    // Already actively playing the exact same station on our unlocked WebAudio deck -> keep streaming seamlessly!
+    if (!forceRestart && this.activeMusic && this.activeMusic.trackIndex === idx && this.activeMusic.source) {
+      this.scheduleActiveMusicTimers();
       this.notify();
       return;
     }
 
     const transitionId = ++this.musicTransitionId;
+    this.clearMusicTimers();
 
-    // Stream acoustic chamber music tracks via HTMLAudioElement + MediaElementAudioSourceNode (0 MB decoded AudioBuffer RAM!)
-    if (typeof Audio !== 'undefined' && typeof ctx.createMediaElementSource === 'function') {
-      const offline = isBrowserOffline();
-      const mp3Url = offline ? './audio/music/track_01.mp3' : track.url.replace(/\.wav$/i, '.mp3');
-      const fallbackWavUrl = track.wavUrl ?? track.url.replace(/\.mp3$/i, '.wav');
-      const mediaEl = new Audio();
-      mediaEl.preload = 'auto';
-      mediaEl.loop = !this.trackAutoAdvance;
-      mediaEl.crossOrigin = 'anonymous';
-      mediaEl.src = mp3Url;
-
-      let crossfadeTriggered = false;
-      const triggerSeamlessAdvance = (fadeMsNext: number) => {
-        if (
-          crossfadeTriggered ||
-          this.disposed ||
-          this.settings.ownMusicMode ||
-          this.musicPaused ||
-          !this.trackAutoAdvance ||
-          !this.activeMusic ||
-          this.activeMusic.mediaEl !== mediaEl
-        ) {
-          return;
-        }
-        crossfadeTriggered = true;
-        this.trackOffsetsSec.set(idx, 0);
-        const nextIdx = this.pickNextCrossGenreTrackIndex(idx);
-        this.settings.currentTrackIndex = nextIdx;
-        void this.startMusicTrack(nextIdx, fadeMsNext);
-      };
-
-      // Pre-end 1400ms overlapping crossfade eliminates dead-air gaps across 30+ min playlists
-      mediaEl.addEventListener('timeupdate', () => {
-        if (
-          crossfadeTriggered ||
-          !this.trackAutoAdvance ||
-          !Number.isFinite(mediaEl.duration) ||
-          mediaEl.duration <= 10
-        ) {
-          return;
-        }
-        const remainingSec = mediaEl.duration - mediaEl.currentTime;
-        if (remainingSec > 0 && remainingSec <= 1.55) {
-          triggerSeamlessAdvance(1400);
-        }
-      });
-
-      mediaEl.addEventListener('ended', () => {
-        // Fallback if browser skipped timeupdate near end: smooth 1100ms entrance fade
-        triggerSeamlessAdvance(1100);
-      });
-
-      let switchedFallback = false;
-      mediaEl.onerror = () => {
-        if (
-          this.disposed ||
-          this.settings.ownMusicMode ||
-          transitionId !== this.musicTransitionId ||
-          (this.activeMusic && this.activeMusic.mediaEl !== mediaEl)
-        ) {
-          return;
-        }
-        if (!offline && !switchedFallback && fallbackWavUrl !== mp3Url && mediaEl.src !== fallbackWavUrl) {
-          switchedFallback = true;
-          mediaEl.src = fallbackWavUrl;
-          void mediaEl.play().catch(() => undefined);
-        }
-      };
-
-      if (this.activeMusic) {
-        this.saveCurrentMusicBookmark();
-        this.fadeOutActiveMusic(this.activeMusic, fadeMs);
-        this.activeMusic = null;
-      }
-      // Ensure zero stale music buffers remain in bufferCache
-      this.evictBuffersMatching((k) => k.includes('/music/'));
-
-      const savedOffset = this.trackOffsetsSec.get(idx) ?? 0;
-      const knownDur = this.trackDurationsSec.get(idx);
-      const durEstimate = knownDur && knownDur > 0 ? knownDur : track.durationHintSec || 52;
-      const initialOffset =
-        knownDur && knownDur > 0
-          ? savedOffset % knownDur
-          : durEstimate > 0 && savedOffset < durEstimate
-            ? savedOffset
-            : 0;
-
-      const now = ctx.currentTime;
-      const fadeSec = Math.max(0.02, fadeMs / 1000);
-      const fadeGain = ctx.createGain();
-      fadeGain.gain.value = 0;
-      fadeGain.gain.setValueAtTime(0, now);
-      fadeGain.gain.linearRampToValueAtTime(1, now + fadeSec);
-      fadeGain.connect(this.musicGain);
-
-      const mediaNode = ctx.createMediaElementSource(mediaEl);
-      mediaNode.connect(fadeGain);
-
-      mediaEl.addEventListener(
-        'loadedmetadata',
-        () => {
-          if (
-            this.disposed ||
-            this.settings.ownMusicMode ||
-            !this.activeMusic ||
-            this.activeMusic.mediaEl !== mediaEl
-          ) {
-            return;
-          }
-          if (Number.isFinite(mediaEl.duration) && mediaEl.duration > 0) {
-            this.trackDurationsSec.set(idx, mediaEl.duration);
-            const targetOffset = savedOffset > 0 ? savedOffset % mediaEl.duration : 0;
-            this.activeMusic.durationSec = mediaEl.duration;
-            this.activeMusic.startOffsetSec = targetOffset;
-            if (targetOffset > 0) {
-              try {
-                mediaEl.currentTime = targetOffset;
-              } catch {
-                // Ignore seek before ready
-              }
-            }
-          }
-        },
-        { once: true },
-      );
-
-      this.activeMusic = {
-        trackIndex: idx,
-        mediaEl,
-        mediaNode,
-        fadeGain,
-        startedAtCtxTime: now,
-        startOffsetSec: initialOffset,
-        durationSec: durEstimate,
-      };
-      void mediaEl.play().catch(() => undefined);
-      this.notify();
-      return;
-    }
-
-    // Fallback when MediaElementAudioSourceNode is unavailable (e.g. headless test mocks): evict inactive tracks!
-    const loaded = await this.loadCompressedOrWavBuffer(track.url);
+    // Stage 5 (#4 Mobile Never-Stopping Continuous Music):
+    // Play 100% through our already-unlocked WebAudio AudioBufferSourceNode continuous deck!
+    // Eliminates Android/iOS Chrome HTMLAudioElement `NotAllowedError` death at 38s, delivers 0.0ms
+    // sample-accurate MP3-trimmed gapless looping (2x cycles = ~78s per station) + smooth 2.0s
+    // crossfade rotation forever, while holding strictly <= 2 music buffers in RAM and 0 bytes in bufferCache!
+    const loaded = await this.fetchDecodeMusicBuffer(idx);
     if (
       !loaded ||
       this.disposed ||
       this.settings.ownMusicMode ||
       this.musicPaused ||
-      transitionId !== this.musicTransitionId
+      transitionId !== this.musicTransitionId ||
+      !this.ctx ||
+      !this.musicGain ||
+      this.ctx.state !== 'running'
     ) {
-      if (loaded) {
-        this.bufferCache.delete(loaded.key);
-      }
       return;
     }
-    this.evictBuffersMatching((k) => k.includes('/music/') && k !== loaded.key);
-    const { buffer } = loaded;
-    if (buffer.duration > 0) {
-      this.trackDurationsSec.set(idx, buffer.duration);
-    }
+
+    // Ensure zero music buffers sit inside SFX `bufferCache`
+    this.evictBuffersMatching((k) => k.includes('/music/'));
+    const { buffer, url } = loaded;
+    const rawDur = buffer.duration > 0 ? buffer.duration : track.durationHintSec || 39;
+    this.trackDurationsSec.set(idx, rawDur);
 
     if (this.activeMusic) {
-      this.saveCurrentMusicBookmark();
+      if (!forceRestart) {
+        this.saveCurrentMusicBookmark();
+      }
       this.fadeOutActiveMusic(this.activeMusic, fadeMs);
       this.activeMusic = null;
     }
 
-    const savedOffset = this.trackOffsetsSec.get(idx) ?? 0;
-    const safeOffset = buffer.duration > 0 ? savedOffset % buffer.duration : 0;
-    const now = ctx.currentTime;
+    // Strict 2-buffer RAM discipline: promote current track, drop any unrelated preloaded buffer!
+    this.activeMusicBuffer = { trackIndex: idx, url, buffer };
+    if (this.preloadedMusicBuffer && this.preloadedMusicBuffer.trackIndex === idx) {
+      this.preloadedMusicBuffer = null;
+    }
+
+    const useMp3LoopTrim = url.endsWith('.mp3') && rawDur > 2.0;
+    const loopStart = useMp3LoopTrim ? MP3_LOOP_LEAD_TRIM_SEC : 0;
+    const loopEnd = useMp3LoopTrim ? Math.max(1.0, rawDur - MP3_LOOP_TAIL_TRIM_SEC) : rawDur;
+    const loopSpanSec = Math.max(0.1, loopEnd - loopStart);
+
+    const savedOffset = forceRestart ? 0 : (this.trackOffsetsSec.get(idx) ?? 0);
+    const safeOffset = rawDur > 0 ? savedOffset % rawDur : 0;
+    const startOffsetClamped = useMp3LoopTrim
+      ? clampRange(safeOffset < loopStart ? loopStart : safeOffset, loopStart, Math.max(loopStart, loopEnd - 0.08))
+      : clampRange(safeOffset, 0, Math.max(0, rawDur - 0.05));
+
+    const now = this.ctx.currentTime;
     const fadeSec = Math.max(0.02, fadeMs / 1000);
 
-    const fadeGain = ctx.createGain();
-    fadeGain.gain.setValueAtTime(0, now);
-    fadeGain.gain.linearRampToValueAtTime(1, now + fadeSec);
+    const fadeGain = this.ctx.createGain();
+    fadeGain.gain.value = 0;
+    if (typeof fadeGain.gain.setValueAtTime === 'function') {
+      fadeGain.gain.setValueAtTime(0, now);
+      fadeGain.gain.linearRampToValueAtTime(1, now + fadeSec);
+    } else {
+      fadeGain.gain.value = 1;
+    }
     fadeGain.connect(this.musicGain);
 
-    const source = ctx.createBufferSource();
+    const source = this.ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
+    if (useMp3LoopTrim) {
+      source.loopStart = loopStart;
+      source.loopEnd = loopEnd;
+    }
     source.connect(fadeGain);
-    source.start(now, safeOffset);
+    source.start(now, startOffsetClamped);
 
     this.activeMusic = {
       trackIndex: idx,
@@ -6337,8 +7203,11 @@ export class AudioEngine {
       fadeGain,
       startedAtCtxTime: now,
       startOffsetSec: safeOffset,
-      durationSec: buffer.duration,
+      durationSec: rawDur,
+      loopSpanSec,
     };
+
+    this.scheduleActiveMusicTimers();
     this.notify();
   }
 
@@ -6369,7 +7238,7 @@ export class AudioEngine {
     if (!ctx || !this.ambienceGain || ctx.state !== 'running') return;
 
     if (this.activeAmbience) {
-      this.fadeOutAndStop(this.activeAmbience.source, this.activeAmbience.fadeGain, fadeMs);
+      this.fadeOutAndStop(this.activeAmbience.source, this.activeAmbience.fadeGain, Math.min(fadeMs, 420), 'ambience');
       this.activeAmbience = null;
     }
 
@@ -6421,7 +7290,7 @@ export class AudioEngine {
 
   private fadeOutActiveMusic(node: ActiveMusicNode, fadeMs: number): void {
     if (node.source) {
-      this.fadeOutAndStop(node.source, node.fadeGain, fadeMs);
+      this.fadeOutAndStop(node.source, node.fadeGain, fadeMs, 'music');
       return;
     }
     const ctx = this.ctx;
@@ -6450,11 +7319,35 @@ export class AudioEngine {
     this.cleanupTimers.add(timer);
   }
 
+  private flushFadingSlots(slots?: readonly string[]): void {
+    const keys = slots ? Array.from(slots) : Array.from(this.activeFadingSlots.keys());
+    for (const key of keys) {
+      const entry = this.activeFadingSlots.get(key);
+      if (!entry) continue;
+      this.activeFadingSlots.delete(key);
+      clearTimeout(entry.timer);
+      this.cleanupTimers.delete(entry.timer);
+      try {
+        entry.source.stop();
+        entry.source.disconnect();
+        entry.source.buffer = null;
+        entry.fadeGain.disconnect();
+      } catch {
+        // Ignore already stopped
+      }
+    }
+  }
+
   private fadeOutAndStop(
     source: AudioBufferSourceNode,
     fadeGain: GainNode,
-    fadeMs: number
+    fadeMs: number,
+    slot?: 'music' | 'ambience' | 'tension' | 'staredown',
   ): void {
+    if (slot) {
+      // Never stack multiple fading AudioBufferSourceNodes in the same continuous slot during rapid switches!
+      this.flushFadingSlots([slot]);
+    }
     const ctx = this.ctx;
     if (!ctx) {
       try {
@@ -6480,15 +7373,22 @@ export class AudioEngine {
 
     const timer = setTimeout(() => {
       this.cleanupTimers.delete(timer);
+      if (slot && this.activeFadingSlots.get(slot)?.timer === timer) {
+        this.activeFadingSlots.delete(slot);
+      }
       try {
         source.stop();
         source.disconnect();
+        source.buffer = null;
         fadeGain.disconnect();
       } catch {
         // Ignore already stopped
       }
     }, fadeMs + 30);
     this.cleanupTimers.add(timer);
+    if (slot) {
+      this.activeFadingSlots.set(slot, { source, fadeGain, timer });
+    }
   }
 
   private stopActiveAnimalVoices(): void {
@@ -6523,6 +7423,11 @@ export class AudioEngine {
     const voices = Array.from(this.activeMascotChimeVoices);
     this.activeMascotChimeVoices.clear();
     for (const voice of voices) {
+      for (const sfx of Array.from(this.activeSfxVoices)) {
+        if (sfx.source === voice.source) {
+          this.activeSfxVoices.delete(sfx);
+        }
+      }
       try {
         voice.source.stop();
       } catch {
@@ -6542,6 +7447,10 @@ export class AudioEngine {
   }
 
   private stopMusicImmediate(): void {
+    this.clearMusicTimers();
+    this.activeMusicBuffer = null;
+    this.preloadedMusicBuffer = null;
+    this.musicPreloadInFlight = null;
     if (!this.activeMusic) return;
     const { source, mediaEl, mediaNode, fadeGain } = this.activeMusic;
     this.activeMusic = null;
@@ -6583,8 +7492,10 @@ export class AudioEngine {
   }
 
   private syncTensionPulseLayer(rampSec: number): void {
+    const clutchActive = this.clutchModeLevel01 >= 0.25;
     if (
       this.disposed ||
+      (this.isCasualParlorGame() && !clutchActive) ||
       this.settings.ownMusicMode ||
       this.musicPaused ||
       this.masterMuted ||
@@ -6597,18 +7508,21 @@ export class AudioEngine {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || !this.tensionBusGain) return;
 
-    const t = this.tensionLevel01;
-    // Suppress generic 52 BPM tension_pulse during Poker Stare-Down so biometric 66.7/72 BPM heartbeat never flams!
-    if (t < 0.42 || this.stareDownActive) {
+    const t = this.isCasualParlorGame() ? 0 : this.tensionLevel01;
+    // Stage 5 (#6 + Pillar 1 Clutch Mode): Casual turns NEVER play tension_pulse;
+    // activates cleanly on Casino high tension (>= 0.55) OR Superstar Clutch Mode (>= 0.25), capped <= 0.24!
+    if ((t < 0.55 && !clutchActive) || this.stareDownActive) {
       if (this.activeTensionPulse) {
         const active = this.activeTensionPulse;
         this.activeTensionPulse = null;
-        this.fadeOutAndStop(active.source, active.gainNode, Math.max(120, Math.round(rampSec * 1000)));
+        this.fadeOutAndStop(active.source, active.gainNode, Math.max(120, Math.round(rampSec * 1000)), 'tension');
       }
       return;
     }
 
-    const targetGain = clampRange(((t - 0.42) / 0.58) * 0.48, 0.05, 0.48);
+    const tensionGain = t >= 0.55 ? clampRange(((t - 0.55) / 0.45) * 0.22, 0.04, 0.22) : 0;
+    const clutchGain = clutchActive ? clampRange(((this.clutchModeLevel01 - 0.25) / 0.75) * 0.24, 0.08, 0.24) : 0;
+    const targetGain = Math.max(tensionGain, clutchGain);
     if (this.activeTensionPulse) {
       this.rampParam(this.activeTensionPulse.gainNode.gain, targetGain, rampSec, false);
       return;
@@ -6619,14 +7533,16 @@ export class AudioEngine {
     void this.loadBuffer(DYNAMIC_AMBIENCE_URLS.tension_pulse)
       .then((buf) => {
         this.tensionPulseLoading = false;
+        const stillClutch = this.clutchModeLevel01 >= 0.25;
         if (
           !buf ||
           this.disposed ||
+          (this.isCasualParlorGame() && !stillClutch) ||
           this.settings.ownMusicMode ||
           this.musicPaused ||
           this.masterMuted ||
           this.settings.musicVolume <= 0.001 ||
-          this.tensionLevel01 < 0.42 ||
+          (this.tensionLevel01 < 0.55 && !stillClutch) ||
           this.stareDownActive ||
           this.activeTensionPulse ||
           !this.ctx ||
@@ -6752,6 +7668,7 @@ export class AudioEngine {
       this.isBackgroundSuspended = true;
     }
     this.saveCurrentMusicBookmark();
+    this.clearMusicTimers();
     if (this.activeMusic?.mediaEl && !this.activeMusic.mediaEl.paused) {
       try {
         this.activeMusic.mediaEl.pause();
@@ -6759,7 +7676,7 @@ export class AudioEngine {
         // Ignore
       }
     }
-    // Immediately suspend AudioContext so WebAudio ambience, tension pulses & heartbeats NEVER play on lock screen!
+    // Immediately suspend AudioContext so WebAudio music, ambience, tension pulses & heartbeats NEVER play on lock screen!
     if (this.ctx && typeof this.ctx.suspend === 'function' && (this.ctx.state as string) === 'running') {
       void this.ctx.suspend().catch(() => undefined);
     }
@@ -6777,11 +7694,15 @@ export class AudioEngine {
         this.wasPlayingMusicBeforeHidden &&
         !this.settings.ownMusicMode &&
         !this.musicPaused &&
-        !this.masterMuted &&
-        this.activeMusic?.mediaEl &&
-        this.activeMusic.mediaEl.paused
+        !this.masterMuted
       ) {
-        void this.activeMusic.mediaEl.play().catch(() => undefined);
+        if (this.activeMusic?.mediaEl && this.activeMusic.mediaEl.paused) {
+          void this.activeMusic.mediaEl.play().catch(() => undefined);
+        } else if (this.activeMusic?.source) {
+          this.scheduleActiveMusicTimers();
+        } else if (this.unlocked) {
+          void this.startMusicTrack(this.settings.currentTrackIndex, 240);
+        }
       }
       if (this.unlocked && !this.settings.ownMusicMode && !this.activeAmbience) {
         void this.startWorldAmbience(this.worldId, 320);

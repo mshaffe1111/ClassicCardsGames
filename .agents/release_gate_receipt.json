@@ -1,9 +1,9 @@
 {
-  "buildId": "20261221-201717-g4",
-  "indexBundle": "index-DpL22Rnt.js",
-  "cssBundle": "index-BP94vSHN.css",
-  "verifiedAtEpoch": 1797884395,
-  "verifiedAtIso": "2026-12-21T20:19:55Z",
+  "buildId": "20261222-012447-g4",
+  "indexBundle": "index-DNhONLmk.js",
+  "cssBundle": "index-L6WZrOJQ.css",
+  "verifiedAtEpoch": 1797903034,
+  "verifiedAtIso": "2026-12-22T01:30:34Z",
   "venuesInspected": 6,
   "venues": [
     "aquarium_slate",
@@ -35,17 +35,22 @@
     "track_12.mp3",
     "track_13.mp3",
     "track_14.mp3",
-    "velvet_club.mp3",
     "kitchen_morning.mp3",
-    "crowd_studio_murmur.mp3",
-    "win_ceremony_02.mp3"
+    "reef.mp3",
+    "clutch_card_snap.mp3",
+    "hot_streak_fanfare.mp3",
+    "emote_tip_hat.mp3",
+    "emote_bluff_stare.mp3",
+    "hand_push_cadence.mp3",
+    "peel_tick_04.mp3",
+    "card_riffle_01.mp3"
   ],
-  "verifyAudioPassed": "162/162 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (15.28 MB <= 15.50 MB, 162/162 SHA-256 dist parity, 14/14 cold-ear all-genre instrumental tracks, 8/8 128k ambiences, 130/130 160k SFX, 0 voices [ZERO-VOICE GATE PASS], 529/529 live HTTP 200, Own Music leak 0.0000)",
+  "verifyAudioPassed": "173/173 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (15.35 MB <= 15.50 MB, 173/173 exact SHA-256 dist parity on 20261222-012447-g4, 14/14 48s WebAudio continuous DJ crossfade tracks, 100% >= 128 kbps & 44.1 kHz, 0 voices [ZERO-VOICE GATE PASS], PEAK_ACTIVE_SOURCES <= 8-9, Own Music Mode live -140.0 dB / 0.0000 leak, 3-way cold-ear certified PASS)",
   "tscErrors": 0,
   "vitestPassed": true,
-  "vitestSummary": "Whole-repo TSC_EXIT=0; 40/40 Vitest files (699/699 tests PASS): Graphics 63/63 PASS, Broadcast 48/48 PASS, Mobile UI 71/71 PASS, Gameplay 27/27 (472/472) PASS, Audio 25/25 PASS, Lead Orchestrator 9/9 PASS",
+  "vitestSummary": "Whole-repo TSC_EXIT=0; 42/42 Vitest files (730/730 tests PASS): Broadcast 52/52 PASS, Plumbing/Mobile UI 55/55 + 20/20 PASS, Gameplay 19/19 (386/386) incl. Stage 5 Superstar Pillars 7/7 PASS, Graphics 75/75 PASS, Audio 35/35 PASS",
   "auditorInteractiveSignOff": true,
   "aestheticParityChecked": true,
-  "aestheticParitySummary": "4/4 official North Star benchmark plates PASS (buildId=20261221-201717-g4, failedChecks=0): 02b_aquarium_gus (charSharp 149.7%, tblSharp 139.8%, hudCraft 100.6%, paletteSim 0.893), 01b_park_hector (charSharp 125.9%, tblSharp 84.2%, hudCraft 114.4%, paletteSim 0.885), 03c_pullman_cleo (charSharp 95.2%, tblSharp 78.8%, hudCraft 113.2%, paletteSim 0.891), 08_gofish_dual (charSharp 154.7%, tblSharp 91.9%, hudCraft 77.5%, paletteSim 0.811). ZONAL_BLUR_GATE=PASS (0 blur fails, 0 cloned monitors, 0 UV barcode monitors [28.12x->0.52x], 0 blank covers, 0 rawAssetOffenders), STAGE4_JUDGE=PASS (0 violations, 0 console errors, 0 404s).",
-  "auditorSummary": "Unanimous 7/7 Studio GO (Principal Auditor b80bf3d8, Graphics #1 990a9287, Broadcast 7e20b448, Mobile UI e769921b, Gameplay b01840e6, Audio 086ef4f8, Exec Driver efbf4953) across all 8 games, 6 venues (incl. rebuilt UHD Grandma's Morning Kitchen + Park 6-Max 5-Up & Classic), 10 cast, 11 decks, 4 distinct TV Networks, obsidian/machined-brass anti-slop UI, and 162/162 zero-voice all-genre audio."
+  "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261222-012447-g4, failedChecks=0): 01b_park_hector (charSharp 132.8%, tblSharp 110.5%, hudCraft 129.4%, paletteSim 0.861), 02b_aquarium_gus (charSharp 116.3%, tblSharp 107.1%, hudCraft 132.6%, paletteSim 0.883), 03c_pullman_cleo (charSharp 87.9%, tblSharp 80.8%, hudCraft 112.8%, paletteSim 0.899), 04b_park_6max (charSharp 107.2%, tblSharp 113.9%, hudCraft 91.2%, paletteSim 0.919). ZONAL_BLUR_GATE=PASS (16/16 Lead + 25/25 Exec Driver + 13/13 Broadcast: 0 blur fails, 0 cloned monitors, 0 blank covers, 0 topBlackBand, 0 rawAssetOffenders, NON_AUDIO_MB=34.873 <= 35.00, 0 circular UI frames, 0 console errors, 0 404s).",
+  "auditorSummary": "Stage 5 All-Out 5-Pillar Superstar Gold Master (buildId=20261222-012447-g4) cleared across all 8 games, 6 venues, 10 cast (60/60 Living Eyes + warm matte blink lids), 11 decks, 13 Portrait-First North Star Plates (10-22, ZERO circles), all 5 Superstar Pillars (Clutch Mode 3D spotlight/slow-mo/silence/pot sweep, Rival Tilt/Tells/Tape Read, 8-Game Hot Streak/Bounties/6-Venue Boss Trophies, Silent 4-Icon Physical Table-Emotes, 8-Format Chamfered Broadcast + Slow-Mo Replay + Live Momentum Sparkline), and 173/173 zero-voice WebAudio DJ mix."
 }

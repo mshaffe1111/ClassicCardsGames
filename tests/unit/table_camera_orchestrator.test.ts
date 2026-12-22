@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildStageMultiFeedPayloads,
   createCompleteBroadcastAudioBridge,
+  hasPhysicalCardLaydownBeat,
+  isHeroSpectatingOrShowdown,
   isPlayerTurnShotEligible,
   resolvePipReactionStatusLabel,
   resolvePreActionThinkDelayMs,
@@ -113,21 +115,69 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(tripleOut.dualMonitorFeeds?.[2].seatOrId).toBe('cpu-3');
   });
 
-  it('enforces Stage 3 Human-Readable TV Pre-Action Think Pause floors (2.5x calmer Broadcast default)', () => {
-    // Routine default Broadcast turn MUST hold >= 1,250ms before play
-    expect(resolvePreActionThinkDelayMs(0, 'broadcast', false)).toBeGreaterThanOrEqual(1250);
-    expect(resolvePreActionThinkDelayMs(1500, 'broadcast', false)).toBe(1500);
-    // Tough tank spot in default Broadcast MUST hold 2,400–3,800ms before play
-    expect(resolvePreActionThinkDelayMs(500, 'broadcast', true)).toBe(2400);
+  it('enforces Stage 5 Human-Readable TV Pre-Action Think Pause floors (calmer Broadcast arrival beat)', () => {
+    // Routine default Broadcast turn MUST hold >= 1,550ms before play
+    expect(resolvePreActionThinkDelayMs(0, 'broadcast', false)).toBeGreaterThanOrEqual(1550);
+    expect(resolvePreActionThinkDelayMs(1700, 'broadcast', false)).toBe(1700);
+    // Tough tank spot in default Broadcast MUST hold 2,750–4,200ms before play
+    expect(resolvePreActionThinkDelayMs(500, 'broadcast', true)).toBe(2750);
     expect(resolvePreActionThinkDelayMs(2900, 'broadcast', true)).toBe(2900);
-    expect(resolvePreActionThinkDelayMs(5500, 'broadcast', true)).toBe(3800);
+    expect(resolvePreActionThinkDelayMs(5500, 'broadcast', true)).toBe(4200);
     // Relaxed scales up cleanly; Fast stays opt-in crisp
-    expect(resolvePreActionThinkDelayMs(2400, 'relaxed', true)).toBe(3000);
+    expect(resolvePreActionThinkDelayMs(2400, 'relaxed', true)).toBe(3200);
     expect(resolvePreActionThinkDelayMs(2000, 'fast', true)).toBe(840);
     // Already-scaled Gameplay preActionThinkMs clamps without double-multiplying!
     expect(resolvePreActionThinkDelayMs(1080, 'fast', true, true)).toBe(1080);
     expect(resolvePreActionThinkDelayMs(420, 'fast', false, true)).toBe(420);
-    expect(resolvePreActionThinkDelayMs(3200, 'relaxed', true, true)).toBe(3200);
+    expect(resolvePreActionThinkDelayMs(3400, 'relaxed', true, true)).toBe(3400);
+  });
+
+  it('enforces Stage 5 #1 silent broadcast wipes, #6 casual Go Fish zero tension/heartbeat spam, #7 active-vs-spectate gate, and #12 laydown detection', () => {
+    const wipeSpy = vi.fn();
+    const tensionSpy = vi.fn();
+    const bpmSpy = vi.fn();
+    const fakeAudio = {
+      setBroadcastTensionMix: tensionSpy,
+      setTensionHeartbeatBpm: bpmSpy,
+      playBroadcastWipe: wipeSpy,
+      triggerPreRevealSilenceDrop: vi.fn(),
+      setTableCamAudioMorph: vi.fn(),
+      playAnimalVocal: vi.fn(),
+      playMicroTactileTick: vi.fn(),
+      syncAtmosphereAmbience: vi.fn(),
+      setCasinoSuspenseMode: vi.fn(),
+      setCameraPerspectiveMix: vi.fn(),
+    } as unknown as AudioEngine;
+    const goFishBridge = createCompleteBroadcastAudioBridge({
+      audioEngine: fakeAudio,
+      getVisualState: () => ({ gameId: 'go_fish' } as never),
+      onStareDownFired: (opts) => opts,
+      onCutCardFlickFired: vi.fn(),
+    });
+    // #1: Wipe sound MUST NEVER fire through bridge
+    goFishBridge.playBroadcastWipe();
+    expect(wipeSpy).not.toHaveBeenCalled();
+    // #6: Casual Go Fish MUST NEVER receive muffled tension mix or rapid heartbeat BPM
+    goFishBridge.setBroadcastTensionMix(0.85, 250);
+    expect(tensionSpy).toHaveBeenCalledWith(0, 250);
+    goFishBridge.setTensionHeartbeatBpm(140);
+    expect(bpmSpy).toHaveBeenCalledWith(null);
+
+    // #7: Active play vs Spectate/Showdown gate
+    expect(isHeroSpectatingOrShowdown({ gameId: 'poker_holdem', phase: 'playing', heroParticipationState: 'active', pokerHud: { phase: 'betting', isAllInRunout: false, seatStacks: [{ seatId: 'human', folded: false, allIn: false }] } } as never)).toBe(false);
+    expect(isHeroSpectatingOrShowdown({ gameId: 'poker_holdem', phase: 'playing', heroParticipationState: 'spectating_folded' } as never)).toBe(true);
+    expect(isHeroSpectatingOrShowdown({ gameId: 'poker_holdem', phase: 'playing', pokerHud: { phase: 'betting', isAllInRunout: false, seatStacks: [{ seatId: 'human', folded: true, allIn: false }] } } as never)).toBe(true);
+    expect(isHeroSpectatingOrShowdown({ gameId: 'poker_holdem', phase: 'playing', pokerHud: { phase: 'all_in_runout', isAllInRunout: true, seatStacks: [] } } as never)).toBe(true);
+    expect(isHeroSpectatingOrShowdown({ gameId: 'go_fish', phase: 'playing' } as never)).toBe(false);
+    expect(isHeroSpectatingOrShowdown({ gameId: 'go_fish', phase: 'hand_over' } as never)).toBe(true);
+    expect(isHeroSpectatingOrShowdown({ gameId: 'classic_war', phase: 'playing', warFourthCardReveal: { seq: 1 } } as never)).toBe(true);
+
+    // #12: Physical card-laydown overhead detector
+    expect(hasPhysicalCardLaydownBeat({ gameId: 'poker_holdem', phase: 'playing' } as never, { directorBeats: [] })).toBe(false);
+    expect(hasPhysicalCardLaydownBeat({ gameId: 'go_fish', phase: 'playing', laydownRevealBeat: { seq: 1, requestOverheadCam: true } } as never, { directorBeats: [] })).toBe(true);
+    expect(hasPhysicalCardLaydownBeat({ gameId: 'go_fish', phase: 'playing' } as never, { directorBeats: [{ kind: 'go_fish_book' }] })).toBe(true);
+    expect(hasPhysicalCardLaydownBeat({ gameId: 'old_maid', phase: 'playing' } as never, { directorBeats: [{ kind: 'old_maid_pair' }] })).toBe(true);
+    expect(hasPhysicalCardLaydownBeat({ gameId: 'poker_holdem', phase: 'playing' } as never, { directorBeats: [{ kind: 'poker_flop' }] })).toBe(true);
   });
 
   it('blocks Broadcast player-turn shot overrides in Classic steady mode, Folio, Showdown, or Target Lock', () => {
@@ -240,5 +290,22 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('shallowDofBokeh: false');
     expect(mainSrc).toContain('lastGoFishBonusResyncKey');
     expect(mainSrc).toContain('diagReactionSeatId');
+    // Stage 5 invariants: zero wipe audio in main.ts, calm clockwise active play, setActiveGame wired
+    expect(mainSrc).not.toContain('audioEngine.playBroadcastWipe');
+    expect(mainSrc).toContain('keepCalmIsoDuringActiveTurn');
+    expect(mainSrc).toContain('setActiveGame');
+    // Stage 5 C2 locks: [BUG-S5-C1-05] active-play steady monitors + diag block, 3-Beat Result Stage live,
+    // Defect C1-11A zero stale Career payout on Push, Exec Driver P0 #1 Blackjack 1:1 Career bankroll sync,
+    // [BUG-S5-C1-08] War chyron yield for collect dock, [BUG-S5-C1-02] phase forwarding, & War collectWarSpoils() flight hook
+    expect(mainSrc).toContain('staySteadyOnStudioMonitors');
+    expect(mainSrc).toContain('wantFullFrameSeated0Deg');
+    expect(mainSrc).toContain('isBlockedActiveDiagSplit');
+    expect(mainSrc).toContain('isPushOutcomeNow');
+    expect(mainSrc).toContain('freshBjVis');
+    expect(mainSrc).toContain('hasDedicatedWarCollectDock');
+    expect(mainSrc).toContain('phase: visual.phase');
+    expect(mainSrc).toContain('collectWarSpoils?.()');
+    expect(mainSrc).not.toContain("preset: 'establishing'");
+    expect(mainSrc).not.toContain("resultStageBeat: 'result_strip'");
   });
 });

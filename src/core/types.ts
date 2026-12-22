@@ -458,6 +458,112 @@ export interface SaveState {
   dailyStreak: number;
   /** Persistent verified Stare-Down / bluff-read notes learned per animal rival across sessions. */
   rivalReadDossier?: Partial<Record<MascotId, RivalReadDossierEntry[]>>;
+  /** Stage 5 Unified Club Career, shared Bankroll, Lifetime Earnings, Rival Records & 6-Stop Tour across ALL 8 games. */
+  career?: ClubCareerState;
+}
+
+export interface ClubTourStopDef {
+  index: number;
+  worldId: CanonicalWorldId;
+  title: string;
+  subtitle: string;
+  minEarnings: number;
+}
+
+export interface RivalCareerRecord {
+  rivalId: MascotId;
+  wins: number;
+  losses: number;
+  netChips: number;
+}
+
+export interface GameCareerRecord {
+  gameId: GameId;
+  played: number;
+  wins: number;
+  losses: number;
+  netChips: number;
+  bestPayday: number;
+}
+
+export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
+
+export type RivalTemperamentState = 'calm' | 'tilted' | 'ice_cold';
+
+export type RivalActiveVisualTell =
+  | 'ear_perk'
+  | 'shell_duck'
+  | 'hue_shift'
+  | 'slow_fan'
+  | 'sweat_spike';
+
+export interface ClubCareerState {
+  /** Unified Club Bankroll across all 8 games (starts at 1000, synced with Poker/Blackjack). */
+  clubBankroll: number;
+  /** Cumulative positive Club & Casino chips earned across career. */
+  lifetimeEarnings: number;
+  /** Signed cumulative net profit across all 8 games. */
+  netCareerProfit: number;
+  /** Largest single-hand or single-match chip payday. */
+  bestSinglePayday: number;
+  /** Largest single Texas Hold'em / Casino pot won. */
+  biggestPotWon: number;
+  /** Current 6-Stop Club Circuit index (0..5). */
+  careerTierIndex: number;
+  /** Pillar 3: Consecutive human hand/match wins across ANY of the 8 games (holds on push, resets on loss). */
+  hotStreakCount: number;
+  /** Pillar 3: Active Club Bankroll payout multiplier (`1` for 0-1, `1.5` for 2, `2` for 3, `3` for 4+). */
+  hotStreakMultiplier: number;
+  /** Pillar 3: Venues where the player has defeated the reigning animal champion (unlocks 6-Venue Club Boss Trophies). */
+  defeatedVenueBosses: CanonicalWorldId[];
+  /** Local YYYY-MM-DD key of the last claimed free Daily House Reload. */
+  lastDailyReloadDateKey?: string;
+  /** Most recent hand/match chip delta (drives #15 Result Strip Career Tick). */
+  lastHandCareerDelta?: number;
+  /** Short human label for most recent Career payout (e.g. 'Gin Victory +$180'). */
+  lastHandCareerLabel?: string;
+  /** Per-rival lifetime head-to-head records across all 8 games. */
+  rivalRecords: Partial<Record<MascotId, { wins: number; losses: number; netChips: number }>>;
+  /** Per-game lifetime play/win/profit records across all 8 games. */
+  gameRecords: Partial<
+    Record<GameId, { played: number; wins: number; losses: number; netChips: number; bestPayday: number }>
+  >;
+}
+
+export interface ClubTourStopStatus extends ClubTourStopDef {
+  unlocked: boolean;
+  isCurrent: boolean;
+}
+
+export interface CareerSnapshot {
+  clubBankroll: number;
+  lifetimeEarnings: number;
+  netCareerProfit: number;
+  bestSinglePayday: number;
+  /** Ergonomic alias of `bestSinglePayday` for Career Folio UI. */
+  bestPayday: number;
+  biggestPotWon: number;
+  careerTier: string;
+  /** Ergonomic alias of `careerTier` for Career Folio UI. */
+  tourTier: string;
+  tourIndex: number;
+  /** Ergonomic alias of `careerTier` for Career Folio UI. */
+  tourStopName: string;
+  tourWorldId: CanonicalWorldId;
+  nextTourStopName: string | null;
+  nextTourTarget: number | null;
+  tourProgress01: number;
+  allTourStops: ClubTourStopStatus[];
+  perGameStats: GameCareerRecord[];
+  rivalRecords: RivalCareerRecord[];
+  rivalRecordMap: Record<MascotId, { wins: number; losses: number; netChips: number }>;
+  canClaimDailyReload: boolean;
+  dailyReloadAmount: number;
+  hotStreakCount: number;
+  hotStreakMultiplier: number;
+  defeatedVenueBosses: CanonicalWorldId[];
+  lastHandCareerDelta?: number;
+  lastHandCareerLabel?: string;
 }
 
 export type AudioEventId =

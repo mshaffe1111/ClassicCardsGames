@@ -63,34 +63,36 @@ S4M = CACHE / "stage4_masters"
 S4E = CACHE / "stage4_eclectic"
 
 STAGE4_MUSIC_SPECS: list[dict[str, object]] = [
-    # 1. Bossa Lounge (Kitchen Morning Default) — Warm Acoustic Bossa (39.0s @ TRUE 160 kbps <= 780 KB, CC0)
-    {"id": "track_01", "src": OGA2 / "bossa_nova0.mp3", "start_sec": 0.0, "dur_sec": 39.0, "max_kb": 776, "br": 160, "warm_db": 1.0, "air_db": 1.1, "fi_ms": 30.0, "fo_ms": 2200.0},
+    # Stage 5 Extended 48.0s Full-Phrase Edition (+23% longer real human performances = 11.2 min across 14 genres!
+    # Mastered at 128 kbps LAME -q 0 -cutoff 18500 stereo = ~751 KB/track <= 780 KB, shrinking total public/audio/ by -170 KB!)
+    # 1. Bossa Lounge (Kitchen Morning Default) — Warm Acoustic Bossa (CC0)
+    {"id": "track_01", "src": OGA2 / "bossa_nova0.mp3", "start_sec": 0.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 1.0, "air_db": 1.1, "fi_ms": 30.0, "fo_ms": 2200.0},
     # 2. Smooth R&B (Velvet Club Default) — "Something In the Air" by HoliznaCC0 (CC0, 320k)
-    {"id": "track_02", "src": S4E / "03_rb_something_in_air.mp3", "start_sec": 12.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
+    {"id": "track_02", "src": S4E / "03_rb_something_in_air.mp3", "start_sec": 12.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
     # 3. '80s Yacht Rock (Aquarium Slate Default) — "Morning Light" by HoliznaCC0 (CC0, 320k)
-    {"id": "track_03", "src": S4E / "04_yacht_morning_light.mp3", "start_sec": 16.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.1, "fi_ms": 240.0, "fo_ms": 2400.0},
+    {"id": "track_03", "src": S4E / "04_yacht_morning_light.mp3", "start_sec": 16.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.1, "fi_ms": 240.0, "fo_ms": 2400.0},
     # 4. '80s New Wave — "Night Life" by HoliznaCC0 (CC0, 320k)
-    {"id": "track_04", "src": S4E / "08_newwave_night_life.mp3", "start_sec": 14.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 240.0, "fo_ms": 2400.0},
+    {"id": "track_04", "src": S4E / "08_newwave_night_life.mp3", "start_sec": 14.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 240.0, "fo_ms": 2400.0},
     # 5. Slow Rock Ballad (Conservatory Hearth Default) — "Americana" by HoliznaCC0 (CC0, 320k)
-    {"id": "track_05", "src": S4E / "10_slowrock_americana.mp3", "start_sec": 14.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 240.0, "fo_ms": 2300.0},
+    {"id": "track_05", "src": S4E / "10_slowrock_americana.mp3", "start_sec": 14.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 240.0, "fo_ms": 2300.0},
     # 6. Big-Band Jazz (#1 of 2 Jazz) — "Kellis" by SSG Regan Brough / U.S. Army Blues (US Gov PD, 283k)
-    {"id": "track_06", "src": S4M / "ab_kellis.mp3", "start_sec": 35.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 0.8, "fi_ms": 240.0, "fo_ms": 2300.0},
+    {"id": "track_06", "src": S4M / "ab_kellis.mp3", "start_sec": 35.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 0.8, "fi_ms": 240.0, "fo_ms": 2300.0},
     # 7. Spanish Guitar — Tárrega "Mazurka in G" by Maurizio Oddone (CC0 live classical guitar)
-    {"id": "track_07", "src": CACHE / "phase2_live_music" / "tarrega_mazurka.mp3", "start_sec": 0.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 1.0, "air_db": 1.2, "fi_ms": 40.0, "fo_ms": 2300.0},
+    {"id": "track_07", "src": CACHE / "phase2_live_music" / "tarrega_mazurka.mp3", "start_sec": 0.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 1.0, "air_db": 1.2, "fi_ms": 40.0, "fo_ms": 2300.0},
     # 8. Classic Rock — "Classic" by HoliznaCC0 (CC0, 320k)
-    {"id": "track_08", "src": S4E / "12_classicrock_classic.mp3", "start_sec": 14.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
+    {"id": "track_08", "src": S4E / "12_classicrock_classic.mp3", "start_sec": 14.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
     # 9. '60s Oldies / Surf Rock (Park Bench Default) — "Block Island Sound" by Blue Wave Theory (CC-BY, 151k Vorbis)
-    {"id": "track_09", "src": S4E / "14_oldies_surf_full.ogg", "start_sec": 8.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
-    # 10. Chamber Waltz — Borodin String Quartet No. 2 "Notturno" (Lossless 1308k FLAC, PD/CC)
-    {"id": "track_10", "src": CACHE / "borodin_notturno_quartet.flac", "start_sec": 12.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 1.1, "air_db": 1.3, "fi_ms": 420.0, "fo_ms": 2500.0},
+    {"id": "track_09", "src": S4E / "14_oldies_surf_full.ogg", "start_sec": 8.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
+    # 10. Rooftop Lounge (Neo-Soul) — "Rooftops" by HoliznaCC0 (CC0, warm Rhodes + acoustic piano + chillhop pocket, 0 vocals!)
+    {"id": "track_10", "src": S4E / "23_hol_rooftops.mp3", "start_sec": 10.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.8, "air_db": 1.0, "fi_ms": 220.0, "fo_ms": 2300.0},
     # 11. Elevator Lounge (Pullman Express Default) — "Green Salon" vibraphone lounge by Yubatake (OpenGameArt CC-BY 4.0, 301s OGG!)
-    {"id": "track_11", "src": S4E / "33_oga_green-salon.ogg", "start_sec": 12.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.1, "fi_ms": 180.0, "fo_ms": 2300.0},
+    {"id": "track_11", "src": S4E / "33_oga_green-salon.ogg", "start_sec": 12.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.1, "fi_ms": 180.0, "fo_ms": 2300.0},
     # 12. Club Jazz (#2 of 2 Jazz) — "Oginiland" by MSG Kenny Rittenhouse / U.S. Army Blues (US Gov PD, 285k)
-    {"id": "track_12", "src": S4M / "ab_oginiland.mp3", "start_sec": 186.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 0.9, "fi_ms": 280.0, "fo_ms": 2400.0},
+    {"id": "track_12", "src": S4M / "ab_oginiland.mp3", "start_sec": 186.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 0.9, "fi_ms": 280.0, "fo_ms": 2400.0},
     # 13. Funk Groove — "Make Funk" by HoliznaCC0 (CC0, 320k)
-    {"id": "track_13", "src": S4E / "19_funk_make_funk.mp3", "start_sec": 14.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 200.0, "fo_ms": 2300.0},
+    {"id": "track_13", "src": S4E / "19_funk_make_funk.mp3", "start_sec": 14.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 0.9, "air_db": 1.0, "fi_ms": 200.0, "fo_ms": 2300.0},
     # 14. Chamber Quartet — Mozart "Flute & Harp Concerto — Andantino" live chamber quartet (PD/CC, 400k)
-    {"id": "track_14", "src": V2M / "mozart_fh_andantino.ogg", "start_sec": 58.0, "dur_sec": 39.0, "max_kb": 780, "br": 160, "warm_db": 1.1, "air_db": 1.4, "fi_ms": 380.0, "fo_ms": 2500.0},
+    {"id": "track_14", "src": V2M / "mozart_fh_andantino.ogg", "start_sec": 58.0, "dur_sec": 48.0, "max_kb": 776, "br": 128, "warm_db": 1.1, "air_db": 1.4, "fi_ms": 380.0, "fo_ms": 2500.0},
 ]
 
 
@@ -237,8 +239,8 @@ def master_track(spec: dict[str, object]) -> None:
 
     x = fade_edges(x, fi_ms=fi_ms, fo_ms=fo_ms)
 
-    # Target -19.6 dBFS fullRMS (trim mid-rich chamber track_10 & '60s surf track_09 cleanly so ALL 14 tracks sit inside <= 2.0 LU!)
-    target_full_rms = -20.5 if tid == "track_09" else (-20.7 if tid == "track_10" else -19.6)
+    # Target -19.6 dBFS fullRMS (trim bright mid-dense '60s surf track_09 cleanly so ALL 14 tracks sit inside <= 1.8 LU!)
+    target_full_rms = -20.5 if tid == "track_09" else -19.6
     x *= db_to_lin(target_full_rms - rms_dbfs(x))
     x = transparent_limiter(x, ceiling_db=-3.3)
     x -= np.mean(x, axis=0, keepdims=True)

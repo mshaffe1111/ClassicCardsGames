@@ -381,6 +381,7 @@ export class ParkBenchLivingWorld {
   private readonly timeUniform = { value: 0 };
   private readonly sunbeamWarmthUniform = { value: 1.0 };
   private readonly tensionVignetteUniform = { value: 0.0 };
+  private readonly clutchLevelUniform = { value: 0.0 };
   private readonly swanPosUniform = {
     value: new THREE.Vector3(-0.75, -1.06, -4.75),
   };
@@ -447,6 +448,7 @@ export class ParkBenchLivingWorld {
       shader.uniforms.uOverlookMap = this.overlookTexUniform;
       shader.uniforms.uSunbeamWarmth = this.sunbeamWarmthUniform;
       shader.uniforms.uTensionVignette = this.tensionVignetteUniform;
+      shader.uniforms.uClutchLevel = this.clutchLevelUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
       shader.uniforms.uStudioMonitorBackdrop = this.studioMonitorBackdropUniform;
       shader.uniforms.uMonitorBackdropShift = this.monitorBackdropShiftUniform;
@@ -469,6 +471,7 @@ export class ParkBenchLivingWorld {
            uniform sampler2D uOverlookMap;
            uniform float uSunbeamWarmth;
            uniform float uTensionVignette;
+           uniform float uClutchLevel;
            uniform float uLensBlur;
            uniform float uStudioMonitorBackdrop;
            uniform float uMonitorBackdropShift;
@@ -531,7 +534,11 @@ export class ParkBenchLivingWorld {
            // Stage 4 C7 [BUG-S4-C5-10]: Swing Park 5-Up Studio Monitors wide across gazebo (flank_left), stone bridge, lagoon, willows & boathouse (flank_right) -> NCC < 0.45!
            float monSpanMul = uStudioMonitorBackdrop > 0.5 ? 2.95 : 3.60;
            float shiftedParkX = vOverlookWorld.x + uMonitorBackdropShift * monSpanMul;
-           sampleUv.x = clamp(sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.42 : 0.28), 0.003, 0.997);
+           // Stage 5 C2 [Exec Driver 15_6max_park_tv_l998 Mon2/Mon4 outer-10% horizontal clamp FIX]:
+           // Gently trim monitor U shift (0.42 -> 0.34) AND apply seamless mirrored-repeat wrap so extreme outer edges
+           // of CLEO (mon2) & GLIMMER (mon4) NEVER hit flat 0.003/0.997 horizontal clamp streaks!
+           float rawMonU = sampleUv.x + uMonitorBackdropShift * (uStudioMonitorBackdrop > 0.5 ? 0.34 : 0.24);
+           sampleUv.x = clamp(1.0 - abs(mod(rawMonU, 2.0) - 1.0), 0.003, 0.997);
            float dofLodBias = 0.0;
            vec3 col = texture2D(uOverlookMap, sampleUv, dofLodBias).rgb;
            vec2 pDuv = vec2(1.0 / 1600.0, 1.0 / 900.0);
@@ -565,21 +572,30 @@ export class ParkBenchLivingWorld {
              parkFlankCol = mix(parkFlankCol, stoneFlank, isBalustrade);
              col = mix(col, parkFlankCol, parkEdgeBlend);
            }
-           // Stage 4 Producer 15/100 6-Max Double-Patio Killer:
+           // Stage 4 Producer 15/100 6-Max Double-Patio Killer + Stage 5 C3 (Exec Driver 14_6max_park_tv_l998 CLEO/GLIMMER residual edge streak FIX):
            // flank_left.webp & flank_right.webp carry a duplicate 24%-tall painted patio in v=[0.00..0.24] with balustrade at v=[0.24..0.44].
-           // Remap pVFlank = 0.24 + clamp(rawV, 0..1) * 0.76 so ONLY ONE unbroken carved stone balustrade aligns 1:1 with overlook_full (ZERO double patio!).
+           // Remap pVFlank = 0.22 + clamp(rawV, 0..1) * 0.78 AND apply seamless mirrored-repeat wrap on uL/uR so extreme flanks NEVER clamp-streak!
            {
-             float pVFlank = clamp(0.24 + clamp(rawV, 0.0, 1.0) * 0.76, 0.242, 0.992);
+             float pVFlank = clamp(0.22 + clamp(rawV, 0.0, 1.0) * 0.78, 0.222, 0.992);
+             float pFlankEndSharp = mix(0.47, 0.43, isParkPort);
              if (uFlankLeftReady > 0.5 && pAz < -pFlankStart) {
-               float wL = max(1.0 - smoothstep(-pFlankEnd, -pFlankStart, pAz), parkEdgeBlend);
-               float uL = clamp((pAz + 1.98) / 1.62, 0.006, 0.994);
+               float wL = max(1.0 - smoothstep(-pFlankEndSharp, -pFlankStart, pAz), parkEdgeBlend);
+               float rawUL = (pAz + 1.98) / 1.62;
+               float uL = clamp(1.0 - abs(mod(rawUL, 2.0) - 1.0), 0.006, 0.994);
                vec3 fL = texture2D(uFlankLeftMap, vec2(uL, pVFlank), 0.0).rgb;
                col = mix(col, fL, clamp(wL, 0.0, 1.0));
              } else if (uFlankRightReady > 0.5 && pAz > pFlankStart) {
-               float wR = max(smoothstep(pFlankStart, pFlankEnd, pAz), parkEdgeBlend);
-               float uR = clamp((pAz - 0.36) / 1.62, 0.006, 0.994);
+               float wR = max(smoothstep(pFlankStart, pFlankEndSharp, pAz), parkEdgeBlend);
+               float rawUR = (pAz - 0.36) / 1.62;
+               float uR = clamp(1.0 - abs(mod(rawUR, 2.0) - 1.0), 0.006, 0.994);
                vec3 fR = texture2D(uFlankRightMap, vec2(uR, pVFlank), 0.0).rgb;
                col = mix(col, fR, clamp(wR, 0.0, 1.0));
+             }
+             // Stage 5 C3 (08_poker6max_park_l998 Shelldon glare separation FIX): gently tame over-bright water glare
+             // behind 5-Up Studio Monitors (-13%) so olive/dark rivals pop crisply against the sunlit pond!
+             if (uStudioMonitorBackdrop > 0.5) {
+               float monWaterBand = smoothstep(0.18, 0.34, imgV) * (1.0 - smoothstep(0.60, 0.78, imgV));
+               col *= mix(vec3(1.0), vec3(0.87, 0.88, 0.84), monWaterBand);
              }
              if (rawV < 0.01) {
                // Textured mossy limestone ashlar base (NEVER flat smooth grey-beige fog!)
@@ -652,10 +668,36 @@ export class ParkBenchLivingWorld {
              col *= mix(0.78, 0.58, monVig);
            }
 
+           // Stage 5 C5 Final Micro-Cut ([NS-04b] Park 6-Max Landscape hot>165 18.8% -> <=11%, p95 194.8 -> <=178):
+           // Applies strictly on Landscape (isParkPort=0) so Portrait 01b_park_hector (isParkPort=1) stays 100% bit-identical!
+           float pkLumPost = dot(col, vec3(0.2126, 0.7152, 0.0722));
+           float pkKnee = mix(0.20, 0.42, isParkPort);
+           float pkRoll = mix(2.75, 1.45, isParkPort);
+           if (pkLumPost > pkKnee) {
+             float pkSoftPeak = pkKnee + (pkLumPost - pkKnee) / (1.0 + (pkLumPost - pkKnee) * pkRoll);
+             col *= pkSoftPeak / max(pkLumPost, 0.0001);
+           }
+           if (isParkPort < 0.5) {
+             col *= mix(1.0, 0.80, smoothstep(0.12, 0.30, pkLumPost));
+           }
+
            // Broadcast Director subtle drama edge vignette (0 extra draw calls!)
            if (uTensionVignette > 0.001) {
              float edgeDram = smoothstep(0.28, 0.92, abs(clampedU - 0.5) * 2.0);
              col *= mix(1.0, 1.0 - 0.36 * uTensionVignette, edgeDram);
+           }
+
+           // Stage 5 C5 Superstar Pillar 1 (Plate 21): Bold Clutch Mode perimeter twilight dim (-66%) + volumetric golden overhead tungsten spotlight cone (0 extra draws!)
+           if (uClutchLevel > 0.005) {
+             float cLvl = clamp(uClutchLevel, 0.0, 1.0);
+             float cCenter = abs(clampedU - 0.5) * 2.0;
+             float cPerimDim = smoothstep(0.12, 0.78, cCenter);
+             col *= mix(1.0 - 0.12 * cLvl, 1.0 - 0.66 * cLvl, cPerimDim);
+             float beamWidth = mix(0.36, 0.10, clamp(imgV, 0.0, 1.0));
+             float coneCore = 1.0 - smoothstep(beamWidth * 0.22, beamWidth, abs(clampedU - 0.5));
+             float coneVert = smoothstep(0.06, 0.30, imgV) * (1.0 - smoothstep(0.92, 1.0, imgV) * 0.12);
+             float monDamp = mix(1.0, 0.45, step(0.5, uStudioMonitorBackdrop));
+             col += vec3(0.42, 0.29, 0.10) * coneCore * coneVert * cLvl * monDamp;
            }
 
            diffuseColor.rgb = col;`,
@@ -974,6 +1016,10 @@ export class ParkBenchLivingWorld {
 
   public setLensBlur(amount01: number): void {
     this.lensBlurUniform.value = THREE.MathUtils.clamp(amount01, 0, 1);
+  }
+
+  public setClutchSpotlight(level01: number): void {
+    this.clutchLevelUniform.value = THREE.MathUtils.clamp(Number.isFinite(level01) ? level01 : 0, 0, 1);
   }
 
   public update(elapsedSec: number): void {

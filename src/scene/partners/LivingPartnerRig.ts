@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import { getMascotDef, getWorldDef } from '../../core/catalog';
-import type { CanonicalWorldId, MascotId, SeatCompass6Max, TableLayoutMode, TellKind } from '../../core/types';
+import type {
+  CanonicalWorldId,
+  MascotId,
+  PlayerTableEmoteId,
+  RivalActiveVisualTell,
+  RivalTemperamentState,
+  SeatCompass6Max,
+  TableLayoutMode,
+  TellKind,
+} from '../../core/types';
 import type {
   BystanderWatchTarget,
   CamaraderieReaction,
@@ -355,6 +364,83 @@ const STAGE3_NATIVE_HERO_CAST = new Set<MascotId>([
   'peacock',
   'chameleon',
 ]);
+
+/**
+ * Stage 5 Pixel-Verified 30-Pair Living Eye Rigs (measured directly on 1024x1024 north_base, north_table_rest & 864x1152 west_3q!).
+ * Format: leftEye [u, vImg, rx, ry], rightEye [u, vImg, rx, ry], lidShadeMult (0.78..1.05).
+ * vImg = 0.0 (top edge of image) -> 1.0 (bottom edge), matching vV3SlotUv.y 1:1.
+ */
+interface V3LivingEyeSpec {
+  left: readonly [number, number, number, number];
+  right: readonly [number, number, number, number];
+  lidShade: number;
+}
+
+const V3_NORTH_BASE_EYE_RIGS: Readonly<Record<MascotId, V3LivingEyeSpec>> = {
+  barnaby:   { left: [0.414, 0.368, 0.038, 0.028], right: [0.586, 0.368, 0.038, 0.028], lidShade: 1.06 },
+  vesper:    { left: [0.402, 0.386, 0.054, 0.032], right: [0.610, 0.386, 0.054, 0.032], lidShade: 0.94 },
+  bramwell:  { left: [0.425, 0.344, 0.036, 0.026], right: [0.615, 0.358, 0.034, 0.026], lidShade: 0.98 },
+  aldous:    { left: [0.425, 0.258, 0.032, 0.024], right: [0.570, 0.258, 0.032, 0.024], lidShade: 1.00 },
+  clover:    { left: [0.432, 0.362, 0.034, 0.024], right: [0.568, 0.362, 0.034, 0.024], lidShade: 1.00 },
+  pip:       { left: [0.423, 0.264, 0.033, 0.026], right: [0.580, 0.266, 0.033, 0.026], lidShade: 0.92 },
+  mochi:     { left: [0.422, 0.228, 0.036, 0.028], right: [0.578, 0.228, 0.036, 0.028], lidShade: 1.00 },
+  rocco:     { left: [0.435, 0.314, 0.034, 0.028], right: [0.558, 0.314, 0.034, 0.028], lidShade: 1.00 },
+  peacock:   { left: [0.438, 0.312, 0.028, 0.023], right: [0.564, 0.312, 0.028, 0.023], lidShade: 0.96 },
+  chameleon: { left: [0.388, 0.316, 0.042, 0.035], right: [0.618, 0.316, 0.040, 0.033], lidShade: 0.98 },
+};
+
+const V3_NORTH_REST_EYE_RIGS: Readonly<Record<MascotId, V3LivingEyeSpec>> = {
+  barnaby:   { left: [0.414, 0.368, 0.038, 0.028], right: [0.586, 0.368, 0.038, 0.028], lidShade: 1.06 },
+  vesper:    { left: [0.402, 0.386, 0.054, 0.032], right: [0.610, 0.386, 0.054, 0.032], lidShade: 0.94 },
+  bramwell:  { left: [0.425, 0.344, 0.036, 0.026], right: [0.615, 0.358, 0.034, 0.026], lidShade: 0.98 },
+  aldous:    { left: [0.422, 0.282, 0.034, 0.026], right: [0.574, 0.282, 0.034, 0.026], lidShade: 1.00 },
+  clover:    { left: [0.428, 0.348, 0.034, 0.024], right: [0.570, 0.348, 0.034, 0.024], lidShade: 1.00 },
+  pip:       { left: [0.424, 0.296, 0.033, 0.026], right: [0.580, 0.298, 0.033, 0.026], lidShade: 0.92 },
+  mochi:     { left: [0.422, 0.282, 0.036, 0.028], right: [0.578, 0.282, 0.036, 0.028], lidShade: 1.00 },
+  rocco:     { left: [0.435, 0.314, 0.034, 0.028], right: [0.558, 0.314, 0.034, 0.028], lidShade: 1.00 },
+  peacock:   { left: [0.438, 0.324, 0.028, 0.023], right: [0.564, 0.324, 0.028, 0.023], lidShade: 0.96 },
+  chameleon: { left: [0.390, 0.304, 0.042, 0.035], right: [0.620, 0.306, 0.040, 0.033], lidShade: 0.98 },
+};
+
+const V3_WEST_LIVING_EYE_RIGS: Readonly<Record<MascotId, V3LivingEyeSpec>> = {
+  barnaby:   { left: [0.466, 0.218, 0.032, 0.017], right: [0.584, 0.222, 0.024, 0.016], lidShade: 0.94 },
+  vesper:    { left: [0.452, 0.216, 0.040, 0.019], right: [0.586, 0.218, 0.030, 0.019], lidShade: 0.88 },
+  bramwell:  { left: [0.464, 0.220, 0.028, 0.016], right: [0.586, 0.222, 0.020, 0.015], lidShade: 0.92 },
+  aldous:    { left: [0.470, 0.184, 0.028, 0.018], right: [0.562, 0.182, 0.022, 0.017], lidShade: 0.96 },
+  clover:    { left: [0.486, 0.252, 0.028, 0.016], right: [0.578, 0.252, 0.018, 0.015], lidShade: 0.94 },
+  pip:       { left: [0.466, 0.184, 0.028, 0.016], right: [0.566, 0.194, 0.016, 0.014], lidShade: 0.88 },
+  mochi:     { left: [0.608, 0.194, 0.030, 0.018], right: [0.714, 0.194, 0.018, 0.016], lidShade: 0.94 },
+  rocco:     { left: [0.494, 0.214, 0.028, 0.018], right: [0.576, 0.214, 0.024, 0.017], lidShade: 0.92 },
+  peacock:   { left: [0.490, 0.220, 0.026, 0.015], right: [0.578, 0.220, 0.016, 0.013], lidShade: 0.92 },
+  chameleon: { left: [0.474, 0.228, 0.032, 0.023], right: [0.618, 0.212, 0.022, 0.018], lidShade: 0.94 },
+};
+
+interface V3LivingEyeUniformSet {
+  slotCount: { value: number };
+  eyeLeft: { value: THREE.Vector4[] };
+  eyeRight: { value: THREE.Vector4[] };
+  eyeMotion: { value: THREE.Vector4[] }; // [gazeX, gazeY, blinkAmt, squintAmt]
+  headAct: { value: THREE.Vector4[] };   // [turnYaw, nodPitch, lidShadeMult, headBotV_or_splitFlag]
+  mood: { value: THREE.Vector4[] };      // [temperamentSigned (+1 tilted / -1 ice_cold), sweatGlint01, reserved, reserved]
+}
+
+function createV3LivingEyeUniformSet(initialSlotCount: number): V3LivingEyeUniformSet {
+  const make5 = () => [
+    new THREE.Vector4(0, 0, 0, 0),
+    new THREE.Vector4(0, 0, 0, 0),
+    new THREE.Vector4(0, 0, 0, 0),
+    new THREE.Vector4(0, 0, 0, 0),
+    new THREE.Vector4(0, 0, 0, 0),
+  ];
+  return {
+    slotCount: { value: initialSlotCount },
+    eyeLeft: { value: make5() },
+    eyeRight: { value: make5() },
+    eyeMotion: { value: make5() },
+    headAct: { value: make5() },
+    mood: { value: make5() },
+  };
+}
 
 export const V3_GRIP_RIGS: Partial<Record<MascotId, V3GripRigSpec>> = {
   mochi: {
@@ -875,6 +961,11 @@ interface MountedPartnerSlot {
   v3ThinkingPhase: RivalThinkingPhase;
   v3ThinkingGestureKind: RivalThinkingGestureKind | null;
   v3CandidateSlot: number | null;
+  temperament: RivalTemperamentState;
+  explicitTemperament: RivalTemperamentState | null;
+  activeVisualTell: RivalActiveVisualTell | null;
+  emoteReactionUntilSec: number;
+  emoteReactionKind: PlayerTableEmoteId | null;
   curV3HeadCuriosityTiltZ: number;
   curV3HeadNodPitch: number;
   curV3HeadTurnYaw: number;
@@ -1049,10 +1140,13 @@ export class LivingPartnerRigManager {
   private readonly v3AmbientTintUniform = { value: new THREE.Color('#FFFFFF') };
   private readonly v3OverheadFeatherUniform = { value: 0.0 };
   private readonly v3StudioBroadcastUniform = { value: 0.0 };
+  private readonly v3ClutchLevelUniform = { value: 0.0 };
   private readonly v3ChameleonMoodTintUniform = { value: new THREE.Color(1.0, 1.0, 1.0) };
   private readonly v3ChameleonSlotUUniform = { value: new THREE.Vector2(2.0, -1.0) };
   private readonly v3EventFlashUniform = { value: new THREE.Vector4(0.0, 0.0, 0.0, 0.0) };
   private readonly v3TexelStepUniform = { value: new THREE.Vector2(1 / 1800, 1 / 840) };
+  private readonly v3BatchEyeUniforms: V3LivingEyeUniformSet = createV3LivingEyeUniformSet(3);
+  private readonly v3StudioFrontEyeUniforms: V3LivingEyeUniformSet = createV3LivingEyeUniformSet(1);
   private readonly bystanderTimers = new Set<ReturnType<typeof setTimeout>>();
   private lastCamaraderieSig = '';
   private disposed = false;
@@ -1372,13 +1466,15 @@ export class LivingPartnerRigManager {
     let lx = nx * hw;
     let ly = prof.ly;
 
-    // BUG-065 Anti-Paper-Folding Rigid Stop-Motion Poise:
-    // Crisp painted expr_core_2x2.webp BL/BR look-down eye plates + clean blinks carry 100% of card-studying acting;
-    // vertex offsets stay ultra-subtle & rigid (<= 2.5mm nod, <= 1.5mm yaw/Z) — ZERO accordion skull squash, ZERO paper-flap bending, ZERO neck shear!
-    const headTiltZ = slot.curV3HeadCuriosityTiltZ;
-    const headNodPitch = slot.curV3HeadNodPitch;
-    const headTurnYaw = slot.curV3HeadTurnYaw;
-    const upperLeanZ = slot.curV3UpperLeanZ;
+    // Stage 5 Living Stop-Motion Head Articulation (#14 Kill Dead Stare):
+    // Clean, unmistakable rigid neck-pivoted head tilts (±5.5°), card-studying nods (±14mm), & turn arcs (±18mm)
+    // paired with 2.5D depth-map UV parallax & pixel-locked shader eye-gaze/blinks — ZERO accordion squash or neck shear!
+    // Stage 5 C2 [Lead Defensive Clamp]: Clamp rigid stop-motion head acting identically to writeStudioFrontQuadGeometry
+    // so sudden burst peaks NEVER over-extrude forward into held Poker cards (0mm chest Z-slice on Cleo/Gus)!
+    const headTiltZ = THREE.MathUtils.clamp(slot.curV3HeadCuriosityTiltZ, -0.105, 0.105);
+    const headNodPitch = THREE.MathUtils.clamp(slot.curV3HeadNodPitch, -0.095, 0.175);
+    const headTurnYaw = THREE.MathUtils.clamp(slot.curV3HeadTurnYaw, -0.155, 0.155);
+    const upperLeanZ = THREE.MathUtils.clamp(slot.curV3UpperLeanZ, -0.015, 0.018);
     let actShiftZ = 0;
     if (
       Math.abs(headTiltZ) > 0.0002 ||
@@ -1387,12 +1483,12 @@ export class LivingPartnerRigManager {
       Math.abs(upperLeanZ) > 0.0002
     ) {
       const headMask = slot.v3FullSeatedSide
-        ? 1.0 - THREE.MathUtils.smoothstep(vImg, 0.24, 0.39)
-        : 1.0 - THREE.MathUtils.smoothstep(vImg, 0.42, 0.62);
+        ? 1.0 - THREE.MathUtils.smoothstep(vImg, 0.25, 0.37)
+        : 1.0 - THREE.MathUtils.smoothstep(vImg, 0.44, 0.60);
       if (headMask > 0.0005) {
-        const pivotV = slot.v3FullSeatedSide ? 0.33 : 0.52;
+        const pivotV = slot.v3FullSeatedSide ? 0.32 : 0.52;
         const pivotLy = LivingPartnerRigManager.sampleV3SeatedProfile(slot, pivotV).ly;
-        // 1. Subtle rigid stop-motion head cock (<= +-1.8 deg) around neck pivot
+        // 1. Expressive rigid stop-motion head cock (±3.5°–6°) around anatomical neck pivot
         if (Math.abs(headTiltZ) > 0.0002) {
           const ang = headTiltZ * headMask;
           const cA = Math.cos(ang);
@@ -1402,18 +1498,18 @@ export class LivingPartnerRigManager {
           lx = lx0 * cA - dy * sA;
           ly = pivotLy + (lx0 * sA + dy * cA);
         }
-        // 2. Micro stop-motion chin nod (<= 2mm vertical / <= 0.8mm Z — ZERO skull squashing or paper-fold curl!)
+        // 2. Visible stop-motion chin nod / look-down at cards or War pile (clean neck hinge, zero skull squash!)
         if (Math.abs(headNodPitch) > 0.0002) {
-          ly -= headNodPitch * headMask * 0.036;
-          actShiftZ += headNodPitch * headMask * 0.012;
+          ly -= headNodPitch * headMask * 0.088;
+          actShiftZ += headNodPitch * headMask * 0.032;
         }
-        // 3. Micro stop-motion gaze turn (<= 1.5mm — ZERO sideways rubber neck shear!)
+        // 3. Visible stop-motion head turn toward cards, pot, War clash or active speaker!
         if (Math.abs(headTurnYaw) > 0.0002) {
-          lx += headTurnYaw * headMask * 0.026;
-          actShiftZ -= nx * headTurnYaw * headMask * 0.016;
+          lx += headTurnYaw * headMask * 0.118;
+          actShiftZ -= nx * headTurnYaw * headMask * 0.052;
         }
       }
-      // 4. Micro upper-torso breathing settle (<= 6mm strictly above gripping hands & hips!)
+      // 4. Subtle upper-torso engagement lean (keeps shoulders anchored against chair!)
       if (Math.abs(upperLeanZ) > 0.0002) {
         const upperTorsoMask = slot.v3FullSeatedSide
           ? 1.0 - THREE.MathUtils.smoothstep(vImg, 0.34, 0.45)
@@ -1453,6 +1549,9 @@ export class LivingPartnerRigManager {
         THREE.MathUtils.smoothstep(dv, -0.08, 0.01) *
         (1.0 - THREE.MathUtils.smoothstep(dv, 0.20, 0.30));
       fanPocketRecessZ = -inFanU * inFanV * 0.016;
+      if (inFanU * inFanV > 0.05) {
+        actShiftZ = Math.min(actShiftZ, 0.004);
+      }
     }
     const lz = prof.lz + bulgeZ + rearTailRecessZ + fanPocketRecessZ + actShiftZ + zLayerOffset;
 
@@ -1480,6 +1579,7 @@ export class LivingPartnerRigManager {
     isGripLayer: boolean,
     ndMapUniformOverride?: { value: THREE.Texture },
     texelStepUniformOverride?: { value: THREE.Vector2 },
+    eyeUniformsOverride?: V3LivingEyeUniformSet,
   ): void {
     const isParkU = this.v3IsParkUniform;
     const worldModeU = this.v3WorldModeUniform;
@@ -1489,13 +1589,15 @@ export class LivingPartnerRigManager {
     const ambientTintU = this.v3AmbientTintUniform;
     const overheadFeatherU = this.v3OverheadFeatherUniform;
     const studioBroadcastU = this.v3StudioBroadcastUniform;
+    const clutchLevelU = this.v3ClutchLevelUniform;
     const chameleonTintU = this.v3ChameleonMoodTintUniform;
     const chameleonSlotUU = this.v3ChameleonSlotUUniform;
     const eventFlashU = this.v3EventFlashUniform;
     const texelStepU = texelStepUniformOverride ?? this.v3TexelStepUniform;
     const ndMapU = ndMapUniformOverride ?? this.v3NdMapUniform;
+    const eyeU = eyeUniformsOverride ?? this.v3BatchEyeUniforms;
     const isGripVal = isGripLayer ? 1.0 : 0.0;
-    mat.customProgramCacheKey = () => (isGripLayer ? 'v3_char_grip_pbr_v11' : 'v3_char_bust_pbr_v11');
+    mat.customProgramCacheKey = () => (isGripLayer ? 'v3_char_grip_pbr_v13' : 'v3_char_bust_pbr_v13');
     mat.onBeforeCompile = (shader) => {
       shader.uniforms.uV3IsPark = isParkU;
       shader.uniforms.uV3WorldMode = worldModeU;
@@ -1505,12 +1607,19 @@ export class LivingPartnerRigManager {
       shader.uniforms.uV3AmbientTint = ambientTintU;
       shader.uniforms.uV3OverheadFeather = overheadFeatherU;
       shader.uniforms.uV3StudioBroadcast = studioBroadcastU;
+      shader.uniforms.uV3ClutchLevel = clutchLevelU;
       shader.uniforms.uChameleonMoodTint = chameleonTintU;
       shader.uniforms.uChameleonSlotU = chameleonSlotUU;
       shader.uniforms.uV3EventFlash = eventFlashU;
       shader.uniforms.uV3TexelStep = texelStepU;
       shader.uniforms.uV3NdMap = ndMapU;
       shader.uniforms.uV3IsGripLayer = { value: isGripVal };
+      shader.uniforms.uV3BatchSlotCount = eyeU.slotCount;
+      shader.uniforms.uV3EyeLeft = eyeU.eyeLeft;
+      shader.uniforms.uV3EyeRight = eyeU.eyeRight;
+      shader.uniforms.uV3EyeMotion = eyeU.eyeMotion;
+      shader.uniforms.uV3HeadAct = eyeU.headAct;
+      shader.uniforms.uV3Mood = eyeU.mood;
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -1545,25 +1654,229 @@ export class LivingPartnerRigManager {
           uniform vec3 uV3AmbientTint;
           uniform float uV3OverheadFeather;
           uniform float uV3StudioBroadcast;
+          uniform float uV3ClutchLevel;
           uniform vec3 uChameleonMoodTint;
           uniform vec2 uChameleonSlotU;
           uniform vec4 uV3EventFlash;
           uniform vec2 uV3TexelStep;
           uniform sampler2D uV3NdMap;
           uniform float uV3IsGripLayer;
+          uniform float uV3BatchSlotCount;
+          uniform vec4 uV3EyeLeft[5];
+          uniform vec4 uV3EyeRight[5];
+          uniform vec4 uV3EyeMotion[5];
+          uniform vec4 uV3HeadAct[5];
+          uniform vec4 uV3Mood[5];
           varying vec3 vV3WorldPos;
           varying vec3 vV3WorldNormal;
           varying vec4 vV3SlotUv;
-          varying vec2 vV3GripMeta;`,
+          varying vec2 vV3GripMeta;
+
+          void fetchV3SlotActing(
+            int idx,
+            out vec4 eL,
+            out vec4 eR,
+            out vec4 eMot,
+            out vec4 hAct,
+            out vec4 mAct
+          ) {
+            if (idx <= 0) {
+              eL = uV3EyeLeft[0]; eR = uV3EyeRight[0]; eMot = uV3EyeMotion[0]; hAct = uV3HeadAct[0]; mAct = uV3Mood[0];
+            } else if (idx == 1) {
+              eL = uV3EyeLeft[1]; eR = uV3EyeRight[1]; eMot = uV3EyeMotion[1]; hAct = uV3HeadAct[1]; mAct = uV3Mood[1];
+            } else if (idx == 2) {
+              eL = uV3EyeLeft[2]; eR = uV3EyeRight[2]; eMot = uV3EyeMotion[2]; hAct = uV3HeadAct[2]; mAct = uV3Mood[2];
+            } else if (idx == 3) {
+              eL = uV3EyeLeft[3]; eR = uV3EyeRight[3]; eMot = uV3EyeMotion[3]; hAct = uV3HeadAct[3]; mAct = uV3Mood[3];
+            } else {
+              eL = uV3EyeLeft[4]; eR = uV3EyeRight[4]; eMot = uV3EyeMotion[4]; hAct = uV3HeadAct[4]; mAct = uV3Mood[4];
+            }
+          }
+
+          void evalV3LivingEye(
+            vec2 srcUv,
+            vec2 sb,
+            float eyeMidU,
+            vec4 eyeSpec,
+            vec2 gazeNorm,
+            float blinkAmt,
+            float squintAmt,
+            float lidShadeMult,
+            sampler2D tex,
+            inout vec3 straightSrgb
+          ) {
+            if (eyeSpec.z < 0.004 || eyeSpec.w < 0.004) return;
+            // srcUv.y is top-down vImg (0=top, 1=bottom); dyPosUp > 0 means upper half of eye!
+            vec2 d = vec2(
+              (srcUv.x - eyeSpec.x) / eyeSpec.z,
+              (eyeSpec.y - srcUv.y) / eyeSpec.w
+            );
+            float ryScale = d.y > 0.0 ? 1.14 : 1.04;
+            float r = length(vec2(d.x / 1.08, d.y / ryScale));
+            if (r >= 1.12) return;
+
+            float slotW = max(0.0001, sb.y - sb.x);
+            // 1. Live Iris / Pupil Gaze Shift strictly inside open eyeball (0px head snap, zero lid smear!)
+            float rawR = length(d);
+            if (rawR < 0.86 && blinkAmt < 0.85) {
+              float pupilWeight = 1.0 - smoothstep(0.24, 0.82, rawR);
+              // gazeNorm.x > 0 looks +srcU; gazeNorm.y < 0 looks DOWN (+srcV) toward cards/table!
+              vec2 gSrc = clamp(
+                srcUv + vec2(-gazeNorm.x * eyeSpec.z, gazeNorm.y * eyeSpec.w) * pupilWeight * 0.62,
+                vec2(0.004),
+                vec2(0.996)
+              );
+              vec2 gMapUv = vec2(sb.x + gSrc.x * slotW, clamp(1.0 - gSrc.y, 0.004, 0.996));
+              vec4 shiftedTex = texture2D(tex, gMapUv);
+              if (shiftedTex.a > 0.72) {
+                vec3 shiftedSrgb = clamp(shiftedTex.rgb / max(shiftedTex.a, 0.004), 0.0, 1.0);
+                straightSrgb = mix(straightSrgb, shiftedSrgb, pupilWeight * 0.92);
+              }
+            }
+
+            // 2. Stage 5 C3 (BUG-C2-16 Cleo pale-white eyelid killer + v4 Tactile Laika Clay/Fur Micro-Grain Eyelids!):
+            //    Strictly sample UPPER BROW HOOD (tTop, tL, tR, tHi) — NEVER lower white muzzle (tBot) or max()!
+            float upperClose = clamp(blinkAmt * 1.05 + squintAmt * 0.34, 0.0, 1.05);
+            float lowerClose = clamp(blinkAmt * 0.88 + squintAmt * 0.28, 0.0, 1.0);
+            float lidMask = 0.0;
+            float curveU = 1.0 - clamp(d.x * d.x, 0.0, 1.0);
+            float closedMeetY = -0.22 - curveU * 0.42;
+            float lidLineY = mix(1.16 + curveU * 0.16, closedMeetY, clamp(upperClose, 0.0, 1.0));
+            float lowerLineY = mix(-1.14, closedMeetY, lowerClose);
+            if (upperClose > 0.015 || lowerClose > 0.015) {
+              float upperCov = smoothstep(lidLineY - 0.14, lidLineY + 0.08, d.y);
+              float lowerCov = 1.0 - smoothstep(lowerLineY - 0.08, lowerLineY + 0.14, d.y);
+              // Softer outer socket edge feather (0.64..1.16) so closed lids blend seamlessly into surrounding fur/skin!
+              float socketMask = 1.0 - smoothstep(0.64, 1.16, r);
+              lidMask = clamp(max(upperCov, lowerCov), 0.0, 1.0) * socketMask;
+            }
+
+            // 3. Subtle moving wet corneal catchlight following live eye gaze
+            if (rawR < 0.78 && lidMask < 0.70) {
+              vec2 catchCenter = vec2(-0.22, 0.26) + vec2(gazeNorm.x, gazeNorm.y) * 0.34;
+              float catchDist = length(d - catchCenter);
+              float catchDot = (1.0 - smoothstep(0.06, 0.18, catchDist)) * (1.0 - lidMask);
+              straightSrgb = clamp(straightSrgb + vec3(0.24, 0.23, 0.21) * catchDot, 0.0, 1.0);
+            }
+
+            if (lidMask > 0.005) {
+              // Pure upper-hood 4-tap brow ring (KILLS Cleo white-muzzle zombie blink BUG-C2-16 AND vertical barcodes!)
+              vec4 tTop = texture2D(tex, vec2(sb.x + clamp(eyeSpec.x, 0.01, 0.99) * slotW, clamp(1.0 - clamp(eyeSpec.y - eyeSpec.w * 1.18, 0.01, 0.99), 0.004, 0.996)));
+              vec4 tHi = texture2D(tex, vec2(sb.x + clamp(eyeSpec.x, 0.01, 0.99) * slotW, clamp(1.0 - clamp(eyeSpec.y - eyeSpec.w * 1.65, 0.01, 0.99), 0.004, 0.996)));
+              vec4 tL = texture2D(tex, vec2(sb.x + clamp(eyeSpec.x - eyeSpec.z * 0.56, 0.01, 0.99) * slotW, clamp(1.0 - clamp(eyeSpec.y - eyeSpec.w * 1.04, 0.01, 0.99), 0.004, 0.996)));
+              vec4 tR = texture2D(tex, vec2(sb.x + clamp(eyeSpec.x + eyeSpec.z * 0.56, 0.01, 0.99) * slotW, clamp(1.0 - clamp(eyeSpec.y - eyeSpec.w * 1.04, 0.01, 0.99), 0.004, 0.996)));
+              float wTop = step(0.72, tTop.a) * 0.22;
+              float wHi = step(0.72, tHi.a) * 0.42;
+              float wL = step(0.72, tL.a) * 0.18;
+              float wR = step(0.72, tR.a) * 0.18;
+              float wSum = wTop + wHi + wL + wR;
+              vec3 cTop = tTop.a > 0.72 ? clamp(tTop.rgb / max(tTop.a, 0.004), 0.0, 1.0) : vec3(0.0);
+              vec3 cHi = tHi.a > 0.72 ? clamp(tHi.rgb / max(tHi.a, 0.004), 0.0, 1.0) : vec3(0.0);
+              vec3 cL = tL.a > 0.72 ? clamp(tL.rgb / max(tL.a, 0.004), 0.0, 1.0) : vec3(0.0);
+              vec3 cR = tR.a > 0.72 ? clamp(tR.rgb / max(tR.a, 0.004), 0.0, 1.0) : vec3(0.0);
+              if (wSum > 0.15) {
+                vec3 avgUpper = (cTop * wTop + cHi * wHi + cL * wL + cR * wR) / wSum;
+                // Cap maximum lid luminance cleanly against upper-hood tone so dark-furred animals (Cleo/Glimmer/Hector/Hank)
+                // NEVER render bright pale grey/white ovals while warm-skinned Gus/Rocco/Sunny stay rich & natural!
+                float upperLuma = dot(avgUpper, vec3(0.299, 0.587, 0.114));
+                vec3 baseLid = avgUpper * clamp(lidShadeMult, 0.80, 1.02);
+                float baseLuma = dot(baseLid, vec3(0.299, 0.587, 0.114));
+                if (baseLuma > 0.001) {
+                  float maxSafeLuma = min(0.70, upperLuma * 1.02 + 0.015);
+                  baseLid *= min(1.0, maxSafeLuma / baseLuma);
+                  // Stage 5 C5 ([C4-GFX-03] Gus warm matte stop-motion eyelids FIX): gently temper excess reddish-pink skin saturation
+                  // on closed pig/warm-skin eyelids so they read as tactile matte stop-motion clay matching Cleo's natural fur lids!
+                  float pinkExcess = smoothstep(0.06, 0.22, baseLid.r - baseLid.g * 1.05);
+                  vec3 matteClayTone = vec3(baseLuma * 1.04, baseLuma * 0.96, baseLuma * 0.88);
+                  baseLid = mix(baseLid, matteClayTone, pinkExcess * 0.38);
+                }
+                // Tactile Laika clay/fur micro-grain (~11% subtle hand-sculpted texture) + softer matte 3D dome shading (zero glossy hotspot!)
+                float microGrain = sin(srcUv.x * 520.0 + sin(srcUv.y * 340.0) * 1.7) * cos(srcUv.y * 480.0 - srcUv.x * 210.0);
+                float grainMod = 1.0 + microGrain * 0.060;
+                float dome = sqrt(max(0.0, 1.0 - clamp(d.x * d.x * 0.52 + (d.y - 0.24) * (d.y - 0.24) * 0.48, 0.0, 1.0)));
+                float lidShade3D = 0.72 + 0.20 * dome;
+                float crease = 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.20, abs(d.y - (0.36 + curveU * 0.18))));
+                vec3 shadedLid = clamp(baseLid * lidShade3D * crease * grainMod, 0.0, 1.0);
+                float lashDist = abs(d.y - lidLineY);
+                float lashWidth = 1.0 - smoothstep(0.72, 1.04, abs(d.x));
+                float lashAlpha = (1.0 - smoothstep(0.0, 0.14, lashDist))
+                                * 0.78 * lashWidth * smoothstep(0.08, 0.26, upperClose);
+                shadedLid = mix(shadedLid, baseLid * 0.18, lashAlpha);
+                straightSrgb = mix(straightSrgb, shadedLid, lidMask);
+              }
+            }
+          }`,
         )
         .replace(
           '#include <map_fragment>',
-          `#include <map_fragment>
-          #ifdef USE_MAP
+          `#ifdef USE_MAP
           {
-            // 0. Un-premultiply RGBA8 premultiplied-mipmap sample + exact piecewise sRGB -> Linear decode
-            //    (0.0000 dark mipmap/bilinear halo bleeding on peacock feathers, crest stems & fine fur!)
+            vec2 sbAct = vV3SlotUv.zw;
+            float slotUWidthAct = max(0.0001, sbAct.y - sbAct.x);
+            vec2 liveSampleUv = vMapUv;
+            int actSlotIdx = int(floor(vV3SlotUv.z * max(1.0, uV3BatchSlotCount) + 0.25));
+            vec4 actEyeL = vec4(0.0);
+            vec4 actEyeR = vec4(0.0);
+            vec4 actEyeMot = vec4(0.0);
+            vec4 actHead = vec4(0.0);
+            vec4 actMood = vec4(0.0);
+            if (uV3IsGripLayer < 0.5) {
+              fetchV3SlotActing(actSlotIdx, actEyeL, actEyeR, actEyeMot, actHead, actMood);
+              // Stage 5 2.5D Depth-Parallax Head Turn (uses baked uV3NdMap depth channel: snouts/beaks/trunks parallax-shift naturally!)
+              float headBotV = abs(actHead.w) > 0.05 ? abs(actHead.w) : 0.46;
+              float pHeadMask = 1.0 - smoothstep(headBotV - 0.08, headBotV + 0.05, vV3SlotUv.y);
+              if (pHeadMask > 0.01 && (abs(actHead.x) > 0.004 || abs(actHead.y) > 0.004)) {
+                vec3 ndP = texture2D(uV3NdMap, vMapUv).rgb;
+                float hasNdP = smoothstep(0.02, 0.08, ndP.b);
+                if (hasNdP > 0.1) {
+                  float flipP = dFdx(vMapUv.x) >= 0.0 ? 1.0 : -1.0;
+                  float relDepth = clamp(ndP.b - 0.34, -0.25, 0.65);
+                  vec2 pShiftSrc = vec2(
+                    clamp(-actHead.x * flipP * relDepth * 0.044, -0.0075, 0.0075),
+                    clamp(-actHead.y * relDepth * 0.036, -0.0065, 0.0065)
+                  ) * pHeadMask * hasNdP;
+                  vec2 candUv = vec2(
+                    clamp(vMapUv.x + pShiftSrc.x * slotUWidthAct, sbAct.x + 0.001, sbAct.y - 0.001),
+                    clamp(vMapUv.y + pShiftSrc.y, 0.002, 0.998)
+                  );
+                  // Keep silhouette alpha strictly crisp: only apply depth-parallax strictly inside solid head interior!
+                  vec4 baseAlphaChk = texture2D(map, vMapUv);
+                  vec4 candChk = texture2D(map, candUv);
+                  if (baseAlphaChk.a > 0.85 && candChk.a > 0.85) {
+                    liveSampleUv = candUv;
+                  }
+                }
+              }
+            }
+            vec4 sampledDiffuseColor = texture2D(map, liveSampleUv);
+            diffuseColor *= sampledDiffuseColor;
+
+            // 0. Un-premultiply RGBA8 premultiplied-mipmap sample + Stage 5 C4 bright silhouette anti-fringe (kills 1px white ear rim on Hank/Cleo!) + Live Eye-Gaze & Smooth Eyelid Blinks!
             vec3 straightSrgb = clamp(diffuseColor.rgb / max(diffuseColor.a, 0.004), 0.0, 1.0);
+            if (diffuseColor.a > 0.02 && diffuseColor.a < 0.96) {
+              float edgeMask = 1.0 - smoothstep(0.20, 0.96, diffuseColor.a);
+              float edgeLuma = dot(straightSrgb, vec3(0.299, 0.587, 0.114));
+              float brightFringe = smoothstep(0.34, 0.76, edgeLuma) * edgeMask;
+              straightSrgb *= (1.0 - brightFringe * 0.72);
+              diffuseColor.a *= (1.0 - brightFringe * 0.52);
+            }
+            if (uV3IsGripLayer < 0.5 && diffuseColor.a > 0.65 && actEyeL.z > 0.004) {
+              vec2 srcUvLive = vec2(
+                clamp((liveSampleUv.x - sbAct.x) / slotUWidthAct, 0.0, 1.0),
+                clamp(1.0 - liveSampleUv.y, 0.0, 1.0)
+              );
+              float flipEye = dFdx(vMapUv.x) >= 0.0 ? 1.0 : -1.0;
+              vec2 baseGaze = vec2(actEyeMot.x * flipEye, actEyeMot.y);
+              float isSplitChameleon = actHead.w < -0.05 ? 1.0 : 0.0;
+              vec2 gazeL = baseGaze;
+              vec2 gazeR = isSplitChameleon > 0.5
+                ? vec2(clamp(baseGaze.x * -0.45 + 0.25 * sin(uV3Time * 1.15), -0.75, 0.75), clamp(baseGaze.y * 0.65 + 0.14 * cos(uV3Time * 0.85), -0.75, 0.75))
+                : baseGaze;
+              float eyeMidU = 0.5 * (actEyeL.x + actEyeR.x);
+              float lidShade = actHead.z > 0.2 ? actHead.z : 0.92;
+              evalV3LivingEye(srcUvLive, sbAct, eyeMidU, actEyeL, gazeL, actEyeMot.z, actEyeMot.w, lidShade, map, straightSrgb);
+              evalV3LivingEye(srcUvLive, sbAct, eyeMidU, actEyeR, gazeR, actEyeMot.z, actEyeMot.w, lidShade, map, straightSrgb);
+            }
             vec3 srgbLow = straightSrgb / 12.92;
             vec3 srgbHigh = pow((straightSrgb + vec3(0.055)) / 1.055, vec3(2.4));
             vec3 rawLin = mix(srgbLow, srgbHigh, step(vec3(0.04045), straightSrgb));
@@ -1646,17 +1959,17 @@ export class LivingPartnerRigManager {
               vec2 dGrip = (vV3SlotUv.xy - (vV3GripMeta + vec2(0.0, -0.048))) / vec2(0.155, 0.110);
               float cardChestShad = exp(-dot(dGrip, dGrip) * 1.45) * (1.0 - smoothstep(-0.045, 0.025, vV3SlotUv.y - vV3GripMeta.y));
               diffuseColor.rgb *= 1.0 - cardChestShad * 0.34;
-              // 4. Table-Cam Overhead Pitch Feather (>58 deg): smoothly fades upper torsos first, then cleanly fades
-              //    the entire bust plate to 0.0 by uV3OverheadFeather >= 0.85 so ZERO half-chopped side faces/ears poke into edges!
+              // 4. Table-Cam Overhead Pitch Feather: snap-hide Layer-3 grip cap immediately above 0.08 & fade bust cleanly
+              //    by uV3OverheadFeather >= 0.36 so ZERO semi-transparent 4-paw ghosts ever survive!
               if (uV3OverheadFeather > 0.005) {
                 float upperTorsoMask = smoothstep(0.06, 0.24, vV3WorldPos.y);
-                float fullBustFade = smoothstep(0.55, 0.85, uV3OverheadFeather);
+                float fullBustFade = smoothstep(0.12, 0.36, uV3OverheadFeather);
                 float fadeMask = max(uV3OverheadFeather * upperTorsoMask, fullBustFade);
                 diffuseColor.a *= 1.0 - fadeMask;
               }
-            } else if (uV3OverheadFeather > 0.55) {
-              // Fade Layer-3 gripping paw cap cleanly alongside bust plate at deep overhead pitch (live Layer-2 card fans stay crisp!)
-              diffuseColor.a *= 1.0 - smoothstep(0.55, 0.85, uV3OverheadFeather);
+            } else if (uV3OverheadFeather > 0.08) {
+              // Immediately vanish Layer-3 gripping paw cap whenever overhead feather engages (kills double-paw ghosts!)
+              diffuseColor.a = 0.0;
             }
           }
           #endif`,
@@ -1820,19 +2133,20 @@ export class LivingPartnerRigManager {
               float lanternSide = smoothstep(-0.30, 0.76, dot(v3N, lanternRightDir));
               float tankLeftSide = smoothstep(-0.28, 0.80, dot(v3N, tankLeftBackDir));
               float darkFurMask = 1.0 - smoothstep(0.06, 0.30, baseLuma);
-              vec3 shadowCoolTable = mix(vec3(0.66, 0.78, 0.90), vec3(0.76, 0.84, 0.92), darkFurMask * 0.45);
+              vec3 shadowCoolTable = mix(vec3(0.75, 0.85, 0.95), vec3(0.86, 0.91, 0.97), darkFurMask * 0.56);
               vec3 shadowCoolMonitor = mix(vec3(0.68, 0.72, 0.80), vec3(0.76, 0.80, 0.86), darkFurMask * 0.40);
               vec3 shadowCool = mix(shadowCoolTable, shadowCoolMonitor, uV3StudioBroadcast);
               vec3 keyWarm = mix(vec3(1.32, 1.09, 0.82), vec3(1.36, 1.14, 0.88), uV3StudioBroadcast);
               vec3 galleryGrade = mix(shadowCool, keyWarm, lanternSide);
               // Razor-tight 3mm elbow/table-rail contact AO STRICTLY AT y = 0.004 (table pass only!)
-              float railContactAo = 1.0 - (1.0 - smoothstep(0.0, 0.055, abs(vV3WorldPos.y - 0.004))) * 0.24 * (1.0 - uV3IsGripLayer * 0.65) * (1.0 - uV3StudioBroadcast * 0.85);
-              gl_FragColor.rgb *= mix(vec3(0.84, 0.90, 0.94), galleryGrade, 0.68 + 0.32 * aboveTable) * railContactAo;
+              float railContactAo = 1.0 - (1.0 - smoothstep(0.0, 0.055, abs(vV3WorldPos.y - 0.004))) * 0.17 * (1.0 - uV3IsGripLayer * 0.65) * (1.0 - uV3StudioBroadcast * 0.85);
+              gl_FragColor.rgb *= mix(vec3(0.88, 0.93, 0.96), galleryGrade, 0.64 + 0.36 * aboveTable) * railContactAo;
 
               // Warm directional key relief on viewer-right snout, cheek, denim creases & sleeve folds (no flat front flood!)
               float faceClarityMask = (1.0 - smoothstep(0.38, 0.82, vV3SlotUv.y)) * aboveTable;
               float portraitFront = clamp(dot(v3N, v3V) * 0.65 + 0.35, 0.0, 1.0);
-              vec3 darkFurLift = pow(max(diffuseColor.rgb, vec3(0.004)), vec3(0.84)) * darkFurMask * 0.18;
+              float deepToeMask = darkFurMask * (1.0 - smoothstep(0.04, 0.16, baseLuma)) * (1.0 - uV3StudioBroadcast);
+              vec3 darkFurLift = pow(max(diffuseColor.rgb, vec3(0.006)), vec3(0.78)) * darkFurMask * 0.26 + vec3(0.020, 0.022, 0.026) * deepToeMask;
               float westSeatBonus = (1.0 - smoothstep(-0.58, -0.22, vV3WorldPos.x)) * aboveTable;
               float skinHighlightDamp = 1.0 - smoothstep(0.36, 0.72, baseLuma);
               vec3 aquaWarmFace = (vec3(1.24, 1.04, 0.82) * diffuseColor.rgb * (0.04 + 0.22 * lanternSide * lanternSide * skinHighlightDamp + westSeatBonus * 0.12) + vec3(1.06, 0.99, 0.92) * darkFurLift) * portraitFront * faceClarityMask;
@@ -1940,11 +2254,13 @@ export class LivingPartnerRigManager {
               float passSignalSweep = exp(-pow((vV3WorldPos.x - sigWorldX) / 0.72, 2.0)) * sigEnvP;
 
               vec3 pullmanGrade = mix(
-                vec3(0.58, 0.74, 1.06),
+                vec3(0.76, 0.84, 1.04),
                 vec3(1.38, 1.08, 0.72),
                 clamp(lampSide + rightLampProximity * 0.22 - leftWindowProximity * 0.18 + passSignalSweep * 0.30, 0.0, 1.0)
               );
-              gl_FragColor.rgb *= mix(vec3(0.95, 0.95, 0.98), pullmanGrade, 0.72 + 0.28 * aboveTable);
+              gl_FragColor.rgb *= mix(vec3(0.96, 0.96, 0.98), pullmanGrade, 0.66 + 0.34 * aboveTable);
+              float pullDarkToe = (1.0 - smoothstep(0.03, 0.18, baseLuma)) * aboveTable * solidAlphaMask * (1.0 - uV3StudioBroadcast);
+              gl_FragColor.rgb += (pow(max(diffuseColor.rgb, vec3(0.005)), vec3(0.80)) * 0.18 + vec3(0.020, 0.017, 0.015)) * pullDarkToe;
 
               float softEdgeWrapRight = 0.0;
               float softEdgeWrapLeft = 0.0;
@@ -2056,6 +2372,36 @@ export class LivingPartnerRigManager {
               float shadowRecMask = 1.0 - smoothstep(0.012, 0.16, curFragLuma);
               vec3 softBounceFloor = vec3(0.0032, 0.0035, 0.0040);
               gl_FragColor.rgb += (beautyTint * diffuseColor.rgb * (0.038 + 0.078 * shadowRecMask) * beautyFacing * upperPortrait + softBounceFloor * shadowRecMask * (0.60 + 0.40 * aboveTable)) * solidAlphaMask;
+            }
+            // Stage 5 C5 Superstar Pillar 1 (Plate 21 Clutch Golden Crown Rim) & Pillar 2 (Living Rival Temperament Shader: Tilted Rosy Flush vs Ice-Cold Steel Rim!)
+            if (uV3ClutchLevel > 0.005) {
+              float cAmt = clamp(uV3ClutchLevel, 0.0, 1.0);
+              vec3 clutchTopDir = normalize(vec3(0.06, 0.94, 0.34));
+              float clutchCrown = pow(1.0 - ndotv, 1.45) * smoothstep(-0.16, 0.68, dot(v3N, clutchTopDir)) * (0.30 + 0.70 * upperBodyZone) * (1.0 - faceEyeSafe * 0.85);
+              vec3 clutchGoldRim = vec3(1.68, 1.18, 0.44) * (diffuseColor.rgb * 1.02 + vec3(0.095, 0.064, 0.020)) * clutchCrown * cAmt * 1.05;
+              gl_FragColor.rgb += clutchGoldRim * solidAlphaMask;
+            }
+            if (uV3IsGripLayer < 0.5) {
+              int moodIdx = int(floor(vV3SlotUv.z * max(1.0, uV3BatchSlotCount) + 0.25));
+              vec4 dummyL; vec4 dummyR; vec4 dummyM; vec4 dummyH; vec4 slotMood;
+              fetchV3SlotActing(moodIdx, dummyL, dummyR, dummyM, dummyH, slotMood);
+              if (slotMood.x > 0.35) {
+                // TILTED: unmistakable warm rosy cheek/snout flush + hot amber shoulder rim (Plate 21!)
+                float faceFlush = smoothstep(0.14, 0.24, vV3SlotUv.y) * (1.0 - smoothstep(0.38, 0.50, vV3SlotUv.y)) * (1.0 - smoothstep(0.16, 0.34, abs(vV3SlotUv.x - 0.5))) * aboveTable * (1.0 - faceEyeSafe * 0.72);
+                float tiltRim = pow(1.0 - ndotv, 1.72) * upperBodyZone * (1.0 - faceEyeSafe * 0.88);
+                gl_FragColor.rgb += (vec3(0.175, 0.026, 0.010) * faceFlush + vec3(0.42, 0.11, 0.035) * tiltRim * 0.58) * slotMood.x * solidAlphaMask;
+              } else if (slotMood.x < -0.35) {
+                // ICE COLD: crisp cool steel-blue outer silhouette rim + calm focus!
+                float iceAmt = -slotMood.x;
+                float iceRim = pow(1.0 - ndotv, 1.65) * (0.32 + 0.68 * upperBodyZone) * (1.0 - faceEyeSafe * 0.90);
+                gl_FragColor.rgb += vec3(0.18, 0.50, 0.96) * (diffuseColor.rgb * 0.78 + vec3(0.048, 0.088, 0.145)) * iceRim * iceAmt * 0.88 * solidAlphaMask;
+              }
+              if (slotMood.y > 0.20) {
+                // SWEAT SPIKE: subtle glistening brow highlight pulse under pressure
+                float browZone = smoothstep(0.11, 0.18, vV3SlotUv.y) * (1.0 - smoothstep(0.22, 0.29, vV3SlotUv.y)) * (1.0 - smoothstep(0.14, 0.28, abs(vV3SlotUv.x - 0.5))) * aboveTable;
+                float sweatPulse = 0.72 + 0.28 * sin(uV3Time * 5.2 + vV3SlotUv.x * 16.0);
+                gl_FragColor.rgb += vec3(0.18, 0.22, 0.25) * browZone * slotMood.y * sweatPulse * solidAlphaMask;
+              }
             }
             // Dedicated 3-Point Broadcast Studio Key/Shadow Sculpt inside PiP, Dual/3-Up Monitors & Diagonal Split-Screen (matches 08_TARGET crisp warmth!)
             if (uV3StudioBroadcast > 0.5) {
@@ -2296,6 +2642,7 @@ export class LivingPartnerRigManager {
       false,
       this.v3StudioNdMapUniform,
       this.v3StudioTexelStepUniform,
+      this.v3StudioFrontEyeUniforms,
     );
     this.v3StudioFrontMesh = new THREE.Mesh(this.v3StudioFrontGeom, this.v3StudioFrontMat);
     this.v3StudioFrontMesh.name = 'V3StudioFrontPortrait';
@@ -2864,6 +3211,65 @@ export class LivingPartnerRigManager {
     return true;
   }
 
+  /** Stage 5 C4 Pillar 1: Drives dramatic warm golden top-down Clutch spotlight rim on seated & Studio Front rivals. */
+  public setClutchSpotlight(level01: number): void {
+    this.v3ClutchLevelUniform.value = THREE.MathUtils.clamp(
+      Number.isFinite(level01) ? level01 : 0,
+      0,
+      1,
+    );
+  }
+
+  /** Stage 5 C4 Pillar 2: Applies live rival temperament (calm | tilted | ice_cold) to GPU shader + breath/tilt cadence. */
+  public setRivalTemperament(seatOrId: string, state: RivalTemperamentState): boolean {
+    const slot = this.findSlotBySeatOrId(seatOrId);
+    if (!slot) return false;
+    slot.explicitTemperament = state;
+    slot.temperament = state;
+    return true;
+  }
+
+  /** Stage 5 C4 Pillar 4: Immediate species-authentic 3D visual reaction across ALL seated rivals when player fires a silent table emote! */
+  public triggerRivalEmoteReaction(emote: PlayerTableEmoteId): number {
+    if (this.slots.length === 0) return 0;
+    const now = this.latestElapsedSec;
+    let reacted = 0;
+    for (const slot of this.slots) {
+      if (this.isSlotDepartedHidden(slot)) continue;
+      slot.emoteReactionKind = emote;
+      slot.emoteReactionUntilSec = now + 1.85;
+      slot.impulseTriggeredAtSec = now;
+      if (emote === 'bluff_stare') {
+        const isBold = slot.mascotId === 'vesper' || slot.mascotId === 'rocco' || slot.mascotId === 'peacock' || slot.mascotId === 'bramwell';
+        slot.decisionPosture = isBold ? 'confident_lean' : 'surprised_jolt';
+        slot.directorGazeTarget = 'player';
+        slot.directorExprKey = isBold ? 'tell_signature' : 'shock_jolt';
+        slot.directorExprUntilSec = now + 1.65;
+      } else if (emote === 'tip_hat') {
+        slot.decisionPosture = 'celebrate_nod';
+        slot.directorGazeTarget = 'player';
+        slot.directorExprKey = 'smug_win';
+        slot.directorExprUntilSec = now + 1.45;
+      } else if (emote === 'tap_felt') {
+        slot.decisionPosture = 'thinking_hard';
+        slot.directorGazeTarget = 'table';
+        slot.blinkStartSec = now;
+        slot.blinkDurationSec = 0.22;
+      } else {
+        slot.decisionPosture = 'scanning_cards';
+        slot.directorGazeTarget = 'pot';
+        slot.directorExprKey = 'gaze_table';
+        slot.directorExprUntilSec = now + 1.50;
+      }
+      slot.impulseKind = slot.decisionPosture;
+      if (slot.isV3StopMotion) {
+        this.refreshV3SlotFrameNow(slot, now);
+      }
+      reacted += 1;
+    }
+    return reacted;
+  }
+
   public triggerDirectorExpression(
     seatOrId: string,
     expressionKey: DirectorExpressionKey,
@@ -3013,14 +3419,7 @@ export class LivingPartnerRigManager {
     const next = Boolean(active);
     if (this.suppressIdleBlinksForBroadcast === next) return;
     this.suppressIdleBlinksForBroadcast = next;
-    if (next) {
-      for (const slot of this.slots) {
-        slot.blinkUniform.value = 0.0;
-        if (slot.isV3StopMotion && slot.v3BatchIdx >= 0) {
-          this.refreshV3SlotFrameNow(slot, this.latestElapsedSec);
-        }
-      }
-    }
+    // Stage 5 (#14): Smooth GPU shader eyelid blinks & eye-gaze have 0.0px head-snap, so NEVER freeze blinks inside Monitors/PiP/Split!
   }
 
   public isSeatDepartedOrHidden(seatOrId: string): boolean {
@@ -3178,6 +3577,8 @@ export class LivingPartnerRigManager {
     zOffset: number,
     breathScaleY = 1.0,
     headTiltZ = 0.0,
+    headNodPitch = 0.0,
+    headTurnYaw = 0.0,
   ): void {
     const cols = LivingPartnerRigManager.V3_BATCH_COLS;
     const rows = LivingPartnerRigManager.V3_BATCH_ROWS;
@@ -3190,12 +3591,14 @@ export class LivingPartnerRigManager {
     const halfW = layout.quadSize * 0.5;
     const padU = 2.0 / Math.max(1, this.v3StudioFrontCanvas.width);
     const padV = 2.0 / Math.max(1, this.v3StudioFrontCanvas.height);
-    const clampedTilt = THREE.MathUtils.clamp(headTiltZ, -0.055, 0.055);
-    const breathDeltaY = (breathScaleY - 1.0) * layout.quadSize * 0.65;
+    const clampedTilt = THREE.MathUtils.clamp(headTiltZ, -0.105, 0.105);
+    const clampedNod = THREE.MathUtils.clamp(headNodPitch, -0.095, 0.175);
+    const clampedYaw = THREE.MathUtils.clamp(headTurnYaw, -0.155, 0.155);
+    const breathDeltaY = (breathScaleY - 1.0) * layout.quadSize * 0.35;
     for (let r = 0; r <= rows; r += 1) {
       const vImg = r / rows;
       const upperMask = 1.0 - THREE.MathUtils.smoothstep(vImg, 0.35, 0.78);
-      const headMask = 1.0 - THREE.MathUtils.smoothstep(vImg, 0.34, 0.58);
+      const headMask = 1.0 - THREE.MathUtils.smoothstep(vImg, 0.44, 0.60);
       const baseLy = layout.centerY + (0.5 - vImg) * layout.quadSize + breathDeltaY * upperMask;
       const vTex = 1.0 - (padV + vImg * (1.0 - padV * 2));
       for (let c = 0; c <= cols; c += 1) {
@@ -3203,23 +3606,34 @@ export class LivingPartnerRigManager {
         const nx = (uFrac - 0.5) * 2.0;
         let lx = nx * halfW;
         let ly = baseLy;
-        if (Math.abs(clampedTilt) > 0.0004 && headMask > 0.001) {
-          const ang = clampedTilt * headMask;
-          const ca = Math.cos(ang);
-          const sa = Math.sin(ang);
-          const pivotY = layout.centerY + layout.quadSize * 0.04;
-          const dy = ly - pivotY;
-          const rx = lx * ca - dy * sa;
-          const ry = lx * sa + dy * ca;
-          lx = rx;
-          ly = pivotY + ry;
+        let actZ = 0.0;
+        if (headMask > 0.001) {
+          if (Math.abs(clampedTilt) > 0.0004) {
+            const ang = clampedTilt * headMask;
+            const ca = Math.cos(ang);
+            const sa = Math.sin(ang);
+            const pivotY = layout.centerY - layout.quadSize * 0.02;
+            const dy = ly - pivotY;
+            const rx = lx * ca - dy * sa;
+            const ry = lx * sa + dy * ca;
+            lx = rx;
+            ly = pivotY + ry;
+          }
+          if (Math.abs(clampedNod) > 0.0004) {
+            ly -= clampedNod * headMask * 0.082;
+            actZ += clampedNod * headMask * 0.028;
+          }
+          if (Math.abs(clampedYaw) > 0.0004) {
+            lx += clampedYaw * headMask * 0.108;
+            actZ -= nx * clampedYaw * headMask * 0.046;
+          }
         }
         const bulge =
           Math.max(0, 1.0 - nx * nx) *
           0.012 *
           THREE.MathUtils.smoothstep(vImg, 0.02, 0.18) *
           (1.0 - 0.22 * THREE.MathUtils.smoothstep(vImg, 0.80, 0.98));
-        const lz = layout.centerZ + bulge + zOffset;
+        const lz = layout.centerZ + bulge + actZ + zOffset;
         const horizTilt = nx * 0.72;
         const crownTilt = (1.0 - THREE.MathUtils.smoothstep(vImg, 0.05, 0.28)) * 0.32;
         const invL = 1.0 / Math.hypot(horizTilt, crownTilt, 1.0);
@@ -3290,12 +3704,14 @@ export class LivingPartnerRigManager {
       };
     }
 
+    // [BUG-S5-BASE-01 FIX]: Active non-folded rivals holding cards (handCount > 0) MUST keep holding their cards
+    // inside chest-up Studio Monitors (never drop an active checked Hold'em rival onto empty hooves looking folded!).
     const wantTableRest =
       Boolean(opts?.hideCards) ||
-      slot.handPose === 'table_rest' ||
       slot.handCount <= 0 ||
       slot.isFolded ||
-      this.isSlotTabledAtShowdown(slot);
+      this.isSlotTabledAtShowdown(slot) ||
+      (slot.compass === 'north' && this.blackjackDealerActive);
     const northBaseUrl = `${slot.v3CharDir}/north_base.webp`;
     const northRestUrl = `${slot.v3CharDir}/north_table_rest.webp`;
     const northGripUrl = `${slot.v3CharDir}/north_grip_cap.webp`;
@@ -3382,12 +3798,42 @@ export class LivingPartnerRigManager {
       }
     }
 
+    // Stage 5 (#14): Populate live GPU eye-gaze, natural smooth eyelid blinks & 2.5D depth-parallax head turn for Studio Monitors/PiP/Split!
+    const isUsingRestPlate = primaryUrl === northRestUrl && bustImg === this.v3ImageCache.get(northRestUrl);
+    const isUsingWestFallback = bustImg === this.v3ImageCache.get(slot.v3BaseUrl) && slot.v3FullSeatedSide;
+    const sfEyes = isUsingWestFallback
+      ? (V3_WEST_LIVING_EYE_RIGS[slot.mascotId] ?? V3_WEST_LIVING_EYE_RIGS.barnaby)
+      : isUsingRestPlate
+        ? (V3_NORTH_REST_EYE_RIGS[slot.mascotId] ?? V3_NORTH_REST_EYE_RIGS.barnaby)
+        : (V3_NORTH_BASE_EYE_RIGS[slot.mascotId] ?? V3_NORTH_BASE_EYE_RIGS.barnaby);
+    this.v3StudioFrontEyeUniforms.slotCount.value = 1;
+    this.v3StudioFrontEyeUniforms.eyeLeft.value[0].set(sfEyes.left[0], sfEyes.left[1], sfEyes.left[2], sfEyes.left[3]);
+    this.v3StudioFrontEyeUniforms.eyeRight.value[0].set(sfEyes.right[0], sfEyes.right[1], sfEyes.right[2], sfEyes.right[3]);
+    this.v3StudioFrontEyeUniforms.eyeMotion.value[0].set(
+      THREE.MathUtils.clamp(slot.curGazeX, -0.85, 0.85),
+      THREE.MathUtils.clamp(slot.curGazeY, -0.85, 0.85),
+      THREE.MathUtils.clamp(slot.blinkUniform.value, 0, 1),
+      THREE.MathUtils.clamp(slot.curSquint, 0, 1),
+    );
+    const sfHeadBot = isUsingWestFallback ? 0.34 : 0.52;
+    this.v3StudioFrontEyeUniforms.headAct.value[0].set(
+      slot.curV3HeadTurnYaw,
+      slot.curV3HeadNodPitch,
+      sfEyes.lidShade,
+      slot.mascotId === 'chameleon' ? -sfHeadBot : sfHeadBot,
+    );
+    const sfTempVal = slot.temperament === 'tilted' ? 1.0 : slot.temperament === 'ice_cold' ? -1.0 : 0.0;
+    const sfSweatVal = slot.activeVisualTell === 'sweat_spike' ? 1.0 : 0.0;
+    this.v3StudioFrontEyeUniforms.mood.value[0].set(sfTempVal, sfSweatVal, 0, 0);
+
     this.writeStudioFrontQuadGeometry(
       this.v3StudioFrontGeom,
       layout,
       0,
       slot.v3BreathScaleY,
       slot.curV3HeadCuriosityTiltZ,
+      slot.curV3HeadNodPitch,
+      slot.curV3HeadTurnYaw,
     );
     this.v3StudioFrontMesh.visible = true;
 
@@ -4043,16 +4489,15 @@ export class LivingPartnerRigManager {
     >();
     for (const slot of this.slots) {
       if (!slot.playerId || !slot.isV3StopMotion) continue;
-      // Couple every Layer-2 3D card fan 1:1 with the bust's live forward lean & vertical lift/sink
-      // so NO rival chest (e.g. Lobby smug_win lean, Hank forward lean, Shelldon shell tuck) can EVER slice through their own cards!
-      const liftGain = slot.v3FullSeatedSide ? 0.14 : 0.35;
-      const leanGain = slot.v3FullSeatedSide ? 0.08 : 0.45;
-      const bodyShiftY = slot.curLiftY * liftGain + slot.curSpeciesSinkY;
-      // Include forward chest-pitch projection (e.g. Lobby smug_win lean / confident nod) so NO rival collar/chest slices their cards!
+      // Stage 5 (#14): Keep held card fans calm & grounded on idle (no distracting breathing bob/rotation!),
+      // coupling only real torso/species/reaction displacements!
+      const liftGain = slot.v3FullSeatedSide ? 0.0 : 0.0;
+      const leanGain = slot.v3FullSeatedSide ? 0.04 : 0.28;
+      const bodyShiftY = slot.curSpeciesSinkY + liftGain * 0;
       const bodyShiftZ =
         slot.curLeanZ * leanGain +
         slot.curSpeciesLeanZ +
-        Math.max(0, slot.curTorsoPitchX) * (slot.v3FullSeatedSide ? 0.04 : 0.18);
+        Math.max(0, slot.curTorsoPitchX) * (slot.v3FullSeatedSide ? 0.02 : 0.10);
 
       const burstKey = slot.v3ActionBurstKey;
       const inActiveBurst = this.latestElapsedSec < slot.v3ActionBurstUntilSec;
@@ -4516,6 +4961,7 @@ export class LivingPartnerRigManager {
     const targetSlots = neededSlots > 3 ? 5 : 3;
     if (targetSlots === this.v3BatchSlots) return;
     this.v3BatchSlots = targetSlots;
+    this.v3BatchEyeUniforms.slotCount.value = targetSlots;
     // Clear existing slots so resized canvases are guaranteed to repaint cleanly on the upcoming sync
     if (this.slots.length > 0) this.clearSlots();
 
@@ -4662,7 +5108,14 @@ export class LivingPartnerRigManager {
     // ALWAYS paint crisp single-frame native plates (`north_base`/`west_3q` vs `north_table_rest`/`west_table_rest`) —
     // NEVER downshift to legacy Dec-15 448px 2x2 expr sheets and NEVER stamp detached oval blink patches!
     if (slot.isStage3NativeHero) {
-      const wantTableRest = slot.handPose === 'table_rest' && Boolean(slot.v3TableRestUrl);
+      // [BUG-S5-BASE-01 FIX]: Active non-folded rivals with cards in hand stay in Card-Cradle holding their cards
+      // (table_rest only when handCount <= 0, folded, Blackjack Dealer, or cards tabled at Showdown!).
+      const shouldRestEmptyHands =
+        slot.handCount <= 0 ||
+        Boolean(slot.isFolded) ||
+        this.isSlotTabledAtShowdown(slot) ||
+        (slot.compass === 'north' && this.blackjackDealerActive);
+      const wantTableRest = shouldRestEmptyHands && Boolean(slot.v3TableRestUrl);
       const targetUrl = wantTableRest ? slot.v3TableRestUrl : slot.v3BaseUrl;
       const wantFoldedDim = Boolean(slot.isFolded) && !this.blackjackDealerActive;
       const key = `S3:${wantTableRest ? 'rest' : 'cradle'}${wantFoldedDim ? ':F' : ''}`;
@@ -5492,6 +5945,8 @@ export class LivingPartnerRigManager {
       }
 
       slot.v3ThinkingGestureKind = rival.thinkingGestureKind ?? null;
+      slot.temperament = rival.temperament ?? slot.explicitTemperament ?? 'calm';
+      slot.activeVisualTell = rival.activeVisualTell ?? null;
       // Sync Empty-Chair Seat Departure from Gameplay telemetry OR explicit Director setSeatDeparted.
       // Plate 05 P0 defense-in-depth: NEVER vacate a live Poker rival who is still holding cards (`handCount > 0`)
       // and NOT explicitly eliminated (e.g. an All-In player with `stackChips === 0` mid-runout!).
@@ -6209,6 +6664,11 @@ export class LivingPartnerRigManager {
       v3ThinkingPhase: 'idle',
       v3ThinkingGestureKind: rival.thinkingGestureKind ?? null,
       v3CandidateSlot: null,
+      temperament: rival.temperament ?? 'calm',
+      explicitTemperament: null,
+      activeVisualTell: rival.activeVisualTell ?? null,
+      emoteReactionUntilSec: -10,
+      emoteReactionKind: null,
       curV3HeadCuriosityTiltZ: 0,
       curV3HeadNodPitch: 0,
       curV3HeadTurnYaw: 0,
@@ -6312,16 +6772,18 @@ export class LivingPartnerRigManager {
           ? this.hoveredRivalTarget.slotNormX
           : null;
 
-      // Stage 4 Organic Silent Living Breath (asymmetric 40% inhale / 60% relaxed exhale + gentle 8s sigh swell, zero robotic metronome!)
+      // Stage 4 Organic Silent Living Breath + Stage 5 C4 Temperament Modulation (tilted = 1.45x agitated, ice_cold = 0.55x razor calm!)
+      const tempBreathMul =
+        slot.temperament === 'tilted' ? 1.45 : slot.temperament === 'ice_cold' ? 0.55 : 1.0;
       const breathFreq =
-        slot.mascotId === 'aldous' || slot.mascotId === 'bramwell'
+        (slot.mascotId === 'aldous' || slot.mascotId === 'bramwell'
           ? 1.28
           : slot.mascotId === 'mochi' || slot.mascotId === 'rocco'
             ? 2.04
             : slot.mascotId === 'vesper'
               ? 1.50
-              : 1.64;
-      const breathAmp = isHoveredByHuman ? 0.42 : 1.0;
+              : 1.64) * tempBreathMul;
+      const breathAmp = (isHoveredByHuman ? 0.42 : 1.0) * (slot.temperament === 'tilted' ? 1.28 : slot.temperament === 'ice_cold' ? 0.65 : 1.0);
       const bPhase = elapsedSec * breathFreq + slot.breathPhaseOffset;
       const organicBreathWave =
         0.74 * Math.sin(bPhase) +
@@ -6344,15 +6806,16 @@ export class LivingPartnerRigManager {
         slot.turnCoasterMesh.visible = false;
       }
       if (slot.isV3StopMotion) {
-        slot.v3BreathScaleX = 1.0 + breath * 0.011 + voPulse * 0.008;
-        slot.v3BreathScaleY = 1.0 + breath * 0.015 + voPulse * 0.018;
+        // Stage 5 (#14): Keep torso breathing ultra-subtle & natural (no distracting chest heaving — head, eyes & blinks carry life!)
+        slot.v3BreathScaleX = 1.0 + breath * 0.0020 + voPulse * 0.004;
+        slot.v3BreathScaleY = 1.0 + breath * 0.0028 + voPulse * 0.008;
         if (voPulse > 0.01) {
           slot.curV3HeadNodPitch += voPulse * 0.045;
         }
       } else if (slot.isFullSeated) {
-        slot.bustMesh.scale.set(1.0 + breath * 0.006, 1.0, 1.0);
+        slot.bustMesh.scale.set(1.0 + breath * 0.003, 1.0, 1.0);
       } else {
-        slot.bustMesh.scale.set(1.0 + breath * 0.011, 1.0 + breath * 0.015, 1.0);
+        slot.bustMesh.scale.set(1.0 + breath * 0.004, 1.0 + breath * 0.005, 1.0);
       }
 
       // Base organic seated torso vs independent head motion (varied multi-harmonic silent curiosity & subtle micro-glances!)
@@ -6382,7 +6845,7 @@ export class LivingPartnerRigManager {
       let targetSmirk = 0;
       let targetAsymSquint =
         slot.mascotId === 'vesper' ? 0.14 : slot.mascotId === 'rocco' ? -0.10 : 0;
-      let targetLiftY = breath * (slot.isV3StopMotion ? 0.0072 : 0.0055);
+      let targetLiftY = breath * (slot.isV3StopMotion ? 0.0016 : 0.0025);
       let targetLeanZ = 0;
       let targetSquint = 0;
       let targetGazeX = 0;
@@ -6740,11 +7203,11 @@ export class LivingPartnerRigManager {
       }
 
       if (slot.isV3StopMotion) {
-        // BUG-065 Anti-Paper-Folding Rigid Stop-Motion Poise:
-        // Crisp painted gaze_hand/gaze_table eye plates + 130ms saccade blinks carry 100% of card-studying life;
-        // vertex poise stays ultra-rigid & tangible (<= +-1.8 deg tilt, <= 0.052 nod, <= +-0.052 yaw -> ZERO paper-flap squash!)
-        const organicWaveA = Math.sin(elapsedSec * 0.88 + slot.breathPhaseOffset * 1.15);
-        const organicWaveB = Math.cos(elapsedSec * 0.57 + slot.breathPhaseOffset * 1.93);
+        // Stage 5 (#14 KILL DEAD STARE!): Unmistakable, natural rigid stop-motion head tilts (±3.5°–6°),
+        // card-studying & War-pile nods, thoughtful head turns, & live pupil/eyelid acting across ALL 10 cast & ALL 8 games!
+        const organicWaveA = Math.sin(elapsedSec * 0.78 + slot.breathPhaseOffset * 1.15);
+        const organicWaveB = Math.cos(elapsedSec * 0.51 + slot.breathPhaseOffset * 1.93);
+        const slowWander = Math.sin(elapsedSec * 0.34 + slot.speechCadenceSeed * 0.19);
         const isStudying =
           slot.v3ThinkingPhase === 'scanning_hand' ||
           slot.v3ThinkingPhase === 'considering_card' ||
@@ -6761,70 +7224,114 @@ export class LivingPartnerRigManager {
           !isStudying &&
           !isWatchingTable &&
           (slot.v3HabitMode === 'eye_contact_player' || slot.directorGazeTarget === 'player' || (slot.isSelectedTarget && this.slots.length > 1));
+        const isZeroCardTableWatch = slot.handCount <= 0; // War, Blackjack Dealer, folded seats
 
-        // 1. Subtle rigid head curiosity tilt (<= +-1.8 deg = +-0.032 rad)
+        // 1. Expressive rigid head curiosity tilt (±3.2°–5.8° = ±0.056..0.100 rad)
         const gestureKind = slot.v3ThinkingGestureKind;
         const idleCock =
           isStudying
             ? gestureKind === 'decoy_slide'
-              ? 0.016 + Math.sin(elapsedSec * 1.2 + slot.breathPhaseOffset) * 0.010
-              : Math.sin(elapsedSec * 1.1 + slot.breathPhaseOffset) * 0.014
-            : isWatchingPlayer
-              ? organicWaveA * 0.014
-              : organicWaveB * 0.012;
-        const speechRoll = slot.hasActiveSpeech ? Math.cos(elapsedSec * 3.8 + slot.speechCadenceSeed) * 0.014 : 0;
+              ? 0.048 + Math.sin(elapsedSec * 1.05 + slot.breathPhaseOffset) * 0.030
+              : (0.022 * (slot.speechCadenceSeed % 2 === 0 ? 1 : -1)) + Math.sin(elapsedSec * 0.85 + slot.breathPhaseOffset) * 0.042
+            : isZeroCardTableWatch
+              ? Math.sin(elapsedSec * 0.62 + slot.breathPhaseOffset) * 0.056 + slowWander * 0.026
+              : isWatchingPlayer
+                ? organicWaveA * 0.054 + slowWander * 0.020
+                : organicWaveB * 0.048 + slowWander * 0.022;
+        const speechRoll = slot.hasActiveSpeech ? Math.cos(elapsedSec * 3.4 + slot.speechCadenceSeed) * 0.028 : 0;
         const targetCuriosityTilt = THREE.MathUtils.clamp(
-          idleCock + targetHeadRollZ * 0.10 + speechRoll,
-          -0.032,
-          0.032,
+          (idleCock + targetHeadRollZ * 0.32 + speechRoll) * personalityLiveliness,
+          -0.102,
+          0.102,
         );
 
-        // 2. Ultra-subtle rigid nod poise (<= +0.052 -> <= 2mm micro-dip, ZERO accordion skull squash!)
-        let targetNodPitch = organicWaveB * 0.008;
+        // 2. Visible stop-motion chin nod / card-look dip (clearly looks down at cards or War clash, lifts up on eye contact!)
+        let targetNodPitch = organicWaveB * 0.024;
         if (isStudying) {
-          targetNodPitch = 0.044 + organicWaveB * 0.006;
+          targetNodPitch = 0.118 + organicWaveB * 0.022;
+        } else if (isZeroCardTableWatch && isWatchingTable) {
+          // War / BJ: visibly dips head down toward the center clash / dealer hand & subtly bobs as they track cards!
+          targetNodPitch = 0.088 + Math.sin(elapsedSec * 0.92 + slot.breathPhaseOffset) * 0.028;
         } else if (isWatchingTable) {
-          targetNodPitch = 0.028 + organicWaveA * 0.006;
+          targetNodPitch = 0.072 + organicWaveA * 0.022;
         } else if (isWatchingPlayer) {
-          targetNodPitch = -0.012 + organicWaveA * 0.006;
+          targetNodPitch = -0.028 + organicWaveA * 0.022;
+        }
+        if (posture === 'celebrate_nod' || posture === 'confident_lean') {
+          targetNodPitch += Math.sin(impulseAge * 7.8) * 0.068 * Math.exp(-impulseAge * 1.4);
+        } else if (posture === 'caught_groan' || posture === 'busted_groan' as string) {
+          targetNodPitch += 0.055;
         }
         if (slot.hasActiveSpeech) {
-          targetNodPitch += Math.sin(elapsedSec * 5.6 + slot.speechCadenceSeed) * 0.012;
+          targetNodPitch += Math.sin(elapsedSec * 5.2 + slot.speechCadenceSeed) * 0.026;
         }
-        targetNodPitch = THREE.MathUtils.clamp(targetNodPitch + targetHeadPitchX * 0.06, -0.030, 0.052);
+        targetNodPitch = THREE.MathUtils.clamp(targetNodPitch + targetHeadPitchX * 0.22, -0.085, 0.165);
 
-        // 3. Subtle stepped card-reading gaze poise (<= +-0.052 -> <= 1.5mm, ZERO sideways neck shear!)
+        // 3. Natural stepped head-turn yaw (Stage 5 C3 `[BUG-C2-03B]` live 3-Up monitor & folded-seat organic acting FIX!)
         const sideInwardSign = slot.compass === 'west' ? 1 : slot.compass === 'east' ? -1 : 0;
         const saccadeWave = (freq: number): number =>
-          Math.tanh(Math.sin(elapsedSec * freq + slot.breathPhaseOffset * 1.37) * 2.4);
-        let targetTurnYaw = organicWaveA * 0.010;
+          Math.tanh(Math.sin(elapsedSec * freq + slot.breathPhaseOffset * 1.37) * 2.2);
+        let targetTurnYaw = organicWaveA * 0.056;
         if (slot.v3FullSeatedSide) {
           if (isStudying) {
-            targetTurnYaw = sideInwardSign * 0.024 + saccadeWave(1.15) * 0.018;
+            targetTurnYaw = sideInwardSign * 0.068 + saccadeWave(0.95) * 0.068;
           } else if (isWatchingTable) {
-            targetTurnYaw = sideInwardSign * 0.036 + organicWaveB * 0.008;
+            targetTurnYaw = sideInwardSign * 0.095 + saccadeWave(0.64) * 0.052;
           } else if (isWatchingPlayer) {
-            targetTurnYaw = -sideInwardSign * 0.022 + organicWaveA * 0.008;
+            targetTurnYaw = -sideInwardSign * 0.054 + saccadeWave(0.58) * 0.048;
+          } else {
+            // Folded / waiting side monitor rival: naturally scans pot, board, & neighbors instead of freezing statue-still!
+            targetTurnYaw = saccadeWave(0.62) * 0.076 + organicWaveB * 0.036;
           }
         } else {
           if (isStudying) {
-            targetTurnYaw = saccadeWave(1.12) * 0.036;
+            targetTurnYaw = saccadeWave(0.92) * 0.108;
           } else if (slot.socialLookTargetX !== null) {
-            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.06, -0.048, 0.048);
+            targetTurnYaw = THREE.MathUtils.clamp(slot.socialLookTargetX * 0.16, -0.135, 0.135);
+          } else if (isZeroCardTableWatch) {
+            // Classic War / BJ: naturally glances left-right between draw piles, center clash, & player!
+            targetTurnYaw = saccadeWave(0.62) * 0.096 + slowWander * 0.038;
           } else if (isWatchingTable) {
-            targetTurnYaw = saccadeWave(0.75) * 0.026;
+            targetTurnYaw = saccadeWave(0.72) * 0.094;
+          } else {
+            targetTurnYaw = saccadeWave(0.54) * 0.072 + slowWander * 0.044;
           }
         }
-        targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.08, -0.052, 0.052);
+        if (posture === 'head_shake_deny') {
+          targetTurnYaw += Math.sin(impulseAge * 9.5) * 0.115 * Math.exp(-impulseAge * 1.3);
+        }
+        targetTurnYaw = THREE.MathUtils.clamp(targetTurnYaw + targetHeadYaw * 0.22, -0.145, 0.145);
 
-        // 4. Micro upper-torso breathing settle (<= 6mm, keeps shoulders rock-solid against chair!)
+        // 4. Micro upper-torso engagement settle (zero distracting chest heaving; subtle +6.5mm lean-in when studying!)
         const targetUpperLean = THREE.MathUtils.clamp(
-          (isStudying ? 0.004 : isWatchingTable ? 0.003 : 0.001) + Math.max(0, breath) * 0.0018,
+          (isStudying ? 0.0065 : isWatchingTable ? 0.0035 : 0.001),
           -0.004,
-          0.006,
+          0.008,
         );
 
-        const v3ActLerp = 1 - Math.exp(-clampedDt * 5.8);
+        // 5. Couple crisp live pupil/iris eye-gaze 1:1 with V3 attention schedule (scanning cards, watching War pile/pot, eye contact!)
+        if (!slot.forcedGazeOverride && elapsedSec >= slot.oldMaidHoverTellUntilSec && !slot.directorGazeTarget) {
+          if (isStudying) {
+            targetGazeX = THREE.MathUtils.clamp(saccadeWave(1.18) * 0.58, -0.62, 0.62);
+            targetGazeY = -0.58;
+          } else if (isZeroCardTableWatch && isWatchingTable) {
+            targetGazeX = THREE.MathUtils.clamp(saccadeWave(0.72) * 0.54, -0.58, 0.58);
+            targetGazeY = -0.46;
+          } else if (isWatchingTable) {
+            targetGazeX = THREE.MathUtils.clamp(
+              (slot.socialLookTargetX !== null ? slot.socialLookTargetX * 0.72 : sideInwardSign * 0.34 + saccadeWave(0.78) * 0.44),
+              -0.62,
+              0.62,
+            );
+            targetGazeY = -0.34;
+          } else {
+            // Live relaxed eye saccades even when folded/idle inside Studio Monitors (`[BUG-C2-03B]`)!
+            targetGazeX = THREE.MathUtils.clamp(saccadeWave(0.66) * 0.46 + slowWander * 0.18, -0.54, 0.54);
+            targetGazeY = THREE.MathUtils.clamp(-0.14 + Math.sin(elapsedSec * 0.44 + slot.breathPhaseOffset) * 0.18, -0.38, 0.12);
+          }
+        }
+
+        const v3ActLerp = 1 - Math.exp(-clampedDt * 4.8);
         slot.curV3HeadCuriosityTiltZ += (targetCuriosityTilt - slot.curV3HeadCuriosityTiltZ) * v3ActLerp;
         slot.curV3HeadNodPitch += (targetNodPitch - slot.curV3HeadNodPitch) * v3ActLerp;
         slot.curV3HeadTurnYaw += (targetTurnYaw - slot.curV3HeadTurnYaw) * v3ActLerp;
@@ -6845,7 +7352,49 @@ export class LivingPartnerRigManager {
         }
       }
 
-      // 3. Signature Species Tells layered cleanly over posture
+      // 3. Signature Species Tells + Stage 5 C4 Pillar 2 Active Visual Tells & Temperament Micro-Acting
+      if (slot.temperament === 'tilted') {
+        targetHeadRollZ += Math.sin(elapsedSec * 6.8 + slot.breathPhaseOffset) * 0.036;
+        targetBrowLift = Math.min(targetBrowLift, -0.34);
+        targetSquint = Math.max(targetSquint, 0.16);
+      } else if (slot.temperament === 'ice_cold') {
+        targetHeadRollZ *= 0.42;
+        targetHeadYaw *= 0.55;
+        targetSquint = Math.max(targetSquint, 0.22);
+      }
+      if (slot.activeVisualTell === 'ear_perk') {
+        targetLiftY += 0.014 * (0.65 + 0.35 * Math.abs(Math.sin(elapsedSec * 5.2)));
+        targetHeadPitchX -= 0.045;
+        targetBrowLift = Math.max(targetBrowLift, 0.42);
+      } else if (slot.activeVisualTell === 'shell_duck') {
+        targetLiftY -= 0.016;
+        targetHeadPitchX += 0.085;
+        targetShoulderShrug += 0.014;
+      } else if (slot.activeVisualTell === 'hue_shift') {
+        chameleonFound = true;
+        chameleonTargetR = 0.88 + 0.22 * Math.sin(elapsedSec * 2.6);
+        chameleonTargetG = 1.06 + 0.16 * Math.cos(elapsedSec * 2.1);
+        chameleonTargetB = 0.82 + 0.28 * Math.sin(elapsedSec * 3.1 + 1.2);
+        if (slot.v3BatchIdx >= 0) {
+          const swU = 1 / Math.max(1, this.v3BatchSlots);
+          chameleonSlotMinU = slot.v3BatchIdx * swU;
+          chameleonSlotMaxU = (slot.v3BatchIdx + 1) * swU;
+        }
+      } else if (slot.activeVisualTell === 'slow_fan') {
+        targetHeadRollZ += Math.sin(elapsedSec * 1.45) * 0.068;
+        targetSmirk = Math.max(targetSmirk, 0.38);
+      } else if (slot.activeVisualTell === 'sweat_spike') {
+        targetHeadRollZ += Math.sin(elapsedSec * 11.5) * 0.018;
+        targetGazeY = Math.min(targetGazeY, -0.22);
+        targetSquint = Math.max(targetSquint, 0.26);
+      }
+      if (elapsedSec > slot.emoteReactionUntilSec && slot.emoteReactionKind !== null) {
+        slot.emoteReactionKind = null;
+        if (slot.directorGazeTarget && elapsedSec > slot.directorExprUntilSec + 0.05) {
+          slot.directorGazeTarget = null;
+        }
+      }
+
       if (slot.activeTellKind === 'pair_bounce') {
         targetLiftY += Math.abs(Math.sin(elapsedSec * 6.4)) * 0.022;
         targetHeadRollZ += Math.sin(elapsedSec * 6.4) * 0.078;
@@ -7116,10 +7665,9 @@ export class LivingPartnerRigManager {
       slot.squintUniform.value = slot.curSquint;
       slot.gazeNormUniform.value.set(slot.curGazeX, slot.curGazeY);
 
-      // 3. Asymmetric Natural Blink & Double-Blink Scheduler (95ms snap close -> 145ms smooth open; paused cleanly during Split-Screen / PiP!)
-      if (this.suppressIdleBlinksForBroadcast) {
-        slot.blinkUniform.value = 0.0;
-      } else if (slot.forcedBlinkOverride !== null) {
+      // 3. Asymmetric Natural Blink, Gaze-Shift Saccade Blink & Double-Blink Scheduler (95ms snap close -> 145ms smooth open;
+      //    ALWAYS LIVE across ALL seats, Studio Monitors, PiP, War, BJ & Split-Screen — 0.0px head-snap GPU shader eyelid!)
+      if (slot.forcedBlinkOverride !== null) {
         slot.blinkUniform.value = THREE.MathUtils.clamp(slot.forcedBlinkOverride, 0, 1);
       } else {
         if (elapsedSec >= slot.nextBlinkSec) {
@@ -7127,8 +7675,8 @@ export class LivingPartnerRigManager {
           slot.blinkDurationSec = 0.24;
           if (slot.pendingDoubleBlink) {
             slot.pendingDoubleBlink = false;
-            const jitter = ((Math.sin(elapsedSec * 12.7 + slot.breathPhaseOffset) + 1) * 0.5) * 2.4;
-            slot.nextBlinkSec = elapsedSec + 2.8 + jitter;
+            const jitter = ((Math.sin(elapsedSec * 12.7 + slot.breathPhaseOffset) + 1) * 0.5) * 2.2;
+            slot.nextBlinkSec = elapsedSec + 2.5 + jitter;
           } else {
             const wantDouble =
               posture === 'thinking_hard' ||
@@ -7139,31 +7687,78 @@ export class LivingPartnerRigManager {
               slot.pendingDoubleBlink = true;
               slot.nextBlinkSec = elapsedSec + 0.30;
             } else {
-              // Organic non-robotic randomized blink interval (2.6..5.2s) staggered by seat seed
-              const jitter = ((Math.cos(elapsedSec * 9.13 + slot.breathPhaseOffset * 2.37 + slot.speechCadenceSeed) + 1) * 0.5) * 2.6;
-              slot.nextBlinkSec = elapsedSec + 2.6 + jitter;
+              // Organic non-robotic randomized blink interval (2.4..4.8s) staggered by seat seed
+              const jitter = ((Math.cos(elapsedSec * 9.13 + slot.breathPhaseOffset * 2.37 + slot.speechCadenceSeed) + 1) * 0.5) * 2.4;
+              slot.nextBlinkSec = elapsedSec + 2.4 + jitter;
             }
           }
         }
 
         const blinkAge = elapsedSec - slot.blinkStartSec;
+        let liveBlink = 0.0;
         if (blinkAge >= 0 && blinkAge < slot.blinkDurationSec) {
           const closePhase = 0.095;
           if (blinkAge < closePhase) {
             const p = blinkAge / closePhase;
-            slot.blinkUniform.value = p * p * (3 - 2 * p);
+            liveBlink = p * p * (3 - 2 * p);
           } else {
             const p = (blinkAge - closePhase) / (slot.blinkDurationSec - closePhase);
-            slot.blinkUniform.value = 1.0 - p * (2 - p);
+            liveBlink = 1.0 - p * (2 - p);
           }
-        } else {
-          slot.blinkUniform.value = 0.0;
         }
+        // Layer crisp 130ms gaze-shift saccade blink smoothly onto shader eyelid!
+        if (elapsedSec < slot.v3SaccadeBlinkUntilSec) {
+          const sRemain = Math.max(0, slot.v3SaccadeBlinkUntilSec - elapsedSec);
+          const sFrac = 1.0 - Math.min(1, sRemain / 0.13);
+          const sWave = Math.sin(sFrac * Math.PI);
+          liveBlink = Math.max(liveBlink, sWave * 0.92);
+        }
+        slot.blinkUniform.value = liveBlink;
       }
 
-      // 4. Clean Frame-Swapped V3 Expression Atlas (Core + Lazy React + 11 FPS Action Bursts on North) + Stop-Motion Side Blinks!
+      // 4. Clean Frame-Swapped V3 Expression Atlas + Stage 5 Live Per-Slot GPU Eye-Gaze, Blinks & 2.5D Head Parallax!
       if (slot.isV3StopMotion && slot.v3BatchIdx >= 0) {
         this.refreshV3SlotFrameNow(slot, elapsedSec);
+        const bi = slot.v3BatchIdx;
+        if (bi < 5) {
+          const usingNorthRest =
+            !slot.v3FullSeatedSide &&
+            (slot.v3ActiveQuadKey.startsWith('S3:rest') || slot.handPose === 'table_rest');
+          const eyeSpecV3 = slot.v3FullSeatedSide
+            ? (V3_WEST_LIVING_EYE_RIGS[slot.mascotId] ?? V3_WEST_LIVING_EYE_RIGS.barnaby)
+            : usingNorthRest
+              ? (V3_NORTH_REST_EYE_RIGS[slot.mascotId] ?? V3_NORTH_REST_EYE_RIGS.barnaby)
+              : (V3_NORTH_BASE_EYE_RIGS[slot.mascotId] ?? V3_NORTH_BASE_EYE_RIGS.barnaby);
+          this.v3BatchEyeUniforms.eyeLeft.value[bi].set(
+            eyeSpecV3.left[0],
+            eyeSpecV3.left[1],
+            eyeSpecV3.left[2],
+            eyeSpecV3.left[3],
+          );
+          this.v3BatchEyeUniforms.eyeRight.value[bi].set(
+            eyeSpecV3.right[0],
+            eyeSpecV3.right[1],
+            eyeSpecV3.right[2],
+            eyeSpecV3.right[3],
+          );
+          this.v3BatchEyeUniforms.eyeMotion.value[bi].set(
+            THREE.MathUtils.clamp(slot.curGazeX, -0.85, 0.85),
+            THREE.MathUtils.clamp(slot.curGazeY, -0.85, 0.85),
+            THREE.MathUtils.clamp(slot.blinkUniform.value, 0, 1),
+            THREE.MathUtils.clamp(slot.curSquint, 0, 1),
+          );
+          const headBotV = slot.v3FullSeatedSide ? 0.34 : 0.52;
+          this.v3BatchEyeUniforms.headAct.value[bi].set(
+            slot.curV3HeadTurnYaw,
+            slot.curV3HeadNodPitch,
+            eyeSpecV3.lidShade,
+            slot.mascotId === 'chameleon' ? -headBotV : headBotV,
+          );
+          const batchTempVal =
+            slot.temperament === 'tilted' ? 1.0 : slot.temperament === 'ice_cold' ? -1.0 : 0.0;
+          const batchSweatVal = slot.activeVisualTell === 'sweat_spike' ? 1.0 : 0.0;
+          this.v3BatchEyeUniforms.mood.value[bi].set(batchTempVal, batchSweatVal, 0, 0);
+        }
       }
     }
     if (chameleonFound) {
@@ -7520,7 +8115,7 @@ export class LivingPartnerRigManager {
           const isNonHoldActionQuad = slot.v3ActiveQuadKey === 'A:1,0';
           const hideStaticGripCap =
             slot.handCount <= 0 ||
-            slot.handPose === 'table_rest' ||
+            Boolean(slot.isFolded) ||
             this.isSlotTabledAtShowdown(slot) ||
             this.isSlotDepartedHidden(slot) ||
             (slot.compass === 'north' && this.blackjackDealerActive) ||

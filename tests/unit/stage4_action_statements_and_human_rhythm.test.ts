@@ -261,10 +261,10 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
           expect(stmt1.headline).not.toMatch(BANNED_WORD_SALAD_RE);
           // Beat 1 pauses cleanly BEFORE mutating rival hands!
           expect(vis1.rivals.map((r) => r.handCount).join(',')).toBe(preCounts);
-          if (
-            vis1.northStarTelemetry?.recommendedCameraBeat?.kind === 'diagonal_split' &&
-            vis1.northStarTelemetry?.recommendedCameraBeat?.triggerDiagonalSplit === true
-          ) {
+          // Stage 5 #7: While Hero is actively in the hand, mid-hand CPU-vs-CPU Go Fish stays calm clockwise
+          // (no jarring diagonal_split cut while Hero is active; stmt1.triggerDiagonalSplit remains true for spectate/overlay).
+          if (vis1.heroParticipationState === 'active') {
+            expect(vis1.northStarTelemetry?.recommendedCameraBeat?.kind).not.toBe('diagonal_split');
             sawDiagonalCameraCut = true;
           }
 
@@ -912,7 +912,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
     expect(allInTv.lowerThirdStat).toEqual(allInTv.lowerThirdStatCard);
     expect(allInTv.dramaMomentKind).toBe('instant_replay_worthy');
     expect(allInTv.instantReplayWorthy).toBe(true);
-    expect(allInTv.matchupBumper?.matchupLine).toBe('GUS (CALLING STATION) vs CLEO');
+    expect(allInTv.matchupBumper?.matchupLine).toBe('YOU vs GUS & CLEO');
     expect(allInTv.matchupBumper!.matchupLine.length).toBeLessThanOrEqual(TV_MATCHUP_LINE_MAX_CHARS);
     expect(allInTv.momentum.tension01).toBeGreaterThanOrEqual(0.9);
 
@@ -1327,7 +1327,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       gameId: 'go_fish',
       worldId: 'aquarium_slate',
       handNumber: 1,
-      turnNumber: 1,
+      turnNumber: 2,
       isHumanTurn: true,
       isHandOver: false,
       isTankSpot: false,
@@ -1631,7 +1631,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       seq: 220,
       gameId: 'hearts',
       worldId: 'conservatory_hearth',
-      handNumber: 1,
+      handNumber: 2,
       turnNumber: 3,
       isHumanTurn: true,
       isHandOver: false,

@@ -1,8 +1,9 @@
-import { DECKS_CATALOG, WORLDS_CATALOG, getDeckDef, getMascotDef, getWorldDef } from '../core/catalog';
+import { DECKS_CATALOG, MASCOTS_CATALOG, WORLDS_CATALOG, getDeckDef, getMascotDef, getWorldDef } from '../core/catalog';
 import type { DeckId, GameId, MascotId, WorldId } from '../core/types';
 import { applyAppUpdate, checkForAppUpdate } from '../pwa/updater';
 import { withAssetVersion } from '../scene/assetVersion';
 import type { KeyboardFocusCue } from '../scene/TableStage';
+import * as SaveStoreApi from '../storage/saveStore';
 import type { FolioTabId } from './ParlorFolios';
 
 export const START_SCREEN_CARD_ATLAS_URL = './art/decks_v3/vegas_jumbo_1974/atlas_52.webp';
@@ -84,6 +85,21 @@ export function warmVenueThumbsInBackground(): void {
       thumb.src = url;
       retainedVenueThumbCache.set(url, thumb);
       void thumb.decode?.().catch(() => undefined);
+    } catch {
+      // Non-fatal in jsdom
+    }
+  }
+  // [Exec Driver C4 02_landscape_unified_setup_l998] Warm tiny 25KB head-cropped avatar.webp plates alongside venues
+  // so Landscape Setup paints 10/10 seated & roster portraits immediately on Frame 1 (0 empty dark squares)!
+  for (const mascot of MASCOTS_CATALOG) {
+    try {
+      const url = resolvePublicAssetUrl(mascot.artPath);
+      if (retainedVenueThumbCache.has(url)) continue;
+      const av = new Image();
+      av.decoding = 'async';
+      av.src = url;
+      retainedVenueThumbCache.set(url, av);
+      void av.decode?.().catch(() => undefined);
     } catch {
       // Non-fatal in jsdom
     }
@@ -473,6 +489,7 @@ export function renderStartScreenHub(
     .replace(/^Grandma's\s+Morning\s+Kitchen$/i, 'Kitchen')
     .replace(/^Grandma's\s+/i, '')
     .replace(/^Abyssal\s+/i, '')
+    .replace(/\s+Gallery$/i, '')
     .replace(/^Velvet Parlor\s*\/\s*Classic Club$/i, 'Velvet Club')
     .replace(/^Midnight\s+/i, '');
   const venueSpaceIdx = shortWorldName.indexOf(' ');
@@ -571,6 +588,84 @@ export function renderStartScreenHub(
         </button>
       `
       : '';
+
+  const careerPillHtml = (() => {
+    let bankroll = 1000;
+    let tourLabel = 'Park Bench Regular';
+    let bossCount = 0;
+    let hotStreakMult = 1;
+    try {
+      const api = SaveStoreApi as unknown as {
+        loadSaveState?: () => {
+          career?: {
+            defeatedVenueBosses?: string[];
+            hotStreakMultiplier?: number;
+          };
+          clubCareer?: {
+            defeatedVenueBosses?: string[];
+            hotStreakMultiplier?: number;
+          };
+        };
+        getCareerSnapshot?: (s?: unknown) => {
+          clubBankroll?: number;
+          tourStopName?: string;
+          careerTier?: string;
+          defeatedVenueBosses?: string[];
+          hotStreakMultiplier?: number;
+        };
+      };
+      const rawSave = typeof api.loadSaveState === 'function' ? api.loadSaveState() : undefined;
+      const snap =
+        typeof api.getCareerSnapshot === 'function'
+          ? api.getCareerSnapshot(rawSave)
+          : null;
+      if (snap && typeof snap.clubBankroll === 'number' && Number.isFinite(snap.clubBankroll)) {
+        bankroll = Math.max(0, Math.round(snap.clubBankroll));
+      }
+      const rawTour = snap?.tourStopName || snap?.careerTier;
+      if (rawTour && rawTour.trim()) {
+        tourLabel = rawTour.trim();
+      }
+      const bosses =
+        snap?.defeatedVenueBosses ??
+        rawSave?.career?.defeatedVenueBosses ??
+        rawSave?.clubCareer?.defeatedVenueBosses ??
+        [];
+      if (Array.isArray(bosses)) bossCount = Math.min(6, bosses.length);
+      const mult =
+        snap?.hotStreakMultiplier ??
+        rawSave?.career?.hotStreakMultiplier ??
+        rawSave?.clubCareer?.hotStreakMultiplier ??
+        1;
+      if (typeof mult === 'number' && Number.isFinite(mult) && mult > 1) {
+        hotStreakMult = mult;
+      }
+    } catch {
+      // Non-fatal in minimal test environments
+    }
+    const shortTour = tourLabel
+      .replace(/\s+Regular$/i, ' Tour')
+      .replace(/^Grandma's\s+/i, '');
+    return `
+      <button
+        type="button"
+        class="start-career-pill"
+        data-testid="start-career-pill"
+        data-folio-tab="career"
+        data-lobby-util="rules_daily"
+        aria-label="Club Career: $${bankroll.toLocaleString('en-US')} bankroll, ${esc(tourLabel)}, ${bossCount} of 6 Club Bosses defeated"
+      >
+        <span class="start-career-pill__gem" aria-hidden="true">◆</span>
+        <span class="start-career-pill__bank" data-testid="start-career-bankroll">$${bankroll.toLocaleString('en-US')}</span>
+        <span class="start-career-pill__sep" aria-hidden="true">·</span>
+        <span class="start-career-pill__tour">${esc(shortTour)}</span>
+        <span class="start-career-pill__sep" aria-hidden="true">·</span>
+        <span class="start-career-pill__bosses" data-testid="start-boss-trophies-count" title="${bossCount}/6 Venue Boss Trophies">♛ ${bossCount}/6</span>
+        ${hotStreakMult > 1 ? `<span class="start-career-pill__streak" data-testid="start-career-streak"><svg class="streak-flame-svg" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8.7 1.3c.2 2.2-1.4 3.5-2.3 4.8-.9 1.2-1.2 2.5-.6 3.7.4.8 1.2 1.3 2.1 1.3 1.4 0 2.3-1.1 2.1-2.5-.1-.7-.5-1.3-.9-1.8 1.5.5 2.9 1.9 2.9 4.1 0 2.3-1.9 4.1-4.3 4.1S3.4 13.2 3.4 10.6c0-2.5 1.8-4.7 3.3-6.5.9-1.1 1.6-2 2-2.8Z"/></svg> ${hotStreakMult}×</span>` : ''}
+        <span class="start-career-pill__arrow" aria-hidden="true">▸</span>
+      </button>
+    `;
+  })();
 
   const sideFor = (idx: number, activeIdx: number): 'left' | 'center' | 'right' => {
     if (idx === activeIdx) return 'center';
@@ -677,9 +772,12 @@ export function renderStartScreenHub(
               const dist = Math.abs(idx - featuredIdx);
               const zOrder = 24 - dist * 3;
               const coverUrl = getGameCoverArtUrl(b.id);
+              const isResumableThisGame = Boolean(
+                context.resumableMatch && context.resumableMatch.gameId === b.id,
+              );
               return `
                 <div
-                  class="collector-game-card-slot s4-game-slot ${isFeat ? 'is-featured' : ''}"
+                  class="collector-game-card-slot s4-game-slot ${isFeat ? 'is-featured' : ''} ${isResumableThisGame ? 'is-resumable-game' : ''}"
                   role="listitem"
                   data-card-slot="${b.id}"
                   data-fan-side="${side}"
@@ -709,6 +807,7 @@ export function renderStartScreenHub(
                       aria-hidden="true"
                     />
                     <span class="s4-game-card__scrim" aria-hidden="true"></span>
+                    ${isResumableThisGame ? '<span class="s4-game-card__resume-ribbon" aria-hidden="true">RESUME</span>' : ''}
                     <span class="s4-game-card__selected-pill" aria-hidden="true">★</span>
                     <span class="bookcloth-blade__seats s4-game-card__seats">${esc(b.seatLabel)}</span>
                     <span class="collector-game-card__atlas-seal sr-only" aria-hidden="true">${renderStartCardAtlasMarkup(b, atlasUrl, { omitImage: true })}</span>
@@ -745,6 +844,7 @@ export function renderStartScreenHub(
         </div>
 
         <div class="start-hub__controls-bar">
+          <div class="start-hub__career-row">${careerPillHtml}</div>
           <nav class="start-setup-bar" aria-label="Table Setup" data-testid="start-setup-bar">
             ${renderWorldHotspot({
               utilId: 'worlds',
@@ -783,10 +883,10 @@ export function renderStartScreenHub(
               type="button"
               class="start-setup-cta"
               data-testid="start-setup-btn"
-              aria-label="Setup and Rules for ${esc(featuredGame.title)}"
+              aria-label="Table Setup and Rules for ${esc(featuredGame.title)}"
             >
               <span class="start-setup-cta__icon" aria-hidden="true">${renderCornerTuneSvg()}</span>
-              <span class="start-setup-cta__label">Rules &amp; Setup</span>
+              <span class="start-setup-cta__label">Table Setup</span>
             </button>
           </div>
         </div>
@@ -1075,9 +1175,9 @@ export function renderStartScreenHub(
       }
       const wasAlreadyFeatured = featuredGame.id === gameId;
       setFeaturedGame(gameId, { playTick: !wasAlreadyFeatured, scrollIntoView: true });
-      if (wasAlreadyFeatured) {
-        callbacks.onSelectGame(gameId);
-      }
+      // Stage 5 #2: Tapping any game card immediately opens the Unified Match Setup Desk
+      // (Players, Explicit Seat Slots, Location, Deck, Rules & Deal).
+      callbacks.onSelectGame(gameId);
     });
 
     btn.addEventListener('focus', () => {

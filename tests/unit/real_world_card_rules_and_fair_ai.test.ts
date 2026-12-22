@@ -2471,7 +2471,7 @@ describe('4. 10-Animal Cast Alignment, Banter Integrity, Quick Reactions & Direc
       pip: 'Glimmer',
       aldous: 'Shelldon',
       bramwell: 'Hector',
-      rocco: 'Jinx',
+      rocco: 'Rocco',
       clover: 'Sunny',
       peacock: 'Beau',
       chameleon: 'Camille',
@@ -2547,7 +2547,7 @@ describe('4. 10-Animal Cast Alignment, Banter Integrity, Quick Reactions & Direc
       'human_react_good_game',
     ];
     expect(allTriggers).toHaveLength(51);
-    const bannedLegacy = /\b(Baroness|Captain Barnaby|Barnaby|Vesper|Mochi|Pip|Aldous|Bramwell|Rocco|Clover|monocle|waistcoat|bow tie|Victorian|You['’]s|You Wins)\b/;
+    const bannedLegacy = /\b(Baroness|Captain Barnaby|Barnaby|Vesper|Mochi|Pip|Aldous|Bramwell|Clover|monocle|waistcoat|bow tie|Victorian|You['’]s|You Wins)\b/;
     const highBitSeeds = [0, -1, -2147483648, 0x80000000, 0xdeadbeef, 0xffffffff];
 
     for (let i = 0; i < 510; i += 1) {

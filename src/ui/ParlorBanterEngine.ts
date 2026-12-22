@@ -3102,7 +3102,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
       ],
       c8_one_card_warning: [
         'ONE CARD LEFT!! Catch me if you can—spoiler, you can’t!',
-        'Last card! Sound the siren, Jinx is about to bolt!',
+        'Last card! Sound the siren, Rocco is about to bolt!',
       ],
       crazy_human_wild_eight: [
         'Wild suit flip! Hey, that’s MY move—I love it!',
@@ -3189,7 +3189,7 @@ const CHARACTER_VOICES: Readonly<Record<MascotId, CharacterVoiceBank>> = {
         'Ack, robbed of a sweet stack! Next clash is mine!',
       ],
       grudge_payback: [
-        'PAYBACK!! Told ya nobody pranks Jinx for free!',
+        'PAYBACK!! Told ya nobody pranks Rocco for free!',
         'Boom—receipt cashed! You poke me, I bounce right back!',
       ],
       winning_gloating: [
@@ -10728,7 +10728,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       gin_undercut: [
         'UNDERCUT!! Fooled ya with a grin!',
         'BOOM! Never trust a monkey’s fan!',
-        'Jinx undercut!! Best prank all night!',
+        'Rocco undercut!! Best prank all night!',
         'Lower deadwood—sprung the rail trap!',
         'Knocked right into monkey undercut!!',
         'BOOM!! Undercut bonus is ALL MINE!',
@@ -10823,7 +10823,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       ],
       c8_one_card_warning: [
         'ONE CARD LEFT!! Sound the siren!!',
-        'Last card—Jinx is about to bolt!',
+        'Last card—Rocco is about to bolt!',
         'Down to ONE!! Catch a monkey now!',
         'Single card waving off the chair rail!',
         'One left! Too fast for this table!',
@@ -10840,7 +10840,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
       crazy_human_draw_two: [
         'Draw-Two?! Prank war officially on!',
         'Extra cards—now I’m hunting back!',
-        'Hit with +{delta}?! More ammo for Jinx!',
+        'Hit with +{delta}?! More ammo for Rocco!',
         'Fine! Drawing +{delta}—payback next!',
         'Fat hand means bigger stunts coming!',
         'Challenge accepted! Watch the rebound!',
@@ -10851,7 +10851,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Alert!! One card left across wood!',
         'Block that exit—drop chaos fast!!',
         'Single card panic—bring the mayhem!',
-        'No free exit on Jinx’s watch!!',
+        'No free exit on Rocco’s watch!!',
       ],
       oldmaid_pluck_suspense: [
         'Hold {targetPoss} fan—grabbing sneaky!',
@@ -10866,7 +10866,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Matched {rankPlural}—slipped the trap!',
         'Two {rankPlural} gone at warp speed!',
         'Clean pair of {rankPlural}—slapped down!',
-        'Paired {rankPlural}—can’t catch Jinx!',
+        'Paired {rankPlural}—can’t catch Rocco!',
         'Dropped {rankPlural}—dancing on rail!',
       ],
       oldmaid_safe_escape: [
@@ -10907,7 +10907,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'BOOM! Dragged {aDelta}-card War pot!',
         'Boom! {delta} cards straight to my pile!',
         'Huge {delta}-card haul—rail dance!!',
-        'Every card of {delta} belongs to Jinx!',
+        'Every card of {delta} belongs to Rocco!',
       ],
       war_clash: [
         'Flip fast—let’s see real fireworks!',
@@ -10979,10 +10979,10 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Two-card 21—instant monkey magic!!',
         'Natural 21! Fastest heist in town!',
         'Blackjack off top—instant payout!!',
-        'Twenty-one flat! Nobody touches Jinx!',
+        'Twenty-one flat! Nobody touches Rocco!',
       ],
       grudge_payback: [
-        'PAYBACK!! Nobody pranks Jinx free!',
+        'PAYBACK!! Nobody pranks Rocco free!',
         'Receipt cashed—bounced right back!',
         'Boom! Told ya revenge hits fast!!',
         'Old grudge settled with fireworks!',
@@ -11046,7 +11046,7 @@ const MOBILE_ACTIVE_VOICES: Readonly<Record<MascotId, MobileVoiceBank>> = {
         'Thanks, pal—chair rail’s on fire!',
       ],
       human_react_no_way: [
-        'ALL THE WAY!! Never blink on Jinx!',
+        'ALL THE WAY!! Never blink on Rocco!',
         'YES way—bounced straight off walls!',
         'Believe it!! Pure monkey mayhem!',
         'Way!! Check the felt—happened live!',
@@ -13065,7 +13065,7 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
   rocco: {
     hit: [
       'ACK! Your Hook busted my {rankPlural}!',
-      'Double points?! You out-pranked Jinx!',
+      'Double points?! You out-pranked Rocco!',
       'Oof—your Hook snagged my {rankPlural}!',
       'Ow! Double-stakes Hook nailed me!',
       'Your Hook landed?! Chair-rail shock!!',
@@ -13073,7 +13073,7 @@ const HUMAN_HOOK_DEFENDER_MOBILE: Readonly<
     ],
     miss: [
       'HAHA! Hook whiffed—twenty free points!',
-      'No {rankPlural} here—Go Fish, +20 Jinx!',
+      'No {rankPlural} here—Go Fish, +20 Rocco!',
       'Dodged your Hook!! Free twenty bonus!!',
       'Dry Hook on {rankPlural}—prank payday!',
       'Hook missed clean! Twenty points mine!',
@@ -13218,7 +13218,7 @@ const HUMAN_HOOK_DEFENDER_DESKTOP: Readonly<
       'Double-stakes Hook right in the grin! Alright, alright—watch me bounce back with extra chaos!',
     ],
     miss: [
-      'HAHAHA!! Your Hook whiffed clean on {rankPlural}—Go Fish, and twenty counter-bonus points rain on Jinx!!',
+      'HAHAHA!! Your Hook whiffed clean on {rankPlural}—Go Fish, and twenty counter-bonus points rain on Rocco!!',
       'Zero {rankPlural} up on this chair rail!! Thanks for the twenty-point Hook prank payday!!',
       'Dodged that Hook like a circus trapeze—plus twenty counter-points and straight to the pond!',
     ],
@@ -17707,12 +17707,12 @@ const POKER_STARE_DOWN_OBSERVATIONS: Readonly<
     hollywood_reverse_tell: 'Hector stays utterly composed — no leak.',
   },
   rocco: {
-    nervous_avert: 'Jinx bounces on the chair rail, looking off.',
-    double_blink: 'Jinx blinks fast with a restless twitch.',
-    card_fidget: 'Jinx shuffles two chips erratically.',
-    calm_lock: 'Jinx suddenly stops moving — dead quiet.',
-    smug_slip: 'Jinx flashes a wicked sideways grin.',
-    hollywood_reverse_tell: 'Jinx grins wildly — bluff or monster?',
+    nervous_avert: 'Rocco bounces on the chair rail, looking off.',
+    double_blink: 'Rocco blinks fast with a restless twitch.',
+    card_fidget: 'Rocco shuffles two chips erratically.',
+    calm_lock: 'Rocco suddenly stops moving — dead quiet.',
+    smug_slip: 'Rocco flashes a wicked sideways grin.',
+    hollywood_reverse_tell: 'Rocco grins wildly — bluff or monster?',
   },
   clover: {
     nervous_avert: 'Sunny’s ears droop a bit; eyes dart down.',
@@ -17939,15 +17939,15 @@ const POKER_PAIR_ROASTS: Readonly<Record<string, readonly string[]>> = {
   'pip:vesper': ['Betting you’re hiding Queens, Cleo!', 'Hand over that chip stack, Cleo!'],
   'clover:vesper': ['Scary raise, Cleo—still sticking in!', 'Cleo’s got the poker face on—calling!'],
 
-  'aldous:rocco': ['Settle down, Jinx. Calling your noise.', 'Bouncing off the chair won’t win, Jinx.'],
-  'vesper:rocco': ['Another manic shove, Jinx? How dull.', 'Calm down, Jinx—calling effortlessly.'],
-  'bramwell:rocco': ['Jinx overbets half his rivers—call.', 'Wild sizing, Jinx. Math says call.'],
-  'mochi:rocco': ['Quit bouncing on the rail, Jinx—call.', 'All noise, no weight, Jinx. Raising.'],
-  'barnaby:rocco': ['Haha, let’s gamble Jinx—calling!', 'Jinx went crazy again—count me in!'],
-  'peacock:rocco': ['Chaos isn’t style, Jinx—re-raise!', 'Dreadful manners, Jinx! Raising you!'],
-  'chameleon:rocco': ['Predictable chaos, Jinx. Trapping you.', 'Spotted your bluff pace, Jinx—call.'],
-  'clover:rocco': ['Jinx is going wild again—love it!', 'Big pile, Jinx! Gotta see what you got!'],
-  'pip:rocco': ['Hands off my chip vault, Jinx!', 'No way you’re stealing this pot, Jinx!'],
+  'aldous:rocco': ['Settle down, Rocco. Calling your noise.', 'Bouncing off the chair won’t win, Rocco.'],
+  'vesper:rocco': ['Another manic shove, Rocco? How dull.', 'Calm down, Rocco—calling effortlessly.'],
+  'bramwell:rocco': ['Rocco overbets half his rivers—call.', 'Wild sizing, Rocco. Math says call.'],
+  'mochi:rocco': ['Quit bouncing on the rail, Rocco—call.', 'All noise, no weight, Rocco. Raising.'],
+  'barnaby:rocco': ['Haha, let’s gamble Rocco—calling!', 'Rocco went crazy again—count me in!'],
+  'peacock:rocco': ['Chaos isn’t style, Rocco—re-raise!', 'Dreadful manners, Rocco! Raising you!'],
+  'chameleon:rocco': ['Predictable chaos, Rocco. Trapping you.', 'Spotted your bluff pace, Rocco—call.'],
+  'clover:rocco': ['Rocco is going wild again—love it!', 'Big pile, Rocco! Gotta see what you got!'],
+  'pip:rocco': ['Hands off my chip vault, Rocco!', 'No way you’re stealing this pot, Rocco!'],
 
   'barnaby:aldous': ['Hold up—Shelldon ACTUALLY bet?! Run!!', 'Shelldon woke up—must be pocket Aces!'],
   'rocco:aldous': ['Shelldon finally played a hand—raise!!', 'Too slow, Shelldon—stealing your pot!!'],

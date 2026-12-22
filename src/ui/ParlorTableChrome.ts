@@ -7,7 +7,7 @@ import {
   getRankShortLabel,
   getSuitSymbol,
 } from '../core/catalog';
-import type { CameraMode, Card, HandednessMode, Rank, Suit } from '../core/types';
+import type { CameraMode, Card, HandednessMode, PlayerTableEmoteId, Rank, Suit } from '../core/types';
 import {
   snapChipBetAmount,
   type CompletedTrickHold,
@@ -48,7 +48,7 @@ import {
   resolveBroadcastCameraViewMode,
   type CameraIntensityMode,
 } from '../presentation/BroadcastDirector';
-import { resolveCameraViewMode } from '../storage/saveStore';
+import { loadSaveState, resolveCameraViewMode } from '../storage/saveStore';
 import {
   getPlayerChatCategories,
   resolvePlayerChatPhrase,
@@ -60,8 +60,11 @@ import {
   resolveActiveBroadcastStyle,
   type FolioTabId,
 } from './ParlorFolios';
+import { MUSIC_TRACKS, type MusicTrackDef } from '../audio/manifest';
+import type { MusicLoopMode } from '../audio/AudioEngine';
 
-export type TableConsolePopoverId = 'hint' | 'log' | 'pairs' | null;
+export type TableConsolePopoverId = 'hint' | 'log' | 'pairs' | 'music' | null;
+export type { PlayerTableEmoteId };
 
 export interface SeatScreenRect {
   minX: number;
@@ -80,7 +83,17 @@ let pokerBetDrawerOpen = false;
 let pokerDraftBetAmount = 0;
 let pokerLastTurnSig = '';
 let bjLastWagerAmount = 25;
+let inGameMusicDrawerOpen = false;
+let inGameMusicSelectedIndex = 0;
+let inGameMusicPausedLocal = false;
+let inGameMusicLoopLocal: MusicLoopMode = 'radio';
+let tableEmoteStripOpen = false;
+let tableEmoteCooldownUntil = 0;
+let lastTriggeredTableEmote: PlayerTableEmoteId | null = null;
+const TABLE_EMOTE_COOLDOWN_MS = 1800;
 const latestChromeStateByRoot = new WeakMap<HTMLElement, ParlorTableChromeState>();
+const broadcastRootObserverByRoot = new WeakMap<HTMLElement, MutationObserver>();
+let broadcastObserverResyncRaf = 0;
 let activeQuickReactDismissController: AbortController | null = null;
 const quickReactDismissedEvents = new WeakSet<Event>();
 
@@ -124,6 +137,10 @@ export function resetCasinoChromeTransientState(): void {
   pokerBetDrawerOpen = false;
   pokerDraftBetAmount = 0;
   pokerLastTurnSig = '';
+  inGameMusicDrawerOpen = false;
+  tableEmoteStripOpen = false;
+  tableEmoteCooldownUntil = 0;
+  lastTriggeredTableEmote = null;
 }
 
 export function isPokerBetDrawerOpen(): boolean {
@@ -330,6 +347,25 @@ export function resolveWarStepPromptInfo(visual: TableSceneVisualState): WarStep
     };
   }
 
+  const war4 = visual.warFourthCardReveal;
+  const awaitingWarSpoils = Boolean(visual.awaitingWarCollect || war4?.awaitingSpoilsCollect);
+  if (awaitingWarSpoils) {
+    const count = Math.max(
+      2,
+      war4?.spoilsCount ?? visual.pendingWarCollectCount ?? wts?.spoilsWon ?? 0,
+    );
+    const callout = formatWarSpoilsCallout(visual) ?? `WAR SPOILS (+${count} CARDS)`;
+    const cta = war4?.collectCtaLabel?.trim() || `Collect +${count} Cards ▸`;
+    return {
+      mode: 'spoils_reveal',
+      ctaLabel: cta,
+      compactCtaLabel: `Collect +${count} ▸`,
+      whisperText: `${callout} · Tap to collect`,
+      srPondLabel: cta,
+      spoilsCallout: callout,
+    };
+  }
+
   const isSpoilsReveal =
     (Boolean(wts?.active) && wts?.stage === 'war_resolved') ||
     visual.warChoreography?.stage === 'spoils_reveal';
@@ -383,6 +419,17 @@ export interface ParlorTableChromeState {
   stareDownHintRetired?: boolean;
   /** True while BroadcastDirector is displaying a 3D Split-Screen duel (suppresses bottom hole-card squeeze hint). */
   splitScreenActive?: boolean;
+  /** Stage 5 #4: Live music station snapshot for 1-tap in-game jukebox switcher. */
+  musicState?: {
+    currentTrackId?: string;
+    currentTrackTitle?: string;
+    currentTrackGenre?: string;
+    currentTrackIndex?: number;
+    isPaused?: boolean;
+    loopMode?: MusicLoopMode;
+    ownMusicMode?: boolean;
+    tracks?: readonly MusicTrackDef[];
+  } | null;
 }
 
 export interface ParlorTableChromeCallbacks {
@@ -454,6 +501,17 @@ export interface ParlorTableChromeCallbacks {
   onBlackjackInsurance?: (take: boolean, evenMoney?: boolean) => void;
   onBlackjackSurrender?: () => void;
   onBlackjackRebuy?: (amountChips?: number) => void;
+  /** Stage 5 #4: 1-Tap In-Game Music Station Switcher callbacks. */
+  onToggleMusicPopover?: () => void;
+  onSelectMusicTrack?: (index: number) => void;
+  onPrevMusicTrack?: () => void;
+  onNextMusicTrack?: () => void;
+  onToggleMusicPause?: () => void;
+  onSetMusicLoopMode?: (mode: MusicLoopMode) => void;
+  /** Stage 5 #13: War 4th-card face-up spoils tap-to-collect callback (falls back to onPrimaryCoin). */
+  onCollectWarSpoils?: () => void;
+  /** Superstar Wave Pillar 4: Silent 1-tap physical player Table-Emote callback (`tap_felt | tip_hat | bluff_stare | chip_riffle`). */
+  onTriggerTableEmote?: (emote: PlayerTableEmoteId) => void;
 }
 
 const CASINO_SVG_FAST_FORWARD = `<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l7 6-7 6V6Z"/><path d="M13 6l7 6-7 6V6Z"/></svg>`;
@@ -2763,7 +2821,7 @@ export function renderParlorTableChrome(
   );
 
   const pokerSqueezeHintHtml = showPokerSqueezeHint
-    ? `<div class="poker-squeeze-hint" data-testid="poker-squeeze-hint" role="status">↑ Peel hole-card corners to peek</div>`
+    ? `<div class="poker-squeeze-hint" data-testid="poker-squeeze-hint" role="status">↑ Peel or tap hole cards to peek</div>`
     : '';
 
   const pokerFreeCheckWhisperHtml =
@@ -2939,12 +2997,41 @@ export function renderParlorTableChrome(
   const pokerActionDockHtml = (() => {
     if (!showPokerActionDock || !pokerHud) return '';
     const fmtChips = formatCasinoChips;
-    const scrubSpan = Math.max(1, pokerMaxRaise - pokerMinRaise);
-    const scrubPct =
-      pokerMaxRaise <= pokerMinRaise
-        ? 100
-        : Math.max(0, Math.min(100, ((pokerDraftBetAmount - pokerMinRaise) / scrubSpan) * 100));
-    const isAllInThreshold = scrubPct >= 88 || pokerDraftBetAmount >= pokerMaxRaise;
+    // [Stage 5 #8] Non-Linear Piecewise Precision Poker Bet Curve + Exact Blind-Step `−`/`+` Steppers
+    // Solves Producer's Pixel 11 Pro XL note ("started at $10, couldn't get it to $20 — jumped to $65 then $100!"):
+    // First 58% of slider travel glides smoothly across `Min -> max(Min + 12*step, 2×Pot)` in exact `1 SB` (`$5`) increments;
+    // upper 36% scales quadratically up to `All-In` (`>= 94%` locks All-In).
+    const blindsParts = pokerHud.blindsLabel?.match(/\$?([\d,]+)\s*\/\s*\$?([\d,]+)/);
+    const parsedSmallBlind = blindsParts ? Number(blindsParts[1].replace(/,/g, '')) : 0;
+    const pokerFineStep =
+      Number.isFinite(parsedSmallBlind) && parsedSmallBlind >= 1
+        ? Math.max(1, Math.round(parsedSmallBlind))
+        : pokerMinRaise >= 100
+          ? 25
+          : 5;
+    const pokerPotPivotRaw = Math.max(
+      pokerMinRaise + pokerFineStep * 12,
+      Math.round(((pokerHud.toCall ?? 0) + Math.max(pokerHud.potSize ?? 0, pokerFineStep * 4)) * 2 / pokerFineStep) *
+        pokerFineStep,
+    );
+    const pokerFineCap = Math.min(pokerMaxRaise, Math.max(pokerMinRaise, pokerPotPivotRaw));
+    const POKER_FINE_RATIO = 0.58;
+    const POKER_ALLIN_RATIO = 0.94;
+    const pokerAmountToRatio01 = (amt: number): number => {
+      if (pokerMaxRaise <= pokerMinRaise) return 1;
+      const clampedAmt = Math.max(pokerMinRaise, Math.min(pokerMaxRaise, amt));
+      if (clampedAmt >= pokerMaxRaise) return 1;
+      if (pokerFineCap <= pokerMinRaise || pokerFineCap >= pokerMaxRaise) {
+        return Math.min(POKER_ALLIN_RATIO - 0.01, (clampedAmt - pokerMinRaise) / Math.max(1, pokerMaxRaise - pokerMinRaise) * POKER_ALLIN_RATIO);
+      }
+      if (clampedAmt <= pokerFineCap) {
+        return ((clampedAmt - pokerMinRaise) / Math.max(1, pokerFineCap - pokerMinRaise)) * POKER_FINE_RATIO;
+      }
+      const upperT = (clampedAmt - pokerFineCap) / Math.max(1, pokerMaxRaise - pokerFineCap);
+      return POKER_FINE_RATIO + Math.pow(Math.max(0, Math.min(1, upperT)), 1 / 1.65) * (POKER_ALLIN_RATIO - POKER_FINE_RATIO);
+    };
+    const scrubPct = pokerAmountToRatio01(pokerDraftBetAmount) * 100;
+    const isAllInThreshold = pokerDraftBetAmount >= pokerMaxRaise || scrubPct >= POKER_ALLIN_RATIO * 100;
     const effectiveConfirmAmount = isAllInThreshold ? pokerMaxRaise : pokerDraftBetAmount;
     const confirmLabel = isAllInThreshold
       ? `ALL-IN ${fmtChips(effectiveConfirmAmount)} ▸`
@@ -2952,7 +3039,7 @@ export function renderParlorTableChrome(
     const betDrawerHtml =
       pokerHud.canBetOrRaise && !pokerHud.canRebuy
         ? `
-          <div class="poker-bet-drawer ${pokerBetDrawerOpen ? 'is-open' : ''} ${isAllInThreshold ? 'is-allin-threshold' : ''}" data-testid="poker-bet-drawer" role="region" aria-label="Bet or Raise Sizing">
+          <div class="poker-bet-drawer ${pokerBetDrawerOpen ? 'is-open' : ''} ${isAllInThreshold ? 'is-allin-threshold' : ''}" data-testid="poker-bet-drawer" data-poker-fine-step="${pokerFineStep}" data-poker-fine-cap="${pokerFineCap}" role="region" aria-label="Bet or Raise Sizing">
             ${pokerRaiseCardsPillHtml}
             <div class="poker-bet-drawer__header">
               <span class="poker-bet-drawer__amount" data-testid="poker-bet-drawer-amount">${fmtChips(effectiveConfirmAmount)}</span>
@@ -2976,23 +3063,43 @@ export function renderParlorTableChrome(
                 )
                 .join('')}
             </div>
-            <div
-              class="poker-bet-scrub ${isAllInThreshold ? 'is-allin-threshold' : ''}"
-              data-poker-scrub="1"
-              data-testid="poker-bet-scrub"
-              role="slider"
-              tabindex="0"
-              aria-label="Bet Amount Scrub Rail"
-              aria-valuemin="${pokerMinRaise}"
-              aria-valuemax="${pokerMaxRaise}"
-              aria-valuenow="${effectiveConfirmAmount}"
-              aria-valuetext="${fmtChips(effectiveConfirmAmount)}"
-              style="--scrub-pct:${scrubPct.toFixed(2)}%;"
-            >
-              <div class="poker-bet-scrub__track">
-                <div class="poker-bet-scrub__fill"></div>
-                <div class="poker-bet-scrub__thumb"></div>
+            <div class="poker-bet-scrub-row" data-testid="poker-bet-scrub-row">
+              <button
+                type="button"
+                class="poker-bet-step-btn poker-bet-step-btn--down"
+                data-poker-step="-1"
+                data-testid="poker-bet-step-down"
+                aria-label="Decrease bet by ${fmtChips(pokerFineStep)}"
+                title="Decrease by ${fmtChips(pokerFineStep)}"
+                ${effectiveConfirmAmount <= pokerMinRaise ? 'disabled' : ''}
+              >−</button>
+              <div
+                class="poker-bet-scrub ${isAllInThreshold ? 'is-allin-threshold' : ''}"
+                data-poker-scrub="1"
+                data-testid="poker-bet-scrub"
+                role="slider"
+                tabindex="0"
+                aria-label="Bet Amount Scrub Rail"
+                aria-valuemin="${pokerMinRaise}"
+                aria-valuemax="${pokerMaxRaise}"
+                aria-valuenow="${effectiveConfirmAmount}"
+                aria-valuetext="${fmtChips(effectiveConfirmAmount)}"
+                style="--scrub-pct:${scrubPct.toFixed(2)}%;"
+              >
+                <div class="poker-bet-scrub__track">
+                  <div class="poker-bet-scrub__fill"></div>
+                  <div class="poker-bet-scrub__thumb"></div>
+                </div>
               </div>
+              <button
+                type="button"
+                class="poker-bet-step-btn poker-bet-step-btn--up"
+                data-poker-step="1"
+                data-testid="poker-bet-step-up"
+                aria-label="Increase bet by ${fmtChips(pokerFineStep)}"
+                title="Increase by ${fmtChips(pokerFineStep)}"
+                ${effectiveConfirmAmount >= pokerMaxRaise ? 'disabled' : ''}
+              >+</button>
             </div>
           </div>
         `
@@ -3202,7 +3309,48 @@ export function renderParlorTableChrome(
     }
     if (!bjHud.playerHandTotals || bjHud.playerHandTotals.length === 0) return '';
     const isSplit = bjHud.playerHandTotals.length > 1;
+    const bjSnapTablemates = visual.blackjackBroadcastSnapshot?.tablemates ?? [];
+    const tablemateBadgesHtml =
+      bjHud.phase !== 'dealer_peek' && bjSnapTablemates.length > 0
+        ? `
+          <div class="bj-tablemate-totals-row" data-testid="bj-tablemate-totals-row">
+            ${bjSnapTablemates
+              .map((tm) => {
+                const h = tm.hands?.[0];
+                const totText = h
+                  ? h.isNaturalBlackjack
+                    ? 'BJ 21'
+                    : h.status === 'busted' || h.total > 21
+                      ? `${h.total} BUST`
+                      : `${h.isSoft ? 'Soft ' : ''}${h.total}`
+                  : '';
+                const outText =
+                  bjHud.phase === 'hand_over' && h?.outcome
+                    ? h.outcome === 'win' || h.outcome === 'blackjack'
+                      ? ' · WIN'
+                      : h.outcome === 'push'
+                        ? ' · PUSH'
+                        : h.outcome === 'surrender'
+                          ? ' · SURR'
+                          : ' · LOSE'
+                    : '';
+                const outcomeCls =
+                  bjHud.phase === 'hand_over' && h?.outcome
+                    ? h.outcome === 'win' || h.outcome === 'blackjack'
+                      ? 'is-win'
+                      : h.outcome === 'push'
+                        ? 'is-push'
+                        : 'is-loss'
+                    : '';
+                const label = `${compactName(tm.name)}${totText ? ` · ${totText}` : ''}${outText}`;
+                return `<span class="bj-tablemate-pill ${outcomeCls}" data-testid="bj-tablemate-total-${esc(tm.seatId)}">${esc(label)}</span>`;
+              })
+              .join('')}
+          </div>
+        `
+        : '';
     return `
+      ${tablemateBadgesHtml}
       <div class="bj-player-totals-row" data-testid="bj-player-totals-row" style="display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;">
         ${bjHud.playerHandTotals
           .map((ht) => {
@@ -3327,14 +3475,123 @@ export function renderParlorTableChrome(
         visual.gameId === 'poker_holdem' && /^YOU WIN \+\$/i.test(spec.headline.trim())
           ? spec.headline.trim().replace(/^YOU WIN \+/i, 'YOU WIN · NET +')
           : spec.headline;
+      const pointTicksHtml =
+        spec.perCardPointTicks && spec.perCardPointTicks.length > 0
+          ? `<div class="hand-outcome-ceremony__point-ticks" data-testid="ceremony-point-ticks">${spec.perCardPointTicks
+              .slice(0, 6)
+              .map(
+                (pt) =>
+                  `<span class="hand-outcome-ceremony__tick-pill">${esc(pt.label)} <strong>${pt.points > 0 ? `+${pt.points}` : pt.points}</strong></span>`,
+              )
+              .join('')}</div>`
+          : '';
+      const careerTickHtml = (() => {
+        const parts: string[] = [];
+        if (spec.payoutLabel && spec.payoutLabel.trim()) {
+          parts.push(spec.payoutLabel.trim());
+        } else if (typeof spec.payoutChips === 'number' && spec.payoutChips !== 0) {
+          parts.push(
+            spec.payoutChips > 0
+              ? `Club +${formatCasinoChips(spec.payoutChips)}`
+              : `Club -${formatCasinoChips(Math.abs(spec.payoutChips))}`,
+          );
+        }
+        if (typeof spec.careerBankrollAfter === 'number' && Number.isFinite(spec.careerBankrollAfter)) {
+          parts.push(`Bankroll ${formatCasinoChips(spec.careerBankrollAfter)}`);
+        }
+        if (spec.careerTierLabel && spec.careerTierLabel.trim()) {
+          parts.push(spec.careerTierLabel.trim());
+        }
+        if (parts.length === 0) return '';
+        return `<div class="hand-outcome-ceremony__career-tick" data-testid="ceremony-career-tick"><span class="hand-outcome-ceremony__career-gem" aria-hidden="true">◆</span><span>${esc(parts.join(' · '))}</span></div>`;
+      })();
+
+      const isSpecMatchOver = Boolean(spec.isMatchOver || state.isMatchOver || visual.phase === 'match_over');
+      if (isSpecMatchOver && spec.podiumStandings && spec.podiumStandings.length > 0) {
+        const podiumRowsHtml = spec.podiumStandings
+          .slice(0, 4)
+          .map((row) => {
+            const medal = row.rank === 1 ? '1ST' : row.rank === 2 ? '2ND' : row.rank === 3 ? '3RD' : `${row.rank}TH`;
+            const rankTone = row.rank === 1 ? 'is-gold' : row.rank === 2 ? 'is-silver' : row.rank === 3 ? 'is-bronze' : '';
+            const avatarHtml = row.isHuman
+              ? `<span class="match-podium-row__avatar match-podium-row__avatar--hero" aria-hidden="true">★</span>`
+              : (() => {
+                  const av = resolveMascotAvatarImgSrc(row.mascotId ?? 'barnaby', row.name);
+                  return `<span class="match-podium-row__avatar" aria-hidden="true"><img src="${esc(av.src)}" data-offline-fallback="${esc(av.fallback)}" alt="" /></span>`;
+                })();
+            return `
+              <div class="match-podium-row ${row.isWinner ? 'is-winner' : ''} ${row.isHuman ? 'is-human' : ''}" data-podium-rank="${row.rank}">
+                <span class="match-podium-row__rank ${rankTone}">${medal}</span>
+                ${avatarHtml}
+                <span class="match-podium-row__name">${esc(compactName(row.name))}</span>
+                <span class="match-podium-row__score">${esc(row.scoreText)}</span>
+              </div>
+            `;
+          })
+          .join('');
+        return `
+          <div class="hand-outcome-ceremony match-podium-card ${toneCls}" data-testid="match-podium-card" data-hero-outcome="${esc(spec.heroOutcome)}" role="status" aria-live="polite">
+            <div class="hand-outcome-ceremony__head">
+              <span class="hand-outcome-ceremony__headline">${esc(displayHeadline)}</span>
+              ${spec.matchHighlight ? `<span class="match-podium-card__highlight" data-testid="match-podium-highlight">${esc(spec.matchHighlight)}</span>` : ''}
+            </div>
+            ${spec.reasonLine ? `<div class="hand-outcome-ceremony__reason">${esc(spec.reasonLine)}</div>` : ''}
+            <div class="match-podium-list" data-testid="match-podium-list">${podiumRowsHtml}</div>
+            ${careerTickHtml}
+            <div class="match-podium-actions">
+              <button type="button" class="match-podium-btn match-podium-btn--primary" data-podium-rematch="1" data-testid="podium-rematch-btn">Rematch</button>
+              <button type="button" class="match-podium-btn" data-podium-setup="1" data-testid="podium-setup-btn">Change Setup</button>
+              <button type="button" class="match-podium-btn" data-podium-home="1" data-testid="podium-home-btn">Club Home</button>
+            </div>
+          </div>
+        `;
+      }
+
+      const specExt = spec as typeof spec & {
+        bountyLabel?: string | null;
+        tapeBreakdownLine?: string | null;
+        hotStreakCount?: number;
+        hotStreakMultiplier?: number;
+      };
+      const bountyStampHtml =
+        specExt.bountyLabel && specExt.bountyLabel.trim()
+          ? `<div class="hand-outcome-ceremony__bounty-stamp" data-testid="ceremony-bounty-stamp">${esc(specExt.bountyLabel.trim())}</div>`
+          : '';
+      const streakMultCeremony =
+        typeof specExt.hotStreakMultiplier === 'number' && specExt.hotStreakMultiplier > 1
+          ? specExt.hotStreakMultiplier
+          : 0;
+      const streakFlameSvg =
+        '<svg class="streak-flame-svg" viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M8.7 1.3c.2 2.2-1.4 3.5-2.3 4.8-.9 1.2-1.2 2.5-.6 3.7.4.8 1.2 1.3 2.1 1.3 1.4 0 2.3-1.1 2.1-2.5-.1-.7-.5-1.3-.9-1.8 1.5.5 2.9 1.9 2.9 4.1 0 2.3-1.9 4.1-4.3 4.1S3.4 13.2 3.4 10.6c0-2.5 1.8-4.7 3.3-6.5.9-1.1 1.6-2 2-2.8Z"/></svg>';
+      const ceremonyStreakBadgeHtml =
+        streakMultCeremony > 1
+          ? `<span class="hand-outcome-ceremony__streak-tag" data-testid="ceremony-streak-badge">${streakFlameSvg}<span>${streakMultCeremony}× HOT STREAK</span></span>`
+          : '';
+      const tapeReadHtml =
+        specExt.tapeBreakdownLine && specExt.tapeBreakdownLine.trim()
+          ? `<div class="hand-outcome-ceremony__tape-read" data-testid="ceremony-tape-read">${esc(specExt.tapeBreakdownLine.trim())}</div>`
+          : '';
+
+      const showExplicitNextHandBtn = Boolean(
+        !isSpecMatchOver &&
+          spec.holdUntilPlayerTap &&
+          !bjWagerDockHtml &&
+          visual.phase === 'hand_over',
+      );
       return `
         <div class="hand-outcome-ceremony ${toneCls}" data-testid="hand-outcome-ceremony" data-hero-outcome="${esc(spec.heroOutcome)}"${bustCompatAttr} role="status" aria-live="polite">
+          ${bountyStampHtml}
           <div class="hand-outcome-ceremony__head">
             <span class="hand-outcome-ceremony__headline${!spec.reasonLine ? bustCls : ''}"${!spec.reasonLine ? bustTestAttrs : ''}>${esc(displayHeadline)}</span>
+            ${ceremonyStreakBadgeHtml}
             ${showSeparateDelta ? `<span class="hand-outcome-ceremony__delta">${esc(spec.heroDeltaLabel ?? '')}</span>` : ''}
+            ${showExplicitNextHandBtn ? `<button type="button" class="hand-outcome-ceremony__next-btn" data-ceremony-next-hand="1" data-testid="ceremony-next-hand-btn">Next Hand ▸</button>` : ''}
           </div>
           ${spec.reasonLine ? `<div class="hand-outcome-ceremony__reason${bustCls}"${bustTestAttrs}>${esc(spec.reasonLine)}</div>` : ''}
+          ${pointTicksHtml}
           ${cardsHtml}
+          ${careerTickHtml}
+          ${tapeReadHtml}
         </div>
       `;
     }
@@ -3538,6 +3795,30 @@ export function renderParlorTableChrome(
     `;
   })();
 
+  // Stage 5 #13: Classic War 4th-card split reveal + face-up spoils tap-to-collect CTA
+  const warSpoilsCollectDockHtml = (() => {
+    if (visual.gameId !== 'classic_war' || showdownActive || activePopover !== null) return '';
+    const war4 = visual.warFourthCardReveal;
+    const isAwaiting = Boolean(visual.awaitingWarCollect || war4?.awaitingSpoilsCollect);
+    if (!isAwaiting) return '';
+    const count = Math.max(2, war4?.spoilsCount ?? visual.pendingWarCollectCount ?? 0);
+    const ctaLabel = war4?.collectCtaLabel?.trim() || `Collect +${count} Cards ▸`;
+    const clashLine = war4
+      ? `${war4.winnerId === 'human' ? 'YOU WIN WAR' : `${firstWordName(war4.winnerName).toUpperCase()} WINS WAR`} · ${formatCardBadge(war4.heroCard)} vs ${formatCardBadge(war4.rivalCard)}`
+      : formatWarSpoilsCallout(visual) ?? `WAR SPOILS READY (+${count} CARDS)`;
+    return `
+      <div class="war-spoils-collect-bar" data-testid="war-spoils-collect-bar" role="status" aria-live="polite">
+        <span class="war-spoils-collect-bar__clash">${esc(clashLine)}</span>
+        <button
+          type="button"
+          class="war-collect-btn"
+          data-war-collect-spoils="1"
+          data-testid="war-collect-spoils-btn"
+        >${esc(ctaLabel)}</button>
+      </div>
+    `;
+  })();
+
   const hasCasinoDockContent = Boolean(
     pokerSqueezeHintHtml ||
       pokerFreeCheckWhisperHtml ||
@@ -3550,6 +3831,7 @@ export function renderParlorTableChrome(
       pokerActionDockHtml ||
       bjSideBetBurstHtml ||
       bjDealerBustBannerHtml ||
+      warSpoilsCollectDockHtml ||
       bjCutCardWhisperHtml ||
       bjDoublePeelHtml ||
       bjInsuranceBarHtml ||
@@ -3584,6 +3866,7 @@ export function renderParlorTableChrome(
         ${hasActiveOutcomeCeremony ? '' : pokerHandRankPillHtml}
         ${bjSideBetBurstHtml}
         ${bjDealerBustBannerHtml}
+        ${warSpoilsCollectDockHtml}
         ${bjCutCardWhisperHtml}
         ${bjDoublePeelHtml}
         ${bjPlayerTotalsStripHtml}
@@ -3632,7 +3915,8 @@ export function renderParlorTableChrome(
       bjHud?.dealerPeekBeat === 'peeking_ace' ||
       bjHud?.dealerPeekBeat === 'peeking_ten' ||
       Boolean(pokerRiverSweatHtml) ||
-      Boolean(pokerFoldSkipBarHtml));
+      Boolean(pokerFoldSkipBarHtml) ||
+      Boolean(warSpoilsCollectDockHtml));
   const isWarWhisperWrap = visual.gameId === 'classic_war' || whisper.text.length > 32;
   const isCompactPrompt =
     !whisper.isRejection &&
@@ -3673,8 +3957,87 @@ export function renderParlorTableChrome(
     .filter(Boolean)
     .join(' ');
   const isMatchOver = Boolean(state.isMatchOver || visual.phase === 'match_over');
+  const effectiveMusicPopoverOpen = activePopover === 'music' || (activePopover === null && inGameMusicDrawerOpen);
+  if (activePopover !== null && activePopover !== 'music') {
+    inGameMusicDrawerOpen = false;
+  }
+  const musicTracksList: readonly MusicTrackDef[] =
+    state.musicState?.tracks && state.musicState.tracks.length > 0
+      ? state.musicState.tracks
+      : MUSIC_TRACKS;
+  const resolvedMusicIdx = (() => {
+    if (typeof state.musicState?.currentTrackIndex === 'number' && state.musicState.currentTrackIndex >= 0) {
+      return state.musicState.currentTrackIndex % Math.max(1, musicTracksList.length);
+    }
+    if (state.musicState?.currentTrackId) {
+      const idx = musicTracksList.findIndex((t) => t.id === state.musicState?.currentTrackId);
+      if (idx >= 0) return idx;
+    }
+    return inGameMusicSelectedIndex % Math.max(1, musicTracksList.length);
+  })();
+  inGameMusicSelectedIndex = resolvedMusicIdx;
+  const resolvedMusicPaused =
+    typeof state.musicState?.isPaused === 'boolean' ? state.musicState.isPaused : inGameMusicPausedLocal;
+  const resolvedMusicLoop: MusicLoopMode =
+    state.musicState?.loopMode ?? inGameMusicLoopLocal;
+  const activeMusicTrack = musicTracksList[resolvedMusicIdx] ?? musicTracksList[0];
+
+  const renderMusicPopoverInnerHtml = (): string => {
+    const curTr = musicTracksList[inGameMusicSelectedIndex % Math.max(1, musicTracksList.length)] ?? activeMusicTrack;
+    const isLoopOne = resolvedMusicLoop === 'loop_one';
+    return `
+      <div class="parlor-popover__head">
+        <div>
+          <span class="parlor-popover__kicker"><span class="music-onair-dot ${resolvedMusicPaused ? 'is-paused' : ''}" aria-hidden="true"></span>CLUB RADIO · ${musicTracksList.length} STATIONS</span>
+          <div class="parlor-popover__subkicker" data-testid="table-music-now-playing">${esc(curTr?.title ?? 'Lounge Radio')}${curTr?.genre ? ` · ${esc(curTr.genre)}` : ''}</div>
+        </div>
+        <button type="button" class="parlor-popover__close" data-close-music-popover="1" aria-label="Close Music Switcher">Close</button>
+      </div>
+      <div class="music-popover-controls" role="group" aria-label="Music Transport">
+        <button type="button" class="music-popover-ctrl-btn" data-music-prev="1" data-testid="table-music-prev" aria-label="Previous Station">◀</button>
+        <button type="button" class="music-popover-ctrl-btn music-popover-ctrl-btn--play" data-music-pause="1" data-testid="table-music-pause" aria-label="${resolvedMusicPaused ? 'Resume Music' : 'Pause Music'}">${resolvedMusicPaused ? '▶ Play' : '❚❚ Pause'}</button>
+        <button type="button" class="music-popover-ctrl-btn" data-music-next="1" data-testid="table-music-next" aria-label="Next Station">▶</button>
+        <button type="button" class="music-popover-ctrl-btn music-popover-ctrl-btn--loop ${isLoopOne ? 'is-selected' : ''}" data-music-loop="1" data-testid="table-music-loop" aria-pressed="${isLoopOne ? 'true' : 'false'}">${isLoopOne ? 'Loop 1' : 'Radio'}</button>
+      </div>
+      <div class="parlor-popover__scroll music-popover-stations" role="listbox" aria-label="14 Radio Stations" data-testid="table-music-station-list">
+        ${musicTracksList
+          .map((tr, idx) => {
+            const isSel = idx === inGameMusicSelectedIndex;
+            return `
+              <button
+                type="button"
+                role="option"
+                class="music-popover-station-row ${isSel ? 'is-selected' : ''}"
+                data-music-select="${idx}"
+                data-testid="table-music-track-${idx}"
+                aria-selected="${isSel ? 'true' : 'false'}"
+              >
+                <span class="music-popover-station-row__num">${String(idx + 1).padStart(2, '0')}</span>
+                <span class="music-popover-station-row__meta">
+                  <span class="music-popover-station-row__title">${esc(tr.title)}</span>
+                  ${tr.genre ? `<span class="music-popover-station-row__genre">${esc(tr.genre)}</span>` : ''}
+                </span>
+                ${
+                  isSel
+                    ? `<span class="music-popover-station-row__playing" data-testid="table-music-playing-badge">${resolvedMusicPaused ? '❚❚ PAUSED' : '♪ PLAYING'}</span>`
+                    : ''
+                }
+              </button>
+            `;
+          })
+          .join('')}
+      </div>
+    `;
+  };
+
   let popoverHtml = '';
-  if (activePopover === 'hint') {
+  if (effectiveMusicPopoverOpen) {
+    popoverHtml = `
+      <aside class="parlor-popover parlor-popover--music ${popoverSeatModifiers}" role="dialog" aria-label="Club Radio and Station Switcher" data-testid="table-music-popover">
+        ${renderMusicPopoverInnerHtml()}
+      </aside>
+    `;
+  } else if (activePopover === 'hint') {
     const hint = activeHint ?? visual.structuredHint;
     if (hint) {
       const cleanHintTitle = (hint.title ?? '')
@@ -4476,6 +4839,55 @@ export function renderParlorTableChrome(
         return 'THE CLASSICS';
     }
   })();
+  // Superstar Pillar 3: Gleaming Chamfered Corner `🔥 1.5× / 2× / 3× STREAK` Medallion (Plates 18v2 & 21)
+  const activeHotStreakMult = (() => {
+    const outcomeMult = (
+      visual.handOutcome as (typeof visual.handOutcome & { hotStreakMultiplier?: number }) | undefined
+    )?.hotStreakMultiplier;
+    if (typeof outcomeMult === 'number' && outcomeMult > 1) return outcomeMult;
+    const visMult = (visual as unknown as { hotStreakMultiplier?: number }).hotStreakMultiplier;
+    if (typeof visMult === 'number' && visMult > 1) return visMult;
+    try {
+      const loaded = loadSaveState() as unknown as {
+        career?: { hotStreakMultiplier?: number };
+        clubCareer?: { hotStreakMultiplier?: number };
+      };
+      const saveMult = loaded?.career?.hotStreakMultiplier ?? loaded?.clubCareer?.hotStreakMultiplier;
+      if (typeof saveMult === 'number' && saveMult > 1) {
+        return saveMult;
+      }
+    } catch {
+      // Non-fatal in minimal test environments
+    }
+    return 1;
+  })();
+  const hotStreakCornerHtml =
+    activeHotStreakMult > 1 && !showdownActive && activePopover === null && !effectiveMusicPopoverOpen
+      ? `<div class="table-hot-streak-badge" data-testid="table-hot-streak-badge" data-streak-mult="${activeHotStreakMult}" role="status" aria-label="${activeHotStreakMult}x Hot Streak Active"><span class="table-hot-streak-badge__flame" aria-hidden="true"><svg class="streak-flame-svg" viewBox="0 0 16 16" width="13" height="13" fill="currentColor"><path d="M8.7 1.3c.2 2.2-1.4 3.5-2.3 4.8-.9 1.2-1.2 2.5-.6 3.7.4.8 1.2 1.3 2.1 1.3 1.4 0 2.3-1.1 2.1-2.5-.1-.7-.5-1.3-.9-1.8 1.5.5 2.9 1.9 2.9 4.1 0 2.3-1.9 4.1-4.3 4.1S3.4 13.2 3.4 10.6c0-2.5 1.8-4.7 3.3-6.5.9-1.1 1.6-2 2-2.8Z"/></svg></span><span>${activeHotStreakMult}× STREAK</span></div>`
+      : '';
+
+  // Superstar Pillar 4: Silent 1-Tap Physical Table-Emote Strip (`Tap Felt / Tip Hat / Bluff Stare / Chip Riffle` — Plate 21)
+  const emoteCooldownActive = Date.now() < tableEmoteCooldownUntil;
+  const tableEmoteStripHtml =
+    tableEmoteStripOpen && !showdownActive && activePopover === null && !effectiveMusicPopoverOpen
+      ? `
+        <div class="table-emote-strip ${emoteCooldownActive ? 'is-cooldown' : ''}" data-testid="table-emote-strip" role="toolbar" aria-label="Physical Table Actions">
+          <button type="button" class="table-emote-btn" data-table-emote="tap_felt" data-testid="table-emote-btn-tap_felt" aria-label="Tap Felt" title="Tap Felt" ${emoteCooldownActive ? 'disabled' : ''}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-2.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V13a6 6 0 0 1-6 6h-1a5 5 0 0 1-4.5-2.8L5 13.5a1.5 1.5 0 0 1 2.4-1.7L8 13Z"/><path d="M5 21h14" stroke-dasharray="2 2"/></svg>
+          </button>
+          <button type="button" class="table-emote-btn" data-table-emote="tip_hat" data-testid="table-emote-btn-tip_hat" aria-label="Tip Hat" title="Tip Hat" ${emoteCooldownActive ? 'disabled' : ''}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 15.5c3.5 1.4 14.5 1.4 18 0"/><path d="M6.5 15.2 8.2 8.2c.4-1.4 1.6-2.2 3-1.8l.8.3.8-.3c1.4-.4 2.6.4 3 1.8l1.7 7"/><path d="M7.4 12.6c2.6.8 6.6.8 9.2 0"/></svg>
+          </button>
+          <button type="button" class="table-emote-btn" data-table-emote="bluff_stare" data-testid="table-emote-btn-bluff_stare" aria-label="Bluff Stare" title="Bluff Stare" ${emoteCooldownActive ? 'disabled' : ''}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5c2.2-1.8 4.8-1.8 7 0-2.2 1.6-4.8 1.6-7 0Z"/><path d="M14 10.5c2.2-1.8 4.8-1.8 7 0-2.2 1.6-4.8 1.6-7 0Z"/><path d="M3 8.2 10 9.4M21 8.2 14 9.4"/><circle cx="6.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="17.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
+          </button>
+          <button type="button" class="table-emote-btn" data-table-emote="chip_riffle" data-testid="table-emote-btn-chip_riffle" aria-label="Chip Riffle" title="Chip Riffle" ${emoteCooldownActive ? 'disabled' : ''}>
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="6" width="7" height="3.2" rx="1"/><rect x="4" y="10.4" width="7" height="3.2" rx="1"/><rect x="4" y="14.8" width="7" height="3.2" rx="1"/><rect x="13" y="8" width="7" height="3.2" rx="1"/><rect x="13" y="12.4" width="7" height="3.2" rx="1"/><rect x="13" y="16.8" width="7" height="3.2" rx="1"/></svg>
+          </button>
+        </div>
+      `
+      : '';
+
   const corniceLiveMeta = (() => {
     const humanWarCnt = (() => {
       const m = (visual.humanHud?.summaryLabel ?? '').match(/(\d+)\s*(?:cards?|c)\b/i);
@@ -4546,7 +4958,7 @@ export function renderParlorTableChrome(
       document.body.dataset.broadcastStyle = activeBroadcastStyle;
     }
     const networkBugMap: Record<string, string> = {
-      poker_holdem: 'WSOC',
+      poker_holdem: 'WSOP',
       blackjack: 'BJ21',
       classic_war: 'CLASH',
       hearts: 'HTV',
@@ -4555,7 +4967,8 @@ export function renderParlorTableChrome(
       gin_rummy: 'GRN',
       crazy_eights: 'C8TV',
     };
-    const networkBug = tvDir?.channel?.code || networkBugMap[visual.gameId] || 'LIVE';
+    const rawNetworkBug = tvDir?.channel?.code || networkBugMap[visual.gameId] || 'LIVE';
+    const networkBug = rawNetworkBug.replace(/\bWSOC\b/gi, 'WSOP');
     const ginProgressPct = ginDeadwood
       ? Math.max(8, Math.min(100, Math.round(((40 - Math.min(40, ginDeadwood.points)) / 40) * 100)))
       : 0;
@@ -4567,11 +4980,21 @@ export function renderParlorTableChrome(
       : visual.gameId === 'gin_rummy' && ginDeadwood
         ? `<div class="parlor-top-cornice__meter gin-dw-bar gin-dw-bar--${ginDeadwood.status}" data-testid="gin-deadwood-meter" aria-hidden="true"><span class="gin-dw-bar__fill" style="width:${ginProgressPct}%;"></span></div>`
         : `<div class="parlor-top-cornice__meter parlor-top-cornice__meter--accent ${tensionHigh ? 'is-high-tension' : ''}" aria-hidden="true"></div>`;
-    const liveTagHtml = state.useBroadcastHud
+    const resolvedCamViewForTag = resolveBroadcastCameraViewMode(
+      state.cameraMode,
+      state.cameraIntensity ?? 'cinema',
+    );
+    const isTvNetTagAllowed = Boolean(
+      state.useBroadcastHud &&
+        state.cameraIntensity !== 'steady' &&
+        resolvedCamViewForTag !== 'classic_seated' &&
+        resolvedCamViewForTag !== 'head_turn_pov',
+    );
+    const liveTagHtml = isTvNetTagAllowed
       ? `<span class="parlor-top-cornice__net-tag" data-testid="cornice-network-tag"><i class="parlor-top-cornice__tally" aria-hidden="true"></i>${esc(networkBug)}</span>`
       : '';
     // Deduplicate redundant game-name prefix when the Broadcast network tag is live (e.g. `[● GRN] STOCK 31 · DW 46`, NEVER `[● GIN] GIN · STOCK 31`)
-    const cleanCorniceTitle = state.useBroadcastHud
+    const cleanCorniceTitle = isTvNetTagAllowed
       ? corniceFallbackTitle.replace(/^(?:GIN|WAR|OLD MAID|HEARTS|CRAZY 8s|GO FISH|BLACKJACK)\s*·\s*/i, '')
       : corniceFallbackTitle;
     return {
@@ -4594,6 +5017,8 @@ export function renderParlorTableChrome(
         <span class="parlor-top-cornice__wing parlor-top-cornice__wing--right"></span>
         ${corniceLiveMeta.meterHtml}
       </div>
+      ${hotStreakCornerHtml}
+      ${tableEmoteStripHtml}
       <button
         type="button"
         class="brass-pin brass-pin--top-left"
@@ -4689,16 +5114,24 @@ export function renderParlorTableChrome(
         // [BUG-Q12-02] Only suppress `.gofish-target-strip` when Broadcast TV Dual Monitors are ACTUALLY
         // rendered on screen — NEVER from raw Gameplay telemetry (`gfMonitor.active`) when Classic (`steady`)
         // or Topdown mode is active!
+        const hasMountedDualMonitorsDom =
+          typeof document !== 'undefined' &&
+          Boolean(document.querySelector('[data-testid="bc-dual-monitors"]:not([hidden])'));
+        const hasBcLayerDom =
+          typeof document !== 'undefined' &&
+          Boolean(document.querySelector('[data-testid="bc-layer"], .bc-layer'));
         const isBroadcastDualMonitorsActive = Boolean(
           state.useBroadcastHud &&
             state.cameraIntensity !== 'steady' &&
             state.cameraMode !== 'topdown' &&
             !state.tableCamActive &&
-            (typeof document !== 'undefined' && document.body?.dataset?.broadcastDualMonitors === '1'
+            (hasMountedDualMonitorsDom
               ? true
-              : typeof document !== 'undefined' && document.querySelector('[data-testid="bc-layer"], .bc-layer')
-                ? Boolean(document.querySelector('[data-testid="bc-dual-monitors"]:not([hidden])'))
-                : Boolean(gfMonitor?.active && gfMonitor.mode === 'dual_target_select')),
+              : hasBcLayerDom
+                ? false
+                : gfMonitor
+                  ? Boolean(gfMonitor.active && gfMonitor.mode === 'dual_target_select')
+                  : typeof document !== 'undefined' && document.body?.dataset?.broadcastDualMonitors === '1'),
         );
         const showClassicTargetStrip =
           visual.phase === 'playing' &&
@@ -4814,6 +5247,45 @@ export function renderParlorTableChrome(
                   : ''
               }
               <span class="console-tool-btn__full">${esc(trackerFullLabel)}</span>
+            </button>
+
+            <button
+              type="button"
+              class="console-tool-btn console-tool-btn--top-rail console-tool-btn--emote ${tableEmoteStripOpen ? 'is-active' : ''} ${emoteCooldownActive ? 'is-cooldown' : ''}"
+              data-console-emote="1"
+              data-testid="console-emote-btn"
+              data-last-emote="${lastTriggeredTableEmote ?? ''}"
+              aria-label="Physical Table Actions"
+              aria-expanded="${tableEmoteStripOpen ? 'true' : 'false'}"
+              title="Table Actions (Tap Felt, Tip Hat, Bluff Stare, Chip Riffle)"
+            >
+              <span class="console-tool-btn__coin" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 13V6a1.5 1.5 0 0 1 3 0v5m0-2a1.5 1.5 0 0 1 3 0v2m0-1a1.5 1.5 0 0 1 3 0v3a5.5 5.5 0 0 1-5.5 5.5h-1a4.5 4.5 0 0 1-4-2.5L5.2 14a1.4 1.4 0 0 1 2.2-1.6L8 13Z" />
+                </svg>
+              </span>
+              <span class="console-tool-btn__short console-tool-btn__rail-sr">Action</span>
+              <span class="console-tool-btn__full">Action</span>
+            </button>
+
+            <button
+              type="button"
+              class="console-tool-btn console-tool-btn--top-rail console-tool-btn--music ${effectiveMusicPopoverOpen ? 'is-active' : ''}"
+              data-console-music="1"
+              data-testid="console-music-btn"
+              aria-label="Music & Radio Stations"
+              aria-expanded="${effectiveMusicPopoverOpen ? 'true' : 'false'}"
+              title="Music &amp; 14 Radio Stations"
+            >
+              <span class="console-tool-btn__coin" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M9 18V5l11-2v13" />
+                  <circle cx="6.5" cy="18" r="2.5" fill="currentColor" stroke="none" />
+                  <circle cx="17.5" cy="16" r="2.5" fill="currentColor" stroke="none" />
+                </svg>
+              </span>
+              <span class="console-tool-btn__short console-tool-btn__rail-sr">Music</span>
+              <span class="console-tool-btn__full">Radio</span>
             </button>
 
             ${
@@ -5219,6 +5691,158 @@ export function renderParlorTableChrome(
   uiRoot
     .querySelector('[data-console-pairs]')
     ?.addEventListener('click', () => callbacks.onTogglePairsPopover?.());
+  const dispatchMusicControlEvent = (detail: Record<string, unknown>) => {
+    if (typeof window !== 'undefined' && typeof CustomEvent !== 'undefined') {
+      try {
+        window.dispatchEvent(new CustomEvent('classics:music-control', { detail }));
+      } catch {
+        // non-fatal
+      }
+    }
+  };
+  const bindInGameMusicPopoverListeners = (popEl: HTMLElement | null) => {
+    if (!popEl) return;
+    popEl.querySelector('[data-close-music-popover]')?.addEventListener('click', () => {
+      inGameMusicDrawerOpen = false;
+      if (state.activePopover === 'music') {
+        callbacks.onClosePopover();
+      } else {
+        renderParlorTableChrome(uiRoot, state, callbacks);
+      }
+    });
+    popEl.querySelector('[data-music-prev]')?.addEventListener('click', () => {
+      inGameMusicSelectedIndex = (inGameMusicSelectedIndex - 1 + musicTracksList.length) % Math.max(1, musicTracksList.length);
+      callbacks.onPrevMusicTrack?.();
+      dispatchMusicControlEvent({ action: 'prev', index: inGameMusicSelectedIndex });
+      if (!callbacks.onPrevMusicTrack) renderParlorTableChrome(uiRoot, state, callbacks);
+    });
+    popEl.querySelector('[data-music-next]')?.addEventListener('click', () => {
+      inGameMusicSelectedIndex = (inGameMusicSelectedIndex + 1) % Math.max(1, musicTracksList.length);
+      callbacks.onNextMusicTrack?.();
+      dispatchMusicControlEvent({ action: 'next', index: inGameMusicSelectedIndex });
+      if (!callbacks.onNextMusicTrack) renderParlorTableChrome(uiRoot, state, callbacks);
+    });
+    popEl.querySelector('[data-music-pause]')?.addEventListener('click', () => {
+      inGameMusicPausedLocal = !resolvedMusicPaused;
+      callbacks.onToggleMusicPause?.();
+      dispatchMusicControlEvent({ action: 'toggle_pause', paused: inGameMusicPausedLocal });
+      if (!callbacks.onToggleMusicPause) renderParlorTableChrome(uiRoot, state, callbacks);
+    });
+    popEl.querySelector('[data-music-loop]')?.addEventListener('click', () => {
+      const nextMode: MusicLoopMode = resolvedMusicLoop === 'loop_one' ? 'radio' : 'loop_one';
+      inGameMusicLoopLocal = nextMode;
+      callbacks.onSetMusicLoopMode?.(nextMode);
+      dispatchMusicControlEvent({ action: 'set_loop', loopMode: nextMode });
+      if (!callbacks.onSetMusicLoopMode) renderParlorTableChrome(uiRoot, state, callbacks);
+    });
+    popEl.querySelectorAll<HTMLButtonElement>('[data-music-select]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.musicSelect ?? '0');
+        if (!Number.isFinite(idx)) return;
+        inGameMusicSelectedIndex = Math.max(0, Math.min(musicTracksList.length - 1, Math.round(idx)));
+        inGameMusicPausedLocal = false;
+        callbacks.onSelectMusicTrack?.(inGameMusicSelectedIndex);
+        dispatchMusicControlEvent({ action: 'select', index: inGameMusicSelectedIndex });
+        if (!callbacks.onSelectMusicTrack) renderParlorTableChrome(uiRoot, state, callbacks);
+      });
+    });
+  };
+  bindInGameMusicPopoverListeners(uiRoot.querySelector<HTMLElement>('[data-testid="table-music-popover"]'));
+  if (effectiveMusicPopoverOpen) {
+    const musicListEl = uiRoot.querySelector<HTMLElement>('[data-testid="table-music-station-list"]');
+    const activeRowEl = musicListEl?.querySelector<HTMLElement>('.music-popover-station-row.is-selected');
+    if (musicListEl && activeRowEl && typeof window !== 'undefined') {
+      const scrollActiveStation = () => {
+        if (musicListEl.scrollHeight > musicListEl.clientHeight + 4) {
+          const relTop =
+            activeRowEl.offsetParent === musicListEl
+              ? activeRowEl.offsetTop
+              : activeRowEl.offsetTop - musicListEl.offsetTop;
+          // Align cleanly on whole-row boundary so zero half-sliced top border peeks below transport controls!
+          const targetTop = Math.max(0, Math.round(relTop - 8));
+          const maxScroll = Math.max(0, musicListEl.scrollHeight - musicListEl.clientHeight);
+          musicListEl.scrollTop = Math.min(maxScroll, targetTop);
+        }
+      };
+      if (typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(scrollActiveStation);
+      } else {
+        scrollActiveStation();
+      }
+    }
+  }
+  uiRoot
+    .querySelector('[data-console-emote]')
+    ?.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      const nextOpen = !tableEmoteStripOpen;
+      tableEmoteStripOpen = nextOpen;
+      if (nextOpen) {
+        // [Exec Driver C4 06b + Lead C4-UI-01]: Auto-close open Poker Raise drawer & popovers so Emote Strip NEVER collides over `$200`!
+        pokerBetDrawerOpen = false;
+        if (effectiveMusicPopoverOpen || state.activePopover !== null) {
+          inGameMusicDrawerOpen = false;
+          callbacks.onClosePopover?.();
+        }
+      }
+      renderParlorTableChrome(uiRoot, state, callbacks);
+      syncLiveCameraProjectionChrome(uiRoot, state);
+    });
+  uiRoot
+    .querySelector('[data-testid="table-emote-strip"]')
+    ?.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+    });
+  uiRoot.querySelectorAll<HTMLButtonElement>('[data-table-emote]').forEach((btn) => {
+    btn.addEventListener('click', (evt) => {
+      evt.stopPropagation();
+      const emote = btn.dataset.tableEmote as PlayerTableEmoteId | undefined;
+      if (!emote || Date.now() < tableEmoteCooldownUntil) return;
+      tableEmoteCooldownUntil = Date.now() + TABLE_EMOTE_COOLDOWN_MS;
+      lastTriggeredTableEmote = emote;
+      tableEmoteStripOpen = false;
+      callbacks.onTriggerTableEmote?.(emote);
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(
+          new CustomEvent('classics-table-emote', {
+            detail: { emote, gameId: state.visual.gameId, triggeredAt: Date.now() },
+          }),
+        );
+      }
+      renderParlorTableChrome(uiRoot, state, callbacks);
+      syncLiveCameraProjectionChrome(uiRoot, state);
+    });
+  });
+  uiRoot
+    .querySelector('[data-console-music]')
+    ?.addEventListener('click', () => {
+      tableEmoteStripOpen = false;
+      if (callbacks.onToggleMusicPopover) {
+        callbacks.onToggleMusicPopover();
+        return;
+      }
+      const nextOpen = !effectiveMusicPopoverOpen;
+      inGameMusicDrawerOpen = nextOpen;
+      if (nextOpen && state.activePopover !== null) {
+        callbacks.onClosePopover();
+      }
+      renderParlorTableChrome(uiRoot, state, callbacks);
+    });
+  uiRoot.querySelector('[data-ceremony-next-hand]')?.addEventListener('click', () => {
+    callbacks.onPrimaryCoin();
+  });
+  uiRoot.querySelector('[data-war-collect-spoils]')?.addEventListener('click', () => {
+    (callbacks.onCollectWarSpoils ?? callbacks.onPrimaryCoin)();
+  });
+  uiRoot.querySelector('[data-podium-rematch]')?.addEventListener('click', () => {
+    (callbacks.onRematch ?? callbacks.onPrimaryCoin)();
+  });
+  uiRoot.querySelector('[data-podium-setup]')?.addEventListener('click', () => {
+    callbacks.onOpenFolio('games_setup');
+  });
+  uiRoot.querySelector('[data-podium-home]')?.addEventListener('click', () => {
+    callbacks.onReturnLobby();
+  });
   uiRoot
     .querySelector('[data-console-hint]')
     ?.addEventListener('click', callbacks.onToggleHintPopover);
@@ -5381,14 +6005,56 @@ export function renderParlorTableChrome(
     const confirmBtn = pokerDockEl.querySelector<HTMLButtonElement>('[data-testid="poker-bet-confirm"]');
     const raiseToggleBtn = pokerDockEl.querySelector<HTMLButtonElement>('[data-testid="poker-btn-raise"]');
     const scrubEl = pokerDockEl.querySelector<HTMLElement>('[data-poker-scrub="1"]');
+    const stepDownBtn = pokerDockEl.querySelector<HTMLButtonElement>('[data-testid="poker-bet-step-down"]');
+    const stepUpBtn = pokerDockEl.querySelector<HTMLButtonElement>('[data-testid="poker-bet-step-up"]');
     const squeezeHintEl = uiRoot.querySelector<HTMLElement>('[data-testid="poker-squeeze-hint"]');
     const stareDownHintEl = uiRoot.querySelector<HTMLElement>('[data-testid="poker-staredown-hint"]');
     const fmtDollar = formatCasinoChips;
-    const initSpan = Math.max(1, pokerMaxRaise - pokerMinRaise);
-    const initFrac =
-      pokerMaxRaise <= pokerMinRaise
-        ? 1
-        : Math.max(0, Math.min(1, (pokerDraftBetAmount - pokerMinRaise) / initSpan));
+    const fineStep = Math.max(1, Number(drawerEl?.dataset.pokerFineStep ?? 5) || 5);
+    const fineCap = Math.min(
+      pokerMaxRaise,
+      Math.max(pokerMinRaise, Number(drawerEl?.dataset.pokerFineCap ?? pokerMaxRaise) || pokerMaxRaise),
+    );
+    const FINE_RATIO = 0.58;
+    const ALLIN_RATIO = 0.94;
+    const amountToFrac01 = (amt: number): number => {
+      if (pokerMaxRaise <= pokerMinRaise) return 1;
+      const clampedAmt = Math.max(pokerMinRaise, Math.min(pokerMaxRaise, amt));
+      if (clampedAmt >= pokerMaxRaise) return 1;
+      if (fineCap <= pokerMinRaise || fineCap >= pokerMaxRaise) {
+        return Math.min(
+          ALLIN_RATIO - 0.01,
+          ((clampedAmt - pokerMinRaise) / Math.max(1, pokerMaxRaise - pokerMinRaise)) * ALLIN_RATIO,
+        );
+      }
+      if (clampedAmt <= fineCap) {
+        return ((clampedAmt - pokerMinRaise) / Math.max(1, fineCap - pokerMinRaise)) * FINE_RATIO;
+      }
+      const upperT = (clampedAmt - fineCap) / Math.max(1, pokerMaxRaise - fineCap);
+      return FINE_RATIO + Math.pow(Math.max(0, Math.min(1, upperT)), 1 / 1.65) * (ALLIN_RATIO - FINE_RATIO);
+    };
+    const ratio01ToSnappedAmount = (ratio: number): number => {
+      if (pokerMaxRaise <= pokerMinRaise) return pokerMaxRaise;
+      if (ratio >= ALLIN_RATIO) return pokerMaxRaise;
+      if (ratio <= 0.015) return pokerMinRaise;
+      if (fineCap <= pokerMinRaise || fineCap >= pokerMaxRaise) {
+        const linearRaw = pokerMinRaise + (ratio / ALLIN_RATIO) * (pokerMaxRaise - pokerMinRaise);
+        const snapped = Math.round(linearRaw / fineStep) * fineStep;
+        return Math.max(pokerMinRaise, Math.min(pokerMaxRaise, snapped));
+      }
+      if (ratio <= FINE_RATIO) {
+        const fineT = ratio / FINE_RATIO;
+        const fineRaw = pokerMinRaise + fineT * (fineCap - pokerMinRaise);
+        const snapped = Math.round(fineRaw / fineStep) * fineStep;
+        return Math.max(pokerMinRaise, Math.min(pokerMaxRaise, snapped));
+      }
+      const upperNorm = (ratio - FINE_RATIO) / (ALLIN_RATIO - FINE_RATIO);
+      const upperRaw = fineCap + Math.pow(Math.max(0, Math.min(1, upperNorm)), 1.65) * (pokerMaxRaise - fineCap);
+      const upperQuantum = pokerMaxRaise - fineCap > fineStep * 60 ? fineStep * 2 : fineStep;
+      const snapped = Math.round(upperRaw / upperQuantum) * upperQuantum;
+      return Math.max(pokerMinRaise, Math.min(pokerMaxRaise, snapped));
+    };
+    const initFrac = amountToFrac01(pokerDraftBetAmount);
     let lastNotchBucket = Math.round(initFrac * 4);
 
     const syncDraftBetDom = (nextAmount: number, notifyScrub = true, forceNotch = false) => {
@@ -5396,15 +6062,10 @@ export function renderParlorTableChrome(
         pokerMinRaise,
         Math.min(pokerMaxRaise, Math.floor(Number.isFinite(nextAmount) ? nextAmount : pokerMinRaise)),
       );
-      const span = Math.max(1, pokerMaxRaise - pokerMinRaise);
-      const rawFrac01 =
-        pokerMaxRaise <= pokerMinRaise
-          ? 1
-          : Math.max(0, Math.min(1, (clampedRaw - pokerMinRaise) / span));
-      const isAllInLock = rawFrac01 >= 0.88 || clampedRaw >= pokerMaxRaise;
+      const isAllInLock = clampedRaw >= pokerMaxRaise;
       const clamped = isAllInLock ? pokerMaxRaise : clampedRaw;
       pokerDraftBetAmount = clamped;
-      const frac01 = isAllInLock ? 1 : rawFrac01;
+      const frac01 = isAllInLock ? 1 : amountToFrac01(clamped);
       const pct = frac01 * 100;
       const confirmLabel = isAllInLock
         ? `ALL-IN ${fmtDollar(clamped)} ▸`
@@ -5412,6 +6073,8 @@ export function renderParlorTableChrome(
       if (amountEl) amountEl.textContent = fmtDollar(clamped);
       if (confirmBtn) confirmBtn.textContent = confirmLabel;
       drawerEl?.classList.toggle('is-allin-threshold', isAllInLock);
+      if (stepDownBtn) stepDownBtn.disabled = clamped <= pokerMinRaise;
+      if (stepUpBtn) stepUpBtn.disabled = clamped >= pokerMaxRaise;
       if (scrubEl) {
         scrubEl.classList.toggle('is-allin-threshold', isAllInLock);
         scrubEl.style.setProperty('--scrub-pct', `${pct.toFixed(2)}%`);
@@ -5432,6 +6095,11 @@ export function renderParlorTableChrome(
 
     const setDrawerOpen = (open: boolean) => {
       pokerBetDrawerOpen = open;
+      if (open && tableEmoteStripOpen) {
+        tableEmoteStripOpen = false;
+        uiRoot.querySelector('[data-testid="table-emote-strip"]')?.remove();
+        uiRoot.querySelector('[data-testid="console-emote-btn"]')?.classList.remove('is-active');
+      }
       pokerDockEl.classList.toggle('is-raise-open', open);
       drawerEl?.classList.toggle('is-open', open);
       if (barEl) barEl.hidden = open;
@@ -5497,20 +6165,27 @@ export function renderParlorTableChrome(
       });
     });
 
+    pokerDockEl.querySelectorAll<HTMLButtonElement>('[data-poker-step]').forEach((btn) => {
+      btn.addEventListener('click', (evt) => {
+        evt.stopPropagation();
+        const dir = Number(btn.dataset.pokerStep) || 0;
+        if (dir === 0) return;
+        const base =
+          dir > 0
+            ? Math.floor(pokerDraftBetAmount / fineStep) * fineStep + fineStep
+            : Math.ceil(pokerDraftBetAmount / fineStep) * fineStep - fineStep;
+        syncDraftBetDom(base, true, true);
+      });
+    });
+
     if (scrubEl) {
       const trackEl = scrubEl.querySelector<HTMLElement>('.poker-bet-scrub__track') ?? scrubEl;
       const updateFromClientX = (clientX: number) => {
         const r = trackEl.getBoundingClientRect();
         const width = r.width > 1 ? r.width : 200;
         const ratio = Math.max(0, Math.min(1, (clientX - r.left) / width));
-        const raw = pokerMinRaise + ratio * (pokerMaxRaise - pokerMinRaise);
-        const snapped =
-          ratio >= 0.88
-            ? pokerMaxRaise
-            : ratio <= 0.015
-              ? pokerMinRaise
-              : snapChipBetAmount(raw, pokerMinRaise, pokerMaxRaise);
-        syncDraftBetDom(snapped, true, ratio >= 0.88);
+        const snapped = ratio01ToSnappedAmount(ratio);
+        syncDraftBetDom(snapped, true, ratio >= ALLIN_RATIO);
       };
       let draggingScrub = false;
       scrubEl.addEventListener('pointerdown', (evt) => {
@@ -5541,13 +6216,12 @@ export function renderParlorTableChrome(
       scrubEl.addEventListener('pointerup', stopScrub);
       scrubEl.addEventListener('pointercancel', stopScrub);
       scrubEl.addEventListener('keydown', (evt) => {
-        const step = Math.max(5, Math.round((pokerMaxRaise - pokerMinRaise) / 20));
         if (evt.key === 'ArrowRight' || evt.key === 'ArrowUp') {
           evt.preventDefault();
-          syncDraftBetDom(pokerDraftBetAmount + step, true, false);
+          syncDraftBetDom(pokerDraftBetAmount + fineStep, true, false);
         } else if (evt.key === 'ArrowLeft' || evt.key === 'ArrowDown') {
           evt.preventDefault();
-          syncDraftBetDom(pokerDraftBetAmount - step, true, false);
+          syncDraftBetDom(pokerDraftBetAmount - fineStep, true, false);
         } else if (evt.key === 'Home') {
           evt.preventDefault();
           syncDraftBetDom(pokerMinRaise, true, true);
@@ -5834,6 +6508,30 @@ export function syncLiveCameraProjectionChrome(
   state: ParlorTableChromeState,
 ): void {
   latestChromeStateByRoot.set(uiRoot, state);
+  // [Stage 5 S5-Q6 / C8 c8_10] Watch `#broadcast-root` so late-mounted 3-line `.bc-tv-stat-card` /
+  // `.bc-channel-bug` overlays trigger 1 debounced RAF re-solve and NEVER clip North Portrait medallions!
+  if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+    const bcRoot = document.getElementById('broadcast-root');
+    if (bcRoot && !broadcastRootObserverByRoot.has(bcRoot)) {
+      const obs = new MutationObserver(() => {
+        if (!uiRoot.isConnected) return;
+        if (broadcastObserverResyncRaf) return;
+        const schedule =
+          typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function'
+            ? window.requestAnimationFrame
+            : (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16) as unknown as number;
+        broadcastObserverResyncRaf = schedule(() => {
+          broadcastObserverResyncRaf = 0;
+          const liveSt = latestChromeStateByRoot.get(uiRoot);
+          if (liveSt && uiRoot.isConnected) {
+            syncLiveCameraProjectionChrome(uiRoot, liveSt);
+          }
+        });
+      });
+      obs.observe(bcRoot, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class', 'style'] });
+      broadcastRootObserverByRoot.set(bcRoot, obs);
+    }
+  }
   syncBroadcastPostRenderChrome(typeof document !== 'undefined' ? document : uiRoot);
   const vw = typeof window !== 'undefined' ? window.innerWidth : 0;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 0;
@@ -6017,9 +6715,16 @@ export function syncLiveCameraProjectionChrome(
         state.visual.gameId === 'classic_war' &&
         !portraitCtaVisible
       ) {
-        // [Auditor BUG-S3-M8-02A P0 Fix] Portrait Classic War: embed `You · 26c · 0 Wars` flush inside the empty
-        // left half of the 46px bottom rail (`0px` collision with `"Tap your deck to flip"`!).
+        // [Auditor BUG-S3-M8-02A + Stage 5 C2] Portrait Classic War: embed `You · 26c · 0 Wars` flush inside
+        // the empty left half of the 46px bottom rail, clamped strictly left of `.parlor-utility-tray` (`0px` overlap!).
+        const utilEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+        const utilR = utilEl && !utilEl.hidden ? utilEl.getBoundingClientRect() : null;
+        const maxLeftW =
+          utilR && utilR.width > 1 && utilR.left > 110
+            ? Math.max(108, Math.floor(utilR.left - Math.max(12, safeInsets.left) - 8))
+            : Math.floor(vw * 0.48);
         humanLedgerEl.classList.add('is-rail-embedded-left');
+        humanLedgerEl.style.maxWidth = `${maxLeftW}px`;
       } else if (
         (isPortraitDualMonitorsActive && !portraitCtaVisible) ||
         (isPortraitDualMonitorsActive && (state.visual.gameId === 'go_fish' || state.visual.gameId === 'old_maid')) ||
@@ -6027,13 +6732,71 @@ export function syncLiveCameraProjectionChrome(
           (!portraitCtaVisible || (state.visual.holdableOldMaidPairCount ?? 0) > 0)) ||
         (state.visual.gameId === 'go_fish' && !portraitCtaVisible)
       ) {
-        // - Portrait Go Fish / Crazy 8s / Hearts IDLE (`!ctaVisible`): embed `You • ...` cleanly inside bottom rail.
-        // - Portrait Hearts with `Pass 0/3` (`portraitCtaVisible = true`): falls through to `else` so `You · 0 pts · 0t`
-        //   stays 100% visible directly above the bottom rail (`COMPARE_06` fix)!
+        // - Portrait Go Fish / Old Maid / Dual Monitors IDLE (`!ctaVisible`): center `You • ...` strictly inside
+        //   the measured corridor between left tools (`Sort`/`Mix`) and the 4-button `.parlor-utility-tray` (`[🃏][♫][🔍][≡]`);
+        //   if corridor is too narrow (e.g. 360px/390px with Sort + 4 tools), dock visibly ABOVE the rail (`0px` overlap!).
         if (portraitCtaVisible) {
           humanLedgerEl.classList.add('is-staged-yielded');
         } else {
-          humanLedgerEl.classList.add('is-rail-embedded');
+          const leftToolEls = Array.from(
+            uiRoot.querySelectorAll<HTMLElement>(
+              '[data-testid="console-sort"], [data-testid="console-mix-hand"], [data-testid="console-undo"]',
+            ),
+          ).filter((el) => !el.hidden);
+          const leftToolRects = leftToolEls
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.width > 1 && r.height > 1);
+          const utilEl = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+          const utilR = utilEl && !utilEl.hidden ? utilEl.getBoundingClientRect() : null;
+          const isLeftH = state.handedness === 'left';
+          const rightmostLeftTool = leftToolRects.reduce(
+            (acc, r) => (r.right < vw * 0.65 ? Math.max(acc, Math.ceil(r.right)) : acc),
+            0,
+          );
+          const leftmostRightTool = leftToolRects.reduce(
+            (acc, r) => (r.left > vw * 0.35 ? Math.min(acc, Math.floor(r.left)) : acc),
+            vw,
+          );
+          const corrLeft = isLeftH
+            ? utilR && utilR.width > 1 && utilR.right < vw * 0.72
+              ? Math.ceil(utilR.right) + 6
+              : Math.max(8, Math.ceil(safeInsets.left))
+            : rightmostLeftTool > 0
+              ? rightmostLeftTool + 6
+              : Math.max(8, Math.ceil(safeInsets.left));
+          const corrRight = isLeftH
+            ? leftmostRightTool < vw
+              ? leftmostRightTool - 6
+              : vw - Math.max(8, Math.ceil(safeInsets.right))
+            : utilR && utilR.width > 1 && utilR.left > vw * 0.25
+              ? Math.floor(utilR.left) - 6
+              : vw - Math.max(8, Math.ceil(safeInsets.right));
+          const corrW = Math.max(0, corrRight - corrLeft);
+          const naturalW = Math.ceil(
+            Math.max(humanLedgerEl.getBoundingClientRect().width || 0, humanLedgerEl.scrollWidth || 0) || 110,
+          );
+          if (corrW >= Math.max(96, naturalW + 10)) {
+            humanLedgerEl.classList.add('is-rail-embedded');
+            const centeredLeft = Math.max(
+              corrLeft,
+              Math.min(corrRight - naturalW, Math.round(corrLeft + (corrW - naturalW) * 0.5)),
+            );
+            humanLedgerEl.style.setProperty('left', `${centeredLeft}px`, 'important');
+            humanLedgerEl.style.setProperty('right', 'auto', 'important');
+            humanLedgerEl.style.setProperty('transform', 'none', 'important');
+            humanLedgerEl.style.maxWidth = `${corrW}px`;
+          } else {
+            // Corridor too tight (e.g. Old Maid `You · 5 pairs · 3c` or 390px Go Fish / Crazy 8s) ->
+            // dock 100% visibly directly ABOVE the bottom rail (`0px` overlap on `[♠]` tracker icon!)
+            humanLedgerEl.style.setProperty('left', 'max(10px, var(--safe-left, 0px))', 'important');
+            humanLedgerEl.style.setProperty('right', 'auto', 'important');
+            humanLedgerEl.style.setProperty(
+              'bottom',
+              'calc(52px + var(--safe-bottom, 0px))',
+              'important',
+            );
+            humanLedgerEl.style.setProperty('transform', 'none', 'important');
+          }
         }
       } else {
       // Pass O #2 & [BUG-PLAY-10]: Keep `.human-ledger-pill` permanently on its own slim row STRICTLY ABOVE
@@ -6092,14 +6855,66 @@ export function syncLiveCameraProjectionChrome(
         }
       }
       const tacticalEl = uiRoot.querySelector<HTMLElement>('.parlor-thumb-console__tactical');
+      // [Stage 5 C2 — Gameplay s5c1_10b_gin_p448.png] Corridor-solve Gin `Pass Upcard` between `Sort` and
+      // the 4-button `.parlor-utility-tray` (`[🃏][♫][🔍][≡]`) so its right edge NEVER clips the Card-Tracker icon!
+      if (
+        state.visual.gameId === 'gin_rummy' &&
+        tacticalEl &&
+        tacticalEl.querySelector('[data-testid="gin-pass-upcard"]')
+      ) {
+        const sortElG = uiRoot.querySelector<HTMLElement>('[data-testid="console-sort"]');
+        const utilElG = uiRoot.querySelector<HTMLElement>('[data-testid="parlor-utility-tray"]');
+        const sortRG = sortElG && !sortElG.hidden ? sortElG.getBoundingClientRect() : null;
+        const utilRG = utilElG && !utilElG.hidden ? utilElG.getBoundingClientRect() : null;
+        const isLeftG = state.handedness === 'left';
+        const cLeftG = isLeftG
+          ? utilRG && utilRG.width > 1 && utilRG.right < vw * 0.72
+            ? Math.ceil(utilRG.right) + 6
+            : Math.max(8, Math.ceil(safeInsets.left))
+          : sortRG && sortRG.width > 1 && sortRG.right < vw * 0.6
+            ? Math.ceil(sortRG.right) + 6
+            : Math.max(8, Math.ceil(safeInsets.left));
+        const cRightG = isLeftG
+          ? sortRG && sortRG.width > 1 && sortRG.left > vw * 0.4
+            ? Math.floor(sortRG.left) - 6
+            : vw - Math.max(8, Math.ceil(safeInsets.right))
+          : utilRG && utilRG.width > 1 && utilRG.left > vw * 0.25
+            ? Math.floor(utilRG.left) - 6
+            : vw - Math.max(8, Math.ceil(safeInsets.right));
+        const cWG = Math.max(0, cRightG - cLeftG);
+        const passW = Math.ceil(tacticalEl.getBoundingClientRect().width || 106);
+        if (cWG >= passW + 4) {
+          const midLeft = Math.max(cLeftG, Math.min(cRightG - passW, Math.round(cLeftG + (cWG - passW) * 0.5)));
+          tacticalEl.style.setProperty('left', `${midLeft}px`, 'important');
+          tacticalEl.style.setProperty('right', 'auto', 'important');
+          tacticalEl.style.setProperty('transform', 'none', 'important');
+          tacticalEl.style.setProperty('bottom', 'calc(var(--safe-bottom, 0px) + 1px)', 'important');
+        } else {
+          // Lift cleanly onto the right side directly ABOVE the bottom rail (`0px` overlap on `[♠]` AND `You · 0 pts`!)
+          tacticalEl.style.setProperty('bottom', 'calc(50px + var(--safe-bottom, 0px))', 'important');
+          tacticalEl.style.setProperty('transform', 'none', 'important');
+          if (isLeftG) {
+            tacticalEl.style.setProperty('left', 'max(10px, var(--safe-left, 0px))', 'important');
+            tacticalEl.style.setProperty('right', 'auto', 'important');
+          } else {
+            tacticalEl.style.setProperty('left', 'auto', 'important');
+            tacticalEl.style.setProperty('right', 'max(10px, var(--safe-right, 0px))', 'important');
+          }
+        }
+      }
       const tacRect = tacticalEl?.getBoundingClientRect();
-      const ledgerBottomY = vh - handBottomClearPx - 4;
-      const ledgerTopY = ledgerBottomY - 28;
+      // [BUG-C2-07 / s5c2_07_gin_p448] Measure ACTUAL live `.human-ledger-pill` top/bottom (respecting `--safe-bottom`
+      // and Gin's `+68px` clearance) so bottom-rail `Pass Upcard` NEVER falsely clamps `You 0 · DW 39/71` to 112px!
+      const liveLedgerR = humanLedgerEl.getBoundingClientRect();
+      const ledgerBottomY =
+        liveLedgerR.height > 1 ? liveLedgerR.bottom : vh - safeInsets.bottom - handBottomClearPx - 4;
+      const ledgerTopY =
+        liveLedgerR.height > 1 ? liveLedgerR.top : ledgerBottomY - 28;
       const tacSharesVerticalBand = Boolean(
         tacRect &&
           tacRect.width > 1 &&
-          tacRect.top < ledgerBottomY &&
-          tacRect.bottom > ledgerTopY,
+          tacRect.top < ledgerBottomY - 2 &&
+          tacRect.bottom > ledgerTopY + 2,
       );
       if (isLeftHandedPortraitLedger) {
         let leftEdgeLimit = 8;
@@ -7586,14 +8401,26 @@ export function syncLiveCameraProjectionChrome(
       .filter((o) => o.top < 36)
       .reduce((mx, o) => Math.max(mx, Math.ceil(o.bottom) + 4), isShortLandscape ? 46 : 56);
     // [Graphics #1 c7_02_kitchen_crazy8s_p448 + Auditor GRN KNOCK WATCH 390x844]:
-    // Track top-left Broadcast stat-card / channel-bug rects on Portrait so North medallions NEVER collide
-    // with `GFTV · OCEAN REPORT` or `GRN · KNOCK WATCH`!
+    // [Graphics #1 c7_02 + Auditor GRN KNOCK WATCH + Self-Caught c4_10 `2× STREAK` + Broadcast c4_12 Old Maid]:
+    // Track top-left Broadcast stat-card / channel-bug, top-right Hot Streak plaque, and top whisper pill rects
+    // on Portrait so North medallions NEVER collide with `GFTV`, `GRN`, `2× STREAK`, or Old Maid top prompts!
     let portraitTopStatRight = 0;
     let portraitTopStatBottom = 0;
+    let portraitTopStreakLeft = vw;
+    let portraitTopStreakBottom = 0;
     if (isPortraitView && typeof document !== 'undefined') {
-      for (const sel of ['.bc-tv-stat-card', '[data-testid="bc-tv-stat-card"]', '.bc-channel-bug', '[data-testid="bc-channel-bug"]']) {
+      for (const sel of [
+        '.bc-tv-stat-card',
+        '[data-testid="bc-tv-stat-card"]',
+        '.bc-channel-bug',
+        '[data-testid="bc-channel-bug"]',
+        '[data-testid="table-hot-streak-badge"]',
+        '[data-testid="turn-whisper-pill"]',
+      ]) {
         for (const el of document.querySelectorAll<HTMLElement>(sel)) {
           if (!el || el.hidden) continue;
+          const cs = getComputedStyle(el);
+          if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05) continue;
           const r = el.getBoundingClientRect();
           if (r.width > 1 && r.height > 1 && r.top < vh * 0.30) {
             const obsRect = {
@@ -7604,7 +8431,10 @@ export function syncLiveCameraProjectionChrome(
             };
             uiObstacles.push(obsRect);
             topBarObstacles.push(obsRect);
-            if (r.left < vw * 0.45) {
+            if (sel.includes('table-hot-streak-badge')) {
+              portraitTopStreakLeft = Math.min(portraitTopStreakLeft, Math.floor(r.left) - 6);
+              portraitTopStreakBottom = Math.max(portraitTopStreakBottom, Math.ceil(r.bottom) + 6);
+            } else if (r.left < vw * 0.45 && !sel.includes('turn-whisper-pill')) {
               portraitTopStatRight = Math.max(portraitTopStatRight, Math.ceil(r.right) + 8);
               portraitTopStatBottom = Math.max(portraitTopStatBottom, Math.ceil(r.bottom) + 6);
             }
@@ -8107,20 +8937,13 @@ export function syncLiveCameraProjectionChrome(
                         96,
                       ]
                     : [
-                        Math.max(minTop, rawAboveY),
-                        Math.max(minTop, rawTightAboveY),
-                        38,
-                        40,
-                        42,
-                        44,
-                        46,
-                        36,
-                        2,
-                        6,
-                        16,
-                        28,
-                        32,
-                        Math.max(minTop, landscapeNorthMaxBottom - visualH),
+                        Math.max(minTop, safeInsets.corniceBottom + 6, rawAboveY),
+                        Math.max(minTop, safeInsets.corniceBottom + 6, rawTightAboveY),
+                        Math.max(46, safeInsets.corniceBottom + 6),
+                        Math.max(50, safeInsets.corniceBottom + 10),
+                        Math.max(54, safeInsets.corniceBottom + 14),
+                        Math.max(58, safeInsets.corniceBottom + 18),
+                        Math.max(minTop, safeInsets.corniceBottom + 6, landscapeNorthMaxBottom - visualH),
                       ]
             : isPortraitView
               ? seatKey === 'west_far' || seatKey === 'east_far'
@@ -8232,9 +9055,18 @@ export function syncLiveCameraProjectionChrome(
         // - On Portrait North (including Head-Turn POV Pan!), NEVER let North drop across tusk/chest/cards!
         // - On Desktop 6-Max `west_far`/`east_far` (`wide_batch1_heroes5_park` Cleo), keep scan strictly ABOVE
         //   Cleo's ear tips (`headRect.top - visualH`) so `♦ Cleo · $490 · BB` NEVER drops onto her right ear/cheek!
+        const isBjPortraitResult = Boolean(
+          isBjDealer &&
+            isPortraitView &&
+            (state.visual.blackjackHud?.phase === 'hand_over' ||
+              state.visual.phase === 'hand_over' ||
+              state.visual.phase === 'match_over'),
+        );
         const casinoScanMaxY =
-          isBjDealer && isPortraitView
-            ? Math.min(rawCasinoScanMaxY, Math.max(minTop + 20, Math.round(vh * 0.34)))
+          isBjPortraitResult
+            ? Math.min(rawCasinoScanMaxY, Math.max(minTop + 18, Math.round(vh * 0.215)))
+            : isBjDealer && isPortraitView
+              ? Math.min(rawCasinoScanMaxY, Math.max(minTop + 20, Math.round(vh * 0.31)))
             : isPortraitView && compass === 'north'
               ? Math.min(
                   rawCasinoScanMaxY,
@@ -8299,11 +9131,14 @@ export function syncLiveCameraProjectionChrome(
               ? Math.max(minTop, rawAboveY)
               : Math.max(minTop, headRect.top + 6);
         const scanMinX =
-          (seatKey === 'east_near' || (isDesktopScreen && state.visual.gameId === 'blackjack' && compass === 'east')) &&
-          isDesktopScreen
+          (seatKey === 'east_near' ||
+            ((isDesktopScreen || isShortLandscape) && state.visual.gameId === 'blackjack' && compass === 'east'))
             ? Math.min(
                 Math.max(edgeMarginX, vw - edgeMarginX - w),
-                Math.max(Math.floor(vw * 0.72), Math.floor(headRect.left - 24)),
+                Math.max(
+                  Math.floor(vw * (isDesktopScreen ? 0.72 : 0.66)),
+                  Math.floor(headRect.left - 24),
+                ),
               )
             : compass === 'east'
               ? Math.max(
@@ -8318,7 +9153,9 @@ export function syncLiveCameraProjectionChrome(
         const scanMaxX =
           seatKey === 'west_near' && isDesktopScreen
             ? Math.min(vw - edgeMarginX - w, Math.max(edgeMarginX, Math.ceil(vw * 0.28 - w)))
-            : compass === 'west'
+            : isShortLandscape && state.visual.gameId === 'blackjack' && compass === 'west'
+              ? Math.min(vw - edgeMarginX - w, Math.max(edgeMarginX, Math.ceil(vw * 0.34 - w)))
+              : compass === 'west'
               ? Math.min(
                   vw - edgeMarginX - w,
                   Math.max(
@@ -8394,12 +9231,22 @@ export function syncLiveCameraProjectionChrome(
       const portraitNorthSkyThreshold = hasPortraitSideRivals
         ? Math.max(minTop + 35, row0ClearY + visualH + headProtectionPad)
         : minTop + visualH + 22;
+      const ginTopRightLimit = Math.min(vw - edgeMarginX, portraitTopStreakLeft);
+      const ginCombinedStatBottom = Math.max(portraitTopStatBottom, portraitTopStreakBottom);
+      // [Lead C4-UI-02 + Auditor BUG-C3-P0-04]: On 2P Portrait Gin, ALWAYS anchor North nameplate cleanly in the upper sky
+      // (top-right beside `GRN`, OR in the open stone-bridge flanks directly under `GRN` / `2× STREAK` clear of Beau's tall crown!) —
+      // NEVER drop to `y=472px` across the rival's red 10-card fan!
+      const isGinPortraitTopRightSky =
+        compass === 'north' &&
+        isPortraitView &&
+        state.visual.gameId === 'gin_rummy' &&
+        !hasActiveUpperBanter;
       const preferPortraitNorthSky =
         compass === 'north' &&
         isPortraitView &&
         !isTableCam &&
         state.cameraMode !== 'topdown' &&
-        (isCrazyEightsQuietNorthSky || headRect.top >= portraitNorthSkyThreshold);
+        (isCrazyEightsQuietNorthSky || isGinPortraitTopRightSky || headRect.top >= portraitNorthSkyThreshold);
       const lockPortraitNorthRail =
         compass === 'north' &&
         isPortraitView &&
@@ -8442,19 +9289,22 @@ export function syncLiveCameraProjectionChrome(
         if (state.visual.gameId === 'gin_rummy') {
           const hasGenerousCenterGap =
             ginPortraitCenterPileTop === null || ginPortraitCenterPileTop >= Math.round(vh * 0.58);
+          // [BUG-C2-07 + broadcast_presentation Test #29] Keep Gin North medallion below rival's held card fan when
+          // generous center air exists, while strictly staying >= 52px above compact center piles so 2-line Gin
+          // discard/draw prompts (`ginPromptRect`) NEVER collide with `ginNorthBox`!
           const ginRailTarget = proj.heldFanRect
-            ? Math.ceil(proj.heldFanRect.maxY) + 4
+            ? Math.ceil(proj.heldFanRect.maxY) + 8
             : hasGenerousCenterGap
-              ? Math.round(vh * 0.456)
+              ? Math.round(vh * 0.505)
               : Math.min(Math.round(vh * 0.425), ginPortraitCenterPileTop - visualH - 52);
-          // [C7 06_grandslam_gin_classic_gear_p448]: Never drag Cleo's medallion UP into her red held card fan (`vh * 0.47`)
-          // when `heldFanRect.maxY` sits slightly lower (`~0.495 * vh`) and clear wooden rail air remains above Stock/Discard!
           const ginRailMaxY = proj.heldFanRect
             ? Math.min(
-                ginPortraitCenterPileTop !== null ? ginPortraitCenterPileTop - visualH - 8 : Math.round(vh * 0.52),
-                Math.round(vh * 0.52),
+                ginPortraitCenterPileTop !== null ? ginPortraitCenterPileTop - visualH - 8 : Math.round(vh * 0.54),
+                Math.round(vh * 0.54),
               )
-            : Math.round(vh * 0.47);
+            : hasGenerousCenterGap
+              ? Math.round(vh * 0.52)
+              : Math.min(Math.round(vh * 0.47), ginPortraitCenterPileTop - visualH - 52);
           return Math.max(
             belowHeadY,
             Math.min(maxMedallionBottom - visualH, Math.min(ginRailMaxY, ginRailTarget)),
@@ -8519,6 +9369,32 @@ export function syncLiveCameraProjectionChrome(
             Math.min(rightObsLeft - w, Math.max(leftObsRight, portraitTopStatRight > 0 ? portraitTopStatRight : trueHeadX)),
             w,
           );
+          if (isGinPortraitTopRightSky) {
+            const ginRightX = clampX(ginTopRightLimit - w, w);
+            const ginTopY = Math.max(minTop + 2, row0ClearY);
+            if ((portraitTopStatRight <= 0 || ginRightX >= portraitTopStatRight) && ginRightX + w <= ginTopRightLimit) {
+              push(ginRightX, ginTopY);
+              push(ginRightX, minTop + 2);
+              push(ginRightX, Math.min(ginTopY + 10, Math.max(minTop + 2, headRect.top - visualH - 4)));
+            }
+            // Open upper sky directly below `GRN` / `2× STREAK` — try right flank, left flank, AND centered above crown!
+            const belowStreakY = Math.max(minTop + 2, portraitTopStreakBottom > 0 ? portraitTopStreakBottom + 2 : ginTopY);
+            const belowStatY = Math.max(minTop + 2, ginCombinedStatBottom > 0 ? ginCombinedStatBottom + 2 : ginTopY);
+            const flushRightX = clampX(vw - edgeMarginX - w, w);
+            const flushLeftX = edgeMarginX;
+            push(flushRightX, belowStreakY);
+            push(flushRightX, belowStatY);
+            push(centeredX, belowStatY);
+            push(trueHeadX, belowStatY);
+            push(flushLeftX, belowStatY);
+            const aboveCrownY = Math.max(belowStatY, headRect.top - visualH - 6);
+            push(centeredX, aboveCrownY);
+            push(trueHeadX, aboveCrownY);
+            push(flushRightX, Math.max(belowStreakY, headRect.top - visualH + 14));
+            push(flushLeftX, Math.max(belowStatY, headRect.top - visualH + 14));
+            push(centeredX, minTop + 2);
+            push(trueHeadX, minTop + 2);
+          }
           if (portraitTopStatRight > 0) {
             // [Graphics #1 c7_02 + Auditor GRN KNOCK WATCH]: When a top-left Broadcast stat card (`GFTV · OCEAN REPORT`
             // or `GRN · KNOCK WATCH`) is live on Portrait, prefer clearing right of it (`>= 8px` gap) or cleanly beneath it FIRST!
@@ -8589,6 +9465,22 @@ export function syncLiveCameraProjectionChrome(
             push(cx, belowHeadY);
           }
         } else if (isShortLandscape && !isTableCam) {
+          // [Auditor BUG-C4-P0-05] During Landscape Blackjack `dealer_peek` camera zoom onto Dealer's cards,
+          // pin `♦ SHELLDON · DEALER` cleanly into the top sky (`y = 6..26px`) so it NEVER crosses `K♥` / hole card!
+          const isLandscapeBjPeekNorth = Boolean(
+            state.visual.gameId === 'blackjack' &&
+              (state.visual.blackjackHud?.phase === 'dealer_peek' ||
+                state.visual.blackjackHud?.dealerPeekBeat === 'peeking_ace' ||
+                state.visual.blackjackHud?.dealerPeekBeat === 'peeking_ten' ||
+                (typeof document !== 'undefined' && document.body?.dataset.cameraPreset === 'bj_dealer_peek')),
+          );
+          if (isLandscapeBjPeekNorth) {
+            const peekTopY = Math.max(6, minTop);
+            push(headCenterX, peekTopY);
+            push((vw - w) * 0.5, peekTopY);
+            push(Math.max(66, leftObsRight), peekTopY);
+            push(Math.min(vw - edgeMarginX - w, rightObsLeft - w), peekTopY);
+          }
           // Compact Landscape 844x390:
           // Priority A: directly centered above rival's true projected head (`|dx| <= 24px`).
           const tightAboveY = headRect.top - visualH - 2;
@@ -9025,6 +9917,47 @@ export function syncLiveCameraProjectionChrome(
           top: safeInsets.top + Math.max(9, Math.round((46 - item.visualH) * 0.5)),
         };
         corniceDockedAnchors.add(item.anchor);
+      }
+      // [Self-Caught c4_10_gin_beau_p448 + Auditor BUG-C4-P0-11]:
+      // On 2P Portrait Gin Rummy, when Beau/Hector's wide crest/feathers + top-left `GRN · UPCARD WATCH` + top-right `2× STREAK`
+      // would otherwise push the North nameplate onto the rival's red 10-card fan (`y ≈ 510px`), park it cleanly in the open
+      // upper-right sky right underneath `2× STREAK` (strictly clear of `GRN`, `2× STREAK`, crown, and 10-card fan!).
+      const ginHasUpperBanterLive =
+        typeof document !== 'undefined' &&
+        (() => {
+          const bEl = document.querySelector<HTMLElement>('[data-testid="bc-banter-rail"]');
+          if (!bEl || bEl.hidden || !bEl.textContent?.trim()) return false;
+          const br = bEl.getBoundingClientRect();
+          return br.width > 1 && br.height > 1 && br.top < vh * 0.45;
+        })();
+      if (
+        !picked &&
+        isPortraitView &&
+        state.visual.gameId === 'gin_rummy' &&
+        item.compass === 'north' &&
+        !isTableCam &&
+        state.cameraMode !== 'topdown' &&
+        !ginHasUpperBanterLive &&
+        (portraitTopStreakBottom > 0 || portraitTopStatBottom > 0)
+      ) {
+        const rightDockLeft = Math.max(
+          edgeMarginX,
+          Math.min(vw - edgeMarginX - item.w, vw - edgeMarginX - item.w),
+        );
+        const rightDockTop =
+          portraitTopStreakBottom > 0
+            ? Math.max(minTop + 2, portraitTopStreakBottom + 4)
+            : Math.max(minTop + 2, row0ClearY);
+        const rightDockRect: ScreenRect = {
+          left: rightDockLeft,
+          top: rightDockTop,
+          right: rightDockLeft + item.w,
+          bottom: rightDockTop + item.visualH,
+        };
+        const hitsTopChrome = topBarObstacles.some((o) => rectsOverlap(rightDockRect, o, 2));
+        if (!hitsTopChrome && rightDockRect.bottom < Math.round(vh * 0.28)) {
+          picked = { left: rightDockLeft, top: rightDockTop };
+        }
       }
       const preferCrazyEightsQuietNorthSky =
         isPortraitView &&
@@ -12151,6 +13084,95 @@ export function syncLiveCameraProjectionChrome(
       }
     }
 
+    // [Gameplay p3_03/p3_04 + Exec Driver S2/S3] Dynamically position gleaming `2×/3× STREAK` badge cleanly
+    // BELOW live Studio Monitors (`dualMonVisible`) OR top-right Broadcast Matchup Bumpers/Chyrons (`ALL-TIME 3-1 VS GUS`)
+    // so it is ALWAYS 100% visible with 0px burial or overlap!
+    const streakBadgeLiveEl = uiRoot.querySelector<HTMLElement>('[data-testid="table-hot-streak-badge"]');
+    if (streakBadgeLiveEl && vw > 0 && vh > 0 && typeof document !== 'undefined') {
+      const pipVisibleNow = Boolean(
+        document.querySelector('#broadcast-root [data-testid="bc-pip-cam"]:not([hidden])'),
+      );
+      if (pipVisibleNow) {
+        streakBadgeLiveEl.style.top = '';
+        streakBadgeLiveEl.style.left = '';
+        streakBadgeLiveEl.style.right = '';
+      } else if (isLandscapeScreen) {
+        streakBadgeLiveEl.style.top = dualMonVisible ? '56px' : '';
+        streakBadgeLiveEl.style.left = '';
+        streakBadgeLiveEl.style.right = dualMonVisible ? 'max(12px, var(--safe-right, 0px))' : '';
+      } else {
+        const baseTop =
+          state.visual.gameId === 'classic_war'
+            ? safeInsets.corniceBottom + 40
+            : safeInsets.corniceBottom + 6;
+        let resolvedTop = baseTop;
+        let dockLeftEdge = false;
+        if (dualMonVisible) {
+          const monEl = document.querySelector<HTMLElement>(
+            '#broadcast-root [data-testid="bc-dual-monitors"]:not([hidden]), #broadcast-root .bc-dual-monitors:not([hidden])',
+          );
+          const mr = monEl?.getBoundingClientRect();
+          const monBottom = mr && mr.height > 20 ? Math.ceil(mr.bottom) : 344;
+          document.documentElement.style.setProperty('--bc-monitors-bottom', `${monBottom}px`);
+          resolvedTop = Math.min(Math.round(vh * 0.56), Math.max(baseTop, monBottom + 6));
+          dockLeftEdge = true;
+        } else {
+          // Check top-right Matchup Bumper / Rival Dossier / Climax Chyron / Banter / North Medallion overlapping `y = baseTop..baseTop+32`
+          const rightZoneLeft = vw - 155;
+          document
+            .querySelectorAll<HTMLElement>(
+              '#broadcast-root [data-testid="bc-climax-chyron"]:not([hidden]), #broadcast-root [data-testid="bc-rival-dossier"]:not([hidden]), #broadcast-root [data-testid="bc-matchup-bumper"]:not([hidden]), #broadcast-root .bc-matchup-bumper:not([hidden]), #broadcast-root .bc-banter:not([hidden]), #broadcast-root .bc-climax-chyron:not([hidden]), #broadcast-root .bc-action-statement:not([hidden]), #ui-root .seat-medallion-anchor:not(.is-offscreen):not(.is-macro-hidden):not(.is-multifeed-hidden) .seat-medallion__plate, #ui-root [data-testid="turn-whisper-pill"]:not([hidden])',
+            )
+            .forEach((bEl) => {
+              const st = typeof getComputedStyle === 'function' ? getComputedStyle(bEl) : null;
+              if (st && (st.display === 'none' || st.visibility === 'hidden' || Number.parseFloat(st.opacity) < 0.05)) {
+                return;
+              }
+              const br = bEl.getBoundingClientRect();
+              if (br.width < 12 || br.height < 12) return;
+              if (br.right > rightZoneLeft && br.top < resolvedTop + 32 && br.bottom > resolvedTop - 4) {
+                resolvedTop = Math.min(Math.round(vh * 0.42), Math.max(resolvedTop, Math.ceil(br.bottom) + 6));
+              }
+            });
+        }
+        streakBadgeLiveEl.style.top = `${resolvedTop}px`;
+        if (dockLeftEdge) {
+          streakBadgeLiveEl.style.left = 'max(10px, var(--safe-left, 0px))';
+          streakBadgeLiveEl.style.right = 'auto';
+        } else {
+          streakBadgeLiveEl.style.left = '';
+          streakBadgeLiveEl.style.right = '';
+        }
+      }
+    }
+
+    // [Auditor BUG-C4-P0-12 + Exec 06b + Lead C4-UI-01] Mathematically guarantee `.table-emote-strip` sits >= 10px
+    // strictly ABOVE live `[Fold | Call | Raise]`, Blackjack docks, primary CTA, and rank/totals badges (`0px` overlap!).
+    const emoteStripLiveEl = uiRoot.querySelector<HTMLElement>('[data-testid="table-emote-strip"]');
+    if (emoteStripLiveEl && vw > 0 && vh > 0) {
+      let minDockTop = vh - safeInsets.bottomRailHeight - 8;
+      uiRoot
+        .querySelectorAll<HTMLElement>(
+          '[data-testid="poker-action-dock"], [data-testid="bj-action-dock"], [data-testid="bj-wager-dock"], [data-testid="bj-insurance-bar"], [data-testid="poker-hand-rank-pill"], [data-testid="bj-player-totals-row"], [data-testid="console-primary-cta"]:not([hidden]):not(.is-idle-hidden)',
+        )
+        .forEach((dockEl) => {
+          if (dockEl.hidden) return;
+          const st = typeof getComputedStyle === 'function' ? getComputedStyle(dockEl) : null;
+          if (st && (st.display === 'none' || st.visibility === 'hidden' || Number.parseFloat(st.opacity) < 0.05)) {
+            return;
+          }
+          const dr = dockEl.getBoundingClientRect();
+          if (dr.width > 8 && dr.height > 8 && dr.top > vh * 0.45 && dr.top < minDockTop) {
+            minDockTop = dr.top;
+          }
+        });
+      const targetBottomPx = Math.max(
+        safeInsets.bottomRailHeight + 10,
+        Math.min(Math.round(vh * 0.44), Math.ceil(vh - minDockTop + 10)),
+      );
+      emoteStripLiveEl.style.bottom = `${targetBottomPx}px`;
+    }
+
     // 4b-2. Coordinate Casino Dock Anchor, Live Rival-Pan Hide for `.poker-hand-rank-pill`,
     //       Landscape Utility-Tray De-Collision, Insurance Lift, Dealer-Peek Clearance & Blackjack Dealer Total Badge
     //       BEFORE banter placement so locked-banter early return NEVER skips casino HUD layout AND banter avoids them!
@@ -12216,6 +13238,20 @@ export function syncLiveCameraProjectionChrome(
             (ht) => ht.status === 'blackjack' || ht.outcome === 'blackjack' || /\b(?:bj|21)\b/i.test(ht.totalLabel),
           ),
         );
+        const isBjDealerPeekLiveNow = Boolean(
+          state.visual.gameId === 'blackjack' &&
+            (state.visual.blackjackHud?.phase === 'dealer_peek' ||
+              state.visual.blackjackHud?.dealerPeekBeat === 'peeking_ace' ||
+              state.visual.blackjackHud?.dealerPeekBeat === 'peeking_ten' ||
+              liveCameraPreset === 'bj_dealer_peek' ||
+              (typeof document !== 'undefined' && document.body?.dataset.cameraPreset === 'bj_dealer_peek')),
+        );
+        const bjTablemateRowEl = casinoDockEl.querySelector<HTMLElement>('[data-testid="bj-tablemate-totals-row"]');
+        if (bjTablemateRowEl) {
+          const hideTablematesNow = Boolean(isBjDealerPeekLiveNow || isRivalPanIsoCam || isCloseUpReactionCam);
+          bjTablemateRowEl.hidden = hideTablematesNow;
+          bjTablemateRowEl.style.display = hideTablematesNow ? 'none' : '';
+        }
         const isBjCloseUpHide = Boolean(
           !hasNaturalBjTotal &&
             state.visual.blackjackHud?.phase !== 'hand_over' &&
@@ -12327,7 +13363,6 @@ export function syncLiveCameraProjectionChrome(
               : {}),
           },
           { selector: '[data-testid="bj-insurance-bar"]', bottomPx: 14 },
-          { selector: '[data-testid="poker-fold-skip-bar"]', bottomPx: 12 },
           { selector: '[data-testid="poker-sweat-whisper"]', bottomPx: pokerSweatBottomLand },
           { selector: '[data-testid="bj-peel-whisper"]', bottomPx: bjPeelBottomLand },
           { selector: '[data-testid="poker-staredown-hint"]', bottomPx: 52 },
@@ -12352,6 +13387,16 @@ export function syncLiveCameraProjectionChrome(
             el.style.transform = 'translateX(-50%)';
           }
           el.style.bottom = `${item.bottomPx}px`;
+        }
+        // [Exec Driver 18_poker_4p_tv_spectate_0deg_l998.png P0 & Auditor BUG-C2-14] Park Landscape `[Skip to Next Hand ▸]`
+        // compactly bottom-right (`0px` overlap over live Flop/Turn/River cards!).
+        const skipBarLandEl = casinoDockEl.querySelector<HTMLElement>('[data-testid="poker-fold-skip-bar"]');
+        if (skipBarLandEl) {
+          skipBarLandEl.style.position = 'fixed';
+          skipBarLandEl.style.left = 'auto';
+          skipBarLandEl.style.right = 'max(12px, var(--safe-right, 0px))';
+          skipBarLandEl.style.bottom = 'max(10px, var(--safe-bottom, 0px))';
+          skipBarLandEl.style.transform = 'none';
         }
       } else if (isPortraitScreen) {
         casinoDockEl.style.position = 'fixed';

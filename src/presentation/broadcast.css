@@ -246,15 +246,7 @@ body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-wa
 body:has([data-testid='bc-split-screen-seam']) .parlor-table-chrome:not([data-war-interactive='1']) [data-testid='parlor-utility-tray'],
 body.director-cinematic-closeup .poker-squeeze-hint,
 body.director-cinematic-closeup [data-testid='poker-squeeze-hint'],
-body.director-cinematic-closeup .poker-staredown-hint,
-body[data-broadcast-dual-monitors='1'] .poker-squeeze-hint,
-body[data-broadcast-dual-monitors='1'] [data-testid='poker-squeeze-hint'],
-body:has([data-testid='bc-dual-monitors']) .poker-squeeze-hint,
-body:has([data-testid='bc-dual-monitors']) [data-testid='poker-squeeze-hint'],
-body[data-broadcast-pip-active='1'] .poker-squeeze-hint,
-body[data-broadcast-pip-active='1'] [data-testid='poker-squeeze-hint'],
-body:has([data-testid='bc-pip-cam']) .poker-squeeze-hint,
-body:has([data-testid='bc-pip-cam']) [data-testid='poker-squeeze-hint'] {
+body.director-cinematic-closeup .poker-staredown-hint {
   display: none !important;
   opacity: 0 !important;
   visibility: hidden !important;
@@ -715,21 +707,47 @@ body[data-split-screen-mode='rival_vs_rival'] .parlor-table-chrome:not([data-war
   }
 }
 
-.bc-layer[data-orientation='landscape'] .bc-equity-strip,
-.bc-layer[data-viewport-class='desktop'] .bc-equity-strip {
+/* [Exec Driver C2 P0 `08_poker_result_stage_l998.png`]: Dock Landscape All-In Equity Bar in the open
+   bottom-right carpet rail (`+240px` clear right of `You · $0` & clear right of Hero hole cards!) */
+.bc-layer[data-orientation='landscape'] .bc-equity-strip {
   top: auto;
-  bottom: calc(12px + var(--bc-safe-bottom));
-  left: 50%;
-  right: auto;
-  transform: translateX(-50%);
-  width: min(390px, calc(100vw - 320px));
+  bottom: calc(10px + var(--bc-safe-bottom));
+  left: auto;
+  right: calc(14px + var(--bc-safe-right));
+  transform: none;
+  width: min(376px, 42vw);
   max-height: 36px;
   padding: 3px 12px 4px;
 }
 
+/* [Exec Driver C4 P0 `16_6max_park_classic_wide_l998.png`]: Lift Landscape All-In Equity Strip cleanly above
+   ANY bottom-right poker action dock, `ALL-IN` pill, primary CTA blade, or `[Skip to Next Hand ▸]` button (`0px` overlap)! */
+body:has(
+  .poker-skip-btn,
+  .poker-skip-hand-btn,
+  [data-testid='poker-skip-btn'],
+  [data-testid='poker-skip-hand-btn'],
+  [data-poker-extra='skip-hand'],
+  [data-action='skip-hand'],
+  .poker-action-dock,
+  .poker-allin-pill,
+  .console-primary-blade,
+  .primary-cta-btn,
+  [data-testid='primary-action-btn'],
+  .parlor-bottom-right-dock
+) .bc-layer[data-orientation='landscape'] .bc-equity-strip {
+  bottom: calc(58px + var(--bc-safe-bottom));
+}
+
 .bc-layer[data-viewport-class='desktop'] .bc-equity-strip {
+  top: auto;
   bottom: calc(18px + var(--bc-safe-bottom));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
   width: min(440px, 46vw);
+  max-height: 36px;
+  padding: 3px 12px 4px;
 }
 
 /* ---------------------------------------------------------------------------
@@ -1108,7 +1126,7 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
   top: 48%;
   width: 140px;
   height: 140px;
-  border-radius: 50%;
+  border-radius: 8px;
   border: 2px solid rgba(255, 114, 134, 0.78);
   box-shadow: 0 0 28px rgba(232, 34, 60, 0.65), inset 0 0 18px rgba(255, 150, 164, 0.35);
   transform: translate(-50%, -50%) scale(0.35);
@@ -1160,7 +1178,7 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
   top: 48%;
   width: 128px;
   height: 128px;
-  border-radius: 50%;
+  border-radius: 8px;
   border: 2px solid rgba(242, 207, 125, 0.72);
   transform: translate(-50%, -50%) scale(0.35);
   animation: bc-hearts-broken-ring 860ms cubic-bezier(0.16, 0.9, 0.3, 1) forwards;
@@ -1484,10 +1502,11 @@ body[data-camera-preset='overhead_set_showcase'] .bc-banter,
 
 @media (max-width: 759px) and (min-height: 540px) {
   .bc-game-bug {
-    /* Centered cleanly on modern 412px/448px phones; tiny 12px safety offset only for wider [🎥 TV ⚙] right cluster */
+    /* [Lead C1 Defect `C1-11B`]: Clean horizontal breathing room inside antique-brass border even for 26-char `SHOWDOWN · TIED AT 0 BOOKS`! */
     left: calc(50% - 12px);
-    max-width: calc(100vw - 168px);
-    padding: 0 8px;
+    max-width: calc(100vw - 150px);
+    padding: 0 12px;
+    font-size: clamp(12px, 2.85vw, 13px);
   }
 }
 
@@ -2263,7 +2282,7 @@ body.is-table-cam-active .bc-layer[data-viewport-class='portrait'][data-has-bant
   max-width: calc(100vw - 164px);
   margin: 0 auto;
   pointer-events: none;
-  padding: 2px 10px 3px;
+  padding: 2px 16px 3px 10px;
   border-style: solid;
   border-width: 5px 12px;
   border-color: transparent;
@@ -6288,14 +6307,21 @@ body:has([data-testid='bc-waveform-banner']) .parlor-table-chrome .turn-whisper-
   z-index: 2;
 }
 
+/* [Stage 5 C3 `c2_13_holdem6max_l998.png` & Graphics `08_poker6max`]:
+   NEVER use `filter: drop-shadow(...)` on `.bc-dual-monitor.is-selected` — it bleeds pale beige glow UP across the
+   animal portrait window! Use crisp Plate `14` crimson-brass OUTER border + box-shadow only (`filter: none`)! */
 .bc-dual-monitor.is-selected {
-  border-color: #fff0bd;
-  filter: drop-shadow(0 0 16px rgba(246, 220, 141, 0.68)) drop-shadow(0 10px 22px rgba(0, 0, 0, 0.78));
+  border-color: #d9463e;
+  filter: none !important;
+  box-shadow:
+    0 0 0 1.5px rgba(246, 213, 122, 0.88),
+    0 8px 20px rgba(0, 0, 0, 0.78),
+    0 0 12px rgba(217, 70, 62, 0.42);
   z-index: 2;
 }
 
 .bc-dual-monitor.is-selected .bc-dual-monitor__panel {
-  filter: drop-shadow(0 0 12px rgba(246, 220, 141, 0.44)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.78));
+  filter: none !important;
 }
 
 .bc-dual-monitor__selected-pill {
@@ -9401,11 +9427,19 @@ html body .bc-layer[data-orientation='landscape'] .bc-matchup-bumper {
   max-width: min(460px, calc(100vw - 32px));
 }
 
-/* [Auditor `BUG-S4-C6-12` — `b09_kitchen_crazy8s_l998.png`]: On Landscape without Studio Monitors, dock the 1.5s
-   Matchup Bumper cleanly above the bottom rail (`top: auto; bottom: 68px`) so 100% of Jinx's forehead & hair stay clear! */
+/* [Auditor `BUG-S4-C6-12` + Graphics #1 C1 `07_poker6max_park_l998.png`]:
+   On Landscape without Studio Monitors (`998x448` / `844x390` / `1280x800`), NEVER park the Matchup Bumper
+   over the top rival's hair OR over Hero's hand cards / Pond at the bottom! Dock cleanly inside the wide-open
+   upper-left studio wall corridor (`left: 14px`, `<= 34vw`), clearing BOTH Gus's head AND 100% of cards! */
 html body .bc-layer[data-orientation='landscape']:not([data-dual-monitors='true']) .bc-matchup-bumper {
-  top: auto !important;
-  bottom: calc(var(--bottom-rail-height, 56px) + var(--bc-safe-bottom, 0px) + 12px) !important;
+  top: calc(var(--bc-cornice-bottom, 54px) + 10px) !important;
+  bottom: auto !important;
+  left: calc(14px + var(--bc-safe-left, 0px)) !important;
+  right: auto !important;
+  margin-inline: 0 !important;
+  max-width: min(310px, 34vw) !important;
+  align-items: flex-start !important;
+  text-align: left !important;
 }
 
 html body .bc-layer[data-orientation='landscape'] .bc-matchup-bumper__line {
@@ -9502,6 +9536,12 @@ html body .bc-layer[data-split-screen]:not([data-split-screen='off']) .bc-key-pl
   transform: translateX(-50%);
 }
 
+/* [Auditor `[BUG-S5-GF-01]` Go Fish 13-Book Live Catch]: NEVER overlap `● MATCH POINT` over `BOOK! FOUR 9S` /
+   `BOOK! FOUR ACES` / `GUS WINS` action statements or Showdown/Ceremony plaques! */
+html body:has(.bc-action-statement, .bc-showdown, .hand-outcome-ceremony) .bc-layer .bc-key-play-badge {
+  display: none !important;
+}
+
 html body .bc-layer .bc-key-play-badge--crimson { border-color: #ef4444; border-left-color: #ff7a86; }
 html body .bc-layer .bc-key-play-badge--emerald { border-color: #22c58b; border-left-color: #7eeeba; }
 html body .bc-layer .bc-key-play-badge--cobalt { border-color: #4f94f8; border-left-color: #9beeff; }
@@ -9551,11 +9591,22 @@ html body .bc-layer .bc-channel-bug {
   box-shadow: 0 5px 16px rgba(0, 0, 0, 0.72);
 }
 
+/* [Lead C1 Defect G2 `05_holdem4p_active_448.png`]: Add `+12px` offset below `--bc-monitors-bottom`
+   so `.bc-channel-bug` (`• WSOP MAIN EVENT`) floats cleanly on wood/felt `+8px` clear of the monitor's outer brass bezel! */
 html body .bc-layer[data-dual-monitors='true'][data-orientation='portrait'] .bc-channel-bug {
-  top: calc(var(--bc-monitors-bottom, 30%) + 4px);
+  top: calc(var(--bc-monitors-bottom, 30%) + 12px) !important;
   bottom: auto;
   left: auto;
   right: calc(8px + var(--bc-safe-right, 0px));
+}
+
+/* [Self-Caught C1 `s5_04_gofish3p_dual_p448.png`]: On 2P Portrait (no monitors, no PiP), keep `.bc-channel-bug`
+   ultra-trim right beneath the cornice so its right edge stays `+14px` clear of centered `◆ GUS · 0 BOOKS · 7C`! */
+html body .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-pip-active='false'] .bc-channel-bug:not(.has-standings) {
+  top: calc(var(--bc-cornice-bottom, 100px) + 1px) !important;
+  left: calc(8px + var(--bc-safe-left, 0px)) !important;
+  padding: 2px 7px !important;
+  max-height: 22px !important;
 }
 
 html body .bc-layer[data-orientation='landscape'] .bc-channel-bug {
@@ -10475,4 +10526,1148 @@ html body #broadcast-root .bc-layer[data-orientation='portrait'][data-pip-active
 }
 html body #broadcast-root .bc-layer[data-orientation='portrait'][data-game-vibe='blackjack'] .bc-tv-stat-card {
   max-width: min(158px, calc(50vw - 62px)) !important;
+}
+
+/* ==========================================================================
+   STAGE 5 AAA BROADCAST POLISH (`#1 + #10 + #15` + Carryover `c8_02` & `gm05`):
+   1) 5 Distinct Silent Camera-Matched Broadcast Transitions (zero harsh glare!)
+   2) 3-Beat Tabletop Result Stage (`proof_on_felt` -> `payout_reaction` -> `result_strip`)
+      + Live Career Bankroll / Payout Delta Pill (`bc-showdown__career-row`)
+   3) `c8_02` Desktop `1280x800` & Landscape Multi-Monitor `.bc-tv-stat-card` left-dock
+      stacking cleanly off center Flop cards (`+100px+` felt clearance!)
+   4) `gm05` Split-Screen Divider strict `z-index: 1` behind crest (`z-index: 6`) & cards (`z-index: 6`)!
+   ========================================================================== */
+
+/* 1. 5 Silent Camera-Matched Transitions (strictly visual, zero whoosh SFX, clip-path sweeps only!) */
+@keyframes bc-s5-ribbon-sweep {
+  0% { clip-path: inset(0 100% 0 0); opacity: 0; }
+  30% { clip-path: inset(0 0 0 0); opacity: 0.92; }
+  100% { clip-path: inset(0 0 0 18%); opacity: 0; }
+}
+@keyframes bc-s5-split-slide {
+  0% { clip-path: inset(50% 0 50% 0); opacity: 0; }
+  35% { clip-path: inset(0 0 0 0); opacity: 0.84; }
+  100% { clip-path: inset(0 0 0 0); opacity: 0; }
+}
+@keyframes bc-s5-shutter-blink {
+  0% { opacity: 0; }
+  40% { opacity: 0.28; }
+  100% { opacity: 0; }
+}
+@keyframes bc-s5-tag-glide {
+  0% { transform: translateX(-110%); opacity: 0; }
+  35% { transform: translateX(0%); opacity: 0.9; }
+  100% { transform: translateX(40%); opacity: 0; }
+}
+
+html body .bc-layer .bc-broadcast-wipe--kind-graphic_bar_wipe {
+  background: none !important;
+  animation: none !important;
+  opacity: 1 !important;
+}
+html body .bc-layer .bc-broadcast-wipe__ribbon {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4px;
+  transform-origin: left center;
+  background: linear-gradient(90deg, transparent 0%, var(--bc-net-accent, #f2ca70) 24%, #fff6d6 52%, var(--bc-net-accent, #f2ca70) 80%, transparent 100%);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--bc-net-accent, #f2ca70) 70%, transparent);
+  animation: bc-s5-ribbon-sweep 230ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+html body .bc-layer .bc-broadcast-wipe__ribbon--top {
+  top: var(--bc-cornice-bottom, 56px);
+}
+html body .bc-layer .bc-broadcast-wipe__ribbon--bot {
+  bottom: calc(var(--bc-safe-bottom, 0px) + 4px);
+  transform-origin: right center;
+}
+
+html body .bc-layer .bc-broadcast-wipe--kind-split_slide_in {
+  background: none !important;
+  animation: none !important;
+  opacity: 1 !important;
+}
+html body .bc-layer .bc-broadcast-wipe__rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: linear-gradient(180deg, transparent 0%, var(--bc-net-accent, #f2ca70) 50%, transparent 100%);
+  transform-origin: center center;
+  animation: bc-s5-split-slide 210ms cubic-bezier(0.2, 0.9, 0.3, 1) forwards;
+}
+html body .bc-layer .bc-broadcast-wipe__rail--l { left: 0; }
+html body .bc-layer .bc-broadcast-wipe__rail--r { right: 0; }
+
+html body .bc-layer .bc-broadcast-wipe--kind-shutter_blink {
+  background: radial-gradient(ellipse at center, transparent 36%, rgba(4, 6, 12, 0.92) 100%) !important;
+  animation: bc-s5-shutter-blink 175ms ease-out forwards !important;
+}
+
+html body .bc-layer .bc-broadcast-wipe--kind-tag_slide_out {
+  background: none !important;
+  animation: none !important;
+  opacity: 1 !important;
+}
+html body .bc-layer .bc-broadcast-wipe__tagbar {
+  position: absolute;
+  top: calc(var(--bc-cornice-bottom, 58px) + 6px);
+  left: 12px;
+  width: min(210px, 44vw);
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--bc-net-accent, #f2ca70) 0%, #fff7db 65%, transparent 100%);
+  animation: bc-s5-tag-glide 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Rare P0 `light_slash` (cooldown >= 12s): restrained refined gleam, never blinding full-screen glare! */
+html body .bc-layer .bc-broadcast-wipe--kind-light_slash {
+  opacity: 0;
+  animation: bc-tv-wipe-flash 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+  filter: saturate(0.92);
+}
+
+/* 2. Stage 5 `#15` 3-Beat Tabletop Result Stage (`proof_on_felt` -> `payout_reaction` -> `result_strip`) */
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__crown,
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__standings,
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__cards,
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__trophies,
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__highlight {
+  display: none !important;
+}
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) {
+  padding-top: 4px !important;
+  padding-bottom: calc(5px + var(--bc-safe-bottom, 0px)) !important;
+}
+html body .bc-layer .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__body {
+  padding-top: 3px !important;
+  padding-bottom: 3px !important;
+  gap: 4px !important;
+}
+html body .bc-layer .bc-showdown[data-result-beat='payout_reaction']:not(.is-xray-open) .bc-showdown__standings {
+  display: none !important;
+}
+html body .bc-layer .bc-showdown__beat-skip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 4px;
+  padding: 3px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(242, 202, 112, 0.12);
+  color: rgba(246, 224, 166, 0.9);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+html body .bc-layer .bc-showdown__beat-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+html body .bc-layer .bc-showdown__beat-dots i {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(242, 202, 112, 0.28);
+}
+html body .bc-layer .bc-showdown__beat-dots i.is-on {
+  background: #f6d57a;
+  box-shadow: 0 0 6px rgba(246, 213, 122, 0.85);
+}
+html body .bc-layer .bc-showdown__career-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+html body .bc-layer .bc-showdown__payout-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(242, 202, 112, 0.16);
+  border: 1px solid rgba(242, 202, 112, 0.52);
+  color: #f8dfa0;
+}
+html body .bc-layer .bc-showdown__career-delta {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 900;
+}
+html body .bc-layer .bc-showdown__career-delta.is-gain {
+  background: rgba(34, 197, 139, 0.18);
+  border: 1px solid rgba(52, 211, 153, 0.56);
+  color: #6ee7b7;
+}
+html body .bc-layer .bc-showdown__career-delta.is-loss {
+  background: rgba(239, 68, 68, 0.18);
+  border: 1px solid rgba(248, 113, 113, 0.52);
+  color: #fca5a5;
+}
+html body .bc-layer .bc-showdown__career-bank {
+  color: #e6dfd0;
+  opacity: 0.92;
+}
+html body .bc-layer .bc-showdown__career-tier {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4d382;
+  font-size: 12px;
+  letter-spacing: 0.05em;
+}
+html body .bc-layer .bc-showdown__highlight {
+  margin-top: 3px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 700;
+  color: rgba(244, 224, 174, 0.92);
+}
+/* Landscape `998x448` / `844x390` ultra-compact 3-Beat Result Stage: keep Beat 1 razor-thin (`<= 62px`) uncovering `~86%` of Landscape felt! */
+html body .bc-layer[data-orientation='landscape'] .bc-showdown__beat-skip {
+  margin: 0 0 2px;
+  padding: 2px 8px;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-showdown[data-result-beat='proof_on_felt']:not(.is-xray-open) .bc-showdown__career-row {
+  display: none !important;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-showdown__career-row {
+  gap: 5px;
+  margin-top: 2px;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-showdown__highlight {
+  margin-top: 1px;
+}
+
+/* 3. `c8_02` Desktop `1280x800` & Landscape Multi-Monitor Stat-Card Zero-Kiss Margin Dock:
+   Stack compactly in the open left sub-monitor corridor (`<= 244px` wide) so `WSOC · FLOP BOARD`
+   NEVER stretches rightward to kiss center Flop cards! */
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'] .bc-tv-stat-card,
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'][data-dual-monitors='true'] .bc-tv-stat-card {
+  top: calc(var(--bc-monitors-bottom, 26%) + 6px) !important;
+  left: calc(14px + var(--bc-safe-left, 0px)) !important;
+  right: auto !important;
+  margin-inline: 0 !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  gap: 2px !important;
+  max-width: min(244px, 28vw) !important;
+  padding: 4px 10px 4px 12px !important;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'] .bc-tv-stat-card__headline,
+html body #broadcast-root .bc-layer[data-viewport-class='desktop'][data-dual-monitors='true'] .bc-tv-stat-card__headline {
+  white-space: normal !important;
+  line-height: 1.15 !important;
+}
+
+/* 4. `gm05` Split-Screen Divider Strict Stacking Order + Auditor C1 `[BUG-S5-C1-01B]` Zero Right-Edge Clip (`COMMUNITY BOAR[D]`):
+   - Seam line & diagonal beam strictly `z-index: 1` behind center crest (`z-index: 6`), contender cards (`z-index: 6`) & ticker (`z-index: 6`)!
+   - Give `.bc-split-seam__tag` & diagonal `.bc-split-card` generous horizontal padding & `overflow: visible` so `"COMMUNITY BOARD"` NEVER clips its final `D`! */
+html body .bc-layer .bc-split-seam__line,
+html body .bc-layer .bc-diag-beam {
+  z-index: 1 !important;
+}
+html body .bc-layer .bc-split-seam__crest,
+html body .bc-layer .bc-split-seam__emblem,
+html body .bc-layer .bc-split-card,
+html body .bc-layer .bc-split-ticker {
+  z-index: 6 !important;
+}
+html body .bc-layer .bc-split-seam__tag,
+html body .bc-layer .bc-split-seam--diagonal .bc-split-seam__tag {
+  padding: 4px 14px !important;
+  overflow: visible !important;
+  max-width: min(72vw, 310px) !important;
+  white-space: nowrap !important;
+}
+html body .bc-layer .bc-split-seam--diagonal .bc-split-card {
+  padding-inline: 12px !important;
+  overflow: visible !important;
+}
+
+/* 5. [Auditor `[BUG-S5-C1-08A/B]` + Exec Driver #2/#3 — `09_s5_war_4thcard_spoils` & `12_s5_bj_3beat_result`]:
+   - Suppress overlapping Broadcast chyrons, lower-thirds & redundant forehead action statements whenever War's
+     interactive Spoils Collect Bar (`war-spoils-collect-bar` / `war-collect-spoils-btn`) owns the screen!
+   - Suppress duplicate top `.bc-action-statement` / `.bc-chyron` (`YOU WIN +$25`) whenever `.hand-outcome-ceremony`
+     or `.bc-showdown` is already displaying the authoritative `#15` 3-Beat Result Stage!
+   - Keep non-collect Portrait 2P Classic War Action Statements ultra-compact tucked directly under cornice (`<= 38px`)
+     so Gus's hair tuft & brow stay 100% uncovered! */
+html body:has(
+  [data-testid='war-spoils-collect-bar']:not([hidden]),
+  [data-testid='war-collect-spoils-btn']:not([hidden]),
+  .war-spoils-collect-bar:not([hidden])
+) .bc-layer :is(.bc-chyron, .bc-tv-lower-third, .bc-action-stamp, .bc-action-statement) {
+  display: none !important;
+}
+html body:has(
+  .hand-outcome-ceremony:not([hidden]),
+  [data-testid='hand-outcome-ceremony']:not([hidden]),
+  [data-testid='bj-outcome-banner']:not([hidden])
+) .bc-layer :is(.bc-action-statement, .bc-chyron, .bc-tv-lower-third, .bc-action-stamp) {
+  display: none !important;
+}
+html body .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-game-vibe='classic_war'] .bc-action-statement {
+  top: calc(var(--bc-cornice-bottom, 96px) + 2px) !important;
+  padding: 4px 12px !important;
+}
+
+/* 6. Stage 5 Calm-Clockwise Studio Monitor Silky Spotlight Glide + `ALL-IN` / `1 CARD!` Broadcast Corner Tallies */
+html body .bc-layer .bc-dual-monitor {
+  transition: border-color 180ms ease, box-shadow 220ms ease;
+}
+html body .bc-layer .bc-dual-monitor__status-badge--allin {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+  border: 1px solid #f6d57a;
+  color: #fff6db;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.72), 0 0 10px rgba(246, 213, 122, 0.35);
+}
+html body .bc-layer .bc-dual-monitor__status-badge--danger {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  z-index: 4;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(127, 29, 29, 0.94);
+  border: 1px solid rgba(252, 165, 165, 0.85);
+  color: #fff1f2;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.72);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html body .bc-layer .bc-broadcast-wipe__ribbon,
+  html body .bc-layer .bc-broadcast-wipe__rail,
+  html body .bc-layer .bc-broadcast-wipe__tagbar,
+  html body .bc-layer .bc-broadcast-wipe--kind-shutter_blink {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
+/* ============================================================================
+ * STAGE 5 CANDIDATE #3 — RESET-TO-ZERO ($15.99 -> $30) PLATES 13–16 POLISH
+ * ============================================================================ */
+
+/* 1. [Graphics #1 `05_diagonal_split_aquarium_p448.png` + C4 `c4_10b` + Plate `19` `wsop_rail_holecam`]:
+   Hard-hide `.bc-dual-monitors` bezels whenever Split-Screen Duel, `cold_open`, `wsop_rail_holecam`,
+   `table_rail_pot_cam`, or `chip_rail_macro` owns the main viewport! */
+html body[data-camera-preset='split_screen_duel'] .bc-dual-monitors,
+html body[data-camera-preset='cold_open'] .bc-dual-monitors:not([data-mode='interactive_target']),
+html body[data-camera-preset='iso_actor_0deg'] .bc-dual-monitors:not(.bc-dual-monitors--showdown-reaction):not([data-mode='interactive_target']),
+html body[data-camera-preset='calm_tell_closeup'] .bc-dual-monitors:not(.bc-dual-monitors--showdown-reaction):not([data-mode='interactive_target']),
+html body[data-camera-preset='wsop_rail_holecam'] .bc-dual-monitors,
+html body[data-camera-preset='table_rail_pot_cam'] .bc-dual-monitors,
+html body[data-camera-preset='chip_rail_macro'] .bc-dual-monitors,
+html body:has([data-testid='bc-split-screen-seam']) .bc-dual-monitors {
+  display: none !important;
+}
+
+/* 2. [Plate `14_broadcast_4p_hearts_3up_TARGET.jpg` + Exec Driver C2 `09..12` + `c2_13_holdem6max_l998.png`]:
+   ZERO badges floating over animal eyes/ears/beaks! All status tags (`● ON AIR`, `FOLDED`, `ALL-IN`, `1 CARD!`,
+   `DEFEATED`, `WINNER`) render cleanly inline beside the rival name inside the bottom nameplate strip! */
+html body .bc-layer .bc-dual-monitor.is-selected,
+html body .bc-layer .bc-dual-monitor.is-selected .bc-dual-monitor__panel {
+  filter: none !important;
+}
+
+html body .bc-layer .bc-dual-monitor.is-studio-strip.is-selected:not(.is-folded) {
+  border-color: #d9463e !important;
+  box-shadow:
+    0 0 0 1.5px rgba(246, 213, 122, 0.92),
+    0 10px 24px rgba(0, 0, 0, 0.78),
+    0 0 14px rgba(217, 70, 62, 0.45) !important;
+}
+
+html body .bc-layer .bc-dual-monitor__name-line {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 5px !important;
+  max-width: 100% !important;
+  flex-wrap: nowrap !important;
+}
+
+html body .bc-layer .bc-dual-monitor__on-air,
+html body .bc-layer .bc-dual-monitor__status-badge--folded,
+html body .bc-layer .bc-dual-monitor__status-badge--allin,
+html body .bc-layer .bc-dual-monitor__status-badge--danger,
+html body .bc-layer .bc-dual-monitor__status-badge--winner,
+html body .bc-layer .bc-dual-monitor__status-badge--defeated {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  right: auto !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 3px !important;
+  padding: 1px 5px !important;
+  border-radius: 4px !important;
+  font-size: 12px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.04em !important;
+  line-height: 1.05 !important;
+  white-space: nowrap !important;
+  box-shadow: none !important;
+}
+
+html body .bc-layer .bc-dual-monitor__on-air {
+  background: rgba(185, 28, 28, 0.92) !important;
+  border: 1px solid rgba(254, 202, 202, 0.65) !important;
+  color: #fff5f5 !important;
+}
+
+html body .bc-layer .bc-dual-monitor__status-badge--winner {
+  background: linear-gradient(180deg, #f6dc8d 0%, #c8912d 100%) !important;
+  border: 1px solid #fff2c4 !important;
+  color: #181004 !important;
+}
+
+html body .bc-layer .bc-dual-monitor__status-badge--defeated {
+  background: rgba(34, 30, 42, 0.92) !important;
+  border: 1px solid rgba(214, 198, 172, 0.42) !important;
+  color: #e6dac4 !important;
+}
+
+/* 3. [Exec Driver `04_crazy8_action_l998.png` + `c2_13_holdem6max_l998.png`]:
+   Compact Landscape (`998×448` / `915×412`) single-line `<= 24px` studio monitor footer expands animal portraits
+   by +60% height while keeping 3-Up & 5-Up bottoms cleanly above Crazy Eights `6♥` & Hold'em Flop cards! */
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__panel {
+  max-height: 24px !important;
+  min-height: 20px !important;
+  padding: 2px 6px !important;
+  justify-content: center !important;
+}
+
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__meta-row {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 5px !important;
+  width: 100% !important;
+}
+
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__name {
+  font-size: 12px !important;
+  line-height: 1.05 !important;
+}
+
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__stats {
+  font-size: 12px !important;
+  line-height: 1.05 !important;
+}
+
+/* 4. [Plate `13–16` Tactile Craft]: Inline Miniature Ivory Playing-Card Chips (`Q♠`, `A♥`, `K♦`) + 45° Chamfered Brass Action Plaque */
+html body .bc-layer .bc-inline-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 4px;
+  margin: 0 2px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #fffdf7 0%, #efe6d2 100%);
+  border: 1px solid rgba(182, 146, 78, 0.72);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.48);
+  font-weight: 900;
+  font-size: 0.92em;
+  line-height: 1.15;
+  vertical-align: baseline;
+}
+
+html body .bc-layer .bc-inline-card--black {
+  color: #161822;
+}
+
+html body .bc-layer .bc-inline-card--red {
+  color: #b91c1c;
+}
+
+html body .bc-layer .bc-action-statement {
+  border-radius: 6px !important;
+  border: 1.5px solid #e9c676 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(246, 220, 141, 0.42),
+    0 8px 20px rgba(0, 0, 0, 0.72) !important;
+  padding-inline: 18px !important;
+}
+
+/* 5. [Plate `13` Result Stage Showdown Reaction Monitors] Keep Showdown Twin Monitors cleanly styled above winning felt */
+html body .bc-layer .bc-dual-monitors--showdown-reaction {
+  z-index: 4 !important;
+}
+
+/* 6. [`c2_07b` Hold'em Showdown + `c2_09` Portrait Old Maid + `bs_01` Folded Spectator Split Polish]:
+   - Give `.bc-game-bug--poker_holdem` extra horizontal inner clearance so `SHOWDOWN` never crowds right brass lip
+   - Keep Portrait `.bc-game-bug` dead-centered
+   - Lift `.bc-split-ticker` cleanly above `[Skip to Next Hand ▸]` when folded Hero spectates! */
+html body .bc-layer .bc-game-bug--poker_holdem {
+  padding-inline: 16px !important;
+}
+
+html body .bc-layer[data-orientation='portrait'] .bc-game-bug {
+  left: 50% !important;
+  transform: translateX(-50%) !important;
+}
+
+html body:has(.poker-skip-btn, [data-testid='poker-skip-btn'], [data-action='skip-hand']) .bc-layer .bc-split-ticker {
+  bottom: calc(64px + var(--bc-safe-bottom)) !important;
+}
+
+/* ============================================================================
+ * STAGE 5 CANDIDATE #4 — ALL-OUT SUPERSTAR WAVE (PLATES 17, 18v2, 20, 21, 22)
+ * ZERO CIRCLES LAW: 100% chamfered antique-brass rectangles, zero clip-path polygon,
+ * zero text-overflow ellipsis, zero font-size 11px!
+ * ============================================================================ */
+
+/* 1. [C3 LIVE PIXEL FIXES — Gameplay `s5c3_05`, Exec `10a`, Graphics `06`, `c3_09`]:
+   - Portrait Showdown Twin Monitors stack `NAME + [DEFEATED]` over `HOLDING 10♦ 6♥` (0px right clip!)
+   - Portrait Blackjack `.bc-tv-stat-card` (`V21 · VEGAS ODDS`) shifts to open top-right corridor clear of `◄ Hector · $975`!
+   - Hide `.bc-channel-bug` (`● WSOP MAIN EVENT`) during Split-Screen Duels so top corner breathes!
+   - Narrow Landscape 5-Up compact pulsing square ruby dot replaces wide `ON AIR` pill (`0px` `$2,500` clip!) */
+html body .bc-layer[data-orientation='portrait'] .bc-dual-monitor--showdown .bc-dual-monitor__panel {
+  padding: 4px 6px 5px !important;
+  max-height: none !important;
+}
+html body .bc-layer[data-orientation='portrait'] .bc-dual-monitor--showdown .bc-dual-monitor__meta-row {
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 2px !important;
+  text-align: center !important;
+}
+html body .bc-layer[data-orientation='portrait'] .bc-dual-monitor--showdown .bc-dual-monitor__stats {
+  font-size: 12px !important;
+  line-height: 1.12 !important;
+  white-space: nowrap !important;
+}
+
+/* [Auditor `[BUG-C3-P0-08]` ZERO-CIRCLES HARD LOCK + `CMP_12` BJ `V21` BLACK-BOX KILL]:
+   Convert ALL broadcast buttons, prompts, verdict pills, optical shockwaves, and tally dots strictly into
+   chamfered antique-brass rectangles (`border-radius <= 8px`, ZERO `50%` or `999px` circles anywhere in `#broadcast-root`!),
+   and suppress Portrait Blackjack `.bc-tv-stat-card` so Shelldon's right upper shell stays 100% uncovered (`Plate 12`)! */
+html body .bc-layer .bc-optical-pulse__ring,
+html body .bc-layer .bc-hearts-broken-flash__ring {
+  border-radius: 8px !important;
+}
+html body .bc-layer .bc-split-dismiss,
+html body .bc-layer .bc-dual-monitors__prompt,
+html body .bc-layer .bc-dual-monitors--reaction-strip .bc-dual-monitors__watch-pill,
+html body .bc-layer .bc-showdown__verdict-pill,
+html body .bc-layer .bc-showdown__payout-tag,
+html body .bc-layer .bc-showdown__career-delta,
+html body .bc-layer .bc-split-live-bar,
+html body .bc-layer .bc-reaction-cutaway,
+html body .bc-layer .bc-banter__coin,
+html body .bc-layer .bc-confession__avatar,
+html body .bc-layer .bc-channel-bug,
+html body .bc-layer .bc-matchup-bumper,
+html body[data-broadcast-style='studio_showtime'] .bc-layer .bc-channel-bug,
+html body[data-broadcast-style='studio_showtime'] .bc-layer .bc-matchup-bumper,
+html body .bc-layer[data-televised-style='studio_showtime'] .bc-channel-bug,
+html body .bc-layer[data-televised-style='studio_showtime'] .bc-matchup-bumper {
+  border-radius: 6px !important;
+}
+html body .bc-layer .bc-street-pip,
+html body .bc-layer .bc-matchup-bumper__stakes,
+html body .bc-layer .bc-riffle__thumb {
+  border-radius: 4px !important;
+}
+html body .bc-layer .bc-live-dot,
+html body .bc-layer .bc-pip-cam__rec,
+html body .bc-layer .bc-dual-monitor__compact-dot,
+html body .bc-layer .bc-tally__dot,
+html body .bc-layer .bc-tablecam-btn__lock-dot,
+html body .bc-layer .bc-chyron__strike-pip,
+html body .bc-layer .bc-showdown__beat-dots i {
+  width: 6px !important;
+  height: 6px !important;
+  border-radius: 1px !important;
+  box-shadow: 0 0 3px rgba(239, 68, 68, 0.72) !important;
+}
+
+html body .bc-layer[data-orientation='portrait'][data-game-vibe='blackjack'] .bc-tv-stat-card,
+html body .bc-layer[data-orientation='landscape'][data-game-vibe='blackjack'] .bc-tv-stat-card {
+  display: none !important;
+}
+
+/* [Gameplay `s5c3_d1280_01_aquarium_gofish.png` Desktop Go Fish]:
+   Keep `.bc-matchup-bumper` off the Go Fish Ocean card spread whenever Dual Monitors already announce the matchup! */
+html body .bc-layer[data-game-vibe='go_fish'][data-dual-monitors='true'] .bc-matchup-bumper {
+  display: none !important;
+}
+
+/* [Auditor `[BUG-C3-P0-05]` `c3_15b_bj_l998.png` Landscape BJ Dealer Peek]:
+   Clamp diagonal split beam strictly below top cornice (`BLACKJACK · $2,150 · BET $25`) so the slash NEVER cuts the bar,
+   and dock Landscape BJ split crest cleanly into the top-center margin above left tablemate cards! */
+html body .bc-layer .bc-split-seam--diagonal {
+  top: calc(var(--bc-cornice-bottom, 54px) + 2px) !important;
+  height: calc(100% - var(--bc-cornice-bottom, 54px) - 2px) !important;
+  overflow: hidden !important;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-split-seam[data-split-theme='blackjack'] .bc-split-seam__crest {
+  top: 6px !important;
+  transform: translateX(-50%) !important;
+}
+
+/* [Auditor `[BUG-C3-P0-07]` + `[BUG-C4-P0-06]` `c3_18_holdem_spectate_p448.png` Folded Spectator 3-Deep Stack Kill]:
+   Match ACTUAL skip button selectors (`.poker-skip-hand-btn`, `[data-testid='poker-skip-hand-btn']`, `[data-poker-extra='skip-hand']`)
+   AND `data-hero-participation='spectating_folded'`! Hide `.bc-action-statement` during Split-Screens, hide redundant
+   `.bc-split-ticker` during Skip bar, and lift `.bc-split-card--secondary` cleanly above `[Skip to Next Hand ▸]` & Gus's hooves! */
+html body:has([data-testid='bc-split-screen-seam']) .bc-layer .bc-action-statement {
+  display: none !important;
+}
+html body:has(
+  .poker-skip-btn,
+  .poker-skip-hand-btn,
+  [data-testid='poker-skip-btn'],
+  [data-testid='poker-skip-hand-btn'],
+  [data-poker-extra='skip-hand'],
+  [data-action='skip-hand']
+) .bc-layer .bc-split-ticker,
+html body .bc-layer[data-hero-participation='spectating_folded'] .bc-split-ticker {
+  display: none !important;
+}
+html body:has(
+  .poker-skip-btn,
+  .poker-skip-hand-btn,
+  [data-testid='poker-skip-btn'],
+  [data-testid='poker-skip-hand-btn'],
+  [data-poker-extra='skip-hand'],
+  [data-action='skip-hand']
+) .bc-layer .bc-split-card--secondary,
+html body .bc-layer[data-hero-participation='spectating_folded'] .bc-split-card--secondary {
+  bottom: calc(108px + var(--bc-safe-bottom)) !important;
+}
+
+html body:has([data-testid='bc-split-screen-seam']) .bc-layer .bc-channel-bug,
+html body[data-camera-preset='split_screen_duel'] .bc-layer .bc-channel-bug {
+  display: none !important;
+}
+
+html body .bc-layer .bc-dual-monitor__compact-dot {
+  position: static !important;
+  display: inline-block !important;
+  width: 7px !important;
+  height: 7px !important;
+  border-radius: 2px !important;
+  background: #ef4444 !important;
+  border: 1px solid #fecaca !important;
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.85) !important;
+  flex-shrink: 0 !important;
+}
+
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__meta-row,
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__meta-row {
+  gap: 3px !important;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__name-line,
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__name-line {
+  gap: 3px !important;
+}
+
+/* 2. [Superstar Plate `17` — `17_broadcast_diagonal_slash_duel_TARGET.jpg`]:
+   Centered chamfered riveted antique-brass `50/50 · LIVE DUEL` badge straddling the `14°` slash! */
+html body .bc-layer .bc-diag-duel-badge {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  z-index: 7;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 92px;
+  padding: 5px 12px 4px;
+  border-radius: 6px;
+  background:
+    linear-gradient(180deg, rgba(46, 30, 14, 0.96) 0%, rgba(20, 13, 6, 0.98) 100%);
+  border: 2px solid #f0cb75;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 241, 194, 0.42),
+    0 8px 22px rgba(0, 0, 0, 0.84),
+    0 0 16px rgba(240, 203, 117, 0.32);
+  pointer-events: none;
+  text-align: center;
+}
+html body .bc-layer .bc-diag-duel-badge__ratio {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.05;
+  color: #fff6db;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.85);
+}
+html body .bc-layer .bc-diag-duel-badge__sub {
+  margin-top: 2px;
+  padding: 1px 6px;
+  border-radius: 3px;
+  background: linear-gradient(180deg, #b91c1c 0%, #7f1d1d 100%);
+  border: 1px solid rgba(254, 215, 170, 0.55);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.05;
+  color: #fff7ed;
+}
+html body .bc-layer .bc-split-seam--diagonal:has(.bc-diag-duel-badge) .bc-split-seam__crest {
+  top: calc(34% + 66px) !important;
+}
+
+/* 3. [Superstar Plate `18v2` — `18_broadcast_overhead_rect_loupes_TARGET.jpg`]:
+   Twin Chamfered-Rectangular Antique-Brass Corner `0°` Cams leaving open top-center macro-felt corridor!
+   ZERO CIRCLES — 100% chamfered double-beveled brass rectangles! */
+html body .bc-layer .bc-dual-monitors--corner-loupes .bc-dual-monitor--corner-loupe {
+  border-radius: 7px !important;
+  border: 2.5px solid #e6c06a !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 243, 200, 0.44),
+    0 10px 24px rgba(0, 0, 0, 0.8),
+    0 0 12px rgba(230, 192, 106, 0.25) !important;
+}
+html body .bc-layer .bc-dual-monitors--corner-loupes .bc-dual-monitor--corner-loupe .bc-dual-monitor__panel {
+  background: linear-gradient(180deg, rgba(28, 18, 9, 0.88) 0%, rgba(16, 10, 5, 0.96) 100%) !important;
+  border-top: 1.5px solid rgba(230, 192, 106, 0.72) !important;
+  padding: 3px 6px !important;
+}
+html body .bc-layer .bc-dual-monitors--corner-loupes .bc-dual-monitor--corner-loupe .bc-dual-monitor__name {
+  color: #fce9b5 !important;
+  font-size: 12px !important;
+}
+html body .bc-layer .bc-dual-monitors--corner-loupes .bc-dual-monitor--corner-loupe .bc-dual-monitor__stats {
+  color: #e9d5a1 !important;
+  font-size: 12px !important;
+}
+
+/* 4. [Superstar Plate `20` — `20_broadcast_redzone_control_mosaic_TARGET.jpg`]:
+   Asymmetric RedZone Control-Room Mosaic: 60% large crimson-rimmed riveted brass `ON AIR` left spotlight
+   + 40% right vertical stack of compact antique-brass mini reaction feeds! */
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-hero {
+  border-radius: 8px !important;
+  border: 3px solid #d9463e !important;
+  box-shadow:
+    inset 0 0 0 1.5px rgba(246, 213, 122, 0.88),
+    0 12px 28px rgba(0, 0, 0, 0.84),
+    0 0 20px rgba(217, 70, 62, 0.48) !important;
+}
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-hero .bc-dual-monitor__panel {
+  background: linear-gradient(180deg, rgba(72, 14, 14, 0.92) 0%, rgba(28, 8, 8, 0.97) 100%) !important;
+  border-top: 1.5px solid rgba(246, 213, 122, 0.78) !important;
+  padding: 4px 8px !important;
+}
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-mini {
+  border-radius: 6px !important;
+  border: 2px solid #cfa350 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 240, 190, 0.32),
+    0 6px 16px rgba(0, 0, 0, 0.76) !important;
+}
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-mini .bc-dual-monitor__panel {
+  background: linear-gradient(180deg, rgba(24, 16, 8, 0.88) 0%, rgba(14, 9, 5, 0.96) 100%) !important;
+  border-top: 1px solid rgba(214, 174, 92, 0.65) !important;
+  padding: 2px 5px !important;
+  max-height: 22px !important;
+  min-height: 19px !important;
+}
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-mini .bc-dual-monitor__meta-row {
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 4px !important;
+  width: 100% !important;
+}
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-mini .bc-dual-monitor__name,
+html body .bc-layer .bc-dual-monitors--redzone-mosaic .bc-dual-monitor--redzone-mini .bc-dual-monitor__stats {
+  font-size: 12px !important;
+  line-height: 1.05 !important;
+}
+
+/* 5. [Superstar Pillar 2 — Plate `21` (`21_superstar_clutch_tilt_emotes_TARGET.jpg`)]:
+   Chamfered `🔥 TILTED` & `❄ LOCKED IN` micro-tags strictly inline inside bottom nameplate footers (ZERO face overlap!) */
+html body .bc-layer .bc-temp-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+html body .bc-layer .bc-temp-badge--tilted {
+  background: linear-gradient(180deg, #c2410c 0%, #7f1d1d 100%);
+  border: 1px solid #fdba74;
+  color: #fff7ed;
+  box-shadow: 0 0 8px rgba(234, 88, 12, 0.45);
+}
+html body .bc-layer .bc-temp-badge--ice {
+  background: linear-gradient(180deg, #1d4ed8 0%, #1e3a8a 100%);
+  border: 1px solid #93c5fd;
+  color: #eff6ff;
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.4);
+}
+
+/* 6. [Superstar Pillars 2, 3 & 5 — Plate `22` (`22_superstar_tape_breakdown_replay_sparkline_TARGET.jpg`)]:
+   Gleaming Antique-Brass Bounty Bar, `🔥 HOT STREAK` Pill, Inlaid Emerald-Glass SVG `LIVE MOMENTUM SPARKLINE`
+   (chamfered square SVG nodes — ZERO circles!), `"TAPE READ:"` Breakdown Bar, & `↺ Slow-Mo Replay` Blade! */
+html body .bc-layer .bc-showdown__bounty {
+  align-self: center;
+  margin-bottom: 4px;
+  padding: 3px 14px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #f6dc8d 0%, #d29c3a 52%, #a2701c 100%);
+  border: 1.5px solid #fff3c7;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 232, 0.72),
+    inset 0 -1px 0 rgba(70, 42, 6, 0.65),
+    0 6px 18px rgba(0, 0, 0, 0.76);
+  color: #1c1004;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  text-align: center;
+  text-shadow: 0 1px 0 rgba(255, 245, 210, 0.48);
+  pointer-events: none;
+}
+
+html body .bc-layer .bc-showdown__streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #e5b34c 0%, #a56e18 100%);
+  border: 1px solid #fff0be;
+  color: #1b0f03;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+html body .bc-layer .bc-showdown-spark {
+  margin-top: 4px;
+  padding: 3px 7px 2px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(13, 50, 38, 0.95) 0%, rgba(7, 30, 23, 0.98) 100%);
+  border: 1.5px solid rgba(219, 178, 94, 0.72);
+  box-shadow:
+    inset 0 1px 8px rgba(0, 0, 0, 0.58),
+    0 2px 10px rgba(0, 0, 0, 0.45);
+}
+html body .bc-layer .bc-showdown-spark__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+html body .bc-layer .bc-showdown-spark__title {
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.07em;
+  color: #e6d19a;
+  line-height: 1.1;
+}
+html body .bc-layer .bc-showdown-spark__swing {
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #fef3c7;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+html body .bc-layer .bc-showdown-spark.is-negative .bc-showdown-spark__swing {
+  color: #fca5a5;
+}
+html body .bc-layer .bc-showdown-spark__svg {
+  display: block;
+  width: 100%;
+  height: 26px;
+}
+html body .bc-layer .bc-showdown-spark__grid {
+  stroke: rgba(230, 209, 154, 0.22);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+html body .bc-layer .bc-showdown-spark__area {
+  fill: rgba(246, 213, 122, 0.16);
+}
+html body .bc-layer .bc-showdown-spark.is-negative .bc-showdown-spark__area {
+  fill: rgba(248, 113, 113, 0.16);
+}
+html body .bc-layer .bc-showdown-spark__line {
+  fill: none;
+  stroke: #f6d57a;
+  stroke-width: 2.2;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+}
+html body .bc-layer .bc-showdown-spark.is-negative .bc-showdown-spark__line {
+  stroke: #f87171;
+}
+html body .bc-layer .bc-showdown-spark__node {
+  fill: #fff3c4;
+  stroke: #8a5c14;
+  stroke-width: 1.1;
+}
+html body .bc-layer .bc-showdown-spark.is-negative .bc-showdown-spark__node {
+  fill: #fee2e2;
+  stroke: #991b1b;
+}
+
+html body .bc-layer .bc-showdown__tape-read {
+  margin-top: 4px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, rgba(36, 23, 12, 0.94) 0%, rgba(20, 12, 6, 0.98) 100%);
+  border: 1px solid rgba(214, 174, 92, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 184, 0.18);
+  color: #f9ebd0;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.015em;
+  line-height: 1.25;
+}
+
+html body .bc-layer .bc-blade--slowmo {
+  background: linear-gradient(180deg, #3c2918 0%, #20140a 100%) !important;
+  border: 1.5px solid #d4a652 !important;
+  border-radius: 6px !important;
+  color: #fcebc0 !important;
+  font-weight: 800 !important;
+  font-size: 13px !important;
+  letter-spacing: 0.03em !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 195, 0.28),
+    0 4px 12px rgba(0, 0, 0, 0.65) !important;
+}
+html body .bc-layer .bc-blade--slowmo.is-playing {
+  background: linear-gradient(180deg, #991b1b 0%, #5c0d0d 100%) !important;
+  border-color: #f6d57a !important;
+  color: #fff6db !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 235, 180, 0.45),
+    0 0 14px rgba(220, 38, 38, 0.55) !important;
+}
+
+/* Compact Landscape Result Stage (`998×448` / `915×412`): keep Plate 22 Sparkline + Tape Read slim so bottom dock never climbs over community cards */
+html body .bc-layer[data-orientation='landscape'] .bc-showdown-spark {
+  margin-top: 4px;
+  padding: 3px 6px 2px;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-showdown-spark__svg {
+  height: 24px;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-showdown__tape-read {
+  margin-top: 4px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-showdown__bounty {
+  margin-bottom: 4px;
+  padding: 3px 14px;
+  font-size: 12px;
+}
+
+/* ============================================================================
+ * STAGE 5 CANDIDATE #5 — FINAL PRE-FREEZE POLISH (`8:12 PM` GOLD MASTER)
+ * ============================================================================ */
+
+/* 1. [Gameplay C4 `s5c4d_02` + Auditor `[BUG-C4-P0-13]` `p03_holdem_beat3_sparkline.png`]: Keep 3-button Result Stage
+   row (`↺ Replay | ⚡ X-RAY | Deal Next Hand`) 100% unclipped across `390px–448px` Portrait (`0px` text spillover!) */
+html body .bc-layer .bc-showdown__actions {
+  gap: 6px !important;
+  flex-wrap: nowrap !important;
+}
+html body .bc-layer .bc-showdown__actions .bc-blade {
+  min-width: 0 !important;
+  padding-inline: 8px !important;
+  font-size: 12.5px !important;
+  white-space: nowrap !important;
+}
+html body .bc-layer .bc-showdown__actions .bc-blade--deal {
+  flex: 1 1 auto !important;
+  min-width: 112px !important;
+  padding-inline: 10px !important;
+}
+
+/* 2. Zero-OS-Emoji inline SVG flame & frost crystal icons */
+html body .bc-layer .bc-icon-flame,
+html body .bc-layer .bc-icon-frost {
+  display: inline-block;
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+html body .bc-layer .bc-icon-flame {
+  color: #fde047;
+}
+html body .bc-layer .bc-showdown__streak .bc-icon-flame {
+  color: #7c2d12;
+}
+html body .bc-layer .bc-icon-frost {
+  color: #bfdbfe;
+}
+
+/* 3. [Self-Caught C4 `c4_12_oldmaid2p_zero_circle_p448.png`]: Hide top-left `.bc-channel-bug` on 2P Portrait Old Maid
+   whenever a top prompt banner is mounted so `● REC NOIR 24P` NEVER collides with `LAY 12 MATCHING PAIRS FIRST`! */
+html body:has(.turn-whisper-pill:not([hidden]), [data-testid='oldmaid-pairs-banner']:not([hidden]))
+  .bc-layer[data-orientation='portrait'][data-game-vibe='old_maid'] .bc-channel-bug {
+  display: none !important;
+}
+
+/* 4. [Self-Caught C4 `c4_01`, `c4_05`, `c4_07` Material Polish]:
+   Upgrade Noir `.bc-action-statement` & `.bc-channel-bug` from bare 1px web boxes to chamfered gunmetal/silver double-bevel
+   hardware, and warm Grand Slam 3-Up monitor bezels with antique-brass bevel framing! */
+html body .bc-layer[data-televised-style='late_night_cinema'] .bc-action-statement,
+html body .bc-layer[data-televised-style='late_night_cinema'] .bc-channel-bug {
+  border: 1.5px solid rgba(212, 220, 232, 0.72) !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+    0 6px 18px rgba(0, 0, 0, 0.78) !important;
+}
+html body .bc-layer[data-televised-style='grand_slam_invitational'] .bc-dual-monitor {
+  border-color: #d4ae5c !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 243, 200, 0.34),
+    0 8px 20px rgba(0, 0, 0, 0.76) !important;
+}
+
+/* 5. [Exec Driver `18b`/`20`/`21` + Graphics `17` + Gameplay `s5c4_11`]: Ultra-crisp 5-Up Landscape & RedZone mini footers */
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__panel,
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__panel {
+  padding: 2px 4px !important;
+}
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='5'] .bc-dual-monitor__status-badge--folded,
+html body .bc-layer[data-orientation='landscape'] .bc-dual-monitors[data-monitor-count='4'] .bc-dual-monitor__status-badge--folded,
+html body .bc-layer .bc-dual-monitor--redzone-mini .bc-dual-monitor__status-badge--folded {
+  padding: 1px 4px !important;
+  letter-spacing: 0.02em !important;
+}
+
+/* 6. [Gameplay `s5c4e_06` + Mobile UI `c4_06b` + Exec Driver `390_7_poker_holdem`]:
+   Beat `#broadcast-root` / `app.css` `41vw` clamp so `WSOP · POT ANALYTICS` stays 100% INSIDE the golden border on 390px & 448px! */
+html body #broadcast-root .bc-layer[data-dual-monitors='true'] .bc-tv-stat-card {
+  width: max-content !important;
+  max-width: min(320px, calc(100vw - 24px)) !important;
+  padding: 5px 14px 5px 12px !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
+}
+html body #broadcast-root .bc-layer .bc-tv-stat-card__eyebrow {
+  padding-right: 4px !important;
+}
+
+/* 6b. [Exec Driver `390_2_go_fish` + `390_7_poker_holdem` Narrow-Phone `390px` Zero-Overlap & Zero-Clip Lock]:
+   Clamp Go Fish top center pill strictly inside `[🏠] .. [📹 TV]` gap & tighten 3-Up name/ON-AIR padding at `<= 410px`! */
+@media (max-width: 410px) {
+  html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors__live-tag {
+    max-width: calc(100vw - 196px) !important;
+    padding: 3px 7px !important;
+    gap: 4px !important;
+    letter-spacing: 0.02em !important;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='3'] .bc-dual-monitor__panel {
+    padding: 2px 3px !important;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='3'] .bc-dual-monitor__name-line {
+    gap: 3px !important;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='3'] .bc-dual-monitor__name {
+    letter-spacing: 0.01em !important;
+  }
+  html body #broadcast-root .bc-layer[data-orientation='portrait'] .bc-dual-monitors[data-monitor-count='3'] .bc-dual-monitor__on-air {
+    padding: 1px 4px !important;
+    gap: 3px !important;
+    letter-spacing: 0.01em !important;
+  }
+}
+
+/* 7. [Auditor `[BUG-C4-P0-02]` `c3_09_war_4thcard_split_p448.png` + `[BUG-C4-P1-01b]` Zero 999px Capsules]:
+   Shift War `.bc-diag-duel-badge` onto the right end of the slash completely clear of Gus's center `DRAW 13` puck,
+   and enforce chamfered `6px` rectangular brass geometry on all broadcast banners/chyrons/cards (ZERO `999px` capsules!). */
+html body .bc-layer .bc-split-seam[data-split-theme='classic_war'] .bc-diag-duel-badge {
+  left: auto !important;
+  right: 12px !important;
+  top: 38% !important;
+  transform: none !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement,
+html body #broadcast-root .bc-layer .bc-chyron,
+html body #broadcast-root .bc-layer .bc-tv-lower-third,
+html body #broadcast-root .bc-layer .bc-tv-stat-card,
+html body #broadcast-root .bc-layer .bc-split-card,
+html body #broadcast-root .bc-layer .bc-split-ticker,
+html body #broadcast-root .bc-layer .bc-split-seam__crest,
+html body #broadcast-root .bc-layer .bc-split-seam__tag,
+html body #broadcast-root .bc-layer .bc-split-live-bar,
+html body #broadcast-root .bc-layer .bc-split-dismiss,
+html body #broadcast-root .bc-layer .bc-dual-monitors__live-tag,
+html body #broadcast-root .bc-layer .bc-dual-monitors__watch-pill,
+html body #broadcast-root .bc-layer .bc-dual-monitors__ticker,
+html body #broadcast-root .bc-layer .bc-dual-monitors__prompt,
+html body #broadcast-root .bc-layer .bc-dual-monitor__on-air,
+html body #broadcast-root .bc-layer .bc-showdown__verdict-pill,
+html body #broadcast-root .bc-layer .bc-showdown__payout-tag,
+html body #broadcast-root .bc-layer .bc-showdown__career-delta,
+html body #broadcast-root .bc-layer .bc-reaction-cutaway,
+html body #broadcast-root .bc-layer .bc-matchup-bumper,
+html body #broadcast-root .bc-layer .bc-matchup-bumper__stakes,
+html body #broadcast-root .bc-layer .bc-channel-bug,
+html body #broadcast-root .bc-layer .bc-broadcast-wipe__tagbar,
+html body #broadcast-root .bc-layer .bc-banter__coin,
+html body #broadcast-root .bc-layer .bc-confession__avatar,
+html body #broadcast-root .bc-layer .bc-riffle__thumb {
+  border-radius: 5px !important;
+}
+html body #broadcast-root .bc-layer .bc-live-dot,
+html body #broadcast-root .bc-layer .bc-street-pip,
+html body #broadcast-root .bc-layer .bc-tally__dot,
+html body #broadcast-root .bc-layer .bc-tablecam-btn__lock-dot,
+html body #broadcast-root .bc-layer .bc-chyron__strike-pip,
+html body #broadcast-root .bc-layer .bc-pip-cam__rec,
+html body #broadcast-root .bc-layer .bc-dual-monitor__compact-dot,
+html body #broadcast-root .bc-layer .bc-showdown__beat-dots i {
+  border-radius: 1px !important;
 }

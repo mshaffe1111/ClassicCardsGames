@@ -315,7 +315,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
 
   it('4. DirectorVisualContract normalizes camera shots, clamps atmosphere moods, maps 6-max seats, and plans all 13 beats', () => {
     expect(DIRECTOR_GAMEPLAY_BEAT_TYPES).toHaveLength(13);
-    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(28);
+    expect(DIRECTOR_SHOT_PRESETS).toHaveLength(34);
 
     // Shot clamping & defaults
     const clampedShot = normalizeDirectorShotRequest({
@@ -506,11 +506,11 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     const discardPivot = rig.root.getObjectByName('BlackjackDiscardPivot');
     expect(shoePivot).toBeDefined();
     expect(discardPivot).toBeDefined();
-    expect(shoePivot!.position.x).toBeCloseTo(0.214, 3);
-    expect(shoePivot!.position.z).toBeCloseTo(-0.155, 3);
+    expect(shoePivot!.position.x).toBeCloseTo(0.210, 3);
+    expect(shoePivot!.position.z).toBeCloseTo(-0.180, 3);
     expect(shoePivot!.rotation.y).toBeCloseTo(-0.24, 3);
-    expect(discardPivot!.position.x).toBeCloseTo(-0.214, 3);
-    expect(discardPivot!.position.z).toBeCloseTo(-0.155, 3);
+    expect(discardPivot!.position.x).toBeCloseTo(-0.210, 3);
+    expect(discardPivot!.position.z).toBeCloseTo(-0.180, 3);
     expect(discardPivot!.rotation.y).toBeCloseTo(0.24, 3);
     const shoeWedge = rig.root.getObjectByName('shoe_card_wedge');
     const discardStack = rig.root.getObjectByName('discard_stack');
@@ -4783,10 +4783,10 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(calmEye / calmTotal).toBeLessThanOrEqual(0.22);
     expect(sawSaccadeBlink).toBe(true);
     // BUG-065 Anti-Paper-Folding Invariant: painted BL/BR look-down eye plates carry card-studying gaze;
-    // vertex head nod & yaw stay strictly rigid (<= 0.055 rad nod, <= 0.055 rad yaw -> ZERO skull squash or paper-flap bend!)
-    expect(maxChinDip).toBeGreaterThan(0.02);
-    expect(maxChinDip).toBeLessThanOrEqual(0.055);
-    expect(maxTurnYaw).toBeLessThanOrEqual(0.055);
+    // Stage 5 (#14): Visible rigid stop-motion head nod & turn envelope (<= 0.17 nod, <= 0.15 yaw — unmistakably alive on phone, zero skull squash!)
+    expect(maxChinDip).toBeGreaterThan(0.05);
+    expect(maxChinDip).toBeLessThanOrEqual(0.17);
+    expect(maxTurnYaw).toBeLessThanOrEqual(0.15);
     // BUG-065 1-Draw-Call Physical Grounding Batch (Tabletop Forearm Shadows + Chair Backrest/Cushion AO + North Lap) is live!
     expect(privMgr.v3GroundingBatchMesh.visible).toBe(true);
     expect(privMgr.v3GroundingBatchMesh.name).toBe('V3GroundingContactBatch');
@@ -5434,7 +5434,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     cards.syncVisualState(dummyVisual, cam);
     expect(cards.hasActiveFlights()).toBe(true);
     expect(pbRig.getActiveChipTossCount()).toBeGreaterThanOrEqual(8); // Double-down twin slide + 3:2 payout!
-    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.196, 0.024, -0.073]);
+    expect(pbRig.getBlackjackShoeMouthWorldPos()).toEqual([0.176, 0.024, -0.084]);
 
     // Hand-end discard sweep into smoked acrylic tray!
     cards.triggerBlackjackDiscardSweep();
@@ -5595,7 +5595,7 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(partnerSrc).not.toContain('north_poker_grip_cap.webp');
     expect(poolSrc).toContain('isShowdownSpread');
     expect(poolSrc).toContain('PORTRAIT_RIVAL_SHOWDOWN_FELT_SLOTS');
-    expect(poolSrc).toContain('const liftY = isWinnerCard ? 0.012 * showdownLiftEase');
+    expect(poolSrc).toContain('const liftY = (isWinnerCard ? 0.012 * showdownLiftEase : isLiveBest ? 0.0035 : 0) + smComm.liftY;');
     expect(stageSrc).toContain('cam.lookAt(0.0, 0.0, 0.025);');
     expect(stageSrc).toContain('private resolveLiveSplitVertical(vw: number, vh: number): boolean');
     // BUG-Q21-01, BUG-Q21-02 & BUG-Q24-03 guards: Desktop 1280x800 + Landscape 915x412 Gin & Crazy Eights Stock/Discard clearance + Turn 2 side_duel/eyes_over_cards + staggered rival blink
@@ -5798,12 +5798,13 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
       }
       for (let i = 0; i < pucks.length; i += 1) {
         const p = pucks[i];
-        // Must clear Hero curled hole cards (Portrait |x| <= 0.155 + margin -> 0.184; Wide 0.245) AND stay inside 412px Portrait horizontal frustum!
-        const heroHalf = c.isPortrait ? 0.184 : 0.245;
+        // Stage 5 C4 (Lead C3 `06`/`07` `[D]` puck right-edge shave fix): Hero Portrait hole cards span ±0.128m ->
+        // enforce strict `heroHalf = 0.145` (leaves >= 4.6cm emerald felt gap while keeping Portrait pucks inside |x| <= 0.175m!)
+        const heroHalf = c.isPortrait ? 0.145 : 0.245;
         const hitsHero = Math.abs(p.x) < heroHalf + puckR * 0.7 && p.z > 0.085 - puckR * 0.7 && p.z < 0.335;
         expect(hitsHero, `${c.name} puck[${i}] at (${p.x.toFixed(3)}, ${p.z.toFixed(3)}) clips Hero hole cards!`).toBe(false);
         if (c.isPortrait && (c.name.includes('2P') || c.name.includes('South BB'))) {
-          expect(Math.abs(p.x), `${c.name} puck[${i}] x=${p.x.toFixed(3)} risks clipping 412px Portrait edge!`).toBeLessThanOrEqual(0.282);
+          expect(Math.abs(p.x), `${c.name} puck[${i}] x=${p.x.toFixed(3)} risks clipping 448px Portrait edge!`).toBeLessThanOrEqual(0.178);
         }
         // Must clear 5-card Flop/Turn/River community board (|x| < 0.268 Portrait / 0.33 Wide, z in [-0.165..0.065])
         const boardHalf = c.isPortrait ? 0.262 : 0.33;
@@ -6036,5 +6037,263 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrcW45).toContain('THREE.RepeatWrapping');
     expect(stageSrcC2).toContain('const activeBokeh01 = 0.0;');
     expect(stageSrcC2).toContain('tvDirMeta?.televisedStyle');
+  });
+
+  it('46. Stage 5 AAA Playtest & Broadcast: 5 new camera presets, living 10-cast eye/blink/head-turn non-lockout, War 4th-card split, Winning-Card spotlight & Go Fish 13-book shadow batching', () => {
+    // 46a. All 5 Stage 5 camera presets solve cleanly across Portrait (448x998), Landscape (998x448) & Desktop (1280x800)
+    const s5Presets = [
+      'chip_rail_macro',
+      'card_laydown_overhead',
+      'war_4th_card_split',
+      'room_establisher_brief',
+      'calm_tell_closeup',
+    ] as const;
+    for (const preset of s5Presets) {
+      const pOpt = solveDirectorPresetOptics({ preset, width: 448, height: 998 });
+      const lOpt = solveDirectorPresetOptics({ preset, width: 998, height: 448 });
+      const dOpt = solveDirectorPresetOptics({ preset, width: 1280, height: 800 });
+      expect(pOpt.preset).toBe(preset);
+      expect(lOpt.preset).toBe(preset);
+      expect(dOpt.preset).toBe(preset);
+      expect(Number.isFinite(pOpt.fov) && pOpt.fov >= 24 && pOpt.fov <= 60).toBe(true);
+    }
+
+    // 46b. Stage 5 (#14): Blinks & eye-gaze stay LIVE even when broadcast multi-feed suppression flag is toggled,
+    //      and zero-card rivals (Classic War) visibly tilt/nod/turn heads across time (kill dead stare!)
+    const s5Scene = new THREE.Scene();
+    const s5Mgr = new LivingPartnerRigManager(s5Scene);
+    s5Mgr.setVisible(true);
+    s5Mgr.syncRivals(
+      [
+        { playerId: 'cpu-war', name: 'Gus', mascotId: 'barnaby', handCount: 0, score: 26, isActiveTurn: false, isTargetable: false, isSelectedTarget: false, compass: 'north' },
+      ],
+      TABLE_WORLD_SPECS.aquarium_slate.seats[1],
+      'aquarium_slate',
+      true,
+      'classic_4',
+    );
+    s5Mgr.setSuppressIdleBlinksForBroadcast(true);
+    let sawBlinkDuringBroadcast = false;
+    const headTilts: number[] = [];
+    const headYaws: number[] = [];
+    for (let step = 0; step < 120; step += 1) {
+      const t = step * 0.08;
+      s5Mgr.update(t, 0.08, new THREE.Vector3(0, 0.88, 1.48));
+      const dbg = s5Mgr.getLivingPostureDebugState('cpu-war');
+      if (dbg) {
+        headTilts.push(dbg.headTiltZ);
+        headYaws.push(dbg.headTurnYaw);
+      }
+      const eyeMot = (s5Mgr as unknown as { v3BatchEyeUniforms: { eyeMotion: { value: THREE.Vector4[] } } })
+        .v3BatchEyeUniforms.eyeMotion.value[0];
+      if (eyeMot && eyeMot.z > 0.25) sawBlinkDuringBroadcast = true;
+    }
+    expect(sawBlinkDuringBroadcast, 'Smooth GPU shader blinks MUST stay active inside Monitors/PiP/War!').toBe(true);
+    const tiltSpan = Math.max(...headTilts) - Math.min(...headTilts);
+    const yawSpan = Math.max(...headYaws) - Math.min(...headYaws);
+    expect(tiltSpan, `War rival head tilt span ${tiltSpan.toFixed(4)} too small (dead stare!)`).toBeGreaterThan(0.05);
+    expect(yawSpan, `War rival head yaw span ${yawSpan.toFixed(4)} too small (dead stare!)`).toBeGreaterThan(0.06);
+    s5Mgr.dispose();
+
+    // 46c. Stage 5 (#13 + #15 + #6): War 4th-card split reveal + Winning-Card spotlight + Go Fish 13-book single merged shadow!
+    const s5CardScene = new THREE.Scene();
+    const s5Pool = new CardInstancedPool(s5CardScene, 4);
+    const s5Cam = new THREE.PerspectiveCamera(44, 448 / 998, 0.05, 40);
+    s5Cam.position.set(0, 1.24, 0.58);
+    s5Cam.lookAt(0, 0.015, 0.005);
+    s5Cam.updateMatrixWorld(true);
+    s5Pool.setViewportAndFocus(448, 998, false);
+    s5Pool.setHighlightedWinningCardIds(['spades-14']);
+    s5Pool.syncVisualState(
+      {
+        gameId: 'classic_war',
+        worldId: 'aquarium_slate',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: false,
+        phase: 'playing',
+        pond: { visible: true, count: 18, style: 'neat_stock', isClickable: true, shimmer: false, pebbleLabel: '18' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [],
+        humanHand: [],
+        scorepad: { gameTitle: 'War', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+        warFourthCardReveal: {
+          seq: 1,
+          heroCard: { id: 'spades-14', suit: 'spades', rank: 14 },
+          rivalCard: { id: 'hearts-13', suit: 'hearts', rank: 13 },
+          spoilsCards: [
+            { id: 'clubs-2', suit: 'clubs', rank: 2 },
+            { id: 'diamonds-7', suit: 'diamonds', rank: 7 },
+            { id: 'hearts-12', suit: 'hearts', rank: 12 },
+            { id: 'spades-9', suit: 'spades', rank: 9 },
+          ],
+          spoilsCount: 6,
+          winnerId: 'human',
+          winnerName: 'You',
+          warDepth: 1,
+          awaitingSpoilsCollect: true,
+          collectCtaLabel: 'Collect 6 Spoils',
+        },
+      } as unknown as TableSceneVisualState,
+      s5Cam,
+    );
+    const s5FrameMesh = (s5Pool as unknown as { activeCardFrameMesh: THREE.InstancedMesh }).activeCardFrameMesh;
+    expect(s5FrameMesh.count, 'Winning 4th champion card must receive warm-gold spotlight frame').toBeGreaterThanOrEqual(1);
+
+    // Go Fish 13-book shadow batching check (1 merged shadow per book = 13 shadows instead of 52!)
+    const thirteenBooks = Array.from({ length: 13 }, (_, bi) => ({
+      id: `gf-book-${bi + 2}`,
+      ownerId: bi < 7 ? 'human' : 'cpu-1',
+      ownerCompass: (bi < 7 ? 'south' : 'north') as 'south' | 'north',
+      side: (bi < 7 ? 'left' : 'right') as 'left' | 'right',
+      faceUp: true,
+      cards: (['spades', 'hearts', 'diamonds', 'clubs'] as const).map((suit) => ({
+        id: `${suit}-${bi + 2}`,
+        suit,
+        rank: (bi + 2) as Card['rank'],
+      })),
+    }));
+    s5Pool.setWinningCardSpotlight(null);
+    s5Pool.syncVisualState(
+      {
+        gameId: 'go_fish',
+        worldId: 'park_bench',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: false,
+        phase: 'hand_over',
+        pond: { visible: false, count: 0, style: 'fanned_pond', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: thirteenBooks,
+        rivals: [],
+        humanHand: [],
+        scorepad: { gameTitle: 'Go Fish', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      s5Cam,
+    );
+    const s5ShadowMesh = (s5Pool as unknown as { handShadowMesh: THREE.InstancedMesh }).handShadowMesh;
+    expect(s5ShadowMesh.count, `13 Go Fish books emitted ${s5ShadowMesh.count} shadows (expected <= 16 merged book shadows!)`).toBeLessThanOrEqual(16);
+    s5Pool.dispose();
+  });
+
+  it('47. Stage 5 C4 Superstar Wave Contract: wsop_rail_holecam, Clutch Spotlight, Slow-Mo Card Flip + Snap, Temperament & Emotes, & Dual-Monitor Non-Suppression', () => {
+    // 47a. Plate 19 Ultra-Low WSOP Rail Hole-Cam optics: dead-level x = 0 across Portrait, Landscape & Desktop
+    expect(DIRECTOR_SHOT_PRESETS).toContain('wsop_rail_holecam');
+    const wsopPort = solveDirectorPresetOptics({
+      preset: 'wsop_rail_holecam',
+      width: 448,
+      height: 998,
+      focusSeatOrId: 'north',
+    });
+    expect(wsopPort.position.x).toBe(0);
+    expect(wsopPort.position.y).toBeCloseTo(0.54, 2);
+    expect(wsopPort.position.z).toBeCloseTo(1.24, 2);
+    expect(wsopPort.fov).toBe(45);
+    const wsopLand = solveDirectorPresetOptics({
+      preset: 'wsop_rail_holecam',
+      width: 998,
+      height: 448,
+      focusSeatOrId: 'north',
+    });
+    expect(wsopLand.position.x).toBe(0);
+    expect(wsopLand.fov).toBe(36);
+
+    // 47b. Pillar 1 Slow-Mo Deciding Card Flip (`triggerSlowMoCardFlip`) + Snap callback firing cleanly
+    const c4Scene = new THREE.Scene();
+    const c4Pool = new CardInstancedPool(c4Scene, 1);
+    const c4Cam = new THREE.PerspectiveCamera(46, 448 / 998, 0.05, 50);
+    c4Cam.position.set(0, 0.88, 1.48);
+    c4Cam.lookAt(0, 0.05, -0.10);
+    c4Cam.updateMatrixWorld(true);
+    let snapCoords: [number, number] | null = null;
+    c4Pool.setOnSlowMoCardSnap((x, z) => {
+      snapCoords = [x, z];
+    });
+    expect(c4Pool.triggerSlowMoCardFlip('spades-14', 450)).toBe(true);
+    expect(c4Pool.hasActiveSlowMoFlip()).toBe(true);
+    c4Pool.syncPokerBlackjackVisuals({
+      mode: 'poker',
+      communityCards: [
+        { id: 'hearts-10', suit: 'hearts', rank: 10 },
+        { id: 'clubs-11', suit: 'clubs', rank: 11 },
+        { id: 'diamonds-12', suit: 'diamonds', rank: 12 },
+        { id: 'hearts-13', suit: 'hearts', rank: 13 },
+        { id: 'spades-14', suit: 'spades', rank: 14 },
+      ],
+      pokerHoleCards: [
+        { id: 'spades-13', suit: 'spades', rank: 13 },
+        { id: 'hearts-14', suit: 'hearts', rank: 14 },
+      ],
+      pokerPotChips: 975,
+    });
+    c4Pool.syncVisualState(
+      {
+        gameId: 'poker_holdem',
+        worldId: 'velvet_club',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: false,
+        phase: 'playing',
+        pond: { visible: false, count: 0, style: 'deck_stack', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [],
+        humanHand: [],
+        scorepad: { gameTitle: 'Holdem', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      c4Cam,
+    );
+    // Advance past holdMs so snap callback fires cleanly!
+    (c4Pool as unknown as { slowMoCardFlip: { startMs: number; holdMs: number } | null }).slowMoCardFlip!.startMs =
+      performance.now() - 600;
+    c4Pool.syncVisualState(
+      {
+        gameId: 'poker_holdem',
+        worldId: 'velvet_club',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: true,
+        isHandFocusReady: false,
+        phase: 'playing',
+        pond: { visible: false, count: 0, style: 'deck_stack', isClickable: false, shimmer: false, pebbleLabel: '' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [],
+        humanHand: [],
+        scorepad: { gameTitle: 'Holdem', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      c4Cam,
+    );
+    expect(snapCoords).not.toBeNull();
+    c4Pool.dispose();
+
+    // 47c. Source-level Superstar C4 invariants (Clutch Spotlight, Temperament/Emotes, RedZone compact headshots, & C3 P0 Go Fish dual-monitor non-suppression)
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    const partnerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/partners/LivingPartnerRig.ts'), 'utf8');
+    const indoorSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/IndoorLivingWorld.ts'), 'utf8');
+    const parkSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/tables/ParkBenchLivingWorld.ts'), 'utf8');
+    expect(stageSrc).toContain('public setClutchSpotlight(level01: number): void');
+    expect(stageSrc).toContain('public triggerSlowMoCardFlip(cardId: string, holdMs = 450): boolean');
+    expect(stageSrc).toContain('public triggerPotSweepToSeat(seatOrId: string, amount = 250): boolean');
+    expect(stageSrc).toContain('public setRivalTemperament(seatOrId: string, state: RivalTemperamentState): boolean');
+    expect(stageSrc).toContain('public triggerRivalEmoteReaction(emote: PlayerTableEmoteId): number');
+    expect(stageSrc).toContain('const isCompactRedZoneTile =');
+    expect(stageSrc).not.toContain("this.directorShot.activePreset === 'eyes_over_cards' ||\n            this.directorShot.activePreset === 'chip_rail_macro'");
+    expect(partnerSrc).toContain('uniform float uV3ClutchLevel;');
+    expect(partnerSrc).toContain('uniform vec4 uV3Mood[5];');
+    expect(indoorSrc).toContain('uniform float uClutchLevel;');
+    expect(parkSrc).toContain('uniform float uClutchLevel;');
   });
 });

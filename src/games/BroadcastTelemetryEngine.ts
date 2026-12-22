@@ -56,7 +56,9 @@ import {
   type GoFishRivalMonitorTelemetry,
   type GoFishSuspicionMeter,
   type HeartRatePulseTone,
+  type HeroParticipationState,
   type HumanTimingDecisionSpec,
+  type LaydownRevealBeatSpec,
   type MobileBroadcastChyron,
   type OldMaidFinalDrawTelemetry,
   type PokerAllInEquityResult,
@@ -82,6 +84,7 @@ import {
   type SplitDuelBeatContext,
   type SpokenVoiceCueCategory,
   type TablePaceSetting,
+  type WarFourthCardRevealSpec,
   type WarSpoilsRevealState,
 } from './BroadcastTelemetryContract';
 import { ginDeadwoodValue, ginRunOrder, solveOptimalGinMelds } from './gin-rummy/rules';
@@ -5282,8 +5285,8 @@ const OLD_MAID_FINAL_HOVER_TELLS: Readonly<Record<MascotId, readonly [string, st
     'SHELLDON’S SHELL DIDN’T BUDGE — ZERO FREE READS',
   ],
   rocco: [
-    'JINX IS GRINNING AT BOTH CARDS — PURE CHAOS BAIT',
-    'JINX JUST WIGGLED THE FAN — DON’T TAKE THE BAIT',
+    'ROCCO IS GRINNING AT BOTH CARDS — PURE CHAOS BAIT',
+    'ROCCO JUST WIGGLED THE FAN — DON’T TAKE THE BAIT',
   ],
   peacock: [
     'BEAU FLARED HIS CREST ON CUE — PURE THEATER',
@@ -6353,6 +6356,12 @@ export interface BuildRecommendedCameraBeatInput {
   splitDuelContext?: SplitDuelBeatContext | null;
   /** Stage 4 Structured Action Statement (`triggerDiagonalSplit` promotes head-to-head exchanges into `diagonal_split`!). */
   actionStatement?: ActionStatementSpec | null;
+  /** Stage 5 #7: Unified Hero participation state (`active` suppresses noisy mid-hand splits/triptychs; `spectating_*` unleashes full TV drama!). */
+  heroParticipationState?: HeroParticipationState;
+  /** Stage 5 #12: Active physical card-laydown overhead reveal beat. */
+  laydownRevealBeat?: LaydownRevealBeatSpec | null;
+  /** Stage 5 #13: Active Classic War 4th-card split reveal + face-up spoils tap-to-collect hold. */
+  warFourthCardReveal?: WarFourthCardRevealSpec | null;
   warDepth?: number;
   hasMicroVictoryPip?: boolean;
   reason?: string;
@@ -6398,7 +6407,45 @@ export function buildRecommendedCameraBeat(
       }
     : {};
 
-  // 1. Cam C: Symmetrical 0° Split-Screen / Dynamic Diagonal Split-Screen (ALL 8 Games!)
+  // 1. Cam C: Symmetrical 0° Split-Screen / Dynamic Diagonal Split-Screen (Stage 5 #7: Calm clockwise active-play vs full drama on Spectate/Showdown!)
+  const isHeroActiveMidHand = input.heroParticipationState === 'active' && !input.isHandOver;
+
+  // Stage 5 #13: Classic War 4th-Card Split Reveal + Face-Up Spoils Hold (holds cleanly until player taps Collect!)
+  if (input.warFourthCardReveal?.awaitingSpoilsCollect) {
+    return {
+      kind: 'split_duel',
+      actorSeatId: input.activeActorSeatId ?? null,
+      ...reactionMeta,
+      preActionThinkMs: 0,
+      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(2400 * paceMult)),
+      isTankDecision: false,
+      beatSeq: input.beatSeq,
+      thinkingTier: 'medium',
+      triggerDiagonalSplit: true,
+      reason: input.reason ?? 'war_fourth_card_reveal_hold',
+      ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
+    };
+  }
+
+  // Stage 5 #12: Physical Card-Laydown Above-Table Overhead Reveal (Old Maid pairs, Go Fish 4-card books, Gin melds!)
+  if (input.laydownRevealBeat?.requestOverheadCam && !input.isHandOver) {
+    const isCpuTurnActive = !input.isHumanTurn;
+    return {
+      kind: 'overhead_felt',
+      actorSeatId:
+        input.laydownRevealBeat.actorSeatId !== 'human'
+          ? input.laydownRevealBeat.actorSeatId
+          : input.activeActorSeatId ?? null,
+      ...reactionMeta,
+      preActionThinkMs: isCpuTurnActive ? timing.preActionThinkMs : 0,
+      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(input.laydownRevealBeat.dwellMs * paceMult)),
+      isTankDecision: isCpuTurnActive ? timing.isTankDecision : false,
+      beatSeq: input.beatSeq,
+      thinkingTier: isCpuTurnActive ? timing.thinkingTier : 'routine',
+      reason: input.reason ?? `laydown_reveal_${input.laydownRevealBeat.kind}`,
+    };
+  }
+
   if (input.pokerAllInSplit?.active) {
     const rivalSeat = input.pokerAllInSplit.seats.find((s) => !s.isHuman);
     return {
@@ -6436,9 +6483,15 @@ export function buildRecommendedCameraBeat(
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
   }
-  // Stage 4: Dynamic Diagonal Split-Screen for direct rival exchanges (CPU-vs-CPU Go Fish asks/responses,
-  // Hold'em raises/all-ins, BJ dealer reveals, Hearts Q♠/steals, Crazy 8s Wild-8/+2, Gin knocks/snatches, Old Maid draws, War clashes!)
+  // Stage 4/5: Dynamic Diagonal Split-Screen for direct rival exchanges — Stage 5 #7 suppresses noisy mid-hand
+  // diagonal splits while Hero is actively in the hand (preserving War clashes & Showdowns), unleashing full
+  // rival-vs-rival splits when Hero is folded/busted/all-in/cleared spectating!
+  const allowDiagonalSplitNow =
+    !isHeroActiveMidHand ||
+    input.gameId === 'classic_war' ||
+    input.actionStatement?.phase === 'result';
   if (
+    allowDiagonalSplitNow &&
     input.actionStatement?.triggerDiagonalSplit &&
     input.goFishMonitor?.mode !== 'dual_target_select' &&
     !input.isHandOver
@@ -6492,7 +6545,15 @@ export function buildRecommendedCameraBeat(
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
   }
-  if (input.splitDuelContext) {
+  const isShowpieceActiveSplit = Boolean(
+    input.splitDuelContext &&
+      (input.splitDuelContext.triggerKind === 'poker_all_in' ||
+        input.splitDuelContext.triggerKind === 'old_maid_final_two' ||
+        input.splitDuelContext.triggerKind === 'war_tie_clash' ||
+        input.splitDuelContext.triggerKind === 'war_face_clash' ||
+        input.splitDuelContext.triggerKind === 'blackjack_dealer_reveal'),
+  );
+  if (input.splitDuelContext && (!isHeroActiveMidHand || isShowpieceActiveSplit)) {
     const isCpuActiveDuel = Boolean(!input.isHumanTurn && !input.isHandOver && !input.isFeltResolutionBeat);
     const leftNonHuman =
       input.splitDuelContext.leftSeatId && input.splitDuelContext.leftSeatId !== 'human'

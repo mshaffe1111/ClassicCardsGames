@@ -1,6 +1,6 @@
 import { getRankPluralLabel, getRankShortLabel } from '../../core/catalog';
 import { mulberry32, type SeededRng } from '../../core/rng';
-import type { MascotId, Rank } from '../../core/types';
+import type { MascotId, Rank, RivalTemperamentState } from '../../core/types';
 import type {
   BlackjackRuleSet,
   HumanTimingDecisionSpec,
@@ -491,6 +491,7 @@ function formatDecisionLabel(
 export function chooseBlackjackTablemateAction(
   view: BlackjackCpuPublicView,
   rng?: SeededRng,
+  temperament: RivalTemperamentState = 'calm',
 ): BlackjackTablemateDecision {
   const hand = view.activeHand;
   const upcard = view.dealerUpcard;
@@ -516,14 +517,16 @@ export function chooseBlackjackTablemateAction(
   let chosen: BlackjackBasicStrategyAction = basic;
   let reason = `Vegas ${view.ruleSet.toUpperCase()} Basic Strategy vs Dealer ${getRankShortLabel(upcard.rank)}`;
 
-  // Personality modulation on genuine borderline casino spots (Master stays pure Vegas Basic Strategy)
-  if (view.difficulty !== 'master' && !hand.isSplitAce) {
-    const devScale = view.difficulty === 'relaxed' ? 1.0 : 0.52;
+  // Personality modulation on genuine borderline casino spots (Master & ice_cold stay pure Vegas Basic Strategy!)
+  const tempGreedShift = temperament === 'tilted' ? 0.18 : 0;
+  const effectiveGreed = Math.max(0.05, Math.min(0.98, greed + tempGreedShift));
+  if (view.difficulty !== 'master' && temperament !== 'ice_cold' && !hand.isSplitAce) {
+    const devScale = view.difficulty === 'relaxed' ? 1.0 : temperament === 'tilted' ? 0.74 : 0.52;
     const roll = localRng.next();
 
-    if (greed >= 0.72) {
-      // Greedy / Showboat gamblers (Gus 0.86, Jinx 0.92, Beau 0.80):
-      const aggProb = (greed - 0.55) * devScale;
+    if (effectiveGreed >= 0.72) {
+      // Greedy / Showboat gamblers (Gus 0.86, Jinx 0.92, Beau 0.80) OR any tilted tablemate:
+      const aggProb = (effectiveGreed - 0.55) * devScale;
       const isPairOfEights =
         hand.cards.length === 2 && hand.cards[0].rank === 8 && hand.cards[1].rank === 8;
       if (basic === 'SURRENDER' && roll < aggProb + 0.25) {
@@ -756,12 +759,13 @@ export function chooseBlackjackTablemateBet(
  */
 export function stepBlackjackTablemate(
   state: BlackjackState,
+  temperament: RivalTemperamentState = 'calm',
 ): { state: BlackjackState; decision: BlackjackTablemateDecision } | null {
   if (state.phase !== 'tablemate_turn' || !state.activeActorId) {
     return null;
   }
   const view = toBlackjackCpuPublicView(state, state.activeActorId);
-  const decision = chooseBlackjackTablemateAction(view);
+  const decision = chooseBlackjackTablemateAction(view, undefined, temperament);
   const nextState = applyBlackjackAction(state, decision.action);
   return { state: nextState, decision };
 }

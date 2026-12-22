@@ -9,7 +9,14 @@ import {
   isSecondPersonSubject,
 } from '../../core/catalog';
 import type { Prng } from '../../core/rng';
-import type { Card, DifficultyTier, MascotId, Rank, TellKind } from '../../core/types';
+import type {
+  Card,
+  DifficultyTier,
+  MascotId,
+  Rank,
+  RivalTemperamentState,
+  TellKind,
+} from '../../core/types';
 import {
   advanceSeedState,
   createGameRng,
@@ -258,9 +265,9 @@ const OLD_MAID_MASCOT_TELL_CAPTIONS: Record<MascotId, readonly string[]> = {
     'Hector’s eyes lingered a fraction too long on card #{slot}.',
   ],
   rocco: [
-    'Jinx grinned way too wide when you looked at card #{slot}.',
-    'Jinx wiggled card #{slot} like bait on a wire.',
-    'Jinx bounced impatiently right behind card #{slot}.',
+    'Rocco grinned way too wide when you looked at card #{slot}.',
+    'Rocco wiggled card #{slot} like bait on a wire.',
+    'Rocco bounced impatiently right behind card #{slot}.',
   ],
   clover: [
     'Sunny’s ears shot straight up over card #{slot}!',
@@ -732,10 +739,15 @@ function pickSlotByPersonalityHabit(
   return slots[rng.nextInt(slots.length)];
 }
 
-export function chooseOldMaidCpuSlot(view: OldMaidCpuPublicView, rng: Prng): number {
+export function chooseOldMaidCpuSlot(
+  view: OldMaidCpuPublicView,
+  rng: Prng,
+  temperament: RivalTemperamentState = 'calm',
+): number {
   if (view.donorHandCount <= 1) return 0;
   const profile = getPersonalityProfile(view.myMascotId);
   const allSlots = Array.from({ length: view.donorHandCount }, (_, i) => i);
+  const tempSavvyShift = temperament === 'tilted' ? -0.18 : temperament === 'ice_cold' ? 0.15 : 0;
 
   // Smoothly scaled mind-game response when human juts a bait card in Tell Hunter (zero dead zone!)
   if (
@@ -744,11 +756,14 @@ export function chooseOldMaidCpuSlot(view: OldMaidCpuPublicView, rng: Prng): num
     view.humanBaitSlotIndex >= 0 &&
     view.humanBaitSlotIndex < view.donorHandCount
   ) {
-    const savvy = Math.max(0, Math.min(1, profile?.bluffSavvy ?? 0.35));
+    const savvy = Math.max(0, Math.min(1, (profile?.bluffSavvy ?? 0.35) + tempSavvyShift));
     const isContrarian = profile?.oldMaidPickHabit === 'contrarian';
-    const effectiveSavvy = isContrarian ? Math.max(savvy, 0.8) : savvy;
-    const callBluffProb = Math.max(0.05, Math.min(0.72, 0.04 + effectiveSavvy * 0.76));
-    const flinchAwayProb = Math.max(0.08, Math.min(0.86, 0.88 - effectiveSavvy * 0.82));
+    const effectiveSavvy = Math.max(
+      0.05,
+      Math.min(0.95, isContrarian ? Math.max(savvy, 0.8 + tempSavvyShift) : savvy),
+    );
+    const callBluffProb = Math.max(0.05, Math.min(0.75, 0.04 + effectiveSavvy * 0.76));
+    const flinchAwayProb = Math.max(0.08, Math.min(0.88, 0.88 - effectiveSavvy * 0.82));
     const roll = rng.next();
     if (roll < callBluffProb) {
       return view.humanBaitSlotIndex;

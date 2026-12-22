@@ -151,7 +151,7 @@ export const MASCOT_AI_PERSONALITIES: Readonly<Record<MascotId, HumanAiPersonali
     archetypeLabel: 'Royal-Card Treasure Hoarder',
     strengthSummary: 'Relentless collector of Kings, Queens, Jacks, and Aces with sharp opportunistic steals.',
     blindspotSummary:
-      'Shiny-card fixation—clings to unmelded royalty far too long in Gin Rummy and Hearts Pass-3, making her high cards readable.',
+      'Crown-card fixation—clings to unmelded royalty far too long in Gin Rummy and Hearts Pass-3, making her high cards readable.',
     paceScale: 0.92,
     clubMemoryWindow: 5,
     clubForgetProb: 0.10,

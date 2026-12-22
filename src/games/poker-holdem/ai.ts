@@ -1,5 +1,11 @@
 import type { SeededRng } from '../../core/rng';
-import type { Card, DifficultyTier, MascotId, SeatCompass6Max } from '../../core/types';
+import type {
+  Card,
+  DifficultyTier,
+  MascotId,
+  RivalTemperamentState,
+  SeatCompass6Max,
+} from '../../core/types';
 import type {
   BroadcastPacePreset,
   HumanTimingDecisionSpec,
@@ -686,8 +692,10 @@ function buildBystanders(view: PokerCpuPublicView): HumanTimingBystanderInput[] 
  * and integrates `computeHumanTimingDecision` with 6-Max <= 3500ms routine wave pacing.
  */
 export interface PokerCpuDecisionOptions {
-  /** True when this rival is on real 5-hand AI Tilt (e.g. after Hero flashed a bluff or stacked them). */
+  /** True when this rival is on real session AI Tilt (e.g. after Hero flashed a bluff or stacked them). */
   isTilted?: boolean;
+  /** Stage 5 C4 Pillar 2: Living Rival Psychology (`tilted` = +18% looser/riskier; `ice_cold` = -15% sharper/tighter). */
+  temperament?: RivalTemperamentState;
 }
 
 export function choosePokerCpuDecision(
@@ -708,16 +716,27 @@ export function choosePokerCpuDecision(
     );
 
   const baseParams = getPokerArchetypeParams(view.myMascotId);
-  const params: PokerArchetypeStrategyParams = options?.isTilted
+  const isTilted = options?.temperament === 'tilted' || Boolean(options?.isTilted);
+  const isIceCold = !isTilted && options?.temperament === 'ice_cold';
+  const params: PokerArchetypeStrategyParams = isTilted
     ? {
         ...baseParams,
-        preflopOpenChen: Math.max(0.2, baseParams.preflopOpenChen - 1.6),
-        preflopCallRaiseShift: baseParams.preflopCallRaiseShift - 0.8,
-        aggression: Math.min(0.96, baseParams.aggression + 0.16),
-        bluffFreq: Math.min(0.55, baseParams.bluffFreq + 0.12),
-        callLooseness: Math.min(0.35, baseParams.callLooseness + 0.14),
+        preflopOpenChen: Math.max(0.2, baseParams.preflopOpenChen - 1.8),
+        preflopCallRaiseShift: baseParams.preflopCallRaiseShift - 0.9,
+        aggression: Math.min(0.96, baseParams.aggression + 0.18),
+        bluffFreq: Math.min(0.58, baseParams.bluffFreq + 0.18),
+        callLooseness: Math.min(0.36, baseParams.callLooseness + 0.18),
       }
-    : baseParams;
+    : isIceCold
+      ? {
+          ...baseParams,
+          preflopOpenChen: baseParams.preflopOpenChen + 0.9,
+          preflopCallRaiseShift: baseParams.preflopCallRaiseShift + 0.6,
+          slowplayProb: Math.min(0.65, baseParams.slowplayProb + 0.12),
+          callLooseness: Math.max(-0.14, baseParams.callLooseness - 0.15),
+          potOddsDiscipline: Math.min(0.98, baseParams.potOddsDiscipline + 0.15),
+        }
+      : baseParams;
   const posScore = computePositionScore01(view);
   const activeSeats = view.seats.filter((s) => !s.eliminated && !s.folded);
   const avgStack =

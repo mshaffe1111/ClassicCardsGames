@@ -498,7 +498,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     expect(MUSIC_TRACKS[0].subtitle).not.toMatch(/flute/i);
     expect(MUSIC_TRACKS[6].title).toBe('Sunlit Nylon Mazurka');
     expect(MUSIC_TRACKS[9].id).toBe('track_10');
-    expect(MUSIC_TRACKS[9].subtitle).toMatch(/Waltz/i);
+    expect(MUSIC_TRACKS[9].subtitle).toMatch(/Neo-Soul|Rhodes/i);
     expect(MUSIC_TRACKS[13].id).toBe('track_14');
     expect(MUSIC_TRACKS[13].subtitle).toMatch(/Quartet/i);
 

@@ -284,9 +284,9 @@ export function buildGoFishAskStatement(params: {
     outcomeKind: 'ask',
     phase: 'action',
     tone: params.callHook ? 'crimson' : 'gold',
-    // ONLY CPU-vs-CPU asks (and high-stakes Hook x2 calls) trigger Diagonal Split-Screen (Gus vs Cleo).
-    // Hero-asks-Rival and CPU-asks-Human stay on clean Go Fish table views so Hero's hand & monitors stay unobstructed!
-    triggerDiagonalSplit: (!params.isAskingHuman && !params.isHumanAsking) || Boolean(params.callHook),
+    // ONLY CPU-vs-CPU asks (and non-Hero-reply Hook x2 calls) trigger Diagonal Split-Screen.
+    // Whenever a rival asks Hero (`isAskingHuman`), NEVER hijack Plate 07 reply buttons & glowing cards!
+    triggerDiagonalSplit: !params.isAskingHuman && (!params.isHumanAsking || Boolean(params.callHook)),
     durationMs: params.isAskingHuman ? 2800 : 1850,
   });
 }
@@ -305,6 +305,8 @@ export function buildGoFishResponseStatement(params: {
   meldRank?: Rank;
   hookOutcome?: 'win' | 'loss' | null;
   hookDeltaPts?: number;
+  /** True when the asker successfully sniped a rank the responder publicly asked for earlier in the match (zero peeking). */
+  isMemorySnipe?: boolean;
 }): ActionStatementSpec {
   const rankFull = RANK_PLURAL_FULL[params.rank];
   const rankSing = RANK_SHORT[params.rank];
@@ -320,17 +322,28 @@ export function buildGoFishResponseStatement(params: {
     }
   } else if (params.cardsGivenCount === 1) {
     const verb = respU === 'YOU' ? 'give' : 'gives';
-    headline =
-      params.hookOutcome === 'win'
-        ? `HOOK ×2 HIT! ${respU} ${verb} one ${rankSing}!`
-        : `${respU} ${verb} one ${rankSing}!`;
+    if (params.hookOutcome === 'win') {
+      headline = `HOOK ×2 HIT! ${respU} ${verb} one ${rankSing}!`;
+    } else if (params.isMemorySnipe) {
+      const full = `MEMORY SNIPE! ${respU} ${verb} one ${rankSing}!`;
+      headline = full.length <= ACTION_STATEMENT_MAX_CHARS ? full : `SNIPED! ${respU} ${verb} one ${rankSing}!`;
+    } else {
+      headline = `${respU} ${verb} one ${rankSing}!`;
+    }
   } else {
     const word = COUNT_WORDS[params.cardsGivenCount] ?? String(params.cardsGivenCount);
     const verb = respU === 'YOU' ? 'give' : 'gives';
-    headline =
-      params.hookOutcome === 'win'
-        ? `HOOK ×2 HIT! ${respU} ${verb} ${word} ${rankFull}!`
-        : `${respU} ${verb} ${word} ${rankFull}!`;
+    if (params.hookOutcome === 'win') {
+      headline = `HOOK ×2 HIT! ${respU} ${verb} ${word} ${rankFull}!`;
+    } else if (params.isMemorySnipe) {
+      const full = `MEMORY SNIPE! ${respU} ${verb} ${word} ${rankFull}!`;
+      headline =
+        full.length <= ACTION_STATEMENT_MAX_CHARS
+          ? full
+          : `SNIPED! ${respU} ${verb} ${word} ${rankFull}!`;
+    } else {
+      headline = `${respU} ${verb} ${word} ${rankFull}!`;
+    }
   }
   let responseHeadline: string | undefined;
   if (params.hookOutcome === 'win' && params.hookDeltaPts) {
@@ -347,6 +360,8 @@ export function buildGoFishResponseStatement(params: {
   } else if (params.meldFormedKind === 'cap_fourth') {
     const mr = RANK_PLURAL_FULL[params.meldRank ?? params.rank];
     responseHeadline = `CAPPED! Four ${mr}`;
+  } else if (!isMiss && params.isMemorySnipe) {
+    responseHeadline = 'SNIPED FROM PUBLIC MEMORY!';
   }
   const isCpuVsCpu = params.askerSeatId !== 'human' && params.responderSeatId !== 'human';
   return createActionStatement({
@@ -364,7 +379,7 @@ export function buildGoFishResponseStatement(params: {
     outcomeKind:
       params.hookOutcome === 'loss'
         ? 'loss'
-        : params.hookOutcome === 'win' || params.meldFormedKind
+        : params.hookOutcome === 'win' || params.meldFormedKind || (!isMiss && params.isMemorySnipe)
           ? 'special'
           : 'response',
     phase: 'response',
@@ -582,6 +597,7 @@ export function buildBlackjackActionStatement(params: {
     | 'BUST'
     | 'BLACKJACK'
     | 'REVEAL'
+    | 'PEEK_SAFE'
     | 'INSURANCE'
     | 'EVEN_MONEY'
     | 'DECLINE_INSURANCE';
@@ -641,6 +657,12 @@ export function buildBlackjackActionStatement(params: {
       tone = 'gold';
       outcomeKind = 'special';
       triggerDiagonalSplit = true;
+      break;
+    case 'PEEK_SAFE':
+      headline = 'DEALER PEEKS — NO 21';
+      tone = 'cobalt';
+      outcomeKind = 'play';
+      triggerDiagonalSplit = false;
       break;
     case 'HIT':
       headline = tot
@@ -707,7 +729,12 @@ export function buildBlackjackActionStatement(params: {
         : 'action',
     tone,
     triggerDiagonalSplit,
-    durationMs: triggerDiagonalSplit ? 2050 : 1650,
+    durationMs:
+      params.actionKind === 'PEEK_SAFE'
+        ? 1150
+        : triggerDiagonalSplit
+          ? 2050
+          : 1650,
   });
 }
 
@@ -809,7 +836,7 @@ export function buildHeartsActionStatement(params: {
   const verb = isYou ? 'play' : 'plays';
   let headline: string;
   if (isQSpade) {
-    headline = `${actorU} ${verb} Q♠ (+13)`;
+    headline = `${actorU} ${isYou ? 'DROP' : 'DROPS'} Q♠ · +13 PENALTY!`;
   } else if (params.heartsBroken) {
     headline = `HEARTS BROKEN! (${cLabel})`;
   } else if (isJDiamond) {
@@ -1019,11 +1046,13 @@ export function buildGinRummyActionStatement(params: {
     | 'WALL_DRAW';
   card?: Card;
   deadwoodPts?: number;
+  layoffCount?: number;
 }): ActionStatementSpec {
   const actorU = cleanSpeakerUpper(params.actorName, 9);
   const isYou = params.actorSeatId === 'human';
   const cLabel = params.card ? formatStatementCard(params.card) : '';
   let headline: string;
+  let responseHeadline: string | undefined;
   let tone: ActionStatementTone = 'cobalt';
   let outcomeKind: ActionStatementOutcomeKind = 'play';
   let triggerDiagonalSplit = false;
@@ -1049,6 +1078,9 @@ export function buildGinRummyActionStatement(params: {
       break;
     case 'UNDERCUT':
       headline = `UNDERCUT! ${actorU} ${isYou ? 'WIN' : 'WINS'} (+25)`;
+      if (params.layoffCount && params.layoffCount > 0) {
+        responseHeadline = `${params.layoffCount} LAID OFF — UNDERCUT!`;
+      }
       tone = 'crimson';
       outcomeKind = 'special';
       triggerDiagonalSplit = true;
@@ -1058,6 +1090,9 @@ export function buildGinRummyActionStatement(params: {
         params.deadwoodPts !== undefined
           ? `${actorU} ${isYou ? 'KNOCK' : 'KNOCKS'} (${params.deadwoodPts} pts)`
           : `${actorU} ${isYou ? 'KNOCK' : 'KNOCKS'}!`;
+      if (params.layoffCount && params.layoffCount > 0) {
+        responseHeadline = `${params.layoffCount} LAID OFF AT SHOWDOWN`;
+      }
       tone = 'gold';
       outcomeKind = 'special';
       triggerDiagonalSplit = true;
@@ -1090,6 +1125,7 @@ export function buildGinRummyActionStatement(params: {
     seq: params.seq,
     gameId: 'gin_rummy',
     headline,
+    ...(responseHeadline ? { responseHeadline } : {}),
     actorSeatId: params.actorSeatId,
     actorName: params.actorName,
     actorMascotId: params.actorMascotId,
@@ -1169,6 +1205,8 @@ export function buildOldMaidActionStatement(params: {
   pairedRank?: Rank | null;
   drewOldMaid?: boolean;
   drawerSafeOut?: boolean;
+  /** C3 Psychological Bait-Card payoff when a CPU draws from Hero while Hero jutted a bait card! */
+  humanBaitOutcome?: 'took_maid_bait' | 'took_bait' | 'dodged_bait_drew_maid' | 'dodged_bait' | null;
 }): ActionStatementSpec {
   const drawerU = cleanSpeakerUpper(params.drawerName, 9);
   const donorU = cleanSpeakerUpper(params.donorName, 9);
@@ -1179,7 +1217,15 @@ export function buildOldMaidActionStatement(params: {
   let tone: ActionStatementTone = 'gold';
   let outcomeKind: ActionStatementOutcomeKind = 'play';
 
-  if (params.drewOldMaid) {
+  if (params.humanBaitOutcome === 'took_maid_bait') {
+    responseHeadline = `${drawerU} TOOK THE Q♠ BAIT!`;
+    tone = 'emerald';
+    outcomeKind = 'win';
+  } else if (params.humanBaitOutcome === 'dodged_bait_drew_maid') {
+    responseHeadline = `${drawerU} DODGED BAIT → Q♠!`;
+    tone = 'emerald';
+    outcomeKind = 'win';
+  } else if (params.drewOldMaid) {
     responseHeadline = `${drawerU} drew the Old Maid!`;
     tone = 'crimson';
     outcomeKind = 'special';
@@ -1187,9 +1233,19 @@ export function buildOldMaidActionStatement(params: {
     responseHeadline = isYou ? 'YOU ARE SAFE! (0 cards)' : `${drawerU} IS SAFE! (0 cards)`;
     tone = 'emerald';
     outcomeKind = 'win';
+  } else if (params.humanBaitOutcome === 'took_bait') {
+    responseHeadline = params.pairedRank
+      ? `${drawerU} BIT BAIT · ${RANK_PLURAL_FULL[params.pairedRank]}`
+      : `${drawerU} BIT YOUR BAIT!`;
+    tone = params.pairedRank ? 'gold' : 'emerald';
+    outcomeKind = 'response';
   } else if (params.pairedRank) {
     responseHeadline = `MATCH! Pair of ${RANK_PLURAL_FULL[params.pairedRank]}`;
     tone = 'emerald';
+    outcomeKind = 'response';
+  } else if (params.humanBaitOutcome === 'dodged_bait') {
+    responseHeadline = `${drawerU} DODGED YOUR BAIT!`;
+    tone = 'cobalt';
     outcomeKind = 'response';
   }
 
@@ -1234,6 +1290,8 @@ export function buildWarActionStatement(params: {
   rivalSeatId?: string;
   rivalName?: string;
   rivalMascotId?: MascotId | null;
+  /** C3 Tactical War smart-sacrifice callout when Hero feeds a low card (<=6) to burn rival's Ace/King! */
+  isTacticalSacrifice?: boolean;
 }): ActionStatementSpec {
   if (params.warBurnStep) {
     const { laid, total } = params.warBurnStep;
@@ -1293,15 +1351,37 @@ export function buildWarActionStatement(params: {
   const isHumanWin = params.winnerSeatId === 'human';
   const hc = params.humanCard ? formatStatementCard(params.humanCard) : '';
   const cc = params.cpuCard ? formatStatementCard(params.cpuCard) : '';
+  const rivalU = cleanSpeakerUpper(params.rivalName ?? 'RIVAL', 8);
   let headline: string;
+  let responseHeadline: string | undefined;
   if (params.warSpoilsCount && params.warSpoilsCount >= 6) {
-    headline = isHumanWin
-      ? `YOU WIN THE WAR (+${params.warSpoilsCount})`
-      : `${winU} WINS THE WAR (+${params.warSpoilsCount})`;
-  } else if (hc && cc) {
     const winCard = isHumanWin ? hc : cc;
     const loseCard = isHumanWin ? cc : hc;
-    headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} · ${winCard} beats ${loseCard}`;
+    headline = isHumanWin
+      ? winCard && loseCard
+        ? `YOU WIN WAR (${winCard}>${loseCard}) · ${params.warSpoilsCount} CARDS`
+        : `YOU WIN WAR · ${params.warSpoilsCount} CARDS`
+      : winCard && loseCard
+        ? `${winU} WINS WAR (${winCard}>${loseCard}) · ${params.warSpoilsCount} CARDS`
+        : `${winU} WINS WAR · ${params.warSpoilsCount} CARDS`;
+    if (hc && cc) {
+      responseHeadline = `YOU ${hc} vs ${rivalU} ${cc}`;
+    }
+  } else if (params.isTacticalSacrifice && !isHumanWin && hc && cc) {
+    headline = `SMART BAIT! BURNED ${rivalU}’S ${cc}`;
+    responseHeadline = `Sacrificed ${hc} to clear ${cc}`;
+  } else if (hc && cc && params.humanCard && params.cpuCard) {
+    const winCard = isHumanWin ? hc : cc;
+    const loseCard = isHumanWin ? cc : hc;
+    const hiRank = Math.max(params.humanCard.rank, params.cpuCard.rank);
+    const loRank = Math.min(params.humanCard.rank, params.cpuCard.rank);
+    if (hiRank === 14 && loRank === 13) {
+      headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} ROYAL! ${winCard} > ${loseCard}`;
+    } else if (hiRank >= 12 && hiRank - loRank === 1) {
+      headline = `${winU} ${isHumanWin ? 'EDGE' : 'EDGES'} · ${winCard} > ${loseCard}`;
+    } else {
+      headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} · ${winCard} beats ${loseCard}`;
+    }
   } else {
     headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} ROUND`;
   }
@@ -1309,6 +1389,7 @@ export function buildWarActionStatement(params: {
     seq: params.seq,
     gameId: 'classic_war',
     headline,
+    ...(responseHeadline ? { responseHeadline } : {}),
     actorSeatId: params.winnerSeatId ?? 'human',
     actorName: params.winnerName ?? 'You',
     actorMascotId: isHumanWin ? undefined : params.rivalMascotId,
@@ -1387,6 +1468,15 @@ export interface SilentReactionGameContext {
   /** Classic War: active war depth (`>= 1`) or rival card delta vs human. */
   warDepth?: number;
   warRivalLeadCards?: number;
+  /** Stage 5 #13: Resolved War 4th-card winner seat while spoils hold on felt awaiting tap-to-collect! */
+  warFourthRevealWinnerId?: string | null;
+  /** Stage 5 #12: Active physical card-laydown reveal actor seat (locks every rival's eyes onto the felt!). */
+  laydownActorSeatId?: string | null;
+  /** Stage 5 #15: Settled hand outcome (winner seat + Hero win/loss/push) driving authentic Result-Stage reactions! */
+  settledOutcome?: {
+    winnerSeatId: string | null;
+    heroOutcome: 'win' | 'loss' | 'push' | 'spectator';
+  } | null;
 }
 
 export interface SilentReactionBuildInput {
@@ -1468,7 +1558,7 @@ export function buildSilentReactions(input: SilentReactionBuildInput): SilentRea
     const isTarget = Boolean(stmt && stmt.targetSeatId === r.playerId);
     const highPulse = (r.heartRateBpm ?? 72) >= sweatThreshold;
 
-    if (r.isFolded) {
+    if (r.isFolded && !ctx?.settledOutcome) {
       expression = 'neutral';
       const watchId =
         ctx?.pokerAggressorSeatId && ctx.pokerAggressorSeatId !== r.playerId && ctx.pokerAggressorSeatId !== 'human'
@@ -1478,6 +1568,44 @@ export function buildSilentReactions(input: SilentReactionBuildInput): SilentRea
             : undefined;
       glanceTarget = watchId ? 'target_rival' : 'table_pot';
       if (watchId) targetSeatId = watchId;
+    } else if (ctx?.settledOutcome) {
+      // Stage 5 #15: Authentic Result-Stage physical reaction & eye-gaze lock across ALL 8 games!
+      const so = ctx.settledOutcome;
+      if (so.winnerSeatId === r.playerId) {
+        expression = winExpr;
+        glanceTarget = 'player';
+      } else if (so.heroOutcome === 'win') {
+        expression = r.isFolded ? 'surprise' : highPulse ? 'sweat' : 'flinch';
+        glanceTarget = 'table_pot';
+      } else if (so.heroOutcome === 'push') {
+        expression = 'focus';
+        glanceTarget = 'table_pot';
+      } else {
+        expression = r.isFolded ? 'neutral' : 'surprise';
+        glanceTarget =
+          so.winnerSeatId && so.winnerSeatId !== 'human' && so.winnerSeatId !== 'dealer'
+            ? 'target_rival'
+            : 'table_pot';
+        if (glanceTarget === 'target_rival') targetSeatId = so.winnerSeatId;
+      }
+    } else if (ctx?.warFourthRevealWinnerId) {
+      // Stage 5 #13: Live War 4th-Card Split Reveal & Face-Up Spoils reaction!
+      if (ctx.warFourthRevealWinnerId === r.playerId) {
+        expression = winExpr;
+        glanceTarget = 'player';
+      } else {
+        expression = 'flinch';
+        glanceTarget = 'table_pot';
+      }
+    } else if (ctx?.laydownActorSeatId) {
+      // Stage 5 #12: Physical Card-Laydown Overhead Reveal — every rival locks eyes onto the laid cards!
+      if (ctx.laydownActorSeatId === r.playerId) {
+        expression = winExpr;
+        glanceTarget = 'table_pot';
+      } else {
+        expression = ctx.laydownActorSeatId === 'human' ? 'surprise' : 'focus';
+        glanceTarget = 'table_pot';
+      }
     } else if (ctx?.gameId === 'old_maid' && ctx.oldMaidDonorSeatId === r.playerId && input.isHumanTurn) {
       // Old Maid donor facing Hero's hover/pluck: silent physical tell or Final-2 sweat!
       if (ctx.oldMaidTellMood === 'honest_flinch') {

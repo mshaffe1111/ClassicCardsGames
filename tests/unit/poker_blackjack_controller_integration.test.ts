@@ -121,7 +121,8 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
       'east_near',
     ]);
     expect(vis6.humanHand).toHaveLength(2);
-    expect(vis6.humanHand.every((h) => h.faceDown)).toBe(true);
+    // Stage 5 C3 [BUG-C2-03D]: Hero's Hold'em hole cards default face-up so mobile players never bet blind across streets!
+    expect(vis6.humanHand.every((h) => !h.faceDown)).toBe(true);
     expect(vis6.pokerBlackjackState?.mode).toBe('poker');
     expect(vis6.pokerBlackjackState?.pokerHoleCards).toHaveLength(2);
     expect(vis6.pokerHud).not.toBeNull();
@@ -442,10 +443,13 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
     expect(saved.stats.blackjackBankroll).toBe(1425);
 
     updateSavedCasinoBankroll('poker_holdem', 2100);
+    expect(loadSaveState().stats.pokerBankroll).toBe(2100);
     updateSavedCasinoBankroll('blackjack', 1650);
     const reloaded = loadSaveState();
-    expect(reloaded.stats.pokerBankroll).toBe(2100);
+    // Stage 5 #3: Unified Club Career Bankroll keeps pokerBankroll, blackjackBankroll & career.clubBankroll 100% synced!
+    expect(reloaded.stats.pokerBankroll).toBe(1650);
     expect(reloaded.stats.blackjackBankroll).toBe(1650);
+    expect(reloaded.career?.clubBankroll).toBe(1650);
   });
 
   it('7. exercises Hold’em All-In Runout street-by-street beats, honest runout equity reveal, public chyron & 10-animal Poker insights', () => {
@@ -1207,7 +1211,7 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
       'peacock',
       'chameleon',
     ] as const;
-    const rawIdLeakRe = /\b(mochi|barnaby|vesper|aldous|bramwell|rocco|clover)\b/i;
+    const rawIdLeakRe = /\b(mochi|barnaby|vesper|aldous|bramwell|clover)\b/i;
 
     for (const speaker of allMascots) {
       for (const target of allMascots) {
@@ -1225,7 +1229,7 @@ describe('Phase 1 Integration — 6-Max Texas Hold’em & Casino Blackjack via M
     // Iconic pair verification: Cleo -> Gus & Gus -> Shelldon
     expect(buildPokerBotVsBotQuip('vesper', 'barnaby', 'raise_at_bot', 0)).toContain('Gus');
     expect(buildPokerBotVsBotQuip('barnaby', 'aldous', 'call_bot', 0)).toContain('Shelldon');
-    expect(buildPokerBotVsBotQuip('aldous', 'rocco', 'call_bot', 0)).toContain('Jinx');
+    expect(buildPokerBotVsBotQuip('aldous', 'rocco', 'call_bot', 0)).toContain('Rocco');
 
     // Persisted club bankroll carryover (`startingBankroll`) across Hold'em & Blackjack + safe busted fallback!
     const pkCarried = new MultiGameController(

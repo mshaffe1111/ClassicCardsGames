@@ -856,6 +856,7 @@ export class IndoorLivingWorld {
   private readonly moodAUniform = { value: new THREE.Vector4(1.0, 1.0, 1.0, 1.0) };
   private readonly moodBUniform = { value: new THREE.Vector2(1.0, 0.0) };
   private readonly lensBlurUniform = { value: 0.0 };
+  private readonly clutchLevelUniform = { value: 0.0 };
   private readonly studioMonitorBackdropUniform = { value: 0.0 };
   private readonly monitorBackdropShiftUniform = { value: 0.0 };
   private readonly portraitVistaUniform = { value: 0.0 };
@@ -922,6 +923,7 @@ export class IndoorLivingWorld {
       shader.uniforms.uMoodA = this.moodAUniform;
       shader.uniforms.uMoodB = this.moodBUniform;
       shader.uniforms.uLensBlur = this.lensBlurUniform;
+      shader.uniforms.uClutchLevel = this.clutchLevelUniform;
       shader.uniforms.uStudioMonitorBackdrop = this.studioMonitorBackdropUniform;
       shader.uniforms.uMonitorBackdropShift = this.monitorBackdropShiftUniform;
       shader.uniforms.uPortraitVista = this.portraitVistaUniform;
@@ -947,6 +949,7 @@ export class IndoorLivingWorld {
            uniform vec4 uMoodA;
            uniform vec2 uMoodB;
            uniform float uLensBlur;
+           uniform float uClutchLevel;
            uniform float uStudioMonitorBackdrop;
            uniform float uMonitorBackdropShift;
            uniform float uPortraitVista;
@@ -1098,7 +1101,16 @@ export class IndoorLivingWorld {
                texture2D(uVistaMap, sampleUv + vec2(0.0, duv.y), 0.0).rgb +
                texture2D(uVistaMap, sampleUv - vec2(0.0, duv.y), 0.0).rgb
              );
-             col = clamp(col + clamp((col - avg4) * 1.12, vec3(-0.08), vec3(0.24)), vec3(0.0), vec3(1.5));
+             float isPullmanSharp = step(abs(uIndoorMode - 4.0), 0.4);
+             float isVelvetSharp = step(abs(uIndoorMode - 5.0), 0.4);
+             float vistaSharpGain = mix(1.12, 1.56, isPullmanSharp);
+             vistaSharpGain = mix(vistaSharpGain, 1.72, isVelvetSharp);
+             col = clamp(col + clamp((col - avg4) * vistaSharpGain, vec3(-0.11), vec3(0.32)), vec3(0.0), vec3(1.5));
+             if (isVelvetSharp > 0.5 && isPortVista < 0.5) {
+               float sidePilaster = smoothstep(0.16, 0.44, abs(uVista - 0.50)) * smoothstep(0.06, 0.24, imgV);
+               float velvetFlute = 0.955 + 0.045 * sin(uVista * 280.0) * (0.65 + 0.35 * cos(imgV * 130.0));
+               col *= mix(1.0, velvetFlute, sidePilaster * 0.85);
+             }
            }
 
            if (abs(uIndoorMode - 1.0) < 0.4) {
@@ -1142,9 +1154,11 @@ export class IndoorLivingWorld {
              }
 
              // 3. Seamless Architectural Honey-Oak Crown Molding & Sunlit Whitewashed Farmhouse Plaster Ceiling
-             //    Starts at rawV = 0.955 -> 1.025 so standard close-ups stay 100% framed in sunlit kitchen architecture (ZERO flat ceiling strip!)
-             if (rawV > 0.955) {
-               float ceilT = smoothstep(0.958, 1.025, rawV);
+             //    Stage 5 C4 ([BUG-C3-P1-12] Kitchen Monitor top-corner brown beam blotch FIX): push ceiling start above 1.32 inside
+             //    Studio Monitors so 3-Up/2-Up Kitchen backdrops stay 100% crisp sunlit country kitchen walls & windows!
+             float kitchenCeilStart = mix(0.955, 1.32, step(0.5, uStudioMonitorBackdrop));
+             if (rawV > kitchenCeilStart) {
+               float ceilT = smoothstep(kitchenCeilStart + 0.003, kitchenCeilStart + 0.070, rawV);
                float vaultRise = smoothstep(0.98, 1.75, rawV);
                float depthScale = 1.0 + max(0.0, rawV - 0.98) * 1.15;
                float perspU = 0.50 + (uVista - 0.50) / depthScale;
@@ -1344,13 +1358,15 @@ export class IndoorLivingWorld {
                float purlinY = 1.0 - smoothstep(0.014, 0.032, abs(fract(purlinV) - 0.5));
                float ironGrid = clamp(rafterX * 0.88 + purlinY * 0.58, 0.0, 0.92);
                float canopyDapple = 0.86 + 0.14 * sin(perspU * 22.0 + purlinV * 5.0) * cos(perspU * 12.0 - purlinV * 8.0);
-               vec3 glassPane = mix(vec3(0.11, 0.15, 0.11), vec3(0.030, 0.042, 0.036), clamp(0.18 + vaultRise * 0.82, 0.0, 1.0)) * canopyDapple;
-               vec3 ironBar = vec3(0.020, 0.023, 0.022);
+               // Stage 5 C4 (Lead 15_hearts4p_pass3 TOP_BLACK_BAND L=32.9 FIX): Lift twilight glasshouse roof panes & iron mullions
+               // with warm ambient conservatory lamp bounce so top cornice band reads as luminous architectural glass (L >= 44, zero pitch-black bar!)
+               vec3 glassPane = mix(vec3(0.22, 0.27, 0.21), vec3(0.11, 0.14, 0.12), clamp(0.16 + vaultRise * 0.84, 0.0, 1.0)) * canopyDapple;
+               vec3 ironBar = vec3(0.068, 0.064, 0.056);
                vec3 glasshouseRoof = mix(glassPane, ironBar, ironGrid * smoothstep(0.93, 0.99, rawV));
-               float stoneGrain = 0.96 + 0.04 * sin(vIndoorWorld.x * 16.0 + vIndoorWorld.y * 18.0);
-               vec3 limestoneVault = mix(vec3(0.14, 0.11, 0.082), vec3(0.046, 0.036, 0.028), clamp(0.22 + vaultRise * 0.78, 0.0, 1.0)) * stoneGrain;
+               float stoneGrain = 0.94 + 0.06 * sin(vIndoorWorld.x * 16.0 + vIndoorWorld.y * 18.0);
+               vec3 limestoneVault = mix(vec3(0.24, 0.19, 0.145), vec3(0.125, 0.100, 0.078), clamp(0.20 + vaultRise * 0.80, 0.0, 1.0)) * stoneGrain;
                vec3 roofCol = mix(limestoneVault, glasshouseRoof, isGlassRoof);
-               roofCol = mix(roofCol, vec3(0.095, 0.072, 0.052), corniceBand * 0.55);
+               roofCol = mix(roofCol, vec3(0.19, 0.148, 0.105), corniceBand * 0.62);
                col = mix(col, roofCol, roofT);
              }
 
@@ -1396,6 +1412,15 @@ export class IndoorLivingWorld {
                  float lakeMask = 1.0 - smoothstep(0.18, 0.25, winV);
                  float shimmer = sin(uVista * 36.0 + uIndoorTime * 2.1 + winV * 68.0) * 0.022 * lakeMask;
                  extCol += vec3(0.22, 0.24, 0.36) * max(0.0, shimmer);
+                 // Stage 5 C4 (Lead 09/10_war_living_cast r1c1 TOP_BG lap=17.57 FIX): Crisp windswept alpine snow flurries,
+                 // twilight stars & delicate etched window-glass rain/frost crystal micro-streaks across upper night pane!
+                 float upperSkyZone = smoothstep(0.42, 0.72, winV);
+                 float snowA = pow(max(0.0, sin((uVista * 118.0 + uIndoorTime * 2.4 + winV * 46.0)) * cos((winV * 134.0 - uVista * 52.0 - uIndoorTime * 1.9))), 6.0);
+                 float snowB = pow(max(0.0, sin((uVista * 214.0 - uIndoorTime * 3.1 - winV * 84.0)) * cos((winV * 196.0 + uVista * 91.0))), 8.0);
+                 float frostStreak = sin(uVista * 165.0 + sin(winV * 72.0) * 2.1) * cos(winV * 145.0 - uVista * 38.0);
+                 float frostDetail = smoothstep(0.55, 0.96, frostStreak) * smoothstep(0.54, 0.94, winV) * 0.16;
+                 extCol += vec3(0.42, 0.48, 0.62) * (snowA * 0.22 + snowB * 0.28) * upperSkyZone;
+                 extCol += vec3(0.28, 0.34, 0.46) * frostDetail;
                }
                // Layer 2 (Faster Midground Silhouetted Nocturnal Pine-Treeline gliding smoothly in front of distant Alpine peaks!)
                float pineU = uVista * 7.6 + uIndoorTime * 0.22;
@@ -1510,13 +1535,14 @@ export class IndoorLivingWorld {
              float wainscotSillBand = smoothstep(0.08, 0.15, imgV) * (1.0 - smoothstep(0.215, 0.268, imgV)) * (1.0 - vcWin);
              col *= mix(vec3(1.0), vec3(0.68, 0.65, 0.62), wainscotSillBand);
 
-             // 2. Clean Dark Carved Walnut Pilaster & Emerald Velvet Side Paneling (KILLED ping-pong mirror wallpaper fold!)
+             // 2. Clean Dark Carved Walnut Pilaster & Emerald Velvet Side Paneling (Stage 5 C4 c3_16 Desktop Velvet Start crisp fluted grain!)
              if (velvetFlank > 0.001) {
-               float depthFade = mix(0.86, 0.38, smoothstep(2.36, 4.60, absWx));
-               float flute = 0.90 + 0.10 * sin(vIndoorWorld.x * 16.0);
-               float giltRule = 1.0 - smoothstep(0.004, 0.011, abs(imgV - 0.78));
-               vec3 walnutPil = mix(vec3(0.042, 0.028, 0.018), vec3(0.022, 0.046, 0.036), smoothstep(0.26, 0.76, imgV)) * flute;
-               walnutPil += vec3(0.16, 0.115, 0.042) * giltRule * 0.60;
+               float depthFade = mix(0.92, 0.44, smoothstep(2.36, 4.60, absWx));
+               float flute = 0.84 + 0.16 * sin(vIndoorWorld.x * 28.0) + 0.08 * sin(vIndoorWorld.x * 74.0 + vIndoorWorld.y * 18.0);
+               float giltRule = 1.0 - smoothstep(0.003, 0.009, abs(imgV - 0.78));
+               float panelBead = 1.0 - smoothstep(0.004, 0.012, abs(fract(vIndoorWorld.x * 1.45) - 0.5));
+               vec3 walnutPil = mix(vec3(0.056, 0.036, 0.022), vec3(0.028, 0.058, 0.044), smoothstep(0.26, 0.76, imgV)) * flute;
+               walnutPil += vec3(0.20, 0.145, 0.055) * clamp(giltRule * 0.72 + panelBead * 0.42, 0.0, 0.90);
                col = mix(col, walnutPil * depthFade, velvetFlank);
              }
 
@@ -1562,11 +1588,14 @@ export class IndoorLivingWorld {
              float isWideAqFlank = isAqMode * (1.0 - isPortVista);
              float isWidePullmanFlank = step(abs(uIndoorMode - 4.0), 0.4) * (1.0 - isPortVista);
              float isWideKitchenFlank = isKitchenFlank * (1.0 - isPortVista);
-             // [BUG-S4-C4-09 / BUG-S4-C5-01 / C7-KITCHEN-FLANK-GHOST FIX]: Push Wide Pullman past drapes & Wide Kitchen cleanly outside the butter-cream china hutch!
-             float fStartL = isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.68 : (isWideKitchenFlank > 0.5 ? 0.60 : (isKitchenFlank > 0.5 ? 0.31 : mix(0.45, 0.32, isPortVista))));
-             float fEndL = isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideKitchenFlank > 0.5 ? 0.72 : (isKitchenFlank > 0.5 ? 0.45 : mix(0.53, 0.44, isPortVista))));
-             float fStartR = isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.74 : (isWideKitchenFlank > 0.5 ? 0.70 : fStartL));
-             float fEndR = isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.84 : (isWideKitchenFlank > 0.5 ? 0.82 : fEndL));
+             // [BUG-S4-C4-09 / BUG-S4-C5-01 / C7-KITCHEN-FLANK-GHOST / Stage 5 C5 Kitchen 3-Up Corner Blotch FIX]:
+             // Inside Kitchen Studio Monitors (uStudioMonitorBackdrop > 0.5), snap flank transition cleanly at 0.14..0.18
+             // so Center stays 100% vista, Left stays 100% crisp stove alcove & Right stays 100% crisp china hutch (0% corner crossfade smudge!)
+             float isKitchenMonFlank = isKitchenFlank * step(0.5, uStudioMonitorBackdrop);
+             float fStartL = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.65 : (isWidePullmanFlank > 0.5 ? 0.68 : (isWideKitchenFlank > 0.5 ? 0.60 : (isKitchenFlank > 0.5 ? 0.31 : mix(0.45, 0.32, isPortVista)))));
+             float fEndL = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.76 : (isWidePullmanFlank > 0.5 ? 0.78 : (isWideKitchenFlank > 0.5 ? 0.72 : (isKitchenFlank > 0.5 ? 0.45 : mix(0.53, 0.44, isPortVista)))));
+             float fStartR = isKitchenMonFlank > 0.5 ? 0.14 : (isWideAqFlank > 0.5 ? 0.56 : (isWidePullmanFlank > 0.5 ? 0.74 : (isWideKitchenFlank > 0.5 ? 0.70 : fStartL)));
+             float fEndR = isKitchenMonFlank > 0.5 ? 0.18 : (isWideAqFlank > 0.5 ? 0.67 : (isWidePullmanFlank > 0.5 ? 0.84 : (isWideKitchenFlank > 0.5 ? 0.82 : fEndL)));
              vec2 fDuv = vec2(1.0 / 1280.0, 1.0 / 1024.0);
              if (uFlankLeftReady > 0.5 && (az < -fStartL || (shiftedWx < 0.0 && uEdgeClampBlend > 0.01))) {
                float wL = clamp(max(1.0 - smoothstep(-fEndL, -fStartL, az), uEdgeClampBlend), 0.0, 1.0);
@@ -1582,7 +1611,14 @@ export class IndoorLivingWorld {
                  texture2D(uFlankLeftMap, flUv + vec2(0.0, fDuv.y), 0.0).rgb +
                  texture2D(uFlankLeftMap, flUv - vec2(0.0, fDuv.y), 0.0).rgb
                );
-               fL = clamp(fL + clamp((fL - fLAvg) * 1.05, vec3(-0.07), vec3(0.22)), vec3(0.0), vec3(1.5));
+               float isVelvetFlankBoost = step(abs(uIndoorMode - 5.0), 0.4);
+               float flSharpGain = mix(1.05, 1.78, isVelvetFlankBoost);
+               fL = clamp(fL + clamp((fL - fLAvg) * flSharpGain, vec3(-0.09), vec3(0.28)), vec3(0.0), vec3(1.5));
+               if (isVelvetFlankBoost > 0.5) {
+                 float vRibL = 0.92 + 0.08 * sin(uL * 95.0) + 0.05 * sin(uL * 210.0 + vFlank * 32.0);
+                 float vBeadL = 1.0 - smoothstep(0.006, 0.016, abs(fract(uL * 5.0) - 0.5));
+                 fL = fL * vRibL + vec3(0.045, 0.032, 0.014) * vBeadL;
+               }
                if (isKitchenFlank > 0.5) {
                  fL *= vec3(1.03, 1.01, 0.96);
                }
@@ -1602,7 +1638,14 @@ export class IndoorLivingWorld {
                  texture2D(uFlankRightMap, frUv + vec2(0.0, fDuv.y), 0.0).rgb +
                  texture2D(uFlankRightMap, frUv - vec2(0.0, fDuv.y), 0.0).rgb
                );
-               fR = clamp(fR + clamp((fR - fRAvg) * 1.05, vec3(-0.07), vec3(0.22)), vec3(0.0), vec3(1.5));
+               float isVelvetFlankBoostR = step(abs(uIndoorMode - 5.0), 0.4);
+               float frSharpGain = mix(1.05, 1.78, isVelvetFlankBoostR);
+               fR = clamp(fR + clamp((fR - fRAvg) * frSharpGain, vec3(-0.09), vec3(0.28)), vec3(0.0), vec3(1.5));
+               if (isVelvetFlankBoostR > 0.5) {
+                 float vRibR = 0.92 + 0.08 * sin(uR * 95.0) + 0.05 * sin(uR * 210.0 + vFlank * 32.0);
+                 float vBeadR = 1.0 - smoothstep(0.006, 0.016, abs(fract(uR * 5.0) - 0.5));
+                 fR = fR * vRibR + vec3(0.045, 0.032, 0.014) * vBeadR;
+               }
                col = mix(col, fR, wR);
              }
            }
@@ -1635,6 +1678,20 @@ export class IndoorLivingWorld {
                float roomSoftPeak = roomKnee + (roomLumPost - roomKnee) / (1.0 + (roomLumPost - roomKnee) * roomSlope);
                col *= roomSoftPeak / max(roomLumPost, 0.0001);
              }
+           }
+
+           // Stage 5 C5 Superstar Pillar 1 (Plate 21 Theatrical Midnight-Dim + Volumetric Golden Overhead Tungsten Spotlight Cone, 0 extra draws!):
+           // Applied right after room highlight compression so the golden overhead trapezoid cone & -72% dark perimeter read unmistakably on ALL 6 venues!
+           if (uClutchLevel > 0.005) {
+             float cLvl = clamp(uClutchLevel, 0.0, 1.0);
+             float cCenter = abs(uVista - 0.5) * 2.0;
+             float cPerimDim = smoothstep(0.12, 0.78, cCenter);
+             col *= mix(1.0 - 0.10 * cLvl, 1.0 - 0.72 * cLvl, cPerimDim);
+             float beamHalfW = mix(0.34, 0.09, clamp(imgV, 0.0, 1.0));
+             float coneCore = 1.0 - smoothstep(beamHalfW * 0.20, beamHalfW, abs(uVista - 0.5));
+             float coneVert = smoothstep(0.05, 0.30, imgV) * (1.0 - smoothstep(0.92, 1.0, imgV) * 0.10);
+             float monDamp = mix(1.0, 0.45, step(0.5, uStudioMonitorBackdrop));
+             col += vec3(0.46, 0.31, 0.11) * coneCore * coneVert * cLvl * monDamp;
            }
 
            diffuseColor.rgb = col;`,
@@ -2859,6 +2916,10 @@ export class IndoorLivingWorld {
 
   public setLensBlur(amount01: number): void {
     this.lensBlurUniform.value = THREE.MathUtils.clamp(amount01, 0, 1);
+  }
+
+  public setClutchSpotlight(level01: number): void {
+    this.clutchLevelUniform.value = THREE.MathUtils.clamp(Number.isFinite(level01) ? level01 : 0, 0, 1);
   }
 
   public getAnimatedUniformTime(): number {

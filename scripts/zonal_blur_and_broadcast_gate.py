@@ -202,6 +202,35 @@ def check_start_blank_covers(arr: np.ndarray, fname: str):
     }
 
 
+def check_top_black_band(arr: np.ndarray, fname: str):
+    """Detect solid/flat dark top-band slabs (y=0..4.8% frame height) blocking the 3D room ceiling/sky.
+    Calibrated against North Star Plates 12-16 (all <=3.1% flat rows) vs opaque CSS top bars (100% flat rows).
+    """
+    low = fname.lower()
+    if any(k in low for k in ("setup", "career", "folio", "modal", "radio", "start")):
+        return None
+    h, w, _ = arr.shape
+    if h < w:  # Portrait-first top cornice / safe-area band check (also catches full-width black letterbox bars)
+        return None
+    strip_h = max(8, int(h * 0.048))
+    x0, x1 = int(w * 0.04), int(w * 0.96)
+    strip = to_luma(arr[:strip_h, x0:x1])
+    mean_luma = float(strip.mean())
+    row_stds = strip.std(axis=1)
+    flat_row_frac = float(np.mean(row_stds < 6.0))
+    dark_frac = float(np.mean(strip < 24.0))
+    # Fail when >=85% of top-band rows are horizontally flat/solid AND truly dark (meanLuma < 42, darkPct >= 45%)
+    # Requiring dark_frac >= 0.45 prevents textured dark wood floors (e.g. Conservatory walnut darkPct=1.8%) from false-failing
+    # while still catching opaque black safe-area bands (C2 real fails had darkPct >= 75% and meanLuma < 22).
+    top_band_fail = bool(flat_row_frac >= 0.85 and mean_luma < 42.0 and dark_frac >= 0.45)
+    return {
+        "meanLuma": round(mean_luma, 1),
+        "flatRowPct": round(flat_row_frac * 100.0, 1),
+        "darkPct": round(dark_frac * 100.0, 1),
+        "topBlackBandFail": top_band_fail,
+    }
+
+
 def analyze_frame(img_path: Path, out_dir: Path):
     im = Image.open(img_path).convert("RGB")
     arr = np.asarray(im, dtype=np.float32)
@@ -287,6 +316,7 @@ def analyze_frame(img_path: Path, out_dir: Path):
 
     clone_res = check_cloned_monitors(arr, img_path.name)
     cover_res = check_start_blank_covers(arr, img_path.name)
+    top_band_res = check_top_black_band(arr, img_path.name)
     return {
         "file": img_path.name,
         "size": [w, h],
@@ -296,6 +326,7 @@ def analyze_frame(img_path: Path, out_dir: Path):
         "zones": zones_summary,
         "monitorCloneCheck": clone_res,
         "startBlankCoverCheck": cover_res,
+        "topBlackBandCheck": top_band_res,
         "blurMap": str(map_path),
     }
 
@@ -341,6 +372,7 @@ def main():
     ap.add_argument("--in-dir", required=True, help="Directory of live PNG screenshots")
     ap.add_argument("--out-dir", required=True, help="Directory to save BLUR_MAP_*.png and JSON report")
     ap.add_argument("--check-assets", action="store_true", help="Also scan public/ textures & backdrops for <=640px/low-BPP offenders")
+    ap.add_argument("--check-top-band", action="store_true", help="Fail gate if any Portrait gameplay frame shows an opaque flat dark top band (Plates 12-16)")
     ap.add_argument("--strict", action="store_true", help="Exit non-zero if any hard fail is found")
     args = ap.parse_args()
 
@@ -354,6 +386,7 @@ def main():
     frames_blur = sum(1 for r in results if r["blurFailCount"] > 0)
     frames_cloned = sum(1 for r in results if r["monitorCloneCheck"] and r["monitorCloneCheck"]["clonedFail"])
     frames_blank_covers = sum(1 for r in results if r["startBlankCoverCheck"] and r["startBlankCoverCheck"]["blankCoverFail"])
+    frames_top_band = sum(1 for r in results if r["topBlackBandCheck"] and r["topBlackBandCheck"]["topBlackBandFail"])
     asset_offenders = audit_raw_disk_assets(Path.cwd()) if args.check_assets else []
 
     report = {
@@ -362,10 +395,17 @@ def main():
         "framesWithBlurFails": frames_blur,
         "framesWithClonedMonitors": frames_cloned,
         "framesWithBlankStartCovers": frames_blank_covers,
+        "framesWithTopBlackBand": frames_top_band,
         "rawAssetOffendersCount": len(asset_offenders),
         "rawAssetOffenders": asset_offenders,
         "rankedWorstFirst": results,
-        "gatePass": (frames_blur == 0 and frames_cloned == 0 and frames_blank_covers == 0 and len(asset_offenders) == 0),
+        "gatePass": (
+            frames_blur == 0
+            and frames_cloned == 0
+            and frames_blank_covers == 0
+            and len(asset_offenders) == 0
+            and (not args.check_top_band or frames_top_band == 0)
+        ),
     }
 
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -375,7 +415,7 @@ def main():
     print(
         f"ZONAL_BLUR_GATE={'PASS' if report['gatePass'] else 'FAIL'} | "
         f"frames={len(results)} blurFailFrames={frames_blur} clonedMon={frames_cloned} "
-        f"blankCovers={frames_blank_covers} rawAssetOffenders={len(asset_offenders)}"
+        f"blankCovers={frames_blank_covers} topBlackBand={frames_top_band} rawAssetOffenders={len(asset_offenders)}"
     )
     for r in results[:8]:
         wt = r["worstTile"]
@@ -384,6 +424,8 @@ def main():
             extra.append(f"CLONED(ncc={r['monitorCloneCheck']['maxNcc']})")
         if r["startBlankCoverCheck"] and r["startBlankCoverCheck"]["blankCoverFail"]:
             extra.append(f"BLANK_COVERS({r['startBlankCoverCheck']['blankBlackSlots']})")
+        if r["topBlackBandCheck"] and r["topBlackBandCheck"]["topBlackBandFail"]:
+            extra.append(f"TOP_BLACK_BAND(L={r['topBlackBandCheck']['meanLuma']},flat={r['topBlackBandCheck']['flatRowPct']}%)")
         ex_str = (" | " + " ".join(extra)) if extra else ""
         wt_str = f"{wt['rc']}({wt['zone']}) lap={wt['natLap']} ratio={wt['upscaleRatio']}" if wt else "n/a"
         print(f"  {r['file']:34s} | fails={r['blurFailCount']:2d} warns={r['softWarnCount']:2d} | worst={wt_str}{ex_str}")

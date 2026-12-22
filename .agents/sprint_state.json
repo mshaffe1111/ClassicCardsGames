@@ -1,20 +1,23 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 4 ANTI-SLOP GOLD MASTER RELEASED (buildId=20261221-201717-g4 | 4/4 NORTH STAR PASS | 7/7 UNANIMOUS GO | DEPLOYED TO MAIN & GH-PAGES)",
-  "updatedAt": "2026-12-21T20:20:00Z",
-  "updatedBy": "ffcb9624-e3f2-432e-88c8-ad8f7e6c2fb6",
-  "maxAutoContinuesPerTurn": 8,
-  "driftStepInterval": 25,
-  "leadFloorPulseMinutes": 5,
-  "leadDailyMinutes": 20,
-  "stallAlertMinutes": 4,
+  "wave": "STAGE 5 ALL-OUT SUPERSTAR WAVE — GOLD MASTER SHIPPED (buildId=20261222-012447-g4, 4/4 NORTH_STAR_GATE_V2=PASS)",
+  "waveName": "STAGE 5 ALL-OUT SUPERSTAR WAVE — GOLD MASTER SHIPPED",
+  "startedAtIso": "2026-12-21T21:32:00Z",
+  "deadlineIso": "2026-12-22T01:30:00Z",
+  "completedAtIso": "2026-12-22T01:29:10Z",
+  "targetPriceTier": "$30+ AAA Flagship",
+  "baselineBuildId": "20261221-233953-g4",
+  "goldMasterBuildId": "20261222-012447-g4",
+  "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
+  "superstarContract": ".agents/SUPERSTAR_WAVE_CONTRACT.md",
   "frozenPods": [
-    "990a9287-ff38-41c2-b9a4-c7623e5eb914",
-    "b01840e6-ce91-4d7d-b3af-bcc807b39bd4",
-    "e769921b-c8a5-45d8-9fe6-bf331ea7e97f",
-    "7e20b448-5d25-4621-806a-18b01fad072a",
-    "086ef4f8-4f3e-4912-b2af-b061157d9713",
-    "b80bf3d8-9941-46ee-a0d0-1c982952d86b"
+    "990a9287",
+    "b01840e6",
+    "e769921b",
+    "7e20b448",
+    "086ef4f8",
+    "b80bf3d8",
+    "efbf4953"
   ],
-  "notes": "Stage 4 Anti-Slop Gold Master (buildId=20261221-201717-g4, index=index-DpL22Rnt.js, css=index-BP94vSHN.css) certified 100% PASS across 40/40 Vitest (699/699), TSC=0, 162/162 zero-voice all-genre audio (15.28 MB), ZONAL_BLUR_GATE=PASS (0 blur/clone/barcode/blank/rawAsset offenders), STAGE4_JUDGE=PASS (0 violations/errors/404s), 4/4 NORTH_STAR_GATE_V2=PASS (0 gaps), and 7/7 Unanimous Studio GO. Studio parked cleanly awaiting Producer review and next directive."
+  "notes": "Stage 5 All-Out Superstar Gold Master (buildId=20261222-012447-g4) cleared 4/4 NORTH_STAR_GATE_V2=PASS (0 gaps), ZONAL_BLUR_GATE=PASS (0 fails), 42/42 Vitest (730/730 PASS), 173/173 Audio (15.35 MB, 0 voices, PEAK_ACTIVE_SOURCES<=8-9), NON_AUDIO_MB=34.873 <= 35.00, ZERO circles, and deployed bit-exact to GitHub Pages. All studio pods parked cleanly awaiting Producer feedback."
 }

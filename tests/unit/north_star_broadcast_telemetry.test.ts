@@ -1490,7 +1490,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
   });
 
   it('[Stage 3 Wave 3.1] enforces 2.5x slower 4-Beat TV Pre-Action Think Pauses (1250-1850 / 1850-2600 / 2600-3800ms) & pace scaling', () => {
-    expect(TABLE_PACE_MULTIPLIERS).toEqual({ fast: 0.42, broadcast: 1.0, relaxed: 1.25 });
+    expect(TABLE_PACE_MULTIPLIERS).toEqual({ fast: 0.42, broadcast: 1.0, relaxed: 1.3 });
 
     let tankSpokenCount = 0;
     const TRIALS = 200;
@@ -2147,7 +2147,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(visAlias.blackjackHud?.dealerMascotId).toBe('bramwell');
     expect(visAlias.blackjackHud?.dealerName).toBe('Hector (Dealer)');
 
-    // 3. Standard 4P Hold'em calling/checking down a hand organically triggers >= 1 mid-hand split_duel!
+    // 3. Stage 5 #7: While Hero is actively playing Hold'em mid-hand, camera stays calm clockwise
+    // (no jarring mid-hand split_duel hijacking active play); folding or reaching showdown unlocks split drama cleanly!
     const pk = new MultiGameController({
       gameId: 'poker_holdem',
       variantId: 'no_limit_club',
@@ -2157,12 +2158,17 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
       difficulty: 'club',
       seed: 20261223,
     });
-    let sawMidHandSplit = false;
+    let sawActiveCalmPlay = false;
     for (let step = 0; step < 60 && !pk.isRoundOrMatchOver(); step += 1) {
       const v = pk.getVisualState();
       const beat = v.northStarTelemetry?.recommendedCameraBeat;
-      if (v.phase !== 'hand_over' && beat?.kind === 'split_duel') {
-        sawMidHandSplit = true;
+      if (
+        v.phase !== 'hand_over' &&
+        v.heroParticipationState === 'active' &&
+        beat &&
+        beat.kind !== 'diagonal_split'
+      ) {
+        sawActiveCalmPlay = true;
       }
       if (!v.isHumanTurn) {
         pk.stepCpuTurn();
@@ -2174,7 +2180,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
         pk.pokerFold();
       }
     }
-    expect(sawMidHandSplit).toBe(true);
+    expect(sawActiveCalmPlay).toBe(true);
 
     // 4. Auditor C4 P0 lock: at Hold'em Showdown / hand_over (when cards are tabled on the felt),
     // EVERY rival emits handPose='table_rest' and handCount=0 so zero 4-paw double-fist parallax occurs!

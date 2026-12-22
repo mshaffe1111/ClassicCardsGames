@@ -22,6 +22,7 @@ import {
   type ActionStatementSpec,
   type BroadcastStyleId,
   type HandOutcomeCeremonySpec,
+  type HeroParticipationState,
   type RecommendedCameraBeat,
   type SilentReactionExpression,
   type SilentReactionTelemetry,
@@ -63,7 +64,7 @@ export const TV_SPLIT_VARIANTS_ORDER: readonly TvSplitVariant[] = [
 ];
 
 export const TV_CHANNEL_IDENTITIES: Readonly<Record<GameId, TvChannelIdentity>> = {
-  poker_holdem: { code: 'WSOC', title: 'WORLD SERIES OF CARDS', accent: 'gold' },
+  poker_holdem: { code: 'WSOP', title: 'WORLD SERIES OF POKER', accent: 'gold' },
   blackjack: { code: 'V21', title: 'HIGH-LIMIT TWENTY-ONE', accent: 'emerald' },
   go_fish: { code: 'GFTV', title: 'GO FISH SHOWDOWN', accent: 'cobalt' },
   classic_war: { code: 'WBN', title: 'WAR ROOM LIVE', accent: 'crimson' },
@@ -107,17 +108,30 @@ const VENUE_TOURNAMENT_NAMES: Readonly<Record<string, { eventTitle: string; subt
   conservatory_hearth: { eventTitle: 'CONSERVATORY OPEN', subtitle: 'GLASSHOUSE HEARTH' },
 };
 
-const ARCHETYPE_SHORT_LABELS: Readonly<Record<MascotId, string>> = {
+const POKER_ARCHETYPE_LABELS: Readonly<Record<MascotId, string>> = {
   mochi: 'BIG-STACK BULLY',
   barnaby: 'CALLING STATION',
   vesper: 'TRAPPING SHARK',
   pip: 'ROYALTY HOARDER',
   aldous: 'IRON ROCK',
-  bramwell: 'IRON MEMORY',
-  rocco: 'CHAOS TRICKSTER',
+  bramwell: 'POT-ODDS PRO',
+  rocco: 'CHAOS MANIAC',
   clover: 'ZERO POKER FACE',
   peacock: 'FLASHY BLUFFER',
   chameleon: 'ADAPTIVE SHARK',
+};
+
+const CLASSIC_ARCHETYPE_LABELS: Readonly<Record<MascotId, string>> = {
+  mochi: 'STUBBORN VET',
+  barnaby: 'RECKLESS GAMBLER',
+  vesper: 'COOL STRATEGIST',
+  pip: 'ROYAL HOARDER',
+  aldous: 'PATIENT DEFENDER',
+  bramwell: 'IRON MEMORY',
+  rocco: 'CHAOS TRICKSTER',
+  clover: 'OPEN BOOK',
+  peacock: 'BOLD SHOWBOAT',
+  chameleon: 'SHIFTY READ',
 };
 
 function clampTvText(raw: string, maxChars: number): string {
@@ -163,6 +177,8 @@ export interface TvBroadcastDirectorInput {
   isOpeningTurnOfHand?: boolean;
   isHumanTurn: boolean;
   isHandOver: boolean;
+  /** Stage 5 #7: Unified Hero participation state (`active` suppresses mid-hand `triptych_3pane`; `spectating_*` or `isHandOver` allows full 3-pane!). */
+  heroParticipationState?: HeroParticipationState;
   isMatchPoint?: boolean;
   isTankSpot: boolean;
   peakHeartRateBpm: number;
@@ -200,6 +216,16 @@ export interface TvBroadcastDirectorInput {
   comebackAlert?: { label: string } | null;
   /** Active public seat-to-seat rivalry feud (>= 2 public hits/steals/showdowns in session). */
   rivalryFeud?: { seatId: string; name: string; hits: number } | null;
+  /** C3 Living Club Career context (persistent All-Time Rival H2H & 6-Stop Tour progress). */
+  careerContext?: {
+    tourStopIndex: number;
+    tourStopName: string;
+    clubBankroll: number;
+    h2hRivalName?: string;
+    h2hWins?: number;
+    h2hLosses?: number;
+    h2hNetChips?: number;
+  };
   /** Strictly public game-specific state for honest zero-peeking TV graphics! */
   pokerContext?: {
     street: 'preflop' | 'flop' | 'turn' | 'river' | 'showdown';
@@ -333,7 +359,11 @@ export function selectRotatingTelevisedStyle(input: {
     if (input.isHotStreakOrComeback) return 'studio_showtime';
     return bjStyle;
   }
-  const isNoirVenue = input.worldId === 'velvet_club' || input.worldId === 'pullman_express';
+  // [Live C4 Sideways Catch — Broadcast `7e20b448`]: Reserve automatic Noir override strictly for Velvet Club
+  // (& Blackjack above) so default starting venue `pullman_express` preserves each game's rich signature TV style
+  // (warm antique-brass `championship_wsop` on Hold'em, ruby/gold `studio_showtime` on War/Go Fish/Crazy 8s/Old Maid,
+  // emerald/gold `grand_slam_invitational` on Hearts/Gin)!
+  const isNoirVenue = input.worldId === 'velvet_club';
   const offset =
     isNoirVenue && input.gameId !== 'hearts' && input.gameId !== 'gin_rummy'
       ? 3 // late_night_cinema
@@ -426,10 +456,12 @@ export function buildMatchupTaleOfTheTapeBumper(
   const r0 = isBlackjack ? dealerSeat : liveRivals[0];
   const r1 = isBlackjack ? undefined : liveRivals[1];
 
+  const archTable =
+    input.gameId === 'poker_holdem' ? POKER_ARCHETYPE_LABELS : CLASSIC_ARCHETYPE_LABELS;
   const archLabel = (mascotId: MascotId | undefined): string => {
     if (!mascotId) return 'CARD SHARK';
     return (
-      ARCHETYPE_SHORT_LABELS[mascotId] ??
+      archTable[mascotId] ??
       (getPersonalityProfile(mascotId)?.archetypeLabel.split(' ').slice(-2).join(' ').toUpperCase() ||
         'CARD SHARK')
     );
@@ -458,12 +490,20 @@ export function buildMatchupTaleOfTheTapeBumper(
       bjDealerName ? `YOU vs DEALER ${shortUpperName(bjDealerName)}` : 'YOU vs HOUSE DEALER',
       TV_MATCHUP_LINE_MAX_CHARS,
     );
-  } else if (r0 && r1) {
-    const detailed = `${shortUpperName(r0.name)} (${archLabel(r0.mascotId)}) vs ${shortUpperName(r1.name)}`;
+  } else if (liveRivals.length >= 4 && r0) {
     matchupLine = clampTvText(
-      detailed.length <= TV_MATCHUP_LINE_MAX_CHARS
-        ? detailed
-        : `${shortUpperName(r0.name)} vs ${shortUpperName(r1.name)} · ${archLabel(r0.mascotId)}`,
+      `YOU vs ${liveRivals.length}-RIVAL TABLE · ${shortUpperName(r0.name)}`,
+      TV_MATCHUP_LINE_MAX_CHARS,
+    );
+  } else if (liveRivals.length === 3 && r0 && r1) {
+    const r2 = liveRivals[2];
+    matchupLine = clampTvText(
+      `YOU vs ${shortUpperName(r0.name)}, ${shortUpperName(r1.name)} & ${shortUpperName(r2.name)}`,
+      TV_MATCHUP_LINE_MAX_CHARS,
+    );
+  } else if (r0 && r1) {
+    matchupLine = clampTvText(
+      `YOU vs ${shortUpperName(r0.name)} & ${shortUpperName(r1.name)}`,
       TV_MATCHUP_LINE_MAX_CHARS,
     );
   } else if (r0) {
@@ -492,13 +532,22 @@ export function buildMatchupTaleOfTheTapeBumper(
     crazy_eights: 'COUNTDOWN CLUB',
   };
 
+  const cc = input.careerContext;
+  const h2hTotal = (cc?.h2hWins ?? 0) + (cc?.h2hLosses ?? 0);
+  const careerStakesFallback =
+    !input.stakesLabel && cc && h2hTotal >= 2 && cc.h2hRivalName
+      ? `ALL-TIME ${cc.h2hWins ?? 0}–${cc.h2hLosses ?? 0} vs ${shortUpperName(cc.h2hRivalName, 7)}`
+      : !input.stakesLabel && cc && cc.tourStopIndex >= 1
+        ? `STOP ${cc.tourStopIndex + 1} · ${cc.tourStopName.toUpperCase()}`
+        : undefined;
+
   const isOpening = input.isOpeningTurnOfHand ?? input.turnNumber <= 1;
   return {
     networkTitle: venueInfo.eventTitle,
     venueSubtitle: clampTvText(`${venueInfo.subtitle} · HAND ${Math.max(1, input.handNumber)}`, 36),
     matchupLine,
     featuredRivalArchetype,
-    stakesBadge: clampTvText(input.stakesLabel ?? defaultStakes[input.gameId], 28),
+    stakesBadge: clampTvText(input.stakesLabel ?? careerStakesFallback ?? defaultStakes[input.gameId], 28),
     televisedStyle,
     showOnMatchOpen:
       isOpening &&
@@ -698,6 +747,9 @@ function buildReactionCutaway(input: TvBroadcastDirectorInput): TvReactionCutawa
 function buildTriptychSeatIds(input: TvBroadcastDirectorInput): [string, string, string] | null {
   // Blackjack showdowns are always Dealer vs Hero — never split into a 3-rival triptych!
   if (input.gameId === 'blackjack') return null;
+  // Stage 5 #7: Never interrupt Hero's active mid-hand turn/play with a mid-hand 3-pane triptych —
+  // reserve 3-Pane WebGL2 Triptych strictly for Spectating (folded/all-in/safe-out) & Showdown!
+  if (input.heroParticipationState === 'active' && !input.isHandOver) return null;
   const liveRivals = input.rivals.filter((r) => !r.seatDeparted && !r.isFolded);
   if (liveRivals.length < 2) return null;
 
@@ -890,12 +942,15 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'crimson',
       });
     }
+    const liveContenders = Array.isArray(pc.contendingSeatIds)
+      ? pc.contendingSeatIds.length
+      : Math.max(2, input.rivals.filter((r) => !r.isFolded && !r.seatDeparted).length + 1);
     if (pc.potChips >= 80 && pc.street !== 'preflop') {
       candidates.push({
         id: `lt-${input.seq}-bigpot`,
         kind: 'milestone_stat',
         eyebrow: `${pc.street.toUpperCase()} POT`,
-        headline: clampTvText(`$${pc.potChips.toLocaleString()} POT · ${pc.contendingSeatIds.length} LIVE`, 36),
+        headline: clampTvText(`$${pc.potChips.toLocaleString()} POT · ${liveContenders} LIVE`, 36),
         tone: 'gold',
       });
     }
@@ -911,7 +966,13 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'gold',
       });
     }
-    if (pc.heroChipSharePct !== undefined) {
+    const expectedEqualShare = 100 / Math.max(2, liveContenders);
+    if (
+      pc.heroChipSharePct !== undefined &&
+      (input.handNumber >= 2 ||
+        pc.street !== 'preflop' ||
+        Math.abs(pc.heroChipSharePct - expectedEqualShare) >= 6)
+    ) {
       candidates.push({
         id: `lt-${input.seq}-chips`,
         kind: 'milestone_stat',
@@ -922,7 +983,20 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
     }
   } else if (input.blackjackContext) {
     const bj = input.blackjackContext;
-    if (bj.dealerUpcardIsAce) {
+    if (bj.isDealerReveal) {
+      // [Live C3 Desktop Catch `s5c3_d1280_02`] Never display stale `HERO ON 11 · PRIME DOUBLE ZONE` or upcard
+      // bust odds once Hero has finished acting and Dealer is actively flipping/drawing!
+      candidates.push({
+        id: `lt-${input.seq}-bjrev`,
+        kind: 'tactical_read',
+        eyebrow: 'DEALER RUNOUT',
+        headline: clampTvText(
+          `${(bj.dealerName ?? 'DEALER').toUpperCase()} DRAWING TO 17+`,
+          36,
+        ),
+        tone: 'gold',
+      });
+    } else if (bj.dealerUpcardIsAce) {
       candidates.push({
         id: `lt-${input.seq}-bjace`,
         kind: 'tactical_read',
@@ -946,7 +1020,7 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         headline: clampTvText(`PLAYING ${bj.heroHandsCount} LIVE SPLIT HANDS`, 36),
         tone: 'gold',
       });
-    } else if (bj.heroTotal === 11 || bj.heroTotal === 10) {
+    } else if (input.isHumanTurn && (bj.heroTotal === 11 || bj.heroTotal === 10)) {
       candidates.push({
         id: `lt-${input.seq}-bjdbl`,
         kind: 'tactical_read',
@@ -976,15 +1050,18 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
     }
     if (bj.shoeRemaining !== undefined && bj.shoeTotal && bj.shoeTotal > 0) {
       const pctFull = Math.round((bj.shoeRemaining / bj.shoeTotal) * 100);
-      candidates.push({
-        id: `lt-${input.seq}-bjshoe`,
-        kind: 'milestone_stat',
-        eyebrow: 'SHOE DEPTH',
-        headline: clampTvText(`SHOE ${bj.shoeRemaining}/${bj.shoeTotal} · ${pctFull}% LEFT`, 36),
-        tone: 'cobalt',
-      });
+      // Stage 5 #15: Suppress Hand-1 filler (`SHOE 312/312 · 100% LEFT`) — show shoe depth ONLY when meaningful (<= 65% left)!
+      if (pctFull <= 65) {
+        candidates.push({
+          id: `lt-${input.seq}-bjshoe`,
+          kind: 'milestone_stat',
+          eyebrow: pctFull <= 30 ? 'CUT CARD NEAR' : 'SHOE DEPTH',
+          headline: clampTvText(`SHOE ${bj.shoeRemaining}/${bj.shoeTotal} · ${pctFull}% LEFT`, 36),
+          tone: pctFull <= 30 ? 'crimson' : 'cobalt',
+        });
+      }
     }
-    if (bj.activeBetChips && bj.activeBetChips > 0) {
+    if (bj.activeBetChips && bj.activeBetChips > 0 && (bj.heroTotal > 0 || Boolean(bj.dealerUpcardLabel))) {
       const seatsText = bj.liveSeatsCount && bj.liveSeatsCount > 1 ? `${bj.liveSeatsCount} SEATS · ` : '';
       candidates.push({
         id: `lt-${input.seq}-bjaction`,
@@ -1012,23 +1089,33 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'crimson',
       });
     }
-    candidates.push({
-      id: `lt-${input.seq}-warterr`,
-      kind: 'tale_of_the_tape',
-      eyebrow: wc.warDepth >= 1 ? 'WAR ALERT' : 'WAR COUNT',
-      headline: clampTvText(`CARDS · YOU ${wc.humanCards}–${wc.rivalCards}`, 36),
-      tone: wc.warDepth >= 1 ? 'crimson' : wc.humanCards >= wc.rivalCards ? 'emerald' : 'gold',
-    });
+    const isOpeningWarTie26 =
+      (wc.roundNumber ?? 1) <= 2 &&
+      wc.humanCards === 26 &&
+      wc.rivalCards === 26 &&
+      wc.warDepth === 0;
+    if (!isOpeningWarTie26) {
+      candidates.push({
+        id: `lt-${input.seq}-warterr`,
+        kind: 'tale_of_the_tape',
+        eyebrow: wc.warDepth >= 1 ? 'WAR ALERT' : 'WAR COUNT',
+        headline: clampTvText(`CARDS · YOU ${wc.humanCards}–${wc.rivalCards}`, 36),
+        tone: wc.warDepth >= 1 ? 'crimson' : wc.humanCards >= wc.rivalCards ? 'emerald' : 'gold',
+      });
+    }
     const totalWarCards = Math.max(1, wc.humanCards + wc.rivalCards);
     const heroPct = Math.round((wc.humanCards / totalWarCards) * 100);
-    candidates.push({
-      id: `lt-${input.seq}-warpct`,
-      kind: 'milestone_stat',
-      eyebrow: 'TERRITORY',
-      headline: clampTvText(`YOU CONTROL ${heroPct}% OF DECK`, 36),
-      tone: heroPct >= 50 ? 'emerald' : 'crimson',
-    });
-    if (wc.roundNumber && wc.roundNumber >= 2) {
+    // Stage 5 #15 (Lead C1 catch): Never show 'YOU CONTROL 50% OF DECK' on Turn 0/1 at 26–26!
+    if ((wc.roundNumber ?? 1) >= 3 || heroPct !== 50) {
+      candidates.push({
+        id: `lt-${input.seq}-warpct`,
+        kind: 'milestone_stat',
+        eyebrow: 'TERRITORY',
+        headline: clampTvText(`YOU CONTROL ${heroPct}% OF DECK`, 36),
+        tone: heroPct >= 50 ? 'emerald' : 'crimson',
+      });
+    }
+    if ((wc.warsFought ?? 0) >= 1 || (wc.roundNumber ?? 1) >= 4) {
       candidates.push({
         id: `lt-${input.seq}-warlog`,
         kind: 'tactical_read',
@@ -1060,17 +1147,25 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'gold',
       });
     }
-    candidates.push({
-      id: `lt-${input.seq}-gfstat`,
-      kind: 'tactical_read',
-      eyebrow: 'OCEAN REPORT',
-      headline: clampTvText(
-        `OCEAN ${gf.oceanCount} · ${gf.totalBooks} ${gf.isClubRules ? 'SETS' : 'BOOKS'} LAID`,
-        36,
-      ),
-      tone: gf.isHookArmed ? 'crimson' : 'cobalt',
-    });
-    if (gf.lowestRivalName && gf.lowestRivalCards !== undefined) {
+    if (input.turnNumber >= 2 || gf.totalBooks > 0 || gf.isHookArmed) {
+      candidates.push({
+        id: `lt-${input.seq}-gfstat`,
+        kind: 'tactical_read',
+        eyebrow: 'OCEAN REPORT',
+        headline: clampTvText(
+          gf.totalBooks > 0
+            ? `OCEAN ${gf.oceanCount} · ${gf.totalBooks} ${gf.isClubRules ? 'SETS' : 'BOOKS'} LAID`
+            : `OCEAN ${gf.oceanCount} · HUNTING FIRST ${gf.isClubRules ? 'SET' : 'BOOK'}`,
+          36,
+        ),
+        tone: gf.isHookArmed ? 'crimson' : 'cobalt',
+      });
+    }
+    if (
+      gf.lowestRivalName &&
+      gf.lowestRivalCards !== undefined &&
+      (gf.lowestRivalCards <= 3 || input.turnNumber >= 2)
+    ) {
       candidates.push({
         id: `lt-${input.seq}-gflow`,
         kind: 'milestone_stat',
@@ -1100,7 +1195,7 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'emerald',
       });
     }
-    if (gf.heroCards !== undefined) {
+    if (gf.heroCards !== undefined && input.turnNumber >= 2) {
       const rivalTotal = input.rivals
         .filter((r) => !r.seatDeparted)
         .reduce((sum, r) => sum + Math.max(0, r.handCount), 0);
@@ -1140,14 +1235,16 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'crimson',
       });
     }
-    candidates.push({
-      id: `lt-${input.seq}-omrem`,
-      kind: 'tactical_read',
-      eyebrow: om.isFinalTwo ? 'FINAL STANDOFF' : 'DECK TRACKER',
-      headline: clampTvText(`${om.totalCardsRemaining} CARDS LEFT · 1 OLD MAID LIVE`, 36),
-      tone: om.totalCardsRemaining <= 6 ? 'crimson' : 'gold',
-    });
-    if (om.pairsCleared !== undefined && om.livePlayersCount !== undefined) {
+    if (om.isFinalTwo || om.totalCardsRemaining <= 16 || input.turnNumber >= 2) {
+      candidates.push({
+        id: `lt-${input.seq}-omrem`,
+        kind: 'tactical_read',
+        eyebrow: om.isFinalTwo ? 'FINAL STANDOFF' : 'DECK TRACKER',
+        headline: clampTvText(`${om.totalCardsRemaining} CARDS LEFT · 1 OLD MAID LIVE`, 36),
+        tone: om.totalCardsRemaining <= 6 ? 'crimson' : 'gold',
+      });
+    }
+    if (om.pairsCleared !== undefined && om.pairsCleared > 0 && om.livePlayersCount !== undefined && input.turnNumber >= 1) {
       candidates.push({
         id: `lt-${input.seq}-ompairs`,
         kind: 'milestone_stat',
@@ -1177,18 +1274,20 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'crimson',
       });
     }
-    candidates.push({
-      id: `lt-${input.seq}-hrts`,
-      kind: 'tactical_read',
-      eyebrow: hc.queenSpadesLive ? 'QUEEN WATCH' : 'TRICK TRACKER',
-      headline: clampTvText(
-        hc.queenSpadesLive
-          ? `Q♠ LIVE · ${hc.spadesRemainingUnseen} SPADES UNPLAYED`
-          : `TRICK ${hc.trickNumber}/13 · Q♠ CLEARED`,
-        36,
-      ),
-      tone: hc.queenSpadesLive ? 'crimson' : 'emerald',
-    });
+    if (!hc.isPassingPhase || hc.heartsBroken || hc.trickNumber > 1) {
+      candidates.push({
+        id: `lt-${input.seq}-hrts`,
+        kind: 'tactical_read',
+        eyebrow: hc.queenSpadesLive ? 'QUEEN WATCH' : 'TRICK TRACKER',
+        headline: clampTvText(
+          hc.queenSpadesLive
+            ? `Q♠ LIVE · ${hc.spadesRemainingUnseen} SPADES UNPLAYED`
+            : `TRICK ${hc.trickNumber}/13 · Q♠ CLEARED`,
+          36,
+        ),
+        tone: hc.queenSpadesLive ? 'crimson' : 'emerald',
+      });
+    }
     if (hc.heartsBroken) {
       candidates.push({
         id: `lt-${input.seq}-hbrk`,
@@ -1206,7 +1305,11 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         headline: clampTvText(`PASSING 3 ${hc.passDirection.toUpperCase()}`, 36),
         tone: 'gold',
       });
-    } else if (hc.lowestScoreName && hc.lowestScorePts !== undefined) {
+    } else if (
+      hc.lowestScoreName &&
+      hc.lowestScorePts !== undefined &&
+      (hc.lowestScorePts > 0 || input.handNumber >= 2)
+    ) {
       candidates.push({
         id: `lt-${input.seq}-hlead`,
         kind: 'tale_of_the_tape',
@@ -1233,18 +1336,20 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'crimson',
       });
     }
-    candidates.push({
-      id: `lt-${input.seq}-gin`,
-      kind: 'tactical_read',
-      eyebrow: gc.stockCount <= 6 ? 'WALL WARNING' : 'KNOCK WATCH',
-      headline: clampTvText(
-        gc.heroDeadwoodPts <= gc.knockLimit
-          ? `KNOCK READY · ${gc.heroDeadwoodPts} DEADWOOD`
-          : `STOCK ${gc.stockCount} · WALL AT 2 CARDS`,
-        36,
-      ),
-      tone: gc.heroDeadwoodPts <= gc.knockLimit ? 'emerald' : gc.stockCount <= 6 ? 'crimson' : 'cobalt',
-    });
+    if (gc.heroDeadwoodPts <= gc.knockLimit || gc.stockCount <= 22 || input.turnNumber >= 2) {
+      candidates.push({
+        id: `lt-${input.seq}-gin`,
+        kind: 'tactical_read',
+        eyebrow: gc.stockCount <= 6 ? 'WALL WARNING' : 'KNOCK WATCH',
+        headline: clampTvText(
+          gc.heroDeadwoodPts <= gc.knockLimit
+            ? `KNOCK READY · ${gc.heroDeadwoodPts} DEADWOOD`
+            : `STOCK ${gc.stockCount} · WALL AT 2 CARDS`,
+          36,
+        ),
+        tone: gc.heroDeadwoodPts <= gc.knockLimit ? 'emerald' : gc.stockCount <= 6 ? 'crimson' : 'cobalt',
+      });
+    }
     if (gc.topDiscardLabel) {
       candidates.push({
         id: `lt-${input.seq}-gindisc`,
@@ -1254,7 +1359,12 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'gold',
       });
     }
-    if (gc.heroScore !== undefined && gc.rivalScore !== undefined && gc.targetScore) {
+    if (
+      gc.heroScore !== undefined &&
+      gc.rivalScore !== undefined &&
+      gc.targetScore &&
+      (gc.heroScore > 0 || gc.rivalScore > 0 || input.handNumber >= 2)
+    ) {
       candidates.push({
         id: `lt-${input.seq}-ginrace`,
         kind: 'tale_of_the_tape',
@@ -1296,7 +1406,7 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         headline: clampTvText(`DRAW +${c8.pendingDrawCount} STACKED ON TABLE!`, 36),
         tone: 'crimson',
       });
-    } else {
+    } else if (input.turnNumber >= 2) {
       const lowestRival = Math.min(...input.rivals.filter((r) => !r.seatDeparted).map((r) => r.handCount));
       candidates.push({
         id: `lt-${input.seq}-c8suit`,
@@ -1309,7 +1419,7 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'gold',
       });
     }
-    if (c8.stockCount !== undefined) {
+    if (c8.stockCount !== undefined && (input.turnNumber >= 2 || c8.stockCount <= 16)) {
       candidates.push({
         id: `lt-${input.seq}-c8stock`,
         kind: 'milestone_stat',
@@ -1321,7 +1431,11 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'cobalt',
       });
     }
-    if (c8.lowestRivalName && c8.lowestRivalCards !== undefined) {
+    if (
+      c8.lowestRivalName &&
+      c8.lowestRivalCards !== undefined &&
+      (input.turnNumber >= 2 || c8.lowestRivalCards <= 3)
+    ) {
       candidates.push({
         id: `lt-${input.seq}-c8low`,
         kind: 'tale_of_the_tape',
@@ -1333,6 +1447,31 @@ function buildLowerThirdStatCard(input: TvBroadcastDirectorInput): TvLowerThirdS
         tone: 'gold',
       });
     }
+  }
+
+  // C3 Living Club Career persistent Rival H2H lower-third (strictly non-filler: only when >= 2 Career hands played vs rival!)
+  if (
+    input.turnNumber >= 2 &&
+    input.careerContext?.h2hRivalName &&
+    (input.careerContext.h2hWins ?? 0) + (input.careerContext.h2hLosses ?? 0) >= 2
+  ) {
+    const w = input.careerContext.h2hWins ?? 0;
+    const l = input.careerContext.h2hLosses ?? 0;
+    const rName = shortUpperName(input.careerContext.h2hRivalName, 8);
+    candidates.push({
+      id: `lt-${input.seq}-careerh2h`,
+      kind: 'tale_of_the_tape',
+      eyebrow: 'CAREER H2H',
+      headline: clampTvText(
+        w > l
+          ? `YOU LEAD ${rName} ${w}–${l} ALL-TIME`
+          : l > w
+            ? `${rName} LEADS YOU ${l}–${w} ALL-TIME`
+            : `TIED ${w}–${l} ALL-TIME vs ${rName}`,
+        36,
+      ),
+      tone: w >= l ? 'emerald' : 'gold',
+    });
   }
 
   const isEarlyOldMaid =
@@ -1401,7 +1540,9 @@ function resolveCameraShotVariant(
   if (input.isHandOver) return 'winner_spotlight_0deg';
 
   const beatKind = input.recommendedCameraBeat?.kind;
-  if (beatKind === 'diagonal_split' || input.actionStatement?.triggerDiagonalSplit) {
+  const beatReason = input.recommendedCameraBeat?.reason ?? '';
+  const allowActiveDiagonal = input.heroParticipationState !== 'active' || input.isHandOver;
+  if (beatKind === 'diagonal_split' || (allowActiveDiagonal && input.actionStatement?.triggerDiagonalSplit)) {
     return 'diagonal_vs_slash';
   }
   if (beatKind === 'split_duel') {
@@ -1410,14 +1551,21 @@ function resolveCameraShotVariant(
   if (
     input.pokerContext?.justDealtStreet ||
     input.blackjackContext?.isDealerReveal ||
-    input.warContext?.isRoyalClash
+    input.warContext?.isRoyalClash ||
+    beatReason.startsWith('laydown_reveal_')
   ) {
     return 'macro_card_reveal';
   }
-  if (input.goFishContext?.isDualMonitorMode) {
+  if (input.goFishContext?.isDualMonitorMode || input.heartsContext?.isPassingPhase) {
     return 'dual_studio_monitors';
   }
-  if (input.isTankSpot && !input.isHumanTurn) {
+  // Straight-on 0° Tight Close-Up on CPU tanks & Old Maid / high-heat tell spots
+  if (
+    !input.isHumanTurn &&
+    (input.isTankSpot ||
+      (beatKind === 'iso_actor_0deg' &&
+        (Boolean(input.oldMaidContext?.isFinalTwo) || input.tableHeat01 >= 0.65)))
+  ) {
     return 'iso_macro_eyes';
   }
   if (beatKind === 'pip_react') {
@@ -1429,9 +1577,24 @@ function resolveCameraShotVariant(
   if (beatKind === 'iso_actor_0deg') {
     return 'iso_tight_0deg';
   }
-  // Vary mid-hand felt angles between `table_rail_pot` & `overhead_table_tactical` to break repetition!
-  if (input.pokerContext && input.pokerContext.potChips > 0 && input.turnNumber % 2 === 1) {
-    return 'table_rail_pot';
+  // Producer 0° Straight-On Balanced TV Mix (ZERO oblique side/table-rail/POV views in default TV Broadcast!):
+  // Alternate evenly across 0° Studio Monitors, Overhead + 0° Corner PiP, and Full-Frame 0° Table Cam so
+  // the broadcast is NEVER trapped 100% in Monitor windows AND NEVER monotonous in a single full-frame angle!
+  const activeRivalCount = input.rivals.filter((r) => !r.seatDeparted && !r.isFolded).length;
+  const varietySlot = Math.abs(input.handNumber + input.turnNumber) % 3;
+  if (activeRivalCount >= 2 && input.gameId !== 'blackjack') {
+    if (varietySlot === 0) {
+      return 'dual_studio_monitors';
+    }
+    if (varietySlot === 1) {
+      return 'corner_pip_reaction';
+    }
+    return input.recommendedCameraBeat?.actorSeatId && !input.isHumanTurn
+      ? 'iso_tight_0deg'
+      : 'overhead_table_tactical';
+  }
+  if (activeRivalCount >= 1 && Boolean(input.recommendedCameraBeat?.reactionSeatId) && varietySlot === 1) {
+    return 'corner_pip_reaction';
   }
   return 'overhead_table_tactical';
 }
@@ -1471,10 +1634,11 @@ export function buildTvBroadcastDirectorSpec(
       input.oldMaidContext?.isFinalTwo ||
       (input.warContext && input.warContext.warDepth >= 2),
   );
+  const allowActiveDiagonalSplit = input.heroParticipationState !== 'active' || input.isHandOver;
   const isSplitClash = Boolean(
     input.recommendedCameraBeat?.kind === 'diagonal_split' ||
       input.recommendedCameraBeat?.kind === 'split_duel' ||
-      input.actionStatement?.triggerDiagonalSplit,
+      (allowActiveDiagonalSplit && input.actionStatement?.triggerDiagonalSplit),
   );
   const isHotStreakOrComeback = Boolean(
     input.heroStreakCount >= 2 ||

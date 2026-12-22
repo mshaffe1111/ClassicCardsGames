@@ -2826,10 +2826,11 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       triggerBystanderReaction: vi.fn(),
     });
 
-    // 1v1 Crazy Eights `1 CARD!` -> `rival_vs_felt` 3D Split-Screen!
+    // 1v1 Crazy Eights `1 CARD!` (when Hero is spectating/cleared per Stage 5 #7 calm active-play rule) -> `rival_vs_felt` 3D Split-Screen!
     w4Stub.config = { gameId: 'crazy_eights', playerCount: 2, variantId: 'classic' };
     const c8DuelVis = makeController('crazy_eights', { playerCount: 2 }).getVisualState();
     c8DuelVis.rivals[0].handCount = 1;
+    c8DuelVis.heroParticipationState = 'spectating_cleared';
     w4Stub.controller = { getVisualState: () => c8DuelVis, getSeats: () => [] };
     (w4Stub.syncBroadcastVisualTelemetry as (v: typeof c8DuelVis) => void).call(w4Stub, c8DuelVis);
     expect(splitShots.some((s) => s.preset === 'split_screen_duel' && s.splitMode === 'rival_vs_felt')).toBe(true);
@@ -2915,7 +2916,11 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
     };
     w4Stub.controller = { getVisualState: () => gfBookVis, getSeats: () => [] };
     (w4Stub.syncBroadcastVisualTelemetry as (v: typeof gfBookVis) => void).call(w4Stub, gfBookVis);
-    expect(splitShots.some((s) => s.preset === 'overhead_set_showcase')).toBe(true);
+    expect(
+      splitShots.some(
+        (s) => s.preset === 'overhead_set_showcase' || s.preset === 'card_laydown_overhead',
+      ),
+    ).toBe(true);
     expect(Number(w4Stub.lastMicroWinChoreoHoldMs)).toBeGreaterThanOrEqual(1850);
 
     // 3P Go Fish rival-to-rival banter exchange -> `requestCrossTableTwoShot` passes BOTH `focusSeatOrId` & `secondaryFocusSeatOrId` -> `rival_vs_rival` Split-Screen!
@@ -2954,7 +2959,7 @@ describe('ParlorTableChrome & main.ts Release #1 Plumbing Suite', () => {
       rank: 13,
       cards: [{ id: 'hearts-13', suit: 'hearts', rank: 13 }],
       staggerMs: 130,
-      caughtOnTheLine: false,
+      caughtOnTheLine: true,
     };
     w4Stub.controller = { getVisualState: () => gf3Vis, getSeats: () => [] };
     (w4Stub.syncBroadcastVisualTelemetry as (v: typeof gf3Vis) => void).call(w4Stub, gf3Vis);
@@ -3730,7 +3735,7 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(host.querySelector('input[type="range"]')).toBeNull();
     // Face-down hole cards -> squeeze hint visible; redundant turn whisper suppressed!
     const squeezeHint = host.querySelector<HTMLElement>('[data-testid="poker-squeeze-hint"]');
-    expect(squeezeHint?.textContent).toContain('Peel hole-card corners to peek');
+    expect(squeezeHint?.textContent).toMatch(/Peel.*peek/i);
     expect(host.querySelector('[data-testid="turn-whisper-pill"]')).toBeNull();
     // Poker action buttons: 3 clean blades ONLY on default rail (NO redundant 4th All-In button!)
     expect(host.querySelector('[data-testid="poker-btn-fold"]')).toBeTruthy();
@@ -3760,15 +3765,19 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(host.querySelector('[data-testid="poker-chip-100"]')).toBeNull();
 
     // Custom pointer-draggable `.poker-bet-scrub` (`role="slider"`, `--scrub-pct`)
+    // Stage 5 #8: Piecewise non-linear precision curve keeps the first 58% of rail travel in fine small-raise
+    // steps (so 50% glides smoothly into ~$180-$320 instead of rocketing linearly to $500!), while upper travel locks All-In.
     const scrub = host.querySelector<HTMLElement>('[data-testid="poker-bet-scrub"]')!;
     const track = scrub.querySelector<HTMLElement>('.poker-bet-scrub__track')!;
     expect(scrub.getAttribute('role')).toBe('slider');
+    expect(host.querySelector('[data-testid="poker-bet-step-down"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="poker-bet-step-up"]')).not.toBeNull();
     track.getBoundingClientRect = () => mkRect(50, 700, 250, 708); // width 200
     const EvCtor = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
     scrub.dispatchEvent(new EvCtor('pointerdown', { clientX: 150, clientY: 704, bubbles: true }));
     const valMid = Number(scrub.getAttribute('aria-valuenow'));
-    expect(valMid).toBeGreaterThanOrEqual(450);
-    expect(valMid).toBeLessThanOrEqual(550);
+    expect(valMid).toBeGreaterThanOrEqual(140);
+    expect(valMid).toBeLessThanOrEqual(340);
     expect(scrub.style.getPropertyValue('--scrub-pct')).toMatch(/%$/);
     scrub.dispatchEvent(new EvCtor('pointerup', { clientX: 150, clientY: 704, bubbles: true }));
 
@@ -12433,5 +12442,526 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     expect(cssSrc).toContain('background-color: #0e0d16 !important;');
     expect(cssSrc).toContain("body[data-camera-preset='overhead_felt_action']:not([data-broadcast-dual-monitors='1']):not([data-split-screen-mode]):not(.is-table-cam-active) #ui-root .parlor-table-chrome .seat-medallion-anchor");
     expect(cssSrc).not.toMatch(/backdrop-filter\s*:\s*blur\(/i);
+  });
+
+  it('P28. Stage 5 AAA Table Chrome Lock: #8 Fine-Tunable $10->$20 Stepper & Non-Linear Slider, #4 In-Game ♫ 14-Station Music Popover, #13 War Collect +N Cards CTA, & #15 Non-Blocking Result Strip + Career Tick + Match Podium', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      // 1. #8 Fine-tunable $5/$10 Poker Raise Caliper: `+` stepper hits $10 -> $15 -> $20 effortlessly; 50% drag stays in fine range; 96% locks All-In
+      const pokerCtrl = makeController('poker_holdem', {
+        variantId: 'nl_holdem_6max',
+        playerCount: 2,
+        opponents: ['barnaby'],
+        seed: 5505,
+      });
+      const pkVis = normalizeCasinoVisualState(pokerCtrl.getVisualState());
+      pkVis.pokerHud = {
+        ...(pkVis.pokerHud!),
+        blindsLabel: '$5/$10',
+        potSize: 30,
+        toCall: 0,
+        minRaise: 10,
+        maxRaise: 1000,
+        canFold: true,
+        canCheck: true,
+        canCall: false,
+        canBetOrRaise: true,
+        canAllIn: true,
+        isHumanTurn: true,
+        raisePresets: [
+          { id: 'min', label: 'Min', amountChips: 10 },
+          { id: 'half_pot', label: '½ Pot', amountChips: 15 },
+          { id: 'pot', label: 'Pot', amountChips: 30 },
+          { id: 'all_in', label: 'All-In', amountChips: 1000 },
+        ],
+      };
+      const onSelectMusicTrack = vi.fn();
+      const onSetMusicLoopMode = vi.fn();
+      const onCollectWarSpoils = vi.fn();
+      const onPrimaryCoin = vi.fn();
+      const onRematch = vi.fn();
+      const onOpenFolio = vi.fn();
+      const onReturnLobby = vi.fn();
+      const cbs = makeNoopCallbacks({
+        onPokerBetOrRaise: vi.fn(),
+        onSelectMusicTrack,
+        onSetMusicLoopMode,
+        onCollectWarSpoils,
+        onPrimaryCoin,
+        onRematch,
+        onOpenFolio,
+        onReturnLobby,
+      });
+      closePokerBetDrawer();
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          musicState: {
+            currentTrackIndex: 0,
+            isPaused: false,
+            loopMode: 'radio',
+          },
+        },
+        cbs,
+      );
+      host.querySelector<HTMLButtonElement>('[data-testid="poker-btn-raise"]')!.click();
+      const stepUp = host.querySelector<HTMLButtonElement>('[data-testid="poker-bet-step-up"]')!;
+      const stepDown = host.querySelector<HTMLButtonElement>('[data-testid="poker-bet-step-down"]')!;
+      const amtEl = host.querySelector<HTMLElement>('[data-testid="poker-bet-drawer-amount"]')!;
+      expect(amtEl.textContent).toBe('$10');
+      stepUp.click();
+      expect(amtEl.textContent).toBe('$15');
+      stepUp.click();
+      expect(amtEl.textContent).toBe('$20');
+      stepDown.click();
+      expect(amtEl.textContent).toBe('$15');
+
+      const scrub = host.querySelector<HTMLElement>('[data-testid="poker-bet-scrub"]')!;
+      const track = scrub.querySelector<HTMLElement>('.poker-bet-scrub__track')!;
+      track.getBoundingClientRect = () => mkRect(50, 700, 250, 708);
+      const EvCtor = typeof PointerEvent !== 'undefined' ? PointerEvent : MouseEvent;
+      scrub.dispatchEvent(new EvCtor('pointerdown', { clientX: 150, clientY: 704, bubbles: true }));
+      const fineMid = Number(scrub.getAttribute('aria-valuenow'));
+      expect(fineMid).toBeGreaterThanOrEqual(30);
+      expect(fineMid).toBeLessThanOrEqual(160);
+      scrub.dispatchEvent(new EvCtor('pointerup', { clientX: 150, clientY: 704, bubbles: true }));
+
+      scrub.dispatchEvent(new EvCtor('pointerdown', { clientX: 244, clientY: 704, bubbles: true }));
+      expect(Number(scrub.getAttribute('aria-valuenow'))).toBe(1000);
+      expect(scrub.classList.contains('is-allin-threshold')).toBe(true);
+      scrub.dispatchEvent(new EvCtor('pointerup', { clientX: 244, clientY: 704, bubbles: true }));
+      closePokerBetDrawer();
+
+      // 2. #4 1-Tap In-Game `♫` Music Station Popover over live table
+      const musicBtn = host.querySelector<HTMLButtonElement>('[data-testid="console-music-btn"]')!;
+      expect(musicBtn).not.toBeNull();
+      musicBtn.click();
+      expect(host.querySelector('[data-testid="table-music-popover"]')).not.toBeNull();
+      expect(host.querySelectorAll('[data-testid^="table-music-track-"]').length).toBeGreaterThanOrEqual(14);
+      host.querySelector<HTMLButtonElement>('[data-testid="table-music-track-4"]')!.click();
+      expect(onSelectMusicTrack).toHaveBeenCalledWith(4);
+      host.querySelector<HTMLButtonElement>('[data-testid="table-music-loop"]')!.click();
+      expect(onSetMusicLoopMode).toHaveBeenCalledWith('loop_one');
+      host.querySelector<HTMLButtonElement>('[data-close-music-popover]')!.click();
+      expect(host.querySelector('[data-testid="table-music-popover"]')).toBeNull();
+
+      // 3. #13 War 4th-card face-up spoils tap-to-collect CTA
+      const warVis = makeController('classic_war', { playerCount: 2, opponents: ['barnaby'], seed: 5513 }).getVisualState();
+      warVis.awaitingWarCollect = true;
+      warVis.pendingWarCollectCount = 10;
+      warVis.warFourthCardReveal = {
+        seq: 1,
+        heroCard: { id: 'spades-14', suit: 'spades', rank: 14, faceUp: true },
+        rivalCard: { id: 'diamonds-13', suit: 'diamonds', rank: 13, faceUp: true },
+        spoilsCards: [],
+        spoilsCount: 10,
+        winnerId: 'human',
+        winnerName: 'You',
+        warDepth: 1,
+        awaitingSpoilsCollect: true,
+        collectCtaLabel: 'Collect +10 Cards ▸',
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: warVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        cbs,
+      );
+      const collectBtn = host.querySelector<HTMLButtonElement>('[data-testid="war-collect-spoils-btn"]')!;
+      expect(collectBtn).not.toBeNull();
+      expect(collectBtn.textContent).toContain('Collect +10 Cards');
+      collectBtn.click();
+      expect(onCollectWarSpoils).toHaveBeenCalledTimes(1);
+
+      // 4. #15 Non-Blocking Result Strip (Point Ticks + Career Tick + Player-Paced Next Hand) + Match-End Club Podium
+      const ginVis = makeController('gin_rummy', { playerCount: 2, opponents: ['vesper'], seed: 5515 }).getVisualState();
+      ginVis.phase = 'hand_over';
+      ginVis.handOutcome = {
+        gameId: 'gin_rummy',
+        handNumber: 2,
+        isMatchOver: false,
+        heroOutcome: 'win',
+        winnerId: 'human',
+        winnerName: 'You',
+        headline: 'YOU WIN +24 PTS',
+        reasonLine: 'Gin bonus +25 over Cleo deadwood',
+        heroDeltaValue: 24,
+        heroDeltaLabel: '+24 pts',
+        winningCardIds: ['hearts-11', 'hearts-12', 'hearts-13'],
+        winningCards: [
+          { id: 'hearts-11', suit: 'hearts', rank: 11, faceUp: true },
+          { id: 'hearts-12', suit: 'hearts', rank: 12, faceUp: true },
+          { id: 'hearts-13', suit: 'hearts', rank: 13, faceUp: true },
+        ],
+        audioCue: 'win_hand',
+        holdUntilPlayerTap: true,
+        perCardPointTicks: [
+          { cardId: 'spades-10', label: '10♠', points: 10 },
+          { cardId: 'clubs-14', label: 'A♣', points: 1 },
+        ],
+        payoutChips: 150,
+        payoutLabel: 'Club Hand Prize +$150',
+        careerBankrollAfter: 1150,
+        careerTierLabel: 'Park Bench Regular',
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: ginVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        cbs,
+      );
+      expect(host.querySelector('[data-testid="ceremony-point-ticks"]')?.textContent).toContain('10♠');
+      expect(host.querySelector('[data-testid="ceremony-career-tick"]')?.textContent).toContain('$1,150');
+      const nextHandBtn = host.querySelector<HTMLButtonElement>('[data-testid="ceremony-next-hand-btn"]')!;
+      expect(nextHandBtn).not.toBeNull();
+      nextHandBtn.click();
+      expect(onPrimaryCoin).toHaveBeenCalledTimes(1);
+
+      // Match-End Club Podium (`1st / 2nd / 3rd` + Rematch / Change Setup / Club Home)
+      ginVis.phase = 'match_over';
+      ginVis.handOutcome = {
+        ...ginVis.handOutcome,
+        isMatchOver: true,
+        headline: 'YOU WIN THE MATCH!',
+        matchHighlight: 'Undercut +25',
+        podiumStandings: [
+          { rank: 1, seatId: 'human', name: 'You', scoreText: '104 pts', isHuman: true, isWinner: true },
+          { rank: 2, seatId: 'vesper', name: 'Cleo', scoreText: '78 pts', isHuman: false, isWinner: false },
+        ],
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: ginVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          isMatchOver: true,
+        },
+        cbs,
+      );
+      expect(host.querySelector('[data-testid="match-podium-card"]')).not.toBeNull();
+      expect(host.querySelector('[data-testid="match-podium-highlight"]')?.textContent).toContain('Undercut +25');
+      expect(host.querySelectorAll('.match-podium-row')).toHaveLength(2);
+      host.querySelector<HTMLButtonElement>('[data-testid="podium-rematch-btn"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="podium-setup-btn"]')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="podium-home-btn"]')!.click();
+      expect(onRematch).toHaveBeenCalledTimes(1);
+      expect(onOpenFolio).toHaveBeenCalledWith('games_setup');
+      expect(onReturnLobby).toHaveBeenCalledTimes(1);
+    } finally {
+      closePokerBetDrawer();
+      host.remove();
+    }
+  });
+
+  it('P29. Stage 5 C3 Plates 10-16 & C2 P0 Closure Lock: Zero-Black Top Cornice, 2x4 Shelf, Unclipped 2-Line Music Tuner, BJ Tablemates, Holdem Peek Restore, & Gin Live-Rect Guard', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    // 1. Lead P0 #1 (`08_war_living_cast_t0` ZONAL_BLUR_GATE): Portrait top cornice starts BELOW safe-top (NO solid black 0..48px void slab!)
+    expect(appCss).toMatch(/\.parlor-top-cornice\s*\{[\s\S]*?top:\s*var\(--safe-top,\s*0px\)/);
+    expect(appCss).not.toContain('rgba(6, 9, 14, 0.94)');
+    // 2. Exec Driver `01b` P0: Start topbar & utilities strictly respect `max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))`
+    expect(appCss).toContain('max(var(--safe-top, 0px), env(safe-area-inset-top, 0px))');
+    // 3. Plate 10 Portrait 2x4 Walnut Collector Shelf & Plate 11 Walnut+Baize Setup Desk + single 2P horizontal slot
+    expect(appCss).toContain('.start-hub--s4 .s4-game-card__resume-ribbon');
+    expect(appCss).toContain('.setup-seat-slots--single');
+    expect(appCss).toContain('.setup-seat-slot__ring--empty');
+    // 4. Auditor BUG-C2-02 & BUG-C2-15: 2-line unclipped music tuner + scroll-padding-top + 5-col Settings Audio toggle bar
+    expect(appCss).toContain('scroll-padding-top: 8px;');
+    expect(appCss).toContain('.music-popover-station-row__meta');
+    expect(appCss).toContain('.spatial-tray--settings .hairline-jukebox-toggles');
+    // 5. Exec Driver `18` & Auditor `BUG-C2-14`: Landscape bottom-right Skip + All-In ledger yield + Hold'em Monitor Wall peek restore
+    expect(appCss).toContain("[data-testid='poker-fold-skip-bar']");
+    expect(appCss).toContain("[data-testid='poker-squeeze-hint']");
+    // 6. Zero backdrop-filter blur anywhere in app.css (`BLUR_COUNT=0`)
+    expect(appCss.match(/backdrop-filter\s*:\s*blur\(/gi) ?? []).toHaveLength(0);
+
+    // 7. Live DOM verification: Blackjack Tablemate badges (`Hector · 12` / `Hector · 20 · WIN`), 2-line unclipped music row, & Hold'em peek copy
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const bjVis = makeController('blackjack', { playerCount: 2, opponents: ['bramwell'] }).getVisualState();
+      bjVis.blackjackHud = {
+        ...(bjVis.blackjackHud as NonNullable<typeof bjVis.blackjackHud>),
+        phase: 'hand_over',
+        dealerTotalLabel: '18',
+        playerHandTotals: [
+          { handIndex: 0, totalLabel: '20', isActive: true, status: 'stood', outcome: 'win', netPayoutChips: 50 },
+        ],
+      };
+      bjVis.blackjackBroadcastSnapshot = {
+        ...(bjVis.blackjackBroadcastSnapshot as NonNullable<typeof bjVis.blackjackBroadcastSnapshot>),
+        tablemates: [
+          {
+            seatId: 'tm-hector',
+            mascotId: 'bramwell',
+            name: 'Hector',
+            compass: 'west_near',
+            bankrollChips: 1050,
+            isActive: false,
+            mood: 'excited',
+            lastActionLabel: 'Stand',
+            hands: [
+              {
+                handIndex: 0,
+                cards: [],
+                total: 20,
+                isSoft: false,
+                status: 'stood',
+                isNaturalBlackjack: false,
+                betChips: 50,
+                outcome: 'win',
+                netPayoutChips: 50,
+              },
+            ],
+          },
+        ],
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: bjVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        {},
+      );
+      const tmRow = host.querySelector('[data-testid="bj-tablemate-totals-row"]');
+      expect(tmRow).not.toBeNull();
+      expect(tmRow?.textContent).toContain('Hector');
+      expect(tmRow?.textContent).toContain('20');
+      expect(tmRow?.textContent).toContain('WIN');
+
+      // Hold'em face-down hole cards -> updated clear peek prompt copy + 2-line Music Popover station meta
+      const pkVis = makeController('poker_holdem', { playerCount: 4, opponents: ['pig', 'cat', 'bramwell'] }).getVisualState();
+      pkVis.phase = 'playing';
+      if (pkVis.pokerHud) pkVis.pokerHud.holeCardSqueeze = 0;
+      if (pkVis.pokerBlackjackState?.pokerHoleCards) {
+        pkVis.pokerBlackjackState.pokerHoleCards = pkVis.pokerBlackjackState.pokerHoleCards.map((c) => ({
+          ...c,
+          faceUp: false,
+        }));
+      }
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        {},
+      );
+      expect(host.querySelector('[data-testid="poker-squeeze-hint"]')?.textContent).toContain(
+        'Peel or tap hole cards to peek',
+      );
+      renderParlorTableChrome(
+        host,
+        {
+          visual: pkVis,
+          stagedCard: null,
+          activePopover: 'music',
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          musicState: {
+            tracks: [
+              { id: 'track_01', title: 'Hearthside String Nocturne', genre: 'Chamber Strings', file: 'track_01.mp3' },
+            ],
+            currentTrackIndex: 0,
+            isPaused: false,
+            loopMode: 'radio',
+          },
+        },
+        {},
+      );
+      expect(host.querySelector('.music-popover-station-row__meta .music-popover-station-row__title')?.textContent).toBe(
+        'Hearthside String Nocturne',
+      );
+      expect(host.querySelector('.music-onair-dot')).not.toBeNull();
+    } finally {
+      closePokerBetDrawer();
+      host.remove();
+    }
+  });
+
+  it('P30. Stage 5 C4 Superstar Wave Lock: ZERO-CIRCLES Chamfered Hardware, Pillar 3 Hot Streak + Bounty + Tape Read + Boss Trophies, & Pillar 4 Silent Physical Table-Emote Strip (1.8s cooldown)', () => {
+    const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+    // 1. ZERO-CIRCLES chamfered CSS contract + Emote Strip dock lift + zero backdrop-filter blur
+    expect(appCss).toContain('.table-hot-streak-badge');
+    expect(appCss).toContain('.table-emote-strip');
+    expect(appCss).toContain("[data-testid='poker-action-dock']");
+    expect(appCss).toContain('.hand-outcome-ceremony__bounty-stamp');
+    expect(appCss).toContain('.hand-outcome-ceremony__tape-read');
+    expect(appCss).toContain('.career-tour-stop.is-boss-defeated');
+    expect(appCss).toContain('.folio-scrub__thumb');
+    expect(appCss.match(/backdrop-filter\s*:\s*blur\(/gi) ?? []).toHaveLength(0);
+
+    // 2. Pillar 3 + Pillar 4 live DOM interaction lock
+    resetCasinoChromeTransientState();
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      const onTriggerTableEmote = vi.fn();
+      const vis = makeController('poker_holdem', { playerCount: 2, opponents: ['pig'] }).getVisualState();
+      (vis as unknown as { hotStreakMultiplier?: number }).hotStreakMultiplier = 3;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        { onTriggerTableEmote },
+      );
+
+      // Pillar 3: gleaming chamfered corner `3× STREAK` badge renders cleanly with SVG flame (ZERO OS emoji!)
+      const streakBadge = host.querySelector('[data-testid="table-hot-streak-badge"]');
+      expect(streakBadge).not.toBeNull();
+      expect(streakBadge?.textContent).toContain('3× STREAK');
+      expect(streakBadge?.querySelector('svg.streak-flame-svg')).not.toBeNull();
+      expect(host.innerHTML).not.toMatch(/🔥/u);
+
+      // WSOP (NEVER WSOC) on Hold'em TV cornice + zero TV network tag in Classic Seated (`steady`)!
+      renderParlorTableChrome(
+        host,
+        {
+          visual: vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          cameraIntensity: 'cinema',
+        },
+        { onTriggerTableEmote },
+      );
+      expect(host.querySelector('[data-testid="cornice-network-tag"]')?.textContent?.trim()).toBe('WSOP');
+      renderParlorTableChrome(
+        host,
+        {
+          visual: vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+          useBroadcastHud: true,
+          cameraIntensity: 'steady',
+        },
+        { onTriggerTableEmote },
+      );
+      expect(host.querySelector('[data-testid="cornice-network-tag"]')).toBeNull();
+      renderParlorTableChrome(
+        host,
+        {
+          visual: vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        { onTriggerTableEmote },
+      );
+
+      // Pillar 4: Silent 1-Tap Physical Table-Emote Strip (`Tap Felt / Tip Hat / Bluff Stare / Chip Riffle`)
+      const emoteTrigger = host.querySelector<HTMLButtonElement>('[data-testid="console-emote-btn"]');
+      expect(emoteTrigger).not.toBeNull();
+      expect(host.querySelector('[data-testid="table-emote-strip"]')).toBeNull();
+      emoteTrigger!.click();
+      expect(host.querySelector('[data-testid="table-emote-strip"]')).not.toBeNull();
+      expect(host.querySelectorAll('[data-testid^="table-emote-btn-"]')).toHaveLength(4);
+
+      // Clicking `bluff_stare` triggers callback, auto-dismisses strip, and activates 1.8s cooldown
+      host.querySelector<HTMLButtonElement>('[data-testid="table-emote-btn-bluff_stare"]')!.click();
+      expect(onTriggerTableEmote).toHaveBeenCalledTimes(1);
+      expect(onTriggerTableEmote).toHaveBeenCalledWith('bluff_stare');
+      expect(host.querySelector('[data-testid="table-emote-strip"]')).toBeNull();
+
+      // Re-opening during cooldown disables buttons so spam is prevented
+      host.querySelector<HTMLButtonElement>('[data-testid="console-emote-btn"]')!.click();
+      const tapFeltBtn = host.querySelector<HTMLButtonElement>('[data-testid="table-emote-btn-tap_felt"]');
+      expect(tapFeltBtn?.disabled).toBe(true);
+
+      // Plate 22 Result Plaque: Bounty Stamp + Hot Streak Tag + Tape Read Strip
+      vis.phase = 'hand_over';
+      vis.handOutcome = {
+        heroOutcome: 'win',
+        winnerIds: ['human'],
+        winnerName: 'You',
+        headline: 'YOU WIN +$1,070',
+        reasonLine: 'Royal Flush',
+        heroDeltaValue: 1070,
+        heroDeltaLabel: '+$1,070',
+        winningCardIds: [],
+        winningCards: [],
+        audioCue: 'win_hand',
+        holdUntilPlayerTap: true,
+        bountyLabel: 'KNOCKOUT BOUNTY +$150',
+        hotStreakMultiplier: 3,
+        tapeBreakdownLine: 'TAPE READ: Gus bluffed 7♣ 2♦ on Tilt at ♥138!',
+      } as typeof vis.handOutcome;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        { onTriggerTableEmote },
+      );
+      expect(host.querySelector('[data-testid="ceremony-bounty-stamp"]')?.textContent).toContain('KNOCKOUT BOUNTY +$150');
+      expect(host.querySelector('[data-testid="ceremony-streak-badge"]')?.textContent).toContain('3× HOT STREAK');
+      expect(host.querySelector('[data-testid="ceremony-tape-read"]')?.textContent).toContain('Gus bluffed');
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
   });
 });

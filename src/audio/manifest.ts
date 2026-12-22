@@ -114,7 +114,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Bossa Lounge',
     url: './audio/music/track_01.mp3',
     bpm: 102,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'bossa_nova_ensemble',
   },
   {
@@ -124,7 +124,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Smooth R&B',
     url: './audio/music/track_02.mp3',
     bpm: 86,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'velvet_jazz_hop',
   },
   {
@@ -134,7 +134,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: "'80s Yacht Rock",
     url: './audio/music/track_03.mp3',
     bpm: 96,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'lounge_chillhop',
   },
   {
@@ -144,7 +144,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: "'80s New Wave",
     url: './audio/music/track_04.mp3',
     bpm: 104,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'midnight_lofi',
   },
   {
@@ -154,7 +154,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Slow Rock',
     url: './audio/music/track_05.mp3',
     bpm: 84,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'acoustic_folk_guitar',
   },
   {
@@ -164,7 +164,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Big-Band Jazz',
     url: './audio/music/track_06.mp3',
     bpm: 108,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'smooth_archtop_jazz',
   },
   {
@@ -174,7 +174,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Spanish Guitar',
     url: './audio/music/track_07.mp3',
     bpm: 102,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'classical_guitar_chamber',
   },
   {
@@ -184,7 +184,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Classic Rock',
     url: './audio/music/track_08.mp3',
     bpm: 108,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'acoustic_folk_guitar',
   },
   {
@@ -194,18 +194,18 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: "'60s Oldies",
     url: './audio/music/track_09.mp3',
     bpm: 108,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'solo_jazz_guitar',
   },
   {
     id: 'track_10',
-    title: 'Hearthside String Notturno',
-    subtitle: 'Chamber String Quartet Waltz • Lush live violin, viola & warm cello notturno',
-    genre: 'Chamber Waltz',
+    title: 'Rooftop Neo-Soul Lounge',
+    subtitle: 'Rooftop Neo-Soul • Warm Fender Rhodes, acoustic piano chords & dusty chillhop pocket',
+    genre: 'Neo-Soul',
     url: './audio/music/track_10.mp3',
-    bpm: 82,
-    durationHintSec: 39.0,
-    ensemble: 'string_quartet_notturno',
+    bpm: 86,
+    durationHintSec: 48.0,
+    ensemble: 'lounge_chillhop',
   },
   {
     id: 'track_11',
@@ -214,7 +214,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Elevator Lounge',
     url: './audio/music/track_11.mp3',
     bpm: 106,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'lounge_chillhop',
   },
   {
@@ -224,7 +224,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Club Jazz',
     url: './audio/music/track_12.mp3',
     bpm: 104,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'velvet_jazz_hop',
   },
   {
@@ -234,7 +234,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Funk Groove',
     url: './audio/music/track_13.mp3',
     bpm: 106,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'smooth_archtop_jazz',
   },
   {
@@ -244,7 +244,7 @@ export const MUSIC_TRACKS: readonly MusicTrackDef[] = [
     genre: 'Chamber Quartet',
     url: './audio/music/track_14.mp3',
     bpm: 94,
-    durationHintSec: 39.0,
+    durationHintSec: 48.0,
     ensemble: 'chamber_woodwinds_strings',
   },
 ] as const;
@@ -396,6 +396,7 @@ export const SFX_VARIANTS: Record<AudioEventId, readonly string[]> = {
   win_ceremony: [
     './audio/sfx/win_ceremony.mp3',
     './audio/sfx/win_ceremony_02.mp3',
+    './audio/sfx/win_ceremony_03.mp3',
   ],
   chip_bet_single: [
     './audio/sfx/chip_bet_single.mp3',
@@ -523,12 +524,51 @@ export const MICRO_WIN_SFX_URLS: Readonly<Record<MicroWinCelebrationKind, string
   crazy_eight_wild: './audio/sfx/crazy_eight_wild_swagger.mp3',
 };
 
+/** Stage 5 (#11 Kill 'One Action-Type Tune'): multi-take rotating acoustic variants for repeated actions. */
+export const MICRO_WIN_SFX_VARIANTS: Readonly<
+  Partial<Record<MicroWinCelebrationKind, readonly string[]>>
+> = {
+  old_maid_pair: [
+    './audio/sfx/old_maid_pair_lift.mp3',
+    './audio/sfx/old_maid_pair_lift_02.mp3',
+  ],
+  go_fish_book: [
+    './audio/sfx/go_fish_book_flourish.mp3',
+    './audio/sfx/go_fish_book_flourish_02.mp3',
+    './audio/sfx/gin_meld_glint.mp3',
+  ],
+  gin_meld_lock: [
+    './audio/sfx/gin_meld_glint.mp3',
+    './audio/sfx/gin_meld_glint_02.mp3',
+  ],
+  crazy_eight_wild: [
+    './audio/sfx/crazy_eight_wild_swagger.mp3',
+    './audio/sfx/crazy_eight_wild_swagger_02.mp3',
+  ],
+};
+
+export const CAREER_PROGRESSION_SFX_URLS = {
+  coinTally: './audio/sfx/career_coin_tally.mp3',
+} as const;
+
+export const SUPERSTAR_WAVE_SFX_URLS = {
+  clutchCardSnap: './audio/sfx/clutch_card_snap.mp3',
+  hotStreakFanfare: './audio/sfx/hot_streak_fanfare.mp3',
+  emoteTipHat: './audio/sfx/emote_tip_hat.mp3',
+  emoteBluffStare: './audio/sfx/emote_bluff_stare.mp3',
+} as const;
+
 export const SHOWDOWN_SFX_URLS = {
   war_tie: './audio/sfx/war_tie_clash.mp3',
   gin: './audio/sfx/gin_win_fanfare.mp3',
   undercut: './audio/sfx/undercut_twist.mp3',
   hand_loss: './audio/sfx/hand_loss_cadence.mp3',
 } as const;
+
+export const SHOWDOWN_LOSS_VARIANTS: readonly string[] = [
+  './audio/sfx/hand_loss_cadence.mp3',
+  './audio/sfx/hand_loss_cadence_02.mp3',
+];
 
 export const CASINO_SUSPENSE_SFX_URLS: Readonly<Record<CasinoSuspenseCueId, string>> = {
   poker_all_in_runout: './audio/sfx/poker_all_in_runout.mp3',
@@ -625,6 +665,8 @@ export const AUDIO_MANIFEST = {
   decoyFiddles: DECOY_FIDDLE_URLS,
   warEscalation: WAR_ESCALATION_URLS,
   microWinSfx: MICRO_WIN_SFX_URLS,
+  microWinSfxVariants: MICRO_WIN_SFX_VARIANTS,
+  careerProgressionSfx: CAREER_PROGRESSION_SFX_URLS,
   showdownSfx: SHOWDOWN_SFX_URLS,
   casinoSuspenseSfx: CASINO_SUSPENSE_SFX_URLS,
   grandSlamCasinoSfx: GRAND_SLAM_CASINO_SFX_URLS,
@@ -686,7 +728,20 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
   for (const u of Object.values(MICRO_WIN_SFX_URLS)) {
     urls.add(u);
   }
+  for (const list of Object.values(MICRO_WIN_SFX_VARIANTS)) {
+    if (!list) continue;
+    for (const u of list) urls.add(u);
+  }
+  for (const u of Object.values(CAREER_PROGRESSION_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of Object.values(SUPERSTAR_WAVE_SFX_URLS)) {
+    urls.add(u);
+  }
   for (const u of Object.values(SHOWDOWN_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of SHOWDOWN_LOSS_VARIANTS) {
     urls.add(u);
   }
   for (const u of Object.values(CASINO_SUSPENSE_SFX_URLS)) {
