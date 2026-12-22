@@ -599,6 +599,46 @@ function esc(text: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function renderInlineCardTokensHtml(escapedText: string): string {
+  // [Stage 6 C2 — Exec Driver `03_hearts_trick_p448.png`] Remove commas between adjacent inline card tokens
+  // (`A♣, 4♠` -> `[A♣] [4♠]`) so wrapped prompts never start line 2 with an orphan leading comma!
+  const cleaned = escapedText.replace(
+    /(\b(?:10|[AJQK2-9])[♠♥♦♣]),\s+(?=(?:10|[AJQK2-9])[♠♥♦♣])/g,
+    '$1 ',
+  );
+  return cleaned.replace(
+    /\b(10|[AJQK2-9])([♠♥♦♣])/g,
+    (_m, rk: string, suit: string) => {
+      const suitCls =
+        suit === '♥'
+          ? 'is-hearts'
+          : suit === '♦'
+            ? 'is-diamonds'
+            : suit === '♣'
+              ? 'is-clubs'
+              : 'is-spades';
+      return `<span class="inline-card-chip ${suitCls}">${rk}${suit}</span>`;
+    },
+  );
+}
+
+function formatEnglishSmallCount(n: number): string {
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four'];
+  return n >= 0 && n < words.length ? words[n] : String(n);
+}
+
+function resolveCompactBjDealerVsLabel(rawLabel: string | undefined): string {
+  if (!rawLabel) return '';
+  const cleaned = rawLabel.replace(/^dealer\s*[:·•-]?\s*/i, '').trim();
+  if (!cleaned || cleaned === '?' || cleaned === '--') return '';
+  if (/blackjack/i.test(cleaned)) return 'BJ 21';
+  const bustMatch = cleaned.match(/bust\s*\((\d+)\)/i) ?? cleaned.match(/(\d+)\s*bust/i);
+  if (bustMatch) return `${bustMatch[1]} BUST`;
+  const showingMatch = cleaned.match(/showing\s+([A-Z0-9]+[♠♥♦♣])/i);
+  if (showingMatch) return showingMatch[1];
+  return cleaned;
+}
+
 function compactName(name: string): string {
   return name.replace(/^Captain\s+/i, 'Capt. ').replace(/^Professor\s+/i, 'Prof. ');
 }
@@ -1592,39 +1632,17 @@ function compactGoFishAskDetail(visual: TableSceneVisualState, rawDetail: string
     /^.+?\s+selected\s+[—–-]\s+ask\s+(.+?)\s+for\s+([^\s(]+(?:\s*\(Hook ×2\))?)(?:\s*\(tap another rival badge to switch\))?$/i,
   );
   if (!askMatch) {
-    // Portrait multi-target staged fallback (`Tap 7 again or tap Gus to ask for 7s`): rewrite cleanly with directional switch cue!
+    // Portrait multi-target staged fallback (`Tap 7 again or tap Gus to ask for 7s`): rewrite cleanly!
     const tapAgainMatch = trimmed.match(
       /^tap\s+\S+\s+again\s+or\s+tap\s+(.+?)\s+to\s+ask\s+for\s+([^\s(]+(?:\s*\(Hook ×2\))?)$/i,
     );
     if (tapAgainMatch) {
       const targetShortFallback = firstWordName(tapAgainMatch[1].trim());
       const rankFallback = tapAgainMatch[2].trim();
-      if (isCompactLandscapePrompt) {
-        return `Ask ${targetShortFallback} for ${rankFallback}`;
-      }
-      if (visual.rivals.length > 1) {
-        const otherRival = visual.rivals.find(
-          (r) =>
-            r.isTargetable &&
-            !r.isSelectedTarget &&
-            firstWordName(r.name).toLowerCase() !== targetShortFallback.toLowerCase(),
-        );
-        if (otherRival) {
-          const otherCompass = otherRival.seatCompass ?? otherRival.compass;
-          const otherShort = firstWordName(otherRival.name);
-          const cueStr =
-            otherCompass === 'west'
-              ? `◄ ${otherShort}`
-              : otherCompass === 'north'
-                ? `▲ ${otherShort}`
-                : `${otherShort} ►`;
-          return `Ask ${targetShortFallback} for ${rankFallback} · tap ${cueStr} to switch`;
-        }
-      }
       return `Ask ${targetShortFallback} for ${rankFallback}`;
     }
     // Portrait multi-target pre-selection whisper (handles BOTH real `'Your turn — ask for a rank'`
-    // AND `'Tap/Pick/Touch a card...'`): always state WHO is locked and how to switch!
+    // AND `'Tap/Pick/Touch a card...'`): crisp 5-word single-line callout (`<= 7` words Law 3 — target chips below handle switching!).
     if (
       visual.isHumanTurn &&
       !visual.pond.isClickable &&
@@ -1638,24 +1656,7 @@ function compactGoFishAskDetail(visual: TableSceneVisualState, rawDetail: string
         visual.rivals.find((r) => r.isTargetable);
       if (locked) {
         const lockedShort = firstWordName(locked.name);
-        if (isCompactLandscapePrompt) {
-          return `Asking ${lockedShort} · Tap a card`;
-        }
-        const other = visual.rivals.find(
-          (r) => r.isTargetable && r.playerId !== locked.playerId,
-        );
-        if (other) {
-          const otherCompass = other.seatCompass ?? other.compass;
-          const otherShort = firstWordName(other.name);
-          const cueStr =
-            otherCompass === 'west'
-              ? `◄ ${otherShort}`
-              : otherCompass === 'north'
-                ? `▲ ${otherShort}`
-                : `${otherShort} ►`;
-          return `Asking ${lockedShort} · Pick a card (${cueStr} to switch)`;
-        }
-        return `Asking ${lockedShort} · Pick a card`;
+        return `Asking ${lockedShort} · Tap a card`;
       }
     }
     return trimmed;
@@ -1663,8 +1664,6 @@ function compactGoFishAskDetail(visual: TableSceneVisualState, rawDetail: string
   const targetShort = firstWordName(askMatch[1].trim());
   const rankAndHook = askMatch[2].trim();
   if (isCompactLandscapePrompt) {
-    // 844x390 Landscape Go Fish: rivals sit side-by-side (no edge chevron `►`) — keep crisp 1-line prompt
-    // strictly clear of Glimmer's crest (zero orphan "switch" wrap!)
     return `Ask ${targetShort} for ${rankAndHook}`;
   }
   if (visual.rivals.length > 1) {
@@ -1874,7 +1873,7 @@ function resolveWhisperPillContent(
       const isTouchStagedOnly = Boolean(stagedEntry && !hoverPreview);
       return {
         text: isTouchStagedOnly
-          ? `${activePreview.actionLabel} — tap ${activePreview.actionLabel} ▸ or drag onto table`
+          ? `${activePreview.actionLabel} ▸`
           : `${activePreview.actionLabel} — ${activePreview.detailLabel}`,
         isRejection: false,
         cardId: activePreview.cardId,
@@ -1940,7 +1939,7 @@ function resolveWhisperPillContent(
     return {
       text: activeRival.isDeliberatingHeavy
         ? `${compactName(activeRival.name)} is studying ${rivalPossessive} cards closely`
-        : `${compactName(activeRival.name)} is considering the table`,
+        : `${compactName(activeRival.name)}’s turn…`,
       isRejection: false,
     };
   }
@@ -3349,6 +3348,12 @@ export function renderParlorTableChrome(
           </div>
         `
         : '';
+    const compactDealerVs = !isSplit && bjHud.phase !== 'dealer_peek'
+      ? resolveCompactBjDealerVsLabel(bjHud.dealerTotalLabel)
+      : '';
+    const bjVsDealerHtml = compactDealerVs
+      ? `<span class="bj-vs-dealer-chip" data-testid="bj-vs-dealer-pill"><span class="bj-vs-dealer-chip__vs">vs</span><span class="bj-vs-dealer-chip__dealer">DEALER ${renderInlineCardTokensHtml(esc(compactDealerVs))}</span></span>`
+      : '';
     return `
       ${tablemateBadgesHtml}
       <div class="bj-player-totals-row" data-testid="bj-player-totals-row" style="display:flex;align-items:center;justify-content:center;gap:8px;pointer-events:none;">
@@ -3372,6 +3377,7 @@ export function renderParlorTableChrome(
             return `<span class="${cls}" data-testid="bj-player-total-${ht.handIndex}" data-hand-index="${ht.handIndex}">${esc(`${prefix}${ht.totalLabel}${payoutSuffix}`)}</span>`;
           })
           .join('')}
+        ${bjVsDealerHtml}
       </div>
     `;
   })();
@@ -3929,7 +3935,10 @@ export function renderParlorTableChrome(
   const whisperInlineStyle = isWarWhisperWrap
     ? ' style="white-space:normal;overflow-wrap:anywhere;max-width:min(366px,calc(100vw - 24px));box-sizing:border-box;"'
     : ' style="max-width:min(366px,calc(100vw - 24px));box-sizing:border-box;"';
-  const whisperBodyHtml = `${esc(whisper.text).replace(/(\(Hook ×2\)|Hook ×2)/g, '<span class="nowrap-phrase">$1</span>')}${whisperHookBadgeHtml}`;
+  const whisperBodyHtml = `${renderInlineCardTokensHtml(esc(whisper.text)).replace(/(\(Hook ×2\)|Hook ×2)/g, '<span class="nowrap-phrase">$1</span>')}${whisperHookBadgeHtml}`;
+  const isHumanDecisionWhisper = Boolean(
+    visual.isHumanTurn && !visual.pendingGoFishReply && !whisper.isRejection,
+  );
   const whisperHtml =
     !showdownActive &&
     !showWildPetals &&
@@ -3939,7 +3948,7 @@ export function renderParlorTableChrome(
     whisper.text
       ? `
       <div
-        class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''} ${isCompactPrompt ? 'is-compact-prompt' : ''} ${isBrightVenue ? 'is-bright-venue' : ''}"
+        class="turn-whisper-pill ${whisper.isRejection ? 'is-rejection' : ''} ${isHumanDecisionWhisper ? 'is-human-decision' : ''} ${isCompactPrompt ? 'is-compact-prompt' : ''} ${isBrightVenue ? 'is-bright-venue' : ''}"
         data-testid="turn-whisper-pill"
         ${isCompactPrompt ? 'data-compact-candidate="1"' : ''}
         ${whisper.cardId ? `data-selected-card-id="${esc(whisper.cardId)}"` : ''}
@@ -5009,8 +5018,160 @@ export function renderParlorTableChrome(
       cleanCorniceTitle,
     };
   })();
+
+  // Stage 6 LAW 2 — Unmistakable Interactive Go Fish Human Reply Stage (`GUS ASKS YOU: GOT ANY 7s?` + giant 20–22px CTA)
+  const goFishHumanReplyStageHtml = (() => {
+    if (
+      visual.gameId !== 'go_fish' ||
+      !visual.pendingGoFishReply ||
+      showdownActive ||
+      activePopover !== null
+    ) {
+      return '';
+    }
+    const rep = visual.pendingGoFishReply as typeof visual.pendingGoFishReply & {
+      matchingCardLabels?: string[];
+      hasMatch?: boolean;
+    };
+    const askerUpper = compactName(rep.askerName).toUpperCase();
+    const rankShort = getRankShortLabel(rep.rank);
+    const rankPlural = getRankPluralLabel(rep.rank);
+    const rankSingular = getRankLabel(rep.rank);
+    const hasMatch = typeof rep.hasMatch === 'boolean' ? rep.hasMatch : rep.matchingCount > 0;
+    const cardLabels = Array.isArray(rep.matchingCardLabels) ? rep.matchingCardLabels.filter(Boolean) : [];
+    const ctaText = hasMatch
+      ? cardLabels.length > 0
+        ? `Hand Over ${cardLabels.join(' ')} ▸`
+        : `Hand Over ${formatEnglishSmallCount(rep.matchingCount)} ${rep.matchingCount === 1 ? rankSingular : rankPlural} ▸`
+      : 'Say “Go Fish!” ▸';
+    const subCopyHtml = hasMatch
+      ? cardLabels.length > 0
+        ? `<div class="gf-reply-stage__cards" aria-hidden="true">${cardLabels.map((lbl) => renderInlineCardTokensHtml(esc(lbl))).join('')}</div>`
+        : `<div class="gf-reply-stage__sub">You hold ${rep.matchingCount} matching ${rep.matchingCount === 1 ? rankSingular : rankPlural}</div>`
+      : `<div class="gf-reply-stage__sub">You have no ${esc(rankPlural)} — send ${esc(compactName(rep.askerName))} to the Pond!</div>`;
+    const headlineRankChip =
+      rep.rank >= 11 ? rankPlural.toUpperCase() : `${rankShort}s`;
+    return `
+      <div class="gf-reply-stage ${hasMatch ? 'is-give' : 'is-gofish'}" data-testid="gofish-human-reply-stage" role="dialog" aria-label="${esc(askerUpper)} asks you for ${esc(rankPlural)}">
+        <div class="gf-reply-stage__eyebrow">
+          <span>${esc(askerUpper)} ASKS YOU</span>
+          ${rep.callHook ? '<span class="gf-reply-stage__hook">HOOK ×2</span>' : ''}
+        </div>
+        <div class="gf-reply-stage__headline">GOT ANY <span class="gf-reply-stage__rank-chip">${esc(headlineRankChip)}</span>?</div>
+        ${subCopyHtml}
+        <button type="button" class="gf-reply-stage__cta ${hasMatch ? 'is-give' : 'is-gofish'}" data-gofish-reply-cta="1" data-testid="gofish-reply-cta">
+          ${renderInlineCardTokensHtml(esc(ctaText))}
+        </button>
+      </div>
+    `;
+  })();
+
+  // Stage 6 LAW 5 — Giant Unmistakable Crazy Eights Active Suit Medallion (`SPADES / HEARTS / DIAMONDS / CLUBS`)
+  const crazyActiveSuitMedallionHtml = (() => {
+    if (
+      visual.gameId !== 'crazy_eights' ||
+      visual.phase !== 'playing' ||
+      showdownActive ||
+      activePopover !== null ||
+      showWildPetals
+    ) {
+      return '';
+    }
+    const suitKey = (corniceLiveMeta.crazySuitNow || '').toLowerCase();
+    const suitMeta: Record<string, { sym: string; label: string; cls: string }> = {
+      spades: { sym: '♠', label: 'SPADES', cls: 'is-spades' },
+      hearts: { sym: '♥', label: 'HEARTS', cls: 'is-hearts' },
+      diamonds: { sym: '♦', label: 'DIAMONDS', cls: 'is-diamonds' },
+      clubs: { sym: '♣', label: 'CLUBS', cls: 'is-clubs' },
+    };
+    const meta = suitMeta[suitKey];
+    if (!meta) return '';
+    const isWild = Boolean(visual.crazyEightsWildDeclared);
+    return `
+      <div class="crazy-suit-medallion ${meta.cls} ${isWild ? 'is-wild' : ''}" data-testid="crazy-active-suit-medallion" data-suit="${esc(suitKey)}" role="status" aria-label="Active Suit ${meta.label}">
+        <span class="crazy-suit-medallion__glyph" aria-hidden="true">${meta.sym}</span>
+        <span class="crazy-suit-medallion__meta">
+          <span class="crazy-suit-medallion__kicker">${isWild ? 'WILD 8 SUIT' : 'MATCH SUIT'}</span>
+          <span class="crazy-suit-medallion__name">${meta.label}</span>
+        </span>
+      </div>
+    `;
+  })();
+
+  // Stage 6 LAW 5 — Instant Visual Clarity Floating Felt Event Pops (`+1 BOOK!`, `PAIR OF 9s!`, `Q♠ +13!`, `WILD SUIT: ♠`, `YOU WIN +$100!`)
+  const tableEventPopHtml = (() => {
+    if (showdownActive || activePopover !== null) return '';
+    const explicitPop = (
+      visual as unknown as {
+        tableEventPop?: {
+          seq?: number;
+          label?: string;
+          tone?: 'gold' | 'emerald' | 'crimson' | 'cobalt';
+          cards?: Card[];
+        } | null;
+      }
+    ).tableEventPop;
+    let label = '';
+    let subLabel = '';
+    let tone: 'gold' | 'emerald' | 'crimson' | 'cobalt' = 'gold';
+    let popSeq = 0;
+
+    if (explicitPop && explicitPop.label && explicitPop.label.trim()) {
+      label = explicitPop.label.trim();
+      tone = explicitPop.tone ?? 'gold';
+      popSeq = explicitPop.seq ?? 1;
+      if (explicitPop.cards && explicitPop.cards.length > 0) {
+        subLabel = explicitPop.cards.slice(0, 4).map((c) => formatCardBadge(c)).join(' ');
+      }
+    } else if (visual.microVictoryBeat) {
+      const mv = visual.microVictoryBeat;
+      popSeq = mv.id.length;
+      const formatEventRankPlural = (rk: Rank): string =>
+        rk >= 11 ? getRankPluralLabel(rk).toUpperCase() : `${getRankShortLabel(rk)}s`;
+      if (mv.kind === 'go_fish_book') {
+        label = `+1 BOOK!`;
+        subLabel = `FOUR ${formatEventRankPlural(mv.rank)}`;
+        tone = 'gold';
+      } else if (mv.kind === 'old_maid_pair') {
+        label = mv.pairRank ? `PAIR OF ${formatEventRankPlural(mv.pairRank)}!` : 'PAIR DROPPED!';
+        subLabel = mv.cards?.slice(0, 2).map((c) => formatCardBadge(c)).join(' ') ?? '';
+        tone = 'emerald';
+      } else if (mv.kind === 'hearts_qspade') {
+        label = 'Q♠ +13!';
+        subLabel = 'THE BLACK LADY';
+        tone = 'crimson';
+      } else if (mv.kind === 'hearts_broken') {
+        label = '♥ HEARTS BROKEN!';
+        tone = 'crimson';
+      } else if (mv.kind === 'wild_eight_slam') {
+        const sMap: Record<Suit, string> = { spades: '♠ SPADES', hearts: '♥ HEARTS', diamonds: '♦ DIAMONDS', clubs: '♣ CLUBS' };
+        label = `WILD SUIT: ${sMap[mv.declaredSuit]}`;
+        tone = 'cobalt';
+      } else if (mv.kind === 'gin_meld_formed') {
+        label = mv.meldKind === 'run' ? 'RUN LOCKED!' : 'SET LOCKED!';
+        subLabel = mv.cards?.slice(0, 4).map((c) => formatCardBadge(c)).join(' ') ?? '';
+        tone = 'emerald';
+      } else if (mv.kind === 'war_royal_clash' || mv.kind === 'war_near_miss') {
+        label = mv.kind === 'war_royal_clash' ? 'ROYAL CLASH!' : 'CLOSE WIN!';
+        tone = 'gold';
+      }
+    } else if (visual.heartsJustBroken) {
+      label = '♥ HEARTS BROKEN!';
+      tone = 'crimson';
+      popSeq = 1;
+    }
+
+    if (!label) return '';
+    return `
+      <div class="table-event-pop table-event-pop--${tone}" data-testid="table-event-pop" data-event-tone="${tone}" data-event-seq="${popSeq}" role="status" aria-live="polite">
+        <span class="table-event-pop__main">${renderInlineCardTokensHtml(esc(label))}</span>
+        ${subLabel ? `<span class="table-event-pop__sub">${renderInlineCardTokensHtml(esc(subLabel))}</span>` : ''}
+      </div>
+    `;
+  })();
+
   uiRoot.innerHTML = `
-    <div class="parlor-table-chrome ${showdownActive ? 'is-showdown-active' : ''} ${tableCamActive ? 'is-table-cam-active' : ''} ${hideHandForTableCam ? 'is-hand-hidden-table-cam' : ''}" data-handed="${handedness}" data-game="${visual.gameId}" data-broadcast-style="${esc(corniceLiveMeta.activeBroadcastStyle)}" data-tv-style="${esc(corniceLiveMeta.tvStyle)}" data-hearts-broken="${corniceLiveMeta.heartsBrokenNow ? '1' : '0'}" data-active-suit="${esc(corniceLiveMeta.crazySuitNow)}" data-poker-allin="${corniceLiveMeta.pokerAllInNow ? '1' : '0'}" data-oldmaid-final="${corniceLiveMeta.oldMaidFinalTwo ? '1' : '0'}" data-gin-status="${esc(ginDeadwood?.status ?? '')}" data-hand-tiers="${handTiers}" data-face-down-war="${isFaceDownWarHand ? '1' : '0'}" data-war-interactive="${isInteractiveWarStepAction ? '1' : '0'}" data-has-north="${hasNorthRival ? '1' : '0'}"${isBrightVenue ? ` style="${brightVenueScrimVar}"` : ''}>
+    <div class="parlor-table-chrome ${showdownActive ? 'is-showdown-active' : ''} ${tableCamActive ? 'is-table-cam-active' : ''} ${hideHandForTableCam ? 'is-hand-hidden-table-cam' : ''}" data-handed="${handedness}" data-four-color="${state.fourColorSuits ? '1' : '0'}" data-human-turn="${visual.isHumanTurn ? '1' : '0'}" data-game="${visual.gameId}" data-broadcast-style="${esc(corniceLiveMeta.activeBroadcastStyle)}" data-tv-style="${esc(corniceLiveMeta.tvStyle)}" data-hearts-broken="${corniceLiveMeta.heartsBrokenNow ? '1' : '0'}" data-active-suit="${esc(corniceLiveMeta.crazySuitNow)}" data-poker-allin="${corniceLiveMeta.pokerAllInNow ? '1' : '0'}" data-oldmaid-final="${corniceLiveMeta.oldMaidFinalTwo ? '1' : '0'}" data-gin-status="${esc(ginDeadwood?.status ?? '')}" data-hand-tiers="${handTiers}" data-face-down-war="${isFaceDownWarHand ? '1' : '0'}" data-war-interactive="${isInteractiveWarStepAction ? '1' : '0'}" data-has-north="${hasNorthRival ? '1' : '0'}"${isBrightVenue ? ` style="${brightVenueScrimVar}"` : ''}>
       <div class="parlor-top-cornice" data-testid="parlor-top-cornice" aria-hidden="true">
         <span class="parlor-top-cornice__wing parlor-top-cornice__wing--left"></span>
         <span class="parlor-top-cornice__bridge">${corniceLiveMeta.liveTagHtml}<span class="parlor-top-cornice__title">${esc(corniceLiveMeta.cleanCorniceTitle)}</span></span>
@@ -5018,6 +5179,9 @@ export function renderParlorTableChrome(
         ${corniceLiveMeta.meterHtml}
       </div>
       ${hotStreakCornerHtml}
+      ${crazyActiveSuitMedallionHtml}
+      ${tableEventPopHtml}
+      ${goFishHumanReplyStageHtml}
       ${tableEmoteStripHtml}
       <button
         type="button"
@@ -5833,6 +5997,10 @@ export function renderParlorTableChrome(
   });
   uiRoot.querySelector('[data-war-collect-spoils]')?.addEventListener('click', () => {
     (callbacks.onCollectWarSpoils ?? callbacks.onPrimaryCoin)();
+  });
+  uiRoot.querySelector('[data-gofish-reply-cta]')?.addEventListener('click', (evt) => {
+    evt.stopPropagation();
+    (callbacks.onGoFishReply ?? callbacks.onPrimaryCoin)();
   });
   uiRoot.querySelector('[data-podium-rematch]')?.addEventListener('click', () => {
     (callbacks.onRematch ?? callbacks.onPrimaryCoin)();
@@ -8414,7 +8582,9 @@ export function syncLiveCameraProjectionChrome(
         '[data-testid="bc-tv-stat-card"]',
         '.bc-channel-bug',
         '[data-testid="bc-channel-bug"]',
+        '[data-testid="bc-action-statement"]',
         '[data-testid="table-hot-streak-badge"]',
+        '[data-testid="crazy-active-suit-medallion"]',
         '[data-testid="turn-whisper-pill"]',
       ]) {
         for (const el of document.querySelectorAll<HTMLElement>(sel)) {
@@ -9448,9 +9618,24 @@ export function syncLiveCameraProjectionChrome(
               push(clampX(rightObsLeft - w, w), skyY);
             }
           }
-          push(trueHeadX, lockedNorthRailY);
-          push(centeredX, lockedNorthRailY);
-          push(trueHeadX, belowHeadY);
+          if (state.visual.gameId === 'go_fish') {
+            // [Auditor BUG-S6-C1-10] Keep 2P Portrait Go Fish North (`♦ Gus · 0 Books · 9c [Asked: 6]`) strictly
+            // in the upper sky (flush top-right / centered above ears — NEVER dropping onto Gus's held card fan!).
+            const gfFlushRightX = clampX(vw - edgeMarginX - w, w);
+            const gfBelowBugY = Math.max(minTop + 2, portraitTopStatBottom > 0 ? portraitTopStatBottom + 2 : minTop + 2);
+            const gfAboveCrownY = Math.max(minTop + 2, headRect.top - visualH - 6);
+            push(gfFlushRightX, minTop + 2);
+            push(gfFlushRightX, gfBelowBugY);
+            push(gfFlushRightX, gfAboveCrownY);
+            push(centeredX, minTop + 2);
+            push(centeredX, gfBelowBugY);
+            push(centeredX, gfAboveCrownY);
+            push(trueHeadX, gfAboveCrownY);
+          } else {
+            push(trueHeadX, lockedNorthRailY);
+            push(centeredX, lockedNorthRailY);
+            push(trueHeadX, belowHeadY);
+          }
         } else if (lockPortraitNorthRail) {
           push(trueHeadX, lockedNorthRailY);
           push(centeredX, lockedNorthRailY);
@@ -9918,10 +10103,10 @@ export function syncLiveCameraProjectionChrome(
         };
         corniceDockedAnchors.add(item.anchor);
       }
-      // [Self-Caught c4_10_gin_beau_p448 + Auditor BUG-C4-P0-11]:
-      // On 2P Portrait Gin Rummy, when Beau/Hector's wide crest/feathers + top-left `GRN · UPCARD WATCH` + top-right `2× STREAK`
-      // would otherwise push the North nameplate onto the rival's red 10-card fan (`y ≈ 510px`), park it cleanly in the open
-      // upper-right sky right underneath `2× STREAK` (strictly clear of `GRN`, `2× STREAK`, crown, and 10-card fan!).
+      // [Self-Caught c4_10_gin_beau_p448 + Auditor BUG-C4-P0-11 + Stage 6 Velvet Gin `Hector + 10♣` Fix]:
+      // On 2P Portrait Gin Rummy, ALWAYS keep North nameplate (`♦ Beau` / `♦ Hector`) cleanly in open upper sky
+      // (`y < 0.28vh` — below `2× STREAK` on right flank, OR centered/top-right sky on `1×` Streak when no streak/stat card is mounted!)
+      // so it NEVER drops onto Beau's 10-card fan OR Hector's `10♣` Velvet Club discard pile!
       const ginHasUpperBanterLive =
         typeof document !== 'undefined' &&
         (() => {
@@ -9938,25 +10123,68 @@ export function syncLiveCameraProjectionChrome(
         !isTableCam &&
         state.cameraMode !== 'topdown' &&
         !ginHasUpperBanterLive &&
-        (portraitTopStreakBottom > 0 || portraitTopStatBottom > 0)
+        (portraitTopStreakBottom > 0 || portraitTopStatBottom > 0 || safeInsets.top >= 20)
       ) {
-        const rightDockLeft = Math.max(
-          edgeMarginX,
-          Math.min(vw - edgeMarginX - item.w, vw - edgeMarginX - item.w),
-        );
+        const rightDockLeft = Math.max(edgeMarginX, vw - edgeMarginX - item.w);
         const rightDockTop =
           portraitTopStreakBottom > 0
             ? Math.max(minTop + 2, portraitTopStreakBottom + 4)
             : Math.max(minTop + 2, row0ClearY);
-        const rightDockRect: ScreenRect = {
-          left: rightDockLeft,
-          top: rightDockTop,
-          right: rightDockLeft + item.w,
-          bottom: rightDockTop + item.visualH,
-        };
-        const hitsTopChrome = topBarObstacles.some((o) => rectsOverlap(rightDockRect, o, 2));
-        if (!hitsTopChrome && rightDockRect.bottom < Math.round(vh * 0.28)) {
-          picked = { left: rightDockLeft, top: rightDockTop };
+        const centerDockLeft = Math.max(edgeMarginX, Math.round((vw - item.w) * 0.5));
+        const trySlots: Array<{ left: number; top: number }> = [
+          { left: rightDockLeft, top: rightDockTop },
+          { left: centerDockLeft, top: Math.max(minTop + 2, row0ClearY) },
+          { left: rightDockLeft, top: Math.max(minTop + 2, Math.max(portraitTopStreakBottom, portraitTopStatBottom) + 4) },
+        ];
+        for (const slot of trySlots) {
+          const slotRect: ScreenRect = {
+            left: slot.left,
+            top: slot.top,
+            right: slot.left + item.w,
+            bottom: slot.top + item.visualH,
+          };
+          const hitsTopChrome = topBarObstacles.some((o) => rectsOverlap(slotRect, o, 2));
+          if (!hitsTopChrome && slotRect.bottom < Math.round(vh * 0.28)) {
+            picked = slot;
+            break;
+          }
+        }
+      }
+      // [Stage 6 Residual Polish — Landscape Blackjack `♦ SHELLDON · DEALER` over `K♥`]:
+      // During Landscape Blackjack `dealer_peek` (when Dealer's `K♥` / hole card zooms up into mid-upper frame),
+      // hard-pin North Dealer strictly into the open upper sky row (`y >= 12px`, left or right of center `BLACKJACK` bug)
+      // so it NEVER drops onto Dealer's `K♥` / hole card while preserving `P18` (`hTop >= 12`)!
+      const isBjLandDealerPeekHardPin = Boolean(
+        isShortLandscape &&
+          state.visual.gameId === 'blackjack' &&
+          item.compass === 'north' &&
+          !isTableCam &&
+          (state.visual.blackjackHud?.phase === 'dealer_peek' ||
+            state.visual.blackjackHud?.dealerPeekBeat === 'peeking_ace' ||
+            state.visual.blackjackHud?.dealerPeekBeat === 'peeking_ten' ||
+            (typeof document !== 'undefined' && document.body?.dataset.cameraPreset === 'bj_dealer_peek')),
+      );
+      if (!picked && isBjLandDealerPeekHardPin) {
+        const bjTopY = Math.max(12, minTop);
+        const bjRightOfCenter = Math.min(vw - edgeMarginX - item.w, Math.round(vw * 0.5 + 148));
+        const bjLeftOfCenter = Math.max(66, Math.round(vw * 0.5 - 148 - item.w));
+        const bjSkySlots = [
+          { left: bjRightOfCenter, top: bjTopY },
+          { left: bjLeftOfCenter, top: bjTopY },
+          { left: Math.max(66, Math.min(vw - edgeMarginX - item.w, Math.round((vw - item.w) * 0.5))), top: Math.max(bjTopY, 44) },
+        ];
+        for (const slot of bjSkySlots) {
+          const slotRect: ScreenRect = {
+            left: slot.left,
+            top: slot.top,
+            right: slot.left + item.w,
+            bottom: slot.top + item.visualH,
+          };
+          const hitsTopChrome = topBarObstacles.some((o) => rectsOverlap(slotRect, o, 2));
+          if (!hitsTopChrome && slotRect.bottom <= Math.round(vh * 0.24)) {
+            picked = slot;
+            break;
+          }
         }
       }
       const preferCrazyEightsQuietNorthSky =
@@ -11395,6 +11623,7 @@ export function syncLiveCameraProjectionChrome(
         !isMacroFeltCam &&
         !isCloseUpReactionCam &&
         !hasPokerWingRailForSide &&
+        !state.visual.pendingGoFishReply &&
         medAnchorOffscreen &&
         !hideForOldMaidActiveSide &&
         !hideForIsoActorCentered,
@@ -12338,12 +12567,15 @@ export function syncLiveCameraProjectionChrome(
               state.visual.gameId === 'crazy_eights' &&
               (state.visual.pond.visible || state.visual.centerCards.length > 0)
             ) {
-              // [c6L_04_crazy8s_jinx_448 & BUG-S3-C5-19] True Stage-3 Portrait Crazy Eights Stock & Discard band (`~62.5%..71.5% vh`):
-              // blocks Corridor A from landing on top of the face-up discard card (`Q♦`/`3♠`) and routes Corridor B cleanly
-              // onto the open upper rail/felt band (`~58.8%..62.1% vh`, strictly below rival fan & strictly above Stock/Discard!)
+              // [s6_02_crazy8s_suit_medallion_p448 + P24] When Rocco/North sits high (`northMedBottom <= 56% vh` AND
+              // raw `heldFanRect.maxY <= 56% vh`), lift Stock/Discard guard to `59.4% vh` so enlarged Stage 6 prompt clears `J♠`;
+              // otherwise preserve `61.8% vh` for tall-fan seats (`P24`: `heldFanRect.maxY = 575`).
+              const c8MaxHeldFanY = Math.max(0, ...(state.seatProjections ?? []).map((p) => p.heldFanRect?.maxY ?? 0));
+              const c8FallbackTopRatio =
+                northMedBottom <= Math.round(vh * 0.56) && c8MaxHeldFanY <= Math.round(vh * 0.56) ? 0.594 : 0.618;
               feltCardBoxes.push({
                 left: Math.round(vw * 0.16),
-                top: Math.round(vh * 0.625),
+                top: Math.round(vh * c8FallbackTopRatio),
                 right: Math.round(vw * 0.84),
                 bottom: Math.round(vh * 0.715),
               });
@@ -12524,9 +12756,15 @@ export function syncLiveCameraProjectionChrome(
             const tightFeltGap = 6;
             // In Gin Rummy, Go Fish & Crazy Eights Portrait Corridor B, sit snugly directly above Stock/Discard/Pond (~6px gap)
             // so Gin clears Cleo's fan, Go Fish clears Gus's hooves, AND Crazy Eights clears both Jinx's cards AND the `3♠` discard pile!
+            const c8MaxHeldFanGapY =
+              state.visual.gameId === 'crazy_eights'
+                ? Math.max(0, ...(state.seatProjections ?? []).map((p) => p.heldFanRect?.maxY ?? 0))
+                : 0;
             const corrBGap =
               state.visual.gameId === 'crazy_eights'
-                ? 4
+                ? northMedBottom <= Math.round(vh * 0.56) && c8MaxHeldFanGapY <= Math.round(vh * 0.56)
+                  ? 8
+                  : 4
                 : state.visual.gameId === 'gin_rummy' || state.visual.gameId === 'go_fish'
                   ? 6
                   : preferredFeltGap;
@@ -13171,6 +13409,72 @@ export function syncLiveCameraProjectionChrome(
         Math.min(Math.round(vh * 0.44), Math.ceil(vh - minDockTop + 10)),
       );
       emoteStripLiveEl.style.bottom = `${targetBottomPx}px`;
+    }
+
+    // [Stage 6 LAW 2 — Interactive Go Fish Human Reply Stage] Dock cleanly in lower open felt strictly ABOVE
+    // Hero's lifted glowing hand cards (`minHandY - 12px`) and strictly below Gus's head (`0px` face/card overlap!).
+    const gfReplyStageEl = uiRoot.querySelector<HTMLElement>('[data-testid="gofish-human-reply-stage"]');
+    if (gfReplyStageEl && vw > 0 && vh > 0) {
+      if (isLandscapeScreen) {
+        gfReplyStageEl.style.bottom = `${Math.max(58, safeInsets.bottom + 54)}px`;
+      } else {
+        // [Stage 6 C2 — Gameplay `s6c1_02` Snout-Clearance Polish] Drop Human Reply stage snugly right above
+        // Hero's lifted hand cards (`+4px` gap, max `35% vh`) so Gus's FULL snout & mouth stay 100% uncovered!
+        const safeHandTop = validHandRects.length > 0 && minHandY < vh ? minHandY : Math.round(vh * 0.72);
+        const targetBottomPx = Math.max(
+          safeInsets.bottomRailHeight + 14,
+          Math.min(Math.round(vh * 0.35), Math.ceil(vh - safeHandTop + 4)),
+        );
+        gfReplyStageEl.style.bottom = `${targetBottomPx}px`;
+      }
+    }
+
+    // [Stage 6 LAW 5 — Giant Crazy Eights Active Suit Medallion] Park cleanly in open upper-left sky/felt below
+    // cornice, `★ SHOWTIME` bug, Hero Action Plaque, OR Studio Monitors (`0px` overlap on faces or monitors!).
+    const crazySuitMedEl = uiRoot.querySelector<HTMLElement>('[data-testid="crazy-active-suit-medallion"]');
+    if (crazySuitMedEl && vw > 0 && vh > 0 && typeof document !== 'undefined') {
+      if (isLandscapeScreen) {
+        crazySuitMedEl.style.top = '62px';
+        crazySuitMedEl.style.left = 'max(14px, var(--safe-left, 0px))';
+      } else {
+        let suitTop = safeInsets.corniceBottom + 8;
+        if (dualMonVisible) {
+          const monEl = document.querySelector<HTMLElement>(
+            '#broadcast-root [data-testid="bc-dual-monitors"]:not([hidden]), #broadcast-root .bc-dual-monitors:not([hidden])',
+          );
+          const mr = monEl?.getBoundingClientRect();
+          const monBottom = mr && mr.height > 20 ? Math.ceil(mr.bottom) : 344;
+          suitTop = monBottom + 6;
+          crazySuitMedEl.style.top = `${suitTop}px`;
+          crazySuitMedEl.style.left = 'auto';
+          crazySuitMedEl.style.right = 'max(10px, var(--safe-right, 0px))';
+          // [Lead/Graphics s6c1_05_crazy8_wild_juice_p448] Yield to centered prompt / Hero Action Plaque when
+          // 3-Up Studio Monitors are active (top cornice + 3D felt puck already display active suit!).
+          const hasCenterPrompt = Boolean(
+            uiRoot.querySelector('[data-testid="turn-whisper-pill"]') ||
+              document.body.dataset.heroActionPlaque === 'active' ||
+              document.querySelector('#broadcast-root [data-testid="bc-action-statement"]:not([hidden])'),
+          );
+          crazySuitMedEl.classList.toggle('is-yielded-to-prompt', hasCenterPrompt);
+        } else {
+          crazySuitMedEl.classList.remove('is-yielded-to-prompt');
+          document
+            .querySelectorAll<HTMLElement>(
+              '#broadcast-root [data-testid="bc-channel-bug"]:not([hidden]), #broadcast-root .bc-channel-bug:not([hidden]), #broadcast-root [data-testid="bc-tv-stat-card"]:not([hidden]), #broadcast-root [data-testid="bc-action-statement"]:not([hidden])',
+            )
+            .forEach((el) => {
+              const st = typeof getComputedStyle === 'function' ? getComputedStyle(el) : null;
+              if (st && (st.display === 'none' || st.visibility === 'hidden' || Number.parseFloat(st.opacity) < 0.05)) return;
+              const r = el.getBoundingClientRect();
+              if (r.width > 12 && r.height > 12 && r.left < vw * 0.46 && r.top < suitTop + 44 && r.bottom > suitTop - 4) {
+                suitTop = Math.min(Math.round(vh * 0.34), Math.max(suitTop, Math.ceil(r.bottom) + 6));
+              }
+            });
+          crazySuitMedEl.style.top = `${suitTop}px`;
+          crazySuitMedEl.style.left = 'max(10px, var(--safe-left, 0px))';
+          crazySuitMedEl.style.right = '';
+        }
+      }
     }
 
     // 4b-2. Coordinate Casino Dock Anchor, Live Rival-Pan Hide for `.poker-hand-rank-pill`,

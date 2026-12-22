@@ -2948,9 +2948,11 @@ export class WorldTableStageController {
             hideList.push(obj);
           }
         });
-        this.indoorLivingWorld.setBackdropOnly(true);
-        this.parkLivingWorld.setBackdropOnly(true);
       }
+      // Stage 6 C3 (`s6c2_05` Glimmer forehead floating lantern mote FIX): ALWAYS hide airborne foreground
+      // living particles (Conservatory motes/petals, Kitchen dust, Pullman steam) during Studio Monitor / PiP passes!
+      this.indoorLivingWorld.setBackdropOnly(true);
+      this.parkLivingWorld.setBackdropOnly(true);
       for (const obj of hideList) {
         if (!obj) continue;
         this.monitorSavedVis.push({ obj, vis: obj.visible });

@@ -1,23 +1,15 @@
 {
   "mode": "PARKED",
-  "wave": "STAGE 5 ALL-OUT SUPERSTAR WAVE — GOLD MASTER SHIPPED (buildId=20261222-012447-g4, 4/4 NORTH_STAR_GATE_V2=PASS)",
-  "waveName": "STAGE 5 ALL-OUT SUPERSTAR WAVE — GOLD MASTER SHIPPED",
-  "startedAtIso": "2026-12-21T21:32:00Z",
-  "deadlineIso": "2026-12-22T01:30:00Z",
-  "completedAtIso": "2026-12-22T01:29:10Z",
-  "targetPriceTier": "$30+ AAA Flagship",
-  "baselineBuildId": "20261221-233953-g4",
-  "goldMasterBuildId": "20261222-012447-g4",
+  "wave": "STAGE 6 — GAMEPLAY CLARITY, STICKY CAMERAS, HUMAN TEMPO & $30 FUN-FACTOR SPRINT (DEPLOYED LIVE)",
+  "waveName": "STAGE 6 — GAMEPLAY CLARITY, STICKY CAMERAS, HUMAN TEMPO & $30 FUN-FACTOR SPRINT",
+  "startedAtIso": "2026-12-22T15:48:00Z",
+  "completedAtIso": "2026-12-22T17:15:00Z",
+  "deadlineIso": "2026-12-22T17:18:00Z",
+  "targetPriceTier": "$30+ AAA Flagship (Gameplay & Fun-Factor Transformation)",
+  "goldMasterBuildId": "20261222-170724-g4",
+  "baselineBuildId": "20261222-012447-g4",
   "northStarPlates": "docs/north_star_benchmarks/ (01b-09 + Portrait-First 10-22, ZERO CIRCLES)",
-  "superstarContract": ".agents/SUPERSTAR_WAVE_CONTRACT.md",
-  "frozenPods": [
-    "990a9287",
-    "b01840e6",
-    "e769921b",
-    "7e20b448",
-    "086ef4f8",
-    "b80bf3d8",
-    "efbf4953"
-  ],
-  "notes": "Stage 5 All-Out Superstar Gold Master (buildId=20261222-012447-g4) cleared 4/4 NORTH_STAR_GATE_V2=PASS (0 gaps), ZONAL_BLUR_GATE=PASS (0 fails), 42/42 Vitest (730/730 PASS), 173/173 Audio (15.35 MB, 0 voices, PEAK_ACTIVE_SOURCES<=8-9), NON_AUDIO_MB=34.873 <= 35.00, ZERO circles, and deployed bit-exact to GitHub Pages. All studio pods parked cleanly awaiting Producer feedback."
+  "superstarContract": ".agents/STAGE6_GAMEPLAY_CLARITY_CONTRACT.md",
+  "frozenPods": ["lead", "graphics", "gameplay", "mobile-ui", "broadcast", "audio", "auditor", "exec-driver"],
+  "notes": "Stage 6 Gold Master (buildId=20261222-170724-g4) deployed live to main + gh-pages ahead of 12:18 PM EST deadline. All 7 seats parked cleanly awaiting Producer's live playtest & next directive."
 }

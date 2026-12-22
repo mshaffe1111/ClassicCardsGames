@@ -537,7 +537,10 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
         const endRival = endVis.rivals[0];
         if (endRival) {
           if ((endRival.stackChips ?? 0) <= 0 || endRival.isEliminated) {
-            expect(endRival.seatDeparted).toBe(true);
+            // Stage 6 Busted Showdown Seat Hold: rival stays visibly seated during Showdown (`hand_over`)
+            // so `GUS DEFEATED` monitors never render empty wallpaper, then departs on `startNextHand()`!
+            expect(endRival.seatDeparted).toBe(false);
+            expect(endVis.seatDepartedEvents?.some((e) => e.reason === 'poker_bust_out')).toBe(true);
             observedPostBustDeparture = true;
           } else {
             expect(endRival.seatDeparted).toBe(false);
@@ -818,7 +821,7 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(gus.isWatchingPip).toBe(true);
     // [BUG-PLAY-07B] Numeric plurals keep lowercase 's' ('8s', never '8S') and 2nd-person 'YOU ASK' (never 'YOU ASKS')
     expect(monitor.askBannerText).toBe('CLEO: GOT ANY 8s?');
-    expect(monitor.espnCommentaryTicker).toContain('CALLED 8s');
+    expect(monitor.espnCommentaryTicker).toContain('WANTS 8s');
     expect(monitor.espnCommentaryTicker).not.toContain('8S');
 
     const humanAskMonitor = buildGoFishBroadcastMonitorTelemetry({
@@ -1903,8 +1906,8 @@ describe('North Star Vertical Slice #1 — Pacing, Ceremonies, Departures & Zero
     expect(totalSpokenCalls).toBe(0);
     expect(goFishHumanAskRivalSpoken).toBe(0);
     expect(bjDealerSpoken).toBe(0);
-    // Rich active PiP + Diagonal Split-Screen beats across multi-game sim
-    expect(totalPipReactBeats + totalDiagonalBeats).toBeGreaterThan(15);
+    // Stage 6 Sticky Stage: genuine showpiece PiP + Split-Screen beats without routine mid-turn ping-pong!
+    expect(totalPipReactBeats + totalDiagonalBeats).toBeGreaterThanOrEqual(5);
     expect(totalBeatsWithReactionMeta / Math.max(1, totalAllBeats)).toBeGreaterThan(0.5);
   });
 

@@ -16,6 +16,7 @@ import {
   type ActionStatementPhase,
   type ActionStatementSpec,
   type ActionStatementTone,
+  type GoFishExchangeBeatMeta,
   type SilentReactionExpression,
   type SilentReactionGlanceTarget,
   type SilentReactionTelemetry,
@@ -153,6 +154,16 @@ export interface BuildActionStatementInput {
   targetMascotId?: MascotId | null;
   rankLabel?: string;
   cardLabel?: string;
+  /** Stage 6 exact card IDs for +14mm arrival lift & golden rim glow. */
+  highlightCardIds?: string[];
+  /** Stage 6 inline visual card chips for 20–24px Hero Action Stage Plaque. */
+  inlineCardLabels?: string[];
+  /** Stage 6 difficulty-weighted non-robotic pre-action think budget (`750–1,950ms`). */
+  naturalThinkMs?: number;
+  /** Stage 6 calm post-action stillness hold (`1,350–1,850ms+`). */
+  postActionHoldMs?: number;
+  /** Stage 6 exact Go Fish 2-Beat exchange metadata (`Asker -> Target`, ZERO bounce-back!). */
+  goFishExchange?: GoFishExchangeBeatMeta;
   outcomeKind: ActionStatementOutcomeKind;
   phase?: ActionStatementPhase;
   tone?: ActionStatementTone;
@@ -182,6 +193,21 @@ export function createActionStatement(input: BuildActionStatementInput): ActionS
         : input.outcomeKind === 'special' || input.outcomeKind === 'ask' || input.outcomeKind === 'bet'
           ? 'gold'
           : 'cobalt');
+  const durationMs = Math.max(950, Math.round(input.durationMs ?? 1950));
+  const postActionHoldMs = Math.max(
+    950,
+    Math.round(input.postActionHoldMs ?? Math.min(2200, Math.max(1450, durationMs - 200))),
+  );
+  const highlightCardIds =
+    input.highlightCardIds && input.highlightCardIds.length > 0
+      ? [...input.highlightCardIds]
+      : undefined;
+  const inlineCardLabels =
+    input.inlineCardLabels && input.inlineCardLabels.length > 0
+      ? [...input.inlineCardLabels]
+      : input.cardLabel
+        ? input.cardLabel.split(/\s+/).filter(Boolean)
+        : undefined;
   return {
     seq: input.seq,
     gameId: input.gameId,
@@ -196,17 +222,27 @@ export function createActionStatement(input: BuildActionStatementInput): ActionS
     ...(input.targetMascotId !== undefined ? { targetMascotId: input.targetMascotId } : {}),
     ...(input.rankLabel ? { rankLabel: input.rankLabel } : {}),
     ...(input.cardLabel ? { cardLabel: input.cardLabel } : {}),
+    ...(highlightCardIds ? { highlightCardIds } : {}),
+    ...(inlineCardLabels ? { inlineCardLabels } : {}),
+    ...(input.naturalThinkMs !== undefined ? { naturalThinkMs: Math.round(input.naturalThinkMs) } : {}),
+    postActionHoldMs,
+    ...(input.goFishExchange ? { goFishExchange: input.goFishExchange } : {}),
     outcomeKind: input.outcomeKind,
     phase,
     tone,
     triggerDiagonalSplit: Boolean(input.triggerDiagonalSplit),
-    durationMs: Math.max(950, Math.round(input.durationMs ?? 1950)),
+    durationMs,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Per-Game Crisp Statement Builders (ALL 8 Games — Zero Word Salad!)
 // ---------------------------------------------------------------------------
+
+function formatRankPluralShout(rank: Rank): string {
+  const full = RANK_PLURAL_FULL[rank];
+  return /^\d/.test(full) ? full : full.toUpperCase();
+}
 
 export function buildGoFishAskStatement(params: {
   seq: number;
@@ -221,7 +257,7 @@ export function buildGoFishAskStatement(params: {
   isHumanAsking?: boolean;
   callHook?: boolean;
 }): ActionStatementSpec {
-  const rankFull = RANK_PLURAL_FULL[params.rank];
+  const rankFull = formatRankPluralShout(params.rank);
   const rankShort = RANK_PLURAL_SHORT[params.rank];
   const actorU = cleanSpeakerUpper(params.actorName, 8);
   const targetU = cleanSpeakerUpper(params.targetName, 8);
@@ -233,40 +269,37 @@ export function buildGoFishAskStatement(params: {
   if (params.callHook) {
     if (params.isAskingHuman) {
       headline = pickFit([
-        `HOOK ×2! ${actorU}: "Got any ${rankFull}?"`,
-        `HOOK ×2! ${actorU}: "Got any ${rankShort}?"`,
-        `HOOK ×2! ${actorU} asks ${rankFull}`,
+        `HOOK ×2! ${actorU} ▸ YOU: "${rankFull}?"`,
+        `HOOK ×2! ${actorU} ▸ YOU: ${rankShort}?`,
       ]);
     } else if (params.isHumanAsking) {
       headline = pickFit([
-        `HOOK ×2! YOU → ${targetU}: ${rankFull}?`,
-        `HOOK ×2! YOU → ${targetU}: ${rankShort}?`,
+        `HOOK ×2! YOU ▸ ${targetU}: "${rankFull}?"`,
+        `HOOK ×2! YOU ▸ ${targetU}: ${rankShort}?`,
       ]);
     } else {
       headline = pickFit([
-        `HOOK ×2! ${actorU} → ${targetU}: ${rankFull}?`,
-        `HOOK ×2! ${actorU} → ${targetU}: ${rankShort}?`,
+        `HOOK ×2! ${actorU} ▸ ${targetU}: "${rankFull}?"`,
+        `HOOK ×2! ${actorU} ▸ ${targetU}: ${rankShort}?`,
       ]);
     }
   } else if (params.isAskingHuman) {
     headline = pickFit([
-      `${actorU}: "Do you have any ${rankFull}?"`,
-      `${actorU}: "Got any ${rankFull}?"`,
-      `${actorU}: "Got any ${rankShort}?"`,
+      `${actorU} ▸ YOU: "GOT ANY ${rankFull}?"`,
+      `${actorU} ▸ YOU: "GOT ANY ${rankShort}?"`,
+      `${actorU} ▸ YOU: "${rankFull}?"`,
     ]);
   } else if (params.isHumanAsking) {
     headline = pickFit([
-      `YOU → ${targetU}: "Do you have any ${rankFull}?"`,
-      `YOU → ${targetU}: "Got any ${rankFull}?"`,
-      `YOU → ${targetU}: "Got any ${rankShort}?"`,
-      `YOU → ${targetU}: ${rankFull}?`,
+      `YOU ▸ ${targetU}: "GOT ANY ${rankFull}?"`,
+      `YOU ▸ ${targetU}: "GOT ANY ${rankShort}?"`,
+      `YOU ▸ ${targetU}: "${rankFull}?"`,
     ]);
   } else {
     headline = pickFit([
-      `${actorU} → ${targetU}: "Do you have any ${rankFull}?"`,
-      `${actorU} → ${targetU}: "Got any ${rankFull}?"`,
-      `${actorU} → ${targetU}: "Got any ${rankShort}?"`,
-      `${actorU} → ${targetU}: ${rankFull}?`,
+      `${actorU} ▸ ${targetU}: "GOT ANY ${rankFull}?"`,
+      `${actorU} ▸ ${targetU}: "GOT ANY ${rankShort}?"`,
+      `${actorU} ▸ ${targetU}: "${rankFull}?"`,
     ]);
   }
   return createActionStatement({
@@ -281,13 +314,24 @@ export function buildGoFishAskStatement(params: {
     targetName: params.targetName,
     targetMascotId: params.targetMascotId,
     rankLabel: rankFull,
+    inlineCardLabels: [RANK_SHORT[params.rank]],
+    goFishExchange: {
+      beat: 'ask',
+      askerSeatId: params.actorSeatId,
+      targetSeatId: params.targetSeatId,
+      askedRank: params.rank,
+      transferredCards: [],
+      wentFishing: false,
+      isAskingHuman: params.isAskingHuman,
+    },
     outcomeKind: 'ask',
     phase: 'action',
     tone: params.callHook ? 'crimson' : 'gold',
-    // ONLY CPU-vs-CPU asks (and non-Hero-reply Hook x2 calls) trigger Diagonal Split-Screen.
-    // Whenever a rival asks Hero (`isAskingHuman`), NEVER hijack Plate 07 reply buttons & glowing cards!
-    triggerDiagonalSplit: !params.isAskingHuman && (!params.isHumanAsking || Boolean(params.callHook)),
-    durationMs: params.isAskingHuman ? 2800 : 1850,
+    // Stage 6 Law 1 & Law 2: Routine CPU-vs-CPU asks use clean 2-Beat `0°` Asker -> Target single cut
+    // (ZERO diagonal split ping-pong!). Only high-stakes Hook ×2 calls on non-Hero-reply trigger diagonal split!
+    triggerDiagonalSplit: Boolean(params.callHook && !params.isAskingHuman),
+    durationMs: params.isAskingHuman ? 2800 : 1900,
+    postActionHoldMs: params.isAskingHuman ? 2400 : 1850,
   });
 }
 
@@ -301,6 +345,8 @@ export function buildGoFishResponseStatement(params: {
   responderMascotId?: MascotId | null;
   rank: Rank;
   cardsGivenCount: number;
+  /** Stage 6 exact transferred cards for face-up flight, inline chips & arrival glow! */
+  transferredCards?: Card[];
   meldFormedKind?: 'book' | 'trio' | 'cap_fourth' | null;
   meldRank?: Rank;
   hookOutcome?: 'win' | 'loss' | null;
@@ -312,37 +358,35 @@ export function buildGoFishResponseStatement(params: {
   const rankSing = RANK_SHORT[params.rank];
   const respU = cleanSpeakerUpper(params.responderName, 9);
   const isMiss = params.cardsGivenCount <= 0;
+  const movedCards = params.transferredCards ?? [];
+  const cardBadges = movedCards.map(formatStatementCard);
+  const highlightCardIds = movedCards.map((c) => c.id);
   let headline: string;
   if (isMiss) {
     if (params.hookOutcome === 'loss') {
-      headline = `HOOK ×2 BUST! ${respU}: "Go Fish!"`;
+      headline = `HOOK ×2 BUST! ${respU}: "GO FISH!"`;
     } else {
-      const withRank = `${respU}: "Go Fish!" (No ${rankFull})`;
-      headline = withRank.length <= ACTION_STATEMENT_MAX_CHARS ? withRank : `${respU}: "Go Fish!"`;
+      headline = `${respU}: "GO FISH!"`;
     }
   } else if (params.cardsGivenCount === 1) {
-    const verb = respU === 'YOU' ? 'give' : 'gives';
+    const verb = respU === 'YOU' ? 'GIVE' : 'GIVES';
     if (params.hookOutcome === 'win') {
-      headline = `HOOK ×2 HIT! ${respU} ${verb} one ${rankSing}!`;
+      headline = `HOOK ×2 HIT! ${respU} ${verb} ONE ${rankSing}!`;
     } else if (params.isMemorySnipe) {
-      const full = `MEMORY SNIPE! ${respU} ${verb} one ${rankSing}!`;
-      headline = full.length <= ACTION_STATEMENT_MAX_CHARS ? full : `SNIPED! ${respU} ${verb} one ${rankSing}!`;
+      headline = `SNIPED! ${respU} ${verb} ONE ${rankSing}!`;
     } else {
-      headline = `${respU} ${verb} one ${rankSing}!`;
+      headline = `${respU} ${verb} ONE ${rankSing}!`;
     }
   } else {
-    const word = COUNT_WORDS[params.cardsGivenCount] ?? String(params.cardsGivenCount);
-    const verb = respU === 'YOU' ? 'give' : 'gives';
+    const word = (COUNT_WORDS[params.cardsGivenCount] ?? String(params.cardsGivenCount)).toUpperCase();
+    const verb = respU === 'YOU' ? 'GIVE' : 'GIVES';
+    const rankShout = formatRankPluralShout(params.rank);
     if (params.hookOutcome === 'win') {
-      headline = `HOOK ×2 HIT! ${respU} ${verb} ${word} ${rankFull}!`;
+      headline = `HOOK ×2 HIT! ${respU} ${verb} ${word} ${rankShout}!`;
     } else if (params.isMemorySnipe) {
-      const full = `MEMORY SNIPE! ${respU} ${verb} ${word} ${rankFull}!`;
-      headline =
-        full.length <= ACTION_STATEMENT_MAX_CHARS
-          ? full
-          : `SNIPED! ${respU} ${verb} ${word} ${rankFull}!`;
+      headline = `SNIPED! ${respU} ${verb} ${word} ${rankShout}!`;
     } else {
-      headline = `${respU} ${verb} ${word} ${rankFull}!`;
+      headline = `${respU} ${verb} ${word} ${rankShout}!`;
     }
   }
   let responseHeadline: string | undefined;
@@ -352,18 +396,17 @@ export function buildGoFishResponseStatement(params: {
     const pen = params.hookDeltaPts ? Math.abs(params.hookDeltaPts) : 20;
     responseHeadline = `HOOK ×2 BUST! (-${pen})`;
   } else if (params.meldFormedKind === 'book') {
-    const mr = RANK_PLURAL_FULL[params.meldRank ?? params.rank];
-    responseHeadline = `BOOK! Four ${mr}`;
+    const mr = formatRankPluralShout(params.meldRank ?? params.rank);
+    responseHeadline = `BOOK! FOUR ${mr}!`;
   } else if (params.meldFormedKind === 'trio') {
-    const mr = RANK_PLURAL_FULL[params.meldRank ?? params.rank];
-    responseHeadline = `TRIO! Three ${mr}`;
+    const mr = formatRankPluralShout(params.meldRank ?? params.rank);
+    responseHeadline = `TRIO! THREE ${mr}!`;
   } else if (params.meldFormedKind === 'cap_fourth') {
-    const mr = RANK_PLURAL_FULL[params.meldRank ?? params.rank];
-    responseHeadline = `CAPPED! Four ${mr}`;
+    const mr = formatRankPluralShout(params.meldRank ?? params.rank);
+    responseHeadline = `CAPPED! FOUR ${mr}!`;
   } else if (!isMiss && params.isMemorySnipe) {
-    responseHeadline = 'SNIPED FROM PUBLIC MEMORY!';
+    responseHeadline = 'MEMORY SNIPE!';
   }
-  const isCpuVsCpu = params.askerSeatId !== 'human' && params.responderSeatId !== 'human';
   return createActionStatement({
     seq: params.seq,
     gameId: 'go_fish',
@@ -376,6 +419,18 @@ export function buildGoFishResponseStatement(params: {
     targetName: params.askerName,
     targetMascotId: params.askerMascotId,
     rankLabel: rankFull,
+    cardLabel: cardBadges.length > 0 ? cardBadges.join(' ') : undefined,
+    highlightCardIds,
+    inlineCardLabels: cardBadges.length > 0 ? cardBadges : [RANK_SHORT[params.rank]],
+    goFishExchange: {
+      beat: isMiss ? 'reply_miss' : 'reply_hit',
+      askerSeatId: params.askerSeatId,
+      targetSeatId: params.responderSeatId,
+      askedRank: params.rank,
+      transferredCards: movedCards,
+      wentFishing: isMiss,
+      isAskingHuman: params.responderSeatId === 'human',
+    },
     outcomeKind:
       params.hookOutcome === 'loss'
         ? 'loss'
@@ -389,10 +444,10 @@ export function buildGoFishResponseStatement(params: {
         : isMiss
           ? 'cobalt'
           : 'emerald',
-    // ONLY CPU-vs-CPU responses (or Hook x2 outcomes) trigger Diagonal Split-Screen;
-    // Hero-asks-Rival responses keep Gus's face clean and immediately allow Hero's bonus turn without a slash bar!
-    triggerDiagonalSplit: isCpuVsCpu || Boolean(params.hookOutcome),
-    durationMs: responseHeadline ? 2300 : 1850,
+    // Stage 6 Law 1 & Law 2: Beat 2 makes ONE clean straight-on cut to Responder (ZERO diagonal split unless Hook ×2)!
+    triggerDiagonalSplit: Boolean(params.hookOutcome),
+    durationMs: responseHeadline ? 2350 : 2000,
+    postActionHoldMs: responseHeadline ? 2100 : 1950,
   });
 }
 
@@ -403,6 +458,8 @@ export function buildGoFishPondStatement(params: {
   actorMascotId?: MascotId | null;
   targetSeatId?: string | null;
   targetName?: string | null;
+  drawnCard?: Card;
+  meldCards?: Card[];
   caughtOnLineRank?: Rank | null;
   meldFormedKind?: 'book' | 'trio' | 'cap_fourth' | null;
   meldRank?: Rank;
@@ -416,35 +473,42 @@ export function buildGoFishPondStatement(params: {
   let outcomeKind: ActionStatementOutcomeKind = 'play';
   if (params.meldFormedKind === 'cap_fourth' && params.meldRank) {
     const rs = RANK_SHORT[params.meldRank];
-    const capVerb = isYou ? 'cap' : 'caps';
+    const capVerb = isYou ? 'CAP' : 'CAPS';
     const ptsSuffix = params.capPoints ? ` (+${params.capPoints})` : '';
-    headline = `${actorU} ${capVerb} 4th ${rs}!${ptsSuffix}`;
+    headline = `${actorU} ${capVerb} 4TH ${rs}!${ptsSuffix}`;
     tone = 'emerald';
     outcomeKind = 'special';
   } else if (params.meldFormedKind && params.meldRank) {
-    const mr = RANK_PLURAL_FULL[params.meldRank];
-    const layVerb = isYou ? 'lay' : 'lays';
+    const mr = formatRankPluralShout(params.meldRank);
+    const layVerb = isYou ? 'LAY' : 'LAYS';
     headline =
       params.meldFormedKind === 'book'
-        ? `BOOK! ${actorU} ${layVerb} four ${mr}`
-        : `TRIO! ${actorU} ${layVerb} three ${mr}`;
+        ? `BOOK! ${actorU} ${layVerb} FOUR ${mr}`
+        : `TRIO! ${actorU} ${layVerb} THREE ${mr}`;
     tone = 'emerald';
     outcomeKind = 'special';
   } else if (params.caughtOnLineRank) {
     const rs = RANK_SHORT[params.caughtOnLineRank];
-    headline = `${actorU} fished ${rs}! ${isYou ? 'Go again' : 'Goes again'}`;
+    headline = `${actorU} FISHED ${rs}! ${isYou ? 'GO AGAIN' : 'GOES AGAIN'}`;
     tone = 'emerald';
     outcomeKind = 'special';
   } else if (params.refilledCount && params.refilledCount > 0) {
-    const refillVerb = isYou ? 'refill' : 'refills';
-    const cWord = params.refilledCount === 1 ? '1 card' : `${params.refilledCount} cards`;
-    headline = `${actorU} ${refillVerb} ${cWord} from pond`;
+    const refillVerb = isYou ? 'REFILL' : 'REFILLS';
+    const cWord = params.refilledCount === 1 ? '1 CARD' : `${params.refilledCount} CARDS`;
+    headline = `${actorU} ${refillVerb} ${cWord}`;
     tone = 'gold';
     outcomeKind = 'special';
   } else {
-    const verb = isYou ? 'draw' : 'draws';
-    headline = `${actorU} ${verb} from the pond`;
+    const verb = isYou ? 'DRAW' : 'DRAWS';
+    headline = `${actorU} ${verb} FROM POND`;
   }
+  const hiCards = params.meldCards?.length
+    ? params.meldCards
+    : params.drawnCard
+      ? [params.drawnCard]
+      : [];
+  const askedRank: Rank =
+    params.caughtOnLineRank ?? params.meldRank ?? params.drawnCard?.rank ?? 2;
   return createActionStatement({
     seq: params.seq,
     gameId: 'go_fish',
@@ -459,12 +523,27 @@ export function buildGoFishPondStatement(params: {
       : params.meldRank
         ? RANK_PLURAL_FULL[params.meldRank]
         : undefined,
+    highlightCardIds: hiCards.map((c) => c.id),
+    inlineCardLabels: params.meldCards?.length
+      ? params.meldCards.slice(0, 4).map(formatStatementCard)
+      : params.caughtOnLineRank
+        ? [RANK_SHORT[params.caughtOnLineRank]]
+        : undefined,
+    goFishExchange: {
+      beat: 'pond_draw',
+      askerSeatId: params.actorSeatId,
+      targetSeatId: params.targetSeatId ?? 'pond',
+      askedRank,
+      transferredCards: hiCards,
+      wentFishing: true,
+      isAskingHuman: false,
+    },
     outcomeKind,
     phase: 'result',
     tone,
-    // Single-player pond draws/melds never have 2 duelists — keep clean overhead/monitor framing!
     triggerDiagonalSplit: false,
-    durationMs: params.meldFormedKind === 'cap_fourth' ? 2250 : 1750,
+    durationMs: params.meldFormedKind ? 2250 : 1800,
+    postActionHoldMs: params.meldFormedKind ? 1950 : 1650,
   });
 }
 
@@ -496,20 +575,20 @@ export function buildPokerActionStatement(params: {
       break;
     case 'RAISE':
       if (params.isThreeBet) {
-        headline = `${actorU} ${isYou ? '3-BET' : '3-BETS'} ${amt}!`.trim();
+        headline = `${actorU} ${isYou ? '3-BET TO' : '3-BETS TO'} ${amt}!`.trim();
         tone = 'crimson';
-        triggerDiagonalSplit = true;
+        // Stage 6 Sticky Stage: stay locked on studio monitor wall during betting! Only ALL-IN cuts camera!
+        triggerDiagonalSplit = false;
       } else {
-        headline = `${actorU} ${isYou ? 'RAISE' : 'RAISES'} ${amt}`.trim();
+        headline = `${actorU} ${isYou ? 'RAISE TO' : 'RAISES TO'} ${amt}`.trim();
         tone = 'gold';
-        // Reserve diagonal split for substantial raises, never routine min-opens!
-        triggerDiagonalSplit = Boolean(params.amountChips && params.amountChips >= 75);
+        triggerDiagonalSplit = false;
       }
       break;
     case 'BET':
       headline = `${actorU} ${isYou ? 'BET' : 'BETS'} ${amt}`.trim();
       tone = 'gold';
-      triggerDiagonalSplit = Boolean(params.amountChips && params.amountChips >= 100);
+      triggerDiagonalSplit = false;
       break;
     case 'CALL':
       headline = `${actorU} ${isYou ? 'CALL' : 'CALLS'} ${amt}`.trim();
@@ -525,14 +604,12 @@ export function buildPokerActionStatement(params: {
       tone = 'cobalt';
       break;
   }
-  const streetBadges = params.streetAdvanced
-    ? (params.streetAdvanced.street === 'flop'
-        ? params.streetAdvanced.cards.slice(-3)
-        : params.streetAdvanced.cards.slice(-1)
-      )
-        .map(formatStatementCard)
-        .join(' ')
-    : undefined;
+  const streetCards = params.streetAdvanced
+    ? params.streetAdvanced.street === 'flop'
+      ? params.streetAdvanced.cards.slice(-3)
+      : params.streetAdvanced.cards.slice(-1)
+    : [];
+  const streetBadges = streetCards.length > 0 ? streetCards.map(formatStatementCard).join(' ') : undefined;
   const responseHeadline =
     params.streetAdvanced && streetBadges
       ? `${params.streetAdvanced.street.toUpperCase()}: ${streetBadges}`
@@ -549,11 +626,15 @@ export function buildPokerActionStatement(params: {
     targetName: params.targetName,
     targetMascotId: params.targetMascotId,
     cardLabel: streetBadges,
+    highlightCardIds: streetCards.map((c) => c.id),
+    inlineCardLabels: streetCards.map(formatStatementCard),
     outcomeKind: 'bet',
     phase: 'action',
     tone,
-    triggerDiagonalSplit: triggerDiagonalSplit || params.streetAdvanced?.street === 'river',
-    durationMs: triggerDiagonalSplit || responseHeadline ? 2100 : 1550,
+    // Stage 6 Sticky Stage: ONLY ALL-IN triggers split-screen; routine raises/bets/rivers keep monitor wall rock-solid!
+    triggerDiagonalSplit,
+    durationMs: triggerDiagonalSplit || responseHeadline ? 2150 : 1750,
+    postActionHoldMs: triggerDiagonalSplit ? 1850 : 1550,
   });
 }
 
@@ -563,9 +644,8 @@ export function buildPokerStreetStatement(params: {
   cards: Card[];
 }): ActionStatementSpec {
   const streetU = params.street.toUpperCase();
-  const badges = (params.street === 'flop' ? params.cards.slice(-3) : params.cards.slice(-1))
-    .map(formatStatementCard)
-    .join(' ');
+  const streetCards = params.street === 'flop' ? params.cards.slice(-3) : params.cards.slice(-1);
+  const badges = streetCards.map(formatStatementCard).join(' ');
   return createActionStatement({
     seq: params.seq,
     gameId: 'poker_holdem',
@@ -573,11 +653,15 @@ export function buildPokerStreetStatement(params: {
     actorSeatId: 'dealer',
     actorName: 'Dealer',
     cardLabel: badges,
+    highlightCardIds: streetCards.map((c) => c.id),
+    inlineCardLabels: streetCards.map(formatStatementCard),
     outcomeKind: 'special',
     phase: 'result',
     tone: 'gold',
-    triggerDiagonalSplit: params.street === 'river',
-    durationMs: 2000,
+    // Stage 6 Sticky Stage: Dealing Flop/Turn/River stays cleanly on the locked board view!
+    triggerDiagonalSplit: false,
+    durationMs: 2050,
+    postActionHoldMs: 1750,
   });
 }
 
@@ -629,11 +713,12 @@ export function buildBlackjackActionStatement(params: {
       break;
     case 'BUST':
       headline = tot
-        ? `${who}${handTag} ${isYou ? 'BUST' : 'BUSTS'} (${tot})`
+        ? `${who}${handTag} ${isYou ? 'BUST' : 'BUSTS'} (${tot})!`
         : `${who}${handTag} ${isYou ? 'BUST' : 'BUSTS'}!`;
       tone = 'crimson';
       outcomeKind = params.isDealer ? 'win' : 'loss';
-      triggerDiagonalSplit = true;
+      // Stage 6 Sticky Stage: Blackjack stays locked 0° on Dealer + Felt through routine Dealer hits/busts!
+      triggerDiagonalSplit = false;
       break;
     case 'DOUBLE_FLIP':
       if (tot && Number.parseInt(tot, 10) > 21) {
@@ -653,10 +738,16 @@ export function buildBlackjackActionStatement(params: {
       triggerDiagonalSplit = true;
       break;
     case 'REVEAL':
-      headline = tot ? `DEALER FLIPS → ${tot}` : `DEALER REVEALS`;
+      headline =
+        cLabel && tot
+          ? `DEALER FLIPS ${cLabel} → ${tot}`
+          : tot
+            ? `DEALER FLIPS → ${tot}`
+            : `DEALER FLIPS HOLE CARD`;
       tone = 'gold';
       outcomeKind = 'special';
-      triggerDiagonalSplit = true;
+      // Stage 6 Sticky Stage: stay locked on 0° Dealer + Felt for calm readable card-by-card reveal!
+      triggerDiagonalSplit = false;
       break;
     case 'PEEK_SAFE':
       headline = 'DEALER PEEKS — NO 21';
@@ -665,9 +756,12 @@ export function buildBlackjackActionStatement(params: {
       triggerDiagonalSplit = false;
       break;
     case 'HIT':
-      headline = tot
-        ? `${who}${handTag} ${isYou ? 'HIT' : 'HITS'} → ${tot}`
-        : `${who}${handTag} ${isYou ? 'HIT' : 'HITS'}`;
+      headline =
+        cLabel && tot
+          ? `${who}${handTag} ${isYou ? 'HIT' : 'HITS'} ${cLabel} → ${tot}`
+          : tot
+            ? `${who}${handTag} ${isYou ? 'HIT' : 'HITS'} → ${tot}`
+            : `${who}${handTag} ${isYou ? 'HIT' : 'HITS'}`;
       tone = params.isDealer ? 'gold' : 'cobalt';
       break;
     case 'STAND':
@@ -720,6 +814,8 @@ export function buildBlackjackActionStatement(params: {
     actorMascotId: params.actorMascotId,
     targetSeatId: params.isDealer ? 'human' : 'dealer',
     cardLabel: cLabel || undefined,
+    highlightCardIds: params.card ? [params.card.id] : undefined,
+    inlineCardLabels: cLabel ? [cLabel] : undefined,
     outcomeKind,
     phase:
       params.actionKind === 'BUST' ||
@@ -733,8 +829,9 @@ export function buildBlackjackActionStatement(params: {
       params.actionKind === 'PEEK_SAFE'
         ? 1150
         : triggerDiagonalSplit
-          ? 2050
-          : 1650,
+          ? 2150
+          : 1850,
+    postActionHoldMs: params.actionKind === 'PEEK_SAFE' ? 1150 : 1700,
   });
 }
 
@@ -746,11 +843,14 @@ export function buildHeartsActionStatement(params: {
   targetSeatId?: string | null;
   targetName?: string | null;
   card?: Card;
+  /** Stage 6: true when this card opens a brand-new trick (`CLEO LEADS 4♣`). */
+  isTrickLead?: boolean;
   heartsBroken?: boolean;
   /** True ONLY in the Jack-of-Diamonds (-10) variant — Classic Hearts scores J♦ as 0! */
   isJackDiamondsVariant?: boolean;
   trickWinnerName?: string;
   trickPoints?: number;
+  winningCard?: Card;
   specialEvent?: 'PASS_EXCHANGE' | 'TRAM_CLAIM' | 'SHOOT_THE_MOON';
   passDirection?: 'left' | 'right' | 'across';
 }): ActionStatementSpec {
@@ -770,7 +870,8 @@ export function buildHeartsActionStatement(params: {
       phase: 'result',
       tone: isYou ? 'emerald' : 'crimson',
       triggerDiagonalSplit: true,
-      durationMs: 2600,
+      durationMs: 2650,
+      postActionHoldMs: 2100,
     });
   }
   if (params.specialEvent === 'TRAM_CLAIM') {
@@ -785,7 +886,8 @@ export function buildHeartsActionStatement(params: {
       phase: 'result',
       tone: 'emerald',
       triggerDiagonalSplit: true,
-      durationMs: 2200,
+      durationMs: 2250,
+      postActionHoldMs: 1850,
     });
   }
   if (params.specialEvent === 'PASS_EXCHANGE') {
@@ -803,28 +905,35 @@ export function buildHeartsActionStatement(params: {
       phase: 'action',
       tone: 'gold',
       triggerDiagonalSplit: false,
-      durationMs: 1750,
+      durationMs: 1850,
+      postActionHoldMs: 1550,
     });
   }
   if (params.trickWinnerName !== undefined) {
     const winU = cleanSpeakerUpper(params.trickWinnerName, 9);
     const pts = params.trickPoints ?? 0;
     const ptsTag = pts > 0 ? ` (+${pts})` : pts < 0 ? ` (${pts})` : '';
-    const verb = winU === 'YOU' ? 'win' : 'wins';
+    const verb = winU === 'YOU' ? 'WIN' : 'WINS';
+    const winLabel = params.winningCard ? formatStatementCard(params.winningCard) : undefined;
     return createActionStatement({
       seq: params.seq,
       gameId: 'hearts',
-      headline: `${winU} ${verb} trick${ptsTag}`,
+      headline: `${winU} ${verb} TRICK${ptsTag}`,
       actorSeatId: params.actorSeatId,
       actorName: params.trickWinnerName,
       actorMascotId: params.actorMascotId,
       targetSeatId: params.targetSeatId,
       targetName: params.targetName,
+      cardLabel: winLabel,
+      highlightCardIds: params.winningCard ? [params.winningCard.id] : undefined,
+      inlineCardLabels: winLabel ? [winLabel] : undefined,
       outcomeKind: pts > 0 ? 'loss' : 'win',
       phase: 'result',
       tone: pts >= 13 ? 'crimson' : pts > 0 ? 'gold' : 'emerald',
-      triggerDiagonalSplit: pts >= 4 || pts < 0,
-      durationMs: pts >= 13 ? 2350 : 1800,
+      // Stage 6 Sticky Stage: stay locked on 3-Up monitors + felt across trick resolutions (only Q♠/Moon cuts)!
+      triggerDiagonalSplit: false,
+      durationMs: pts >= 13 ? 2350 : 1850,
+      postActionHoldMs: pts >= 13 ? 1950 : 1650,
     });
   }
   const cLabel = params.card ? formatStatementCard(params.card) : '';
@@ -833,16 +942,22 @@ export function buildHeartsActionStatement(params: {
     Boolean(params.isJackDiamondsVariant) &&
     params.card?.suit === 'diamonds' &&
     params.card?.rank === 11;
-  const verb = isYou ? 'play' : 'plays';
+  const playVerb = params.isTrickLead
+    ? isYou
+      ? 'LEAD'
+      : 'LEADS'
+    : isYou
+      ? 'PLAY'
+      : 'PLAYS';
   let headline: string;
   if (isQSpade) {
-    headline = `${actorU} ${isYou ? 'DROP' : 'DROPS'} Q♠ · +13 PENALTY!`;
+    headline = `${actorU} ${isYou ? 'DROP' : 'DROPS'} Q♠ (+13!)`;
   } else if (params.heartsBroken) {
     headline = `HEARTS BROKEN! (${cLabel})`;
   } else if (isJDiamond) {
-    headline = `${actorU} ${verb} J♦ (-10)`;
+    headline = `${actorU} ${playVerb} J♦ (-10)`;
   } else {
-    headline = `${actorU} ${verb} ${cLabel}`.trim();
+    headline = `${actorU} ${playVerb} ${cLabel}`.trim();
   }
   return createActionStatement({
     seq: params.seq,
@@ -854,11 +969,15 @@ export function buildHeartsActionStatement(params: {
     targetSeatId: params.targetSeatId,
     targetName: params.targetName,
     cardLabel: cLabel || undefined,
+    highlightCardIds: params.card ? [params.card.id] : undefined,
+    inlineCardLabels: cLabel ? [cLabel] : undefined,
     outcomeKind: isQSpade || params.heartsBroken || isJDiamond ? 'special' : 'play',
     phase: 'action',
     tone: isQSpade ? 'crimson' : params.heartsBroken ? 'gold' : isJDiamond ? 'emerald' : 'cobalt',
-    triggerDiagonalSplit: Boolean(isQSpade || params.heartsBroken || isJDiamond),
-    durationMs: isQSpade || params.heartsBroken ? 2250 : 1550,
+    // Stage 6 Sticky Stage: ONLY Q♠ dump triggers dramatic split; normal leads/plays stay locked on 3-Up monitors!
+    triggerDiagonalSplit: Boolean(isQSpade),
+    durationMs: isQSpade || params.heartsBroken ? 2250 : 1700,
+    postActionHoldMs: isQSpade ? 1900 : 1500,
   });
 }
 
@@ -898,7 +1017,7 @@ export function buildCrazyEightsActionStatement(params: {
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
-      headline: `${actorU} ${isYou ? 'pass' : 'passes'} after draw`,
+      headline: `${actorU} ${isYou ? 'PASS' : 'PASSES'}`,
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
@@ -906,7 +1025,8 @@ export function buildCrazyEightsActionStatement(params: {
       phase: 'action',
       tone: 'cobalt',
       triggerDiagonalSplit: false,
-      durationMs: 1500,
+      durationMs: 1650,
+      postActionHoldMs: 1450,
     });
   }
   if (params.cardsLeft === 1 && !params.drewCardsCount) {
@@ -921,36 +1041,43 @@ export function buildCrazyEightsActionStatement(params: {
       targetSeatId: params.targetSeatId,
       targetName: params.targetName,
       cardLabel: cLabel,
+      highlightCardIds: params.card ? [params.card.id] : undefined,
+      inlineCardLabels: cLabel ? [cLabel] : undefined,
       outcomeKind: 'special',
       phase: 'action',
       tone: 'crimson',
-      triggerDiagonalSplit: true,
+      // Stage 6 Sticky Stage: keep 2-Up/3-Up monitor wall locked without mid-turn bounce!
+      triggerDiagonalSplit: false,
       durationMs: 2150,
+      postActionHoldMs: 1800,
     });
   }
   if (params.declaredWildSuit && params.card) {
     const cLabel = formatStatementCard(params.card);
-    const verb = isYou ? 'play' : 'plays';
+    const verb = isYou ? 'PLAY' : 'PLAYS';
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
-      headline: `${actorU} ${verb} ${cLabel} → ${formatStatementSuitUpper(params.declaredWildSuit)}`,
+      headline: `${actorU} ${verb} ${cLabel} — ${formatStatementSuitUpper(params.declaredWildSuit)}`,
       actorSeatId: params.actorSeatId,
       actorName: params.actorName,
       actorMascotId: params.actorMascotId,
       targetSeatId: params.targetSeatId,
       targetName: params.targetName,
       cardLabel: cLabel,
+      highlightCardIds: [params.card.id],
+      inlineCardLabels: [cLabel, SUIT_GLYPHS[params.declaredWildSuit]],
       outcomeKind: 'special',
       phase: 'action',
       tone: 'gold',
-      triggerDiagonalSplit: true,
+      triggerDiagonalSplit: false,
       durationMs: 2150,
+      postActionHoldMs: 1800,
     });
   }
   if (params.drawPenaltyStacked && params.drawPenaltyStacked >= 2 && params.card) {
     const cLabel = formatStatementCard(params.card);
-    const verb = isYou ? 'play' : 'plays';
+    const verb = isYou ? 'PLAY' : 'PLAYS';
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
@@ -961,11 +1088,14 @@ export function buildCrazyEightsActionStatement(params: {
       targetSeatId: params.targetSeatId,
       targetName: params.targetName,
       cardLabel: cLabel,
+      highlightCardIds: [params.card.id],
+      inlineCardLabels: [cLabel],
       outcomeKind: 'special',
       phase: 'action',
       tone: 'crimson',
-      triggerDiagonalSplit: true,
+      triggerDiagonalSplit: params.drawPenaltyStacked >= 4,
       durationMs: 2150,
+      postActionHoldMs: 1800,
     });
   }
   if (
@@ -973,7 +1103,7 @@ export function buildCrazyEightsActionStatement(params: {
     params.card
   ) {
     const cLabel = formatStatementCard(params.card);
-    const verb = isYou ? 'play' : 'plays';
+    const verb = isYou ? 'PLAY' : 'PLAYS';
     const tag = params.specialRule === 'QUEEN_SKIP' ? 'SKIP!' : 'REVERSE!';
     return createActionStatement({
       seq: params.seq,
@@ -985,16 +1115,19 @@ export function buildCrazyEightsActionStatement(params: {
       targetSeatId: params.targetSeatId,
       targetName: params.targetName,
       cardLabel: cLabel,
+      highlightCardIds: [params.card.id],
+      inlineCardLabels: [cLabel],
       outcomeKind: 'special',
       phase: 'action',
       tone: 'gold',
       triggerDiagonalSplit: false,
       durationMs: 2050,
+      postActionHoldMs: 1700,
     });
   }
   if (params.drewCardsCount && params.drewCardsCount > 0) {
-    const verb = isYou ? 'draw' : 'draws';
-    const noun = params.drewCardsCount === 1 ? 'a card' : `${params.drewCardsCount} cards`;
+    const verb = isYou ? 'DRAW' : 'DRAWS';
+    const noun = params.drewCardsCount === 1 ? '1' : `${params.drewCardsCount}`;
     return createActionStatement({
       seq: params.seq,
       gameId: 'crazy_eights',
@@ -1006,11 +1139,12 @@ export function buildCrazyEightsActionStatement(params: {
       phase: 'action',
       tone: 'cobalt',
       triggerDiagonalSplit: false,
-      durationMs: 1550,
+      durationMs: 1700,
+      postActionHoldMs: 1500,
     });
   }
   const cLabel = params.card ? formatStatementCard(params.card) : '';
-  const verb = isYou ? 'play' : 'plays';
+  const verb = isYou ? 'PLAY' : 'PLAYS';
   return createActionStatement({
     seq: params.seq,
     gameId: 'crazy_eights',
@@ -1019,11 +1153,14 @@ export function buildCrazyEightsActionStatement(params: {
     actorName: params.actorName,
     actorMascotId: params.actorMascotId,
     cardLabel: cLabel || undefined,
+    highlightCardIds: params.card ? [params.card.id] : undefined,
+    inlineCardLabels: cLabel ? [cLabel] : undefined,
     outcomeKind: 'play',
     phase: 'action',
     tone: 'cobalt',
     triggerDiagonalSplit: false,
-    durationMs: 1550,
+    durationMs: 1750,
+    postActionHoldMs: 1550,
   });
 }
 
@@ -1088,7 +1225,7 @@ export function buildGinRummyActionStatement(params: {
     case 'KNOCK':
       headline =
         params.deadwoodPts !== undefined
-          ? `${actorU} ${isYou ? 'KNOCK' : 'KNOCKS'} (${params.deadwoodPts} pts)`
+          ? `${actorU} ${isYou ? 'KNOCK' : 'KNOCKS'} (${params.deadwoodPts} PTS)`
           : `${actorU} ${isYou ? 'KNOCK' : 'KNOCKS'}!`;
       if (params.layoffCount && params.layoffCount > 0) {
         responseHeadline = `${params.layoffCount} LAID OFF AT SHOWDOWN`;
@@ -1099,24 +1236,24 @@ export function buildGinRummyActionStatement(params: {
       break;
     case 'DRAW_DISCARD':
       headline = cLabel
-        ? `${actorU} ${isYou ? 'take' : 'takes'} ${cLabel}`
-        : `${actorU} ${isYou ? 'take' : 'takes'} discard`;
+        ? `${actorU} ${isYou ? 'TAKE' : 'TAKES'} ${cLabel}`
+        : `${actorU} ${isYou ? 'TAKE' : 'TAKES'} DISCARD`;
       tone = 'gold';
       triggerDiagonalSplit = false;
       break;
     case 'DISCARD':
       headline = cLabel
-        ? `${actorU} ${isYou ? 'discard' : 'discards'} ${cLabel}`
-        : `${actorU} ${isYou ? 'discard' : 'discards'}`;
+        ? `${actorU} ${isYou ? 'DISCARD' : 'DISCARDS'} ${cLabel}`
+        : `${actorU} ${isYou ? 'DISCARD' : 'DISCARDS'}`;
       tone = 'cobalt';
       break;
     case 'PASS_UPCARD':
-      headline = `${actorU} ${isYou ? 'pass' : 'passes'} upcard`;
+      headline = `${actorU} ${isYou ? 'PASS' : 'PASSES'} UPCARD`;
       tone = 'cobalt';
       break;
     case 'DRAW_STOCK':
     default:
-      headline = `${actorU} ${isYou ? 'draw' : 'draws'} from stock`;
+      headline = `${actorU} ${isYou ? 'DRAW' : 'DRAWS'} STOCK`;
       tone = 'cobalt';
       break;
   }
@@ -1132,6 +1269,8 @@ export function buildGinRummyActionStatement(params: {
     targetSeatId: params.targetSeatId,
     targetName: params.targetName,
     cardLabel: cLabel || undefined,
+    highlightCardIds: params.card ? [params.card.id] : undefined,
+    inlineCardLabels: cLabel ? [cLabel] : undefined,
     outcomeKind,
     phase:
       params.actionKind === 'GIN' ||
@@ -1141,7 +1280,8 @@ export function buildGinRummyActionStatement(params: {
         : 'action',
     tone,
     triggerDiagonalSplit,
-    durationMs: triggerDiagonalSplit ? 2150 : 1550,
+    durationMs: triggerDiagonalSplit ? 2250 : 1750,
+    postActionHoldMs: triggerDiagonalSplit ? 1950 : 1550,
   });
 }
 
@@ -1165,16 +1305,16 @@ export function buildOldMaidPairLayStatement(params: {
     tone = 'crimson';
     outcomeKind = 'loss';
   } else if (params.actorSafeOut) {
-    headline = isYou ? 'YOU ARE SAFE! (0 cards)' : `${actorU} IS SAFE! (0 cards)`;
+    headline = isYou ? 'YOU ARE SAFE! (0 CARDS)' : `${actorU} IS SAFE! (0 CARDS)`;
     tone = 'emerald';
     outcomeKind = 'win';
   } else if (count === 1) {
-    const rp = RANK_PLURAL_FULL[params.pairRanks[0]];
-    headline = `${actorU} ${isYou ? 'lay' : 'lays'} Pair of ${rp}`;
+    const rp = formatRankPluralShout(params.pairRanks[0]);
+    headline = `${actorU} ${isYou ? 'LAY' : 'LAYS'} PAIR OF ${rp}`;
     tone = 'emerald';
     outcomeKind = 'special';
   } else {
-    headline = `${actorU} ${isYou ? 'lay' : 'lays'} ${count} pairs!`;
+    headline = `${actorU} ${isYou ? 'LAY' : 'LAYS'} ${count} PAIRS!`;
     tone = 'emerald';
     outcomeKind = 'special';
   }
@@ -1211,8 +1351,8 @@ export function buildOldMaidActionStatement(params: {
   const drawerU = cleanSpeakerUpper(params.drawerName, 9);
   const donorU = cleanSpeakerUpper(params.donorName, 9);
   const isYou = params.drawerSeatId === 'human';
-  const verb = isYou ? 'draw' : 'draws';
-  const headline = `${drawerU} ${verb} from ${donorU}`;
+  const verb = isYou ? 'DRAW' : 'DRAWS';
+  const headline = `${drawerU} ${verb} FROM ${donorU}`;
   let responseHeadline: string | undefined;
   let tone: ActionStatementTone = 'gold';
   let outcomeKind: ActionStatementOutcomeKind = 'play';
@@ -1226,25 +1366,29 @@ export function buildOldMaidActionStatement(params: {
     tone = 'emerald';
     outcomeKind = 'win';
   } else if (params.drewOldMaid) {
-    responseHeadline = `${drawerU} drew the Old Maid!`;
+    responseHeadline = `${drawerU} DREW Q♠!`;
     tone = 'crimson';
     outcomeKind = 'special';
   } else if (params.drawerSafeOut) {
-    responseHeadline = isYou ? 'YOU ARE SAFE! (0 cards)' : `${drawerU} IS SAFE! (0 cards)`;
+    responseHeadline = isYou ? 'YOU ARE SAFE!' : `${drawerU} IS SAFE!`;
     tone = 'emerald';
     outcomeKind = 'win';
   } else if (params.humanBaitOutcome === 'took_bait') {
     responseHeadline = params.pairedRank
-      ? `${drawerU} BIT BAIT · ${RANK_PLURAL_FULL[params.pairedRank]}`
+      ? `${drawerU} BIT BAIT · ${formatRankPluralShout(params.pairedRank)}`
       : `${drawerU} BIT YOUR BAIT!`;
     tone = params.pairedRank ? 'gold' : 'emerald';
     outcomeKind = 'response';
   } else if (params.pairedRank) {
-    responseHeadline = `MATCH! Pair of ${RANK_PLURAL_FULL[params.pairedRank]}`;
+    responseHeadline = `MATCH! PAIR OF ${formatRankPluralShout(params.pairedRank)}!`;
     tone = 'emerald';
     outcomeKind = 'response';
   } else if (params.humanBaitOutcome === 'dodged_bait') {
-    responseHeadline = `${drawerU} DODGED YOUR BAIT!`;
+    responseHeadline = `${drawerU} DODGED BAIT — SAFE`;
+    tone = 'cobalt';
+    outcomeKind = 'response';
+  } else {
+    responseHeadline = 'NO MATCH — SAFE';
     tone = 'cobalt';
     outcomeKind = 'response';
   }
@@ -1262,16 +1406,18 @@ export function buildOldMaidActionStatement(params: {
     targetName: params.donorName,
     targetMascotId: params.donorMascotId,
     rankLabel: params.pairedRank ? RANK_PLURAL_FULL[params.pairedRank] : undefined,
+    inlineCardLabels: params.drewOldMaid
+      ? ['Q♠']
+      : params.pairedRank
+        ? [RANK_SHORT[params.pairedRank], RANK_SHORT[params.pairedRank]]
+        : undefined,
     outcomeKind,
     phase: responseHeadline ? 'response' : 'action',
     tone,
-    // Reserve Old Maid Diagonal Split for genuine high-drama draws (Old Maid caught, Safe Out, or CPU-vs-CPU match) — never 20 routine draws!
-    triggerDiagonalSplit: Boolean(
-      params.drewOldMaid ||
-        params.drawerSafeOut ||
-        (params.drawerSeatId !== 'human' && params.donorSeatId !== 'human' && Boolean(params.pairedRank)),
-    ),
-    durationMs: responseHeadline ? 2150 : 1750,
+    // Stage 6 Sticky Stage: ONLY Q♠ catch or Safe-Out triggers dramatic split — routine draws stay rock-steady!
+    triggerDiagonalSplit: Boolean(params.drewOldMaid || params.drawerSafeOut),
+    durationMs: params.drewOldMaid || params.drawerSafeOut ? 2250 : 1850,
+    postActionHoldMs: params.drewOldMaid || params.drawerSafeOut ? 1900 : 1600,
   });
 }
 
@@ -1358,14 +1504,10 @@ export function buildWarActionStatement(params: {
     const winCard = isHumanWin ? hc : cc;
     const loseCard = isHumanWin ? cc : hc;
     headline = isHumanWin
-      ? winCard && loseCard
-        ? `YOU WIN WAR (${winCard}>${loseCard}) · ${params.warSpoilsCount} CARDS`
-        : `YOU WIN WAR · ${params.warSpoilsCount} CARDS`
-      : winCard && loseCard
-        ? `${winU} WINS WAR (${winCard}>${loseCard}) · ${params.warSpoilsCount} CARDS`
-        : `${winU} WINS WAR · ${params.warSpoilsCount} CARDS`;
-    if (hc && cc) {
-      responseHeadline = `YOU ${hc} vs ${rivalU} ${cc}`;
+      ? `YOU WIN WAR! +${params.warSpoilsCount} CARDS`
+      : `${winU} WINS WAR! +${params.warSpoilsCount} CARDS`;
+    if (winCard && loseCard) {
+      responseHeadline = `${winCard} > ${loseCard}`;
     }
   } else if (params.isTacticalSacrifice && !isHumanWin && hc && cc) {
     headline = `SMART BAIT! BURNED ${rivalU}’S ${cc}`;
@@ -1373,18 +1515,12 @@ export function buildWarActionStatement(params: {
   } else if (hc && cc && params.humanCard && params.cpuCard) {
     const winCard = isHumanWin ? hc : cc;
     const loseCard = isHumanWin ? cc : hc;
-    const hiRank = Math.max(params.humanCard.rank, params.cpuCard.rank);
-    const loRank = Math.min(params.humanCard.rank, params.cpuCard.rank);
-    if (hiRank === 14 && loRank === 13) {
-      headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} ROYAL! ${winCard} > ${loseCard}`;
-    } else if (hiRank >= 12 && hiRank - loRank === 1) {
-      headline = `${winU} ${isHumanWin ? 'EDGE' : 'EDGES'} · ${winCard} > ${loseCard}`;
-    } else {
-      headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} · ${winCard} beats ${loseCard}`;
-    }
+    headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'}! ${winCard} > ${loseCard}`;
   } else {
     headline = `${winU} ${isHumanWin ? 'WIN' : 'WINS'} ROUND`;
   }
+  const winCardObj = isHumanWin ? params.humanCard : params.cpuCard;
+  const clashCardLabels = [cc, hc].filter(Boolean);
   return createActionStatement({
     seq: params.seq,
     gameId: 'classic_war',
@@ -1396,12 +1532,15 @@ export function buildWarActionStatement(params: {
     targetSeatId: isHumanWin ? params.rivalSeatId : 'human',
     targetName: isHumanWin ? params.rivalName : 'You',
     cardLabel: isHumanWin ? hc : cc,
+    highlightCardIds: winCardObj ? [winCardObj.id] : undefined,
+    inlineCardLabels: clashCardLabels.length > 0 ? clashCardLabels : undefined,
     outcomeKind: isHumanWin ? 'win' : 'loss',
     phase: 'result',
     tone: isHumanWin ? 'emerald' : 'crimson',
     // Reserve War Diagonal Split strictly for War Tie declarations & big War Spoils victories (>= 6 cards)!
     triggerDiagonalSplit: Boolean(params.warSpoilsCount && params.warSpoilsCount >= 6),
-    durationMs: params.warSpoilsCount && params.warSpoilsCount >= 6 ? 2400 : 1750,
+    durationMs: params.warSpoilsCount && params.warSpoilsCount >= 6 ? 2450 : 1850,
+    postActionHoldMs: params.warSpoilsCount && params.warSpoilsCount >= 6 ? 2050 : 1600,
   });
 }
 

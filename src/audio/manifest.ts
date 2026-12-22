@@ -558,6 +558,12 @@ export const SUPERSTAR_WAVE_SFX_URLS = {
   emoteBluffStare: './audio/sfx/emote_bluff_stare.mp3',
 } as const;
 
+/** Stage 6 Gameplay Clarity & Acoustic Storytelling (160 kbps genuine real acoustic, 0 voices). */
+export const STAGE6_STORYTELLING_SFX_URLS = {
+  goFishAskKnock: './audio/sfx/gofish_ask_knock.mp3',
+  goFishCatchChime: './audio/sfx/gofish_catch_chime.mp3',
+} as const;
+
 export const SHOWDOWN_SFX_URLS = {
   war_tie: './audio/sfx/war_tie_clash.mp3',
   gin: './audio/sfx/gin_win_fanfare.mp3',
@@ -736,6 +742,9 @@ export function getAllRuntimeAudioAssetUrls(): string[] {
     urls.add(u);
   }
   for (const u of Object.values(SUPERSTAR_WAVE_SFX_URLS)) {
+    urls.add(u);
+  }
+  for (const u of Object.values(STAGE6_STORYTELLING_SFX_URLS)) {
     urls.add(u);
   }
   for (const u of Object.values(SHOWDOWN_SFX_URLS)) {

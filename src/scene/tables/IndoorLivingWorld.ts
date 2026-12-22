@@ -1101,15 +1101,28 @@ export class IndoorLivingWorld {
                texture2D(uVistaMap, sampleUv + vec2(0.0, duv.y), 0.0).rgb +
                texture2D(uVistaMap, sampleUv - vec2(0.0, duv.y), 0.0).rgb
              );
+             float isKitchenSharp = step(abs(uIndoorMode - 1.0), 0.4);
+             float isAqSharp = step(abs(uIndoorMode - 2.0), 0.4);
              float isPullmanSharp = step(abs(uIndoorMode - 4.0), 0.4);
              float isVelvetSharp = step(abs(uIndoorMode - 5.0), 0.4);
-             float vistaSharpGain = mix(1.12, 1.56, isPullmanSharp);
-             vistaSharpGain = mix(vistaSharpGain, 1.72, isVelvetSharp);
-             col = clamp(col + clamp((col - avg4) * vistaSharpGain, vec3(-0.11), vec3(0.32)), vec3(0.0), vec3(1.5));
-             if (isVelvetSharp > 0.5 && isPortVista < 0.5) {
-               float sidePilaster = smoothstep(0.16, 0.44, abs(uVista - 0.50)) * smoothstep(0.06, 0.24, imgV);
-               float velvetFlute = 0.955 + 0.045 * sin(uVista * 280.0) * (0.65 + 0.35 * cos(imgV * 130.0));
-               col *= mix(1.0, velvetFlute, sidePilaster * 0.85);
+             float vistaSharpGain = mix(1.12, 1.54, isKitchenSharp);
+             vistaSharpGain = mix(vistaSharpGain, 1.56, isPullmanSharp);
+             vistaSharpGain = mix(vistaSharpGain, 1.94, isVelvetSharp);
+             vistaSharpGain = mix(vistaSharpGain, 1.76, isAqSharp);
+             col = clamp(col + clamp((col - avg4) * vistaSharpGain, vec3(-0.12), vec3(0.38)), vec3(0.0), vec3(1.5));
+             if (isAqSharp > 0.5) {
+               // Stage 6 C2 [BUG-S6-C1-09]: Subtle brushed patina-iron & marine caustic micro-relief on upper Aquarium corners at 3x DPR!
+               float aqMicro = 0.965 + 0.035 * sin(uVista * 340.0 + imgV * 120.0) * cos(imgV * 260.0 - uVista * 90.0);
+               col *= mix(1.0, aqMicro, smoothstep(0.18, 0.55, imgV));
+             }
+             if (isVelvetSharp > 0.5) {
+               // Stage 6 C3 [BUG-S6-C1-09]: Crisp fluted walnut pilaster & leaded drapery micro-rib across BOTH Landscape (r1c3) & Portrait (s6_09 r1c1)!
+               float sidePilaster = isPortVista > 0.5
+                 ? smoothstep(0.12, 0.50, imgV)
+                 : smoothstep(0.14, 0.36, abs(uVista - 0.50)) * smoothstep(0.04, 0.20, imgV);
+               float velvetAmp = isPortVista > 0.5 ? 0.045 : 0.085;
+               float velvetFlute = (1.0 - velvetAmp) + velvetAmp * sin(uVista * 310.0) * (0.62 + 0.38 * cos(imgV * 165.0));
+               col *= mix(1.0, velvetFlute, sidePilaster * 0.92);
              }
            }
 

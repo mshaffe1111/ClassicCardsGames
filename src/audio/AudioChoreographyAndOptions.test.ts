@@ -2782,4 +2782,171 @@ describe('Wave 1 — Non-Jazz Acoustic Audio Choreography & Gameplay Options Per
       vi.useRealTimers();
     }
   });
+
+  it('22. Stage 6 — Gameplay Clarity & Acoustic Storytelling (playRivalThinkFidget non-robotic rotation, playGoFishBeat Ask/Hit/Pond-Plop, Zero Voices & 0.0000 Own Music Leak)', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      const fetched: string[] = [];
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (url: string) => {
+          fetched.push(String(url));
+          return {
+            ok: true,
+            arrayBuffer: async () => harness.makeDurationBytes(1.2),
+          };
+        }),
+      );
+      const engine = createAudioEngine({
+        musicVolume: 0.72,
+        ambienceVolume: 0.48,
+        sfxVolume: 0.85,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      await engine.setWorld('kitchen_morning');
+      engine.setActiveGame('go_fish');
+
+      // 1. playRivalThinkFidget: warm organic rotation across non-repeating tabletop fidgets + 1,350ms anti-spam cooldown!
+      fetched.length = 0;
+      await engine.playRivalThinkFidget('west', 'barnaby');
+      const countAfterFirst = fetched.length;
+      // Cooldown (< 1350ms) suppresses rapid spam cleanly
+      vi.advanceTimersByTime(400);
+      await engine.playRivalThinkFidget('east', 'vesper');
+      expect(fetched.length).toBe(countAfterFirst);
+
+      // Subsequent thinking pauses rotate organically through distinct textures (card fan, chair shift, felt brush)
+      vi.advanceTimersByTime(1450);
+      await engine.playRivalThinkFidget('north', 'bramwell');
+      vi.advanceTimersByTime(1450);
+      await engine.playRivalThinkFidget('east', 'vesper');
+      expect(fetched.some((u) => u.includes('card_fiddle_whisper_01.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('card_fiddle_whisper_02.mp3'))).toBe(true);
+      expect(fetched.some((u) => u.includes('tell_bluff_chair_shift.mp3'))).toBe(true);
+
+      // Casino mode swaps in subtle ceramic chip thumb-roll cleanly!
+      engine.setActiveGame('poker_holdem');
+      fetched.length = 0;
+      vi.advanceTimersByTime(1500);
+      await engine.playRivalThinkFidget('west', 'barnaby', { isCasino: true });
+      vi.advanceTimersByTime(1500);
+      await engine.playRivalThinkFidget('north', 'vesper', { isCasino: true });
+      vi.advanceTimersByTime(1500);
+      await engine.playRivalThinkFidget('east', 'bramwell', { isCasino: true });
+      vi.advanceTimersByTime(1500);
+      await engine.playRivalThinkFidget('west', 'barnaby', { isCasino: true });
+      expect(fetched.some((u) => u.includes('chip_drag_tick'))).toBe(true);
+
+      // 2. playGoFishBeat('ask' | 'hit' | 'go_fish'): distinct unmistakable 3-beat storytelling + cardCount scaling!
+      engine.setActiveGame('go_fish');
+      fetched.length = 0;
+      // Broadcast PiP ask banner MUST NOT collide with `gofish_ask_knock.mp3` during live Go Fish!
+      await engine.playBroadcastSplitScreenStinger('gofish_ask');
+      expect(fetched.some((u) => u.includes('tv_ask_sting.mp3'))).toBe(false);
+      await engine.playGoFishBeat('ask', 'west');
+      expect(fetched.some((u) => u.includes('gofish_ask_knock.mp3'))).toBe(true);
+
+      const beforeHit2 = harness.sources.length;
+      await engine.playGoFishBeat('hit', 'north', 2);
+      const hit2Sources = harness.sources.slice(beforeHit2);
+      expect(fetched.some((u) => u.includes('gofish_catch_chime.mp3'))).toBe(true);
+      // 1 catch chime + 2 directional face-up card glide layers for catching 2 cards!
+      expect(hit2Sources.length).toBeGreaterThanOrEqual(3);
+      expect(hit2Sources[0]?.playbackRate.value ?? 0).toBeGreaterThan(1.04);
+
+      await engine.playGoFishBeat('go_fish', 'east');
+      expect(fetched.some((u) => u.includes('pond_splash_'))).toBe(true);
+
+      // Permanent Zero-Voice & Own-Music 0.0000 leak lock!
+      expect(fetched.some((u) => u.includes('voice_'))).toBe(false);
+      engine.setOwnMusicMode(true);
+      await engine.playGoFishBeat('ask', 'west');
+      expect(harness.gains[1].gain.calls.at(-1)?.value).toBe(0);
+      expect(harness.gains[3].gain.calls.at(-1)?.value).toBe(0);
+      expect(harness.gains[9].gain.calls.at(-1)?.value).toBe(0);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('23. Stage 6 [BUG-S6-C1-08] — Global Hardware AudioBufferSourceNode Ceiling (<= 8 Peak Even Under 30-Cue Burst + Single Poker Heartbeat Lock)', async () => {
+    vi.useFakeTimers();
+    try {
+      const harness = installWebAudioHarness({ sampleRate: 48000 });
+      let liveHardwareNodes = 0;
+      let peakHardwareNodes = 0;
+      const origCtor = (globalThis as Record<string, unknown>).AudioContext as new () => AudioContext;
+      // Wrap createBufferSource so every node supports addEventListener('ended') exactly like real Chromium WebAudio!
+      class HardwareCountingAudioContext extends origCtor {
+        override createBufferSource(): AudioBufferSourceNode {
+          const src = super.createBufferSource() as unknown as MockSourceRecord & {
+            addEventListener?: (type: string, fn: () => void) => void;
+            _endedFns?: Array<() => void>;
+          };
+          const endedFns: Array<() => void> = [];
+          src._endedFns = endedFns;
+          src.addEventListener = (type: string, fn: () => void) => {
+            if (type === 'ended') endedFns.push(fn);
+          };
+          const origStart = src.start.bind(src);
+          let counted = false;
+          src.start = (...args: number[]) => {
+            if (!counted) {
+              counted = true;
+              liveHardwareNodes += 1;
+              if (liveHardwareNodes > peakHardwareNodes) peakHardwareNodes = liveHardwareNodes;
+            }
+            origStart(...args);
+          };
+          return src as unknown as AudioBufferSourceNode;
+        }
+      }
+      vi.stubGlobal('AudioContext', HardwareCountingAudioContext);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => ({
+          ok: true,
+          arrayBuffer: async () => harness.makeDurationBytes(0.6),
+        })),
+      );
+
+      const engine = createAudioEngine({
+        musicVolume: 0.65,
+        ambienceVolume: 0.45,
+        sfxVolume: 0.85,
+        ownMusicMode: false,
+      });
+      await engine.unlock();
+      await engine.setWorld('conservatory_hearth');
+      engine.setActiveGame('old_maid');
+
+      // Simulate an extreme 30-cue simultaneous burst (deal cascade + snaps + slides + pair lift + channel ident)
+      // WITHOUT Chromium firing async 'ended' callbacks yet!
+      await Promise.all([
+        engine.playDealCascade(13, 40),
+        engine.playMicroWinCelebration('old_maid_pair'),
+        engine.playBroadcastChannelIdent('sports_network_live'),
+        engine.playBroadcastLowerThirdTick(),
+        ...Array.from({ length: 16 }, () => engine.play('card_snap')),
+        ...Array.from({ length: 10 }, () => engine.play('card_slide')),
+      ]);
+
+      // Mathematical proof: total live started-not-yet-ended hardware BufferSources NEVER exceed 8!
+      expect(peakHardwareNodes).toBeLessThanOrEqual(8);
+
+      // Single-heartbeat exclusivity: starting staredown stops discrete tension heartbeat cleanly!
+      engine.setActiveGame('poker_holdem');
+      engine.setTensionHeartbeatBpm(104, 'poker_allin');
+      await engine.startStareDown({ seatCompass: 'north', tellKind: 'calm_monster' });
+      expect(peakHardwareNodes).toBeLessThanOrEqual(8);
+
+      engine.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

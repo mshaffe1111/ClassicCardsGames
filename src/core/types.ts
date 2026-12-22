@@ -211,6 +211,8 @@ export interface GoFishConfig {
   seed?: number; // present for Daily Challenge or deterministic tests
   isDailyChallenge?: boolean;
   interactiveHuman?: boolean;
+  /** Stage 6: Always pause cleanly for human `[Give]`/`[Go Fish!]` tap when a CPU asks Hero (ZERO silent card-stealing!). */
+  pauseForHumanReply?: boolean;
 }
 
 export type TurnPhase =

@@ -94,39 +94,42 @@ export function getTablePaceMultiplier(
   return TABLE_PACE_MULTIPLIERS[norm];
 }
 
-/** Stage 5 calm human think pause bounds at Broadcast (1.00×) pace (ms): unhurried arrival `1.05–1.45s` routine, `1.45–2.05s` medium, `1.95–2.75s` genuine tank decisions. */
+/** Stage 6 calmer human think pause bounds at Broadcast (1.00×) pace (ms): non-robotic difficulty-weighted `1,050–1,650ms` routine, `1,500–2,250ms` medium, `2,050–2,950ms` tank decisions. */
 export const PRE_ACTION_THINK_ROUTINE_MIN_MS = 1050;
-export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1450;
-export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1450;
-export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 2050;
-export const PRE_ACTION_THINK_TANK_MIN_MS = 1950;
-export const PRE_ACTION_THINK_TANK_MAX_MS = 2750;
+export const PRE_ACTION_THINK_ROUTINE_MAX_MS = 1650;
+export const PRE_ACTION_THINK_MEDIUM_MIN_MS = 1500;
+export const PRE_ACTION_THINK_MEDIUM_MAX_MS = 2250;
+export const PRE_ACTION_THINK_TANK_MIN_MS = 2050;
+export const PRE_ACTION_THINK_TANK_MAX_MS = 2950;
 
-/** Stage 4 hard character cap for crisp zero-word-salad Action Statement headlines. */
+/** Stage 4/6 hard character cap for crisp zero-word-salad Action Statement headlines. */
 export const ACTION_STATEMENT_MAX_CHARS = 38;
 
-/** Beat 4 calm post-action read/reaction hold bounds at Broadcast (1.00×) pace (ms). */
-export const POST_ACTION_HOLD_MIN_MS = 1650;
-export const POST_ACTION_HOLD_MAX_MS = 2400;
+/** Stage 6 Sticky Stage minimum calm hold window (ms) between voluntary angle shifts. */
+export const STICKY_STAGE_MIN_HOLD_MS = 6500;
+
+/** Beat 4 calm post-action read/reaction stillness bounds at Broadcast (1.00×) pace (ms). */
+export const POST_ACTION_HOLD_MIN_MS = 1750;
+export const POST_ACTION_HOLD_MAX_MS = 2550;
 
 /** Minimum post-action hold (ms) even on passive Fold / Check / Stand actions at Broadcast (1.00×) pace. */
-export const PASSIVE_ACTION_HOLD_MIN_MS = 1450;
+export const PASSIVE_ACTION_HOLD_MIN_MS = 1550;
 
 /** Hard ceiling for brief `wide_rare` cold-open establishing cuts so Broadcast stays >= 95% Up-Close Multi-Cam / Above-Table + PiP (`<= 5%` wide, `0%` mid-hand). */
 export const WIDE_RARE_MAX_HOLD_MS = 750;
 
-/** Calm comprehension dwell floor (ms) after each rival action under default Stage 3 Broadcast pace (`1,650–2,400ms`). */
-export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 1650;
-export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 2400;
+/** Calm comprehension dwell floor (ms) after each rival action under default Stage 6 Broadcast pace (`1,750–2,550ms`). */
+export const BROADCAST_TURN_COMPREHENSION_MIN_MS = 1750;
+export const BROADCAST_TURN_COMPREHENSION_MAX_MS = 2550;
 
-/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Stage 3 Broadcast pace. */
-export const BLACKJACK_DEALER_CARD_STEP_MS = 1750;
+/** Minimum per-card reveal/hit dwell (ms) for Casino Blackjack Dealer hole-flip and draws under Stage 6 Broadcast pace. */
+export const BLACKJACK_DEALER_CARD_STEP_MS = 1950;
 
-/** Minimum CPU-to-CPU Go Fish ask dwell (ms) under Stage 3 Broadcast pace so asks and handovers are effortlessly readable. */
-export const GO_FISH_CPU_ASK_DWELL_MS = 2100;
+/** Minimum CPU-to-CPU Go Fish ask/reply dwell (ms) under Stage 6 Broadcast pace so Asker -> Target 2-beat exchanges are effortless to follow. */
+export const GO_FISH_CPU_ASK_DWELL_MS = 2250;
 
 /** Minimum per-rival step dwell (ms) while player is spectating (folded Hold'em or cleared Old Maid). */
-export const SPECTATOR_TURN_BEAT_MS = 1850;
+export const SPECTATOR_TURN_BEAT_MS = 2050;
 
 export function normalizeTablePace(
   pace: TablePaceSetting | BroadcastPacePreset | BroadcastPaceProfile | undefined | null,
@@ -1009,7 +1012,11 @@ export interface GoFishActiveAskBeat {
   rank: Rank;
   outcome: 'pending' | 'go_fish' | 'gave_cards';
   count: number;
-  /** Calm readability dwell (ms) — >= 950ms under Broadcast pace so CPU-to-CPU asks never flash past! */
+  /** Stage 6 exact transferred cards for face-up flight & arrival glow on Beat 2 hits. */
+  transferredCards?: Card[];
+  /** Stage 6 explicit flag: true on Beat 2 miss (`outcome === 'go_fish'`). */
+  wentFishing?: boolean;
+  /** Calm readability dwell (ms) — >= 1,850ms under Stage 6 Broadcast pace so CPU-to-CPU asks never flash past! */
   dwellMs: number;
 }
 
@@ -1045,6 +1052,8 @@ export interface GoFishBroadcastMonitorTelemetry {
   lastAskSummary?: string;
   /** Active non-blocking ask ribbon beat (~1.0–1.2s) for rival-to-rival or rival-to-human asks. */
   activeAskBeat?: GoFishActiveAskBeat | null;
+  /** Stage 6 Law 2: True while CPU asked Hero and game is paused waiting for Hero's `[Give]`/`[Go Fish!]` tap — Broadcast MUST hold asker lock & NEVER expire back to Dual Monitors! */
+  awaitingHumanReply: boolean;
   /** True when Hero MUST legally hand over matching cards to a rival ask (`GIVE 8♣` active, `GO FISH!` disabled). */
   mustGiveMatchingCards: boolean;
   /** Exact Hero hand card IDs to rim-glow in gold during rival asks or Hero rank selection! */
@@ -1093,20 +1102,42 @@ export type ActionStatementTone = 'gold' | 'emerald' | 'crimson' | 'cobalt';
 
 export type ActionStatementPhase = 'action' | 'response' | 'result';
 
+/** Stage 6 exact Go Fish 2-beat metadata so Broadcast locks Asker -> single clean cut to Target (ZERO bounce-back!). */
+export interface GoFishExchangeBeatMeta {
+  beat: 'ask' | 'reply_hit' | 'reply_miss' | 'pond_draw';
+  askerSeatId: string;
+  targetSeatId: string;
+  askedRank: Rank;
+  transferredCards: Card[];
+  wentFishing: boolean;
+  isAskingHuman: boolean;
+}
+
+/** Stage 6 floating felt event pop (`+1 BOOK!`, `PAIR OF 9s!`, `Q♠ +13!`, `WILD ♠`, `YOU WIN +$100`). */
+export interface TableEventPopSpec {
+  seq: number;
+  gameId: GameId;
+  label: string;
+  tone: ActionStatementTone;
+  seatId?: string;
+  cards?: Card[];
+  durationMs: number;
+}
+
 /**
- * Stage 4 Canonical Structured Action Statement Contract (ALL 8 Games).
- * Consumed directly by BroadcastDirector.syncNorthStarTelemetry(), BroadcastChrome's large non-blocking
- * studio statement banner (>=18px, 0px card/face overlap), and diagonal_split camera triggers.
+ * Stage 4/6 Canonical Structured Action Statement Contract (ALL 8 Games).
+ * Consumed directly by BroadcastDirector.syncNorthStarTelemetry(), BroadcastChrome's 20–24px
+ * Hero Action Stage Plaque, Graphics arrival-glow (`highlightCardIds`), and Audio rhythm sync.
  */
 export interface ActionStatementSpec {
   /** Monotonic sequence counter guaranteeing Broadcast catches every new action cleanly. */
   seq: number;
   gameId: GameId;
-  /** Primary concise factual action/result statement (<= 38 chars, ZERO AI flavor essays). */
+  /** Primary concise 2–6 word factual action/result callout (<= 38 chars, ZERO AI flavor essays). */
   headline: string;
   /** Synced 1:1 display text alias for BroadcastDirector/BroadcastChrome ingestion. */
   text: string;
-  /** Optional Beat-2 response statement (e.g. `CLEO: "Go Fish!"` or `CLEO gives two 7s!`). */
+  /** Optional Beat-2 response statement (e.g. `CLEO: "GO FISH!"` or `CLEO GIVES TWO 7s!`). */
   responseHeadline?: string;
   /** Synced 1:1 alias with `responseHeadline`. */
   responseText?: string;
@@ -1118,10 +1149,20 @@ export interface ActionStatementSpec {
   targetMascotId?: MascotId | null;
   rankLabel?: string;
   cardLabel?: string;
+  /** Stage 6 exact just-played / transferred / winning card IDs for +14mm lift & golden arrival rim glow! */
+  highlightCardIds?: string[];
+  /** Stage 6 inline visual card/suit chips for 20–24px Hero Action Stage Plaque (e.g. `['7♥', '7♠']`, `['Q♠']`). */
+  inlineCardLabels?: string[];
+  /** Stage 6 difficulty-weighted non-robotic pre-action hesitation budget (`750–1,950ms`). */
+  naturalThinkMs?: number;
+  /** Stage 6 calm post-action stillness hold (`1,350–1,850ms+`) before next seat begins. */
+  postActionHoldMs?: number;
+  /** Stage 6 Go Fish 2-Beat exchange metadata (`askerSeatId`, `targetSeatId`, `askedRank`, `transferredCards`, `wentFishing`). */
+  goFishExchange?: GoFishExchangeBeatMeta;
   outcomeKind: ActionStatementOutcomeKind;
   phase: ActionStatementPhase;
   tone: ActionStatementTone;
-  /** True on CPU-vs-CPU asks, raises/all-ins/showdowns, BJ dealer reveals, Q♠ dumps, Wild-8/+2, Gin knocks/snatches, Old Maid draws, War clashes. */
+  /** Stage 6 Sticky Stage: true ONLY on genuine showpiece climaxes (All-In, War Tie/Spoils, Old Maid Q♠/Final-2, Shoot the Moon, Gin Knock/Undercut, Hook ×2). */
   triggerDiagonalSplit: boolean;
   durationMs: number;
 }
@@ -1420,8 +1461,14 @@ export interface RecommendedCameraBeat {
   reason?: string;
   /** Stage 3 cross-game Split-Screen context (`leftSeatId`, `rightSeatId`, badge & headline) when `kind === 'split_duel' | 'diagonal_split'`. */
   splitDuelContext?: SplitDuelBeatContext | null;
-  /** Stage 4 flag requesting a dynamic `diagonal_split` slash cut between actor and target/felt. */
+  /** Stage 4/6 flag requesting a dynamic `diagonal_split` slash cut strictly on showpiece climaxes. */
   triggerDiagonalSplit?: boolean;
+  /** Stage 6 Sticky Stage minimum calm hold window (ms) discouraging routine mid-turn camera ping-pong. */
+  stickyHoldMs?: number;
+  /** Stage 6 explicit signal: false on routine turns (stay locked on current stage!), true ONLY on dramatic scene changes or Go Fish Asker->Target single cut. */
+  allowCameraCut?: boolean;
+  /** Stage 6 Go Fish 2-Beat focus role so Broadcast never bounces back to Asker after cutting to Target. */
+  goFishFocusRole?: 'asker' | 'target' | 'pond';
   /** Wave 4.5 Creative Live-TV style & shot directives (100% additive for Broadcast & Graphics). */
   televisedStyle?: TelevisedBroadcastStyleId;
   broadcastStyle?: TvBroadcastStyleId;

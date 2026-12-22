@@ -6296,4 +6296,118 @@ describe('Stage 5 — Living-World Cast/Decks Audit, Broadcast Director Contract
     expect(indoorSrc).toContain('uniform float uClutchLevel;');
     expect(parkSrc).toContain('uniform float uClutchLevel;');
   });
+
+  it('48. Stage 6 Gameplay Clarity, Readable 520-680ms Flights, Go Fish Monitor Rim Arcs, Golden Arrival Highlight, Pre-Action Thinking & Impact Micro-Juice', () => {
+    const s6Scene = new THREE.Scene();
+    const s6Pool = new CardInstancedPool(s6Scene, 'hoyle_heritage', true, 1);
+    const s6Cam = new THREE.PerspectiveCamera(42, 448 / 998, 0.05, 30);
+    s6Cam.position.set(0, 1.34, 0.62);
+    s6Cam.lookAt(0, 0.02, 0.015);
+    s6Cam.updateMatrixWorld();
+
+    // Sync a 3P Go Fish overhead Studio Monitor state (`tableCamFlatten01 = 1`, rivals hidden from main pass)
+    s6Pool.setViewportAndFocus(448, 998, false);
+    s6Pool.setTableCamOverheadFlatten(1.0);
+    s6Pool.setDirectorHiddenRivalIds(new Set(['cpu-1', 'cpu-2']));
+    s6Pool.syncVisualState(
+      {
+        gameId: 'go_fish',
+        worldId: 'aquarium_slate',
+        deckId: 'hoyle_heritage',
+        isHumanTurn: false,
+        isHandFocusReady: false,
+        phase: 'playing',
+        tablePace: 'broadcast',
+        pond: { visible: true, count: 24, style: 'ocean', isClickable: false, shimmer: true, pebbleLabel: '24' },
+        centerCards: [],
+        tableStacks: [],
+        rivals: [
+          { playerId: 'cpu-1', name: 'Cleo', mascotId: 'vesper', handCount: 5, score: 1, seatCompass: 'west', isActiveTurn: true },
+          { playerId: 'cpu-2', name: 'Gus', mascotId: 'barnaby', handCount: 5, score: 0, seatCompass: 'east', isActiveTurn: false },
+        ],
+        humanHand: [],
+        scorepad: { gameTitle: 'Go Fish', subtitle: '', rows: [], footerPrompt: '' },
+        coin: { visible: false, topLabel: '', subLabel: '', armed: false, enabled: false },
+        canUndo: false,
+        canHint: false,
+      },
+      s6Cam,
+    );
+
+    // 48a. Go Fish CPU-to-CPU face-up transfer in Overhead Studio Monitor mode must:
+    //  - enforce readable >= 620ms flight duration (even if caller passed robotic 220ms!)
+    //  - stay face-up from takeoff (`startFaceUp = true`)
+    //  - map both monitored endpoints onto visible on-felt upper rim lanes (z >= -0.20, never off-screen -0.44!)
+    s6Pool.triggerFlightSpec({
+      card: { id: 'gf-7h', suit: 'hearts', rank: 7 },
+      faceUp: true,
+      from: { rivalId: 'cpu-1' },
+      to: { rivalId: 'cpu-2' },
+      durationMs: 220,
+    });
+    const flights = (s6Pool as unknown as {
+      activeFlights: Array<{
+        durationMs: number;
+        startFaceUp: boolean;
+        isGoFishTransfer?: boolean;
+        isMonitorRimFlight?: boolean;
+        fromPos: THREE.Vector3;
+        toPos: THREE.Vector3;
+      }>;
+    }).activeFlights;
+    expect(flights.length).toBe(1);
+    expect(flights[0].durationMs).toBeGreaterThanOrEqual(620);
+    expect(flights[0].startFaceUp).toBe(true);
+    expect(flights[0].isGoFishTransfer).toBe(true);
+    expect(flights[0].isMonitorRimFlight).toBe(true);
+    expect(flights[0].fromPos.x).toBeLessThan(-0.10);
+    expect(flights[0].toPos.x).toBeGreaterThan(0.10);
+    expect(flights[0].fromPos.z).toBeGreaterThanOrEqual(-0.20);
+    expect(flights[0].toPos.z).toBeGreaterThanOrEqual(-0.20);
+
+    // 48b. Golden arrival highlight rim (`highlightRecentCardIds`) keeps animations active smoothly & expires cleanly
+    s6Pool.highlightRecentCardIds(['gf-7h', 'gf-7c'], { durationMs: 1320, tone: 'gold' });
+    expect(s6Pool.getRecentArrivalHighlightIds()).toEqual(['gf-7h', 'gf-7c']);
+    expect(s6Pool.hasActiveFlights()).toBe(true);
+    s6Pool.highlightRecentCardIds(null);
+    expect(s6Pool.getRecentArrivalHighlightIds()).toEqual([]);
+    s6Pool.dispose();
+
+    // 48c. LivingPartnerRigManager pre-action thinking (`onRivalThinkingStart`) & crisp release look-up (`onRivalActionRelease`)
+    const lprScene = new THREE.Scene();
+    const lpr = new LivingPartnerRigManager(lprScene);
+    lpr.setVisible(true);
+    lpr.syncRivals(
+      [
+        {
+          playerId: 'cpu-1',
+          name: 'Gus',
+          mascotId: 'barnaby',
+          handCount: 5,
+          score: 0,
+          compass: 'north',
+          seatCompass: 'north',
+          isActiveTurn: true,
+          isTargetable: false,
+          isSelectedTarget: false,
+        },
+      ],
+      TABLE_WORLD_SPECS.park_bench.seats[1],
+      'park_bench',
+      true,
+      'classic_4',
+    );
+    expect(lpr.onRivalThinkingStart('cpu-1', 1400)).toBe(true);
+    expect(lpr.onRivalActionRelease('cpu-1', 'player')).toBe(true);
+    expect(lpr.onRivalThinkingStart('nonexistent-seat', 1000)).toBe(false);
+    lpr.dispose();
+
+    // 48d. Verify all 4 Stage 6 DirectorVisualApi methods & Showdown bust-hold guard exist in TableStage.ts
+    const stageSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/scene/TableStage.ts'), 'utf8');
+    expect(stageSrc).toContain('public highlightRecentCardIds(');
+    expect(stageSrc).toContain('public onRivalThinkingStart(');
+    expect(stageSrc).toContain('public onRivalActionRelease(');
+    expect(stageSrc).toContain('public triggerImpactMicroJuice(');
+    expect(stageSrc).toContain('const isShowdownHoldPhase =');
+  });
 });

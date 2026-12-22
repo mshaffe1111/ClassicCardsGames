@@ -63,7 +63,8 @@ describe('Gameplay Kinesthetics — Physical Deck Draws, Multi-Beat CPU Pacing, 
     expect(meldFlights).toHaveLength(3);
     expect(meldFlights[0].delayMs).toBeGreaterThanOrEqual(520);
 
-    // Now verify CPU 2-beat live choreography when CPU misses: Beat 1 pauses at awaiting_pond_tap, Beat 2 peels from Pond!
+    // Now verify CPU live choreography when CPU asks human & misses (Stage 6 Law 2 human reply + Pond peel):
+    // Beat 1 asks human & pauses at awaiting_human_reply; human taps "Go Fish!" -> awaiting_pond_tap; Beat 2 peels from Pond!
     const cpuState = gf.getGoFishAnalyticsPair()!.state;
     cpuState.activePlayerIndex = 1;
     cpuState.phase = 'awaiting_ask';
@@ -72,10 +73,14 @@ describe('Gameplay Kinesthetics — Physical Deck Draws, Multi-Beat CPU Pacing, 
     cpuState.pond = [card('spades', 6), card('hearts', 8)];
 
     const beat1 = gf.stepCpuTurn({ splitLiveBeats: true });
+    expect(gf.getGoFishAnalyticsPair()!.state.phase).toBe('awaiting_human_reply');
+    expect(beat1.recommendedDwellMs).toBeGreaterThanOrEqual(900);
+
+    const humanReply = gf.handleGoFishHumanReply();
+    expect(humanReply).not.toBeNull();
     expect(gf.getGoFishAnalyticsPair()!.state.phase).toBe('awaiting_pond_tap');
     expect(gf.isCpuTurn()).toBe(true);
-    expect(beat1.recommendedDwellMs).toBeGreaterThanOrEqual(900);
-    expect(gf.getVisualState().statusRibbon?.headline).toContain('Go Fish!');
+    expect(gf.getVisualState().statusRibbon?.headline).toContain('Go Fish');
 
     const beat2 = gf.stepCpuTurn({ splitLiveBeats: true });
     expect(beat2.flights).toBeDefined();

@@ -9299,7 +9299,9 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
     );
     const realWhisperText = host.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]')?.textContent ?? '';
     expect(realWhisperText).toContain(`Asking ${lockedFirstReal}`);
-    expect(realWhisperText).toContain(otherFirstReal);
+    // Stage 6 Law 3: keep prompt crisp (`<= 7` words, single line!) while DOM medallions/edge cues expose `otherFirstReal`!
+    expect(realWhisperText.trim().split(/\s+/).length).toBeLessThanOrEqual(7);
+    expect(host.textContent ?? '').toContain(otherFirstReal);
 
     // Status-tone ephemeral feedback (used by Go Fish target lock) MUST render as `role="status"` (NOT `.is-rejection` error red!)
     renderParlorTableChrome(
@@ -12959,6 +12961,226 @@ describe("Phase 2 — Texas Hold'em & Casino Blackjack Integration Plumbing", ()
       expect(host.querySelector('[data-testid="ceremony-bounty-stamp"]')?.textContent).toContain('KNOCKOUT BOUNTY +$150');
       expect(host.querySelector('[data-testid="ceremony-streak-badge"]')?.textContent).toContain('3× HOT STREAK');
       expect(host.querySelector('[data-testid="ceremony-tape-read"]')?.textContent).toContain('Gus bluffed');
+    } finally {
+      resetCasinoChromeTransientState();
+      host.remove();
+    }
+  });
+
+  it('P31. Stage 6 Gameplay Clarity & Fun-Factor Lock: Interactive Go Fish Reply Stage, Floating Felt Event Pops, Giant Crazy 8s Active Suit Medallion, BJ Live VS Dealer & Anti-Duplication CSS', () => {
+    setViewport(448, 998);
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    try {
+      // 1. Go Fish Interactive Human Reply Stage (`GUS ASKS YOU: GOT ANY 7s?` + giant `[Hand Over 7♥ 7♠ ▸]` & `[Say “Go Fish!” ▸]`)
+      const gfCtrl = makeController('go_fish', { playerCount: 3, opponents: ['pig', 'cat'] });
+      const gfVis = gfCtrl.getVisualState();
+      const onGoFishReply = vi.fn();
+      gfVis.pendingGoFishReply = {
+        askerId: gfVis.rivals[0].playerId,
+        askerName: 'Gus',
+        rank: 7,
+        matchingCount: 2,
+        matchingCardLabels: ['7♥', '7♠'],
+        hasMatch: true,
+        callHook: true,
+      } as typeof gfVis.pendingGoFishReply;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: gfVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks({ onGoFishReply }),
+      );
+      const replyStage = host.querySelector<HTMLElement>('[data-testid="gofish-human-reply-stage"]');
+      expect(replyStage).not.toBeNull();
+      expect(replyStage?.textContent).toContain('GUS ASKS YOU');
+      expect(replyStage?.textContent).toContain('GOT ANY');
+      expect(replyStage?.textContent).toContain('7s');
+      expect(replyStage?.textContent).toContain('HOOK ×2');
+      const replyCta = host.querySelector<HTMLButtonElement>('[data-testid="gofish-reply-cta"]');
+      expect(replyCta?.textContent).toContain('Hand Over 7♥ 7♠');
+      replyCta!.click();
+      expect(onGoFishReply).toHaveBeenCalledTimes(1);
+
+      // Zero-match Go Fish reply shows cobalt `[Say “Go Fish!” ▸]`
+      gfVis.pendingGoFishReply = {
+        askerId: gfVis.rivals[0].playerId,
+        askerName: 'Gus',
+        rank: 9,
+        matchingCount: 0,
+        hasMatch: false,
+      } as typeof gfVis.pendingGoFishReply;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: gfVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks({ onGoFishReply }),
+      );
+      expect(host.querySelector('[data-testid="gofish-reply-cta"]')?.textContent).toContain('Go Fish!');
+
+      // 2. Floating Felt Event Pops (`tableEventPop` + `microVictoryBeat` fallback)
+      const popVis = makeController('hearts', { playerCount: 4, opponents: ['pig', 'cat', 'elephant'] }).getVisualState();
+      (popVis as unknown as { tableEventPop?: unknown }).tableEventPop = {
+        seq: 42,
+        gameId: 'hearts',
+        label: 'Q♠ +13!',
+        tone: 'crimson',
+        durationMs: 1400,
+      };
+      renderParlorTableChrome(
+        host,
+        {
+          visual: popVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks(),
+      );
+      const popEl = host.querySelector<HTMLElement>('[data-testid="table-event-pop"]');
+      expect(popEl).not.toBeNull();
+      expect(popEl?.dataset.eventTone).toBe('crimson');
+      expect(popEl?.textContent).toContain('Q♠ +13!');
+
+      // 3. Giant Crazy Eights Active Suit Medallion (`SPADES` + `WILD 8 SUIT`)
+      const c8Vis = makeController('crazy_eights', { playerCount: 2, opponents: ['monkey'] }).getVisualState();
+      c8Vis.phase = 'playing';
+      c8Vis.activeWildSuit = 'spades';
+      c8Vis.crazyEightsWildDeclared = true;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: c8Vis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks(),
+      );
+      const suitMed = host.querySelector<HTMLElement>('[data-testid="crazy-active-suit-medallion"]');
+      expect(suitMed).not.toBeNull();
+      expect(suitMed?.dataset.suit).toBe('spades');
+      expect(suitMed?.textContent).toContain('SPADES');
+      expect(suitMed?.textContent).toContain('WILD 8 SUIT');
+
+      // 4. Blackjack Live `YOU vs DEALER` Comparison Ribbon
+      const bjVis = makeController('blackjack', { playerCount: 2, opponents: ['elephant'] }).getVisualState();
+      bjVis.phase = 'playing';
+      bjVis.blackjackHud = {
+        phase: 'player_turn',
+        bankroll: 975,
+        currentBet: 25,
+        minBet: 5,
+        maxBet: 500,
+        lastBet: 25,
+        dealerTotalLabel: 'Dealer Showing 10♠',
+        playerHandTotals: [{ handIndex: 0, totalLabel: '18', isActive: true, status: 'active' }],
+        canHit: true,
+        canStand: true,
+        canDouble: true,
+        canSplit: false,
+        canSurrender: true,
+        canTakeInsurance: false,
+        canTakeEvenMoney: false,
+        canRebuy: false,
+      } as typeof bjVis.blackjackHud;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: bjVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks(),
+      );
+      const vsPill = host.querySelector<HTMLElement>('[data-testid="bj-vs-dealer-pill"]');
+      expect(vsPill).not.toBeNull();
+      expect(vsPill?.textContent).toContain('vs');
+      expect(vsPill?.textContent).toContain('DEALER 10♠');
+
+      // 5. Stage 6 C2 Clarity & Anti-Collision Locks (`PAIR OF 8s!`, Hearts zero orphan comma, War/Crazy8/GoFish yields!)
+      const omPairVis = makeController('old_maid', { playerCount: 2, opponents: ['pig'] }).getVisualState();
+      omPairVis.phase = 'playing';
+      omPairVis.microVictoryBeat = {
+        id: 'om-pair-8',
+        kind: 'old_maid_pair',
+        pairRank: 8,
+        cards: [
+          { id: 'c-8s', rank: 8, suit: 'spades' },
+          { id: 'c-8c', rank: 8, suit: 'clubs' },
+        ],
+      } as typeof omPairVis.microVictoryBeat;
+      renderParlorTableChrome(
+        host,
+        {
+          visual: omPairVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks(),
+      );
+      expect(host.querySelector<HTMLElement>('[data-testid="table-event-pop"]')?.textContent ?? '').toContain('PAIR OF 8s!');
+      expect(host.querySelector<HTMLElement>('[data-testid="table-event-pop"]')?.textContent ?? '').not.toContain('8S!');
+
+      const heartsPassVis = makeController('hearts', { playerCount: 4 }).getVisualState();
+      heartsPassVis.phase = 'passing';
+      heartsPassVis.diegeticPrompt = 'Passing Left (2/3): A♣, 4♠ — select 1 more';
+      renderParlorTableChrome(
+        host,
+        {
+          visual: heartsPassVis,
+          stagedCard: null,
+          activePopover: null,
+          activeHint: null,
+          lastCompletedTrick: null,
+          handedness: 'right',
+          fourColorSuits: false,
+        },
+        makeNoopCallbacks(),
+      );
+      const passWhisperHtml = host.querySelector<HTMLElement>('[data-testid="turn-whisper-pill"]')?.innerHTML ?? '';
+      expect(passWhisperHtml).toContain('A♣</span> <span class="inline-card-chip');
+      expect(passWhisperHtml).not.toContain('A♣</span>,');
+
+      // 6. CSS Stage 6 Readability Floor & Anti-Duplication Contract
+      const appCss = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/app.css'), 'utf8');
+      expect(appCss).toContain("body[data-hero-action-plaque='active']");
+      expect(appCss).toContain('.gf-reply-stage__cta');
+      expect(appCss).toContain('.crazy-suit-medallion');
+      expect(appCss).toContain('.table-event-pop');
+      expect(appCss).toContain('.bj-vs-dealer-chip');
+      expect(appCss).toContain("body #ui-root .parlor-table-chrome:has([data-testid='gofish-human-reply-stage']) .seat-edge-cue");
+      expect(appCss).toContain("body:has([data-testid='gofish-human-reply-stage']) #broadcast-root .bc-waveform-banner");
+      expect(appCss).toContain("body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .crazy-suit-medallion");
+      expect(appCss).toContain("body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome[data-game='classic_war'] .seat-medallion-anchor");
     } finally {
       resetCasinoChromeTransientState();
       host.remove();

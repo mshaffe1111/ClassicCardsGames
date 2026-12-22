@@ -563,7 +563,7 @@ describe('MultiGameController — Persistent Manual Hand Reordering & Explicit C
     const cpuTurnPreview = gin.selectHandCard(ginHand[0]);
     expect(cpuTurnPreview?.canCommit).toBe(false);
     expect(cpuTurnPreview?.actionLabel).toContain('Gus’s Turn');
-    expect(cpuTurnPreview?.illegalReason).toContain('Wait for Gus');
+    expect(cpuTurnPreview?.illegalReason).toContain('Gus’s turn!');
     expect(gin.commitSelectedCard()).toBeNull();
 
     // 6) startNextHand() clears stale custom hand order and stale selectedCardId

@@ -78,6 +78,17 @@ export type Stage5ShotPreset =
 export type RivalTemperamentState = 'calm' | 'tilted' | 'ice_cold';
 export type RivalVisualTellKind = 'ear_perk' | 'shell_duck' | 'hue_shift' | 'slow_fan' | 'sweat_spike';
 export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
+export type StageArrivalHighlightTone = 'gold' | 'crimson' | 'wild' | 'cool';
+export type StageImpactJuiceKind =
+  | 'book'
+  | 'pair'
+  | 'hearts_queen'
+  | 'wild_eight'
+  | 'war_clash'
+  | 'pot_sweep'
+  | 'go_fish_hit'
+  | 'go_fish_pond'
+  | 'win_hand';
 
 export type DirectorShotPreset = (typeof DIRECTOR_SHOT_PRESETS)[number];
 
@@ -823,6 +834,18 @@ export interface DirectorVisualApi {
   setRivalTemperament?(seatId: string, state: RivalTemperamentState): void;
   /** Pillar 4 (`Plate 21`): Immediate species-authentic 3D visual reaction across all seated rivals to silent physical player table emotes! */
   triggerRivalEmoteReaction?(emote: PlayerTableEmoteId): void;
+  // --- Stage 6 Gameplay Clarity, Human Tempo & Tactile $30 Fun-Factor APIs (`+0` draws!) ---
+  /** Stage 6 #1: Luminous decaying golden arrival highlight rim (`1.1–1.4s`) + gentle settle lift on just-played / winning / transferred cards! */
+  highlightRecentCardIds?(
+    cardIds: readonly string[] | null,
+    opts?: { durationMs?: number; tone?: StageArrivalHighlightTone },
+  ): void;
+  /** Stage 6 #2: Organic pre-action human thinking body language (onset blink, downward card-fan glance, curious head-tilt & weight shift). */
+  onRivalThinkingStart?(seatOrId: string, durationMs?: number): boolean;
+  /** Stage 6 #2: Smooth look-up toward target/felt & decisive micro-nod as the active rival releases their card or action. */
+  onRivalActionRelease?(seatOrId: string, targetSeatOrFelt?: string | 'felt' | 'player'): boolean;
+  /** Stage 6 #3: Zero-extra-draw-call felt pulse, warm spotlight swell & tactile micro-jolt for big tabletop moments. */
+  triggerImpactMicroJuice?(kind: StageImpactJuiceKind, opts?: { x?: number; z?: number; intensity?: number }): void;
 }
 
 declare global {

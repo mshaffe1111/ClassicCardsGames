@@ -24,6 +24,7 @@ import {
   SFX_VARIANTS,
   SHOWDOWN_LOSS_VARIANTS,
   SHOWDOWN_SFX_URLS,
+  STAGE6_STORYTELLING_SFX_URLS,
   SUPERSTAR_WAVE_SFX_URLS,
   SURFACE_FOLEY_URLS,
   VENUE_DEFAULT_TRACK_INDEX,
@@ -46,6 +47,11 @@ export type SeatedCardActionKind = 'deal' | 'slide' | 'slap' | 'meld' | 'sweep';
 export type MusicLoopMode = 'radio' | 'loop_one';
 export type PokerBetActionKind = 'check' | 'call' | 'bet' | 'raise' | 'all_in' | 'fold';
 export type PlayerTableEmoteId = 'tap_felt' | 'tip_hat' | 'bluff_stare' | 'chip_riffle';
+export type GoFishBeatKind = 'ask' | 'hit' | 'go_fish';
+export interface RivalThinkFidgetOptions {
+  isCasino?: boolean;
+  intensity01?: number;
+}
 export type PlayerChatSendTone = 'friendly' | 'tease' | 'bold' | 'neutral';
 export type SeatCompass = 'south' | 'west' | 'north' | 'east';
 export type SixMaxSeatCompass = 'south' | 'sw' | 'nw' | 'north' | 'ne' | 'se';
@@ -569,6 +575,16 @@ export class AudioEngine {
   private lastHotStreakFanfareAtMs = -Infinity;
   private lastHandOutcomeWinAtMs = -Infinity;
   private lastPlayerEmoteFoleyAtMs = -Infinity;
+  private lastRivalThinkFidgetAtMs = -Infinity;
+  private rivalThinkFidgetCursor = 0;
+  private readonly lastGoFishBeatAtMs = new Map<GoFishBeatKind, number>();
+  /**
+   * Stage 6 `[BUG-S6-C1-08]` Global Hardware `AudioBufferSourceNode` Ceiling (`<= 8` total!).
+   * Tracks every real browser `AudioBufferSourceNode` from `start()` until Chromium's `'ended'`
+   * event actually fires (including music, ambience, crossfades, tension, and just-stolen SFX)
+   * so rapid 20–50 card bursts NEVER spike concurrent live DSP nodes above `8`!
+   */
+  private readonly liveHardwareSourceNodes = new Set<AudioBufferSourceNode>();
   private readonly activeFadingSlots = new Map<
     string,
     {
@@ -707,6 +723,8 @@ export class AudioEngine {
     this.tensionLevel01 = 0;
     this.clutchModeLevel01 = 0;
     this.lastHandOutcomeWinAtMs = -Infinity;
+    this.lastRivalThinkFidgetAtMs = -Infinity;
+    this.lastGoFishBeatAtMs.clear();
     this.potGravityBb = 0;
     this.shortStackSurvivalActive = false;
     this.tableHeatTier = 0;
@@ -932,13 +950,19 @@ export class AudioEngine {
       if (stateStr === 'suspended' || stateStr === 'interrupted') {
         await ctx.resume();
       }
-      // 1-sample silent iOS WebKit hardware unlock prime (feature-detected, zero-overhead)
-      if (typeof ctx.createBuffer === 'function' && typeof ctx.createBufferSource === 'function') {
+      // 1-sample silent iOS WebKit hardware unlock prime (run ONCE on cold unlock, never re-spawn on every click!)
+      if (
+        !this.unlocked &&
+        typeof ctx.createBuffer === 'function' &&
+        typeof ctx.createBufferSource === 'function' &&
+        this.liveHardwareSourceNodes.size < 8
+      ) {
         try {
           const primeBuf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
           const primeSrc = ctx.createBufferSource();
           primeSrc.buffer = primeBuf;
           primeSrc.connect(ctx.destination);
+          this.trackHardwareSourceNode(primeSrc);
           primeSrc.start(0);
         } catch {
           // Ignore partial AudioContext mocks
@@ -1327,6 +1351,25 @@ export class AudioEngine {
     this.startSimpleSfxBuffer(ctx, buffer, eventId, isMascotMotif, options);
   }
 
+  private trackHardwareSourceNode(source: AudioBufferSourceNode): void {
+    if (typeof source.addEventListener !== 'function') return;
+    this.liveHardwareSourceNodes.add(source);
+    source.addEventListener(
+      'ended',
+      () => {
+        this.liveHardwareSourceNodes.delete(source);
+      },
+      { once: true },
+    );
+  }
+
+  private canSpawnTransientHardwareNode(priority: 'normal' | 'hero' = 'normal'): boolean {
+    // Reserve slots #7 & #8 exclusively for simultaneous DJ music crossfades + ambience switches
+    // so live hardware AudioBufferSourceNode counts stay strictly <= 8 even during rapid bursts!
+    const cap = priority === 'hero' ? 6 : 5;
+    return this.liveHardwareSourceNodes.size < cap;
+  }
+
   private startSimpleSfxBuffer(
     ctx: AudioContext,
     buffer: AudioBuffer,
@@ -1335,6 +1378,14 @@ export class AudioEngine {
     options?: PlaySfxOptions,
   ): void {
     if (!this.sfxGain) return;
+    const isHeroSimple =
+      eventId === 'book_thump' ||
+      eventId === 'trio_chime' ||
+      eventId === 'cap_fanfare' ||
+      eventId === 'hook_win' ||
+      eventId === 'pond_splash' ||
+      eventId === 'win_ceremony';
+    if (!this.canSpawnTransientHardwareNode(isHeroSimple ? 'hero' : 'normal')) return;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
 
@@ -1438,6 +1489,7 @@ export class AudioEngine {
         // Ignore already-disconnected panner
       }
     };
+    this.trackHardwareSourceNode(source);
     source.start(0);
   }
 
@@ -3002,6 +3054,7 @@ export class AudioEngine {
     if (
       this.disposed ||
       this.isCasualParlorGame() ||
+      this.stareDownActive ||
       this.tensionHeartbeatBpm === null ||
       this.settings.ownMusicMode ||
       this.musicPaused ||
@@ -3044,10 +3097,11 @@ export class AudioEngine {
     const buf =
       (await this.loadBuffer(GRAND_SLAM_CASINO_SFX_URLS.staredownHeartbeat)) ??
       (await this.loadBuffer(DYNAMIC_AMBIENCE_URLS.tension_pulse));
-    if (!buf || this.disposed || !this.sfxGain || this.silenceDropActive || this.isCasualParlorGame()) return;
+    if (!buf || this.disposed || !this.sfxGain || this.silenceDropActive || this.isCasualParlorGame() || this.stareDownActive) return;
 
     // Strictly monophonic: never stack overlapping heartbeat thumps!
     this.stopActiveSingleHeartbeatVoice();
+    if (!this.canSpawnTransientHardwareNode('normal')) return;
 
     const intensity01 = clamp01((bpm - 64) / 52);
     const modeBoost = mode === 'poker_allin' ? 1.08 : 1.0;
@@ -3082,6 +3136,7 @@ export class AudioEngine {
         // Ignore
       }
     };
+    this.trackHardwareSourceNode(source);
     source.start(now);
     if (typeof source.stop === 'function') {
       source.stop(now + maxDur + 0.004);
@@ -3115,6 +3170,15 @@ export class AudioEngine {
   public async playBroadcastSplitScreenStinger(kind: BroadcastSplitScreenKind): Promise<void> {
     if (this.disposed || this.settings.sfxVolume <= 0.001) return;
     const nowMs = nowPerfMs();
+    // Stage 6 Anti-Collision: During live Go Fish, `playGoFishBeat('ask')` (`gofish_ask_knock.mp3`)
+    // owns Beat 1 cleanly — prevent BroadcastDirector PiP ask banners from double-firing `tv_ask_sting.mp3`!
+    if (
+      kind === 'gofish_ask' &&
+      (this.activeGameId === 'go_fish' ||
+        nowMs - (this.lastGoFishBeatAtMs.get('ask') ?? -Infinity) < 900)
+    ) {
+      return;
+    }
     if (nowMs - this.lastSplitScreenStingerAtMs < 180) return;
     this.lastSplitScreenStingerAtMs = nowMs;
 
@@ -3942,7 +4006,7 @@ export class AudioEngine {
         if (!tapBuf || this.disposed || !this.sfxGain) return;
         this.scheduleLayeredBuffer(ctx, now, {
           buffer: tapBuf,
-          gain: 0.82,
+          gain: 0.86,
           playbackRate: this.nextAntiRepeatPitchRate('poker:check', 0.35),
           pan,
           alwaysCreatePanner: Boolean(seatCompass),
@@ -3955,7 +4019,7 @@ export class AudioEngine {
         if (!chipBuf || this.disposed || !this.sfxGain) return;
         this.scheduleLayeredBuffer(ctx, now, {
           buffer: chipBuf,
-          gain: 0.84,
+          gain: 0.86,
           playbackRate: this.nextAntiRepeatPitchRate('poker:call', 0.40),
           pan,
           alwaysCreatePanner: Boolean(seatCompass),
@@ -3973,7 +4037,7 @@ export class AudioEngine {
         if (stackBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: stackBuf,
-            gain: action === 'raise' ? 0.92 : 0.84,
+            gain: action === 'raise' ? 0.94 : 0.86,
             playbackRate: this.nextAntiRepeatPitchRate('poker:raise', 0.32),
             pan,
             alwaysCreatePanner: Boolean(seatCompass),
@@ -3983,9 +4047,9 @@ export class AudioEngine {
         if (clinkBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: clinkBuf,
-            delaySec: 0.072,
-            gain: action === 'raise' ? 0.56 : 0.46,
-            playbackRate: 1.04,
+            delaySec: 0.068,
+            gain: action === 'raise' ? 0.60 : 0.46,
+            playbackRate: action === 'raise' ? 1.08 : 1.02,
             pan: clampRange(pan * 0.8, -0.5, 0.5),
             alwaysCreatePanner: Boolean(seatCompass),
             sendToRoomTail: true,
@@ -4032,7 +4096,7 @@ export class AudioEngine {
         if (muckBuf) {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: muckBuf,
-            gain: 0.76,
+            gain: 0.90,
             playbackRate: this.nextAntiRepeatPitchRate('poker:fold', 0.30),
             pan,
             alwaysCreatePanner: Boolean(seatCompass),
@@ -4043,7 +4107,7 @@ export class AudioEngine {
           this.scheduleLayeredBuffer(ctx, now, {
             buffer: slideBuf,
             delaySec: 0.040,
-            gain: 0.42,
+            gain: 0.50,
             playbackRate: 0.92,
             pan,
             alwaysCreatePanner: Boolean(seatCompass),
@@ -4215,6 +4279,157 @@ export class AudioEngine {
       pan: clampRange(((safeIdx % 5) - 2) * 0.09, -0.25, 0.25),
       alwaysCreatePanner: true,
       maxDurationSec: 0.16,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Stage 6 — Non-Robotic Pre-Action Human Thinking Life (ZERO VOICES!):
+   * Warm, subtle seat-panned tabletop foley rotating across close-mic linen card-fan rustles,
+   * velvet sleeve shift, leather chair creak, and (in Casino) occasional soft single ceramic
+   * chip thumb-roll so calmer 750ms–1,950ms human hesitation pauses feel ALIVE, never frozen!
+   */
+  public async playRivalThinkFidget(
+    seatCompass?: AnySeatCompass,
+    _mascotId?: MascotId,
+    opts?: RivalThinkFidgetOptions,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    if (nowMs - this.lastRivalThinkFidgetAtMs < 1350) return;
+    this.lastRivalThinkFidgetAtMs = nowMs;
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const isCasino =
+      Boolean(opts?.isCasino) ||
+      this.activeGameId === 'poker_holdem' ||
+      this.activeGameId === 'blackjack';
+    const casinoChipUrl =
+      GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[
+        this.rivalThinkFidgetCursor % GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks.length
+      ] ?? GRAND_SLAM_CASINO_SFX_URLS.chipDragTicks[0];
+    const pool = isCasino
+      ? [
+          DECOY_FIDDLE_URLS[0],
+          casinoChipUrl,
+          DECOY_FIDDLE_URLS[1],
+          GRAND_SLAM_CASINO_SFX_URLS.bluffTells[2], // tell_bluff_chair_shift.mp3
+          DECOY_FIDDLE_URLS[2],
+        ]
+      : [
+          DECOY_FIDDLE_URLS[0],
+          DECOY_FIDDLE_URLS[1],
+          GRAND_SLAM_CASINO_SFX_URLS.bluffTells[2], // tell_bluff_chair_shift.mp3
+          DECOY_FIDDLE_URLS[2],
+          SUPERSTAR_WAVE_SFX_URLS.emoteTipHat,
+        ];
+    const url = pool[this.rivalThinkFidgetCursor % pool.length] ?? DECOY_FIDDLE_URLS[0];
+    this.rivalThinkFidgetCursor = (this.rivalThinkFidgetCursor + 1) % pool.length;
+
+    const buf = await this.loadBuffer(url);
+    if (!buf || this.disposed || !this.sfxGain) return;
+
+    const intensity = clampRange(0.84 + (opts?.intensity01 ?? 0.5) * 0.24, 0.84, 1.12);
+    const isChipOrChair = url.includes('chip_drag') || url.includes('chair_shift');
+    this.scheduleLayeredBuffer(ctx, ctx.currentTime, {
+      buffer: buf,
+      gain: (isChipOrChair ? 0.64 : 0.86) * intensity,
+      playbackRate: this.nextAntiRepeatPitchRate('rival:think_fidget', 0.42),
+      pan: getSeatCompassPan(seatCompass),
+      alwaysCreatePanner: true,
+      highpassHz: 240,
+      lowpassHz: 11500,
+      sendToRoomTail: true,
+    });
+  }
+
+  /**
+   * Stage 6 — Unmistakable 3-Beat Go Fish Acoustic Storytelling (ZERO VOICES!):
+   * - `'ask'` (Beat 1 "GOT ANY 7s?"): friendly mahogany table double-knock + warm acoustic guitar pickup
+   * - `'hit'` (Beat 2A "HERE'S TWO 7s!"): sparkling live mandolin/harp catch flourish + scaled directional card glide(s)
+   * - `'go_fish'` (Beat 2B "GO FISH!"): warm playful dry wooden pond-plop (zero metallic splash hiss!)
+   */
+  public async playGoFishBeat(
+    beat: GoFishBeatKind,
+    seatCompass?: AnySeatCompass,
+    cardCount = 1,
+  ): Promise<void> {
+    if (this.disposed || this.settings.sfxVolume <= 0.001) return;
+    const nowMs = nowPerfMs();
+    const prevAt = this.lastGoFishBeatAtMs.get(beat) ?? -Infinity;
+    if (nowMs - prevAt < 180) return;
+    this.lastGoFishBeatAtMs.set(beat, nowMs);
+
+    const ctx = await this.ensureRunningSfxContext();
+    if (!ctx || !this.sfxGain || this.disposed) return;
+
+    const pan = getSeatCompassPan(seatCompass);
+    const now = ctx.currentTime;
+
+    if (beat === 'ask') {
+      const askBuf = await this.loadBuffer(STAGE6_STORYTELLING_SFX_URLS.goFishAskKnock);
+      if (!askBuf || this.disposed || !this.sfxGain) return;
+      this.duckMixPocket(0.82, 0.90, -1.4, 0.42, 0.24);
+      this.scheduleLayeredBuffer(ctx, now, {
+        buffer: askBuf,
+        gain: 0.90,
+        playbackRate: this.nextAntiRepeatPitchRate('gofish:ask', 0.28),
+        pan,
+        alwaysCreatePanner: Boolean(seatCompass),
+        sendToRoomTail: true,
+      });
+      return;
+    }
+
+    if (beat === 'hit') {
+      const safeCards = clampRange(Math.trunc(Number.isFinite(cardCount) ? cardCount : 1), 1, 3);
+      const [catchBuf, slideBuf] = await Promise.all([
+        this.loadBuffer(STAGE6_STORYTELLING_SFX_URLS.goFishCatchChime),
+        this.loadBuffer(this.pickVariantUrl('card_slide', SFX_VARIANTS.card_slide)),
+      ]);
+      if (this.disposed || !this.sfxGain) return;
+      const t0 = ctx.currentTime;
+      const liftSemis = safeCards >= 3 ? 2 : safeCards === 2 ? 1 : 0;
+      this.duckMixPocket(0.72, 0.84, -2.0, 0.65, 0.32);
+      if (catchBuf) {
+        this.scheduleLayeredBuffer(ctx, t0, {
+          buffer: catchBuf,
+          gain: 0.88,
+          playbackRate: Math.pow(2, liftSemis / 12),
+          pan,
+          alwaysCreatePanner: Boolean(seatCompass),
+        });
+      }
+      if (slideBuf) {
+        const slideCount = Math.min(2, safeCards);
+        for (let i = 0; i < slideCount; i += 1) {
+          this.scheduleLayeredBuffer(ctx, t0, {
+            buffer: slideBuf,
+            delaySec: 0.068 + i * 0.082,
+            gain: 0.62,
+            playbackRate: 1.0 + i * 0.05,
+            pan: clampRange(pan * (1 - i * 0.35), -0.5, 0.5),
+            alwaysCreatePanner: Boolean(seatCompass),
+            sendToRoomTail: true,
+          });
+        }
+      }
+      return;
+    }
+
+    // 'go_fish': warm playful dry wooden pond-plop rotating across pond_splash_01..02!
+    const plopUrl = this.pickVariantUrl('pond_splash', SFX_VARIANTS.pond_splash);
+    const plopBuf = await this.loadBuffer(plopUrl);
+    if (!plopBuf || this.disposed || !this.sfxGain) return;
+    this.duckMixPocket(0.78, 0.88, -1.6, 0.44, 0.26);
+    this.scheduleLayeredBuffer(ctx, now, {
+      buffer: plopBuf,
+      gain: 0.96,
+      playbackRate: this.nextAntiRepeatPitchRate('gofish:plop', 0.28),
+      pan,
+      alwaysCreatePanner: Boolean(seatCompass),
       sendToRoomTail: true,
     });
   }
@@ -4587,8 +4802,10 @@ export class AudioEngine {
       }
       this.activeRailPassSource = null;
     }
+    if (!this.canSpawnTransientHardwareNode('normal')) return;
     const source = ctx.createBufferSource();
     this.activeRailPassSource = source;
+    this.trackHardwareSourceNode(source);
     source.buffer = buf;
 
     const gainNode = ctx.createGain();
@@ -4990,6 +5207,7 @@ export class AudioEngine {
   public async startStareDown(options?: StareDownOptions): Promise<void> {
     if (this.disposed) return;
     this.stopStareDown(120);
+    this.stopActiveSingleHeartbeatVoice();
     this.stareDownActive = true;
 
     const tellKind: StareDownTellKind = options?.tellKind ?? 'neutral';
@@ -5035,6 +5253,7 @@ export class AudioEngine {
             source.loopEnd = Math.max(0.8, hbBuf.duration - MP3_LOOP_TAIL_TRIM_SEC);
           }
           source.connect(gainNode);
+          this.trackHardwareSourceNode(source);
           source.start(now, hbBuf.duration > 1.2 ? MP3_LOOP_LEAD_TRIM_SEC : 0);
           this.activeStareDownHeartbeat = { source, gainNode };
         }
@@ -5807,6 +6026,7 @@ export class AudioEngine {
     this.lastMicroWinAtMs.clear();
     this.lastWarStepAtMs.clear();
     this.lastSurfaceVariantIndex.clear();
+    this.liveHardwareSourceNodes.clear();
     this.lastAnimalVocalAtMs.clear();
     this.animalVoiceBags.clear();
     this.lastAnimalVoiceUrl.clear();
@@ -6367,9 +6587,14 @@ export class AudioEngine {
     spec: ScheduledLayerSpec,
   ): void {
     if (this.disposed || !this.sfxGain) return;
+    const isRoutineLayered = Boolean(
+      spec.trackCascade || (spec.maxDurationSec !== undefined && spec.maxDurationSec <= 0.18),
+    );
+    if (!this.canSpawnTransientHardwareNode(isRoutineLayered ? 'normal' : 'hero')) return;
 
     const startTime = Math.max(ctx.currentTime, baseTime + Math.max(0, spec.delaySec ?? 0));
     const source = ctx.createBufferSource();
+    this.trackHardwareSourceNode(source);
     source.buffer = spec.buffer;
     source.playbackRate.value = clampRange(spec.playbackRate ?? 1.0, 0.35, 2.5);
 
@@ -7195,6 +7420,7 @@ export class AudioEngine {
       source.loopEnd = loopEnd;
     }
     source.connect(fadeGain);
+    this.trackHardwareSourceNode(source);
     source.start(now, startOffsetClamped);
 
     this.activeMusic = {
@@ -7238,7 +7464,7 @@ export class AudioEngine {
     if (!ctx || !this.ambienceGain || ctx.state !== 'running') return;
 
     if (this.activeAmbience) {
-      this.fadeOutAndStop(this.activeAmbience.source, this.activeAmbience.fadeGain, Math.min(fadeMs, 420), 'ambience');
+      this.fadeOutAndStop(this.activeAmbience.source, this.activeAmbience.fadeGain, Math.min(fadeMs, 140), 'ambience');
       this.activeAmbience = null;
     }
 
@@ -7259,6 +7485,7 @@ export class AudioEngine {
       source.loopEnd = Math.max(1.0, buffer.duration - MP3_LOOP_TAIL_TRIM_SEC);
     }
     source.connect(fadeGain);
+    this.trackHardwareSourceNode(source);
     source.start(now, key.endsWith('.mp3') && buffer.duration > 2.0 ? MP3_LOOP_LEAD_TRIM_SEC : 0);
 
     this.activeAmbience = {
@@ -7562,6 +7789,7 @@ export class AudioEngine {
         }
         gainNode.connect(this.tensionBusGain);
 
+        if (this.liveHardwareSourceNodes.size >= 8) return;
         const source = this.ctx.createBufferSource();
         source.buffer = buf;
         source.loop = true;
@@ -7570,6 +7798,7 @@ export class AudioEngine {
           source.loopEnd = Math.max(1.0, buf.duration - MP3_LOOP_TAIL_TRIM_SEC);
         }
         source.connect(gainNode);
+        this.trackHardwareSourceNode(source);
         source.start(now, buf.duration > 2.0 ? MP3_LOOP_LEAD_TRIM_SEC : 0);
         this.activeTensionPulse = {
           source,

@@ -1509,9 +1509,12 @@ export function applyGoFishAction(
   const rankPlural = getRankPluralLabel(action.rank);
   const rankShort = getRankShortLabel(action.rank);
 
-  // Two-Way Interactive Human Defense: when a rival asks YOU in live play, pause so YOU inspect your hand
-  // and either hand over your matching bundle or tap the Pond to call "Go Fish!" yourself!
-  if (!activePlayer.isHuman && target.isHuman && state.config.interactiveHuman) {
+  // Stage 6 Two-Way Interactive Human Defense: whenever a rival asks YOU in live play, ALWAYS pause
+  // (when `pauseForHumanReply ?? interactiveHuman`) so YOU inspect your glowing matching cards and tap
+  // `[Hand Over]` or `[Say "Go Fish!"]` — ZERO silent card-stealing!
+  const shouldPauseForHumanReply =
+    state.config.pauseForHumanReply ?? Boolean(state.config.interactiveHuman);
+  if (!activePlayer.isHuman && target.isHuman && shouldPauseForHumanReply) {
     state.phase = 'awaiting_human_reply';
     state.pendingHumanReply = {
       askerId: activePlayer.id,

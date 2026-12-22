@@ -38,6 +38,7 @@ import type {
   LastCompletedTrick,
   LaydownRevealBeatSpec,
   MicroVictoryBeat,
+  TableEventPopSpec,
   MobileBroadcastChyron,
   NorthStarBroadcastTelemetry,
   OldMaidHoverTensionSpec,
@@ -1110,10 +1111,17 @@ export interface TableSceneVisualState {
   pendingGoFishReply?: {
     askerId: string;
     askerName: string;
+    askerMascotId?: MascotId;
     rank: Rank;
     matchingCount: number;
+    /** Stage 6 exact Hero hand card IDs matching the asked rank (lifted + golden rim glow!). */
+    matchingCardIds?: string[];
+    /** Stage 6 crisp card labels (e.g. `['7♥', '7♠']`) for `[Hand Over 7♥ 7♠]` CTA! */
+    matchingCardLabels?: string[];
+    /** Stage 6 convenience flag (`matchingCount > 0`). */
+    hasMatch?: boolean;
     callHook?: boolean;
-    /** Bespoke species-voiced rival ask line (<= 52 chars, zero generic "Got any...?" boilerplate). */
+    /** Crisp Stage 6 ask callout (`GUS ▸ YOU: "GOT ANY 7s?"`). */
     headline?: string;
   };
   lastDirectorBeat?: DirectorGameplayBeat;
@@ -1254,8 +1262,12 @@ export interface TableSceneVisualState {
   spectatorFlow?: SpectatorFlowState | null;
   /** Unified North Star Vertical Slice #1 + Stage 4 TV Broadcast Telemetry (`05`–`09`, species BPM, Action Statement, Diagonal Split). */
   northStarTelemetry?: NorthStarBroadcastTelemetry | null;
-  /** Stage 4 Crisp Zero-Word-Salad Action/Output Statement (mirrored 1:1 with `northStarTelemetry.actionStatement`). */
+  /** Stage 4/6 Crisp 2–6 Word Hero Action Statement (mirrored 1:1 with `northStarTelemetry.actionStatement`). */
   actionStatement?: ActionStatementSpec | null;
+  /** Stage 6 exact card IDs just played / transferred / winning (mirrored from `actionStatement.highlightCardIds`). */
+  highlightCardIds?: string[];
+  /** Stage 6 floating felt event pop (`+1 BOOK!`, `PAIR OF 9s!`, `Q♠ +13!`, `WILD ♠`, `YOU WIN +$100`). */
+  tableEventPop?: TableEventPopSpec | null;
   /** Stage 4 Silent Non-Verbal Reaction Telemetry (mirrored 1:1 with `northStarTelemetry.silentReactions`, ZERO voice!). */
   silentReactions?: SilentReactionTelemetry[];
   /** Wave 4.5 Creative Multi-Style Live-TV Broadcast Director Spec (mirrored 1:1 with `northStarTelemetry.tvBroadcastDirector`). */

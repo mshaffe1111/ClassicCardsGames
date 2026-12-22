@@ -686,7 +686,7 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
       rivalMascotId: 'barnaby',
       warSpoilsCount: 10,
     });
-    expect(warWinStmt.headline).toContain('A♠');
+    expect(warWinStmt.responseHeadline).toContain('A♠');
     expect(warWinStmt.headline).toContain('10 CARDS');
 
     // 4. Silent reactions dynamically react to #15 settledOutcome, #13 warFourthRevealWinnerId, and #12 laydownActorSeatId
@@ -1080,7 +1080,7 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
       cpuCard: makeCard(7, 'diamonds'),
       warSpoilsCount: 10,
     });
-    expect(war4Own.responseHeadline).toBe('YOU 5♥ vs GUS 7♦');
+    expect(war4Own.responseHeadline).toBe('7♦ > 5♥');
 
     // 5. [BUG-C2-03D] Poker Hero hole cards default FACE-UP (never blind across Pre-Flop/Flop/Raise!) + [BUG-C2-08A] BJ PEEK_SAFE never fires "DEALER REVEALS"!
     const pkPeekCtrl = new MultiGameController({
@@ -1196,7 +1196,7 @@ describe('Stage 5 — Unified Club Career (#3), Calm Pacing/Gating (#5/#7/#15), 
       isMemorySnipe: true,
     });
     expect(gfSnipe.headline).toMatch(/SNIPE/i);
-    expect(gfSnipe.responseHeadline).toBe('SNIPED FROM PUBLIC MEMORY!');
+    expect(gfSnipe.responseHeadline).toBe('MEMORY SNIPE!');
     expect(gfSnipe.outcomeKind).toBe('special');
 
     // 2. [BUG-C2-08A] Blackjack dealer_peek MUST emit camReason='blackjack_dealer_peek' (NEVER 'blackjack_dealer_reveal'!)

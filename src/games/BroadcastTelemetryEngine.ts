@@ -29,6 +29,7 @@ import {
   PRE_ACTION_THINK_TANK_MAX_MS,
   PRE_ACTION_THINK_TANK_MIN_MS,
   SECRET_GHOST_SLIP_KINDS,
+  STICKY_STAGE_MIN_HOLD_MS,
   TURNING_POINT_HEADLINE_MAX_CHARS,
   TURNING_POINT_SUBLINE_MAX_CHARS,
   WIDE_RARE_MAX_HOLD_MS,
@@ -6000,9 +6001,10 @@ export function buildGoFishBroadcastMonitorTelemetry(
   let espnCommentaryTicker: string;
   if (input.pendingAskForHuman) {
     const rkPlural = formatBroadcastRankPlural(input.pendingAskForHuman.rank);
+    const askerU = input.pendingAskForHuman.askerName.toUpperCase();
     espnCommentaryTicker = mustGiveMatchingCards
-      ? `${input.pendingAskForHuman.askerName.toUpperCase()} CALLED ${rkPlural} · YOU HOLD ${highlightMatchingCardIds.length} MATCHING · OCEAN: ${input.oceanCount}`
-      : `${input.pendingAskForHuman.askerName.toUpperCase()} CALLED ${rkPlural} · EMPTY POCKET — SEND THEM FISHING · OCEAN: ${input.oceanCount}`;
+      ? `${askerU} WANTS ${rkPlural} · HAND OVER ${highlightMatchingCardIds.length}`
+      : `${askerU} WANTS ${rkPlural} · SAY "GO FISH!"`;
   } else if (input.activeAskBeat) {
     const rkPlural = formatBroadcastRankPlural(input.activeAskBeat.rank);
     const askerUpper = input.activeAskBeat.askerName.toUpperCase();
@@ -6050,6 +6052,7 @@ export function buildGoFishBroadcastMonitorTelemetry(
     ...(askBannerText ? { askBannerText } : {}),
     ...(input.lastAskSummary ? { lastAskSummary: stripEllipsis(input.lastAskSummary) } : {}),
     ...(input.activeAskBeat !== undefined ? { activeAskBeat: input.activeAskBeat } : {}),
+    awaitingHumanReply: Boolean(input.pendingAskForHuman),
     mustGiveMatchingCards,
     highlightMatchingCardIds,
     oceanCount: Math.max(0, input.oceanCount),
@@ -6483,9 +6486,62 @@ export function buildRecommendedCameraBeat(
       ...(input.splitDuelContext ? { splitDuelContext: input.splitDuelContext } : {}),
     };
   }
-  // Stage 4/5: Dynamic Diagonal Split-Screen for direct rival exchanges — Stage 5 #7 suppresses noisy mid-hand
-  // diagonal splits while Hero is actively in the hand (preserving War clashes & Showdowns), unleashing full
-  // rival-vs-rival splits when Hero is folded/busted/all-in/cleared spectating!
+  // Stage 6 Law 2: Exact Producer Go Fish 2-Beat Camera Discipline (`Asker -> Target`, ZERO bounce-back!)
+  const gfEx = input.actionStatement?.goFishExchange;
+  if (input.gameId === 'go_fish' && gfEx && !input.isHandOver && !input.actionStatement?.triggerDiagonalSplit) {
+    if (gfEx.beat === 'ask') {
+      const focusSeatId = gfEx.askerSeatId !== 'human' ? gfEx.askerSeatId : gfEx.targetSeatId;
+      return {
+        kind: 'iso_actor_0deg',
+        actorSeatId: focusSeatId,
+        ...reactionMeta,
+        preActionThinkMs: !input.isHumanTurn && !gfEx.isAskingHuman ? timing.preActionThinkMs : 0,
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1850 * paceMult)),
+        isTankDecision: false,
+        beatSeq: input.beatSeq,
+        thinkingTier: timing.thinkingTier,
+        stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+        allowCameraCut: true,
+        goFishFocusRole: 'asker',
+        reason: input.reason ?? (gfEx.isAskingHuman ? 'go_fish_cpu_asks_human_lock' : 'go_fish_2beat_asker_lock'),
+      };
+    }
+    if (gfEx.beat === 'reply_hit' || gfEx.beat === 'reply_miss') {
+      const responderSeatId = gfEx.targetSeatId !== 'human' ? gfEx.targetSeatId : gfEx.askerSeatId;
+      return {
+        kind: 'iso_actor_0deg',
+        actorSeatId: responderSeatId,
+        ...reactionMeta,
+        preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1950 * paceMult)),
+        isTankDecision: false,
+        beatSeq: input.beatSeq,
+        thinkingTier: timing.thinkingTier,
+        stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+        allowCameraCut: true,
+        goFishFocusRole: 'target',
+        reason: input.reason ?? `go_fish_2beat_target_${gfEx.beat}`,
+      };
+    }
+    if (gfEx.beat === 'pond_draw') {
+      return {
+        kind: 'overhead_felt',
+        actorSeatId: gfEx.askerSeatId !== 'human' ? gfEx.askerSeatId : null,
+        ...reactionMeta,
+        preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1750 * paceMult)),
+        isTankDecision: false,
+        beatSeq: input.beatSeq,
+        thinkingTier: 'routine',
+        stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+        allowCameraCut: false,
+        goFishFocusRole: 'pond',
+        reason: input.reason ?? 'go_fish_pond_draw_calm',
+      };
+    }
+  }
+
+  // Stage 4/5/6: Dynamic Diagonal Split-Screen strictly for genuine showpiece climaxes (All-In, War Clash, Q♠, Hook ×2, Gin Knock)
   const allowDiagonalSplitNow =
     !isHeroActiveMidHand ||
     input.gameId === 'classic_war' ||
@@ -6724,15 +6780,17 @@ export function buildRecommendedCameraBeat(
       actorSeatId: input.activeActorSeatId ?? null,
       ...reactionMeta,
       preActionThinkMs: 0,
-      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1750 * paceMult)),
+      postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1850 * paceMult)),
       isTankDecision: false,
       beatSeq: input.beatSeq,
       thinkingTier: 'routine',
+      stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+      allowCameraCut: Boolean(input.isHandOver),
       reason: input.reason ?? (input.isHandOver ? `${input.gameId}_hand_settlement` : `${input.gameId}_felt_resolution`),
     };
   }
 
-  // 5. Cam A: Locked Straight-On 0° Active-Rival Iso Cam (Beat 1 Cut -> Beat 2 Pre-Action Think Pause BEFORE Commit!)
+  // 5. Cam A: Locked Straight-On 0° Active-Rival Iso Cam (Stage 6 Sticky Stage: allowCameraCut=false on routine turns!)
   if (!input.isHumanTurn && input.activeActorSeatId) {
     const isoReactionMeta =
       safeReactionSeatId && safeReactionSeatId !== input.activeActorSeatId ? reactionMeta : {};
@@ -6745,6 +6803,8 @@ export function buildRecommendedCameraBeat(
       isTankDecision: timing.isTankDecision,
       beatSeq: input.beatSeq,
       thinkingTier: timing.thinkingTier,
+      stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+      allowCameraCut: false,
       reason:
         input.reason ??
         `${input.gameId}_cpu_${timing.thinkingTier}_turn`,
@@ -6755,6 +6815,7 @@ export function buildRecommendedCameraBeat(
   if (
     input.isHumanTurn &&
     input.gameId === 'old_maid' &&
+    input.reason !== 'old_maid_initial_pairs_overhead' &&
     input.activeActorSeatId &&
     input.activeActorSeatId !== 'human'
   ) {
@@ -6769,6 +6830,8 @@ export function buildRecommendedCameraBeat(
       isTankDecision: false,
       beatSeq: input.beatSeq,
       thinkingTier: 'routine',
+      stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+      allowCameraCut: true,
       reason: input.reason ?? 'old_maid_hero_pluck_donor_iso',
     };
   }
@@ -6782,6 +6845,8 @@ export function buildRecommendedCameraBeat(
     isTankDecision: false,
     beatSeq: input.beatSeq,
     thinkingTier: 'routine',
+    stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+    allowCameraCut: false,
     reason: input.reason ?? `${input.gameId}_hero_decision_overhead`,
   };
 }

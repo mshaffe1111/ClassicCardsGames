@@ -13354,7 +13354,7 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
 
 .hand-outcome-ceremony__headline {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: clamp(18px, 4.6vw, 22px);
   font-weight: 900;
   letter-spacing: 0.04em;
   color: #fffaf0;
@@ -13364,9 +13364,9 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
 
 .hand-outcome-ceremony__delta {
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 900;
-  padding: 1px 8px;
+  padding: 2px 10px;
   border-radius: 5px;
   background: rgba(10, 12, 18, 0.52);
   border: 1px solid rgba(255, 240, 194, 0.44);
@@ -13376,11 +13376,11 @@ body[data-table-heat='molten'] .bj-wager-controls .bj-btn--rebet-deal {
 
 .hand-outcome-ceremony__reason {
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 700;
-  color: rgba(255, 248, 232, 0.94);
+  color: rgba(255, 248, 232, 0.96);
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
-  line-height: 1.22;
+  line-height: 1.24;
 }
 
 .hand-outcome-ceremony__reason.bj-dealer-bust-banner {
@@ -14556,11 +14556,12 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
     z-index: var(--z-bottom-rail, 22) !important;
   }
 
-  /* [S21-DEFECT-05, BUG-P2-G1-07 & Auditor BUG-S3-M8-02B] Portrait Go Fish Dual Monitors / Old Maid / Go Fish IDLE:
-     seat `You • ...` laser-level inside the 46px walnut rail (`0px` overlap on cards or prompts!) */
-  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
-  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
-  #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
+  /* [S21-DEFECT-05, BUG-P2-G1-07, Auditor BUG-S3-M8-02B & Stage 6 C2 Hearts Solid Obsidian Fix]
+     Portrait Go Fish Dual Monitors / Old Maid / Go Fish IDLE: seat `You • ...` laser-level inside the 46px walnut rail,
+     excluding Hearts (`[data-game='hearts']`) so Hearts `You · 0 pts · 0t` always keeps its solid obsidian-and-brass pill above `Sort · Suit`! */
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']):not([data-game='hearts']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:not([data-game='poker_holdem']):not([data-game='blackjack']):not([data-game='hearts']) .human-ledger-pill:not(.is-top-docked):not(.is-staged-yielded),
+  #ui-root .parlor-table-chrome[data-game]:not([data-game='hearts']) .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
     top: auto !important;
     bottom: var(--safe-bottom, 0px) !important;
     height: 44px !important;
@@ -14576,7 +14577,7 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
     background: transparent !important;
     box-shadow: none !important;
     color: #f0d598 !important;
-    font-size: 12.5px !important;
+    font-size: 13.5px !important;
     white-space: nowrap !important;
     max-width: calc(100vw - 252px) !important;
     z-index: calc(var(--z-bottom-rail, 22) + 1) !important;
@@ -14585,8 +14586,8 @@ body:not([data-camera-view-mode='classic_seated']):not([data-camera-view-mode='h
   #ui-root .parlor-table-chrome[data-game='old_maid'] .human-ledger-pill.is-rail-embedded:not(.is-top-docked) {
     left: 48% !important;
     transform: translateX(-50%) !important;
-    max-width: 138px !important;
-    font-size: 11.5px !important;
+    max-width: 146px !important;
+    font-size: 13px !important;
     letter-spacing: -0.02em !important;
   }
 
@@ -25238,20 +25239,20 @@ body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .parl
   box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.78), 0 0 10px rgba(246, 206, 108, 0.36) !important;
 }
 
-/* [Lead C3 12_result_strip_plate13_448] Generous horizontal breathing room inside top cornice / broadcast game bug */
+/* [Lead C3 12_result_strip_plate13_448 + Stage 6 Law 3 `>= 13px` Floor] Generous horizontal breathing room inside top cornice / broadcast game bug (`ZERO < 13px` essential table info!) */
 @media (max-width: 759px) and (min-height: 540px) {
   body #ui-root .parlor-table-chrome:not([data-broadcast-style='late_night_cinema']) .parlor-top-cornice__bridge,
   body:not(:has([data-broadcast-style='late_night_cinema'])):not(:has([data-tv-style='late_night_cinema'])) #broadcast-root .bc-game-bug,
   body:not(:has([data-broadcast-style='late_night_cinema'])):not(:has([data-tv-style='late_night_cinema'])) #broadcast-root .bc-dual-monitors__live-tag {
-    padding-left: 14px !important;
-    padding-right: 14px !important;
+    padding-left: 10px !important;
+    padding-right: 10px !important;
     border-radius: 5px !important;
     box-sizing: border-box !important;
   }
   body #ui-root .parlor-table-chrome .parlor-top-cornice__title,
   body #broadcast-root .bc-game-bug .bc-game-bug__primary {
-    font-size: clamp(9.5px, 2.3vw, 11.2px) !important;
-    letter-spacing: 0.015em !important;
+    font-size: clamp(13px, 3vw, 14px) !important;
+    letter-spacing: 0.01em !important;
   }
 }
 
@@ -25573,8 +25574,8 @@ body:has(#broadcast-root [data-testid='bc-pip-cam']:not([hidden])) #ui-root .par
     top: calc(var(--bc-monitors-bottom, 344px) + 6px);
     left: max(10px, var(--safe-left, 0px));
     right: auto;
-    padding: 3px 8px !important;
-    font-size: 11px !important;
+    padding: 3px 9px !important;
+    font-size: 13px !important;
   }
 }
 
@@ -25582,8 +25583,8 @@ body:has(#broadcast-root [data-testid='bc-pip-cam']:not([hidden])) #ui-root .par
   body #ui-root .parlor-table-chrome .table-hot-streak-badge {
     top: max(8px, var(--safe-top, 0px));
     right: 138px;
-    padding: 3px 8px;
-    font-size: 11px;
+    padding: 3px 9px;
+    font-size: 13px;
   }
   body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .table-hot-streak-badge {
     top: 56px !important;
@@ -25616,9 +25617,9 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony__bounty-stamp {
   box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.75), 0 3px 10px rgba(0, 0, 0, 0.65);
   color: #1a0f04;
   font-family: var(--font-sans);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 900;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.07em;
   text-transform: uppercase;
 }
 
@@ -25631,7 +25632,7 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony__streak-tag {
   border: 1px solid #ffe49c;
   background-image: linear-gradient(180deg, #b8341c 0%, #6d180a 100%);
   color: #fff7de;
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 900;
   letter-spacing: 0.04em;
   white-space: nowrap;
@@ -25646,10 +25647,14 @@ body #ui-root .parlor-table-chrome .hand-outcome-ceremony__tape-read {
   background-image: linear-gradient(180deg, rgba(44, 28, 15, 0.92) 0%, rgba(20, 12, 6, 0.98) 100%);
   color: #f6e4b8;
   font-family: var(--font-sans);
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
+}
+
+body #ui-root .parlor-table-chrome .hand-outcome-ceremony__career-tick {
+  font-size: 13px !important;
 }
 
 /* 5. [Pillar 4 — Plate 21 + Lead C4-UI-01 + Exec 06b] Silent 1-Tap Physical Player Table-Emote Chamfered Brass Strip
@@ -25775,5 +25780,616 @@ body #ui-root .parlor-table-chrome .console-tool-btn--emote.is-cooldown {
   #modal-root .spatial-tray--settings .hairline-scrub-item .folio-scrub {
     height: 40px !important;
     min-height: 40px !important;
+  }
+}
+
+/* ============================================================================
+   STAGE 6 — GAMEPLAY CLARITY, ONE-GLANCE >=16-24px TYPOGRAPHY, GO FISH HUMAN
+   REPLY STAGE, GIANT CRAZY 8s SUIT MEDALLION, FLOATING FELT EVENT POPS & BJ VS
+   (100% CHAMFERED RECTANGLES — ZERO CIRCLES, BLUR_COUNT=0)
+   ============================================================================ */
+
+/* 1. LAW 3 — KILL BOOK-READING TINY TEXT (`>= 16-20px` prompts & CTAs, `>= 13.5px` seat/ledger floor across ALL 8 games & broadcast styles!) */
+body #ui-root .parlor-table-chrome[data-game] .table-above-hand-stack .turn-whisper-pill,
+body #ui-root .parlor-table-chrome[data-game] [data-testid='turn-whisper-pill'],
+body #ui-root .parlor-table-chrome .turn-whisper-pill {
+  font-size: clamp(16px, 4.1vw, 18.5px) !important;
+  font-weight: 800 !important;
+  line-height: 1.22 !important;
+  padding: 7px 16px !important;
+  border-radius: 5px !important;
+  color: #fff9ea !important;
+  border: 1.5px solid rgba(242, 204, 116, 0.88) !important;
+  background-color: #16100a !important;
+  background-image: linear-gradient(180deg, #2a1d12 0%, #140d08 100%) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 228, 0.36),
+    0 6px 18px rgba(0, 0, 0, 0.78) !important;
+}
+
+body #ui-root .parlor-table-chrome[data-game] .console-primary-cta,
+body #ui-root .parlor-table-chrome[data-game] [data-testid='console-primary-cta'],
+body #ui-root .parlor-table-chrome[data-game] [data-gin-pass-upcard],
+body #ui-root .parlor-table-chrome[data-game] .console-tool-btn--tactical,
+body #ui-root .parlor-table-chrome[data-game] .poker-btn,
+body #ui-root .parlor-table-chrome[data-game] .bj-btn,
+body #ui-root .parlor-table-chrome[data-game] .war-collect-cta,
+body #ui-root .parlor-table-chrome[data-game] .hand-outcome-ceremony__next-btn {
+  font-size: clamp(16px, 4.1vw, 19px) !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.015em !important;
+}
+
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome[data-game] .table-above-hand-stack .turn-whisper-pill,
+  body #ui-root .parlor-table-chrome[data-game] [data-testid='turn-whisper-pill'],
+  body #ui-root .parlor-table-chrome .turn-whisper-pill {
+    font-size: clamp(15px, 2vw, 17px) !important;
+    padding: 5px 14px !important;
+  }
+  body #ui-root .parlor-table-chrome[data-game] .console-primary-cta,
+  body #ui-root .parlor-table-chrome[data-game] [data-testid='console-primary-cta'],
+  body #ui-root .parlor-table-chrome[data-game] [data-gin-pass-upcard],
+  body #ui-root .parlor-table-chrome[data-game] .poker-btn,
+  body #ui-root .parlor-table-chrome[data-game] .bj-btn {
+    font-size: clamp(15px, 1.9vw, 17px) !important;
+  }
+}
+
+/* Minimum >= 13.5px floor on seat nameplates & human ledger across ALL broadcast styles & embedded rails (`s6_03` Noir 12px / `s6_04` Hearts 12.5px / `s6_05` Go Fish 12.5px / `09_bj4p_land998` & `10_poker4p_land998` 12px child spans fix!) + >= 13px floor across ALL live table badges */
+body #ui-root .parlor-table-chrome .seat-medallion__plate,
+body #ui-root .parlor-table-chrome .seat-medallion__plate .seat-medallion__name,
+body #ui-root .parlor-table-chrome .seat-medallion__plate span,
+body #ui-root .parlor-table-chrome[data-broadcast-style] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome[data-broadcast-style='late_night_cinema'] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome[data-broadcast-style='grand_slam_invitational'] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome[data-broadcast-style='studio_showtime'] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome[data-broadcast-style='championship_wsop'] .seat-medallion__plate,
+body #ui-root .parlor-table-chrome .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded),
+body #ui-root .parlor-table-chrome[data-broadcast-style] .human-ledger-pill:not(.is-top-docked),
+body #ui-root .parlor-table-chrome[data-game] .human-ledger-pill.is-rail-embedded {
+  font-size: clamp(13.5px, 3.3vw, 15px) !important;
+  font-weight: 800 !important;
+}
+
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .seat-medallion__plate,
+  body #ui-root .parlor-table-chrome .seat-medallion__plate .seat-medallion__name,
+  body #ui-root .parlor-table-chrome .seat-medallion__plate span {
+    font-size: 13px !important;
+  }
+}
+
+body #ui-root .parlor-table-chrome .parlor-top-cornice__live-tag,
+body #ui-root .parlor-table-chrome .table-hot-streak-badge,
+body #ui-root .parlor-table-chrome .bj-tablemate-pill,
+body #ui-root .parlor-table-chrome .gofish-target-chip__meta,
+body #ui-root .parlor-table-chrome .camera-view-btn__label,
+body #ui-root .parlor-table-chrome .bj-bet-readout__bet,
+body #ui-root .parlor-table-chrome .bj-sidebet-toggle,
+body #ui-root .parlor-table-chrome .bj-sidebet-toggle span,
+body #ui-root .parlor-table-chrome .bj-btn__sub,
+body #ui-root .parlor-table-chrome .console-tool-btn--bottom {
+  font-size: 13px !important;
+}
+
+body #ui-root .parlor-table-chrome .console-tool-btn--bottom {
+  font-size: clamp(14px, 3.5vw, 15px) !important;
+  font-weight: 800 !important;
+}
+
+/* [s6_04_hearts_park_p448 + Graphics s6c1_03 + Exec Driver 03_hearts_trick_p448] High-specificity solid obsidian & antique-brass
+   ledger on Hearts & Old Maid beating `.is-rail-embedded`, `[data-broadcast-style]`, & dual-monitor translucent overrides! */
+body #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill.is-rail-embedded,
+body #ui-root .parlor-table-chrome[data-game='hearts'][data-broadcast-style] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-game='hearts'][data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded),
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill.is-rail-embedded,
+body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill,
+body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill,
+body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts'] .human-ledger-pill.is-rail-embedded,
+body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-game='old_maid'] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-game='old_maid'][data-broadcast-style] .human-ledger-pill,
+body #ui-root .parlor-table-chrome[data-game='old_maid'][data-broadcast-style] .human-ledger-pill:not(.is-rail-embedded) {
+  background: linear-gradient(180deg, #271b11 0%, #140d08 100%) !important;
+  background-color: #17100b !important;
+  border: 1.5px solid rgba(238, 198, 114, 0.88) !important;
+  border-radius: 5px !important;
+  padding: 4px 12px !important;
+  color: #fff8e8 !important;
+  min-height: 28px !important;
+  height: auto !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.34),
+    0 4px 12px rgba(0, 0, 0, 0.78) !important;
+}
+
+@media (max-width: 759px) and (min-height: 540px) {
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill,
+  body:has([data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome[data-game='hearts']:has([data-testid='console-primary-cta']) .human-ledger-pill {
+    left: max(10px, var(--safe-left, 0px)) !important;
+    right: auto !important;
+    transform: none !important;
+    bottom: calc(54px + var(--safe-bottom, 0px)) !important;
+  }
+}
+
+/* [s6_02_crazy8s_suit_medallion_p448 + 06_gin2p_p448] Compact vertical bezel padding on Portrait Crazy Eights & Gin Rummy
+   keeping >= 16-18.5px crisp text while gaining 6px vertical air off Stock/Discard cards (`2♥` / `J♠`)! */
+body #ui-root .parlor-table-chrome[data-game='crazy_eights'] .table-above-hand-stack .turn-whisper-pill,
+body #ui-root .parlor-table-chrome[data-game='gin_rummy'] .table-above-hand-stack .turn-whisper-pill {
+  padding: 4px 14px !important;
+}
+
+/* Inline crisp physical ivory card tokens inside prompts, Go Fish Reply Stage & Floating Felt Event Pops */
+body #ui-root .parlor-table-chrome .inline-card-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  margin: 0 2px;
+  border-radius: 3px;
+  background-color: #fffbf0;
+  border: 1px solid #d7b25f;
+  color: #141720;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  vertical-align: baseline;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+}
+
+body #ui-root .parlor-table-chrome .inline-card-chip.is-hearts,
+body #ui-root .parlor-table-chrome .inline-card-chip.is-diamonds {
+  color: #c21d28;
+}
+
+body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-card-chip.is-diamonds {
+  color: #1357b8;
+}
+
+body #ui-root .parlor-table-chrome[data-four-color='1'] .inline-card-chip.is-clubs {
+  color: #126f37;
+}
+
+/* 2. LAW 3 ANTI-DUPLICATION LOCK (Kills `04_crazy8_midturn_p448` two-box overlap, Go Fish double-banner & Event Pop overlap!) */
+body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .turn-whisper-pill,
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .turn-whisper-pill,
+body #ui-root .parlor-table-chrome:has([data-testid='gofish-human-reply-stage']) [data-testid='turn-whisper-pill']:not(.is-rejection),
+body #ui-root .parlor-table-chrome:has([data-testid='table-event-pop']) [data-testid='turn-whisper-pill']:not(.is-rejection) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+body:has([data-testid='gofish-human-reply-stage']) #broadcast-root .bc-action-statement,
+body:has([data-testid='gofish-human-reply-stage']) #broadcast-root [data-testid='bc-action-statement'],
+body:has([data-testid='table-event-pop']) #broadcast-root .bc-action-statement,
+body:has([data-testid='table-event-pop']) #broadcast-root [data-testid='bc-action-statement'] {
+  display: none !important;
+}
+
+/* [Stage 6 C2 — Auditor `BUG-S6-C1-05`/`07B` + Broadcast `s6_02b` + Exec Driver `01c`/`04_crazy8`/`08_war`]
+   1. Hide side `.seat-edge-cue` switcher tabs (`Hank · 0B · 5c ▸`, `◄ Gus · 0B · 6c [Asked: 8]`) AND Broadcast's
+      `.bc-waveform-banner` whenever `[data-testid='gofish-human-reply-stage']` is open — 100% spotless Go Fish reply stage!
+   2. Yield `.crazy-suit-medallion` globally whenever Broadcast's Hero Action Plaque (`[YOU DRAW 1]`, `[CAMILLE PLAYS Q♠]`) is active!
+   3. Yield War's top rival nameplate whenever Broadcast's Hero Action Plaque owns the top sky! */
+body #ui-root .parlor-table-chrome:has([data-testid='gofish-human-reply-stage']) [data-testid='console-primary-cta'],
+body #ui-root .parlor-table-chrome:has([data-testid='gofish-human-reply-stage']) .seat-edge-cue,
+body:has([data-testid='gofish-human-reply-stage']) #broadcast-root .bc-waveform-banner,
+body:has([data-testid='gofish-human-reply-stage']) #broadcast-root [data-testid='bc-gofish-waveform'],
+body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .crazy-suit-medallion,
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion,
+body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome[data-game='classic_war'] .seat-medallion-anchor,
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome[data-game='classic_war'] .seat-medallion-anchor,
+body[data-hero-action-plaque='active'] #ui-root .parlor-table-chrome[data-game='go_fish'] .seat-medallion-anchor,
+body:has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome[data-game='go_fish'] .seat-medallion-anchor {
+  display: none !important;
+}
+
+/* Legacy Go Fish Classic target strip chamfered square portraits (`01a_gofish_hero_p448` zero circles!) */
+body #ui-root .parlor-table-chrome .gofish-target-chip,
+body #ui-root .parlor-table-chrome .gofish-target-chip__avatar,
+body #ui-root .parlor-table-chrome .gofish-ask-ribbon {
+  border-radius: 5px !important;
+}
+
+body #ui-root .parlor-table-chrome .gofish-target-chip__avatar {
+  object-position: center 44% !important;
+}
+
+/* 3. LAW 2 — INTERACTIVE GO FISH HUMAN REPLY STAGE (`GUS ASKS YOU: GOT ANY [7s]?` + GIANT 20-22px CTA) */
+body #ui-root .parlor-table-chrome .gf-reply-stage {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--bottom-rail-height, calc(46px + var(--safe-bottom, 0px))) + 118px);
+  transform: translateX(-50%);
+  z-index: var(--z-popover, 34);
+  width: min(372px, calc(100vw - 24px));
+  padding: 12px 14px 12px;
+  border-radius: 6px;
+  border: 2px solid #f6d57e;
+  background-color: #1c120a;
+  background-image: linear-gradient(180deg, #2d1e12 0%, #140c07 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 250, 224, 0.44),
+    inset 0 0 0 3px rgba(10, 8, 6, 0.72),
+    inset 0 0 0 4px rgba(242, 202, 110, 0.28),
+    0 14px 34px rgba(0, 0, 0, 0.86);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  text-align: center;
+  pointer-events: auto;
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #f3ce74;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__hook {
+  padding: 2px 7px;
+  border-radius: 3px;
+  border: 1px solid #ffe49c;
+  background-image: linear-gradient(180deg, #b8341c 0%, #6d180a 100%);
+  color: #fff6dc;
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__headline {
+  color: #fff9ec;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: clamp(21px, 5.4vw, 24px);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__rank-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 10px;
+  border-radius: 4px;
+  border: 1.5px solid #fff3c6;
+  background-color: #d49c2e;
+  background-image: linear-gradient(180deg, #fce29a 0%, #c89026 56%, #8f5f12 100%);
+  color: #1c1004;
+  font-family: var(--font-sans);
+  font-size: clamp(20px, 5vw, 23px);
+  font-weight: 900;
+  text-shadow: none;
+  box-shadow: inset 0 1px 0 rgba(255, 252, 236, 0.78), 0 3px 10px rgba(0, 0, 0, 0.56);
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__sub,
+body #ui-root .parlor-table-chrome .gf-reply-stage__cards {
+  color: #e9d9b4;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__cta {
+  width: 100%;
+  min-height: 54px;
+  padding: 10px 16px;
+  margin-top: 2px;
+  border-radius: 5px;
+  border: 1.5px solid #fff0be;
+  font-family: var(--font-sans);
+  font-size: clamp(19px, 4.8vw, 22px);
+  font-weight: 900;
+  letter-spacing: 0.015em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 90ms ease, filter 120ms ease;
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__cta.is-give {
+  background-color: #c89026;
+  background-image: linear-gradient(180deg, #fce29a 0%, #cf952c 54%, #8d5c10 100%);
+  color: #1a0f04;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.84),
+    inset 0 0 0 3px rgba(68, 40, 6, 0.38),
+    0 6px 18px rgba(0, 0, 0, 0.72);
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__cta.is-gofish {
+  background-color: #184478;
+  background-image: linear-gradient(180deg, #2764aa 0%, #174172 56%, #0e2849 100%);
+  border-color: #9ecbff;
+  color: #fffaf0;
+  box-shadow:
+    inset 0 1px 0 rgba(215, 236, 255, 0.56),
+    inset 0 0 0 3px rgba(8, 22, 44, 0.55),
+    0 6px 18px rgba(0, 0, 0, 0.72);
+}
+
+body #ui-root .parlor-table-chrome .gf-reply-stage__cta:active {
+  transform: scale(0.96);
+}
+
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .gf-reply-stage {
+    width: min(400px, 56vw);
+    padding: 8px 12px;
+    gap: 4px;
+  }
+  body #ui-root .parlor-table-chrome .gf-reply-stage__headline {
+    font-size: 19px;
+  }
+  body #ui-root .parlor-table-chrome .gf-reply-stage__cta {
+    min-height: 44px;
+    font-size: 17px;
+  }
+}
+
+/* 4. LAW 5 — GIANT UNMISTAKABLE CRAZY EIGHTS ACTIVE SUIT MEDALLION (`SPADES / HEARTS / DIAMONDS / CLUBS`) */
+body #ui-root .parlor-table-chrome .crazy-suit-medallion {
+  position: fixed;
+  top: calc(var(--cornice-bottom, calc(50px + var(--safe-top, 0px))) + 8px);
+  left: max(10px, var(--safe-left, 0px));
+  z-index: var(--z-topbar, 20);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px 5px 6px;
+  border-radius: 5px;
+  border: 1.5px solid #ecc672;
+  background-color: #1a120b;
+  background-image: linear-gradient(180deg, #2c1e12 0%, #140d08 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 248, 224, 0.36),
+    0 6px 16px rgba(0, 0, 0, 0.76);
+  pointer-events: none;
+}
+
+/* [Auditor Pre-C1 + Lead/Graphics s6c1_05_crazy8_wild_juice_p448 Fix] On Portrait 3-Up/2-Up Studio Monitors,
+   the top cornice already displays `ACTIVE SUIT: ♣ CLUBS` AND the 3D felt displays the glowing physical suit puck —
+   so yield `.crazy-suit-medallion` whenever the centered prompt or Broadcast Hero Action Plaque owns the below-monitor lane,
+   keeping `"Play Clubs (♣), 4, or Wild 8"` 100% unclipped (`0px` collision!). */
+@media (max-width: 759px) and (min-height: 540px) {
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion,
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome .crazy-suit-medallion {
+    top: calc(var(--bc-monitors-bottom, 344px) + 6px);
+    left: auto;
+    right: max(10px, var(--safe-right, 0px));
+  }
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])) #ui-root .parlor-table-chrome:has([data-testid='turn-whisper-pill']) .crazy-suit-medallion,
+  body[data-broadcast-dual-monitors='1'] #ui-root .parlor-table-chrome:has([data-testid='turn-whisper-pill']) .crazy-suit-medallion,
+  body:has(#broadcast-root [data-testid='bc-dual-monitors']:not([hidden])):has(#broadcast-root [data-testid='bc-action-statement']:not([hidden])) #ui-root .parlor-table-chrome .crazy-suit-medallion,
+  body[data-broadcast-dual-monitors='1'][data-hero-action-plaque='active'] #ui-root .parlor-table-chrome .crazy-suit-medallion {
+    display: none !important;
+  }
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion.is-yielded-to-prompt {
+  display: none !important;
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion.is-wild {
+  border-color: #fff0b4;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.54),
+    0 0 14px rgba(246, 206, 108, 0.52),
+    0 6px 16px rgba(0, 0, 0, 0.78);
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion__glyph {
+  width: 34px;
+  height: 34px;
+  border-radius: 4px;
+  border: 1.5px solid #d9b562;
+  background-color: #fffbf0;
+  color: #141720;
+  font-size: 26px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.16);
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion.is-hearts .crazy-suit-medallion__glyph,
+body #ui-root .parlor-table-chrome .crazy-suit-medallion.is-diamonds .crazy-suit-medallion__glyph {
+  color: #c61f29;
+}
+
+body #ui-root .parlor-table-chrome[data-four-color='1'] .crazy-suit-medallion.is-diamonds .crazy-suit-medallion__glyph {
+  color: #1357b8;
+}
+
+body #ui-root .parlor-table-chrome[data-four-color='1'] .crazy-suit-medallion.is-clubs .crazy-suit-medallion__glyph {
+  color: #126f37;
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion__meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.05;
+  gap: 2px;
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion__kicker {
+  color: #e6c26e;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+body #ui-root .parlor-table-chrome .crazy-suit-medallion__name {
+  color: #fff9ea;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+/* 5. LAW 5 — INSTANT VISUAL CLARITY FLOATING FELT EVENT POPS (`+1 BOOK!`, `PAIR OF 9s!`, `Q♠ +13!`, `WILD SUIT: ♠`) */
+@keyframes tableEventPopSpring {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.84);
+  }
+  65% {
+    opacity: 1;
+    transform: translate(-50%, -52%) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+}
+
+/* [Stage 6 C2 — Graphics #1 `s6c2_06b_oldmaid_3p_after_lay_p448.png`] Anchor `.table-event-pop` (`PAIR OF 10s!`, `+1 BOOK!`)
+   at `top: 60%` over the open mid-felt strictly BELOW rival snouts/card fans and strictly ABOVE Hero's hand! */
+body #ui-root .parlor-table-chrome .table-event-pop {
+  position: fixed;
+  left: 50%;
+  top: 60%;
+  transform: translate(-50%, -50%);
+  z-index: var(--z-popover, 34);
+  padding: 9px 18px;
+  border-radius: 6px;
+  border: 2px solid #ffe9a8;
+  border-image: none;
+  outline: none;
+  background-color: #1e1309;
+  background-image: linear-gradient(180deg, #362211 0%, #170e07 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 252, 236, 0.56),
+    inset 0 0 0 3px rgba(10, 8, 6, 0.68),
+    0 12px 30px rgba(0, 0, 0, 0.84);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  max-width: min(350px, calc(100vw - 28px));
+  text-align: center;
+  pointer-events: none;
+  animation: tableEventPopSpring 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+}
+
+body #ui-root .parlor-table-chrome .table-event-pop--emerald {
+  border-color: #9bf0be;
+  background-image: linear-gradient(180deg, #16492d 0%, #0b2718 100%);
+}
+
+body #ui-root .parlor-table-chrome .table-event-pop--crimson {
+  border-color: #ffadad;
+  background-image: linear-gradient(180deg, #6e171f 0%, #37090e 100%);
+}
+
+body #ui-root .parlor-table-chrome .table-event-pop--cobalt {
+  border-color: #a6d0ff;
+  background-image: linear-gradient(180deg, #1b457a 0%, #0d2444 100%);
+}
+
+body #ui-root .parlor-table-chrome .table-event-pop__main {
+  color: #fff9e8;
+  font-family: var(--font-display, Georgia, serif);
+  font-size: clamp(20px, 5.2vw, 24px);
+  font-weight: 900;
+  letter-spacing: 0.03em;
+  line-height: 1.12;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.78);
+}
+
+body #ui-root .parlor-table-chrome .table-event-pop__sub {
+  color: #f6dca0;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+/* 6. LAW 3 — CRYSTAL-CLEAR BLACKJACK `YOU 18 vs DEALER 17` LIVE CONTRAST PLAQUES */
+body #ui-root .parlor-table-chrome .bj-hand-total {
+  font-size: clamp(17px, 4.3vw, 20px) !important;
+  font-weight: 900 !important;
+  padding: 4px 12px !important;
+  border-radius: 5px !important;
+}
+
+/* [s6_03_bj_vs_dealer_p448] Keep top-sky Dealer total crisp & balanced at 15.5px beside `♦ HECTOR · DEALER`, while Hero's lower total + `VS DEALER` comparison ribbon stays hero-sized! */
+body #ui-root .parlor-table-chrome [data-testid='bj-dealer-total'].bj-hand-total {
+  font-size: clamp(14.5px, 3.6vw, 16px) !important;
+  padding: 3px 10px !important;
+}
+
+body #ui-root .parlor-table-chrome .bj-vs-dealer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(238, 198, 114, 0.76);
+  background-color: #16100a;
+  background-image: linear-gradient(180deg, #271b11 0%, #120c07 100%);
+  color: #f9edd2;
+  font-family: var(--font-sans);
+  font-size: clamp(14px, 3.6vw, 16px);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 rgba(255, 248, 224, 0.3), 0 4px 12px rgba(0, 0, 0, 0.72);
+}
+
+body #ui-root .parlor-table-chrome .bj-vs-dealer-chip__vs {
+  color: #e4bd67;
+  font-size: 13px;
+  font-weight: 900;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+body #ui-root .parlor-table-chrome .bj-vs-dealer-chip__dealer {
+  color: #fff8e6;
+  font-weight: 900;
+}
+
+@media (max-height: 539px) {
+  body #ui-root .parlor-table-chrome .bj-hand-total {
+    font-size: 16px !important;
+    padding: 3px 10px !important;
+  }
+  body #ui-root .parlor-table-chrome .bj-vs-dealer-chip {
+    font-size: 13.5px;
+    padding: 3px 8px;
   }
 }

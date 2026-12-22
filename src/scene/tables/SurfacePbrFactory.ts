@@ -1103,13 +1103,14 @@ export class SurfacePbrLibrary {
              vec2 pAqLocal = vPlayfieldLocalPos;
              float upMask = smoothstep(0.45, 0.90, vPlayfieldWorldNormal.y) * smoothstep(-0.08, -0.01, vPlayfieldDapplePos.y);
              float rSlate = length(pAqLocal);
-             // 1. Preserve 100% of the crisp artist-authored woven marine wool baize & hairline gold filigree, adding tactile wool micro-nap!
+             // 1. Preserve 100% of the crisp artist-authored woven marine wool baize & hairline gold filigree, adding tactile worsted wool micro-nap (Stage 6 C2 [BUG-S6-C1-09] r3c3 3x DPR sharpness!)
              float baizeNap = pfNoise(p * 320.0) * 0.56 + pfNoise(p * 96.0 + vec2(3.1, 7.4)) * 0.44;
+             float fineAqWool = pfNoise(p * 460.0 + vec2(1.7, 8.4));
              vec3 rawBaize = gRawPlayfieldMapRgb;
              // Detect inlaid antique-gold Art-Deco filigree lines (warm yellow-gold vs cool marine teal!)
              float goldMask = smoothstep(0.06, 0.20, rawBaize.r - rawBaize.b) * smoothstep(0.08, 0.24, rawBaize.g);
              // Enhance tactile micro-weave sharpness on wool felt + crisp warm-lantern metallic sheen on inlaid gold leaf!
-             vec3 silkySlate = rawBaize * mix(0.88 + 0.24 * baizeNap, 1.18 + 0.28 * smoothstep(-0.34, 0.38, p.x - p.y * 0.25), goldMask);
+             vec3 silkySlate = rawBaize * mix(0.78 + 0.24 * baizeNap + 0.24 * fineAqWool, 1.18 + 0.28 * smoothstep(-0.34, 0.38, p.x - p.y * 0.25), goldMask);
              // Deep grounded contact shadow & chamfered bevel AO where the baize tucks under the sculpted mahogany-walnut rail
              float outerBevelAo = smoothstep(0.376, 0.418, rSlate) * upMask;
              silkySlate *= (1.0 - outerBevelAo * 0.58);

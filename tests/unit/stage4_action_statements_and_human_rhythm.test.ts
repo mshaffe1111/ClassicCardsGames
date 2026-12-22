@@ -256,8 +256,9 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         ) {
           sawBeat1CpuVsCpuAsk = true;
           expect(stmt1.headline.length).toBeLessThanOrEqual(ACTION_STATEMENT_MAX_CHARS);
-          expect(stmt1.headline).toMatch(/Do you have any|Got any|\?/);
-          expect(stmt1.triggerDiagonalSplit).toBe(true);
+          expect(stmt1.headline).toMatch(/Do you have any|Got any|GOT ANY|\?/);
+          // Stage 6 Law 1 & Law 2: Routine Go Fish CPU-vs-CPU asks use clean 2-beat `0°` Asker -> Target lock (ZERO diagonal split ping-pong!)
+          expect(stmt1.goFishExchange?.beat).toBe('ask');
           expect(stmt1.headline).not.toMatch(BANNED_WORD_SALAD_RE);
           // Beat 1 pauses cleanly BEFORE mutating rival hands!
           expect(vis1.rivals.map((r) => r.handCount).join(',')).toBe(preCounts);
@@ -278,8 +279,12 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
           expect(stmt2!.phase).toBe('response');
           expect(stmt2!.headline.length).toBeLessThanOrEqual(ACTION_STATEMENT_MAX_CHARS);
           expect(stmt2!.headline).toMatch(/Go Fish!|gives (one|two|three|four)/i);
-          expect(stmt2!.triggerDiagonalSplit).toBe(true);
+          // Stage 6 Law 1 & Law 2: Beat 2 makes a single clean 0° cut to Target (ZERO diagonal split ping-pong!)
+          expect(stmt2!.goFishExchange?.beat).toMatch(/^reply_(hit|miss)$/);
           expect(vis2.rivals.every((r) => !r.speechSlip)).toBe(true);
+          if (vis2.northStarTelemetry?.recommendedCameraBeat?.goFishFocusRole === 'target') {
+            sawDiagonalCameraCut = true;
+          }
           sawBeat2Response = true;
           break;
         }
@@ -398,7 +403,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       rank: 14,
       isAskingHuman: true,
     });
-    expect(gfAskAces.headline).toBe('GUS: "Do you have any Aces?"');
+    expect(gfAskAces.headline).toBe('GUS ▸ YOU: "GOT ANY ACES?"');
     expect(gfAskAces.triggerDiagonalSplit).toBe(false);
 
     const gfHookAsk = buildGoFishAskStatement({
@@ -411,7 +416,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       isAskingHuman: false,
       callHook: true,
     });
-    expect(gfHookAsk.headline).toMatch(/HOOK ×2!.*Kings/);
+    expect(gfHookAsk.headline).toMatch(/HOOK ×2!.*Kings/i);
     expect(gfHookAsk.triggerDiagonalSplit).toBe(true);
 
     const gfHookBust = buildGoFishResponseStatement({
@@ -436,7 +441,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       meldRank: 7,
       capPoints: 22,
     });
-    expect(gfCap.headline).toBe('YOU cap 4th 7! (+22)');
+    expect(gfCap.headline).toBe('YOU CAP 4TH 7! (+22)');
 
     const gfFishedYou = buildGoFishPondStatement({
       seq: 5,
@@ -444,7 +449,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       actorName: 'You',
       caughtOnLineRank: 7,
     });
-    expect(gfFishedYou.headline).toBe('YOU fished 7! Go again');
+    expect(gfFishedYou.headline).toBe('YOU FISHED 7! GO AGAIN');
 
     const gfRefill = buildGoFishPondStatement({
       seq: 6,
@@ -452,7 +457,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       actorName: 'Gus',
       refilledCount: 3,
     });
-    expect(gfRefill.headline).toBe('GUS refills 3 cards from pond');
+    expect(gfRefill.headline).toBe('GUS REFILLS 3 CARDS');
 
     // 2. Blackjack Double Flip + Split H1/H2
     const bjDoubleFlip = buildBlackjackActionStatement({
@@ -512,7 +517,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         actorName: 'You',
         passedAfterDraw: true,
       }).headline,
-    ).toBe('YOU pass after draw');
+    ).toBe('YOU PASS');
     expect(
       buildCrazyEightsActionStatement({
         seq: 13,
@@ -521,7 +526,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         card: c('spades', 12),
         specialRule: 'QUEEN_SKIP',
       }).headline,
-    ).toBe('CLEO plays Q♠ · SKIP!');
+    ).toBe('CLEO PLAYS Q♠ · SKIP!');
     expect(
       buildCrazyEightsActionStatement({
         seq: 14,
@@ -530,7 +535,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         card: c('hearts', 11),
         specialRule: 'JACK_REVERSE',
       }).headline,
-    ).toBe('CLEO plays J♥ · REVERSE!');
+    ).toBe('CLEO PLAYS J♥ · REVERSE!');
     expect(
       buildCrazyEightsActionStatement({
         seq: 15,
@@ -548,7 +553,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         actorName: 'You',
         pairRanks: [13],
       }).headline,
-    ).toBe('YOU lay Pair of Kings');
+    ).toBe('YOU LAY PAIR OF KINGS');
     expect(
       buildOldMaidActionStatement({
         seq: 17,
@@ -558,7 +563,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         donorName: 'Gus',
         pairedRank: 14,
       }).responseHeadline,
-    ).toBe('MATCH! Pair of Aces');
+    ).toBe('MATCH! PAIR OF ACES!');
 
     // 6. Gin Rummy Wall Draw
     expect(
@@ -648,10 +653,10 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
         cards: [c('spades', 14), c('diamonds', 13), c('clubs', 7), c('hearts', 9), c('spades', 12)],
       },
     });
-    expect(pokerRiverThreeBet.headline).toBe('CLEO 3-BETS $150!');
+    expect(pokerRiverThreeBet.headline).toBe('CLEO 3-BETS TO $150!');
     expect(pokerRiverThreeBet.tone).toBe('crimson');
     expect(pokerRiverThreeBet.responseHeadline).toBe('RIVER: Q♠');
-    expect(pokerRiverThreeBet.triggerDiagonalSplit).toBe(true);
+    expect(pokerRiverThreeBet.triggerDiagonalSplit).toBe(false);
 
     for (const spec of [gfAskAces, gfHookAsk, gfHookBust, gfCap, gfFishedYou, gfRefill, bjDoubleFlip, bjSplitHit, pokerFlopCall]) {
       expect(spec.headline.length).toBeLessThanOrEqual(ACTION_STATEMENT_MAX_CHARS);
@@ -694,7 +699,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
     const om = makeController('old_maid', 77);
     if (om.canLayOldMaidPairs() > 0) {
       const layRes = om.handleLayOldMaidPairs();
-      expect(layRes?.actionStatement?.headline).toMatch(/^YOU lay /);
+      expect(layRes?.actionStatement?.headline).toMatch(/^YOU LAY /);
       expect(layRes?.actionStatement?.headline.length).toBeLessThanOrEqual(ACTION_STATEMENT_MAX_CHARS);
     }
   });
@@ -985,11 +990,11 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       rank: 7,
       cardsGivenCount: 0,
     });
-    expect(gfMiss.headline).toBe('GUS: "Go Fish!" (No 7s)');
+    expect(gfMiss.headline).toBe('GUS: "GO FISH!"');
     expect(gfMiss.headline.length).toBeLessThanOrEqual(ACTION_STATEMENT_MAX_CHARS);
     expect(gfMiss.triggerDiagonalSplit).toBe(false);
 
-    // CPU-vs-CPU Go Fish response STILL fires Diagonal Split cleanly!
+    // Stage 6 Law 2: Routine CPU-vs-CPU Go Fish response uses single clean 0° Target cut (ZERO diagonal split ping-pong!)
     const gfCpuResp = buildGoFishResponseStatement({
       seq: 100,
       askerSeatId: 'cpu-1',
@@ -999,7 +1004,8 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       rank: 7,
       cardsGivenCount: 2,
     });
-    expect(gfCpuResp.triggerDiagonalSplit).toBe(true);
+    expect(gfCpuResp.triggerDiagonalSplit).toBe(false);
+    expect(gfCpuResp.goFishExchange?.beat).toBe('reply_hit');
 
     // Zero duplicate channel code / duplicate 'ODDS' tokens in lower-third stat cards (C4 c4_09 regression lock!)
     const potOddsTv = buildTvBroadcastDirectorSpec({
@@ -1308,7 +1314,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       { id: 'clubs-9', suit: 'clubs', rank: 9 },
       { id: 'spades-13', suit: 'spades', rank: 13 },
     ];
-    expect(liveGfClub.getVisualState().diegeticPrompt).toMatch(/TRIO READY!.*3s.*Slam Trio/i);
+    expect(liveGfClub.getVisualState().diegeticPrompt).toMatch(/TRIO READY.*3s/i);
 
     const liveGfClassic = makeController('go_fish', 304);
     const gfClassicInternal = (liveGfClassic as unknown as { goFishSession: { getState: () => { players: Array<{ hand: Card[] }> } } }).goFishSession.getState();
@@ -1507,7 +1513,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       card: { id: 'diamonds-11', suit: 'diamonds', rank: 11 },
       isJackDiamondsVariant: false,
     });
-    expect(classicJD.headline).toBe('YOU play J♦');
+    expect(classicJD.headline).toBe('YOU PLAY J♦');
     expect(classicJD.triggerDiagonalSplit).toBe(false);
     const variantJD = buildHeartsActionStatement({
       seq: 211,
@@ -1516,8 +1522,8 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       card: { id: 'diamonds-11', suit: 'diamonds', rank: 11 },
       isJackDiamondsVariant: true,
     });
-    expect(variantJD.headline).toBe('YOU play J♦ (-10)');
-    expect(variantJD.triggerDiagonalSplit).toBe(true);
+    expect(variantJD.headline).toBe('YOU PLAY J♦ (-10)');
+    expect(variantJD.triggerDiagonalSplit).toBe(false);
 
     // (j) Authentic Vegas Basic Strategy math: Even Money on 6:5 takes 1:1 (1.00 > 0.831 EV), on 3:2 declines!
     const bj65 = new MultiGameController(

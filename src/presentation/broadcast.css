@@ -11671,3 +11671,206 @@ html body #broadcast-root .bc-layer .bc-dual-monitor__compact-dot,
 html body #broadcast-root .bc-layer .bc-showdown__beat-dots i {
   border-radius: 1px !important;
 }
+
+/* ============================================================================
+ * STAGE 6 — GAMEPLAY CLARITY, ONE 20–24PX HERO ACTION STAGE PLAQUE,
+ * GOLDEN ON-AIR MONITOR HALO, ZERO BOOK-READING CLUTTER & ALL-IN CREST CLEAR
+ * ============================================================================ */
+
+/* 1. ONE Unmistakable `20–24px` Hero Action Stage Plaque (`[data-testid="bc-action-statement"]`):
+      - Portrait `448x998` -> `22.8–24px`, `390x844` -> `21px`, Landscape -> `20.5px`, Desktop -> `24px`
+      - Crisp carved obsidian-velvet + `2px` antique-gold bevel + `5px` tone-coded left rail
+      - Zero competing small text walls (`bc-tv-stat-card`, `bc-tv-lower-third`, `bc-channel-bug`, `.turn-whisper-pill`)! */
+html body #broadcast-root .bc-layer .bc-action-statement {
+  left: 0 !important;
+  right: 0 !important;
+  margin-inline: auto !important;
+  transform: none !important;
+  width: fit-content !important;
+  padding: 6px 16px 7px 14px !important;
+  max-width: min(560px, calc(100vw - 18px)) !important;
+  background: linear-gradient(180deg, rgba(14, 17, 26, 0.97) 0%, rgba(8, 10, 16, 0.98) 100%) !important;
+  border: 2px solid #f0cb75 !important;
+  border-left: 5px solid #f5b841 !important;
+  border-radius: 6px !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 214, 0.34),
+    0 12px 30px rgba(0, 0, 0, 0.84) !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement--emerald {
+  border-color: rgba(110, 231, 183, 0.92) !important;
+  border-left-color: #22c55e !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement--crimson {
+  border-color: rgba(252, 165, 165, 0.92) !important;
+  border-left-color: #ef4444 !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement--cobalt {
+  border-color: rgba(125, 211, 252, 0.92) !important;
+  border-left-color: #38bdf8 !important;
+}
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='true'] .bc-action-statement {
+  top: calc(var(--bc-monitors-bottom, 30.5%) + 8px) !important;
+  max-width: min(428px, calc(100vw - 18px)) !important;
+}
+/* [Exec Driver `08_war`/`06_gin`/`07_blackjack` Half-Width Squeeze Kill]:
+   NEVER mix `left: 50%` with earlier `right: 0 !important` (which squeezed width to `224px` -> 3-line stack over
+   Gus/Hank's forehead!). Use full-width integer centering (`left: 0; right: 0; margin-inline: auto; transform: none;`)
+   so plaques render as sleek 1-line `~42px` banners completely ABOVE every rival's head & ears! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'] .bc-action-statement {
+  top: calc(var(--bc-cornice-bottom, 98px) + 6px) !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-inline: auto !important;
+  transform: none !important;
+  width: fit-content !important;
+  align-items: center !important;
+  text-align: center !important;
+  max-width: min(428px, calc(100vw - 18px)) !important;
+}
+/* [Graphics #1 `s6c1_01_gofish_live_ask_p448.png` + Lead PiP Fix]: When top-right PiP is active without Dual Monitors,
+   dock Hero Action Plaque cleanly BELOW the PiP bezel on Portrait (open full-width corridor above felt/ocean)
+   and LEFT of the PiP bezel on short Landscape so ZERO pixels ever touch a PiP frame! */
+html body #broadcast-root .bc-layer[data-orientation='portrait'][data-dual-monitors='false'][data-pip-active='true'] .bc-action-statement {
+  top: calc(var(--bc-pip-bottom, 240px) + 8px) !important;
+  left: 0 !important;
+  right: 0 !important;
+  margin-inline: auto !important;
+  transform: none !important;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='true'] .bc-action-statement {
+  top: calc(var(--bc-monitors-bottom, 28%) + 6px) !important;
+  padding: 5px 15px !important;
+}
+/* [Auditor `[BUG-S6-C2-01]` `s6_11_landscape_holdem_998.png`]: On short Landscape without Dual Monitors (`iso_actor_0deg`),
+   dock Hero Action Plaque cleanly TOP-LEFT (`left: 12px`) so it NEVER stamps across the centered rival's eyes! */
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='false'] .bc-action-statement {
+  top: calc(var(--bc-cornice-bottom, 54px) + 6px) !important;
+  left: 12px !important;
+  right: auto !important;
+  margin-inline: 0 !important;
+  transform: none !important;
+  padding: 5px 15px !important;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'][data-dual-monitors='false'][data-pip-active='true'] .bc-action-statement {
+  left: 12px !important;
+  right: auto !important;
+  margin-inline: 0 !important;
+  transform: none !important;
+  max-width: calc(100vw - var(--bc-pip-w, 168px) - 28px) !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement__kicker {
+  font-size: 13.5px !important;
+  font-weight: 900 !important;
+  letter-spacing: 0.08em !important;
+  line-height: 1.1 !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement__text {
+  font-size: clamp(20.5px, 4.9vw, 23px) !important;
+  font-weight: 900 !important;
+  line-height: 1.14 !important;
+  letter-spacing: 0.008em !important;
+  color: #fffaf0 !important;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.94) !important;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-action-statement__text {
+  font-size: 20.5px !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement__row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+html body #broadcast-root .bc-layer .bc-action-statement__chips {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  vertical-align: middle;
+}
+html body #broadcast-root .bc-layer .bc-action-statement .bc-inline-card {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px !important;
+  margin: 0 2px;
+  font-size: 17.5px !important;
+  font-weight: 900 !important;
+  line-height: 1.06 !important;
+  border-radius: 3px !important;
+  background: linear-gradient(180deg, #fffdf7 0%, #f3ead4 100%) !important;
+  border: 1.5px solid #d4ae5c !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.52) !important;
+  vertical-align: baseline;
+}
+html body #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--red {
+  color: #b91c1c !important;
+}
+html body #broadcast-root .bc-layer .bc-action-statement .bc-inline-card--black {
+  color: #111827 !important;
+}
+
+/* 2. Upgrade P0 Street / Climax Chyrons (`THE FLOP`) to unmistakable `20px` + `15px` detail (zero `13–16px` squinting!) */
+html body #broadcast-root .bc-layer .bc-chyron__badge {
+  font-size: 20px !important;
+  font-weight: 900 !important;
+}
+html body #broadcast-root .bc-layer .bc-chyron__detail {
+  font-size: 15px !important;
+  font-weight: 700 !important;
+}
+
+/* 3. Zero Book-Reading Clutter & Zero Overlap (`04_crazy8_midturn` + `08_war` + `s6_01c` Go Fish Waveform Kill):
+      When the ONE `20–24px` Hero Action Stage Plaque is live (or Go Fish Human Reply Stage is live), suppress competing
+      whispers, tiny stat cards, lower-thirds, waveform banners, and floating 2P top rival medallions cleanly! */
+html body:has([data-testid='bc-action-statement']) .turn-whisper-pill,
+html body[data-hero-action-plaque='active'] .turn-whisper-pill,
+html body[data-hero-action-plaque='active']:not(:has([data-testid='bc-dual-monitors'])) .seat-medallion-anchor {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+html body:has([data-testid='gofish-human-reply-stage']) #broadcast-root .bc-layer [data-testid='bc-waveform-banner'],
+html body:has([data-testid='gofish-human-reply-stage']) #broadcast-root .bc-layer .bc-waveform-banner,
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer .bc-tv-stat-card,
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer .bc-tv-lower-third,
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer .bc-channel-bug,
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer .bc-chyron:not([data-priority='P0']),
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer [data-testid='bc-dual-monitors-ticker'],
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer [data-testid='bc-dual-monitors-prompt'],
+html body[data-hero-action-plaque='active'] #broadcast-root .bc-layer [data-testid='bc-waveform-banner'],
+html body #broadcast-root .bc-layer[data-dual-monitors='true'] .bc-tv-stat-card,
+html body #broadcast-root .bc-layer[data-dual-monitors='true'] .bc-dual-monitors[data-mode='studio_strip'] [data-testid='bc-dual-monitors-ticker'] {
+  display: none !important;
+}
+
+/* 3b. [Exec Driver `09_holdem_midturn_l998.png` Chin Breathing Room]: Trim compact Landscape 5-Up monitor footer */
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-dual-monitor.is-studio-strip .bc-dual-monitor__footer {
+  padding: 2px 6px !important;
+  min-height: 19px !important;
+}
+
+/* 4. Bold Golden `ON AIR` Active-Monitor Halo (Sticky Stage Law 1: eye locks onto acting rival with `0` camera cuts!) */
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-studio-strip:not(.is-selected):not(.is-folded) {
+  border-color: rgba(212, 174, 92, 0.44) !important;
+}
+html body #broadcast-root .bc-layer .bc-dual-monitor.is-selected:not(.is-folded) {
+  border: 3px solid #f6d57a !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 248, 214, 0.72),
+    0 0 0 1px rgba(246, 213, 122, 0.72),
+    0 0 22px rgba(242, 202, 112, 0.62),
+    0 10px 26px rgba(0, 0, 0, 0.84) !important;
+}
+
+/* 5. [Exec Driver `15_poker_allin_park_l998.png` 18px `RE-RAISE WAR` Graze Kill]:
+      On short Landscape All-In diagonal splits (`448px` height), separate `VS / LIVE DUEL` (`26%`) and
+      `POT / HEAD-TO-HEAD` crest (`64%`) cleanly (`+120px` daylight gap, `0px` graze!). */
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-split-seam--diagonal .bc-diag-duel-badge {
+  top: 26% !important;
+}
+html body #broadcast-root .bc-layer[data-orientation='landscape'] .bc-split-seam--diagonal:has(.bc-diag-duel-badge) .bc-split-seam__crest {
+  top: 64% !important;
+}

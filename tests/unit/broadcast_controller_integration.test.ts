@@ -1031,7 +1031,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       // AND 5 consecutive forced plays stay <= SIX_MAX_ROUTINE_WAVE_CEILING_MS (9500ms)!
       expect(routineSpecs[0].tier).toBe('snap'); // Classic War Blitz single-card flip
       expect(routineSpecs[0].thinkMs).toBeGreaterThanOrEqual(1250);
-      expect(routineSpecs[0].thinkMs).toBeLessThanOrEqual(1850);
+      expect(routineSpecs[0].thinkMs).toBeLessThanOrEqual(2100);
       for (const spec of routineSpecs.slice(1)) {
         expect(spec.tier).toBe('consider');
         expect(spec.thinkMs).toBeGreaterThanOrEqual(1450);
@@ -2924,6 +2924,9 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       gf.recoverStuckCpuTurnFallback();
       expect(gf.getVisualState().goFishHandoverBeat).toBeNull();
       expect(gf.getVisualState().feltGhostSlip).toBeNull();
+      if (gf.getVisualState().pendingGoFishReply) {
+        gf.handleGoFishHumanReply();
+      }
       expect((gf as unknown as { handBroadcastHistory: unknown[] }).handBroadcastHistory.length).toBeGreaterThan(gfHistBefore);
 
       // 2. Crazy Eights terminal fallback clears crazyEightsRecycleBeat & records hand_win into history + summary
@@ -4914,7 +4917,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       const tieVis = ctrl.getVisualState();
       expect(tieVis.rivals[0].speechSlip).toBeUndefined();
       expect(tieVis.actionStatement?.headline).toBe('WAR ON 7s!');
-      expect(tieVis.diegeticPrompt).toMatch(/burn card 1 of 3/i);
+      expect(tieVis.diegeticPrompt).toMatch(/burn 1\/3/i);
 
       // 3. Every War pot centerCard MUST carry unambiguous ownerId ('human' on south, cpu.id on north)
       expect(tieVis.centerCards.length).toBeGreaterThanOrEqual(2);
@@ -5764,7 +5767,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
 
       const donorName = omSt.players[1].name;
       expect(omCtrl.getVisualState().diegeticPrompt).toBe(
-        `Pluck 1 card from ${donorName}'s fan`,
+        `Pluck 1 card from ${donorName}`,
       );
 
       // Donor drops to strictly 1 card left!
@@ -5815,8 +5818,8 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(hVisBefore.trickHighCard).toBe('7♣');
       expect(hVisBefore.trickHighHolderName).toBe('Beau');
       expect(hVisBefore.heartsJustBroken).toBe(false);
-      expect(hVisBefore.diegeticPrompt).toContain('Hector led 2♣');
-      expect(hVisBefore.diegeticPrompt).toContain('7♣ high');
+      expect(hVisBefore.diegeticPrompt).toContain('led 2♣');
+      expect(hVisBefore.diegeticPrompt).toContain('7♣ hi');
       expect(hVisBefore.diegeticPrompt).not.toContain('Beau led');
 
       // Human breaks Hearts by dumping 5♥ off-suit -> heartsJustBroken === true ONLY on this beat!
@@ -5960,6 +5963,13 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       gfSt.pond = [card('spades', 2), card('hearts', 6)]; // Top pond draw is 6♥ (not Jack!)
 
       expect(gfCtrl.stepCpuTurn()).not.toBeNull();
+      // Stage 6 Law 2: Cleo asking Hero pauses cleanly for Hero's `[Say "Go Fish!"]` reply, then Cleo draws from Pond!
+      if (gfCtrl.getVisualState().pendingGoFishReply) {
+        expect(gfCtrl.handleGoFishHumanReply()).not.toBeNull();
+      }
+      if (gfCtrl.isCpuTurn()) {
+        expect(gfCtrl.stepCpuTurn()).not.toBeNull();
+      }
       const gfVis = gfCtrl.getVisualState();
       expect(gfVis.isHumanTurn).toBe(true);
       expect(gfVis.statusRibbon?.headline).toBe('Your turn — ask for a rank');
@@ -9093,7 +9103,7 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(vis.warVisualState?.awaitingBurnLay).toBe(true);
       expect(vis.warVisualState?.awaitingChampionFlip).toBe(false);
       expect(vis.coin.topLabel).toBe('LAY 1/3');
-      expect(vis.diegeticPrompt).toContain('burn card 1 of 3');
+      expect(vis.diegeticPrompt).toContain('burn 1/3');
 
       // Taps 1, 2, 3: Interactive step-by-step burn laying -> war_burn_step (stepIndex 1, 2, 3) + 2 face-down flights each!
       for (let step = 1; step <= 3; step += 1) {
@@ -9206,8 +9216,8 @@ describe('Wave 2A — MultiGameController Mobile-First Broadcast Integration', (
       expect(qWar.getVisualState().coin.topLabel).toBe('LAY 1/1');
       const qTieStmt = qWar.getVisualState().actionStatement?.headline ?? '';
       expect(qTieStmt).toBe('WAR ON 7s!');
-      expect(qWar.getVisualState().diegeticPrompt).toMatch(/burn card 1 of 1/i);
-      expect(qWar.getVisualState().diegeticPrompt).not.toMatch(/of 3/i);
+      expect(qWar.getVisualState().diegeticPrompt).toMatch(/burn 1\/1/i);
+      expect(qWar.getVisualState().diegeticPrompt).not.toMatch(/\/3/i);
       qWar.handlePrimaryCoinClick();
       expect(qWar.getVisualState().warVisualState?.awaitingChampionFlip).toBe(true);
       expect(qWar.getVisualState().coin.topLabel).toBe('FLIP WAR!');

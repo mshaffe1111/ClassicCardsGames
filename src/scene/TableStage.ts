@@ -80,6 +80,8 @@ import {
   type RivalTemperamentState,
   type RivalThinkingPhase,
   type SouthChipStackScreenAnchor,
+  type StageArrivalHighlightTone,
+  type StageImpactJuiceKind,
   type StareDownTellType,
   type XRayTableSnapshot,
 } from './DirectorVisualContract';
@@ -1386,7 +1388,7 @@ export function solveDirectorPresetOptics(params: {
 
   if (params.preset === 'iso_actor_0deg' || params.preset === 'calm_tell_closeup') {
     const isCalmTell = params.preset === 'calm_tell_closeup';
-    const calmFovDelta = isCalmTell ? -4 : 0;
+    const calmFovDelta = isCalmTell ? -2 : 0;
     // Producer Stage 5 Live Order (Universal 0° Straight-On Broadcast):
     // When `studioFrontEyePos` is active for ANY side seat, lock camera dead-on 0° along x = 0 facing their 1024px front portrait!
     // Distinct framing variety:
@@ -1401,7 +1403,7 @@ export function solveDirectorPresetOptics(params: {
           viewportClass === 'portrait'
             ? isPbHero
               ? new THREE.Vector3(0.0, 0.88, 1.48)
-              : new THREE.Vector3(0.0, 0.76, 1.21)
+              : new THREE.Vector3(0.0, 0.80, 1.36)
             : viewportClass === 'mobile_landscape'
               ? new THREE.Vector3(0.0, 0.77, 1.10)
               : new THREE.Vector3(0.0, 0.79, 1.14);
@@ -1409,9 +1411,9 @@ export function solveDirectorPresetOptics(params: {
           viewportClass === 'portrait'
             ? isPbHero
               ? new THREE.Vector3(0.0, 0.145, -0.13)
-              : new THREE.Vector3(0.0, 0.172, -0.165)
+              : new THREE.Vector3(0.0, 0.165, -0.155)
             : new THREE.Vector3(0.0, 0.172, -0.18);
-        const fov = viewportClass === 'portrait' ? (isPbHero ? 49 : 45) : 39;
+        const fov = viewportClass === 'portrait' ? (isPbHero ? 49 : 47) : 39;
         return {
           preset: params.preset,
           viewportClass,
@@ -1426,30 +1428,30 @@ export function solveDirectorPresetOptics(params: {
         };
       }
       const spec = STAGE_2_CAMERA_RIG_CONTRACT.iso_actor_0deg[viewportClass];
-      // Stage 5 C4 (Broadcast `c3_04` Hector right-ear vs top-right PiP margin FIX):
-      // Give Portrait straight-on 0° single-rival Iso/Calm-Tell +8% breathing distance (+6% extra for wide-eared Hector!).
+      // Stage 5 C4 + Stage 6 C2 [BUG-S6-C1-09]: Give Portrait straight-on 0° single-rival Iso/Calm-Tell
+      // crisp ~1:1 native 1024px breathing distance (eliminates 1.55x over-magnification blur & forehead banner clip on 3x DPR phones!).
       const wideEarScale =
         viewportClass === 'portrait' && params.matchedAnchor?.mascotId === 'bramwell' ? 1.06 : 1.0;
       const dist =
         (isCalmTell
           ? viewportClass === 'portrait'
-            ? 1.34
+            ? 1.54
             : viewportClass === 'mobile_landscape'
-              ? 1.32
-              : 1.38
+              ? 1.44
+              : 1.48
           : viewportClass === 'portrait'
-            ? 1.68
+            ? 1.78
             : viewportClass === 'mobile_landscape'
-              ? 1.66
-              : 1.72) * wideEarScale;
+              ? 1.72
+              : 1.78) * wideEarScale;
       const clampedFov =
         typeof params.requestedFov === 'number' && Number.isFinite(params.requestedFov)
-          ? THREE.MathUtils.clamp(params.requestedFov, 24, 40)
-          : Math.max(24, spec.fov + calmFovDelta);
+          ? THREE.MathUtils.clamp(params.requestedFov, 28, 42)
+          : Math.max(28, spec.fov + calmFovDelta);
       const visibleH = 2 * dist * Math.tan(THREE.MathUtils.degToRad(clampedFov * 0.5));
       const targetY = isCalmTell
-        ? Math.max(0.22, sy - 0.055 * visibleH)
-        : Math.max(0.14, sy - 0.12 * visibleH);
+        ? Math.max(0.20, sy - 0.08 * visibleH)
+        : Math.max(0.13, sy - 0.145 * visibleH);
       const position = new THREE.Vector3(sx, Math.max(isCalmTell ? 0.28 : 0.32, targetY + (isCalmTell ? 0.04 : 0.08)), sz + dist);
       const target = new THREE.Vector3(sx, targetY, sz);
       return {
@@ -1614,7 +1616,7 @@ export function solveDirectorPresetOptics(params: {
     const compass = resolveWhipSeatCompass(params.focusSeatOrId, params.matchedAnchor);
     const rawKey = (params.focusSeatOrId ?? '').trim().toLowerCase();
     const isFeltLook = rawKey === 'felt' || rawKey === 'table' || rawKey === 'pot' || rawKey === 'south';
-    const baseTgtX = isFeltLook
+    const baseTgtX = isFeltLook || isPortraitPokerPov
       ? 0.0
       : params.matchedAnchor
         ? THREE.MathUtils.clamp(params.matchedAnchor.eyeWorldPos[0] * 0.82, -0.68, 0.68)
@@ -2910,6 +2912,13 @@ export class ParlorTableStage implements TableStage {
   private currentAskSpotBlend = 0;
   private currentAskSpotPos = new THREE.Vector3(0, 0.42, -0.45);
   private lastTurnIdentityKey = '';
+  // Stage 6 Gameplay Clarity, Human Thinking & Impact Micro-Juice tracking (+0 draws!)
+  private lastActionHighlightSig = '';
+  private lastThinkingTurnRivalId = '';
+  private lastMicroVictoryJuiceSig = '';
+  private impactLightPulseUntilMs = 0;
+  private impactLightPulseDurMs = 580;
+  private impactLightPulseStrength = 0;
   private onCameraProjectionChangeCb: (() => void) | null = null;
   private lastProjectedRefScreen: Array<{ x: number; y: number }> = [];
   private isLobbyView = true;
@@ -3985,6 +3994,72 @@ export class ParlorTableStage implements TableStage {
           gestureKind: thinkingRival?.thinkingGestureKind ?? null,
         });
       }
+      // Stage 6 #2: Automatically fire organic pre-action thinking glance/blink/tilt whenever a new rival begins acting!
+      const activeRivalNow =
+        state.thinkingRivalId ||
+        state.rivals.find((r) => r.isActiveTurn)?.playerId ||
+        '';
+      if (activeRivalNow && activeRivalNow !== this.lastThinkingTurnRivalId && state.phase === 'playing') {
+        this.lastThinkingTurnRivalId = activeRivalNow;
+        this.onRivalThinkingStart(activeRivalNow, state.tablePace === 'fast' ? 680 : 1400);
+      } else if (!activeRivalNow && this.lastThinkingTurnRivalId) {
+        this.lastThinkingTurnRivalId = '';
+      }
+      // Stage 6 #1: Auto-sync Gameplay's `actionStatement.highlightCardIds` / `highlightCardIds` into our decaying 1.3s golden arrival rim!
+      const extState = state as TableSceneVisualState & {
+        highlightCardIds?: string[];
+        actionStatement?: { highlightCardIds?: string[]; tone?: string; headline?: string } | null;
+      };
+      const recentActionIds =
+        (extState.actionStatement?.highlightCardIds && extState.actionStatement.highlightCardIds.length > 0
+          ? extState.actionStatement.highlightCardIds
+          : extState.highlightCardIds) ?? null;
+      if (recentActionIds && recentActionIds.length > 0) {
+        const sig = `${state.gameId}|${recentActionIds.join(',')}`;
+        if (sig !== this.lastActionHighlightSig) {
+          this.lastActionHighlightSig = sig;
+          const headlineUpper = (extState.actionStatement?.headline ?? '').toUpperCase();
+          const tone: StageArrivalHighlightTone =
+            headlineUpper.includes('Q♠') || headlineUpper.includes('+13')
+              ? 'crimson'
+              : headlineUpper.includes('WILD')
+                ? 'wild'
+                : 'gold';
+          this.highlightRecentCardIds(recentActionIds, { durationMs: 1320, tone });
+        }
+      } else if (state.phase !== 'playing') {
+        this.lastActionHighlightSig = '';
+      }
+      // Stage 6 #3: Auto-fire +0-draw impact micro-juice on Go Fish Books, Old Maid Pairs, Hearts Q♠, Crazy 8s Wild 8 & War Clashes!
+      if (state.microVictoryBeat) {
+        const mv = state.microVictoryBeat;
+        const mvSig = `${mv.id}|${mv.kind}`;
+        if (mvSig !== this.lastMicroVictoryJuiceSig) {
+          this.lastMicroVictoryJuiceSig = mvSig;
+          if (mv.kind === 'go_fish_book' || mv.kind === 'gin_meld_formed') this.triggerImpactMicroJuice('book');
+          else if (mv.kind === 'old_maid_pair') this.triggerImpactMicroJuice('pair');
+          else if (mv.kind === 'hearts_qspade' || mv.kind === 'hearts_broken') this.triggerImpactMicroJuice('hearts_queen');
+          else if (mv.kind === 'wild_eight_slam') this.triggerImpactMicroJuice('wild_eight');
+          else if (mv.kind === 'war_royal_clash' || mv.kind === 'war_near_miss') this.triggerImpactMicroJuice('war_clash');
+          const mvCardIds: string[] =
+            'cards' in mv && Array.isArray(mv.cards)
+              ? mv.cards.map((c) => c.id)
+              : 'card' in mv && mv.card
+                ? [mv.card.id]
+                : [];
+          if (mvCardIds.length > 0) {
+            this.highlightRecentCardIds(mvCardIds, {
+              durationMs: 1400,
+              tone:
+                mv.kind === 'hearts_qspade' || mv.kind === 'hearts_broken'
+                  ? 'crimson'
+                  : mv.kind === 'wild_eight_slam'
+                    ? 'wild'
+                    : 'gold',
+            });
+          }
+        }
+      }
       if (state.bystanderWatchTarget) {
         const bw = state.bystanderWatchTarget;
         const bwKey = `${bw.seatId}:${bw.eventKind}`;
@@ -4138,15 +4213,40 @@ export class ParlorTableStage implements TableStage {
 
   public triggerCardFlightSpec(spec: CardFlightSpec, durationScale = 1.0): void {
     this.cardPool?.triggerFlightSpec(spec, durationScale);
+    // Stage 6 #2: Smooth look-up & release nod whenever a rival releases a card onto felt or to another player!
+    if (typeof spec.from === 'object' && 'rivalId' in spec.from) {
+      const targetHint =
+        spec.to === 'human'
+          ? 'player'
+          : typeof spec.to === 'object' && 'rivalId' in spec.to
+            ? spec.to.rivalId
+            : 'felt';
+      this.onRivalActionRelease(spec.from.rivalId, targetHint);
+    }
+    const isPondDraw =
+      spec.from === 'pond' || (typeof spec.from === 'object' && 'pondSlot' in spec.from);
+    const isGoFishTransfer =
+      this.lastVisualState?.gameId === 'go_fish' &&
+      !isPondDraw &&
+      spec.faceUp &&
+      ((typeof spec.from === 'object' && 'rivalId' in spec.from) ||
+        (typeof spec.to === 'object' && 'rivalId' in spec.to));
     const landsOnFelt =
       spec.to === 'discard' ||
       spec.to === 'meld_left' ||
       spec.to === 'meld_right' ||
       (typeof spec.to === 'object' && 'centerCardId' in spec.to);
-    if (landsOnFelt) {
-      const isQueenSpades = spec.card.suit === 'spades' && spec.card.rank === 12;
+    if (isGoFishTransfer) {
+      this.triggerImpactMicroJuice('go_fish_hit');
+    } else if (isPondDraw && this.lastVisualState?.gameId === 'go_fish') {
+      this.triggerImpactMicroJuice('go_fish_pond');
+    } else if (landsOnFelt) {
+      const isQueenSpades = spec.card.suit === 'spades' && spec.card.rank === 12 && this.lastVisualState?.gameId === 'hearts';
+      const isWildEight = spec.card.rank === 8 && this.lastVisualState?.gameId === 'crazy_eights';
       if (isQueenSpades) {
-        this.worldController?.triggerFeltImpactRipple(0, 0, 1.95, 0.24, 0.30, 0.95);
+        this.triggerImpactMicroJuice('hearts_queen');
+      } else if (isWildEight) {
+        this.triggerImpactMicroJuice('wild_eight');
       } else {
         this.worldController?.triggerFeltImpactRipple(0.03, 0.0, 1.38, 1.08, 0.56, 0.42);
       }
@@ -6622,6 +6722,19 @@ export class ParlorTableStage implements TableStage {
         this.setRivalTemperament(seatOrId, state),
       triggerRivalEmoteReaction: (emote: PlayerTableEmoteId) =>
         this.triggerRivalEmoteReaction(emote),
+      // Stage 6 Gameplay Clarity, Human Thinking & Impact Micro-Juice (+0 draws!)
+      highlightRecentCardIds: (
+        cardIds: readonly string[] | null,
+        opts?: { durationMs?: number; tone?: StageArrivalHighlightTone },
+      ) => this.highlightRecentCardIds(cardIds, opts),
+      onRivalThinkingStart: (seatOrId: string, durationMs?: number) =>
+        this.onRivalThinkingStart(seatOrId, durationMs),
+      onRivalActionRelease: (seatOrId: string, targetSeatOrFelt?: string | 'felt' | 'player') =>
+        this.onRivalActionRelease(seatOrId, targetSeatOrFelt),
+      triggerImpactMicroJuice: (
+        kind: StageImpactJuiceKind,
+        opts?: { x?: number; z?: number; intensity?: number },
+      ) => this.triggerImpactMicroJuice(kind, opts),
     };
     const api = this.directorApiCache;
     (api as DirectorVisualApi & {
@@ -6683,6 +6796,7 @@ export class ParlorTableStage implements TableStage {
       amount: safeAmount,
       style: 'pot_sweep',
     });
+    this.triggerImpactMicroJuice('pot_sweep');
     this.worldController?.triggerFeltImpactRipple(0, -0.02, 1.32, 1.08, 0.72, 0.52);
     return true;
   }
@@ -6700,6 +6814,83 @@ export class ParlorTableStage implements TableStage {
       this.triggerFeltCheckTap(0.5, 0.62);
     }
     return this.partnerManager.triggerRivalEmoteReaction(emote);
+  }
+
+  /** Stage 6 #1: Luminous decaying golden arrival highlight rim (`1.1–1.4s`) + gentle settle lift on just-played/transferred/winning cards! */
+  public highlightRecentCardIds(
+    cardIds: readonly string[] | null,
+    opts?: { durationMs?: number; tone?: StageArrivalHighlightTone },
+  ): void {
+    if (this.disposed) return;
+    this.cardPool?.highlightRecentCardIds(cardIds, opts);
+  }
+
+  /** Stage 6 #2: Trigger organic pre-action human thinking body language (onset blink, downward fan glance, curious head-tilt & weight shift). */
+  public onRivalThinkingStart(seatOrId: string, durationMs = 1350): boolean {
+    if (this.disposed || !seatOrId) return false;
+    return this.partnerManager?.onRivalThinkingStart(seatOrId, durationMs) ?? false;
+  }
+
+  /** Stage 6 #2: Crisp look-up toward target/felt & micro-nod as a rival releases a card or action. */
+  public onRivalActionRelease(seatOrId: string, targetSeatOrFelt?: string | 'felt' | 'player'): boolean {
+    if (this.disposed || !seatOrId) return false;
+    return this.partnerManager?.onRivalActionRelease(seatOrId, targetSeatOrFelt) ?? false;
+  }
+
+  /** Stage 6 #3: Zero-extra-draw-call table-felt golden/crimson/wild pulse + smooth overhead pool swell + tactile micro-jolt! */
+  public triggerImpactMicroJuice(
+    kind: StageImpactJuiceKind,
+    opts?: { x?: number; z?: number; intensity?: number },
+  ): void {
+    if (this.disposed) return;
+    const x = opts?.x ?? 0.0;
+    const z = opts?.z ?? 0.0;
+    const mult = THREE.MathUtils.clamp(opts?.intensity ?? 1.0, 0.4, 1.4);
+    const nowMs = performance.now();
+    switch (kind) {
+      case 'hearts_queen':
+        // Stage 6 C2: Deep ruby-crimson-violet ratio (low G=0.04) so ACES tonemapping stays unmistakably ominous crimson-violet over green baize (never pale peach!)
+        this.worldController?.triggerFeltImpactRipple(x, z, 1.65, 0.04, 0.38, 1.05 * mult);
+        this.crimsonSpotlightStingUntilMs = Math.max(this.crimsonSpotlightStingUntilMs, nowMs + 780);
+        this.impactLightPulseDurMs = 660;
+        this.impactLightPulseUntilMs = nowMs + 660;
+        this.impactLightPulseStrength = 0.26 * mult;
+        this.triggerCameraMicroJolt(3.0 * mult, 130);
+        break;
+      case 'wild_eight':
+        this.worldController?.triggerFeltImpactRipple(x, z, 0.62, 1.55, 1.72, 0.84 * mult);
+        this.impactLightPulseDurMs = 580;
+        this.impactLightPulseUntilMs = nowMs + 580;
+        this.impactLightPulseStrength = 0.22 * mult;
+        this.triggerCameraMicroJolt(2.4 * mult, 110);
+        break;
+      case 'book':
+      case 'pair':
+      case 'pot_sweep':
+      case 'win_hand':
+        this.worldController?.triggerFeltImpactRipple(x, z, 1.82, 1.42, 0.48, 0.82 * mult);
+        this.impactLightPulseDurMs = 620;
+        this.impactLightPulseUntilMs = nowMs + 620;
+        this.impactLightPulseStrength = 0.24 * mult;
+        this.triggerCameraMicroJolt(kind === 'pot_sweep' || kind === 'book' ? 2.6 * mult : 1.9 * mult, 115);
+        break;
+      case 'war_clash':
+        this.worldController?.triggerFeltImpactRipple(x, z, 1.92, 1.24, 0.42, 0.88 * mult);
+        this.impactLightPulseDurMs = 560;
+        this.impactLightPulseUntilMs = nowMs + 560;
+        this.impactLightPulseStrength = 0.22 * mult;
+        this.triggerCameraMicroJolt(2.8 * mult, 125);
+        break;
+      case 'go_fish_hit':
+        this.worldController?.triggerFeltImpactRipple(x, z, 1.65, 1.35, 0.56, 0.64 * mult);
+        this.impactLightPulseDurMs = 480;
+        this.impactLightPulseUntilMs = nowMs + 480;
+        this.impactLightPulseStrength = 0.16 * mult;
+        break;
+      case 'go_fish_pond':
+        this.worldController?.triggerFeltImpactRipple(x, z, 0.48, 1.18, 1.38, 0.58 * mult);
+        break;
+    }
   }
 
   public setLayoutMode(mode: LayoutMode): void {
@@ -10176,6 +10367,12 @@ export class ParlorTableStage implements TableStage {
         (1.0 + heatDrama * 0.24 + doubleWarBoost * 0.18 + squeezeBreath01 * 0.14 + tvSpotDim01 * 0.32 + clutch01 * 0.38);
       const crimsonRemMs = this.crimsonSpotlightStingUntilMs - nowMs;
       const crimsonEnv = crimsonRemMs > 0 ? Math.sin(THREE.MathUtils.clamp(crimsonRemMs / 780, 0, 1) * Math.PI) : 0;
+      const impactPulseRemMs = this.impactLightPulseUntilMs - nowMs;
+      const impactPulseEnv =
+        impactPulseRemMs > 0
+          ? Math.sin(THREE.MathUtils.clamp(impactPulseRemMs / Math.max(120, this.impactLightPulseDurMs), 0, 1) * Math.PI) *
+            this.impactLightPulseStrength
+          : 0;
       // Stage 3 (#4) Luminous Color-Science + Stage 4 TV Spotlight Dimmer + Stage 5 C4 Clutch Spotlight Cone!
       const macroHemiCut =
         (activeDirPreset === 'macro_felt' ? 0.90 : 1.0) *
@@ -10200,7 +10397,7 @@ export class ParlorTableStage implements TableStage {
         tvStylePoolMul *
         Math.min(maxPoolFocus, mood.spotlightFocus + tvSpotDim01 * 0.34 + clutch01 * 0.38) *
         Math.min(maxPoolSwell, macroSpotSwell) *
-        (1.0 + 0.18 * crimsonEnv);
+        (1.0 + 0.18 * crimsonEnv + impactPulseEnv);
       if (crimsonEnv > 0.01 || doubleWarBoost > 0.5) {
         const stingBlend = Math.max(crimsonEnv * 0.52, doubleWarBoost * 0.22);
         this.tablePoolSpotLight.color.copy(this.baseVenuePoolColor).lerp(this.stingScratchColor, stingBlend);
@@ -10527,6 +10724,7 @@ export class ParlorTableStage implements TableStage {
                 this.partnerManager?.setStudioFrontPassSeat(null);
                 this.partnerManager?.setBroadcastStudioPass(false);
                 this.worldController?.setMonitorPassMinimal(false, false);
+                this.partnerManager?.setBroadcastStudioPass(false);
                 this.partnerManager?.setMonitorPassTrim(false);
               },
             };
@@ -10852,8 +11050,15 @@ export class ParlorTableStage implements TableStage {
               rectNorm: s.rectNorm,
             };
           });
+          // Stage 6 Showdown Bust Hold (Gameplay b01840e6 note): Keep `$0` busted rival visible inside their
+          // `DEFEATED` Showdown monitor through `hand_over` / `match_over` / Showdown reveal so the frame never blanks to empty wallpaper!
+          const isShowdownHoldPhase =
+            this.lastVisualState?.phase === 'hand_over' ||
+            this.lastVisualState?.phase === 'match_over' ||
+            this.lastVisualState?.pokerHud?.street === 'showdown' ||
+            Boolean(this.lastVisualState?.pokerBlackjackState?.revealedRivalHoleCards);
           const dedupedOverlays = deduplicateMultiFeedSeats(overlayCandidates, excludeMain).filter(
-            (item) => !this.partnerManager?.isSeatDepartedOrHidden(item.seatId),
+            (item) => isShowdownHoldPhase || !this.partnerManager?.isSeatDepartedOrHidden(item.seatId),
           );
           for (let i = 0; i < dedupedOverlays.length; i += 1) {
             const feedItem = dedupedOverlays[i];
@@ -10911,6 +11116,7 @@ export class ParlorTableStage implements TableStage {
                 this.cardPool?.setStudioFrontRivalOverride(null, null);
                 this.partnerManager?.setOverheadPitchFeather(0);
                 this.partnerManager?.setMonitorPassTrim(true);
+                this.partnerManager?.setBroadcastStudioPass(true);
                 this.partnerManager?.setDirectorSeatFilter({
                   isolate: null,
                   hide: null,
@@ -10940,6 +11146,7 @@ export class ParlorTableStage implements TableStage {
                 this.cardPool?.setDirectorPassIsolation(null);
                 this.partnerManager?.setStudioFrontPassSeat(null);
                 this.worldController?.setMonitorPassMinimal(false, false);
+                this.partnerManager?.setBroadcastStudioPass(false);
                 this.partnerManager?.setMonitorPassTrim(false);
                 this.syncDirectorSeatIsolation();
                 this.syncDirectorHumanHandVisibility();

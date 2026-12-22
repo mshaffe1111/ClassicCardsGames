@@ -280,25 +280,33 @@ describe('Stage 2.0 — TableCameraOrchestrator & Compile-Time BroadcastAudioBri
     expect(mainSrc).toContain('getSignatureOpponentsForGame(');
   });
 
-  it('locks Stage 4 C5/C6 critical invariants in src/main.ts (0 voices, TV->Classic monitor clear, 6-Max Flop 5-Up lock, busted-rival Showdown overhead, BJ staged bust guard)', () => {
+  it('locks Stage 4-6 critical invariants in src/main.ts (0 voices, Sticky Stage zero-ping-pong, Go Fish 2-Beat + deferred Beat-2 audio, organic non-metronome tempo, Showdown bust hold, & Stage 6 Graphics/Audio hooks)', () => {
     const mainSrc = fs.readFileSync(path.resolve(__dirname, '../../src/main.ts'), 'utf8');
     expect(mainSrc).not.toMatch(/\bplayAnimalVoice\b|\bplaySpokenCall\b/);
     expect(mainSrc).toContain('[C5-P0-INVISIBLE-RIVALS]');
-    expect(mainSrc).toContain('isSixMaxTvLock');
+    expect(mainSrc).toContain('isStickyMultiRivalPokerMonitorLock');
     expect(mainSrc).toContain('[BUG-S4-C5-13]');
     expect(mainSrc).toContain('dealerBustVisibleOnFelt');
     expect(mainSrc).toContain('shallowDofBokeh: false');
     expect(mainSrc).toContain('lastGoFishBonusResyncKey');
     expect(mainSrc).toContain('diagReactionSeatId');
-    // Stage 5 invariants: zero wipe audio in main.ts, calm clockwise active play, setActiveGame wired
+    // Stage 5 & 6 invariants: zero wipe audio in main.ts, Sticky Stage calm active play, setActiveGame wired
     expect(mainSrc).not.toContain('audioEngine.playBroadcastWipe');
-    expect(mainSrc).toContain('keepCalmIsoDuringActiveTurn');
+    expect(mainSrc).toContain('keepCalmStickyAfterTurn');
     expect(mainSrc).toContain('setActiveGame');
-    // Stage 5 C2 locks: [BUG-S5-C1-05] active-play steady monitors + diag block, 3-Beat Result Stage live,
-    // Defect C1-11A zero stale Career payout on Push, Exec Driver P0 #1 Blackjack 1:1 Career bankroll sync,
-    // [BUG-S5-C1-08] War chyron yield for collect dock, [BUG-S5-C1-02] phase forwarding, & War collectWarSpoils() flight hook
+    // Stage 5 C2 + Stage 6 Clarity/Tempo/Go-Fish locks:
     expect(mainSrc).toContain('staySteadyOnStudioMonitors');
-    expect(mainSrc).toContain('wantFullFrameSeated0Deg');
+    expect(mainSrc).toContain('isGoFishCpuAskCpu');
+    expect(mainSrc).toContain('deferGoFishBeat2Audio');
+    expect(mainSrc).toContain('isGoFishAwaitingHumanReplyNow');
+    expect(mainSrc).toContain('holdBustedSeatsDuringPokerShowdown');
+    expect(mainSrc).toContain('playRivalThinkFidget');
+    expect(mainSrc).toContain('playGoFishBeat');
+    expect(mainSrc).toContain('highlightRecentCardIds');
+    expect(mainSrc).toContain('onRivalThinkingStart');
+    expect(mainSrc).toContain('onRivalActionRelease');
+    expect(mainSrc).toContain('triggerImpactMicroJuice');
+    expect(mainSrc).toContain('handledPokerBetActionAudio');
     expect(mainSrc).toContain('isBlockedActiveDiagSplit');
     expect(mainSrc).toContain('isPushOutcomeNow');
     expect(mainSrc).toContain('freshBjVis');

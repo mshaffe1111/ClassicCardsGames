@@ -631,7 +631,7 @@ describe('Wave-4 Redo Verification — Coaching Honesty, Tabletop HUD, Parlor UX
     sync(gin11Vis);
     const hudDw = gin11Vis.humanHud?.ginDeadwood?.points;
     expect(typeof hudDw).toBe('number');
-    expect(gin11Vis.diegeticPrompt).toContain(`Deadwood ${hudDw} pts`);
+    expect(gin11Vis.diegeticPrompt).toContain(`DW ${hudDw}`);
     expect(gin11Vis.scorepad.subtitle).toContain(`Deadwood ${hudDw}`);
 
     // 3. Pre-selected Card A + Coach Hint recommending Card B in Crazy Eights updates selection & Primary CTA to Card B

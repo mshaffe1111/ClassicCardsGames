@@ -3453,17 +3453,33 @@ function renderActionStatementMarkup(
     stmt.actorSeatId !== 'table';
   const routeLabel = showRouteTag
     ? stmt.targetName
-      ? `${stmt.actorName.toUpperCase()} → ${stmt.targetName.toUpperCase()}`
+      ? `${stmt.actorName.toUpperCase()} ▸ ${stmt.targetName.toUpperCase()}`
       : stmt.actorName.toUpperCase()
     : '';
   const tone = stmt.tone ?? 'gold';
   const displayHeadline = responseText ? responseText : primaryText;
-  const subContext = responseText && primaryText && responseText !== primaryText ? primaryText : '';
+  // [Stage 6 Law 3 — ONE Unmistakable 20–24px Hero Action Plaque w/ Crisp Inline Card Chips]:
+  // Omit redundant secondary context paragraphs ("no reading a book") and append any explicit
+  // `inlineCardLabels` (`['7♥', '7♠']`, `['Q♠']`) not already embedded in the headline text!
+  const missingInlineChips = (stmt.inlineCardLabels ?? [])
+    .map((lbl) => String(lbl).trim())
+    .filter((lbl) => lbl.length > 0 && !displayHeadline.includes(lbl))
+    .slice(0, 4);
+  const trailingChipsHtml =
+    missingInlineChips.length > 0
+      ? ` <span class="bc-action-statement__chips" data-testid="bc-action-statement-chips">${missingInlineChips
+          .map((lbl) => {
+            const isRed = lbl.includes('♥') || lbl.includes('♦');
+            return `<span class="bc-inline-card ${isRed ? 'bc-inline-card--red' : 'bc-inline-card--black'}">${esc(lbl)}</span>`;
+          })
+          .join('')}</span>`
+      : '';
 
   return `
     <aside
       class="bc-action-statement bc-action-statement--${esc(tone)} bc-action-statement--phase-${esc(stmt.phase)}"
       data-testid="bc-action-statement"
+      data-stage6-hero-plaque="true"
       data-phase="${esc(stmt.phase)}"
       data-outcome="${esc(stmt.outcomeKind)}"
       data-tone="${esc(tone)}"
@@ -3472,8 +3488,7 @@ function renderActionStatementMarkup(
       aria-live="polite"
     >
       ${routeLabel ? `<span class="bc-action-statement__kicker">${esc(routeLabel)}</span>` : ''}
-      ${subContext ? `<span class="bc-action-statement__context">${renderInlineCardChipsHtml(subContext)}</span>` : ''}
-      <span class="bc-action-statement__text">${renderInlineCardChipsHtml(displayHeadline)}</span>
+      <span class="bc-action-statement__row"><span class="bc-action-statement__text">${renderInlineCardChipsHtml(displayHeadline)}</span>${trailingChipsHtml}</span>
     </aside>
   `;
 }
@@ -4382,7 +4397,12 @@ export class BroadcastChrome {
       pipActive && pipRect
         ? Math.round(pipRect.w * (state.tableCam.viewportWidth || (typeof window !== 'undefined' ? window.innerWidth : 448)))
         : 0;
+    const pipPixelBottom =
+      pipActive && pipRect
+        ? Math.round((pipRect.y + pipRect.h) * (state.tableCam.viewportHeight || (typeof window !== 'undefined' ? window.innerHeight : 998)))
+        : 0;
     this.rootEl.style.setProperty('--bc-pip-w', `${pipPixelWidth}px`);
+    this.rootEl.style.setProperty('--bc-pip-bottom', `${pipPixelBottom}px`);
     if (typeof document !== 'undefined' && document.body) {
       if (pipActive) {
         document.body.dataset.broadcastPipActive = '1';
@@ -4487,6 +4507,18 @@ export class BroadcastChrome {
     const actionStmtSuppressed = Boolean(state.showdown?.active || state.tableCam.active || splitActive);
     const actionStmtActive = Boolean(!actionStmtSuppressed && state.actionStatement?.active);
     this.rootEl.dataset.hasActionStatement = actionStmtActive ? 'true' : 'false';
+    if (typeof document !== 'undefined' && document.body) {
+      if (actionStmtActive) {
+        document.body.dataset.heroActionPlaque = 'active';
+      } else {
+        delete document.body.dataset.heroActionPlaque;
+      }
+      if (state.cameraBudget?.stickyStageActive) {
+        document.body.dataset.stickyStageActive = 'true';
+      } else {
+        delete document.body.dataset.stickyStageActive;
+      }
+    }
     const dualKey =
       dualActive && state.dualMonitors
         ? `on:${state.orientation}|${state.tableCam.viewportWidth}x${state.tableCam.viewportHeight}|${dualFeedList.length}|${actionStmtActive ? 1 : 0}|${state.dualMonitors.gameId}|${state.dualMonitors.mode ?? 'interactive_target'}|${state.dualMonitors.promptTitle}|${state.dualMonitors.promptSubtitle ?? ''}|${state.dualMonitors.tickerText ?? ''}|${dualFeedList
@@ -4515,7 +4547,7 @@ export class BroadcastChrome {
     const stmt = state.actionStatement;
     const stmtKey =
       actionStmtActive && stmt
-        ? `on:${stmt.seq}|${stmt.phase}|${stmt.tone}|${stmt.outcomeKind}|${stmt.actorName}|${stmt.targetName ?? ''}|${stmt.headline}|${stmt.responseHeadline ?? ''}|${dualActive ? 1 : 0}|${dualFeedList.length}`
+        ? `on:${stmt.seq}|${stmt.phase}|${stmt.tone}|${stmt.outcomeKind}|${stmt.actorName}|${stmt.targetName ?? ''}|${stmt.headline}|${stmt.responseHeadline ?? ''}|${(stmt.inlineCardLabels ?? []).join(',')}|${dualActive ? 1 : 0}|${dualFeedList.length}`
         : 'off';
     if (this.actionStatementSlot && stmtKey !== this.lastActionStatementKey) {
       this.lastActionStatementKey = stmtKey;
