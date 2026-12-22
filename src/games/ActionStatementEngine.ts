@@ -285,21 +285,21 @@ export function buildGoFishAskStatement(params: {
     }
   } else if (params.isAskingHuman) {
     headline = pickFit([
-      `${actorU} ▸ YOU: "GOT ANY ${rankFull}?"`,
-      `${actorU} ▸ YOU: "GOT ANY ${rankShort}?"`,
-      `${actorU} ▸ YOU: "${rankFull}?"`,
+      `${actorU}: "DO YOU HAVE ANY ${rankFull}?"`,
+      `${actorU}: "GOT ANY ${rankFull}?"`,
+      `${actorU}: "${rankFull}?"`,
     ]);
   } else if (params.isHumanAsking) {
     headline = pickFit([
-      `YOU ▸ ${targetU}: "GOT ANY ${rankFull}?"`,
-      `YOU ▸ ${targetU}: "GOT ANY ${rankShort}?"`,
-      `YOU ▸ ${targetU}: "${rankFull}?"`,
+      `${targetU}, DO YOU HAVE ANY ${rankFull}?`,
+      `${targetU}, GOT ANY ${rankFull}?`,
+      `YOU ▸ ${targetU}: "${rankShort}?"`,
     ]);
   } else {
     headline = pickFit([
-      `${actorU} ▸ ${targetU}: "GOT ANY ${rankFull}?"`,
-      `${actorU} ▸ ${targetU}: "GOT ANY ${rankShort}?"`,
-      `${actorU} ▸ ${targetU}: "${rankFull}?"`,
+      `${targetU}, DO YOU HAVE ANY ${rankFull}?`,
+      `${targetU}, GOT ANY ${rankFull}?`,
+      `${actorU} ▸ ${targetU}: "${rankShort}?"`,
     ]);
   }
   return createActionStatement({
@@ -421,7 +421,7 @@ export function buildGoFishResponseStatement(params: {
     rankLabel: rankFull,
     cardLabel: cardBadges.length > 0 ? cardBadges.join(' ') : undefined,
     highlightCardIds,
-    inlineCardLabels: cardBadges.length > 0 ? cardBadges : [RANK_SHORT[params.rank]],
+    inlineCardLabels: cardBadges.length > 0 ? cardBadges : undefined,
     goFishExchange: {
       beat: isMiss ? 'reply_miss' : 'reply_hit',
       askerSeatId: params.askerSeatId,
@@ -502,13 +502,11 @@ export function buildGoFishPondStatement(params: {
     const verb = isYou ? 'DRAW' : 'DRAWS';
     headline = `${actorU} ${verb} FROM POND`;
   }
-  const hiCards = params.meldCards?.length
-    ? params.meldCards
-    : params.drawnCard
-      ? [params.drawnCard]
-      : [];
-  const askedRank: Rank =
-    params.caughtOnLineRank ?? params.meldRank ?? params.drawnCard?.rank ?? 2;
+  // ZERO-LEAK INVARIANT: NEVER expose a private face-down pond draw card (`params.drawnCard`)
+  // in `hiCards`, `askedRank`, `highlightCardIds`, `inlineCardLabels`, or `goFishExchange.transferredCards`!
+  // Only PUBLIC laid-down melds (`meldCards`) or PUBLIC Fished-Your-Wish (`caughtOnLineRank`) may expose card identity!
+  const hiCards = params.meldCards?.length ? params.meldCards : [];
+  const askedRank: Rank | undefined = params.caughtOnLineRank ?? params.meldRank ?? undefined;
   return createActionStatement({
     seq: params.seq,
     gameId: 'go_fish',
@@ -523,7 +521,7 @@ export function buildGoFishPondStatement(params: {
       : params.meldRank
         ? RANK_PLURAL_FULL[params.meldRank]
         : undefined,
-    highlightCardIds: hiCards.map((c) => c.id),
+    highlightCardIds: hiCards.length > 0 ? hiCards.map((c) => c.id) : undefined,
     inlineCardLabels: params.meldCards?.length
       ? params.meldCards.slice(0, 4).map(formatStatementCard)
       : params.caughtOnLineRank
@@ -533,7 +531,7 @@ export function buildGoFishPondStatement(params: {
       beat: 'pond_draw',
       askerSeatId: params.actorSeatId,
       targetSeatId: params.targetSeatId ?? 'pond',
-      askedRank,
+      askedRank: askedRank ?? 2,
       transferredCards: hiCards,
       wentFishing: true,
       isAskingHuman: false,
@@ -542,8 +540,8 @@ export function buildGoFishPondStatement(params: {
     phase: 'result',
     tone,
     triggerDiagonalSplit: false,
-    durationMs: params.meldFormedKind ? 2250 : 1800,
-    postActionHoldMs: params.meldFormedKind ? 1950 : 1650,
+    durationMs: params.meldFormedKind ? 2100 : 1500,
+    postActionHoldMs: params.meldFormedKind ? 1800 : 1200,
   });
 }
 

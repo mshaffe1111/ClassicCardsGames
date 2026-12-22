@@ -5603,6 +5603,8 @@ export class MultiGameController {
       if (ev.kind === 'deal') continue;
       const victim = ev.targetId ? postSt.players.find((p) => p.id === ev.targetId) : undefined;
       const frame = frameBySeq.get(ev.seq);
+      const isPrivateCpuDraw =
+        ev.actorId !== 'human' && (ev.kind === 'fish_draw' || ev.kind === 'refill');
       this.recordHandBroadcastBeat({
         turn: ev.turnNumber,
         actorId: ev.actorId,
@@ -5610,7 +5612,7 @@ export class MultiGameController {
         victimId: victim?.id,
         victimName: victim?.name,
         kind: ev.kind,
-        cards: ev.cardsMoved ? ev.cardsMoved.map((c) => ({ ...c })) : undefined,
+        cards: !isPrivateCpuDraw && ev.cardsMoved ? ev.cardsMoved.map((c) => ({ ...c })) : undefined,
         pointsDelta: ev.pointsDelta,
         summary: ev.message,
         tableSnapshot: this.buildGoFishTableSnapshotFromFrame(postSt, frame),
@@ -6643,6 +6645,18 @@ export class MultiGameController {
       return this.blackjackState.activeActorId ?? undefined;
     }
     return undefined;
+  }
+
+  /**
+   * True when the very next Go Fish CPU step is a direct Beat-2 response (`pendingGoFishCpuAsk`)
+   * or silent face-down pond draw (`awaiting_pond_tap`) — tells `main.ts` to skip fake pre-action
+   * thinking pauses and avoid flipping the camera back onto the asker!
+   */
+  public isGoFishDirectFollowupStep(): boolean {
+    if (!this.goFishSession || !this.isCpuTurn()) return false;
+    if (this.pendingGoFishCpuAsk !== null) return true;
+    const st = this.goFishSession.getState();
+    return st.phase === 'awaiting_pond_tap' && !st.players[st.activePlayerIndex]?.isHuman;
   }
 
   public getRecommendedCpuPreLeadMs(): number {
@@ -8243,8 +8257,8 @@ export class MultiGameController {
           hasMatch: matchingCards.length > 0,
           callHook: Boolean(rep.callHook),
           headline: rep.callHook
-            ? `HOOK ×2! ${askerUpper} ▸ YOU: "GOT ANY ${rankShout}?"`
-            : `${askerUpper} ▸ YOU: "GOT ANY ${rankShout}?"`,
+            ? `HOOK ×2! ${askerUpper}: "${rankShout}?"`
+            : `${askerUpper}: "DO YOU HAVE ANY ${rankShout}?"`,
         };
       } else if (state.isHumanTurn && gfSt.phase === 'awaiting_ask') {
         const caps = this.goFishSession.getCapableRanksForHuman();
@@ -13614,19 +13628,27 @@ export class MultiGameController {
         : madePair
           ? ['book_thump', 'trio_chime']
           : [];
-    const omHeroStmt = this.setActionStatement(
-      buildOldMaidActionStatement({
-        seq: this.nextActionStatementSeq(),
-        drawerSeatId: 'human',
-        drawerName: 'You',
-        donorSeatId: donor.id,
-        donorName: donor.name,
-        donorMascotId: donor.mascotId,
-        pairedRank: newPairs[0]?.rank ?? null,
-        drewOldMaid: isTerminalOldMaidLoss || humanCaughtOldMaid,
-        drawerSafeOut: this.oldMaidState.players[0].hand.length === 0,
-      }),
+    const hasPublicOmHeroEvent = Boolean(
+      madePair ||
+        isTerminalOldMaidLoss ||
+        humanCaughtOldMaid ||
+        this.oldMaidState.players[0].hand.length === 0,
     );
+    const omHeroStmt = hasPublicOmHeroEvent
+      ? this.setActionStatement(
+          buildOldMaidActionStatement({
+            seq: this.nextActionStatementSeq(),
+            drawerSeatId: 'human',
+            drawerName: 'You',
+            donorSeatId: donor.id,
+            donorName: donor.name,
+            donorMascotId: donor.mascotId,
+            pairedRank: newPairs[0]?.rank ?? null,
+            drewOldMaid: isTerminalOldMaidLoss || humanCaughtOldMaid,
+            drawerSafeOut: this.oldMaidState.players[0].hand.length === 0,
+          }),
+        )
+      : (this.activeActionStatement = null);
     return {
       audioEvents: this.drainBanterChimes(omAudio),
       useSurfaceCardSlide: true,
@@ -13859,17 +13881,22 @@ export class MultiGameController {
         this.maybeEmitCrossGameStakesBeats();
         this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
 
-        const gfPondStmt = this.setActionStatement(
-          buildGoFishPondStatement({
-            seq: this.nextActionStatementSeq(),
-            actorSeatId: 'human',
-            actorName: 'You',
-            caughtOnLineRank: drewWish ? (drawnCard?.rank ?? askedRank ?? null) : null,
-            meldFormedKind:
-              newMelds.length > 0 ? (newMelds[0].kind === 'book' ? 'book' : 'trio') : null,
-            meldRank: newMelds[0]?.rank,
-          }),
-        );
+        // Producer Law: Never narrate routine deck draws ("YOU DRAW FROM POND") — the card flying out of the deck shows it!
+        // Only emit a statement when a public game event happened (Lucky Wish or Book/Trio laid down).
+        const gfPondStmt =
+          drewWish || newMelds.length > 0
+            ? this.setActionStatement(
+                buildGoFishPondStatement({
+                  seq: this.nextActionStatementSeq(),
+                  actorSeatId: 'human',
+                  actorName: 'You',
+                  caughtOnLineRank: drewWish ? (drawnCard?.rank ?? askedRank ?? null) : null,
+                  meldFormedKind:
+                    newMelds.length > 0 ? (newMelds[0].kind === 'book' ? 'book' : 'trio') : null,
+                  meldRank: newMelds[0]?.rank,
+                }),
+              )
+            : (this.activeActionStatement = null);
 
         return {
           audioEvents: this.drainBanterChimes(pondEvents),
@@ -14010,14 +14037,18 @@ export class MultiGameController {
           durationMs: 480,
           holdDestinationUntilLand: true,
         }));
-        const c8DrawStmt = this.setActionStatement(
-          buildCrazyEightsActionStatement({
-            seq: this.nextActionStatementSeq(),
-            actorSeatId: 'human',
-            actorName: 'You',
-            drewCardsCount: Math.max(1, drawnCards.length),
-          }),
-        );
+        // Routine 1-card deck draw needs zero narration banner — the physical card flying from Stock shows it!
+        const c8DrawStmt =
+          drawnCards.length >= 2
+            ? this.setActionStatement(
+                buildCrazyEightsActionStatement({
+                  seq: this.nextActionStatementSeq(),
+                  actorSeatId: 'human',
+                  actorName: 'You',
+                  drewCardsCount: drawnCards.length,
+                }),
+              )
+            : (this.activeActionStatement = null);
         return {
           audioEvents: this.drainBanterChimes([]),
           useSurfaceCardSlide: true,
@@ -14110,16 +14141,19 @@ export class MultiGameController {
         }
         this.maybeEmitCrossGameStakesBeats();
         this.maybeEmitEndOfHandBanterAndBeat(wasRoundOver);
-        const ginStockStmt = this.setActionStatement(
-          buildGinRummyActionStatement({
-            seq: this.nextActionStatementSeq(),
-            actorSeatId: 'human',
-            actorName: 'You',
-            targetSeatId: this.ginState.players[1]?.id,
-            targetName: this.ginState.players[1]?.name,
-            actionKind: isWallDraw ? 'WALL_DRAW' : 'DRAW_STOCK',
-          }),
-        );
+        // Routine face-down Stock draw needs zero text banner — only announce Wall Draw!
+        const ginStockStmt = isWallDraw
+          ? this.setActionStatement(
+              buildGinRummyActionStatement({
+                seq: this.nextActionStatementSeq(),
+                actorSeatId: 'human',
+                actorName: 'You',
+                targetSeatId: this.ginState.players[1]?.id,
+                targetName: this.ginState.players[1]?.name,
+                actionKind: 'WALL_DRAW',
+              }),
+            )
+          : (this.activeActionStatement = null);
         return {
           audioEvents: this.drainBanterChimes([]),
           useSurfaceCardSlide: true,
@@ -19012,13 +19046,15 @@ export class MultiGameController {
 
       const pendingAsk = this.pendingGoFishCpuAsk;
       this.pendingGoFishCpuAsk = null;
+      // Producer's Exact Go Fish Flow: Execute Beat-2 response + silent face-down pond draw atomically
+      // (`pauseBeforeCpuPondDraw: false`) — eliminates the confusing 3rd "GUS DRAWS FROM POND" beat & camera bounce-back!
       const step =
         pendingAsk && preSt.phase === 'awaiting_ask'
           ? this.goFishSession.applyPlannedCpuAction(pendingAsk, {
-              pauseBeforeCpuPondDraw: options?.splitLiveBeats,
+              pauseBeforeCpuPondDraw: false,
             })
           : this.goFishSession.stepCpuTurn({
-              pauseBeforeCpuPondDraw: options?.splitLiveBeats,
+              pauseBeforeCpuPondDraw: false,
               temperament: this.getSeatTemperament(actorId),
             });
       if (this.isStrictAntiXRayMode()) {
@@ -19479,7 +19515,7 @@ export class MultiGameController {
           startFaceUp: false,
           from: 'pond',
           to: { rivalId: actorId },
-          delayMs: 0,
+          delayMs: missEv ? 240 : 0,
           durationMs: 520,
           holdDestinationUntilLand: true,
         });
@@ -19590,16 +19626,17 @@ export class MultiGameController {
             hookDeltaPts: (hookWinEv ?? hookLossEv)?.pointsDelta,
           }),
         );
-      } else if (fishEv || wishEv || newMelds.length > 0 || capEv || refillEv) {
+      } else if (wishEv || newMelds.length > 0 || capEv) {
+        // ZERO-LEAK & ZERO-DECK-NARRATION LAW: NEVER pass `drawnCard` for a CPU pond draw,
+        // and NEVER pop a "GUS DRAWS FROM POND" banner on routine silent face-down deck pulls!
         gfCpuStmt = this.setActionStatement(
           buildGoFishPondStatement({
             seq: this.nextActionStatementSeq(),
             actorSeatId: actorId,
             actorName: actorPlayer.name,
             actorMascotId: actorMascot,
-            drawnCard: fishEv?.cardsMoved?.[0],
             meldCards: newMelds[0]?.cards,
-            caughtOnLineRank: wishEv ? (wishEv.rank ?? fishEv?.cardsMoved?.[0]?.rank ?? null) : null,
+            caughtOnLineRank: wishEv ? (wishEv.rank ?? null) : null,
             meldFormedKind:
               newMelds.length > 0
                 ? newMelds[0].kind === 'book'
@@ -19610,9 +19647,12 @@ export class MultiGameController {
                   : null,
             meldRank: newMelds[0]?.rank ?? capEv?.rank,
             capPoints: capEv?.pointsDelta,
-            refilledCount: refillEv?.cardsMoved?.length,
           }),
         );
+      } else if (fishEv || refillEv) {
+        // Routine face-down deck pull (e.g., CPU draws after Hero says "Go Fish!"): card flies silently, zero banner!
+        gfCpuStmt = null;
+        this.activeActionStatement = null;
       }
 
       return {
@@ -19966,26 +20006,30 @@ export class MultiGameController {
           : this.crazyState.config.mode === 'countdown_club' && playedCard?.rank === 11
             ? 'JACK_REVERSE'
             : undefined;
-      const c8CpuStmt = this.setActionStatement(
-        buildCrazyEightsActionStatement({
-          seq: this.nextActionStatementSeq(),
-          actorSeatId: actor.id,
-          actorName: actor.name,
-          actorMascotId: actor.mascotId,
-          targetSeatId: nextSeatIsOther && nextSeat ? nextSeat.id : undefined,
-          targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
-          card: playedCard,
-          declaredWildSuit: playedCard?.rank === 8 ? this.crazyState.activeSuit : undefined,
-          drewCardsCount: act.type === 'DRAW' ? Math.max(1, drawnCards.length) : undefined,
-          drawPenaltyStacked:
-            playedCard?.rank === 2 && this.crazyState.pendingDrawCount > 0
-              ? this.crazyState.pendingDrawCount
-              : undefined,
-          cardsLeft: afterActor.hand.length,
-          passedAfterDraw: act.type === 'PASS_AFTER_DRAW',
-          specialRule: c8CpuSpecialRule,
-        }),
-      );
+      const isRoutineC8SingleDraw =
+        act.type === 'DRAW' && drawnCards.length <= 1 && !c8CpuSpecialRule;
+      const c8CpuStmt = isRoutineC8SingleDraw
+        ? (this.activeActionStatement = null)
+        : this.setActionStatement(
+            buildCrazyEightsActionStatement({
+              seq: this.nextActionStatementSeq(),
+              actorSeatId: actor.id,
+              actorName: actor.name,
+              actorMascotId: actor.mascotId,
+              targetSeatId: nextSeatIsOther && nextSeat ? nextSeat.id : undefined,
+              targetName: nextSeatIsOther && nextSeat ? nextSeat.name : undefined,
+              card: playedCard,
+              declaredWildSuit: playedCard?.rank === 8 ? this.crazyState.activeSuit : undefined,
+              drewCardsCount: act.type === 'DRAW' ? Math.max(1, drawnCards.length) : undefined,
+              drawPenaltyStacked:
+                playedCard?.rank === 2 && this.crazyState.pendingDrawCount > 0
+                  ? this.crazyState.pendingDrawCount
+                  : undefined,
+              cardsLeft: afterActor.hand.length,
+              passedAfterDraw: act.type === 'PASS_AFTER_DRAW',
+              specialRule: c8CpuSpecialRule,
+            }),
+          );
       return {
         audioEvents: this.drainBanterChimes(c8CpuAudio),
         useSurfaceCardSlap: act.type === 'PLAY_CARD',
@@ -20426,21 +20470,30 @@ export class MultiGameController {
           : madePair
             ? ['book_thump', 'trio_chime']
             : [];
-      const omCpuStmt = this.setActionStatement(
-        buildOldMaidActionStatement({
-          seq: this.nextActionStatementSeq(),
-          drawerSeatId: actor.id,
-          drawerName: actor.name,
-          drawerMascotId: actor.mascotId,
-          donorSeatId: donor?.id ?? 'human',
-          donorName: donor?.isHuman ? 'You' : (donor?.name ?? 'Rival'),
-          donorMascotId: donor?.mascotId,
-          pairedRank: newPairs[0]?.rank ?? null,
-          drewOldMaid: isTerminalOldMaidLoss || visibleCaughtOldMaid,
-          drawerSafeOut: actorEscapedSafe,
+      const hasPublicOmCpuEvent = Boolean(
+        madePair ||
+          isTerminalOldMaidLoss ||
+          visibleCaughtOldMaid ||
+          actorEscapedSafe ||
           humanBaitOutcome,
-        }),
       );
+      const omCpuStmt = hasPublicOmCpuEvent
+        ? this.setActionStatement(
+            buildOldMaidActionStatement({
+              seq: this.nextActionStatementSeq(),
+              drawerSeatId: actor.id,
+              drawerName: actor.name,
+              drawerMascotId: actor.mascotId,
+              donorSeatId: donor?.id ?? 'human',
+              donorName: donor?.isHuman ? 'You' : (donor?.name ?? 'Rival'),
+              donorMascotId: donor?.mascotId,
+              pairedRank: newPairs[0]?.rank ?? null,
+              drewOldMaid: isTerminalOldMaidLoss || visibleCaughtOldMaid,
+              drawerSafeOut: actorEscapedSafe,
+              humanBaitOutcome,
+            }),
+          )
+        : (this.activeActionStatement = null);
       return {
         audioEvents: this.drainBanterChimes(omCpuAudio),
         useSurfaceCardSlide: true,
@@ -20831,20 +20884,23 @@ export class MultiGameController {
           : act.type === 'DISCARD'
             ? prevHand.find((c) => c.id === act.cardId)
             : undefined;
-      const ginCpuStmt = this.setActionStatement(
-        buildGinRummyActionStatement({
-          seq: this.nextActionStatementSeq(),
-          actorSeatId: ginActionKind === 'UNDERCUT' ? 'human' : actor.id,
-          actorName: ginActionKind === 'UNDERCUT' ? 'You' : actor.name,
-          actorMascotId: ginActionKind === 'UNDERCUT' ? undefined : actor.mascotId,
-          targetSeatId: ginActionKind === 'UNDERCUT' ? actor.id : 'human',
-          targetName: ginActionKind === 'UNDERCUT' ? actor.name : 'You',
-          actionKind: ginActionKind,
-          card: ginStmtCard,
-          deadwoodPts: ginSd?.knockerDeadwoodPts,
-          layoffCount: ginSd?.defenderLayoffs?.length ?? 0,
-        }),
-      );
+      const ginCpuStmt =
+        ginActionKind === 'DRAW_STOCK'
+          ? (this.activeActionStatement = null)
+          : this.setActionStatement(
+              buildGinRummyActionStatement({
+                seq: this.nextActionStatementSeq(),
+                actorSeatId: ginActionKind === 'UNDERCUT' ? 'human' : actor.id,
+                actorName: ginActionKind === 'UNDERCUT' ? 'You' : actor.name,
+                actorMascotId: ginActionKind === 'UNDERCUT' ? undefined : actor.mascotId,
+                targetSeatId: ginActionKind === 'UNDERCUT' ? actor.id : 'human',
+                targetName: ginActionKind === 'UNDERCUT' ? actor.name : 'You',
+                actionKind: ginActionKind,
+                card: ginStmtCard,
+                deadwoodPts: ginSd?.knockerDeadwoodPts,
+                layoffCount: ginSd?.defenderLayoffs?.length ?? 0,
+              }),
+            );
       return {
         audioEvents: this.drainBanterChimes(ginAudio),
         useSurfaceCardSlap: act.type === 'DISCARD' || act.type === 'KNOCK_OR_GIN',
@@ -23680,7 +23736,7 @@ export class MultiGameController {
                 : legal?.canCheck
                   ? `Your turn • Check or Bet (${formatChipUsd(st.potChips)} pot)`
                   : `Your turn • ${formatChipUsd(legal?.toCallChips ?? 0)} to call (${formatChipUsd(st.potChips)} pot)`
-              : `${activeActor?.name ?? 'Rival'} deciding • Pot ${formatChipUsd(st.potChips)}`;
+              : '';
 
     return {
       gameId: 'poker_holdem',
@@ -24075,7 +24131,7 @@ export class MultiGameController {
                   ? `Hand ${st.activeSplitIndex + 1}/${st.humanHands.length}: ${playerHandTotals[st.activeSplitIndex]?.totalLabel ?? ''} vs Dealer ${dealerTotalLabel}`
                   : `Your Hand: ${playerHandTotals[st.activeSplitIndex]?.totalLabel ?? ''} vs Dealer ${dealerTotalLabel}`
                 : st.phase === 'tablemate_turn'
-                  ? `${st.tablemates.find((t) => t.seatId === st.activeActorId)?.name ?? 'Tablemate'} acting`
+                  ? ''
                   : st.headline;
 
     return {
@@ -25116,7 +25172,9 @@ export class MultiGameController {
         const compass = resolveSeatCompass(seatIndex, pc);
         const seatMeta = seatByPlayerId.get(p.id);
         const lastC8 = st.history[st.history.length - 1];
-        const spokeLast = Boolean(lastC8 && lastC8.actorId === p.id && lastC8.kind !== 'deal');
+        const spokeLast = Boolean(
+          lastC8 && lastC8.actorId === p.id && lastC8.kind !== 'deal' && lastC8.kind !== 'draw_card',
+        );
         const c8Slip = spokeLast
           ? {
               headline:
@@ -25859,7 +25917,9 @@ export class MultiGameController {
       rivals: [
         (() => {
           const lastGin = st.history[st.history.length - 1];
-          const spokeLast = Boolean(lastGin && lastGin.actorId === cpu.id && lastGin.kind !== 'deal');
+          const spokeLast = Boolean(
+            lastGin && lastGin.actorId === cpu.id && lastGin.kind !== 'deal' && lastGin.kind !== 'draw_stock',
+          );
           const ginSlip = spokeLast
             ? {
                 headline:
@@ -28757,8 +28817,11 @@ export class MultiGameController {
           donorMascot: donor.mascotId,
           donorHandCount: donor.hand.length,
           donorPairsCount,
-          // NEVER even pass donor cards when Hero is drawing (double zero-spoiler defense!)
-          donorCardsForSpectatorXRay: isHeroDrawing ? undefined : donor.hand,
+          // NEVER pass donor cards unless Human is already safe out (`st.players[0].hand.length === 0`)!
+          donorCardsForSpectatorXRay:
+            st.players[0].hand.length === 0 && !isHeroDrawing && !donor.isHuman
+              ? donor.hand
+              : undefined,
           drawerId: drawer.id,
           drawerName: drawer.name,
           drawerMascot: drawer.mascotId,
@@ -28844,7 +28907,8 @@ export class MultiGameController {
           kind: ev.kind,
           actorId: ev.actorId,
           targetId: ev.targetId,
-          rank: ev.rank,
+          // ZERO-LEAK: NEVER pass private face-down pond/refill card rank into public telemetry history!
+          rank: ev.kind === 'fish_draw' || ev.kind === 'refill' ? undefined : ev.rank,
           count: ev.cardsMoved?.length,
         })),
         retiredRanks,

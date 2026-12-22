@@ -71,7 +71,7 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
     expect(vis.pendingGoFishReply?.matchingCount).toBe(2);
     expect(vis.pendingGoFishReply?.matchingCardIds).toEqual(['h-7', 's-7']);
     expect(vis.pendingGoFishReply?.matchingCardLabels).toEqual(['7♥', '7♠']);
-    expect(vis.pendingGoFishReply?.headline).toBe('GUS ▸ YOU: "GOT ANY 7s?"');
+    expect(vis.pendingGoFishReply?.headline).toBe('GUS: "DO YOU HAVE ANY 7s?"');
 
     // Hero cards MUST NOT be stolen before tapping!
     expect(ctrl.getGoFishAnalyticsPair()!.state.players[0].hand.map((x) => x.id)).toEqual(preHumanIds);
@@ -118,7 +118,7 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
     // Beat 1: Lock calmly on Gus (Asker) — ZERO diagonal split!
     const beat1 = ctrl.stepCpuTurn({ splitLiveBeats: true });
     const vis1 = ctrl.getVisualState();
-    expect(beat1.actionStatement?.headline).toBe('GUS ▸ CLEO: "GOT ANY 9s?"');
+    expect(beat1.actionStatement?.headline).toBe('CLEO, DO YOU HAVE ANY 9s?');
     expect(beat1.actionStatement?.triggerDiagonalSplit).toBe(false);
     expect(beat1.actionStatement?.goFishExchange).toMatchObject({
       beat: 'ask',
@@ -132,7 +132,7 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
     expect(vis1.northStarTelemetry?.recommendedCameraBeat?.actorSeatId).toBe('cpu-1');
     expect(vis1.northStarTelemetry?.recommendedCameraBeat?.goFishFocusRole).toBe('asker');
 
-    // Beat 2: Single clean cut to Cleo (Target) showing face-up transferred cards — ZERO bounce-back!
+    // Beat 2 HIT: STAY LOCKED on Gus (Asker) while Cleo's face-up cards pass over — ZERO back-and-forth flipping!
     const beat2 = ctrl.stepCpuTurn({ splitLiveBeats: true });
     const vis2 = ctrl.getVisualState();
     expect(beat2.actionStatement?.headline).toBe('CLEO GIVES TWO 9s!');
@@ -149,8 +149,8 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
     expect(beat2.flights?.some((f) => f.faceUp === true && f.durationMs && f.durationMs >= 520)).toBe(true);
     expect(vis2.northStarTelemetry?.goFishMonitor?.activeAskBeat?.outcome).toBe('gave_cards');
     expect(vis2.northStarTelemetry?.recommendedCameraBeat?.kind).toBe('iso_actor_0deg');
-    expect(vis2.northStarTelemetry?.recommendedCameraBeat?.actorSeatId).toBe('cpu-2');
-    expect(vis2.northStarTelemetry?.recommendedCameraBeat?.goFishFocusRole).toBe('target');
+    expect(vis2.northStarTelemetry?.recommendedCameraBeat?.actorSeatId).toBe('cpu-1');
+    expect(vis2.northStarTelemetry?.recommendedCameraBeat?.goFishFocusRole).toBe('asker');
   });
 
   it('3. Law 3 + Law 1: All 8 games emit punchy <= 7-word Hero Action Statements with inlineCardLabels, highlightCardIds & Sticky-Stage split discipline', () => {
@@ -266,7 +266,7 @@ describe('Stage 6 — Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Huma
       }),
     ];
 
-    expect(samples[0].headline).toBe('GUS ▸ CLEO: "GOT ANY 7s?"');
+    expect(samples[0].headline).toBe('CLEO, DO YOU HAVE ANY 7s?');
     expect(samples[1].headline).toBe('CLEO: "GO FISH!"');
     expect(samples[2].headline).toBe('GUS RAISES TO $60');
     expect(samples[3].headline).toBe('CLEO LEADS 4♣');

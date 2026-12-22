@@ -4365,34 +4365,38 @@ export class BroadcastDirector {
         ? Math.trunc(spec.seq)
         : ++this.localActionStatementSeq;
     const actorName = String(spec.actorName || spec.actorSeatId || 'TABLE').trim();
-    const derivedTransferCards = Array.isArray(specExt.goFishExchange?.transferredCards)
-      ? specExt.goFishExchange!.transferredCards!
-          .map((c) => {
-            if (!c || c.rank === undefined || !c.suit) return '';
-            const rStr =
-              c.rank === 14 || c.rank === 1
-                ? 'A'
-                : c.rank === 13
-                  ? 'K'
-                  : c.rank === 12
-                    ? 'Q'
-                    : c.rank === 11
-                      ? 'J'
-                      : String(c.rank);
-            const sStr =
-              c.suit === 'spades' || c.suit === '♠'
-                ? '♠'
-                : c.suit === 'hearts' || c.suit === '♥'
-                  ? '♥'
-                  : c.suit === 'diamonds' || c.suit === '♦'
-                    ? '♦'
-                    : c.suit === 'clubs' || c.suit === '♣'
-                      ? '♣'
-                      : '';
-            return sStr ? `${rStr}${sStr}` : '';
-          })
-          .filter(Boolean)
-      : [];
+    // ZERO-LEAK DEFENSE-IN-DEPTH: ONLY derive visible inline card chips from `goFishExchange.transferredCards`
+    // on a legally public face-up `reply_hit` transfer — NEVER on `pond_draw`, `reply_miss`, or `ask`!
+    const derivedTransferCards =
+      specExt.goFishExchange?.beat === 'reply_hit' &&
+      Array.isArray(specExt.goFishExchange?.transferredCards)
+        ? specExt.goFishExchange!.transferredCards!
+            .map((c) => {
+              if (!c || c.rank === undefined || !c.suit) return '';
+              const rStr =
+                c.rank === 14 || c.rank === 1
+                  ? 'A'
+                  : c.rank === 13
+                    ? 'K'
+                    : c.rank === 12
+                      ? 'Q'
+                      : c.rank === 11
+                        ? 'J'
+                        : String(c.rank);
+              const sStr =
+                c.suit === 'spades' || c.suit === '♠'
+                  ? '♠'
+                  : c.suit === 'hearts' || c.suit === '♥'
+                    ? '♥'
+                    : c.suit === 'diamonds' || c.suit === '♦'
+                      ? '♦'
+                      : c.suit === 'clubs' || c.suit === '♣'
+                        ? '♣'
+                        : '';
+              return sStr ? `${rStr}${sStr}` : '';
+            })
+            .filter(Boolean)
+        : [];
     const inlineCardLabels =
       Array.isArray(specExt.inlineCardLabels) && specExt.inlineCardLabels.length > 0
         ? specExt.inlineCardLabels.map((s) => String(s).trim()).filter(Boolean).slice(0, 5)
@@ -15874,12 +15878,22 @@ export class BroadcastDirector {
           askerIsCpu && targetIsCpu && rawAskerId.toLowerCase() !== rawTargetId.toLowerCase(),
         );
         const isCpuAskingHero = Boolean(
-          gfAwaitingHumanReplyFlag || (askerIsCpu && (!targetIsCpu || gfExchange?.isAskingHuman)),
+          gfAwaitingHumanReplyFlag ||
+            (askerIsCpu &&
+              (rawTargetId.toLowerCase() === 'human' || Boolean(gfExchange?.isAskingHuman))),
+        );
+        const isBeat2Miss = Boolean(
+          gfExchange
+            ? gfExchange.beat === 'reply_miss'
+            : askBeat?.outcome === 'go_fish',
+        );
+        const isBeat2Hit = Boolean(
+          gfExchange
+            ? gfExchange.beat === 'reply_hit'
+            : askBeat?.outcome === 'gave_cards',
         );
         const isBeat2Reply = Boolean(
-          gfExchange
-            ? gfExchange.beat === 'reply_hit' || gfExchange.beat === 'reply_miss' || gfExchange.beat === 'pond_draw'
-            : askBeat?.outcome === 'gave_cards' || askBeat?.outcome === 'go_fish',
+          isBeat2Miss || isBeat2Hit || gfExchange?.beat === 'pond_draw',
         );
         const rankNum = gfExchange?.askedRank ?? askBeat?.rank ?? gfMon.soughtRank ?? null;
         const formatRankPluralGf = (r: number | null): string => {
@@ -15900,7 +15914,9 @@ export class BroadcastDirector {
           const cnt = Math.max(1, gfExchange?.transferredCards?.length || askBeat.count || 1);
           const isResponse = askBeat.outcome === 'go_fish' || askBeat.outcome === 'gave_cards';
           const askTargetDisplay = isCpuAskingHero ? 'YOU' : askBeat.targetName;
-          const askLine = `${askBeat.askerName} ▸ ${askTargetDisplay}: "Got any ${rankTxt}?"`;
+          const askLine = isCpuAskingHero
+            ? `${askBeat.askerName}: "Do you have any ${rankTxt}?"`
+            : `${askTargetDisplay}, do you have any ${rankTxt}?`;
           const respText =
             askBeat.outcome === 'go_fish'
               ? `${askTargetDisplay}: "Go Fish!"`
@@ -16027,15 +16043,19 @@ export class BroadcastDirector {
           mainFocusSeatId = rawAskerId;
           nextPhase = 'asker';
         } else if (isCpuVsCpuAsk) {
-          // Beat 1 (`ask`/`pending`) -> Asker; Beat 2 (`reply_hit`/`reply_miss`/`pond_draw`) -> ONE clean cut to Target!
-          // Anti-Bounce Guard: once Beat 2 has locked onto Target for this exchange, NEVER bounce back to Asker!
+          // Producer's Exact Go Fish Flow (ZERO Confusing Back-and-Forth Camera Flipping!):
+          // - Beat 1 (`ask`/`pending`): Lock `0°` on Asker (`"Camille, do you have any 8s?"`).
+          // - Beat 2 MISS (`reply_miss` / `"Go Fish!"`): ONE clean cut to Target (`Camille`) -> `"Go Fish."` -> moves on!
+          // - Beat 2 HIT (`reply_hit` / card passed over): STAY LOCKED on Asker (`Gus`) while the card flies over —
+          //   ZERO flip to Camille and right back to Gus on the bonus turn!
           const alreadyLockedOnTarget =
             this.lastGoFishTwoBeatState !== null &&
             this.lastGoFishTwoBeatState.phase === 'target' &&
             this.lastGoFishTwoBeatState.askerId.toLowerCase() === rawAskerId.toLowerCase() &&
             this.lastGoFishTwoBeatState.targetId.toLowerCase() === rawTargetId.toLowerCase() &&
-            (this.lastGoFishTwoBeatState.seq === exchangeSeq || !isBeat2Reply && exchangeSeq <= this.lastGoFishTwoBeatState.seq);
-          if (isBeat2Reply || alreadyLockedOnTarget) {
+            (this.lastGoFishTwoBeatState.seq === exchangeSeq ||
+              (!isBeat2Reply && exchangeSeq <= this.lastGoFishTwoBeatState.seq));
+          if (isBeat2Miss || (alreadyLockedOnTarget && !isBeat2Hit)) {
             mainFocusSeatId = rawTargetId;
             nextPhase = 'target';
           } else {

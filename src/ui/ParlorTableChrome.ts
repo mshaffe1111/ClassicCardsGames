@@ -42,7 +42,6 @@ import {
 } from '../pwa/offlineImages';
 import { withAssetVersion } from '../scene/assetVersion';
 import { resolvePublicAssetUrl } from './StartScreenHub';
-import { getMascotPronouns } from '../games/personalities';
 import {
   classifyViewportProfile,
   resolveBroadcastCameraViewMode,
@@ -1935,11 +1934,10 @@ function resolveWhisperPillContent(
 
   const activeRival = visual.rivals.find((r) => r.isActiveTurn);
   if (activeRival) {
-    const rivalPossessive = getMascotPronouns(activeRival.mascotId ?? activeRival.playerId).possessive;
+    // Producer Law: NEVER narrate "Gus is studying his cards closely" or "Gus's turn..." like a book!
+    // The camera, character glance, and active seat glow already show whose turn it is cleanly.
     return {
-      text: activeRival.isDeliberatingHeavy
-        ? `${compactName(activeRival.name)} is studying ${rivalPossessive} cards closely`
-        : `${compactName(activeRival.name)}’s turn…`,
+      text: '',
       isRejection: false,
     };
   }

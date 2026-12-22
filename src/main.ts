@@ -10043,7 +10043,7 @@ export class ClassicsApp {
                   : String(rep.rank);
         const stmtPending = visual.actionStatement ?? visual.northStarTelemetry?.actionStatement ?? null;
         const askHeadline =
-          stmtPending?.headline || `${askerNameShort} ▸ YOU: "GOT ANY ${rankLabelAsk}s?"`;
+          stmtPending?.headline || `${askerNameShort}: "DO YOU HAVE ANY ${rankLabelAsk}s?"`;
         const bcExtPending = this.broadcastDirector as unknown as {
           setActionStatement?: (
             spec: {
@@ -11681,8 +11681,11 @@ export class ClassicsApp {
           }
 
           // Drive physical thinking phases, fidgets, bystander gaze + subtle Stage 6 pre-action card-rustle foley!
+          // Skip fake thinking pause & camera bounce on direct Go Fish Beat-2 replies or silent face-down pond pulls!
+          const isDirectGoFishFollowup =
+            this.config.gameId === 'go_fish' && this.controller.isGoFishDirectFollowupStep();
           const stageExt = this.getTableStageExt();
-          if (activeCpuId) {
+          if (activeCpuId && !isDirectGoFishFollowup) {
             director?.onRivalThinkingStart?.(activeCpuId, 1650);
             stageExt.setRivalThinkingPhase?.(activeCpuId, 'scanning_hand');
             stageExt.setBystanderWatchTarget?.({ seatId: activeCpuId, eventKind: 'speaking' });
@@ -11790,8 +11793,9 @@ export class ClassicsApp {
                         ? 440 + organicFrac01 * 220
                         : 500 + organicFrac01 * 380,
                   );
-          const effectiveThinkMs =
-            isBjDealerAutoReveal || liveTablePace === 'fast'
+          const effectiveThinkMs = isDirectGoFishFollowup
+            ? 0
+            : isBjDealerAutoReveal || liveTablePace === 'fast'
               ? rawThinkMs
               : Math.round(
                   Math.max(
@@ -11818,7 +11822,7 @@ export class ClassicsApp {
             (curVisBeforeTurn.centerCards?.length ?? 0) === 0;
           const isHeartsSeatTurn =
             this.config.gameId === 'hearts' && activeCpuId !== prevFocusedCpuId;
-          if (activeCpuId && this.broadcastDirector && director) {
+          if (activeCpuId && this.broadcastDirector && director && !isDirectGoFishFollowup) {
             const curVisForTurn = curVisBeforeTurn;
             const isWideViewportNow =
               typeof window !== 'undefined' && window.innerWidth > window.innerHeight;
@@ -11921,8 +11925,7 @@ export class ClassicsApp {
                 preBeatKind === 'iso_actor_0deg' &&
                   curStageShotNow?.activePreset === 'iso_actor_0deg' &&
                   prevFocusedCpuId === effectiveActorId &&
-                  !allowPreActionSplit &&
-                  !isGoFishTurn,
+                  !allowPreActionSplit,
               );
               const fallbackPlate15ReactionRival =
                 !bjDealerMeta &&
@@ -11969,8 +11972,8 @@ export class ClassicsApp {
                     (fallbackPlate15ReactionRival
                       ? this.config.gameId === 'poker_holdem'
                         ? 'FACING BET'
-                        : 'WATCHING'
-                      : 'THINKING'));
+                        : null
+                      : null));
               if (!alreadyLockedOnSame0DegActor) {
                 const ctrlDec = this.broadcastDirector.requestControlRoomBeat?.(
                   {
@@ -12032,7 +12035,9 @@ export class ClassicsApp {
             }
           }
 
-          if (
+          if (isDirectGoFishFollowup) {
+            // Direct Go Fish Beat-2 reply or silent face-down deck draw: execute immediately with zero fake thinking pause!
+          } else if (
             timing.tier === 'dramatic' ||
             drama.tier === 'big_decision' ||
             (omProwlTarget && omProwlTarget.donorHandCount > 1)
@@ -12145,47 +12150,15 @@ export class ClassicsApp {
         }
 
         this.markCpuLoopProgress(timing?.leaseMs);
-        // [S6-SYNC-01] Peek whether this Go Fish step is a CPU-asks-CPU 2-Beat exchange BEFORE firing step audio:
-        // defer Beat 2 (`hit` / `go_fish`) sound until t=+1,700ms when the camera actually cuts to Target 0°
-        // so Beat 1 (`GUS ▸ CLEO: GOT ANY 7s?`) plays ONLY the warm wooden `ask` knock!
-        const preAudioStepVis = this.controller.getVisualState();
-        const gfAskPeek =
-          this.config.gameId === 'go_fish'
-            ? preAudioStepVis.northStarTelemetry?.goFishMonitor?.activeAskBeat ?? null
-            : null;
-        const freshMicroPrePeek = Boolean(
-          preAudioStepVis.microVictoryBeat &&
-            preAudioStepVis.microVictoryBeat.id !== this.lastDweltMicroVictoryId,
-        );
-        const canRunTvGoFish2Beat = Boolean(
-          this.broadcastDirector &&
-            director &&
-            !freshMicroPrePeek &&
-            !stepRes.completedTrickHold &&
-            !this.broadcastDirector.hasActiveProtectedShot(performance.now()) &&
-            getCameraIntensity(this.save) !== 'steady' &&
-            this.tableStage.getCameraMode() !== 'topdown' &&
-            this.tableStage.getCameraMode() !== 'head_turn_pov' &&
-            !this.broadcastDirector.tableCam.getSnapshot().active &&
-            activeCpuId,
-        );
-        const isDeferredGfBeat2 = Boolean(
-          canRunTvGoFish2Beat &&
-            this.config.gameId === 'go_fish' &&
-            !preAudioStepVis.pendingGoFishReply &&
-            gfAskPeek &&
-            gfAskPeek.askerId !== 'human' &&
-            gfAskPeek.targetId !== 'human' &&
-            gfAskPeek.askerId !== gfAskPeek.targetId,
-        );
-        this.deferGoFishBeat2Audio = isDeferredGfBeat2;
-        try {
-          this.playStepAudioAndFlight(stepRes, cpuSpatialCompass);
-          this.dispatchDirectorBeats(stepRes.directorBeats);
-          this.renderScreen();
-        } finally {
-          this.deferGoFishBeat2Audio = false;
-        }
+        // [S6-SYNC-01] Go Fish CPU-vs-CPU 2-Beat Audio & Single-Cut Discipline:
+        // Beat 1 (`outcome === 'pending'`): Stay LOCKED 0° on Asker with soft ask tap (NO cut yet!).
+        // Beat 2 MISS (`outcome === 'go_fish'`): Cut ONCE to Target 0° for `"Go Fish!"` while face-down card pulls from deck!
+        // Beat 2 HIT (`outcome === 'gave_cards'`): Stay LOCKED 0° on Asker while card passes right over (ZERO flip back-and-forth!).
+        const gfStmtBeatPeek = stepRes.actionStatement?.goFishExchange?.beat ?? null;
+        this.deferGoFishBeat2Audio = false;
+        this.playStepAudioAndFlight(stepRes, cpuSpatialCompass);
+        this.dispatchDirectorBeats(stepRes.directorBeats);
+        this.renderScreen();
 
         // Beat 3/4 Card-Landing Camera Handoff (Rival Close-Up -> Track Down Onto Felt -> Next Rival / Hero):
         // - High-impact beats (Q♠, Hearts Break, War Tie, Books/Pairs/Melds, Wild 8) hold their full 1.1-1.6s low `macro_felt` showcase!
@@ -12252,18 +12225,20 @@ export class ClassicsApp {
               gfAskBeatAfter &&
               gfAskBeatAfter.askerId !== 'human' &&
               gfAskBeatAfter.targetId !== 'human' &&
-              gfAskBeatAfter.askerId !== gfAskBeatAfter.targetId,
+              gfAskBeatAfter.askerId !== gfAskBeatAfter.targetId &&
+              (gfStmtBeatPeek === 'ask' || gfStmtBeatPeek === 'reply_hit' || gfStmtBeatPeek === 'reply_miss'),
           );
-          // Stage 6 Law 2 (Producer Exact Go Fish 2-Beat Choreography — ZERO Bounce-Back!):
-          // Beat 1: Stay LOCKED 0° on Asker while player reads `"GOT ANY 7s?"` (`~1,750ms`).
-          // Beat 2: Make ONE clean straight-on 0° cut to Target showing `"HERE'S TWO 7s!"` or `"GO FISH!"`
-          //         and HOLD calmly — NEVER bouncing back to Asker or overhead mid-exchange!
+          // Producer's Exact Go Fish Flow (ZERO Back-and-Forth Flipping!):
+          // - Beat 1 (`ask` / `pending`): Stay LOCKED `0°` on Asker (`"Camille, do you have any 8s?"`) + soft ask tap.
+          // - Beat 2 MISS (`reply_miss` / `go_fish`): Make ONE clean `0°` cut to Target (`Camille`) for `"Go Fish!"`
+          //   while the face-down card pulls from deck silently -> moves on!
+          // - Beat 2 HIT (`reply_hit` / `gave_cards`): STAY LOCKED `0°` on Asker while the card passes right over ->
+          //   Asker keeps turn on the exact same camera with ZERO flip!
           if (this.config.gameId === 'go_fish' && stepVisualNow.pendingGoFishReply) {
             controlRoomOverheadApplied = true;
           } else if (isGoFishCpuAskCpu && gfAskBeatAfter) {
             controlRoomOverheadApplied = true;
             const paceGf = getTablePace(this.save);
-            const gfAskerHoldMs = paceGf === 'fast' ? 300 : paceGf === 'relaxed' ? 1300 : 920;
             const targetIdGf = gfAskBeatAfter.targetId;
             const targetRivalGf = stepVisualNow.rivals.find((r) => r.playerId === targetIdGf);
             const targetCompassGf = this.resolveCompassForSeatId(stepVisualNow, targetIdGf);
@@ -12274,100 +12249,44 @@ export class ClassicsApp {
                 cardCount?: number,
               ) => Promise<void>;
             };
-            void goFishBeatAudio.playGoFishBeat?.('ask', cpuSpatialCompass);
-            // Beat 1 crisp readable hold on Asker (0°): `~920ms` (Goldilocks 3.5–4 w/s reading speed!)
-            await this.awaitCpuBeat(gfAskerHoldMs, token, paceGf === 'fast' ? 200 : 760);
-            this.markCpuLoopProgress(timing?.leaseMs);
-            if (!this.controller || token !== this.runToken || this.isFolioOpen) return;
-            // Beat 2: ONE single clean 0° cut straight onto Target (ZERO bounce-back!) + Beat 2 reply plaque + impact juice!
-            const gfTargetCutNowMs = performance.now();
-            const gfStmtNow =
-              stepVisualNow.actionStatement ??
-              stepVisualNow.northStarTelemetry?.actionStatement ??
-              null;
-            if (gfStmtNow?.responseHeadline) {
-              const targetNameShort = (targetRivalGf?.name ?? gfStmtNow.targetName ?? 'Rival')
-                .replace(/^Captain\s+/i, '')
-                .replace(/^Professor\s+/i, '')
-                .split(/\s+/)[0]
-                .toUpperCase();
-              const bcBeat2Ext = this.broadcastDirector as unknown as {
-                setActionStatement?: (
-                  spec: {
-                    seq: number;
-                    gameId: GameId;
-                    actorName: string;
-                    targetName?: string | null;
-                    text: string;
-                    headline: string;
-                    actorSeatId: string;
-                    targetSeatId?: string | null;
-                    rankLabel?: string;
-                    inlineCardLabels?: string[];
-                    outcomeKind: string;
-                    phase: string;
-                    tone: string;
-                    triggerDiagonalSplit: boolean;
-                    durationMs: number;
-                  },
-                  nowMs: number,
-                ) => void;
-              };
-              bcBeat2Ext?.setActionStatement?.(
+            if (gfStmtBeatPeek === 'ask' || gfAskBeatAfter.outcome === 'pending') {
+              // Beat 1: Stay completely STILL on Asker 0° while player reads the question!
+              void goFishBeatAudio.playGoFishBeat?.('ask', cpuSpatialCompass);
+            } else if (gfStmtBeatPeek === 'reply_miss' || gfAskBeatAfter.outcome === 'go_fish') {
+              // Beat 2 MISS: ONE clean 0° cut to Target ("Go Fish!") while face-down card pulls from deck!
+              const gfTargetCutNowMs = performance.now();
+              director.triggerImpactMicroJuice?.('go_fish_pond');
+              void goFishBeatAudio.playGoFishBeat?.('go_fish', targetCompassGf, 1);
+              const gfTargetDec = this.broadcastDirector.requestControlRoomBeat?.(
                 {
-                  seq: gfStmtNow.seq * 10 + 2,
+                  kind: 'iso_actor_0deg',
                   gameId: 'go_fish',
-                  actorName: targetNameShort,
-                  targetName: gfStmtNow.actorName,
-                  text: gfStmtNow.responseText || gfStmtNow.responseHeadline,
-                  headline: gfStmtNow.responseHeadline,
                   actorSeatId: targetIdGf,
-                  targetSeatId: gfAskBeatAfter.askerId,
-                  rankLabel: gfStmtNow.rankLabel,
-                  inlineCardLabels: gfStmtNow.inlineCardLabels,
-                  outcomeKind: gfAskBeatAfter.outcome === 'gave_cards' ? 'hit' : 'go_fish',
-                  phase: 'response',
-                  tone: gfAskBeatAfter.outcome === 'gave_cards' ? 'emerald' : 'cobalt',
-                  triggerDiagonalSplit: false,
-                  durationMs: paceGf === 'fast' ? 600 : 2400,
+                  actorCompass: targetCompassGf,
+                  actorMascotId: targetRivalGf?.mascotId,
+                  reactionSeatId: null,
+                  reactionMascotId: null,
+                  reactionName: null,
+                  reactionStatusLabel: null,
+                  preActionThinkMs: 0,
+                  postActionHoldMs: paceGf === 'fast' ? 340 : paceGf === 'relaxed' ? 1400 : 1020,
+                  activeRivalCount: stepVisualNow.rivals.length,
                 },
                 gfTargetCutNowMs,
               );
-            }
-            director.triggerImpactMicroJuice?.(
-              gfAskBeatAfter.outcome === 'gave_cards' ? 'go_fish_hit' : 'go_fish_pond',
-            );
-            // [S6-SYNC-01] Fire deferred Beat-2 outcome sound right on the exact frame Target 0° cuts on screen!
-            const beat2CardCount =
-              stepVisualNow.goFishHandoverBeat?.cards?.length ?? gfAskBeatAfter.count ?? 1;
-            void goFishBeatAudio.playGoFishBeat?.(
-              gfAskBeatAfter.outcome === 'gave_cards' ? 'hit' : 'go_fish',
-              targetCompassGf,
-              beat2CardCount,
-            );
-            const gfTargetDec = this.broadcastDirector.requestControlRoomBeat?.(
-              {
-                kind: 'iso_actor_0deg',
-                gameId: 'go_fish',
-                actorSeatId: targetIdGf,
-                actorCompass: targetCompassGf,
-                actorMascotId: targetRivalGf?.mascotId,
-                reactionSeatId: null,
-                reactionMascotId: null,
-                reactionName: null,
-                reactionStatusLabel: null,
-                preActionThinkMs: 0,
-                postActionHoldMs: paceGf === 'fast' ? 340 : paceGf === 'relaxed' ? 1400 : 1020,
-                activeRivalCount: stepVisualNow.rivals.length,
-              },
-              gfTargetCutNowMs,
-            );
-            if (gfTargetDec?.accepted && gfTargetDec.shotRequest) {
-              director.setShot(gfTargetDec.shotRequest);
-              this.syncDirectorMultiFeeds(gfTargetCutNowMs);
-              this.syncBodyCameraPresetDataset(this.controller.getVisualState());
-              this.renderBroadcastHud();
-              prevFocusedCpuId = targetIdGf;
+              if (gfTargetDec?.accepted && gfTargetDec.shotRequest) {
+                director.setShot(gfTargetDec.shotRequest);
+                this.syncDirectorMultiFeeds(gfTargetCutNowMs);
+                this.syncBodyCameraPresetDataset(this.controller.getVisualState());
+                this.renderBroadcastHud();
+                prevFocusedCpuId = targetIdGf;
+              }
+            } else {
+              // Beat 2 HIT: Stay LOCKED on Asker 0° while the passed card(s) glide straight over (ZERO flip!)
+              const beat2CardCount =
+                stepVisualNow.goFishHandoverBeat?.cards?.length ?? gfAskBeatAfter.count ?? 1;
+              director.triggerImpactMicroJuice?.('go_fish_hit');
+              void goFishBeatAudio.playGoFishBeat?.('hit', cpuSpatialCompass, beat2CardCount);
             }
           } else {
             // Stage 6 Law 1 (Sticky Stage — KILL 650ms Post-Action Overhead Ping-Pong!):

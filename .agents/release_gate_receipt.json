@@ -1,9 +1,9 @@
 {
-  "buildId": "20261222-175432-g4",
-  "indexBundle": "index-CRKt7vaS.js",
+  "buildId": "20261222-183250-g4",
+  "indexBundle": "index-Fzk1VKcZ.js",
   "cssBundle": "index-BaVEjKWn.css",
-  "verifiedAtEpoch": 1797962110,
-  "verifiedAtIso": "2026-12-22T17:55:10Z",
+  "verifiedAtEpoch": 1797964395,
+  "verifiedAtIso": "2026-12-22T18:33:15Z",
   "venuesInspected": 6,
   "venues": [
     "aquarium_slate",
@@ -41,9 +41,9 @@
   "verifyAudioPassed": "175/175 PASS + LIVE-MIX PHONE-EQ BALANCE GATE PASS (15.38 MB <= 15.50 MB, 175/175 exact SHA-256 dist parity on 20261222-170724-g4, PEAK_ACTIVE_LIVE=6 & PEAK_ACTIVE_RAW=6 <= 8, 135/135 HTTP 200, 0 voices [ZERO-VOICE GATE PASS], 0 wipes, Own Music Mode live 0.0000 leak, 7/7 Stage 6 SFX + 60s Studio/Phone-EQ mix cold-ear certified PASS by Lead, Auditor & Exec Driver)",
   "tscErrors": 0,
   "vitestPassed": true,
-  "vitestSummary": "Whole-repo TSC_EXIT=0; 43/43 Vitest files (740/740 tests PASS): Gameplay 522/522, Broadcast 53/53, Mobile UI/Plumbing 82/82, Graphics 76/76, Audio 37/37, Stage 6 Clarity & Tempo 5/5 PASS",
+  "vitestSummary": "Whole-repo TSC_EXIT=0; 44/44 Vitest files (746/746 tests PASS): includes 6/6 all8_zero_hidden_card_leaks_and_concise_flow PASS, Gameplay, Broadcast, Mobile UI/Plumbing, Graphics, Audio, Stage 6 Clarity & Tempo PASS; live Playwright Edge GPU 3P Go Fish flow & DOM leak audit PASS (0 errors, 0 leaks).",
   "auditorInteractiveSignOff": true,
   "aestheticParityChecked": true,
   "aestheticParitySummary": "4/4 official North Star Visual Gate V2 PASS (buildId=20261222-170724-g4, failedChecks=0): 01b_park_hector (charSharp 135.9%, tblSharp 106.8%, hudCraft 103.2%, eyeMinLum 81.7, paletteSim 0.888), 02b_aquarium_gus (charSharp 159.6%, tblSharp 127.9%, hudCraft 106.8%, eyeMinLum 80.0, paletteSim 0.890), 03c_pullman_cleo (charSharp 95.7%, tblSharp 84.5%, hudCraft 116.4%, eyeMinLum 88.1, paletteSim 0.893), 04b_park_6max (charSharp 103.6%, tblSharp 116.7%, hudCraft 95.8%, eyeMinLum 92.2, paletteSim 0.923). ZONAL_BLUR_GATE=PASS (7/7 Lead Gold Master frames: 0 blur fails, 0 warns, 0 clonedMon, 0 blankCovers, 0 topBlackBand, 0 rawAssetOffenders; NON_AUDIO_MB=34.873 <= 35.00; 0 circular UI frames; Producer Rocco side-view/monitor white-hair cap killed & visually verified BEFORE/AFTER in Park & Velvet).",
-  "auditorSummary": "Stage 6 Gameplay Clarity, Sticky Cameras, Exact Go Fish Flow, Calmer Human Tempo &  Fun-Factor Gold Master (buildId=20261222-170724-g4) cleared across all 8 games, 6 venues, 10 cast, 11 decks: Sticky Stage zero mid-turn ping-pong, Go Fish Turn-0/Pond 2-Up Monitors + indefinite Human Reply Pause + 2-Beat CPU-to-CPU flow, single 20-24px Hero Action Callout with inline card chips, calmer human tempo (3.2-3.7s median CPU turn, non-robotic spread), tactile 3D card arcs + golden arrival rim + semantic physical foley (175/175, 0 voices, PEAK_ACTIVE=6), and Producer Rocco white-hair glow fixed and live-verified."
+  "auditorSummary": "Stage 6.3 Zero Hidden-Card Leaks, Concise Table Dialogue & Single-Cut Go Fish Release (buildId=20261222-183250-g4) cleared across all 8 games, 6 venues, 10 cast, 11 decks: zero private CPU card leaks on Go Fish pond draws, Crazy Eights stock draws, Gin stock draws, Old Maid CPU draws, Poker & Blackjack hole cards; stripped wordy book-reading narration ('studying cards closely', 'DRAWS FROM POND/STOCK', 'deciding', 'acting', 'weighs a discard') and stray rank chips on Go Fish misses; single-cut Go Fish miss + locked-camera pass-over hit verified live in Edge GPU 3P Go Fish (0 errors, 0 leaks) + 44/44 Vitest (746/746 PASS) + 0 voices."
 }

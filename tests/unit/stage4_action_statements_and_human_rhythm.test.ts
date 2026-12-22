@@ -403,7 +403,7 @@ describe('Stage 4 — Zero Word-Salad Action Statements, Go Fish 2-Beat, Zero Vo
       rank: 14,
       isAskingHuman: true,
     });
-    expect(gfAskAces.headline).toBe('GUS ▸ YOU: "GOT ANY ACES?"');
+    expect(gfAskAces.headline).toBe('GUS: "DO YOU HAVE ANY ACES?"');
     expect(gfAskAces.triggerDiagonalSplit).toBe(false);
 
     const gfHookAsk = buildGoFishAskStatement({

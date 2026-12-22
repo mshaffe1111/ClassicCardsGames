@@ -979,13 +979,14 @@ function finishPondDraw(
     actorId: actor.id,
     actorName: actor.name,
     kind: 'fish_draw',
-    rank: drawn.rank,
+    // ZERO-LEAK INVARIANT: NEVER attach a CPU's secret drawn card rank to public `fish_draw` history!
+    rank: actor.isHuman || wished ? drawn.rank : undefined,
     cardsCount: 1,
     cardsMoved: [drawn],
     pointsDelta: 0,
     message: actor.isHuman
-      ? `${actor.name} fished ${getRankWithArticle(drawn.rank)} from the Pond`
-      : `${actor.name} drew 1 card from the Pond`,
+      ? `${actor.name} drew ${getRankWithArticle(drawn.rank)}`
+      : `${actor.name} drew 1 card`,
   });
 
   if (wished) {

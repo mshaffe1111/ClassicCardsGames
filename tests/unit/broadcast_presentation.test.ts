@@ -9764,9 +9764,8 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       expect(host.querySelector('.seat-medallion-anchor[data-seat-compass="west"]')?.textContent).not.toContain('+17♥');
       expect(host.querySelector('[data-testid="console-pairs-tracker"] .console-tool-btn__badge')?.textContent).toBe('28');
       expect(host.querySelector('[data-testid="console-sort"]')?.getAttribute('title')).toBe('Cycle Sort: Suit / Rank');
-      // Cleo ('vesper') uses 'her', never 'their'
-      expect(host.querySelector('[data-testid="turn-whisper-pill"]')?.textContent).toContain('her cards closely');
-      expect(host.querySelector('[data-testid="turn-whisper-pill"]')?.textContent).not.toContain('their cards');
+      // Producer Concise Narration Law: ZERO "is studying her/their cards closely" whisper pill during CPU turns!
+      expect(host.querySelector('[data-testid="turn-whisper-pill"]')).toBeNull();
 
       // D. Emergency P0: 3P Go Fish West-seat (`Glimmer` head y=114..252) -> prompt strictly clear of head feathers!
       setVp(390, 844);
@@ -19696,7 +19695,7 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
     expect(gfDir.getCameraState(9_050).focusSeatOrId).toBe('west');
     expect(gfDir.getRenderState(9_050).splitScreen).toBeNull();
     expect(gfDir.getRenderState(9_050).pipFeed).toBeNull();
-    // Beat 2: Cleo replies `gave_cards` -> single clean cut to `east` (Cleo)!
+    // Beat 2 HIT: Cleo replies `gave_cards` -> STAY LOCKED on `west` (Gus/Asker) while cards fly over (ZERO flip back-and-forth!)
     gfDir.syncNorthStarTelemetry(
       {
         tablePace: 'broadcast',
@@ -19728,9 +19727,43 @@ describe('Presentation Pod Round 1 — Broadcast Director, Chrome & Television A
       { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
       11_000,
     );
-    expect(gfDir.getCameraState(11_050).focusSeatOrId).toBe('east');
-    expect(gfDir.getCameraBudgetTelemetry(11_050).goFishTwoBeatTransitions).toBe(1);
+    expect(gfDir.getCameraState(11_050).focusSeatOrId).toBe('west');
     expect(gfDir.getRenderState(11_050).splitScreen).toBeNull();
+    // Beat 2 MISS ("Go Fish!"): ONE clean cut to `east` (Cleo)!
+    gfDir.syncNorthStarTelemetry(
+      {
+        tablePace: 'broadcast',
+        rivalBiometrics: [
+          { seatId: 'west', mascotId: 'pig', heartRateBpm: 82, baselineBpm: 72, pressure01: 0.35, pulseTone: 'elevated' },
+          { seatId: 'east', mascotId: 'cat', heartRateBpm: 78, baselineBpm: 70, pressure01: 0.3, pulseTone: 'elevated' },
+        ],
+        heartRateBpmBySeat: { west: 82, east: 78 },
+        peakHeartRateBpm: 82,
+        espnTickerLine: 'GO FISH!',
+        goFishMonitor: {
+          active: true,
+          mode: 'tight_pip_ask',
+          askerId: 'west',
+          askerName: 'Gus',
+          targetId: 'east',
+          targetName: 'Cleo',
+          soughtRank: 8,
+          activeAskBeat: { seq: 12, askerId: 'west', askerName: 'Gus', targetId: 'east', targetName: 'Cleo', rank: 8, outcome: 'go_fish', count: 0, dwellMs: 2000 },
+          mustGiveMatchingCards: false,
+          highlightMatchingCardIds: [],
+          oceanCount: 35,
+          totalBooksCompleted: 0,
+          cpuAskDwellMs: 2000,
+          rivals: gfRivals,
+          espnCommentaryTicker: 'GO FISH!',
+        },
+      },
+      { gameId: 'go_fish', activeRivalCount: 2, isHumanTurn: false },
+      13_000,
+    );
+    expect(gfDir.getCameraState(13_050).focusSeatOrId).toBe('east');
+    expect(gfDir.getCameraBudgetTelemetry(13_050).goFishTwoBeatTransitions).toBe(1);
+    expect(gfDir.getRenderState(13_050).splitScreen).toBeNull();
 
     // 4. LAW 3 + Auditor `[BUG-S6-BASE-04]` — `20–24px` Hero Action Plaque w/ Inline Card Chips, Actor Sync & CSS Locks:
     stickyHoldem.setActionStatement(

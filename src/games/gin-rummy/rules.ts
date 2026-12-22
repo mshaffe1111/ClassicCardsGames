@@ -1823,9 +1823,9 @@ export function applyGinRummyAction(
             ? `${eval11.bestAfterDiscard.deadwoodPoints} Deadwood — Tap Knock, or discard a card.`
             : 'Tap any card to discard.';
     } else {
-      // Never leak hidden CPU deadwood or Knock/Gin eligibility in public headline/detail!
-      next.headline = `${actor.name} to Discard`;
-      next.detail = `${actor.name} weighs a discard.`;
+      // Never leak hidden CPU deadwood or Knock/Gin eligibility in public headline/detail, and kill verbose narration!
+      next.headline = '';
+      next.detail = '';
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9104) >>> 0);
     return next;
@@ -1862,7 +1862,7 @@ export function applyGinRummyAction(
             : 'Choose a different card to discard.';
     } else {
       // Never leak hidden CPU deadwood or Knock readiness in public detail!
-      next.detail = `${actor.name} weighs a discard.`;
+      next.detail = '';
     }
     next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0x9105) >>> 0);
     return next;

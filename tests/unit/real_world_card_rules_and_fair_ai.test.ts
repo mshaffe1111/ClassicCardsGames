@@ -4392,13 +4392,15 @@ describe('10. Cycle 2 Rebuild — Crazy Eights isWildSuitDeclared, Go Fish Negat
     c8Classic.players[1].hand = [card('hearts', 4)];
     c8Classic.stock = [card('diamonds', 3), card('clubs', 5)]; // pop() yields clubs-5 (non-match!)
     const afterC8DrawYou = applyCrazyEightsAction(c8Classic, { type: 'DRAW', actorId: 'cpu-1' });
-    expect(afterC8DrawYou.detail).toBe('You draw again hunting a matching card.');
-    expect(afterC8DrawYou.detail).not.toMatch(/\bYou draws\b/i);
+    // Zero-Leak Law: CPU face-down draws NEVER announce whether the drawn card matched or missed!
+    expect(afterC8DrawYou.headline).toBe('');
+    expect(afterC8DrawYou.detail).toBe('');
 
     const c8ClassicCleo = structuredClone(c8Classic);
     c8ClassicCleo.players[1].name = 'Cleo';
     const afterC8DrawCleo = applyCrazyEightsAction(c8ClassicCleo, { type: 'DRAW', actorId: 'cpu-1' });
-    expect(afterC8DrawCleo.detail).toBe('Cleo draws again hunting a matching card.');
+    expect(afterC8DrawCleo.headline).toBe('');
+    expect(afterC8DrawCleo.detail).toBe('');
 
     // 4. Hearts CONFIRM_PASS with lowercase "you" conjugates both "hold" and "lead" cleanly!
     const heartsPassLower = createInitialHeartsState(

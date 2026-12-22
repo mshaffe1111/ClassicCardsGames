@@ -1060,11 +1060,12 @@ export function applyCrazyEightsAction(
     } else if (newlyDrawnPlayable) {
       // Drawn card IS playable right away! Actor may play it immediately (or Hold & Pass);
       // stall check runs on PLAY_CARD / PASS_AFTER_DRAW so the drawer is not penalized with an unplayed drawn card.
+      // ZERO-LEAK INVARIANT: NEVER announce to the human whether a CPU's face-down drawn card is playable!
       next.hasDrawnThisTurn = true;
-      next.headline = `${actor.name} Drew a Playable Card!`;
+      next.headline = actor.isHuman ? 'Playable Card Drawn!' : '';
       next.detail = actor.isHuman
         ? 'Play your matching card now, or choose Hold & Pass to keep it.'
-        : `${actor.name} may play the matching card right now.`;
+        : '';
     } else if (
       isUnlimitedDraw &&
       (next.stock.length > 0 || next.discardPile.length > 1)
@@ -1075,10 +1076,8 @@ export function applyCrazyEightsAction(
         next.seedState = advanceSeedState(next.seedState, next.config.seed, (next.history.length ^ 0xc806) >>> 0);
         return next;
       }
-      next.headline = `${conjugateSubject(actor.name, 'Draw', 'Draws')} 1 Card (No Match)`;
-      next.detail = actor.isHuman
-        ? 'Keep drawing from Stock until you pull a playable card.'
-        : `${conjugateSubject(actor.name, 'draw', 'draws')} again hunting a matching card.`;
+      next.headline = actor.isHuman ? 'No Match — Draw Again' : '';
+      next.detail = actor.isHuman ? 'Keep drawing until you pull a match.' : '';
     } else {
       // Countdown Club / Standard 1-draw-and-pass (or Classic after pulling the very last available card)
       next.hasDrawnThisTurn = false;

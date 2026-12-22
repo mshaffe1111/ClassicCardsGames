@@ -6015,9 +6015,7 @@ export function buildGoFishBroadcastMonitorTelemetry(
       const cardWord = input.activeAskBeat.count === 1 ? 'CARD' : 'CARDS';
       espnCommentaryTicker = `MATCH FOR ${rkPlural}! +${input.activeAskBeat.count} ${cardWord} · ${goAgain} · OCEAN ${input.oceanCount}`;
     } else if (input.activeAskBeat.outcome === 'go_fish') {
-      const drawNote = isHumanAsker
-        ? `TAP POND (${input.oceanCount} LEFT)`
-        : `${askerUpper} DRAWS (${input.oceanCount} LEFT)`;
+      const drawNote = isHumanAsker ? `TAP DECK (${input.oceanCount} LEFT)` : `OCEAN ${input.oceanCount}`;
       espnCommentaryTicker = `GO FISH FOR ${rkPlural}! ${drawNote}`;
     } else {
       espnCommentaryTicker = `ASKING ${targetUpper} FOR ${rkPlural} · OCEAN ${input.oceanCount}`;
@@ -6506,21 +6504,44 @@ export function buildRecommendedCameraBeat(
         reason: input.reason ?? (gfEx.isAskingHuman ? 'go_fish_cpu_asks_human_lock' : 'go_fish_2beat_asker_lock'),
       };
     }
-    if (gfEx.beat === 'reply_hit' || gfEx.beat === 'reply_miss') {
+    if (gfEx.beat === 'reply_miss') {
       const responderSeatId = gfEx.targetSeatId !== 'human' ? gfEx.targetSeatId : gfEx.askerSeatId;
       return {
         kind: 'iso_actor_0deg',
         actorSeatId: responderSeatId,
         ...reactionMeta,
         preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
-        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1950 * paceMult)),
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1050 * paceMult)),
         isTankDecision: false,
         beatSeq: input.beatSeq,
         thinkingTier: timing.thinkingTier,
         stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
-        allowCameraCut: true,
+        allowCameraCut: gfEx.targetSeatId !== 'human',
         goFishFocusRole: 'target',
-        reason: input.reason ?? `go_fish_2beat_target_${gfEx.beat}`,
+        reason: input.reason ?? 'go_fish_2beat_target_reply_miss',
+      };
+    }
+    if (gfEx.beat === 'reply_hit') {
+      // On a CPU-vs-CPU hit, STAY LOCKED on Asker while the card flies over — ZERO flip to Target and back!
+      const isCpuAskerHit = gfEx.askerSeatId !== 'human';
+      const staySeatId = isCpuAskerHit
+        ? gfEx.askerSeatId
+        : gfEx.targetSeatId !== 'human'
+          ? gfEx.targetSeatId
+          : gfEx.askerSeatId;
+      return {
+        kind: 'iso_actor_0deg',
+        actorSeatId: staySeatId,
+        ...reactionMeta,
+        preActionThinkMs: !input.isHumanTurn ? timing.preActionThinkMs : 0,
+        postActionHoldMs: Math.max(timing.postActionHoldMs, Math.round(1050 * paceMult)),
+        isTankDecision: false,
+        beatSeq: input.beatSeq,
+        thinkingTier: timing.thinkingTier,
+        stickyHoldMs: STICKY_STAGE_MIN_HOLD_MS,
+        allowCameraCut: false,
+        goFishFocusRole: isCpuAskerHit ? 'asker' : 'target',
+        reason: input.reason ?? 'go_fish_2beat_hit_hold',
       };
     }
     if (gfEx.beat === 'pond_draw') {
